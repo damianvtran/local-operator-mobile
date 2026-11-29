@@ -197,16 +197,27 @@ export const tipAt = (index: number): string => {
 export function startupQueueState(
 	phase: StartupPhase,
 	sessionId: string | null,
+	/** `retrying`: a keyed start went unanswered and is being re-sent on its own.
+	 *  `keyed`: the start carries a creation key, so Retry is a safe replay. */
+	options: { retrying?: boolean; keyed?: boolean } = {},
 ): string | null {
 	/* `null` for `starting`: the splash already paints "Starting…" on the same
 	 * screen, and the row existed twice for one state (UX U2). The row still
-	 * renders there — it keeps the queued sheet reachable — it just adds no words. */
-	if (phase === "starting") return null;
+	 * renders there — it keeps the queued sheet reachable — it just adds no words.
+	 * The exception is a start that has not been answered and is being retried:
+	 * the splash cannot say that, and silence there reads as a hang. Calm words,
+	 * no error styling — nothing has failed that the phone cannot still fix. */
+	if (phase === "starting")
+		return options.retrying
+			? t("mobile.home.startup_queue.starting_retry")
+			: null;
 	if (sessionId !== null)
 		return phase === "blocked"
 			? t("mobile.home.startup_queue.blocked")
 			: t("mobile.home.startup_queue.sending");
 	if (phase === "unconfirmed")
-		return t("mobile.home.startup_queue.unconfirmed");
+		return options.keyed
+			? t("mobile.home.startup_queue.unconfirmed_keyed")
+			: t("mobile.home.startup_queue.unconfirmed");
 	return t("mobile.home.startup_queue.not_started");
 }

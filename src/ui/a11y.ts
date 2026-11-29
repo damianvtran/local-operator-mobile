@@ -390,6 +390,7 @@ export const CONTROL = {
 	 *  as literals at three call sites — the a11y contract rejects literals so a
 	 *  capture cell cannot invent an id the contract never declared. */
 	startupViewQueue: "startup-view-queue",
+	startupCheckConversations: "startup-check-conversations",
 	startupQueueSheet: "startup-queue-sheet",
 	startupQueueRestore: "startup-queue-restore",
 	startupQueueDiscard: "startup-queue-discard",

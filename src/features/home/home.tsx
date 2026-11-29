@@ -477,6 +477,10 @@ export default function Home({
 	const queueLine = startupQueueState(
 		startup.snapshot.phase,
 		startup.snapshot.sessionId,
+		{
+			retrying: startup.snapshot.retrying,
+			keyed: startup.snapshot.createRequestId !== undefined,
+		},
 	);
 	const { effectiveScale } = useTextScale();
 	/* The composer owns the bottom edge and pays this inset itself (record §2.2);
@@ -1115,6 +1119,19 @@ export default function Home({
 							>
 								{queueLine}
 							</Text>
+						) : null}
+						{/* Without a creation key (an older computer) the create may exist
+						    and nothing can replay it, so the one honest next step is to look
+						    for it — never a second start. */}
+						{startup.snapshot.phase === "unconfirmed" &&
+						startup.snapshot.createRequestId === undefined ? (
+							<Button
+								label={t("mobile.home.start.check_conversations")}
+								variant="quiet"
+								size="sm"
+								testID={CONTROL.startupCheckConversations}
+								onPress={() => router.push("/conversations")}
+							/>
 						) : null}
 						{startup.snapshot.queue.length > 0 ? (
 							<Button

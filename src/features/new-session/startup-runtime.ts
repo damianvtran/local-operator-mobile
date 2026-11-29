@@ -5,7 +5,7 @@ import {
 	registerStartupAuthorizationCleanup,
 } from "@/connection/startup-authorization";
 import { promptImageSchema } from "@/contracts/schemas";
-import { gatedStart } from "@/features/home/start-targets";
+import { durableStartLicence, gatedStart } from "@/features/home/start-targets";
 import {
 	draftKey,
 	hasOrdinarySessionDraft,
@@ -335,6 +335,10 @@ function dependencies(
 		 *  home has rendered, so the capability check must live here, not only
 		 *  in the screen. A body naming no target is sent unchanged. */
 		start: (selection) => gatedStart(client, selection),
+		/* The creation key is minted only for a relay that advertises durable
+		 *  receipts (`docs/design/mobile-start-receipts.md`). Without it the start
+		 *  keeps the legacy terminal-unconfirmed rule. */
+		keyedStart: () => durableStartLicence(client),
 		send: async (sessionId, envelope) => {
 			if (!current(auth)) throw new Error("authorization changed");
 			await sendPersistedCommand({

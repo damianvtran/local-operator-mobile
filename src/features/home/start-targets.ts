@@ -469,6 +469,69 @@ export const noteStartTargetSupport = (
 };
 
 /**
+ * Whether each relay client's computer keeps durable start receipts, as a LIVE
+ * frame said it (`capabilities.session_start.durable_idempotency`).
+ *
+ * Same shape and same reason as `licences`: the coordinator decides whether to
+ * mint a creation key where the bytes leave, which can be before the home has
+ * rendered (a restored record replays on `resume()`). `undefined` is "no live
+ * frame yet" — NOT "unsupported" — and the caller reads the list once to find
+ * out (`durableStartLicence`), because assuming `false` on a cold launch would
+ * send the very first start of the day, the slowest one, without its key.
+ */
+const durableStarts = new WeakMap<object, boolean>();
+
+/** Record a live reading of the relay's receipt capability; `null` forgets it. */
+export const noteDurableStart = (
+	client: object,
+	capabilities: Capabilities | null,
+): void => {
+	if (capabilities === null) durableStarts.delete(client);
+	else
+		durableStarts.set(
+			client,
+			capabilities.session_start?.durable_idempotency === true,
+		);
+};
+
+/** How long a cold launch waits for the capability read before it starts
+ *  without a key. Short on purpose: it sits on the first-send critical path, and
+ *  a computer that cannot answer a list read in this long is not going to answer
+ *  a start any sooner. */
+export const DURABLE_START_PROBE_MS = 4_000;
+
+/**
+ * Does this relay license `create_request_id`? The live register first; with no
+ * live frame, one bounded read of the session list (which carries the same
+ * `capabilities` object). Any failure reads as "no": the legacy unkeyed start
+ * is the conservative flow the contract prescribes without the capability.
+ */
+export const durableStartLicence = async (
+	client: {
+		sessions(options?: { signal?: AbortSignal }): Promise<{
+			capabilities?: Capabilities | null;
+		}>;
+	},
+	probeMs: number = DURABLE_START_PROBE_MS,
+): Promise<boolean> => {
+	const known = durableStarts.get(client);
+	if (known !== undefined) return known;
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), probeMs);
+	try {
+		const frame = await client.sessions({ signal: controller.signal });
+		const licensed =
+			frame.capabilities?.session_start?.durable_idempotency === true;
+		durableStarts.set(client, licensed);
+		return licensed;
+	} catch {
+		return false;
+	} finally {
+		clearTimeout(timer);
+	}
+};
+
+/**
  * `POST /api/sessions/start` through the target gate: the one path a start body
  * leaves the phone by. A target this relay has not licensed is refused before
  * any request (definitive, so the draft stays correctable); a start-target

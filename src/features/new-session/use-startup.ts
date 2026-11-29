@@ -40,6 +40,7 @@ const EMPTY: StartupSnapshot = {
 	error: null,
 	loaded: false,
 	delivered: [],
+	retrying: false,
 };
 const noopSubscribe = () => () => undefined;
 const emptySnapshot = () => EMPTY;

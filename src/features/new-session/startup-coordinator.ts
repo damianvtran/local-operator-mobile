@@ -1,4 +1,10 @@
 import type { PromptImage } from "@/contracts";
+import {
+	OUTBOX_POLICY,
+	outboxVerdict,
+	retryDelayMs,
+} from "@/features/session/outbox";
+import { t } from "@/i18n";
 import type { StartSessionRequest } from "@/relay/endpoints";
 import { isRelayError } from "@/relay/errors";
 import {
@@ -24,12 +30,27 @@ export type StartupRecord = {
 	phase: StartupPhase;
 	sessionId: string | null;
 	selection: StartSessionRequest | null;
+	/** The creation key of this start INTENT (`create_request_id`,
+	 *  `docs/design/mobile-start-receipts.md`), minted once and committed in the
+	 *  same transaction that admits the start — BEFORE its network effect — so a
+	 *  process killed mid-POST relaunches knowing which key the computer may have
+	 *  recorded. Present only when the relay advertised durable idempotency at
+	 *  admission. OPTIONAL and not a version bump on purpose: a record saved by an
+	 *  earlier build has none and keeps its old behaviour (a lost create is
+	 *  terminal `unconfirmed`, never re-POSTed), while a record with one is safe
+	 *  to replay indefinitely. It is kept beside `selection`, not in it, because
+	 *  the home compares selections by value. */
+	createRequestId?: string;
 	draft: StartupDraft;
 	queue: ContinuationEnvelope[];
 };
 export type StartupSnapshot = StartupRecord & {
 	error: string | null;
 	loaded: boolean;
+	/** A keyed start has already failed to hear back at least once in this window
+	 *  and is trying again on its own. Snapshot only: the honest "still starting"
+	 *  line, never an error (the phase stays `starting`). */
+	retrying: boolean;
 	/** Envelopes the relay ACKNOWLEDGED (the continuation POST answered 2xx and
 	 *  the queue no longer holds them) that the transcript has not shown yet.
 	 *
@@ -50,7 +71,17 @@ export type StartupDeps = {
 		load(): Promise<StartupRecord | null>;
 		save(record: StartupRecord): Promise<void>;
 	};
+	/** `selection` is the WIRE body: it carries `create_request_id` exactly when
+	 *  the coordinator holds a key for this intent. */
 	start(selection: StartSessionRequest): Promise<{ session_id: string }>;
+	/** Whether this relay advertised `capabilities.session_start.durable_idempotency`
+	 *  (a live reading — a cached frame is not a licence). Absent or `false`: no
+	 *  key is minted or sent and the legacy terminal `unconfirmed` rule applies. */
+	keyedStart?(): Promise<boolean>;
+	/** Backoff wait, injectable so tests never sleep. */
+	sleep?(ms: number): Promise<void>;
+	random?(): number;
+	now?(): number;
 	send(sessionId: string, message: ContinuationEnvelope): Promise<void>;
 	isCurrent(): boolean;
 	uuid(): string;
@@ -104,8 +135,12 @@ const UNAUTHORIZED =
 	"Sign in again to send this. Your draft has not been sent.";
 const BLOCKED =
 	"Could not confirm message delivery. Retry keeps the same message identity; later messages are waiting.";
-const UNCONFIRMED =
-	"Could not confirm that the conversation started. Your queued messages have not been sent. Check Conversations before starting another.";
+/* No creation key (an older relay): the create may exist and nothing can replay
+ * it, so the copy sends the reader to the list instead of at a second start. */
+const unconfirmedLegacy = () => t("mobile.home.start.unconfirmed_legacy");
+/* A keyed start that outlasted the keep-trying window: nothing is lost and a
+ * Retry cannot start a second conversation. */
+const unconfirmedKeyed = () => t("mobile.home.start.unconfirmed_keyed");
 /** A send while the start is unconfirmed would join a queue nothing can drain:
  *  there is no session id to address and the create is terminal until a person
  *  reconciles it. Say so and keep the text in the editor instead (UX U1). */
@@ -148,7 +183,13 @@ export class StartupCoordinator {
 			draft: { text: "", images: [] },
 			queue: [],
 		};
-		this.value = { ...this.record, error: null, loaded: false, delivered: [] };
+		this.value = {
+			...this.record,
+			error: null,
+			loaded: false,
+			delivered: [],
+			retrying: false,
+		};
 		this.ready = this.restore();
 	}
 
@@ -233,7 +274,15 @@ export class StartupCoordinator {
 				 *  they meant the team. It is re-gated where the bytes leave instead —
 				 *  `gatedStart` refuses it locally unless the relay's live frame licensed
 				 *  it — so a relay that lost the capability gets no field. */
-				if (this.record.selection !== null) {
+				/* NOT for a keyed record: its body was frozen by the computer's receipt
+				 *  under the key, so a replay must be byte-identical and a stripped model
+				 *  would be `409 create_conflict`. A key only exists on a record this
+				 *  build (never an invented-model build) admitted, so there is nothing
+				 *  invented to remove. */
+				if (
+					this.record.selection !== null &&
+					this.record.createRequestId === undefined
+				) {
 					const {
 						provider: _provider,
 						model_id: _model,
@@ -242,15 +291,28 @@ export class StartupCoordinator {
 					} = this.record.selection;
 					this.record.selection = kept;
 				}
-				// A process may have died after the POST but before saving the SID.
-				if (this.record.phase === "starting" && this.record.sessionId === null)
+				/* A process may have died after the POST but before saving the SID. With
+				 *  a persisted key that is recoverable — the same key replays to the same
+				 *  conversation — so the phase stays `starting` and `resume()` re-POSTs
+				 *  it. Without one (an earlier build, or an older relay) the create may
+				 *  exist and cannot be replayed: it stays terminal. */
+				if (
+					this.record.phase === "starting" &&
+					this.record.sessionId === null &&
+					this.record.createRequestId === undefined
+				)
 					this.record.phase = "unconfirmed";
 				this.publish(
 					{
 						...this.record,
 						draft:
 							this.draftRevision === 0 ? this.record.draft : this.value.draft,
-						error: this.record.phase === "unconfirmed" ? UNCONFIRMED : null,
+						error:
+							this.record.phase === "unconfirmed"
+								? this.record.createRequestId === undefined
+									? unconfirmedLegacy()
+									: unconfirmedKeyed()
+								: null,
 					},
 					false,
 				); // Reading a draft must not renew its retention lifetime.
@@ -281,7 +343,13 @@ export class StartupCoordinator {
 				await this.deps.store.save(next);
 				if (this.revoked) return;
 				this.record = next;
-				this.publish({ ...next, draft: this.value.draft });
+				// `createRequestId` is named so a dropped key CLEARS the published one:
+				// spreading a record that lacks the field would leave the old value.
+				this.publish({
+					...next,
+					createRequestId: next.createRequestId,
+					draft: this.value.draft,
+				});
 				success = true;
 			} catch {
 				this.publish({ error: SAVE_FAILED });
@@ -329,7 +397,13 @@ export class StartupCoordinator {
 		const saved = await this.persist((record) => {
 			if (!applies(record)) return record;
 			applied = true;
-			return { ...record, phase: "draft", selection: copy(selection) };
+			/* A changed body is a NEW intent: the computer froze the first body under
+			 *  the old key and answers a different one with `409 create_conflict`. The
+			 *  old key is dropped only here, where the reader edits a start that was
+			 *  definitively refused or never sent — never from a pending/unknown one
+			 *  (this write applies to `draft`/`refused` with no session id). */
+			const { createRequestId: _spent, ...rest } = record;
+			return { ...rest, phase: "draft", selection: copy(selection) };
 		});
 		if (saved && applied) this.kick();
 	}
@@ -340,7 +414,11 @@ export class StartupCoordinator {
 		 * has no session id and no automatic recovery (`retry()` refuses it), so an
 		 * append here is the trap UX U1 found: Send looked enabled and silently
 		 * stacked text that could never leave. The draft stays the reader's. */
-		if (this.record.phase === "unconfirmed" && this.record.sessionId === null) {
+		if (
+			this.record.phase === "unconfirmed" &&
+			this.record.sessionId === null &&
+			this.record.createRequestId === undefined
+		) {
 			this.publish({ error: UNCONFIRMED_SEND });
 			return;
 		}
@@ -400,7 +478,8 @@ export class StartupCoordinator {
 			!this.allowed() ||
 			this.record.queue.length === 0 ||
 			this.record.phase === "blocked" ||
-			this.record.phase === "unconfirmed"
+			(this.record.phase === "unconfirmed" &&
+				this.record.createRequestId === undefined)
 		)
 			return;
 		/* A tap that arrives while a drain is still unwinding must not be dropped:
@@ -428,34 +507,140 @@ export class StartupCoordinator {
 		if (this.record.sessionId === null) {
 			const selection = this.record.selection;
 			if (selection === null) return;
-			if (!(await this.persist((record) => ({ ...record, phase: "starting" }))))
+			/* THE KEY IS COMMITTED WITH THE ADMISSION, BEFORE THE NETWORK EFFECT. A
+			 *  process killed mid-POST must relaunch knowing which key the computer may
+			 *  hold a receipt for; minting it after the request would lose exactly the
+			 *  case the key exists for. Minted once per intent: a record that has one
+			 *  (a retry, a relaunch) reuses it byte for byte. Only a relay that
+			 *  advertises durable idempotency is sent one (the contract forbids it
+			 *  otherwise), so the capability is read BEFORE the admission is written. */
+			let mint: string | undefined;
+			if (this.record.createRequestId === undefined) {
+				let licensed = false;
+				try {
+					licensed = (await deps.keyedStart?.()) === true;
+				} catch {
+					licensed = false;
+				}
+				if (!this.allowed(epoch)) return;
+				if (licensed) mint = deps.uuid();
+			}
+			if (
+				!(await this.persist((record) => ({
+					...record,
+					phase: "starting",
+					...(mint !== undefined && record.createRequestId === undefined
+						? { createRequestId: mint }
+						: {}),
+				})))
+			)
 				return;
 			if (!this.allowed(epoch)) return;
+			const key = this.record.createRequestId;
+			const sleep =
+				deps.sleep ??
+				((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+			const now = deps.now ?? Date.now;
+			const random = deps.random ?? Math.random;
+			/* The keep-trying window opens at every drain — a fresh Send, Retry, the
+			 *  next foreground or the next launch — exactly like the send outbox's
+			 *  (`OUTBOX_POLICY.keepTryingMs`). */
+			const windowStart = now();
+			let failures = 0;
 			let sessionId: string;
-			try {
-				sessionId = (await deps.start(copy(selection))).session_id;
-			} catch (failure) {
-				const outcome = classifyFailure(failure);
-				if (outcome === "definitive") {
-					// The relay refused the request itself: nothing exists, so the queue
-					// stays and the selection becomes correctable again.
-					await this.persist((record) => ({ ...record, phase: "refused" }));
+			this.publish({ retrying: false }, false);
+			for (;;) {
+				try {
+					sessionId = (
+						await deps.start(
+							key === undefined
+								? copy(selection)
+								: { create_request_id: key, ...copy(selection) },
+						)
+					).session_id;
+					break;
+				} catch (failure) {
+					if (key !== undefined && isRelayError(failure)) {
+						/* `create_indeterminate` is a HOLD on a conversation the computer
+						 *  already named: resume exactly that one — never a new key, never
+						 *  a "latest session" guess (contract "Client obligations"). */
+						if (
+							failure.code === "create_indeterminate" &&
+							failure.sessionId !== undefined
+						) {
+							sessionId = failure.sessionId;
+							break;
+						}
+						const refusal = keyedRefusal(failure);
+						if (refusal !== null) {
+							/* Nothing was created (conflict, capacity and an unusable
+							 *  receipt store are all answered before any spawn), so the queue
+							 *  stays and the key is KEPT: Retry replays it, and falling back
+							 *  to an unkeyed start here would silently drop the guarantee. */
+							await this.persist((record) => ({ ...record, phase: "refused" }));
+							this.publish({ retrying: false, error: refusal }, false);
+							return;
+						}
+					}
+					const outcome = classifyFailure(failure);
+					if (outcome === "definitive") {
+						// The relay refused the request itself: nothing exists, so the queue
+						// stays and the selection becomes correctable again.
+						await this.persist((record) => ({ ...record, phase: "refused" }));
+						this.publish({
+							retrying: false,
+							error: failureMessage(failure, REFUSED),
+						});
+						return;
+					}
+					if (outcome === "ambiguous" && key !== undefined) {
+						/* AMBIGUOUS IS SAFE TO REPEAT WITH A KEY: a replay answers the
+						 *  same conversation whether or not the first request landed. A
+						 *  pause (background, replaced scope) leaves the record in
+						 *  `starting` for `resume()` to pick up — it is not a failure. */
+						if (!this.allowed(epoch)) return;
+						failures += 1;
+						const delay = retryDelayMs(
+							failures,
+							random,
+							OUTBOX_POLICY,
+							isRelayError(failure) ? failure.retryAfterMs : undefined,
+						);
+						const stop = isRelayError(failure)
+							? outboxVerdict(failure) === "stop"
+							: false;
+						if (
+							stop ||
+							now() - windowStart + delay > OUTBOX_POLICY.keepTryingMs
+						) {
+							await this.persist((record) => ({
+								...record,
+								phase: "unconfirmed",
+							}));
+							this.publish({ retrying: false, error: unconfirmedKeyed() });
+							return;
+						}
+						this.publish({ retrying: true }, false);
+						await sleep(delay);
+						if (!this.allowed(epoch)) return;
+						continue;
+					}
+					// Unauthorized and ambiguous-without-a-key both stop automatic work;
+					// only the ambiguous case is a permanent HOLD, because only it could
+					// have created something that nothing can replay.
+					await this.persist((record) => ({
+						...record,
+						phase: outcome === "unauthorized" ? "blocked" : "unconfirmed",
+					}));
 					this.publish({
-						error: failureMessage(failure, REFUSED),
+						retrying: false,
+						error:
+							outcome === "unauthorized" ? UNAUTHORIZED : unconfirmedLegacy(),
 					});
 					return;
 				}
-				// Unauthorized and ambiguous both stop automatic work; only the ambiguous
-				// case is a permanent HOLD, because only it could have created something.
-				await this.persist((record) => ({
-					...record,
-					phase: outcome === "unauthorized" ? "blocked" : "unconfirmed",
-				}));
-				this.publish({
-					error: outcome === "unauthorized" ? UNAUTHORIZED : UNCONFIRMED,
-				});
-				return;
 			}
+			this.publish({ retrying: false }, false);
 			// Late completion may save its own SID, but cannot navigate or dispatch in
 			// a replaced scope. Explicit privacy revocation forbids even that write.
 			if (
@@ -613,7 +798,16 @@ export class StartupCoordinator {
 
 	async retry() {
 		await this.ready;
-		if (!this.allowed() || this.record.phase === "unconfirmed") return;
+		if (!this.allowed()) return;
+		/* An unconfirmed start is terminal ONLY without a key. With one, Retry is a
+		 *  replay: the same key answers the same conversation, so it cannot make a
+		 *  second one. */
+		if (this.record.phase === "unconfirmed") {
+			if (this.record.createRequestId === undefined) return;
+			this.publish({ error: null });
+			this.kick();
+			return;
+		}
 		if (
 			this.record.sessionId !== null &&
 			(await this.persist((record) => ({ ...record, phase: "ready" })))
@@ -701,3 +895,22 @@ function validRecord(value: StartupRecord, scope: string): boolean {
 		value.queue.every(isValidEnvelope)
 	);
 }
+
+/** The refusals a keyed start can draw before anything is created
+ *  (`docs/design/mobile-start-receipts.md` "Refusals"), as the sentence to show,
+ *  or `null` for any other failure. They arrive as 409/503s the transport
+ *  taxonomy would otherwise read as "computer offline" (ambiguous) — which would
+ *  retry a capacity refusal forever or call a conflict a lost response. */
+const keyedRefusal = (failure: {
+	code?: string | undefined;
+}): string | null => {
+	switch (failure.code) {
+		case "create_conflict":
+			return t("mobile.home.start.conflict");
+		case "create_capacity":
+		case "create_receipts_unavailable":
+			return t("mobile.home.start.receipts_unavailable");
+		default:
+			return null;
+	}
+};

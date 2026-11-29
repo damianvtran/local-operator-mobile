@@ -198,6 +198,20 @@ describe("the queue row says the state once", () => {
 		expect(startupQueueState("unconfirmed", null)).not.toContain("Waiting");
 	});
 
+	it("says a keyed start is being retried, calmly, and offers Retry when it gives up", () => {
+		expect(startupQueueState("starting", null, { retrying: true })).toBe(
+			"Still starting — trying again…",
+		);
+		// An ordinary first attempt still adds no words (the splash owns it).
+		expect(startupQueueState("starting", null, { retrying: false })).toBeNull();
+		expect(startupQueueState("unconfirmed", null, { keyed: true })).toBe(
+			"Couldn't reach your computer yet",
+		);
+		expect(startupQueueState("unconfirmed", null, { keyed: false })).toBe(
+			"Start not confirmed",
+		);
+	});
+
 	it("maps the states that can still drain, or cannot start at all", () => {
 		expect(startupQueueState("ready", "sid")).toBe("Sending queued messages…");
 		expect(startupQueueState("refused", null)).toBe("Not started");
