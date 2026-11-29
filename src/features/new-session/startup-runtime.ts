@@ -5,7 +5,12 @@ import {
 	registerStartupAuthorizationCleanup,
 } from "@/connection/startup-authorization";
 import { promptImageSchema } from "@/contracts/schemas";
-import { durableStartLicence, gatedStart } from "@/features/home/start-targets";
+import {
+	type DurableStartProof,
+	durableStartLicence,
+	gatedStart,
+	liveDurableStartLicence,
+} from "@/features/home/start-targets";
 import {
 	draftKey,
 	hasOrdinarySessionDraft,
@@ -31,6 +36,17 @@ import {
 } from "./startup-coordinator";
 import { startupDeviceStore } from "./startup-device-store";
 import { waitForLiveSession } from "./startup-reopen";
+
+/** Only the local pre-fetch fence can construct this. A decoded HTTP refusal
+ * may carry the same code, but does not prove that no POST left the phone. */
+class LocalStartVeto extends RelayError {
+	constructor(readonly veto: "stale-proof" | "fenced") {
+		super("rejected", "Start receipt support changed", {
+			code: "create_capability_unconfirmed",
+			envelope: "clear",
+		});
+	}
+}
 
 const LOCAL_ID = /^[0-9a-f-]{36}$/i;
 
@@ -336,20 +352,41 @@ function dependencies(
 		 *  also the path a RESTORED record replays by on `resume()`, before the
 		 *  home has rendered, so the capability check must live here, not only
 		 *  in the screen. A body naming no target is sent unchanged. */
-		start: (selection, proof) =>
-			gatedStart(client, selection, () => {
-				// Both the disk write and async credential renewal can outlive the
-				// proof. This runs next to fetch; it never needs a second GET.
+		start: async (selection, proof, fence) => {
+			const keyed = selection.create_request_id !== undefined;
+			const dispatch = (
+				candidate: DurableStartProof | undefined,
+				allowed = fence.active,
+			) =>
+				gatedStart(client, selection, () => {
+					// A disk write or credential renewal can outlive both owners.
+					if (
+						!current(auth) ||
+						!allowed() ||
+						!candidate ||
+						candidate.keyed !== keyed
+					)
+						throw new LocalStartVeto("fenced");
+					if (!candidate.isCurrent()) throw new LocalStartVeto("stale-proof");
+				});
+			const mayHandoff = () => fence.active() && fence.withinBudget();
+			try {
+				return await dispatch(proof);
+			} catch (failure) {
 				if (
-					!current(auth) ||
-					!proof?.isCurrent() ||
-					proof.keyed !== (selection.create_request_id !== undefined)
+					!(failure instanceof LocalStartVeto) ||
+					failure.veto !== "stale-proof" ||
+					!mayHandoff()
 				)
-					throw new RelayError("rejected", "Start receipt support changed", {
-						code: "create_capability_unconfirmed",
-						envelope: "clear",
-					});
-			}),
+					throw failure;
+				const live = liveDurableStartLicence(client);
+				if (live?.keyed !== keyed) throw failure;
+				// This is still the same attempt and saved body: no fetch ran.
+				// Re-fence against the accepted frame; further churn holds instead
+				// of spinning on credentials, polling REST, or changing the key.
+				return dispatch(live, mayHandoff);
+			}
+		},
 		keyedStart: () => durableStartLicence(client),
 		resumeSession: (sessionId) => client.resumeSession(sessionId),
 		waitForLiveSession: (sessionId, pid, signal) =>
@@ -423,8 +460,8 @@ export async function openStartup(
 					key,
 				);
 			else {
-				/* A create still in flight when New is pressed may save its session id
-				 * into the OLD record after the pointer has moved: the coordinator keeps
+				/* An in-flight create or witnessed Resume can save its session id into
+				 * the OLD record after the pointer has moved: the coordinator keeps
 				 * that late write (it only forbids navigation and dispatch in a replaced
 				 * scope). Without a mapping that conversation exists but cannot be found
 				 * after a restart, so map it the moment it lands. */

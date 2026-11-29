@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { RelayEndpoints } from "@/relay/endpoints";
+import { RelayEndpoints } from "@/relay/endpoints";
+import { RelayError } from "@/relay/errors";
+import { RelayHttpClient } from "@/relay/http";
+import {
+	memoryEnvelopeStore,
+	RetryEnvelopeStore,
+} from "@/relay/retry-envelope";
+import type { SendCommandInput } from "@/relay/send-command";
+import type { StartupRecord } from "./startup-coordinator";
 
 /* The real runtime module owns module-level maps and platform storage, so the
  * only seams replaced here are the ones it cannot run without in Node: the
@@ -12,7 +20,11 @@ let authorization: { scope: string; revision: number } | null = null;
 let recoveryAuthority: string | null = "owner-a";
 const legacyRace = { enabled: false, calls: 0 };
 let counter = 0;
-let beforeRecordSave: ((record: { phase?: string }) => void) | null = null;
+let beforeRecordSave: ((record: StartupRecord) => void | Promise<void>) | null =
+	null;
+const sendPersistedCommand = vi.hoisted(() =>
+	vi.fn(async (_input: SendCommandInput): Promise<void> => undefined),
+);
 let scopeCounter = 0;
 let scope = "scope-u1-0";
 
@@ -26,8 +38,10 @@ vi.mock("./startup-device-store", () => ({
 		keys: async () => [...records.keys()],
 		get: async (key: string) => records.get(key) ?? null,
 		set: async (key: string, value: string) => {
-			if (beforeRecordSave && value.startsWith("{"))
-				beforeRecordSave(JSON.parse(value));
+			if (beforeRecordSave && value.startsWith("{")) {
+				const barrier = beforeRecordSave(JSON.parse(value));
+				if (barrier) await barrier;
+			}
 			records.set(key, value);
 		},
 		clear: async () => {
@@ -62,10 +76,10 @@ vi.mock("@/features/session/envelope-store", () => ({
 	envelopeStoreFor: () => ({}),
 }));
 vi.mock("@/relay/send-command", () => ({
-	sendPersistedCommand: async () => undefined,
+	sendPersistedCommand,
 }));
 
-const { openStartup } = await import("./startup-runtime");
+const { openStartup, startupForSession } = await import("./startup-runtime");
 /* Loaded with `openStartup`, so it is the SAME module instance the runtime's
  *  `gatedStart` reads its licence register from: tests below reset the module
  *  registry, and a later import would hand back a fresh, empty register. */
@@ -78,6 +92,13 @@ const auth = () => {
 	return authorization;
 };
 const activeKey = (forScope: string) => JSON.stringify([forScope, "active"]);
+const keyedCapabilities = {
+	session_start: {
+		version: 1,
+		durable_idempotency: true,
+		receipt_capacity: 4096,
+	},
+};
 
 /* A create that can never be confirmed: no RelayError, so the coordinator
  * classifies it `ambiguous` — the state UX U1 trapped Home in. */
@@ -312,6 +333,103 @@ describe("an unconfirmed start does not own the next draft", () => {
 		expect(restored.snapshot().draft).toEqual({ text: "", images: [] });
 	});
 
+	it("R3-1: New during a witnessed Resume SID write keeps the original queue reachable", async () => {
+		const sid = "confirmed-resume";
+		const images = [{ mime_type: "image/png" as const, data_b64: "YWJj" }];
+		const startSession = vi.fn(async () => {
+			throw new RelayError("rejected", "Live owner not yet confirmed", {
+				status: 409,
+				code: "create_indeterminate",
+				sessionId: sid,
+			});
+		});
+		const resumeSession = vi.fn(async () => ({
+			session_id: sid,
+			pid: 17,
+			starting: true,
+		}));
+		const stop = vi.fn();
+		const relay = {
+			startSession,
+			resumeSession,
+			sessionStream: (
+				_sid: string,
+				handlers: Parameters<RelayEndpoints["sessionStream"]>[1],
+			) => ({
+				stop,
+				connection: {
+					start: () =>
+						handlers.onFrame({
+							kind: "projection",
+							data: { session_id: sid, pid: 17, heartbeat_stale: false },
+						} as Parameters<typeof handlers.onFrame>[0]),
+				},
+			}),
+		} as unknown as RelayEndpoints;
+		noteDurableStart(relay, keyedCapabilities);
+		sendPersistedCommand.mockClear();
+		const original = await openStartup(auth(), relay);
+		await original.configure({ cwd: "/home/fixture" });
+		original.edit("original text", images);
+		await original.enqueue();
+		await original.settled();
+		const queue = original.snapshot().queue;
+		expect(queue).toEqual([
+			expect.objectContaining({
+				command_id: expect.any(String),
+				text: "original text",
+				images,
+			}),
+		]);
+		expect(original.snapshot()).toMatchObject({
+			phase: "recover",
+			sessionId: null,
+		});
+		const originalKey = JSON.stringify([scope, records.get(activeKey(scope))]);
+		const writing = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		beforeRecordSave = (record) => {
+			if (record.sessionId !== sid) return;
+			writing.resolve();
+			return release.promise;
+		};
+		const resuming = original.resumeHeld();
+		try {
+			// The storage barrier is after the matching live frame, not after the ACK.
+			await Promise.race([
+				writing.promise,
+				resuming.then(() => {
+					throw new Error("Resume settled before the witnessed SID write");
+				}),
+			]);
+			expect(stop).toHaveBeenCalledOnce();
+			expect(resumeSession).toHaveBeenCalledExactlyOnceWith(sid);
+			const fresh = await openStartup(auth(), relay, true);
+			expect(fresh).not.toBe(original);
+			expect(fresh.snapshot()).toMatchObject({
+				sessionId: null,
+				queue: [],
+				draft: { text: "", images: [] },
+			});
+		} finally {
+			beforeRecordSave = null;
+			release.resolve();
+			await resuming;
+		}
+		expect(sendPersistedCommand).not.toHaveBeenCalled();
+		expect(startSession).toHaveBeenCalledOnce();
+		expect(JSON.parse(records.get(originalKey) ?? "null")).toMatchObject({
+			sessionId: sid,
+			queue,
+		});
+		const reopened = await startupForSession(auth(), relay, sid);
+		expect(reopened?.snapshot()).toMatchObject({ sessionId: sid, queue });
+		expect(records.get(JSON.stringify([scope, "session", sid]))).toBe(
+			originalKey,
+		);
+		expect(sendPersistedCommand).not.toHaveBeenCalled();
+	});
+
 	it("New on an untouched empty draft reuses the same owner instead of leaking ids", async () => {
 		const first = await openStartup(auth(), client);
 		first.resume();
@@ -362,62 +480,177 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 	});
 
 	it.each([
-		["keyed stream", true, true, false],
-		["legacy stream", false, true, false],
-		["probe withdrawal", true, false, true],
-		["same capability, new generation", true, true, true],
+		"keyed generation",
+		"REST to keyed",
+		"keyed to legacy",
+		"legacy to keyed",
+		"proof withdrawn",
+		"foreground retired at the replacement fence",
+		"authorization retired",
+		"remote refusal with the same code",
 	] as const)(
-		"does not dispatch a stale capability decision after saving (%s)",
-		async (_label, keyed, live, withdraw) => {
-			const caps = {
-				session_start: {
-					version: 1,
-					durable_idempotency: true,
-					receipt_capacity: 4096,
-				},
+		"R3-2: reconciles only a local pre-fetch veto (%s)",
+		async (scenario) => {
+			const cold = scenario === "REST to keyed";
+			const succeeds = cold || scenario === "keyed generation";
+			const remote = scenario === "remote refusal with the same code";
+			const rotate = () => {
+				noteDurableStart(relay, null);
+				noteDurableStart(relay, keyedCapabilities);
 			};
-			const actual = {
-				sessions: vi.fn(async () => ({ capabilities: caps })),
-				startSession: vi.fn(async () => ({
-					ok: true as const,
-					pid: 1,
-					session_id: "correct",
-				})),
-			};
-			const relay = actual as unknown as RelayEndpoints;
-			if (live) noteDurableStart(relay, keyed ? caps : {});
+			const requests: { path: string; method?: string; body: unknown }[] = [];
+			let retireForeground = () => {};
+			let authorizations = 0;
+			const relay = new RelayEndpoints(
+				new RelayHttpClient({
+					baseUrl: "http://fixture.invalid",
+					auth: async () => {
+						++authorizations;
+						// Both the old and replacement proofs must survive the credential await.
+						if (cold && authorizations === 2) rotate();
+						if (
+							scenario === "foreground retired at the replacement fence" &&
+							authorizations === 1
+						)
+							retireForeground();
+						if (scenario === "authorization retired" && authorizations === 1) {
+							rotate();
+							authorization = null;
+						}
+						return { cookie: null, origin: null, credentials: "omit" };
+					},
+					fetchImpl: async (input, init) => {
+						const path = new URL(String(input)).pathname;
+						requests.push({
+							path,
+							method: init?.method,
+							body:
+								typeof init?.body === "string" ? JSON.parse(init.body) : null,
+						});
+						if (path === "/api/sessions")
+							return Response.json({
+								sessions: [],
+								degraded: [],
+								capabilities: keyedCapabilities,
+							});
+						if (path === "/api/sessions/start") {
+							if (remote) {
+								rotate(); // A positive current proof exists, but the first POST left.
+								return Response.json(
+									{
+										error: "capability changed",
+										code: "create_capability_unconfirmed",
+									},
+									{ status: 409 },
+								);
+							}
+							return Response.json({ ok: true, pid: 1, session_id: "correct" });
+						}
+						if (path === "/api/sessions/correct/command")
+							return Response.json({ ok: true, detail: "prompt admitted" });
+						throw new Error(`unexpected fixture request ${path}`);
+					},
+				}),
+			);
+			if (!cold)
+				noteDurableStart(
+					relay,
+					scenario === "legacy to keyed" ? {} : keyedCapabilities,
+				);
 			const startup = await openStartup(auth(), relay);
+			retireForeground = () => startup.pause();
 			await startup.configure({ cwd: "/home/fixture" });
 			startup.edit("saved prompt", []);
+			const committed: StartupRecord[] = [];
 			beforeRecordSave = (record) => {
 				if (record.phase !== "starting") return;
-				if (withdraw) noteDurableStart(relay, null);
-				noteDurableStart(relay, withdraw || !keyed ? caps : {});
+				committed.push(record);
+				switch (scenario) {
+					case "keyed generation":
+					case "foreground retired at the replacement fence":
+						rotate();
+						break;
+					case "keyed to legacy":
+						noteDurableStart(relay, {});
+						break;
+					case "legacy to keyed":
+						noteDurableStart(relay, keyedCapabilities);
+						break;
+					case "proof withdrawn":
+						noteDurableStart(relay, null);
+						break;
+				}
 			};
+			// The production sender and HTTP client count actual fetches, not attempted
+			// calls to startSession that the post-credential fence might still veto.
+			const real = await vi.importActual<typeof import("@/relay/send-command")>(
+				"@/relay/send-command",
+			);
+			const envelopes = new RetryEnvelopeStore({
+				store: memoryEnvelopeStore(),
+			});
+			sendPersistedCommand.mockClear().mockImplementation(async (input) => {
+				await real.sendPersistedCommand({ ...input, envelopes });
+			});
 			try {
 				await startup.enqueue();
 				await startup.settled();
-				expect(startup.snapshot()).toMatchObject({
-					phase: "unconfirmed",
-					startHold: "capability",
-				});
-				expect(actual.startSession).not.toHaveBeenCalled();
-				expect(actual.sessions).toHaveBeenCalledTimes(live ? 0 : 1);
+				expect(committed).toHaveLength(1);
+				const [saved] = committed;
+				if (!saved) throw new Error("no persisted start body");
+				if (scenario !== "legacy to keyed")
+					expect(saved.createRequestId).toEqual(expect.any(String));
+				expect(requests).toEqual([
+					...(cold
+						? [{ path: "/api/sessions", method: "GET", body: null }]
+						: []),
+					...(succeeds || remote
+						? [
+								{
+									path: "/api/sessions/start",
+									method: "POST",
+									body: {
+										...saved.selection,
+										create_request_id: saved.createRequestId,
+									},
+								},
+							]
+						: []),
+					...(succeeds
+						? [
+								{
+									path: "/api/sessions/correct/command",
+									method: "POST",
+									body: expect.objectContaining({
+										text: "saved prompt",
+										command_id: saved.queue[0]?.command_id,
+									}),
+								},
+							]
+						: []),
+				]);
+				expect(sendPersistedCommand).toHaveBeenCalledTimes(succeeds ? 1 : 0);
+				if (succeeds) {
+					expect(startup.snapshot()).toMatchObject({
+						phase: "ready",
+						sessionId: "correct",
+						queue: [],
+					});
+				} else if (scenario !== "authorization retired") {
+					expect(startup.snapshot()).toMatchObject({
+						phase: "unconfirmed",
+						startHold: "capability",
+						queue: saved.queue,
+					});
+				} else {
+					expect(startup.snapshot().sessionId).toBeNull();
+				}
+				if (scenario === "foreground retired at the replacement fence")
+					expect(authorizations).toBe(1);
 			} finally {
 				beforeRecordSave = null;
+				sendPersistedCommand.mockReset();
 			}
-			noteDurableStart(relay, caps);
-			await startup.retry();
-			await startup.settled();
-			expect(actual.startSession).toHaveBeenCalledExactlyOnceWith(
-				expect.objectContaining({ create_request_id: expect.any(String) }),
-				expect.any(Function),
-			);
-			expect(startup.snapshot()).toMatchObject({
-				phase: "ready",
-				sessionId: "correct",
-				queue: [],
-			});
 		},
 	);
 });

@@ -84,10 +84,12 @@ export type StartupDeps = {
 		save(record: StartupRecord): Promise<void>;
 	};
 	/** `selection` is the WIRE body: it carries `create_request_id` exactly when
-	 *  the coordinator holds a key for this intent. */
+	 *  the coordinator holds a key for this intent. The transport rechecks the
+	 *  foreground fence after credentials; a local handoff cannot extend the window. */
 	start(
 		selection: StartSessionRequest,
-		proof?: DurableStartProof,
+		proof: DurableStartProof | undefined,
+		fence: { active(): boolean; withinBudget(): boolean },
 	): Promise<{ session_id: string }>;
 	/** `null` is no authenticated answer; only a negative proof licenses legacy.
 	 * The attempt carries its proof through storage to the final dispatch gate. */
@@ -782,7 +784,13 @@ export class StartupCoordinator {
 			const ownsWrite = () => deps.isCurrent() && !this.revoked;
 			let sessionId: string;
 			try {
-				sessionId = (await deps.start(body, proof ?? undefined)).session_id;
+				sessionId = (
+					await deps.start(body, proof ?? undefined, {
+						active,
+						withinBudget: () =>
+							now() - windowStart < OUTBOX_POLICY.keepTryingMs,
+					})
+				).session_id;
 			} catch (failure) {
 				if (!ownsWrite()) return false;
 				const error = isRelayError(failure) ? failure : null;
@@ -1148,7 +1156,11 @@ export class StartupCoordinator {
 					this.publish({ error: t("mobile.home.start.resume_failed") }, false);
 					return;
 				}
-				if ((await this.acceptSession(sid, ownsWitness)) && ownsWitness())
+				// The exact, noncancelled witness has handed off the SID. New may
+				// rotate during the save: the old authorized record still needs to
+				// publish its SID for mapping, but the retired epoch cannot send.
+				const ownsAdoption = () => !this.revoked && deps.isCurrent();
+				if ((await this.acceptSession(sid, ownsAdoption)) && active())
 					await this.drain();
 			} catch (failure) {
 				if (ownsWitness())

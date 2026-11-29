@@ -1242,6 +1242,51 @@ describe("keyed start (durable idempotency)", () => {
 		},
 	);
 
+	it("R3-1: a witnessed SID write cannot publish or send after authorization retires", async () => {
+		const x = setup(null, { keyed: true });
+		x.setStart(async () => {
+			throw refusal(409, "create_indeterminate", "original");
+		});
+		await send(x);
+		await x.coordinator.settled();
+		x.resumeSession.mockResolvedValue({
+			session_id: "original",
+			pid: 17,
+			starting: true,
+		});
+		x.waitForLiveSession.mockResolvedValue(true);
+		const writing = deferred<void>();
+		const release = deferred<void>();
+		const save = x.store.save.getMockImplementation();
+		if (!save) throw new Error("missing storage fixture");
+		x.store.save.mockImplementation(async (record) => {
+			if (record.sessionId === "original") {
+				writing.resolve();
+				await release.promise;
+			}
+			await save(record);
+		});
+		const resuming = x.coordinator.resumeHeld();
+		try {
+			await Promise.race([
+				writing.promise,
+				resuming.then(() => {
+					throw new Error("Resume settled before the witnessed SID write");
+				}),
+			]);
+			x.revoke(); // Future operations no longer own this authorization.
+		} finally {
+			release.resolve();
+			await resuming;
+		}
+		expect(x.coordinator.snapshot()).toMatchObject({
+			phase: "recover",
+			sessionId: null,
+		});
+		expect(x.send).not.toHaveBeenCalled();
+		expect(x.start).toHaveBeenCalledOnce();
+	});
+
 	it("a corrected selection is a NEW intent and gets a new key (the old key's body is frozen)", async () => {
 		const x = setup(null, { keyed: true });
 		x.setStart(async () => {

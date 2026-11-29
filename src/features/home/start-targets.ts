@@ -522,6 +522,15 @@ const startProof = (
 	isCurrent: () => durableStarts.get(client) === authority,
 });
 
+/** A local dispatch veto can hand off to an already accepted live frame, but
+ * must not start another REST probe just to reauthorize that same attempt. */
+export const liveDurableStartLicence = (
+	client: object,
+): DurableStartProof | null => {
+	const live = durableStarts.get(client);
+	return live?.licence == null ? null : startProof(client, live, live.licence);
+};
+
 /** Existing per-read bound, not a start deadline. If it fires we back off and
  *  read again; a missing answer never authorizes an unsafe legacy start. */
 export const DURABLE_START_PROBE_MS = 4_000;
@@ -540,12 +549,6 @@ export const durableStartLicence = async (
 	probeMs: number = DURABLE_START_PROBE_MS,
 ): Promise<DurableStartProof | null> => {
 	const authority = durableStarts.get(client);
-	const liveProof = () => {
-		const live = durableStarts.get(client);
-		return live?.licence == null
-			? null
-			: startProof(client, live, live.licence);
-	};
 	if (authority?.licence != null)
 		return startProof(client, authority, authority.licence);
 	const controller = new AbortController();
@@ -554,7 +557,8 @@ export const durableStartLicence = async (
 		const frame = await client.sessions({ signal: controller.signal });
 		// A stream change can supersede this read, but a withdrawal never makes
 		// an older REST response current again. The same token fences dispatch.
-		if (durableStarts.get(client) !== authority) return liveProof();
+		if (durableStarts.get(client) !== authority)
+			return liveDurableStartLicence(client);
 		return startProof(
 			client,
 			authority,
@@ -562,7 +566,7 @@ export const durableStartLicence = async (
 		);
 	} catch (error) {
 		if (isRelayError(error) && error.envelope === "clear-all") throw error;
-		return liveProof();
+		return liveDurableStartLicence(client);
 	} finally {
 		clearTimeout(timer);
 	}
