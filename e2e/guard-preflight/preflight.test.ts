@@ -2,10 +2,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+	cpSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	realpathSync,
 	rmSync,
+	statSync,
 	symlinkSync,
 	unlinkSync,
 	writeFileSync,
@@ -21,7 +25,7 @@ import {
 	SOURCE_SHA,
 	verifyIosMetadata,
 } from "./provenance.ts";
-import { verifiedFiles } from "./run.ts";
+import { verifiedFiles, withFixtureSnapshot } from "./run.ts";
 import { assertJournal, checkList, runSocketPreflight } from "./socket.ts";
 
 const intended = {
@@ -72,15 +76,12 @@ function isolated(t: TestContext) {
 	return { dir, env, git };
 }
 
-test("attestation compares raw bytes and closes fixture paths", (t) => {
-	const { dir, git } = isolated(t);
-	const corpus = join(dir, "corpus");
-	const path = join(corpus, "body.json");
-	const expected = '{"fixture": "one"}\n';
-	mkdirSync(corpus);
-	writeFileSync(path, expected);
+function commitCorpus(
+	{ dir, git }: ReturnType<typeof isolated>,
+	select: string,
+) {
 	git(dir, "init", "--quiet", "--object-format=sha1");
-	git(dir, "add", "--", "corpus");
+	git(dir, "add", "--", select);
 	git(
 		dir,
 		"-c",
@@ -92,8 +93,18 @@ test("attestation compares raw bytes and closes fixture paths", (t) => {
 		"-m",
 		"Synthetic fixture",
 	);
-	const sha = git(dir, "rev-parse", "HEAD").toString("utf8").trim();
-	const check = () => verifiedFiles(dir, sha, ["corpus"]);
+	return git(dir, "rev-parse", "HEAD").toString("utf8").trim();
+}
+
+test("attestation compares raw bytes and closes fixture paths", (t) => {
+	const repo = isolated(t);
+	const corpus = join(repo.dir, "corpus");
+	const path = join(corpus, "body.json");
+	const expected = '{"fixture": "one"}\n';
+	mkdirSync(corpus);
+	writeFileSync(path, expected);
+	const sha = commitCorpus(repo, "corpus");
+	const check = () => verifiedFiles(repo.dir, sha, ["corpus"]);
 	assert.deepEqual(
 		check().get(pathToFileURL(path).href),
 		Buffer.from(expected),
@@ -107,9 +118,10 @@ test("attestation compares raw bytes and closes fixture paths", (t) => {
 	assert.throws(check, message("unexpected file in closed checkout tree"));
 	unlinkSync(extra);
 
-	const other = join(dir, "ordinary.json");
+	const other = join(repo.dir, "ordinary.json");
 	writeFileSync(other, expected);
 	unlinkSync(path);
+	assert.throws(check, { code: "ENOENT" });
 	symlinkSync(other, path);
 	assert.throws(check, message("checkout file type or path mismatch"));
 });
@@ -305,8 +317,72 @@ test("sessions observation distinguishes malformed shape from absent capability"
 	);
 });
 
-test("actual socket rows, refusals, teardown, and missing-journal controls", async () => {
-	const result = await runSocketPreflight();
+test("all actual socket rows consume the captured corpus, with teardown and journal controls", async (t) => {
+	const repo = isolated(t);
+	const selected = "fixtures/relay";
+	const bodyFile = "http/healthz.json";
+	const defaultCorpus = fileURLToPath(
+		new URL(`../../${selected}`, import.meta.url),
+	);
+	const ownedCorpus = join(repo.dir, selected);
+	cpSync(defaultCorpus, ownedCorpus, { recursive: true });
+	const ownedBody = join(ownedCorpus, bodyFile);
+	const healthFixture = JSON.parse(readFileSync(ownedBody, "utf8"));
+	assert.equal(healthFixture.body.dist, false);
+	// The real health route serves this fixture field, but it is not projected
+	// into the preflight receipt. Distinguish the owned corpus without changing
+	// the Guard assertions or a byte of the default fixture.
+	healthFixture.body.dist = true;
+	const bytes = Buffer.from(`${JSON.stringify(healthFixture)}\n`);
+	writeFileSync(ownedBody, bytes);
+	const sha = commitCorpus(repo, selected);
+	const captured = verifiedFiles(repo.dir, sha, [selected]);
+	const capturedHealth = captured.get(pathToFileURL(ownedBody).href);
+	assert(
+		capturedHealth?.equals(bytes),
+		"Git capture must contain the owned health fixture",
+	);
+
+	// Observe only the synthetic boolean on real HTTP responses: do not stub
+	// the relay, bypass the socket runner, or add raw bodies to the receipt.
+	const seen: { port: number; controlled: boolean }[] = [];
+	const request = globalThis.fetch;
+	t.mock.method(
+		globalThis,
+		"fetch",
+		async (...args: Parameters<typeof fetch>) => {
+			const response = await request(...args);
+			const url = new URL(response.url);
+			if (url.pathname === "/healthz") {
+				const body = await response.clone().json();
+				seen.push({ port: Number(url.port), controlled: body.dist === true });
+			}
+			return response;
+		},
+	);
+	let snapshot: string | undefined;
+	const result = await withFixtureSnapshot(repo.dir, captured, async (dir) => {
+		snapshot = dir;
+		const owner = process.getuid?.();
+		if (owner !== undefined) {
+			const stat = statSync(dir);
+			assert.equal(stat.uid, owner);
+			assert.equal(stat.mode & 0o777, 0o700);
+		}
+		assert(
+			readFileSync(join(dir, bodyFile)).equals(capturedHealth),
+			"snapshot must preserve raw Git bytes",
+		);
+		return runSocketPreflight(dir);
+	});
+	assert(
+		snapshot && !existsSync(snapshot),
+		"snapshot must be removed after the relay closes",
+	);
+	assert.deepEqual(
+		seen,
+		result.rows.map(({ port }) => ({ port, controlled: true })),
+	);
 	assert.deepEqual(
 		result.rows.map(({ label }) => label),
 		[
@@ -334,7 +410,11 @@ test("actual socket rows, refusals, teardown, and missing-journal controls", asy
 	assert.deepEqual(driver.guard, []);
 	assert.equal(driver.full.at(-1)?.status, 404);
 	assert.equal(driver.full.at(-1)?.path, "/api/guard");
-	assert.equal(result.negativeControl.rejected, true);
+	assert.deepEqual(result.negativeControl, {
+		rejected: true,
+		assertion:
+			"driver-404-control as no-capability: full journal row count 6, expected 5",
+	});
 	assert.throws(
 		() => assertJournal("missing", undefined, driver.full),
 		message("full journal missing"),
@@ -349,5 +429,31 @@ test("actual socket rows, refusals, teardown, and missing-journal controls", asy
 	assert.throws(
 		() => assertJournal("wrong status", changed, driver.full),
 		message("full journal row \\d+ mismatch"),
+	);
+	const tree = repo
+		.git(repo.dir, "rev-parse", `${sha}:${selected}`)
+		.toString("utf8")
+		.trim();
+	t.diagnostic(
+		`owned Git corpus ${tree} -> private snapshot -> ${seen.length}/${result.rows.length} loopback health responses; listeners and snapshot closed`,
+	);
+});
+
+test("an incomplete owned snapshot refuses instead of using the default and is removed", async (t) => {
+	const { dir } = isolated(t);
+	const entry = pathToFileURL(join(dir, "fixtures/relay/http/owned.json")).href;
+	const captured = new Map([[entry, Buffer.from('{"body":{}}\n')]]);
+	let snapshot: string | undefined;
+	await assert.rejects(
+		withFixtureSnapshot(dir, captured, async (directory) => {
+			snapshot = directory;
+			// No SSE directory: the explicit corpus must fail before listening.
+			return runSocketPreflight(directory);
+		}),
+		{ code: "ENOENT" },
+	);
+	assert(
+		snapshot && !existsSync(snapshot),
+		"snapshot must be removed on refusal",
 	);
 });

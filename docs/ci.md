@@ -1041,7 +1041,9 @@ comparisons, not measurements of a hosted Guard dispatch.
 The receipt separates workflow/harness identity from candidate commit and
 fixture trees. The harness compares actual regular checkout files and closed
 subtrees to raw Git blobs, and its loader accepts only builtins and the verified
-TypeScript buffers. The iOS row rechecks the public [push run and artifact
+TypeScript buffers. Every relay row reads the verified corpus buffers from an
+owner-only temporary snapshot, not the checkout default. The snapshot is removed
+on success or failure. The iOS row rechecks the public [push run and artifact
 metadata](https://github.com/damianvtran/local-operator-mobile/actions/runs/46107433964)
 against the explicit inputs, including the expiry, without downloading the ZIP.
 An expired artifact fails; do not fall back to another run or a release build.

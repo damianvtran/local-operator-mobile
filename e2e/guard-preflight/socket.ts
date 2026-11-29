@@ -363,13 +363,14 @@ const PAIRING = [
 ];
 
 async function fixture(
+	fixturesDir: string,
 	label: string,
 	scenario: string,
 	mounted: boolean,
 	steps: readonly Step[],
 ) {
 	const password = randomBytes(24).toString("hex");
-	const relay = createRelay({ scenario, password, quiet: true });
+	const relay = createRelay({ fixturesDir, scenario, password, quiet: true });
 	relay.state.journalAll = true;
 	const observation = async () => {
 		const { port, url: origin } = await relay.listen({
@@ -513,20 +514,23 @@ async function fixture(
 	return { ...result, cleanup: { listening: false, connections } };
 }
 
-export async function runSocketPreflight() {
+export async function runSocketPreflight(fixturesDir: string) {
+	// The mock's checkout default is for other callers, never an attested row.
+	assert(fixturesDir, "relay preflight: a fixture snapshot is required");
+	const world = fixture.bind(null, fixturesDir);
 	const rows = [
-		await fixture("team-share-revoke", "guard-waiting", true, shareStop),
-		await fixture("team-decline", "guard-waiting", true, decline),
-		await fixture("team-refusals", "guard-waiting", true, controls),
+		await world("team-share-revoke", "guard-waiting", true, shareStop),
+		await world("team-decline", "guard-waiting", true, decline),
+		await world("team-refusals", "guard-waiting", true, controls),
 	];
 	for (const role of ["owner", "admin", "member"] as const) {
 		const scenario = `guard-non-team-${role}`;
-		rows.push(await fixture(scenario, scenario, true, nonTeam(role)));
+		rows.push(await world(scenario, scenario, true, nonTeam(role)));
 	}
-	const noGuard = await fixture("no-capability", "idle", false, []);
+	const noGuard = await world("no-capability", "idle", false, []);
 	// Fresh socket/world, not part of the no-Guard window. The positive-control
 	// 404 proves the full journal sees traffic the absent Guard store cannot log.
-	const driver = await fixture("driver-404-control", "idle", false, [
+	const driver = await world("driver-404-control", "idle", false, [
 		get(STATUS, fields("older fixture Guard 404", { error: "not found" }), 404),
 	]);
 	const wrongLabel = "driver-404-control as no-capability";

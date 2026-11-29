@@ -1,16 +1,27 @@
 import { execFileSync } from "node:child_process";
-import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import {
+	lstatSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { isBuiltin, registerHooks } from "node:module";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const HARNESS = "e2e/guard-preflight";
 const WORKFLOW = ".github/workflows/guard-native-preflight.yml";
 const SOURCE_TREE = "1079840987e0397ed2686c6d22399c333408ec1d";
+const RELAY_CORPUS = "fixtures/relay";
 const FIXTURE_TREES = {
 	"tools/mock-relay": "17262f90245521c113e6de061b04fcc0da4fe5f8",
-	"fixtures/relay": "aa3c5eb616726ce1b217cc14b02fd0e8709b55ba",
+	[RELAY_CORPUS]: "aa3c5eb616726ce1b217cc14b02fd0e8709b55ba",
 };
 // Runtime imports outside the two fixture trees. The selected Guard/idle
 // scenarios don't access other corpora, start helper processes or serve a dist.
@@ -154,6 +165,36 @@ export function verifiedFiles(root: string, sha: string, paths: string[]) {
 	}
 	requireCheck(cursor === batch.length, "unexpected Git blob batch output");
 	return verified;
+}
+
+export async function withFixtureSnapshot<T>(
+	root: string,
+	verified: ReadonlyMap<string, Buffer>,
+	use: (fixturesDir: string) => Promise<T>,
+): Promise<T> {
+	const parent = realpathSync(tmpdir());
+	const checkoutPrefix = root.endsWith(sep) ? root : `${root}${sep}`;
+	requireCheck(
+		parent !== root && !parent.startsWith(checkoutPrefix),
+		"temporary corpus must be outside the checkout",
+	);
+	const snapshot = mkdtempSync(join(parent, "guard-preflight-fixtures-"));
+	try {
+		// mkdtemp creates an owner-only directory. Use the Git buffers directly,
+		// not copies of mutable checkout files, so the existing on-disk parser
+		// sees the attested bytes without changing fixture semantics elsewhere.
+		const prefix = `${pathToFileURL(join(root, RELAY_CORPUS)).href}/`;
+		for (const [url, bytes] of verified) {
+			if (!url.startsWith(prefix)) continue;
+			// verifiedFiles admits only regular blobs with plain path components.
+			const file = join(snapshot, url.slice(prefix.length));
+			mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+			writeFileSync(file, bytes, { mode: 0o600, flag: "wx" });
+		}
+		return await use(snapshot);
+	} finally {
+		rmSync(snapshot, { recursive: true, force: true });
+	}
 }
 
 function pinnedModules(sources: Map<string, Buffer>) {
@@ -390,17 +431,16 @@ async function main() {
 						requiredBuild:
 							"self-contained release APK with assets/index.android.bundle",
 					};
-			// The corpus is walked from disk by the unchanged synthetic flow.
-			// Check all its entries just before import and running the socket rows,
-			// with no remote metadata work between attestation and the fixture.
 			phase = "checking committed fixture bytes and paths";
-			for (const [url, bytes] of verifiedFiles(root, sourceSha, FIXTURE_PATHS))
-				sources.set(url, bytes);
-			phase = "running the synthetic Guard socket checks";
-			const { runSocketPreflight }: typeof import("./socket.ts") = await import(
-				`./${HARNESS}/socket.ts`
-			);
-			const socket = await runSocketPreflight();
+			const fixtures = verifiedFiles(root, sourceSha, FIXTURE_PATHS);
+			for (const [url, bytes] of fixtures) sources.set(url, bytes);
+			phase = "materializing verified fixture corpus";
+			const socket = await withFixtureSnapshot(root, fixtures, async (dir) => {
+				phase = "running the synthetic Guard socket checks";
+				const { runSocketPreflight }: typeof import("./socket.ts") =
+					await import(`./${HARNESS}/socket.ts`);
+				return runSocketPreflight(dir);
+			});
 			console.log(
 				JSON.stringify(
 					{
