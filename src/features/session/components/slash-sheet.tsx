@@ -21,6 +21,10 @@ import { Sheet } from "@/ui/components";
  * sheet that decided for itself would have needed editing to survive a remote
  * field change.
  *
+ * Visibility is the draft (`visibleSlashQuery`): open while it starts with `/`,
+ * unless the reader dismissed that exact draft with the X, the backdrop or the
+ * back gesture, which all arrive as `onClose`.
+ *
  * The catalogue is rendered in the relay's order when the filter is empty — the
  * relay ranks its own commands, and re-sorting an unsearched list throws away an
  * answer the server already gave.

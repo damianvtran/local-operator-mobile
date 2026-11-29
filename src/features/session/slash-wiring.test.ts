@@ -45,4 +45,25 @@ describe("the slash sheet's catalogue state", () => {
 		expect(props).toContain("loading={runtime.commandsLoading}");
 		expect(props).toContain("failed={runtime.commandsFailed}");
 	});
+
+	/* The screen cannot be mounted by this runner, so the three hand-offs that
+	 * make the sheet dismissible are pinned in source; the behaviour itself is
+	 * walked in `slash.test.ts` ("dismissing the slash sheet"). */
+	it("can be dismissed: onClose remembers the draft and one `slash` feeds every reader", () => {
+		const screen = read("../../../app/(app)/session/[id].tsx");
+		const sheet = screen.slice(screen.indexOf("<SlashSheet"));
+		const props = sheet.slice(0, sheet.indexOf("/>"));
+		expect(props).not.toContain("onClose={() => undefined}");
+		expect(props).toContain(
+			"onClose={() => setSlashDismissedDraft(composer.draft)}",
+		);
+		expect(props).toContain("visible={slash !== null}");
+		expect(screen).toContain(
+			"visibleSlashQuery(composer.draft, slashDismissedDraft)",
+		);
+		/* A dismissed sheet must not hold the read-receipt gate nor pin the card. */
+		expect(screen).toContain("slash: slash !== null,");
+		expect(screen).toContain("slashQuery={slash}");
+		expect(screen).toContain("settleSlashDismissal(composer.draft, dismissed)");
+	});
 });

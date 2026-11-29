@@ -110,6 +110,10 @@ import { RemoteSessionGate } from "@/features/session/remote-session-gate";
 import { sessionSupplementsAvailable } from "@/features/session/remote-supplements";
 import { sessionChipLabels } from "@/features/session/session-chips";
 import { useSkills } from "@/features/session/skills/use-skills";
+import {
+	settleSlashDismissal,
+	visibleSlashQuery,
+} from "@/features/session/slash";
 import { sessionFactsFrom } from "@/features/session/state-marker";
 import { createScrollPresence } from "@/features/session/transcript-presence";
 import { useAsksSheet } from "@/features/session/use-asks-sheet";
@@ -521,8 +525,18 @@ function Session() {
 	/* The slash sheet's visibility — read by the ack gate (an open slash sheet
 	 *  holds the screen, R2-2) as well as by the sheet itself, so it is
 	 *  declared above both readers. */
+	const [slashDismissedDraft, setSlashDismissedDraft] = useState<string | null>(
+		null,
+	);
+	/* The dismissal lives only while the draft is still the dismissed text, so
+	 *  any edit (or clearing and typing `/` again) brings the menu back. */
+	useEffect(() => {
+		setSlashDismissedDraft((dismissed) =>
+			settleSlashDismissal(composer.draft, dismissed),
+		);
+	}, [composer.draft]);
 	const slash = controlPolicy.allows("slash")
-		? draftSlashQuery(composer.draft)
+		? visibleSlashQuery(composer.draft, slashDismissedDraft)
 		: null;
 
 	/* The read receipt: fires only when the completion's END is genuinely on
@@ -2124,7 +2138,7 @@ function Session() {
 							slashSheet={
 								<SlashSheet
 									visible={slash !== null}
-									onClose={() => undefined}
+									onClose={() => setSlashDismissedDraft(composer.draft)}
 									commands={runtime.commands}
 									query={slash ?? ""}
 									loading={runtime.commandsLoading}

@@ -10,8 +10,9 @@ import { isRelayError, type RelayEndpoints } from "@/relay";
  * things: `void endpoints.command(...)` with no in-flight flag (so a double tap
  * sent it twice), no `catch` (so a refusal carrying a code the client is supposed
  * to decide on became an unhandled rejection with no surface), and no draft clear
- * — which on this screen is also what dismisses the sheet, since the sheet's
- * visibility IS the draft (`slashQuery(draft) !== null`).
+ * — which on this screen is also what closes the sheet, since the sheet's
+ * visibility is the draft (`visibleSlashQuery`) unless the reader dismissed that
+ * exact draft.
  *
  * The effects are injected rather than closed over so this stays a plain module:
  * the composer is a hook inside a component, and the RN renderer cannot be loaded
@@ -50,8 +51,9 @@ export const sendSlashCommand = async (
 			command: input.request.command,
 			args: input.request.args,
 		});
-		/* Clearing the draft is what closes the sheet: `SlashSheet`'s `visible` is
-		 * `slashQuery(draft) !== null`, and its `onClose` is a no-op. A refused
+		/* Clearing the draft is what closes the sheet after a pick: `SlashSheet`'s
+		 * `visible` is `visibleSlashQuery(draft, dismissed) !== null` (the X and
+		 * the backdrop dismiss that exact draft instead). A refused
 		 * command therefore keeps the draft, and with it the sheet and the row the
 		 * reader can try again. */
 		effects.setDraft("");

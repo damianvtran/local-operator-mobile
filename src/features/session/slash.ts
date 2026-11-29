@@ -5,7 +5,8 @@
  * here as pure functions so the sheet cannot drift from the composer:
  *
  * 1. **The trigger is a leading `/` on a single line.** `slashQuery` returns
- *    `null` for anything else, and `null` is what closes the sheet. The web
+ *    `null` for anything else, and `null` is what closes the sheet (as does a
+ *    dismissal of that exact draft, `visibleSlashQuery`). The web
  *    client's shape, kept: a `/` in the middle of a sentence is prose, and a
  *    multi-line draft is never a command.
  * 2. **A tap either fills or runs, and which one is a property of the CATALOGUE,
@@ -40,6 +41,40 @@ export const slashQuery = (text: string): string | null => {
 	const space = text.indexOf(" ");
 	return (space === -1 ? text.slice(1) : text.slice(1, space)).toLowerCase();
 };
+
+/**
+ * The slash query the SHEET should show: `slashQuery(draft)` unless the reader
+ * dismissed exactly this draft.
+ *
+ * The sheet's visibility is the draft (a leading `/` opens it), which used to
+ * leave it with no way out: the X, the backdrop and the back gesture all called a
+ * no-op `onClose`, and the sheet covers the composer, so the `/` could not even be
+ * deleted. A dismissal therefore remembers the dismissed TEXT, not a flag: any
+ * edit makes the draft differ and the menu returns (typing `/re` again is asking
+ * for it), while the text itself stays in the composer and sends as before.
+ *
+ * One derived value feeds every reader (the sheet, the composer's presentation
+ * facts and the read-receipt gate), so a dismissed sheet neither holds the screen
+ * nor pins the composer card.
+ */
+export const visibleSlashQuery = (
+	draft: string,
+	dismissedDraft: string | null,
+): string | null =>
+	dismissedDraft !== null && draft === dismissedDraft
+		? null
+		: slashQuery(draft);
+
+/**
+ * The dismissal to keep after the draft changed: dropped as soon as the draft
+ * stops being the dismissed text, so deleting back to a `/` (or clearing and
+ * typing one) reopens the menu instead of matching a stale dismissal.
+ */
+export const settleSlashDismissal = (
+	draft: string,
+	dismissedDraft: string | null,
+): string | null =>
+	dismissedDraft !== null && draft !== dismissedDraft ? null : dismissedDraft;
 
 /**
  * Whether a tap on this command's row only fills the composer.
