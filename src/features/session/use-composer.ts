@@ -155,7 +155,7 @@ export interface ComposerState {
 	/** Runs or fills a slash command the reader tapped in the sheet. It takes the
 	 *  COMMAND, not the text it would produce: the request is derived from the
 	 *  command, so a tap cannot send whatever the draft happened to hold. */
-	slash: (command: SlashCommand) => void;
+	slash: (command: SlashCommand, onFillOnly: (draft: string) => void) => void;
 	answerApproval: (
 		requestId: string,
 		approved: boolean,
