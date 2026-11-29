@@ -1,8 +1,8 @@
 /**
- * `@types/react-dom` is not a dependency of this repository. The hook test
- * (`src/ui/components/modal-stack-entry.test.ts`) is the only thing that renders with
- * `react-dom`'s client, and this declares the two members it uses rather than adding a
- * dependency for them. If that test ever needs a third member, extend this file.
+ * `@types/react-dom` is not a dependency of this repository. Declare only the
+ * React DOM APIs the mounted Node fixtures use rather than adding that dependency.
+ * `createPortal` lets the Commands fixture count actual portal children without
+ * importing the browser-only parts of the RN Web Modal.
  *
  * `flushSync` is the transcript fold test's (`transcript-fold-state.test.ts`): it
  * reads the FIRST committed frame of a render — layout effects applied, passive
@@ -15,5 +15,9 @@ declare module "react-dom/client" {
 	};
 }
 declare module "react-dom" {
+	export function createPortal(
+		children: import("react").ReactNode,
+		container: Element | DocumentFragment,
+	): import("react").ReactPortal;
 	export function flushSync<R>(callback: () => R): R;
 }

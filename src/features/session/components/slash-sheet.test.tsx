@@ -147,8 +147,6 @@ describe("SlashSheet", () => {
 		const closing = render({ visible: false });
 		expect(closing).toContain('data-instant-exit="false"');
 		expect(closing).toContain(`data-return-focus="${CONTROL.composerInput}"`);
-		const leaving = render({ visible: false, returnFocus: false });
-		expect(leaving).toContain('data-instant-exit="true"');
-		expect(leaving).not.toContain("data-return-focus");
+		expect(render({ visible: false, returnFocus: false })).toBe("");
 	});
 });

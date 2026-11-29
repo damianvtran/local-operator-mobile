@@ -31,7 +31,7 @@ import { Sheet } from "@/ui/components";
 export type SlashSheetProps = {
 	visible: boolean;
 	onClose: () => void;
-	/** Only a close within the owning visit may return focus to its composer. */
+	/** Whether the owning visit still holds Commands, even through a normal close. */
 	returnFocus: boolean;
 	commands: SlashCommand[];
 	/** The token after `/` in the composer, which seeds the filter. */
@@ -82,14 +82,18 @@ export const SlashSheet = ({
 		failed,
 	});
 
+	// Closing within the owning visit keeps the web exit and its focus return.
+	// Leaving can happen after that exit started, when `visible` is already false:
+	// unmount the portal rather than waiting for another visibility edge.
+	if (Platform.OS === "web" && !returnFocus) return null;
+
 	return (
 		<Sheet
 			visible={visible}
 			onClose={onClose}
 			// Native Commands must relinquish its window in one edge, not briefly
 			// re-present it during the passive exit (see Sheet's exitInstantly).
-			// Keep the ordinary web exit, but do not animate across navigation.
-			exitInstantly={Platform.OS !== "web" || !returnFocus}
+			exitInstantly={Platform.OS !== "web"}
 			returnFocusTestID={returnFocus ? CONTROL.composerInput : undefined}
 			title={t("mobile.session.sheet_title.commands")}
 			testID={SURFACE.slashSheet}

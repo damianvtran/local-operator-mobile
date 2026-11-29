@@ -23,14 +23,17 @@
  * WHAT IS EMULATED. The native host only: each committed `visible` is one
  * `updateProps`, and the dismiss completion is asynchronous (a macrotask), as
  * UIKit's is. React Native's `Modal.js` routes `onDismiss` to the LATEST props'
- * callback, which the emulation does too.
+ * callback, which the emulation does too. Commands also runs against the web
+ * dismissal path below: the retained route must not keep a closing portal.
  */
 import { act, createElement, type ReactNode, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { AppStateStatus } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SlashCommand } from "@/contracts";
 import { CONTROL, slashCommandId } from "@/ui/a11y";
+import { dismissalsOwed } from "@/ui/modal-dismissal-ledger";
 
 /* `Sheet` imports reanimated and gesture-handler; Node has neither (see the
  * shared reduction's own note). */
@@ -68,7 +71,7 @@ const navigation = {
 vi.mock("expo-router", () => ({ useNavigation: () => navigation }));
 
 const native = vi.hoisted(() => ({
-	platform: "ios" as "ios" | "android",
+	platform: "ios" as "ios" | "android" | "web",
 	requestClose: undefined as (() => void) | undefined,
 	events: [] as string[],
 	isPresented: false,
@@ -79,10 +82,20 @@ const native = vi.hoisted(() => ({
 	dropDismiss: false,
 }));
 
+const web = vi.hoisted(() => ({
+	portal: undefined as HTMLElement | undefined,
+}));
+
 vi.mock("react-native", async (importOriginal) => {
 	const rnw = (await importOriginal()) as Record<string, unknown>;
 	const { useLayoutEffect, useRef: useMockRef } = await import("react");
 	const Animated = rnw.Animated as Record<string, unknown>;
+	const ModalAnimation = (
+		(await import(
+			// @ts-expect-error untyped deep import: RNW ships no declaration for it.
+			"react-native-web/dist/exports/Modal/ModalAnimation"
+		)) as { default: (props: unknown) => ReactNode }
+	).default;
 	/* One `updateProps` per commit, as Fabric's mounting layer applies it. */
 	const Modal = (props: {
 		visible: boolean;
@@ -141,7 +154,24 @@ vi.mock("react-native", async (importOriginal) => {
 				return native.platform;
 			},
 		},
-		Modal,
+		// As in sheet-dismiss-timing.test.tsx, use RNW's actual dismissal
+		// timing. A detached DOM-shim portal lets us count what is still mounted
+		// without claiming to emulate the browser's focus trap or layout.
+		Modal: (props: Parameters<typeof Modal>[0]) =>
+			web.portal
+				? createPortal(
+						createElement(
+							ModalAnimation as never,
+							{
+								visible: props.visible,
+								animationType: "none",
+								onDismiss: props.onDismiss,
+							},
+							props.children,
+						),
+						web.portal,
+					)
+				: createElement(Modal, props),
 		// The Node DOM shim has no native editable host. SlashSheet's filtering
 		// state and row presses are real; no input DOM behavior is asserted here.
 		TextInput: () => null,
@@ -284,6 +314,7 @@ afterEach(async () => {
 	await act(async () => {
 		vi.runOnlyPendingTimers();
 	});
+	web.portal = undefined;
 	dom.dispose();
 	vi.useRealTimers();
 });
@@ -454,6 +485,94 @@ const appState = (state: AppStateStatus) => {
 	route.appState = state;
 	for (const listener of route.changes) listener(state);
 };
+
+describe("Commands visit and web dismissal", () => {
+	const openWebCommands = async () => {
+		native.platform = "web";
+		const portal = document.createElement("div");
+		web.portal = portal;
+		const composer = document.createElement("textarea");
+		composer.focus = vi.fn(() => {
+			Object.assign(document, { activeElement: composer });
+		});
+		Object.assign(document, {
+			querySelectorAll: (selector: string) =>
+				selector === `[data-testid="${CONTROL.composerInput}"]`
+					? [composer]
+					: [],
+		});
+		const screen = await mountCommands();
+		await screen.type("/help");
+		expect(portal.childNodes.length).toBeGreaterThan(0);
+		return { portal, composer, screen };
+	};
+
+	const openAndClose = async () => {
+		const opened = await openWebCommands();
+		native.finishExit = null;
+		await act(async () => native.presses.get(CONTROL.sheetClose)?.onPress?.());
+		// The animation mock can set this during act, after our own null write.
+		const finish = native.finishExit as (() => void) | null;
+		expect(finish).toBeTypeOf("function");
+		expect(opened.screen.editor().picker.query).toBeNull();
+		expect(opened.portal.childNodes.length).toBeGreaterThan(0);
+		expect(dismissalsOwed()).toBe(1);
+		expect(opened.composer.focus).not.toHaveBeenCalled();
+		return { ...opened, finish };
+	};
+
+	it("keeps the portal through an ordinary exit and returns focus once it leaves", async () => {
+		const { portal, composer, screen, finish } = await openAndClose();
+		await act(async () => finish?.());
+		expect(portal.childNodes).toHaveLength(0);
+		expect(composer.focus).toHaveBeenCalledTimes(1);
+		expect(document.activeElement).toBe(composer);
+		expect(dismissalsOwed()).toBe(0);
+		expect(screen.editor().draft).toBe("/help");
+		expect(screen.command).not.toHaveBeenCalled();
+	});
+
+	it("removes an open portal without starting an exit when backgrounded", async () => {
+		const { portal, composer, screen } = await openWebCommands();
+		native.finishExit = null;
+		await act(async () => appState("background"));
+		expect(portal.childNodes).toHaveLength(0);
+		expect(native.finishExit).toBeNull();
+		await act(async () => appState("active"));
+		expect(portal.childNodes).toHaveLength(0);
+		expect(composer.focus).not.toHaveBeenCalled();
+		expect(screen.editor().draft).toBe("/help");
+	});
+
+	it.each(["background", "route blur", "scope switch"])(
+		"removes an already-closing portal on %s, before its exit completes",
+		async (departure) => {
+			const { portal, composer, screen, finish } = await openAndClose();
+			if (departure === "background")
+				await act(async () => appState("background"));
+			else if (departure === "route blur") await act(async () => blurred());
+			else await screen.render("session-b");
+			expect(portal.childNodes).toHaveLength(0);
+			expect(screen.editor().picker.returnFocus).toBe(false);
+			expect(vi.getTimerCount()).toBe(0);
+			expect(dismissalsOwed()).toBe(0);
+
+			if (departure === "background") await act(async () => appState("active"));
+			else {
+				route.focused = true;
+				await screen.render("session-a");
+			}
+			expect(portal.childNodes).toHaveLength(0);
+			// Even a stale completion may not restore focus.
+			await act(async () => finish?.());
+			expect(portal.childNodes).toHaveLength(0);
+			expect(composer.focus).not.toHaveBeenCalled();
+			expect(document.activeElement).toBeNull();
+			expect(screen.editor().draft).toBe("/help");
+			expect(screen.command).not.toHaveBeenCalled();
+		},
+	);
+});
 
 describe("Commands visit and native dismissal", () => {
 	it.each(["X", "scrim", "Android back"])(
