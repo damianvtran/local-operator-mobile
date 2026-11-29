@@ -1927,6 +1927,8 @@ export const resumeSessionResponseSchema = z.looseObject({
 	ok: z.literal(true),
 	pid: z.number().int(),
 	session_id: nonEmpty,
+	/** The child has spawned but cannot necessarily accept commands yet. */
+	starting: z.boolean().optional(),
 });
 
 /* ---------------------------------------------------------------- command ops */

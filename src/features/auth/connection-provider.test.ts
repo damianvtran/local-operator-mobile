@@ -26,6 +26,7 @@ import {
 	useConnection,
 } from "@/features/auth/connection-provider";
 import { homeRecoveryKind } from "@/features/home/home-recovery";
+import { durableStartLicence } from "@/features/home/start-targets";
 import { headerHealth } from "@/features/session/health";
 import { OUTAGE_GRACE_MS } from "@/features/session/resume-hold";
 import { insideResumeWindow } from "@/features/session/resume-plan";
@@ -1179,6 +1180,31 @@ describe("startup authorization is admitted by the route (R1-1)", () => {
 		// ... and the route is still authorized to start work, which is what the
 		// startup coordinator opens on.
 		expect(getStartupAuthorization()).not.toBeNull();
+		const client = latest.relay();
+		if (client === null) throw new Error("missing authenticated client");
+		const prior = listStore.getState().frameCount;
+		mock.pushList({
+			...body("sessions-empty"),
+			capabilities: {
+				session_start: {
+					version: 1,
+					durable_idempotency: true,
+					receipt_capacity: 4096,
+				},
+			},
+		});
+		await until(() => listStore.getState().frameCount > prior);
+		await expect(durableStartLicence(client)).resolves.toBe(true);
+		const advertised = listStore.getState().frameCount;
+		const { capabilities: _previous, ...legacy } = body("sessions-empty");
+		mock.pushList(legacy);
+		await until(() => listStore.getState().frameCount > advertised);
+		// An accepted frame without the capability withdraws the licence on
+		// this authenticated client, with no fallback GET on either reading.
+		await expect(durableStartLicence(client, undefined, true)).resolves.toBe(
+			false,
+		);
+		expect(mock.events).not.toContain("GET /api/sessions");
 	});
 	it("falls back to ONE list REST read when the stream fails before its first frame", async () => {
 		const mock = await relay({ failStream: true });

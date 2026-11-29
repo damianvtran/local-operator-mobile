@@ -5,7 +5,11 @@ import {
 	registerStartupAuthorizationCleanup,
 } from "@/connection/startup-authorization";
 import { promptImageSchema } from "@/contracts/schemas";
-import { durableStartLicence, gatedStart } from "@/features/home/start-targets";
+import {
+	durableStartLicence,
+	gatedStart,
+	knownDurableStart,
+} from "@/features/home/start-targets";
 import {
 	draftKey,
 	hasOrdinarySessionDraft,
@@ -21,6 +25,7 @@ import {
 import { envelopeStoreFor } from "@/features/session/envelope-store";
 import { runPrivateWrite } from "@/features/session/scoped-storage";
 import type { RelayEndpoints } from "@/relay/endpoints";
+import { RelayError } from "@/relay/errors";
 import { sendPersistedCommand } from "@/relay/send-command";
 import {
 	StartupCoordinator,
@@ -29,6 +34,7 @@ import {
 	type StartupRecord,
 } from "./startup-coordinator";
 import { startupDeviceStore } from "./startup-device-store";
+import { waitForLiveSession } from "./startup-reopen";
 
 const LOCAL_ID = /^[0-9a-f-]{36}$/i;
 
@@ -334,11 +340,23 @@ function dependencies(
 		 *  also the path a RESTORED record replays by on `resume()`, before the
 		 *  home has rendered, so the capability check must live here, not only
 		 *  in the screen. A body naming no target is sent unchanged. */
-		start: (selection) => gatedStart(client, selection),
-		/* The creation key is minted only for a relay that advertises durable
-		 *  receipts (`docs/design/mobile-start-receipts.md`). Without it the start
-		 *  keeps the legacy terminal-unconfirmed rule. */
-		keyedStart: () => durableStartLicence(client),
+		start: (selection) => {
+			// The authenticated stream may withdraw a licence during the disk
+			// write. Recheck synchronously at dispatch, without a second GET.
+			if (
+				knownDurableStart(client) !==
+				(selection.create_request_id !== undefined)
+			)
+				throw new RelayError("rejected", "Start receipt support changed", {
+					code: "create_capability_unconfirmed",
+					envelope: "clear",
+				});
+			return gatedStart(client, selection);
+		},
+		keyedStart: (recheck) => durableStartLicence(client, undefined, recheck),
+		resumeSession: (sessionId) => client.resumeSession(sessionId),
+		waitForLiveSession: (sessionId, signal) =>
+			waitForLiveSession(client, sessionId, signal),
 		send: async (sessionId, envelope) => {
 			if (!current(auth)) throw new Error("authorization changed");
 			await sendPersistedCommand({
@@ -398,7 +416,8 @@ export async function openStartup(
 			previousSnapshot.sessionId !== null ||
 			previousSnapshot.queue.length > 0 ||
 			previousSnapshot.phase === "unconfirmed" ||
-			previousSnapshot.phase === "starting";
+			previousSnapshot.phase === "starting" ||
+			previousSnapshot.phase === "recover";
 		if (fresh && holdsPrivateWork) {
 			if (previousSnapshot.sessionId !== null)
 				// Retain the old conversation's unfinished editor for its exact SID.
@@ -415,6 +434,10 @@ export async function openStartup(
 				const rotated = coordinator;
 				const rotatedKey = key;
 				const stop = rotated.subscribe(() => {
+					if (!current(auth)) {
+						stop();
+						return;
+					}
 					const sid = rotated.snapshot().sessionId;
 					if (sid === null) return;
 					stop();

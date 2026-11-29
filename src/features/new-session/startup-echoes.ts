@@ -24,8 +24,9 @@ import type { StartupSnapshot } from "./startup-coordinator";
  *   - `refused` (the relay definitively refused the create): the queue survives
  *     and the row says "not sent — tap to put back"; the tap is the coordinator's
  *     existing `restoreQueueToDraft`, so the draft comes back editable.
- *   - `unconfirmed` / `blocked`: the row stays, captioned "not confirmed", because
- *     the message may exist on the computer. No second POST is implied by it.
+ *   - A held keyed start hasn't sent any prompt. Its caption stays factual;
+ *     the adjacent recovery row owns Retry, Resume or Open conversations.
+ *   - A legacy `unconfirmed` or command `blocked` keeps the old uncertainty caption.
  *   - the auth owner changed: the hook hands back an EMPTY snapshot, so there is
  *     nothing to map and the bytes stay inaccessible.
  *
@@ -38,13 +39,23 @@ import type { StartupSnapshot } from "./startup-coordinator";
  * delivered one.
  */
 export function startupEchoes(
-	snapshot: Pick<StartupSnapshot, "phase" | "queue" | "delivered">,
+	snapshot: Pick<
+		StartupSnapshot,
+		"phase" | "queue" | "delivered" | "createRequestId" | "startHold"
+	> &
+		Partial<Pick<StartupSnapshot, "retrying">>,
 ): PendingEcho[] {
 	const delivered = new Set(
 		snapshot.delivered.map((message) => message.command_id),
 	);
-	const failure: PendingEcho["failure"] =
-		snapshot.phase === "refused"
+	const saved =
+		snapshot.phase === "recover" ||
+		snapshot.startHold !== undefined ||
+		(snapshot.phase === "unconfirmed" &&
+			snapshot.createRequestId !== undefined);
+	const failure: PendingEcho["failure"] = saved
+		? "saved"
+		: snapshot.phase === "refused"
 			? "refused"
 			: snapshot.phase === "unconfirmed" || snapshot.phase === "blocked"
 				? "unconfirmed"
@@ -55,7 +66,11 @@ export function startupEchoes(
 			.filter((message) => !delivered.has(message.command_id))
 			.map((message) => ({
 				...echoOf(message, false),
-				...(failure ? { failure } : {}),
+				...(failure
+					? { failure }
+					: snapshot.retrying
+						? { outbox: "waiting" as const }
+						: {}),
 			})),
 	];
 }

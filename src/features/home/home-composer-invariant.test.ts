@@ -87,7 +87,7 @@ describe("the home's folder warning is structurally outside the composer", () =>
 		);
 		// Every notice, the startup line included, is inside the cap.
 		for (const id of [
-			"testID={SURFACE.startupPending}",
+			"<StartupPending",
 			"testID={CONTROL.homeFoldersBanner}",
 			"testID={CONTROL.homeModelsBanner}",
 			'title="Could not start"',

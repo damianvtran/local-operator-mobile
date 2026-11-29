@@ -11,7 +11,7 @@
  * first turn already runs as that identity (the desktop's own create path).
  *
  * THE ONE HAZARD. Both are licensed by `capabilities.session_start.agent/team`.
- * A relay older than #4367 reads the UNKEYED start (the one this app sends) with
+ * A relay older than #4367 reads an UNKEYED start with
  * `body.get` and silently DROPS an unknown field, so a phone that sent `team`
  * blind would start an UNBOUND chat while its pill said "Lopdev". So the
  * reader's pick is ALWAYS written into the start record (`startTargetField`),
@@ -379,6 +379,13 @@ export const startTargetRefusal = (
 	if (!isRelayError(failure)) return null;
 	const code = failure.code;
 	if (code === undefined || !START_TARGET_CODES.has(code)) return null;
+	// A keyed post-claim refusal names an allocated identity. Do not convert
+	// it to a pre-admission refusal or discard the server's session id here.
+	if (
+		selection.create_request_id !== undefined &&
+		failure.sessionId !== undefined
+	)
+		return null;
 	/* The name the reader picked, not the wire slug (PR #358 U4/D3): the pill
 	 *  says "Growth", so the sentence must too. */
 	const name = label ?? selection.team ?? selection.agent ?? "";
@@ -472,39 +479,42 @@ export const noteStartTargetSupport = (
  * Whether each relay client's computer keeps durable start receipts, as a LIVE
  * frame said it (`capabilities.session_start.durable_idempotency`).
  *
- * Same shape and same reason as `licences`: the coordinator decides whether to
- * mint a creation key where the bytes leave, which can be before the home has
- * rendered (a restored record replays on `resume()`). `undefined` is "no live
- * frame yet" — NOT "unsupported" — and the caller reads the list once to find
- * out (`durableStartLicence`), because assuming `false` on a cold launch would
- * send the very first start of the day, the slowest one, without its key.
+ * Installed on the authenticated client by the connection's accepted live
+ * reads, NOT by the UI's retained capabilities. A live frame with no flag is
+ * a legacy answer; no live reading is unknown, even during reconnect.
  */
-const durableStarts = new WeakMap<object, boolean>();
+const durableStarts = new WeakMap<
+	object,
+	{ licence: boolean | null; live: boolean }
+>();
 
-/** Record a live reading of the relay's receipt capability; `null` forgets it. */
+/** Record the raw live frame (`{}` means absence); `null` withdraws the proof. */
 export const noteDurableStart = (
 	client: object,
 	capabilities: Capabilities | null,
 ): void => {
-	if (capabilities === null) durableStarts.delete(client);
-	else
-		durableStarts.set(
-			client,
-			capabilities.session_start?.durable_idempotency === true,
-		);
+	durableStarts.set(client, {
+		licence:
+			capabilities === null
+				? null
+				: capabilities.session_start?.durable_idempotency === true,
+		live: capabilities !== null,
+	});
 };
 
-/** How long a cold launch waits for the capability read before it starts
- *  without a key. Short on purpose: it sits on the first-send critical path, and
- *  a computer that cannot answer a list read in this long is not going to answer
- *  a start any sooner. */
+/** The final gate before the wire: a newer live frame can withdraw a licence
+ *  while the coordinator is committing the key/body. No second GET is needed. */
+export const knownDurableStart = (client: object) =>
+	durableStarts.get(client)?.licence ?? null;
+
+/** Existing per-read bound, not a start deadline. If it fires we back off and
+ *  read again; a missing answer never authorizes an unsafe legacy start. */
 export const DURABLE_START_PROBE_MS = 4_000;
 
 /**
- * Does this relay license `create_request_id`? The live register first; with no
- * live frame, one bounded read of the session list (which carries the same
- * `capabilities` object). Any failure reads as "no": the legacy unkeyed start
- * is the conservative flow the contract prescribes without the capability.
+ * Does this relay license `create_request_id`? The live register answers the
+ * normal warm path. A replay without a live list stream re-reads rather than
+ * assuming that an earlier REST answer survived a relay downgrade.
  */
 export const durableStartLicence = async (
 	client: {
@@ -513,19 +523,27 @@ export const durableStartLicence = async (
 		}>;
 	},
 	probeMs: number = DURABLE_START_PROBE_MS,
-): Promise<boolean> => {
+	recheck = false,
+): Promise<boolean | null> => {
 	const known = durableStarts.get(client);
-	if (known !== undefined) return known;
+	if (known && known.licence !== null && (known.live || !recheck))
+		return known.licence;
+	// A probe racing a stream update/withdrawal cannot re-authorize an older
+	// answer. The register token changes on either event, including withdrawal.
+	const reading = { licence: null, live: false };
+	durableStarts.set(client, reading);
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), probeMs);
 	try {
 		const frame = await client.sessions({ signal: controller.signal });
-		const licensed =
+		if (durableStarts.get(client) !== reading) return knownDurableStart(client);
+		const licence =
 			frame.capabilities?.session_start?.durable_idempotency === true;
-		durableStarts.set(client, licensed);
-		return licensed;
-	} catch {
-		return false;
+		durableStarts.set(client, { licence, live: false });
+		return licence;
+	} catch (error) {
+		if (isRelayError(error) && error.envelope === "clear-all") throw error;
+		return knownDurableStart(client);
 	} finally {
 		clearTimeout(timer);
 	}

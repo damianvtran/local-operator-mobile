@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import type { PendingEcho } from "@/features/session/pending-echo";
+import type { StartupSnapshot } from "./startup-coordinator";
 
 /**
  * Operator report, TestFlight 906 (2026-11-13), asserted on RENDERED markup
@@ -46,7 +46,33 @@ vi.mock("react-native", async (importOriginal) => {
 		...actual,
 		View: host("div"),
 		Text: host("span"),
-		Pressable: host("div"),
+		Pressable: ({
+			children,
+			testID,
+			onPress,
+			accessibilityLabel,
+			accessibilityRole,
+		}: Omit<HostProps, "children"> & {
+			children?:
+				| React.ReactNode
+				| ((state: { pressed: boolean }) => React.ReactNode);
+			onPress?: () => void;
+			accessibilityRole?: string;
+		}) => {
+			if (testID && onPress) presses.set(testID, onPress);
+			return createElement(
+				"div",
+				{
+					"data-testid": testID,
+					"aria-label": accessibilityLabel,
+					role: accessibilityRole,
+				},
+				typeof children === "function"
+					? children({ pressed: false })
+					: children,
+			);
+		},
+		ActivityIndicator: () => null,
 		ScrollView: host("div"),
 	};
 });
@@ -150,6 +176,11 @@ vi.mock("@/features/session/components/transcript-list", async () => {
 	};
 });
 
+// Run the real Button over a host shim: capture what it actually wires to
+// Pressable, without replacing the action selection or the button itself.
+const presses = vi.hoisted(() => new Map<string, () => void>());
+
+const { StartupPending } = await import("@/features/home/startup-pending");
 const { StartupPreview, StartupTranscript } = await import(
 	"./startup-transcript"
 );
@@ -174,6 +205,7 @@ const echo = (overrides: Partial<PendingEcho> = {}): PendingEcho => ({
 });
 
 beforeEach(() => {
+	presses.clear();
 	runtime.projection = null;
 	runtime.entries = [];
 });
@@ -225,6 +257,123 @@ describe("1 — no 'Conversation started' banner", () => {
 	});
 });
 
+describe("start recovery rendered beside the saved message", () => {
+	it.each([
+		[
+			"unconfirmed",
+			undefined,
+			true,
+			"startup-retry",
+			"Retry",
+			"mobile.home.start.unconfirmed_keyed",
+		],
+		[
+			"refused",
+			"receipts",
+			true,
+			"startup-retry",
+			"Retry",
+			"mobile.home.start.receipts_unavailable",
+		],
+		[
+			"unconfirmed",
+			"capability",
+			false,
+			"startup-retry",
+			"Retry",
+			"mobile.home.start.capability_unconfirmed",
+		],
+		[
+			"unconfirmed",
+			"conflict",
+			true,
+			"startup-check-conversations",
+			"Open conversations",
+			"mobile.home.start.conflict",
+		],
+		[
+			"unconfirmed",
+			undefined,
+			false,
+			"startup-check-conversations",
+			"Open conversations",
+			"mobile.home.start.unconfirmed_legacy",
+		],
+		[
+			"recover",
+			undefined,
+			true,
+			"startup-resume",
+			"Resume",
+			"mobile.home.start.indeterminate",
+		],
+	] as const)(
+		"%s / %s, keyed=%s paints and wires just %s",
+		(phase, startHold, keyed, id, label, message) => {
+			const snapshot: StartupSnapshot = {
+				version: 1,
+				scope: "synthetic",
+				sessionId: null,
+				phase,
+				startHold,
+				...(keyed
+					? { createRequestId: "00000000-0000-4000-8000-000000000001" }
+					: {}),
+				draft: { text: "", images: [] },
+				selection: { cwd: "/synthetic" },
+				queue: [{ op: "prompt", command_id: "c1", text: "saved text" }],
+				delivered: [],
+				loaded: true,
+				retrying: false,
+				error: t(message),
+			};
+			const handlers = {
+				onRetry: vi.fn(),
+				onResume: vi.fn(),
+				onOpenConversations: vi.fn(),
+				onViewQueue: vi.fn(),
+			};
+			const markup = renderToStaticMarkup(
+				<StartupPending snapshot={snapshot} {...handlers} />,
+			);
+			expect(markup).toContain(
+				`data-testid="${id}" aria-label="${label}" role="button"`,
+			);
+			expect(markup).toContain('data-testid="startup-view-queue"');
+			expect([...presses.keys()]).toEqual([id, "startup-view-queue"]);
+			expect(markup).toContain('role="button"');
+			presses.get(id)?.();
+			expect(handlers.onRetry).toHaveBeenCalledTimes(
+				id === "startup-retry" ? 1 : 0,
+			);
+			expect(handlers.onResume).toHaveBeenCalledTimes(
+				id === "startup-resume" ? 1 : 0,
+			);
+			expect(handlers.onOpenConversations).toHaveBeenCalledTimes(
+				id === "startup-check-conversations" ? 1 : 0,
+			);
+			expect(handlers.onViewQueue).not.toHaveBeenCalled();
+		},
+	);
+
+	it("keeps the saved prompt visible without an ambiguous caption or spinner", async () => {
+		const { startupEchoes } = await import("./startup-echoes");
+		const echoes = startupEchoes({
+			phase: "unconfirmed",
+			createRequestId: "00000000-0000-4000-8000-000000000001",
+			queue: [{ op: "prompt", command_id: "c1", text: "saved text" }],
+			delivered: [],
+		});
+		const markup = renderToStaticMarkup(<StartupPreview echoes={echoes} />);
+		expect(markup).toContain("saved text");
+		expect(markup).toContain(t("mobile.home.start.message_saved"));
+		expect(markup).not.toContain(
+			t("mobile.session.pending_echo.not_confirmed_plain"),
+		);
+		expect(markup).not.toContain('data-testid="startup-working-line"');
+	});
+});
+
 describe("2 — the first message is on screen before the start returns", () => {
 	it("the preview paints the message, its image and the working line at once", () => {
 		const markup = renderToStaticMarkup(
@@ -243,8 +392,7 @@ describe("2 — the first message is on screen before the start returns", () => 
 				echoes: [echo({ failure: "unconfirmed" })],
 			}),
 		);
-		/* QA round 1, Q3: this screen has no Retry (a start is never resent),
-		 *  so the caption states the fact and points at nothing. */
+		/* A legacy start has no Retry: its caption cannot point at a replay. */
 		expect(markup).toContain(
 			t("mobile.session.pending_echo.not_confirmed_plain"),
 		);

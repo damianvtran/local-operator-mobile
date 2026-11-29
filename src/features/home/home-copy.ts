@@ -189,17 +189,13 @@ export const tipAt = (index: number): string => {
  * count: the composer's own chip already says "1 queued", and saying it twice on
  * one screen was UX U2. `null` means this row has nothing to add.
  *
- * The important case is `unconfirmed`: the create may or may not have happened,
- * no session id exists, and no automatic retry is possible. "Waiting to start…"
- * was a lie there — nothing was waiting and nothing would start — so the copy
- * names the state instead and the row keeps the queued sheet one tap away.
+ * This is the ordinary queue line. Held creates use the adjacent recovery
+ * notice and action INSTEAD, so the same fact isn't restated in two places.
  */
 export function startupQueueState(
 	phase: StartupPhase,
 	sessionId: string | null,
-	/** `retrying`: a keyed start went unanswered and is being re-sent on its own.
-	 *  `keyed`: the start carries a creation key, so Retry is a safe replay. */
-	options: { retrying?: boolean; keyed?: boolean } = {},
+	options: { retrying?: boolean } = {},
 ): string | null {
 	/* `null` for `starting`: the splash already paints "Starting…" on the same
 	 * screen, and the row existed twice for one state (UX U2). The row still
@@ -207,17 +203,12 @@ export function startupQueueState(
 	 * The exception is a start that has not been answered and is being retried:
 	 * the splash cannot say that, and silence there reads as a hang. Calm words,
 	 * no error styling — nothing has failed that the phone cannot still fix. */
-	if (phase === "starting")
-		return options.retrying
-			? t("mobile.home.startup_queue.starting_retry")
-			: null;
+	if (options.retrying) return t("mobile.home.startup_queue.starting_retry");
+	if (phase === "starting" || phase === "recover" || phase === "unconfirmed")
+		return null;
 	if (sessionId !== null)
 		return phase === "blocked"
 			? t("mobile.home.startup_queue.blocked")
 			: t("mobile.home.startup_queue.sending");
-	if (phase === "unconfirmed")
-		return options.keyed
-			? t("mobile.home.startup_queue.unconfirmed_keyed")
-			: t("mobile.home.startup_queue.unconfirmed");
 	return t("mobile.home.startup_queue.not_started");
 }

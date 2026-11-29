@@ -195,25 +195,37 @@
 		"role": "status",
 		"note": "Used only when the relay sent no refusal sentence of its own for a start request. States the missing folder; does not blame the reader."
 	},
-	"mobile.home.start.check_conversations": {
-		"role": "button",
-		"note": "Action beside the legacy 'may have started' notice; opens the Conversations list. Imperative, two or three words. 'Conversations' is the list's own title: reuse the translation of that title."
+	"mobile.home.start.capability_unconfirmed": {
+		"role": "status",
+		"note": "The phone couldn't confirm whether this computer currently supports safe starts. It sent no new start on this check. The saved prompt hasn't been sent; the adjacent Retry checks again."
 	},
 	"mobile.home.start.conflict": {
 		"role": "status",
-		"note": "Shown when the computer refuses a start because its creation key was already used for a DIFFERENT request. Tell the reader what to do (change folder or model, send again); no codes."
+		"note": "Shown when this start's saved key belongs to a different request. Ask the reader to check the conversation list; retrying this key or starting again here is unsafe. No codes."
+	},
+	"mobile.home.start.indeterminate": {
+		"role": "status",
+		"note": "The computer named the conversation but could not confirm it is ready. The adjacent Resume opens that exact conversation, not a new one; no prompt has been sent."
+	},
+	"mobile.home.start.message_saved": {
+		"role": "status",
+		"note": "Short, lower-case caption below a saved first-message bubble. The prompt hasn't gone to the computer; use the Retry, Resume or Open conversations action in the notice to recover."
 	},
 	"mobile.home.start.receipts_unavailable": {
 		"role": "status",
-		"note": "Shown when the computer cannot record a new conversation right now (its start-receipt store is full or unreadable). Nothing was started and the message is kept. 'Retry' must match the button's translation."
+		"note": "Shown when this computer cannot check or record a start receipt right now. An earlier attempt might already have created the conversation, but no prompt was sent. Retry reuses its original key."
+	},
+	"mobile.home.start.resume_failed": {
+		"role": "status",
+		"note": "Resume did not verify the exact saved conversation as live. No prompt was sent and the same Resume button can retry without creating a different conversation."
 	},
 	"mobile.home.start.unconfirmed_keyed": {
 		"role": "status",
-		"note": "Shown after automatic retries of a start ran out without an answer. The start was never confirmed, the message is kept, and Retry reuses the same request so it cannot start the conversation twice. 'Retry' must match the button's translation."
+		"note": "Shown after automatic retries ran out or stopped without a confirmed start. The prompt hasn't been sent. Retry (the adjacent button) reuses the same request, never a fresh start."
 	},
 	"mobile.home.start.unconfirmed_legacy": {
 		"role": "status",
-		"note": "Shown for an older computer that cannot de-duplicate a start: the conversation MAY exist but the phone never heard back, so nothing is retried automatically. Points at the Conversations list; 'Conversations' must match that list's title."
+		"note": "Shown for an older computer: the conversation MAY exist but the phone never heard back, and no prompt was sent. Ask the reader to check their conversations via the adjacent Open conversations button."
 	},
 	"mobile.home.starting": {
 		"role": "status",
@@ -234,14 +246,6 @@
 	"mobile.home.startup_queue.starting_retry": {
 		"role": "status",
 		"note": "Queue-row state while a start the computer has not answered yet is being retried automatically. Calm, not an error. Keep the em dash and the ellipsis character."
-	},
-	"mobile.home.startup_queue.unconfirmed": {
-		"role": "status",
-		"note": "Queue-row state when the create may or may not have happened and no automatic retry is possible. Must not imply anything is waiting."
-	},
-	"mobile.home.startup_queue.unconfirmed_keyed": {
-		"role": "status",
-		"note": "Queue-row state when automatic retries ran out while the computer was unreachable, but the start CAN be retried safely. Short; it sits beside the queued-messages button."
 	},
 	"mobile.home.suggestion.linear_mcp": {
 		"role": "button",

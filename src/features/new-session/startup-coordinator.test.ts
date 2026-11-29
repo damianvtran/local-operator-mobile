@@ -17,7 +17,12 @@ const deferred = <T>() => {
 };
 const setup = (
 	saved: StartupRecord | null = null,
-	options: { keyed?: boolean; clock?: () => number } = {},
+	options: {
+		keyed?: boolean;
+		clock?: () => number;
+		licence?: () => Promise<boolean | null>;
+		sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+	} = {},
 ) => {
 	let disk = saved;
 	let valid = true;
@@ -58,16 +63,30 @@ const setup = (
 		},
 	);
 	const checkpoint = vi.fn();
+	const resumeSession = vi.fn(
+		async (
+			sessionId: string,
+		): Promise<{ session_id: string; pid: number; starting?: boolean }> => ({
+			session_id: sessionId,
+			pid: 1,
+		}),
+	);
+	const waitForLiveSession = vi.fn(
+		async (_sessionId: string, _signal: AbortSignal) => false,
+	);
 	/* Backoff waits are recorded, never slept: the policy is asserted by value and
 	 * the suite stays free of wall-clock time. */
 	const delays: number[] = [];
-	const coordinator = new StartupCoordinator("authorization-a/server-a", {
+	const deps = {
+		resumeSession,
+		waitForLiveSession,
 		store,
 		checkpointDraft: checkpoint,
 		start,
-		keyedStart: async () => options.keyed === true,
-		sleep: async (ms: number) => {
+		keyedStart: options.licence ?? (async () => options.keyed === true),
+		sleep: async (ms: number, signal: AbortSignal) => {
 			delays.push(ms);
+			await options.sleep?.(ms, signal);
 		},
 		random: () => 0.5,
 		now: options.clock ?? (() => 0),
@@ -75,7 +94,8 @@ const setup = (
 		isCurrent: () => valid,
 		uuid: () =>
 			`00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`,
-	});
+	};
+	const coordinator = new StartupCoordinator("authorization-a/server-a", deps);
 	return {
 		coordinator,
 		checkpoint,
@@ -85,6 +105,8 @@ const setup = (
 		create,
 		entered,
 		admissions,
+		resumeSession,
+		waitForLiveSession,
 		selections,
 		delays,
 		setStart: (
@@ -364,7 +386,8 @@ describe("durable provisional conversation", () => {
 		x.create.resolve({ session_id: "old-session" });
 		await x.coordinator.settled();
 		expect(x.send).not.toHaveBeenCalled();
-		expect(x.disk()?.sessionId).toBe("old-session");
+		expect(x.disk()?.sessionId).toBeNull();
+		expect(x.coordinator.snapshot().sessionId).toBeNull();
 	});
 
 	it("rejects another authorization scope and corrupt records instead of overwriting them", async () => {
@@ -908,7 +931,7 @@ describe("keyed start (durable idempotency)", () => {
 		});
 	});
 
-	it("(c) adopts the session a create_indeterminate refusal names, and mints no second key", async () => {
+	it("(c) keeps an indeterminate start on hold until explicit exact-session Resume", async () => {
 		const x = setup(null, { keyed: true });
 		x.setStart(async () => {
 			throw refusal(409, "create_indeterminate", "named-by-relay");
@@ -916,15 +939,46 @@ describe("keyed start (durable idempotency)", () => {
 		await send(x);
 		await x.coordinator.settled();
 		expect(x.start).toHaveBeenCalledTimes(1);
-		expect(x.coordinator.snapshot().sessionId).toBe("named-by-relay");
+		const held = {
+			phase: "recover",
+			sessionId: null,
+			recoverySessionId: "named-by-relay",
+		};
+		expect(x.coordinator.snapshot()).toMatchObject(held);
+		expect(x.disk()).toMatchObject(held);
+		expect(x.send).not.toHaveBeenCalled();
+		expect(x.resumeSession).not.toHaveBeenCalled();
+		await x.coordinator.resumeHeld();
+		await x.coordinator.settled();
+		expect(x.start).toHaveBeenCalledTimes(1);
+		expect(x.resumeSession).toHaveBeenCalledExactlyOnceWith("named-by-relay");
+		expect(x.send).toHaveBeenCalledTimes(1);
 		expect(x.send).toHaveBeenCalledWith(
 			"named-by-relay",
 			expect.objectContaining({ text: "hello" }),
 		);
 	});
 
+	it("does not retry, edit or re-mint an intent whose key belongs to another request", async () => {
+		const x = setup(null, { keyed: true });
+		x.setStart(async () => {
+			throw refusal(409, "create_conflict");
+		});
+		await send(x);
+		await x.coordinator.settled();
+		const saved = x.disk();
+		expect(saved).toMatchObject({
+			phase: "unconfirmed",
+			startHold: "conflict",
+		});
+		await x.coordinator.retry();
+		await x.coordinator.configure({ cwd: "/elsewhere" }, true);
+		await x.coordinator.settled();
+		expect(x.start).toHaveBeenCalledTimes(1);
+		expect(x.disk()).toEqual(saved);
+	});
+
 	it.each([
-		[409, "create_conflict"],
 		[503, "create_capacity"],
 		[503, "create_receipts_unavailable"],
 	])(
@@ -939,9 +993,15 @@ describe("keyed start (durable idempotency)", () => {
 			const key = x.disk()?.createRequestId;
 			expect(key).toMatch(KEY);
 			expect(x.start).toHaveBeenCalledTimes(1);
-			expect(x.coordinator.snapshot().phase).toBe("refused");
+			expect(x.coordinator.snapshot().phase).toBe(
+				code === "create_capacity" ? "refused" : "unconfirmed",
+			);
 			expect(x.coordinator.snapshot().error).toBeTruthy();
 			expect(x.coordinator.snapshot().queue).toHaveLength(1);
+			if (code === "create_receipts_unavailable") {
+				await x.coordinator.configure({ cwd: "/elsewhere" }, true);
+				expect(x.disk()?.createRequestId).toBe(key);
+			}
 			// Retry replays the very same key, never an unkeyed start.
 			x.setStart(async () => ({ session_id: "s-ok" }));
 			await x.coordinator.retry();
@@ -950,6 +1010,164 @@ describe("keyed start (durable idempotency)", () => {
 				(x.selections[1] as { create_request_id?: string }).create_request_id,
 			).toBe(key);
 			expect(x.coordinator.snapshot().sessionId).toBe("s-ok");
+		},
+	);
+
+	it("freezes the picker selection persisted while capability IO blocked admission", async () => {
+		const gate = deferred<boolean>();
+		const probe = deferred<void>();
+		const x = setup(null, {
+			licence: () => {
+				probe.resolve();
+				return gate.promise;
+			},
+		});
+		let atWire: StartupRecord | null = null;
+		x.setStart(async () => {
+			atWire = x.disk();
+			return { session_id: "frozen" };
+		});
+		await send(x);
+		await probe.promise;
+		await x.coordinator.configure(
+			{ cwd: "/new-picker-choice", model_id: "picked" },
+			true,
+		);
+		expect(x.start).not.toHaveBeenCalled();
+		gate.resolve(true);
+		await x.coordinator.settled();
+		expect(atWire).toMatchObject({
+			phase: "starting",
+			selection: { cwd: "/new-picker-choice", model_id: "picked" },
+			createRequestId: expect.stringMatching(KEY),
+		});
+		expect(x.selections).toEqual([
+			{
+				cwd: "/new-picker-choice",
+				model_id: "picked",
+				create_request_id: x.disk()?.createRequestId,
+			},
+		]);
+	});
+
+	it("keeps the original selection and key after loss, receipt outage, edits and relaunch", async () => {
+		const first = setup(null, { keyed: true });
+		first.setStart(async (attempt) => {
+			if (attempt === 1)
+				throw new Error("lost response after possible admission");
+			throw refusal(503, "create_receipts_unavailable");
+		});
+		await send(first);
+		await first.coordinator.settled();
+		const saved = first.disk();
+		expect(saved).toMatchObject({
+			phase: "unconfirmed",
+			startHold: "receipts",
+			createRequestId: expect.stringMatching(KEY),
+		});
+		await first.coordinator.configure({ cwd: "/changed" }, true);
+		expect(first.disk()).toEqual(saved);
+		const restored = setup(saved, { keyed: true });
+		restored.setStart(async () => ({ session_id: "original" }));
+		await restored.coordinator.ready;
+		restored.coordinator.resume();
+		await restored.coordinator.configure(
+			{ cwd: "/changed-after-relaunch" },
+			true,
+		);
+		await restored.coordinator.settled();
+		expect(restored.start).not.toHaveBeenCalled();
+		await restored.coordinator.retry();
+		await restored.coordinator.settled();
+		expect(restored.selections).toEqual([first.selections[0]]);
+		expect(restored.send).toHaveBeenCalledTimes(1);
+	});
+
+	it("won't forward a held key to a known-legacy relay or fall back to unkeyed", async () => {
+		const first = setup(null, { keyed: true });
+		await send(first);
+		await first.entered.promise;
+		const restored = setup(first.disk(), { keyed: false });
+		await restored.coordinator.ready;
+		restored.coordinator.resume();
+		await restored.coordinator.settled();
+		expect(restored.start).not.toHaveBeenCalled();
+		expect(restored.disk()).toMatchObject({
+			phase: "unconfirmed",
+			startHold: "capability",
+			createRequestId: first.disk()?.createRequestId,
+		});
+		await restored.coordinator.retry();
+		await restored.coordinator.settled();
+		expect(restored.start).not.toHaveBeenCalled();
+		first.coordinator.pause();
+		first.create.reject(new Error("first process closed"));
+		await first.coordinator.settled();
+	});
+
+	it.each([42, "not-a-uuid", null])(
+		"fails closed on a corrupt persisted key (%s)",
+		async (badKey) => {
+			const first = setup(null, { keyed: true });
+			await send(first);
+			await first.entered.promise;
+			const corrupt = {
+				...first.disk(),
+				createRequestId: badKey,
+			} as StartupRecord;
+			const restored = setup(corrupt, { keyed: false });
+			await restored.coordinator.ready;
+			restored.coordinator.resume();
+			await restored.coordinator.retry();
+			await restored.coordinator.settled();
+			expect(restored.coordinator.snapshot().error).toContain("restore");
+			expect(restored.store.save).not.toHaveBeenCalled();
+			expect(restored.start).not.toHaveBeenCalled();
+			first.coordinator.pause();
+			first.create.reject(new Error("first process closed"));
+			await first.coordinator.settled();
+		},
+	);
+
+	it.each(["wrong SID", "no PID", "scope withdrawn"] as const)(
+		"does not release a held prompt on Resume: %s",
+		async (caseName) => {
+			const first = setup(null, { keyed: true });
+			first.setStart(async () => {
+				throw refusal(409, "create_indeterminate", "original");
+			});
+			await send(first);
+			await first.coordinator.settled();
+			const restored = setup(first.disk(), { keyed: true });
+			await restored.coordinator.ready;
+			restored.coordinator.resume();
+			await restored.coordinator.settled();
+			expect(restored.resumeSession).not.toHaveBeenCalled();
+			const requested = deferred<void>();
+			const response = deferred<{ session_id: string; pid: number }>();
+			restored.resumeSession.mockImplementation(() => {
+				requested.resolve();
+				return response.promise;
+			});
+			const recovering = restored.coordinator.resumeHeld();
+			await requested.promise;
+			if (caseName === "scope withdrawn") {
+				restored.revoke();
+				restored.coordinator.revoke();
+			}
+			response.resolve({
+				session_id: caseName === "wrong SID" ? "other" : "original",
+				pid: caseName === "no PID" ? 0 : 1,
+			});
+			await recovering;
+			await restored.coordinator.settled();
+			expect(restored.resumeSession).toHaveBeenCalledExactlyOnceWith(
+				"original",
+			);
+			expect(restored.disk()).toEqual(first.disk());
+			expect(restored.coordinator.snapshot().sessionId).toBeNull();
+			expect(restored.start).not.toHaveBeenCalled();
+			expect(restored.send).not.toHaveBeenCalled();
 		},
 	);
 
@@ -1057,8 +1275,87 @@ describe("keyed start (durable idempotency)", () => {
 		x.coordinator.edit("second", []);
 		await x.coordinator.enqueue();
 		await x.coordinator.settled();
+		expect(x.start).toHaveBeenCalledTimes(1);
+		expect(x.coordinator.snapshot().queue.map((m) => m.text)).toEqual([
+			"first",
+			"second",
+		]);
+		await x.coordinator.retry();
+		await x.coordinator.settled();
 		expect(x.admissions.map((m) => m.text)).toEqual(["first", "second"]);
 	});
+
+	it("does not strand a manual Retry button when the app pauses during its capability read", async () => {
+		const probe = deferred<boolean>();
+		const waiting = deferred<void>();
+		let holdProbe = false;
+		let now = 0;
+		const x = setup(null, {
+			clock: () => now,
+			licence: async () => {
+				if (!holdProbe) return true;
+				waiting.resolve();
+				return probe.promise;
+			},
+		});
+		x.setStart(async () => {
+			now += 20 * 60_000;
+			throw lost();
+		});
+		await send(x);
+		await x.coordinator.settled();
+		holdProbe = true;
+		await x.coordinator.retry();
+		await waiting.promise;
+		expect(x.coordinator.snapshot().retrying).toBe(true);
+		x.coordinator.pause();
+		x.coordinator.resume();
+		probe.resolve(true);
+		await x.coordinator.settled();
+		expect(x.coordinator.snapshot()).toMatchObject({
+			phase: "unconfirmed",
+			retrying: false,
+			error: expect.any(String),
+		});
+		expect(x.start).toHaveBeenCalledTimes(1);
+	});
+
+	it.each(["foreground", "restore", "discard"] as const)(
+		"can interrupt only the passive backoff: %s",
+		async (action) => {
+			const asleep = deferred<void>();
+			const x = setup(null, {
+				keyed: true,
+				sleep: (_delay, signal) =>
+					new Promise<void>((resolve) => {
+						signal.addEventListener("abort", () => resolve(), { once: true });
+						asleep.resolve();
+					}),
+			});
+			x.setStart(async (attempt) => {
+				if (attempt === 1) throw new Error("lost response");
+				return { session_id: "s-restored" };
+			});
+			await send(x);
+			await asleep.promise;
+			const key = x.disk()?.createRequestId;
+			if (action === "foreground") {
+				x.coordinator.pause();
+				x.coordinator.resume();
+			} else if (action === "restore") {
+				expect(await x.coordinator.restoreQueueToDraft()).toBe(true);
+			} else {
+				expect(await x.coordinator.discardQueue()).toBe(true);
+			}
+			await x.coordinator.settled();
+			expect(x.disk()?.createRequestId).toBe(key);
+			expect(x.coordinator.snapshot().queue).toEqual([]);
+			expect(x.start).toHaveBeenCalledTimes(action === "foreground" ? 2 : 1);
+			expect(x.coordinator.snapshot().draft.text).toBe(
+				action === "restore" ? "hello" : "",
+			);
+		},
+	);
 
 	it("does not start a second flight or retry after a pause (app backgrounded)", async () => {
 		const x = setup(null, { keyed: true });

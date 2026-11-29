@@ -688,9 +688,12 @@ export type CatalogueKey =
 	| "mobile.home.queue.sheet_title"
 	| "mobile.home.queue.view"
 	| "mobile.home.refused_start_fallback"
-	| "mobile.home.start.check_conversations"
+	| "mobile.home.start.capability_unconfirmed"
 	| "mobile.home.start.conflict"
+	| "mobile.home.start.indeterminate"
+	| "mobile.home.start.message_saved"
 	| "mobile.home.start.receipts_unavailable"
+	| "mobile.home.start.resume_failed"
 	| "mobile.home.start.unconfirmed_keyed"
 	| "mobile.home.start.unconfirmed_legacy"
 	| "mobile.home.starting"
@@ -698,8 +701,6 @@ export type CatalogueKey =
 	| "mobile.home.startup_queue.not_started"
 	| "mobile.home.startup_queue.sending"
 	| "mobile.home.startup_queue.starting_retry"
-	| "mobile.home.startup_queue.unconfirmed"
-	| "mobile.home.startup_queue.unconfirmed_keyed"
 	| "mobile.home.suggestion.linear_mcp"
 	| "mobile.home.suggestion.review_repo"
 	| "mobile.home.suggestion.team_of_agents"
@@ -2153,9 +2154,12 @@ export type NoParamKey =
 	| "mobile.home.queue.sheet_title"
 	| "mobile.home.queue.view"
 	| "mobile.home.refused_start_fallback"
-	| "mobile.home.start.check_conversations"
+	| "mobile.home.start.capability_unconfirmed"
 	| "mobile.home.start.conflict"
+	| "mobile.home.start.indeterminate"
+	| "mobile.home.start.message_saved"
 	| "mobile.home.start.receipts_unavailable"
+	| "mobile.home.start.resume_failed"
 	| "mobile.home.start.unconfirmed_keyed"
 	| "mobile.home.start.unconfirmed_legacy"
 	| "mobile.home.starting"
@@ -2163,8 +2167,6 @@ export type NoParamKey =
 	| "mobile.home.startup_queue.not_started"
 	| "mobile.home.startup_queue.sending"
 	| "mobile.home.startup_queue.starting_retry"
-	| "mobile.home.startup_queue.unconfirmed"
-	| "mobile.home.startup_queue.unconfirmed_keyed"
 	| "mobile.home.suggestion.linear_mcp"
 	| "mobile.home.suggestion.review_repo"
 	| "mobile.home.suggestion.team_of_agents"
@@ -3580,9 +3582,12 @@ export type MessageParams = {
 	"mobile.home.queue.sheet_title": NoParams;
 	"mobile.home.queue.view": NoParams;
 	"mobile.home.refused_start_fallback": NoParams;
-	"mobile.home.start.check_conversations": NoParams;
+	"mobile.home.start.capability_unconfirmed": NoParams;
 	"mobile.home.start.conflict": NoParams;
+	"mobile.home.start.indeterminate": NoParams;
+	"mobile.home.start.message_saved": NoParams;
 	"mobile.home.start.receipts_unavailable": NoParams;
+	"mobile.home.start.resume_failed": NoParams;
 	"mobile.home.start.unconfirmed_keyed": NoParams;
 	"mobile.home.start.unconfirmed_legacy": NoParams;
 	"mobile.home.starting": NoParams;
@@ -3590,8 +3595,6 @@ export type MessageParams = {
 	"mobile.home.startup_queue.not_started": NoParams;
 	"mobile.home.startup_queue.sending": NoParams;
 	"mobile.home.startup_queue.starting_retry": NoParams;
-	"mobile.home.startup_queue.unconfirmed": NoParams;
-	"mobile.home.startup_queue.unconfirmed_keyed": NoParams;
 	"mobile.home.suggestion.linear_mcp": NoParams;
 	"mobile.home.suggestion.review_repo": NoParams;
 	"mobile.home.suggestion.team_of_agents": NoParams;
@@ -5191,18 +5194,19 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.home.queue.sheet_title": "Queued messages",
 	"mobile.home.queue.view": "View queued messages",
 	"mobile.home.refused_start_fallback": "That folder doesn't exist on this computer.",
-	"mobile.home.start.check_conversations": "Check Conversations",
-	"mobile.home.start.conflict": "Your computer already holds a different request for this start. Change the folder or model, then send again.",
-	"mobile.home.start.receipts_unavailable": "Your computer couldn't take a new conversation just now. Your message is saved. Tap Retry to try again.",
-	"mobile.home.start.unconfirmed_keyed": "Couldn't reach your computer to start this conversation. Your message is saved, and Retry won't start it twice.",
-	"mobile.home.start.unconfirmed_legacy": "Your computer may have started this conversation, but this phone didn't hear back. Your message hasn't been sent. Check Conversations before starting another.",
+	"mobile.home.start.capability_unconfirmed": "Couldn't confirm that this computer supports safe retries. Retry to check again.",
+	"mobile.home.start.conflict": "This start doesn't match the request your computer saved. Check your conversations before starting another.",
+	"mobile.home.start.indeterminate": "Your computer found this conversation but couldn't confirm it's ready. Resume it to send your saved message.",
+	"mobile.home.start.message_saved": "saved — not sent yet",
+	"mobile.home.start.receipts_unavailable": "Your computer couldn't check the saved start request. Retry to try the same request again.",
+	"mobile.home.start.resume_failed": "Couldn't resume this conversation. Your message is still saved here.",
+	"mobile.home.start.unconfirmed_keyed": "Couldn't confirm the conversation started. Retry to check the same request without starting another.",
+	"mobile.home.start.unconfirmed_legacy": "Your computer may have started this conversation. Your message hasn't been sent. Check your conversations before starting another.",
 	"mobile.home.starting": "Starting…",
 	"mobile.home.startup_queue.blocked": "Retry to send queued messages",
 	"mobile.home.startup_queue.not_started": "Not started",
 	"mobile.home.startup_queue.sending": "Sending queued messages…",
 	"mobile.home.startup_queue.starting_retry": "Still starting — trying again…",
-	"mobile.home.startup_queue.unconfirmed": "Start not confirmed",
-	"mobile.home.startup_queue.unconfirmed_keyed": "Couldn't reach your computer yet",
 	"mobile.home.suggestion.linear_mcp": "Set up Linear MCP",
 	"mobile.home.suggestion.review_repo": "Review this repo",
 	"mobile.home.suggestion.team_of_agents": "Create a team of agents",
@@ -6787,18 +6791,19 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.home.queue.sheet_title": { role: "heading", note: "Title of the sheet listing messages that have not left the phone yet. Plural noun phrase; matches the \"View queued messages\" button that opens it." },
 	"mobile.home.queue.view": { role: "button", note: "Quiet button on the home queue row that opens the queued-messages sheet. Sentence case, no final full stop." },
 	"mobile.home.refused_start_fallback": { role: "status", note: "Used only when the relay sent no refusal sentence of its own for a start request. States the missing folder; does not blame the reader." },
-	"mobile.home.start.check_conversations": { role: "button", note: "Action beside the legacy 'may have started' notice; opens the Conversations list. Imperative, two or three words. 'Conversations' is the list's own title: reuse the translation of that title." },
-	"mobile.home.start.conflict": { role: "status", note: "Shown when the computer refuses a start because its creation key was already used for a DIFFERENT request. Tell the reader what to do (change folder or model, send again); no codes." },
-	"mobile.home.start.receipts_unavailable": { role: "status", note: "Shown when the computer cannot record a new conversation right now (its start-receipt store is full or unreadable). Nothing was started and the message is kept. 'Retry' must match the button's translation." },
-	"mobile.home.start.unconfirmed_keyed": { role: "status", note: "Shown after automatic retries of a start ran out without an answer. The start was never confirmed, the message is kept, and Retry reuses the same request so it cannot start the conversation twice. 'Retry' must match the button's translation." },
-	"mobile.home.start.unconfirmed_legacy": { role: "status", note: "Shown for an older computer that cannot de-duplicate a start: the conversation MAY exist but the phone never heard back, so nothing is retried automatically. Points at the Conversations list; 'Conversations' must match that list's title." },
+	"mobile.home.start.capability_unconfirmed": { role: "status", note: "The phone couldn't confirm whether this computer currently supports safe starts. It sent no new start on this check. The saved prompt hasn't been sent; the adjacent Retry checks again." },
+	"mobile.home.start.conflict": { role: "status", note: "Shown when this start's saved key belongs to a different request. Ask the reader to check the conversation list; retrying this key or starting again here is unsafe. No codes." },
+	"mobile.home.start.indeterminate": { role: "status", note: "The computer named the conversation but could not confirm it is ready. The adjacent Resume opens that exact conversation, not a new one; no prompt has been sent." },
+	"mobile.home.start.message_saved": { role: "status", note: "Short, lower-case caption below a saved first-message bubble. The prompt hasn't gone to the computer; use the Retry, Resume or Open conversations action in the notice to recover." },
+	"mobile.home.start.receipts_unavailable": { role: "status", note: "Shown when this computer cannot check or record a start receipt right now. An earlier attempt might already have created the conversation, but no prompt was sent. Retry reuses its original key." },
+	"mobile.home.start.resume_failed": { role: "status", note: "Resume did not verify the exact saved conversation as live. No prompt was sent and the same Resume button can retry without creating a different conversation." },
+	"mobile.home.start.unconfirmed_keyed": { role: "status", note: "Shown after automatic retries ran out or stopped without a confirmed start. The prompt hasn't been sent. Retry (the adjacent button) reuses the same request, never a fresh start." },
+	"mobile.home.start.unconfirmed_legacy": { role: "status", note: "Shown for an older computer: the conversation MAY exist but the phone never heard back, and no prompt was sent. Ask the reader to check their conversations via the adjacent Open conversations button." },
 	"mobile.home.starting": { role: "status", note: "Replaces the greeting while the first send is in flight. Must stay on ONE line: a second line moves the composer." },
 	"mobile.home.startup_queue.blocked": { role: "status", note: "Queue-row state while delivery is blocked on a started conversation. An instruction to retry, not a claim that sending is under way. No placeholder." },
 	"mobile.home.startup_queue.not_started": { role: "status", note: "Queue-row state when the conversation never started (refused or drafting). Two words at most; it sits beside the queued-messages button." },
 	"mobile.home.startup_queue.sending": { role: "status", note: "Queue-row state while a started conversation drains its queue. Present continuous; keep the ellipsis character. Never repeat the count: the composer chip owns it." },
 	"mobile.home.startup_queue.starting_retry": { role: "status", note: "Queue-row state while a start the computer has not answered yet is being retried automatically. Calm, not an error. Keep the em dash and the ellipsis character." },
-	"mobile.home.startup_queue.unconfirmed": { role: "status", note: "Queue-row state when the create may or may not have happened and no automatic retry is possible. Must not imply anything is waiting." },
-	"mobile.home.startup_queue.unconfirmed_keyed": { role: "status", note: "Queue-row state when automatic retries ran out while the computer was unreachable, but the start CAN be retried safely. Short; it sits beside the queued-messages button." },
 	"mobile.home.suggestion.linear_mcp": { role: "button", note: "Suggestion chip. 'Linear MCP' is a product name and a protocol name: do not translate either word. No final full stop, at most 24 characters at the source locale." },
 	"mobile.home.suggestion.review_repo": { role: "button", note: "Suggestion chip. 'repo' is developer vocabulary kept as-is. No final full stop, at most 24 characters at the source locale." },
 	"mobile.home.suggestion.team_of_agents": { role: "button", note: "Suggestion chip. Only one chip in the pool may create an agent; keep the agent-making verb on this one and no other. No final full stop, at most 24 characters at the source locale." },
@@ -8397,18 +8402,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.queue.sheet_title": "Mensajes en cola",
 		"mobile.home.queue.view": "Ver los mensajes en cola",
 		"mobile.home.refused_start_fallback": "Esa carpeta no existe en esta máquina.",
-		"mobile.home.start.check_conversations": "Revisar conversaciones",
-		"mobile.home.start.conflict": "Tu computadora ya tiene una solicitud distinta para este inicio. Cambia la carpeta o el modelo y vuelve a enviar.",
-		"mobile.home.start.receipts_unavailable": "Tu computadora no pudo aceptar una conversación nueva ahora mismo. Tu mensaje está guardado. Toca Reintentar para volver a probar.",
-		"mobile.home.start.unconfirmed_keyed": "No se pudo contactar con tu computadora para iniciar esta conversación. Tu mensaje está guardado y Reintentar no la iniciará dos veces.",
-		"mobile.home.start.unconfirmed_legacy": "Es posible que tu computadora haya iniciado esta conversación, pero el teléfono no recibió respuesta. Tu mensaje no se ha enviado. Revisa las conversaciones antes de iniciar otra.",
+		"mobile.home.start.capability_unconfirmed": "No se pudo confirmar si este ordenador permite reintentar sin duplicar la conversación. Vuelve a intentarlo para comprobarlo.",
+		"mobile.home.start.conflict": "Este inicio no coincide con la solicitud guardada en tu ordenador. Revisa tus conversaciones antes de iniciar otra.",
+		"mobile.home.start.indeterminate": "Tu ordenador encontró esta conversación, pero no pudo confirmar que esté lista. Reanúdala para enviar tu mensaje guardado.",
+		"mobile.home.start.message_saved": "guardado — aún no enviado",
+		"mobile.home.start.receipts_unavailable": "Tu ordenador no pudo comprobar la solicitud guardada. Vuelve a intentar la misma solicitud.",
+		"mobile.home.start.resume_failed": "No se pudo reanudar esta conversación. Tu mensaje sigue guardado aquí.",
+		"mobile.home.start.unconfirmed_keyed": "No se pudo confirmar el inicio de la conversación. Vuelve a intentar la misma solicitud sin iniciar otra conversación.",
+		"mobile.home.start.unconfirmed_legacy": "Es posible que tu ordenador haya iniciado esta conversación. Tu mensaje no se ha enviado. Revisa tus conversaciones antes de iniciar otra.",
 		"mobile.home.starting": "Iniciando…",
 		"mobile.home.startup_queue.blocked": "Reintenta para enviar los mensajes en cola",
 		"mobile.home.startup_queue.not_started": "Sin iniciar",
 		"mobile.home.startup_queue.sending": "Enviando los mensajes en cola…",
 		"mobile.home.startup_queue.starting_retry": "Sigue iniciando — reintentando…",
-		"mobile.home.startup_queue.unconfirmed": "Inicio sin confirmar",
-		"mobile.home.startup_queue.unconfirmed_keyed": "Aún no se puede contactar con tu computadora",
 		"mobile.home.suggestion.linear_mcp": "Configura Linear MCP",
 		"mobile.home.suggestion.review_repo": "Revisa este repo",
 		"mobile.home.suggestion.team_of_agents": "Crea un equipo de agentes",
@@ -9991,18 +9997,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.queue.sheet_title": "Messages en attente",
 		"mobile.home.queue.view": "Voir les messages en attente",
 		"mobile.home.refused_start_fallback": "Ce dossier n’existe pas sur cet ordinateur.",
-		"mobile.home.start.check_conversations": "Vérifier les conversations",
-		"mobile.home.start.conflict": "Votre ordinateur détient déjà une autre demande pour ce démarrage. Changez le dossier ou le modèle, puis renvoyez.",
-		"mobile.home.start.receipts_unavailable": "Votre ordinateur n’a pas pu accepter de nouvelle conversation à l’instant. Votre message est enregistré. Touchez Réessayer pour retenter.",
-		"mobile.home.start.unconfirmed_keyed": "Impossible de joindre votre ordinateur pour démarrer cette conversation. Votre message est enregistré, et Réessayer ne la démarrera pas deux fois.",
-		"mobile.home.start.unconfirmed_legacy": "Votre ordinateur a peut-être démarré cette conversation, mais ce téléphone n’a pas reçu de réponse. Votre message n’a pas été envoyé. Vérifiez les conversations avant d’en démarrer une autre.",
+		"mobile.home.start.capability_unconfirmed": "Impossible de confirmer que cet ordinateur peut réessayer sans créer de doublon. Réessayez pour vérifier.",
+		"mobile.home.start.conflict": "Ce démarrage ne correspond pas à la demande enregistrée sur votre ordinateur. Vérifiez vos conversations avant d’en démarrer une autre.",
+		"mobile.home.start.indeterminate": "Votre ordinateur a trouvé cette conversation sans pouvoir confirmer qu’elle est prête. Reprenez-la pour envoyer le message enregistré.",
+		"mobile.home.start.message_saved": "enregistré — pas encore envoyé",
+		"mobile.home.start.receipts_unavailable": "Votre ordinateur n’a pas pu vérifier la demande de démarrage enregistrée. Réessayez la même demande.",
+		"mobile.home.start.resume_failed": "Impossible de reprendre cette conversation. Votre message est toujours enregistré ici.",
+		"mobile.home.start.unconfirmed_keyed": "Impossible de confirmer que la conversation a démarré. Réessayez la même demande sans démarrer une autre conversation.",
+		"mobile.home.start.unconfirmed_legacy": "Votre ordinateur a peut-être démarré cette conversation. Votre message n’a pas été envoyé. Vérifiez vos conversations avant d’en démarrer une autre.",
 		"mobile.home.starting": "Démarrage…",
 		"mobile.home.startup_queue.blocked": "Réessayez d’envoyer les messages en attente",
 		"mobile.home.startup_queue.not_started": "Non démarrée",
 		"mobile.home.startup_queue.sending": "Envoi des messages en attente…",
 		"mobile.home.startup_queue.starting_retry": "Démarrage en cours — nouvelle tentative…",
-		"mobile.home.startup_queue.unconfirmed": "Démarrage non confirmé",
-		"mobile.home.startup_queue.unconfirmed_keyed": "Votre ordinateur n’est pas encore joignable",
 		"mobile.home.suggestion.linear_mcp": "Configurez Linear MCP",
 		"mobile.home.suggestion.review_repo": "Examinez ce repo",
 		"mobile.home.suggestion.team_of_agents": "Créez une équipe d’agents",
@@ -11585,18 +11592,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.queue.sheet_title": "कतार के संदेश",
 		"mobile.home.queue.view": "कतार के संदेश देखें",
 		"mobile.home.refused_start_fallback": "इस कंप्यूटर पर वह फ़ोल्डर नहीं है।",
-		"mobile.home.start.check_conversations": "बातचीत देखें",
-		"mobile.home.start.conflict": "आपके कंप्यूटर के पास इस शुरुआत के लिए पहले से एक अलग अनुरोध है। फ़ोल्डर या मॉडल बदलें, फिर दोबारा भेजें।",
-		"mobile.home.start.receipts_unavailable": "आपका कंप्यूटर अभी नई बातचीत स्वीकार नहीं कर सका। आपका संदेश सहेजा हुआ है। दोबारा कोशिश करने के लिए फिर से कोशिश करें पर टैप करें।",
-		"mobile.home.start.unconfirmed_keyed": "यह बातचीत शुरू करने के लिए आपके कंप्यूटर तक नहीं पहुँचा जा सका। आपका संदेश सहेजा हुआ है, और फिर से कोशिश करने पर यह दो बार शुरू नहीं होगी।",
-		"mobile.home.start.unconfirmed_legacy": "हो सकता है आपके कंप्यूटर ने यह बातचीत शुरू कर दी हो, लेकिन फ़ोन को जवाब नहीं मिला। आपका संदेश नहीं भेजा गया है। दूसरी बातचीत शुरू करने से पहले बातचीत देख लें।",
+		"mobile.home.start.capability_unconfirmed": "पता नहीं चला कि यह कंप्यूटर बिना दूसरी बातचीत शुरू किए फिर कोशिश कर सकता है या नहीं। जाँचने के लिए फिर कोशिश करें।",
+		"mobile.home.start.conflict": "यह शुरुआत आपके कंप्यूटर पर सहेजे गए अनुरोध से मेल नहीं खाती। नई बातचीत शुरू करने से पहले अपनी बातचीत की सूची देखें।",
+		"mobile.home.start.indeterminate": "आपके कंप्यूटर को यह बातचीत मिली, लेकिन यह तैयार है या नहीं, इसकी पुष्टि नहीं हुई। सहेजा गया संदेश भेजने के लिए बातचीत फिर से खोलें।",
+		"mobile.home.start.message_saved": "सहेजा गया — अभी भेजा नहीं गया",
+		"mobile.home.start.receipts_unavailable": "आपका कंप्यूटर सहेजे गए अनुरोध की जाँच नहीं कर सका। उसी अनुरोध को फिर से आज़माएँ।",
+		"mobile.home.start.resume_failed": "यह बातचीत फिर से नहीं खोली जा सकी। आपका संदेश यहीं सहेजा हुआ है।",
+		"mobile.home.start.unconfirmed_keyed": "बातचीत शुरू होने की पुष्टि नहीं हुई। दूसरी बातचीत शुरू किए बिना उसी अनुरोध को फिर से आज़माएँ।",
+		"mobile.home.start.unconfirmed_legacy": "हो सकता है आपके कंप्यूटर ने यह बातचीत शुरू कर दी हो। आपका संदेश भेजा नहीं गया है। नई बातचीत शुरू करने से पहले अपनी बातचीत की सूची देखें।",
 		"mobile.home.starting": "शुरू हो रहा है…",
 		"mobile.home.startup_queue.blocked": "कतार के संदेश भेजने के लिए फिर से कोशिश करें",
 		"mobile.home.startup_queue.not_started": "शुरू नहीं हुआ",
 		"mobile.home.startup_queue.sending": "कतार के संदेश भेजे जा रहे हैं…",
 		"mobile.home.startup_queue.starting_retry": "अभी शुरू हो रहा है — दोबारा कोशिश जारी है…",
-		"mobile.home.startup_queue.unconfirmed": "शुरू होना पक्का नहीं",
-		"mobile.home.startup_queue.unconfirmed_keyed": "आपके कंप्यूटर तक अभी नहीं पहुँचा जा सका",
 		"mobile.home.suggestion.linear_mcp": "Linear MCP सेट करें",
 		"mobile.home.suggestion.review_repo": "यह repo रिव्यू करें",
 		"mobile.home.suggestion.team_of_agents": "एजेंटों की टीम बनाएँ",
@@ -13179,18 +13187,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.queue.sheet_title": "Сообщения в очереди",
 		"mobile.home.queue.view": "Показать сообщения в очереди",
 		"mobile.home.refused_start_fallback": "Такой папки на этом компьютере нет.",
-		"mobile.home.start.check_conversations": "Проверить беседы",
-		"mobile.home.start.conflict": "На вашем компьютере уже есть другой запрос для этого запуска. Измените папку или модель и отправьте снова.",
-		"mobile.home.start.receipts_unavailable": "Ваш компьютер сейчас не смог принять новую беседу. Сообщение сохранено. Нажмите «Повторить», чтобы попробовать ещё раз.",
-		"mobile.home.start.unconfirmed_keyed": "Не удалось связаться с компьютером, чтобы запустить эту беседу. Сообщение сохранено, а «Повторить» не запустит её дважды.",
-		"mobile.home.start.unconfirmed_legacy": "Возможно, компьютер уже запустил эту беседу, но телефон не получил ответа. Ваше сообщение не отправлено. Проверьте беседы, прежде чем начинать другую.",
+		"mobile.home.start.capability_unconfirmed": "Не удалось узнать, можно ли повторить попытку на этом компьютере без создания дубликата. Повторите попытку, чтобы проверить.",
+		"mobile.home.start.conflict": "Этот запрос не совпадает с сохранённым на вашем компьютере. Прежде чем начинать новый разговор, проверьте список разговоров.",
+		"mobile.home.start.indeterminate": "Ваш компьютер нашёл этот разговор, но не подтвердил, что он готов. Возобновите его, чтобы отправить сохранённое сообщение.",
+		"mobile.home.start.message_saved": "сохранено — ещё не отправлено",
+		"mobile.home.start.receipts_unavailable": "Ваш компьютер не смог проверить сохранённый запрос. Повторите тот же запрос.",
+		"mobile.home.start.resume_failed": "Не удалось возобновить разговор. Ваше сообщение всё ещё сохранено здесь.",
+		"mobile.home.start.unconfirmed_keyed": "Не удалось подтвердить, что разговор начался. Повторите тот же запрос, не начиная новый разговор.",
+		"mobile.home.start.unconfirmed_legacy": "Возможно, ваш компьютер уже начал этот разговор. Ваше сообщение не отправлено. Прежде чем начинать новый разговор, проверьте список разговоров.",
 		"mobile.home.starting": "Запуск…",
 		"mobile.home.startup_queue.blocked": "Повторите, чтобы отправить сообщения из очереди",
 		"mobile.home.startup_queue.not_started": "Не запущено",
 		"mobile.home.startup_queue.sending": "Отправка сообщений из очереди…",
 		"mobile.home.startup_queue.starting_retry": "Всё ещё запускается — повторная попытка…",
-		"mobile.home.startup_queue.unconfirmed": "Запуск не подтверждён",
-		"mobile.home.startup_queue.unconfirmed_keyed": "Пока не удалось связаться с компьютером",
 		"mobile.home.suggestion.linear_mcp": "Настройте Linear MCP",
 		"mobile.home.suggestion.review_repo": "Проверьте репозиторий",
 		"mobile.home.suggestion.team_of_agents": "Создайте команду агентов",
@@ -14773,18 +14782,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.queue.sheet_title": "قطار میں لگے پیغامات",
 		"mobile.home.queue.view": "قطار میں لگے پیغامات دیکھیں",
 		"mobile.home.refused_start_fallback": "اس کمپیوٹر پر وہ فولڈر موجود نہیں۔",
-		"mobile.home.start.check_conversations": "گفتگو دیکھیں",
-		"mobile.home.start.conflict": "آپ کے کمپیوٹر کے پاس اس آغاز کے لیے پہلے سے ایک مختلف درخواست موجود ہے۔ فولڈر یا ماڈل بدلیں، پھر دوبارہ بھیجیں۔",
-		"mobile.home.start.receipts_unavailable": "آپ کا کمپیوٹر ابھی نئی گفتگو قبول نہیں کر سکا۔ آپ کا پیغام محفوظ ہے۔ دوبارہ کوشش کے لیے دوبارہ کوشش کریں پر ٹیپ کریں۔",
-		"mobile.home.start.unconfirmed_keyed": "یہ گفتگو شروع کرنے کے لیے آپ کے کمپیوٹر سے رابطہ نہیں ہو سکا۔ آپ کا پیغام محفوظ ہے، اور دوبارہ کوشش کرنے سے یہ دو بار شروع نہیں ہوگی۔",
-		"mobile.home.start.unconfirmed_legacy": "ہو سکتا ہے آپ کے کمپیوٹر نے یہ گفتگو شروع کر دی ہو، لیکن فون کو جواب نہیں ملا۔ آپ کا پیغام نہیں بھیجا گیا۔ دوسری گفتگو شروع کرنے سے پہلے گفتگو دیکھ لیں۔",
+		"mobile.home.start.capability_unconfirmed": "تصدیق نہیں ہو سکی کہ یہ کمپیوٹر دوسری گفتگو شروع کیے بغیر دوبارہ کوشش کر سکتا ہے۔ جانچنے کے لیے دوبارہ کوشش کریں۔",
+		"mobile.home.start.conflict": "یہ درخواست آپ کے کمپیوٹر پر محفوظ درخواست سے میل نہیں کھاتی۔ نئی گفتگو شروع کرنے سے پہلے اپنی گفتگوؤں کی فہرست دیکھیں۔",
+		"mobile.home.start.indeterminate": "آپ کے کمپیوٹر کو یہ گفتگو مل گئی، لیکن یہ تصدیق نہیں ہوئی کہ یہ تیار ہے۔ محفوظ پیغام بھیجنے کے لیے گفتگو دوبارہ کھولیں۔",
+		"mobile.home.start.message_saved": "محفوظ ہے — ابھی بھیجا نہیں گیا",
+		"mobile.home.start.receipts_unavailable": "آپ کا کمپیوٹر محفوظ درخواست کی جانچ نہیں کر سکا۔ اسی درخواست کے لیے دوبارہ کوشش کریں۔",
+		"mobile.home.start.resume_failed": "یہ گفتگو دوبارہ نہیں کھل سکی۔ آپ کا پیغام اب بھی یہیں محفوظ ہے۔",
+		"mobile.home.start.unconfirmed_keyed": "تصدیق نہیں ہوئی کہ گفتگو شروع ہو گئی ہے۔ نئی گفتگو شروع کیے بغیر اسی درخواست کے لیے دوبارہ کوشش کریں۔",
+		"mobile.home.start.unconfirmed_legacy": "ممکن ہے آپ کے کمپیوٹر نے یہ گفتگو شروع کر دی ہو۔ آپ کا پیغام نہیں بھیجا گیا۔ نئی گفتگو شروع کرنے سے پہلے اپنی گفتگوؤں کی فہرست دیکھیں۔",
 		"mobile.home.starting": "شروع ہو رہا ہے…",
 		"mobile.home.startup_queue.blocked": "قطار کے پیغامات بھیجنے کے لیے دوبارہ کوشش کریں",
 		"mobile.home.startup_queue.not_started": "شروع نہیں ہوا",
 		"mobile.home.startup_queue.sending": "قطار کے پیغامات بھیجے جا رہے ہیں…",
 		"mobile.home.startup_queue.starting_retry": "ابھی شروع ہو رہا ہے — دوبارہ کوشش جاری ہے…",
-		"mobile.home.startup_queue.unconfirmed": "شروع ہونے کی تصدیق نہیں",
-		"mobile.home.startup_queue.unconfirmed_keyed": "آپ کے کمپیوٹر سے ابھی رابطہ نہیں ہو سکا",
 		"mobile.home.suggestion.linear_mcp": "Linear MCP سیٹ اپ کریں",
 		"mobile.home.suggestion.review_repo": "اس repo کا جائزہ لیں",
 		"mobile.home.suggestion.team_of_agents": "ایجنٹس کی ٹیم بنائیں",
@@ -16367,18 +16377,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.queue.sheet_title": "Tin nhắn trong hàng đợi",
 		"mobile.home.queue.view": "Xem tin nhắn trong hàng đợi",
 		"mobile.home.refused_start_fallback": "Thư mục đó không có trên máy tính này.",
-		"mobile.home.start.check_conversations": "Kiểm tra cuộc trò chuyện",
-		"mobile.home.start.conflict": "Máy tính của bạn đã có một yêu cầu khác cho lần bắt đầu này. Hãy đổi thư mục hoặc mô hình rồi gửi lại.",
-		"mobile.home.start.receipts_unavailable": "Máy tính của bạn chưa thể nhận cuộc trò chuyện mới lúc này. Tin nhắn của bạn đã được lưu. Chạm Thử lại để thử lại.",
-		"mobile.home.start.unconfirmed_keyed": "Không kết nối được với máy tính để bắt đầu cuộc trò chuyện này. Tin nhắn của bạn đã được lưu, và Thử lại sẽ không bắt đầu hai lần.",
-		"mobile.home.start.unconfirmed_legacy": "Có thể máy tính của bạn đã bắt đầu cuộc trò chuyện này nhưng điện thoại không nhận được phản hồi. Tin nhắn của bạn chưa được gửi. Hãy kiểm tra các cuộc trò chuyện trước khi bắt đầu cuộc khác.",
+		"mobile.home.start.capability_unconfirmed": "Chưa xác nhận được máy tính này có thể thử lại mà không tạo cuộc trò chuyện trùng lặp. Hãy thử lại để kiểm tra.",
+		"mobile.home.start.conflict": "Lần bắt đầu này không khớp với yêu cầu đã lưu trên máy tính. Hãy kiểm tra danh sách trò chuyện trước khi bắt đầu cuộc khác.",
+		"mobile.home.start.indeterminate": "Máy tính đã tìm thấy cuộc trò chuyện này nhưng chưa xác nhận nó đã sẵn sàng. Hãy tiếp tục cuộc trò chuyện để gửi tin nhắn đã lưu.",
+		"mobile.home.start.message_saved": "đã lưu — chưa gửi",
+		"mobile.home.start.receipts_unavailable": "Máy tính chưa kiểm tra được yêu cầu đã lưu. Hãy thử lại với cùng yêu cầu.",
+		"mobile.home.start.resume_failed": "Không thể tiếp tục cuộc trò chuyện này. Tin nhắn của bạn vẫn được lưu tại đây.",
+		"mobile.home.start.unconfirmed_keyed": "Chưa xác nhận được cuộc trò chuyện đã bắt đầu. Hãy thử lại với cùng yêu cầu thay vì bắt đầu cuộc khác.",
+		"mobile.home.start.unconfirmed_legacy": "Máy tính có thể đã bắt đầu cuộc trò chuyện này. Tin nhắn của bạn chưa được gửi. Hãy kiểm tra danh sách trò chuyện trước khi bắt đầu cuộc khác.",
 		"mobile.home.starting": "Đang bắt đầu…",
 		"mobile.home.startup_queue.blocked": "Thử lại để gửi tin nhắn trong hàng đợi",
 		"mobile.home.startup_queue.not_started": "Chưa bắt đầu",
 		"mobile.home.startup_queue.sending": "Đang gửi tin nhắn trong hàng đợi…",
 		"mobile.home.startup_queue.starting_retry": "Vẫn đang bắt đầu — đang thử lại…",
-		"mobile.home.startup_queue.unconfirmed": "Chưa xác nhận bắt đầu",
-		"mobile.home.startup_queue.unconfirmed_keyed": "Chưa kết nối được với máy tính",
 		"mobile.home.suggestion.linear_mcp": "Thiết lập Linear MCP",
 		"mobile.home.suggestion.review_repo": "Rà soát repo này",
 		"mobile.home.suggestion.team_of_agents": "Tạo nhóm tác nhân",
@@ -17961,18 +17972,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.queue.sheet_title": "排队消息",
 		"mobile.home.queue.view": "查看排队消息",
 		"mobile.home.refused_start_fallback": "此电脑上没有该文件夹。",
-		"mobile.home.start.check_conversations": "查看对话",
-		"mobile.home.start.conflict": "你的电脑已为这次启动保存了另一个不同的请求。请更改文件夹或模型后重新发送。",
-		"mobile.home.start.receipts_unavailable": "你的电脑暂时无法接受新对话。你的消息已保存。点按“重试”再试一次。",
-		"mobile.home.start.unconfirmed_keyed": "无法连接到你的电脑来启动此对话。你的消息已保存，重试不会重复启动。",
-		"mobile.home.start.unconfirmed_legacy": "你的电脑可能已启动此对话，但手机没有收到回复。你的消息尚未发送。开始新对话前，请先查看对话列表。",
+		"mobile.home.start.capability_unconfirmed": "无法确认这台电脑是否支持安全重试。请重试以再次检查。",
+		"mobile.home.start.conflict": "这次请求与电脑保存的请求不符。请先查看对话列表，再开始其他对话。",
+		"mobile.home.start.indeterminate": "电脑找到了这段对话，但无法确认它已就绪。请继续这段对话，以发送已保存的消息。",
+		"mobile.home.start.message_saved": "已保存，尚未发送",
+		"mobile.home.start.receipts_unavailable": "电脑无法检查已保存的请求。请重试同一请求。",
+		"mobile.home.start.resume_failed": "无法继续这段对话。你的消息仍保存在这里。",
+		"mobile.home.start.unconfirmed_keyed": "无法确认对话已开始。请重试同一请求，无需另开对话。",
+		"mobile.home.start.unconfirmed_legacy": "电脑可能已开始这段对话。你的消息尚未发送。请先查看对话列表，再开始其他对话。",
 		"mobile.home.starting": "正在启动……",
 		"mobile.home.startup_queue.blocked": "重试以发送排队消息",
 		"mobile.home.startup_queue.not_started": "未启动",
 		"mobile.home.startup_queue.sending": "正在发送排队消息……",
 		"mobile.home.startup_queue.starting_retry": "仍在启动——正在重试……",
-		"mobile.home.startup_queue.unconfirmed": "启动未确认",
-		"mobile.home.startup_queue.unconfirmed_keyed": "暂时无法连接到你的电脑",
 		"mobile.home.suggestion.linear_mcp": "设置Linear MCP",
 		"mobile.home.suggestion.review_repo": "审查此仓库",
 		"mobile.home.suggestion.team_of_agents": "创建智能体团队",

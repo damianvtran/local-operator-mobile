@@ -12,6 +12,7 @@ let authorization: { scope: string; revision: number } | null = null;
 let recoveryAuthority: string | null = "owner-a";
 const legacyRace = { enabled: false, calls: 0 };
 let counter = 0;
+let beforeRecordSave: ((record: { phase?: string }) => void) | null = null;
 let scopeCounter = 0;
 let scope = "scope-u1-0";
 
@@ -25,6 +26,8 @@ vi.mock("./startup-device-store", () => ({
 		keys: async () => [...records.keys()],
 		get: async (key: string) => records.get(key) ?? null,
 		set: async (key: string, value: string) => {
+			if (beforeRecordSave && value.startsWith("{"))
+				beforeRecordSave(JSON.parse(value));
 			records.set(key, value);
 		},
 		clear: async () => {
@@ -66,7 +69,7 @@ const { openStartup } = await import("./startup-runtime");
 /* Loaded with `openStartup`, so it is the SAME module instance the runtime's
  *  `gatedStart` reads its licence register from: tests below reset the module
  *  registry, and a later import would hand back a fresh, empty register. */
-const { noteStartTargetSupport } = await import(
+const { noteDurableStart, noteStartTargetSupport } = await import(
 	"@/features/home/start-targets"
 );
 
@@ -79,6 +82,7 @@ const activeKey = (forScope: string) => JSON.stringify([forScope, "active"]);
 /* A create that can never be confirmed: no RelayError, so the coordinator
  * classifies it `ambiguous` — the state UX U1 trapped Home in. */
 const client = {
+	sessions: async () => ({ capabilities: {} }),
 	startSession: async () => {
 		throw new Error("network unreachable");
 	},
@@ -336,6 +340,7 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 		 *  `client.startSession(selection)`: the team would be posted unlicensed. */
 		const sent: unknown[] = [];
 		const relay = {
+			sessions: async () => ({ capabilities: {} }),
 			startSession: async (request: unknown) => {
 				sent.push(request);
 				return { ok: true as const, pid: 1, session_id: "gated-session" };
@@ -355,4 +360,57 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 		await startup.quiesce();
 		expect(sent).toStrictEqual([{ cwd: "/home/fixture", team: "lopdev" }]);
 	});
+
+	it.each([true, false])(
+		"does not dispatch a stale capability decision after saving (keyed=%s)",
+		async (keyed) => {
+			const caps = {
+				session_start: {
+					version: 1,
+					durable_idempotency: true,
+					receipt_capacity: 4096,
+				},
+			};
+			const actual = {
+				sessions: vi.fn(async () => ({ capabilities: caps })),
+				startSession: vi.fn(async () => ({
+					ok: true as const,
+					pid: 1,
+					session_id: "correct",
+				})),
+			};
+			const relay = actual as unknown as RelayEndpoints;
+			noteDurableStart(relay, keyed ? caps : {});
+			const startup = await openStartup(auth(), relay);
+			await startup.configure({ cwd: "/home/fixture" });
+			startup.edit("saved prompt", []);
+			beforeRecordSave = (record) => {
+				if (record.phase === "starting")
+					noteDurableStart(relay, keyed ? {} : caps);
+			};
+			try {
+				await startup.enqueue();
+				await startup.settled();
+				expect(startup.snapshot()).toMatchObject({
+					phase: "unconfirmed",
+					startHold: "capability",
+				});
+				expect(actual.startSession).not.toHaveBeenCalled();
+				expect(actual.sessions).not.toHaveBeenCalled();
+			} finally {
+				beforeRecordSave = null;
+			}
+			noteDurableStart(relay, caps);
+			await startup.retry();
+			await startup.settled();
+			expect(actual.startSession).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ create_request_id: expect.any(String) }),
+			);
+			expect(startup.snapshot()).toMatchObject({
+				phase: "ready",
+				sessionId: "correct",
+				queue: [],
+			});
+		},
+	);
 });

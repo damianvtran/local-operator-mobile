@@ -87,8 +87,9 @@ export interface PendingEcho {
 	 *  since (see the header): `refused` — definitively not delivered, the row
 	 *  is the text's only copy and puts itself back on a tap; `unconfirmed` — a
 	 *  timeout or transport loss, and the retained envelope behind the composer's
-	 *  Retry still holds it. Absent while the send is live. */
-	failure?: "refused" | "unconfirmed";
+	 *  Retry still holds it. `saved` is startup only: the prompt has not been
+	 *  sent at all; the separate startup row owns the recovery action. */
+	failure?: "refused" | "unconfirmed" | "saved";
 	/** Set while the durable outbox (`outbox.ts`) owns this send after its first
 	 *  attempt failed with an UNKNOWN or temporary outcome: `waiting` — it is
 	 *  backing off and will try again by itself under the SAME id; `exhausted` —
@@ -143,14 +144,14 @@ const COMMAND_ROW_KINDS: ReadonlySet<TranscriptEntry["kind"]> = new Set([
 export function pendingEchoCaption(
 	echo: PendingEcho,
 	streaming: boolean,
-	/** Where the row is drawn. On the new-conversation home (`startup`) an
-	 *  unconfirmed start has NO retry below it — by design nothing re-POSTs a
-	 *  start — so its caption must not point at one (QA round 1, Q3). */
+	/** Startup's legacy uncertainty has no replay; its keyed recovery uses
+	 *  the separate `saved` caption and the action in the startup notice. */
 	surface: "session" | "startup" = "session",
 ): string {
 	/* The failure captions name the remedy where the eye already is: the row is
 	 *  what the reader watched go out, so it is where they look for what became
 	 *  of it (design round 1, on the failure state). */
+	if (echo.failure === "saved") return t("mobile.home.start.message_saved");
 	if (echo.failure === "refused")
 		return t("mobile.session.pending_echo.not_sent");
 	if (echo.failure === "unconfirmed")

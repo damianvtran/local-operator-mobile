@@ -5,7 +5,7 @@ import {
 } from "@/features/home/start-targets";
 import { OUTBOX_POLICY } from "@/features/session/outbox";
 import { RelayEndpoints, START_ATTEMPT_TIMEOUT_MS } from "../endpoints";
-import { relayErrorFromResponse } from "../errors";
+import { RelayError, relayErrorFromResponse } from "../errors";
 import type { RelayHttpClient } from "../http";
 
 /** `POST /api/sessions/start`'s transport contract: the per-attempt deadline and
@@ -72,6 +72,9 @@ describe("durableStartLicence", () => {
 		const client = { sessions: vi.fn() };
 		noteDurableStart(client, frame(true).capabilities as never);
 		expect(await durableStartLicence(client as never)).toBe(true);
+		expect(await durableStartLicence(client as never, undefined, true)).toBe(
+			true,
+		);
 		expect(client.sessions).not.toHaveBeenCalled();
 	});
 
@@ -87,11 +90,11 @@ describe("durableStartLicence", () => {
 		expect(await durableStartLicence(client as never)).toBe(false);
 	});
 
-	it("a failed or hung read is unlicensed, never a guess of yes", async () => {
+	it("a failed or hung read is unknown, not legacy", async () => {
 		const failing = {
 			sessions: vi.fn(async () => Promise.reject(new Error("x"))),
 		};
-		expect(await durableStartLicence(failing as never)).toBe(false);
+		expect(await durableStartLicence(failing as never)).toBeNull();
 		const hung = {
 			sessions: vi.fn(
 				({ signal }: { signal?: AbortSignal }) =>
@@ -102,7 +105,50 @@ describe("durableStartLicence", () => {
 					),
 			),
 		};
-		expect(await durableStartLicence(hung as never, 5)).toBe(false);
+		expect(await durableStartLicence(hung as never, 5)).toBeNull();
+	});
+
+	it("propagates an authentication refusal rather than retrying it as unknown", async () => {
+		const denied = new RelayError(
+			"relay-unauthorized",
+			"synthetic auth refusal",
+			{ status: 401, envelope: "clear-all" },
+		);
+		const client = { sessions: vi.fn().mockRejectedValue(denied) };
+		await expect(durableStartLicence(client as never)).rejects.toBe(denied);
+	});
+
+	it("does not reuse another client's licence or let an in-flight GET overwrite a withdrawal", async () => {
+		const warm = { sessions: vi.fn() };
+		let answer!: (value: ReturnType<typeof frame>) => void;
+		const newClient = {
+			sessions: vi.fn(
+				() =>
+					new Promise<ReturnType<typeof frame>>((resolve) => {
+						answer = resolve;
+					}),
+			),
+		};
+		noteDurableStart(warm, frame(true).capabilities as never);
+		const reading = durableStartLicence(newClient as never);
+		expect(newClient.sessions).toHaveBeenCalledOnce();
+		noteDurableStart(newClient, null);
+		answer(frame(true));
+		await expect(reading).resolves.toBeNull();
+	});
+
+	it("revalidates a prior REST answer before a replay and honors explicit absence", async () => {
+		const client = {
+			sessions: vi
+				.fn()
+				.mockResolvedValueOnce(frame(true))
+				.mockResolvedValueOnce(frame(undefined)),
+		};
+		expect(await durableStartLicence(client as never)).toBe(true);
+		expect(await durableStartLicence(client as never, undefined, true)).toBe(
+			false,
+		);
+		expect(client.sessions).toHaveBeenCalledTimes(2);
 	});
 
 	it("forgets a withdrawn reading", async () => {

@@ -22,7 +22,11 @@ export type StartupPhase =
 	 * make a second conversation. */
 	| "refused"
 	| "unconfirmed"
+	| "recover"
 	| "blocked";
+
+/** Why creation stopped, persisted so a relaunch keeps the same safe remedy. */
+type StartHold = "capability" | "receipts" | "conflict";
 export type StartupDraft = { text: string; images: PromptImage[] };
 export type StartupRecord = {
 	version: 1;
@@ -41,16 +45,20 @@ export type StartupRecord = {
 	 *  to replay indefinitely. It is kept beside `selection`, not in it, because
 	 *  the home compares selections by value. */
 	createRequestId?: string;
+	startHold?: StartHold;
+	/** The receipt names an identity but does not prove a live owner. Keep it
+	 *  separate: `sessionId` is the authority to route and drain commands. */
+	recoverySessionId?: string;
 	draft: StartupDraft;
 	queue: ContinuationEnvelope[];
 };
 export type StartupSnapshot = StartupRecord & {
 	error: string | null;
 	loaded: boolean;
-	/** A keyed start has already failed to hear back at least once in this window
-	 *  and is trying again on its own. Snapshot only: the honest "still starting"
-	 *  line, never an error (the phase stays `starting`). */
+	/** An unanswered capability read or keyed start is being retried. */
 	retrying: boolean;
+	/** Explicit recovery is reopening or waiting for an exact live owner. */
+	recovering?: boolean;
 	/** Envelopes the relay ACKNOWLEDGED (the continuation POST answered 2xx and
 	 *  the queue no longer holds them) that the transcript has not shown yet.
 	 *
@@ -74,12 +82,17 @@ export type StartupDeps = {
 	/** `selection` is the WIRE body: it carries `create_request_id` exactly when
 	 *  the coordinator holds a key for this intent. */
 	start(selection: StartSessionRequest): Promise<{ session_id: string }>;
-	/** Whether this relay advertised `capabilities.session_start.durable_idempotency`
-	 *  (a live reading — a cached frame is not a licence). Absent or `false`: no
-	 *  key is minted or sent and the legacy terminal `unconfirmed` rule applies. */
-	keyedStart?(): Promise<boolean>;
-	/** Backoff wait, injectable so tests never sleep. */
-	sleep?(ms: number): Promise<void>;
+	/** `null` is no authenticated answer; ONLY `false` licenses the legacy path.
+	 *  A replay may reuse a live advertisement, not an earlier probe's snapshot. */
+	keyedStart?(recheck: boolean): Promise<boolean | null>;
+	resumeSession?(sessionId: string): Promise<{
+		session_id: string;
+		pid: number;
+		starting?: boolean;
+	}>;
+	waitForLiveSession?(sessionId: string, signal: AbortSignal): Promise<boolean>;
+	/** Passive backoff, injectable so tests never sleep. Must honor cancellation. */
+	sleep?(ms: number, signal: AbortSignal): Promise<void>;
 	random?(): number;
 	now?(): number;
 	send(sessionId: string, message: ContinuationEnvelope): Promise<void>;
@@ -135,15 +148,51 @@ const UNAUTHORIZED =
 	"Sign in again to send this. Your draft has not been sent.";
 const BLOCKED =
 	"Could not confirm message delivery. Retry keeps the same message identity; later messages are waiting.";
-/* No creation key (an older relay): the create may exist and nothing can replay
- * it, so the copy sends the reader to the list instead of at a second start. */
-const unconfirmedLegacy = () => t("mobile.home.start.unconfirmed_legacy");
-/* A keyed start that outlasted the keep-trying window: nothing is lost and a
- * Retry cannot start a second conversation. */
-const unconfirmedKeyed = () => t("mobile.home.start.unconfirmed_keyed");
-/** A send while the start is unconfirmed would join a queue nothing can drain:
- *  there is no session id to address and the create is terminal until a person
- *  reconciles it. Say so and keep the text in the editor instead (UX U1). */
+export const startRecoveryAction = (record: StartupRecord) => {
+	if (record.phase === "recover") return "resume";
+	if (record.phase !== "unconfirmed" && record.phase !== "refused") return null;
+	if (record.startHold === "conflict") return "conversations";
+	if (record.startHold === "capability" || record.startHold === "receipts")
+		return "retry";
+	if (record.phase === "unconfirmed")
+		return record.createRequestId === undefined ? "conversations" : "retry";
+	return null;
+};
+
+const recoveryMessage = (record: StartupRecord): string | null => {
+	if (record.phase === "recover") return t("mobile.home.start.indeterminate");
+	switch (record.startHold) {
+		case "capability":
+			return t("mobile.home.start.capability_unconfirmed");
+		case "receipts":
+			return t("mobile.home.start.receipts_unavailable");
+		case "conflict":
+			return t("mobile.home.start.conflict");
+		default:
+			return record.phase !== "unconfirmed"
+				? null
+				: record.createRequestId === undefined
+					? t("mobile.home.start.unconfirmed_legacy")
+					: t("mobile.home.start.unconfirmed_keyed");
+	}
+};
+
+/** This timer owns no network command or queue item. Cancelling a wait never
+ *  cancels or reclassifies a POST that might already have reached the relay. */
+const wait = (ms: number, signal: AbortSignal) =>
+	new Promise<void>((resolve) => {
+		if (signal.aborted) return resolve();
+		const done = () => {
+			clearTimeout(timer);
+			signal.removeEventListener("abort", done);
+			resolve();
+		};
+		const timer = setTimeout(done, ms);
+		signal.addEventListener("abort", done, { once: true });
+	});
+
+/** A send while a legacy start is unconfirmed would join a queue nothing can
+ *  drain. Say so and keep the text in the editor instead (UX U1). */
 const QUEUE_BUSY =
 	"A message is being sent right now. Try again when it finishes.";
 const UNCONFIRMED_SEND =
@@ -164,6 +213,9 @@ export class StartupCoordinator {
 	private tail: Promise<void> = Promise.resolve();
 	private flight: Promise<void> | null = null;
 	private pendingKick = false;
+	private backoff: AbortController | null = null;
+	private reopenWatch: AbortController | null = null;
+	private queueSurgery = false;
 	private listeners = new Set<() => void>();
 	private active = true;
 	private revoked = false;
@@ -243,9 +295,10 @@ export class StartupCoordinator {
 	}
 
 	private async restore() {
+		const { isCurrent } = this.deps;
 		try {
 			const saved = await this.deps.store.load();
-			if (this.revoked) return;
+			if (this.revoked || !isCurrent()) return;
 			if (saved !== null) {
 				if (!validRecord(saved, this.scope))
 					throw new Error("invalid startup record");
@@ -307,17 +360,13 @@ export class StartupCoordinator {
 						...this.record,
 						draft:
 							this.draftRevision === 0 ? this.record.draft : this.value.draft,
-						error:
-							this.record.phase === "unconfirmed"
-								? this.record.createRequestId === undefined
-									? unconfirmedLegacy()
-									: unconfirmedKeyed()
-								: null,
+						error: recoveryMessage(this.record),
 					},
 					false,
 				); // Reading a draft must not renew its retention lifetime.
 			}
 		} catch {
+			if (this.revoked || !isCurrent()) return;
 			// Corrupt/foreign state is not an empty form. Never overwrite its bytes.
 			this.unreadable = true;
 			this.publish({
@@ -333,26 +382,34 @@ export class StartupCoordinator {
 	 * happened to exist before an earlier asynchronous write completed. */
 	private persist(
 		transform: (record: StartupRecord) => StartupRecord,
+		ownsWrite: () => boolean = () => true,
 	): Promise<boolean> {
+		const { isCurrent: authorized } = this.deps;
 		let success = false;
 		const operation = this.tail.then(async () => {
 			await this.ready;
-			if (this.unreadable || this.revoked) return;
+			if (this.unreadable || this.revoked || !authorized() || !ownsWrite())
+				return;
 			const next = transform(copy({ ...this.record, draft: this.value.draft }));
 			try {
 				await this.deps.store.save(next);
-				if (this.revoked) return;
+				// A write that completed after a same-coordinator pause is still
+				// the truth on disk. Keep it as the next write's base, without
+				// publishing it or dispatching on behalf of the retired flight.
+				if (this.revoked || !authorized()) return;
 				this.record = next;
-				// `createRequestId` is named so a dropped key CLEARS the published one:
-				// spreading a record that lacks the field would leave the old value.
+				if (!ownsWrite()) return;
+				// Optional fields must also clear in the observer when they leave disk.
 				this.publish({
 					...next,
 					createRequestId: next.createRequestId,
+					startHold: next.startHold,
+					recoverySessionId: next.recoverySessionId,
 					draft: this.value.draft,
 				});
 				success = true;
 			} catch {
-				this.publish({ error: SAVE_FAILED });
+				if (ownsWrite()) this.publish({ error: SAVE_FAILED });
 			}
 		});
 		this.tail = operation;
@@ -375,6 +432,8 @@ export class StartupCoordinator {
 
 	async configure(selection: StartSessionRequest, replace = false) {
 		await this.ready;
+		// The receipt identity comes from admission, never the picker/wire input.
+		if ("create_request_id" in selection) return;
 		/* A selected target is immutable once creation is in progress or a SID exists.
 		 * `refused` is neither: the relay answered "no", so nothing was created and the
 		 * reader is correcting a request that never happened. It is therefore treated
@@ -402,7 +461,7 @@ export class StartupCoordinator {
 			 *  old key is dropped only here, where the reader edits a start that was
 			 *  definitively refused or never sent — never from a pending/unknown one
 			 *  (this write applies to `draft`/`refused` with no session id). */
-			const { createRequestId: _spent, ...rest } = record;
+			const { createRequestId: _spent, startHold: _hold, ...rest } = record;
 			return { ...rest, phase: "draft", selection: copy(selection) };
 		});
 		if (saved && applied) this.kick();
@@ -410,16 +469,11 @@ export class StartupCoordinator {
 
 	async enqueue(onAccepted?: () => void) {
 		if (this.revoked || this.reservedRevision === this.draftRevision) return;
-		/* Nothing may be added to a queue that cannot drain. An unconfirmed create
-		 * has no session id and no automatic recovery (`retry()` refuses it), so an
-		 * append here is the trap UX U1 found: Send looked enabled and silently
-		 * stacked text that could never leave. The draft stays the reader's. */
-		if (
-			this.record.phase === "unconfirmed" &&
-			this.record.sessionId === null &&
-			this.record.createRequestId === undefined
-		) {
-			this.publish({ error: UNCONFIRMED_SEND });
+		/* Do not stack new work behind a terminal legacy/conflict hold. Keep
+		 * the current draft editable and point at the actual recovery action. */
+		if (startRecoveryAction(this.record) === "conversations") {
+			if (this.record.startHold !== "conflict")
+				this.publish({ error: UNCONFIRMED_SEND });
 			return;
 		}
 		const draft = copy(this.value.draft);
@@ -444,7 +498,7 @@ export class StartupCoordinator {
 					? { text: "", images: [] }
 					: this.value.draft,
 		}));
-		if (!saved) {
+		if (!saved || this.revoked || !this.deps.isCurrent()) {
 			if (this.reservedRevision === revision) this.reservedRevision = -1;
 			return;
 		}
@@ -452,7 +506,11 @@ export class StartupCoordinator {
 			this.draftRevision += 1;
 			this.publish({ draft: { text: "", images: [] } });
 		}
-		this.kick();
+		// A new Send can resubmit a definitively refused selection, but is not a
+		// hidden Retry on an uncertain create or a Resume of an unproven owner.
+		this.kick(
+			this.record.phase === "refused" && this.record.startHold === undefined,
+		);
 		// Admission is the intentional UI transition, not the tap or a transient
 		// `starting` render (React may batch that render with the start receipt).
 		// Dispatch is already scheduled; a keyboard animation never gates it.
@@ -470,188 +528,302 @@ export class StartupCoordinator {
 	}
 	bind(deps: StartupDeps) {
 		this.epoch += 1;
+		this.interruptWaits();
 		this.deps = deps;
 		this.active = true;
 	}
-	private kick() {
+	private kick(explicit = false) {
+		if (!this.allowed() || this.record.queue.length === 0) return;
 		if (
-			!this.allowed() ||
-			this.record.queue.length === 0 ||
-			this.record.phase === "blocked" ||
-			(this.record.phase === "unconfirmed" &&
-				this.record.createRequestId === undefined)
+			!explicit &&
+			this.record.phase !== "draft" &&
+			this.record.phase !== "starting" &&
+			this.record.phase !== "ready"
 		)
 			return;
-		/* A tap that arrives while a drain is still unwinding must not be dropped:
-		 * Retry right after a refusal is the common case, and the drain that was
-		 * running has already decided its outcome. Remember the request and re-run
-		 * once the current flight settles. */
-		if (this.flight) {
+		if (explicit && (this.flight || this.queueSurgery)) return;
+		if (this.flight || this.queueSurgery) {
 			this.pendingKick = true;
 			return;
 		}
+		this.runFlight(() => this.drain());
+		if (explicit && startRecoveryAction(this.record) === "retry")
+			this.publish({ retrying: true, error: null }, false);
+	}
+
+	private runFlight(work: () => Promise<void>) {
 		this.flight = Promise.resolve()
-			.then(() => this.drain())
+			.then(work)
 			.finally(() => {
 				this.flight = null;
-				if (this.pendingKick) {
+				// A cancelled Retry may not have reached `starting`: restore the
+				// held notice instead of leaving an inert busy button on foreground.
+				if (
+					!this.revoked &&
+					this.deps.isCurrent() &&
+					this.value.retrying &&
+					startRecoveryAction(this.record) === "retry"
+				)
+					this.publish(
+						{
+							retrying: false,
+							error: this.value.error ?? recoveryMessage(this.record),
+						},
+						false,
+					);
+				if (this.pendingKick && !this.queueSurgery) {
 					this.pendingKick = false;
 					this.kick();
 				}
 			});
+		return this.flight;
 	}
+
+	private interruptWaits() {
+		this.backoff?.abort();
+		this.reopenWatch?.abort();
+	}
+
+	private async backOff(ms: number) {
+		const timer = new AbortController();
+		this.backoff = timer;
+		try {
+			await (this.deps.sleep ?? wait)(ms, timer.signal);
+			return !timer.signal.aborted;
+		} finally {
+			this.backoff = null;
+		}
+	}
+
+	private async startConversation(epoch: number, deps: StartupDeps) {
+		if (this.record.selection === null) return false;
+		const active = () => this.allowed(epoch);
+		// On disk, `starting` means a POST might have left, even if the process
+		// died before it could record a timeout. A later refusal cannot erase that
+		// history. Only a refusal with no earlier possible admission is editable.
+		let mayHaveStarted =
+			this.record.phase === "starting" ||
+			(this.record.phase === "unconfirmed" &&
+				this.record.createRequestId !== undefined);
+		const hold = async (
+			phase: StartupPhase,
+			reason?: StartHold,
+			error?: string,
+			ownsWrite = active,
+		) => {
+			if (
+				!(await this.persist(
+					(record) => ({
+						...record,
+						phase,
+						startHold: reason,
+					}),
+					ownsWrite,
+				))
+			)
+				return;
+			if (ownsWrite())
+				this.publish(
+					{ retrying: false, error: error ?? recoveryMessage(this.record) },
+					false,
+				);
+		};
+		// Without a key there is no second POST, including a foreground after
+		// the original attempt was suspended before we could record its answer.
+		if (
+			this.record.phase === "starting" &&
+			this.record.createRequestId === undefined
+		) {
+			await hold("unconfirmed");
+			return false;
+		}
+		const now = deps.now ?? Date.now;
+		const windowStart = now();
+		let failures = 0;
+		const nextDelay = (failure?: unknown) => {
+			const error = isRelayError(failure) ? failure : null;
+			const delay = retryDelayMs(
+				++failures,
+				deps.random ?? Math.random,
+				OUTBOX_POLICY,
+				error?.retryAfterMs,
+			);
+			return (error && outboxVerdict(error) === "stop") ||
+				now() - windowStart + delay > OUTBOX_POLICY.keepTryingMs
+				? null
+				: delay;
+		};
+
+		while (active()) {
+			const recheck = this.record.createRequestId !== undefined || failures > 0;
+			let licensed: boolean | null;
+			try {
+				licensed = deps.keyedStart ? await deps.keyedStart(recheck) : false;
+			} catch (error) {
+				if (classifyFailure(error) === "unauthorized") {
+					await hold("blocked", undefined, UNAUTHORIZED);
+					return false;
+				}
+				licensed = null;
+			}
+			if (!active()) return false;
+			// A missing answer is NOT a legacy advertisement. Nor can a replay be
+			// downgraded to unkeyed, even if the same address now serves an older relay.
+			if (
+				licensed === null ||
+				(this.record.createRequestId !== undefined && !licensed)
+			) {
+				const delay = licensed === null ? nextDelay() : null;
+				if (delay === null) {
+					await hold("unconfirmed", "capability");
+					return false;
+				}
+				this.publish({ retrying: true, error: null }, false);
+				if (!(await this.backOff(delay))) return false;
+				continue;
+			}
+			if (this.record.phase !== "starting") {
+				// Freeze the body that actually wins the storage transaction. A picker
+				// may have persisted a newer selection while the list read was pending.
+				if (
+					!(await this.persist(
+						(record) => ({
+							...record,
+							phase: "starting",
+							startHold: undefined,
+							createRequestId:
+								record.createRequestId ?? (licensed ? deps.uuid() : undefined),
+						}),
+						active,
+					))
+				)
+					return false;
+			}
+			if (!active() || this.record.selection === null) return false;
+			const body = copy(this.record.selection);
+			const admittedKey = this.record.createRequestId;
+			if (admittedKey !== undefined) body.create_request_id = admittedKey;
+			this.publish({ error: null }, false);
+			if (!active()) return false;
+			const ownsWrite = () => deps.isCurrent() && !this.revoked;
+			let sessionId: string;
+			try {
+				sessionId = (await deps.start(body)).session_id;
+			} catch (failure) {
+				if (!ownsWrite()) return false;
+				const error = isRelayError(failure) ? failure : null;
+				const outcome = classifyFailure(failure);
+				if (outcome === "unauthorized") {
+					await hold("blocked", undefined, UNAUTHORIZED, ownsWrite);
+					return false;
+				}
+				if (error?.code === "create_capability_unconfirmed") {
+					await hold("unconfirmed", "capability", undefined, ownsWrite);
+					return false;
+				}
+				if (admittedKey !== undefined) {
+					if (
+						error?.code === "create_indeterminate" &&
+						error.sessionId !== undefined
+					) {
+						const recoverySessionId = error.sessionId;
+						if (
+							(await this.persist(
+								(record) => ({
+									...record,
+									phase: "recover",
+									recoverySessionId,
+								}),
+								ownsWrite,
+							)) &&
+							ownsWrite()
+						)
+							this.publish(
+								{ retrying: false, error: recoveryMessage(this.record) },
+								false,
+							);
+						return false;
+					}
+					if (error?.code === "create_conflict") {
+						await hold("unconfirmed", "conflict", undefined, ownsWrite);
+						return false;
+					}
+					if (
+						error?.code === "create_capacity" ||
+						error?.code === "create_receipts_unavailable"
+					) {
+						// `_finish` can fail with receipts-unavailable AFTER spawning,
+						// even on the first attempt. Only capacity proves pre-create.
+						await hold(
+							mayHaveStarted || error.code === "create_receipts_unavailable"
+								? "unconfirmed"
+								: "refused",
+							"receipts",
+							undefined,
+							ownsWrite,
+						);
+						return false;
+					}
+				}
+				if (outcome === "definitive" && error?.sessionId === undefined) {
+					if (mayHaveStarted)
+						await hold("unconfirmed", undefined, undefined, ownsWrite);
+					else
+						await hold(
+							"refused",
+							undefined,
+							failureMessage(failure, REFUSED),
+							ownsWrite,
+						);
+					return false;
+				}
+				if (admittedKey === undefined) {
+					await hold("unconfirmed", undefined, undefined, ownsWrite);
+					return false;
+				}
+				if (!active()) return false;
+				mayHaveStarted = true;
+				const delay = nextDelay(failure);
+				if (delay === null) {
+					await hold("unconfirmed");
+					return false;
+				}
+				this.publish({ retrying: true }, false);
+				if (!(await this.backOff(delay))) return false;
+				continue;
+			}
+			// Navigation away in the SAME scope may retain the receipt for Home's
+			// old local record. Auth withdrawal may not publish it or drain anything.
+			return this.acceptSession(sessionId, ownsWrite);
+		}
+		return false;
+	}
+
+	private async acceptSession(sessionId: string, ownsWrite: () => boolean) {
+		const saved = await this.persist(
+			(record) => ({
+				...record,
+				phase: "ready",
+				sessionId,
+				recoverySessionId: undefined,
+			}),
+			ownsWrite,
+		);
+		if (saved && ownsWrite())
+			this.publish({ retrying: false, error: null }, false);
+		return saved;
+	}
+
 	private async drain() {
 		const epoch = this.epoch;
 		const deps = this.deps;
+		const ownsWrite = () => deps.isCurrent() && !this.revoked;
 		if (!this.allowed(epoch)) return;
-		if (this.record.sessionId === null) {
-			const selection = this.record.selection;
-			if (selection === null) return;
-			/* THE KEY IS COMMITTED WITH THE ADMISSION, BEFORE THE NETWORK EFFECT. A
-			 *  process killed mid-POST must relaunch knowing which key the computer may
-			 *  hold a receipt for; minting it after the request would lose exactly the
-			 *  case the key exists for. Minted once per intent: a record that has one
-			 *  (a retry, a relaunch) reuses it byte for byte. Only a relay that
-			 *  advertises durable idempotency is sent one (the contract forbids it
-			 *  otherwise), so the capability is read BEFORE the admission is written. */
-			let mint: string | undefined;
-			if (this.record.createRequestId === undefined) {
-				let licensed = false;
-				try {
-					licensed = (await deps.keyedStart?.()) === true;
-				} catch {
-					licensed = false;
-				}
-				if (!this.allowed(epoch)) return;
-				if (licensed) mint = deps.uuid();
-			}
-			if (
-				!(await this.persist((record) => ({
-					...record,
-					phase: "starting",
-					...(mint !== undefined && record.createRequestId === undefined
-						? { createRequestId: mint }
-						: {}),
-				})))
-			)
-				return;
-			if (!this.allowed(epoch)) return;
-			const key = this.record.createRequestId;
-			const sleep =
-				deps.sleep ??
-				((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
-			const now = deps.now ?? Date.now;
-			const random = deps.random ?? Math.random;
-			/* The keep-trying window opens at every drain — a fresh Send, Retry, the
-			 *  next foreground or the next launch — exactly like the send outbox's
-			 *  (`OUTBOX_POLICY.keepTryingMs`). */
-			const windowStart = now();
-			let failures = 0;
-			let sessionId: string;
-			this.publish({ retrying: false }, false);
-			for (;;) {
-				try {
-					sessionId = (
-						await deps.start(
-							key === undefined
-								? copy(selection)
-								: { create_request_id: key, ...copy(selection) },
-						)
-					).session_id;
-					break;
-				} catch (failure) {
-					if (key !== undefined && isRelayError(failure)) {
-						/* `create_indeterminate` is a HOLD on a conversation the computer
-						 *  already named: resume exactly that one — never a new key, never
-						 *  a "latest session" guess (contract "Client obligations"). */
-						if (
-							failure.code === "create_indeterminate" &&
-							failure.sessionId !== undefined
-						) {
-							sessionId = failure.sessionId;
-							break;
-						}
-						const refusal = keyedRefusal(failure);
-						if (refusal !== null) {
-							/* Nothing was created (conflict, capacity and an unusable
-							 *  receipt store are all answered before any spawn), so the queue
-							 *  stays and the key is KEPT: Retry replays it, and falling back
-							 *  to an unkeyed start here would silently drop the guarantee. */
-							await this.persist((record) => ({ ...record, phase: "refused" }));
-							this.publish({ retrying: false, error: refusal }, false);
-							return;
-						}
-					}
-					const outcome = classifyFailure(failure);
-					if (outcome === "definitive") {
-						// The relay refused the request itself: nothing exists, so the queue
-						// stays and the selection becomes correctable again.
-						await this.persist((record) => ({ ...record, phase: "refused" }));
-						this.publish({
-							retrying: false,
-							error: failureMessage(failure, REFUSED),
-						});
-						return;
-					}
-					if (outcome === "ambiguous" && key !== undefined) {
-						/* AMBIGUOUS IS SAFE TO REPEAT WITH A KEY: a replay answers the
-						 *  same conversation whether or not the first request landed. A
-						 *  pause (background, replaced scope) leaves the record in
-						 *  `starting` for `resume()` to pick up — it is not a failure. */
-						if (!this.allowed(epoch)) return;
-						failures += 1;
-						const delay = retryDelayMs(
-							failures,
-							random,
-							OUTBOX_POLICY,
-							isRelayError(failure) ? failure.retryAfterMs : undefined,
-						);
-						const stop = isRelayError(failure)
-							? outboxVerdict(failure) === "stop"
-							: false;
-						if (
-							stop ||
-							now() - windowStart + delay > OUTBOX_POLICY.keepTryingMs
-						) {
-							await this.persist((record) => ({
-								...record,
-								phase: "unconfirmed",
-							}));
-							this.publish({ retrying: false, error: unconfirmedKeyed() });
-							return;
-						}
-						this.publish({ retrying: true }, false);
-						await sleep(delay);
-						if (!this.allowed(epoch)) return;
-						continue;
-					}
-					// Unauthorized and ambiguous-without-a-key both stop automatic work;
-					// only the ambiguous case is a permanent HOLD, because only it could
-					// have created something that nothing can replay.
-					await this.persist((record) => ({
-						...record,
-						phase: outcome === "unauthorized" ? "blocked" : "unconfirmed",
-					}));
-					this.publish({
-						retrying: false,
-						error:
-							outcome === "unauthorized" ? UNAUTHORIZED : unconfirmedLegacy(),
-					});
-					return;
-				}
-			}
-			this.publish({ retrying: false }, false);
-			// Late completion may save its own SID, but cannot navigate or dispatch in
-			// a replaced scope. Explicit privacy revocation forbids even that write.
-			if (
-				!(await this.persist((record) => ({
-					...record,
-					sessionId,
-					phase: "ready",
-				})))
-			)
-				return;
-		}
+		if (
+			this.record.sessionId === null &&
+			!(await this.startConversation(epoch, deps))
+		)
+			return;
 		while (
 			this.allowed(epoch) &&
 			this.record.sessionId !== null &&
@@ -662,6 +834,7 @@ export class StartupCoordinator {
 			try {
 				await deps.send(this.record.sessionId, copy(message));
 			} catch (failure) {
+				if (!ownsWrite()) return;
 				const outcome = classifyFailure(failure);
 				if (outcome === "definitive") {
 					/* The relay answered "no" about THIS command. Replaying it would be a
@@ -676,13 +849,17 @@ export class StartupCoordinator {
 								}
 							: null;
 					if (
-						await this.persist((record) => ({
-							...record,
-							queue: record.queue.filter(
-								(entry) => entry.command_id !== message.command_id,
-							),
-							draft: restored ?? record.draft,
-						}))
+						(await this.persist(
+							(record) => ({
+								...record,
+								queue: record.queue.filter(
+									(entry) => entry.command_id !== message.command_id,
+								),
+								draft: restored ?? record.draft,
+							}),
+							ownsWrite,
+						)) &&
+						ownsWrite()
 					) {
 						this.publish({
 							...(restored ? { draft: restored } : {}),
@@ -691,12 +868,17 @@ export class StartupCoordinator {
 					}
 					continue;
 				}
-				await this.persist((record) => ({ ...record, phase: "blocked" }));
+				await this.persist(
+					(record) => ({ ...record, phase: "blocked" }),
+					ownsWrite,
+				);
+				if (!ownsWrite()) return;
 				this.publish({
 					error: outcome === "unauthorized" ? UNAUTHORIZED : BLOCKED,
 				});
 				return;
 			}
+			if (!ownsWrite()) return;
 			/* Delivered BEFORE the queue drops it, so in no published frame is the
 			 * message in neither list (the row would blink out). For that instant it
 			 * is in both; the view dedupes by `command_id`, preferring this one. */
@@ -714,18 +896,53 @@ export class StartupCoordinator {
 			);
 			// If this commit fails, the same immutable ID remains the retry authority.
 			if (
-				!(await this.persist((record) => ({
-					...record,
-					queue: record.queue.filter(
-						(entry) => entry.command_id !== message.command_id,
-					),
-				})))
+				!(await this.persist(
+					(record) => ({
+						...record,
+						queue: record.queue.filter(
+							(entry) => entry.command_id !== message.command_id,
+						),
+					}),
+					ownsWrite,
+				))
 			) {
+				if (!ownsWrite()) return;
 				this.record.phase = "blocked";
 				this.publish({ phase: "blocked" });
 				return;
 			}
-			this.publish({ error: null });
+			if (ownsWrite()) this.publish({ error: null });
+		}
+	}
+
+	private async changeQueue(change: () => Promise<boolean>) {
+		await this.ready;
+		if (!this.allowed() || this.record.queue.length === 0) return false;
+		// An in-flight command owns its immutable queue head (R11-1). A
+		// passive timer owns no request, so cancel it and hold kicks until the
+		// edit is committed. Neither restore nor discard can race the next POST.
+		if (this.queueSurgery || (this.flight !== null && this.backoff === null)) {
+			this.publish({ error: QUEUE_BUSY });
+			return false;
+		}
+		this.queueSurgery = true;
+		const sleeping = this.backoff !== null;
+		let changed = false;
+		try {
+			if (sleeping) {
+				this.backoff?.abort();
+				await this.flight;
+				if (!this.allowed()) return false;
+			}
+			changed = await change();
+			if (sleeping && changed) this.publish({ retrying: false }, false);
+			return changed;
+		} finally {
+			this.queueSurgery = false;
+			if (this.pendingKick || (sleeping && !changed)) {
+				this.pendingKick = false;
+				this.kick();
+			}
 		}
 	}
 
@@ -733,42 +950,34 @@ export class StartupCoordinator {
 	 *  returns to the editor it came from — text joined in arrival order, images in
 	 *  the same order — and the queue is cleared in the same committed transaction,
 	 *  so one message can never be both "queued" and "in the editor". */
-	async restoreQueueToDraft(): Promise<boolean> {
-		await this.ready;
-		if (!this.allowed() || this.record.queue.length === 0) return false;
-		/* A drain owns the queue head while it is in flight: moving or dropping the
-		 * queue under it let an admitted message be re-sent under a new id (duplicate
-		 * delivery) or lost with no id to reconcile (R11-1). Refusing is honest and
-		 * immediate; the reader can act the moment the flight settles. */
-		if (this.flight !== null) {
-			this.publish({ error: QUEUE_BUSY });
-			return false;
-		}
-		/* The merge is computed INSIDE the transaction, against the record's draft at
-		 * execution time: the editor may have been typed into while this awaited the
-		 * persistence tail, and merging a stale snapshot would silently drop it. */
-		const revision = this.draftRevision;
-		let merged: StartupDraft | null = null;
-		const saved = await this.persist((record) => {
-			const held = record.queue.map((message) => copy(message));
-			const text = [record.draft.text, ...held.map((message) => message.text)]
-				.filter((part) => part.trim() !== "")
-				.join("\n\n");
-			const images = [
-				...record.draft.images,
-				...held.flatMap((message) => message.images ?? []),
-			].map((image) => copy(image));
-			merged = { text, images };
-			return { ...record, queue: [], draft: { text, images } };
+	restoreQueueToDraft(): Promise<boolean> {
+		return this.changeQueue(async () => {
+			/* The merge is computed INSIDE the transaction, against the record's draft at
+			 * execution time: the editor may have been typed into while this awaited the
+			 * persistence tail, and merging a stale snapshot would silently drop it. */
+			const revision = this.draftRevision;
+			let merged: StartupDraft | null = null;
+			const saved = await this.persist((record) => {
+				const held = record.queue.map((message) => copy(message));
+				const text = [record.draft.text, ...held.map((message) => message.text)]
+					.filter((part) => part.trim() !== "")
+					.join("\n\n");
+				const images = [
+					...record.draft.images,
+					...held.flatMap((message) => message.images ?? []),
+				].map((image) => copy(image));
+				merged = { text, images };
+				return { ...record, queue: [], draft: { text, images } };
+			});
+			if (!saved || merged === null) return false;
+			if (revision === this.draftRevision) {
+				// Only repaint the editor if nobody typed during the transaction; a newer
+				// keystroke is the reader's, and the next edit persists it over this merge.
+				this.draftRevision += 1;
+				this.publish({ draft: merged });
+			}
+			return true;
 		});
-		if (!saved || merged === null) return false;
-		if (revision === this.draftRevision) {
-			// Only repaint the editor if nobody typed during the transaction; a newer
-			// keystroke is the reader's, and the next edit persists it over this merge.
-			this.draftRevision += 1;
-			this.publish({ draft: merged });
-		}
-		return true;
 	}
 
 	/** The transcript now carries these ids: their delivered rows are owned by
@@ -786,49 +995,110 @@ export class StartupCoordinator {
 	}
 
 	/** Explicit discard. Queued bytes are the reader's; they go only when said so. */
-	async discardQueue(): Promise<boolean> {
-		await this.ready;
-		if (!this.allowed() || this.record.queue.length === 0) return false;
-		if (this.flight !== null) {
-			this.publish({ error: QUEUE_BUSY });
-			return false;
-		}
-		return this.persist((record) => ({ ...record, queue: [] }));
+	discardQueue(): Promise<boolean> {
+		return this.changeQueue(() =>
+			this.persist((record) => ({ ...record, queue: [] })),
+		);
 	}
 
 	async retry() {
 		await this.ready;
 		if (!this.allowed()) return;
-		/* An unconfirmed start is terminal ONLY without a key. With one, Retry is a
-		 *  replay: the same key answers the same conversation, so it cannot make a
-		 *  second one. */
-		if (this.record.phase === "unconfirmed") {
-			if (this.record.createRequestId === undefined) return;
-			this.publish({ error: null });
-			this.kick();
-			return;
-		}
+		const phase = this.record.phase;
+		const action = startRecoveryAction(this.record);
 		if (
+			action === "retry" ||
+			(action === null && (phase === "refused" || phase === "draft"))
+		) {
+			// A refused flight might just be unwinding. Never change its state to
+			// draft and reopen its body to editing solely to replay the same key.
+			await this.flight;
+			if (this.record.phase === phase && !this.flight) this.kick(true);
+		} else if (
+			phase === "blocked" &&
 			this.record.sessionId !== null &&
 			(await this.persist((record) => ({ ...record, phase: "ready" })))
 		) {
 			this.publish({ error: null });
 			this.kick();
-		} else if (
-			this.record.phase === "draft" ||
-			this.record.phase === "refused"
-		) {
-			/* A refused create is retryable: nothing was made, so this is a NEW attempt
-			 * with the selection as it stands, not a replay of an unknown outcome. */
-			if (this.record.phase === "refused")
-				await this.persist((record) => ({ ...record, phase: "draft" }));
-			this.publish({ error: null });
-			this.kick();
 		}
 	}
+
+	async resumeHeld() {
+		await this.ready;
+		if (
+			this.record.phase !== "recover" ||
+			this.value.recovering ||
+			this.record.queue.length === 0
+		)
+			return;
+		await this.flight; // The refusing flight may just have published its hold.
+		const epoch = this.epoch;
+		const deps = this.deps;
+		const sid = this.record.recoverySessionId;
+		const active = () => this.allowed(epoch);
+		if (
+			!active() ||
+			this.flight ||
+			this.queueSurgery ||
+			this.record.phase !== "recover" ||
+			sid === undefined ||
+			!deps.resumeSession
+		)
+			return;
+		const resume = deps.resumeSession;
+		const observer = new AbortController();
+		this.reopenWatch = observer;
+		return this.runFlight(async () => {
+			try {
+				if (!active()) return;
+				this.publish({ recovering: true, error: null }, false);
+				if (!active()) return;
+				const answer = await resume(sid);
+				if (!active()) return;
+				// An early ACK proves birth of a process, not readiness. Follow that
+				// SID's existing projection route, not a listing or another create.
+				const live =
+					answer.session_id === sid &&
+					answer.pid > 0 &&
+					(!answer.starting ||
+						(await deps.waitForLiveSession?.(sid, observer.signal)) === true);
+				if (!active()) return;
+				if (!live) {
+					this.publish({ error: t("mobile.home.start.resume_failed") }, false);
+					return;
+				}
+				if ((await this.acceptSession(sid, deps.isCurrent)) && active())
+					await this.drain();
+			} catch (failure) {
+				if (active())
+					this.publish(
+						{
+							error:
+								classifyFailure(failure) === "unauthorized"
+									? UNAUTHORIZED
+									: t("mobile.home.start.resume_failed"),
+						},
+						false,
+					);
+			} finally {
+				this.reopenWatch = null;
+				if (!this.revoked && deps.isCurrent())
+					this.publish(
+						{
+							recovering: false,
+							error: this.value.error ?? recoveryMessage(this.record),
+						},
+						false,
+					);
+			}
+		});
+	}
+
 	pause() {
 		this.active = false;
 		this.epoch += 1;
+		this.interruptWaits();
 	}
 	resume() {
 		this.active = true;
@@ -839,12 +1109,24 @@ export class StartupCoordinator {
 	revoke() {
 		this.revoked = true;
 		this.active = false;
-		this.publish({
-			draft: { text: "", images: [] },
-			queue: [],
-			delivered: [],
-			error: null,
-		});
+		this.interruptWaits();
+		this.publish(
+			{
+				phase: "draft",
+				sessionId: null,
+				selection: null,
+				createRequestId: undefined,
+				startHold: undefined,
+				recoverySessionId: undefined,
+				draft: { text: "", images: [] },
+				queue: [],
+				delivered: [],
+				retrying: false,
+				recovering: false,
+				error: null,
+			},
+			false,
+		);
 	}
 	async flush() {
 		await this.ready;
@@ -866,10 +1148,12 @@ export class StartupCoordinator {
 	}
 	async settled() {
 		await this.flush();
-		await this.flight;
+		while (this.flight) await this.flight;
 		await this.tail;
 	}
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function validRecord(value: StartupRecord, scope: string): boolean {
 	return (
@@ -881,13 +1165,33 @@ function validRecord(value: StartupRecord, scope: string): boolean {
 			"ready",
 			"refused",
 			"unconfirmed",
+			"recover",
 			"blocked",
 		].includes(value.phase) &&
 		(value.sessionId === null ||
 			(typeof value.sessionId === "string" && value.sessionId.length > 0)) &&
 		(value.selection === null ||
 			(typeof value.selection.cwd === "string" &&
-				value.selection.cwd.length > 0)) &&
+				value.selection.cwd.length > 0 &&
+				!("create_request_id" in value.selection))) &&
+		// A corrupt key is not a legacy record. Treat its bytes as unreadable,
+		// rather than stripping it and issuing a different, unkeyed create.
+		(value.createRequestId === undefined ||
+			(typeof value.createRequestId === "string" &&
+				UUID.test(value.createRequestId))) &&
+		(value.startHold === undefined ||
+			(value.startHold === "capability" && value.phase === "unconfirmed") ||
+			(value.createRequestId !== undefined &&
+				((value.startHold === "receipts" &&
+					(value.phase === "refused" || value.phase === "unconfirmed")) ||
+					(value.startHold === "conflict" &&
+						value.phase === "unconfirmed")))) &&
+		(value.phase === "recover"
+			? value.sessionId === null &&
+				value.createRequestId !== undefined &&
+				typeof value.recoverySessionId === "string" &&
+				value.recoverySessionId.length > 0
+			: value.recoverySessionId === undefined) &&
 		typeof value.draft?.text === "string" &&
 		Array.isArray(value.draft.images) &&
 		Array.isArray(value.queue) &&
@@ -895,22 +1199,3 @@ function validRecord(value: StartupRecord, scope: string): boolean {
 		value.queue.every(isValidEnvelope)
 	);
 }
-
-/** The refusals a keyed start can draw before anything is created
- *  (`docs/design/mobile-start-receipts.md` "Refusals"), as the sentence to show,
- *  or `null` for any other failure. They arrive as 409/503s the transport
- *  taxonomy would otherwise read as "computer offline" (ambiguous) — which would
- *  retry a capacity refusal forever or call a conflict a lost response. */
-const keyedRefusal = (failure: {
-	code?: string | undefined;
-}): string | null => {
-	switch (failure.code) {
-		case "create_conflict":
-			return t("mobile.home.start.conflict");
-		case "create_capacity":
-		case "create_receipts_unavailable":
-			return t("mobile.home.start.receipts_unavailable");
-		default:
-			return null;
-	}
-};

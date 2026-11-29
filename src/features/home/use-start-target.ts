@@ -5,7 +5,6 @@ import { type ForComputer, heldOn } from "@/features/home/home-defaults";
 import {
 	type IdentityRoster,
 	identityRoster,
-	noteDurableStart,
 	noteStartTargetSupport,
 	pushRecent,
 	recentsFrom,
@@ -58,13 +57,6 @@ export function useStartTarget(input: {
 		if (client === null) return;
 		noteStartTargetSupport(client, support);
 	}, [client, support]);
-	/* The same live-frame rule for the creation key (`durableStartLicence`): a
-	 *  cached warm-start frame is never a licence to put `create_request_id` on
-	 *  the wire. */
-	useEffect(() => {
-		if (client === null) return;
-		noteDurableStart(client, liveFrameAt !== null ? capabilities : null);
-	}, [client, capabilities, liveFrameAt]);
 
 	/** The reader's pick on a computer; `null` before any pick in this mount.
 	 *  Tagged so a pick on computer A reads as nothing on B in the very render

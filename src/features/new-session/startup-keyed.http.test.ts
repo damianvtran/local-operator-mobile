@@ -13,7 +13,9 @@ import {
 	RetryEnvelopeStore,
 } from "@/relay/retry-envelope";
 import { sendPersistedCommand } from "@/relay/send-command";
+import { fixtureBody } from "@/testing/fixture-relay";
 import { StartupCoordinator, type StartupRecord } from "./startup-coordinator";
+import { waitForLiveSession } from "./startup-reopen";
 
 /**
  * THE REPORTED FAILURE, OVER REAL HTTP (operator, 2026-11-28: "Start not
@@ -41,7 +43,12 @@ const fixture = (name: string) =>
 	).body as Record<string, unknown>;
 
 const UUID_SHAPE = /^[0-9a-f-]{36}$/;
-type Mode = { receipts: boolean; dropFirstResponse: boolean };
+type Mode = {
+	receipts: boolean;
+	dropFirstResponse: boolean;
+	firstCapabilityRead?: "500" | "hang";
+	resume?: "starting" | "refused";
+};
 
 const readBody = (request: IncomingMessage) =>
 	new Promise<string>((resolve) => {
@@ -63,10 +70,38 @@ const world = async (mode: Mode) => {
 	const sessions: string[] = [];
 	const receipts = new Map<string, { sid: string; body: string }>();
 	let dropped = false;
+	const requests: string[] = [];
+	const resumeIds: string[] = [];
+	let frames: ServerResponse | undefined;
+	let opened!: () => void;
+	const observing = new Promise<void>((resolve) => {
+		opened = resolve;
+	});
+	const projection = fixtureBody("sse/sse-projection-live-idle.json") as Record<
+		string,
+		unknown
+	>;
+	const publishFrame = (
+		sessionId: string,
+		pid: number,
+		ended = false,
+		heartbeat: boolean | null = false,
+	) =>
+		frames?.write(
+			`event: projection\ndata: ${JSON.stringify({ ...projection, session_id: sessionId, pid, ended, heartbeat_stale: heartbeat })}\n\n`,
+		);
 	const server = createServer(async (request, response) => {
 		const path = request.url ?? "";
 		const raw = await readBody(request);
 		if (path === "/api/sessions" && request.method === "GET") {
+			requests.push("list");
+			if (requests.length === 1) {
+				if (mode.firstCapabilityRead === "500") {
+					json(response, 500, { error: "not available" });
+					return;
+				}
+				if (mode.firstCapabilityRead === "hang") return;
+			}
 			const frame = fixture("sessions-empty");
 			const capabilities = {
 				...(frame.capabilities as object),
@@ -86,6 +121,7 @@ const world = async (mode: Mode) => {
 		}
 		if (path === "/api/sessions/start") {
 			const body = JSON.parse(raw) as Record<string, unknown>;
+			requests.push("start");
 			starts.push(body);
 			const key = body.create_request_id;
 			let sid: string;
@@ -110,6 +146,14 @@ const world = async (mode: Mode) => {
 				sid = `sid-${sessions.length + 1}`;
 				sessions.push(sid);
 			}
+			if (mode.resume !== undefined) {
+				json(response, 409, {
+					error: "create_indeterminate",
+					code: "create_indeterminate",
+					session_id: sid,
+				});
+				return;
+			}
 			if (mode.dropFirstResponse && !dropped) {
 				dropped = true;
 				// The conversation exists; the answer never arrives.
@@ -119,7 +163,32 @@ const world = async (mode: Mode) => {
 			json(response, 200, { ok: true, pid: 1, session_id: sid });
 			return;
 		}
+		if (path === "/api/sessions/resume") {
+			const { session_id: sid } = JSON.parse(raw) as { session_id: string };
+			resumeIds.push(sid);
+			requests.push("resume");
+			if (mode.resume === "refused") json(response, 404, { error: "missing" });
+			else
+				json(response, 200, {
+					ok: true,
+					pid: 1,
+					session_id: sid,
+					starting: true,
+				});
+			return;
+		}
+		if (path === "/api/sessions/sid-1/events") {
+			requests.push("observe");
+			response.writeHead(200, { "Content-Type": "text/event-stream" });
+			frames = response;
+			publishFrame("sid-1", 0, true); // death of the prior runtime, not this boot
+			publishFrame("sid-1", 1, false, null); // disk seed with a PID but no live heartbeat
+			publishFrame("other-sid", 1);
+			opened();
+			return;
+		}
 		if (path.endsWith("/command")) {
+			requests.push(`command:${path}`);
 			json(response, 200, fixture("command-prompt-ok"));
 			return;
 		}
@@ -148,7 +217,10 @@ const world = async (mode: Mode) => {
 			},
 		},
 		start: (selection) => client.startSession(selection),
-		keyedStart: () => durableStartLicence(client),
+		keyedStart: (recheck) => durableStartLicence(client, undefined, recheck),
+		resumeSession: (sid) => client.resumeSession(sid),
+		waitForLiveSession: (sid, signal) =>
+			waitForLiveSession(client, sid, signal),
 		sleep: async (ms) => {
 			delays.push(ms);
 		},
@@ -170,6 +242,10 @@ const world = async (mode: Mode) => {
 		coordinator,
 		starts,
 		sessions,
+		requests,
+		resumeIds,
+		observing,
+		publishFrame,
 		delays,
 		disk: () => disk,
 		close: () =>
@@ -211,6 +287,99 @@ describe("a start whose response is lost, over real HTTP", () => {
 		}
 	});
 
+	it.each(["500", "hang"] as const)(
+		"an unknown licence (%s) sends only after a successful capability read",
+		async (firstCapabilityRead) => {
+			const w = await world({
+				receipts: true,
+				dropFirstResponse: false,
+				firstCapabilityRead,
+			});
+			try {
+				await w.coordinator.ready;
+				await w.coordinator.configure({ cwd: "/synthetic" });
+				w.coordinator.edit("saved during the probe", []);
+				await w.coordinator.enqueue();
+				await w.coordinator.settled();
+				expect(w.requests).toEqual([
+					"list",
+					"list",
+					"start",
+					"command:/api/sessions/sid-1/command",
+				]);
+				expect(w.starts).toHaveLength(1);
+				expect(w.starts[0]?.create_request_id).toMatch(UUID_SHAPE);
+				expect(w.delays).toHaveLength(1);
+				expect(w.coordinator.snapshot().phase).toBe("ready");
+				console.log(
+					`CAPABILITY ${firstCapabilityRead}: ${w.requests.join(" → ")}; keyed starts=${w.starts.length}`,
+				);
+			} finally {
+				await w.close();
+			}
+		},
+		10_000,
+	);
+
+	it.each(["live", "ended", "refused"] as const)(
+		"indeterminate: explicit exact Resume, %s outcome, no second create",
+		async (outcome) => {
+			const w = await world({
+				receipts: true,
+				dropFirstResponse: false,
+				resume: outcome === "refused" ? "refused" : "starting",
+			});
+			try {
+				await w.coordinator.ready;
+				await w.coordinator.configure({ cwd: "/synthetic" });
+				w.coordinator.edit("saved for the named SID", []);
+				await w.coordinator.enqueue();
+				await w.coordinator.settled();
+				const held = w.disk();
+				expect(w.requests).toEqual(["list", "start"]);
+				expect(held).toMatchObject({
+					phase: "recover",
+					sessionId: null,
+					recoverySessionId: "sid-1",
+				});
+				const resuming = w.coordinator.resumeHeld();
+				if (outcome !== "refused") {
+					await w.observing;
+					expect(w.requests).toEqual(["list", "start", "resume", "observe"]);
+					expect(w.coordinator.snapshot().sessionId).toBeNull();
+					w.publishFrame(
+						"sid-1",
+						outcome === "ended" ? 0 : 1,
+						outcome === "ended",
+					);
+				}
+				await resuming;
+				await w.coordinator.settled();
+				expect(w.resumeIds).toEqual(["sid-1"]);
+				expect(w.starts).toHaveLength(1);
+				expect(w.sessions).toEqual(["sid-1"]);
+				const commands = w.requests.filter((r) => r.startsWith("command:"));
+				if (outcome === "live") {
+					expect(commands).toEqual(["command:/api/sessions/sid-1/command"]);
+					expect(w.coordinator.snapshot()).toMatchObject({
+						phase: "ready",
+						sessionId: "sid-1",
+						queue: [],
+					});
+				} else {
+					expect(commands).toEqual([]);
+					expect(w.disk()).toEqual(held);
+				}
+				console.log(
+					`RESUME ${outcome}: ${w.requests.join(" → ")}; retained queue=${w.coordinator.snapshot().queue.length}`,
+				);
+			} finally {
+				w.coordinator.pause();
+				await w.close();
+			}
+		},
+	);
+
 	it("legacy relay: no key on the wire; the conversation exists but the phone stays terminally unsure", async () => {
 		const w = await world({ receipts: false, dropFirstResponse: true });
 		try {
@@ -219,6 +388,7 @@ describe("a start whose response is lost, over real HTTP", () => {
 			w.coordinator.edit("synthetic first message", []);
 			await w.coordinator.enqueue();
 			await w.coordinator.settled();
+			expect(w.requests).toEqual(["list", "start"]);
 			expect(w.starts).toHaveLength(1);
 			expect(w.starts[0]).not.toHaveProperty("create_request_id");
 			expect(w.sessions).toEqual(["sid-1"]);

@@ -117,7 +117,7 @@ export function useStartup(
 							if (live) setOwner(null);
 							return;
 						}
-						if (!live) {
+						if (!live || authorization !== getStartupAuthorization()) {
 							next.pause();
 							return;
 						}
@@ -200,6 +200,9 @@ export function useStartup(
 		retry: () => {
 			if (coordinator) void coordinator.retry();
 		},
+		resumeHeld: () => {
+			if (coordinator) void coordinator.resumeHeld();
+		},
 		/* UX U1 recovery: a queue that cannot drain is the reader's text, so it goes
 		 * back to the editor (or is discarded) on their word, never silently. */
 		/** Report the command ids the adopted transcript carries
@@ -211,6 +214,7 @@ export function useStartup(
 		newConversation: async () => {
 			if (!authorization || !client) return;
 			const next = await openStartup(authorization, client, true);
+			if (authorization !== getStartupAuthorization()) return;
 			setOwner({ auth: authorization, coordinator: next });
 			next.resume();
 		},
