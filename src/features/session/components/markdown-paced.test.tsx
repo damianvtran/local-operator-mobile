@@ -99,7 +99,7 @@ vi.mock("@/ui/direction", () => ({
 	TEXT_END_CLASS: "",
 }));
 vi.mock("@/ui/text-scale-provider", () => ({
-	useTextScale: () => ({ effectiveScale: 1 }),
+	useTextScale: () => ({ scale: 1, effectiveScale: 1 }),
 }));
 vi.mock("@/features/session/table-scroll-hook", () => ({
 	forcedTableScroll: () => null,

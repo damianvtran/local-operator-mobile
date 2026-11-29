@@ -44,6 +44,7 @@ import {
 } from "@/features/session/components/stream-fade";
 import { GroupInsetContext } from "@/features/session/components/trace-rail";
 import { isDiagramBlock } from "@/features/session/diagram-source";
+import { inlineChipLineHeight } from "@/features/session/inline-line-box";
 import type { AssistantPart } from "@/features/session/inline-ui-parts";
 import {
 	type Block,
@@ -246,6 +247,7 @@ const spanBody = ({
 	nodeRef,
 	animate,
 	faded = null,
+	lineHeight,
 }: {
 	span: InlineSpan;
 	chips: boolean;
@@ -253,6 +255,8 @@ const spanBody = ({
 	nodeRef: RefObject<Text | null>;
 	animate: boolean;
 	faded?: { runs: readonly FadeRun[]; role: "ink" | "ink-muted" } | null;
+	/** The paragraph's own line box, for an ask chip nested in it (native). */
+	lineHeight?: number;
 }): ReactNode => {
 	if (faded !== null) {
 		/* The paced tail (native). Like the web suffix above, the animated tail is
@@ -269,6 +273,7 @@ const spanBody = ({
 							split: null,
 							nodeRef,
 							animate: false,
+							lineHeight,
 						})
 					: null}
 				<FadedTail parts={parts} role={faded.role} />
@@ -298,7 +303,7 @@ const spanBody = ({
 		<>
 			{segments.map((segment, index) =>
 				segment.kind === "ask" ? (
-					<AskIdChip key={index} id={segment.id} />
+					<AskIdChip key={index} id={segment.id} lineHeight={lineHeight} />
 				) : (
 					segment.text
 				),
@@ -417,6 +422,13 @@ const Inline = memo(function Inline({
 		return () => doc.removeEventListener("selectionchange", release);
 	}, [held, splitSpan]);
 	const { selectionColor, accessibility, leafSelectable } = useTextSelection();
+	/* The chips' line box is the PREFERENCE's scale, not `effectiveScale`: RN
+	 *  applies the platform's font scale to a `lineHeight` itself. */
+	const { scale } = useTextScale();
+	const chipLineHeight =
+		Platform.OS === "web"
+			? undefined
+			: inlineChipLineHeight(base ?? MESSAGE_BODY_CLASS, scale);
 	return (
 		<Text
 			selectable={leafSelectable}
@@ -431,7 +443,7 @@ const Inline = memo(function Inline({
 					// string on every frame, so position IS the identity.
 					key={index}
 					className={spanClass(span)}
-					style={inlineSpanStyle(span)}
+					style={inlineSpanStyle(span, chipLineHeight)}
 					{...(Platform.OS === "web" && span.href && safeMarkdownHref(span.href)
 						? {
 								href: span.href,
@@ -458,6 +470,7 @@ const Inline = memo(function Inline({
 						split: split?.span === index ? split : null,
 						nodeRef,
 						animate: fresh !== null,
+						lineHeight: chipLineHeight,
 						// Only a plain last span carries the tail: a link or a code chip
 						// keeps its own colour, and the next frame's words are plain.
 						faded:
@@ -482,10 +495,19 @@ const Inline = memo(function Inline({
 /** React Native has no `<i>`; the text style is the only italic it has, and it is
  *  declared once so the inline parser's `italic` is not a silent no-op. */
 const ITALIC: TextStyle = { fontStyle: "italic" };
-const inlineSpanStyle = (span: InlineSpan): TextStyle | undefined => {
+const inlineSpanStyle = (
+	span: InlineSpan,
+	lineHeight?: number,
+): TextStyle | undefined => {
 	const mono = span.code ? nativeMono() : undefined;
-	if (mono && span.italic) return { ...mono, ...ITALIC };
-	return mono ?? (span.italic ? ITALIC : undefined);
+	/* A code chip takes its paragraph's line box (`inline-line-box.ts`: iOS sets
+	 *  the whole paragraph from its first character, so a code-first paragraph was
+	 *  drawn at the chip's own, tighter line height). Native only: `nativeMono()`
+	 *  is `undefined` on web, which keeps web byte-identical. */
+	const chip =
+		mono && lineHeight !== undefined ? { ...mono, lineHeight } : mono;
+	if (chip && span.italic) return { ...chip, ...ITALIC };
+	return chip ?? (span.italic ? ITALIC : undefined);
 };
 // Native Text wraps long runs itself. Web needs anywhere to prevent a URL from
 // widening the column; do not insert zero-width characters into copied text.

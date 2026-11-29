@@ -104,6 +104,39 @@ describe("AskIdChip", () => {
 		expect(markup).toContain(t("mobile.asks.chip.withdrawn"));
 	});
 
+	it("takes the enclosing paragraph's line box, resolved or not (tight-spacing report)", () => {
+		render(
+			withHost(
+				createElement(AskIdChip, { id: "a-745e", lineHeight: 21.7 }),
+				{ "a-745e": { status: "open", question: "" } },
+				() => {},
+			),
+		);
+		expect(host.texts.get("ask-chip-a-745e")?.style).toEqual({
+			lineHeight: 21.7,
+		});
+		host.texts.clear();
+		render(
+			withHost(
+				createElement(AskIdChip, { id: "a-9999", lineHeight: 21.7 }),
+				{},
+				() => {},
+			),
+		);
+		expect(host.texts.get("ask-chip-a-9999")?.style).toMatchObject({
+			lineHeight: 21.7,
+		});
+		host.texts.clear();
+		render(
+			withHost(
+				createElement(AskIdChip, { id: "a-745e" }),
+				{ "a-745e": { status: "open", question: "" } },
+				() => {},
+			),
+		);
+		expect(host.texts.get("ask-chip-a-745e")?.style).toBeUndefined();
+	});
+
 	it("opens the ask a tap names, and takes the tap out of the message", () => {
 		const opened: string[] = [];
 		render(

@@ -10,6 +10,7 @@ import {
 import type { AssistantPart } from "@/features/session/inline-ui-parts";
 import { useStreamArrival } from "@/features/session/stream-arrival";
 import { installDomShim } from "@/testing/dom-shim";
+import { TYPE_STEPS, type TypeStepName } from "@/ui/tokens.gen";
 
 // Mount the real block/inline component tree; only native adapters/providers are
 // replaced. This proves dispatch/actions, not native layout (browser/device QA).
@@ -38,6 +39,8 @@ const host = vi.hoisted(() => ({
 	/* What `useWindowDimensions` reports: the table seeds its column width
 	 *  from it before `onLayout` (which static markup never fires). */
 	window: { width: 390, height: 844 },
+	/* The reader's text-scale preference (`useTextScale().scale`). */
+	scale: 1,
 }));
 /* The chart's plot is wrapped in `DrawerSwipeClaim`, which imports
  *  gesture-handler at module scope; its Node reduction is the shared one. */
@@ -215,7 +218,7 @@ vi.mock("@/ui/direction", () => ({
 	TEXT_END_CLASS: "web:text-end native:text-right",
 }));
 vi.mock("@/ui/text-scale-provider", () => ({
-	useTextScale: () => ({ effectiveScale: 1 }),
+	useTextScale: () => ({ scale: host.scale, effectiveScale: host.scale }),
 }));
 vi.mock("@/features/session/table-scroll-hook", () => ({
 	forcedTableScroll: () => null,
@@ -972,5 +975,107 @@ describe("ask-id chips inside the real markdown tree (PR #387 round 1, m5)", () 
 			].join("\n"),
 		);
 		expect(markup).not.toContain("ask-chip-a-745e");
+	});
+});
+
+/**
+ * Operator report (2026-11-28): some paragraphs in the transcript have tight line
+ * spacing. Every one starts with inline code. The chip's class (`text-mono-sm`)
+ * carries ITS OWN line height (12 x 1.45 = 17.4pt) on a nested `<Text>`, and iOS
+ * takes the paragraph style of the paragraph's FIRST character for every line of
+ * it, so a code-first paragraph is set at the chip's 17.4pt instead of its own
+ * 21.7pt (body-read: 14 x 1.55). A paragraph with code later is fine, because the
+ * first character is plain.
+ *
+ * The static renderer resolves no classes, so the effective line height is read
+ * the way Uniwind resolves it: an explicit `style.lineHeight` wins, otherwise the
+ * `text-<step>` class's own `size x lineHeight x scale`. The assertion is that the
+ * chip never sets a line box different from the paragraph it sits in; that the
+ * first-character rule makes the difference visible is UIKit's, not asserted here.
+ */
+const STEP =
+	/(?:^|\s)text-(display|title|heading|body-lg|body-sm|body-read|body|trace|meta|label|mono-sm|mono-code|mono)(?=\s|$)/;
+const MID_CHIP =
+	/<span data-class="(font-mono text-mono-sm[^"]*)"(?: data-style="([^"]*)")?>1a0d427f/;
+const FIRST_CHIP =
+	/<span data-class="(font-mono text-mono-sm[^"]*)"(?: data-style="([^"]*)")?>lint/;
+describe("inline code keeps its paragraph's line box (operator report: tight spacing)", () => {
+	const stepOf = (className: string): TypeStepName => {
+		const step = className.match(STEP)?.[1];
+		if (!step) throw new Error(`no type step in "${className}"`);
+		return step as TypeStepName;
+	};
+	/** pt of one line as the platform would resolve the span's own style. */
+	const lineHeightOf = (className: string, style: string | undefined) => {
+		const explicit = style
+			? (JSON.parse(decodeQuotes(style)) as { lineHeight?: number }).lineHeight
+			: undefined;
+		const step = TYPE_STEPS[stepOf(className)];
+		return explicit ?? step.size * step.lineHeight * host.scale;
+	};
+	/** `<outer text><first child = code chip>`: a paragraph that STARTS with code. */
+	const CODE_FIRST =
+		/<span (?:data-actions="[^"]*" )?data-class="([^"]*text-(?:title|heading|body-lg|body-sm|body-read)[^"]*)"(?: data-style="[^"]*")?><span data-class="(font-mono text-mono-sm[^"]*)"(?: data-style="([^"]*)")?>/g;
+
+	const SENTENCE =
+		"`lint` failed on the new head `ce5a7ffb`, so I am reading it";
+	const SURFACES: Record<string, { text: string; base: TypeStepName }> = {
+		paragraph: { text: SENTENCE, base: "body-read" },
+		list: { text: `- ${SENTENCE}`, base: "body-read" },
+		quote: { text: `> ${SENTENCE}`, base: "body-sm" },
+		heading1: { text: `# ${SENTENCE}`, base: "title" },
+		heading2: { text: `## ${SENTENCE}`, base: "heading" },
+		heading3: { text: `### ${SENTENCE}`, base: "body-lg" },
+		"table cell": {
+			text: `| a | b |\n| --- | --- |\n| ${SENTENCE} | x |`,
+			base: "body-sm",
+		},
+	};
+
+	for (const os of ["ios", "android"] as const) {
+		for (const scale of [1, 2]) {
+			for (const [surface, { text, base }] of Object.entries(SURFACES)) {
+				it(`${os} x${scale}: a ${surface} starting with code has one line height`, () => {
+					host.os = os;
+					host.scale = scale;
+					const markup = renderToStaticMarkup(
+						createElement(Markdown, { text }),
+					);
+					const found = [...markup.matchAll(CODE_FIRST)];
+					expect(found.length).toBeGreaterThan(0);
+					for (const [, outer, chip, chipStyle] of found) {
+						expect(stepOf(outer ?? "")).toBe(base);
+						expect(lineHeightOf(chip ?? "", chipStyle)).toBeCloseTo(
+							lineHeightOf(outer ?? "", undefined),
+							5,
+						);
+					}
+					host.scale = 1;
+				});
+			}
+		}
+	}
+
+	it("gives a code span in the MIDDLE of a paragraph the same line box too", () => {
+		host.os = "ios";
+		host.scale = 1;
+		const markup = renderToStaticMarkup(
+			createElement(Markdown, {
+				text: "Head is `1a0d427f`; checks are green.",
+			}),
+		);
+		const chip = markup.match(MID_CHIP);
+		expect(chip).not.toBeNull();
+		expect(lineHeightOf(chip?.[1] ?? "", chip?.[2])).toBeCloseTo(14 * 1.55, 5);
+	});
+
+	it("leaves the web chip alone: an inline box never shrinks a web line", () => {
+		host.os = "web";
+		const markup = renderToStaticMarkup(
+			createElement(Markdown, { text: SENTENCE }),
+		);
+		const chip = markup.match(FIRST_CHIP);
+		expect(chip).not.toBeNull();
+		expect(chip?.[2] ?? "").not.toContain("lineHeight");
 	});
 });
