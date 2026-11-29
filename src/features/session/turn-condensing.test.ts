@@ -2,8 +2,13 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import type { TranscriptEntry } from "@/contracts";
-import { withInlineUi } from "@/features/session/live-inline-ui";
+import type { SessionProjection, TranscriptEntry } from "@/contracts";
+import { HistoryWindow } from "@/features/session/history-window";
+import {
+	LIVE_INLINE_UI,
+	withInlineUi,
+} from "@/features/session/live-inline-ui";
+import { reuseItems } from "@/features/session/row-identity";
 import {
 	barAccessibleName,
 	barPhrases,
@@ -662,6 +667,686 @@ describe("no un-condense jitter: a condensed turn's rendering is a constant of e
 });
 
 /* --------------------------------------------------------------- copy, hook */
+
+/* ------------------------------------------------- bars fold in place */
+
+/** A scheduled-wake receipt: opens no turn (only `user` rows do), so a wake
+ *  cycle after the last prompt belongs to that prompt's turn. */
+const wake = (id: string) =>
+	row({
+		id,
+		kind: "notice",
+		text: "Scheduled wake",
+		details: { notice_kind: "wake" },
+	});
+
+/** The ids of every rendered item, bars included, in list order. */
+const itemIdsOf = (plan: CondensePlan): string[] =>
+	plan.items.map((item) => item.id);
+
+/** The ids of the rendered rows only (no bars), in list order. */
+const entryIdsOf = (plan: CondensePlan): string[] =>
+	plan.items.filter((item) => item.kind === "entry").map((item) => item.id);
+
+describe("a condensed turn folds its work in place (one bar per run of hidden rows)", () => {
+	// A wake- and peer-heavy turn shaped like a long conversation: one prompt,
+	// then several agent answers, each preceded by the work that produced it.
+	const wakeHeavy = (): TranscriptEntry[] => [
+		user("u1"),
+		answer("a0", "First answer."),
+		tool("t1", 1),
+		tool("t2", 2),
+		answer("a1", "Second answer."),
+		wake("w1"),
+		tool("t3", 3),
+		answer("a2", "Third answer."),
+		peer("p1"),
+		tool("t4", 4),
+		answer("a3", "Fourth answer."),
+	];
+
+	it("places each run's bar between the answers it produced, not all under the user row", () => {
+		const plan = condensePlan({
+			entries: [...wakeHeavy(), user("next")],
+			expanded: new Set(),
+			latch: new Map(),
+		});
+		expect(itemIdsOf(plan)).toEqual([
+			"u1",
+			"a0",
+			"turn-bar-u1",
+			"a1",
+			expect.stringMatching(/^turn-bar-u1.+w1/),
+			"a2",
+			expect.stringMatching(/^turn-bar-u1.+p1/),
+			"a3",
+			"next",
+		]);
+		const bars = plan.items.filter((item) => item.kind === "bar");
+		expect(bars.map((bar) => bar.facts.steps)).toEqual([2, 1, 1]);
+		// The straightforward wake/peer fixture keeps the 390px QA run's copy.
+		expect(bars.map((bar) => barPhrases(bar.facts))).toEqual([
+			["Took 3s", "2 actions"],
+			["Took 3s", "1 action"],
+			["Took 4s", "1 action"],
+		]);
+		// The whole turn still states its frozen total and hides every run row.
+		const turn = plan.turns[0] as TurnView;
+		expect(turn.bar?.steps).toBe(4);
+		expect(turn.bar?.durationS).toBe(10);
+		expect(turn.hiddenIds).toEqual(["t1", "t2", "w1", "t3", "p1", "t4"]);
+	});
+
+	it("lays out the same with the session idle (live:false) and no newer turn", () => {
+		const plan = condensePlan({
+			entries: wakeHeavy(),
+			expanded: new Set(),
+			latch: new Map(),
+			live: false,
+		});
+		const kinds = plan.items.map((item) =>
+			item.kind === "bar" ? "bar" : item.id,
+		);
+		expect(kinds).toEqual(["u1", "a0", "bar", "a1", "bar", "a2", "bar", "a3"]);
+	});
+
+	it("never condenses the live newest turn, however many runs it has", () => {
+		const plan = condensePlan({
+			entries: wakeHeavy(),
+			expanded: new Set(),
+			latch: new Map(),
+			live: true,
+		});
+		expect(plan.items.some((item) => item.kind === "bar")).toBe(false);
+		expect(itemIdsOf(plan)).toEqual(wakeHeavy().map((entry) => entry.id));
+	});
+
+	it("opens only the bar that was tapped, keeping the rest folded", () => {
+		const closed = condensePlan({
+			entries: [...wakeHeavy(), user("next")],
+			expanded: new Set(),
+			latch: new Map(),
+		});
+		const second = closed.items.filter((item) => item.kind === "bar")[1];
+		if (second?.kind !== "bar") throw new Error("expected a second bar");
+		const open = condensePlan({
+			entries: [...wakeHeavy(), user("next")],
+			expanded: new Set([second.turnKey]),
+			latch: closed.latch,
+		});
+		expect(
+			open.items.map((item) =>
+				item.kind === "bar" ? (item.expanded ? "bar+" : "bar") : item.id,
+			),
+		).toEqual([
+			"u1",
+			"a0",
+			"bar",
+			"a1",
+			"bar+",
+			"w1",
+			"t3",
+			"a2",
+			"bar",
+			"a3",
+			"next",
+		]);
+	});
+
+	it("keeps the first run's bar on the turn key, so a reader's open turn and the hook still reach it", () => {
+		const plan = condensePlan({
+			entries: [...wakeHeavy(), user("next")],
+			expanded: new Set(["u1"]),
+			latch: new Map(),
+		});
+		const bars = plan.items.filter((item) => item.kind === "bar");
+		expect(bars.map((bar) => bar.turnKey === "u1" && bar.expanded)).toEqual([
+			true,
+			false,
+			false,
+		]);
+		expect(entryIdsOf(plan)).toContain("t1");
+		expect(entryIdsOf(plan)).not.toContain("t3");
+	});
+
+	it("gives every run a bar id that survives new rows arriving after it", () => {
+		const before = condensePlan({
+			entries: [...wakeHeavy(), user("next")],
+			expanded: new Set(),
+			latch: new Map(),
+		});
+		const after = condensePlan({
+			entries: [...wakeHeavy(), user("next"), answer("n1", "Reply.")],
+			expanded: new Set(),
+			latch: before.latch,
+		});
+		const barIds = (plan: CondensePlan) =>
+			plan.items.filter((item) => item.kind === "bar").map((i) => i.id);
+		expect(barIds(after)).toEqual(barIds(before));
+		expect(new Set(barIds(before)).size).toBe(3);
+	});
+
+	it("does not un-condense when a later frame arrives (latch kept, runs unchanged)", () => {
+		const first = condensePlan({
+			entries: [...wakeHeavy(), user("next")],
+			expanded: new Set(),
+			latch: new Map(),
+		});
+		const next = condensePlan({
+			entries: [...wakeHeavy(), user("next"), tool("t9")],
+			expanded: new Set(),
+			latch: first.latch,
+			live: true,
+		});
+		expect(
+			next.items.filter((item) => item.kind === "bar").map((i) => i.id),
+		).toEqual(
+			first.items.filter((item) => item.kind === "bar").map((i) => i.id),
+		);
+	});
+
+	it("keeps the frozen total when rows have left the frame: the first bar absorbs the gap", () => {
+		const settledFirst = condensePlan({
+			entries: [...wakeHeavy(), user("next")],
+			expanded: new Set(),
+			latch: new Map(),
+		});
+		// The window slid past t1 (same latch, same turn key): the frozen total is
+		// still 4 steps and the bars must not report fewer.
+		const slid = condensePlan({
+			entries: [...wakeHeavy().filter((e) => e.id !== "t1"), user("next")],
+			expanded: new Set(),
+			latch: settledFirst.latch,
+		});
+		const steps = slid.items
+			.filter((item) => item.kind === "bar")
+			.map((bar) => bar.facts.steps);
+		expect(steps.reduce((a, b) => a + b, 0)).toBe(4);
+		expect(steps).toEqual([2, 1, 1]);
+	});
+
+	const projection = (transcript: TranscriptEntry[]) =>
+		({ transcript }) as SessionProjection;
+	const barsOf = (plan: CondensePlan) =>
+		plan.items.filter((item) => item.kind === "bar");
+	const keyAt = (plan: CondensePlan, at: number) => {
+		const bar = barsOf(plan)[at];
+		if (!bar) throw new Error(`Expected a bar at ${at}`);
+		return bar.turnKey;
+	};
+	const call = (id: string, callId: string, seconds = 1) => ({
+		...tool(id, seconds),
+		tool_call_id: callId,
+	});
+	const planFor = (
+		entries: readonly TranscriptEntry[],
+		previous?: CondensePlan,
+		expanded: ReadonlySet<string> = new Set(),
+	) => condensePlan({ entries, expanded, latch: previous?.latch ?? new Map() });
+
+	it("preserves the disclosed work when a late validated widget becomes visible", () => {
+		const chart = answer("m-chart", "");
+		const rows = [
+			user("m-user"),
+			tool("m-first"),
+			answer("m-answer-1"),
+			chart,
+			tool("m-work"),
+			answer("m-answer-2"),
+			user("m-next"),
+		];
+		const history = new HistoryWindow(
+			async () => ({ entries: [], has_more: false }),
+			() => {},
+		);
+		history.seedFromCache(projection(rows));
+		const closed = planFor(history.visibleRows);
+		const openedKey = keyAt(closed, 1);
+		const expanded = new Set([openedKey]);
+		const open = planFor(history.visibleRows, closed, expanded);
+		expect(entryIdsOf(open)).toContain("m-work");
+		history.accept({
+			...projection(rows),
+			inline_ui: {
+				version: 1,
+				messages: {
+					[chart.id]: {
+						version: 1,
+						text: "",
+						widgets: [
+							{
+								offset: 0,
+								payload: { type: "bar", title: "Readings", data: [["Mon", 7]] },
+							},
+						],
+					},
+				},
+			},
+		});
+		expect(
+			history.visibleRows.find((entry) => entry.id === chart.id)?.[
+				LIVE_INLINE_UI
+			],
+		).toBeDefined();
+		const after = planFor(history.visibleRows, open, expanded);
+		expect(entryIdsOf(after)).toEqual([
+			"m-user",
+			"m-answer-1",
+			"m-chart",
+			"m-work",
+			"m-answer-2",
+			"m-next",
+		]);
+		expect(barsOf(after).map((bar) => [bar.turnKey, bar.expanded])).toEqual([
+			[barsOf(closed)[0]?.turnKey, false],
+			[openedKey, true],
+		]);
+		const reclosed = planFor(history.visibleRows, after);
+		expect(entryIdsOf(reclosed)).toContain(chart.id);
+		expect(entryIdsOf(reclosed)).not.toContain("m-work");
+	});
+
+	it("keeps previously disclosed rows visible on both sides of a healed history gap", async () => {
+		const opener = user("m-user");
+		const older = tool("m-first");
+		const inserted = tool("m-gap");
+		const recent = tool("m-later");
+		const tail = [
+			recent,
+			answer("m-answer"),
+			tool("m-sibling"),
+			answer("m-last"),
+			user("m-next"),
+		];
+		const cursors: (string | undefined)[] = [];
+		const history = new HistoryWindow(
+			async (before) => {
+				cursors.push(before);
+				return {
+					entries:
+						before === undefined ? [opener, older] : [opener, older, inserted],
+					has_more: false,
+				};
+			},
+			() => {},
+		);
+		history.accept(projection([opener, older]));
+		await history.load(true);
+		history.accept(projection(tail));
+		expect(history.gapBefore).toBe(recent.id);
+		const closed = planFor(history.visibleRows);
+		const expanded = new Set([keyAt(closed, 0)]);
+		const open = planFor(history.visibleRows, closed, expanded);
+		expect(entryIdsOf(open)).toContain(recent.id);
+		await history.heal();
+		expect(cursors).toEqual([undefined, recent.id]);
+		expect(history.hasGap).toBe(false);
+		expect(history.visibleRows).toEqual([opener, older, inserted, ...tail]);
+		const healed = planFor(history.visibleRows, open, expanded);
+		expect(entryIdsOf(healed)).toEqual([
+			opener.id,
+			older.id,
+			inserted.id,
+			recent.id,
+			"m-answer",
+			"m-last",
+			"m-next",
+		]);
+		expect(barsOf(healed).map((bar) => bar.expanded)).toEqual([
+			true,
+			true,
+			false,
+		]);
+	});
+
+	it("keeps distinct durable occurrences of a repeated call independently openable", async () => {
+		const rows = [
+			user("m-user"),
+			tool("m-first"),
+			answer("m-answer-1"),
+			call("m-batch-2:repeat", "repeat"),
+			answer("m-answer-2"),
+			call("m-batch-3:repeat", "repeat"),
+			answer("m-answer-3"),
+			user("m-next"),
+		];
+		const history = new HistoryWindow(
+			async () => ({ entries: rows, has_more: false }),
+			() => {},
+		);
+		await history.load(true);
+		expect(history.visibleRows).toEqual(rows);
+		const closed = planFor(history.visibleRows);
+		const keys = barsOf(closed).map((item) => item.id);
+		expect(new Set(keys).size).toBe(3);
+		const clicked = keyAt(closed, 2);
+		const expanded = new Set([clicked]);
+		const open = planFor(history.visibleRows, closed, expanded);
+		expect(entryIdsOf(open)).toContain("m-batch-3:repeat");
+		expect(entryIdsOf(open)).not.toContain("m-batch-2:repeat");
+		const slid = planFor(
+			history.visibleRows.filter(
+				(entry) => entry.id !== "m-batch-2:repeat" && entry.id !== "m-first",
+			),
+			open,
+			expanded,
+		);
+		expect(barsOf(slid).map((bar) => [bar.turnKey, bar.expanded])).toEqual([
+			[clicked, true],
+		]);
+		const resumed = planFor(
+			[
+				...rows.slice(0, -1),
+				call("m-batch-4:repeat", "repeat", 4),
+				answer("m-answer-4"),
+				user("m-next"),
+			],
+			slid,
+			expanded,
+		);
+		expect(
+			barsOf(resumed)
+				.slice(0, 3)
+				.map((bar) => bar.id),
+		).toEqual(keys);
+		expect(barsOf(resumed).map((bar) => bar.expanded)).toEqual([
+			false,
+			false,
+			true,
+			false,
+		]);
+		expect(barsOf(resumed)[3]?.facts).toEqual({ steps: 1, durationS: 4 });
+	});
+
+	it("freezes each run's facts across durable handoff and only counts newly eligible work", async () => {
+		const makeRows = (durable: boolean) => [
+			user("m-user"),
+			call(durable ? "m-one:one" : "tc-one", "one", durable ? 0.01 : 0),
+			answer("m-answer-1"),
+			...["two", "three", "four"].map((id) =>
+				call(durable ? `m-batch:${id}` : `tc-${id}`, id, durable ? 0.349 : 0.3),
+			),
+			answer("m-answer-2"),
+		];
+		const live = [...makeRows(false), user("m-next")];
+		const durable = [...makeRows(true), user("m-next")];
+		const history = new HistoryWindow(
+			async () => ({ entries: durable, has_more: false }),
+			() => {},
+		);
+		history.accept(projection(live));
+		const first = planFor(history.visibleRows);
+		expect(barsOf(first).map((bar) => barPhrases(bar.facts))).toEqual([
+			["1 action"],
+			["3 actions"],
+		]);
+		await history.load(true);
+		expect(history.visibleRows).toEqual(durable);
+		const handedOff = planFor(history.visibleRows, first);
+		expect(barsOf(handedOff)).toEqual(barsOf(first));
+		expect(handedOff.turns[0]?.bar).toBe(first.turns[0]?.bar);
+		const updated = planFor(
+			[...durable, streaming("live-tail", "new text")],
+			handedOff,
+		);
+		const reused = reuseItems(handedOff.items, updated.items);
+		for (const bar of barsOf(handedOff)) {
+			expect(reused.find((item) => item.id === bar.id)).toBe(bar);
+		}
+		// One page can both rekey the old call and introduce a different durable
+		// occurrence using that call ID, beyond the old closing answer.
+		const continuation = [
+			...makeRows(true),
+			call("m-new:four", "four", 2),
+			answer("m-answer-3"),
+			user("m-next"),
+		];
+		for (const previous of [first, handedOff]) {
+			const continued = planFor(continuation, previous);
+			expect(barsOf(continued).slice(0, 2)).toEqual(barsOf(first));
+			expect(barsOf(continued)[2]?.facts).toEqual({ steps: 1, durationS: 2 });
+			expect(continued.turns[0]?.bar).toEqual({
+				steps: 5,
+				durationS: (first.turns[0]?.bar?.durationS ?? 0) + 2,
+			});
+		}
+	});
+
+	async function cappedCallHandoff() {
+		const opener = user("u1");
+		const prior = answer("a0", "Earlier answer.");
+		const settled = answer("a1", "Settled answer.");
+		const older = call("durable-old:x", "x", 2);
+		const current = call("durable-current:x", "x", 3);
+		const tail = [
+			user("u2"),
+			...Array.from({ length: 73 }, (_, i) =>
+				row({ id: `thought-${i}`, kind: "reasoning" }),
+			),
+			tool("tail-tool"),
+			streaming("tail-answer", "Still writing…"),
+		];
+		// The capped live frame knows only the second x. The overlapping journal
+		// page reaches the older x but not the streaming answer at the live edge.
+		const live = [opener, prior, call("tc-x", "x", 3), settled, ...tail];
+		const prefix = [opener, older, prior, current, settled];
+		const page = [...prefix, ...tail.slice(0, -1)];
+		expect([live.length, page.length]).toEqual([80, 80]);
+		const history = new HistoryWindow(
+			async () => ({ entries: page, has_more: false }),
+			() => {},
+		);
+		history.seedFromCache(projection([opener]));
+		history.accept({ ...projection(live), transcript_head_pinned: true });
+		const before = planFor(history.visibleRows);
+		const key = keyAt(before, 0);
+		const open = planFor(history.visibleRows, before, new Set([key]));
+		expect(entryIdsOf(open)).toContain("tc-x");
+		const closed = condensePlan({
+			entries: history.visibleRows,
+			expanded: new Set(),
+			closed: new Set([key]),
+			latch: open.latch,
+		});
+		const bar = barsOf(closed)[0];
+		expect(bar).toMatchObject({
+			expanded: false,
+			facts: { steps: 1, durationS: 3 },
+		});
+		expect(itemIdsOf(closed).slice(0, 5)).toEqual([
+			"u1",
+			"a0",
+			bar?.id,
+			"a1",
+			"u2",
+		]);
+		await history.load(true);
+		expect(history.visibleRows).toEqual([...prefix, ...tail]);
+		return { history, prefix, tail, closed, key, older, current };
+	}
+
+	it("keeps a closed tool run in place across a capped refresh with an older repeated call", async () => {
+		const { history, closed, key, older, current } = await cappedCallHandoff();
+		const bar = barsOf(closed)[0];
+		const after = condensePlan({
+			entries: history.visibleRows,
+			expanded: new Set(),
+			closed: new Set([key]),
+			latch: closed.latch,
+		});
+		expect(barsOf(after)).toEqual(barsOf(closed));
+		expect(itemIdsOf(after).slice(0, 6)).toEqual([
+			"u1",
+			older.id,
+			"a0",
+			bar?.id,
+			"a1",
+			"u2",
+		]);
+		expect(
+			after.turns[0]?.runs.map(({ key, hiddenIds }) => ({ key, hiddenIds })),
+		).toEqual([{ key, hiddenIds: [current.id] }]);
+		expect(after.turns[1]?.condensed).toBe(false);
+		expect(itemIdsOf(after).slice(-2)).toEqual(["tail-tool", "tail-answer"]);
+		const reopened = planFor(history.visibleRows, after, new Set([key]));
+		expect(itemIdsOf(reopened).slice(0, 7)).toEqual([
+			"u1",
+			older.id,
+			"a0",
+			bar?.id,
+			current.id,
+			"a1",
+			"u2",
+		]);
+	});
+
+	it("folds a settled wake separately after the capped refresh, never the streaming turn", async () => {
+		const { history, prefix, tail, closed, older } = await cappedCallHandoff();
+		const after = planFor(history.visibleRows, closed);
+		const continuation = [wake("wake"), call("wake-tool:x", "x", 4)];
+		history.accept(projection([...prefix, ...continuation, ...tail]));
+		const running = planFor(history.visibleRows, after);
+		expect(barsOf(running)).toEqual(barsOf(closed));
+		expect(entryIdsOf(running).slice(0, 7)).toEqual([
+			"u1",
+			older.id,
+			"a0",
+			"a1",
+			"wake",
+			"wake-tool:x",
+			"u2",
+		]);
+		const final = answer("a2", "Wake answer.");
+		history.accept(projection([...prefix, ...continuation, final, ...tail]));
+		const settled = planFor(history.visibleRows, running);
+		const bars = barsOf(settled);
+		expect(bars[0]).toEqual(barsOf(closed)[0]);
+		expect(bars[1]).toMatchObject({
+			expanded: false,
+			facts: { steps: 1, durationS: 4 },
+		});
+		expect(itemIdsOf(settled).slice(0, 8)).toEqual([
+			"u1",
+			older.id,
+			"a0",
+			bars[0]?.id,
+			"a1",
+			bars[1]?.id,
+			"a2",
+			"u2",
+		]);
+		expect(settled.turns[0]?.runs[1]?.hiddenIds).toEqual([
+			"wake",
+			"wake-tool:x",
+		]);
+		const opened = planFor(
+			history.visibleRows,
+			settled,
+			new Set([keyAt(settled, 1)]),
+		);
+		expect(entryIdsOf(opened).slice(0, 8)).toEqual([
+			"u1",
+			older.id,
+			"a0",
+			"a1",
+			"wake",
+			"wake-tool:x",
+			"a2",
+			"u2",
+		]);
+		expect(settled.turns[1]?.condensed).toBe(false);
+		expect(itemIdsOf(settled).slice(-2)).toEqual(["tail-tool", "tail-answer"]);
+	});
+
+	it("uses an exact work row to distinguish repeated calls inside the same answers", () => {
+		const prefix = [user("u1"), answer("a0")];
+		const suffix = [answer("a1"), user("u2")];
+		const exact = tool("exact-tool", 1);
+		const before = planFor([...prefix, call("tc-x", "x", 3), exact, ...suffix]);
+		const rows = [
+			...prefix,
+			call("durable-current:x", "x", 3),
+			exact,
+			call("durable-other:x", "x", 2),
+			...suffix,
+		];
+		const after = planFor(rows, before);
+		expect(
+			after.turns[0]?.runs.map(({ key, hiddenIds }) => ({ key, hiddenIds })),
+		).toEqual([
+			{ key: keyAt(before, 0), hiddenIds: ["durable-current:x", exact.id] },
+		]);
+		expect(barsOf(after)).toEqual(barsOf(before));
+		expect(itemIdsOf(after)).toEqual([
+			"u1",
+			"a0",
+			"turn-bar-u1",
+			"durable-other:x",
+			"a1",
+			"u2",
+		]);
+	});
+
+	it.each([
+		"same bounds, two candidates",
+		"other side of the answer",
+		"capped lower bound",
+		"durable to durable",
+	] as const)("leaves an unproved rekey raw (%s)", (scenario) => {
+		const opener = user("u1");
+		const prior = answer("a0");
+		const closing = answer("a1");
+		const durable = call("durable-unrelated:x", "x", 2);
+		const original = call(
+			scenario === "durable to durable" ? "durable-original:x" : "tc-x",
+			"x",
+			3,
+		);
+		const before = condensePlan({
+			entries: [opener, prior, original, closing],
+			expanded: new Set(),
+			latch: new Map(),
+			live: false,
+		});
+		const segment = {
+			"same bounds, two candidates": [
+				prior,
+				durable,
+				call("durable-second:x", "x", 9),
+			],
+			"other side of the answer": [durable, prior],
+			"capped lower bound": [durable],
+			"durable to durable": [prior, durable],
+		}[scenario];
+		// With no proof of the old span end, even a complete a2 cannot count
+		// either the alleged alias or the fresh wake tool as already settled.
+		const rows = [
+			opener,
+			...segment,
+			closing,
+			tool("wake-tool", 4),
+			answer("a2"),
+		];
+		const after = condensePlan({
+			entries: rows,
+			expanded: new Set(),
+			latch: before.latch,
+			live: false,
+		});
+		expect(entryIdsOf(after)).toEqual(rows.map(({ id }) => id));
+		expect(barsOf(after)).toEqual(barsOf(before));
+		expect(after.latch.get(opener.id)).toBe(before.latch.get(opener.id));
+	});
+
+	it("a lone run still renders one bar right under the prompt, as before", () => {
+		const plan = condensePlan({
+			entries: [user("u1"), tool("t1"), tool("t2"), answer("a1"), user("next")],
+			expanded: new Set(),
+			latch: new Map(),
+		});
+		expect(itemIdsOf(plan)).toEqual(["u1", "turn-bar-u1", "a1", "next"]);
+	});
+});
 
 describe("the bar's copy", () => {
 	it("spells the step count and the tool seconds, omitting zero clauses", () => {

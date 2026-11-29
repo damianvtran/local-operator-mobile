@@ -641,7 +641,7 @@ describe("a condensed newest turn takes in its continuation (U1-1)", () => {
 	const bars = (items: TranscriptItem[]) =>
 		items.filter((item) => item.kind === "bar");
 
-	it("an idle-condensed turn re-condenses into ONE bar matching a fresh reload", () => {
+	it("an idle-condensed turn re-condenses into one bar per run, matching a fresh reload", () => {
 		const f1 = condensePlan({
 			entries: first,
 			expanded: NONE,
@@ -660,7 +660,9 @@ describe("a condensed newest turn takes in its continuation (U1-1)", () => {
 		expect(f2.items.map((item) => item.id)).toEqual(
 			expect.arrayContaining(["h1", "t2", "t3", "a2"]),
 		);
-		// Idle again: one bar over the whole turn, as a reload computes it.
+		// Idle again: the whole turn is condensed, as a reload computes it — one bar
+		// per run of hidden rows, in place (t1 | a1 | h1,t2,t3 | a2). The turn's
+		// frozen total stays 3 steps; it is split across the runs (1 + 2).
 		const f3 = condensePlan({
 			entries: continued,
 			expanded: NONE,
@@ -673,7 +675,14 @@ describe("a condensed newest turn takes in its continuation (U1-1)", () => {
 			latch: NO_LATCH,
 			live: false,
 		});
-		expect(bars(f3.items)).toHaveLength(1);
+		expect(
+			f3.items.map((item) => (item.kind === "bar" ? "bar" : item.id)),
+		).toEqual(["u1", "bar", "a1", "bar", "a2"]);
+		expect(
+			bars(f3.items).map((item) =>
+				item.kind === "bar" ? item.facts.steps : -1,
+			),
+		).toEqual([1, 2]);
 		expect(f3.latch.get("u1")?.facts).toEqual(reload.latch.get("u1")?.facts);
 		expect(f3.latch.get("u1")?.facts.steps).toBe(3);
 		expect(f3.items.map((item) => item.id)).toEqual(

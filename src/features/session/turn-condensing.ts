@@ -4,9 +4,9 @@
  *
  * WHY THIS EXISTS. A long conversation is mostly work the reader is done with —
  * tool rows, narration between calls — and on a phone that work is the scroll.
- * Condensing a COMPLETED turn replaces its middle with one summary bar (the
- * disclosure discipline of `components.md` § 14/15), so a fifty-turn
- * conversation still reads as fifty turns; the reader opens the one they want.
+ * Condensing a COMPLETED turn replaces its runs of work with summary bars in
+ * place (the disclosure discipline of `components.md` § 14/15), so the reader
+ * can open just the work that led to the answer they are reading.
  *
  * THE INVARIANT — "no un-condense jitter" — IS WHAT THIS MODULE IS BUILT
  * AROUND, and it is stated here so a future change has to argue with it rather
@@ -19,23 +19,14 @@
  *      what makes completion itself safe: a turn finishing changes nothing on
  *      screen (the requirement's "a turn being completed must not pop the
  *      scroll position").
- *   2. ONCE A TURN IS CONDENSED IT STAYS CONDENSED — and its render is a
- *      constant of the latch, not of the frame. The latch (`CondensePlan.latch`)
- *      records a turn the moment it first condenses, with the facts a later
- *      render must not re-decide: the bar's `steps`/`durationS`, and the span
- *      of rows the collapse stands for. Nothing but the reader's own expansion
- *      changes its rendering afterwards — not a later frame that regresses the
- *      turn's rows (the transport-cap caveat in `completion-visibility.ts`),
- *      and not the relay's capped tail window (`projection.py::_cap_tail`),
- *      where the span's rows — eventually the closing answer itself — leave the
- *      projection while the pinned turn stays: a row is hidden by this turn iff
- *      it is in the frozen span, so a window that has slid past the span
- *      entirely still shows the bar (its numbers state what the collapse stood
- *      for), and the frame can neither re-open it, re-attach it to other rows,
- *      nor change its height.
- *   3. THE BAR'S WORDS ARE DECIDED ONCE. `steps`/`durationS` freeze into the
- *      latch at the condense moment, so a frame that mutates an old row cannot
- *      change the bar's string — and therefore cannot change its height.
+ *   2. ONCE A TURN IS CONDENSED IT STAYS CONDENSED. The latch, not a later
+ *      frame's closing answer or cumulative timings, owns the span. It grows
+ *      only at a settled continuation. The frame sets placement, never hands a
+ *      run's key to unrelated rows, and can surface a late validated widget.
+ *      Even if the whole span slides out under the pinned opener, keep a bar.
+ *   3. FACTS BELONG TO SETTLED OCCURRENCES. A rekey or replay cannot change
+ *      what an already-counted row contributes. If visible rows repartition,
+ *      track their original disclosure and redistribute only those frozen facts.
  *
  * THE BAR STANDS FOR WORK, NEVER FOR WHAT THE READER IS OWED. Two kinds of row
  * stay on screen beside the bar in EVERY turn, prose or tool
@@ -366,41 +357,33 @@ export interface TurnBarFacts {
 	steered?: boolean;
 }
 
-/**
- * What the latch remembers about a turn: the facts the bar froze with, and the
- * span of rows the collapse stands for — the rows between the opening message
- * and the closing answer, AS THE FRAME THAT CONDENSED THE TURN carried them.
- *
- * The span is frozen rather than re-derived from each later frame, and that is
- * the whole fix for the relay's real frame shape (a capped tail window,
- * `projection.py::_cap_tail`): a later frame may present the closing answer as
- * a transport-cap prefix (which the live scan, rightly, stops calling an
- * answer), and the window slides, so the span's rows — eventually the closing
- * row itself — leave the projection while the pinned turn stays. Re-deriving
- * either is how a bar used to re-open (empty span) and then re-attach to a
- * different chunk of the window. A row is hidden by this turn iff it is in the
- * frozen span, so the latched turn's render cannot change for any subsequent
- * frame, including frames where its own rows are no longer in the projection.
- */
+interface SettledRow {
+	/** Prefer the durable id once seen. The original id stays in `hiddenIds`. */
+	id: string;
+	callKey?: string;
+	/** The exact visible fences surrounding this slot at settlement. An
+	 * unbounded slot can still match by id, but has no evidence for a rekey. */
+	aliasBand?: string;
+	facts: TurnBarFacts;
+	runKey?: string;
+}
+
+/** A screen-local latch, retained across frames but never shared by sessions. */
 export interface LatchedTurn {
 	facts: TurnBarFacts;
 	hiddenIds: readonly string[];
-	/**
-	 * `canonicalRowKey` of every span row, recorded beside `hiddenIds` because a
-	 * tool row's `id` changes at the stream-to-history handoff (`tc-<call>` →
-	 * `<msg>:<call>`) while its canonical key does not. The continuation
-	 * extension (`extendLatchedTurn`) matches rows by this list, so a row that
-	 * only changed id is never counted twice. Optional: a latch built by an
-	 * older caller (or a test) without it falls back to `hiddenIds`.
-	 */
-	canonicalIds?: readonly string[];
-	/**
-	 * `canonicalRowKey` of the last row BEFORE the closing answer when the latch
-	 * froze. A continuation (a hub reply or wake that resumes the same turn with
-	 * new work and a new answer, U1-1) is detected as "a later closing exists
-	 * after this row"; without it (older latches) the span never extends.
-	 */
-	spanEndKey?: string;
+	/** Append-only slots; membership and continuation can both refer to a
+	 * particular occurrence even when the wire reuses a tool call id. */
+	rows: readonly SettledRow[];
+	/** Last row before the closing answer: its settled slot, or its id if pinned. */
+	spanEnd: number | string | undefined;
+	/** A known assistant closing bounds candidate aliases when new work arrives. */
+	closingId: string | undefined;
+	/** Allocated run keys never go back into circulation. A split snapshots its
+	 * parent's disclosure as its own default; subsequent clicks are independent. */
+	runDefaults: ReadonlyMap<string, boolean>;
+	/** Facts of the last rendered partition, in its display order. */
+	runFacts: ReadonlyMap<string, TurnBarFacts>;
 }
 
 /** One row of the rendered transcript list. A bar's id is the a11y builder's
@@ -472,13 +455,34 @@ export interface TurnView {
 	 *  carries stay in the list, and rows the collapse never covered never
 	 *  enter it. */
 	hiddenIds: readonly string[];
+	/**
+	 * The condensed turn's bars, in list order — one per RUN of consecutive
+	 * hidden rows (see "BARS FOLD IN PLACE" in `condensePlan`). Empty when the
+	 * turn is not condensed. `key` is what the reader's expansion and a find
+	 * reveal address; `hiddenIds` are the rows of that run only.
+	 */
+	runs: TurnRunView[];
 }
+
+/** One bar of a condensed turn: the run of hidden rows it stands for. */
+export interface TurnRunView {
+	/** The occurrence's expansion key. The first run ever seen owns the turn key
+	 *  for the capture hook; a different run never takes it over on a slide. */
+	key: string;
+	/** The ids of the hidden rows in THIS run, as the frame carries them. */
+	hiddenIds: string[];
+}
+
+/** Joins a turn key and a later run's first row in the bar's expansion key. A
+ *  character no row id uses, so `u1#x` can never collide with another turn. */
+const RUN_KEY_SEPARATOR = "#run:";
 
 export interface CondenseInput {
 	entries: readonly TranscriptEntry[];
-	/** Turn keys the reader has opened — plus the capture hook's own keys (see
-	 *  `parseExpandHook`). */
+	/** Keys the reader or capture hook explicitly opened (`parseExpandHook`). */
 	expanded: ReadonlySet<string>;
+	/** Explicitly closed runs override inherited disclosure after a split. */
+	closed?: ReadonlySet<string>;
 	/** The latch from the previous pass; see the module's invariant note. */
 	latch: ReadonlyMap<string, LatchedTurn>;
 	/** Whether a turn is currently running (`projection !== null && turnRunning(projection)`).
@@ -492,6 +496,8 @@ export interface CondenseInput {
 export interface CondensePlan {
 	items: TranscriptItem[];
 	turns: TurnView[];
+	/** Includes run defaults as rendered, so the find walk skips every open bar. */
+	expanded: ReadonlySet<string>;
 	/** The latch, extended with every turn that condensed in THIS pass. The
 	 *  caller keeps it (a ref is what the list uses) and hands it back next
 	 *  frame; a turn recorded here is condensed forever, short of the reader's
@@ -505,10 +511,11 @@ export interface CondensePlan {
  *
  * A turn condenses when it opens with its own user row, a NEWER turn exists,
  * and its closing answer is complete — and, once condensed, it condenses
- * unconditionally (invariant 2). The bar replaces the rows between the opening
- * user row and the closing answer; the closing answer and everything after it
- * stay visible, because that is the row the reader is being handed and the row
- * the completion anchor lives on.
+ * unconditionally (invariant 2). The bars replace the rows between the opening
+ * user row and the closing answer — one bar per run of consecutive hidden rows,
+ * in place (see "BARS FOLD IN PLACE" below); the closing answer and everything
+ * after it stay visible, because that is the row the reader is being handed and
+ * the row the completion anchor lives on.
  */
 export function condensePlan(input: CondenseInput): CondensePlan {
 	const { entries } = input;
@@ -516,334 +523,513 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 	const latch = new Map(input.latch);
 	const items: TranscriptItem[] = [];
 	const views: TurnView[] = [];
-
-	const live = input.live ?? true;
+	let effectiveExpanded: Set<string> | undefined;
+	const isOpen = (key: string, inherited = false): boolean =>
+		input.expanded.has(key) || (inherited && !input.closed?.has(key));
 
 	turns.forEach((turn, index) => {
-		const isNewestTurn = index === turns.length - 1;
-		const isActive = isNewestTurn && live;
-		let latchedTurn = latch.get(turn.key);
-		/*
-		 * CONTINUATION CYCLES EXTEND THE LATCH (U1-1). A turn that condensed at an
-		 * idle moment can be resumed without a new user row: a child's hub reply
-		 * or a wake starts another run (tools, a new answer) inside the SAME turn,
-		 * and a one-frame `!live` dip at a tool boundary latches mid-turn the same
-		 * way. Freezing the first idle snapshot left that later work raw under a
-		 * bar whose count disagreed with a reload of the same transcript. So once
-		 * the turn is settled again (`!isActive`) and its scan finds a closing
-		 * answer strictly AFTER the latched one, the latch grows to cover the
-		 * whole turn. This only ever ADDS rows (invariant 2 holds: a seen bar is
-		 * never withdrawn) and requires the latched span's last row to still be
-		 * in the frame, so a capped window or a transport-cap prefix — which can
-		 * only make the scan find an EARLIER closing or none — never moves it.
-		 * While the continuation is still running, the earlier span stays
-		 * collapsed and the new rows stream visibly beneath it; the bar then says
-		 * only what it hides (no painted "completed", U1-3).
-		 */
-		if (latchedTurn !== undefined && !isActive && turn.opensWithUserRow) {
-			const extended = extendLatchedTurn(entries, turn, latchedTurn);
-			if (extended !== null) {
-				latch.set(turn.key, extended);
-				latchedTurn = extended;
-			}
-		}
-		/*
-		 * THE LATCH OUTRANKS THE FRAME. A latched turn's render must be a pure
-		 * function of the latch for ANY later frame — including the relay's real
-		 * shape, where the projection is a capped tail window and the span's rows,
-		 * eventually the closing row itself, leave it. So the scan and a fresh
-		 * span are computed only while the turn has no latch to trust; a latched
-		 * turn reads its frozen span and nothing else from this frame.
-		 */
-		const closing =
-			latchedTurn === undefined ? closingAnswerIndex(entries, turn) : null;
-		/*
-		 * The span the collapse stands for: for a first condensation, the rows
-		 * between the opening user row and the scanned closing in THIS frame (all
-		 * a first frame can honestly freeze, minus pinned media/error rows); for a
-		 * latched turn, the frozen list.
-		 */
-		const spanIds: readonly string[] =
-			latchedTurn !== undefined
-				? latchedTurn.hiddenIds
-				: spanBetween(entries, turn, closing);
-		/*
-		 * Invariant 2 outranks the active-turn rule in the corner that should not
-		 * occur (a replacement frame — not an append — that makes a latched turn
-		 * last again): a bar the reader has already seen cannot be withdrawn by a
-		 * frame, because the alternative reinstates exactly the jitter this module
-		 * exists to prevent. When `live === false` (session idle), a completed
-		 * newest turn also condenses and latches immediately.
-		 *
-		 * `spanIds.length > 0` is the whole prose guard: an assistant message is
-		 * never in the span (`staysVisibleOutsideTurnBar`), so a turn whose only
-		 * content is prose has an empty span and stays open rather than painting a
-		 * bar with nothing to state.
-		 */
-		const condensed =
-			latchedTurn !== undefined ||
-			(turn.opensWithUserRow &&
-				!isActive &&
-				closing !== null &&
-				spanIds.length > 0);
-		if (latchedTurn === undefined && condensed && closing !== null) {
-			latch.set(turn.key, latchedTurnFor(entries, turn, closing, spanIds));
-		}
-		const facts = latch.get(turn.key)?.facts ?? null;
-		const open = input.expanded.has(turn.key);
-		const isCollapsed = condensed && facts !== null && !open;
-
+		const isActive = index === turns.length - 1 && (input.live ?? true);
+		const previous = latch.get(turn.key);
+		const { slots, ambiguous, closingAt } = previous
+			? matchSettledRows(entries, turn, previous)
+			: {
+					slots: new Map<number, number>(),
+					ambiguous: undefined,
+					closingAt: undefined,
+				};
+		// A continuation stays raw until it has settled again. Once settled it
+		// can add work, but cannot take the existing work out of its latch.
+		const settled =
+			!isActive && turn.opensWithUserRow
+				? growTurnSpan(entries, turn, previous, slots, ambiguous, closingAt)
+				: previous;
+		const layout =
+			settled && partitionTurn(entries, turn, settled, slots, isOpen);
+		if (layout) latch.set(turn.key, layout.latched);
 		const view: TurnView = {
 			key: turn.key,
-			condensed,
-			bar: null,
+			condensed: layout !== undefined,
+			bar: layout?.latched.facts ?? null,
 			itemIds: [],
-			hiddenIds: [],
+			hiddenIds: layout?.hiddenIds ?? [],
+			runs: layout?.runs ?? [],
 		};
-
 		const opening = entries[turn.start];
+		const firstBar = layout?.runs[0];
+		const headline = firstBar ? turnHeadline(opening?.text ?? "") : "";
+		const runOpen = (key: string) =>
+			isOpen(key, layout?.latched.runDefaults.get(key));
 		if (opening !== undefined) {
-			const entryItem: Extract<TranscriptItem, { kind: "entry" }> = {
+			items.push({
 				kind: "entry",
 				id: opening.id,
 				entry: opening,
 				...(turn.opensWithUserRow && index > 0 ? { opensTurn: true } : {}),
-				...(turn.opensWithUserRow && isCollapsed ? { condensed: true } : {}),
-			};
-			items.push(entryItem);
+				...(turn.opensWithUserRow && firstBar && !runOpen(firstBar.key)
+					? { condensed: true }
+					: {}),
+			});
 			view.itemIds.push(opening.id);
 		}
-
-		if (view.condensed && facts !== null) {
-			view.bar = facts;
-			view.hiddenIds = spanIds;
-			const barId = turnBarId(turn.key);
-			// Keep the bar and its frozen work facts. A later validated overlay
-			// can turn a previously blank member into part of the answer, which
-			// must surface without reopening the turn's work.
-			if (latchedTurn) {
-				const widgetIds = new Set<string>();
-				for (let at = turn.start + 1; at <= turn.end; at += 1) {
-					const row = entries[at];
-					if (row && isWidgetHandover(row)) {
-						widgetIds.add(row.id);
-						widgetIds.add(canonicalRowKey(row));
-					}
-				}
-				if (widgetIds.size) {
-					view.hiddenIds = spanIds.filter((id, i) => {
-						const canonical = latchedTurn.canonicalIds?.[i];
-						return (
-							!widgetIds.has(id) && (!canonical || !widgetIds.has(canonical))
-						);
-					});
-				}
-			}
-			if (!open) {
-				items.push({
-					kind: "bar",
-					id: barId,
-					turnKey: turn.key,
-					facts,
-					expanded: false,
-					headline: turnHeadline(opening?.text ?? ""),
-				});
-				view.itemIds.push(barId);
-				const hidden = new Set([
-					...spanIds,
-					...(latch.get(turn.key)?.canonicalIds ?? []),
-				]);
-				for (let at = turn.start + 1; at <= turn.end; at += 1) {
-					const row = entries[at];
-					if (
-						row === undefined ||
-						(!isWidgetHandover(row) &&
-							(hidden.has(row.id) || hidden.has(canonicalRowKey(row))))
-					) {
-						continue;
-					}
-					items.push({ kind: "entry", id: row.id, entry: row });
-					view.itemIds.push(row.id);
-				}
-				views.push(view);
-				return;
-			}
-			// Expanded: the bar still leads the rows it was hiding, so the
-			// disclosure that opened them is where the reader left it.
-			items.push({
-				kind: "bar",
-				id: barId,
-				turnKey: turn.key,
-				facts,
-				expanded: true,
-				headline: turnHeadline(opening?.text ?? ""),
-			});
-			view.itemIds.push(barId);
-		}
-		for (let at = turn.start + 1; at <= turn.end; at += 1) {
-			const row = entries[at];
-			if (row === undefined) continue;
+		const pushEntry = (row: TranscriptEntry | undefined) => {
+			if (row === undefined) return;
 			items.push({ kind: "entry", id: row.id, entry: row });
 			view.itemIds.push(row.id);
+		};
+		const pushBar = (run: PlacedRun, facts: TurnBarFacts, open: boolean) => {
+			const id = turnBarId(run.key);
+			items.push({
+				kind: "bar",
+				id,
+				turnKey: run.key,
+				facts,
+				expanded: open,
+				headline,
+			});
+			view.itemIds.push(id);
+			if (open && !input.expanded.has(run.key)) {
+				effectiveExpanded ??= new Set(input.expanded);
+				effectiveExpanded.add(run.key);
+			}
+		};
+		if (layout && firstBar?.start === null) {
+			// None of the frozen rows are in the window; keep its summary before
+			// the raw remainder, as in the single-bar case.
+			pushBar(firstBar, layout.latched.facts, runOpen(firstBar.key));
+		}
+		let runIndex = 0;
+		for (let at = turn.start + 1; at <= turn.end; at += 1) {
+			const run = layout?.runs[runIndex];
+			if (layout && run?.start === at) {
+				const open = runOpen(run.key);
+				pushBar(
+					run,
+					layout.latched.runFacts.get(run.key) ?? layout.latched.facts,
+					open,
+				);
+				const end = at + run.hiddenIds.length;
+				if (open) for (let i = at; i < end; i += 1) pushEntry(entries[i]);
+				at = end - 1;
+				runIndex += 1;
+			} else {
+				pushEntry(entries[at]);
+			}
 		}
 		views.push(view);
 	});
 
-	return { items, turns: views, latch };
-}
-
-/** The rows between the opening user row and the closing answer, as one frame
- *  carries them: a first condensation can only freeze what it can see (a window
- *  that has already slid may have lost the span's oldest rows — nothing can
- *  re-hide rows the wire no longer sends; see the module note). */
-function spanBetween(
-	entries: readonly TranscriptEntry[],
-	turn: TranscriptTurn,
-	closing: number | null,
-): readonly string[] {
-	if (closing === null || closing <= turn.start + 1) return [];
-	const ids: string[] = [];
-	const limit = Math.min(closing, turn.end + 1);
-	for (let at = turn.start + 1; at < limit; at += 1) {
-		const row = entries[at];
-		if (row === undefined || staysVisibleOutsideTurnBar(row)) {
-			continue;
-		}
-		ids.push(row.id);
-	}
-	return ids;
-}
-
-/** The latch record for a span the frame can see: facts, ids, and the
- *  canonical keys the continuation extension matches by. */
-function latchedTurnFor(
-	entries: readonly TranscriptEntry[],
-	turn: TranscriptTurn,
-	closing: number,
-	spanIds: readonly string[],
-): LatchedTurn {
-	const spanRows = rowsBetween(entries, turn, closing);
-	const last = entries[Math.min(closing, turn.end + 1) - 1];
 	return {
-		facts: factsOverRows(spanRows),
-		hiddenIds: spanIds,
-		canonicalIds: spanRows.map(canonicalRowKey),
-		...(last !== undefined ? { spanEndKey: canonicalRowKey(last) } : {}),
+		items,
+		turns: views,
+		expanded: effectiveExpanded ?? input.expanded,
+		latch,
 	};
 }
 
-/**
- * The latch grown over a continuation cycle, or `null` when the turn has none
- * (see the U1-1 note in `condensePlan`). Facts are recomputed over the whole
- * span when every row the latch froze is still in the frame — exactly what a
- * reload computes; otherwise (the capped window slid past old rows) the new
- * rows' facts are ADDED to the frozen ones, which is the same sum without
- * needing rows the wire no longer sends.
- */
-function extendLatchedTurn(
+const liveCallId = (id: string) => id.startsWith("tc-");
+const callKeyOf = (row: TranscriptEntry) =>
+	row.kind === "tool" && row.tool_call_id !== ""
+		? canonicalRowKey(row)
+		: undefined;
+
+function appendSlot(buckets: Map<string, number[]>, key: string, slot: number) {
+	const bucket = buckets.get(key);
+	if (bucket) bucket.push(slot);
+	else buckets.set(key, [slot]);
+}
+
+interface AliasBand {
+	key: string;
+	start: number;
+	end: number;
+}
+
+/** Both neighboring fences must survive by exact id. The opener alone cannot
+ * locate work in a capped window, and neither an inserted nor a missing answer
+ * permits its neighbors to trade owners. A quiet close also fences its work. */
+function aliasBands(entries: readonly TranscriptEntry[], turn: TranscriptTurn) {
+	let left = { id: turn.key, at: turn.start };
+	const fences: (typeof left)[] = [];
+	const seen = new Set([turn.key]);
+	const repeated = new Set<string>();
+	for (let at = turn.start + 1; at <= turn.end; at += 1) {
+		const row = entries[at];
+		if (!row) continue;
+		if (seen.has(row.id)) repeated.add(row.id);
+		seen.add(row.id);
+		if (staysVisibleOutsideTurnBar(row) || isQuietCloseEntry(row)) {
+			fences.push({ id: row.id, at });
+		}
+	}
+	const bands: AliasBand[] = [];
+	for (const right of fences) {
+		if (
+			left.at + 1 < right.at &&
+			!repeated.has(left.id) &&
+			!repeated.has(right.id)
+		) {
+			bands.push({
+				key: JSON.stringify([left.id, right.id]),
+				start: left.at + 1,
+				end: right.at,
+			});
+		}
+		left = right;
+	}
+	return { bands, repeated };
+}
+
+/** Exact ids reserve their occurrences first. Canonical keys bridge live and
+ * durable (including a stale live repaint), never two different journal rows.
+ * A shared answer/row band is split further at exact settled slots: counts and
+ * occurrence order are meaningful only inside the same proven interval. */
+function matchSettledRows(
 	entries: readonly TranscriptEntry[],
 	turn: TranscriptTurn,
 	latched: LatchedTurn,
-): LatchedTurn | null {
-	const endKey = latched.spanEndKey;
-	if (endKey === undefined) return null;
-	let latchedEnd = -1;
-	for (let at = turn.end; at >= turn.start; at -= 1) {
+) {
+	const { rows } = latched;
+	const exact = new Map<string, number[]>();
+	for (let slot = rows.length - 1; slot >= 0; slot -= 1) {
+		const row = rows[slot];
+		if (row) appendSlot(exact, row.id, slot);
+	}
+	const slots = new Map<number, number>();
+	const unmatched = new Map<number, string>();
+	let closingAt: number | undefined;
+	let ambiguous: Set<number> | undefined;
+	for (let at = turn.start + 1; at <= turn.end; at += 1) {
 		const row = entries[at];
-		if (row !== undefined && canonicalRowKey(row) === endKey) {
-			latchedEnd = at;
-			break;
+		if (!row) continue;
+		if (row.id === latched.closingId) closingAt ??= at;
+		const slot = exact.get(row.id)?.pop();
+		if (slot !== undefined) slots.set(at, slot);
+		else if (closingAt === undefined) {
+			const call = callKeyOf(row);
+			if (call) unmatched.set(at, `${!liveCallId(row.id)}:${call}`);
 		}
 	}
-	// The latched closing is `latchedEnd + 1`; nothing after it → no continuation.
-	if (latchedEnd < 0 || latchedEnd + 1 >= turn.end) return null;
-	const closing = closingAnswerIndex(entries, turn);
-	if (closing === null || closing <= latchedEnd + 1) return null;
+	if (unmatched.size === 0 || slots.size === rows.length)
+		return { slots, ambiguous, closingAt };
+	const missingKeys = new Set<string>();
+	for (const remaining of exact.values()) {
+		for (const slot of remaining) {
+			const row = rows[slot];
+			if (row?.callKey) missingKeys.add(`${liveCallId(row.id)}:${row.callKey}`);
+		}
+	}
+	for (const [at, key] of unmatched) {
+		if (!missingKeys.has(key)) continue;
+		ambiguous ??= new Set();
+		ambiguous.add(at);
+	}
+	if (!ambiguous) return { slots, ambiguous, closingAt };
 
-	const known = new Set(latched.canonicalIds ?? latched.hiddenIds);
-	const isKnown = (row: TranscriptEntry): boolean =>
-		known.has(canonicalRowKey(row)) || latched.hiddenIds.includes(row.id);
-	// The span re-scans from the opening row, so the PREVIOUS closing answer is
-	// inside it now; `rowsBetween` keeps it out (assistant prose is never
-	// hidden), which is what stops a continuation from swallowing an answer the
-	// reader has already seen.
-	const spanRows = rowsBetween(entries, turn, closing);
-	const added = spanRows.filter((row) => !isKnown(row));
-	if (added.length === 0) return null;
-	const presentCount = spanRows.length - added.length;
-	const fullyPresent = presentCount >= known.size;
-	const facts = fullyPresent
-		? factsOverRows(spanRows)
-		: addFacts(latched.facts, factsOverRows(added));
-	const hiddenIds = [...latched.hiddenIds, ...added.map((row) => row.id)];
-	const canonicalIds = [
-		...(latched.canonicalIds ?? latched.hiddenIds),
-		...added.map(canonicalRowKey),
-	];
-	const last = entries[Math.min(closing, turn.end + 1) - 1];
-	return {
-		facts,
-		hiddenIds,
-		canonicalIds,
-		...(last !== undefined ? { spanEndKey: canonicalRowKey(last) } : {}),
-	};
+	// An exact slot may subdivide its original band, but a missing, repeated,
+	// or reordered fence cannot certify an occurrence on the other side.
+	const exactAt = new Map<number, number>();
+	for (const [at, slot] of slots) exactAt.set(slot, at);
+	const members = new Map<string, number[]>();
+	const seen = new Set<string>();
+	const repeatedSettled = new Set<string>();
+	for (const [slot, row] of rows.entries()) {
+		if (seen.has(row.id)) repeatedSettled.add(row.id);
+		seen.add(row.id);
+		if (row.aliasBand) appendSlot(members, row.aliasBand, slot);
+	}
+	const { bands, repeated } = aliasBands(entries, turn);
+	for (const { key, start, end } of bands) {
+		const old = members.get(key);
+		if (!old) continue;
+		const fences: number[] = [];
+		const aliases = new Map<string, number[]>();
+		let last = start - 1;
+		let ordered = true;
+		for (const slot of old) {
+			const row = rows[slot];
+			if (!row) continue;
+			const at = exactAt.get(slot);
+			if (at === undefined) {
+				if (row.callKey) {
+					appendSlot(
+						aliases,
+						`${fences.length}:${liveCallId(row.id)}:${row.callKey}`,
+						slot,
+					);
+				}
+			} else if (
+				at <= last ||
+				at >= end ||
+				repeated.has(row.id) ||
+				repeatedSettled.has(row.id)
+			) {
+				ordered = false;
+				break;
+			} else {
+				fences.push(at);
+				last = at;
+			}
+		}
+		if (!ordered || aliases.size === 0) continue;
+		const candidates = new Map<string, number[]>();
+		let fence = 0;
+		for (let at = start; at < end; at += 1) {
+			if (slots.has(at)) {
+				if (fences[fence] !== at) {
+					ordered = false;
+					break;
+				}
+				fence += 1;
+			} else {
+				const call = unmatched.get(at);
+				if (call) appendSlot(candidates, `${fence}:${call}`, at);
+			}
+		}
+		if (!ordered) continue;
+		for (const [call, positions] of candidates) {
+			const remaining = aliases.get(call);
+			if (remaining?.length !== positions.length) continue;
+			for (const [i, at] of positions.entries()) {
+				const slot = remaining[i];
+				if (slot === undefined) continue;
+				slots.set(at, slot);
+				ambiguous.delete(at);
+			}
+		}
+	}
+	return { slots, ambiguous, closingAt };
 }
 
-function addFacts(a: TurnBarFacts, b: TurnBarFacts): TurnBarFacts {
-	const failed = (a.failed ?? 0) + (b.failed ?? 0);
-	return {
-		steps: a.steps + b.steps,
-		durationS: a.durationS + b.durationS,
-		...(failed > 0 ? { failed } : {}),
-		...(a.steered || b.steered ? { steered: true } : {}),
-	};
-}
-
-/** The span's rows (not ids) — `spanBetween`'s rule, for facts and keys. */
-function rowsBetween(
+/** The witness before the old closing must still be present: an earlier or
+ * capped answer is not a new completion. Match that witness by its slot so a
+ * different journal row with a reused call id cannot move the boundary. */
+function growTurnSpan(
 	entries: readonly TranscriptEntry[],
 	turn: TranscriptTurn,
-	closing: number,
-): TranscriptEntry[] {
-	const rows: TranscriptEntry[] = [];
-	const limit = Math.min(closing, turn.end + 1);
-	for (let at = turn.start + 1; at < limit; at += 1) {
-		const row = entries[at];
-		if (row === undefined || staysVisibleOutsideTurnBar(row)) {
-			continue;
+	previous: LatchedTurn | undefined,
+	slots: Map<number, number>,
+	ambiguous: ReadonlySet<number> | undefined,
+	closingAt: number | undefined,
+): LatchedTurn | undefined {
+	let oldClosing = turn.start;
+	if (previous) {
+		const end = previous.spanEnd;
+		if (end === undefined) return previous;
+		let at = turn.end;
+		for (; at > turn.start; at -= 1) {
+			if (
+				typeof end === "number"
+					? slots.get(at) === end
+					: entries[at]?.id === end
+			)
+				break;
 		}
-		rows.push(row);
+		if (at === turn.start || at + 1 >= turn.end) return previous;
+		oldClosing = Math.max(at + 1, closingAt ?? turn.start);
 	}
-	return rows;
+	const closing = closingAnswerIndex(entries, turn);
+	if (closing === null || closing <= oldClosing) return previous;
+	const added: SettledRow[] = [];
+	const limit = Math.min(closing, turn.end + 1);
+	const facts = { ...(previous?.facts ?? NO_WORK) };
+	let bands: AliasBand[] | undefined;
+	let bandIndex = 0;
+	// A new completion settles the continuation, not an older uncovered row
+	// that paging inserted before the witnessed closing.
+	for (let at = Math.max(turn.start + 1, oldClosing); at < limit; at += 1) {
+		const row = entries[at];
+		if (
+			!row ||
+			slots.has(at) ||
+			ambiguous?.has(at) ||
+			staysVisibleOutsideTurnBar(row)
+		)
+			continue;
+		const contribution = workFacts(row);
+		bands ??= aliasBands(entries, turn).bands;
+		let band = bands[bandIndex];
+		while (band && band.end <= at) band = bands[++bandIndex];
+		slots.set(at, (previous?.rows.length ?? 0) + added.length);
+		added.push({
+			id: row.id,
+			callKey: callKeyOf(row),
+			aliasBand: band && at >= band.start ? band.key : undefined,
+			facts: contribution,
+		});
+		addWork(facts, contribution);
+	}
+	if (added.length === 0) return previous;
+	const answer = entries[closing];
+	return {
+		facts:
+			previous && sameFacts(previous.facts, facts) ? previous.facts : facts,
+		hiddenIds: [...(previous?.hiddenIds ?? []), ...added.map((row) => row.id)],
+		rows: [...(previous?.rows ?? []), ...added],
+		spanEnd: slots.get(limit - 1) ?? entries[limit - 1]?.id,
+		closingId: answer?.kind === "assistant" ? answer.id : undefined,
+		runDefaults: previous?.runDefaults ?? new Map(),
+		runFacts: previous?.runFacts ?? new Map(),
+	};
 }
 
-function factsOverRows(rows: readonly TranscriptEntry[]): TurnBarFacts {
-	let steps = 0;
-	let durationS = 0;
-	let failed = 0;
-	let steered = false;
-	for (const entry of rows) {
-		// Unreachable from `condensePlan` today: `rowsBetween` skips user/steer
-		// rows (`staysVisibleOutsideTurnBar`), so a fresh latch never sets
-		// `steered` and the bar's "Steered" label no longer paints — the steers
-		// are on screen beside the bar instead. Kept deliberately, as web V3
-		// keeps its label arm: `barPhrases` is a public contract and a caller
-		// passing user rows still gets a truthful fact. Do not "fix" it back.
-		if (entry.kind === "steer" || entry.kind === "user") {
-			steered = true;
+type PlacedRun = TurnRunView & { start: number | null };
+
+/** Visible rows cut the span in place. A surviving member keeps its owner's
+ * key even when the old first row is gone. If a run splits, its first surviving
+ * fragment keeps the key and the others get independent controls seeded from
+ * that run's current disclosure. Don't merge previously independent controls
+ * if their visible separator is temporarily absent. */
+function partitionTurn(
+	entries: readonly TranscriptEntry[],
+	turn: TranscriptTurn,
+	latched: LatchedTurn,
+	slots: ReadonlyMap<number, number>,
+	isOpen: (key: string, inherited?: boolean) => boolean,
+) {
+	const drafts: { start: number; owner?: string; hiddenIds: string[] }[] = [];
+	let current: (typeof drafts)[number] | undefined;
+	let lifted: Set<number> | undefined;
+	for (let at = turn.start + 1; at <= turn.end; at += 1) {
+		const row = entries[at];
+		const slot = slots.get(at);
+		if (row === undefined || slot === undefined || isWidgetHandover(row)) {
+			if (slot !== undefined) {
+				lifted ??= new Set();
+				lifted.add(slot);
+			}
+			current = undefined;
 			continue;
 		}
-		if (entry.kind !== "tool" || isQuietCloseEntry(entry)) continue;
-		steps += 1;
-		durationS += Math.max(0, entry.elapsed_s);
-		if (isToolActionFailed(entry)) failed += 1;
+		const owner = latched.rows[slot]?.runKey;
+		if (
+			!current ||
+			(owner !== undefined &&
+				current.owner !== undefined &&
+				current.owner !== owner)
+		) {
+			current = { start: at, hiddenIds: [] };
+			drafts.push(current);
+		}
+		current.owner ??= owner;
+		current.hiddenIds.push(row.id);
 	}
+	let edited: SettledRow[] | undefined;
+	let allocated: Map<string, boolean> | undefined;
+	const used = new Set<string>();
+	const runs: PlacedRun[] = drafts.map(({ start, owner, hiddenIds }) => {
+		let key = owner;
+		if (key === undefined || used.has(key)) {
+			allocated ??= new Map(latched.runDefaults);
+			const defaults = allocated;
+			const head = entries[start];
+			const stem = head ? canonicalRowKey(head) : hiddenIds[0];
+			key =
+				defaults.size === 0
+					? turn.key
+					: `${turn.key}${RUN_KEY_SEPARATOR}${stem}`;
+			// A canonical first row is a good readable stem, not a unique id.
+			// Keep absent keys reserved as well: a returning row still owns it.
+			const base = key;
+			for (let occurrence = defaults.size; defaults.has(key); occurrence += 1) {
+				key = `${base}#${occurrence}`;
+			}
+			defaults.set(
+				key,
+				owner !== undefined && isOpen(owner, defaults.get(owner)),
+			);
+		}
+		used.add(key);
+		for (let at = start; at < start + hiddenIds.length; at += 1) {
+			const slot = slots.get(at);
+			const wire = entries[at];
+			const row = slot === undefined ? undefined : latched.rows[slot];
+			if (slot === undefined || !row || !wire) continue;
+			const id = liveCallId(wire.id) ? row.id : wire.id;
+			if (row.runKey !== key || row.id !== id) {
+				edited ??= [...latched.rows];
+				edited[slot] = { ...row, id, runKey: key };
+			}
+		}
+		return { key, start, hiddenIds };
+	});
+	const hiddenIds = lifted
+		? latched.hiddenIds.filter((_, slot) => !lifted.has(slot))
+		: latched.hiddenIds;
+	if (runs.length === 0) {
+		runs.push({ key: turn.key, start: null, hiddenIds: [...hiddenIds] });
+	}
+	const rows = edited ?? latched.rows;
+	const runFacts = factsByRun(latched, rows, runs);
 	return {
-		steps,
-		durationS,
-		...(failed > 0 ? { failed } : {}),
-		...(steered ? { steered: true } : {}),
+		runs,
+		hiddenIds,
+		latched:
+			edited || allocated || runFacts !== latched.runFacts
+				? {
+						...latched,
+						rows,
+						runDefaults: allocated ?? latched.runDefaults,
+						runFacts,
+					}
+				: latched,
 	};
+}
+
+/** Sum only frozen contributions. Entirely absent runs still contribute to
+ * the first displayed bar (the existing slid-window fallback); partial runs
+ * keep their own contributions. A plain rekey or unrelated streaming update
+ * keeps the facts objects, so the list can also reuse those cells. */
+function factsByRun(
+	latched: LatchedTurn,
+	rows: readonly SettledRow[],
+	runs: readonly PlacedRun[],
+): ReadonlyMap<string, TurnBarFacts> {
+	const first = runs[0];
+	if (!first) return latched.runFacts;
+	const keys = latched.runFacts.keys();
+	if (
+		rows === latched.rows &&
+		runs.length === latched.runFacts.size &&
+		runs.every((run) => keys.next().value === run.key)
+	)
+		return latched.runFacts;
+	if (runs.length === 1) return new Map([[first.key, latched.facts]]);
+	const result = new Map<string, TurnBarFacts>(
+		runs.map(({ key }) => [key, { ...NO_WORK }]),
+	);
+	const fallback = result.get(first.key) as TurnBarFacts;
+	for (const row of rows)
+		addWork(result.get(row.runKey ?? "") ?? fallback, row.facts);
+	for (const [key, facts] of result) {
+		const old = latched.runFacts.get(key);
+		if (old && sameFacts(old, facts)) result.set(key, old);
+	}
+	return result;
+}
+
+const NO_WORK: TurnBarFacts = { steps: 0, durationS: 0 };
+
+function workFacts(row: TranscriptEntry): TurnBarFacts {
+	if (row.kind !== "tool" || isQuietCloseEntry(row)) return NO_WORK;
+	return {
+		steps: 1,
+		durationS: Math.max(0, row.elapsed_s),
+		...(isToolActionFailed(row) ? { failed: 1 } : {}),
+	};
+}
+
+/** Target is a new accumulator, never a previously published bar's facts. */
+function addWork(target: TurnBarFacts, contribution: TurnBarFacts) {
+	target.steps += contribution.steps;
+	target.durationS += contribution.durationS;
+	if (contribution.failed)
+		target.failed = (target.failed ?? 0) + contribution.failed;
+}
+
+function sameFacts(a: TurnBarFacts, b: TurnBarFacts): boolean {
+	return (
+		a.steps === b.steps && a.durationS === b.durationS && a.failed === b.failed
+	);
 }
 
 /* --------------------------------------------------------------------- copy */

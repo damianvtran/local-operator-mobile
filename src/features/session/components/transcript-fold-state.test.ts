@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TranscriptEntry } from "@/contracts";
+import type { TranscriptItem } from "@/features/session/turn-condensing";
 import { resetLocaleSource, setLocaleSource } from "@/i18n";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 
@@ -145,9 +146,6 @@ vi.mock("react-native", async () => {
 	};
 });
 
-vi.mock("@/features/session/components/turn-bar", () => ({
-	TurnBar: () => null,
-}));
 vi.mock("@/features/session/components/quiet-group-bar", () => ({
 	QuietGroupBar: () => null,
 }));
@@ -182,7 +180,11 @@ vi.mock("@/ui/appearance", () => ({
 	useReducedMotion: () => false,
 	useTheme: () => ({ active: { colors: {} } }),
 }));
-vi.mock("@/ui/direction", () => ({ useIsRTL: () => false, LTR_TEXT: {} }));
+vi.mock("@/ui/direction", () => ({
+	useComposedDir: () => ({}),
+	useIsRTL: () => false,
+	LTR_TEXT: {},
+}));
 vi.mock("@/ui/text-scale-provider", () => ({
 	useTextScale: () => ({ effectiveScale: 1, scale: 1 }),
 }));
@@ -336,6 +338,64 @@ afterEach(async () => {
 	dom = null;
 	vi.unstubAllGlobals();
 	resetLocaleSource();
+});
+
+describe("settled run disclosure across history updates", () => {
+	it("closes a split fragment independently and doesn't carry disclosure to another session", async () => {
+		const prompt = row("u1", { kind: "user", text: "Inspect the sample" });
+		const tool = (id: string, elapsed_s: number) =>
+			row(id, {
+				kind: "tool",
+				tool_name: "bash",
+				tool_call_id: "",
+				tool_state: "done",
+				elapsed_s,
+			});
+		const older = tool("older", 2);
+		const recent = tool("recent", 3);
+		const sibling = tool("sibling", 4);
+		const rest = [
+			recent,
+			row("a1", {}),
+			sibling,
+			row("a2", {}),
+			row("u2", { kind: "user" }),
+		];
+		const shown = () =>
+			(harness.props.data as TranscriptItem[])
+				.filter((item) => item.kind === "entry")
+				.map((item) => item.id);
+		const barLabel = (facts: string) =>
+			`Turn "Inspect the sample": completed, ${facts}`;
+
+		entries = [prompt, older, ...rest];
+		await render();
+		await press(barLabel("Took 5s, 2 actions"));
+		expect(shown()).toEqual(["u1", "older", "recent", "a1", "a2", "u2"]);
+
+		// A page fills a gap between two rows that were disclosed by one bar.
+		entries = [prompt, older, row("gap-row", { kind: "compaction" }), ...rest];
+		await render();
+		expect(shown()).toEqual([
+			"u1",
+			"older",
+			"gap-row",
+			"recent",
+			"a1",
+			"a2",
+			"u2",
+		]);
+		await press(barLabel("Took 3s, 1 action"));
+		expect(shown()).toEqual(["u1", "older", "gap-row", "a1", "a2", "u2"]);
+		await render(recent.id);
+		expect(shown()).toContain(recent.id);
+		expect(shown()).not.toContain(sibling.id);
+
+		// Simulate router reuse with identical row IDs, not a list remount.
+		session = `folds-${++serial}`;
+		expect(await firstFrame(null)).not.toContain("▾");
+		expect(shown()).toEqual(["u1", "gap-row", "a1", "a2", "u2"]);
+	});
 });
 
 describe("reasoning and harness metadata", () => {

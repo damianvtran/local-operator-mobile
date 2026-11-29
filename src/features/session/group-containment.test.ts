@@ -374,3 +374,36 @@ describe("live and reload plan an opened turn identically", () => {
 		]);
 	});
 });
+
+describe("an opened bar contains only its own run (bars fold in place)", () => {
+	it("encloses the opened run's rows and leaves the answers and other runs outside", () => {
+		const entries = [
+			user("u1"),
+			prose("a0", "first answer"),
+			tool("t1", "bash"),
+			tool("t2", "read"),
+			prose("a1", "second answer"),
+			tool("t3", "bash"),
+			prose("a2", "third answer"),
+			user("u2"),
+			prose("a9", "next"),
+		];
+		const closed = condensePlan({
+			entries,
+			expanded: new Set(),
+			latch: new Map(),
+			live: false,
+		});
+		const secondRun = closed.turns[0]?.runs[1]?.key;
+		if (secondRun === undefined) throw new Error("expected two runs");
+		const open = condensePlan({
+			entries,
+			expanded: new Set([secondRun]),
+			latch: closed.latch,
+			live: false,
+		});
+		const contained = groupContainment(open.items, open.turns, []);
+		expect([...contained.keys()].sort()).toEqual(["t3"]);
+		expect(contained.get("t3")).toBe(1);
+	});
+});

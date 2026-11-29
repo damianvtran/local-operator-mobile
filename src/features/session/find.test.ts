@@ -370,6 +370,50 @@ describe("revealTarget — landing on a hit", () => {
 		groups: grouped?.groups ?? [],
 	});
 
+	it("names only the bar (run) that hides the hit when a turn has several bars", () => {
+		const multi = [
+			user("q1", "go"),
+			answer("a0", "first"),
+			tool("t1"),
+			answer("a1", "second"),
+			tool("t2"),
+			answer("a2", "third"),
+			user("q2", "next"),
+		];
+		const plan = condensePlan({
+			entries: multi,
+			expanded: new Set(),
+			latch: new Map(),
+			live: false,
+		});
+		const first = revealTarget(subjectOf(plan), new Set(), "t1");
+		const second = revealTarget(subjectOf(plan), new Set(), "t2");
+		expect(first).toEqual({ kind: "turn", turnKey: "q1" });
+		expect(second).toMatchObject({ kind: "turn" });
+		// The second run's key is its own, so opening it leaves the first folded.
+		expect((second as { turnKey: string }).turnKey).not.toBe("q1");
+		const opened = condensePlan({
+			entries: multi,
+			expanded: new Set([(second as { turnKey: string }).turnKey]),
+			latch: plan.latch,
+			live: false,
+		});
+		expect(
+			revealTarget(
+				subjectOf(opened),
+				new Set([(second as { turnKey: string }).turnKey]),
+				"t2",
+			),
+		).toEqual({ kind: "item", index: expect.any(Number) });
+		expect(
+			revealTarget(
+				subjectOf(opened),
+				new Set([(second as { turnKey: string }).turnKey]),
+				"t1",
+			),
+		).toEqual({ kind: "turn", turnKey: "q1" });
+	});
+
 	it("lands directly on a row the plan renders", () => {
 		const plan = condensePlan({
 			entries,

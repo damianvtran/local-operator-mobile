@@ -312,6 +312,7 @@ const TAIL_BAND_PT = 48;
 /** No turns open — a shared empty so a session-switch reset bails out of a
  *  render instead of committing an equal-but-new set. */
 const NO_TURNS: ReadonlySet<string> = new Set();
+const NO_DISCLOSURE: ReadonlyMap<string, boolean> = new Map();
 /** No row overrides: every row shows its own default (closed, or open for a
  *  bang-mode `user_run` tool row — see `ToolRow`). */
 const NO_ROW_OVERRIDES: ReadonlyMap<string, boolean> = new Map();
@@ -688,14 +689,17 @@ export const TranscriptList = ({
 	 *    re-open a bar the reader has seen). It is written during render — the
 	 *    same pattern the anchor refs below use — because an effect would lag by a
 	 *    frame, and the lag is visible as a bar that arrives late.
-	 *  - `readerExpanded` is the reader's own open/close state; the session-switch
-	 *    effect below resets it (another conversation's turns are not this one's).
+	 *  - `readerDisclosure` records both open and close. On a history split a new
+	 *    run can start open, so deleting its key is not enough to close it. The
+	 *    session tag rejects another conversation's choices even before effects.
 	 *
 	 * The capture hook joins the reader's set so a harness page can render the
 	 * open state as a still. */
 	const [hookExpanded] = useState(expandHookKeys);
-	const [readerExpanded, setReaderExpanded] =
-		useState<ReadonlySet<string>>(NO_TURNS);
+	const [readerDisclosure, setReaderDisclosure] = useState({
+		session: sessionId,
+		choices: NO_DISCLOSURE,
+	});
 	const latchRef = useRef<{
 		session: string;
 		latch: ReadonlyMap<string, LatchedTurn>;
@@ -704,10 +708,21 @@ export const TranscriptList = ({
 		// A session switch starts the memory over — the `heightsRef` own rule.
 		latchRef.current = { session: sessionId, latch: new Map() };
 	}
-	const expanded = useMemo(() => {
-		if (hookExpanded.size === 0) return readerExpanded;
-		return new Set([...readerExpanded, ...hookExpanded]);
-	}, [readerExpanded, hookExpanded]);
+	const requested = useMemo(() => {
+		if (
+			readerDisclosure.session !== sessionId ||
+			readerDisclosure.choices.size === 0
+		) {
+			return { expanded: hookExpanded, closed: NO_TURNS };
+		}
+		const expanded = new Set(hookExpanded);
+		const closed = new Set<string>();
+		for (const [key, open] of readerDisclosure.choices) {
+			if (open) expanded.add(key);
+			else closed.add(key);
+		}
+		return { expanded, closed };
+	}, [readerDisclosure, hookExpanded, sessionId]);
 	const live =
 		turnLive ?? (streamingRowId !== null || onCancelTurn !== undefined);
 	/* `live` only ever ADDS a condensation (the idle newest turn): once a turn
@@ -717,15 +732,17 @@ export const TranscriptList = ({
 		() =>
 			condensePlan({
 				entries: stableEntries,
-				expanded,
+				...requested,
 				latch: latchRef.current.latch,
 				live,
 			}),
-		[stableEntries, expanded, live],
+		// `requested` also changes on a session switch with identical rows.
+		[stableEntries, requested, live],
 	);
-	/* Idempotent for a given `entries` (the latch only grows), so a
-	 * double-invoked render computes the same plan. */
+	/* Replaying the same frame finds the same run owners, including any split
+	 * just recorded, so a double-invoked render computes the same plan. */
 	latchRef.current.latch = plan.latch;
+	const expanded = plan.expanded;
 	/*
 	 * The group fold, over the planned items (design §5): consecutive
 	 * `peer_message` receipts become one bar wherever they are visible —
@@ -839,19 +856,24 @@ export const TranscriptList = ({
 		listItemsRef.current = { session: sessionId, items };
 		return items;
 	}, [folded.items, sessionId]);
-	const toggleExpansion = useCallback((key: string, open: boolean) => {
-		setReaderExpanded((current) => {
-			const next = new Set(current);
-			if (open) next.add(key);
-			else next.delete(key);
-			return next;
-		});
-	}, []);
+	const toggleExpansion = useCallback(
+		(key: string, open: boolean) => {
+			setReaderDisclosure((current) => {
+				const held =
+					current.session === sessionId ? current.choices : NO_DISCLOSURE;
+				if (held.get(key) === open) return current;
+				const choices = new Map(held);
+				choices.set(key, open);
+				return { session: sessionId, choices };
+			});
+		},
+		[sessionId],
+	);
 
 	/*
 	 * ONE ROW'S FOLD (`collapsed-row.tsx`), OWNED HERE AND KEYED BY ROW ID.
 	 *
-	 * Kept apart from `readerExpanded` on purpose: that set feeds the condense
+	 * Kept apart from `readerDisclosure` on purpose: those choices feed the condense
 	 * and group plans, and a row fold changes neither — re-planning the whole
 	 * transcript to open one peer message would be the per-frame cost this file
 	 * exists to avoid. Held at list scope rather than in the row because
@@ -1179,7 +1201,11 @@ export const TranscriptList = ({
 	 *  own note). */
 	useEffect(() => {
 		heightsRef.current.clear();
-		setReaderExpanded(NO_TURNS);
+		setReaderDisclosure((current) =>
+			current.session === sessionId
+				? current
+				: { session: sessionId, choices: NO_DISCLOSURE },
+		);
 		const elsewhere =
 			scrollAnchor !== null || scrollPlaces.get(sessionId)?.atTail === false;
 		setOpenElsewhere(elsewhere);
@@ -1383,13 +1409,8 @@ export const TranscriptList = ({
 				: target.kind === "group"
 					? target.groupKey
 					: target.foldKey;
-		setReaderExpanded((current) => {
-			if (current.has(key)) return current;
-			const next = new Set(current);
-			next.add(key);
-			return next;
-		});
-	}, [expanded, revealToIndex]);
+		toggleExpansion(key, true);
+	}, [expanded, revealToIndex, toggleExpansion]);
 
 	useEffect(() => {
 		if (reveal === null || reveal.nonce === revealNonceRef.current) return;
