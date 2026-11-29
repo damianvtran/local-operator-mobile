@@ -22,7 +22,8 @@ const ONE_LICENCE =
 	/const skillsAvailable = capabilities\.skill_invocation\?\.available === true;/;
 const FLAG_FROM_LICENCE = /expandSkills: skillsAvailable,/;
 const HOOK_FROM_LICENCE = /available: skillsAvailable,/;
-const FIELD_USES_HOOK = /onDraftChange=\{skills\.onChangeText\}/;
+const FIELD_USES_PICKER = /onDraftChange=\{slashPicker\.edit\}/;
+const PICKER_FORWARDS_TO_SKILLS = /onEdit: skills\.onChangeText,/;
 const SELECTION_PASSTHROUGH =
 	/onSelectionChange=\{skills\?\.onSelectionChange\}\s*selection=\{skills\?\.selection\}/;
 const TRAY_RENDERED = /<SkillTray\s+rows=\{skills\.rows\}/;
@@ -38,8 +39,9 @@ describe("the session screen", () => {
 		expect(SESSION).toMatch(FLAG_FROM_LICENCE);
 		expect(SESSION).toMatch(HOOK_FROM_LICENCE);
 	});
-	it("routes the field's edits through the hook, which forwards to the draft", () => {
-		expect(SESSION).toMatch(FIELD_USES_HOOK);
+	it("routes the field's edits through the picker and still forwards to skills", () => {
+		expect(SESSION).toMatch(FIELD_USES_PICKER);
+		expect(SESSION).toMatch(PICKER_FORWARDS_TO_SKILLS);
 	});
 });
 

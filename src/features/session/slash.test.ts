@@ -7,13 +7,11 @@ import {
 	argumentHint,
 	filterCommands,
 	parseSlashDraft,
-	settleSlashDismissal,
 	slashQuery,
 	slashSheetStatus,
 	slashTap,
 	slashTapRequest,
 	tapFillsOnly,
-	visibleSlashQuery,
 } from "@/features/session/slash";
 
 /**
@@ -279,147 +277,5 @@ describe("slashSheetStatus (the line under the rows)", () => {
 		expect(
 			slashSheetStatus({ held: 5, shown: 0, loading: true, failed: false }),
 		).toBe("no_matches");
-	});
-});
-
-/**
- * The dismissal the session screen keeps (operator report, 2026-11-28: the
- * Commands sheet could not be closed). The sheet's visibility is the draft, so
- * "close" cannot clear anything the reader did not choose to clear; it remembers
- * the command token that was dismissed instead. The screen's `slash` value is
- * `visibleSlashQuery(draft, dismissed)`, and an effect keeps `dismissed` honest
- * with `settleSlashDismissal`. These rules carry the acceptance walk;
- * `slash-wiring.test.ts` pins the hand-offs in the screen the Node runner can't mount.
- */
-describe("dismissing the slash sheet", () => {
-	/** The screen's state machine, as the screen runs it: derive, then settle. */
-	const walk = () => {
-		let draft = "";
-		let dismissed: string | null = null;
-		const settle = () => {
-			dismissed = settleSlashDismissal(draft, dismissed);
-		};
-		return {
-			type: (next: string) => {
-				draft = next;
-				settle();
-			},
-			pick: (picked: SlashCommand) => {
-				const tap = slashTap(picked);
-				draft = tap.fill;
-				if (!tap.submit) dismissed = slashQuery(draft);
-				settle();
-				return slashTapRequest(picked);
-			},
-			/** X, backdrop and the back gesture all call the same onClose. */
-			close: () => {
-				const visible = visibleSlashQuery(draft, dismissed);
-				if (visible !== null) dismissed = visible;
-			},
-			get slash() {
-				return visibleSlashQuery(draft, dismissed);
-			},
-			get draft() {
-				return draft;
-			},
-		};
-	};
-
-	it("opens on a bare `/`, and closing it hides the sheet but keeps the draft", () => {
-		const screen = walk();
-		screen.type("/");
-		expect(screen.slash).toBe("");
-		screen.close();
-		expect(screen.slash).toBeNull();
-		screen.close(); // A second close during the exit can't reopen a bare slash.
-		expect(screen.slash).toBeNull();
-		expect(screen.draft).toBe("/");
-	});
-
-	it("stays closed while the reader edits arguments of the dismissed command", () => {
-		const screen = walk();
-		screen.type("/rename ");
-		screen.close();
-		expect(screen.slash).toBeNull();
-		screen.type("/rename m");
-		expect(screen.slash).toBeNull();
-		screen.type("/rename my session");
-		expect(screen.slash).toBeNull();
-		expect(parseSlashDraft(screen.draft)).toEqual({
-			command: "rename",
-			args: "my session",
-		});
-		screen.type("/ren my session");
-		expect(screen.slash).toBe("ren");
-		screen.type("/rename my session");
-		expect(screen.slash).toBe("rename");
-	});
-
-	it("closes on a fill-only pick and keeps the completed draft for Send", () => {
-		const screen = walk();
-		screen.type("/re");
-		expect(
-			screen.pick(command("rename", { arguments: "optional" })),
-		).toBeNull();
-		expect(screen.draft).toBe("/rename ");
-		expect(screen.slash).toBeNull();
-		screen.type("/rename new title");
-		expect(screen.slash).toBeNull();
-		expect(parseSlashDraft(screen.draft)).toEqual({
-			command: "rename",
-			args: "new title",
-		});
-	});
-
-	it("leaves an immediate pick available for retry unless the request clears the draft", () => {
-		const screen = walk();
-		screen.type("/co");
-		expect(screen.pick(command("cost"))).toEqual({ command: "cost", args: "" });
-		expect(screen.draft).toBe("/cost");
-		expect(screen.slash).toBe("cost");
-		// sendSlashCommand clears the draft on success only (send-slash.test.ts).
-		screen.type("");
-		expect(screen.slash).toBeNull();
-	});
-
-	it("reopens when the reader edits the dismissed command token", () => {
-		const screen = walk();
-		screen.type("/re");
-		screen.close();
-		expect(screen.slash).toBeNull();
-		screen.type("/ren");
-		expect(screen.slash).toBe("ren");
-	});
-
-	it("reopens when the draft is deleted back to the dismissed text", () => {
-		const screen = walk();
-		screen.type("/");
-		screen.close();
-		screen.type("/r");
-		screen.type("/");
-		expect(screen.slash).toBe("");
-	});
-
-	it("reopens on a fresh `/` after the draft was cleared", () => {
-		const screen = walk();
-		screen.type("/");
-		screen.close();
-		screen.type("");
-		screen.type("/");
-		expect(screen.slash).toBe("");
-	});
-
-	it("is a no-op for a draft that is not a slash draft", () => {
-		const screen = walk();
-		screen.type("hello");
-		expect(screen.slash).toBeNull();
-		expect(visibleSlashQuery("hello", null)).toBeNull();
-		expect(visibleSlashQuery("/help", null)).toBe("help");
-	});
-
-	it("keeps a bare slash as the empty token, distinct from no slash", () => {
-		expect(settleSlashDismissal("/", "")).toBe("");
-		expect(settleSlashDismissal("/r", "")).toBeNull();
-		expect(settleSlashDismissal("", "")).toBeNull();
 	});
 });

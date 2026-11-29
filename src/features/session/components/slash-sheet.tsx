@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, Text, TextInput, View } from "react-native";
 
 import type { SlashCommand } from "@/contracts";
 import {
@@ -21,9 +21,8 @@ import { Sheet } from "@/ui/components";
  * sheet that decided for itself would have needed editing to survive a remote
  * field change.
  *
- * The host owns visibility (`visibleSlashQuery`) and what each pick does to it.
- * The X, backdrop and back gesture all arrive as `onClose`; picks are separate
- * because the token to dismiss after a fill is not necessarily the one showing.
+ * The host owns visit-local visibility. The X, backdrop and back gesture all
+ * arrive as `onClose`; a fill-only pick closes only after the draft was filled.
  *
  * The catalogue is rendered in the relay's order when the filter is empty — the
  * relay ranks its own commands, and re-sorting an unsearched list throws away an
@@ -32,6 +31,8 @@ import { Sheet } from "@/ui/components";
 export type SlashSheetProps = {
 	visible: boolean;
 	onClose: () => void;
+	/** Only a close within the owning visit may return focus to its composer. */
+	returnFocus: boolean;
 	commands: SlashCommand[];
 	/** The token after `/` in the composer, which seeds the filter. */
 	query: string;
@@ -52,6 +53,7 @@ export type SlashSheetProps = {
 export const SlashSheet = ({
 	visible,
 	onClose,
+	returnFocus,
 	commands,
 	query,
 	loading = false,
@@ -84,7 +86,11 @@ export const SlashSheet = ({
 		<Sheet
 			visible={visible}
 			onClose={onClose}
-			returnFocusTestID={CONTROL.composerInput}
+			// Native Commands must relinquish its window in one edge, not briefly
+			// re-present it during the passive exit (see Sheet's exitInstantly).
+			// Keep the ordinary web exit, but do not animate across navigation.
+			exitInstantly={Platform.OS !== "web" || !returnFocus}
+			returnFocusTestID={returnFocus ? CONTROL.composerInput : undefined}
 			title={t("mobile.session.sheet_title.commands")}
 			testID={SURFACE.slashSheet}
 		>

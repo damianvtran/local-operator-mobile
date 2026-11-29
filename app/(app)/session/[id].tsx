@@ -110,11 +110,6 @@ import { RemoteSessionGate } from "@/features/session/remote-session-gate";
 import { sessionSupplementsAvailable } from "@/features/session/remote-supplements";
 import { sessionChipLabels } from "@/features/session/session-chips";
 import { useSkills } from "@/features/session/skills/use-skills";
-import {
-	settleSlashDismissal,
-	slashQuery,
-	visibleSlashQuery,
-} from "@/features/session/slash";
 import { sessionFactsFrom } from "@/features/session/state-marker";
 import { createScrollPresence } from "@/features/session/transcript-presence";
 import { useAsksSheet } from "@/features/session/use-asks-sheet";
@@ -123,6 +118,7 @@ import { useCompletionAck } from "@/features/session/use-completion-ack";
 import { draftSlashQuery, useComposer } from "@/features/session/use-composer";
 import { useFind } from "@/features/session/use-find";
 import { useSessionRuntime } from "@/features/session/use-session";
+import { useSlashPicker } from "@/features/session/use-slash-picker";
 import {
 	storedEfforts,
 	useStoredModel,
@@ -523,22 +519,15 @@ function Session() {
 	 *  screen only carries the answer to the ack gate). */
 	const [completionVisible, setCompletionVisible] = useState(false);
 
-	/* The slash sheet's visibility — read by the ack gate (an open slash sheet
-	 *  holds the screen, R2-2) as well as by the sheet itself, so it is
-	 *  declared above both readers. */
-	const [slashDismissedToken, setSlashDismissedToken] = useState<string | null>(
-		null,
-	);
-	/* Editing arguments shouldn't bring the menu back over the input. Changing
-	 *  or clearing the command token starts a fresh lookup. */
-	useEffect(() => {
-		setSlashDismissedToken((dismissed) =>
-			settleSlashDismissal(composer.draft, dismissed),
-		);
-	}, [composer.draft]);
-	const slash = controlPolicy.allows("slash")
-		? visibleSlashQuery(composer.draft, slashDismissedToken)
-		: null;
+	const slashPicker = useSlashPicker({
+		sessionId,
+		focused,
+		enabled: controlPolicy.allows("slash") && composer.draftReady,
+		draft: composer.draft,
+		onEdit: skills.onChangeText,
+	});
+	// The same visible query drives the sheet, composer layout and arrival gate.
+	const slash = slashPicker.query;
 
 	/* The read receipt: fires only when the completion's END is genuinely on
 	 *  screen while the app is foregrounded on this session (ADR 0006 §1.3).
@@ -2057,7 +2046,7 @@ function Session() {
 							testID={SURFACE.sessionComposer}
 							controls={composerControls}
 							draft={composer.draft}
-							onDraftChange={skills.onChangeText}
+							onDraftChange={slashPicker.edit}
 							skills={{
 								rows: skills.rows,
 								onPick: skills.pick,
@@ -2139,19 +2128,15 @@ function Session() {
 							slashSheet={
 								<SlashSheet
 									visible={slash !== null}
-									onClose={() => {
-										// A second back event during the exit must not undo dismissal.
-										if (slash !== null) setSlashDismissedToken(slash);
-									}}
+									onClose={slashPicker.close}
+									returnFocus={slashPicker.returnFocus}
 									commands={runtime.commands}
 									query={slash ?? ""}
 									loading={runtime.commandsLoading}
 									failed={runtime.commandsFailed}
 									busy={composer.sending}
 									onPick={(command) =>
-										composer.slash(command, (fill) =>
-											setSlashDismissedToken(slashQuery(fill)),
-										)
+										composer.slash(command, slashPicker.close)
 									}
 								/>
 							}

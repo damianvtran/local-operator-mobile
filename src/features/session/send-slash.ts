@@ -10,9 +10,7 @@ import { isRelayError, type RelayEndpoints } from "@/relay";
  * things: `void endpoints.command(...)` with no in-flight flag (so a double tap
  * sent it twice), no `catch` (so a refusal carrying a code the client is supposed
  * to decide on became an unhandled rejection with no surface), and no draft clear
- * — which on this screen is also what closes the sheet, since the sheet's
- * visibility is the draft's command token (`visibleSlashQuery`) unless the
- * reader dismissed that token.
+ * — which closes the picker if it was still open for this visit.
  *
  * The effects are injected rather than closed over so this stays a plain module:
  * the composer is a hook inside a component, and the RN renderer cannot be loaded

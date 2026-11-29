@@ -1115,10 +1115,10 @@ export const useComposer = (input: {
 	const slash = useCallback(
 		(command: SlashCommand, onFillOnly: (draft: string) => void) => {
 			const tap = slashTap(command);
-			/* A refused second tap must not overwrite the first tap's draft. Once
-			 * the fill applies, dismiss the replacement token in the same event,
-			 * not the old draft captured by the sheet. Immediate picks close on
-			 * success only; a refusal keeps the command and its retry row. */
+			/* A refused second tap must not overwrite the first tap's draft or
+			 * dismiss the sheet. Close an accepted fill-only pick in the same event
+			 * as the fill. Immediate picks close on success only; a refusal keeps
+			 * the command and its retry row. */
 			if (inFlight.current) return;
 			setDraft(tap.fill);
 			if (!tap.submit) {

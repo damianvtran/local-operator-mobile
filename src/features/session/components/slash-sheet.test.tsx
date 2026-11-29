@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SlashCommand } from "@/contracts";
 import { resetLocaleSource, setLocaleSource } from "@/i18n";
-import { slashCommandId } from "@/ui/a11y";
+import { CONTROL, slashCommandId } from "@/ui/a11y";
 import { SlashSheet } from "./slash-sheet";
 
 /**
@@ -18,8 +18,26 @@ import { SlashSheet } from "./slash-sheet";
  * status lines are the real component's.
  */
 vi.mock("@/ui/components", () => ({
-	Sheet: ({ title, children }: { title: string; children: ReactNode }) =>
-		createElement("section", { "data-title": title }, children),
+	Sheet: ({
+		title,
+		children,
+		exitInstantly,
+		returnFocusTestID,
+	}: {
+		title: string;
+		children: ReactNode;
+		exitInstantly: boolean;
+		returnFocusTestID?: string;
+	}) =>
+		createElement(
+			"section",
+			{
+				"data-title": title,
+				"data-instant-exit": String(exitInstantly),
+				"data-return-focus": returnFocusTestID,
+			},
+			children,
+		),
 }));
 
 const command = (name: string, description: string): SlashCommand => ({
@@ -39,6 +57,7 @@ const render = (
 		createElement(SlashSheet, {
 			visible: true,
 			onClose: () => {},
+			returnFocus: true,
 			commands: [command("compact", LONG), command("clear", "Start fresh")],
 			query: "",
 			onPick: () => {},
@@ -122,5 +141,14 @@ describe("SlashSheet", () => {
 
 	it("titles the sheet in Title case", () => {
 		expect(render()).toContain('data-title="Commands"');
+	});
+
+	it("keeps the web exit and composer focus fallback only in the owning visit", () => {
+		const closing = render({ visible: false });
+		expect(closing).toContain('data-instant-exit="false"');
+		expect(closing).toContain(`data-return-focus="${CONTROL.composerInput}"`);
+		const leaving = render({ visible: false, returnFocus: false });
+		expect(leaving).toContain('data-instant-exit="true"');
+		expect(leaving).not.toContain("data-return-focus");
 	});
 });

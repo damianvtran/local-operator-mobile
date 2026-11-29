@@ -46,28 +46,26 @@ describe("the slash sheet's catalogue state", () => {
 		expect(props).toContain("failed={runtime.commandsFailed}");
 	});
 
-	/* The screen cannot be mounted by this runner, so the three hand-offs that
-	 * make the sheet dismissible are pinned in source; the behaviour itself is
-	 * walked in `slash.test.ts` ("dismissing the slash sheet"). */
-	it("can be dismissed: onClose remembers the token and one `slash` feeds every reader", () => {
+	/* The mounted native-host test drives the hook and real Sheet. Pin the
+	 * remaining route boundary here: storage writes cannot use the input path. */
+	it("only arms from the composer edit path, and every reader sees the visit's query", () => {
 		const screen = read("../../../app/(app)/session/[id].tsx");
 		const sheet = screen.slice(screen.indexOf("<SlashSheet"));
 		const props = sheet.slice(0, sheet.indexOf("/>"));
-		expect(props).not.toContain("onClose={() => undefined}");
-		expect(props).toContain(
-			"if (slash !== null) setSlashDismissedToken(slash);",
-		);
-		expect(props).toContain("visible={slash !== null}");
 		expect(screen).toContain(
-			"visibleSlashQuery(composer.draft, slashDismissedToken)",
+			'useSlashPicker({ sessionId, focused, enabled: controlPolicy.allows("slash") && composer.draftReady, draft: composer.draft, onEdit: skills.onChangeText, })',
 		);
+		expect(screen).toContain("onDraftChange={slashPicker.edit}");
+		expect(screen).toContain("const slash = slashPicker.query;");
+		expect(props).toContain("visible={slash !== null}");
+		expect(props).toContain("onClose={slashPicker.close}");
+		expect(props).toContain("returnFocus={slashPicker.returnFocus}");
 		/* A dismissed sheet must not hold the read-receipt gate nor pin the card. */
 		expect(screen).toContain("slash: slash !== null,");
 		expect(screen).toContain("slashQuery={slash}");
-		expect(screen).toContain("settleSlashDismissal(composer.draft, dismissed)");
 	});
 
-	it("dismisses only an applied fill-only pick, using the new draft, not the pre-pick token", () => {
+	it("closes on an applied fill-only pick, not on an in-flight refusal or instant pick", () => {
 		const sheet = read("./components/slash-sheet.tsx");
 		const hook = read("./use-composer.ts");
 		const screen = read("../../../app/(app)/session/[id].tsx");
@@ -77,9 +75,7 @@ describe("the slash sheet's catalogue state", () => {
 		);
 		const props = screen.slice(screen.indexOf("<SlashSheet"));
 		const pick = props.slice(0, props.indexOf("/>"));
-		expect(pick).toContain(
-			"composer.slash(command, (fill) => setSlashDismissedToken(slashQuery(fill)), )",
-		);
+		expect(pick).toContain("composer.slash(command, slashPicker.close)");
 	});
 
 	it("keeps the Sheet mounted through close and gives it the composer focus fallback", () => {
@@ -87,6 +83,8 @@ describe("the slash sheet's catalogue state", () => {
 		const sheet = read("./components/slash-sheet.tsx");
 		expect(composer).toContain("{slashSheet}");
 		expect(sheet).toContain("<Sheet visible={visible} onClose={onClose}");
-		expect(sheet).toContain("returnFocusTestID={CONTROL.composerInput}");
+		expect(sheet).toContain(
+			"returnFocusTestID={returnFocus ? CONTROL.composerInput : undefined}",
+		);
 	});
 });

@@ -5,10 +5,9 @@
  * here as pure functions so the sheet cannot drift from the composer:
  *
  * 1. **The trigger is a leading `/` on a single line.** `slashQuery` returns
- *    `null` for anything else, and `null` is what closes the sheet (as does a
- *    dismissal of that command token, `visibleSlashQuery`). The web
- *    client's shape, kept: a `/` in the middle of a sentence is prose, and a
- *    multi-line draft is never a command.
+ *    `null` for anything else. A `/` in the middle of a sentence is prose, and
+ *    a multi-line draft is never a command. The picker still needs a separate
+ *    visit-local opening gesture (`useSlashPicker`); parsing a draft isn't one.
  * 2. **A tap either fills or runs, and which one is a property of the CATALOGUE,
  *    not of the row.** `tapFillsOnly` reads the command's own `arguments` field:
  *    a command that takes text fills the composer and waits, because running it
@@ -41,37 +40,6 @@ export const slashQuery = (text: string): string | null => {
 	const space = text.indexOf(" ");
 	return (space === -1 ? text.slice(1) : text.slice(1, space)).toLowerCase();
 };
-
-/**
- * The slash query the SHEET should show: `slashQuery(draft)` unless that token
- * was dismissed. The token is the command, not its arguments. Keying dismissal
- * on the whole draft made `/rename ` reopen the modal on the first argument
- * keystroke, covering the very field the reader needed to finish typing in.
- *
- * One derived value feeds every reader (the sheet, the composer's presentation
- * facts and the read-receipt gate), so a dismissed sheet neither holds the screen
- * nor pins the composer card.
- */
-export const visibleSlashQuery = (
-	draft: string,
-	dismissedToken: string | null,
-): string | null => {
-	const token = slashQuery(draft);
-	return token === dismissedToken ? null : token;
-};
-
-/**
- * Drop the dismissal when the token changes, including when the slash is
- * removed. Otherwise returning to a prior token would inherit a stale close.
- * A bare `/` has the empty token; only `null` means no token.
- */
-export const settleSlashDismissal = (
-	draft: string,
-	dismissedToken: string | null,
-): string | null =>
-	dismissedToken !== null && slashQuery(draft) === dismissedToken
-		? dismissedToken
-		: null;
 
 /**
  * Whether a tap on this command's row only fills the composer.
