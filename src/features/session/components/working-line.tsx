@@ -1,3 +1,4 @@
+import { useIsFocused } from "expo-router";
 import {
 	memo,
 	type ReactNode,
@@ -6,7 +7,15 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import { Pressable, Text, View } from "react-native";
+import {
+	AppState,
+	Easing,
+	Animated as NativeAnimated,
+	Platform,
+	Pressable,
+	Text,
+	View,
+} from "react-native";
 import Animated, {
 	runOnJS,
 	useAnimatedStyle,
@@ -64,6 +73,8 @@ export type WorkingLineProps = {
 	 *  Stop stays drawn (no reflow mid-fade) but answers nothing, so a late tap
 	 *  cannot send an abort to an idle session (review R1-4). */
 	stopInert?: boolean;
+	/** False while the slot holds the finished row for its close tween. */
+	animateSpinner?: boolean;
 	/** The activity line's trailing counts, drawn between the clock and the
 	 *  Stop (visual audit D1) — or on their own line when `trailingStacked`.
 	 *  Only the pinned instance passes them. */
@@ -75,13 +86,106 @@ export type WorkingLineProps = {
 /** The braille spinner the TUI uses everywhere it says "running". A text glyph,
  *  not an icon font: it survives every system font. */
 const SPINNER = ["⣾", "⣽", "⣻", "⢿", "⡿", "⣟", "⣯", "⣷"];
-
-const SPINNER_MS = 80;
+const SPINNER_CLASS = "shrink-0 font-mono text-mono text-accent";
+const WEB_SPINNER_MS = 80;
 
 /** The reduced-motion rest frame. NOT a full braille cell: in a still, `⣿` at
  *  13 px in the gutter reads as a drag grip (design D5); an ellipsis reads as
  *  "in progress" with nothing moving. */
 const SPINNER_REST = "…";
+
+const subscribeAppState = (notify: () => void) => {
+	const subscription = AppState.addEventListener("change", notify);
+	return () => subscription.remove();
+};
+const readAppActive = () => AppState.currentState === "active";
+
+const NativeWorkingSpinner = () => {
+	const [{ progress, opacity }] = useState(() => {
+		const progress = new NativeAnimated.Value(0);
+		return {
+			progress,
+			opacity: progress.interpolate({
+				inputRange: [0, 0.5, 1],
+				outputRange: [1, 0.4, 1],
+			}),
+		};
+	});
+	useEffect(() => {
+		// Match the live tool mark's 1.2 s opacity pulse. One timing plus
+		// interpolation keeps the WHOLE loop native: Animated.sequence would
+		// hand each iteration back to JS even with useNativeDriver on its steps.
+		const pulse = NativeAnimated.loop(
+			NativeAnimated.timing(progress, {
+				toValue: 1,
+				duration: 1200,
+				easing: Easing.linear,
+				useNativeDriver: true,
+				// A decorative loop must never hold up VirtualizedList batches.
+				isInteraction: false,
+			}),
+		);
+		pulse.start();
+		return () => pulse.stop();
+	}, [progress]);
+	return (
+		<NativeAnimated.Text
+			className={SPINNER_CLASS}
+			style={{ opacity }}
+			aria-hidden
+		>
+			{SPINNER[0]}
+		</NativeAnimated.Text>
+	);
+};
+
+const WebWorkingSpinner = () => {
+	const [frame, setFrame] = useState(0);
+	useEffect(() => {
+		// RN Web has no native driver. Keep the existing text cadence instead
+		// of substituting a continuous JS-driven opacity animation.
+		const spin = setInterval(
+			() => setFrame((current) => current + 1),
+			WEB_SPINNER_MS,
+		);
+		return () => clearInterval(spin);
+	}, []);
+	return (
+		<Text className={SPINNER_CLASS} aria-hidden>
+			{SPINNER[frame % SPINNER.length]}
+		</Text>
+	);
+};
+
+/** A glyph tick must not reformat the clock or render the status or Stop. */
+const WorkingSpinner = memo(function WorkingSpinner({
+	animate,
+}: {
+	animate: boolean;
+}) {
+	const focused = useIsFocused();
+	const appActive = useSyncExternalStore(
+		subscribeAppState,
+		readAppActive,
+		() => false,
+	);
+	// Motion is optional: stay at rest until the OS preference is known.
+	const reduceMotion = useReducedMotion(true);
+	// The row can outlive focus or be held while it closes. Only animate a
+	// visible live turn, without touching the status, clock or Stop controls.
+	if (animate && focused && appActive && !reduceMotion) {
+		return Platform.OS === "web" ? (
+			<WebWorkingSpinner />
+		) : (
+			<NativeWorkingSpinner />
+		);
+	}
+	return (
+		<Text className={SPINNER_CLASS} aria-hidden>
+			{SPINNER_REST}
+		</Text>
+	);
+});
 
 /* ------------------------------------------------------------ the phase clock */
 
@@ -176,25 +280,13 @@ const WorkingLineImpl = ({
 	onStop,
 	stopping = false,
 	stopInert = false,
+	animateSpinner = true,
 	trailing,
 	trailingStacked = false,
 	testID,
 }: WorkingLineProps) => {
-	const [frame, setFrame] = useState(0);
 	const elapsed = usePhaseElapsed(activity, startedS);
-	// Honoured rather than ignored: the spinner is the one thing on the screen that
-	// moves without the reader asking it to, and reduced motion caps motion while
-	// keeping the state legible (the label and the clock carry the meaning).
-	const reduceMotion = useReducedMotion();
 	const { effectiveScale } = useTextScale();
-
-	useEffect(() => {
-		const spin = setInterval(
-			() => setFrame((current) => current + 1),
-			SPINNER_MS,
-		);
-		return () => clearInterval(spin);
-	}, []);
 
 	// With a Stop the line is drawn even before a label exists: "a turn is alive"
 	// is the condition that must always have its Stop in reach (relay parity).
@@ -207,7 +299,7 @@ const WorkingLineImpl = ({
 		activity.length > 0
 			? activity
 			: t("relay.chrome.session.subtitle.working_plain");
-	const glyph = reduceMotion ? SPINNER_REST : SPINNER[frame % SPINNER.length];
+	const spinner = <WorkingSpinner animate={animateSpinner} />;
 
 	if (onStop !== undefined) {
 		const row = (
@@ -228,12 +320,7 @@ const WorkingLineImpl = ({
 					accessibilityLabel={clock === "" ? name : `${name}, ${clock}`}
 					accessibilityLiveRegion="polite"
 				>
-					<Text
-						className="shrink-0 font-mono text-mono text-accent"
-						aria-hidden
-					>
-						{glyph}
-					</Text>
+					{spinner}
 					{/* Monospace and muted: the relay paints the activity as the
 					    terminal's working line does, and a tool intent reads as a
 					    machine status, not prose. */}
@@ -283,9 +370,7 @@ const WorkingLineImpl = ({
 			accessibilityLiveRegion="polite"
 			testID={testID}
 		>
-			<Text className="shrink-0 font-mono text-mono text-accent" aria-hidden>
-				{glyph}
-			</Text>
+			{spinner}
 			<Text
 				className="min-w-0 flex-1 text-body-sm text-ink-muted"
 				numberOfLines={1}
@@ -303,9 +388,8 @@ const WorkingLineImpl = ({
 /**
  * Memoised so the screen's per-frame re-renders (the relay re-sends the whole
  * projection ~10x a second while a turn streams) reach this row only when its own
- * inputs change. The spinner ticks in this component's OWN state and the clock
- * re-renders only its readers (`usePhaseElapsed`), so neither re-renders the
- * screen, the dock or the transcript list.
+ * inputs change. Spinner ticks stay in the glyph; the clock re-renders only
+ * its readers (`usePhaseElapsed`), never the screen, dock or transcript list.
  */
 export const WorkingLine = memo(WorkingLineImpl);
 
@@ -606,6 +690,7 @@ const PinnedWorkingLineImpl = ({
 					onStop={onStop}
 					stopping={stopping}
 					stopInert={stopInert || line === null}
+					animateSpinner={line !== null}
 					trailing={trailing}
 					trailingStacked={trailingStacked}
 				/>
