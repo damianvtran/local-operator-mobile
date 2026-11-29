@@ -6,7 +6,7 @@
  *
  * 1. **The trigger is a leading `/` on a single line.** `slashQuery` returns
  *    `null` for anything else, and `null` is what closes the sheet (as does a
- *    dismissal of that exact draft, `visibleSlashQuery`). The web
+ *    dismissal of that command token, `visibleSlashQuery`). The web
  *    client's shape, kept: a `/` in the middle of a sentence is prose, and a
  *    multi-line draft is never a command.
  * 2. **A tap either fills or runs, and which one is a property of the CATALOGUE,
@@ -43,15 +43,10 @@ export const slashQuery = (text: string): string | null => {
 };
 
 /**
- * The slash query the SHEET should show: `slashQuery(draft)` unless the reader
- * dismissed exactly this draft.
- *
- * The sheet's visibility is the draft (a leading `/` opens it), which used to
- * leave it with no way out: the X, the backdrop and the back gesture all called a
- * no-op `onClose`, and the sheet covers the composer, so the `/` could not even be
- * deleted. A dismissal therefore remembers the dismissed TEXT, not a flag: any
- * edit makes the draft differ and the menu returns (typing `/re` again is asking
- * for it), while the text itself stays in the composer and sends as before.
+ * The slash query the SHEET should show: `slashQuery(draft)` unless that token
+ * was dismissed. The token is the command, not its arguments. Keying dismissal
+ * on the whole draft made `/rename ` reopen the modal on the first argument
+ * keystroke, covering the very field the reader needed to finish typing in.
  *
  * One derived value feeds every reader (the sheet, the composer's presentation
  * facts and the read-receipt gate), so a dismissed sheet neither holds the screen
@@ -59,22 +54,24 @@ export const slashQuery = (text: string): string | null => {
  */
 export const visibleSlashQuery = (
 	draft: string,
-	dismissedDraft: string | null,
-): string | null =>
-	dismissedDraft !== null && draft === dismissedDraft
-		? null
-		: slashQuery(draft);
+	dismissedToken: string | null,
+): string | null => {
+	const token = slashQuery(draft);
+	return token === dismissedToken ? null : token;
+};
 
 /**
- * The dismissal to keep after the draft changed: dropped as soon as the draft
- * stops being the dismissed text, so deleting back to a `/` (or clearing and
- * typing one) reopens the menu instead of matching a stale dismissal.
+ * Drop the dismissal when the token changes, including when the slash is
+ * removed. Otherwise returning to a prior token would inherit a stale close.
+ * A bare `/` has the empty token; only `null` means no token.
  */
 export const settleSlashDismissal = (
 	draft: string,
-	dismissedDraft: string | null,
+	dismissedToken: string | null,
 ): string | null =>
-	dismissedDraft !== null && draft !== dismissedDraft ? null : dismissedDraft;
+	dismissedToken !== null && slashQuery(draft) === dismissedToken
+		? dismissedToken
+		: null;
 
 /**
  * Whether a tap on this command's row only fills the composer.

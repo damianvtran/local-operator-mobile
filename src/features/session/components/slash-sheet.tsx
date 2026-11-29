@@ -21,9 +21,9 @@ import { Sheet } from "@/ui/components";
  * sheet that decided for itself would have needed editing to survive a remote
  * field change.
  *
- * Visibility is the draft (`visibleSlashQuery`): open while it starts with `/`,
- * unless the reader dismissed that exact draft with the X, the backdrop or the
- * back gesture, which all arrive as `onClose`.
+ * The host owns visibility (`visibleSlashQuery`) and what each pick does to it.
+ * The X, backdrop and back gesture all arrive as `onClose`; picks are separate
+ * because the token to dismiss after a fill is not necessarily the one showing.
  *
  * The catalogue is rendered in the relay's order when the filter is empty — the
  * relay ranks its own commands, and re-sorting an unsearched list throws away an
@@ -39,7 +39,6 @@ export type SlashSheetProps = {
 	loading?: boolean;
 	/** The last catalogue read failed. */
 	failed?: boolean;
-	/** `submit` runs the command immediately; otherwise the fill waits for text. */
 	/** The command the reader tapped. The caller derives both the draft effect and
 	 *  the request from it (`slashTap`/`slashTapRequest`), never from the draft — the
 	 *  ref still holds the pre-tap text at that moment. */
@@ -85,6 +84,7 @@ export const SlashSheet = ({
 		<Sheet
 			visible={visible}
 			onClose={onClose}
+			returnFocusTestID={CONTROL.composerInput}
 			title={t("mobile.session.sheet_title.commands")}
 			testID={SURFACE.slashSheet}
 		>
@@ -121,10 +121,7 @@ export const SlashSheet = ({
 							accessibilityLabel={`/${command.name}, ${command.description}`}
 							accessibilityState={state({ disabled: busy })}
 							disabled={busy}
-							onPress={() => {
-								onPick(command);
-								onClose();
-							}}
+							onPress={() => onPick(command)}
 							testID={slashCommandId(command.name)}
 						>
 							{/* The description sits on its own line UNDER the name, not

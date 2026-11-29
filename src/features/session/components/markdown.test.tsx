@@ -1,7 +1,7 @@
 import { act, createElement, type ReactNode, type Ref } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TranscriptEntry } from "@/contracts";
 import {
 	AskChipDrawnContext,
@@ -41,6 +41,7 @@ const host = vi.hoisted(() => ({
 	window: { width: 390, height: 844 },
 	/* The reader's text-scale preference (`useTextScale().scale`). */
 	scale: 1,
+	platformScale: 1,
 }));
 /* The chart's plot is wrapped in `DrawerSwipeClaim`, which imports
  *  gesture-handler at module scope; its Node reduction is the shared one. */
@@ -218,7 +219,10 @@ vi.mock("@/ui/direction", () => ({
 	TEXT_END_CLASS: "web:text-end native:text-right",
 }));
 vi.mock("@/ui/text-scale-provider", () => ({
-	useTextScale: () => ({ scale: host.scale, effectiveScale: host.scale }),
+	useTextScale: () => ({
+		scale: host.scale,
+		effectiveScale: host.scale * host.platformScale,
+	}),
 }));
 vi.mock("@/features/session/table-scroll-hook", () => ({
 	forcedTableScroll: () => null,
@@ -1000,6 +1004,19 @@ const MID_CHIP =
 const FIRST_CHIP =
 	/<span data-class="(font-mono text-mono-sm[^"]*)"(?: data-style="([^"]*)")?>lint/;
 describe("inline code keeps its paragraph's line box (operator report: tight spacing)", () => {
+	const setNativeScale = (os: "ios" | "android", scale = 1) => {
+		host.os = os;
+		host.scale = scale;
+		// Native applies the platform multiplier itself. Keep the two scales
+		// distinct here so the tests catch passing an already multiplied height.
+		host.platformScale = 1.3;
+	};
+	afterEach(() => {
+		host.os = "web";
+		host.platformScale = 1;
+		host.scale = 1;
+	});
+
 	const stepOf = (className: string): TypeStepName => {
 		const step = className.match(STEP)?.[1];
 		if (!step) throw new Error(`no type step in "${className}"`);
@@ -1036,8 +1053,7 @@ describe("inline code keeps its paragraph's line box (operator report: tight spa
 		for (const scale of [1, 2]) {
 			for (const [surface, { text, base }] of Object.entries(SURFACES)) {
 				it(`${os} x${scale}: a ${surface} starting with code has one line height`, () => {
-					host.os = os;
-					host.scale = scale;
+					setNativeScale(os, scale);
 					const markup = renderToStaticMarkup(
 						createElement(Markdown, { text }),
 					);
@@ -1050,15 +1066,13 @@ describe("inline code keeps its paragraph's line box (operator report: tight spa
 							5,
 						);
 					}
-					host.scale = 1;
 				});
 			}
 		}
 	}
 
 	it("gives a code span in the MIDDLE of a paragraph the same line box too", () => {
-		host.os = "ios";
-		host.scale = 1;
+		setNativeScale("ios");
 		const markup = renderToStaticMarkup(
 			createElement(Markdown, {
 				text: "Head is `1a0d427f`; checks are green.",
