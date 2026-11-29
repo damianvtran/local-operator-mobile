@@ -118,6 +118,7 @@ import { useCompletionAck } from "@/features/session/use-completion-ack";
 import { draftSlashQuery, useComposer } from "@/features/session/use-composer";
 import { useFind } from "@/features/session/use-find";
 import { useSessionRuntime } from "@/features/session/use-session";
+import { useSlashPicker } from "@/features/session/use-slash-picker";
 import {
 	storedEfforts,
 	useStoredModel,
@@ -518,12 +519,15 @@ function Session() {
 	 *  screen only carries the answer to the ack gate). */
 	const [completionVisible, setCompletionVisible] = useState(false);
 
-	/* The slash sheet's visibility — read by the ack gate (an open slash sheet
-	 *  holds the screen, R2-2) as well as by the sheet itself, so it is
-	 *  declared above both readers. */
-	const slash = controlPolicy.allows("slash")
-		? draftSlashQuery(composer.draft)
-		: null;
+	const slashPicker = useSlashPicker({
+		sessionId,
+		focused,
+		enabled: controlPolicy.allows("slash") && composer.draftReady,
+		draft: composer.draft,
+		onEdit: skills.onChangeText,
+	});
+	// The same visible query drives the sheet, composer layout and arrival gate.
+	const slash = slashPicker.query;
 
 	/* The read receipt: fires only when the completion's END is genuinely on
 	 *  screen while the app is foregrounded on this session (ADR 0006 §1.3).
@@ -2042,7 +2046,7 @@ function Session() {
 							testID={SURFACE.sessionComposer}
 							controls={composerControls}
 							draft={composer.draft}
-							onDraftChange={skills.onChangeText}
+							onDraftChange={slashPicker.edit}
 							skills={{
 								rows: skills.rows,
 								onPick: skills.pick,
@@ -2124,13 +2128,16 @@ function Session() {
 							slashSheet={
 								<SlashSheet
 									visible={slash !== null}
-									onClose={() => undefined}
+									onClose={slashPicker.close}
+									returnFocus={slashPicker.returnFocus}
 									commands={runtime.commands}
 									query={slash ?? ""}
 									loading={runtime.commandsLoading}
 									failed={runtime.commandsFailed}
 									busy={composer.sending}
-									onPick={composer.slash}
+									onPick={(command) =>
+										composer.slash(command, slashPicker.close)
+									}
 								/>
 							}
 						/>

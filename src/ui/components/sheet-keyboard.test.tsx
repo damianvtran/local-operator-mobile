@@ -910,6 +910,7 @@ describe("SlashSheet with the keyboard up (review R1-m2)", () => {
 				<SlashSheet
 					visible
 					onClose={() => {}}
+					returnFocus
 					commands={[{ name: "goal", description: "Set a goal" } as never]}
 					query=""
 					onPick={() => {}}

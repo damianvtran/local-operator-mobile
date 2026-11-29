@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, Text, TextInput, View } from "react-native";
 
 import type { SlashCommand } from "@/contracts";
 import {
@@ -21,6 +21,9 @@ import { Sheet } from "@/ui/components";
  * sheet that decided for itself would have needed editing to survive a remote
  * field change.
  *
+ * The host owns visit-local visibility. The X, backdrop and back gesture all
+ * arrive as `onClose`; a fill-only pick closes only after the draft was filled.
+ *
  * The catalogue is rendered in the relay's order when the filter is empty — the
  * relay ranks its own commands, and re-sorting an unsearched list throws away an
  * answer the server already gave.
@@ -28,6 +31,8 @@ import { Sheet } from "@/ui/components";
 export type SlashSheetProps = {
 	visible: boolean;
 	onClose: () => void;
+	/** Whether the owning visit still holds Commands, even through a normal close. */
+	returnFocus: boolean;
 	commands: SlashCommand[];
 	/** The token after `/` in the composer, which seeds the filter. */
 	query: string;
@@ -35,7 +40,6 @@ export type SlashSheetProps = {
 	loading?: boolean;
 	/** The last catalogue read failed. */
 	failed?: boolean;
-	/** `submit` runs the command immediately; otherwise the fill waits for text. */
 	/** The command the reader tapped. The caller derives both the draft effect and
 	 *  the request from it (`slashTap`/`slashTapRequest`), never from the draft — the
 	 *  ref still holds the pre-tap text at that moment. */
@@ -49,6 +53,7 @@ export type SlashSheetProps = {
 export const SlashSheet = ({
 	visible,
 	onClose,
+	returnFocus,
 	commands,
 	query,
 	loading = false,
@@ -77,10 +82,19 @@ export const SlashSheet = ({
 		failed,
 	});
 
+	// Closing within the owning visit keeps the web exit and its focus return.
+	// Leaving can happen after that exit started, when `visible` is already false:
+	// unmount the portal rather than waiting for another visibility edge.
+	if (Platform.OS === "web" && !returnFocus) return null;
+
 	return (
 		<Sheet
 			visible={visible}
 			onClose={onClose}
+			// Native Commands must relinquish its window in one edge, not briefly
+			// re-present it during the passive exit (see Sheet's exitInstantly).
+			exitInstantly={Platform.OS !== "web"}
+			returnFocusTestID={returnFocus ? CONTROL.composerInput : undefined}
 			title={t("mobile.session.sheet_title.commands")}
 			testID={SURFACE.slashSheet}
 		>
@@ -117,10 +131,7 @@ export const SlashSheet = ({
 							accessibilityLabel={`/${command.name}, ${command.description}`}
 							accessibilityState={state({ disabled: busy })}
 							disabled={busy}
-							onPress={() => {
-								onPick(command);
-								onClose();
-							}}
+							onPress={() => onPick(command)}
 							testID={slashCommandId(command.name)}
 						>
 							{/* The description sits on its own line UNDER the name, not

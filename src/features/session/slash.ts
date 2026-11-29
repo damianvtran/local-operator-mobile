@@ -5,9 +5,9 @@
  * here as pure functions so the sheet cannot drift from the composer:
  *
  * 1. **The trigger is a leading `/` on a single line.** `slashQuery` returns
- *    `null` for anything else, and `null` is what closes the sheet. The web
- *    client's shape, kept: a `/` in the middle of a sentence is prose, and a
- *    multi-line draft is never a command.
+ *    `null` for anything else. A `/` in the middle of a sentence is prose, and
+ *    a multi-line draft is never a command. The picker still needs a separate
+ *    visit-local opening gesture (`useSlashPicker`); parsing a draft isn't one.
  * 2. **A tap either fills or runs, and which one is a property of the CATALOGUE,
  *    not of the row.** `tapFillsOnly` reads the command's own `arguments` field:
  *    a command that takes text fills the composer and waits, because running it

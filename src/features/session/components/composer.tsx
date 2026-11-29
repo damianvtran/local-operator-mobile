@@ -2777,7 +2777,9 @@ export const Composer = ({
 			{/* The receipt anchor `08-connection-loss-recovery` asserts after a send
 			    across a reconnect: it is the composer's own "the instruction left" mark. */}
 			<View testID={SURFACE.composerReceipt} aria-hidden />
-			{slashQuery !== null ? slashSheet : null}
+			{/* Sheet owns the inert exit and hides its modal/scroll body when it
+			    settles. Unmounting here would cut the exit and its focus return. */}
+			{slashSheet}
 		</>
 	);
 

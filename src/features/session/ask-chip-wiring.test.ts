@@ -24,9 +24,11 @@ const SCREEN = read("../../../app/(app)/session/[id].tsx");
 const HOOK = read("use-asks-sheet.ts");
 
 describe("the prose renderer", () => {
-	it("splits inline spans through the id parser and draws a chip for each id", () => {
+	it("splits inline spans and draws each id with its paragraph's line height", () => {
 		expect(MARKDOWN).toContain("askIdSegments(span.text)");
-		expect(MARKDOWN).toContain("<AskIdChip key={index} id={segment.id} />");
+		expect(MARKDOWN).toContain(
+			"<AskIdChip key={index} id={segment.id} lineHeight={lineHeight} />",
+		);
 	});
 
 	it("draws chips only where the surface says it can answer for one", () => {

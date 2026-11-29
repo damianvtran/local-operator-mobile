@@ -112,7 +112,16 @@ const takeGesture = (event: GestureResponderEvent) => {
 };
 
 /** An ask id quoted in an agent's prose. */
-export const AskIdChip = ({ id }: { id: string }) => {
+export const AskIdChip = ({
+	id,
+	lineHeight,
+}: {
+	id: string;
+	/** The enclosing paragraph's line box in pt (native), so a paragraph that
+	 *  STARTS with this chip is not set at the chip's own tighter line height —
+	 *  see `inline-line-box.ts`. Omitted where the chip is not inside prose. */
+	lineHeight?: number;
+}) => {
 	const host = useAskChipHost();
 	const copy = useCopyAskId();
 	const showToast = useUiStore((store) => store.showToast);
@@ -127,7 +136,11 @@ export const AskIdChip = ({ id }: { id: string }) => {
 		return (
 			<Text
 				className="font-mono text-mono-sm text-ink-muted"
-				style={UNRESOLVED_UNDERLINE}
+				style={
+					lineHeight === undefined
+						? UNRESOLVED_UNDERLINE
+						: { ...UNRESOLVED_UNDERLINE, lineHeight }
+				}
 				onLongPress={(event) => {
 					takeGesture(event);
 					copy(id);
@@ -150,6 +163,7 @@ export const AskIdChip = ({ id }: { id: string }) => {
 	return (
 		<Text
 			className="font-mono text-mono-sm bg-elevated text-ink web:rounded-xs"
+			style={lineHeight === undefined ? undefined : { lineHeight }}
 			onPress={(event) => {
 				takeGesture(event);
 				host.open(id);

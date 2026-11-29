@@ -155,7 +155,7 @@ export interface ComposerState {
 	/** Runs or fills a slash command the reader tapped in the sheet. It takes the
 	 *  COMMAND, not the text it would produce: the request is derived from the
 	 *  command, so a tap cannot send whatever the draft happened to hold. */
-	slash: (command: SlashCommand) => void;
+	slash: (command: SlashCommand, onFillOnly: (draft: string) => void) => void;
 	answerApproval: (
 		requestId: string,
 		approved: boolean,
@@ -1113,14 +1113,19 @@ export const useComposer = (input: {
 	);
 
 	const slash = useCallback(
-		(command: SlashCommand) => {
+		(command: SlashCommand, onFillOnly: (draft: string) => void) => {
 			const tap = slashTap(command);
-			// Checked before the fill, so a refused second tap cannot even write the
-			// draft the successful first tap is about to clear.
+			/* A refused second tap must not overwrite the first tap's draft or
+			 * dismiss the sheet. Close an accepted fill-only pick in the same event
+			 * as the fill. Immediate picks close on success only; a refusal keeps
+			 * the command and its retry row. */
 			if (inFlight.current) return;
 			setDraft(tap.fill);
+			if (!tap.submit) {
+				onFillOnly(tap.fill);
+				return;
+			}
 			if (
-				!tap.submit ||
 				endpoints === null ||
 				cached ||
 				awaitingVisit ||

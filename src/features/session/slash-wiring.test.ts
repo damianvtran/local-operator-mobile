@@ -45,4 +45,46 @@ describe("the slash sheet's catalogue state", () => {
 		expect(props).toContain("loading={runtime.commandsLoading}");
 		expect(props).toContain("failed={runtime.commandsFailed}");
 	});
+
+	/* The mounted native-host test drives the hook and real Sheet. Pin the
+	 * remaining route boundary here: storage writes cannot use the input path. */
+	it("only arms from the composer edit path, and every reader sees the visit's query", () => {
+		const screen = read("../../../app/(app)/session/[id].tsx");
+		const sheet = screen.slice(screen.indexOf("<SlashSheet"));
+		const props = sheet.slice(0, sheet.indexOf("/>"));
+		expect(screen).toContain(
+			'useSlashPicker({ sessionId, focused, enabled: controlPolicy.allows("slash") && composer.draftReady, draft: composer.draft, onEdit: skills.onChangeText, })',
+		);
+		expect(screen).toContain("onDraftChange={slashPicker.edit}");
+		expect(screen).toContain("const slash = slashPicker.query;");
+		expect(props).toContain("visible={slash !== null}");
+		expect(props).toContain("onClose={slashPicker.close}");
+		expect(props).toContain("returnFocus={slashPicker.returnFocus}");
+		/* A dismissed sheet must not hold the read-receipt gate nor pin the card. */
+		expect(screen).toContain("slash: slash !== null,");
+		expect(screen).toContain("slashQuery={slash}");
+	});
+
+	it("closes on an applied fill-only pick, not on an in-flight refusal or instant pick", () => {
+		const sheet = read("./components/slash-sheet.tsx");
+		const hook = read("./use-composer.ts");
+		const screen = read("../../../app/(app)/session/[id].tsx");
+		expect(sheet).toContain("onPress={() => onPick(command)}");
+		expect(hook).toContain(
+			"if (inFlight.current) return; setDraft(tap.fill); if (!tap.submit) { onFillOnly(tap.fill); return; }",
+		);
+		const props = screen.slice(screen.indexOf("<SlashSheet"));
+		const pick = props.slice(0, props.indexOf("/>"));
+		expect(pick).toContain("composer.slash(command, slashPicker.close)");
+	});
+
+	it("keeps the Sheet mounted through close and gives it the composer focus fallback", () => {
+		const composer = read("./components/composer.tsx");
+		const sheet = read("./components/slash-sheet.tsx");
+		expect(composer).toContain("{slashSheet}");
+		expect(sheet).toContain("<Sheet visible={visible} onClose={onClose}");
+		expect(sheet).toContain(
+			"returnFocusTestID={returnFocus ? CONTROL.composerInput : undefined}",
+		);
+	});
 });

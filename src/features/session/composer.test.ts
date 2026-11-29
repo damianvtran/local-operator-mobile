@@ -478,6 +478,9 @@ describe("the cached-frame gate is wired end to end (PR #246 R1)", () => {
 			"if (cached || awaitingVisit || canActOnVisit?.(streaming) === false) return; void runSend",
 		);
 		expect(code).toContain("held === null || endpoints === null || cached");
-		expect(code).toContain("!tap.submit || endpoints === null || cached");
+		/* Fill-only picks return before the immediate send's cached/visit gate. */
+		expect(code).toContain(
+			"onFillOnly(tap.fill); return; } if ( endpoints === null || cached || awaitingVisit || canActOnVisit?.(false) === false ) return;",
+		);
 	});
 });
