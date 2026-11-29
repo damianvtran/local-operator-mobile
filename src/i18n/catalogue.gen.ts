@@ -692,6 +692,7 @@ export type CatalogueKey =
 	| "mobile.home.start.conflict"
 	| "mobile.home.start.indeterminate"
 	| "mobile.home.start.message_saved"
+	| "mobile.home.start.paused_settings"
 	| "mobile.home.start.receipts_unavailable"
 	| "mobile.home.start.resume_failed"
 	| "mobile.home.start.unconfirmed_keyed"
@@ -2158,6 +2159,7 @@ export type NoParamKey =
 	| "mobile.home.start.conflict"
 	| "mobile.home.start.indeterminate"
 	| "mobile.home.start.message_saved"
+	| "mobile.home.start.paused_settings"
 	| "mobile.home.start.receipts_unavailable"
 	| "mobile.home.start.resume_failed"
 	| "mobile.home.start.unconfirmed_keyed"
@@ -3586,6 +3588,7 @@ export type MessageParams = {
 	"mobile.home.start.conflict": NoParams;
 	"mobile.home.start.indeterminate": NoParams;
 	"mobile.home.start.message_saved": NoParams;
+	"mobile.home.start.paused_settings": NoParams;
 	"mobile.home.start.receipts_unavailable": NoParams;
 	"mobile.home.start.resume_failed": NoParams;
 	"mobile.home.start.unconfirmed_keyed": NoParams;
@@ -5198,6 +5201,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.home.start.conflict": "This start doesn't match the request your computer saved. Check your conversations before starting another.",
 	"mobile.home.start.indeterminate": "Your computer found this conversation but couldn't confirm it's ready. Resume it to send your saved message.",
 	"mobile.home.start.message_saved": "saved — not sent yet",
+	"mobile.home.start.paused_settings": "This draft keeps the settings from your last attempt. To change them, open New chat for an empty draft.",
 	"mobile.home.start.receipts_unavailable": "Your computer couldn't check the saved start request. Retry to try the same request again.",
 	"mobile.home.start.resume_failed": "Couldn't resume this conversation. Your message is still saved here.",
 	"mobile.home.start.unconfirmed_keyed": "Couldn't confirm the conversation started. Retry to check the same request without starting another.",
@@ -6795,6 +6799,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.home.start.conflict": { role: "status", note: "Shown when this start's saved key belongs to a different request. Ask the reader to check the conversation list; retrying this key or starting again here is unsafe. No codes." },
 	"mobile.home.start.indeterminate": { role: "status", note: "The computer named the conversation but could not confirm it is ready. The adjacent Resume opens that exact conversation, not a new one; no prompt has been sent." },
 	"mobile.home.start.message_saved": { role: "status", note: "Short, lower-case caption below a saved first-message bubble. The prompt hasn't gone to the computer; use the Retry, Resume or Open conversations action in the notice to recover." },
+	"mobile.home.start.paused_settings": { role: "status", note: "Shown above the draft after the queued messages are restored or discarded. No message is sending. The earlier request may already have started a chat, so its folder, model and agent stay fixed. New chat names the existing navigation action (mobile.chrome.new_chat)." },
 	"mobile.home.start.receipts_unavailable": { role: "status", note: "Shown when this computer cannot check or record a start receipt right now. An earlier attempt might already have created the conversation, but no prompt was sent. Retry reuses its original key." },
 	"mobile.home.start.resume_failed": { role: "status", note: "Resume did not verify the exact saved conversation as live. No prompt was sent and the same Resume button can retry without creating a different conversation." },
 	"mobile.home.start.unconfirmed_keyed": { role: "status", note: "Shown after automatic retries ran out or stopped without a confirmed start. The prompt hasn't been sent. Retry (the adjacent button) reuses the same request, never a fresh start." },
@@ -8406,6 +8411,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.start.conflict": "Este inicio no coincide con la solicitud guardada en tu ordenador. Revisa tus conversaciones antes de iniciar otra.",
 		"mobile.home.start.indeterminate": "Tu ordenador encontró esta conversación, pero no pudo confirmar que esté lista. Reanúdala para enviar tu mensaje guardado.",
 		"mobile.home.start.message_saved": "guardado — aún no enviado",
+		"mobile.home.start.paused_settings": "Este borrador conserva los ajustes del último intento. Para cambiarlos, abre Nuevo chat para empezar con un borrador vacío.",
 		"mobile.home.start.receipts_unavailable": "Tu ordenador no pudo comprobar la solicitud guardada. Vuelve a intentar la misma solicitud.",
 		"mobile.home.start.resume_failed": "No se pudo reanudar esta conversación. Tu mensaje sigue guardado aquí.",
 		"mobile.home.start.unconfirmed_keyed": "No se pudo confirmar el inicio de la conversación. Vuelve a intentar la misma solicitud sin iniciar otra conversación.",
@@ -10001,6 +10007,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.start.conflict": "Ce démarrage ne correspond pas à la demande enregistrée sur votre ordinateur. Vérifiez vos conversations avant d’en démarrer une autre.",
 		"mobile.home.start.indeterminate": "Votre ordinateur a trouvé cette conversation sans pouvoir confirmer qu’elle est prête. Reprenez-la pour envoyer le message enregistré.",
 		"mobile.home.start.message_saved": "enregistré — pas encore envoyé",
+		"mobile.home.start.paused_settings": "Ce brouillon conserve les réglages de votre dernière tentative. Pour les changer, ouvrez Nouveau chat pour partir d’un brouillon vide.",
 		"mobile.home.start.receipts_unavailable": "Votre ordinateur n’a pas pu vérifier la demande de démarrage enregistrée. Réessayez la même demande.",
 		"mobile.home.start.resume_failed": "Impossible de reprendre cette conversation. Votre message est toujours enregistré ici.",
 		"mobile.home.start.unconfirmed_keyed": "Impossible de confirmer que la conversation a démarré. Réessayez la même demande sans démarrer une autre conversation.",
@@ -11596,6 +11603,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.start.conflict": "यह शुरुआत आपके कंप्यूटर पर सहेजे गए अनुरोध से मेल नहीं खाती। नई बातचीत शुरू करने से पहले अपनी बातचीत की सूची देखें।",
 		"mobile.home.start.indeterminate": "आपके कंप्यूटर को यह बातचीत मिली, लेकिन यह तैयार है या नहीं, इसकी पुष्टि नहीं हुई। सहेजा गया संदेश भेजने के लिए बातचीत फिर से खोलें।",
 		"mobile.home.start.message_saved": "सहेजा गया — अभी भेजा नहीं गया",
+		"mobile.home.start.paused_settings": "इस ड्राफ़्ट में पिछली कोशिश की सेटिंग बनी हुई हैं। इन्हें बदलने के लिए नई चैट खोलें, जहाँ ड्राफ़्ट खाली होगा।",
 		"mobile.home.start.receipts_unavailable": "आपका कंप्यूटर सहेजे गए अनुरोध की जाँच नहीं कर सका। उसी अनुरोध को फिर से आज़माएँ।",
 		"mobile.home.start.resume_failed": "यह बातचीत फिर से नहीं खोली जा सकी। आपका संदेश यहीं सहेजा हुआ है।",
 		"mobile.home.start.unconfirmed_keyed": "बातचीत शुरू होने की पुष्टि नहीं हुई। दूसरी बातचीत शुरू किए बिना उसी अनुरोध को फिर से आज़माएँ।",
@@ -13191,6 +13199,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.start.conflict": "Этот запрос не совпадает с сохранённым на вашем компьютере. Прежде чем начинать новый разговор, проверьте список разговоров.",
 		"mobile.home.start.indeterminate": "Ваш компьютер нашёл этот разговор, но не подтвердил, что он готов. Возобновите его, чтобы отправить сохранённое сообщение.",
 		"mobile.home.start.message_saved": "сохранено — ещё не отправлено",
+		"mobile.home.start.paused_settings": "В этом черновике сохранены настройки последней попытки. Чтобы изменить их, откройте «Новый чат» — там будет пустой черновик.",
 		"mobile.home.start.receipts_unavailable": "Ваш компьютер не смог проверить сохранённый запрос. Повторите тот же запрос.",
 		"mobile.home.start.resume_failed": "Не удалось возобновить разговор. Ваше сообщение всё ещё сохранено здесь.",
 		"mobile.home.start.unconfirmed_keyed": "Не удалось подтвердить, что разговор начался. Повторите тот же запрос, не начиная новый разговор.",
@@ -14786,6 +14795,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.start.conflict": "یہ درخواست آپ کے کمپیوٹر پر محفوظ درخواست سے میل نہیں کھاتی۔ نئی گفتگو شروع کرنے سے پہلے اپنی گفتگوؤں کی فہرست دیکھیں۔",
 		"mobile.home.start.indeterminate": "آپ کے کمپیوٹر کو یہ گفتگو مل گئی، لیکن یہ تصدیق نہیں ہوئی کہ یہ تیار ہے۔ محفوظ پیغام بھیجنے کے لیے گفتگو دوبارہ کھولیں۔",
 		"mobile.home.start.message_saved": "محفوظ ہے — ابھی بھیجا نہیں گیا",
+		"mobile.home.start.paused_settings": "اس مسودے میں پچھلی کوشش کی ترتیبات برقرار ہیں۔ انہیں تبدیل کرنے کے لیے نئی چیٹ کھولیں، جہاں مسودہ خالی ہوگا۔",
 		"mobile.home.start.receipts_unavailable": "آپ کا کمپیوٹر محفوظ درخواست کی جانچ نہیں کر سکا۔ اسی درخواست کے لیے دوبارہ کوشش کریں۔",
 		"mobile.home.start.resume_failed": "یہ گفتگو دوبارہ نہیں کھل سکی۔ آپ کا پیغام اب بھی یہیں محفوظ ہے۔",
 		"mobile.home.start.unconfirmed_keyed": "تصدیق نہیں ہوئی کہ گفتگو شروع ہو گئی ہے۔ نئی گفتگو شروع کیے بغیر اسی درخواست کے لیے دوبارہ کوشش کریں۔",
@@ -16381,6 +16391,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.start.conflict": "Lần bắt đầu này không khớp với yêu cầu đã lưu trên máy tính. Hãy kiểm tra danh sách trò chuyện trước khi bắt đầu cuộc khác.",
 		"mobile.home.start.indeterminate": "Máy tính đã tìm thấy cuộc trò chuyện này nhưng chưa xác nhận nó đã sẵn sàng. Hãy tiếp tục cuộc trò chuyện để gửi tin nhắn đã lưu.",
 		"mobile.home.start.message_saved": "đã lưu — chưa gửi",
+		"mobile.home.start.paused_settings": "Bản nháp này giữ nguyên cài đặt từ lần thử trước. Để thay đổi, hãy mở Cuộc trò chuyện mới để bắt đầu với bản nháp trống.",
 		"mobile.home.start.receipts_unavailable": "Máy tính chưa kiểm tra được yêu cầu đã lưu. Hãy thử lại với cùng yêu cầu.",
 		"mobile.home.start.resume_failed": "Không thể tiếp tục cuộc trò chuyện này. Tin nhắn của bạn vẫn được lưu tại đây.",
 		"mobile.home.start.unconfirmed_keyed": "Chưa xác nhận được cuộc trò chuyện đã bắt đầu. Hãy thử lại với cùng yêu cầu thay vì bắt đầu cuộc khác.",
@@ -17976,6 +17987,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.start.conflict": "这次请求与电脑保存的请求不符。请先查看对话列表，再开始其他对话。",
 		"mobile.home.start.indeterminate": "电脑找到了这段对话，但无法确认它已就绪。请继续这段对话，以发送已保存的消息。",
 		"mobile.home.start.message_saved": "已保存，尚未发送",
+		"mobile.home.start.paused_settings": "此草稿保留了上次尝试时的设置。要更改设置，请打开新聊天，从空白草稿开始。",
 		"mobile.home.start.receipts_unavailable": "电脑无法检查已保存的请求。请重试同一请求。",
 		"mobile.home.start.resume_failed": "无法继续这段对话。你的消息仍保存在这里。",
 		"mobile.home.start.unconfirmed_keyed": "无法确认对话已开始。请重试同一请求，无需另开对话。",

@@ -73,7 +73,10 @@ import { StartupPending } from "@/features/home/startup-pending";
 import { useHomeDrawer } from "@/features/home/use-home-drawer";
 import { useStartTarget } from "@/features/home/use-start-target";
 import { workListSlot } from "@/features/home/work-list";
-import { startRecoveryAction } from "@/features/new-session/startup-coordinator";
+import {
+	hasStartingWork,
+	startRecoveryAction,
+} from "@/features/new-session/startup-coordinator";
 import { startupEchoes } from "@/features/new-session/startup-echoes";
 import {
 	StartupPreview,
@@ -410,7 +413,7 @@ export default function Home({
 	const images = startup.snapshot.draft.images;
 	const setDraft = startup.setText;
 	const setImages = startup.setImages;
-	const starting = startup.snapshot.phase === "starting";
+	const starting = hasStartingWork(startup.snapshot);
 	/* D-S18: the NEXT draft starts at the default — reset when the home leaves
 	 *  an adopted conversation for a fresh draft, by whichever path. Not on
 	 *  adoption itself: the conversation still on screen is bound to the target,

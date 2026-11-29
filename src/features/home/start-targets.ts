@@ -345,6 +345,10 @@ const START_TARGET_CODES = new Set([
 	"start_target_unsaved",
 ]);
 
+/** A reserved SID is not a child: the relay failed to persist its binding. */
+export const isUnsavedStartTarget = (error: RelayError): boolean =>
+	error.status === 503 && error.code === "start_target_unsaved";
+
 const refusalSentence = (code: string, name: string): string => {
 	switch (code) {
 		case "unknown_start_target":
@@ -379,11 +383,13 @@ export const startTargetRefusal = (
 	if (!isRelayError(failure)) return null;
 	const code = failure.code;
 	if (code === undefined || !START_TARGET_CODES.has(code)) return null;
-	// A keyed post-claim refusal names an allocated identity. Do not convert
-	// it to a pre-admission refusal or discard the server's session id here.
+	// The keyed relay reserves a SID before saving the binding. Only this
+	// typed 503 proves that step failed BEFORE spawn; other SID-bearing replies
+	// can describe an existing owner. Keep the SID for the coordinator's gate.
 	if (
 		selection.create_request_id !== undefined &&
-		failure.sessionId !== undefined
+		failure.sessionId !== undefined &&
+		!isUnsavedStartTarget(failure)
 	)
 		return null;
 	/* The name the reader picked, not the wire slug (PR #358 U4/D3): the pill
@@ -393,6 +399,7 @@ export const startTargetRefusal = (
 	return new RelayError("rejected", sentence, {
 		status: failure.status,
 		code,
+		sessionId: failure.sessionId,
 		detail: sentence,
 		envelope: "clear",
 		retry: "never",
@@ -483,38 +490,46 @@ export const noteStartTargetSupport = (
  * reads, NOT by the UI's retained capabilities. A live frame with no flag is
  * a legacy answer; no live reading is unknown, even during reconnect.
  */
-const durableStarts = new WeakMap<
-	object,
-	{ licence: boolean | null; live: boolean }
->();
+type ListAuthority = { licence: boolean | null };
+const durableStarts = new WeakMap<object, ListAuthority>();
 
-/** Record the raw live frame (`{}` means absence); `null` withdraws the proof. */
+export type DurableStartProof = Readonly<{
+	keyed: boolean;
+	isCurrent(): boolean;
+}>;
+
+/** Only the list subscription's accepted frame may publish reusable proof.
+ * Withdrawals replace its identity even before the first frame. An identical
+ * repaint on the same subscription does not invalidate an in-progress write. */
 export const noteDurableStart = (
 	client: object,
 	capabilities: Capabilities | null,
 ): void => {
-	durableStarts.set(client, {
-		licence:
-			capabilities === null
-				? null
-				: capabilities.session_start?.durable_idempotency === true,
-		live: capabilities !== null,
-	});
+	const licence =
+		capabilities === null
+			? null
+			: capabilities.session_start?.durable_idempotency === true;
+	if (licence === null || durableStarts.get(client)?.licence !== licence)
+		durableStarts.set(client, { licence });
 };
 
-/** The final gate before the wire: a newer live frame can withdraw a licence
- *  while the coordinator is committing the key/body. No second GET is needed. */
-export const knownDurableStart = (client: object) =>
-	durableStarts.get(client)?.licence ?? null;
+const startProof = (
+	client: object,
+	authority: ListAuthority | undefined,
+	keyed: boolean,
+): DurableStartProof => ({
+	keyed,
+	isCurrent: () => durableStarts.get(client) === authority,
+});
 
 /** Existing per-read bound, not a start deadline. If it fires we back off and
  *  read again; a missing answer never authorizes an unsafe legacy start. */
 export const DURABLE_START_PROBE_MS = 4_000;
 
 /**
- * Does this relay license `create_request_id`? The live register answers the
- * normal warm path. A replay without a live list stream re-reads rather than
- * assuming that an earlier REST answer survived a relay downgrade.
+ * Does this relay license `create_request_id`? The current live stream answers
+ * the warm path. A REST result lives only in this attempt's proof, never in
+ * the register: the same route can restart on an earlier relay at any time.
  */
 export const durableStartLicence = async (
 	client: {
@@ -523,27 +538,31 @@ export const durableStartLicence = async (
 		}>;
 	},
 	probeMs: number = DURABLE_START_PROBE_MS,
-	recheck = false,
-): Promise<boolean | null> => {
-	const known = durableStarts.get(client);
-	if (known && known.licence !== null && (known.live || !recheck))
-		return known.licence;
-	// A probe racing a stream update/withdrawal cannot re-authorize an older
-	// answer. The register token changes on either event, including withdrawal.
-	const reading = { licence: null, live: false };
-	durableStarts.set(client, reading);
+): Promise<DurableStartProof | null> => {
+	const authority = durableStarts.get(client);
+	const liveProof = () => {
+		const live = durableStarts.get(client);
+		return live?.licence == null
+			? null
+			: startProof(client, live, live.licence);
+	};
+	if (authority?.licence != null)
+		return startProof(client, authority, authority.licence);
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), probeMs);
 	try {
 		const frame = await client.sessions({ signal: controller.signal });
-		if (durableStarts.get(client) !== reading) return knownDurableStart(client);
-		const licence =
-			frame.capabilities?.session_start?.durable_idempotency === true;
-		durableStarts.set(client, { licence, live: false });
-		return licence;
+		// A stream change can supersede this read, but a withdrawal never makes
+		// an older REST response current again. The same token fences dispatch.
+		if (durableStarts.get(client) !== authority) return liveProof();
+		return startProof(
+			client,
+			authority,
+			frame.capabilities?.session_start?.durable_idempotency === true,
+		);
 	} catch (error) {
 		if (isRelayError(error) && error.envelope === "clear-all") throw error;
-		return knownDurableStart(client);
+		return liveProof();
 	} finally {
 		clearTimeout(timer);
 	}
@@ -557,9 +576,16 @@ export const durableStartLicence = async (
  * target goes out exactly as before.
  */
 export const gatedStart = async <T>(
-	client: { startSession(request: StartSessionRequest): Promise<T> },
+	client: {
+		startSession(
+			request: StartSessionRequest,
+			beforeFetch?: () => void,
+		): Promise<T>;
+	},
 	selection: StartSessionRequest,
+	beforeFetch?: () => void,
 ): Promise<T> => {
+	beforeFetch?.();
 	const target = targetFromSelection(selection);
 	const label =
 		target === null
@@ -571,7 +597,9 @@ export const gatedStart = async <T>(
 			throw unlicensedRefusal(label, support);
 	}
 	try {
-		return await client.startSession(selection);
+		return await (beforeFetch
+			? client.startSession(selection, beforeFetch)
+			: client.startSession(selection));
 	} catch (failure) {
 		throw startTargetRefusal(failure, selection, label) ?? failure;
 	}

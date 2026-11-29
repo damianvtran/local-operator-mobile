@@ -258,6 +258,47 @@ describe("1 — no 'Conversation started' banner", () => {
 });
 
 describe("start recovery rendered beside the saved message", () => {
+	it.each(["starting", "unconfirmed", "recover"] as const)(
+		"an empty %s hold explains the fixed settings and shows no active controls",
+		(phase) => {
+			const snapshot: StartupSnapshot = {
+				version: 1,
+				scope: "synthetic",
+				sessionId: null,
+				phase,
+				createRequestId: "00000000-0000-4000-8000-000000000001",
+				draft: { text: "", images: [] },
+				selection: { cwd: "/synthetic" },
+				queue: [],
+				delivered: [],
+				loaded: true,
+				retrying: false,
+				error: null,
+			};
+			const markup = renderToStaticMarkup(
+				<StartupPending
+					snapshot={snapshot}
+					onRetry={vi.fn()}
+					onResume={vi.fn()}
+					onOpenConversations={vi.fn()}
+					onViewQueue={vi.fn()}
+				/>,
+			);
+			expect(markup).toContain(t("mobile.home.start.paused_settings"));
+			expect(markup).not.toContain(t("mobile.home.starting"));
+			expect(presses.size).toBe(0);
+			// Use the same no-work decision for the splash, work list and Send.
+			const home = readFileSync(
+				new URL("../home/home.tsx", import.meta.url),
+				"utf8",
+			);
+			expect(home).toContain(
+				"const starting = hasStartingWork(startup.snapshot)",
+			);
+			expect(home).toContain('starting ? "Queue message" : "Send message"');
+		},
+	);
+
 	it.each([
 		[
 			"unconfirmed",

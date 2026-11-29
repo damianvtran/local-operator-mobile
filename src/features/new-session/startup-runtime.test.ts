@@ -361,9 +361,14 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 		expect(sent).toStrictEqual([{ cwd: "/home/fixture", team: "lopdev" }]);
 	});
 
-	it.each([true, false])(
-		"does not dispatch a stale capability decision after saving (keyed=%s)",
-		async (keyed) => {
+	it.each([
+		["keyed stream", true, true, false],
+		["legacy stream", false, true, false],
+		["probe withdrawal", true, false, true],
+		["same capability, new generation", true, true, true],
+	] as const)(
+		"does not dispatch a stale capability decision after saving (%s)",
+		async (_label, keyed, live, withdraw) => {
 			const caps = {
 				session_start: {
 					version: 1,
@@ -380,13 +385,14 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 				})),
 			};
 			const relay = actual as unknown as RelayEndpoints;
-			noteDurableStart(relay, keyed ? caps : {});
+			if (live) noteDurableStart(relay, keyed ? caps : {});
 			const startup = await openStartup(auth(), relay);
 			await startup.configure({ cwd: "/home/fixture" });
 			startup.edit("saved prompt", []);
 			beforeRecordSave = (record) => {
-				if (record.phase === "starting")
-					noteDurableStart(relay, keyed ? {} : caps);
+				if (record.phase !== "starting") return;
+				if (withdraw) noteDurableStart(relay, null);
+				noteDurableStart(relay, withdraw || !keyed ? caps : {});
 			};
 			try {
 				await startup.enqueue();
@@ -396,7 +402,7 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 					startHold: "capability",
 				});
 				expect(actual.startSession).not.toHaveBeenCalled();
-				expect(actual.sessions).not.toHaveBeenCalled();
+				expect(actual.sessions).toHaveBeenCalledTimes(live ? 0 : 1);
 			} finally {
 				beforeRecordSave = null;
 			}
@@ -405,6 +411,7 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 			await startup.settled();
 			expect(actual.startSession).toHaveBeenCalledExactlyOnceWith(
 				expect.objectContaining({ create_request_id: expect.any(String) }),
+				expect.any(Function),
 			);
 			expect(startup.snapshot()).toMatchObject({
 				phase: "ready",

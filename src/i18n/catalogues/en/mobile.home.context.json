@@ -211,6 +211,10 @@
 		"role": "status",
 		"note": "Short, lower-case caption below a saved first-message bubble. The prompt hasn't gone to the computer; use the Retry, Resume or Open conversations action in the notice to recover."
 	},
+	"mobile.home.start.paused_settings": {
+		"role": "status",
+		"note": "Shown above the draft after the queued messages are restored or discarded. No message is sending. The earlier request may already have started a chat, so its folder, model and agent stay fixed. New chat names the existing navigation action (mobile.chrome.new_chat)."
+	},
 	"mobile.home.start.receipts_unavailable": {
 		"role": "status",
 		"note": "Shown when this computer cannot check or record a start receipt right now. An earlier attempt might already have created the conversation, but no prompt was sent. Retry reuses its original key."

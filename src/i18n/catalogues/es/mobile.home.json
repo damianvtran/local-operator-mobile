@@ -52,6 +52,7 @@
 	"mobile.home.start.conflict": "Este inicio no coincide con la solicitud guardada en tu ordenador. Revisa tus conversaciones antes de iniciar otra.",
 	"mobile.home.start.indeterminate": "Tu ordenador encontró esta conversación, pero no pudo confirmar que esté lista. Reanúdala para enviar tu mensaje guardado.",
 	"mobile.home.start.message_saved": "guardado — aún no enviado",
+	"mobile.home.start.paused_settings": "Este borrador conserva los ajustes del último intento. Para cambiarlos, abre Nuevo chat para empezar con un borrador vacío.",
 	"mobile.home.start.receipts_unavailable": "Tu ordenador no pudo comprobar la solicitud guardada. Vuelve a intentar la misma solicitud.",
 	"mobile.home.start.resume_failed": "No se pudo reanudar esta conversación. Tu mensaje sigue guardado aquí.",
 	"mobile.home.start.unconfirmed_keyed": "No se pudo confirmar el inicio de la conversación. Vuelve a intentar la misma solicitud sin iniciar otra conversación.",

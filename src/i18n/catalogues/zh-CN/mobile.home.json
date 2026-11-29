@@ -52,6 +52,7 @@
 	"mobile.home.start.conflict": "这次请求与电脑保存的请求不符。请先查看对话列表，再开始其他对话。",
 	"mobile.home.start.indeterminate": "电脑找到了这段对话，但无法确认它已就绪。请继续这段对话，以发送已保存的消息。",
 	"mobile.home.start.message_saved": "已保存，尚未发送",
+	"mobile.home.start.paused_settings": "此草稿保留了上次尝试时的设置。要更改设置，请打开新聊天，从空白草稿开始。",
 	"mobile.home.start.receipts_unavailable": "电脑无法检查已保存的请求。请重试同一请求。",
 	"mobile.home.start.resume_failed": "无法继续这段对话。你的消息仍保存在这里。",
 	"mobile.home.start.unconfirmed_keyed": "无法确认对话已开始。请重试同一请求，无需另开对话。",

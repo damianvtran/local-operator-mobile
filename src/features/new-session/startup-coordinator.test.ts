@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { DispatchClosedError } from "@/relay/command-lifecycle";
 import { RelayError } from "@/relay/errors";
-import { StartupCoordinator, type StartupRecord } from "./startup-coordinator";
+import {
+	hasStartingWork,
+	StartupCoordinator,
+	type StartupDeps,
+	type StartupRecord,
+} from "./startup-coordinator";
 
 const deferred = <T>() => {
 	let resolve!: (value: T) => void;
@@ -72,18 +77,23 @@ const setup = (
 		}),
 	);
 	const waitForLiveSession = vi.fn(
-		async (_sessionId: string, _signal: AbortSignal) => false,
+		async (_sessionId: string, _pid: number, _signal: AbortSignal) => false,
 	);
 	/* Backoff waits are recorded, never slept: the policy is asserted by value and
 	 * the suite stays free of wall-clock time. */
 	const delays: number[] = [];
-	const deps = {
+	const deps: StartupDeps = {
 		resumeSession,
 		waitForLiveSession,
 		store,
 		checkpointDraft: checkpoint,
-		start,
-		keyedStart: options.licence ?? (async () => options.keyed === true),
+		start: (selection) => start(selection),
+		keyedStart: async () => {
+			const keyed = options.licence
+				? await options.licence()
+				: options.keyed === true;
+			return keyed === null ? null : { keyed, isCurrent: () => true };
+		},
 		sleep: async (ms: number, signal: AbortSignal) => {
 			delays.push(ms);
 			await options.sleep?.(ms, signal);
@@ -1171,6 +1181,67 @@ describe("keyed start (durable idempotency)", () => {
 		},
 	);
 
+	it.each(["restore", "discard"] as const)(
+		"guards the Resume POST but lets %s cancel a passive early-ACK witness",
+		async (action) => {
+			const x = setup(null, { keyed: true });
+			x.setStart(async () => {
+				throw refusal(409, "create_indeterminate", "original");
+			});
+			await send(x);
+			await x.coordinator.settled();
+			const mutate = () =>
+				action === "restore"
+					? x.coordinator.restoreQueueToDraft()
+					: x.coordinator.discardQueue();
+			const post = deferred<void>();
+			const ack = deferred<{
+				session_id: string;
+				pid: number;
+				starting: boolean;
+			}>();
+			const watching = deferred<AbortSignal>();
+			x.resumeSession.mockImplementation(() => {
+				post.resolve();
+				return ack.promise;
+			});
+			x.waitForLiveSession.mockImplementation(
+				(_sid, _pid, signal) =>
+					new Promise((resolve) => {
+						// Model a sufficient witness racing cancellation. A success
+						// callback after abort cannot adopt, save or drain anything.
+						signal.addEventListener("abort", () => resolve(true), {
+							once: true,
+						});
+						watching.resolve(signal);
+					}),
+			);
+			const recovering = x.coordinator.resumeHeld();
+			try {
+				await post.promise;
+				expect(await mutate()).toBe(false);
+				expect(x.disk()?.queue).toHaveLength(1);
+				ack.resolve({ session_id: "original", pid: 17, starting: true });
+				const signal = await watching.promise;
+				expect(await mutate()).toBe(true);
+				expect(signal.aborted).toBe(true);
+				expect(x.disk()).toMatchObject({
+					phase: "recover",
+					sessionId: null,
+					recoverySessionId: "original",
+					queue: [],
+					draft: { text: action === "restore" ? "hello" : "", images: [] },
+				});
+				expect(x.coordinator.snapshot().recovering).toBe(false);
+				expect(x.send).not.toHaveBeenCalled();
+				expect(x.start).toHaveBeenCalledTimes(1);
+			} finally {
+				x.coordinator.pause();
+				await recovering;
+			}
+		},
+	);
+
 	it("a corrected selection is a NEW intent and gets a new key (the old key's body is frozen)", async () => {
 		const x = setup(null, { keyed: true });
 		x.setStart(async () => {
@@ -1354,8 +1425,137 @@ describe("keyed start (durable idempotency)", () => {
 			expect(x.coordinator.snapshot().draft.text).toBe(
 				action === "restore" ? "hello" : "",
 			);
+			if (action !== "foreground") {
+				const reopened = setup(x.disk(), { keyed: true });
+				reopened.setStart(async () => ({ session_id: "s-restored" }));
+				await reopened.coordinator.ready;
+				reopened.coordinator.resume();
+				await reopened.coordinator.settled();
+				expect(hasStartingWork(reopened.coordinator.snapshot())).toBe(false);
+				expect(reopened.start).not.toHaveBeenCalled();
+				await reopened.coordinator.configure({ cwd: "/other" }, true);
+				const text = action === "restore" ? "hello" : "again";
+				if (action === "discard") reopened.coordinator.edit(text, []);
+				await reopened.coordinator.enqueue();
+				await reopened.coordinator.settled();
+				expect(reopened.selections).toEqual(x.selections);
+				expect(reopened.admissions.map((item) => item.text)).toEqual([text]);
+				expect(reopened.disk()?.queue).toEqual([]);
+			}
 		},
 	);
+
+	it.each(["retry", "resume"] as const)(
+		"an empty %s hold uses the original binding on explicit Send",
+		async (action) => {
+			const x = setup(null, { keyed: true });
+			x.setStart(async (call) => {
+				if (call === 1)
+					throw action === "retry"
+						? refusal(503, "create_receipts_unavailable")
+						: refusal(409, "create_indeterminate", "original");
+				return { session_id: "original" };
+			});
+			await send(x);
+			await x.coordinator.settled();
+			const held = x.disk();
+			expect(await x.coordinator.restoreQueueToDraft()).toBe(true);
+			expect(x.start).toHaveBeenCalledTimes(1);
+			expect(x.resumeSession).not.toHaveBeenCalled();
+			await x.coordinator.enqueue(); // user explicitly re-sends the restored draft
+			await x.coordinator.settled();
+			if (action === "resume") {
+				expect(x.start).toHaveBeenCalledTimes(1);
+				expect(x.resumeSession).toHaveBeenCalledExactlyOnceWith("original");
+			} else {
+				expect(x.selections).toEqual([x.selections[0], x.selections[0]]);
+				expect(x.resumeSession).not.toHaveBeenCalled();
+			}
+			expect(x.admissions.map((item) => item.text)).toEqual(["hello"]);
+			expect(x.disk()).toMatchObject({
+				phase: "ready",
+				sessionId: "original",
+				queue: [],
+			});
+			expect(held?.createRequestId).toBeDefined();
+		},
+	);
+
+	it("commits Restore with the original text and image even when the editor changes during save", async () => {
+		const asleep = deferred<void>();
+		const x = setup(null, {
+			keyed: true,
+			sleep: (_delay, signal) =>
+				new Promise<void>((resolve) => {
+					signal.addEventListener("abort", () => resolve(), { once: true });
+					asleep.resolve();
+				}),
+		});
+		x.setStart(async () => {
+			throw lost();
+		});
+		const queued = { mime_type: "image/png" as const, data_b64: "YWJj" };
+		const newer = { mime_type: "image/png" as const, data_b64: "ZGVm" };
+		await x.coordinator.ready;
+		await x.coordinator.configure({ cwd: "/home/fixture" });
+		x.coordinator.edit("original", [queued]);
+		await x.coordinator.enqueue();
+		await asleep.promise;
+		const before = x.disk();
+		const entered = deferred<void>();
+		const release = deferred<void>();
+		const writingLatest = deferred<void>();
+		const releaseLatest = deferred<void>();
+		const write = x.store.save.getMockImplementation();
+		if (!write) throw new Error("missing fixture save");
+		x.store.save
+			.mockImplementationOnce(async (record) => {
+				entered.resolve();
+				await release.promise;
+				await write(record);
+			})
+			.mockImplementationOnce(async (record) => {
+				writingLatest.resolve();
+				await releaseLatest.promise;
+				await write(record);
+			});
+		const restoring = x.coordinator.restoreQueueToDraft();
+		await entered.promise;
+		try {
+			x.coordinator.edit("new typing", [newer]);
+			expect(x.disk()).toEqual(before);
+			expect(x.coordinator.snapshot().queue).toHaveLength(1);
+			release.resolve();
+			// An early true would leave the next edit free to erase the transfer.
+			expect(
+				await Promise.race([
+					writingLatest.promise.then(() => "saving"),
+					restoring.then(() => "returned"),
+				]),
+			).toBe("saving");
+			x.coordinator.edit("latest typing", [newer]);
+		} finally {
+			release.resolve();
+			releaseLatest.resolve();
+		}
+		expect(await restoring).toBe(true);
+		const draft = {
+			text: "latest typing\n\noriginal",
+			images: [newer, queued],
+		};
+		expect(x.disk()).toMatchObject({
+			queue: [],
+			draft,
+			createRequestId: before?.createRequestId,
+		});
+		await x.coordinator.flush();
+		expect(x.coordinator.snapshot()).toMatchObject({ queue: [], draft });
+		const reopened = setup(x.disk());
+		await reopened.coordinator.ready;
+		expect(reopened.coordinator.snapshot()).toMatchObject({ queue: [], draft });
+		expect(x.start).toHaveBeenCalledTimes(1);
+		expect(x.send).not.toHaveBeenCalled();
+	});
 
 	it("does not start a second flight or retry after a pause (app backgrounded)", async () => {
 		const x = setup(null, { keyed: true });

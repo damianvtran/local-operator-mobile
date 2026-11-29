@@ -52,6 +52,7 @@
 	"mobile.home.start.conflict": "Ce démarrage ne correspond pas à la demande enregistrée sur votre ordinateur. Vérifiez vos conversations avant d’en démarrer une autre.",
 	"mobile.home.start.indeterminate": "Votre ordinateur a trouvé cette conversation sans pouvoir confirmer qu’elle est prête. Reprenez-la pour envoyer le message enregistré.",
 	"mobile.home.start.message_saved": "enregistré — pas encore envoyé",
+	"mobile.home.start.paused_settings": "Ce brouillon conserve les réglages de votre dernière tentative. Pour les changer, ouvrez Nouveau chat pour partir d’un brouillon vide.",
 	"mobile.home.start.receipts_unavailable": "Votre ordinateur n’a pas pu vérifier la demande de démarrage enregistrée. Réessayez la même demande.",
 	"mobile.home.start.resume_failed": "Impossible de reprendre cette conversation. Votre message est toujours enregistré ici.",
 	"mobile.home.start.unconfirmed_keyed": "Impossible de confirmer que la conversation a démarré. Réessayez la même demande sans démarrer une autre conversation.",

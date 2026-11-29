@@ -3,12 +3,13 @@ import type { RelayEndpoints, RelayStream } from "@/relay/endpoints";
 
 /** An early `/resume` ACK lets the phone open the exact projection stream.
  * A disk seed can carry a registered pid before its dial has answered; only
- * the live projection's fresh heartbeat can release the queued prompt. Use
+ * a fresh heartbeat from the acknowledged child can release the prompt. Use
  * the stream's own retry/rotation and the outbox's overall window, not another
  * spawn or a new deadline shorter than the relay's resume boot. */
 export async function waitForLiveSession(
 	client: Pick<RelayEndpoints, "sessionStream">,
 	sessionId: string,
+	pid: number,
 	signal: AbortSignal,
 ): Promise<boolean> {
 	if (signal.aborted) return false;
@@ -27,16 +28,17 @@ export async function waitForLiveSession(
 				},
 				onFrame: (frame) => {
 					if (
+						signal.aborted ||
 						frame.kind !== "projection" ||
 						frame.data.session_id !== sessionId
 					)
 						return;
-					// An initial disk seed may show a death from BEFORE this reopen.
-					// It proves nothing about this accepted boot. After the seed, an
-					// ended repaint is the relay's failure signal (failed resume wake).
+					// An initial ended seed cannot distinguish a prior death from
+					// a boot failure broadcast before we subscribed. Keep it passive
+					// and cancellable; a later ended repaint can settle the wait.
 					if (frame.data.ended && seenSeed) resolve(false);
 					else if (
-						frame.data.pid > 0 &&
+						frame.data.pid === pid &&
 						frame.data.heartbeat_stale === false &&
 						!frame.data.ended &&
 						!frame.data.degraded

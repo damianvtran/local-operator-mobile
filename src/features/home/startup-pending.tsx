@@ -27,9 +27,17 @@ export function StartupPending({
 }) {
 	const action = startRecoveryAction(snapshot);
 	const queued = snapshot.queue.length > 0;
-	if (!queued && action !== "conversations") return null;
-	const line =
-		action === null
+	// Moving the last message out stops the work, not the old receipt's
+	// binding. Explain the locked selectors without offering an inert action.
+	const paused =
+		!queued &&
+		(snapshot.phase === "starting" ||
+			action === "resume" ||
+			(action === "retry" && snapshot.phase !== "refused"));
+	if (!queued && !paused && action !== "conversations") return null;
+	const line = paused
+		? t("mobile.home.start.paused_settings")
+		: action === null
 			? startupQueueState(snapshot.phase, snapshot.sessionId, {
 					retrying: snapshot.retrying,
 				})

@@ -1449,12 +1449,14 @@ export class RelayEndpoints {
 	 *  The send outbox's deadline exists for the same reason. */
 	async startSession(
 		request: StartSessionRequest,
+		beforeFetch?: () => void,
 	): Promise<Payload<"startSession">> {
 		return this.http.json("startSession", {
 			method: "POST",
 			path: "/api/sessions/start",
 			body: request,
 			timeoutMs: START_ATTEMPT_TIMEOUT_MS,
+			beforeFetch,
 		});
 	}
 

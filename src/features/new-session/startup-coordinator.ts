@@ -1,5 +1,9 @@
 import type { PromptImage } from "@/contracts";
 import {
+	type DurableStartProof,
+	isUnsavedStartTarget,
+} from "@/features/home/start-targets";
+import {
 	OUTBOX_POLICY,
 	outboxVerdict,
 	retryDelayMs,
@@ -81,16 +85,23 @@ export type StartupDeps = {
 	};
 	/** `selection` is the WIRE body: it carries `create_request_id` exactly when
 	 *  the coordinator holds a key for this intent. */
-	start(selection: StartSessionRequest): Promise<{ session_id: string }>;
-	/** `null` is no authenticated answer; ONLY `false` licenses the legacy path.
-	 *  A replay may reuse a live advertisement, not an earlier probe's snapshot. */
-	keyedStart?(recheck: boolean): Promise<boolean | null>;
+	start(
+		selection: StartSessionRequest,
+		proof?: DurableStartProof,
+	): Promise<{ session_id: string }>;
+	/** `null` is no authenticated answer; only a negative proof licenses legacy.
+	 * The attempt carries its proof through storage to the final dispatch gate. */
+	keyedStart?(): Promise<DurableStartProof | null>;
 	resumeSession?(sessionId: string): Promise<{
 		session_id: string;
 		pid: number;
 		starting?: boolean;
 	}>;
-	waitForLiveSession?(sessionId: string, signal: AbortSignal): Promise<boolean>;
+	waitForLiveSession?(
+		sessionId: string,
+		pid: number,
+		signal: AbortSignal,
+	): Promise<boolean>;
 	/** Passive backoff, injectable so tests never sleep. Must honor cancellation. */
 	sleep?(ms: number, signal: AbortSignal): Promise<void>;
 	random?(): number;
@@ -108,6 +119,22 @@ export type StartupDeps = {
 };
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+/** Only the durable queue has the authoritative bytes to move into the editor. */
+const queuedDraft = ({ draft, queue }: StartupRecord): StartupDraft => ({
+	text: [draft.text, ...queue.map((item) => item.text)]
+		.filter((text) => text !== "")
+		.join("\n\n"),
+	images: copy([
+		...draft.images,
+		...queue.flatMap((item) => item.images ?? []),
+	]),
+});
+
+/** `starting` on disk seals a potentially admitted request; with no work left
+ * to drain it must not also put Home in its active starting presentation. */
+export const hasStartingWork = (record: StartupRecord): boolean =>
+	record.phase === "starting" && record.queue.length > 0;
 
 /** What a failure means for work already committed to the outbox.
  *
@@ -383,6 +410,7 @@ export class StartupCoordinator {
 	private persist(
 		transform: (record: StartupRecord) => StartupRecord,
 		ownsWrite: () => boolean = () => true,
+		mergeDraft?: (record: StartupRecord) => StartupDraft,
 	): Promise<boolean> {
 		const { isCurrent: authorized } = this.deps;
 		let success = false;
@@ -390,26 +418,52 @@ export class StartupCoordinator {
 			await this.ready;
 			if (this.unreadable || this.revoked || !authorized() || !ownsWrite())
 				return;
-			const next = transform(copy({ ...this.record, draft: this.value.draft }));
+			const before = copy({ ...this.record, draft: this.value.draft });
+			let revision = this.draftRevision;
+			let next = transform(before);
+			if (mergeDraft) next.draft = mergeDraft(before);
+			let moved = false;
 			try {
-				await this.deps.store.save(next);
-				// A write that completed after a same-coordinator pause is still
-				// the truth on disk. Keep it as the next write's base, without
-				// publishing it or dispatching on behalf of the retired flight.
-				if (this.revoked || !authorized()) return;
-				this.record = next;
-				if (!ownsWrite()) return;
+				for (;;) {
+					await this.deps.store.save(next);
+					// An authorized write survives a same-coordinator pause, but
+					// cannot publish or dispatch on behalf of the retired flight.
+					if (this.revoked || !authorized()) return;
+					this.record = next;
+					moved = mergeDraft !== undefined;
+					if (!ownsWrite()) return;
+					if (!mergeDraft || revision === this.draftRevision) break;
+					// Until the move is published, typing owns only the visible
+					// editor. Reconcile it with the ORIGINAL queue in this same
+					// serialized write, never with a draft already merged on disk.
+					revision = this.draftRevision;
+					next = {
+						...next,
+						draft: mergeDraft({ ...before, draft: this.value.draft }),
+					};
+				}
+				if (mergeDraft) this.draftRevision++;
 				// Optional fields must also clear in the observer when they leave disk.
 				this.publish({
 					...next,
 					createRequestId: next.createRequestId,
 					startHold: next.startHold,
 					recoverySessionId: next.recoverySessionId,
-					draft: this.value.draft,
+					draft: mergeDraft ? next.draft : this.value.draft,
 				});
 				success = true;
 			} catch {
-				if (ownsWrite()) this.publish({ error: SAVE_FAILED });
+				if (this.revoked || !authorized() || !ownsWrite()) return;
+				if (moved && mergeDraft) {
+					// The first save transferred ownership, so subsequent editor
+					// writes must keep those bytes even if this reconciliation failed.
+					this.draftRevision++;
+					this.publish({
+						queue: this.record.queue,
+						draft: mergeDraft({ ...before, draft: this.value.draft }),
+						error: SAVE_FAILED,
+					});
+				} else this.publish({ error: SAVE_FAILED });
 			}
 		});
 		this.tail = operation;
@@ -468,7 +522,12 @@ export class StartupCoordinator {
 	}
 
 	async enqueue(onAccepted?: () => void) {
-		if (this.revoked || this.reservedRevision === this.draftRevision) return;
+		if (
+			this.revoked ||
+			this.queueSurgery ||
+			this.reservedRevision === this.draftRevision
+		)
+			return;
 		/* Do not stack new work behind a terminal legacy/conflict hold. Keep
 		 * the current draft editable and point at the actual recovery action. */
 		if (startRecoveryAction(this.record) === "conversations") {
@@ -476,6 +535,8 @@ export class StartupCoordinator {
 				this.publish({ error: UNCONFIRMED_SEND });
 			return;
 		}
+		const reopening =
+			this.record.queue.length === 0 ? startRecoveryAction(this.record) : null;
 		const draft = copy(this.value.draft);
 		if (draft.text.trim() === "" && draft.images.length === 0) return;
 		if (this.record.queue.length >= 64) {
@@ -506,11 +567,18 @@ export class StartupCoordinator {
 			this.draftRevision += 1;
 			this.publish({ draft: { text: "", images: [] } });
 		}
-		// A new Send can resubmit a definitively refused selection, but is not a
-		// hidden Retry on an uncertain create or a Resume of an unproven owner.
-		this.kick(
-			this.record.phase === "refused" && this.record.startHold === undefined,
-		);
+		// Send from an empty, held editor is the explicit request to try its
+		// original binding again. Behind a populated hold it only appends; the
+		// visible Retry/Resume still owns that already queued work.
+		if (reopening === "resume") {
+			void this.resumeHeld();
+		} else if (reopening === "retry") {
+			void this.retry();
+		} else {
+			this.kick(
+				this.record.phase === "refused" && this.record.startHold === undefined,
+			);
+		}
 		// Admission is the intentional UI transition, not the tap or a transient
 		// `starting` render (React may batch that render with the start receipt).
 		// Dispatch is already scheduled; a keyboard animation never gates it.
@@ -610,6 +678,7 @@ export class StartupCoordinator {
 			reason?: StartHold,
 			error?: string,
 			ownsWrite = active,
+			retireReceipt = false,
 		) => {
 			if (
 				!(await this.persist(
@@ -617,6 +686,11 @@ export class StartupCoordinator {
 						...record,
 						phase,
 						startHold: reason,
+						// The proved first binding failure leaves a reserved key
+						// that cannot spawn on replay, even with unchanged settings.
+						...(phase === "refused" && retireReceipt
+							? { createRequestId: undefined }
+							: {}),
 					}),
 					ownsWrite,
 				))
@@ -655,18 +729,18 @@ export class StartupCoordinator {
 		};
 
 		while (active()) {
-			const recheck = this.record.createRequestId !== undefined || failures > 0;
-			let licensed: boolean | null;
+			let proof: DurableStartProof | null | undefined;
 			try {
-				licensed = deps.keyedStart ? await deps.keyedStart(recheck) : false;
+				proof = await deps.keyedStart?.();
 			} catch (error) {
 				if (classifyFailure(error) === "unauthorized") {
 					await hold("blocked", undefined, UNAUTHORIZED);
 					return false;
 				}
-				licensed = null;
+				proof = null;
 			}
 			if (!active()) return false;
+			const licensed = proof === null ? null : (proof?.keyed ?? false);
 			// A missing answer is NOT a legacy advertisement. Nor can a replay be
 			// downgraded to unkeyed, even if the same address now serves an older relay.
 			if (
@@ -708,7 +782,7 @@ export class StartupCoordinator {
 			const ownsWrite = () => deps.isCurrent() && !this.revoked;
 			let sessionId: string;
 			try {
-				sessionId = (await deps.start(body)).session_id;
+				sessionId = (await deps.start(body, proof ?? undefined)).session_id;
 			} catch (failure) {
 				if (!ownsWrite()) return false;
 				const error = isRelayError(failure) ? failure : null;
@@ -765,7 +839,10 @@ export class StartupCoordinator {
 						return false;
 					}
 				}
-				if (outcome === "definitive" && error?.sessionId === undefined) {
+				if (
+					outcome === "definitive" &&
+					(error?.sessionId === undefined || isUnsavedStartTarget(error))
+				) {
 					if (mayHaveStarted)
 						await hold("unconfirmed", undefined, undefined, ownsWrite);
 					else
@@ -774,6 +851,7 @@ export class StartupCoordinator {
 							undefined,
 							failureMessage(failure, REFUSED),
 							ownsWrite,
+							error !== null && isUnsavedStartTarget(error),
 						);
 					return false;
 				}
@@ -917,11 +995,17 @@ export class StartupCoordinator {
 
 	private async changeQueue(change: () => Promise<boolean>) {
 		await this.ready;
+		const isCurrent = this.deps.isCurrent;
 		if (!this.allowed() || this.record.queue.length === 0) return false;
-		// An in-flight command owns its immutable queue head (R11-1). A
-		// passive timer owns no request, so cancel it and hold kicks until the
-		// edit is committed. Neither restore nor discard can race the next POST.
-		if (this.queueSurgery || (this.flight !== null && this.backoff === null)) {
+		// Neither a retry timer nor an exact-SID observation owns a POST. Stop
+		// it before moving anything; the create, resume POST and command paths
+		// still guard their immutable queue head through admission.
+		const passive = this.backoff ?? this.reopenWatch;
+		if (
+			this.queueSurgery ||
+			this.reservedRevision === this.draftRevision ||
+			(this.flight !== null && passive === null)
+		) {
 			this.publish({ error: QUEUE_BUSY });
 			return false;
 		}
@@ -929,13 +1013,17 @@ export class StartupCoordinator {
 		const sleeping = this.backoff !== null;
 		let changed = false;
 		try {
-			if (sleeping) {
-				this.backoff?.abort();
+			if (passive !== null) {
+				passive.abort();
 				await this.flight;
-				if (!this.allowed()) return false;
+				// Like an already-started storage write, the user's explicit move
+				// survives a foreground change, but not withdrawal of its owner.
+				if (this.revoked || !isCurrent() || !this.deps.isCurrent())
+					return false;
 			}
 			changed = await change();
-			if (sleeping && changed) this.publish({ retrying: false }, false);
+			if (sleeping && this.record.queue.length === 0)
+				this.publish({ retrying: false }, false);
 			return changed;
 		} finally {
 			this.queueSurgery = false;
@@ -951,33 +1039,13 @@ export class StartupCoordinator {
 	 *  the same order — and the queue is cleared in the same committed transaction,
 	 *  so one message can never be both "queued" and "in the editor". */
 	restoreQueueToDraft(): Promise<boolean> {
-		return this.changeQueue(async () => {
-			/* The merge is computed INSIDE the transaction, against the record's draft at
-			 * execution time: the editor may have been typed into while this awaited the
-			 * persistence tail, and merging a stale snapshot would silently drop it. */
-			const revision = this.draftRevision;
-			let merged: StartupDraft | null = null;
-			const saved = await this.persist((record) => {
-				const held = record.queue.map((message) => copy(message));
-				const text = [record.draft.text, ...held.map((message) => message.text)]
-					.filter((part) => part.trim() !== "")
-					.join("\n\n");
-				const images = [
-					...record.draft.images,
-					...held.flatMap((message) => message.images ?? []),
-				].map((image) => copy(image));
-				merged = { text, images };
-				return { ...record, queue: [], draft: { text, images } };
-			});
-			if (!saved || merged === null) return false;
-			if (revision === this.draftRevision) {
-				// Only repaint the editor if nobody typed during the transaction; a newer
-				// keystroke is the reader's, and the next edit persists it over this merge.
-				this.draftRevision += 1;
-				this.publish({ draft: merged });
-			}
-			return true;
-		});
+		return this.changeQueue(() =>
+			this.persist(
+				(record) => ({ ...record, queue: [] }),
+				undefined,
+				queuedDraft,
+			),
+		);
 	}
 
 	/** The transcript now carries these ids: their delivered rows are owned by
@@ -1042,13 +1110,14 @@ export class StartupCoordinator {
 			this.flight ||
 			this.queueSurgery ||
 			this.record.phase !== "recover" ||
+			this.record.queue.length === 0 ||
 			sid === undefined ||
 			!deps.resumeSession
 		)
 			return;
 		const resume = deps.resumeSession;
 		const observer = new AbortController();
-		this.reopenWatch = observer;
+		const ownsWitness = () => active() && !observer.signal.aborted;
 		return this.runFlight(async () => {
 			try {
 				if (!active()) return;
@@ -1058,20 +1127,31 @@ export class StartupCoordinator {
 				if (!active()) return;
 				// An early ACK proves birth of a process, not readiness. Follow that
 				// SID's existing projection route, not a listing or another create.
-				const live =
-					answer.session_id === sid &&
-					answer.pid > 0 &&
-					(!answer.starting ||
-						(await deps.waitForLiveSession?.(sid, observer.signal)) === true);
-				if (!active()) return;
+				let live = answer.session_id === sid && answer.pid > 0;
+				if (live && answer.starting) {
+					this.reopenWatch = observer;
+					try {
+						live =
+							(await deps.waitForLiveSession?.(
+								sid,
+								answer.pid,
+								observer.signal,
+							)) === true;
+					} finally {
+						this.reopenWatch = null;
+					}
+				}
+				// Cancellation wins even if a frame raced abort. Once observation is
+				// over, queue surgery stays guarded through SID commit and drain.
+				if (!ownsWitness()) return;
 				if (!live) {
 					this.publish({ error: t("mobile.home.start.resume_failed") }, false);
 					return;
 				}
-				if ((await this.acceptSession(sid, deps.isCurrent)) && active())
+				if ((await this.acceptSession(sid, ownsWitness)) && ownsWitness())
 					await this.drain();
 			} catch (failure) {
-				if (active())
+				if (ownsWitness())
 					this.publish(
 						{
 							error:
@@ -1082,11 +1162,12 @@ export class StartupCoordinator {
 						false,
 					);
 			} finally {
-				this.reopenWatch = null;
 				if (!this.revoked && deps.isCurrent())
 					this.publish(
 						{
 							recovering: false,
+							// Clean up the busy flag and explain the CURRENT hold, not
+							// the expired observation's outcome.
 							error: this.value.error ?? recoveryMessage(this.record),
 						},
 						false,

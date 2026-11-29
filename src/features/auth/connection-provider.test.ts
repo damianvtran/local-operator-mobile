@@ -27,6 +27,10 @@ import {
 } from "@/features/auth/connection-provider";
 import { homeRecoveryKind } from "@/features/home/home-recovery";
 import { durableStartLicence } from "@/features/home/start-targets";
+import {
+	StartupCoordinator,
+	type StartupRecord,
+} from "@/features/new-session/startup-coordinator";
 import { headerHealth } from "@/features/session/health";
 import { OUTAGE_GRACE_MS } from "@/features/session/resume-hold";
 import { insideResumeWindow } from "@/features/session/resume-plan";
@@ -397,6 +401,7 @@ async function relay(
 		frameActivity?: string;
 		/** The initial list read fails while the stream stays healthy (R1-1). */
 		sessionsFailure?: boolean;
+		sessionsFrame?: () => ReturnType<typeof body>;
 		/** What Radient's `GET /v1/tunnels` lists; empty unless a test needs rows. */
 		tunnels?: unknown[];
 		/** Holds `GET /v1/tunnels` until `releaseTunnels`, so a test can end the
@@ -810,7 +815,7 @@ async function relay(
 				json({ detail: "Sessions unavailable", reason: "connector" }, 503);
 				return;
 			}
-			json(body("sessions-empty"));
+			json(options.sessionsFrame?.() ?? body("sessions-empty"));
 			return;
 		}
 		if (path.endsWith("/history")) {
@@ -1194,18 +1199,117 @@ describe("startup authorization is admitted by the route (R1-1)", () => {
 			},
 		});
 		await until(() => listStore.getState().frameCount > prior);
-		await expect(durableStartLicence(client)).resolves.toBe(true);
+		const proof = await durableStartLicence(client);
+		expect(proof?.keyed).toBe(true);
+		expect(proof?.isCurrent()).toBe(true);
 		const advertised = listStore.getState().frameCount;
 		const { capabilities: _previous, ...legacy } = body("sessions-empty");
 		mock.pushList(legacy);
 		await until(() => listStore.getState().frameCount > advertised);
 		// An accepted frame without the capability withdraws the licence on
 		// this authenticated client, with no fallback GET on either reading.
-		await expect(durableStartLicence(client, undefined, true)).resolves.toBe(
-			false,
-		);
+		expect((await durableStartLicence(client))?.keyed).toBe(false);
+		expect(proof?.isCurrent()).toBe(false);
 		expect(mock.events).not.toContain("GET /api/sessions");
 	});
+	it.each(["fallback", "refresh"] as const)(
+		"does not give a REST %s answer live receipt authority on the same route",
+		async (source) => {
+			const { capabilities: _previous, ...legacy } = body("sessions-empty");
+			let advertise = true;
+			const mock = await relay({
+				failStream: source === "fallback",
+				listSeed: "keepalive",
+				sessionsFrame: () =>
+					advertise
+						? {
+								...legacy,
+								capabilities: {
+									session_start: {
+										version: 1,
+										durable_idempotency: true,
+										receipt_capacity: 4096,
+									},
+								},
+							}
+						: legacy,
+			});
+			transport();
+			await mount();
+			await act(async () => {
+				await latest.connectCustom({
+					url: mock.origin,
+					password: "test-only",
+					allowInsecure: true,
+				});
+			});
+			if (source === "refresh") await act(() => latest.refreshList());
+			await until(() => listStore.getState().frameCount > 0);
+			expect(
+				listStore.getState().capabilities?.session_start?.durable_idempotency,
+			).toBe(true);
+			const reads = () => mock.events.filter((e) => e === "GET /api/sessions");
+			expect(reads()).toHaveLength(1);
+			const client = latest.relay();
+			if (client === null) throw new Error("missing authenticated client");
+			// Same authorized client, same URL, but only the old REST list was
+			// painted. A fresh decision has to see this downgraded relay.
+			advertise = false;
+			// Reload the record left by an unanswered keyed create. An attempted
+			// replay is a regression even if the legacy fixture refuses it.
+			const queue = [
+				{
+					op: "prompt" as const,
+					command_id: "00000000-0000-4000-8000-000000000002",
+					text: "keep the first message",
+				},
+			];
+			const createRequestId = "00000000-0000-4000-8000-000000000001";
+			let disk: StartupRecord = {
+				version: 1,
+				scope: "synthetic-start",
+				phase: "starting",
+				sessionId: null,
+				selection: { cwd: "/synthetic" },
+				draft: { text: "", images: [] },
+				queue,
+				createRequestId,
+			};
+			let now = 0;
+			const coordinator = new StartupCoordinator(disk.scope, {
+				store: {
+					load: async () => disk,
+					save: async (next) => {
+						disk = next;
+					},
+				},
+				start: (selection) => {
+					// If RED, record one attempted POST without spending the outbox window.
+					now = Number.MAX_SAFE_INTEGER;
+					return client.startSession(selection);
+				},
+				keyedStart: () => durableStartLicence(client),
+				send: vi.fn(),
+				now: () => now,
+				isCurrent: () => latest.relay() === client,
+				uuid: () => {
+					throw new Error("must not re-key a pending create");
+				},
+			});
+			await coordinator.ready;
+			coordinator.resume();
+			await coordinator.settled();
+			expect(reads()).toHaveLength(2);
+			expect(mock.events).not.toContain("POST /api/sessions/start");
+			expect(disk).toMatchObject({
+				phase: "unconfirmed",
+				startHold: "capability",
+				queue,
+				createRequestId,
+			});
+		},
+	);
+
 	it("falls back to ONE list REST read when the stream fails before its first frame", async () => {
 		const mock = await relay({ failStream: true });
 		transport();

@@ -1100,7 +1100,8 @@ export const ConnectionProvider = ({
 					.sessions({ includePeers: true })
 					.then((frame) => {
 						if (stopped || !admission.isCurrent() || lastFrame !== null) return;
-						noteDurableStart(client, frame.capabilities ?? {});
+						// Paint from REST without granting permission to replay a create.
+						// Only an accepted frame from the current list subscription can do that.
 						listStore.getState().applyFrame(
 							{
 								sessions: frame.sessions,
@@ -1163,7 +1164,11 @@ export const ConnectionProvider = ({
 				backoff = undefined;
 				progressBackoff = false;
 				const seq = ++runSeq;
-				const mine = () => !stopped && seq === runSeq && admission.isCurrent();
+				const mine = () =>
+					!stopped &&
+					seq === runSeq &&
+					admission.isCurrent() &&
+					listStore.getState().connectionGeneration === listGeneration;
 				const stream = client.sessionsStream({
 					/* The flag goes to the STREAM as well as the REST read below, together:
 					 * the relay reads it once at connection open, so a repaint from a
@@ -1285,6 +1290,7 @@ export const ConnectionProvider = ({
 						if (
 							status.state === "connecting" ||
 							status.state === "closed" ||
+							status.state === "rotating" ||
 							status.state === "stalled"
 						)
 							noteDurableStart(client, null);
@@ -2549,8 +2555,7 @@ export const ConnectionProvider = ({
 	const refreshList = useCallback(async () => {
 		const client = clientRef.current;
 		if (!client) return;
-		const { connectionGeneration: listGeneration, frameCount } =
-			listStore.getState();
+		const { connectionGeneration: listGeneration } = listStore.getState();
 		// A refresh can outlive a computer/account switch. Fence errors and busy
 		// ownership as well as list bytes: an old 401 must not refuse the NEW route.
 		const admission = liveAdmissionRef.current;
@@ -2563,9 +2568,7 @@ export const ConnectionProvider = ({
 		try {
 			const frame = await client.sessions({ includePeers: true });
 			if (!ownsRefresh()) return;
-			// A later accepted stream frame outranks an overlapping REST answer.
-			if (listStore.getState().frameCount === frameCount)
-				noteDurableStart(client, frame.capabilities ?? {});
+			// Like cold fallback, manual refresh updates presentation, never receipt authority.
 			listStore.getState().applyFrame(
 				{
 					sessions: frame.sessions,

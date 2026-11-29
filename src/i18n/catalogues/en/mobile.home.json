@@ -52,6 +52,7 @@
 	"mobile.home.start.conflict": "This start doesn't match the request your computer saved. Check your conversations before starting another.",
 	"mobile.home.start.indeterminate": "Your computer found this conversation but couldn't confirm it's ready. Resume it to send your saved message.",
 	"mobile.home.start.message_saved": "saved — not sent yet",
+	"mobile.home.start.paused_settings": "This draft keeps the settings from your last attempt. To change them, open New chat for an empty draft.",
 	"mobile.home.start.receipts_unavailable": "Your computer couldn't check the saved start request. Retry to try the same request again.",
 	"mobile.home.start.resume_failed": "Couldn't resume this conversation. Your message is still saved here.",
 	"mobile.home.start.unconfirmed_keyed": "Couldn't confirm the conversation started. Retry to check the same request without starting another.",

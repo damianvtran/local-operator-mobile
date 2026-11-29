@@ -71,23 +71,26 @@ describe("durableStartLicence", () => {
 	it("reads the live register first and never asks the relay", async () => {
 		const client = { sessions: vi.fn() };
 		noteDurableStart(client, frame(true).capabilities as never);
-		expect(await durableStartLicence(client as never)).toBe(true);
-		expect(await durableStartLicence(client as never, undefined, true)).toBe(
-			true,
-		);
+		expect((await durableStartLicence(client as never))?.keyed).toBe(true);
+		expect((await durableStartLicence(client as never))?.keyed).toBe(true);
 		expect(client.sessions).not.toHaveBeenCalled();
 	});
 
-	it("with no live frame, reads the list once and remembers the answer", async () => {
-		const client = { sessions: vi.fn(async () => frame(true)) };
-		expect(await durableStartLicence(client as never)).toBe(true);
-		expect(await durableStartLicence(client as never)).toBe(true);
-		expect(client.sessions).toHaveBeenCalledTimes(1);
+	it("does not reuse a prior REST answer on a new attempt, even before a replay", async () => {
+		const client = {
+			sessions: vi
+				.fn()
+				.mockResolvedValueOnce(frame(true))
+				.mockResolvedValueOnce(frame(undefined)),
+		};
+		expect((await durableStartLicence(client))?.keyed).toBe(true);
+		expect((await durableStartLicence(client))?.keyed).toBe(false);
+		expect(client.sessions).toHaveBeenCalledTimes(2);
 	});
 
 	it("an older relay (no session_start) is unlicensed", async () => {
 		const client = { sessions: vi.fn(async () => frame(undefined)) };
-		expect(await durableStartLicence(client as never)).toBe(false);
+		expect((await durableStartLicence(client as never))?.keyed).toBe(false);
 	});
 
 	it("a failed or hung read is unknown, not legacy", async () => {
@@ -137,25 +140,32 @@ describe("durableStartLicence", () => {
 		await expect(reading).resolves.toBeNull();
 	});
 
-	it("revalidates a prior REST answer before a replay and honors explicit absence", async () => {
-		const client = {
-			sessions: vi
-				.fn()
-				.mockResolvedValueOnce(frame(true))
-				.mockResolvedValueOnce(frame(undefined)),
-		};
-		expect(await durableStartLicence(client as never)).toBe(true);
-		expect(await durableStartLicence(client as never, undefined, true)).toBe(
-			false,
-		);
-		expect(client.sessions).toHaveBeenCalledTimes(2);
-	});
+	it.each(["live", "probe"] as const)(
+		"invalidates a %s proof on withdrawal even if the next generation agrees",
+		async (source) => {
+			const caps = frame(true).capabilities as never;
+			const client = { sessions: vi.fn(async () => frame(true)) };
+			if (source === "live") noteDurableStart(client, caps);
+			const old = await durableStartLicence(client as never);
+			expect(old?.isCurrent()).toBe(true);
+			if (source === "live") {
+				noteDurableStart(client, caps); // identical repaint, no withdrawal
+				expect(old?.isCurrent()).toBe(true);
+			}
+			noteDurableStart(client, null);
+			expect(old?.isCurrent()).toBe(false);
+			noteDurableStart(client, caps);
+			expect(old?.isCurrent()).toBe(false);
+			expect((await durableStartLicence(client as never))?.keyed).toBe(true);
+			expect(client.sessions).toHaveBeenCalledTimes(source === "live" ? 0 : 1);
+		},
+	);
 
 	it("forgets a withdrawn reading", async () => {
 		const client = { sessions: vi.fn(async () => frame(false)) };
 		noteDurableStart(client, frame(true).capabilities as never);
 		noteDurableStart(client, null);
-		expect(await durableStartLicence(client as never)).toBe(false);
+		expect((await durableStartLicence(client as never))?.keyed).toBe(false);
 		expect(client.sessions).toHaveBeenCalledTimes(1);
 	});
 });

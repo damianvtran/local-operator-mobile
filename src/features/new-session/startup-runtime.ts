@@ -5,11 +5,7 @@ import {
 	registerStartupAuthorizationCleanup,
 } from "@/connection/startup-authorization";
 import { promptImageSchema } from "@/contracts/schemas";
-import {
-	durableStartLicence,
-	gatedStart,
-	knownDurableStart,
-} from "@/features/home/start-targets";
+import { durableStartLicence, gatedStart } from "@/features/home/start-targets";
 import {
 	draftKey,
 	hasOrdinarySessionDraft,
@@ -340,23 +336,24 @@ function dependencies(
 		 *  also the path a RESTORED record replays by on `resume()`, before the
 		 *  home has rendered, so the capability check must live here, not only
 		 *  in the screen. A body naming no target is sent unchanged. */
-		start: (selection) => {
-			// The authenticated stream may withdraw a licence during the disk
-			// write. Recheck synchronously at dispatch, without a second GET.
-			if (
-				knownDurableStart(client) !==
-				(selection.create_request_id !== undefined)
-			)
-				throw new RelayError("rejected", "Start receipt support changed", {
-					code: "create_capability_unconfirmed",
-					envelope: "clear",
-				});
-			return gatedStart(client, selection);
-		},
-		keyedStart: (recheck) => durableStartLicence(client, undefined, recheck),
+		start: (selection, proof) =>
+			gatedStart(client, selection, () => {
+				// Both the disk write and async credential renewal can outlive the
+				// proof. This runs next to fetch; it never needs a second GET.
+				if (
+					!current(auth) ||
+					!proof?.isCurrent() ||
+					proof.keyed !== (selection.create_request_id !== undefined)
+				)
+					throw new RelayError("rejected", "Start receipt support changed", {
+						code: "create_capability_unconfirmed",
+						envelope: "clear",
+					});
+			}),
+		keyedStart: () => durableStartLicence(client),
 		resumeSession: (sessionId) => client.resumeSession(sessionId),
-		waitForLiveSession: (sessionId, signal) =>
-			waitForLiveSession(client, sessionId, signal),
+		waitForLiveSession: (sessionId, pid, signal) =>
+			waitForLiveSession(client, sessionId, pid, signal),
 		send: async (sessionId, envelope) => {
 			if (!current(auth)) throw new Error("authorization changed");
 			await sendPersistedCommand({
