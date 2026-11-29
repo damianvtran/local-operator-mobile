@@ -211,6 +211,17 @@ describe("a tool turn condenses its work and keeps its handovers", () => {
 			"a9",
 			"next",
 		]);
+		// Bars fold in place: one under the prompt for t1-t3, one after the
+		// mid-turn answer for t4 — each where its work ran, not gathered up top.
+		expect(settled(toolTurn).items.map((item) => item.id)).toEqual([
+			"u1",
+			"turn-bar-u1",
+			"mid",
+			"turn-bar-u1#run:t4",
+			"n1",
+			"a9",
+			"next",
+		]);
 	});
 
 	it("the Tier A fold keeps exactly the tool run and never takes prose", () => {
@@ -227,16 +238,20 @@ describe("a tool turn condenses its work and keeps its handovers", () => {
 		});
 		const folds = folded.items.filter((item) => item.kind === "fold");
 		expect(folds.length).toBeGreaterThan(0);
-		// Captured on origin/main before the fix: identical output is the contract.
+		// The fold keeps exactly the opened run's tool rows (unchanged contract).
 		expect(folds.map((item) => [...item.fold.rowIds])).toEqual([
 			["t1", "t2", "t3"],
 		]);
+		// Deliberately changed with "bars fold in place": `t4` sits in its own run
+		// after the mid-turn answer, so it keeps its own (folded) bar there instead
+		// of spilling out raw when the FIRST bar opens — opening one bar opens
+		// only that bar's run. Before: [..., "mid", "t4", ...].
 		expect(folded.items.map((item) => item.id)).toEqual([
 			"u1",
 			"turn-bar-u1",
 			"fold-bar-fold:t1",
 			"mid",
-			"t4",
+			"turn-bar-u1#run:t4",
 			"n1",
 			"a9",
 			"next",
@@ -317,6 +332,18 @@ describe("assistant prose stays outside the bar whatever the row declares", () =
 		expect(turn.condensed).toBe(true);
 		expect(turn.hiddenIds).toEqual(["t1", "t2", "t3"]);
 		expect(entryIds(plan.items)).toEqual(["u1", "a1", "a2", "a3", "next"]);
+		// Each answer keeps the bar for the work that preceded it, in place
+		// (was: one bar under the prompt, then a1, a2, a3).
+		expect(plan.items.map((item) => item.id)).toEqual([
+			"u1",
+			"turn-bar-u1",
+			"a1",
+			"turn-bar-u1#run:t2",
+			"a2",
+			"turn-bar-u1#run:t3",
+			"a3",
+			"next",
+		]);
 	});
 
 	it("still folds an empty-text row that declares calls_tools", () => {

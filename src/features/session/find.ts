@@ -745,8 +745,12 @@ export const revealTarget = (
 	// costs one pass per layer either way. `expandHookKeys` are part of the set the
 	// list passes, so a hook-opened fold is as open here as it renders.
 	for (const turn of plan.turns) {
-		if (expanded.has(turn.key)) continue;
-		if (turn.hiddenIds.includes(id)) return { kind: "turn", turnKey: turn.key };
+		// One bar per run of hidden rows: name the run's own key, so a reveal opens
+		// the bar that holds the hit and not every bar of the turn.
+		for (const run of turn.runs) {
+			if (expanded.has(run.key)) continue;
+			if (run.hiddenIds.includes(id)) return { kind: "turn", turnKey: run.key };
+		}
 	}
 	for (const group of plan.groups) {
 		if (expanded.has(group.key)) continue;

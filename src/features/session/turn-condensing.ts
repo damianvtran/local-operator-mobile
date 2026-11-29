@@ -472,7 +472,40 @@ export interface TurnView {
 	 *  carries stay in the list, and rows the collapse never covered never
 	 *  enter it. */
 	hiddenIds: readonly string[];
+	/**
+	 * The condensed turn's bars, in list order — one per RUN of consecutive
+	 * hidden rows (see "BARS FOLD IN PLACE" in `condensePlan`). Empty when the
+	 * turn is not condensed. `key` is what the reader's expansion and a find
+	 * reveal address; `hiddenIds` are the rows of that run only.
+	 */
+	runs: TurnRunView[];
 }
+
+/** One bar of a condensed turn: the run of hidden rows it stands for. */
+export interface TurnRunView {
+	/** The bar's expansion key: the turn key for the first run (so the capture
+	 *  hook and every reader-state keyed by the turn keep addressing it), else
+	 *  `turnRunKey`. */
+	key: string;
+	/** The ids of the hidden rows in THIS run, as the frame carries them. */
+	hiddenIds: string[];
+}
+
+/** Joins a turn key and a later run's first row in the bar's expansion key. A
+ *  character no row id uses, so `u1#x` can never collide with another turn. */
+const RUN_KEY_SEPARATOR = "#run:";
+
+/**
+ * The expansion key of a turn's SECOND-or-later bar. Built from the run's first
+ * row's `canonicalRowKey` (not its id) because a tool row's id changes at the
+ * stream-to-history handoff while its canonical key does not — an id-based key
+ * would drop the reader's open state at exactly that moment. A run never gains
+ * rows at its front, so the key is stable for the life of the transcript.
+ */
+export const turnRunKey = (
+	turnKey: string,
+	firstRow: TranscriptEntry,
+): string => `${turnKey}${RUN_KEY_SEPARATOR}${canonicalRowKey(firstRow)}`;
 
 export interface CondenseInput {
 	entries: readonly TranscriptEntry[];
@@ -505,10 +538,11 @@ export interface CondensePlan {
  *
  * A turn condenses when it opens with its own user row, a NEWER turn exists,
  * and its closing answer is complete — and, once condensed, it condenses
- * unconditionally (invariant 2). The bar replaces the rows between the opening
- * user row and the closing answer; the closing answer and everything after it
- * stay visible, because that is the row the reader is being handed and the row
- * the completion anchor lives on.
+ * unconditionally (invariant 2). The bars replace the rows between the opening
+ * user row and the closing answer — one bar per run of consecutive hidden rows,
+ * in place (see "BARS FOLD IN PLACE" below); the closing answer and everything
+ * after it stay visible, because that is the row the reader is being handed and
+ * the row the completion anchor lives on.
  */
 export function condensePlan(input: CondenseInput): CondensePlan {
 	const { entries } = input;
@@ -599,6 +633,7 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 			bar: null,
 			itemIds: [],
 			hiddenIds: [],
+			runs: [],
 		};
 
 		const opening = entries[turn.start];
@@ -617,7 +652,6 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 		if (view.condensed && facts !== null) {
 			view.bar = facts;
 			view.hiddenIds = spanIds;
-			const barId = turnBarId(turn.key);
 			// Keep the bar and its frozen work facts. A later validated overlay
 			// can turn a previously blank member into part of the answer, which
 			// must surface without reopening the turn's work.
@@ -639,46 +673,100 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 					});
 				}
 			}
-			if (!open) {
+			/*
+			 * BARS FOLD IN PLACE. Wake notices and peer messages open no turn, so a
+			 * turn that ran for days holds many answer cycles under one prompt. The
+			 * span is the rows between the opener and the LAST closing answer, which
+			 * includes every earlier answer cycle's work. One bar for all of it, under
+			 * the prompt, left a wall of consecutive answers with every tool trace
+			 * gathered somewhere none of them sat beside — the reader saw the
+			 * answers but not the work that produced each. So the span is cut into
+			 * RUNS at the rows that stay visible (answers, steers, compactions,
+			 * media, errors), and each run gets its own bar where its rows were —
+			 * the desktop's `trace-fold-model` shape (it folds in place, never
+			 * reorders). The frozen `hiddenIds` still decide WHICH rows hide, so the
+			 * latch keeps its whole job (no un-condense, continuation cycles extend
+			 * it); only the layout of the bars is derived, from row order.
+			 */
+			const hidden = new Set([
+				...spanIds,
+				...(latch.get(turn.key)?.canonicalIds ?? []),
+			]);
+			const runs: { key: string; rows: TranscriptEntry[]; ids: string[] }[] =
+				[];
+			// `runAt[i]` is the run a row belongs to (undefined: stays visible).
+			const runAt = new Map<number, number>();
+			let current: (typeof runs)[number] | null = null;
+			for (let at = turn.start + 1; at <= turn.end; at += 1) {
+				const row = entries[at];
+				if (
+					row === undefined ||
+					isWidgetHandover(row) ||
+					!(hidden.has(row.id) || hidden.has(canonicalRowKey(row)))
+				) {
+					current = null;
+					continue;
+				}
+				if (current === null) {
+					current = {
+						key: runs.length === 0 ? turn.key : turnRunKey(turn.key, row),
+						rows: [],
+						ids: [],
+					};
+					runs.push(current);
+				}
+				current.rows.push(row);
+				current.ids.push(row.id);
+				runAt.set(at, runs.length - 1);
+			}
+			// A latched turn whose rows have all left the frame (a slid window)
+			// still states its frozen bar, directly under the prompt, as before.
+			if (runs.length === 0) {
+				runs.push({ key: turn.key, rows: [], ids: [...view.hiddenIds] });
+			}
+			const runFacts = runFactsFor(facts, runs);
+			view.runs = runs.map((run) => ({ key: run.key, hiddenIds: run.ids }));
+			const headline = turnHeadline(opening?.text ?? "");
+			const pushBar = (runIndex: number, runOpen: boolean) => {
+				const run = runs[runIndex];
+				if (run === undefined) return;
+				const barId = turnBarId(run.key);
 				items.push({
 					kind: "bar",
 					id: barId,
-					turnKey: turn.key,
-					facts,
-					expanded: false,
-					headline: turnHeadline(opening?.text ?? ""),
+					turnKey: run.key,
+					facts: runFacts[runIndex] ?? facts,
+					expanded: runOpen,
+					headline,
 				});
 				view.itemIds.push(barId);
-				const hidden = new Set([
-					...spanIds,
-					...(latch.get(turn.key)?.canonicalIds ?? []),
-				]);
-				for (let at = turn.start + 1; at <= turn.end; at += 1) {
-					const row = entries[at];
-					if (
-						row === undefined ||
-						(!isWidgetHandover(row) &&
-							(hidden.has(row.id) || hidden.has(canonicalRowKey(row))))
-					) {
-						continue;
-					}
+			};
+			const rowsLeadRun = runAt.size > 0;
+			if (!rowsLeadRun) pushBar(0, open);
+			let lastRun = -1;
+			for (let at = turn.start + 1; at <= turn.end; at += 1) {
+				const row = entries[at];
+				if (row === undefined) continue;
+				const runIndex = runAt.get(at);
+				if (runIndex === undefined) {
 					items.push({ kind: "entry", id: row.id, entry: row });
 					view.itemIds.push(row.id);
+					continue;
 				}
-				views.push(view);
-				return;
+				const runKey = runs[runIndex]?.key ?? turn.key;
+				const runOpen = input.expanded.has(runKey);
+				if (runIndex !== lastRun) {
+					lastRun = runIndex;
+					pushBar(runIndex, runOpen);
+				}
+				// A folded run's rows stay out of the list; an open run's rows
+				// follow its bar, where the reader opened them.
+				if (!runOpen) continue;
+				items.push({ kind: "entry", id: row.id, entry: row });
+				view.itemIds.push(row.id);
 			}
-			// Expanded: the bar still leads the rows it was hiding, so the
-			// disclosure that opened them is where the reader left it.
-			items.push({
-				kind: "bar",
-				id: barId,
-				turnKey: turn.key,
-				facts,
-				expanded: true,
-				headline: turnHeadline(opening?.text ?? ""),
-			});
-			view.itemIds.push(barId);
+			views.push(view);
+			return;
 		}
 		for (let at = turn.start + 1; at <= turn.end; at += 1) {
 			const row = entries[at];
@@ -690,6 +778,31 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 	});
 
 	return { items, turns: views, latch };
+}
+
+/**
+ * Each run's bar facts. One run states the turn's frozen facts untouched (the
+ * layout every turn had before bars folded in place). Several runs state the
+ * facts of their own rows; whatever the frozen total counts that the frame no
+ * longer carries (a slid window, a widget row lifted out of the span) is added
+ * to the FIRST run, so the turn's bars still sum to what the latch froze — the
+ * count a reader saw when the turn condensed never shrinks (no jitter).
+ */
+function runFactsFor(
+	frozen: TurnBarFacts,
+	runs: readonly { rows: readonly TranscriptEntry[] }[],
+): TurnBarFacts[] {
+	if (runs.length <= 1) return runs.map(() => frozen);
+	const own = runs.map((run) => factsOverRows(run.rows));
+	const sum = own.reduce(addFacts, { steps: 0, durationS: 0 });
+	const failed = Math.max(0, (frozen.failed ?? 0) - (sum.failed ?? 0));
+	const residual: TurnBarFacts = {
+		steps: Math.max(0, frozen.steps - sum.steps),
+		durationS: Math.max(0, frozen.durationS - sum.durationS),
+		...(failed > 0 ? { failed } : {}),
+		...(frozen.steered && !sum.steered ? { steered: true } : {}),
+	};
+	return own.map((facts, i) => (i === 0 ? addFacts(facts, residual) : facts));
 }
 
 /** The rows between the opening user row and the closing answer, as one frame

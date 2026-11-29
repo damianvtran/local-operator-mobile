@@ -78,9 +78,13 @@ export function groupContainment(
 	});
 
 	const hiddenByTurn = new Map<string, ReadonlySet<string>>();
+	// Keyed by each bar's own key: a condensed turn has one bar per run of hidden
+	// rows (`TurnView.runs`), and an open bar contains only its own run.
 	for (const turn of turns) {
-		if (turn.hiddenIds.length > 0) {
-			hiddenByTurn.set(turn.key, new Set(turn.hiddenIds));
+		for (const run of turn.runs) {
+			if (run.hiddenIds.length > 0) {
+				hiddenByTurn.set(run.key, new Set(run.hiddenIds));
+			}
 		}
 	}
 	items.forEach((item, at) => {

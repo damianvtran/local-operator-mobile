@@ -663,6 +663,206 @@ describe("no un-condense jitter: a condensed turn's rendering is a constant of e
 
 /* --------------------------------------------------------------- copy, hook */
 
+/* ------------------------------------------------- bars fold in place */
+
+/** A scheduled-wake receipt: opens no turn (only `user` rows do), so a wake
+ *  cycle after the last prompt belongs to that prompt's turn. */
+const wake = (id: string) =>
+	row({
+		id,
+		kind: "notice",
+		text: "Scheduled wake",
+		details: { notice_kind: "wake" },
+	});
+
+/** The ids of every rendered item, bars included, in list order. */
+const itemIdsOf = (plan: CondensePlan): string[] =>
+	plan.items.map((item) => item.id);
+
+/** The ids of the rendered rows only (no bars), in list order. */
+const entryIdsOf = (plan: CondensePlan): string[] =>
+	plan.items.filter((item) => item.kind === "entry").map((item) => item.id);
+
+describe("a condensed turn folds its work in place (one bar per run of hidden rows)", () => {
+	// A wake- and peer-heavy turn shaped like a long conversation: one prompt,
+	// then several agent answers, each preceded by the work that produced it.
+	const wakeHeavy = (): TranscriptEntry[] => [
+		user("u1"),
+		answer("a0", "First answer."),
+		tool("t1"),
+		tool("t2"),
+		answer("a1", "Second answer."),
+		wake("w1"),
+		tool("t3"),
+		answer("a2", "Third answer."),
+		peer("p1"),
+		tool("t4"),
+		answer("a3", "Fourth answer."),
+	];
+
+	it("places each run's bar between the answers it produced, not all under the user row", () => {
+		const plan = condensePlan({
+			entries: [...wakeHeavy(), user("next")],
+			expanded: new Set(),
+			latch: new Map(),
+		});
+		expect(itemIdsOf(plan)).toEqual([
+			"u1",
+			"a0",
+			"turn-bar-u1",
+			"a1",
+			expect.stringMatching(/^turn-bar-u1.+w1/),
+			"a2",
+			expect.stringMatching(/^turn-bar-u1.+p1/),
+			"a3",
+			"next",
+		]);
+		const bars = plan.items.filter((item) => item.kind === "bar");
+		expect(bars.map((bar) => bar.facts.steps)).toEqual([2, 1, 1]);
+		// The whole turn still states its frozen total and hides every run row.
+		const turn = plan.turns[0] as TurnView;
+		expect(turn.bar?.steps).toBe(4);
+		expect(turn.hiddenIds).toEqual(["t1", "t2", "w1", "t3", "p1", "t4"]);
+	});
+
+	it("lays out the same with the session idle (live:false) and no newer turn", () => {
+		const plan = condensePlan({
+			entries: wakeHeavy(),
+			expanded: new Set(),
+			latch: new Map(),
+			live: false,
+		});
+		const kinds = plan.items.map((item) =>
+			item.kind === "bar" ? "bar" : item.id,
+		);
+		expect(kinds).toEqual(["u1", "a0", "bar", "a1", "bar", "a2", "bar", "a3"]);
+	});
+
+	it("never condenses the live newest turn, however many runs it has", () => {
+		const plan = condensePlan({
+			entries: wakeHeavy(),
+			expanded: new Set(),
+			latch: new Map(),
+			live: true,
+		});
+		expect(plan.items.some((item) => item.kind === "bar")).toBe(false);
+		expect(itemIdsOf(plan)).toEqual(wakeHeavy().map((entry) => entry.id));
+	});
+
+	it("opens only the bar that was tapped, keeping the rest folded", () => {
+		const closed = condensePlan({
+			entries: [...wakeHeavy(), user("next")],
+			expanded: new Set(),
+			latch: new Map(),
+		});
+		const second = closed.items.filter((item) => item.kind === "bar")[1];
+		if (second?.kind !== "bar") throw new Error("expected a second bar");
+		const open = condensePlan({
+			entries: [...wakeHeavy(), user("next")],
+			expanded: new Set([second.turnKey]),
+			latch: closed.latch,
+		});
+		expect(
+			open.items.map((item) =>
+				item.kind === "bar" ? (item.expanded ? "bar+" : "bar") : item.id,
+			),
+		).toEqual([
+			"u1",
+			"a0",
+			"bar",
+			"a1",
+			"bar+",
+			"w1",
+			"t3",
+			"a2",
+			"bar",
+			"a3",
+			"next",
+		]);
+	});
+
+	it("keeps the first run's bar on the turn key, so a reader's open turn and the hook still reach it", () => {
+		const plan = condensePlan({
+			entries: [...wakeHeavy(), user("next")],
+			expanded: new Set(["u1"]),
+			latch: new Map(),
+		});
+		const bars = plan.items.filter((item) => item.kind === "bar");
+		expect(bars.map((bar) => bar.turnKey === "u1" && bar.expanded)).toEqual([
+			true,
+			false,
+			false,
+		]);
+		expect(entryIdsOf(plan)).toContain("t1");
+		expect(entryIdsOf(plan)).not.toContain("t3");
+	});
+
+	it("gives every run a bar id that survives new rows arriving after it", () => {
+		const before = condensePlan({
+			entries: [...wakeHeavy(), user("next")],
+			expanded: new Set(),
+			latch: new Map(),
+		});
+		const after = condensePlan({
+			entries: [...wakeHeavy(), user("next"), answer("n1", "Reply.")],
+			expanded: new Set(),
+			latch: before.latch,
+		});
+		const barIds = (plan: CondensePlan) =>
+			plan.items.filter((item) => item.kind === "bar").map((i) => i.id);
+		expect(barIds(after)).toEqual(barIds(before));
+		expect(new Set(barIds(before)).size).toBe(3);
+	});
+
+	it("does not un-condense when a later frame arrives (latch kept, runs unchanged)", () => {
+		const first = condensePlan({
+			entries: [...wakeHeavy(), user("next")],
+			expanded: new Set(),
+			latch: new Map(),
+		});
+		const next = condensePlan({
+			entries: [...wakeHeavy(), user("next"), tool("t9")],
+			expanded: new Set(),
+			latch: first.latch,
+			live: true,
+		});
+		expect(
+			next.items.filter((item) => item.kind === "bar").map((i) => i.id),
+		).toEqual(
+			first.items.filter((item) => item.kind === "bar").map((i) => i.id),
+		);
+	});
+
+	it("keeps the frozen total when rows have left the frame: the first bar absorbs the gap", () => {
+		const settledFirst = condensePlan({
+			entries: [...wakeHeavy(), user("next")],
+			expanded: new Set(),
+			latch: new Map(),
+		});
+		// The window slid past t1 (same latch, same turn key): the frozen total is
+		// still 4 steps and the bars must not report fewer.
+		const slid = condensePlan({
+			entries: [...wakeHeavy().filter((e) => e.id !== "t1"), user("next")],
+			expanded: new Set(),
+			latch: settledFirst.latch,
+		});
+		const steps = slid.items
+			.filter((item) => item.kind === "bar")
+			.map((bar) => bar.facts.steps);
+		expect(steps.reduce((a, b) => a + b, 0)).toBe(4);
+		expect(steps).toEqual([2, 1, 1]);
+	});
+
+	it("a lone run still renders one bar right under the prompt, as before", () => {
+		const plan = condensePlan({
+			entries: [user("u1"), tool("t1"), tool("t2"), answer("a1"), user("next")],
+			expanded: new Set(),
+			latch: new Map(),
+		});
+		expect(itemIdsOf(plan)).toEqual(["u1", "turn-bar-u1", "a1", "next"]);
+	});
+});
+
 describe("the bar's copy", () => {
 	it("spells the step count and the tool seconds, omitting zero clauses", () => {
 		// Localized (`relay.transcript.turn.*`): the relay's own bar copy, which
