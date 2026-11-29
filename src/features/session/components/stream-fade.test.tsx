@@ -30,14 +30,16 @@ vi.mock("react-native", async () => {
 });
 
 import { StreamBlock } from "@/features/session/components/stream-fade";
+import type { StreamArrival } from "@/features/session/stream-arrival";
 
 it("uses the native non-interaction driver once and finishes immediately on settle", async () => {
 	const dom: DomShim = installDomShim();
 	const container = dom.container as Element;
 	const root = createRoot(container);
-	const birth = {};
+	const birth: StreamArrival = { previousText: "", sealed: false };
+	const revision = {};
 	const draw = async (
-		created: object | null,
+		created: StreamArrival | null,
 		motion: object | null,
 		children: string,
 	) => {
@@ -48,7 +50,8 @@ it("uses the native non-interaction driver once and finishes immediately on sett
 		);
 	};
 	try {
-		await draw(birth, birth, "Fresh block");
+		await draw(birth, revision, "Fresh block");
+		birth.sealed = true;
 		expect(driver.timing).toHaveBeenCalledExactlyOnceWith(
 			expect.anything(),
 			expect.objectContaining({
@@ -59,7 +62,7 @@ it("uses the native non-interaction driver once and finishes immediately on sett
 		);
 		expect(driver.start).toHaveBeenCalledTimes(1);
 		const host = container.firstChild;
-		await draw(null, birth, "Appended text");
+		await draw(null, revision, "Appended text");
 		expect(driver.start).toHaveBeenCalledTimes(1);
 		await draw(null, null, "Final text");
 		expect(driver.stop).toHaveBeenCalledTimes(1);

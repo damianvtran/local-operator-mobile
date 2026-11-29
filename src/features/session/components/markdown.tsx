@@ -1,6 +1,7 @@
 // biome-ignore-all lint/suspicious/noArrayIndexKey: every list in this file is regenerated from the same source on each render (a parsed string, a diff, a todo phase), so position IS the identity — the case React's own key docs exempt. A content-derived key would be recomputed every frame to produce the same value.
 import * as Clipboard from "expo-clipboard";
 import {
+	createContext,
 	memo,
 	type ReactNode,
 	type RefObject,
@@ -163,10 +164,18 @@ const spanClass = (span: InlineSpan): string =>
 		span.href && safeMarkdownHref(span.href) && "text-info underline",
 	);
 
-// Split only at a space (without isolating bidi runs). Splitting a word can
-// break shaping/ligatures; a combining mark after even a space can join it.
+// Splitting a word can break shaping/ligatures; a combining mark after even
+// a space can join it. Han and kana also have safe boundaries without spaces.
+// Check just the two sides of that seam; native Hermes need not segment the
+// accumulated paragraph (nor support Intl.Segmenter).
 const SUFFIX_BOUNDARY = /[ \t\n\r]/;
+// Script extensions include shared kana characters, e.g. the long vowel ー.
+const CJK_START =
+	/^(?:\p{Script_Extensions=Han}|\p{Script_Extensions=Hiragana}|\p{Script_Extensions=Katakana})/u;
+const CJK_END =
+	/(?:\p{Script_Extensions=Han}|\p{Script_Extensions=Hiragana}|\p{Script_Extensions=Katakana})$/u;
 const JOINING_START = /^(?:\p{M}|\p{Emoji_Modifier}|\u200c|\u200d)/u;
+const NATIVE_GRAPHEME_EXTEND = /^\p{Grapheme_Extend}/u;
 const OPEN_CLUSTER_END = /(?:\p{Surrogate}|\u200d)$/u;
 const SAME_STYLE = (a: InlineSpan, b: InlineSpan): boolean =>
 	a.code === b.code &&
@@ -194,51 +203,85 @@ const canFadeInk = () =>
 	(AppState.currentState ?? "active") === "active" &&
 	activeTextSelection() === null;
 
-/* Native nested Text is a virtual run, not an opacity-animatable view. Vary
- * only its ink alpha, in this one leaf; never schedule the paragraph, parser
- * or list. Its full string is present from the arrival commit. */
-function NativeInkTail({ value, role }: { value: string; role: InkRole }) {
-	const ink = useTokenColor(role);
-	const [allowed] = useState(canFadeInk);
-	const [alpha, setAlpha] = useState(allowed ? STREAM_INITIAL_OPACITY : 1);
-	useLayoutEffect(() => {
-		if (!allowed) return;
-		if (!canFadeInk()) {
-			setAlpha(1);
-			return;
-		}
-		const started = performance.now();
-		let frame: number | null = null;
-		const stop = () => {
-			if (frame === null) return;
-			cancelAnimationFrame(frame);
-			frame = null;
-			appState.remove();
-			unsubscribe();
-		};
-		const settle = () => {
-			stop();
-			setAlpha(1);
-		};
-		const appState = AppState.addEventListener("change", (state) => {
-			if (state !== "active") settle();
-		});
-		const unsubscribe = subscribeTextSelection(() => {
-			if (activeTextSelection() !== null) settle();
-		});
-		const paint = () => {
-			const progress = (performance.now() - started) / DURATIONS.fast;
-			if (progress >= 1) {
-				settle();
+// The newest suffix wins across the entire row, not just within one Inline.
+// Retire the old leaf to full ink in place: a paragraph already on screen
+// need not change its text nodes when a newer paragraph starts streaming.
+function createNativeInkClock() {
+	let current: { motion: object; settle: () => void } | null = null;
+	return {
+		retireUnless(motion: object | null) {
+			if (current && current.motion !== motion) current.settle();
+		},
+		start(motion: object, setAlpha: (alpha: number) => void) {
+			current?.settle();
+			if (!canFadeInk()) {
+				setAlpha(1);
 				return;
 			}
-			// Ease out like the block fade. Inherits normal ink again at rest.
-			setAlpha(1 - (1 - STREAM_INITIAL_OPACITY) * (1 - progress) ** 4);
+			const started = performance.now();
+			let frame: number | null = null;
+			const stop = () => {
+				if (current !== active) return;
+				current = null;
+				if (frame !== null) cancelAnimationFrame(frame);
+				appState.remove();
+				unsubscribe();
+			};
+			const settle = () => {
+				if (current !== active) return;
+				stop();
+				setAlpha(1);
+			};
+			const active = { motion, settle };
+			const appState = AppState.addEventListener("change", (state) => {
+				if (state !== "active") settle();
+			});
+			const unsubscribe = subscribeTextSelection(() => {
+				if (activeTextSelection() !== null) settle();
+			});
+			const paint = () => {
+				if (current !== active) return; // A canceled callback can no longer paint.
+				frame = null;
+				const progress = (performance.now() - started) / DURATIONS.fast;
+				if (progress >= 1) {
+					settle();
+					return;
+				}
+				// Ease out like the block fade. Inherits normal ink again at rest.
+				setAlpha(1 - (1 - STREAM_INITIAL_OPACITY) * (1 - progress) ** 4);
+				frame = requestAnimationFrame(paint);
+			};
+			current = active;
 			frame = requestAnimationFrame(paint);
-		};
-		frame = requestAnimationFrame(paint);
-		return stop;
-	}, [allowed]);
+			return stop;
+		},
+	};
+}
+
+const NativeInkClockContext = createContext<ReturnType<
+	typeof createNativeInkClock
+> | null>(null);
+
+/* Native nested Text is a virtual run, not an opacity-animatable view. Only
+ * the active leaf receives alpha updates, never the paragraph, parser or list. */
+function NativeInkTail({
+	value,
+	role,
+	motion,
+}: {
+	value: string;
+	role: InkRole;
+	motion: object | null;
+}) {
+	const ink = useTokenColor(role);
+	const clock = useContext(NativeInkClockContext);
+	const [allowed] = useState(
+		() => clock !== null && motion !== null && canFadeInk(),
+	);
+	const [alpha, setAlpha] = useState(allowed ? STREAM_INITIAL_OPACITY : 1);
+	useLayoutEffect(() => {
+		if (allowed && motion !== null) return clock?.start(motion, setAlpha);
+	}, [allowed, clock, motion]);
 	return (
 		<Text style={alpha < 1 ? { color: colorWithAlpha(ink, alpha) } : undefined}>
 			{value}
@@ -246,7 +289,13 @@ function NativeInkTail({ value, role }: { value: string; role: InkRole }) {
 	);
 }
 
-type SuffixSplit = { span: number; start: number; end: number; value: string };
+type SuffixSplit = {
+	span: number;
+	start: number;
+	end: number;
+	value: string;
+	motion: object | null;
+};
 
 /**
  * One span's text, with any ask id in it drawn as a chip (`ask-id.tsx`).
@@ -293,7 +342,12 @@ const spanBody = ({
 						animate={animate}
 					/>
 				) : (
-					<NativeInkTail key={split.end} value={split.value} role={ink} />
+					<NativeInkTail
+						key={split.end}
+						value={split.value}
+						role={ink}
+						motion={split.motion}
+					/>
 				)}
 				{span.text.slice(split.end)}
 			</>
@@ -348,7 +402,6 @@ const Inline = memo(function Inline({
 		text: string;
 		spans: InlineSpan[];
 		split: SuffixSplit | null;
-		motion: object | null;
 		chips: boolean;
 	} | null>(null);
 	const nodeRef = useRef<Text>(null);
@@ -391,7 +444,8 @@ const Inline = memo(function Inline({
 		// word, keep the joined cluster at full ink and fade from the next space.
 		const offset =
 			SUFFIX_BOUNDARY.test(oldLast.text.slice(-1)) ||
-			SUFFIX_BOUNDARY.test(next[0] ?? "")
+			SUFFIX_BOUNDARY.test(next[0] ?? "") ||
+			(!web && CJK_END.test(oldLast.text.slice(-2)) && CJK_START.test(next))
 				? 0
 				: web
 					? -1
@@ -400,6 +454,7 @@ const Inline = memo(function Inline({
 		if (
 			value.length > 0 &&
 			!JOINING_START.test(value) &&
+			(web || !NATIVE_GRAPHEME_EXTEND.test(value)) &&
 			!OPEN_CLUSTER_END.test(value) &&
 			(web
 				? typeof document === "undefined" ||
@@ -413,6 +468,7 @@ const Inline = memo(function Inline({
 				start: oldLast.text.length + offset,
 				end: last.text.length,
 				value,
+				motion,
 			};
 		}
 	}
@@ -433,20 +489,14 @@ const Inline = memo(function Inline({
 		selectionIntersects(splitSpan)
 			? priorSplit
 			: null;
-	// Preserve an in-flight native run on a matching non-text commit, but
-	// never replay it on rewrite, settle, or a retired motion revision.
+	// Keep the same native Text nodes on an unchanged projection, even when
+	// the clock stops; retaining a split never grants another animation.
 	const nativeHeld =
-		!web &&
-		motion !== null &&
-		old?.motion === motion &&
-		old.text === text &&
-		old.chips === chips
-			? priorSplit
-			: null;
+		!web && old?.text === text && old.chips === chips ? priorSplit : null;
 	const split = fresh ?? nativeHeld ?? held;
 	useLayoutEffect(() => {
-		previous.current = { text, spans, split, motion, chips };
-	}, [chips, motion, spans, split, text]);
+		previous.current = { text, spans, split, chips };
+	}, [chips, spans, split, text]);
 	useLayoutEffect(() => {
 		const doc = splitSpan?.ownerDocument;
 		if (!held || !doc) return;
@@ -1013,6 +1063,42 @@ const HEADING_CLASS: Record<number, string> = {
 };
 
 type MessageBlock = Block | { kind: "inline-ui"; data: InlineUiData };
+type InlineAppend = { from: string; item?: number };
+
+function inlineAppend(
+	prior: Block | undefined,
+	block: Block,
+): InlineAppend | undefined {
+	if (prior?.kind !== block.kind) return;
+	if (
+		"text" in prior &&
+		"text" in block &&
+		block.text !== prior.text &&
+		block.text.startsWith(prior.text)
+	) {
+		return { from: prior.text };
+	}
+	if (Platform.OS === "web" || prior.kind !== "list" || block.kind !== "list")
+		return;
+	// A raw append can only extend the previous last item, even if the same
+	// delivery also starts the next item. Don't infer a suffix from a new item
+	// or from a row that no longer keeps the same marker and indent.
+	const item = prior.items.length - 1;
+	const from = prior.items[item];
+	const next = block.items[item];
+	if (
+		from !== undefined &&
+		next !== undefined &&
+		next !== from &&
+		next.startsWith(from) &&
+		(prior.indents?.[item] ?? 0) === (block.indents?.[item] ?? 0) &&
+		listMarker(prior, item) === listMarker(block, item)
+	)
+		return { from, item };
+}
+
+const listMarker = (block: Extract<Block, { kind: "list" }>, item: number) =>
+	block.markers?.[item] ?? (block.ordered ? `${item + 1}.` : "•");
 
 export const Markdown = memo(function Markdown({
 	text,
@@ -1059,6 +1145,14 @@ export const Markdown = memo(function Markdown({
 	}, [frame]);
 	const blocks = Array.isArray(source) ? source : source.blocks;
 	const activeMotion = frame && streaming ? motion : null;
+	const [inkClock] = useState(() =>
+		Platform.OS === "web" ? null : createNativeInkClock(),
+	);
+	useLayoutEffect(() => {
+		// A final or reduced-motion commit stops paint, not the existing Text
+		// nodes. Background/selection can stop the same clock without a render.
+		inkClock?.retireUnless(activeMotion);
+	}, [activeMotion, inkClock]);
 	const from =
 		activeMotion !== null && arrival && !arrival.sealed
 			? arrival.previousText
@@ -1089,53 +1183,49 @@ export const Markdown = memo(function Markdown({
 			textClassName={MESSAGE_BODY_CLASS}
 			host={host}
 		>
-			{/* ONE gap container, and every block carries no outer margin of its own
-			 * (`components.md` §22, "the container owns the gap"). Before this an
-			 * answer's only separation was each block's own line-box leading: a code
-			 * well met the next paragraph with ≈6 pt of half-leading and two
-			 * paragraphs met at 0 pt, so nine different separations were all the same
-			 * value. The gap is the `between-components` tier, desktop parity. */}
-			<View className="gap-3">
-				{blocks.map((block, index) => {
-					if (block.kind === "inline-ui")
-						return <InlineUiPreview key={index} data={block.data} />;
-					const prior = oldBlocks?.[index];
-					const start = frame?.starts[index];
-					const born =
-						boundary !== undefined && start !== undefined && start >= boundary;
-					const appendFrom =
-						!born &&
-						prior?.kind === block.kind &&
-						"text" in prior &&
-						"text" in block &&
-						block.text !== prior.text &&
-						block.text.startsWith(prior.text)
-							? prior.text
-							: undefined;
-					return (
-						<MarkdownBlock
-							key={index}
-							block={block}
-							appendFrom={appendFrom}
-							birth={born ? activeMotion : null}
-							motion={activeMotion}
-						/>
-					);
-				})}
-			</View>
+			<NativeInkClockContext.Provider value={inkClock}>
+				{/* ONE gap container, and every block carries no outer margin of its own
+				 * (`components.md` §22, "the container owns the gap"). Before this an
+				 * answer's only separation was each block's own line-box leading: a code
+				 * well met the next paragraph with ≈6 pt of half-leading and two
+				 * paragraphs met at 0 pt, so nine different separations were all the same
+				 * value. The gap is the `between-components` tier, desktop parity. */}
+				<View className="gap-3">
+					{blocks.map((block, index) => {
+						if (block.kind === "inline-ui")
+							return <InlineUiPreview key={index} data={block.data} />;
+						const prior = oldBlocks?.[index];
+						const start = frame?.starts[index];
+						const born =
+							boundary !== undefined &&
+							start !== undefined &&
+							start >= boundary;
+						const append = born ? undefined : inlineAppend(prior, block);
+						return (
+							<MarkdownBlock
+								key={index}
+								block={block}
+								append={append}
+								birth={born ? arrival : null}
+								motion={activeMotion}
+							/>
+						);
+					})}
+				</View>
+			</NativeInkClockContext.Provider>
 		</SelectableMessage>
 	);
 });
 
 const MarkdownBlock = memo(function MarkdownBlock({
 	block,
-	appendFrom,
+	append,
 	birth,
 	motion,
 }: {
 	block: Block;
-	appendFrom: string | undefined;
-	birth: object | null;
+	append: InlineAppend | undefined;
+	birth: StreamArrival | null;
 	motion: object | null;
 }) {
 	return (
@@ -1146,20 +1236,21 @@ const MarkdownBlock = memo(function MarkdownBlock({
 				block.kind === "code" ? CODE_CARD_INITIAL_OPACITY : undefined
 			}
 		>
-			<BlockBody block={block} appendFrom={appendFrom} motion={motion} />
+			<BlockBody block={block} append={append} motion={motion} />
 		</StreamBlock>
 	);
 });
 
 const BlockBody = memo(function BlockBody({
 	block,
-	appendFrom,
+	append,
 	motion,
 }: {
 	block: Block;
-	appendFrom: string | undefined;
+	append: InlineAppend | undefined;
 	motion: object | null;
 }) {
+	const appendFrom = append?.from;
 	switch (block.kind) {
 		case "code": {
 			const listing = (
@@ -1198,11 +1289,16 @@ const BlockBody = memo(function BlockBody({
 							}}
 						>
 							<Text className="text-body-read text-ink-dim" aria-hidden>
-								{block.markers?.[itemIndex] ??
-									(block.ordered ? `${itemIndex + 1}.` : "•")}
+								{listMarker(block, itemIndex)}
 							</Text>
 							<View className="min-w-0 flex-1">
-								<Inline text={item} />
+								<Inline
+									text={item}
+									appendFrom={
+										append?.item === itemIndex ? appendFrom : undefined
+									}
+									motion={append?.item === itemIndex ? motion : null}
+								/>
 							</View>
 						</View>
 					))}

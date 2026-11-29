@@ -1,11 +1,22 @@
-import { act, createElement, Profiler, type ReactNode } from "react";
+import {
+	act,
+	type ComponentProps,
+	createElement,
+	Profiler,
+	type ReactNode,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { TranscriptEntry } from "@/contracts";
 import {
 	AskChipDrawnContext,
 	AskChipHostContext,
 } from "@/features/session/ask-chip-host";
-import type { StreamArrival } from "@/features/session/stream-arrival";
+import { SELECT_TEXT_ACTION } from "@/features/session/components/selectable-message";
+import {
+	type StreamArrival,
+	useStreamArrival,
+} from "@/features/session/stream-arrival";
 import {
 	enterTextSelection,
 	exitTextSelection,
@@ -20,6 +31,17 @@ import { DURATIONS } from "@/ui/tokens.gen";
  * This proves text and animation wiring, not UIKit/Android paint or selection.
  */
 
+type AccessibilityAction = (event: {
+	nativeEvent: { actionName: string };
+}) => void;
+type TestInput = {
+	value: string;
+	editable: boolean;
+	onSelectionChange: (event: {
+		nativeEvent: { selection: { start: number; end: number } };
+	}) => void;
+};
+
 const host = vi.hoisted(() => ({
 	firstOpacity: vi.fn(),
 	setOpacity: vi.fn(),
@@ -31,7 +53,11 @@ const host = vi.hoisted(() => ({
 	parseInline: vi.fn(),
 	appState: "active",
 	appStateListeners: new Set<(state: string) => void>(),
+	selectionListeners: new Set<() => void>(),
 	plain: null as null | (() => string),
+	selectText: null as AccessibilityAction | null,
+	input: null as TestInput | null,
+	setSelection: vi.fn(),
 }));
 
 vi.mock("react-native-gesture-handler", async () => {
@@ -41,7 +67,7 @@ vi.mock("react-native-gesture-handler", async () => {
 	return gestureHandlerModuleMock();
 });
 vi.mock("react-native", async () => {
-	const { createElement } = await import("react");
+	const { createElement, useImperativeHandle } = await import("react");
 	const props = (p: {
 		className?: string;
 		style?: unknown;
@@ -51,12 +77,32 @@ vi.mock("react-native", async () => {
 		"data-style": p.style ? JSON.stringify(p.style) : undefined,
 		"data-testid": p.testID,
 	});
-	const text = ({ children, ...rest }: { children: ReactNode }) =>
-		createElement("span", props(rest as never), children);
+	const text = ({
+		children,
+		onAccessibilityAction,
+		...rest
+	}: {
+		children: ReactNode;
+		onAccessibilityAction?: AccessibilityAction;
+	}) => {
+		if (onAccessibilityAction) host.selectText = onAccessibilityAction;
+		return createElement("span", props(rest as never), children);
+	};
 	const view = ({ children, ...rest }: { children: ReactNode }) =>
 		createElement("div", props(rest as never), children);
 	return {
 		Text: text,
+		TextInput: ({ ref, ...input }: TestInput & { ref?: unknown }) => {
+			useImperativeHandle(ref as never, () => ({
+				setSelection: host.setSelection,
+			}));
+			host.input = input;
+			return createElement(
+				"div",
+				{ "data-testid": "selection-input" },
+				input.value,
+			);
+		},
 		View: view,
 		ScrollView: view,
 		Pressable: view,
@@ -145,8 +191,23 @@ vi.mock("@/features/session/markdown", async (original) => {
 		},
 	};
 });
-/* Capture the real Markdown's text getter at the selectable wrapper boundary,
- * so a test can ask what Copy / select-all would read. */
+vi.mock("@/features/session/text-selection", async (original) => {
+	const actual =
+		await original<typeof import("@/features/session/text-selection")>();
+	return {
+		...actual,
+		subscribeTextSelection: (listener: () => void) => {
+			host.selectionListeners.add(listener);
+			const unsubscribe = actual.subscribeTextSelection(listener);
+			return () => {
+				host.selectionListeners.delete(listener);
+				unsubscribe();
+			};
+		},
+	};
+});
+/* Observe Markdown renders and its copy source without replacing the real
+ * wrapper, which must swap the whole formatted body in and out of selection. */
 vi.mock(
 	"@/features/session/components/selectable-message",
 	async (original) => {
@@ -156,16 +217,15 @@ vi.mock(
 			>();
 		return {
 			...actual,
-			SelectableMessage: (props: {
-				text: string | (() => string);
-				children: ReactNode;
-			}) => {
+			SelectableMessage: (
+				props: ComponentProps<typeof actual.SelectableMessage>,
+			) => {
 				host.body();
 				host.plain =
 					typeof props.text === "function"
 						? props.text
 						: () => props.text as string;
-				return props.children;
+				return createElement(actual.SelectableMessage, props);
 			},
 		};
 	},
@@ -185,6 +245,16 @@ let renders = 0;
 const container = () => dom.container as Element;
 const textOf = (node: Node): string =>
 	node.nodeValue ?? Array.from(node.childNodes, textOf).join("");
+function findTextNode(
+	value: string,
+	node: Node = container(),
+): Node | undefined {
+	if (node.nodeType === 3 && node.nodeValue === value) return node;
+	for (const child of Array.from(node.childNodes)) {
+		const found = findTextNode(value, child);
+		if (found) return found;
+	}
+}
 const FRAME_MS = 16;
 const tick = (ms: number) =>
 	act(async () => {
@@ -271,6 +341,8 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	host.appState = "active";
 	host.plain = null;
+	host.selectText = null;
+	host.input = null;
 });
 afterEach(async () => {
 	await act(async () => root.unmount());
@@ -368,14 +440,188 @@ describe("native arrivals in Markdown", () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
-	it.each(["selection", "background", "reduced motion"])(
+	it("does not replay a sealed birth when iOS selection exits without a delivery", async () => {
+		const Projection = ({ text }: { text: string }) => {
+			const tail = {
+				id: "fixture-row",
+				text,
+				kind: "assistant",
+				final: false,
+				text_complete: false,
+			} as TranscriptEntry;
+			const cue = useStreamArrival(
+				"fixture-session",
+				1,
+				tail,
+				tail.id,
+				[tail],
+				false,
+			);
+			return createElement(Markdown, { text, streaming: true, ...cue });
+		};
+		const show = (text: string) =>
+			act(async () => root.render(createElement(Projection, { text })));
+		const seed = "Original paragraph.";
+		const born = "The new paragraph.";
+		const joined = `${seed}\n\n${born}`;
+		await show(seed);
+		expect(host.start).not.toHaveBeenCalled();
+		await show(joined);
+		expect(host.firstOpacity).toHaveBeenCalledExactlyOnceWith(0.55);
+		expect(host.start).toHaveBeenCalledOnce();
+		const birthNode = findTextNode(born);
+		expect(birthNode).toBeDefined();
+		const parses = host.parseFrame.mock.calls.length;
+		const bodyRenders = host.body.mock.calls.length;
+
+		const select = host.selectText;
+		if (!select) throw new Error("no iOS Select text action");
+		await act(async () =>
+			select({ nativeEvent: { actionName: SELECT_TEXT_ACTION } }),
+		);
+		const input = host.input;
+		if (!input) throw new Error("selection did not replace the formatted body");
+		expect(input).toMatchObject({ value: joined, editable: false });
+		expect(host.setSelection).toHaveBeenCalledExactlyOnceWith(0, joined.length);
+		expect(findTextNode(born)).toBeUndefined();
+		await act(async () => {
+			input.onSelectionChange({
+				nativeEvent: { selection: { start: 0, end: joined.length } },
+			});
+			input.onSelectionChange({
+				nativeEvent: { selection: { start: 2, end: 2 } },
+			});
+		});
+		const restored = findTextNode(born);
+		expect(restored).toBeDefined();
+		expect(restored).not.toBe(birthNode);
+		expect(textOf(container())).toBe(seed + born);
+		expect(host.parseFrame).toHaveBeenCalledTimes(parses);
+		expect(host.body).toHaveBeenCalledTimes(bodyRenders);
+		expect(host.firstOpacity).toHaveBeenCalledOnce();
+		expect(host.start).toHaveBeenCalledOnce();
+	});
+
+	it("hands one suffix clock between paragraphs without remounting the old text", async () => {
+		const a = "A paragraph";
+		const grown = `${a} grows.`;
+		const b = "B starts.";
+		const pair = `${grown}\n\n${b}`;
+		await draw(a, { arrival: null });
+		const selectionBase = host.selectionListeners.size;
+		await draw(pair, { arrival: arrived(a) });
+		expect(fadedInk()).toEqual([{ text: " grows.", alpha: 0.55 }]);
+		const oldTail = findTextNode(" grows.");
+		expect(oldTail).toBeDefined();
+		await tick(100); // Both leaves would still be live after the handoff.
+		expect(vi.getTimerCount()).toBe(1);
+		await draw(`${pair} B grows.`, { arrival: arrived(pair) });
+		expect(textOf(container())).toBe(`${grown}${b} B grows.`);
+		expect(findTextNode(" grows.")).toBe(oldTail);
+		expect([
+			vi.getTimerCount(),
+			host.appStateListeners.size,
+			host.selectionListeners.size - selectionBase,
+		]).toEqual([1, 1, 1]); // RAF, AppState, and paint's selection subscription.
+		expect(fadedInk()).toEqual([{ text: " B grows.", alpha: 0.55 }]);
+		await tick(DURATIONS.fast + FRAME_MS);
+		expect(fadedInk()).toEqual([]);
+		expect(findTextNode(" grows.")).toBe(oldTail);
+		expect(vi.getTimerCount()).toBe(0);
+		expect(host.appStateListeners.size).toBe(0);
+		expect(host.selectionListeners.size).toBe(selectionBase);
+	});
+
+	it.each([
+		["這是中文", "測試"],
+		["日本語の", "文章です"],
+		["カタ", "カナ"],
+		["ロボットアームのパーツメーカー", "です"],
+		["𠮷", "野家"], // A supplementary-plane Han code point at the seam.
+	])(
+		"paints unspaced CJK %s + %s in full and fades only the suffix",
+		async (seed, suffix) => {
+			await draw(seed, { arrival: null });
+			const full = seed + suffix;
+			await draw(full, { arrival: arrived(seed) });
+			expect(textOf(container())).toBe(full);
+			expect(host.plain?.()).toBe(full);
+			expect(fadedInk()).toEqual([{ text: suffix, alpha: 0.55 }]);
+		},
+	);
+
+	it.each([
+		["かな", "\u3099字"],
+		["禰", "\u{E0100}明"],
+		["Accent ", "\u0301字"],
+		["Emoji 👩", "🏽‍💻"],
+		["Join 👩‍", "💻"],
+		["Flag 🇨", "🇦"],
+	])("does not split a joined cluster: %s + %s", async (seed, suffix) => {
+		await draw(seed, { arrival: null });
+		await draw(seed + suffix, { arrival: arrived(seed) });
+		expect(textOf(container())).toBe(seed + suffix);
+		expect(fadedInk()).toEqual([]);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("puts ordinary punctuation in the first and final commit", async () => {
+		await draw("!?", { arrival: arrived() });
+		expect(textOf(container())).toBe("!?");
+		await draw("!?.", { streaming: false, arrival: null });
+		expect(textOf(container())).toBe("!?.");
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("fades the appended span of an existing list item without refolding on paint", async () => {
+		const seed = "- First item\n- Second item";
+		const added = " gains a suffix. ";
+		await draw(seed, { arrival: null });
+		const firstItem = findTextNode("First item");
+		expect(firstItem).toBeDefined();
+		await draw(seed + added, { arrival: arrived(seed) });
+		expect(textOf(container())).toBe(`•First item•Second item${added}`);
+		expect(host.plain?.()).toBe(`• First item\n• Second item${added}`);
+		expect(fadedInk()).toEqual([{ text: added, alpha: 0.55 }]);
+		expect(host.start).not.toHaveBeenCalled();
+		const parsing = [
+			host.parseFrame.mock.calls.length,
+			host.parseInline.mock.calls.length,
+		];
+		await tick(DURATIONS.fast + FRAME_MS);
+		expect([
+			host.parseFrame.mock.calls.length,
+			host.parseInline.mock.calls.length,
+		]).toEqual(parsing);
+		expect(findTextNode("First item")).toBe(firstItem);
+		expect(fadedInk()).toEqual([]);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("does not also fade inline text when the whole list is newly born", async () => {
+		const prose = "Here are the items.";
+		await draw(prose, { arrival: null });
+		await draw(`${prose}\n\n- First item\n- Second item`, {
+			arrival: arrived(prose),
+		});
+		expect(textOf(container())).toBe(`${prose}•First item•Second item`);
+		expect(host.start).toHaveBeenCalledOnce();
+		expect(fadedInk()).toEqual([]);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it.each(["selection", "background", "reduced motion", "final"])(
 		"retires pending suffix paint for %s without replay",
 		async (why) => {
 			const seed = "Already visible.";
-			const text = `${seed} Now complete.`;
+			const suffix = " Now complete.";
+			const text = seed + suffix;
 			await draw(seed, { arrival: null });
+			const selectionBase = host.selectionListeners.size;
 			await draw(text, { arrival: arrived(seed) });
-			expect(fadedInk()).toEqual([{ text: " Now complete.", alpha: 0.55 }]);
+			expect(fadedInk()).toEqual([{ text: suffix, alpha: 0.55 }]);
+			const tail = findTextNode(suffix);
+			expect(tail).toBeDefined();
 			if (why === "selection") {
 				await act(async () => enterTextSelection("row-1"));
 			} else if (why === "background") {
@@ -383,13 +629,18 @@ describe("native arrivals in Markdown", () => {
 					host.appState = "background";
 					for (const listener of host.appStateListeners) listener("background");
 				});
+			} else if (why === "final") {
+				await draw(text, { arrival: null, streaming: false });
 			} else {
 				await draw(text, { arrival: null, motion: null });
 			}
 			expect(fadedInk()).toEqual([]);
 			expect(textOf(container())).toBe(text);
+			expect(findTextNode(suffix)).toBe(tail);
 			expect(host.plain?.()).toBe(text);
 			expect(vi.getTimerCount()).toBe(0);
+			expect(host.appStateListeners.size).toBe(0);
+			expect(host.selectionListeners.size).toBe(selectionBase);
 			await act(async () => exitTextSelection());
 			host.appState = "active";
 			await draw(text, { arrival: null });

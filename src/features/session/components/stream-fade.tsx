@@ -6,6 +6,7 @@ import {
 	useState,
 } from "react";
 import { Animated, Easing, Platform, View } from "react-native";
+import type { StreamArrival } from "@/features/session/stream-arrival";
 import { parseCubicBezier } from "@/ui/motion";
 import { DURATIONS, EASINGS } from "@/ui/tokens.gen";
 
@@ -99,15 +100,22 @@ export function StreamBlock({
 	children,
 	initialOpacity = STREAM_INITIAL_OPACITY,
 }: {
-	birth: object | null;
+	birth: StreamArrival | null;
 	motion: object | null;
 	children: ReactNode;
 	initialOpacity?: number;
 }) {
+	// iOS selection can swap out the body and remount the exact same React
+	// children, without Markdown rendering again. Consult the live arrival
+	// seal here, not a render-time boolean cached in those children.
 	const [born, setBorn] = useState<{
 		motion: object | null;
 		initialOpacity: number;
-	} | null>(() => (birth === null ? null : { motion: birth, initialOpacity }));
+	} | null>(() =>
+		birth !== null && !birth.sealed && motion !== null
+			? { motion, initialOpacity }
+			: null,
+	);
 	if (!born) return children;
 	// An open fence can start as prose. Retire that dimmer paint when it
 	// becomes code without remounting the wrapper or replaying either fade.
