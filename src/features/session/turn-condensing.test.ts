@@ -1112,6 +1112,232 @@ describe("a condensed turn folds its work in place (one bar per run of hidden ro
 		}
 	});
 
+	async function cappedCallHandoff() {
+		const opener = user("u1");
+		const prior = answer("a0", "Earlier answer.");
+		const settled = answer("a1", "Settled answer.");
+		const older = call("durable-old:x", "x", 2);
+		const current = call("durable-current:x", "x", 3);
+		const tail = [
+			user("u2"),
+			...Array.from({ length: 73 }, (_, i) =>
+				row({ id: `thought-${i}`, kind: "reasoning" }),
+			),
+			tool("tail-tool"),
+			streaming("tail-answer", "Still writing…"),
+		];
+		// The capped live frame knows only the second x. The overlapping journal
+		// page reaches the older x but not the streaming answer at the live edge.
+		const live = [opener, prior, call("tc-x", "x", 3), settled, ...tail];
+		const prefix = [opener, older, prior, current, settled];
+		const page = [...prefix, ...tail.slice(0, -1)];
+		expect([live.length, page.length]).toEqual([80, 80]);
+		const history = new HistoryWindow(
+			async () => ({ entries: page, has_more: false }),
+			() => {},
+		);
+		history.seedFromCache(projection([opener]));
+		history.accept({ ...projection(live), transcript_head_pinned: true });
+		const before = planFor(history.visibleRows);
+		const key = keyAt(before, 0);
+		const open = planFor(history.visibleRows, before, new Set([key]));
+		expect(entryIdsOf(open)).toContain("tc-x");
+		const closed = condensePlan({
+			entries: history.visibleRows,
+			expanded: new Set(),
+			closed: new Set([key]),
+			latch: open.latch,
+		});
+		const bar = barsOf(closed)[0];
+		expect(bar).toMatchObject({
+			expanded: false,
+			facts: { steps: 1, durationS: 3 },
+		});
+		expect(itemIdsOf(closed).slice(0, 5)).toEqual([
+			"u1",
+			"a0",
+			bar?.id,
+			"a1",
+			"u2",
+		]);
+		await history.load(true);
+		expect(history.visibleRows).toEqual([...prefix, ...tail]);
+		return { history, prefix, tail, closed, key, older, current };
+	}
+
+	it("keeps a closed tool run in place across a capped refresh with an older repeated call", async () => {
+		const { history, closed, key, older, current } = await cappedCallHandoff();
+		const bar = barsOf(closed)[0];
+		const after = condensePlan({
+			entries: history.visibleRows,
+			expanded: new Set(),
+			closed: new Set([key]),
+			latch: closed.latch,
+		});
+		expect(barsOf(after)).toEqual(barsOf(closed));
+		expect(itemIdsOf(after).slice(0, 6)).toEqual([
+			"u1",
+			older.id,
+			"a0",
+			bar?.id,
+			"a1",
+			"u2",
+		]);
+		expect(
+			after.turns[0]?.runs.map(({ key, hiddenIds }) => ({ key, hiddenIds })),
+		).toEqual([{ key, hiddenIds: [current.id] }]);
+		expect(after.turns[1]?.condensed).toBe(false);
+		expect(itemIdsOf(after).slice(-2)).toEqual(["tail-tool", "tail-answer"]);
+		const reopened = planFor(history.visibleRows, after, new Set([key]));
+		expect(itemIdsOf(reopened).slice(0, 7)).toEqual([
+			"u1",
+			older.id,
+			"a0",
+			bar?.id,
+			current.id,
+			"a1",
+			"u2",
+		]);
+	});
+
+	it("folds a settled wake separately after the capped refresh, never the streaming turn", async () => {
+		const { history, prefix, tail, closed, older } = await cappedCallHandoff();
+		const after = planFor(history.visibleRows, closed);
+		const continuation = [wake("wake"), call("wake-tool:x", "x", 4)];
+		history.accept(projection([...prefix, ...continuation, ...tail]));
+		const running = planFor(history.visibleRows, after);
+		expect(barsOf(running)).toEqual(barsOf(closed));
+		expect(entryIdsOf(running).slice(0, 7)).toEqual([
+			"u1",
+			older.id,
+			"a0",
+			"a1",
+			"wake",
+			"wake-tool:x",
+			"u2",
+		]);
+		const final = answer("a2", "Wake answer.");
+		history.accept(projection([...prefix, ...continuation, final, ...tail]));
+		const settled = planFor(history.visibleRows, running);
+		const bars = barsOf(settled);
+		expect(bars[0]).toEqual(barsOf(closed)[0]);
+		expect(bars[1]).toMatchObject({
+			expanded: false,
+			facts: { steps: 1, durationS: 4 },
+		});
+		expect(itemIdsOf(settled).slice(0, 8)).toEqual([
+			"u1",
+			older.id,
+			"a0",
+			bars[0]?.id,
+			"a1",
+			bars[1]?.id,
+			"a2",
+			"u2",
+		]);
+		expect(settled.turns[0]?.runs[1]?.hiddenIds).toEqual([
+			"wake",
+			"wake-tool:x",
+		]);
+		const opened = planFor(
+			history.visibleRows,
+			settled,
+			new Set([keyAt(settled, 1)]),
+		);
+		expect(entryIdsOf(opened).slice(0, 8)).toEqual([
+			"u1",
+			older.id,
+			"a0",
+			"a1",
+			"wake",
+			"wake-tool:x",
+			"a2",
+			"u2",
+		]);
+		expect(settled.turns[1]?.condensed).toBe(false);
+		expect(itemIdsOf(settled).slice(-2)).toEqual(["tail-tool", "tail-answer"]);
+	});
+
+	it("uses an exact work row to distinguish repeated calls inside the same answers", () => {
+		const prefix = [user("u1"), answer("a0")];
+		const suffix = [answer("a1"), user("u2")];
+		const exact = tool("exact-tool", 1);
+		const before = planFor([...prefix, call("tc-x", "x", 3), exact, ...suffix]);
+		const rows = [
+			...prefix,
+			call("durable-current:x", "x", 3),
+			exact,
+			call("durable-other:x", "x", 2),
+			...suffix,
+		];
+		const after = planFor(rows, before);
+		expect(
+			after.turns[0]?.runs.map(({ key, hiddenIds }) => ({ key, hiddenIds })),
+		).toEqual([
+			{ key: keyAt(before, 0), hiddenIds: ["durable-current:x", exact.id] },
+		]);
+		expect(barsOf(after)).toEqual(barsOf(before));
+		expect(itemIdsOf(after)).toEqual([
+			"u1",
+			"a0",
+			"turn-bar-u1",
+			"durable-other:x",
+			"a1",
+			"u2",
+		]);
+	});
+
+	it.each([
+		"same bounds, two candidates",
+		"other side of the answer",
+		"capped lower bound",
+		"durable to durable",
+	] as const)("leaves an unproved rekey raw (%s)", (scenario) => {
+		const opener = user("u1");
+		const prior = answer("a0");
+		const closing = answer("a1");
+		const durable = call("durable-unrelated:x", "x", 2);
+		const original = call(
+			scenario === "durable to durable" ? "durable-original:x" : "tc-x",
+			"x",
+			3,
+		);
+		const before = condensePlan({
+			entries: [opener, prior, original, closing],
+			expanded: new Set(),
+			latch: new Map(),
+			live: false,
+		});
+		const segment = {
+			"same bounds, two candidates": [
+				prior,
+				durable,
+				call("durable-second:x", "x", 9),
+			],
+			"other side of the answer": [durable, prior],
+			"capped lower bound": [durable],
+			"durable to durable": [prior, durable],
+		}[scenario];
+		// With no proof of the old span end, even a complete a2 cannot count
+		// either the alleged alias or the fresh wake tool as already settled.
+		const rows = [
+			opener,
+			...segment,
+			closing,
+			tool("wake-tool", 4),
+			answer("a2"),
+		];
+		const after = condensePlan({
+			entries: rows,
+			expanded: new Set(),
+			latch: before.latch,
+			live: false,
+		});
+		expect(entryIdsOf(after)).toEqual(rows.map(({ id }) => id));
+		expect(barsOf(after)).toEqual(barsOf(before));
+		expect(after.latch.get(opener.id)).toBe(before.latch.get(opener.id));
+	});
+
 	it("a lone run still renders one bar right under the prompt, as before", () => {
 		const plan = condensePlan({
 			entries: [user("u1"), tool("t1"), tool("t2"), answer("a1"), user("next")],

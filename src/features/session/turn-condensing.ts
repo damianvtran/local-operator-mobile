@@ -361,6 +361,9 @@ interface SettledRow {
 	/** Prefer the durable id once seen. The original id stays in `hiddenIds`. */
 	id: string;
 	callKey?: string;
+	/** The exact visible fences surrounding this slot at settlement. An
+	 * unbounded slot can still match by id, but has no evidence for a rekey. */
+	aliasBand?: string;
 	facts: TurnBarFacts;
 	runKey?: string;
 }
@@ -527,14 +530,18 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 	turns.forEach((turn, index) => {
 		const isActive = index === turns.length - 1 && (input.live ?? true);
 		const previous = latch.get(turn.key);
-		const { slots, ambiguous } = previous
+		const { slots, ambiguous, closingAt } = previous
 			? matchSettledRows(entries, turn, previous)
-			: { slots: new Map<number, number>(), ambiguous: undefined };
+			: {
+					slots: new Map<number, number>(),
+					ambiguous: undefined,
+					closingAt: undefined,
+				};
 		// A continuation stays raw until it has settled again. Once settled it
 		// can add work, but cannot take the existing work out of its latch.
 		const settled =
 			!isActive && turn.opensWithUserRow
-				? growTurnSpan(entries, turn, previous, slots, ambiguous)
+				? growTurnSpan(entries, turn, previous, slots, ambiguous, closingAt)
 				: previous;
 		const layout =
 			settled && partitionTurn(entries, turn, settled, slots, isOpen);
@@ -631,12 +638,51 @@ function appendSlot(buckets: Map<string, number[]>, key: string, slot: number) {
 	else buckets.set(key, [slot]);
 }
 
-/** Exact ids reserve their occurrences first. A canonical key is only a bridge
- * from live to durable (or back while a stale projection is painted), never a
- * reason to alias two different journal rows. The old answer, when present,
- * separates possible aliases from a continuation with the same call id. Pair
- * repeats in occurrence order only when both sides account for the same number;
- * otherwise leave candidates raw rather than steal ownership or double-count. */
+interface AliasBand {
+	key: string;
+	start: number;
+	end: number;
+}
+
+/** Both neighboring fences must survive by exact id. The opener alone cannot
+ * locate work in a capped window, and neither an inserted nor a missing answer
+ * permits its neighbors to trade owners. A quiet close also fences its work. */
+function aliasBands(entries: readonly TranscriptEntry[], turn: TranscriptTurn) {
+	let left = { id: turn.key, at: turn.start };
+	const fences: (typeof left)[] = [];
+	const seen = new Set([turn.key]);
+	const repeated = new Set<string>();
+	for (let at = turn.start + 1; at <= turn.end; at += 1) {
+		const row = entries[at];
+		if (!row) continue;
+		if (seen.has(row.id)) repeated.add(row.id);
+		seen.add(row.id);
+		if (staysVisibleOutsideTurnBar(row) || isQuietCloseEntry(row)) {
+			fences.push({ id: row.id, at });
+		}
+	}
+	const bands: AliasBand[] = [];
+	for (const right of fences) {
+		if (
+			left.at + 1 < right.at &&
+			!repeated.has(left.id) &&
+			!repeated.has(right.id)
+		) {
+			bands.push({
+				key: JSON.stringify([left.id, right.id]),
+				start: left.at + 1,
+				end: right.at,
+			});
+		}
+		left = right;
+	}
+	return { bands, repeated };
+}
+
+/** Exact ids reserve their occurrences first. Canonical keys bridge live and
+ * durable (including a stale live repaint), never two different journal rows.
+ * A shared answer/row band is split further at exact settled slots: counts and
+ * occurrence order are meaningful only inside the same proven interval. */
 function matchSettledRows(
 	entries: readonly TranscriptEntry[],
 	turn: TranscriptTurn,
@@ -649,45 +695,109 @@ function matchSettledRows(
 		if (row) appendSlot(exact, row.id, slot);
 	}
 	const slots = new Map<number, number>();
-	const unmatched = new Map<string, number[]>();
-	let beforeClosing = true;
+	const unmatched = new Map<number, string>();
+	let closingAt: number | undefined;
 	let ambiguous: Set<number> | undefined;
 	for (let at = turn.start + 1; at <= turn.end; at += 1) {
 		const row = entries[at];
 		if (!row) continue;
-		if (row.id === latched.closingId) beforeClosing = false;
+		if (row.id === latched.closingId) closingAt ??= at;
 		const slot = exact.get(row.id)?.pop();
 		if (slot !== undefined) slots.set(at, slot);
-		else if (beforeClosing) {
+		else if (closingAt === undefined) {
 			const call = callKeyOf(row);
-			if (call) appendSlot(unmatched, `${!liveCallId(row.id)}:${call}`, at);
+			if (call) unmatched.set(at, `${!liveCallId(row.id)}:${call}`);
 		}
 	}
 	if (unmatched.size === 0 || slots.size === rows.length)
-		return { slots, ambiguous };
-	const aliases = new Map<string, number[]>();
+		return { slots, ambiguous, closingAt };
+	const missingKeys = new Set<string>();
 	for (const remaining of exact.values()) {
 		for (const slot of remaining) {
 			const row = rows[slot];
-			if (row?.callKey)
-				appendSlot(aliases, `${liveCallId(row.id)}:${row.callKey}`, slot);
+			if (row?.callKey) missingKeys.add(`${liveCallId(row.id)}:${row.callKey}`);
 		}
 	}
-	for (const [key, positions] of unmatched) {
-		const candidates = aliases.get(key);
-		if (!candidates) continue;
-		if (candidates.length !== positions.length) {
-			ambiguous ??= new Set();
-			for (const at of positions) ambiguous.add(at);
-			continue;
-		}
-		candidates.sort((a, b) => a - b);
-		positions.forEach((at, index) => {
-			const slot = candidates[index];
-			if (slot !== undefined) slots.set(at, slot);
-		});
+	for (const [at, key] of unmatched) {
+		if (!missingKeys.has(key)) continue;
+		ambiguous ??= new Set();
+		ambiguous.add(at);
 	}
-	return { slots, ambiguous };
+	if (!ambiguous) return { slots, ambiguous, closingAt };
+
+	// An exact slot may subdivide its original band, but a missing, repeated,
+	// or reordered fence cannot certify an occurrence on the other side.
+	const exactAt = new Map<number, number>();
+	for (const [at, slot] of slots) exactAt.set(slot, at);
+	const members = new Map<string, number[]>();
+	const seen = new Set<string>();
+	const repeatedSettled = new Set<string>();
+	for (const [slot, row] of rows.entries()) {
+		if (seen.has(row.id)) repeatedSettled.add(row.id);
+		seen.add(row.id);
+		if (row.aliasBand) appendSlot(members, row.aliasBand, slot);
+	}
+	const { bands, repeated } = aliasBands(entries, turn);
+	for (const { key, start, end } of bands) {
+		const old = members.get(key);
+		if (!old) continue;
+		const fences: number[] = [];
+		const aliases = new Map<string, number[]>();
+		let last = start - 1;
+		let ordered = true;
+		for (const slot of old) {
+			const row = rows[slot];
+			if (!row) continue;
+			const at = exactAt.get(slot);
+			if (at === undefined) {
+				if (row.callKey) {
+					appendSlot(
+						aliases,
+						`${fences.length}:${liveCallId(row.id)}:${row.callKey}`,
+						slot,
+					);
+				}
+			} else if (
+				at <= last ||
+				at >= end ||
+				repeated.has(row.id) ||
+				repeatedSettled.has(row.id)
+			) {
+				ordered = false;
+				break;
+			} else {
+				fences.push(at);
+				last = at;
+			}
+		}
+		if (!ordered || aliases.size === 0) continue;
+		const candidates = new Map<string, number[]>();
+		let fence = 0;
+		for (let at = start; at < end; at += 1) {
+			if (slots.has(at)) {
+				if (fences[fence] !== at) {
+					ordered = false;
+					break;
+				}
+				fence += 1;
+			} else {
+				const call = unmatched.get(at);
+				if (call) appendSlot(candidates, `${fence}:${call}`, at);
+			}
+		}
+		if (!ordered) continue;
+		for (const [call, positions] of candidates) {
+			const remaining = aliases.get(call);
+			if (remaining?.length !== positions.length) continue;
+			for (const [i, at] of positions.entries()) {
+				const slot = remaining[i];
+				if (slot === undefined) continue;
+				slots.set(at, slot);
+				ambiguous.delete(at);
+			}
+		}
+	}
+	return { slots, ambiguous, closingAt };
 }
 
 /** The witness before the old closing must still be present: an earlier or
@@ -699,6 +809,7 @@ function growTurnSpan(
 	previous: LatchedTurn | undefined,
 	slots: Map<number, number>,
 	ambiguous: ReadonlySet<number> | undefined,
+	closingAt: number | undefined,
 ): LatchedTurn | undefined {
 	let oldClosing = turn.start;
 	if (previous) {
@@ -714,14 +825,18 @@ function growTurnSpan(
 				break;
 		}
 		if (at === turn.start || at + 1 >= turn.end) return previous;
-		oldClosing = at + 1;
+		oldClosing = Math.max(at + 1, closingAt ?? turn.start);
 	}
 	const closing = closingAnswerIndex(entries, turn);
 	if (closing === null || closing <= oldClosing) return previous;
 	const added: SettledRow[] = [];
 	const limit = Math.min(closing, turn.end + 1);
 	const facts = { ...(previous?.facts ?? NO_WORK) };
-	for (let at = turn.start + 1; at < limit; at += 1) {
+	let bands: AliasBand[] | undefined;
+	let bandIndex = 0;
+	// A new completion settles the continuation, not an older uncovered row
+	// that paging inserted before the witnessed closing.
+	for (let at = Math.max(turn.start + 1, oldClosing); at < limit; at += 1) {
 		const row = entries[at];
 		if (
 			!row ||
@@ -731,8 +846,16 @@ function growTurnSpan(
 		)
 			continue;
 		const contribution = workFacts(row);
+		bands ??= aliasBands(entries, turn).bands;
+		let band = bands[bandIndex];
+		while (band && band.end <= at) band = bands[++bandIndex];
 		slots.set(at, (previous?.rows.length ?? 0) + added.length);
-		added.push({ id: row.id, callKey: callKeyOf(row), facts: contribution });
+		added.push({
+			id: row.id,
+			callKey: callKeyOf(row),
+			aliasBand: band && at >= band.start ? band.key : undefined,
+			facts: contribution,
+		});
 		addWork(facts, contribution);
 	}
 	if (added.length === 0) return previous;
