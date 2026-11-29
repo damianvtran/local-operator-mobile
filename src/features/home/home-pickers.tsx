@@ -29,6 +29,7 @@ import {
 	EffortRungRow,
 	groupByProvider,
 	ModelOptionRow,
+	ModelSearchField,
 	RunSettingsSheet,
 } from "@/features/session/components/model-sheet";
 import { HEADER_AVATAR_PT } from "@/features/session/header";
@@ -660,15 +661,11 @@ export const RunSettingsPicker = ({
 			 *  the field stays above the keyboard (TestFlight 1295). */
 			modelSearch={
 				model.models.length > MODEL_SEARCH_THRESHOLD ? (
-					<View className="px-3 pb-2">
-						<Input
-							label={t("mobile.home.picker.model_search")}
-							value={query}
-							onChangeText={setQuery}
-							autoCapitalize="none"
-							testID={CONTROL.homeModelSearch}
-						/>
-					</View>
+					<ModelSearchField
+						query={query}
+						onChange={setQuery}
+						testID={CONTROL.homeModelSearch}
+					/>
 				) : null
 			}
 			effort={<EffortChoices {...effort} editable={editable} />}

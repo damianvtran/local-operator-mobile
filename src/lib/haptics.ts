@@ -10,7 +10,7 @@ import { Platform } from "react-native";
  * anything:
  *
  *  - `light`     an action was taken (send);
- *  - `selection` a surface arrived or left (a sheet opening or closing);
+ *  - `selection` a surface arrived or left, or a run setting was explicitly picked;
  *  - `warning`   a destructive choice was confirmed.
  *
  * CONSTRAINTS, each of which is why this is a helper and not three imports:

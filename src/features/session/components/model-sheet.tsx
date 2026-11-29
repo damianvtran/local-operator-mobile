@@ -1,13 +1,19 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
 import type { ModelEntry } from "@/contracts";
-import { effortLabel } from "@/features/home/picker-model";
+import {
+	effortLabel,
+	filterModels,
+	selectorOf,
+} from "@/features/home/picker-model";
+import { MODEL_SEARCH_THRESHOLD } from "@/features/home/picker-search-threshold";
 import {
 	modelSearchReached,
 	type RunSettingLock,
 	type RunSettingSection,
 } from "@/features/session/composer-controls";
+import type { RunSettingPick } from "@/features/session/use-stored-model";
 import { t } from "@/i18n";
 import {
 	CONTROL,
@@ -17,12 +23,15 @@ import {
 	SURFACE,
 	state,
 } from "@/ui/a11y";
+import { useTokenColor } from "@/ui/appearance";
 import { Sheet } from "@/ui/components";
 import { Alert } from "@/ui/components/alert";
 import { Badge } from "@/ui/components/badge";
 import { Button } from "@/ui/components/button";
+import { Input } from "@/ui/components/input";
 import { SectionHeader } from "@/ui/components/section-header";
 import { useComposedDir } from "@/ui/direction";
+import { TOUCH_FLOOR } from "@/ui/layout";
 import { CONTROL_DISABLED_INK, cx } from "@/ui/variants";
 
 /**
@@ -45,7 +54,9 @@ interface ProviderGroup {
 }
 
 /** Stable grouping: first-seen provider order, wire order within a group. */
-export const groupByProvider = (models: ModelEntry[]): ProviderGroup[] => {
+export const groupByProvider = (
+	models: readonly ModelEntry[],
+): ProviderGroup[] => {
 	const groups: ProviderGroup[] = [];
 	const seen = new Map<string, ProviderGroup>();
 	for (const model of models) {
@@ -61,9 +72,23 @@ export const groupByProvider = (models: ModelEntry[]): ProviderGroup[] => {
 	return groups;
 };
 
-/** A model's identity as the projection spells it. */
-export const selectorOf = (model: ModelEntry): string =>
-	`${model.provider}/${model.model_id}`;
+const PICKER_ROW_STYLE = { minHeight: TOUCH_FLOOR };
+
+/* Keep the moving mark inside the row's existing indicator slot. In particular
+ * changing an effort row's width while waiting could re-wrap under a thumb. */
+const PendingMark = ({ compact = false }: { compact?: boolean }) => {
+	const color = useTokenColor("accent");
+	return (
+		<ActivityIndicator
+			size="small"
+			color={color}
+			style={compact ? { transform: [{ scale: 0.5 }] } : undefined}
+			aria-hidden
+			accessibilityElementsHidden
+			importantForAccessibility="no"
+		/>
+	);
+};
 
 /**
  * One model row, shared by the session's model sheet and the home's model picker
@@ -75,12 +100,14 @@ export const selectorOf = (model: ModelEntry): string =>
 export const ModelOptionRow = ({
 	model,
 	selected: isSelected,
+	pending = false,
 	onPress,
 	badge = null,
 	disabled: lockedOut = false,
 }: {
 	model: ModelEntry;
 	selected: boolean;
+	pending?: boolean;
 	onPress: () => void;
 	badge?: string | null;
 	/** The whole picker is read-only (a started conversation's options are
@@ -101,47 +128,68 @@ export const ModelOptionRow = ({
 			accessibilityState={state({
 				selected: isSelected,
 				disabled: inert,
+				busy: pending || undefined,
 			})}
+			aria-busy={pending || undefined}
 			disabled={inert}
 			onPress={onPress}
 			testID={modelOptionId(model.model_id)}
 		>
-			<View className="min-h-11 flex-row items-center gap-2 px-3">
-				<Text
-					/* A disconnected row is genuinely inactive: `disconnected` is the same
-					 *  predicate as the `disabled` on the Pressable above, so SC 1.4.3
-					 *  exempts this text and `ink-disabled` would conform. It is still the
-					 *  wrong ink: the label NAMES the model, and the kit's disabled-label
-					 *  ink is `CONTROL_DISABLED_INK` (`ink-dim`) — the rule Button, Chip and
-					 *  the disabled field already follow. `ink-disabled` measured 2.96:1
-					 *  light / 1.99:1 dark on the sheet's own `elevated` surface, and
-					 *  `ink-dim` measures 6.14 / 5.25 there.
-					 *
-					 *  The unavailability does not rest on the ink: the row also renders the
-					 *  words "not connected" beside it, so nothing is lost by lifting the
-					 *  label to a readable role. */
+			{({ pressed }) => (
+				<View
+					style={PICKER_ROW_STYLE}
 					className={cx(
-						"min-w-0 flex-1 text-body-sm",
-						inert ? CONTROL_DISABLED_INK : "text-ink",
+						"flex-row items-center gap-2 rounded-md px-3",
+						pressed && !inert && "bg-sunken",
 					)}
-					numberOfLines={1}
 				>
-					{model.label ?? model.name}
-				</Text>
-				{disconnected ? (
-					<Text className="shrink-0 text-meta text-ink-dim">
-						{notConnected}
+					<Text
+						/* A disconnected row is genuinely inactive: `disconnected` is the same
+						 *  predicate as the `disabled` on the Pressable above, so SC 1.4.3
+						 *  exempts this text and `ink-disabled` would conform. It is still the
+						 *  wrong ink: the label NAMES the model, and the kit's disabled-label
+						 *  ink is `CONTROL_DISABLED_INK` (`ink-dim`) — the rule Button, Chip and
+						 *  the disabled field already follow. `ink-disabled` measured 2.96:1
+						 *  light / 1.99:1 dark on the sheet's own `elevated` surface, and
+						 *  `ink-dim` measures 6.14 / 5.25 there.
+						 *
+						 *  The unavailability does not rest on the ink: the row also renders the
+						 *  words "not connected" beside it, so nothing is lost by lifting the
+						 *  label to a readable role. */
+						className={cx(
+							"min-w-0 flex-1 text-body-sm",
+							inert ? CONTROL_DISABLED_INK : "text-ink",
+						)}
+						numberOfLines={1}
+					>
+						{model.label ?? model.name}
 					</Text>
-				) : null}
-				{/* `center`: the row is `items-center`, and the badge's default
-				 *  `self-start` would pin it to the row's top edge (design D1). */}
-				{badge !== null ? <Badge label={badge} align="center" /> : null}
-				{isSelected ? (
-					<Text className="shrink-0 text-accent" aria-hidden>
-						✓
-					</Text>
-				) : null}
-			</View>
+					{disconnected ? (
+						<Text className="shrink-0 text-meta text-ink-dim">
+							{notConnected}
+						</Text>
+					) : null}
+					{/* `center`: the row is `items-center`, and the badge's default
+					 *  `self-start` would pin it to the row's top edge (design D1). */}
+					{badge !== null ? <Badge label={badge} align="center" /> : null}
+					<View
+						className="size-5 shrink-0 items-center justify-center"
+						pointerEvents="none"
+					>
+						{isSelected ? (
+							<Text
+								className="text-accent"
+								allowFontScaling={false}
+								aria-hidden
+							>
+								✓
+							</Text>
+						) : pending ? (
+							<PendingMark />
+						) : null}
+					</View>
+				</View>
+			)}
 		</Pressable>
 	);
 };
@@ -156,6 +204,7 @@ export const EffortRungRow = ({
 	rung,
 	label,
 	selected,
+	pending = false,
 	onPress,
 	badge = null,
 	disabled = false,
@@ -165,6 +214,7 @@ export const EffortRungRow = ({
 	rung: string;
 	label: string;
 	selected: boolean;
+	pending?: boolean;
 	onPress: () => void;
 	/** Defaults to the rung's own id; the home's "this computer's level" row is
 	 *  not a rung and names itself. */
@@ -172,7 +222,7 @@ export const EffortRungRow = ({
 	badge?: string | null;
 	disabled?: boolean;
 	/** Hug the label instead of filling the row, so the rungs wrap side by side
-	 *  in `EffortRungGroup` (design round 1, D1). The 44 pt touch floor stays. */
+	 *  in `EffortRungGroup` (design round 1, D1). The platform touch floor stays. */
 	compact?: boolean;
 }) => (
 	<Pressable
@@ -184,7 +234,11 @@ export const EffortRungRow = ({
 		 *  (UX U9, QA Q3). `aria-checked` is the ARIA state for role=radio; native
 		 *  ignores it in favour of the state above, so the two are written together,
 		 *  as `segmented.tsx` does. */
-		accessibilityState={{ ...state({ selected, disabled }), checked: selected }}
+		accessibilityState={{
+			...state({ selected, disabled, busy: pending || undefined }),
+			checked: selected,
+		}}
+		aria-busy={pending || undefined}
 		aria-checked={selected}
 		disabled={disabled}
 		onPress={onPress}
@@ -195,36 +249,43 @@ export const EffortRungRow = ({
 		 *  (round 2 F1/Q5). Its label and badge then wrap inside the rung. */
 		className={compact ? "max-w-full shrink" : undefined}
 	>
-		<View
-			className={cx(
-				"min-h-11 flex-row items-center gap-2 px-3",
-				compact ? "flex-wrap" : null,
-			)}
-		>
-			{/* Only the selected rung paints its dot; the others keep the 8 pt slot
-			 *  so labels do not shift. An unselected `bg-hairline` dot measured
-			 *  1.23:1 dark / 1.44:1 light on `elevated` — under the 3:1 non-text
-			 *  floor, and read as an indent rather than a state (design D5, the
-			 *  relay's model sheet dropped it for the same reason). The selected
-			 *  state does not rest on the dot alone: the row is announced checked. */}
+		{({ pressed }) => (
 			<View
+				style={PICKER_ROW_STYLE}
 				className={cx(
-					"h-2 w-2 rounded-full",
-					selected ? "bg-accent" : "bg-transparent",
-				)}
-			/>
-			<Text
-				className={cx(
-					compact
-						? "shrink font-mono text-mono"
-						: "min-w-0 flex-1 font-mono text-mono",
-					disabled ? CONTROL_DISABLED_INK : "text-ink",
+					"flex-row items-center gap-2 rounded-md px-3",
+					compact ? "flex-wrap" : null,
+					pressed && !disabled && "bg-sunken",
 				)}
 			>
-				{label}
-			</Text>
-			{badge !== null ? <Badge label={badge} align="center" /> : null}
-		</View>
+				{/* Only the selected rung paints its dot; the others keep the 8 pt slot
+				 *  so labels do not shift. An unselected `bg-hairline` dot measured
+				 *  1.23:1 dark / 1.44:1 light on `elevated` — under the 3:1 non-text
+				 *  floor, and read as an indent rather than a state (design D5, the
+				 *  relay's model sheet dropped it for the same reason). The selected
+				 *  state does not rest on the dot alone: the row is announced checked. */}
+				<View
+					className={cx(
+						"h-2 w-2 rounded-full shrink-0 items-center justify-center",
+						selected ? "bg-accent" : "bg-transparent",
+					)}
+					pointerEvents="none"
+				>
+					{pending && !selected ? <PendingMark compact /> : null}
+				</View>
+				<Text
+					className={cx(
+						compact
+							? "shrink font-mono text-mono"
+							: "min-w-0 flex-1 font-mono text-mono",
+						disabled ? CONTROL_DISABLED_INK : "text-ink",
+					)}
+				>
+					{label}
+				</Text>
+				{badge !== null ? <Badge label={badge} align="center" /> : null}
+			</View>
+		)}
 	</Pressable>
 );
 
@@ -241,6 +302,28 @@ export const EffortRungGroup = ({ children }: { children: ReactNode }) => (
 		testID={SURFACE.effortRungs}
 	>
 		{children}
+	</View>
+);
+
+/** Home and session use the same field so the pinned keyboard layout, copy,
+ * and input behaviour don't drift. Each host keeps its own search query. */
+export const ModelSearchField = ({
+	query,
+	onChange,
+	testID,
+}: {
+	query: string;
+	onChange: (query: string) => void;
+	testID: string;
+}) => (
+	<View className="px-3 pb-2">
+		<Input
+			label={t("mobile.home.picker.model_search")}
+			value={query}
+			onChangeText={onChange}
+			autoCapitalize="none"
+			testID={testID}
+		/>
 	</View>
 );
 
@@ -292,7 +375,7 @@ export const RunSettingsSheet = ({
 	model: ReactNode;
 	/** `null` draws no effort section at all (`{ kind: "hidden" }`). */
 	effort: ReactNode;
-	/** A search over the model list (the home's long catalogue). Pinned under
+	/** A search over a long model list. Pinned under
 	 *  the title, but only once the reader reaches the models: see below. */
 	modelSearch?: ReactNode;
 	modelTestID: string;
@@ -432,6 +515,7 @@ export const SessionRunSettingsSheet = ({
 	effort,
 	summary,
 	error,
+	pendingPick = null,
 	onPickModel,
 	onPickEffort,
 }: {
@@ -449,10 +533,19 @@ export const SessionRunSettingsSheet = ({
 	effort: RunSettingSection;
 	summary: string | null;
 	error: string | null;
+	pendingPick?: RunSettingPick | null;
 	onPickModel: (model: ModelEntry) => void;
 	onPickEffort: (effort: string) => void;
 }) => {
-	const groups = groupByProvider(models);
+	const [query, setQuery] = useState("");
+	useEffect(() => {
+		if (!visible) setQuery("");
+	}, [visible]);
+	const searchable =
+		model.kind === "list" && models.length > MODEL_SEARCH_THRESHOLD;
+	const groups = groupByProvider(
+		searchable ? filterModels(models, query) : models,
+	);
 	return (
 		<RunSettingsSheet
 			visible={visible}
@@ -465,6 +558,15 @@ export const SessionRunSettingsSheet = ({
 			error={error}
 			modelTestID={SURFACE.modelSheet}
 			effortTestID={SURFACE.effortSheet}
+			modelSearch={
+				searchable ? (
+					<ModelSearchField
+						query={query}
+						onChange={setQuery}
+						testID={CONTROL.sessionModelSearch}
+					/>
+				) : null
+			}
 			effort={
 				effort.kind === "hidden" ? null : effort.kind === "locked" ? (
 					<LockedSetting lock={effort.lock} />
@@ -479,6 +581,9 @@ export const SessionRunSettingsSheet = ({
 								label={effortLabel(rung)}
 								compact
 								selected={rung === selectedEffort}
+								pending={
+									pendingPick?.kind === "effort" && pendingPick.value === rung
+								}
 								onPress={() => onPickEffort(rung)}
 							/>
 						))}
@@ -504,6 +609,10 @@ export const SessionRunSettingsSheet = ({
 										key={selectorOf(entry)}
 										model={entry}
 										selected={selectorOf(entry) === selectedModel}
+										pending={
+											pendingPick?.kind === "model" &&
+											pendingPick.value === selectorOf(entry)
+										}
 										onPress={() => onPickModel(entry)}
 									/>
 								))}
@@ -527,9 +636,13 @@ export const SessionRunSettingsSheet = ({
 									/>
 								) : null}
 							</View>
-						) : models.length === 0 ? (
+						) : groups.length === 0 ? (
 							<Text className="px-3 py-2 text-body-sm text-ink-dim">
-								{t("mobile.home.picker.model_empty")}
+								{t(
+									searchable
+										? "mobile.home.picker.model_no_match"
+										: "mobile.home.picker.model_empty",
+								)}
 							</Text>
 						) : null}
 					</>
