@@ -338,8 +338,9 @@ test("all actual socket rows consume the captured corpus, with teardown and jour
 	const sha = commitCorpus(repo, selected);
 	const captured = verifiedFiles(repo.dir, sha, [selected]);
 	const capturedHealth = captured.get(pathToFileURL(ownedBody).href);
+	assert(capturedHealth !== undefined, "missing captured health fixture");
 	assert(
-		capturedHealth?.equals(bytes),
+		capturedHealth.equals(bytes),
 		"Git capture must contain the owned health fixture",
 	);
 
