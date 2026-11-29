@@ -979,6 +979,62 @@ receipt records `provenance` (intended inputs vs actual run/artifact metadata).
   receipt says `pull_request-merge`, never literal-head provenance.
 - **Dispatch:** `gh workflow run e2e.yml --ref <branch> -f proof_mode=chrome-ios-proof -f native_run_id=<ios run> -f native_artifact_sha256=<sha256> -f native_source_sha=<40-char sha> [-f base_run_id=<main ios run> -f base_artifact_sha256=<sha256> -f base_source_sha=<sha>]`.
 
+## Guard native preflight (host only)
+
+`guard-native-preflight.yml` is a standalone, manual-only Ubuntu job. It has
+read-only checkout, anonymous GitHub metadata reads and a synthetic relay on
+an ephemeral `127.0.0.1` port. It uses Node 24 without package installation.
+There is no dependency on (or change to) the default, scheduled, merge-gate or
+shipping workflows. Do not dispatch an unreviewed ref.
+
+On a committed proof-harness checkout with the pinned source commit available:
+
+```sh
+harness_sha=$(git rev-parse HEAD)
+source_sha=09f56c892b605bfb872b172f991a6f0fd3115ac4
+node e2e/guard-preflight/run.ts --platform android \
+  --harness-sha "$harness_sha" --native-source-sha "$source_sha"
+node e2e/guard-preflight/run.ts --platform ios \
+  --harness-sha "$harness_sha" --native-source-sha "$source_sha" \
+  --native-run-id 46107433964 --native-artifact-name ios-simulator \
+  --native-artifact-sha256 7272ba6058f6750c9f9f5f89406e847a8f97af96fecec08bf06b8eefb9d31f21
+node --test e2e/guard-preflight/preflight.test.ts
+```
+
+After review and dispatch authorization, select the reviewed harness branch
+explicitly (`reviewed_branch` below). For Android, switch `platform` and omit
+all three iOS artifact fields.
+
+```sh
+gh workflow run guard-native-preflight.yml --ref "$reviewed_branch" \
+  -f platform=ios -f native_source_sha="$source_sha" \
+  -f native_run_id=46107433964 -f native_artifact_name=ios-simulator \
+  -f native_artifact_sha256=7272ba6058f6750c9f9f5f89406e847a8f97af96fecec08bf06b8eefb9d31f21
+```
+
+The receipt separates workflow/harness identity from candidate commit and
+fixture trees. The iOS row rechecks the public [push run and artifact
+metadata](https://github.com/damianvtran/local-operator-mobile/actions/runs/46107433964)
+against the explicit inputs, including the expiry, without downloading the ZIP.
+An expired artifact fails; do not fall back to another run or a release build.
+Android records the exact required build ref and a self-contained release APK
+constraint, not an APK or build result.
+
+Each socket row gets a fresh relay and a run-only pairing cookie. The receipt
+records allowlisted HTTP bodies, the first authenticated `sessions` SSE seed,
+full request journal, Guard log body keys and listener teardown. Team exercises
+Share, decline and revoke, plus the synthetic refusals; all three mounted
+non-Team roles read status/card with no consent requests or writes. `idle`
+proves absent capability with no Guard traffic. A separate `idle` listener
+makes a deliberate Guard `404`: only the full journal sees it. The same
+journal evaluator must reject that receipt as a clean no-capability window.
+
+**A pass is host-fixture and provenance evidence only.** It proves neither app
+networking nor installed UI behavior. ZIP/APK-byte checks, pairing in the
+native runtime, frames, action-window journals and teardown on an owned device
+belong to a later, separately reviewed native stage. It must not reuse this
+host receipt as evidence that Guard ran on either platform.
+
 ## Targeted native chrome proof: the finger-driven keyboard
 
 The composer riding the keyboard DURING a drag cannot be seen in the four fixed

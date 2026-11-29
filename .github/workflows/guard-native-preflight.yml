@@ -1,0 +1,58 @@
+name: Guard native preflight (host only)
+
+# This receipt is a prerequisite for a later, separately reviewed native proof.
+# Never attach this workflow to PR/push, the merge gate, nightly or shipping.
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Explicit platform to preflight: ios or android'
+        type: string
+        required: true
+      native_source_sha:
+        description: 'Full pinned candidate commit SHA (not the harness SHA)'
+        type: string
+        required: true
+      native_run_id:
+        description: 'iOS only: successful push run ID'
+        type: string
+        required: false
+      native_artifact_name:
+        description: 'iOS only: simulator artifact name'
+        type: string
+        required: false
+      native_artifact_sha256:
+        description: 'iOS only: 64 lowercase hex digits from artifact metadata'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Pinned provenance and synthetic Guard socket
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Check preflight (no secrets, app artifact download, or native build)
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          SOURCE_SHA: ${{ inputs.native_source_sha }}
+          IOS_RUN_ID: ${{ inputs.native_run_id }}
+          IOS_ARTIFACT: ${{ inputs.native_artifact_name }}
+          IOS_SHA256: ${{ inputs.native_artifact_sha256 }}
+        run: |
+          # Fetch just the pinned candidate object for the source/tree comparison;
+          # checkout stays on the proof harness SHA, and no Git credentials persist.
+          git fetch --no-tags --depth=1 https://github.com/damianvtran/local-operator-mobile.git 09f56c892b605bfb872b172f991a6f0fd3115ac4
+          node e2e/guard-preflight/run.ts \
+            --platform "$PLATFORM" --native-source-sha "$SOURCE_SHA" \
+            --harness-sha "$GITHUB_WORKFLOW_SHA" \
+            --native-run-id "$IOS_RUN_ID" --native-artifact-name "$IOS_ARTIFACT" \
+            --native-artifact-sha256 "$IOS_SHA256"
