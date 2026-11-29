@@ -5,25 +5,27 @@ import {
 	AskChipDrawnContext,
 	AskChipHostContext,
 } from "@/features/session/ask-chip-host";
-import { TICK_MS } from "@/features/session/paced-reveal";
+import type { StreamArrival } from "@/features/session/stream-arrival";
 import {
 	enterTextSelection,
 	exitTextSelection,
 } from "@/features/session/text-selection";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
+import { DURATIONS } from "@/ui/tokens.gen";
 
 /**
- * Paced reveal INSIDE the real native `Markdown` (iOS host, real
- * `usePacedText`, real `PacedReveal`), on a fake clock. The state machine's own
- * invariants are `paced-reveal.test.ts`; this file proves the wiring: what the
- * reader sees, at what render rate, and each condition that must show all text
- * at once.
- *
- * NOT PROVEN HERE: native frame rate, or how UIKit/Android draw an `rgba` run.
+ * Exercise the native branch of the real Markdown renderer on a stub host.
+ * Read the first React commit BEFORE turning the clock: inspecting the final
+ * DOM alone passes even when the renderer withholds a burst for later ticks.
+ * This proves text and animation wiring, not UIKit/Android paint or selection.
  */
 
 const host = vi.hoisted(() => ({
-	appState: new Set<(state: string) => void>(),
+	firstOpacity: vi.fn(),
+	setOpacity: vi.fn(),
+	timing: vi.fn(),
+	start: vi.fn(),
+	stop: vi.fn(),
 	plain: null as null | (() => string),
 }));
 
@@ -57,20 +59,23 @@ vi.mock("react-native", async () => {
 			OS: "ios",
 			select: (o: Record<string, unknown>) => o.ios ?? o.default,
 		},
-		AppState: {
-			addEventListener: (_type: string, listener: (state: string) => void) => {
-				host.appState.add(listener);
-				return { remove: () => host.appState.delete(listener) };
-			},
-		},
+		AppState: { addEventListener: () => ({ remove() {} }) },
 		Linking: { openURL: async () => undefined },
 		useWindowDimensions: () => ({ width: 390, height: 844 }),
 		Animated: {
 			View: view,
 			Value: class {
-				setValue() {}
+				constructor(opacity: number) {
+					host.firstOpacity(opacity);
+				}
+				setValue(opacity: number) {
+					host.setOpacity(opacity);
+				}
 			},
-			timing: () => ({ start() {}, stop() {} }),
+			timing: (_value: unknown, config: unknown) => {
+				host.timing(config);
+				return { start: host.start, stop: host.stop };
+			},
 		},
 		Easing: { bezier: () => "curve" },
 		AccessibilityInfo: { isReduceMotionEnabled: async () => false },
@@ -104,8 +109,8 @@ vi.mock("@/ui/text-scale-provider", () => ({
 vi.mock("@/features/session/table-scroll-hook", () => ({
 	forcedTableScroll: () => null,
 }));
-/* The real selectable wrapper, but its `text` getter is captured so a test can
- * ask what Copy / select-all would write. */
+/* Capture the real Markdown's text getter at the selectable wrapper boundary,
+ * so a test can ask what Copy / select-all would read. */
 vi.mock(
 	"@/features/session/components/selectable-message",
 	async (original) => {
@@ -131,9 +136,11 @@ vi.mock(
 
 import { Markdown } from "@/features/session/components/markdown";
 
-const FADED_INK = /^rgba\(16, 32, 48, 0\.[4-9]\)$/;
 const MOTION = {};
-const ARRIVAL = { previousText: "", sealed: false };
+const arrived = (previousText = ""): StreamArrival => ({
+	previousText,
+	sealed: false,
+});
 
 let dom: DomShim;
 let root: ReturnType<typeof createRoot>;
@@ -141,29 +148,13 @@ let renders = 0;
 const container = () => dom.container as Element;
 const textOf = (node: Node): string =>
 	node.nodeValue ?? Array.from(node.childNodes, textOf).join("");
-/** The colour of every faded run currently drawn. */
-const fadedColours = (): string[] => {
-	const found: string[] = [];
-	const walk = (node: Node & { dataset?: unknown }) => {
-		const raw = (
-			node as unknown as { getAttribute?: (n: string) => string | null }
-		).getAttribute?.("data-style");
-		if (raw) {
-			const color = (JSON.parse(raw) as { color?: string }).color;
-			if (color?.startsWith("rgba")) found.push(color);
-		}
-		for (const child of Array.from(node.childNodes)) walk(child as Node);
-	};
-	walk(container());
-	return found;
-};
 
 const draw = async (
 	text: string,
 	options: {
 		streaming?: boolean;
 		motion?: object | null;
-		arrival?: object | null;
+		arrival?: StreamArrival | null;
 	} = {},
 ) =>
 	act(async () =>
@@ -180,22 +171,11 @@ const draw = async (
 					text,
 					streaming: options.streaming ?? true,
 					motion: options.motion === undefined ? MOTION : options.motion,
-					arrival: (options.arrival === undefined
-						? ARRIVAL
-						: options.arrival) as never,
+					arrival: options.arrival === undefined ? arrived() : options.arrival,
 				}),
 			),
 		),
 	);
-/* One `act` per tick period, never one for the whole span: React defers the
- * updates a timer schedules until `act` exits, so a single long `act` folds
- * every tick into ONE render and a render-rate assertion would measure nothing. */
-const advance = async (ms: number) => {
-	for (let left = ms; left > 0; left -= TICK_MS)
-		await act(async () => {
-			await vi.advanceTimersByTimeAsync(Math.min(TICK_MS, left));
-		});
-};
 
 beforeEach(() => {
 	vi.useFakeTimers();
@@ -225,7 +205,8 @@ beforeEach(() => {
 	});
 	root = createRoot(container());
 	renders = 0;
-	host.appState.clear();
+	vi.clearAllMocks();
+	host.plain = null;
 });
 afterEach(async () => {
 	await act(async () => root.unmount());
@@ -234,95 +215,81 @@ afterEach(async () => {
 	vi.useRealTimers();
 });
 
-const SENTENCE = "one two three four five six seven eight nine ten ";
+const BURST = `${"one two three four five six seven eight nine ten ".repeat(12)}par`;
 
-describe("native paced reveal in Markdown", () => {
-	it("shows the first word at once, then releases the rest on the pacing ticks", async () => {
-		await draw(`${SENTENCE}`);
-		expect(textOf(container())).toBe("one ");
-		const seen: string[] = [];
-		for (let at = 0; at < 12; at += 1) {
-			await advance(34);
-			seen.push(textOf(container()));
-		}
-		// Monotonic, never a drop, and complete inside the lag bound.
-		for (let at = 1; at < seen.length; at += 1)
-			expect((seen[at] as string).startsWith(seen[at - 1] as string)).toBe(
-				true,
-			);
-		expect(textOf(container()).trim()).toBe(SENTENCE.trim());
-		expect(new Set(seen).size).toBeGreaterThan(3);
-	});
-
-	it("draws the newest words dimmer, then at full ink once they have faded", async () => {
-		await draw(SENTENCE);
-		await advance(34);
-		const early = fadedColours();
-		expect(early.length).toBeGreaterThan(0);
-		expect(early[0]).toMatch(FADED_INK);
-		await advance(900);
-		expect(fadedColours()).toEqual([]);
-		expect(textOf(container()).trim()).toBe(SENTENCE.trim());
-	});
-
-	it("renders the message at most 30 times a second, and not at all once idle", async () => {
-		await draw(SENTENCE.repeat(6));
-		renders = 0;
-		await advance(1000);
-		expect(renders).toBeLessThanOrEqual(30);
-		expect(renders).toBeGreaterThan(0);
-		renders = 0;
-		await advance(2000);
-		expect(renders).toBe(0);
-		expect(vi.getTimerCount()).toBe(0);
-	});
-
-	it("does not tick for a paragraph the stream has not extended", async () => {
-		await draw("alone ");
-		await advance(600);
-		renders = 0;
-		await advance(1000);
-		expect(renders).toBe(0);
-	});
-
-	it("shows everything at once on settle, when motion is off, and for a late-mounted cell", async () => {
-		await draw(SENTENCE);
-		await draw(SENTENCE.repeat(2), { streaming: false });
-		expect(textOf(container()).trim()).toBe(SENTENCE.repeat(2).trim());
-		expect(fadedColours()).toEqual([]);
-
-		await act(async () => root.unmount());
-		root = createRoot(container());
-		await draw(SENTENCE, { motion: null });
-		expect(textOf(container()).trim()).toBe(SENTENCE.trim());
-
-		await act(async () => root.unmount());
-		root = createRoot(container());
-		// A cell the virtualiser mounts mid-stream: sealed arrival, nothing to replay.
-		await draw(SENTENCE, { arrival: { previousText: "one ", sealed: true } });
-		expect(textOf(container()).trim()).toBe(SENTENCE.trim());
-	});
-
-	it("flushes when the app is backgrounded", async () => {
-		await draw(SENTENCE);
-		expect(textOf(container())).toBe("one ");
+describe("native arrivals in Markdown", () => {
+	it("commits an entire first burst and a later partial word without a clock", async () => {
+		await draw(BURST);
+		expect(textOf(container())).toBe(BURST);
+		const next = `${BURST}tial word followed by some unfin`;
+		await draw(next, { arrival: arrived(BURST) });
+		expect(textOf(container())).toBe(next);
+		expect(host.plain?.()).toBe(next);
+		// Neither the pause after the burst nor native opacity needs a React tick.
+		const committed = renders;
 		await act(async () => {
-			for (const listener of [...host.appState]) listener("background");
+			await vi.advanceTimersByTimeAsync(1000);
 		});
-		expect(textOf(container()).trim()).toBe(SENTENCE.trim());
+		expect(renders).toBe(committed);
+		expect(vi.getTimerCount()).toBe(0);
+		expect(textOf(container())).toBe(next);
+		await draw(`${next}ished prose.`, { streaming: false, arrival: null });
+		expect(textOf(container())).toBe(`${next}ished prose.`);
+		expect(host.stop).toHaveBeenCalledOnce();
 	});
 
-	it("flushes while a text selection is active, and copy reads everything delivered", async () => {
-		await draw(SENTENCE);
-		expect(textOf(container())).toBe("one ");
-		// What Copy would write BEFORE the selection starts is already the whole
-		// delivered text, not the paced prefix.
-		expect(host.plain?.()).toContain("ten");
+	it("fades a new block on the native driver without holding text or reanimating the old paragraph", async () => {
+		const seed = "A paragraph";
+		await draw(seed, { arrival: null });
+		const text = `${seed} grows.\n\nA new block arrives.`;
+		await draw(text, { arrival: arrived(seed) });
+		expect(textOf(container())).toBe(`${seed} grows.A new block arrives.`);
+		expect(host.firstOpacity).toHaveBeenCalledExactlyOnceWith(0.55);
+		expect(host.timing).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				toValue: 1,
+				duration: DURATIONS.fast,
+				useNativeDriver: true,
+				isInteraction: false,
+			}),
+		);
+		expect(host.start).toHaveBeenCalledOnce();
+		const rewrite = "Rewritten.\n\nNo replay.";
+		await draw(rewrite, { arrival: null, motion: {} });
+		expect(textOf(container())).toBe("Rewritten.No replay.");
+		expect(host.stop).toHaveBeenCalledOnce();
+		expect(host.setOpacity).toHaveBeenCalledWith(1);
+		expect(host.start).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		["hydrated", { arrival: null }],
+		["late mounted", { arrival: { previousText: "", sealed: true } }],
+		["reduced motion", { motion: null }],
+		["inactive", { streaming: false }],
+	] as const)(
+		"draws a %s row in full without replaying a fade",
+		async (_, props) => {
+			await draw(BURST, props);
+			expect(textOf(container())).toBe(BURST);
+			expect(host.start).not.toHaveBeenCalled();
+		},
+	);
+
+	it("keeps mixed bidi, emoji and code available to copy/select-all on arrival", async () => {
+		const prose = "English שלום 👩🏽‍💻 then";
+		const code = "printf 'مرحبا'";
+		const text = `${prose} \`x !== y\`.\n\n\`\`\`sh\n${code}\n\`\`\``;
+		const plain = `${prose} x !== y.\n\n${code}`;
+		await draw(text);
+		expect(textOf(container())).toContain(`${prose} x !== y.`);
+		expect(textOf(container())).toContain(code);
+		expect(host.plain?.()).toBe(plain);
 		await act(async () => enterTextSelection("row-1"));
-		expect(textOf(container()).trim()).toBe(SENTENCE.trim());
+		expect(host.plain?.()).toBe(plain);
 	});
 
-	it("keeps ask ids intact: plain while they fade, a chip once settled, and a chip in the settled head", async () => {
+	it("keeps complete ask ids available on arrival and on settle", async () => {
 		const chips = (): string[] => {
 			const found: string[] = [];
 			const walk = (node: Node) => {
@@ -355,7 +322,7 @@ describe("native paced reveal in Markdown", () => {
 								text,
 								streaming,
 								motion: streaming ? MOTION : null,
-								arrival: ARRIVAL as never,
+								arrival: streaming ? arrived() : null,
 							}),
 						),
 					),
@@ -364,11 +331,6 @@ describe("native paced reveal in Markdown", () => {
 		const text =
 			"Please answer a-745e before we continue with the rest of this plan today ";
 		await withChips(text, true);
-		// Mid-fade the id is still in the animated tail or already settled: either
-		// way the text is whole, and the id is never lost.
-		expect(textOf(container())).not.toContain("a-745e a-745e");
-		await advance(2000);
-		// Faded in: the settled head carries the chip again.
 		expect(chips()).toEqual(["ask-chip-a-745e"]);
 		await withChips(text, false);
 		expect(chips()).toEqual(["ask-chip-a-745e"]);
