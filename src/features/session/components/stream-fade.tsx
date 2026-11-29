@@ -6,10 +6,11 @@ import {
 	useState,
 } from "react";
 import { Animated, Easing, Platform, View } from "react-native";
+import type { StreamArrival } from "@/features/session/stream-arrival";
 import { parseCubicBezier } from "@/ui/motion";
 import { DURATIONS, EASINGS } from "@/ui/tokens.gen";
 
-const INITIAL_OPACITY = 0.55;
+export const STREAM_INITIAL_OPACITY = 0.55;
 // The smaller, dimmer language label is the limiting pair on a light code
 // card. This floor keeps it readable over the canvas without delaying paint.
 export const CODE_CARD_INITIAL_OPACITY = 0.96;
@@ -20,7 +21,7 @@ const CURVE = EASINGS["out-quart"];
 export function useWebStreamFade(
 	ref: RefObject<unknown>,
 	motion: object | string | null,
-	initialOpacity = INITIAL_OPACITY,
+	initialOpacity = STREAM_INITIAL_OPACITY,
 ) {
 	useLayoutEffect(() => {
 		if (Platform.OS !== "web" || motion === null) return;
@@ -97,17 +98,24 @@ export function StreamBlock({
 	birth,
 	motion,
 	children,
-	initialOpacity = INITIAL_OPACITY,
+	initialOpacity = STREAM_INITIAL_OPACITY,
 }: {
-	birth: object | null;
+	birth: StreamArrival | null;
 	motion: object | null;
 	children: ReactNode;
 	initialOpacity?: number;
 }) {
+	// iOS selection can swap out the body and remount the exact same React
+	// children, without Markdown rendering again. Consult the live arrival
+	// seal here, not a render-time boolean cached in those children.
 	const [born, setBorn] = useState<{
 		motion: object | null;
 		initialOpacity: number;
-	} | null>(() => (birth === null ? null : { motion: birth, initialOpacity }));
+	} | null>(() =>
+		birth !== null && !birth.sealed && motion !== null
+			? { motion, initialOpacity }
+			: null,
+	);
 	if (!born) return children;
 	// An open fence can start as prose. Retire that dimmer paint when it
 	// becomes code without remounting the wrapper or replaying either fade.
