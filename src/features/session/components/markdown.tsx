@@ -13,6 +13,7 @@ import {
 	useState,
 } from "react";
 import {
+	AppState,
 	Linking,
 	Platform,
 	ScrollView,
@@ -39,6 +40,7 @@ import {
 } from "@/features/session/components/selectable-message";
 import {
 	CODE_CARD_INITIAL_OPACITY,
+	STREAM_INITIAL_OPACITY,
 	StreamBlock,
 	useWebStreamFade,
 } from "@/features/session/components/stream-fade";
@@ -61,12 +63,17 @@ import {
 	safeMarkdownHref,
 } from "@/features/session/markdown-links";
 import { NATIVE_MONO_FAMILY } from "@/features/session/mono-face";
+import { colorWithAlpha } from "@/features/session/paced-reveal";
 import type { StreamArrival } from "@/features/session/stream-arrival";
 import {
 	type MarkdownFrame,
 	parseMarkdownFrame,
 } from "@/features/session/streaming-markdown";
 import { forcedTableScroll } from "@/features/session/table-scroll-hook";
+import {
+	activeTextSelection,
+	subscribeTextSelection,
+} from "@/features/session/text-selection";
 import { CONTROL, ROLE, SURFACE } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
 import { estimatedColumnWidth } from "@/ui/column";
@@ -75,6 +82,7 @@ import { HORIZONTAL_SCROLL_PROPS } from "@/ui/horizontal-scroll";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { ScrollSafePressable } from "@/ui/scroll-safe-pressable";
 import { useTextScale } from "@/ui/text-scale-provider";
+import { DURATIONS } from "@/ui/tokens.gen";
 import { cx } from "@/ui/variants";
 
 /**
@@ -180,6 +188,64 @@ function InlineSuffix({
 	return <Text ref={nodeRef}>{value}</Text>;
 }
 
+type InkRole = "ink" | "ink-muted";
+
+const canFadeInk = () =>
+	(AppState.currentState ?? "active") === "active" &&
+	activeTextSelection() === null;
+
+/* Native nested Text is a virtual run, not an opacity-animatable view. Vary
+ * only its ink alpha, in this one leaf; never schedule the paragraph, parser
+ * or list. Its full string is present from the arrival commit. */
+function NativeInkTail({ value, role }: { value: string; role: InkRole }) {
+	const ink = useTokenColor(role);
+	const [allowed] = useState(canFadeInk);
+	const [alpha, setAlpha] = useState(allowed ? STREAM_INITIAL_OPACITY : 1);
+	useLayoutEffect(() => {
+		if (!allowed) return;
+		if (!canFadeInk()) {
+			setAlpha(1);
+			return;
+		}
+		const started = performance.now();
+		let frame: number | null = null;
+		const stop = () => {
+			if (frame === null) return;
+			cancelAnimationFrame(frame);
+			frame = null;
+			appState.remove();
+			unsubscribe();
+		};
+		const settle = () => {
+			stop();
+			setAlpha(1);
+		};
+		const appState = AppState.addEventListener("change", (state) => {
+			if (state !== "active") settle();
+		});
+		const unsubscribe = subscribeTextSelection(() => {
+			if (activeTextSelection() !== null) settle();
+		});
+		const paint = () => {
+			const progress = (performance.now() - started) / DURATIONS.fast;
+			if (progress >= 1) {
+				settle();
+				return;
+			}
+			// Ease out like the block fade. Inherits normal ink again at rest.
+			setAlpha(1 - (1 - STREAM_INITIAL_OPACITY) * (1 - progress) ** 4);
+			frame = requestAnimationFrame(paint);
+		};
+		frame = requestAnimationFrame(paint);
+		return stop;
+	}, [allowed]);
+	return (
+		<Text style={alpha < 1 ? { color: colorWithAlpha(ink, alpha) } : undefined}>
+			{value}
+		</Text>
+	);
+}
+
 type SuffixSplit = { span: number; start: number; end: number; value: string };
 
 /**
@@ -196,11 +262,9 @@ type SuffixSplit = { span: number; start: number; end: number; value: string };
  * renderer — a notification body, a Bridge message — keeps the agent's id as
  * ordinary text rather than a control that opens nothing.
  *
- * THE ANIMATED TAIL IS NOT SPLIT. The streaming suffix is inserted at a byte
- * offset inside its span, and slicing that span into segments first would leave
- * the suffix's own text to be re-derived from a different string; a live id is
- * plain for the last frame of a stream and becomes a chip when the stream
- * settles, which is exactly when the reader could press it.
+ * The animated suffix uses offsets inside a rendered span, not raw Markdown
+ * offsets. Native leaves with actionable IDs use the normal chip path instead
+ * of temporarily replacing those controls with paint runs.
  */
 const spanBody = ({
 	span,
@@ -208,23 +272,29 @@ const spanBody = ({
 	split,
 	nodeRef,
 	animate,
+	ink,
 }: {
 	span: InlineSpan;
 	chips: boolean;
 	split: SuffixSplit | null;
 	nodeRef: RefObject<Text | null>;
 	animate: boolean;
+	ink: InkRole | null;
 }): ReactNode => {
 	if (split !== null) {
 		return (
 			<>
 				{span.text.slice(0, split.start)}
-				<InlineSuffix
-					key={split.end}
-					value={split.value}
-					nodeRef={nodeRef}
-					animate={animate}
-				/>
+				{ink === null ? (
+					<InlineSuffix
+						key={split.end}
+						value={split.value}
+						nodeRef={nodeRef}
+						animate={animate}
+					/>
+				) : (
+					<NativeInkTail key={split.end} value={split.value} role={ink} />
+				)}
 				{span.text.slice(split.end)}
 			</>
 		);
@@ -261,10 +331,12 @@ const Inline = memo(function Inline({
 	text,
 	base,
 	appendFrom,
+	motion = null,
 }: {
 	text: string;
 	base?: string;
 	appendFrom?: string;
+	motion?: object | null;
 }) {
 	/* PARSED ONCE PER STRING (design pass item E, cause 2). The parse used to run
 	 *  in the render body, so a panel re-render or a row re-render re-tokenised the
@@ -276,18 +348,26 @@ const Inline = memo(function Inline({
 		text: string;
 		spans: InlineSpan[];
 		split: SuffixSplit | null;
+		motion: object | null;
+		chips: boolean;
 	} | null>(null);
 	const nodeRef = useRef<Text>(null);
 	const splitSpan =
 		(nodeRef.current as unknown as Node | null)?.parentNode ?? null;
 	const [, releaseSelection] = useState(false);
 	const old = previous.current;
+	const web = Platform.OS === "web";
+	const ink: InkRole | null = web
+		? null
+		: base?.includes("text-ink-muted")
+			? "ink-muted"
+			: "ink";
 	let fresh: SuffixSplit | null = null;
 	const last = spans.at(-1);
 	const oldLast = old?.spans.at(-1);
 	if (
-		Platform.OS === "web" &&
 		appendFrom !== undefined &&
+		(web || (motion !== null && canFadeInk())) &&
 		old?.text === appendFrom &&
 		oldLast &&
 		last &&
@@ -307,20 +387,32 @@ const Inline = memo(function Inline({
 		})
 	) {
 		const next = last.text.slice(oldLast.text.length);
+		// Paint through a partial word immediately. If it joins the previous
+		// word, keep the joined cluster at full ink and fade from the next space.
+		const offset =
+			SUFFIX_BOUNDARY.test(oldLast.text.slice(-1)) ||
+			SUFFIX_BOUNDARY.test(next[0] ?? "")
+				? 0
+				: web
+					? -1
+					: next.search(SUFFIX_BOUNDARY);
+		const value = offset < 0 ? "" : next.slice(offset);
 		if (
-			next.length > 0 &&
-			!JOINING_START.test(next) &&
-			!OPEN_CLUSTER_END.test(next) &&
-			(typeof document === "undefined" ||
-				document.getSelection?.()?.isCollapsed !== false) &&
-			(SUFFIX_BOUNDARY.test(oldLast.text.slice(-1)) ||
-				SUFFIX_BOUNDARY.test(next[0] ?? ""))
+			value.length > 0 &&
+			!JOINING_START.test(value) &&
+			!OPEN_CLUSTER_END.test(value) &&
+			(web
+				? typeof document === "undefined" ||
+					document.getSelection?.()?.isCollapsed !== false
+				: value.trim().length > 0 &&
+					(!chips ||
+						!askIdSegments(last.text).some((part) => part.kind === "ask")))
 		) {
 			fresh = {
 				span: spans.length - 1,
-				start: oldLast.text.length,
+				start: oldLast.text.length + offset,
 				end: last.text.length,
-				value: next,
+				value,
 			};
 		}
 	}
@@ -331,6 +423,7 @@ const Inline = memo(function Inline({
 	const priorSpan = priorSplit ? old?.spans[priorSplit.span] : undefined;
 	const sameSpan = priorSplit ? spans[priorSplit.span] : undefined;
 	const held =
+		web &&
 		!fresh &&
 		priorSplit &&
 		priorSpan &&
@@ -340,10 +433,20 @@ const Inline = memo(function Inline({
 		selectionIntersects(splitSpan)
 			? priorSplit
 			: null;
-	const split = fresh ?? held;
+	// Preserve an in-flight native run on a matching non-text commit, but
+	// never replay it on rewrite, settle, or a retired motion revision.
+	const nativeHeld =
+		!web &&
+		motion !== null &&
+		old?.motion === motion &&
+		old.text === text &&
+		old.chips === chips
+			? priorSplit
+			: null;
+	const split = fresh ?? nativeHeld ?? held;
 	useLayoutEffect(() => {
-		previous.current = { text, spans, split };
-	}, [spans, split, text]);
+		previous.current = { text, spans, split, motion, chips };
+	}, [chips, motion, spans, split, text]);
 	useLayoutEffect(() => {
 		const doc = splitSpan?.ownerDocument;
 		if (!held || !doc) return;
@@ -395,6 +498,7 @@ const Inline = memo(function Inline({
 						split: split?.span === index ? split : null,
 						nodeRef,
 						animate: fresh !== null,
+						ink,
 					})}
 				</Text>
 			))}
@@ -999,11 +1103,7 @@ export const Markdown = memo(function Markdown({
 					const start = frame?.starts[index];
 					const born =
 						boundary !== undefined && start !== undefined && start >= boundary;
-					// Native nested Text has no paintable view. Fade real block births
-					// on the native driver, but keep an existing paragraph's runs
-					// intact for shaping and selection instead of pulsing old ink.
 					const appendFrom =
-						Platform.OS === "web" &&
 						!born &&
 						prior?.kind === block.kind &&
 						"text" in prior &&
@@ -1046,7 +1146,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
 				block.kind === "code" ? CODE_CARD_INITIAL_OPACITY : undefined
 			}
 		>
-			<BlockBody block={block} appendFrom={appendFrom} />
+			<BlockBody block={block} appendFrom={appendFrom} motion={motion} />
 		</StreamBlock>
 	);
 });
@@ -1054,9 +1154,11 @@ const MarkdownBlock = memo(function MarkdownBlock({
 const BlockBody = memo(function BlockBody({
 	block,
 	appendFrom,
+	motion,
 }: {
 	block: Block;
 	appendFrom: string | undefined;
+	motion: object | null;
 }) {
 	switch (block.kind) {
 		case "code": {
@@ -1080,6 +1182,7 @@ const BlockBody = memo(function BlockBody({
 				<Inline
 					text={block.text}
 					appendFrom={appendFrom}
+					motion={motion}
 					base={HEADING_CLASS[block.level] ?? "text-body-lg text-ink"}
 				/>
 			);
@@ -1111,6 +1214,7 @@ const BlockBody = memo(function BlockBody({
 					<Inline
 						text={block.text}
 						appendFrom={appendFrom}
+						motion={motion}
 						base="text-body-sm text-ink-muted"
 					/>
 				</View>
@@ -1118,6 +1222,8 @@ const BlockBody = memo(function BlockBody({
 		case "table":
 			return <Table header={block.header} rows={block.rows} />;
 		default:
-			return <Inline text={block.text} appendFrom={appendFrom} />;
+			return (
+				<Inline text={block.text} appendFrom={appendFrom} motion={motion} />
+			);
 	}
 });

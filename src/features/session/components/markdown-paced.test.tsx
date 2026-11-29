@@ -26,6 +26,11 @@ const host = vi.hoisted(() => ({
 	timing: vi.fn(),
 	start: vi.fn(),
 	stop: vi.fn(),
+	body: vi.fn(),
+	parseFrame: vi.fn(),
+	parseInline: vi.fn(),
+	appState: "active",
+	appStateListeners: new Set<(state: string) => void>(),
 	plain: null as null | (() => string),
 }));
 
@@ -59,7 +64,15 @@ vi.mock("react-native", async () => {
 			OS: "ios",
 			select: (o: Record<string, unknown>) => o.ios ?? o.default,
 		},
-		AppState: { addEventListener: () => ({ remove() {} }) },
+		AppState: {
+			get currentState() {
+				return host.appState;
+			},
+			addEventListener: (_type: string, listener: (state: string) => void) => {
+				host.appStateListeners.add(listener);
+				return { remove: () => host.appStateListeners.delete(listener) };
+			},
+		},
 		Linking: { openURL: async () => undefined },
 		useWindowDimensions: () => ({ width: 390, height: 844 }),
 		Animated: {
@@ -109,6 +122,29 @@ vi.mock("@/ui/text-scale-provider", () => ({
 vi.mock("@/features/session/table-scroll-hook", () => ({
 	forcedTableScroll: () => null,
 }));
+vi.mock("@/features/session/streaming-markdown", async (original) => {
+	const actual =
+		await original<typeof import("@/features/session/streaming-markdown")>();
+	return {
+		...actual,
+		parseMarkdownFrame: (
+			...args: Parameters<typeof actual.parseMarkdownFrame>
+		) => {
+			host.parseFrame();
+			return actual.parseMarkdownFrame(...args);
+		},
+	};
+});
+vi.mock("@/features/session/markdown", async (original) => {
+	const actual = await original<typeof import("@/features/session/markdown")>();
+	return {
+		...actual,
+		parseInline: (text: string) => {
+			host.parseInline();
+			return actual.parseInline(text);
+		},
+	};
+});
 /* Capture the real Markdown's text getter at the selectable wrapper boundary,
  * so a test can ask what Copy / select-all would read. */
 vi.mock(
@@ -124,6 +160,7 @@ vi.mock(
 				text: string | (() => string);
 				children: ReactNode;
 			}) => {
+				host.body();
 				host.plain =
 					typeof props.text === "function"
 						? props.text
@@ -148,6 +185,27 @@ let renders = 0;
 const container = () => dom.container as Element;
 const textOf = (node: Node): string =>
 	node.nodeValue ?? Array.from(node.childNodes, textOf).join("");
+const FRAME_MS = 16;
+const tick = (ms: number) =>
+	act(async () => {
+		await vi.advanceTimersByTimeAsync(ms);
+	});
+
+const STUB_INK_ALPHA = /^rgba\(16, 32, 48, ([\d.]+)\)$/;
+
+// Only the leaf's explicit alpha counts. The outer native block driver's
+// opacity is on a View, not on these virtual ink runs.
+function fadedInk(node: Node = container()): { text: string; alpha: number }[] {
+	const raw = (node as Element).getAttribute?.("data-style");
+	const color = raw && (JSON.parse(raw) as { color?: string }).color;
+	const alpha = color ? STUB_INK_ALPHA.exec(color)?.[1] : undefined;
+	return [
+		...(alpha === undefined
+			? []
+			: [{ text: textOf(node), alpha: Number(alpha) }]),
+		...Array.from(node.childNodes).flatMap(fadedInk),
+	];
+}
 
 const draw = async (
 	text: string,
@@ -178,7 +236,11 @@ const draw = async (
 	);
 
 beforeEach(() => {
-	vi.useFakeTimers();
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+	vi.stubGlobal("requestAnimationFrame", (cb: (time: number) => void) =>
+		setTimeout(() => cb(performance.now()), FRAME_MS),
+	);
+	vi.stubGlobal("cancelAnimationFrame", clearTimeout);
 	dom = installDomShim();
 	/* The shim's elements are blank: give them attributes, and a `textContent`
 	 * that reads their child nodes (React's single-string fast path writes it). */
@@ -191,6 +253,7 @@ beforeEach(() => {
 			Object.assign(node, {
 				setAttribute: (key: string, value: string) => attrs.set(key, value),
 				getAttribute: (key: string) => attrs.get(key) ?? null,
+				removeAttribute: (key: string) => attrs.delete(key),
 			});
 			Object.defineProperty(node, "textContent", {
 				get: () => Array.from(node.childNodes, textOf).join(""),
@@ -206,39 +269,79 @@ beforeEach(() => {
 	root = createRoot(container());
 	renders = 0;
 	vi.clearAllMocks();
+	host.appState = "active";
 	host.plain = null;
 });
 afterEach(async () => {
 	await act(async () => root.unmount());
 	dom.dispose();
 	exitTextSelection();
+	vi.unstubAllGlobals();
 	vi.useRealTimers();
 });
 
 const BURST = `${"one two three four five six seven eight nine ten ".repeat(12)}par`;
 
 describe("native arrivals in Markdown", () => {
-	it("commits an entire first burst and a later partial word without a clock", async () => {
+	it("commits an entire first burst and a later partial word before paint ticks", async () => {
 		await draw(BURST);
 		expect(textOf(container())).toBe(BURST);
 		const next = `${BURST}tial word followed by some unfin`;
 		await draw(next, { arrival: arrived(BURST) });
 		expect(textOf(container())).toBe(next);
 		expect(host.plain?.()).toBe(next);
-		// Neither the pause after the burst nor native opacity needs a React tick.
-		const committed = renders;
-		await act(async () => {
-			await vi.advanceTimersByTimeAsync(1000);
-		});
-		expect(renders).toBe(committed);
-		expect(vi.getTimerCount()).toBe(0);
-		expect(textOf(container())).toBe(next);
+		// The run starts after the word joined across the arrival boundary,
+		// not in the middle of 'partial'. The new trailing 'unfin' is present.
+		expect(fadedInk()).toEqual([
+			{ text: " word followed by some unfin", alpha: 0.55 },
+		]);
 		await draw(`${next}ished prose.`, { streaming: false, arrival: null });
 		expect(textOf(container())).toBe(`${next}ished prose.`);
+		expect(fadedInk()).toEqual([]);
 		expect(host.stop).toHaveBeenCalledOnce();
+		expect(vi.getTimerCount()).toBe(0);
 	});
 
-	it("fades a new block on the native driver without holding text or reanimating the old paragraph", async () => {
+	it("paints each suffix on arrival, brightens without replay or parsing, then stops", async () => {
+		const seed = "The existing paragraph.";
+		const first = `${seed} First addition.`;
+		await draw(seed, { arrival: null });
+		await draw(first, { arrival: arrived(seed) });
+		expect(textOf(container())).toBe(first);
+		expect(fadedInk()).toEqual([{ text: " First addition.", alpha: 0.55 }]);
+		await tick(FRAME_MS);
+		const [firstRun] = fadedInk();
+		expect(firstRun?.alpha).toBeGreaterThan(0.55);
+		expect(firstRun?.alpha).toBeLessThan(1);
+		expect(textOf(container())).toBe(first);
+		await draw(first, { arrival: null }); // Same text, a non-text update.
+		expect(fadedInk()).toEqual([firstRun]);
+
+		const second = `${first} More arrives.`;
+		await draw(second, { arrival: arrived(first) });
+		expect(textOf(container())).toBe(second);
+		// New ink starts dim; the old text is neither withheld nor dimmed again.
+		expect(fadedInk()).toEqual([{ text: " More arrives.", alpha: 0.55 }]);
+		const parseAndDrawCounts = () => [
+			host.body.mock.calls.length,
+			host.parseFrame.mock.calls.length,
+			host.parseInline.mock.calls.length,
+		];
+		const upstream = parseAndDrawCounts();
+		const arrivedCommit = renders;
+		await tick(DURATIONS.fast + FRAME_MS);
+		expect(renders).toBeGreaterThan(arrivedCommit);
+		expect(parseAndDrawCounts()).toEqual(upstream);
+		expect(fadedInk()).toEqual([]);
+		expect(textOf(container())).toBe(second);
+		const rested = renders;
+		await tick(DURATIONS.fast);
+		expect(renders).toBe(rested);
+		expect(vi.getTimerCount()).toBe(0);
+		expect(host.appStateListeners.size).toBe(0);
+	});
+
+	it("fades a new block on the native driver independently of an old paragraph's suffix", async () => {
 		const seed = "A paragraph";
 		await draw(seed, { arrival: null });
 		const text = `${seed} grows.\n\nA new block arrives.`;
@@ -254,13 +357,46 @@ describe("native arrivals in Markdown", () => {
 			}),
 		);
 		expect(host.start).toHaveBeenCalledOnce();
+		expect(fadedInk()).toEqual([{ text: " grows.", alpha: 0.55 }]);
 		const rewrite = "Rewritten.\n\nNo replay.";
 		await draw(rewrite, { arrival: null, motion: {} });
 		expect(textOf(container())).toBe("Rewritten.No replay.");
 		expect(host.stop).toHaveBeenCalledOnce();
 		expect(host.setOpacity).toHaveBeenCalledWith(1);
 		expect(host.start).toHaveBeenCalledOnce();
+		expect(fadedInk()).toEqual([]);
+		expect(vi.getTimerCount()).toBe(0);
 	});
+
+	it.each(["selection", "background", "reduced motion"])(
+		"retires pending suffix paint for %s without replay",
+		async (why) => {
+			const seed = "Already visible.";
+			const text = `${seed} Now complete.`;
+			await draw(seed, { arrival: null });
+			await draw(text, { arrival: arrived(seed) });
+			expect(fadedInk()).toEqual([{ text: " Now complete.", alpha: 0.55 }]);
+			if (why === "selection") {
+				await act(async () => enterTextSelection("row-1"));
+			} else if (why === "background") {
+				await act(async () => {
+					host.appState = "background";
+					for (const listener of host.appStateListeners) listener("background");
+				});
+			} else {
+				await draw(text, { arrival: null, motion: null });
+			}
+			expect(fadedInk()).toEqual([]);
+			expect(textOf(container())).toBe(text);
+			expect(host.plain?.()).toBe(text);
+			expect(vi.getTimerCount()).toBe(0);
+			await act(async () => exitTextSelection());
+			host.appState = "active";
+			await draw(text, { arrival: null });
+			expect(fadedInk()).toEqual([]);
+			expect(vi.getTimerCount()).toBe(0);
+		},
+	);
 
 	it.each([
 		["hydrated", { arrival: null }],
@@ -273,6 +409,8 @@ describe("native arrivals in Markdown", () => {
 			await draw(BURST, props);
 			expect(textOf(container())).toBe(BURST);
 			expect(host.start).not.toHaveBeenCalled();
+			expect(fadedInk()).toEqual([]);
+			expect(vi.getTimerCount()).toBe(0);
 		},
 	);
 
@@ -302,7 +440,7 @@ describe("native arrivals in Markdown", () => {
 			walk(container());
 			return found;
 		};
-		const withChips = (text: string, streaming: boolean) =>
+		const withChips = (text: string, streaming: boolean, before?: string) =>
 			act(async () =>
 				root.render(
 					createElement(
@@ -322,7 +460,7 @@ describe("native arrivals in Markdown", () => {
 								text,
 								streaming,
 								motion: streaming ? MOTION : null,
-								arrival: streaming ? arrived() : null,
+								arrival: before === undefined ? null : arrived(before),
 							}),
 						),
 					),
@@ -330,8 +468,10 @@ describe("native arrivals in Markdown", () => {
 			);
 		const text =
 			"Please answer a-745e before we continue with the rest of this plan today ";
-		await withChips(text, true);
+		await withChips("Please answer", true);
+		await withChips(text, true, "Please answer");
 		expect(chips()).toEqual(["ask-chip-a-745e"]);
+		expect(fadedInk()).toEqual([]);
 		await withChips(text, false);
 		expect(chips()).toEqual(["ask-chip-a-745e"]);
 		expect(textOf(container())).toContain("before we continue");

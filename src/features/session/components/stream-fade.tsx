@@ -9,7 +9,7 @@ import { Animated, Easing, Platform, View } from "react-native";
 import { parseCubicBezier } from "@/ui/motion";
 import { DURATIONS, EASINGS } from "@/ui/tokens.gen";
 
-const INITIAL_OPACITY = 0.55;
+export const STREAM_INITIAL_OPACITY = 0.55;
 // The smaller, dimmer language label is the limiting pair on a light code
 // card. This floor keeps it readable over the canvas without delaying paint.
 export const CODE_CARD_INITIAL_OPACITY = 0.96;
@@ -20,7 +20,7 @@ const CURVE = EASINGS["out-quart"];
 export function useWebStreamFade(
 	ref: RefObject<unknown>,
 	motion: object | string | null,
-	initialOpacity = INITIAL_OPACITY,
+	initialOpacity = STREAM_INITIAL_OPACITY,
 ) {
 	useLayoutEffect(() => {
 		if (Platform.OS !== "web" || motion === null) return;
@@ -97,7 +97,7 @@ export function StreamBlock({
 	birth,
 	motion,
 	children,
-	initialOpacity = INITIAL_OPACITY,
+	initialOpacity = STREAM_INITIAL_OPACITY,
 }: {
 	birth: object | null;
 	motion: object | null;
