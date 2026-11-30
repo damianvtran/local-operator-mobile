@@ -294,16 +294,18 @@ const isWidgetHandover = (entry: DisplayTranscriptEntry): boolean =>
 	entry.kind === "assistant" && entry[LIVE_INLINE_UI] !== undefined;
 
 /** Rows that stay on screen outside any collapsed tool group: visible media
- *  artifacts, reader-run `!cmd` (`user_run`), unhandled error notices,
- *  compactions, the reader's own messages (`user` / `steer`) and the agent's
- *  prose — in every turn, active or settled. Failed, error, interrupted, and
- *  refused tool calls are DELIBERATELY NOT excluded here: they roll up cleanly
- *  inside their tool group and never split it. */
+ *  artifacts, reader-run `!cmd` (`user_run`), unhandled error notices, the
+ *  reader's own messages (`user` / `steer`) and the agent's prose — in every
+ *  turn, active or settled. Failed, error, interrupted, and refused tool calls,
+ *  plus mid-turn context `compaction` rows, are DELIBERATELY NOT excluded here:
+ *  they roll up cleanly inside their tool group and never split it (standalone
+ *  post-answer `/compact` rows still stay visible because `STATEMENT_KINDS`
+ *  keeps the closing answer settled and a compaction-only stretch has zero
+ *  foldable tools; `quietGroupsOf` still breaks on `compaction`). */
 export function staysVisibleOutsideTurnBar(entry: TranscriptEntry): boolean {
 	if (isUnhandledErrorNotice(entry)) return true;
 	if (entry.kind === "user" || entry.kind === "steer") return true;
 	if (isAssistantProse(entry)) return true;
-	if (entry.kind === "compaction") return true;
 	if (entry.kind === "tool") {
 		if (entry.details.user_run === true) return true;
 		if (isMediaArtifactTool(entry)) return true;
@@ -313,15 +315,17 @@ export function staysVisibleOutsideTurnBar(entry: TranscriptEntry): boolean {
 
 /** Whether `entry` may sit inside a condensed tool-group stretch.
  *  Visible boundaries (prose, media artifacts, `user`/`steer`, `user_run`,
- *  error/warning notices, compactions, settled `ask` records, unstamped
- *  parent/subagent launches, unknown future kinds) return `false` so chronology
- *  stays exact and nothing user-facing is ever hidden. */
+ *  error/warning notices, settled `ask` records, unstamped parent/subagent
+ *  launches, unknown future kinds) return `false` so chronology stays exact and
+ *  nothing user-facing is ever hidden. Mid-turn `compaction` markers roll into
+ *  an enclosing tool stretch rather than splitting consecutive tool calls. */
 function isToolGroupMemberCandidate(entry: TranscriptEntry): boolean {
 	if (staysVisibleOutsideTurnBar(entry)) return false;
 	if (isFoldableToolEntry(entry)) return true;
 	if (isQuietTurnTool(entry)) return true;
 	if (isFoldReceiptEntry(entry)) return true;
 	if (entry.kind === "reasoning") return true;
+	if (entry.kind === "compaction") return true;
 	if (isBlankAssistantEntry(entry)) return true;
 	return false;
 }
@@ -540,10 +544,11 @@ export interface CondensePlan {
  * Chronology & visibility invariants:
  *   - Assistant prose/media/widgets (`isAssistantProse`), `user`/`steer` rows,
  *     media-artifact generation tools, bang-mode `user_run` commands, error &
- *     warning notices, compactions, settled `ask` records, unstamped launches,
- *     and unknown future kinds ALWAYS stay visible outside tool groups.
- *   - Failed, error, interrupted, and refused tool calls ALWAYS roll up inside
- *     their tool group and never split it.
+ *     warning notices, settled `ask` records, unstamped launches, and unknown
+ *     future kinds ALWAYS stay visible outside tool groups.
+ *   - Failed, error, interrupted, and refused tool calls, plus mid-turn context
+ *     `compaction` rows, ALWAYS roll up inside their tool group and never split
+ *     it (standalone post-answer `/compact` rows stay visible outside groups).
  *   - Consecutive `peer_message`/wake/hub/bridge quiet-group stretches (`>= 2`
  *     quiet triggers) and certified `peer_cycle` spans yield cleanly to `groupPlan`
  *     (`QuietGroupBar`).

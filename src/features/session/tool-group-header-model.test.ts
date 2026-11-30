@@ -932,4 +932,81 @@ describe("single-tier condensing: immediate tool #1, failed-tool rollup, and 3-s
 		const aDone = syncSegmentStartAnchors(a2, settled.items, 110_000);
 		expect(aDone.has("u1")).toBe(false);
 	});
+
+	it("rolls mid-turn context compaction into ONE unified tool group while keeping post-answer compaction visible", () => {
+		const compaction = (id: string, text = "Context compacted") =>
+			row({ id, kind: "compaction", text });
+
+		// Active mid-turn: [tool 1, compaction, tool 2 (running)] -> ONE tool group.
+		const activeEntries: TranscriptEntry[] = [
+			user("u1", "Analyze the full codebase"),
+			tool("t1", "read", {
+				tool_state: "done",
+				elapsed_s: 2,
+				intent: "Reading source tree",
+			}),
+			compaction("c1"),
+			tool("t2", "bash", {
+				tool_state: "running",
+				elapsed_s: 1,
+				intent: "Running full suite",
+			}),
+		];
+
+		const activePlan = condensePlan({
+			entries: activeEntries,
+			expanded: new Set(),
+			latch: new Map(),
+			live: true,
+		});
+		const activeBars = activePlan.items.filter((item) => item.kind === "bar");
+		expect(activeBars).toHaveLength(1);
+		expect(activeBars[0]?.facts.steps).toBe(2);
+		expect(activePlan.bars[0]?.hiddenIds).toEqual(["t1", "c1", "t2"]);
+		expect(
+			activePlan.items.some(
+				(item) => item.kind === "entry" && item.entry.id === "c1",
+			),
+		).toBe(false);
+
+		// Expanding renders t1, c1, t2 in exact chronological order inside the group.
+		const expandedPlan = condensePlan({
+			entries: activeEntries,
+			expanded: new Set(["u1"]),
+			latch: activePlan.latch,
+			live: true,
+		});
+		const openEntries = expandedPlan.items.filter(
+			(item) => item.kind === "entry" && item.inOpenGroup === true,
+		);
+		expect(
+			openEntries.map((item) => (item.kind === "entry" ? item.entry.id : "")),
+		).toEqual(["t1", "c1", "t2"]);
+
+		// Settled turn with mid-turn compaction + standalone post-answer /compact:
+		// mid-turn c1 stays rolled into the single tool group, closing answer a1
+		// settles the turn, and post-answer c2 stays visible outside any bar.
+		const settledEntries: TranscriptEntry[] = [
+			user("u1", "Analyze the full codebase"),
+			tool("t1", "read", { tool_state: "done", elapsed_s: 2 }),
+			compaction("c1"),
+			tool("t2", "bash", { tool_state: "done", elapsed_s: 3 }),
+			answer("a1", "Everything passed."),
+			compaction("c2", "Manual /compact"),
+		];
+		const settledPlan = condensePlan({
+			entries: settledEntries,
+			expanded: new Set(),
+			latch: new Map(),
+			live: false,
+		});
+		expect(
+			settledPlan.items.map((item) =>
+				item.kind === "bar" ? `bar:${item.turnKey}` : item.id,
+			),
+		).toEqual(["u1", "bar:u1", "a1", "c2"]);
+		const settledBar = settledPlan.items.find((item) => item.kind === "bar");
+		expect(settledBar?.kind === "bar" && settledBar.turnActive).toBe(false);
+		expect(settledBar?.kind === "bar" && settledBar.facts.steps).toBe(2);
+	});
 });
