@@ -255,12 +255,18 @@ export class HistoryWindow {
 	private projection: SessionProjection | null = null;
 	/** Undefined until the one warm paint; null once real history takes over. */
 	private warmRows: TranscriptEntry[] | null | undefined;
-	/** Explicit wire evidence survives a later flagless frame; cap inference
-	 * does not. Warm storage can attest that an ID was pinned, but its cached
-	 * body is not a row the current reader has accepted. */
+	/** A saved pin identifies possible context, not present-day placement. Keep
+	 * its identity out of render overlap even after a page seats it: compaction
+	 * can still re-echo the same original ID on a disjoint newer tail. */
+	private warmOpener: string | undefined;
 	private detached = new Map<
 		string,
-		{ confirmed: boolean; row?: TranscriptEntry }
+		{
+			proof: "warm" | "legacy" | "live";
+			row?: TranscriptEntry;
+			marker?: string;
+			successor?: string;
+		}
 	>();
 	private visibleSource: TranscriptEntry[] | null = null;
 	private visible: TranscriptEntry[] = [];
@@ -318,7 +324,8 @@ export class HistoryWindow {
 			const row = this.rows[index];
 			if (!row || !journalAddressableRow(row)) continue;
 			const id = rowIdentity(row);
-			if (this.detached.has(id) || id === openerId) continue;
+			if (this.detached.has(id) || id === openerId || id === this.warmOpener)
+				continue;
 			newest = id;
 			break;
 		}
@@ -348,8 +355,10 @@ export class HistoryWindow {
 			? rows[0]
 			: undefined;
 		const id = opener ? rowIdentity(opener) : undefined;
-		if (id !== undefined && projection.transcript_head_pinned === true)
-			this.detached.set(id, { confirmed: true });
+		if (id !== undefined && projection.transcript_head_pinned === true) {
+			this.warmOpener = id;
+			this.detached.set(id, { proof: "warm" });
+		}
 		this.warmRows =
 			id === undefined ? rows : rows.filter((row) => rowIdentity(row) !== id);
 	}
@@ -365,17 +374,33 @@ export class HistoryWindow {
 			? projection.transcript[0]
 			: undefined;
 		// Omission is not a retraction: current Core also omits the flag on a
-		// compacted render. Only clear an inference (or respect explicit false).
+		// compacted render. Only clear a legacy inference (or respect explicit false).
+		const context = openerOf ? rowIdentity(openerOf) : undefined;
 		for (const [id, pin] of this.detached) {
-			if (pinFlag === false || (!openerOf && !pin.confirmed))
+			if (pinFlag === false || (!openerOf && pin.proof === "legacy")) {
 				this.detached.delete(id);
+			} else if (id === context && pinFlag === true && pin.proof === "warm") {
+				pin.proof = "live";
+				// HTTP can win with a render that starts *before* the opener.
+				// The current pin supplies a better seed in its actual tail.
+				if (this.cursor !== undefined && (pin.marker || pin.successor)) {
+					const tail = projection.transcript
+						.slice(1)
+						.find(
+							(row) =>
+								journalAddressableRow(row) &&
+								!this.detached.has(rowIdentity(row)),
+						);
+					this.replaceSeedCursor(tail?.id ?? pin.successor);
+				}
+			}
 		}
+		this.noteWarmEcho(projection.transcript);
 		if (this.cursor === undefined && this.olderState === "unknown") {
 			this.seedCursor(projection.transcript, pinFlag);
 		}
 		// If HTTP won the opening race, a live pin is still context unless a
 		// page already put it in the reader's history.
-		const context = openerOf ? rowIdentity(openerOf) : undefined;
 		if (
 			openerOf &&
 			context !== undefined &&
@@ -456,6 +481,7 @@ export class HistoryWindow {
 		const bridges = lower.some(
 			(row) =>
 				rowIdentity(row) !== context &&
+				rowIdentity(row) !== this.warmOpener &&
 				journalAddressableRow(row) &&
 				incomingIds.has(rowIdentity(row)),
 		);
@@ -528,10 +554,16 @@ export class HistoryWindow {
 	): boolean {
 		const previous = new Set(
 			held
-				.filter((row) => rowIdentity(row) !== context && heldFilter(row))
+				.filter((row) => {
+					const id = rowIdentity(row);
+					return id !== context && id !== this.warmOpener && heldFilter(row);
+				})
 				.map(rowIdentity),
 		);
-		const witness = incoming.filter((row) => rowIdentity(row) !== context);
+		const witness = incoming.filter((row) => {
+			const id = rowIdentity(row);
+			return id !== context && id !== this.warmOpener;
+		});
 		// Without a durable reconnect witness, do not call unseen rows complete.
 		const disjoint =
 			previous.size > 0 &&
@@ -545,10 +577,67 @@ export class HistoryWindow {
 
 	private rememberDetached(row: TranscriptEntry, confirmed: boolean): void {
 		const id = rowIdentity(row);
+		const prior = this.detached.get(id);
 		this.detached.set(id, {
-			confirmed: confirmed || this.detached.get(id)?.confirmed === true,
+			...prior,
+			proof: confirmed ? "live" : (prior?.proof ?? "legacy"),
 			row,
 		});
+	}
+
+	private get provisionalPin() {
+		const pin =
+			this.warmOpener === undefined
+				? undefined
+				: this.detached.get(this.warmOpener);
+		return pin?.proof === "warm" ? pin : undefined;
+	}
+
+	private noteWarmEcho(rows: TranscriptEntry[]): void {
+		const pin = this.provisionalPin;
+		if (!pin) return;
+		const id = this.warmOpener;
+		const at = rows.findIndex((row) => rowIdentity(row) === id);
+		if (at < 0) return;
+		// Core's compaction marker is journaled after the preserved turns it
+		// replays. A normal prelude is not: before=prelude cannot return the
+		// opener. If there is no visible marker use the newest eligible successor,
+		// not the next row (a sliced render can start inside the preserved turns).
+		const marker = rows[0];
+		const hasMarker =
+			at > 0 &&
+			marker?.kind === "notice" &&
+			marker.custom_type === "compaction_summary" &&
+			journalAddressableRow(marker);
+		if (hasMarker) pin.marker = marker.id;
+		for (let i = rows.length - 1; i > at; i -= 1) {
+			const row = rows[i];
+			if (
+				row &&
+				journalAddressableRow(row) &&
+				!this.detached.has(rowIdentity(row))
+			) {
+				pin.successor = row.id;
+				break;
+			}
+		}
+	}
+
+	private replaceSeedCursor(witness?: string): void {
+		if (
+			!witness ||
+			witness === this.cursor ||
+			this.olderState !== "unknown" ||
+			this.loadingScope === "older" ||
+			this.errorScope === "older" ||
+			this.hasGap
+		)
+			return;
+		// Nothing has paged before the seed yet, so replacing it cannot revisit
+		// a page. Do this on the ordinary older read, not an extra opening fetch.
+		this.cursor = witness;
+		this.cursors.clear();
+		this.cursors.add(witness);
 	}
 
 	private detachedRows(): TranscriptEntry[] {
@@ -611,13 +700,16 @@ export class HistoryWindow {
 		// by neither read and never shown, and every displaced steer kept its
 		// send-time position for the life of the screen (TestFlight 1411 report:
 		// "not all messages load … sometimes they load out of order").
-		const before =
+		const newest =
 			refresh &&
 			(this.read === "ok" ||
 				this.read === "unknown" ||
-				this.errorScope === "newest")
-				? undefined
-				: this.cursor;
+				this.errorScope === "newest");
+		if (!newest) {
+			const pin = this.provisionalPin;
+			this.replaceSeedCursor(pin?.marker ?? pin?.successor);
+		}
+		const before = newest ? undefined : this.cursor;
 		const lease = this.lease;
 		const started = this.revision;
 		this.loading = true;
@@ -662,9 +754,9 @@ export class HistoryWindow {
 					if (slots === undefined) accepted.set(rowIdentity(row), [row]);
 					else slots.push(row);
 				}
-				// Cursorless HTTP is also a render. A known pin it echoes cannot
-				// join two tails or supply a durable position. Only a before-page
-				// may restore the opener to the chronological list.
+				// Cursorless HTTP is also a render. Even an echo after a prelude
+				// can be compaction context, not a row at its journal position.
+				if (before === undefined) this.noteWarmEcho(page.entries);
 				const pageRows = withInlineUi(page.inline_ui, page.entries).filter(
 					(row) => before !== undefined || !this.detached.has(rowIdentity(row)),
 				);
@@ -766,10 +858,26 @@ export class HistoryWindow {
 					),
 				];
 				if (before !== undefined) {
-					this.cursor = next ?? before;
-					if (next) this.cursors.add(next);
-					this.hasMore = page.has_more;
-					this.olderState = page.has_more ? "more" : "end";
+					const pin = this.provisionalPin;
+					// The marker can also predate this user in the actual journal.
+					// If its exclusive walk did not place the echoed opener, try
+					// the current successor before calling the history complete.
+					const alternate =
+						!page.has_more &&
+						pin?.marker &&
+						pin.successor &&
+						this.cursors.has(pin.marker) &&
+						!this.cursors.has(pin.successor)
+							? pin.successor
+							: undefined;
+					this.cursor = alternate ?? next ?? before;
+					if (alternate) {
+						// The second walk can legitimately overlap the first.
+						this.cursors.clear();
+						this.cursors.add(alternate);
+					} else if (next) this.cursors.add(next);
+					this.hasMore = page.has_more || alternate !== undefined;
+					this.olderState = this.hasMore ? "more" : "end";
 				} else if (this.cursor === undefined) {
 					// Rare cold/no-addressable-live-tail fallback: this endpoint returns a
 					// rendered seed. Its has_more is NOT a retained-journal verdict.
@@ -823,6 +931,7 @@ export class HistoryWindow {
 		this.read = "unknown";
 		this.projection = null;
 		this.warmRows = null;
+		this.warmOpener = undefined;
 		this.detached.clear();
 		this.visibleSource = null;
 		this.cursors.clear();

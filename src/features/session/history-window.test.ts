@@ -155,13 +155,102 @@ describe("a warm conversation opening", () => {
 		},
 	);
 
-	it("keeps a warm pinned opener detached across flagless compaction and restores journal order", async () => {
-		const cachedTail = journal.slice(161, 240);
-		const warm = await hydrate(
-			projection([opener, ...cachedTail], cappedFlags),
-		);
-		// The addressable marker is written after the preserved turns, but the
-		// compacted live frame and newest HTTP render put that same ID first.
+	it.each(["live first", "HTTP first"])(
+		"restores an opener when the prior byte cap no longer displaces it (%s)",
+		async (order) => {
+			const notice = { ...row("n-before-opener"), kind: "notice" } as const;
+			const retained = [notice, ...journal.slice(0, 59)];
+			const savedTail = retained.slice(-39);
+			const warm = await hydrate(
+				projection([opener, ...savedTail], cappedFlags),
+			);
+			const current = projection(retained);
+			expect(current.transcript_head_pinned).toBeUndefined();
+			expect(journalAddressableRow(notice)).toBe(true);
+			const { reader, older, fetch, finishNewest } = await open(
+				retained,
+				retained,
+			);
+			reader.seedFromCache(warm);
+			expect(ids(reader.visibleRows)).toEqual(ids(savedTail));
+			if (order === "live first") reader.accept(current);
+			await finishNewest();
+			if (order === "HTTP first") reader.accept(current);
+			expect(fetch.mock.calls).toEqual([[undefined]]);
+			expect(reader.olderState).toBe("unknown");
+			await reachBeginning(reader);
+			// Neither the prelude nor the opener can return the opener in an
+			// exclusive page. The regular older read covers both without a reload.
+			expect.soft(older.mock.calls).toEqual([["r058"]]);
+			expect(ids(reader.visibleRows)).toEqual(ids(retained));
+			await reader.load();
+			expect(fetch.mock.calls).toHaveLength(2);
+		},
+	);
+
+	it.each(["live first", "HTTP first"])(
+		"keeps a warm pinned opener detached across flagless compaction and restores journal order (%s)",
+		async (order) => {
+			const cachedTail = journal.slice(161, 240);
+			const warm = await hydrate(
+				projection([opener, ...cachedTail], cappedFlags),
+			);
+			// The marker is written after the preserved turns, but both current
+			// renders put it first and echo the very opener that was pinned before.
+			const marker = {
+				...row("k250"),
+				kind: "notice",
+				custom_type: "compaction_summary",
+			} as const;
+			const afterMarker = messages.slice(250);
+			const retained = [...journal, marker, ...afterMarker];
+			const renderTail = [...journal.slice(-12), ...afterMarker];
+			const render = [marker, opener, ...renderTail];
+			const { reader, older, finishNewest } = await open(retained, render);
+			reader.seedFromCache(warm);
+			expect(ids(reader.visibleRows)).toEqual(ids(cachedTail));
+			const liveOnly = { ...row("rz-current"), kind: "reasoning" } as const;
+			const current = projection([...render, liveOnly]);
+			expect(current.transcript_head_pinned).toBeUndefined();
+			if (order === "live first") {
+				reader.accept(current);
+				expect
+					.soft(ids(reader.visibleRows))
+					.toEqual(ids([marker, ...renderTail, liveOnly]));
+			}
+			await finishNewest();
+			expect.soft(ids(reader.visibleRows)).not.toContain(opener.id);
+			if (order === "HTTP first") reader.accept(current);
+			expect
+				.soft(ids(reader.visibleRows))
+				.toEqual(ids([marker, ...renderTail, liveOnly]));
+			await reader.load();
+			expect.soft(older.mock.calls[0]?.[0]).toBe(marker.id);
+			expect
+				.soft(ids(reader.visibleRows))
+				.toEqual(ids(retained.slice(170).concat(liveOnly)));
+			await reachBeginning(reader);
+			expect(older.mock.calls.length).toBeGreaterThanOrEqual(2);
+			expect(ids(reader.visibleRows)).toEqual(ids([...retained, liveOnly]));
+			// Paging restores the real copy, but a later compacted re-echo of
+			// that ID alone still cannot join disjoint tails.
+			const next = projection([
+				{ ...marker, id: "next-marker" },
+				opener,
+				row("next"),
+			]);
+			reader.accept(next);
+			expect(reader.hasGap).toBe(true);
+			expect(ids(reader.visibleRows).slice(-2)).toEqual([
+				"next-marker",
+				"next",
+			]);
+			reader.retire();
+		},
+	);
+
+	it("a clipped Core newest page can begin with preserved turns, not the real paging boundary", async () => {
+		const warm = await hydrate(projection([opener, ...tail], cappedFlags));
 		const marker = {
 			...row("k250"),
 			kind: "notice",
@@ -169,29 +258,80 @@ describe("a warm conversation opening", () => {
 		} as const;
 		const afterMarker = messages.slice(250);
 		const retained = [...journal, marker, ...afterMarker];
-		const render = [marker, ...journal.slice(-12), ...afterMarker];
-		const { reader, older, finishNewest } = await open(retained, render);
+		// 81 core render rows, so cursorless HTTP omits the marker and starts
+		// with two preserved users separated by an unseen run in the journal.
+		const render = [
+			marker,
+			opener,
+			...journal.slice(100, 101),
+			...journal.slice(-76),
+			...afterMarker,
+		];
+		expect(render).toHaveLength(81);
+		const { reader, fetch, older, finishNewest } = await open(retained, render);
 		reader.seedFromCache(warm);
-		expect(ids(reader.visibleRows)).toEqual(ids(cachedTail));
-		const liveOnly = { ...row("rz-current"), kind: "reasoning" } as const;
-		reader.accept(
-			projection([...render, liveOnly], { transcript_has_older: true }),
-		);
-		expect
-			.soft(ids(reader.visibleRows), "live frame is still newest-only")
-			.not.toContain(opener.id);
 		await finishNewest();
-		expect
-			.soft(ids(reader.visibleRows), "newest HTTP is still newest-only")
-			.not.toContain(opener.id);
-		await reader.load();
-		expect.soft(older.mock.calls[0]?.[0]).toBe(marker.id);
-		expect
-			.soft(ids(reader.visibleRows))
-			.toEqual(ids(retained.slice(170).concat(liveOnly)));
+		expect(fetch.mock.calls).toEqual([[undefined]]);
+		expect(ids(reader.visibleRows)).not.toContain(opener.id);
 		await reachBeginning(reader);
-		expect(older.mock.calls.length).toBeGreaterThanOrEqual(2);
-		expect(ids(reader.visibleRows)).toEqual(ids([...retained, liveOnly]));
+		expect(older.mock.calls[0]).toEqual(["r251"]);
+		expect(ids(reader.visibleRows)).toEqual(ids(retained));
+	});
+
+	it("does not mistake a preceding summary for proof that the opener was replayed", async () => {
+		const marker = {
+			...row("old-summary"),
+			kind: "notice",
+			custom_type: "compaction_summary",
+		} as const;
+		const retained = [marker, ...journal.slice(0, 59)];
+		const warm = await hydrate(
+			projection([opener, ...retained.slice(-39)], cappedFlags),
+		);
+		const { reader, older, finishNewest } = await open(retained, retained);
+		reader.seedFromCache(warm);
+		await finishNewest();
+		await reader.load();
+		expect(older.mock.calls).toEqual([[marker.id]]);
+		expect(reader.olderState).not.toBe("end");
+		await reachBeginning(reader);
+		expect(older.mock.calls).toEqual([[marker.id], ["r058"]]);
+		expect(ids(reader.visibleRows)).toEqual(ids(retained));
+	});
+
+	it.each(["live first", "HTTP first"])(
+		"honors a current explicit byte pin even when the newest HTTP render holds the opener (%s)",
+		async (order) => {
+			const notice = { ...row("n-before-opener"), kind: "notice" } as const;
+			const retained = [notice, ...journal.slice(0, 59)];
+			const savedTail = retained.slice(-39);
+			const pinned = projection([opener, ...savedTail], cappedFlags);
+			const warm = await hydrate(pinned);
+			const { reader, older, finishNewest } = await open(retained, retained);
+			reader.seedFromCache(warm);
+			if (order === "live first") reader.accept(pinned);
+			await finishNewest();
+			if (order === "HTTP first") reader.accept(pinned);
+			expect(ids(reader.visibleRows)).not.toContain(opener.id);
+			await reader.load();
+			await reachBeginning(reader);
+			expect(older.mock.calls[0]?.[0]).not.toBe("r058");
+			expect(ids(reader.visibleRows)).toEqual(ids(retained));
+		},
+	);
+
+	it("does not infer a warm pin against prior explicit false", async () => {
+		const retained = journal.slice(0, 80);
+		const warm = await hydrate(
+			projection(retained, { transcript_head_pinned: false }),
+		);
+		const { reader, finishNewest } = await open(retained, retained);
+		reader.seedFromCache(warm);
+		expect(ids(reader.visibleRows)).toEqual(ids(retained));
+		reader.accept(projection(retained, { transcript_head_pinned: false }));
+		await finishNewest();
+		await reachBeginning(reader);
+		expect(ids(reader.visibleRows)).toEqual(ids(retained));
 	});
 
 	it("an unchanged warm tail paints once, then the overlapping live tail needs no bridge read", async () => {
