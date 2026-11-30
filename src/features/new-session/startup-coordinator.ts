@@ -1,5 +1,8 @@
 import type { PromptImage } from "@/contracts";
-import type { DurableStartProof } from "@/features/home/start-targets";
+import {
+	type DurableStartProof,
+	StartTargetNotDispatched,
+} from "@/features/home/start-targets";
 import {
 	OUTBOX_POLICY,
 	outboxVerdict,
@@ -173,6 +176,25 @@ const BLOCKED =
 	"Could not confirm message delivery. Retry keeps the same message identity; later messages are waiting.";
 const UNCONFIRMED =
 	"Could not confirm that the conversation started. Your queued messages have not been sent. Check Conversations before starting another.";
+
+/** A command's clear-envelope verdict does not prove anything about create.
+ * Only typed validation errors from before Start admission release its key. */
+function startRefusedBeforeAdmission(error: RelayError | null): boolean {
+	if (error?.sessionId) return false;
+	switch (error?.code) {
+		case "invalid_start_directory":
+		case "invalid_start_request":
+		case "invalid_start_target":
+		case "invalid_start_effort":
+			return error.status === 400;
+		case "unknown_start_target":
+			return error.status === 400 || error.status === 404;
+		case "start_target_registry_unavailable":
+			return error.status === 503;
+		default:
+			return false;
+	}
+}
 /** A send while the start is unconfirmed would join a queue nothing can drain:
  *  there is no session id to address and the create is terminal until a person
  *  reconciles it. Say so and keep the text in the editor instead (UX U1). */
@@ -415,9 +437,8 @@ export class StartupCoordinator {
 		if (!current()) return;
 		/* A selected target is immutable once creation is in progress or a SID exists.
 		 * `refused` is neither: the relay answered "no", so nothing was created and the
-		 * reader is correcting a request that never happened. It is therefore treated
-		 * as editable and returns to `draft` — otherwise the copy told them to check
-		 * the folder while every control that could change it stayed disabled (QA). */
+		 * reader is correcting a request that never happened. Keep the refusal
+		 * while editing the selection: a picker update is not permission to resend. */
 		const applies = (record: StartupRecord) =>
 			record.sessionId === null &&
 			(record.phase === "draft" || record.phase === "refused") &&
@@ -435,7 +456,7 @@ export class StartupCoordinator {
 		const saved = await this.persist((record) => {
 			if (!applies(record)) return record;
 			applied = true;
-			return { ...record, phase: "draft", selection: copy(selection) };
+			return { ...record, selection: copy(selection) };
 		}, current);
 		if (saved && applied && current() && !this.explicitOnly) this.kick();
 	}
@@ -474,6 +495,7 @@ export class StartupCoordinator {
 		const saved = await this.persist(
 			(record) => ({
 				...record,
+				phase: record.phase === "refused" ? "draft" : record.phase,
 				queue: [...record.queue, envelope],
 				draft:
 					revision === this.draftRevision
@@ -532,6 +554,7 @@ export class StartupCoordinator {
 			this.queueChange ||
 			this.record.queue.length === 0 ||
 			this.record.phase === "blocked" ||
+			this.record.phase === "refused" ||
 			this.record.phase === "unconfirmed"
 		)
 			return;
@@ -596,12 +619,17 @@ export class StartupCoordinator {
 			if (ownsWrite()) this.publish({ error });
 			return false;
 		};
+		const refuse = (failure?: unknown) =>
+			stop("refused", failureMessage(failure, REFUSED), {
+				startRequest: undefined,
+			});
 		if (this.record.selection === null) return false;
 		// A released v1 legacy reservation might already have reached the relay.
 		if (this.record.phase === "starting" && !this.record.startRequest)
 			return stop("unconfirmed", UNCONFIRMED);
 		while (active() && Date.now() < deadline) {
 			let retryAfter: number | undefined;
+			let requestingStart = false;
 			try {
 				const proof = await deps.keyedStart?.(signal);
 				if (!active()) return false;
@@ -609,7 +637,9 @@ export class StartupCoordinator {
 					this.record.startRequest &&
 					(proof?.keyed === false || proof === undefined)
 				)
-					return stop("unconfirmed", UNCONFIRMED); // no downgrade to unkeyed
+					// A reserved but never dispatched key can be released, but even
+					// that path must wait for an explicit gesture before a legacy Start.
+					return mayHaveStarted ? stop("unconfirmed", UNCONFIRMED) : refuse();
 				if (proof !== null) {
 					if (this.record.phase !== "starting") {
 						// The existing admission commit freezes the WHOLE wire body.
@@ -626,11 +656,13 @@ export class StartupCoordinator {
 							}),
 							active,
 						);
-						if (!saved || !active()) return false;
+						if (!saved) return false;
+						if (!active()) return mayHaveStarted ? false : refuse();
 					}
 					const request = this.record.startRequest ?? this.record.selection;
 					if (!request) return false;
 					this.publish({ error: null });
+					requestingStart = true;
 					const reply = await deps.start(
 						copy(request),
 						() => active() && Date.now() < deadline,
@@ -642,13 +674,10 @@ export class StartupCoordinator {
 				if (!ownsWrite()) return false;
 				const error = isRelayError(failure) ? failure : null;
 				if (failure instanceof StartupDispatchVeto) {
-					if (!active()) return false;
-					if (failure.veto === "licence" && !this.record.startRequest)
-						// Positive local proof that the first legacy POST never left.
-						await this.persist(
-							(record) => ({ ...record, phase: "draft" }),
-							active,
-						);
+					// Active licence changes can still admit this exact reservation
+					// once discovery settles. A retired legacy attempt did not leave.
+					if (!active()) return mayHaveStarted ? false : refuse();
+					if (!this.record.startRequest) return refuse();
 				} else if (classifyFailure(failure) === "unauthorized") {
 					return stop("blocked", UNAUTHORIZED);
 				} else if (
@@ -676,23 +705,22 @@ export class StartupCoordinator {
 					// Even a receipt-store error can be AFTER spawn. Never replace its key.
 					return stop("unconfirmed", failureMessage(error, UNCONFIRMED));
 				} else if (
-					this.record.phase === "starting" &&
-					classifyFailure(failure) === "definitive"
+					failure instanceof StartTargetNotDispatched ||
+					(requestingStart && startRefusedBeforeAdmission(error))
 				) {
-					return mayHaveStarted ||
-						(this.record.startRequest && error?.sessionId)
+					return mayHaveStarted
 						? stop("unconfirmed", UNCONFIRMED)
-						: stop("refused", failureMessage(failure, REFUSED), {
-								startRequest: undefined,
-							});
-				} else if (
-					this.record.phase === "starting" &&
-					!this.record.startRequest
-				) {
-					return stop("unconfirmed", UNCONFIRMED);
-				} else if (error && outboxVerdict(error) === "stop") {
-					return stop("unconfirmed", failureMessage(error, UNCONFIRMED));
-				} else if (this.record.startRequest) {
+						: refuse(failure);
+				} else if (error && outboxVerdict(error) !== "retry") {
+					// An unmarked response may follow a create. Only the affirmative
+					// checks above can release its immutable reservation. A discovery
+					// refusal, by contrast, has not sent a Start at all.
+					return !mayHaveStarted && !requestingStart
+						? refuse(failure)
+						: stop("unconfirmed", UNCONFIRMED);
+				} else if (requestingStart) {
+					if (!this.record.startRequest)
+						return stop("unconfirmed", UNCONFIRMED);
 					mayHaveStarted = true;
 				}
 				retryAfter = error?.retryAfterMs;
@@ -706,7 +734,11 @@ export class StartupCoordinator {
 			if (!active() || Date.now() + delay >= deadline) break;
 			await backOff(delay, signal);
 		}
-		return active() ? stop("unconfirmed", UNCONFIRMED) : false;
+		return active()
+			? mayHaveStarted
+				? stop("unconfirmed", UNCONFIRMED)
+				: refuse()
+			: false;
 	}
 
 	private async drain(epoch: number) {
@@ -925,8 +957,14 @@ export class StartupCoordinator {
 		) {
 			/* A refused create is retryable: nothing was made, so this is a NEW attempt
 			 * with the selection as it stands, not a replay of an unknown outcome. */
-			if (this.record.phase === "refused")
-				await this.persist((record) => ({ ...record, phase: "draft" }), active);
+			if (
+				this.record.phase === "refused" &&
+				!(await this.persist(
+					(record) => ({ ...record, phase: "draft" }),
+					active,
+				))
+			)
+				return;
 			this.publish({ error: null });
 			if (active()) this.kick();
 		}

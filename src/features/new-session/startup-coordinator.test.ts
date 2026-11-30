@@ -389,7 +389,14 @@ describe("definite refusals are not ambiguity", () => {
 		x.coordinator.edit("A", []);
 		await x.coordinator.enqueue();
 		x.create.reject(
-			refused(400, "That folder doesn't exist on this computer."),
+			new RelayError(
+				"rejected",
+				"That folder doesn't exist on this computer.",
+				{
+					status: 400,
+					code: "invalid_start_directory",
+				},
+			),
 		);
 		await x.coordinator.settled();
 		expect(x.coordinator.snapshot().phase).toBe("refused");
@@ -455,6 +462,7 @@ describe("a refused create is recoverable", () => {
 	const refusal = () =>
 		new RelayError("rejected", "That folder is outside your home.", {
 			status: 400,
+			code: "invalid_start_directory",
 		});
 
 	it("accepts a corrected selection and retries with the new target", async () => {
@@ -470,8 +478,14 @@ describe("a refused create is recoverable", () => {
 		await x.coordinator.settled();
 		expect(x.coordinator.snapshot().phase).toBe("refused");
 
-		// The correction the copy promises: change the folder, then send again.
+		// Editing or coming back to Home is not the promised explicit send again.
 		await x.coordinator.configure({ cwd: "/tmp/valid" }, true);
+		x.coordinator.pause();
+		x.coordinator.resume();
+		await x.coordinator.settled();
+		expect(x.start).toHaveBeenCalledTimes(1);
+		expect(x.coordinator.snapshot().phase).toBe("refused");
+		await x.coordinator.retry();
 		await x.coordinator.settled();
 		expect(x.coordinator.snapshot().phase).toBe("ready");
 		expect(x.selections.at(-1)).toMatchObject({ cwd: "/tmp/valid" });

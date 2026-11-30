@@ -1502,27 +1502,10 @@ export default function Home({
 				title={t("mobile.home.queue.sheet_title")}
 				testID={CONTROL.startupQueueSheet}
 			>
-				<View className="gap-4 py-2">
-					{startup.snapshot.queue.map((message, index) => (
-						<View key={message.command_id} className="gap-1">
-							<Text className="text-meta text-ink-muted">
-								Queued message {index + 1}
-							</Text>
-							<Text selectable className="text-body text-ink">
-								{message.text}
-							</Text>
-							{message.images?.length ? (
-								<Text className="text-body-sm text-ink-muted">
-									{message.images.length} image attachments retained
-								</Text>
-							) : null}
-						</View>
-					))}
-					<StartupQueueActions
-						startup={startup}
-						close={() => setQueueOpen(false)}
-					/>
-				</View>
+				<StartupQueueActions
+					startup={startup}
+					close={() => setQueueOpen(false)}
+				/>
 			</Sheet>
 
 			<HomeStateMarkers draft={draft} offline={offline || !connected} />

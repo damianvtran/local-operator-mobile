@@ -1,4 +1,4 @@
-import { View } from "react-native";
+import { Text, View } from "react-native";
 import { t } from "@/i18n";
 import { CONTROL } from "@/ui/a11y";
 import { Button } from "@/ui/components";
@@ -19,8 +19,31 @@ export function StartupQueueActions({
 	const { snapshot } = startup;
 	return (
 		<View className="gap-2">
+			{snapshot.queue.map((message) => (
+				<View key={message.command_id} className="gap-1 py-1">
+					<Text selectable className="text-body text-ink">
+						{message.text}
+					</Text>
+					{message.images?.length ? (
+						<Text className="text-body-sm text-ink-muted">
+							{t("mobile.session.pending_echo.images", {
+								count: message.images.length,
+							})}
+						</Text>
+					) : null}
+				</View>
+			))}
+			{snapshot.error ? (
+				<Text
+					accessibilityLiveRegion="polite"
+					className="text-body-sm text-ink-muted"
+				>
+					{snapshot.error}
+				</Text>
+			) : null}
 			{snapshot.queue.length > 0 &&
 			(snapshot.phase === "blocked" ||
+				snapshot.phase === "refused" ||
 				(snapshot.startRequest && !snapshot.startConflict)) ? (
 				<Button
 					label={t(

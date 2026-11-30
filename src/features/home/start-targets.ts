@@ -397,6 +397,16 @@ export const startTargetRefusal = (
 	});
 };
 
+export class StartTargetNotDispatched extends RelayError {
+	constructor(sentence: string) {
+		super("rejected", sentence, {
+			detail: sentence,
+			envelope: "clear",
+			retry: "never",
+		});
+	}
+}
+
 /**
  * The local refusal for a target the relay has not licensed.
  *
@@ -418,11 +428,7 @@ const unlicensedRefusal = (
 		support === null
 			? t("mobile.home.identity.refused_connecting", { name: label })
 			: t("mobile.home.identity.refused_unlicensed", { name: label });
-	return new RelayError("rejected", sentence, {
-		detail: sentence,
-		envelope: "clear",
-		retry: "never",
-	});
+	return new StartTargetNotDispatched(sentence);
 };
 
 /**

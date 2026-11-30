@@ -54,6 +54,8 @@ const OPEN_FAILED =
 type Visit = {
 	owner: StartupCoordinator | null;
 	lease: ReturnType<typeof attachStartup>;
+	afterWake: ((active: boolean) => void) | null;
+	ownsFocus(): boolean;
 	foreground(): boolean;
 	open(): Promise<void>;
 	release(): void;
@@ -134,12 +136,13 @@ export function useStartup(
 			const visit: Visit = {
 				owner: null,
 				lease: null,
-				foreground: () =>
+				afterWake: null,
+				ownsFocus: () =>
 					foregroundVisit === visit &&
-					active &&
 					exactRoute.current === sessionId &&
 					authorization === getStartupAuthorization() &&
 					relayRef.current() === client,
+				foreground: () => active && visit.ownsFocus(),
 				release: () => {
 					read++;
 					visit.lease?.release();
@@ -189,19 +192,26 @@ export function useStartup(
 					}
 				},
 			};
+			foregroundVisit?.afterWake?.(false);
 			foregroundVisit?.release();
 			foregroundVisit = visit;
 			focused.current = visit;
 			const subscription = AppState.addEventListener("change", (state) => {
 				if (active === (state === "active")) return;
 				active = state === "active";
-				if (active) void visit.open();
-				else visit.release();
+				if (active) {
+					const deferred = visit.afterWake;
+					visit.afterWake = null;
+					if (deferred) deferred(true);
+					else void visit.open();
+				} else visit.release();
 			});
 			void visit.open();
 			return () => {
 				if (foregroundVisit === visit) foregroundVisit = null;
 				if (focused.current === visit) focused.current = null;
+				visit.afterWake?.(false);
+				visit.afterWake = null;
 				visit.release();
 				subscription.remove();
 			};
@@ -287,12 +297,22 @@ export function useStartup(
 				!authorization ||
 				!client ||
 				sessionId !== undefined ||
-				!visit?.foreground()
+				!visit?.ownsFocus()
 			)
 				return;
+			visit.owner?.holdAutomatic();
+			if (!visit.foreground()) {
+				// Drawer dismissal can arrive during an iOS inactive transition.
+				// Keep the latest intent for this visit, never reopen its old FIFO
+				// automatically while the selection is waiting to be applied.
+				visit.afterWake?.(false);
+				const woke = await new Promise<boolean>((resolve) => {
+					visit.afterWake = resolve;
+				});
+				if (!woke || !visit.foreground()) return;
+			}
 			rotations.current++;
 			explicitReattach.current = true;
-			visit.owner?.holdAutomatic();
 			visit.release();
 			try {
 				await openStartup(authorization, client, true);

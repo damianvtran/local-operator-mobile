@@ -527,6 +527,18 @@ async function openMappedSession(
 			!LOCAL_ID.test(identity[1])
 		)
 			return null;
+		if (settledOnly) {
+			// The active pointer named this owner. An in-progress edit cannot
+			// erase its already-adopted SID or hide its FIFO during navigation.
+			const warm = coordinators.get(key);
+			const record = warm?.snapshot();
+			if (
+				record?.loaded &&
+				exact(record, sessionId) &&
+				validRecord(record, key)
+			)
+				return warm ?? null;
+		}
 		const raw = await startupDeviceStore.get(key, settledOnly);
 		if (raw === null || !current(auth)) return null;
 		const record = JSON.parse(raw) as StartupRecord;

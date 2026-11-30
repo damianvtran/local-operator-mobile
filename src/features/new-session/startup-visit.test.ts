@@ -1,6 +1,7 @@
 import { act, createElement, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRelayClient } from "@/connection/client-factory";
 import * as startTargets from "@/features/home/start-targets";
 import {
 	deviceStore,
@@ -178,12 +179,15 @@ function heldRead(key: string) {
 	});
 	return { entered: entered.promise, release: () => release.resolve() };
 }
-async function seedExact(index: "session" | "adopted" | "active") {
+async function seedExact(
+	index: "session" | "adopted" | "active",
+	phase: "ready" | "blocked" = "ready",
+) {
 	const key = keyFor(localId);
 	const record: StartupRecord = {
 		version: 1,
 		scope: key,
-		phase: "ready",
+		phase,
 		sessionId: sid,
 		selection: folder,
 		draft: { text: "next draft", images: [image] },
@@ -395,6 +399,79 @@ describe("startup visit authority", () => {
 		expect(send).not.toHaveBeenCalled();
 	});
 
+	it("R1-4: the released active-only SID can open while its own native edit is saving", async () => {
+		platform.os = "ios";
+		// A blocked v1 FIFO requires an explicit retry: foreground Home should
+		// not empty it before the test can navigate to the exact editor.
+		const { key } = await seedExact("active", "blocked");
+		await render(folder);
+		const owner = latest.coordinator;
+		expect(owner).not.toBeNull();
+		const entered = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		nativeStage = async (id) => {
+			if (id !== key) return;
+			entered.resolve();
+			await release.promise;
+		};
+		try {
+			await act(async () => {
+				latest.setText("still mine after reopen");
+				await entered.promise;
+			});
+			await render(null, sid);
+			expect(latest.coordinator).toBe(owner);
+			expect(latest.snapshot.queue).toEqual([message]);
+		} finally {
+			await act(async () => {
+				release.resolve();
+				await owner?.quiesce();
+			});
+		}
+		expect(latest.coordinator).toBe(owner);
+		expect(latest.snapshot.queue).toEqual([message]);
+		expect(latest.snapshot.draft).toEqual({
+			text: "still mine after reopen",
+			images: [image],
+		});
+		expect(await startupDeviceStore.get(keyFor("active"))).toBe(localId);
+		expect(start).not.toHaveBeenCalled();
+		expect(send).not.toHaveBeenCalled();
+	});
+
+	it("R1-5: drawer New on inactive Home rotates once on foreground without sending", async () => {
+		await render(folder);
+		const owner = latest.coordinator;
+		await act(async () => {
+			latest.setText(message.text);
+			latest.setImages([image]);
+			latest.send();
+			await owner?.quiesce();
+		});
+		const held = owner?.snapshot().queue;
+		const pointer = stored(keyFor("active")) ?? "";
+		const checkpoint = stored(keyFor(pointer));
+		let opening: Promise<void> | undefined;
+		await act(async () => {
+			setState("inactive");
+			opening = latest.newConversation();
+			latest.retry();
+		});
+		expect(stored(keyFor("active"))).toBe(pointer);
+		expect(start).toHaveBeenCalledOnce();
+		await act(async () => {
+			setState("active");
+			await opening;
+		});
+		expect(stored(keyFor("active"))).not.toBe(pointer);
+		expect(latest.coordinator).not.toBe(owner);
+		expect(latest.snapshot.queue).toEqual([]);
+		expect(owner?.snapshot().queue).toEqual(held);
+		expect(stored(keyFor(pointer))).toBe(checkpoint);
+		expect(start).toHaveBeenCalledOnce();
+		expect(send).not.toHaveBeenCalled();
+	});
+
 	it("R6-3: a locator without an exact owning record cannot activate a FIFO", async () => {
 		const { key } = await seedExact("adopted");
 		const prior = JSON.parse(stored(key) ?? "null") as StartupRecord;
@@ -551,6 +628,191 @@ async function submit() {
 }
 
 describe("current startup HTTP dispatch", () => {
+	it.each(["start", "command", "current", "resume"])(
+		"R1-1: the actual Radient renewal fetch rechecks %s authority",
+		async (mode) => {
+			const renewing = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			const bodies: string[] = [];
+			let grant = "synthetic-expired";
+			let forwarded = 0;
+			const hostname = `${"0".repeat(32)}-lop.radienthq.com`;
+			await realClient(async () => {
+				throw new Error("wrong client");
+			});
+			client = createRelayClient({
+				route: { mode: "radient", hostname, tunnelId: "fixture" },
+				tunnelSession: () => ({
+					grant,
+					grantExpiresAt: 1,
+					refreshHandle: "synthetic-handle",
+					refreshExpiresAt: 1,
+					hostname,
+					tunnelId: "fixture",
+					mintedAt: 0,
+				}),
+				refreshTunnelSession: async () => {
+					renewing.resolve();
+					await release.promise;
+					grant = "synthetic-fresh";
+				},
+				fetchImpl: async (url, init) => {
+					const path = requestPath(url);
+					if (mode === "resume" && path === "/api/sessions/start")
+						return json({ code: "create_indeterminate", session_id: sid }, 409);
+					if (mode === "command" && path === "/api/sessions/start")
+						return json(ack);
+					if (mode === "current" && path !== "/api/sessions/start")
+						return continuationAck();
+					bodies.push(String(init?.body));
+					if (bodies.length === 1)
+						return new Response("refused before forwarding", {
+							status: 401,
+							headers: { "x-radient-login": "required" },
+						});
+					init?.signal?.throwIfAborted();
+					forwarded++;
+					return mode === "command" ? continuationAck() : json(ack);
+				},
+			});
+			startTargets.noteDurableStart(client, receipt);
+			const owner = await submit();
+			if (mode === "resume") {
+				await act(async () => owner.quiesce());
+				await act(async () => latest.retry());
+			}
+			await renewing.promise;
+			const held = owner.snapshot().queue;
+			try {
+				await act(async () => {
+					if (mode !== "current") await latest.newConversation();
+				});
+			} finally {
+				await act(async () => {
+					release.resolve();
+					await owner.quiesce();
+				});
+			}
+			expect(bodies).toEqual(
+				mode === "current" ? [bodies[0], bodies[0]] : [bodies[0]],
+			);
+			expect(forwarded).toBe(mode === "current" ? 1 : 0);
+			expect(owner.snapshot().queue).toEqual(mode === "current" ? [] : held);
+		},
+	);
+
+	it.each([500, 403])(
+		"R1-2: first generic %i retains its exact key on focus and Retry",
+		async (status) => {
+			const posts: string[] = [];
+			await realClient(async (_url, init) => {
+				posts.push(String(init?.body));
+				return json({ error: "origin answer unknown" }, status);
+			});
+			const owner = await submit();
+			await act(async () => owner.quiesce());
+			const held = owner.snapshot().queue;
+			await act(async () => {
+				setFocus(false);
+				setFocus(true);
+			});
+			await act(async () => owner.quiesce());
+			expect(posts).toHaveLength(1);
+			await act(async () => {
+				await latest.configure({ cwd: "/different" });
+				latest.retry();
+				await owner.quiesce();
+			});
+			expect(posts).toEqual([posts[0], posts[0]]);
+			expect(owner.snapshot()).toMatchObject({
+				phase: "unconfirmed",
+				startRequest: JSON.parse(posts[0] ?? "null"),
+				queue: held,
+			});
+		},
+	);
+
+	it.each(["credentials", "discovery", "directory"])(
+		"R1-3: %s refusal known not admitted needs an explicit fresh attempt",
+		async (source) => {
+			const waiting = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			const posts: object[] = [];
+			const commands: object[] = [];
+			let available = false;
+			await realClient(
+				async (url, init) => {
+					const path = requestPath(url);
+					if (path === "/api/sessions")
+						return available
+							? json({ sessions: [], degraded: [] })
+							: new Response(
+									JSON.stringify({ reason: "authorization_refused" }),
+									{
+										status: 503,
+										headers: {
+											"content-type": "application/json",
+											"x-lop-gateway": "1",
+										},
+									},
+								);
+					if (path !== "/api/sessions/start") {
+						commands.push(JSON.parse(String(init?.body)));
+						return continuationAck();
+					}
+					posts.push(JSON.parse(String(init?.body)));
+					return available
+						? json(ack)
+						: json({ code: "invalid_start_directory" }, 400);
+				},
+				async () => {
+					if (source !== "credentials" || available) return;
+					waiting.resolve();
+					await release.promise;
+				},
+			);
+			startTargets.noteDurableStart(
+				client,
+				source === "discovery" ? null : source === "directory" ? receipt : {},
+			);
+			const owner = await submit();
+			if (source === "credentials") {
+				await waiting.promise;
+				await act(async () => {
+					setState("background");
+					available = true;
+					release.resolve();
+					await owner.quiesce();
+					setState("active");
+				});
+			} else {
+				await act(async () => owner.quiesce());
+				available = true;
+				await act(async () => {
+					setFocus(false);
+					setFocus(true);
+				});
+			}
+			await act(async () => owner.quiesce());
+			const held = owner.snapshot().queue[0];
+			expect(posts).toHaveLength(source === "directory" ? 1 : 0);
+			expect(commands).toEqual([]);
+			expect(owner.snapshot()).toMatchObject({
+				phase: "refused",
+				startRequest: undefined,
+			});
+			await act(async () => {
+				await latest.configure({ cwd: "/corrected" });
+				latest.retry();
+				await owner.quiesce();
+			});
+			expect(posts).toHaveLength(source === "directory" ? 2 : 1);
+			expect(posts.at(-1)).toMatchObject({ cwd: "/corrected" });
+			if (source === "directory") expect(posts[0]).not.toEqual(posts[1]);
+			expect(commands).toEqual([{ ...held, inline_ui: true }]);
+			expect(owner.snapshot().queue).toEqual([]);
+		},
+	);
 	it("retries one admitted body and keeps the exact PNG paintable before the first Start answer", async () => {
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		const bodies: string[] = [];
@@ -715,6 +977,20 @@ describe("current startup HTTP dispatch", () => {
 			} else {
 				expect(posts).toEqual([]);
 				expect(owner.snapshot().queue).toEqual([original]);
+				if (transition === "downgrade") {
+					expect(owner.snapshot()).toMatchObject({
+						phase: "refused",
+						startRequest: undefined,
+					});
+					await act(async () => {
+						latest.retry();
+						await owner.quiesce();
+					});
+					expect(posts.map((body) => JSON.parse(body))).toEqual([
+						folder,
+						{ ...original, inline_ui: true },
+					]);
+				}
 			}
 		},
 	);

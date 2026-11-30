@@ -143,6 +143,7 @@ import { WorkspaceDrawerButton } from "@/features/sessions/workspace-drawer";
 import { t } from "@/i18n";
 import { CONTROL, EMPTY, ROLE, SCREEN, SURFACE } from "@/ui/a11y";
 import {
+	Button,
 	Chip,
 	EmptyState,
 	IconButton,
@@ -2005,6 +2006,15 @@ function Session() {
 								testID={SURFACE.sessionWorkingLine}
 							/>
 						) : null}
+						{startupPending > 0 ? (
+							<Button
+								label={t("mobile.home.queue.view")}
+								variant="quiet"
+								size="sm"
+								testID={CONTROL.startupViewQueue}
+								onPress={openStartupQueue}
+							/>
+						) : null}
 						<AskBar
 							/* Withheld when the relay forwards no ask op: the bar's only
 							 *  act is opening a sheet of answer controls (R1-1/U2). */
@@ -2089,20 +2099,13 @@ function Session() {
 									: null
 							}
 							notice={composer.notice}
-							onRetry={startupPending > 0 ? provisional.retry : composer.retry}
+							onRetry={composer.retry}
 							showResume={runtime.turnActionsReady && aborted}
 							onResume={startupPending > 0 ? openStartupQueue : composer.send}
 							ended={ended}
-							error={
-								pending === null
-									? ((provisional.coordinator && provisional.snapshot.error) ??
-										composer.error ??
-										chipError)
-									: null
-							}
-							queuedCount={queuedCount + startupPending}
-							queueOnCard={!activityLineHost || startupPending > 0}
-							onOpenQueue={startupPending > 0 ? openStartupQueue : undefined}
+							error={pending === null ? (composer.error ?? chipError) : null}
+							queuedCount={queuedCount}
+							queueOnCard={!activityLineHost}
 							/* The context % and spend ride the meta line on a phone (D-S3);
 							 *  a tablet keeps its inline status strip, which already shows them. */
 							contextLabel={tray && !compact ? trayFacts.context : null}
