@@ -333,18 +333,34 @@ const TranscriptRowBody = ({
 						testID={testID}
 					/>
 				) : (
-					<ToolRow
-						entry={entry}
-						testID={testID}
-						{...(onToggleOpen !== undefined
-							? {
-									// Pass-through, not `=== true`: `undefined` is "untouched",
-									// which lets a bang-mode (`user_run`) row open itself (R1-1).
-									...(open !== undefined ? { open } : {}),
-									onToggleOpen: (next: boolean) => onToggleOpen(rowKey, next),
-								}
-							: {})}
-					/>
+					<>
+						<ToolRow
+							entry={entry}
+							testID={testID}
+							{...(onToggleOpen !== undefined
+								? {
+										// Pass-through, not `=== true`: `undefined` is "untouched",
+										// which lets a bang-mode (`user_run`) row open itself (R1-1).
+										...(open !== undefined ? { open } : {}),
+										onToggleOpen: (next: boolean) => onToggleOpen(rowKey, next),
+									}
+								: {})}
+						/>
+						{entry.images.length > 0 && loadImage ? (
+							<View className="flex-row flex-wrap gap-2 ps-6 pt-2">
+								{entry.images.map((image) => (
+									<TranscriptImage
+										key={image.index}
+										entryId={entry.id}
+										index={image.index}
+										mimeType={image.mime_type}
+										load={loadImage}
+										testID={transcriptImageId(entry.id, image.index)}
+									/>
+								))}
+							</View>
+						) : null}
+					</>
 				)}
 				{anchors}
 			</View>

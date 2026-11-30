@@ -1,4 +1,5 @@
 import { Image } from "expo-image";
+import { ImageOff } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 
@@ -8,6 +9,7 @@ import {
 	imageFrameSize,
 	transcriptImages,
 } from "@/features/session/image-cache";
+import { useTokenColor } from "@/ui/appearance";
 import { Skeleton } from "@/ui/components";
 
 /**
@@ -68,6 +70,9 @@ export type TranscriptImageProps = {
 	 *  else (an assistant image, an image card) it stays on canvas/surface and
 	 *  keeps the quieter `hairline`. */
 	onBubble?: boolean;
+	/** Compact 56 pt height for collapsed tool-group read-image preview strips;
+	 *  defaults to the full 160 pt inline transcript frame. */
+	compact?: boolean;
 };
 
 /** The frame's edge class for where it sits (see `onBubble`). Exported so a
@@ -83,6 +88,9 @@ type Shown = { image: CachedImage | undefined; failed: boolean };
  *  i.e. `IMAGE_FRAME_HEIGHT_PT`; `transcript-image.test.ts` holds the two
  *  together, since a class string cannot be computed from the constant. */
 const LOADING_BAR_CLASS = "h-40";
+const COMPACT_FRAME_HEIGHT_PT = 56;
+const COMPACT_LOADING_BAR_CLASS = "h-14";
+const MISSING_IMAGE_LABEL = "Image no longer available.";
 
 export const TranscriptImage = ({
 	entryId,
@@ -90,7 +98,9 @@ export const TranscriptImage = ({
 	load,
 	testID,
 	onBubble = false,
+	compact = false,
 }: TranscriptImageProps) => {
+	const missingIconColor = useTokenColor("ink-dim");
 	/* The lazy initialiser reads the cache, so a remount starts settled. */
 	const [view, setView] = useState<Shown>(() => ({
 		image: transcriptImages.peek(load, entryId, index),
@@ -128,7 +138,21 @@ export const TranscriptImage = ({
 	const uri = view.image?.uri ?? null;
 	const missing =
 		view.failed || (view.image !== undefined && view.image.uri === null);
-	const frame = imageFrameSize(view.image?.aspectRatio ?? null);
+	const fullFrame = imageFrameSize(view.image?.aspectRatio ?? null);
+	const frame = compact
+		? {
+				width: Math.max(
+					COMPACT_FRAME_HEIGHT_PT,
+					Math.min(
+						COMPACT_FRAME_HEIGHT_PT * 2,
+						Math.round(
+							(fullFrame.width * COMPACT_FRAME_HEIGHT_PT) / fullFrame.height,
+						),
+					),
+				),
+				height: COMPACT_FRAME_HEIGHT_PT,
+			}
+		: fullFrame;
 
 	return (
 		<View
@@ -173,18 +197,31 @@ export const TranscriptImage = ({
 					onError={() => setView({ image: undefined, failed: true })}
 				/>
 			) : missing ? (
-				<View className="flex-1 items-center justify-center px-2">
-					<Text
-						className="text-center text-meta text-ink-dim"
-						numberOfLines={3}
+				compact ? (
+					<View
+						className="flex-1 items-center justify-center bg-sunken"
+						accessible
+						accessibilityLabel={MISSING_IMAGE_LABEL}
 					>
-						Image no longer available.
-					</Text>
-				</View>
+						<ImageOff size={18} strokeWidth={1.75} color={missingIconColor} />
+					</View>
+				) : (
+					<View className="flex-1 items-center justify-center px-2">
+						<Text
+							className="text-center text-meta text-ink-dim"
+							numberOfLines={3}
+						>
+							{MISSING_IMAGE_LABEL}
+						</Text>
+					</View>
+				)
 			) : (
 				/* One bar the size of the frame — the relay's filled loading frame —
 				 * rather than a text-line bar at the top of a 160 pt box. */
-				<Skeleton lines={1} barClassName={LOADING_BAR_CLASS} />
+				<Skeleton
+					lines={1}
+					barClassName={compact ? COMPACT_LOADING_BAR_CLASS : LOADING_BAR_CLASS}
+				/>
 			)}
 		</View>
 	);

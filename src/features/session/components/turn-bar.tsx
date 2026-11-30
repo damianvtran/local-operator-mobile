@@ -1,162 +1,327 @@
-import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { ChevronRight } from "lucide-react-native";
+import { useEffect, useRef, useState } from "react";
+import {
+	Animated,
+	Easing,
+	Pressable,
+	ScrollView,
+	Text,
+	View,
+} from "react-native";
 
+import { IntentShimmer } from "@/features/session/components/intent-shimmer";
+import { TranscriptImage } from "@/features/session/components/transcript-image";
 import {
-	TRACE_COLUMN_GAP_CLASS,
-	TRACE_GLYPH_BOX_CLASS,
-	TRACE_GLYPH_ROW_CLASS,
-	TRACE_GLYPH_SLOT_CLASS,
-	TRACE_PRESS_WASH_CLASS,
-	TRACE_PRESSABLE_BESIDE_GLYPH_CLASS,
-	TRACE_ROW_OUTER_CLASS,
-	TRACE_TEXT_RAIL_INSET_CLASS,
-} from "@/features/session/components/trace-rail";
-import {
-	barAccessibleName,
-	barPhrases,
-	type TurnBarFacts,
-} from "@/features/session/turn-condensing";
-import { ROLE, turnBarId } from "@/ui/a11y";
-import { useComposedDir } from "@/ui/direction";
+	ACTIVE_ELAPSED_REVEAL_S,
+	buildToolGroupHeader,
+	formatToolGroupDuration,
+	toolGroupAccessibleName,
+} from "@/features/session/tool-group-header-model";
+import type { TurnBarFacts } from "@/features/session/turn-condensing";
+import { ROLE, transcriptImageId, turnBarId } from "@/ui/a11y";
+import { useReducedMotion, useTokenColor } from "@/ui/appearance";
+import { useComposedDir, useIsRTL } from "@/ui/direction";
+import { HORIZONTAL_SCROLL_PROPS } from "@/ui/horizontal-scroll";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { cx } from "@/ui/variants";
 
 /**
- * The condensed turn's bar: one row standing in for a completed turn's work,
- * and the disclosure that opens it. `turn-condensing.ts` owns every decision
- * this renders — which turns collapse, what the bar says, and why neither can
- * change while new frames arrive — so this file owns only the row, and the bar
- * cannot disagree with the model about the fact it states.
+ * Unified single-tier condensed tool-group bar.
  *
- * **The target is 48 pt, not the kit's 44.** `components.md` § 3 sets the
- * minimum hit area at 44 pt iOS / 48 dp Android, and the two platforms
- * disagree; this control is the ONLY way back into a collapsed turn, so it
- * takes the stricter of the two rather than a platform branch. The row is
- * full-bleed inside the transcript's padding, so the reachable width is never
- * the constraint.
- *
- * **The glyph is a text glyph beside its word, never colour alone** (`U-03`):
- * the bar's whole job is that a condensed turn still shows it completed, and a
- * mark that only exists as green would fail the one reader this clause is for.
- * The word itself is the accessible name's (`barAccessibleName`); the painted
- * line carries the numbers beside the glyph.
- *
- * Like the quiet-group disclosure, this is a compact trace, not a card.
- * The completion mark, label and caret identify the control without adding
- * a bordered surface to the conversation. Its touch target stays unchanged.
+ * Replaces the old two-tier `TurnBar` + nested `FoldBar` with one calm,
+ * glyph-free disclosure bar that condenses from tool #1 across both active and
+ * settled turns:
+ *   - No leading status glyph (`✓`/`✗`/`⟳`) and no red failure tally on the
+ *     collapsed bar (operator ruling: failures remain clearly marked on each
+ *     individual row when expanded).
+ *   - Full-width `Pressable` spanning the entire transcript row at
+ *     `minHeight: TOUCH_FLOOR` (44 pt iOS / 48 pt Android+web) with comfortable
+ *     vertical padding and full-row `bg-row-hover` press & web hover highlight.
+ *   - Phase-stable high-contrast `IntentShimmer` while `segmentActive === true`;
+ *     dimmed present-tense intent while `segmentActive === false && turnActive === true`;
+ *     dimmed strictly past-tense summary once `turnActive === false`.
+ *   - Live 1Hz elapsed clock (`10s`, `45s`, `1m 9s`) revealed gently once an
+ *     active group reaches `>= ACTIVE_ELAPSED_REVEAL_S` (10s), anchored once per
+ *     segment so consecutive tools never reset the clock.
+ *   - Inline trailing `ChevronRight` (14 pt, `lucide-react-native`) sitting right
+ *     beside the label + optional timer, rotating smoothly to point down when
+ *     expanded and mirrored in RTL.
  */
 export type TurnBarProps = {
-	/** The turn's opening row id — the stable key the latch and the reader's
-	 *  expansion are held by, and the bar's identifier. */
+	/** Stable key for this bar (`turn.key` for a turn's primary bar or
+	 *  `fold:<canonicalKey>` for subsequent/head-cut segments). */
 	turnKey: string;
+	/** Explicit testID (`turn-bar-<key>` or `fold-bar-<key>`); defaults to `turnBarId(turnKey)`. */
+	barId?: string;
 	facts: TurnBarFacts;
-	/** The opening message's first line; names the turn to assistive tech. */
+	/** The opening user prompt's first line, for screen-reader context. */
 	headline: string;
 	open: boolean;
 	onToggle: (open: boolean) => void;
+	/** True when THIS bar is the live pulsing tail of an active turn. */
+	segmentActive?: boolean;
+	/** True while the enclosing turn is still in-flight (defaults to `segmentActive`). */
+	turnActive?: boolean;
+	/** Monotonic start-instant anchor (`Date.now()` ms) for the live elapsed clock. */
+	activeStartedAtMs?: number;
+	/** Image loader for compact read-image thumbnail previews while collapsed. */
+	loadImage?: (entryId: string, index: number) => Promise<string | null>;
 };
 
-/* A detail like "1m 12s" or "38 steps" is ONE fact: breaking it at its space left "12s"
- *  orphaned on line two at 150 % (design D8). Non-breaking spaces keep each detail whole
- *  while the ` · ` separators stay breakable. Painted text only — the accessible name
- *  is built from `barPhrases` and is untouched. */
-const unbreakable = (detail: string): string => detail.replace(/ /g, "\u00A0");
+/** Gentle fade-in duration (ms) when the `>= 10s` active timer first appears. */
+const TIMER_REVEAL_MS = 200;
+/** Smooth chevron rotation duration (ms) on expand/collapse. */
+const CHEVRON_ROTATE_MS = 150;
 
 export const TurnBar = ({
 	turnKey,
+	barId,
 	facts,
 	headline,
 	open,
 	onToggle,
+	segmentActive = false,
+	turnActive = segmentActive,
+	activeStartedAtMs,
+	loadImage,
 }: TurnBarProps) => {
-	// The one copy function, shared with the tests. A steered turn's label
-	// leads in the muted ink; the counts follow in the dim detail ink. No
-	// painted outcome word (U1-3): `completed` beside a red `✗` read as a
-	// contradiction, so — as on Relay — only the accessible name says it.
-	const phrases = barPhrases(facts);
-	const [lead, ...details] = facts.steered ? phrases : ["", ...phrases];
-	const failedCount = facts.failed ?? 0;
-	const failed = failedCount > 0;
-	/* The words are composed copy (`9s لگے · 8 اعمال`) whose first strong
-	 * character is the Latin unit, so RN-web's `dir="auto"` would read them LTR
-	 * inside an Urdu page and push them off the 40 pt start rail (Q2-1).
-	 * `useComposedDir` states the page's base instead; see `@/ui/direction`. */
 	const composedDir = useComposedDir();
-	/* The press wash lives on the row holding the glyph AND the button
-	 * (`TRACE_PRESS_WASH_CLASS`, `trace-rail.ts`), so it is lifted here. */
+	const isRtl = useIsRTL();
+	const reduceMotion = useReducedMotion(false);
+	const chevronColor = useTokenColor("ink-dim");
+
 	const [pressed, setPressed] = useState(false);
-	return (
-		/* Glyph outside the pressable, baseline-aligned (`TRACE_GLYPH_ROW_CLASS`
-		 * in `trace-rail.ts`): every text line the button owns starts on the
-		 * 40 pt rail, so a wrapped bar keeps one rail under U-41. */
-		<View className={TRACE_ROW_OUTER_CLASS}>
-			<View
-				className={cx(TRACE_GLYPH_ROW_CLASS, pressed && TRACE_PRESS_WASH_CLASS)}
-			>
-				<View
-					className={TRACE_GLYPH_SLOT_CLASS}
-					pointerEvents="none"
-					aria-hidden
-				>
-					<Text
-						className={cx(
-							TRACE_GLYPH_BOX_CLASS,
-							failed ? "text-danger" : "text-success",
-						)}
-						aria-hidden
-					>
-						{failed ? "✗" : "✓"}
-					</Text>
+	const [hovered, setHovered] = useState(false);
+
+	const header = buildToolGroupHeader({
+		segmentActive,
+		turnActive,
+		intents: facts.intents,
+		activeTool: facts.activeTool,
+		steps: facts.steps,
+		durationS: facts.durationS,
+		singleFamily: facts.singleFamily,
+		partial: facts.partial,
+		receiptSender: facts.receiptSender,
+		label: facts.label,
+		steered: facts.steered,
+	});
+
+	// Fallback start anchor when `TurnBar` is mounted directly without a parent
+	// anchor map; anchored once per active lifecycle so tools never reset it.
+	const localAnchorRef = useRef<number | null>(null);
+	if (header.allowLiveElapsed) {
+		if (activeStartedAtMs !== undefined) {
+			localAnchorRef.current = activeStartedAtMs;
+		} else if (localAnchorRef.current === null) {
+			const reportedS = Math.max(0, facts.initialElapsedS ?? facts.durationS);
+			localAnchorRef.current = Date.now() - reportedS * 1000;
+		}
+	} else {
+		localAnchorRef.current = null;
+	}
+
+	const anchorMs = activeStartedAtMs ?? localAnchorRef.current;
+	const [nowTick, setNowTick] = useState<number>(() => Date.now());
+
+	useEffect(() => {
+		if (!header.allowLiveElapsed) return;
+		setNowTick(Date.now());
+		const timer = setInterval(() => {
+			setNowTick(Date.now());
+		}, 1000);
+		return () => clearInterval(timer);
+	}, [header.allowLiveElapsed]);
+
+	const liveElapsedS =
+		header.allowLiveElapsed && anchorMs !== null
+			? Math.max(0, Math.floor((nowTick - anchorMs) / 1000))
+			: 0;
+	const showLiveElapsed =
+		header.allowLiveElapsed && liveElapsedS >= ACTIVE_ELAPSED_REVEAL_S;
+	const liveElapsedText = showLiveElapsed
+		? formatToolGroupDuration(liveElapsedS)
+		: null;
+
+	// One-time gentle fade-in when the timer crosses >= 10s; steady on 1Hz ticks.
+	const timerOpacityRef = useRef<Animated.Value | null>(null);
+	if (
+		timerOpacityRef.current === null &&
+		typeof Animated?.Value === "function"
+	) {
+		timerOpacityRef.current = new Animated.Value(
+			showLiveElapsed && reduceMotion ? 1 : 0,
+		);
+	}
+	useEffect(() => {
+		const opacity = timerOpacityRef.current;
+		if (opacity === null) return;
+		if (!showLiveElapsed) {
+			opacity.setValue(0);
+			return;
+		}
+		if (reduceMotion || typeof Animated?.timing !== "function") {
+			opacity.setValue(1);
+			return;
+		}
+		const anim = Animated.timing(opacity, {
+			toValue: 1,
+			duration: TIMER_REVEAL_MS,
+			easing: Easing?.out ? Easing.out(Easing.cubic) : undefined,
+			useNativeDriver: true,
+		});
+		anim.start();
+		return () => anim.stop();
+	}, [showLiveElapsed, reduceMotion]);
+
+	// Smooth chevron rotation: 0deg (LTR closed) / 180deg (RTL closed) -> 90deg (open).
+	const targetChevronDeg = open ? 90 : isRtl ? 180 : 0;
+	const chevronDegRef = useRef<Animated.Value | null>(null);
+	if (chevronDegRef.current === null && typeof Animated?.Value === "function") {
+		chevronDegRef.current = new Animated.Value(targetChevronDeg);
+	}
+	useEffect(() => {
+		const deg = chevronDegRef.current;
+		if (deg === null) return;
+		if (reduceMotion || typeof Animated?.timing !== "function") {
+			deg.setValue(targetChevronDeg);
+			return;
+		}
+		const anim = Animated.timing(deg, {
+			toValue: targetChevronDeg,
+			duration: CHEVRON_ROTATE_MS,
+			easing: Easing?.out ? Easing.out(Easing.cubic) : undefined,
+			useNativeDriver: true,
+		});
+		anim.start();
+		return () => anim.stop();
+	}, [targetChevronDeg, reduceMotion]);
+
+	const chevronRotation =
+		chevronDegRef.current !== null &&
+		typeof chevronDegRef.current.interpolate === "function"
+			? chevronDegRef.current.interpolate({
+					inputRange: [0, 90, 180],
+					outputRange: ["0deg", "90deg", "180deg"],
+				})
+			: `${targetChevronDeg}deg`;
+
+	const accessibleName = toolGroupAccessibleName({
+		label: header.label,
+		headline,
+		liveElapsedText,
+	});
+
+	const collapsedImages =
+		!open && loadImage && facts.images && facts.images.length > 0
+			? facts.images
+			: null;
+
+	// Apply page direction only to localized/composed headers; model-authored
+	// intents stay natural-direction (`dir="auto"`) so English intents do not
+	// truncate from the left in RTL locales like Urdu.
+	const isModelAuthoredIntent =
+		header.kind === "active-intent" || header.kind === "turn-active-intent";
+
+	const pressable = (
+		<Pressable
+			testID={barId ?? turnBarId(turnKey)}
+			accessibilityRole={ROLE.button}
+			accessibilityLabel={accessibleName}
+			accessibilityState={{ expanded: open }}
+			onPress={() => onToggle(!open)}
+			onPressIn={() => setPressed(true)}
+			onPressOut={() => setPressed(false)}
+			onHoverIn={() => setHovered(true)}
+			onHoverOut={() => setHovered(false)}
+			style={{ minHeight: TOUCH_FLOOR }}
+			className={cx(
+				"w-full justify-center px-4 py-2 web:hover:bg-row-hover web:focus-visible:outline web:focus-visible:outline-2 web:focus-visible:-outline-offset-2 web:focus-visible:outline-accent",
+				(pressed || hovered) && "bg-row-hover",
+			)}
+		>
+			<View className="flex-row items-center gap-2">
+				<View className="min-w-0 shrink">
+					<IntentShimmer
+						text={header.label}
+						active={header.showShimmer}
+						thinkingGap={header.kind === "thinking-gap"}
+						composedDir={isModelAuthoredIntent ? undefined : composedDir}
+					/>
 				</View>
-				<Pressable
-					testID={turnBarId(turnKey)}
-					accessibilityRole={ROLE.button}
-					accessibilityLabel={barAccessibleName(facts, headline)}
-					accessibilityState={{ expanded: open }}
-					onPress={() => onToggle(!open)}
-					onPressIn={() => setPressed(true)}
-					onPressOut={() => setPressed(false)}
-					style={{ minHeight: TOUCH_FLOOR }}
-					className={cx(TRACE_PRESSABLE_BESIDE_GLYPH_CLASS, "justify-center")}
-				>
-					<View
-						className={cx(
-							"flex-row items-start py-2",
-							TRACE_TEXT_RAIL_INSET_CLASS,
-							TRACE_COLUMN_GAP_CLASS,
-						)}
-					>
-						<Text
-							className="min-w-0 flex-1 text-trace text-ink-muted"
-							{...composedDir}
+				{liveElapsedText !== null ? (
+					timerOpacityRef.current !== null &&
+					typeof Animated?.View !== "undefined" ? (
+						<Animated.View
+							className="shrink-0"
+							style={{ opacity: timerOpacityRef.current }}
+							aria-hidden
 						>
-							{lead}
-							{details.length > 0 ? (
-								/* Proportional `text-meta`, not `font-mono` (Q1-3): the details
-								 * are translated words now, and the monospace stack draws Urdu's
-								 * cursive script as disconnected letters; `tabular-nums` keeps
-								 * the digits aligned, as Relay's `text-meta` units do. */
-								<Text className="text-meta text-ink-dim tabular-nums">
-									{`${lead ? " · " : ""}${details.map(unbreakable).join(" · ")}`}
-								</Text>
-							) : null}
-						</Text>
-						{failed ? (
-							<Text
-								className="shrink-0 font-mono text-mono-sm text-danger tabular-nums"
-								aria-hidden
-							>
-								{failedCount}
+							<Text className="text-meta text-ink-dim tabular-nums">
+								{liveElapsedText}
 							</Text>
-						) : null}
-						<Text className="text-trace" aria-hidden>
-							<Text className="font-mono text-mono-sm text-ink-dim">
-								{open ? "▾" : "▸"}
-							</Text>
+						</Animated.View>
+					) : (
+						<Text
+							className="shrink-0 text-meta text-ink-dim tabular-nums"
+							aria-hidden
+						>
+							{liveElapsedText}
 						</Text>
+					)
+				) : null}
+				{typeof Animated?.View !== "undefined" &&
+				chevronDegRef.current !== null ? (
+					<Animated.View
+						className="shrink-0"
+						pointerEvents="none"
+						aria-hidden
+						style={{ transform: [{ rotate: chevronRotation }] }}
+					>
+						<ChevronRight size={14} strokeWidth={1.75} color={chevronColor} />
+					</Animated.View>
+				) : (
+					<View
+						className="shrink-0"
+						pointerEvents="none"
+						aria-hidden
+						style={{ transform: [{ rotate: `${targetChevronDeg}deg` }] }}
+					>
+						<ChevronRight size={14} strokeWidth={1.75} color={chevronColor} />
 					</View>
-				</Pressable>
+				)}
 			</View>
+		</Pressable>
+	);
+
+	if (collapsedImages === null || !loadImage) {
+		return pressable;
+	}
+
+	return (
+		<View>
+			{pressable}
+			{/* Compact horizontal thumbnail strip for picture-only `read` calls rolled
+			 * into this collapsed tool group; expanding unmounts this preview so full
+			 * images appear directly beneath their expanded `Read` rows. */}
+			<ScrollView
+				{...HORIZONTAL_SCROLL_PROPS}
+				horizontal
+				showsHorizontalScrollIndicator={false}
+				contentContainerClassName="flex-row items-center gap-2 px-4 pb-2"
+			>
+				{collapsedImages.map((img) => (
+					<TranscriptImage
+						key={`${img.entryId}:${img.index}`}
+						entryId={img.entryId}
+						index={img.index}
+						mimeType={img.mimeType}
+						load={loadImage}
+						testID={transcriptImageId(img.entryId, img.index)}
+						compact
+					/>
+				))}
+			</ScrollView>
 		</View>
 	);
 };

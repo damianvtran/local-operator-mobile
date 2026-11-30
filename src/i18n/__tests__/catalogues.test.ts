@@ -311,11 +311,14 @@ const NAMESPACES = [
 		/* The relay's transcript condensing and tool-fold vocabulary, mirrored key
 		 * for key from the core (`local_operator/i18n/catalogues/<locale>/relay.transcript.json`)
 		 * so completed-turn bars, tool folds and receipt labels speak the same words
-		 * on phone and relay web. */
+		 * on phone and relay web.
+		 * +13 `relay.transcript.tool_group.*` keys for unified single-tier tool-group
+		 * headers (active fallback, wait fallback, past-tense duration/steps/single-family
+		 * prose, single-receipt label). */
 		name: "relay.transcript",
 		messages: relayTranscript,
 		context: relayTranscriptContext,
-		expected: 19,
+		expected: 32,
 	},
 	{
 		/* This app's own chrome for the health surface: the control's labels, the

@@ -1614,6 +1614,19 @@ export type CatalogueKey =
 	| "relay.transcript.label.wake"
 	| "relay.transcript.older.failed"
 	| "relay.transcript.session.unread_refused"
+	| "relay.transcript.tool_group.message_from"
+	| "relay.transcript.tool_group.past_commands"
+	| "relay.transcript.tool_group.past_edits"
+	| "relay.transcript.tool_group.past_files"
+	| "relay.transcript.tool_group.past_searches"
+	| "relay.transcript.tool_group.past_tasks"
+	| "relay.transcript.tool_group.past_web"
+	| "relay.transcript.tool_group.thinking"
+	| "relay.transcript.tool_group.waiting_for_jobs"
+	| "relay.transcript.tool_group.worked_for"
+	| "relay.transcript.tool_group.worked_steps"
+	| "relay.transcript.tool_group.worked_steps_partial"
+	| "relay.transcript.tool_group.working"
 	| "relay.transcript.turn.actions"
 	| "relay.transcript.turn.completed"
 	| "relay.transcript.turn.condensed"
@@ -2904,6 +2917,9 @@ export type NoParamKey =
 	| "relay.transcript.label.wake"
 	| "relay.transcript.older.failed"
 	| "relay.transcript.session.unread_refused"
+	| "relay.transcript.tool_group.thinking"
+	| "relay.transcript.tool_group.waiting_for_jobs"
+	| "relay.transcript.tool_group.working"
 	| "relay.transcript.turn.completed"
 	| "relay.transcript.turn.condensed";
 
@@ -4495,6 +4511,19 @@ export type MessageParams = {
 	"relay.transcript.label.wake": NoParams;
 	"relay.transcript.older.failed": NoParams;
 	"relay.transcript.session.unread_refused": NoParams;
+	"relay.transcript.tool_group.message_from": { name: string | number };
+	"relay.transcript.tool_group.past_commands": { count: number };
+	"relay.transcript.tool_group.past_edits": { count: number };
+	"relay.transcript.tool_group.past_files": { count: number };
+	"relay.transcript.tool_group.past_searches": { count: number };
+	"relay.transcript.tool_group.past_tasks": { count: number };
+	"relay.transcript.tool_group.past_web": { count: number };
+	"relay.transcript.tool_group.thinking": NoParams;
+	"relay.transcript.tool_group.waiting_for_jobs": NoParams;
+	"relay.transcript.tool_group.worked_for": { duration: string | number };
+	"relay.transcript.tool_group.worked_steps": { count: number };
+	"relay.transcript.tool_group.worked_steps_partial": { count: number };
+	"relay.transcript.tool_group.working": NoParams;
 	"relay.transcript.turn.actions": { label: string | number; count: number };
 	"relay.transcript.turn.completed": NoParams;
 	"relay.transcript.turn.condensed": NoParams;
@@ -6101,6 +6130,19 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"relay.transcript.label.wake": "Wake",
 	"relay.transcript.older.failed": "Couldn’t load earlier messages",
 	"relay.transcript.session.unread_refused": "Could not read what is unread — nothing was cleared. Try again.",
+	"relay.transcript.tool_group.message_from": "Message from {name}",
+	"relay.transcript.tool_group.past_commands": "{count, plural, one {Ran # command} other {Ran # commands}}",
+	"relay.transcript.tool_group.past_edits": "{count, plural, one {Edited # file} other {Edited # files}}",
+	"relay.transcript.tool_group.past_files": "{count, plural, one {Explored # file} other {Explored # files}}",
+	"relay.transcript.tool_group.past_searches": "{count, plural, one {Ran # search} other {Ran # searches}}",
+	"relay.transcript.tool_group.past_tasks": "{count, plural, one {Ran # task} other {Ran # tasks}}",
+	"relay.transcript.tool_group.past_web": "{count, plural, one {Searched the web} other {Ran # web searches}}",
+	"relay.transcript.tool_group.thinking": "Thinking",
+	"relay.transcript.tool_group.waiting_for_jobs": "Waiting for jobs",
+	"relay.transcript.tool_group.worked_for": "Worked for {duration}",
+	"relay.transcript.tool_group.worked_steps": "{count, plural, one {Worked · # step} other {Worked · # steps}}",
+	"relay.transcript.tool_group.worked_steps_partial": "{count, plural, one {Worked · #+ step} other {Worked · #+ steps}}",
+	"relay.transcript.tool_group.working": "Working",
 	"relay.transcript.turn.actions": "{count, plural, one {{label} action} other {{label} actions}}",
 	"relay.transcript.turn.completed": "completed",
 	"relay.transcript.turn.condensed": "Turn condensed",
@@ -7692,6 +7734,19 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"relay.transcript.label.wake": { role: "status", note: "Mirrored from the core relay catalogue (local_operator/i18n/catalogues/en/relay.transcript.context.json; core role: condensed segment label). The segment followed a scheduled wake." },
 	"relay.transcript.older.failed": { role: "status", note: "Mirrored from the core relay catalogue (local_operator/i18n/catalogues/en/relay.transcript.context.json; core role: history paging error). Shown beside the existing Try again action at the top of the transcript." },
 	"relay.transcript.session.unread_refused": { role: "status", note: "Mirrored from the core relay catalogue (local_operator/i18n/catalogues/en/relay.transcript.context.json; core role: unread-state operation refusal). Explains that unread state could not be read and that no messages were marked read. Used by both bulk and row-level mark operations." },
+	"relay.transcript.tool_group.message_from": { role: "meta", note: "Collapsed header label for a single incoming peer or Team Bridge receipt segment. {name} is the sanitized sender display name." },
+	"relay.transcript.tool_group.past_commands": { role: "meta", note: "Past-tense settled summary for a durationless tool group whose actions were exclusively shell/command executions. Must be past tense." },
+	"relay.transcript.tool_group.past_edits": { role: "meta", note: "Past-tense settled summary for a durationless tool group whose actions were exclusively file edits/writes. Must be past tense." },
+	"relay.transcript.tool_group.past_files": { role: "meta", note: "Past-tense settled summary for a durationless tool group whose actions were exclusively file reads/listings/searches. Must be past tense." },
+	"relay.transcript.tool_group.past_searches": { role: "meta", note: "Past-tense settled summary for a durationless tool group whose actions were exclusively web/URL fetches or search queries. Must be past tense." },
+	"relay.transcript.tool_group.past_tasks": { role: "meta", note: "Past-tense settled summary for a durationless tool group whose actions were exclusively delegated subagent tasks. Must be past tense." },
+	"relay.transcript.tool_group.past_web": { role: "meta", note: "Past-tense settled summary for a durationless tool group whose actions were exclusively web searches. The singular arm omits the count ('Searched the web'); plural keeps #. Must be past tense." },
+	"relay.transcript.tool_group.thinking": { role: "status", note: "Short active-progress label on a shimmering live tool-group bar during an inter-tool gap after a 400ms continuity grace while waiting for the next tool call or reply. Single word or very short present-tense phrase, no trailing ellipsis." },
+	"relay.transcript.tool_group.waiting_for_jobs": { role: "status", note: "Short active-progress fallback label on a shimmering live tool-group bar while a wait tool call is running and the backend did not provide a more specific waiting intent phrase. Present-tense, no trailing ellipsis." },
+	"relay.transcript.tool_group.worked_for": { role: "meta", note: "Past-tense settled label on a collapsed tool-group bar when the worked duration is known. {duration} is already formatted (for example '14s' or '2m'). Must read clearly as completed past work, never in-progress." },
+	"relay.transcript.tool_group.worked_steps": { role: "meta", note: "Past-tense settled fallback label on a collapsed tool-group bar when duration is unknown and actions span mixed tool families. Preserve the middle-dot separator and ICU plural arms. Must read clearly as completed past work." },
+	"relay.transcript.tool_group.worked_steps_partial": { role: "meta", note: "Past-tense settled fallback label on a head-cut collapsed tool-group bar where earlier steps are not loaded yet. The trailing '+' after # denotes a lower bound ('Worked · 4+ steps'). Preserve the '+' and ICU plural arms." },
+	"relay.transcript.tool_group.working": { role: "status", note: "Short active-progress fallback label on a shimmering live tool-group bar when the running tool carries no model intent phrase. Single word or very short present-tense progress phrase, no trailing ellipsis." },
 	"relay.transcript.turn.actions": { role: "meta", note: "Mirrored from the core relay catalogue (local_operator/i18n/catalogues/en/relay.transcript.context.json; core role: turn and tool-group action count). {label} is the formatted count, including a trailing + when the loaded history is partial. Translate the complete plural message; do not print {count} separately. Native difference: the core wraps this in `{label, select, other {...}}` for its validator; this runtime rejects a placeholder used as both select and text, so `{label}` stands directly inside `{count, plural, ...}`." },
 	"relay.transcript.turn.completed": { role: "status", note: "Mirrored from the core relay catalogue (local_operator/i18n/catalogues/en/relay.transcript.context.json; core role: screen-reader completion state). Appended to a completed condensed bar's accessible name." },
 	"relay.transcript.turn.condensed": { role: "status", note: "Mirrored from the core relay catalogue (local_operator/i18n/catalogues/en/relay.transcript.context.json; core role: collapsed turn bar fallback label). Used only when the model supplies no more specific segment label." },
@@ -9297,6 +9352,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.transcript.label.wake": "Despertar",
 		"relay.transcript.older.failed": "No se pudieron cargar los mensajes anteriores",
 		"relay.transcript.session.unread_refused": "No se pudo leer lo que está sin leer; no se borró nada. Inténtalo de nuevo.",
+		"relay.transcript.tool_group.message_from": "Mensaje de {name}",
+		"relay.transcript.tool_group.past_commands": "{count, plural, one {Ejecutó # comando} many {Ejecutó # de comandos} other {Ejecutó # comandos}}",
+		"relay.transcript.tool_group.past_edits": "{count, plural, one {Editó # archivo} many {Editó # de archivos} other {Editó # archivos}}",
+		"relay.transcript.tool_group.past_files": "{count, plural, one {Exploró # archivo} many {Exploró # de archivos} other {Exploró # archivos}}",
+		"relay.transcript.tool_group.past_searches": "{count, plural, one {Hizo # búsqueda} many {Hizo # de búsquedas} other {Hizo # búsquedas}}",
+		"relay.transcript.tool_group.past_tasks": "{count, plural, one {Ejecutó # tarea} many {Ejecutó # de tareas} other {Ejecutó # tareas}}",
+		"relay.transcript.tool_group.past_web": "{count, plural, one {Buscó en la web} many {Hizo # de búsquedas web} other {Hizo # búsquedas web}}",
+		"relay.transcript.tool_group.thinking": "Pensando",
+		"relay.transcript.tool_group.waiting_for_jobs": "Esperando trabajos",
+		"relay.transcript.tool_group.worked_for": "Trabajó durante {duration}",
+		"relay.transcript.tool_group.worked_steps": "{count, plural, one {Trabajó · # paso} many {Trabajó · # de pasos} other {Trabajó · # pasos}}",
+		"relay.transcript.tool_group.worked_steps_partial": "{count, plural, one {Trabajó · #+ paso} many {Trabajó · #+ de pasos} other {Trabajó · #+ pasos}}",
+		"relay.transcript.tool_group.working": "Trabajando",
 		"relay.transcript.turn.actions": "{count, plural, one {{label} acción} many {{label} de acciones} other {{label} acciones}}",
 		"relay.transcript.turn.completed": "completado",
 		"relay.transcript.turn.condensed": "Turno resumido",
@@ -10886,6 +10954,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.transcript.label.wake": "Réveil",
 		"relay.transcript.older.failed": "Impossible de charger les messages précédents",
 		"relay.transcript.session.unread_refused": "Impossible de lire les messages non lus — rien n’a été effacé. Réessayez.",
+		"relay.transcript.tool_group.message_from": "Message de {name}",
+		"relay.transcript.tool_group.past_commands": "{count, plural, one {# commande exécutée} many {# de commandes exécutées} other {# commandes exécutées}}",
+		"relay.transcript.tool_group.past_edits": "{count, plural, one {# fichier modifié} many {# de fichiers modifiés} other {# fichiers modifiés}}",
+		"relay.transcript.tool_group.past_files": "{count, plural, one {# fichier exploré} many {# de fichiers explorés} other {# fichiers explorés}}",
+		"relay.transcript.tool_group.past_searches": "{count, plural, one {# recherche effectuée} many {# de recherches effectuées} other {# recherches effectuées}}",
+		"relay.transcript.tool_group.past_tasks": "{count, plural, one {# tâche exécutée} many {# de tâches exécutées} other {# tâches exécutées}}",
+		"relay.transcript.tool_group.past_web": "{count, plural, =1 {Recherche web effectuée} one {# recherche web effectuée} many {# de recherches web effectuées} other {# recherches web effectuées}}",
+		"relay.transcript.tool_group.thinking": "Réflexion en cours",
+		"relay.transcript.tool_group.waiting_for_jobs": "En attente des tâches",
+		"relay.transcript.tool_group.worked_for": "A travaillé pendant {duration}",
+		"relay.transcript.tool_group.worked_steps": "{count, plural, one {A travaillé · # étape} many {A travaillé · # d’étapes} other {A travaillé · # étapes}}",
+		"relay.transcript.tool_group.worked_steps_partial": "{count, plural, one {A travaillé · #+ étape} many {A travaillé · #+ d’étapes} other {A travaillé · #+ étapes}}",
+		"relay.transcript.tool_group.working": "En cours",
 		"relay.transcript.turn.actions": "{count, plural, one {{label} action} many {{label} d’actions} other {{label} actions}}",
 		"relay.transcript.turn.completed": "terminé",
 		"relay.transcript.turn.condensed": "Tour condensé",
@@ -12475,6 +12556,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.transcript.label.wake": "जागृति",
 		"relay.transcript.older.failed": "पिछले संदेश लोड नहीं हो सके",
 		"relay.transcript.session.unread_refused": "अपठित स्थिति पढ़ी नहीं जा सकी — कुछ भी साफ़ नहीं किया गया। फिर कोशिश करें।",
+		"relay.transcript.tool_group.message_from": "{name} की ओर से संदेश",
+		"relay.transcript.tool_group.past_commands": "{count, plural, one {# कमांड चलाया} other {# कमांड चलाए}}",
+		"relay.transcript.tool_group.past_edits": "{count, plural, one {# फ़ाइल संपादित की} other {# फ़ाइलें संपादित कीं}}",
+		"relay.transcript.tool_group.past_files": "{count, plural, one {# फ़ाइल देखी} other {# फ़ाइलें देखीं}}",
+		"relay.transcript.tool_group.past_searches": "{count, plural, one {# खोज की} other {# खोजें कीं}}",
+		"relay.transcript.tool_group.past_tasks": "{count, plural, one {# कार्य चलाया} other {# कार्य चलाए}}",
+		"relay.transcript.tool_group.past_web": "{count, plural, =1 {वेब पर खोजा} one {# वेब खोज की} other {# वेब खोजें कीं}}",
+		"relay.transcript.tool_group.thinking": "सोच रहा है",
+		"relay.transcript.tool_group.waiting_for_jobs": "जॉब्स का इंतज़ार है",
+		"relay.transcript.tool_group.worked_for": "{duration} तक काम किया",
+		"relay.transcript.tool_group.worked_steps": "{count, plural, one {काम किया · # चरण} other {काम किया · # चरण}}",
+		"relay.transcript.tool_group.worked_steps_partial": "{count, plural, one {काम किया · #+ चरण} other {काम किया · #+ चरण}}",
+		"relay.transcript.tool_group.working": "काम जारी है",
 		"relay.transcript.turn.actions": "{count, plural, one {{label} क्रिया} other {{label} क्रियाएँ}}",
 		"relay.transcript.turn.completed": "पूर्ण",
 		"relay.transcript.turn.condensed": "संक्षिप्त चरण",
@@ -14064,6 +14158,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.transcript.label.wake": "Пробуждение",
 		"relay.transcript.older.failed": "Не удалось загрузить предыдущие сообщения",
 		"relay.transcript.session.unread_refused": "Не удалось прочитать непрочитанное — ничего не очищено. Повторите попытку.",
+		"relay.transcript.tool_group.message_from": "Сообщение от {name}",
+		"relay.transcript.tool_group.past_commands": "{count, plural, one {Выполнил # команду} few {Выполнил # команды} many {Выполнил # команд} other {Выполнил # команды}}",
+		"relay.transcript.tool_group.past_edits": "{count, plural, one {Изменил # файл} few {Изменил # файла} many {Изменил # файлов} other {Изменил # файла}}",
+		"relay.transcript.tool_group.past_files": "{count, plural, one {Изучил # файл} few {Изучил # файла} many {Изучил # файлов} other {Изучил # файла}}",
+		"relay.transcript.tool_group.past_searches": "{count, plural, one {Выполнил # поиск} few {Выполнил # поиска} many {Выполнил # поисков} other {Выполнил # поиска}}",
+		"relay.transcript.tool_group.past_tasks": "{count, plural, one {Выполнил # задачу} few {Выполнил # задачи} many {Выполнил # задач} other {Выполнил # задачи}}",
+		"relay.transcript.tool_group.past_web": "{count, plural, =1 {Искал в интернете} one {Искал в интернете # раз} few {Искал в интернете # раза} many {Искал в интернете # раз} other {Искал в интернете # раза}}",
+		"relay.transcript.tool_group.thinking": "Думает",
+		"relay.transcript.tool_group.waiting_for_jobs": "Ждёт заданий",
+		"relay.transcript.tool_group.worked_for": "Работал {duration}",
+		"relay.transcript.tool_group.worked_steps": "{count, plural, one {Работал · # шаг} few {Работал · # шага} many {Работал · # шагов} other {Работал · # шага}}",
+		"relay.transcript.tool_group.worked_steps_partial": "{count, plural, one {Работал · #+ шаг} few {Работал · #+ шага} many {Работал · #+ шагов} other {Работал · #+ шага}}",
+		"relay.transcript.tool_group.working": "Работает",
 		"relay.transcript.turn.actions": "{count, plural, one {{label} действие} few {{label} действия} many {{label} действий} other {{label} действия}}",
 		"relay.transcript.turn.completed": "завершено",
 		"relay.transcript.turn.condensed": "Сжатый ход",
@@ -15653,6 +15760,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.transcript.label.wake": "بیداری",
 		"relay.transcript.older.failed": "پچھلے پیغامات لوڈ نہیں ہو سکے",
 		"relay.transcript.session.unread_refused": "ناپڑھے پیغامات کی حالت پڑھی نہیں جا سکی — کچھ صاف نہیں کیا گیا۔ دوبارہ کوشش کریں۔",
+		"relay.transcript.tool_group.message_from": "{name} کی طرف سے پیغام",
+		"relay.transcript.tool_group.past_commands": "{count, plural, one {# کمانڈ چلائی} other {# کمانڈز چلائیں}}",
+		"relay.transcript.tool_group.past_edits": "{count, plural, one {# فائل میں ترمیم کی} other {# فائلوں میں ترمیم کی}}",
+		"relay.transcript.tool_group.past_files": "{count, plural, one {# فائل دیکھی} other {# فائلیں دیکھیں}}",
+		"relay.transcript.tool_group.past_searches": "{count, plural, one {# تلاش کی} other {# تلاشیں کیں}}",
+		"relay.transcript.tool_group.past_tasks": "{count, plural, one {# کام انجام دیا} other {# کام انجام دیے}}",
+		"relay.transcript.tool_group.past_web": "{count, plural, one {ویب پر تلاش کی} other {ویب پر # بار تلاش کی}}",
+		"relay.transcript.tool_group.thinking": "سوچ رہا ہے",
+		"relay.transcript.tool_group.waiting_for_jobs": "جابز کا انتظار ہے",
+		"relay.transcript.tool_group.worked_for": "{duration} تک کام کیا",
+		"relay.transcript.tool_group.worked_steps": "{count, plural, one {کام کیا · # مرحلہ} other {کام کیا · # مراحل}}",
+		"relay.transcript.tool_group.worked_steps_partial": "{count, plural, one {کام کیا · #+ مرحلہ} other {کام کیا · #+ مراحل}}",
+		"relay.transcript.tool_group.working": "کام جاری ہے",
 		"relay.transcript.turn.actions": "{count, plural, one {{label} عمل} other {{label} اعمال}}",
 		"relay.transcript.turn.completed": "مکمل",
 		"relay.transcript.turn.condensed": "سمیٹا گیا مرحلہ",
@@ -17242,6 +17362,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.transcript.label.wake": "Thức dậy",
 		"relay.transcript.older.failed": "Không thể tải tin nhắn trước",
 		"relay.transcript.session.unread_refused": "Không thể đọc trạng thái chưa đọc — chưa có gì bị xóa. Hãy thử lại.",
+		"relay.transcript.tool_group.message_from": "Tin nhắn từ {name}",
+		"relay.transcript.tool_group.past_commands": "{count, plural, other {Đã chạy # lệnh}}",
+		"relay.transcript.tool_group.past_edits": "{count, plural, other {Đã sửa # tệp}}",
+		"relay.transcript.tool_group.past_files": "{count, plural, other {Đã xem # tệp}}",
+		"relay.transcript.tool_group.past_searches": "{count, plural, other {Đã tìm kiếm # lần}}",
+		"relay.transcript.tool_group.past_tasks": "{count, plural, other {Đã chạy # tác vụ}}",
+		"relay.transcript.tool_group.past_web": "{count, plural, =1 {Đã tìm trên web} other {Đã tìm trên web # lần}}",
+		"relay.transcript.tool_group.thinking": "Đang suy nghĩ",
+		"relay.transcript.tool_group.waiting_for_jobs": "Đang chờ tác vụ",
+		"relay.transcript.tool_group.worked_for": "Đã làm việc trong {duration}",
+		"relay.transcript.tool_group.worked_steps": "{count, plural, other {Đã làm việc · # bước}}",
+		"relay.transcript.tool_group.worked_steps_partial": "{count, plural, other {Đã làm việc · #+ bước}}",
+		"relay.transcript.tool_group.working": "Đang làm việc",
 		"relay.transcript.turn.actions": "{count, plural, other {{label} thao tác}}",
 		"relay.transcript.turn.completed": "đã hoàn tất",
 		"relay.transcript.turn.condensed": "Lượt đã thu gọn",
@@ -18831,6 +18964,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.transcript.label.wake": "唤醒",
 		"relay.transcript.older.failed": "无法加载更早的消息",
 		"relay.transcript.session.unread_refused": "无法读取未读状态，未清除任何内容。请重试。",
+		"relay.transcript.tool_group.message_from": "来自{name}的消息",
+		"relay.transcript.tool_group.past_commands": "{count, plural, other {运行了#条命令}}",
+		"relay.transcript.tool_group.past_edits": "{count, plural, other {编辑了#个文件}}",
+		"relay.transcript.tool_group.past_files": "{count, plural, other {查看了#个文件}}",
+		"relay.transcript.tool_group.past_searches": "{count, plural, other {搜索了#次}}",
+		"relay.transcript.tool_group.past_tasks": "{count, plural, other {运行了#项任务}}",
+		"relay.transcript.tool_group.past_web": "{count, plural, =1 {已搜索网页} other {搜索了#次网页}}",
+		"relay.transcript.tool_group.thinking": "正在思考",
+		"relay.transcript.tool_group.waiting_for_jobs": "正在等待任务",
+		"relay.transcript.tool_group.worked_for": "工作耗时{duration}",
+		"relay.transcript.tool_group.worked_steps": "{count, plural, other {已执行 · #个步骤}}",
+		"relay.transcript.tool_group.worked_steps_partial": "{count, plural, other {已执行 · #+个步骤}}",
+		"relay.transcript.tool_group.working": "工作中",
 		"relay.transcript.turn.actions": "{count, plural, other {{label} 项操作}}",
 		"relay.transcript.turn.completed": "已完成",
 		"relay.transcript.turn.condensed": "已折叠的轮次",

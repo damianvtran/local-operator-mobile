@@ -85,7 +85,7 @@ const NONE: ReadonlySet<string> = new Set();
 const entryItems = (entries: TranscriptEntry[]): TranscriptItem[] =>
 	entries.map((entry) => ({ kind: "entry", id: entry.id, entry }));
 
-describe("idle completed-turn condensing (Tier B)", () => {
+describe("single-tier immediate condensing (active & idle)", () => {
 	const turn = [user("u1"), tool("t1"), tool("t2"), answer("a1")];
 
 	it("condenses the settled LAST turn once the session is idle", () => {
@@ -101,21 +101,35 @@ describe("idle completed-turn condensing (Tier B)", () => {
 			"bar",
 			"entry",
 		]);
-		// The opening prompt is marked condensed while its turn is collapsed: its
-		// image strip waits for the bar, its text keeps the 8-line Show more clamp.
+		// The opening prompt is marked condensed while its finished turn is collapsed:
+		// its image strip waits for the bar, its text keeps the 8-line Show more clamp.
 		expect(plan.items[0]).toMatchObject({ id: "u1", condensed: true });
+		expect(plan.items[1]).toMatchObject({
+			kind: "bar",
+			segmentActive: false,
+			turnActive: false,
+		});
 	});
 
-	it("never touches the last turn while it is live (negative control)", () => {
+	it("condenses an active turn immediately from tool #1 without clamping the opening prompt", () => {
+		const activeTurn = [
+			user("u1"),
+			tool("t1", "bash", { tool_state: "running", intent: "Running checks" }),
+		];
 		const plan = condensePlan({
-			entries: turn,
+			entries: activeTurn,
 			expanded: NONE,
 			latch: NO_LATCH,
 			live: true,
 		});
-		expect(plan.turns[0]?.condensed).toBe(false);
-		expect(plan.items.some((item) => item.kind === "bar")).toBe(false);
+		expect(plan.turns[0]?.condensed).toBe(true);
+		expect(plan.items.map((item) => item.kind)).toEqual(["entry", "bar"]);
 		expect(plan.items[0]).not.toHaveProperty("condensed");
+		expect(plan.items[1]).toMatchObject({
+			kind: "bar",
+			segmentActive: true,
+			turnActive: true,
+		});
 	});
 
 	it("keeps an idle-condensed turn condensed when the next turn starts live", () => {
@@ -136,7 +150,18 @@ describe("idle completed-turn condensing (Tier B)", () => {
 			live: true,
 		});
 		expect(next.turns[0]?.condensed).toBe(true);
-		expect(next.turns[1]?.condensed).toBe(false);
+		expect(next.turns[1]?.condensed).toBe(true);
+		const bars = next.items.filter((item) => item.kind === "bar");
+		expect(bars[0]).toMatchObject({
+			turnKey: "u1",
+			segmentActive: false,
+			turnActive: false,
+		});
+		expect(bars[1]).toMatchObject({
+			turnKey: "u2",
+			segmentActive: true,
+			turnActive: true,
+		});
 		// The second turn's prompt is a turn boundary for the spacing tiers.
 		expect(next.items.find((item) => item.id === "u2")).toMatchObject({
 			opensTurn: true,
@@ -154,20 +179,29 @@ describe("idle completed-turn condensing (Tier B)", () => {
 		expect(plan.items.map((item) => item.id)).toContain("t1");
 	});
 
-	it("does not condense a turn whose closing answer is missing", () => {
+	it("condenses a stopped turn without a closing answer into past tense without latching prematurely", () => {
 		const plan = condensePlan({
 			entries: [user("u1"), tool("t1")],
 			expanded: NONE,
 			latch: NO_LATCH,
 			live: false,
 		});
-		expect(plan.turns[0]?.condensed).toBe(false);
+		expect(plan.turns[0]?.condensed).toBe(true);
+		expect(plan.items[1]).toMatchObject({
+			kind: "bar",
+			segmentActive: false,
+			turnActive: false,
+		});
+		// Not structurally closed yet, so a resumed stream can still merge tool #2 into `u1`.
+		expect(plan.latch.has("u1")).toBe(false);
 	});
 });
 
 describe("Tier A fold runs", () => {
-	it(`folds ${FOLD_MIN_ACTIONS} tool calls, and not ${FOLD_MIN_ACTIONS - 1}`, () => {
-		expect(buildFoldRun([tool("a"), tool("b")])).toBeNull();
+	it(`folds immediately from ${FOLD_MIN_ACTIONS} tool call (and never 0)`, () => {
+		expect(buildFoldRun([])).toBeNull();
+		const single = buildFoldRun([tool("a")]);
+		expect(single?.actions).toHaveLength(1);
 		const run = buildFoldRun([tool("a"), tool("b", "read"), tool("c", "grep")]);
 		expect(run?.key).toBe("fold:call:call-a");
 		expect(run?.actions).toHaveLength(3);
@@ -178,7 +212,7 @@ describe("Tier A fold runs", () => {
 		]);
 	});
 
-	it("surfaces a failure and names it for a screen reader", () => {
+	it("tracks failedCount internally without announcing failure tallies on the collapsed bar", () => {
 		const run = buildFoldRun([
 			tool("a"),
 			tool("b", "bash", { tool_state: "failed" }),
@@ -187,9 +221,10 @@ describe("Tier A fold runs", () => {
 		const clean = buildFoldRun([tool("a"), tool("b"), tool("c")]);
 		if (run === null || clean === null) throw new Error("expected folds");
 		expect(run.failedCount).toBe(1);
-		expect(foldBarAccessibleName(run)).toContain("Includes a failed action");
+		expect(foldBarAccessibleName(run)).toBe("Worked for 3s");
+		expect(foldBarAccessibleName(run)).not.toContain("failed");
 		expect(clean.failedCount).toBe(0);
-		expect(foldBarAccessibleName(clean)).not.toContain("failed");
+		expect(foldBarAccessibleName(clean)).toBe("Worked for 3s");
 	});
 
 	it("names the running call on a live fold", () => {
@@ -202,7 +237,7 @@ describe("Tier A fold runs", () => {
 		expect(run?.liveAction?.displayName).toBe("search_issues");
 	});
 
-	it("breaks a run on a media card and on prose, keeping chronology", () => {
+	it("breaks a run on a media card and on prose, condensing from tool #1 on both sides", () => {
 		const items = entryItems([
 			user("u1"),
 			tool("a"),
@@ -216,17 +251,19 @@ describe("Tier A fold runs", () => {
 		const plan = foldPlan({ items, expanded: NONE, live: true });
 		expect(plan.items.map((item) => item.kind)).toEqual([
 			"entry", // prompt
-			"entry", // a — 2 calls before the card do not fold
-			"entry", // b
+			"fold", // a, b condense immediately from tool #1
 			"entry", // the image card stays visible
 			"fold", // c, d, e
 			"entry", // answer
 		]);
-		expect(plan.folds[0]?.hiddenIds).toEqual(["c", "d", "e"]);
+		expect(plan.folds.map((f) => [...f.hiddenIds])).toEqual([
+			["a", "b"],
+			["c", "d", "e"],
+		]);
 	});
 
 	it("never folds no_reply (the quiet close is not work)", () => {
-		const items = entryItems([tool("a"), tool("b"), tool("q", "no_reply")]);
+		const items = entryItems([tool("q", "no_reply")]);
 		expect(foldPlan({ items, expanded: NONE }).folds).toHaveLength(0);
 	});
 
@@ -373,36 +410,34 @@ describe("the shared rail and spacing tiers", () => {
 		expect(TRACE_PRESSABLE_BESIDE_GLYPH_CLASS).not.toMatch(/-m[se]-/);
 	});
 
-	it.each([
-		"turn-bar",
-		"fold-bar",
-		"quiet-group-bar",
-		"collapsed-row",
-		"tool-row",
-		"ask-response-row",
-	])("%s draws its glyph outside the pressable", (name) => {
-		const source = readFileSync(
-			new URL(`./components/${name}.tsx`, import.meta.url),
-			"utf8",
-		);
-		const open = source.indexOf("<Pressable");
-		const close = source.indexOf("</Pressable>");
-		expect(open).toBeGreaterThan(0);
-		const inside = source.slice(open, close);
-		const before = source.slice(0, open);
-		expect(inside).not.toContain("TRACE_GLYPH_BOX_CLASS");
-		expect(inside).not.toContain('"text-start font-mono text-mono-sm"');
-		expect(inside).toContain("TRACE_PRESSABLE_BESIDE_GLYPH_CLASS");
-		expect(inside).toContain("TRACE_TEXT_RAIL_INSET_CLASS");
-		expect(before).toContain("TRACE_GLYPH_ROW_CLASS");
-		expect(before).toContain("TRACE_GLYPH_SLOT_CLASS");
-		expect(before).toMatch(/pointerEvents="none"/);
-		// U-42: no off-scale half step anywhere in the row.
-		const code = source
-			.replace(/\/\*[\s\S]*?\*\//g, "")
-			.replace(/\/\/.*$/gm, "");
-		expect(code).not.toMatch(/\b-?(?:p[trblxyse]?|m[trblxyse]?|gap)-\d+\.5\b/);
-	});
+	it.each(["quiet-group-bar", "collapsed-row", "tool-row", "ask-response-row"])(
+		"%s draws its glyph outside the pressable",
+		(name) => {
+			const source = readFileSync(
+				new URL(`./components/${name}.tsx`, import.meta.url),
+				"utf8",
+			);
+			const open = source.indexOf("<Pressable");
+			const close = source.indexOf("</Pressable>");
+			expect(open).toBeGreaterThan(0);
+			const inside = source.slice(open, close);
+			const before = source.slice(0, open);
+			expect(inside).not.toContain("TRACE_GLYPH_BOX_CLASS");
+			expect(inside).not.toContain('"text-start font-mono text-mono-sm"');
+			expect(inside).toContain("TRACE_PRESSABLE_BESIDE_GLYPH_CLASS");
+			expect(inside).toContain("TRACE_TEXT_RAIL_INSET_CLASS");
+			expect(before).toContain("TRACE_GLYPH_ROW_CLASS");
+			expect(before).toContain("TRACE_GLYPH_SLOT_CLASS");
+			expect(before).toMatch(/pointerEvents="none"/);
+			// U-42: no off-scale half step anywhere in the row.
+			const code = source
+				.replace(/\/\*[\s\S]*?\*\//g, "")
+				.replace(/\/\/.*$/gm, "");
+			expect(code).not.toMatch(
+				/\b-?(?:p[trblxyse]?|m[trblxyse]?|gap)-\d+\.5\b/,
+			);
+		},
+	);
 
 	it("separates turns by 16 pt, registers by 8 pt, and trace lines by nothing", () => {
 		expect(spacingTierBetween(null, "user", false)).toBe("first");
@@ -432,7 +467,7 @@ const peerRow = (id: string, over: Partial<TranscriptEntry> = {}) =>
 		...over,
 	});
 const NO_GROUPS: ReadonlyMap<string, QuietGroup> = new Map();
-/** The list's three passes, in its order, over one frame. */
+/** The list's two passes (`condensePlan` -> `groupPlan`), in its order, over one frame. */
 const pipeline = (
 	entries: TranscriptEntry[],
 	options: {
@@ -448,6 +483,9 @@ const pipeline = (
 		expanded,
 		latch: options.latch ?? NO_LATCH,
 		live: options.live,
+		...(options.sessionId !== undefined
+			? { sessionId: options.sessionId }
+			: {}),
 	});
 	const grouped = groupPlan({
 		items: plan.items,
@@ -457,12 +495,7 @@ const pipeline = (
 			? { sessionId: options.sessionId }
 			: {}),
 	});
-	const folded = foldPlan({
-		items: grouped.items,
-		expanded,
-		live: options.live,
-	});
-	return { plan, grouped, folded };
+	return { plan, grouped };
 };
 
 /** R1-2: the list's `groupPlan` call carries `sessionId` and re-plans on it. */
@@ -529,7 +562,7 @@ describe("an opened quiet group shows its rows (R1-3 / U1-2)", () => {
 		}),
 	];
 	const kinds = (expanded: ReadonlySet<string>) =>
-		pipeline(entries, { live: true, expanded }).folded.items.map(
+		pipeline(entries, { live: true, expanded }).grouped.items.map(
 			(item) => `${item.kind}:${item.id}`,
 		);
 
@@ -541,9 +574,11 @@ describe("an opened quiet group shows its rows (R1-3 / U1-2)", () => {
 		]);
 	});
 
-	it("open: the member rows directly, with no FoldBar over the same rows", () => {
+	it("open: the member rows directly, with no nested bar over the same rows", () => {
 		const open = kinds(new Set(["qg:p1"]));
-		expect(open.filter((id) => id.startsWith("fold:"))).toEqual([]);
+		expect(
+			open.filter((id) => id.startsWith("fold:") || id.startsWith("bar:")),
+		).toEqual([]);
 		expect(open).toEqual([
 			"entry:u1",
 			"group:quiet-group-qg:p1",
@@ -556,7 +591,7 @@ describe("an opened quiet group shows its rows (R1-3 / U1-2)", () => {
 		]);
 	});
 
-	it("still folds the same three reads when no open group discloses them", () => {
+	it("still condenses the same three reads into a single-tier bar when no quiet group owns them", () => {
 		const bare = [
 			user("u1"),
 			tool("r1", "read"),
@@ -564,8 +599,8 @@ describe("an opened quiet group shows its rows (R1-3 / U1-2)", () => {
 			tool("r3", "read"),
 		];
 		expect(
-			pipeline(bare, { live: true }).folded.items.some(
-				(item) => item.kind === "fold",
+			pipeline(bare, { live: true }).grouped.items.some(
+				(item) => item.kind === "bar",
 			),
 		).toBe(true);
 	});
@@ -597,32 +632,38 @@ describe("the fold latch across a `!live` frame (R1-4)", () => {
 		]);
 	});
 
-	it("keeps painting the latch-held fold through the `!live` dip itself (R2-2)", () => {
-		const items = entryItems([user("u1"), tool("t1"), tool("t2"), tool("t3")]);
-		const live = foldPlan({ items, expanded: NONE, live: true });
-		// Two actions are below the fold threshold: only the latch can hold them.
-		const slidItems = entryItems([user("u1"), tool("t2"), tool("t3")]);
-		const liveSlid = foldPlan({
-			items: slidItems,
+	it("keeps single-tier bars folded across a `!live` dip and merges subsequent tools seamlessly", () => {
+		const mid = [user("u1"), tool("t1")];
+		const live1 = condensePlan({
+			entries: mid,
 			expanded: NONE,
+			latch: NO_LATCH,
 			live: true,
-			latchedFoldIds: live.latchedFoldIds,
 		});
-		expect(liveSlid.items.some((item) => item.kind === "fold")).toBe(true);
-		const dip = foldPlan({
-			items: slidItems,
+		const dip = condensePlan({
+			entries: mid,
 			expanded: NONE,
+			latch: live1.latch,
 			live: false,
-			latchedFoldIds: liveSlid.latchedFoldIds,
 		});
-		expect(dip.items.some((item) => item.kind === "fold")).toBe(true);
-		// Without a latch the same two rows stay flat: the fold is the latch's.
-		const bare = foldPlan({ items: slidItems, expanded: NONE, live: false });
-		expect(bare.items.some((item) => item.kind === "fold")).toBe(false);
+		const resumed = condensePlan({
+			entries: [...mid, tool("t2", "bash", { tool_state: "running" })],
+			expanded: NONE,
+			latch: dip.latch,
+			live: true,
+		});
+		const bars = resumed.items.filter((item) => item.kind === "bar");
+		expect(bars).toHaveLength(1);
+		expect(bars[0]).toMatchObject({
+			turnKey: "u1",
+			segmentActive: true,
+			turnActive: true,
+		});
+		expect(bars[0]?.facts.steps).toBe(2);
 	});
 });
 
-describe("a condensed newest turn takes in its continuation (U1-1)", () => {
+describe("a condensed newest turn keeps chronological bars across a continuation (U1-1)", () => {
 	const hub = (id: string) =>
 		row({
 			id,
@@ -641,7 +682,7 @@ describe("a condensed newest turn takes in its continuation (U1-1)", () => {
 	const bars = (items: TranscriptItem[]) =>
 		items.filter((item) => item.kind === "bar");
 
-	it("an idle-condensed turn re-condenses into ONE bar matching a fresh reload", () => {
+	it("keeps the first bar frozen above a1 and condenses the continuation cleanly after a1, matching reload", () => {
 		const f1 = condensePlan({
 			entries: first,
 			expanded: NONE,
@@ -649,18 +690,29 @@ describe("a condensed newest turn takes in its continuation (U1-1)", () => {
 			live: false,
 		});
 		expect(f1.latch.get("u1")?.facts.steps).toBe(1);
-		// The continuation runs: the earlier span stays collapsed, new rows stream below.
+		// Continuation runs after a1: first bar stays frozen, continuation condenses chronologically below a1.
 		const f2 = condensePlan({
-			entries: continued,
+			entries: [
+				...first,
+				hub("h1"),
+				tool("t2", "read"),
+				tool("t3", "bash", { tool_state: "running", elapsed_s: 2 }),
+			],
 			expanded: NONE,
 			latch: f1.latch,
 			live: true,
 		});
-		expect(bars(f2.items)).toHaveLength(1);
-		expect(f2.items.map((item) => item.id)).toEqual(
-			expect.arrayContaining(["h1", "t2", "t3", "a2"]),
-		);
-		// Idle again: one bar over the whole turn, as a reload computes it.
+		expect(bars(f2.items)).toHaveLength(2);
+		expect(bars(f2.items)[0]).toMatchObject({
+			turnKey: "u1",
+			segmentActive: false,
+			turnActive: false,
+		});
+		expect(bars(f2.items)[1]).toMatchObject({
+			segmentActive: true,
+			turnActive: true,
+		});
+		// Idle after a2 settles: exact reload parity.
 		const f3 = condensePlan({
 			entries: continued,
 			expanded: NONE,
@@ -673,14 +725,12 @@ describe("a condensed newest turn takes in its continuation (U1-1)", () => {
 			latch: NO_LATCH,
 			live: false,
 		});
-		expect(bars(f3.items)).toHaveLength(1);
-		expect(f3.latch.get("u1")?.facts).toEqual(reload.latch.get("u1")?.facts);
-		expect(f3.latch.get("u1")?.facts.steps).toBe(3);
+		expect(bars(f3.items)).toHaveLength(2);
 		expect(f3.items.map((item) => item.id)).toEqual(
 			reload.items.map((item) => item.id),
 		);
 		expect(f3.turns[0]?.hiddenIds).toEqual(reload.turns[0]?.hiddenIds);
-		// …and it stays that way once a newer turn exists.
+		// …and stays identical once a newer turn opens.
 		const next = [...continued, user("u2")];
 		const f4 = condensePlan({
 			entries: next,
@@ -688,10 +738,11 @@ describe("a condensed newest turn takes in its continuation (U1-1)", () => {
 			latch: f3.latch,
 			live: true,
 		});
-		expect(f4.latch.get("u1")?.facts.steps).toBe(3);
+		expect(f4.latch.get("u1")?.facts.steps).toBe(1);
+		expect(f4.bars.map((b) => b.facts.steps)).toEqual([1, 2]);
 	});
 
-	it("a one-frame `!live` dip never leaves later work raw or under a stale count", () => {
+	it("a one-frame `!live` dip after a1 still matches reload once a2 settles", () => {
 		const mid = [user("u1"), tool("t1"), answer("a1")];
 		const dip = condensePlan({
 			entries: mid,
@@ -706,10 +757,7 @@ describe("a condensed newest turn takes in its continuation (U1-1)", () => {
 			latch: dip.latch,
 			live: true,
 		});
-		// Live: the bar only hides what it counted; the running work is visible.
-		expect(live.items.map((item) => item.id)).toEqual(
-			expect.arrayContaining(["t2", "t3"]),
-		);
+		expect(bars(live.items)).toHaveLength(2);
 		const settled = [...resumed, answer("a2")];
 		const idle = condensePlan({
 			entries: settled,
@@ -723,9 +771,11 @@ describe("a condensed newest turn takes in its continuation (U1-1)", () => {
 			latch: NO_LATCH,
 			live: false,
 		});
-		expect(idle.latch.get("u1")?.facts).toEqual(reload.latch.get("u1")?.facts);
 		expect(idle.items.map((item) => item.id)).toEqual(
 			reload.items.map((item) => item.id),
+		);
+		expect(idle.bars.map((b) => b.facts)).toEqual(
+			reload.bars.map((b) => b.facts),
 		);
 	});
 
@@ -736,7 +786,6 @@ describe("a condensed newest turn takes in its continuation (U1-1)", () => {
 			latch: NO_LATCH,
 			live: false,
 		});
-		// The closing answer arrives as a capped prefix: the scan stops calling it one.
 		const capped = continued.map((entry) =>
 			entry.id === "a2" ? { ...entry, text_complete: false } : entry,
 		);
@@ -750,24 +799,20 @@ describe("a condensed newest turn takes in its continuation (U1-1)", () => {
 	});
 });
 
-describe("the turn bar's painted words (U1-3)", () => {
-	it("paints no outcome word — the numbers, or `Turn condensed`", () => {
+describe("the turn bar's painted words (past-tense collapsed header)", () => {
+	it("paints past-tense worked duration or steps without outcome words or failure tallies", () => {
 		expect(barPhrases({ steps: 4, durationS: 4, failed: 1 })).toEqual([
-			"Took 4s",
-			"4 actions",
+			"Worked for 4s",
 		]);
 		expect(barPhrases({ steps: 2, durationS: 0, steered: true })).toEqual([
-			"Steered",
-			"2 actions",
+			"Steered · Worked · 2 steps",
 		]);
 		expect(barPhrases({ steps: 0, durationS: 0 })).toEqual(["Turn condensed"]);
 	});
 
-	it("still says `completed` to a screen reader", () => {
+	it("names the turn headline and past-tense summary without failure tallies for screen readers", () => {
 		expect(
 			barAccessibleName({ steps: 4, durationS: 4, failed: 1 }, "Fix it"),
-		).toBe(
-			'Turn "Fix it": completed, Took 4s, 4 actions, Includes a failed action',
-		);
+		).toBe("Fix it: Worked for 4s");
 	});
 });

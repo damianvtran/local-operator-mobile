@@ -17,5 +17,18 @@
 	"relay.transcript.label.ask": "Câu hỏi",
 	"relay.transcript.label.messages": "Tin nhắn",
 	"relay.transcript.composer.queued": "{count, plural, other {# đang chờ}}",
-	"relay.transcript.session.unread_refused": "Không thể đọc trạng thái chưa đọc — chưa có gì bị xóa. Hãy thử lại."
+	"relay.transcript.session.unread_refused": "Không thể đọc trạng thái chưa đọc — chưa có gì bị xóa. Hãy thử lại.",
+	"relay.transcript.tool_group.worked_for": "Đã làm việc trong {duration}",
+	"relay.transcript.tool_group.worked_steps": "{count, plural, other {Đã làm việc · # bước}}",
+	"relay.transcript.tool_group.worked_steps_partial": "{count, plural, other {Đã làm việc · #+ bước}}",
+	"relay.transcript.tool_group.working": "Đang làm việc",
+	"relay.transcript.tool_group.thinking": "Đang suy nghĩ",
+	"relay.transcript.tool_group.waiting_for_jobs": "Đang chờ tác vụ",
+	"relay.transcript.tool_group.message_from": "Tin nhắn từ {name}",
+	"relay.transcript.tool_group.past_files": "{count, plural, other {Đã xem # tệp}}",
+	"relay.transcript.tool_group.past_commands": "{count, plural, other {Đã chạy # lệnh}}",
+	"relay.transcript.tool_group.past_edits": "{count, plural, other {Đã sửa # tệp}}",
+	"relay.transcript.tool_group.past_web": "{count, plural, =1 {Đã tìm trên web} other {Đã tìm trên web # lần}}",
+	"relay.transcript.tool_group.past_searches": "{count, plural, other {Đã tìm kiếm # lần}}",
+	"relay.transcript.tool_group.past_tasks": "{count, plural, other {Đã chạy # tác vụ}}"
 }

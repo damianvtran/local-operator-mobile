@@ -17,5 +17,18 @@
 	"relay.transcript.label.ask": "提问",
 	"relay.transcript.label.messages": "消息",
 	"relay.transcript.composer.queued": "{count, plural, other {# 条已排队}}",
-	"relay.transcript.session.unread_refused": "无法读取未读状态，未清除任何内容。请重试。"
+	"relay.transcript.session.unread_refused": "无法读取未读状态，未清除任何内容。请重试。",
+	"relay.transcript.tool_group.worked_for": "工作耗时{duration}",
+	"relay.transcript.tool_group.worked_steps": "{count, plural, other {已执行 · #个步骤}}",
+	"relay.transcript.tool_group.worked_steps_partial": "{count, plural, other {已执行 · #+个步骤}}",
+	"relay.transcript.tool_group.working": "工作中",
+	"relay.transcript.tool_group.thinking": "正在思考",
+	"relay.transcript.tool_group.waiting_for_jobs": "正在等待任务",
+	"relay.transcript.tool_group.message_from": "来自{name}的消息",
+	"relay.transcript.tool_group.past_files": "{count, plural, other {查看了#个文件}}",
+	"relay.transcript.tool_group.past_commands": "{count, plural, other {运行了#条命令}}",
+	"relay.transcript.tool_group.past_edits": "{count, plural, other {编辑了#个文件}}",
+	"relay.transcript.tool_group.past_web": "{count, plural, =1 {已搜索网页} other {搜索了#次网页}}",
+	"relay.transcript.tool_group.past_searches": "{count, plural, other {搜索了#次}}",
+	"relay.transcript.tool_group.past_tasks": "{count, plural, other {运行了#项任务}}"
 }

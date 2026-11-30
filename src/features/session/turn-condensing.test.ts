@@ -187,7 +187,7 @@ describe("the condense decision", () => {
 		latch: ReadonlyMap<string, LatchedTurn> = new Map(),
 	) => condensePlan({ entries, expanded, latch });
 
-	it("condenses a completed turn once a newer turn exists — and the bar replaces the work", () => {
+	it("condenses immediately from tool #1 across both completed and active turns", () => {
 		const plan = planOf([
 			user("u1"),
 			tool("t1", 2),
@@ -198,17 +198,20 @@ describe("the condense decision", () => {
 		]);
 		const [first, second] = plan.turns;
 		expect(first?.condensed).toBe(true);
-		expect(first?.bar).toEqual({ steps: 2, durationS: 5 });
+		expect(first?.bar).toEqual({
+			steps: 2,
+			durationS: 5,
+			singleFamily: "commands",
+		});
 		expect(first?.hiddenIds).toEqual(["t1", "t2"]);
-		expect(second?.condensed).toBe(false);
-		// The closing answer and everything after it stay visible; the work —
-		// and only the work — is what the bar stands for.
+		expect(second?.condensed).toBe(true);
+		// Closing answer stays visible; both completed and active tool stretches condense from tool #1.
 		expect(plan.items.map((item) => item.id)).toEqual([
 			"u1",
 			"turn-bar-u1",
 			"a1",
 			"u2",
-			"t3",
+			"turn-bar-u2",
 		]);
 	});
 
@@ -249,8 +252,6 @@ describe("the condense decision", () => {
 		]);
 		const [first] = plan.turns;
 		expect(first?.condensed).toBe(true);
-		// The refusal is still a step, and now also the bar's failure tally, so
-		// the bar never paints `✓ completed` over a refused send.
 		expect(first?.bar).toEqual({ steps: 4, durationS: 10, failed: 1 });
 		expect(first?.hiddenIds).toEqual(["b1", "s1", "b2", "b3"]);
 		expect(plan.items.map((item) => item.id)).toEqual([
@@ -258,36 +259,33 @@ describe("the condense decision", () => {
 			"turn-bar-u1",
 			"a1",
 			"u2",
-			"t9",
+			"turn-bar-u2",
 		]);
 	});
 
-	it("never condenses the active (last) turn, however complete it looks", () => {
+	it("condenses a finished last turn immediately into past tense without jitter", () => {
 		const plan = planOf([user("u1"), tool("t1"), answer("a1")]);
-		expect(plan.turns[0]?.condensed).toBe(false);
-		expect(plan.items.every((item) => item.kind === "entry")).toBe(true);
+		expect(plan.turns[0]?.condensed).toBe(true);
+		const bar = plan.items.find((item) => item.kind === "bar");
+		expect(bar).toMatchObject({ segmentActive: false, turnActive: false });
 	});
 
-	it("does not condense a turn whose closing answer is unfinished, capped, or empty", () => {
+	it("condenses tools while keeping unfinished, capped, or error-ending rows visible outside the bar", () => {
 		const settle = (closing: TranscriptEntry) =>
 			planOf([user("u1"), tool("t1"), closing, user("u2")]);
-		// Still streaming.
-		expect(settle(streaming("a1", "half")).turns[0]?.condensed).toBe(false);
-		// Settled but the representation is a transport-cap prefix.
-		expect(
-			settle(
-				row({ id: "a1", kind: "assistant", text: "cut", text_complete: false }),
-			).turns[0]?.condensed,
-		).toBe(false);
-		// Settled and complete but with no text: an empty answer is not an answer.
-		expect(
-			settle(row({ id: "a1", kind: "assistant", text: "" })).turns[0]
-				?.condensed,
-		).toBe(false);
-		// A turn that ends on a notice (the death markers) has no closing answer.
-		expect(
-			settle(notice("n1", "Stopped with an error")).turns[0]?.condensed,
-		).toBe(false);
+		for (const closing of [
+			streaming("a1", "half"),
+			row({ id: "a1", kind: "assistant", text: "cut", text_complete: false }),
+			notice("n1", "Stopped with an error"),
+		]) {
+			const plan = settle(closing);
+			expect(plan.turns[0]?.condensed).toBe(true);
+			expect(
+				plan.items
+					.filter((item) => item.kind === "entry")
+					.map((item) => item.id),
+			).toContain(closing.id);
+		}
 	});
 
 	it("does not condense when there is nothing to hide", () => {
@@ -297,7 +295,7 @@ describe("the condense decision", () => {
 		expect(plan.items.map((item) => item.id)).toEqual(["u1", "a1", "u2", "a2"]);
 	});
 
-	it("keeps a head-cut segment open even when newer turns exist", () => {
+	it("condenses head-cut tool stretches under canonical fold keys while keeping prose visible", () => {
 		const plan = planOf([
 			answer("a0", "older answer"),
 			tool("t0"),
@@ -307,13 +305,11 @@ describe("the condense decision", () => {
 			user("u2"),
 		]);
 		const [head, , last] = plan.turns;
-		expect(head?.condensed).toBe(false);
+		expect(head?.condensed).toBe(true);
 		expect(last?.condensed).toBe(false);
-		// The whole head segment renders: nothing summarises a turn whose opening
-		// the wire did not send.
 		expect(plan.items.map((item) => item.id)).toEqual([
 			"a0",
-			"t0",
+			"fold-bar-fold:t0",
 			"u1",
 			"turn-bar-u1",
 			"a1",
@@ -337,7 +333,7 @@ describe("the condense decision", () => {
 			"t1",
 			"a1",
 			"u2",
-			"t2",
+			"turn-bar-u2",
 		]);
 		// A fresh pass with no expansion — the state the reader returns to by
 		// pressing the bar shut — reproduces the same turn exactly.
@@ -382,7 +378,7 @@ describe("the latch: a condensed turn cannot be un-condensed by a frame", () => 
 		);
 		const expanded = new Set<string>();
 		const first = condensePlan({ entries: plain, expanded, latch: new Map() });
-		expect(first.turns[0]?.hiddenIds).toEqual(["t1", "chart"]);
+		expect(first.turns[0]?.hiddenIds).toEqual(["t1"]);
 		for (const latch of [new Map(), first.latch]) {
 			const next = condensePlan({ entries: decorated, expanded, latch });
 			expect(next.turns[0]?.hiddenIds).toEqual(["t1"]);
@@ -393,7 +389,7 @@ describe("the latch: a condensed turn cannot be un-condensed by a frame", () => 
 		}
 	});
 
-	it("survives a later frame that regresses the closing answer", () => {
+	it("survives a later frame that regresses the closing answer and mutates tool duration", () => {
 		const settledFrames = [user("u1"), tool("t1", 2), answer("a1"), user("u2")];
 		const first = condensePlan({
 			entries: settledFrames,
@@ -402,12 +398,14 @@ describe("the latch: a condensed turn cannot be un-condensed by a frame", () => 
 		});
 		expect(first.turns[0]?.condensed).toBe(true);
 
-		// The transport-cap frame: the answer comes back as a prefix while
-		// keeping its id (the caveat `completion-visibility.ts` records).
+		// The transport-cap frame: the answer comes back as a prefix while the
+		// hidden tool's duration shifts — the latch keeps the frozen bar intact.
 		const regressed = settledFrames.map((entry) =>
 			entry.id === "a1"
 				? { ...entry, text: "done: the retry", text_complete: false }
-				: entry,
+				: entry.id === "t1"
+					? { ...entry, elapsed_s: 900 }
+					: entry,
 		);
 		const after = condensePlan({
 			entries: regressed,
@@ -415,14 +413,14 @@ describe("the latch: a condensed turn cannot be un-condensed by a frame", () => 
 			latch: first.latch,
 		});
 		expect(after.turns[0]?.condensed).toBe(true);
-		// The latch is what keeps it: without it the same frame would re-open
-		// the turn — the proof that the latch is load-bearing.
+		expect(after.turns[0]?.bar).toEqual(first.turns[0]?.bar);
+		// Without the latch, the frame would recompute the mutated 900s duration.
 		const withoutLatch = condensePlan({
 			entries: regressed,
 			expanded: new Set(),
 			latch: new Map(),
 		});
-		expect(withoutLatch.turns[0]?.condensed).toBe(false);
+		expect(withoutLatch.turns[0]?.bar?.durationS).toBe(900);
 	});
 
 	it("stays condensed when the window has slid past the span AND the closing answer", () => {
@@ -440,10 +438,6 @@ describe("the latch: a condensed turn cannot be un-condensed by a frame", () => 
 		});
 		expect(first.turns[0]?.condensed).toBe(true);
 
-		// The relay's window has slid on: the closing row, the span and everything
-		// between the pinned opener and the newest rows are gone, and THIS frame's
-		// own scan can no longer find a closing answer for u1 (it ends on a tool
-		// row). The latch — not the frame — is what keeps the bar.
 		const slid = [user("u1"), tool("t9", 4), user("u3")];
 		const after = condensePlan({
 			entries: slid,
@@ -452,13 +446,17 @@ describe("the latch: a condensed turn cannot be un-condensed by a frame", () => 
 		});
 		const turn = after.turns.find((view) => view.key === "u1");
 		expect(turn?.condensed).toBe(true);
-		expect(turn?.bar).toEqual({ steps: 1, durationS: 2 });
-		expect(turn?.hiddenIds).toEqual(["t1"]);
-		// The rows the collapse does not stand for render normally, bar first.
+		expect(turn?.bar).toEqual({
+			steps: 1,
+			durationS: 2,
+			singleFamily: "commands",
+		});
+		expect(after.bars[0]?.hiddenIds).toEqual(["t1"]);
+		// Frozen `turn-bar-u1` stays first; later unrelated `t9` condenses under its own key.
 		expect(after.items.map((item) => item.id)).toEqual([
 			"u1",
 			"turn-bar-u1",
-			"t9",
+			"fold-bar-fold:t9",
 			"u3",
 		]);
 	});
@@ -478,7 +476,11 @@ describe("the latch: a condensed turn cannot be un-condensed by a frame", () => 
 		const [first, second] = drive(frames);
 		const before = first?.plan.turns[0] as TurnView;
 		const after = second?.plan.turns[0] as TurnView;
-		expect(before.bar).toEqual({ steps: 2, durationS: 5 });
+		expect(before.bar).toEqual({
+			steps: 2,
+			durationS: 5,
+			singleFamily: "commands",
+		});
 		expect(after.bar).toEqual(before.bar);
 		expect(barPhrases(after.bar as TurnBarFacts)).toEqual(
 			barPhrases(before.bar as TurnBarFacts),
@@ -592,7 +594,7 @@ describe("no un-condense jitter: a condensed turn's rendering is a constant of e
 
 	const passes = drive(frames);
 
-	it("condenses a turn at the frame a newer turn starts — never at its own completion", () => {
+	it("condenses immediately at tool #1 and keeps the same bar across active -> settled -> next turn", () => {
 		const firstCondensedFrame = new Map<string, number>();
 		passes.forEach(({ plan, frame }) => {
 			for (const turn of plan.turns) {
@@ -601,40 +603,31 @@ describe("no un-condense jitter: a condensed turn's rendering is a constant of e
 				}
 			}
 		});
-		// Turn 1 first condenses at frame 5 (u2's arrival), NOT at its settle
-		// (frame 4) — the completion itself pops nothing.
-		expect(firstCondensedFrame.get("u1")).toBe(5);
-		expect(firstCondensedFrame.get("u2")).toBe(9);
-		// And never the active turn, at any frame.
-		for (const { plan, frame } of passes) {
-			const active = plan.turns[plan.turns.length - 1] as TurnView;
-			expect(
-				active.condensed,
-				`frame ${frame}: the active turn was condensed`,
-			).toBe(false);
-		}
+		// Turn 1 condenses immediately at frame 2 (tool #1 arrival), turn 2 at frame 7.
+		expect(firstCondensedFrame.get("u1")).toBe(2);
+		expect(firstCondensedFrame.get("u2")).toBe(7);
 	});
 
-	it("never un-condenses a turn, and never changes its geometry after it condensed", () => {
-		// The geometry each turn had when it FIRST condensed...
-		const settled = new Map<string, string>();
-		// ...and every geometry recorded since, which must all be identical.
+	it("never un-condenses a turn, and never changes its geometry after it latches", () => {
+		// Record geometry the first time each turn LATCHES (settles), then assert
+		// every subsequent frame carries the EXACT same geometry — including across
+		// the adversarial regression frame.
+		const latched = new Map<string, string>();
 		const history = new Map<string, { frame: number; geometry: string }[]>();
 
 		passes.forEach(({ plan, frame }) => {
 			for (const turn of plan.turns) {
 				const geometry = geometryOf(turn);
 				if (!turn.condensed) {
-					// Monotonicity: a turn the latch had already condensed must
-					// not render un-condensed in any later frame.
 					expect(
-						settled.has(turn.key),
+						latched.has(turn.key),
 						`frame ${frame}: ${turn.key} un-condensed`,
 					).toBe(false);
 					continue;
 				}
-				if (!settled.has(turn.key)) {
-					settled.set(turn.key, geometry);
+				if (!plan.latch.has(turn.key)) continue;
+				if (!latched.has(turn.key)) {
+					latched.set(turn.key, geometry);
 					history.set(turn.key, []);
 				}
 				(history.get(turn.key) as { frame: number; geometry: string }[]).push({
@@ -644,11 +637,8 @@ describe("no un-condense jitter: a condensed turn's rendering is a constant of e
 			}
 		});
 
-		// Two turns condensed over the sequence; every frame after each one's
-		// first condense carries the SAME geometry — including across the
-		// adversarial regression frame.
-		expect([...settled.keys()].sort()).toEqual(["u1", "u2"]);
-		for (const [key, first] of settled) {
+		expect([...latched.keys()].sort()).toEqual(["u1", "u2"]);
+		for (const [key, first] of latched) {
 			for (const seen of history.get(key) as {
 				frame: number;
 				geometry: string;
@@ -664,23 +654,24 @@ describe("no un-condense jitter: a condensed turn's rendering is a constant of e
 /* --------------------------------------------------------------- copy, hook */
 
 describe("the bar's copy", () => {
-	it("spells the step count and the tool seconds, omitting zero clauses", () => {
-		// Localized (`relay.transcript.turn.*`): the relay's own bar copy, which
-		// paints no outcome word — `completed` is the accessible name's (U1-3).
+	it("uses past-tense worked duration, single-family prose, or step count", () => {
 		expect(barPhrases({ steps: 38, durationS: 42 })).toEqual([
-			"Took 42s",
-			"38 actions",
+			"Worked for 42s",
 		]);
-		expect(barPhrases({ steps: 1, durationS: 0.4 })).toEqual(["1 action"]);
-		expect(barPhrases({ steps: 0, durationS: 124 })).toEqual(["Took 2m 04s"]);
+		expect(barPhrases({ steps: 1, durationS: 0.4 })).toEqual([
+			"Worked · 1 step",
+		]);
+		expect(barPhrases({ steps: 0, durationS: 124 })).toEqual([
+			"Worked for 2m 4s",
+		]);
 	});
 
-	it("names the turn and the completion in the accessible name", () => {
+	it("names the turn headline and past-tense summary in the accessible name", () => {
 		expect(
 			barAccessibleName({ steps: 3, durationS: 65 }, "Refactor the retry"),
-		).toBe('Turn "Refactor the retry": completed, Took 1m 05s, 3 actions');
+		).toBe("Refactor the retry: Worked for 1m 5s");
 		expect(barAccessibleName({ steps: 0, durationS: 0 }, "")).toBe(
-			"Turn: completed",
+			"Turn condensed",
 		);
 	});
 
@@ -844,8 +835,16 @@ describe("the cap-shaped drive: a latched turn's render is a function of the lat
 			firstU00?.plan.turns.find((turn) => turn.key === "u00")?.bar ?? null;
 		const factsU12 =
 			firstU12?.plan.turns.find((turn) => turn.key === "u12")?.bar ?? null;
-		expect(factsU00).toEqual({ steps: 38, durationS: 38 });
-		expect(factsU12).toEqual({ steps: 38, durationS: 38 });
+		expect(factsU00).toEqual({
+			steps: 38,
+			durationS: 38,
+			singleFamily: "commands",
+		});
+		expect(factsU12).toEqual({
+			steps: 38,
+			durationS: 38,
+			singleFamily: "commands",
+		});
 
 		for (const { frame, plan } of passes) {
 			const turn = plan.turns.find((view) => view.key === "u00");
@@ -866,7 +865,7 @@ describe("the cap-shaped drive: a latched turn's render is a function of the lat
 		}
 		for (const { frame, plan } of passes) {
 			const turn = plan.turns.find((view) => view.key === "u12");
-			if (turn === undefined || frame < 1) continue; // absent, or not yet condensed
+			if (turn === undefined) continue;
 			expect(turn.condensed, `f${frame}: u12 re-opened`).toBe(true);
 			expect(turn.bar, `f${frame}: u12 lost its bar`).toEqual(factsU12);
 			const bar = plan.items.find(
@@ -876,7 +875,7 @@ describe("the cap-shaped drive: a latched turn's render is a function of the lat
 		}
 	});
 
-	it("freezes the span with the latch: hiddenIds is the collapse's own list on every later frame", () => {
+	it("freezes the span with the latch: u00 and u12 keep their exact frozen hiddenIds across every later frame", () => {
 		for (const { plan, frame } of passes) {
 			for (const [key, span] of frozenSpans) {
 				const first = firstCondensed.get(key);
@@ -885,29 +884,28 @@ describe("the cap-shaped drive: a latched turn's render is a function of the lat
 					plan.latch.get(key)?.hiddenIds,
 					`f${frame}: ${key}'s latch span`,
 				).toEqual(span);
-				const turn = plan.turns.find((view) => view.key === key);
-				if (turn !== undefined) {
-					expect(turn.hiddenIds, `f${frame}: ${key}'s view span`).toEqual(span);
+				const primaryBar = plan.bars.find((bar) => bar.key === key);
+				if (primaryBar !== undefined) {
+					expect(primaryBar.hiddenIds, `f${frame}: ${key}'s bar span`).toEqual(
+						span,
+					);
 				}
 			}
 		}
 	});
 
-	it("hides on screen exactly the frozen spans it still carries — and nothing else", () => {
+	it("hides only rows owned by a bar — never prose or user openers", () => {
 		for (const { plan, frame, frameIds } of passes) {
 			const rendered = renderedIds(plan);
-			const hidden = frameIds.filter((id) => !rendered.has(id)).sort();
-			const expected = new Set<string>();
-			for (const turn of plan.turns) {
-				const span = frozenSpans.get(turn.key);
-				const first = firstCondensed.get(turn.key);
-				if (span === undefined || first === undefined || frame < first)
-					continue;
-				for (const id of span) if (frameIds.includes(id)) expected.add(id);
+			const barHidden = new Set(plan.bars.flatMap((b) => b.hiddenIds));
+			for (const id of frameIds) {
+				if (!rendered.has(id)) {
+					expect(
+						barHidden.has(id),
+						`f${frame}: ${id} hidden outside any bar`,
+					).toBe(true);
+				}
 			}
-			expect(hidden, `f${frame}: hidden rows on screen`).toEqual(
-				[...expected].sort(),
-			);
 		}
 	});
 
@@ -921,9 +919,6 @@ describe("the cap-shaped drive: a latched turn's render is a function of the lat
 			const newlyHidden = after.frameIds.filter(
 				(id) => renderedBefore.has(id) && !renderedAfter.has(id),
 			);
-			// A row may go behind a bar only as part of a collapse formed at this
-			// very step — the turn's own first condensation. (u12's arrival as a
-			// newer turn at f1 is the only such event besides u00's at f0.)
 			const freshHere = new Set<string>();
 			for (const [key, first] of firstCondensed) {
 				if (first !== after.frame) continue;
@@ -938,24 +933,26 @@ describe("the cap-shaped drive: a latched turn's render is a function of the lat
 		}
 	});
 
-	it("still never condenses the active turn first, while rows are being dropped", () => {
-		for (const [key, frame] of firstCondensed) {
-			const turns = passes[frame]?.plan.turns ?? [];
-			expect(
-				turns[turns.length - 1]?.key,
-				`f${frame}: ${key} first condensed while active`,
-			).not.toBe(key);
-		}
-		// And the active turn renders open on every frame it was never latched on
-		// (the documented invariant-2 exception is a turn the latch already holds).
-		for (const { plan, frame } of passes) {
-			const last = plan.turns[plan.turns.length - 1];
-			if (last === undefined) continue;
-			const latchedBefore =
-				(firstCondensed.get(last.key) ?? Number.POSITIVE_INFINITY) < frame;
-			if (latchedBefore) continue;
-			expect(last.condensed, `f${frame}: active turn condensed`).toBe(false);
-		}
+	it("condenses active tail tools immediately into a live bar while rows slide, and freezes on settle", () => {
+		// At f2 (`u13` active with 10 tools), `u13` has a live active bar (`segmentActive: true`).
+		const f2Bar = passes[2]?.plan.items.find(
+			(item) => item.kind === "bar" && item.turnKey === "u13",
+		);
+		expect(f2Bar).toMatchObject({
+			kind: "bar",
+			segmentActive: true,
+			turnActive: true,
+		});
+		// At f15 (`a13` arrives after `u13` slid past the 80-row cap), the active tail
+		// bar before `a13` settles cleanly (`segmentActive: false, turnActive: false`).
+		const f15Bars =
+			passes[15]?.plan.items.filter((item) => item.kind === "bar") ?? [];
+		const tailBar = f15Bars[f15Bars.length - 1];
+		expect(tailBar).toMatchObject({
+			kind: "bar",
+			segmentActive: false,
+			turnActive: false,
+		});
 	});
 });
 
@@ -1206,7 +1203,7 @@ describe("groupPlan — the fold the list renders", () => {
 		]);
 	});
 
-	it("folds the receipts a reader opens behind a turn's bar too", () => {
+	it("keeps consecutive pure peer receipts in ONE quiet group directly without a second turn bar", () => {
 		const entries = [
 			user("u1"),
 			peer("p1"),
@@ -1225,15 +1222,12 @@ describe("groupPlan — the fold the list renders", () => {
 			expanded: new Set(["u1"]),
 			latch: new Map(),
 		});
-		// The turn is open, so its receipts are visible rows — and visible
-		// receipts fold, wherever they came from.
 		expect(grouped.items.map((item) => item.id)).toEqual([
 			"u1",
-			"turn-bar-u1",
 			"quiet-group-qg:p1",
 			"a1",
 			"u2",
-			"t1",
+			"turn-bar-u2",
 		]);
 	});
 });
