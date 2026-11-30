@@ -21,7 +21,6 @@ import { KeyboardGestureArea } from "react-native-keyboard-controller";
 import type { TranscriptEntry } from "@/contracts";
 import { anchorBottomVisible } from "@/features/session/completion-visibility";
 import type { BridgeBodyLoader } from "@/features/session/components/bridge-card-body";
-import { FoldBar } from "@/features/session/components/fold-bar";
 import { GroupGuides } from "@/features/session/components/group-guides";
 import { ChartDataResizeContext } from "@/features/session/components/inline-ui-preview";
 import { JumpToLatestChip } from "@/features/session/components/jump-to-latest-chip";
@@ -2104,29 +2103,7 @@ export const TranscriptList = ({
 						onToggle={(open) => toggleExpansion(item.groupKey, open)}
 					/>
 				</View>
-			) : item.kind === "fold" ? (
-				/* Measured like the other bars: the anchor geometry walks the
-				 * RENDERED items, and a fold is one of them. */
-				<View
-					ref={(node) => {
-						if (node) webRows.current.set(item.id, node);
-						else webRows.current.delete(item.id);
-					}}
-					onLayout={(event) =>
-						measureRow(item.id, event.nativeEvent.layout.height)
-					}
-					className={cx(gap)}
-				>
-					{item.id === gapItemId ? gapMarker : null}
-					{guides}
-					<FoldBar
-						foldKey={item.foldKey}
-						fold={item.fold}
-						open={item.expanded}
-						onToggle={(open) => toggleExpansion(item.foldKey, open)}
-					/>
-				</View>
-			) : (
+			) : item.kind === "fold" ? null : (
 				/* The measuring wrapper: one `onLayout` per row is what makes the
 				 * anchor's position knowable at all in a virtualised list that refuses
 				 * fixed row heights. It adds no styling and no size of its own —

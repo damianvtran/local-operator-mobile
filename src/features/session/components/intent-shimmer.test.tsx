@@ -3,10 +3,12 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
+import { THEMES } from "@/ui/tokens.gen";
 
 const mockState = vi.hoisted(() => ({
 	reduceMotion: false,
 	isDark: true,
+	isRtl: false,
 }));
 
 vi.mock("lucide-react-native", async () => {
@@ -52,6 +54,7 @@ vi.mock("react-native", async () => {
 			ellipsizeMode: _ellipsize,
 			pointerEvents: _pe,
 			horizontal: _horiz,
+			directionalLockEnabled: _dirLock,
 			showsHorizontalScrollIndicator: _showInd,
 			contentContainerClassName: _cccn,
 			onPress,
@@ -144,8 +147,8 @@ vi.mock("@/ui/appearance", () => ({
 }));
 
 vi.mock("@/ui/direction", () => ({
-	useComposedDir: () => ({}),
-	useIsRTL: () => false,
+	useComposedDir: () => (mockState.isRtl ? { dir: "rtl" as const } : {}),
+	useIsRTL: () => mockState.isRtl,
 }));
 
 const {
@@ -196,6 +199,7 @@ beforeEach(() => {
 	vi.useFakeTimers();
 	mockState.reduceMotion = false;
 	mockState.isDark = true;
+	mockState.isRtl = false;
 	dom = installDomShim();
 	// Augment the lightweight DOM shim with CSS custom property + attribute tracking
 	// so React 19's `style.setProperty("--lo-shimmer-*")` and `data-run` work in Node.
@@ -253,13 +257,69 @@ afterEach(async () => {
 
 describe("IntentShimmer: high-contrast colors, monotonic phase, dwell/grace/exit", () => {
 	it("computes high-contrast dark & light shimmer base and peak colors", () => {
-		expect(shimmerBaseColor("#8e949e", true)).toBe("rgba(142, 148, 158, 0.5)");
-		expect(shimmerBaseColor("#6b7280", false)).toBe(
-			"rgba(107, 114, 128, 0.46)",
-		);
+		expect(shimmerBaseColor("#8e949e", true)).toBe("rgba(142, 148, 158, 0.85)");
+		expect(shimmerBaseColor("#6b7280", false)).toBe("rgb(107, 114, 128)");
 		// Dark boosts toward white; light deepens toward black.
 		expect(shimmerPeakColor("#c8ccd0", true)).toBe("rgb(228, 230, 232)");
 		expect(shimmerPeakColor("#202428", false)).toBe("rgb(18, 20, 22)");
+	});
+
+	it("clears WCAG AA (>= 4.5:1) for shimmerBaseColor across all 59 palettes on canvas and row-hover (D1)", () => {
+		const parseHex = (hex: string): [number, number, number] => [
+			Number.parseInt(hex.slice(1, 3), 16),
+			Number.parseInt(hex.slice(3, 5), 16),
+			Number.parseInt(hex.slice(5, 7), 16),
+		];
+		const parseCssColor = (
+			css: string,
+		): { rgb: [number, number, number]; alpha: number } => {
+			const nums = css.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 1];
+			return {
+				rgb: [nums[0] ?? 0, nums[1] ?? 0, nums[2] ?? 0],
+				alpha: nums[3] ?? 1,
+			};
+		};
+		const compositeRgb = (
+			fg: [number, number, number],
+			alpha: number,
+			bg: [number, number, number],
+		): [number, number, number] => [
+			Math.round(fg[0] * alpha + bg[0] * (1 - alpha)),
+			Math.round(fg[1] * alpha + bg[1] * (1 - alpha)),
+			Math.round(fg[2] * alpha + bg[2] * (1 - alpha)),
+		];
+		const lum = (rgb: [number, number, number]): number => {
+			const [r, g, b] = rgb.map((v) => {
+				const c = v / 255;
+				return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+			});
+			return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
+		};
+		const contrast = (
+			a: [number, number, number],
+			b: [number, number, number],
+		): number => {
+			const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+			return Math.round((((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05)) * 100) / 100;
+		};
+
+		expect(THEMES.length).toBeGreaterThanOrEqual(59);
+		const failures: string[] = [];
+		for (const theme of THEMES) {
+			const isDark = theme.mode === "dark";
+			const parsed = parseCssColor(
+				shimmerBaseColor(theme.colors["ink-dim"], isDark),
+			);
+			for (const surface of ["canvas", "row-hover"] as const) {
+				const bg = parseHex(theme.colors[surface]);
+				const fg = compositeRgb(parsed.rgb, parsed.alpha, bg);
+				const cr = contrast(fg, bg);
+				if (cr < 4.5) {
+					failures.push(`${theme.id} on ${surface}: ${cr}:1`);
+				}
+			}
+		}
+		expect(failures).toEqual([]);
 	});
 
 	it("anchors monotonic negative phase delay within [0, SHIMMER_PERIOD_MS)", () => {
@@ -517,5 +577,66 @@ describe("TurnBar: live >= 10s elapsed timer & glyph-free collapsed surface", ()
 			(n) => n.getAttribute?.("data-compact") === "true",
 		);
 		expect(thumbsExpanded).toHaveLength(0);
+	});
+
+	it("keeps dir=auto on model-authored intents in RTL and applies kit focus-visible classes (D4, D5)", async () => {
+		mockState.isRtl = true;
+
+		// Active model-authored intent in RTL: must use dir="auto", NOT forced dir="rtl".
+		await act(async () => {
+			root?.render(
+				createElement(TurnBar, {
+					turnKey: "u1",
+					headline: "Audit",
+					open: false,
+					onToggle: () => {},
+					segmentActive: true,
+					turnActive: true,
+					facts: {
+						steps: 1,
+						durationS: 0,
+						intents: ["Verifying contrast across all 59 palettes"],
+						activeTool: {
+							intent: "Verifying contrast across all 59 palettes",
+						},
+					},
+				}),
+			);
+		});
+		const activeButton = findAll(
+			dom?.container as NodeLike,
+			(n) => n.getAttribute?.("data-testid") === "turn-bar-u1",
+		)[0];
+		const buttonClass = activeButton?.getAttribute?.("class") ?? "";
+		expect(buttonClass).toContain("web:focus-visible:outline-accent");
+		expect(buttonClass).toContain("web:focus-visible:outline-2");
+
+		const activeShimmer = findAll(
+			dom?.container as NodeLike,
+			(n) =>
+				(n.getAttribute?.("class") ?? "").includes("lo-intent-shimmer") &&
+				n.getAttribute?.("data-active") === "true",
+		)[0];
+		expect(activeShimmer?.getAttribute?.("dir")).toBe("auto");
+
+		// Settled localized summary in RTL: applies composedDir (`dir="rtl"`).
+		await act(async () => {
+			root?.render(
+				createElement(TurnBar, {
+					turnKey: "u2",
+					headline: "Audit",
+					open: false,
+					onToggle: () => {},
+					segmentActive: false,
+					turnActive: false,
+					facts: { steps: 2, durationS: 12 },
+				}),
+			);
+		});
+		const settledDirNodes = findAll(
+			dom?.container as NodeLike,
+			(n) => n.getAttribute?.("dir") === "rtl",
+		);
+		expect(settledDirNodes.length).toBeGreaterThan(0);
 	});
 });

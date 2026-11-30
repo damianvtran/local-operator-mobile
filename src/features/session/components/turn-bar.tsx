@@ -21,6 +21,7 @@ import type { TurnBarFacts } from "@/features/session/turn-condensing";
 import { ROLE, transcriptImageId, turnBarId } from "@/ui/a11y";
 import { useReducedMotion, useTokenColor } from "@/ui/appearance";
 import { useComposedDir, useIsRTL } from "@/ui/direction";
+import { HORIZONTAL_SCROLL_PROPS } from "@/ui/horizontal-scroll";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { cx } from "@/ui/variants";
 
@@ -216,6 +217,12 @@ export const TurnBar = ({
 			? facts.images
 			: null;
 
+	// Apply page direction only to localized/composed headers; model-authored
+	// intents stay natural-direction (`dir="auto"`) so English intents do not
+	// truncate from the left in RTL locales like Urdu.
+	const isModelAuthoredIntent =
+		header.kind === "active-intent" || header.kind === "turn-active-intent";
+
 	const pressable = (
 		<Pressable
 			testID={barId ?? turnBarId(turnKey)}
@@ -229,7 +236,7 @@ export const TurnBar = ({
 			onHoverOut={() => setHovered(false)}
 			style={{ minHeight: TOUCH_FLOOR }}
 			className={cx(
-				"w-full justify-center px-4 py-2 web:hover:bg-row-hover",
+				"w-full justify-center px-4 py-2 web:hover:bg-row-hover web:focus-visible:outline web:focus-visible:outline-2 web:focus-visible:-outline-offset-2 web:focus-visible:outline-accent",
 				(pressed || hovered) && "bg-row-hover",
 			)}
 		>
@@ -239,7 +246,7 @@ export const TurnBar = ({
 						text={header.label}
 						active={header.showShimmer}
 						thinkingGap={header.kind === "thinking-gap"}
-						composedDir={composedDir}
+						composedDir={isModelAuthoredIntent ? undefined : composedDir}
 					/>
 				</View>
 				{liveElapsedText !== null ? (
@@ -298,6 +305,7 @@ export const TurnBar = ({
 			 * into this collapsed tool group; expanding unmounts this preview so full
 			 * images appear directly beneath their expanded `Read` rows. */}
 			<ScrollView
+				{...HORIZONTAL_SCROLL_PROPS}
 				horizontal
 				showsHorizontalScrollIndicator={false}
 				contentContainerClassName="flex-row items-center gap-2 px-4 pb-2"

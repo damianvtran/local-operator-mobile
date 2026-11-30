@@ -181,16 +181,21 @@ function parseHexRgb(hex: string | undefined): [number, number, number] | null {
 	return null;
 }
 
-/** Dimmed baseline color for the active shimmer (46% alpha in light, 50% in dark),
- *  matching desktop's `fix-shimmer-contrast` sweep baseline. */
+/** Dimmed baseline color for the active shimmer: solid `ink-dim` in light mode
+ *  (`>= 5.20:1` across all 18 light palettes) and `ink-dim` at 85% alpha in
+ *  dark mode (`>= 4.53:1` across all 41 dark palettes on both `canvas` and
+ *  `row-hover`), preserving WCAG AA legibility throughout the entire sweep/pulse
+ *  trough while keeping a crisp ~3x peak-to-base shimmer contrast. */
 export function shimmerBaseColor(
 	inkDimHex: string | undefined,
 	isDark: boolean,
 ): string {
 	const rgb =
 		parseHexRgb(inkDimHex) ?? (isDark ? [142, 148, 158] : [107, 114, 128]);
-	const alpha = isDark ? 0.5 : 0.46;
-	return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+	if (!isDark) {
+		return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+	}
+	return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.85)`;
 }
 
 /** High-contrast luminous peak color for the active shimmer: blends `ink` 50%
@@ -414,7 +419,11 @@ export const IntentShimmer = ({
 		[colors, isDark],
 	);
 
-	const webDirProps: object = composedDir?.dir ? { dir: composedDir.dir } : {};
+	// Use explicit page direction for composed/localized headers; allow model-authored
+	// intents (where `composedDir` is omitted) to resolve their own natural direction
+	// (`dir="auto"`) so English intents do not truncate from the left in RTL locales.
+	const webDir = composedDir?.dir ?? "auto";
+	const webDirProps: object = { dir: webDir };
 	const nativeDirStyle = composedDir?.style;
 
 	// Settled or reduced-motion: plain static legible `<Text>`, zero animation overhead.
@@ -449,7 +458,7 @@ export const IntentShimmer = ({
 				<span
 					className="lo-intent-shimmer"
 					data-active={active ? "true" : undefined}
-					dir={composedDir?.dir}
+					dir={webDir}
 					style={cssVars}
 				>
 					<span className="lo-intent-shimmer-base text-ink-muted">
@@ -468,36 +477,59 @@ export const IntentShimmer = ({
 
 	// Native (iOS & Android): high-contrast dual-layer luminance pulse driven on the
 	// native thread (`useNativeDriver: true`), phase-shared across all active bars.
+	// On settle (`active: true -> false`), `fade` cross-fades the shimmering overlay
+	// `1 -> 0` while the flow-sizing settled `text-ink-muted` layer fades `0 -> 1`
+	// over `EXIT_FADE_MS` (200ms) so there is zero brightness snap on unmount.
 	const shared = getNativePulse();
 	const fade = nativeFadeRef.current;
-	const overlayOpacity =
-		shared !== null && fade !== null && typeof Animated?.multiply === "function"
-			? Animated.multiply(shared.value, fade)
-			: 0;
+	const settledOpacity =
+		fade !== null && typeof fade.interpolate === "function"
+			? fade.interpolate({
+					inputRange: [0, 1],
+					outputRange: [1, 0],
+				})
+			: active
+				? 0
+				: 1;
+	const shimmerGroupOpacity = fade ?? (active ? 1 : 0);
+	const peakOpacity = shared !== null ? shared.value : 0;
 
 	return (
 		<View className="relative min-w-0 shrink">
-			<Text
-				numberOfLines={1}
-				ellipsizeMode="tail"
-				className={cx("text-trace", className)}
-				style={[{ color: baseColor }, nativeDirStyle]}
-			>
-				{displayedText}
-			</Text>
 			<Animated.Text
-				aria-hidden
 				numberOfLines={1}
 				ellipsizeMode="tail"
-				className={cx("text-trace", className)}
-				style={[
-					StyleSheet.absoluteFill,
-					{ color: peakColor, opacity: overlayOpacity },
-					nativeDirStyle,
-				]}
+				className={cx("text-trace text-ink-muted", className)}
+				style={[{ opacity: settledOpacity }, nativeDirStyle]}
 			>
 				{displayedText}
 			</Animated.Text>
+			<Animated.View
+				aria-hidden
+				pointerEvents="none"
+				style={[StyleSheet.absoluteFill, { opacity: shimmerGroupOpacity }]}
+			>
+				<Text
+					numberOfLines={1}
+					ellipsizeMode="tail"
+					className={cx("text-trace", className)}
+					style={[{ color: baseColor }, nativeDirStyle]}
+				>
+					{displayedText}
+				</Text>
+				<Animated.Text
+					numberOfLines={1}
+					ellipsizeMode="tail"
+					className={cx("text-trace", className)}
+					style={[
+						StyleSheet.absoluteFill,
+						{ color: peakColor, opacity: peakOpacity },
+						nativeDirStyle,
+					]}
+				>
+					{displayedText}
+				</Animated.Text>
+			</Animated.View>
 		</View>
 	);
 };

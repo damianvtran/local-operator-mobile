@@ -1,38 +1,33 @@
 /**
- * Tier A — Tool & Receipt Run Folding (`FoldBar` model), ported from the
+ * Tool & Receipt Classification + Legacy Fold Helpers, shared with the unified
+ * single-tier tool-group condenser (`turn-condensing.ts`) and ported from the
  * desktop (`trace-fold-model.ts`) and mobile relay (`condense-fold.ts`,
  * `condense-copy.ts`).
  *
- * WHY TIER A EXISTS ALONGSIDE TIER B (`TurnBar`).
- * Completed-turn condensing (`TurnBar`) collapses an entire finished turn's
- * middle work into one summary bar, leaving the opening user prompt and the
- * closing answer on screen. Two surfaces remain un-condensed by design:
- *   1. the ACTIVE (live) turn while it is still streaming or executing tools;
- *   2. an EXPANDED completed turn after the reader taps its `TurnBar` open.
+ * UNIFIED SINGLE-TIER CONDENSING (`FOLD_MIN_ACTIONS = 1`).
+ * `turn-condensing.ts` condenses every maximal contiguous run of foldable tool
+ * calls immediately from tool #1 across both active and settled turns — there
+ * is no longer a separate `FoldBar`-inside-`TurnBar` tier or 3-action threshold
+ * jump. This module owns the shared predicates (`isFoldableToolEntry`,
+ * `isMediaArtifactTool`, `isFailedToolEntry`, `entryReceiptFamily`,
+ * `detectSingleActionFamily`) plus legacy `foldRun`/`FoldRun` helpers kept for
+ * unit-test and export compatibility.
  *
- * Without Tier A, a 25-call research run in either surface renders 25 separate
- * `44-48 pt` tool rows (~1,150 pt of vertical scroll). Tier A folds any maximal
- * same-turn run of `>= 3` foldable tool calls (`FOLD_MIN_ACTIONS = 3`) OR a
- * trailing stretch of `>= 2` internal receipts (`FOLD_MIN_RECEIPTS = 2`) into a
- * compact borderless `FoldBar`.
- *
- * EXCLUSIONS — NEVER FOLDED INTO `FoldBar`:
+ * EXCLUSIONS — NEVER FOLDED INTO TOOL GROUPS:
  *   - `no_reply` (quiet-turn close call, not user-meaningful work);
  *   - media-artifact generation tools (`generate_image`, `generate_video`,
  *     `generate_voiceover`, `generate_sound_effect`) and any tool row carrying
- *     inline `images` or `videos` — their visible media cards must remain on
- *     screen without an extra tap;
- *   - error/warning notices, user prompts/steers, assistant prose, compactions,
- *     and settled `ask` records — all break a run so chronology stays exact.
+ *     `videos` or `files` — their visible media cards stay on screen without an
+ *     extra tap (plain picture-only `read` rolls up with a collapsed thumbnail strip);
+ *   - error/warning notices (except non-error `hub_message` receipts), user
+ *     prompts/steers, paintable assistant prose, settled `ask` records, and
+ *     unstamped legacy `parent_message` launch rows.
  *
- * CANONICAL IDENTITY & LIVE LATCH:
+ * CANONICAL IDENTITY:
  *   - Every tool row is keyed by `canonicalRowKey(entry)` (`call:<tool_call_id>`
- *     when `tool_call_id` is present), so a `FoldBar` (`fold:<canonicalKey>`)
- *     never resets its open state or duplicates when durable history (`<msg>:<call>`)
- *     replaces a live stream row (`tc-<call>`).
- *   - While a turn is live (`liveTurn === true`), `latchFoldedRuns` remembers
- *     canonical ids already shown inside a `FoldBar` so an arriving receipt or
- *     interleaved call never dissolves and re-closes a fold in front of the reader.
+ *     when `tool_call_id` is present), so tool-group bars never reset open state
+ *     or duplicate when durable history (`<msg>:<call>`) replaces a live stream
+ *     row (`tc-<call>`).
  */
 
 import type { TranscriptEntry } from "@/contracts";
@@ -79,7 +74,11 @@ export type InternalReceiptFamily =
 	| "monitor_prompt";
 
 /** Classify a `TranscriptEntry` into its internal receipt family, or `null` if it
- *  is not an internal receipt (e.g. generic notice, error incident, prose). */
+ *  is not an internal receipt (e.g. generic notice, error incident, prose, or an
+ *  unstamped legacy `parent_message` launch row). `subagent_message` rows (even
+ *  without `details.direction`) and all non-error `hub_message` notices classify
+ *  as `"incoming"` so they roll up cleanly inside enclosing tool groups instead
+ *  of splitting them. */
 export function entryReceiptFamily(
 	entry: TranscriptEntry,
 ): InternalReceiptFamily | null {
@@ -90,21 +89,25 @@ export function entryReceiptFamily(
 	)
 		return null;
 	if (entry.kind === "peer_message") return "incoming";
+	if (entry.kind === "subagent_message") return "incoming";
 	if (isHubReceipt(entry) || isBridgeReceipt(entry)) return "incoming";
 	if (entry.kind !== "notice") return null;
-	if (
-		entry.details.severity === "error" ||
-		entry.details.severity === "warning"
-	) {
+	if (entry.details.severity === "error") {
 		return null;
 	}
 	const customType = entry.custom_type || entry.details.custom_kind || "";
+	if (customType === "hub_message") {
+		return "incoming";
+	}
+	if (entry.details.severity === "warning") {
+		return null;
+	}
 	if (customType === "wake_prompt" || entry.details.notice_kind === "wake") {
 		return "wake";
 	}
 	if (customType === "job_result") return "job_result";
 	if (customType === "monitor_prompt") return "monitor_prompt";
-	if (customType === "hub_message" || customType === "team_bridge_message") {
+	if (customType === "team_bridge_message") {
 		return "incoming";
 	}
 	return null;

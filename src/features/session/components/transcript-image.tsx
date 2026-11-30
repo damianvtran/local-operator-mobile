@@ -1,4 +1,5 @@
 import { Image } from "expo-image";
+import { ImageOff } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 
@@ -8,6 +9,7 @@ import {
 	imageFrameSize,
 	transcriptImages,
 } from "@/features/session/image-cache";
+import { useTokenColor } from "@/ui/appearance";
 import { Skeleton } from "@/ui/components";
 
 /**
@@ -88,6 +90,7 @@ type Shown = { image: CachedImage | undefined; failed: boolean };
 const LOADING_BAR_CLASS = "h-40";
 const COMPACT_FRAME_HEIGHT_PT = 56;
 const COMPACT_LOADING_BAR_CLASS = "h-14";
+const MISSING_IMAGE_LABEL = "Image no longer available.";
 
 export const TranscriptImage = ({
 	entryId,
@@ -97,6 +100,7 @@ export const TranscriptImage = ({
 	onBubble = false,
 	compact = false,
 }: TranscriptImageProps) => {
+	const missingIconColor = useTokenColor("ink-dim");
 	/* The lazy initialiser reads the cache, so a remount starts settled. */
 	const [view, setView] = useState<Shown>(() => ({
 		image: transcriptImages.peek(load, entryId, index),
@@ -193,14 +197,24 @@ export const TranscriptImage = ({
 					onError={() => setView({ image: undefined, failed: true })}
 				/>
 			) : missing ? (
-				<View className="flex-1 items-center justify-center px-2">
-					<Text
-						className="text-center text-meta text-ink-dim"
-						numberOfLines={3}
+				compact ? (
+					<View
+						className="flex-1 items-center justify-center bg-sunken"
+						accessible
+						accessibilityLabel={MISSING_IMAGE_LABEL}
 					>
-						Image no longer available.
-					</Text>
-				</View>
+						<ImageOff size={18} strokeWidth={1.75} color={missingIconColor} />
+					</View>
+				) : (
+					<View className="flex-1 items-center justify-center px-2">
+						<Text
+							className="text-center text-meta text-ink-dim"
+							numberOfLines={3}
+						>
+							{MISSING_IMAGE_LABEL}
+						</Text>
+					</View>
+				)
 			) : (
 				/* One bar the size of the frame — the relay's filled loading frame —
 				 * rather than a text-line bar at the top of a 160 pt box. */

@@ -1,41 +1,45 @@
 /**
- * Turn condensing: the transcript's depth control, as pure arithmetic over the
- * rows it is given.
+ * Single-tier tool-group condensing: the transcript's depth control, as pure
+ * arithmetic over the rows it is given.
  *
- * WHY THIS EXISTS. A long conversation is mostly work the reader is done with —
- * tool rows, narration between calls — and on a phone that work is the scroll.
- * Condensing a COMPLETED turn replaces its middle with one summary bar (the
- * disclosure discipline of `components.md` § 14/15), so a fifty-turn
- * conversation still reads as fifty turns; the reader opens the one they want.
+ * WHY THIS EXISTS. A long conversation is mostly tool work — reads, searches,
+ * shell runs, hub/peer receipts, reasoning, mid-turn compactions — and on a
+ * phone that work is the scroll. Condensing each contiguous tool stretch
+ * immediately from tool #1 (both while active and once settled) replaces that
+ * work with one quiet disclosure bar (no nested `FoldBar` inside `TurnBar`, no
+ * `1, 2 -> 3` threshold jump), so the reader follows prose cleanly and taps
+ * open any bar they want to inspect.
  *
  * THE INVARIANT — "no un-condense jitter" — IS WHAT THIS MODULE IS BUILT
  * AROUND, and it is stated here so a future change has to argue with it rather
  * than quietly break it:
  *
- *   1. THE ACTIVE (LAST) TURN IS NEVER CONDENSED. It is the turn being read
- *      and the turn still being written; collapsing it would hide live content
- *      and move the reader's anchor at the moment they are waiting on it. A
- *      turn only becomes condensable once a NEWER turn exists, which is also
- *      what makes completion itself safe: a turn finishing changes nothing on
- *      screen (the requirement's "a turn being completed must not pop the
- *      scroll position").
- *   2. ONCE A TURN IS CONDENSED IT STAYS CONDENSED — and its render is a
- *      constant of the latch, not of the frame. The latch (`CondensePlan.latch`)
- *      records a turn the moment it first condenses, with the facts a later
- *      render must not re-decide: the bar's `steps`/`durationS`, and the span
+ *   1. IMMEDIATE SINGLE-TIER IDENTITY. Every contiguous tool stretch condenses
+ *      immediately from tool #1 under a stable key (`turn.key` for the primary
+ *      bar, `fold:<canonicalRowKey(firstTool)>` for subsequent/head-cut bars)
+ *      so active → settled transitions update the bar in place without
+ *      unmounting, jumping scroll, or re-collapsing.
+ *   2. ONCE A SETTLED BAR LATCHES IT STAYS CONDENSED — and its displayed facts
+ *      are a constant of the latch, not of the frame. The latch
+ *      (`CondensePlan.latch`) records a settled, structurally closed bar the
+ *      moment it closes, freezing `steps`/`durationS`/label facts and the span
  *      of rows the collapse stands for. Nothing but the reader's own expansion
  *      changes its rendering afterwards — not a later frame that regresses the
  *      turn's rows (the transport-cap caveat in `completion-visibility.ts`),
  *      and not the relay's capped tail window (`projection.py::_cap_tail`),
  *      where the span's rows — eventually the closing answer itself — leave the
- *      projection while the pinned turn stays: a row is hidden by this turn iff
+ *      projection while the pinned turn stays: a row is hidden by this bar iff
  *      it is in the frozen span, so a window that has slid past the span
  *      entirely still shows the bar (its numbers state what the collapse stood
  *      for), and the frame can neither re-open it, re-attach it to other rows,
- *      nor change its height.
- *   3. THE BAR'S WORDS ARE DECIDED ONCE. `steps`/`durationS` freeze into the
- *      latch at the condense moment, so a frame that mutates an old row cannot
- *      change the bar's string — and therefore cannot change its height.
+ *      nor change its height. Only wire row IDs (`hiddenIds` and
+ *      `facts.images[].entryId`) refresh across live `tc-<call>` → durable
+ *      `<msg>:<call>` handoffs via `canonicalRowKey`, keeping collapsed
+ *      thumbnails and Find-in-Transcript targets valid.
+ *   3. THE BAR'S WORDS ARE DECIDED ONCE. `steps`/`durationS`/intents freeze
+ *      into the latch at the condense moment, so a frame that mutates an old
+ *      row cannot change the bar's string — and therefore cannot change its
+ *      height.
  *
  * THE BAR STANDS FOR WORK, NEVER FOR WHAT THE READER IS OWED. Two kinds of row
  * stay on screen beside the bar in EVERY turn, prose or tool
@@ -64,20 +68,18 @@
  * Tool rows and finished reasoning are still what the bar stands for, so a tool
  * turn still reads as one line of work followed by the words it produced.
  *
- * Completion is NOT invented here: a turn may condense only when its closing
- * answer is `entryComplete` (final AND text_complete — see
- * `completion-visibility.ts`), so every bar this module emits states a fact the
- * ack gate already trusts, and an interrupted or capped turn simply stays open
- * rather than being summarised by a word that would be false about it. That is
- * also why every condensed turn can say `completed`: the eligibility IS the
- * completion.
+ * Completion is NOT invented here: a turn's settled past-tense transition and
+ * latch only trigger once the turn closes (`closingAnswerIndex` sees an
+ * `entryComplete` closing answer or settled `no_reply`, or a newer turn opens,
+ * or live streaming ends), so an active turn stays in present tense (`segmentActive`
+ * or `turnActive`) until it genuinely finishes.
  *
- * The unit is a TURN: the rows between `user` rows, with steers folded in. The
- * mobile wire marks a mid-turn instruction (`kind: "steer"`), so unlike the web
- * client's partition — which can only see structural closure and must read a
- * user row that arrives mid-stream as a steer — a `user` row here always opens
- * a new turn. Rows before the first user row are a head-cut segment and are
- * never condensed: a bar over a turn whose opening the wire did not send could
+ * The unit is a TURN: the rows between `user` rows, with steers staying visible
+ * inline. The mobile wire marks a mid-turn instruction (`kind: "steer"`), so
+ * unlike the web client's partition — which can only see structural closure and
+ * must read a user row that arrives mid-stream as a steer — a `user` row here
+ * always opens a new turn. Head-cut tool rows before the first user row condense
+ * as a partial (`N+ steps`) bar keyed by `fold:<canonicalRowKey(firstTool)>`.
  * not say WHICH turn it summarises, and "cannot honestly summarise" resolves to
  * "leave it visible" — the same direction `anchorBottomVisible` takes for
  * unknown geometry.
@@ -655,18 +657,74 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 			return { hiddenIds, canonicalIds };
 		};
 
+		// Map canonical keys in the current turn to their current wire `entry.id`
+		// so a latched bar refreshes ephemeral live `tc-<call>` IDs to durable
+		// `<msg>:<call>` IDs in `barView.hiddenIds` and `facts.images[].entryId`
+		// without changing frozen counts, duration, or slid-off entries.
+		const currentIdByCanonical = new Map<string, string>();
+		for (let at = bodyStart; at <= turn.end; at += 1) {
+			const row = entries[at];
+			if (row !== undefined) {
+				currentIdByCanonical.set(canonicalRowKey(row), row.id);
+			}
+		}
+
 		const emitLatchedBar = (
 			barKey: string,
 			barId: string,
 			latched: LatchedTurn,
 		): BarView => {
-			const { hiddenIds, canonicalIds } = filterSurfacedWidgets(latched);
+			const { hiddenIds: rawHiddenIds, canonicalIds } =
+				filterSurfacedWidgets(latched);
+			const idRemap = new Map<string, string>();
+			const refreshedHiddenIds = rawHiddenIds.map((oldId, index) => {
+				const canon = canonicalIds[index] ?? oldId;
+				const freshId = currentIdByCanonical.get(canon) ?? oldId;
+				if (freshId !== oldId) {
+					idRemap.set(oldId, freshId);
+				}
+				return freshId;
+			});
+
+			let refreshedFacts = latched.facts;
+			if (
+				idRemap.size > 0 &&
+				latched.facts.images !== undefined &&
+				latched.facts.images.length > 0
+			) {
+				let changed = false;
+				const nextImages = latched.facts.images.map((img) => {
+					const mapped = idRemap.get(img.entryId);
+					if (mapped !== undefined && mapped !== img.entryId) {
+						changed = true;
+						return { ...img, entryId: mapped };
+					}
+					return img;
+				});
+				if (changed) {
+					refreshedFacts = { ...latched.facts, images: nextImages };
+				}
+			}
+
+			// Upgrade stored latch wire IDs after live -> durable handoff so later
+			// capped-window frames retain durable IDs once rows slide off the tail.
+			if (idRemap.size > 0) {
+				const nextLatchHidden = latched.hiddenIds.map(
+					(oldId) => idRemap.get(oldId) ?? oldId,
+				);
+				latch.set(barKey, {
+					...latched,
+					facts: refreshedFacts,
+					hiddenIds: nextLatchHidden,
+				});
+			}
+
 			const open = input.expanded.has(barKey);
 			bodyItems.push({
 				kind: "bar",
 				id: barId,
 				turnKey: barKey,
-				facts: latched.facts,
+				facts: refreshedFacts,
 				expanded: open,
 				headline,
 				segmentActive: false,
@@ -675,8 +733,8 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 			const barView: BarView = {
 				key: barKey,
 				barId,
-				facts: latched.facts,
-				hiddenIds,
+				facts: refreshedFacts,
+				hiddenIds: refreshedHiddenIds,
 				canonicalIds,
 				segmentActive: false,
 				turnActive: false,
@@ -713,10 +771,43 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 		type CandidateItem = { index: number; entry: TranscriptEntry };
 		let pending: CandidateItem[] = [];
 
-		const flushPending = () => {
-			if (pending.length === 0) return;
-			const batch = pending;
-			pending = [];
+		/** Find maximal sub-spans in `slice` that `groupPlan` will genuinely turn
+		 *  into a `QuietGroupBar`: contiguous `breaksPeerRun`-free stretches with
+		 *  >= 2 quiet triggers, anchored at their FIRST quiet trigger so preceding
+		 *  foldable tools keep their own tool-group bar and never retroactively
+		 *  dissolve when peers arrive mid-turn. */
+		const quietGroupSpansIn = (
+			slice: readonly CandidateItem[],
+		): Array<{ from: number; to: number }> => {
+			const spans: Array<{ from: number; to: number }> = [];
+			let i = 0;
+			while (i < slice.length) {
+				const item = slice[i];
+				if (item === undefined || breaksPeerRun(item.entry)) {
+					i += 1;
+					continue;
+				}
+				const runStart = i;
+				let triggers = 0;
+				let firstTrigger = -1;
+				while (i < slice.length) {
+					const cur = slice[i];
+					if (cur === undefined || breaksPeerRun(cur.entry)) break;
+					if (quietTriggerFamilyOf(cur.entry) !== null) {
+						if (firstTrigger === -1) firstTrigger = i;
+						triggers += 1;
+					}
+					i += 1;
+				}
+				if (triggers >= 2 && firstTrigger >= runStart) {
+					spans.push({ from: firstTrigger, to: i - 1 });
+				}
+			}
+			return spans;
+		};
+
+		const emitToolStretch = (batch: readonly CandidateItem[]) => {
+			if (batch.length === 0) return;
 
 			// Trim leading and trailing zero-size blank assistant rows so streaming
 			// anchors stay in place outside the bar while interleaved blank rows
@@ -760,16 +851,11 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 				const segEnd = lastTrimmed?.index ?? segStart;
 
 				const foldableTools = trimmedEntries.filter(isFoldableToolEntry);
-				let quietTriggers = 0;
-				for (const entry of trimmedEntries) {
-					if (quietTriggerFamilyOf(entry) !== null) quietTriggers += 1;
-				}
 				const firstTool = foldableTools[0];
 
 				if (firstTool === undefined) {
-					// Zero foldable tools (standalone reasoning, single receipt, or pure
-					// quiet-receipt run): emit flat so `ReasoningRow`, `PeerRow`, or
-					// `groupPlan` (`QuietGroupBar`) handles it directly.
+					// Zero foldable tools (standalone reasoning, single receipt, or
+					// standalone compaction): emit flat directly.
 					for (const row of trimmedEntries) {
 						bodyItems.push({ kind: "entry", id: row.id, entry: row });
 					}
@@ -796,12 +882,6 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 									inOpenGroup: true,
 								});
 							}
-						}
-					} else if (quietTriggers >= 2) {
-						// Consecutive quiet receipts (`>= 2` peer/hub/bridge/wake) belong to
-						// `QuietGroupBar` (`groupPlan`), preserving quiet-group parity.
-						for (const row of trimmedEntries) {
-							bodyItems.push({ kind: "entry", id: row.id, entry: row });
 						}
 					} else {
 						if (usesPrimarySlot) primaryBarEmitted = true;
@@ -886,6 +966,41 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 				const item = batch[i];
 				if (item === undefined) continue;
 				bodyItems.push({ kind: "entry", id: item.entry.id, entry: item.entry });
+			}
+		};
+
+		const flushPending = () => {
+			if (pending.length === 0) return;
+			const batch = pending;
+			pending = [];
+
+			const quietSpans = quietGroupSpansIn(batch);
+			if (quietSpans.length === 0) {
+				emitToolStretch(batch);
+				return;
+			}
+
+			let cursor = 0;
+			for (const span of quietSpans) {
+				if (cursor < span.from) {
+					emitToolStretch(batch.slice(cursor, span.from));
+				}
+				// Contiguous `breaksPeerRun`-free quiet-receipt stretch (`>= 2` triggers)
+				// belongs to `QuietGroupBar` (`groupPlan`).
+				for (let i = span.from; i <= span.to; i += 1) {
+					const item = batch[i];
+					if (item !== undefined) {
+						bodyItems.push({
+							kind: "entry",
+							id: item.entry.id,
+							entry: item.entry,
+						});
+					}
+				}
+				cursor = span.to + 1;
+			}
+			if (cursor < batch.length) {
+				emitToolStretch(batch.slice(cursor));
 			}
 		};
 
@@ -1001,16 +1116,11 @@ function factsOverRows(
 	let settledDurationS = 0;
 	let runningMaxS = 0;
 	let failed = 0;
-	let steered = false;
 	const rawIntents: (string | null | undefined)[] = [];
 	const foldableTools: TranscriptEntry[] = [];
 	const images: ToolGroupImageRef[] = [];
 
 	for (const entry of rows) {
-		if (entry.kind === "steer" || entry.kind === "user") {
-			steered = true;
-			continue;
-		}
 		if (!isFoldableToolEntry(entry)) continue;
 		foldableTools.push(entry);
 		steps += 1;
@@ -1043,7 +1153,6 @@ function factsOverRows(
 		steps,
 		durationS,
 		...(failed > 0 ? { failed } : {}),
-		...(steered ? { steered: true } : {}),
 		...(intents.length > 0 ? { intents } : {}),
 		...(singleFamily !== null ? { singleFamily } : {}),
 		...(options.partial === true ? { partial: true } : {}),

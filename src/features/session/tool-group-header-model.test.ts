@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TranscriptEntry } from "@/contracts";
+import { revealTarget } from "@/features/session/find";
 import { detectSingleActionFamily } from "@/features/session/fold-model";
 import { groupContainment } from "@/features/session/group-containment";
 import {
@@ -1008,5 +1009,247 @@ describe("single-tier condensing: immediate tool #1, failed-tool rollup, and 3-s
 		const settledBar = settledPlan.items.find((item) => item.kind === "bar");
 		expect(settledBar?.kind === "bar" && settledBar.turnActive).toBe(false);
 		expect(settledBar?.kind === "bar" && settledBar.facts.steps).toBe(2);
+	});
+
+	it("keeps tools condensed across reasoning/image-read when peers are non-contiguous (R-MAJOR-1)", () => {
+		const peer = (id: string) =>
+			row({ id, kind: "peer_message", text: "ping" });
+		const reasoning = (id: string) =>
+			row({ id, kind: "reasoning", text: "planning" });
+
+		const entries: TranscriptEntry[] = [
+			user("u1", "Audit the screenshot"),
+			peer("p1"),
+			reasoning("r1"),
+			tool("t1", "read", {
+				tool_state: "done",
+				elapsed_s: 1,
+				images: [{ index: 0, mime_type: "image/png" }],
+			}),
+			peer("p2"),
+			tool("t2", "bash", { tool_state: "done", elapsed_s: 2 }),
+			answer("a1", "Checked."),
+		];
+
+		const plan = condensePlan({
+			entries,
+			expanded: new Set(),
+			latch: new Map(),
+			live: false,
+		});
+		const grouped = groupPlan({
+			items: plan.items,
+			expanded: new Set(),
+			latch: new Map(),
+		});
+
+		const bars = grouped.items.filter((item) => item.kind === "bar");
+		expect(bars).toHaveLength(1);
+		expect(grouped.groups).toHaveLength(0);
+		expect(bars[0]?.facts.steps).toBe(2);
+		expect(bars[0]?.facts.images).toEqual([
+			{ entryId: "t1", index: 0, mimeType: "image/png" },
+		]);
+		expect(
+			grouped.items.map((item) =>
+				item.kind === "bar" ? `bar:${item.turnKey}` : item.id,
+			),
+		).toEqual(["u1", "bar:u1", "a1"]);
+	});
+
+	it("does not dissolve an expanded active TurnBar when 2 peers arrive mid-turn (R-MAJOR-1)", () => {
+		const peer = (id: string) =>
+			row({ id, kind: "peer_message", text: "status update" });
+		const expanded = new Set(["u1"]);
+
+		const beforeEntries: TranscriptEntry[] = [
+			user("u1", "Check tests"),
+			tool("t1", "bash", { tool_state: "done", elapsed_s: 1 }),
+			tool("t2", "read", { tool_state: "done", elapsed_s: 1 }),
+		];
+		const beforePlan = condensePlan({
+			entries: beforeEntries,
+			expanded,
+			latch: new Map(),
+			live: true,
+		});
+		const beforeGrouped = groupPlan({
+			items: beforePlan.items,
+			expanded,
+			latch: new Map(),
+		});
+		expect(
+			beforeGrouped.items.map((item) => `${item.kind}:${item.id}`),
+		).toEqual(["entry:u1", "bar:turn-bar-u1", "entry:t1", "entry:t2"]);
+
+		const afterEntries: TranscriptEntry[] = [
+			...beforeEntries,
+			peer("p1"),
+			peer("p2"),
+		];
+		const afterPlan = condensePlan({
+			entries: afterEntries,
+			expanded,
+			latch: beforePlan.latch,
+			live: true,
+		});
+		const afterGrouped = groupPlan({
+			items: afterPlan.items,
+			expanded,
+			latch: beforeGrouped.latch,
+		});
+		// Expanded TurnBar("u1") stays mounted & open; trailing peers form QuietGroupBar below.
+		expect(afterGrouped.items.map((item) => `${item.kind}:${item.id}`)).toEqual(
+			[
+				"entry:u1",
+				"bar:turn-bar-u1",
+				"entry:t1",
+				"entry:t2",
+				"group:quiet-group-qg:p1",
+			],
+		);
+	});
+
+	it("refreshes latched facts.images[].entryId and barView.hiddenIds across live -> durable handoff (R-MAJOR-2)", () => {
+		const liveEntries: TranscriptEntry[] = [
+			user("u1", "Inspect the screenshot"),
+			tool("tc-c1", "bash", {
+				tool_call_id: "c1",
+				tool_state: "done",
+				elapsed_s: 2,
+			}),
+			tool("tc-img1", "read", {
+				tool_call_id: "c-img1",
+				tool_state: "done",
+				elapsed_s: 1,
+				images: [{ index: 0, mime_type: "image/png" }],
+			}),
+			answer("a1", "Done."),
+		];
+		const livePlan = condensePlan({
+			entries: liveEntries,
+			expanded: new Set(),
+			latch: new Map(),
+			live: false,
+		});
+		expect(livePlan.latch.has("u1")).toBe(true);
+		expect(livePlan.bars[0]?.facts.images?.[0]?.entryId).toBe("tc-img1");
+
+		// Durable history replaces live tc-* IDs with durable <msg>:<call> IDs.
+		const durableEntries: TranscriptEntry[] = [
+			user("u1", "Inspect the screenshot"),
+			tool("m2:c1", "bash", {
+				tool_call_id: "c1",
+				tool_state: "done",
+				elapsed_s: 2,
+			}),
+			tool("m99:c-img1", "read", {
+				tool_call_id: "c-img1",
+				tool_state: "done",
+				elapsed_s: 1,
+				images: [{ index: 0, mime_type: "image/png" }],
+			}),
+			answer("a1", "Done."),
+		];
+		const durablePlan = condensePlan({
+			entries: durableEntries,
+			expanded: new Set(),
+			latch: livePlan.latch,
+			live: false,
+		});
+		const durableGrouped = groupPlan({
+			items: durablePlan.items,
+			expanded: new Set(),
+			latch: new Map(),
+		});
+
+		const durableBar = durablePlan.items.find((item) => item.kind === "bar");
+		expect(durableBar?.kind === "bar" && durableBar.facts.images).toEqual([
+			{ entryId: "m99:c-img1", index: 0, mimeType: "image/png" },
+		]);
+		expect(durableBar?.kind === "bar" && durableBar.facts.steps).toBe(2);
+		expect(durablePlan.bars[0]?.hiddenIds).toEqual(["m2:c1", "m99:c-img1"]);
+
+		// Find-in-Transcript / revealTarget resolves the durable ID inside the latched bar.
+		expect(
+			revealTarget(
+				{
+					items: durableGrouped.items,
+					turns: durablePlan.turns,
+					bars: durablePlan.bars,
+					groups: durableGrouped.groups,
+				},
+				new Set(),
+				"m2:c1",
+			),
+		).toEqual({ kind: "turn", turnKey: "u1" });
+
+		// Cap-drive invariance: even after rows slide off the tail, durable IDs persist.
+		const slidPlan = condensePlan({
+			entries: [user("u1", "Inspect the screenshot"), answer("a1", "Done.")],
+			expanded: new Set(),
+			latch: durablePlan.latch,
+			live: false,
+		});
+		const slidBar = slidPlan.items.find((item) => item.kind === "bar");
+		expect(slidBar?.kind === "bar" && slidBar.facts.images?.[0]?.entryId).toBe(
+			"m99:c-img1",
+		);
+	});
+
+	it("rolls subagent_message (even without details.direction) and non-error hub_message notices into ONE tool group while keeping unstamped parent_message launch visible", () => {
+		const entries: TranscriptEntry[] = [
+			user("u1", "Coordinate subagents"),
+			tool("t1", "read", { tool_state: "done", elapsed_s: 1 }),
+			row({
+				id: "sm1",
+				kind: "subagent_message",
+				text: "Subagent finished step 1",
+				details: {},
+			}),
+			row({
+				id: "hm1",
+				kind: "notice",
+				custom_type: "hub_message",
+				text: "Hub update",
+				details: { severity: "warning" },
+			}),
+			tool("t2", "bash", { tool_state: "done", elapsed_s: 2 }),
+			answer("a1", "All subagents complete."),
+		];
+		const plan = condensePlan({
+			entries,
+			expanded: new Set(),
+			latch: new Map(),
+			live: false,
+		});
+		const bars = plan.items.filter((item) => item.kind === "bar");
+		expect(bars).toHaveLength(1);
+		expect(bars[0]?.facts.steps).toBe(2);
+		expect(plan.bars[0]?.hiddenIds).toEqual(["t1", "sm1", "hm1", "t2"]);
+
+		// Unstamped legacy parent_message launch rows stay visible outside tool groups.
+		const withLaunch = condensePlan({
+			entries: [
+				user("u1", "Start"),
+				tool("t1", "read", { tool_state: "done", elapsed_s: 1 }),
+				row({
+					id: "pm-launch",
+					kind: "parent_message",
+					text: "Parent launch prompt",
+					details: {},
+				}),
+				tool("t2", "bash", { tool_state: "done", elapsed_s: 1 }),
+				answer("a1", "Done."),
+			],
+			expanded: new Set(),
+			latch: new Map(),
+			live: false,
+		});
+		expect(
+			withLaunch.items.map((item) =>
+				item.kind === "bar" ? `bar:${item.turnKey}` : item.id,
+			),
+		).toEqual(["u1", "bar:u1", "pm-launch", "bar:fold:call:call-t2", "a1"]);
 	});
 });
