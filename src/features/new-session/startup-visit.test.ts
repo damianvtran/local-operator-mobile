@@ -2,6 +2,8 @@ import { act, createElement, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRelayClient } from "@/connection/client-factory";
+import { TunnelSessionError } from "@/connection/tunnel-session";
+import { tunnelSessionRelayError } from "@/features/auth/refusal";
 import * as startTargets from "@/features/home/start-targets";
 import {
 	deviceStore,
@@ -13,6 +15,7 @@ import {
 	RelayEndpoints,
 	START_ATTEMPT_TIMEOUT_MS,
 	type StartSessionRequest,
+	type StartupRequest,
 } from "@/relay/endpoints";
 import { RelayHttpClient } from "@/relay/http";
 import {
@@ -39,9 +42,12 @@ const focuses = new Set<() => void>();
 const states = new Set<(state: string) => void>();
 const authorizations = new Set<() => void>();
 const bytes = new Map<string, string>();
-const start = vi.fn(async () => {
-	throw new Error("response not observed");
-});
+const start = vi.fn(
+	async (_request: StartupRequest, beforeFetch?: () => void) => {
+		beforeFetch?.();
+		throw new Error("response not observed");
+	},
+);
 const send = vi.fn(async () => undefined);
 const legacy = { startSession: start } as unknown as RelayEndpoints;
 let client: RelayEndpoints = legacy;
@@ -615,8 +621,8 @@ async function realClient(
 	);
 	startTargets.noteDurableStart(client, receipt);
 }
-async function submit() {
-	await render(folder);
+async function submit(selection: StartSessionRequest = folder) {
+	await render(selection);
 	const owner = latest.coordinator;
 	if (!owner) throw new Error("fixture Home did not attach");
 	await act(async () => {
@@ -732,7 +738,7 @@ describe("current startup HTTP dispatch", () => {
 		},
 	);
 
-	it.each(["credentials", "discovery", "directory"])(
+	it.each(["credentials", "discovery", "directory", "model"])(
 		"R1-3: %s refusal known not admitted needs an explicit fresh attempt",
 		async (source) => {
 			const waiting = Promise.withResolvers<void>();
@@ -740,6 +746,15 @@ describe("current startup HTTP dispatch", () => {
 			const posts: object[] = [];
 			const commands: object[] = [];
 			let available = false;
+			const onWireRefusal = source === "directory" || source === "model";
+			const refusalCode =
+				source === "model"
+					? "invalid_start_selection"
+					: "invalid_start_directory";
+			const selection =
+				source === "model"
+					? { ...folder, provider: "fixture", model_id: "unavailable" }
+					: folder;
 			await realClient(
 				async (url, init) => {
 					const path = requestPath(url);
@@ -763,7 +778,7 @@ describe("current startup HTTP dispatch", () => {
 					posts.push(JSON.parse(String(init?.body)));
 					return available
 						? json(ack)
-						: json({ code: "invalid_start_directory" }, 400);
+						: json({ error: refusalCode, code: refusalCode }, 400);
 				},
 				async () => {
 					if (source !== "credentials" || available) return;
@@ -773,9 +788,9 @@ describe("current startup HTTP dispatch", () => {
 			);
 			startTargets.noteDurableStart(
 				client,
-				source === "discovery" ? null : source === "directory" ? receipt : {},
+				source === "discovery" ? null : onWireRefusal ? receipt : {},
 			);
-			const owner = await submit();
+			const owner = await submit(selection);
 			if (source === "credentials") {
 				await waiting.promise;
 				await act(async () => {
@@ -795,24 +810,159 @@ describe("current startup HTTP dispatch", () => {
 			}
 			await act(async () => owner.quiesce());
 			const held = owner.snapshot().queue[0];
-			expect(posts).toHaveLength(source === "directory" ? 1 : 0);
+			expect(posts).toHaveLength(onWireRefusal ? 1 : 0);
+			if (onWireRefusal) expect(posts[0]).toMatchObject(selection);
 			expect(commands).toEqual([]);
 			expect(owner.snapshot()).toMatchObject({
 				phase: "refused",
 				startRequest: undefined,
 			});
+			const corrected =
+				source === "model"
+					? { ...selection, model_id: "available" }
+					: { cwd: "/corrected" };
 			await act(async () => {
-				await latest.configure({ cwd: "/corrected" });
+				await latest.configure(corrected);
+				await owner.quiesce();
+			});
+			expect(posts).toHaveLength(onWireRefusal ? 1 : 0);
+			await act(async () => {
 				latest.retry();
 				await owner.quiesce();
 			});
-			expect(posts).toHaveLength(source === "directory" ? 2 : 1);
-			expect(posts.at(-1)).toMatchObject({ cwd: "/corrected" });
-			if (source === "directory") expect(posts[0]).not.toEqual(posts[1]);
+			expect(posts).toHaveLength(onWireRefusal ? 2 : 1);
+			expect(posts.at(-1)).toMatchObject(corrected);
+			if (onWireRefusal) {
+				expect(posts[0]).toHaveProperty(
+					"create_request_id",
+					expect.stringMatching(uuidShape),
+				);
+				expect(posts[1]).toHaveProperty(
+					"create_request_id",
+					expect.stringMatching(uuidShape),
+				);
+				expect(
+					(posts[0] as { create_request_id: string }).create_request_id,
+				).not.toBe(
+					(posts[1] as { create_request_id: string }).create_request_id,
+				);
+			}
 			expect(commands).toEqual([{ ...held, inline_ui: true }]);
 			expect(owner.snapshot().queue).toEqual([]);
 		},
 	);
+	it.each([false, true])(
+		"R1-3a: a zero-POST licence veto cannot send on refocus (checkpoint refused=%s)",
+		async (checkpointRefused) => {
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+			if (checkpointRefused) {
+				const set = startupDeviceStore.set.bind(startupDeviceStore);
+				vi.spyOn(startupDeviceStore, "set").mockImplementation(
+					async (key, value) => {
+						if (value.startsWith("{") && JSON.parse(value).phase === "refused")
+							throw new Error("fixture refused the preflight checkpoint");
+						return set(key, value);
+					},
+				);
+			}
+			const credentialEntered = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			const posts: string[] = [];
+			await realClient(
+				async (url, init) => {
+					posts.push(String(init?.body));
+					return requestPath(url) === "/api/sessions/start"
+						? json(ack)
+						: continuationAck();
+				},
+				async () => {
+					credentialEntered.resolve();
+					await release.promise;
+				},
+			);
+			const owner = await submit();
+			await credentialEntered.promise;
+			const original = owner.snapshot().queue[0];
+			await act(async () => {
+				startTargets.noteDurableStart(client, null);
+				release.resolve();
+				// Run the veto, not its old retry timer, before retiring this visit.
+				await vi.advanceTimersByTimeAsync(0);
+				expect(posts).toEqual([]);
+				setFocus(false);
+				await owner.quiesce();
+			});
+			startTargets.noteDurableStart(client, receipt);
+			await act(async () => setFocus(true));
+			await act(async () => owner.quiesce());
+			expect(posts).toEqual([]);
+			expect(owner.snapshot()).toMatchObject(
+				checkpointRefused
+					? {
+							phase: "starting",
+							startRequest: {
+								create_request_id: expect.stringMatching(uuidShape),
+							},
+							queue: [original],
+							error: expect.stringContaining("Could not save"),
+						}
+					: { phase: "refused", startRequest: undefined, queue: [original] },
+			);
+			await act(async () => {
+				latest.retry();
+				await owner.quiesce();
+			});
+			expect(posts).toHaveLength(2);
+			expect(JSON.parse(posts[0] ?? "{}")?.create_request_id).toMatch(
+				uuidShape,
+			);
+			expect(JSON.parse(posts[1] ?? "{}")).toEqual({
+				...original,
+				inline_ui: true,
+			});
+		},
+	);
+
+	it("R1-3b: a transient credential failure before a legacy POST stays explicitly retryable", async () => {
+		const posts: object[] = [];
+		let credentialsGood = false;
+		await realClient(
+			async (url, init) => {
+				posts.push(JSON.parse(String(init?.body)));
+				return requestPath(url) === "/api/sessions/start"
+					? json(ack)
+					: continuationAck();
+			},
+			() => {
+				if (!credentialsGood)
+					throw tunnelSessionRelayError(
+						new TunnelSessionError("network", "fixture grant network failure"),
+					);
+			},
+		);
+		startTargets.noteDurableStart(client, {});
+		const owner = await submit();
+		await act(async () => owner.quiesce());
+		const original = owner.snapshot().queue[0];
+		credentialsGood = true;
+		await act(async () => {
+			setFocus(false);
+			setFocus(true);
+		});
+		await act(async () => owner.quiesce());
+		expect(posts).toEqual([]);
+		expect(owner.snapshot()).toMatchObject({
+			phase: "refused",
+			startRequest: undefined,
+			queue: [original],
+		});
+		await act(async () => {
+			latest.retry();
+			await owner.quiesce();
+		});
+		expect(posts).toEqual([folder, { ...original, inline_ui: true }]);
+	});
+
 	it("retries one admitted body and keeps the exact PNG paintable before the first Start answer", async () => {
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		const bodies: string[] = [];
@@ -864,38 +1014,49 @@ describe("current startup HTTP dispatch", () => {
 		);
 	});
 
-	it("a later HTTP refusal cannot replace an ambiguous creation's key or selection", async () => {
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-		const startEntered = Promise.withResolvers<void>();
-		const drop = Promise.withResolvers<Response>();
-		const requests: string[] = [];
-		await realClient(async (_url, init) => {
-			requests.push(String(init?.body));
-			if (requests.length === 1) {
-				startEntered.resolve();
-				return drop.promise;
-			}
-			return json({ error: "origin refused on replay" }, 403);
-		});
-		const owner = await submit();
-		await startEntered.promise;
-		const held = owner.snapshot().queue[0];
-		await act(async () => {
-			drop.reject(new Error("admitted but response lost"));
-			await vi.advanceTimersByTimeAsync(OUTBOX_POLICY.firstRetryMs);
-			await owner.quiesce();
-			await latest.configure({ cwd: "/different" });
-			latest.retry();
-			await owner.quiesce();
-		});
-		expect(requests).toEqual([requests[0], requests[0], requests[0]]);
-		expect(owner.snapshot()).toMatchObject({
-			phase: "unconfirmed",
-			selection: folder,
-			queue: [held],
-			startRequest: JSON.parse(requests[0] ?? "null"),
-		});
-	});
+	it.each([403, 400])(
+		"a later %i refusal cannot replace an ambiguous creation's key or selection",
+		async (status) => {
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+			const startEntered = Promise.withResolvers<void>();
+			const drop = Promise.withResolvers<Response>();
+			const requests: string[] = [];
+			await realClient(async (_url, init) => {
+				requests.push(String(init?.body));
+				if (requests.length === 1) {
+					startEntered.resolve();
+					return drop.promise;
+				}
+				return status === 400
+					? json(
+							{
+								error: "invalid_start_selection",
+								code: "invalid_start_selection",
+							},
+							400,
+						)
+					: json({ error: "origin refused on replay" }, 403);
+			});
+			const owner = await submit();
+			await startEntered.promise;
+			const held = owner.snapshot().queue[0];
+			await act(async () => {
+				drop.reject(new Error("admitted but response lost"));
+				await vi.advanceTimersByTimeAsync(OUTBOX_POLICY.firstRetryMs);
+				await owner.quiesce();
+				await latest.configure({ cwd: "/different" });
+				latest.retry();
+				await owner.quiesce();
+			});
+			expect(requests).toEqual([requests[0], requests[0], requests[0]]);
+			expect(owner.snapshot()).toMatchObject({
+				phase: "unconfirmed",
+				selection: folder,
+				queue: [held],
+				startRequest: JSON.parse(requests[0] ?? "null"),
+			});
+		},
+	);
 
 	it("vetoes a pending command at fetch after New; current exact entry sends the original bytes", async () => {
 		const credentialEntered = Promise.withResolvers<void>();

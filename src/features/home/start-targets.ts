@@ -397,13 +397,10 @@ export const startTargetRefusal = (
 	});
 };
 
-export class StartTargetNotDispatched extends RelayError {
-	constructor(sentence: string) {
-		super("rejected", sentence, {
-			detail: sentence,
-			envelope: "clear",
-			retry: "never",
-		});
+/** Proof for this invocation, not for an earlier attempt with the same key. */
+export class StartNotDispatched extends Error {
+	constructor(cause: unknown) {
+		super("Start did not enter the relay transport", { cause });
 	}
 }
 
@@ -428,7 +425,11 @@ const unlicensedRefusal = (
 		support === null
 			? t("mobile.home.identity.refused_connecting", { name: label })
 			: t("mobile.home.identity.refused_unlicensed", { name: label });
-	return new StartTargetNotDispatched(sentence);
+	return new RelayError("rejected", sentence, {
+		detail: sentence,
+		envelope: "clear",
+		retry: "never",
+	});
 };
 
 /**
@@ -545,16 +546,24 @@ export const gatedStart = async <T>(
 				throw unlicensedRefusal(label, support);
 		}
 	};
-	assertTarget();
+	let enteredTransport = false;
 	try {
+		assertTarget();
 		return await (beforeFetch
 			? client.startSession(selection, () => {
 					beforeFetch();
 					assertTarget();
+					// RelayHttp invokes the composite guard immediately before each
+					// physical fetch. A later veto during renewal cannot unset this.
+					enteredTransport = true;
 				})
 			: client.startSession(selection));
 	} catch (failure) {
-		throw startTargetRefusal(failure, selection, label) ?? failure;
+		const detail = startTargetRefusal(failure, selection, label) ?? failure;
+		// Only callers using the transport guard have a dispatch witness. In
+		// particular, credentials can fail before any invocation of the guard.
+		if (beforeFetch && !enteredTransport) throw new StartNotDispatched(detail);
+		throw detail;
 	}
 };
 

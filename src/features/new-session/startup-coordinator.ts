@@ -1,7 +1,7 @@
 import type { PromptImage } from "@/contracts";
 import {
 	type DurableStartProof,
-	StartTargetNotDispatched,
+	StartNotDispatched,
 } from "@/features/home/start-targets";
 import {
 	OUTBOX_POLICY,
@@ -19,10 +19,9 @@ export type StartupPhase =
 	| "draft"
 	| "starting"
 	| "ready"
-	/* A DEFINITE refusal of the create (the relay answered, nothing was made): the
-	 * queue survives and the reader may correct the selection and send again —
-	 * unlike `unconfirmed`, which means no answer arrived and a second POST could
-	 * make a second conversation. */
+	/* The create is known not to have been admitted. Keep the queue correctable
+	 * but require a new gesture. `unconfirmed` cannot release that identity —
+	 * the relay may already have created a conversation. */
 	| "refused"
 	| "unconfirmed"
 	| "blocked";
@@ -111,8 +110,8 @@ function mergeQueuedDraft(
 	};
 }
 
-/** A local veto is neither a relay refusal nor an ambiguous network attempt.
- * The sender can release its helper slot: startup still owns the exact FIFO. */
+/** A local veto stops one transport leg, not any earlier leg of a retry.
+ * The startup FIFO still owns the exact command if its helper releases a slot. */
 export class StartupDispatchVeto extends RelayError {
 	constructor(readonly veto: "visit" | "licence") {
 		super("rejected", "startup dispatch vetoed locally", {
@@ -183,6 +182,7 @@ function startRefusedBeforeAdmission(error: RelayError | null): boolean {
 	if (error?.sessionId) return false;
 	switch (error?.code) {
 		case "invalid_start_directory":
+		case "invalid_start_selection":
 		case "invalid_start_request":
 		case "invalid_start_target":
 		case "invalid_start_effort":
@@ -612,17 +612,22 @@ export class StartupCoordinator {
 			error: string,
 			patch: Partial<StartupRecord> = {},
 		) => {
-			await this.persist(
+			const saved = await this.persist(
 				(record) => ({ ...record, ...patch, phase }),
 				ownsWrite,
 			);
-			if (ownsWrite()) this.publish({ error });
+			if (saved && ownsWrite()) this.publish({ error });
 			return false;
 		};
-		const refuse = (failure?: unknown) =>
-			stop("refused", failureMessage(failure, REFUSED), {
+		const refuse = (failure?: unknown) => {
+			// Opt out before persisting: a reattach during a held or failed
+			// checkpoint must not automatically send the old reservation.
+			this.explicitOnly = true;
+			this.pendingKick = false;
+			return stop("refused", failureMessage(failure, REFUSED), {
 				startRequest: undefined,
 			});
+		};
 		if (this.record.selection === null) return false;
 		// A released v1 legacy reservation might already have reached the relay.
 		if (this.record.phase === "starting" && !this.record.startRequest)
@@ -672,14 +677,20 @@ export class StartupCoordinator {
 				}
 			} catch (failure) {
 				if (!ownsWrite()) return false;
-				const error = isRelayError(failure) ? failure : null;
-				if (failure instanceof StartupDispatchVeto) {
-					// Active licence changes can still admit this exact reservation
-					// once discovery settles. A retired legacy attempt did not leave.
-					if (!active()) return mayHaveStarted ? false : refuse();
-					if (!this.record.startRequest) return refuse();
-				} else if (classifyFailure(failure) === "unauthorized") {
+				const preflight = failure instanceof StartNotDispatched;
+				const detail = preflight ? failure.cause : failure;
+				const error = isRelayError(detail) ? detail : null;
+				if (classifyFailure(detail) === "unauthorized") {
 					return stop("blocked", UNAUTHORIZED);
+				} else if (preflight) {
+					// This invocation never entered transport. Settle it now, not
+					// after a backoff that a route change could abort. A prior wire
+					// attempt, including an unproven cold receipt, is still unknown.
+					return mayHaveStarted
+						? stop("unconfirmed", UNCONFIRMED)
+						: refuse(
+								detail instanceof StartupDispatchVeto ? undefined : detail,
+							);
 				} else if (
 					this.record.startRequest &&
 					error?.status === 409 &&
@@ -704,10 +715,7 @@ export class StartupCoordinator {
 				) {
 					// Even a receipt-store error can be AFTER spawn. Never replace its key.
 					return stop("unconfirmed", failureMessage(error, UNCONFIRMED));
-				} else if (
-					failure instanceof StartTargetNotDispatched ||
-					(requestingStart && startRefusedBeforeAdmission(error))
-				) {
+				} else if (requestingStart && startRefusedBeforeAdmission(error)) {
 					return mayHaveStarted
 						? stop("unconfirmed", UNCONFIRMED)
 						: refuse(failure);

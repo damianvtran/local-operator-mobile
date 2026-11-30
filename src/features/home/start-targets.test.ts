@@ -167,7 +167,11 @@ const gatedHarness = (stored: StartSessionRequest | null) => {
 	const relay = {
 		sent: [] as StartSessionRequest[],
 		answer: null as RelayError | null,
-		startSession: async (request: StartSessionRequest) => {
+		startSession: async (
+			request: StartSessionRequest,
+			beforeFetch?: () => void,
+		) => {
+			beforeFetch?.();
 			relay.sent.push(request);
 			if (relay.answer !== null) throw relay.answer;
 			return { ok: true as const, pid: 1, session_id: "session-a" };
@@ -180,7 +184,7 @@ const gatedHarness = (stored: StartSessionRequest | null) => {
 				disk = structuredClone(record);
 			},
 		},
-		start: (selection) => gatedStart(relay, selection),
+		start: (selection) => gatedStart(relay, selection, () => undefined),
 		send: async () => undefined,
 		isCurrent: () => true,
 		uuid: () => "00000000-0000-4000-8000-000000000001",

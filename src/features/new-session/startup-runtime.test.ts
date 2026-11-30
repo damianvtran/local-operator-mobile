@@ -98,11 +98,12 @@ const auth = () => {
 };
 const activeKey = (forScope: string) => JSON.stringify([forScope, "active"]);
 
-/* A create that can never be confirmed: no RelayError, so the coordinator
- * classifies it `ambiguous` — the state UX U1 trapped Home in. */
+/* Simulate a lost reply after the transport guard ran, not a failure
+ * resolving credentials before the request could leave the phone. */
 const client = {
-	startSession: async () => {
-		throw new Error("network unreachable");
+	startSession: async (_request: unknown, beforeFetch?: () => void) => {
+		beforeFetch?.();
+		throw new Error("Start response lost after dispatch");
 	},
 } as unknown as RelayEndpoints;
 
@@ -358,7 +359,8 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 		 *  `client.startSession(selection)`: the team would be posted unlicensed. */
 		const sent: unknown[] = [];
 		const relay = {
-			startSession: async (request: unknown) => {
+			startSession: async (request: unknown, beforeFetch?: () => void) => {
+				beforeFetch?.();
 				sent.push(request);
 				return { ok: true as const, pid: 1, session_id: "gated-session" };
 			},
