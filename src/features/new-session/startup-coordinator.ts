@@ -1156,9 +1156,9 @@ export class StartupCoordinator {
 					this.publish({ error: t("mobile.home.start.resume_failed") }, false);
 					return;
 				}
-				// The exact, noncancelled witness has handed off the SID. New may
-				// rotate during the save: the old authorized record still needs to
-				// publish its SID for mapping, but the retired epoch cannot send.
+				// The exact, noncancelled witness hands off the SID to same-auth
+				// persistence. New journals the old record before rotating; committing
+				// this SID makes it discoverable without letting the retired epoch send.
 				const ownsAdoption = () => !this.revoked && deps.isCurrent();
 				if ((await this.acceptSession(sid, ownsAdoption)) && active())
 					await this.drain();

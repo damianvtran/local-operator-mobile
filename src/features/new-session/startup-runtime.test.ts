@@ -22,6 +22,9 @@ const legacyRace = { enabled: false, calls: 0 };
 let counter = 0;
 let beforeRecordSave: ((record: StartupRecord) => void | Promise<void>) | null =
 	null;
+let interruptedIndex: string | null = null;
+let refusedWrite: string | null = null;
+let beforeStoreRead: ((key: string) => void | Promise<void>) | null = null;
 const sendPersistedCommand = vi.hoisted(() =>
 	vi.fn(async (_input: SendCommandInput): Promise<void> => undefined),
 );
@@ -36,8 +39,16 @@ vi.mock("./startup-device-store", () => ({
 	STARTUP_PREFIX: "test-startup:",
 	startupDeviceStore: {
 		keys: async () => [...records.keys()],
-		get: async (key: string) => records.get(key) ?? null,
+		get: async (key: string) => {
+			const barrier = beforeStoreRead?.(key);
+			if (barrier) await barrier;
+			return records.get(key) ?? null;
+		},
 		set: async (key: string, value: string) => {
+			if (key === refusedWrite) throw new Error("storage write refused");
+			// Power loss before the index commits: this write never reaches the
+			// durable map, including when the test imports a fresh JS runtime.
+			if (key === interruptedIndex) await new Promise<void>(() => {});
 			if (beforeRecordSave && value.startsWith("{")) {
 				const barrier = beforeRecordSave(JSON.parse(value));
 				if (barrier) await barrier;
@@ -79,7 +90,7 @@ vi.mock("@/relay/send-command", () => ({
 	sendPersistedCommand,
 }));
 
-const { openStartup, startupForSession } = await import("./startup-runtime");
+const { openStartup } = await import("./startup-runtime");
 /* Loaded with `openStartup`, so it is the SAME module instance the runtime's
  *  `gatedStart` reads its licence register from: tests below reset the module
  *  registry, and a later import would hand back a fresh, empty register. */
@@ -333,102 +344,193 @@ describe("an unconfirmed start does not own the next draft", () => {
 		expect(restored.snapshot().draft).toEqual({ text: "", images: [] });
 	});
 
-	it("R3-1: New during a witnessed Resume SID write keeps the original queue reachable", async () => {
-		const sid = "confirmed-resume";
-		const images = [{ mime_type: "image/png" as const, data_b64: "YWJj" }];
-		const startSession = vi.fn(async () => {
-			throw new RelayError("rejected", "Live owner not yet confirmed", {
-				status: 409,
-				code: "create_indeterminate",
-				sessionId: sid,
+	it.each(["SID committed", "SID interrupted", "New journal refused"] as const)(
+		"R4-1: a cold exact lookup after the Resume witness (%s)",
+		async (outcome) => {
+			const sid = "confirmed-resume";
+			const adopted = outcome !== "SID interrupted";
+			const rotated = outcome !== "New journal refused";
+			const images = [{ mime_type: "image/png" as const, data_b64: "YWJj" }];
+			const startSession = vi.fn(async () => {
+				throw new RelayError("rejected", "Live owner not yet confirmed", {
+					status: 409,
+					code: "create_indeterminate",
+					sessionId: sid,
+				});
 			});
-		});
-		const resumeSession = vi.fn(async () => ({
-			session_id: sid,
-			pid: 17,
-			starting: true,
-		}));
-		const stop = vi.fn();
-		const relay = {
-			startSession,
-			resumeSession,
-			sessionStream: (
-				_sid: string,
-				handlers: Parameters<RelayEndpoints["sessionStream"]>[1],
-			) => ({
-				stop,
-				connection: {
-					start: () =>
-						handlers.onFrame({
-							kind: "projection",
-							data: { session_id: sid, pid: 17, heartbeat_stale: false },
-						} as Parameters<typeof handlers.onFrame>[0]),
-				},
-			}),
-		} as unknown as RelayEndpoints;
-		noteDurableStart(relay, keyedCapabilities);
-		sendPersistedCommand.mockClear();
-		const original = await openStartup(auth(), relay);
-		await original.configure({ cwd: "/home/fixture" });
-		original.edit("original text", images);
-		await original.enqueue();
-		await original.settled();
-		const queue = original.snapshot().queue;
-		expect(queue).toEqual([
-			expect.objectContaining({
-				command_id: expect.any(String),
-				text: "original text",
-				images,
-			}),
-		]);
-		expect(original.snapshot()).toMatchObject({
-			phase: "recover",
-			sessionId: null,
-		});
-		const originalKey = JSON.stringify([scope, records.get(activeKey(scope))]);
-		const writing = Promise.withResolvers<void>();
-		const release = Promise.withResolvers<void>();
-		beforeRecordSave = (record) => {
-			if (record.sessionId !== sid) return;
-			writing.resolve();
-			return release.promise;
-		};
-		const resuming = original.resumeHeld();
-		try {
-			// The storage barrier is after the matching live frame, not after the ACK.
-			await Promise.race([
-				writing.promise,
-				resuming.then(() => {
-					throw new Error("Resume settled before the witnessed SID write");
+			const resumeSession = vi.fn(async () => ({
+				session_id: sid,
+				pid: 17,
+				starting: true,
+			}));
+			const stop = vi.fn();
+			const relay = {
+				startSession,
+				resumeSession,
+				sessionStream: (
+					_sid: string,
+					handlers: Parameters<RelayEndpoints["sessionStream"]>[1],
+				) => ({
+					stop,
+					connection: {
+						start: () =>
+							handlers.onFrame({
+								kind: "projection",
+								data: { session_id: sid, pid: 17, heartbeat_stale: false },
+							} as Parameters<typeof handlers.onFrame>[0]),
+					},
+				}),
+			} as unknown as RelayEndpoints;
+			noteDurableStart(relay, keyedCapabilities);
+			sendPersistedCommand.mockClear();
+			const original = await openStartup(auth(), relay);
+			await original.configure({ cwd: "/home/fixture" });
+			original.edit("original text", images);
+			await original.enqueue();
+			await original.settled();
+			const queue = original.snapshot().queue;
+			expect(queue).toEqual([
+				expect.objectContaining({
+					command_id: expect.any(String),
+					text: "original text",
+					images,
 				}),
 			]);
-			expect(stop).toHaveBeenCalledOnce();
-			expect(resumeSession).toHaveBeenCalledExactlyOnceWith(sid);
-			const fresh = await openStartup(auth(), relay, true);
-			expect(fresh).not.toBe(original);
-			expect(fresh.snapshot()).toMatchObject({
+			expect(original.snapshot()).toMatchObject({
+				phase: "recover",
 				sessionId: null,
-				queue: [],
-				draft: { text: "", images: [] },
 			});
-		} finally {
-			beforeRecordSave = null;
-			release.resolve();
-			await resuming;
-		}
-		expect(sendPersistedCommand).not.toHaveBeenCalled();
-		expect(startSession).toHaveBeenCalledOnce();
-		expect(JSON.parse(records.get(originalKey) ?? "null")).toMatchObject({
-			sessionId: sid,
-			queue,
-		});
-		const reopened = await startupForSession(auth(), relay, sid);
-		expect(reopened?.snapshot()).toMatchObject({ sessionId: sid, queue });
-		expect(records.get(JSON.stringify([scope, "session", sid]))).toBe(
-			originalKey,
-		);
-		expect(sendPersistedCommand).not.toHaveBeenCalled();
-	});
+			const originalId = records.get(activeKey(scope));
+			const originalKey = JSON.stringify([scope, originalId]);
+			const indexKey = JSON.stringify([scope, "session", sid]);
+			interruptedIndex = indexKey;
+			if (!rotated) refusedWrite = JSON.stringify([scope, "late-adoptions"]);
+			const writing = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			beforeRecordSave = (record) => {
+				if (record.sessionId !== sid) return;
+				writing.resolve();
+				return release.promise;
+			};
+			const resuming = original.resumeHeld();
+			try {
+				// The storage barrier is after the matching live frame, not after the ACK.
+				await Promise.race([
+					writing.promise,
+					resuming.then(() => {
+						throw new Error("Resume settled before the witnessed SID write");
+					}),
+				]);
+				expect(stop).toHaveBeenCalledOnce();
+				expect(resumeSession).toHaveBeenCalledExactlyOnceWith(sid);
+				if (rotated) {
+					const fresh = await openStartup(auth(), relay, true);
+					expect(fresh).not.toBe(original);
+					expect(fresh.snapshot()).toMatchObject({
+						sessionId: null,
+						queue: [],
+						draft: { text: "", images: [] },
+					});
+				} else {
+					await expect(openStartup(auth(), relay, true)).rejects.toThrow(
+						"storage write refused",
+					);
+				}
+			} finally {
+				beforeRecordSave = null;
+				refusedWrite = null;
+				// Release only the SID record in the committed cases. A crashed
+				// runtime's interrupted writes never complete in the restarted one.
+				if (adopted) {
+					release.resolve();
+					await resuming;
+				}
+				interruptedIndex = null;
+			}
+			expect(sendPersistedCommand).not.toHaveBeenCalled();
+			expect(startSession).toHaveBeenCalledOnce();
+			const saved = JSON.parse(
+				records.get(originalKey) ?? "null",
+			) as StartupRecord | null;
+			expect(saved).toMatchObject({
+				phase: adopted ? "ready" : "recover",
+				sessionId: adopted ? sid : null,
+				queue,
+			});
+			expect(saved?.recoverySessionId).toBe(adopted ? undefined : sid);
+			expect(records.has(indexKey)).toBe(false);
+			expect(records.get(activeKey(scope)) !== originalId).toBe(rotated);
+
+			// No vault reconciliation or active-pointer swap can explain this lookup.
+			recoveryAuthority = null;
+			vi.resetModules();
+			const restarted = await import("./startup-runtime");
+			const committed = [...records];
+			const reopened = await restarted.startupForSession(auth(), relay, sid);
+			expect([...records]).toEqual(committed);
+			if (adopted) {
+				expect(reopened).not.toBe(original);
+				expect(reopened?.snapshot()).toMatchObject({ sessionId: sid, queue });
+			} else {
+				// The journal's SID hint is not a committed adoption or send authority.
+				expect(reopened).toBeNull();
+			}
+			const active = await restarted.openStartup(auth(), relay);
+			if (rotated) {
+				expect(active).not.toBe(reopened);
+				expect(active.snapshot()).toMatchObject({
+					sessionId: null,
+					queue: [],
+					draft: { text: "", images: [] },
+				});
+			} else {
+				expect(active).toBe(reopened);
+				const retryNew = await restarted.openStartup(auth(), relay, true);
+				expect(retryNew.snapshot()).toMatchObject({
+					sessionId: null,
+					queue: [],
+				});
+				expect(records.get(indexKey)).toBe(originalKey);
+			}
+			const retiredAuth = auth();
+			authorization = { ...retiredAuth, revision: 2 };
+			expect(
+				await restarted.startupForSession(retiredAuth, relay, sid),
+			).toBeNull();
+			authorization = { scope: "foreign-for-same-sid", revision: 3 };
+			expect(await restarted.startupForSession(auth(), relay, sid)).toBeNull();
+
+			if (rotated && adopted) {
+				vi.resetModules();
+				const cold = await import("./startup-runtime");
+				authorization = retiredAuth;
+				const reading = Promise.withResolvers<void>();
+				const unblock = Promise.withResolvers<void>();
+				beforeStoreRead = (key) => {
+					if (key !== originalKey) return;
+					reading.resolve();
+					return unblock.promise;
+				};
+				const lookup = cold.startupForSession(retiredAuth, relay, sid);
+				try {
+					await Promise.race([
+						reading.promise,
+						lookup.then(() => {
+							throw new Error(
+								"lookup returned before reading the journaled record",
+							);
+						}),
+					]);
+					authorization = { ...retiredAuth, revision: 2 };
+				} finally {
+					beforeStoreRead = null;
+					unblock.resolve();
+				}
+				await expect(lookup).resolves.toBeNull();
+			}
+			expect(sendPersistedCommand).not.toHaveBeenCalled();
+		},
+	);
 
 	it("New on an untouched empty draft reuses the same owner instead of leaking ids", async () => {
 		const first = await openStartup(auth(), client);
@@ -484,15 +586,24 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 		"REST to keyed",
 		"keyed to legacy",
 		"legacy to keyed",
+		"legacy generation replaced by legacy",
+		"current legacy",
 		"proof withdrawn",
 		"foreground retired at the replacement fence",
 		"authorization retired",
 		"remote refusal with the same code",
 	] as const)(
-		"R3-2: reconciles only a local pre-fetch veto (%s)",
+		"R4-2: only a saved keyed body can replace a stale pre-fetch proof (%s)",
 		async (scenario) => {
 			const cold = scenario === "REST to keyed";
-			const succeeds = cold || scenario === "keyed generation";
+			const succeeds =
+				cold ||
+				scenario === "keyed generation" ||
+				scenario === "current legacy";
+			const legacy =
+				scenario === "legacy to keyed" ||
+				scenario === "legacy generation replaced by legacy" ||
+				scenario === "current legacy";
 			const remote = scenario === "remote refusal with the same code";
 			const rotate = () => {
 				noteDurableStart(relay, null);
@@ -552,11 +663,7 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 					},
 				}),
 			);
-			if (!cold)
-				noteDurableStart(
-					relay,
-					scenario === "legacy to keyed" ? {} : keyedCapabilities,
-				);
+			if (!cold) noteDurableStart(relay, legacy ? {} : keyedCapabilities);
 			const startup = await openStartup(auth(), relay);
 			retireForeground = () => startup.pause();
 			await startup.configure({ cwd: "/home/fixture" });
@@ -575,6 +682,10 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 						break;
 					case "legacy to keyed":
 						noteDurableStart(relay, keyedCapabilities);
+						break;
+					case "legacy generation replaced by legacy":
+						noteDurableStart(relay, null);
+						noteDurableStart(relay, {});
 						break;
 					case "proof withdrawn":
 						noteDurableStart(relay, null);
@@ -598,8 +709,8 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 				expect(committed).toHaveLength(1);
 				const [saved] = committed;
 				if (!saved) throw new Error("no persisted start body");
-				if (scenario !== "legacy to keyed")
-					expect(saved.createRequestId).toEqual(expect.any(String));
+				if (legacy) expect(saved.createRequestId).toBeUndefined();
+				else expect(saved.createRequestId).toEqual(expect.any(String));
 				expect(requests).toEqual([
 					...(cold
 						? [{ path: "/api/sessions", method: "GET", body: null }]
@@ -609,10 +720,12 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 								{
 									path: "/api/sessions/start",
 									method: "POST",
-									body: {
-										...saved.selection,
-										create_request_id: saved.createRequestId,
-									},
+									body: legacy
+										? saved.selection
+										: {
+												...saved.selection,
+												create_request_id: saved.createRequestId,
+											},
 								},
 							]
 						: []),

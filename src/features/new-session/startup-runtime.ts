@@ -77,11 +77,23 @@ type ProvenanceRecord = StartupRecord & {
 const recoveryDraftSchema = z
 	.object({ text: z.string(), images: z.array(promptImageSchema) })
 	.strict();
+const lateAdoptionKey = (scope: string) =>
+	JSON.stringify([scope, "late-adoptions"]);
+const lateAdoptionSchema = z.array(
+	z.tuple([z.string().regex(LOCAL_ID), z.string().min(1).nullable()]),
+);
 
 const current = (auth: StartupAuthorization) => {
 	const admitted = getStartupAuthorization();
 	return admitted?.scope === auth.scope && admitted.revision === auth.revision;
 };
+async function lateAdoptions(auth: StartupAuthorization) {
+	if (!current(auth)) return [];
+	const raw = await startupDeviceStore.get(lateAdoptionKey(auth.scope));
+	return raw === null || !current(auth)
+		? []
+		: lateAdoptionSchema.parse(JSON.parse(raw));
+}
 function checkpointEditor(
 	key: string,
 	draft: StartupDraft,
@@ -376,14 +388,15 @@ function dependencies(
 				if (
 					!(failure instanceof LocalStartVeto) ||
 					failure.veto !== "stale-proof" ||
+					!keyed ||
 					!mayHandoff()
 				)
 					throw failure;
 				const live = liveDurableStartLicence(client);
-				if (live?.keyed !== keyed) throw failure;
-				// This is still the same attempt and saved body: no fetch ran.
-				// Re-fence against the accepted frame; further churn holds instead
-				// of spinning on credentials, polling REST, or changing the key.
+				if (live?.keyed !== true) throw failure;
+				// Only an immutable keyed body can move to a fresh receipt authority.
+				// A current legacy proof can license a first attempt, not a handoff.
+				// Further churn holds without polling REST or changing the key.
 				return dispatch(live, mayHandoff);
 			}
 		},
@@ -412,17 +425,21 @@ export async function openStartup(
 	client: RelayEndpoints,
 	fresh = false,
 ): Promise<StartupCoordinator> {
+	if (!current(auth)) throw new Error("authorization changed");
 	const previous = opening.get(auth.scope);
 	if (previous && !fresh) {
 		const owner = await previous;
 		const key = recoveryEditors.get(auth.scope);
 		if (key) await restoreOptionalDraft(owner, key, auth);
+		if (!current(auth)) throw new Error("authorization changed");
 		return owner;
 	}
 	const operation = (async () => {
 		if (previous) await previous;
+		if (!current(auth)) throw new Error("authorization changed");
 		const pointerKey = JSON.stringify([auth.scope, "active"]);
 		let localId = await startupDeviceStore.get(pointerKey);
+		if (!current(auth)) throw new Error("authorization changed");
 		if (localId !== null && !LOCAL_ID.test(localId))
 			throw new Error("invalid provisional identity");
 		if (localId === null) localId = randomUUID();
@@ -453,35 +470,35 @@ export async function openStartup(
 			previousSnapshot.phase === "starting" ||
 			previousSnapshot.phase === "recover";
 		if (fresh && holdsPrivateWork) {
-			if (previousSnapshot.sessionId !== null)
+			if (!current(auth)) throw new Error("authorization changed");
+			coordinator.pause();
+			if (previousSnapshot.sessionId !== null) {
 				// Retain the old conversation's unfinished editor for its exact SID.
 				await startupDeviceStore.set(
 					JSON.stringify([auth.scope, "session", previousSnapshot.sessionId]),
 					key,
 				);
-			else {
-				/* An in-flight create or witnessed Resume can save its session id into
-				 * the OLD record after the pointer has moved: the coordinator keeps
-				 * that late write (it only forbids navigation and dispatch in a replaced
-				 * scope). Without a mapping that conversation exists but cannot be found
-				 * after a restart, so map it the moment it lands. */
-				const rotated = coordinator;
-				const rotatedKey = key;
-				const stop = rotated.subscribe(() => {
-					if (!current(auth)) {
-						stop();
-						return;
-					}
-					const sid = rotated.snapshot().sessionId;
-					if (sid === null) return;
-					stop();
-					void startupDeviceStore.set(
-						JSON.stringify([auth.scope, "session", sid]),
-						rotatedKey,
+			} else if (
+				previousSnapshot.phase === "starting" ||
+				previousSnapshot.recovering
+			) {
+				// Before New can move the pointer, keep a durable route to the one
+				// record an already-admitted create/Resume can still adopt into.
+				// If this write fails, the old pointer stays put. If adoption commits
+				// on either side of the pointer move, its own record proves the SID;
+				// no publication callback or second write after adoption is needed.
+				const journal = await lateAdoptions(auth);
+				if (!current(auth)) throw new Error("authorization changed");
+				if (!journal.some(([id]) => id === localId))
+					await startupDeviceStore.set(
+						lateAdoptionKey(auth.scope),
+						JSON.stringify([
+							...journal,
+							[localId, previousSnapshot.recoverySessionId ?? null],
+						]),
 					);
-				});
 			}
-			coordinator.pause();
+			if (!current(auth)) throw new Error("authorization changed");
 			localId = randomUUID();
 			key = JSON.stringify([auth.scope, localId]);
 			recoveryEditors.set(auth.scope, key);
@@ -500,6 +517,7 @@ export async function openStartup(
 			throw new Error("authorization changed");
 		}
 		await startupDeviceStore.set(pointerKey, localId);
+		if (!current(auth)) throw new Error("authorization changed");
 		coordinator.bind(dependencies(key, auth, client));
 		return coordinator;
 	})();
@@ -517,9 +535,12 @@ export async function startupForSession(
 	client: RelayEndpoints,
 	sessionId: string,
 ): Promise<StartupCoordinator | null> {
+	if (!current(auth)) return null;
 	// A legacy ordinary editor (including its durable empty discard) is already
 	// authoritative for this generation; do not replace it with a vault import.
-	if (await hasOrdinarySessionDraft(sessionId, auth.scope)) {
+	const ordinary = await hasOrdinarySessionDraft(sessionId, auth.scope);
+	if (!current(auth)) return null;
+	if (ordinary) {
 		await reconcileOrdinarySessionDraft(sessionId, auth.scope).catch(
 			() => undefined,
 		);
@@ -532,18 +553,43 @@ export async function startupForSession(
 		) {
 			owner.bind(dependencies(key, auth, client));
 			await restoreOptionalDraft(owner, key, auth);
-			return owner;
+			return current(auth) ? owner : null;
 		}
 	}
-	const mapped = await startupDeviceStore.get(
+	// Only rotations with a possibly in-flight adoption enter this journal. A
+	// Resume SID is a read filter, not authority; a missing/incomplete record
+	// cannot route anything. Prefer an adopted outbox over an older vault import
+	// of the same SID, which may have opened while the adoption was committing.
+	let mapped: string | null = null;
+	for (const [id, hint] of (await lateAdoptions(auth)).reverse()) {
+		if (!current(auth)) return null;
+		if (hint !== null && hint !== sessionId) continue;
+		const key = JSON.stringify([auth.scope, id]);
+		const raw = await startupDeviceStore.get(key);
+		if (!current(auth)) return null;
+		if (raw === null) continue;
+		const saved = JSON.parse(raw) as {
+			scope?: unknown;
+			sessionId?: unknown;
+		} | null;
+		if (saved?.scope === key && saved.sessionId === sessionId) {
+			mapped = key;
+			break;
+		}
+	}
+	if (!current(auth)) return null;
+	mapped ??= await startupDeviceStore.get(
 		JSON.stringify([auth.scope, "session", sessionId]),
 	);
+	if (!current(auth)) return null;
 	if (mapped !== null) {
 		const identity: unknown = JSON.parse(mapped);
 		if (
 			!Array.isArray(identity) ||
+			identity.length !== 2 ||
 			identity[0] !== auth.scope ||
-			typeof identity[1] !== "string"
+			typeof identity[1] !== "string" ||
+			!LOCAL_ID.test(identity[1])
 		)
 			throw new Error("foreign provisional identity");
 		const owner = new StartupCoordinator(
@@ -557,7 +603,7 @@ export async function startupForSession(
 		}
 		coordinators.set(mapped, owner);
 		await restoreOptionalDraft(owner, mapped, auth);
-		return owner;
+		return current(auth) ? owner : null;
 	}
 	const recovered = await recoveredEditor(sessionId, auth);
 	if (recovered !== null && current(auth)) {
@@ -613,7 +659,9 @@ export async function startupForSession(
 			return owner;
 		});
 	}
+	if (!current(auth)) return null;
 	const active = await openStartup(auth, client);
+	if (!current(auth)) return null;
 	if (active.snapshot().sessionId === sessionId) return active;
 	active.pause();
 	return null;
