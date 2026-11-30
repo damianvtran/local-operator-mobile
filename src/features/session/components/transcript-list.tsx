@@ -114,11 +114,12 @@ import {
 } from "@/features/session/transcript-presence";
 import {
 	condensePlan,
-	foldPlan,
+	type FoldView,
 	groupPlan,
 	type LatchedTurn,
 	parseExpandHook,
 	type QuietGroup,
+	syncSegmentStartAnchors,
 	type TranscriptItem,
 } from "@/features/session/turn-condensing";
 import { useUnderflowFill } from "@/features/session/use-underflow-fill";
@@ -308,6 +309,10 @@ export type TranscriptListProps = {
  *  leaves the viewport within a few points of the end; demanding exact equality
  *  would silently stop following on almost every device. */
 const TAIL_BAND_PT = 48;
+
+/** Shared empty fold array for `groupContainment` (single-tier condensing emits
+ *  no nested `FoldBar`s inside expanded tool groups). */
+const NO_FOLDS: readonly FoldView[] = [];
 
 /** No turns open — a shared empty so a session-switch reset bails out of a
  *  render instead of committing an equal-but-new set. */
@@ -710,9 +715,10 @@ export const TranscriptList = ({
 	}, [readerExpanded, hookExpanded]);
 	const live =
 		turnLive ?? (streamingRowId !== null || onCancelTurn !== undefined);
-	/* `live` only ever ADDS a condensation (the idle newest turn): once a turn
-	 * has condensed it is in the latch, so the next prompt making it non-newest
-	 * — or the session going live again — cannot un-condense it. */
+	/* Single-tier condensing: condenses from tool #1 across both active and
+	 * settled turns without a nested `FoldBar` tier. Once a bar settles and is
+	 * structurally closed it latches so transport-cap regressions and sliding
+	 * windows cannot un-condense or rewrite it. */
 	const plan = useMemo(
 		() =>
 			condensePlan({
@@ -720,19 +726,17 @@ export const TranscriptList = ({
 				expanded,
 				latch: latchRef.current.latch,
 				live,
+				sessionId,
 			}),
-		[stableEntries, expanded, live],
+		[stableEntries, expanded, live, sessionId],
 	);
 	/* Idempotent for a given `entries` (the latch only grows), so a
 	 * double-invoked render computes the same plan. */
 	latchRef.current.latch = plan.latch;
 	/*
 	 * The group fold, over the planned items (design §5): consecutive
-	 * `peer_message` receipts become one bar wherever they are visible —
-	 * including the ACTIVE turn, which turn condensing may never fold. Its own
-	 * latch freezes a closed group's facts the same way (`turn-condensing.ts`'s
-	 * `groupPlan`), and its keys share the reader's expansion set: the two key
-	 * spaces cannot collide ("a user row id" vs "qg:<first row id>").
+	 * `peer_message`/wake/hub/bridge receipts and certified `peer_cycle` runs
+	 * become one `QuietGroupBar` wherever `condensePlan` yielded them.
 	 */
 	const groupLatchRef = useRef<{
 		session: string;
@@ -759,40 +763,38 @@ export const TranscriptList = ({
 	);
 	/* Idempotent like the turn plan: the latch only grows. */
 	groupLatchRef.current.latch = grouped.latch;
-	/*
-	 * Tier A, over what the turn and group passes left visible: runs of >= 3
-	 * tool calls (or a trailing stretch of >= 2 receipts) in the ACTIVE turn and
-	 * inside an opened completed turn fold behind one `FoldBar`. Its latch is a
-	 * set of canonical row ids already painted inside a fold while the turn is
-	 * live, so a receipt landing mid-run cannot dissolve a fold the reader saw.
-	 */
-	const foldLatchRef = useRef<{ session: string; ids: ReadonlySet<string> }>({
-		session: sessionId,
-		ids: new Set(),
-	});
-	if (foldLatchRef.current.session !== sessionId) {
-		foldLatchRef.current = { session: sessionId, ids: new Set() };
+	/* Monotonic start-instant anchors for active tool-group bars (`>= 10s` live
+	 * elapsed timer): anchored once per active segment key so consecutive tools
+	 * in the same group never reset the clock, and reused via `reuseMap` so an
+	 * unchanged anchor set keeps `renderItem`'s identity stable across frames. */
+	const segmentAnchorsRef = useRef<{
+		session: string;
+		anchors: ReadonlyMap<string, number>;
+	}>({ session: sessionId, anchors: new Map() });
+	if (segmentAnchorsRef.current.session !== sessionId) {
+		segmentAnchorsRef.current = { session: sessionId, anchors: new Map() };
 	}
-	const folded = useMemo(
-		() =>
-			foldPlan({
-				items: grouped.items,
-				expanded,
-				live,
-				latchedFoldIds: foldLatchRef.current.ids,
-			}),
-		[grouped, expanded, live],
-	);
-	foldLatchRef.current.ids = folded.latchedFoldIds;
+	const segmentAnchors = useMemo(() => {
+		const next = reuseMap(
+			segmentAnchorsRef.current.anchors,
+			syncSegmentStartAnchors(
+				segmentAnchorsRef.current.anchors,
+				grouped.items,
+				Date.now(),
+			),
+		);
+		segmentAnchorsRef.current = { session: sessionId, anchors: next };
+		return next;
+	}, [grouped.items, sessionId]);
 	/* The plan's bottom row, read by the content-size handler to tell a new
 	 * message (id changed) from an older page or a settle (id unchanged). It is
 	 * the PLAN's last item rather than the mounted one, so a reader several
 	 * screens up — where the bottom is virtualised away — still gets the chip
 	 * for a message that arrived below them. */
 	lastItemId.current =
-		folded.items.length === 0
+		grouped.items.length === 0
 			? null
-			: (folded.items[folded.items.length - 1]?.id ?? null);
+			: (grouped.items[grouped.items.length - 1]?.id ?? null);
 	/* The vertical rhythm, one tier per rendered item (`trace-rail.ts`): 16 pt
 	 * before a new exchange, 8 pt at a register change (bubble ↔ trace ↔ prose),
 	 * nothing between trace lines that already carry the touch floor. Applied as
@@ -807,24 +809,24 @@ export const TranscriptList = ({
 	const spacingTiers = useMemo(() => {
 		const next = reuseMap(
 			spacingTiersRef.current,
-			spacingTiersOf(folded.items),
+			spacingTiersOf(grouped.items),
 		);
 		spacingTiersRef.current = next;
 		return next;
-	}, [folded.items]);
-	/* Which rows sit inside an opened turn bar or fold, and how deep
-	 * (`group-containment.ts`). Same lifetime as the tiers above: a function of
-	 * the plan, never of scroll, so it costs nothing per frame and a closed
-	 * bar leaves every row's wrapper byte-identical to before. */
+	}, [grouped.items]);
+	/* Which rows sit inside an opened tool-group bar (`group-containment.ts`).
+	 * Same lifetime as the tiers above: a function of the plan, never of scroll,
+	 * so it costs nothing per frame and a closed bar leaves every row's wrapper
+	 * byte-identical to before. */
 	const containmentRef = useRef<ReadonlyMap<string, number> | null>(null);
 	const containment = useMemo(() => {
 		const next = reuseMap(
 			containmentRef.current,
-			groupContainment(folded.items, plan.turns, folded.folds),
+			groupContainment(grouped.items, plan.turns, NO_FOLDS, plan.bars),
 		);
 		containmentRef.current = next;
 		return next;
-	}, [folded.items, folded.folds, plan.turns]);
+	}, [grouped.items, plan.turns, plan.bars]);
 	/* The list's data: unchanged rows keep their item object (`reuseItems`). */
 	const listItemsRef = useRef<{
 		session: string;
@@ -834,11 +836,11 @@ export const TranscriptList = ({
 		const held = listItemsRef.current;
 		const items = reuseItems(
 			held?.session === sessionId ? held.items : null,
-			folded.items,
+			grouped.items,
 		);
 		listItemsRef.current = { session: sessionId, items };
 		return items;
-	}, [folded.items, sessionId]);
+	}, [grouped.items, sessionId]);
 	const toggleExpansion = useCallback((key: string, open: boolean) => {
 		setReaderExpanded((current) => {
 			const next = new Set(current);
@@ -894,9 +896,9 @@ export const TranscriptList = ({
 
 	const policy = useMemo(
 		// The window's unit is what the FlatList MOUNTS, so it counts the plan's
-		// items: a condensed turn mounts its bar, not the work behind it.
-		() => windowPolicy(viewportPt > 0 ? viewportPt : 844, folded.items.length),
-		[viewportPt, folded.items.length],
+		// items: a condensed tool group mounts its bar, not the work behind it.
+		() => windowPolicy(viewportPt > 0 ? viewportPt : 844, grouped.items.length),
+		[viewportPt, grouped.items.length],
 	);
 
 	/* ---------------------------------------------------- the anchor geometry --
@@ -993,8 +995,8 @@ export const TranscriptList = ({
 	anchorIdRef.current = anchorId;
 	/* The plan's items, not the raw entries: the anchor's position is computed
 	 * over what is RENDERED (see `recompute`), and this is that list. */
-	const itemsRef = useRef<readonly TranscriptItem[]>(folded.items);
-	itemsRef.current = folded.items;
+	const itemsRef = useRef<readonly TranscriptItem[]>(grouped.items);
+	itemsRef.current = grouped.items;
 	/* Which row the reader is looking at, captured before an older page is
 	 * requested. Only rows that INTERSECT the viewport count: right after a jump
 	 * to the top (a focus or click scrolling the Load earlier control into view)
@@ -1258,12 +1260,12 @@ export const TranscriptList = ({
 	const revealNonceRef = useRef(0);
 	const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	/* What a reveal reads: the rendered items, and every fold's hidden rows —
-	 * turn bars and group bars alike (`find.ts`'s `RevealSubject`). */
+	 * single-tier tool-group bars and quiet-group bars alike (`find.ts`'s `RevealSubject`). */
 	const revealSubject: RevealSubject = {
-		items: folded.items,
+		items: grouped.items,
 		turns: plan.turns,
+		bars: plan.bars,
 		groups: grouped.groups,
-		folds: folded.folds,
 	};
 	const planRef = useRef<RevealSubject>(revealSubject);
 	planRef.current = revealSubject;
@@ -1402,10 +1404,10 @@ export const TranscriptList = ({
 	 * frame can move the plan under a pending request — both are EVENTS that
 	 * must re-ask the walk, while the body reads the plan through the ref. The
 	 * same shape, and the same exemption, as the recompute effect below. */
-	// biome-ignore lint/correctness/useExhaustiveDependencies: folded is the re-plan event; the body reads the plan through planRef
+	// biome-ignore lint/correctness/useExhaustiveDependencies: grouped is the re-plan event; the body reads the plan through planRef
 	useEffect(() => {
 		resolveRevealWalk();
-	}, [folded, resolveRevealWalk]);
+	}, [grouped, resolveRevealWalk]);
 
 	/* Anchors and frames change outside scroll events too (a new frame appends
 	 * rows; the attention moves to a new anchor). The rule reads the body —
@@ -1723,11 +1725,11 @@ export const TranscriptList = ({
 		[driveFades, recompute, pinTail],
 	);
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `folded.items.length` is the trigger (a commit that brought rows); the body reads refs by design.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `grouped.items.length` is the trigger (a commit that brought rows); the body reads refs by design.
 	useLayoutEffect(() => {
 		if (openElsewhere) return;
 		pinTail();
-	}, [openElsewhere, pinTail, folded.items.length]);
+	}, [openElsewhere, pinTail, grouped.items.length]);
 
 	/* THE INITIAL JUMP IS SPENT ONCE, AND ONLY ONCE (QA round 3, Q-RF1).
 	 *
@@ -1779,7 +1781,7 @@ export const TranscriptList = ({
 		index: number;
 	} | null>(null);
 	const liveInitialIndex = tailStartIndex(
-		folded.items.length,
+		grouped.items.length,
 		policy.initialNumToRender,
 	);
 	const frozenInitial = frozenInitialIndexRef.current;
@@ -1797,12 +1799,12 @@ export const TranscriptList = ({
 	passedInitialIndexRef.current = {
 		session: sessionId,
 		index: initialIndex,
-		items: folded.items.length,
+		items: grouped.items.length,
 	};
 
 	const underflowMeasured = useUnderflowFill({
 		sessionId,
-		items: folded.items,
+		items: grouped.items,
 		olderReady: olderFillReady,
 		hasError: historyError !== null,
 		loadOlder,
@@ -1957,7 +1959,7 @@ export const TranscriptList = ({
 	 * commit and always records, so the mark is current the moment the reader
 	 * leaves; only a change against a KNOWN session's mark can announce. */
 	useEffect(() => {
-		const last = folded.items[folded.items.length - 1];
+		const last = grouped.items[grouped.items.length - 1];
 		const next: TailContent =
 			last === undefined
 				? NO_TAIL_CONTENT
@@ -1985,13 +1987,13 @@ export const TranscriptList = ({
 	 * that row. It carries the same Reload action as the newest-edge notice. */
 	const gapItemId = useMemo(() => {
 		if (!historyGap || !historyGapBefore) return null;
-		// planRef carries THIS render's plan (assigned above); folded is its trigger.
+		// planRef carries THIS render's plan (assigned above); grouped is its trigger.
 		const target = revealTarget(planRef.current, expanded, historyGapBefore);
 		if (target === null) return null;
 		const item =
 			target.kind === "item"
-				? folded.items[target.index]
-				: folded.items.find((candidate) =>
+				? grouped.items[target.index]
+				: grouped.items.find((candidate) =>
 						target.kind === "turn"
 							? candidate.kind === "bar" && candidate.turnKey === target.turnKey
 							: target.kind === "group"
@@ -2001,7 +2003,7 @@ export const TranscriptList = ({
 									candidate.foldKey === target.foldKey,
 					);
 		return item?.id ?? null;
-	}, [historyGap, historyGapBefore, folded, expanded]);
+	}, [historyGap, historyGapBefore, grouped, expanded]);
 	const gapMarker = useMemo(
 		() =>
 			gapItemId === null ? null : (
@@ -2068,9 +2070,14 @@ export const TranscriptList = ({
 					{item.id === gapItemId ? gapMarker : null}
 					{guides}
 					<TurnBar
+						barId={item.id}
 						turnKey={item.turnKey}
 						facts={item.facts}
 						headline={item.headline}
+						segmentActive={item.segmentActive}
+						turnActive={item.turnActive}
+						activeStartedAtMs={segmentAnchors.get(item.turnKey)}
+						loadImage={loadImage}
 						open={item.expanded}
 						onToggle={(open) => toggleExpansion(item.turnKey, open)}
 					/>
@@ -2219,6 +2226,7 @@ export const TranscriptList = ({
 			gapMarker,
 			spacingTiers,
 			containment,
+			segmentAnchors,
 			markChartResize,
 		],
 	);

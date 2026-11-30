@@ -5,7 +5,6 @@ import { LIVE_INLINE_UI } from "@/features/session/live-inline-ui";
 import {
 	barPhrases,
 	condensePlan,
-	foldPlan,
 	type TranscriptItem,
 } from "@/features/session/turn-condensing";
 
@@ -195,48 +194,42 @@ describe("a tool turn condenses its work and keeps its handovers", () => {
 		prose("a9", "All fixed."),
 	];
 
-	it("hides the work, keeps the mid-turn answer and the narration, and states the same counts", () => {
-		const turn = first(settled(toolTurn));
+	it("hides each chronological tool stretch behind its own bar, keeping mid-turn answer and narration visible", () => {
+		const plan = settled(toolTurn);
+		const turn = first(plan);
 		expect(turn.condensed).toBe(true);
 		expect(turn.hiddenIds).toEqual(["t1", "t2", "t3", "t4"]);
-		expect(turn.bar).toEqual({ steps: 4, durationS: 8 });
+		expect(turn.bar).toEqual({
+			steps: 3,
+			durationS: 6,
+			singleFamily: "commands",
+		});
 		expect(barPhrases(turn.bar ?? { steps: 0, durationS: 0 })).toEqual([
-			"Took 8s",
-			"4 actions",
+			"Worked for 6s",
 		]);
-		expect(entryIds(settled(toolTurn).items)).toEqual([
-			"u1",
-			"mid",
-			"n1",
-			"a9",
-			"next",
+		expect(plan.bars.map((b) => [b.barId, [...b.hiddenIds]])).toEqual([
+			["turn-bar-u1", ["t1", "t2", "t3"]],
+			["fold-bar-fold:t4", ["t4"]],
 		]);
+		expect(entryIds(plan.items)).toEqual(["u1", "mid", "n1", "a9", "next"]);
 	});
 
-	it("the Tier A fold keeps exactly the tool run and never takes prose", () => {
+	it("expanding a single-tier bar shows its tool rows flat directly without nested FoldBars", () => {
 		const open = condensePlan({
 			entries: [...toolTurn, user("next")],
 			expanded: new Set(["u1"]),
 			latch: new Map(),
 			live: false,
 		});
-		const folded = foldPlan({
-			items: open.items,
-			expanded: new Set(),
-			live: false,
-		});
-		const folds = folded.items.filter((item) => item.kind === "fold");
-		expect(folds.length).toBeGreaterThan(0);
-		// Captured on origin/main before the fix: identical output is the contract.
-		expect(folds.map((item) => [...item.fold.rowIds])).toEqual([
-			["t1", "t2", "t3"],
-		]);
-		expect(folded.items.map((item) => item.id)).toEqual([
+		expect(open.items.some((item) => item.kind === "fold")).toBe(false);
+		expect(open.items.map((item) => item.id)).toEqual([
 			"u1",
 			"turn-bar-u1",
-			"fold-bar-fold:t1",
+			"t1",
+			"t2",
+			"t3",
 			"mid",
-			"t4",
+			"fold-bar-fold:t4",
 			"n1",
 			"a9",
 			"next",
@@ -298,7 +291,12 @@ describe("assistant prose stays outside the bar whatever the row declares", () =
 		expect(turn.condensed).toBe(true);
 		expect(turn.hiddenIds).toEqual(["t1", "t2", "t3", "t4"]);
 		expect(turn.hiddenIds).not.toContain("a1");
-		expect(turn.bar).toEqual({ steps: 4, durationS: 8 });
+		expect(turn.bar).toEqual({
+			steps: 2,
+			durationS: 4,
+			singleFamily: "commands",
+		});
+		expect(plan.bars.map((b) => b.facts.steps)).toEqual([2, 2]);
 		expect(entryIds(plan.items)).toEqual(["u1", "a1", "a2", "next"]);
 	});
 
@@ -333,7 +331,11 @@ describe("assistant prose stays outside the bar whatever the row declares", () =
 		const turn = first(settled(entries));
 		expect(turn.condensed).toBe(true);
 		expect(turn.hiddenIds).toEqual(["t1", "e1", "t2", "t3"]);
-		expect(turn.bar).toEqual({ steps: 3, durationS: 6 });
+		expect(turn.bar).toEqual({
+			steps: 3,
+			durationS: 6,
+			singleFamily: "commands",
+		});
 	});
 
 	it("keeps a validated widget row that also declares calls_tools", () => {

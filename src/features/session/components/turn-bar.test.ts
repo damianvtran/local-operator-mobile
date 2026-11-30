@@ -1,70 +1,74 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+/* `TurnBar`'s inline trailing chevron comes from `lucide-react-native` and its
+ * collapsed read-image strip uses `TranscriptImage` (`expo-image`); stub both
+ * native modules for SSR markup checks in Node. */
+vi.mock("lucide-react-native", () => ({
+	ChevronRight: () => null,
+}));
+vi.mock("@/features/session/components/transcript-image", () => ({
+	TranscriptImage: () => null,
+}));
+vi.mock("@/ui/appearance", () => ({
+	useReducedMotion: () => false,
+	useTokenColor: () => "#8e949e",
+	useTheme: () => ({
+		isDark: true,
+		active: { colors: { ink: "#e8eaed", "ink-dim": "#8e949e" } },
+	}),
+}));
 
 /**
- * Pins the turn bar's U-41/U-42 geometry at the SOURCE, because the audit ledger that
- * used to cover it is gone: `px-2.5` (10 pt) and `gap-1.5` (6 pt) are off the spacing
- * scale, and a ✓ in its own flex column plus a row-centred caret is what put the first
- * line 27.8 pt inside the row at 150 % text. Units run in Node and cannot render, so
- * this is a regression tripwire; the rendered proof is in the PR's artifact index.
+ * Pins the unified single-tier tool-group bar's geometry and glyph-free
+ * contract at the SOURCE (U-42 on-scale spacing, full-row touch/hover target,
+ * zero leading status glyphs or failure tallies on collapsed headers, inline
+ * trailing chevron, and proportional tabular-nums timer).
  */
 const source = readFileSync(new URL("./turn-bar.tsx", import.meta.url), "utf8");
-
-describe("turn-bar.tsx geometry", () => {
-	it("uses on-scale spacing only", () => {
-		expect(source).not.toMatch(/\b(?:px|py|gap)-\d+\.5\b/);
-	});
-
-	it("keeps the caret keyed to the first line and the ✓ inline", () => {
-		expect(source).toContain("items-start");
-		expect(source).not.toContain("items-center");
-		// The ✓ (or ✗ when a hidden call failed) now stands in the shared
-		// 16 pt glyph box (`trace-rail.ts`), so the bar's words sit on the
-		// 40 pt text rail with every other trace row.
-		expect(source).toContain('{failed ? "✗" : "✓"}');
-		expect(source).toContain("TRACE_GLYPH_BOX_CLASS");
-	});
-
-	it("keeps each detail's unit unbreakable", () => {
-		expect(source).toContain("u00A0");
-	});
-});
-
-describe("turn-bar.tsx copy face (PR 223 round 1, U1-3 / Q1-3)", () => {
-	it("paints the translated details proportional, digits tabular — never mono", () => {
-		// `font-mono` drew Urdu's cursive details as disconnected letters.
-		expect(source).toContain('"text-meta text-ink-dim tabular-nums"');
-		expect(source).not.toContain(
-			'<Text className="font-mono text-mono-sm text-ink-dim tabular-nums">',
-		);
-	});
-});
-
 const foldSource = readFileSync(
 	new URL("./fold-bar.tsx", import.meta.url),
 	"utf8",
 );
-describe("fold-bar.tsx live glyph (PR 223 round 1, Q1-1 / U1-4)", () => {
-	it("keeps `⟳` while running, open or closed, even after an earlier failure", () => {
-		expect(foldSource).toContain(
-			'const glyph = fold.running ? "⟳" : failed ? "✗" : "✓";',
-		);
-		// Live (the indicator) only while closed over an EXECUTING call; the
-		// drawn states are `live-glyph.test.tsx`'s.
-		expect(foldSource).toContain(
-			"const live = !open && fold.actions.some((action) => action.executing);",
-		);
-		expect(foldSource).toContain("live={live}");
-		// The failure count still paints on the trailing edge.
-		expect(foldSource).toContain("{fold.failedCount}");
+
+describe("turn-bar.tsx geometry and glyph-free contract", () => {
+	it("uses on-scale spacing only (U-42)", () => {
+		const code = source
+			.replace(/\/\*[\s\S]*?\*\//g, "")
+			.replace(/\/\/.*$/gm, "");
+		expect(code).not.toMatch(/\b(?:px|py|gap)-\d+\.5\b/);
+	});
+
+	it("renders full-row touch/hover target with inline trailing ChevronRight and no status glyphs or failure tallies", () => {
+		const code = source
+			.replace(/\/\*[\s\S]*?\*\//g, "")
+			.replace(/\/\/.*$/gm, "");
+		expect(code).toContain("w-full");
+		expect(code).toContain("minHeight: TOUCH_FLOOR");
+		expect(code).toContain("bg-row-hover");
+		expect(code).toContain("ChevronRight");
+		expect(code).toContain("IntentShimmer");
+		expect(code).not.toContain("✓");
+		expect(code).not.toContain("✗");
+		expect(code).not.toContain("failedCount");
+	});
+
+	it("paints the >=10s live timer proportional with tabular digits — never mono", () => {
+		expect(source).toContain("text-meta text-ink-dim tabular-nums");
+		expect(source).not.toContain("font-mono");
+	});
+
+	it("delegates FoldBar to the unified TurnBar surface", () => {
+		expect(foldSource).toContain("<TurnBar");
+		expect(foldSource).not.toContain("LiveGlyph");
+		expect(foldSource).not.toContain("failedCount}");
 	});
 });
 
 /**
- * Q2-1 (PR 223 round 2): `9s لگے · 8 اعمال` begins with the Latin unit, so RN-web's
- * default `dir="auto"` laid the bar's words out LTR inside the Urdu page and they
- * left the 40 pt start rail. The composed `Text` must state the page's base.
- * Rendered through real react-native-web markup, as `section-header.test.ts`.
+ * Q2-1 (PR 223 round 2): composed duration copy can begin with a Latin digit/unit,
+ * so RN-web's default `dir="auto"` laid the bar's words out LTR inside an Urdu page.
+ * The composed `Text` inside `IntentShimmer` must state the page's base direction.
  */
 describe("TurnBar: composed summary states the page direction (Q2-1)", async () => {
 	const { createElement: h } = await import("react");

@@ -35,9 +35,14 @@ const seam = vi.hoisted(() => ({
 vi.mock("@/ui/appearance", () => ({
 	useReducedMotion: () => seam.reduceMotion,
 	useTokenColor: (role: string) => `token:${role}`,
+	useTheme: () => ({
+		isDark: true,
+		active: { colors: { ink: "#e8eaed", "ink-dim": "#8e949e" } },
+	}),
 }));
 
 vi.mock("lucide-react-native", () => ({
+	ChevronRight: () => createElement("span"),
 	Hourglass: () => createElement("span"),
 	MessageSquareOff: () => createElement("span"),
 	MessagesSquare: () => createElement("span"),
@@ -48,6 +53,9 @@ vi.mock("lucide-react-native", () => ({
  * test here opens; the glyph column is the whole subject. */
 vi.mock("@/features/session/components/markdown", () => ({
 	Markdown: () => null,
+}));
+vi.mock("@/features/session/components/transcript-image", () => ({
+	TranscriptImage: () => null,
 }));
 
 vi.mock("@/ui/text-scale-provider", () => ({
@@ -234,10 +242,12 @@ describe("ToolRow carries the indicator only while running", () => {
 	});
 });
 
-describe("FoldBar carries the indicator while it holds a running call", () => {
+describe("FoldBar uses IntentShimmer (never leading LiveGlyph) when running", () => {
 	const fold = (states: TranscriptEntry["tool_state"][]): FoldRun => {
 		const run = buildFoldRun(
-			states.map((state, i) => tool({ id: `f${i}`, tool_state: state })),
+			states.map((state, i) =>
+				tool({ id: `f${i}`, tool_state: state, intent: "Checking files" }),
+			),
 			{},
 		);
 		if (run === null) throw new Error("fixture did not fold");
@@ -253,31 +263,27 @@ describe("FoldBar carries the indicator while it holds a running call", () => {
 			}),
 		);
 
-	it("closed over a running call → pulse", () => {
-		expect(hasPulse(bar(fold(["done", "done", "running"])))).toBe(true);
-	});
-
-	it("closed over a running call under Reduce Motion → static tick", () => {
-		seam.reduceMotion = true;
+	it("running call -> renders high-contrast shimmer wave with no leading status glyph", () => {
 		const markup = bar(fold(["done", "done", "running"]));
-		expect(hasTick(markup)).toBe(true);
-		expect(hasPulse(markup)).toBe(false);
-	});
-
-	it("open → the row below carries it, the bar stays still", () => {
-		const markup = bar(fold(["done", "done", "running"]), true);
+		expect(markup).toContain("lo-intent-shimmer-wave");
+		expect(markup).toContain('data-run="true"');
 		expect(hasPulse(markup)).toBe(false);
 		expect(hasTick(markup)).toBe(false);
 	});
 
-	it("only composing/queued → dim and still, like ToolRow", () => {
-		const markup = bar(fold(["done", "done", "composing"]));
+	it("running call under Reduce Motion -> static legible text with no shimmer wave", () => {
+		seam.reduceMotion = true;
+		const markup = bar(fold(["done", "done", "running"]));
+		expect(markup).not.toContain("lo-intent-shimmer-wave");
+		expect(markup).toContain("Checking files");
 		expect(hasPulse(markup)).toBe(false);
-		expect(markup).not.toContain("text-accent");
 	});
 
-	it("settled → still", () => {
-		expect(hasPulse(bar(fold(["done", "done", "done"])))).toBe(false);
+	it("settled -> static past-tense summary with zero shimmer wave", () => {
+		const markup = bar(fold(["done", "done", "done"]));
+		expect(markup).not.toContain("lo-intent-shimmer-wave");
+		expect(markup).toContain("Worked for 9s");
+		expect(hasPulse(markup)).toBe(false);
 	});
 });
 

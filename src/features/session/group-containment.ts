@@ -33,19 +33,23 @@
  *     span and stays on the page rail, as it does when the turn is closed.
  */
 
+import { canonicalRowKey } from "@/features/session/projection";
 import type {
+	BarView,
 	FoldView,
 	TranscriptItem,
 	TurnView,
 } from "@/features/session/turn-condensing";
 
-/** The row ids an item stands for, for turn-membership tests: an entry is
- *  itself; a fold or quiet-group bar is every row it covers. A turn bar is
- *  never inside another turn. */
+/** The row ids an item stands for, for containment tests: an entry carries
+ *  both its wire id and canonical key (surviving live→durable handoffs); a fold
+ *  or quiet-group bar carries every row it covers. */
 function coveredIds(item: TranscriptItem): readonly string[] {
 	switch (item.kind) {
-		case "entry":
-			return [item.id];
+		case "entry": {
+			const canonical = canonicalRowKey(item.entry);
+			return canonical === item.id ? [item.id] : [item.id, canonical];
+		}
 		case "fold":
 			return item.fold.rowIds;
 		case "group":
@@ -62,14 +66,15 @@ interface Span {
 }
 
 /**
- * Map each item inside an opened turn or fold to how many opened groups
- * enclose it (1 = directly under a bar). Items not in the map are not inside
- * any opened group.
+ * Map each item inside an opened tool-group bar or fold to how many opened
+ * groups enclose it (1 = directly under a bar). Items not in the map are not
+ * inside any opened group.
  */
 export function groupContainment(
 	items: readonly TranscriptItem[],
 	turns: readonly TurnView[],
 	folds: readonly FoldView[],
+	bars?: readonly BarView[],
 ): ReadonlyMap<string, number> {
 	const spans: Span[] = [];
 	const indexOf = new Map<string, number>();
@@ -77,20 +82,28 @@ export function groupContainment(
 		if (!indexOf.has(item.id)) indexOf.set(item.id, at);
 	});
 
-	const hiddenByTurn = new Map<string, ReadonlySet<string>>();
+	const hiddenByBar = new Map<string, ReadonlySet<string>>();
 	for (const turn of turns) {
 		if (turn.hiddenIds.length > 0) {
-			hiddenByTurn.set(turn.key, new Set(turn.hiddenIds));
+			hiddenByBar.set(turn.key, new Set(turn.hiddenIds));
+		}
+	}
+	for (const bar of bars ?? []) {
+		if (bar.hiddenIds.length > 0 || bar.canonicalIds.length > 0) {
+			hiddenByBar.set(
+				bar.key,
+				new Set([...bar.hiddenIds, ...bar.canonicalIds]),
+			);
 		}
 	}
 	items.forEach((item, at) => {
 		if (item.kind !== "bar" || !item.expanded) return;
-		const hidden = hiddenByTurn.get(item.turnKey);
+		const hidden = hiddenByBar.get(item.turnKey);
 		if (hidden === undefined) return;
 		let end = -1;
 		for (let next = at + 1; next < items.length; next += 1) {
 			const candidate = items[next];
-			// The next turn's opening row or bar ends this turn's span.
+			// The next bar or opening user row ends this bar's span.
 			if (candidate === undefined || candidate.kind === "bar") break;
 			if (candidate.kind === "entry" && candidate.opensTurn === true) break;
 			if (coveredIds(candidate).some((id) => hidden.has(id))) end = next;

@@ -455,11 +455,10 @@ describe("revealTarget — landing on a hit", () => {
 		expect(target?.kind).toBe("item");
 	});
 
-	it("walks a latched group inside a condensed turn — one layer per pass (MAJOR-1)", () => {
-		// The frames that create the nesting: the peers' group closes while the
-		// turn is still the active one (its answer follows), so the latch holds
-		// qg:p1 — then a newer turn condenses the first, burying the group's
-		// rows behind the turn's bar.
+	it("keeps consecutive peer receipts in ONE quiet group (never buried inside a second turn bar)", () => {
+		// In single-tier condensing, pure quiet-receipt stretches yield directly to
+		// `groupPlan` (`qg:p1`) so opening a hit inside `qg:p1` is one tap, whether
+		// the turn is active or a newer turn has started.
 		const latched = [
 			user("q1", "first question"),
 			peer("p1"),
@@ -480,56 +479,33 @@ describe("revealTarget — landing on a hit", () => {
 		expect(warm.latch.has("qg:p1")).toBe(true);
 
 		const nested = [...latched, user("q2", "second question"), tool("t1")];
-
-		// Shape 1 — the hit arrives while the turn is COLLAPSED: the turn is
-		// the first layer (the old code opened it and then stalled, because
-		// the re-planned group stayed shut).
 		const collapse = condensePlan({
 			entries: nested,
 			expanded: new Set(),
 			latch: settled.latch,
 		});
-		const behindBar = groupPlan({
+		const behindGroup = groupPlan({
 			items: collapse.items,
 			expanded: new Set(),
 			latch: warm.latch,
 		});
 		expect(
-			revealTarget(subjectOf(collapse, behindBar), new Set(), "p2"),
-		).toEqual({ kind: "turn", turnKey: "q1" });
-
-		// Shape 2 — the hit arrives with the turn ALREADY open: the open gate
-		// is skipped and the group is named (the old code re-named the open
-		// turn, so the press was inert). Both shapes continue down the same
-		// walk: opening the group renders the row.
-		const openTurn = new Set(["q1"]);
-		const openedTurn = condensePlan({
-			entries: nested,
-			expanded: openTurn,
-			latch: collapse.latch,
-		});
-		const behindGroup = groupPlan({
-			items: openedTurn.items,
-			expanded: openTurn,
-			latch: behindBar.latch,
-		});
-		expect(
-			revealTarget(subjectOf(openedTurn, behindGroup), openTurn, "p2"),
+			revealTarget(subjectOf(collapse, behindGroup), new Set(), "p2"),
 		).toEqual({ kind: "group", groupKey: "qg:p1" });
 
-		const bothOpen = new Set(["q1", "qg:p1"]);
+		const openGroup = new Set(["qg:p1"]);
 		const finalPlan = condensePlan({
 			entries: nested,
-			expanded: bothOpen,
-			latch: openedTurn.latch,
+			expanded: openGroup,
+			latch: collapse.latch,
 		});
 		const finalGroups = groupPlan({
 			items: finalPlan.items,
-			expanded: bothOpen,
+			expanded: openGroup,
 			latch: behindGroup.latch,
 		});
 		expect(
-			revealTarget(subjectOf(finalPlan, finalGroups), bothOpen, "p2"),
+			revealTarget(subjectOf(finalPlan, finalGroups), openGroup, "p2"),
 		).toEqual({
 			kind: "item",
 			index: finalGroups.items.findIndex(

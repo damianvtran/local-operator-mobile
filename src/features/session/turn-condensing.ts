@@ -104,9 +104,12 @@ import type { TranscriptEntry } from "@/contracts";
 import { entryComplete } from "@/features/session/completion-visibility";
 import {
 	buildFoldRun,
+	detectSingleActionFamily,
 	type FoldRun,
 	isFoldableToolEntry,
 	isFoldReceiptEntry,
+	isMediaArtifactTool,
+	isQuietTurnTool,
 	isToolActionFailed,
 	latchFoldedIds,
 	MEDIA_ARTIFACT_TOOLS,
@@ -118,13 +121,22 @@ import {
 import {
 	bridgeReceiptLabel,
 	canonicalRowKey,
+	displayToolName,
 	hubLabel,
 	isBridgeReceipt,
 	isHubReceipt,
 	peerLabel,
+	toolRowSummary,
 } from "@/features/session/projection";
+import {
+	type ActiveToolFacts,
+	buildToolGroupHeader,
+	dedupeIntents,
+	normalizeIntent,
+	type SingleActionFamily,
+	toolGroupAccessibleName,
+} from "@/features/session/tool-group-header-model";
 import { t } from "@/i18n";
-import { elapsedLabel } from "@/lib/format";
 import { foldBarId, quietGroupId, turnBarId } from "@/ui/a11y";
 
 /* -------------------------------------------------------------------- turns */
@@ -271,7 +283,7 @@ function isUnhandledErrorNotice(entry: TranscriptEntry): boolean {
  */
 const isAssistantProse = (entry: DisplayTranscriptEntry): boolean =>
 	entry.kind === "assistant" &&
-	(entry.text.length > 0 ||
+	(entry.text.trim().length > 0 ||
 		entry[LIVE_INLINE_UI] !== undefined ||
 		entry.images.length > 0 ||
 		(entry.files?.length ?? 0) > 0);
@@ -281,29 +293,41 @@ const isAssistantProse = (entry: DisplayTranscriptEntry): boolean =>
 const isWidgetHandover = (entry: DisplayTranscriptEntry): boolean =>
 	entry.kind === "assistant" && entry[LIVE_INLINE_UI] !== undefined;
 
-/** Rows that stay on screen outside the collapsed span even when the
- *  surrounding turn condenses: visible media artifacts, unhandled error
- *  notices, compactions, the reader's own messages (`user` / `steer`) and the
- *  agent's prose — in every turn, tool work or not (see the module note
- *  "THE BAR STANDS FOR WORK"). */
+/** Rows that stay on screen outside any collapsed tool group: visible media
+ *  artifacts, reader-run `!cmd` (`user_run`), unhandled error notices,
+ *  compactions, the reader's own messages (`user` / `steer`) and the agent's
+ *  prose — in every turn, active or settled. Failed, error, interrupted, and
+ *  refused tool calls are DELIBERATELY NOT excluded here: they roll up cleanly
+ *  inside their tool group and never split it. */
 export function staysVisibleOutsideTurnBar(entry: TranscriptEntry): boolean {
 	if (isUnhandledErrorNotice(entry)) return true;
 	if (entry.kind === "user" || entry.kind === "steer") return true;
 	if (isAssistantProse(entry)) return true;
 	if (entry.kind === "compaction") return true;
 	if (entry.kind === "tool") {
-		if (MEDIA_ARTIFACT_TOOLS.has(entry.tool_name.trim().toLowerCase())) {
-			return true;
-		}
-		if (
-			entry.images.length > 0 ||
-			(entry.videos?.length ?? 0) > 0 ||
-			(entry.files?.length ?? 0) > 0
-		) {
-			return true;
-		}
+		if (entry.details.user_run === true) return true;
+		if (isMediaArtifactTool(entry)) return true;
 	}
 	return false;
+}
+
+/** Whether `entry` may sit inside a condensed tool-group stretch.
+ *  Visible boundaries (prose, media artifacts, `user`/`steer`, `user_run`,
+ *  error/warning notices, compactions, settled `ask` records, unstamped
+ *  parent/subagent launches, unknown future kinds) return `false` so chronology
+ *  stays exact and nothing user-facing is ever hidden. */
+function isToolGroupMemberCandidate(entry: TranscriptEntry): boolean {
+	if (staysVisibleOutsideTurnBar(entry)) return false;
+	if (isFoldableToolEntry(entry)) return true;
+	if (isQuietTurnTool(entry)) return true;
+	if (isFoldReceiptEntry(entry)) return true;
+	if (entry.kind === "reasoning") return true;
+	if (isBlankAssistantEntry(entry)) return true;
+	return false;
+}
+
+function isUnsettledToolState(state: TranscriptEntry["tool_state"]): boolean {
+	return state === "composing" || state === "queued" || state === "running";
 }
 
 /**
@@ -345,96 +369,111 @@ function closingAnswerIndex(
 
 /* --------------------------------------------------------------------- bars */
 
-/**
- * What a condensed turn's bar says, frozen at the moment the turn condenses
- * (see the module's invariant note). `steps` and `durationS` count the HIDDEN
- * tool rows; `durationS` is the tools' own summed seconds, not wall clock —
- * the wire carries no timestamps on this route, and a number the rows cannot
- * state would be fabricated.
- */
-export interface TurnBarFacts {
-	/** Tool rows behind the bar; 0 renders no clause. */
-	steps: number;
-	/** Summed tool seconds behind the bar; under one second renders no clause
-	 *  (the kit's "never a 0s claim" rule, `components.md` § 17). */
-	durationS: number;
-	/** Optional count of genuinely failed tool actions (`tool_state === "failed"`,
-	 *  excluding partial `send` deliveries) so `TurnBar` surfaces `✗` + failure
-	 *  count instead of painting a green `✓ completed` over failed actions. */
-	failed?: number;
-	/** Optional flag when the turn included a mid-turn `steer` or steered user row. */
-	steered?: boolean;
+/** One read/tool image reference carried on a condensed tool-group bar so the
+ *  collapsed bar renders a compact thumbnail preview strip and expanding reveals
+ *  the full images under their `Read` calls. */
+export interface ToolGroupImageRef {
+	entryId: string;
+	index: number;
+	mimeType: string;
 }
 
 /**
- * What the latch remembers about a turn: the facts the bar froze with, and the
- * span of rows the collapse stands for — the rows between the opening message
- * and the closing answer, AS THE FRAME THAT CONDENSED THE TURN carried them.
- *
- * The span is frozen rather than re-derived from each later frame, and that is
- * the whole fix for the relay's real frame shape (a capped tail window,
- * `projection.py::_cap_tail`): a later frame may present the closing answer as
- * a transport-cap prefix (which the live scan, rightly, stops calling an
- * answer), and the window slides, so the span's rows — eventually the closing
- * row itself — leave the projection while the pinned turn stays. Re-deriving
- * either is how a bar used to re-open (empty span) and then re-attach to a
- * different chunk of the window. A row is hidden by this turn iff it is in the
- * frozen span, so the latched turn's render cannot change for any subsequent
- * frame, including frames where its own rows are no longer in the projection.
+ * What a condensed tool-group bar says (frozen into the latch once settled).
+ * `steps` and `durationS` count the non-quiet foldable tool calls; `durationS`
+ * is the tools' own summed seconds when known. `intents`, `activeTool`,
+ * `singleFamily`, `partial`, `images`, and `initialElapsedS` feed
+ * `buildToolGroupHeader`, the collapsed thumbnail strip, and the `>= 10s` live
+ * elapsed timer without re-scanning rows in React.
+ */
+export interface TurnBarFacts {
+	/** Foldable tool rows behind the bar; 0 renders receipt/fallback copy. */
+	steps: number;
+	/** Summed tool seconds behind the bar; under one second renders no duration
+	 *  clause (the kit's "never a 0s claim" rule). */
+	durationS: number;
+	/** Internal count of failed tool actions (kept for model/diagnostics; NEVER
+	 *  painted as a tally or badge on the collapsed bar per operator ruling). */
+	failed?: number;
+	/** Optional flag when the turn included a mid-turn `steer` or steered user row. */
+	steered?: boolean;
+	/** Chronologically deduplicated normalized model intents observed in this group. */
+	intents?: readonly string[];
+	/** Active executing/unsettled tool facts while `segmentActive === true`. */
+	activeTool?: ActiveToolFacts | null;
+	/** Present when every foldable tool in the group shares ONE action family. */
+	singleFamily?: SingleActionFamily | null;
+	/** True when earlier rows of a head-cut stretch may have been dropped by the window. */
+	partial?: boolean;
+	/** Display name for a single incoming peer/bridge receipt group. */
+	receiptSender?: string | null;
+	/** Fallback label for a 0-tool receipt group. */
+	label?: string | null;
+	/** Picture-only tool images rolled into this group for the collapsed thumbnail strip. */
+	images?: readonly ToolGroupImageRef[];
+	/** Seed elapsed seconds (settled sum + max running) for anchoring the live timer. */
+	initialElapsedS?: number;
+}
+
+/**
+ * What the latch remembers about a settled tool-group bar: the facts it froze
+ * with and the exact row ids / canonical keys it stands for.
  */
 export interface LatchedTurn {
 	facts: TurnBarFacts;
 	hiddenIds: readonly string[];
-	/**
-	 * `canonicalRowKey` of every span row, recorded beside `hiddenIds` because a
-	 * tool row's `id` changes at the stream-to-history handoff (`tc-<call>` →
-	 * `<msg>:<call>`) while its canonical key does not. The continuation
-	 * extension (`extendLatchedTurn`) matches rows by this list, so a row that
-	 * only changed id is never counted twice. Optional: a latch built by an
-	 * older caller (or a test) without it falls back to `hiddenIds`.
-	 */
+	/** `canonicalRowKey` of every span row, surviving `tc-<call>` → `<msg>:<call>` handoffs. */
 	canonicalIds?: readonly string[];
-	/**
-	 * `canonicalRowKey` of the last row BEFORE the closing answer when the latch
-	 * froze. A continuation (a hub reply or wake that resumes the same turn with
-	 * new work and a new answer, U1-1) is detected as "a later closing exists
-	 * after this row"; without it (older latches) the span never extends.
-	 */
 	spanEndKey?: string;
 }
 
+/** One condensed tool-group bar, as `condensePlan` emitted it. Used by
+ *  `groupContainment` and `revealTarget` so multi-segment turns map each bar
+ *  independently to its own member rows. */
+export interface BarView {
+	key: string;
+	barId: string;
+	facts: TurnBarFacts;
+	hiddenIds: readonly string[];
+	canonicalIds: readonly string[];
+	segmentActive: boolean;
+	turnActive: boolean;
+}
+
 /** One row of the rendered transcript list. A bar's id is the a11y builder's
- *  (`turn-bar-<key>`), so the list's key, the measured-height key and the
- *  testID a flow selects are ONE string rather than three spellings of it. A
- *  group item's id is its builder's (`quiet-group-<key>`) for the same reason. */
+ *  (`turn-bar-<key>` for a user turn's primary bar, `fold-bar-<key>` for
+ *  subsequent or head-cut tool groups), so the list's key, the measured-height
+ *  key and the testID a flow selects are ONE string rather than three spellings. */
 export type TranscriptItem =
 	| {
 			kind: "entry";
 			id: string;
 			entry: TranscriptEntry;
-			/** True on an opening `user` row whose turn is currently condensed (`!expanded`),
-			 *  clamping the prompt bubble to 1 headline line until the turn bar opens. */
+			/** True on an opening `user` row whose finished turn's primary bar is
+			 *  collapsed, clamping its image strip until the bar opens. */
 			condensed?: boolean;
 			/** True when this `user` row opens a new exchange turn (for `16 pt` turn spacing). */
 			opensTurn?: boolean;
-			/** True on a member row `groupPlan` emitted under an OPEN `QuietGroupBar`.
-			 *  The reader's tap on the group bar already disclosed it, so `foldPlan`
-			 *  must not fold it again behind a second bar over the same rows
-			 *  (R1-3 / U1-2: three taps to read one peer cycle). */
+			/** True on a member row emitted under an OPEN bar or `QuietGroupBar`.
+			 *  The reader's tap already disclosed it, so no second pass may re-fold it. */
 			inOpenGroup?: boolean;
 	  }
 	| {
 			kind: "bar";
 			id: string;
+			/** Stable key for expansion & latch (`turn.key` for a turn's first tool
+			 *  group, or `fold:<firstToolCanonicalKey>` for subsequent/head-cut groups). */
 			turnKey: string;
 			facts: TurnBarFacts;
-			/** The reader has this turn open: the bar renders its own open state
-			 *  and the rows it hid are back in the list. */
+			/** The reader has this bar open: its member rows render flat directly below. */
 			expanded: boolean;
-			/** The opening user row's first line, for the bar's accessible name —
-			 *  "which turn" must survive the collapse for a screen reader landing
-			 *  on the bar directly. */
+			/** The opening user row's first line, for the bar's accessible name. */
 			headline: string;
+			/** True when THIS bar is the live pulsing tail of an active turn. */
+			segmentActive: boolean;
+			/** True while the enclosing turn is still in flight (even if this earlier
+			 *  bar already settled before mid-turn prose/media/steer). */
+			turnActive: boolean;
 	  }
 	| {
 			kind: "fold";
@@ -461,54 +500,62 @@ export type TranscriptItem =
 export interface TurnView {
 	key: string;
 	condensed: boolean;
-	/** The bar's facts when condensed, else `null`. */
+	/** The turn's primary bar facts when condensed, else `null`. */
 	bar: TurnBarFacts | null;
 	/** The ids of every item this turn contributes, in order. */
 	itemIds: string[];
-	/** The row ids the collapse stands for — the rows between the opening message
-	 *  and the closing answer, frozen at the condense moment so a later frame
-	 *  cannot move them. Emitted into `itemIds` as well when the turn is open.
-	 *  Deliberately not "what is on screen now": rows the frame no longer
-	 *  carries stay in the list, and rows the collapse never covered never
-	 *  enter it. */
+	/** The row ids hidden by tool-group bars in this turn. */
 	hiddenIds: readonly string[];
 }
 
 export interface CondenseInput {
 	entries: readonly TranscriptEntry[];
-	/** Turn keys the reader has opened — plus the capture hook's own keys (see
-	 *  `parseExpandHook`). */
+	/** Bar keys the reader has opened — plus the capture hook's own keys (`parseExpandHook`). */
 	expanded: ReadonlySet<string>;
-	/** The latch from the previous pass; see the module's invariant note. */
+	/** The latch from the previous pass; settled bars recorded here stay frozen. */
 	latch: ReadonlyMap<string, LatchedTurn>;
 	/** Whether a turn is currently running (`projection !== null && turnRunning(projection)`).
-	 *  When explicitly `false` (session idle), a finished last turn condenses just like
-	 *  Relay web (`!live`) and latches into `latch` so starting a new turn never
-	 *  un-condenses it. Defaults to `true` when omitted so pure callers without
-	 *  session state preserve the conservative active-tail guard. */
+	 *  Defaults to `true` when omitted so callers without session state treat the
+	 *  newest turn as active until its closing answer settles or a newer turn starts. */
 	live?: boolean;
+	/** Optional session ID so owner-certified `details.peer_cycle` stretches yield
+	 *  cleanly to `groupPlan` (`QuietGroupBar`) instead of being absorbed as a tool bar. */
+	sessionId?: string;
 }
 
 export interface CondensePlan {
 	items: TranscriptItem[];
 	turns: TurnView[];
-	/** The latch, extended with every turn that condensed in THIS pass. The
-	 *  caller keeps it (a ref is what the list uses) and hands it back next
-	 *  frame; a turn recorded here is condensed forever, short of the reader's
-	 *  expansion. */
+	/** Every condensed tool-group bar emitted in this pass, in order. */
+	bars: BarView[];
+	/** The latch, extended with every structurally closed settled bar in THIS pass. */
 	latch: ReadonlyMap<string, LatchedTurn>;
 }
 
 /**
- * Plan the transcript: turn segmentation, the condense decision, and the item
- * list the renderer consumes.
+ * Single-tier tool-group condensing: condenses every maximal contiguous tool
+ * stretch immediately from tool #1 — both while a turn is active AND once
+ * settled — with zero two-tier `FoldBar`-inside-`TurnBar` nesting.
  *
- * A turn condenses when it opens with its own user row, a NEWER turn exists,
- * and its closing answer is complete — and, once condensed, it condenses
- * unconditionally (invariant 2). The bar replaces the rows between the opening
- * user row and the closing answer; the closing answer and everything after it
- * stay visible, because that is the row the reader is being handed and the row
- * the completion anchor lives on.
+ * Chronology & visibility invariants:
+ *   - Assistant prose/media/widgets (`isAssistantProse`), `user`/`steer` rows,
+ *     media-artifact generation tools, bang-mode `user_run` commands, error &
+ *     warning notices, compactions, settled `ask` records, unstamped launches,
+ *     and unknown future kinds ALWAYS stay visible outside tool groups.
+ *   - Failed, error, interrupted, and refused tool calls ALWAYS roll up inside
+ *     their tool group and never split it.
+ *   - Consecutive `peer_message`/wake/hub/bridge quiet-group stretches (`>= 2`
+ *     quiet triggers) and certified `peer_cycle` spans yield cleanly to `groupPlan`
+ *     (`QuietGroupBar`).
+ *   - Three-state tense semantics:
+ *       1. `segmentActive === true` → live pulsing tail (active intent + shimmer + >=10s timer)
+ *       2. `segmentActive === false && turnActive === true` → earlier settled group
+ *          inside a still-running turn (dimmed, keeps present-tense latest intent)
+ *       3. `turnActive === false` → finished turn (dimmed, strictly past tense)
+ *   - Once a bar is settled AND structurally closed (newer turn exists, closing
+ *     answer settled, or followed by a visible boundary), its facts and hidden
+ *     span freeze into `latch` so transport-cap regressions and capped-tail
+ *     sliding windows never un-condense or mutate it.
  */
 export function condensePlan(input: CondenseInput): CondensePlan {
 	const { entries } = input;
@@ -516,372 +563,539 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 	const latch = new Map(input.latch);
 	const items: TranscriptItem[] = [];
 	const views: TurnView[] = [];
+	const allBars: BarView[] = [];
 
 	const live = input.live ?? true;
 
-	turns.forEach((turn, index) => {
-		const isNewestTurn = index === turns.length - 1;
-		const isActive = isNewestTurn && live;
-		let latchedTurn = latch.get(turn.key);
-		/*
-		 * CONTINUATION CYCLES EXTEND THE LATCH (U1-1). A turn that condensed at an
-		 * idle moment can be resumed without a new user row: a child's hub reply
-		 * or a wake starts another run (tools, a new answer) inside the SAME turn,
-		 * and a one-frame `!live` dip at a tool boundary latches mid-turn the same
-		 * way. Freezing the first idle snapshot left that later work raw under a
-		 * bar whose count disagreed with a reload of the same transcript. So once
-		 * the turn is settled again (`!isActive`) and its scan finds a closing
-		 * answer strictly AFTER the latched one, the latch grows to cover the
-		 * whole turn. This only ever ADDS rows (invariant 2 holds: a seen bar is
-		 * never withdrawn) and requires the latched span's last row to still be
-		 * in the frame, so a capped window or a transport-cap prefix — which can
-		 * only make the scan find an EARLIER closing or none — never moves it.
-		 * While the continuation is still running, the earlier span stays
-		 * collapsed and the new rows stream visibly beneath it; the bar then says
-		 * only what it hides (no painted "completed", U1-3).
-		 */
-		if (latchedTurn !== undefined && !isActive && turn.opensWithUserRow) {
-			const extended = extendLatchedTurn(entries, turn, latchedTurn);
-			if (extended !== null) {
-				latch.set(turn.key, extended);
-				latchedTurn = extended;
+	// Owner-certified single-receipt peer cycles yield to `groupPlan` (`QuietGroupBar`).
+	const certifiedIds = new Set<string>();
+	if (input.sessionId) {
+		const rawItems: TranscriptItem[] = entries.map((entry) => ({
+			kind: "entry",
+			id: entry.id,
+			entry,
+		}));
+		for (const cert of certifiedPeerCycleGroups(rawItems, input.sessionId)) {
+			for (const id of cert.rowIds) certifiedIds.add(id);
+		}
+	}
+
+	turns.forEach((turn, turnIndex) => {
+		const isNewestTurn = turnIndex === turns.length - 1;
+		const closing = closingAnswerIndex(entries, turn);
+		let hasUnsettledToolInTurn = false;
+		for (let at = turn.start; at <= turn.end; at += 1) {
+			const row = entries[at];
+			if (
+				row !== undefined &&
+				isFoldableToolEntry(row) &&
+				isUnsettledToolState(row.tool_state)
+			) {
+				hasUnsettledToolInTurn = true;
+				break;
 			}
 		}
-		/*
-		 * THE LATCH OUTRANKS THE FRAME. A latched turn's render must be a pure
-		 * function of the latch for ANY later frame — including the relay's real
-		 * shape, where the projection is a capped tail window and the span's rows,
-		 * eventually the closing row itself, leave it. So the scan and a fresh
-		 * span are computed only while the turn has no latch to trust; a latched
-		 * turn reads its frozen span and nothing else from this frame.
-		 */
-		const closing =
-			latchedTurn === undefined ? closingAnswerIndex(entries, turn) : null;
-		/*
-		 * The span the collapse stands for: for a first condensation, the rows
-		 * between the opening user row and the scanned closing in THIS frame (all
-		 * a first frame can honestly freeze, minus pinned media/error rows); for a
-		 * latched turn, the frozen list.
-		 */
-		const spanIds: readonly string[] =
-			latchedTurn !== undefined
-				? latchedTurn.hiddenIds
-				: spanBetween(entries, turn, closing);
-		/*
-		 * Invariant 2 outranks the active-turn rule in the corner that should not
-		 * occur (a replacement frame — not an append — that makes a latched turn
-		 * last again): a bar the reader has already seen cannot be withdrawn by a
-		 * frame, because the alternative reinstates exactly the jitter this module
-		 * exists to prevent. When `live === false` (session idle), a completed
-		 * newest turn also condenses and latches immediately.
-		 *
-		 * `spanIds.length > 0` is the whole prose guard: an assistant message is
-		 * never in the span (`staysVisibleOutsideTurnBar`), so a turn whose only
-		 * content is prose has an empty span and stays open rather than painting a
-		 * bar with nothing to state.
-		 */
-		const condensed =
-			latchedTurn !== undefined ||
-			(turn.opensWithUserRow &&
-				!isActive &&
-				closing !== null &&
-				spanIds.length > 0);
-		if (latchedTurn === undefined && condensed && closing !== null) {
-			latch.set(turn.key, latchedTurnFor(entries, turn, closing, spanIds));
-		}
-		const facts = latch.get(turn.key)?.facts ?? null;
-		const open = input.expanded.has(turn.key);
-		const isCollapsed = condensed && facts !== null && !open;
+		// A turn is active iff it is the newest turn, the session is live, and the
+		// turn has not finished with a settled closing answer (or still has an
+		// unsettled tool call).
+		const turnActive =
+			isNewestTurn && live && (hasUnsettledToolInTurn || closing === null);
 
-		const view: TurnView = {
-			key: turn.key,
-			condensed,
-			bar: null,
-			itemIds: [],
-			hiddenIds: [],
+		const opening = turn.opensWithUserRow ? entries[turn.start] : undefined;
+		const headline = opening !== undefined ? turnHeadline(opening.text) : "";
+		const bodyStart = turn.opensWithUserRow ? turn.start + 1 : turn.start;
+
+		const bodyItems: TranscriptItem[] = [];
+		const turnBars: BarView[] = [];
+		const primaryLatch = turn.opensWithUserRow
+			? latch.get(turn.key)
+			: undefined;
+		const primaryHiddenSet =
+			primaryLatch !== undefined
+				? new Set<string>([
+						...primaryLatch.hiddenIds,
+						...(primaryLatch.canonicalIds ?? []),
+					])
+				: null;
+
+		const filterSurfacedWidgets = (
+			latched: LatchedTurn,
+		): { hiddenIds: readonly string[]; canonicalIds: readonly string[] } => {
+			const widgetIds = new Set<string>();
+			for (let at = bodyStart; at <= turn.end; at += 1) {
+				const row = entries[at];
+				if (row !== undefined && isWidgetHandover(row)) {
+					widgetIds.add(row.id);
+					widgetIds.add(canonicalRowKey(row));
+				}
+			}
+			const canonical = latched.canonicalIds ?? latched.hiddenIds;
+			if (widgetIds.size === 0) {
+				return { hiddenIds: latched.hiddenIds, canonicalIds: canonical };
+			}
+			const hiddenIds: string[] = [];
+			const canonicalIds: string[] = [];
+			for (let i = 0; i < latched.hiddenIds.length; i += 1) {
+				const id = latched.hiddenIds[i];
+				const canon = canonical[i] ?? id;
+				if (
+					id !== undefined &&
+					!widgetIds.has(id) &&
+					(canon === undefined || !widgetIds.has(canon))
+				) {
+					hiddenIds.push(id);
+					if (canon !== undefined) canonicalIds.push(canon);
+				}
+			}
+			return { hiddenIds, canonicalIds };
 		};
 
-		const opening = entries[turn.start];
+		const emitLatchedBar = (
+			barKey: string,
+			barId: string,
+			latched: LatchedTurn,
+		): BarView => {
+			const { hiddenIds, canonicalIds } = filterSurfacedWidgets(latched);
+			const open = input.expanded.has(barKey);
+			bodyItems.push({
+				kind: "bar",
+				id: barId,
+				turnKey: barKey,
+				facts: latched.facts,
+				expanded: open,
+				headline,
+				segmentActive: false,
+				turnActive: false,
+			});
+			const barView: BarView = {
+				key: barKey,
+				barId,
+				facts: latched.facts,
+				hiddenIds,
+				canonicalIds,
+				segmentActive: false,
+				turnActive: false,
+			};
+			turnBars.push(barView);
+			allBars.push(barView);
+			return barView;
+		};
+
+		let primaryBarEmitted = false;
+		if (primaryLatch !== undefined && primaryHiddenSet !== null) {
+			// Check whether any member of the frozen primary span survives in this frame.
+			// When the capped tail window has slid past the entire span while pinning
+			// the opening user row (`u00`), emit the frozen bar immediately after `u00`.
+			let anyPresent = false;
+			for (let at = bodyStart; at <= turn.end; at += 1) {
+				const row = entries[at];
+				if (
+					row !== undefined &&
+					!isWidgetHandover(row) &&
+					(primaryHiddenSet.has(row.id) ||
+						primaryHiddenSet.has(canonicalRowKey(row)))
+				) {
+					anyPresent = true;
+					break;
+				}
+			}
+			if (!anyPresent) {
+				emitLatchedBar(turn.key, turnBarId(turn.key), primaryLatch);
+				primaryBarEmitted = true;
+			}
+		}
+
+		type CandidateItem = { index: number; entry: TranscriptEntry };
+		let pending: CandidateItem[] = [];
+
+		const flushPending = () => {
+			if (pending.length === 0) return;
+			const batch = pending;
+			pending = [];
+
+			// Trim leading and trailing zero-size blank assistant rows so streaming
+			// anchors stay in place outside the bar while interleaved blank rows
+			// (injected by live fold between tool batches) stay inside the group for
+			// live/reload parity.
+			let firstNonBlank = 0;
+			while (firstNonBlank < batch.length) {
+				const candidate = batch[firstNonBlank];
+				if (
+					candidate === undefined ||
+					!isBlankAssistantEntry(candidate.entry)
+				) {
+					break;
+				}
+				firstNonBlank += 1;
+			}
+			let lastNonBlank = batch.length - 1;
+			while (lastNonBlank >= firstNonBlank) {
+				const candidate = batch[lastNonBlank];
+				if (
+					candidate === undefined ||
+					!isBlankAssistantEntry(candidate.entry)
+				) {
+					break;
+				}
+				lastNonBlank -= 1;
+			}
+
+			for (let i = 0; i < firstNonBlank; i += 1) {
+				const item = batch[i];
+				if (item === undefined) continue;
+				bodyItems.push({ kind: "entry", id: item.entry.id, entry: item.entry });
+			}
+
+			if (firstNonBlank <= lastNonBlank) {
+				const trimmed = batch.slice(firstNonBlank, lastNonBlank + 1);
+				const firstTrimmed = trimmed[0];
+				const lastTrimmed = trimmed[trimmed.length - 1];
+				const trimmedEntries = trimmed.map((item) => item.entry);
+				const segStart = firstTrimmed?.index ?? 0;
+				const segEnd = lastTrimmed?.index ?? segStart;
+
+				const foldableTools = trimmedEntries.filter(isFoldableToolEntry);
+				let quietTriggers = 0;
+				for (const entry of trimmedEntries) {
+					if (quietTriggerFamilyOf(entry) !== null) quietTriggers += 1;
+				}
+				const firstTool = foldableTools[0];
+
+				if (firstTool === undefined) {
+					// Zero foldable tools (standalone reasoning, single receipt, or pure
+					// quiet-receipt run): emit flat so `ReasoningRow`, `PeerRow`, or
+					// `groupPlan` (`QuietGroupBar`) handles it directly.
+					for (const row of trimmedEntries) {
+						bodyItems.push({ kind: "entry", id: row.id, entry: row });
+					}
+				} else {
+					const usesPrimarySlot =
+						turn.opensWithUserRow && !primaryBarEmitted && !latch.has(turn.key);
+					const barKey = usesPrimarySlot
+						? turn.key
+						: `fold:${canonicalRowKey(firstTool)}`;
+					const barId = usesPrimarySlot
+						? turnBarId(turn.key)
+						: foldBarId(barKey);
+					const existingLatch = latch.get(barKey);
+
+					if (existingLatch !== undefined) {
+						if (usesPrimarySlot) primaryBarEmitted = true;
+						emitLatchedBar(barKey, barId, existingLatch);
+						if (input.expanded.has(barKey)) {
+							for (const row of trimmedEntries) {
+								bodyItems.push({
+									kind: "entry",
+									id: row.id,
+									entry: row,
+									inOpenGroup: true,
+								});
+							}
+						}
+					} else if (quietTriggers >= 2) {
+						// Consecutive quiet receipts (`>= 2` peer/hub/bridge/wake) belong to
+						// `QuietGroupBar` (`groupPlan`), preserving quiet-group parity.
+						for (const row of trimmedEntries) {
+							bodyItems.push({ kind: "entry", id: row.id, entry: row });
+						}
+					} else {
+						if (usesPrimarySlot) primaryBarEmitted = true;
+						const partial = !turn.opensWithUserRow && segStart === 0;
+						const hasUnsettledHere = foldableTools.some((e) =>
+							isUnsettledToolState(e.tool_state),
+						);
+						let isTailOfTurn = true;
+						for (let after = segEnd + 1; after <= turn.end; after += 1) {
+							const next = entries[after];
+							if (next !== undefined && !isBlankAssistantEntry(next)) {
+								isTailOfTurn = false;
+								break;
+							}
+						}
+						const segmentActive =
+							turnActive && (hasUnsettledHere || isTailOfTurn);
+						const barFacts = factsOverRows(trimmedEntries, {
+							partial,
+							includeLive: segmentActive,
+						});
+						const hiddenIds = trimmedEntries.map((row) => row.id);
+						const canonicalIds = trimmedEntries.map(canonicalRowKey);
+						const structurallyClosed =
+							!isNewestTurn || closing !== null || !isTailOfTurn;
+
+						// Freeze settled, structurally closed bars into the latch so
+						// transport-cap regressions and sliding windows never un-condense
+						// or rewrite them. An in-progress `!live` dip before any closing
+						// answer or boundary stays unlatched so the next tool merges back
+						// into the same bar seamlessly.
+						if (!turnActive && !segmentActive && structurallyClosed) {
+							latch.set(barKey, {
+								facts: barFacts,
+								hiddenIds,
+								canonicalIds,
+							});
+						}
+
+						const open = input.expanded.has(barKey);
+						bodyItems.push({
+							kind: "bar",
+							id: barId,
+							turnKey: barKey,
+							facts: barFacts,
+							expanded: open,
+							headline,
+							segmentActive,
+							turnActive,
+						});
+						const barView: BarView = {
+							key: barKey,
+							barId,
+							facts: barFacts,
+							hiddenIds,
+							canonicalIds,
+							segmentActive,
+							turnActive,
+						};
+						turnBars.push(barView);
+						allBars.push(barView);
+
+						if (open) {
+							for (const row of trimmedEntries) {
+								bodyItems.push({
+									kind: "entry",
+									id: row.id,
+									entry: row,
+									inOpenGroup: true,
+								});
+							}
+						}
+					}
+				}
+			}
+
+			for (
+				let i = Math.max(firstNonBlank, lastNonBlank + 1);
+				i < batch.length;
+				i += 1
+			) {
+				const item = batch[i];
+				if (item === undefined) continue;
+				bodyItems.push({ kind: "entry", id: item.entry.id, entry: item.entry });
+			}
+		};
+
+		for (let at = bodyStart; at <= turn.end; at += 1) {
+			const row = entries[at];
+			if (row === undefined) continue;
+			if (
+				primaryLatch !== undefined &&
+				primaryHiddenSet !== null &&
+				!isWidgetHandover(row) &&
+				(primaryHiddenSet.has(row.id) ||
+					primaryHiddenSet.has(canonicalRowKey(row)))
+			) {
+				flushPending();
+				if (!primaryBarEmitted) {
+					emitLatchedBar(turn.key, turnBarId(turn.key), primaryLatch);
+					primaryBarEmitted = true;
+				}
+				if (input.expanded.has(turn.key)) {
+					bodyItems.push({
+						kind: "entry",
+						id: row.id,
+						entry: row,
+						inOpenGroup: true,
+					});
+				}
+				continue;
+			}
+			if (certifiedIds.has(row.id) || !isToolGroupMemberCandidate(row)) {
+				flushPending();
+				bodyItems.push({ kind: "entry", id: row.id, entry: row });
+				continue;
+			}
+			pending.push({ index: at, entry: row });
+		}
+		flushPending();
+
+		const primaryBar = turnBars.find((bar) => bar.key === turn.key);
+		const openingCollapsed =
+			opening !== undefined &&
+			!turnActive &&
+			primaryBar !== undefined &&
+			!input.expanded.has(turn.key);
+
+		const turnItemIds: string[] = [];
 		if (opening !== undefined) {
-			const entryItem: Extract<TranscriptItem, { kind: "entry" }> = {
+			const openingItem: Extract<TranscriptItem, { kind: "entry" }> = {
 				kind: "entry",
 				id: opening.id,
 				entry: opening,
-				...(turn.opensWithUserRow && index > 0 ? { opensTurn: true } : {}),
-				...(turn.opensWithUserRow && isCollapsed ? { condensed: true } : {}),
+				...(turnIndex > 0 ? { opensTurn: true } : {}),
+				...(openingCollapsed ? { condensed: true } : {}),
 			};
-			items.push(entryItem);
-			view.itemIds.push(opening.id);
+			items.push(openingItem);
+			turnItemIds.push(opening.id);
+		}
+		for (const item of bodyItems) {
+			items.push(item);
+			turnItemIds.push(item.id);
 		}
 
-		if (view.condensed && facts !== null) {
-			view.bar = facts;
-			view.hiddenIds = spanIds;
-			const barId = turnBarId(turn.key);
-			// Keep the bar and its frozen work facts. A later validated overlay
-			// can turn a previously blank member into part of the answer, which
-			// must surface without reopening the turn's work.
-			if (latchedTurn) {
-				const widgetIds = new Set<string>();
-				for (let at = turn.start + 1; at <= turn.end; at += 1) {
-					const row = entries[at];
-					if (row && isWidgetHandover(row)) {
-						widgetIds.add(row.id);
-						widgetIds.add(canonicalRowKey(row));
-					}
-				}
-				if (widgetIds.size) {
-					view.hiddenIds = spanIds.filter((id, i) => {
-						const canonical = latchedTurn.canonicalIds?.[i];
-						return (
-							!widgetIds.has(id) && (!canonical || !widgetIds.has(canonical))
-						);
-					});
-				}
-			}
-			if (!open) {
-				items.push({
-					kind: "bar",
-					id: barId,
-					turnKey: turn.key,
-					facts,
-					expanded: false,
-					headline: turnHeadline(opening?.text ?? ""),
-				});
-				view.itemIds.push(barId);
-				const hidden = new Set([
-					...spanIds,
-					...(latch.get(turn.key)?.canonicalIds ?? []),
-				]);
-				for (let at = turn.start + 1; at <= turn.end; at += 1) {
-					const row = entries[at];
-					if (
-						row === undefined ||
-						(!isWidgetHandover(row) &&
-							(hidden.has(row.id) || hidden.has(canonicalRowKey(row))))
-					) {
-						continue;
-					}
-					items.push({ kind: "entry", id: row.id, entry: row });
-					view.itemIds.push(row.id);
-				}
-				views.push(view);
-				return;
-			}
-			// Expanded: the bar still leads the rows it was hiding, so the
-			// disclosure that opened them is where the reader left it.
-			items.push({
-				kind: "bar",
-				id: barId,
-				turnKey: turn.key,
-				facts,
-				expanded: true,
-				headline: turnHeadline(opening?.text ?? ""),
-			});
-			view.itemIds.push(barId);
-		}
-		for (let at = turn.start + 1; at <= turn.end; at += 1) {
-			const row = entries[at];
-			if (row === undefined) continue;
-			items.push({ kind: "entry", id: row.id, entry: row });
-			view.itemIds.push(row.id);
-		}
-		views.push(view);
+		const primaryOrFirstBar = primaryBar ?? turnBars[0] ?? null;
+		views.push({
+			key: turn.key,
+			condensed: turnBars.length > 0,
+			bar: primaryOrFirstBar?.facts ?? null,
+			itemIds: turnItemIds,
+			hiddenIds: turnBars.flatMap((bar) => bar.hiddenIds),
+		});
 	});
 
-	return { items, turns: views, latch };
+	return { items, turns: views, bars: allBars, latch };
 }
 
-/** The rows between the opening user row and the closing answer, as one frame
- *  carries them: a first condensation can only freeze what it can see (a window
- *  that has already slid may have lost the span's oldest rows — nothing can
- *  re-hide rows the wire no longer sends; see the module note). */
-function spanBetween(
-	entries: readonly TranscriptEntry[],
-	turn: TranscriptTurn,
-	closing: number | null,
-): readonly string[] {
-	if (closing === null || closing <= turn.start + 1) return [];
-	const ids: string[] = [];
-	const limit = Math.min(closing, turn.end + 1);
-	for (let at = turn.start + 1; at < limit; at += 1) {
-		const row = entries[at];
-		if (row === undefined || staysVisibleOutsideTurnBar(row)) {
-			continue;
-		}
-		ids.push(row.id);
-	}
-	return ids;
-}
-
-/** The latch record for a span the frame can see: facts, ids, and the
- *  canonical keys the continuation extension matches by. */
-function latchedTurnFor(
-	entries: readonly TranscriptEntry[],
-	turn: TranscriptTurn,
-	closing: number,
-	spanIds: readonly string[],
-): LatchedTurn {
-	const spanRows = rowsBetween(entries, turn, closing);
-	const last = entries[Math.min(closing, turn.end + 1) - 1];
-	return {
-		facts: factsOverRows(spanRows),
-		hiddenIds: spanIds,
-		canonicalIds: spanRows.map(canonicalRowKey),
-		...(last !== undefined ? { spanEndKey: canonicalRowKey(last) } : {}),
-	};
-}
-
-/**
- * The latch grown over a continuation cycle, or `null` when the turn has none
- * (see the U1-1 note in `condensePlan`). Facts are recomputed over the whole
- * span when every row the latch froze is still in the frame — exactly what a
- * reload computes; otherwise (the capped window slid past old rows) the new
- * rows' facts are ADDED to the frozen ones, which is the same sum without
- * needing rows the wire no longer sends.
- */
-function extendLatchedTurn(
-	entries: readonly TranscriptEntry[],
-	turn: TranscriptTurn,
-	latched: LatchedTurn,
-): LatchedTurn | null {
-	const endKey = latched.spanEndKey;
-	if (endKey === undefined) return null;
-	let latchedEnd = -1;
-	for (let at = turn.end; at >= turn.start; at -= 1) {
-		const row = entries[at];
-		if (row !== undefined && canonicalRowKey(row) === endKey) {
-			latchedEnd = at;
-			break;
+function pickActiveToolFacts(
+	rows: readonly TranscriptEntry[],
+): ActiveToolFacts | null {
+	for (let i = rows.length - 1; i >= 0; i -= 1) {
+		const row = rows[i];
+		if (row && isFoldableToolEntry(row) && row.tool_state === "running") {
+			return {
+				toolName: row.tool_name,
+				intent: normalizeIntent(row.intent),
+				displayName: displayToolName(row.tool_name),
+				summary: toolRowSummary(row),
+			};
 		}
 	}
-	// The latched closing is `latchedEnd + 1`; nothing after it → no continuation.
-	if (latchedEnd < 0 || latchedEnd + 1 >= turn.end) return null;
-	const closing = closingAnswerIndex(entries, turn);
-	if (closing === null || closing <= latchedEnd + 1) return null;
-
-	const known = new Set(latched.canonicalIds ?? latched.hiddenIds);
-	const isKnown = (row: TranscriptEntry): boolean =>
-		known.has(canonicalRowKey(row)) || latched.hiddenIds.includes(row.id);
-	// The span re-scans from the opening row, so the PREVIOUS closing answer is
-	// inside it now; `rowsBetween` keeps it out (assistant prose is never
-	// hidden), which is what stops a continuation from swallowing an answer the
-	// reader has already seen.
-	const spanRows = rowsBetween(entries, turn, closing);
-	const added = spanRows.filter((row) => !isKnown(row));
-	if (added.length === 0) return null;
-	const presentCount = spanRows.length - added.length;
-	const fullyPresent = presentCount >= known.size;
-	const facts = fullyPresent
-		? factsOverRows(spanRows)
-		: addFacts(latched.facts, factsOverRows(added));
-	const hiddenIds = [...latched.hiddenIds, ...added.map((row) => row.id)];
-	const canonicalIds = [
-		...(latched.canonicalIds ?? latched.hiddenIds),
-		...added.map(canonicalRowKey),
-	];
-	const last = entries[Math.min(closing, turn.end + 1) - 1];
-	return {
-		facts,
-		hiddenIds,
-		canonicalIds,
-		...(last !== undefined ? { spanEndKey: canonicalRowKey(last) } : {}),
-	};
-}
-
-function addFacts(a: TurnBarFacts, b: TurnBarFacts): TurnBarFacts {
-	const failed = (a.failed ?? 0) + (b.failed ?? 0);
-	return {
-		steps: a.steps + b.steps,
-		durationS: a.durationS + b.durationS,
-		...(failed > 0 ? { failed } : {}),
-		...(a.steered || b.steered ? { steered: true } : {}),
-	};
-}
-
-/** The span's rows (not ids) — `spanBetween`'s rule, for facts and keys. */
-function rowsBetween(
-	entries: readonly TranscriptEntry[],
-	turn: TranscriptTurn,
-	closing: number,
-): TranscriptEntry[] {
-	const rows: TranscriptEntry[] = [];
-	const limit = Math.min(closing, turn.end + 1);
-	for (let at = turn.start + 1; at < limit; at += 1) {
-		const row = entries[at];
-		if (row === undefined || staysVisibleOutsideTurnBar(row)) {
-			continue;
+	for (let i = rows.length - 1; i >= 0; i -= 1) {
+		const row = rows[i];
+		if (
+			row &&
+			isFoldableToolEntry(row) &&
+			isUnsettledToolState(row.tool_state)
+		) {
+			return {
+				toolName: row.tool_name,
+				intent: normalizeIntent(row.intent),
+				displayName: displayToolName(row.tool_name),
+				summary: toolRowSummary(row),
+			};
 		}
-		rows.push(row);
 	}
-	return rows;
+	return null;
 }
 
-function factsOverRows(rows: readonly TranscriptEntry[]): TurnBarFacts {
+function factsOverRows(
+	rows: readonly TranscriptEntry[],
+	options: { partial?: boolean; includeLive?: boolean } = {},
+): TurnBarFacts {
 	let steps = 0;
 	let durationS = 0;
+	let settledDurationS = 0;
+	let runningMaxS = 0;
 	let failed = 0;
 	let steered = false;
+	const rawIntents: (string | null | undefined)[] = [];
+	const foldableTools: TranscriptEntry[] = [];
+	const images: ToolGroupImageRef[] = [];
+
 	for (const entry of rows) {
-		// Unreachable from `condensePlan` today: `rowsBetween` skips user/steer
-		// rows (`staysVisibleOutsideTurnBar`), so a fresh latch never sets
-		// `steered` and the bar's "Steered" label no longer paints — the steers
-		// are on screen beside the bar instead. Kept deliberately, as web V3
-		// keeps its label arm: `barPhrases` is a public contract and a caller
-		// passing user rows still gets a truthful fact. Do not "fix" it back.
 		if (entry.kind === "steer" || entry.kind === "user") {
 			steered = true;
 			continue;
 		}
-		if (entry.kind !== "tool" || isQuietCloseEntry(entry)) continue;
+		if (!isFoldableToolEntry(entry)) continue;
+		foldableTools.push(entry);
 		steps += 1;
-		durationS += Math.max(0, entry.elapsed_s);
+		const elapsed = Math.max(0, entry.elapsed_s);
+		durationS += elapsed;
+		if (isUnsettledToolState(entry.tool_state)) {
+			runningMaxS = Math.max(runningMaxS, elapsed);
+		} else {
+			settledDurationS += elapsed;
+		}
 		if (isToolActionFailed(entry)) failed += 1;
+		rawIntents.push(entry.intent);
+		for (const img of entry.images) {
+			images.push({
+				entryId: entry.id,
+				index: img.index,
+				mimeType: img.mime_type,
+			});
+		}
 	}
+
+	const intents = dedupeIntents(rawIntents);
+	const singleFamily = detectSingleActionFamily(foldableTools);
+	const activeTool = options.includeLive
+		? pickActiveToolFacts(foldableTools)
+		: null;
+	const initialElapsedS = settledDurationS + runningMaxS;
+
 	return {
 		steps,
 		durationS,
 		...(failed > 0 ? { failed } : {}),
 		...(steered ? { steered: true } : {}),
+		...(intents.length > 0 ? { intents } : {}),
+		...(singleFamily !== null ? { singleFamily } : {}),
+		...(options.partial === true ? { partial: true } : {}),
+		...(images.length > 0 ? { images } : {}),
+		...(options.includeLive ? { activeTool, initialElapsedS } : {}),
 	};
+}
+
+/**
+ * Maintain monotonic start-instant anchors (`ms` epoch) for every active tool
+ * group bar so the `>= 10s` live elapsed timer never resets when tools advance
+ * within the same group, incorporates already-reported `elapsed_s` on rejoin,
+ * and drops anchors cleanly once a group settles.
+ */
+export function syncSegmentStartAnchors(
+	previous: ReadonlyMap<string, number>,
+	items: readonly TranscriptItem[],
+	nowMs: number,
+): Map<string, number> {
+	const next = new Map<string, number>();
+	for (const item of items) {
+		if (item.kind !== "bar" || !item.segmentActive) continue;
+		const reportedS = Math.max(
+			0,
+			item.facts.initialElapsedS ?? item.facts.durationS,
+		);
+		const seedStartMs = nowMs - reportedS * 1000;
+		const existing = previous.get(item.turnKey);
+		next.set(
+			item.turnKey,
+			existing !== undefined ? Math.min(existing, seedStartMs) : seedStartMs,
+		);
+	}
+	return next;
 }
 
 /* --------------------------------------------------------------------- copy */
 
 /**
- * The bar's visible localized phrases (`relay.transcript.turn.*`), joined with
- * `·`: an optional steered label, the `took` clause (its shape is the locale's
- * — English reads `Took 42s`, some locales render the duration alone) and the
- * action count; `Turn condensed` when neither number exists.
- *
- * The outcome word `completed` is deliberately NOT painted (U1-3): beside a
- * red `✗` failure glyph it read as a contradiction, and Relay's `TurnBar`
- * (`condense-rows.tsx`) paints only the numbers too. Screen readers still hear
- * it — `barAccessibleName` keeps `completed`, as Relay's `sr-only` span does.
+ * The settled bar's primary localized phrase via `buildToolGroupHeader`.
+ * Strictly past tense (`Worked for <duration>`, single-family past prose, or
+ * `Worked · N steps`), with optional `Steered · ` prefix.
  */
 export function barPhrases(facts: TurnBarFacts): string[] {
-	const phrases: string[] = [];
-	if (facts.steered) {
-		phrases.push(t("relay.transcript.label.steered"));
-	}
-	const seconds = Math.floor(facts.durationS);
-	if (seconds >= 1) {
-		phrases.push(
-			t("relay.transcript.turn.took", { duration: elapsedLabel(seconds) }),
-		);
-	}
-	if (facts.steps > 0) {
-		phrases.push(
-			t("relay.transcript.turn.actions", {
-				count: facts.steps,
-				label: String(facts.steps),
-			}),
-		);
-	}
-	if (phrases.length === 0) {
-		phrases.push(t("relay.transcript.turn.condensed"));
-	}
-	return phrases;
+	const header = buildToolGroupHeader({
+		segmentActive: false,
+		turnActive: false,
+		intents: facts.intents,
+		steps: facts.steps,
+		durationS: facts.durationS,
+		singleFamily: facts.singleFamily,
+		partial: facts.partial,
+		receiptSender: facts.receiptSender,
+		label: facts.label,
+		steered: facts.steered,
+	});
+	return [header.label];
 }
 
 /** How many characters of the opening message the bar's accessible name keeps:
@@ -899,29 +1113,14 @@ export function turnHeadline(text: string): string {
 		: trimmed;
 }
 
-/** The bar's accessible name: which turn, completion/duration/action phrases,
- *  and localized failure warning (`Includes a failed action`) when `facts.failed > 0`. */
+/** The settled bar's accessible name, matching the collapsed-bar design
+ *  (no failure tally on collapsed headers; open/closed rides `accessibilityState`). */
 export function barAccessibleName(
 	facts: TurnBarFacts,
 	headline: string,
 ): string {
-	const subject = headline.length > 0 ? `Turn "${headline}"` : "Turn";
-	/* `completed` leads the spoken name (the eligibility IS the completion, see
-	 * the module note) even though the bar no longer paints it (U1-3); the
-	 * painted `Turn condensed` fallback is redundant once it is there. */
-	const painted = barPhrases(facts);
-	const clauses = facts.steered
-		? painted
-		: [
-				t("relay.transcript.turn.completed"),
-				...painted.filter(
-					(phrase) => phrase !== t("relay.transcript.turn.condensed"),
-				),
-			];
-	if ((facts.failed ?? 0) > 0) {
-		clauses.push(t("relay.transcript.fold.failed_label"));
-	}
-	return `${subject}: ${clauses.join(", ")}`;
+	const label = barPhrases(facts)[0] ?? "";
+	return toolGroupAccessibleName({ label, headline });
 }
 
 /* ------------------------------------------------------------ quiet groups */
@@ -1065,10 +1264,13 @@ const breaksPeerRun = (entry: TranscriptEntry): boolean => {
 	return true;
 };
 
-/** Items that break a run: a boundary row, or any non-entry item — a turn's
- *  bar owns the rows it stands for, and a run never folds across one. */
+/** Items that break a run: a boundary row, a member row already disclosed under
+ *  an opened bar (`inOpenGroup`), or any non-entry item — a bar owns the rows
+ *  it stands for, and a quiet group never double-wraps an expanded tool group. */
 const breaksRun = (item: TranscriptItem): boolean =>
-	item.kind !== "entry" || breaksPeerRun(item.entry);
+	item.kind !== "entry" ||
+	item.inOpenGroup === true ||
+	breaksPeerRun(item.entry);
 
 /** A maximal stretch of consecutive item indexes a run may span (from and
  *  `to` inclusive). */

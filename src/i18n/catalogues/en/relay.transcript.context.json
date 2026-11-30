@@ -74,5 +74,57 @@
 	"relay.transcript.session.unread_refused": {
 		"role": "status",
 		"note": "Mirrored from the core relay catalogue (local_operator/i18n/catalogues/en/relay.transcript.context.json; core role: unread-state operation refusal). Explains that unread state could not be read and that no messages were marked read. Used by both bulk and row-level mark operations."
+	},
+	"relay.transcript.tool_group.worked_for": {
+		"role": "meta",
+		"note": "Past-tense settled label on a collapsed tool-group bar when the worked duration is known. {duration} is already formatted (for example '14s' or '2m'). Must read clearly as completed past work, never in-progress."
+	},
+	"relay.transcript.tool_group.worked_steps": {
+		"role": "meta",
+		"note": "Past-tense settled fallback label on a collapsed tool-group bar when duration is unknown and actions span mixed tool families. Preserve the middle-dot separator and ICU plural arms. Must read clearly as completed past work."
+	},
+	"relay.transcript.tool_group.worked_steps_partial": {
+		"role": "meta",
+		"note": "Past-tense settled fallback label on a head-cut collapsed tool-group bar where earlier steps are not loaded yet. The trailing '+' after # denotes a lower bound ('Worked · 4+ steps'). Preserve the '+' and ICU plural arms."
+	},
+	"relay.transcript.tool_group.working": {
+		"role": "status",
+		"note": "Short active-progress fallback label on a shimmering live tool-group bar when the running tool carries no model intent phrase. Single word or very short present-tense progress phrase, no trailing ellipsis."
+	},
+	"relay.transcript.tool_group.thinking": {
+		"role": "status",
+		"note": "Short active-progress label on a shimmering live tool-group bar during an inter-tool gap after a 400ms continuity grace while waiting for the next tool call or reply. Single word or very short present-tense phrase, no trailing ellipsis."
+	},
+	"relay.transcript.tool_group.waiting_for_jobs": {
+		"role": "status",
+		"note": "Short active-progress fallback label on a shimmering live tool-group bar while a wait tool call is running and the backend did not provide a more specific waiting intent phrase. Present-tense, no trailing ellipsis."
+	},
+	"relay.transcript.tool_group.message_from": {
+		"role": "meta",
+		"note": "Collapsed header label for a single incoming peer or Team Bridge receipt segment. {name} is the sanitized sender display name."
+	},
+	"relay.transcript.tool_group.past_files": {
+		"role": "meta",
+		"note": "Past-tense settled summary for a durationless tool group whose actions were exclusively file reads/listings/searches. Must be past tense."
+	},
+	"relay.transcript.tool_group.past_commands": {
+		"role": "meta",
+		"note": "Past-tense settled summary for a durationless tool group whose actions were exclusively shell/command executions. Must be past tense."
+	},
+	"relay.transcript.tool_group.past_edits": {
+		"role": "meta",
+		"note": "Past-tense settled summary for a durationless tool group whose actions were exclusively file edits/writes. Must be past tense."
+	},
+	"relay.transcript.tool_group.past_web": {
+		"role": "meta",
+		"note": "Past-tense settled summary for a durationless tool group whose actions were exclusively web searches. The singular arm omits the count ('Searched the web'); plural keeps #. Must be past tense."
+	},
+	"relay.transcript.tool_group.past_searches": {
+		"role": "meta",
+		"note": "Past-tense settled summary for a durationless tool group whose actions were exclusively web/URL fetches or search queries. Must be past tense."
+	},
+	"relay.transcript.tool_group.past_tasks": {
+		"role": "meta",
+		"note": "Past-tense settled summary for a durationless tool group whose actions were exclusively delegated subagent tasks. Must be past tense."
 	}
 }

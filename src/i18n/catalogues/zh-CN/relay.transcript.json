@@ -17,5 +17,18 @@
 	"relay.transcript.label.ask": "提问",
 	"relay.transcript.label.messages": "消息",
 	"relay.transcript.composer.queued": "{count, plural, other {# 条已排队}}",
-	"relay.transcript.session.unread_refused": "无法读取未读状态，未清除任何内容。请重试。"
+	"relay.transcript.session.unread_refused": "无法读取未读状态，未清除任何内容。请重试。",
+	"relay.transcript.tool_group.worked_for": "Worked for {duration}",
+	"relay.transcript.tool_group.worked_steps": "{count, plural, one {Worked · # step} other {Worked · # steps}}",
+	"relay.transcript.tool_group.worked_steps_partial": "{count, plural, one {Worked · #+ step} other {Worked · #+ steps}}",
+	"relay.transcript.tool_group.working": "Working",
+	"relay.transcript.tool_group.thinking": "Thinking",
+	"relay.transcript.tool_group.message_from": "Message from {name}",
+	"relay.transcript.tool_group.past_files": "{count, plural, one {Explored # file} other {Explored # files}}",
+	"relay.transcript.tool_group.past_commands": "{count, plural, one {Ran # command} other {Ran # commands}}",
+	"relay.transcript.tool_group.past_edits": "{count, plural, one {Edited # file} other {Edited # files}}",
+	"relay.transcript.tool_group.past_web": "{count, plural, one {Searched the web} other {Ran # web searches}}",
+	"relay.transcript.tool_group.past_searches": "{count, plural, one {Ran # search} other {Ran # searches}}",
+	"relay.transcript.tool_group.past_tasks": "{count, plural, one {Ran # task} other {Ran # tasks}}",
+	"relay.transcript.tool_group.waiting_for_jobs": "Waiting for jobs"
 }

@@ -49,9 +49,18 @@ import {
 	toolElapsed,
 	toolRowSummary,
 } from "@/features/session/projection";
+import {
+	type ActiveToolFacts,
+	buildToolGroupHeader,
+	dedupeIntents,
+	normalizeIntent,
+	type SingleActionFamily,
+} from "@/features/session/tool-group-header-model";
 import { t } from "@/i18n";
 
-export const FOLD_MIN_ACTIONS = 3;
+/** Single-tier condensing starts from the very first foldable tool call so a
+ *  live or settled run never renders flat at 1–2 calls and jumps at 3. */
+export const FOLD_MIN_ACTIONS = 1;
 export const FOLD_MIN_RECEIPTS = 2;
 export const FOLD_COUNT_LIMIT = 5;
 
@@ -112,15 +121,16 @@ export function isQuietTurnTool(entry: TranscriptEntry): boolean {
 	);
 }
 
-/** True when a tool row owns a media artifact or generation card that must stay visible. */
+/** True when a tool row owns a media-generation card or video/file artifact that
+ *  must stay visible outside tool groups. Plain picture-only `read` (and other
+ *  non-generator image-bearing tool calls without videos/files) return `false`
+ *  so they roll up into their tool group with a compact collapsed thumbnail strip
+ *  instead of splitting the tool group. */
 export function isMediaArtifactTool(entry: TranscriptEntry): boolean {
 	if (entry.kind !== "tool") return false;
-	if (
-		entry.images.length > 0 ||
-		(entry.videos?.length ?? 0) > 0 ||
-		(entry.files?.length ?? 0) > 0
-	)
+	if ((entry.videos?.length ?? 0) > 0 || (entry.files?.length ?? 0) > 0) {
 		return true;
+	}
 	const normalized = displayToolName(entry.tool_name).toLowerCase();
 	return (
 		MEDIA_ARTIFACT_TOOLS.has(entry.tool_name.trim().toLowerCase()) ||
@@ -128,11 +138,15 @@ export function isMediaArtifactTool(entry: TranscriptEntry): boolean {
 	);
 }
 
-/** True when `entry` is a foldable tool call eligible for `FoldBar` grouping. */
+/** True when `entry` is a foldable tool call eligible for tool-group condensing.
+ *  Excludes `no_reply`, media-artifact rows, and reader-run `!cmd` (`user_run`).
+ *  Failed, error, interrupted, and refused tool calls ALWAYS stay foldable so
+ *  they roll up cleanly inside their tool group and never split it. */
 export function isFoldableToolEntry(entry: TranscriptEntry): boolean {
 	if (entry.kind !== "tool") return false;
 	if (isQuietTurnTool(entry)) return false;
 	if (isMediaArtifactTool(entry)) return false;
+	if (entry.details.user_run === true) return false;
 	return true;
 }
 
@@ -166,12 +180,47 @@ export function actionClass(
 	if (n === "bash" || n === "exec" || n === "shell" || n === "run") {
 		return "commands";
 	}
-	if (n === "edit" || n === "write" || n === "multiedit") return "edits";
+	if (
+		n === "edit" ||
+		n === "write" ||
+		n === "multiedit" ||
+		n === "apply_patch" ||
+		n === "patch"
+	) {
+		return "edits";
+	}
 	if (n === "task" || n === "delegate") return "delegated";
-	if (n === "fetch" || n === "web_fetch" || n === "fetch_url") {
+	if (
+		n === "fetch" ||
+		n === "web_fetch" ||
+		n === "fetch_url" ||
+		n === "web_read"
+	) {
 		return "searches";
 	}
 	return null;
+}
+
+/** When every foldable tool in `entries` belongs to ONE clean action family,
+ *  returns that family for past-tense settled prose (`Explored 4 files`,
+ *  `Ran 3 commands`, `Edited 2 files`, etc.); returns `null` if any tool is
+ *  unmapped or if more than one family appears. */
+export function detectSingleActionFamily(
+	entries: readonly TranscriptEntry[],
+): SingleActionFamily | null {
+	let family: SingleActionFamily | null = null;
+	for (const entry of entries) {
+		if (!isFoldableToolEntry(entry)) continue;
+		const cls = actionClass(displayToolName(entry.tool_name));
+		if (cls === null) return null;
+		const mapped: SingleActionFamily = cls === "delegated" ? "tasks" : cls;
+		if (family === null) {
+			family = mapped;
+		} else if (family !== mapped) {
+			return null;
+		}
+	}
+	return family;
 }
 
 const KIND_NOUNS: Record<string, { noun: string; plural: string }> = {
@@ -203,6 +252,7 @@ export interface FoldableAction {
 	name: string;
 	displayName: string;
 	summary: string;
+	intent: string | null;
 	op: string;
 	failed: boolean;
 	/** Unsettled (`composing` | `queued` | `running`). */
@@ -237,6 +287,7 @@ export function toFoldableAction(entry: TranscriptEntry): FoldableAction {
 		name: disp,
 		displayName: disp,
 		summary: toolRowSummary(entry),
+		intent: normalizeIntent(entry.intent),
 		op: extractToolOp(entry),
 		failed: isFailedToolEntry(entry),
 		running: !settled,
@@ -490,26 +541,20 @@ export function foldActionCountLabel(count: number): string {
 	return localizedActionCount(count);
 }
 
-/** The fold bar's accessible name. A screen reader landing on a closed bar must
- *  hear what it stands for (units), whether anything failed, and — while live —
- *  which call is running, since the pulsing glyph and ink carry none of that.
- *  Open/closed rides `accessibilityState`, never this string. */
+/** The fold bar's accessible name. Mirrors the unified tool-group header without
+ *  failure tallies on the collapsed bar; failures stay clearly marked on expanded
+ *  rows. Open/closed rides `accessibilityState`, never this string. */
 export function foldBarAccessibleName(fold: FoldRun): string {
-	const units = foldSettledUnits(fold.countSegments, fold.receiptEntries);
-	const parts: string[] = [
-		units.length > 0
-			? units.join(", ")
-			: foldActionCountLabel(fold.actions.length),
-	];
-	if (fold.running && fold.liveAction !== null) {
-		parts.push(
-			[fold.liveAction.displayName, fold.liveAction.summary]
-				.filter((part) => part.length > 0)
-				.join(" "),
-		);
-	}
-	if (fold.failedCount > 0) parts.push(t("relay.transcript.fold.failed_label"));
-	return parts.join(", ");
+	const header = buildToolGroupHeader({
+		segmentActive: fold.running,
+		turnActive: fold.running,
+		intents: fold.intents,
+		activeTool: fold.activeTool,
+		steps: fold.actions.length,
+		durationS: fold.durationS,
+		singleFamily: fold.singleFamily,
+	});
+	return header.label;
 }
 
 /** Localized `N actions` phrase via `relay.transcript.turn.actions`. */
@@ -524,6 +569,7 @@ export interface FoldLiveAction {
 	displayName: string;
 	summary: string;
 	elapsed: string | null;
+	intent?: string | null;
 }
 
 export interface FoldRun {
@@ -541,8 +587,16 @@ export interface FoldRun {
 	running: boolean;
 	/** Newest actively executing (`tool_state === "running"`) action, or newest unsettled fallback. */
 	liveAction: FoldLiveAction | null;
+	/** Chronologically deduplicated normalized intents observed in this run. */
+	intents: readonly string[];
+	/** Single action family when all actions share one family, else null. */
+	singleFamily: SingleActionFamily | null;
+	/** Active tool facts for `buildToolGroupHeader`. */
+	activeTool: ActiveToolFacts | null;
 	/** Summed tool seconds across settled actions when >= 1s, else null. */
 	durationS: number | null;
+	/** Seed elapsed seconds (settled sum + max running) for live elapsed timer anchor. */
+	initialElapsedS: number;
 }
 
 export function trailingReceiptStretch<T>(
@@ -572,6 +626,7 @@ export function pickFoldLiveAction(
 				displayName: action.displayName,
 				summary: action.summary,
 				elapsed: action.elapsed,
+				intent: action.intent,
 			};
 		}
 	}
@@ -582,6 +637,7 @@ export function pickFoldLiveAction(
 				displayName: action.displayName,
 				summary: action.summary,
 				elapsed: action.elapsed,
+				intent: action.intent,
 			};
 		}
 	}
@@ -589,7 +645,8 @@ export function pickFoldLiveAction(
 }
 
 /** Build a `FoldRun` from a candidate stretch of entries, or `null` when neither
- *  threshold (`>= 3` actions or `>= 2` trailing receipts) nor the live latch licenses it. */
+ *  threshold (`>= FOLD_MIN_ACTIONS` actions or `>= FOLD_MIN_RECEIPTS` trailing receipts)
+ *  nor the live latch licenses it. */
 export function buildFoldRun(
 	entries: readonly TranscriptEntry[],
 	options: {
@@ -634,6 +691,26 @@ export function buildFoldRun(
 	const failedCount = actions.filter((a) => a.failed).length;
 	const running = actions.some((a) => a.running);
 	const liveAction = running ? pickFoldLiveAction(actions) : null;
+	const intents = dedupeIntents(actions.map((a) => a.intent));
+	const singleFamily = detectSingleActionFamily(entries);
+	const activeTool: ActiveToolFacts | null =
+		liveAction !== null
+			? {
+					toolName: liveAction.displayName,
+					intent: liveAction.intent ?? null,
+					displayName: liveAction.displayName,
+					summary: liveAction.summary,
+				}
+			: null;
+	let settledDuration = 0;
+	let runningMax = 0;
+	for (const action of actions) {
+		if (action.running) {
+			runningMax = Math.max(runningMax, action.durationS);
+		} else {
+			settledDuration += action.durationS;
+		}
+	}
 	const totalDuration = actions.reduce((sum, a) => sum + a.durationS, 0);
 
 	return {
@@ -646,7 +723,11 @@ export function buildFoldRun(
 		failedCount,
 		running,
 		liveAction,
+		intents,
+		singleFamily,
+		activeTool,
 		durationS: totalDuration >= 1 ? totalDuration : null,
+		initialElapsedS: settledDuration + runningMax,
 	};
 }
 

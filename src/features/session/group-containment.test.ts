@@ -84,8 +84,7 @@ const plan = (entries: TranscriptEntry[], expanded: ReadonlySet<string>) => {
 		latch: new Map(),
 		live: false,
 	});
-	const folded = foldPlan({ items: turns.items, expanded, live: false });
-	return { turns, folded };
+	return { turns };
 };
 
 describe("blank assistant rows take no space (root cause of the uneven gaps)", () => {
@@ -135,53 +134,47 @@ describe("blank assistant rows take no space (root cause of the uneven gaps)", (
 
 describe("groupContainment", () => {
 	it("marks nothing while every bar is closed — collapse restores the layout", () => {
-		const { turns, folded } = plan(screenshotTurn(), new Set());
-		expect(folded.items.some((item) => item.kind === "bar")).toBe(true);
-		expect(groupContainment(folded.items, turns.turns, folded.folds).size).toBe(
-			0,
-		);
+		const { turns } = plan(screenshotTurn(), new Set());
+		expect(turns.items.some((item) => item.kind === "bar")).toBe(true);
+		expect(
+			groupContainment(turns.items, turns.turns, [], turns.bars).size,
+		).toBe(0);
 	});
 
-	it("contains exactly the rows an opened turn bar stood for", () => {
-		const { turns, folded } = plan(screenshotTurn(), new Set(["u1"]));
-		const depth = groupContainment(folded.items, turns.turns, folded.folds);
-		const ids = folded.items.map((item) => item.id);
+	it("contains every flat member row of an opened single-tier bar at depth 1 (zero nested FoldBars)", () => {
+		const { turns } = plan(screenshotTurn(), new Set(["u1"]));
+		const depth = groupContainment(turns.items, turns.turns, [], turns.bars);
+		const ids = turns.items.map((item) => item.id);
 		expect(ids).toContain(turnBarId("u1"));
-		// The blank batch-opening rows no longer split the three actions
-		// (R1-1), so the turn re-emits them as one closed fold, as a reload
-		// does. The blank rows stay in the list as zero-size members, so the
-		// guide is unbroken and their testIDs survive.
-		const fold = folded.folds[0];
-		expect(fold?.hiddenIds).toEqual(["t1", "t2", "t3"]);
+		expect(turns.items.some((item) => item.kind === "fold")).toBe(false);
+		// Interleaved blank `a2` stays inside the bar so the guide is unbroken;
+		// leading blank `a1` sits outside before the bar; closing prose `a3` stays on the page rail.
 		const members = ids.filter((id) => depth.has(id));
-		expect(members).toEqual(["a1", foldBarId(fold?.key ?? ""), "a2"]);
+		expect(members).toEqual(["t1", "t2", "a2", "t3"]);
 		for (const id of members) expect(depth.get(id)).toBe(1);
-	});
-
-	it("nests an opened fold inside an opened turn one level deeper", () => {
-		// One batch of three calls: a run long enough to fold inside the turn.
-		const entries = [
-			user("u1"),
-			tool("t1", "read"),
-			tool("t2", "read"),
-			tool("t3", "read"),
-			prose("a3", "Read all three."),
-			user("u2"),
-			prose("a4", "next"),
-		];
-		const fold = plan(entries, new Set(["u1"])).folded.folds[0];
-		expect(fold).toBeDefined();
-		const key = fold?.key ?? "";
-		const { turns, folded } = plan(entries, new Set(["u1", key]));
-		const depth = groupContainment(folded.items, turns.turns, folded.folds);
-		expect(depth.get(foldBarId(key))).toBe(1);
-		for (const id of ["t1", "t2", "t3"]) expect(depth.get(id)).toBe(2);
 		expect(depth.has("a3")).toBe(false);
 		expect(depth.has(turnBarId("u1"))).toBe(false);
 	});
 
+	it("contains multiple chronological bars independently at depth 1 without nesting", () => {
+		const entries = [
+			user("u1"),
+			tool("t1", "read"),
+			tool("t2", "read"),
+			prose("mid", "Found it."),
+			tool("t3", "bash"),
+			prose("a3", "Done."),
+		];
+		const { turns } = plan(entries, new Set(["u1"]));
+		const depth = groupContainment(turns.items, turns.turns, [], turns.bars);
+		expect(depth.get("t1")).toBe(1);
+		expect(depth.get("t2")).toBe(1);
+		expect(depth.has("mid")).toBe(false);
+		expect(depth.has("a3")).toBe(false);
+		expect(depth.has(foldBarId("fold:call:t3"))).toBe(false);
+	});
+
 	it("contains an opened fold's rows outside any turn bar at depth 1", () => {
-		// The newest, still-live turn never condenses, but its runs still fold.
 		const entries = [user("u1"), tool("t1"), tool("t2"), tool("t3")];
 		const items = asItems(entries);
 		const closed = foldPlan({ items, expanded: new Set(), live: true });
@@ -208,11 +201,10 @@ describe("groupContainment", () => {
 	});
 });
 
-/* PR #234 R1-1: the live projection carries a blank assistant row per tool
- * batch and the history fold does not, so the SAME turn arrives in two shapes.
- * Once the blank rows are set aside (they paint nothing), both shapes must
- * plan to the same items, folds and containment — closed, turn opened, and
- * turn plus fold opened. Before the fix, live re-emitted every call flat. */
+/* Single-tier live/reload parity: the live projection carries a blank assistant
+ * row per tool batch and the history fold does not. Once zero-size blank rows
+ * are filtered out, live and reload plan to the exact same single-tier bar,
+ * flat expanded rows, and depth-1 containment in every open state. */
 describe("live and reload plan an opened turn identically", () => {
 	const withoutBlanks = (entries: TranscriptEntry[]) =>
 		entries.filter((entry) => !isBlankAssistantEntry(entry));
@@ -223,13 +215,16 @@ describe("live and reload plan an opened turn identically", () => {
 		expanded: ReadonlySet<string>,
 		hide: ReadonlySet<string>,
 	) => {
-		const { turns, folded } = plan(entries, expanded);
-		const depth = groupContainment(folded.items, turns.turns, folded.folds);
-		const visible = folded.items.filter((item) => !hide.has(item.id));
+		const { turns } = plan(entries, expanded);
+		const depth = groupContainment(turns.items, turns.turns, [], turns.bars);
+		const visible = turns.items.filter((item) => !hide.has(item.id));
 		return {
 			items: visible.map((item) => `${item.kind}:${item.id}`),
 			depth: visible.map((item) => depth.get(item.id) ?? 0),
-			folds: folded.folds.map((fold) => [fold.key, [...fold.hiddenIds]]),
+			bars: turns.bars.map((bar) => [
+				bar.key,
+				bar.hiddenIds.filter((id) => !hide.has(id)),
+			]),
 		};
 	};
 
@@ -270,13 +265,7 @@ describe("live and reload plan an opened turn identically", () => {
 		it(`${name}: same plan in every open state`, () => {
 			const reload = withoutBlanks(live);
 			const hide = blankIds(live);
-			const key = plan(reload, new Set(["u1"])).folded.folds[0]?.key ?? "";
-			expect(key).not.toBe("");
-			for (const expanded of [
-				new Set<string>(),
-				new Set(["u1"]),
-				new Set(["u1", key]),
-			]) {
+			for (const expanded of [new Set<string>(), new Set(["u1"])]) {
 				const fromLive = shape(live, expanded, hide);
 				const fromReload = shape(reload, expanded, new Set());
 				expect(fromLive, [...expanded].join(",")).toEqual(fromReload);
@@ -284,26 +273,15 @@ describe("live and reload plan an opened turn identically", () => {
 		});
 	}
 
-	it("keeps every blank row in the list, in order, whether the fold is open or not", () => {
+	it("keeps blank rows in order when expanding a single-tier bar", () => {
 		const live = screenshotTurn();
-		const key = plan(live, new Set(["u1"])).folded.folds[0]?.key ?? "";
-		const closed = plan(live, new Set(["u1"])).folded.items.map((i) => i.id);
-		expect(closed).toEqual([
-			"u1",
-			turnBarId("u1"),
-			"a1",
-			foldBarId(key),
-			"a2",
-			"a3",
-			"u2",
-			"a4",
-		]);
-		const open = plan(live, new Set(["u1", key])).folded;
+		const closed = plan(live, new Set()).turns.items.map((i) => i.id);
+		expect(closed).toEqual(["u1", "a1", turnBarId("u1"), "a3", "u2", "a4"]);
+		const open = plan(live, new Set(["u1"])).turns;
 		expect(open.items.map((i) => i.id)).toEqual([
 			"u1",
-			turnBarId("u1"),
 			"a1",
-			foldBarId(key),
+			turnBarId("u1"),
 			"t1",
 			"t2",
 			"a2",
@@ -311,21 +289,10 @@ describe("live and reload plan an opened turn identically", () => {
 			"a3",
 			"u2",
 			"a4",
-		]);
-		// The interleaved blank row is a member of the open fold; the trailing
-		// prose is not.
-		expect(open.folds[0]?.itemIds).toEqual([
-			foldBarId(key),
-			"t1",
-			"t2",
-			"a2",
-			"t3",
 		]);
 	});
 
 	it("folds a live turn's batches into the one run a reload folds (QA Q1)", () => {
-		// QA round 1, row 5: live `t1+t2+t3 | loose t4, t5` vs reload
-		// `t1+t2+t3+t4+t5`, in the newest (still-live) turn.
 		const live = [
 			user("u1"),
 			blank("a1"),
@@ -338,12 +305,19 @@ describe("live and reload plan an opened turn identically", () => {
 		];
 		const reload = withoutBlanks(live);
 		const run = (entries: TranscriptEntry[]) =>
-			foldPlan({ items: asItems(entries), expanded: new Set(), live: true });
-		const hidden = (entries: TranscriptEntry[]) =>
-			run(entries).folds.map((fold) => [...fold.hiddenIds]);
-		expect(hidden(live)).toEqual([["t1", "t2", "t3", "t4", "t5"]]);
-		expect(hidden(live)).toEqual(hidden(reload));
+			condensePlan({
+				entries,
+				expanded: new Set(),
+				latch: new Map(),
+				live: true,
+			});
 		const hide = blankIds(live);
+		expect(
+			run(live).bars.map((b) => b.hiddenIds.filter((id) => !hide.has(id))),
+		).toEqual([["t1", "t2", "t3", "t4", "t5"]]);
+		expect(
+			run(live).bars.map((b) => b.hiddenIds.filter((id) => !hide.has(id))),
+		).toEqual(run(reload).bars.map((b) => [...b.hiddenIds]));
 		expect(
 			run(live)
 				.items.filter((item) => !hide.has(item.id))
@@ -351,7 +325,7 @@ describe("live and reload plan an opened turn identically", () => {
 		).toEqual(run(reload).items.map((item) => item.id));
 	});
 
-	it("does not fold a short run just because blank rows sit in it", () => {
+	it("folds immediately from tool #1 even across an interleaved blank row", () => {
 		const live = [
 			user("u1"),
 			tool("t1"),
@@ -359,17 +333,17 @@ describe("live and reload plan an opened turn identically", () => {
 			tool("t2"),
 			prose("a2", "ok"),
 		];
-		const folded = foldPlan({
-			items: asItems(live),
+		const planned = condensePlan({
+			entries: live,
 			expanded: new Set(),
+			latch: new Map(),
 			live: true,
 		});
-		expect(folded.folds).toEqual([]);
-		expect(folded.items.map((i) => i.id)).toEqual([
+		expect(planned.bars).toHaveLength(1);
+		expect(planned.bars[0]?.hiddenIds).toEqual(["t1", "a1", "t2"]);
+		expect(planned.items.map((i) => i.id)).toEqual([
 			"u1",
-			"t1",
-			"a1",
-			"t2",
+			turnBarId("u1"),
 			"a2",
 		]);
 	});
