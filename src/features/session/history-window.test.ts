@@ -9,6 +9,7 @@ import { createProjectionStore } from "@/state/projection-store";
 import { createWarmCache, memoryWarmStore } from "@/state/warm-cache";
 import { loadFixture } from "@/testing/fixtures";
 import { HistoryWindow, journalAddressableRow } from "./history-window";
+import { LIVE_INLINE_UI } from "./live-inline-ui";
 import { mergeTranscript, rowIdentity } from "./runtime";
 
 const row = (id: string, text = id): TranscriptEntry => ({
@@ -51,6 +52,8 @@ const pager = (journal: TranscriptEntry[], limit = 17) =>
 			before === undefined
 				? journal.length
 				: journal.findIndex((entry) => entry.id === before);
+		// Core returns the same empty page for a missing anchor and the true start.
+		if (end < 0) return { entries: [], has_more: false };
 		const start = Math.max(0, end - limit);
 		return { entries: journal.slice(start, end), has_more: start > 0 };
 	});
@@ -103,7 +106,6 @@ describe("a warm conversation opening", () => {
 				requested.resolve();
 				return newest.promise;
 			}
-			expect(retained.some((entry) => entry.id === before)).toBe(true);
 			return older(before);
 		});
 		const reader = new HistoryWindow(fetch, () => {}, { autoHeal: true });
@@ -155,11 +157,16 @@ describe("a warm conversation opening", () => {
 		},
 	);
 
-	it.each(["live first", "HTTP first"])(
-		"restores an opener when the prior byte cap no longer displaces it (%s)",
-		async (order) => {
+	it.each([
+		["live first", true],
+		["HTTP first", true],
+		["live first", false],
+		["HTTP first", false],
+	])(
+		"restores an opener when the prior byte cap no longer displaces it (%s, prelude %s)",
+		async (order, prelude) => {
 			const notice = { ...row("n-before-opener"), kind: "notice" } as const;
-			const retained = [notice, ...journal.slice(0, 59)];
+			const retained = [...(prelude ? [notice] : []), ...journal.slice(0, 59)];
 			const savedTail = retained.slice(-39);
 			const warm = await hydrate(
 				projection([opener, ...savedTail], cappedFlags),
@@ -188,6 +195,238 @@ describe("a warm conversation opening", () => {
 		},
 	);
 
+	it("M2: does not page before a queued steer appended to the opening render", async () => {
+		const retained = journal.slice(0, 59);
+		const warm = await hydrate(projection([opener, ...tail], cappedFlags));
+		const { reader, older, fetch, finishNewest } = await open(
+			retained,
+			retained,
+		);
+		reader.seedFromCache(warm);
+		await finishNewest();
+		const queued = {
+			...row("00000000-0000-4000-8000-000000000001"),
+			kind: "steer",
+		} as const;
+		reader.accept(projection([...retained, queued]));
+		expect(fetch.mock.calls).toEqual([[undefined]]);
+		expect(reader.cursor).toBe("r001");
+		await reader.load();
+		expect
+			.soft(older.mock.calls, "journal cursor, not the queued UUID")
+			.toEqual([["r058"]]);
+		expect.soft(reader.olderState).toBe("end");
+		expect.soft(reader.error).toBeNull();
+		expect(ids(reader.visibleRows)).toEqual(ids([...retained, queued]));
+	});
+
+	it.each(["live first", "HTTP first"])(
+		"uses a steer UUID only after disk sees the delivery, not a later live-only assistant (%s)",
+		async (order) => {
+			const prelude = { ...row("n-before-opener"), kind: "notice" } as const;
+			const prior = [prelude, ...journal.slice(0, 59)];
+			const queued = {
+				...row("00000000-0000-4000-8000-000000000001"),
+				kind: "steer",
+			} as const;
+			const tool = {
+				...row("r058:call_boundary"),
+				kind: "tool",
+				tool_call_id: "boundary",
+			} as const;
+			const delivered = { ...queued, kind: "user" } as const;
+			const retained = [...prior, tool, delivered];
+			const warm = await hydrate(projection([opener, ...tail], cappedFlags));
+			const { reader, older, fetch, finishNewest } = await open(
+				retained,
+				retained,
+			);
+			reader.seedFromCache(warm);
+			const sendTime = projection([...prior, queued, tool]);
+			if (order === "live first") reader.accept(sendTime);
+			await finishNewest();
+			if (order === "HTTP first") reader.accept(sendTime);
+			const streaming = {
+				...row("00000000-0000-4000-8000-000000000002"),
+				kind: "assistant",
+				final: false,
+				text_complete: false,
+			} as const;
+			reader.accept(projection([...retained, streaming]));
+			expect(fetch.mock.calls).toEqual([[undefined]]);
+			await reader.load();
+			expect(older.mock.calls).toEqual([[delivered.id]]);
+			expect(reader).toMatchObject({ error: null, olderState: "end" });
+			expect(ids(reader.visibleRows)).toEqual(ids([...retained, streaming]));
+			expect(reader.visibleRows.at(-2)).toMatchObject({
+				id: delivered.id,
+				kind: "user",
+			});
+		},
+	);
+
+	it("pages from a disk-confirmed shared edge when HTTP clips a current live echo", async () => {
+		const prelude = { ...row("n-before-opener"), kind: "notice" } as const;
+		const retained = [prelude, ...journal.slice(0, 84)];
+		const warm = await hydrate(projection([opener, ...tail], cappedFlags));
+		const { reader, older, fetch, finishNewest } = await open(
+			retained,
+			retained,
+		);
+		reader.seedFromCache(warm);
+		reader.accept(projection(retained.slice(0, 60)));
+		await finishNewest();
+		expect(reader.cursor).toBe(prelude.id);
+		expect(fetch.mock.calls).toEqual([[undefined]]);
+		await reachBeginning(reader);
+		expect(older.mock.calls).toEqual([["r004"]]);
+		expect(ids(reader.visibleRows)).toEqual(ids(retained));
+	});
+
+	it("does not mistake an unmatched live seed for a retained beginning", async () => {
+		const retained = journal.slice(0, 59);
+		const warm = await hydrate(projection([opener, ...tail], cappedFlags));
+		const { reader, older, fetch, finishNewest } = await open(retained, []);
+		reader.seedFromCache(warm);
+		const liveOnly = {
+			...row("live-pending-assistant"),
+			kind: "assistant",
+			final: false,
+		} as const;
+		reader.accept(projection([opener, liveOnly]));
+		await finishNewest();
+		await reader.load();
+		expect(older.mock.calls).toEqual([[liveOnly.id]]);
+		expect(fetch.mock.calls).toEqual([[undefined], [liveOnly.id]]);
+		expect(reader).toMatchObject({
+			cursor: liveOnly.id,
+			olderState: "unknown",
+			error: "failed",
+			hasMore: true,
+		});
+		expect(ids(reader.visibleRows)).toEqual([liveOnly.id]);
+	});
+
+	it("lets an uncorroborated cache-only opener stay absent at a disk-confirmed beginning", async () => {
+		const retained = journal.slice(1, 10);
+		const warm = await hydrate(projection([opener, ...tail], cappedFlags));
+		const { reader, older, finishNewest } = await open(retained, retained);
+		reader.seedFromCache(warm);
+		await finishNewest();
+		await reachBeginning(reader);
+		expect(older.mock.calls).toEqual([["r001"]]);
+		expect(ids(reader.visibleRows)).toEqual(ids(retained));
+	});
+
+	it("refuses an empty warm witness removed after the disk render without advancing the cursor", async () => {
+		const retained = journal.slice(0, 58);
+		const warm = await hydrate(projection([opener, ...tail], cappedFlags));
+		const { reader, older, fetch, finishNewest } = await open(
+			retained,
+			journal.slice(0, 59),
+		);
+		reader.seedFromCache(warm);
+		await finishNewest();
+		const visible = reader.visibleRows;
+		const cursor = reader.cursor;
+		await reader.load();
+		expect(older.mock.calls).toEqual([["r058"]]);
+		expect(reader).toMatchObject({
+			cursor,
+			error: "failed",
+			errorScope: "older",
+			olderState: "unknown",
+			hasMore: true,
+		});
+		expect(reader.visibleRows).toBe(visible);
+		expect(fetch.mock.calls).toEqual([[undefined], ["r058"]]);
+		await reader.retry();
+		expect(older.mock.calls).toEqual([["r058"], ["r058"]]);
+		expect(reader.olderState).toBe("unknown");
+	});
+
+	it("refuses to end if a nonempty terminal page never places the freshly echoed opener", async () => {
+		const retained = journal.slice(1, 59);
+		const warm = await hydrate(projection([opener, ...tail], cappedFlags));
+		const { reader, older, finishNewest } = await open(
+			retained,
+			journal.slice(0, 59),
+		);
+		reader.seedFromCache(warm);
+		await finishNewest();
+		await reader.load();
+		expect(older.mock.calls).toEqual([["r058"]]);
+		expect(reader).toMatchObject({
+			error: "failed",
+			olderState: "unknown",
+			hasMore: true,
+		});
+		expect(ids(reader.visibleRows)).toEqual(ids(retained));
+	});
+
+	it("M3: keeps live reasoning with its assistant on an overlapping before page", async () => {
+		const retained = journal.slice(0, 59);
+		const warm = await hydrate(projection([opener, ...tail], cappedFlags));
+		const { reader, older, finishNewest } = await open(retained, retained);
+		const reasoning = { ...row("rz-r003"), kind: "reasoning" } as const;
+		const interleaved = [
+			...retained.slice(0, 3),
+			reasoning,
+			...retained.slice(3),
+		];
+		reader.seedFromCache(warm);
+		await finishNewest();
+		reader.accept(projection(interleaved));
+		expect(ids(reader.visibleRows)).toEqual(ids(interleaved.slice(1)));
+		await reader.load();
+		expect(older.mock.calls).toEqual([["r058"]]);
+		expect(reader.error).toBeNull();
+		expect
+			.soft(ids(reader.visibleRows).slice(3, 5))
+			.toEqual(ids(interleaved.slice(3, 5)));
+		expect(ids(reader.visibleRows)).toEqual(ids(interleaved));
+	});
+
+	it("does not assign a misleading reasoning ID to a nonadjacent assistant or consume an extra occurrence", async () => {
+		const retained = journal.slice(0, 59);
+		const warm = await hydrate(projection([opener, ...tail], cappedFlags));
+		const { reader, finishNewest } = await open(retained, retained);
+		const duplicate = {
+			...row("r003", "unclaimed occurrence"),
+			kind: "assistant",
+		} as const;
+		const ambiguous = { ...row("rz-r003"), kind: "reasoning" } as const;
+		const misleading = { ...row("rz-r005"), kind: "reasoning" } as const;
+		reader.seedFromCache(warm);
+		await finishNewest();
+		reader.accept(
+			projection([
+				...retained.slice(0, 3),
+				ambiguous,
+				...retained.slice(3, 7),
+				duplicate,
+				misleading,
+				...retained.slice(7),
+			]),
+		);
+		await reader.load();
+		const result = reader.visibleRows;
+		const extras = new Set([ambiguous.id, misleading.id, duplicate.text]);
+		expect(ids(result.filter((row) => !extras.has(row.text)))).toEqual(
+			ids(retained),
+		);
+		expect(
+			result.filter((row) => extras.has(row.text)).map((row) => row.text),
+		).toEqual([ambiguous.text, duplicate.text, misleading.text]);
+		for (const [id, reason] of [
+			["r003", ambiguous],
+			["r005", misleading],
+		] as const) {
+			const owner = result.findIndex((row) => row.id === id && row.text === id);
+			expect(result[owner - 1]?.id).not.toBe(reason.id);
+		}
+	});
+
 	it.each(["live first", "HTTP first"])(
 		"keeps a warm pinned opener detached across flagless compaction and restores journal order (%s)",
 		async (order) => {
@@ -210,28 +449,62 @@ describe("a warm conversation opening", () => {
 			reader.seedFromCache(warm);
 			expect(ids(reader.visibleRows)).toEqual(ids(cachedTail));
 			const liveOnly = { ...row("rz-current"), kind: "reasoning" } as const;
-			const current = projection([...render, liveOnly]);
+			const reasoning = { ...row("rz-r245"), kind: "reasoning" } as const;
+			const withReasoning = (rows: TranscriptEntry[]) =>
+				rows.flatMap((row) => (row.id === "r245" ? [reasoning, row] : [row]));
+			const current = projection([...withReasoning(render), liveOnly], {
+				inline_ui: {
+					version: 1,
+					messages: {
+						r251: {
+							version: 1,
+							text: "Table",
+							widgets: [
+								{
+									offset: 0,
+									payload: {
+										type: "table",
+										title: "Counts",
+										columns: ["N"],
+										rows: [[3]],
+									},
+								},
+							],
+						},
+					},
+				},
+			});
 			expect(current.transcript_head_pinned).toBeUndefined();
 			if (order === "live first") {
 				reader.accept(current);
 				expect
 					.soft(ids(reader.visibleRows))
-					.toEqual(ids([marker, ...renderTail, liveOnly]));
+					.toEqual(ids([...withReasoning([marker, ...renderTail]), liveOnly]));
 			}
 			await finishNewest();
 			expect.soft(ids(reader.visibleRows)).not.toContain(opener.id);
 			if (order === "HTTP first") reader.accept(current);
 			expect
 				.soft(ids(reader.visibleRows))
-				.toEqual(ids([marker, ...renderTail, liveOnly]));
+				.toEqual(ids([...withReasoning([marker, ...renderTail]), liveOnly]));
+			const suffixAnchor = reader.visibleRows.find((row) => row.id === "r251");
+			expect(suffixAnchor?.[LIVE_INLINE_UI]?.map((part) => part.kind)).toEqual([
+				"ui",
+				"markdown",
+			]);
 			await reader.load();
 			expect.soft(older.mock.calls[0]?.[0]).toBe(marker.id);
 			expect
 				.soft(ids(reader.visibleRows))
-				.toEqual(ids(retained.slice(170).concat(liveOnly)));
+				.toEqual(ids([...withReasoning(retained.slice(170)), liveOnly]));
 			await reachBeginning(reader);
 			expect(older.mock.calls.length).toBeGreaterThanOrEqual(2);
-			expect(ids(reader.visibleRows)).toEqual(ids([...retained, liveOnly]));
+			expect(ids(reader.visibleRows)).toEqual(
+				ids([...withReasoning(retained), liveOnly]),
+			);
+			expect(reader.visibleRows.find((row) => row.id === "r251")).toBe(
+				suffixAnchor,
+			);
 			// Paging restores the real copy, but a later compacted re-echo of
 			// that ID alone still cannot join disjoint tails.
 			const next = projection([
