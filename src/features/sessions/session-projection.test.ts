@@ -17,6 +17,9 @@ import {
 	visiblePeers,
 } from "@/features/sessions/session-projection";
 import { renderFor, resetLocaleSource, setLocaleSource } from "@/i18n";
+import enRemote from "@/i18n/catalogues/en/mobile.remote_sessions.json";
+import frRemote from "@/i18n/catalogues/fr/mobile.remote_sessions.json";
+import urRemote from "@/i18n/catalogues/ur/mobile.remote_sessions.json";
 
 /**
  * The list's decisions, where a decision is not observable from a rendered frame.
@@ -609,6 +612,59 @@ describe("remote rows", () => {
 			{ deviceId: "d_a", label: "Alpha" },
 			{ deviceId: "d_b", label: "Beta" },
 		]);
+	});
+});
+
+/* PR #365 design D4: the two fallbacks used to be English literals inside a
+ * plain .ts module, which the string scanner cannot see, so every locale got
+ * "device …<tail>" / "another device" inside its translated sentence. Expected
+ * values come from the catalogue JSON itself (not renderFor, which is the path
+ * under test), with `{tail}` substituted by hand, so a value edit stays green
+ * and a regression to a literal does not. fr is LTR Latin; ur is RTL Arabic
+ * script around a Latin tail. */
+describe("the remote device label speaks the reader's language", () => {
+	afterEach(resetLocaleSource);
+
+	const ID = "d_00ff00a1b2c3";
+	const TAIL = "a1b2c3";
+	const cases = [
+		["fr", frRemote],
+		["ur", urRemote],
+	] as const;
+
+	it.each(cases)(
+		"%s: both fallbacks come from the catalogue",
+		(locale, cat) => {
+			setLocaleSource(() => locale);
+			const idTail = cat["mobile.remote_sessions.device_label.id_tail"];
+			const unknown = cat["mobile.remote_sessions.device_label.unknown"];
+			// Guard: a value equal to English would pass without the locale applying.
+			expect(idTail).not.toBe(
+				enRemote["mobile.remote_sessions.device_label.id_tail"],
+			);
+			expect(unknown).not.toBe(
+				enRemote["mobile.remote_sessions.device_label.unknown"],
+			);
+			expect(ID.slice(-6)).toBe(TAIL);
+
+			const tailed = remoteDeviceLabel({
+				owner_device_name: "",
+				owner_device: ID,
+			});
+			expect(tailed).toBe(idTail.replace("{tail}", TAIL));
+			// Only the tail is shown — never the whole id.
+			expect(tailed).not.toContain(ID);
+			expect(
+				remoteDeviceLabel({ owner_device_name: "  ", owner_device: "  " }),
+			).toBe(unknown);
+		},
+	);
+
+	it.each(cases)("%s: a named device passes through verbatim", (locale) => {
+		setLocaleSource(() => locale);
+		expect(
+			remoteDeviceLabel({ owner_device_name: "Studio Mac", owner_device: ID }),
+		).toBe("Studio Mac");
 	});
 });
 

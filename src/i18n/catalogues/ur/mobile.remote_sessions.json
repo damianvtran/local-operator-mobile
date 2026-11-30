@@ -29,5 +29,7 @@
 	"mobile.remote_sessions.file_save_label": "{name} محفوظ کریں",
 	"mobile.remote_sessions.row_long_press_hint": "واپس لائیں، منتقل کریں یا کاپی کریں",
 	"mobile.remote_sessions.media_changed": "ڈاؤن لوڈ کے دوران یہ میڈیا بدل گیا یا رسائی ختم ہو گئی۔ کچھ بھی نہیں کھولا گیا۔ مالک کمپیوٹر دستیاب ہونے پر دوبارہ کوشش کریں۔",
-	"mobile.remote_sessions.supplement_needs_running": "اس فائل کے لیے گفتگو کا مالک کمپیوٹر پر چلنا ضروری ہے۔ فائل وہیں کھولیں یا گفتگو وہیں دوبارہ جاری کریں، پھر کوشش کریں۔"
+	"mobile.remote_sessions.supplement_needs_running": "اس فائل کے لیے گفتگو کا مالک کمپیوٹر پر چلنا ضروری ہے۔ فائل وہیں کھولیں یا گفتگو وہیں دوبارہ جاری کریں، پھر کوشش کریں۔",
+	"mobile.remote_sessions.device_label.id_tail": "ڈیوائس …{tail}",
+	"mobile.remote_sessions.device_label.unknown": "کسی اور ڈیوائس"
 }

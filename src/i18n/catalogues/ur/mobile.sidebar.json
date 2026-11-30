@@ -56,7 +56,7 @@
 	"mobile.sidebar.empty.no_route_next": "یہ ایپ آپ کے اپنے کمپیوٹر پر سیشنز چلاتی ہے، اس لیے پہلے ایک کمپیوٹر ضروری ہے۔",
 	"mobile.sidebar.empty.none_headline": "ابھی کوئی سیشن نہیں۔",
 	"mobile.sidebar.empty.none_next": "سیشن آپ کے کمپیوٹر پر ایجنٹ کے ساتھ ایک گفتگو ہے۔ ایک شروع کریں تو وہ یہاں نظر آئے گا۔",
-	"mobile.sidebar.row.on_device": "ڈیوائس {device} پر",
+	"mobile.sidebar.row.on_device": "{device} پر",
 	"mobile.sidebar.row_status.approval": "منظوری",
 	"mobile.sidebar.row_status.question": "سوال",
 	"mobile.sidebar.row_status.not_reachable": "پہنچ سے باہر",
@@ -64,7 +64,7 @@
 	"mobile.sidebar.row_status.not_answering": "جواب نہیں دے رہی",
 	"mobile.sidebar.row_label.waiting": "{kind, select, approval {منظوری زیر التوا} other {سوال زیر التوا}}",
 	"mobile.sidebar.row_label.working": "کام جاری",
-	"mobile.sidebar.row_label.on_device": "ڈیوائس {device} پر",
+	"mobile.sidebar.row_label.on_device": "{device} پر",
 	"mobile.sidebar.row_label.open": "کھلی ہوئی",
 	"mobile.sidebar.row_label.join": "{first}، {second}"
 }

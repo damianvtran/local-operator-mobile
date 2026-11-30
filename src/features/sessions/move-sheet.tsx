@@ -457,7 +457,8 @@ const PickBody = ({
 	useLocaleFrame();
 	const accent = useTokenColor("accent");
 	// The "where it is now" line composes translated prose around a device name
-	// that is usually Latin (and whose fallbacks always are). Urdu's unreachable
+	// that is usually Latin (its fallbacks are localized, but the id tail stays
+	// Latin). Urdu's unreachable
 	// line (`move_pick.cannot_reach`) leads with that name, so first-strong
 	// detection would set the paragraph LTR and misorder the postposition. State
 	// the page's base instead; called before the early return (rules of hooks).

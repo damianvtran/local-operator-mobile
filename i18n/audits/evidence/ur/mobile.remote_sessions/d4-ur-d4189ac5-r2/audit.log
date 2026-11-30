@@ -1,0 +1,351 @@
+# audit.log — d4-ur-d4189ac5-r2 — commands and outputs (shared delta checks across fr/ru/ur)
+
+$ git rev-parse 67874eb0 HEAD; git log --oneline -3 67874eb0; git status --short | head
+[exit 0]
+67874eb0b966656f062adc79b437cf7306650c38
+67874eb0b966656f062adc79b437cf7306650c38
+67874eb0 feat(i18n): translate the remote device label's fallbacks
+011d5cf4 feat(i18n): key the remote device label's fallbacks
+740a12eb Merge pull request #407 from damianvtran/fix/session-composer-polish
+
+
+$ git diff --stat 011d5cf42d6dead0c012055c239e4d483a3028e2..67874eb0
+[exit 0]
+ .../d4-es-bb86d96e-r1/audit.log                    |  43 +++++
+ .../d4-es-bb86d96e-r1/record.json                  | 134 ++++++++++++++++
+ .../d4-es-bb86d96e-r1/report.md                    |  24 +++
+ .../d4-fr-bb86d96e-r1/audit.log                    |  47 ++++++
+ .../d4-fr-bb86d96e-r1/record.json                  | 156 ++++++++++++++++++
+ .../d4-fr-bb86d96e-r1/report.md                    |  24 +++
+ .../d4-hi-bb86d96e-r1/audit.log                    |  43 +++++
+ .../d4-hi-bb86d96e-r1/record.json                  | 134 ++++++++++++++++
+ .../d4-hi-bb86d96e-r1/report.md                    |  24 +++
+ .../d4-ru-bb86d96e-r1/audit.log                    |  48 ++++++
+ .../d4-ru-bb86d96e-r1/record.json                  | 170 ++++++++++++++++++++
+ .../d4-ru-bb86d96e-r1/report.md                    |  25 +++
+ .../d4-ur-bb86d96e-r1/audit.log                    |  53 +++++++
+ .../d4-ur-bb86d96e-r1/record.json                  | 176 +++++++++++++++++++++
+ .../d4-ur-bb86d96e-r1/report.md                    |  25 +++
+ .../d4-vi-bb86d96e-r1/audit.log                    |  43 +++++
+ .../d4-vi-bb86d96e-r1/record.json                  | 134 ++++++++++++++++
+ .../d4-vi-bb86d96e-r1/report.md                    |  24 +++
+ .../d4-zh-CN-bb86d96e-r1/audit.log                 |  43 +++++
+ .../d4-zh-CN-bb86d96e-r1/record.json               | 134 ++++++++++++++++
+ .../d4-zh-CN-bb86d96e-r1/report.md                 |  24 +++
+ src/features/sessions/session-projection.test.ts   |  56 +++++++
+ src/i18n/__tests__/composed-dir-sites.test.ts      |  13 +-
+ src/i18n/catalogue.gen.ts                          |  31 +++-
+ src/i18n/catalogues/es/mobile.remote_sessions.json |   4 +-
+ src/i18n/catalogues/fr/mobile.remote_sessions.json |   6 +-
+ src/i18n/catalogues/hi/mobile.remote_sessions.json |   4 +-
+ src/i18n/catalogues/ru/mobile.remote_sessions.json |   6 +-
+ src/i18n/catalogues/ur/mobile.remote_sessions.json |   4 +-
+ src/i18n/catalogues/ur/mobile.sidebar.json         |   4 +-
+ src/i18n/catalogues/vi/mobile.remote_sessions.json |   4 +-
+ .../catalogues/zh-CN/mobile.remote_sessions.json   |   4 +-
+ src/ui/components/list-row.tsx                     |   7 +-
+ 33 files changed, 1648 insertions(+), 23 deletions(-)
+
+
+$ git diff 011d5cf42d6dead0c012055c239e4d483a3028e2..67874eb0 -- src/i18n/catalogues
+[exit 0]
+diff --git a/src/i18n/catalogues/es/mobile.remote_sessions.json b/src/i18n/catalogues/es/mobile.remote_sessions.json
+index 486be361..93a311bc 100644
+--- a/src/i18n/catalogues/es/mobile.remote_sessions.json
++++ b/src/i18n/catalogues/es/mobile.remote_sessions.json
+@@ -29,5 +29,7 @@
+ 	"mobile.remote_sessions.file_save_label": "Guardar {name}",
+ 	"mobile.remote_sessions.row_long_press_hint": "Recuperar, mover o copiar",
+ 	"mobile.remote_sessions.media_changed": "Este contenido multimedia cambió o se perdió el acceso durante la descarga. No se abrió nada. Vuelve a intentarlo cuando el equipo propietario esté disponible.",
+-	"mobile.remote_sessions.supplement_needs_running": "Este archivo necesita que la conversación esté en ejecución en el equipo propietario. Ábrelo allí o reanuda la conversación allí y vuelve a intentarlo."
++	"mobile.remote_sessions.supplement_needs_running": "Este archivo necesita que la conversación esté en ejecución en el equipo propietario. Ábrelo allí o reanuda la conversación allí y vuelve a intentarlo.",
++	"mobile.remote_sessions.device_label.id_tail": "el dispositivo …{tail}",
++	"mobile.remote_sessions.device_label.unknown": "otro dispositivo"
+ }
+diff --git a/src/i18n/catalogues/fr/mobile.remote_sessions.json b/src/i18n/catalogues/fr/mobile.remote_sessions.json
+index ba2ed719..71fd6541 100644
+--- a/src/i18n/catalogues/fr/mobile.remote_sessions.json
++++ b/src/i18n/catalogues/fr/mobile.remote_sessions.json
+@@ -1,6 +1,6 @@
+ {
+ 	"mobile.remote_sessions.move_pick.right_now": "Actuellement",
+-	"mobile.remote_sessions.move_pick.cannot_reach": "{device} est injoignable",
++	"mobile.remote_sessions.move_pick.cannot_reach": "Impossible de joindre {device}",
+ 	"mobile.remote_sessions.move_pick.no_answer": "Il n’a pas répondu à la demande de cet ordinateur.",
+ 	"mobile.remote_sessions.move_pick.on_this_computer": "Sur cet ordinateur",
+ 	"mobile.remote_sessions.move_pick.no_devices": "Aucun autre appareil n’est visible.",
+@@ -29,5 +29,7 @@
+ 	"mobile.remote_sessions.file_save_label": "Enregistrer {name}",
+ 	"mobile.remote_sessions.row_long_press_hint": "Rapatrier, déplacer ou copier",
+ 	"mobile.remote_sessions.media_changed": "Ce média a changé ou l’accès a pris fin pendant le téléchargement. Rien n’a été ouvert. Réessayez lorsque l’ordinateur propriétaire sera disponible.",
+-	"mobile.remote_sessions.supplement_needs_running": "Ce fichier nécessite que la conversation soit en cours sur son ordinateur propriétaire. Ouvrez-le là-bas ou reprenez-y la conversation, puis réessayez."
++	"mobile.remote_sessions.supplement_needs_running": "Ce fichier nécessite que la conversation soit en cours sur son ordinateur propriétaire. Ouvrez-le là-bas ou reprenez-y la conversation, puis réessayez.",
++	"mobile.remote_sessions.device_label.id_tail": "l’appareil …{tail}",
++	"mobile.remote_sessions.device_label.unknown": "un autre appareil"
+ }
+diff --git a/src/i18n/catalogues/hi/mobile.remote_sessions.json b/src/i18n/catalogues/hi/mobile.remote_sessions.json
+index ed5ede12..7e2d531d 100644
+--- a/src/i18n/catalogues/hi/mobile.remote_sessions.json
++++ b/src/i18n/catalogues/hi/mobile.remote_sessions.json
+@@ -29,5 +29,7 @@
+ 	"mobile.remote_sessions.file_save_label": "{name} सहेजें",
+ 	"mobile.remote_sessions.row_long_press_hint": "वापस लाएँ, ले जाएँ या कॉपी करें",
+ 	"mobile.remote_sessions.media_changed": "डाउनलोड के दौरान यह मीडिया बदल गया या पहुँच समाप्त हो गई। कुछ भी नहीं खोला गया। स्वामी कंप्यूटर उपलब्ध होने पर फिर कोशिश करें।",
+-	"mobile.remote_sessions.supplement_needs_running": "इस फ़ाइल के लिए बातचीत का उसके स्वामी कंप्यूटर पर चलना ज़रूरी है। फ़ाइल वहीं खोलें या बातचीत वहीं फिर शुरू करें, फिर कोशिश करें।"
++	"mobile.remote_sessions.supplement_needs_running": "इस फ़ाइल के लिए बातचीत का उसके स्वामी कंप्यूटर पर चलना ज़रूरी है। फ़ाइल वहीं खोलें या बातचीत वहीं फिर शुरू करें, फिर कोशिश करें।",
++	"mobile.remote_sessions.device_label.id_tail": "डिवाइस …{tail}",
++	"mobile.remote_sessions.device_label.unknown": "किसी दूसरे डिवाइस"
+ }
+diff --git a/src/i18n/catalogues/ru/mobile.remote_sessions.json b/src/i18n/catalogues/ru/mobile.remote_sessions.json
+index abf4040b..598b7e8b 100644
+--- a/src/i18n/catalogues/ru/mobile.remote_sessions.json
++++ b/src/i18n/catalogues/ru/mobile.remote_sessions.json
+@@ -1,6 +1,6 @@
+ {
+ 	"mobile.remote_sessions.move_pick.right_now": "Сейчас",
+-	"mobile.remote_sessions.move_pick.cannot_reach": "{device}: нет связи",
++	"mobile.remote_sessions.move_pick.cannot_reach": "На {device} — нет связи",
+ 	"mobile.remote_sessions.move_pick.no_answer": "Удалённый компьютер не ответил на запрос этого компьютера.",
+ 	"mobile.remote_sessions.move_pick.on_this_computer": "На этом компьютере",
+ 	"mobile.remote_sessions.move_pick.no_devices": "Другие устройства не видны.",
+@@ -29,5 +29,7 @@
+ 	"mobile.remote_sessions.file_save_label": "Сохранить {name}",
+ 	"mobile.remote_sessions.row_long_press_hint": "Вернуть, переместить или скопировать",
+ 	"mobile.remote_sessions.media_changed": "Во время загрузки медиафайл изменился или доступ к нему прекратился. Ничего не было открыто. Повторите попытку, когда компьютер-владелец будет доступен.",
+-	"mobile.remote_sessions.supplement_needs_running": "Для этого файла беседа должна выполняться на компьютере-владельце. Откройте файл там или возобновите там беседу, затем повторите попытку."
++	"mobile.remote_sessions.supplement_needs_running": "Для этого файла беседа должна выполняться на компьютере-владельце. Откройте файл там или возобновите там беседу, затем повторите попытку.",
++	"mobile.remote_sessions.device_label.id_tail": "устройстве …{tail}",
++	"mobile.remote_sessions.device_label.unknown": "другом устройстве"
+ }
+diff --git a/src/i18n/catalogues/ur/mobile.remote_sessions.json b/src/i18n/catalogues/ur/mobile.remote_sessions.json
+index 788dd805..99b4e129 100644
+--- a/src/i18n/catalogues/ur/mobile.remote_sessions.json
++++ b/src/i18n/catalogues/ur/mobile.remote_sessions.json
+@@ -29,5 +29,7 @@
+ 	"mobile.remote_sessions.file_save_label": "{name} محفوظ کریں",
+ 	"mobile.remote_sessions.row_long_press_hint": "واپس لائیں، منتقل کریں یا کاپی کریں",
+ 	"mobile.remote_sessions.media_changed": "ڈاؤن لوڈ کے دوران یہ میڈیا بدل گیا یا رسائی ختم ہو گئی۔ کچھ بھی نہیں کھولا گیا۔ مالک کمپیوٹر دستیاب ہونے پر دوبارہ کوشش کریں۔",
+-	"mobile.remote_sessions.supplement_needs_running": "اس فائل کے لیے گفتگو کا مالک کمپیوٹر پر چلنا ضروری ہے۔ فائل وہیں کھولیں یا گفتگو وہیں دوبارہ جاری کریں، پھر کوشش کریں۔"
++	"mobile.remote_sessions.supplement_needs_running": "اس فائل کے لیے گفتگو کا مالک کمپیوٹر پر چلنا ضروری ہے۔ فائل وہیں کھولیں یا گفتگو وہیں دوبارہ جاری کریں، پھر کوشش کریں۔",
++	"mobile.remote_sessions.device_label.id_tail": "ڈیوائس …{tail}",
++	"mobile.remote_sessions.device_label.unknown": "کسی اور ڈیوائس"
+ }
+diff --git a/src/i18n/catalogues/ur/mobile.sidebar.json b/src/i18n/catalogues/ur/mobile.sidebar.json
+index f8ad6276..1ed81c11 100644
+--- a/src/i18n/catalogues/ur/mobile.sidebar.json
++++ b/src/i18n/catalogues/ur/mobile.sidebar.json
+@@ -56,7 +56,7 @@
+ 	"mobile.sidebar.empty.no_route_next": "یہ ایپ آپ کے اپنے کمپیوٹر پر سیشنز چلاتی ہے، اس لیے پہلے ایک کمپیوٹر ضروری ہے۔",
+ 	"mobile.sidebar.empty.none_headline": "ابھی کوئی سیشن نہیں۔",
+ 	"mobile.sidebar.empty.none_next": "سیشن آپ کے کمپیوٹر پر ایجنٹ کے ساتھ ایک گفتگو ہے۔ ایک شروع کریں تو وہ یہاں نظر آئے گا۔",
+-	"mobile.sidebar.row.on_device": "ڈیوائس {device} پر",
++	"mobile.sidebar.row.on_device": "{device} پر",
+ 	"mobile.sidebar.row_status.approval": "منظوری",
+ 	"mobile.sidebar.row_status.question": "سوال",
+ 	"mobile.sidebar.row_status.not_reachable": "پہنچ سے باہر",
+@@ -64,7 +64,7 @@
+ 	"mobile.sidebar.row_status.not_answering": "جواب نہیں دے رہی",
+ 	"mobile.sidebar.row_label.waiting": "{kind, select, approval {منظوری زیر التوا} other {سوال زیر التوا}}",
+ 	"mobile.sidebar.row_label.working": "کام جاری",
+-	"mobile.sidebar.row_label.on_device": "ڈیوائس {device} پر",
++	"mobile.sidebar.row_label.on_device": "{device} پر",
+ 	"mobile.sidebar.row_label.open": "کھلی ہوئی",
+ 	"mobile.sidebar.row_label.join": "{first}، {second}"
+ }
+diff --git a/src/i18n/catalogues/vi/mobile.remote_sessions.json b/src/i18n/catalogues/vi/mobile.remote_sessions.json
+index 73ee6f66..43f9a075 100644
+--- a/src/i18n/catalogues/vi/mobile.remote_sessions.json
++++ b/src/i18n/catalogues/vi/mobile.remote_sessions.json
+@@ -29,5 +29,7 @@
+ 	"mobile.remote_sessions.file_save_label": "Lưu {name}",
+ 	"mobile.remote_sessions.row_long_press_hint": "Thu hồi, di chuyển hoặc sao chép",
+ 	"mobile.remote_sessions.media_changed": "Nội dung đa phương tiện đã thay đổi hoặc quyền truy cập đã kết thúc khi đang tải xuống. Chưa mở nội dung nào. Hãy thử lại khi máy tính sở hữu cuộc trò chuyện sẵn sàng.",
+-	"mobile.remote_sessions.supplement_needs_running": "Tệp này cần cuộc trò chuyện đang chạy trên máy tính sở hữu. Hãy mở tệp hoặc tiếp tục cuộc trò chuyện trên máy tính đó, rồi thử lại."
++	"mobile.remote_sessions.supplement_needs_running": "Tệp này cần cuộc trò chuyện đang chạy trên máy tính sở hữu. Hãy mở tệp hoặc tiếp tục cuộc trò chuyện trên máy tính đó, rồi thử lại.",
++	"mobile.remote_sessions.device_label.id_tail": "thiết bị …{tail}",
++	"mobile.remote_sessions.device_label.unknown": "thiết bị khác"
+ }
+diff --git a/src/i18n/catalogues/zh-CN/mobile.remote_sessions.json b/src/i18n/catalogues/zh-CN/mobile.remote_sessions.json
+index 0b06713e..646c08d3 100644
+--- a/src/i18n/catalogues/zh-CN/mobile.remote_sessions.json
++++ b/src/i18n/catalogues/zh-CN/mobile.remote_sessions.json
+@@ -29,5 +29,7 @@
+ 	"mobile.remote_sessions.file_save_label": "保存 {name}",
+ 	"mobile.remote_sessions.row_long_press_hint": "召回、移动或复制",
+ 	"mobile.remote_sessions.media_changed": "下载期间，此媒体已更改或访问权限已失效。未打开任何内容。请在所属电脑可用时重试。",
+-	"mobile.remote_sessions.supplement_needs_running": "此文件需要对话正在所属电脑上运行。请在那台电脑上打开文件，或恢复对话后重试。"
++	"mobile.remote_sessions.supplement_needs_running": "此文件需要对话正在所属电脑上运行。请在那台电脑上打开文件，或恢复对话后重试。",
++	"mobile.remote_sessions.device_label.id_tail": "设备…{tail}",
++	"mobile.remote_sessions.device_label.unknown": "另一台设备"
+ }
+
+
+$ git diff --name-only 011d5cf42d6dead0c012055c239e4d483a3028e2..67874eb0 -- src/i18n/catalogues
+[exit 0]
+src/i18n/catalogues/es/mobile.remote_sessions.json
+src/i18n/catalogues/fr/mobile.remote_sessions.json
+src/i18n/catalogues/hi/mobile.remote_sessions.json
+src/i18n/catalogues/ru/mobile.remote_sessions.json
+src/i18n/catalogues/ur/mobile.remote_sessions.json
+src/i18n/catalogues/ur/mobile.sidebar.json
+src/i18n/catalogues/vi/mobile.remote_sessions.json
+src/i18n/catalogues/zh-CN/mobile.remote_sessions.json
+
+
+# structured JSON diff of catalogue files A..B (python json.loads on git show)
+('es', 'mobile.remote_sessions.device_label.id_tail', None, 'el dispositivo …{tail}')
+('es', 'mobile.remote_sessions.device_label.unknown', None, 'otro dispositivo')
+('fr', 'mobile.remote_sessions.device_label.id_tail', None, 'l’appareil …{tail}')
+('fr', 'mobile.remote_sessions.device_label.unknown', None, 'un autre appareil')
+('fr', 'mobile.remote_sessions.move_pick.cannot_reach', '{device} est injoignable', 'Impossible de joindre {device}')
+('hi', 'mobile.remote_sessions.device_label.id_tail', None, 'डिवाइस …{tail}')
+('hi', 'mobile.remote_sessions.device_label.unknown', None, 'किसी दूसरे डिवाइस')
+('ru', 'mobile.remote_sessions.device_label.id_tail', None, 'устройстве …{tail}')
+('ru', 'mobile.remote_sessions.device_label.unknown', None, 'другом устройстве')
+('ru', 'mobile.remote_sessions.move_pick.cannot_reach', '{device}: нет связи', 'На {device} — нет связи')
+('ur', 'mobile.remote_sessions.device_label.id_tail', None, 'ڈیوائس …{tail}')
+('ur', 'mobile.remote_sessions.device_label.unknown', None, 'کسی اور ڈیوائس')
+('ur', 'mobile.sidebar.row.on_device', 'ڈیوائس {device} پر', '{device} پر')
+('ur', 'mobile.sidebar.row_label.on_device', 'ڈیوائس {device} پر', '{device} پر')
+('vi', 'mobile.remote_sessions.device_label.id_tail', None, 'thiết bị …{tail}')
+('vi', 'mobile.remote_sessions.device_label.unknown', None, 'thiết bị khác')
+('zh-CN', 'mobile.remote_sessions.device_label.id_tail', None, '设备…{tail}')
+('zh-CN', 'mobile.remote_sessions.device_label.unknown', None, '另一台设备')
+
+$ git diff --numstat 011d5cf42d6dead0c012055c239e4d483a3028e2..67874eb0 -- src/i18n/catalogues
+[exit 0]
+3	1	src/i18n/catalogues/es/mobile.remote_sessions.json
+4	2	src/i18n/catalogues/fr/mobile.remote_sessions.json
+3	1	src/i18n/catalogues/hi/mobile.remote_sessions.json
+4	2	src/i18n/catalogues/ru/mobile.remote_sessions.json
+3	1	src/i18n/catalogues/ur/mobile.remote_sessions.json
+2	2	src/i18n/catalogues/ur/mobile.sidebar.json
+3	1	src/i18n/catalogues/vi/mobile.remote_sessions.json
+3	1	src/i18n/catalogues/zh-CN/mobile.remote_sessions.json
+
+
+# check1: committed frame value vs r1 proposed_text (utf-8 bytes)
+('fr', 'fr-F1', 'mobile.remote_sessions.move_pick.cannot_reach', 'Impossible de joindre {device}', 'Impossible de joindre {device}', True, '496d706f737369626c65206465206a6f696e647265207b6465766963657d')
+('ru', 'ru-F1', 'mobile.remote_sessions.move_pick.cannot_reach', 'На {device} — нет связи', 'На {device} — нет связи', True, 'd09dd0b0207b6465766963657d20e2809420d0bdd0b5d18220d181d0b2d18fd0b7d0b8')
+('ur', 'ur-F1', 'mobile.sidebar.row.on_device', '{device} پر', '{device} پر', True, '7b6465766963657d20d9bed8b1')
+('ur', 'ur-F2', 'mobile.sidebar.row_label.on_device', '{device} پر', '{device} پر', True, '7b6465766963657d20d9bed8b1')
+
+# check2: draft sha256 vs manifest; committed device_label values == draft values (bytes)
+('fr', True, '287d35fe109bd059', True, 2)
+('es', True, '4539e54b8b0c3be2', True, 2)
+('zh-CN', True, '77eb76cdf4f7a1dc', True, 2)
+('ru', True, '73e99e4ebdb739d1', True, 2)
+('vi', True, '82673de62f7abc0b', True, 2)
+('hi', True, '944d6b11cd4f683f', True, 2)
+('ur', True, '534a3bc6550fe29b', True, 2)
+
+$ git diff --quiet 011d5cf42d6dead0c012055c239e4d483a3028e2..67874eb0 -- src/i18n/catalogues/en; echo en_unchanged_exit=$?
+[exit 0]
+en_unchanged_exit=0
+
+
+$ git ls-tree -r --name-only 67874eb0 src/i18n | grep -iE 'format|parse|message|icu' | head; ls node_modules >/dev/null 2>&1 && echo nm_ok
+[exit 1]
+src/i18n/__tests__/messages.test.ts
+src/i18n/messages.ts
+
+
+$ git status --porcelain | wc -l; node --version; ls -la node_modules 2>&1 | head -2; grep -nE '^export' src/i18n/messages.ts; grep -nE '^import' src/i18n/messages.ts
+[exit 1]
+       0
+v24.22.1
+ls: node_modules: No such file or directory
+56:export type MessageArgumentKind = "text" | "plural" | "select";
+58:export type MessageArguments = Readonly<Record<string, string | number>>;
+75:export interface ParsedMessage {
+126:export function pluralCategory(locale: string, count: number): string {
+133:export function parseMessage(source: string): ParsedMessage {
+409:export function formatMessage(
+
+
+$ git diff --name-only 011d5cf42d6dead0c012055c239e4d483a3028e2..67874eb0 | grep record.json | head -2
+[exit 0]
+i18n/audits/evidence/es/mobile.remote_sessions/d4-es-bb86d96e-r1/record.json
+i18n/audits/evidence/fr/mobile.remote_sessions/d4-fr-bb86d96e-r1/record.json
+
+
+# catalogue.gen.ts contains all 18 new values: True
+
+# redaction scan (patterns as r1, case-insensitive) on committed changed values + en sources
+{"fr": {"committed_values": 0, "english_sources": 0, "values_scanned": 3}, "ru": {"committed_values": 0, "english_sources": 0, "values_scanned": 3}, "ur": {"committed_values": 0, "english_sources": 0, "values_scanned": 4}}
+
+$ cd scratchpad/render && node --experimental-strip-types render.ts  (messages.ts + fr/ru/ur catalogues extracted via `git show 67874eb0:...`)
+{"l":"fr","k":"mobile.remote_sessions.move_pick.cannot_reach","src":"Impossible de joindre {device}","n":"named","out":"Impossible de joindre Studio Mac","cps":[]}
+{"l":"fr","k":"mobile.remote_sessions.move_pick.cannot_reach","src":"Impossible de joindre {device}","n":"id_tail","out":"Impossible de joindre l’appareil …a1b2c3","cps":[]}
+{"l":"fr","k":"mobile.remote_sessions.move_pick.cannot_reach","src":"Impossible de joindre {device}","n":"unknown","out":"Impossible de joindre un autre appareil","cps":[]}
+{"l":"ru","k":"mobile.remote_sessions.move_pick.cannot_reach","src":"На {device} — нет связи","n":"named","out":"На Studio Mac — нет связи","cps":[]}
+{"l":"ru","k":"mobile.remote_sessions.move_pick.cannot_reach","src":"На {device} — нет связи","n":"id_tail","out":"На устройстве …a1b2c3 — нет связи","cps":[]}
+{"l":"ru","k":"mobile.remote_sessions.move_pick.cannot_reach","src":"На {device} — нет связи","n":"unknown","out":"На другом устройстве — нет связи","cps":[]}
+{"l":"ru","k":"mobile.sidebar.row.on_device","src":"На {device}","n":"named","out":"На Studio Mac","cps":[]}
+{"l":"ru","k":"mobile.sidebar.row.on_device","src":"На {device}","n":"id_tail","out":"На устройстве …a1b2c3","cps":[]}
+{"l":"ru","k":"mobile.sidebar.row.on_device","src":"На {device}","n":"unknown","out":"На другом устройстве","cps":[]}
+{"l":"ur","k":"mobile.sidebar.row.on_device","src":"{device} پر","n":"named","out":"Studio Mac پر","cps":[]}
+{"l":"ur","k":"mobile.sidebar.row.on_device","src":"{device} پر","n":"id_tail","out":"ڈیوائس …a1b2c3 پر","cps":[]}
+{"l":"ur","k":"mobile.sidebar.row.on_device","src":"{device} پر","n":"unknown","out":"کسی اور ڈیوائس پر","cps":[]}
+{"l":"ur","k":"mobile.sidebar.row_label.on_device","src":"{device} پر","n":"named","out":"Studio Mac پر","cps":[]}
+{"l":"ur","k":"mobile.sidebar.row_label.on_device","src":"{device} پر","n":"id_tail","out":"ڈیوائس …a1b2c3 پر","cps":[]}
+{"l":"ur","k":"mobile.sidebar.row_label.on_device","src":"{device} پر","n":"unknown","out":"کسی اور ڈیوائس پر","cps":[]}
+
+
+$ git grep -n 'useComposedDir\|{...composedDir}' 67874eb0 -- src/ui/components/list-row.tsx src/features/sessions/move-sheet.tsx
+[exit 0]
+67874eb0:src/features/sessions/move-sheet.tsx:29:import { TEXT_END_CLASS, useComposedDir } from "@/ui/direction";
+67874eb0:src/features/sessions/move-sheet.tsx:465:	const composedDir = useComposedDir();
+67874eb0:src/features/sessions/move-sheet.tsx:477:						<Text className="text-body text-ink" {...composedDir}>
+67874eb0:src/ui/components/list-row.tsx:23:import { useComposedDir } from "@/ui/direction";
+67874eb0:src/ui/components/list-row.tsx:246:	const composedDir = useComposedDir();
+67874eb0:src/ui/components/list-row.tsx:368:				{...composedDir}
+
+
+$ git grep -n 'on_device' 67874eb0 -- src/ui/components/list-row.tsx src/features/sessions/move-sheet.tsx src/ui/components/list-row-meta.ts src/i18n/__tests__/composed-dir-sites.test.ts
+[exit 0]
+67874eb0:src/features/sessions/move-sheet.tsx:482:								: t("mobile.sidebar.row.on_device", {
+67874eb0:src/i18n/__tests__/composed-dir-sites.test.ts:87:			"mobile.sidebar.row.on_device",
+67874eb0:src/i18n/__tests__/composed-dir-sites.test.ts:100:			textOpeningBefore(source, '{t("mobile.sidebar.row.on_device"'),
+67874eb0:src/i18n/__tests__/composed-dir-sites.test.ts:106: * either `cannot_reach` or `on_device` around the same device label, usually a
+67874eb0:src/ui/components/list-row-meta.ts:497:			t("mobile.sidebar.row_label.on_device", {
+67874eb0:src/ui/components/list-row.tsx:381:				{t("mobile.sidebar.row.on_device", { device: remote.device })}
+
+
+$ git grep -n 'STARTS_LATIN\|spreads useComposedDir' 67874eb0 -- src/i18n/__tests__/composed-dir-sites.test.ts
+[exit 0]
+67874eb0:src/i18n/__tests__/composed-dir-sites.test.ts:20:const STARTS_LATIN = /^[A-Za-z]/;
+67874eb0:src/i18n/__tests__/composed-dir-sites.test.ts:45:		expect(title).toMatch(STARTS_LATIN);
+67874eb0:src/i18n/__tests__/composed-dir-sites.test.ts:46:		expect(connected).toMatch(STARTS_LATIN);
+67874eb0:src/i18n/__tests__/composed-dir-sites.test.ts:92:		expect(line).toMatch(STARTS_LATIN);
+67874eb0:src/i18n/__tests__/composed-dir-sites.test.ts:96:	it("ListRow: the device-line Text spreads useComposedDir()", () => {
+67874eb0:src/i18n/__tests__/composed-dir-sites.test.ts:119:		expect(line).toMatch(STARTS_LATIN);
+67874eb0:src/i18n/__tests__/composed-dir-sites.test.ts:123:	it("PickBody: the device-line Text spreads useComposedDir()", () => {
+
+
+$ git show 67874eb0:src/features/sessions/session-projection.ts | sed -n 471,481p; git show 67874eb0:src/features/sessions/session-projection.ts | sed -n 505,510p
+[exit 0]
+export function remoteDeviceLabel(
+	session: Pick<SessionSummary, "owner_device" | "owner_device_name">,
+): string {
+	const name = session.owner_device_name?.trim();
+	if (name) return name;
+	const id = session.owner_device?.trim() ?? "";
+	return id.length > 0
+		? t("mobile.remote_sessions.device_label.id_tail", { tail: id.slice(-6) })
+		: t("mobile.remote_sessions.device_label.unknown");
+}
+
+		const deviceId = session.owner_device?.trim() ?? "";
+		if (deviceId.length === 0 || seen.has(deviceId)) continue;
+		seen.add(deviceId);
+		out.push({ deviceId, label: remoteDeviceLabel(session) });
+	}
+	return out;
+
+
+$ git status --porcelain | wc -l; git rev-parse HEAD
+[exit 0]
+       0
+67874eb0b966656f062adc79b437cf7306650c38
+

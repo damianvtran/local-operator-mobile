@@ -29,5 +29,7 @@
 	"mobile.remote_sessions.file_save_label": "Guardar {name}",
 	"mobile.remote_sessions.row_long_press_hint": "Recuperar, mover o copiar",
 	"mobile.remote_sessions.media_changed": "Este contenido multimedia cambió o se perdió el acceso durante la descarga. No se abrió nada. Vuelve a intentarlo cuando el equipo propietario esté disponible.",
-	"mobile.remote_sessions.supplement_needs_running": "Este archivo necesita que la conversación esté en ejecución en el equipo propietario. Ábrelo allí o reanuda la conversación allí y vuelve a intentarlo."
+	"mobile.remote_sessions.supplement_needs_running": "Este archivo necesita que la conversación esté en ejecución en el equipo propietario. Ábrelo allí o reanuda la conversación allí y vuelve a intentarlo.",
+	"mobile.remote_sessions.device_label.id_tail": "el dispositivo …{tail}",
+	"mobile.remote_sessions.device_label.unknown": "otro dispositivo"
 }

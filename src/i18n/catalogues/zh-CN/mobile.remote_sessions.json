@@ -29,5 +29,7 @@
 	"mobile.remote_sessions.file_save_label": "保存 {name}",
 	"mobile.remote_sessions.row_long_press_hint": "召回、移动或复制",
 	"mobile.remote_sessions.media_changed": "下载期间，此媒体已更改或访问权限已失效。未打开任何内容。请在所属电脑可用时重试。",
-	"mobile.remote_sessions.supplement_needs_running": "此文件需要对话正在所属电脑上运行。请在那台电脑上打开文件，或恢复对话后重试。"
+	"mobile.remote_sessions.supplement_needs_running": "此文件需要对话正在所属电脑上运行。请在那台电脑上打开文件，或恢复对话后重试。",
+	"mobile.remote_sessions.device_label.id_tail": "设备…{tail}",
+	"mobile.remote_sessions.device_label.unknown": "另一台设备"
 }

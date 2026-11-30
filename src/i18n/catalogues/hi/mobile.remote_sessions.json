@@ -29,5 +29,7 @@
 	"mobile.remote_sessions.file_save_label": "{name} सहेजें",
 	"mobile.remote_sessions.row_long_press_hint": "वापस लाएँ, ले जाएँ या कॉपी करें",
 	"mobile.remote_sessions.media_changed": "डाउनलोड के दौरान यह मीडिया बदल गया या पहुँच समाप्त हो गई। कुछ भी नहीं खोला गया। स्वामी कंप्यूटर उपलब्ध होने पर फिर कोशिश करें।",
-	"mobile.remote_sessions.supplement_needs_running": "इस फ़ाइल के लिए बातचीत का उसके स्वामी कंप्यूटर पर चलना ज़रूरी है। फ़ाइल वहीं खोलें या बातचीत वहीं फिर शुरू करें, फिर कोशिश करें।"
+	"mobile.remote_sessions.supplement_needs_running": "इस फ़ाइल के लिए बातचीत का उसके स्वामी कंप्यूटर पर चलना ज़रूरी है। फ़ाइल वहीं खोलें या बातचीत वहीं फिर शुरू करें, फिर कोशिश करें।",
+	"mobile.remote_sessions.device_label.id_tail": "डिवाइस …{tail}",
+	"mobile.remote_sessions.device_label.unknown": "किसी दूसरे डिवाइस"
 }

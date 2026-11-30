@@ -389,7 +389,8 @@ const NAMESPACES = [
 		 *  sentences, the Save button's name and the row's long-press hint. */
 		// +2 owner-routed Highlight refusal sentences; +7 move-picker client
 		// messages keep its fallback and row copy keyed without changing server text.
-		expected: 31,
+		// +2 remoteDeviceLabel fallbacks (device_label.id_tail/unknown, PR #365 D4).
+		expected: 33,
 	},
 ] as const;
 

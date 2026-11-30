@@ -29,5 +29,7 @@
 	"mobile.remote_sessions.file_save_label": "Lưu {name}",
 	"mobile.remote_sessions.row_long_press_hint": "Thu hồi, di chuyển hoặc sao chép",
 	"mobile.remote_sessions.media_changed": "Nội dung đa phương tiện đã thay đổi hoặc quyền truy cập đã kết thúc khi đang tải xuống. Chưa mở nội dung nào. Hãy thử lại khi máy tính sở hữu cuộc trò chuyện sẵn sàng.",
-	"mobile.remote_sessions.supplement_needs_running": "Tệp này cần cuộc trò chuyện đang chạy trên máy tính sở hữu. Hãy mở tệp hoặc tiếp tục cuộc trò chuyện trên máy tính đó, rồi thử lại."
+	"mobile.remote_sessions.supplement_needs_running": "Tệp này cần cuộc trò chuyện đang chạy trên máy tính sở hữu. Hãy mở tệp hoặc tiếp tục cuộc trò chuyện trên máy tính đó, rồi thử lại.",
+	"mobile.remote_sessions.device_label.id_tail": "thiết bị …{tail}",
+	"mobile.remote_sessions.device_label.unknown": "thiết bị khác"
 }

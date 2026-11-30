@@ -1,0 +1,171 @@
+{
+  "record_kind": "i18n-audit",
+  "audit_id": "d4-ur-d4189ac5-r2",
+  "slice": "device-label-fallbacks-d4",
+  "locale": "ur",
+  "namespace": "mobile.remote_sessions",
+  "audit_date": "2026-11-30",
+  "round": 2,
+  "wave": "2 (delta only: 011d5cf4..67874eb0)",
+  "key_count": 4,
+  "keys_audited": [
+    "mobile.sidebar.row.on_device",
+    "mobile.sidebar.row_label.on_device",
+    "mobile.remote_sessions.device_label.id_tail",
+    "mobile.remote_sessions.device_label.unknown"
+  ],
+  "keys_rechecked_linguistically": [
+    "mobile.sidebar.row.on_device",
+    "mobile.sidebar.row_label.on_device"
+  ],
+  "keys_verified_by_hash_only": [
+    "mobile.remote_sessions.device_label.id_tail",
+    "mobile.remote_sessions.device_label.unknown"
+  ],
+  "translator_session": "310d4237ea0a",
+  "author_session": "d5aaf8ba6ba5",
+  "r1_auditor_session": "bb86d96eb3f7",
+  "auditor": {
+    "agent": "translation-auditor (delegated, independent, wave 2)",
+    "session": "d4189ac5400e",
+    "model": "anthropic/claude-opus-5-5",
+    "actual_model_source": "Served model stated in this session's system context; no fallback/model-switch receipt observed.",
+    "independent_from_translator_session": true,
+    "independent_from_author_lane": "d5aaf8ba6ba5",
+    "independent_from_r1_auditor": true,
+    "same_model_family_as_translator": true,
+    "method": "LLM judgment only"
+  },
+  "r1_record": {
+    "path": "/Users/damian/.local-operator/sessions/bb86d96eb3f7/scratchpad/audit/ur/mobile.remote_sessions/d4-ur-bb86d96e-r1/record.json",
+    "sha256": "aa3522f5a675941caf656f05d3cd2076bef96c7ecf9dabd832986a80f5c4b142"
+  },
+  "draft": {
+    "path": "/Users/damian/.local-operator/sessions/310d4237ea0a/scratchpad/drafts/ur.json",
+    "sha256": "534a3bc6550fe29bc9f8fcb685153f718293abba017c7762b82701d234142a8a",
+    "sha256_verified": true,
+    "committed_values_byte_equal": true
+  },
+  "manifest": {
+    "path": "/Users/damian/.local-operator/sessions/310d4237ea0a/scratchpad/manifest.json",
+    "sha256": "55f86c4afbb8eb5190a8fdd57b1d5175925045d785d0f7a8d229344f2b1f28af"
+  },
+  "brief_sha256": "001828c365a62eca23b77101e16464932d528bccb95e1b2e05f5c9adad6c9e90",
+  "source_commit": "67874eb0b966656f062adc79b437cf7306650c38",
+  "base_commit": "011d5cf42d6dead0c012055c239e4d483a3028e2",
+  "source_branch": "feat/i18n-device-label-fallbacks",
+  "worktree": "~/local-operator-mobile/.worktrees/i18n-device-label-fallbacks (read-only; HEAD=67874eb0, porcelain clean)",
+  "read_route": "ordinary git reads (`git show 67874eb0:<path>`, `git diff`, `git grep`); mobile src/i18n paths are refused by read_public_copy's origin guard, so no keyed public-copy receipt; context sidecar is nested JSON and not routable",
+  "checks": {
+    "frame_values_equal_r1_proposed_bytes": true,
+    "device_label_draft_sha256_vs_manifest": true,
+    "catalogue_diff_scope": {
+      "changed_values_total": 18,
+      "frame_values": 4,
+      "new_device_label_values": 14,
+      "locales_with_new_values": [
+        "es",
+        "fr",
+        "hi",
+        "ru",
+        "ur",
+        "vi",
+        "zh-CN"
+      ],
+      "unexpected_changes": 0,
+      "en_catalogue_changed": false
+    },
+    "catalogue_gen_contains_all_18": true,
+    "placeholders": {
+      "device_count_per_frame": 1,
+      "unknown_placeholders": 0
+    },
+    "bidi_controls_in_renders": 0,
+    "render_method": "repo parseMessage/formatMessage from `git show 67874eb0:src/i18n/messages.ts`, run with plain node 24 --experimental-strip-types; labels rendered through the committed device_label keys (not hand substitution)",
+    "renders": 6,
+    "composed_dir": {
+      "list-row.tsx": "useComposedDir() at :246, {...composedDir} on device-line Text :368 wrapping t(row.on_device) :381",
+      "move-sheet.tsx": "useComposedDir() at :465, {...composedDir} on shared Text :477 covering cannot_reach :479 and row.on_device :482",
+      "composed-dir-sites.test.ts": "asserts ur row.on_device render STARTS_LATIN + HAS_ARABIC_SCRIPT and that the Text opening before t(\"mobile.sidebar.row.on_device\" contains {...composedDir}; move-picker block asserts the same for cannot_reach anchor (same Text)",
+      "list-row-meta.ts": "row_label.on_device pushed into accessibility label parts (:497) — spoken, not laid out",
+      "test_executed": false,
+      "test_not_executed_reason": "worktree has no node_modules; auditor is read-only and did not install/symlink; assertions verified statically"
+    }
+  },
+  "redaction_marker_hits": {
+    "committed_values": 0,
+    "english_sources": 0,
+    "total": 0,
+    "values_scanned": 4,
+    "patterns": [
+      "\\[REDACTED\\]|<REDACTED>|\\*\\*\\*REDACTED\\*\\*\\*|REDACTED_[A-Z_]+",
+      "redact(?:ion|ed|ing)?|mask(?:ed|ing)?|\\[\\s*(?:removed|hidden|secret)\\s*\\]|<\\s*(?:removed|hidden|secret)\\s*>"
+    ],
+    "flags": "re.I"
+  },
+  "verdict": "PASS",
+  "current_report_verdict": {
+    "status": "PASS",
+    "unresolved_blocker_major_count": 0,
+    "finding_ids": [
+      "ur-F1",
+      "ur-F2"
+    ]
+  },
+  "r1_findings_disposition": [
+    {
+      "id": "ur-F1",
+      "r1_severity": "MAJOR",
+      "key": "mobile.sidebar.row.on_device",
+      "r1_text": "ڈیوائس {device} پر",
+      "r1_proposed_text": "{device} پر",
+      "committed_text": "{device} پر",
+      "byte_equal_to_r1_proposed": true,
+      "renders": {
+        "named:Studio Mac": "Studio Mac پر",
+        "id_tail:a1b2c3": "ڈیوائس …a1b2c3 پر",
+        "unknown": "کسی اور ڈیوائس پر"
+      },
+      "status": "RESOLVED",
+      "analysis": "RESOLVED: no doubled ڈیوائس; «کسی اور ڈیوائس پر» uses the oblique the fallback was drafted for; «Studio Mac پر» is natural Urdu postposition order; matches shipped subtitle_owner «… {owner} پر». Line now leads with the slot, so RTL depends on the composedDir spread — verified present (list-row.tsx:368, move-sheet.tsx:477)."
+    },
+    {
+      "id": "ur-F2",
+      "r1_severity": "MAJOR",
+      "key": "mobile.sidebar.row_label.on_device",
+      "r1_text": "ڈیوائس {device} پر",
+      "r1_proposed_text": "{device} پر",
+      "committed_text": "{device} پر",
+      "byte_equal_to_r1_proposed": true,
+      "renders": {
+        "named:Studio Mac": "Studio Mac پر",
+        "id_tail:a1b2c3": "ڈیوائس …a1b2c3 پر",
+        "unknown": "کسی اور ڈیوائس پر"
+      },
+      "status": "RESOLVED",
+      "analysis": "RESOLVED: screen-reader fragment no longer speaks «ڈیوائس ڈیوائس»; pushed into the accessibility label parts (list-row-meta.ts:497), not laid out, so no direction dependency."
+    }
+  ],
+  "deferred": [],
+  "new_findings": [],
+  "human_native_speaker": "waived by operator",
+  "unverified": [
+    "device-rendered widths/wrapping",
+    "native iOS/Android bidi shaping",
+    "human native-speaker review",
+    "vitest execution (static assertion read only)"
+  ],
+  "artifacts": {
+    "report": "report.md",
+    "audit_log": "audit.log"
+  },
+  "ledger_appended": false,
+  "repo_modified": false,
+  "observations_out_of_scope": [
+    "67874eb0 also commits the r1 evidence bundles under i18n/audits/evidence/ and test/comment edits (session-projection.test.ts, composed-dir-sites.test.ts, list-row.tsx comment); not catalogue changes, not audited linguistically."
+  ],
+  "artifact_hashes": {
+    "report.md": "215c8bf1a1b984bcf3307dbb18967798959633de3081e0a7f1b33fecdaa74e91",
+    "audit.log": "7dc22857084da6c5ba0450e98633d358203db3be3fab8df2e52bfe43a7f411b0"
+  }
+}

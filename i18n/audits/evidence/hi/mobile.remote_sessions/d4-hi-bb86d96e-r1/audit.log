@@ -1,0 +1,43 @@
+$ shasum -a 256 /Users/damian/.local-operator/sessions/310d4237ea0a/scratchpad/drafts/hi.json
+944d6b11cd4f683f8a236370aadd813c14c28f25aea7e30aefcdb7cd8103a03a  (manifest 944d6b11cd4f683f8a236370aadd813c14c28f25aea7e30aefcdb7cd8103a03a) match=True
+$ shasum brief -> 001828c365a62eca23b77101e16464932d528bccb95e1b2e05f5c9adad6c9e90
+$ git -C worktree rev-parse HEAD -> 011d5cf42d6dead0c012055c239e4d483a3028e2
+$ shasum src/i18n/catalogues/en/mobile.remote_sessions.json -> 66428f0eebd6430278f1484471ce976c7fb9e39a0d8152bfe734a2b231e701c7 (brief 66428f0eebd6430278f1484471ce976c7fb9e39a0d8152bfe734a2b231e701c7)
+$ shasum src/i18n/catalogues/en/mobile.remote_sessions.context.json -> e677580ad6bebb955c3a0b72a9ba501445182b50fcc3ce934a6d702150d60330 (brief e677580ad6bebb955c3a0b72a9ba501445182b50fcc3ce934a6d702150d60330)
+draft keys: ["mobile.remote_sessions.device_label.id_tail", "mobile.remote_sessions.device_label.unknown"] en values: ["device …{tail}", "another device"]
+redaction scan (2 patterns over draft + 2 en files): hits=0
+placeholders id_tail=['{tail}'] count_tail=1 ellipsis_before=True unknown=[] bidi_ctrl=False trailing_punct=['}', 'स'] len id_tail 14 vs en 14; unknown 17 vs en 14
+render mobile.sidebar.row.on_device [NAMED]: Studio Mac पर
+render mobile.sidebar.row.on_device [ID_TAIL]: डिवाइस …a1b2c3 पर
+render mobile.sidebar.row.on_device [UNKNOWN]: किसी दूसरे डिवाइस पर
+render mobile.sidebar.row_label.on_device [NAMED]: Studio Mac पर
+render mobile.sidebar.row_label.on_device [ID_TAIL]: डिवाइस …a1b2c3 पर
+render mobile.sidebar.row_label.on_device [UNKNOWN]: किसी दूसरे डिवाइस पर
+render mobile.remote_sessions.move_pick.cannot_reach [NAMED]: Studio Mac से संपर्क नहीं हो पा रहा
+render mobile.remote_sessions.move_pick.cannot_reach [ID_TAIL]: डिवाइस …a1b2c3 से संपर्क नहीं हो पा रहा
+render mobile.remote_sessions.move_pick.cannot_reach [UNKNOWN]: किसी दूसरे डिवाइस से संपर्क नहीं हो पा रहा
+render mobile.remote_sessions.subtitle_owner [NAMED]: {state} · Studio Mac पर
+render mobile.remote_sessions.subtitle_owner [ID_TAIL]: {state} · डिवाइस …a1b2c3 पर
+render mobile.remote_sessions.subtitle_owner [UNKNOWN]: {state} · किसी दूसरे डिवाइस पर
+render mobile.remote_sessions.owner_only [NAMED]: फ़िलहाल अनुमतियाँ, रोकें, मॉडल बदलना और स्लैश कमांड सिर्फ़ Studio Mac पर काम करते हैं।
+render mobile.remote_sessions.owner_only [ID_TAIL]: फ़िलहाल अनुमतियाँ, रोकें, मॉडल बदलना और स्लैश कमांड सिर्फ़ डिवाइस …a1b2c3 पर काम करते हैं।
+render mobile.remote_sessions.owner_only [UNKNOWN]: फ़िलहाल अनुमतियाँ, रोकें, मॉडल बदलना और स्लैश कमांड सिर्फ़ किसी दूसरे डिवाइस पर काम करते हैं।
+render mobile.remote_sessions.health_live [NAMED]: Studio Mac पर चल रहा है — संदेश आपके जुड़े कंप्यूटर के ज़रिए तुरंत पहुँचते हैं।
+render mobile.remote_sessions.health_live [ID_TAIL]: डिवाइस …a1b2c3 पर चल रहा है — संदेश आपके जुड़े कंप्यूटर के ज़रिए तुरंत पहुँचते हैं।
+render mobile.remote_sessions.health_live [UNKNOWN]: किसी दूसरे डिवाइस पर चल रहा है — संदेश आपके जुड़े कंप्यूटर के ज़रिए तुरंत पहुँचते हैं।
+render mobile.remote_sessions.health_reconnecting [NAMED]: इस फ़ोन का कनेक्शन टूट गया है और यह कोशिश कर रहा है। बातचीत शायद अब भी Studio Mac पर चल रही है; कनेक्शन लौटने तक भेजना विफल हो सकता है।
+render mobile.remote_sessions.health_reconnecting [ID_TAIL]: इस फ़ोन का कनेक्शन टूट गया है और यह कोशिश कर रहा है। बातचीत शायद अब भी डिवाइस …a1b2c3 पर चल रही है; कनेक्शन लौटने तक भेजना विफल हो सकता है।
+render mobile.remote_sessions.health_reconnecting [UNKNOWN]: इस फ़ोन का कनेक्शन टूट गया है और यह कोशिश कर रहा है। बातचीत शायद अब भी किसी दूसरे डिवाइस पर चल रही है; कनेक्शन लौटने तक भेजना विफल हो सकता है।
+render mobile.remote_sessions.health_dropped [NAMED]: Studio Mac पर यह बातचीत अभी पहुँच से बाहर है, और कनेक्शन कोशिश कर रहा है। तब तक भेजना तुरंत विफल होगा और आपका टेक्स्ट संदेश बॉक्स में रहेगा।
+render mobile.remote_sessions.health_dropped [ID_TAIL]: डिवाइस …a1b2c3 पर यह बातचीत अभी पहुँच से बाहर है, और कनेक्शन कोशिश कर रहा है। तब तक भेजना तुरंत विफल होगा और आपका टेक्स्ट संदेश बॉक्स में रहेगा।
+render mobile.remote_sessions.health_dropped [UNKNOWN]: किसी दूसरे डिवाइस पर यह बातचीत अभी पहुँच से बाहर है, और कनेक्शन कोशिश कर रहा है। तब तक भेजना तुरंत विफल होगा और आपका टेक्स्ट संदेश बॉक्स में रहेगा।
+render mobile.remote_sessions.health_quiet [NAMED]: Studio Mac पर यह बातचीत जवाब नहीं दे रही — यह व्यस्त या अटकी हो सकती है। भेजने पर विफलता दिख सकती है, फिर भी संदेश बाद में पहुँच सकता है। दोबारा कोशिश करने से यह दो बार नहीं जाएगा।
+render mobile.remote_sessions.health_quiet [ID_TAIL]: डिवाइस …a1b2c3 पर यह बातचीत जवाब नहीं दे रही — यह व्यस्त या अटकी हो सकती है। भेजने पर विफलता दिख सकती है, फिर भी संदेश बाद में पहुँच सकता है। दोबारा कोशिश करने से यह दो बार नहीं जाएगा।
+render mobile.remote_sessions.health_quiet [UNKNOWN]: किसी दूसरे डिवाइस पर यह बातचीत जवाब नहीं दे रही — यह व्यस्त या अटकी हो सकती है। भेजने पर विफलता दिख सकती है, फिर भी संदेश बाद में पहुँच सकता है। दोबारा कोशिश करने से यह दो बार नहीं जाएगा।
+render mobile.remote_sessions.health_ended [NAMED]: Studio Mac पर यह बातचीत समाप्त हो गई है। इसका इतिहास यहाँ पढ़ने के लिए रखा गया है।
+render mobile.remote_sessions.health_ended [ID_TAIL]: डिवाइस …a1b2c3 पर यह बातचीत समाप्त हो गई है। इसका इतिहास यहाँ पढ़ने के लिए रखा गया है।
+render mobile.remote_sessions.health_ended [UNKNOWN]: किसी दूसरे डिवाइस पर यह बातचीत समाप्त हो गई है। इसका इतिहास यहाँ पढ़ने के लिए रखा गया है।
+render STANDALONE picker row/owner label [ID_TAIL]: डिवाइस …a1b2c3
+render STANDALONE picker row/owner label [UNKNOWN]: किसी दूसरे डिवाइस
+code check: visiblePeers (session-projection.ts:498-511) skips rows without owner_device -> standalone picker row can only be NAME or id_tail, never unknown; ownerLabel flows only into subtitle_owner/owner_only/health_* frames
+$ git -C worktree status --porcelain -> (clean)  (repo_modified=false)
