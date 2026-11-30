@@ -16,6 +16,7 @@ import { HeaderAgentAvatar } from "@/features/agent-avatar/agent-avatar-view";
 import { useListState } from "@/features/auth/connection-provider";
 import { FolderPicker } from "@/features/home/home-pickers";
 import { homeEffortChip, modelLabel } from "@/features/home/picker-model";
+import { StartupQueueActions } from "@/features/new-session/startup-queue-actions";
 import { useStartup } from "@/features/new-session/use-startup";
 import {
 	activityCounts,
@@ -270,6 +271,9 @@ function Session() {
 	const focused = useIsFocused();
 	const runtime = useSessionRuntime(sessionId, focused);
 	const provisional = useStartup(null, sessionId);
+	const [startupQueueOpen, setStartupQueueOpen] = useState(false);
+	const startupPending = provisional.snapshot.queue.length;
+	const openStartupQueue = () => setStartupQueueOpen(true);
 	const provisionalEditor =
 		provisional.coordinator === null
 			? undefined
@@ -2065,7 +2069,9 @@ function Session() {
 							attaching={composer.attaching}
 							onAttachOpen={composer.abandonAttach}
 							voice={composer.voice}
-							onSend={composer.send}
+							/* Resolve the earlier FIFO before a new command uses its slot.
+							 * Normal live continuation/dictation still use the same composer. */
+							onSend={startupPending > 0 ? openStartupQueue : composer.send}
 							onClearDraft={() => {
 								composer.clearUnsentDraft();
 								storedModel.clearSettingsError();
@@ -2083,13 +2089,20 @@ function Session() {
 									: null
 							}
 							notice={composer.notice}
-							onRetry={composer.retry}
+							onRetry={startupPending > 0 ? provisional.retry : composer.retry}
 							showResume={runtime.turnActionsReady && aborted}
-							onResume={composer.send}
+							onResume={startupPending > 0 ? openStartupQueue : composer.send}
 							ended={ended}
-							error={pending === null ? (composer.error ?? chipError) : null}
-							queuedCount={queuedCount}
-							queueOnCard={!activityLineHost}
+							error={
+								pending === null
+									? ((provisional.coordinator && provisional.snapshot.error) ??
+										composer.error ??
+										chipError)
+									: null
+							}
+							queuedCount={queuedCount + startupPending}
+							queueOnCard={!activityLineHost || startupPending > 0}
+							onOpenQueue={startupPending > 0 ? openStartupQueue : undefined}
 							/* The context % and spend ride the meta line on a phone (D-S3);
 							 *  a tablet keeps its inline status strip, which already shows them. */
 							contextLabel={tray && !compact ? trayFacts.context : null}
@@ -2178,6 +2191,18 @@ function Session() {
 						</Text>
 					) : null}
 				</View>
+			</Sheet>
+
+			<Sheet
+				visible={startupQueueOpen && startupPending > 0}
+				onClose={() => setStartupQueueOpen(false)}
+				title={t("mobile.home.queue.sheet_title")}
+				testID={CONTROL.startupQueueSheet}
+			>
+				<StartupQueueActions
+					startup={provisional}
+					close={() => setStartupQueueOpen(false)}
+				/>
 			</Sheet>
 
 			<SessionRunSettingsSheet

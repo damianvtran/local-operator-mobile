@@ -103,6 +103,16 @@ export interface StartSessionRequest {
 	team?: string;
 }
 
+/** Kept outside the editable selection. Only positively licensed receipt
+ * attempts may send the key, and retries reuse the entire admitted body. */
+export type StartupRequest = StartSessionRequest & {
+	create_request_id?: string;
+};
+
+// Use the established cold-prompt attempt budget, not the read default. The
+// relay alone can spend up to 30 s booting a child before the tunnel replies.
+export const START_ATTEMPT_TIMEOUT_MS = 60_000;
+
 /**
  * The create body (`POST /api/projects`), as the relay's `ProjectCreate`
  * declares it: a name, and three optional keys. Dates, the estimate and
@@ -1428,23 +1438,32 @@ export class RelayEndpoints {
 	 *  resolved temp dir; anything else is a `400` the caller should surface as a
 	 *  validation error rather than a transport failure. */
 	async startSession(
-		request: StartSessionRequest,
+		request: StartupRequest,
+		beforeFetch?: () => void,
 	): Promise<Payload<"startSession">> {
 		return this.http.json("startSession", {
 			method: "POST",
 			path: "/api/sessions/start",
 			body: request,
+			timeoutMs: START_ATTEMPT_TIMEOUT_MS,
+			...(beforeFetch ? { beforeFetch } : {}),
 		});
 	}
 
 	/** Resumes a past conversation. **Does NOT restore its cwd** — the runtime
 	 *  starts at the account home (`daemon.py:4230-4231`), so the caller must not
 	 *  promise otherwise. */
-	async resumeSession(sessionId: string): Promise<Payload<"resumeSession">> {
+	async resumeSession(
+		sessionId: string,
+		beforeFetch?: () => void,
+		signal?: AbortSignal,
+	): Promise<Payload<"resumeSession">> {
 		return this.http.json("resumeSession", {
 			method: "POST",
 			path: "/api/sessions/resume",
 			body: { session_id: sessionId },
+			...(beforeFetch ? { beforeFetch } : {}),
+			...(signal ? { signal } : {}),
 		});
 	}
 
@@ -1633,7 +1652,7 @@ export class RelayEndpoints {
 		 * durable outbox passes it: a prompt that wakes a cold conversation can be
 		 * held by the relay for longer than the transport's 20 s default (see
 		 * `OUTBOX_POLICY.attemptTimeoutMs` in `features/session/outbox.ts`). */
-		options: { timeoutMs?: number } = {},
+		options: { timeoutMs?: number; beforeFetch?: () => void } = {},
 	): Promise<Payload<"commandAck">> {
 		/* Validated before it is sent: the relay's own `validate_control_frame` would
 		 * refuse a malformed op with a prose `422`, and a client that can produce one
@@ -1651,6 +1670,7 @@ export class RelayEndpoints {
 			path: `/api/sessions/${encodeURIComponent(sessionId)}/command`,
 			body: payload,
 			timeoutMs: options.timeoutMs,
+			...(options.beforeFetch ? { beforeFetch: options.beforeFetch } : {}),
 		});
 	}
 

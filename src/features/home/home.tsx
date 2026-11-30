@@ -74,6 +74,7 @@ import { useHomeDrawer } from "@/features/home/use-home-drawer";
 import { useStartTarget } from "@/features/home/use-start-target";
 import { workListSlot } from "@/features/home/work-list";
 import { startupEchoes } from "@/features/new-session/startup-echoes";
+import { StartupQueueActions } from "@/features/new-session/startup-queue-actions";
 import {
 	StartupPreview,
 	StartupTranscript,
@@ -1517,31 +1518,10 @@ export default function Home({
 							) : null}
 						</View>
 					))}
-					{/* UX U1: a queue that cannot drain must not be a dead end. These are
-					    the reader's own bytes — they can go back to the editor, or go
-					    away on an explicit word, and neither happens behind their back. */}
-					<View className="gap-2">
-						<Button
-							label={t("mobile.home.queue.restore")}
-							variant="quiet"
-							testID={CONTROL.startupQueueRestore}
-							onPress={() => {
-								void startup.restoreQueueToDraft().then((done) => {
-									if (done) setQueueOpen(false);
-								});
-							}}
-						/>
-						<Button
-							label={t("mobile.home.queue.discard")}
-							variant="quiet"
-							testID={CONTROL.startupQueueDiscard}
-							onPress={() => {
-								void startup.discardQueue().then((done) => {
-									if (done) setQueueOpen(false);
-								});
-							}}
-						/>
-					</View>
+					<StartupQueueActions
+						startup={startup}
+						close={() => setQueueOpen(false)}
+					/>
 				</View>
 			</Sheet>
 

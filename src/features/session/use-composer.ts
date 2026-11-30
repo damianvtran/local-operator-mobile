@@ -32,6 +32,8 @@ import {
 } from "@/features/session/composer";
 import {
 	clearDraft,
+	draftKey,
+	markOrdinaryDraftIntent,
 	readDraft,
 	writeDraft,
 } from "@/features/session/device-storage";
@@ -268,16 +270,22 @@ export const useComposer = (input: {
 		const owner = editorRef.current;
 		if (owner === undefined) setPrivateDraft(text);
 		else owner.setDraft(text);
+		return owner;
 	}, []);
 	const setImages = useCallback(
 		(next: PromptImage[] | ((current: PromptImage[]) => PromptImage[])) => {
 			const current = editorRef.current?.images ?? imagesRefForWrite.current;
 			const value = typeof next === "function" ? next(current) : next;
 			const owner = editorRef.current;
-			if (owner === undefined) setPrivateImages(value);
-			else owner.setImages(value);
+			if (owner === undefined) {
+				// An attachment-only draft is still the reader's editor. Do not
+				// let a late startup lookup hide it just because no text was written.
+				if (scope !== null && (current.length !== 0 || value.length !== 0))
+					markOrdinaryDraftIntent(draftKey(sessionId), scope);
+				setPrivateImages(value);
+			} else owner.setImages(value);
 		},
-		[],
+		[sessionId, scope],
 	);
 	const [retained, setRetained] = useState<ContinuationEnvelope | null>(null);
 	/* The outbox's send for this session, if it owns one. While it does, the
@@ -379,13 +387,12 @@ export const useComposer = (input: {
 	 *  `setDraft` would mark `sawTyping` and turn a pure dictation into `mixed`. */
 	const commitDraft = useCallback(
 		(text: string) => {
-			setDraftState(text);
-			if (editor === undefined && scope !== null)
+			if (setDraftState(text) === undefined && scope !== null)
 				void writeDraft(sessionId, text, scope).catch(() =>
 					setError("Could not save the draft on this device."),
 				);
 		},
-		[sessionId, scope, editor, setDraftState],
+		[sessionId, scope, setDraftState],
 	);
 
 	/** Classifies one USER-driven draft change (typing, a slash fill, an ack clear):

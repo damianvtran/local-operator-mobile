@@ -129,6 +129,9 @@ export interface RelayRequest {
 	 */
 	accept?: readonly number[];
 	signal?: AbortSignal;
+	/** A caller's local dispatch authority can expire during credential renewal.
+	 * Check immediately before fetch; preserve the typed refusal without a POST. */
+	beforeFetch?: () => void;
 	/**
 	 * Per-request deadline override, in ms. Omitted, the client's own
 	 * `timeoutMs` applies (20 s by default); `0` disables the deadline for this
@@ -347,6 +350,7 @@ export class RelayHttpClient {
 
 		let response: Response;
 		try {
+			request.beforeFetch?.();
 			response = await this.fetchImpl(this.url(request), {
 				method: request.method,
 				headers,

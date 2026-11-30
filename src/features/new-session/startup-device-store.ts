@@ -16,8 +16,16 @@ function webStorage(): Storage {
 	return globalThis.localStorage;
 }
 export const startupDeviceStore = {
-	async get(key: string): Promise<string | null> {
-		await serial.get(key);
+	async get(key: string, settledOnly = false): Promise<string | null> {
+		const pending = serial.get(key);
+		// An exact-SID miss may inspect the released active pointer and record,
+		// but that owner may be unrelated. Do not join either of its writes.
+		if (pending !== undefined) {
+			if (settledOnly) return null;
+			await pending;
+		}
+		// With no startup write, enter the native per-key read synchronously too;
+		// yielding here let a new write claim that key in the inner adapter.
 		return Platform.OS === "web"
 			? webStorage().getItem(STARTUP_PREFIX + key)
 			: sealedStartupStore.get(key);

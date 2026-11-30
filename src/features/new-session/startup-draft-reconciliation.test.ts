@@ -115,12 +115,37 @@ async function restart(proof: string | null) {
 	return processModules;
 }
 const sid = "synthetic-session";
+async function startupEditor(p: ProcessModules, sessionId?: string) {
+	const owner =
+		sessionId === undefined
+			? await p.runtime.openStartup(p.admitted, client)
+			: await p.runtime.startupForSession(p.admitted, client, sessionId);
+	if (owner === null) {
+		if (sessionId !== undefined)
+			await p.ordinary.reconcileOrdinarySessionDraft(
+				sessionId,
+				p.admitted.scope,
+			);
+		return null;
+	}
+	const visit = p.runtime.attachStartup(
+		owner,
+		p.admitted,
+		client,
+		() => true,
+		sessionId,
+	);
+	if (!visit) throw new Error("unable to attach fixture editor");
+	await visit.reconcile();
+	return owner;
+}
 async function edit(kind: "startup" | "legacy", text: string) {
 	const p = current();
 	if (kind === "legacy") await p.ordinary.writeDraft(sid, text);
 	else {
-		const owner = await p.runtime.openStartup(p.admitted, client);
-		owner.edit(text, []);
+		const owner = await startupEditor(p);
+		if (!owner) throw new Error("missing Home editor");
+		void owner.edit(text, []);
 		await owner.flush();
 		await p.recovery.awaitDraftRecoveryWrites().catch(() => {});
 		await owner.quiesce();
@@ -129,9 +154,8 @@ async function edit(kind: "startup" | "legacy", text: string) {
 async function shown(kind: "startup" | "legacy") {
 	const p = current();
 	if (kind === "startup")
-		return (await p.runtime.openStartup(p.admitted, client)).snapshot().draft
-			.text;
-	const owner = await p.runtime.startupForSession(p.admitted, client, sid);
+		return (await startupEditor(p))?.snapshot().draft.text ?? "";
+	const owner = await startupEditor(p, sid);
 	return owner?.snapshot().draft.text ?? (await p.ordinary.readDraft(sid));
 }
 async function vaultText(kind: "startup" | "legacy") {
