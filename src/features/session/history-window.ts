@@ -253,10 +253,15 @@ export class HistoryWindow {
 	private active = true;
 	private lease = 0;
 	private projection: SessionProjection | null = null;
-	private detached: TranscriptEntry[] = [];
+	/** Undefined until the one warm paint; null once real history takes over. */
+	private warmRows: TranscriptEntry[] | null | undefined;
 	/** Explicit wire evidence survives a later flagless frame; cap inference
-	 * does not. Only a durable page can reconnect a confirmed detached opener. */
-	private confirmedPinned = false;
+	 * does not. Warm storage can attest that an ID was pinned, but its cached
+	 * body is not a row the current reader has accepted. */
+	private detached = new Map<
+		string,
+		{ confirmed: boolean; row?: TranscriptEntry }
+	>();
 	private visibleSource: TranscriptEntry[] | null = null;
 	private visible: TranscriptEntry[] = [];
 	private cursors = new Set<string>();
@@ -280,9 +285,11 @@ export class HistoryWindow {
 	/** Detached opener context is cached but not interleaved into a contiguous
 	 * newest page. It returns to the list when its own durable page is reached. */
 	get visibleRows(): DisplayTranscriptEntry[] {
+		if (this.warmRows != null) return this.warmRows;
 		if (this.visibleSource !== this.rows) {
-			const detached = new Set(this.detached.map(rowIdentity));
-			this.visible = this.rows.filter((row) => !detached.has(rowIdentity(row)));
+			this.visible = this.rows.filter(
+				(row) => !this.detached.has(rowIdentity(row)),
+			);
 			this.visibleSource = this.rows;
 		}
 		return this.visible;
@@ -306,13 +313,12 @@ export class HistoryWindow {
 			? projection.transcript[0]
 			: undefined;
 		const openerId = opener ? rowIdentity(opener) : undefined;
-		const pinned = new Set(this.detached.map(rowIdentity));
 		let newest: string | undefined;
 		for (let index = this.rows.length - 1; index >= 0; index -= 1) {
 			const row = this.rows[index];
 			if (!row || !journalAddressableRow(row)) continue;
 			const id = rowIdentity(row);
-			if (pinned.has(id) || id === openerId) continue;
+			if (this.detached.has(id) || id === openerId) continue;
 			newest = id;
 			break;
 		}
@@ -329,80 +335,81 @@ export class HistoryWindow {
 			!projection ||
 			this.projection ||
 			this.read === "ok" ||
-			this.rows.length > 0
+			this.rows.length > 0 ||
+			this.warmRows !== undefined
 		)
 			return;
-		// Warm storage intentionally drops inline overlays. It can fill an empty
-		// first paint, but it cannot replace HTTP history or win a pending page's
-		// revision fence. A real frame still goes through accept(), even if it
-		// has the same row ids or version as this snapshot.
-		this.seedCursor(projection.transcript, projection.transcript_head_pinned);
-		this.rows = projection.transcript;
+		// Warm data can paint immediately, but it may be an arbitrarily old
+		// render. Never merge it into the current window or seed its cursor:
+		// a cached opener could anchor a disjoint capped tail, and an old
+		// cursor could skip rows a compaction render re-ordered since then.
+		const rows = projection.transcript;
+		const opener = headPinned(rows, projection.transcript_head_pinned)
+			? rows[0]
+			: undefined;
+		const id = opener ? rowIdentity(opener) : undefined;
+		if (id !== undefined && projection.transcript_head_pinned === true)
+			this.detached.set(id, { confirmed: true });
+		this.warmRows =
+			id === undefined ? rows : rows.filter((row) => rowIdentity(row) !== id);
 	}
 
 	accept(projection: SessionProjection | null): void {
 		if (!this.active || !projection || projection === this.projection) return;
 		this.projection = projection;
-		if (this.cursor === undefined && this.olderState === "unknown") {
-			this.seedCursor(projection.transcript, projection.transcript_head_pinned);
-		}
-		// HTTP may win the opening race. Classify a detached live prefix against
-		// durable identities on that path too, not only when the first page lands.
-		// INVARIANT: every row of an accepted live frame is displayed. The one
-		// exception is the single pinned opener of a capped frame, which is
-		// context detached from the newest window until paging reaches it. Rows
-		// with live-only ids are merely never cursors; they are never hidden.
-		const openerOf = headPinned(
-			projection.transcript,
-			projection.transcript_head_pinned,
-		)
+		if (projection.transcript.length > 0) this.warmRows = null;
+		// INVARIANT: accepted live rows are displayed except for the detached
+		// opener. Live-only IDs are merely never cursors; they are never hidden.
+		const pinFlag = projection.transcript_head_pinned;
+		const openerOf = headPinned(projection.transcript, pinFlag)
 			? projection.transcript[0]
 			: undefined;
-		// A frame that pins no opener retires context an earlier INFERENCE
-		// detached (a flagless 80-row page opening on a user row): the frame
-		// holds that row in place, so it is shown.
-		if (projection.transcript_head_pinned !== undefined)
-			this.confirmedPinned = projection.transcript_head_pinned;
-		if (!openerOf && !this.confirmedPinned) this.detached = [];
-		// HTTP may win the opening race. Classify the pinned opener against
-		// durable identities on that path too, not only when the first page lands.
-		else if (
+		// Omission is not a retraction: current Core also omits the flag on a
+		// compacted render. Only clear an inference (or respect explicit false).
+		for (const [id, pin] of this.detached) {
+			if (pinFlag === false || (!openerOf && !pin.confirmed))
+				this.detached.delete(id);
+		}
+		if (this.cursor === undefined && this.olderState === "unknown") {
+			this.seedCursor(projection.transcript, pinFlag);
+		}
+		// If HTTP won the opening race, a live pin is still context unless a
+		// page already put it in the reader's history.
+		const context = openerOf ? rowIdentity(openerOf) : undefined;
+		if (
 			openerOf &&
-			this.read === "ok" &&
-			this.cursor !== undefined &&
-			!this.durableIds.has(rowIdentity(openerOf)) &&
-			!this.detached.some((row) => rowIdentity(row) === rowIdentity(openerOf))
+			context !== undefined &&
+			(this.detached.has(context) ||
+				(this.read === "ok" && !this.durableIds.has(context)))
 		) {
-			this.detached = [...this.detached, openerOf];
+			this.rememberDetached(openerOf, pinFlag === true);
 		}
 		for (const row of projection.transcript) {
 			this.liveAt.set(rowIdentity(row), ++this.revision);
 		}
-		const pinned = new Set(this.detached.map(rowIdentity));
-		const spine = this.rows.filter((row) => !pinned.has(rowIdentity(row)));
+		const spine = this.rows.filter(
+			(row) => !this.detached.has(rowIdentity(row)),
+		);
 		// This is a full frame: a shared row without a valid overlay replaces
 		// the previous decorated copy, but rows outside the frame keep their data.
 		const frame = withInlineUi(
 			projection.inline_ui,
 			projection.transcript,
-		).filter((row) => !pinned.has(rowIdentity(row)));
+		).filter((row) => !this.detached.has(rowIdentity(row)));
 		// The opener is context, never evidence that two capped tails overlap.
 		// Once paging reaches the true beginning it is no longer detached, but
 		// Core still re-sends it at the head of EVERY capped frame, so a disjoint
 		// reconnect tail would otherwise "overlap" through it alone (PR #207 Q2).
-		const head = openerOf;
 		const disjoint =
 			this.read === "ok" &&
 			spine.length > 0 &&
-			this.flagDisjoint(spine, frame, head ? rowIdentity(head) : undefined);
-		this.detached = this.detached.map(
-			(row) =>
-				projection.transcript.find(
-					(live) => rowIdentity(live) === rowIdentity(row),
-				) ?? row,
-		);
+			this.flagDisjoint(spine, frame, context);
+		for (const [id, pin] of this.detached) {
+			const live = projection.transcript.find((row) => rowIdentity(row) === id);
+			if (live) pin.row = live;
+		}
 		this.rows = [
-			...this.detached,
+			...this.detachedRows(),
 			...(disjoint
 				? this.appendAfterHole(spine, frame)
 				: this.mergeNewest(
@@ -412,7 +419,7 @@ export class HistoryWindow {
 							new Set(this.holes.map((hole) => hole.before)),
 						),
 						frame,
-						head ? rowIdentity(head) : undefined,
+						context,
 					)),
 		];
 	}
@@ -536,6 +543,20 @@ export class HistoryWindow {
 		return disjoint;
 	}
 
+	private rememberDetached(row: TranscriptEntry, confirmed: boolean): void {
+		const id = rowIdentity(row);
+		this.detached.set(id, {
+			confirmed: confirmed || this.detached.get(id)?.confirmed === true,
+			row,
+		});
+	}
+
+	private detachedRows(): TranscriptEntry[] {
+		return Array.from(this.detached.values()).flatMap(({ row }) =>
+			row ? [row] : [],
+		);
+	}
+
 	/** Same bootstrap domain as the relay: the projection is a newest render,
 	 * not evidence about older retention. Never fall back to a pinned opener
 	 * when the rest of the tail contains only fold-minted rows. */
@@ -552,12 +573,13 @@ export class HistoryWindow {
 			: rows.length > FRAME_CAP && headPinnedFlag === undefined
 				? rows.slice(rows.length - (FRAME_CAP - 1))
 				: rows;
-		if (pinned && rows[0]) this.detached = [rows[0]];
-		const detachedIds = new Set(this.detached.map(rowIdentity));
+		if (pinned && rows[0])
+			this.rememberDetached(rows[0], headPinnedFlag === true);
 		// A no-cursor fallback can repeat the known pinned opener while the
 		// whole tail is minted. It still cannot turn that context into a cursor.
 		const addressable = tail.filter(
-			(row) => !detachedIds.has(rowIdentity(row)) && journalAddressableRow(row),
+			(row) =>
+				!this.detached.has(rowIdentity(row)) && journalAddressableRow(row),
 		);
 		const candidate = addressable[0];
 		if (!candidate) return;
@@ -640,7 +662,13 @@ export class HistoryWindow {
 					if (slots === undefined) accepted.set(rowIdentity(row), [row]);
 					else slots.push(row);
 				}
-				const pageRows = withInlineUi(page.inline_ui, page.entries);
+				// Cursorless HTTP is also a render. A known pin it echoes cannot
+				// join two tails or supply a durable position. Only a before-page
+				// may restore the opener to the chronological list.
+				const pageRows = withInlineUi(page.inline_ui, page.entries).filter(
+					(row) => before !== undefined || !this.detached.has(rowIdentity(row)),
+				);
+				if (pageRows.length > 0) this.warmRows = null;
 				const authoritative = pageRows.map((row) => {
 					const held = accepted.get(rowIdentity(row))?.shift();
 					return (this.liveAt.get(rowIdentity(row)) ?? 0) > started
@@ -665,25 +693,25 @@ export class HistoryWindow {
 						frame &&
 						headPinned(frame.transcript, frame.transcript_head_pinned)
 					)
-						this.detached = [opener];
+						this.rememberDetached(
+							opener,
+							frame.transcript_head_pinned === true,
+						);
 				}
 				if (before !== undefined) {
-					this.detached = this.detached.filter(
-						(row) => !pageIds.has(rowIdentity(row)),
-					);
+					for (const id of pageIds) this.detached.delete(id);
 				}
-				const detachedIds = new Set(this.detached.map(rowIdentity));
 				const held = this.rows.filter(
 					(row) =>
 						!pageIds.has(rowIdentity(row)) &&
-						!detachedIds.has(rowIdentity(row)),
+						!this.detached.has(rowIdentity(row)),
 				);
 				// Cursor pages state journal order, even for preserved turns re-injected
 				// by compaction's render. Move overlapping copies to that stated position.
 				// A refresh is a newest tail: it must not prepend newer rows over history.
 				const refreshing = before === undefined && this.cursor !== undefined;
 				const spine = this.rows.filter(
-					(row) => !detachedIds.has(rowIdentity(row)),
+					(row) => !this.detached.has(rowIdentity(row)),
 				);
 				let disjoint = false;
 				const opener = this.projection;
@@ -730,7 +758,7 @@ export class HistoryWindow {
 				// frame may have placed some of them elsewhere (see the opening-read
 				// note above). Re-seat those rows in the page's order.
 				this.rows = [
-					...this.detached,
+					...this.detachedRows(),
 					...adoptPageOrder(
 						joined,
 						authoritative,
@@ -794,8 +822,8 @@ export class HistoryWindow {
 		this.errorScope = null;
 		this.read = "unknown";
 		this.projection = null;
-		this.detached = [];
-		this.confirmedPinned = false;
+		this.warmRows = null;
+		this.detached.clear();
 		this.visibleSource = null;
 		this.cursors.clear();
 		this.durableIds.clear();
@@ -870,12 +898,11 @@ export class HistoryWindow {
 					this.rows.findIndex((row) => row.id === previous.before),
 				)
 			: 0;
-		const detachedIds = new Set(this.detached.map(rowIdentity));
 		const block = this.rows
 			.slice(floor, at)
 			.filter(
 				(row) =>
-					!detachedIds.has(rowIdentity(row)) && journalAddressableRow(row),
+					!this.detached.has(rowIdentity(row)) && journalAddressableRow(row),
 			);
 		const pageAt = new Map<string, number>();
 		for (const [index, row] of page.entries.entries())
