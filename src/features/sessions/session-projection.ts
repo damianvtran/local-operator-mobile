@@ -460,6 +460,13 @@ export function degradedShortNote(degraded: readonly string[]): string {
  * row and says nothing a person recognises; the tail still tells two unnamed
  * devices apart. "another device" is the honest last resort when the transport
  * named neither — never an empty string on a line the reader must understand.
+ *
+ * Both fallbacks are catalogue keys, not literals, because the label lands
+ * INSIDE translated sentences ("On {device}", "Can't reach {device}", the
+ * header's owner subtitle and health copy): an English fragment there broke
+ * every other locale's sentence (PR #365 design D4). The name itself is the
+ * reader's own and is never translated. Called at render time, so a caller
+ * that memoizes the result must list the language frame as a dependency.
  */
 export function remoteDeviceLabel(
 	session: Pick<SessionSummary, "owner_device" | "owner_device_name">,
@@ -467,7 +474,9 @@ export function remoteDeviceLabel(
 	const name = session.owner_device_name?.trim();
 	if (name) return name;
 	const id = session.owner_device?.trim() ?? "";
-	return id.length > 0 ? `device …${id.slice(-6)}` : "another device";
+	return id.length > 0
+		? t("mobile.remote_sessions.device_label.id_tail", { tail: id.slice(-6) })
+		: t("mobile.remote_sessions.device_label.unknown");
 }
 
 /** One peer the loaded list reveals: the device id a move can name, and the

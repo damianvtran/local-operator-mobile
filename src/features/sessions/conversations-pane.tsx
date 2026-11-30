@@ -551,8 +551,11 @@ export const ConversationsPane = ({
 
 	/* The devices the LOADED LIST reveals — the whole destination catalogue the
 	 *  phone has today (`visiblePeers` states the gap). Computed from the
-	 *  UNFILTERED list: a search that hides a row must not hide a destination. */
-	const peers = useMemo(() => visiblePeers(sessions), [sessions]);
+	 *  UNFILTERED list: a search that hides a row must not hide a destination.
+	 *  `language` is a TRIGGER: an unnamed peer's label is a translated fallback
+	 *  (`remoteDeviceLabel`), so a language frame must rebuild it. */
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a TRIGGER: the peers' fallback labels read the locale live (see above)
+	const peers = useMemo(() => visiblePeers(sessions), [sessions, language]);
 
 	const routed = route !== null;
 

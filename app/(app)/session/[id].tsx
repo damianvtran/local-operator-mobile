@@ -13,7 +13,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { PendingAsk, PromptImage } from "@/contracts";
 import { avatarRefOf } from "@/features/agent-avatar/agent-avatar";
 import { HeaderAgentAvatar } from "@/features/agent-avatar/agent-avatar-view";
-import { useListState } from "@/features/auth/connection-provider";
+import {
+	useListState,
+	useLocaleFrame,
+} from "@/features/auth/connection-provider";
 import { FolderPicker } from "@/features/home/home-pickers";
 import { homeEffortChip, modelLabel } from "@/features/home/picker-model";
 import { useStartup } from "@/features/new-session/use-startup";
@@ -245,6 +248,11 @@ function Session() {
 		remote?: string;
 		owner?: string;
 	}>();
+	/* Called for the SUBSCRIPTION only (as in move-sheet.tsx): this screen renders
+	 *  `t()` copy and `remoteDeviceLabel`'s translated fallback at render time, and
+	 *  nothing else re-renders it on a language frame — `DirectionRoot` above
+	 *  re-renders, but its `children` element is unchanged, so React bails out. */
+	useLocaleFrame();
 	const sessionId = typeof id === "string" ? id : "";
 	/* The header's tags come from the LIST frame, not the projection: the tag pair
 	 *  is the listing's own field (`SessionSummary.tags`), and the projection

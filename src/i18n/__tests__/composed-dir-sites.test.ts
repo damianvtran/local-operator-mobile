@@ -101,8 +101,9 @@ describe("the remote row's device line states the page's base", () => {
 
 /* Move picker (PR #365 design round 1, D1): the "where it is now" line renders
  * either `cannot_reach` or `on_device` around the same device label, usually a
- * Latin name and always Latin in its fallbacks (`device …<last6>`, `another
- * device`). The shipped ur `cannot_reach` LEADS with `{device}`, so without a
+ * Latin name. Its fallbacks are localized catalogue keys
+ * (`mobile.remote_sessions.device_label.*`), but the id tail inside one stays
+ * Latin. The shipped ur `cannot_reach` LEADS with `{device}`, so without a
  * stated base first-strong detection sets the line LTR and the Urdu tail sits
  * on the wrong edge. One spread on the shared Text covers both branches. */
 describe("the move picker's device line states the page's base", () => {

@@ -29,5 +29,7 @@
 	"mobile.remote_sessions.file_save_label": "Save {name}",
 	"mobile.remote_sessions.row_long_press_hint": "Recall, move or copy",
 	"mobile.remote_sessions.media_changed": "This media changed or access ended during download. Nothing was opened. Try again when the owner computer is available.",
-	"mobile.remote_sessions.supplement_needs_running": "This file needs the conversation running on its owner computer. Open it there or resume the conversation there, then try again."
+	"mobile.remote_sessions.supplement_needs_running": "This file needs the conversation running on its owner computer. Open it there or resume the conversation there, then try again.",
+	"mobile.remote_sessions.device_label.id_tail": "device …{tail}",
+	"mobile.remote_sessions.device_label.unknown": "another device"
 }
