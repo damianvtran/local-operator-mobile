@@ -1463,11 +1463,15 @@ export class RelayEndpoints {
 	/** Resumes a past conversation. **Does NOT restore its cwd** — the runtime
 	 *  starts at the account home (`daemon.py:4230-4231`), so the caller must not
 	 *  promise otherwise. */
-	async resumeSession(sessionId: string): Promise<Payload<"resumeSession">> {
+	async resumeSession(
+		sessionId: string,
+		beforeFetch?: () => void,
+	): Promise<Payload<"resumeSession">> {
 		return this.http.json("resumeSession", {
 			method: "POST",
 			path: "/api/sessions/resume",
 			body: { session_id: sessionId },
+			...(beforeFetch ? { beforeFetch } : {}),
 		});
 	}
 
@@ -1656,7 +1660,7 @@ export class RelayEndpoints {
 		 * durable outbox passes it: a prompt that wakes a cold conversation can be
 		 * held by the relay for longer than the transport's 20 s default (see
 		 * `OUTBOX_POLICY.attemptTimeoutMs` in `features/session/outbox.ts`). */
-		options: { timeoutMs?: number } = {},
+		options: { timeoutMs?: number; beforeFetch?: () => void } = {},
 	): Promise<Payload<"commandAck">> {
 		/* Validated before it is sent: the relay's own `validate_control_frame` would
 		 * refuse a malformed op with a prose `422`, and a client that can produce one
@@ -1674,6 +1678,7 @@ export class RelayEndpoints {
 			path: `/api/sessions/${encodeURIComponent(sessionId)}/command`,
 			body: payload,
 			timeoutMs: options.timeoutMs,
+			...(options.beforeFetch ? { beforeFetch: options.beforeFetch } : {}),
 		});
 	}
 

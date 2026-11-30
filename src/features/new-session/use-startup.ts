@@ -73,6 +73,12 @@ export function useStartup(
 	const localRef = useRef(local);
 	const typedLocally = useRef(false);
 	const previousAuth = useRef(authorization);
+	const focusedVisit = useRef<{
+		owner: StartupCoordinator | null;
+		active: boolean;
+		backgrounds: number;
+		rotation: object | null;
+	} | null>(null);
 	const active =
 		owner !== null &&
 		owner.auth.scope === authorization?.scope &&
@@ -104,42 +110,60 @@ export function useStartup(
 			// A separate readiness notification rechecks an untouched editor without
 			// replacing its ordinary auth generation or resetting in-flight typing.
 			void recoveryRevision;
-			let live = true;
-			let attached: StartupCoordinator | null = null;
-			if (authorization && client) {
-				void (
-					sessionId === undefined
-						? openStartup(authorization, client)
-						: startupForSession(authorization, client, sessionId)
+			if (!authorization || !client) return;
+			const visit: NonNullable<typeof focusedVisit.current> = {
+				owner: null,
+				active: AppState.currentState === "active",
+				backgrounds: 0,
+				rotation: null,
+			};
+			focusedVisit.current = visit;
+			const subscription = AppState.addEventListener("change", (state) => {
+				visit.active = state === "active";
+				if (!visit.active) {
+					visit.backgrounds++;
+					visit.owner?.pause();
+				} else if (
+					!visit.rotation &&
+					authorization === getStartupAuthorization()
 				)
-					.then((next) => {
-						if (next === null) {
-							if (live) setOwner(null);
-							return;
-						}
-						if (!live || authorization !== getStartupAuthorization()) {
-							next.pause();
-							return;
-						}
-						attached = next;
-						if (typedLocally.current) {
-							next.edit(localRef.current.text, localRef.current.images);
-							typedLocally.current = false;
-						}
-						setOpeningError(null);
-						setOwner({ auth: authorization, coordinator: next });
-						next.resume();
-					})
-					.catch(() => {
-						if (live)
-							setOpeningError(
-								"Could not open safe draft storage. You can keep editing; nothing will be sent.",
-							);
-					});
-			}
+					visit.owner?.resume();
+			});
+			void (
+				sessionId === undefined
+					? openStartup(authorization, client)
+					: startupForSession(authorization, client, sessionId)
+			)
+				.then((next) => {
+					if (
+						focusedVisit.current !== visit ||
+						authorization !== getStartupAuthorization()
+					)
+						return;
+					visit.owner = next;
+					if (next === null) {
+						setOwner(null);
+						return;
+					}
+					if (typedLocally.current) {
+						void next.edit(localRef.current.text, localRef.current.images);
+						typedLocally.current = false;
+					}
+					setOpeningError(null);
+					setOwner({ auth: authorization, coordinator: next });
+					if (visit.active && !visit.rotation) next.resume();
+					else next.pause();
+				})
+				.catch(() => {
+					if (focusedVisit.current === visit)
+						setOpeningError(
+							"Could not open safe draft storage. You can keep editing; nothing will be sent.",
+						);
+				});
 			return () => {
-				live = false;
-				attached?.pause();
+				focusedVisit.current = null;
+				visit.owner?.pause();
+				subscription.remove();
 			};
 		}, [authorization, client, sessionId, recoveryRevision]),
 	);
@@ -149,18 +173,19 @@ export function useStartup(
 	}, [coordinator, selection]);
 	const configure = (next: StartSessionRequest) =>
 		coordinator?.configure(next, true) ?? Promise.resolve();
-	useEffect(() => {
-		if (!coordinator) return;
-		const subscription = AppState.addEventListener("change", (state) => {
-			if (state === "active") coordinator.resume();
-			else coordinator.pause();
-		});
-		return () => subscription.remove();
-	}, [coordinator]);
+	const canAct = () => {
+		const visit = focusedVisit.current;
+		return (
+			visit?.active &&
+			!visit.rotation &&
+			visit.owner === coordinator &&
+			authorization === getStartupAuthorization()
+		);
+	};
 
 	const edit = (text: string, images: PromptImage[]) => {
 		if (authorization !== getStartupAuthorization()) return;
-		if (coordinator) coordinator.edit(text, images);
+		if (coordinator) void coordinator.edit(text, images);
 		else {
 			typedLocally.current = true;
 			localRef.current = { text, images };
@@ -190,18 +215,19 @@ export function useStartup(
 			);
 		},
 		send: (onAccepted?: () => void) => {
-			if (coordinator) void coordinator.enqueue(onAccepted);
-			else
+			if (coordinator) {
+				if (canAct()) void coordinator.enqueue(onAccepted);
+			} else
 				setOpeningError(
 					"Waiting for a safe connection. Your draft is still here.",
 				);
 		},
 		configure,
 		retry: () => {
-			if (coordinator) void coordinator.retry();
+			if (canAct()) void coordinator?.retry();
 		},
 		resumeHeld: () => {
-			if (coordinator) void coordinator.resumeHeld();
+			if (canAct()) void coordinator?.resumeHeld();
 		},
 		/* UX U1 recovery: a queue that cannot drain is the reader's text, so it goes
 		 * back to the editor (or is discarded) on their word, never silently. */
@@ -209,14 +235,50 @@ export function useStartup(
 		 *  (`StartupCoordinator.witness`). */
 		witness: (ids: ReadonlySet<string>) => coordinator?.witness(ids),
 		restoreQueueToDraft: () =>
-			coordinator?.restoreQueueToDraft() ?? Promise.resolve(false),
-		discardQueue: () => coordinator?.discardQueue() ?? Promise.resolve(false),
+			(canAct() && coordinator?.restoreQueueToDraft()) ||
+			Promise.resolve(false),
+		discardQueue: () =>
+			(canAct() && coordinator?.discardQueue()) || Promise.resolve(false),
 		newConversation: async () => {
-			if (!authorization || !client) return;
-			const next = await openStartup(authorization, client, true);
-			if (authorization !== getStartupAuthorization()) return;
-			setOwner({ auth: authorization, coordinator: next });
-			next.resume();
+			const visit = focusedVisit.current;
+			if (
+				!visit?.active ||
+				!authorization ||
+				!client ||
+				authorization !== getStartupAuthorization()
+			)
+				return;
+			const original = visit.owner;
+			const backgrounds = visit.backgrounds;
+			const intent = {};
+			visit.rotation = intent;
+			const sameVisit = () =>
+				focusedVisit.current === visit &&
+				authorization === getStartupAuthorization();
+			const latest = () => visit.rotation === intent;
+			try {
+				const next = await openStartup(
+					authorization,
+					client,
+					true,
+					(paused) =>
+						sameVisit() &&
+						latest() &&
+						visit.active &&
+						visit.backgrounds === backgrounds &&
+						paused === original &&
+						paused === visit.owner,
+				);
+				if (!sameVisit()) return;
+				// An overlapping New is serialized behind this pointer commit. It
+				// may replace this editor, but a failure must not select the old one.
+				visit.owner = next;
+				setOwner({ auth: authorization, coordinator: next });
+				if (latest() && visit.active) next.resume();
+				else next.pause();
+			} finally {
+				if (latest()) visit.rotation = null;
+			}
 		},
 	};
 }

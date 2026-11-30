@@ -10,7 +10,7 @@ import {
 } from "@/features/session/outbox";
 import { t } from "@/i18n";
 import type { StartSessionRequest } from "@/relay/endpoints";
-import { isRelayError } from "@/relay/errors";
+import { isRelayError, RelayError } from "@/relay/errors";
 import {
 	type ContinuationEnvelope,
 	isValidEnvelope,
@@ -82,6 +82,7 @@ export type StartupDeps = {
 	store: {
 		load(): Promise<StartupRecord | null>;
 		save(record: StartupRecord): Promise<void>;
+		locateAdoption?(sessionId: string): Promise<void>;
 	};
 	/** `selection` is the WIRE body: it carries `create_request_id` exactly when
 	 *  the coordinator holds a key for this intent. The transport rechecks the
@@ -94,7 +95,10 @@ export type StartupDeps = {
 	/** `null` is no authenticated answer; only a negative proof licenses legacy.
 	 * The attempt carries its proof through storage to the final dispatch gate. */
 	keyedStart?(): Promise<DurableStartProof | null>;
-	resumeSession?(sessionId: string): Promise<{
+	resumeSession?(
+		sessionId: string,
+		active: () => boolean,
+	): Promise<{
 		session_id: string;
 		pid: number;
 		starting?: boolean;
@@ -108,7 +112,11 @@ export type StartupDeps = {
 	sleep?(ms: number, signal: AbortSignal): Promise<void>;
 	random?(): number;
 	now?(): number;
-	send(sessionId: string, message: ContinuationEnvelope): Promise<void>;
+	send(
+		sessionId: string,
+		message: ContinuationEnvelope,
+		active: () => boolean,
+	): Promise<void>;
 	isCurrent(): boolean;
 	uuid(): string;
 	/** Checkpoint only the editor, synchronously before a later auth withdrawal
@@ -152,6 +160,17 @@ export const hasStartingWork = (record: StartupRecord): boolean =>
  *     been admitted, so the same immutable ID is the only safe replay.
  */
 export type FailureClass = "definitive" | "unauthorized" | "ambiguous";
+
+export class StartupDispatchRetired extends RelayError {
+	constructor() {
+		// The auxiliary retry envelope was staged, but this request never left.
+		// Release that slot; the startup outbox retains the immutable instruction.
+		super("rejected", "startup foreground changed before dispatch", {
+			envelope: "clear",
+			retry: "never",
+		});
+	}
+}
 
 export const classifyFailure = (error: unknown): FailureClass => {
 	if (!isRelayError(error)) return "ambiguous";
@@ -413,6 +432,7 @@ export class StartupCoordinator {
 		transform: (record: StartupRecord) => StartupRecord,
 		ownsWrite: () => boolean = () => true,
 		mergeDraft?: (record: StartupRecord) => StartupDraft,
+		beforeSave?: () => Promise<void>,
 	): Promise<boolean> {
 		const { isCurrent: authorized } = this.deps;
 		let success = false;
@@ -420,19 +440,23 @@ export class StartupCoordinator {
 			await this.ready;
 			if (this.unreadable || this.revoked || !authorized() || !ownsWrite())
 				return;
-			const before = copy({ ...this.record, draft: this.value.draft });
-			let revision = this.draftRevision;
-			let next = transform(before);
-			if (mergeDraft) next.draft = mergeDraft(before);
-			let moved = false;
+			let moved: StartupRecord | null = null;
 			try {
+				if (beforeSave) {
+					await beforeSave();
+					if (this.revoked || !authorized() || !ownsWrite()) return;
+				}
+				const before = copy({ ...this.record, draft: this.value.draft });
+				let revision = this.draftRevision;
+				let next = transform(before);
+				if (mergeDraft) next.draft = mergeDraft(before);
 				for (;;) {
 					await this.deps.store.save(next);
 					// An authorized write survives a same-coordinator pause, but
 					// cannot publish or dispatch on behalf of the retired flight.
 					if (this.revoked || !authorized()) return;
 					this.record = next;
-					moved = mergeDraft !== undefined;
+					if (mergeDraft) moved = before;
 					if (!ownsWrite()) return;
 					if (!mergeDraft || revision === this.draftRevision) break;
 					// Until the move is published, typing owns only the visible
@@ -462,7 +486,7 @@ export class StartupCoordinator {
 					this.draftRevision++;
 					this.publish({
 						queue: this.record.queue,
-						draft: mergeDraft({ ...before, draft: this.value.draft }),
+						draft: mergeDraft({ ...moved, draft: this.value.draft }),
 						error: SAVE_FAILED,
 					});
 				} else this.publish({ error: SAVE_FAILED });
@@ -479,14 +503,15 @@ export class StartupCoordinator {
 			return record;
 		});
 	}
-	edit(text: string, images: PromptImage[]) {
-		if (this.revoked) return;
+	edit(text: string, images: PromptImage[]): Promise<boolean> {
+		if (this.revoked) return Promise.resolve(false);
 		this.draftRevision += 1;
 		this.publish({ draft: copy({ text, images }) });
-		void this.persist((record) => record);
+		return this.persist((record) => record);
 	}
 
 	async configure(selection: StartSessionRequest, replace = false) {
+		const epoch = this.epoch;
 		await this.ready;
 		// The receipt identity comes from admission, never the picker/wire input.
 		if ("create_request_id" in selection) return;
@@ -520,10 +545,11 @@ export class StartupCoordinator {
 			const { createRequestId: _spent, startHold: _hold, ...rest } = record;
 			return { ...rest, phase: "draft", selection: copy(selection) };
 		});
-		if (saved && applied) this.kick();
+		if (saved && applied) this.kick(false, epoch);
 	}
 
 	async enqueue(onAccepted?: () => void) {
+		const epoch = this.epoch;
 		if (
 			this.revoked ||
 			this.queueSurgery ||
@@ -569,6 +595,8 @@ export class StartupCoordinator {
 			this.draftRevision += 1;
 			this.publish({ draft: { text: "", images: [] } });
 		}
+		// Admission can survive New on disk, but its old UI/dispatch intent cannot.
+		if (!this.allowed(epoch)) return;
 		// Send from an empty, held editor is the explicit request to try its
 		// original binding again. Behind a populated hold it only appends; the
 		// visible Retry/Resume still owns that already queued work.
@@ -598,12 +626,13 @@ export class StartupCoordinator {
 	}
 	bind(deps: StartupDeps) {
 		this.epoch += 1;
+		this.pendingKick = false;
 		this.interruptWaits();
 		this.deps = deps;
 		this.active = true;
 	}
-	private kick(explicit = false) {
-		if (!this.allowed() || this.record.queue.length === 0) return;
+	private kick(explicit = false, epoch = this.epoch) {
+		if (!this.allowed(epoch) || this.record.queue.length === 0) return;
 		if (
 			!explicit &&
 			this.record.phase !== "draft" &&
@@ -616,7 +645,7 @@ export class StartupCoordinator {
 			this.pendingKick = true;
 			return;
 		}
-		this.runFlight(() => this.drain());
+		this.runFlight(() => this.drain(epoch));
 		if (explicit && startRecoveryAction(this.record) === "retry")
 			this.publish({ retrying: true, error: null }, false);
 	}
@@ -886,6 +915,10 @@ export class StartupCoordinator {
 	}
 
 	private async acceptSession(sessionId: string, ownsWrite: () => boolean) {
+		const locate = this.deps.store.locateAdoption;
+		// Only an exact Start/Resume witness reaches this transaction. Publish
+		// discovery before the record can carry the SID; a crash between the two
+		// leaves a hint, never an adopted record that cannot be found after New.
 		const saved = await this.persist(
 			(record) => ({
 				...record,
@@ -894,14 +927,15 @@ export class StartupCoordinator {
 				recoverySessionId: undefined,
 			}),
 			ownsWrite,
+			undefined,
+			locate && (() => locate(sessionId)),
 		);
 		if (saved && ownsWrite())
 			this.publish({ retrying: false, error: null }, false);
 		return saved;
 	}
 
-	private async drain() {
-		const epoch = this.epoch;
+	private async drain(epoch: number) {
 		const deps = this.deps;
 		const ownsWrite = () => deps.isCurrent() && !this.revoked;
 		if (!this.allowed(epoch)) return;
@@ -918,9 +952,13 @@ export class StartupCoordinator {
 			const message = this.record.queue[0];
 			if (!message) return;
 			try {
-				await deps.send(this.record.sessionId, copy(message));
+				await deps.send(this.record.sessionId, copy(message), () =>
+					this.allowed(epoch),
+				);
 			} catch (failure) {
-				if (!ownsWrite()) return;
+				// A local foreground veto is not a relay refusal or uncertainty.
+				// Keep the exact outbox head available to a future current owner.
+				if (failure instanceof StartupDispatchRetired || !ownsWrite()) return;
 				const outcome = classifyFailure(failure);
 				if (outcome === "definitive") {
 					/* The relay answered "no" about THIS command. Replaying it would be a
@@ -1002,9 +1040,10 @@ export class StartupCoordinator {
 	}
 
 	private async changeQueue(change: () => Promise<boolean>) {
+		const epoch = this.epoch;
 		await this.ready;
 		const isCurrent = this.deps.isCurrent;
-		if (!this.allowed() || this.record.queue.length === 0) return false;
+		if (!this.allowed(epoch) || this.record.queue.length === 0) return false;
 		// Neither a retry timer nor an exact-SID observation owns a POST. Stop
 		// it before moving anything; the create, resume POST and command paths
 		// still guard their immutable queue head through admission.
@@ -1035,9 +1074,11 @@ export class StartupCoordinator {
 			return changed;
 		} finally {
 			this.queueSurgery = false;
-			if (this.pendingKick || (sleeping && !changed)) {
+			if (this.pendingKick) {
 				this.pendingKick = false;
 				this.kick();
+			} else if (sleeping && !changed) {
+				this.kick(false, epoch);
 			}
 		}
 	}
@@ -1078,8 +1119,9 @@ export class StartupCoordinator {
 	}
 
 	async retry() {
+		const epoch = this.epoch;
 		await this.ready;
-		if (!this.allowed()) return;
+		if (!this.allowed(epoch)) return;
 		const phase = this.record.phase;
 		const action = startRecoveryAction(this.record);
 		if (
@@ -1089,18 +1131,19 @@ export class StartupCoordinator {
 			// A refused flight might just be unwinding. Never change its state to
 			// draft and reopen its body to editing solely to replay the same key.
 			await this.flight;
-			if (this.record.phase === phase && !this.flight) this.kick(true);
+			if (this.record.phase === phase && !this.flight) this.kick(true, epoch);
 		} else if (
 			phase === "blocked" &&
 			this.record.sessionId !== null &&
 			(await this.persist((record) => ({ ...record, phase: "ready" })))
 		) {
 			this.publish({ error: null });
-			this.kick();
+			this.kick(false, epoch);
 		}
 	}
 
 	async resumeHeld() {
+		const epoch = this.epoch;
 		await this.ready;
 		if (
 			this.record.phase !== "recover" ||
@@ -1109,7 +1152,6 @@ export class StartupCoordinator {
 		)
 			return;
 		await this.flight; // The refusing flight may just have published its hold.
-		const epoch = this.epoch;
 		const deps = this.deps;
 		const sid = this.record.recoverySessionId;
 		const active = () => this.allowed(epoch);
@@ -1131,7 +1173,7 @@ export class StartupCoordinator {
 				if (!active()) return;
 				this.publish({ recovering: true, error: null }, false);
 				if (!active()) return;
-				const answer = await resume(sid);
+				const answer = await resume(sid, ownsWitness);
 				if (!active()) return;
 				// An early ACK proves birth of a process, not readiness. Follow that
 				// SID's existing projection route, not a listing or another create.
@@ -1156,12 +1198,11 @@ export class StartupCoordinator {
 					this.publish({ error: t("mobile.home.start.resume_failed") }, false);
 					return;
 				}
-				// The exact, noncancelled witness hands off the SID to same-auth
-				// persistence. New journals the old record before rotating; committing
-				// this SID makes it discoverable without letting the retired epoch send.
+				// The exact noncancelled witness can finish same-auth persistence
+				// after New, but the retired epoch cannot use it to drain.
 				const ownsAdoption = () => !this.revoked && deps.isCurrent();
 				if ((await this.acceptSession(sid, ownsAdoption)) && active())
-					await this.drain();
+					await this.drain(epoch);
 			} catch (failure) {
 				if (ownsWitness())
 					this.publish(
@@ -1190,8 +1231,16 @@ export class StartupCoordinator {
 
 	pause() {
 		this.active = false;
-		this.epoch += 1;
+		const epoch = ++this.epoch;
+		this.pendingKick = false;
 		this.interruptWaits();
+		return epoch;
+	}
+	/** A refused New leaves this owner selected, not its retired flight. Only
+	 * the exact pause can yield to a new explicit gesture; never kick here. */
+	restoreExplicitAfterPause(epoch: number) {
+		if (epoch === this.epoch && !this.revoked && this.deps.isCurrent())
+			this.active = true;
 	}
 	resume() {
 		this.active = true;
@@ -1248,7 +1297,7 @@ export class StartupCoordinator {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function validRecord(value: StartupRecord, scope: string): boolean {
+export function validRecord(value: StartupRecord, scope: string): boolean {
 	return (
 		value.version === 1 &&
 		value.scope === scope &&

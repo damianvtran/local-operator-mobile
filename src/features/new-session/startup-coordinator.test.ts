@@ -133,6 +133,39 @@ const setup = (
 
 // Deferred barriers prove ordering without wall-clock sleeps or a fake successful network.
 describe("durable provisional conversation", () => {
+	it.each(["matching pause", "superseded pause"] as const)(
+		"New rollback does not revive a pending automatic kick (%s)",
+		async (kind) => {
+			const x = setup(null, { keyed: true });
+			await x.coordinator.ready;
+			await x.coordinator.configure({ cwd: "/synthetic" });
+			x.coordinator.edit("first", []);
+			await x.coordinator.enqueue();
+			await x.entered.promise;
+			x.coordinator.edit("second", []);
+			await x.coordinator.enqueue(); // Queues an automatic kick behind Start.
+			const pause = x.coordinator.pause();
+			const currentPause =
+				kind === "superseded pause" ? x.coordinator.pause() : pause;
+			x.coordinator.restoreExplicitAfterPause(pause);
+			x.create.resolve({ session_id: "confirmed" });
+			await x.coordinator.settled();
+			expect(x.start).toHaveBeenCalledOnce();
+			expect(x.send).not.toHaveBeenCalled();
+			expect(x.coordinator.snapshot()).toMatchObject({
+				sessionId: "confirmed",
+				queue: [{ text: "first" }, { text: "second" }],
+			});
+			if (kind === "superseded pause") {
+				expect(await x.coordinator.discardQueue()).toBe(false);
+				x.coordinator.restoreExplicitAfterPause(currentPause);
+			}
+			expect(await x.coordinator.restoreQueueToDraft()).toBe(true);
+			expect(x.coordinator.snapshot().draft.text).toContain("first");
+			expect(x.coordinator.snapshot().draft.text).toContain("second");
+			expect(x.send).not.toHaveBeenCalled();
+		},
+	);
 	it("yields first-send focus only after durable admission, without waiting for start", async () => {
 		const x = setup();
 		await x.coordinator.ready;
@@ -961,11 +994,15 @@ describe("keyed start (durable idempotency)", () => {
 		await x.coordinator.resumeHeld();
 		await x.coordinator.settled();
 		expect(x.start).toHaveBeenCalledTimes(1);
-		expect(x.resumeSession).toHaveBeenCalledExactlyOnceWith("named-by-relay");
+		expect(x.resumeSession).toHaveBeenCalledExactlyOnceWith(
+			"named-by-relay",
+			expect.any(Function),
+		);
 		expect(x.send).toHaveBeenCalledTimes(1);
 		expect(x.send).toHaveBeenCalledWith(
 			"named-by-relay",
 			expect.objectContaining({ text: "hello" }),
+			expect.any(Function),
 		);
 	});
 
@@ -1173,6 +1210,7 @@ describe("keyed start (durable idempotency)", () => {
 			await restored.coordinator.settled();
 			expect(restored.resumeSession).toHaveBeenCalledExactlyOnceWith(
 				"original",
+				expect.any(Function),
 			);
 			expect(restored.disk()).toEqual(first.disk());
 			expect(restored.coordinator.snapshot().sessionId).toBeNull();
@@ -1511,7 +1549,10 @@ describe("keyed start (durable idempotency)", () => {
 			await x.coordinator.settled();
 			if (action === "resume") {
 				expect(x.start).toHaveBeenCalledTimes(1);
-				expect(x.resumeSession).toHaveBeenCalledExactlyOnceWith("original");
+				expect(x.resumeSession).toHaveBeenCalledExactlyOnceWith(
+					"original",
+					expect.any(Function),
+				);
 			} else {
 				expect(x.selections).toEqual([x.selections[0], x.selections[0]]);
 				expect(x.resumeSession).not.toHaveBeenCalled();
