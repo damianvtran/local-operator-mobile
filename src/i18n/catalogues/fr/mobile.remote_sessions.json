@@ -1,6 +1,6 @@
 {
 	"mobile.remote_sessions.move_pick.right_now": "Actuellement",
-	"mobile.remote_sessions.move_pick.cannot_reach": "{device} est injoignable",
+	"mobile.remote_sessions.move_pick.cannot_reach": "Impossible de joindre {device}",
 	"mobile.remote_sessions.move_pick.no_answer": "Il n’a pas répondu à la demande de cet ordinateur.",
 	"mobile.remote_sessions.move_pick.on_this_computer": "Sur cet ordinateur",
 	"mobile.remote_sessions.move_pick.no_devices": "Aucun autre appareil n’est visible.",
@@ -29,5 +29,7 @@
 	"mobile.remote_sessions.file_save_label": "Enregistrer {name}",
 	"mobile.remote_sessions.row_long_press_hint": "Rapatrier, déplacer ou copier",
 	"mobile.remote_sessions.media_changed": "Ce média a changé ou l’accès a pris fin pendant le téléchargement. Rien n’a été ouvert. Réessayez lorsque l’ordinateur propriétaire sera disponible.",
-	"mobile.remote_sessions.supplement_needs_running": "Ce fichier nécessite que la conversation soit en cours sur son ordinateur propriétaire. Ouvrez-le là-bas ou reprenez-y la conversation, puis réessayez."
+	"mobile.remote_sessions.supplement_needs_running": "Ce fichier nécessite que la conversation soit en cours sur son ordinateur propriétaire. Ouvrez-le là-bas ou reprenez-y la conversation, puis réessayez.",
+	"mobile.remote_sessions.device_label.id_tail": "l’appareil …{tail}",
+	"mobile.remote_sessions.device_label.unknown": "un autre appareil"
 }

@@ -1,0 +1,156 @@
+{
+  "record_kind": "i18n-audit",
+  "audit_id": "d4-fr-bb86d96e-r1",
+  "slice": "device-label-fallbacks-d4",
+  "locale": "fr",
+  "namespace": "mobile.remote_sessions",
+  "audit_date": "2026-11-30",
+  "round": 1,
+  "key_count": 2,
+  "keys_audited": [
+    "mobile.remote_sessions.device_label.id_tail",
+    "mobile.remote_sessions.device_label.unknown"
+  ],
+  "translator_session": "310d4237ea0a",
+  "translator_actual_model": "anthropic/claude-opus-5-5 (per translator manifest; model_fallback null)",
+  "auditor": {
+    "agent": "translation-auditor (delegated, independent)",
+    "session": "bb86d96eb3f7",
+    "model": "anthropic/claude-opus-5-5",
+    "actual_model_source": "Served model stated in this session's system context; no fallback/model-switch receipt observed.",
+    "independent_from_translator_session": true,
+    "independent_from_author_lane": "d5aaf8ba6ba5",
+    "same_model_family_as_translator": true
+  },
+  "draft": {
+    "path": "/Users/damian/.local-operator/sessions/310d4237ea0a/scratchpad/drafts/fr.json",
+    "sha256": "287d35fe109bd0590bb987bd853aa487547f90c6c4656994598d3084c550c254",
+    "sha256_verified": true
+  },
+  "brief": {
+    "path": "/Users/damian/.local-operator/sessions/9fd459e83c7a/scratchpad/translation-brief.json",
+    "sha256": "001828c365a62eca23b77101e16464932d528bccb95e1b2e05f5c9adad6c9e90",
+    "sha256_verified": true
+  },
+  "brief_sha256": "001828c365a62eca23b77101e16464932d528bccb95e1b2e05f5c9adad6c9e90",
+  "source_commit": "011d5cf42d6dead0c012055c239e4d483a3028e2",
+  "source_branch": "feat/i18n-device-label-fallbacks",
+  "read_route": "ordinary worktree/file reads; mobile src/i18n paths are refused by read_public_copy's origin guard, so no keyed public-copy receipt; context sidecar is nested JSON and not routable",
+  "input_hashes": {
+    "brief": {
+      "path": "/Users/damian/.local-operator/sessions/9fd459e83c7a/scratchpad/translation-brief.json",
+      "sha256": "001828c365a62eca23b77101e16464932d528bccb95e1b2e05f5c9adad6c9e90",
+      "verified": true
+    },
+    "draft": {
+      "path": "/Users/damian/.local-operator/sessions/310d4237ea0a/scratchpad/drafts/fr.json",
+      "sha256": "287d35fe109bd0590bb987bd853aa487547f90c6c4656994598d3084c550c254",
+      "keys": 2
+    },
+    "translator_notes": {
+      "path": "/Users/damian/.local-operator/sessions/310d4237ea0a/scratchpad/translator-notes.md",
+      "sha256": "3b932c1430ec405fbea4cf1ee74c06704b925e5f9155937693db975be3292200"
+    },
+    "src/i18n/catalogues/en/mobile.remote_sessions.json": {
+      "sha256": "66428f0eebd6430278f1484471ce976c7fb9e39a0d8152bfe734a2b231e701c7"
+    },
+    "src/i18n/catalogues/en/mobile.remote_sessions.context.json": {
+      "sha256": "e677580ad6bebb955c3a0b72a9ba501445182b50fcc3ce934a6d702150d60330"
+    },
+    "frozen_auditor_judgment": {
+      "path": "/Users/damian/.local-operator/sessions/bb86d96eb3f7/scratchpad/audit/frozen-judgment.txt",
+      "sha256": "36c0253783da4675baed7fefff4bfeedaa47ed6aeddd8d3074ae153153a10f99"
+    }
+  },
+  "checks": {
+    "keys_missing": 0,
+    "keys_extra": 0,
+    "tail_placeholder_count": 1,
+    "ellipsis_immediately_before_tail": true,
+    "unknown_placeholders": 0,
+    "bidi_controls": 0,
+    "final_punctuation": 0,
+    "frames_rendered": 10,
+    "renders_per_frame": [
+      "named:Studio Mac",
+      "id_tail:a1b2c3",
+      "unknown"
+    ],
+    "standalone_renders": 2,
+    "brief_frames_vs_repo_mismatches": 0,
+    "glossary_grep": "src/i18n/catalogues/fr/*.json"
+  },
+  "redaction_marker_hits": {
+    "draft_values": 0,
+    "english_sources": 0,
+    "total": 0,
+    "patterns": [
+      "\\[REDACTED\\]|<REDACTED>|\\*\\*\\*REDACTED\\*\\*\\*|REDACTED_[A-Z_]+",
+      "redact(?:ion|ed|ing)?|mask(?:ed|ing)?|\\[\\s*(?:removed|hidden|secret)\\s*\\]|<\\s*(?:removed|hidden|secret)\\s*>"
+    ]
+  },
+  "verdict": "PASS_WITH_MINORS",
+  "linguistic_verdict": "PASS",
+  "current_report_verdict": {
+    "status": "PASS_WITH_MINORS",
+    "unresolved_blocker_major_count": 0,
+    "finding_ids": [
+      "fr-F1"
+    ]
+  },
+  "per_key": [
+    {
+      "key": "mobile.remote_sessions.device_label.id_tail",
+      "english": "device …{tail}",
+      "current_text": "l’appareil …{tail}",
+      "verdict": "PASS",
+      "analysis": "«appareil» per shipped catalogue; article required after «sur»; {tail} once after …"
+    },
+    {
+      "key": "mobile.remote_sessions.device_label.unknown",
+      "english": "another device",
+      "current_text": "un autre appareil",
+      "verdict": "PASS",
+      "analysis": "«un autre appareil» natural in all 10 frames"
+    }
+  ],
+  "findings": [
+    {
+      "id": "fr-F1",
+      "severity": "MINOR",
+      "key": "mobile.remote_sessions.move_pick.cannot_reach",
+      "kind": "frame_interaction_capitalization",
+      "rendered": [
+        "l’appareil …a1b2c3 est injoignable",
+        "un autre appareil est injoignable"
+      ],
+      "current_text": "{device} est injoignable",
+      "proposed_text": "Impossible de joindre {device}",
+      "fix_class": "b (existing frame value, fr only; optional)",
+      "proposed_renders": [
+        "Impossible de joindre Studio Mac",
+        "Impossible de joindre l’appareil …a1b2c3",
+        "Impossible de joindre un autre appareil"
+      ],
+      "reason": "Visible picker line starts lowercase with both fallbacks; grammatical and meaning intact. Proposed form matches shipped fr «Impossible de joindre Radient…»."
+    }
+  ],
+  "translator_notes_agreement": "Agree with translator (same lowercase flag, same «Impossible de joindre {device}» follow-up). Disagreement: none; I grade it MINOR.",
+  "wave2": "pending author remediation; re-check changed frame keys only",
+  "human_native_speaker": "waived by operator",
+  "unverified": [
+    "device-rendered widths/wrapping",
+    "native iOS/Android bidi shaping",
+    "human native-speaker review"
+  ],
+  "artifacts": {
+    "report": "report.md",
+    "audit_log": "audit.log"
+  },
+  "ledger_appended": false,
+  "repo_modified": false,
+  "artifact_hashes": {
+    "report.md": "a2a7f84744ace2749164728e03936a326d2abe3b05fd5ecc3fdbb2e74cc9e0f5",
+    "audit.log": "f9cd587ce2502532799f63c333346c4230c1e322e4862d1282f20eb68621a02c"
+  }
+}

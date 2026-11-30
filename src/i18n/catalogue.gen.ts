@@ -933,6 +933,8 @@ export type CatalogueKey =
 	| "mobile.refusal.wait_reconnect.title"
 	| "mobile.remote_sessions.command_ambiguous"
 	| "mobile.remote_sessions.cursor_missing"
+	| "mobile.remote_sessions.device_label.id_tail"
+	| "mobile.remote_sessions.device_label.unknown"
 	| "mobile.remote_sessions.file_save_failed"
 	| "mobile.remote_sessions.file_save_label"
 	| "mobile.remote_sessions.file_saving"
@@ -2364,6 +2366,7 @@ export type NoParamKey =
 	| "mobile.refusal.wait_reconnect.body"
 	| "mobile.remote_sessions.command_ambiguous"
 	| "mobile.remote_sessions.cursor_missing"
+	| "mobile.remote_sessions.device_label.unknown"
 	| "mobile.remote_sessions.file_save_failed"
 	| "mobile.remote_sessions.file_saving"
 	| "mobile.remote_sessions.forbidden"
@@ -3811,6 +3814,8 @@ export type MessageParams = {
 	"mobile.refusal.wait_reconnect.title": { computer: string | number };
 	"mobile.remote_sessions.command_ambiguous": NoParams;
 	"mobile.remote_sessions.cursor_missing": NoParams;
+	"mobile.remote_sessions.device_label.id_tail": { tail: string | number };
+	"mobile.remote_sessions.device_label.unknown": NoParams;
 	"mobile.remote_sessions.file_save_failed": NoParams;
 	"mobile.remote_sessions.file_save_label": { name: string | number };
 	"mobile.remote_sessions.file_saving": NoParams;
@@ -5415,6 +5420,8 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.refusal.wait_reconnect.title": "{computer} is reconnecting.",
 	"mobile.remote_sessions.command_ambiguous": "The owner may have received this command, but did not confirm it. Check the conversation before retrying; do not send a duplicate.",
 	"mobile.remote_sessions.cursor_missing": "The owner no longer recognizes this history position. Your loaded messages are still here; reopen the conversation to read the latest history.",
+	"mobile.remote_sessions.device_label.id_tail": "device …{tail}",
+	"mobile.remote_sessions.device_label.unknown": "another device",
 	"mobile.remote_sessions.file_save_failed": "Could not save this file. Try again.",
 	"mobile.remote_sessions.file_save_label": "Save {name}",
 	"mobile.remote_sessions.file_saving": "Saving file…",
@@ -7004,6 +7011,8 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.refusal.wait_reconnect.title": { role: "heading", note: "Headline while the computer is re-establishing its connection to Radient. {computer} is the computer's name or \"Your computer\"." },
 	"mobile.remote_sessions.command_ambiguous": { role: "status", note: "Remote conversation support or per-operation relay failure; owner means the mesh computer that holds the conversation, not the phone. Never suggest signing out or recalling the session." },
 	"mobile.remote_sessions.cursor_missing": { role: "status", note: "Remote conversation support or per-operation relay failure; owner means the mesh computer that holds the conversation, not the phone. Never suggest signing out or recalling the session." },
+	"mobile.remote_sessions.device_label.id_tail": { role: "meta", note: "Fallback label for a remote device that has an id but no name: {tail} is the LAST SIX characters of the device id, a hex identifier fragment — keep it verbatim, never translate or reorder inside it, and keep the ellipsis (…) immediately before it. It stands in for the person-chosen device NAME when the transport gave none, so it is lowercase in English because it is usually substituted MID-SENTENCE into the {device}/{owner} slot of other messages: \"On {device}\" (mobile.sidebar.row.on_device, a session row's second line), \"on {device}\" (mobile.sidebar.row_label.on_device, screen-reader row name), \"Can't reach {device}\" (mobile.remote_sessions.move_pick.cannot_reach), \"{state} · On {owner}\" (mobile.remote_sessions.subtitle_owner, conversation header), \"Approvals, Stop, model changes and slash commands work only on {owner} for now.\" (mobile.remote_sessions.owner_only), and the five owner health sentences mobile.remote_sessions.health_live/health_reconnecting/health_dropped/health_quiet/health_ended (e.g. \"Running on {owner} — …\", \"This conversation has ended on {owner}. …\"). It can also stand ALONE as a label (the move/copy picker's destination row, the remote conversation's owner label). Choose one form that reads naturally both inside those sentences (check the case/postposition your translation of each frame puts after the slot) and on its own; no final punctuation. Mirrors the desktop's deviceLabel rule (name, else id tail, else this phrase). Urdu (RTL): the tail is Latin/ASCII inside RTL text; write no bidi control characters, the app lays out direction." },
+	"mobile.remote_sessions.device_label.unknown": { role: "meta", note: "Last-resort label for a remote device when the transport named neither the device nor its id (English \"another device\"): a generic, neutral noun phrase meaning some other computer of the reader's, never an error. No placeholders. It stands in for the person-chosen device NAME when the transport gave none, so it is lowercase in English because it is usually substituted MID-SENTENCE into the {device}/{owner} slot of other messages: \"On {device}\" (mobile.sidebar.row.on_device, a session row's second line), \"on {device}\" (mobile.sidebar.row_label.on_device, screen-reader row name), \"Can't reach {device}\" (mobile.remote_sessions.move_pick.cannot_reach), \"{state} · On {owner}\" (mobile.remote_sessions.subtitle_owner, conversation header), \"Approvals, Stop, model changes and slash commands work only on {owner} for now.\" (mobile.remote_sessions.owner_only), and the five owner health sentences mobile.remote_sessions.health_live/health_reconnecting/health_dropped/health_quiet/health_ended (e.g. \"Running on {owner} — …\", \"This conversation has ended on {owner}. …\"). It can also stand ALONE as a label (the move/copy picker's destination row, the remote conversation's owner label). Choose one form that reads naturally both inside those sentences (check the case/postposition your translation of each frame puts after the slot) and on its own; no final punctuation. Mirrors the desktop's deviceLabel rule (name, else id tail, else this phrase)." },
 	"mobile.remote_sessions.file_save_failed": { role: "status", note: "Historical retained file save status, used for local and remote conversations. This is not an upload and does not read the original filesystem path." },
 	"mobile.remote_sessions.file_save_label": { role: "button", note: "Screen-reader name of the Save button on a retained file card. {name} is the file name; keep it unchanged." },
 	"mobile.remote_sessions.file_saving": { role: "status", note: "Historical retained file save status, used for local and remote conversations. This is not an upload and does not read the original filesystem path." },
@@ -8607,6 +8616,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.wait_reconnect.title": "{computer} se está volviendo a conectar.",
 		"mobile.remote_sessions.command_ambiguous": "Puede que el propietario haya recibido este comando sin confirmarlo. Revisa la conversación antes de reintentarlo para no enviarlo dos veces.",
 		"mobile.remote_sessions.cursor_missing": "El propietario ya no reconoce esta posición del historial. Los mensajes cargados se conservan; vuelve a abrir la conversación para leer el historial más reciente.",
+		"mobile.remote_sessions.device_label.id_tail": "el dispositivo …{tail}",
+		"mobile.remote_sessions.device_label.unknown": "otro dispositivo",
 		"mobile.remote_sessions.file_save_failed": "No se pudo guardar este archivo. Vuelve a intentarlo.",
 		"mobile.remote_sessions.file_save_label": "Guardar {name}",
 		"mobile.remote_sessions.file_saving": "Guardando el archivo…",
@@ -10194,6 +10205,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.wait_reconnect.title": "{computer} est en train de se reconnecter.",
 		"mobile.remote_sessions.command_ambiguous": "Le propriétaire a peut-être reçu cette commande sans la confirmer. Vérifiez la conversation avant de réessayer pour éviter un doublon.",
 		"mobile.remote_sessions.cursor_missing": "Le propriétaire ne reconnaît plus cette position dans l’historique. Vos messages chargés sont conservés ; rouvrez la conversation pour lire l’historique récent.",
+		"mobile.remote_sessions.device_label.id_tail": "l’appareil …{tail}",
+		"mobile.remote_sessions.device_label.unknown": "un autre appareil",
 		"mobile.remote_sessions.file_save_failed": "Impossible d’enregistrer ce fichier. Réessayez.",
 		"mobile.remote_sessions.file_save_label": "Enregistrer {name}",
 		"mobile.remote_sessions.file_saving": "Enregistrement du fichier…",
@@ -10206,7 +10219,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.health_reconnecting": "Ce téléphone a perdu sa connexion et continue d’essayer. La conversation est peut-être toujours en cours sur {owner} ; l’envoi peut échouer jusqu’au retour de la connexion.",
 		"mobile.remote_sessions.loading": "Vérification de la prise en charge des sessions distantes…",
 		"mobile.remote_sessions.media_changed": "Ce média a changé ou l’accès a pris fin pendant le téléchargement. Rien n’a été ouvert. Réessayez lorsque l’ordinateur propriétaire sera disponible.",
-		"mobile.remote_sessions.move_pick.cannot_reach": "{device} est injoignable",
+		"mobile.remote_sessions.move_pick.cannot_reach": "Impossible de joindre {device}",
 		"mobile.remote_sessions.move_pick.destination_heading": "Déplacer ou copier vers",
 		"mobile.remote_sessions.move_pick.discovery_help": "Seuls les appareils associés aux sessions visibles sont proposés. Un appareil sans session visible ne peut pas encore être sélectionné. Ouvrez Local Operator sur l’autre ordinateur, puis tirez la liste des sessions vers le bas pour l’actualiser.",
 		"mobile.remote_sessions.move_pick.no_answer": "Il n’a pas répondu à la demande de cet ordinateur.",
@@ -11781,6 +11794,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.wait_reconnect.title": "{computer} फिर से जुड़ रहा है।",
 		"mobile.remote_sessions.command_ambiguous": "स्वामी को यह कमांड मिल गई हो सकती है, पर पुष्टि नहीं हुई। दोबारा कोशिश करने से पहले बातचीत जाँचें; कमांड दो बार न भेजें।",
 		"mobile.remote_sessions.cursor_missing": "स्वामी अब इतिहास की इस स्थिति को नहीं पहचानता। लोड किए गए संदेश सुरक्षित हैं; नवीनतम इतिहास पढ़ने के लिए बातचीत फिर से खोलें।",
+		"mobile.remote_sessions.device_label.id_tail": "डिवाइस …{tail}",
+		"mobile.remote_sessions.device_label.unknown": "किसी दूसरे डिवाइस",
 		"mobile.remote_sessions.file_save_failed": "यह फ़ाइल सहेजी नहीं जा सकी। दोबारा कोशिश करें।",
 		"mobile.remote_sessions.file_save_label": "{name} सहेजें",
 		"mobile.remote_sessions.file_saving": "फ़ाइल सहेजी जा रही है…",
@@ -13368,6 +13383,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.wait_reconnect.title": "{computer} переподключается.",
 		"mobile.remote_sessions.command_ambiguous": "Владелец мог получить команду, но не подтвердил её. Перед повторной отправкой проверьте разговор, чтобы не отправить дубликат.",
 		"mobile.remote_sessions.cursor_missing": "Владелец больше не распознаёт эту позицию истории. Загруженные сообщения сохранены; откройте разговор заново, чтобы прочитать актуальную историю.",
+		"mobile.remote_sessions.device_label.id_tail": "устройстве …{tail}",
+		"mobile.remote_sessions.device_label.unknown": "другом устройстве",
 		"mobile.remote_sessions.file_save_failed": "Не удалось сохранить файл. Повторите попытку.",
 		"mobile.remote_sessions.file_save_label": "Сохранить {name}",
 		"mobile.remote_sessions.file_saving": "Сохраняем файл…",
@@ -13380,7 +13397,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.health_reconnecting": "Телефон потерял соединение и продолжает попытки. Разговор, возможно, всё ещё идёт на {owner}; отправка может не работать, пока соединение не восстановится.",
 		"mobile.remote_sessions.loading": "Проверяем поддержку удалённых сеансов…",
 		"mobile.remote_sessions.media_changed": "Во время загрузки медиафайл изменился или доступ к нему прекратился. Ничего не было открыто. Повторите попытку, когда компьютер-владелец будет доступен.",
-		"mobile.remote_sessions.move_pick.cannot_reach": "{device}: нет связи",
+		"mobile.remote_sessions.move_pick.cannot_reach": "На {device} — нет связи",
 		"mobile.remote_sessions.move_pick.destination_heading": "Куда переместить или скопировать",
 		"mobile.remote_sessions.move_pick.discovery_help": "Приложение предлагает устройства, сессии которых видны в списке. Устройство без видимой сессии пока нельзя выбрать — откройте Local Operator на другом компьютере и потяните список сессий вниз, чтобы обновить его.",
 		"mobile.remote_sessions.move_pick.no_answer": "Удалённый компьютер не ответил на запрос этого компьютера.",
@@ -14955,6 +14972,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.wait_reconnect.title": "{computer} دوبارہ منسلک ہو رہا ہے۔",
 		"mobile.remote_sessions.command_ambiguous": "ممکن ہے مالک کو یہ کمانڈ مل گئی ہو، مگر تصدیق نہیں ہوئی۔ دوبارہ کوشش کرنے سے پہلے گفتگو دیکھیں؛ کمانڈ دو بار نہ بھیجیں۔",
 		"mobile.remote_sessions.cursor_missing": "مالک اب تاریخ کے اس مقام کو نہیں پہچانتا۔ لوڈ کیے گئے پیغامات محفوظ ہیں؛ تازہ ترین تاریخ پڑھنے کے لیے گفتگو دوبارہ کھولیں۔",
+		"mobile.remote_sessions.device_label.id_tail": "ڈیوائس …{tail}",
+		"mobile.remote_sessions.device_label.unknown": "کسی اور ڈیوائس",
 		"mobile.remote_sessions.file_save_failed": "یہ فائل محفوظ نہیں ہو سکی۔ دوبارہ کوشش کریں۔",
 		"mobile.remote_sessions.file_save_label": "{name} محفوظ کریں",
 		"mobile.remote_sessions.file_saving": "فائل محفوظ کی جا رہی ہے…",
@@ -15271,10 +15290,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.asks": "{count, plural, one {# سوال} other {# سوالات}}",
 		"mobile.sidebar.row.asks_not_blocker": "{asks}، رکاوٹ نہیں — ایجنٹ کام جاری رکھے ہوئے ہے",
 		"mobile.sidebar.row.new": "نئی",
-		"mobile.sidebar.row.on_device": "ڈیوائس {device} پر",
+		"mobile.sidebar.row.on_device": "{device} پر",
 		"mobile.sidebar.row.todos": "{count, plural, one {# کام} other {# کام}}",
 		"mobile.sidebar.row_label.join": "{first}، {second}",
-		"mobile.sidebar.row_label.on_device": "ڈیوائس {device} پر",
+		"mobile.sidebar.row_label.on_device": "{device} پر",
 		"mobile.sidebar.row_label.open": "کھلی ہوئی",
 		"mobile.sidebar.row_label.waiting": "{kind, select, approval {منظوری زیر التوا} other {سوال زیر التوا}}",
 		"mobile.sidebar.row_label.working": "کام جاری",
@@ -16542,6 +16561,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.wait_reconnect.title": "{computer} đang kết nối lại.",
 		"mobile.remote_sessions.command_ambiguous": "Máy sở hữu phiên có thể đã nhận lệnh nhưng chưa xác nhận. Kiểm tra cuộc trò chuyện trước khi thử lại để tránh gửi trùng.",
 		"mobile.remote_sessions.cursor_missing": "Máy sở hữu phiên không còn nhận ra vị trí lịch sử này. Các tin nhắn đã tải vẫn được giữ lại; mở lại cuộc trò chuyện để đọc lịch sử mới nhất.",
+		"mobile.remote_sessions.device_label.id_tail": "thiết bị …{tail}",
+		"mobile.remote_sessions.device_label.unknown": "thiết bị khác",
 		"mobile.remote_sessions.file_save_failed": "Không thể lưu tệp này. Hãy thử lại.",
 		"mobile.remote_sessions.file_save_label": "Lưu {name}",
 		"mobile.remote_sessions.file_saving": "Đang lưu tệp…",
@@ -18129,6 +18150,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.refusal.wait_reconnect.title": "{computer}正在重新连接。",
 		"mobile.remote_sessions.command_ambiguous": "所属电脑可能已收到此命令，但未确认。重试前请检查对话，避免重复发送。",
 		"mobile.remote_sessions.cursor_missing": "所属电脑已无法识别此历史记录位置。已加载的消息仍会保留；请重新打开对话以查看最新历史记录。",
+		"mobile.remote_sessions.device_label.id_tail": "设备…{tail}",
+		"mobile.remote_sessions.device_label.unknown": "另一台设备",
 		"mobile.remote_sessions.file_save_failed": "无法保存此文件。请重试。",
 		"mobile.remote_sessions.file_save_label": "保存 {name}",
 		"mobile.remote_sessions.file_saving": "正在保存文件…",

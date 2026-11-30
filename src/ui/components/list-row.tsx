@@ -239,9 +239,10 @@ export const ListRow = ({
 	 *  paragraph direction comes from the FIRST strong character (web
 	 *  `dir="auto"`, iOS NSWritingDirectionNatural; see `@/ui/direction`), so a
 	 *  value that leads with the Latin name (`{device} پر` is a valid word order)
-	 *  would lay out left-to-right on a right-to-left page. Today's ur value
-	 *  happens to lead with ڈیوائس; this keeps the line correct whichever word a
-	 *  translator puts first. `{}` in LTR catalogues, so en/fr/hi are unchanged. */
+	 *  would lay out left-to-right on a right-to-left page. Today's ur value is
+	 *  exactly that (`{device} پر`), so this spread is what keeps the line RTL,
+	 *  whichever word a translator puts first. `{}` in LTR catalogues, so
+	 *  en/fr/hi are unchanged. */
 	const composedDir = useComposedDir();
 
 	/* §2.1's yield order (E2): at large text the count strip is over budget, and

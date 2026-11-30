@@ -1,0 +1,43 @@
+$ shasum -a 256 /Users/damian/.local-operator/sessions/310d4237ea0a/scratchpad/drafts/zh-CN.json
+77eb76cdf4f7a1dc5a8297be34c161669286a76336daa4b76e4f86390fabb553  (manifest 77eb76cdf4f7a1dc5a8297be34c161669286a76336daa4b76e4f86390fabb553) match=True
+$ shasum brief -> 001828c365a62eca23b77101e16464932d528bccb95e1b2e05f5c9adad6c9e90
+$ git -C worktree rev-parse HEAD -> 011d5cf42d6dead0c012055c239e4d483a3028e2
+$ shasum src/i18n/catalogues/en/mobile.remote_sessions.json -> 66428f0eebd6430278f1484471ce976c7fb9e39a0d8152bfe734a2b231e701c7 (brief 66428f0eebd6430278f1484471ce976c7fb9e39a0d8152bfe734a2b231e701c7)
+$ shasum src/i18n/catalogues/en/mobile.remote_sessions.context.json -> e677580ad6bebb955c3a0b72a9ba501445182b50fcc3ce934a6d702150d60330 (brief e677580ad6bebb955c3a0b72a9ba501445182b50fcc3ce934a6d702150d60330)
+draft keys: ["mobile.remote_sessions.device_label.id_tail", "mobile.remote_sessions.device_label.unknown"] en values: ["device …{tail}", "another device"]
+redaction scan (2 patterns over draft + 2 en files): hits=0
+placeholders id_tail=['{tail}'] count_tail=1 ellipsis_before=True unknown=[] bidi_ctrl=False trailing_punct=['}', '备'] len id_tail 9 vs en 14; unknown 5 vs en 14
+render mobile.sidebar.row.on_device [NAMED]: 在Studio Mac上
+render mobile.sidebar.row.on_device [ID_TAIL]: 在设备…a1b2c3上
+render mobile.sidebar.row.on_device [UNKNOWN]: 在另一台设备上
+render mobile.sidebar.row_label.on_device [NAMED]: 在Studio Mac上
+render mobile.sidebar.row_label.on_device [ID_TAIL]: 在设备…a1b2c3上
+render mobile.sidebar.row_label.on_device [UNKNOWN]: 在另一台设备上
+render mobile.remote_sessions.move_pick.cannot_reach [NAMED]: 无法连接Studio Mac
+render mobile.remote_sessions.move_pick.cannot_reach [ID_TAIL]: 无法连接设备…a1b2c3
+render mobile.remote_sessions.move_pick.cannot_reach [UNKNOWN]: 无法连接另一台设备
+render mobile.remote_sessions.subtitle_owner [NAMED]: {state} · 在 Studio Mac 上
+render mobile.remote_sessions.subtitle_owner [ID_TAIL]: {state} · 在 设备…a1b2c3 上
+render mobile.remote_sessions.subtitle_owner [UNKNOWN]: {state} · 在 另一台设备 上
+render mobile.remote_sessions.owner_only [NAMED]: 目前，批准、停止、更换模型和斜杠命令仅能在 Studio Mac 上使用。
+render mobile.remote_sessions.owner_only [ID_TAIL]: 目前，批准、停止、更换模型和斜杠命令仅能在 设备…a1b2c3 上使用。
+render mobile.remote_sessions.owner_only [UNKNOWN]: 目前，批准、停止、更换模型和斜杠命令仅能在 另一台设备 上使用。
+render mobile.remote_sessions.health_live [NAMED]: 正在 Studio Mac 上运行——消息会通过你已连接的电脑立即送达。
+render mobile.remote_sessions.health_live [ID_TAIL]: 正在 设备…a1b2c3 上运行——消息会通过你已连接的电脑立即送达。
+render mobile.remote_sessions.health_live [UNKNOWN]: 正在 另一台设备 上运行——消息会通过你已连接的电脑立即送达。
+render mobile.remote_sessions.health_reconnecting [NAMED]: 此手机已断开连接，正在重试。对话可能仍在 Studio Mac 上运行；连接恢复前发送可能会失败。
+render mobile.remote_sessions.health_reconnecting [ID_TAIL]: 此手机已断开连接，正在重试。对话可能仍在 设备…a1b2c3 上运行；连接恢复前发送可能会失败。
+render mobile.remote_sessions.health_reconnecting [UNKNOWN]: 此手机已断开连接，正在重试。对话可能仍在 另一台设备 上运行；连接恢复前发送可能会失败。
+render mobile.remote_sessions.health_dropped [NAMED]: 目前无法连接到 Studio Mac 上的此对话，连接正在重试。在此之前，发送会立即失败，你的文本会保留在消息框中。
+render mobile.remote_sessions.health_dropped [ID_TAIL]: 目前无法连接到 设备…a1b2c3 上的此对话，连接正在重试。在此之前，发送会立即失败，你的文本会保留在消息框中。
+render mobile.remote_sessions.health_dropped [UNKNOWN]: 目前无法连接到 另一台设备 上的此对话，连接正在重试。在此之前，发送会立即失败，你的文本会保留在消息框中。
+render mobile.remote_sessions.health_quiet [NAMED]: Studio Mac 上的此对话已停止响应——可能正忙或卡住了。发送可能显示失败，但赶上进度后仍会送达。重试不会重复发送。
+render mobile.remote_sessions.health_quiet [ID_TAIL]: 设备…a1b2c3 上的此对话已停止响应——可能正忙或卡住了。发送可能显示失败，但赶上进度后仍会送达。重试不会重复发送。
+render mobile.remote_sessions.health_quiet [UNKNOWN]: 另一台设备 上的此对话已停止响应——可能正忙或卡住了。发送可能显示失败，但赶上进度后仍会送达。重试不会重复发送。
+render mobile.remote_sessions.health_ended [NAMED]: 此对话已在 Studio Mac 上结束。其历史记录保留在这里供阅读。
+render mobile.remote_sessions.health_ended [ID_TAIL]: 此对话已在 设备…a1b2c3 上结束。其历史记录保留在这里供阅读。
+render mobile.remote_sessions.health_ended [UNKNOWN]: 此对话已在 另一台设备 上结束。其历史记录保留在这里供阅读。
+render STANDALONE picker row/owner label [ID_TAIL]: 设备…a1b2c3
+render STANDALONE picker row/owner label [UNKNOWN]: 另一台设备
+code check: visiblePeers (session-projection.ts:498-511) skips rows without owner_device -> standalone picker row can only be NAME or id_tail, never unknown; ownerLabel flows only into subtitle_owner/owner_only/health_* frames
+$ git -C worktree status --porcelain -> (clean)  (repo_modified=false)

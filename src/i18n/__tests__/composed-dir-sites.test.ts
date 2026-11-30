@@ -75,18 +75,21 @@ describe("sentences that start with a Latin token state the page's base", () => 
 
 /* On-device slice (audit ondev-ur-5a0f53, A-ur-1/R-ur-1): the remote row's
  * device line composes the Urdu frame with a reader-chosen name, usually Latin
- * (`ڈیوائس Studio Mac پر`). The shipped ur value leads with an Urdu word, so
- * first-strong detection happens to land RTL today; the shorter, equally valid
- * `{device} پر` would not. The line states the page's base so it never depends
- * on which word the catalogue puts first. */
+ * (`Studio Mac پر`). The shipped ur value is `{device} پر` (audit
+ * d4-ur-bb86d96e-r1, ur-F1 dropped the leading ڈیوائس, which doubled the
+ * "device" word of the localized fallbacks), so the line LEADS with the Latin
+ * name and first-strong detection would set it LTR on an RTL page. The line
+ * states the page's base so it never depends on which word the catalogue puts
+ * first. */
 describe("the remote row's device line states the page's base", () => {
-	it("the Urdu line really mixes scripts around the name (the premise)", () => {
+	it("the Urdu line really starts with the Latin name (the premise)", () => {
 		const line = renderFor(
 			"mobile.sidebar.row.on_device",
 			{ device: "Studio Mac" },
 			"ur",
 		);
 		expect(line).toContain("Studio Mac");
+		expect(line).toMatch(STARTS_LATIN);
 		expect(line).toMatch(HAS_ARABIC_SCRIPT);
 	});
 

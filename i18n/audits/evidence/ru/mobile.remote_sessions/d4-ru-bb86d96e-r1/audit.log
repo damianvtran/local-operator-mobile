@@ -1,0 +1,48 @@
+$ shasum -a 256 /Users/damian/.local-operator/sessions/310d4237ea0a/scratchpad/drafts/ru.json
+73e99e4ebdb739d11300f0869e7de713472183f7dccd51211877c23db967f51c  (manifest 73e99e4ebdb739d11300f0869e7de713472183f7dccd51211877c23db967f51c) match=True
+$ shasum brief -> 001828c365a62eca23b77101e16464932d528bccb95e1b2e05f5c9adad6c9e90
+$ git -C worktree rev-parse HEAD -> 011d5cf42d6dead0c012055c239e4d483a3028e2
+$ shasum src/i18n/catalogues/en/mobile.remote_sessions.json -> 66428f0eebd6430278f1484471ce976c7fb9e39a0d8152bfe734a2b231e701c7 (brief 66428f0eebd6430278f1484471ce976c7fb9e39a0d8152bfe734a2b231e701c7)
+$ shasum src/i18n/catalogues/en/mobile.remote_sessions.context.json -> e677580ad6bebb955c3a0b72a9ba501445182b50fcc3ce934a6d702150d60330 (brief e677580ad6bebb955c3a0b72a9ba501445182b50fcc3ce934a6d702150d60330)
+draft keys: ["mobile.remote_sessions.device_label.id_tail", "mobile.remote_sessions.device_label.unknown"] en values: ["device …{tail}", "another device"]
+redaction scan (2 patterns over draft + 2 en files): hits=0
+placeholders id_tail=['{tail}'] count_tail=1 ellipsis_before=True unknown=[] bidi_ctrl=False trailing_punct=['}', 'е'] len id_tail 18 vs en 14; unknown 17 vs en 14
+render mobile.sidebar.row.on_device [NAMED]: На Studio Mac
+render mobile.sidebar.row.on_device [ID_TAIL]: На устройстве …a1b2c3
+render mobile.sidebar.row.on_device [UNKNOWN]: На другом устройстве
+render mobile.sidebar.row_label.on_device [NAMED]: на Studio Mac
+render mobile.sidebar.row_label.on_device [ID_TAIL]: на устройстве …a1b2c3
+render mobile.sidebar.row_label.on_device [UNKNOWN]: на другом устройстве
+render mobile.remote_sessions.move_pick.cannot_reach [NAMED]: Studio Mac: нет связи
+render mobile.remote_sessions.move_pick.cannot_reach [ID_TAIL]: устройстве …a1b2c3: нет связи
+render mobile.remote_sessions.move_pick.cannot_reach [UNKNOWN]: другом устройстве: нет связи
+render mobile.remote_sessions.subtitle_owner [NAMED]: {state} · На Studio Mac
+render mobile.remote_sessions.subtitle_owner [ID_TAIL]: {state} · На устройстве …a1b2c3
+render mobile.remote_sessions.subtitle_owner [UNKNOWN]: {state} · На другом устройстве
+render mobile.remote_sessions.owner_only [NAMED]: Пока что одобрения, «Стоп», смена модели и слэш-команды работают только на Studio Mac.
+render mobile.remote_sessions.owner_only [ID_TAIL]: Пока что одобрения, «Стоп», смена модели и слэш-команды работают только на устройстве …a1b2c3.
+render mobile.remote_sessions.owner_only [UNKNOWN]: Пока что одобрения, «Стоп», смена модели и слэш-команды работают только на другом устройстве.
+render mobile.remote_sessions.health_live [NAMED]: Выполняется на Studio Mac — сообщения сразу доходят через подключённый компьютер.
+render mobile.remote_sessions.health_live [ID_TAIL]: Выполняется на устройстве …a1b2c3 — сообщения сразу доходят через подключённый компьютер.
+render mobile.remote_sessions.health_live [UNKNOWN]: Выполняется на другом устройстве — сообщения сразу доходят через подключённый компьютер.
+render mobile.remote_sessions.health_reconnecting [NAMED]: Телефон потерял соединение и продолжает попытки. Разговор, возможно, всё ещё идёт на Studio Mac; отправка может не работать, пока соединение не восстановится.
+render mobile.remote_sessions.health_reconnecting [ID_TAIL]: Телефон потерял соединение и продолжает попытки. Разговор, возможно, всё ещё идёт на устройстве …a1b2c3; отправка может не работать, пока соединение не восстановится.
+render mobile.remote_sessions.health_reconnecting [UNKNOWN]: Телефон потерял соединение и продолжает попытки. Разговор, возможно, всё ещё идёт на другом устройстве; отправка может не работать, пока соединение не восстановится.
+render mobile.remote_sessions.health_dropped [NAMED]: Этот разговор на Studio Mac сейчас недоступен, соединение продолжает попытки. До тех пор отправка сразу завершается ошибкой, а текст остаётся в поле сообщения.
+render mobile.remote_sessions.health_dropped [ID_TAIL]: Этот разговор на устройстве …a1b2c3 сейчас недоступен, соединение продолжает попытки. До тех пор отправка сразу завершается ошибкой, а текст остаётся в поле сообщения.
+render mobile.remote_sessions.health_dropped [UNKNOWN]: Этот разговор на другом устройстве сейчас недоступен, соединение продолжает попытки. До тех пор отправка сразу завершается ошибкой, а текст остаётся в поле сообщения.
+render mobile.remote_sessions.health_quiet [NAMED]: Этот разговор на Studio Mac перестал отвечать — возможно, он занят или завис. Отправка может показать ошибку и всё же дойти, когда он догонит. Повторная попытка не отправит сообщение дважды.
+render mobile.remote_sessions.health_quiet [ID_TAIL]: Этот разговор на устройстве …a1b2c3 перестал отвечать — возможно, он занят или завис. Отправка может показать ошибку и всё же дойти, когда он догонит. Повторная попытка не отправит сообщение дважды.
+render mobile.remote_sessions.health_quiet [UNKNOWN]: Этот разговор на другом устройстве перестал отвечать — возможно, он занят или завис. Отправка может показать ошибку и всё же дойти, когда он догонит. Повторная попытка не отправит сообщение дважды.
+render mobile.remote_sessions.health_ended [NAMED]: Этот разговор на Studio Mac завершён. Его история сохранена здесь для чтения.
+render mobile.remote_sessions.health_ended [ID_TAIL]: Этот разговор на устройстве …a1b2c3 завершён. Его история сохранена здесь для чтения.
+render mobile.remote_sessions.health_ended [UNKNOWN]: Этот разговор на другом устройстве завершён. Его история сохранена здесь для чтения.
+render STANDALONE picker row/owner label [ID_TAIL]: устройстве …a1b2c3
+render STANDALONE picker row/owner label [UNKNOWN]: другом устройстве
+code check: visiblePeers (session-projection.ts:498-511) skips rows without owner_device -> standalone picker row can only be NAME or id_tail, never unknown; ownerLabel flows only into subtitle_owner/owner_only/health_* frames
+proposal precheck mobile.remote_sessions.move_pick.cannot_reach: shipped='{device}: нет связи' (expected '{device}: нет связи': True); proposed='На {device} — нет связи' placeholders=['{device}'] bidi_ctrl=False
+  proposed render [NAMED]: На Studio Mac — нет связи
+  proposed render [ID_TAIL]: На устройстве …a1b2c3 — нет связи
+  proposed render [UNKNOWN]: На другом устройстве — нет связи
+$ git -C worktree status --porcelain -> (clean)  (repo_modified=false)
+code check: move-sheet.tsx:477-484 device line = cannot_reach | on_device under heading move_pick.right_now='Сейчас'; ru catalogue em-dash ' — ' spaced uses: 60
