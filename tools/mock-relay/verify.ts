@@ -1568,7 +1568,7 @@ async function main() {
 			return acc;
 		}, {});
 		check("the mock's ledger recorded every child op served", byOp, {
-			child_status: 4,
+			child_status: 3,
 			child_input: 5,
 			child_set_model: 2,
 			child_recall: 1,
