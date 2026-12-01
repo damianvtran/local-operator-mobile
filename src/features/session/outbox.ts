@@ -291,10 +291,14 @@ async function transcriptCarries(
 		 * admitted `child_input` as a `parent_message` row whose `id` IS the
 		 * command id (`details.actor: "operator"`, observed live), and that kind
 		 * is in `COMMAND_ROW_KINDS`, so the same id test applies. This read is
-		 * NOT optional for a child (agent review round 1, M4): the relay measured
-		 * so far does not dedupe `child_input` by `command_id` — two POSTs under
-		 * one id were two steers — so positive evidence here is the only thing
-		 * standing between an ambiguous first attempt and a double steer. */
+		 * NOT optional for a child (agent review round 1, M4): the round-1 relay
+		 * did not dedupe `child_input` by `command_id` — two POSTs under one id
+		 * were two steers. Core now dedupes by `(job_id, command_id)` and answers
+		 * a replay with the original ack, so the two layers split the cases: this
+		 * read settles a retry with no second POST at all once the child has
+		 * journaled the row (~177 ms after admission); for `delivery: "queue"`
+		 * the row is journaled at delivery, not admission, so this read is a
+		 * guaranteed miss and core's dedupe is the only guard (round 2, M4). */
 		const page =
 			child === undefined
 				? await client.history(sessionId, { limit: RECONCILE_PAGE })
@@ -724,10 +728,11 @@ export class Outbox {
 				/* Did the previous, unanswered attempt land? Positive evidence
 				 * settles it with no second POST. A CHILD's envelope reads the
 				 * child's own history for the same evidence (`transcriptCarries`):
-				 * the parent's `prompt` replay is answered `already admitted`, but
-				 * a child's is not deduped by the relay measured here, so the read
-				 * is what keeps a retry from steering the child twice (M4). A miss
-				 * (read failed, row past the page) still replays the SAME id. */
+				 * the parent's `prompt` replay is answered `already admitted`; a
+				 * child's replay is deduped by core on `(job_id, command_id)`, and
+				 * this read is the first guard that avoids the replay entirely (M4).
+				 * A miss (read failed, row past the page, `queue` delivery not yet
+				 * journaled) still replays the SAME id, which core answers once. */
 				if (
 					await this.reconcile(client, sessionId, held.command_id, held.child)
 				) {

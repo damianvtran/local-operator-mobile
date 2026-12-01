@@ -41,6 +41,7 @@ import {
 	displayToolName,
 	isBridgeReceipt,
 	isHubReceipt,
+	isOperatorReceipt,
 	toolElapsed,
 	toolRowSummary,
 } from "@/features/session/projection";
@@ -78,7 +79,10 @@ export type InternalReceiptFamily =
  *  unstamped legacy `parent_message` launch row). `subagent_message` rows (even
  *  without `details.direction`) and all non-error `hub_message` notices classify
  *  as `"incoming"` so they roll up cleanly inside enclosing tool groups instead
- *  of splitting them. */
+ *  of splitting them. The one `parent_message` that is NOT a receipt is the
+ *  operator's own child row (`details.actor: "operator"`, `docs/SUBAGENT_COMPOSER.md`
+ *  §3.2): it is the human's words, like a `user`/`steer` row on the parent, so it
+ *  never rolls up as hub traffic (agent review round 3, M5). */
 export function entryReceiptFamily(
 	entry: TranscriptEntry,
 ): InternalReceiptFamily | null {
@@ -88,6 +92,7 @@ export function entryReceiptFamily(
 		(entry.files?.length ?? 0) > 0
 	)
 		return null;
+	if (isOperatorReceipt(entry)) return null;
 	if (entry.kind === "peer_message") return "incoming";
 	if (entry.kind === "subagent_message") return "incoming";
 	if (isHubReceipt(entry) || isBridgeReceipt(entry)) return "incoming";

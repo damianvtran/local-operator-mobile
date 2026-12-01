@@ -298,8 +298,11 @@ const isWidgetHandover = (entry: DisplayTranscriptEntry): boolean =>
 
 /** Rows that stay on screen outside any collapsed tool group: visible media
  *  artifacts, reader-run `!cmd` (`user_run`), unhandled error notices, the
- *  reader's own messages (`user` / `steer`) and the agent's prose — in every
- *  turn, active or settled. Failed, error, interrupted, and refused tool calls,
+ *  reader's own messages (`user` / `steer` on the parent; the operator's
+ *  `parent_message {actor: "operator"}` row on a child — the same human's
+ *  words, which the pending "You" echo hands over to and which must therefore
+ *  never vanish into "Working…"; agent review round 3, M5) and the agent's
+ *  prose — in every turn, active or settled. Failed, error, interrupted, and refused tool calls,
  *  plus mid-turn context `compaction` rows, are DELIBERATELY NOT excluded here:
  *  they roll up cleanly inside their tool group and never split it (standalone
  *  post-answer `/compact` rows still stay visible because `STATEMENT_KINDS`
@@ -308,6 +311,7 @@ const isWidgetHandover = (entry: DisplayTranscriptEntry): boolean =>
 export function staysVisibleOutsideTurnBar(entry: TranscriptEntry): boolean {
 	if (isUnhandledErrorNotice(entry)) return true;
 	if (entry.kind === "user" || entry.kind === "steer") return true;
+	if (isOperatorReceipt(entry)) return true;
 	if (isAssistantProse(entry)) return true;
 	if (entry.kind === "tool") {
 		if (entry.details.user_run === true) return true;
