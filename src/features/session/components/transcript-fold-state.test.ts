@@ -82,6 +82,9 @@ vi.mock("react-native", async () => {
 		children ?? null;
 	return {
 		Platform: { OS: "web" },
+		Animated: undefined,
+		Easing: undefined,
+		I18nManager: { isRTL: false },
 		View: passthrough,
 		Text: passthrough,
 		ScrollView: passthrough,
@@ -176,13 +179,20 @@ vi.mock("@/features/session/components/imagegen-card", () => ({
 vi.mock("@/features/session/components/transcript-edge-fades", () => ({
 	TranscriptEdgeFades: () => null,
 }));
+vi.mock("lucide-react-native", () => ({
+	ChevronRight: () => null,
+}));
 vi.mock("@/ui/appearance", () => ({
 	useTextScale: () => ({ effectiveScale: 1, scale: 1 }),
 	useTokenColor: () => "#000000",
 	useReducedMotion: () => false,
 	useTheme: () => ({ active: { colors: {} } }),
 }));
-vi.mock("@/ui/direction", () => ({ useIsRTL: () => false, LTR_TEXT: {} }));
+vi.mock("@/ui/direction", () => ({
+	useIsRTL: () => false,
+	useComposedDir: () => ({}),
+	LTR_TEXT: {},
+}));
 vi.mock("@/ui/text-scale-provider", () => ({
 	useTextScale: () => ({ effectiveScale: 1, scale: 1 }),
 }));
@@ -215,7 +225,7 @@ const seed = JSON.parse(
 ).body.entries[0] as TranscriptEntry;
 
 const HIDDEN = "the second line the fold hides";
-const FOLD = "peer reviewer: first line of the peer message";
+const FOLD = "Message from reviewer";
 
 const row = (id: string, over: Partial<TranscriptEntry>): TranscriptEntry => ({
 	...seed,
@@ -412,6 +422,9 @@ describe("reasoning and harness metadata", () => {
 		await render();
 		expect(drawn()).not.toContain("private harness metadata");
 		expect(drawn()).toContain("quoted by me");
+		// Standalone peer message collapses calmly until tapped; tapping reveals its quoted body.
+		expect(drawn()).toContain("Peer message");
+		await press("Peer message");
 		expect(drawn()).toContain("quoted by peer");
 	});
 });

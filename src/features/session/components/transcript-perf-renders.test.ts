@@ -78,6 +78,9 @@ vi.mock("react-native", async () => {
 		children ?? null;
 	return {
 		Platform: { OS: "web" },
+		Animated: undefined,
+		Easing: undefined,
+		I18nManager: { isRTL: false },
 		View: passthrough,
 		Text: passthrough,
 		Pressable: passthrough,
@@ -219,13 +222,20 @@ vi.mock("@/features/session/components/imagegen-card", () => ({
 vi.mock("@/features/session/components/transcript-edge-fades", () => ({
 	TranscriptEdgeFades: () => null,
 }));
+vi.mock("lucide-react-native", () => ({
+	ChevronRight: () => null,
+}));
 vi.mock("@/ui/appearance", () => ({
 	useTextScale: () => ({ effectiveScale: 1, scale: 1 }),
 	useTokenColor: () => "#000000",
 	useReducedMotion: () => false,
 	useTheme: () => ({ active: { colors: {} } }),
 }));
-vi.mock("@/ui/direction", () => ({ useIsRTL: () => false, LTR_TEXT: {} }));
+vi.mock("@/ui/direction", () => ({
+	useIsRTL: () => false,
+	useComposedDir: () => ({}),
+	LTR_TEXT: {},
+}));
 vi.mock("@/ui/text-scale-provider", () => ({
 	useTextScale: () => ({ effectiveScale: 1, scale: 1 }),
 }));

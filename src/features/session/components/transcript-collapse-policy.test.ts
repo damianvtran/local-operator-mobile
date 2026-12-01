@@ -30,7 +30,20 @@ type FoldSeen = {
 	action?: unknown;
 };
 
-const folds = vi.hoisted(() => ({ seen: [] as FoldSeen[] }));
+type CalmSeen = {
+	label: string;
+	accessibilityLabel?: string;
+};
+
+const folds = vi.hoisted(() => ({
+	seen: [] as FoldSeen[],
+	calm: [] as CalmSeen[],
+	pressedButtons: [] as Array<{
+		onPress?: () => void;
+		accessibilityRole?: string;
+		accessibilityLabel?: string;
+	}>,
+}));
 
 vi.mock("react-native", async () => {
 	const React = await import("react");
@@ -40,7 +53,21 @@ vi.mock("react-native", async () => {
 		Platform: { OS: "web" },
 		View: passthrough,
 		Text: passthrough,
-		Pressable: passthrough,
+		Pressable: (props: {
+			children?: React.ReactNode;
+			onPress?: () => void;
+			accessibilityRole?: string;
+			accessibilityLabel?: string;
+		}) => {
+			if (props.accessibilityRole === "button") {
+				folds.pressedButtons.push({
+					onPress: props.onPress,
+					accessibilityRole: props.accessibilityRole,
+					accessibilityLabel: props.accessibilityLabel,
+				});
+			}
+			return props.children ?? null;
+		},
 		ScrollView: passthrough,
 		StyleSheet: {
 			create: (value: unknown) => value,
@@ -49,7 +76,11 @@ vi.mock("react-native", async () => {
 	};
 });
 
-/* The row's choices, with the fold recorded instead of drawn. */
+vi.mock("lucide-react-native", () => ({
+	ChevronRight: () => null,
+}));
+
+/* The row's choices, with both fold primitives recorded instead of drawn. */
 vi.mock(
 	"@/features/session/components/collapsed-row",
 	async (importOriginal) => {
@@ -76,6 +107,16 @@ vi.mock(
 	},
 );
 
+vi.mock("@/features/session/components/calm-receipt-disclosure", () => ({
+	CalmReceiptDisclosure: (props: CalmSeen & { children?: unknown }) => {
+		folds.calm.push({
+			label: props.label,
+			accessibilityLabel: props.accessibilityLabel,
+		});
+		return (props.children ?? null) as never;
+	},
+}));
+
 /* `collapsed-row.tsx` reads the text scale (its large-text stack, D1); the
  *  real provider pulls the native `react-native` tree this harness stubs. */
 vi.mock("@/ui/text-scale-provider", () => ({
@@ -94,6 +135,7 @@ vi.mock("@/features/session/components/ask-response-row", () => ({
  *  (`transcript-row.tsx`'s `UserBox`); the real module reaches `uniwind`,
  *  which Node cannot load. Same stub as `transcript-fold-state.test.ts`. */
 vi.mock("@/ui/appearance", () => ({
+	useReducedMotion: () => false,
 	useTheme: () => ({ active: { colors: {} } }),
 	// The user bubble renders through `SelectableMessage` (PR #233), which reads
 	// the accent for its selection tint; its value is not under test here.
@@ -124,6 +166,9 @@ vi.mock("react-native-svg", () => {
 const { TranscriptRow } = await import(
 	"@/features/session/components/transcript-row"
 );
+const { GROUP_STEP_PT, GroupInsetContext } = await import(
+	"@/features/session/components/trace-rail"
+);
 const { shouldFold, firstLine } = await import(
 	"@/features/session/components/collapsed-row"
 );
@@ -152,12 +197,18 @@ let root: ReturnType<typeof createRoot> | null = null;
 
 const render = async (
 	row: TranscriptEntry,
-	extra: { onOpenAgent?: (jobId: string) => void } = {},
+	extra: { onOpenAgent?: (jobId: string) => void; groupInsetPt?: number } = {},
 ) => {
 	folds.seen.length = 0;
-	await act(async () =>
-		root?.render(createElement(TranscriptRow, { entry: row, ...extra })),
+	folds.calm.length = 0;
+	folds.pressedButtons.length = 0;
+	const { groupInsetPt = 0, ...rowProps } = extra;
+	const element = createElement(
+		GroupInsetContext.Provider,
+		{ value: groupInsetPt },
+		createElement(TranscriptRow, { entry: row, ...rowProps }),
 	);
+	await act(async () => root?.render(element));
 	return folds.seen;
 };
 
@@ -199,9 +250,8 @@ describe("the fold threshold, stated once", () => {
 
 describe("which event kinds fold", () => {
 	it.each([
-		["peer message", { kind: "peer_message", text: LONG }],
-		["parent message", { kind: "parent_message", text: LONG }],
-		["subagent message", { kind: "subagent_message", text: LONG }],
+		["parent message (unstamped)", { kind: "parent_message", text: LONG }],
+		["subagent message (unstamped)", { kind: "subagent_message", text: LONG }],
 		["notice", { kind: "notice", text: LONG }],
 		["compaction", { kind: "compaction", text: LONG }],
 		[
@@ -213,6 +263,7 @@ describe("which event kinds fold", () => {
 		async (_name, over) => {
 			const seen = await render(entry(over));
 			expect(seen).toHaveLength(1);
+			expect(folds.calm).toHaveLength(0);
 			expect(seen[0]?.summary).toBe(firstLine(String(over.text)));
 		},
 	);
@@ -233,6 +284,7 @@ describe("which event kinds fold", () => {
 		"never folds a %s, at any length (R1-2 / U1 / D2)",
 		async (_name, over) => {
 			expect(await render(entry(over))).toHaveLength(0);
+			expect(folds.calm).toHaveLength(0);
 			// …and the whole text is on screen.
 			expect(textOf(dom?.container as TextNode)).toContain(String(over.text));
 		},
@@ -246,7 +298,7 @@ describe("which event kinds fold", () => {
 		expect(seen[0]?.accessibilityLabel).toContain("woken");
 	});
 
-	it("keeps a folded subagent row's open route and its hub line (R1-3)", async () => {
+	it("renders a standalone hub receipt calmly and preserves open route + Job line when expanded", async () => {
 		const opened: string[] = [];
 		const seen = await render(
 			entry({
@@ -256,14 +308,174 @@ describe("which event kinds fold", () => {
 					direction: "to_parent",
 					job_id: "job-7",
 					label: "coder",
+					expects_reply: true,
 				},
 			}),
 			{ onOpenAgent: (jobId) => opened.push(jobId) },
 		);
-		expect(seen).toHaveLength(1);
-		// The route lives on the bar, so it is there folded AND expanded.
-		/* A named button since round 2 (D10 / U12), not a bare `Text`. */
-		const action = seen[0]?.action as {
+		// Standalone (`GroupInsetContext = 0`): calm disclosure, NOT technical CollapsedRow.
+		expect(seen).toHaveLength(0);
+		expect(folds.calm).toEqual([{ label: "Message from coder" }]);
+		const openBtn = folds.pressedButtons.find(
+			(b) => b.accessibilityLabel === "Open coder",
+		);
+		expect(openBtn?.accessibilityRole).toBe("button");
+		openBtn?.onPress?.();
+		expect(opened).toEqual(["job-7"]);
+		const drawn = textOf(dom?.container as TextNode);
+		expect(drawn).toContain("Job job-7");
+		expect(drawn).toContain("Reply requested");
+		expect(drawn).not.toContain("to_parent");
+		expect(drawn).toContain(LONG);
+	});
+
+	it("renders a standalone peer message (short or long) as calm disclosure with sender name or fallback", async () => {
+		await render(
+			entry({
+				kind: "peer_message",
+				text: "ok",
+				details: {
+					sender: { conversation_name: "reviewer", session_id: "s-2" },
+				},
+			}),
+		);
+		expect(folds.seen).toHaveLength(0);
+		expect(folds.calm).toEqual([{ label: "Message from reviewer" }]);
+		expect(textOf(dom?.container as TextNode)).toContain("ok");
+
+		// Unknown sender falls back to localized "Peer message" (never "Message from another session").
+		await render(entry({ kind: "peer_message", text: LONG }));
+		expect(folds.seen).toHaveLength(0);
+		expect(folds.calm).toEqual([{ label: "Peer message" }]);
+	});
+
+	it("renders standalone Team Bridge and non-music/non-error job_result notices calmly", async () => {
+		await render(
+			entry({
+				kind: "notice",
+				custom_type: "team_bridge_message",
+				text: "Deploy looks green",
+				details: {
+					bridge_receipt: {
+						v: 1,
+						sender: { name: "Ada" },
+						conversation: { kind: "channel", label: "release" },
+					},
+				},
+			}),
+		);
+		expect(folds.seen).toHaveLength(0);
+		expect(folds.calm).toEqual([{ label: "Message from Ada" }]);
+		expect(textOf(dom?.container as TextNode)).toContain("#release");
+
+		// Team Bridge receipt with no sender name falls back to localized "Peer message".
+		await render(
+			entry({
+				kind: "notice",
+				custom_type: "team_bridge_message",
+				text: "ping",
+				details: {},
+			}),
+		);
+		expect(folds.calm).toEqual([{ label: "Peer message" }]);
+
+		// Non-error job_result extracts job label into "Message from <job>".
+		await render(
+			entry({
+				kind: "notice",
+				custom_type: "job_result",
+				text: "background job 'nightly-lint' completed:\n0 warnings",
+			}),
+		);
+		expect(folds.seen).toHaveLength(0);
+		expect(folds.calm).toEqual([{ label: "Message from nightly-lint" }]);
+
+		// Anonymous non-error job_result falls back to "Job result".
+		await render(
+			entry({
+				kind: "notice",
+				custom_type: "job_result",
+				text: "Done cleanly.",
+			}),
+		);
+		expect(folds.calm).toEqual([{ label: "Job result" }]);
+
+		// Error job_result NEVER collapses calmly (stays open as an error notice).
+		await render(
+			entry({
+				kind: "notice",
+				custom_type: "job_result",
+				text: "background job 'nightly-lint' failed:\nexit 1",
+				details: { severity: "error" },
+			}),
+		);
+		expect(folds.calm).toHaveLength(0);
+		expect(folds.seen).toHaveLength(0);
+
+		// Music job_result NEVER collapses calmly.
+		await render(
+			entry({
+				kind: "notice",
+				custom_type: "job_result",
+				text: "Generated track ready",
+				details: { music: { title: "Demo" } } as TranscriptEntry["details"],
+			}),
+		);
+		expect(folds.calm).toHaveLength(0);
+	});
+
+	it("keeps operator hub receipts and unstamped child launch prompts untouched", async () => {
+		// Operator message on a child session (`actor: "operator"`): never calm disclosure.
+		const opSeen = await render(
+			entry({
+				kind: "parent_message",
+				text: "Please check the logs",
+				details: {
+					direction: "to_child",
+					actor: "operator",
+					surface: "mobile",
+					steer: true,
+				},
+			}),
+		);
+		expect(folds.calm).toHaveLength(0);
+		expect(opSeen).toHaveLength(1);
+		expect(opSeen[0]?.label).toBe("Hub · From You");
+
+		// Unstamped parent launch prompt (no `direction`): never calm disclosure.
+		const launchSeen = await render(
+			entry({
+				kind: "parent_message",
+				text: "Implement the fix",
+				details: {},
+			}),
+		);
+		expect(folds.calm).toHaveLength(0);
+		expect(launchSeen).toHaveLength(0);
+	});
+
+	it("keeps technical CollapsedRow style when expanded INSIDE a group (GroupInsetContext > 0)", async () => {
+		const opened: string[] = [];
+		const subSeen = await render(
+			entry({
+				kind: "subagent_message",
+				text: LONG,
+				details: {
+					direction: "to_parent",
+					job_id: "job-7",
+					label: "coder",
+				},
+			}),
+			{
+				onOpenAgent: (jobId) => opened.push(jobId),
+				groupInsetPt: GROUP_STEP_PT,
+			},
+		);
+		expect(folds.calm).toHaveLength(0);
+		expect(subSeen).toHaveLength(1);
+		expect(subSeen[0]?.glyph).toBe("↳");
+		expect(subSeen[0]?.label).toBe("Hub · From coder");
+		const action = subSeen[0]?.action as {
 			props: {
 				onPress: () => void;
 				accessibilityRole: string;
@@ -274,16 +486,9 @@ describe("which event kinds fold", () => {
 		expect(action.props.accessibilityLabel).toBe("Open coder");
 		action.props.onPress();
 		expect(opened).toEqual(["job-7"]);
-		// The expanded body carries the Job line; the raw wire direction
-		// (`to_parent`) is never painted — it read as the message's first words.
-		const drawn = textOf(dom?.container as TextNode);
-		expect(drawn).toContain("Job job-7");
-		expect(drawn).not.toContain("to_parent");
-		expect(drawn).toContain(LONG);
-	});
 
-	it("names a folded row by kind, sender and summary, not its whole body (U7)", async () => {
-		const seen = await render(
+		// Long peer message inside a group keeps technical `↔` CollapsedRow.
+		const peerSeen = await render(
 			entry({
 				kind: "peer_message",
 				text: `first line\n${LONG}`,
@@ -291,8 +496,45 @@ describe("which event kinds fold", () => {
 					sender: { conversation_name: "reviewer", session_id: "s-2" },
 				},
 			}),
+			{ groupInsetPt: GROUP_STEP_PT },
 		);
-		expect(seen[0]?.accessibilityLabel).toBe("peer reviewer: first line");
+		expect(folds.calm).toHaveLength(0);
+		expect(peerSeen).toHaveLength(1);
+		expect(peerSeen[0]?.glyph).toBe("↔");
+		expect(peerSeen[0]?.label).toBe("reviewer");
+		expect(peerSeen[0]?.accessibilityLabel).toBe("peer reviewer: first line");
+
+		// Short peer message inside a group keeps its uncollapsed technical rail.
+		const shortPeerSeen = await render(
+			entry({
+				kind: "peer_message",
+				text: "ok",
+				details: {
+					sender: { conversation_name: "reviewer", session_id: "s-2" },
+				},
+			}),
+			{ groupInsetPt: GROUP_STEP_PT },
+		);
+		expect(folds.calm).toHaveLength(0);
+		expect(shortPeerSeen).toHaveLength(0);
+
+		// Short hub receipt inside a group folds with `Hub · From coder` in both directions.
+		for (const direction of ["to_child", "to_parent"] as const) {
+			const seen = await render(
+				entry({
+					kind:
+						direction === "to_child" ? "parent_message" : "subagent_message",
+					text: "ok",
+					details: { direction, label: "coder" },
+				}),
+				{ groupInsetPt: GROUP_STEP_PT },
+			);
+			expect(folds.calm, direction).toHaveLength(0);
+			expect(seen, direction).toHaveLength(1);
+			expect(seen[0]?.label).toBe("Hub · From coder");
+			expect(seen[0]?.summary).toBe("ok");
+			expect(textOf(dom?.container as TextNode)).not.toContain(direction);
+		}
 	});
 
 	it("keeps a short sent message as it was, with no chevron", async () => {
@@ -339,7 +581,7 @@ describe("which event kinds fold", () => {
 		).toHaveLength(0);
 	});
 
-	it("names who a folded peer message came from, and its intent as meta", async () => {
+	it("names who a folded hub receipt came from and its intent as meta inside a group", async () => {
 		const seen = await render(
 			entry({
 				kind: "parent_message",
@@ -350,54 +592,10 @@ describe("which event kinds fold", () => {
 					expects_reply: true,
 				},
 			}),
+			{ groupInsetPt: GROUP_STEP_PT },
 		);
 		expect(seen[0]?.glyph).toBe("↳");
 		expect(seen[0]?.label).toBe("Hub · From manager");
 		expect(seen[0]?.meta).toBe("Reply requested");
-	});
-
-	it("folds a SHORT hub receipt too, in both directions, without wire tokens", async () => {
-		for (const direction of ["to_child", "to_parent"] as const) {
-			const seen = await render(
-				entry({
-					kind:
-						direction === "to_child" ? "parent_message" : "subagent_message",
-					text: "ok",
-					details: { direction, label: "coder" },
-				}),
-			);
-			// Under the 80-char budget a peer body stays open; a hub one does not.
-			expect(seen, direction).toHaveLength(1);
-			expect(seen[0]?.label).toBe("Hub · From coder");
-			expect(seen[0]?.summary).toBe("ok");
-			expect(textOf(dom?.container as TextNode)).not.toContain(direction);
-		}
-	});
-
-	it("keeps a SHORT peer message open (negative control for the hub fold)", async () => {
-		const seen = await render(
-			entry({
-				kind: "peer_message",
-				text: "ok",
-				details: {
-					sender: { conversation_name: "reviewer", session_id: "s-2" },
-				},
-			}),
-		);
-		expect(seen).toHaveLength(0);
-	});
-
-	it("gives a peer message the peer glyph and its sender as the label", async () => {
-		const seen = await render(
-			entry({
-				kind: "peer_message",
-				text: LONG,
-				details: {
-					sender: { conversation_name: "reviewer", session_id: "s-2" },
-				},
-			}),
-		);
-		expect(seen[0]?.glyph).toBe("↔");
-		expect(seen[0]?.label).toBe("reviewer");
 	});
 });

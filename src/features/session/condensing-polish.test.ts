@@ -80,6 +80,7 @@ const tool = (id: string, name = "bash", over: Partial<TranscriptEntry> = {}) =>
 	});
 /** A Tailwind spacing class's numeric step (`px-4` → 4, i.e. 16 pt). */
 const SPACING_STEP = /-(\d+)$/;
+const OFF_SCALE_SPACING = /\b-?(?:p[trblxyse]?|m[trblxyse]?|gap)-\d+\.5\b/;
 const NO_LATCH: ReadonlyMap<string, LatchedTurn> = new Map();
 const NONE: ReadonlySet<string> = new Set();
 const entryItems = (entries: TranscriptEntry[]): TranscriptItem[] =>
@@ -410,7 +411,7 @@ describe("the shared rail and spacing tiers", () => {
 		expect(TRACE_PRESSABLE_BESIDE_GLYPH_CLASS).not.toMatch(/-m[se]-/);
 	});
 
-	it.each(["quiet-group-bar", "collapsed-row", "tool-row", "ask-response-row"])(
+	it.each(["collapsed-row", "tool-row", "ask-response-row"])(
 		"%s draws its glyph outside the pressable",
 		(name) => {
 			const source = readFileSync(
@@ -436,6 +437,27 @@ describe("the shared rail and spacing tiers", () => {
 			expect(code).not.toMatch(
 				/\b-?(?:p[trblxyse]?|m[trblxyse]?|gap)-\d+\.5\b/,
 			);
+		},
+	);
+
+	it.each(["quiet-group-bar", "calm-receipt-disclosure"])(
+		"%s matches TurnBar's glyph-free calm disclosure and on-scale spacing (U-42)",
+		(name) => {
+			const source = readFileSync(
+				new URL(`./components/${name}.tsx`, import.meta.url),
+				"utf8",
+			);
+			const code = source
+				.replace(/\/\*[\s\S]*?\*\//g, "")
+				.replace(/\/\/.*$/gm, "");
+			expect(code).not.toContain("TRACE_GLYPH_BOX_CLASS");
+			expect(code).not.toContain("font-mono");
+			expect(code).not.toContain("↔");
+			expect(code).not.toContain("▸");
+			expect(code).not.toContain("▾");
+			expect(code).toContain("DisclosureChevron");
+			expect(code).toContain("minHeight: TOUCH_FLOOR");
+			expect(code).not.toMatch(OFF_SCALE_SPACING);
 		},
 	);
 

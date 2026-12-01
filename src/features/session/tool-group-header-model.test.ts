@@ -16,8 +16,11 @@ import {
 	toolGroupAccessibleName,
 } from "@/features/session/tool-group-header-model";
 import {
+	barPhrases,
 	condensePlan,
+	factsOverRows,
 	groupPlan,
+	singleReceiptSenderOf,
 	syncSegmentStartAnchors,
 } from "@/features/session/turn-condensing";
 
@@ -1278,5 +1281,177 @@ describe("single-tier condensing: immediate tool #1, failed-tool rollup, and 3-s
 				}),
 			),
 		).toBe("incoming");
+	});
+});
+
+describe("singleReceiptSenderOf and factsOverRows receiptSender wiring", () => {
+	it("populates receiptSender for a single peer_message using conversation_name -> model_label -> session_id -> pid", () => {
+		const byName = factsOverRows([
+			row({
+				id: "p1",
+				kind: "peer_message",
+				text: "Ping",
+				details: {
+					sender: {
+						conversation_name: "Planner",
+						model_label: "claude-opus-5",
+						session_id: "sess-1",
+						pid: 4210,
+					},
+				},
+			}),
+		]);
+		expect(byName.receiptSender).toBe("Planner");
+		expect(barPhrases(byName)).toEqual(["Message from Planner"]);
+
+		const byModel = factsOverRows([
+			row({
+				id: "p2",
+				kind: "peer_message",
+				text: "Ping",
+				details: { sender: { model_label: "gpt-6", pid: 4210 } },
+			}),
+		]);
+		expect(byModel.receiptSender).toBe("gpt-6");
+		expect(barPhrases(byModel)).toEqual(["Message from gpt-6"]);
+
+		const byPid = factsOverRows([
+			row({
+				id: "p3",
+				kind: "peer_message",
+				text: "Ping",
+				details: { sender: { pid: 92064 } },
+			}),
+		]);
+		expect(byPid.receiptSender).toBe("pid 92064");
+		expect(barPhrases(byPid)).toEqual(["Message from pid 92064"]);
+
+		// Quiet `no_reply` alongside a single peer receipt still resolves receiptSender.
+		const withQuietClose = factsOverRows([
+			row({
+				id: "p4",
+				kind: "peer_message",
+				text: "Ack",
+				details: { sender: { conversation_name: "Reviewer" } },
+			}),
+			tool("nr1", "no_reply"),
+		]);
+		expect(withQuietClose.steps).toBe(0);
+		expect(withQuietClose.receiptSender).toBe("Reviewer");
+		expect(barPhrases(withQuietClose)).toEqual(["Message from Reviewer"]);
+	});
+
+	it("populates receiptSender for a single non-operator hub receipt and excludes operator rows", () => {
+		const subByLabel = factsOverRows([
+			row({
+				id: "s1",
+				kind: "subagent_message",
+				text: "Finished pass",
+				details: { direction: "to_parent", label: "coder", job_id: "job-7" },
+			}),
+		]);
+		expect(subByLabel.receiptSender).toBe("coder");
+		expect(barPhrases(subByLabel)).toEqual(["Message from coder"]);
+
+		const subByJobId = factsOverRows([
+			row({
+				id: "s2",
+				kind: "subagent_message",
+				text: "Finished pass",
+				details: { direction: "to_parent", job_id: "job-9" },
+			}),
+		]);
+		expect(subByJobId.receiptSender).toBe("job-9");
+
+		const parentBySender = factsOverRows([
+			row({
+				id: "pm1",
+				kind: "parent_message",
+				text: "Check logs",
+				details: {
+					direction: "to_child",
+					sender: { conversation_name: "Orchestrator" },
+				},
+			}),
+		]);
+		expect(parentBySender.receiptSender).toBe("Orchestrator");
+		expect(barPhrases(parentBySender)).toEqual(["Message from Orchestrator"]);
+
+		// Operator receipt on a child session MUST NOT populate receiptSender.
+		const operatorRow = factsOverRows([
+			row({
+				id: "op1",
+				kind: "parent_message",
+				text: "Steer from phone",
+				details: {
+					direction: "to_child",
+					actor: "operator",
+					surface: "mobile",
+				},
+			}),
+		]);
+		expect(operatorRow.receiptSender).toBeUndefined();
+	});
+
+	it("populates receiptSender for a single team_bridge_message receipt", () => {
+		const byBridgeReceipt = factsOverRows([
+			row({
+				id: "b1",
+				kind: "notice",
+				custom_type: "team_bridge_message",
+				text: "Deploy looks good",
+				details: {
+					bridge_receipt: {
+						v: 1,
+						sender: { name: "Ada" },
+						conversation: { kind: "channel", label: "release" },
+					},
+				},
+			}),
+		]);
+		expect(byBridgeReceipt.receiptSender).toBe("Ada");
+		expect(barPhrases(byBridgeReceipt)).toEqual(["Message from Ada"]);
+
+		const bySenderName = factsOverRows([
+			row({
+				id: "b2",
+				kind: "notice",
+				custom_type: "team_bridge_message",
+				text: "Ping",
+				details: {
+					sender: { name: "Ola" } as TranscriptEntry["details"]["sender"],
+				},
+			}),
+		]);
+		expect(bySenderName.receiptSender).toBe("Ola");
+	});
+
+	it("returns null when multiple receipts or any foldable tool call are present", () => {
+		expect(
+			singleReceiptSenderOf([
+				row({
+					id: "p1",
+					kind: "peer_message",
+					details: { sender: { conversation_name: "A" } },
+				}),
+				row({
+					id: "p2",
+					kind: "peer_message",
+					details: { sender: { conversation_name: "B" } },
+				}),
+			]),
+		).toBeNull();
+
+		const mixed = factsOverRows([
+			row({
+				id: "p1",
+				kind: "peer_message",
+				details: { sender: { conversation_name: "A" } },
+			}),
+			tool("t1", "read", { elapsed_s: 2 }),
+		]);
+		expect(mixed.steps).toBe(1);
+		expect(mixed.receiptSender).toBeUndefined();
+		expect(barPhrases(mixed)).toEqual(["Worked for 2s"]);
 	});
 });

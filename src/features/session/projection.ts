@@ -147,6 +147,60 @@ export const isOwnRow = (kind: RowKind): boolean => kind === "user";
 export const peerLabel = (sender: PeerSender | undefined): string =>
 	sender?.conversation_name ?? sender?.session_id ?? "another session";
 
+/** Sanitized display name for a peer receipt (`conversation_name`, then
+ *  `model_label`, then `session_id`, then `pid <n>`), or `null` when no
+ *  identifying sender field exists. Used by standalone calm disclosures and
+ *  `TurnBarFacts.receiptSender` so unknown senders fall back to localized
+ *  `relay.transcript.label.peer` instead of splicing English `"another session"`
+ *  into `Message from {name}`. */
+export function peerSenderName(sender: PeerSender | undefined): string | null {
+	if (!sender) return null;
+	for (const field of [
+		sender.conversation_name,
+		sender.model_label,
+		sender.session_id,
+	]) {
+		const clean = sanitizeIdentityField(field);
+		if (clean) return clean;
+	}
+	const rawPid: unknown = sender.pid;
+	if (typeof rawPid === "number" && Number.isFinite(rawPid)) {
+		return `pid ${Math.trunc(rawPid)}`;
+	}
+	if (typeof rawPid === "string") {
+		const cleanPid = sanitizeIdentityField(rawPid);
+		if (cleanPid) return `pid ${cleanPid}`;
+	}
+	return null;
+}
+
+/** Optional secondary peer route metadata shown inside an expanded standalone
+ *  peer disclosure, omitting whichever value already headlines the bar. */
+export function peerSenderMeta(
+	sender: PeerSender | undefined,
+	primaryName: string | null,
+): string {
+	if (!sender) return "";
+	const parts: string[] = [];
+	const pushUnique = (value: string) => {
+		if (value && value !== primaryName && !parts.includes(value)) {
+			parts.push(value);
+		}
+	};
+	const model = sanitizeIdentityField(sender.model_label);
+	if (model) pushUnique(model);
+	const rawPid: unknown = sender.pid;
+	if (typeof rawPid === "number" && Number.isFinite(rawPid)) {
+		pushUnique(`pid ${Math.trunc(rawPid)}`);
+	} else if (typeof rawPid === "string") {
+		const cleanPid = sanitizeIdentityField(rawPid);
+		if (cleanPid) pushUnique(`pid ${cleanPid}`);
+	}
+	const sid = sanitizeIdentityField(sender.session_id);
+	if (sid && parts.length === 0) pushUnique(sid);
+	return parts.join(" · ");
+}
+
 /** A legacy parent-looking row may be a launch/user request. Only producer
  * direction establishes hub continuation; body wording and IDs cannot do so. */
 export const isHubReceipt = (entry: TranscriptEntry): boolean =>
@@ -184,6 +238,20 @@ const bridgeReceiptOf = (entry: TranscriptEntry) =>
 	entry.details.bridge_receipt ??
 	(isLiveBridgeEcho(entry) ? entry.details.sender?.bridge_receipt : undefined);
 
+/** Sanitized sender name from a typed Team Bridge receipt (or its sender object),
+ *  or `null` when absent so calm standalone disclosures fall back to localized
+ *  `relay.transcript.label.peer` instead of `"Message from Team Bridge"`. */
+export function bridgeSenderName(entry: TranscriptEntry): string | null {
+	const receipt = bridgeReceiptOf(entry);
+	if (receipt?.v === 1) {
+		const fromReceipt = sanitizeIdentityField(receipt.sender?.name, 240);
+		if (fromReceipt) return fromReceipt;
+	}
+	const rawSender = entry.details.sender as { name?: unknown } | undefined;
+	const fromSender = sanitizeIdentityField(rawSender?.name, 240);
+	return fromSender || null;
+}
+
 /** Only receiver-projected display metadata names an incoming organization member. */
 export function bridgeReceiptLabel(entry: TranscriptEntry): string {
 	const receipt = bridgeReceiptOf(entry);
@@ -196,6 +264,58 @@ export function bridgeReceiptLabel(entry: TranscriptEntry): string {
 				.trim()
 				.slice(0, 240) || "Team Bridge"
 		: "Team Bridge";
+}
+
+const JOB_RESULT_NAME_RE = /^(?:background\s+)?job\s+['"]([^'"]+)['"]/i;
+const JOB_RESULT_FAILED_RE = /^(?:background\s+)?job\b[^\n]*\bfailed\b/i;
+
+/** True when a notice row is a background `job_result` delivery. */
+export const isJobResultNotice = (entry: TranscriptEntry): boolean =>
+	entry.kind === "notice" &&
+	(entry.custom_type || entry.details.custom_kind) === "job_result";
+
+/** Non-music, non-error `job_result` notice eligible for calm standalone
+ *  disclosure (errors and audio/music outputs stay visible outside the fold). */
+export function isCalmJobResultNotice(entry: TranscriptEntry): boolean {
+	if (!isJobResultNotice(entry)) return false;
+	if (entry.details.severity === "error" || entry.error.trim().length > 0) {
+		return false;
+	}
+	const extra = entry.details as Record<string, unknown>;
+	if (extra.music != null) return false;
+	if (
+		entry.files?.some((file) =>
+			file.mime_type.toLowerCase().startsWith("audio/"),
+		)
+	) {
+		return false;
+	}
+	const firstNonEmpty =
+		entry.text
+			.split("\n")
+			.map((line) => line.trim())
+			.find((line) => line.length > 0) ?? "";
+	if (JOB_RESULT_FAILED_RE.test(firstNonEmpty)) return false;
+	return true;
+}
+
+/** Extract the sanitized job name from a `job_result` notice (`details.label`,
+ *  the quoted name in `background job '<label>' ...`, or `details.job_id`). */
+export function jobResultLabel(entry: TranscriptEntry): string | null {
+	const fromLabel = sanitizeIdentityField(entry.details.label);
+	if (fromLabel) return fromLabel;
+	const firstNonEmpty =
+		entry.text
+			.split("\n")
+			.map((line) => line.trim())
+			.find((line) => line.length > 0) ?? "";
+	const matched = JOB_RESULT_NAME_RE.exec(firstNonEmpty);
+	if (matched?.[1]) {
+		const fromText = sanitizeIdentityField(matched[1]);
+		if (fromText) return fromText;
+	}
+	const fromJobId = sanitizeIdentityField(entry.details.job_id);
+	return fromJobId || null;
 }
 
 /** Optional secondary facts on a typed Bridge receipt (channel/DM + attachment count)
@@ -253,6 +373,18 @@ const isHubIdentityControl = (point: number): boolean =>
 	(point >= 0x202a && point <= 0x202e) ||
 	(point >= 0x2060 && point <= 0x206f);
 const HUB_IDENTITY_SPACE = /\s+/g;
+
+/** Strip control/bidi code points, collapse whitespace runs, and cap length for
+ *  advisory sender identity labels (never authored prose bodies). */
+function sanitizeIdentityField(value: unknown, maxChars = 120): string {
+	if (typeof value !== "string") return "";
+	return [...value]
+		.filter((char) => !isHubIdentityControl(char.codePointAt(0) ?? 0))
+		.join("")
+		.replace(HUB_IDENTITY_SPACE, " ")
+		.trim()
+		.slice(0, maxChars);
+}
 
 /**
  * A hub receipt the OPERATOR wrote (`docs/SUBAGENT_COMPOSER.md` §3.2): the

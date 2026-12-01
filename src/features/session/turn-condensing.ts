@@ -122,13 +122,18 @@ import {
 } from "@/features/session/live-inline-ui";
 import {
 	bridgeReceiptLabel,
+	bridgeSenderName,
 	canonicalRowKey,
 	displayToolName,
 	hubLabel,
 	isBridgeReceipt,
+	isCalmJobResultNotice,
 	isHubReceipt,
+	isLiveBridgeEcho,
 	isOperatorReceipt,
+	jobResultLabel,
 	peerLabel,
+	peerSenderName,
 	toolRowSummary,
 } from "@/features/session/projection";
 import {
@@ -1112,7 +1117,59 @@ function pickActiveToolFacts(
 	return null;
 }
 
-function factsOverRows(
+/**
+ * Extract the single sender display name when a stretch contains zero foldable
+ * tool actions and strictly one receipt row (`peer_message`, non-operator hub
+ * receipt, `team_bridge_message`, or non-error `job_result`). Populates
+ * `TurnBarFacts.receiptSender` so `buildToolGroupHeader` renders localized
+ * `"Message from {name}"` instead of falling back to `"Turn condensed"`.
+ */
+export function singleReceiptSenderOf(
+	rows: readonly TranscriptEntry[],
+): string | null {
+	let receipt: TranscriptEntry | null = null;
+	for (const entry of rows) {
+		if (isFoldableToolEntry(entry)) return null;
+		if (isOperatorReceipt(entry)) return null;
+		const isReceipt =
+			isFoldReceiptEntry(entry) ||
+			entry.kind === "peer_message" ||
+			entry.kind === "subagent_message" ||
+			isHubReceipt(entry) ||
+			isBridgeReceipt(entry) ||
+			isLiveBridgeEcho(entry);
+		if (!isReceipt) continue;
+		if (receipt !== null) return null;
+		receipt = entry;
+	}
+	if (receipt === null) return null;
+	if (isBridgeReceipt(receipt) || isLiveBridgeEcho(receipt)) {
+		return bridgeSenderName(receipt);
+	}
+	if (receipt.kind === "peer_message") {
+		return peerSenderName(receipt.details.sender);
+	}
+	if (isHubReceipt(receipt) || receipt.kind === "subagent_message") {
+		return hubLabel(receipt);
+	}
+	if (
+		receipt.kind === "notice" &&
+		(receipt.custom_type || receipt.details.custom_kind) === "hub_message"
+	) {
+		const candidate =
+			receipt.details.label ||
+			receipt.details.job_id ||
+			receipt.details.sender?.conversation_name ||
+			receipt.details.sender?.session_id;
+		return candidate ? hubLabel(receipt) : null;
+	}
+	if (isCalmJobResultNotice(receipt)) {
+		return jobResultLabel(receipt);
+	}
+	return null;
+}
+
+export function factsOverRows(
 	rows: readonly TranscriptEntry[],
 	options: { partial?: boolean; includeLive?: boolean } = {},
 ): TurnBarFacts {
@@ -1149,6 +1206,8 @@ function factsOverRows(
 
 	const intents = dedupeIntents(rawIntents);
 	const singleFamily = detectSingleActionFamily(foldableTools);
+	const receiptSender =
+		foldableTools.length === 0 ? singleReceiptSenderOf(rows) : null;
 	const activeTool = options.includeLive
 		? pickActiveToolFacts(foldableTools)
 		: null;
@@ -1160,6 +1219,7 @@ function factsOverRows(
 		...(failed > 0 ? { failed } : {}),
 		...(intents.length > 0 ? { intents } : {}),
 		...(singleFamily !== null ? { singleFamily } : {}),
+		...(receiptSender !== null ? { receiptSender } : {}),
 		...(options.partial === true ? { partial: true } : {}),
 		...(images.length > 0 ? { images } : {}),
 		...(options.includeLive ? { activeTool, initialElapsedS } : {}),
