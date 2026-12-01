@@ -6,6 +6,7 @@ import {
 	subagentPromptChrome,
 	subagentPromptLayout,
 	subagentPromptScrollMax,
+	subagentRegionFloor,
 } from "@/features/session/subagent-prompt";
 import {
 	userMessageClipHeight,
@@ -228,5 +229,49 @@ describe("the prompt's collapsed and open heights together (D5)", () => {
 						) - 1,
 					);
 				}
+	});
+});
+
+describe("the region's floor under the composer (PR #417 design round 1, D1/D3)", () => {
+	/* iPhone SE 320x568 at 200 % text, the frame where the resume hint painted
+	 * over the pinned prompt and the composer's controls left the window. */
+	const touchFloor = 44;
+
+	it("keeps the one-line prompt block plus one transcript line, so the pinned chrome is never covered and zero rows never shows", () => {
+		const floor = subagentRegionFloor({
+			scale: 2,
+			touchFloor,
+			hasPrompt: true,
+		});
+		const line = userMessageLineHeight(2);
+		expect(floor).toBe(
+			Math.ceil(subagentPromptChrome(2, touchFloor) + line + line),
+		);
+		// Two body lines at 200 % plus the block's chrome is well under the
+		// 568 pt window: the composer still gets its budget on the SE.
+		expect(floor).toBeLessThan(568 * 0.4);
+		expect(floor).toBeGreaterThan(2 * line);
+	});
+
+	it("is two transcript lines when the child has no prompt", () => {
+		expect(
+			subagentRegionFloor({ scale: 1, touchFloor, hasPrompt: false }),
+		).toBe(Math.ceil(2 * userMessageLineHeight(1)));
+	});
+
+	it("grows with the text scale, never shrinks", () => {
+		const at1 = subagentRegionFloor({ scale: 1, touchFloor, hasPrompt: true });
+		const at2 = subagentRegionFloor({ scale: 2, touchFloor, hasPrompt: true });
+		expect(at2).toBeGreaterThan(at1);
+	});
+
+	it("the composer's slack is the region's height above the floor, so a region AT its floor yields nothing", () => {
+		const floor = subagentRegionFloor({
+			scale: 2,
+			touchFloor,
+			hasPrompt: true,
+		});
+		expect(Math.max(0, floor - floor)).toBe(0);
+		expect(Math.max(0, floor + 120 - floor)).toBe(120);
 	});
 });

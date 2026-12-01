@@ -20,3 +20,16 @@ attached.
 Known and pre-existing, unchanged by this branch: the parent's queued-message
 pill at the transcript's top edge clips under the status strip in the tablet
 frames (identical in `before-S5__subagents…`).
+
+## Agent review round 1 — remediation frames
+
+Same harness and mock, built from the remediation head. The cells the
+designer's D1 and D2 findings were made on, re-captured after the fix:
+
+| frame | what it shows |
+|---|---|
+| `round1-D1-se-200-settled-{light,dark}.png` | a settled child (`subagent-completed`, `S6/populated-long`) on iPhone SE 320×568 at **200 %** text: the pinned prompt block intact ("prompt / Sweep the / Show more"), the composer pinned with its whole controls row inside the window. The resume hint is now the transcript's closing note (the list footer) and scrolls with the rows instead of painting over the prompt. |
+| `round1-D2-landscape-844x390-{light,dark}.png` | a running child on iPhone 15 landscape 844×390: the composer in the session screen's **compact** form (`COMPACT_COMPOSER_SHARE`, settings folded into More) rather than the full card. |
+
+The review receipts themselves are `review-round-1.md` (code + real-relay QA)
+and `design-round-1.md` (design/UX), filed by the reviewers.

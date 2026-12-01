@@ -1,5 +1,17 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { commandOpSchema, parsePayload, subagentRowSchema } from "../index";
+
+/** A captured `/command` body (`fixtures/relay/http`, live provenance). */
+const captured = (name: string): unknown =>
+	(
+		JSON.parse(
+			readFileSync(
+				new URL(`../../../fixtures/relay/http/${name}.json`, import.meta.url),
+				"utf8",
+			),
+		) as { body: unknown }
+	).body;
 
 /**
  * The subagent-messaging wire (`docs/SUBAGENT_COMPOSER.md` §3.3, §3.5): the
@@ -136,6 +148,67 @@ describe("the receipts", () => {
 		expect(
 			parsePayload("commandAck", { ok: true, detail: "pong" }).job_id,
 		).toBeUndefined();
+	});
+
+	it('the REAL `child_pause` ack — `outcome: "paused"` — parses (round 1, B1: the closed list refused it and every Stop painted an error)', () => {
+		const ack = parsePayload("commandAck", captured("command-child-pause"));
+		expect(ack.outcome).toBe("paused");
+		expect(ack.job_id).toBe("j-done-r1");
+		// The whole DeliveryOutcome vocabulary rides the open field.
+		for (const word of ["cancelled", "switched", "failed", "injected"])
+			expect(
+				parsePayload("commandAck", { ok: true, detail: "x", outcome: word })
+					.outcome,
+			).toBe(word);
+	});
+
+	it("the REAL `child_input` receipts parse: injected under the same id, resumed under a new one", () => {
+		const injected = parsePayload(
+			"commandAck",
+			captured("command-child-input-injected"),
+		);
+		expect(injected.outcome).toBe("injected");
+		const resumed = parsePayload(
+			"commandAck",
+			captured("command-child-input-resumed"),
+		);
+		expect(resumed.outcome).toBe("resumed");
+		expect(resumed.job_id).toBe("j-done-r2");
+		expect(resumed.resumed_from).toBe("j-done-r1");
+		const model = parsePayload(
+			"commandAck",
+			captured("command-child-set-model"),
+		);
+		expect(model.model_label).toBe("test/other-model");
+	});
+
+	it("the REAL `child_status` answer is `{ok, status}` and parses as `childStatusAck` (round 1, M1: the flat reading was always null on a real relay)", () => {
+		const running = parsePayload(
+			"childStatusAck",
+			captured("command-child-status"),
+		);
+		expect(running.status.effort_choices).toEqual(["low", "medium", "high"]);
+		expect(running.status.model?.provider).toBe("test");
+		expect(running.status.input_ready).toBe(true);
+		expect(running.status.label).toBe("qa");
+		const paused = parsePayload(
+			"childStatusAck",
+			captured("command-child-status-paused"),
+		);
+		expect(paused.status.paused).toBe(true);
+		expect(paused.status.resumable).toBe(true);
+		expect(paused.status.effort_choices).toEqual([]);
+		// The flat shape the old mock served is NOT the wire.
+		expect(() =>
+			parsePayload("childStatusAck", { ok: true, job_id: "job-7", live: true }),
+		).toThrow();
+		// A child with no kept session dir answers `session_id: null`.
+		expect(
+			parsePayload("childStatusAck", {
+				ok: true,
+				status: { job_id: "j", session_id: null },
+			}).status.session_id,
+		).toBeNull();
 	});
 
 	it("`child_status` parses a full answer and a partial one", () => {

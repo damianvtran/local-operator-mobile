@@ -1,0 +1,46 @@
+{
+  "provenance": {
+    "kind": "live",
+    "relay_ref": "local-operator 15d5130f4",
+    "captured_at": "2026-11-30",
+    "how": "captured from the REAL relay route (`MobileDaemon` + `build_app`, isolated HOME + LOCAL_OPERATOR_CONFIG_DIR via scripts.probe_isolation, own port) answering `POST /api/sessions/{id}/command` for the child-op family; the runtime hop was in-process: the real `SubagentComms` (operator_input/operator_pause/operator_set_model/child_status, resume relaunch) with core's own `ComposerChild` test double standing in for the child Session, acks shaped by the runtime server's `_child_ack`/`_ack_frame_parts`. Bodies byte-identical to the ones the round-1 reviewer observed against a full RuntimeServer (PR #417 review). See ../README.md",
+    "redactions": "synthetic session/job ids; portal password and cookie signatures absent",
+    "note": "request body {op: child_status, job_id} on a RUNNING child; the payload rides `status`"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/sessions/rig-parent-1/command"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": {
+    "ok": true,
+    "status": {
+      "job_id": "j-done-r1",
+      "status": "running",
+      "live": true,
+      "paused": false,
+      "resumable": false,
+      "streaming": true,
+      "queued_steers": 0,
+      "input_ready": true,
+      "model": {
+        "provider": "test",
+        "model_id": "resume-model",
+        "label": "test/resume-model",
+        "requested_label": ""
+      },
+      "effort": "medium",
+      "effort_choices": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "audio_capable": false,
+      "session_id": "j-done",
+      "label": "qa"
+    }
+  }
+}

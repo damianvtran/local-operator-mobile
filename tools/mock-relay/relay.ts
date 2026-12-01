@@ -274,6 +274,16 @@ const DIGEST_RE = /^[a-f0-9]{32}$/;
 const UUID_RE =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** `provider/model_id` into its two halves, as the runtime's `child_status`
+ *  builds its `model` block from the row's label (`label.partition("/")`): a
+ *  label with no slash is all provider and an empty model id, like there. */
+const splitModelLabel = (label: string): [string, string] => {
+	const slash = label.indexOf("/");
+	return slash < 0
+		? [label, ""]
+		: [label.slice(0, slash), label.slice(slash + 1)];
+};
+
 /* ----------------------------------------------------- the transfer route --
  *
  * The mock's reads for `POST /api/sessions/{id}/transfer` (#2083 at
@@ -2125,22 +2135,40 @@ export function createRelay(options: RelayOptions = {}) {
 			const inputReady = live && !paused;
 			state.childOps.push({ op, jobId: canonical, body, at: Date.now() });
 			if (op === "child_status") {
+				/* WRAPPED under `status`, as the relay answers it (`mobile/daemon.py`:
+				 * `{"ok": True, "status": reply.get("data")}`; fixture
+				 * `command-child-status`). The first mock spread the payload into the
+				 * ack and the client read that flat shape, so every REAL answer was
+				 * a parse failure and no sheet ever saw a rung (agent review round
+				 * 1, M1). The fields are the runtime's `child_status` set, including
+				 * the two the contract's list omits (`input_ready`, `label`) and a
+				 * `model` with every key present as the runtime builds it. */
+				const [provider, modelId] = splitModelLabel(row.model_label);
 				sendJson(res, 200, {
 					ok: true,
-					job_id: canonical,
-					status: row.status,
-					live: inputReady,
-					paused,
-					resumable: !inputReady,
-					streaming: inputReady,
-					queued_steers: state.childQueued.get(canonical) ?? 0,
-					model: { label: row.model_label },
-					effort: row.effort,
-					/* The rungs the child's model has: a FIXED ladder, not the
-					 *  parent's, which is the whole point of reading them per child. */
-					effort_choices: ["low", "medium", "high"],
-					audio_capable: false,
-					session_id: sessionId,
+					status: {
+						job_id: canonical,
+						status: row.status,
+						live: inputReady,
+						paused,
+						resumable: !inputReady,
+						streaming: inputReady,
+						queued_steers: state.childQueued.get(canonical) ?? 0,
+						input_ready: inputReady,
+						model: {
+							provider,
+							model_id: modelId,
+							label: row.model_label,
+							requested_label: "",
+						},
+						effort: row.effort,
+						/* The rungs the child's model has: a FIXED ladder, not the
+						 *  parent's, which is the whole point of reading them per child. */
+						effort_choices: ["low", "medium", "high"],
+						audio_capable: false,
+						session_id: sessionId,
+						label: row.label,
+					},
 				});
 				return;
 			}
@@ -2183,15 +2211,23 @@ export function createRelay(options: RelayOptions = {}) {
 					state.childAliases.set(canonical, next);
 					state.childAliases.set(jobId, next);
 					state.pausedChildren.delete(canonical);
-					/* The relaunched child is a running row under the new id; the
-					 *  old row stays settled so a stale page still reads a child. */
+					/* The relaunched child is a running row under the new id, under the
+					 *  model the resume named when it did (observed live: `model_label:
+					 *  test/resume-model`); the old row stays, as `cancelled`, so a
+					 *  stale page still reads a child and reads it retired. */
 					if (projection) {
+						row.status = "cancelled";
+						row.input_ready = false;
 						projection.subagents = [
 							...roster,
 							{
 								...row,
 								job_id: next,
 								status: "running",
+								model_label:
+									typeof body.model === "string" && body.model.length > 0
+										? body.model
+										: row.model_label,
 								paused: false,
 								input_ready: true,
 								transcript_seq: 1,
@@ -2284,9 +2320,22 @@ export function createRelay(options: RelayOptions = {}) {
 					return;
 				}
 				state.pausedChildren.add(canonical);
-				row.paused = true;
+				/* The ROW after a pause, as the relay's SSE shows it: `status:
+				 * "parked"` with `input_ready: false` (observed live, round 1 m5);
+				 * the roster never carries `paused: true` — `child_status` does. */
+				row.status = "parked";
 				row.input_ready = false;
-				sendJson(res, 200, { ok: true, detail: "paused" });
+				/* The ACK is the runtime's pause receipt forwarded (`comms.py
+				 * operator_pause`): `job_id` and `outcome: "paused"` beside the
+				 * detail. The first mock answered `{ok, detail}` alone, which is how a
+				 * client enum without `paused` shipped (B1); fixture
+				 * `command-child-pause`. */
+				sendJson(res, 200, {
+					ok: true,
+					detail: "paused",
+					job_id: canonical,
+					outcome: "paused",
+				});
 				return;
 			}
 		}

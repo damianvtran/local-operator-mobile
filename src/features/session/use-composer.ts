@@ -46,6 +46,7 @@ import {
 	paintPendingEcho,
 	putBackPendingEcho,
 	unpaintPendingEcho,
+	withdrawPendingEcho,
 } from "@/features/session/pending-echo";
 import type { SessionRelaySource } from "@/features/session/relay-source";
 import { sendSlashCommand } from "@/features/session/send-slash";
@@ -66,7 +67,11 @@ import {
 } from "@/features/session/use-dictation";
 import { isStoredSettingsRefusal } from "@/features/session/use-stored-model";
 import { haptic } from "@/lib/haptics";
-import { type ContinuationEnvelope, isRelayError } from "@/relay";
+import {
+	type ContinuationEnvelope,
+	isRelayError,
+	type SendResult,
+} from "@/relay";
 import {
 	type ChildDelivery,
 	type ChildTarget,
@@ -202,6 +207,21 @@ export interface ComposerChild {
 	 *  draft and the watch to it (§3.5). */
 	onResumed?: (jobId: string, resumedFrom: string | null) => void;
 }
+
+/**
+ * Whether a child send's receipt relaunched the child under a NEW id (§3.5):
+ * `outcome: "resumed"` AND a job id other than the one pressed. A `resume: true`
+ * on a child that was live after all answers `injected` under the same id, and
+ * is an ordinary send. Exported for the hook's tests; the two call sites (send
+ * and retry) share it so the re-key and the echo rule cannot drift apart.
+ */
+export const resumedToNewChild = (
+	result: SendResult,
+	pressedJobId: string | undefined,
+): result is SendResult & { child: NonNullable<SendResult["child"]> } =>
+	result.child !== undefined &&
+	result.child.outcome === "resumed" &&
+	result.child.jobId !== pressedJobId;
 
 export const useComposer = (input: {
 	sessionId: string;
@@ -706,19 +726,21 @@ export const useComposer = (input: {
 				 * `result.op` is the op the command was finally DELIVERED as, so a
 				 * prompt reconciled into a steer takes the steer's box and caption
 				 * (review round 1, R2). */
-				markPendingEchoAccepted(slot, result.commandId, result.op);
 				setRetained(null);
 				/* A `resumed` outcome relaunched the child under a NEW id (§3.5): the
-				 * page re-keys page, draft and watch to it; this slot's work is done. */
-				if (
-					result.child !== undefined &&
-					result.child.outcome === "resumed" &&
-					result.child.jobId !== pressed?.jobId
-				)
+				 * page re-keys page, draft and watch to it; this slot's work is done.
+				 * The echo is WITHDRAWN rather than marked accepted (round 1, m2): the
+				 * relaunched child's first row is `subagent-launch:<new>` (kind `user`),
+				 * never this command id, so an accepted echo on the retired slot would
+				 * never resolve and a revisit of the cancelled page would show a stale
+				 * sent row forever. */
+				if (resumedToNewChild(result, pressed?.jobId)) {
+					withdrawPendingEcho(slot, result.commandId);
 					childRef.current?.onResumed?.(
 						result.child.jobId,
 						result.child.resumedFrom,
 					);
+				} else markPendingEchoAccepted(slot, result.commandId, result.op);
 				if (result.reusedPreviousDraft) {
 					/* An EARLIER unresolved instruction was replayed under its own UUID: the
 					 * text the reader just typed was NOT sent as a new instruction, so it is
@@ -939,16 +961,14 @@ export const useComposer = (input: {
 				/* The outbox owns the replay now; its row carries the state. */
 				if (outcome.kind === "background") return;
 				const result = outcome.result;
-				markPendingEchoAccepted(slot, result.commandId, result.op);
-				if (
-					result.child !== undefined &&
-					result.child.outcome === "resumed" &&
-					result.child.jobId !== held.child?.job_id
-				)
+				// Same echo rule as the send path (m2): a relaunch's echo is withdrawn.
+				if (resumedToNewChild(result, held.child?.job_id)) {
+					withdrawPendingEcho(slot, result.commandId);
 					childRef.current?.onResumed?.(
 						result.child.jobId,
 						result.child.resumedFrom,
 					);
+				} else markPendingEchoAccepted(slot, result.commandId, result.op);
 				/* The replayed instruction is the ENVELOPE's. When the visible draft is
 				 * BYTE-IDENTICAL to it, the draft IS what was just delivered — the
 				 * failed send left the text in the box and the reader pressed Retry
@@ -1071,12 +1091,24 @@ export const useComposer = (input: {
 				/* Stop on a child is a PAUSE (§3.1, §9: resumable, "stop then
 				 * continue"), on the parent's route with the child's id; the parent's
 				 * own turn is never touched from a child's composer. */
-				if (jobId !== null)
-					await endpoints.command(sessionId, {
+				if (jobId !== null) {
+					const ack = await endpoints.command(sessionId, {
 						op: "child_pause",
 						job_id: jobId,
 					});
-				else await endpoints.command(sessionId, { op: "abort" });
+					/* The real ack is `{ok, detail: "paused", job_id, outcome: "paused"}`
+					 * (agent review round 1, B1). `outcome` is the runtime's pause
+					 * receipt forwarded verbatim, and `failed` is the one word that means
+					 * the pause did NOT land (`comms.py pause`: the job stopped first, no
+					 * job manager) — still a 200, still `detail: "paused"`, so the word is
+					 * the only place the refusal shows. Painted as a stop failure, like a
+					 * thrown one, so the reader is not told the child paused when it did
+					 * not. Any other word (and none) is the pause that happened. */
+					if (ack.outcome === "failed") {
+						setError(composerCopy().steerError);
+						return false;
+					}
+				} else await endpoints.command(sessionId, { op: "abort" });
 				return true;
 			} catch (failure) {
 				setError(

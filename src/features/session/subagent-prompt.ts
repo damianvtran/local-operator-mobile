@@ -161,3 +161,35 @@ export function subagentPromptLayout(input: {
 		),
 	};
 }
+
+/**
+ * The LEAST height the prompt-and-transcript region keeps, whatever sits below
+ * it (PR #417 design round 1, D1/D3).
+ *
+ * WHY. The region is `flex-1 min-h-0`, so on a 568 pt window at 200 % text the
+ * header, the strip, the resume hint and the composer could take it to zero;
+ * its children do not shrink below their own lines, so the pinned prompt was
+ * PAINTED UNDER the hint and the composer's bottom slid off the window. The
+ * composer bounds itself to the window (`heldComposerLimit`) only against the
+ * room the transcript will yield — and the region must therefore declare how
+ * much it will not: this floor is both the region's `minHeight` and the amount
+ * subtracted from the slack the pane reports, so the composer stops growing
+ * exactly where the pinned chrome would start to be covered.
+ *
+ * THE RULE. With a prompt: the collapsed block at ONE line (its padding, the
+ * "prompt" label and the Show more row, `subagentPromptChrome`, plus a line),
+ * plus one transcript line so the screen never shows zero rows of the child's
+ * work (D3). Without a prompt: two transcript lines. Pure, like the layout
+ * above it.
+ */
+export function subagentRegionFloor(input: {
+	scale: number;
+	touchFloor: number;
+	hasPrompt: boolean;
+}): number {
+	const line = userMessageLineHeight(input.scale);
+	if (!input.hasPrompt) return Math.ceil(2 * line);
+	return Math.ceil(
+		subagentPromptChrome(input.scale, input.touchFloor) + line + line,
+	);
+}

@@ -1424,11 +1424,30 @@ async function main() {
 
 		const status = await command({ op: "child_status", job_id: "job-run" });
 		check("child_status on a running child is 200", status.status, 200);
-		check("…and says it is live", bag(status.json).live, true);
+		/* The payload rides `status` (`mobile/daemon.py` wraps the runtime's
+		 * answer; fixture `command-child-status`), never the ack's top level —
+		 * the flat shape the first mock served is what let the client's flat
+		 * schema ship against a relay that never sends it (round 1, M1). */
 		check(
-			"…with the child's own effort rungs",
-			bag(status.json).effort_choices,
-			["low", "medium", "high"],
+			"…with the payload wrapped under `status`, as the relay answers it",
+			typeof bag(status.json).status === "object" &&
+				bag(status.json).job_id === undefined,
+			true,
+			JSON.stringify(status.json),
+		);
+		const statusBody = bag(bag(status.json).status);
+		check("…and says it is live", statusBody.live, true);
+		check("…with the child's own effort rungs", statusBody.effort_choices, [
+			"low",
+			"medium",
+			"high",
+		]);
+		check(
+			"…and a model block with the provider/model pair split out",
+			bag(statusBody.model).provider !== undefined &&
+				bag(statusBody.model).model_id !== undefined,
+			true,
+			JSON.stringify(statusBody.model),
 		);
 
 		const injected = await command({
@@ -1516,10 +1535,15 @@ async function main() {
 		});
 		check(
 			"the old id is an alias of the new child afterwards",
-			bag(afterResume.json).job_id,
+			bag(bag(afterResume.json).status).job_id,
 			newId,
 		);
-		check("…which is live", bag(afterResume.json).live, true);
+		check("…which is live", bag(bag(afterResume.json).status).live, true);
+		check(
+			"…under the model the resume named",
+			bag(bag(bag(afterResume.json).status).model).label,
+			"anthropic/claude-opus-5",
+		);
 
 		const setEffort = await command({
 			op: "child_set_model",
@@ -1544,13 +1568,23 @@ async function main() {
 
 		const pause = await command({ op: "child_pause", job_id: "job-run" });
 		check("child_pause on a live child is 200", pause.status, 200);
+		/* The runtime's pause receipt, forwarded: `outcome: "paused"` beside the
+		 * job id (fixture `command-child-pause`). A mock that answered the bare
+		 * `{ok, detail}` hid a client enum that refused the real word (B1). */
+		check("…with outcome paused", bag(pause.json).outcome, "paused");
+		check("…naming the job", bag(pause.json).job_id, "job-run");
 		const paused = await command({ op: "child_status", job_id: "job-run" });
 		check(
 			"…after which the child is paused, not live",
-			bag(paused.json).paused,
+			bag(bag(paused.json).status).paused,
 			true,
 		);
-		check("…and resumable", bag(paused.json).resumable, true);
+		check("…and resumable", bag(bag(paused.json).status).resumable, true);
+		check(
+			"…and its roster row reads parked, not paused (the row never carries `paused`)",
+			bag(bag(paused.json).status).status,
+			"parked",
+		);
 		const pauseAgain = await command({ op: "child_pause", job_id: "job-run" });
 		check("a second pause is 409 child_not_live", pauseAgain.status, 409);
 

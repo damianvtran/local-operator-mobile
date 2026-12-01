@@ -46,6 +46,7 @@ import type {
 	Capabilities,
 	CheckpointManifest,
 	ChildStatus,
+	ChildStatusAck,
 	CommandAck,
 	CommandsResponse,
 	CompletionAttention,
@@ -288,6 +289,12 @@ export const transcriptEntryDetailsSchema = z.looseObject({
 	job_id: z.string().optional(),
 	expects_reply: z.boolean().optional(),
 	steer: z.boolean().optional(),
+	/* Who wrote a hub receipt and from where (`docs/SUBAGENT_COMPOSER.md` §3.2):
+	 * `actor` defaults to `parent` on the wire and is `operator` for a
+	 * `child_input` the human sent; `surface` is `tui|desktop|mobile|remote`.
+	 * Open strings, read for the row's label (`hubLabel`), never for state. */
+	actor: z.string().optional(),
+	surface: z.string().optional(),
 	severity: z.enum(["info", "warning", "error"]).optional(),
 	notice_kind: z.enum(["wake", "cross_session_boundary"]).optional(),
 	user_run: z.boolean().optional(),
@@ -1822,7 +1829,15 @@ export const commandAckSchema = z.looseObject({
 	 * old id (`resumed_from`) only as a back-reference (§3.5). Absent from every
 	 * other op's ack. */
 	job_id: z.string().optional(),
-	outcome: z.enum(["injected", "queued", "resumed"]).optional(),
+	/* OPEN, not an enum (agent review round 1, B1). The word is the runtime's
+	 * `DeliveryOutcome` forwarded verbatim (`harness/comms.py`: `injected`,
+	 * `queued`, `resumed`, `paused`, `cancelled`, `switched`, `failed`), and the
+	 * closed list `injected|queued|resumed` rejected the REAL `child_pause` ack
+	 * (`outcome: "paused"`), so every Stop on a child painted an error although
+	 * the child had paused. The client branches on the two words it needs
+	 * (`resumed` re-keys, `failed` is a refusal) and lets the rest through: a
+	 * receipt with a word this build does not know is still a 200 receipt. */
+	outcome: z.string().optional(),
 	resumed_from: z.string().optional(),
 	/** `child_set_model`'s receipt: the label and rung now in force. */
 	model_label: z.string().optional(),
@@ -1856,7 +1871,24 @@ export const childStatusSchema = z.looseObject({
 	effort: z.string().optional(),
 	effort_choices: z.array(z.string()).optional(),
 	audio_capable: z.boolean().optional(),
-	session_id: z.string().optional(),
+	/** `null` on the real relay for a child whose session dir is not kept
+	 *  (`comms.py child_status`: `record.session_dir.name if … else None`). */
+	session_id: z.string().nullable().optional(),
+	/* The two fields the real answer carries beyond the contract's list: the
+	 * composer's `input_ready` fact (also on the roster row) and the child's
+	 * label. Optional, like everything but `job_id`. */
+	input_ready: z.boolean().optional(),
+	label: z.string().optional(),
+});
+
+/** The `child_status` ANSWER as the relay sends it (agent review round 1, M1):
+ *  `mobile/daemon.py` wraps the runtime's payload — `{ok: true, status: {…}}` —
+ *  rather than spreading it into the one-line ack shape, and the client read
+ *  the flat payload, so `effort_choices` never arrived from a real relay.
+ *  `endpoints.childStatus` parses THIS and hands its callers `.status`. */
+export const childStatusAckSchema = z.looseObject({
+	ok: z.literal(true),
+	status: childStatusSchema,
 });
 
 /** `GET /api/sessions/{id}/supplements/{digest}/document` — one stored turn
@@ -2606,8 +2638,10 @@ export const SCHEMAS = {
 	startTargets: startTargetsResponseSchema,
 	apiError: apiErrorSchema,
 	commandAck: commandAckSchema,
-	/** `child_status`'s on-demand payload (`docs/SUBAGENT_COMPOSER.md` §3.5). */
+	/** `child_status`'s on-demand payload (`docs/SUBAGENT_COMPOSER.md` §3.5),
+	 *  and the `{ok, status}` envelope the relay actually answers it in. */
 	childStatus: childStatusSchema,
+	childStatusAck: childStatusAckSchema,
 	/** `GET /api/sessions/{id}/supplements/{digest}/document` — a component's
 	 *  assembled document, `{html}`, fetched in-app by the frame host. */
 	supplementDocument: supplementDocumentSchema,
@@ -2803,6 +2837,7 @@ type WireMirror = {
 	/* The child page's on-demand status read, asserted so the model/effort sheets
 	 *  never offer a rung off a field the relay stopped sending. */
 	childStatus: ChildStatus;
+	childStatusAck: ChildStatusAck;
 	seen: SeenResponse;
 	asks: AsksResponse;
 	/* The inbox family (local-operator notifications contract §2.2/§5.2, relay
@@ -3003,6 +3038,7 @@ export type {
 	BridgeCardBodyItem,
 	Capabilities,
 	ChildStatus,
+	ChildStatusAck,
 	CommandAck,
 	CommandsResponse,
 	CompletionAttention,

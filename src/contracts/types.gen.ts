@@ -177,6 +177,11 @@ export interface TranscriptEntryDetails {
 	job_id?: string;
 	expects_reply?: boolean;
 	steer?: boolean;
+	/** `operator` on a `child_input`'s journal row, else `parent` (additive;
+	 *  `comms.py _journal_communication`, contract §3.2). */
+	actor?: string;
+	/** Where the operator wrote from: `tui` | `desktop` | `mobile` | `remote`. */
+	surface?: string;
 	severity?: "info" | "warning" | "error";
 	notice_kind?: "wake" | "cross_session_boundary";
 	/** The `send` tool's settled delivery state (see `SendDeliveryDetails`). */
@@ -1167,9 +1172,14 @@ export interface CommandAck {
 	 *  lists empty; absent from a relay that does not expand. */
 	skills?: SkillExpansionReceipt;
 	/* `child_input`'s receipt (`docs/SUBAGENT_COMPOSER.md` §3.3): the CANONICAL
-	 * job id after the call (a `resumed` outcome mints a new one) and the outcome. */
+	 * job id after the call (a `resumed` outcome mints a new one) and the outcome.
+	 * `outcome` is the runtime's `DeliveryOutcome` word forwarded verbatim
+	 * (`harness/comms.py:346`: `injected | queued | cancelled | paused | switched |
+	 * failed`, plus `resumed` from `_operator_resume`) — `child_pause` answers
+	 * `paused`, so the field is an open string, never the three-word list the
+	 * first reading declared (agent review round 1, B1). */
 	job_id?: string;
-	outcome?: "injected" | "queued" | "resumed";
+	outcome?: string;
 	resumed_from?: string;
 	/* `child_set_model`'s receipt. */
 	model_label?: string;
@@ -1195,7 +1205,18 @@ export interface ChildStatus {
 	effort?: string;
 	effort_choices?: string[];
 	audio_capable?: boolean;
-	session_id?: string;
+	/** `null` when the child keeps no session dir (`comms.py child_status`). */
+	session_id?: string | null;
+	input_ready?: boolean;
+	label?: string;
+}
+
+/** The `child_status` answer on the wire: `mobile/daemon.py` wraps the
+ *  runtime's payload under `status` (`{"ok": True, "status": reply.get("data")}`)
+ *  instead of spreading it into the ack (agent review round 1, M1). */
+export interface ChildStatusAck {
+	ok: true;
+	status: ChildStatus;
 }
 
 /** `GET /api/sessions/{id}/supplements/{digest}/document` — one stored turn

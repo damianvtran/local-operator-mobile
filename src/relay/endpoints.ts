@@ -1661,6 +1661,12 @@ export class RelayEndpoints {
 	 * opens and after a `child_set_model` ack — so the rungs are the child's
 	 * model's, never folded into every projection frame. Separate from `command`
 	 * because the answer's shape is `childStatus`, not `commandAck`.
+	 *
+	 * THE WIRE WRAPS IT (agent review round 1, M1): `mobile/daemon.py` answers
+	 * `{ok: true, status: {…}}` — the runtime's payload under `status`, not
+	 * spread into the ack — and reading the flat shape made every real answer a
+	 * parse failure, so the sheets never saw a rung. The envelope is parsed here
+	 * (`childStatusAck`) and callers keep receiving the payload.
 	 */
 	async childStatus(
 		sessionId: string,
@@ -1670,11 +1676,12 @@ export class RelayEndpoints {
 			op: "child_status",
 			job_id: jobId,
 		});
-		return this.http.json("childStatus", {
+		const answer = await this.http.json("childStatusAck", {
 			method: "POST",
 			path: `/api/sessions/${encodeURIComponent(sessionId)}/command`,
 			body,
 		});
+		return answer.status;
 	}
 
 	/** Pings a session's runtime. Answered `{"ok":true,"detail":"pong"}`. */

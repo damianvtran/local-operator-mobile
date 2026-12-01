@@ -43,14 +43,22 @@ export default function Subagent() {
 	/* THE CHILD THIS PAGE SHOWS. The route's id to begin with; a `resumed` ack
 	 *  re-keys it to the new canonical id (`docs/SUBAGENT_COMPOSER.md` §3.5) so
 	 *  the page, the draft slot and the SSE watch follow the live child without
-	 *  a navigation — the old id stays only in the route, as a back-reference. */
+	 *  a navigation. The ROUTE PARAM follows too (agent review round 1, m1 / design
+	 *  D6): `setParams` rewrites the current entry in place — no push, no new
+	 *  history row — so a reload, the web URL and a Back-then-forward land on the
+	 *  live child instead of the cancelled one the old param named. The local
+	 *  state is set as well so the remount does not wait a render on the param. */
 	const [childId, setChildId] = useState(routeChildId);
 	useEffect(() => {
 		setChildId(routeChildId);
 	}, [routeChildId]);
-	const onReKey = useCallback((next: string) => {
-		setChildId(next);
-	}, []);
+	const onReKey = useCallback(
+		(next: string) => {
+			setChildId(next);
+			router.setParams({ jobId: next });
+		},
+		[router],
+	);
 
 	const openAgent = useCallback(
 		(job: string) => {
@@ -104,6 +112,9 @@ export default function Subagent() {
 				jobId={childId}
 				runtime={runtime}
 				capabilities={capabilities}
+				/* The screen's chrome decision, handed down so the child's composer
+				 *  takes the compact form the session composer takes here (D2). */
+				compact={compact}
 				onOpenAgent={openAgent}
 				onReKey={onReKey}
 				onDetail={setDetail}

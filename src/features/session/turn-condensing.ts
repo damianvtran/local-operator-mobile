@@ -127,6 +127,7 @@ import {
 	hubLabel,
 	isBridgeReceipt,
 	isHubReceipt,
+	isOperatorReceipt,
 	peerLabel,
 	toolRowSummary,
 } from "@/features/session/projection";
@@ -1472,7 +1473,9 @@ function groupFactsOf(
 			if (hub) {
 				hubCount += 1;
 				if (entry.details.expects_reply === true) replyRequested += 1;
-				if (entry.details.steer === true) steered += 1;
+				// The operator's own rows are labelled, not counted as steers (M2).
+				if (entry.details.steer === true && !isOperatorReceipt(entry))
+					steered += 1;
 			}
 			const label = isBridgeReceipt(entry)
 				? bridgeReceiptLabel(entry)
@@ -1557,7 +1560,7 @@ function refreshedGroupFacts(
 		}
 		if (!isHubReceipt(entry)) continue;
 		if (entry.details.expects_reply === true) replyRequested += 1;
-		if (entry.details.steer === true) steered += 1;
+		if (entry.details.steer === true && !isOperatorReceipt(entry)) steered += 1;
 		const label = hubLabel(entry);
 		senders.set(label, (senders.get(label) ?? 0) + 1);
 	}

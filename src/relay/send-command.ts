@@ -109,7 +109,11 @@ export interface SendResult {
 	 *  page, draft and watch to it (§3.5). Absent on a parent send. */
 	child?: {
 		jobId: string;
-		outcome: "injected" | "queued" | "resumed" | null;
+		/** The runtime's `DeliveryOutcome` word, verbatim (`injected`, `queued`,
+		 *  `resumed`, `paused`, `cancelled`, `switched`, `failed`) — an open
+		 *  string, because the first closed list rejected a real receipt (agent
+		 *  review round 1, B1). `null` when the ack named none. */
+		outcome: string | null;
 		resumedFrom: string | null;
 	};
 }

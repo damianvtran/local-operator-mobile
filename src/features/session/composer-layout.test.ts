@@ -13,7 +13,6 @@ import {
 } from "./composer-layout";
 import {
 	composerPaintedHeight,
-	composerShellRadius,
 	morphHeight,
 	morphPillRadius,
 } from "./composer-presentation";
@@ -839,7 +838,9 @@ describe("the composer's failure notice is one borderless block (visual audit D6
 		);
 		/* The id is overridable (a subagent's page names its own Send), so the
 		 * anchor is the fallback spelling the session's composer still carries. */
-		const at = code.indexOf("testID={controlTestIDs?.send ?? CONTROL.composerSend}");
+		const at = code.indexOf(
+			"testID={controlTestIDs?.send ?? CONTROL.composerSend}",
+		);
 		expect(at).toBeGreaterThan(0);
 		const send = code.slice(code.lastIndexOf("<Pressable", at), at);
 		expect(send).toContain(

@@ -363,12 +363,12 @@ export function describeDeviceCoverage(coverage: {
  * The CI tier: the bounded sample the per-push capture job takes.
  *
  * WHY A THIRD TIER, AND WHY IT IS HERE RATHER THAN A `--devices` LIST IN YAML.
- * The `core` tier is 3780 cells: the whole declared cell list (105 cells) x 2 themes x
+ * The `core` tier is 3786 cells: the whole declared cell list (106 cells) x 2 themes x
  * (3 phones x 4 scales + 2 tablets x 3 scales) — 94 x 2 x 18, the tier's 5 profiles —
  * and the CI job's capture step is bound at 60 minutes. Measured on the runner, that is
  * 2.24 s/cell: 403 cells in 903 s (run 37098393675, a plan of 403 cells then), so a core
  * run needs ~126 minutes. The `core` job's own bound is 175 (see `.github/workflows/e2e.yml`,
- * `web-audit-core`), which is above the 11340 s deadline its plan derives for itself. The
+ * `web-audit-core`), which is above the 11358 s deadline its plan derives for itself. The
  * job's first real
  * run of this path
  * was therefore cut off by the harness's own 900 s deadline with 585 cells
@@ -398,11 +398,11 @@ export function describeDeviceCoverage(coverage: {
  *     `CI_SCALES` below for why the boundary earns the third slot and 150% does
  *     not. 150% stays in `core`, which sweeps every scale.
  *
- * That is 105 cells x 2 themes x (2 profiles x 3 scales) = 1260 cells, ~45 minutes at
+ * That is 106 cells x 2 themes x (2 profiles x 3 scales), less the split cell's 6 phone frames (`CELL_DEVICE_SCOPE`) = 1266 cells, ~45 minutes at
  * the measured rate: inside the step bound (raised with it, see `CI_SCALES`) with
  * the same headroom it always carried. `core` and `full` stay the
- * local and dispatched samples, so the full 3780-cell `core` matrix and the
- * 13860-cell `full` matrix remain runnable — nothing is only reachable through CI.
+ * local and dispatched samples, so the full 3786-cell `core` matrix and the
+ * 13890-cell `full` matrix remain runnable — nothing is only reachable through CI.
  */
 export const CI_DEVICES: string[] = ["iphone-se", "tablet-landscape"];
 
@@ -420,7 +420,7 @@ export const CI_DEVICES: string[] = ["iphone-se", "tablet-landscape"];
  * sweeps every scale, so nothing is lost by composing the two sets differently.
  *
  * WHAT IT COSTS, because it is NOT free and the two are one decision. Three scales on
- * both CI profiles is 1260 cells, +50 % over the two-scale 672, so the per-push capture
+ * both CI profiles is 1266 cells, +50 % over the two-scale 672, so the per-push capture
  * and audit bounds in `.github/workflows/e2e.yml` were raised with it — most recently to
  * capture 55 / audit 25 / job 85. That is this slice's ten cells (nine lifecycle surfaces
  * and the pane's long-press menu) on top of the base the branch was cut from, plus the
@@ -429,11 +429,11 @@ export const CI_DEVICES: string[] = ["iphone-se", "tablet-landscape"];
  * index's five states), the mesh slice's seven cells (the S15 remote rows, the
  * tap-reveal and the move sheet's five states), the checkpoint rail's four more,
  * and the supplement slice's five S5 cells (the Highlights block's states),
- * folded from main: the cell list is 105 and the sample is 1260, both re-derived from
+ * folded from main: the cell list is 106 and the sample is 1266, both re-derived from
  * this head's own `--plan` rather than scaled — and the quiet cause's sheet cell,
  * which no frame carried until review round 4's m3, is the one that moved them
- * (105 -> 106, 1260 -> 1260). Still inside the 65-minute capture bound
- * (1260 cells x 3 s = 63.0 min). A bound that fires every run stops being a signal, so
+ * (105 -> 106, 1260 -> 1260); the subagent composer's split cell (PR #417) moved them again (106 -> 106 with one cell swapped, 1272 -> 1266 once the split cell left the phone profile). Still inside the 65-minute capture bound
+ * (1266 cells x 3 s = 63.3 min). A bound that fires every run stops being a signal, so
  * this list and that bound have to move together: reverting the bounds without
  * reverting this list makes the job red, and reverting this list without the bounds
  * wastes the budget it was sized for. */
@@ -707,6 +707,51 @@ export const UNSCROLLED_CONTROLS: readonly string[] = [
 	 *  the empty message — both visible without scrolling in those capture cells. */
 	CONTROL.sessionTagsRetry,
 ];
+
+/**
+ * The two-pane split's room, MIRRORED from `src/ui/size-class.ts`
+ * (`SPLIT_MIN_WIDTH`, `SPLIT_MIN_HEIGHT`; `layoutFor().split`). Mirrored rather
+ * than imported because the harness runs under Node's type stripping, which
+ * cannot resolve the app's `@/` aliases that module imports through; the
+ * agreement is pinned by `src/ui/split-cell-device-scope.test.ts`, which imports the app's
+ * rule and checks every declared profile against this one.
+ */
+export const SPLIT_MIN_WIDTH = 900;
+export const SPLIT_MIN_HEIGHT = 700;
+
+/** Whether a device profile has the room for the session's two-pane split. */
+export const deviceHasSplit = (device: {
+	width: number;
+	height: number;
+}): boolean =>
+	device.width >= SPLIT_MIN_WIDTH && device.height >= SPLIT_MIN_HEIGHT;
+
+/**
+ * Cells whose STATE EXISTS ONLY ON SOME DEVICES, with the predicate and the
+ * reason, so the plan leaves them off the others by declaration rather than
+ * capturing a frame that cannot show the state (PR #417 design round 1, harness
+ * lead). `S5/subagent-split` is the session's two-pane form: the app keeps the
+ * phone's push below `SPLIT_MIN_WIDTH`/`SPLIT_MIN_HEIGHT`, so the marker never
+ * renders there and the cell was NOT MEASURABLE on every phone profile — a
+ * `CaptureFailure` on the `--tier ci --devices iphone-se` leg of `e2e.yml` for a
+ * state the phone is right not to have.
+ *
+ * This is NOT a declared skip (`PENDING_CELLS`): a skip says the app does not
+ * render a state YET and is honoured only while the app declares no marker; this
+ * says the state is not the device's, now or later. The plan records every
+ * cell/device pair it leaves out under `outOfScopeCells` in the manifest and
+ * prints them, so the omission is named, never silent, and never counted as a
+ * frame the run owed.
+ */
+export const CELL_DEVICE_SCOPE: Record<
+	string,
+	{ applies: (device: DeviceProfile) => boolean; reason: string }
+> = {
+	"S5/subagent-split": {
+		applies: deviceHasSplit,
+		reason: `the two-pane split needs ${SPLIT_MIN_WIDTH}x${SPLIT_MIN_HEIGHT} pt (\`layoutFor().split\`); narrower or shorter profiles keep the phone's push, so the split marker is not a state they have`,
+	},
+};
 
 /**
  * The cells reach a state by PRESSING controls, declared per cell here and

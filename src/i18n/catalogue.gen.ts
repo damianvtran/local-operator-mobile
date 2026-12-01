@@ -1059,6 +1059,13 @@ export type CatalogueKey =
 	| "mobile.session.history.loading"
 	| "mobile.session.history.refresh_failed"
 	| "mobile.session.history.stalled"
+	| "mobile.session.hub_label.operator"
+	| "mobile.session.hub_label.operator_plain"
+	| "mobile.session.hub_label.surface_desktop"
+	| "mobile.session.hub_label.surface_mobile"
+	| "mobile.session.hub_label.surface_remote"
+	| "mobile.session.hub_label.surface_tui"
+	| "mobile.session.hub_label.you"
 	| "mobile.session.inline_chart.also_label"
 	| "mobile.session.inline_chart.more"
 	| "mobile.session.inline_chart.no_data"
@@ -1120,6 +1127,7 @@ export type CatalogueKey =
 	| "mobile.session.subagent.status"
 	| "mobile.session.subagent.unavailable_headline"
 	| "mobile.session.subagent.unavailable_next"
+	| "mobile.session.subagent_composer.effort_locked_resume"
 	| "mobile.session.subagent_composer.placeholder_live"
 	| "mobile.session.subagent_composer.placeholder_pending"
 	| "mobile.session.subagent_composer.placeholder_resume"
@@ -2473,6 +2481,12 @@ export type NoParamKey =
 	| "mobile.session.history.loading"
 	| "mobile.session.history.refresh_failed"
 	| "mobile.session.history.stalled"
+	| "mobile.session.hub_label.operator_plain"
+	| "mobile.session.hub_label.surface_desktop"
+	| "mobile.session.hub_label.surface_mobile"
+	| "mobile.session.hub_label.surface_remote"
+	| "mobile.session.hub_label.surface_tui"
+	| "mobile.session.hub_label.you"
 	| "mobile.session.inline_chart.also_label"
 	| "mobile.session.inline_chart.no_data"
 	| "mobile.session.inline_chart.total"
@@ -2524,6 +2538,7 @@ export type NoParamKey =
 	| "mobile.session.subagent.screen_title"
 	| "mobile.session.subagent.unavailable_headline"
 	| "mobile.session.subagent.unavailable_next"
+	| "mobile.session.subagent_composer.effort_locked_resume"
 	| "mobile.session.subagent_composer.placeholder_live"
 	| "mobile.session.subagent_composer.placeholder_pending"
 	| "mobile.session.subagent_composer.placeholder_resume"
@@ -3972,6 +3987,13 @@ export type MessageParams = {
 	"mobile.session.history.loading": NoParams;
 	"mobile.session.history.refresh_failed": NoParams;
 	"mobile.session.history.stalled": NoParams;
+	"mobile.session.hub_label.operator": { surface: string | number };
+	"mobile.session.hub_label.operator_plain": NoParams;
+	"mobile.session.hub_label.surface_desktop": NoParams;
+	"mobile.session.hub_label.surface_mobile": NoParams;
+	"mobile.session.hub_label.surface_remote": NoParams;
+	"mobile.session.hub_label.surface_tui": NoParams;
+	"mobile.session.hub_label.you": NoParams;
 	"mobile.session.inline_chart.also_label": NoParams;
 	"mobile.session.inline_chart.more": { count: string | number };
 	"mobile.session.inline_chart.no_data": NoParams;
@@ -4033,6 +4055,7 @@ export type MessageParams = {
 	"mobile.session.subagent.status": { status: string };
 	"mobile.session.subagent.unavailable_headline": NoParams;
 	"mobile.session.subagent.unavailable_next": NoParams;
+	"mobile.session.subagent_composer.effort_locked_resume": NoParams;
 	"mobile.session.subagent_composer.placeholder_live": NoParams;
 	"mobile.session.subagent_composer.placeholder_pending": NoParams;
 	"mobile.session.subagent_composer.placeholder_resume": NoParams;
@@ -5599,6 +5622,13 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.history.loading": "Loading earlier messages…",
 	"mobile.session.history.refresh_failed": "The latest messages could not be loaded.",
 	"mobile.session.history.stalled": "Earlier messages stopped loading. Try again, or reopen this conversation.",
+	"mobile.session.hub_label.operator": "Operator ({surface})",
+	"mobile.session.hub_label.operator_plain": "Operator",
+	"mobile.session.hub_label.surface_desktop": "desktop",
+	"mobile.session.hub_label.surface_mobile": "phone",
+	"mobile.session.hub_label.surface_remote": "remote",
+	"mobile.session.hub_label.surface_tui": "terminal",
+	"mobile.session.hub_label.you": "You",
 	"mobile.session.inline_chart.also_label": "Also:",
 	"mobile.session.inline_chart.more": "+{count} more",
 	"mobile.session.inline_chart.no_data": "No data",
@@ -5660,6 +5690,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.subagent.status": "{status, select, queued {queued} running {running} completed {completed} failed {failed} parked {parked} cancelled {cancelled} loading {loading} unavailable {unavailable} other {unknown}}",
 	"mobile.session.subagent.unavailable_headline": "This subagent is no longer available.",
 	"mobile.session.subagent.unavailable_next": "Its transcript was not kept, or the computer is not answering.",
+	"mobile.session.subagent_composer.effort_locked_resume": "Effort can be changed once this subagent is running again",
 	"mobile.session.subagent_composer.placeholder_live": "Message this subagent",
 	"mobile.session.subagent_composer.placeholder_pending": "Queued until this subagent starts",
 	"mobile.session.subagent_composer.placeholder_resume": "Sending will resume this subagent",
@@ -7211,6 +7242,13 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.history.loading": { role: "status", note: "Busy state while reading one earlier transcript page." },
 	"mobile.session.history.refresh_failed": { role: "status", note: "Reading the newest transcript page failed (returning to the app, Check again, or reloading history). Shown at the newest edge with a Try again button; do not repeat that label. Must not say EARLIER messages failed." },
 	"mobile.session.history.stalled": { role: "status", note: "The server returned a cursor that did not advance; automatic reads stop. Name the button's own action (Try again) or reopening; plain wording, no engineering terms." },
+	"mobile.session.hub_label.operator": { role: "meta", note: "Sender label on a subagent's transcript row the operator sent from another surface. {surface} is one of the mobile.session.hub_label.surface_* words (terminal, desktop, remote). Keep the placeholder. No final full stop." },
+	"mobile.session.hub_label.operator_plain": { role: "meta", note: "Sender label on a subagent's transcript row the operator sent from a surface this build has no word for (a newer core). One word, no final full stop." },
+	"mobile.session.hub_label.surface_desktop": { role: "meta", note: "The surface word inserted into mobile.session.hub_label.operator when the operator wrote from the desktop app. Lowercase if the language distinguishes; it sits inside parentheses." },
+	"mobile.session.hub_label.surface_mobile": { role: "meta", note: "The surface word for a phone, kept for completeness: a row from a phone is labelled mobile.session.hub_label.you instead, so this is only shown if that rule changes. Lowercase if the language distinguishes." },
+	"mobile.session.hub_label.surface_remote": { role: "meta", note: "The surface word inserted into mobile.session.hub_label.operator when the operator wrote from a remote (mesh) session. Lowercase if the language distinguishes; it sits inside parentheses." },
+	"mobile.session.hub_label.surface_tui": { role: "meta", note: "The surface word inserted into mobile.session.hub_label.operator when the operator wrote from the terminal UI (TUI). Lowercase if the language distinguishes; it sits inside parentheses." },
+	"mobile.session.hub_label.you": { role: "meta", note: "Sender label on a subagent's transcript row that the operator (the human) sent to the subagent from THIS kind of device — a phone. The row's own words follow; this is who said them. One word, no final full stop." },
 	"mobile.session.inline_chart.also_label": { role: "meta", note: "Lead-in label of the one line under a wide donut chart that lists the slices too small to label on the chart; each \"label percentage\" item follows it as its own tappable text. Keep the colon (or this language's equivalent); no final full stop." },
 	"mobile.session.inline_chart.more": { role: "meta", note: "Last line of the tooltip of the grouped \"Other\" pie slice when it groups more items than it lists. {count} is the number not listed (always at least 1). No final full stop." },
 	"mobile.session.inline_chart.no_data": { role: "meta", note: "Value shown in a heatmap tooltip and read by screen readers for a cell that has no value (drawn hatched). Short phrase, no final full stop." },
@@ -7272,6 +7310,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.subagent.status": { role: "status", note: "The status badge beside a subagent's name on its own screen. {status} selects the arm and is never shown itself. queued: waiting to start; running: working now; completed: finished successfully; failed: finished with an error; parked: paused, can resume later; cancelled: stopped by someone before it finished; loading: this phone is still fetching the subagent's details; unavailable: the fetch finished and the computer has no record of this subagent (the screen's body says so too); other: a state this app does not know yet. Each arm is one short lower-case word (no full stop) that fits a small pill beside a title on a 320 pt phone." },
 	"mobile.session.subagent.unavailable_headline": { role: "status", note: "Empty-state headline on the subagent screen when the computer has no record of it. Sentence with a final full stop." },
 	"mobile.session.subagent.unavailable_next": { role: "help", note: "Empty-state follow-up giving the two possible reasons the subagent cannot be shown. One sentence." },
+	"mobile.session.subagent_composer.effort_locked_resume": { role: "status", note: "Reason shown in the subagent's run-settings sheet where the effort rows would be, while the subagent is stopped (settled or paused): effort has no wire path until the subagent runs again, so the rows are a read-only value with this sentence. One sentence, no final full stop (sibling of mobile.session.chip.effort_resume_hint)." },
 	"mobile.session.subagent_composer.placeholder_live": { role: "help", note: "Placeholder in the message field under a RUNNING subagent's transcript. Sentence case, no final full stop (it is a placeholder). 'Subagent' is the product's word for a child agent the conversation launched." },
 	"mobile.session.subagent_composer.placeholder_pending": { role: "help", note: "Placeholder when the subagent is queued and has not started: a message sent now waits until it runs. No final full stop." },
 	"mobile.session.subagent_composer.placeholder_resume": { role: "help", note: "Placeholder when the subagent has finished or is paused: pressing Send restarts (resumes) it with the message as its next instruction. No final full stop." },
@@ -8837,6 +8876,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.history.loading": "Cargando mensajes anteriores…",
 		"mobile.session.history.refresh_failed": "No se pudieron cargar los mensajes más recientes.",
 		"mobile.session.history.stalled": "Los mensajes anteriores dejaron de cargarse. Reintenta o abre de nuevo esta conversación.",
+		"mobile.session.hub_label.operator": "Operador ({surface})",
+		"mobile.session.hub_label.operator_plain": "Operador",
+		"mobile.session.hub_label.surface_desktop": "escritorio",
+		"mobile.session.hub_label.surface_mobile": "teléfono",
+		"mobile.session.hub_label.surface_remote": "remoto",
+		"mobile.session.hub_label.surface_tui": "terminal",
+		"mobile.session.hub_label.you": "Tú",
 		"mobile.session.inline_chart.also_label": "También:",
 		"mobile.session.inline_chart.more": "+{count} más",
 		"mobile.session.inline_chart.no_data": "Sin datos",
@@ -8898,6 +8944,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent.status": "{status, select, queued {en cola} running {en curso} completed {completado} failed {fallido} parked {en pausa} cancelled {cancelado} loading {cargando} unavailable {no disponible} other {desconocido}}",
 		"mobile.session.subagent.unavailable_headline": "Este subagente ya no está disponible.",
 		"mobile.session.subagent.unavailable_next": "Su transcripción no se conservó o la máquina no responde.",
+		"mobile.session.subagent_composer.effort_locked_resume": "El esfuerzo se podrá cambiar cuando este subagente vuelva a estar en ejecución",
 		"mobile.session.subagent_composer.placeholder_live": "Escribe a este subagente",
 		"mobile.session.subagent_composer.placeholder_pending": "En cola hasta que este subagente empiece",
 		"mobile.session.subagent_composer.placeholder_resume": "Enviar reanudará este subagente",
@@ -10447,6 +10494,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.history.loading": "Chargement des messages précédents…",
 		"mobile.session.history.refresh_failed": "Les derniers messages n’ont pas pu être chargés.",
 		"mobile.session.history.stalled": "Le chargement des messages précédents s’est arrêté. Réessayez ou rouvrez cette conversation.",
+		"mobile.session.hub_label.operator": "Opérateur ({surface})",
+		"mobile.session.hub_label.operator_plain": "Opérateur",
+		"mobile.session.hub_label.surface_desktop": "bureau",
+		"mobile.session.hub_label.surface_mobile": "téléphone",
+		"mobile.session.hub_label.surface_remote": "à distance",
+		"mobile.session.hub_label.surface_tui": "terminal",
+		"mobile.session.hub_label.you": "Vous",
 		"mobile.session.inline_chart.also_label": "Aussi :",
 		"mobile.session.inline_chart.more": "+{count} de plus",
 		"mobile.session.inline_chart.no_data": "Aucune donnée",
@@ -10508,6 +10562,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent.status": "{status, select, queued {en attente} running {en cours} completed {terminé} failed {en échec} parked {en pause} cancelled {annulé} loading {chargement} unavailable {indisponible} other {inconnu}}",
 		"mobile.session.subagent.unavailable_headline": "Ce sous-agent n’est plus disponible.",
 		"mobile.session.subagent.unavailable_next": "Sa transcription n’a pas été conservée, ou l’ordinateur ne répond pas.",
+		"mobile.session.subagent_composer.effort_locked_resume": "L’effort pourra être modifié une fois ce sous-agent relancé",
 		"mobile.session.subagent_composer.placeholder_live": "Écrire à ce sous-agent",
 		"mobile.session.subagent_composer.placeholder_pending": "En attente jusqu’au démarrage de ce sous-agent",
 		"mobile.session.subagent_composer.placeholder_resume": "Envoyer relancera ce sous-agent",
@@ -12057,6 +12112,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.history.loading": "पहले के संदेश लोड हो रहे हैं…",
 		"mobile.session.history.refresh_failed": "सबसे नए संदेश लोड नहीं हो सके।",
 		"mobile.session.history.stalled": "पहले के संदेश लोड होना रुक गया। फिर से कोशिश करें, या यह बातचीत दोबारा खोलें।",
+		"mobile.session.hub_label.operator": "ऑपरेटर ({surface})",
+		"mobile.session.hub_label.operator_plain": "ऑपरेटर",
+		"mobile.session.hub_label.surface_desktop": "डेस्कटॉप",
+		"mobile.session.hub_label.surface_mobile": "फ़ोन",
+		"mobile.session.hub_label.surface_remote": "रिमोट",
+		"mobile.session.hub_label.surface_tui": "टर्मिनल",
+		"mobile.session.hub_label.you": "आप",
 		"mobile.session.inline_chart.also_label": "साथ ही:",
 		"mobile.session.inline_chart.more": "+{count} और",
 		"mobile.session.inline_chart.no_data": "कोई डेटा नहीं",
@@ -12118,6 +12180,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent.status": "{status, select, queued {कतार में} running {चल रहा} completed {पूरा} failed {विफल} parked {रुका हुआ} cancelled {रद्द} loading {लोड हो रहा} unavailable {उपलब्ध नहीं} other {अज्ञात}}",
 		"mobile.session.subagent.unavailable_headline": "यह उप-एजेंट अब उपलब्ध नहीं है।",
 		"mobile.session.subagent.unavailable_next": "इसका ट्रांसक्रिप्ट सहेजा नहीं गया था, या कंप्यूटर जवाब नहीं दे रहा है।",
+		"mobile.session.subagent_composer.effort_locked_resume": "यह सबएजेंट फिर से चलने पर प्रयास बदला जा सकेगा",
 		"mobile.session.subagent_composer.placeholder_live": "इस सबएजेंट को संदेश भेजें",
 		"mobile.session.subagent_composer.placeholder_pending": "इस सबएजेंट के शुरू होने तक कतार में",
 		"mobile.session.subagent_composer.placeholder_resume": "भेजने से यह सबएजेंट फिर से शुरू होगा",
@@ -13667,6 +13730,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.history.loading": "Загрузка предыдущих сообщений…",
 		"mobile.session.history.refresh_failed": "Не удалось загрузить последние сообщения.",
 		"mobile.session.history.stalled": "Загрузка предыдущих сообщений остановилась. Повторите или откройте беседу заново.",
+		"mobile.session.hub_label.operator": "Оператор ({surface})",
+		"mobile.session.hub_label.operator_plain": "Оператор",
+		"mobile.session.hub_label.surface_desktop": "компьютер",
+		"mobile.session.hub_label.surface_mobile": "телефон",
+		"mobile.session.hub_label.surface_remote": "удалённо",
+		"mobile.session.hub_label.surface_tui": "терминал",
+		"mobile.session.hub_label.you": "Вы",
 		"mobile.session.inline_chart.also_label": "Также:",
 		"mobile.session.inline_chart.more": "ещё {count}",
 		"mobile.session.inline_chart.no_data": "Нет данных",
@@ -13728,6 +13798,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent.status": "{status, select, queued {в очереди} running {выполняется} completed {завершён} failed {ошибка} parked {приостановлен} cancelled {отменён} loading {загрузка} unavailable {недоступен} other {неизвестно}}",
 		"mobile.session.subagent.unavailable_headline": "Этот субагент больше недоступен.",
 		"mobile.session.subagent.unavailable_next": "Его транскрипт не сохранён или компьютер не отвечает.",
+		"mobile.session.subagent_composer.effort_locked_resume": "Уровень усилий можно будет изменить, когда этот субагент снова запустится",
 		"mobile.session.subagent_composer.placeholder_live": "Написать этому субагенту",
 		"mobile.session.subagent_composer.placeholder_pending": "В очереди, пока этот субагент не запустится",
 		"mobile.session.subagent_composer.placeholder_resume": "Отправка возобновит этого субагента",
@@ -15277,6 +15348,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.history.loading": "پہلے کے پیغامات لوڈ ہو رہے ہیں…",
 		"mobile.session.history.refresh_failed": "تازہ ترین پیغامات لوڈ نہیں ہو سکے۔",
 		"mobile.session.history.stalled": "تاریخچے کے پہلے کے پیغامات لوڈ ہونا رک گئے۔ دوبارہ کوشش کریں، یا یہ گفتگو دوبارہ کھولیں۔",
+		"mobile.session.hub_label.operator": "آپریٹر ({surface})",
+		"mobile.session.hub_label.operator_plain": "آپریٹر",
+		"mobile.session.hub_label.surface_desktop": "ڈیسک ٹاپ",
+		"mobile.session.hub_label.surface_mobile": "فون",
+		"mobile.session.hub_label.surface_remote": "ریموٹ",
+		"mobile.session.hub_label.surface_tui": "ٹرمینل",
+		"mobile.session.hub_label.you": "آپ",
 		"mobile.session.inline_chart.also_label": "نیز:",
 		"mobile.session.inline_chart.more": "+{count} مزید",
 		"mobile.session.inline_chart.no_data": "کوئی ڈیٹا نہیں",
@@ -15338,6 +15416,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent.status": "{status, select, queued {قطار میں} running {جاری} completed {مکمل} failed {ناکام} parked {موقوف} cancelled {منسوخ} loading {لوڈ ہو رہا} unavailable {دستیاب نہیں} other {نامعلوم}}",
 		"mobile.session.subagent.unavailable_headline": "یہ ذیلی ایجنٹ اب دستیاب نہیں ہے۔",
 		"mobile.session.subagent.unavailable_next": "اس کا ٹرانسکرپٹ محفوظ نہیں رکھا گیا، یا کمپیوٹر جواب نہیں دے رہا۔",
+		"mobile.session.subagent_composer.effort_locked_resume": "یہ سب ایجنٹ دوبارہ چلنے پر کوشش کی سطح بدلی جا سکے گی",
 		"mobile.session.subagent_composer.placeholder_live": "اس سب ایجنٹ کو پیغام بھیجیں",
 		"mobile.session.subagent_composer.placeholder_pending": "اس سب ایجنٹ کے شروع ہونے تک قطار میں",
 		"mobile.session.subagent_composer.placeholder_resume": "بھیجنے سے یہ سب ایجنٹ دوبارہ شروع ہو جائے گا",
@@ -16887,6 +16966,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.history.loading": "Đang tải tin nhắn trước đó…",
 		"mobile.session.history.refresh_failed": "Không tải được các tin nhắn mới nhất.",
 		"mobile.session.history.stalled": "Tin nhắn trước đó đã ngừng tải. Hãy thử lại hoặc mở lại cuộc trò chuyện này.",
+		"mobile.session.hub_label.operator": "Người điều hành ({surface})",
+		"mobile.session.hub_label.operator_plain": "Người điều hành",
+		"mobile.session.hub_label.surface_desktop": "máy tính",
+		"mobile.session.hub_label.surface_mobile": "điện thoại",
+		"mobile.session.hub_label.surface_remote": "từ xa",
+		"mobile.session.hub_label.surface_tui": "terminal",
+		"mobile.session.hub_label.you": "Bạn",
 		"mobile.session.inline_chart.also_label": "Ngoài ra:",
 		"mobile.session.inline_chart.more": "+{count} mục khác",
 		"mobile.session.inline_chart.no_data": "Không có dữ liệu",
@@ -16948,6 +17034,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent.status": "{status, select, queued {đang chờ} running {đang chạy} completed {đã xong} failed {thất bại} parked {tạm dừng} cancelled {đã hủy} loading {đang tải} unavailable {không khả dụng} other {không rõ}}",
 		"mobile.session.subagent.unavailable_headline": "Tác nhân con này không còn khả dụng.",
 		"mobile.session.subagent.unavailable_next": "Bản ghi không được lưu giữ hoặc máy tính không phản hồi.",
+		"mobile.session.subagent_composer.effort_locked_resume": "Có thể thay đổi mức nỗ lực khi tác tử con này chạy lại",
 		"mobile.session.subagent_composer.placeholder_live": "Nhắn cho tác tử con này",
 		"mobile.session.subagent_composer.placeholder_pending": "Chờ đến khi tác tử con này bắt đầu",
 		"mobile.session.subagent_composer.placeholder_resume": "Gửi sẽ khởi động lại tác tử con này",
@@ -18497,6 +18584,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.history.loading": "正在加载更早的消息…",
 		"mobile.session.history.refresh_failed": "无法加载最新的消息。",
 		"mobile.session.history.stalled": "无法继续加载更早的消息。请重试或重新打开此对话。",
+		"mobile.session.hub_label.operator": "操作者（{surface}）",
+		"mobile.session.hub_label.operator_plain": "操作者",
+		"mobile.session.hub_label.surface_desktop": "桌面",
+		"mobile.session.hub_label.surface_mobile": "手机",
+		"mobile.session.hub_label.surface_remote": "远程",
+		"mobile.session.hub_label.surface_tui": "终端",
+		"mobile.session.hub_label.you": "你",
 		"mobile.session.inline_chart.also_label": "另外：",
 		"mobile.session.inline_chart.more": "另有 {count} 项",
 		"mobile.session.inline_chart.no_data": "无数据",
@@ -18558,6 +18652,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent.status": "{status, select, queued {排队中} running {运行中} completed {已完成} failed {失败} parked {已暂停} cancelled {已取消} loading {加载中} unavailable {不可用} other {未知}}",
 		"mobile.session.subagent.unavailable_headline": "此子智能体已不可用。",
 		"mobile.session.subagent.unavailable_next": "其会话记录未保留，或电脑没有响应。",
+		"mobile.session.subagent_composer.effort_locked_resume": "此子代理再次运行后即可更改推理强度",
 		"mobile.session.subagent_composer.placeholder_live": "给这个子代理发消息",
 		"mobile.session.subagent_composer.placeholder_pending": "排队等待此子代理开始",
 		"mobile.session.subagent_composer.placeholder_resume": "发送将恢复此子代理",

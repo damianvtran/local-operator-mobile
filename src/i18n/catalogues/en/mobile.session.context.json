@@ -283,6 +283,38 @@
 		"role": "button",
 		"note": "Accessibility label of the Stop control on a subagent's composer. Stopping a subagent PAUSES it (it can be resumed by sending a message), so the verb is pause, not stop or cancel."
 	},
+	"mobile.session.subagent_composer.effort_locked_resume": {
+		"role": "status",
+		"note": "Reason shown in the subagent's run-settings sheet where the effort rows would be, while the subagent is stopped (settled or paused): effort has no wire path until the subagent runs again, so the rows are a read-only value with this sentence. One sentence, no final full stop (sibling of mobile.session.chip.effort_resume_hint)."
+	},
+	"mobile.session.hub_label.you": {
+		"role": "meta",
+		"note": "Sender label on a subagent's transcript row that the operator (the human) sent to the subagent from THIS kind of device — a phone. The row's own words follow; this is who said them. One word, no final full stop."
+	},
+	"mobile.session.hub_label.operator": {
+		"role": "meta",
+		"note": "Sender label on a subagent's transcript row the operator sent from another surface. {surface} is one of the mobile.session.hub_label.surface_* words (terminal, desktop, remote). Keep the placeholder. No final full stop."
+	},
+	"mobile.session.hub_label.operator_plain": {
+		"role": "meta",
+		"note": "Sender label on a subagent's transcript row the operator sent from a surface this build has no word for (a newer core). One word, no final full stop."
+	},
+	"mobile.session.hub_label.surface_tui": {
+		"role": "meta",
+		"note": "The surface word inserted into mobile.session.hub_label.operator when the operator wrote from the terminal UI (TUI). Lowercase if the language distinguishes; it sits inside parentheses."
+	},
+	"mobile.session.hub_label.surface_desktop": {
+		"role": "meta",
+		"note": "The surface word inserted into mobile.session.hub_label.operator when the operator wrote from the desktop app. Lowercase if the language distinguishes; it sits inside parentheses."
+	},
+	"mobile.session.hub_label.surface_mobile": {
+		"role": "meta",
+		"note": "The surface word for a phone, kept for completeness: a row from a phone is labelled mobile.session.hub_label.you instead, so this is only shown if that rule changes. Lowercase if the language distinguishes."
+	},
+	"mobile.session.hub_label.surface_remote": {
+		"role": "meta",
+		"note": "The surface word inserted into mobile.session.hub_label.operator when the operator wrote from a remote (mesh) session. Lowercase if the language distinguishes; it sits inside parentheses."
+	},
 	"mobile.session.composer.stop_turn_label": {
 		"role": "button",
 		"note": "Accessibility label of the session composer's Stop control: it interrupts the assistant's running turn. 'Turn' is one assistant reply in progress."

@@ -298,7 +298,10 @@ export interface SubagentRow {
    * dataclass and ABSENT from a relay that predates subagent messaging:
    * `transcript_seq` is the child's journal cursor (the page refetches when it
    * moves instead of polling), `input_ready` is "live and accepting input
-   * without a resume", `paused` is a Stop's outcome (resumable). */
+   * without a resume". `paused` is declared additive but the relay measured
+   * so far never sets it on the ROW: a child a Stop paused reads
+   * `status: "parked", input_ready: false` there, and `child_status` is where
+   * `paused: true` is answered (agent review round 1, m5). */
   transcript_seq?: number;
   streaming?: boolean;
   queued_steers?: number;

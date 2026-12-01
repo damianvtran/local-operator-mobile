@@ -115,7 +115,10 @@ import { sessionSupplementsAvailable } from "@/features/session/remote-supplemen
 import { sessionChipLabels } from "@/features/session/session-chips";
 import { useSkills } from "@/features/session/skills/use-skills";
 import { sessionFactsFrom } from "@/features/session/state-marker";
-import { splitChildFromHook } from "@/features/session/subagent-split-hook";
+import {
+	openAgentTarget,
+	splitChildFromHook,
+} from "@/features/session/subagent-split-hook";
 import { createScrollPresence } from "@/features/session/transcript-presence";
 import { useAsksSheet } from "@/features/session/use-asks-sheet";
 import { useCheckpoints } from "@/features/session/use-checkpoints";
@@ -893,11 +896,9 @@ function Session() {
 	const splitOpen = layout.split && splitChild !== null;
 	const openAgent = useCallback(
 		(jobId: string) => {
-			if (layout.split) {
-				setSplitChild(jobId);
-				return;
-			}
-			router.push(`/session/${sessionId}/agent/${jobId}`);
+			const target = openAgentTarget(layout.split, sessionId, jobId);
+			if (target.kind === "split") setSplitChild(target.jobId);
+			else router.push(target.href);
 		},
 		[router, sessionId, layout.split],
 	);
@@ -2237,6 +2238,7 @@ function Session() {
 									jobId={splitChild}
 									runtime={runtime}
 									capabilities={capabilities}
+									compact={compact}
 									onOpenAgent={openAgent}
 									onReKey={reKeySplitChild}
 								/>

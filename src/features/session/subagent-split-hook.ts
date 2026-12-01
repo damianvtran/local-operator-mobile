@@ -23,3 +23,25 @@ export function splitChildFromValue(value: string | null): string | null {
 	const trimmed = value.trim();
 	return trimmed === "" ? null : trimmed;
 }
+
+/**
+ * Where a tap on a subagent row goes (`docs/SUBAGENT_COMPOSER.md` §6): beside
+ * the conversation when the layout has room for two panes, else the phone's
+ * pushed route. The decision is `layout.split` ALONE — never the width or the
+ * device kind re-derived here — so the roster, the transcript's hub chip and
+ * the child page's own nested rows all fork the same way. Pure, so the fork has
+ * a unit test (PR #417 agent review round 1, m3) rather than only the frames.
+ */
+export type OpenAgentTarget =
+	| { kind: "split"; jobId: string }
+	| { kind: "push"; href: string };
+
+export function openAgentTarget(
+	split: boolean,
+	sessionId: string,
+	jobId: string,
+): OpenAgentTarget {
+	return split
+		? { kind: "split", jobId }
+		: { kind: "push", href: `/session/${sessionId}/agent/${jobId}` };
+}

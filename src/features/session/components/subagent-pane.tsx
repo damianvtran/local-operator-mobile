@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	type LayoutChangeEvent,
 	Text,
@@ -16,6 +16,7 @@ import { TodosPanel } from "@/features/session/components/todos-panel";
 import { TranscriptList } from "@/features/session/components/transcript-list";
 import { UserMessageClamp } from "@/features/session/components/user-message-clamp";
 import { sessionRunSettings } from "@/features/session/composer-controls";
+import { useKeyboardFrame } from "@/features/session/keyboard-frame";
 import { outbox } from "@/features/session/outbox";
 import { usePendingEchoes } from "@/features/session/pending-echo";
 import { projectTodos } from "@/features/session/projection";
@@ -25,7 +26,10 @@ import {
 	childResumeHint,
 	subagentMessagingEnabled,
 } from "@/features/session/subagent-composer";
-import { subagentPromptLayout } from "@/features/session/subagent-prompt";
+import {
+	subagentPromptLayout,
+	subagentRegionFloor,
+} from "@/features/session/subagent-prompt";
 import { subagentBadge } from "@/features/session/subagent-status";
 import { useComposer } from "@/features/session/use-composer";
 import type { SessionRuntime } from "@/features/session/use-session";
@@ -41,6 +45,12 @@ import { CONTROL, EMPTY, SURFACE } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
 import { Badge, Button, EmptyState, Skeleton } from "@/ui/components";
 import { TOUCH_FLOOR } from "@/ui/layout";
+import {
+	COMPACT_COMPOSER_SHARE,
+	type ComposerBox,
+	heldComposerLimit,
+	sameComposerBox,
+} from "@/ui/size-class";
 import { useTextScale } from "@/ui/text-scale-provider";
 
 /**
@@ -90,6 +100,7 @@ export const SubagentPane = ({
 	jobId,
 	runtime,
 	capabilities,
+	compact = false,
 	onOpenAgent,
 	onReKey,
 	onDetail,
@@ -99,6 +110,10 @@ export const SubagentPane = ({
 	/** The PARENT's runtime: the SSE frame this pane piggybacks on. */
 	runtime: SessionRuntime;
 	capabilities: Capabilities | null | undefined;
+	/** Short landscape (`useCompactChrome`), decided by the HOST screen as the
+	 *  session screen decides it for its own composer, so the child's composer
+	 *  takes the same compact form in the same window (design round 1, D2). */
+	compact?: boolean;
 	onOpenAgent: (jobId: string) => void;
 	/** A `resumed` ack minted a new id for this child: the host re-points. */
 	onReKey: (jobId: string, resumedFrom: string | null) => void;
@@ -107,7 +122,7 @@ export const SubagentPane = ({
 	onDetail?: (detail: SubagentDetail | null) => void;
 }) => {
 	const canvas = useTokenColor("canvas");
-	const { height: windowHeight } = useWindowDimensions();
+	const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 	const { effectiveScale } = useTextScale();
 	const insets = useSafeAreaInsets();
 	/** The height the pinned prompt and the transcript share, measured, so the
@@ -123,6 +138,42 @@ export const SubagentPane = ({
 		scale: effectiveScale,
 		touchFloor: TOUCH_FLOOR,
 	});
+
+	/* THE COMPOSER'S BUDGET (PR #417 design round 1, D1/D2), the session screen's
+	 * own mechanism (`app/(app)/session/[id].tsx`, `heldComposerLimit`): the
+	 * composer measures its box in window coordinates and is bounded to the
+	 * window minus the room the region above it will yield. Without it a settled
+	 * child at 320x568 / 200 % had the resume hint painted over the pinned
+	 * prompt and the controls row past the window bottom. The slack is the
+	 * region's height ABOVE its floor (`subagentRegionFloor`, also its
+	 * `minHeight`), so the composer stops growing where the pinned chrome would
+	 * start to be covered. The keyboard's overlap and the through-the-lift slack
+	 * hold are the session screen's, for the same reasons (PR #230 R2 M2). */
+	const keyboardOverlap = useKeyboardFrame().overlap;
+	const [composerBox, setComposerBoxState] = useState<ComposerBox | null>(null);
+	const setComposerBox = useCallback(
+		(measured: {
+			top: number;
+			height: number;
+			capped: boolean;
+			keyboardOverlap: number;
+		}) => {
+			const next: ComposerBox = {
+				...measured,
+				viewportWidth: windowWidth,
+				viewportHeight: windowHeight,
+			};
+			setComposerBoxState((previous) =>
+				sameComposerBox(previous, next) ? previous : next,
+			);
+		},
+		[windowWidth, windowHeight],
+	);
+	const slackRef = useRef(0);
+	const [liftSlack, setLiftSlack] = useState<number | null>(null);
+	const onComposerLift = useCallback((lifting: boolean) => {
+		setLiftSlack((held) => (lifting ? (held ?? slackRef.current) : null));
+	}, []);
 
 	const messaging = subagentMessagingEnabled(capabilities);
 
@@ -172,6 +223,26 @@ export const SubagentPane = ({
 	/* ------------------------------------------------------------ the composer */
 
 	const [runSettingsOpen, setRunSettingsOpen] = useState(false);
+	/* THE MODEL PICKED FOR A RESUME (agent review round 1, M3). A settled or
+	 * paused child has no `child_set_model` path — the real relay answers
+	 * `409 child_not_live` — so the contract's path is "pick on the resume"
+	 * (§3.1, §7: `model` on `child_input`). The pick is held HERE, shown on the
+	 * chip, carried as `resumeModel` to the send, and let go when the child is
+	 * live again (the resume re-keys the pane, and a child that woke on its
+	 * own takes `child_set_model` as before). Effort has no wire path on a
+	 * settled child at all, so its rows lock under the hint instead. */
+	const resumeState = !child.state.live && child.state.resumable;
+	const [resumeModel, setResumeModel] = useState<string | null>(null);
+	useEffect(() => {
+		if (child.state.live) setResumeModel(null);
+	}, [child.state.live]);
+	const onResumed = useCallback(
+		(next: string, resumedFrom: string | null) => {
+			setResumeModel(null);
+			onReKey(next, resumedFrom);
+		},
+		[onReKey],
+	);
 	const composer = useComposer({
 		sessionId,
 		child: messaging
@@ -180,7 +251,8 @@ export const SubagentPane = ({
 					live: child.state.live,
 					resumable: child.state.resumable,
 					delivery: CHILD_DELIVERY,
-					onResumed: onReKey,
+					resumeModel: resumeState ? resumeModel : null,
+					onResumed,
 				}
 			: null,
 		source: runtime.source,
@@ -224,8 +296,12 @@ export const SubagentPane = ({
 		],
 	);
 	/* The chips name the CHILD's model and rung, off the detail (the roster
-	 *  row's `model_label`/`effort`) with `child_status` refining the selector. */
-	const modelLabel = child.modelSelector || detail?.model_label || "";
+	 *  row's `model_label`/`effort`) with `child_status` refining the selector —
+	 *  or the model the reader picked for the resume, which is what the next
+	 *  send will relaunch under (M3). */
+	const modelLabel =
+		(resumeState ? resumeModel : null) ??
+		(child.modelSelector || detail?.model_label || "");
 	const chips = useMemo(
 		() =>
 			composerChipLabels({
@@ -240,15 +316,27 @@ export const SubagentPane = ({
 			}),
 		[modelLabel, detail],
 	);
-	const runSettings = useMemo(
-		() =>
-			sessionRunSettings({
-				chips,
-				ladder: child.effortRungs,
-				ended: false,
-			}),
-		[chips, child.effortRungs],
-	);
+	const runSettings = useMemo(() => {
+		const settings = sessionRunSettings({
+			chips,
+			ladder: child.effortRungs,
+			ended: false,
+		});
+		if (!resumeState) return settings;
+		/* No wire path for effort on a settled child (`child_input` carries
+		 *  `model` only): the rows read as a locked value with the reason, never
+		 *  as a pick that answers 409. */
+		return {
+			...settings,
+			effort: {
+				kind: "locked" as const,
+				lock: {
+					reason: t("mobile.session.subagent_composer.effort_locked_resume"),
+					value: detail?.effort || null,
+				},
+			},
+		};
+	}, [chips, child.effortRungs, resumeState, detail?.effort]);
 	const todos = useMemo(
 		() => projectTodos(detail?.todos ?? []),
 		[detail?.todos],
@@ -334,6 +422,52 @@ export const SubagentPane = ({
 	);
 
 	const resumeHint = childResumeHint(child.state.note);
+	/* THE RESUME HINT IS THE TRANSCRIPT'S CLOSING NOTE, not a fixed block above
+	 * the composer (PR #417 design round 1, D1/D3). Fixed, it was the one thing
+	 * in the column that could neither scroll nor shrink: at 320x568 / 200 %
+	 * text the header, the floored region, its four lines and the composer sum
+	 * past the window, so either it painted over the pinned prompt or the
+	 * controls row left the screen. As the list footer — the slot documented
+	 * for "status/recovery content after the actual rows", where the final
+	 * result already sits — it follows the child's last row, scrolls with the
+	 * transcript, and the composer stays pinned whatever the text size. The
+	 * placeholder ("Sending will resume this subagent") still speaks at the
+	 * input, so the hint is read at most once and never lost. */
+	const listFooter = useMemo(
+		() =>
+			resultAtEnd || resumeHint !== null ? (
+				<>
+					{resultAtEnd ? result : null}
+					{resumeHint !== null ? (
+						<Text
+							className="px-4 pt-2 pb-3 text-meta text-ink-dim"
+							accessibilityLiveRegion="polite"
+							testID={SURFACE.subagentResumeHint}
+						>
+							{resumeHint}
+						</Text>
+					) : null}
+				</>
+			) : null,
+		[resultAtEnd, result, resumeHint],
+	);
+
+	/* The region's floor and the slack above it (D1/D3): what the composer may
+	 * still take is the region's height past the pinned prompt's one-line form
+	 * and one transcript line — never the whole region. */
+	const regionFloor = subagentRegionFloor({
+		scale: effectiveScale,
+		touchFloor: TOUCH_FLOOR,
+		hasPrompt: detail !== null && detail.prompt.length > 0,
+	});
+	const transcriptSlack = Math.max(0, (regionHeight ?? 0) - regionFloor);
+	slackRef.current = transcriptSlack;
+	const composerLimit = heldComposerLimit(composerBox, {
+		width: windowWidth,
+		height: windowHeight,
+		keyboardOverlap,
+		transcriptSlack: liftSlack ?? transcriptSlack,
+	});
 
 	return (
 		<View className="flex-1">
@@ -390,7 +524,11 @@ export const SubagentPane = ({
 
 			{/* The prompt and the transcript share this region; measuring it is
 			    what lets the open prompt leave the transcript its share (D1). */}
-			<View className="min-h-0 flex-1" onLayout={onRegionLayout}>
+			<View
+				className="min-h-0 flex-1"
+				style={{ minHeight: regionFloor }}
+				onLayout={onRegionLayout}
+			>
 				{/* The child's prompt, which the roster strips. Clamped with the
 				    transcript's own Show more / Show less (`UserMessageClamp`), but
 				    to three lines and, open, inside a bounded scroller with Show less
@@ -452,7 +590,7 @@ export const SubagentPane = ({
 						turnLive={view.live}
 						testID={SURFACE.subagentTranscript}
 						header={resultAtEnd ? null : result}
-						footer={resultAtEnd ? result : null}
+						footer={listFooter}
 						pending={pendingRows}
 						sendMark={composer.sendMark}
 						empty={empty}
@@ -476,16 +614,25 @@ export const SubagentPane = ({
 			    a message (it resumes), only an old relay takes none. */}
 			{missing && detail === null ? null : messaging ? (
 				<>
-					{resumeHint !== null ? (
-						<Text
-							className="px-4 pt-2 text-meta text-ink-dim"
-							accessibilityLiveRegion="polite"
-						>
-							{resumeHint}
-						</Text>
-					) : null}
 					<Composer
 						testID={SURFACE.subagentComposer}
+						limit={composerLimit}
+						onMeasure={setComposerBox}
+						onLift={onComposerLift}
+						/* What sits above the composer and can change height without
+						 *  the composer's own box moving: the todos, an error line, the
+						 *  chrome form (QA #211 round 3 Q5's lesson). The resume hint is
+						 *  the list's footer, inside the region, so it is not one. */
+						measureKey={`${compact ? "compact" : "tall"}|${todos.total}|${detail?.error_text ? "error" : ""}`}
+						compact={
+							compact
+								? {
+										maxHeight: Math.round(
+											windowHeight * COMPACT_COMPOSER_SHARE,
+										),
+									}
+								: null
+						}
 						controlTestIDs={{
 							send: CONTROL.subagentComposerSend,
 							stop: CONTROL.subagentComposerStop,
@@ -540,7 +687,9 @@ export const SubagentPane = ({
 						visible={runSettingsOpen}
 						onClose={() => setRunSettingsOpen(false)}
 						models={runtime.models}
-						selectedModel={child.modelSelector}
+						selectedModel={
+							(resumeState ? resumeModel : null) ?? child.modelSelector
+						}
 						selectedEffort={child.status?.effort ?? detail?.effort ?? ""}
 						{...runSettings}
 						error={child.settingsError}
@@ -548,10 +697,15 @@ export const SubagentPane = ({
 						effortTestID={SURFACE.subagentEffortSheet}
 						onPickModel={(model) => {
 							if (child.busy || composer.sending) return;
+							/* Settled: the pick rides the resume (M3), nothing is sent now. */
+							if (resumeState) {
+								setResumeModel(`${model.provider}/${model.model_id}`);
+								return;
+							}
 							void child.setModel(model);
 						}}
 						onPickEffort={(effort) => {
-							if (child.busy || composer.sending) return;
+							if (child.busy || composer.sending || resumeState) return;
 							void child.setEffort(effort);
 						}}
 					/>

@@ -9,6 +9,7 @@ import {
 	type PendingEcho,
 	usePendingEchoes,
 } from "@/features/session/pending-echo";
+import { resetTurnStopForTests } from "@/features/session/turn-stop";
 import {
 	type ComposerChild,
 	type ComposerState,
@@ -181,6 +182,9 @@ beforeEach(() => {
 	stores.draftWrites.length = 0;
 	resumed.length = 0;
 	clearPendingEchoes();
+	// The Stop latch is module state keyed on the slot: a pause that LANDED in
+	// an earlier test would otherwise make this test's Stop join it.
+	resetTurnStopForTests();
 	composer = null;
 	rows = [];
 	dom = installDomShim();
@@ -315,6 +319,67 @@ describe("useComposer addressing a child", () => {
 			},
 		]);
 		expect(sent.every((call) => call.sessionId === SID)).toBe(true);
+	});
+
+	it("a `resumed` receipt withdraws the retired slot's echo instead of accepting it (round 1, m2)", async () => {
+		const { client } = handClient(() => ({
+			job_id: `${JOB}-r1`,
+			outcome: "resumed",
+			resumed_from: JOB,
+		}));
+		await mount(client, childOf({ live: false, resumable: true }), "again");
+		await settle();
+		await act(async () => c().send());
+		await settle();
+		/* The relaunched child's first row is `subagent-launch:<new>`, never this
+		 * command id, so an accepted echo here would never resolve. */
+		expect(rows).toEqual([]);
+		expect(resumed).toHaveLength(1);
+	});
+
+	it("a `resume: true` the relay answered `injected` (the child was live after all) is an ordinary send: no re-key, echo accepted", async () => {
+		const { client } = handClient(() => ({
+			job_id: JOB,
+			outcome: "injected",
+		}));
+		await mount(client, childOf({ live: false, resumable: true }), "again");
+		await settle();
+		await act(async () => c().send());
+		await settle();
+		expect(resumed).toEqual([]);
+		expect(rows.map((row) => row.accepted)).toEqual([true]);
+	});
+
+	it('Stop reads the REAL pause receipt — `outcome: "paused"` is the pause that happened, not an error (round 1, B1)', async () => {
+		const { client } = handClient(() => ({
+			detail: "paused",
+			job_id: JOB,
+			outcome: "paused",
+		}));
+		await mount(client, childOf(), "");
+		await settle();
+		let reached = false;
+		await act(async () => {
+			reached = await c().stop();
+		});
+		expect(reached).toBe(true);
+		expect(c().error).toBeNull();
+	});
+
+	it('Stop whose receipt says `outcome: "failed"` is painted as a stop failure (the detail still says paused)', async () => {
+		const { client } = handClient(() => ({
+			detail: "paused",
+			job_id: JOB,
+			outcome: "failed",
+		}));
+		await mount(client, childOf(), "");
+		await settle();
+		let reached = true;
+		await act(async () => {
+			reached = await c().stop();
+		});
+		expect(reached).toBe(false);
+		expect(c().error).not.toBeNull();
 	});
 
 	it("a typed slash is the child's text, never the parent's slash route", async () => {

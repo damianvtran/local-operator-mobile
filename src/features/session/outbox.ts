@@ -89,6 +89,7 @@ import {
 	setPendingEchoOutbox,
 } from "@/features/session/pending-echo";
 import {
+	type ChildTarget,
 	type ContinuationEnvelope,
 	canonicalChildTarget,
 	isRelayError,
@@ -99,6 +100,7 @@ import {
 	type SendResult,
 	sendPersistedCommand,
 	transportError,
+	wireSessionOf,
 } from "@/relay";
 
 /**
@@ -242,7 +244,10 @@ export interface HeldSession {
 	envelopes: RetryEnvelopeStore;
 }
 
-type CommandClient = Pick<RelayEndpoints, "command" | "history">;
+type CommandClient = Pick<
+	RelayEndpoints,
+	"command" | "history" | "agentHistory"
+>;
 
 export interface OutboxDeps {
 	policy?: OutboxPolicy;
@@ -259,6 +264,9 @@ export interface OutboxDeps {
 		client: CommandClient,
 		sessionId: string,
 		commandId: string,
+		/** The child the envelope addresses, when it is a `child_input`: its
+		 *  rows live on the child's own history route, not the parent's page. */
+		child?: ChildTarget,
 	) => Promise<boolean>;
 }
 
@@ -275,9 +283,24 @@ async function transcriptCarries(
 	client: CommandClient,
 	sessionId: string,
 	commandId: string,
+	child?: ChildTarget,
 ): Promise<boolean> {
 	try {
-		const page = await client.history(sessionId, { limit: RECONCILE_PAGE });
+		/* A CHILD's rows are on `GET …/agents/{job}/history` (the slot is
+		 * `sid#job`; the wire session is the parent's). The child journals an
+		 * admitted `child_input` as a `parent_message` row whose `id` IS the
+		 * command id (`details.actor: "operator"`, observed live), and that kind
+		 * is in `COMMAND_ROW_KINDS`, so the same id test applies. This read is
+		 * NOT optional for a child (agent review round 1, M4): the relay measured
+		 * so far does not dedupe `child_input` by `command_id` — two POSTs under
+		 * one id were two steers — so positive evidence here is the only thing
+		 * standing between an ambiguous first attempt and a double steer. */
+		const page =
+			child === undefined
+				? await client.history(sessionId, { limit: RECONCILE_PAGE })
+				: await client.agentHistory(wireSessionOf(sessionId), child.job_id, {
+						limit: RECONCILE_PAGE,
+					});
 		return projectedCommandIds(page.entries).has(commandId);
 	} catch {
 		return false;
@@ -699,13 +722,14 @@ export class Outbox {
 				 * and a Discard inside it must not be followed by a fresh POST. */
 				if (job.cancelled) return;
 				/* Did the previous, unanswered attempt land? Positive evidence
-				 * settles it with no second POST. A CHILD's envelope skips the read:
-				 * the slot is `sid#job` and its rows live on the child's own history
-				 * route, not the parent's page this reads. The miss is safe either
-				 * way — the relay answers `already admitted` for a replayed id. */
+				 * settles it with no second POST. A CHILD's envelope reads the
+				 * child's own history for the same evidence (`transcriptCarries`):
+				 * the parent's `prompt` replay is answered `already admitted`, but
+				 * a child's is not deduped by the relay measured here, so the read
+				 * is what keeps a retry from steering the child twice (M4). A miss
+				 * (read failed, row past the page) still replays the SAME id. */
 				if (
-					held.child === undefined &&
-					(await this.reconcile(client, sessionId, held.command_id))
+					await this.reconcile(client, sessionId, held.command_id, held.child)
 				) {
 					await job.envelopes
 						.settle(sessionId, { kind: "ack" })

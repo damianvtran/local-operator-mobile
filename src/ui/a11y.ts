@@ -1351,6 +1351,9 @@ export const SURFACE = {
 	 *  unsupported sentence that replaces the composer on an older relay shares
 	 *  the composer's root id — one name for "where the composer goes". */
 	subagentComposer: "subagent-composer",
+	/** The settled child's "your message restarts it" line: the transcript's
+	 *  closing note (the list footer), not composer chrome (PR #417, D1). */
+	subagentResumeHint: "subagent-resume-hint",
 	subagentModelSheet: "subagent-model-sheet",
 	subagentEffortSheet: "subagent-effort-sheet",
 
