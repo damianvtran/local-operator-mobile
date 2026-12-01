@@ -57,6 +57,9 @@ vi.mock("react-native", async (importOriginal) => {
 	};
 });
 
+vi.mock("lucide-react-native", () => ({
+	ChevronRight: () => null,
+}));
 vi.mock("@/ui/appearance", () => ({
 	useReducedMotion: () => false,
 	useTheme: () => ({ active: "light" }),
@@ -102,6 +105,7 @@ vi.mock("@/ui/components/button", () => ({
 }));
 
 import { BridgeCardBodyLines, BridgeCardBodyRegion } from "./bridge-card-body";
+import { GROUP_STEP_PT, GroupInsetContext } from "./trace-rail";
 import { TranscriptRow } from "./transcript-row";
 
 const receipt = (): TranscriptEntry => ({
@@ -134,13 +138,36 @@ const lines = (view: Parameters<typeof BridgeCardBodyLines>[0]["view"]) =>
 	renderToStaticMarkup(createElement(BridgeCardBodyLines, { view }));
 
 describe("inbound Team Bridge card", () => {
-	it("keeps today's receipt row when the relay does not serve bodies", () => {
-		const markup = renderToStaticMarkup(
+	it("renders a calm standalone disclosure (and technical rail inside a group) when the relay does not serve bodies", () => {
+		const standaloneClosed = renderToStaticMarkup(
 			createElement(TranscriptRow, { entry: receipt() }),
 		);
-		expect(markup).toContain("Ada · #release");
-		expect(markup).not.toContain("bridge-body");
-		expect(markup).not.toContain("Loading message");
+		expect(standaloneClosed).toContain("Message from Ada");
+		expect(standaloneClosed).not.toContain("↔");
+		expect(standaloneClosed).not.toContain("bridge-body");
+		expect(standaloneClosed).not.toContain("Loading message");
+
+		const standaloneOpen = renderToStaticMarkup(
+			createElement(TranscriptRow, {
+				entry: receipt(),
+				open: true,
+				onToggleOpen: () => {},
+			}),
+		);
+		expect(standaloneOpen).toContain("Message from Ada");
+		expect(standaloneOpen).toContain("#release");
+		expect(standaloneOpen).toContain("Ada · #release");
+
+		const insideGroup = renderToStaticMarkup(
+			createElement(
+				GroupInsetContext.Provider,
+				{ value: GROUP_STEP_PT },
+				createElement(TranscriptRow, { entry: receipt() }),
+			),
+		);
+		expect(insideGroup).toContain("Ada · #release");
+		expect(insideGroup).not.toContain("bridge-body");
+		expect(insideGroup).not.toContain("Loading message");
 	});
 
 	it("paints the live peer_message echo as the same card when bodies are served (QA Q2)", () => {
@@ -181,12 +208,25 @@ describe("inbound Team Bridge card", () => {
 		expect(markup).not.toContain("bcmsg_live0001");
 		expect(markup).not.toContain("&lt;team-bridge&gt;");
 
-		// An old relay: the echo stays the peer row it always was.
+		// An old relay / remote conversation (`loadBridgeBody` absent): standalone
+		// live Team Bridge echo still resolves sender + DM meta calmly (`R-MAJOR-2`).
 		const old = renderToStaticMarkup(
 			createElement(TranscriptRow, { entry: parsed }),
 		);
 		expect(old).not.toContain("-bridge-body");
 		expect(old).not.toContain("Ola · DM");
+		expect(old).toContain("Message from Ola");
+		expect(old).not.toContain("Peer message");
+
+		const oldOpen = renderToStaticMarkup(
+			createElement(TranscriptRow, {
+				entry: parsed,
+				open: true,
+				onToggleOpen: () => {},
+			}),
+		);
+		expect(oldOpen).toContain("Message from Ola");
+		expect(oldOpen).toContain("DM");
 	});
 
 	it("paints the live notice arm (custom_kind only) as the card", () => {

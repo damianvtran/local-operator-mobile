@@ -111,6 +111,29 @@ export function groupContainment(
 		if (end > at) spans.push({ start: at + 1, end });
 	});
 
+	/* Opened `QuietGroupBar` spans: member rows sit beneath the group's guide
+	 * rail (`depth >= 1`) so `GroupInsetContext > 0` distinguishes them from
+	 * standalone peer/hub receipts (`transcript-row.tsx`) without remounting. */
+	items.forEach((item, at) => {
+		if (item.kind !== "group" || !item.expanded) return;
+		const members = new Set(item.group.rowIds);
+		if (members.size === 0) return;
+		let end = -1;
+		for (let next = at + 1; next < items.length; next += 1) {
+			const candidate = items[next];
+			if (
+				candidate === undefined ||
+				candidate.kind === "bar" ||
+				candidate.kind === "group"
+			) {
+				break;
+			}
+			if (candidate.kind === "entry" && candidate.opensTurn === true) break;
+			if (coveredIds(candidate).some((id) => members.has(id))) end = next;
+		}
+		if (end > at) spans.push({ start: at + 1, end });
+	});
+
 	for (const fold of folds) {
 		// Closed: only the bar is emitted, so there is nothing to contain.
 		if (fold.itemIds.length < 2) continue;

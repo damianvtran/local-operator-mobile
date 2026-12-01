@@ -14,6 +14,7 @@ import { groupContainment } from "@/features/session/group-containment";
 import {
 	condensePlan,
 	foldPlan,
+	groupPlan,
 	type TranscriptItem,
 } from "@/features/session/turn-condensing";
 import { foldBarId, turnBarId } from "@/ui/a11y";
@@ -187,6 +188,39 @@ describe("groupContainment", () => {
 			["t2", 1],
 			["t3", 1],
 		]);
+	});
+
+	it("contains an opened QuietGroupBar's member rows at depth 1 and clears on close", () => {
+		const entries = [
+			user("u1"),
+			row({
+				id: "p1",
+				kind: "peer_message",
+				text: "first",
+				details: { sender: { conversation_name: "reviewer" } },
+			}),
+			row({
+				id: "p2",
+				kind: "peer_message",
+				text: "second",
+				details: { sender: { conversation_name: "reviewer" } },
+			}),
+			prose("a1", "Done."),
+		];
+		const items = asItems(entries);
+		const closed = groupPlan({ items, expanded: new Set(), latch: new Map() });
+		expect(groupContainment(closed.items, [], []).size).toBe(0);
+
+		const open = groupPlan({
+			items,
+			expanded: new Set(["qg:p1"]),
+			latch: new Map(),
+		});
+		const depth = groupContainment(open.items, [], []);
+		expect(depth.get("p1")).toBe(1);
+		expect(depth.get("p2")).toBe(1);
+		expect(depth.has("quiet-group-qg:p1")).toBe(false);
+		expect(depth.has("a1")).toBe(false);
 	});
 
 	it("maps depth to one 24 pt step and one guide per level, capped", () => {

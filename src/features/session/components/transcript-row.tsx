@@ -11,6 +11,7 @@ import {
 	type BridgeBodyLoader,
 	BridgeCardBodyRegion,
 } from "@/features/session/components/bridge-card-body";
+import { CalmReceiptDisclosure } from "@/features/session/components/calm-receipt-disclosure";
 import {
 	CollapsedRow,
 	firstLine,
@@ -24,6 +25,7 @@ import {
 } from "@/features/session/components/selectable-message";
 import { ToolRow } from "@/features/session/components/tool-row";
 import {
+	GroupInsetContext,
 	isBlankAssistantEntry,
 	TRACE_COLUMN_GAP_CLASS,
 	TRACE_GLYPH_BOX_CLASS,
@@ -39,14 +41,19 @@ import {
 import {
 	bridgeReceiptLabel,
 	bridgeReceiptMeta,
+	bridgeSenderName,
 	canonicalRowKey,
 	classifyEntry,
 	hubLabel,
 	isBridgeReceipt,
+	isCalmJobResultNotice,
 	isHubReceipt,
 	isLiveBridgeEcho,
 	isOperatorReceipt,
+	jobResultLabel,
 	peerLabel,
+	peerSenderMeta,
+	peerSenderName,
 	transcriptRowTestID,
 } from "@/features/session/projection";
 import { StreamArrivalContext } from "@/features/session/stream-arrival";
@@ -63,6 +70,7 @@ import {
 	userMessageMoreId,
 } from "@/ui/a11y";
 import { useTheme } from "@/ui/appearance";
+import { useComposedDir } from "@/ui/direction";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { cx } from "@/ui/variants";
 import { TranscriptFiles } from "./transcript-files";
@@ -253,6 +261,13 @@ const TranscriptRowBody = ({
 }: TranscriptRowProps) => {
 	const kind = classifyEntry(entry);
 	const testID = transcriptRowTestID(entry);
+	/* `GroupInsetContext` is `0` for top-level standalone rows and `> 0` when
+	 *  expanded inside a `TurnBar` or `QuietGroupBar`: standalone peer, hub,
+	 *  Bridge, and non-error job receipts render as calm glyph-free disclosures
+	 *  matching `<TurnBar>`, while expanded group members keep the technical
+	 *  `<CollapsedRow>` / glyph-rail style without remounting. */
+	const insideGroup = useContext(GroupInsetContext) > 0;
+	const composedDir = useComposedDir();
 	/* The image-gen arm: a tool row in the detection set renders as the progress
 	 *  card instead of the generic tool row (`imagegen.ts` owns the set and the
 	 *  view-model; this file only chooses which treatment to hand it to). */
@@ -551,8 +566,45 @@ const TranscriptRowBody = ({
 		 *  `bridgeReceiptLabel`) and the channel/DM + attachment facts, on the
 		 *  same rail as a peer message, rather than a bare `•` notice. */
 		if (isBridgeReceipt(entry)) {
-			const sender = bridgeReceiptLabel(entry);
 			const where = bridgeReceiptMeta(entry);
+			if (!insideGroup) {
+				const bridgeSender = bridgeSenderName(entry);
+				const calmLabel = bridgeSender
+					? t("relay.transcript.tool_group.message_from", {
+							name: bridgeSender,
+						})
+					: t("relay.transcript.label.peer");
+				return (
+					<View testID={testID}>
+						<CalmReceiptDisclosure label={calmLabel} {...fold}>
+							{where ? (
+								<Text className="text-meta text-ink-dim" {...composedDir}>
+									{where}
+								</Text>
+							) : null}
+							{entry.text ? (
+								<Text className="text-body-read text-ink">{entry.text}</Text>
+							) : null}
+							{entry.images.length > 0 && loadImage ? (
+								<View className="flex-row flex-wrap gap-2 pt-2">
+									{entry.images.map((image) => (
+										<TranscriptImage
+											key={image.index}
+											entryId={entry.id}
+											index={image.index}
+											mimeType={image.mime_type}
+											testID={transcriptImageId(entry.id, image.index)}
+											load={loadImage}
+										/>
+									))}
+								</View>
+							) : null}
+						</CalmReceiptDisclosure>
+						{anchors}
+					</View>
+				);
+			}
+			const sender = bridgeReceiptLabel(entry);
 			const summary = firstLine(entry.text);
 			if (shouldFold(entry.text)) {
 				return (
@@ -603,6 +655,39 @@ const TranscriptRowBody = ({
 							<Text className="text-body-sm text-ink">{entry.text}</Text>
 						) : null}
 					</View>
+					{anchors}
+				</View>
+			);
+		}
+		/* Standalone non-music, non-error `job_result` notices use the same calm
+		 *  disclosure as standalone peer/hub receipts; inside an expanded group
+		 *  they fall through to the technical trace rail below. */
+		if (!insideGroup && isCalmJobResultNotice(entry)) {
+			const jobName = jobResultLabel(entry);
+			const calmLabel = jobName
+				? t("relay.transcript.tool_group.message_from", { name: jobName })
+				: t("relay.transcript.label.job");
+			return (
+				<View testID={testID}>
+					<CalmReceiptDisclosure label={calmLabel} {...fold}>
+						{entry.text ? (
+							<Text className="text-body-read text-ink">{entry.text}</Text>
+						) : null}
+						{entry.images.length > 0 && loadImage ? (
+							<View className="flex-row flex-wrap gap-2 pt-2">
+								{entry.images.map((image) => (
+									<TranscriptImage
+										key={image.index}
+										entryId={entry.id}
+										index={image.index}
+										mimeType={image.mime_type}
+										testID={transcriptImageId(entry.id, image.index)}
+										load={loadImage}
+									/>
+								))}
+							</View>
+						) : null}
+					</CalmReceiptDisclosure>
 					{anchors}
 				</View>
 			);
@@ -699,7 +784,7 @@ const TranscriptRowBody = ({
 	/* Already-provided refs retain the message's own ID/index. No producer
 	 *  upload support or synthetic media endpoint is implied. */
 	const images =
-		(kind === "parent" || kind === "subagent") &&
+		(kind === "parent" || kind === "subagent" || kind === "peer") &&
 		entry.images.length > 0 &&
 		loadImage ? (
 			<View className="flex-row flex-wrap gap-2 pt-2">
@@ -753,7 +838,10 @@ const TranscriptRowBody = ({
 					agent: hubLabel(entry),
 				})}
 				onPress={() => onOpenAgent(entry.details.job_id ?? "")}
-				className={floored ? "items-center justify-center px-2" : undefined}
+				className={cx(
+					"rounded-sm active:bg-row-hover web:hover:bg-row-hover web:focus-visible:outline web:focus-visible:outline-2 web:focus-visible:-outline-offset-2 web:focus-visible:outline-accent",
+					floored && "items-center justify-center px-2",
+				)}
 				style={
 					floored
 						? { minHeight: TOUCH_FLOOR, minWidth: TOUCH_FLOOR }
@@ -771,10 +859,81 @@ const TranscriptRowBody = ({
 	 *  `Hub · From …` label. */
 	const route =
 		hub && entry.details.job_id && entry.details.label ? (
-			<Text className="text-meta text-ink-muted">
+			<Text className="text-meta text-ink-muted" {...composedDir}>
 				{`Job ${entry.details.job_id}`}
 			</Text>
 		) : null;
+	/* Standalone peer messages and non-operator hub receipts render as calm
+	 *  glyph-free disclosures matching `<TurnBar>` (`Message from <name> >`),
+	 *  never leading with monospace glyphs or body snippets. Operator receipts
+	 *  (`isOperatorReceipt`) and unstamped child launch prompts stay untouched;
+	 *  rows expanded inside a group (`insideGroup`) keep the technical rail. */
+	if (!insideGroup && kind === "peer") {
+		// When `loadBridgeBody` is absent (remote sessions or older relays), live
+		// Team Bridge echoes fall here: resolve sender and room/DM metadata via
+		// the bridge helpers so they match `isBridgeReceipt` and `singleReceiptSenderOf`.
+		const liveBridge = isLiveBridgeEcho(entry);
+		const peerWho = liveBridge
+			? bridgeSenderName(entry)
+			: peerSenderName(sender);
+		const peerMeta = liveBridge
+			? bridgeReceiptMeta(entry)
+			: peerSenderMeta(sender, peerWho);
+		const calmLabel = peerWho
+			? t("relay.transcript.tool_group.message_from", { name: peerWho })
+			: t("relay.transcript.label.peer");
+		return (
+			<View testID={testID}>
+				<CalmReceiptDisclosure label={calmLabel} {...fold}>
+					{peerMeta ? (
+						<Text className="text-meta text-ink-dim" {...composedDir}>
+							{peerMeta}
+						</Text>
+					) : null}
+					{body ? (
+						<Text className="text-body-read text-ink">{body}</Text>
+					) : null}
+					{images}
+				</CalmReceiptDisclosure>
+				{anchors}
+			</View>
+		);
+	}
+	if (!insideGroup && hub && !isOperatorReceipt(entry)) {
+		const intentLine = intent.join(" · ");
+		const openControl = openAgentControl(true);
+		const hasTextMeta = route !== null || intentLine.length > 0;
+		return (
+			<View testID={testID}>
+				<CalmReceiptDisclosure
+					label={t("relay.transcript.tool_group.message_from", { name: who })}
+					{...fold}
+				>
+					{hasTextMeta ? (
+						<View className="flex-row items-center justify-between gap-2">
+							<View className="min-w-0 flex-1 gap-1">
+								{route}
+								{intentLine.length > 0 ? (
+									<Text className="text-meta text-ink-dim" {...composedDir}>
+										{intentLine}
+									</Text>
+								) : null}
+							</View>
+							{openControl}
+						</View>
+					) : null}
+					{body ? (
+						<Text className="text-body-read text-ink">{body}</Text>
+					) : null}
+					{images}
+					{!hasTextMeta && openControl !== null ? (
+						<View className="items-start">{openControl}</View>
+					) : null}
+				</CalmReceiptDisclosure>
+				{anchors}
+			</View>
+		);
+	}
 	/* EVERY HUB RECEIPT FOLDS, AT ANY LENGTH. A hub message is delegation
 	 *  traffic — a brief to a child, a report back — and it sits between the
 	 *  reader's prompt and the answer they are waiting for; a short one left
