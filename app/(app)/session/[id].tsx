@@ -2,6 +2,7 @@ import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { Search } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+	Platform,
 	Pressable,
 	ScrollView,
 	Text,
@@ -143,6 +144,7 @@ import {
 } from "@/features/sessions/top-level-navigation";
 import { WorkspaceDrawerButton } from "@/features/sessions/workspace-drawer";
 import { t } from "@/i18n";
+import { haptic } from "@/lib/haptics";
 import { CONTROL, EMPTY, ROLE, SCREEN, SURFACE } from "@/ui/a11y";
 import {
 	Chip,
@@ -323,9 +325,13 @@ function Session() {
 		listRow !== undefined &&
 		!isRemoteRow(listRow) &&
 		canAssignSessionTags(capabilities);
+	const [runSettingsOpen, setRunSettingsOpen] = useState(false);
 	const storedModel = useStoredModel({
 		client: runtime.source.endpoints,
 		sessionId,
+		pickerOpen: runSettingsOpen,
+		projectedModel: runtime.projection?.model_selector,
+		projectedEffort: runtime.projection?.effort,
 		ownership: remoteConversation
 			? `remote:${listRow?.owner_device ?? owner ?? "unknown"}`
 			: "local",
@@ -437,9 +443,7 @@ function Session() {
 	 *  the panels stay inline, so this is never true there. */
 	const [statusSheetOpen, setStatusSheetOpen] = useState(false);
 
-	/** The run-settings sheet (model and effort, one sheet since issue #325)
-	 *  and the read-only folder sheet behind the composer's two icons. */
-	const [runSettingsOpen, setRunSettingsOpen] = useState(false);
+	// The read-only folder sheet behind the composer's folder chip.
 	const [folderOpen, setFolderOpen] = useState(false);
 	/* A refused `set_model`/`set_effort` (409 on a session that ended under the
 	 *  sheet, a dropped route) was a silent `void` (review round 1, m1): the
@@ -2189,6 +2193,7 @@ function Session() {
 			</Sheet>
 
 			<SessionRunSettingsSheet
+				key={sessionId}
 				visible={runSettingsOpen}
 				onClose={() => setRunSettingsOpen(false)}
 				/* Main's stored-model lane (PR #350/#353): an ended local chat
@@ -2209,14 +2214,17 @@ function Session() {
 				{...runSettings}
 				/* A refused change shows inside the open sheet (round 1 R2). */
 				error={chipError}
+				pendingPick={storedModel.pendingPick}
 				onPickModel={(model) => {
 					if (composer.sending || resume.busy) return;
+					if (Platform.OS === "ios") haptic("selection");
 					// The hook records the failure as `settingsError`; the rejection
 					// is only kept from going unhandled here.
 					void storedModel.selectModel(model).catch(() => {});
 				}}
 				onPickEffort={(effort) => {
 					if (composer.sending || resume.busy) return;
+					if (Platform.OS === "ios") haptic("selection");
 					// The hook records the failure as `settingsError`; the rejection
 					// is only kept from going unhandled here.
 					void storedModel.selectEffort(effort, selectedModel).catch(() => {});

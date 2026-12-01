@@ -331,6 +331,10 @@ export const homeChips = (input: {
 	};
 };
 
+/** Identity of a catalogue row as the live session projection spells it. */
+export const selectorOf = (model: ModelEntry): string =>
+	`${model.provider}/${model.model_id}`;
+
 /** Models whose name, label, id or provider contain EVERY whitespace-separated
  *  token of `query`, in the catalogue's order. The relay SPA's predicate
  *  (`local_operator/mobile/web/src/lib/model-filter.ts`): tokens rather than one

@@ -143,6 +143,7 @@ function Host({
 	storedModel = useStoredModel({
 		client,
 		sessionId: SID,
+		pickerOpen: true,
 		enabled: storedSettings && ended && ownership === "local",
 		ownership,
 		ended,
@@ -728,6 +729,8 @@ describe("stored session model intent through the real composer", () => {
 		expect(calls).toEqual(["set_model", "prompt"]);
 		// The model still was not changed: the delivered message is no recovery.
 		expect(storedModel.settingsError).toBe("model");
+		await act(async () => storedModel.clearSettingsError());
+		expect(storedModel.settingsError).toBeNull();
 	});
 
 	it("retries a failed daemon-wide catalogue without waking a session and clamps a new model's effort", async () => {

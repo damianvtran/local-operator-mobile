@@ -1,12 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import type { ModelEntry } from "@/contracts";
 import {
 	effortAfterModelChange,
 	effortOffer,
+	selectorOf,
 } from "@/features/home/picker-model";
 import type { RelayEndpoints } from "@/relay";
 
 export type StoredModelChoice = { model: ModelEntry; effort: string | null };
+export type RunSettingPick = { kind: "model" | "effort"; value: string };
 
 /**
  * Failures where the runtime refused `set_model`/`set_effort` AFTER the session
@@ -94,8 +103,20 @@ export function useStoredModel(input: {
 	ended: boolean;
 	/** Stable admission identity, independent of ended → live projection changes. */
 	ownership?: string;
+	pickerOpen: boolean;
+	projectedModel?: string | null;
+	projectedEffort?: string | null;
 }) {
-	const { client, sessionId, enabled, ended, ownership = "local" } = input;
+	const {
+		client,
+		sessionId,
+		enabled,
+		ended,
+		ownership = "local",
+		pickerOpen,
+		projectedModel,
+		projectedEffort,
+	} = input;
 	const owner = useMemo(
 		() => ({ client, sessionId, ownership }),
 		[client, sessionId, ownership],
@@ -115,16 +136,46 @@ export function useStoredModel(input: {
 		value: StoredModelChoice;
 	} | null>(null);
 	const pending = choice?.owner === owner ? choice.value : null;
-	/* Which picker change last failed, owned HERE rather than in the screen
-	 * (PR #350 U2): the screen's own state had no way to learn that the choice it
-	 * described was later applied, so "Could not change the model." outlived a
-	 * successful retry and delivery. It clears only when settings this lane owns
-	 * land (a new pick's ACK, or `prepare` applying the stored choice) — never on
-	 * a delivered message by itself, which says nothing about a live switch that
-	 * was refused and is still not in effect. */
-	const [settingsError, setSettingsError] = useState<"model" | "effort" | null>(
-		null,
+	// Feedback is for one visit to one session on one relay. A late HTTP
+	// response must not paint an error on a newer pick or a reopened sheet.
+	const pickerScope = useMemo(
+		() => ({ owner, open: pickerOpen }),
+		[owner, pickerOpen],
 	);
+	const committedPicker = useRef<typeof pickerScope | null>(null);
+	useLayoutEffect(() => {
+		// Fence responses at commit, before a promise can settle between a
+		// route/sheet change and its passive effects.
+		committedPicker.current = pickerScope.open ? pickerScope : null;
+		return () => {
+			committedPicker.current = null;
+		};
+	}, [pickerScope]);
+	const [attempt, setAttempt] = useState<{
+		scope: typeof pickerScope;
+		pick: RunSettingPick;
+		status: "pending" | "observed" | "failed";
+	} | null>(null);
+	const current = pickerOpen && attempt?.scope === pickerScope ? attempt : null;
+	const confirmed =
+		current?.status === "pending" &&
+		current.pick.value ===
+			(current.pick.kind === "model" ? projectedModel : projectedEffort);
+	useEffect(() => {
+		// Remember the confirmation: an unrelated later projection must not
+		// bring this spinner back. HTTP acknowledgement alone is not a frame.
+		if (current !== null && confirmed)
+			setAttempt((latest) =>
+				latest === current ? { ...current, status: "observed" } : latest,
+			);
+	}, [confirmed, current]);
+	const clearSettingsError = useCallback(() => {
+		setAttempt((latest) =>
+			latest?.scope.owner === owner && latest.status === "failed"
+				? null
+				: latest,
+		);
+	}, [owner]);
 	// Retain revoked intent as a refusal rather than silently sending with a
 	// different model. The screen hides it, but Send must still explain failure.
 	const choiceRef = useRef(choice);
@@ -259,7 +310,7 @@ export function useStoredModel(input: {
 					setChoice(null);
 					// The newest stored choice is now the runtime's: any earlier
 					// picker failure on this lane no longer applies (U2).
-					setSettingsError(null);
+					clearSettingsError();
 				}
 			} catch (error) {
 				assertOwner();
@@ -268,27 +319,35 @@ export function useStoredModel(input: {
 				if (applying.current?.promise === promise) applying.current = null;
 			}
 		}
-	}, [assertOwner, sessionId, owner]);
-	/* A picker change starts by retiring the previous failure (the reader acted
-	 * again) and records its own kind if it fails; the rejection still reaches
-	 * the caller, whose sheet handler only needs to stop it going unhandled. */
-	const recordingFailure = useCallback(
-		async (kind: "model" | "effort", run: () => Promise<void>) => {
-			setSettingsError(null);
+	}, [assertOwner, sessionId, owner, clearSettingsError]);
+	const trackPick = useCallback(
+		async (target: RunSettingPick, run: () => Promise<void>) => {
+			if (committedPicker.current !== pickerScope) return;
+			// A staged choice for an ended chat is already reflected by `remember`;
+			// only a direct live command needs a separate wait for the projection.
+			setAttempt({
+				scope: pickerScope,
+				pick: target,
+				status:
+					live.current.enabled || pendingRef.current ? "observed" : "pending",
+			});
 			try {
 				await run();
 			} catch (error) {
-				setSettingsError(kind);
+				if (committedPicker.current === pickerScope)
+					setAttempt((latest) =>
+						latest?.pick === target ? { ...latest, status: "failed" } : latest,
+					);
 				throw error;
 			}
 		},
-		[],
+		[pickerScope],
 	);
 	// Both sheet callbacks use this same intent lane after Resume. A failed
 	// effort ACK must never resurrect model A over a later explicit model B.
 	const selectModel = useCallback(
 		async (model: ModelEntry) =>
-			recordingFailure("model", async () => {
+			trackPick({ kind: "model", value: selectorOf(model) }, async () => {
 				const endpoints = assertOwner();
 				if (live.current.enabled) {
 					pick(model);
@@ -317,11 +376,11 @@ export function useStoredModel(input: {
 					assertOwner();
 				}
 			}),
-		[assertOwner, pick, remember, prepare, sessionId, recordingFailure],
+		[assertOwner, pick, remember, prepare, sessionId, trackPick],
 	);
 	const selectEffort = useCallback(
 		async (effort: string, model?: ModelEntry | null) =>
-			recordingFailure("effort", async () => {
+			trackPick({ kind: "effort", value: effort }, async () => {
 				const endpoints = assertOwner();
 				if (live.current.enabled) {
 					if (model) pick(model, effort);
@@ -335,7 +394,7 @@ export function useStoredModel(input: {
 					assertOwner();
 				}
 			}),
-		[assertOwner, pick, remember, prepare, sessionId, recordingFailure],
+		[assertOwner, pick, remember, prepare, sessionId, trackPick],
 	);
 	const resume = useCallback(async () => {
 		const endpoints = assertOwner();
@@ -352,8 +411,15 @@ export function useStoredModel(input: {
 		selectModel,
 		selectEffort,
 		prepare,
-		settingsError,
-		clearSettingsError: () => setSettingsError(null),
+		pendingPick:
+			current?.status === "pending" && !confirmed ? current.pick : null,
+		// The composer may repeat a real refusal after the reader closes the
+		// sheet, but neither a late reply nor a different session owns it.
+		settingsError:
+			attempt?.scope.owner === owner && attempt.status === "failed"
+				? attempt.pick.kind
+				: null,
+		clearSettingsError,
 		models: catalogue.owner === owner ? catalogue.models : [],
 		loading: catalogue.owner !== owner || catalogue.loading,
 		failed: catalogue.owner === owner && catalogue.failed,
