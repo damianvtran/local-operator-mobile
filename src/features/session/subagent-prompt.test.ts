@@ -7,6 +7,8 @@ import {
 	subagentPromptLayout,
 	subagentPromptScrollMax,
 	subagentRegionFloor,
+	subagentRegionLayout,
+	subagentRegionRoom,
 } from "@/features/session/subagent-prompt";
 import {
 	userMessageClipHeight,
@@ -273,5 +275,196 @@ describe("the region's floor under the composer (PR #417 design round 1, D1/D3)"
 		});
 		expect(Math.max(0, floor - floor)).toBe(0);
 		expect(Math.max(0, floor + 120 - floor)).toBe(120);
+	});
+});
+
+describe("the floor yields to the composer's footprint (PR #417 design round 2, D7)", () => {
+	const touchFloor = 44;
+
+	/**
+	 * The column as the pane lays it out: everything above the region (header,
+	 * strip), the region, then the composer's footprint (its dock, the 8 pt gap
+	 * and the home-indicator inset it pays). The region is `flex-1` with the
+	 * floor as `minHeight`, so it takes the leftover but never less than the
+	 * floor; past that the column overflows at its end, where the composer is.
+	 * One `layout()` is one pass; the pane reads the region's height and the
+	 * composer's overflow from that pass and derives the next floor.
+	 */
+	const column = (cell: {
+		window: number;
+		regionTop: number;
+		footprint: number;
+		scale: number;
+	}) => {
+		const layout = (floor: number) => {
+			const regionHeight = Math.max(
+				floor,
+				cell.window - cell.regionTop - cell.footprint,
+			);
+			const composerBottom = cell.regionTop + regionHeight + cell.footprint;
+			return {
+				regionHeight,
+				composerBottom,
+				composerOverflow: Math.max(0, composerBottom - cell.window),
+			};
+		};
+		const next = (pass: ReturnType<typeof layout>) =>
+			subagentRegionLayout({
+				scale: cell.scale,
+				touchFloor,
+				hasPrompt: true,
+				room: subagentRegionRoom(pass),
+			});
+		return { layout, next };
+	};
+
+	/* The designer's cells (round 2, D7 and D1's residual), in pt from the
+	 * window top: the region's top is the pinned prompt's, the footprint is the
+	 * composer's measured dock plus its gap and the cell's bottom inset. */
+	const CELLS: {
+		name: string;
+		window: number;
+		regionTop: number;
+		footprint: number;
+		scale: number;
+	}[] = [
+		{
+			name: "844x390 @ 100 %",
+			window: 390,
+			regionTop: 79,
+			footprint: 168 + 8 + 21,
+			scale: 1,
+		},
+		{
+			name: "844x390 @ 135 %",
+			window: 390,
+			regionTop: 90,
+			footprint: 158 + 8 + 21,
+			scale: 1.35,
+		},
+		{
+			name: "844x390 @ 150 %",
+			window: 390,
+			regionTop: 99,
+			footprint: 162 + 8 + 21,
+			scale: 1.5,
+		},
+		{
+			name: "844x390 @ 200 %",
+			window: 390,
+			regionTop: 129,
+			footprint: 174 + 8 + 21,
+			scale: 2,
+		},
+		{
+			name: "iPhone SE 320x568 @ 200 %",
+			window: 568,
+			regionTop: 269,
+			footprint: 120 + 8,
+			scale: 2,
+		},
+	];
+
+	it("the design floor alone pushes the composer past the window on every one of these cells (the regression)", () => {
+		for (const cell of CELLS) {
+			const design = subagentRegionFloor({
+				scale: cell.scale,
+				touchFloor,
+				hasPrompt: true,
+			});
+			expect(
+				column(cell).layout(design).composerBottom,
+				cell.name,
+			).toBeGreaterThan(cell.window);
+		}
+	});
+
+	it("never exceeds the room the column leaves, so the composer's bottom is inside the window, and the next pass agrees", () => {
+		for (const cell of CELLS) {
+			const { layout, next } = column(cell);
+			const design = subagentRegionFloor({
+				scale: cell.scale,
+				touchFloor,
+				hasPrompt: true,
+			});
+			/* First paint: the design floor (nothing measured yet). */
+			expect(
+				subagentRegionLayout({
+					scale: cell.scale,
+					touchFloor,
+					hasPrompt: true,
+					room: null,
+				}),
+			).toEqual({ floor: design, form: "full" });
+			const first = layout(design);
+			const lowered = next(first);
+			const room = cell.window - cell.regionTop - cell.footprint;
+			expect(lowered.floor, cell.name).toBe(room);
+			expect(lowered.floor, cell.name).toBeLessThan(design);
+			const second = layout(lowered.floor);
+			expect(second.composerBottom, cell.name).toBeLessThanOrEqual(cell.window);
+			expect(second.composerOverflow, cell.name).toBe(0);
+			/* A fixed point, not a bounce: the lowered floor reads back as itself. */
+			expect(next(second), cell.name).toEqual(lowered);
+		}
+	});
+
+	it("gives up the prompt's chrome before the transcript's line: label first, then Show more", () => {
+		const se = CELLS[4] as (typeof CELLS)[number];
+		const landscape200 = CELLS[3] as (typeof CELLS)[number];
+		/* SE @ 200 %: 171 pt of room against a 190 pt floor — dropping the label
+		 * (34 + 4 pt) is enough, Show more stays so the brief is still reachable. */
+		expect(column(se).next(column(se).layout(999)).form).toBe("unlabelled");
+		/* 844x390 @ 200 %: 58 pt of room cannot hold a body line, a Show more
+		 * row and a transcript line (17 + 44 + 44 + 44): one ellipsised line. */
+		expect(
+			column(landscape200).next(column(landscape200).layout(999)).form,
+		).toBe("bare");
+		/* Room for the whole floor keeps the whole chrome. */
+		expect(
+			subagentRegionLayout({
+				scale: 1,
+				touchFloor,
+				hasPrompt: true,
+				room: 600,
+			}),
+		).toEqual({
+			floor: subagentRegionFloor({ scale: 1, touchFloor, hasPrompt: true }),
+			form: "full",
+		});
+	});
+
+	it("a composer at rest inside the window leaves the design floor alone", () => {
+		const design = subagentRegionFloor({
+			scale: 1,
+			touchFloor,
+			hasPrompt: true,
+		});
+		/* iPhone 15 portrait at 100 %: the region is far above its floor and the
+		 * composer's footprint ends at the window — room is the region itself. */
+		expect(
+			subagentRegionLayout({
+				scale: 1,
+				touchFloor,
+				hasPrompt: true,
+				room: subagentRegionRoom({ regionHeight: 520, composerOverflow: 0 }),
+			}),
+		).toEqual({ floor: design, form: "full" });
+		/* Half-measured (one of the pair missing) is not measured. */
+		expect(
+			subagentRegionRoom({ regionHeight: 520, composerOverflow: null }),
+		).toBe(null);
+		expect(
+			subagentRegionRoom({ regionHeight: null, composerOverflow: 0 }),
+		).toBe(null);
+		/* Without a prompt the floor still yields, and there is no chrome to drop. */
+		expect(
+			subagentRegionLayout({
+				scale: 2,
+				touchFloor,
+				hasPrompt: false,
+				room: 30,
+			}),
+		).toEqual({ floor: 30, form: "full" });
 	});
 });

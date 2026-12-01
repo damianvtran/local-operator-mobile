@@ -28,7 +28,8 @@ import {
 } from "@/features/session/subagent-composer";
 import {
 	subagentPromptLayout,
-	subagentRegionFloor,
+	subagentRegionLayout,
+	subagentRegionRoom,
 } from "@/features/session/subagent-prompt";
 import { subagentBadge } from "@/features/session/subagent-status";
 import { useComposer } from "@/features/session/use-composer";
@@ -129,9 +130,41 @@ export const SubagentPane = ({
 	 *  open prompt can be bounded to leave the transcript its share of the
 	 *  window (`subagent-prompt.ts`, D1). Null until the first layout. */
 	const [regionHeight, setRegionHeight] = useState<number | null>(null);
-	const onRegionLayout = useCallback((event: LayoutChangeEvent) => {
-		setRegionHeight(event.nativeEvent.layout.height);
-	}, []);
+
+	/* THE COMPOSER'S OVERFLOW (PR #417 design round 2, D7): how far the
+	 * composer's footprint — its carrier, which holds the dock, its gap and the
+	 * inset it pays — runs past the window, read in the SAME layout pass as the
+	 * region's height so the two always describe one column (`subagentRegionRoom`
+	 * pairs them; a pair from two layouts would lower the floor twice and bounce
+	 * it back). Read the way the composer reads its own box: the DOM rect on the
+	 * web, where `measureInWindow` answers from a cache, and `measureInWindow` on
+	 * native, synchronous on Fabric. The carrier's `onLayout` fires when the
+	 * composer changes size, the region's when the column moves it; either way
+	 * the snapshot is of the layout that just settled. */
+	const composerCarrierRef = useRef<View>(null);
+	const [composerOverflow, setComposerOverflow] = useState<number | null>(null);
+	const measureComposerOverflow = useCallback(() => {
+		const report = (bottom: number) =>
+			setComposerOverflow(Math.max(0, Math.round(bottom) - windowHeight));
+		const node = composerCarrierRef.current as unknown as {
+			getBoundingClientRect?: () => DOMRect;
+		} | null;
+		const rect = node?.getBoundingClientRect?.();
+		if (rect) {
+			report(rect.bottom);
+			return;
+		}
+		composerCarrierRef.current?.measureInWindow((_x, y, _w, h) =>
+			report(y + h),
+		);
+	}, [windowHeight]);
+	const onRegionLayout = useCallback(
+		(event: LayoutChangeEvent) => {
+			setRegionHeight(event.nativeEvent.layout.height);
+			measureComposerOverflow();
+		},
+		[measureComposerOverflow],
+	);
 	const promptLayout = subagentPromptLayout({
 		windowHeight,
 		regionHeight,
@@ -454,12 +487,17 @@ export const SubagentPane = ({
 
 	/* The region's floor and the slack above it (D1/D3): what the composer may
 	 * still take is the region's height past the pinned prompt's one-line form
-	 * and one transcript line — never the whole region. */
-	const regionFloor = subagentRegionFloor({
+	 * and one transcript line — never the whole region. The floor itself yields
+	 * to the composer's footprint (D7, `subagentRegionLayout`): a column the
+	 * design floor would overflow lowers the floor by the overflow and collapses
+	 * the prompt's chrome into it, so the controls row never leaves the window. */
+	const region = subagentRegionLayout({
 		scale: effectiveScale,
 		touchFloor: TOUCH_FLOOR,
 		hasPrompt: detail !== null && detail.prompt.length > 0,
+		room: subagentRegionRoom({ regionHeight, composerOverflow }),
 	});
+	const regionFloor = region.floor;
 	const transcriptSlack = Math.max(0, (regionHeight ?? 0) - regionFloor);
 	slackRef.current = transcriptSlack;
 	const composerLimit = heldComposerLimit(composerBox, {
@@ -524,8 +562,10 @@ export const SubagentPane = ({
 
 			{/* The prompt and the transcript share this region; measuring it is
 			    what lets the open prompt leave the transcript its share (D1). */}
+			{/* `overflow-hidden`: a floor lowered under the prompt's bare line
+			    (D7) must clip that line, never paint it under the composer. */}
 			<View
-				className="min-h-0 flex-1"
+				className="min-h-0 flex-1 overflow-hidden"
 				style={{ minHeight: regionFloor }}
 				onLayout={onRegionLayout}
 			>
@@ -540,18 +580,29 @@ export const SubagentPane = ({
 						className="border-b border-hairline px-4 py-2"
 						testID={SURFACE.subagentPrompt}
 					>
-						<Text className="pb-1 text-meta text-ink-dim">
-							{t("mobile.session.subagent.prompt_label")}
-						</Text>
-						<UserMessageClamp
-							fadeColor={canvas}
-							lines={promptLayout.collapsedLines}
-							expandedMaxHeight={promptLayout.expandedMaxHeight}
-						>
-							<Text className="text-body-sm text-ink-muted">
+						{/* The chrome yields in order when the column is short (D7):
+						    the label first, then Show more; the body's line and the
+						    transcript's line are what the lowered floor keeps. */}
+						{region.form === "full" ? (
+							<Text className="pb-1 text-meta text-ink-dim">
+								{t("mobile.session.subagent.prompt_label")}
+							</Text>
+						) : null}
+						{region.form === "bare" ? (
+							<Text className="text-body-sm text-ink-muted" numberOfLines={1}>
 								{detail.prompt}
 							</Text>
-						</UserMessageClamp>
+						) : (
+							<UserMessageClamp
+								fadeColor={canvas}
+								lines={region.form === "full" ? promptLayout.collapsedLines : 1}
+								expandedMaxHeight={promptLayout.expandedMaxHeight}
+							>
+								<Text className="text-body-sm text-ink-muted">
+									{detail.prompt}
+								</Text>
+							</UserMessageClamp>
+						)}
 					</View>
 				) : null}
 
@@ -614,75 +665,80 @@ export const SubagentPane = ({
 			    a message (it resumes), only an old relay takes none. */}
 			{missing && detail === null ? null : messaging ? (
 				<>
-					<Composer
-						testID={SURFACE.subagentComposer}
-						limit={composerLimit}
-						onMeasure={setComposerBox}
-						onLift={onComposerLift}
-						/* What sits above the composer and can change height without
-						 *  the composer's own box moving: the todos, an error line, the
-						 *  chrome form (QA #211 round 3 Q5's lesson). The resume hint is
-						 *  the list's footer, inside the region, so it is not one. */
-						measureKey={`${compact ? "compact" : "tall"}|${todos.total}|${detail?.error_text ? "error" : ""}`}
-						compact={
-							compact
-								? {
-										maxHeight: Math.round(
-											windowHeight * COMPACT_COMPOSER_SHARE,
-										),
-									}
-								: null
-						}
-						controlTestIDs={{
-							send: CONTROL.subagentComposerSend,
-							stop: CONTROL.subagentComposerStop,
-						}}
-						stopAccessibilityLabel={t(
-							"mobile.session.subagent_composer.stop_label",
-						)}
-						placeholder={childComposerPlaceholder(child.state.note)}
-						controls={composer.controls}
-						draft={composer.draft}
-						onDraftChange={composer.setDraft}
-						images={composer.images}
-						onRemoveImage={composer.removeImage}
-						onAttach={composer.attach}
-						onPasteFile={composer.pasteFile}
-						onPasteImages={composer.pasteImages}
-						attaching={composer.attaching}
-						onAttachOpen={composer.abandonAttach}
-						voice={composer.voice}
-						onSend={composer.send}
-						onClearDraft={() => {
-							composer.clearUnsentDraft();
-							child.clearError();
-						}}
-						onDismissError={() => {
-							composer.dismissError();
-							child.clearError();
-						}}
-						onStop={composer.stop}
-						stopping={composer.stopping}
-						retainedMessage={
-							composer.retained !== null
-								? t("mobile.session.composer.retained_instruction")
-								: null
-						}
-						notice={composer.notice}
-						onRetry={composer.retry}
-						showResume={false}
-						onResume={composer.send}
-						error={composer.error ?? child.settingsError}
-						queuedCount={child.state.queuedSteers}
-						bottomInset={insets.bottom}
-						modelChip={chips.model}
-						effortChip={chips.effort}
-						onOpenRunSettings={() => setRunSettingsOpen(true)}
-						/* No slash commands on a child: the relay's slash route is the
-						 *  parent's (`use-composer.ts`), so no sheet opens here. */
-						slashQuery={null}
-						slashSheet={null}
-					/>
+					{/* The carrier the overflow is read from (D7): the composer's
+					    root pays the inset and the dock's gap inside it, so this box's
+					    bottom is the footprint's. */}
+					<View ref={composerCarrierRef} onLayout={measureComposerOverflow}>
+						<Composer
+							testID={SURFACE.subagentComposer}
+							limit={composerLimit}
+							onMeasure={setComposerBox}
+							onLift={onComposerLift}
+							/* What sits above the composer and can change height without
+							 *  the composer's own box moving: the todos, an error line, the
+							 *  chrome form (QA #211 round 3 Q5's lesson). The resume hint is
+							 *  the list's footer, inside the region, so it is not one. */
+							measureKey={`${compact ? "compact" : "tall"}|${todos.total}|${detail?.error_text ? "error" : ""}`}
+							compact={
+								compact
+									? {
+											maxHeight: Math.round(
+												windowHeight * COMPACT_COMPOSER_SHARE,
+											),
+										}
+									: null
+							}
+							controlTestIDs={{
+								send: CONTROL.subagentComposerSend,
+								stop: CONTROL.subagentComposerStop,
+							}}
+							stopAccessibilityLabel={t(
+								"mobile.session.subagent_composer.stop_label",
+							)}
+							placeholder={childComposerPlaceholder(child.state.note)}
+							controls={composer.controls}
+							draft={composer.draft}
+							onDraftChange={composer.setDraft}
+							images={composer.images}
+							onRemoveImage={composer.removeImage}
+							onAttach={composer.attach}
+							onPasteFile={composer.pasteFile}
+							onPasteImages={composer.pasteImages}
+							attaching={composer.attaching}
+							onAttachOpen={composer.abandonAttach}
+							voice={composer.voice}
+							onSend={composer.send}
+							onClearDraft={() => {
+								composer.clearUnsentDraft();
+								child.clearError();
+							}}
+							onDismissError={() => {
+								composer.dismissError();
+								child.clearError();
+							}}
+							onStop={composer.stop}
+							stopping={composer.stopping}
+							retainedMessage={
+								composer.retained !== null
+									? t("mobile.session.composer.retained_instruction")
+									: null
+							}
+							notice={composer.notice}
+							onRetry={composer.retry}
+							showResume={false}
+							onResume={composer.send}
+							error={composer.error ?? child.settingsError}
+							queuedCount={child.state.queuedSteers}
+							bottomInset={insets.bottom}
+							modelChip={chips.model}
+							effortChip={chips.effort}
+							onOpenRunSettings={() => setRunSettingsOpen(true)}
+							/* No slash commands on a child: the relay's slash route is the
+							 *  parent's (`use-composer.ts`), so no sheet opens here. */
+							slashQuery={null}
+							slashSheet={null}
+						/>
+					</View>
 					<SessionRunSettingsSheet
 						visible={runSettingsOpen}
 						onClose={() => setRunSettingsOpen(false)}

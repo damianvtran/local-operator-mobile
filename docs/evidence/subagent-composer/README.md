@@ -33,3 +33,21 @@ designer's D1 and D2 findings were made on, re-captured after the fix:
 
 The review receipts themselves are `review-round-1.md` (code + real-relay QA)
 and `design-round-1.md` (design/UX), filed by the reviewers.
+
+## Agent review round 2 — remediation frames (D7)
+
+Same harness and mock (`tools/visual/capture.ts`, one relay per run, every
+process reaped by pid), built from the round-2 remediation head. The round-2
+designer's D7 regression cells, re-captured after the fix, with the geometry
+read from a CDP probe on the same stack (window-coordinate pt; the home
+indicator inset on the landscape cell is 21, so a controls row inside the
+window ends at or above 369):
+
+| frame | what it shows | controls row bottom (before → after) |
+|---|---|---|
+| `round2-D7-landscape-844x390-{100,135,150,200}-{light,dark}.png` | a running child on iPhone 15 landscape 844×390: the region's floor now yields to the composer's footprint (`subagentRegionLayout`), the prompt's chrome collapses into it (label first, then Show more), and the dock ends at 361 — where the parent's does — at every scale. | 100 %: 361 → 345 · 135 %: 393 → 355 · 150 %: 411 → 351 · 200 %: 471 → 339 (window 390) |
+| `round2-D1-se-200-settled-{light,dark}.png` | a settled child on iPhone SE 320×568 at 200 %: the prompt block drops its label but keeps its line and Show more (269–378), one transcript line (378–422), the card at 422–560 fully inside the window (was 459–579). | 571 → 552 (window 568) |
+| `round2-parent-landscape-844x390-{100,200}-light.png` | the parent session's composer on the same landscape cell, unchanged: dock 205–361 at both scales; 72 px differ from the round-2 designer's frames, all in the elapsed timer. | 357 → 357 |
+
+The review receipts are `review-round-2.md` (code + real-relay QA) and
+`design-round-2.md` (design/UX), filed by the reviewers.
