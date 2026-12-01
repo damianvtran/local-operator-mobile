@@ -1326,6 +1326,28 @@ describe("singleReceiptSenderOf and factsOverRows receiptSender wiring", () => {
 		expect(byPid.receiptSender).toBe("pid 92064");
 		expect(barPhrases(byPid)).toEqual(["Message from pid 92064"]);
 
+		// Non-positive PIDs (`0` = unknown/disk-rebuilt process, negative) are rejected (R-MINOR-2).
+		expect(
+			factsOverRows([
+				row({
+					id: "p-zero-pid",
+					kind: "peer_message",
+					text: "Ping",
+					details: { sender: { pid: 0 } },
+				}),
+			]).receiptSender,
+		).toBeUndefined();
+		expect(
+			factsOverRows([
+				row({
+					id: "p-neg-pid",
+					kind: "peer_message",
+					text: "Ping",
+					details: { sender: { pid: -5 } },
+				}),
+			]).receiptSender,
+		).toBeUndefined();
+
 		// Quiet `no_reply` alongside a single peer receipt still resolves receiptSender.
 		const withQuietClose = factsOverRows([
 			row({
@@ -1391,6 +1413,31 @@ describe("singleReceiptSenderOf and factsOverRows receiptSender wiring", () => {
 			}),
 		]);
 		expect(operatorRow.receiptSender).toBeUndefined();
+
+		// Whitespace/bidi/control-only `hub_message` labels return `null` rather
+		// than leaking hardcoded English `"Subagent"` (R-MAJOR-3).
+		expect(
+			singleReceiptSenderOf([
+				row({
+					id: "hm-bidi",
+					kind: "notice",
+					custom_type: "hub_message",
+					text: "Update",
+					details: { label: " \u202e\u200b\u0007 " },
+				}),
+			]),
+		).toBeNull();
+		expect(
+			singleReceiptSenderOf([
+				row({
+					id: "hm-named",
+					kind: "notice",
+					custom_type: "hub_message",
+					text: "Update",
+					details: { label: " reviewer " },
+				}),
+			]),
+		).toBe("reviewer");
 	});
 
 	it("populates receiptSender for a single team_bridge_message receipt", () => {

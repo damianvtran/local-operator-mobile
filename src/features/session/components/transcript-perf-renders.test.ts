@@ -80,7 +80,6 @@ vi.mock("react-native", async () => {
 		Platform: { OS: "web" },
 		Animated: undefined,
 		Easing: undefined,
-		I18nManager: { isRTL: false },
 		View: passthrough,
 		Text: passthrough,
 		Pressable: passthrough,

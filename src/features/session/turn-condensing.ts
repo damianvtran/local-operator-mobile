@@ -126,6 +126,7 @@ import {
 	canonicalRowKey,
 	displayToolName,
 	hubLabel,
+	hubSenderName,
 	isBridgeReceipt,
 	isCalmJobResultNotice,
 	isHubReceipt,
@@ -1156,12 +1157,7 @@ export function singleReceiptSenderOf(
 		receipt.kind === "notice" &&
 		(receipt.custom_type || receipt.details.custom_kind) === "hub_message"
 	) {
-		const candidate =
-			receipt.details.label ||
-			receipt.details.job_id ||
-			receipt.details.sender?.conversation_name ||
-			receipt.details.sender?.session_id;
-		return candidate ? hubLabel(receipt) : null;
+		return hubSenderName(receipt);
 	}
 	if (isCalmJobResultNotice(receipt)) {
 		return jobResultLabel(receipt);

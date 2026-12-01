@@ -42,28 +42,50 @@ const folds = vi.hoisted(() => ({
 		onPress?: () => void;
 		accessibilityRole?: string;
 		accessibilityLabel?: string;
+		className?: string;
 	}>,
+	views: [] as Array<{ className?: string }>,
+	texts: [] as Array<{ text: string; className?: string; dir?: string }>,
 }));
 
 vi.mock("react-native", async () => {
-	const React = await import("react");
 	const passthrough = ({ children }: { children?: React.ReactNode }) =>
 		children ?? null;
 	return {
 		Platform: { OS: "web" },
-		View: passthrough,
-		Text: passthrough,
+		View: (props: { children?: React.ReactNode; className?: string }) => {
+			folds.views.push({ className: props.className });
+			return props.children ?? null;
+		},
+		Text: (props: {
+			children?: React.ReactNode;
+			className?: string;
+			dir?: string;
+		}) => {
+			const text =
+				typeof props.children === "string" || typeof props.children === "number"
+					? String(props.children)
+					: "";
+			folds.texts.push({
+				text,
+				className: props.className,
+				dir: props.dir,
+			});
+			return props.children ?? null;
+		},
 		Pressable: (props: {
 			children?: React.ReactNode;
 			onPress?: () => void;
 			accessibilityRole?: string;
 			accessibilityLabel?: string;
+			className?: string;
 		}) => {
 			if (props.accessibilityRole === "button") {
 				folds.pressedButtons.push({
 					onPress: props.onPress,
 					accessibilityRole: props.accessibilityRole,
 					accessibilityLabel: props.accessibilityLabel,
+					className: props.className,
 				});
 			}
 			return props.children ?? null;
@@ -172,6 +194,7 @@ const { GROUP_STEP_PT, GroupInsetContext } = await import(
 const { shouldFold, firstLine } = await import(
 	"@/features/session/components/collapsed-row"
 );
+const { DirectionProvider } = await import("@/ui/direction");
 
 const seed = JSON.parse(
 	readFileSync(
@@ -197,16 +220,32 @@ let root: ReturnType<typeof createRoot> | null = null;
 
 const render = async (
 	row: TranscriptEntry,
-	extra: { onOpenAgent?: (jobId: string) => void; groupInsetPt?: number } = {},
+	extra: {
+		onOpenAgent?: (jobId: string) => void;
+		groupInsetPt?: number;
+		direction?: "ltr" | "rtl";
+		locale?: string;
+	} = {},
 ) => {
 	folds.seen.length = 0;
 	folds.calm.length = 0;
 	folds.pressedButtons.length = 0;
-	const { groupInsetPt = 0, ...rowProps } = extra;
+	folds.views.length = 0;
+	folds.texts.length = 0;
+	const {
+		groupInsetPt = 0,
+		direction = "ltr",
+		locale = direction === "rtl" ? "ur" : "en",
+		...rowProps
+	} = extra;
 	const element = createElement(
-		GroupInsetContext.Provider,
-		{ value: groupInsetPt },
-		createElement(TranscriptRow, { entry: row, ...rowProps }),
+		DirectionProvider,
+		{ direction, locale } as Parameters<typeof DirectionProvider>[0],
+		createElement(
+			GroupInsetContext.Provider,
+			{ value: groupInsetPt },
+			createElement(TranscriptRow, { entry: row, ...rowProps }),
+		),
 	);
 	await act(async () => root?.render(element));
 	return folds.seen;
@@ -219,6 +258,15 @@ const textOf = (node: TextNode): string =>
 
 beforeEach(() => {
 	dom = installDomShim();
+	// `DirectionProvider`'s web effect syncs `dir`/`lang` on `document.documentElement`;
+	// `dom-shim` omits `documentElement`, so provide a minimal attribute store.
+	const attrs = new Map<string, string>();
+	(globalThis.document as unknown as Record<string, unknown>).documentElement =
+		{
+			getAttribute: (name: string) => attrs.get(name) ?? null,
+			setAttribute: (name: string, value: string) => attrs.set(name, value),
+			removeAttribute: (name: string) => attrs.delete(name),
+		};
 	vi.stubGlobal("requestAnimationFrame", () => 0);
 	vi.stubGlobal("cancelAnimationFrame", () => {});
 	root = createRoot(dom.container as Element);
@@ -412,6 +460,17 @@ describe("which event kinds fold", () => {
 		expect(folds.calm).toHaveLength(0);
 		expect(folds.seen).toHaveLength(0);
 
+		// Warning job_result NEVER collapses calmly (R-MINOR-1: matches fold-model.ts).
+		await render(
+			entry({
+				kind: "notice",
+				custom_type: "job_result",
+				text: "background job 'nightly-lint' completed with warnings",
+				details: { severity: "warning" },
+			}),
+		);
+		expect(folds.calm).toHaveLength(0);
+
 		// Music job_result NEVER collapses calmly.
 		await render(
 			entry({
@@ -422,6 +481,77 @@ describe("which event kinds fold", () => {
 			}),
 		);
 		expect(folds.calm).toHaveLength(0);
+	});
+
+	it("omits blank prose blocks on empty-body standalone receipts (R-MINOR-3)", async () => {
+		await render(
+			entry({
+				kind: "peer_message",
+				text: "",
+				details: { sender: { conversation_name: "reviewer" } },
+			}),
+		);
+		expect(folds.calm).toEqual([{ label: "Message from reviewer" }]);
+		expect(
+			folds.texts.filter((node) => node.className?.includes("text-body-read")),
+		).toHaveLength(0);
+
+		await render(
+			entry({
+				kind: "subagent_message",
+				text: "",
+				details: { direction: "to_parent", label: "coder", job_id: "job-9" },
+			}),
+		);
+		expect(folds.calm).toEqual([{ label: "Message from coder" }]);
+		expect(
+			folds.texts.filter((node) => node.className?.includes("text-body-read")),
+		).toHaveLength(0);
+	});
+
+	it("avoids empty spacer row when standalone hub has open control without text meta, styles focus/hover (D4/D6), and applies composedDir in RTL", async () => {
+		const opened: string[] = [];
+		await render(
+			entry({
+				kind: "subagent_message",
+				text: "Ready for merge",
+				details: { direction: "to_parent", job_id: "job-bare-7" },
+			}),
+			{ onOpenAgent: (jobId) => opened.push(jobId) },
+		);
+		expect(folds.calm).toEqual([{ label: "Message from job-bare-7" }]);
+		// No empty `min-w-0 flex-1` spacer row when `route` and `intentLine` are absent.
+		expect(
+			folds.views.some((v) => v.className?.includes("min-w-0 flex-1")),
+		).toBe(false);
+		expect(folds.views.some((v) => v.className === "items-start")).toBe(true);
+		// D6: `openAgentControl` carries web hover/active wash and focus-visible ring.
+		const openBtn = folds.pressedButtons.find(
+			(b) => b.accessibilityLabel === "Open job-bare-7",
+		);
+		expect(openBtn?.className).toContain("web:focus-visible:outline");
+		expect(openBtn?.className).toContain("web:hover:bg-row-hover");
+		openBtn?.onPress?.();
+		expect(opened).toEqual(["job-bare-7"]);
+
+		// D4: RTL standalone hub route & intent metadata carry `dir="rtl"` via `composedDir`.
+		await render(
+			entry({
+				kind: "subagent_message",
+				text: "Build finished",
+				details: {
+					direction: "to_parent",
+					job_id: "job-7",
+					label: "coder",
+					expects_reply: true,
+				},
+			}),
+			{ direction: "rtl", locale: "ur", onOpenAgent: () => {} },
+		);
+		const routeText = folds.texts.find((t) => t.text === "Job job-7");
+		const intentText = folds.texts.find((t) => t.text === "Reply requested");
+		expect(routeText?.dir).toBe("rtl");
+		expect(intentText?.dir).toBe("rtl");
 	});
 
 	it("keeps operator hub receipts and unstamped child launch prompts untouched", async () => {

@@ -70,6 +70,7 @@ import {
 	userMessageMoreId,
 } from "@/ui/a11y";
 import { useTheme } from "@/ui/appearance";
+import { useComposedDir } from "@/ui/direction";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { cx } from "@/ui/variants";
 import { TranscriptFiles } from "./transcript-files";
@@ -266,6 +267,7 @@ const TranscriptRowBody = ({
 	 *  matching `<TurnBar>`, while expanded group members keep the technical
 	 *  `<CollapsedRow>` / glyph-rail style without remounting. */
 	const insideGroup = useContext(GroupInsetContext) > 0;
+	const composedDir = useComposedDir();
 	/* The image-gen arm: a tool row in the detection set renders as the progress
 	 *  card instead of the generic tool row (`imagegen.ts` owns the set and the
 	 *  view-model; this file only chooses which treatment to hand it to). */
@@ -576,7 +578,9 @@ const TranscriptRowBody = ({
 					<View testID={testID}>
 						<CalmReceiptDisclosure label={calmLabel} {...fold}>
 							{where ? (
-								<Text className="text-meta text-ink-dim">{where}</Text>
+								<Text className="text-meta text-ink-dim" {...composedDir}>
+									{where}
+								</Text>
 							) : null}
 							{entry.text ? (
 								<Text className="text-body-read text-ink">{entry.text}</Text>
@@ -834,7 +838,10 @@ const TranscriptRowBody = ({
 					agent: hubLabel(entry),
 				})}
 				onPress={() => onOpenAgent(entry.details.job_id ?? "")}
-				className={floored ? "items-center justify-center px-2" : undefined}
+				className={cx(
+					"rounded-sm active:bg-row-hover web:hover:bg-row-hover web:focus-visible:outline web:focus-visible:outline-2 web:focus-visible:-outline-offset-2 web:focus-visible:outline-accent",
+					floored && "items-center justify-center px-2",
+				)}
 				style={
 					floored
 						? { minHeight: TOUCH_FLOOR, minWidth: TOUCH_FLOOR }
@@ -852,7 +859,7 @@ const TranscriptRowBody = ({
 	 *  `Hub · From …` label. */
 	const route =
 		hub && entry.details.job_id && entry.details.label ? (
-			<Text className="text-meta text-ink-muted">
+			<Text className="text-meta text-ink-muted" {...composedDir}>
 				{`Job ${entry.details.job_id}`}
 			</Text>
 		) : null;
@@ -862,8 +869,16 @@ const TranscriptRowBody = ({
 	 *  (`isOperatorReceipt`) and unstamped child launch prompts stay untouched;
 	 *  rows expanded inside a group (`insideGroup`) keep the technical rail. */
 	if (!insideGroup && kind === "peer") {
-		const peerWho = peerSenderName(sender);
-		const peerMeta = peerSenderMeta(sender, peerWho);
+		// When `loadBridgeBody` is absent (remote sessions or older relays), live
+		// Team Bridge echoes fall here: resolve sender and room/DM metadata via
+		// the bridge helpers so they match `isBridgeReceipt` and `singleReceiptSenderOf`.
+		const liveBridge = isLiveBridgeEcho(entry);
+		const peerWho = liveBridge
+			? bridgeSenderName(entry)
+			: peerSenderName(sender);
+		const peerMeta = liveBridge
+			? bridgeReceiptMeta(entry)
+			: peerSenderMeta(sender, peerWho);
 		const calmLabel = peerWho
 			? t("relay.transcript.tool_group.message_from", { name: peerWho })
 			: t("relay.transcript.label.peer");
@@ -871,9 +886,13 @@ const TranscriptRowBody = ({
 			<View testID={testID}>
 				<CalmReceiptDisclosure label={calmLabel} {...fold}>
 					{peerMeta ? (
-						<Text className="text-meta text-ink-dim">{peerMeta}</Text>
+						<Text className="text-meta text-ink-dim" {...composedDir}>
+							{peerMeta}
+						</Text>
 					) : null}
-					<Text className="text-body-read text-ink">{body}</Text>
+					{body ? (
+						<Text className="text-body-read text-ink">{body}</Text>
+					) : null}
 					{images}
 				</CalmReceiptDisclosure>
 				{anchors}
@@ -883,27 +902,33 @@ const TranscriptRowBody = ({
 	if (!insideGroup && hub && !isOperatorReceipt(entry)) {
 		const intentLine = intent.join(" · ");
 		const openControl = openAgentControl(true);
-		const hasHubMeta =
-			route !== null || intentLine.length > 0 || openControl !== null;
+		const hasTextMeta = route !== null || intentLine.length > 0;
 		return (
 			<View testID={testID}>
 				<CalmReceiptDisclosure
 					label={t("relay.transcript.tool_group.message_from", { name: who })}
 					{...fold}
 				>
-					{hasHubMeta ? (
+					{hasTextMeta ? (
 						<View className="flex-row items-center justify-between gap-2">
 							<View className="min-w-0 flex-1 gap-1">
 								{route}
 								{intentLine.length > 0 ? (
-									<Text className="text-meta text-ink-dim">{intentLine}</Text>
+									<Text className="text-meta text-ink-dim" {...composedDir}>
+										{intentLine}
+									</Text>
 								) : null}
 							</View>
 							{openControl}
 						</View>
 					) : null}
-					<Text className="text-body-read text-ink">{body}</Text>
+					{body ? (
+						<Text className="text-body-read text-ink">{body}</Text>
+					) : null}
 					{images}
+					{!hasTextMeta && openControl !== null ? (
+						<View className="items-start">{openControl}</View>
+					) : null}
 				</CalmReceiptDisclosure>
 				{anchors}
 			</View>

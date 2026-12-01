@@ -208,12 +208,25 @@ describe("inbound Team Bridge card", () => {
 		expect(markup).not.toContain("bcmsg_live0001");
 		expect(markup).not.toContain("&lt;team-bridge&gt;");
 
-		// An old relay: the echo stays the peer row it always was.
+		// An old relay / remote conversation (`loadBridgeBody` absent): standalone
+		// live Team Bridge echo still resolves sender + DM meta calmly (`R-MAJOR-2`).
 		const old = renderToStaticMarkup(
 			createElement(TranscriptRow, { entry: parsed }),
 		);
 		expect(old).not.toContain("-bridge-body");
 		expect(old).not.toContain("Ola · DM");
+		expect(old).toContain("Message from Ola");
+		expect(old).not.toContain("Peer message");
+
+		const oldOpen = renderToStaticMarkup(
+			createElement(TranscriptRow, {
+				entry: parsed,
+				open: true,
+				onToggleOpen: () => {},
+			}),
+		);
+		expect(oldOpen).toContain("Message from Ola");
+		expect(oldOpen).toContain("DM");
 	});
 
 	it("paints the live notice arm (custom_kind only) as the card", () => {

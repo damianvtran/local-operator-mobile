@@ -147,6 +147,23 @@ export const isOwnRow = (kind: RowKind): boolean => kind === "user";
 export const peerLabel = (sender: PeerSender | undefined): string =>
 	sender?.conversation_name ?? sender?.session_id ?? "another session";
 
+const POSITIVE_PID_RE = /^[1-9]\d*$/;
+
+/** Format a positive process ID (`pid > 0`), rejecting `0` (unknown/disk-rebuilt
+ *  process) and negative values so callers fall back cleanly. */
+function formatPositivePid(rawPid: unknown): string {
+	if (typeof rawPid === "number") {
+		if (!Number.isFinite(rawPid)) return "";
+		const pid = Math.trunc(rawPid);
+		return pid > 0 ? `pid ${pid}` : "";
+	}
+	if (typeof rawPid === "string") {
+		const clean = sanitizeIdentityField(rawPid);
+		return POSITIVE_PID_RE.test(clean) ? `pid ${clean}` : "";
+	}
+	return "";
+}
+
 /** Sanitized display name for a peer receipt (`conversation_name`, then
  *  `model_label`, then `session_id`, then `pid <n>`), or `null` when no
  *  identifying sender field exists. Used by standalone calm disclosures and
@@ -163,15 +180,7 @@ export function peerSenderName(sender: PeerSender | undefined): string | null {
 		const clean = sanitizeIdentityField(field);
 		if (clean) return clean;
 	}
-	const rawPid: unknown = sender.pid;
-	if (typeof rawPid === "number" && Number.isFinite(rawPid)) {
-		return `pid ${Math.trunc(rawPid)}`;
-	}
-	if (typeof rawPid === "string") {
-		const cleanPid = sanitizeIdentityField(rawPid);
-		if (cleanPid) return `pid ${cleanPid}`;
-	}
-	return null;
+	return formatPositivePid(sender.pid) || null;
 }
 
 /** Optional secondary peer route metadata shown inside an expanded standalone
@@ -189,13 +198,8 @@ export function peerSenderMeta(
 	};
 	const model = sanitizeIdentityField(sender.model_label);
 	if (model) pushUnique(model);
-	const rawPid: unknown = sender.pid;
-	if (typeof rawPid === "number" && Number.isFinite(rawPid)) {
-		pushUnique(`pid ${Math.trunc(rawPid)}`);
-	} else if (typeof rawPid === "string") {
-		const cleanPid = sanitizeIdentityField(rawPid);
-		if (cleanPid) pushUnique(`pid ${cleanPid}`);
-	}
+	const pidLabel = formatPositivePid(sender.pid);
+	if (pidLabel) pushUnique(pidLabel);
 	const sid = sanitizeIdentityField(sender.session_id);
 	if (sid && parts.length === 0) pushUnique(sid);
 	return parts.join(" · ");
@@ -274,11 +278,16 @@ export const isJobResultNotice = (entry: TranscriptEntry): boolean =>
 	entry.kind === "notice" &&
 	(entry.custom_type || entry.details.custom_kind) === "job_result";
 
-/** Non-music, non-error `job_result` notice eligible for calm standalone
- *  disclosure (errors and audio/music outputs stay visible outside the fold). */
+/** Non-music, non-error/non-warning `job_result` notice eligible for calm
+ *  standalone disclosure (errors, warnings, and audio/music outputs stay
+ *  visible outside the fold, matching `fold-model.ts` / `turn-condensing.ts`). */
 export function isCalmJobResultNotice(entry: TranscriptEntry): boolean {
 	if (!isJobResultNotice(entry)) return false;
-	if (entry.details.severity === "error" || entry.error.trim().length > 0) {
+	if (
+		entry.details.severity === "error" ||
+		entry.details.severity === "warning" ||
+		entry.error.trim().length > 0
+	) {
 		return false;
 	}
 	const extra = entry.details as Record<string, unknown>;
@@ -421,6 +430,26 @@ export function operatorLabel(surface: unknown): string {
 	return t("mobile.session.hub_label.operator", { surface: t(key) });
 }
 
+/** Sanitized sender name from hub receipt fields (`label`, `job_id`,
+ *  `sender.conversation_name`, `sender.session_id`), or `null` when every field
+ *  is absent or reduces to empty after stripping whitespace and control/bidi
+ *  characters (prevents unnamed `hub_message` notices from leaking English
+ *  `"Subagent"` into localized `Message from {name}`). */
+export function hubSenderName(
+	entry: Pick<TranscriptEntry, "details">,
+): string | null {
+	for (const field of [
+		entry.details.label,
+		entry.details.job_id,
+		entry.details.sender?.conversation_name,
+		entry.details.sender?.session_id,
+	]) {
+		const value = sanitizeIdentityField(field);
+		if (value) return value;
+	}
+	return null;
+}
+
 /** Same advisory label in the row and group; no manufactured parent/session ID. */
 export function hubLabel(
 	entry: Pick<TranscriptEntry, "kind" | "details">,
@@ -429,22 +458,8 @@ export function hubLabel(
 	 * below would fall through to "Parent", and a `label` a future relay adds
 	 * must not re-attribute the human's words to an agent. */
 	if (isOperatorReceipt(entry)) return operatorLabel(entry.details.surface);
-	for (const field of [
-		entry.details.label,
-		entry.details.job_id,
-		entry.details.sender?.conversation_name,
-		entry.details.sender?.session_id,
-	]) {
-		if (typeof field !== "string") continue;
-		const value = field
-			.split("")
-			.filter((character) => !isHubIdentityControl(character.charCodeAt(0)))
-			.join("")
-			.replace(HUB_IDENTITY_SPACE, " ")
-			.trim()
-			.slice(0, 120);
-		if (value) return value;
-	}
+	const named = hubSenderName(entry);
+	if (named) return named;
 	return entry.kind === "parent_message" ? "Parent" : "Subagent";
 }
 

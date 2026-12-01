@@ -12,7 +12,7 @@ import {
 	type QuietGroup,
 } from "@/features/session/turn-condensing";
 import { quietGroupId, ROLE } from "@/ui/a11y";
-import { useComposedDir } from "@/ui/direction";
+import { useComposedDir, useIsRTL } from "@/ui/direction";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { cx } from "@/ui/variants";
 
@@ -53,6 +53,7 @@ export const QuietGroupBar = ({
 	// site — the turn bar's own split.
 	const [what, ...details] = groupPhrases(group);
 	// A composed line (label + counts): state the page's base, never `auto` (Q2-1).
+	const isRtl = useIsRTL();
 	const composedDir = useComposedDir();
 	const [pressed, setPressed] = useState(false);
 	const [hovered, setHovered] = useState(false);
@@ -71,6 +72,7 @@ export const QuietGroupBar = ({
 			style={{ minHeight: TOUCH_FLOOR }}
 			className={cx(
 				CALM_DISCLOSURE_PRESSABLE_CLASS,
+				isRtl ? "py-1" : "py-2",
 				(pressed || hovered) && TRACE_PRESS_WASH_CLASS,
 			)}
 		>
@@ -78,7 +80,10 @@ export const QuietGroupBar = ({
 				<Text
 					numberOfLines={1}
 					ellipsizeMode="tail"
-					className="min-w-0 shrink text-body-sm text-ink-dim"
+					className={cx(
+						"min-w-0 shrink text-trace text-ink-muted",
+						isRtl && "py-2",
+					)}
 					{...composedDir}
 				>
 					{what}
