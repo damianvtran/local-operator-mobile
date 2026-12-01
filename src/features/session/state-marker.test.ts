@@ -142,13 +142,20 @@ describe("sessionStateFlags", () => {
 		 *  another. The header is where the state is painted; the row is where it is
 		 *  decided. */
 		const headerLevel = ["tags-header"];
+		/* The tablet's two-pane session is the fifth: a SELECTED child is screen
+		 *  state a tap (or the capture's `lo-subagent` hook) produces, never a
+		 *  projection fact — the roster names children, the reader picks one — so
+		 *  the marker sits on the split row itself (`app/(app)/session/[id].tsx`),
+		 *  not on a flag (`docs/SUBAGENT_COMPOSER.md` §6). */
+		const splitLevel = ["subagent-split"];
 		const derived = Object.keys(STATE_MARKER.session)
 			.filter(
 				(state) =>
 					!screenLevel.includes(state) &&
 					!findLevel.includes(state) &&
 					!railLevel.includes(state) &&
-					!headerLevel.includes(state),
+					!headerLevel.includes(state) &&
+					!splitLevel.includes(state),
 			)
 			.sort();
 		expect(

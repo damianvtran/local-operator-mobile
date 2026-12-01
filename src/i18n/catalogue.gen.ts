@@ -1021,6 +1021,7 @@ export type CatalogueKey =
 	| "mobile.session.composer.retained_instruction"
 	| "mobile.session.composer.retry_not_sent_storage"
 	| "mobile.session.composer.settings_not_applied"
+	| "mobile.session.composer.stop_turn_label"
 	| "mobile.session.conversation_details"
 	| "mobile.session.diagram.close"
 	| "mobile.session.diagram.copied"
@@ -1119,8 +1120,15 @@ export type CatalogueKey =
 	| "mobile.session.subagent.status"
 	| "mobile.session.subagent.unavailable_headline"
 	| "mobile.session.subagent.unavailable_next"
+	| "mobile.session.subagent_composer.placeholder_live"
+	| "mobile.session.subagent_composer.placeholder_pending"
+	| "mobile.session.subagent_composer.placeholder_resume"
+	| "mobile.session.subagent_composer.resume_hint"
+	| "mobile.session.subagent_composer.stop_label"
+	| "mobile.session.subagent_composer.unsupported"
 	| "mobile.session.subagent_open"
 	| "mobile.session.subagent_open_short"
+	| "mobile.session.subagent_split.close"
 	| "mobile.session.subagents_hint"
 	| "mobile.session.tray.context"
 	| "mobile.session.tray.context_estimate"
@@ -2436,6 +2444,7 @@ export type NoParamKey =
 	| "mobile.session.composer.retained_instruction"
 	| "mobile.session.composer.retry_not_sent_storage"
 	| "mobile.session.composer.settings_not_applied"
+	| "mobile.session.composer.stop_turn_label"
 	| "mobile.session.conversation_details"
 	| "mobile.session.diagram.close"
 	| "mobile.session.diagram.copied"
@@ -2515,7 +2524,14 @@ export type NoParamKey =
 	| "mobile.session.subagent.screen_title"
 	| "mobile.session.subagent.unavailable_headline"
 	| "mobile.session.subagent.unavailable_next"
+	| "mobile.session.subagent_composer.placeholder_live"
+	| "mobile.session.subagent_composer.placeholder_pending"
+	| "mobile.session.subagent_composer.placeholder_resume"
+	| "mobile.session.subagent_composer.resume_hint"
+	| "mobile.session.subagent_composer.stop_label"
+	| "mobile.session.subagent_composer.unsupported"
 	| "mobile.session.subagent_open_short"
+	| "mobile.session.subagent_split.close"
 	| "mobile.session.subagents_hint"
 	| "mobile.session.user_message.show_less"
 	| "mobile.session.user_message.show_more"
@@ -3918,6 +3934,7 @@ export type MessageParams = {
 	"mobile.session.composer.retained_instruction": NoParams;
 	"mobile.session.composer.retry_not_sent_storage": NoParams;
 	"mobile.session.composer.settings_not_applied": NoParams;
+	"mobile.session.composer.stop_turn_label": NoParams;
 	"mobile.session.conversation_details": NoParams;
 	"mobile.session.diagram.close": NoParams;
 	"mobile.session.diagram.copied": NoParams;
@@ -4016,8 +4033,15 @@ export type MessageParams = {
 	"mobile.session.subagent.status": { status: string };
 	"mobile.session.subagent.unavailable_headline": NoParams;
 	"mobile.session.subagent.unavailable_next": NoParams;
+	"mobile.session.subagent_composer.placeholder_live": NoParams;
+	"mobile.session.subagent_composer.placeholder_pending": NoParams;
+	"mobile.session.subagent_composer.placeholder_resume": NoParams;
+	"mobile.session.subagent_composer.resume_hint": NoParams;
+	"mobile.session.subagent_composer.stop_label": NoParams;
+	"mobile.session.subagent_composer.unsupported": NoParams;
 	"mobile.session.subagent_open": { agent: string | number };
 	"mobile.session.subagent_open_short": NoParams;
+	"mobile.session.subagent_split.close": NoParams;
 	"mobile.session.subagents_hint": NoParams;
 	"mobile.session.tray.context": { percent: string | number };
 	"mobile.session.tray.context_estimate": { percent: string | number };
@@ -5537,6 +5561,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.composer.retained_instruction": "An earlier instruction may have been delivered. Retry that earlier instruction before sending your current draft.",
 	"mobile.session.composer.retry_not_sent_storage": "This retry attempt wasn’t sent. Couldn’t prepare the earlier instruction safely for retry. Try the earlier instruction again. Your current draft hasn’t been sent.",
 	"mobile.session.composer.settings_not_applied": "The session reopened, but your model or effort choice couldn’t be applied, so nothing was sent. Try again, or choose a different model or effort.",
+	"mobile.session.composer.stop_turn_label": "Stop the running turn",
 	"mobile.session.conversation_details": "Conversation details",
 	"mobile.session.diagram.close": "Close diagram",
 	"mobile.session.diagram.copied": "copied",
@@ -5635,8 +5660,15 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.subagent.status": "{status, select, queued {queued} running {running} completed {completed} failed {failed} parked {parked} cancelled {cancelled} loading {loading} unavailable {unavailable} other {unknown}}",
 	"mobile.session.subagent.unavailable_headline": "This subagent is no longer available.",
 	"mobile.session.subagent.unavailable_next": "Its transcript was not kept, or the computer is not answering.",
+	"mobile.session.subagent_composer.placeholder_live": "Message this subagent",
+	"mobile.session.subagent_composer.placeholder_pending": "Queued until this subagent starts",
+	"mobile.session.subagent_composer.placeholder_resume": "Sending will resume this subagent",
+	"mobile.session.subagent_composer.resume_hint": "This subagent has stopped. Your message restarts it with what you write as its next instruction.",
+	"mobile.session.subagent_composer.stop_label": "Pause this subagent",
+	"mobile.session.subagent_composer.unsupported": "This computer’s Local Operator predates subagent messaging. Update it to message this subagent from here.",
 	"mobile.session.subagent_open": "Open {agent}",
 	"mobile.session.subagent_open_short": "open",
+	"mobile.session.subagent_split.close": "Close the subagent pane",
 	"mobile.session.subagents_hint": "Show the subagents",
 	"mobile.session.tray.context": "{percent}% context",
 	"mobile.session.tray.context_estimate": "{percent}% context (est.)",
@@ -7141,6 +7173,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.composer.retained_instruction": { role: "confirm", note: "Notice above the composer when an earlier instruction is retained and may already have been delivered, so the user must retry it before sending the current draft. Two sentences." },
 	"mobile.session.composer.retry_not_sent_storage": { role: "status", note: "Only the current RETRY ATTEMPT was not dispatched because local safe-retry preparation failed. The original instruction may already have arrived: its separate retained-envelope warning and Retry earlier instruction action stay visible. Never imply the current draft was retried or disk space is the known cause. Never include raw storage errors." },
 	"mobile.session.composer.settings_not_applied": { role: "status", note: "Composer error when the session DID reopen (its header now reads Live or Idle) but the model or effort the reader picked for it was refused, so nothing was sent. It shows on two paths: after Send (the message is still in the composer and Send is enabled) and after Retry of a held earlier instruction (that instruction stays held and Send is disabled until it is resolved; the card's Retry is the working control). The remedy must therefore name no specific button: say 'try again' generically, never 'send again', and offer picking a different model or effort as the way out of a repeated refusal. Must not say the session failed to reopen, and must not point at the header's Ended control, which is no longer shown. 'Effort' is the product's word for how hard the model works; reuse the term from the effort-change error." },
+	"mobile.session.composer.stop_turn_label": { role: "button", note: "Accessibility label of the session composer's Stop control: it interrupts the assistant's running turn. 'Turn' is one assistant reply in progress." },
 	"mobile.session.conversation_details": { role: "heading", note: "The destination screen's own title, used as the label of the control that opens it — not an action verb. It must stay identical wherever that screen is named, including the sentence in mobile.home.options.fixed, so a reader recognises the same destination. No final full stop." },
 	"mobile.session.diagram.close": { role: "button", note: "Accessible name of the close button in the full-screen diagram viewer. Imperative, sentence case, no final full stop." },
 	"mobile.session.diagram.copied": { role: "status", note: "One lower-case word shown beside the diagram kind label ('mermaid · copied') after the source was copied. Mirrors the code block's copied marker. The middle dot separator is added by the app." },
@@ -7239,8 +7272,15 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.subagent.status": { role: "status", note: "The status badge beside a subagent's name on its own screen. {status} selects the arm and is never shown itself. queued: waiting to start; running: working now; completed: finished successfully; failed: finished with an error; parked: paused, can resume later; cancelled: stopped by someone before it finished; loading: this phone is still fetching the subagent's details; unavailable: the fetch finished and the computer has no record of this subagent (the screen's body says so too); other: a state this app does not know yet. Each arm is one short lower-case word (no full stop) that fits a small pill beside a title on a 320 pt phone." },
 	"mobile.session.subagent.unavailable_headline": { role: "status", note: "Empty-state headline on the subagent screen when the computer has no record of it. Sentence with a final full stop." },
 	"mobile.session.subagent.unavailable_next": { role: "help", note: "Empty-state follow-up giving the two possible reasons the subagent cannot be shown. One sentence." },
+	"mobile.session.subagent_composer.placeholder_live": { role: "help", note: "Placeholder in the message field under a RUNNING subagent's transcript. Sentence case, no final full stop (it is a placeholder). 'Subagent' is the product's word for a child agent the conversation launched." },
+	"mobile.session.subagent_composer.placeholder_pending": { role: "help", note: "Placeholder when the subagent is queued and has not started: a message sent now waits until it runs. No final full stop." },
+	"mobile.session.subagent_composer.placeholder_resume": { role: "help", note: "Placeholder when the subagent has finished or is paused: pressing Send restarts (resumes) it with the message as its next instruction. No final full stop." },
+	"mobile.session.subagent_composer.resume_hint": { role: "status", note: "One or two sentences under the message field when the subagent has stopped, explaining that sending restarts it with the typed text as its next instruction. Final full stop." },
+	"mobile.session.subagent_composer.stop_label": { role: "button", note: "Accessibility label of the Stop control on a subagent's composer. Stopping a subagent PAUSES it (it can be resumed by sending a message), so the verb is pause, not stop or cancel." },
+	"mobile.session.subagent_composer.unsupported": { role: "status", note: "Shown instead of the message field when the connected computer runs a Local Operator too old to accept messages to subagents. 'Local Operator' is the product name and stays untranslated. Two sentences." },
 	"mobile.session.subagent_open": { role: "button", note: "Accessibility label of the small `open` control on a subagent's message in the transcript; activating it opens that subagent's own view. {agent} is the subagent's label or job ID exactly as the app shows it, never translated. An imperative verb, no final full stop." },
 	"mobile.session.subagent_open_short": { role: "button", note: "Visible text of the small control on a subagent's message in the transcript that opens that subagent's own view; screen readers hear mobile.session.subagent_open instead. Shown in lower case beside quiet meta text: keep it one short word, lower case where the script has case, no final full stop." },
+	"mobile.session.subagent_split.close": { role: "button", note: "Accessibility label of the control that closes the side-by-side subagent pane on a tablet and returns to the conversation alone." },
 	"mobile.session.subagents_hint": { role: "help", note: "Accessibility hint of the control that reveals the subagents list; read after its name, never drawn. Imperative, no final full stop." },
 	"mobile.session.tray.context": { role: "meta", note: "Activity tray fact: how full the model's context window is. {percent} is a whole number; keep the percent sign. Lower case \"context\"." },
 	"mobile.session.tray.context_estimate": { role: "meta", note: "Context-window fact when the percentage is an estimate. \"est.\" abbreviates \"estimated\". Keep the parentheses." },
@@ -8759,6 +8799,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.composer.retained_instruction": "Puede que ya se haya entregado una instrucción anterior. Reintenta enviarla antes de enviar tu borrador actual.",
 		"mobile.session.composer.retry_not_sent_storage": "Este intento de reenvío no se envió. No se pudo preparar de forma segura la instrucción anterior para volver a intentarlo. Vuelve a intentar enviar la instrucción anterior. Tu borrador actual no se ha enviado.",
 		"mobile.session.composer.settings_not_applied": "La sesión se reabrió, pero no se pudo aplicar el modelo o el esfuerzo que elegiste, así que no se envió nada. Vuelve a intentarlo o elige otro modelo u otro esfuerzo.",
+		"mobile.session.composer.stop_turn_label": "Detener el turno en curso",
 		"mobile.session.conversation_details": "Detalles de la conversación",
 		"mobile.session.diagram.close": "Cerrar el diagrama",
 		"mobile.session.diagram.copied": "copiado",
@@ -8857,8 +8898,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent.status": "{status, select, queued {en cola} running {en curso} completed {completado} failed {fallido} parked {en pausa} cancelled {cancelado} loading {cargando} unavailable {no disponible} other {desconocido}}",
 		"mobile.session.subagent.unavailable_headline": "Este subagente ya no está disponible.",
 		"mobile.session.subagent.unavailable_next": "Su transcripción no se conservó o la máquina no responde.",
+		"mobile.session.subagent_composer.placeholder_live": "Escribe a este subagente",
+		"mobile.session.subagent_composer.placeholder_pending": "En cola hasta que este subagente empiece",
+		"mobile.session.subagent_composer.placeholder_resume": "Enviar reanudará este subagente",
+		"mobile.session.subagent_composer.resume_hint": "Este subagente se ha detenido. Tu mensaje lo reinicia con lo que escribas como su siguiente instrucción.",
+		"mobile.session.subagent_composer.stop_label": "Pausar este subagente",
+		"mobile.session.subagent_composer.unsupported": "El Local Operator de este ordenador es anterior a la mensajería con subagentes. Actualízalo para escribir a este subagente desde aquí.",
 		"mobile.session.subagent_open": "Abrir {agent}",
 		"mobile.session.subagent_open_short": "abrir",
+		"mobile.session.subagent_split.close": "Cerrar el panel del subagente",
 		"mobile.session.subagents_hint": "Mostrar los subagentes",
 		"mobile.session.tray.context": "{percent}% de contexto",
 		"mobile.session.tray.context_estimate": "{percent}% de contexto (aprox.)",
@@ -10361,6 +10409,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.composer.retained_instruction": "Une instruction précédente a peut-être été transmise. Réessayez d’envoyer cette instruction avant de transmettre votre brouillon actuel.",
 		"mobile.session.composer.retry_not_sent_storage": "Cette tentative de renvoi n’a pas été envoyée. Impossible de préparer en toute sécurité le renvoi de l’instruction précédente. Réessayez d’envoyer l’instruction précédente. Votre brouillon actuel n’a pas été envoyé.",
 		"mobile.session.composer.settings_not_applied": "La session a été rouverte, mais le modèle ou le niveau d’effort choisi n’a pas pu être appliqué : rien n’a donc été envoyé. Réessayez, ou choisissez un autre modèle ou niveau d’effort.",
+		"mobile.session.composer.stop_turn_label": "Arrêter le tour en cours",
 		"mobile.session.conversation_details": "Détails de la conversation",
 		"mobile.session.diagram.close": "Fermer le diagramme",
 		"mobile.session.diagram.copied": "copié",
@@ -10459,8 +10508,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent.status": "{status, select, queued {en attente} running {en cours} completed {terminé} failed {en échec} parked {en pause} cancelled {annulé} loading {chargement} unavailable {indisponible} other {inconnu}}",
 		"mobile.session.subagent.unavailable_headline": "Ce sous-agent n’est plus disponible.",
 		"mobile.session.subagent.unavailable_next": "Sa transcription n’a pas été conservée, ou l’ordinateur ne répond pas.",
+		"mobile.session.subagent_composer.placeholder_live": "Écrire à ce sous-agent",
+		"mobile.session.subagent_composer.placeholder_pending": "En attente jusqu’au démarrage de ce sous-agent",
+		"mobile.session.subagent_composer.placeholder_resume": "Envoyer relancera ce sous-agent",
+		"mobile.session.subagent_composer.resume_hint": "Ce sous-agent est arrêté. Votre message le relance avec ce que vous écrivez comme prochaine instruction.",
+		"mobile.session.subagent_composer.stop_label": "Mettre ce sous-agent en pause",
+		"mobile.session.subagent_composer.unsupported": "Le Local Operator de cet ordinateur est antérieur à la messagerie des sous-agents. Mettez-le à jour pour écrire à ce sous-agent d’ici.",
 		"mobile.session.subagent_open": "Ouvrir {agent}",
 		"mobile.session.subagent_open_short": "ouvrir",
+		"mobile.session.subagent_split.close": "Fermer le volet du sous-agent",
 		"mobile.session.subagents_hint": "Afficher les sous-agents",
 		"mobile.session.tray.context": "{percent} % du contexte",
 		"mobile.session.tray.context_estimate": "{percent} % du contexte (estim.)",
@@ -11963,6 +12019,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.composer.retained_instruction": "हो सकता है कि पहले भेजा गया कोई निर्देश पहुँच चुका हो। अपना मौजूदा ड्राफ़्ट भेजने से पहले उस निर्देश को दोबारा भेजने की कोशिश करें।",
 		"mobile.session.composer.retry_not_sent_storage": "दोबारा भेजने का यह प्रयास नहीं भेजा गया। पिछले निर्देश को सुरक्षित रूप से दोबारा भेजने की तैयारी नहीं हो सकी। पिछले निर्देश को दोबारा भेजने की कोशिश करें। आपका मौजूदा ड्राफ़्ट नहीं भेजा गया है।",
 		"mobile.session.composer.settings_not_applied": "सत्र दोबारा खुल गया, लेकिन आपका चुना हुआ मॉडल या प्रयास लागू नहीं हो सका, इसलिए कुछ भी नहीं भेजा गया। फिर से कोशिश करें, या कोई दूसरा मॉडल या प्रयास चुनें।",
+		"mobile.session.composer.stop_turn_label": "चल रहा टर्न रोकें",
 		"mobile.session.conversation_details": "बातचीत का विवरण",
 		"mobile.session.diagram.close": "आरेख बंद करें",
 		"mobile.session.diagram.copied": "कॉपी किया गया",
@@ -12061,8 +12118,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent.status": "{status, select, queued {कतार में} running {चल रहा} completed {पूरा} failed {विफल} parked {रुका हुआ} cancelled {रद्द} loading {लोड हो रहा} unavailable {उपलब्ध नहीं} other {अज्ञात}}",
 		"mobile.session.subagent.unavailable_headline": "यह उप-एजेंट अब उपलब्ध नहीं है।",
 		"mobile.session.subagent.unavailable_next": "इसका ट्रांसक्रिप्ट सहेजा नहीं गया था, या कंप्यूटर जवाब नहीं दे रहा है।",
+		"mobile.session.subagent_composer.placeholder_live": "इस सबएजेंट को संदेश भेजें",
+		"mobile.session.subagent_composer.placeholder_pending": "इस सबएजेंट के शुरू होने तक कतार में",
+		"mobile.session.subagent_composer.placeholder_resume": "भेजने से यह सबएजेंट फिर से शुरू होगा",
+		"mobile.session.subagent_composer.resume_hint": "यह सबएजेंट रुक गया है। आपका संदेश इसे फिर से शुरू करेगा और आपका लिखा इसका अगला निर्देश होगा।",
+		"mobile.session.subagent_composer.stop_label": "इस सबएजेंट को रोकें",
+		"mobile.session.subagent_composer.unsupported": "इस कंप्यूटर का Local Operator सबएजेंट मैसेजिंग से पहले का है। यहाँ से इस सबएजेंट को संदेश भेजने के लिए इसे अपडेट करें।",
 		"mobile.session.subagent_open": "{agent} खोलें",
 		"mobile.session.subagent_open_short": "खोलें",
+		"mobile.session.subagent_split.close": "सबएजेंट पैनल बंद करें",
 		"mobile.session.subagents_hint": "उप-एजेंट दिखाएँ",
 		"mobile.session.tray.context": "{percent}% संदर्भ",
 		"mobile.session.tray.context_estimate": "{percent}% संदर्भ (अनुमानित)",
@@ -13565,6 +13629,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.composer.retained_instruction": "Предыдущее указание, возможно, уже доставлено. Отправьте это указание ещё раз, прежде чем отправлять текущий черновик.",
 		"mobile.session.composer.retry_not_sent_storage": "Эта попытка повторной отправки не была отправлена. Не удалось безопасно подготовить предыдущее указание к повторной отправке. Повторите отправку предыдущего указания. Текущий черновик не отправлен.",
 		"mobile.session.composer.settings_not_applied": "Сессия снова открыта, но выбранную модель или усилие применить не удалось, поэтому ничего не отправлено. Повторите попытку или выберите другую модель или усилие.",
+		"mobile.session.composer.stop_turn_label": "Остановить текущий ход",
 		"mobile.session.conversation_details": "Детали беседы",
 		"mobile.session.diagram.close": "Закрыть диаграмму",
 		"mobile.session.diagram.copied": "скопировано",
@@ -13663,8 +13728,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent.status": "{status, select, queued {в очереди} running {выполняется} completed {завершён} failed {ошибка} parked {приостановлен} cancelled {отменён} loading {загрузка} unavailable {недоступен} other {неизвестно}}",
 		"mobile.session.subagent.unavailable_headline": "Этот субагент больше недоступен.",
 		"mobile.session.subagent.unavailable_next": "Его транскрипт не сохранён или компьютер не отвечает.",
+		"mobile.session.subagent_composer.placeholder_live": "Написать этому субагенту",
+		"mobile.session.subagent_composer.placeholder_pending": "В очереди, пока этот субагент не запустится",
+		"mobile.session.subagent_composer.placeholder_resume": "Отправка возобновит этого субагента",
+		"mobile.session.subagent_composer.resume_hint": "Этот субагент остановлен. Ваше сообщение перезапустит его, а написанное станет его следующей инструкцией.",
+		"mobile.session.subagent_composer.stop_label": "Приостановить этого субагента",
+		"mobile.session.subagent_composer.unsupported": "Local Operator на этом компьютере старше поддержки сообщений субагентам. Обновите его, чтобы писать этому субагенту отсюда.",
 		"mobile.session.subagent_open": "Открыть {agent}",
 		"mobile.session.subagent_open_short": "открыть",
+		"mobile.session.subagent_split.close": "Закрыть панель субагента",
 		"mobile.session.subagents_hint": "Показать субагентов",
 		"mobile.session.tray.context": "{percent}% контекста",
 		"mobile.session.tray.context_estimate": "{percent}% контекста (прибл.)",
@@ -15167,6 +15239,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.composer.retained_instruction": "ممکن ہے پچھلی ہدایت پہنچ چکی ہو۔ موجودہ مسودہ بھیجنے سے پہلے پچھلی ہدایت دوبارہ بھیجنے کی کوشش کریں۔",
 		"mobile.session.composer.retry_not_sent_storage": "دوبارہ بھیجنے کی یہ کوشش نہیں بھیجی گئی۔ پچھلی ہدایت کو محفوظ طریقے سے دوبارہ بھیجنے کی تیاری نہیں ہو سکی۔ پچھلی ہدایت دوبارہ بھیجنے کی کوشش کریں۔ آپ کا موجودہ مسودہ نہیں بھیجا گیا۔",
 		"mobile.session.composer.settings_not_applied": "سیشن دوبارہ کھل گیا، لیکن آپ کا منتخب کردہ ماڈل یا استدلال کی شدت لاگو نہیں ہو سکی، اس لیے کچھ بھی نہیں بھیجا گیا۔ دوبارہ کوشش کریں، یا کوئی دوسرا ماڈل یا استدلال کی شدت منتخب کریں۔",
+		"mobile.session.composer.stop_turn_label": "جاری باری روکیں",
 		"mobile.session.conversation_details": "گفتگو کی تفصیلات",
 		"mobile.session.diagram.close": "ڈایاگرام بند کریں",
 		"mobile.session.diagram.copied": "کاپی ہو گیا",
@@ -15265,8 +15338,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent.status": "{status, select, queued {قطار میں} running {جاری} completed {مکمل} failed {ناکام} parked {موقوف} cancelled {منسوخ} loading {لوڈ ہو رہا} unavailable {دستیاب نہیں} other {نامعلوم}}",
 		"mobile.session.subagent.unavailable_headline": "یہ ذیلی ایجنٹ اب دستیاب نہیں ہے۔",
 		"mobile.session.subagent.unavailable_next": "اس کا ٹرانسکرپٹ محفوظ نہیں رکھا گیا، یا کمپیوٹر جواب نہیں دے رہا۔",
+		"mobile.session.subagent_composer.placeholder_live": "اس سب ایجنٹ کو پیغام بھیجیں",
+		"mobile.session.subagent_composer.placeholder_pending": "اس سب ایجنٹ کے شروع ہونے تک قطار میں",
+		"mobile.session.subagent_composer.placeholder_resume": "بھیجنے سے یہ سب ایجنٹ دوبارہ شروع ہو جائے گا",
+		"mobile.session.subagent_composer.resume_hint": "یہ سب ایجنٹ رک گیا ہے۔ آپ کا پیغام اسے دوبارہ شروع کرے گا اور آپ کی تحریر اس کی اگلی ہدایت ہوگی۔",
+		"mobile.session.subagent_composer.stop_label": "اس سب ایجنٹ کو روکیں",
+		"mobile.session.subagent_composer.unsupported": "اس کمپیوٹر کا Local Operator سب ایجنٹ پیغام رسانی سے پہلے کا ہے۔ یہاں سے اس سب ایجنٹ کو پیغام بھیجنے کے لیے اسے اپ ڈیٹ کریں۔",
 		"mobile.session.subagent_open": "{agent} کھولیں",
 		"mobile.session.subagent_open_short": "کھولیں",
+		"mobile.session.subagent_split.close": "سب ایجنٹ پین بند کریں",
 		"mobile.session.subagents_hint": "ذیلی ایجنٹس دکھائیں",
 		"mobile.session.tray.context": "{percent}% سیاق",
 		"mobile.session.tray.context_estimate": "{percent}% سیاق (تخمینی)",
@@ -16769,6 +16849,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.composer.retained_instruction": "Chỉ dẫn trước đó có thể đã được chuyển đến. Hãy thử gửi lại chỉ dẫn đó trước khi gửi bản nháp hiện tại.",
 		"mobile.session.composer.retry_not_sent_storage": "Lần thử gửi lại này chưa được gửi đi. Không thể chuẩn bị an toàn để gửi lại chỉ dẫn trước đó. Hãy thử gửi lại chỉ dẫn trước đó. Bản nháp hiện tại của bạn chưa được gửi.",
 		"mobile.session.composer.settings_not_applied": "Phiên đã được mở lại, nhưng không thể áp dụng mô hình hoặc mức suy luận bạn đã chọn, nên chưa có gì được gửi. Hãy thử lại, hoặc chọn mô hình hay mức suy luận khác.",
+		"mobile.session.composer.stop_turn_label": "Dừng lượt đang chạy",
 		"mobile.session.conversation_details": "Chi tiết cuộc trò chuyện",
 		"mobile.session.diagram.close": "Đóng sơ đồ",
 		"mobile.session.diagram.copied": "đã sao chép",
@@ -16867,8 +16948,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent.status": "{status, select, queued {đang chờ} running {đang chạy} completed {đã xong} failed {thất bại} parked {tạm dừng} cancelled {đã hủy} loading {đang tải} unavailable {không khả dụng} other {không rõ}}",
 		"mobile.session.subagent.unavailable_headline": "Tác nhân con này không còn khả dụng.",
 		"mobile.session.subagent.unavailable_next": "Bản ghi không được lưu giữ hoặc máy tính không phản hồi.",
+		"mobile.session.subagent_composer.placeholder_live": "Nhắn cho tác tử con này",
+		"mobile.session.subagent_composer.placeholder_pending": "Chờ đến khi tác tử con này bắt đầu",
+		"mobile.session.subagent_composer.placeholder_resume": "Gửi sẽ khởi động lại tác tử con này",
+		"mobile.session.subagent_composer.resume_hint": "Tác tử con này đã dừng. Tin nhắn của bạn sẽ khởi động lại nó với nội dung bạn viết làm chỉ dẫn tiếp theo.",
+		"mobile.session.subagent_composer.stop_label": "Tạm dừng tác tử con này",
+		"mobile.session.subagent_composer.unsupported": "Local Operator trên máy tính này có trước tính năng nhắn tin cho tác tử con. Hãy cập nhật để nhắn cho tác tử con này từ đây.",
 		"mobile.session.subagent_open": "Mở {agent}",
 		"mobile.session.subagent_open_short": "mở",
+		"mobile.session.subagent_split.close": "Đóng ngăn tác tử con",
 		"mobile.session.subagents_hint": "Hiện các tác nhân con",
 		"mobile.session.tray.context": "{percent}% ngữ cảnh",
 		"mobile.session.tray.context_estimate": "{percent}% ngữ cảnh (ước tính)",
@@ -18371,6 +18459,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.composer.retained_instruction": "之前的指令可能已送达。先重试之前的指令，再发送当前草稿。",
 		"mobile.session.composer.retry_not_sent_storage": "本次重试未发送。无法安全地准备重试之前的指令。请重试之前的指令。你当前的草稿尚未发送。",
 		"mobile.session.composer.settings_not_applied": "会话已重新打开，但未能应用你选择的模型或推理强度，因此未发送任何内容。请重试，或选择其他模型或推理强度。",
+		"mobile.session.composer.stop_turn_label": "停止正在运行的回合",
 		"mobile.session.conversation_details": "对话详情",
 		"mobile.session.diagram.close": "关闭图表",
 		"mobile.session.diagram.copied": "已复制",
@@ -18469,8 +18558,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent.status": "{status, select, queued {排队中} running {运行中} completed {已完成} failed {失败} parked {已暂停} cancelled {已取消} loading {加载中} unavailable {不可用} other {未知}}",
 		"mobile.session.subagent.unavailable_headline": "此子智能体已不可用。",
 		"mobile.session.subagent.unavailable_next": "其会话记录未保留，或电脑没有响应。",
+		"mobile.session.subagent_composer.placeholder_live": "给这个子代理发消息",
+		"mobile.session.subagent_composer.placeholder_pending": "排队等待此子代理开始",
+		"mobile.session.subagent_composer.placeholder_resume": "发送将恢复此子代理",
+		"mobile.session.subagent_composer.resume_hint": "此子代理已停止。你的消息会重新启动它，并以你写的内容作为它的下一条指令。",
+		"mobile.session.subagent_composer.stop_label": "暂停此子代理",
+		"mobile.session.subagent_composer.unsupported": "此电脑上的 Local Operator 版本早于子代理消息功能。请更新后再从这里给此子代理发消息。",
 		"mobile.session.subagent_open": "打开{agent}",
 		"mobile.session.subagent_open_short": "打开",
+		"mobile.session.subagent_split.close": "关闭子代理面板",
 		"mobile.session.subagents_hint": "显示子智能体",
 		"mobile.session.tray.context": "上下文{percent}%",
 		"mobile.session.tray.context_estimate": "上下文{percent}%（估算）",

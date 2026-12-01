@@ -90,6 +90,7 @@ import {
 } from "@/features/session/pending-echo";
 import {
 	type ContinuationEnvelope,
+	canonicalChildTarget,
 	isRelayError,
 	type RelayEndpoints,
 	RelayError,
@@ -328,6 +329,8 @@ function payloadOf(input: OutboxSendInput): string {
 		input.input_mode ?? null,
 		input.input_path ?? null,
 		input.expand_skills === true,
+		/* The child addressed is identity too (`send-command.ts`'s key agrees). */
+		input.child !== undefined ? canonicalChildTarget(input.child) : null,
 	]);
 }
 
@@ -696,8 +699,14 @@ export class Outbox {
 				 * and a Discard inside it must not be followed by a fresh POST. */
 				if (job.cancelled) return;
 				/* Did the previous, unanswered attempt land? Positive evidence
-				 * settles it with no second POST. */
-				if (await this.reconcile(client, sessionId, held.command_id)) {
+				 * settles it with no second POST. A CHILD's envelope skips the read:
+				 * the slot is `sid#job` and its rows live on the child's own history
+				 * route, not the parent's page this reads. The miss is safe either
+				 * way — the relay answers `already admitted` for a replayed id. */
+				if (
+					held.child === undefined &&
+					(await this.reconcile(client, sessionId, held.command_id))
+				) {
 					await job.envelopes
 						.settle(sessionId, { kind: "ack" })
 						.catch(() => undefined);
@@ -720,6 +729,9 @@ export class Outbox {
 						? { input_path: held.input_path }
 						: {}),
 					...(held.expand_skills === true ? { expand_skills: true } : {}),
+					/* From the envelope: a relaunch resume replays the SAME child and
+					 * the same resume decision (`send-command.ts`). */
+					...(held.child !== undefined ? { child: held.child } : {}),
 					envelope: held,
 					timeoutMs: this.policy.attemptTimeoutMs,
 				};

@@ -68,6 +68,11 @@ import { isStoredSettingsRefusal } from "@/features/session/use-stored-model";
 import { haptic } from "@/lib/haptics";
 import { type ContinuationEnvelope, isRelayError } from "@/relay";
 import {
+	type ChildDelivery,
+	type ChildTarget,
+	composerSlot,
+} from "@/relay/retry-envelope";
+import {
 	annotationForSend,
 	applyEdit,
 	computeEdit,
@@ -149,6 +154,12 @@ export interface ComposerState {
 	/** The turn interrupt. Resolves whether the request reached the relay — see
 	 *  the implementation; callers that ignore the value are unaffected. */
 	stop: () => Promise<boolean>;
+	/** Withdraws a QUEUED steer by its command id before the turn consumes it
+	 *  (`recall_steer`; `child_recall` for a child, `docs/SUBAGENT_COMPOSER.md`
+	 *  §3.3). Resolves whether the relay took the recall; a refusal is stated on
+	 *  the composer's error line. No row offers it yet — the parent's composer
+	 *  never had one either — so it is the hook's affordance for the row that will. */
+	recall: (commandId: string) => Promise<boolean>;
 	/** A stop is pending for this session's turn (`turn-stop.ts`): every Stop
 	 *  control on the screen dims on it, and a repeat tap on any is a no-op. */
 	stopping: boolean;
@@ -169,8 +180,38 @@ export interface ComposerState {
 	voice: DictationState;
 }
 
+/**
+ * The CHILD a composer addresses, when it is a subagent's composer
+ * (`docs/SUBAGENT_COMPOSER.md` §3.1, §6). Read off the parent's SSE row by
+ * `useSubagentRuntime`, never guessed: `live` decides whether Stop is a pause
+ * and whether a send carries `resume` — the EXPLICIT wake of a settled child,
+ * which a stale snapshot must not set on its own (§8 risk).
+ */
+export interface ComposerChild {
+	jobId: string;
+	/** Running or queued and accepting input without a resume. */
+	live: boolean;
+	/** Settled or paused: a send relaunches it (`resume: true`). */
+	resumable: boolean;
+	/** The busy-delivery channel the send/steer control chose. */
+	delivery: ChildDelivery;
+	/** `provider/model_id` a RESUME should relaunch under, when the reader picked
+	 *  one on a settled child (live children take `child_set_model` instead). */
+	resumeModel?: string | null;
+	/** A `resumed` outcome minted a NEW job id: the page re-keys itself, the
+	 *  draft and the watch to it (§3.5). */
+	onResumed?: (jobId: string, resumedFrom: string | null) => void;
+}
+
 export const useComposer = (input: {
 	sessionId: string;
+	/** Set for a SUBAGENT's composer: every per-session store below keys on the
+	 *  compound slot `${sessionId}#${jobId}` (`composerSlot`), so a child's draft,
+	 *  envelope, pending echo and stop latch never cross-wire with the parent's or
+	 *  a sibling's; the parent's slot stays its bare session id, so every stored
+	 *  draft keeps its identity. Sends travel as `child_input` on the parent's
+	 *  route (`send-command.ts`). */
+	child?: ComposerChild | null;
 	source: SessionRelaySource;
 	streaming: boolean;
 	ended: boolean;
@@ -218,7 +259,21 @@ export const useComposer = (input: {
 	// dependency array is a new identity every render, which makes every
 	// `useCallback` below it pointless.
 	const { sessionId, source, streaming, ended, capabilities, onSent } = input;
-	const slashRefusal = input.slashRefusal ?? null;
+	const child = input.child ?? null;
+	const jobId = child?.jobId ?? null;
+	/* THE ONE KEY every per-session store takes (§8 risk: a single missed
+	 * `sessionId` key silently cross-wires parent and child drafts). Wire calls
+	 * keep `sessionId`; storage and latches take `slot`. */
+	const slot = composerSlot(sessionId, jobId);
+	/* A child's snapshot facts, as refs: the send reads them at PRESS time, and
+	 * the resume decision must be the frame the reader saw when they pressed, not
+	 * one a repaint landed between admission and acknowledgement. */
+	const childRef = useRef(child);
+	childRef.current = child;
+	/* A child composer has no slash commands: the relay's slash route is the
+	 * PARENT's, and a `/model` typed at a child must reach the child's model
+	 * sheet, not run on the root. Typed slash text goes to the child verbatim. */
+	const slashRefusal = jobId !== null ? null : (input.slashRefusal ?? null);
 	const expandSkills = input.expandSkills === true;
 	const cached = input.cached === true;
 	const awaitingVisit = input.awaitingVisit === true;
@@ -231,13 +286,13 @@ export const useComposer = (input: {
 		getStartupAuthorization,
 	);
 	const scope = authorization?.scope ?? null;
-	const storageIdentity = JSON.stringify([scope, sessionId]);
+	const storageIdentity = JSON.stringify([scope, slot]);
 	const editor = input.editor;
 
 	/* ONE store per session, shared process-wide: two instances on one session
 	 * would each mint an id for the same typed instruction, which is the duplicate
 	 * POST the retry envelope exists to prevent. See `envelope-store.ts`. */
-	const envelopeStore = envelopeStoreFor(sessionId, scope);
+	const envelopeStore = envelopeStoreFor(slot, scope);
 
 	const [privateDraft, setPrivateDraft] = useState("");
 	const draft = editor?.draft ?? privateDraft;
@@ -283,7 +338,7 @@ export const useComposer = (input: {
 	/* The outbox's send for this session, if it owns one. While it does, the
 	 * primary stays disabled (one unresolved instruction per session, as for a
 	 * retained envelope) and the row — not the composer — carries the state. */
-	const outboxEntry = useOutboxEntry(sessionId);
+	const outboxEntry = useOutboxEntry(slot);
 	const outboxOwns = outboxEntry !== null;
 	useEffect(() => {
 		/* The host resumed a held envelope after this composer read it on mount:
@@ -349,7 +404,7 @@ export const useComposer = (input: {
 		 * with A's `input_path`: immutable identity written onto a durable row (agent
 		 * review round 1, M1). It resets with the rest of the per-session state. */
 		provenanceRef.current = resetOnSessionSwitch();
-		readDraft(sessionId, scope).then((stored) => {
+		readDraft(slot, scope).then((stored) => {
 			if (cancelled) return;
 			setPrivateDraft(stored);
 			setDraftReadFor(storageIdentity);
@@ -357,12 +412,12 @@ export const useComposer = (input: {
 		// The retained envelope is re-read from storage rather than kept in memory:
 		// that is the point of it being durable, and it is how a retry survives a
 		// reload, a reconnect or a navigation away and back.
-		envelopeStore.peek(sessionId).then((held) => {
+		envelopeStore.peek(slot).then((held) => {
 			if (cancelled) return;
 			/* A held envelope the outbox owns is being delivered, and its row says
 			 * so; the "retry the earlier instruction" card would be a second,
 			 * contradictory state for the same message. */
-			if (outbox.owns(sessionId)) {
+			if (outbox.owns(slot)) {
 				setRetained(null);
 				return;
 			}
@@ -372,7 +427,7 @@ export const useComposer = (input: {
 		return () => {
 			cancelled = true;
 		};
-	}, [sessionId, envelopeStore, scope, storageIdentity]);
+	}, [slot, envelopeStore, scope, storageIdentity]);
 
 	/** Writes the draft and its persistence WITHOUT touching provenance. Used by the
 	 *  dictation append, whose edit is a dictation, not typing — routing it through
@@ -381,11 +436,11 @@ export const useComposer = (input: {
 		(text: string) => {
 			setDraftState(text);
 			if (editor === undefined && scope !== null)
-				void writeDraft(sessionId, text, scope).catch(() =>
+				void writeDraft(slot, text, scope).catch(() =>
 					setError("Could not save the draft on this device."),
 				);
 		},
-		[sessionId, scope, editor, setDraftState],
+		[slot, scope, editor, setDraftState],
 	);
 
 	/** Classifies one USER-driven draft change (typing, a slash fill, an ack clear):
@@ -436,8 +491,8 @@ export const useComposer = (input: {
 		[setDraft, setImages],
 	);
 	const putBack = useCallback(
-		(commandId: string) => putBackPendingEcho(sessionId, commandId, echoDraft),
-		[sessionId, echoDraft],
+		(commandId: string) => putBackPendingEcho(slot, commandId, echoDraft),
+		[slot, echoDraft],
 	);
 
 	/* The voice mic. The transcript is APPENDED (never a clobber), the returned
@@ -534,9 +589,29 @@ export const useComposer = (input: {
 					? imagesRef.current.map((image) => ({ ...image }))
 					: undefined;
 			/* A slash draft is the slash op, and only when there is no attachment: a
-			 * `/foo` caption with an image is a prompt with a slash in it. */
+			 * `/foo` caption with an image is a prompt with a slash in it. Never for
+			 * a child (see `slashRefusal` above): its text is its text. */
 			const parsed =
-				payloadImages === undefined ? parseSlashDraft(trimmed) : null;
+				payloadImages === undefined && jobId === null
+					? parseSlashDraft(trimmed)
+					: null;
+			/* The child target, from the press-time snapshot (§3.1): `resume` ONLY
+			 * when the frame the reader pressed on showed the child settled or
+			 * paused — the composer paints "Sending will resume this subagent" in that
+			 * state — so a child that settled between paint and press answers
+			 * `409 child_not_live (resumable)` instead of spending a relaunch. */
+			const pressed = childRef.current;
+			const childTarget: ChildTarget | undefined =
+				pressed === null
+					? undefined
+					: {
+							job_id: pressed.jobId,
+							delivery: pressed.delivery,
+							...(pressed.resumable && !pressed.live ? { resume: true } : {}),
+							...(pressed.resumable && !pressed.live && pressed.resumeModel
+								? { model: pressed.resumeModel }
+								: {}),
+						};
 
 			setSending(true);
 			setSendMark((at) => at + 1);
@@ -572,12 +647,13 @@ export const useComposer = (input: {
 				const outcome = await outbox.deliver({
 					client: endpoints,
 					envelopes: envelopeStore,
-					sessionId,
+					sessionId: slot,
 					op,
 					text: trimmed,
 					...(payloadImages ? { images: payloadImages } : {}),
+					...(childTarget !== undefined ? { child: childTarget } : {}),
 					...(wantsSkillExpansion({
-						available: expandSkills,
+						available: expandSkills && jobId === null,
 						text: trimmed,
 						slash: parsed !== null,
 					})
@@ -589,7 +665,7 @@ export const useComposer = (input: {
 							images: envelope.images ?? [],
 						};
 						painted = paintPendingEcho(
-							sessionId,
+							slot,
 							envelope,
 							{ text: trimmed, images: payloadImages },
 							echoDraft,
@@ -630,8 +706,19 @@ export const useComposer = (input: {
 				 * `result.op` is the op the command was finally DELIVERED as, so a
 				 * prompt reconciled into a steer takes the steer's box and caption
 				 * (review round 1, R2). */
-				markPendingEchoAccepted(sessionId, result.commandId, result.op);
+				markPendingEchoAccepted(slot, result.commandId, result.op);
 				setRetained(null);
+				/* A `resumed` outcome relaunched the child under a NEW id (§3.5): the
+				 * page re-keys page, draft and watch to it; this slot's work is done. */
+				if (
+					result.child !== undefined &&
+					result.child.outcome === "resumed" &&
+					result.child.jobId !== pressed?.jobId
+				)
+					childRef.current?.onResumed?.(
+						result.child.jobId,
+						result.child.resumedFrom,
+					);
 				if (result.reusedPreviousDraft) {
 					/* An EARLIER unresolved instruction was replayed under its own UUID: the
 					 * text the reader just typed was NOT sent as a new instruction, so it is
@@ -696,7 +783,7 @@ export const useComposer = (input: {
 					? receiptForError(failure, op)
 					: null;
 				const echoed = unpaintPendingEcho(
-					sessionId,
+					slot,
 					painted,
 					sentBody ?? { text: trimmed, images: draftImages },
 					echoDraft,
@@ -717,12 +804,12 @@ export const useComposer = (input: {
 					 * `ended` is this attempt's captured value, stale by now. An earlier
 					 * held envelope, if any, is unchanged by this attempt: read it back
 					 * rather than guess. */
-					setRetained(await envelopeStore.peek(sessionId));
+					setRetained(await envelopeStore.peek(slot));
 					setError(composerCopy().settingsNotApplied);
 				} else if (receipt !== null) {
 					setRetained(
 						receipt.kind === "ambiguous" || receipt.kind === "not-sent"
-							? await envelopeStore.peek(sessionId)
+							? await envelopeStore.peek(slot)
 							: null,
 					);
 					/* On an ENDED session the generic "try again" is not the whole story:
@@ -739,7 +826,7 @@ export const useComposer = (input: {
 								: receipt.message,
 					);
 				} else {
-					setRetained(await envelopeStore.peek(sessionId));
+					setRetained(await envelopeStore.peek(slot));
 					setError(
 						ended
 							? composerCopy().endedSendFailed
@@ -758,7 +845,7 @@ export const useComposer = (input: {
 		// the reopen-failure sentence.
 		[
 			endpoints,
-			sessionId,
+			slot,
 			envelopeStore,
 			setDraft,
 			setImages,
@@ -769,6 +856,8 @@ export const useComposer = (input: {
 			slashRefusal,
 			beforeSend,
 			expandSkills,
+			jobId,
+			sessionId,
 		],
 	);
 
@@ -776,7 +865,17 @@ export const useComposer = (input: {
 		/* A keyboard submit must honor the same gate as the primary. In particular
 		 * an old steer handler cannot choose the op for a different focus visit. */
 		if (cached || awaitingVisit || canActOnVisit?.(streaming) === false) return;
-		void runSend(chooseOp(streaming));
+		/* A child's op never reaches the wire (`child_input` does); it picks the
+		 * pending row's box and caption: a live child is always mid-turn, so the
+		 * message is a steer; a settled one is being resumed, which is a prompt. */
+		const pressed = childRef.current;
+		void runSend(
+			pressed === null
+				? chooseOp(streaming)
+				: pressed.live
+					? "steer"
+					: "prompt",
+		);
 	}, [runSend, streaming, cached, awaitingVisit, canActOnVisit]);
 
 	const retry = useCallback(() => {
@@ -788,12 +887,12 @@ export const useComposer = (input: {
 			cancelDictationForSend();
 			/* The outbox already owns this session's send: Retry is "try now", not
 			 * a second, parallel delivery of the same envelope. */
-			if (outbox.owns(sessionId)) {
-				outbox.retryNow(sessionId);
+			if (outbox.owns(slot)) {
+				outbox.retryNow(slot);
 				return;
 			}
 			inFlight.current = true;
-			const held = await envelopeStore.peek(sessionId);
+			const held = await envelopeStore.peek(slot);
 			if (held === null || endpoints === null || cached) {
 				/* Nothing to replay (the envelope was evicted, or its 24 h TTL expired) or
 				 * no route: the retry does not happen, so it must not HOLD the composer.
@@ -815,19 +914,21 @@ export const useComposer = (input: {
 				const outcome = await outbox.deliver({
 					client: endpoints,
 					envelopes: envelopeStore,
-					sessionId,
+					sessionId: slot,
 					op: held.op,
 					text: held.text,
 					...(held.images ? { images: held.images } : {}),
 					/* From the ENVELOPE: a retry asks for the expansion the first attempt
 					 * asked for, or it would send the literal text. */
 					...(held.expand_skills === true ? { expand_skills: true } : {}),
+					/* And the SAME child with the same resume decision (§8 risk). */
+					...(held.child !== undefined ? { child: held.child } : {}),
 					/* A retry paints its row too, under the SAME id — the replayed
 					 * envelope's — and moves the draft only when the visible draft is
 					 * that envelope's body (the failed send handed it back untouched). */
 					onHeld: (envelope) => {
 						painted = paintPendingEcho(
-							sessionId,
+							slot,
 							envelope,
 							{ text: draftRef.current.trim(), images: retryImages },
 							echoDraft,
@@ -838,7 +939,16 @@ export const useComposer = (input: {
 				/* The outbox owns the replay now; its row carries the state. */
 				if (outcome.kind === "background") return;
 				const result = outcome.result;
-				markPendingEchoAccepted(sessionId, result.commandId, result.op);
+				markPendingEchoAccepted(slot, result.commandId, result.op);
+				if (
+					result.child !== undefined &&
+					result.child.outcome === "resumed" &&
+					result.child.jobId !== held.child?.job_id
+				)
+					childRef.current?.onResumed?.(
+						result.child.jobId,
+						result.child.resumedFrom,
+					);
 				/* The replayed instruction is the ENVELOPE's. When the visible draft is
 				 * BYTE-IDENTICAL to it, the draft IS what was just delivered — the
 				 * failed send left the text in the box and the reader pressed Retry
@@ -876,7 +986,7 @@ export const useComposer = (input: {
 				/* The ENVELOPE's body and images are what failed — the composer's own
 				 * images belong to whatever the reader is typing now. */
 				const echoed = unpaintPendingEcho(
-					sessionId,
+					slot,
 					painted,
 					{ text: held.text, images: held.images ?? [] },
 					echoDraft,
@@ -889,12 +999,12 @@ export const useComposer = (input: {
 					 * refused, so the held envelope was never replayed and stays the
 					 * retry target. Not the ended "couldn't be reopened" sentence
 					 * (PR #350 D2/U1). */
-					setRetained(await envelopeStore.peek(sessionId));
+					setRetained(await envelopeStore.peek(slot));
 					setError(composerCopy().settingsNotApplied);
 				} else if (receipt !== null) {
 					setRetained(
 						receipt.kind === "ambiguous" || receipt.kind === "not-sent"
-							? await envelopeStore.peek(sessionId)
+							? await envelopeStore.peek(slot)
 							: null,
 					);
 					setError(
@@ -909,7 +1019,7 @@ export const useComposer = (input: {
 									: receipt.message,
 					);
 				} else {
-					setRetained(await envelopeStore.peek(sessionId));
+					setRetained(await envelopeStore.peek(slot));
 					setError(
 						ended
 							? composerCopy().endedSendFailed
@@ -924,7 +1034,7 @@ export const useComposer = (input: {
 	}, [
 		endpoints,
 		envelopeStore,
-		sessionId,
+		slot,
 		cancelDictationForSend,
 		setDraft,
 		setImages,
@@ -952,13 +1062,21 @@ export const useComposer = (input: {
 		if (endpoints === null || canActOnVisit?.() === false)
 			return Promise.resolve(false);
 		// One latch for every Stop surface: repeat taps join the abort already out.
-		return stopTurn(sessionId, async (): Promise<boolean> => {
+		return stopTurn(slot, async (): Promise<boolean> => {
 			/* The attempt clears the line it is about to replace, exactly as `send`
 			 * and `answerApproval` do: a stale "the relay could not be reached." must
 			 * not outlive the retry that worked (QA round 2's NIT). */
 			setError(null);
 			try {
-				await endpoints.command(sessionId, { op: "abort" });
+				/* Stop on a child is a PAUSE (§3.1, §9: resumable, "stop then
+				 * continue"), on the parent's route with the child's id; the parent's
+				 * own turn is never touched from a child's composer. */
+				if (jobId !== null)
+					await endpoints.command(sessionId, {
+						op: "child_pause",
+						job_id: jobId,
+					});
+				else await endpoints.command(sessionId, { op: "abort" });
 				return true;
 			} catch (failure) {
 				setError(
@@ -969,10 +1087,38 @@ export const useComposer = (input: {
 				return false;
 			}
 		});
-	}, [endpoints, sessionId, canActOnVisit]);
+	}, [endpoints, sessionId, slot, jobId, canActOnVisit]);
+	const recall = useCallback(
+		async (commandId: string): Promise<boolean> => {
+			if (endpoints === null || canActOnVisit?.() === false) return false;
+			setError(null);
+			try {
+				if (jobId !== null)
+					await endpoints.command(sessionId, {
+						op: "child_recall",
+						job_id: jobId,
+						command_id: commandId,
+					});
+				else
+					await endpoints.command(sessionId, {
+						op: "recall_steer",
+						command_id: commandId,
+					});
+				return true;
+			} catch (failure) {
+				setError(
+					isRelayError(failure)
+						? (failure.displayableMessage ?? composerCopy().steerError)
+						: composerCopy().steerError,
+				);
+				return false;
+			}
+		},
+		[endpoints, sessionId, jobId, canActOnVisit],
+	);
 	// A retained or cached frame cannot tell us that the stopped turn ended.
 	const stopping = useTurnStopping(
-		sessionId,
+		slot,
 		awaitingVisit || cached ? null : streaming,
 		canActOnVisit,
 	);
@@ -1252,6 +1398,7 @@ export const useComposer = (input: {
 		retry,
 		putBack,
 		stop,
+		recall,
 		stopping,
 		slash,
 		answerApproval,
@@ -1266,7 +1413,12 @@ export const draftSlashQuery = (draft: string): string | null =>
 	slashQuery(draft);
 
 /** Discards a session's draft AND its envelope. The only caller is an explicit
- *  sign-out or an identity change: never a `401`. */
-export const discardSessionDraft = async (sessionId: string): Promise<void> => {
-	await clearDraft(sessionId);
+ *  sign-out or an identity change: never a `401`. `jobId` names a CHILD's
+ *  composer, whose draft lives under the compound slot (§8 risk: a bare
+ *  session id here would discard the parent's draft and leave the child's). */
+export const discardSessionDraft = async (
+	sessionId: string,
+	jobId?: string | null,
+): Promise<void> => {
+	await clearDraft(composerSlot(sessionId, jobId));
 };

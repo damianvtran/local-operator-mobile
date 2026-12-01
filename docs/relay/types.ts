@@ -294,6 +294,16 @@ export interface SubagentRow {
   transcript: TranscriptEntry[];
   todos: TodoPhase[];
   activity: string;
+  /* The live-child fields (`docs/SUBAGENT_COMPOSER.md` §3.5), additive on the
+   * dataclass and ABSENT from a relay that predates subagent messaging:
+   * `transcript_seq` is the child's journal cursor (the page refetches when it
+   * moves instead of polling), `input_ready` is "live and accepting input
+   * without a resume", `paused` is a Stop's outcome (resumable). */
+  transcript_seq?: number;
+  streaming?: boolean;
+  queued_steers?: number;
+  input_ready?: boolean;
+  paused?: boolean;
 }
 
 /** `GET /api/sessions/{id}/agents/{job_id}` returns the cached FULL detail plus

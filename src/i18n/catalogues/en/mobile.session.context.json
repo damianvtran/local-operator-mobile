@@ -259,6 +259,38 @@
 		"role": "status",
 		"note": "Dim line on a subagent's screen when the computer has no saved messages for this subagent: either they were not kept, or the computer is not answering. Stands alone (no headline above it), so it names the subagent. One sentence with a final full stop; apostrophes are typographic ’."
 	},
+	"mobile.session.subagent_composer.placeholder_live": {
+		"role": "help",
+		"note": "Placeholder in the message field under a RUNNING subagent's transcript. Sentence case, no final full stop (it is a placeholder). 'Subagent' is the product's word for a child agent the conversation launched."
+	},
+	"mobile.session.subagent_composer.placeholder_pending": {
+		"role": "help",
+		"note": "Placeholder when the subagent is queued and has not started: a message sent now waits until it runs. No final full stop."
+	},
+	"mobile.session.subagent_composer.placeholder_resume": {
+		"role": "help",
+		"note": "Placeholder when the subagent has finished or is paused: pressing Send restarts (resumes) it with the message as its next instruction. No final full stop."
+	},
+	"mobile.session.subagent_composer.resume_hint": {
+		"role": "status",
+		"note": "One or two sentences under the message field when the subagent has stopped, explaining that sending restarts it with the typed text as its next instruction. Final full stop."
+	},
+	"mobile.session.subagent_composer.unsupported": {
+		"role": "status",
+		"note": "Shown instead of the message field when the connected computer runs a Local Operator too old to accept messages to subagents. 'Local Operator' is the product name and stays untranslated. Two sentences."
+	},
+	"mobile.session.subagent_composer.stop_label": {
+		"role": "button",
+		"note": "Accessibility label of the Stop control on a subagent's composer. Stopping a subagent PAUSES it (it can be resumed by sending a message), so the verb is pause, not stop or cancel."
+	},
+	"mobile.session.composer.stop_turn_label": {
+		"role": "button",
+		"note": "Accessibility label of the session composer's Stop control: it interrupts the assistant's running turn. 'Turn' is one assistant reply in progress."
+	},
+	"mobile.session.subagent_split.close": {
+		"role": "button",
+		"note": "Accessibility label of the control that closes the side-by-side subagent pane on a tablet and returns to the conversation alone."
+	},
 	"mobile.session.not_connected.headline": {
 		"role": "status",
 		"note": "Empty-state headline on a session screen opened with no computer connected. Sentence with a final full stop."

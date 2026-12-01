@@ -691,6 +691,12 @@ export const CELL_HOOKS: Record<string, Record<string, string>> = {
 	// recorded in the matrix), so no frame showed a table at the largest text.
 	// `bring` scrolls the transcript so the last table sits at its viewport top.
 	"S5/tables-in-view": { "lo-md-scroll": "bring" },
+	/* The tablet's two-pane session (`docs/SUBAGENT_COMPOSER.md` §6): a selected
+	 * child is screen state a tap produces, so the cell names the roster's first
+	 * row (`job-run`, the id `resolvePath` defaults to) through the app-side
+	 * `lo-subagent` hook (`src/features/session/subagent-split-hook.ts`). Inert
+	 * on a phone profile, where the screen keeps the push. */
+	"S5/subagent-split": { "lo-subagent": "job-run" },
 };
 
 /** The per-cell hook query for one cell name (empty when it declares none). */

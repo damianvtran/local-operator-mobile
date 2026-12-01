@@ -866,7 +866,12 @@ describe("a blank draft in the pill shows the placeholder (D5)", () => {
 		expect(blank).toContain("aria-hidden");
 		expect(blank).toContain('pointerEvents: "none"');
 		expect(blank).not.toContain('pointerEvents="none"');
-		expect(blank).toContain("composerCopy().placeholder");
+		// The same resting placeholder the field gets (`restingPlaceholder`,
+		// `composerCopy().placeholder` unless the host names its own).
+		expect(blank).toContain("{restingPlaceholder}");
+		expect(component).toContain(
+			"const restingPlaceholder = placeholder ?? composerCopy().placeholder;",
+		);
 		expect(component).toContain("value={draft}");
 	});
 });

@@ -32,7 +32,7 @@ import type {
 } from "@/contracts";
 import { RelayError } from "@/relay/errors";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
-import { CONTROL } from "@/ui/a11y";
+import { CONTROL, SURFACE } from "@/ui/a11y";
 
 const host = vi.hoisted(() => ({
 	list: null as null | Record<string, unknown>,
@@ -47,6 +47,11 @@ const host = vi.hoisted(() => ({
 	clamp: null as null | Record<string, unknown>,
 	/** What `useWindowDimensions` reports. */
 	window: { width: 430, height: 932 },
+	/** The props the pane handed the child's composer, or `null` when the relay
+	 *  advertised no messaging and the unsupported sentence stood in. */
+	composer: null as null | Record<string, unknown>,
+	/** The relay's capability block the route reads off the list frame. */
+	capabilities: null as null | Record<string, unknown>,
 }));
 
 vi.mock("expo-router", () => ({
@@ -75,6 +80,72 @@ vi.mock("@/features/session/components/transcript-list", async () => {
 });
 vi.mock("@/features/session/components/todos-panel", () => ({
 	TodosPanel: () => null,
+}));
+/* The child's composer and its neighbours (`SubagentPane`,
+ * `docs/SUBAGENT_COMPOSER.md` §6): recorders, because this test is about the
+ * transcript's wiring, and the composer's own hook reaches storage, dictation
+ * and the outbox — surfaces the Node host cannot load and this test does not
+ * assert. The relay here advertises NO messaging capability (`useListState`
+ * answers `capabilities: null`), so the pane renders the unsupported sentence
+ * and the composer stub is never asked to send. */
+vi.mock("@/features/session/components/composer", () => ({
+	Composer: (props: Record<string, unknown>) => {
+		host.composer = props;
+		return null;
+	},
+}));
+vi.mock("@/features/session/components/model-sheet", () => ({
+	SessionRunSettingsSheet: () => null,
+}));
+vi.mock("@/features/session/components/pending-echo-row", () => ({
+	PendingEchoRows: () => null,
+}));
+vi.mock("@/features/session/pending-echo", () => ({
+	usePendingEchoes: () => [],
+}));
+vi.mock("@/features/session/outbox", () => ({
+	outbox: { discard: vi.fn() },
+}));
+vi.mock("@/features/session/use-composer", () => ({
+	useComposer: () => ({
+		draft: "",
+		draftReady: true,
+		setDraft: vi.fn(),
+		images: [],
+		addImage: vi.fn(),
+		removeImage: vi.fn(),
+		clearImages: vi.fn(),
+		clearUnsentDraft: vi.fn(),
+		dismissError: vi.fn(),
+		attach: vi.fn(),
+		pasteFile: vi.fn(),
+		pasteImages: vi.fn(),
+		attaching: false,
+		abandonAttach: vi.fn(),
+		retained: null,
+		sending: false,
+		sendMark: 0,
+		error: null,
+		notice: null,
+		controls: {},
+		send: vi.fn(),
+		retry: vi.fn(),
+		putBack: vi.fn(),
+		stop: vi.fn(),
+		recall: vi.fn(),
+		stopping: false,
+		slash: vi.fn(),
+		answerApproval: vi.fn(),
+		answerAsk: vi.fn(),
+		voice: null,
+	}),
+}));
+vi.mock("react-native-safe-area-context", () => ({
+	useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+vi.mock("@/features/auth/connection-provider", () => ({
+	useListState: (select: (state: { capabilities: null }) => unknown) =>
+		select({ capabilities: host.capabilities as null }),
 }));
 vi.mock("@/features/session/components/user-message-clamp", () => ({
 	UserMessageClamp: (
@@ -244,6 +315,12 @@ const tick = () =>
 const mount = async () => {
 	host.runtime = {
 		projection: { conversation_name: "Add Bedrock provider" },
+		source: { endpoints: null },
+		models: [],
+		hydrated: false,
+		awaitingVisit: false,
+		canActOnVisit: () => true,
+		loadImage: vi.fn(),
 		loadAgent: vi.fn((job: string) => {
 			detailCalls.push(job);
 			return relay.detail(job);
@@ -280,6 +357,8 @@ beforeEach(() => {
 	host.params = { id: "root", jobId: "job-qa" };
 	host.clamp = null;
 	host.window = { width: 430, height: 932 };
+	host.composer = null;
+	host.capabilities = null;
 });
 afterEach(async () => {
 	await act(async () => root.unmount());
@@ -690,7 +769,10 @@ describe("the subagent screen's header", () => {
 	});
 
 	it("keeps the screen's back control and testIDs", () => {
-		const source = readFileSync(
+		/* The route keeps the chrome (back control, screen root); the body's
+		 * surfaces moved with it into `SubagentPane` (`docs/SUBAGENT_COMPOSER.md`
+		 * §6), which the tablet split mounts too — so both files are read. */
+		const route = readFileSync(
 			fileURLToPath(
 				new URL(
 					"../../../app/(app)/session/[id]/agent/[jobId].tsx",
@@ -699,17 +781,68 @@ describe("the subagent screen's header", () => {
 			),
 			"utf8",
 		);
+		const pane = readFileSync(
+			fileURLToPath(new URL("./components/subagent-pane.tsx", import.meta.url)),
+			"utf8",
+		);
 		for (const id of [
 			"CONTROL.subagentBack",
 			"SCREEN.subagent",
+			"backToParentLabel(",
+		]) {
+			expect(route).toContain(id);
+		}
+		for (const id of [
 			"SURFACE.subagentCrumb",
 			"SURFACE.subagentStatus",
 			"SURFACE.subagentPrompt",
 			"SURFACE.subagentTranscript",
-			"backToParentLabel(",
+			"SURFACE.subagentComposer",
+			"CONTROL.subagentComposerSend",
+			"CONTROL.subagentComposerStop",
 		]) {
-			expect(source).toContain(id);
+			expect(pane).toContain(id);
 		}
+	});
+
+	it("keeps the read-only body and the unsupported sentence on a relay without subagent messaging", async () => {
+		relay.detail = async () => detailOf();
+		relay.history = async () => ({ entries: [row("r1")], has_more: false });
+		await mount();
+		await settle();
+		// No composer was mounted; the sentence stands where it would go.
+		expect(host.composer).toBeNull();
+		expect(say("predates subagent messaging")).toBe(true);
+	});
+
+	it("mounts the child's composer under the transcript once the relay advertises subagent messaging", async () => {
+		host.capabilities = { features: { subagent_messaging: 1 } };
+		relay.detail = async () => detailOf();
+		relay.history = async () => ({ entries: [row("r1")], has_more: false });
+		await mount();
+		await settle();
+		expect(host.composer).not.toBeNull();
+		expect(host.composer?.testID).toBe(SURFACE.subagentComposer);
+		expect(host.composer?.controlTestIDs).toEqual({
+			send: CONTROL.subagentComposerSend,
+			stop: CONTROL.subagentComposerStop,
+		});
+		// A RUNNING child: the field says it is a message, not a resume.
+		expect(host.composer?.placeholder).toBe("Message this subagent");
+		expect(say("predates subagent messaging")).toBe(false);
+	});
+
+	it("paints the resume placeholder and hint under a settled child", async () => {
+		host.capabilities = { features: { subagent_messaging: 1 } };
+		relay.detail = async () =>
+			detailOf({ status: "completed", result_text: "Done." });
+		relay.history = async () => ({ entries: [row("r1")], has_more: false });
+		await mount();
+		await settle();
+		expect(host.composer?.placeholder).toBe(
+			"Sending will resume this subagent",
+		);
+		expect(say("Your message restarts it")).toBe(true);
 	});
 });
 

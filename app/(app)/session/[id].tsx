@@ -1,5 +1,5 @@
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
-import { Search } from "lucide-react-native";
+import { Search, X } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	Pressable,
@@ -68,6 +68,7 @@ import {
 	StatusTray,
 	type StatusTrayFacts,
 } from "@/features/session/components/status-tray";
+import { SubagentPane } from "@/features/session/components/subagent-pane";
 import { SubagentsPanel } from "@/features/session/components/subagents-panel";
 import type { SupplementClient } from "@/features/session/components/supplement-block";
 import { TodosPanel } from "@/features/session/components/todos-panel";
@@ -114,6 +115,7 @@ import { sessionSupplementsAvailable } from "@/features/session/remote-supplemen
 import { sessionChipLabels } from "@/features/session/session-chips";
 import { useSkills } from "@/features/session/skills/use-skills";
 import { sessionFactsFrom } from "@/features/session/state-marker";
+import { splitChildFromHook } from "@/features/session/subagent-split-hook";
 import { createScrollPresence } from "@/features/session/transcript-presence";
 import { useAsksSheet } from "@/features/session/use-asks-sheet";
 import { useCheckpoints } from "@/features/session/use-checkpoints";
@@ -143,7 +145,7 @@ import {
 } from "@/features/sessions/top-level-navigation";
 import { WorkspaceDrawerButton } from "@/features/sessions/workspace-drawer";
 import { t } from "@/i18n";
-import { CONTROL, EMPTY, ROLE, SCREEN, SURFACE } from "@/ui/a11y";
+import { CONTROL, EMPTY, ROLE, SCREEN, STATE_MARKER, SURFACE } from "@/ui/a11y";
 import {
 	Chip,
 	EmptyState,
@@ -151,10 +153,11 @@ import {
 	Screen,
 	Skeleton,
 } from "@/ui/components";
+import { PaneHeader, SplitView } from "@/ui/components/adaptive";
 import { useChromeGlass } from "@/ui/components/chrome-surface";
 import { Sheet } from "@/ui/components/sheet";
 import { DrawerSwipeClaim } from "@/ui/drawer-swipe-claim";
-import { TOUCH_FLOOR, useCompactChrome } from "@/ui/layout";
+import { TOUCH_FLOOR, useCompactChrome, useLayout } from "@/ui/layout";
 import {
 	COMPACT_COMPOSER_SHARE,
 	COMPACT_OPEN_PANEL_SHARE,
@@ -873,11 +876,39 @@ function Session() {
 		],
 	);
 
+	/* THE CHILD BESIDE THE CONVERSATION (`docs/SUBAGENT_COMPOSER.md` §6). On a
+	 *  screen with room for two panes (`layout.split`: width AND height) a tapped
+	 *  child opens in a half-width pane next to the parent's transcript and
+	 *  composer — the operator's "equal size composer, same details, in the
+	 *  separate trajectory but split in the view" — and the "panels stack inside
+	 *  the measure" decision above is revisited here on purpose: it predates a
+	 *  second composer. A phone keeps the push. The selected child is this
+	 *  screen's state, not a route: closing the pane is a tap, not a Back. A
+	 *  `resumed` ack re-keys it to the child's new canonical id (§3.5). */
+	const layout = useLayout();
+	const [splitChild, setSplitChild] = useState<string | null>(
+		// The capture's hook (`lo-subagent`), else nothing selected.
+		splitChildFromHook,
+	);
+	const splitOpen = layout.split && splitChild !== null;
 	const openAgent = useCallback(
 		(jobId: string) => {
+			if (layout.split) {
+				setSplitChild(jobId);
+				return;
+			}
 			router.push(`/session/${sessionId}/agent/${jobId}`);
 		},
-		[router, sessionId],
+		[router, sessionId, layout.split],
+	);
+	const closeSplitChild = useCallback(() => setSplitChild(null), []);
+	/* The row's MEASURED width, not the window's: the split halves what this
+	 *  screen actually has (a drawer overlap or a wider chrome is not ours to
+	 *  halve). `null` until the first layout, when the window stands in. */
+	const [splitRowWidth, setSplitRowWidth] = useState<number | null>(null);
+	const reKeySplitChild = useCallback(
+		(next: string) => setSplitChild(next),
+		[],
 	);
 
 	/* The video player is a PUSHED ROUTE, never an inline player: the
@@ -1572,6 +1603,436 @@ function Session() {
 			regionRef.current?.scrollTo({ y: Math.max(0, at.y), animated: false });
 	}, [compact, openPanel]);
 
+	/* The parent's column — transcript, panels, composer — built once so the
+	 *  split can host it as the `list` pane. Opening or closing the pane moves
+	 *  it in the tree, which remounts the column's VIEWS; the state that matters
+	 *  (the composer's draft and in-flight send, the runtime's reader) lives in
+	 *  this component's hooks, which keep their identity across that move. */
+	const parentColumn = (
+		<View className="flex-1 min-h-0">
+			<View
+				className="flex-1 min-h-0"
+				/* Short landscape: a pending decision collapses the transcript and hides the
+				 * secondary region, so the column's remaining children no longer fill it.
+				 * Anchor that cluster to the BOTTOM rather than letting the slack fall
+				 * below the composer: otherwise the composer jumps up when a decision
+				 * arrives and drops back after it is answered (the floating-composer
+				 * defect design D18 fixed for the loading state). Portrait and tablet
+				 * keep the normal column flow. */
+				style={
+					compact && pendingViewProps !== null
+						? { justifyContent: "flex-end" as const }
+						: undefined
+				}
+				testID={SURFACE.sessionColumn}
+				onLayout={(event) =>
+					measureRecovery("column", event.nativeEvent.layout.height)
+				}
+			>
+				{/* Measured for the composer's ceiling (`heldComposerLimit`'s
+				    `transcriptSlack`): the transcript is the one thing above the
+				    composer that yields, so its height is room a capped composer
+				    may still take. The wrapper is `flex-1 min-h-0` like every
+				    transcript branch inside it, so the column lays out as before. */}
+				<View
+					className="flex-1 min-h-0"
+					onLayout={(event) => {
+						const height = Math.round(event.nativeEvent.layout.height);
+						transcriptSlackRef.current = height;
+						setTranscriptSlack(height);
+					}}
+				>
+					{transcript}
+				</View>
+				{/* SECONDARY CHROME. Wide: the panels and the working line are plain
+				    siblings, exactly the column this screen has always had. Short
+				    landscape: the SAME children go into ONE scroller — the status strip,
+				    the roster and the tasks panel, the working line — cut on a ROW
+				    boundary (never through a line of text) with a `+N more` cue when
+				    something is below, ordered urgent-first, and lifted while a panel is
+				    open so the reader sees what they opened. This is the only scroller in
+				    the region (the panels' bodies stop scrolling themselves in compact),
+				    so a thumb never has to pick between two. The ScrollView is rendered
+				    in BOTH modes with only its style and `scrollEnabled` changing, so
+				    rotating does not unmount the panels or the composer below. */}
+				<ScrollView
+					ref={regionRef}
+					style={regionStyle}
+					scrollEnabled={compact}
+					scrollEventThrottle={64}
+					onScroll={(event) => {
+						const { contentOffset, contentSize, layoutMeasurement } =
+							event.nativeEvent;
+						regionScrollRef.current = {
+							y: contentOffset.y,
+							viewport: layoutMeasurement.height,
+						};
+						setRegionAtBottom(
+							contentOffset.y + layoutMeasurement.height >=
+								contentSize.height - 2,
+						);
+					}}
+					onContentSizeChange={(_width, height) => {
+						const { y, viewport } = regionScrollRef.current;
+						setRegionAtBottom(viewport > 0 && y + viewport >= height - 2);
+					}}
+					nestedScrollEnabled
+					testID={compact ? SURFACE.sessionSecondaryChrome : undefined}
+				>
+					{regionItems.map(({ key, node }) => (
+						<View
+							key={key}
+							onLayout={(event) => {
+								const { y, height } = event.nativeEvent.layout;
+								/* A row laid out inside a `display: none` region reports 0. Taking
+								 *  that as its height would flip the region back on, re-measure it
+								 *  and hide it again: a loop. The last real measurement stands. */
+								if (height <= 0) return;
+								regionLayout.current[key] = { y, h: height };
+								setRegionHeights((prev) =>
+									prev[key] === Math.round(height)
+										? prev
+										: { ...prev, [key]: Math.round(height) },
+								);
+							}}
+						>
+							{node}
+						</View>
+					))}
+				</ScrollView>
+				{/* THE CUE, honest about what it is. It is not a tally (`hidden` counts the
+				    region's ROWS, which a reader cannot map to "agents": a number read as
+				    a miscount) — it NAMES what the cut hides ("tasks · status below"),
+				    because with the working line, context/cost and Tasks all behind it a
+				    bare "more below" told a reader nothing about whether to scroll (UX U5).
+				    A hairline above it separates it from a row the cut stops beside (design
+				    D3). The slot is PERMANENT while the region overflows and only its text changes
+				    at the end ("end · scroll ↑"): a cue that appeared and disappeared changed how
+				    much room the flex column gave the region, so the end moved as the reader
+				    reached it and the cue oscillated (max scroll 572 → 611). A constant slot
+				    needs no tolerance, so the true last row is always reachable. While a panel is
+				    open the cap may land inside an opened row, and the cue is then the
+				    truthful signal that the cut is not the end. */}
+				{compact && regionOverflows && pendingViewProps === null ? (
+					<Text
+						className="border-t border-hairline px-4 pt-1 text-meta text-ink-dim"
+						testID={SURFACE.sessionSecondaryMore}
+					>
+						{regionAtBottom
+							? t("mobile.session.region.end")
+							: hiddenRegionLabels.length > 0
+								? t("mobile.session.region.below_labels", {
+										labels: hiddenRegionLabels.join(" · "),
+									})
+								: t("mobile.session.region.more_below")}
+					</Text>
+				) : null}
+				{/* A way to CLOSE the open panel that is always on screen (UX U4). The panel's own
+				    header scrolls out of the region with its rows, and with it the only toggle.
+				    The bar is a CONSTANT slot while a panel is open, not one that appears once the
+				    header has scrolled away: appearing took its 48 pt from the region, so the end
+				    of the scroll moved by 48 as the reader reached it and the "end" was never
+				    reached (measured gap 48.5 at the supposed end). A bar that is always there
+				    costs the same 48 pt but keeps the geometry still. */}
+				{compact && openPanel !== null ? (
+					<Pressable
+						accessibilityRole={ROLE.button}
+						accessibilityLabel={`Close ${openPanel === "todos" ? "tasks" : "subagents"}`}
+						onPress={() => setOpenPanel(null)}
+						testID={CONTROL.sessionPanelClose}
+					>
+						<View className="min-h-12 justify-center border-t border-hairline px-4">
+							<Text className="text-meta text-ink-muted">
+								{`Close ${openPanel === "todos" ? "tasks" : "subagents"} ▴`}
+							</Text>
+						</View>
+					</Pressable>
+				) : null}
+				{/* The find navigate bar. It sits directly above the composer's stack
+				    (thumb reach, U-31) and BELOW the panels — and above the pending
+				    card, which must stay adjacent to the control that answers it. */}
+				{find.barVisible ? (
+					<FindBar
+						active={find.active}
+						count={find.hits.length}
+						onEdit={find.reopen}
+						onStep={find.step}
+						onExit={find.exit}
+					/>
+				) : null}
+				{pendingViewProps !== null ? (
+					<View
+						className="px-4 pb-1"
+						// shrinkable in compact so the card can yield to the composer below
+						style={
+							compact || pendingRecovery
+								? { flexShrink: 1, minHeight: 0 }
+								: undefined
+						}
+						onLayout={(event) => {
+							measureRecovery("before", event.nativeEvent.layout.y);
+							setPendingAvailableHeight(
+								Math.max(0, event.nativeEvent.layout.height - 4),
+							);
+						}}
+					>
+						<PendingCard
+							view={pendingViewProps}
+							maxHeight={
+								pendingRecovery
+									? recoveryAllocation.card
+									: compact
+										? pendingAvailableHeight
+										: undefined
+							}
+							bodyNotice={pendingRecovery ? connectionBanner : null}
+							onPinnedLayout={(region, height) =>
+								measureRecovery(region, height)
+							}
+							bodyMaxHeight={
+								pendingRecovery
+									? recoveryAllocation.body
+									: compact
+										? Math.max(
+												72,
+												Math.round(viewportHeight * COMPACT_PENDING_SHARE),
+											)
+										: undefined
+							}
+							/* A withheld remote answer (`terminalOnly` via
+							 *  `remotePendingView`) also disables the ask options, so no
+							 *  radio looks selectable with no Submit beneath it. */
+							busy={
+								composer.sending ||
+								(remoteConversation && pendingViewProps.terminalOnly)
+							}
+							error={composer.error}
+							onApprove={(remember) =>
+								composer.answerApproval(
+									pendingViewProps.requestId,
+									true,
+									remember,
+								)
+							}
+							onDeny={(remember) =>
+								composer.answerApproval(
+									pendingViewProps.requestId,
+									false,
+									remember,
+								)
+							}
+							onAnswer={(value) =>
+								composer.answerAsk(
+									pendingViewProps.requestId,
+									value,
+									projection?.pending?.question_index ?? 0,
+								)
+							}
+						/>
+					</View>
+				) : null}
+				{/* The banner and the composer live INSIDE the measure, not across the
+				    full width: on a tablet a composer 1366 pt wide sits under a 720 pt
+				    transcript and reads as a different surface (QA round 2, Q10). On a
+				    phone the measure is the screen, so nothing moves. */}
+				{/* The notice now occupies the transcript's permanent scroll footer,
+				    not scarce fixed chrome. Keep this empty sibling slot: Composer,
+				    FindBar, PendingCard and AskBar never change parents/positions on
+				    expiry. Reparenting TextInput would discard native IME state. */}
+				<View />
+
+				{/* The ask bar: the MINIMIZED affordance (§5.0), directly above the
+				    composer and BELOW the connection banner — when the relay is
+				    unreachable the bar's data is stale and saying so matters more.
+				    It renders itself away at zero outstanding, so its presence is
+				    the statement. */}
+				{/* THE ABOVE-COMPOSER STACK (record §2.2): the Tasks/Agents chips, then
+				    the ask bar, in ONE slot — `px-2` so their edges align with the
+				    composer's 8 pt margin, `gap-2` between them. The chips ride the ask
+				    bar's existing wrapper rather than a new sibling: the column's
+				    sibling slots are pinned so the composer is never re-parented
+				    (`transcript-footer.test.ts`), and this wrapper is already measured
+				    as the recovery budget's "after" band, so the chips are charged.
+				    Phone portrait only (short landscape keeps its tray, a tablet its
+				    inline panels); a pending card owns this slot while it is up, the
+				    same yield the tray made (UX U12). */}
+				<View
+					className="gap-2 px-2 pb-1"
+					onLayout={(event) =>
+						measureRecovery("after", event.nativeEvent.layout.height)
+					}
+				>
+					{/* Not in short landscape (review R1-3): there the one-line status
+					    tray at the top already leads with the activity, and a second
+					    copy here would both repeat it and spend a row of the tightest
+					    layout. The composer's ■ stays the Stop there. */}
+					{/* ONE ACTIVITY LINE (visual audit D1). The Tasks/Agents capsules
+					    had a 48 pt band of their own under this line, and the queued
+					    count a chip on the composer's strip; they are now the line's
+					    trailing counts and open the same status sheet. A pending card
+					    owns the slot's attention while it is up, so the tasks/agents
+					    counts yield to it as the capsules did (UX U12); the queue
+					    count does not, because nothing else on the screen shows it. */}
+					{activityLineHost ? (
+						<PinnedWorkingLine
+							line={pinned}
+							onStop={stopMounted ? composer.stop : undefined}
+							stopInert={stopInert}
+							stopping={composer.stopping}
+							gapBelow={outstandingAsks(projection?.asks).length > 0}
+							trailing={lineCountsElement}
+							trailingStacked={activityCountsStack({
+								width: viewportWidth,
+								scale: effectiveScale,
+								counts: lineCounts,
+								touchFloor: TOUCH_FLOOR,
+							})}
+							testID={SURFACE.sessionWorkingLine}
+						/>
+					) : null}
+					<AskBar
+						/* Withheld when the relay forwards no ask op: the bar's only
+						 *  act is opening a sheet of answer controls (R1-1/U2). */
+						asks={asksAnswerable ? projection?.asks : undefined}
+						onOpen={asksSheet.open}
+						barRef={asksSheet.barRef}
+					/>
+				</View>
+
+				<DrawerSwipeClaim>
+					<Composer
+						compaction={composerCompaction}
+						glass={chromeGlass}
+						onLayout={(event) =>
+							measureRecovery("composer", event.nativeEvent.layout.height)
+						}
+						limit={heldComposerLimit(composerBox, {
+							width: viewportWidth,
+							height: viewportHeight,
+							keyboardOverlap,
+							transcriptSlack: liftSlack ?? transcriptSlack,
+						})}
+						onMeasure={setComposerBox}
+						onLift={onComposerLift}
+						/* The measured heights above the composer close the key
+						 *  (`composerChromeKey`): the activity band, a header that
+						 *  stacks (seen as the column's height) or a panel row can
+						 *  settle after a resize without the composer's own size
+						 *  changing, and a composer that is only pushed must still
+						 *  re-read its top (QA #211 round 3 Q5, code round 4 m1).
+						 *  Named field by field so `recoveryFacts.composer`, the
+						 *  composer's own height, can never ride along. */
+						measureKey={`${find.barVisible}|${openPanel}|${statusSheetOpen}|${pendingViewProps ? "pending" : ""}|${compact ? "compact" : "tall"}|${composerChromeKey({ column: recoveryFacts.column, before: recoveryFacts.before, after: recoveryFacts.after, regions: regionContent })}`}
+						compact={
+							compact
+								? {
+										maxHeight: Math.round(
+											viewportHeight * COMPACT_COMPOSER_SHARE,
+										),
+									}
+								: null
+						}
+						testID={SURFACE.sessionComposer}
+						controls={composerControls}
+						draft={composer.draft}
+						onDraftChange={slashPicker.edit}
+						skills={{
+							rows: skills.rows,
+							onPick: skills.pick,
+							onHold: skills.hold,
+							onRelease: skills.release,
+							onSelectionChange: skills.onSelectionChange,
+							selection: skills.selection,
+							onFocus: skills.onFocus,
+							onBlur: skills.onBlur,
+						}}
+						images={composer.images}
+						onRemoveImage={composer.removeImage}
+						onAttach={composer.attach}
+						onPasteFile={composer.pasteFile}
+						onPasteImages={composer.pasteImages}
+						attaching={composer.attaching}
+						onAttachOpen={composer.abandonAttach}
+						voice={composer.voice}
+						onSend={composer.send}
+						onClearDraft={() => {
+							composer.clearUnsentDraft();
+							storedModel.clearSettingsError();
+						}}
+						onDismissError={() => {
+							composer.dismissError();
+							storedModel.clearSettingsError();
+						}}
+						onStop={composer.stop}
+						stopInert={stopInert}
+						stopping={composer.stopping}
+						retainedMessage={
+							composer.retained !== null
+								? t("mobile.session.composer.retained_instruction")
+								: null
+						}
+						notice={composer.notice}
+						onRetry={composer.retry}
+						showResume={runtime.turnActionsReady && aborted}
+						onResume={composer.send}
+						ended={ended}
+						error={pending === null ? (composer.error ?? chipError) : null}
+						queuedCount={queuedCount}
+						queueOnCard={!activityLineHost}
+						/* The context % and spend ride the meta line on a phone (D-S3);
+						 *  a tablet keeps its inline status strip, which already shows them. */
+						contextLabel={tray && !compact ? trayFacts.context : null}
+						costLabel={
+							tray && !compact && projection?.cumulative_parent_cost != null
+								? `$${projection.cumulative_parent_cost.toFixed(2)}`
+								: null
+						}
+						bottomInset={insets.bottom}
+						modelChip={chipLabels.model}
+						effortChip={chipLabels.effort}
+						onOpenRunSettings={() => setRunSettingsOpen(true)}
+						/* The folder a running conversation is in, read-only: the
+						 *  relay takes a folder only at start (issue #325). The
+						 *  row's cwd backs a durable fold's empty one, as above. */
+						folder={
+							sessionFolder === null
+								? null
+								: {
+										...sessionFolder,
+										onPress: () => setFolderOpen(true),
+										testID: CONTROL.composerFolder,
+									}
+						}
+						/* Any ask, waiting or timed out: a lapsed-only queue paints no
+						 *  ask bar (build 753), so this row is its door to Dismiss. */
+						questions={(() => {
+							if (!asksAnswerable) return null;
+							const label = askBarLabel(projection?.asks);
+							return label === null
+								? null
+								: { value: label.text, onOpen: asksSheet.open };
+						})()}
+						fieldRef={composerFieldRef}
+						slashQuery={slash}
+						slashSheet={
+							<SlashSheet
+								visible={slash !== null}
+								onClose={slashPicker.close}
+								returnFocus={slashPicker.returnFocus}
+								commands={runtime.commands}
+								query={slash ?? ""}
+								loading={runtime.commandsLoading}
+								failed={runtime.commandsFailed}
+								busy={composer.sending}
+								onPick={(command) => composer.slash(command, slashPicker.close)}
+							/>
+						}
+					/>
+				</DrawerSwipeClaim>
+			</View>
+		</View>
+	);
+
 	return (
 		<Screen
 			title={headerTitle}
@@ -1579,6 +2040,10 @@ function Session() {
 			// The transcript owns its own scrolling, so the screen must not add a
 			// second scroller around it.
 			scroll={false}
+			/* Two panes need the whole row: at an even split each half is already
+			 *  a readable measure (683 pt on a 1366 pt tablet; the child
+			 *  pane is a conversation column of its own). */
+			capColumn={!splitOpen}
 			testID={SCREEN.session}
 			headerLeading={
 				<View className="flex-row items-center gap-1">
@@ -1728,430 +2193,60 @@ function Session() {
 			    STACK inside the measure instead of taking a rail beside it — at 640 pt
 			    a rail would leave ~280 pt of transcript, which is the squeezed column
 			    the cap exists to prevent. */}
-			<View className="flex-1 min-h-0">
+			{splitOpen && splitChild !== null ? (
 				<View
-					className="flex-1 min-h-0"
-					/* Short landscape: a pending decision collapses the transcript and hides the
-					 * secondary region, so the column's remaining children no longer fill it.
-					 * Anchor that cluster to the BOTTOM rather than letting the slack fall
-					 * below the composer: otherwise the composer jumps up when a decision
-					 * arrives and drops back after it is answered (the floating-composer
-					 * defect design D18 fixed for the loading state). Portrait and tablet
-					 * keep the normal column flow. */
-					style={
-						compact && pendingViewProps !== null
-							? { justifyContent: "flex-end" as const }
-							: undefined
-					}
-					testID={SURFACE.sessionColumn}
+					className="flex-1"
 					onLayout={(event) =>
-						measureRecovery("column", event.nativeEvent.layout.height)
+						setSplitRowWidth(Math.round(event.nativeEvent.layout.width))
 					}
 				>
-					{/* Measured for the composer's ceiling (`heldComposerLimit`'s
-					    `transcriptSlack`): the transcript is the one thing above the
-					    composer that yields, so its height is room a capped composer
-					    may still take. The wrapper is `flex-1 min-h-0` like every
-					    transcript branch inside it, so the column lays out as before. */}
-					<View
-						className="flex-1 min-h-0"
-						onLayout={(event) => {
-							const height = Math.round(event.nativeEvent.layout.height);
-							transcriptSlackRef.current = height;
-							setTranscriptSlack(height);
-						}}
-					>
-						{transcript}
-					</View>
-					{/* SECONDARY CHROME. Wide: the panels and the working line are plain
-					    siblings, exactly the column this screen has always had. Short
-					    landscape: the SAME children go into ONE scroller — the status strip,
-					    the roster and the tasks panel, the working line — cut on a ROW
-					    boundary (never through a line of text) with a `+N more` cue when
-					    something is below, ordered urgent-first, and lifted while a panel is
-					    open so the reader sees what they opened. This is the only scroller in
-					    the region (the panels' bodies stop scrolling themselves in compact),
-					    so a thumb never has to pick between two. The ScrollView is rendered
-					    in BOTH modes with only its style and `scrollEnabled` changing, so
-					    rotating does not unmount the panels or the composer below. */}
-					<ScrollView
-						ref={regionRef}
-						style={regionStyle}
-						scrollEnabled={compact}
-						scrollEventThrottle={64}
-						onScroll={(event) => {
-							const { contentOffset, contentSize, layoutMeasurement } =
-								event.nativeEvent;
-							regionScrollRef.current = {
-								y: contentOffset.y,
-								viewport: layoutMeasurement.height,
-							};
-							setRegionAtBottom(
-								contentOffset.y + layoutMeasurement.height >=
-									contentSize.height - 2,
-							);
-						}}
-						onContentSizeChange={(_width, height) => {
-							const { y, viewport } = regionScrollRef.current;
-							setRegionAtBottom(viewport > 0 && y + viewport >= height - 2);
-						}}
-						nestedScrollEnabled
-						testID={compact ? SURFACE.sessionSecondaryChrome : undefined}
-					>
-						{regionItems.map(({ key, node }) => (
-							<View
-								key={key}
-								onLayout={(event) => {
-									const { y, height } = event.nativeEvent.layout;
-									/* A row laid out inside a `display: none` region reports 0. Taking
-									 *  that as its height would flip the region back on, re-measure it
-									 *  and hide it again: a loop. The last real measurement stands. */
-									if (height <= 0) return;
-									regionLayout.current[key] = { y, h: height };
-									setRegionHeights((prev) =>
-										prev[key] === Math.round(height)
-											? prev
-											: { ...prev, [key]: Math.round(height) },
-									);
-								}}
-							>
-								{node}
-							</View>
-						))}
-					</ScrollView>
-					{/* THE CUE, honest about what it is. It is not a tally (`hidden` counts the
-					    region's ROWS, which a reader cannot map to "agents": a number read as
-					    a miscount) — it NAMES what the cut hides ("tasks · status below"),
-					    because with the working line, context/cost and Tasks all behind it a
-					    bare "more below" told a reader nothing about whether to scroll (UX U5).
-					    A hairline above it separates it from a row the cut stops beside (design
-					    D3). The slot is PERMANENT while the region overflows and only its text changes
-					    at the end ("end · scroll ↑"): a cue that appeared and disappeared changed how
-					    much room the flex column gave the region, so the end moved as the reader
-					    reached it and the cue oscillated (max scroll 572 → 611). A constant slot
-					    needs no tolerance, so the true last row is always reachable. While a panel is
-					    open the cap may land inside an opened row, and the cue is then the
-					    truthful signal that the cut is not the end. */}
-					{compact && regionOverflows && pendingViewProps === null ? (
-						<Text
-							className="border-t border-hairline px-4 pt-1 text-meta text-ink-dim"
-							testID={SURFACE.sessionSecondaryMore}
-						>
-							{regionAtBottom
-								? t("mobile.session.region.end")
-								: hiddenRegionLabels.length > 0
-									? t("mobile.session.region.below_labels", {
-											labels: hiddenRegionLabels.join(" · "),
-										})
-									: t("mobile.session.region.more_below")}
-						</Text>
-					) : null}
-					{/* A way to CLOSE the open panel that is always on screen (UX U4). The panel's own
-					    header scrolls out of the region with its rows, and with it the only toggle.
-					    The bar is a CONSTANT slot while a panel is open, not one that appears once the
-					    header has scrolled away: appearing took its 48 pt from the region, so the end
-					    of the scroll moved by 48 as the reader reached it and the "end" was never
-					    reached (measured gap 48.5 at the supposed end). A bar that is always there
-					    costs the same 48 pt but keeps the geometry still. */}
-					{compact && openPanel !== null ? (
-						<Pressable
-							accessibilityRole={ROLE.button}
-							accessibilityLabel={`Close ${openPanel === "todos" ? "tasks" : "subagents"}`}
-							onPress={() => setOpenPanel(null)}
-							testID={CONTROL.sessionPanelClose}
-						>
-							<View className="min-h-12 justify-center border-t border-hairline px-4">
-								<Text className="text-meta text-ink-muted">
-									{`Close ${openPanel === "todos" ? "tasks" : "subagents"} ▴`}
-								</Text>
-							</View>
-						</Pressable>
-					) : null}
-					{/* The find navigate bar. It sits directly above the composer's stack
-					    (thumb reach, U-31) and BELOW the panels — and above the pending
-					    card, which must stay adjacent to the control that answers it. */}
-					{find.barVisible ? (
-						<FindBar
-							active={find.active}
-							count={find.hits.length}
-							onEdit={find.reopen}
-							onStep={find.step}
-							onExit={find.exit}
-						/>
-					) : null}
-					{pendingViewProps !== null ? (
-						<View
-							className="px-4 pb-1"
-							// shrinkable in compact so the card can yield to the composer below
-							style={
-								compact || pendingRecovery
-									? { flexShrink: 1, minHeight: 0 }
-									: undefined
-							}
-							onLayout={(event) => {
-								measureRecovery("before", event.nativeEvent.layout.y);
-								setPendingAvailableHeight(
-									Math.max(0, event.nativeEvent.layout.height - 4),
-								);
-							}}
-						>
-							<PendingCard
-								view={pendingViewProps}
-								maxHeight={
-									pendingRecovery
-										? recoveryAllocation.card
-										: compact
-											? pendingAvailableHeight
-											: undefined
-								}
-								bodyNotice={pendingRecovery ? connectionBanner : null}
-								onPinnedLayout={(region, height) =>
-									measureRecovery(region, height)
-								}
-								bodyMaxHeight={
-									pendingRecovery
-										? recoveryAllocation.body
-										: compact
-											? Math.max(
-													72,
-													Math.round(viewportHeight * COMPACT_PENDING_SHARE),
-												)
-											: undefined
-								}
-								/* A withheld remote answer (`terminalOnly` via
-								 *  `remotePendingView`) also disables the ask options, so no
-								 *  radio looks selectable with no Submit beneath it. */
-								busy={
-									composer.sending ||
-									(remoteConversation && pendingViewProps.terminalOnly)
-								}
-								error={composer.error}
-								onApprove={(remember) =>
-									composer.answerApproval(
-										pendingViewProps.requestId,
-										true,
-										remember,
-									)
-								}
-								onDeny={(remember) =>
-									composer.answerApproval(
-										pendingViewProps.requestId,
-										false,
-										remember,
-									)
-								}
-								onAnswer={(value) =>
-									composer.answerAsk(
-										pendingViewProps.requestId,
-										value,
-										projection?.pending?.question_index ?? 0,
-									)
-								}
-							/>
-						</View>
-					) : null}
-					{/* The banner and the composer live INSIDE the measure, not across the
-					    full width: on a tablet a composer 1366 pt wide sits under a 720 pt
-					    transcript and reads as a different surface (QA round 2, Q10). On a
-					    phone the measure is the screen, so nothing moves. */}
-					{/* The notice now occupies the transcript's permanent scroll footer,
-					    not scarce fixed chrome. Keep this empty sibling slot: Composer,
-					    FindBar, PendingCard and AskBar never change parents/positions on
-					    expiry. Reparenting TextInput would discard native IME state. */}
-					<View />
-
-					{/* The ask bar: the MINIMIZED affordance (§5.0), directly above the
-					    composer and BELOW the connection banner — when the relay is
-					    unreachable the bar's data is stale and saying so matters more.
-					    It renders itself away at zero outstanding, so its presence is
-					    the statement. */}
-					{/* THE ABOVE-COMPOSER STACK (record §2.2): the Tasks/Agents chips, then
-					    the ask bar, in ONE slot — `px-2` so their edges align with the
-					    composer's 8 pt margin, `gap-2` between them. The chips ride the ask
-					    bar's existing wrapper rather than a new sibling: the column's
-					    sibling slots are pinned so the composer is never re-parented
-					    (`transcript-footer.test.ts`), and this wrapper is already measured
-					    as the recovery budget's "after" band, so the chips are charged.
-					    Phone portrait only (short landscape keeps its tray, a tablet its
-					    inline panels); a pending card owns this slot while it is up, the
-					    same yield the tray made (UX U12). */}
-					<View
-						className="gap-2 px-2 pb-1"
-						onLayout={(event) =>
-							measureRecovery("after", event.nativeEvent.layout.height)
-						}
-					>
-						{/* Not in short landscape (review R1-3): there the one-line status
-						    tray at the top already leads with the activity, and a second
-						    copy here would both repeat it and spend a row of the tightest
-						    layout. The composer's ■ stays the Stop there. */}
-						{/* ONE ACTIVITY LINE (visual audit D1). The Tasks/Agents capsules
-						    had a 48 pt band of their own under this line, and the queued
-						    count a chip on the composer's strip; they are now the line's
-						    trailing counts and open the same status sheet. A pending card
-						    owns the slot's attention while it is up, so the tasks/agents
-						    counts yield to it as the capsules did (UX U12); the queue
-						    count does not, because nothing else on the screen shows it. */}
-						{activityLineHost ? (
-							<PinnedWorkingLine
-								line={pinned}
-								onStop={stopMounted ? composer.stop : undefined}
-								stopInert={stopInert}
-								stopping={composer.stopping}
-								gapBelow={outstandingAsks(projection?.asks).length > 0}
-								trailing={lineCountsElement}
-								trailingStacked={activityCountsStack({
-									width: viewportWidth,
-									scale: effectiveScale,
-									counts: lineCounts,
-									touchFloor: TOUCH_FLOOR,
-								})}
-								testID={SURFACE.sessionWorkingLine}
-							/>
-						) : null}
-						<AskBar
-							/* Withheld when the relay forwards no ask op: the bar's only
-							 *  act is opening a sheet of answer controls (R1-1/U2). */
-							asks={asksAnswerable ? projection?.asks : undefined}
-							onOpen={asksSheet.open}
-							barRef={asksSheet.barRef}
-						/>
-					</View>
-
-					<DrawerSwipeClaim>
-						<Composer
-							compaction={composerCompaction}
-							glass={chromeGlass}
-							onLayout={(event) =>
-								measureRecovery("composer", event.nativeEvent.layout.height)
-							}
-							limit={heldComposerLimit(composerBox, {
-								width: viewportWidth,
-								height: viewportHeight,
-								keyboardOverlap,
-								transcriptSlack: liftSlack ?? transcriptSlack,
-							})}
-							onMeasure={setComposerBox}
-							onLift={onComposerLift}
-							/* The measured heights above the composer close the key
-							 *  (`composerChromeKey`): the activity band, a header that
-							 *  stacks (seen as the column's height) or a panel row can
-							 *  settle after a resize without the composer's own size
-							 *  changing, and a composer that is only pushed must still
-							 *  re-read its top (QA #211 round 3 Q5, code round 4 m1).
-							 *  Named field by field so `recoveryFacts.composer`, the
-							 *  composer's own height, can never ride along. */
-							measureKey={`${find.barVisible}|${openPanel}|${statusSheetOpen}|${pendingViewProps ? "pending" : ""}|${compact ? "compact" : "tall"}|${composerChromeKey({ column: recoveryFacts.column, before: recoveryFacts.before, after: recoveryFacts.after, regions: regionContent })}`}
-							compact={
-								compact
-									? {
-											maxHeight: Math.round(
-												viewportHeight * COMPACT_COMPOSER_SHARE,
-											),
-										}
-									: null
-							}
-							testID={SURFACE.sessionComposer}
-							controls={composerControls}
-							draft={composer.draft}
-							onDraftChange={slashPicker.edit}
-							skills={{
-								rows: skills.rows,
-								onPick: skills.pick,
-								onHold: skills.hold,
-								onRelease: skills.release,
-								onSelectionChange: skills.onSelectionChange,
-								selection: skills.selection,
-								onFocus: skills.onFocus,
-								onBlur: skills.onBlur,
-							}}
-							images={composer.images}
-							onRemoveImage={composer.removeImage}
-							onAttach={composer.attach}
-							onPasteFile={composer.pasteFile}
-							onPasteImages={composer.pasteImages}
-							attaching={composer.attaching}
-							onAttachOpen={composer.abandonAttach}
-							voice={composer.voice}
-							onSend={composer.send}
-							onClearDraft={() => {
-								composer.clearUnsentDraft();
-								storedModel.clearSettingsError();
-							}}
-							onDismissError={() => {
-								composer.dismissError();
-								storedModel.clearSettingsError();
-							}}
-							onStop={composer.stop}
-							stopInert={stopInert}
-							stopping={composer.stopping}
-							retainedMessage={
-								composer.retained !== null
-									? t("mobile.session.composer.retained_instruction")
-									: null
-							}
-							notice={composer.notice}
-							onRetry={composer.retry}
-							showResume={runtime.turnActionsReady && aborted}
-							onResume={composer.send}
-							ended={ended}
-							error={pending === null ? (composer.error ?? chipError) : null}
-							queuedCount={queuedCount}
-							queueOnCard={!activityLineHost}
-							/* The context % and spend ride the meta line on a phone (D-S3);
-							 *  a tablet keeps its inline status strip, which already shows them. */
-							contextLabel={tray && !compact ? trayFacts.context : null}
-							costLabel={
-								tray && !compact && projection?.cumulative_parent_cost != null
-									? `$${projection.cumulative_parent_cost.toFixed(2)}`
-									: null
-							}
-							bottomInset={insets.bottom}
-							modelChip={chipLabels.model}
-							effortChip={chipLabels.effort}
-							onOpenRunSettings={() => setRunSettingsOpen(true)}
-							/* The folder a running conversation is in, read-only: the
-							 *  relay takes a folder only at start (issue #325). The
-							 *  row's cwd backs a durable fold's empty one, as above. */
-							folder={
-								sessionFolder === null
-									? null
-									: {
-											...sessionFolder,
-											onPress: () => setFolderOpen(true),
-											testID: CONTROL.composerFolder,
-										}
-							}
-							/* Any ask, waiting or timed out: a lapsed-only queue paints no
-							 *  ask bar (build 753), so this row is its door to Dismiss. */
-							questions={(() => {
-								if (!asksAnswerable) return null;
-								const label = askBarLabel(projection?.asks);
-								return label === null
-									? null
-									: { value: label.text, onOpen: asksSheet.open };
-							})()}
-							fieldRef={composerFieldRef}
-							slashQuery={slash}
-							slashSheet={
-								<SlashSheet
-									visible={slash !== null}
-									onClose={slashPicker.close}
-									returnFocus={slashPicker.returnFocus}
-									commands={runtime.commands}
-									query={slash ?? ""}
-									loading={runtime.commandsLoading}
-									failed={runtime.commandsFailed}
-									busy={composer.sending}
-									onPick={(command) =>
-										composer.slash(command, slashPicker.close)
-									}
+					<SplitView
+						/* The split's own state marker (`S5/subagent-split`): the row exists
+						 *  ONLY while a child is open beside the conversation, so the root
+						 *  carries the marker itself. */
+						testID={STATE_MARKER.session["subagent-split"]}
+						list={parentColumn}
+						/* Half the row, as the operator asked ("equal size composer"):
+						 *  the pane is the LIST side so its width is the fixed one and
+						 *  the child takes the rest, which at an even split is the same. */
+						paneWidth={Math.floor((splitRowWidth ?? viewportWidth) / 2)}
+						emptyDetail={null}
+						detail={
+							<View className="flex-1">
+								<PaneHeader>
+									<Text
+										className="min-w-0 flex-1 text-body font-medium text-ink"
+										numberOfLines={1}
+									>
+										{projection?.subagents.find(
+											(row) => row.job_id === splitChild,
+										)?.label ?? t("mobile.session.subagent.screen_title")}
+									</Text>
+									<IconButton
+										accessibilityLabel={t(
+											"mobile.session.subagent_split.close",
+										)}
+										testID={CONTROL.subagentSplitToggle}
+										onPress={closeSplitChild}
+										icon={({ color, size }) => <X color={color} size={size} />}
+									/>
+								</PaneHeader>
+								<SubagentPane
+									key={`${sessionId}:${splitChild}`}
+									sessionId={sessionId}
+									jobId={splitChild}
+									runtime={runtime}
+									capabilities={capabilities}
+									onOpenAgent={openAgent}
+									onReKey={reKeySplitChild}
 								/>
-							}
-						/>
-					</DrawerSwipeClaim>
+							</View>
+						}
+					/>
 				</View>
-			</View>
+			) : (
+				parentColumn
+			)}
 
 			{/* One row in the column, the same panels one tap away. The panels keep
 			    their own testIDs and their own content; only the clip is gone, because

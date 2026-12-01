@@ -131,7 +131,22 @@ const KNOWN_OPS = new Set([
 	"set_model",
 	"new_conversation",
 	"resume_session",
+	/* The subagent-messaging family (`docs/SUBAGENT_COMPOSER.md` §3.3). Known to
+	 * the vocabulary so a run can tell "the op does not exist" from "this relay
+	 * predates it": the branch answers only when the scenario advertises
+	 * `features.subagent_messaging`; otherwise it falls through to the same
+	 * `command-unknown-op` an old runtime gives, which is the state the child
+	 * page's unsupported sentence is photographed against. */
+	"child_input",
+	"child_set_model",
+	"child_recall",
+	"child_pause",
+	"child_status",
 ]);
+
+/** The job ids a `resumed` ack mints: `<old>-r<n>`, so a frame can be traced to
+ *  the child it relaunched and two resumes of one child are two ids. */
+let resumeCounter = 0;
 
 export const DEFAULT_PASSWORD = "mock-relay-password";
 
@@ -597,6 +612,23 @@ export interface RelayState {
 	 * nothing to dedupe on and a run's whole history is the useful record.
 	 */
 	supplementOps: Array<{ op: string; anchor: string; job: string; at: number }>;
+	/**
+	 * The subagent-messaging ops served (`docs/SUBAGENT_COMPOSER.md` §3.3), with
+	 * the body the phone sent, so a run can prove a child send carried
+	 * `child_input` + `job_id` and never a bare `steer` to the root. Beside it
+	 * the per-scenario child state the ops mutate: `pausedChildren` (Stop on a
+	 * child pauses it), `childAliases` (a resume's old id → new id, §3.5) and
+	 * `childQueued` (steers waiting on a child, for `queued_steers`).
+	 */
+	childOps: Array<{
+		op: string;
+		jobId: string;
+		body: Record<string, unknown>;
+		at: number;
+	}>;
+	pausedChildren: Set<string>;
+	childAliases: Map<string, string>;
+	childQueued: Map<string, number>;
 	seenTokens: Set<string>;
 	/**
 	 * Conversation-tag assignments written through this mock (LOH-11 S3), keyed by
@@ -856,6 +888,10 @@ export function createRelay(options: RelayOptions = {}) {
 		approvalsAnswered: 0,
 		admitted: new Map(),
 		supplementOps: [],
+		childOps: [],
+		pausedChildren: new Set(),
+		childAliases: new Map(),
+		childQueued: new Map(),
 		seenTokens: new Set(),
 		tagAssignments: new Map(),
 		pins: new Map(),
@@ -947,6 +983,10 @@ export function createRelay(options: RelayOptions = {}) {
 		// test cannot inherit an id admitted by the previous scenario.
 		state.admitted = new Map();
 		state.supplementOps = [];
+		state.childOps = [];
+		state.pausedChildren = new Set();
+		state.childAliases = new Map();
+		state.childQueued = new Map();
 		state.seenTokens = new Set();
 		state.pins = new Map();
 		state.duplicateFramePending = false;
@@ -1357,6 +1397,16 @@ export function createRelay(options: RelayOptions = {}) {
 						...(capabilities.session_start ?? {}),
 						agent: true,
 						team: true,
+					};
+				}
+				/* Subagent messaging (`docs/SUBAGENT_COMPOSER.md` §3.7): the relay
+				 *  republishes `server/features.py`'s `subagent_messaging: 1`. Only
+				 *  when the scenario serves the child ops, so every other scenario is
+				 *  the older relay the child page's read-only state is captured on. */
+				if (world.subagentMessaging === true) {
+					capabilities.features = {
+						...(capabilities.features ?? {}),
+						subagent_messaging: 1,
 					};
 				}
 				if (world.remoteSessions === true) {
@@ -2040,6 +2090,205 @@ export function createRelay(options: RelayOptions = {}) {
 			}
 			sendFixture(res, ackFixture);
 			return;
+		}
+
+		/* THE SUBAGENT-MESSAGING FAMILY (`docs/SUBAGENT_COMPOSER.md` §3.1, §3.3,
+		 * §7's wire fixture). Served only when the scenario advertises the
+		 * capability; without it the ops fall through to `command-unknown-op`
+		 * below, exactly as an old runtime answers (§3.3: "an old runtime answers
+		 * `error: unknown op`"). The target is resolved against the session's OWN
+		 * roster: an id no row carries is `404 unknown_job`; a settled or parked
+		 * row answers `409 child_not_live (resumable: true)` unless the frame
+		 * carries `resume: true`, which relaunches it under a NEW id — the alias
+		 * is recorded so the old id keeps resolving (§3.5). The receipts are the
+		 * contract's own words; the mock keeps no child transcript to inject
+		 * into, so what it proves is the body the phone sent and the ack it reads. */
+		if (world.subagentMessaging === true && op.startsWith("child_")) {
+			const jobId = body.job_id;
+			if (typeof jobId !== "string" || jobId === "") {
+				sendJson(res, 422, errorBody("job_id must be a non-empty string"));
+				return;
+			}
+			const projection = projectionFor(sessionId);
+			const roster = projection?.subagents ?? [];
+			const canonical = state.childAliases.get(jobId) ?? jobId;
+			const row = roster.find((candidate) => candidate.job_id === canonical);
+			if (row === undefined) {
+				sendJson(res, 404, {
+					error: "no such subagent in this session",
+					code: "unknown_job",
+				});
+				return;
+			}
+			const live = row.status === "running" || row.status === "queued";
+			const paused = state.pausedChildren.has(canonical);
+			const inputReady = live && !paused;
+			state.childOps.push({ op, jobId: canonical, body, at: Date.now() });
+			if (op === "child_status") {
+				sendJson(res, 200, {
+					ok: true,
+					job_id: canonical,
+					status: row.status,
+					live: inputReady,
+					paused,
+					resumable: !inputReady,
+					streaming: inputReady,
+					queued_steers: state.childQueued.get(canonical) ?? 0,
+					model: { label: row.model_label },
+					effort: row.effort,
+					/* The rungs the child's model has: a FIXED ladder, not the
+					 *  parent's, which is the whole point of reading them per child. */
+					effort_choices: ["low", "medium", "high"],
+					audio_capable: false,
+					session_id: sessionId,
+				});
+				return;
+			}
+			if (op === "child_input") {
+				if (!("command_id" in body)) {
+					sendFixture(res, "command-missing-command-id");
+					return;
+				}
+				if (!UUID_RE.test(String(body.command_id))) {
+					sendFixture(res, "command-invalid-uuid");
+					return;
+				}
+				const textRefusal = textOrImageRefusal(body);
+				if (textRefusal !== null) {
+					sendJson(res, 422, errorBody(textRefusal));
+					return;
+				}
+				const imagesShape = imagesRefusal(body);
+				if (imagesShape !== null) {
+					sendJson(res, 422, errorBody(imagesShape));
+					return;
+				}
+				const commandId = String(body.command_id);
+				if (state.admitted.has(commandId)) {
+					sendFixture(res, "command-prompt-duplicate");
+					return;
+				}
+				if (!inputReady) {
+					if (body.resume !== true) {
+						sendJson(res, 409, {
+							error:
+								"that subagent is not running; send with resume to relaunch it",
+							code: "child_not_live",
+							resumable: true,
+						});
+						return;
+					}
+					resumeCounter += 1;
+					const next = `${canonical}-r${resumeCounter}`;
+					state.childAliases.set(canonical, next);
+					state.childAliases.set(jobId, next);
+					state.pausedChildren.delete(canonical);
+					/* The relaunched child is a running row under the new id; the
+					 *  old row stays settled so a stale page still reads a child. */
+					if (projection) {
+						projection.subagents = [
+							...roster,
+							{
+								...row,
+								job_id: next,
+								status: "running",
+								paused: false,
+								input_ready: true,
+								transcript_seq: 1,
+								transcript: [],
+							},
+						];
+					}
+					state.admitted.set(commandId, { op: "steer", at: Date.now() });
+					sendJson(res, 200, {
+						ok: true,
+						detail: "subagent resumed",
+						job_id: next,
+						outcome: "resumed",
+						resumed_from: canonical,
+					});
+					return;
+				}
+				state.admitted.set(commandId, { op: "steer", at: Date.now() });
+				const queued = row.status === "queued";
+				if (queued || body.delivery === "queue")
+					state.childQueued.set(
+						canonical,
+						(state.childQueued.get(canonical) ?? 0) + 1,
+					);
+				sendJson(res, 200, {
+					ok: true,
+					detail: queued
+						? "queued until the subagent starts"
+						: "steer injected",
+					job_id: canonical,
+					outcome: queued ? "queued" : "injected",
+				});
+				return;
+			}
+			if (op === "child_set_model") {
+				const pair =
+					typeof body.provider === "string" &&
+					typeof body.model_id === "string";
+				const effort = typeof body.effort === "string";
+				if (!pair && !effort) {
+					sendJson(
+						res,
+						422,
+						errorBody(
+							"child_set_model needs provider and model_id together, or effort alone",
+						),
+					);
+					return;
+				}
+				if (!inputReady) {
+					sendJson(res, 409, {
+						error:
+							"that subagent is not running; pick the model on the resume instead",
+						code: "child_not_live",
+						resumable: true,
+					});
+					return;
+				}
+				const label = pair
+					? `${String(body.provider)}/${String(body.model_id)}`
+					: row.model_label;
+				const rung = effort ? String(body.effort) : row.effort;
+				row.model_label = label;
+				row.effort = rung;
+				sendJson(res, 200, {
+					ok: true,
+					detail: "model change takes effect at the next model call",
+					model_label: label,
+					effort: rung,
+				});
+				return;
+			}
+			if (op === "child_recall") {
+				if (!UUID_RE.test(String(body.command_id))) {
+					sendFixture(res, "command-invalid-uuid");
+					return;
+				}
+				const count = state.childQueued.get(canonical) ?? 0;
+				if (count > 0) state.childQueued.set(canonical, count - 1);
+				sendJson(res, 200, { ok: true, detail: "steering recalled" });
+				return;
+			}
+			if (op === "child_pause") {
+				if (!inputReady) {
+					sendJson(res, 409, {
+						error: "that subagent is not running",
+						code: "child_not_live",
+						resumable: true,
+					});
+					return;
+				}
+				state.pausedChildren.add(canonical);
+				row.paused = true;
+				row.input_ready = false;
+				sendJson(res, 200, { ok: true, detail: "paused" });
+				return;
+			}
 		}
 
 		const byOp: Record<string, string> = {
@@ -4351,6 +4600,7 @@ export function createRelay(options: RelayOptions = {}) {
 						sessions: Object.keys(state.world.projections ?? {}).length,
 						admittedCommands: state.admitted.size,
 						supplementOps: state.supplementOps,
+						childOps: state.childOps,
 						duplicateDelivered: state.duplicateDelivered,
 						duplicateFramePending: state.duplicateFramePending,
 						// The mesh half's own counter: transfers actually DIALED. A wire

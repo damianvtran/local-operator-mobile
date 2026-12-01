@@ -265,6 +265,13 @@ export interface SubagentRow {
 	transcript: TranscriptEntry[];
 	todos: TodoPhase[];
 	activity: string;
+	/* Live-child fields (`docs/SUBAGENT_COMPOSER.md` §3.5), additive on the
+	 * dataclass; absent from a relay that predates subagent messaging. */
+	transcript_seq?: number;
+	streaming?: boolean;
+	queued_steers?: number;
+	input_ready?: boolean;
+	paused?: boolean;
 }
 
 export interface SubagentDetail extends SubagentRow {
@@ -1114,6 +1121,30 @@ export type CommandOp =
 			question_index: number;
 	  }
 	| { op: "recall_steer"; command_id: string }
+	/* The subagent-messaging family (`docs/SUBAGENT_COMPOSER.md` §3.3). */
+	| {
+			op: "child_input";
+			job_id: string;
+			command_id: string;
+			text: string;
+			images?: PromptImage[];
+			input_mode?: InputMode;
+			input_path?: string;
+			delivery?: "steer" | "queue" | "both";
+			resume?: boolean;
+			model?: string;
+	  }
+	| {
+			op: "child_set_model";
+			job_id: string;
+			provider?: string;
+			model_id?: string;
+			effort?: string;
+			request_id?: string;
+	  }
+	| { op: "child_recall"; job_id: string; command_id: string }
+	| { op: "child_pause"; job_id: string; reason?: string }
+	| { op: "child_status"; job_id: string }
 	| { op: "ping" }
 	| { op: "snapshot" }
 	/* The turn-supplement control family (design `turn-supplements.md` §2.7):
@@ -1135,6 +1166,36 @@ export interface CommandAck {
 	/** Present whenever the relay honoured `expand_skills`, even with both
 	 *  lists empty; absent from a relay that does not expand. */
 	skills?: SkillExpansionReceipt;
+	/* `child_input`'s receipt (`docs/SUBAGENT_COMPOSER.md` §3.3): the CANONICAL
+	 * job id after the call (a `resumed` outcome mints a new one) and the outcome. */
+	job_id?: string;
+	outcome?: "injected" | "queued" | "resumed";
+	resumed_from?: string;
+	/* `child_set_model`'s receipt. */
+	model_label?: string;
+	effort?: string;
+}
+
+/** `child_status`'s payload (`docs/SUBAGENT_COMPOSER.md` §3.5): the child's
+ *  live state and its model's effort rungs, read on demand by the child page. */
+export interface ChildStatus {
+	job_id: string;
+	status?: string;
+	live?: boolean;
+	paused?: boolean;
+	resumable?: boolean;
+	streaming?: boolean;
+	queued_steers?: number;
+	model?: {
+		provider?: string;
+		model_id?: string;
+		label?: string;
+		requested_label?: string;
+	};
+	effort?: string;
+	effort_choices?: string[];
+	audio_capable?: boolean;
+	session_id?: string;
 }
 
 /** `GET /api/sessions/{id}/supplements/{digest}/document` — one stored turn

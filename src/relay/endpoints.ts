@@ -1654,6 +1654,29 @@ export class RelayEndpoints {
 		});
 	}
 
+	/**
+	 * `child_status` on the command route (`docs/SUBAGENT_COMPOSER.md` §3.3,
+	 * §3.5): a CHILD's live state and its model's effort rungs, answered as a
+	 * payload rather than a one-line receipt. Read on demand — when the child page
+	 * opens and after a `child_set_model` ack — so the rungs are the child's
+	 * model's, never folded into every projection frame. Separate from `command`
+	 * because the answer's shape is `childStatus`, not `commandAck`.
+	 */
+	async childStatus(
+		sessionId: string,
+		jobId: string,
+	): Promise<Payload<"childStatus">> {
+		const body = parsePayload("commandOp", {
+			op: "child_status",
+			job_id: jobId,
+		});
+		return this.http.json("childStatus", {
+			method: "POST",
+			path: `/api/sessions/${encodeURIComponent(sessionId)}/command`,
+			body,
+		});
+	}
+
 	/** Pings a session's runtime. Answered `{"ok":true,"detail":"pong"}`. */
 	async ping(sessionId: string): Promise<Payload<"commandAck">> {
 		return this.command(sessionId, { op: "ping" });

@@ -261,6 +261,14 @@ export const CONTROL = {
 	/** The subagent screen's "Try again" when its first transcript read was
 	 *  dropped and there is nothing to draw (`useSubagentTranscript` `failed`). */
 	subagentRetry: "subagent-detail-retry",
+	/* --- the subagent's OWN composer (`docs/SUBAGENT_COMPOSER.md` §6): the same
+	 * component as the session's, under its own names, because in the tablet
+	 * split both composers are on one screen and a flow must say which Send it
+	 * means. `subagentSplitToggle` is the tablet-only control that opens the
+	 * child beside the conversation (and closes that pane). --- */
+	subagentComposerSend: "subagent-composer-send",
+	subagentComposerStop: "subagent-composer-stop",
+	subagentSplitToggle: "subagent-split-toggle",
 	videoBack: "video-back",
 
 	// Settings: the theme override, the one setting that needs no connection.
@@ -1338,6 +1346,13 @@ export const SURFACE = {
 	 *  it: the badge used to carry a literal, and the running state it used to
 	 *  switch to is `subagentRunning` below. */
 	subagentStatus: "subagent-detail-status",
+	/** The child's composer root, and its model/effort sheets: the session's
+	 *  twins under their own names (see `CONTROL.subagentComposerSend`). The
+	 *  unsupported sentence that replaces the composer on an older relay shares
+	 *  the composer's root id — one name for "where the composer goes". */
+	subagentComposer: "subagent-composer",
+	subagentModelSheet: "subagent-model-sheet",
+	subagentEffortSheet: "subagent-effort-sheet",
 
 	/* --- the video player route (the surfaces programme's native playback item).
 	 *  Three states, three markers, each its own id because the loading frame
@@ -2055,6 +2070,11 @@ export const STATE_MARKER = {
 		"pending-approval": "session-pending-approval",
 		"pending-ask": "session-pending-ask",
 		subagents: "session-subagents",
+		/* The tablet's two-pane session (`docs/SUBAGENT_COMPOSER.md` §6): a child
+		 *  open BESIDE the conversation. The marker is the split row's own root,
+		 *  which exists only in this state; the cell `S5/subagent-split` reaches
+		 *  it through the `lo-subagent` hook (`subagent-split-hook.ts`). */
+		"subagent-split": "session-subagent-split",
 		/* The turn-supplement block's own states (memo §2.8, lane N). ONE state
 		 *  per capture cell: the cell `S5/supplement-<state>` affirms the marker
 		 *  `session-supplement-<state>`, and each is rendered only while its own

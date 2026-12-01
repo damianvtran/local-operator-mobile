@@ -72,6 +72,10 @@ describe("native conversation chrome", () => {
 	});
 });
 
+/** The short-landscape bottom anchor, as the session screen spells it. */
+const BOTTOM_ANCHOR_RULE =
+	/compact && pendingViewProps !== null\s*\? \{ justifyContent: "flex-end" as const \}/;
+
 describe("final design audit wiring", () => {
 	it("draws the home's folder and the run settings as the same icon control", () => {
 		const source = readFileSync(
@@ -273,8 +277,9 @@ describe("phone status surface wiring (D2 final)", () => {
 		// children do not fill the column. Without this the slack lands UNDER the
 		// composer (38 pt at approval/100 %, 55 pt at ask/100 %, measured) and the
 		// composer jumps as the decision arrives and is answered (design D1/D18).
-		expect(screen).toContain(
-			'compact && pendingViewProps !== null\n\t\t\t\t\t\t\t? { justifyContent: "flex-end" as const }',
-		);
+		/* Whitespace-tolerant: the column moved out of the JSX return into a
+		 * `parentColumn` element (the tablet split hosts it as a pane), which
+		 * changed its indentation and nothing else. */
+		expect(screen).toMatch(BOTTOM_ANCHOR_RULE);
 	});
 });

@@ -45,6 +45,7 @@ import type {
 	BridgeCardBodyItem,
 	Capabilities,
 	CheckpointManifest,
+	ChildStatus,
 	CommandAck,
 	CommandsResponse,
 	CompletionAttention,
@@ -359,6 +360,18 @@ export const subagentRowSchema = z.looseObject({
 	transcript: z.array(transcriptEntrySchema),
 	todos: z.array(todoPhaseSchema),
 	activity: z.string(),
+	/* THE LIVE-CHILD FIELDS (`docs/SUBAGENT_COMPOSER.md` §3.5), all OPTIONAL: a
+	 * relay that predates subagent messaging omits them, and the child page then
+	 * keeps its poll (`use-subagent-transcript.ts`) instead of waiting on a
+	 * `transcript_seq` that never moves. `transcript_seq` is the row's journal
+	 * cursor — bumped on every durable row the child writes — so the page can
+	 * refetch its history off the parent's SSE frame rather than on a timer. */
+	transcript_seq: z.number().int().optional(),
+	streaming: z.boolean().optional(),
+	queued_steers: z.number().int().optional(),
+	/** Live and accepting input without a resume. */
+	input_ready: z.boolean().optional(),
+	paused: z.boolean().optional(),
 });
 
 /** `…/agents/{job_id}`: the cached detail plus the epoch it was captured at. */
@@ -1802,6 +1815,48 @@ export const commandAckSchema = z.looseObject({
 	ok: z.literal(true),
 	detail: z.string(),
 	skills: skillExpansionReceiptSchema.optional(),
+	/* THE `child_input` RECEIPT (`docs/SUBAGENT_COMPOSER.md` §3.3), additive on
+	 * the one ack shape every op answers with. `job_id` is the CANONICAL id
+	 * AFTER the call: a `resumed` outcome relaunches a settled child under a new
+	 * id, and every client re-keys its page, draft and watch to it, keeping the
+	 * old id (`resumed_from`) only as a back-reference (§3.5). Absent from every
+	 * other op's ack. */
+	job_id: z.string().optional(),
+	outcome: z.enum(["injected", "queued", "resumed"]).optional(),
+	resumed_from: z.string().optional(),
+	/** `child_set_model`'s receipt: the label and rung now in force. */
+	model_label: z.string().optional(),
+	effort: z.string().optional(),
+});
+
+/** `child_status`'s payload (`docs/SUBAGENT_COMPOSER.md` §3.5): the child's
+ *  live state plus the per-model effort rungs, which are NOT folded into every
+ *  projection frame (they are per model, and the frame carries 50 rows). Read on
+ *  demand — when the child page opens and after a `child_set_model` ack — so the
+ *  model and effort sheets offer the rungs the CHILD's model has, not the
+ *  parent's. Every field but `job_id` is optional: the relay forwards whatever
+ *  its runtime answered, and a partial answer must degrade a sheet, never fail
+ *  the page. */
+export const childStatusSchema = z.looseObject({
+	job_id: nonEmpty,
+	status: z.string().optional(),
+	live: z.boolean().optional(),
+	paused: z.boolean().optional(),
+	resumable: z.boolean().optional(),
+	streaming: z.boolean().optional(),
+	queued_steers: z.number().int().optional(),
+	model: z
+		.looseObject({
+			provider: z.string().optional(),
+			model_id: z.string().optional(),
+			label: z.string().optional(),
+			requested_label: z.string().optional(),
+		})
+		.optional(),
+	effort: z.string().optional(),
+	effort_choices: z.array(z.string()).optional(),
+	audio_capable: z.boolean().optional(),
+	session_id: z.string().optional(),
 });
 
 /** `GET /api/sessions/{id}/supplements/{digest}/document` — one stored turn
@@ -2004,6 +2059,62 @@ export const commandOpSchema = z.discriminatedUnion("op", [
 	z.looseObject({ op: z.literal("ask_decline"), ask_id: nonEmpty }),
 	z.looseObject({ op: z.literal("ask_dismiss"), ask_id: nonEmpty }),
 	z.looseObject({ op: z.literal("recall_steer"), command_id: z.uuid() }),
+	/* THE SUBAGENT-MESSAGING FAMILY (`docs/SUBAGENT_COMPOSER.md` §3.3, §3.7):
+	 * job-addressed ops on the parent's command route — `op` + `job_id` in the
+	 * body, NEVER an optional `job_id` on `prompt`/`steer`. The relay has
+	 * prompt-specific cold-wake, skill-expansion and busy-refusal branches that
+	 * must not fire for a child, and a new op fails CLOSED on an old runtime
+	 * (`unknown op`) instead of silently steering the root. `child_input` carries
+	 * the same body `steer` does plus the child-only fields: `delivery` is the
+	 * composer's send/steer/queue chord, `resume` is the EXPLICIT wake of a settled
+	 * or paused child (without it a settled target answers `409 child_not_live`),
+	 * and `model` picks the model a resume relaunches under. */
+	z.looseObject({
+		op: z.literal("child_input"),
+		job_id: nonEmpty,
+		command_id: z.uuid(),
+		text: z.string(),
+		images: z.array(promptImageSchema).max(8).optional(),
+		input_mode: inputModeSchema.optional(),
+		input_path: z.string().max(96).optional(),
+		delivery: z.enum(["steer", "queue", "both"]).optional(),
+		resume: z.boolean().optional(),
+		model: z.string().optional(),
+	}),
+	/* `child_set_model` needs the provider+model pair together, or `effort`
+	 * alone; the refinement is the runtime's own rule (`validate_control_frame`),
+	 * caught on the device so a malformed change never costs a round trip. */
+	z
+		.looseObject({
+			op: z.literal("child_set_model"),
+			job_id: nonEmpty,
+			provider: nonEmpty.optional(),
+			model_id: nonEmpty.optional(),
+			effort: nonEmpty.optional(),
+			request_id: z.string().optional(),
+		})
+		.refine(
+			(body) =>
+				(body.provider !== undefined && body.model_id !== undefined) ||
+				(body.provider === undefined &&
+					body.model_id === undefined &&
+					body.effort !== undefined),
+			{
+				message:
+					"child_set_model needs provider and model_id together, or effort alone",
+			},
+		),
+	z.looseObject({
+		op: z.literal("child_recall"),
+		job_id: nonEmpty,
+		command_id: z.uuid(),
+	}),
+	z.looseObject({
+		op: z.literal("child_pause"),
+		job_id: nonEmpty,
+		reason: z.string().optional(),
+	}),
+	z.looseObject({ op: z.literal("child_status"), job_id: nonEmpty }),
 	z.looseObject({ op: z.literal("ping") }),
 	z.looseObject({ op: z.literal("snapshot") }),
 	/* THE TURN-SUPPLEMENT FAMILY (`docs/design/turn-supplements.md` §2.7).
@@ -2495,6 +2606,8 @@ export const SCHEMAS = {
 	startTargets: startTargetsResponseSchema,
 	apiError: apiErrorSchema,
 	commandAck: commandAckSchema,
+	/** `child_status`'s on-demand payload (`docs/SUBAGENT_COMPOSER.md` §3.5). */
+	childStatus: childStatusSchema,
 	/** `GET /api/sessions/{id}/supplements/{digest}/document` — a component's
 	 *  assembled document, `{html}`, fetched in-app by the frame host. */
 	supplementDocument: supplementDocumentSchema,
@@ -2687,6 +2800,9 @@ type WireMirror = {
 	startTargets: StartTargetsResponse;
 	apiError: ApiError;
 	commandAck: CommandAck;
+	/* The child page's on-demand status read, asserted so the model/effort sheets
+	 *  never offer a rung off a field the relay stopped sending. */
+	childStatus: ChildStatus;
 	seen: SeenResponse;
 	asks: AsksResponse;
 	/* The inbox family (local-operator notifications contract §2.2/§5.2, relay
@@ -2886,6 +3002,7 @@ export type {
 	BridgeCardBody,
 	BridgeCardBodyItem,
 	Capabilities,
+	ChildStatus,
 	CommandAck,
 	CommandsResponse,
 	CompletionAttention,
