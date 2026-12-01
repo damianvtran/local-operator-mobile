@@ -200,7 +200,18 @@ describe("the composer's glass wiring", () => {
 
 	it("keeps attach and send opaque in both branches", () => {
 		for (const id of ["CONTROL.composerAttach", "CONTROL.composerSend"]) {
-			const at = COMPOSER.indexOf(`testID={${id}}`);
+			/* The id may sit behind a per-mount override (`controlTestIDs?.send ??
+			 *  CONTROL.composerSend`) since a subagent's page mounts this composer
+			 *  under its own names (`docs/SUBAGENT_COMPOSER.md` §6); the invariant is
+			 *  about the button that FALLS BACK to the session id, whichever spelling
+			 *  names it. */
+			const anchor = new RegExp(
+				String.raw`testID=\{(?:controlTestIDs\?\.\w+ \?\? )?${id.replace(".", String.raw`\.`)}\}`,
+			);
+			const at = COMPOSER.search(anchor);
+			/* A missing anchor must fail HERE: `indexOf` → -1 once sliced an empty
+			 *  block, so `not.toContain("ChromeSurface")` passed on nothing. */
+			expect(at, `${id} button not found in composer.tsx`).toBeGreaterThan(-1);
 			const block = COMPOSER.slice(at, COMPOSER.indexOf("</Pressable>", at));
 			expect(block).not.toContain("ChromeSurface");
 			expect(block).toContain("COMPOSER_DISC");

@@ -110,12 +110,23 @@ const sha = (text: string) => createHash("sha256").update(text).digest("hex");
  * other than `web-audit`'s own `if:` (which `jobBodySha` excludes):
  * - `web-audit` 111655be → 3f85c544; `web-audit-core` 25ff0a6f → a1c2c482.
  * Derived by the same normalization, which reproduces 111655be / 25ff0a6f from
- * origin/main 90bdff1f byte for byte. */
+ * origin/main 90bdff1f byte for byte.
+ *
+ * Re-derived for the subagent composer (PR #417), whose `S5/subagent-split` cell
+ * moved the tier figures the two jobs' comments state (`ci` 1260 → 1266, `core`
+ * 3780 → 3786 cells, derived deadline 11340 → 11358 s, and the minute/audit
+ * products that follow from them — the numbers `plan-figures.test.ts` reads back
+ * from the real `--plan`). Only COMMENT lines changed in either body: `git diff
+ * -U0 origin/main...HEAD -- .github/workflows/e2e.yml` filtered to lines not
+ * starting with `#` is empty, so no command, step, `strategy` or condition moved.
+ * - `web-audit` 3f85c544 → a17e14a0; `web-audit-core` a1c2c482 → cfe2ec25.
+ * Derived by the same normalization, which reproduces 3f85c544 / a1c2c482 from
+ * origin/main a35038f0 byte for byte. */
 const CURRENT_PRESERVED_BODY_SHA256: Readonly<Record<string, string>> = {
 	"web-audit":
-		"3f85c544c6daa8f2fe46952fd483a13fdfa2e6abc795096507703c5997d2811e",
+		"a17e14a05664f5a48a4f806cf6afcbc1ed034b8d58cff29a2f1a8e9339a98e05",
 	"web-audit-core":
-		"a1c2c48279345131ecb75b2128b356b786cb4f3a4072eccf8c6cabca7aa22eba",
+		"cfe2ec25f5c5c69167ab3ae7f33142059e0b466358062731d23e67d56c435386",
 };
 
 /** Jobs whose selection deliberately NARROWED to the nightly schedule and manual

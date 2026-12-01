@@ -146,8 +146,12 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 		"24e4229a1af05da10dddf95dfbcabcdde564dbe97269d0974a25f0c32b8656a0",
 	"tools/lib/page.ts":
 		"904bc7539a366a4e76f642e6ac534eb109f827ca5e4c645dbb52673677197b8f",
+	/* PR #417 (subagent composer), re-pinned 2026-12-01 with `--print`: ONE new
+	 *  `CELL_HOOKS` entry, `S5/subagent-split` → `lo-subagent=job-run`, so the
+	 *  tablet's two-pane cell selects the roster's first child before the frame.
+	 *  No probe, threshold or existing hook moved. Source identity only. */
 	"tools/lib/readiness.ts":
-		"f8f7fe0804801759475f074591ae42e64573cd4de466803a13361e9b4f477030",
+		"2c9197245331ebd9055163c82faa63aa84cae4a320078d6677313682222b81ed",
 	/* Re-pinned 2026-10-29 by the stacked QA-harness PR for #127 after rebasing
 	 * onto its new head: the base owns the render and package identities, while
 	 * this PR adds only the relay driver's scoped fault and request-ledger
@@ -242,8 +246,14 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 	/* PR #376: negotiate chart fixture sidecars on every projection. Re-pin
 	 * the changed sources and the chart dataset module the registry now loads;
 	 * the U-08 scene, checks and thresholds are unchanged. */
+	/* PR #417 (subagent composer), re-pinned 2026-12-01 with `--print`: the relay
+	 *  serves the `child_*` command ops (status/steer/pause/resume/set_model) and
+	 *  advertises `subagent_messaging` for worlds that opt in; `scenarios.ts`
+	 *  opts the two `subagent-*` worlds in and adds `S5/subagent-split` to
+	 *  `subagent-running`'s declared cells. The U-08 scene, checks and
+	 *  thresholds are unchanged; source identity only. */
 	"tools/mock-relay/relay.ts":
-		"1ae2fd75355661077d07c76378277eafc78061af87080446df909976d2e101ca",
+		"d2b76177c4331f94b8a26b02e285925da4fd5d940719abee3de7b59942778fcd",
 	/* Inline-chart redesign: the chart dataset gains the operator's Datadog
 	 * series, a 32-day line, a long-label bar and a 12-slice pie; round-1
 	 * remediation ends the 32-day line on a real date (Nov 1, not Oct 32). Data
@@ -283,7 +293,7 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 	 *  the union of #325's `run-settings*` worlds and main's `start-targets*`
 	 *  worlds. Source identity only — no U-08 scene moved. */
 	"tools/mock-relay/scenarios.ts":
-		"de4163ff3752554cd5efbbd68fac994dfb2c42a0ec41f80db25cd9bd761e33e4",
+		"d3d6b15179479975d975c7cd2a05a6f1a36094900b88f7af7b0f702b113dcec3",
 	"tools/mock-relay/shape.ts":
 		"0ef0c342578ffaf4a7067d4427f10a999740152d6a56ec2da63d75697f08fb5b",
 	/* The startup evidence helper the fixture's relay imports. It has been loaded by
@@ -314,8 +324,15 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 	 * (`identical-states.ts`, `matchDeclared`), never by the plan or a readiness
 	 * probe, so no cell and no planned frame changes. */
 	// PR #207 CI remediation: the `m-conv-…` fixture-id rename, nothing else.
+	/* PR #417 (subagent composer), re-pinned 2026-12-01 with `--print`:
+	 *  `CELL_DEVICE_SCOPE` declares `S5/subagent-split` tablet-only (mirrors
+	 *  `SPLIT_MIN_WIDTH`/`HEIGHT`, agreement pinned by
+	 *  `src/ui/split-cell-device-scope.test.ts`), and the tier-count prose moved
+	 *  105→106 cells, 1260→1266 `ci`, 3780→3786 `core`, 13860→13890 `full` —
+	 *  figures `plan-figures.test.ts` reads back from the real `--plan`. No check
+	 *  or threshold changed; the out-of-scope pairs are printed, never silent. */
 	"tools/visual/matrix.ts":
-		"c94eea1f1fbdcb18835ea3d8fa98b408ab705f66142c30f42654c993f01c25e4",
+		"abe309184d5aa8a5b641059767c84d5df784cdb5890430a60aac445a541ed29d",
 	"e2e/fixtures/audit-canary/index.html":
 		"96085343f6aaa34a3162c979d536208a32f897beba9bbc3633d6f3d0e37a5403",
 };
@@ -353,8 +370,12 @@ export const RENDER_TREE_PINS: Readonly<Record<string, string>> = {
 };
 
 export const INPUT_TREE_PINS: Readonly<Record<string, string>> = {
+	/* --print re-pin (PR #417, subagent composer): eight NEW `http/command-child-*`
+	 *  records — the relay's answers to the `child_*` ops — join the corpus. No
+	 *  existing record and no transcript text moved, so the pinned scenario's
+	 *  line boxes are where they were; identity only. */
 	"fixtures/relay":
-		"c4c1d6f26a45764241473a0b9a4491763697f976ca2c1cf349f8ab9c9adec5ab",
+		"68c68d9f3a1be118e261c8082386f4921a7173298c945f06f4ec2768e8381a0e",
 	"fixtures/supplements":
 		"29bad98e91e6e29bd8148505f06058c24ff6682b3b4ba62bd43575a6a94d19cc",
 };
