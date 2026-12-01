@@ -60,5 +60,33 @@ env:
 #     element:
 #       id: "subagent-detail-todos"
 #     direction: DOWN
+# The child's OWN composer (`docs/SUBAGENT_COMPOSER.md` §6): the session composer
+# under its own names, so a flow can address the child's Send while the parent's is
+# on the same screen in the tablet split. Gated on the relay's
+# `capabilities.features.subagent_messaging`, which the `subagent-running` scenario
+# advertises — the same scenario pin the detail cells above wait on, so these are
+# SCENARIO markers too. The typed steer is `child_input` on the parent's command
+# route; the stub proves the body (`/__mock/state` → `childOps`), not the child's
+# reply, which it has no transcript to write into.
+# SCENARIO: subagent-composer from subagent
+# - assertVisible:
+#     id: "subagent-composer"
+# SCENARIO: subagent-composer-send from subagent
+# - tapOn:
+#     id: "subagent-composer"
+# - inputText: "Focus on the retry path first."
+# - tapOn:
+#     id: "subagent-composer-send"
+# SCENARIO: subagent-composer-stop from subagent
+# - assertVisible:
+#     id: "subagent-composer-stop"
+# The model and effort sheets open from the composer's chip; the pick is
+# `child_set_model` with the child's own rungs (`child_status.effort_choices`).
+# SCENARIO: subagent-model-sheet from subagent
+# - assertVisible:
+#     id: "subagent-model-sheet"
+# SCENARIO: subagent-effort-sheet from subagent
+# - assertVisible:
+#     id: "subagent-effort-sheet"
 - assertVisible:
     id: "home-screen"

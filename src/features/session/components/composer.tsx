@@ -505,6 +505,19 @@ export type ComposerProps = {
 	/** Measure the existing root without inserting an input-reparenting wrapper. */
 	onLayout?: (event: LayoutChangeEvent) => void;
 	testID: string;
+	/** The send/stop controls' own ids, when this composer is not the session's
+	 *  (a SUBAGENT's page mounts the same component under its own names,
+	 *  `docs/SUBAGENT_COMPOSER.md` §6, so a flow can address the child's Send
+	 *  while the parent's is on the same screen in the tablet split). Default:
+	 *  the session composer's `CONTROL.composerSend`/`composerStop`. */
+	controlTestIDs?: { send?: string; stop?: string };
+	/** What Stop DOES here, for the screen reader: the session's stops its turn;
+	 *  a subagent's PAUSES the child (resumable), which is a different promise. */
+	stopAccessibilityLabel?: string;
+	/** The field's resting line when it is not the session's one placeholder: a
+	 *  subagent's composer says what a send will DO in the child's state
+	 *  ("Sending will resume this subagent", `docs/SUBAGENT_COMPOSER.md` §3.1). */
+	placeholder?: string;
 };
 
 /** The non-default mark's diameter, pt: the list row's 6 pt dot (components.md
@@ -760,7 +773,11 @@ export const Composer = ({
 	measureKey = "",
 	testID,
 	onLayout,
+	controlTestIDs,
+	stopAccessibilityLabel,
+	placeholder,
 }: ComposerProps) => {
+	const restingPlaceholder = placeholder ?? composerCopy().placeholder;
 	const feedback = composerFeedback({ ended, error, retainedMessage });
 	const attachmentSummary = useMemo(
 		() => images.map(attachmentLabel).join(" · "),
@@ -2330,14 +2347,16 @@ export const Composer = ({
 	const stopButton = controls.stopVisible ? (
 		<Pressable
 			accessibilityRole={ROLE.button}
-			accessibilityLabel="Stop the running turn"
+			accessibilityLabel={
+				stopAccessibilityLabel ?? t("mobile.session.composer.stop_turn_label")
+			}
 			accessibilityState={state({ busy: stopping, disabled: stopInert })}
 			disabled={stopInert}
 			style={{ minWidth: TOUCH_FLOOR, minHeight: TOUCH_FLOOR }}
 			onPress={() => {
 				if (!stopInert) onStop();
 			}}
-			testID={CONTROL.composerStop}
+			testID={controlTestIDs?.stop ?? CONTROL.composerStop}
 		>
 			{/* A 44 pt `danger-wash` DISC one `gap-1` step from send (D-S5, the
 			 *  relay's stop): 4 pt disc to disc on iOS, 8 pt on the 48 pt floor
@@ -2374,7 +2393,7 @@ export const Composer = ({
 			})}
 			disabled={controls.primary.disabled}
 			onPress={onSend}
-			testID={CONTROL.composerSend}
+			testID={controlTestIDs?.send ?? CONTROL.composerSend}
 		>
 			<View
 				className={cx(
@@ -2570,7 +2589,7 @@ export const Composer = ({
 						 * for the standard one (TestFlight feedback, 2026-11-11). The ended
 						 * state is the header's status word and its sheet's job, and a
 						 * send still reopens the session. */
-						placeholder={composerCopy().placeholder}
+						placeholder={restingPlaceholder}
 						/* Eight body lines when the screen has them (TestFlight 836: the
 						 * old six-on-a-22-pt-ruler showed ~4); `maxHeightPx` below holds
 						 * it under the header/keyboard budget. */
@@ -2668,7 +2687,7 @@ export const Composer = ({
 							{/* The field's own placeholder colour and line, so a blank draft
 							 *  reads as the resting field. */}
 							<Text className="text-body text-ink-muted" numberOfLines={1}>
-								{composerCopy().placeholder}
+								{restingPlaceholder}
 							</Text>
 						</View>
 					) : null}

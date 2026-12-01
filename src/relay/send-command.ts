@@ -61,10 +61,13 @@ import {
 import type { RelayEndpoints } from "./endpoints";
 import { isRelayError, RelayError, transportError } from "./errors";
 import {
+	type ChildTarget,
 	type ContinuationEnvelope,
 	type ContinuationOp,
+	canonicalChildTarget,
 	EnvelopeStorageError,
 	type RetryEnvelopeStore,
+	wireSessionOf,
 } from "./retry-envelope";
 
 /** Only constructed before dispatch: keeping an older envelope is a safety
@@ -100,6 +103,19 @@ export interface SendResult {
 	 *  `expand_skills` (even with both lists empty). `skipped` names (without `$`)
 	 *  are skills that had no content to attach: the message still went. */
 	skills?: SkillExpansionReceipt;
+	/** A `child_input` ack's own fields (`docs/SUBAGENT_COMPOSER.md` §3.3):
+	 *  `jobId` is the CANONICAL child id after the call — a `resumed` outcome
+	 *  relaunched a settled child under a new one, and the composer re-keys its
+	 *  page, draft and watch to it (§3.5). Absent on a parent send. */
+	child?: {
+		jobId: string;
+		/** The runtime's `DeliveryOutcome` word, verbatim (`injected`, `queued`,
+		 *  `resumed`, `paused`, `cancelled`, `switched`, `failed`) — an open
+		 *  string, because the first closed list rejected a real receipt (agent
+		 *  review round 1, B1). `null` when the ack named none. */
+		outcome: string | null;
+		resumedFrom: string | null;
+	};
 }
 
 /**
@@ -150,8 +166,17 @@ export function reconciledOp(
 export interface SendCommandInput {
 	client: Pick<RelayEndpoints, "command">;
 	envelopes: RetryEnvelopeStore;
+	/** The composer's SLOT (`composerSlot`): the session id for the parent's
+	 *  composer, `${sessionId}#${jobId}` for a child's. It keys the envelope
+	 *  store and the in-flight registry; the wire session is `wireSessionOf` it,
+	 *  because a child's instruction rides its parent's command route. */
 	sessionId: string;
 	op: ContinuationOp;
+	/** Set when the instruction addresses a CHILD: the envelope then travels as
+	 *  `child_input {job_id, delivery, resume, model}` instead of `op`. Part of
+	 *  the payload identity, so a send to the parent and a send to a child with
+	 *  the same text are two instructions. */
+	child?: ChildTarget;
 	text: string;
 	images?: PromptImage[];
 	/** A durable outbox owns this identity across helper cleanup/expiry. Never
@@ -229,6 +254,8 @@ function payloadKeyOf(input: SendCommandInput): string {
 		input.input_mode ?? null,
 		input.input_path ?? null,
 		input.expand_skills === true,
+		/* Canonicalised so an `undefined` field and an absent one are one target. */
+		input.child !== undefined ? canonicalChildTarget(input.child) : null,
 	]);
 }
 
@@ -392,6 +419,7 @@ async function runSend(input: SendCommandInput): Promise<SendResult> {
 					input_mode: input.input_mode,
 					input_path: input.input_path,
 					expand_skills: input.expand_skills,
+					child: input.child,
 				},
 			);
 		}
@@ -406,9 +434,11 @@ async function runSend(input: SendCommandInput): Promise<SendResult> {
 	 * typed during the first attempt. The swapped op reaches the row through
 	 * `result.op`. */
 	input.onHeld?.(envelope);
+	/* A child's instruction goes to the PARENT's command route: the slot key
+	 * (`sid#job`) is storage identity only (`wireSessionOf`). */
+	const wireSession = wireSessionOf(sessionId);
 	const deliver = (sent: ContinuationEnvelope) => {
-		const body = {
-			op: sent.op,
+		const common = {
 			command_id: sent.command_id,
 			text: sent.text,
 			...(sent.images && sent.images.length > 0 ? { images: sent.images } : {}),
@@ -416,22 +446,50 @@ async function runSend(input: SendCommandInput): Promise<SendResult> {
 			 * annotation it was retained with, so a retry sends identical bytes. */
 			...(sent.input_mode !== undefined ? { input_mode: sent.input_mode } : {}),
 			...(sent.input_path !== undefined ? { input_path: sent.input_path } : {}),
-			...(sent.expand_skills === true ? { expand_skills: true } : {}),
 		};
+		/* `child_input` instead of the envelope's op (`docs/SUBAGENT_COMPOSER.md`
+		 * §3.3): same text/images/annotation as a steer, plus the child fields the
+		 * envelope was retained with — a retry replays the SAME resume decision, so
+		 * a relaunch is never minted by a replay the reader did not ask for. No
+		 * `expand_skills`: the relay's skill expansion is a prompt-route branch
+		 * (§3.7) and a child op must not reach it. */
+		const body =
+			sent.child !== undefined
+				? {
+						op: "child_input" as const,
+						job_id: sent.child.job_id,
+						...common,
+						...(sent.child.delivery !== undefined
+							? { delivery: sent.child.delivery }
+							: {}),
+						...(sent.child.resume === true ? { resume: true } : {}),
+						...(sent.child.model !== undefined
+							? { model: sent.child.model }
+							: {}),
+					}
+				: {
+						op: sent.op,
+						...common,
+						...(sent.expand_skills === true ? { expand_skills: true } : {}),
+					};
 		/* The override is passed only when set, so every existing caller sees the
 		 * same two-argument call it always made. */
 		return input.timeoutMs !== undefined
-			? client.command(sessionId, body, { timeoutMs: input.timeoutMs })
-			: client.command(sessionId, body);
+			? client.command(wireSession, body, { timeoutMs: input.timeoutMs })
+			: client.command(wireSession, body);
 	};
 	try {
 		let ack: Awaited<ReturnType<typeof deliver>>;
 		try {
 			ack = await deliver(envelope);
 		} catch (first) {
-			const alternate = isRelayError(first)
-				? reconciledOp(envelope.op, first)
-				: null;
+			/* No reconciliation for a child: `prompt`↔`steer` is the PARENT's turn
+			 * state moving under the send. A child's `409 child_not_live` is the
+			 * reader's decision to make (resume or not, §3.1), never a silent replay. */
+			const alternate =
+				envelope.child === undefined && isRelayError(first)
+					? reconciledOp(envelope.op, first)
+					: null;
 			if (alternate === null) throw first;
 			/* ONE replay under the same id with the op the session's real state
 			 * asks for (see `reconciledOp`). The swapped envelope is HELD before the
@@ -448,6 +506,17 @@ async function runSend(input: SendCommandInput): Promise<SendResult> {
 			commandId: envelope.command_id,
 			op: envelope.op,
 			...(ack.skills !== undefined ? { skills: ack.skills } : {}),
+			/* The ack's `job_id` is canonical (§3.5); a relay that omits it (an
+			 * `already admitted` replay names no child) leaves the id as sent. */
+			...(envelope.child !== undefined
+				? {
+						child: {
+							jobId: ack.job_id ?? envelope.child.job_id,
+							outcome: ack.outcome ?? null,
+							resumedFrom: ack.resumed_from ?? null,
+						},
+					}
+				: {}),
 		};
 	} catch (cause) {
 		/* Anything that is not already a classified error is a transport failure:

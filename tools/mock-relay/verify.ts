@@ -17,6 +17,7 @@
  */
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
 	existsSync,
 	mkdirSync,
@@ -1394,6 +1395,244 @@ async function main() {
 				expected.session_id,
 			);
 		}
+		await relay.stop();
+	}
+
+	/* ---- 3c. the subagent-messaging ops (`docs/SUBAGENT_COMPOSER.md` §3.3) ---- */
+	// The child page's composer sends job-addressed ops on the PARENT's command
+	// route. The phone's own send path is unit-tested against a hand client; this
+	// group proves the mock answers the wire the way the contract says, so the
+	// capture and the Maestro flow drive a relay that refuses what the real one
+	// refuses: a settled child without `resume` is `409 child_not_live`, a resume
+	// relaunches under a NEW job id, and a relay that predates the family answers
+	// `unknown op` (every scenario without `subagentMessaging`).
+	group = "subagent messaging";
+	{
+		const relay = await startRelay({ scenario: "subagent-running" });
+		const client = makeClient(relay.base);
+		await client.login(PASSWORD);
+		const command = (body: Record<string, unknown>) =>
+			client.post(`/api/sessions/${SID}/command`, body);
+		const uuid = () => randomUUID();
+
+		const caps = await client.get("/api/sessions");
+		check(
+			"the subagent scenario advertises features.subagent_messaging",
+			bag(bag(bag(caps.json).capabilities).features).subagent_messaging,
+			1,
+		);
+
+		const status = await command({ op: "child_status", job_id: "job-run" });
+		check("child_status on a running child is 200", status.status, 200);
+		/* The payload rides `status` (`mobile/daemon.py` wraps the runtime's
+		 * answer; fixture `command-child-status`), never the ack's top level —
+		 * the flat shape the first mock served is what let the client's flat
+		 * schema ship against a relay that never sends it (round 1, M1). */
+		check(
+			"…with the payload wrapped under `status`, as the relay answers it",
+			typeof bag(status.json).status === "object" &&
+				bag(status.json).job_id === undefined,
+			true,
+			JSON.stringify(status.json),
+		);
+		const statusBody = bag(bag(status.json).status);
+		check("…and says it is live", statusBody.live, true);
+		check("…with the child's own effort rungs", statusBody.effort_choices, [
+			"low",
+			"medium",
+			"high",
+		]);
+		check(
+			"…and a model block with the provider/model pair split out",
+			bag(statusBody.model).provider !== undefined &&
+				bag(statusBody.model).model_id !== undefined,
+			true,
+			JSON.stringify(statusBody.model),
+		);
+
+		const injected = await command({
+			op: "child_input",
+			job_id: "job-run",
+			command_id: uuid(),
+			text: "focus on retries",
+			delivery: "steer",
+		});
+		check("child_input on a live child is 200", injected.status, 200);
+		check("…outcome injected", bag(injected.json).outcome, "injected");
+		check("…under the same job id", bag(injected.json).job_id, "job-run");
+
+		const queued = await command({
+			op: "child_input",
+			job_id: "job-queue",
+			command_id: uuid(),
+			text: "when you start, read the README first",
+		});
+		check("child_input on a queued child is 200", queued.status, 200);
+		check("…outcome queued", bag(queued.json).outcome, "queued");
+
+		const noJob = await command({
+			op: "child_input",
+			command_id: uuid(),
+			text: "x",
+		});
+		check("child_input without job_id is 422", noJob.status, 422);
+		const noId = await command({
+			op: "child_input",
+			job_id: "job-run",
+			text: "x",
+		});
+		check("child_input without command_id is 422", noId.status, 422);
+		const unknownJob = await command({
+			op: "child_status",
+			job_id: "job-nope",
+		});
+		check("an unknown job is 404 unknown_job", unknownJob.status, 404);
+		check("…with the machine code", bag(unknownJob.json).code, "unknown_job");
+
+		const settled = await command({
+			op: "child_input",
+			job_id: "job-done",
+			command_id: uuid(),
+			text: "one more thing",
+		});
+		check(
+			"child_input on a settled child without resume is 409",
+			settled.status,
+			409,
+		);
+		check(
+			"…with the machine code the composer branches on",
+			bag(settled.json).code,
+			"child_not_live",
+		);
+		check("…and says it is resumable", bag(settled.json).resumable, true);
+
+		const resumed = await command({
+			op: "child_input",
+			job_id: "job-done",
+			command_id: uuid(),
+			text: "one more thing",
+			resume: true,
+			model: "anthropic/claude-opus-5",
+		});
+		check(
+			"child_input with resume on a settled child is 200",
+			resumed.status,
+			200,
+		);
+		check("…outcome resumed", bag(resumed.json).outcome, "resumed");
+		const newId = str(bag(resumed.json).job_id);
+		check(
+			"…under a NEW job id",
+			newId !== "job-done" && newId.length > 0,
+			true,
+			newId,
+		);
+		check("…naming the old one", bag(resumed.json).resumed_from, "job-done");
+		const afterResume = await command({
+			op: "child_status",
+			job_id: "job-done",
+		});
+		check(
+			"the old id is an alias of the new child afterwards",
+			bag(bag(afterResume.json).status).job_id,
+			newId,
+		);
+		check("…which is live", bag(bag(afterResume.json).status).live, true);
+		check(
+			"…under the model the resume named",
+			bag(bag(bag(afterResume.json).status).model).label,
+			"anthropic/claude-opus-5",
+		);
+
+		const setEffort = await command({
+			op: "child_set_model",
+			job_id: "job-run",
+			effort: "high",
+		});
+		check("child_set_model with effort alone is 200", setEffort.status, 200);
+		check("…echoing the rung now in force", bag(setEffort.json).effort, "high");
+		const badSet = await command({
+			op: "child_set_model",
+			job_id: "job-run",
+			provider: "anthropic",
+		});
+		check("child_set_model with half a pair is 422", badSet.status, 422);
+
+		const recall = await command({
+			op: "child_recall",
+			job_id: "job-run",
+			command_id: uuid(),
+		});
+		check("child_recall is 200", recall.status, 200);
+
+		const pause = await command({ op: "child_pause", job_id: "job-run" });
+		check("child_pause on a live child is 200", pause.status, 200);
+		/* The runtime's pause receipt, forwarded: `outcome: "paused"` beside the
+		 * job id (fixture `command-child-pause`). A mock that answered the bare
+		 * `{ok, detail}` hid a client enum that refused the real word (B1). */
+		check("…with outcome paused", bag(pause.json).outcome, "paused");
+		check("…naming the job", bag(pause.json).job_id, "job-run");
+		const paused = await command({ op: "child_status", job_id: "job-run" });
+		check(
+			"…after which the child is paused, not live",
+			bag(bag(paused.json).status).paused,
+			true,
+		);
+		check("…and resumable", bag(bag(paused.json).status).resumable, true);
+		check(
+			"…and its roster row reads parked, not paused (the row never carries `paused`)",
+			bag(bag(paused.json).status).status,
+			"parked",
+		);
+		const pauseAgain = await command({ op: "child_pause", job_id: "job-run" });
+		check("a second pause is 409 child_not_live", pauseAgain.status, 409);
+
+		/* The ledger holds every op that reached a NAMED child — the job-less
+		 * refusal and the unknown job return before the push, as the runtime
+		 * never sees them; a refusal AFTER the lookup (a missing command id, a
+		 * settled child without resume) is recorded, as the runtime's own ledger
+		 * records what it refused. Counted by op so a branch that silently stops
+		 * recording is caught by name. */
+		const ledger = await (await client.raw("/__mock/state")).json();
+		const served =
+			(bag(ledger).childOps as Array<{ op: string }> | undefined) ?? [];
+		const byOp = served.reduce<Record<string, number>>((acc, entry) => {
+			acc[entry.op] = (acc[entry.op] ?? 0) + 1;
+			return acc;
+		}, {});
+		check("the mock's ledger recorded every child op served", byOp, {
+			child_status: 3,
+			child_input: 5,
+			child_set_model: 2,
+			child_recall: 1,
+			child_pause: 2,
+		});
+		await relay.stop();
+	}
+	{
+		// Every other scenario is an OLDER relay: the family does not exist there.
+		const relay = await startRelay({ scenario: "idle" });
+		const client = makeClient(relay.base);
+		await client.login(PASSWORD);
+		const old = await client.post(`/api/sessions/${SID}/command`, {
+			op: "child_status",
+			job_id: "job-run",
+		});
+		check(
+			"a relay without the capability answers unknown op (422)",
+			old.status,
+			422,
+		);
+		/* The sentence is the captured fixture's (`command-unknown-op`, which names
+		 * the op the corpus was recorded with), the same body every unknown op gets
+		 * here; the app branches on the status and the `unknown op` prefix, never
+		 * on the name inside the quotes. */
+		check(
+			"…with the relay's own sentence family",
+			/^unknown op: /.test(str(bag(old.json).error)),
+			true,
+		);
 		await relay.stop();
 	}
 

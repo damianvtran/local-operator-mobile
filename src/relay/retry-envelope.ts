@@ -67,6 +67,52 @@ export const MAX_PENDING_ENVELOPES = 8;
  *  carries no durable identity to replay. */
 export type ContinuationOp = "prompt" | "steer";
 
+/** The composer's send/steer/queue chord, as `child_input` names it
+ *  (`docs/SUBAGENT_COMPOSER.md` §3.1): a live child is always mid-turn, so every
+ *  message to it is a steer and the chord only picks the busy-delivery channel. */
+export type ChildDelivery = "steer" | "queue" | "both";
+
+/**
+ * The CHILD an instruction addresses, when it addresses one. Part of the
+ * envelope's immutable identity: a retry must replay the same message to the
+ * same child with the same resume decision, never to the parent, and never as a
+ * relaunch the reader did not see coming (§3.1: `resume` is explicit, and a
+ * stale snapshot must not set it). `delivery`/`resume`/`model` are omitted —
+ * never `undefined` keys — when not chosen, so the stored bytes stay canonical.
+ */
+export interface ChildTarget {
+	job_id: string;
+	delivery?: ChildDelivery;
+	resume?: boolean;
+	/** `provider/model_id` (or `inherit`) a RESUME relaunches under. */
+	model?: string;
+}
+
+/** The character between a session id and a job id in a composer slot key. Never
+ *  part of either id (session ids are hex, job ids are `job-…`/UUIDs), which is
+ *  what lets `wireSessionOf` split a slot without a second field. */
+export const SLOT_SEPARATOR = "#";
+
+/**
+ * The storage SLOT one composer owns: `sessionId` for the parent, and
+ * `${sessionId}#${jobId}` for a child's composer (`docs/SUBAGENT_COMPOSER.md`
+ * §6). Every per-session store — the envelope slot, the draft, the pending echo,
+ * the stop latch, the in-flight registry — keys on the slot, so a child's
+ * unresolved instruction can never be replayed as the parent's and a child's
+ * draft never shows under the parent's field (§8 risk). The parent's slot IS its
+ * session id, so every existing stored draft and envelope keeps its identity.
+ */
+export function composerSlot(sessionId: string, jobId?: string | null): string {
+	return jobId ? `${sessionId}${SLOT_SEPARATOR}${jobId}` : sessionId;
+}
+
+/** The session id a slot's requests go to on the wire: a child's instruction
+ *  rides its PARENT's command route with `job_id` in the body (§3.7). */
+export function wireSessionOf(slot: string): string {
+	const at = slot.indexOf(SLOT_SEPARATOR);
+	return at === -1 ? slot : slot.slice(0, at);
+}
+
 /** The exact bytes of one instruction. `images` are copied, never referenced.
  *
  * `input_mode`/`input_path` are the design's silent annotation (design §2.1,
@@ -86,6 +132,10 @@ export interface ContinuationEnvelope {
 	 *  did, or the retry would send the literal text of a message the user wrote as
 	 *  a skill invocation. Omitted — never `false` — when not requested. */
 	expand_skills?: boolean;
+	/** The child this instruction addresses, when it addresses one; absent for
+	 *  the parent's own composer. On the wire the envelope then travels as
+	 *  `child_input` (`send-command.ts`), `op` naming the delivery it paints as. */
+	child?: ChildTarget;
 }
 
 /** What is written to storage. The wrapper is what makes an old item readable
@@ -199,7 +249,45 @@ export function isValidEnvelope(value: unknown): value is ContinuationEnvelope {
 	 * corrupt item, not a "no". */
 	if (candidate.expand_skills !== undefined && candidate.expand_skills !== true)
 		return false;
+	if (candidate.child !== undefined && !isValidChildTarget(candidate.child))
+		return false;
 	return true;
+}
+
+/** A stored child target is refused as corrupt on any field the wire would
+ *  refuse (`child_input`'s shape, §3.3): a replay must not become a 422. */
+function isValidChildTarget(value: unknown): value is ChildTarget {
+	if (typeof value !== "object" || value === null) return false;
+	const child = value as Partial<ChildTarget>;
+	if (typeof child.job_id !== "string" || child.job_id === "") return false;
+	if (
+		child.delivery !== undefined &&
+		child.delivery !== "steer" &&
+		child.delivery !== "queue" &&
+		child.delivery !== "both"
+	)
+		return false;
+	if (child.resume !== undefined && typeof child.resume !== "boolean")
+		return false;
+	if (
+		child.model !== undefined &&
+		(typeof child.model !== "string" || child.model === "")
+	)
+		return false;
+	return true;
+}
+
+/** The target with only its CHOSEN fields, so two envelopes to one child with
+ *  the same choices serialise to the same bytes (`payloadKeyOf` joins on them). */
+export function canonicalChildTarget(child: ChildTarget): ChildTarget {
+	return {
+		job_id: child.job_id,
+		...(child.delivery !== undefined ? { delivery: child.delivery } : {}),
+		...(child.resume === true ? { resume: true } : {}),
+		...(child.model !== undefined && child.model !== ""
+			? { model: child.model }
+			: {}),
+	};
 }
 
 export interface RetryEnvelopeDeps {
@@ -297,6 +385,9 @@ export class RetryEnvelopeStore {
 			input_mode?: InputMode;
 			input_path?: string;
 			expand_skills?: boolean;
+			/** The child addressed, copied field by field so an `undefined`
+			 *  `delivery`/`resume` never becomes a stored key. */
+			child?: ChildTarget;
 		},
 	): Promise<{ envelope: ContinuationEnvelope; reused: boolean }> {
 		const existing = await this.peek(sessionId, { requireReadable: true });
@@ -320,6 +411,9 @@ export class RetryEnvelopeStore {
 				? { input_path: annotation.input_path }
 				: {}),
 			...(annotation?.expand_skills === true ? { expand_skills: true } : {}),
+			...(annotation?.child !== undefined
+				? { child: canonicalChildTarget(annotation.child) }
+				: {}),
 		};
 		await this.hold(sessionId, envelope);
 		return { envelope, reused: false };

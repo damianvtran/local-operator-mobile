@@ -161,3 +161,113 @@ export function subagentPromptLayout(input: {
 		),
 	};
 }
+
+/**
+ * The LEAST height the prompt-and-transcript region keeps, whatever sits below
+ * it (PR #417 design round 1, D1/D3).
+ *
+ * WHY. The region is `flex-1 min-h-0`, so on a 568 pt window at 200 % text the
+ * header, the strip, the resume hint and the composer could take it to zero;
+ * its children do not shrink below their own lines, so the pinned prompt was
+ * PAINTED UNDER the hint and the composer's bottom slid off the window. The
+ * composer bounds itself to the window (`heldComposerLimit`) only against the
+ * room the transcript will yield — and the region must therefore declare how
+ * much it will not: this floor is both the region's `minHeight` and the amount
+ * subtracted from the slack the pane reports, so the composer stops growing
+ * exactly where the pinned chrome would start to be covered.
+ *
+ * THE RULE. With a prompt: the collapsed block at ONE line (its padding, the
+ * "prompt" label and the Show more row, `subagentPromptChrome`, plus a line),
+ * plus one transcript line so the screen never shows zero rows of the child's
+ * work (D3). Without a prompt: two transcript lines. Pure, like the layout
+ * above it.
+ */
+export function subagentRegionFloor(input: {
+	scale: number;
+	touchFloor: number;
+	hasPrompt: boolean;
+}): number {
+	const line = userMessageLineHeight(input.scale);
+	if (!input.hasPrompt) return Math.ceil(2 * line);
+	return Math.ceil(
+		subagentPromptChrome(input.scale, input.touchFloor) + line + line,
+	);
+}
+
+/**
+ * The pinned prompt's form, by how much of its chrome the region can hold:
+ *  - `full`: the "prompt" label, the clamped body and its Show more row;
+ *  - `unlabelled`: the label is dropped, the body (one line) keeps Show more,
+ *    so the brief stays reachable;
+ *  - `bare`: one ellipsised line and nothing else.
+ */
+export type SubagentPromptForm = "full" | "unlabelled" | "bare";
+
+/**
+ * The region's floor AS THE COLUMN CAN AFFORD IT, and the prompt form that
+ * fits inside it (PR #417 design round 2, D7).
+ *
+ * WHY. `subagentRegionFloor` is the region's `minHeight`, and a `minHeight`
+ * does not bargain: on 844x390 at 135-200 % text the header, the strip, the
+ * floored region and the composer's own minimum summed past the window, so the
+ * column overflowed at its END — the composer's controls row left the screen
+ * (393 / 411 / 471 pt against 390) and nothing scrolled it back. The parent
+ * never shows this because its transcript has no floor: it collapses to zero
+ * before the composer moves. The composer must ALWAYS be on screen (it is how
+ * the operator reaches the child), so the floor yields first.
+ *
+ * THE RULE. `room` is what the column can give the region once the composer's
+ * footprint is paid: the region's measured height less the distance the
+ * composer's footprint runs past the window, both read from the SAME layout
+ * (`subagent-pane.tsx`). The floor is the smaller of the design floor and that
+ * room — so with the composer at rest inside the window the floor is the
+ * design's, and a column that overflows by d lowers the floor by exactly d,
+ * which moves the composer up by d and no further: the next layout reads an
+ * overflow of 0 and a region AT the lowered floor, the same answer again. The
+ * quantity never depends on the floor it sets (the region's height plus the
+ * overflow is the column's height minus everything that is not the region),
+ * so it cannot oscillate (#206's invariant).
+ *
+ * Inside the lowered floor the prompt gives up its chrome before the transcript
+ * gives up its line (D3: never zero rows): first the label, then Show more.
+ * `room` null (nothing measured yet) keeps the design floor and the full form.
+ */
+export function subagentRegionLayout(input: {
+	scale: number;
+	touchFloor: number;
+	hasPrompt: boolean;
+	/** `regionHeight - overflow` from one layout, or null before the first. */
+	room: number | null;
+}): { floor: number; form: SubagentPromptForm } {
+	const design = subagentRegionFloor(input);
+	if (input.room === null || input.room >= design)
+		return { floor: design, form: "full" };
+	const floor = Math.max(0, Math.floor(input.room));
+	if (!input.hasPrompt) return { floor, form: "full" };
+	const line = userMessageLineHeight(input.scale);
+	/* The unlabelled form's need: the block's padding, one body line, the Show
+	 *  more row (the same row `subagentPromptChrome` counts), and the
+	 *  transcript's line. */
+	const unlabelled = Math.ceil(
+		BLOCK_PADDING +
+			line +
+			Math.max(input.touchFloor, lineBoxPt("meta", input.scale)) +
+			line,
+	);
+	return { floor, form: floor >= unlabelled ? "unlabelled" : "bare" };
+}
+
+/**
+ * The room the column leaves the region, from one layout's measurements: the
+ * region's height less how far the composer's footprint (its box, its gap and
+ * the inset it pays) runs past the window. Null until both are measured; never
+ * negative.
+ */
+export function subagentRegionRoom(input: {
+	regionHeight: number | null;
+	composerOverflow: number | null;
+}): number | null {
+	if (input.regionHeight === null || input.composerOverflow === null)
+		return null;
+	return Math.max(0, input.regionHeight - Math.max(0, input.composerOverflow));
+}

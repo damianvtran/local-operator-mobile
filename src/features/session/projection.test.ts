@@ -8,6 +8,7 @@ import {
 	hasToolDetails,
 	hubLabel,
 	isHubReceipt,
+	isOperatorReceipt,
 	middleTruncate,
 	projectSubagents,
 	projectTodos,
@@ -98,6 +99,58 @@ it("hub classification uses producer facts, not quoted body instructions", () =>
 			entry({ kind: "parent_message", details: { direction: "to_child" } }),
 		),
 	).toBe("Parent");
+});
+
+describe("the operator's own row on a child's transcript (SUBAGENT_COMPOSER §3.2; round 1, M2)", () => {
+	/* The REAL row a `child_input` leaves in the child's journal, as observed on
+	 * the relay: `parent_message`, `to_child`, `steer: true`, and `actor:
+	 * "operator"` with the surface it was typed on. Its `id` is the command id. */
+	const operatorRow = (surface: string | undefined) =>
+		entry({
+			id: "11111111-1111-4111-8111-111111111111",
+			kind: "parent_message",
+			text: "",
+			details: {
+				direction: "to_child",
+				steer: true,
+				body: "Focus on the retry path first.",
+				actor: "operator",
+				...(surface === undefined ? {} : { surface }),
+			},
+		});
+
+	it('is labelled "You" when it was typed on a phone, never "Parent"', () => {
+		const row = operatorRow("mobile");
+		expect(isHubReceipt(row)).toBe(true);
+		expect(isOperatorReceipt(row)).toBe(true);
+		expect(hubLabel(row)).toBe("You");
+	});
+
+	it("names the other surface: Operator (terminal) / (desktop) / (remote)", () => {
+		expect(hubLabel(operatorRow("tui"))).toBe("Operator (terminal)");
+		expect(hubLabel(operatorRow("desktop"))).toBe("Operator (desktop)");
+		expect(hubLabel(operatorRow("remote"))).toBe("Operator (remote)");
+	});
+
+	it('falls back to plain "Operator" for a surface this build has no word for, or none', () => {
+		expect(hubLabel(operatorRow("hologram"))).toBe("Operator");
+		expect(hubLabel(operatorRow(undefined))).toBe("Operator");
+	});
+
+	it("wins over a `label` a future relay might add: the human's words are never an agent's", () => {
+		const row = operatorRow("mobile");
+		row.details.label = "worker";
+		expect(hubLabel(row)).toBe("You");
+	});
+
+	it("the parent's own steer keeps its label and is not an operator row", () => {
+		const parent = entry({
+			kind: "parent_message",
+			details: { direction: "to_child", steer: true, actor: "parent" },
+		});
+		expect(isOperatorReceipt(parent)).toBe(false);
+		expect(hubLabel(parent)).toBe("Parent");
+	});
 });
 
 const projection = (

@@ -23,11 +23,23 @@ wrong wire.
 Read [`../../docs/relay/contract.md`](../../docs/relay/contract.md) for what each
 sample means; this file is only about provenance and reproduction.
 
-The tree is currently **154 fixtures — 141 live, 13 synthetic** — plus this
+The tree is currently **166 fixtures — 149 live, 17 synthetic** — plus this
 README. The split is counted from `provenance.kind` in the files themselves
 rather than typed here, so it cannot drift from them. (The previous line said
-143/131/12; the committed tree re-derived to 144/131/13, and the ten live
-tag samples added here make 154/141/13 — counted, not assumed.)
+154/141/13; the committed tree had drifted to 158/141/17 unremarked, and the
+eight live child-op samples added by PR #417 make 166/149/17 — counted, not
+assumed.)
+
+The child-op samples (`command-child-*`, PR #417 agent review round 1 B1/M1/m4)
+are a sixth recipe: the REAL relay route (`MobileDaemon` + `build_app` on an
+isolated HOME/config) answering `POST …/command` for the subagent-messaging
+family, with the runtime hop in-process — the real `SubagentComms` on core's
+own `ComposerChild` test double, acks shaped by the runtime server's
+`_child_ack`. Each file's `provenance.how` says so; the bodies are
+byte-identical to the ones the round-1 reviewer observed against a full
+`RuntimeServer`, which is the claim a reader needs. They exist because the mock
+served two shapes the relay never sends — a flat `child_status` and a
+`child_pause` ack without `outcome` — and the client shipped against them.
 
 **Seven refs are represented, deliberately.** The bulk of the live captures were
 taken at local-operator `52c1df35`; the session-state receipts (`ended`,
@@ -220,6 +232,10 @@ The notification-path samples are the same recipe plus two turns:
 | `checkpoints-ready-history.json` | `GET /api/sessions/{id}/history` | 200 | the settled conversation's whole history (every entry fits the page; `has_more: false`) |
 | `mark-png.json` | `HEAD /mark.png` | 200 | the brand asset, deliberately unauthenticated |
 | `command-set-effort-bad.json`, `command-set-model-unknown.json`, `command-slash-unknown.json` | `POST …/command` | 422 / 200 / 422 | three refusals a model sheet and a slash sheet must render |
+| `command-child-status.json`, `command-child-status-paused.json` | `POST …/command` `{op: child_status}` | 200 | the payload rides `status` (`{ok, status: {…}}`), never the ack's top level; a running child with its effort rungs, and a paused one with none |
+| `command-child-input-injected.json`, `command-child-input-resumed.json` | `POST …/command` `{op: child_input}` | 200 | `outcome: injected` under the same id; `outcome: resumed` under a NEW `job_id` with `resumed_from` |
+| `command-child-pause.json`, `command-child-set-model.json` | `POST …/command` `{op: child_pause}` / `{op: child_set_model}` | 200 | the pause receipt carries `job_id` and `outcome: paused`; the model receipt carries `model_label` and `effort` |
+| `command-child-not-live.json`, `command-child-unknown-job.json` | `POST …/command` on a settled/paused child without `resume`, and on an unknown job | 409 / 404 | `code: child_not_live` + `resumable`; `code: unknown_job` |
 | `prompt-image-2.json`, `prompt-image-3.json` | `POST …/command` (`prompt` with one image) | 200 | the second was sent with a payload that could not be decoded, and the relay **still answered `200 prompt admitted`** while dropping the attachment — the evidence behind the contract's “image ingest is best-effort and silent” note |
 | `list-after-wake.json` | `GET /api/sessions` | 200 | a row that left `previous` and returned to `active` |
 

@@ -259,6 +259,70 @@
 		"role": "status",
 		"note": "Dim line on a subagent's screen when the computer has no saved messages for this subagent: either they were not kept, or the computer is not answering. Stands alone (no headline above it), so it names the subagent. One sentence with a final full stop; apostrophes are typographic ’."
 	},
+	"mobile.session.subagent_composer.placeholder_live": {
+		"role": "help",
+		"note": "Placeholder in the message field under a RUNNING subagent's transcript. Sentence case, no final full stop (it is a placeholder). 'Subagent' is the product's word for a child agent the conversation launched."
+	},
+	"mobile.session.subagent_composer.placeholder_pending": {
+		"role": "help",
+		"note": "Placeholder when the subagent is queued and has not started: a message sent now waits until it runs. No final full stop."
+	},
+	"mobile.session.subagent_composer.placeholder_resume": {
+		"role": "help",
+		"note": "Placeholder when the subagent has finished or is paused: pressing Send restarts (resumes) it with the message as its next instruction. No final full stop."
+	},
+	"mobile.session.subagent_composer.resume_hint": {
+		"role": "status",
+		"note": "One or two sentences under the message field when the subagent has stopped, explaining that sending restarts it with the typed text as its next instruction. Final full stop."
+	},
+	"mobile.session.subagent_composer.unsupported": {
+		"role": "status",
+		"note": "Shown instead of the message field when the connected computer runs a Local Operator too old to accept messages to subagents. 'Local Operator' is the product name and stays untranslated. Two sentences."
+	},
+	"mobile.session.subagent_composer.stop_label": {
+		"role": "button",
+		"note": "Accessibility label of the Stop control on a subagent's composer. Stopping a subagent PAUSES it (it can be resumed by sending a message), so the verb is pause, not stop or cancel."
+	},
+	"mobile.session.subagent_composer.effort_locked_resume": {
+		"role": "status",
+		"note": "Reason shown in the subagent's run-settings sheet where the effort rows would be, while the subagent is stopped (settled or paused): effort has no wire path until the subagent runs again, so the rows are a read-only value with this sentence. One sentence, no final full stop (sibling of mobile.session.chip.effort_resume_hint)."
+	},
+	"mobile.session.hub_label.you": {
+		"role": "meta",
+		"note": "Sender label on a subagent's transcript row that the operator (the human) sent to the subagent from THIS kind of device — a phone. The row's own words follow; this is who said them. One word, no final full stop."
+	},
+	"mobile.session.hub_label.operator": {
+		"role": "meta",
+		"note": "Sender label on a subagent's transcript row the operator sent from another surface. {surface} is one of the mobile.session.hub_label.surface_* words (terminal, desktop, remote). Keep the placeholder. No final full stop."
+	},
+	"mobile.session.hub_label.operator_plain": {
+		"role": "meta",
+		"note": "Sender label on a subagent's transcript row the operator sent from a surface this build has no word for (a newer core). One word, no final full stop."
+	},
+	"mobile.session.hub_label.surface_tui": {
+		"role": "meta",
+		"note": "The surface word inserted into mobile.session.hub_label.operator when the operator wrote from the terminal UI (TUI). Lowercase if the language distinguishes; it sits inside parentheses."
+	},
+	"mobile.session.hub_label.surface_desktop": {
+		"role": "meta",
+		"note": "The surface word inserted into mobile.session.hub_label.operator when the operator wrote from the desktop app. Lowercase if the language distinguishes; it sits inside parentheses."
+	},
+	"mobile.session.hub_label.surface_mobile": {
+		"role": "meta",
+		"note": "The surface word for a phone, kept for completeness: a row from a phone is labelled mobile.session.hub_label.you instead, so this is only shown if that rule changes. Lowercase if the language distinguishes."
+	},
+	"mobile.session.hub_label.surface_remote": {
+		"role": "meta",
+		"note": "The surface word inserted into mobile.session.hub_label.operator when the operator wrote from a remote (mesh) session. Lowercase if the language distinguishes; it sits inside parentheses."
+	},
+	"mobile.session.composer.stop_turn_label": {
+		"role": "button",
+		"note": "Accessibility label of the session composer's Stop control: it interrupts the assistant's running turn. 'Turn' is one assistant reply in progress."
+	},
+	"mobile.session.subagent_split.close": {
+		"role": "button",
+		"note": "Accessibility label of the control that closes the side-by-side subagent pane on a tablet and returns to the conversation alone."
+	},
 	"mobile.session.not_connected.headline": {
 		"role": "status",
 		"note": "Empty-state headline on a session screen opened with no computer connected. Sentence with a final full stop."

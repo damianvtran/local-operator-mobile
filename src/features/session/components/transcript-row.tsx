@@ -45,6 +45,7 @@ import {
 	isBridgeReceipt,
 	isHubReceipt,
 	isLiveBridgeEcho,
+	isOperatorReceipt,
 	peerLabel,
 	transcriptRowTestID,
 } from "@/features/session/projection";
@@ -684,12 +685,17 @@ const TranscriptRowBody = ({
 		hub && typeof entry.details.body === "string"
 			? entry.details.body
 			: entry.text;
-	const intent = hub
-		? [
-				entry.details.expects_reply === true ? "Reply requested" : "",
-				entry.details.steer === true ? "Steered" : "",
-			].filter(Boolean)
-		: [];
+	/* The operator's own row carries `steer: true` on the wire (every
+	 * `child_input` is a steer to the child), but "You · Steered" describes the
+	 * mechanism, not the message: the contract gives the human's words a label
+	 * only (§3.2; agent review round 1, M2). Agent-to-agent receipts keep theirs. */
+	const intent =
+		hub && !isOperatorReceipt(entry)
+			? [
+					entry.details.expects_reply === true ? "Reply requested" : "",
+					entry.details.steer === true ? "Steered" : "",
+				].filter(Boolean)
+			: [];
 	/* Already-provided refs retain the message's own ID/index. No producer
 	 *  upload support or synthetic media endpoint is implied. */
 	const images =

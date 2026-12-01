@@ -33,6 +33,7 @@ import type {
 	TranscriptEntry,
 } from "@/contracts";
 import { canonicalKeyOf } from "@/features/session/row-identity";
+import { t } from "@/i18n";
 import { elapsedLabel } from "@/lib/format";
 import { subagentChipId, transcriptRowId } from "@/ui/a11y";
 
@@ -253,10 +254,49 @@ const isHubIdentityControl = (point: number): boolean =>
 	(point >= 0x2060 && point <= 0x206f);
 const HUB_IDENTITY_SPACE = /\s+/g;
 
+/**
+ * A hub receipt the OPERATOR wrote (`docs/SUBAGENT_COMPOSER.md` §3.2): the
+ * child's journal row for a `child_input` is `kind: "parent_message"` with
+ * `details.actor: "operator"` and `details.surface` naming where it was typed.
+ * Without this branch `hubLabel` read it as the parent's words ("Parent ·
+ * Steered" — agent review round 1, M2), which is the exact attribution the
+ * contract's label rule exists to prevent.
+ */
+export const isOperatorReceipt = (
+	entry: Pick<TranscriptEntry, "kind" | "details">,
+): boolean =>
+	entry.kind === "parent_message" && entry.details.actor === "operator";
+
+/** The operator's label by surface: a phone's own row is "You"; another
+ *  surface is named ("Operator (terminal)"); a surface this build has no word
+ *  for is "Operator" rather than a key or an English fallback. */
+const OPERATOR_SURFACE_KEYS: Record<
+	string,
+	| "mobile.session.hub_label.surface_tui"
+	| "mobile.session.hub_label.surface_desktop"
+	| "mobile.session.hub_label.surface_remote"
+> = {
+	tui: "mobile.session.hub_label.surface_tui",
+	desktop: "mobile.session.hub_label.surface_desktop",
+	remote: "mobile.session.hub_label.surface_remote",
+};
+
+export function operatorLabel(surface: unknown): string {
+	if (surface === "mobile") return t("mobile.session.hub_label.you");
+	const key =
+		typeof surface === "string" ? OPERATOR_SURFACE_KEYS[surface] : undefined;
+	if (key === undefined) return t("mobile.session.hub_label.operator_plain");
+	return t("mobile.session.hub_label.operator", { surface: t(key) });
+}
+
 /** Same advisory label in the row and group; no manufactured parent/session ID. */
 export function hubLabel(
 	entry: Pick<TranscriptEntry, "kind" | "details">,
 ): string {
+	/* The operator's own row first: it carries no `label`/`job_id`, so the loop
+	 * below would fall through to "Parent", and a `label` a future relay adds
+	 * must not re-attribute the human's words to an agent. */
+	if (isOperatorReceipt(entry)) return operatorLabel(entry.details.surface);
 	for (const field of [
 		entry.details.label,
 		entry.details.job_id,

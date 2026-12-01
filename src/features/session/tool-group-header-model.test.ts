@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import type { TranscriptEntry } from "@/contracts";
 import { revealTarget } from "@/features/session/find";
-import { detectSingleActionFamily } from "@/features/session/fold-model";
+import {
+	detectSingleActionFamily,
+	entryReceiptFamily,
+} from "@/features/session/fold-model";
 import { groupContainment } from "@/features/session/group-containment";
 import {
 	ACTIVE_ELAPSED_REVEAL_S,
@@ -1251,5 +1254,29 @@ describe("single-tier condensing: immediate tool #1, failed-tool rollup, and 3-s
 				item.kind === "bar" ? `bar:${item.turnKey}` : item.id,
 			),
 		).toEqual(["u1", "bar:u1", "pm-launch", "bar:fold:call:call-t2", "a1"]);
+	});
+
+	it("classes the operator's own child row as no receipt family, while the parent's stamped hub row stays `incoming` (round 3, M5)", () => {
+		const stamped = { direction: "to_child", steer: true } as const;
+		expect(
+			entryReceiptFamily(
+				row({
+					id: "op1",
+					kind: "parent_message",
+					text: "please also check the retries",
+					details: { ...stamped, actor: "operator", surface: "mobile" },
+				}),
+			),
+		).toBeNull();
+		expect(
+			entryReceiptFamily(
+				row({
+					id: "h1",
+					kind: "parent_message",
+					text: "Focus on the envelope",
+					details: { ...stamped, actor: "parent", label: "manager" },
+				}),
+			),
+		).toBe("incoming");
 	});
 });

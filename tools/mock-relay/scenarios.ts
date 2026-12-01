@@ -108,6 +108,14 @@ export interface ScenarioWorld {
 	 * these routes yet (`docs/guard.md`).
 	 */
 	guard?: GuardSeed;
+	/**
+	 * Subagent messaging (`docs/SUBAGENT_COMPOSER.md` §3.7). Present means this
+	 * relay serves the `child_*` ops on the command route and advertises
+	 * `capabilities.features.subagent_messaging`; ABSENT is an older relay, where
+	 * the child page keeps its read-only body and the unsupported sentence, and
+	 * every `child_*` op answers `command-unknown-op`.
+	 */
+	subagentMessaging?: true;
 	/** Synthetic rich parts, exposed only on negotiated reads for this session. */
 	inlineUi?: InlineUiFixture;
 	/** Session id → projection. An empty object is "no conversations at all". */
@@ -3013,7 +3021,7 @@ export function buildScenarios(fix: FixtureCorpus): ScenarioRegistry {
 	add(
 		"subagent-running",
 		"A running subagent with a queued sibling and a parked one, plus a detail route.",
-		["S5/subagents", "S6/populated"],
+		["S5/subagents", "S5/subagent-split", "S6/populated"],
 		() => {
 			const projection = structuredClone(everyKind);
 			/* The detail screen's loaded state needs rows of its own: a short transcript
@@ -3024,6 +3032,9 @@ export function buildScenarios(fix: FixtureCorpus): ScenarioRegistry {
 			return {
 				projections: { [projection.session_id]: projection },
 				subagentDetail: "from-roster",
+				/* The child's composer is part of this state: a running child
+				 *  takes a steer, so `S6/populated` shows the live composer. */
+				subagentMessaging: true,
 			};
 		},
 	);
@@ -3051,6 +3062,9 @@ export function buildScenarios(fix: FixtureCorpus): ScenarioRegistry {
 			return {
 				projections: { [projection.session_id]: projection },
 				subagentDetail: "from-roster",
+				/* A COMPLETED child under the composer: the resume placeholder and
+				 *  hint ("Sending will resume this subagent", §3.1). */
+				subagentMessaging: true,
 			};
 		},
 	);

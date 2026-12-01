@@ -49,6 +49,8 @@ import {
 } from "./pending-echo";
 
 const SESSION = "6714def86197";
+/** `…/agents/{job}/history`: the child's own history route, job id captured. */
+const CHILD_HISTORY_ROUTE = /\/agents\/([^/]+)\/history/;
 const TIMEOUT_CAUSE = /^timeout/;
 
 /** Scaled: client default 300 ms stands for the transport's 20 s; the relay's
@@ -79,6 +81,10 @@ interface Relay {
 	posts: string[];
 	inlineUiDeclarations: unknown[];
 	admissions: number;
+	/** Which history route each reconcile read hit: `parent`, or the job id. */
+	historyReads: string[];
+	/** Every `child_input` the child received — the relay does not dedupe. */
+	childSteers: number;
 	/** Whether `/history` shows admitted ids as user rows. */
 	transcriptWrites: boolean;
 	close(): Promise<void>;
@@ -91,10 +97,13 @@ async function relay(
 	options: { slowMs?: number; transcriptWrites?: boolean; port?: number } = {},
 ): Promise<Relay> {
 	const ledger = new Map<string, string>();
+	const childLedger = new Map<string, string>();
 	const state: Relay = {
 		baseUrl: "",
 		posts: [],
 		inlineUiDeclarations: [],
+		historyReads: [],
+		childSteers: 0,
 		admissions: 0,
 		transcriptWrites: options.transcriptWrites ?? false,
 		close: async () => {},
@@ -113,10 +122,17 @@ async function relay(
 		(request: IncomingMessage, response: ServerResponse) => {
 			const url = request.url ?? "";
 			if (request.method === "GET" && url.includes("/history")) {
+				/* The CHILD's history route (`…/agents/{job}/history`) answers the
+				 * child's rows: an admitted `child_input` is a `parent_message` row
+				 * whose `id` is the command id (observed live, round 1 M4). The
+				 * parent's page never carries them. */
+				const childRoute = CHILD_HISTORY_ROUTE.exec(url);
+				state.historyReads.push(childRoute ? (childRoute[1] ?? "") : "parent");
+				const rows = childRoute
+					? [...childLedger].map(([id, text]) => operatorRow(id, text))
+					: [...ledger].map(([id, text]) => userRow(id, text));
 				json(response, 200, {
-					entries: state.transcriptWrites
-						? [...ledger].map(([id, text]) => userRow(id, text))
-						: [],
+					entries: state.transcriptWrites ? rows : [],
 					has_more: false,
 				});
 				return;
@@ -127,6 +143,7 @@ async function relay(
 			});
 			request.on("end", () => {
 				const body = JSON.parse(raw) as {
+					op?: string;
 					command_id: string;
 					text: string;
 					inline_ui?: unknown;
@@ -134,6 +151,29 @@ async function relay(
 				state.posts.push(body.command_id);
 				state.inlineUiDeclarations.push(body.inline_ui);
 				const behaviour = script(state.posts.length);
+				if (body.op === "child_input") {
+					/* THE RELAY MEASURED IN ROUND 1 (M4): `child_input` is NOT deduped
+					 * by `command_id` — a second POST under the same id is a second
+					 * steer. Modelled faithfully, so the test below proves the client
+					 * reconciles instead of relying on a guarantee the wire lacks. */
+					childLedger.set(body.command_id, body.text);
+					state.childSteers += 1;
+					switch (behaviour) {
+						case "admit-stall":
+							return;
+						case "drop":
+							request.socket.destroy();
+							return;
+						default:
+							json(response, 200, {
+								ok: true,
+								detail: "steer injected",
+								job_id: "job-7",
+								outcome: "injected",
+							});
+							return;
+					}
+				}
 				switch (behaviour) {
 					case "admit-stall":
 						admit(body.command_id, body.text);
@@ -194,6 +234,21 @@ function userRow(id: string, text: string) {
 		images: [],
 		final: true,
 		text_complete: true,
+	};
+}
+
+/** The child's journal row for an admitted `child_input`, as the relay writes it. */
+function operatorRow(id: string, text: string) {
+	return {
+		...userRow(id, ""),
+		kind: "parent_message",
+		details: {
+			direction: "to_child",
+			steer: true,
+			body: text,
+			actor: "operator",
+			surface: "mobile",
+		},
 	};
 }
 
@@ -343,6 +398,62 @@ describe("an ambiguous outcome is reconciled by id before any resend", () => {
 		const id = server.posts[0] ?? "";
 		expect(pendingEchoFor(SESSION, id)?.accepted).toBe(true);
 		expect(await envelopes.peek(SESSION)).toBeNull();
+	});
+});
+
+describe("a CHILD envelope is reconciled against the child's own history (round 1, M4)", () => {
+	it("an ambiguous `child_input` is settled from `…/agents/{job}/history`, with no second steer", async () => {
+		const server = await relay(() => "admit-stall", { transcriptWrites: true });
+		const envelopes = envelopesOn();
+		const box = makeOutbox();
+		const slot = `${SESSION}#job-7`;
+		const outcome = await box.deliver({
+			client: clientFor(server.baseUrl),
+			envelopes,
+			sessionId: slot,
+			op: "steer",
+			text: "focus on retries",
+			child: { job_id: "job-7", delivery: "steer" },
+			onHeld: (envelope) =>
+				registerPendingEcho(slot, {
+					commandId: envelope.command_id,
+					text: "focus on retries",
+					imageCount: 0,
+					op: envelope.op,
+					accepted: false,
+				}),
+		});
+		expect(outcome.kind).toBe("background");
+		await until(() => box.entryFor(slot) === null);
+		// ONE steer reached the child: the retry read the child's rows and stopped.
+		expect(server.posts).toHaveLength(1);
+		expect(server.childSteers).toBe(1);
+		expect(server.historyReads).toEqual(["job-7"]);
+		const id = server.posts[0] ?? "";
+		expect(pendingEchoFor(slot, id)?.accepted).toBe(true);
+		expect(await envelopes.peek(slot)).toBeNull();
+	});
+
+	it("BEFORE (the relay's own behaviour): a replayed `child_input` without reconcile is a SECOND steer", async () => {
+		/* The control: with the reconcile forced to miss, the same id lands twice
+		 * and the child is steered twice — which is why the read is mandatory. */
+		const server = await relay((n) => (n === 1 ? "admit-stall" : "ok"), {
+			transcriptWrites: true,
+		});
+		const box = makeOutbox({ reconcile: async () => false });
+		const slot = `${SESSION}#job-7`;
+		await box.deliver({
+			client: clientFor(server.baseUrl),
+			envelopes: envelopesOn(),
+			sessionId: slot,
+			op: "steer",
+			text: "focus on retries",
+			child: { job_id: "job-7", delivery: "steer" },
+		});
+		await until(() => box.entryFor(slot) === null);
+		expect(server.posts).toHaveLength(2);
+		expect(new Set(server.posts).size).toBe(1);
+		expect(server.childSteers).toBe(2);
 	});
 });
 

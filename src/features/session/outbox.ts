@@ -89,7 +89,9 @@ import {
 	setPendingEchoOutbox,
 } from "@/features/session/pending-echo";
 import {
+	type ChildTarget,
 	type ContinuationEnvelope,
+	canonicalChildTarget,
 	isRelayError,
 	type RelayEndpoints,
 	RelayError,
@@ -98,6 +100,7 @@ import {
 	type SendResult,
 	sendPersistedCommand,
 	transportError,
+	wireSessionOf,
 } from "@/relay";
 
 /**
@@ -241,7 +244,10 @@ export interface HeldSession {
 	envelopes: RetryEnvelopeStore;
 }
 
-type CommandClient = Pick<RelayEndpoints, "command" | "history">;
+type CommandClient = Pick<
+	RelayEndpoints,
+	"command" | "history" | "agentHistory"
+>;
 
 export interface OutboxDeps {
 	policy?: OutboxPolicy;
@@ -258,6 +264,9 @@ export interface OutboxDeps {
 		client: CommandClient,
 		sessionId: string,
 		commandId: string,
+		/** The child the envelope addresses, when it is a `child_input`: its
+		 *  rows live on the child's own history route, not the parent's page. */
+		child?: ChildTarget,
 	) => Promise<boolean>;
 }
 
@@ -274,9 +283,28 @@ async function transcriptCarries(
 	client: CommandClient,
 	sessionId: string,
 	commandId: string,
+	child?: ChildTarget,
 ): Promise<boolean> {
 	try {
-		const page = await client.history(sessionId, { limit: RECONCILE_PAGE });
+		/* A CHILD's rows are on `GET …/agents/{job}/history` (the slot is
+		 * `sid#job`; the wire session is the parent's). The child journals an
+		 * admitted `child_input` as a `parent_message` row whose `id` IS the
+		 * command id (`details.actor: "operator"`, observed live), and that kind
+		 * is in `COMMAND_ROW_KINDS`, so the same id test applies. This read is
+		 * NOT optional for a child (agent review round 1, M4): the round-1 relay
+		 * did not dedupe `child_input` by `command_id` — two POSTs under one id
+		 * were two steers. Core now dedupes by `(job_id, command_id)` and answers
+		 * a replay with the original ack, so the two layers split the cases: this
+		 * read settles a retry with no second POST at all once the child has
+		 * journaled the row (~177 ms after admission); for `delivery: "queue"`
+		 * the row is journaled at delivery, not admission, so this read is a
+		 * guaranteed miss and core's dedupe is the only guard (round 2, M4). */
+		const page =
+			child === undefined
+				? await client.history(sessionId, { limit: RECONCILE_PAGE })
+				: await client.agentHistory(wireSessionOf(sessionId), child.job_id, {
+						limit: RECONCILE_PAGE,
+					});
 		return projectedCommandIds(page.entries).has(commandId);
 	} catch {
 		return false;
@@ -328,6 +356,8 @@ function payloadOf(input: OutboxSendInput): string {
 		input.input_mode ?? null,
 		input.input_path ?? null,
 		input.expand_skills === true,
+		/* The child addressed is identity too (`send-command.ts`'s key agrees). */
+		input.child !== undefined ? canonicalChildTarget(input.child) : null,
 	]);
 }
 
@@ -696,8 +726,16 @@ export class Outbox {
 				 * and a Discard inside it must not be followed by a fresh POST. */
 				if (job.cancelled) return;
 				/* Did the previous, unanswered attempt land? Positive evidence
-				 * settles it with no second POST. */
-				if (await this.reconcile(client, sessionId, held.command_id)) {
+				 * settles it with no second POST. A CHILD's envelope reads the
+				 * child's own history for the same evidence (`transcriptCarries`):
+				 * the parent's `prompt` replay is answered `already admitted`; a
+				 * child's replay is deduped by core on `(job_id, command_id)`, and
+				 * this read is the first guard that avoids the replay entirely (M4).
+				 * A miss (read failed, row past the page, `queue` delivery not yet
+				 * journaled) still replays the SAME id, which core answers once. */
+				if (
+					await this.reconcile(client, sessionId, held.command_id, held.child)
+				) {
 					await job.envelopes
 						.settle(sessionId, { kind: "ack" })
 						.catch(() => undefined);
@@ -720,6 +758,9 @@ export class Outbox {
 						? { input_path: held.input_path }
 						: {}),
 					...(held.expand_skills === true ? { expand_skills: true } : {}),
+					/* From the envelope: a relaunch resume replays the SAME child and
+					 * the same resume decision (`send-command.ts`). */
+					...(held.child !== undefined ? { child: held.child } : {}),
 					envelope: held,
 					timeoutMs: this.policy.attemptTimeoutMs,
 				};

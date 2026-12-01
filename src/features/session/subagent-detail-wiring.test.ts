@@ -11,13 +11,11 @@ import { describe, expect, it } from "vitest";
  * available" under a `loading` badge — with every other test green (agent
  * review round 1, R1). This pins the argument.
  */
+/* The call site moved with the screen's body into `SubagentPane`, the one
+ * component both the pushed route and the tablet split mount
+ * (`docs/SUBAGENT_COMPOSER.md` §6); the pin follows the code. */
 const SOURCE = readFileSync(
-	fileURLToPath(
-		new URL(
-			"../../../app/(app)/session/[id]/agent/[jobId].tsx",
-			import.meta.url,
-		),
-	),
+	fileURLToPath(new URL("./components/subagent-pane.tsx", import.meta.url)),
 	"utf8",
 );
 

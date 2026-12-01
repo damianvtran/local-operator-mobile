@@ -1232,6 +1232,150 @@ describe("groupPlan — the fold the list renders", () => {
 	});
 });
 
+/* The operator's own child row (`docs/SUBAGENT_COMPOSER.md` §3.2): the child
+ * journals an admitted `child_input` as `parent_message {actor: "operator"}`,
+ * the row the pending "You" echo withdraws in favour of. Agent review round 3,
+ * M5: once condensing ran from tool #1 in LIVE turns (#416), that row met
+ * `isHubReceipt` and folded into the active "Working…" bar — the reader saw
+ * their message appear, then vanish. It is the same human's words as a
+ * `user`/`steer` row on the parent and is pinned to the same visibility. */
+describe("the operator's own child row stays visible, like a steer on the parent", () => {
+	const operatorRow = (id: string) =>
+		row({
+			id,
+			kind: "parent_message",
+			text: "please also check the retries",
+			details: {
+				actor: "operator",
+				direction: "to_child",
+				steer: true,
+				surface: "mobile",
+			},
+		});
+
+	/** The parent's own hub row to the child, the one #416 rolls up on purpose. */
+	const parentHubRow = (id: string) =>
+		row({
+			id,
+			kind: "parent_message",
+			text: "Focus on the envelope",
+			details: {
+				actor: "parent",
+				direction: "to_child",
+				steer: true,
+				label: "manager",
+			},
+		});
+
+	/** The ids the list renders plus everything any bar hides — the whole
+	 *  `TranscriptList` path (`condensePlan` then `groupPlan`). */
+	const rendered = (entries: readonly TranscriptEntry[]) => {
+		const plan = condensePlan({
+			entries,
+			expanded: new Set(),
+			latch: new Map(),
+		});
+		const grouped = groupPlan({
+			items: plan.items,
+			expanded: new Set(),
+			latch: new Map(),
+		});
+		return {
+			ids: grouped.items.map((item) => item.id),
+			hidden: [
+				...plan.turns.flatMap((turn) => turn.hiddenIds),
+				...grouped.groups.flatMap((group) => group.hiddenIds),
+			],
+		};
+	};
+
+	it("LIVE: between two tools, the row splits the bar and is never hidden", () => {
+		const view = rendered([
+			user("u0"),
+			tool("t1"),
+			operatorRow("op1"),
+			tool("t2"),
+			answer("a1"),
+		]);
+		expect(view.ids).toContain("op1");
+		expect(view.hidden).not.toContain("op1");
+		// Same shape as the parent's `steer` row in the same slot.
+		expect(view.ids).toEqual([
+			"u0",
+			"turn-bar-u0",
+			"op1",
+			"fold-bar-fold:t2",
+			"a1",
+		]);
+		expect(view.hidden).toEqual(["t1", "t2"]);
+	});
+
+	it("LIVE: the message that just landed while the child still works stays on screen", () => {
+		const view = rendered([
+			user("u0"),
+			tool("t1"),
+			tool("t2"),
+			operatorRow("op1"),
+		]);
+		expect(view.ids).toEqual(["u0", "turn-bar-u0", "op1"]);
+		expect(view.hidden).toEqual(["t1", "t2"]);
+	});
+
+	it("LIVE: after an interim answer, the row stays ahead of the next bar", () => {
+		const view = rendered([
+			user("u0"),
+			answer("a0"),
+			operatorRow("op1"),
+			tool("t1"),
+			answer("a1"),
+		]);
+		expect(view.ids).toEqual(["u0", "a0", "op1", "turn-bar-u0", "a1"]);
+		expect(view.hidden).toEqual(["t1"]);
+	});
+
+	it("SETTLED: the closed turn keeps the row out of its bar too", () => {
+		const view = rendered([
+			user("u0"),
+			tool("t1"),
+			operatorRow("op1"),
+			tool("t2"),
+			answer("a1"),
+			user("u2"),
+		]);
+		expect(view.ids).toEqual([
+			"u0",
+			"turn-bar-u0",
+			"op1",
+			"fold-bar-fold:t2",
+			"a1",
+			"u2",
+		]);
+		expect(view.hidden).toEqual(["t1", "t2"]);
+	});
+
+	it("the PARENT's hub row in the same slot still rolls up (#416), live and settled", () => {
+		const live = rendered([
+			user("u0"),
+			tool("t1"),
+			parentHubRow("h1"),
+			tool("t2"),
+			answer("a1"),
+		]);
+		expect(live.ids).toEqual(["u0", "turn-bar-u0", "a1"]);
+		expect(live.hidden).toEqual(["t1", "h1", "t2"]);
+		const settled = rendered([
+			user("u0"),
+			tool("t1"),
+			parentHubRow("h1"),
+			tool("t2"),
+			answer("a1"),
+			user("u2"),
+		]);
+		expect(settled.ids).toEqual(["u0", "turn-bar-u0", "a1", "u2"]);
+		expect(settled.hidden).toEqual(["t1", "h1", "t2"]);
+	});
+});
+
 describe("the group latch — facts freeze at the close", () => {
 	it("derives twice identically, latch included", () => {
 		const items = itemsOf([

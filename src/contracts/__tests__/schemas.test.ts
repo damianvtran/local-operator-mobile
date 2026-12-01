@@ -228,6 +228,15 @@ function classifyHttp(rel: string, fixture: HttpFixture): Classification {
 		return { kind: "schema", schema: "checkpoints", value: body };
 	if (idThen("/history"))
 		return { kind: "schema", schema: "history", value: body };
+	/* `child_status`'s answer is the one `/command` body that is NOT the ack
+	 *  shape: the relay wraps the runtime's payload under `status` (agent review
+	 *  round 1, M1). Named by file, because a fixture records no request body
+	 *  and the op is the only thing that tells the two apart. */
+	if (
+		rel === "http/command-child-status.json" ||
+		rel === "http/command-child-status-paused.json"
+	)
+		return { kind: "schema", schema: "childStatusAck", value: body };
 	if (idThen("/command"))
 		return { kind: "schema", schema: "commandAck", value: body };
 	if (idThen("/seen")) return { kind: "schema", schema: "seen", value: body };

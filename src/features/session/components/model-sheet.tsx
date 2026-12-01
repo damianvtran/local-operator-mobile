@@ -434,6 +434,8 @@ export const SessionRunSettingsSheet = ({
 	error,
 	onPickModel,
 	onPickEffort,
+	modelTestID = SURFACE.modelSheet,
+	effortTestID = SURFACE.effortSheet,
 }: {
 	visible: boolean;
 	onClose: () => void;
@@ -451,6 +453,11 @@ export const SessionRunSettingsSheet = ({
 	error: string | null;
 	onPickModel: (model: ModelEntry) => void;
 	onPickEffort: (effort: string) => void;
+	/** The sheets' ids when this is a SUBAGENT's run settings
+	 *  (`SURFACE.subagentModelSheet`/`subagentEffortSheet`): the parent's sheet
+	 *  can be on the same screen in the tablet split. */
+	modelTestID?: string;
+	effortTestID?: string;
 }) => {
 	const groups = groupByProvider(models);
 	return (
@@ -463,8 +470,8 @@ export const SessionRunSettingsSheet = ({
 			}}
 			summary={summary}
 			error={error}
-			modelTestID={SURFACE.modelSheet}
-			effortTestID={SURFACE.effortSheet}
+			modelTestID={modelTestID}
+			effortTestID={effortTestID}
 			effort={
 				effort.kind === "hidden" ? null : effort.kind === "locked" ? (
 					<LockedSetting lock={effort.lock} />

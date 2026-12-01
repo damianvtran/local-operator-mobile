@@ -69,6 +69,7 @@ import { findIdenticalFrames } from "./identical-states.ts";
 import { runInboxReturnFlow } from "./inbox-return-flow.ts";
 import {
 	ALL_DEVICES,
+	CELL_DEVICE_SCOPE,
 	CELL_OPENERS,
 	CI_DEVICES,
 	CI_SCALES,
@@ -123,8 +124,8 @@ let settledRetakes = 0;
  * not a size policy: it catches a plan far larger than any sample this harness
  * offers (an inflated cell registry, a cell list copied from another tree), and it
  * is why a big run is always something the caller typed `--yes` for. It sits BELOW
- * every tier on purpose — `ci` plans 1260 cells, `core` plans 3780 cells, `full` plans
- * 13860 cells — so none of them starts by accident; the CI job passes `--yes` for
+ * every tier on purpose — `ci` plans 1266 cells, `core` plans 3786 cells, `full` plans
+ * 13890 cells — so none of them starts by accident; the CI job passes `--yes` for
  * exactly that reason. It is
  * NOT tied to the default tier, so it must not be raised to "let the default run": a
  * documented invocation that plans the whole `core` tier is a ~120-minute command, and
@@ -139,7 +140,7 @@ const CONFIRM_THRESHOLD = 120;
  * the floor a small plan still gets.
  *
  * WHY THE DEFAULT IS DERIVED RATHER THAN FIXED. It used to be a flat 900 s, which
- * holds about 400 cells: a `core` run (3780 cells) or a dispatched `full` run (13860)
+ * holds about 400 cells: a `core` run (3786 cells) or a dispatched `full` run (13890)
  * was therefore cut off by the harness's own default and reported hundreds of cells
  * as having no frame — a bound firing on a plan it was never sized for, which reads
  * like a finding about the app and is not one. Deriving it from the plan makes the
@@ -306,6 +307,7 @@ function buildPlan({
 	scales,
 	consecutive,
 	unrenderable,
+	outOfScope,
 }: BuildPlanOptions): FramePlan[] {
 	const plan: FramePlan[] = [];
 	const cellsToUse = cells.length ? cells : (state?.cells ?? []);
@@ -345,6 +347,16 @@ function buildPlan({
 		for (const deviceName of devices) {
 			const device = DEVICES[deviceName];
 			if (!device) throw new Error(`unknown device '${deviceName}'`);
+			/* A cell whose state only some devices HAVE (the tablet split on a
+			 *  phone) is left off the others here, by the declared predicate, and
+			 *  the omission is recorded so the manifest names it: a frame of the
+			 *  phone's push would be NOT MEASURABLE for the split, which is a
+			 *  truthful verdict on a cell the plan should never have owed. */
+			const scope = CELL_DEVICE_SCOPE[cell];
+			if (scope !== undefined && !scope.applies(device)) {
+				outOfScope.push({ cell, device: deviceName, reason: scope.reason });
+				continue;
+			}
 			// The operator's rule: phones carry the 150% case as well, because that
 			// is the scale a phone user actually sets; every device carries 100% and
 			// 200%, which is the accessibility floor and ceiling.
@@ -1394,6 +1406,9 @@ interface BuildPlanOptions {
 	state: RelayStateReply | null;
 	/** Collected, not thrown: see the note in the loop below. */
 	unrenderable: Array<{ cell: string; reason: string }>;
+	/** Cell/device pairs the plan leaves out BY DECLARATION (`CELL_DEVICE_SCOPE`):
+	 *  a state the device does not have. Named in the manifest, never blocking. */
+	outOfScope: Array<{ cell: string; device: string; reason: string }>;
 	cells: string[];
 	devices: string[];
 	themes: string[];
@@ -1683,6 +1698,7 @@ export async function runCapture(options: CaptureOptions) {
 						`the run refused to start at ${phase}: ${reason}`,
 					],
 					abandonedCells: [],
+					outOfScopeCells: [],
 					identicalStates: [],
 					identicalStateUndeclared: [],
 					identicalStateExemptions: [],
@@ -1712,10 +1728,13 @@ export async function runCapture(options: CaptureOptions) {
 	}
 
 	const unrenderable: Array<{ cell: string; reason: string }> = [];
+	const outOfScope: Array<{ cell: string; device: string; reason: string }> =
+		[];
 	const plan = buildPlan({
 		state,
 		cells: options.cells,
 		unrenderable,
+		outOfScope,
 		devices: options.devices,
 		themes: options.themes,
 		scales: options.scales,
@@ -1784,6 +1803,23 @@ export async function runCapture(options: CaptureOptions) {
 			`note: --deadline ${Math.round(options.deadlineMs / 1000)} s is below this plan's ` +
 				`${Math.round(budgetMs / 1000)} s budget; cells still unvisited when it fires are ` +
 				"reported as having no frame rather than silently skipped.",
+		);
+	}
+	/* The cell/device pairs the plan LEFT OUT by declaration are part of the
+	 *  plan too (`CELL_DEVICE_SCOPE`): a reader agreeing to the count must see
+	 *  what it does not include, and a run's manifest records the same list. */
+	if (outOfScope.length > 0) {
+		console.log(
+			`  out of scope by device: ${outOfScope.length} cell/device pair(s) — ` +
+				[...new Set(outOfScope.map((entry) => entry.cell))]
+					.map(
+						(cell) =>
+							`${cell} off ${outOfScope
+								.filter((entry) => entry.cell === cell)
+								.map((entry) => entry.device)
+								.join(", ")}`,
+					)
+					.join("; "),
 		);
 	}
 	if (options.plan) {
@@ -2413,6 +2449,10 @@ export async function runCapture(options: CaptureOptions) {
 		readinessProblems,
 		/** Cells with no frame: unrenderable screens and cells that hit a deadline. */
 		abandonedCells: abandoned,
+		/** Cell/device pairs left off the plan by `CELL_DEVICE_SCOPE`: states the
+		 *  device does not have (the split on a phone). Named, not blocking, and
+		 *  not counted among the frames the run owed. */
+		outOfScopeCells: outOfScope,
 		identicalStates: identicalCells,
 		/**
 		 * Byte-identical frames whose declared states differ, whose content differs too, and
@@ -2621,6 +2661,13 @@ export async function runCapture(options: CaptureOptions) {
 		for (const entry of identicalCoincidences) console.log(`  - ${entry}`);
 	}
 
+	if (outOfScope.length) {
+		console.log(
+			`OUT OF SCOPE BY DEVICE (${outOfScope.length} cell/device pair(s)) — states these profiles do not have, declared in matrix.ts CELL_DEVICE_SCOPE; not frames this run owed:`,
+		);
+		for (const entry of outOfScope)
+			console.log(`  - ${entry.cell} @ ${entry.device}: ${entry.reason}`);
+	}
 	const strict = options.strict !== false;
 	if (abandoned.length) {
 		console.log(
@@ -3034,11 +3081,11 @@ if (isMain) {
 				"  --tier <name>       the sample to capture: ci | core (default) | full.",
 				"                      The matrix declares 19 device profiles; the run prints the",
 				"                      share it covered, and names the profiles it did not.",
-				"                        ci    2 of 19 profiles — 1260 cells, both themes, scales 100,",
+				"                        ci    2 of 19 profiles — 1266 cells, both themes, scales 100,",
 				"                              135 and 200 (~45 min) — the per-push CI job's sample",
-				"                        core  5 of 19 profiles — 3780 cells, both themes,",
+				"                        core  5 of 19 profiles — 3786 cells, both themes,",
 				"                              every scale — the local default",
-				"                        full  19 of 19 profiles — 13860 cells",
+				"                        full  19 of 19 profiles — 13890 cells",
 				"  --devices <names>   comma list. Default: the tier's profiles (ci 2, core 5 by",
 				"                      default, --full for all 19)",
 				"  --themes <names>    default dark,light",

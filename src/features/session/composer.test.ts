@@ -363,7 +363,13 @@ describe("an ended session's composer shows the standard placeholder", () => {
 		"utf8",
 	);
 	it("passes the standard placeholder to the field in every state", () => {
-		expect(component).toContain("placeholder={composerCopy().placeholder}");
+		/* `restingPlaceholder` IS `composerCopy().placeholder` unless the host
+		 * passes its own (a subagent's page: "Message this subagent"); the pin
+		 * reads both halves so the session's field still gets the standard one. */
+		expect(component).toContain(
+			"const restingPlaceholder = placeholder ?? composerCopy().placeholder;",
+		);
+		expect(component).toContain("placeholder={restingPlaceholder}");
 		expect(component).not.toContain("endedPlaceholder");
 		expect(composerCopy()).not.toHaveProperty("endedPlaceholder");
 	});
@@ -474,8 +480,12 @@ describe("the cached-frame gate is wired end to end (PR #246 R1)", () => {
 		expect(code).toContain(
 			"connected: endpoints !== null, cached, awaitingVisit,",
 		);
-		expect(code).toContain(
-			"if (cached || awaitingVisit || canActOnVisit?.(streaming) === false) return; void runSend",
+		/* The gate stays the first statement of `send`; what follows it picks the
+		 * op (a child's composer reads its target between the two — `docs/
+		 * SUBAGENT_COMPOSER.md` §6), so the pin is the gate then the call, not
+		 * the two adjacent. */
+		expect(code).toMatch(
+			/if \(cached \|\| awaitingVisit \|\| canActOnVisit\?\.\(streaming\) === false\) return;(?:(?!useCallback).)*?void runSend\(/,
 		);
 		expect(code).toContain("held === null || endpoints === null || cached");
 		/* Fill-only picks return before the immediate send's cached/visit gate. */

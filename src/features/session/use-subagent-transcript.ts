@@ -141,6 +141,12 @@ export function useSubagentTranscript(
 	key: string,
 	source: SubagentTranscriptSource | null,
 	pollMs: number = SUBAGENT_POLL_MS,
+	/** The parent SSE's word on this child (`useSubagentRuntime().refreshKey`,
+	 *  `docs/SUBAGENT_COMPOSER.md` §6): changes exactly when the child wrote a
+	 *  durable row or its status moved, and the reader refetches on it instead
+	 *  of on the timer. `null` (an older relay with no `transcript_seq`, or no
+	 *  frame yet) keeps the poll — the one signal that relay has. */
+	refreshKey: string | null = null,
 ): SubagentTranscriptView {
 	// The source's closures follow the relay endpoints, which can be re-minted
 	// without the child changing; reading them through a ref keeps one reader
@@ -284,12 +290,40 @@ export function useSubagentTranscript(
 	}, [key, ready, readDetail]);
 
 	const live = isLive(detail);
+	/* Read as a MODE (`null` = poll) by the poll effect below, not as a trigger:
+	 * the per-change effect owns the refetch, and keying the poll on the key's
+	 * value would restart it on every frame. */
+	const pushed = refreshKey !== null;
+	/* THE SSE-DRIVEN REFETCH. A key change is the parent's frame saying "this
+	 * child wrote a row" or "its state moved": both reads run at once, exactly
+	 * what a poll tick does, and nothing runs between changes. The opening read
+	 * stays with the effect below — this one skips the key's FIRST value so a
+	 * page that opens on a relay with `transcript_seq` does not read twice. */
+	const lastRefreshKey = useRef<string | null>(null);
+	useEffect(() => {
+		if (!ready || refreshKey === null) return;
+		if (lastRefreshKey.current === null) {
+			lastRefreshKey.current = refreshKey;
+			return;
+		}
+		if (lastRefreshKey.current === refreshKey) return;
+		lastRefreshKey.current = refreshKey;
+		void reader.load(true);
+		readDetail(false);
+	}, [refreshKey, ready, reader, readDetail]);
+	useEffect(() => {
+		void key;
+		lastRefreshKey.current = null;
+	}, [key]);
 	useEffect(() => {
 		// One newest read on open and again whenever the run state flips (a child
 		// that just settled gets its final tail).
 		if (!ready) return;
 		void reader.load(true);
 		if (!live) return;
+		/* A relay that pushes `transcript_seq` has told us when to read; polling
+		 * beside it would be the stacked GETs on a stalled tunnel R1-1 removed. */
+		if (pushed) return;
 		const timer = setInterval(() => {
 			// Both reads are single-flight, so a slow link never stacks requests:
 			// `load(true)` joins a history read already in flight, and `readDetail`
@@ -300,7 +334,7 @@ export function useSubagentTranscript(
 			readDetail(false);
 		}, pollMs);
 		return () => clearInterval(timer);
-	}, [reader, live, pollMs, ready, readDetail]);
+	}, [reader, live, pollMs, ready, readDetail, pushed]);
 
 	const retry = useCallback(() => {
 		void reader.load(true);
