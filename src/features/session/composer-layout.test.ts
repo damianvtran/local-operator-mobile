@@ -160,6 +160,21 @@ describe("the above-composer stack (relay above-composer.spacing)", () => {
 		expect(flat).toContain("queueOnCard={!activityLineHost}");
 		expect(flat.match(/\bactivityLineHost\b/g)).toHaveLength(3);
 	});
+	it("keeps the locally recovered FIFO independent of the ordinary queue", () => {
+		const flat = SCREEN.replace(/\s+/g, " ");
+		expect(flat).toContain(
+			"queuedCount={queuedCount} queueOnCard={!activityLineHost}",
+		);
+		expect(flat).toContain(
+			"const startupPending = provisional.snapshot.queue.length;",
+		);
+		expect(flat).toContain("{startupPending > 0 ? ( <Button");
+		expect(flat).toContain(
+			"testID={CONTROL.startupViewQueue} onPress={openStartupQueue}",
+		);
+		expect(flat).toContain("visible={startupQueueOpen && startupPending > 0}");
+		expect(flat).toContain("<StartupQueueActions startup={provisional}");
+	});
 });
 
 describe("sidebar chrome (relay session-list.chrome)", () => {

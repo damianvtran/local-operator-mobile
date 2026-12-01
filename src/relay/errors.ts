@@ -139,6 +139,8 @@ export interface RelayErrorInit {
 	/** A `transport` failure's fixed sub-cause (`TransportCause`), appended to
 	 *  `summary`. */
 	transportCause?: TransportCause;
+	/** An exact identity named in the refusal body, not inferred from a list. */
+	sessionId?: string;
 	cause?: unknown;
 }
 
@@ -412,6 +414,7 @@ export class RelayError extends Error {
 	readonly surface: ErrorSurface;
 	readonly diagnostic: string | undefined;
 	readonly transportCause: TransportCause | undefined;
+	readonly sessionId: string | undefined;
 
 	constructor(
 		kind: RelayErrorKind,
@@ -433,6 +436,7 @@ export class RelayError extends Error {
 		this.surface = init.surface ?? defaultSurfaceFor(kind);
 		this.diagnostic = init.diagnostic;
 		this.transportCause = init.transportCause;
+		this.sessionId = init.sessionId;
 		if (init.cause !== undefined) this.cause = init.cause;
 	}
 
@@ -760,6 +764,10 @@ export function relayErrorFromResponse(
 		reasonRaw,
 		retryAfterMs,
 		diagnostic,
+		sessionId:
+			typeof objectBody?.session_id === "string"
+				? nonEmpty(objectBody.session_id)
+				: undefined,
 	};
 
 	/* Only the relay's marked, status-matched remote vocabulary bypasses generic

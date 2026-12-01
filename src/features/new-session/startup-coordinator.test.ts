@@ -221,11 +221,11 @@ describe("durable provisional conversation", () => {
 			model_id: "chosen",
 		});
 		await x.coordinator.flush();
-		expect(x.start).toHaveBeenCalledExactlyOnceWith({
-			cwd: "/home/fixture",
-			provider: "test",
-			model_id: "chosen",
-		});
+		expect(x.start).toHaveBeenCalledExactlyOnceWith(
+			{ cwd: "/home/fixture", provider: "test", model_id: "chosen" },
+			expect.any(Function),
+			undefined,
+		);
 		expect(x.send).not.toHaveBeenCalled();
 	});
 
@@ -339,20 +339,23 @@ describe("durable provisional conversation", () => {
 		]);
 	});
 
-	it("fences late create completion after back or authorization replacement", async () => {
-		const x = setup();
-		await x.coordinator.ready;
-		await x.coordinator.configure({ cwd: "/home/fixture" });
-		x.coordinator.edit("private", []);
-		await x.coordinator.enqueue();
-		await x.entered.promise;
-		x.revoke();
-		x.coordinator.pause();
-		x.create.resolve({ session_id: "old-session" });
-		await x.coordinator.settled();
-		expect(x.send).not.toHaveBeenCalled();
-		expect(x.disk()?.sessionId).toBe("old-session");
-	});
+	it.each([false, true])(
+		"fences late creation after blur; auth revoked=%s",
+		async (revoked) => {
+			const x = setup();
+			await x.coordinator.ready;
+			await x.coordinator.configure({ cwd: "/home/fixture" });
+			x.coordinator.edit("private", []);
+			await x.coordinator.enqueue();
+			await x.entered.promise;
+			if (revoked) x.revoke();
+			x.coordinator.pause();
+			x.create.resolve({ session_id: "old-session" });
+			await x.coordinator.settled();
+			expect(x.send).not.toHaveBeenCalled();
+			expect(x.disk()?.sessionId).toBe(revoked ? null : "old-session");
+		},
+	);
 
 	it("rejects another authorization scope and corrupt records instead of overwriting them", async () => {
 		const x = setup();
@@ -386,7 +389,14 @@ describe("definite refusals are not ambiguity", () => {
 		x.coordinator.edit("A", []);
 		await x.coordinator.enqueue();
 		x.create.reject(
-			refused(400, "That folder doesn't exist on this computer."),
+			new RelayError(
+				"rejected",
+				"That folder doesn't exist on this computer.",
+				{
+					status: 400,
+					code: "invalid_start_directory",
+				},
+			),
 		);
 		await x.coordinator.settled();
 		expect(x.coordinator.snapshot().phase).toBe("refused");
@@ -452,6 +462,7 @@ describe("a refused create is recoverable", () => {
 	const refusal = () =>
 		new RelayError("rejected", "That folder is outside your home.", {
 			status: 400,
+			code: "invalid_start_directory",
 		});
 
 	it("accepts a corrected selection and retries with the new target", async () => {
@@ -467,8 +478,14 @@ describe("a refused create is recoverable", () => {
 		await x.coordinator.settled();
 		expect(x.coordinator.snapshot().phase).toBe("refused");
 
-		// The correction the copy promises: change the folder, then send again.
+		// Editing or coming back to Home is not the promised explicit send again.
 		await x.coordinator.configure({ cwd: "/tmp/valid" }, true);
+		x.coordinator.pause();
+		x.coordinator.resume();
+		await x.coordinator.settled();
+		expect(x.start).toHaveBeenCalledTimes(1);
+		expect(x.coordinator.snapshot().phase).toBe("refused");
+		await x.coordinator.retry();
 		await x.coordinator.settled();
 		expect(x.coordinator.snapshot().phase).toBe("ready");
 		expect(x.selections.at(-1)).toMatchObject({ cwd: "/tmp/valid" });
@@ -577,7 +594,6 @@ describe("a refused create is recoverable", () => {
  */
 describe("a sign-out refusal is not an ambiguous delivery", () => {
 	it("returns the message to the editor when dispatch is closed", async () => {
-		const x = setup();
 		const session = setup();
 		await session.coordinator.ready;
 		await session.coordinator.configure({ cwd: "/home/fixture" });
@@ -669,7 +685,9 @@ describe("queue surgery is refused while a send is in flight", () => {
 		const gate = new Promise<void>((done) => {
 			release = done;
 		});
-		x.send.mockImplementation(async (id: string, message) => {
+		const sending = Promise.withResolvers<void>();
+		x.send.mockImplementation(async (_sid: string, message) => {
+			sending.resolve();
 			await gate;
 			x.admissions.push({ id: message.command_id, text: message.text });
 		});
@@ -677,9 +695,8 @@ describe("queue surgery is refused while a send is in flight", () => {
 		await x.coordinator.configure({ cwd: "/home/fixture" });
 		x.coordinator.edit("held text", []);
 		await x.coordinator.enqueue();
-		// Let the drain reach the held send before the surgery is attempted.
-		await Promise.resolve();
-		await Promise.resolve();
+		// Wait for the actual send boundary, not an arbitrary microtask count.
+		await sending.promise;
 		return { x, release };
 	};
 
@@ -765,6 +782,43 @@ describe("delivered stand-ins for the optimistic rows", () => {
 		// No change, no publish: the same snapshot object.
 		expect(x.coordinator.snapshot()).toBe(before);
 		x.coordinator.witness(new Set([id]));
+		expect(x.coordinator.snapshot().delivered).toEqual([]);
+	});
+
+	it("a definitive command refusal preserves both its PNG and newer typed draft", async () => {
+		const x = setup();
+		const image = { mime_type: "image/png", data_b64: "aW1hZ2U=" };
+		const saving = deferred<void>();
+		const release = deferred<void>();
+		await x.coordinator.ready;
+		await x.coordinator.configure({ cwd: "/fixture" });
+		x.send.mockRejectedValue(
+			new RelayError("rejected", "not admitted", { status: 422 }),
+		);
+		const write = x.store.save.getMockImplementation();
+		x.store.save.mockImplementation(async (record) => {
+			if (
+				record.sessionId &&
+				record.queue.length === 0 &&
+				!x.disk()?.draft.text
+			) {
+				saving.resolve();
+				await release.promise;
+			}
+			await write?.(record);
+		});
+		x.coordinator.edit("refused text", [image]);
+		await x.coordinator.enqueue();
+		x.create.resolve({ session_id: "session-a" });
+		await saving.promise;
+		void x.coordinator.edit("new typing", []);
+		release.resolve();
+		await x.coordinator.quiesce();
+		expect(x.disk()?.draft).toEqual({
+			text: "new typing\n\nrefused text",
+			images: [image],
+		});
+		expect(x.disk()?.queue).toEqual([]);
 		expect(x.coordinator.snapshot().delivered).toEqual([]);
 	});
 

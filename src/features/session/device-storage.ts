@@ -211,12 +211,28 @@ async function ordinaryDraft(
 	if (raw === null) return null;
 	return parseOrdinaryDraft(raw);
 }
+/** The final startup handoff cannot await the ordinary writer: the reader's
+ * edit (including empty discard) wins before its storage promise settles. */
+export function markOrdinaryDraftIntent(
+	key: string,
+	scope: string | null,
+): number {
+	const identity = JSON.stringify([scope, key]);
+	const revision = (draftEdits.get(identity) ?? 0) + 1;
+	draftEdits.set(identity, revision);
+	return revision;
+}
+export const hasOrdinaryDraftIntent = (
+	sessionId: string,
+	scope: string,
+): boolean => draftEdits.has(JSON.stringify([scope, draftKey(sessionId)]));
+
 export async function hasOrdinarySessionDraft(
 	sessionId: string,
 	scope: string,
 ): Promise<boolean> {
 	return (
-		draftEdits.has(JSON.stringify([scope, draftKey(sessionId)])) ||
+		hasOrdinaryDraftIntent(sessionId, scope) ||
 		(await ordinaryDraft(draftKey(sessionId), scope)) !== null ||
 		(await scopedStore(deviceStore, scope).get(draftKey(sessionId))) !== null
 	);
@@ -227,13 +243,12 @@ async function saveOrdinaryDraft(
 	scope: string | null,
 ): Promise<void> {
 	const store = scopedStore(deviceStore, scope);
+	const identity = JSON.stringify([scope, key]);
+	const revision = markOrdinaryDraftIntent(key, scope);
 	if (Platform.OS === "web") {
 		await store.set(key, text);
 		return;
 	}
-	const identity = JSON.stringify([scope, key]);
-	const revision = (draftEdits.get(identity) ?? 0) + 1;
-	draftEdits.set(identity, revision);
 	await store.set(
 		draftRecordKey(key),
 		JSON.stringify({ version: 1, text, pending: true }),
@@ -259,10 +274,19 @@ async function saveOrdinaryDraft(
 export async function reconcileOrdinarySessionDraft(
 	sessionId: string,
 	scope: string,
+	eligible = () => true,
 ): Promise<void> {
-	const draft = await ordinaryDraft(draftKey(sessionId), scope);
-	if (draft?.pending && getDraftRecoveryAuthority() !== null)
-		await saveOrdinaryDraft(draftKey(sessionId), draft.text, scope);
+	const key = draftKey(sessionId);
+	const identity = JSON.stringify([scope, key]);
+	const revision = draftEdits.get(identity);
+	const draft = await ordinaryDraft(key, scope);
+	if (
+		draft?.pending &&
+		eligible() &&
+		getDraftRecoveryAuthority() !== null &&
+		draftEdits.get(identity) === revision
+	)
+		await saveOrdinaryDraft(key, draft.text, scope);
 }
 registerRetiringDraftCheckpoint(async (generation, write) => {
 	await awaitPrivateWrites();

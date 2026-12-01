@@ -19,6 +19,7 @@ import {
 } from "@/features/auth/connection-provider";
 import { FolderPicker } from "@/features/home/home-pickers";
 import { homeEffortChip, modelLabel } from "@/features/home/picker-model";
+import { StartupQueueActions } from "@/features/new-session/startup-queue-actions";
 import { useStartup } from "@/features/new-session/use-startup";
 import {
 	activityCounts,
@@ -145,6 +146,7 @@ import { WorkspaceDrawerButton } from "@/features/sessions/workspace-drawer";
 import { t } from "@/i18n";
 import { CONTROL, EMPTY, ROLE, SCREEN, SURFACE } from "@/ui/a11y";
 import {
+	Button,
 	Chip,
 	EmptyState,
 	IconButton,
@@ -278,6 +280,9 @@ function Session() {
 	const focused = useIsFocused();
 	const runtime = useSessionRuntime(sessionId, focused);
 	const provisional = useStartup(null, sessionId);
+	const [startupQueueOpen, setStartupQueueOpen] = useState(false);
+	const startupPending = provisional.snapshot.queue.length;
+	const openStartupQueue = () => setStartupQueueOpen(true);
 	const provisionalEditor =
 		provisional.coordinator === null
 			? undefined
@@ -2009,6 +2014,15 @@ function Session() {
 								testID={SURFACE.sessionWorkingLine}
 							/>
 						) : null}
+						{startupPending > 0 ? (
+							<Button
+								label={t("mobile.home.queue.view")}
+								variant="quiet"
+								size="sm"
+								testID={CONTROL.startupViewQueue}
+								onPress={openStartupQueue}
+							/>
+						) : null}
 						<AskBar
 							/* Withheld when the relay forwards no ask op: the bar's only
 							 *  act is opening a sheet of answer controls (R1-1/U2). */
@@ -2073,7 +2087,9 @@ function Session() {
 							attaching={composer.attaching}
 							onAttachOpen={composer.abandonAttach}
 							voice={composer.voice}
-							onSend={composer.send}
+							/* Resolve the earlier FIFO before a new command uses its slot.
+							 * Normal live continuation/dictation still use the same composer. */
+							onSend={startupPending > 0 ? openStartupQueue : composer.send}
 							onClearDraft={() => {
 								composer.clearUnsentDraft();
 								storedModel.clearSettingsError();
@@ -2093,7 +2109,7 @@ function Session() {
 							notice={composer.notice}
 							onRetry={composer.retry}
 							showResume={runtime.turnActionsReady && aborted}
-							onResume={composer.send}
+							onResume={startupPending > 0 ? openStartupQueue : composer.send}
 							ended={ended}
 							error={pending === null ? (composer.error ?? chipError) : null}
 							queuedCount={queuedCount}
@@ -2186,6 +2202,18 @@ function Session() {
 						</Text>
 					) : null}
 				</View>
+			</Sheet>
+
+			<Sheet
+				visible={startupQueueOpen && startupPending > 0}
+				onClose={() => setStartupQueueOpen(false)}
+				title={t("mobile.home.queue.sheet_title")}
+				testID={CONTROL.startupQueueSheet}
+			>
+				<StartupQueueActions
+					startup={provisional}
+					close={() => setStartupQueueOpen(false)}
+				/>
 			</Sheet>
 
 			<SessionRunSettingsSheet

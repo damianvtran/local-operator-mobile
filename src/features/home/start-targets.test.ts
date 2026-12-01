@@ -167,7 +167,11 @@ const gatedHarness = (stored: StartSessionRequest | null) => {
 	const relay = {
 		sent: [] as StartSessionRequest[],
 		answer: null as RelayError | null,
-		startSession: async (request: StartSessionRequest) => {
+		startSession: async (
+			request: StartSessionRequest,
+			beforeFetch?: () => void,
+		) => {
+			beforeFetch?.();
 			relay.sent.push(request);
 			if (relay.answer !== null) throw relay.answer;
 			return { ok: true as const, pid: 1, session_id: "session-a" };
@@ -180,7 +184,7 @@ const gatedHarness = (stored: StartSessionRequest | null) => {
 				disk = structuredClone(record);
 			},
 		},
-		start: (selection) => gatedStart(relay, selection),
+		start: (selection) => gatedStart(relay, selection, () => undefined),
 		send: async () => undefined,
 		isCurrent: () => true,
 		uuid: () => "00000000-0000-4000-8000-000000000001",
@@ -214,9 +218,14 @@ describe("a pick made before the live licence is read (PR #358 F1/F2)", () => {
 			t("mobile.home.identity.refused_connecting", { name: "lopdev" }),
 		);
 
-		// The live frame lands; the same message goes out BOUND.
+		// The new licence and selection cannot send on their own. On the
+		// reader's retry, the original message goes out BOUND.
 		noteStartTargetSupport(relay, BOTH);
 		await coordinator.configure({ cwd: "/tmp", agent: "coder" }, true);
+		await coordinator.quiesce();
+		expect(relay.sent).toStrictEqual([]);
+		expect(coordinator.snapshot().phase).toBe("refused");
+		await coordinator.retry();
 		await coordinator.quiesce();
 		expect(relay.sent).toStrictEqual([{ cwd: "/tmp", agent: "coder" }]);
 	});
@@ -385,7 +394,7 @@ describe("what a started conversation says it is bound to (PR #358 U1/D1)", () =
 });
 
 describe("one start per refused re-pick (PR #358 QA Q2)", () => {
-	it("sends one start when the commit and the supersede configure the same body in one tick", async () => {
+	it("sends only on Retry after the commit and supersede both configure the new body", async () => {
 		const { relay, coordinator } = gatedHarness(null);
 		noteStartTargetSupport(relay, BOTH);
 		relay.answer = new RelayError("rejected", "unknown_start_target", {
@@ -402,15 +411,17 @@ describe("one start per refused re-pick (PR #358 QA Q2)", () => {
 		expect(relay.sent).toHaveLength(1);
 		expect(coordinator.snapshot().phase).toBe("refused");
 
-		/* The re-pick: the home's `commit` and its supersede effect both write
-		 *  the new body before either save lands. RED before the fix: both
-		 *  persisted, the second `kick` became a `pendingKick`, and the refused
-		 *  record was drained again — two identical starts ~45 ms apart. */
+		/* Home's commit and supersede can race. Neither is a new send gesture;
+		 * both must leave the refused FIFO in place until the user retries. */
 		const body = { cwd: "/tmp", agent: "planner" };
 		await Promise.all([
 			coordinator.configure(body, true),
 			coordinator.configure({ ...body }, true),
 		]);
+		await coordinator.quiesce();
+		expect(relay.sent).toStrictEqual([{ cwd: "/tmp", agent: "writer" }]);
+		expect(coordinator.snapshot().phase).toBe("refused");
+		await coordinator.retry();
 		await coordinator.quiesce();
 		expect(relay.sent).toStrictEqual([
 			{ cwd: "/tmp", agent: "writer" },

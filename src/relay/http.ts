@@ -83,6 +83,9 @@ export interface RelayHttpOptions {
 	/** Injected for tests and for `expo/fetch` on a platform where the global
 	 *  fetch cannot stream. Defaults to the global. */
 	fetchImpl?: typeof globalThis.fetch;
+	/** A route can renew credentials between sends. Its wrapper receives the
+	 * request's guarded fetch, not an unguarded way to replay the request. */
+	wrapFetch?: (send: typeof globalThis.fetch) => typeof globalThis.fetch;
 	/** Route-level response observer, including authentication failures. A typed
 	 *  device-key refusal on a deviceCredential request stays operation-local;
 	 *  callers still receive its thrown RelayError with status/code intact. */
@@ -129,6 +132,9 @@ export interface RelayRequest {
 	 */
 	accept?: readonly number[];
 	signal?: AbortSignal;
+	/** A caller's local dispatch authority can expire during credential renewal.
+	 * Check immediately before fetch; preserve the typed refusal without a POST. */
+	beforeFetch?: () => void;
 	/**
 	 * Per-request deadline override, in ms. Omitted, the client's own
 	 * `timeoutMs` applies (20 s by default); `0` disables the deadline for this
@@ -193,6 +199,7 @@ export class RelayHttpClient {
 	private readonly baseUrl: string;
 	private readonly auth: RelayHttpOptions["auth"];
 	private readonly fetchImpl: typeof globalThis.fetch;
+	private readonly wrapFetch: RelayHttpOptions["wrapFetch"];
 	private readonly onResponse: RelayHttpOptions["onResponse"];
 	private readonly timeoutMs: number;
 	private readonly diagnostic: string;
@@ -204,6 +211,7 @@ export class RelayHttpClient {
 		 * brand-check this avoids. A missing fetch is a build problem and is loud
 		 * here, rather than every request failing later as a transport error. */
 		this.fetchImpl = resolveFetch(options.fetchImpl);
+		this.wrapFetch = options.wrapFetch;
 		this.onResponse = options.onResponse;
 		this.timeoutMs = options.timeoutMs ?? 20_000;
 		this.diagnostic = options.diagnostic ?? "relay";
@@ -347,7 +355,15 @@ export class RelayHttpClient {
 
 		let response: Response;
 		try {
-			response = await this.fetchImpl(this.url(request), {
+			const guard = request.beforeFetch;
+			const send: typeof globalThis.fetch = guard
+				? (input, init) => {
+						guard();
+						return this.fetchImpl(input, init);
+					}
+				: this.fetchImpl;
+			const fetchRequest = this.wrapFetch?.(send) ?? send;
+			response = await fetchRequest(this.url(request), {
 				method: request.method,
 				headers,
 				body: serialiseBody(request),

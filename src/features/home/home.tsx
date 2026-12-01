@@ -74,6 +74,7 @@ import { useHomeDrawer } from "@/features/home/use-home-drawer";
 import { useStartTarget } from "@/features/home/use-start-target";
 import { workListSlot } from "@/features/home/work-list";
 import { startupEchoes } from "@/features/new-session/startup-echoes";
+import { StartupQueueActions } from "@/features/new-session/startup-queue-actions";
 import {
 	StartupPreview,
 	StartupTranscript,
@@ -1501,48 +1502,10 @@ export default function Home({
 				title={t("mobile.home.queue.sheet_title")}
 				testID={CONTROL.startupQueueSheet}
 			>
-				<View className="gap-4 py-2">
-					{startup.snapshot.queue.map((message, index) => (
-						<View key={message.command_id} className="gap-1">
-							<Text className="text-meta text-ink-muted">
-								Queued message {index + 1}
-							</Text>
-							<Text selectable className="text-body text-ink">
-								{message.text}
-							</Text>
-							{message.images?.length ? (
-								<Text className="text-body-sm text-ink-muted">
-									{message.images.length} image attachments retained
-								</Text>
-							) : null}
-						</View>
-					))}
-					{/* UX U1: a queue that cannot drain must not be a dead end. These are
-					    the reader's own bytes — they can go back to the editor, or go
-					    away on an explicit word, and neither happens behind their back. */}
-					<View className="gap-2">
-						<Button
-							label={t("mobile.home.queue.restore")}
-							variant="quiet"
-							testID={CONTROL.startupQueueRestore}
-							onPress={() => {
-								void startup.restoreQueueToDraft().then((done) => {
-									if (done) setQueueOpen(false);
-								});
-							}}
-						/>
-						<Button
-							label={t("mobile.home.queue.discard")}
-							variant="quiet"
-							testID={CONTROL.startupQueueDiscard}
-							onPress={() => {
-								void startup.discardQueue().then((done) => {
-									if (done) setQueueOpen(false);
-								});
-							}}
-						/>
-					</View>
-				</View>
+				<StartupQueueActions
+					startup={startup}
+					close={() => setQueueOpen(false)}
+				/>
 			</Sheet>
 
 			<HomeStateMarkers draft={draft} offline={offline || !connected} />

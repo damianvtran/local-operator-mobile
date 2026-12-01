@@ -30,7 +30,11 @@
 import type { Capabilities, Payload } from "@/contracts";
 import { MODEL_SEARCH_THRESHOLD } from "@/features/home/picker-search-threshold";
 import { t } from "@/i18n";
-import type { StartSessionRequest } from "@/relay/endpoints";
+import type {
+	RelayEndpoints,
+	StartSessionRequest,
+	StartupRequest,
+} from "@/relay/endpoints";
 import { isRelayError, RelayError } from "@/relay/errors";
 
 /** What a new chat starts as. `name` is the wire value the start route takes;
@@ -393,6 +397,13 @@ export const startTargetRefusal = (
 	});
 };
 
+/** Proof for this invocation, not for an earlier attempt with the same key. */
+export class StartNotDispatched extends Error {
+	constructor(cause: unknown) {
+		super("Start did not enter the relay transport", { cause });
+	}
+}
+
 /**
  * The local refusal for a target the relay has not licensed.
  *
@@ -468,6 +479,47 @@ export const noteStartTargetSupport = (
 	else licences.set(client, support);
 };
 
+/** A cached list can paint the UI but cannot authorize a receipt replay. A
+ * withdrawal replaces the token, so even a pending REST seed cannot revive it. */
+const receiptLicences = new WeakMap<object, { keyed: boolean | null }>();
+export type DurableStartProof = { keyed: boolean; current(): boolean };
+const keyedBy = (capabilities: Capabilities | null | undefined) =>
+	capabilities?.session_start?.version === 1 &&
+	capabilities.session_start.durable_idempotency === true;
+
+export function noteDurableStart(
+	client: object,
+	capabilities: Capabilities | null,
+) {
+	const keyed = capabilities === null ? null : keyedBy(capabilities);
+	if (keyed === null || receiptLicences.get(client)?.keyed !== keyed)
+		receiptLicences.set(client, { keyed });
+}
+
+export function liveDurableStart(client: object): DurableStartProof | null {
+	const token = receiptLicences.get(client);
+	return token?.keyed == null
+		? null
+		: {
+				keyed: token.keyed,
+				current: () => receiptLicences.get(client) === token,
+			};
+}
+
+export async function durableStartLicence(
+	client: Pick<RelayEndpoints, "sessions">,
+	signal: AbortSignal,
+): Promise<DurableStartProof | null> {
+	const live = liveDurableStart(client);
+	if (live) return live;
+	const token = receiptLicences.get(client);
+	const frame = await client.sessions({ signal });
+	const current = () => receiptLicences.get(client) === token;
+	return current()
+		? { keyed: keyedBy(frame.capabilities), current }
+		: liveDurableStart(client);
+}
+
 /**
  * `POST /api/sessions/start` through the target gate: the one path a start body
  * leaves the phone by. A target this relay has not licensed is refused before
@@ -476,23 +528,42 @@ export const noteStartTargetSupport = (
  * target goes out exactly as before.
  */
 export const gatedStart = async <T>(
-	client: { startSession(request: StartSessionRequest): Promise<T> },
-	selection: StartSessionRequest,
+	client: {
+		startSession(request: StartupRequest, beforeFetch?: () => void): Promise<T>;
+	},
+	selection: StartupRequest,
+	beforeFetch?: () => void,
 ): Promise<T> => {
 	const target = targetFromSelection(selection);
 	const label =
 		target === null
 			? undefined
 			: (labels.get(client)?.get(labelKey(target)) ?? target.label);
-	if (target !== null && label !== undefined) {
-		const support = licences.get(client) ?? null;
-		if (!startTargetLicensed(target, support))
-			throw unlicensedRefusal(label, support);
-	}
+	const assertTarget = () => {
+		if (target !== null && label !== undefined) {
+			const support = licences.get(client) ?? null;
+			if (!startTargetLicensed(target, support))
+				throw unlicensedRefusal(label, support);
+		}
+	};
+	let enteredTransport = false;
 	try {
-		return await client.startSession(selection);
+		assertTarget();
+		return await (beforeFetch
+			? client.startSession(selection, () => {
+					beforeFetch();
+					assertTarget();
+					// RelayHttp invokes the composite guard immediately before each
+					// physical fetch. A later veto during renewal cannot unset this.
+					enteredTransport = true;
+				})
+			: client.startSession(selection));
 	} catch (failure) {
-		throw startTargetRefusal(failure, selection, label) ?? failure;
+		const detail = startTargetRefusal(failure, selection, label) ?? failure;
+		// Only callers using the transport guard have a dispatch witness. In
+		// particular, credentials can fail before any invocation of the guard.
+		if (beforeFetch && !enteredTransport) throw new StartNotDispatched(detail);
+		throw detail;
 	}
 };
 

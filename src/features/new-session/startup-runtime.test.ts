@@ -37,6 +37,7 @@ vi.mock("@/connection/startup-authorization", () => ({
 	registerStartupAuthorizationCleanup: () => () => undefined,
 }));
 vi.mock("@/features/session/device-storage", () => ({
+	hasOrdinaryDraftIntent: () => legacyRace.enabled && legacyRace.calls > 1,
 	hasOrdinarySessionDraft: async () =>
 		legacyRace.enabled && ++legacyRace.calls > 1,
 	draftKey: (sid: string) => `lo-mobile-draft:${sid}`,
@@ -62,11 +63,32 @@ vi.mock("@/relay/send-command", () => ({
 	sendPersistedCommand: async () => undefined,
 }));
 
-const { openStartup } = await import("./startup-runtime");
+const startupRuntime = await import("./startup-runtime");
+const { attachStartup } = startupRuntime;
+async function selected(
+	runtime: typeof startupRuntime,
+	authority: ReturnType<typeof auth>,
+	relay: RelayEndpoints,
+	fresh = false,
+) {
+	// Direct tests still need the production boundary: a discovered editor
+	// cannot configure or send without its own (here synthetic) visit.
+	const owner = await runtime.openStartup(authority, relay, fresh);
+	const visit = runtime.attachStartup(owner, authority, relay, () => true);
+	if (visit === null) throw new Error("fixture visit lost its selection");
+	await visit.reconcile();
+	owner.resume();
+	return owner;
+}
+const openStartup = (
+	authority: ReturnType<typeof auth>,
+	relay: RelayEndpoints,
+	fresh = false,
+) => selected(startupRuntime, authority, relay, fresh);
 /* Loaded with `openStartup`, so it is the SAME module instance the runtime's
  *  `gatedStart` reads its licence register from: tests below reset the module
  *  registry, and a later import would hand back a fresh, empty register. */
-const { noteStartTargetSupport } = await import(
+const { noteDurableStart, noteStartTargetSupport } = await import(
 	"@/features/home/start-targets"
 );
 
@@ -76,11 +98,12 @@ const auth = () => {
 };
 const activeKey = (forScope: string) => JSON.stringify([forScope, "active"]);
 
-/* A create that can never be confirmed: no RelayError, so the coordinator
- * classifies it `ambiguous` — the state UX U1 trapped Home in. */
+/* Simulate a lost reply after the transport guard ran, not a failure
+ * resolving credentials before the request could leave the phone. */
 const client = {
-	startSession: async () => {
-		throw new Error("network unreachable");
+	startSession: async (_request: unknown, beforeFetch?: () => void) => {
+		beforeFetch?.();
+		throw new Error("Start response lost after dispatch");
 	},
 } as unknown as RelayEndpoints;
 
@@ -96,9 +119,10 @@ describe("an unconfirmed start does not own the next draft", () => {
 		 * first test's coordinator, which is how this fixture itself went wrong. */
 		scope = `scope-u1-${++scopeCounter}`;
 		authorization = { scope, revision: 1 };
+		noteDurableStart(client, {});
 	});
 
-	it("pauses and unregisters an imported coordinator when a racing legacy editor wins", async () => {
+	it("does not bind or pause a coordinator when a racing ordinary editor wins", async () => {
 		const runtime = await import("./startup-runtime");
 		const { StartupCoordinator } = await import("./startup-coordinator");
 		const pause = vi.spyOn(StartupCoordinator.prototype, "pause");
@@ -111,8 +135,7 @@ describe("an unconfirmed start does not own the next draft", () => {
 			expect(
 				await runtime.startupForSession(auth(), client, "synthetic-sid"),
 			).toBeNull();
-			expect(pause).toHaveBeenCalledOnce();
-			const orphan = pause.mock.instances[0];
+			expect(pause).not.toHaveBeenCalled();
 			legacyRace.enabled = false;
 			const reopened = await runtime.startupForSession(
 				auth(),
@@ -120,7 +143,7 @@ describe("an unconfirmed start does not own the next draft", () => {
 				"synthetic-sid",
 			);
 			expect(reopened).not.toBeNull();
-			expect(reopened).not.toBe(orphan);
+			expect(pause).not.toHaveBeenCalled();
 		} finally {
 			legacyRace.enabled = false;
 			pause.mockRestore();
@@ -137,13 +160,13 @@ describe("an unconfirmed start does not own the next draft", () => {
 		const queue = first.snapshot().queue.map((item) => item.command_id);
 		vi.resetModules();
 		const restarted = await import("./startup-runtime");
-		const offline = await restarted.openStartup(auth(), client);
+		const offline = await selected(restarted, auth(), client);
 		expect(offline.snapshot().draft.text).toBe("ordinary next draft");
 		expect(offline.snapshot().queue.map((item) => item.command_id)).toEqual(
 			queue,
 		);
 		recoveryAuthority = "owner-a";
-		expect(await restarted.openStartup(auth(), client)).toBe(offline);
+		expect(await selected(restarted, auth(), client)).toBe(offline);
 		expect(offline.snapshot().draft.text).toBe("ordinary next draft");
 		expect(offline.snapshot().queue.map((item) => item.command_id)).toEqual(
 			queue,
@@ -167,7 +190,7 @@ describe("an unconfirmed start does not own the next draft", () => {
 		recoveryAuthority = null;
 		vi.resetModules();
 		const restarted = await import("./startup-runtime");
-		const offline = await restarted.openStartup(auth(), client);
+		const offline = await selected(restarted, auth(), client);
 		expect(offline.snapshot().draft).toEqual({ text: "", images: [] });
 		await offline.configure({ cwd: "/home/fixture/other" });
 		expect(
@@ -176,7 +199,7 @@ describe("an unconfirmed start does not own the next draft", () => {
 			),
 		).toBe(true);
 		recoveryAuthority = "owner-a";
-		const online = await restarted.openStartup(auth(), client);
+		const online = await selected(restarted, auth(), client);
 		expect(online).toBe(offline);
 		expect(online.snapshot().draft.text).toBe("sealed owner-a draft");
 		expect(online.snapshot().draft.images).toHaveLength(1);
@@ -198,11 +221,11 @@ describe("an unconfirmed start does not own the next draft", () => {
 			recoveryAuthority = null;
 			vi.resetModules();
 			const restarted = await import("./startup-runtime");
-			const offline = await restarted.openStartup(auth(), client);
+			const offline = await selected(restarted, auth(), client);
 			offline.edit(edited, []);
 			await offline.quiesce();
 			recoveryAuthority = "owner-a";
-			await restarted.openStartup(auth(), client);
+			await selected(restarted, auth(), client);
 			expect(offline.snapshot().draft.text).toBe(edited);
 			if (edited === "")
 				expect(recoveryRecords.has("startup:active")).toBe(false);
@@ -336,11 +359,13 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 		 *  `client.startSession(selection)`: the team would be posted unlicensed. */
 		const sent: unknown[] = [];
 		const relay = {
-			startSession: async (request: unknown) => {
+			startSession: async (request: unknown, beforeFetch?: () => void) => {
+				beforeFetch?.();
 				sent.push(request);
 				return { ok: true as const, pid: 1, session_id: "gated-session" };
 			},
 		} as unknown as RelayEndpoints;
+		noteDurableStart(relay, {});
 		const startup = await openStartup(auth(), relay);
 		startup.resume();
 		await startup.configure({ cwd: "/home/fixture", team: "lopdev" });
@@ -354,5 +379,6 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 		await startup.retry();
 		await startup.quiesce();
 		expect(sent).toStrictEqual([{ cwd: "/home/fixture", team: "lopdev" }]);
+		expect(attachStartup).toBeTypeOf("function");
 	});
 });

@@ -30,10 +30,10 @@ import {
 	RelayEndpoints,
 	type RelayError,
 	RelayHttpClient,
+	type RelayHttpOptions,
 	type RelayResponseFactsWithHeaders,
 	TRANSPORT_SENTENCE,
 } from "../relay";
-import { resolveFetch } from "../relay/platform-fetch";
 import {
 	type CustomRoute,
 	type RouteProfile,
@@ -72,45 +72,49 @@ export function createRelayClient(
 	const { route, tunnelSession, onResponse } = options;
 	const auth = async (signal?: AbortSignal) =>
 		requestAuthFor(route, { grant: (await tunnelSession?.(signal))?.grant });
-	const baseFetch = resolveFetch(options.fetchImpl);
-	const fetchImpl: typeof globalThis.fetch = async (input, init) => {
-		const signal = init?.signal ?? undefined;
-		options.assertCurrent?.();
-		const response = await baseFetch(input, init);
-		if (
-			route.mode !== "radient" ||
-			response.status !== 401 ||
-			!response.headers.has("x-radient-login") ||
-			!options.refreshTunnelSession
-		)
-			return response;
-		// A ReadableStream cannot be replayed. JSON, FormData and the other
-		// buffered bodies used by endpoints are reusable; never retry lost writes.
-		if (
-			typeof ReadableStream !== "undefined" &&
-			init?.body instanceof ReadableStream
-		)
-			return response;
-		options.assertCurrent?.();
-		const rejectedCookie = new Headers(init?.headers).get("cookie");
-		let currentAuth = await auth(signal);
-		if (currentAuth.cookie === rejectedCookie)
-			await options.refreshTunnelSession(signal);
-		options.assertCurrent?.();
-		currentAuth = await auth(signal);
-		options.assertCurrent?.();
-		const headers = new Headers(init?.headers);
-		if (currentAuth.cookie) headers.set("cookie", currentAuth.cookie);
-		await response.body?.cancel();
-		return baseFetch(input, { ...init, headers });
-	};
+	const wrapFetch: NonNullable<RelayHttpOptions["wrapFetch"]> =
+		(send) => async (input, init) => {
+			const signal = init?.signal ?? undefined;
+			options.assertCurrent?.();
+			const response = await send(input, init);
+			if (
+				route.mode !== "radient" ||
+				response.status !== 401 ||
+				!response.headers.has("x-radient-login") ||
+				!options.refreshTunnelSession
+			)
+				return response;
+			// A ReadableStream cannot be replayed. JSON, FormData and the other
+			// buffered bodies used by endpoints are reusable; never retry lost writes.
+			if (
+				typeof ReadableStream !== "undefined" &&
+				init?.body instanceof ReadableStream
+			)
+				return response;
+			options.assertCurrent?.();
+			const rejectedCookie = new Headers(init?.headers).get("cookie");
+			let currentAuth = await auth(signal);
+			if (currentAuth.cookie === rejectedCookie)
+				await options.refreshTunnelSession(signal);
+			options.assertCurrent?.();
+			currentAuth = await auth(signal);
+			options.assertCurrent?.();
+			const headers = new Headers(init?.headers);
+			if (currentAuth.cookie) headers.set("cookie", currentAuth.cookie);
+			await response.body?.cancel();
+			// Both authorities must still hold after renewal and disposal: the
+			// route here, and the caller's visit inside the guarded send.
+			options.assertCurrent?.();
+			return send(input, { ...init, headers });
+		};
 	const http = new RelayHttpClient({
 		baseUrl: routeBaseUrl(route),
 		/* The grant, and nothing else. The refresh handle is not passed at all: a
 		 * client that cannot see it here cannot send it, and the edge's transparent
 		 * refresh (which needs it) never switches on. */
 		auth,
-		fetchImpl,
+		fetchImpl: options.fetchImpl,
+		wrapFetch,
 		timeoutMs: options.timeoutMs,
 		diagnostic: `relay ${route.mode}`,
 		/* No `Set-Cookie` handling on either route. On the tunnel route the app owns
