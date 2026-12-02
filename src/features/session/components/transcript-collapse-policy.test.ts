@@ -38,6 +38,7 @@ type CalmSeen = {
 const folds = vi.hoisted(() => ({
 	seen: [] as FoldSeen[],
 	calm: [] as CalmSeen[],
+	toolRows: [] as string[],
 	pressedButtons: [] as Array<{
 		onPress?: () => void;
 		accessibilityRole?: string;
@@ -148,7 +149,10 @@ vi.mock("@/features/session/components/markdown", () => ({
 	Markdown: () => null,
 }));
 vi.mock("@/features/session/components/tool-row", () => ({
-	ToolRow: () => null,
+	ToolRow: (props: { entry: { tool_name: string } }) => {
+		folds.toolRows.push(props.entry.tool_name);
+		return null;
+	},
 }));
 vi.mock("@/features/session/components/ask-response-row", () => ({
 	AskResponseRow: () => null,
@@ -229,6 +233,7 @@ const render = async (
 ) => {
 	folds.seen.length = 0;
 	folds.calm.length = 0;
+	folds.toolRows.length = 0;
 	folds.pressedButtons.length = 0;
 	folds.views.length = 0;
 	folds.texts.length = 0;
@@ -338,12 +343,128 @@ describe("which event kinds fold", () => {
 		},
 	);
 
-	it("keeps a folded wake notice's cause on the bar (m5 / Q6)", async () => {
-		const seen = await render(
+	it("renders standalone wake notices via CalmReceiptDisclosure and keeps CollapsedRow with woken meta inside a group (m5 / Q6)", async () => {
+		// Standalone (`GroupInsetContext = 0`): calm disclosure using localized "Wake".
+		const standaloneSeen = await render(
 			entry({ kind: "notice", text: LONG, details: { notice_kind: "wake" } }),
 		);
-		expect(seen[0]?.meta).toBe("woken");
-		expect(seen[0]?.accessibilityLabel).toContain("woken");
+		expect(standaloneSeen).toHaveLength(0);
+		expect(folds.calm).toEqual([{ label: "Wake" }]);
+		expect(textOf(dom?.container as TextNode)).toContain(LONG);
+
+		// Short standalone wake and `wake_prompt` custom_type also render calmly.
+		await render(
+			entry({
+				kind: "notice",
+				custom_type: "wake_prompt",
+				text: "Check CI",
+			}),
+		);
+		expect(folds.seen).toHaveLength(0);
+		expect(folds.calm).toEqual([{ label: "Wake" }]);
+		expect(textOf(dom?.container as TextNode)).toContain("Check CI");
+
+		// Error and warning wake notices NEVER collapse calmly.
+		await render(
+			entry({
+				kind: "notice",
+				text: LONG,
+				details: { notice_kind: "wake", severity: "error" },
+			}),
+		);
+		expect(folds.calm).toHaveLength(0);
+		expect(folds.seen).toHaveLength(0);
+
+		await render(
+			entry({
+				kind: "notice",
+				text: LONG,
+				details: { notice_kind: "wake", severity: "warning" },
+			}),
+		);
+		expect(folds.calm).toHaveLength(0);
+		expect(folds.seen).toHaveLength(1);
+
+		// Inside a group (`GroupInsetContext > 0`): technical CollapsedRow with woken meta.
+		const groupedSeen = await render(
+			entry({ kind: "notice", text: LONG, details: { notice_kind: "wake" } }),
+			{ groupInsetPt: GROUP_STEP_PT },
+		);
+		expect(folds.calm).toHaveLength(0);
+		expect(groupedSeen[0]?.meta).toBe("woken");
+		expect(groupedSeen[0]?.accessibilityLabel).toContain("woken");
+	});
+
+	it("renders standalone non-error ask tool calls via CalmReceiptDisclosure and keeps ToolRow inside groups or on error", async () => {
+		// Standalone (`GroupInsetContext = 0`) non-error ask tool extracts question via projection.ts.
+		await render(
+			entry({
+				kind: "tool",
+				tool_name: "ask",
+				tool_state: "done",
+				summary: "ask",
+				details: {
+					args: {
+						questions: [
+							{ id: "q1", question: "Which branch should I target?" },
+						],
+					},
+					output: "Queued ask a-745e",
+				},
+			}),
+		);
+		expect(folds.seen).toHaveLength(0);
+		expect(folds.toolRows).toHaveLength(0);
+		expect(folds.calm).toEqual([
+			{ label: "Ask · Which branch should I target?" },
+		]);
+		expect(textOf(dom?.container as TextNode)).toContain("Queued ask a-745e");
+
+		// Standalone ask with no summary/args falls back cleanly to localized "Ask".
+		await render(
+			entry({
+				kind: "tool",
+				tool_name: "ask",
+				tool_state: "running",
+				summary: "ask",
+				details: {},
+			}),
+		);
+		expect(folds.toolRows).toHaveLength(0);
+		expect(folds.calm).toEqual([{ label: "Ask" }]);
+
+		// Standalone failed or error-bearing ask tool keeps technical ToolRow.
+		await render(
+			entry({
+				kind: "tool",
+				tool_name: "ask",
+				tool_state: "failed",
+				error: "ask queue closed",
+				details: {},
+			}),
+		);
+		expect(folds.calm).toHaveLength(0);
+		expect(folds.toolRows).toEqual(["ask"]);
+
+		// Inside a group (`GroupInsetContext > 0`): non-error ask keeps technical ToolRow.
+		await render(
+			entry({
+				kind: "tool",
+				tool_name: "ask",
+				tool_state: "done",
+				summary: "ask",
+				details: {
+					args: {
+						questions: [
+							{ id: "q1", question: "Which branch should I target?" },
+						],
+					},
+				},
+			}),
+			{ groupInsetPt: GROUP_STEP_PT },
+		);
+		expect(folds.calm).toHaveLength(0);
+		expect(folds.toolRows).toEqual(["ask"]);
 	});
 
 	it("renders a standalone hub receipt calmly and preserves open route + Job line when expanded", async () => {

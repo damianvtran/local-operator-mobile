@@ -56,6 +56,7 @@ vi.mock("react-native", async (importOriginal) => {
 
 vi.mock("lucide-react-native", () => ({
 	ChevronRight: () => null,
+	Clock: () => null,
 }));
 vi.mock("@/ui/appearance", async () => {
 	const { THEMES } = await import("@/ui/tokens.gen");

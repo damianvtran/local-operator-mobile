@@ -327,6 +327,41 @@ export function jobResultLabel(entry: TranscriptEntry): string | null {
 	return fromJobId || null;
 }
 
+/** Non-error, non-warning wake notice (`notice_kind === "wake"` or
+ *  `wake_prompt`) eligible for calm standalone disclosure outside an expanded
+ *  group (errors and warnings stay visible outside the fold, matching
+ *  `fold-model.ts` and `turn-condensing.ts`). */
+export function isCalmWakeNotice(entry: TranscriptEntry): boolean {
+	if (entry.kind !== "notice") return false;
+	if (
+		entry.details.severity === "error" ||
+		entry.details.severity === "warning" ||
+		entry.error.trim().length > 0
+	) {
+		return false;
+	}
+	const customType = entry.custom_type || entry.details.custom_kind || "";
+	return entry.details.notice_kind === "wake" || customType === "wake_prompt";
+}
+
+/** Standalone non-error `ask` tool call eligible for calm disclosure outside an
+ *  expanded group (`GroupInsetContext === 0`). Failed, interrupted, error, or
+ *  reader-run (`user_run`) rows keep the technical `<ToolRow>` so errors and
+ *  interruptions stay clearly flagged. */
+export function isCalmAskTool(entry: TranscriptEntry): boolean {
+	if (entry.kind !== "tool") return false;
+	if (entry.tool_name.trim().toLowerCase() !== "ask") return false;
+	if (entry.details.user_run === true) return false;
+	if (
+		entry.tool_state === "failed" ||
+		entry.tool_state === "interrupted" ||
+		entry.error.trim().length > 0
+	) {
+		return false;
+	}
+	return true;
+}
+
 /** Optional secondary facts on a typed Bridge receipt (channel/DM + attachment count)
  *  from receiver-projected display metadata, sanitized against control/bidi code points. */
 export function bridgeReceiptMeta(entry: TranscriptEntry): string {

@@ -5,7 +5,7 @@ import {
 	useRef,
 	useSyncExternalStore,
 } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { AskResponseRow } from "@/features/session/components/ask-response-row";
 import {
 	type BridgeBodyLoader,
@@ -46,7 +46,9 @@ import {
 	classifyEntry,
 	hubLabel,
 	isBridgeReceipt,
+	isCalmAskTool,
 	isCalmJobResultNotice,
+	isCalmWakeNotice,
 	isHubReceipt,
 	isLiveBridgeEcho,
 	isOperatorReceipt,
@@ -54,6 +56,8 @@ import {
 	peerLabel,
 	peerSenderMeta,
 	peerSenderName,
+	toolDetailBlocks,
+	toolRowSummary,
 	transcriptRowTestID,
 } from "@/features/session/projection";
 import { StreamArrivalContext } from "@/features/session/stream-arrival";
@@ -66,6 +70,7 @@ import {
 	bridgeCardBodyId,
 	ROLE,
 	SURFACE,
+	toolRowToggleId,
 	transcriptImageId,
 	userMessageMoreId,
 } from "@/ui/a11y";
@@ -337,6 +342,76 @@ const TranscriptRowBody = ({
 	}
 
 	if (kind === "tool") {
+		/* Standalone non-error `ask` tool calls render via the calm glyph-free
+		 *  disclosure matching `<TurnBar>`, expanding directly to tool details;
+		 *  inside an expanded group (`insideGroup`) or when failed/error-bearing,
+		 *  they keep the technical `<ToolRow>` rail unchanged. */
+		if (!insideGroup && imageGen === null && isCalmAskTool(entry)) {
+			const askSummary = toolRowSummary(entry);
+			const calmLabel = askSummary
+				? `${t("relay.transcript.label.ask")} · ${askSummary}`
+				: t("relay.transcript.label.ask");
+			const blocks = toolDetailBlocks(entry);
+			const showIntent =
+				entry.intent.trim().length > 0 && entry.intent.trim() !== askSummary;
+			return (
+				<View testID={testID}>
+					<CalmReceiptDisclosure
+						testID={toolRowToggleId(entry.id)}
+						label={calmLabel}
+						{...fold}
+					>
+						{showIntent ? (
+							<Text className="text-body-sm text-ink-muted">
+								{entry.intent}
+							</Text>
+						) : null}
+						{blocks.showArgs && blocks.args.length > 0 ? (
+							<View className="max-h-48 overflow-hidden rounded-sm bg-sunken p-2">
+								<ScrollView>
+									<Text className="whitespace-pre-wrap font-mono text-mono-sm text-ink-muted">
+										{blocks.args.join("\n")}
+									</Text>
+								</ScrollView>
+							</View>
+						) : null}
+						{blocks.diff.length > 0 ? (
+							<View className="max-h-64 overflow-hidden rounded-sm bg-sunken p-2">
+								<ScrollView>
+									<Text className="whitespace-pre-wrap font-mono text-mono-sm text-ink-muted">
+										{blocks.diff.join("\n")}
+									</Text>
+								</ScrollView>
+							</View>
+						) : null}
+						{blocks.output.length > 0 ? (
+							<View className="max-h-48 overflow-hidden rounded-sm bg-sunken p-2">
+								<ScrollView>
+									<Text className="whitespace-pre-wrap font-mono text-mono-sm text-ink-muted">
+										{blocks.output.join("\n")}
+									</Text>
+								</ScrollView>
+							</View>
+						) : null}
+						{entry.images.length > 0 && loadImage ? (
+							<View className="flex-row flex-wrap gap-2 pt-2">
+								{entry.images.map((image) => (
+									<TranscriptImage
+										key={image.index}
+										entryId={entry.id}
+										index={image.index}
+										mimeType={image.mime_type}
+										load={loadImage}
+										testID={transcriptImageId(entry.id, image.index)}
+									/>
+								))}
+							</View>
+						) : null}
+					</CalmReceiptDisclosure>
+					{anchors}
+				</View>
+			);
+		}
 		return (
 			<View className="px-4">
 				{imageGen !== null ? (
@@ -385,7 +460,10 @@ const TranscriptRowBody = ({
 
 	if (kind === "ask") {
 		return (
-			<View className="px-4" testID={testID}>
+			<View
+				className={cx("px-4", entry.kind === "ask_timeout" && "py-1")}
+				testID={testID}
+			>
 				{/* The card carries the kind's own id (`ask-response-card` /
 				 *  `ask-timeout-card`) UNDER the row's standard anchor, because the
 				 *  transcript row keeps one addressable name per row while the audit
@@ -397,6 +475,7 @@ const TranscriptRowBody = ({
 							? SURFACE.askTimeoutCard
 							: SURFACE.askResponseCard
 					}
+					{...fold}
 				/>
 				{anchors}
 			</View>
@@ -655,6 +734,38 @@ const TranscriptRowBody = ({
 							<Text className="text-body-sm text-ink">{entry.text}</Text>
 						) : null}
 					</View>
+					{anchors}
+				</View>
+			);
+		}
+		/* Standalone non-error, non-warning wake notices use the same calm
+		 *  disclosure as standalone peer/hub/job receipts; inside an expanded
+		 *  group (`insideGroup`) they fall through to the technical rail below. */
+		if (!insideGroup && isCalmWakeNotice(entry)) {
+			return (
+				<View testID={testID}>
+					<CalmReceiptDisclosure
+						label={t("relay.transcript.label.wake")}
+						{...fold}
+					>
+						{entry.text ? (
+							<Text className="text-body-read text-ink">{entry.text}</Text>
+						) : null}
+						{entry.images.length > 0 && loadImage ? (
+							<View className="flex-row flex-wrap gap-2 pt-2">
+								{entry.images.map((image) => (
+									<TranscriptImage
+										key={image.index}
+										entryId={entry.id}
+										index={image.index}
+										mimeType={image.mime_type}
+										testID={transcriptImageId(entry.id, image.index)}
+										load={loadImage}
+									/>
+								))}
+							</View>
+						) : null}
+					</CalmReceiptDisclosure>
 					{anchors}
 				</View>
 			);

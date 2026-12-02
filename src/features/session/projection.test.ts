@@ -7,6 +7,8 @@ import {
 	diffLineTone,
 	hasToolDetails,
 	hubLabel,
+	isCalmAskTool,
+	isCalmWakeNotice,
 	isHubReceipt,
 	isOperatorReceipt,
 	middleTruncate,
@@ -647,6 +649,76 @@ describe("the subagent roster", () => {
 		expect(nested.rows[0]?.depth).toBe(2);
 		expect(nested.rows[0]?.testID).toBe("subagent-chip-child");
 		expect(nested.rows[0]?.metadata).toBe("reviewer · high");
+	});
+});
+
+describe("calm standalone wake and ask predicates", () => {
+	it("admits non-error, non-warning wake notices and rejects error/warning/unrelated notices", () => {
+		expect(
+			isCalmWakeNotice(
+				entry({ kind: "notice", details: { notice_kind: "wake" } }),
+			),
+		).toBe(true);
+		expect(
+			isCalmWakeNotice(entry({ kind: "notice", custom_type: "wake_prompt" })),
+		).toBe(true);
+		expect(
+			isCalmWakeNotice(
+				entry({
+					kind: "notice",
+					details: { notice_kind: "wake", severity: "error" },
+				}),
+			),
+		).toBe(false);
+		expect(
+			isCalmWakeNotice(
+				entry({
+					kind: "notice",
+					details: { notice_kind: "wake", severity: "warning" },
+				}),
+			),
+		).toBe(false);
+		expect(isCalmWakeNotice(entry({ kind: "notice", details: {} }))).toBe(
+			false,
+		);
+	});
+
+	it("admits non-error standalone ask tool calls and rejects failed, interrupted, error, and non-ask tools", () => {
+		expect(
+			isCalmAskTool(
+				entry({ kind: "tool", tool_name: "ask", tool_state: "done" }),
+			),
+		).toBe(true);
+		expect(
+			isCalmAskTool(
+				entry({ kind: "tool", tool_name: "ask", tool_state: "running" }),
+			),
+		).toBe(true);
+		expect(
+			isCalmAskTool(
+				entry({ kind: "tool", tool_name: "ask", tool_state: "failed" }),
+			),
+		).toBe(false);
+		expect(
+			isCalmAskTool(
+				entry({ kind: "tool", tool_name: "ask", tool_state: "interrupted" }),
+			),
+		).toBe(false);
+		expect(
+			isCalmAskTool(
+				entry({
+					kind: "tool",
+					tool_name: "ask",
+					tool_state: "done",
+					error: "closed",
+				}),
+			),
+		).toBe(false);
+		expect(
+			isCalmAskTool(
+				entry({ kind: "tool", tool_name: "read", tool_state: "done" }),
+			),
+		).toBe(false);
 	});
 });
 
