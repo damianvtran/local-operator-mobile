@@ -604,13 +604,28 @@ jobs:
     #
     # ORDER IS UNCHANGED: `needs: publish` means the GitHub Release (with the IPA
     # attached) exists before Apple is called, and a failure here leaves that
-    # Release in place. The implicit success() condition is deliberate: this runs
-    # only when `publish` succeeded, which already implies the gate passed and this
-    # is not a dry run (publish skips on `dry_run`, and a skipped `needs` skips
-    # this job), so the dry-run guard is not repeated. `version`, `credentials` and
-    # `fastlane` are listed because their outputs/results are read below.
+    # Release in place.
+    #
+    # WHY `always()` IS REQUIRED HERE. Omitting `always()` makes GitHub Actions
+    # apply an implicit `success()`, which evaluates TRANSITIVELY across the
+    # entire ancestor dependency graph — not just the direct `needs` listed
+    # below. On tag v0.1.2 (run 46929004767) with `RELEASE_PLATFORMS=ios`, the
+    # legitimately skipped `android` job (an ancestor of `publish`) caused
+    # implicit `success()` to evaluate false and silently skip `testflight` even
+    # though `version`, `credentials`, `fastlane` and `publish` all succeeded.
+    # `always()` suppresses that transitive skip, and every condition `always()`
+    # would otherwise forgive — cancellation, any failure, each direct `needs`
+    # entry succeeding, `inputs.dry_run != true`, and `'ios'` in platforms — is
+    # then enforced explicitly.
     needs: [version, credentials, fastlane, publish]
-    if: contains(needs.credentials.outputs.platforms, 'ios')
+    if: >-
+      ${{ always() && !cancelled() && !failure() &&
+      needs.version.result == 'success' &&
+      needs.credentials.result == 'success' &&
+      needs.fastlane.result == 'success' &&
+      needs.publish.result == 'success' &&
+      inputs.dry_run != true &&
+      contains(needs.credentials.outputs.platforms, 'ios') }}
     runs-on: macos-26
     timeout-minutes: 30
     # Same environment as the jobs that already read the APPLE_ASC_* secrets.

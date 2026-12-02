@@ -801,21 +801,28 @@ and the transporter wrapper then does `FileUtils.cd(Helper.itms_path)`
 fastlane ships no Linux uploader by design
 ([fastlane#14256](https://github.com/fastlane/fastlane/issues/14256)), so no
 dependency or image change fixes it; the upload runs where the IPA was built.
-The Play upload stays on Linux, which `supply` supports.
+The Play upload stays on Linux, which `supply` supports. `testflight`'s `if:`
+guard also uses `always()` with explicit `!cancelled()`, `!failure()`, direct
+`needs.*.result == 'success'` checks, `inputs.dry_run != true`, and `'ios'` in
+`platforms`: omitting `always()` made GitHub Actions' implicit transitive
+`success()` skip `testflight` on tag v0.1.2 (run 46929004767) because ancestor
+`android` was legitimately skipped under `RELEASE_PLATFORMS=ios`, even after
+`publish` succeeded.
 
 **Recovering a published IPA that never reached TestFlight.** Only for a release
-whose Release exists and whose upload failed; a normal tag does not need it.
-`recover-v011-testflight.yml` (v0.1.1; `recover-v010-testflight.yml` is the
-v0.1.0 original) is `workflow_dispatch`-only and runs on `main`. It pins the tag,
-the tagged commit, the Release asset id, size and SHA-256 of the IPA, downloads
-that asset and refuses anything that differs, then (with `upload: true`) has the
-lane (`recovery_version:0.1.1 recovery_build:1700`) check that App Store Connect
+whose Release exists and whose upload failed or was skipped; a normal tag does
+not need it. `recover-v012-testflight.yml` (v0.1.2; alongside the earlier
+`recover-v011-testflight.yml` and `recover-v010-testflight.yml`) is
+`workflow_dispatch`-only and runs on `main`. It pins the tag, the tagged commit,
+the Release asset id, size and SHA-256 of the IPA, downloads that asset and
+refuses anything that differs, then (with `upload: true`) has the lane
+(`recovery_version:0.1.2 recovery_build:1750`) check that App Store Connect
 holds no build or upload for that version/build before it calls Pilot. The
 default, `upload: false`, verifies the pinned bytes and makes no Apple request:
 
 ```sh
-gh workflow run recover-v011-testflight.yml --ref main              # verify only
-gh workflow run recover-v011-testflight.yml --ref main -f upload=true  # uploads
+gh workflow run recover-v012-testflight.yml --ref main              # verify only
+gh workflow run recover-v012-testflight.yml --ref main -f upload=true  # uploads
 ```
 
 The `upload=true` run reads the `release` environment's Apple secrets and sends a
