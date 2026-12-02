@@ -473,6 +473,7 @@ async function relay(
 	const refreshFailures: { status: number; retryAfter?: number }[] = [];
 	const openCatalogue = new Set<ServerResponse>();
 	let listSeed = options.listSeed ?? "valid";
+	let validListSeed: unknown = body("sessions-empty");
 	const openSession = new Set<ServerResponse>();
 	let sessionStreams = 0;
 	let failedStream = false;
@@ -735,7 +736,7 @@ async function relay(
 			response.write(
 				listSeed === "keepalive"
 					? ": keepalive\n\n"
-					: `event: sessions\ndata: ${JSON.stringify(listSeed === "malformed" ? { sessions: {}, degraded: [] } : body("sessions-empty"))}\n\n`,
+					: `event: sessions\ndata: ${JSON.stringify(listSeed === "malformed" ? { sessions: {}, degraded: [] } : validListSeed)}\n\n`,
 			);
 			openCatalogue.add(response);
 			response.on("close", () => openCatalogue.delete(response));
@@ -874,8 +875,12 @@ async function relay(
 	return {
 		origin: `http://127.0.0.1:${address.port}`,
 		events,
-		setListSeed(value: typeof listSeed) {
+		setListSeed(
+			value: typeof listSeed,
+			frame: unknown = body("sessions-empty"),
+		) {
 			listSeed = value;
+			validListSeed = frame;
 		},
 		pushList(value: unknown = body("sessions-empty")) {
 			for (const response of openCatalogue)
@@ -1359,6 +1364,79 @@ describe("usable list progress recovery", () => {
 		expect(count(mock)).toBe(2);
 	});
 
+	it.each(["inactive", "background"])(
+		"refreshes stale rows on the first active after eight hours %s",
+		async (away) => {
+			const mock = await open("valid");
+			await until(() => listStore.getState().liveFrameAt !== null);
+			const before = listStore.getState().lastFrameAt;
+			mock.pushList({ sessions: {}, degraded: [] });
+			await until(() => listStore.getState().stale);
+			expect(listStore.getState()).toMatchObject({
+				sessions: [],
+				lastFrameAt: before,
+				stale: true,
+			});
+			await act(async () => {
+				appState.emit("inactive");
+				if (away === "background") appState.emit("background");
+			});
+			// Advance wall time, not JS timers, as when the OS freezes the app.
+			const resumedAt = Date.now() + 8 * 60 * 60 * 1_000;
+			const clock = vi.spyOn(Date, "now").mockReturnValue(resumedAt);
+			try {
+				const seed = body("sessions-with-unread");
+				mock.setListSeed("valid", seed);
+				await act(async () => {
+					if (away === "background") appState.emit("inactive");
+					appState.emit("active");
+					appState.emit("active");
+				});
+				await expect
+					.poll(async () => {
+						await flush();
+						const { sessions, lastFrameAt, stale } = listStore.getState();
+						return {
+							rows: sessions.map((session) => session.session_id),
+							lastFrameAt,
+							stale,
+						};
+					})
+					.toEqual({
+						rows: [seed.sessions[0].session_id],
+						lastFrameAt: resumedAt,
+						stale: false,
+					});
+				expect(count(mock)).toBe(2);
+			} finally {
+				clock.mockRestore();
+			}
+		},
+	);
+
+	it("does not wake a quiet list for a brief inactive system sheet", async () => {
+		const mock = await open("valid");
+		await until(() => listStore.getState().liveFrameAt !== null);
+		const before = listStore.getState().lastFrameAt;
+		// An old seed alone is not an outage: an unchanged list only gets keepalives.
+		const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 30_000);
+		try {
+			await act(async () => {
+				appState.emit("inactive");
+				appState.emit("active");
+			});
+			await flush();
+			expect(count(mock)).toBe(1);
+			expect(insideResumeWindow(latest.resumeClock)).toBe(false);
+			expect(listStore.getState()).toMatchObject({
+				lastFrameAt: before,
+				stale: false,
+			});
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 	it("does not duplicate an in-flight seed on a quick foreground", async () => {
 		const mock = await open("keepalive");
 		await act(async () => {
@@ -1418,13 +1496,22 @@ describe("usable list progress recovery", () => {
 			mock.failListStreams(status);
 			await advance(2_000);
 			await until(() => latest.lastError !== null);
+			const refusal = latest.lastError;
 			expect(count(mock)).toBe(2);
 			await act(async () => {
 				appState.emit("background");
 				appState.emit("active");
+				appState.emit("inactive");
 			});
-			await advance(60_000);
-			expect(count(mock)).toBe(2);
+			const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 30_000);
+			try {
+				await act(async () => appState.emit("active"));
+				await advance(60_000);
+				expect(count(mock)).toBe(2);
+				expect(latest.lastError).toBe(refusal);
+			} finally {
+				clock.mockRestore();
+			}
 		},
 	);
 
