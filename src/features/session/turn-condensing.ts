@@ -128,6 +128,7 @@ import {
 	hubLabel,
 	hubSenderName,
 	isBridgeReceipt,
+	isCalmAskTool,
 	isCalmJobResultNotice,
 	isHubReceipt,
 	isLiveBridgeEcho,
@@ -863,10 +864,16 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 
 				const foldableTools = trimmedEntries.filter(isFoldableToolEntry);
 				const firstTool = foldableTools[0];
+				const isStandaloneCalmAsk =
+					trimmedEntries.length === 1 &&
+					firstTool !== undefined &&
+					isCalmAskTool(firstTool);
 
-				if (firstTool === undefined) {
+				if (firstTool === undefined || isStandaloneCalmAsk) {
 					// Zero foldable tools (standalone reasoning, single receipt, or
-					// standalone compaction): emit flat directly.
+					// standalone compaction) OR a lone standalone non-error `ask` tool
+					// call: emit flat at depth 0 so `TranscriptRow` renders the calm
+					// disclosure directly instead of wrapping it in a TurnBar (MAJOR-1).
 					for (const row of trimmedEntries) {
 						bodyItems.push({ kind: "entry", id: row.id, entry: row });
 					}

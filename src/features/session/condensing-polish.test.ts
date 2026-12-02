@@ -30,6 +30,7 @@ import {
 	foldBarAccessibleName,
 	foldSettledUnits,
 } from "@/features/session/fold-model";
+import { groupContainment } from "@/features/session/group-containment";
 import {
 	bridgeReceiptLabel,
 	bridgeReceiptMeta,
@@ -836,5 +837,112 @@ describe("the turn bar's painted words (past-tense collapsed header)", () => {
 		expect(
 			barAccessibleName({ steps: 4, durationS: 4, failed: 1 }, "Fix it"),
 		).toBe("Fix it: Worked for 4s");
+	});
+});
+
+describe("standalone calm ask tool condensing (MAJOR-1)", () => {
+	it("emits a lone calm ask tool flat at depth 0 while folding multi-tool stretches and failed asks into TurnBar", () => {
+		const askRow = row({
+			id: "ask-1",
+			kind: "tool",
+			tool_name: "ask",
+			tool_call_id: "call-ask-1",
+			tool_state: "done",
+			summary: "ask",
+			details: {
+				args: {
+					questions: "[{'id': 'q1', 'question': 'Deploy to prod?'}]",
+					timeout: "45m",
+				},
+				output: "Queued ask a-745e",
+			},
+		});
+		const entries = [user("u1"), askRow, answer("a1")];
+		const plan = condensePlan({
+			entries,
+			expanded: NONE,
+			latch: NO_LATCH,
+			live: false,
+		});
+		// Lone calm ask emits flat outside any TurnBar so TranscriptRow draws CalmReceiptDisclosure.
+		expect(plan.bars).toHaveLength(0);
+		expect(plan.items.map((item) => item.id)).toEqual(["u1", "ask-1", "a1"]);
+		const depthMap = groupContainment(plan.items, plan.turns, [], plan.bars);
+		expect(depthMap.get("ask-1") ?? 0).toBe(0);
+
+		// Live stream with a leading blank assistant row before a lone calm ask plans identically.
+		const livePlan = condensePlan({
+			entries: [
+				user("u1"),
+				row({ id: "blank-1", kind: "assistant", text: "" }),
+				askRow,
+				answer("a1"),
+			],
+			expanded: NONE,
+			latch: NO_LATCH,
+			live: true,
+		});
+		expect(livePlan.bars).toHaveLength(0);
+		const liveDepth = groupContainment(
+			livePlan.items,
+			livePlan.turns,
+			[],
+			livePlan.bars,
+		);
+		expect(liveDepth.get("ask-1") ?? 0).toBe(0);
+
+		// Multi-tool stretch [read, ask] still folds into a TurnBar (depth 1 when expanded).
+		const readRow = row({
+			id: "read-1",
+			kind: "tool",
+			tool_name: "read",
+			tool_call_id: "call-read-1",
+			tool_state: "done",
+			summary: "src/app.ts",
+		});
+		const multiEntries = [user("u2"), readRow, askRow, answer("a2")];
+		const multiClosed = condensePlan({
+			entries: multiEntries,
+			expanded: NONE,
+			latch: NO_LATCH,
+			live: false,
+		});
+		expect(multiClosed.bars).toHaveLength(1);
+		expect(multiClosed.items.map((item) => item.kind)).toEqual([
+			"entry",
+			"bar",
+			"entry",
+		]);
+		const firstBar = multiClosed.bars[0];
+		expect(firstBar).toBeDefined();
+		const expandedSet = new Set(firstBar ? [firstBar.key] : []);
+		const multiExpanded = condensePlan({
+			entries: multiEntries,
+			expanded: expandedSet,
+			latch: NO_LATCH,
+			live: false,
+		});
+		const expandedDepth = groupContainment(
+			multiExpanded.items,
+			multiExpanded.turns,
+			[],
+			multiExpanded.bars,
+		);
+		expect(expandedDepth.get("ask-1")).toBe(1);
+
+		// Failed standalone ask tool still folds into a TurnBar.
+		const failedAsk = {
+			...askRow,
+			id: "ask-fail",
+			tool_state: "failed" as const,
+			error: "queue closed",
+		};
+		const failedPlan = condensePlan({
+			entries: [user("u3"), failedAsk, answer("a3")],
+			expanded: NONE,
+			latch: NO_LATCH,
+			live: false,
+		});
+		expect(failedPlan.bars).toHaveLength(1);
 	});
 });

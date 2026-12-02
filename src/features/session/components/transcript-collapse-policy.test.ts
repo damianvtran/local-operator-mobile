@@ -364,6 +364,19 @@ describe("which event kinds fold", () => {
 		expect(folds.calm).toEqual([{ label: "Wake" }]);
 		expect(textOf(dom?.container as TextNode)).toContain("Check CI");
 
+		// Empty standalone wake notice renders a non-interactive dimmed text line (no chevron / button; MAJOR-3 / D4).
+		await render(
+			entry({
+				kind: "notice",
+				text: "   ",
+				details: { notice_kind: "wake" },
+			}),
+		);
+		expect(folds.calm).toHaveLength(0);
+		expect(folds.seen).toHaveLength(0);
+		expect(folds.pressedButtons).toHaveLength(0);
+		expect(textOf(dom?.container as TextNode)).toContain("Wake");
+
 		// Error and warning wake notices NEVER collapse calmly.
 		await render(
 			entry({
@@ -420,7 +433,7 @@ describe("which event kinds fold", () => {
 		]);
 		expect(textOf(dom?.container as TextNode)).toContain("Queued ask a-745e");
 
-		// Standalone ask with no summary/args falls back cleanly to localized "Ask".
+		// Standalone ask with no expandable details renders a non-interactive dimmed line (no chevron / button; MAJOR-3 / D4).
 		await render(
 			entry({
 				kind: "tool",
@@ -428,6 +441,21 @@ describe("which event kinds fold", () => {
 				tool_state: "running",
 				summary: "ask",
 				details: {},
+			}),
+		);
+		expect(folds.toolRows).toHaveLength(0);
+		expect(folds.calm).toHaveLength(0);
+		expect(folds.pressedButtons).toHaveLength(0);
+		expect(textOf(dom?.container as TextNode)).toContain("Ask");
+
+		// Standalone ask with only timeout arg shows "Ask" (never "Ask · 45m"; MAJOR-2) and expands to args.
+		await render(
+			entry({
+				kind: "tool",
+				tool_name: "ask",
+				tool_state: "done",
+				summary: "45m",
+				details: { args: { timeout: "45m" } },
 			}),
 		);
 		expect(folds.toolRows).toHaveLength(0);

@@ -563,6 +563,79 @@ const PYTHON_REPR_SUMMARY =
 	/^\s*[a-zA-Z_]\w*\s*=\s*(?:['"`[\]{]|True\b|False\b|None\b|-?\d)/;
 const QUOTED_INTENT_REPR =
 	/^(?:.*,\s*)?i\s*=\s*(?:'([^']*)'|"([^"]*)")(?:\s*,.*)?$/;
+const PYTHON_QUESTION_KEY_RE = /['"]question['"]\s*:\s*(?=['"])/;
+const PYTHON_STRING_LIST_RE = /^\[\s*(?=['"])/;
+const BARE_DURATION_SUMMARY = /^\d+\s*[smhd]$/i;
+const COLLECTION_START_RE = /[[{]/;
+
+/** Read a single- or double-quoted Python/JSON string literal starting at `startIndex`. */
+function extractQuotedLiteral(source: string, startIndex: number): string {
+	const quote = source[startIndex];
+	if (quote !== "'" && quote !== '"') return "";
+	let out = "";
+	for (let i = startIndex + 1; i < source.length; i += 1) {
+		const ch = source[i];
+		if (ch === "\\" && i + 1 < source.length) {
+			const next = source[i + 1];
+			if (next === "n") out += "\n";
+			else if (next === "r") out += "\r";
+			else if (next === "t") out += "\t";
+			else out += next;
+			i += 1;
+			continue;
+		}
+		if (ch === quote) break;
+		out += ch;
+	}
+	return firstCleanLine(out);
+}
+
+/** Extract the first non-empty question from `ask` tool `questions` payloads:
+ *  object arrays, plain string arrays, JSON-stringified arrays, or Core's
+ *  Python-literal stringified arrays (`mobile/projection.py` stringifies arg values). */
+function extractAskQuestionFromList(questions: unknown): string {
+	if (Array.isArray(questions)) {
+		for (const item of questions) {
+			if (typeof item === "string") {
+				const q = firstCleanLine(item);
+				if (q) return q;
+			} else if (item && typeof item === "object") {
+				const q = firstCleanLine((item as Record<string, unknown>).question);
+				if (q) return q;
+			}
+		}
+		return "";
+	}
+	if (typeof questions !== "string") return "";
+	const trimmed = questions.trim();
+	if (!trimmed) return "";
+	if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+		try {
+			const parsed: unknown = JSON.parse(trimmed);
+			if (Array.isArray(parsed)) return extractAskQuestionFromList(parsed);
+			if (parsed && typeof parsed === "object") {
+				return firstCleanLine((parsed as Record<string, unknown>).question);
+			}
+		} catch {
+			// Core's `projection.py` stringifies Python lists/dicts with single quotes;
+			// fall through to the quote-aware extractor below.
+		}
+		const keyMatch = PYTHON_QUESTION_KEY_RE.exec(trimmed);
+		if (keyMatch) {
+			const q = extractQuotedLiteral(
+				trimmed,
+				keyMatch.index + keyMatch[0].length,
+			);
+			if (q) return q;
+		}
+		const listMatch = PYTHON_STRING_LIST_RE.exec(trimmed);
+		if (listMatch) {
+			const q = extractQuotedLiteral(trimmed, listMatch[0].length);
+			if (q) return q;
+		}
+	}
+	return "";
+}
 
 function firstCleanLine(value: unknown, skipComments = false): string {
 	if (typeof value !== "string") return "";
@@ -652,16 +725,15 @@ export function summaryFromToolArgs(
 		if (intent) return intent;
 	}
 	if (name === "ask") {
-		if (Array.isArray(args.questions) && args.questions.length > 0) {
-			const first = args.questions[0];
-			if (first && typeof first === "object") {
-				const q = firstCleanLine((first as Record<string, unknown>).question);
-				if (q) return q;
-			}
-		}
+		const fromList = extractAskQuestionFromList(args.questions);
+		if (fromList) return fromList;
 		const q = firstCleanLine(args.question);
 		if (q) return q;
-		if (intent) return intent;
+		const askIntent = firstCleanLine(args.intent ?? args.i);
+		if (askIntent) return askIntent;
+		// Never fall through to the generic scalar fallback, which would leak
+		// unrelated fields like `timeout: "45m"` into the ask disclosure headline.
+		return "";
 	}
 	if (
 		name === "web_search" ||
@@ -720,13 +792,29 @@ export function toolRowSummary(
 
 	const bare = isBareToolName(raw, entry.tool_name);
 	const isRepr = PYTHON_REPR_SUMMARY.test(raw);
+	const isAskTool = displayToolName(entry.tool_name).toLowerCase() === "ask";
+	const isBareDuration = isAskTool && BARE_DURATION_SUMMARY.test(raw);
+	const isRawAskCollection =
+		isAskTool && (raw.startsWith("[") || raw.startsWith("{"));
 
-	if (!bare && !isRepr) return raw;
+	if (!bare && !isRepr && !isBareDuration && !isRawAskCollection) return raw;
 
 	const derived = summaryFromToolArgs(entry.tool_name, argsObj);
 	if (derived) return derived;
 
+	if (isRawAskCollection) {
+		const fromRaw = extractAskQuestionFromList(raw);
+		if (fromRaw) return fromRaw;
+	}
+
 	if (isRepr) {
+		if (isAskTool) {
+			const braceIdx = raw.search(COLLECTION_START_RE);
+			if (braceIdx >= 0) {
+				const fromRepr = extractAskQuestionFromList(raw.slice(braceIdx));
+				if (fromRepr) return fromRepr;
+			}
+		}
 		const intentMatch = QUOTED_INTENT_REPR.exec(raw);
 		const extracted = (intentMatch?.[1] ?? intentMatch?.[2] ?? "").trim();
 		if (extracted) return extracted;
@@ -737,7 +825,9 @@ export function toolRowSummary(
 		return intentFallback;
 	}
 
-	return bare ? "" : raw;
+	return bare || isBareDuration || isRawAskCollection || (isAskTool && isRepr)
+		? ""
+		: raw;
 }
 
 /**

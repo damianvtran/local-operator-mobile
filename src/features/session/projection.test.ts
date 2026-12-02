@@ -17,10 +17,12 @@ import {
 	SESSION_CREDENTIAL_NOTICE_TYPE,
 	streamingRowId,
 	subagentRowView,
+	summaryFromToolArgs,
 	toLines,
 	toolDetailBlocks,
 	toolElapsed,
 	toolGlyph,
+	toolRowSummary,
 	turnRunning,
 	visibleTranscriptEntries,
 	workingLine,
@@ -719,6 +721,144 @@ describe("calm standalone wake and ask predicates", () => {
 				entry({ kind: "tool", tool_name: "read", tool_state: "done" }),
 			),
 		).toBe(false);
+	});
+
+	it("extracts ask questions from all wire shapes without falling through to timeout durations (MAJOR-2)", () => {
+		// Structured object array.
+		expect(
+			summaryFromToolArgs("ask", {
+				questions: [{ id: "q1", question: "Deploy to prod?" }],
+				timeout: "45m",
+			}),
+		).toBe("Deploy to prod?");
+
+		// Plain string array.
+		expect(
+			summaryFromToolArgs("ask", {
+				questions: ["Should I squash commits?"],
+				timeout: "45m",
+			}),
+		).toBe("Should I squash commits?");
+
+		// JSON-stringified object and string arrays.
+		expect(
+			summaryFromToolArgs("ask", {
+				questions: JSON.stringify([{ id: "q1", question: "Pick a branch?" }]),
+				timeout: "45m",
+			}),
+		).toBe("Pick a branch?");
+		expect(
+			summaryFromToolArgs("ask", {
+				questions: JSON.stringify(["Run migrations?"]),
+				timeout: "45m",
+			}),
+		).toBe("Run migrations?");
+
+		// Core projection.py Python-literal stringified arrays (single quotes, apostrophes, escapes).
+		expect(
+			summaryFromToolArgs("ask", {
+				questions: "[{'id': 'q1', 'question': 'Deploy to prod?'}]",
+				timeout: "45m",
+			}),
+		).toBe("Deploy to prod?");
+		expect(
+			summaryFromToolArgs("ask", {
+				questions: "[{'id': 'q1', 'question': \"Don't deploy yet?\"}]",
+				timeout: "45m",
+			}),
+		).toBe("Don't deploy yet?");
+		expect(
+			summaryFromToolArgs("ask", {
+				questions: "[{'id': 'q1', 'question': 'Ship \\'v2\\' now?'}]",
+				timeout: "45m",
+			}),
+		).toBe("Ship 'v2' now?");
+		expect(
+			summaryFromToolArgs("ask", {
+				questions: "['Continue without tests?']",
+				timeout: "45m",
+			}),
+		).toBe("Continue without tests?");
+
+		// Scalar question and intent fallbacks.
+		expect(summaryFromToolArgs("ask", { question: "Approve release?" })).toBe(
+			"Approve release?",
+		);
+		expect(
+			summaryFromToolArgs("ask", { intent: "Confirm rollout window" }),
+		).toBe("Confirm rollout window");
+
+		// Never falls through to generic scalar fallback (e.g., timeout "45m").
+		expect(summaryFromToolArgs("ask", { timeout: "45m", urgent: true })).toBe(
+			"",
+		);
+
+		// toolRowSummary overrides bare duration summaries ("45m") and raw Python reprs.
+		expect(
+			toolRowSummary(
+				entry({
+					kind: "tool",
+					tool_name: "ask",
+					summary: "45m",
+					details: {
+						args: {
+							questions: "[{'id': 'q1', 'question': 'Deploy to prod?'}]",
+							timeout: "45m",
+						},
+					},
+				}),
+			),
+		).toBe("Deploy to prod?");
+		expect(
+			toolRowSummary(
+				entry({
+					kind: "tool",
+					tool_name: "ask",
+					summary: "45m",
+					details: { args: { timeout: "45m" } },
+				}),
+			),
+		).toBe("");
+		expect(
+			toolRowSummary(
+				entry({
+					kind: "tool",
+					tool_name: "ask",
+					summary: "[{'id': 'q1', 'question': 'From raw summary?'}]",
+					details: {},
+				}),
+			),
+		).toBe("From raw summary?");
+		expect(
+			toolRowSummary(
+				entry({
+					kind: "tool",
+					tool_name: "ask",
+					summary: "questions=[{'id': 'q1', 'question': 'From repr summary?'}]",
+					details: {},
+				}),
+			),
+		).toBe("From repr summary?");
+		expect(
+			toolRowSummary(
+				entry({
+					kind: "tool",
+					tool_name: "ask",
+					summary: "timeout=45m",
+					details: { args: { timeout: "45m" } },
+				}),
+			),
+		).toBe("");
+		expect(
+			toolRowSummary(
+				entry({
+					kind: "tool",
+					tool_name: "ask",
+					summary: "questions=[]",
+					details: { args: { questions: "[]", timeout: "45m" } },
+				}),
+			),
+		).toBe("");
 	});
 });
 
