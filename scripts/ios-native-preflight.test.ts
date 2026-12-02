@@ -11,6 +11,16 @@ const MANUAL_DISPATCH = /^ {2}workflow_dispatch:$/m;
 const SECRET_OR_UPLOAD = /secrets\.|environment:|fastlane|gh release/;
 const UPLOAD_GUARD = /^ {8}if: >-\n((?: {10}.+\n)+)/m;
 const SHARED_ACTION = "uses: ./.github/actions/ios-signed-ipa";
+const EXPR_OPEN = /^\$\{\{\s*/;
+const EXPR_CLOSE = /\s*\}\}$/;
+const STATUS_FUNCTION = /\b(always|failure|cancelled|success)\s*\(/;
+const ALWAYS_CLAUSE = /always\(\)\s*&&\s*/;
+const CANCEL_AND_FAILURE_CLAUSES = /!cancelled\(\)\s*&&\s*!failure\(\)\s*&&\s*/;
+const DISPATCH_ONLY_ON = /^on:\n {2}workflow_dispatch:\n/m;
+const AUTO_TRIGGERS = /^ {2}(push|pull_request|schedule|workflow_run):/m;
+const UPLOAD_DEFAULT_FALSE = /upload:\n(?: {8}.+\n)*? {8}default: false\n/;
+const PRIOR_RECOVERY_PINS =
+	/0\.1\.0|0\.1\.1|v010|v011|1517|1700|43efeb6b|baf13e4c|781978770|802912773|996afb6c|e4b578aa/;
 const read = (path: string): string =>
 	readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const workflow = (name: string): string =>
@@ -59,6 +69,70 @@ function authorized(
 				needs: {
 					changes: { outputs: { native: "true" } },
 					credentials: { outputs: { all_present: "true" } },
+				},
+			},
+			{ timeout: 100 },
+		) === true
+	);
+}
+
+interface TestflightGuardState {
+	ancestorSkipped?: boolean;
+	cancelled?: boolean;
+	failure?: boolean;
+	versionResult?: string;
+	credentialsResult?: string;
+	fastlaneResult?: string;
+	publishResult?: string;
+	dryRun?: boolean;
+	platforms?: string;
+}
+
+/** Evaluates release.yml's testflight job guard under GitHub Actions' status-
+ * function rules: omitting `always()` applies an implicit transitive `success()`
+ * that evaluates false whenever any ancestor job (such as a disabled platform)
+ * was skipped.
+ */
+function testflightGuardRuns(
+	expression: string,
+	state: TestflightGuardState = {},
+): boolean {
+	const unwrapped = expression
+		.trim()
+		.replace(EXPR_OPEN, "")
+		.replace(EXPR_CLOSE, "");
+	const hasStatusCheck = STATUS_FUNCTION.test(unwrapped);
+	const ancestorSkipped = state.ancestorSkipped ?? false;
+	const cancelled = state.cancelled ?? false;
+	const failure = state.failure ?? false;
+	const implicitSuccess =
+		!cancelled &&
+		!failure &&
+		!ancestorSkipped &&
+		(state.versionResult ?? "success") === "success" &&
+		(state.credentialsResult ?? "success") === "success" &&
+		(state.fastlaneResult ?? "success") === "success" &&
+		(state.publishResult ?? "success") === "success";
+	if (!hasStatusCheck && !implicitSuccess) return false;
+	return (
+		runInNewContext(
+			unwrapped,
+			{
+				always: () => true,
+				cancelled: () => cancelled,
+				failure: () => failure,
+				success: () => implicitSuccess,
+				contains: (haystack: string, needle: string) =>
+					haystack.includes(needle),
+				inputs: { dry_run: state.dryRun },
+				needs: {
+					version: { result: state.versionResult ?? "success" },
+					credentials: {
+						result: state.credentialsResult ?? "success",
+						outputs: { platforms: state.platforms ?? "ios" },
+					},
+					fastlane: { result: state.fastlaneResult ?? "success" },
+					publish: { result: state.publishResult ?? "success" },
 				},
 			},
 			{ timeout: 100 },
@@ -223,7 +297,7 @@ describe("hosted iOS native preflight boundaries", () => {
 		).toBe(true);
 	});
 	it("release dry-run excludes native builds and publishing (not prose)", () => {
-		for (const name of ["gate", "android", "ios", "publish"]) {
+		for (const name of ["gate", "android", "ios", "publish", "testflight"]) {
 			expect(guard(job(workflow("release"), name))).toContain(
 				"inputs.dry_run != true",
 			);
@@ -236,9 +310,18 @@ describe("hosted iOS native preflight boundaries", () => {
 	it("uploads to TestFlight from a macOS job that runs after the Release", () => {
 		const release = workflow("release");
 		const testflight = job(release, "testflight");
+		const expression = guard(testflight);
 		expect(testflight).toContain("runs-on: macos-26");
 		expect(testflight).toMatch(/needs: \[[^\]]*\bpublish\b[^\]]*\]/);
-		expect(guard(testflight)).toContain("'ios'");
+		expect(expression).toContain("always()");
+		expect(expression).toContain("!cancelled()");
+		expect(expression).toContain("!failure()");
+		expect(expression).toContain("needs.version.result == 'success'");
+		expect(expression).toContain("needs.credentials.result == 'success'");
+		expect(expression).toContain("needs.fastlane.result == 'success'");
+		expect(expression).toContain("needs.publish.result == 'success'");
+		expect(expression).toContain("inputs.dry_run != true");
+		expect(expression).toContain("'ios'");
 		expect(testflight).toContain("name: ios-ipa");
 		expect(testflight).toContain("bundle exec fastlane ios testflight");
 		expect(testflight).toContain(
@@ -248,6 +331,60 @@ describe("hosted iOS native preflight boundaries", () => {
 		expect(testflight).toMatch(
 			/if: always\(\)\n\s+run: rm -f "\$RUNNER_TEMP\/asc-api-key\.p8"/,
 		);
+	});
+	// Tag v0.1.2 (run 46929004767) with RELEASE_PLATFORMS=ios skipped `android`,
+	// which caused GitHub Actions' implicit transitive `success()` to skip
+	// `testflight` even after `publish` succeeded. Pin the guard's truth table so
+	// a skipped platform never skips TestFlight while failures, cancellations,
+	// dry runs and non-iOS releases still refuse to upload.
+	it("runs TestFlight when android is skipped under RELEASE_PLATFORMS=ios, and refuses unsafe states", () => {
+		const expression = guard(job(workflow("release"), "testflight"));
+		// Tag push with RELEASE_PLATFORMS=ios: android is skipped, publish succeeded.
+		expect(
+			testflightGuardRuns(expression, {
+				ancestorSkipped: true,
+				platforms: "ios",
+			}),
+		).toBe(true);
+		// Both platforms enabled on a dispatch with dry_run=false.
+		expect(
+			testflightGuardRuns(expression, {
+				ancestorSkipped: false,
+				dryRun: false,
+				platforms: "ios,android",
+			}),
+		).toBe(true);
+		// Android-only release does not upload to TestFlight.
+		expect(
+			testflightGuardRuns(expression, {
+				ancestorSkipped: true,
+				platforms: "android",
+			}),
+		).toBe(false);
+		// Dry run, cancellation, or any upstream failure blocks upload.
+		expect(testflightGuardRuns(expression, { dryRun: true })).toBe(false);
+		expect(testflightGuardRuns(expression, { cancelled: true })).toBe(false);
+		expect(testflightGuardRuns(expression, { failure: true })).toBe(false);
+		// Every direct dependency must succeed (never skipped or failed).
+		for (const key of [
+			"versionResult",
+			"credentialsResult",
+			"fastlaneResult",
+			"publishResult",
+		] as const) {
+			expect(testflightGuardRuns(expression, { [key]: "skipped" })).toBe(false);
+			expect(testflightGuardRuns(expression, { [key]: "failure" })).toBe(false);
+		}
+		// Negative control: dropping the status-check functions restores GitHub's
+		// implicit transitive success() and skips when android is skipped (v0.1.2).
+		const withoutAlways = expression.replace(ALWAYS_CLAUSE, "");
+		expect(withoutAlways).not.toBe(expression);
+		expect(
+			testflightGuardRuns(
+				withoutAlways.replace(CANCEL_AND_FAILURE_CLAUSES, ""),
+				{ ancestorSkipped: true, platforms: "ios" },
+			),
+		).toBe(false);
 	});
 	it("keeps the Linux publish job free of the TestFlight upload and Apple key", () => {
 		const publish = job(workflow("release"), "publish");
@@ -279,6 +416,28 @@ describe("hosted iOS native preflight boundaries", () => {
 		expect(source).toContain("recovery_version:0.1.1 recovery_build:1700");
 		// Nothing left over from the v0.1.0 pins it was copied from.
 		expect(source).not.toMatch(/0\.1\.0|1517|43efeb6b/);
+	});
+	it("keeps the v0.1.2 recovery dispatch-only, verify-only by default and pinned", () => {
+		const source = workflow("recover-v012-testflight");
+		expect(source).toMatch(DISPATCH_ONLY_ON);
+		expect(source).not.toMatch(AUTO_TRIGGERS);
+		expect(source).toMatch(UPLOAD_DEFAULT_FALSE);
+		expect(source).toContain("group: recover-v012-testflight");
+		expect(source).toContain("cancel-in-progress: false");
+		expect(source).toContain("runs-on: macos-26");
+		expect(source).toContain("environment: release");
+		expect(source).toContain("persist-credentials: false");
+		expect(source).toContain("tag=v0.1.2");
+		expect(source).toContain("commit=027e791828f9b116dda8fcf4908526acf7c42e59");
+		expect(source).toContain("asset=823285774");
+		expect(source).toContain("name=local-operator-0.1.2.ipa");
+		expect(source).toContain("size=27554210");
+		expect(source).toContain(
+			"digest=44bc56cff043c7632560731726e284a7ccb4c2d099c85873f083a3fc5e8006a4",
+		);
+		expect(source).toContain("recovery_version:0.1.2 recovery_build:1750");
+		// Nothing left over from the v0.1.0 or v0.1.1 pins.
+		expect(source).not.toMatch(PRIOR_RECOVERY_PINS);
 	});
 	it("declares OS-only encryption after dependency audit", () => {
 		expect(read("app.config.ts")).toContain(
