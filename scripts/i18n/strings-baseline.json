@@ -161,12 +161,6 @@
 			"payoff": "Key the literal under src/i18n/catalogues/en and render it through t(); `check-strings --update` then drops the entry."
 		},
 		{
-			"file": "src/features/session/components/ask-response-row.tsx",
-			"text": "what the agent was told",
-			"owner": "damianvtran",
-			"payoff": "Key the literal under src/i18n/catalogues/en and render it through t(); `check-strings --update` then drops the entry."
-		},
-		{
 			"file": "src/features/session/components/checkpoint-rail.tsx",
 			"text": "Checkpoints couldn't be read",
 			"owner": "damianvtran",

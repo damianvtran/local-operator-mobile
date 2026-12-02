@@ -24,37 +24,30 @@ import { cx } from "@/ui/variants";
 
 import { AnsweredValues } from "./answered-values";
 import { AskIdFoot } from "./ask-id";
+import { AskTimeoutCard, extractTimeoutQuestions } from "./ask-timeout-card";
 
 /**
  * The ask response card — a settled ask's record in the transcript
  * (`ask_response` for answered / late / declined, `ask_timeout` for the
  * deadline), design §4/§5.
  *
- * VISUAL FAMILY: the tool row (glyph, one line, a disclosure), NOT the pending
- * card's accent frame — a settled ask is a record, not a decision, and dressing
- * it in the decision surface's ink would make the reader hunt for a control
- * that is not there.
+ * TWO TREATMENTS BY KIND:
  *
- * ONE LINE AT REST = the §1.1 state line + the ask's head question. The state
- * still comes from the wire's own `details.status` (rendered verbatim through
- * the SAME copy table the sheet uses — never an inferred state), and for a
- * rendered response card `delivered` reads true by construction: this card IS
- * the receipt that the response rows reached the transcript, so "Answered —
- * delivering" is the state a MISSING row would announce, not this one.
- *
- * THE DISCLOSURE IS THE RECORD. `ask_response` expands to the question/answer
- * pairs — a secret answer shows the KEY the runtime stored, never a value,
- * because the wire never carries one. `ask_timeout` expands to the notice the
- * MODEL was given, labelled as such: "proceed without it" is an instruction to
- * the agent, not to the reader, and unlabelled it would read as advice to
- * themselves. The reader can still reach the answer form for a timed-out ask —
- * the minimized bar above the composer names the first answerable timeout and
- * opens the sheet's form (design §5.0's two-state model keeps the answer
- * surface in one place; this card says the trace, the bar says the state).
+ *  - `ask_response`: quiet trace-rail disclosure (glyph, one line, Q&A behind
+ *    tap), NOT the pending card's accent frame — a settled answer is a record,
+ *    not an open decision.
+ *  - `ask_timeout`: delegates to `AskTimeoutCard`, which renders the bordered
+ *    surface card (`card/rest` tokens) with warning timed-out badge, summary,
+ *    questions, disclosure, and `<AskIdFoot>`.
  */
 export type AskResponseRowProps = {
 	entry: TranscriptEntry;
 	testID: string;
+	/** Controlled open state (owned by `TranscriptList` so windowing and Find
+	 *  preserve disclosures). Omit with `onToggle` for self-managed state. */
+	open?: boolean;
+	/** Called with the next open state on tap when controlled. */
+	onToggle?: (open: boolean) => void;
 };
 
 const GLYPH: Record<string, string> = {
@@ -64,12 +57,35 @@ const GLYPH: Record<string, string> = {
 	timed_out: "!",
 };
 
-export const AskResponseRow = ({ entry, testID }: AskResponseRowProps) => {
-	const [open, setOpen] = useState(false);
-	const timeout = entry.kind === "ask_timeout";
-	const status = String(
-		entry.details.status || (timeout ? "timed_out" : "answered"),
-	);
+export const AskResponseRow = ({
+	entry,
+	testID,
+	open: controlledOpen,
+	onToggle,
+}: AskResponseRowProps) => {
+	const [ownOpen, setOwnOpen] = useState(false);
+
+	if (entry.kind === "ask_timeout") {
+		return (
+			<AskTimeoutCard
+				entry={entry}
+				testID={testID}
+				open={controlledOpen}
+				onToggle={onToggle}
+			/>
+		);
+	}
+
+	const open = controlledOpen ?? ownOpen;
+	const toggle = (next: boolean) => {
+		if (controlledOpen !== undefined && onToggle !== undefined) {
+			onToggle(next);
+			return;
+		}
+		setOwnOpen(next);
+	};
+
+	const status = String(entry.details.status || "answered");
 	/* The state line's inputs, from the details the fold already carries. The
 	 *  countdown fields are irrelevant here: none of this card's statuses is
 	 *  `open`, and `askStateLine` only reads them on that arm. `delivered: true`
@@ -78,16 +94,15 @@ export const AskResponseRow = ({ entry, testID }: AskResponseRowProps) => {
 	const questions = Array.isArray(entry.details.questions)
 		? entry.details.questions
 		: [];
-	const headQuestion = String(questions[0]?.question ?? "").trim();
+	const headQuestion = extractTimeoutQuestions(questions)[0] ?? "";
 	const pairs = answeredPairs(questions, entry.details.answers);
-	const told = timeout ? String(entry.details.text || "") : "";
-	const hasDetails = pairs.length > 0 || told !== "";
+	const hasDetails = pairs.length > 0;
 	/* The ask's OWN id, when the wire carried it (`details.ask_id`): the receipt
 	 *  this card draws is the settled half of the same conversation, and the id at
 	 *  its foot is what lets a reader match the `a-745e` an agent quotes in prose.
 	 *  Absent on a receipt an older runtime wrote, and then nothing is drawn —
 	 *  never a placeholder. */
-	const askId = String(entry.details.ask_id ?? "");
+	const askId = String(entry.details.ask_id ?? "").trim();
 	const tone = status === "declined" ? "text-ink-muted" : askToneInk(line.tone);
 
 	return (
@@ -114,7 +129,7 @@ export const AskResponseRow = ({ entry, testID }: AskResponseRowProps) => {
 					}
 					accessibilityState={hasDetails ? { expanded: open } : undefined}
 					disabled={!hasDetails}
-					onPress={() => hasDetails && setOpen((value) => !value)}
+					onPress={() => hasDetails && toggle(!open)}
 					style={{ minHeight: TOUCH_FLOOR }}
 					className={cx(TRACE_PRESSABLE_BESIDE_GLYPH_CLASS, "justify-center")}
 				>
@@ -159,16 +174,6 @@ export const AskResponseRow = ({ entry, testID }: AskResponseRowProps) => {
 								</View>
 							))
 						: null}
-					{told !== "" ? (
-						<View className="gap-1">
-							<Text className="text-meta text-ink-dim">
-								what the agent was told
-							</Text>
-							<Text className="whitespace-pre-wrap text-body-sm text-ink-muted">
-								{told}
-							</Text>
-						</View>
-					) : null}
 				</View>
 			) : null}
 			{askId === "" ? null : <AskIdFoot askId={askId} />}
