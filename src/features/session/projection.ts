@@ -84,19 +84,19 @@ const KIND_MAP: Record<string, RowKind> = {
 export const classifyEntry = (entry: TranscriptEntry): RowKind =>
 	KIND_MAP[entry.kind] ?? "generic";
 
-/** Session state is model-facing harness metadata, not a conversation event.
- * The producer stamps `custom_type=session_state`; older projections carry the
- * same provenance in `details.custom_kind`. Never infer this from the body's
- * marker: a human or peer quoting [session-state] still owns those words.
- * Filter before condensing so hidden metadata contributes no rows or counts.
- * This is display-only: the received projection and durable history stay intact. */
+/** Find and the transcript must agree on what has a row to reveal. Only notice
+ * rows can be model-facing metadata here; `kind=compaction` is live progress. */
+export const isVisibleTranscriptEntry = (entry: TranscriptEntry): boolean =>
+	entry.kind !== "notice" || !hiddenNotice(entry);
+
+/** Filter before condensing so hidden metadata adds no rows or counts. The
+ * received projection and durable history stay intact. */
 export const visibleTranscriptEntries = (
 	entries: readonly TranscriptEntry[],
-): readonly TranscriptEntry[] => {
-	const visible = (entry: TranscriptEntry) =>
-		!(entry.kind === "notice" && hiddenNotice(entry));
-	return entries.every(visible) ? entries : entries.filter(visible);
-};
+): readonly TranscriptEntry[] =>
+	entries.every(isVisibleTranscriptEntry)
+		? entries
+		: entries.filter(isVisibleTranscriptEntry);
 
 /** The credential-binding notice Core's fold emits ("[session credential] This
  * session is now using <account> on <host>.") — Core
@@ -110,7 +110,7 @@ export const SESSION_CREDENTIAL_NOTICE_TYPE =
  *  stamp. Core's own `harness/rows.py` `_HARNESS_NOTICE_HEADS` treats this head
  *  as harness-authored, so it is not the reader's words. Matched on NOTICE rows
  *  only, after leading whitespace as Core does: a user or peer quoting the
- *  words still owns them (the session_state rule above).
+ *  words still owns them.
  *
  *  And only on UNTYPED notices (agent review round 1, R1-6). Core prints the
  *  same head on its typed `session_credential` notices — "[session credential]
@@ -124,11 +124,13 @@ const SESSION_CREDENTIAL_NOTICE_HEAD = "[session credential] ";
 
 const HIDDEN_NOTICE_TYPES: ReadonlySet<string> = new Set([
 	"session_state",
+	// Core's "Resume prior conversation" summary is for model replay, not the reader.
+	"compaction_summary",
 	SESSION_CREDENTIAL_NOTICE_TYPE,
 ]);
 
-/** A notice row that is harness metadata, not a conversation event. Display
- *  only, and filtered BEFORE condensing so it adds no rows or group counts. */
+/** Core stamps provenance in `custom_type` or `details.custom_kind`. Never
+ * infer session state or replay summaries from words the reader may quote. */
 const hiddenNotice = (entry: TranscriptEntry): boolean => {
 	const type = entry.custom_type || entry.details.custom_kind || "";
 	if (type !== "") return HIDDEN_NOTICE_TYPES.has(type);

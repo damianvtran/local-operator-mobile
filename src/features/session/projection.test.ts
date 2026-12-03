@@ -362,6 +362,39 @@ describe("visible transcript provenance", () => {
 		expect(visibleTranscriptEntries(visible)).toBe(visible);
 	});
 
+	it("hides replay summaries by notice provenance without changing the wire page", () => {
+		const text = "Resume prior conversation. Earlier turns are archived.";
+		const typed = Object.freeze(
+			entry({
+				id: "typed",
+				kind: "notice",
+				custom_type: "compaction_summary",
+				text,
+			}),
+		);
+		const details = Object.freeze({ custom_kind: "compaction_summary" });
+		const legacy = Object.freeze(
+			entry({ id: "details", kind: "notice", details, text }),
+		);
+		const quote = entry({ id: "quote", kind: "user", text });
+		const ordinary = entry({ id: "ordinary", kind: "notice", text });
+		const progress = entry({ id: "progress", kind: "compaction", text });
+		const visible = [quote, ordinary, progress];
+		const page = Object.freeze([typed, quote, legacy, ordinary, progress]);
+
+		expect(visibleTranscriptEntries(page)).toEqual(visible);
+		expect(visibleTranscriptEntries(visible)).toBe(visible);
+		expect(page.map((row) => row.id)).toEqual([
+			"typed",
+			"quote",
+			"details",
+			"ordinary",
+			"progress",
+		]);
+		expect(page[0]).toBe(typed);
+		expect(page[2]?.details).toBe(details);
+	});
+
 	/* Operator (TestFlight): "[session credential] This session is now using
 	 * damian@… on damians-MacBook-Pro." "shouldn't be shown on mobile … Even on
 	 * a remote session it still should be a hidden message". */

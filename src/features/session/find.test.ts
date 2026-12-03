@@ -7,6 +7,7 @@ import {
 	findActiveIndex,
 	findCountLabel,
 	findCursorMove,
+	findDocs,
 	findScopeLines,
 	findTitle,
 	findTruncatedLabel,
@@ -126,6 +127,34 @@ describe("searchConversation — the exact tier", () => {
 			"k2",
 			"c1",
 		]);
+	});
+
+	it("excludes hidden replay notices while keeping revealable matches in wire order", () => {
+		const text = "Resume prior conversation. Earlier turns are archived.";
+		const entries = [
+			row({
+				id: "replay",
+				kind: "notice",
+				custom_type: "compaction_summary",
+				text,
+			}),
+			user("quote", text),
+			row({
+				id: "replay-details",
+				kind: "notice",
+				details: { custom_kind: "compaction_summary" },
+				text,
+			}),
+			notice("ordinary", text),
+			row({ id: "progress", kind: "compaction", text }),
+		];
+
+		expect(
+			searchConversation(entries, "Resume prior conversation").hits.map(
+				(hit) => hit.id,
+			),
+		).toEqual(["quote", "ordinary", "progress"]);
+		expect(findDocs(entries).map(({ index }) => index)).toEqual([1, 3, 4]);
 	});
 
 	it("labels the folded families honestly and demotes them", () => {
