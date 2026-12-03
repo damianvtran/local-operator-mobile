@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import React, { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
+import type { AppStateStatus } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pinnedWorkingLine } from "@/features/session/projection";
 import { t } from "@/i18n";
@@ -19,8 +20,13 @@ import { type DomShim, installDomShim } from "@/testing/dom-shim";
  */
 
 const probe = vi.hoisted(() => ({
-	/** Renders of the line's BODY: `elapsedLabel` is called once per render
-	 *  (accessible name) plus once for the clock, so this counts behind `memo`. */
+	appState: "active" as AppStateStatus | null,
+	appStateListeners: new Set<(state: AppStateStatus) => void>(),
+	platform: "web" as "web" | "ios" | "android",
+	display: { focused: true, reduceMotion: false as boolean | null },
+	displayListeners: new Set<() => void>(),
+	/** `elapsedLabel` calls behind the row's memo boundary. With no start age,
+	 *  only the clock's invisible width reference calls it, once per row render. */
 	bodies: 0,
 	presses: new Map<string, () => void>(),
 	/** When set, tweens wait for `finishTweens()` instead of landing at once, so
@@ -45,11 +51,50 @@ const probe = vi.hoisted(() => ({
 		style?: { opacity?: number; position?: string };
 	}>,
 }));
+const nativePulse = vi.hoisted(() => {
+	const start = vi.fn();
+	const stop = vi.fn();
+	return {
+		start,
+		stop,
+		timing: vi.fn(() => ({})),
+		loop: vi.fn(() => ({ start, stop })),
+	};
+});
 const DIGIT_SECONDS = /\ds/;
 
 vi.mock("react-native", async () => {
 	const React = await import("react");
 	return {
+		Animated: {
+			Text: ({ children }: { children?: React.ReactNode }) =>
+				React.createElement("span", null, children),
+			Value: class {
+				interpolate() {
+					return 1;
+				}
+			},
+			timing: nativePulse.timing,
+			loop: nativePulse.loop,
+		},
+		Easing: { linear: (value: number) => value },
+		Platform: {
+			get OS() {
+				return probe.platform;
+			},
+		},
+		AppState: {
+			get currentState() {
+				return probe.appState;
+			},
+			addEventListener: (
+				_event: "change",
+				listener: (state: AppStateStatus) => void,
+			) => {
+				probe.appStateListeners.add(listener);
+				return { remove: () => probe.appStateListeners.delete(listener) };
+			},
+		},
 		// The status region's accessible name is printed as `<name>` so the
 		// assertions can read what a screen reader hears.
 		View: ({
@@ -139,8 +184,20 @@ vi.mock("react-native-reanimated", async () => {
 		useAnimatedStyle: (fn: () => unknown) => fn(),
 	};
 });
+const subscribeDisplay = (listener: () => void) => {
+	probe.displayListeners.add(listener);
+	return () => probe.displayListeners.delete(listener);
+};
+vi.mock("expo-router", () => ({
+	useIsFocused: () =>
+		React.useSyncExternalStore(subscribeDisplay, () => probe.display.focused),
+}));
 vi.mock("@/ui/components", () => ({
-	useReducedMotion: () => false,
+	useReducedMotion: (initial = false) =>
+		React.useSyncExternalStore(
+			subscribeDisplay,
+			() => probe.display.reduceMotion ?? initial,
+		),
 	useTextScale: () => ({ effectiveScale: 1 }),
 }));
 vi.mock("@/ui/direction", () => ({ TEXT_END_CLASS: "text-right" }));
@@ -185,6 +242,12 @@ beforeEach(() => {
 	vi.useFakeTimers();
 	shim = installDomShim();
 	root = createRoot(shim.container as Element);
+	probe.appState = "active";
+	probe.appStateListeners.clear();
+	probe.platform = "web";
+	for (const mock of Object.values(nativePulse)) mock.mockClear();
+	probe.display = { focused: true, reduceMotion: false };
+	probe.displayListeners.clear();
 	probe.bodies = 0;
 	probe.presses.clear();
 	probe.targets.clear();
@@ -299,6 +362,154 @@ describe("activity wire → projection store → pinned line", () => {
 				);
 				store.getState().endStream(id);
 			}
+		},
+	);
+});
+
+describe("the working spinner", () => {
+	const props = {
+		line: { activity: "Reading files", startedS: null },
+		stopping: false,
+		gapBelow: false,
+	};
+	const appState = (state: AppStateStatus) =>
+		act(() => {
+			probe.appState = state;
+			for (const listener of probe.appStateListeners) listener(state);
+		});
+	const display = (next: Partial<typeof probe.display>) =>
+		act(() => {
+			Object.assign(probe.display, next);
+			for (const listener of probe.displayListeners) listener();
+		});
+
+	it.each(["ios", "android"] as const)(
+		"runs one native pulse during a working turn on %s, with no JS animation timer",
+		(platform) => {
+			probe.platform = platform;
+			render(props);
+			expect(screen()).toContain("⣾Reading files");
+			expect(nativePulse.timing).toHaveBeenCalledExactlyOnceWith(
+				expect.anything(),
+				expect.objectContaining({
+					duration: 1200,
+					useNativeDriver: true,
+					isInteraction: false,
+				}),
+			);
+			// Only a single timing can loop natively. Animated.sequence restarts
+			// the child timings from JS even when each uses the native driver.
+			expect(nativePulse.loop).toHaveBeenCalledExactlyOnceWith(
+				nativePulse.timing.mock.results[0]?.value,
+			);
+			expect(nativePulse.start).toHaveBeenCalledOnce();
+			expect(vi.getTimerCount()).toBe(0);
+			const renders = probe.bodies;
+			act(() => vi.advanceTimersByTime(2000));
+			expect(probe.bodies - renders).toBe(0);
+		},
+	);
+
+	it("keeps all 25 web frames in two seconds without re-rendering the status", () => {
+		render(props);
+		expect(vi.getTimerCount()).toBe(1);
+		const renders = probe.bodies;
+		const glyphs = "⣾⣽⣻⢿⡿⣟⣯⣷";
+		act(() => vi.advanceTimersByTime(79));
+		expect(screen()).toContain(glyphs[0]);
+		for (let tick = 1; tick <= 25; tick += 1) {
+			act(() => vi.advanceTimersByTime(tick === 1 ? 1 : 80));
+			expect(screen()).toContain(glyphs[tick % glyphs.length]);
+		}
+		expect(probe.bodies - renders).toBe(0);
+	});
+
+	it.each<AppStateStatus | null>(["inactive", "background", null])(
+		"mounts without a timer when AppState is %s",
+		(state) => {
+			probe.appState = state;
+			render(props);
+			const timers = vi.getTimerCount();
+			const renders = probe.bodies;
+			// Advance in the old timer's steps so React cannot batch the wakeups into
+			// one render. No clock is seeded in this fixture: it measures only motion.
+			for (let tick = 0; tick < 25; tick += 1)
+				act(() => vi.advanceTimersByTime(80));
+			expect({ timers, statusRenders: probe.bodies - renders }).toEqual({
+				timers: 0,
+				statusRenders: 0,
+			});
+			expect(screen()).toContain("…Reading files");
+		},
+	);
+
+	it.each(["web", "ios", "android"] as const)(
+		"pauses on blur, inactive/background or reduced motion and resumes only when all gates are open on %s",
+		(platform) => {
+			probe.platform = platform;
+			const animations = () =>
+				platform === "web"
+					? vi.getTimerCount()
+					: nativePulse.start.mock.calls.length -
+						nativePulse.stop.mock.calls.length;
+			probe.display.focused = false;
+			probe.display.reduceMotion = null;
+			render(props);
+			expect(animations()).toBe(0);
+			display({ focused: true });
+			expect(animations()).toBe(0);
+			display({ reduceMotion: false });
+			expect(animations()).toBe(1);
+			appState("inactive");
+			expect(animations()).toBe(0);
+			appState("background");
+			expect(animations()).toBe(0);
+			display({ reduceMotion: true });
+			appState("active");
+			expect(animations()).toBe(0);
+			display({ reduceMotion: false });
+			expect(animations()).toBe(1);
+			display({ reduceMotion: true });
+			expect(animations()).toBe(0);
+			display({ reduceMotion: false });
+			appState("active");
+			expect(animations()).toBe(1);
+			display({ focused: false });
+			expect(animations()).toBe(0);
+			expect(screen()).toContain("…Reading files");
+		},
+	);
+
+	it.each(["web", "ios"] as const)(
+		"keeps the live label, clock and Stop while the spinner is at rest on %s",
+		(platform) => {
+			probe.platform = platform;
+			probe.display.reduceMotion = true;
+			const onStop = vi.fn(async () => true);
+			render({ ...props, line: { ...props.line, startedS: 0 }, onStop });
+			expect(vi.getTimerCount()).toBe(1); // Only the phase clock.
+			act(() => vi.advanceTimersByTime(3000));
+			expect(screen()).toContain("<Reading files, 3s>…Reading files3s");
+			act(() => probe.presses.get(CONTROL.sessionWorkingStop)?.());
+			expect(onStop).toHaveBeenCalledOnce();
+		},
+	);
+
+	it.each(["web", "ios"] as const)(
+		"stops the animation before the retained row finishes closing on %s",
+		(platform) => {
+			probe.platform = platform;
+			probe.deferTweens = true;
+			render(props);
+			expect(vi.getTimerCount()).toBe(platform === "web" ? 1 : 0);
+			if (platform === "ios") expect(nativePulse.start).toHaveBeenCalledOnce();
+			render({ ...props, line: null });
+			expect(screen()).toContain("Reading files");
+			expect(vi.getTimerCount()).toBe(0);
+			if (platform === "ios") expect(nativePulse.stop).toHaveBeenCalledOnce();
+			act(() => probe.tweens.at(-1)?.(true));
+			expect(screen()).not.toContain("Reading files");
+			expect(probe.appStateListeners.size).toBe(0);
 		},
 	);
 });
