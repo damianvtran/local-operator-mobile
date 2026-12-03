@@ -114,6 +114,7 @@ import {
 } from "@/features/session/resume-hold";
 import {
 	insideResumeWindow,
+	STREAM_WAKE_SILENCE_MS,
 	shouldWakeStream,
 } from "@/features/session/resume-plan";
 import { pushComputerHandles, warmCache } from "@/features/session/warm-store";
@@ -1532,11 +1533,9 @@ export const ConnectionProvider = ({
 	 * - `background`: start the clock's hold and save the list to the warm cache
 	 *   while the JS thread still runs — the moment that matters, since iOS may
 	 *   kill the process without another word.
-	 * - `active`: open the resume window, kick ONE tunnel-grant check so a due
-	 *   refresh overlaps the reopen instead of gating it (the manager is
-	 *   single-flight, so the streams' own grant reads join it), then wake both
-	 *   streams. Each reopens now only if silent ≥ 20 s or in backoff
-	 *   (`shouldWakeStream`): a quick app switch with a live stream costs nothing.
+	 * - `active` after `background` or a sustained `inactive`: open the resume
+	 *   window, overlap a single-flight grant check with waking both streams.
+	 *   The loops still decide whether they need to reopen (`shouldWakeStream`).
 	 *
 	 * No timers, no polling: everything here runs on an OS transition.
 	 *
@@ -1556,8 +1555,8 @@ export const ConnectionProvider = ({
 	 * `initialAppState` while iOS is still finishing the launch, so a FOREGROUND
 	 * cold launch can report `inactive` (or `unknown`) here and `active` a moment
 	 * later. Seeding on that would open an 8 s resume window over every cold
-	 * start and hold its real failures silent. Only `background` means the
-	 * process may be suspended — the same rule the listener below applies.
+	 * start and hold its real failures silent. Only an `inactive` observed
+	 * after `active` can qualify as a return.
 	 *
 	 * The warm-cache save `background` does is NOT replayed here: no frame
 	 * exists yet at mount, and the list loop already saves a route's FIRST
@@ -1566,20 +1565,31 @@ export const ConnectionProvider = ({
 	 * `background`, as on any launch.
 	 */
 	useEffect(() => {
-		if (AppState.currentState === "background")
-			resumeClockRef.current.background();
+		let previous = AppState.currentState;
+		let inactiveAt: number | null = null;
+		if (previous === "background") resumeClockRef.current.background();
 		const subscription = AppState.addEventListener("change", (state) => {
+			if (state === "inactive" && previous === "active")
+				inactiveAt = Date.now();
+			previous = state;
 			const clock = resumeClockRef.current;
-			// "inactive" is also a system sheet over a running app; only
-			// "background" means the process may be suspended.
 			if (state === "background") {
+				inactiveAt = null;
 				clock.background();
 				const frame = listLoopRef.current?.lastFrame() ?? null;
 				if (frame !== null && warmScope !== null)
 					void warmCache.saveList(warmScope, frame);
 				return;
 			}
-			if (state !== "active" || !clock.backgrounded()) return;
+			if (state !== "active") return;
+			const now = Date.now();
+			// An inactive-only gap can leave the list just as stale as a suspension.
+			// Reuse the wake silence budget so a quick system sheet is not a resume,
+			// even when a quiet stream's last list happens to be old.
+			const longInactive =
+				inactiveAt !== null && now - inactiveAt >= STREAM_WAKE_SILENCE_MS;
+			inactiveAt = null;
+			if (!clock.backgrounded() && !longInactive) return;
 			clock.resume();
 			const admission = liveAdmissionRef.current;
 			if (admission === null || !admission.isCurrent()) return;
@@ -1587,8 +1597,8 @@ export const ConnectionProvider = ({
 				/* The streams' own grant reads surface a real refusal through their
 				 * typed error path; this kick is only a head start. */
 			});
-			listLoopRef.current?.wake();
-			configRef.current?.wake();
+			listLoopRef.current?.wake(now);
+			configRef.current?.wake(now);
 		});
 		return () => subscription.remove();
 	}, []);
