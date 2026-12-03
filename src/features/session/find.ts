@@ -76,6 +76,7 @@
  */
 
 import type { TranscriptEntry } from "@/contracts";
+import { isVisibleTranscriptEntry } from "@/features/session/projection";
 import type {
 	BarView,
 	FoldView,
@@ -414,12 +415,12 @@ export interface FindDoc {
 	index: number;
 }
 
-/** One document per searchable message row, in frame order. */
+/** One document per revealable, searchable row, with its original frame index. */
 export const findDocs = (entries: readonly TranscriptEntry[]): FindDoc[] => {
 	const docs: FindDoc[] = [];
 	entries.forEach((entry, index) => {
 		const kind = DOC_KINDS[entry.kind];
-		if (kind === undefined) return;
+		if (kind === undefined || !isVisibleTranscriptEntry(entry)) return;
 		docs.push({
 			id: entry.id,
 			role: kind.role,
