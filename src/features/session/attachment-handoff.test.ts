@@ -23,8 +23,10 @@ const BRIDGE_CANCEL_BEFORE_REOPEN =
 	/attachHandoff\.cancel\(\);\s*setAttachOpen\(true\);/;
 const BRIDGE_DIRECT_LAUNCH =
 	/onPress=\{\(\) => \{\s*void addImages\(source\);\s*\}\}/;
+const HOME_DISPLAYED_STARTUP_ERROR =
+	/const startupError\s*=\s*startRecoveryAction\(startup\.snapshot\) === null\s*\? startup\.snapshot\.error\s*:\s*null;/;
 const HOME_DISMISS_SHOWN_LINE =
-	/onDismissError=\{\s*startup\.snapshot\.error == null && composerError !== null\s*\? \(\) => setComposerError\(null\)\s*: undefined\s*\}/;
+	/onDismissError=\{\s*startupError == null && composerError !== null\s*\? \(\) => setComposerError\(null\)\s*: undefined\s*\}/;
 const TRAIL_TAIL = /onDismiss 14ms, fallback 1000ms, late onDismiss 1180ms$/;
 const TRAIL_BOUNDED = /^(onDismiss 0ms, ){19}onDismiss 0ms$/;
 const source = readFileSync(
@@ -383,6 +385,11 @@ describe("native attachment sheet handoff", () => {
 		const home = read("../home/home.tsx");
 		expect(home).toMatch(OWNER_ATTACH_FINALLY);
 		expect(home).toContain("setComposerError(composerCopy().attachError);");
+		// Queue recovery can own a non-null raw startup error. Dismiss must
+		// follow the displayed line, not block dismissal of a visible pick error
+		// or offer a button that only clears a hidden one.
+		expect(home).toMatch(HOME_DISPLAYED_STARTUP_ERROR);
+		expect(home).toContain("error={startupError ?? composerError}");
 		expect(home).toMatch(HOME_DISMISS_SHOWN_LINE);
 	});
 });

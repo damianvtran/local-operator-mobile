@@ -193,9 +193,20 @@ describe("the draft gate", () => {
 });
 
 describe("the queue row says the state once", () => {
-	it("names an unconfirmed start instead of claiming something is waiting", () => {
-		expect(startupQueueState("unconfirmed", null)).toBe("Start not confirmed");
-		expect(startupQueueState("unconfirmed", null)).not.toContain("Waiting");
+	it("leaves held starts to the single recovery notice", () => {
+		expect(startupQueueState("unconfirmed", null)).toBeNull();
+		expect(startupQueueState("recover", null)).toBeNull();
+	});
+
+	it("says the phone is still trying, including while the first list read retries", () => {
+		expect(startupQueueState("starting", null, { retrying: true })).toBe(
+			"Still starting — trying again…",
+		);
+		// An ordinary first attempt still adds no words (the splash owns it).
+		expect(startupQueueState("starting", null, { retrying: false })).toBeNull();
+		expect(startupQueueState("draft", null, { retrying: true })).toBe(
+			"Still starting — trying again…",
+		);
 	});
 
 	it("maps the states that can still drain, or cannot start at all", () => {
@@ -222,6 +233,7 @@ describe("the queue row says the state once", () => {
 			"ready",
 			"refused",
 			"unconfirmed",
+			"recover",
 			"blocked",
 		] as const)
 			for (const sid of [null, "sid"])

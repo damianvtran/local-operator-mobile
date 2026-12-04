@@ -129,6 +129,9 @@ export interface RelayRequest {
 	 */
 	accept?: readonly number[];
 	signal?: AbortSignal;
+	/** A request-owned precondition that may expire during async auth. It must
+	 * throw its typed local refusal, before fetch can admit a side effect. */
+	beforeFetch?: () => void;
 	/**
 	 * Per-request deadline override, in ms. Omitted, the client's own
 	 * `timeoutMs` applies (20 s by default); `0` disables the deadline for this
@@ -347,6 +350,7 @@ export class RelayHttpClient {
 
 		let response: Response;
 		try {
+			request.beforeFetch?.();
 			response = await this.fetchImpl(this.url(request), {
 				method: request.method,
 				headers,

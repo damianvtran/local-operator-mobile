@@ -166,8 +166,12 @@ const NAMESPACES = [
 		 *  for the pill, the "Start this chat with" sheet and its refusals, and 1
 		 *  from its round-1 remediation (`refused_connecting`, F2): 66 + 26.
 		 *  98 with the folder sheet's full-path header label, its spoken form and
-		 *  its read-only line (issue #325): 95 + 3. */
-		expected: 98,
+		 *  its read-only line (issue #325): 95 + 3.
+		 *  106 with receipt-backed startup (PR #408): 105 in round 1; round 2
+		 *  adds four recovery/caption keys and retires three duplicate keys.
+		 *  107 after convergence adds `start.paused_settings` for the draft
+		 *  after Restore/Discard, when no chat start is active. */
+		expected: 107,
 	},
 	{
 		/* The Past sessions screen: its search field's label and its empty
