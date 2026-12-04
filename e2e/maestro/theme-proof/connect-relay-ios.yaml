@@ -1,6 +1,7 @@
 # PROOF-OWNED copy of ../projects-create-proof/connect-relay-ios.yaml for the
-# theme proof ONLY (byte-identical below this header). Copied rather than
-# referenced so neither proof can change the other's walk.
+# theme proof ONLY. Copied rather than referenced so neither proof can change
+# the other's walk. Byte-identical below this header except the two "Connected"
+# waits, which are 45000ms here (see the comment above them).
 #
 # Its own header: copy of ../account-routing-proof/connect-relay-ios.yaml for the
 # project-create proof ONLY. The only change is the opt-in step, which asserts
@@ -107,15 +108,20 @@ appId: ${APP_ID}
     id: "own-tunnel-test"
 # OwnTunnel disables Save until runTunnelTest admits the password and reads the
 # sessions endpoint. This verdict is its real success title, not a form label.
+# 45000ms, not 15000ms: theme run 47395101484 attempt 1 failed this scroll at
+# 15000ms on a cold simulator while its failure frame and hierarchy showed
+# "Connected" and the relay log showed the login succeed, so 15 s is a censored
+# lower bound on the wait, not a defect in the app. 3x that bound, the same
+# rule as the cold budget above. The verdict text is unchanged.
 - scrollUntilVisible:
     element:
       text: "Connected"
     direction: DOWN
-    timeout: 15000
+    timeout: 45000
 - extendedWaitUntil:
     visible:
       text: "Connected"
-    timeout: 15000
+    timeout: 45000
 - scrollUntilVisible:
     element:
       id: "custom-connect"
