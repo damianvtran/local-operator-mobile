@@ -104,10 +104,13 @@ describe("the View options sheet hands off before it leaves the drawer", () => {
 	it("runs the drawer close and the push only from the hand-off's launch", () => {
 		const more = SHEET.indexOf("sheet.moreSettings(");
 		const leave = SHEET.indexOf("onNavigate?.();", more);
-		const push = SHEET.indexOf('router.push("/settings?section=sidebar"', more);
+		const push = SHEET.indexOf("openTopLevel({", more);
 		expect(more).toBeGreaterThan(0);
 		expect(leave).toBeGreaterThan(more);
 		expect(push).toBeGreaterThan(leave);
+		expect(SHEET.slice(push, push + 120)).toContain(
+			'params: { section: "sidebar" }',
+		);
 		// The old wiring kept its own open state and closed it beside the push.
 		expect(SHEET).not.toContain("setOpen(");
 	});

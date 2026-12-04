@@ -35,6 +35,15 @@ const host = vi.hoisted(() => ({
 	navigate: vi.fn(),
 	push: vi.fn(),
 	replace: vi.fn(),
+	/* The `(app)` stack the reset reads (#429): every Bridge open is a RESET
+	 *  dispatched on the navigation container, never a router push/replace. */
+	dispatch: vi.fn(),
+	coldNavigate: vi.fn(),
+	stack: [] as Array<{
+		key: string;
+		name: string;
+		params?: Record<string, string>;
+	}>,
 	pathname: "/session/synthetic-chat",
 	drawer: null as ConversationsDrawerProps | null,
 	presses: new Map<string, () => void>(),
@@ -62,6 +71,26 @@ const setBridge = (next: Partial<BridgeSlice>) => {
 	for (const listener of host.bridge.listeners) listener();
 };
 vi.mock("expo-router", () => ({
+	router: { navigate: host.coldNavigate },
+	useNavigationContainerRef: () => ({
+		isReady: () => true,
+		getRootState: () => ({
+			routes: [
+				{
+					name: "(app)",
+					state: {
+						key: "synthetic-app-stack",
+						type: "stack",
+						stale: false,
+						routeNames: host.stack.map((route) => route.name),
+						index: host.stack.length - 1,
+						routes: host.stack,
+					},
+				},
+			],
+		}),
+		dispatch: host.dispatch,
+	}),
 	usePathname: () => host.pathname,
 	useRouter: () => ({
 		navigate: host.navigate,
@@ -239,10 +268,39 @@ const {
 	TeamBridgeDrawerPane,
 	useTeamBridgeDrawerAdapter,
 } = await import("./drawer-adapter");
-const { openDisposition, ProfileSheet, useOpenTarget } = await import(
-	"./profile-card"
-);
+const { ProfileSheet, useOpenTarget } = await import("./profile-card");
 const { directoryMemberSchema } = await import("@/team-bridge/contract");
+
+const HOME = { key: "synthetic-home-key", name: "index" };
+const SESSION = {
+	key: "synthetic-session-key",
+	name: "session/[id]",
+	params: { id: "synthetic-chat" },
+};
+const CHANNEL = "team-bridge/[tenantId]/[conversationId]";
+type ResetAction = {
+	type: string;
+	target: string;
+	payload: {
+		routes: Array<{ key?: string; name: string; params?: unknown }>;
+	};
+};
+/** The resets dispatched so far. */
+const resets = () =>
+	host.dispatch.mock.calls.map(([action]) => action as ResetAction);
+const routeNames = (action: ResetAction | undefined) =>
+	action?.payload.routes.map((route) => route.name);
+/** Exactly one open, and it was a reset: nothing pushed or replaced. */
+const expectOneReset = () => {
+	expect(host.dispatch).toHaveBeenCalledOnce();
+	expect(host.push).not.toHaveBeenCalled();
+	expect(host.replace).not.toHaveBeenCalled();
+	expect(host.coldNavigate).not.toHaveBeenCalled();
+	const [action] = resets();
+	expect(action?.type).toBe("RESET");
+	expect(action?.target).toBe("synthetic-app-stack");
+	return action;
+};
 
 let controller: ReturnType<typeof useWorkspaceDrawer>;
 function Chat() {
@@ -274,6 +332,7 @@ beforeEach(() => {
 	timingCompletions.length = 0;
 	host.platform = "web";
 	host.pathname = "/session/synthetic-chat";
+	host.stack = [HOME, SESSION];
 	host.log = [];
 	host.presses.clear();
 	host.labels.clear();
@@ -463,7 +522,9 @@ describe("the Bridge pane before admission", () => {
 		async (gate) => {
 			setBridge({ gate });
 			const onNavigate = vi.fn(() => host.log.push("dismiss"));
-			host.push.mockImplementation((path: string) => host.log.push(path));
+			host.dispatch.mockImplementation((action: ResetAction) =>
+				host.log.push(`reset ${routeNames(action)?.join(",")}`),
+			);
 			await act(async () =>
 				root.render(
 					<TeamBridgeDrawerPane onNavigate={onNavigate} onClose={vi.fn()} />,
@@ -474,28 +535,38 @@ describe("the Bridge pane before admission", () => {
 				t("mobile.team_bridge.navigation.open_hub"),
 			);
 			await press(CONTROL.teamBridgeDrawerOpen);
-			expect(host.log).toEqual(["dismiss", "/team-bridge"]);
+			expect(host.log).toEqual(["dismiss", "reset index,team-bridge"]);
+			expectOneReset();
 		},
 	);
 
 	/* Round 1 R1-2 / U1-1: from a thread showing its admission gate, a push put
-	 * the list ON TOP of the thread, so a later row pick (which replaces the
-	 * list) left the previous thread underneath to swipe back into (A7). */
-	it("from a thread's gate it REPLACES the thread with the list, never pushes", async () => {
+	 * the list ON TOP of the thread, so a later row pick left the previous
+	 * thread underneath to swipe back into (A7). The list is top-level (#429),
+	 * so it takes the channel's place under Home. */
+	it("from a channel's gate the list takes the channel's place: [Home, list]", async () => {
 		setBridge({ gate: "unavailable" });
 		host.pathname = "/team-bridge/synthetic-tenant/synthetic-current";
-		const onNavigate = vi.fn(() => host.log.push("dismiss"));
-		host.replace.mockImplementation((path: string) =>
-			host.log.push(`replace ${path}`),
-		);
+		host.stack = [
+			HOME,
+			{
+				key: "synthetic-current-key",
+				name: CHANNEL,
+				params: {
+					tenantId: "synthetic-tenant",
+					conversationId: "synthetic-current",
+				},
+			},
+		];
 		await act(async () =>
 			root.render(
-				<TeamBridgeDrawerPane onNavigate={onNavigate} onClose={vi.fn()} />,
+				<TeamBridgeDrawerPane onNavigate={vi.fn()} onClose={vi.fn()} />,
 			),
 		);
 		await press(CONTROL.teamBridgeDrawerOpen);
-		expect(host.log).toEqual(["dismiss", "replace /team-bridge"]);
-		expect(host.push).not.toHaveBeenCalled();
+		const action = expectOneReset();
+		expect(routeNames(action)).toEqual(["index", "team-bridge"]);
+		expect(action?.payload.routes[0]?.key).toBe(HOME.key);
 	});
 });
 
@@ -761,7 +832,7 @@ describe("a profile card's Message from the drawer (R1-3)", () => {
 	});
 	it("closes the card, then the drawer, then routes to the DM", async () => {
 		setBridge({ gate: "open", unreadKnown: true, totalUnread: 0 });
-		host.push.mockImplementation(() => host.log.push("route"));
+		host.dispatch.mockImplementation(() => host.log.push("route"));
 		const onCardClose = vi.fn(() => host.log.push("card"));
 		/* The real drawer provider plus the real ProfileSheet, wired the way
 		 * `BridgeDirectory` wires it: the drawer's own navigate is the card's
@@ -796,15 +867,14 @@ describe("a profile card's Message from the drawer (R1-3)", () => {
 		await press(CONTROL.teamBridgeProfileMessage);
 		expect(host.log).toEqual(["card", "drawer", "route"]);
 		expect(host.drawer?.visible).toBe(false);
-		expect(host.push).toHaveBeenCalledWith({
-			pathname: "/team-bridge/[tenantId]/[conversationId]",
-			params: {
-				kind: "person",
-				tenantId: "tnt_synthetic",
-				accountId: "acct_synthetic_ada",
-				label: "Ada",
-				conversationId: "new",
-			},
+		const action = expectOneReset();
+		expect(routeNames(action)).toEqual(["index", CHANNEL]);
+		expect(action?.payload.routes[1]?.params).toEqual({
+			kind: "person",
+			tenantId: "tnt_synthetic",
+			accountId: "acct_synthetic_ada",
+			label: "Ada",
+			conversationId: "new",
 		});
 	});
 });
@@ -854,64 +924,82 @@ describe("a Bridge thread leads with the drawer, not back (TestFlight 773)", () 
 	});
 });
 
-describe("opening a Bridge target: push from outside, replace inside (TestFlight 773)", () => {
+/* #429: a channel is a top-level screen. Opened from a session it used to be
+ * PUSHED, so the edge swipe slid it away to the session underneath; every open
+ * is now the one key-preserving RESET to [Home, channel]. */
+describe("opening a Bridge target replaces the top-level screen (#429)", () => {
 	const target = {
 		kind: "conversation" as const,
 		tenantId: "synthetic-tenant",
 		conversationId: "synthetic-other",
 	};
+	const params = {
+		tenantId: "synthetic-tenant",
+		conversationId: "synthetic-other",
+	};
+	const channelRoute = (conversationId: string) => ({
+		key: `${conversationId}-key`,
+		name: CHANNEL,
+		params: { tenantId: "synthetic-tenant", conversationId },
+	});
 	let open: (t: typeof target) => void;
 	function Opener() {
 		open = useOpenTarget();
 		return null;
 	}
 	const mountOpener = () => act(async () => root.render(<Opener />));
-	const destination = {
-		pathname: "/team-bridge/[tenantId]/[conversationId]",
-		params: { tenantId: "synthetic-tenant", conversationId: "synthetic-other" },
-	};
 
-	it("a channel picked while a thread is open REPLACES it — no stack push", async () => {
-		host.pathname = "/team-bridge/synthetic-tenant/synthetic-current";
+	it("from a session: [Home, session] becomes [Home, channel]", async () => {
 		await mountOpener();
 		await act(async () => open(target));
-		expect(host.replace).toHaveBeenCalledWith(destination);
-		expect(host.push).not.toHaveBeenCalled();
+		const action = expectOneReset();
+		expect(routeNames(action)).toEqual(["index", CHANNEL]);
+		expect(action?.payload.routes[0]).toBe(HOME);
+		expect(action?.payload.routes[1]?.params).toEqual(params);
 	});
 
-	it("the list screen also replaces, so the thread's back never reaches the list", async () => {
-		host.pathname = "/team-bridge";
+	it("from the list screen: the channel takes the list's place", async () => {
+		host.stack = [HOME, { key: "list-key", name: "team-bridge" }];
 		await mountOpener();
 		await act(async () => open(target));
-		expect(host.replace).toHaveBeenCalledWith(destination);
-		expect(host.push).not.toHaveBeenCalled();
+		expect(routeNames(expectOneReset())).toEqual(["index", CHANNEL]);
 	});
 
-	it("from Home or an agent chat it pushes, so back returns there", async () => {
+	it("from another channel: a fresh key, so the old channel unmounts (and saves its draft)", async () => {
+		host.stack = [HOME, channelRoute("synthetic-current")];
 		await mountOpener();
 		await act(async () => open(target));
-		expect(host.push).toHaveBeenCalledWith(destination);
+		const action = expectOneReset();
+		expect(routeNames(action)).toEqual(["index", CHANNEL]);
+		expect(action?.payload.routes[1]?.key).not.toBe("synthetic-current-key");
+		expect(action?.payload.routes[1]?.params).toEqual(params);
+	});
+
+	it("from a thread: the thread goes too, nothing is left to swipe back into", async () => {
+		host.stack = [
+			HOME,
+			channelRoute("synthetic-current"),
+			{
+				key: "thread-key",
+				name: "team-bridge/[tenantId]/[conversationId]/thread/[rootId]",
+				params: {
+					tenantId: "synthetic-tenant",
+					conversationId: "synthetic-current",
+					rootId: "r",
+				},
+			},
+		];
+		await mountOpener();
+		await act(async () => open(target));
+		expect(routeNames(expectOneReset())).toEqual(["index", CHANNEL]);
+	});
+
+	it("picking the channel already shown does nothing", async () => {
+		host.stack = [HOME, channelRoute("synthetic-other")];
+		await mountOpener();
+		await act(async () => open(target));
+		expect(host.dispatch).not.toHaveBeenCalled();
+		expect(host.push).not.toHaveBeenCalled();
 		expect(host.replace).not.toHaveBeenCalled();
-	});
-
-	it("picking the thread already shown neither pushes nor replaces", async () => {
-		host.pathname = "/team-bridge/synthetic-tenant/synthetic-other";
-		await mountOpener();
-		await act(async () => open(target));
-		expect(host.push).not.toHaveBeenCalled();
-		expect(host.replace).not.toHaveBeenCalled();
-	});
-
-	it("disposition is decided by route alone", () => {
-		expect(openDisposition("/", target)).toBe("push");
-		expect(openDisposition("/team-bridge-other", target)).toBe("push");
-		expect(openDisposition("/team-bridge/x/new", target)).toBe("replace");
-		expect(
-			openDisposition("/team-bridge/x/y", {
-				kind: "person",
-				tenantId: "x",
-				accountId: "a",
-			} as never),
-		).toBe("replace");
 	});
 });

@@ -1,4 +1,3 @@
-import { useRouter } from "expo-router";
 import {
 	ChevronLeft,
 	ChevronRight,
@@ -10,6 +9,7 @@ import { isCustomSidebarView } from "@/features/sessions/sidebar-view";
 import { SidebarViewControls } from "@/features/sessions/sidebar-view-controls";
 import { useSidebarViewHandoff } from "@/features/sessions/sidebar-view-handoff";
 import { canAssignSessionTags } from "@/features/sessions/tags";
+import { useOpenTopLevel } from "@/features/sessions/top-level-navigation";
 import { useSidebarView } from "@/features/sessions/use-sidebar-view";
 import { t } from "@/i18n";
 import { CONTROL, ROLE, SURFACE } from "@/ui/a11y";
@@ -47,7 +47,7 @@ export const SidebarViewButton = ({
 	/** Closes the drawer before a navigation, as every pane destination does. */
 	onNavigate?: () => void;
 }) => {
-	const router = useRouter();
+	const openTopLevel = useOpenTopLevel();
 	const { view, setView } = useSidebarView();
 	const capabilities = useListState((state) => state.capabilities);
 	const tagsAvailable = canAssignSessionTags(capabilities);
@@ -88,7 +88,12 @@ export const SidebarViewButton = ({
 						onPress={() =>
 							sheet.moreSettings(() => {
 								onNavigate?.();
-								router.push("/settings?section=sidebar" as never);
+								/* Settings is top-level: it replaces the screen showing
+								 *  rather than stacking on it (#429, m5). */
+								openTopLevel({
+									name: "settings",
+									params: { section: "sidebar" },
+								});
 							})
 						}
 						testID={CONTROL.sidebarViewMore}

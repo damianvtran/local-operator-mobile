@@ -3,10 +3,10 @@
  * before a computer is chosen; hiding it on a sleeping laptop defeats the
  * hub-only architecture. The same entry lives in the drawer and computer picker.
  */
-import { useRouter } from "expo-router";
 import { ChevronLeft, ChevronRight, MessagesSquare } from "lucide-react-native";
 import { Pressable, Text, View } from "react-native";
 import { countLabel } from "@/features/notifications/notifications-model";
+import { useOpenTopLevel } from "@/features/sessions/top-level-navigation";
 import { t } from "@/i18n";
 import { useTeamBridgeState } from "@/team-bridge/provider";
 import { CONTROL, ROLE } from "@/ui/a11y";
@@ -20,6 +20,7 @@ import {
 	NAV_CARD_MIN_HEIGHT,
 	navCardClasses,
 } from "@/ui/variants";
+import { TEAM_BRIDGE_LIST_TARGET } from "./profile-card";
 
 export function TeamBridgeEntry({
 	onNavigate,
@@ -40,7 +41,7 @@ export function TeamBridgeEntry({
 	 */
 	variant?: "block" | "compact";
 }) {
-	const router = useRouter();
+	const openTopLevel = useOpenTopLevel();
 	const unread = useTeamBridgeState((s) => s.totalUnread);
 	const { effectiveScale } = useTextScale();
 	const glyphInk = useTokenColor("ink");
@@ -48,7 +49,11 @@ export function TeamBridgeEntry({
 	const rtl = useIsRTL();
 	const go = () => {
 		onNavigate?.();
-		router.push("/team-bridge" as never);
+		/* Top-level, so it replaces: from the drawer's footer the list takes the
+		 *  session's place, and from welcome or the computer picker (an `(auth)`
+		 *  screen) the reset also drops that screen and any second `(app)` a push
+		 *  would have left on the root (#429). */
+		openTopLevel(TEAM_BRIDGE_LIST_TARGET);
 	};
 	if (variant === "compact")
 		return (

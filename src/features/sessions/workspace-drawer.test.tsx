@@ -265,6 +265,38 @@ describe("one workspace drawer above the mounted chat", () => {
 		expect(host.drawer?.presented).toBe(false);
 		expect(host.drawer?.revealed).toBe(false);
 	});
+	it("a prime can ask for a pane: Team Bridge from a fresh shell, never over a running settle (#429)", async () => {
+		const pane = vi.fn(() => null);
+		const adapter = {
+			bridgePane: pane,
+			bridgeBadge: {
+				count: null,
+				state: "unavailable" as const,
+				a11yLabel: "Synthetic Bridge unavailable",
+			},
+		};
+		await mount(adapter);
+		await act(async () => controller.prime("team-bridge"));
+		await act(async () => controller.reveal());
+		expect(pane).toHaveBeenCalled();
+		await act(async () => controller.abandon());
+		/* Back on Agents, then a close still settling: a touch that takes that
+		 *  panel over keeps the pane it shows instead of swapping it mid-flight. */
+		await act(async () => controller.open());
+		await act(async () => host.presses.get(CONTROL.workspaceDrawerAgents)?.());
+		pane.mockClear();
+		await act(async () => controller.close());
+		await act(async () => controller.prime("team-bridge"));
+		await act(async () => controller.reveal());
+		expect(pane).not.toHaveBeenCalled();
+	});
+	it("a prime without a Bridge adapter stays on Agents", async () => {
+		await mount();
+		await act(async () => controller.prime("team-bridge"));
+		await act(async () => controller.reveal());
+		expect(host.presses.has(CONTROL.workspaceDrawerTeamBridge)).toBe(false);
+		expect(host.drawer?.revealed).toBe(true);
+	});
 	it("does not restore the old chat's focus on navigation and consumes New chat once across route remounts", async () => {
 		await mount();
 		const restore = vi.fn();

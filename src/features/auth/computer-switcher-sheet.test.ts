@@ -89,6 +89,14 @@ vi.mock("expo-router", () => ({
 	useRouter: () => ({ push: (target: unknown) => host.pushed.push(target) }),
 	usePathname: () => host.pathname,
 	useGlobalSearchParams: () => host.params,
+	/* Settings is opened as a top-level reset (#429); not ready here, so the
+	 *  hook takes its cold fallback, which this suite records as a route. */
+	router: { navigate: (target: unknown) => host.pushed.push(target) },
+	useNavigationContainerRef: () => ({
+		isReady: () => false,
+		getRootState: () => undefined,
+		dispatch: () => undefined,
+	}),
 }));
 vi.mock("@/ui/appearance", () => ({ useTokenColor: () => "#000" }));
 vi.mock("@/ui/components/button", () => ({

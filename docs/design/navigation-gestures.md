@@ -33,12 +33,41 @@ a draft and its scroll position survive; the destination mounts under the
 closing panel, so the swap has no slide and the drawer's exit is the only motion.
 Picking the screen already showing only closes the drawer.
 
-Sessions opened from Past, Notifications, a Library record, a search result, an
-ask's "answer in conversation" or a warm deep link follow the same rule: the
-session replaces the list rather than stacking a second top-level screen.
+The following entry points follow the same rule: the destination replaces the
+screen that is showing rather than stacking a second top-level screen.
+
+- A session opened from Past, Notifications, a Library record, a search result,
+  an ask's "answer in conversation", or a warm deep link.
+- A Team Bridge channel opened from a channel row, the profile card's
+  **Message**, a notification tap, or the remembered last channel. A different
+  channel gets a new route key, so the old channel unmounts and saves its draft.
+  The channel that is already showing is a no-op.
+- The Team Bridge list opened from the drawer footer, the drawer's
+  **Open Team Bridge**, welcome, the computer picker, or a remembered channel
+  that no longer exists.
+- Settings opened from the computer picker or the sidebar view's
+  **More settings**.
+
+A notification tap on a reply opens `[Home, channel, thread]`: the thread nests
+over its channel in the same reset, so back from the thread reaches the channel.
 
 `src/features/sessions/top-level-navigation.ts` owns the plan (`planTopLevelStack`)
 and the one hook (`useOpenTopLevel`) every call site uses.
+`top-level-push-ledger.test.ts` fails on any `router.push` or `router.replace`
+whose destination is a top-level route other than Home. Each allowed exception
+names its reason in the test.
+
+### One `(app)` on the root
+
+Expo Router sends a push or replace to the deepest navigator where the current
+state and the destination agree, and it descends only while the root's focused
+route is `(app)`. From an `(auth)` screen, `router.replace("/")` or a push to
+`/team-bridge` therefore acts on the root stack and leaves a second `(app)` there.
+A top-level screen inside that second group is popped by the root stack's edge
+swipe, which its own `gestureEnabled: false` cannot stop, and the reader slides
+back into the first group (#429). When the root holds more than one `(app)` or
+`(app)` is not on top, `useOpenTopLevel` resets the root itself to the visible
+`(app)` with the planned stack.
 
 ## The drawer
 
@@ -95,6 +124,11 @@ finger 1:1 and a release resumes the curve from the position the finger left it.
   vertical scroll never pays for it. A touch that turns out to be either drops
   the shell (`onFinalize` → `abandon`); one that took a running settle over
   hands it back (`resume`).
+- **Pane**: on a Team Bridge route (`team-bridge`, a channel) the swipe opens the
+  drawer on the Team Bridge pane, as that screen's ☰ does
+  (`drawerPaneForRoute`). Every other route opens the pane the drawer last
+  showed. Only a new shell takes the requested pane; a touch that interrupts
+  a panel that is still settling keeps the pane that panel shows.
 - **Keyboard**: dismissed when the gesture ACTIVATES, not at touch-down.
 - **Android**: the pan's start region is shrunk by 24 dp on both edges
   (`hitSlop` with negative insets), so the system back strips stay the system's.

@@ -125,10 +125,24 @@ export const WorkspaceDrawerProvider = ({
 		[openProgress, setDrawerVisible],
 	);
 	/* --- the page swipe's three hooks (commit 2) ---------------------------- */
-	const prime = useCallback(() => {
-		dragSettled.current = false;
-		primeProgress();
-	}, [primeProgress]);
+	/* A ref, not a dependency: the adapter's identity changes with every unread
+	 *  update, and `prime` is a dependency of the page pan, which must not be
+	 *  rebuilt under a finger. */
+	const hasBridge = useRef(false);
+	hasBridge.current = bridgeAdapter !== undefined;
+	const prime = useCallback<WorkspaceDrawerController["prime"]>(
+		(nextMode) => {
+			dragSettled.current = false;
+			/* Only a FRESH shell takes the asked-for pane, in the same batch that
+			 *  mounts it: a touch that catches a panel still settling keeps the
+			 *  pane that panel shows rather than swapping it under the finger.
+			 *  Team Bridge needs an adapter, as `selectMode` does. */
+			const fresh = primeProgress();
+			if (fresh && nextMode && (nextMode === "agents" || hasBridge.current))
+				setMode(nextMode);
+		},
+		[primeProgress],
+	);
 	const reveal = useCallback(() => {
 		revealProgress();
 	}, [revealProgress]);
