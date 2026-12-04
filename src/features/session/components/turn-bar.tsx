@@ -10,6 +10,10 @@ import {
 } from "react-native";
 
 import { IntentShimmer } from "@/features/session/components/intent-shimmer";
+import {
+	SPACING_TIER_CLASS,
+	type TranscriptSpacingTier,
+} from "@/features/session/components/trace-rail";
 import { TranscriptImage } from "@/features/session/components/transcript-image";
 import {
 	ACTIVE_ELAPSED_REVEAL_S,
@@ -318,7 +322,7 @@ export const TurnBar = ({
 		 * a name that changed every second would re-announce on the live region. */
 		<View
 			testID={barId ?? turnBarId(turnKey)}
-			accessibilityRole="progressbar"
+			accessibilityRole={ROLE.progressbar}
 			accessibilityLabel={header.label}
 			accessibilityLiveRegion="polite"
 			style={{ minHeight: TOUCH_FLOOR }}
@@ -363,17 +367,18 @@ export const TurnBar = ({
 const NO_TOGGLE = () => {};
 
 /**
- * The live turn bar for a turn that has painted nothing of its own yet: the same
- * shimmering label, the same `>= 10s` live clock and the same row geometry as the
- * condensed tool-group bar that takes over when the first tool call lands, minus
- * the chevron (there is nothing behind it to open).
+ * The live turn bar for a live turn that has painted nothing of its own yet: the
+ * same shimmering label, the same `>= 10s` live clock and the same row geometry
+ * as the condensed tool-group bar that takes over when the first tool call lands,
+ * minus the chevron (there is nothing behind it to open).
  *
- * WHY IT EXISTS. The startup transcript used to carry its in-progress state on a
- * separate spinner row (`WorkingLine`) rendered BENEATH the transcript list, so
- * the moment the real bar appeared the reader saw two elements for one turn
- * (`Thinking 18s ›` over `⁞ thinking 3s`). A turn gets ONE live indicator: this
- * bar until a real row carries it, the real bar after. It is never mounted beside
- * a real row of the same turn (`newestTurnCarriesLiveness`).
+ * WHY IT EXISTS. An in-progress state carried on a separate spinner row
+ * (`WorkingLine`) beside the list left two elements for one turn (`Thinking 18s ›`
+ * over `⁞ thinking 3s`). A turn gets ONE live indicator: this bar while no row
+ * carries it, the real bar after. `TranscriptList` mounts it (`liveBar`) only
+ * when the plan it just drew has no live carrier (`CondensePlan.newestTurn`), on
+ * the startup transcript and the session screen alike, so it is never beside a
+ * bar or streaming text that already says the same thing.
  *
  * `label` is the thinking-gap's own override (the optimistic "Starting with …");
  * `null` is the catalogued "Thinking". `elapsedS` seeds the clock with the age the
@@ -384,19 +389,25 @@ export const LiveTurnBar = ({
 	label = null,
 	elapsedS = 0,
 	testID,
+	tier = "first",
 }: {
 	label?: string | null;
 	elapsedS?: number;
 	testID?: string;
+	/** The vertical-rhythm tier the real bar would take in this slot
+	 *  (`tailSpacingTier`), so the hand-over to it moves nothing. */
+	tier?: TranscriptSpacingTier;
 }) => (
-	<TurnBar
-		turnKey="live-turn"
-		barId={testID}
-		facts={{ steps: 0, durationS: 0, label, initialElapsedS: elapsedS }}
-		headline=""
-		open={false}
-		onToggle={NO_TOGGLE}
-		segmentActive
-		interactive={false}
-	/>
+	<View className={SPACING_TIER_CLASS[tier]}>
+		<TurnBar
+			turnKey="live-turn"
+			barId={testID}
+			facts={{ steps: 0, durationS: 0, label, initialElapsedS: elapsedS }}
+			headline=""
+			open={false}
+			onToggle={NO_TOGGLE}
+			segmentActive
+			interactive={false}
+		/>
+	</View>
 );

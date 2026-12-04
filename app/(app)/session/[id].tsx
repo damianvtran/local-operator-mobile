@@ -79,6 +79,7 @@ import {
 	remoteHealthDetail,
 } from "@/features/session/health-copy";
 import { useKeyboardFrame } from "@/features/session/keyboard-frame";
+import { sessionLiveBar } from "@/features/session/live-bar";
 import { outbox } from "@/features/session/outbox";
 import { rosterNeedsAttention } from "@/features/session/panels";
 import { type PendingView, pendingView } from "@/features/session/pending";
@@ -1130,6 +1131,25 @@ function Session() {
 	const outboxDiscard = useCallback(() => {
 		void outbox.discard(sessionId);
 	}, [sessionId]);
+	/* THE PORTRAIT PHONE'S ONE LIVE INDICATOR. Its working line is gone from the
+	 *  column (#425: a second spinner beside the turn bar was the duplicate), so
+	 *  the transcript's own turn bar is the carrier, and the list adds the same
+	 *  `LiveTurnBar` in the gaps no row carries it (the first-token wait, prose
+	 *  that declared calls not yet sent). Who asks, and when, is `sessionLiveBar`. */
+	const liveBarStartedS = working?.startedS ?? null;
+	const noDecisionPending = pendingViewProps === null;
+	const liveBar = useMemo(
+		() =>
+			sessionLiveBar({
+				tray,
+				compact,
+				streaming: runtime.streaming,
+				decisionPending: !noDecisionPending,
+				startedS: liveBarStartedS,
+				testID: SURFACE.liveTurnBar,
+			}),
+		[tray, compact, runtime.streaming, noDecisionPending, liveBarStartedS],
+	);
 	const pendingRows = useMemo(
 		() =>
 			pendingEchoes.length === 0 ? null : (
@@ -1239,6 +1259,7 @@ function Session() {
 							historyGapBefore={runtime.historyGapBefore}
 							footer={transcriptNotice}
 							pending={pendingRows}
+							liveBar={liveBar}
 							sendMark={composer.sendMark}
 							streamingRowId={runtime.streamingRowId}
 							// If there is no streaming row yet, the list must not infer idle

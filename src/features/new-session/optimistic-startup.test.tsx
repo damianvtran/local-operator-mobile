@@ -135,16 +135,23 @@ vi.mock("@/features/session/components/transcript-list", async () => {
 			entries,
 			empty,
 			pending,
+			liveBar,
 			testID,
 		}: {
 			entries: unknown[];
 			empty?: React.ReactElement | null;
 			pending?: React.ReactElement | null;
+			liveBar?: unknown;
 			testID: string;
 		}) =>
 			createElement(
 				"main",
-				{ "data-testid": testID },
+				{
+					"data-testid": testID,
+					// What the host ASKED the list for; whether the list adds the bar is
+					// `transcript-live-bar.test.ts`'s (it owns the plan).
+					"data-live-bar": liveBar == null ? "" : JSON.stringify(liveBar),
+				},
 				entries.length === 0 ? (empty ?? null) : null,
 				pending ?? null,
 			),
@@ -173,6 +180,17 @@ const echo = (overrides: Partial<PendingEcho> = {}): PendingEcho => ({
 	accepted: false,
 	...overrides,
 });
+
+const LIVE_BAR_ATTR = /data-live-bar="([^"]*)"/;
+const BAR_DIV = /<div[^>]*data-testid="live-turn-bar"/;
+const PADDED_BAR_DIV =
+	/<div data-class="pt-2"><div[^>]*data-testid="live-turn-bar"/;
+
+/** The spec the host passed the (stand-in) list's `liveBar`, or `null`. */
+const liveBarAsked = (markup: string): Record<string, unknown> | null => {
+	const raw = markup.match(LIVE_BAR_ATTR)?.[1] ?? "";
+	return raw === "" ? null : JSON.parse(raw.replaceAll("&quot;", '"'));
+};
 
 beforeEach(() => {
 	runtime.projection = null;
@@ -234,7 +252,7 @@ describe("2 — the first message is on screen before the start returns", () => 
 		expect(markup).toContain("look at this");
 		expect(markup).toContain('data-testid="pending-echo-cmd-1"');
 		expect(markup).toContain(t("mobile.session.pending_echo.sending"));
-		expect(markup).toContain('data-testid="startup-working-line"');
+		expect(markup).toContain('data-testid="live-turn-bar"');
 		/* The optimistic bar is the turn bar's own look (shimmering "Thinking"),
 		 * not the retired spinner row's "Working" — and nothing to open behind it. */
 		expect(markup).toContain(t("relay.transcript.tool_group.thinking"));
@@ -242,6 +260,10 @@ describe("2 — the first message is on screen before the start returns", () => 
 			t("relay.chrome.session.subtitle.working_plain"),
 		);
 		expect(markup).not.toContain("data-chevron");
+		/* Hand-over geometry: the bar sits under the message at the `pt-2` the list
+		 * gives the real bar after a user row, so the swap to the adopted
+		 * transcript moves it by nothing (measured 8 pt when it was flush). */
+		expect(markup).toMatch(PADDED_BAR_DIV);
 	});
 
 	it("names the agent a chat was started with until the turn reports in", () => {
@@ -270,7 +292,7 @@ describe("2 — the first message is on screen before the start returns", () => 
 		expect(markup).not.toContain(
 			t("mobile.session.pending_echo.not_confirmed"),
 		);
-		expect(markup).not.toContain('data-testid="startup-working-line"');
+		expect(markup).not.toContain('data-testid="live-turn-bar"');
 	});
 
 	it("after adoption the row sits in the transcript, not under a 'waiting' line", () => {
@@ -282,7 +304,13 @@ describe("2 — the first message is on screen before the start returns", () => 
 			}),
 		);
 		expect(markup).toContain('data-testid="pending-echo-cmd-1"');
-		expect(markup).toContain('data-testid="startup-working-line"');
+		/* The adopted transcript asks its list for the bar (from the send, before
+		 * the relay reports anything) instead of painting a second one itself. */
+		expect(markup).not.toMatch(BAR_DIV);
+		expect(liveBarAsked(markup)).toMatchObject({
+			unanswered: true,
+			testID: "live-turn-bar",
+		});
 		expect(markup).not.toContain(t("mobile.home.transcript.waiting"));
 	});
 
@@ -381,26 +409,21 @@ describe("4 — the image is in the optimistic bubble, and stays at handover", (
 });
 
 /**
- * Operator report (2026-12-04): "there are two thinking indicators — `Thinking
- * 18s ›` and under it `⁞ thinking 3s`. I want ONE element, like desktop." The
- * second was the startup tail's spinner row, mounted under the transcript list
- * for the whole turn. The list stands in as its pending slot here, so what the
- * tail adds is exactly what these assert: ONE live bar when no real row of the
- * turn carries liveness, and NONE beside one that does.
+ * Operator (2026-12-04): "there's still a duplicate thinking indicator … I want ONE
+ * element, like desktop". The startup transcript no longer paints a bar of its
+ * own beside the list: it ASKS its list for one (`liveBar`), and the list — which
+ * owns the plan — adds it only when no row carries the turn
+ * (`transcript-live-bar.test.ts`). What the startup host owns, and these assert:
+ * when it asks, with what label and clock, and that it never paints one itself.
  */
-describe("5 — one live indicator per turn", () => {
+describe("5 — the startup host asks its list for the turn's one live bar", () => {
 	const user = { id: "u1", kind: "user", text: "look into it" };
-	const tool = (state: string) => ({
-		id: "tc-1",
-		kind: "tool",
-		text: "",
-		tool_name: "web_search",
-		tool_state: state,
-		details: {},
-		images: [],
-	});
-	const bars = (markup: string) =>
-		markup.match(/data-testid="startup-working-line"/g)?.length ?? 0;
+	const running = {
+		pending: null,
+		streaming: true,
+		activity: "thinking",
+		activity_started_s: 3,
+	};
 	const render = (
 		extra: Partial<Parameters<typeof StartupTranscript>[0]> = {},
 	) =>
@@ -412,63 +435,53 @@ describe("5 — one live indicator per turn", () => {
 			}),
 		);
 
-	it("first token: a running turn with nothing painted yet shows exactly one bar", () => {
-		runtime.projection = {
-			pending: null,
-			streaming: true,
-			activity: "thinking",
-			activity_started_s: 3,
-		};
+	it("a running turn asks for the catalogued Thinking, seeded with the wire's age", () => {
+		runtime.projection = running;
 		runtime.entries = [user];
 		const markup = render();
-		expect(bars(markup)).toBe(1);
-		expect(markup).toContain(t("relay.transcript.tool_group.thinking"));
-		// The relay's lowercase activity verb was the second indicator's text.
+		expect(liveBarAsked(markup)).toEqual({
+			label: null,
+			elapsedS: 3,
+			testID: "live-turn-bar",
+			unanswered: false,
+		});
+		// It paints none itself: no second bar beside the list's.
+		expect(markup).not.toMatch(BAR_DIV);
 		expect(markup).not.toContain(">thinking<");
-		expect(markup).not.toContain("data-chevron");
 	});
 
-	it.each([
-		["a running tool", [user, tool("running")]],
-		["thinking between tool calls", [user, tool("done")]],
-		[
-			"streamed answer text",
-			[
-				user,
-				{ id: "a1", kind: "assistant", text: "Nothing urgent", images: [] },
-			],
-		],
-		["live reasoning", [user, { id: "r1", kind: "reasoning", text: "hm" }]],
-	])(
-		"adds no bar beside the row that already carries the turn: %s",
-		(_name, rows) => {
-			runtime.projection = {
-				pending: null,
-				streaming: true,
-				activity: "thinking",
-				activity_started_s: 3,
-			};
-			runtime.entries = rows;
-			expect(bars(render())).toBe(0);
-		},
-	);
+	it("an unanswered send asks from the send, naming the agent until the turn reports in", () => {
+		runtime.projection = null;
+		runtime.entries = [];
+		expect(
+			liveBarAsked(
+				render({
+					echoes: [echo({ commandId: "cmd-2" })],
+					startingAs: "Lopdev",
+				}),
+			),
+		).toMatchObject({
+			label: t("mobile.home.identity.starting_with", { name: "Lopdev" }),
+			elapsedS: 0,
+			unanswered: true,
+		});
+	});
 
-	it("a blank assistant placeholder or a notice does not count as the turn's carrier", () => {
-		runtime.projection = {
-			pending: null,
-			streaming: true,
-			activity: "thinking",
-			activity_started_s: 3,
-		};
+	it("a message sent mid-turn asks once; the list keeps the running bar's single slot", () => {
+		runtime.projection = running;
 		runtime.entries = [
 			user,
-			{ id: "n1", kind: "notice", text: "MCP server unavailable", details: {} },
-			{ id: "a0", kind: "assistant", text: "", images: [] },
+			{ id: "tc-1", kind: "tool", tool_state: "running" },
 		];
-		expect(bars(render())).toBe(1);
+		const asked = liveBarAsked(
+			render({ echoes: [echo({ commandId: "cmd-2" })] }),
+		);
+		// ONE spec (the old two-flag `live || (running && !carried)` painted a
+		// second bar for ~1 s); `unanswered` + a carried plan resolves to none.
+		expect(asked).toMatchObject({ unanswered: true, label: null, elapsedS: 3 });
 	});
 
-	it("a settled turn paints no bar", () => {
+	it("a settled turn asks for nothing", () => {
 		runtime.projection = {
 			pending: null,
 			streaming: false,
@@ -479,24 +492,14 @@ describe("5 — one live indicator per turn", () => {
 			user,
 			{ id: "a1", kind: "assistant", text: "Done", images: [] },
 		];
-		expect(bars(render())).toBe(0);
-	});
-
-	it("a message sent into a settled conversation shows the bar until its own rows arrive", () => {
-		runtime.projection = { pending: null, streaming: false, activity: "" };
-		// The older turn carries liveness; the unanswered echo opens a NEWER turn.
-		runtime.entries = [
-			user,
-			{ id: "a1", kind: "assistant", text: "Done", images: [] },
-		];
-		expect(bars(render({ echoes: [echo({ commandId: "cmd-2" })] }))).toBe(1);
+		expect(liveBarAsked(render())).toBeNull();
 	});
 
 	it("a failed echo is withheld from the bar, as before", () => {
 		runtime.projection = { pending: null, streaming: false, activity: "" };
 		runtime.entries = [];
-		expect(bars(render({ echoes: [echo({ failure: "unconfirmed" })] }))).toBe(
-			0,
-		);
+		expect(
+			liveBarAsked(render({ echoes: [echo({ failure: "unconfirmed" })] })),
+		).toBeNull();
 	});
 });
