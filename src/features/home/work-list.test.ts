@@ -137,9 +137,49 @@ describe("workListFor", () => {
 		);
 		expect(list.needsYou).toEqual([]);
 		expect(list.running).toEqual([]);
-		// The drawer's clock order within Recent; the unpinned ended row stays out.
-		expect(ids(list.recent)).toEqual(["newer", "pinned-done", "older"]);
+		// The pin leads Recent as the drawer's Pinned section leads it; the rest
+		// follow on the clock, and the unpinned ended row stays out.
+		expect(ids(list.recent)).toEqual(["pinned-done", "newer", "older"]);
 		expect(list.rest).toBe(0);
+	});
+
+	it("keeps an older pinned ended row first in Recent when newer rows fill the budget", () => {
+		// Four newer chats were enough to push the reader's pin into "All
+		// conversations" on the clock alone (round 1, M1).
+		const newer = [1, 2, 3, 4].map((n) =>
+			row(`new${n}`, { mtime: NOON - n * MIN }),
+		);
+		const pin = row("pin", {
+			ended: true,
+			pinned: true,
+			mtime: NOON - 120 * MIN,
+		});
+		const done = row("done", { ended: true, mtime: NOON });
+		const full = workListFor([...newer, pin, done], 1);
+		expect(ids(full.recent)).toEqual(["pin", "new1", "new2", "new3"]);
+		expect(full.rest).toBe(1);
+		// 200 %: a budget of 2 with two newer rows.
+		const large = workListFor([...newer.slice(0, 2), pin, done], 2);
+		expect(ids(large.recent)).toEqual(["pin", "new1"]);
+		expect(large.rest).toBe(1);
+	});
+
+	it("leads Recent with pins in the relay's order, idle or ended, as the drawer does", () => {
+		const list = workListFor(
+			[
+				row("fresh", { mtime: NOON - MIN }),
+				row("pin-b", { pinned: true, mtime: NOON - 300 * MIN }),
+				row("pin-a", { ended: true, pinned: true, mtime: NOON - 10 * MIN }),
+				busy("pin-run", { pinned: true }),
+				waiting("pin-ask", { pinned: true }),
+			],
+			1,
+		);
+		// A running or waiting pin keeps its own section.
+		expect(ids(list.needsYou)).toEqual(["pin-ask"]);
+		expect(ids(list.running)).toEqual(["pin-run"]);
+		expect(ids(list.recent)).toEqual(["pin-b", "pin-a"]);
+		expect(list.rest).toBe(1);
 	});
 
 	it("lists a session once even when the frame repeats it", () => {
@@ -224,6 +264,19 @@ describe("trimWorkList", () => {
 		expect(trimmed.recent).toEqual([]);
 		expect(trimmed.rest).toBe(1);
 		expect(workListRowCount(trimWorkList(list, 0)) - 2).toBe(0);
+	});
+
+	it("keeps the pin when a short screen trims the splash to one row", () => {
+		const list = workListFor(
+			[
+				row("new1", { mtime: NOON - MIN }),
+				row("pin", { ended: true, pinned: true, mtime: NOON - 120 * MIN }),
+			],
+			1,
+		);
+		const trimmed = trimWorkList(list, 1);
+		expect(ids(trimmed.recent)).toEqual(["pin"]);
+		expect(trimmed.rest).toBe(1);
 	});
 });
 

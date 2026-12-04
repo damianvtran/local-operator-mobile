@@ -9,7 +9,11 @@
  * frame the drawer already paints from; the home makes no request of its own.
  * Ordering is the drawer's: `arrangeRows` under `active-first`, so a row's lane
  * and clock here are the same facts the drawer sorts on and the two surfaces
- * cannot disagree about which conversation is first.
+ * cannot disagree about which conversation is first. Pinned rows lead Recent
+ * in the relay's order, as the drawer's Pinned section leads it
+ * (`arrangeSidebar`): on the clock alone a few newer chats pushed the reader's
+ * pin into "All conversations". Needs-you and running still fill the budget
+ * first, so enough of those can still crowd a pin out.
  *
  * WHAT IS LEFT OUT, and why:
  *  - **Remote rows** (a paired computer's conversations). Home is "this
@@ -48,7 +52,8 @@ export type WorkList = {
 	needsYou: SessionSummary[];
 	/** A turn is live and nothing is asked of the reader. */
 	running: SessionSummary[];
-	/** Everything else, newest first on the drawer's clock. */
+	/** Everything else: pinned rows first in the relay's order, then newest
+	 *  first on the drawer's clock. */
 	recent: SessionSummary[];
 	/** Eligible conversations the budget left out (they live in the drawer). */
 	rest: number;
@@ -113,7 +118,11 @@ export const workListFor = (
 	const running = arranged.filter(
 		(session) => !isStoppedOnReader(session) && rowIsRunning(session),
 	);
-	const recent = arranged.filter((session) => !rowIsRunning(session));
+	// Pins come from `rows`, not `arranged`: the drawer never clock-sorts them.
+	const recent = [
+		...rows.filter((session) => session.pinned && !rowIsRunning(session)),
+		...arranged.filter((session) => !session.pinned && !rowIsRunning(session)),
+	];
 	let left = Math.max(0, workListBudget(scale) - needsYou.length);
 	const shownRunning = running.slice(0, left);
 	left -= shownRunning.length;
