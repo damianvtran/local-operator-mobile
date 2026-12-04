@@ -205,6 +205,10 @@ export type SheetProps = {
 	 * shown (after any exit animation): the earliest point a caller may start
 	 * a fallback for an `onDismiss` that never arrives (#248). */
 	onHidden?: () => void;
+	/** The native Modal reported the sheet presented (its `onShow`). Diagnostic
+	 *  only: iOS can fail a presentation with no callback (`exitInstantly`), so
+	 *  an open with no `onShown` is the evidence Commands records (#433). */
+	onShown?: () => void;
 	/** The sheet's accessible name; also its visible title. */
 	title: string;
 	/** Opt-in for a picker whose first announcement is its purpose, not Close. */
@@ -325,6 +329,7 @@ export const Sheet = ({
 	onDismiss,
 	exitInstantly = false,
 	onHidden,
+	onShown,
 	title,
 	focusTitle = false,
 	returnFocusTestID,
@@ -1276,6 +1281,7 @@ export const Sheet = ({
 				animationType="none"
 				onRequestClose={onClose}
 				onShow={() => {
+					onShown?.();
 					if (!focusTitle || !titleRef.current) return;
 					if (Platform.OS === "web")
 						(titleRef.current as unknown as HTMLElement).focus({

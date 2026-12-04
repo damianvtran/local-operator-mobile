@@ -80,6 +80,9 @@ const native = vi.hoisted(() => ({
 	presses: new Map<string, { onPress?: () => void }>(),
 	/** Withhold every `onDismiss` (the case #328's fallback exists for). */
 	dropDismiss: false,
+	/** Withhold every `onShow`: iOS's modal host can fail a presentation with
+	 *  no callback (`sheet.tsx` `exitInstantly`; #433). */
+	dropShow: false,
 }));
 
 const web = vi.hoisted(() => ({
@@ -101,6 +104,7 @@ vi.mock("react-native", async (importOriginal) => {
 		visible: boolean;
 		onDismiss?: () => void;
 		onRequestClose?: () => void;
+		onShow?: () => void;
 		children?: ReactNode;
 	}) => {
 		const latest = useMockRef(props);
@@ -117,6 +121,7 @@ vi.mock("react-native", async (importOriginal) => {
 						? "native:present(during-dismiss)"
 						: "native:present",
 				);
+				if (!native.dropShow) latest.current.onShow?.();
 			}
 			if (native.isPresented && !shouldPresent) {
 				native.isPresented = false;
@@ -304,6 +309,7 @@ beforeEach(() => {
 	native.finishExit = null;
 	native.presses.clear();
 	native.dropDismiss = false;
+	native.dropShow = false;
 	wiring.instant = true;
 	wiring.traces = [];
 	route.focused = true;
@@ -405,9 +411,13 @@ describe("iOS attach sheet → system picker, against the native modal host", ()
 	});
 });
 
-/* The newest refused-open entry (`slash-diagnostics.ts`): ISO time, kind, check. */
+/* The newest picker entry (`slash-diagnostics.ts`): ISO time, kind, decision. */
 const REFUSED_INACTIVE = /\d{4}-\d\d-\d\dT[\d:.]+Z ended app-state-inactive$/;
 const REFUSED_BACKGROUND = / ended app-not-foreground$/;
+const OPENED = /\d{4}-\d\d-\d\dT[\d:.]+Z ended opened$/;
+const OPENED_THEN_SHOWN =
+	/ ended opened, \d{4}-\d\d-\d\dT[\d:.]+Z ended shown$/;
+const SHOWN_LAST = / shown$/;
 
 /* The real visit hook + SlashSheet + Sheet; only the route, editor and native
  * window are driven here. slash-wiring.test.ts pins the real screen hand-offs. */
@@ -453,6 +463,7 @@ const mountCommands = async (initialDraft = "") => {
 			query: picker.query ?? "",
 			returnFocus: picker.returnFocus,
 			onClose: picker.close,
+			onShown: picker.shown,
 			commands,
 			onPick: (picked: SlashCommand) => {
 				write(slashTap(picked).fill);
@@ -697,11 +708,23 @@ describe("Commands visit and native dismissal", () => {
 		await screen.type("/");
 		expect(slashPickerDiagnostics()).toMatch(REFUSED_BACKGROUND);
 		await act(async () => appState("active"));
-		const before = slashPickerDiagnostics();
 		await screen.type("");
 		await screen.type("/");
 		expect(native.events).toEqual(["native:present"]);
-		expect(slashPickerDiagnostics()).toBe(before);
+		expect(slashPickerDiagnostics()).toMatch(OPENED_THEN_SHOWN);
+		expect(slashPickerDiagnostics()).not.toContain("help");
+	});
+
+	/* Review round 2, M3: an accepted open whose sheet never presents must be
+	 *  told apart from an `edit` that never armed — `opened` with no `shown`. */
+	it("records an accepted open with no presentation as opened, never shown", async () => {
+		const screen = await mountCommands();
+		native.dropShow = true;
+		await screen.type("/");
+		expect(native.events).toEqual(["native:present"]);
+		expect(screen.editor().picker.query).toBe("");
+		expect(slashPickerDiagnostics()).toMatch(OPENED);
+		expect(slashPickerDiagnostics()).not.toMatch(SHOWN_LAST);
 	});
 
 	/* Review round 1, M1 (P1/P2): a leave and return batched with no render in

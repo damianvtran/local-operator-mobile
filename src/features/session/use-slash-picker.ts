@@ -4,7 +4,7 @@ import { AppState, type AppStateStatus } from "react-native";
 
 import { slashQuery } from "@/features/session/slash";
 import {
-	recordSlashRefusal,
+	recordSlashPicker,
 	type SlashRefusal,
 	type SlashSessionKind,
 } from "@/features/session/slash-diagnostics";
@@ -27,7 +27,7 @@ export const useSlashPicker = ({
 	allowed: boolean;
 	/** The persisted draft has been read (`ComposerState.draftReady`). */
 	draftReady: boolean;
-	/** Recorded with a refused open only (`slash-diagnostics.ts`). */
+	/** Recorded with each picker decision (`slash-diagnostics.ts`). */
 	kind: SlashSessionKind;
 	draft: string;
 	onEdit: (text: string) => void;
@@ -100,9 +100,11 @@ export const useSlashPicker = ({
 										? `app-state-${state}`
 										: null;
 				if (refusal === null) setIntent({ sessionId, open: true });
-				else recordSlashRefusal(refusal, kind);
+				recordSlashPicker(refusal ?? "opened", kind);
 			}
 			onEdit(text);
 		},
+		/** The sheet's native Modal reported it presented (`Sheet` `onShown`). */
+		shown: () => recordSlashPicker("shown", kind),
 	};
 };

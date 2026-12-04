@@ -2028,6 +2028,7 @@ function Session() {
 								visible={slash !== null}
 								onClose={slashPicker.close}
 								returnFocus={slashPicker.returnFocus}
+								onShown={slashPicker.shown}
 								commands={runtime.commands}
 								query={slash ?? ""}
 								loading={runtime.commandsLoading}

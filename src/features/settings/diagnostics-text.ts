@@ -42,10 +42,10 @@ export type DiagnosticsInput = {
 	 *  path word and milliseconds each, so a TestFlight reader can send the
 	 *  measurement `DISMISS_FALLBACK_MS` is waiting on (PR #328). */
 	attachHandoff?: string | null;
-	/** The newest refused Commands opens (`slashPickerDiagnostics`): time,
-	 *  session kind and the failing check, so a TestFlight reader can send what
-	 *  refused their `/` (#433). */
-	slashRefusals?: string | null;
+	/** The newest Commands picker decisions (`slashPickerDiagnostics`): time,
+	 *  session kind and the failing check, `opened` or `shown`, so a TestFlight
+	 *  reader can send what became of their `/` (#433). */
+	slashPicker?: string | null;
 };
 
 /*
@@ -207,6 +207,6 @@ export function diagnosticsText(input: DiagnosticsInput): string {
 	if (input.lastError && input.lastErrorAt)
 		lines.push(["Last error at", new Date(input.lastErrorAt).toISOString()]);
 	if (input.attachHandoff) lines.push(["Attach handoff", input.attachHandoff]);
-	if (input.slashRefusals) lines.push(["Slash refusals", input.slashRefusals]);
+	if (input.slashPicker) lines.push(["Slash picker", input.slashPicker]);
 	return lines.map(([label, value]) => `${label}: ${redact(value)}`).join("\n");
 }

@@ -730,7 +730,7 @@ export default function Settings() {
 									version,
 									platform: Platform.OS,
 									attachHandoff: attachHandoffDiagnostics(),
-									slashRefusals: slashPickerDiagnostics(),
+									slashPicker: slashPickerDiagnostics(),
 								}),
 							)
 						}

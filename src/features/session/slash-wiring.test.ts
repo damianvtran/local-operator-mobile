@@ -65,6 +65,8 @@ describe("the slash sheet's catalogue state", () => {
 		expect(props).toContain("visible={slash !== null}");
 		expect(props).toContain("onClose={slashPicker.close}");
 		expect(props).toContain("returnFocus={slashPicker.returnFocus}");
+		/* #433 review round 2, M3: the trail records the native presentation. */
+		expect(props).toContain("onShown={slashPicker.shown}");
 		/* A dismissed sheet must not hold the read-receipt gate nor pin the card. */
 		expect(screen).toContain("slash: slash !== null,");
 		expect(screen).toContain("slashQuery={slash}");
