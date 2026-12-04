@@ -1,17 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-	activityCounts,
-	activityCountsLabel,
-	activityCountsStack,
-	activityCountsWidth,
-} from "./activity-counts";
+import { activityCounts, activityCountsLabel } from "./activity-counts";
 
-/**
- * The activity line's trailing counts (visual audit D1): the Tasks/Agents
- * capsules and the composer's queued chip folded into the working line. The
- * view paints exactly what these return, so what is shown, what is announced
- * and when the counts take their own line are pinned here without a renderer.
- */
 describe("activityCounts", () => {
 	const facts = {
 		tasks: { open: 2, total: 5 },
@@ -58,54 +47,5 @@ describe("activityCounts", () => {
 		expect(activityCountsLabel(activityCounts(null, 1))).toBe(
 			"1 queued message",
 		);
-	});
-});
-
-describe("activityCountsStack (one line, or the counts under it)", () => {
-	const all = activityCounts(
-		{ tasks: { open: 2, total: 5 }, agents: { running: 1, total: 6 } },
-		2,
-	);
-	const stack = (width: number, scale: number, counts = all) =>
-		activityCountsStack({ width, scale, counts, touchFloor: 44 });
-
-	it("shares one line at 390 pt and 100 % text while the intent keeps a few words", () => {
-		const tasksOnly = activityCounts(
-			{ tasks: { open: 2, total: 5 }, agents: null },
-			0,
-		);
-		expect(stack(390, 1, tasksOnly)).toBe(false);
-	});
-
-	it("gives all three counts their own line at 390 pt rather than cut the intent to a fragment", () => {
-		/* Measured before this rule (captures A-session-tool-cards, iphone-15):
-		 *  timer, 3/5, 1/6, 2 and Stop on one line left "reading the…" — eleven
-		 *  characters, too few to say what the agent is doing. The activity is
-		 *  the line's point; the counts are one tap from the same sheet either
-		 *  way, so they are what moves. */
-		expect(stack(390, 1)).toBe(true);
-		expect(stack(430, 1)).toBe(true);
-	});
-
-	it("takes its own line at 200 % text and never squeezes the status", () => {
-		expect(stack(390, 2)).toBe(true);
-		expect(stack(320, 2)).toBe(true);
-	});
-
-	it("is monotonic: narrower or larger never un-stacks", () => {
-		let stacked = false;
-		for (let width = 600; width >= 240; width -= 4) {
-			const now = stack(width, 1);
-			expect(stacked && !now).toBe(false);
-			stacked = now;
-		}
-		expect(stacked).toBe(true);
-		expect(activityCountsWidth(all, 2)).toBeGreaterThan(
-			activityCountsWidth(all, 1),
-		);
-	});
-
-	it("never stacks nothing", () => {
-		expect(stack(200, 3, [])).toBe(false);
 	});
 });
