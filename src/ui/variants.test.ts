@@ -1,8 +1,4 @@
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { compile } from "tailwindcss";
 import { describe, expect, it } from "vitest";
 import { PALETTE, TYPE_STEPS } from "@/ui/tokens.gen";
 import {
@@ -23,7 +19,6 @@ import {
 	fieldClasses,
 	fieldScrollsWithContent,
 	iconButtonClasses,
-	inputFieldClasses,
 	listRowIndicator,
 	SEGMENTED_FIT,
 	segmentedItemClasses,
@@ -190,115 +185,9 @@ describe("fields", () => {
 		expect(fieldClasses("rest")).toContain("border-border-control");
 		expect(fieldClasses("invalid")).toContain("border-danger");
 	});
-
-	/* Issue #428: on iOS a single-line `TextInput` adds a line height larger
-	 *  than the font's own line ABOVE the glyphs, so `text-body`'s 24 pt line
-	 *  put the text and placeholder ~2 pt below the field's centre. */
-	const STATES = ["rest", "invalid", "disabled"] as const;
-	const classList = (classes: string) => classes.split(" ");
-
-	it("keeps Android and web single-line fields on the shared field classes", () => {
-		for (const state of STATES) {
-			expect(inputFieldClasses(state, "android")).toBe(fieldClasses(state));
-			expect(inputFieldClasses(state, "web")).toBe(fieldClasses(state));
-		}
-	});
-
-	it("gives the iOS single-line field the body type without its line height", async () => {
-		for (const state of STATES) {
-			const ios = classList(inputFieldClasses(state, "ios"));
-			// Built without `text-body`, not by overriding it with a leading class.
-			expect(ios).not.toContain("text-body");
-			expect(ios.filter((name) => name.startsWith("leading-"))).toEqual([]);
-			// Everything else is the shared field: only the type classes differ.
-			const shared = classList(fieldClasses(state)).filter(
-				(name) => name !== "text-body",
-			);
-			expect(ios.filter((name) => !IOS_TYPE.includes(name))).toEqual(shared);
-		}
-		/* The compiled declarations are `text-body`'s, minus the line height: the
-		 *  same 16 pt size variable (the no-zoom floor, scaled at runtime by the
-		 *  text-scale provider), face, weight and tracking. */
-		const body = await compiledDeclarations(["text-body"]);
-		const iosType = await compiledDeclarations(IOS_TYPE);
-		expect(body.get("line-height")).toBeDefined();
-		expect(iosType.has("line-height")).toBe(false);
-		expect(iosType.get("font-size")).toBe("var(--text-body)");
-		expect(iosType.get("font-family")).toBe(body.get("font-family"));
-		expect(resolvesTo(iosType.get("font-weight"))).toBe(
-			resolvesTo(body.get("font-weight")),
-		);
-		expect(resolvesTo(iosType.get("letter-spacing"))).toBe(
-			resolvesTo(body.get("letter-spacing")),
-		);
-	});
 });
 
 const GAP_UTILITY = /\bgap-/;
-const TW_FALLBACK = /^var\(--tw-[a-z-]+, (var\(--[a-z-]+\))\)$/;
-/** A flat CSS rule and one declaration in the compiled theme. */
-const CSS_RULE = /([^{}]+)\{([^{}]*)\}/g;
-const DECLARATION = /([a-z-]+):\s*([^;]+);/g;
-const CSS_SPECIAL = /[():[\].]/g;
-
-/** The iOS single-line field's type classes: everything `inputFieldClasses`
- *  adds that `fieldClasses` does not carry. */
-const IOS_TYPE = classListOf(inputFieldClasses("rest", "ios")).filter(
-	(name) => !classListOf(fieldClasses("rest")).includes(name),
-);
-
-function classListOf(classes: string): string[] {
-	return classes.split(" ");
-}
-
-/** `var(--tw-x, var(--token))` and `var(--token)` read the same token when no
- *  `tracking-*`/`font-*` override is present, which the field never has. */
-function resolvesTo(value: string | undefined): string | undefined {
-	const fallback = value?.match(TW_FALLBACK);
-	return fallback?.[1] ?? value;
-}
-
-/**
- * Compiles the real theme with the repo's own tailwindcss (the compiler
- * uniwind drives) and collects the declarations of exactly `classes`; the
- * pattern `tool-row.test.ts` uses for the type ramp's font families.
- */
-async function compiledDeclarations(
-	classes: string[],
-): Promise<Map<string, string>> {
-	const root = join(fileURLToPath(new URL(".", import.meta.url)), "../..");
-	const require = createRequire(join(root, "package.json"));
-	const theme = readFileSync(join(root, "src/ui/theme.css"), "utf8");
-	const compiler = await compile(theme, {
-		base: join(root, "src/ui"),
-		loadStylesheet: async (id: string, base: string) => {
-			const path =
-				id === "tailwindcss"
-					? require.resolve("tailwindcss/index.css")
-					: id === "uniwind"
-						? join(
-								dirname(require.resolve("uniwind/package.json")),
-								"uniwind.css",
-							)
-						: join(base, id);
-			return { path, base: dirname(path), content: readFileSync(path, "utf8") };
-		},
-	});
-	const css = compiler.build(classes);
-	const wanted = new Set(classes.map((name) => `.${cssEscape(name)}`));
-	const declarations = new Map<string, string>();
-	for (const rule of css.matchAll(CSS_RULE)) {
-		if (!wanted.has((rule[1] ?? "").trim())) continue;
-		for (const declaration of (rule[2] ?? "").matchAll(DECLARATION))
-			declarations.set(declaration[1] ?? "", (declaration[2] ?? "").trim());
-	}
-	return declarations;
-}
-
-/** Tailwind's selector escaping for the characters these class names use. */
-function cssEscape(name: string): string {
-	return name.replace(CSS_SPECIAL, (character) => `\\${character}`);
-}
 
 describe("list row indicator ladder", () => {
 	it("puts a pending decision above streaming", () => {

@@ -389,47 +389,11 @@ export const fieldScrollEnabled = (
 export const fieldClasses = (
 	state: FieldState = "rest",
 	options: { inComposer?: boolean } = {},
-): string => fieldClassesIn("text-body", state, options);
-
-/**
- * The `body` step WITHOUT its line height, for a single-line iOS field (issue
- * #428). iOS adds a `TextInput`'s line height beyond the font's own line ABOVE
- * the glyphs, so `text-body`'s 24 pt line put the text and placeholder ~2 pt
- * below the field's centre (measured on an iPhone 17 Pro). Each class reads
- * the same token variable `text-body` does — the size keeps the 16 pt no-zoom
- * floor and the runtime text scale, which publishes `--text-body` — so this is
- * the step minus one declaration, not a second type ramp and not an override
- * racing `text-body` for the same property.
- */
-const SINGLE_LINE_IOS_BODY =
-	"font-sans text-(length:--text-body) font-(weight:--text-body--font-weight) tracking-(--text-body--letter-spacing)";
-
-/**
- * `Input`'s classes: `fieldClasses`, with the iOS single-line type above.
- * Android and web keep `text-body` (they centre a single line within its line
- * box), and `Textarea` keeps it everywhere, because a multi-line field needs
- * its line height between lines.
- */
-export const inputFieldClasses = (
-	state: FieldState,
-	platform: string,
-): string =>
-	platform === "ios"
-		? fieldClassesIn(SINGLE_LINE_IOS_BODY, state, {})
-		: fieldClasses(state);
-
-const fieldClassesIn = (
-	type: string,
-	state: FieldState,
-	options: { inComposer?: boolean },
 ): string => {
 	// Fill is `elevated` inside the composer and `surface` standalone.
 	const fill = options.inComposer ? "bg-elevated" : "bg-surface";
-	const base = cx(
-		"min-h-11 rounded-sm border px-3 py-2",
-		type,
-		"text-ink web:outline-none",
-	);
+	const base =
+		"min-h-11 rounded-sm border px-3 py-2 text-body text-ink web:outline-none";
 	switch (state) {
 		case "disabled":
 			return cx(base, `bg-sunken border-hairline ${CONTROL_DISABLED_INK}`);
