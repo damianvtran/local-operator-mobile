@@ -539,7 +539,10 @@ function DetailBody({
  * shows that same number because it owns that same scope. The receipt is
  * INLINE rather than a toast: it carries an action (Undo) and, when partial, a
  * sentence the reader must be able to read in full — components.md §10 rules
- * both out of a toast that disappears.
+ * both out of a toast that disappears. It still has a lifetime, owned by
+ * `DismissReceipt` for this card and the list alike (#426, components.md §9):
+ * 8 s while it offers Undo, 4 s for a closed note, never for a failure, a
+ * partial result or a count in progress, and never while a screen reader is on.
  */
 function FromCard({
 	title,

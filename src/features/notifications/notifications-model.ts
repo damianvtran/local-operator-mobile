@@ -286,6 +286,35 @@ export function dismissReceiptShowing(
 	}
 }
 
+/** A receipt that still offers Undo: long enough to read the sentence and
+ *  reach the button (#426). */
+const RECEIPT_WITH_UNDO_MS = 8_000;
+/** A closed note with nothing to press: one short sentence to read (#426). */
+const RECEIPT_NOTE_MS = 4_000;
+
+/** How long the inline receipt stays before it clears itself, or `null` when it
+ *  stays until something replaces it (#426). A failure, a partial result and a
+ *  count in progress are things the reader must act on or read in full, so
+ *  they never time out (components.md §10: a disappearing surface cannot carry
+ *  them). */
+export function receiptLifetimeMs(
+	phase: ConversationDismissPhase,
+): number | null {
+	switch (phase.kind) {
+		case "done":
+			if (!phase.complete) return null;
+			return phase.receipt.changed.length > 0
+				? RECEIPT_WITH_UNDO_MS
+				: RECEIPT_NOTE_MS;
+		case "undone":
+			return phase.complete ? RECEIPT_NOTE_MS : null;
+		case "none":
+			return RECEIPT_NOTE_MS;
+		default:
+			return null;
+	}
+}
+
 /** Plural agreement without a string table: the count decides the word, the
  *  caller supplies both forms. */
 export function plural(count: number, one: string, many: string): string {

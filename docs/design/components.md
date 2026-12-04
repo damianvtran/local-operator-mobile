@@ -418,6 +418,22 @@ In dark, the semantic borders clear 3:1 on `elevated` (3.14–3.16, measured), s
 alert is legal on any ground here — which is *not* true of the site's kit, whose
 own borders measured 2.9 there. That difference is asserted in the contract.
 
+**A receipt alert has a lifetime; a failure does not.** An inline alert that
+reports something already done — the notifications dismiss receipt
+(`DismissReceipt`, issue #426) — clears itself once it is settled, so it does
+not sit on the screen until the reader leaves:
+
+| Receipt | Stays for |
+|---|---|
+| Complete, with Undo | 8 s — long enough to read the sentence and reach Undo |
+| Complete, no action ("Restored", "Nothing to dismiss") | 4 s |
+| Partial, failed, or still counting | until something replaces it |
+
+The clock starts when the receipt appears and is not restarted by a re-render
+or a refetch; a new receipt (for example, the Undo's own) starts a new one.
+While VoiceOver or TalkBack is on, no receipt times out: the reader's focus may
+be on the sentence or on Undo.
+
 ---
 
 ## 10. Toast
@@ -438,6 +454,8 @@ to appear: "Copied", "Screenshot saved", "Approval sent".
 
 **Never a toast for a failure.** A failure the reader must act on is an alert
 (§ 9) or the pending card (§ 13). A toast that disappears cannot carry an action.
+A receipt that carries Undo is therefore an inline alert, not a toast; its
+longer, screen-reader-aware lifetime is in § 9.
 
 ---
 
