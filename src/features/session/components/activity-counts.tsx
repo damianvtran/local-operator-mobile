@@ -18,16 +18,13 @@ const GLYPH = {
 } as const;
 
 /**
- * The activity line's trailing counts (see `activity-counts.ts` for why they
- * are here and not on a band of their own). ONE target for all of them: each
- * pair is far under the touch floor, three adjacent 44 pt targets would not fit
- * the line, and all three open the same sheet anyway.
+ * The portrait dock's counts. They share one target because every count opens
+ * the same status sheet, and the individual pairs are below the touch floor.
  *
  * Glyph + number rather than `3/5 tasks`: the words are what made the old strip
  * truncate at 320 pt and at 200 % text, and they would need a translation that
  * is as short in eight languages. The words are the accessible name instead.
- * Mono and `ink-muted`, the line's own face, so the counts read as part of the
- * status and not as a second control style beside it.
+ * Keep each glyph and number together when the group wraps at large text sizes.
  *
  * Memoised with primitive-shaped props (`counts` is rebuilt by the screen only
  * when a number moves): the screen re-renders ~10x a second while a turn
@@ -49,7 +46,7 @@ const ActivityCountsImpl = ({
 			accessibilityHint={t("mobile.session.status_tray.hint")}
 			onPress={onOpen}
 			testID={CONTROL.sessionActivityCounts}
-			className="shrink-0 flex-row items-center gap-3"
+			className="max-w-full self-end flex-row flex-wrap items-center justify-end gap-x-3 gap-y-1 px-2"
 			/* The floor as real geometry on both axes (react-native-web has no
 			 *  `hitSlop`; the audit reads the box). */
 			style={{ minHeight: TOUCH_FLOOR, minWidth: TOUCH_FLOOR }}
@@ -57,7 +54,10 @@ const ActivityCountsImpl = ({
 			{counts.map((count) => {
 				const Glyph = GLYPH[count.kind];
 				return (
-					<View key={count.kind} className="flex-row items-center gap-1">
+					<View
+						key={count.kind}
+						className="shrink-0 flex-row items-center gap-1"
+					>
 						<Glyph size={ACTIVITY_GLYPH_PT} color={ink} aria-hidden />
 						<Text className="font-mono text-mono-sm text-ink-muted tabular-nums">
 							{count.text}

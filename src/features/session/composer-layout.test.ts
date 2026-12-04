@@ -121,43 +121,28 @@ describe("More's Questions row (build 753: no bar for timed-out asks)", () => {
 	});
 });
 describe("the above-composer stack (relay above-composer.spacing)", () => {
-	it("is ONE slot: the activity line then the ask bar, aligned with the composer's 8 pt edge", () => {
-		const at = SCREEN.indexOf("<PinnedWorkingLine");
-		const slot = SCREEN.slice(SCREEN.lastIndexOf('className="gap-2', at), at);
+	it("keeps counts and asks in one slot without a second intent or Stop", () => {
+		const ask = SCREEN.indexOf("<AskBar");
+		const slot = SCREEN.slice(SCREEN.lastIndexOf('className="gap-2', ask), ask);
 		expect(slot).toContain('className="gap-2 px-2 pb-1"');
-		expect(SCREEN.indexOf("<AskBar")).toBeGreaterThan(at);
-	});
-	it("has no capsule band: tasks, agents and the queue are the line's trailing counts (D1)", () => {
-		expect(SCREEN).not.toContain("StatusChips");
-		const line = SCREEN.slice(
-			SCREEN.indexOf("<PinnedWorkingLine"),
-			SCREEN.indexOf("<AskBar"),
-		).replace(/\s+/g, " ");
-		const flat = SCREEN.replace(/\s+/g, " ");
-		/* Portrait phone only, as the capsules were. */
-		expect(flat).toContain("const activityLineHost = tray && !compact;");
-		expect(flat).toContain("{activityLineHost ? ( <PinnedWorkingLine");
-		/* The counts element is memoised (review round 1, m1): built inline it
-		 *  was a new object per streamed frame and defeated the line's memo. */
-		expect(line).toContain("trailing={lineCountsElement}");
-		expect(line).not.toContain("<ActivityCounts");
-		expect(flat).toContain(
-			"const lineCountsElement = useMemo( () => lineCounts.length > 0 ? ( <ActivityCounts counts={lineCounts} onOpen={openStatusSheet} /> ) : null, [lineCounts, openStatusSheet], );",
+		expect(slot).toContain(
+			"<ActivityCounts counts={lineCounts} onOpen={openStatusSheet} />",
 		);
-		expect(line).toContain("trailingStacked={activityCountsStack({");
-		/* The tasks/agents counts yield to a pending card (UX U12); the queue
-		 *  count is the only place the queue shows, so it does not. */
-		expect(SCREEN.replace(/\s+/g, " ")).toContain(
-			"activityCounts( pendingShowing ? null : {",
+		expect(slot).not.toContain("WorkingLine");
+		expect(slot).not.toContain("onStop");
+		expect(slot).not.toContain("startedS");
+		expect(SCREEN.slice(SCREEN.indexOf("<Composer", ask))).toContain(
+			"stopInert={stopInert}",
 		);
 	});
-	it("keeps the queued count on the card wherever there is no activity line (M1)", () => {
-		/* ONE flag, read twice: the line mounts where it is true and the card
-		 *  carries the count where it is false. Written as two conditions, a
-		 *  tablet (`tray` false) matched neither and the count was on no surface. */
+	it("keeps the queued count on the card wherever the portrait counts do not mount", () => {
 		const flat = SCREEN.replace(/\s+/g, " ");
-		expect(flat).toContain("queueOnCard={!activityLineHost}");
-		expect(flat.match(/\bactivityLineHost\b/g)).toHaveLength(3);
+		expect(flat).toContain("const dockCountsHost = tray && !compact;");
+		expect(flat).toContain("{dockCountsHost ? ( <ActivityCounts");
+		expect(flat).toContain("queueOnCard={!dockCountsHost}");
+		// Only tasks and agents yield to a pending decision; the queue still has
+		// no other portrait home.
+		expect(flat).toContain("activityCounts( pendingShowing ? null : {");
 	});
 });
 

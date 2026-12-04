@@ -535,9 +535,6 @@ export const CONTROL = {
 	 * check in `a11y.e2e.test.ts` have nothing to agree about. --- */
 	composerSend: "composer-send",
 	composerStop: "composer-stop",
-	/** The pinned working line's Stop: the composer's stop path, a second reach
-	 *  for it that stays put while the composer's disc is Steer (a draft typed). */
-	sessionWorkingStop: "session-working-stop",
 	composerAttach: "composer-attach",
 	/** The camera-access notice's Open Settings action, inside the attach sheet:
 	 *  the only way back after a refusal the OS will not re-ask. */
@@ -598,10 +595,7 @@ export const CONTROL = {
 	sessionSubagents: "session-subagents-chip",
 	/** The compact status row: the one control that opens working/tasks/agents. */
 	sessionStatusTray: "session-status-tray",
-	/** The activity line's trailing counts above the composer (visual audit D1):
-	 *  tasks, agents and the queued-message count behind ONE target that opens
-	 *  the status sheet. Replaces the two capsules (`session-tasks-chip`,
-	 *  `session-agents-chip`) that had a band of their own. */
+	/** Portrait dock: tasks, agents and queue share one status-sheet target. */
 	sessionActivityCounts: "session-activity-counts",
 	/** The ⋮ sheet's Tags row: the session's tags left the header (record §2.3,
 	 *  D-S1) and are one row of the always-present overflow menu. */

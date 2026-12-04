@@ -20,21 +20,14 @@ import {
 import { FolderPicker } from "@/features/home/home-pickers";
 import { homeEffortChip, modelLabel } from "@/features/home/picker-model";
 import { useStartup } from "@/features/new-session/use-startup";
-import {
-	activityCounts,
-	activityCountsStack,
-} from "@/features/session/activity-counts";
+import { activityCounts } from "@/features/session/activity-counts";
 import { askChipFacts } from "@/features/session/ask-chip";
 import {
 	AskChipDrawnContext,
 	AskChipHostContext,
 	useAskChipHostValue,
 } from "@/features/session/ask-chip-host";
-import {
-	askBarLabel,
-	blockingPending,
-	outstandingAsks,
-} from "@/features/session/asks";
+import { askBarLabel, blockingPending } from "@/features/session/asks";
 import { bridgeCardBodyServed } from "@/features/session/bridge-card-body";
 import {
 	attentionRecord,
@@ -73,10 +66,7 @@ import { SubagentsPanel } from "@/features/session/components/subagents-panel";
 import type { SupplementClient } from "@/features/session/components/supplement-block";
 import { TodosPanel } from "@/features/session/components/todos-panel";
 import { TranscriptList } from "@/features/session/components/transcript-list";
-import {
-	PinnedWorkingLine,
-	WorkingLine,
-} from "@/features/session/components/working-line";
+import { WorkingLine } from "@/features/session/components/working-line";
 import { createComposerCompaction } from "@/features/session/composer-compaction";
 import {
 	sessionFolderControl,
@@ -95,7 +85,6 @@ import { type PendingView, pendingView } from "@/features/session/pending";
 import { usePendingEchoes } from "@/features/session/pending-echo";
 import { collapsePendingTranscript } from "@/features/session/pending-layout";
 import {
-	pinnedWorkingLine,
 	projectSubagents,
 	projectTodos,
 	workingLine,
@@ -160,7 +149,7 @@ import { PaneHeader, SplitView } from "@/ui/components/adaptive";
 import { useChromeGlass } from "@/ui/components/chrome-surface";
 import { Sheet } from "@/ui/components/sheet";
 import { DrawerSwipeClaim } from "@/ui/drawer-swipe-claim";
-import { TOUCH_FLOOR, useCompactChrome, useLayout } from "@/ui/layout";
+import { useCompactChrome, useLayout } from "@/ui/layout";
 import {
 	COMPACT_COMPOSER_SHARE,
 	COMPACT_OPEN_PANEL_SHARE,
@@ -385,7 +374,7 @@ function Session() {
 		slashDraft: draftSlashQuery(composer.draft) !== null,
 	});
 	/* Retain the busy layout, not its authority: replacing the Stop branch
-	 * drops the pinned counts and moves the composer's menu under Stop. Only
+	 * moves the composer's menu under Stop. Only
 	 * the accepted visit can send a session-scoped abort; warm-cache frames
 	 * do not count as streaming and cannot reserve a Stop slot. */
 	const abortSupported = controlPolicy.allows("abort");
@@ -631,23 +620,6 @@ function Session() {
 	// `null` in, `null` out: the working line exists only while the runtime names an
 	// activity, and a placeholder projection would be this screen inventing one.
 	const working = projection === null ? null : workingLine(projection);
-	/* The phone's working line is PINNED above the dock (see `PinnedWorkingLine`):
-	 *  on a tray layout the inline region is not rendered, and before this the
-	 *  line lived only inside the status sheet — the "no thinking indicator" the
-	 *  operator reported. Memoised on its three wire inputs so the pinned row's
-	 *  props stay referentially stable across the ~10 Hz projection frames. */
-	const pinnedActivity = projection?.activity ?? "";
-	const pinnedStartedS = projection?.activity_started_s ?? null;
-	const pinnedStreaming = projection?.streaming === true;
-	const pinned = useMemo(
-		() =>
-			pinnedWorkingLine({
-				streaming: pinnedStreaming,
-				activity: pinnedActivity,
-				activity_started_s: pinnedStartedS,
-			}),
-		[pinnedStreaming, pinnedActivity, pinnedStartedS],
-	);
 
 	/* What the composer's chips can say, and whether they are still waiting.
 	 *
@@ -1372,9 +1344,8 @@ function Session() {
 					)
 				: null,
 	};
-	/* The activity line's trailing counts, rebuilt only when a NUMBER moves: the
-	 *  screen re-renders on every streamed frame, and a fresh array each time
-	 *  would defeat the memo on the row that paints them. */
+	/* Keep the count props stable across streamed frames. A pending decision
+	 *  takes priority over tasks/agents, but the queue has no other portrait home. */
 	const tasksOpen = trayFacts.tasks?.open ?? null;
 	const tasksTotal = trayFacts.tasks?.total ?? null;
 	const agentsRunning = trayFacts.agents?.running ?? null;
@@ -1408,25 +1379,9 @@ function Session() {
 		],
 	);
 	const openStatusSheet = useCallback(() => setStatusSheetOpen(true), []);
-	/* The counts ELEMENT, memoised like the array it paints (review round 1,
-	 *  m1): `PinnedWorkingLine` and `WorkingLine` are `memo`'d so they skip the
-	 *  ~10 Hz streamed frames, and an element built inline is a new object on
-	 *  every one of those frames — it fails the shallow compare and re-renders
-	 *  both whenever any count exists. */
-	const lineCountsElement = useMemo(
-		() =>
-			lineCounts.length > 0 ? (
-				<ActivityCounts counts={lineCounts} onOpen={openStatusSheet} />
-			) : null,
-		[lineCounts, openStatusSheet],
-	);
-	/* WHERE THE ACTIVITY LINE LIVES: a portrait phone. Short landscape keeps its
-	 *  one-line tray and a tablet its inline panels, and neither has this line —
-	 *  so this ONE flag also tells the composer whether the queued count is
-	 *  already on screen above it or must stay on the card (review round 1, M1:
-	 *  two separately written conditions is how the count went missing on a
-	 *  tablet). */
-	const activityLineHost = tray && !compact;
+	/* One owner for the queue count: the portrait dock or the composer card.
+	 *  Short landscape keeps its status tray and tablets their inline panels. */
+	const dockCountsHost = tray && !compact;
 
 	const statusStrip =
 		hasStatus && (!compact || projection?.context_tokens != null) ? (
@@ -1863,33 +1818,10 @@ function Session() {
 						measureRecovery("after", event.nativeEvent.layout.height)
 					}
 				>
-					{/* Not in short landscape (review R1-3): there the one-line status
-					    tray at the top already leads with the activity, and a second
-					    copy here would both repeat it and spend a row of the tightest
-					    layout. The composer's ■ stays the Stop there. */}
-					{/* ONE ACTIVITY LINE (visual audit D1). The Tasks/Agents capsules
-					    had a 48 pt band of their own under this line, and the queued
-					    count a chip on the composer's strip; they are now the line's
-					    trailing counts and open the same status sheet. A pending card
-					    owns the slot's attention while it is up, so the tasks/agents
-					    counts yield to it as the capsules did (UX U12); the queue
-					    count does not, because nothing else on the screen shows it. */}
-					{activityLineHost ? (
-						<PinnedWorkingLine
-							line={pinned}
-							onStop={stopMounted ? composer.stop : undefined}
-							stopInert={stopInert}
-							stopping={composer.stopping}
-							gapBelow={outstandingAsks(projection?.asks).length > 0}
-							trailing={lineCountsElement}
-							trailingStacked={activityCountsStack({
-								width: viewportWidth,
-								scale: effectiveScale,
-								counts: lineCounts,
-								touchFloor: TOUCH_FLOOR,
-							})}
-							testID={SURFACE.sessionWorkingLine}
-						/>
+					{/* Intent belongs to the live transcript turn; the composer keeps
+					    Stop. Counts need no extra wrapper when there is nothing to show. */}
+					{dockCountsHost ? (
+						<ActivityCounts counts={lineCounts} onOpen={openStatusSheet} />
 					) : null}
 					<AskBar
 						/* Withheld when the relay forwards no ask op: the bar's only
@@ -1979,7 +1911,7 @@ function Session() {
 						ended={ended}
 						error={pending === null ? (composer.error ?? chipError) : null}
 						queuedCount={queuedCount}
-						queueOnCard={!activityLineHost}
+						queueOnCard={!dockCountsHost}
 						/* The context % and spend ride the meta line on a phone (D-S3);
 						 *  a tablet keeps its inline status strip, which already shows them. */
 						contextLabel={tray && !compact ? trayFacts.context : null}
@@ -2168,8 +2100,8 @@ function Session() {
 			/>
 			{/* PORTRAIT PHONE: no under-header row. Its facts moved where the relay
 			    puts them (record §2.2, D-S3): the state into the header subtitle, the
-			    task and agent counts onto the activity line above the composer
-			    (`ActivityCounts` below), and the context % into the composer's More
+			    task and agent counts above the composer (`ActivityCounts`), and the
+			    context % into the composer's More
 			    sheet. Short landscape keeps the
 			    one-line tray — its own budgeted layout, outside this pass. */}
 			{tray ? (
