@@ -28,6 +28,7 @@
  * defect rather than a build failure.
  */
 
+import type { SegmentGeometry, SegmentMode } from "@/ui/segment-fit";
 import { LARGE_TEXT_SCALE, lineBoxPt } from "@/ui/text-scale";
 import { type ColorRole, TOUCH_TARGET } from "@/ui/tokens.gen";
 
@@ -388,11 +389,47 @@ export const fieldScrollEnabled = (
 export const fieldClasses = (
 	state: FieldState = "rest",
 	options: { inComposer?: boolean } = {},
+): string => fieldClassesIn("text-body", state, options);
+
+/**
+ * The `body` step WITHOUT its line height, for a single-line iOS field (issue
+ * #428). iOS adds a `TextInput`'s line height beyond the font's own line ABOVE
+ * the glyphs, so `text-body`'s 24 pt line put the text and placeholder ~2 pt
+ * below the field's centre (measured on an iPhone 17 Pro). Each class reads
+ * the same token variable `text-body` does — the size keeps the 16 pt no-zoom
+ * floor and the runtime text scale, which publishes `--text-body` — so this is
+ * the step minus one declaration, not a second type ramp and not an override
+ * racing `text-body` for the same property.
+ */
+const SINGLE_LINE_IOS_BODY =
+	"font-sans text-(length:--text-body) font-(weight:--text-body--font-weight) tracking-(--text-body--letter-spacing)";
+
+/**
+ * `Input`'s classes: `fieldClasses`, with the iOS single-line type above.
+ * Android and web keep `text-body` (they centre a single line within its line
+ * box), and `Textarea` keeps it everywhere, because a multi-line field needs
+ * its line height between lines.
+ */
+export const inputFieldClasses = (
+	state: FieldState,
+	platform: string,
+): string =>
+	platform === "ios"
+		? fieldClassesIn(SINGLE_LINE_IOS_BODY, state, {})
+		: fieldClasses(state);
+
+const fieldClassesIn = (
+	type: string,
+	state: FieldState,
+	options: { inComposer?: boolean },
 ): string => {
 	// Fill is `elevated` inside the composer and `surface` standalone.
 	const fill = options.inComposer ? "bg-elevated" : "bg-surface";
-	const base =
-		"min-h-11 rounded-sm border px-3 py-2 text-body text-ink web:outline-none";
+	const base = cx(
+		"min-h-11 rounded-sm border px-3 py-2",
+		type,
+		"text-ink web:outline-none",
+	);
 	switch (state) {
 		case "disabled":
 			return cx(base, `bg-sunken border-hairline ${CONTROL_DISABLED_INK}`);
@@ -1095,6 +1132,20 @@ export const segmentedItemClasses = (state: ControlState = {}): string =>
 /** The selected label's extra weight — the second, non-colour channel. */
 export const segmentedLabelWeight = (selected: boolean): string =>
 	selected ? "font-semibold" : "font-normal";
+
+/** What `segmentedTrackClasses` and `segmentedItemClasses` draw around a
+ *  label, for `useSegmentFit`: the track's 1 pt `border` and `p-0.5` per side,
+ *  no gap, and the option's `px-3` on both sides. */
+export const SEGMENTED_FIT: SegmentGeometry = { inset: 3, gap: 0, chrome: 24 };
+
+/**
+ * An option's flex sizing (issue #427). Equal shares (`min-w-0 flex-1`) when
+ * every label fits one; otherwise `grow shrink-0`, so a label is never shrunk
+ * below its words while `grow` still fills the track, and the wrapping track
+ * moves an option that no longer fits onto its own line (large text).
+ */
+export const segmentedOptionClasses = (mode: SegmentMode): string =>
+	mode === "equal" ? "min-w-0 flex-1" : "grow shrink-0";
 
 /* -------------------------------------------------------------------------- */
 /* Skeleton                                                                   */
