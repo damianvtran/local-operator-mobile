@@ -672,6 +672,60 @@ describe("Commands visit and native dismissal", () => {
 		expect(screen.editor().picker.returnFocus).toBe(false);
 	});
 
+	/* #433 (iPhone 17 Pro, TestFlight 1765): `/` into an empty field did not
+	 *  open. The open must not depend on a keystroke-time `AppState` read: RN's
+	 *  `AppState.currentState` is the native constant captured at module init
+	 *  until an event or the `getCurrentAppState` reply lands
+	 *  (`Libraries/AppState/AppState.js`), iOS answers "unknown" for a state
+	 *  outside its map (`React/CoreModules/RCTAppState.mm`), and a reader who
+	 *  is typing is the evidence the app is in front. */
+	it.each(["unknown", "extension"] as const)(
+		"opens on / in an empty field when AppState reports %s",
+		async (state) => {
+			route.appState = state;
+			const screen = await mountCommands();
+			await screen.type("/");
+			expect(screen.editor().picker.query).toBe("");
+			expect(native.events).toEqual(["native:present"]);
+		},
+	);
+
+	it("opens on / again after a dismissal and a cleared field", async () => {
+		const screen = await mountCommands();
+		await screen.type("/");
+		await act(async () => native.presses.get(CONTROL.sheetClose)?.onPress?.());
+		await act(async () => vi.runOnlyPendingTimers());
+		expect(screen.editor().picker.query).toBeNull();
+		await screen.type("");
+		await screen.type("/");
+		expect(screen.editor().picker.query).toBe("");
+		expect(native.events).toEqual([
+			"native:present",
+			"native:dismiss",
+			"native:dismissed",
+			"native:present",
+		]);
+	});
+
+	it("does not arm from a keystroke between a leave event and the return render", async () => {
+		const screen = await mountCommands();
+		await act(async () => {
+			blurred();
+			screen.editor().picker.edit("/help");
+			route.focused = true;
+		});
+		await act(async () => {
+			appState("background");
+			screen.editor().picker.edit("/rename");
+			appState("active");
+		});
+		expect(screen.editor().draft).toBe("/rename");
+		expect(native.events).toEqual([]);
+		// The visit is live again: the next new token opens.
+		await screen.type("/");
+		expect(native.events).toEqual(["native:present"]);
+	});
+
 	it("keeps fill-only arguments editable, and an immediate refusal leaves the exact command retryable", async () => {
 		const screen = await mountCommands();
 		await screen.type("/re");
