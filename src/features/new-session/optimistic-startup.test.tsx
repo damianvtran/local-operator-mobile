@@ -50,6 +50,14 @@ vi.mock("react-native", async (importOriginal) => {
 		ScrollView: host("div"),
 	};
 });
+/* The live bar is the REAL `TurnBar` (that is the point: one bar, one look); only
+ * its native chevron icon is stubbed, as `turn-bar.test.ts` does. */
+vi.mock("lucide-react-native", async () => {
+	const { createElement } = await import("react");
+	return {
+		ChevronRight: () => createElement("svg", { "data-chevron": "" }),
+	};
+});
 vi.mock("@/ui/appearance", async () => {
 	const { THEMES } = await import("@/ui/tokens.gen");
 	return {
@@ -91,13 +99,6 @@ vi.mock("@/features/session/components/transcript-image", async () => {
 				"data-entry": entryId,
 				src: transcriptImages.peek(load, entryId, index)?.uri ?? "SKELETON",
 			}),
-	};
-});
-vi.mock("@/features/session/components/working-line", async () => {
-	const { createElement } = await import("react");
-	return {
-		WorkingLine: ({ activity, testID }: { activity: string; testID: string }) =>
-			createElement("p", { "data-testid": testID }, activity),
 	};
 });
 const runtime = {
@@ -234,7 +235,25 @@ describe("2 — the first message is on screen before the start returns", () => 
 		expect(markup).toContain('data-testid="pending-echo-cmd-1"');
 		expect(markup).toContain(t("mobile.session.pending_echo.sending"));
 		expect(markup).toContain('data-testid="startup-working-line"');
-		expect(markup).toContain(t("relay.chrome.session.subtitle.working_plain"));
+		/* The optimistic bar is the turn bar's own look (shimmering "Thinking"),
+		 * not the retired spinner row's "Working" — and nothing to open behind it. */
+		expect(markup).toContain(t("relay.transcript.tool_group.thinking"));
+		expect(markup).not.toContain(
+			t("relay.chrome.session.subtitle.working_plain"),
+		);
+		expect(markup).not.toContain("data-chevron");
+	});
+
+	it("names the agent a chat was started with until the turn reports in", () => {
+		const markup = renderToStaticMarkup(
+			createElement(StartupPreview, {
+				echoes: [echo()],
+				startingAs: "Lopdev",
+			}),
+		);
+		expect(markup).toContain(
+			t("mobile.home.identity.starting_with", { name: "Lopdev" }),
+		);
 	});
 
 	it("a failed row is marked and gets no working line spinning beside it", () => {
@@ -357,6 +376,127 @@ describe("4 — the image is in the optimistic bubble, and stays at handover", (
 		// A relay answer is not a seed and stays.
 		expect(transcriptImages.peek(loader, "relay-row", 0)?.uri).toBe(
 			"blob:relay",
+		);
+	});
+});
+
+/**
+ * Operator report (2026-12-04): "there are two thinking indicators — `Thinking
+ * 18s ›` and under it `⁞ thinking 3s`. I want ONE element, like desktop." The
+ * second was the startup tail's spinner row, mounted under the transcript list
+ * for the whole turn. The list stands in as its pending slot here, so what the
+ * tail adds is exactly what these assert: ONE live bar when no real row of the
+ * turn carries liveness, and NONE beside one that does.
+ */
+describe("5 — one live indicator per turn", () => {
+	const user = { id: "u1", kind: "user", text: "look into it" };
+	const tool = (state: string) => ({
+		id: "tc-1",
+		kind: "tool",
+		text: "",
+		tool_name: "web_search",
+		tool_state: state,
+		details: {},
+		images: [],
+	});
+	const bars = (markup: string) =>
+		markup.match(/data-testid="startup-working-line"/g)?.length ?? 0;
+	const render = (
+		extra: Partial<Parameters<typeof StartupTranscript>[0]> = {},
+	) =>
+		renderToStaticMarkup(
+			createElement(StartupTranscript, {
+				sessionId: "s1",
+				onStreaming: () => {},
+				...extra,
+			}),
+		);
+
+	it("first token: a running turn with nothing painted yet shows exactly one bar", () => {
+		runtime.projection = {
+			pending: null,
+			streaming: true,
+			activity: "thinking",
+			activity_started_s: 3,
+		};
+		runtime.entries = [user];
+		const markup = render();
+		expect(bars(markup)).toBe(1);
+		expect(markup).toContain(t("relay.transcript.tool_group.thinking"));
+		// The relay's lowercase activity verb was the second indicator's text.
+		expect(markup).not.toContain(">thinking<");
+		expect(markup).not.toContain("data-chevron");
+	});
+
+	it.each([
+		["a running tool", [user, tool("running")]],
+		["thinking between tool calls", [user, tool("done")]],
+		[
+			"streamed answer text",
+			[
+				user,
+				{ id: "a1", kind: "assistant", text: "Nothing urgent", images: [] },
+			],
+		],
+		["live reasoning", [user, { id: "r1", kind: "reasoning", text: "hm" }]],
+	])(
+		"adds no bar beside the row that already carries the turn: %s",
+		(_name, rows) => {
+			runtime.projection = {
+				pending: null,
+				streaming: true,
+				activity: "thinking",
+				activity_started_s: 3,
+			};
+			runtime.entries = rows;
+			expect(bars(render())).toBe(0);
+		},
+	);
+
+	it("a blank assistant placeholder or a notice does not count as the turn's carrier", () => {
+		runtime.projection = {
+			pending: null,
+			streaming: true,
+			activity: "thinking",
+			activity_started_s: 3,
+		};
+		runtime.entries = [
+			user,
+			{ id: "n1", kind: "notice", text: "MCP server unavailable", details: {} },
+			{ id: "a0", kind: "assistant", text: "", images: [] },
+		];
+		expect(bars(render())).toBe(1);
+	});
+
+	it("a settled turn paints no bar", () => {
+		runtime.projection = {
+			pending: null,
+			streaming: false,
+			activity: "",
+			stop_reason: "completed",
+		};
+		runtime.entries = [
+			user,
+			{ id: "a1", kind: "assistant", text: "Done", images: [] },
+		];
+		expect(bars(render())).toBe(0);
+	});
+
+	it("a message sent into a settled conversation shows the bar until its own rows arrive", () => {
+		runtime.projection = { pending: null, streaming: false, activity: "" };
+		// The older turn carries liveness; the unanswered echo opens a NEWER turn.
+		runtime.entries = [
+			user,
+			{ id: "a1", kind: "assistant", text: "Done", images: [] },
+		];
+		expect(bars(render({ echoes: [echo({ commandId: "cmd-2" })] }))).toBe(1);
+	});
+
+	it("a failed echo is withheld from the bar, as before", () => {
+		runtime.projection = { pending: null, streaming: false, activity: "" };
+		runtime.entries = [];
+		expect(bars(render({ echoes: [echo({ failure: "unconfirmed" })] }))).toBe(
+			0,
 		);
 	});
 });

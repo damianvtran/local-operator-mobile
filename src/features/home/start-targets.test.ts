@@ -21,7 +21,7 @@ import {
 	startTargetLicensed,
 	startTargetRefusal,
 	startTargetSupport,
-	startupWorkingLabel,
+	startupLiveBarLabel,
 	targetFromSelection,
 } from "@/features/home/start-targets";
 import {
@@ -370,17 +370,15 @@ describe("what a started conversation says it is bound to (PR #358 U1/D1)", () =
 		).toStrictEqual(CODER);
 	});
 
-	it("names the target on the working line a start actually draws (D2)", () => {
-		expect(startupWorkingLabel(false, "", "Lopdev")).toBe(
+	it("names the target on the live bar a start actually draws (D2)", () => {
+		expect(startupLiveBarLabel(false, "Lopdev")).toBe(
 			t("mobile.home.identity.starting_with", { name: "Lopdev" }),
 		);
-		expect(startupWorkingLabel(false, "", null)).toBe(
-			t("relay.chrome.session.subtitle.working_plain"),
-		);
-		// The turn's own activity wins once it reports one.
-		expect(startupWorkingLabel(true, "Reading files", "Lopdev")).toBe(
-			"Reading files",
-		);
+		// No target: the bar's own catalogued "Thinking" (null = no override).
+		expect(startupLiveBarLabel(false, null)).toBeNull();
+		// Once the turn is running it is no longer "starting", and the relay's
+		// activity verb is not echoed: that second indicator is what this retired.
+		expect(startupLiveBarLabel(true, "Lopdev")).toBeNull();
 	});
 });
 

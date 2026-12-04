@@ -2,11 +2,12 @@ import { useIsFocused, useRouter } from "expo-router";
 import { memo, useEffect, useMemo } from "react";
 import { ScrollView, Text, View, type ViewStyle } from "react-native";
 import type { TranscriptEntry } from "@/contracts";
-import { startupWorkingLabel } from "@/features/home/start-targets";
+import { startupLiveBarLabel } from "@/features/home/start-targets";
+import { newestTurnCarriesLiveness } from "@/features/new-session/startup-live-bar";
 import { PendingEchoRows } from "@/features/session/components/pending-echo-row";
 import type { SupplementClient } from "@/features/session/components/supplement-block";
 import { TranscriptList } from "@/features/session/components/transcript-list";
-import { WorkingLine } from "@/features/session/components/working-line";
+import { LiveTurnBar } from "@/features/session/components/turn-bar";
 import type { ImageLoader } from "@/features/session/image-cache";
 import {
 	owedPendingEchoes,
@@ -26,21 +27,30 @@ import { Button } from "@/ui/components/button";
 
 /**
  * The tail of a just-started conversation: the reader's optimistic rows
- * (`startup-echoes.ts`) and, under them, the working line.
+ * (`startup-echoes.ts`) and, under them, the turn's live bar WHEN NOTHING ELSE
+ * CARRIES IT.
  *
- * THE WORKING LINE SHOWS FROM THE SEND, not from the stream's first frame
+ * THE LIVE BAR SHOWS FROM THE SEND, not from the stream's first frame
  * (operator, TestFlight 906: "the thinking state, etc are resolved immediately
  * so that things feel responsive"). While any row is still live (no failure)
  * the turn is, for the reader, already underway; a failed row is the honest
- * state instead, so the line is withheld beside it rather than spinning over a
- * message that did not go. Once the projection is live it names the activity
- * itself. The label falls back to the relay's own "Working" (`working_plain`),
- * which is also `WorkingLine`'s own fallback — no new copy.
+ * state instead, so the bar is withheld beside it rather than shimmering over a
+ * message that did not go.
+ *
+ * ONE INDICATOR PER TURN (operator: "just one element, like desktop"). This used
+ * to be a spinner row (`WorkingLine`) that stayed mounted under the transcript
+ * list for the whole turn, so once the list painted its own `Thinking 18s ›`
+ * bar the reader saw two things for one turn. The bar here is the SAME bar the
+ * list paints (`LiveTurnBar`: shimmer, clock, geometry) and is dropped the
+ * moment a real row of the turn carries liveness (`carried`; see
+ * `newestTurnCarriesLiveness`), which is when the list's own bar takes over in
+ * the same slot. A running turn with nothing painted yet (first token, a
+ * reasoning-model's opening think) still gets exactly one.
  */
 export const StartupPendingTail = memo(function StartupPendingTail({
 	echoes,
 	running,
-	activity,
+	carried = false,
 	startedS,
 	onPutBack,
 	loadImage,
@@ -49,7 +59,11 @@ export const StartupPendingTail = memo(function StartupPendingTail({
 	echoes: readonly PendingEcho[];
 	/** The projection says a turn is alive. */
 	running: boolean;
-	activity: string;
+	/** The newest turn already paints a row that carries its liveness, so the list
+	 *  owns the indicator (`newestTurnCarriesLiveness`). Ignored while an
+	 *  unanswered echo is live: that echo opens a NEWER turn than any row. */
+	carried?: boolean;
+	/** Seconds the current phase has run, from the wire; seeds the bar's clock. */
 	startedS: number | null;
 	onPutBack?: (commandId: string) => void;
 	loadImage?: ImageLoader;
@@ -58,7 +72,7 @@ export const StartupPendingTail = memo(function StartupPendingTail({
 	startingAs?: string | null;
 }) {
 	const live = echoes.some((echo) => echo.failure === undefined);
-	const working = running || live;
+	const working = live || (running && !carried);
 	if (echoes.length === 0 && !working) return null;
 	return (
 		<View testID={SURFACE.startupPendingTail}>
@@ -70,13 +84,11 @@ export const StartupPendingTail = memo(function StartupPendingTail({
 				surface="startup"
 			/>
 			{working ? (
-				<View className="px-2 py-1">
-					<WorkingLine
-						activity={startupWorkingLabel(running, activity, startingAs)}
-						startedS={running ? startedS : null}
-						testID={SURFACE.startupWorkingLine}
-					/>
-				</View>
+				<LiveTurnBar
+					label={startupLiveBarLabel(running, startingAs)}
+					elapsedS={running ? (startedS ?? 0) : 0}
+					testID={SURFACE.startupWorkingLine}
+				/>
 			) : null}
 		</View>
 	);
@@ -115,7 +127,6 @@ export function StartupPreview({
 			<StartupPendingTail
 				echoes={echoes}
 				running={false}
-				activity=""
 				startedS={null}
 				onPutBack={onPutBack}
 				startingAs={startingAs}
@@ -167,11 +178,12 @@ export function StartupTranscript({
 	}, [entries, onWitness]);
 	const running =
 		runtime.projection !== null && turnRunning(runtime.projection);
+	const carried = useMemo(() => newestTurnCarriesLiveness(entries), [entries]);
 	const pending = (
 		<StartupPendingTail
 			echoes={owed}
 			running={running}
-			activity={runtime.projection?.activity ?? ""}
+			carried={carried}
 			startedS={runtime.projection?.activity_started_s ?? null}
 			onPutBack={onPutBack}
 			loadImage={runtime.loadImage}
