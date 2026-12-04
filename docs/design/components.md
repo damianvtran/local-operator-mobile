@@ -468,6 +468,7 @@ longer, screen-reader-aware lifetime is in § 9.
 | Selected item | `surface` fill + `accent` label + **a heavier label weight** | `accent-muted` fill + `accent-active`/`accent-hover` label |
 | Corner | `radius.sm` | `radius.sm`, track `radius.sm` |
 | Height | 44 | 36 visual / 44 hit |
+| Width | — | Equal shares when every label fits one; otherwise each option is as wide as its label and the track wraps (large text, long translations). Measured, never assumed (`src/ui/segment-fit.ts`) |
 | Motion | the indicator moves at `duration.base` (180 ms) — the shortest duration in which a *position* change reads as movement rather than a jump | none |
 
 **Selection is never colour alone:** the selected tab carries the heavier weight
