@@ -290,6 +290,44 @@ describe("one workspace drawer above the mounted chat", () => {
 		await act(async () => controller.reveal());
 		expect(pane).not.toHaveBeenCalled();
 	});
+	it("a prime that never opens the drawer gives the remembered pane back (R1-2)", async () => {
+		const pane = vi.fn(() => null);
+		const adapter = {
+			bridgePane: pane,
+			bridgeBadge: {
+				count: null,
+				state: "unavailable" as const,
+				a11yLabel: "Synthetic Bridge unavailable",
+			},
+		};
+		await mount(adapter);
+		/* A tap or a scroll on a channel: primed for Team Bridge, then dropped.
+		 *  The drawer never showed that pane, so the next open is on Agents. */
+		await act(async () => controller.prime("team-bridge"));
+		await act(async () => controller.abandon());
+		pane.mockClear();
+		await act(async () => controller.open());
+		expect(pane).not.toHaveBeenCalled();
+	});
+	it("a prime that does open the drawer keeps the pane it asked for (R1-2)", async () => {
+		const pane = vi.fn(() => null);
+		await mount({
+			bridgePane: pane,
+			bridgeBadge: {
+				count: null,
+				state: "unavailable" as const,
+				a11yLabel: "Synthetic Bridge unavailable",
+			},
+		});
+		await act(async () => controller.prime("team-bridge"));
+		await act(async () => controller.reveal());
+		await act(async () => controller.settle(true));
+		await act(async () => controller.abandon());
+		/* The close re-renders the panel: still Team Bridge, nothing restored. */
+		pane.mockClear();
+		await act(async () => controller.close());
+		expect(pane).toHaveBeenCalled();
+	});
 	it("a prime without a Bridge adapter stays on Agents", async () => {
 		await mount();
 		await act(async () => controller.prime("team-bridge"));

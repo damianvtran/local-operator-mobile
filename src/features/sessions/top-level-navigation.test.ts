@@ -17,6 +17,7 @@ import {
 	planTopLevelStack,
 	type StackRouteLike,
 	sessionTarget,
+	topLevelOpenFor,
 	topLevelResetFor,
 } from "@/features/sessions/top-level-navigation";
 
@@ -415,6 +416,64 @@ describe("topLevelResetFor: the root keeps exactly one (app) (#429)", () => {
 			"team-bridge",
 		]);
 		expect(payload.routes[0]?.state?.routes[0]).toBe(home);
+	});
+
+	it("[(auth), (app)] is not canonical: the reset drops welcome under the (app) (R1-1)", () => {
+		/* Cold start → welcome replaces (app) → Team Bridge's NAVIGATE pushes a
+		 *  new (app) on the root: welcome would sit under every channel, and the
+		 *  root's edge swipe would pop back to it. */
+		const root = rootOf([
+			{ key: "auth", name: "(auth)" },
+			appRoute("app-1", [home, route("team-bridge")]),
+		]);
+		const action = topLevelResetFor(root as never, channel);
+		expect(action?.target).toBe("root-stack");
+		const payload = action?.payload as unknown as RootPayload;
+		expect(payload.routes.map((r) => r.key)).toEqual(["app-1"]);
+		expect(payload.index).toBe(0);
+		expect(names(payload.routes[0]?.state?.routes ?? [])).toEqual([
+			"index",
+			CHANNEL,
+		]);
+		expect(payload.routes[0]?.state?.routes[0]).toBe(home);
+	});
+
+	it("[(auth)] alone resets the root to one fresh (app), never a root push (R1-1)", () => {
+		const root = rootOf([{ key: "auth", name: "(auth)" }]);
+		const action = topLevelResetFor(root as never, channel);
+		expect(action?.target).toBe("root-stack");
+		const payload = action?.payload as unknown as RootPayload & {
+			routeNames: string[];
+			stale: boolean;
+		};
+		expect(payload.routes).toHaveLength(1);
+		expect(payload.index).toBe(0);
+		expect(payload.routeNames).toEqual(["(app)", "(auth)", "+not-found"]);
+		const [app] = payload.routes as Array<{
+			name: string;
+			state?: { key?: string; stale?: boolean; routes: StackRouteLike[] };
+		}>;
+		expect(app?.name).toBe("(app)");
+		expect(names(app?.state?.routes ?? [])).toEqual(["index", CHANNEL]);
+		expect(app?.state?.routes[1]?.params).toEqual(channel.params);
+		/* No key and no `stale: false`: the (app) navigator mounting under the
+		 *  reset rehydrates the partial state (routeNames, keys) itself. */
+		expect(app?.state).not.toHaveProperty("stale");
+		expect(app?.state).not.toHaveProperty("key");
+	});
+
+	it("the hook resets a ready root with no (app) instead of navigating (R1-1)", () => {
+		const root = rootOf([{ key: "auth", name: "(auth)" }]);
+		const open = topLevelOpenFor(root as never, { name: "team-bridge" });
+		expect(open?.kind).toBe("reset");
+		/* Only a container that is not ready (no state to read) takes the URL. */
+		expect(topLevelOpenFor(undefined, { name: "team-bridge" })).toEqual({
+			kind: "navigate",
+			path: "/team-bridge",
+		});
+		/* A canonical root with the target already showing: nothing to do. */
+		const shown = rootOf([appRoute("app-1", [home, route("team-bridge")])]);
+		expect(topLevelOpenFor(shown as never, { name: "team-bridge" })).toBeNull();
 	});
 
 	it("collapses even when the target is already showing in the kept (app)", () => {

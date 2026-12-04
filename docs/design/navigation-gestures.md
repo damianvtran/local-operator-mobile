@@ -48,13 +48,17 @@ screen that is showing rather than stacking a second top-level screen.
 - Settings opened from the computer picker or the sidebar view's
   **More settings**.
 
-A notification tap on a reply opens `[Home, channel, thread]`: the thread nests
-over its channel in the same reset, so back from the thread reaches the channel.
+A notification tap on a reply, once the navigation container is ready, opens
+`[Home, channel, thread]`: the thread nests over its channel in the same reset,
+so back from the thread reaches the channel. A tap that arrives before the
+container is ready (a cold start) has no state to reset, so it navigates to the
+thread's URL and opens `[Home, thread]` with no channel under it.
 
 `src/features/sessions/top-level-navigation.ts` owns the plan (`planTopLevelStack`)
 and the one hook (`useOpenTopLevel`) every call site uses.
-`top-level-push-ledger.test.ts` fails on any `router.push` or `router.replace`
-whose destination is a top-level route other than Home. Each allowed exception
+`top-level-push-ledger.test.ts` fails on any `router.push`, `router.replace`,
+`router.navigate` or `router.dismissTo` whose destination is a top-level route
+other than Home. Each allowed exception
 names its reason in the test.
 
 ### One `(app)` on the root
@@ -65,9 +69,14 @@ route is `(app)`. From an `(auth)` screen, `router.replace("/")` or a push to
 `/team-bridge` therefore acts on the root stack and leaves a second `(app)` there.
 A top-level screen inside that second group is popped by the root stack's edge
 swipe, which its own `gestureEnabled: false` cannot stop, and the reader slides
-back into the first group (#429). When the root holds more than one `(app)` or
-`(app)` is not on top, `useOpenTopLevel` resets the root itself to the visible
-`(app)` with the planned stack.
+back into the first group (#429). The same pop happens when `(app)` shares the
+root with an `(auth)` screen: on a cold start, Home's landing replaces `(app)`
+with welcome, and a Team Bridge open from there pushes a new `(app)` beside it,
+so the root edge swipe slides back to welcome. Unless `(app)` is the root's only
+route, `useOpenTopLevel` resets the root itself to the visible `(app)` with the
+planned stack. When no `(app)` is mounted at all, it resets the root to a fresh
+`(app)` rather than navigating, which would push the group beside `(auth)`
+again. Only a container that is not ready yet takes the URL.
 
 ## The drawer
 
@@ -128,7 +137,9 @@ finger 1:1 and a release resumes the curve from the position the finger left it.
   drawer on the Team Bridge pane, as that screen's ☰ does
   (`drawerPaneForRoute`). Every other route opens the pane the drawer last
   showed. Only a new shell takes the requested pane; a touch that interrupts
-  a panel that is still settling keeps the pane that panel shows.
+  a panel that is still settling keeps the pane that panel shows. A touch that
+  never opens the drawer (a tap, a scroll, or a touch cancelled before it
+  drags) gives the previous pane back when `abandon` drops the shell.
 - **Keyboard**: dismissed when the gesture ACTIVATES, not at touch-down.
 - **Android**: the pan's start region is shrunk by 24 dp on both edges
   (`hitSlop` with negative insets), so the system back strips stay the system's.

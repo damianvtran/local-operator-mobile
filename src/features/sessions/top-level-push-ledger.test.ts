@@ -1,7 +1,7 @@
 /**
  * The source ledger for the navigation model's one rule: a top-level screen is
  * opened by `useOpenTopLevel` (a key-preserving RESET), never by
- * `router.push` or `router.replace`.
+ * `router.push`, `router.replace`, `router.navigate` or `router.dismissTo`.
  *
  * WHY A LEDGER (#429). The rule was stated in `docs/design/navigation-gestures.md`
  * and followed by every drawer pick, while four Team Bridge entry points still
@@ -13,7 +13,8 @@
  * with the root's edge swipe. This scan makes a new push to a top-level path a
  * test failure instead of a device finding.
  *
- * WHAT IT SEES. Every `router.push(…)` / `router.replace(…)` in `src/` and `app/`
+ * WHAT IT SEES. Every `router.push(…)`, `router.replace(…)`, `router.navigate(…)`
+ * and `router.dismissTo(…)` in `src/` and `app/`
  * (tests excluded, comments stripped) whose destination is spelled in the call:
  * a string or template literal, an object's `pathname`, or one of the named
  * path constants/builders below. A destination computed elsewhere (`target.href`,
@@ -97,9 +98,13 @@ const stripComments = (source: string): string => {
 	return out;
 };
 
-const CALL = /\brouter\.(push|replace)\(/g;
+/* `navigate` and `dismissTo` open a top-level route as surely as a push: a
+ *  `dismissTo` whose route is not in the stack REPLACES the top (StackRouter's
+ *  `POP_TO`), so a community home's org switcher left `[Home, community,
+ *  team-bridge]` until R1-3 moved it to `useOpenTopLevel`. */
+const CALL = /\brouter\.(push|replace|navigate|dismissTo)\(/g;
 
-/** The argument text of each `router.push(`/`router.replace(` call. */
+/** The argument text of each matched `router.<method>(` call. */
 const routerCalls = (
 	source: string,
 ): Array<{ method: string; arg: string }> => {
@@ -197,7 +202,7 @@ const rel = (file: URL) => {
 };
 
 /**
- * Calls that open a top-level route by push or replace, deliberately, each with
+ * Calls that open a top-level route by a router method, deliberately, each with
  * the evidence that its stack shape is already the model's. A pick that could
  * stack two top-level screens never belongs here; fix it instead.
  */
@@ -212,7 +217,7 @@ const ALLOWED: Array<{ file: string; route: string; reason: string }> = [
 		file: "src/features/notifications/notification-detail.tsx",
 		route: "notifications/index",
 		reason:
-			"Back's fallback when `router.canGoBack()` is false: the detail is alone in its stack, so replacing it leaves one top-level screen. Follow-up outside #429.",
+			"Back's fallback when `router.canGoBack()` is false: the detail is alone in its stack, so replacing it leaves one top-level screen, but as `[Notifications]` with no Home under it, not the model's `[Home, Notifications]`. Moving it to useOpenTopLevel (which restores Home) is follow-up work outside #429.",
 	},
 ];
 
@@ -233,7 +238,7 @@ const scan = () =>
 describe("the top-level open ledger (#429)", () => {
 	const calls = scan();
 
-	it("its scanner sees a push, a replace, a pathname and a template; not a comment or a nested route", () => {
+	it("its scanner sees a push, a replace, a navigate, a dismissTo, a pathname and a template; not a comment or a nested route", () => {
 		const source = [
 			'router.push("/settings");',
 			'router.replace({ pathname: "/team-bridge/[tenantId]/[conversationId]", params });',
@@ -249,6 +254,8 @@ describe("the top-level open ledger (#429)", () => {
 			"	params,",
 			"};",
 			"router.replace(destination);",
+			'router.navigate("/schedules");',
+			'router.dismissTo("/team-bridge" as Parameters<typeof router.dismissTo>[0]);',
 		].join("\n");
 		expect(
 			routerCalls(source).map(
@@ -263,6 +270,8 @@ describe("the top-level open ledger (#429)", () => {
 			"-",
 			"-",
 			"team-bridge/[tenantId]/[conversationId]",
+			"schedules",
+			"team-bridge",
 		]);
 	});
 
@@ -277,7 +286,7 @@ describe("the top-level open ledger (#429)", () => {
 		);
 	});
 
-	it("no push or replace opens a top-level route", () => {
+	it("no push, replace, navigate or dismissTo opens a top-level route", () => {
 		const offenders = calls
 			.filter((call) => call.route !== null)
 			.filter(

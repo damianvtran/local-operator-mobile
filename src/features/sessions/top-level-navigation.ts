@@ -183,7 +183,7 @@ export const appStackOf = (
 };
 
 /**
- * Whether the root is the model's shape: exactly one `(app)`, on screen.
+ * Whether the root is the model's shape: one `(app)` and nothing else.
  *
  * WHY THE ROOT IS CHECKED AT ALL (#429). Expo Router aims a push or replace at
  * the deepest navigator where the current state and the destination agree
@@ -193,29 +193,57 @@ export const appStackOf = (
  * inside that second group is then popped by the root stack's edge swipe — its
  * own `gestureEnabled: false` cannot stop a gesture that belongs to the parent
  * — and the reader slides back into the first group's session.
+ *
+ * WHY NOTHING ELSE MAY SIT BESIDE IT (R1-1). Counting `(app)` entries is not
+ * enough: a cold start lands on welcome by replacing `(app)` with `(auth)`, and
+ * a Team Bridge open from there pushes a new `(app)` on the root. The result,
+ * `[(auth), (app)]`, has one `(app)` on screen, yet the root's edge swipe pops
+ * that `(app)` back to welcome under every channel.
  */
 const rootIsCanonical = (
 	rootState: RootStateLike,
 	app: RootRouteLike,
-): boolean =>
-	rootState.routes.filter((route) => route.name === APP_GROUP_ROUTE_NAME)
-		.length === 1 && focusedRootRoute(rootState) === app;
+): boolean => rootState.routes.length === 1 && rootState.routes[0] === app;
 
 /**
  * The RESET action for a pick, or null when there is nothing to do (the target
- * is already showing on a canonical root, or the `(app)` stack is not mounted).
+ * is already showing on a canonical root) or nothing to read (no root, or a root
+ * with neither a mounted `(app)` nor a key to reset).
  *
  * On a canonical root it resets the `(app)` stack alone. Otherwise it resets
  * the ROOT to that one `(app)` carrying the planned stack, dropping any second
- * `(app)` and any `(auth)` screen above it: a top-level pick is where the reader
- * asked to be, and the model has nothing beside or above `[Home, T]`.
+ * `(app)` and any `(auth)` screen beside it: a top-level pick is where the
+ * reader asked to be, and the model has nothing beside or above `[Home, T]`.
+ *
+ * A root with no `(app)` mounted at all (`[(auth)]`: welcome after a cold
+ * start) is reset to a FRESH `(app)` rather than navigated: a root `NAVIGATE`
+ * pushes the group beside `(auth)` and recreates the R1-1 shape. That `(app)`
+ * state carries no key and no `stale: false`, so the stack navigator mounting
+ * under the reset rehydrates it (keys, `routeNames`, `index`).
  */
 export const topLevelResetFor = (
 	rootState: RootStateLike | null | undefined,
 	target: TopLevelTarget,
 ): TopLevelResetAction | null => {
+	if (!rootState) return null;
 	const app = appStackOf(rootState);
-	if (!rootState || !app) return null;
+	if (!app) {
+		if (typeof rootState.key !== "string") return null;
+		return {
+			type: "RESET",
+			target: rootState.key,
+			payload: {
+				...rootState,
+				index: 0,
+				routes: [
+					{
+						name: APP_GROUP_ROUTE_NAME,
+						state: { routes: planTopLevelStack([], target) },
+					},
+				],
+			},
+		};
+	}
 	const routes = planTopLevelStack(app.state.routes, target);
 	const appState = {
 		...app.state,
@@ -270,6 +298,28 @@ export const pathForTarget = (target: TopLevelTarget): string => {
 };
 
 /**
+ * What one top-level open does: a RESET, the URL fallback, or nothing.
+ *
+ * Only a root that cannot be reset takes the URL — the cold-start deep link,
+ * before the container has a state to read. A ready root with no `(app)` is a
+ * reset like any other (R1-1).
+ */
+export const topLevelOpenFor = (
+	rootState: RootStateLike | null | undefined,
+	target: TopLevelTarget,
+):
+	| { kind: "reset"; action: TopLevelResetAction }
+	| { kind: "navigate"; path: string }
+	| null => {
+	const action = topLevelResetFor(rootState, target);
+	if (action) return { kind: "reset", action };
+	/* No action over a mounted `(app)` means the target is already showing. */
+	return appStackOf(rootState)
+		? null
+		: { kind: "navigate", path: pathForTarget(target) };
+};
+
+/**
  * The one way a top-level destination is opened: reset the `(app)` stack to
  * `[Home, target]` (or `[Home]`), key-preserving, with the drawer already
  * closing over the swap.
@@ -285,12 +335,9 @@ export const useOpenTopLevel = (): ((target: TopLevelTarget) => void) => {
 			const root = navigationRef.isReady()
 				? (navigationRef.getRootState() as RootStateLike | undefined)
 				: undefined;
-			if (!appStackOf(root)) {
-				router.navigate(pathForTarget(target) as never);
-				return;
-			}
-			const action = topLevelResetFor(root, target);
-			if (action) navigationRef.dispatch(action as never);
+			const open = topLevelOpenFor(root, target);
+			if (open?.kind === "reset") navigationRef.dispatch(open.action as never);
+			else if (open?.kind === "navigate") router.navigate(open.path as never);
 		},
 		[navigationRef],
 	);
