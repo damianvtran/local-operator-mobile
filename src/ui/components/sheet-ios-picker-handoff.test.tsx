@@ -171,6 +171,9 @@ vi.mock("react-native", async (importOriginal) => {
 								visible: props.visible,
 								animationType: "none",
 								onDismiss: props.onDismiss,
+								// RNW's Modal forwards it (`Modal/index.js` `onShowCallback`);
+								// with no animation it fires on every `visible` → true.
+								onShow: props.onShow,
 							},
 							props.children,
 						),
@@ -550,6 +553,22 @@ describe("Commands visit and web dismissal", () => {
 		expect(dismissalsOwed()).toBe(0);
 		expect(screen.editor().draft).toBe("/help");
 		expect(screen.command).not.toHaveBeenCalled();
+	});
+
+	/* QA round 1 (web), Q1: the exit's `visible` false → true flip re-fired the
+	 *  Modal's `onShow`, so every animated close logged a second `shown` and
+	 *  `shown` stopped proving a presentation. */
+	it("records one shown per open: an animated close adds no entry", async () => {
+		const opened = await openWebCommands();
+		const atOpen = slashPickerDiagnostics();
+		expect(atOpen).toMatch(OPENED_THEN_SHOWN);
+		native.finishExit = null;
+		await act(async () => native.presses.get(CONTROL.sheetClose)?.onPress?.());
+		const finish = native.finishExit as (() => void) | null;
+		expect(finish).toBeTypeOf("function");
+		await act(async () => finish?.());
+		expect(opened.portal.childNodes).toHaveLength(0);
+		expect(slashPickerDiagnostics()).toBe(atOpen);
 	});
 
 	it("removes an open portal without starting an exit when backgrounded", async () => {

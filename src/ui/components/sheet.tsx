@@ -1281,7 +1281,12 @@ export const Sheet = ({
 				animationType="none"
 				onRequestClose={onClose}
 				onShow={() => {
-					onShown?.();
+					/* Only for an open the caller asked for (QA round 1, Q1). An animated
+					 *  close hands the Modal `visible` false → true → false (`exiting` is
+					 *  set in a passive effect), and RNW fires `onShow` on that `true`, as
+					 *  iOS re-presents on it (`exitInstantly`): reported, every close
+					 *  read as a second presentation and `shown` no longer proved one. */
+					if (visible) onShown?.();
 					if (!focusTitle || !titleRef.current) return;
 					if (Platform.OS === "web")
 						(titleRef.current as unknown as HTMLElement).focus({
