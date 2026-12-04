@@ -228,6 +228,9 @@ const { SlashSheet } = await import(
 	"@/features/session/components/slash-sheet"
 );
 const { useSlashPicker } = await import("@/features/session/use-slash-picker");
+const { slashPickerDiagnostics } = await import(
+	"@/features/session/slash-diagnostics"
+);
 const { sendSlashCommand } = await import("@/features/session/send-slash");
 const { slashTap, slashTapRequest } = await import("@/features/session/slash");
 const { createAttachmentSheetHandoff, DISMISS_FALLBACK_MS } = await import(
@@ -402,6 +405,10 @@ describe("iOS attach sheet → system picker, against the native modal host", ()
 	});
 });
 
+/* The newest refused-open entry (`slash-diagnostics.ts`): ISO time, kind, check. */
+const REFUSED_INACTIVE = /\d{4}-\d\d-\d\dT[\d:.]+Z ended app-state-inactive$/;
+const REFUSED_BACKGROUND = / ended app-not-foreground$/;
+
 /* The real visit hook + SlashSheet + Sheet; only the route, editor and native
  * window are driven here. slash-wiring.test.ts pins the real screen hand-offs. */
 const mountCommands = async (initialDraft = "") => {
@@ -434,7 +441,9 @@ const mountCommands = async (initialDraft = "") => {
 		const picker = useSlashPicker({
 			sessionId,
 			focused,
-			enabled: true,
+			allowed: true,
+			draftReady: true,
+			kind: "ended",
 			draft,
 			onEdit: write,
 		});
@@ -673,22 +682,49 @@ describe("Commands visit and native dismissal", () => {
 	});
 
 	/* #433 (iPhone 17 Pro, TestFlight 1765): `/` into an empty field did not
-	 *  open. The open must not depend on a keystroke-time `AppState` read: RN's
-	 *  `AppState.currentState` is the native constant captured at module init
-	 *  until an event or the `getCurrentAppState` reply lands
-	 *  (`Libraries/AppState/AppState.js`), iOS answers "unknown" for a state
-	 *  outside its map (`React/CoreModules/RCTAppState.mm`), and a reader who
-	 *  is typing is the evidence the app is in front. */
-	it.each(["unknown", "extension"] as const)(
-		"opens on / in an empty field when AppState reports %s",
-		async (state) => {
-			route.appState = state;
-			const screen = await mountCommands();
-			await screen.type("/");
-			expect(screen.editor().picker.query).toBe("");
-			expect(native.events).toEqual(["native:present"]);
-		},
-	);
+	 *  open, cause unproven. A refused open must name its check in a trail a
+	 *  release build can copy (Settings → Copy diagnostics). */
+	it("records a refused open's check and session kind, never the draft", async () => {
+		const screen = await mountCommands();
+		// The native constant moved with no change event yet (react-native
+		// `AppState.js` replaces `currentState` before it emits).
+		route.appState = "inactive";
+		await screen.type("/help");
+		expect(native.events).toEqual([]);
+		expect(slashPickerDiagnostics()).toMatch(REFUSED_INACTIVE);
+		expect(slashPickerDiagnostics()).not.toContain("help");
+		await act(async () => appState("background"));
+		await screen.type("/");
+		expect(slashPickerDiagnostics()).toMatch(REFUSED_BACKGROUND);
+		await act(async () => appState("active"));
+		const before = slashPickerDiagnostics();
+		await screen.type("");
+		await screen.type("/");
+		expect(native.events).toEqual(["native:present"]);
+		expect(slashPickerDiagnostics()).toBe(before);
+	});
+
+	/* Review round 1, M1 (P1/P2): a leave and return batched with no render in
+	 *  between must not cost the next `/` its open. */
+	it("opens on / after an inactive/active blip batched with no sheet open", async () => {
+		const screen = await mountCommands();
+		await act(async () => {
+			appState("inactive");
+			appState("active");
+		});
+		await screen.type("/");
+		expect(native.events).toEqual(["native:present"]);
+	});
+
+	it("opens on / after a blur/focus pair batched with no sheet open", async () => {
+		const screen = await mountCommands();
+		await act(async () => {
+			blurred();
+			route.focused = true;
+		});
+		await screen.type("/");
+		expect(native.events).toEqual(["native:present"]);
+	});
 
 	it("opens on / again after a dismissal and a cleared field", async () => {
 		const screen = await mountCommands();

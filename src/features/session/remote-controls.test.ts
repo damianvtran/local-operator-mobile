@@ -151,6 +151,24 @@ describe("remoteConversationOf (R1-6)", () => {
 		expect(remoteConversationOf(undefined, "1")).toBe(true);
 		expect(remoteConversationOf(undefined, undefined)).toBe(false);
 	});
+	/* #433: the reported chat was an Ended local one. Ending is a runtime fact
+	 *  (`headerHealth`), not a locality: its row carries no `locality`, so the
+	 *  policy stays the local one and `/` is offered (V1 forwards no `slash`, so
+	 *  a mistaken remote reading would refuse it). */
+	it("keeps an ended local chat local, so its slash palette stays offered", () => {
+		const ended = {
+			session_id: "s",
+			live_state: "ended",
+			ended: true,
+		} as never;
+		expect(remoteConversationOf(ended, undefined)).toBe(false);
+		expect(
+			sessionControlPolicy(V1, remoteConversationOf(ended, undefined)).allows(
+				"slash",
+			),
+		).toBe(true);
+		expect(sessionControlPolicy(V1, true).allows("slash")).toBe(false);
+	});
 });
 
 const SESSION = readFileSync(
@@ -194,7 +212,7 @@ describe("the session screen reads the one control policy", () => {
 	it("gates the slash palette, typed slash, asks, chips, pending answers and Resume", () => {
 		const screen = SESSION.replace(SPACE, " ");
 		expect(screen).toContain(
-			'const slashPicker = useSlashPicker({ sessionId, focused, enabled: controlPolicy.allows("slash") && composer.draftReady,',
+			'const slashPicker = useSlashPicker({ sessionId, focused, allowed: controlPolicy.allows("slash"), draftReady: composer.draftReady,',
 		);
 		expect(screen).toContain("const slash = slashPicker.query;");
 		expect(screen).toContain("<SlashSheet visible={slash !== null}");

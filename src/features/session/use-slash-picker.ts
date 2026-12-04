@@ -1,78 +1,61 @@
 import { useNavigation } from "expo-router";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useState } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 
 import { slashQuery } from "@/features/session/slash";
+import {
+	recordSlashRefusal,
+	type SlashRefusal,
+	type SlashSessionKind,
+} from "@/features/session/slash-diagnostics";
 
 type Intent = { sessionId: string; open: boolean };
-
-/* Only an affirmative background/inactive says the reader left. iOS answers
- * "unknown" for an application state outside RCTAppState's map and "extension"
- * in an extension, and `AppState.currentState` is the native constant captured
- * when the module initialised until a change event or the `getCurrentAppState`
- * reply replaces it (react-native `Libraries/AppState/AppState.js`). Requiring
- * exactly "active" let any of those silently refuse every opening (#433). */
-const away = (state: string | null | undefined) =>
-	state === "background" || state === "inactive";
-
-const blocked = (reason: string) => {
-	if (typeof __DEV__ !== "undefined" && __DEV__)
-		console.info("[slash-picker] not opened:", reason);
-};
 
 /** Commands is an interaction of this visit, not a property of the saved draft. */
 export const useSlashPicker = ({
 	sessionId,
 	focused,
-	enabled,
+	allowed,
+	draftReady,
+	kind,
 	draft,
 	onEdit,
 }: {
 	sessionId: string;
 	focused: boolean;
-	enabled: boolean;
+	/** The conversation's control policy offers `slash`. */
+	allowed: boolean;
+	/** The persisted draft has been read (`ComposerState.draftReady`). */
+	draftReady: boolean;
+	/** Recorded with a refused open only (`slash-diagnostics.ts`). */
+	kind: SlashSessionKind;
 	draft: string;
 	onEdit: (text: string) => void;
 }) => {
 	const navigation = useNavigation();
 	const [foreground, setForeground] = useState(
-		() => !away(AppState.currentState),
+		() => AppState.currentState === "active",
 	);
 	const [intent, setIntent] = useState<Intent | null>(null);
-	const active = focused && foreground && enabled;
+	const active = focused && foreground && allowed && draftReady;
 	const token = slashQuery(draft);
 	const visit = active && intent?.sessionId === sessionId ? intent : null;
-	/* Set by the leave events, cleared by the next commit that is active again.
-	 * `edit` reads `active` from the last render, so a keystroke that lands after
-	 * a leave event but before its render would otherwise arm a visit that is
-	 * already over. Events, not keystroke-time `isFocused()`/`AppState` reads,
-	 * are the authority (#433). */
-	const left = useRef(false);
-	useLayoutEffect(() => {
-		if (active) left.current = false;
-	});
 
 	// The render gate releases the modal on the departing commit. Clear at the
 	// events too: a blur/focus or background/active pair can batch with no render
 	// of the inactive state. In either case the next visit starts unarmed.
 	useLayoutEffect(
-		() =>
-			navigation.addListener("blur", () => {
-				left.current = true;
-				setIntent(null);
-			}),
+		() => navigation.addListener("blur", () => setIntent(null)),
 		[navigation],
 	);
 	useLayoutEffect(() => {
 		const changed = (next: AppStateStatus) => {
-			if (next !== "active") {
-				left.current = true;
-				setIntent(null);
-			}
-			setForeground(!away(next));
+			const active = next === "active";
+			if (!active) setIntent(null);
+			setForeground(active);
 		};
 		const subscription = AppState.addEventListener("change", changed);
-		setForeground(!away(AppState.currentState));
+		changed(AppState.currentState);
 		// RN Web falls back to active and returns no subscription without Page Visibility.
 		return () => subscription?.remove();
 	}, []);
@@ -99,11 +82,25 @@ export const useSlashPicker = ({
 			// A new command token is a lookup; editing only its arguments after
 			// dismissing or restoring it must leave the composer unobstructed.
 			if (next !== null && next !== token) {
-				if (!focused) blocked("screen not focused");
-				else if (!foreground) blocked("app not in the foreground");
-				else if (!enabled) blocked("slash disabled or draft not read");
-				else if (left.current) blocked("left the visit before this render");
-				else setIntent({ sessionId, open: true });
+				/* The same checks as before #433, named one by one so a refusal can
+				 * be reported from a release build: the keystroke-time reads cover a
+				 * leave event whose render has not landed yet. */
+				const state = AppState.currentState;
+				const refusal: SlashRefusal | null = !focused
+					? "screen-unfocused"
+					: !foreground
+						? "app-not-foreground"
+						: !allowed
+							? "slash-not-allowed"
+							: !draftReady
+								? "draft-unread"
+								: !navigation.isFocused()
+									? "navigation-unfocused"
+									: state !== "active"
+										? `app-state-${state}`
+										: null;
+				if (refusal === null) setIntent({ sessionId, open: true });
+				else recordSlashRefusal(refusal, kind);
 			}
 			onEdit(text);
 		},

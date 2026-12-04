@@ -29,6 +29,7 @@ import {
 import { diagnosticReason } from "@/features/auth/stream-health-reason";
 import { TransientNotice } from "@/features/auth/transient-notice";
 import { attachHandoffDiagnostics } from "@/features/session/attach-handoff";
+import { slashPickerDiagnostics } from "@/features/session/slash-diagnostics";
 import { WorkspaceDrawerButton } from "@/features/sessions/workspace-drawer";
 import {
 	diagnosticsReasonValue,
@@ -729,6 +730,7 @@ export default function Settings() {
 									version,
 									platform: Platform.OS,
 									attachHandoff: attachHandoffDiagnostics(),
+									slashRefusals: slashPickerDiagnostics(),
 								}),
 							)
 						}

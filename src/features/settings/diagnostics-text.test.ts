@@ -161,6 +161,44 @@ describe("Copy diagnostics carries the attach handoff trail", () => {
 	});
 });
 
+/* #433: why a typed `/` did not open Commands, from a release build. The
+ *  trail's real format survives redaction intact. */
+describe("Copy diagnostics carries the refused Commands opens", () => {
+	const base = {
+		route: null,
+		computerName: null,
+		stream: "live",
+		lastError: null,
+		version: "1.2.3",
+		platform: "ios",
+	} as const;
+	const trail =
+		"2026-12-03T22:50:01.123Z ended app-state-inactive, 2026-12-03T22:50:04.000Z live draft-unread";
+	it("as one line after the attach handoff", () => {
+		expect(
+			diagnosticsText({
+				...base,
+				attachHandoff: "onDismiss 14ms",
+				slashRefusals: trail,
+			})
+				.split("\n")
+				.slice(-2),
+		).toEqual(["Attach handoff: onDismiss 14ms", `Slash refusals: ${trail}`]);
+	});
+	it("and not at all when there is none", () => {
+		expect(diagnosticsText({ ...base, slashRefusals: null })).not.toContain(
+			"Slash refusals",
+		);
+	});
+	it("from the picker's own trail, read when the reader copies", () => {
+		const settings = readFileSync(
+			new URL("./settings.tsx", import.meta.url),
+			"utf8",
+		);
+		expect(settings).toContain("slashRefusals: slashPickerDiagnostics(),");
+	});
+});
+
 /* PR #261 Q5/R3: every shape round 1 leaked, seeded and read back. Values are
  *  assembled at run time so the source holds no credential-looking literal. */
 describe("Copy diagnostics redacts every secret shape", () => {

@@ -53,7 +53,12 @@ describe("the slash sheet's catalogue state", () => {
 		const sheet = screen.slice(screen.indexOf("<SlashSheet"));
 		const props = sheet.slice(0, sheet.indexOf("/>"));
 		expect(screen).toContain(
-			'useSlashPicker({ sessionId, focused, enabled: controlPolicy.allows("slash") && composer.draftReady, draft: composer.draft, onEdit: skills.onChangeText, })',
+			'useSlashPicker({ sessionId, focused, allowed: controlPolicy.allows("slash"), draftReady: composer.draftReady,',
+		);
+		/* The diagnostic's session kind reads the same facts as the policy and
+		 *  the header's Ended dot (#433). */
+		expect(screen).toContain(
+			'kind: remoteConversation ? "remote" : headerHealth(runtime.projection, runtime.link) === "ended" ? "ended" : "live", draft: composer.draft, onEdit: skills.onChangeText, })',
 		);
 		expect(screen).toContain("onDraftChange={slashPicker.edit}");
 		expect(screen).toContain("const slash = slashPicker.query;");
