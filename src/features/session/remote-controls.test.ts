@@ -161,9 +161,11 @@ const SESSION = readFileSync(
 );
 
 const SPACE = /\s+/g;
+const PINNED_WORKING_LINE = /<PinnedWorkingLine\b/;
+const STOP_PROP = /\bonStop\s*=/g;
 
 describe("the session screen reads the one control policy", () => {
-	it("gates every Stop on abort support and keeps image Cancel off the held slot", () => {
+	it("gates the sole composer Stop on abort support and keeps image Cancel off the held slot", () => {
 		const screen = SESSION.replace(SPACE, " ");
 		expect(screen).toContain(
 			'const abortSupported = controlPolicy.allows("abort");',
@@ -180,9 +182,9 @@ describe("the session screen reads the one control policy", () => {
 		);
 		expect(screen).toContain("controls={composerControls}");
 		expect(screen).not.toContain("controls={composer.controls}");
-		expect(screen).toContain(
-			"onStop={stopMounted ? composer.stop : undefined} stopInert={stopInert}",
-		);
+		// The portrait dock must not duplicate the transcript intent or the composer Stop.
+		expect(screen).not.toMatch(PINNED_WORKING_LINE);
+		expect(screen.match(STOP_PROP)).toHaveLength(1);
 		expect(screen).toContain("onStop={composer.stop} stopInert={stopInert}");
 		expect(screen).toContain(
 			"stopAllowed && composerControls.stopVisible ? composer.stop : undefined",
