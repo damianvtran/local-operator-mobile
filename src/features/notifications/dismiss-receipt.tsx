@@ -1,11 +1,16 @@
+import { useEffect } from "react";
 import { View } from "react-native";
 
 import { CONTROL, SURFACE } from "@/ui/a11y";
 import { Alert } from "@/ui/components/alert";
 import { Button } from "@/ui/components/button";
+import { useScreenReaderEnabled } from "@/ui/use-screen-reader";
 
 import { UNDO_LABEL } from "./conversation-dismiss";
-import { dismissReceiptShowing } from "./notifications-model";
+import {
+	dismissReceiptShowing,
+	receiptLifetimeMs,
+} from "./notifications-model";
 import type { ConversationDismiss } from "./use-conversation-dismiss";
 
 /** What the last dismiss-all (or its Undo) actually did, with Undo while it can
@@ -15,7 +20,20 @@ export function DismissReceipt({
 }: {
 	dismissAll: ConversationDismiss;
 }) {
-	const { phase } = dismissAll;
+	const { phase, clear } = dismissAll;
+	const screenReader = useScreenReaderEnabled();
+	/* The receipt clears itself (#426). Keyed on the phase's IDENTITY — a new
+	 *  object only when a write or its Undo settles — so a re-render or the
+	 *  screen's refetch after the write cannot restart the clock, while a fresh
+	 *  receipt (the Undo's own) gets a fresh one. No timer under VoiceOver or
+	 *  TalkBack: focus may be on the sentence or on Undo, and pulling either out
+	 *  from under the reader loses their place. */
+	useEffect(() => {
+		const lifetime = receiptLifetimeMs(phase);
+		if (lifetime === null || screenReader) return;
+		const timer = setTimeout(clear, lifetime);
+		return () => clearTimeout(timer);
+	}, [phase, screenReader, clear]);
 	/* The rule the list's footer also reads, so the footer is occupied exactly
 	 *  when this draws (code review m1). */
 	if (!dismissReceiptShowing(phase)) return null;

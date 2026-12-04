@@ -25,9 +25,12 @@ import {
 	iconButtonClasses,
 	inputFieldClasses,
 	listRowIndicator,
+	SEGMENTED_FIT,
 	segmentedItemClasses,
 	segmentedLabelClasses,
 	segmentedLabelWeight,
+	segmentedOptionClasses,
+	segmentedTrackClasses,
 	singleLineFieldStyle,
 	skeletonBarClasses,
 	skeletonClasses,
@@ -296,6 +299,8 @@ function cssEscape(name: string): string {
 	return name.replace(CSS_SPECIAL, (character) => `\\${character}`);
 }
 
+const GAP_UTILITY = /\bgap-/;
+
 describe("list row indicator ladder", () => {
 	it("puts a pending decision above streaming", () => {
 		// An approval gate runs inside a turn, so the row that most needs the reader
@@ -371,6 +376,27 @@ describe("segmented control", () => {
 		expect(segmentedLabelClasses({ disabled: true, selected: true })).toBe(
 			disabled,
 		);
+	});
+
+	/* Issue #427: equal shares only when every label fits one; otherwise each
+	 *  option keeps its label width and the track wraps (the large-text rule). */
+	it("maps the measured fit to equal or label-sized options", () => {
+		expect(segmentedOptionClasses("equal")).toBe("min-w-0 flex-1");
+		expect(segmentedOptionClasses("proportional")).toBe("grow shrink-0");
+	});
+
+	it("measures the geometry the track and options actually draw", () => {
+		// The track's 1 pt border and `p-0.5` on each side; no gap between options.
+		expect(segmentedTrackClasses.split(" ")).toEqual(
+			expect.arrayContaining(["border", "p-0.5"]),
+		);
+		expect(segmentedTrackClasses).not.toMatch(GAP_UTILITY);
+		expect(SEGMENTED_FIT.inset).toBe(1 + 2);
+		expect(SEGMENTED_FIT.gap).toBe(0);
+		// The option's `px-3` on each side, and no border of its own.
+		expect(segmentedItemClasses().split(" ")).toContain("px-3");
+		expect(segmentedItemClasses().split(" ")).not.toContain("border");
+		expect(SEGMENTED_FIT.chrome).toBe(2 * 12);
 	});
 });
 

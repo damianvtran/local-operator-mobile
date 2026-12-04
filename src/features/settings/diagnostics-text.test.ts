@@ -2,6 +2,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { reasonCodeOf } from "@/features/auth/stream-health-reason";
+import {
+	recordSlashPicker,
+	type SlashPickerEntry,
+	slashPickerDiagnostics,
+} from "@/features/session/slash-diagnostics";
 import { RelayError } from "@/relay/errors";
 import {
 	diagnosticsReasonValue,
@@ -158,6 +163,76 @@ describe("Copy diagnostics carries the attach handoff trail", () => {
 			"utf8",
 		);
 		expect(settings).toContain("attachHandoff: attachHandoffDiagnostics(),");
+	});
+});
+
+/* #433: why a typed `/` did not open Commands, from a release build. The
+ *  trail's real format survives redaction intact. */
+describe("Copy diagnostics carries the Commands picker decisions", () => {
+	const base = {
+		route: null,
+		computerName: null,
+		stream: "live",
+		lastError: null,
+		version: "1.2.3",
+		platform: "ios",
+	} as const;
+	const trail =
+		"2026-12-03T22:50:01.123Z ended app-state-inactive, 2026-12-03T22:50:04.000Z live opened, 2026-12-03T22:50:04.310Z live shown";
+	it("as one line after the attach handoff", () => {
+		expect(
+			diagnosticsText({
+				...base,
+				attachHandoff: "onDismiss 14ms",
+				slashPicker: trail,
+			})
+				.split("\n")
+				.slice(-2),
+		).toEqual(["Attach handoff: onDismiss 14ms", `Slash picker: ${trail}`]);
+	});
+	it("and not at all when there is none", () => {
+		expect(diagnosticsText({ ...base, slashPicker: null })).not.toContain(
+			"Slash picker",
+		);
+	});
+	it("from the picker's own trail, read when the reader copies", () => {
+		const settings = readFileSync(
+			new URL("./settings.tsx", import.meta.url),
+			"utf8",
+		);
+		expect(settings).toContain("slashPicker: slashPickerDiagnostics(),");
+	});
+	/* Review round 2, M3: every entry the picker can record, in every kind,
+	 *  passes `redact` byte-identical and stays far under its cap. */
+	it("for every entry and kind, unchanged by redaction", () => {
+		const entries: SlashPickerEntry[] = [
+			"screen-unfocused",
+			"app-not-foreground",
+			"slash-not-allowed",
+			"draft-unread",
+			"navigation-unfocused",
+			"app-state-inactive",
+			"app-state-background",
+			"app-state-unknown",
+			"app-state-extension",
+			"opened",
+			"shown",
+		];
+		const at = Date.UTC(2026, 11, 3, 23, 59, 59, 999);
+		for (const entry of entries)
+			for (const kind of ["live", "ended", "remote"] as const) {
+				recordSlashPicker(entry, kind, at);
+				const line = slashPickerDiagnostics() ?? "";
+				expect(line.split(", ").length).toBeLessThanOrEqual(8);
+				expect(line.endsWith(`${kind} ${entry}`)).toBe(true);
+				expect(redact(line)).toBe(line);
+				expect(
+					diagnosticsText({ ...base, slashPicker: line })
+						.split("\n")
+						.at(-1),
+				).toBe(`Slash picker: ${line}`);
+				expect(line.length).toBeLessThan(REDACT_MAX_CHARS / 4);
+			}
 	});
 });
 

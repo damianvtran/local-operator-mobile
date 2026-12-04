@@ -28,6 +28,7 @@
  * defect rather than a build failure.
  */
 
+import type { SegmentGeometry, SegmentMode } from "@/ui/segment-fit";
 import { LARGE_TEXT_SCALE, lineBoxPt } from "@/ui/text-scale";
 import { type ColorRole, TOUCH_TARGET } from "@/ui/tokens.gen";
 
@@ -1131,6 +1132,20 @@ export const segmentedItemClasses = (state: ControlState = {}): string =>
 /** The selected label's extra weight — the second, non-colour channel. */
 export const segmentedLabelWeight = (selected: boolean): string =>
 	selected ? "font-semibold" : "font-normal";
+
+/** What `segmentedTrackClasses` and `segmentedItemClasses` draw around a
+ *  label, for `useSegmentFit`: the track's 1 pt `border` and `p-0.5` per side,
+ *  no gap, and the option's `px-3` on both sides. */
+export const SEGMENTED_FIT: SegmentGeometry = { inset: 3, gap: 0, chrome: 24 };
+
+/**
+ * An option's flex sizing (issue #427). Equal shares (`min-w-0 flex-1`) when
+ * every label fits one; otherwise `grow shrink-0`, so a label is never shrunk
+ * below its words while `grow` still fills the track, and the wrapping track
+ * moves an option that no longer fits onto its own line (large text).
+ */
+export const segmentedOptionClasses = (mode: SegmentMode): string =>
+	mode === "equal" ? "min-w-0 flex-1" : "grow shrink-0";
 
 /* -------------------------------------------------------------------------- */
 /* Skeleton                                                                   */

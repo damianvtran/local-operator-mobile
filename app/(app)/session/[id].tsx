@@ -525,7 +525,15 @@ function Session() {
 	const slashPicker = useSlashPicker({
 		sessionId,
 		focused,
-		enabled: controlPolicy.allows("slash") && composer.draftReady,
+		allowed: controlPolicy.allows("slash"),
+		draftReady: composer.draftReady,
+		/* Diagnostic only: names the conversation a refused `/` was typed in
+		 *  (#433's report was an Ended local chat). */
+		kind: remoteConversation
+			? "remote"
+			: headerHealth(runtime.projection, runtime.link) === "ended"
+				? "ended"
+				: "live",
 		draft: composer.draft,
 		onEdit: skills.onChangeText,
 	});
@@ -1952,6 +1960,7 @@ function Session() {
 								visible={slash !== null}
 								onClose={slashPicker.close}
 								returnFocus={slashPicker.returnFocus}
+								onShown={slashPicker.shown}
 								commands={runtime.commands}
 								query={slash ?? ""}
 								loading={runtime.commandsLoading}

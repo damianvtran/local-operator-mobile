@@ -9,13 +9,23 @@
  * frame the drawer already paints from; the home makes no request of its own.
  * Ordering is the drawer's: `arrangeRows` under `active-first`, so a row's lane
  * and clock here are the same facts the drawer sorts on and the two surfaces
- * cannot disagree about which conversation is first.
+ * cannot disagree about which conversation is first. Pinned rows lead Recent
+ * in the relay's order, as the drawer's Pinned section leads it
+ * (`arrangeSidebar`): on the clock alone a few newer chats pushed the reader's
+ * pin into "All conversations". Needs-you and running still fill the budget
+ * first, so enough of those can still crowd a pin out.
  *
  * WHAT IS LEFT OUT, and why:
  *  - **Remote rows** (a paired computer's conversations). Home is "this
  *    computer"; mixing peers in muddles "what is running on my Mac".
- *  - **Ended rows** that are not running. The drawer hides them by default too
- *    (`isHiddenAsEnded`); a finished conversation is not work.
+ *  - **Ended rows** that are neither running nor pinned. A finished
+ *    conversation is not work, but a pinned one is the reader asking to keep it
+ *    handy: an agent that idle-exits after each wake reads `ended` almost
+ *    always, and hiding it here made the pin a no-op on Home. The rule is the
+ *    drawer's own (`isHiddenAsEnded` with `showEnded` off), so the two surfaces
+ *    keep the same rows; Home does not follow the drawer's "Show ended" toggle.
+ *    A kept pinned row is never running, so it lands in Recent and paints the
+ *    row's own Ended word.
  *
  * "Needs you" is `needs_attention` on a local row — the per-session gate the
  * drawer paints as `approval` / `question` — NOT the inbox's waiting count,
@@ -29,8 +39,11 @@ import {
 } from "@/features/sessions/session-projection";
 import {
 	arrangeRows,
+	DEFAULT_SIDEBAR_VIEW,
+	isHiddenAsEnded,
 	isStoppedOnReader,
 	type SidebarBasis,
+	type SidebarView,
 } from "@/features/sessions/sidebar-view";
 
 export type WorkList = {
@@ -39,7 +52,8 @@ export type WorkList = {
 	needsYou: SessionSummary[];
 	/** A turn is live and nothing is asked of the reader. */
 	running: SessionSummary[];
-	/** Everything else, newest first on the drawer's clock. */
+	/** Everything else: pinned rows first in the relay's order, then newest
+	 *  first on the drawer's clock. */
 	recent: SessionSummary[];
 	/** Eligible conversations the budget left out (they live in the drawer). */
 	rest: number;
@@ -76,9 +90,16 @@ export const workRowShape = (
 	showFolder: section === "needs-you" || scale < DROP_META_FROM,
 });
 
+/** The drawer's ended rule with its toggle off: Home always withholds an
+ *  unpinned ended row, whatever the reader chose for the drawer. */
+const HOME_ENDED_VIEW: SidebarView = {
+	...DEFAULT_SIDEBAR_VIEW,
+	showEnded: false,
+};
+
 /** A row this list may show at all. */
 const eligible = (session: SessionSummary): boolean =>
-	!isRemoteRow(session) && !(session.ended === true && !rowIsRunning(session));
+	!isRemoteRow(session) && !isHiddenAsEnded(session, HOME_ENDED_VIEW);
 
 export const workListFor = (
 	sessions: readonly SessionSummary[],
@@ -97,7 +118,11 @@ export const workListFor = (
 	const running = arranged.filter(
 		(session) => !isStoppedOnReader(session) && rowIsRunning(session),
 	);
-	const recent = arranged.filter((session) => !rowIsRunning(session));
+	// Pins come from `rows`, not `arranged`: the drawer never clock-sorts them.
+	const recent = [
+		...rows.filter((session) => session.pinned && !rowIsRunning(session)),
+		...arranged.filter((session) => !session.pinned && !rowIsRunning(session)),
+	];
 	let left = Math.max(0, workListBudget(scale) - needsYou.length);
 	const shownRunning = running.slice(0, left);
 	left -= shownRunning.length;

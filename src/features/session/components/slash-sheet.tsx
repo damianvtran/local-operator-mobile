@@ -33,6 +33,8 @@ export type SlashSheetProps = {
 	onClose: () => void;
 	/** Whether the owning visit still holds Commands, even through a normal close. */
 	returnFocus: boolean;
+	/** The native sheet presented (`Sheet` `onShown`); the host records it (#433). */
+	onShown?: () => void;
 	commands: SlashCommand[];
 	/** The token after `/` in the composer, which seeds the filter. */
 	query: string;
@@ -54,6 +56,7 @@ export const SlashSheet = ({
 	visible,
 	onClose,
 	returnFocus,
+	onShown,
 	commands,
 	query,
 	loading = false,
@@ -91,6 +94,7 @@ export const SlashSheet = ({
 		<Sheet
 			visible={visible}
 			onClose={onClose}
+			onShown={onShown}
 			// Native Commands must relinquish its window in one edge, not briefly
 			// re-present it during the passive exit (see Sheet's exitInstantly).
 			exitInstantly={Platform.OS !== "web"}

@@ -118,6 +118,70 @@ describe("workListFor", () => {
 		expect(ids(list.recent)).toEqual(["kept"]);
 	});
 
+	it("keeps a pinned row that ended under Recent, never as running or waiting", () => {
+		// An agent that idle-exits after each wake reads `ended` almost always;
+		// pinning it is the reader asking to keep it handy, as the drawer already
+		// does (`isHiddenAsEnded`).
+		const list = workListFor(
+			[
+				row("done", { ended: true, mtime: NOON - 1 * MIN }),
+				row("pinned-done", {
+					ended: true,
+					pinned: true,
+					mtime: NOON - 30 * MIN,
+				}),
+				row("newer", { mtime: NOON - 5 * MIN }),
+				row("older", { mtime: NOON - 900 * MIN }),
+			],
+			1,
+		);
+		expect(list.needsYou).toEqual([]);
+		expect(list.running).toEqual([]);
+		// The pin leads Recent as the drawer's Pinned section leads it; the rest
+		// follow on the clock, and the unpinned ended row stays out.
+		expect(ids(list.recent)).toEqual(["pinned-done", "newer", "older"]);
+		expect(list.rest).toBe(0);
+	});
+
+	it("keeps an older pinned ended row first in Recent when newer rows fill the budget", () => {
+		// Four newer chats were enough to push the reader's pin into "All
+		// conversations" on the clock alone (round 1, M1).
+		const newer = [1, 2, 3, 4].map((n) =>
+			row(`new${n}`, { mtime: NOON - n * MIN }),
+		);
+		const pin = row("pin", {
+			ended: true,
+			pinned: true,
+			mtime: NOON - 120 * MIN,
+		});
+		const done = row("done", { ended: true, mtime: NOON });
+		const full = workListFor([...newer, pin, done], 1);
+		expect(ids(full.recent)).toEqual(["pin", "new1", "new2", "new3"]);
+		expect(full.rest).toBe(1);
+		// 200 %: a budget of 2 with two newer rows.
+		const large = workListFor([...newer.slice(0, 2), pin, done], 2);
+		expect(ids(large.recent)).toEqual(["pin", "new1"]);
+		expect(large.rest).toBe(1);
+	});
+
+	it("leads Recent with pins in the relay's order, idle or ended, as the drawer does", () => {
+		const list = workListFor(
+			[
+				row("fresh", { mtime: NOON - MIN }),
+				row("pin-b", { pinned: true, mtime: NOON - 300 * MIN }),
+				row("pin-a", { ended: true, pinned: true, mtime: NOON - 10 * MIN }),
+				busy("pin-run", { pinned: true }),
+				waiting("pin-ask", { pinned: true }),
+			],
+			1,
+		);
+		// A running or waiting pin keeps its own section.
+		expect(ids(list.needsYou)).toEqual(["pin-ask"]);
+		expect(ids(list.running)).toEqual(["pin-run"]);
+		expect(ids(list.recent)).toEqual(["pin-b", "pin-a"]);
+		expect(list.rest).toBe(1);
+	});
+
 	it("lists a session once even when the frame repeats it", () => {
 		const list = workListFor(
 			[row("a"), row("a"), waiting("b"), waiting("b")],
@@ -201,6 +265,19 @@ describe("trimWorkList", () => {
 		expect(trimmed.rest).toBe(1);
 		expect(workListRowCount(trimWorkList(list, 0)) - 2).toBe(0);
 	});
+
+	it("keeps the pin when a short screen trims the splash to one row", () => {
+		const list = workListFor(
+			[
+				row("new1", { mtime: NOON - MIN }),
+				row("pin", { ended: true, pinned: true, mtime: NOON - 120 * MIN }),
+			],
+			1,
+		);
+		const trimmed = trimWorkList(list, 1);
+		expect(ids(trimmed.recent)).toEqual(["pin"]);
+		expect(trimmed.rest).toBe(1);
+	});
 });
 
 const base: WorkListSlotInput = {
@@ -272,6 +349,22 @@ describe("workListSlot — the decision", () => {
 			],
 		});
 		expect(slot.kind).toBe("none");
+	});
+
+	it("shows the list when a pinned ended row is all there is", () => {
+		const slot = workListSlot({
+			...base,
+			sessions: [
+				row("done", { ended: true }),
+				row("pinned-done", { ended: true, pinned: true }),
+			],
+		});
+		expect(slot.kind).toBe("list");
+		if (slot.kind === "list") {
+			expect(ids(slot.list.recent)).toEqual(["pinned-done"]);
+			expect(workListRowCount(slot.list)).toBe(1);
+			expect(slot.list.rest).toBe(0);
+		}
 	});
 
 	it("shows a returning reader's quiet history as Recent", () => {

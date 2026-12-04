@@ -80,6 +80,9 @@ const native = vi.hoisted(() => ({
 	presses: new Map<string, { onPress?: () => void }>(),
 	/** Withhold every `onDismiss` (the case #328's fallback exists for). */
 	dropDismiss: false,
+	/** Withhold every `onShow`: iOS's modal host can fail a presentation with
+	 *  no callback (`sheet.tsx` `exitInstantly`; #433). */
+	dropShow: false,
 }));
 
 const web = vi.hoisted(() => ({
@@ -101,6 +104,7 @@ vi.mock("react-native", async (importOriginal) => {
 		visible: boolean;
 		onDismiss?: () => void;
 		onRequestClose?: () => void;
+		onShow?: () => void;
 		children?: ReactNode;
 	}) => {
 		const latest = useMockRef(props);
@@ -117,6 +121,7 @@ vi.mock("react-native", async (importOriginal) => {
 						? "native:present(during-dismiss)"
 						: "native:present",
 				);
+				if (!native.dropShow) latest.current.onShow?.();
 			}
 			if (native.isPresented && !shouldPresent) {
 				native.isPresented = false;
@@ -166,6 +171,9 @@ vi.mock("react-native", async (importOriginal) => {
 								visible: props.visible,
 								animationType: "none",
 								onDismiss: props.onDismiss,
+								// RNW's Modal forwards it (`Modal/index.js` `onShowCallback`);
+								// with no animation it fires on every `visible` → true.
+								onShow: props.onShow,
 							},
 							props.children,
 						),
@@ -228,6 +236,9 @@ const { SlashSheet } = await import(
 	"@/features/session/components/slash-sheet"
 );
 const { useSlashPicker } = await import("@/features/session/use-slash-picker");
+const { slashPickerDiagnostics } = await import(
+	"@/features/session/slash-diagnostics"
+);
 const { sendSlashCommand } = await import("@/features/session/send-slash");
 const { slashTap, slashTapRequest } = await import("@/features/session/slash");
 const { createAttachmentSheetHandoff, DISMISS_FALLBACK_MS } = await import(
@@ -301,6 +312,7 @@ beforeEach(() => {
 	native.finishExit = null;
 	native.presses.clear();
 	native.dropDismiss = false;
+	native.dropShow = false;
 	wiring.instant = true;
 	wiring.traces = [];
 	route.focused = true;
@@ -402,6 +414,14 @@ describe("iOS attach sheet → system picker, against the native modal host", ()
 	});
 });
 
+/* The newest picker entry (`slash-diagnostics.ts`): ISO time, kind, decision. */
+const REFUSED_INACTIVE = /\d{4}-\d\d-\d\dT[\d:.]+Z ended app-state-inactive$/;
+const REFUSED_BACKGROUND = / ended app-not-foreground$/;
+const OPENED = /\d{4}-\d\d-\d\dT[\d:.]+Z ended opened$/;
+const OPENED_THEN_SHOWN =
+	/ ended opened, \d{4}-\d\d-\d\dT[\d:.]+Z ended shown$/;
+const SHOWN_LAST = / shown$/;
+
 /* The real visit hook + SlashSheet + Sheet; only the route, editor and native
  * window are driven here. slash-wiring.test.ts pins the real screen hand-offs. */
 const mountCommands = async (initialDraft = "") => {
@@ -434,7 +454,9 @@ const mountCommands = async (initialDraft = "") => {
 		const picker = useSlashPicker({
 			sessionId,
 			focused,
-			enabled: true,
+			allowed: true,
+			draftReady: true,
+			kind: "ended",
 			draft,
 			onEdit: write,
 		});
@@ -444,6 +466,7 @@ const mountCommands = async (initialDraft = "") => {
 			query: picker.query ?? "",
 			returnFocus: picker.returnFocus,
 			onClose: picker.close,
+			onShown: picker.shown,
 			commands,
 			onPick: (picked: SlashCommand) => {
 				write(slashTap(picked).fill);
@@ -530,6 +553,22 @@ describe("Commands visit and web dismissal", () => {
 		expect(dismissalsOwed()).toBe(0);
 		expect(screen.editor().draft).toBe("/help");
 		expect(screen.command).not.toHaveBeenCalled();
+	});
+
+	/* QA round 1 (web), Q1: the exit's `visible` false → true flip re-fired the
+	 *  Modal's `onShow`, so every animated close logged a second `shown` and
+	 *  `shown` stopped proving a presentation. */
+	it("records one shown per open: an animated close adds no entry", async () => {
+		const opened = await openWebCommands();
+		const atOpen = slashPickerDiagnostics();
+		expect(atOpen).toMatch(OPENED_THEN_SHOWN);
+		native.finishExit = null;
+		await act(async () => native.presses.get(CONTROL.sheetClose)?.onPress?.());
+		const finish = native.finishExit as (() => void) | null;
+		expect(finish).toBeTypeOf("function");
+		await act(async () => finish?.());
+		expect(opened.portal.childNodes).toHaveLength(0);
+		expect(slashPickerDiagnostics()).toBe(atOpen);
 	});
 
 	it("removes an open portal without starting an exit when backgrounded", async () => {
@@ -670,6 +709,99 @@ describe("Commands visit and native dismissal", () => {
 		]);
 		expect(screen.editor().draft).toBe("/");
 		expect(screen.editor().picker.returnFocus).toBe(false);
+	});
+
+	/* #433 (iPhone 17 Pro, TestFlight 1765): `/` into an empty field did not
+	 *  open, cause unproven. A refused open must name its check in a trail a
+	 *  release build can copy (Settings → Copy diagnostics). */
+	it("records a refused open's check and session kind, never the draft", async () => {
+		const screen = await mountCommands();
+		// The native constant moved with no change event yet (react-native
+		// `AppState.js` replaces `currentState` before it emits).
+		route.appState = "inactive";
+		await screen.type("/help");
+		expect(native.events).toEqual([]);
+		expect(slashPickerDiagnostics()).toMatch(REFUSED_INACTIVE);
+		expect(slashPickerDiagnostics()).not.toContain("help");
+		await act(async () => appState("background"));
+		await screen.type("/");
+		expect(slashPickerDiagnostics()).toMatch(REFUSED_BACKGROUND);
+		await act(async () => appState("active"));
+		await screen.type("");
+		await screen.type("/");
+		expect(native.events).toEqual(["native:present"]);
+		expect(slashPickerDiagnostics()).toMatch(OPENED_THEN_SHOWN);
+		expect(slashPickerDiagnostics()).not.toContain("help");
+	});
+
+	/* Review round 2, M3: an accepted open whose sheet never presents must be
+	 *  told apart from an `edit` that never armed — `opened` with no `shown`. */
+	it("records an accepted open with no presentation as opened, never shown", async () => {
+		const screen = await mountCommands();
+		native.dropShow = true;
+		await screen.type("/");
+		expect(native.events).toEqual(["native:present"]);
+		expect(screen.editor().picker.query).toBe("");
+		expect(slashPickerDiagnostics()).toMatch(OPENED);
+		expect(slashPickerDiagnostics()).not.toMatch(SHOWN_LAST);
+	});
+
+	/* Review round 1, M1 (P1/P2): a leave and return batched with no render in
+	 *  between must not cost the next `/` its open. */
+	it("opens on / after an inactive/active blip batched with no sheet open", async () => {
+		const screen = await mountCommands();
+		await act(async () => {
+			appState("inactive");
+			appState("active");
+		});
+		await screen.type("/");
+		expect(native.events).toEqual(["native:present"]);
+	});
+
+	it("opens on / after a blur/focus pair batched with no sheet open", async () => {
+		const screen = await mountCommands();
+		await act(async () => {
+			blurred();
+			route.focused = true;
+		});
+		await screen.type("/");
+		expect(native.events).toEqual(["native:present"]);
+	});
+
+	it("opens on / again after a dismissal and a cleared field", async () => {
+		const screen = await mountCommands();
+		await screen.type("/");
+		await act(async () => native.presses.get(CONTROL.sheetClose)?.onPress?.());
+		await act(async () => vi.runOnlyPendingTimers());
+		expect(screen.editor().picker.query).toBeNull();
+		await screen.type("");
+		await screen.type("/");
+		expect(screen.editor().picker.query).toBe("");
+		expect(native.events).toEqual([
+			"native:present",
+			"native:dismiss",
+			"native:dismissed",
+			"native:present",
+		]);
+	});
+
+	it("does not arm from a keystroke between a leave event and the return render", async () => {
+		const screen = await mountCommands();
+		await act(async () => {
+			blurred();
+			screen.editor().picker.edit("/help");
+			route.focused = true;
+		});
+		await act(async () => {
+			appState("background");
+			screen.editor().picker.edit("/rename");
+			appState("active");
+		});
+		expect(screen.editor().draft).toBe("/rename");
+		expect(native.events).toEqual([]);
+		// The visit is live again: the next new token opens.
+		await screen.type("/");
+		expect(native.events).toEqual(["native:present"]);
 	});
 
 	it("keeps fill-only arguments editable, and an immediate refusal leaves the exact command retryable", async () => {

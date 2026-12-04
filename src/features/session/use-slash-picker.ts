@@ -3,6 +3,11 @@ import { useCallback, useLayoutEffect, useState } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 
 import { slashQuery } from "@/features/session/slash";
+import {
+	recordSlashPicker,
+	type SlashRefusal,
+	type SlashSessionKind,
+} from "@/features/session/slash-diagnostics";
 
 type Intent = { sessionId: string; open: boolean };
 
@@ -10,13 +15,20 @@ type Intent = { sessionId: string; open: boolean };
 export const useSlashPicker = ({
 	sessionId,
 	focused,
-	enabled,
+	allowed,
+	draftReady,
+	kind,
 	draft,
 	onEdit,
 }: {
 	sessionId: string;
 	focused: boolean;
-	enabled: boolean;
+	/** The conversation's control policy offers `slash`. */
+	allowed: boolean;
+	/** The persisted draft has been read (`ComposerState.draftReady`). */
+	draftReady: boolean;
+	/** Recorded with each picker decision (`slash-diagnostics.ts`). */
+	kind: SlashSessionKind;
 	draft: string;
 	onEdit: (text: string) => void;
 }) => {
@@ -25,7 +37,7 @@ export const useSlashPicker = ({
 		() => AppState.currentState === "active",
 	);
 	const [intent, setIntent] = useState<Intent | null>(null);
-	const active = focused && foreground && enabled;
+	const active = focused && foreground && allowed && draftReady;
 	const token = slashQuery(draft);
 	const visit = active && intent?.sessionId === sessionId ? intent : null;
 
@@ -69,16 +81,30 @@ export const useSlashPicker = ({
 			const next = slashQuery(text);
 			// A new command token is a lookup; editing only its arguments after
 			// dismissing or restoring it must leave the composer unobstructed.
-			if (
-				next !== null &&
-				next !== token &&
-				active &&
-				navigation.isFocused() &&
-				AppState.currentState === "active"
-			) {
-				setIntent({ sessionId, open: true });
+			if (next !== null && next !== token) {
+				/* The same checks as before #433, named one by one so a refusal can
+				 * be reported from a release build: the keystroke-time reads cover a
+				 * leave event whose render has not landed yet. */
+				const state = AppState.currentState;
+				const refusal: SlashRefusal | null = !focused
+					? "screen-unfocused"
+					: !foreground
+						? "app-not-foreground"
+						: !allowed
+							? "slash-not-allowed"
+							: !draftReady
+								? "draft-unread"
+								: !navigation.isFocused()
+									? "navigation-unfocused"
+									: state !== "active"
+										? `app-state-${state}`
+										: null;
+				if (refusal === null) setIntent({ sessionId, open: true });
+				recordSlashPicker(refusal ?? "opened", kind);
 			}
 			onEdit(text);
 		},
+		/** The sheet's native Modal reported it presented (`Sheet` `onShown`). */
+		shown: () => recordSlashPicker("shown", kind),
 	};
 };

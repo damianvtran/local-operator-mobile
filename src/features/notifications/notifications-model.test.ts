@@ -21,6 +21,7 @@ import {
 	notificationsEnabled,
 	openAskIdFor,
 	readLoadedDetail,
+	receiptLifetimeMs,
 	relativeTime,
 	rowAccessibilityLabel,
 	selectionTargets,
@@ -582,6 +583,52 @@ describe("the dismiss receipt's footer slot (#321)", () => {
 	it("is occupied exactly while the receipt has something to say", () => {
 		for (const [kind, { phase, showing }] of Object.entries(RECEIPT_PHASES)) {
 			expect([kind, dismissReceiptShowing(phase)]).toEqual([kind, showing]);
+		}
+	});
+});
+
+/**
+ * How long the inline receipt stays before it clears itself (#426).
+ *
+ * Undo is the only action a receipt carries, so the one that offers it gets the
+ * longer window; a closed note ("Restored", "Nothing to dismiss") the shorter.
+ * Anything the reader may still need to act on or read in full — a failure, a
+ * partial result, a count in progress — stays until something replaces it.
+ */
+const TOKEN = { id: "n_1", revision: 1 };
+const doneWith = (
+	changed: (typeof TOKEN)[],
+	complete: boolean,
+): ConversationDismissPhase => ({
+	kind: "done",
+	target: { kind: "tokens", tokens: [TOKEN] },
+	receipt: { changed, skipped: [], pending: [], failed: !complete },
+	sentence: "Dismissed 1 update.",
+	complete,
+});
+const RECEIPT_LIFETIMES: [string, ConversationDismissPhase, number | null][] = [
+	["done, complete, with Undo", doneWith([TOKEN], true), 8_000],
+	["done, complete, nothing to undo", RECEIPT_PHASES.done.phase, 4_000],
+	["done, partial", doneWith([], false), null],
+	["undone, complete", RECEIPT_PHASES.undone.phase, 4_000],
+	[
+		"undone, partial",
+		{ kind: "undone", sentence: "Restored 0 of 1 update.", complete: false },
+		null,
+	],
+	["none", RECEIPT_PHASES.none.phase, 4_000],
+	["failed", RECEIPT_PHASES.failed.phase, null],
+	["counting", RECEIPT_PHASES.counting.phase, null],
+	["idle", RECEIPT_PHASES.idle.phase, null],
+	["confirming", RECEIPT_PHASES.confirming.phase, null],
+	["applying", RECEIPT_PHASES.applying.phase, null],
+	["undoing", RECEIPT_PHASES.undoing.phase, null],
+];
+
+describe("the dismiss receipt's lifetime (#426)", () => {
+	it("clears a settled receipt and keeps one the reader must still read", () => {
+		for (const [name, phase, lifetime] of RECEIPT_LIFETIMES) {
+			expect([name, receiptLifetimeMs(phase)]).toEqual([name, lifetime]);
 		}
 	});
 });
