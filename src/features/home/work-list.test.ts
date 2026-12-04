@@ -118,6 +118,30 @@ describe("workListFor", () => {
 		expect(ids(list.recent)).toEqual(["kept"]);
 	});
 
+	it("keeps a pinned row that ended under Recent, never as running or waiting", () => {
+		// An agent that idle-exits after each wake reads `ended` almost always;
+		// pinning it is the reader asking to keep it handy, as the drawer already
+		// does (`isHiddenAsEnded`).
+		const list = workListFor(
+			[
+				row("done", { ended: true, mtime: NOON - 1 * MIN }),
+				row("pinned-done", {
+					ended: true,
+					pinned: true,
+					mtime: NOON - 30 * MIN,
+				}),
+				row("newer", { mtime: NOON - 5 * MIN }),
+				row("older", { mtime: NOON - 900 * MIN }),
+			],
+			1,
+		);
+		expect(list.needsYou).toEqual([]);
+		expect(list.running).toEqual([]);
+		// The drawer's clock order within Recent; the unpinned ended row stays out.
+		expect(ids(list.recent)).toEqual(["newer", "pinned-done", "older"]);
+		expect(list.rest).toBe(0);
+	});
+
 	it("lists a session once even when the frame repeats it", () => {
 		const list = workListFor(
 			[row("a"), row("a"), waiting("b"), waiting("b")],
@@ -272,6 +296,22 @@ describe("workListSlot — the decision", () => {
 			],
 		});
 		expect(slot.kind).toBe("none");
+	});
+
+	it("shows the list when a pinned ended row is all there is", () => {
+		const slot = workListSlot({
+			...base,
+			sessions: [
+				row("done", { ended: true }),
+				row("pinned-done", { ended: true, pinned: true }),
+			],
+		});
+		expect(slot.kind).toBe("list");
+		if (slot.kind === "list") {
+			expect(ids(slot.list.recent)).toEqual(["pinned-done"]);
+			expect(workListRowCount(slot.list)).toBe(1);
+			expect(slot.list.rest).toBe(0);
+		}
 	});
 
 	it("shows a returning reader's quiet history as Recent", () => {

@@ -14,8 +14,14 @@
  * WHAT IS LEFT OUT, and why:
  *  - **Remote rows** (a paired computer's conversations). Home is "this
  *    computer"; mixing peers in muddles "what is running on my Mac".
- *  - **Ended rows** that are not running. The drawer hides them by default too
- *    (`isHiddenAsEnded`); a finished conversation is not work.
+ *  - **Ended rows** that are neither running nor pinned. A finished
+ *    conversation is not work, but a pinned one is the reader asking to keep it
+ *    handy: an agent that idle-exits after each wake reads `ended` almost
+ *    always, and hiding it here made the pin a no-op on Home. The rule is the
+ *    drawer's own (`isHiddenAsEnded` with `showEnded` off), so the two surfaces
+ *    keep the same rows; Home does not follow the drawer's "Show ended" toggle.
+ *    A kept pinned row is never running, so it lands in Recent and paints the
+ *    row's own Ended word.
  *
  * "Needs you" is `needs_attention` on a local row — the per-session gate the
  * drawer paints as `approval` / `question` — NOT the inbox's waiting count,
@@ -29,8 +35,11 @@ import {
 } from "@/features/sessions/session-projection";
 import {
 	arrangeRows,
+	DEFAULT_SIDEBAR_VIEW,
+	isHiddenAsEnded,
 	isStoppedOnReader,
 	type SidebarBasis,
+	type SidebarView,
 } from "@/features/sessions/sidebar-view";
 
 export type WorkList = {
@@ -76,9 +85,16 @@ export const workRowShape = (
 	showFolder: section === "needs-you" || scale < DROP_META_FROM,
 });
 
+/** The drawer's ended rule with its toggle off: Home always withholds an
+ *  unpinned ended row, whatever the reader chose for the drawer. */
+const HOME_ENDED_VIEW: SidebarView = {
+	...DEFAULT_SIDEBAR_VIEW,
+	showEnded: false,
+};
+
 /** A row this list may show at all. */
 const eligible = (session: SessionSummary): boolean =>
-	!isRemoteRow(session) && !(session.ended === true && !rowIsRunning(session));
+	!isRemoteRow(session) && !isHiddenAsEnded(session, HOME_ENDED_VIEW);
 
 export const workListFor = (
 	sessions: readonly SessionSummary[],
