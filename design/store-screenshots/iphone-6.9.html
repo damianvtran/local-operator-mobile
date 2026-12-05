@@ -76,30 +76,29 @@
 				padding: 0 160px;
 			}
 
-			/* The caption band. 380px of the 2868 is a comfortable headline
-			 * measure: an eyebrow at 44, a two-line headline at 84 with 1.08
-			 * leading, and 60 of air above the slot. */
+			/* The caption band. 380px of the 2868 gives a clean sentence-case kicker,
+			 * a two-line headline at 84 with 1.08 leading, and generous air above the slot. */
 			.band {
 				height: 380px;
-				padding-top: 92px;
+				padding-top: 84px;
 			}
 
 			.eyebrow {
-				font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-				font-size: 40px;
+				font-family: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+				font-size: 38px;
+				line-height: 1.2;
 				font-weight: 500;
-				letter-spacing: 0.08em;
-				text-transform: uppercase;
-				color: #656056;
+				letter-spacing: 0;
+				color: #5e594f;
 			}
 
 			h1 {
-				margin-top: 18px;
+				margin-top: 16px;
 				font-size: 84px;
 				line-height: 1.08;
 				font-weight: 600;
 				letter-spacing: -0.024em;
-				max-width: 940px;
+				max-width: 960px;
 			}
 
 			/* The app screen slot. Dashed while empty: a placeholder that looks
@@ -182,7 +181,7 @@
 		<div class="frame">
 			<!-- 1 -------------------------------------------------------------------->
 			<div class="band">
-				<p class="eyebrow" id="eyebrow">01 · Sessions</p>
+				<p class="eyebrow" id="eyebrow">Sessions</p>
 				<h1 id="headline">Every session on your machine, in your pocket.</h1>
 			</div>
 
@@ -191,7 +190,7 @@
 			     than a base64 paste and the caption travels with it — one render per
 			     frame, all nine driven by `frames.json`:
 
-			       iphone-6.9.html?eyebrow=01+·+Sessions
+			       iphone-6.9.html?eyebrow=Sessions
 			                      &headline=Every+session+on+your+machine,+in+your+pocket.
 			                      &capture=app-captures/iphone-max/01-session-transcript.png
 

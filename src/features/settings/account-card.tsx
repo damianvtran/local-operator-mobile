@@ -8,6 +8,7 @@ import {
 } from "@/features/auth/connection-provider";
 import { SignInPanel } from "@/features/auth/sign-in-panel";
 import { signInPresentation } from "@/features/auth/sign-in-presentation";
+import { webRelayNameOverride } from "@/features/auth/web-relay-name";
 import { t } from "@/i18n";
 import { CONTROL, ROLE } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
@@ -158,7 +159,7 @@ export function AccountCard() {
 						? route.mode === "radient"
 							? t("mobile.settings.account.route_radient")
 							: t("mobile.settings.account.route_direct", {
-									baseUrl: route.baseUrl,
+									baseUrl: webRelayNameOverride() ?? route.baseUrl,
 								})
 						: t("mobile.settings.status.no_connection")}
 				</Text>

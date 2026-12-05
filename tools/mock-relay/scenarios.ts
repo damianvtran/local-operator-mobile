@@ -34,7 +34,11 @@ import { isRecord } from "../lib/json.ts";
 import type { FixtureCorpus } from "./fixtures.ts";
 import { repoRoot } from "./fixtures.ts";
 import { GUARD_SEEDS, type GuardSeed } from "./guard.ts";
-import { type InlineUiFixture, inlineChartWorld } from "./inline-charts.ts";
+import {
+	type InlineUiFixture,
+	inlineChartExamples,
+	inlineChartWorld,
+} from "./inline-charts.ts";
 import type { TranscribeAnswer } from "./transcribe.ts";
 import { syntheticSessionId } from "./wire.ts";
 
@@ -108,6 +112,11 @@ export interface ScenarioWorld {
 	 * these routes yet (`docs/guard.md`).
 	 */
 	guard?: GuardSeed;
+	/** Optional read-only `/api/settings/account-routing` response for store/doc
+	 *  captures (`store-settings`). Absent on every other scenario so existing
+	 *  mock relay behaviour (404 when `--account-routing-fixture` is off) stays
+	 *  unchanged. */
+	accountRouting?: Json;
 	/**
 	 * Subagent messaging (`docs/SUBAGENT_COMPOSER.md` §3.7). Present means this
 	 * relay serves the `child_*` ops on the command route and advertises
@@ -4286,14 +4295,418 @@ export function buildScenarios(fix: FixtureCorpus): ScenarioRegistry {
 	 * route IS the harness's origin. That is a property of capturing the web target,
 	 * not of a fixture, and it is named in the store-screenshots README instead.
 	 */
+	const storeAccountRouting = JSON.parse(
+		readFileSync(
+			join(
+				repoRoot,
+				"src",
+				"features",
+				"settings",
+				"__fixtures__",
+				"account-routing.core.json",
+			),
+			"utf8",
+		),
+	) as Json;
+
+	const storeEntry = (
+		overrides: Partial<TranscriptEntry> & Pick<TranscriptEntry, "id" | "kind">,
+	): TranscriptEntry => ({
+		tool_call_id: "",
+		tool_name: "",
+		tool_state: "interrupted",
+		summary: "",
+		intent: "",
+		diff_added: 0,
+		diff_removed: 0,
+		elapsed_s: 0.0,
+		error: "",
+		details: {},
+		images: [],
+		text: "",
+		final: true,
+		text_complete: true,
+		...overrides,
+	});
+
+	const storeSubagentBase = everyKind.subagents[0];
+	if (storeSubagentBase === undefined) {
+		throw new Error("every-entry-kind fixture has no subagent row to clone");
+	}
+
+	/** Clean, production-plausible running session used across store & README frames:
+	 *  short title (no middle truncation), realistic webhook retry work, no error
+	 *  notices, no red image placeholders, and no mock-provider text. */
+	const storeTranscript = (): SessionProjection =>
+		projectionFrom(everyKind, {
+			session_id: CAPTURED_SESSION,
+			conversation_name: "API retry backoff",
+			cwd: "~/work/payments-api",
+			model_label: "anthropic/claude-opus-5",
+			model_selector: "anthropic/claude-opus-5",
+			effort: "high",
+			effort_ladder: ["lo", "med", "hi"],
+			streaming: true,
+			activity: "running webhook retry tests",
+			activity_started_s: 14.2,
+			queued_count: 0,
+			usage: { input_tokens: 16420, output_tokens: 2480 },
+			cumulative_parent_cost: 0.42,
+			subagent_cost: 0.11,
+			context_tokens: 34200,
+			context_window: 200000,
+			transcript: [
+				storeEntry({
+					id: "m-store-1-user",
+					kind: "user",
+					text: "Audit the webhook client retries and cap exponential backoff at 30 seconds.",
+				}),
+				storeEntry({
+					id: "m-store-1-read",
+					kind: "tool",
+					tool_call_id: "store-call-1",
+					tool_name: "read",
+					tool_state: "done",
+					summary: "src/webhooks/client.ts",
+					elapsed_s: 0.2,
+				}),
+				storeEntry({
+					id: "m-store-1-edit",
+					kind: "tool",
+					tool_call_id: "store-call-2",
+					tool_name: "edit",
+					tool_state: "done",
+					summary: "src/webhooks/client.ts",
+					diff_added: 14,
+					diff_removed: 4,
+					elapsed_s: 0.4,
+				}),
+				storeEntry({
+					id: "m-store-1-bash",
+					kind: "tool",
+					tool_call_id: "store-call-3",
+					tool_name: "bash",
+					tool_state: "done",
+					summary: "pnpm test src/webhooks/client.test.ts",
+					elapsed_s: 1.6,
+				}),
+				storeEntry({
+					id: "m-store-1-assistant",
+					kind: "assistant",
+					text: "Capped exponential backoff at 30 s with full jitter across all three webhook dispatchers. All 18 retry unit tests pass.",
+				}),
+				storeEntry({
+					id: "m-store-2-user",
+					kind: "user",
+					text: "Add metrics for exhausted retries and verify the timeout path.",
+				}),
+				storeEntry({
+					id: "m-store-2-edit",
+					kind: "tool",
+					tool_call_id: "store-call-4",
+					tool_name: "edit",
+					tool_state: "done",
+					summary: "src/webhooks/metrics.ts",
+					diff_added: 9,
+					diff_removed: 1,
+					elapsed_s: 0.3,
+				}),
+				storeEntry({
+					id: "m-store-2-bash",
+					kind: "tool",
+					tool_call_id: "store-call-5",
+					tool_name: "bash",
+					tool_state: "running",
+					summary: "pnpm test src/webhooks",
+					elapsed_s: 1.2,
+				}),
+				storeEntry({
+					id: "m-store-2-assistant",
+					kind: "assistant",
+					text: "Added the retry_exhausted counter with provider labels and updated the timeout cases. Running the full webhook suite now.",
+				}),
+			],
+			todos: [
+				{
+					name: "Backoff cap",
+					items: [
+						{ text: "Cap retry delay at 30 s", status: "done", reason: "" },
+						{
+							text: "Add full jitter to dispatchers",
+							status: "done",
+							reason: "",
+						},
+					],
+				},
+				{
+					name: "Metrics",
+					items: [
+						{
+							text: "Emit retry_exhausted counter",
+							status: "done",
+							reason: "",
+						},
+						{
+							text: "Verify timeout test suite",
+							status: "pending",
+							reason: "",
+						},
+					],
+				},
+			],
+			subagents: [
+				{
+					...structuredClone(storeSubagentBase),
+					job_id: "job-timeout",
+					label: "check timeout edge cases",
+					status: "running",
+					progress: "reading src/webhooks/timeout.ts",
+					elapsed_s: 18.4,
+					activity: "reading src/webhooks/timeout.ts",
+				},
+				{
+					...structuredClone(storeSubagentBase),
+					job_id: "job-headers",
+					label: "audit retry headers",
+					status: "completed",
+					progress: "",
+					result_text:
+						"Retry-After header parsing verified across 4 providers.",
+					elapsed_s: 11.2,
+					activity: "",
+				},
+			],
+		});
+
+	add(
+		"store-transcript",
+		"Clean live coding session for storefront and README captures: short title, completed and running tool rows, tasks/subagents, and no fixture error notices.",
+		["S5/populated"],
+		() => ({
+			projections: { [CAPTURED_SESSION]: storeTranscript() },
+			models: rankedModels,
+		}),
+	);
+
+	/** Multi-turn realistic conversation shared by `store-rail` and `store-search`:
+	 *  clean turns with matching checkpoint IDs and realistic "retry" hits. */
+	const storeMultiTurnTranscript = (): TranscriptEntry[] => [
+		storeEntry({
+			id: "m-rail-1-user",
+			kind: "user",
+			text: "Audit the webhook client and cap exponential retry backoff at 30 seconds.",
+		}),
+		storeEntry({
+			id: "m-rail-1-tool",
+			kind: "tool",
+			tool_call_id: "rail-call-1",
+			tool_name: "read",
+			tool_state: "done",
+			summary: "src/webhooks/client.ts",
+			elapsed_s: 0.2,
+		}),
+		storeEntry({
+			id: "m-rail-1-assistant",
+			kind: "assistant",
+			text: "Capped retry backoff at 30 s with full jitter across all three dispatchers and updated the backoff table.",
+		}),
+		storeEntry({
+			id: "m-rail-2-user",
+			kind: "user",
+			text: "Check whether Retry-After headers override the local backoff delay.",
+		}),
+		storeEntry({
+			id: "m-rail-2-tool",
+			kind: "tool",
+			tool_call_id: "rail-call-2",
+			tool_name: "edit",
+			tool_state: "done",
+			summary: "src/webhooks/headers.ts",
+			diff_added: 11,
+			diff_removed: 3,
+			elapsed_s: 0.4,
+		}),
+		storeEntry({
+			id: "m-rail-2-assistant",
+			kind: "assistant",
+			text: "Parsed both numeric and HTTP-date Retry-After headers, clamped to the 30 s ceiling so upstream spikes cannot stall the worker.",
+		}),
+		storeEntry({
+			id: "m-rail-3-user",
+			kind: "user",
+			text: "Add metrics for exhausted retry attempts and verify the timeout path.",
+		}),
+		storeEntry({
+			id: "m-rail-3-tool",
+			kind: "tool",
+			tool_call_id: "rail-call-3",
+			tool_name: "bash",
+			tool_state: "done",
+			summary: "pnpm test src/webhooks",
+			elapsed_s: 1.9,
+		}),
+		storeEntry({
+			id: "m-rail-3-assistant",
+			kind: "assistant",
+			text: "Added the retry_exhausted counter with provider labels. All 24 webhook unit and timeout tests pass.",
+		}),
+		storeEntry({
+			id: "m-rail-4-user",
+			kind: "user",
+			text: "Summarize the rollout notes for the payments team.",
+		}),
+		storeEntry({
+			id: "m-rail-4-assistant",
+			kind: "assistant",
+			text: "Rollout is backwards-compatible with existing queues: no migration required, and the new backoff cap activates per worker restart.",
+		}),
+	];
+
 	add(
 		"store-rail",
-		"The checkpoint rail over the store transcript: the same ticks the captured `checkpoints-ready` journal carries, drawn beside every-entry-kind's turns.",
+		"The checkpoint rail over a clean multi-turn store transcript: user dashes and completed ticks matching real conversation turns.",
 		["S5/rail"],
-		() => ({
-			projections: { [CAPTURED_SESSION]: structuredClone(everyKind) },
-			checkpoints: checkpointsFor("checkpoints-ready"),
-		}),
+		() => {
+			const transcript = storeMultiTurnTranscript();
+			return {
+				projections: {
+					[CAPTURED_SESSION]: projectionFrom(storeTranscript(), {
+						streaming: false,
+						activity: "",
+						stop_reason: "completed",
+						todos: [],
+						subagents: [],
+						transcript,
+					}),
+				},
+				history: transcript,
+				checkpoints: {
+					session_id: CAPTURED_SESSION,
+					index: { state: "ready", built_at: 1791528341.9458601 },
+					checkpoints: [
+						{
+							id: "m-rail-1-user",
+							kind: "user",
+							turn: 1,
+							ts: 1791527948.1,
+							seq: 1,
+							text: "Audit the webhook client and cap exponential retry backoff at 30 seconds.",
+							outcome: null,
+							naming: null,
+						},
+						{
+							id: "m-rail-1-assistant",
+							kind: "completion",
+							turn: 1,
+							ts: 1791527962.4,
+							seq: 3,
+							text: "Capped retry backoff at 30 s with full jitter across all three dispatchers.",
+							outcome: "complete",
+							naming: {
+								state: "ready",
+								name: "Cap retry backoff",
+								summary:
+									"Bounded webhook retry delay at 30 s with full jitter.",
+							},
+						},
+						{
+							id: "m-rail-2-user",
+							kind: "user",
+							turn: 2,
+							ts: 1791528010.2,
+							seq: 4,
+							text: "Check whether Retry-After headers override the local backoff delay.",
+							outcome: null,
+							naming: null,
+						},
+						{
+							id: "m-rail-2-assistant",
+							kind: "completion",
+							turn: 2,
+							ts: 1791528044.8,
+							seq: 6,
+							text: "Parsed numeric and HTTP-date Retry-After headers, clamped to 30 s.",
+							outcome: "complete",
+							naming: {
+								state: "ready",
+								name: "Honor Retry-After",
+								summary: "Clamped upstream Retry-After headers to the ceiling.",
+							},
+						},
+						{
+							id: "m-rail-3-user",
+							kind: "user",
+							turn: 3,
+							ts: 1791528120.5,
+							seq: 7,
+							text: "Add metrics for exhausted retry attempts and verify the timeout path.",
+							outcome: null,
+							naming: null,
+						},
+						{
+							id: "m-rail-3-assistant",
+							kind: "completion",
+							turn: 3,
+							ts: 1791528198.0,
+							seq: 9,
+							text: "Added retry_exhausted counter; all 24 webhook tests pass.",
+							outcome: "complete",
+							naming: {
+								state: "ready",
+								name: "Retry metrics",
+								summary: "Added retry_exhausted metrics and verified timeouts.",
+							},
+						},
+						{
+							id: "m-rail-4-user",
+							kind: "user",
+							turn: 4,
+							ts: 1791528260.3,
+							seq: 10,
+							text: "Summarize the rollout notes for the payments team.",
+							outcome: null,
+							naming: null,
+						},
+						{
+							id: "m-rail-4-assistant",
+							kind: "completion",
+							turn: 4,
+							ts: 1791528310.7,
+							seq: 11,
+							text: "Rollout is backwards-compatible with existing queues.",
+							outcome: "complete",
+							naming: {
+								state: "ready",
+								name: "Rollout summary",
+								summary: "No migration required; activates on worker restart.",
+							},
+						},
+					],
+				} as Json,
+			};
+		},
+	);
+
+	add(
+		"store-search",
+		"Clean multi-turn store transcript behind the in-conversation find sheet: realistic 'retry' matches with no synthetic step-spam rows.",
+		["S5/find-results"],
+		() => {
+			const transcript = storeMultiTurnTranscript();
+			return {
+				projections: {
+					[CAPTURED_SESSION]: projectionFrom(storeTranscript(), {
+						streaming: false,
+						activity: "",
+						stop_reason: "completed",
+						todos: [],
+						subagents: [],
+						transcript,
+					}),
+				},
+				history: transcript,
+			};
+		},
 	);
 
 	/** Another computer's sessions, as a store frame shows them: reachable, one busy,
@@ -4322,64 +4735,157 @@ export function buildScenarios(fix: FixtureCorpus): ScenarioRegistry {
 	];
 
 	const storeMeshWorld = (): ScenarioWorld => ({
-		projections: { [CAPTURED_SESSION]: structuredClone(everyKind) },
+		projections: { [CAPTURED_SESSION]: storeTranscript() },
 		peerRows: storePeerRows(),
 	});
 
 	add(
 		"store-mesh",
-		"The store transcript's session list with three other computers' sessions appended: reachable, one busy, none refused.",
+		"The clean store session list with three other computers' sessions appended: reachable, one busy, none refused.",
 		["S15/mesh-remote"],
 		() => storeMeshWorld(),
 	);
 
-	/* The code frame's world: `rich-rows` itself puts its ```ts block at the TOP of
-	 * the conversation, and a capture settles at the transcript's last row — so the
-	 * frame showed the diff and both tables and none of the code block its caption
-	 * promises (review round 1, Q3). One more fenced block at the TAIL is the
-	 * smallest change that makes the pixels match the claim, and it stays in a
-	 * store-only world so the audit's own `S5/rich-rows` cell keeps the content it
-	 * measures. The row is cloned from the same fixture's own assistant entry, so
-	 * its shape is the corpus's rather than re-typed; `images` is emptied because
-	 * the mock has no bytes to serve for one. */
-	const richRowsWithCode = projectionFrom(richRowsFrame, {
-		transcript: [
-			...richRowsFrame.transcript,
-			(() => {
-				const row = structuredClone(
-					richRowsFrame.transcript[1],
-				) as SessionProjection["transcript"][number];
-				row.id = "m-code-tail";
-				row.text =
-					"And the caller:\n\n```ts\nconst id = commentId(row);\nif (id !== null) emit(id);\n```\n";
-				row.images = [];
-				return row;
-			})(),
-		],
-	});
+	/* The code frame's world: short title (no middle truncation), unique row IDs,
+	 * zero placeholder images (no red squares), and fenced diff + markdown summary
+	 * table + fenced TypeScript block all visible where the capture settles. */
+	const storeDiffProjection = (): SessionProjection =>
+		projectionFrom(richRowsFrame, {
+			session_id: CAPTURED_SESSION,
+			conversation_name: "Comment ID helper",
+			cwd: "~/work/relay-client",
+			model_label: "anthropic/claude-opus-5",
+			model_selector: "anthropic/claude-opus-5",
+			effort: "high",
+			streaming: false,
+			activity: "",
+			stop_reason: "completed",
+			queued_count: 0,
+			todos: [],
+			subagents: [],
+			transcript: [
+				storeEntry({
+					id: "m-diff-1",
+					kind: "user",
+					text: "Show the comment ID helper patch and benchmark timings.",
+				}),
+				storeEntry({
+					id: "m-diff-2",
+					kind: "tool",
+					tool_call_id: "diff-call-1",
+					tool_name: "edit",
+					tool_state: "done",
+					summary: "src/relay/comments.ts",
+					diff_added: 6,
+					diff_removed: 2,
+					elapsed_s: 0.3,
+				}),
+				storeEntry({
+					id: "m-diff-3",
+					kind: "assistant",
+					text: "Updated the parser to guard nullable rows:\n\n```diff\n- const id = row.comment_id;\n+ const id = commentId(row);\n+ if (id !== null) emit(id);\n```\n",
+				}),
+				storeEntry({
+					id: "m-diff-4",
+					kind: "assistant",
+					text: "Suite timings after the refactor:\n\n| Suite | Cases | Duration |\n| --- | --- | --- |\n| parser | 42 | 38 ms |\n| dispatch | 19 | 41 ms |\n",
+				}),
+				storeEntry({
+					id: "m-diff-5",
+					kind: "assistant",
+					text: "Helper signature:\n\n```ts\nexport function commentId(row: Row) {\n\treturn row.comment_id ?? null;\n}\n```\n",
+				}),
+			],
+		});
 
 	add(
 		"store-diff",
-		"The store transcript for the code frame: the captured rich-rows conversation plus one more fenced block at its tail, where the capture settles.",
+		"Clean code-and-diff store transcript: short title, fenced diff, summary table, and fenced TypeScript block visible in viewport.",
 		["S5/rich-rows"],
 		() => ({
 			projections: {
-				[richRowsFrame.session_id]: structuredClone(richRowsWithCode),
+				[CAPTURED_SESSION]: storeDiffProjection(),
 			},
 		}),
 	);
 
-	/* The idle home's chips read the relay's projection; with no conversation at all
-	 * (`empty`) they render `n/a`, which is the honest answer there and a poor
-	 * store frame (review round 1, Q5). This world is that same home with the live
-	 * conversation present, so the chips carry a real model and effort. */
+	const storeApprovalProjection = (): SessionProjection =>
+		projectionFrom(approvalExample, {
+			session_id: CAPTURED_SESSION,
+			conversation_name: "Release docs branch",
+			cwd: "~/work/local-operator",
+			model_label: "anthropic/claude-opus-5",
+			model_selector: "anthropic/claude-opus-5",
+			effort: "high",
+			queued_count: 0,
+			transcript: [
+				storeEntry({
+					id: "m-appr-1",
+					kind: "user",
+					text: "Rebase the docs branch on main and push the updated relay map.",
+				}),
+				storeEntry({
+					id: "m-appr-2",
+					kind: "tool",
+					tool_call_id: "appr-call-1",
+					tool_name: "bash",
+					tool_state: "done",
+					summary: "git rebase origin/main",
+					elapsed_s: 0.6,
+				}),
+				storeEntry({
+					id: "m-appr-3",
+					kind: "assistant",
+					text: "Rebased cleanly onto origin/main with no conflicts. Ready to update docs/relay-map on origin.",
+				}),
+				storeEntry({
+					id: "m-appr-4",
+					kind: "tool",
+					tool_call_id: "appr-call-2",
+					tool_name: "bash",
+					tool_state: "composing",
+					summary: "git push --force-with-lease origin docs/relay-map",
+				}),
+			],
+		});
+
+	add(
+		"store-approval",
+		"Clean destructive approval card for the storefront and README: short title, rebase context, and force-with-lease push approval.",
+		["S8/approval"],
+		() => ({
+			projections: {
+				[CAPTURED_SESSION]: storeApprovalProjection(),
+			},
+		}),
+	);
+
+	/* Clean Home composer world: realistic running session behind the drawer,
+	 * ranked model catalogue, and computer default so the model/effort chips show
+	 * real labels instead of `n/a`. */
 	add(
 		"store-home",
-		"The home composer, idle, with the relay's ranked model catalogue behind it: the home reads its model chip from that catalogue, so without one the frame shows `n/a` (review round 1, Q5). The effort chip has no session to report a rung and stays `n/a` — that is the home's own state, not a fixture gap.",
+		"The home composer, idle, with the relay's ranked model catalogue and computer default behind its model and effort chips.",
 		["S4/idle"],
 		() => ({
-			projections: { [CAPTURED_SESSION]: structuredClone(everyKind) },
+			projections: { [CAPTURED_SESSION]: storeTranscript() },
 			models: rankedModels,
+			modelDefault: {
+				selector: "anthropic/claude-opus-5",
+				provider: "anthropic",
+				model_id: "claude-opus-5",
+				effort: "high",
+			},
+			directories: {
+				home: "/Users/demo",
+				default: "/Users/demo/work/payments-api",
+				recent: [
+					"/Users/demo/work/payments-api",
+					"/Users/demo/work/relay-client",
+					"/Users/demo/work/local-operator",
+				],
+				tmp: "/private/tmp",
+			},
 		}),
 	);
 
@@ -4388,6 +4894,149 @@ export function buildScenarios(fix: FixtureCorpus): ScenarioRegistry {
 		"The store transcript's move receipt: the route's phase transcript over the same three peers.",
 		["S15/move-receipt"],
 		() => ({ ...storeMeshWorld(), transfer: { kind: "receipt" } }),
+	);
+
+	add(
+		"store-session-list",
+		"Clean multi-session drawer for README reference captures: running, waiting on approval, and recent sessions with realistic models.",
+		["S15/populated"],
+		() => {
+			const running = storeTranscript();
+			const waiting = projectionFrom(storeApprovalProjection(), {
+				session_id: syntheticSessionId("store-waiting"),
+				conversation_name: "Release docs branch",
+				cwd: "~/work/local-operator",
+				model_label: "anthropic/claude-sonnet-4-6",
+				model_selector: "anthropic/claude-sonnet-4-6",
+			});
+			const older1 = projectionFrom(storeDiffProjection(), {
+				session_id: syntheticSessionId("store-older-1"),
+				conversation_name: "Comment ID helper",
+				cwd: "~/work/relay-client",
+				streaming: false,
+				activity: "",
+			});
+			const older2 = projectionFrom(storeDiffProjection(), {
+				session_id: syntheticSessionId("store-older-2"),
+				conversation_name: "Migrate billing webhooks",
+				cwd: "~/work/payments-api",
+				model_label: "anthropic/claude-sonnet-4-6",
+				model_selector: "anthropic/claude-sonnet-4-6",
+				streaming: false,
+				activity: "",
+			});
+			const older3 = projectionFrom(storeDiffProjection(), {
+				session_id: syntheticSessionId("store-older-3"),
+				conversation_name: "Audit webhook timeouts",
+				cwd: "~/work/payments-api",
+				model_label: "anthropic/claude-opus-5",
+				model_selector: "anthropic/claude-opus-5",
+				streaming: false,
+				activity: "",
+			});
+			return {
+				projections: {
+					[running.session_id]: running,
+					[waiting.session_id]: waiting,
+					[older1.session_id]: older1,
+					[older2.session_id]: older2,
+					[older3.session_id]: older3,
+				},
+				rowOverridesById: {
+					[older1.session_id]: {
+						live_state: "idle",
+						last_activity_at: "2026-12-04T18:20:00Z",
+					},
+					[older2.session_id]: {
+						live_state: "idle",
+						last_activity_at: "2026-12-03T15:10:00Z",
+					},
+					[older3.session_id]: {
+						live_state: "idle",
+						last_activity_at: "2026-12-01T11:45:00Z",
+					},
+				},
+			};
+		},
+	);
+
+	add(
+		"store-settings",
+		"Clean connected Settings world for README reference captures: serves the canonical account-routing setting so no unavailable banner renders.",
+		[],
+		() => ({
+			projections: { [CAPTURED_SESSION]: storeTranscript() },
+			models: rankedModels,
+			accountRouting: storeAccountRouting,
+		}),
+	);
+
+	/* Inline charts store frame: renders one user question, a concise assistant
+	 * summary, and one full dual-axis inline chart ("Throughput and latency")
+	 * so the entire turn fits between header and composer on iPhone 6.9, iPad
+	 * 13, and Play phone with zero clipping and no scrollbar.
+	 * Declares S5/populated after all audit scenarios so first-match audit worlds
+	 * and plan-figures cell counts stay unchanged. */
+	add(
+		"store-charts",
+		"Clean inline-charts session for storefront captures: user question, concise takeaway, and one full interactive dual-axis inline chart.",
+		["S5/populated"],
+		() => {
+			const projection = projectionFrom(liveIdle, {
+				conversation_name: "Throughput and latency",
+				cwd: "~/work/payments-api",
+				model_label: "anthropic/claude-opus-5",
+				model_selector: "anthropic/claude-opus-5",
+				effort: "high",
+			});
+			const assistant = projection.transcript.find(
+				(row) => row.kind === "assistant",
+			);
+			if (!assistant) {
+				throw new Error("store-charts needs an assistant row");
+			}
+			const chartPayload = inlineChartExamples[inlineChartExamples.length - 1];
+			if (!chartPayload) {
+				throw new Error("store-charts needs an inline chart example");
+			}
+			const id = "store-charts-reply";
+			projection.transcript = [
+				storeEntry({
+					id: "store-charts-user",
+					kind: "user",
+					text: "Compare webhook throughput and p95 latency across this week's rollout.",
+				}),
+				storeEntry({
+					id: "store-charts-summary",
+					kind: "assistant",
+					text: "Throughput peaked Tuesday at 800 req/min while p95 latency fell to 6 ms after batching enabled.",
+				}),
+				{
+					...assistant,
+					id,
+					text: chartPayload.title,
+				},
+			];
+			return {
+				projections: { [projection.session_id]: projection },
+				inlineUi: {
+					sessionId: projection.session_id,
+					messages: {
+						[id]: {
+							version: 1,
+							text: "",
+							widgets: [
+								{
+									offset: 0,
+									payload: chartPayload,
+								},
+							],
+						},
+					},
+				},
+				models: rankedModels,
+			};
+		},
 	);
 
 	/* ------------------------------------------------------- turn supplements -- */

@@ -448,7 +448,11 @@ async function captureCell(
 		/** Null when this run has no relay, so no claim about it is made. */
 		relayReach: RelayReach | null;
 		/** The web-only seed hook's parameters, when the run was given any. */
-		seed: { route: string | null; password: string | null };
+		seed: {
+			route: string | null;
+			password: string | null;
+			name?: string | null;
+		};
 	},
 ): Promise<CaptureRecord> {
 	const { deviceSpec: device, scaleSpec } = cell;
@@ -465,7 +469,7 @@ async function captureCell(
 	// the parameters go on the page so the app side has nothing to invent. Whether the
 	// app ADOPTS them is decided by the cell's state markers, not by this line.
 	for (const [key, value] of new URLSearchParams(
-		seedQuery(seed.route, seed.password),
+		seedQuery(seed.route, seed.password, seed.name),
 	)) {
 		query.set(key, value);
 	}
@@ -1520,7 +1524,7 @@ export interface CaptureOptions {
 	 * naming the relay's own origin is refused by the browser before the app can
 	 * authenticate, and that run looks green while every frame is a fallback screen.
 	 */
-	seed: { route: string | null; password: string | null };
+	seed: { route: string | null; password: string | null; name?: string | null };
 	/**
 	 * Do not seed the page at all, even though a relay was given.
 	 *
@@ -1882,12 +1886,13 @@ export async function runCapture(options: CaptureOptions) {
 	 * unauthenticated page and every cell fails for the credential rather than the route.
 	 */
 	const seed = options.noSeed
-		? { route: null, password: null }
+		? { route: null, password: null, name: null }
 		: {
 				route:
 					options.seed.route ??
 					(options.relay === undefined ? null : server.url),
 				password: options.seed.password ?? DEFAULT_PASSWORD,
+				name: options.seed.name ?? null,
 			};
 	if (options.seed.route !== null && options.relay === undefined) {
 		console.log(
@@ -2372,6 +2377,7 @@ export async function runCapture(options: CaptureOptions) {
 				applied: seed.route !== null,
 				password: seed.password,
 				route: seed.route,
+				...(seed.name ? { name: seed.name } : {}),
 				origin: server.url,
 			},
 			plannedFrames,
@@ -3060,6 +3066,7 @@ if (isMain) {
 				"  --out <path>        where frames/, manifest.json and index.html go",
 				"  --seed-route <url>  point a web build at one relay by putting the app's own",
 				"  --seed-password <pw> parameters (lo-relay, lo-relay-password, lo-relay-insecure)",
+				"  --seed-name <name>  optional web-only computer display name (lo-relay-name)",
 				"                      on every page. #11's webRelayOverride() reads them, so a",
 				"                      seeded run is how a relay-backed cell becomes measurable.",
 				"                      DEFAULTS for a --relay run: the route is the origin the build",
@@ -3178,6 +3185,7 @@ if (isMain) {
 		seed: {
 			route: str(flags, "seed-route", "") || null,
 			password: str(flags, "seed-password", "") || null,
+			name: str(flags, "seed-name", "") || null,
 		},
 		noSeed: bool(flags, "no-seed"),
 		scenario: str(flags, "scenario", undefined),

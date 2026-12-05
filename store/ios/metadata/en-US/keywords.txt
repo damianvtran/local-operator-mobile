@@ -1,3 +1,1 @@
-DRAFT — not submitted. Remove this line before uploading to a store.
-
-local operator,agent,remote,control,terminal,ai,developer,automation,tunnel,sessions
+ai,coding,remote,terminal,developer,automation,sessions,tunnel,cli,assistant,diffs,code,shell,tasks

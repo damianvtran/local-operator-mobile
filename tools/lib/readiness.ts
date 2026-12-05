@@ -636,6 +636,7 @@ function routeMatches(asked: string, actual: string): boolean {
 export function seedQuery(
 	route: string | null,
 	password: string | null,
+	name?: string | null,
 ): string {
 	const params = new URLSearchParams();
 	if (route !== null && route !== "") {
@@ -644,6 +645,12 @@ export function seedQuery(
 		// The app compares this to the string "1" and treats anything else as false, so a
 		// cleartext mock relay needs it spelled exactly.
 		params.set("lo-relay-insecure", "1");
+		// Optional web-only display name (`--seed-name`): omitted when unset so default
+		// seeded runs emit the exact three-key contract `verify.ts` checks.
+		const trimmedName = name?.trim();
+		if (trimmedName) {
+			params.set("lo-relay-name", trimmedName);
+		}
 	}
 	return params.toString();
 }

@@ -69,20 +69,20 @@
 			"frames": [
 				{
 					"slug": "01-session-transcript",
-					"eyebrow": "01 · Sessions",
+					"eyebrow": "Sessions",
 					"headline": "Every session on your machine, in your pocket.",
 					"shows": "A running session: turns, tool rows, the tasks and subagents strips, and the composer.",
 					"cell": "S5/populated",
-					"scenario": "every-entry-kind",
+					"scenario": "store-transcript",
 					"expect": [
 						"session-screen"
 					]
 				},
 				{
 					"slug": "02-session-diff",
-					"eyebrow": "02 · Code",
+					"eyebrow": "Code and diffs",
 					"headline": "Diffs and code blocks, as your agent writes them.",
-					"shows": "A real fenced diff, a fenced code block and two tables, with the rows that own the copy control.",
+					"shows": "A real fenced diff, a summary table, and a fenced TypeScript code block.",
 					"cell": "S5/rich-rows",
 					"scenario": "store-diff",
 					"expect": [
@@ -91,40 +91,40 @@
 				},
 				{
 					"slug": "03-approval-card",
-					"eyebrow": "03 · Approvals",
-					"headline": "Approve each command, before it runs.",
+					"eyebrow": "Approvals",
+					"headline": "Approve each command before it runs.",
 					"shows": "The approval card for a destructive command: Approve, Deny, and the always-allow switch.",
 					"cell": "S8/approval",
-					"scenario": "approval-destructive",
+					"scenario": "store-approval",
 					"expect": [
 						"session-screen"
 					]
 				},
 				{
-					"slug": "04-checkpoint-rail",
-					"eyebrow": "04 · Checkpoints",
-					"headline": "Every turn, marked as it finishes.",
-					"shows": "The per-turn checkpoint rail down the transcript's edge: user dashes and completed ticks.",
-					"cell": "S5/rail",
-					"scenario": "store-rail",
+					"slug": "04-inline-charts",
+					"eyebrow": "Charts",
+					"headline": "Charts and metrics, right in the reply.",
+					"shows": "Interactive inline charts rendered directly inside the conversation transcript, above the composer.",
+					"cell": "S5/populated",
+					"scenario": "store-charts",
 					"expect": [
 						"session-screen"
 					]
 				},
 				{
 					"slug": "05-session-search",
-					"eyebrow": "05 · Search",
+					"eyebrow": "Search",
 					"headline": "Find any message in the conversation.",
 					"shows": "The in-conversation find sheet on a query, with its matches and the scope line.",
 					"cell": "S5/find-results",
-					"scenario": "long-transcript",
+					"scenario": "store-search",
 					"expect": [
 						"session-screen"
 					]
 				},
 				{
 					"slug": "06-sessions-remote",
-					"eyebrow": "06 · Computers",
+					"eyebrow": "Computers",
 					"headline": "Every computer's sessions, in one list.",
 					"shows": "The sessions list with another computer's sessions appended to this one's.",
 					"cell": "S15/mesh-remote",
@@ -135,9 +135,9 @@
 				},
 				{
 					"slug": "07-move-receipt",
-					"eyebrow": "07 · Handoff",
+					"eyebrow": "Session handoff",
 					"headline": "Move a session between your computers.",
-					"shows": "A move's receipt: the phase transcript from prepared to done, and the read it points at.",
+					"shows": "A move's receipt: the phase transcript from prepared to done, with a Check the list button to verify the moved session.",
 					"cell": "S15/move-receipt",
 					"scenario": "store-move-receipt",
 					"expect": [
@@ -146,9 +146,9 @@
 				},
 				{
 					"slug": "08-new-chat",
-					"eyebrow": "08 · New chat",
-					"headline": "Ask your agent — it runs on your computer.",
-					"shows": "The home composer, idle: the first thing a new install shows.",
+					"eyebrow": "New chat",
+					"headline": "Start new work on your computer.",
+					"shows": "The connected home screen with Mac Studio selected, the composer ready to start a new session, and an active session card below.",
 					"cell": "S4/idle",
 					"scenario": "store-home",
 					"expect": [
@@ -157,14 +157,14 @@
 				},
 				{
 					"slug": "09-sign-in",
-					"eyebrow": "09 · Connect",
+					"eyebrow": "Connect",
 					"headline": "Connect to your own computer.",
-					"shows": "Sign-in, in its real sparse state: the browser finishes the sign-in, so the app never sees the password.",
-					"cell": "path:/sign-in/empty",
+					"shows": "The Welcome screen: Your agent runs on your computer., the Team Bridge card, Sign in with Radient, and Set up your own tunnel.",
+					"cell": "path:/welcome/empty",
 					"scenario": null,
 					"seed": false,
 					"expect": [
-						"sign-in-screen"
+						"welcome-screen"
 					]
 				}
 			]
@@ -197,20 +197,20 @@
 			"frames": [
 				{
 					"slug": "01-session-transcript",
-					"eyebrow": "01 · Sessions",
+					"eyebrow": "Sessions",
 					"headline": "Every session, on a bigger screen.",
-					"shows": "The tablet transcript: the session list beside the running session, with the two-pane layout the extra width earns.",
+					"shows": "The full-width iPad session transcript: turns, tool rows, the tasks and subagents strips, and the composer.",
 					"cell": "S5/populated",
-					"scenario": "every-entry-kind",
+					"scenario": "store-transcript",
 					"expect": [
 						"session-screen"
 					]
 				},
 				{
 					"slug": "02-session-diff",
-					"eyebrow": "02 · Code",
+					"eyebrow": "Code and diffs",
 					"headline": "Diffs and code blocks, as your agent writes them.",
-					"shows": "A real fenced diff, a fenced code block and two tables, with the rows that own the copy control.",
+					"shows": "A real fenced diff, a summary table, and a fenced TypeScript code block.",
 					"cell": "S5/rich-rows",
 					"scenario": "store-diff",
 					"expect": [
@@ -219,40 +219,40 @@
 				},
 				{
 					"slug": "03-approval-card",
-					"eyebrow": "03 · Approvals",
-					"headline": "Approve each command, before it runs.",
+					"eyebrow": "Approvals",
+					"headline": "Approve each command before it runs.",
 					"shows": "The approval card for a destructive command: Approve, Deny, and the always-allow switch.",
 					"cell": "S8/approval",
-					"scenario": "approval-destructive",
+					"scenario": "store-approval",
 					"expect": [
 						"session-screen"
 					]
 				},
 				{
-					"slug": "04-checkpoint-rail",
-					"eyebrow": "04 · Checkpoints",
-					"headline": "Every turn, marked as it finishes.",
-					"shows": "The per-turn checkpoint rail down the transcript's edge: user dashes and completed ticks.",
-					"cell": "S5/rail",
-					"scenario": "store-rail",
+					"slug": "04-inline-charts",
+					"eyebrow": "Charts",
+					"headline": "Charts and metrics, right in the reply.",
+					"shows": "Interactive inline charts rendered directly inside the conversation transcript, above the composer.",
+					"cell": "S5/populated",
+					"scenario": "store-charts",
 					"expect": [
 						"session-screen"
 					]
 				},
 				{
 					"slug": "05-session-search",
-					"eyebrow": "05 · Search",
+					"eyebrow": "Search",
 					"headline": "Find any message in the conversation.",
 					"shows": "The in-conversation find sheet on a query, with its matches and the scope line.",
 					"cell": "S5/find-results",
-					"scenario": "long-transcript",
+					"scenario": "store-search",
 					"expect": [
 						"session-screen"
 					]
 				},
 				{
 					"slug": "06-sessions-remote",
-					"eyebrow": "06 · Computers",
+					"eyebrow": "Computers",
 					"headline": "Every computer's sessions, in one list.",
 					"shows": "The sessions list with another computer's sessions appended to this one's.",
 					"cell": "S15/mesh-remote",
@@ -263,9 +263,9 @@
 				},
 				{
 					"slug": "07-move-receipt",
-					"eyebrow": "07 · Handoff",
+					"eyebrow": "Session handoff",
 					"headline": "Move a session between your computers.",
-					"shows": "A move's receipt: the phase transcript from prepared to done, and the read it points at.",
+					"shows": "A move's receipt: the phase transcript from prepared to done, with a Check the list button to verify the moved session.",
 					"cell": "S15/move-receipt",
 					"scenario": "store-move-receipt",
 					"expect": [
@@ -274,9 +274,9 @@
 				},
 				{
 					"slug": "08-new-chat",
-					"eyebrow": "08 · New chat",
-					"headline": "Ask your agent — it runs on your computer.",
-					"shows": "The home composer, idle: the first thing a new install shows.",
+					"eyebrow": "New chat",
+					"headline": "Start new work on your computer.",
+					"shows": "The connected home screen with Mac Studio selected, the composer ready to start a new session, and an active session card below.",
 					"cell": "S4/idle",
 					"scenario": "store-home",
 					"expect": [
@@ -285,14 +285,14 @@
 				},
 				{
 					"slug": "09-sign-in",
-					"eyebrow": "09 · Connect",
+					"eyebrow": "Connect",
 					"headline": "Connect to your own computer.",
-					"shows": "Sign-in, in its real sparse state: the browser finishes the sign-in, so the app never sees the password.",
-					"cell": "path:/sign-in/empty",
+					"shows": "The Welcome screen: Your agent runs on your computer., the Team Bridge card, Sign in with Radient, and Set up your own tunnel.",
+					"cell": "path:/welcome/empty",
 					"scenario": null,
 					"seed": false,
 					"expect": [
-						"sign-in-screen"
+						"welcome-screen"
 					]
 				}
 			]
@@ -325,11 +325,11 @@
 			"frames": [
 				{
 					"slug": "01-session-transcript",
-					"eyebrow": "01 · Sessions",
+					"eyebrow": "Sessions",
 					"headline": "Every session on your machine, in your pocket.",
 					"shows": "A running session: turns, tool rows, the tasks and subagents strips, and the composer.",
 					"cell": "S5/populated",
-					"scenario": "every-entry-kind",
+					"scenario": "store-transcript",
 					"crop": "top",
 					"expect": [
 						"session-screen"
@@ -337,9 +337,9 @@
 				},
 				{
 					"slug": "02-session-diff",
-					"eyebrow": "02 · Code",
+					"eyebrow": "Code and diffs",
 					"headline": "Diffs and code blocks, as your agent writes them.",
-					"shows": "A real fenced diff, a fenced code block and two tables, with the rows that own the copy control.",
+					"shows": "A real fenced diff, a summary table, and a fenced TypeScript code block.",
 					"cell": "S5/rich-rows",
 					"scenario": "store-diff",
 					"crop": "top",
@@ -349,35 +349,35 @@
 				},
 				{
 					"slug": "03-approval-card",
-					"eyebrow": "03 · Approvals",
-					"headline": "Approve each command, before it runs.",
+					"eyebrow": "Approvals",
+					"headline": "Approve each command before it runs.",
 					"shows": "The approval card for a destructive command: Approve, Deny, and the always-allow switch.",
 					"cell": "S8/approval",
-					"scenario": "approval-destructive",
+					"scenario": "store-approval",
 					"crop": "bottom",
 					"expect": [
 						"session-screen"
 					]
 				},
 				{
-					"slug": "04-checkpoint-rail",
-					"eyebrow": "04 · Checkpoints",
-					"headline": "Every turn, marked as it finishes.",
-					"shows": "The per-turn checkpoint rail down the transcript's edge: user dashes and completed ticks.",
-					"cell": "S5/rail",
-					"scenario": "store-rail",
-					"crop": "top",
+					"slug": "04-inline-charts",
+					"eyebrow": "Charts",
+					"headline": "Charts and metrics, right in the reply.",
+					"shows": "Interactive inline charts rendered directly inside the conversation transcript, above the composer.",
+					"cell": "S5/populated",
+					"scenario": "store-charts",
+					"crop": "bottom",
 					"expect": [
 						"session-screen"
 					]
 				},
 				{
 					"slug": "05-session-search",
-					"eyebrow": "05 · Search",
+					"eyebrow": "Search",
 					"headline": "Find any message in the conversation.",
 					"shows": "The in-conversation find sheet on a query, with its matches and the scope line.",
 					"cell": "S5/find-results",
-					"scenario": "long-transcript",
+					"scenario": "store-search",
 					"crop": "bottom",
 					"expect": [
 						"session-screen"
@@ -385,7 +385,7 @@
 				},
 				{
 					"slug": "06-sessions-remote",
-					"eyebrow": "06 · Computers",
+					"eyebrow": "Computers",
 					"headline": "Every computer's sessions, in one list.",
 					"shows": "The sessions list with another computer's sessions appended to this one's.",
 					"cell": "S15/mesh-remote",
@@ -397,9 +397,9 @@
 				},
 				{
 					"slug": "07-move-receipt",
-					"eyebrow": "07 · Handoff",
+					"eyebrow": "Session handoff",
 					"headline": "Move a session between your computers.",
-					"shows": "A move's receipt: the phase transcript from prepared to done, and the read it points at.",
+					"shows": "A move's receipt: the phase transcript from prepared to done, with a Check the list button to verify the moved session.",
 					"cell": "S15/move-receipt",
 					"scenario": "store-move-receipt",
 					"crop": "bottom",
@@ -409,9 +409,9 @@
 				},
 				{
 					"slug": "08-new-chat",
-					"eyebrow": "08 · New chat",
-					"headline": "Ask your agent — it runs on your computer.",
-					"shows": "The home composer, idle: the first thing a new install shows.",
+					"eyebrow": "New chat",
+					"headline": "Start new work on your computer.",
+					"shows": "The connected home screen with Mac Studio selected, the composer ready to start a new session, and an active session card below.",
 					"cell": "S4/idle",
 					"scenario": "store-home",
 					"crop": "bottom",

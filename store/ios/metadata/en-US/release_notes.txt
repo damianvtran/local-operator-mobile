@@ -1,11 +1,9 @@
-DRAFT — not submitted. Remove this line before uploading to a store.
+First public App Store release (v0.1.5).
 
-First release.
-
-- Follow every session on your computer from your phone.
-- Read the transcript as it streams, including tool calls and results.
-- Answer approvals and questions without walking back to the desk.
-- Steer a running session, or stop it.
-- Switch a session's model and reasoning effort.
-- Start a new session in a folder you pick.
-- Resume a past session.
+- Follow live sessions running on your computer with streaming transcripts, code blocks, diffs, tables, and inline charts.
+- Review and approve commands or answer queued agent questions from your iPhone or iPad.
+- Steer or stop running turns, switch models and reasoning effort, use slash commands, dictate by voice, and attach photos or screenshots.
+- Navigate long sessions with per-turn checkpoints and in-conversation search.
+- Follow subagents and to-do lists, view sessions across connected computers, and move sessions between computers.
+- Use Team Bridge channels and direct messages, receive attention push notifications, customize themes and text size, and use the interface in eight languages matching your computer's Local Operator language setting.
+- Connect through Radient personal tunnels or your own self-hosted tunnel and relay password.

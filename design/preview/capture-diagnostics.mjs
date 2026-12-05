@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 const SURFACES = new Set(["appstore-iphone-6.9", "appstore-ipad-13", "play-phone"]);
 const SLUGS = new Set([
-	"01-session-transcript", "02-session-diff", "03-approval-card", "04-checkpoint-rail",
+	"01-session-transcript", "02-session-diff", "03-approval-card", "04-inline-charts",
 	"05-session-search", "06-sessions-remote", "07-move-receipt", "08-new-chat", "09-sign-in",
 ]);
 export const FONT_FILES = ["figtree-variable-latin.woff2", "jetbrains-mono-variable.woff2"];

@@ -2634,6 +2634,13 @@ export function createRelay(options: RelayOptions = {}) {
 			});
 			return res.end(JSON.stringify(reply.body));
 		}
+		if (
+			pathname === "/api/settings/account-routing" &&
+			world.accountRouting &&
+			method === "GET"
+		) {
+			return sendJson(res, 200, world.accountRouting);
+		}
 
 		// Selective configuration holds run AFTER the actual auth/origin gates.
 		// The control namespace must never turn an unauthenticated API into a hang.
