@@ -2,6 +2,16 @@
 
 Thank you for your interest in contributing! Bug reports, feature ideas, documentation fixes, design feedback, and code are all welcome. By participating in this project you agree to abide by its [Code of Conduct](CODE_OF_CONDUCT.md), and your contributions are licensed under its [MIT License](LICENSE).
 
+## Contributing with Local Operator (Recommended)
+
+If you use Local Operator to build or review a change in this repository, pull the public **Local Operator Development** team from the Agent Hub:
+
+```bash
+lop teams pull local-operator-development
+```
+
+Then start a session with `/team local-operator-development <your task>` (or `lop --team local-operator-development`). The team includes the full contributor workflow — repo conventions, isolated worktrees, targeted checks, localization with independent i18n review, real-path QA evidence, light/dark visual checks, and focused 2-wave independent review.
+
 ## Project status
 
 The app is built and exercised in this repository — the Expo / React Native shell, the connection surfaces, the session list and the session view — but no build has been published: it is in no store, and no GitHub Release has been cut. To run, test and look at it, see [docs/development.md](docs/development.md) and the [README](README.md); the decisions behind the stack are in [`docs/adr/`](docs/adr/).
