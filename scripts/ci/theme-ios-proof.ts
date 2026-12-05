@@ -41,7 +41,10 @@ import {
 	appearanceTimingLine,
 	type SimctlAppearance,
 } from "./simctl-appearance.ts";
-import { collectThemeFrames } from "./theme-proof-contract.ts";
+import {
+	collectThemeFrames,
+	MAESTRO_DRIVER_STARTUP_TIMEOUT_MS,
+} from "./theme-proof-contract.ts";
 
 const env = process.env;
 const need = (name: string): string => {
@@ -77,6 +80,10 @@ const childEnv: NodeJS.ProcessEnv = {
 	LANG: env.LANG ?? "en_US.UTF-8",
 	HOME: join(ROOT, "home"),
 	TMPDIR: join(ROOT, "tmp"),
+	// A constant, never inherited: the allowlist above drops every other
+	// variable, so Maestro would otherwise wait only its 120 s default for the
+	// cold XCUITest runner (measured bound in theme-proof-contract.ts).
+	MAESTRO_DRIVER_STARTUP_TIMEOUT: String(MAESTRO_DRIVER_STARTUP_TIMEOUT_MS),
 };
 for (const dir of ["home", "tmp", "frames", "hierarchies", "commands"])
 	mkdirSync(join(ROOT, dir), { recursive: true, mode: 0o700 });
