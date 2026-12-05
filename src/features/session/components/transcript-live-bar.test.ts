@@ -255,3 +255,36 @@ describe("the list adds the live bar only where no row carries the turn", () => 
 		expect(tail()).toBeNull();
 	});
 });
+
+/**
+ * m1: the list's tail tier is WIRED from the plan it drew, not a constant. Every
+ * case above follows a user row (or the pending echo), where the tier is `block`,
+ * so a list that hard-coded `"block"` passed them all. A live tail bar after a
+ * TRACE line sits flush (`trace`, no `pt-2`) exactly as the real bar would after
+ * it, so the hand-over moves nothing.
+ */
+describe("the tail bar's spacing follows the line before it", () => {
+	it("after a trace line (a warning notice in the live first-token wait): trace, not block", async () => {
+		const notice = row({
+			id: "n1",
+			kind: "notice",
+			text: "model fell back",
+			details: { severity: "warning" },
+		});
+		await render([user, notice], { liveBar: SPEC });
+		expect(tail()).toMatchObject({ tier: "trace" });
+	});
+
+	it("after a trace line at the end of a settled turn the reader just wrote into: trace", async () => {
+		await render([user, tool("done")], {
+			liveBar: { ...SPEC, unanswered: true },
+			turnLive: false,
+		});
+		expect(tail()).toMatchObject({ tier: "trace" });
+	});
+
+	it("after prose: block (the discriminating pair for the cases above)", async () => {
+		await render([user, callsTools()], { liveBar: SPEC });
+		expect(tail()).toMatchObject({ tier: "block" });
+	});
+});

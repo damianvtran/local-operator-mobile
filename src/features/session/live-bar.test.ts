@@ -6,11 +6,14 @@ import {
 	spacingTiersOf,
 	tailSpacingTier,
 } from "@/features/session/components/trace-rail";
-import { sessionLiveBar } from "@/features/session/live-bar";
+import {
+	sessionLiveBar,
+	sessionWorkingRegion,
+} from "@/features/session/live-bar";
 import { condensePlan } from "@/features/session/turn-condensing";
+import { sessionStatusLayout } from "@/ui/size-class";
 
 const input = {
-	tray: true,
 	compact: false,
 	streaming: true,
 	decisionPending: false,
@@ -19,7 +22,7 @@ const input = {
 };
 
 describe("sessionLiveBar: who asks for the bar on the session screen", () => {
-	it("a portrait phone with a running turn asks, seeded with the wire's age", () => {
+	it("a running turn asks, seeded with the wire's age", () => {
 		expect(sessionLiveBar(input)).toEqual({
 			elapsedS: 4,
 			testID: "live-turn-bar",
@@ -27,13 +30,88 @@ describe("sessionLiveBar: who asks for the bar on the session screen", () => {
 		expect(sessionLiveBar({ ...input, startedS: null })?.elapsedS).toBe(0);
 	});
 
+	/* The tablet is the same call as the phone: the layout is not an input. Its
+	 * inline working line painted a second live indicator beside the shimmering
+	 * turn bar from the first reasoning frame (measured at 834x1194: two live
+	 * indicators in 8 of 9 samples), so the tablet gets the bar and yields the line
+	 * (`sessionWorkingRegion`). Before this, the tablet's `tray: false` returned
+	 * null here and both painted. */
+	it("a tablet (834 pt, no tray) asks exactly as a phone does", () => {
+		expect(sessionLiveBar(input)).not.toBeNull();
+	});
+
 	it.each([
 		["short landscape keeps the working line", { compact: true }],
-		["a tablet (no tray) keeps its inline working line", { tray: false }],
 		["an idle session", { streaming: false }],
 		["a pending ask or approval", { decisionPending: true }],
 	])("%s: no bar", (_name, over) => {
 		expect(sessionLiveBar({ ...input, ...over })).toBeNull();
+	});
+});
+
+/**
+ * The session route's decision, end to end through the real functions it calls
+ * (`sessionStatusLayout` for the layout, `sessionLiveBar` for the ask,
+ * `sessionWorkingRegion` for the inline region): at every layout, while a turn
+ * is live, exactly one of {transcript bar, working line} is the indicator.
+ */
+describe("one live indicator per layout (the route's real decision)", () => {
+	const decide = (over: {
+		width: number;
+		compact: boolean;
+		streaming?: boolean;
+		decisionPending?: boolean;
+	}) => {
+		const layout = sessionStatusLayout(over.width, over.compact);
+		const bar = sessionLiveBar({
+			...input,
+			compact: over.compact,
+			streaming: over.streaming ?? true,
+			decisionPending: over.decisionPending ?? false,
+		});
+		const working = sessionWorkingRegion(bar, "WORKING");
+		return { layout, bar, working };
+	};
+
+	it("tablet 834x1194 streaming: the bar, and the inline working region is null", () => {
+		const { layout, bar, working } = decide({ width: 834, compact: false });
+		expect(layout.inlineSecondary).toBe(true);
+		expect(bar).not.toBeNull();
+		expect(working).toBeNull();
+	});
+
+	it("tablet with a pending decision: no bar, the working line stays", () => {
+		const { bar, working } = decide({
+			width: 834,
+			compact: false,
+			decisionPending: true,
+		});
+		expect(bar).toBeNull();
+		expect(working).toBe("WORKING");
+	});
+
+	it("tablet idle: no bar and the line is whatever the projection says", () => {
+		const { bar, working } = decide({
+			width: 834,
+			compact: false,
+			streaming: false,
+		});
+		expect(bar).toBeNull();
+		expect(working).toBe("WORKING");
+	});
+
+	it("short landscape 844x390: unchanged, no bar and the line stays in its sheet", () => {
+		const { layout, bar, working } = decide({ width: 844, compact: true });
+		expect(layout.inlineSecondary).toBe(false);
+		expect(layout.statusSheet).toBe(true);
+		expect(bar).toBeNull();
+		expect(working).toBe("WORKING");
+	});
+
+	it("portrait phone 390x844: the bar; the inline region is not drawn", () => {
+		const { layout, bar } = decide({ width: 390, compact: false });
+		expect(layout.inlineSecondary).toBe(false);
+		expect(bar).not.toBeNull();
 	});
 });
 

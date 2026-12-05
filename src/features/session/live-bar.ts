@@ -20,24 +20,41 @@ export type LiveBarSpec = {
  * Whether the SESSION SCREEN's transcript asks for the live bar, and with what
  * clock seed.
  *
- * Only a portrait phone (`tray && !compact`: `sessionStatusLayout`'s tray is
- * phone-or-short-landscape): its working line is not pinned anywhere (#425
- * removed the second spinner beside the turn bar), so the bar in the transcript
- * is the turn's one indicator. Short landscape keeps the line in its status
- * sheet and a tablet (no tray) in its inline region — a bar there would be the
- * second indicator. A pending ask or approval is the decision card's moment, not
- * a working one. `startedS` only seeds the clock once at mount, so passing the
- * per-frame wire value is harmless.
+ * Every layout that is not short landscape (`!compact`): a portrait phone, whose
+ * working line is not pinned anywhere (#425 removed the second spinner beside the
+ * turn bar), AND a tablet, whose working line sat in the inline region under the
+ * transcript and so painted a second live indicator beside the shimmering turn bar
+ * from the first reasoning frame (measured at 834x1194: two live indicators in 8 of
+ * 9 samples). The bar in the transcript is the turn's one indicator there, so the
+ * host drops the inline working line while this asks (`sessionWorkingRegion`)
+ * rather than keeping both. Short landscape keeps the line in
+ * its status sheet/strip (no transcript bar: the sheet is closed in the run, and
+ * the strip is its only live signal). A pending ask or approval is the decision
+ * card's moment, not a working one: no bar, and the working line stays as it was.
+ * `startedS` only seeds the clock once at mount, so passing the per-frame wire
+ * value is harmless.
  */
 export const sessionLiveBar = (input: {
-	/** `sessionStatusLayout(...).tray`. */
-	tray: boolean;
+	/** Short landscape (`useCompactChrome`). */
 	compact: boolean;
 	streaming: boolean;
 	decisionPending: boolean;
 	startedS: number | null;
 	testID: string;
 }): LiveBarSpec | null =>
-	input.tray && !input.compact && input.streaming && !input.decisionPending
+	!input.compact && input.streaming && !input.decisionPending
 		? { elapsedS: input.startedS ?? 0, testID: input.testID }
 		: null;
+
+/**
+ * The inline working region's node: the working line, unless the transcript's live
+ * bar is asked for (`bar !== null`), in which case `null`. The one place the
+ * route's "bar XOR line" rule lives, so a test drives the real decision and the
+ * route cannot drift from it: both painted was the tablet duplicate. `null` is
+ * filtered out of the region by the route, so no empty row or gap is left where the
+ * line was. The compact status sheet reads the line itself, not this.
+ */
+export const sessionWorkingRegion = <T>(
+	bar: LiveBarSpec | null,
+	workingLine: T,
+): T | null => (bar !== null ? null : workingLine);

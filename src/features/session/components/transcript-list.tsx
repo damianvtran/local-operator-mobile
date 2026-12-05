@@ -259,9 +259,10 @@ export type TranscriptListProps = {
 	pending?: React.ReactElement | null;
 	/** Ask for the turn's ONE live indicator in the gap where no row carries it
 	 *  (`LiveBarSpec`). `null`/absent where another surface owns the indicator
-	 *  (short landscape and tablet keep the working line) or no turn is live. The
-	 *  list adds the bar only when the plan it just drew has no live carrier, so it
-	 *  is never beside a shimmering turn bar or streaming answer text. */
+	 *  (short landscape keeps the working line in its status sheet) or no turn is
+	 *  live. The list adds the bar only when the plan it just drew has no live
+	 *  carrier, so it is never beside a shimmering turn bar or streaming answer
+	 *  text. */
 	liveBar?: LiveBarSpec | null;
 	/** An ACCEPTED send's mark (`useComposer().sendMark`). When it changes the list
 	 *  snaps to the end; typing does not move it. A send-only mark, not
