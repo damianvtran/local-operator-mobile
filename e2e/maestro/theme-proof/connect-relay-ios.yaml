@@ -1,7 +1,8 @@
 # PROOF-OWNED copy of ../projects-create-proof/connect-relay-ios.yaml for the
 # theme proof ONLY. Copied rather than referenced so neither proof can change
 # the other's walk. Byte-identical below this header except the two "Connected"
-# waits, which are 45000ms here (see the comment above them).
+# waits, which are 45000ms here, and the optional "Save Password?" dismissal
+# after the custom-connect tap (see the comments above each).
 #
 # Its own header: copy of ../account-routing-proof/connect-relay-ios.yaml for the
 # project-create proof ONLY. The only change is the opt-in step, which asserts
@@ -135,6 +136,30 @@ appId: ${APP_ID}
 - tapOn:
     id: "custom-connect"
     enabled: true
+# iOS offers to save the relay password once the form that held it unmounts:
+# theme run 47559289376 connected (the relay served /api/directories and
+# /api/models 200) and then failed the home wait below with the system
+# "Save Password?" sheet (Not Now / Save) covering Home in its failure frame and
+# hierarchy. It is the OS's prompt, not the app's, so the walk declines it and
+# moves on; the home assertion that follows is unchanged.
+# 30000ms: that run's sheet was on screen by the failure capture, i.e. within the
+# 15000ms home wait plus the 5103ms failure screenshot (n=1, <=20.1 s, commands.json),
+# so 30 s sits above the observed bound. Optional both ways: a run where the sheet
+# never appears (or appears later) falls through to the home wait, which then
+# fails closed with the sheet in its failure frame rather than passing.
+# `(?-i)`: Maestro matches text case-insensitively (REGEX_OPTIONS, cli-2.11.0),
+# and the app's own notification primer on Home has a "Not now" button. The
+# case-sensitive pattern taps only the system sheet's "Not Now", never the
+# primer and never "Save" (the proof must not store the relay password). The
+# wait's "Save Password?" matches the title by Maestro's exact-pattern fallback
+# (Filters.textMatches, `regex.pattern == value`), as the `?` is a regex token.
+- extendedWaitUntil:
+    visible: "Save Password?"
+    timeout: 30000
+    optional: true
+- tapOn:
+    text: "(?-i)Not Now"
+    optional: true
 - extendedWaitUntil:
     visible:
       id: "home-screen"

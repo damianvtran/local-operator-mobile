@@ -66,6 +66,90 @@ const CHILD_ENV = /const childEnv: NodeJS\.ProcessEnv = \{([\s\S]*?)\n\};/;
 const CHILD_ENV_KEY = /^\t([A-Z_]+):/gm;
 const INHERITED_OR_TOKEN = /\.\.\.|GH_TOKEN|GITHUB_TOKEN|env\.MAESTRO/;
 
+/** The connect helper's lines with comments dropped (the header is not a step). */
+const connectSteps = (name: string) =>
+	readFileSync(
+		new URL(
+			`../../e2e/maestro/${name}/connect-relay-ios.yaml`,
+			import.meta.url,
+		),
+		"utf8",
+	)
+		.split("\n")
+		.filter((line) => !line.startsWith("#"));
+
+const SAVE = /Save/i;
+/** The decline tap's pattern after Maestro's inline case-flag reset. */
+const CASE_SENSITIVE_TEXT = /text: "\(\?-i\)(.+)"$/;
+
+const CUSTOM_CONNECT_TAP = [
+	"- tapOn:",
+	'    id: "custom-connect"',
+	"    enabled: true",
+];
+const SHEET_WAIT = [
+	"- extendedWaitUntil:",
+	'    visible: "Save Password?"',
+	"    timeout: 30000",
+	"    optional: true",
+];
+const SHEET_DECLINE = [
+	"- tapOn:",
+	'    text: "(?-i)Not Now"',
+	"    optional: true",
+];
+const HOME_WAIT = [
+	"- extendedWaitUntil:",
+	"    visible:",
+	'      id: "home-screen"',
+	"    timeout: 15000",
+];
+
+/** Top-level Maestro steps: each `- ` line opens one and indented lines belong
+ *  to it; the first group is the preamble (`appId`, `---`), kept so the steps
+ *  flatten back to the file's exact lines. */
+const stepsOf = (lines: readonly string[]) =>
+	lines.reduce<string[][]>(
+		(acc, line) => {
+			if (line.startsWith("- ")) acc.push([line]);
+			else acc.at(-1)?.push(line);
+			return acc;
+		},
+		[[]],
+	);
+
+const withoutSheetDecline = (lines: readonly string[]) =>
+	stepsOf(lines)
+		.filter((step) => {
+			const text = step.join("\n");
+			return (
+				text !== SHEET_WAIT.join("\n") && text !== SHEET_DECLINE.join("\n")
+			);
+		})
+		.flat();
+
+/** Why the iOS system "Save Password?" sheet would NOT be declined safely, or
+ *  [] when it is: an optional wait for the sheet, then an optional tap on its
+ *  case-sensitive "Not Now", both directly after the custom-connect tap and
+ *  directly before the unchanged home wait, and no tap anywhere on "Save". */
+const sheetDeclineViolations = (lines: readonly string[]) => {
+	const steps = stepsOf(lines.filter((line) => line.trim() !== "")).map(
+		(step) => step.join("\n"),
+	);
+	const connect = steps.indexOf(CUSTOM_CONNECT_TAP.join("\n"));
+	const violations: string[] = [];
+	if (connect < 0) return ["no custom-connect tap"];
+	if (steps[connect + 1] !== SHEET_WAIT.join("\n"))
+		violations.push("the optional sheet wait does not follow custom-connect");
+	if (steps[connect + 2] !== SHEET_DECLINE.join("\n"))
+		violations.push("the optional Not Now tap does not follow the sheet wait");
+	if (steps[connect + 3] !== HOME_WAIT.join("\n"))
+		violations.push("the home wait does not follow the Not Now tap");
+	if (steps.some((step) => step.startsWith("- tapOn:") && SAVE.test(step)))
+		violations.push("a step taps Save");
+	return violations;
+};
+
 describe("the theme proof's harness waits", () => {
 	const runner = readFileSync(
 		new URL("./theme-ios-proof.ts", import.meta.url),
@@ -103,17 +187,9 @@ describe("the theme proof's harness waits", () => {
 	});
 
 	it("waits 45 s for the real Connected verdict and changes nothing else in the walk", () => {
-		const steps = (name: string) =>
-			readFileSync(
-				new URL(
-					`../../e2e/maestro/${name}/connect-relay-ios.yaml`,
-					import.meta.url,
-				),
-				"utf8",
-			)
-				.split("\n")
-				.filter((line) => !line.startsWith("#"));
-		const theme = steps("theme-proof");
+		const steps = connectSteps;
+		// The Save Password? dismissal is pinned by its own test below.
+		const theme = withoutSheetDecline(steps("theme-proof"));
 		const connected = theme.indexOf('      text: "Connected"');
 		expect(theme.slice(connected, connected + 8)).toEqual([
 			'      text: "Connected"',
@@ -130,5 +206,54 @@ describe("the theme proof's harness waits", () => {
 			i === connected + 2 || i === connected + 6 ? "    timeout: 15000" : line,
 		);
 		expect(restored).toEqual(steps("projects-create-proof"));
+	});
+});
+
+describe("the theme proof's Save Password? dismissal", () => {
+	const theme = connectSteps("theme-proof");
+
+	it("declines the optional system sheet between custom-connect and the home wait", () => {
+		expect(sheetDeclineViolations(theme)).toEqual([]);
+		// The tap's pattern, as Maestro evaluates it with the case flag cleared:
+		// the system sheet's "Not Now" only, never the app primer's "Not now" or "Save".
+		const pattern =
+			(SHEET_DECLINE[1] ?? "").match(CASE_SENSITIVE_TEXT)?.[1] ?? "";
+		const exact = new RegExp(`^(?:${pattern})$`);
+		expect(exact.test("Not Now")).toBe(true);
+		expect(exact.test("Not now")).toBe(false);
+		expect(exact.test("Save")).toBe(false);
+	});
+
+	it("rejects a walk that saves the password, requires the tap or waits for home first", () => {
+		const replace = (from: string, to: string) =>
+			theme.map((line) => (line === from ? to : line));
+		expect(
+			sheetDeclineViolations(
+				replace('    text: "(?-i)Not Now"', '    text: "Save"'),
+			),
+		).toEqual([
+			"the optional Not Now tap does not follow the sheet wait",
+			"a step taps Save",
+		]);
+		const required = stepsOf(theme).flatMap((step) =>
+			step.join("\n") === SHEET_DECLINE.join("\n") ? step.slice(0, 2) : step,
+		);
+		expect(sheetDeclineViolations(required)).toEqual([
+			"the optional Not Now tap does not follow the sheet wait",
+		]);
+		const homeFirst = stepsOf(theme.filter((line) => line.trim() !== ""));
+		const at = homeFirst.findIndex(
+			(step) => step.join("\n") === HOME_WAIT.join("\n"),
+		);
+		homeFirst.splice(at - 2, 0, ...homeFirst.splice(at, 1));
+		expect(sheetDeclineViolations(homeFirst.flat())).toEqual([
+			"the optional sheet wait does not follow custom-connect",
+			"the optional Not Now tap does not follow the sheet wait",
+			"the home wait does not follow the Not Now tap",
+		]);
+		// The sibling proofs never had the step: the check is not vacuous.
+		expect(
+			sheetDeclineViolations(connectSteps("projects-create-proof")),
+		).not.toEqual([]);
 	});
 });
