@@ -2,12 +2,14 @@ import { useIsFocused, useRouter } from "expo-router";
 import { memo, useEffect, useMemo } from "react";
 import { ScrollView, Text, View, type ViewStyle } from "react-native";
 import type { TranscriptEntry } from "@/contracts";
-import { startupWorkingLabel } from "@/features/home/start-targets";
+import { startupLiveBarLabel } from "@/features/home/start-targets";
 import { PendingEchoRows } from "@/features/session/components/pending-echo-row";
 import type { SupplementClient } from "@/features/session/components/supplement-block";
+import { tailSpacingTier } from "@/features/session/components/trace-rail";
 import { TranscriptList } from "@/features/session/components/transcript-list";
-import { WorkingLine } from "@/features/session/components/working-line";
+import { LiveTurnBar } from "@/features/session/components/turn-bar";
 import type { ImageLoader } from "@/features/session/image-cache";
+import type { LiveBarSpec } from "@/features/session/live-bar";
 import {
 	owedPendingEchoes,
 	type PendingEcho,
@@ -25,41 +27,29 @@ import { CONTROL, SURFACE } from "@/ui/a11y";
 import { Button } from "@/ui/components/button";
 
 /**
- * The tail of a just-started conversation: the reader's optimistic rows
- * (`startup-echoes.ts`) and, under them, the working line.
+ * The reader's optimistic rows (`startup-echoes.ts`) under a just-sent first
+ * message: the pending footer of the adopted transcript.
  *
- * THE WORKING LINE SHOWS FROM THE SEND, not from the stream's first frame
- * (operator, TestFlight 906: "the thinking state, etc are resolved immediately
- * so that things feel responsive"). While any row is still live (no failure)
- * the turn is, for the reader, already underway; a failed row is the honest
- * state instead, so the line is withheld beside it rather than spinning over a
- * message that did not go. Once the projection is live it names the activity
- * itself. The label falls back to the relay's own "Working" (`working_plain`),
- * which is also `WorkingLine`'s own fallback — no new copy.
+ * It paints ECHOES ONLY. The turn's live bar is not here: it is `TranscriptList`'s
+ * (`liveBar`), the one mechanism the session screen shares, so the bar sits
+ * after the echo, takes the spacing the real bar will take, and is withheld
+ * whenever the plan already paints a live carrier (a shimmering turn bar or
+ * streaming answer text). Before a session exists there is no list, and
+ * `StartupPreview` paints the same bar itself.
  */
 export const StartupPendingTail = memo(function StartupPendingTail({
 	echoes,
 	running,
-	activity,
-	startedS,
 	onPutBack,
 	loadImage,
-	startingAs = null,
 }: {
 	echoes: readonly PendingEcho[];
-	/** The projection says a turn is alive. */
+	/** The projection says a turn is alive (names the failed row's caption). */
 	running: boolean;
-	activity: string;
-	startedS: number | null;
 	onPutBack?: (commandId: string) => void;
 	loadImage?: ImageLoader;
-	/** The agent or team this chat was started with, or `null` for the default.
-	 *  Named on the working line until the turn reports its own activity. */
-	startingAs?: string | null;
 }) {
-	const live = echoes.some((echo) => echo.failure === undefined);
-	const working = running || live;
-	if (echoes.length === 0 && !working) return null;
+	if (echoes.length === 0) return null;
 	return (
 		<View testID={SURFACE.startupPendingTail}>
 			<PendingEchoRows
@@ -69,18 +59,38 @@ export const StartupPendingTail = memo(function StartupPendingTail({
 				loadImage={loadImage}
 				surface="startup"
 			/>
-			{working ? (
-				<View className="px-2 py-1">
-					<WorkingLine
-						activity={startupWorkingLabel(running, activity, startingAs)}
-						startedS={running ? startedS : null}
-						testID={SURFACE.startupWorkingLine}
-					/>
-				</View>
-			) : null}
 		</View>
 	);
 });
+
+/**
+ * THE LIVE BAR SHOWS FROM THE SEND, not from the stream's first frame
+ * (operator, TestFlight 906: "the thinking state, etc are resolved immediately
+ * so that things feel responsive"). While any row is still live (no failure)
+ * the turn is, for the reader, already underway; a failed row is the honest
+ * state instead, so the bar is withheld beside it rather than shimmering over a
+ * message that did not go.
+ *
+ * ONE INDICATOR PER TURN (operator: "just one element, like desktop"): the bar
+ * is the list's own (`LiveTurnBar`: shimmer, clock, geometry). It is asked for
+ * while an echo is unanswered or the turn runs; the list decides whether the plan
+ * already carries liveness and then adds nothing.
+ */
+const startupLiveBar = (
+	echoes: readonly PendingEcho[],
+	running: boolean,
+	startedS: number | null,
+	startingAs: string | null,
+): LiveBarSpec | null => {
+	const unanswered = echoes.some((echo) => echo.failure === undefined);
+	if (!unanswered && !running) return null;
+	return {
+		label: startupLiveBarLabel(running, startingAs),
+		elapsedS: running ? (startedS ?? 0) : 0,
+		testID: SURFACE.liveTurnBar,
+		unanswered,
+	};
+};
 
 /** The transcript list's own bottom padding (`transcript-list.tsx`'s
  *  `CONTENT_CONTAINER_STYLE`: fade + 16 pt), so the pre-session rows sit
@@ -105,6 +115,7 @@ export function StartupPreview({
 	onPutBack?: (commandId: string) => void;
 	startingAs?: string | null;
 }) {
+	const bar = startupLiveBar(echoes, false, null, startingAs);
 	return (
 		<ScrollView
 			className="min-h-0 flex-1"
@@ -115,11 +126,20 @@ export function StartupPreview({
 			<StartupPendingTail
 				echoes={echoes}
 				running={false}
-				activity=""
-				startedS={null}
 				onPutBack={onPutBack}
-				startingAs={startingAs}
 			/>
+			{/* No list yet, so the bar is painted here — the same `LiveTurnBar` in the
+			 *  same slot, at the tier the list gives it under a pending message
+			 *  (`tailSpacingTier(_, true)`: a user row above), so the swap to
+			 *  `StartupTranscript` moves it by nothing. */}
+			{bar !== null ? (
+				<LiveTurnBar
+					label={bar.label}
+					elapsedS={bar.elapsedS}
+					testID={bar.testID}
+					tier={tailSpacingTier([], true)}
+				/>
+			) : null}
 		</ScrollView>
 	);
 }
@@ -167,17 +187,20 @@ export function StartupTranscript({
 	}, [entries, onWitness]);
 	const running =
 		runtime.projection !== null && turnRunning(runtime.projection);
-	const pending = (
-		<StartupPendingTail
-			echoes={owed}
-			running={running}
-			activity={runtime.projection?.activity ?? ""}
-			startedS={runtime.projection?.activity_started_s ?? null}
-			onPutBack={onPutBack}
-			loadImage={runtime.loadImage}
-			startingAs={startingAs}
-		/>
+	const startedS = runtime.projection?.activity_started_s ?? null;
+	const liveBar = useMemo(
+		() => startupLiveBar(owed, running, startedS, startingAs),
+		[owed, running, startedS, startingAs],
 	);
+	const pending =
+		owed.length === 0 ? null : (
+			<StartupPendingTail
+				echoes={owed}
+				running={running}
+				onPutBack={onPutBack}
+				loadImage={runtime.loadImage}
+			/>
+		);
 	useEffect(() => {
 		onStreaming(runtime.streaming);
 		return () => onStreaming(false);
@@ -252,11 +275,12 @@ export function StartupTranscript({
 				supplementClient={supplementClient}
 				testID={SURFACE.startupTranscript}
 				pending={pending}
+				liveBar={liveBar}
 				/* The waiting line stands for "nothing yet"; with the reader's own
-				 *  message and the working line on screen it would sit ABOVE them
-				 *  and say something false. */
+				 *  message or the live bar on screen it would sit ABOVE them and say
+				 *  something false. */
 				empty={
-					owed.length > 0 ? null : (
+					owed.length > 0 || liveBar !== null ? null : (
 						<Text className="px-4 py-3 text-body-sm text-ink-muted">
 							{t("mobile.home.transcript.waiting")}
 						</Text>

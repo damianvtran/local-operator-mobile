@@ -180,6 +180,29 @@ export function spacingTiersOf(
 }
 
 /**
+ * The tier before a line painted AFTER the last row (the live tail bar), by the
+ * same rule as every row above it. `afterPending` is the reader's own pending
+ * message, which is a user row. WHY IT IS DERIVED, not a constant: the tail bar
+ * hands over to the real turn bar in the same slot, and that bar takes this exact
+ * tier from `spacingTiersOf` (`pt-2` after a user row or prose, none after a trace
+ * line). A tail bar with its own spacing moved the bar 8 pt at the hand-over.
+ */
+export function tailSpacingTier(
+	items: readonly TranscriptItem[],
+	afterPending: boolean,
+): TranscriptSpacingTier {
+	let previous: ItemRegister | null = afterPending ? "user" : null;
+	if (!afterPending) {
+		for (const item of items) {
+			const register: ItemRegister =
+				item.kind === "entry" ? entryRegister(item.entry) : "trace";
+			if (register !== "none") previous = register;
+		}
+	}
+	return spacingTierBetween(previous, "trace", false);
+}
+
+/**
  * Containment for rows inside an OPENED turn bar or run fold
  * (`group-containment.ts` decides membership; this is the geometry).
  *

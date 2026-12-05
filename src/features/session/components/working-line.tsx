@@ -5,9 +5,11 @@ import { useReducedMotion } from "@/ui/components";
 import { TEXT_END_CLASS } from "@/ui/direction";
 
 /**
- * The standalone progress indicator for optimistic startup and the session's
- * non-portrait status surfaces. Portrait sessions show their live intent in
- * the transcript and put Stop in the composer.
+ * The standalone progress indicator for the session's non-portrait status
+ * surfaces. Portrait surfaces — sessions AND the startup transcript — show their
+ * live intent on the turn bar in the transcript (`LiveTurnBar` before a real row
+ * carries the turn) and put Stop in the composer: a second row beside the bar is
+ * the duplicate the operator reported.
  *
  * **`startedS === null` renders no digits, and `0` renders `0s`.** The wire says
  * whether an instant EXISTS: `null` is a phase the server has no honest instant

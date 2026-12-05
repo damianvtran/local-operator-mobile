@@ -98,3 +98,51 @@ describe("TurnBar: composed summary states the page direction (Q2-1)", async () 
 		expect(markup("ltr")).not.toContain('dir="rtl"');
 	});
 });
+
+/**
+ * `LiveTurnBar` is the startup transcript's bar for a turn with no row of its own
+ * yet. It must be the SAME bar as the real one (shimmering label, live clock,
+ * geometry) so the hand-over moves nothing — and must not offer a disclosure
+ * there is nothing behind.
+ */
+describe("LiveTurnBar: the same bar, with nothing to open", async () => {
+	const { createElement: h } = await import("react");
+	const { renderToStaticMarkup } = await import("react-dom/server");
+	const { LiveTurnBar, TurnBar } = await import("./turn-bar");
+
+	it("renders the catalogued Thinking label, shimmering, as a progressbar and no button", () => {
+		const markup = renderToStaticMarkup(h(LiveTurnBar, { testID: "live" }));
+		expect(markup).toContain('data-testid="live"');
+		expect(markup).toContain("Thinking");
+		expect(markup).toContain('data-active="true"');
+		expect(markup).toContain('role="progressbar"');
+		expect(markup).not.toContain('role="button"');
+		expect(markup).not.toContain("aria-expanded");
+	});
+
+	it("takes the optimistic label override and shares the real bar's geometry", () => {
+		const live = renderToStaticMarkup(
+			h(LiveTurnBar, { label: "Starting with Lopdev…" }),
+		);
+		expect(live).toContain("Starting with Lopdev…");
+		const real = renderToStaticMarkup(
+			h(TurnBar, {
+				turnKey: "u1",
+				facts: { steps: 1, durationS: 0 },
+				headline: "",
+				open: false,
+				onToggle: () => {},
+				segmentActive: true,
+			}),
+		);
+		// Same box (one shared class constant) and the same 44/48 pt floor, so the
+		// hand-over to the real bar moves nothing; only the chevron wrapper differs.
+		expect(source).toContain("className={BAR_SURFACE}");
+		expect(source).toContain("BAR_SURFACE,");
+		for (const markup of [live, real])
+			expect(markup).toContain("min-height:48px");
+		expect(live).not.toContain("transform:rotate");
+		expect(real).toContain("transform:rotate");
+		expect(real).toContain('role="button"');
+	});
+});

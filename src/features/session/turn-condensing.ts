@@ -548,6 +548,22 @@ export interface CondensePlan {
 	bars: BarView[];
 	/** The latch, extended with every structurally closed settled bar in THIS pass. */
 	latch: ReadonlyMap<string, LatchedTurn>;
+	/**
+	 * What the NEWEST turn paints for "this turn is live", so a host can add ONE
+	 * indicator exactly when nothing else carries it (`TranscriptList`'s live tail
+	 * bar) instead of guessing from row kinds and drifting from what the plan
+	 * actually draws.
+	 *
+	 *  - `active`: the turn is in flight (newest, session live, no settled closing
+	 *    answer or an unsettled tool).
+	 *  - `carried`: an active turn that already paints a live carrier — a bar with
+	 *    `segmentActive` (shimmer + clock), or answer text still streaming at the
+	 *    tail. A running tool, the gap between tools, a reasoning-only phase (the
+	 *    live thinking bar) and a streaming answer are carried; the first-token
+	 *    wait, and prose that has finished but declares `calls_tools` (the gap
+	 *    before the first call lands), are not.
+	 */
+	newestTurn: { active: boolean; carried: boolean };
 }
 
 /**
@@ -585,6 +601,7 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 	const allBars: BarView[] = [];
 
 	const live = input.live ?? true;
+	const newestTurn = { active: false, carried: false };
 
 	// Owner-certified single-receipt peer cycles yield to `groupPlan` (`QuietGroupBar`).
 	const certifiedIds = new Set<string>();
@@ -869,7 +886,37 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 					firstTool !== undefined &&
 					isCalmAskTool(firstTool);
 
-				if (firstTool === undefined || isStandaloneCalmAsk) {
+				let isTailOfTurn = true;
+				for (let after = segEnd + 1; after <= turn.end; after += 1) {
+					const next = entries[after];
+					if (next !== undefined && !isBlankAssistantEntry(next)) {
+						isTailOfTurn = false;
+						break;
+					}
+				}
+				// THE LIVE THINKING PHASE IS THE TURN BAR, NOT A FLAT ROW. While the
+				// newest turn is in flight and its tail is nothing but the model's
+				// reasoning (no tool call yet), the one live indicator is the same bar
+				// the tools get — shimmering `Thinking`, the `>= 10s` clock and the
+				// chevron, opening onto the reasoning — so it settles into the grouped
+				// bar when the first call lands instead of a static `◇ Thinking ▸` row
+				// standing beside a second, separate loading indicator (operator: "the
+				// UI where thinking has the shimmering and then updates to the grouped
+				// style with right chevron"). Only at the live tail: a reasoning stretch
+				// the turn has moved past has no present tense to show, so it stays the
+				// flat disclosure. Same primary key as the bar it grows into.
+				const liveThinkingRow =
+					firstTool === undefined &&
+					turnActive &&
+					isTailOfTurn &&
+					trimmedEntries.every(
+						(row) => row.kind === "reasoning" || isBlankAssistantEntry(row),
+					)
+						? trimmedEntries.find((row) => row.kind === "reasoning")
+						: undefined;
+				const barAnchor = firstTool ?? liveThinkingRow;
+
+				if (barAnchor === undefined || isStandaloneCalmAsk) {
 					// Zero foldable tools (standalone reasoning, single receipt, or
 					// standalone compaction) OR a lone standalone non-error `ask` tool
 					// call: emit flat at depth 0 so `TranscriptRow` renders the calm
@@ -882,7 +929,7 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 						turn.opensWithUserRow && !primaryBarEmitted && !latch.has(turn.key);
 					const barKey = usesPrimarySlot
 						? turn.key
-						: `fold:${canonicalRowKey(firstTool)}`;
+						: `fold:${canonicalRowKey(barAnchor)}`;
 					const barId = usesPrimarySlot
 						? turnBarId(turn.key)
 						: foldBarId(barKey);
@@ -907,14 +954,6 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 						const hasUnsettledHere = foldableTools.some((e) =>
 							isUnsettledToolState(e.tool_state),
 						);
-						let isTailOfTurn = true;
-						for (let after = segEnd + 1; after <= turn.end; after += 1) {
-							const next = entries[after];
-							if (next !== undefined && !isBlankAssistantEntry(next)) {
-								isTailOfTurn = false;
-								break;
-							}
-						}
 						const segmentActive =
 							turnActive && (hasUnsettledHere || isTailOfTurn);
 						const barFacts = factsOverRows(trimmedEntries, {
@@ -1056,6 +1095,14 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 		}
 		flushPending();
 
+		if (isNewestTurn) {
+			newestTurn.active = turnActive;
+			newestTurn.carried =
+				turnActive &&
+				(turnBars.some((bar) => bar.segmentActive) ||
+					tailIsStreamingProse(entries, turn));
+		}
+
 		const primaryBar = turnBars.find((bar) => bar.key === turn.key);
 		const openingCollapsed =
 			opening !== undefined &&
@@ -1090,7 +1137,26 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 		});
 	});
 
-	return { items, turns: views, bars: allBars, latch };
+	return { items, turns: views, bars: allBars, latch, newestTurn };
+}
+
+/**
+ * Whether the turn's last painted row is answer text still arriving: assistant
+ * prose that has not completed. That growing text is itself the turn's live
+ * indicator, so no bar is added beside it. Prose that HAS completed is not: when
+ * it declares `calls_tools` (or the answer just finished) nothing on screen moves
+ * until the next row lands.
+ */
+function tailIsStreamingProse(
+	entries: readonly TranscriptEntry[],
+	turn: TranscriptTurn,
+): boolean {
+	for (let at = turn.end; at >= turn.start; at -= 1) {
+		const row = entries[at];
+		if (row === undefined || isBlankAssistantEntry(row)) continue;
+		return isAssistantProse(row) && !entryComplete(row);
+	}
+	return false;
 }
 
 function pickActiveToolFacts(

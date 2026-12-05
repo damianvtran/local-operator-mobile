@@ -1019,12 +1019,15 @@ export const SURFACE = {
 	/** The one-line "needs your answer" row above a just-started conversation;
 	 *  present only while the projection is pending (idle shows no row). */
 	startupNeedsAnswer: "startup-needs-answer",
-	/** The optimistic rows + working line under a just-sent first message. */
+	/** The optimistic rows under a just-sent first message. */
 	startupPendingTail: "startup-pending-tail",
 	/** The pre-session scroller that holds that tail before the start returns. */
 	startupPreview: "startup-preview",
-	/** The working line inside the startup tail. */
-	startupWorkingLine: "startup-working-line",
+	/** The turn's one live bar (`LiveTurnBar`) while no row of the turn carries
+	 *  it: shimmering label + clock, no chevron. The startup transcript, its
+	 *  pre-session preview and the session screen's portrait transcript all use
+	 *  it, so a flow addresses one id wherever the turn is. */
+	liveTurnBar: "live-turn-bar",
 	/** The Schedules screen's loading skeleton (S17). Its own id because the
 	 *  loading state must be distinguishable from the empty state — and on a
 	 *  320 pt phone the two frames once came out byte-identical on the

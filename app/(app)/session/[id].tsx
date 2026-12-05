@@ -79,6 +79,10 @@ import {
 	remoteHealthDetail,
 } from "@/features/session/health-copy";
 import { useKeyboardFrame } from "@/features/session/keyboard-frame";
+import {
+	sessionLiveBar,
+	sessionWorkingRegion,
+} from "@/features/session/live-bar";
 import { outbox } from "@/features/session/outbox";
 import { rosterNeedsAttention } from "@/features/session/panels";
 import { type PendingView, pendingView } from "@/features/session/pending";
@@ -1130,6 +1134,25 @@ function Session() {
 	const outboxDiscard = useCallback(() => {
 		void outbox.discard(sessionId);
 	}, [sessionId]);
+	/* THE TURN'S ONE LIVE INDICATOR on a phone or a tablet. The phone's working line
+	 *  is gone from the column (#425: a second spinner beside the turn bar was the
+	 *  duplicate) and the tablet's inline one yields while this asks (`regionNodes`
+	 *  below), so the transcript's own turn bar is the carrier, and the list adds the
+	 *  same `LiveTurnBar` in the gaps no row carries it (the first-token wait, prose
+	 *  that declared calls not yet sent). Who asks, and when, is `sessionLiveBar`. */
+	const liveBarStartedS = working?.startedS ?? null;
+	const noDecisionPending = pendingViewProps === null;
+	const liveBar = useMemo(
+		() =>
+			sessionLiveBar({
+				compact,
+				streaming: runtime.streaming,
+				decisionPending: !noDecisionPending,
+				startedS: liveBarStartedS,
+				testID: SURFACE.liveTurnBar,
+			}),
+		[compact, runtime.streaming, noDecisionPending, liveBarStartedS],
+	);
 	const pendingRows = useMemo(
 		() =>
 			pendingEchoes.length === 0 ? null : (
@@ -1239,6 +1262,7 @@ function Session() {
 							historyGapBefore={runtime.historyGapBefore}
 							footer={transcriptNotice}
 							pending={pendingRows}
+							liveBar={liveBar}
 							sendMark={composer.sendMark}
 							streamingRowId={runtime.streamingRowId}
 							// If there is no streaming row yet, the list must not infer idle
@@ -1456,7 +1480,12 @@ function Session() {
 	 *  reading. The cap is a share of the window and falls with text size
 	 *  (`compactChromeShare`), because the fixed chrome grows with it. */
 	const regionNodes: Record<RegionKey, React.ReactNode> = {
-		working: workingLineView,
+		/* The tablet's inline working line yields to the transcript's live turn bar
+		 *  while that bar is asked for: both painted from the first reasoning frame
+		 *  was the duplicate (measured at 834x1194). `regionItems` filters a `null`
+		 *  node out, so no empty row or gap is left where the line was. A pending
+		 *  decision asks for no bar, so the line stays then, as before. */
+		working: sessionWorkingRegion(liveBar, workingLineView),
 		subagents: subagentsPanel,
 		todos: todosPanel,
 		strip: compact ? statusStrip : null,
@@ -2201,10 +2230,11 @@ function Session() {
 				testID={SURFACE.sessionStatusSheet}
 			>
 				<View className="gap-2 pb-2">
-					{/* Only in short landscape, the one tray layout without the pinned
-					    line (R1-3): everywhere else the line is pinned above the dock,
-					    and a second spinner would be the two-indicators defect
-					    (components.md § 14). */}
+					{/* Only in short landscape, the one layout whose live indicator is
+					    this line (R1-3): everywhere else the transcript's turn bar is
+					    the one indicator (or the tablet's inline line, while a decision
+					    is pending), and a second spinner would be the two-indicators
+					    defect (components.md § 14). */}
 					{compact ? workingLineView : null}
 					{subagents.total > 0 ? subagentsPanel : null}
 					{todos.empty ? null : todosPanel}

@@ -38,13 +38,14 @@ import {
 	SPACING_TIER_CLASS,
 	spacingTiersOf,
 	type TranscriptSpacingTier,
+	tailSpacingTier,
 } from "@/features/session/components/trace-rail";
 import {
 	TranscriptEdgeFades,
 	type TranscriptEdgeFadesHandle,
 } from "@/features/session/components/transcript-edge-fades";
 import { TranscriptRow } from "@/features/session/components/transcript-row";
-import { TurnBar } from "@/features/session/components/turn-bar";
+import { LiveTurnBar, TurnBar } from "@/features/session/components/turn-bar";
 import type { ComposerCompaction } from "@/features/session/composer-compaction";
 import { type RevealSubject, revealTarget } from "@/features/session/find";
 import { groupContainment } from "@/features/session/group-containment";
@@ -69,6 +70,7 @@ import {
 	withAtTail,
 } from "@/features/session/jump-cue";
 import { keyboardDragPlan } from "@/features/session/keyboard-drag";
+import type { LiveBarSpec } from "@/features/session/live-bar";
 import {
 	canonicalRowKey,
 	visibleTranscriptEntries,
@@ -255,6 +257,13 @@ export type TranscriptListProps = {
 	 *  so the footer stays the notice alone, and outside `data` so a send leaves
 	 *  every memoised row untouched. An element so the screen can memoise it. */
 	pending?: React.ReactElement | null;
+	/** Ask for the turn's ONE live indicator in the gap where no row carries it
+	 *  (`LiveBarSpec`). `null`/absent where another surface owns the indicator
+	 *  (short landscape keeps the working line in its status sheet) or no turn is
+	 *  live. The list adds the bar only when the plan it just drew has no live
+	 *  carrier, so it is never beside a shimmering turn bar or streaming answer
+	 *  text. */
+	liveBar?: LiveBarSpec | null;
 	/** An ACCEPTED send's mark (`useComposer().sendMark`). When it changes the list
 	 *  snaps to the end; typing does not move it. A send-only mark, not
 	 *  `sending`: that flag is also true while Approve/Deny, an ask answer, a retry
@@ -447,6 +456,7 @@ export const TranscriptList = ({
 	header,
 	footer,
 	pending,
+	liveBar = null,
 	sendMark = 0,
 	anchorId = null,
 	onAnchorVisible,
@@ -2354,6 +2364,40 @@ export const TranscriptList = ({
 			entries.length,
 		],
 	);
+	/* THE TURN'S ONE LIVE INDICATOR, in the gap no row carries it: the first-token
+	 * wait, and prose that finished but declares calls the relay has not sent yet.
+	 * Everywhere else the turn bar (shimmer + clock, `segmentActive`) or the
+	 * streaming answer text already says it, and a second line would be the
+	 * duplicate this replaces. Decided from the plan this render drew
+	 * (`CondensePlan.newestTurn`), so the predicate cannot drift from what is on
+	 * screen; spaced by the tier the real bar will take in this slot, so the
+	 * hand-over moves nothing. */
+	const liveBarLabel = liveBar?.label ?? null;
+	const liveBarElapsedS = liveBar?.elapsedS ?? 0;
+	const liveBarTestID = liveBar?.testID;
+	const liveBarWanted =
+		liveBar !== null &&
+		!plan.newestTurn.carried &&
+		(plan.newestTurn.active || liveBar.unanswered === true);
+	const liveTail = useMemo(
+		() =>
+			liveBarWanted ? (
+				<LiveTurnBar
+					label={liveBarLabel}
+					elapsedS={liveBarElapsedS}
+					testID={liveBarTestID}
+					tier={tailSpacingTier(grouped.items, pending != null)}
+				/>
+			) : null,
+		[
+			liveBarWanted,
+			liveBarLabel,
+			liveBarElapsedS,
+			liveBarTestID,
+			grouped.items,
+			pending,
+		],
+	);
 	/* One shape whether or not anything is pending, so the notice keeps its
 	 *  child index and is never remounted when the first echo appears. */
 	const listFooter = useMemo(
@@ -2361,10 +2405,11 @@ export const TranscriptList = ({
 			<View>
 				{newestEdgeNotice}
 				{pending ?? null}
+				{liveTail}
 				{footer}
 			</View>
 		),
-		[newestEdgeNotice, pending, footer],
+		[newestEdgeNotice, pending, liveTail, footer],
 	);
 
 	const body = (

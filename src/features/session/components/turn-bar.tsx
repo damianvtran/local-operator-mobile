@@ -10,6 +10,10 @@ import {
 } from "react-native";
 
 import { IntentShimmer } from "@/features/session/components/intent-shimmer";
+import {
+	SPACING_TIER_CLASS,
+	type TranscriptSpacingTier,
+} from "@/features/session/components/trace-rail";
 import { TranscriptImage } from "@/features/session/components/transcript-image";
 import {
 	ACTIVE_ELAPSED_REVEAL_S,
@@ -66,7 +70,18 @@ export type TurnBarProps = {
 	activeStartedAtMs?: number;
 	/** Image loader for compact read-image thumbnail previews while collapsed. */
 	loadImage?: (entryId: string, index: number) => Promise<string | null>;
+	/**
+	 * `false` paints the same bar with nothing behind it to open: no press target,
+	 * hover wash or chevron, and a `progressbar` role instead of a disclosure
+	 * button. Only `LiveTurnBar` sets it (see there); every real tool-group bar is
+	 * interactive.
+	 */
+	interactive?: boolean;
 };
+
+/** The bar's own box, shared by the pressable bar and `LiveTurnBar` so the hand-over
+ *  between them cannot move the text by construction. */
+const BAR_SURFACE = "w-full justify-center px-4 py-2";
 
 /** Gentle fade-in duration (ms) when the `>= 10s` active timer first appears. */
 const TIMER_REVEAL_MS = 200;
@@ -84,6 +99,7 @@ export const TurnBar = ({
 	turnActive = segmentActive,
 	activeStartedAtMs,
 	loadImage,
+	interactive = true,
 }: TurnBarProps) => {
 	const composedDir = useComposedDir();
 	const isRtl = useIsRTL();
@@ -223,7 +239,63 @@ export const TurnBar = ({
 	const isModelAuthoredIntent =
 		header.kind === "active-intent" || header.kind === "turn-active-intent";
 
-	const pressable = (
+	const chevron =
+		typeof Animated?.View !== "undefined" && chevronDegRef.current !== null ? (
+			<Animated.View
+				className="shrink-0"
+				pointerEvents="none"
+				aria-hidden
+				style={{ transform: [{ rotate: chevronRotation }] }}
+			>
+				<ChevronRight size={14} strokeWidth={1.75} color={chevronColor} />
+			</Animated.View>
+		) : (
+			<View
+				className="shrink-0"
+				pointerEvents="none"
+				aria-hidden
+				style={{ transform: [{ rotate: `${targetChevronDeg}deg` }] }}
+			>
+				<ChevronRight size={14} strokeWidth={1.75} color={chevronColor} />
+			</View>
+		);
+
+	const row = (
+		<View className="flex-row items-center gap-2">
+			<View className="min-w-0 shrink">
+				<IntentShimmer
+					text={header.label}
+					active={header.showShimmer}
+					thinkingGap={header.kind === "thinking-gap"}
+					composedDir={isModelAuthoredIntent ? undefined : composedDir}
+				/>
+			</View>
+			{liveElapsedText !== null ? (
+				timerOpacityRef.current !== null &&
+				typeof Animated?.View !== "undefined" ? (
+					<Animated.View
+						className="shrink-0"
+						style={{ opacity: timerOpacityRef.current }}
+						aria-hidden
+					>
+						<Text className="text-meta text-ink-dim tabular-nums">
+							{liveElapsedText}
+						</Text>
+					</Animated.View>
+				) : (
+					<Text
+						className="shrink-0 text-meta text-ink-dim tabular-nums"
+						aria-hidden
+					>
+						{liveElapsedText}
+					</Text>
+				)
+			) : null}
+			{interactive ? chevron : null}
+		</View>
+	);
+
+	const pressable = interactive ? (
 		<Pressable
 			testID={barId ?? turnBarId(turnKey)}
 			accessibilityRole={ROLE.button}
@@ -236,62 +308,28 @@ export const TurnBar = ({
 			onHoverOut={() => setHovered(false)}
 			style={{ minHeight: TOUCH_FLOOR }}
 			className={cx(
-				"w-full justify-center px-4 py-2 web:hover:bg-row-hover web:focus-visible:outline web:focus-visible:outline-2 web:focus-visible:-outline-offset-2 web:focus-visible:outline-accent",
+				BAR_SURFACE,
+				"web:hover:bg-row-hover web:focus-visible:outline web:focus-visible:outline-2 web:focus-visible:-outline-offset-2 web:focus-visible:outline-accent",
 				(pressed || hovered) && "bg-row-hover",
 			)}
 		>
-			<View className="flex-row items-center gap-2">
-				<View className="min-w-0 shrink">
-					<IntentShimmer
-						text={header.label}
-						active={header.showShimmer}
-						thinkingGap={header.kind === "thinking-gap"}
-						composedDir={isModelAuthoredIntent ? undefined : composedDir}
-					/>
-				</View>
-				{liveElapsedText !== null ? (
-					timerOpacityRef.current !== null &&
-					typeof Animated?.View !== "undefined" ? (
-						<Animated.View
-							className="shrink-0"
-							style={{ opacity: timerOpacityRef.current }}
-							aria-hidden
-						>
-							<Text className="text-meta text-ink-dim tabular-nums">
-								{liveElapsedText}
-							</Text>
-						</Animated.View>
-					) : (
-						<Text
-							className="shrink-0 text-meta text-ink-dim tabular-nums"
-							aria-hidden
-						>
-							{liveElapsedText}
-						</Text>
-					)
-				) : null}
-				{typeof Animated?.View !== "undefined" &&
-				chevronDegRef.current !== null ? (
-					<Animated.View
-						className="shrink-0"
-						pointerEvents="none"
-						aria-hidden
-						style={{ transform: [{ rotate: chevronRotation }] }}
-					>
-						<ChevronRight size={14} strokeWidth={1.75} color={chevronColor} />
-					</Animated.View>
-				) : (
-					<View
-						className="shrink-0"
-						pointerEvents="none"
-						aria-hidden
-						style={{ transform: [{ rotate: `${targetChevronDeg}deg` }] }}
-					>
-						<ChevronRight size={14} strokeWidth={1.75} color={chevronColor} />
-					</View>
-				)}
-			</View>
+			{row}
 		</Pressable>
+	) : (
+		/* Same geometry as the pressable bar (full width, 44/48 pt floor, `px-4
+		 * py-2`) so the hand-over to the real bar moves nothing. The name is the
+		 * label alone: the 1 Hz clock is `aria-hidden` here as on the real bar, and
+		 * a name that changed every second would re-announce on the live region. */
+		<View
+			testID={barId ?? turnBarId(turnKey)}
+			accessibilityRole={ROLE.progressbar}
+			accessibilityLabel={header.label}
+			accessibilityLiveRegion="polite"
+			style={{ minHeight: TOUCH_FLOOR }}
+			className={BAR_SURFACE}
+		>
+			{row}
+		</View>
 	);
 
 	if (collapsedImages === null || !loadImage) {
@@ -325,3 +363,51 @@ export const TurnBar = ({
 		</View>
 	);
 };
+
+const NO_TOGGLE = () => {};
+
+/**
+ * The live turn bar for a live turn that has painted nothing of its own yet: the
+ * same shimmering label, the same `>= 10s` live clock and the same row geometry
+ * as the condensed tool-group bar that takes over when the first tool call lands,
+ * minus the chevron (there is nothing behind it to open).
+ *
+ * WHY IT EXISTS. An in-progress state carried on a separate spinner row
+ * (`WorkingLine`) beside the list left two elements for one turn (`Thinking 18s ›`
+ * over `⁞ thinking 3s`). A turn gets ONE live indicator: this bar while no row
+ * carries it, the real bar after. `TranscriptList` mounts it (`liveBar`) only
+ * when the plan it just drew has no live carrier (`CondensePlan.newestTurn`), on
+ * the startup transcript and the session screen alike, so it is never beside a
+ * bar or streaming text that already says the same thing.
+ *
+ * `label` is the thinking-gap's own override (the optimistic "Starting with …");
+ * `null` is the catalogued "Thinking". `elapsedS` seeds the clock with the age the
+ * wire already reported, so adopting a turn that is already running does not
+ * restart it at zero.
+ */
+export const LiveTurnBar = ({
+	label = null,
+	elapsedS = 0,
+	testID,
+	tier = "first",
+}: {
+	label?: string | null;
+	elapsedS?: number;
+	testID?: string;
+	/** The vertical-rhythm tier the real bar would take in this slot
+	 *  (`tailSpacingTier`), so the hand-over to it moves nothing. */
+	tier?: TranscriptSpacingTier;
+}) => (
+	<View className={SPACING_TIER_CLASS[tier]}>
+		<TurnBar
+			turnKey="live-turn"
+			barId={testID}
+			facts={{ steps: 0, durationS: 0, label, initialElapsedS: elapsedS }}
+			headline=""
+			open={false}
+			onToggle={NO_TOGGLE}
+			segmentActive
+			interactive={false}
+		/>
+	</View>
+);

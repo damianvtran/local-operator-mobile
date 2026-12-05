@@ -497,19 +497,19 @@ export const gatedStart = async <T>(
 };
 
 /**
- * The working line's words. The live activity wins; before it, a chat started
- * with an agent or team says so — "Starting with Lopdev…" — HERE, on the line
- * a start actually draws. The splash's own "Starting with" line is replaced by
- * the reader's bubble ~50 ms after Send, so it was never seen (PR #358 D2/U1);
- * this is the one place the binding is visible while the chat starts.
+ * The words on the startup transcript's live bar before a real row carries the
+ * turn: "Starting with Lopdev…" while a chat started with an agent or team has
+ * not been answered yet, `null` otherwise (the bar's own catalogued "Thinking").
+ * The binding is named HERE, on the bar a start actually draws: the splash's own
+ * "Starting with" line is replaced by the reader's bubble ~50 ms after Send, so
+ * it was never seen (PR #358 D2/U1). Once the projection is live the turn is no
+ * longer "starting" and the bar reads like every other live bar; the relay's
+ * activity verb is NOT echoed (it is the second indicator this replaced).
  */
-export const startupWorkingLabel = (
+export const startupLiveBarLabel = (
 	running: boolean,
-	activity: string,
 	startingAs: string | null,
-): string => {
-	if (running && activity.length > 0) return activity;
-	if (!running && startingAs !== null)
-		return t("mobile.home.identity.starting_with", { name: startingAs });
-	return t("relay.chrome.session.subtitle.working_plain");
-};
+): string | null =>
+	!running && startingAs !== null
+		? t("mobile.home.identity.starting_with", { name: startingAs })
+		: null;
