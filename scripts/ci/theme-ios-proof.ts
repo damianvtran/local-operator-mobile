@@ -44,6 +44,7 @@ import {
 import {
 	collectThemeFrames,
 	MAESTRO_DRIVER_STARTUP_TIMEOUT_MS,
+	stampLines,
 } from "./theme-proof-contract.ts";
 
 const env = process.env;
@@ -166,12 +167,19 @@ async function run(
 	});
 	groups.add(child);
 	let output = "";
-	child.stdout?.on("data", (c: Buffer) => {
-		output += c.toString("utf8");
-	});
-	child.stderr?.on("data", (c: Buffer) => {
-		output += c.toString("utf8");
-	});
+	// The log, not the returned output, carries the per-line arrival times:
+	// callers parse `output` (simctl JSON, the hierarchy) and must get it raw.
+	let stamped = "";
+	let atLineStart = true;
+	const keep = (c: Buffer) => {
+		const chunk = c.toString("utf8");
+		output += chunk;
+		const next = stampLines(chunk, Date.now() - t0, atLineStart);
+		stamped += next.text;
+		atLineStart = next.atLineStart;
+	};
+	child.stdout?.on("data", keep);
+	child.stderr?.on("data", keep);
 	const log = join(ROOT, "commands", `${++sequence}-${name}.log`);
 	let timedOut = false;
 	const code = await new Promise<number | null>((resolve) => {
@@ -186,7 +194,7 @@ async function run(
 		});
 	});
 	await stop(child);
-	writeFileSync(log, redact(output));
+	writeFileSync(log, redact(stamped));
 	records.push({
 		name,
 		rc: code,

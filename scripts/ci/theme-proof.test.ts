@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
 	MAESTRO_DRIVER_STARTUP_TIMEOUT_MS,
 	PROOF_THEMES,
+	stampLines,
 	THEME_FRAMES,
 } from "./theme-proof-contract.ts";
 
@@ -79,6 +80,8 @@ const connectSteps = (name: string) =>
 		.filter((line) => !line.startsWith("#"));
 
 const SAVE = /Save/i;
+/** A text selector for the primer's translated "Not now" label. */
+const PRIMER_BY_TEXT = /^ {4}text: .*not now/im;
 /** The decline tap's pattern after Maestro's inline case-flag reset. */
 const CASE_SENSITIVE_TEXT = /text: "\(\?-i\)(.+)"$/;
 
@@ -96,6 +99,18 @@ const SHEET_WAIT = [
 const SHEET_DECLINE = [
 	"- tapOn:",
 	'    text: "(?-i)Not Now"',
+	"    optional: true",
+];
+const PRIMER_WAIT = [
+	"- extendedWaitUntil:",
+	"    visible:",
+	'      id: "notification-primer-not-now"',
+	"    timeout: 30000",
+	"    optional: true",
+];
+const PRIMER_DECLINE = [
+	"- tapOn:",
+	'    id: "notification-primer-not-now"',
 	"    optional: true",
 ];
 const HOME_WAIT = [
@@ -118,21 +133,26 @@ const stepsOf = (lines: readonly string[]) =>
 		[[]],
 	);
 
-const withoutSheetDecline = (lines: readonly string[]) =>
+const FIRST_RUN_DECLINES = [
+	SHEET_WAIT,
+	SHEET_DECLINE,
+	PRIMER_WAIT,
+	PRIMER_DECLINE,
+].map((step) => step.join("\n"));
+
+const withoutFirstRunDeclines = (lines: readonly string[]) =>
 	stepsOf(lines)
-		.filter((step) => {
-			const text = step.join("\n");
-			return (
-				text !== SHEET_WAIT.join("\n") && text !== SHEET_DECLINE.join("\n")
-			);
-		})
+		.filter((step) => !FIRST_RUN_DECLINES.includes(step.join("\n")))
 		.flat();
 
-/** Why the iOS system "Save Password?" sheet would NOT be declined safely, or
- *  [] when it is: an optional wait for the sheet, then an optional tap on its
- *  case-sensitive "Not Now", both directly after the custom-connect tap and
- *  directly before the unchanged home wait, and no tap anywhere on "Save". */
-const sheetDeclineViolations = (lines: readonly string[]) => {
+/** Why the two first-run screens over Home would NOT be declined safely, or []
+ *  when they are. Directly after the custom-connect tap: an optional wait for
+ *  the iOS "Save Password?" sheet and an optional tap on its case-sensitive
+ *  "Not Now"; then an optional wait for the app's notification primer and an
+ *  optional tap on its Not-now button by id; then the unchanged home wait. No
+ *  step taps "Save", names the primer's enable button, or finds the primer's
+ *  button by text (its "Not now" label is translated copy). */
+const firstRunDeclineViolations = (lines: readonly string[]) => {
 	const steps = stepsOf(lines.filter((line) => line.trim() !== "")).map(
 		(step) => step.join("\n"),
 	);
@@ -143,10 +163,22 @@ const sheetDeclineViolations = (lines: readonly string[]) => {
 		violations.push("the optional sheet wait does not follow custom-connect");
 	if (steps[connect + 2] !== SHEET_DECLINE.join("\n"))
 		violations.push("the optional Not Now tap does not follow the sheet wait");
-	if (steps[connect + 3] !== HOME_WAIT.join("\n"))
-		violations.push("the home wait does not follow the Not Now tap");
+	if (steps[connect + 3] !== PRIMER_WAIT.join("\n"))
+		violations.push("the optional primer wait does not follow the Not Now tap");
+	if (steps[connect + 4] !== PRIMER_DECLINE.join("\n"))
+		violations.push("the optional primer not-now tap does not follow its wait");
+	if (steps[connect + 5] !== HOME_WAIT.join("\n"))
+		violations.push("the home wait does not follow the primer not-now tap");
 	if (steps.some((step) => step.startsWith("- tapOn:") && SAVE.test(step)))
 		violations.push("a step taps Save");
+	if (steps.some((step) => step.includes("notification-primer-enable")))
+		violations.push("a step names the primer's enable button");
+	if (
+		steps.some(
+			(step) => PRIMER_BY_TEXT.test(step) && !step.includes("(?-i)Not Now"),
+		)
+	)
+		violations.push("a step finds the primer's Not now by text");
 	return violations;
 };
 
@@ -188,8 +220,8 @@ describe("the theme proof's harness waits", () => {
 
 	it("waits 45 s for the real Connected verdict and changes nothing else in the walk", () => {
 		const steps = connectSteps;
-		// The Save Password? dismissal is pinned by its own test below.
-		const theme = withoutSheetDecline(steps("theme-proof"));
+		// The first-run dismissals are pinned by their own tests below.
+		const theme = withoutFirstRunDeclines(steps("theme-proof"));
 		const connected = theme.indexOf('      text: "Connected"');
 		expect(theme.slice(connected, connected + 8)).toEqual([
 			'      text: "Connected"',
@@ -209,11 +241,11 @@ describe("the theme proof's harness waits", () => {
 	});
 });
 
-describe("the theme proof's Save Password? dismissal", () => {
+describe("the theme proof's first-run dismissals", () => {
 	const theme = connectSteps("theme-proof");
 
-	it("declines the optional system sheet between custom-connect and the home wait", () => {
-		expect(sheetDeclineViolations(theme)).toEqual([]);
+	it("declines the optional system sheet, then the optional primer, between custom-connect and the home wait", () => {
+		expect(firstRunDeclineViolations(theme)).toEqual([]);
 		// The tap's pattern, as Maestro evaluates it with the case flag cleared:
 		// the system sheet's "Not Now" only, never the app primer's "Not now" or "Save".
 		const pattern =
@@ -224,36 +256,106 @@ describe("the theme proof's Save Password? dismissal", () => {
 		expect(exact.test("Save")).toBe(false);
 	});
 
-	it("rejects a walk that saves the password, requires the tap or waits for home first", () => {
+	it("rejects a walk that saves the password, enables notifications, finds the primer by text, requires a tap or waits for home first", () => {
 		const replace = (from: string, to: string) =>
 			theme.map((line) => (line === from ? to : line));
 		expect(
-			sheetDeclineViolations(
+			firstRunDeclineViolations(
 				replace('    text: "(?-i)Not Now"', '    text: "Save"'),
 			),
 		).toEqual([
 			"the optional Not Now tap does not follow the sheet wait",
 			"a step taps Save",
 		]);
+		expect(
+			firstRunDeclineViolations(
+				replace(
+					'    id: "notification-primer-not-now"',
+					'    id: "notification-primer-enable"',
+				),
+			),
+		).toEqual([
+			"the optional primer not-now tap does not follow its wait",
+			"a step names the primer's enable button",
+		]);
+		const byText = stepsOf(theme).flatMap((step) =>
+			step.join("\n") === PRIMER_DECLINE.join("\n")
+				? ["- tapOn:", '    text: "Not now"', "    optional: true"]
+				: step,
+		);
+		expect(firstRunDeclineViolations(byText)).toEqual([
+			"the optional primer not-now tap does not follow its wait",
+			"a step finds the primer's Not now by text",
+		]);
+		const primerRequired = stepsOf(theme).flatMap((step) =>
+			step.join("\n") === PRIMER_DECLINE.join("\n") ? step.slice(0, 2) : step,
+		);
+		expect(firstRunDeclineViolations(primerRequired)).toEqual([
+			"the optional primer not-now tap does not follow its wait",
+		]);
 		const required = stepsOf(theme).flatMap((step) =>
 			step.join("\n") === SHEET_DECLINE.join("\n") ? step.slice(0, 2) : step,
 		);
-		expect(sheetDeclineViolations(required)).toEqual([
+		expect(firstRunDeclineViolations(required)).toEqual([
 			"the optional Not Now tap does not follow the sheet wait",
 		]);
 		const homeFirst = stepsOf(theme.filter((line) => line.trim() !== ""));
 		const at = homeFirst.findIndex(
 			(step) => step.join("\n") === HOME_WAIT.join("\n"),
 		);
-		homeFirst.splice(at - 2, 0, ...homeFirst.splice(at, 1));
-		expect(sheetDeclineViolations(homeFirst.flat())).toEqual([
+		homeFirst.splice(at - 4, 0, ...homeFirst.splice(at, 1));
+		expect(firstRunDeclineViolations(homeFirst.flat())).toEqual([
 			"the optional sheet wait does not follow custom-connect",
 			"the optional Not Now tap does not follow the sheet wait",
-			"the home wait does not follow the Not Now tap",
+			"the optional primer wait does not follow the Not Now tap",
+			"the optional primer not-now tap does not follow its wait",
+			"the home wait does not follow the primer not-now tap",
 		]);
 		// The sibling proofs never had the step: the check is not vacuous.
 		expect(
-			sheetDeclineViolations(connectSteps("projects-create-proof")),
+			firstRunDeclineViolations(connectSteps("projects-create-proof")),
 		).not.toEqual([]);
+	});
+});
+
+describe("the theme proof's command-log timestamps", () => {
+	it("stamps each line where it starts, across chunk boundaries", () => {
+		const chunks: [string, number][] = [
+			[
+				'  Assert that (Optional) "Save Password?" is visible... WARNED\n  Tap',
+				30_412,
+			],
+			[' on (Optional) "(?-i)Not Now"... COMPLETED\n', 33_005],
+			["\n  Assert that id: home-screen is visible... FAILED\n", 48_900],
+		];
+		let atLineStart = true;
+		let log = "";
+		for (const [chunk, ms] of chunks) {
+			const next = stampLines(chunk, ms, atLineStart);
+			log += next.text;
+			atLineStart = next.atLineStart;
+		}
+		expect(log.split("\n")).toEqual([
+			'[+30412ms]   Assert that (Optional) "Save Password?" is visible... WARNED',
+			'[+30412ms]   Tap on (Optional) "(?-i)Not Now"... COMPLETED',
+			"[+48900ms] ",
+			"[+48900ms]   Assert that id: home-screen is visible... FAILED",
+			"",
+		]);
+		// Removing the stamps gives back the raw output byte for byte.
+		expect(log.replaceAll(/\[\+\d+ms\] /g, "")).toBe(
+			chunks.map(([chunk]) => chunk).join(""),
+		);
+	});
+
+	it("never splits a value that arrives across two chunks (redaction stays whole)", () => {
+		const secret = "pw-0123456789";
+		const first = stampLines(`Input text ${secret.slice(0, 5)}`, 10, true);
+		const second = stampLines(`${secret.slice(5)}... COMPLETED\n`, 20, false);
+		const log = first.text + second.text;
+		expect(log).toContain(secret);
+		expect(log.replaceAll(secret, "<run-only-redacted>")).toBe(
+			"[+10ms] Input text <run-only-redacted>... COMPLETED\n",
+		);
 	});
 });

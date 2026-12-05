@@ -1,8 +1,9 @@
 # PROOF-OWNED copy of ../projects-create-proof/connect-relay-ios.yaml for the
 # theme proof ONLY. Copied rather than referenced so neither proof can change
 # the other's walk. Byte-identical below this header except the two "Connected"
-# waits, which are 45000ms here, and the optional "Save Password?" dismissal
-# after the custom-connect tap (see the comments above each).
+# waits, which are 45000ms here, and the optional "Save Password?" and
+# notification-primer dismissals after the custom-connect tap (see the comments
+# above each).
 #
 # Its own header: copy of ../account-routing-proof/connect-relay-ios.yaml for the
 # project-create proof ONLY. The only change is the opt-in step, which asserts
@@ -159,6 +160,29 @@ appId: ${APP_ID}
     optional: true
 - tapOn:
     text: "(?-i)Not Now"
+    optional: true
+# The app's first-run notification primer (NotificationPermissionPrimer) opens
+# as a modal sheet on first reaching Home with a live computer, and a modal
+# hides Home from the iOS hierarchy: theme run 47561398088 failed the home wait
+# below with the primer up and no `home-screen` in its failure hierarchy.
+# "Not now" only defers it (`dismissPrimer` records the offer; no OS permission
+# prompt), and a re-offer needs a completed turn AND 3 days
+# (PRIMER_REOFFER_AFTER_MS), so it cannot return later in this walk.
+# IDs only, never text, and never `notification-primer-enable` (that asks the
+# OS for permission). The wait names the Not-now button, not the sheet's own
+# `notification-primer` testID: that sits on the RN Modal and was absent from
+# the same failure hierarchy, which does hold `notification-primer-not-now`.
+# 30000ms: the primer was on screen by that run's failure capture, i.e. within
+# the 15000ms home wait plus the 10366ms failure screenshot after this tap (n=1,
+# <=25.4 s, commands.json). Optional both ways, like the sheet above: no primer
+# falls through to the unchanged home wait, which fails closed.
+- extendedWaitUntil:
+    visible:
+      id: "notification-primer-not-now"
+    timeout: 30000
+    optional: true
+- tapOn:
+    id: "notification-primer-not-now"
     optional: true
 - extendedWaitUntil:
     visible:
