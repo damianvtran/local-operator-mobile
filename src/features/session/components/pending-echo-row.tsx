@@ -146,8 +146,9 @@ const PendingEchoRowImpl = ({
 			<Text
 				className={cx(
 					"max-w-[85%] px-1 pt-0.5 text-meta",
-					/* `discarded` is the reader's own choice, not a failure: dim. */
-					echo.failure === undefined && echo.outbox !== "exhausted"
+					/* A saved startup prompt has not been sent; it isn't a failed delivery. */
+					(echo.failure === undefined || echo.failure === "saved") &&
+						echo.outbox !== "exhausted"
 						? "text-ink-dim"
 						: "text-danger",
 				)}
