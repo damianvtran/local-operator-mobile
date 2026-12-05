@@ -2,7 +2,8 @@
  * The last Team Bridge conversation a person opened, per Radient account and
  * organization — what a target-less "Team Bridge" entry reopens.
  *
- * WHY THIS EXISTS. Switching channels uses `router.replace` (#219/#222), so
+ * WHY THIS EXISTS. Switching channels replaces the channel (#219/#222, and a
+ * top-level reset since #429), so
  * the route stack never remembers where the reader was: every Home or drawer
  * entry landed on the channel list again and the reader had to find their
  * channel each time. The operator's standing parity item: "Restore the last

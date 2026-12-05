@@ -29,12 +29,47 @@ const host = vi.hoisted(() => ({
 	pathname: "/team-bridge",
 	replace: vi.fn(),
 	push: vi.fn(),
+	/** The top route of each top-level RESET: where the reader was sent. */
+	open: vi.fn(),
 	state: null as unknown as TeamBridgeState,
 	listeners: new Set<() => void>(),
 }));
 vi.mock("expo-router", () => ({
+	router: { navigate: host.push },
 	usePathname: () => host.pathname,
 	useRouter: () => ({ replace: host.replace, push: host.push }),
+	/* A canonical `[Home, <the focused screen>]`, so the hooks' opens go through
+	 *  the real top-level plan; the screen follows `pathname` (#429). */
+	useNavigationContainerRef: () => ({
+		isReady: () => true,
+		getRootState: () => {
+			const parts = host.pathname.split("/");
+			const routes = [
+				{ key: "home", name: "index" },
+				host.pathname === "/team-bridge"
+					? { key: "list", name: "team-bridge" }
+					: {
+							key: "channel",
+							name: "team-bridge/[tenantId]/[conversationId]",
+							params: { tenantId: parts[2], conversationId: parts[3] },
+						},
+			];
+			return {
+				routes: [
+					{
+						name: "(app)",
+						state: { key: "app-stack", index: 1, routes },
+					},
+				],
+			};
+		},
+		dispatch: (action: {
+			payload: { routes: Array<{ name: string; params?: unknown }> };
+		}) => {
+			const top = action.payload.routes.at(-1);
+			host.open({ name: top?.name, params: top?.params });
+		},
+	}),
 }));
 vi.mock("@/team-bridge/provider", () => ({
 	useTeamBridgeState: <T,>(selector: (s: TeamBridgeState) => T): T =>
@@ -86,8 +121,14 @@ function Restore() {
 	return null;
 }
 const threadOpen = (conversationId: string) => ({
-	pathname: "/team-bridge/[tenantId]/[conversationId]",
+	name: "team-bridge/[tenantId]/[conversationId]",
 	params: { tenantId: TENANT, conversationId, restored: "1" },
+});
+
+afterEach(() => {
+	// Every open is a top-level reset; the router never pushes or replaces.
+	expect(host.replace).not.toHaveBeenCalled();
+	expect(host.push).not.toHaveBeenCalled();
 });
 
 beforeEach(() => {
@@ -107,25 +148,25 @@ describe("useRestoreLastTarget (target-less entry onto the list)", () => {
 	it("goes straight to the remembered thread, replacing the list", async () => {
 		rememberTeamBridgeTarget(SELF, TENANT, "conv_ops");
 		await act(async () => root.render(<Restore />));
-		expect(host.replace).toHaveBeenCalledTimes(1);
-		expect(host.replace).toHaveBeenCalledWith(threadOpen("conv_ops"));
+		expect(host.open).toHaveBeenCalledTimes(1);
+		expect(host.open).toHaveBeenCalledWith(threadOpen("conv_ops"));
 		expect(host.push).not.toHaveBeenCalled();
 	});
 
 	it("stays on the list with nothing remembered", async () => {
 		await act(async () => root.render(<Restore />));
-		expect(host.replace).not.toHaveBeenCalled();
+		expect(host.open).not.toHaveBeenCalled();
 	});
 
 	it("waits for the conversation list, then restores", async () => {
 		rememberTeamBridgeTarget(SELF, TENANT, "conv_ops");
 		host.state = openState({ [TENANT]: org([], "loading") });
 		await act(async () => root.render(<Restore />));
-		expect(host.replace).not.toHaveBeenCalled();
+		expect(host.open).not.toHaveBeenCalled();
 		await act(async () =>
 			setState({ orgs: { [TENANT]: org(["conv_general", "conv_ops"]) } }),
 		);
-		expect(host.replace).toHaveBeenCalledWith(threadOpen("conv_ops"));
+		expect(host.open).toHaveBeenCalledWith(threadOpen("conv_ops"));
 	});
 
 	it("Back from a push that landed while the list was loading does not bounce into it (R1-1 / U1-5)", async () => {
@@ -143,14 +184,14 @@ describe("useRestoreLastTarget (target-less entry onto the list)", () => {
 		);
 		host.pathname = "/team-bridge";
 		await act(async () => root.render(<Restore />));
-		expect(host.replace).not.toHaveBeenCalled();
+		expect(host.open).not.toHaveBeenCalled();
 		expect(host.push).not.toHaveBeenCalled();
 	});
 
 	it("a stale target falls back to the list and is cleared", async () => {
 		rememberTeamBridgeTarget(SELF, TENANT, "conv_removed");
 		await act(async () => root.render(<Restore />));
-		expect(host.replace).not.toHaveBeenCalled();
+		expect(host.open).not.toHaveBeenCalled();
 		expect(recallTeamBridgeTarget(SELF, TENANT)).toBeNull();
 	});
 
@@ -161,10 +202,10 @@ describe("useRestoreLastTarget (target-less entry onto the list)", () => {
 			[OTHER_TENANT]: org(["conv_other_ops"]),
 		});
 		await act(async () => root.render(<Restore />));
-		expect(host.replace).not.toHaveBeenCalled(); // TENANT has no memory
+		expect(host.open).not.toHaveBeenCalled(); // TENANT has no memory
 		await act(async () => setState({ selectedTenantId: OTHER_TENANT }));
-		expect(host.replace).toHaveBeenCalledWith({
-			pathname: "/team-bridge/[tenantId]/[conversationId]",
+		expect(host.open).toHaveBeenCalledWith({
+			name: "team-bridge/[tenantId]/[conversationId]",
 			params: {
 				tenantId: OTHER_TENANT,
 				conversationId: "conv_other_ops",
@@ -177,7 +218,7 @@ describe("useRestoreLastTarget (target-less entry onto the list)", () => {
 		rememberTeamBridgeTarget(SELF, TENANT, "conv_ops");
 		host.pathname = `/team-bridge/${TENANT}/conv_general`;
 		await act(async () => root.render(<Restore />));
-		expect(host.replace).not.toHaveBeenCalled();
+		expect(host.open).not.toHaveBeenCalled();
 	});
 
 	it("decides once per mount: returning to the list does not bounce back", async () => {
@@ -188,17 +229,22 @@ describe("useRestoreLastTarget (target-less entry onto the list)", () => {
 		await act(async () => root.render(<Restore />));
 		host.pathname = "/team-bridge";
 		await act(async () => root.render(<Restore />));
-		expect(host.replace).not.toHaveBeenCalled();
+		expect(host.open).not.toHaveBeenCalled();
 	});
 
 	it("another account's memory is invisible to this one", async () => {
 		rememberTeamBridgeTarget(ADA, TENANT, "conv_ops");
 		await act(async () => root.render(<Restore />));
-		expect(host.replace).not.toHaveBeenCalled();
+		expect(host.open).not.toHaveBeenCalled();
 	});
 });
 
 describe("useRememberedThread (the thread records and handles a gone target)", () => {
+	/* The thread's own route is the one on screen, so the list fallback is a
+	 *  real open rather than "already showing". */
+	beforeEach(() => {
+		host.pathname = `/team-bridge/${TENANT}/conv_general`;
+	});
 	type Input = Parameters<typeof useRememberedThread>[0];
 	let gone: () => void = () => {};
 	function Thread(props: Input) {
@@ -244,7 +290,7 @@ describe("useRememberedThread (the thread records and handles a gone target)", (
 			),
 		);
 		expect(recallTeamBridgeTarget(SELF, TENANT)).toBeNull();
-		expect(host.replace).toHaveBeenCalledWith("/team-bridge");
+		expect(host.open).toHaveBeenCalledWith({ name: "team-bridge" });
 	});
 
 	it("a metadata 403 on a restored thread does the same through gone()", async () => {
@@ -254,7 +300,7 @@ describe("useRememberedThread (the thread records and handles a gone target)", (
 		);
 		await act(async () => gone());
 		expect(recallTeamBridgeTarget(SELF, TENANT)).toBeNull();
-		expect(host.replace).toHaveBeenCalledWith("/team-bridge");
+		expect(host.open).toHaveBeenCalledWith({ name: "team-bridge" });
 	});
 
 	it("an explicit target that is gone keeps its error screen (no redirect)", async () => {
@@ -265,6 +311,6 @@ describe("useRememberedThread (the thread records and handles a gone target)", (
 			),
 		);
 		expect(recallTeamBridgeTarget(SELF, TENANT)).toBeNull();
-		expect(host.replace).not.toHaveBeenCalled();
+		expect(host.open).not.toHaveBeenCalled();
 	});
 });

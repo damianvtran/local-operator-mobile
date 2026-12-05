@@ -4,8 +4,9 @@
  * Kept apart from the screens so their behaviour is driven from the outside
  * in Node tests with a real store, not re-derived from a rendered tree.
  */
-import { usePathname, useRouter } from "expo-router";
+import { usePathname } from "expo-router";
 import { useEffect, useRef } from "react";
+import { useOpenTopLevel } from "@/features/sessions/top-level-navigation";
 import {
 	forgetTeamBridgeTarget,
 	isGoneStatus,
@@ -13,6 +14,7 @@ import {
 	restoreDecision,
 } from "@/team-bridge/last-target";
 import { useTeamBridgeState } from "@/team-bridge/provider";
+import { TEAM_BRIDGE_CHANNEL_ROUTE } from "@/team-bridge/push-payload";
 
 /** The list route's own path; anything else is a thread, a draft DM or not Bridge. */
 export const TEAM_BRIDGE_LIST_PATH = "/team-bridge";
@@ -21,9 +23,9 @@ export const TEAM_BRIDGE_LIST_PATH = "/team-bridge";
  * RESTORE THE LAST CONVERSATION. A target-less entry onto the list route —
  * Home's or the drawer footer's "Team Bridge", the drawer pane's "Open Team
  * Bridge" — reopens the conversation this account last opened in the
- * selected organization, straight into the thread with `replace`: the list's
- * place in the stack goes to the thread exactly as a row pick does
- * (#219/#222), so Back still leaves Team Bridge and the hamburger still
+ * selected organization, straight into the thread as a top-level open: the
+ * list's place in the stack goes to the thread exactly as a row pick does
+ * (#219/#222, #429), so nothing of Team Bridge is left underneath and the hamburger still
  * reaches the list in the drawer. Switching organization here reopens THAT
  * organization's last conversation, or stays on its list when it has none.
  *
@@ -40,7 +42,7 @@ export const TEAM_BRIDGE_LIST_PATH = "/team-bridge";
  *   a later 403/404 itself by falling back here (`restored=1`).
  */
 export function useRestoreLastTarget(): void {
-	const router = useRouter();
+	const openTopLevel = useOpenTopLevel();
 	const pathname = usePathname();
 	const gate = useTeamBridgeState((s) => s.gate);
 	const accountId = useTeamBridgeState((s) => s.selfAccountId);
@@ -76,15 +78,15 @@ export function useRestoreLastTarget(): void {
 		if (decision.kind === "wait") return;
 		decided.current.add(key);
 		if (decision.kind === "open")
-			router.replace({
-				pathname: "/team-bridge/[tenantId]/[conversationId]",
+			openTopLevel({
+				name: TEAM_BRIDGE_CHANNEL_ROUTE,
 				params: {
 					tenantId: decision.tenantId,
 					conversationId: decision.conversationId,
 					restored: "1",
 				},
 			});
-	}, [gate, pathname, accountId, tenantId, org, router]);
+	}, [gate, pathname, accountId, tenantId, org, openTopLevel]);
 }
 
 /**
@@ -108,7 +110,7 @@ export function useRememberedThread(input: {
 	restored: boolean;
 	threadErrorStatus: number | null | undefined;
 }): () => void {
-	const router = useRouter();
+	const openTopLevel = useOpenTopLevel();
 	const { admitted, accountId, tenantId, conversationId, restored } = input;
 	useEffect(() => {
 		if (admitted && conversationId)
@@ -118,8 +120,8 @@ export function useRememberedThread(input: {
 	gone.current = () => {
 		if (!conversationId) return;
 		forgetTeamBridgeTarget(accountId, tenantId, conversationId);
-		// Replace, never push: the list takes the thread's place, as a row pick does.
-		if (restored) router.replace(TEAM_BRIDGE_LIST_PATH as never);
+		// Never a push: the list takes the thread's place, as a row pick does.
+		if (restored) openTopLevel({ name: "team-bridge" });
 	};
 	useEffect(() => {
 		if (isGoneStatus(input.threadErrorStatus)) gone.current();

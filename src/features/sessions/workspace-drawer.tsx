@@ -125,10 +125,35 @@ export const WorkspaceDrawerProvider = ({
 		[openProgress, setDrawerVisible],
 	);
 	/* --- the page swipe's three hooks (commit 2) ---------------------------- */
-	const prime = useCallback(() => {
-		dragSettled.current = false;
-		primeProgress();
-	}, [primeProgress]);
+	/* A ref, not a dependency: the adapter's identity changes with every unread
+	 *  update, and `prime` is a dependency of the page pan, which must not be
+	 *  rebuilt under a finger. */
+	const hasBridge = useRef(false);
+	hasBridge.current = bridgeAdapter !== undefined;
+	/* The pane the drawer last SHOWED, kept while a prime has swapped it in for
+	 *  a touch that may never open the panel (R1-2): a tap or a scroll on a
+	 *  Team Bridge route is not a visit, and an open from another route must
+	 *  still land on the pane the reader last saw. Refs for the same reason as
+	 *  `hasBridge`: the gesture hooks must not rebuild with the mode. */
+	const modeRef = useRef(mode);
+	modeRef.current = mode;
+	const primedFrom = useRef<WorkspaceDrawerMode | undefined>(undefined);
+	const prime = useCallback<WorkspaceDrawerController["prime"]>(
+		(nextMode) => {
+			dragSettled.current = false;
+			primedFrom.current = undefined;
+			/* Only a FRESH shell takes the asked-for pane, in the same batch that
+			 *  mounts it: a touch that catches a panel still settling keeps the
+			 *  pane that panel shows rather than swapping it under the finger.
+			 *  Team Bridge needs an adapter, as `selectMode` does. */
+			const fresh = primeProgress();
+			if (fresh && nextMode && (nextMode === "agents" || hasBridge.current)) {
+				primedFrom.current = modeRef.current;
+				setMode(nextMode);
+			}
+		},
+		[primeProgress],
+	);
 	const reveal = useCallback(() => {
 		revealProgress();
 	}, [revealProgress]);
@@ -137,9 +162,12 @@ export const WorkspaceDrawerProvider = ({
 		 *  activation is not a choice, and dropping the panel would cut the
 		 *  settle off mid-flight. Nothing held means the touch was only ever a
 		 *  prime, so the shell goes. */
+		const previous = primedFrom.current;
+		primedFrom.current = undefined;
 		if (resumeProgress()) return;
 		if (visibleRef.current || dragSettled.current) return;
 		unprimeProgress();
+		if (previous !== undefined) setMode(previous);
 	}, [resumeProgress, unprimeProgress]);
 	const settle = useCallback(
 		(nextOpen: boolean) => {

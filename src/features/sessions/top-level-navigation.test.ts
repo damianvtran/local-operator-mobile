@@ -17,6 +17,7 @@ import {
 	planTopLevelStack,
 	type StackRouteLike,
 	sessionTarget,
+	topLevelOpenFor,
 	topLevelResetFor,
 } from "@/features/sessions/top-level-navigation";
 
@@ -214,5 +215,277 @@ describe("pathForTarget", () => {
 				params: { tenantId: "t", conversationId: "c" },
 			}),
 		).toBe("/team-bridge/t/c");
+	});
+});
+
+/* #429: a Team Bridge channel is a top-level screen like a session, so every
+ *  way into one — a row, the profile card, the drawer, a notification tap —
+ *  goes through the same plan. Before, those pushed, and a channel opened from
+ *  a session sat ON the session: the edge swipe went back to it. */
+describe("planTopLevelStack: Team Bridge channels (#429)", () => {
+	const CHANNEL = "team-bridge/[tenantId]/[conversationId]";
+	const THREAD = "team-bridge/[tenantId]/[conversationId]/thread/[rootId]";
+	const channel = (conversationId: string) => ({
+		name: CHANNEL,
+		params: { tenantId: "t", conversationId },
+	});
+
+	it("[Home, session] → a channel is [Home, channel], not [Home, session, channel]", () => {
+		const next = planTopLevelStack(
+			[home, route("session/[id]", { id: "A" })],
+			channel("humans"),
+		);
+		expect(names(next)).toEqual(["index", CHANNEL]);
+		expect(next[0]).toBe(home);
+	});
+
+	it("#a → #b gets a fresh key, so #a unmounts and saves its draft", () => {
+		const a = route(CHANNEL, { tenantId: "t", conversationId: "a" });
+		const next = planTopLevelStack([home, a], channel("b"));
+		expect(names(next)).toEqual(["index", CHANNEL]);
+		expect(next[1]?.key).not.toBe(a.key);
+		expect(next[1]?.params).toEqual({ tenantId: "t", conversationId: "b" });
+	});
+
+	it("the channel already showing is a no-op, by reference", () => {
+		const start = [
+			home,
+			route(CHANNEL, { tenantId: "t", conversationId: "a" }),
+		];
+		expect(planTopLevelStack(start, channel("a"))).toBe(start);
+	});
+
+	it("the Team Bridge list replaces whatever top-level screen is showing", () => {
+		expect(
+			names(
+				planTopLevelStack([home, route("session/[id]", { id: "A" })], {
+					name: "team-bridge",
+				}),
+			),
+		).toEqual(["index", "team-bridge"]);
+	});
+
+	it("a thread opens over its channel: [Home, channel, thread]", () => {
+		const target = {
+			...channel("a"),
+			nested: [
+				{
+					name: THREAD,
+					params: { tenantId: "t", conversationId: "a", rootId: "r" },
+				},
+			],
+		};
+		const next = planTopLevelStack(
+			[home, route("session/[id]", { id: "A" })],
+			target,
+		);
+		expect(names(next)).toEqual(["index", CHANNEL, THREAD]);
+		expect(next[2]?.params).toEqual({
+			tenantId: "t",
+			conversationId: "a",
+			rootId: "r",
+		});
+		// The same thread already showing over its channel: nothing to do.
+		expect(planTopLevelStack(next, target)).toBe(next);
+		// The channel alone is not the thread: the thread still opens.
+		const bare = [home, route(CHANNEL, { tenantId: "t", conversationId: "a" })];
+		expect(names(planTopLevelStack(bare, target))).toEqual([
+			"index",
+			CHANNEL,
+			THREAD,
+		]);
+	});
+});
+
+describe("pathForTarget for Team Bridge (#429)", () => {
+	it("keeps non-segment params as the query, as the push path did", () => {
+		expect(
+			pathForTarget({
+				name: "team-bridge/[tenantId]/[conversationId]",
+				params: {
+					tenantId: "t",
+					conversationId: "c",
+					messageId: "m 1",
+					seq: "4",
+				},
+			}),
+		).toBe("/team-bridge/t/c?messageId=m+1&seq=4");
+	});
+
+	it("a nested chain falls back to its deepest page's URL", () => {
+		expect(
+			pathForTarget({
+				name: "team-bridge/[tenantId]/[conversationId]",
+				params: { tenantId: "t", conversationId: "c" },
+				nested: [
+					{
+						name: "team-bridge/[tenantId]/[conversationId]/thread/[rootId]",
+						params: { tenantId: "t", conversationId: "c", rootId: "r" },
+					},
+				],
+			}),
+		).toBe("/team-bridge/t/c/thread/r");
+	});
+});
+
+/* #429 hypothesis (B): expo-router's push/replace target the ROOT stack whenever
+ *  the root's focused route is not `(app)` (`findDivergentState`), so
+ *  `replace("/")` or a Team Bridge push from an `(auth)` screen leaves a second
+ *  `(app)` on the root. A channel inside it then pops with the ROOT stack's edge
+ *  swipe and reveals the first `(app)` — a session. The reset collapses the
+ *  root to exactly one `(app)`, the one the reader is looking at. */
+describe("topLevelResetFor: the root keeps exactly one (app) (#429)", () => {
+	const CHANNEL = "team-bridge/[tenantId]/[conversationId]";
+	const channel = {
+		name: CHANNEL,
+		params: { tenantId: "t", conversationId: "humans" },
+	};
+	const appRoute = (key: string, routes: StackRouteLike[]) => ({
+		key,
+		name: "(app)",
+		state: {
+			key: `${key}-stack`,
+			type: "stack",
+			stale: false as const,
+			routeNames: ["index", "session/[id]", CHANNEL],
+			index: routes.length - 1,
+			routes,
+		},
+	});
+	const rootOf = (
+		routes: Array<{ key: string; name: string; state?: unknown }>,
+		index = routes.length - 1,
+	) => ({
+		key: "root-stack",
+		type: "stack",
+		stale: false as const,
+		routeNames: ["(app)", "(auth)", "+not-found"],
+		index,
+		routes,
+	});
+	type RootPayload = {
+		index: number;
+		routes: Array<{
+			key: string;
+			name: string;
+			state?: { key?: string; index?: number; routes: StackRouteLike[] };
+		}>;
+	};
+	const appEntries = (payload: RootPayload) =>
+		payload.routes.filter((route) => route.name === "(app)");
+
+	it("a clean root is left alone: the reset targets the (app) stack", () => {
+		const root = rootOf([
+			appRoute("app-1", [home, route("session/[id]", { id: "A" })]),
+		]);
+		const action = topLevelResetFor(root as never, channel);
+		expect(action?.target).toBe("app-1-stack");
+	});
+
+	it("two (app) entries collapse to one, keeping the one on screen", () => {
+		const visibleHome = { key: "home-2", name: "index" };
+		const root = rootOf([
+			appRoute("app-1", [home, route("session/[id]", { id: "A" })]),
+			appRoute("app-2", [visibleHome]),
+		]);
+		const action = topLevelResetFor(root as never, channel);
+		expect(action?.target).toBe("root-stack");
+		const payload = action?.payload as unknown as RootPayload;
+		expect(appEntries(payload)).toHaveLength(1);
+		expect(payload.routes).toHaveLength(1);
+		expect(payload.index).toBe(0);
+		const [app] = payload.routes;
+		expect(app?.key).toBe("app-2");
+		expect(app?.state?.key).toBe("app-2-stack");
+		expect(names(app?.state?.routes ?? [])).toEqual(["index", CHANNEL]);
+		expect(app?.state?.routes[0]).toBe(visibleHome);
+		expect(app?.state?.index).toBe(1);
+	});
+
+	it("an (auth) screen over (app) is dropped, so the pick is what shows", () => {
+		const root = rootOf([
+			appRoute("app-1", [home, route("session/[id]", { id: "A" })]),
+			{ key: "auth", name: "(auth)" },
+		]);
+		const action = topLevelResetFor(root as never, { name: "team-bridge" });
+		expect(action?.target).toBe("root-stack");
+		const payload = action?.payload as unknown as RootPayload;
+		expect(payload.routes.map((r) => r.key)).toEqual(["app-1"]);
+		expect(names(payload.routes[0]?.state?.routes ?? [])).toEqual([
+			"index",
+			"team-bridge",
+		]);
+		expect(payload.routes[0]?.state?.routes[0]).toBe(home);
+	});
+
+	it("[(auth), (app)] is not canonical: the reset drops welcome under the (app) (R1-1)", () => {
+		/* Cold start → welcome replaces (app) → Team Bridge's NAVIGATE pushes a
+		 *  new (app) on the root: welcome would sit under every channel, and the
+		 *  root's edge swipe would pop back to it. */
+		const root = rootOf([
+			{ key: "auth", name: "(auth)" },
+			appRoute("app-1", [home, route("team-bridge")]),
+		]);
+		const action = topLevelResetFor(root as never, channel);
+		expect(action?.target).toBe("root-stack");
+		const payload = action?.payload as unknown as RootPayload;
+		expect(payload.routes.map((r) => r.key)).toEqual(["app-1"]);
+		expect(payload.index).toBe(0);
+		expect(names(payload.routes[0]?.state?.routes ?? [])).toEqual([
+			"index",
+			CHANNEL,
+		]);
+		expect(payload.routes[0]?.state?.routes[0]).toBe(home);
+	});
+
+	it("[(auth)] alone resets the root to one fresh (app), never a root push (R1-1)", () => {
+		const root = rootOf([{ key: "auth", name: "(auth)" }]);
+		const action = topLevelResetFor(root as never, channel);
+		expect(action?.target).toBe("root-stack");
+		const payload = action?.payload as unknown as RootPayload & {
+			routeNames: string[];
+			stale: boolean;
+		};
+		expect(payload.routes).toHaveLength(1);
+		expect(payload.index).toBe(0);
+		expect(payload.routeNames).toEqual(["(app)", "(auth)", "+not-found"]);
+		const [app] = payload.routes as Array<{
+			name: string;
+			state?: { key?: string; stale?: boolean; routes: StackRouteLike[] };
+		}>;
+		expect(app?.name).toBe("(app)");
+		expect(names(app?.state?.routes ?? [])).toEqual(["index", CHANNEL]);
+		expect(app?.state?.routes[1]?.params).toEqual(channel.params);
+		/* No key and no `stale: false`: the (app) navigator mounting under the
+		 *  reset rehydrates the partial state (routeNames, keys) itself. */
+		expect(app?.state).not.toHaveProperty("stale");
+		expect(app?.state).not.toHaveProperty("key");
+	});
+
+	it("the hook resets a ready root with no (app) instead of navigating (R1-1)", () => {
+		const root = rootOf([{ key: "auth", name: "(auth)" }]);
+		const open = topLevelOpenFor(root as never, { name: "team-bridge" });
+		expect(open?.kind).toBe("reset");
+		/* Only a container that is not ready (no state to read) takes the URL. */
+		expect(topLevelOpenFor(undefined, { name: "team-bridge" })).toEqual({
+			kind: "navigate",
+			path: "/team-bridge",
+		});
+		/* A canonical root with the target already showing: nothing to do. */
+		const shown = rootOf([appRoute("app-1", [home, route("team-bridge")])]);
+		expect(topLevelOpenFor(shown as never, { name: "team-bridge" })).toBeNull();
+	});
+
+	it("collapses even when the target is already showing in the kept (app)", () => {
+		const shown = route(CHANNEL, { tenantId: "t", conversationId: "humans" });
+		const root = rootOf([
+			appRoute("app-1", [home, route("session/[id]", { id: "A" })]),
+			appRoute("app-2", [home, shown]),
+		]);
+		const action = topLevelResetFor(root as never, channel);
+		const payload = action?.payload as unknown as RootPayload;
+		expect(payload.routes.map((r) => r.key)).toEqual(["app-2"]);
+		// Nothing to change inside: the channel keeps its key and mounted state.
+		expect(payload.routes[0]?.state?.routes[1]).toBe(shown);
 	});
 });

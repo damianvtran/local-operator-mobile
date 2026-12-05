@@ -131,6 +131,12 @@ vi.mock("expo-router", () => ({
 	useRouter: () => ({ push: () => {} }),
 	usePathname: () => "/",
 	useGlobalSearchParams: () => ({}),
+	router: { navigate: () => {} },
+	useNavigationContainerRef: () => ({
+		isReady: () => false,
+		getRootState: () => undefined,
+		dispatch: () => undefined,
+	}),
 }));
 vi.mock("@/ui/appearance", () => ({ useTokenColor: () => "#000" }));
 vi.mock("@/ui/layout", () => ({

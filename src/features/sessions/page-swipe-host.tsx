@@ -44,6 +44,7 @@ import {
 	panEnabled,
 } from "@/features/sessions/drawer-pan";
 import { routeClassOf } from "@/features/sessions/top-level-routes";
+import type { WorkspaceDrawerMode } from "@/features/sessions/workspace-drawer.contract";
 import { useWorkspaceDrawer } from "@/features/sessions/workspace-drawer-context";
 import { decideRelease } from "@/ui/drawer-motion";
 import { DrawerPageGestureContext } from "@/ui/drawer-swipe-claim";
@@ -56,6 +57,19 @@ const neverSelecting = () => false;
 const dismissKeyboard = () => {
 	Keyboard.dismiss();
 };
+
+const TEAM_BRIDGE_ROUTE = /^team-bridge(?:\/|$)/;
+
+/**
+ * The pane a swipe on `routeName` opens the drawer on. A Team Bridge screen's
+ * ☰ opens Team Bridge (`BridgeThreadDrawerButton`), so its swipe must too; the
+ * drawer otherwise reopens on the pane it showed last, and a channel's swipe
+ * landed on Agents (#429). Every other route keeps that behaviour (`undefined`).
+ */
+export const drawerPaneForRoute = (
+	routeName: string,
+): WorkspaceDrawerMode | undefined =>
+	TEAM_BRIDGE_ROUTE.test(routeName) ? "team-bridge" : undefined;
 
 /**
  * A screen's pan host. `routeName` is the declared route (`session/[id]`, not
@@ -71,6 +85,7 @@ export const PageSwipeHost = ({
 }) => {
 	const { progress, visible, prime, reveal, abandon, settle } =
 		useWorkspaceDrawer();
+	const pane = drawerPaneForRoute(routeName);
 	const { width } = useWindowDimensions();
 	/* E5: the selection store is a JS store, so it is read through
 	 *  `useSyncExternalStore` — the same shape `selectable-message.tsx` uses.
@@ -108,7 +123,7 @@ export const PageSwipeHost = ({
 				"worklet";
 				base.value = progress.value;
 				contentRequested.value = 0;
-				runOnJS(prime)();
+				runOnJS(prime)(pane);
 			})
 			.onTouchesDown((event) => {
 				"worklet";
@@ -181,6 +196,7 @@ export const PageSwipeHost = ({
 		touchStartX,
 		touchStartY,
 		contentRequested,
+		pane,
 		prime,
 		reveal,
 		settle,

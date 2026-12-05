@@ -1,8 +1,9 @@
 /**
  * Lightweight account-scoped in-memory draft map for Team Bridge threads.
  *
- * WHY THIS EXISTS. Switching channels from the workspace drawer uses
- * `router.replace`, which unmounts the active `ThreadContent` instance. Without
+ * WHY THIS EXISTS. Switching channels from the workspace drawer replaces the
+ * channel under a new route key (`useOpenTopLevel`, #429), which unmounts the
+ * active `ThreadContent` instance. Without
  * an external draft map, an unsent reply typed in `#general` was lost the
  * moment the reader glanced at `#ops` and came back.
  *

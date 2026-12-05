@@ -195,6 +195,32 @@ describe("the page pan's touch-down prime", () => {
 	});
 });
 
+/* #429: on a channel the ☰ opens the drawer on Team Bridge, and the swipe
+ *  opened it on whichever pane it showed last — usually Agents. The swipe asks
+ *  for the Team Bridge pane on Team Bridge routes, and only there. */
+describe("the pane the page swipe opens on", () => {
+	it.each(["team-bridge", "team-bridge/[tenantId]/[conversationId]"])(
+		"%s primes the Team Bridge pane",
+		async (routeName) => {
+			const { value, rendered } = mount(routeName);
+			await rendered;
+			drive("onBegin", {});
+			expect(value.prime).toHaveBeenCalledExactlyOnceWith("team-bridge");
+		},
+	);
+
+	it.each(["session/[id]", "index", "library", "settings", "community"])(
+		"%s leaves the pane to the drawer",
+		async (routeName) => {
+			const { value, rendered } = mount(routeName);
+			await rendered;
+			drive("onBegin", {});
+			expect(value.prime).toHaveBeenCalledOnce();
+			expect(value.prime.mock.calls[0]?.[0]).toBeUndefined();
+		},
+	);
+});
+
 describe("a claimed surface against the page pan", () => {
 	it("blocks the page pan by the ref the pan was built with", async () => {
 		/* A plain `View` in a claim, not a scroller: this pins the WIRING (the

@@ -55,8 +55,9 @@ export type DrawerProgress = {
 	close: () => void;
 	/** Mount the shell off-screen without settling it: the page swipe's
 	 *  touch-down prime. Idempotent, and it does not move `progress`, so a
-	 *  drag that interrupts a close picks the panel up where it is. */
-	prime: () => void;
+	 *  drag that interrupts a close picks the panel up where it is. Answers
+	 *  whether this call mounted the shell (false: one was already up). */
+	prime: () => boolean;
 	/** Mount the content inside a primed shell. No-op without a shell, or when
 	 *  the content is already up. */
 	reveal: () => void;
@@ -148,10 +149,11 @@ export const useDrawerProgress = ({
 		if (settlingRef.current !== null) heldRef.current = settlingRef.current;
 		settlingRef.current = null;
 		cancelAnimation(clock);
-		if (presentedRef.current) return;
+		if (presentedRef.current) return false;
 		presentedRef.current = true;
 		progress.value = 0;
 		setPresented(true);
+		return true;
 	}, [clock, progress]);
 
 	const reveal = useCallback(() => {

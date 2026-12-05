@@ -18,8 +18,10 @@ export type WorkspaceDrawerController = {
 	close: () => void;
 	selectMode: (mode: WorkspaceDrawerMode) => void;
 	/** Mount the panel off-screen at touch-down, without settling it. Mounts the
-	 *  SHELL only: the pane's content waits for `reveal`. */
-	prime: () => void;
+	 *  SHELL only: the pane's content waits for `reveal`. `mode` names the pane
+	 *  a fresh shell opens on (the page swipe on a Team Bridge route asks for
+	 *  Team Bridge, as that screen's ☰ does); absent keeps the last one. */
+	prime: (mode?: WorkspaceDrawerMode) => void;
 	/** Mount the pane's content inside a primed shell (a touch crossed the
 	 *  reveal threshold). No-op without a shell. */
 	reveal: () => void;

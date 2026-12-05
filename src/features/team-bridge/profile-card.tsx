@@ -11,7 +11,6 @@
  * it as a sheet, which brings its own dismiss (the Close control and the
  * scrim) and its own modal accessibility scope.
  */
-import { usePathname, useRouter } from "expo-router";
 import { Bot, Clock, MessageSquare, UserRound } from "lucide-react-native";
 import {
 	useCallback,
@@ -22,6 +21,10 @@ import {
 } from "react";
 import { Platform, Pressable, Text, type View } from "react-native";
 import { toBase64 } from "@/features/session/runtime";
+import {
+	type TopLevelTarget,
+	useOpenTopLevel,
+} from "@/features/sessions/top-level-navigation";
 import { useAvatarViewport } from "@/features/team-bridge/avatar-viewport-context";
 import { t } from "@/i18n";
 import {
@@ -44,6 +47,7 @@ import {
 	subjectMarkLabel,
 } from "@/team-bridge/profile";
 import { useTeamBridge, useTeamBridgeState } from "@/team-bridge/provider";
+import { TEAM_BRIDGE_CHANNEL_ROUTE } from "@/team-bridge/push-payload";
 import { CONTROL, ROLE, SURFACE } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
 import { Avatar, initialsOf } from "@/ui/components/avatar";
@@ -305,66 +309,40 @@ export function ProfileSubjectAvatar({
  * The ONE spelling of that route, shared by the list rows, the drawer's Bridge
  * pane and the card.
  *
- * PUSH OR REPLACE. From anywhere outside Team Bridge (Home, an agent chat) the
- * thread is PUSHED, so back returns there. From a Team Bridge route — the
- * channel list screen or another thread — it REPLACES: switching channels is
- * not a deeper level (operator, TestFlight 773: the back button "makes it hard
- * to switch channels"), so the thread never sits on a stack of earlier
- * threads or on the list, and its back gesture returns to where Team Bridge
- * was entered. Picking the thread already shown is a no-op (the caller has
- * already closed the drawer), as the agent drawer treats the current chat.
+ * A CHANNEL IS A TOP-LEVEL SCREEN (`docs/design/navigation-gestures.md`), so
+ * every open replaces whatever top-level screen is showing: the stack becomes
+ * `[Home, channel]` from a session, the list, another channel or one of its
+ * threads (`useOpenTopLevel`). It used to PUSH from outside Team Bridge, and a
+ * channel opened from a session sat on that session — the swipe went back to
+ * it (#429). Switching channels is still not a deeper level (TestFlight 773):
+ * nothing is left underneath to go back into. A different channel gets a fresh
+ * route key, so the old one unmounts and saves its draft (`thread-drafts.ts`);
+ * the channel already showing is a no-op (the caller has already closed the
+ * drawer), as the agent drawer treats the current chat.
  *
  * Remembering the last channel is a separate slice; it only needs to decide
  * WHICH target to open and can call this unchanged.
  */
 export function useOpenTarget(): (target: model.Target) => void {
-	const router = useRouter();
-	const pathname = usePathname();
+	const openTopLevel = useOpenTopLevel();
 	return useCallback(
-		(target: model.Target) => {
-			const params =
-				target.kind === "conversation"
-					? { tenantId: target.tenantId, conversationId: target.conversationId }
-					: { ...target, conversationId: "new" };
-			const destination = {
-				pathname: "/team-bridge/[tenantId]/[conversationId]" as const,
-				params,
-			};
-			const disposition = openDisposition(pathname, target);
-			if (disposition === "stay") return;
-			if (disposition === "replace") router.replace(destination);
-			else router.push(destination);
-		},
-		[router, pathname],
+		(target: model.Target) => openTopLevel(teamBridgeTargetOf(target)),
+		[openTopLevel],
 	);
 }
 
-const BRIDGE_ROUTE = /^\/team-bridge(?:\/|$)/;
+/** Team Bridge's list screen as a top-level target. */
+export const TEAM_BRIDGE_LIST_TARGET: TopLevelTarget = { name: "team-bridge" };
 
-/** Pure, so each route's disposition is testable without a router. */
-export function openDisposition(
-	pathname: string,
-	target: model.Target,
-): "push" | "replace" | "stay" {
-	if (
-		target.kind === "conversation" &&
-		pathname === `/team-bridge/${target.tenantId}/${target.conversationId}`
-	)
-		return "stay";
-	return bridgeRouteDisposition(pathname);
-}
-
-/**
- * Push or replace for ANY Team Bridge destination opened from `pathname`,
- * target-independent. Split out of `openDisposition` so the drawer's "Open
- * Team Bridge" (shown while the gate is not open) follows the same rule as a
- * row: from a thread whose admission gate is showing, a push would stack the
- * list over that thread, and the next row pick would then leave
- * `[…, threadA, threadB]` — back into the previous thread, which A7 forbids
- * (round 1 R1-2 / U1-1). One function, so the two entry points cannot drift.
- */
-export function bridgeRouteDisposition(pathname: string): "push" | "replace" {
-	return BRIDGE_ROUTE.test(pathname) ? "replace" : "push";
+/** A row's or a card's target as the channel route's top-level target. */
+export function teamBridgeTargetOf(target: model.Target): TopLevelTarget {
+	return {
+		name: TEAM_BRIDGE_CHANNEL_ROUTE,
+		params:
+			target.kind === "conversation"
+				? { tenantId: target.tenantId, conversationId: target.conversationId }
+				: { ...target, conversationId: "new" },
+	};
 }
 
 /**
