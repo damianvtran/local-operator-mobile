@@ -10,7 +10,7 @@ If you use Local Operator to build or review a change in this repository, pull t
 lop teams pull local-operator-development
 ```
 
-Then start a session with `/team local-operator-development <your task>` (or `lop --team local-operator-development`). The team includes the full contributor workflow — repo conventions, isolated worktrees, targeted checks, localization with independent i18n review, real-path QA evidence, light/dark visual checks, and focused 2-wave independent review.
+Then start a session with `/team local-operator-development <your task>` (or `lop exec --team local-operator-development "<your task>"`). The team includes the full contributor workflow — repo conventions, isolated worktrees, targeted checks, localization with independent i18n review, real-path QA evidence, light/dark visual checks, and focused 2-wave independent review.
 
 ## Project status
 
