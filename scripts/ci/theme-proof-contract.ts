@@ -36,7 +36,49 @@ export const THEME_FRAMES: readonly string[] = [
 	"picker-persisted-everforestLight",
 ];
 
+/**
+ * Maestro's iOS driver-startup wait, in milliseconds, handed to the runner's
+ * child environment as `MAESTRO_DRIVER_STARTUP_TIMEOUT`. Maestro 2.11.0
+ * (`LocalXCTestInstaller.kt`, `SERVER_LAUNCH_TIMEOUT_MS`) waits 120000 ms for
+ * the XCUITest runner's /status after launching it, then throws
+ * `IOSDriverTimeoutException` before any flow step. On hosted macOS that
+ * default was exceeded three times, each a censored observation (>= 120 s,
+ * true duration unknown): theme runs 47395101484 attempt 2 and 47402402695
+ * (2026-12-04), and chrome-ios run 45940904256's dark lane (2026-11-27). No
+ * successful start has a recorded duration, so the bound is the proofs' own
+ * 3x-over-observation rule applied to the censored 120 s: 360 s. It stays
+ * inside the account-routing proof's 420 s floor for a whole cold maestro call
+ * (JVM + runner install + this wait) and the matrix walk's 2100 s cap.
+ */
+export const MAESTRO_DRIVER_STARTUP_TIMEOUT_MS = 360_000;
+
 const PATH_SEPARATOR = /[\\/]/;
+const AFTER_NEWLINE = /(?<=\n)/;
+
+/**
+ * Prefix each line that STARTS in `chunk` with the milliseconds since its
+ * command started. Maestro's plain output carries no times, so without this
+ * the log cannot say how long an optional wait ran before the next step (run
+ * 47561398088's Save Password? wait WARNED and the next tap still found the
+ * sheet). Only line starts are stamped, so a value split across two chunks
+ * stays contiguous for the runner's redaction; `atLineStart` carries the
+ * state across chunk boundaries. The arrival time is when the pipe delivered
+ * the line, an upper bound on when Maestro printed it.
+ */
+export function stampLines(
+	chunk: string,
+	elapsedMs: number,
+	atLineStart: boolean,
+): { text: string; atLineStart: boolean } {
+	let text = "";
+	let start = atLineStart;
+	for (const piece of chunk.split(AFTER_NEWLINE)) {
+		if (piece === "") continue;
+		text += `${start ? `[+${elapsedMs}ms] ` : ""}${piece}`;
+		start = piece.endsWith("\n");
+	}
+	return { text, atLineStart: start };
+}
 
 export function collectThemeFrames(output: string, destination: string) {
 	const found: string[] = [];
