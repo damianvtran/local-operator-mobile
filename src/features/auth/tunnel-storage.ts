@@ -464,6 +464,7 @@ export async function rememberLiveComputer(
 							id: input.computerId,
 							baseUrl: route.baseUrl,
 							allowInsecure: route.allowInsecure,
+							...(input.name !== undefined ? { name: input.name } : {}),
 						},
 						options,
 					);

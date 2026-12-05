@@ -150,8 +150,12 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 	 *  `CELL_HOOKS` entry, `S5/subagent-split` → `lo-subagent=job-run`, so the
 	 *  tablet's two-pane cell selects the roster's first child before the frame.
 	 *  No probe, threshold or existing hook moved. Source identity only. */
+	/* Re-pinned 2026-12-05 for iOS App Store v0.1.5 assets with `--print`:
+	 *  `seedQuery` gained an optional 3rd parameter `name` (`lo-relay-name`),
+	 *  omitted when unset so default seeded runs emit the identical 3-key query.
+	 *  No U-08 scene, probe or threshold changed; source identity only. */
 	"tools/lib/readiness.ts":
-		"2c9197245331ebd9055163c82faa63aa84cae4a320078d6677313682222b81ed",
+		"a6516296921abedaad6de64beb2d6b75394532ede7b88603cb09456e99991b6b",
 	/* Re-pinned 2026-10-29 by the stacked QA-harness PR for #127 after rebasing
 	 * onto its new head: the base owns the render and package identities, while
 	 * this PR adds only the relay driver's scoped fault and request-ledger
@@ -252,8 +256,13 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 	 *  opts the two `subagent-*` worlds in and adds `S5/subagent-split` to
 	 *  `subagent-running`'s declared cells. The U-08 scene, checks and
 	 *  thresholds are unchanged; source identity only. */
+	/* Re-pinned 2026-12-05 for iOS App Store v0.1.5 assets with `--print`:
+	 *  `relay.ts` serves read-only `GET /api/settings/account-routing` ONLY when
+	 *  a scenario opts into `world.accountRouting` (`store-settings`); every
+	 *  other scenario keeps 404ing unchanged. No U-08 scene, check or threshold
+	 *  changed; source identity only. */
 	"tools/mock-relay/relay.ts":
-		"d2b76177c4331f94b8a26b02e285925da4fd5d940719abee3de7b59942778fcd",
+		"c9f148b3d9707dcfac0cafa42f51b62b2e99d9aebbd16352355711e94428e753",
 	/* Inline-chart redesign: the chart dataset gains the operator's Datadog
 	 * series, a 32-day line, a long-label bar and a 12-slice pie; round-1
 	 * remediation ends the 32-day line on a real date (Nov 1, not Oct 32). Data
@@ -292,8 +301,13 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 	/* Re-pinned 2026-11-24 with --print when #335 converged with main a7293e87:
 	 *  the union of #325's `run-settings*` worlds and main's `start-targets*`
 	 *  worlds. Source identity only — no U-08 scene moved. */
+	/* Re-pinned 2026-12-05 for iOS App Store v0.1.5 assets with `--print`:
+	 *  added/updated store-only `store-*` scenarios (including `store-charts`)
+	 *  after all audit scenarios so first-match audit worlds (including U-08's
+	 *  `long-transcript`) remain byte-identical. Source identity only; no U-08
+	 *  scene or threshold changed. */
 	"tools/mock-relay/scenarios.ts":
-		"d3d6b15179479975d975c7cd2a05a6f1a36094900b88f7af7b0f702b113dcec3",
+		"2de50ecd8c2df7f1cdfb7c4c4d3c90fcbef52b8797f836961792b46eec931b3e",
 	"tools/mock-relay/shape.ts":
 		"0ef0c342578ffaf4a7067d4427f10a999740152d6a56ec2da63d75697f08fb5b",
 	/* The startup evidence helper the fixture's relay imports. It has been loaded by

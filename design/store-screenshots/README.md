@@ -16,16 +16,11 @@ templates themselves stay in the tree as the empty slots they are.
 | `ipad-13.html` | 2064 × 2752 | 1400 × 1867 | App Store Connect, 13-inch iPad class — **required, the app runs on iPad** | `appstore-ipad-13/` — 9 |
 | `play-phone.html` | 1080 × 1920 | 1080 × 1700 | Google Play, phone | `play-phone/` — 8 |
 
-**A refresh is staged beside them (2026-10-26).** `staged/native-polish-1026/`
-holds 26 raw captures and 26 frames from the native-polish design pass, produced in
-the installed browser through a fixed-viewport harness page rather than by
-`capture-frames.mjs`. Those bytes differ from the standard renderer's, so they are
-kept OUT of the committed directories above: replacing them would fail the
-design-kit `capture.mjs --check` byte gate, and that gate is right to fail. The
-committed set below remains the verified one. The staged set waits on design
-sign-off, caption wording for 02–09, the submission capture-method decision and the
-pre-upload content pass; it replaces nothing until then, and `staged/` itself is not
-checked by the byte gate. See its own `README.md` and `manifest.json`.
+The committed sets below are the canonical, submission-ready v0.1.5 renders
+produced by the standard `capture-frames.mjs` + `design/preview/capture.mjs
+--target frames` pipeline (replacing the earlier `staged/native-polish-1026/`
+experiment, which has been removed). Every seeded capture uses `--seed-name "Mac
+Studio"` and dedicated `store-*` scenarios in `tools/mock-relay/scenarios.ts`.
 
 Render them with `node design/preview/capture.mjs --target frames`, which **asserts
 every output's size against the store's spec** — an off-by-one canvas is rejected
@@ -48,14 +43,14 @@ to this document and to the renderer's own output, not to the image.
 
 | # | File | Shows | Captured from | World |
 |---|---|---|---|---|
-| 01 | `01-session-transcript.png` | A running session: turns, tool rows, the tasks and subagents strips, the composer. | `S5/populated` | `every-entry-kind` |
-| 02 | `02-session-diff.png` | A real fenced diff, a fenced code block and two tables. | `S5/rich-rows` | `store-diff` |
-| 03 | `03-approval-card.png` | The approval card: Approve, Deny, always-allow. | `S8/approval` | `approval-destructive` |
-| 04 | `04-checkpoint-rail.png` | The per-turn checkpoint rail down the transcript's edge. | `S5/rail` | `store-rail` |
-| 05 | `05-session-search.png` | The in-conversation find sheet on a query. | `S5/find-results` | `long-transcript` |
+| 01 | `01-session-transcript.png` | A running session: turns, tool rows, the tasks and subagents strips, the composer. | `S5/populated` | `store-transcript` |
+| 02 | `02-session-diff.png` | A real fenced diff, a summary table, and a fenced TypeScript code block. | `S5/rich-rows` | `store-diff` |
+| 03 | `03-approval-card.png` | The approval card: Approve, Deny, always-allow. | `S8/approval` | `store-approval` |
+| 04 | `04-inline-charts.png` | Interactive inline charts rendered directly inside the conversation transcript, beside the composer. | `S5/populated` | `store-charts` |
+| 05 | `05-session-search.png` | The in-conversation find sheet on a query. | `S5/find-results` | `store-search` |
 | 06 | `06-sessions-remote.png` | The sessions list with another computer's sessions in it. | `S15/mesh-remote` | `store-mesh` |
 | 07 | `07-move-receipt.png` | A move's receipt: prepared, handing off, committed, done. | `S15/move-receipt` | `store-move-receipt` |
-| 08 | `08-new-chat.png` | The home composer, idle, with the relay's ranked catalogue behind its model chip. | `S4/idle` | `store-home` |
+| 08 | `08-new-chat.png` | The home composer, idle, with the relay's ranked catalogue and default behind its model and effort chips. | `S4/idle` | `store-home` |
 | 09 | `09-sign-in.png` | Sign-in, the real sparse state. | `path:/sign-in/empty` (unseeded) | — |
 
 The copy on each frame — eyebrow and headline — is in `frames.json`, which is the
@@ -77,7 +72,7 @@ the iPad template's own headline ("Every session, on a bigger screen.").
   App Store only. The iPad set has all nine.
 - **The iPad captures are the app's tablet layouts**, not scaled phone shots.
 - **The Play slot is 0.635 while a phone screen is 0.46**, so each capture is
-  anchored to the slot's top or bottom edge (01 top, 02 top, 03 bottom, 04 top,
+  anchored to the slot's top or bottom edge (01 top, 02 top, 03 bottom, 04 bottom,
   05 bottom, 06 top, 07 bottom, 08 bottom — the plan's mapping) and the template
   crops the rest. Nothing is letterboxed, and the app screen is not retouched.
 - Every frame is 24-bit PNG with no alpha, and carries no build metadata — the
@@ -145,43 +140,23 @@ from (`--scenario`), rather than letting the harness take the registry's first
 match for a cell: the listings are read by a person, and the corpus's default
 worlds for these cells say "Hello from the mock provider".
 
-### What these frames deliberately do not fix
+### What the v0.1.5 refresh resolved
 
-- **The route label — open, and a decision for the release owner.** The iPhone and
-  iPad frames 06–08, and Play frame 06, show the connected route as
-  `127.0.0.1:<port>`. It is the app printing the route
-  it was given, and a served web build's route IS the harness's origin; on a device
-  it is the user's tunnel hostname. Review round 1 asked for one bounded attempt at
-  a non-loopback origin, and it was made and refused BY THE APP:
-
-  ```
-  $ node tools/visual/capture.ts … --host studio-mini.lop.localhost --cells S15/mesh-remote
-  …site declared 'mesh-remote' … the app made no request to the mock relay for this
-  cell
-  ```
-
-  `src/connection/profile.ts` (`isPrivateHost`, `validateCustomBaseUrl`) allows
-  `http://` only for a literal private ADDRESS — `127.x`, `10.x`, `192.168.x`,
-  `172.16–31`, `169.254`, `::1`, CGNAT — so a name, `*.localhost` included, is
-  refused before a request is made. Serving the build over `https://` would need a
-  certificate the harness does not have, and a LAN address would make the committed
-  PNG irreproducible across machines. The frame is not masked. The choice (accept
-  the route as the app prints it, or capture those frames from a device on a real
-  tunnel) is on `docs/publishing/checklist.md` C2, where the upload gate reads it.
-- **The truncated conversation title.** A phone header gives about 260 pt to the
-  title, so "Refactor the relay client" renders on frames 01–05 as the app's own
-  middle-ellipsis form ("Refactor t…ay client"). That is the app's behaviour, not
-  a capture artefact.
+- **Clean computer label (`Mac Studio`).** Seeded store captures pass
+  `--seed-name "Mac Studio"`, which sets the web-only `lo-relay-name` query
+  override so the app's own `rememberLiveComputer` and computer entry chrome
+  render `Mac Studio` instead of `127.0.0.1:<port>`.
+- **Clean session titles and transcripts.** Dedicated `store-*` scenarios in
+  `tools/mock-relay/scenarios.ts` supply concise conversation titles (no middle
+  truncation), clean webhook/code-review transcripts (no refusal/timeout notices,
+  no red 1×1 image placeholders, no `Hello from the mock provider` text), and a
+  ranked model default for the idle Home composer.
+- **Sentence-case kickers and clean captions.** Templates render sentence-case
+  Figtree kickers without decorative numbers or all-caps tracking, and frame 08
+  uses plain punctuation without an em dash.
 - **The sessions pane is a drawer on a phone.** Frames 06–07 show it over the
   home, which is how the phone presents it; the iPad set carries the two-pane
   version, with the sessions list beside the home composer.
-- **The mock relay's 1×1 image fixture.** The `every-entry-kind` world carries a
-  user message with an image attachment, and the relay answers that route with a
-  1×1 PNG (`tools/mock-relay/relay.ts`), which the app stretches into the card.
-  The taller iPad screen shows the message, so iPad frames 01, 02 and 04 carry it
-  as a solid block. It is the app rendering a real relay answer, not a composited
-  placeholder; the pre-upload content pass owns whether that fixture is replaced
-  before submission — the same pass that owns the route label.
 
 ## App Store Connect
 

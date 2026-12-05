@@ -4,16 +4,15 @@ Listing copy for the App Store and Google Play, in the directory layouts the
 `fastlane` tools expect, so the copy is reviewed in a pull request instead of
 being typed into a console.
 
-**Everything in this directory is DRAFT.** None of it has been submitted, and
-none of it describes shipped functionality: the app is built in this repository,
-but no build has been published, so the copy makes no claim about what a reader
-can install today. The features named below are what the app does or is being
-built to do, in the voice the product uses.
+**iOS metadata (`store/ios/`) is submission-ready for v0.1.5** — no `DRAFT`
+marker remains on the iOS files, and `review_information/notes.txt` carries the
+App Review sign-in instructions. **Android metadata (`store/android/`) remains
+DRAFT** until the Google Play testing track is set up.
 
 ## The `DRAFT:` marker
 
-**All thirteen `.txt` files in this directory carry this first line**, including
-the ones whose whole content is a single field value:
+The Android `.txt` files under `store/android/` still carry this first line
+(iOS files under `store/ios/` are submission-ready and carry no marker):
 
 ```
 DRAFT — not submitted. Remove this line before uploading to a store.
@@ -66,7 +65,9 @@ store/
 ├── README.md                                  this file
 ├── ios/
 │   └── metadata/
-│       └── en-US/                             fastlane `deliver`
+│       ├── review_information/
+│       │   └── notes.txt                       App Review instructions (no secrets)
+│       └── en-US/                              fastlane `deliver`
 │           ├── name.txt                        App Store name
 │           ├── subtitle.txt
 │           ├── keywords.txt                    comma-separated
@@ -109,6 +110,7 @@ LIMITS = {
     "ios/metadata/en-US/promotional_text.txt": 170,
     "ios/metadata/en-US/description.txt": 4000,
     "ios/metadata/en-US/release_notes.txt": 4000,
+    "ios/metadata/review_information/notes.txt": 4000, # bytes
     "android/metadata/en-US/title.txt": 30,
     "android/metadata/en-US/short_description.txt": 80,
     "android/metadata/en-US/full_description.txt": 4000,
@@ -128,8 +130,9 @@ for rel, limit in LIMITS.items():
     raw = (store / rel).read_text(encoding="utf-8")
     marked = raw.splitlines()[0].startswith("DRAFT") if raw else False
     body = strip_draft(raw).rstrip("\n")            # effective copy, no trailing newline
-    n = len(body.encode()) if "keywords" in rel else len(body)
-    unit = "bytes" if "keywords" in rel else "chars"
+    is_bytes = "keywords" in rel or rel.endswith("/notes.txt")
+    n = len(body.encode()) if is_bytes else len(body)
+    unit = "bytes" if is_bytes else "chars"
     print(f"{'OK  ' if n <= limit else 'OVER'} {rel:48s} "
           f"marker={'yes' if marked else 'NO '} {n:5d}/{limit} {unit}")
 PY
@@ -151,14 +154,15 @@ its blank separator, with the trailing newline removed — so a count matches
 `wc -m` on the stripped file, and nothing is off by the final newline. Keywords
 are counted in **bytes**, because that is what Apple limits.
 
-| File | Limit | Draft | Headroom |
+| File | Limit | Current | Headroom |
 | --- | --- | --- | --- |
 | `ios/name.txt` | 30 | 14 | 16 |
 | `ios/subtitle.txt` | 30 | 28 | 2 |
-| `ios/keywords.txt` | 100 bytes | 84 | 16 |
+| `ios/keywords.txt` | 100 bytes | 88 | 12 |
 | `ios/promotional_text.txt` | 170 | 162 | 8 |
-| `ios/description.txt` | 4,000 | 2,627 | 1,373 |
-| `ios/release_notes.txt` | 4,000 | 367 | 3,633 |
+| `ios/description.txt` | 4,000 | 3,535 | 465 |
+| `ios/release_notes.txt` | 4,000 | 812 | 3,188 |
+| `ios/review_information/notes.txt` | 4,000 bytes | 1,811 | 2,189 |
 | `android/title.txt` | 30 | 14 | 16 |
 | `android/short_description.txt` | 80 | 65 | 15 |
 | `android/full_description.txt` | 4,000 | 2,375 | 1,625 |
@@ -176,7 +180,7 @@ Two of those numbers move as the copy is finished:
 | Field | Value | Status |
 | --- | --- | --- |
 | `ios/privacy_url.txt` | `https://radienthq.com/privacy-policy` | **Real, verified live 2026-09-29.** It covers "the Radient software, applications and services". Legal must confirm it covers this mobile client by name before submission — see item A7 in `docs/publishing/checklist.md` |
-| `ios/support_url.txt` | `https://github.com/damianvtran/local-operator-mobile/issues` | Placeholder-shaped but real once the repository is public. **Apple requires the support URL to lead to actual contact information** (a legal address, an email address or a telephone number), so a GitHub issue tracker alone is a review risk; a support page with a contact address is the safe answer |
+| `ios/support_url.txt` | `https://radienthq.com/contact` | Real support contact page with direct contact details for Apple App Review |
 | `ios/marketing_url.txt` | `https://local-operator.com` | Real, verified live 2026-09-29 |
 | Android equivalents | — | Play takes the privacy policy URL and the support contact in Play Console rather than as files, so there is nothing to place here |
 

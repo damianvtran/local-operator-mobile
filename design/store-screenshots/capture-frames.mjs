@@ -162,7 +162,7 @@ try {
 			if (frame.seed === false) {
 				args.push("--no-seed");
 			} else {
-				args.push("--relay", relayUrl);
+				args.push("--relay", relayUrl, "--seed-name", "Mac Studio");
 				/* The world is named, never inferred from registry order: the frames are
 				 * read by a person, and the corpus's default world for these cells says
 				 * "Hello from the mock provider". */

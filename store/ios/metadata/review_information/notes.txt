@@ -1,0 +1,24 @@
+APP REVIEW SIGN-IN INSTRUCTIONS
+
+Local Operator Mobile is a remote client for Local Operator agent sessions running on a user's own macOS, Windows, or Linux computer.
+
+To sign in using the demo account credentials entered in App Store Connect:
+1. Open the app and tap "Sign in with Radient".
+2. In the browser sign-in sheet, scroll to the bottom and tap "Sign in with a review account".
+3. Enter the demo email address and password provided in the App Store Connect Sign-In Information fields.
+4. Accept the terms on first sign-in if requested, then return to the app.
+
+SECURITY OBLIGATION REGARDING LIVE COMPUTERS (GUIDELINE 2.1(a))
+
+Local Operator agents execute code, edit local files, and run shell commands directly on the connected computer. Under our security obligation, we cannot attach a live, always-on code-executing computer we control to a shared review account, because doing so would expose a shell-executing host to external access.
+
+WHAT YOU CAN TEST DIRECTLY IN THE APP
+
+Once signed in with the review account, you can verify the complete mobile interface and controls without pairing a live machine:
+- Sign-in flow and session persistence with the Radient review account.
+- Empty / no-device home state and computer connection setup guidance.
+- Settings: account status, computer management controls, Appearance and Themes (light, dark, and palette options), Text Size scaling, Language selector (eight languages), Notifications settings, and Diagnostics.
+- Account Deletion path accessible from Settings.
+- Own Tunnel connection flow: tap "Set up your own tunnel" to inspect URL validation, cleartext-warning guards, and relay password sign-in for self-hosted relays.
+
+For full documentation of the computer-side Local Operator runtime and mobile relay, see https://docs.local-operator.com.

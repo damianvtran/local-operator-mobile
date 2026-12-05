@@ -2,7 +2,7 @@ import { ChevronDown, ChevronsUpDown } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { Path, Svg } from "react-native-svg";
-import type { RouteProfile } from "@/connection";
+import { type RouteProfile, routeLabel } from "@/connection";
 import type { SavedComputer } from "@/connection/saved-computers";
 import {
 	type ComputerEntry,
@@ -10,6 +10,7 @@ import {
 	ENTRY_DOT_TOKEN,
 	entryHealthWord,
 	headerChipShowsChevron,
+	SWITCH_COMPUTER_ACTION,
 } from "@/features/auth/computer-entry";
 import { useComputerSwitcher } from "@/features/auth/computer-switcher-sheet";
 import {
@@ -29,6 +30,7 @@ import {
 	readSavedComputers,
 	readStoredRadientAccount,
 } from "@/features/auth/tunnel-storage";
+import { webRelayNameOverride } from "@/features/auth/web-relay-name";
 import { CONTROL, ROLE, SURFACE } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
 import {
@@ -90,7 +92,7 @@ export function useComputerEntry(): ComputerEntry {
 			live = false;
 		};
 	}, [route, phase, computerId, hidden]);
-	return computerEntry({
+	const entry = computerEntry({
 		computers,
 		tunnelId,
 		route,
@@ -101,6 +103,17 @@ export function useComputerEntry(): ComputerEntry {
 		computerId,
 		radientAccount: registry.route === route ? registry.account : null,
 	});
+	if (entry.kind === "computer" && route?.mode === "custom") {
+		const webName = webRelayNameOverride();
+		if (webName && entry.name === routeLabel(route)) {
+			return {
+				...entry,
+				name: webName,
+				accessibilityLabel: `Computer: ${webName}, ${entryHealthWord(entry.health)}. ${SWITCH_COMPUTER_ACTION}`,
+			};
+		}
+	}
+	return entry;
 }
 
 /**

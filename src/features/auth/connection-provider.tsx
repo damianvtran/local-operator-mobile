@@ -179,6 +179,7 @@ import {
 	reasonForStatus,
 	type StreamHealthReason,
 } from "./stream-health-reason";
+import { webRelayNameOverride } from "./web-relay-name";
 
 /**
  * The three stores, as process-wide singletons.
@@ -528,7 +529,7 @@ const rememberLiveRoute = (
 			? state.discoveredComputers.find(
 					(computer) => computer.tunnelId === route.tunnelId,
 				)?.name
-			: undefined;
+			: webRelayNameOverride();
 	void rememberLiveComputer(route, {
 		name,
 		computerId,
@@ -3194,12 +3195,14 @@ export const ConnectionProvider = ({
 		 *  computer Radient listed first: a refusal for the second computer named the
 		 *  first (PR #121 review round 1, R1-m2). */
 		const chosen = computers.find((computer) => computer.tunnelId === tunnelId);
+		const webName =
+			route?.mode === "custom" ? webRelayNameOverride() : undefined;
 		/* No route at all means the refusal came from the ACCOUNT side — a cold-start
 		 *  restore that could not reach Radient, or a grant Radient refused — since a
 		 *  custom route always exists before it can fail. "That address" named an
 		 *  address the reader never typed (design round 1, D3). */
 		const subject = failureSubject({
-			computer: chosen,
+			computer: chosen ?? (webName ? { name: webName } : undefined),
 			route,
 			noRoute: "Radient",
 		});
@@ -3235,6 +3238,8 @@ export const ConnectionProvider = ({
 		if (surface && surface !== "none") return null;
 		if (!diagnosticError?.error) return null;
 		const chosen = computers.find((computer) => computer.tunnelId === tunnelId);
+		const webName =
+			route?.mode === "custom" ? webRelayNameOverride() : undefined;
 		/* The catalogue's fallback name, not an English literal: the notice's
 		 *  sentence is translated, and the old literal read "Your computer पर …" in
 		 *  every locale (M3 S3; PR #265 auditors ur-GAP-C2, ru X1, hi X1, es).
@@ -3244,7 +3249,7 @@ export const ConnectionProvider = ({
 		 *  itself named a cause (reconnecting, busy), so with no route it still
 		 *  names the reader's computer — translated — never the account. */
 		const subject = failureSubject({
-			computer: chosen,
+			computer: chosen ?? (webName ? { name: webName } : undefined),
 			route,
 			noRoute: t("mobile.computers.your_computer"),
 		});
