@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Assert that the simulator .app carries the entitlements the Keychain needs.
+ * Assert that the simulator .app carries an entitlement that gives it a
+ * Keychain access group.
  *
  *     node scripts/ci/ios-simulator-entitlements.ts --app <path/to/App.app>
  *
@@ -12,15 +13,28 @@
  * an ad-hoc binary that claims `keychain-access-groups` or
  * `application-identifier` in its signature (rc 137, "restricted
  * entitlements"). For the simulator, Xcode instead links the entitlements into
- * the executable's `__TEXT,__entitlements` section at build time, so that
- * section is read beside the code signature's own blob, and the gate passes
- * when either carries `keychain-access-groups`.
+ * the executable's `__TEXT,__entitlements` section at build time
+ * (`-sectcreate __TEXT __entitlements …-Simulated.xcent`), so that section is
+ * read beside the code signature's own blob.
+ *
+ * WHICH KEY. The app passes no `accessGroup` to expo-secure-store, so the
+ * Keychain uses the app's default access group. Apple: "If you don't specify
+ * any keychain access groups, then the app ID is the default" — the
+ * `application-identifier` entitlement ("Sharing access to keychain items among
+ * a collection of apps", read 2026-12-05). The app declares no
+ * `keychain-access-groups`, and Xcode's simulated entitlements carry
+ * `application-identifier` only (run 47499820981), so either key passes.
+ *
+ * EVERY SLICE. The Release simulator executable is universal (arm64 + x86_64,
+ * run 47499820981) and `segedit` refuses a fat file, so each slice is thinned
+ * and read; the section passes only when every slice carries the key, because
+ * the simulator runs whichever slice matches the host.
  *
  * KEYS ONLY. The values name the team prefix and bundle identifier; neither is
  * a secret, but nothing downstream needs them, so they are never printed.
  *
  * Run directly by Node (type-stripping, no build step, no dependency). Needs
- * `plutil`, `codesign` and `segedit`, which macOS ships.
+ * `plutil`, `codesign`, `lipo` and `segedit`, which macOS ships.
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
@@ -28,18 +42,19 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-/** The entitlement the simulator's Keychain checks before it lets the app write. */
-export const REQUIRED_ENTITLEMENT = "keychain-access-groups";
+/** Entitlements that give the app a Keychain access group, so a write without
+ * an explicit `accessGroup` succeeds instead of failing with -34018. */
+export const KEYCHAIN_GROUP_ENTITLEMENTS = [
+	"keychain-access-groups",
+	"application-identifier",
+] as const;
 
 /** The `codesign -dv` lines that say how (and by whom) the app was signed. */
 const IDENTITY_LINE = /^(Signature|TeamIdentifier)=/;
+const WHITESPACE = /\s+/;
 
-export type EntitlementSource = {
-	/** Where the keys came from, as the log and summary name it. */
-	name: string;
-	/** The entitlement keys, sorted; `null` when the source carries none at all. */
-	keys: string[] | null;
-};
+/** One slice's `__TEXT,__entitlements` keys; `null` when it has no section. */
+export type SliceEntitlements = { arch: string; keys: string[] | null };
 
 /** The keys of a plist that `plutil -convert json` produced, or `null` when it
  * is not a dictionary (an absent or empty source is not an entitlement set). */
@@ -48,18 +63,31 @@ export const entitlementKeys = (value: unknown): string[] | null =>
 		? Object.keys(value).sort()
 		: null;
 
-/** Pass when any source carries the required entitlement; the lines say what
- * each source held so a failure names where the entitlement was looked for. */
+const grantsGroup = (keys: string[] | null): boolean =>
+	keys?.some((key) =>
+		(KEYCHAIN_GROUP_ENTITLEMENTS as readonly string[]).includes(key),
+	) ?? false;
+
+const describeKeys = (keys: string[] | null): string =>
+	keys === null ? "(none)" : keys.length === 0 ? "(empty)" : keys.join(", ");
+
+/** Pass when the code signature grants an access group, or when every slice's
+ * linked section does; the lines say what each source held so a failure names
+ * where the entitlement was looked for. */
 export const judgeEntitlements = (
-	sources: readonly EntitlementSource[],
+	signature: string[] | null,
+	slices: readonly SliceEntitlements[],
 ): { ok: boolean; lines: string[] } => {
-	const lines = sources.map(
-		(source) =>
-			`${source.name}: ${source.keys === null ? "(none)" : source.keys.length === 0 ? "(empty)" : source.keys.join(", ")}`,
-	);
-	const ok = sources.some(
-		(source) => source.keys?.includes(REQUIRED_ENTITLEMENT) ?? false,
-	);
+	const lines = [
+		`code signature: ${describeKeys(signature)}`,
+		...slices.map(
+			(slice) =>
+				`__TEXT,__entitlements (${slice.arch}): ${describeKeys(slice.keys)}`,
+		),
+	];
+	const ok =
+		grantsGroup(signature) ||
+		(slices.length > 0 && slices.every((slice) => grantsGroup(slice.keys)));
 	return { ok, lines };
 };
 
@@ -119,25 +147,38 @@ const main = (): void => {
 			writeFileSync(file, signed.stdout);
 			signatureKeys = plistKeys(file);
 		}
-		// The section Xcode links for the simulator. `segedit` exits non-zero
-		// when the section does not exist, which is the defect this gate exists
-		// for, so that is a `null` source rather than a crash.
-		const section = join(scratch, "section.plist");
-		const extracted = spawnSync(
-			"segedit",
-			[binary, "-extract", "__TEXT", "__entitlements", section],
-			{ encoding: "utf8" },
-		);
-		const sectionKeys = extracted.status === 0 ? plistKeys(section) : null;
+		// The section Xcode links for the simulator, per slice. `segedit` exits
+		// non-zero when the section does not exist, which is the defect this
+		// gate exists for, so that is a `null` slice rather than a crash.
+		const archs = execFileSync("lipo", ["-archs", binary], {
+			encoding: "utf8",
+		})
+			.trim()
+			.split(WHITESPACE)
+			.filter(Boolean);
+		const slices: SliceEntitlements[] = archs.map((arch) => {
+			let thin = binary;
+			if (archs.length > 1) {
+				thin = join(scratch, `${arch}.bin`);
+				execFileSync("lipo", [binary, "-thin", arch, "-output", thin]);
+			}
+			const section = join(scratch, `${arch}.plist`);
+			const extracted = spawnSync(
+				"segedit",
+				[thin, "-extract", "__TEXT", "__entitlements", section],
+				{ encoding: "utf8" },
+			);
+			return {
+				arch,
+				keys: extracted.status === 0 ? plistKeys(section) : null,
+			};
+		});
 		const signature = spawnSync("codesign", ["-dv", app], { encoding: "utf8" });
 		const identity = signature.stderr
 			.split("\n")
 			.filter((line) => IDENTITY_LINE.test(line));
 
-		const { ok, lines } = judgeEntitlements([
-			{ name: "code signature", keys: signatureKeys },
-			{ name: "__TEXT,__entitlements", keys: sectionKeys },
-		]);
+		const { ok, lines } = judgeEntitlements(signatureKeys, slices);
 		for (const line of [...identity, ...lines]) console.log(line);
 		const summary = process.env.GITHUB_STEP_SUMMARY;
 		if (summary) {
@@ -149,14 +190,14 @@ const main = (): void => {
 					"|---|---|",
 					...identity.map((line) => `| ${line.replace("=", " | ")} |`),
 					...lines.map((line) => `| ${line.replace(": ", " | ")} |`),
-					`| ${REQUIRED_ENTITLEMENT} present | ${ok ? "yes (asserted)" : "NO"} |`,
+					`| Keychain access group (${KEYCHAIN_GROUP_ENTITLEMENTS.join(" or ")}) | ${ok ? "granted (asserted)" : "NOT granted"} |`,
 					"",
 				].join("\n"),
 			);
 		}
 		if (!ok) {
 			console.error(
-				`::error::${app} carries no ${REQUIRED_ENTITLEMENT} entitlement in its signature or its __TEXT,__entitlements section, so a Keychain write on the simulator fails with -34018`,
+				`::error::${app} grants no Keychain access group (${KEYCHAIN_GROUP_ENTITLEMENTS.join(" or ")}) in its code signature or in every slice's __TEXT,__entitlements section, so a Keychain write on the simulator fails with -34018`,
 			);
 			process.exit(1);
 		}

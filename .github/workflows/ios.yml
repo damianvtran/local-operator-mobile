@@ -286,11 +286,12 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             build
 
-      - name: Assert the simulator app carries the Keychain entitlement
+      - name: Assert the simulator app carries a Keychain access group
         # Every proof that downloads `ios-simulator` saves a connection to the
-        # Keychain first; without `keychain-access-groups` linked in, that write
-        # fails on the simulator and the proof stops at "Save and connect".
-        # Logs entitlement KEYS only, never their values.
+        # Keychain first; without an access-group entitlement linked in
+        # (`application-identifier`, the app's default group, or
+        # `keychain-access-groups`), that write fails on the simulator and the
+        # proof stops at "Save and connect". Logs entitlement KEYS only.
         run: |
           set -euo pipefail
           app=$(find "$RUNNER_TEMP/DerivedData/Build/Products" -maxdepth 2 -name "*.app" -type d | head -1)
