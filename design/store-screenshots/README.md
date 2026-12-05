@@ -18,8 +18,7 @@ templates themselves stay in the tree as the empty slots they are.
 
 The committed sets below are the canonical, submission-ready v0.1.5 renders
 produced by the standard `capture-frames.mjs` + `design/preview/capture.mjs
---target frames` pipeline (replacing the earlier `staged/native-polish-1026/`
-experiment, which has been removed). Every seeded capture uses `--seed-name "Mac
+--target frames` pipeline. Every seeded capture uses `--seed-name "Mac
 Studio"` and dedicated `store-*` scenarios in `tools/mock-relay/scenarios.ts`.
 
 Render them with `node design/preview/capture.mjs --target frames`, which **asserts
@@ -46,12 +45,12 @@ to this document and to the renderer's own output, not to the image.
 | 01 | `01-session-transcript.png` | A running session: turns, tool rows, the tasks and subagents strips, the composer. | `S5/populated` | `store-transcript` |
 | 02 | `02-session-diff.png` | A real fenced diff, a summary table, and a fenced TypeScript code block. | `S5/rich-rows` | `store-diff` |
 | 03 | `03-approval-card.png` | The approval card: Approve, Deny, always-allow. | `S8/approval` | `store-approval` |
-| 04 | `04-inline-charts.png` | Interactive inline charts rendered directly inside the conversation transcript, beside the composer. | `S5/populated` | `store-charts` |
+| 04 | `04-inline-charts.png` | Interactive inline charts rendered directly inside the conversation transcript, above the composer. | `S5/populated` | `store-charts` |
 | 05 | `05-session-search.png` | The in-conversation find sheet on a query. | `S5/find-results` | `store-search` |
 | 06 | `06-sessions-remote.png` | The sessions list with another computer's sessions in it. | `S15/mesh-remote` | `store-mesh` |
-| 07 | `07-move-receipt.png` | A move's receipt: prepared, handing off, committed, done. | `S15/move-receipt` | `store-move-receipt` |
-| 08 | `08-new-chat.png` | The home composer, idle, with the relay's ranked catalogue and default behind its model and effort chips. | `S4/idle` | `store-home` |
-| 09 | `09-sign-in.png` | Sign-in, the real sparse state. | `path:/sign-in/empty` (unseeded) | — |
+| 07 | `07-move-receipt.png` | A move's receipt: the phase transcript from prepared to done, with a Check the list button to verify the moved session. | `S15/move-receipt` | `store-move-receipt` |
+| 08 | `08-new-chat.png` | The connected home screen with Mac Studio selected, the composer ready to start a new session, and an active session card below. | `S4/idle` | `store-home` |
+| 09 | `09-sign-in.png` | The Welcome screen: Your agent runs on your computer., the Team Bridge card, Sign in with Radient, and Set up your own tunnel. | `path:/welcome/empty` (unseeded) | — |
 
 The copy on each frame — eyebrow and headline — is in `frames.json`, which is the
 single source for all three sets: the caption, the capture that fills the slot,
@@ -65,11 +64,11 @@ the iPad template's own headline ("Every session, on a bigger screen.").
 
 | Set | Files | Capture device | App captures | Composition |
 |---|---|---|---|---|
-| `appstore-ipad-13/` | 9 (01–09) | `tablet-pro` (1024 × 1366 at 2x: 2048 × 2732) | `app-captures/ipad-13/` | inset slot 1400 × 1867, radius 110 |
+| `appstore-ipad-13/` | 9 (01–09) | `tablet-pro` (1024 × 1366 at 2x: 2048 × 2732) | `app-captures/ipad-13/` | inset slot 1400 × 1867, radius 56 |
 | `play-phone/` | 8 (01–08) | `android-small` (360 × 780 at 3x: 1080 × 2340) | `app-captures/play-phone/` | full-bleed slot 1080 × 1700, capture cropped to an edge |
 
-- **Play takes 01–08**: the store's per-device cap is eight, and sign-in (09) is
-  App Store only. The iPad set has all nine.
+- **Play takes 01–08**: the store's per-device cap is eight, and the Welcome
+  screen (09) is App Store only. The iPad set has all nine.
 - **The iPad captures are the app's tablet layouts**, not scaled phone shots.
 - **The Play slot is 0.635 while a phone screen is 0.46**, so each capture is
   anchored to the slot's top or bottom edge (01 top, 02 top, 03 bottom, 04 bottom,

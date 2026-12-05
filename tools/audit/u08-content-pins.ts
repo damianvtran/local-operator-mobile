@@ -307,7 +307,7 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 	 *  `long-transcript`) remain byte-identical. Source identity only; no U-08
 	 *  scene or threshold changed. */
 	"tools/mock-relay/scenarios.ts":
-		"2de50ecd8c2df7f1cdfb7c4c4d3c90fcbef52b8797f836961792b46eec931b3e",
+		"351cdb42c33fe8228ec075ac725e797dd99d92feb598f4fff9e726045f4abd2a",
 	"tools/mock-relay/shape.ts":
 		"0ef0c342578ffaf4a7067d4427f10a999740152d6a56ec2da63d75697f08fb5b",
 	/* The startup evidence helper the fixture's relay imports. It has been loaded by

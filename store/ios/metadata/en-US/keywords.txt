@@ -1,1 +1,1 @@
-ai,agent,coding,remote,terminal,developer,automation,sessions,tunnel,cli,assistant,diffs
+ai,coding,remote,terminal,developer,automation,sessions,tunnel,cli,assistant,diffs,code,shell,tasks

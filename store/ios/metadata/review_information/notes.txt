@@ -1,12 +1,16 @@
+COMPANION APP & ARCHITECTURE (GUIDELINES 2.5.2 & 4.2.7)
+
+Local Operator is the mobile companion for the open-source local-operator agent runtime running on the user's own macOS, Windows, or Linux computer.
+
+- Guideline 2.5.2: No executable code is downloaded to or executed on iOS. All agent reasoning, file edits, and shell commands execute exclusively on the user's own computer. The iOS app only renders structured JSON transcripts and sends user decisions over HTTPS and SSE.
+- Guideline 4.2.7: The app is a structured JSON HTTP/SSE API client for the Local Operator mobile relay, not a remote-desktop screen-mirroring client.
+
 APP REVIEW SIGN-IN INSTRUCTIONS
 
-Local Operator Mobile is a remote client for Local Operator agent sessions running on a user's own macOS, Windows, or Linux computer.
-
-To sign in using the demo account credentials entered in App Store Connect:
-1. Open the app and tap "Sign in with Radient".
-2. In the browser sign-in sheet, scroll to the bottom and tap "Sign in with a review account".
-3. Enter the demo email address and password provided in the App Store Connect Sign-In Information fields.
-4. Accept the terms on first sign-in if requested, then return to the app.
+To sign in using the App Review credentials entered in the App Store Connect Sign-In Required fields:
+1. Open the app and tap "Sign in with Radient" on the Welcome screen.
+2. In the browser sign-in sheet, use the password-based review login (console.radienthq.com/api/auth/review) with the email address and password provided in the App Store Connect Sign-In Required fields.
+3. Accept the terms on first sign-in if requested, then return to the app.
 
 SECURITY OBLIGATION REGARDING LIVE COMPUTERS (GUIDELINE 2.1(a))
 
@@ -14,11 +18,11 @@ Local Operator agents execute code, edit local files, and run shell commands dir
 
 WHAT YOU CAN TEST DIRECTLY IN THE APP
 
-Once signed in with the review account, you can verify the complete mobile interface and controls without pairing a live machine:
-- Sign-in flow and session persistence with the Radient review account.
-- Empty / no-device home state and computer connection setup guidance.
-- Settings: account status, computer management controls, Appearance and Themes (light, dark, and palette options), Text Size scaling, Language selector (eight languages), Notifications settings, and Diagnostics.
-- Account Deletion path accessible from Settings.
-- Own Tunnel connection flow: tap "Set up your own tunnel" to inspect URL validation, cleartext-warning guards, and relay password sign-in for self-hosted relays.
+Because the review account has no live desktop computer paired, signing in lands on "Set up a computer" (/tunnels). From there you can inspect the complete mobile interface and controls:
+
+- Own Tunnel flow: tap "Use my own tunnel" to inspect URL validation, cleartext-warning guards, and relay password sign-in for self-hosted relays.
+- Team Bridge, Workspace Drawer, and Settings: tap "Team Bridge" to enter the main workspace, then tap the workspace menu button (or swipe right) to open the drawer and reach Settings.
+- Settings controls: inspect Appearance (light, dark, and palette themes), Text size scaling, Notifications, Diagnostics, and "Delete my Radient account" (which opens https://console.radienthq.com/dashboard/account in the browser to complete account deletion per Guideline 5.1.1(v)).
+- Localization: the app ships localized UI catalogues in eight languages (English, French, Spanish, Simplified Chinese, Russian, Vietnamese, Hindi, and Urdu) that follow the connected computer's Local Operator language setting rather than a separate in-app language picker.
 
 For full documentation of the computer-side Local Operator runtime and mobile relay, see https://docs.local-operator.com.

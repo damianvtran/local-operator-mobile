@@ -138,7 +138,7 @@ for rel, limit in LIMITS.items():
 PY
 ```
 
-## Character limits, and what the draft currently uses
+## Character limits, and current usage
 
 Limits are from
 <https://developer.apple.com/help/app-store-connect/reference/app-information/app-information>
@@ -158,20 +158,21 @@ are counted in **bytes**, because that is what Apple limits.
 | --- | --- | --- | --- |
 | `ios/name.txt` | 30 | 14 | 16 |
 | `ios/subtitle.txt` | 30 | 28 | 2 |
-| `ios/keywords.txt` | 100 bytes | 88 | 12 |
+| `ios/keywords.txt` | 100 bytes | 99 | 1 |
 | `ios/promotional_text.txt` | 170 | 162 | 8 |
-| `ios/description.txt` | 4,000 | 3,535 | 465 |
-| `ios/release_notes.txt` | 4,000 | 812 | 3,188 |
-| `ios/review_information/notes.txt` | 4,000 bytes | 1,811 | 2,189 |
+| `ios/description.txt` | 4,000 | 3,842 | 158 |
+| `ios/release_notes.txt` | 4,000 | 897 | 3,103 |
+| `ios/review_information/notes.txt` | 4,000 bytes | 2,737 | 1,263 |
 | `android/title.txt` | 30 | 14 | 16 |
 | `android/short_description.txt` | 80 | 65 | 15 |
 | `android/full_description.txt` | 4,000 | 2,375 | 1,625 |
 | `android/changelogs/default.txt` | 500 | 365 | 135 |
 
-Two of those numbers move as the copy is finished:
+Two of those numbers are near their ceiling:
 
 - **keywords** is measured in **bytes**, not characters, and the limit is 100.
-  The draft is plain ASCII, so bytes and characters agree; the moment an accent
+  The committed iOS keywords file is plain ASCII (99 bytes, 1 byte of headroom),
+  so bytes and characters agree; the moment an accent
   or a non-Latin keyword is added they stop agreeing.
 - **subtitle** has 2 characters of headroom. Treat it as full.
 
@@ -229,8 +230,8 @@ In practice that means:
 - **No testimonials, no customer names, no download counts, no star counts, no
   benchmark numbers, nothing about being the best.** None of those are verifiable
   and all of them are banned by the voice rules.
-- **No store-claim the product cannot keep.** Nothing promises a feature that is
-  not on the planned list in the repository README.
+- **No store-claim the product cannot keep.** Every claimed capability is
+  shipped in the submitted v0.1.5 build (nothing promises an unshipped feature).
 
 Checked mechanically before committing: zero banned words from the voice rules'
 banned lists, zero exclamation marks, zero em dashes in the copy itself.

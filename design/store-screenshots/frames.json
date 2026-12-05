@@ -104,7 +104,7 @@
 					"slug": "04-inline-charts",
 					"eyebrow": "Charts",
 					"headline": "Charts and metrics, right in the reply.",
-					"shows": "Interactive inline charts rendered directly inside the conversation transcript, beside the composer.",
+					"shows": "Interactive inline charts rendered directly inside the conversation transcript, above the composer.",
 					"cell": "S5/populated",
 					"scenario": "store-charts",
 					"expect": [
@@ -137,7 +137,7 @@
 					"slug": "07-move-receipt",
 					"eyebrow": "Session handoff",
 					"headline": "Move a session between your computers.",
-					"shows": "A move's receipt: the phase transcript from prepared to done, and the read it points at.",
+					"shows": "A move's receipt: the phase transcript from prepared to done, with a Check the list button to verify the moved session.",
 					"cell": "S15/move-receipt",
 					"scenario": "store-move-receipt",
 					"expect": [
@@ -148,7 +148,7 @@
 					"slug": "08-new-chat",
 					"eyebrow": "New chat",
 					"headline": "Start new work on your computer.",
-					"shows": "The home composer, idle: the first thing a new install shows.",
+					"shows": "The connected home screen with Mac Studio selected, the composer ready to start a new session, and an active session card below.",
 					"cell": "S4/idle",
 					"scenario": "store-home",
 					"expect": [
@@ -159,12 +159,12 @@
 					"slug": "09-sign-in",
 					"eyebrow": "Connect",
 					"headline": "Connect to your own computer.",
-					"shows": "Sign-in, in its real sparse state: the browser finishes the sign-in, so the app never sees the password.",
-					"cell": "path:/sign-in/empty",
+					"shows": "The Welcome screen: Your agent runs on your computer., the Team Bridge card, Sign in with Radient, and Set up your own tunnel.",
+					"cell": "path:/welcome/empty",
 					"scenario": null,
 					"seed": false,
 					"expect": [
-						"sign-in-screen"
+						"welcome-screen"
 					]
 				}
 			]
@@ -199,7 +199,7 @@
 					"slug": "01-session-transcript",
 					"eyebrow": "Sessions",
 					"headline": "Every session, on a bigger screen.",
-					"shows": "The tablet transcript: the session list beside the running session, with the two-pane layout the extra width earns.",
+					"shows": "The full-width iPad session transcript: turns, tool rows, the tasks and subagents strips, and the composer.",
 					"cell": "S5/populated",
 					"scenario": "store-transcript",
 					"expect": [
@@ -232,7 +232,7 @@
 					"slug": "04-inline-charts",
 					"eyebrow": "Charts",
 					"headline": "Charts and metrics, right in the reply.",
-					"shows": "Interactive inline charts rendered directly inside the conversation transcript, beside the composer.",
+					"shows": "Interactive inline charts rendered directly inside the conversation transcript, above the composer.",
 					"cell": "S5/populated",
 					"scenario": "store-charts",
 					"expect": [
@@ -265,7 +265,7 @@
 					"slug": "07-move-receipt",
 					"eyebrow": "Session handoff",
 					"headline": "Move a session between your computers.",
-					"shows": "A move's receipt: the phase transcript from prepared to done, and the read it points at.",
+					"shows": "A move's receipt: the phase transcript from prepared to done, with a Check the list button to verify the moved session.",
 					"cell": "S15/move-receipt",
 					"scenario": "store-move-receipt",
 					"expect": [
@@ -276,7 +276,7 @@
 					"slug": "08-new-chat",
 					"eyebrow": "New chat",
 					"headline": "Start new work on your computer.",
-					"shows": "The home composer, idle: the first thing a new install shows.",
+					"shows": "The connected home screen with Mac Studio selected, the composer ready to start a new session, and an active session card below.",
 					"cell": "S4/idle",
 					"scenario": "store-home",
 					"expect": [
@@ -287,12 +287,12 @@
 					"slug": "09-sign-in",
 					"eyebrow": "Connect",
 					"headline": "Connect to your own computer.",
-					"shows": "Sign-in, in its real sparse state: the browser finishes the sign-in, so the app never sees the password.",
-					"cell": "path:/sign-in/empty",
+					"shows": "The Welcome screen: Your agent runs on your computer., the Team Bridge card, Sign in with Radient, and Set up your own tunnel.",
+					"cell": "path:/welcome/empty",
 					"scenario": null,
 					"seed": false,
 					"expect": [
-						"sign-in-screen"
+						"welcome-screen"
 					]
 				}
 			]
@@ -363,7 +363,7 @@
 					"slug": "04-inline-charts",
 					"eyebrow": "Charts",
 					"headline": "Charts and metrics, right in the reply.",
-					"shows": "Interactive inline charts rendered directly inside the conversation transcript, beside the composer.",
+					"shows": "Interactive inline charts rendered directly inside the conversation transcript, above the composer.",
 					"cell": "S5/populated",
 					"scenario": "store-charts",
 					"crop": "bottom",
@@ -399,7 +399,7 @@
 					"slug": "07-move-receipt",
 					"eyebrow": "Session handoff",
 					"headline": "Move a session between your computers.",
-					"shows": "A move's receipt: the phase transcript from prepared to done, and the read it points at.",
+					"shows": "A move's receipt: the phase transcript from prepared to done, with a Check the list button to verify the moved session.",
 					"cell": "S15/move-receipt",
 					"scenario": "store-move-receipt",
 					"crop": "bottom",
@@ -411,7 +411,7 @@
 					"slug": "08-new-chat",
 					"eyebrow": "New chat",
 					"headline": "Start new work on your computer.",
-					"shows": "The home composer, idle: the first thing a new install shows.",
+					"shows": "The connected home screen with Mac Studio selected, the composer ready to start a new session, and an active session card below.",
 					"cell": "S4/idle",
 					"scenario": "store-home",
 					"crop": "bottom",

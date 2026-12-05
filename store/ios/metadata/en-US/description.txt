@@ -1,20 +1,20 @@
-Local Operator on your phone drives the agent sessions running on your computer.
+Local Operator on your iPhone or iPad drives the agent sessions running on your computer.
 
-You start work on your machine. Then you leave the desk. This app is how you keep the work going: it shows what each session is doing and lets you answer it from your phone or iPad.
+You start work on your machine. Then you leave the desk. This app is how you keep the work going: it shows what each session is doing and lets you answer it from your iPhone or iPad.
 
 WHAT IT DOES
 
 - Live sessions and streaming transcripts. Follow messages, code blocks, diffs, tables, inline charts, tool calls, and tool results as they stream in.
-- Approve and answer. When an agent pauses before running a command or asks a queued question, you review the detail and answer from your phone.
+- Approve and answer. When an agent pauses before running a command or asks a queued question, you review the detail and answer from your device.
 - Steer and stop. Send a follow-up request to redirect a running agent, or stop the turn from the same composer.
 - Voice, photos, and camera. Dictate requests by voice, or attach a photo, screenshot, or camera image to a session.
 - Model, effort, and slash commands. Switch the model a session uses, adjust reasoning effort, and run the session's own slash commands with suggestions while you type.
 - Checkpoints and in-conversation search. Jump along per-turn checkpoints on the transcript edge, or search any message inside a conversation.
 - Subagents and to-dos. Inspect the subagents a session started, follow their transcripts, and check the task list the session is working through.
 - Multi-computer sessions and handoff. See sessions across every computer you connected in one list, and move a session from one computer to another.
-- Team Bridge. Read and reply in Team Bridge channels and direct messages from the same workspace switcher.
+- Team Bridge. Read and reply to teammates and their agents in Team Bridge channels and direct messages from the same workspace switcher.
 - Push notifications and inbox. Receive attention notifications when a session waits on you, and review unread items in the notification inbox.
-- Themes, text scaling, and languages. Choose light or dark palettes, scale text for readability, and use the app in eight languages.
+- Themes, text scaling, and languages. Choose light or dark palettes, scale text for readability, and follow your computer's interface language across eight supported languages.
 
 HOW IT CONNECTS
 
@@ -27,9 +27,9 @@ YOUR FILES STAY ON YOUR COMPUTER
 
 The agents run on your computer, with your files and your tools. Your project stays on that machine: this app never asks for a copy of your workspace, and there is no second copy stored in the cloud.
 
-WHAT TRAVELS TO THE PHONE
+WHAT TRAVELS TO YOUR DEVICE
 
-This app is a client for your computer's mobile relay, so the session transcript travels to your phone through the tunnel you chose. That includes what the agent writes, what its tools return, and any images or attachments shared in the session. On a Radient tunnel the traffic passes through Radient's edge on the way to your computer. On a tunnel you run yourself, traffic goes only where you pointed it. When you use Team Bridge in an organization workspace, those channel and direct messages and attachments are routed through Radient.
+This app is a client for your computer's mobile relay, so the session transcript travels to your device through the tunnel you chose. That includes what the agent writes, what its tools return, and any images or attachments shared in the session. On a Radient tunnel the traffic passes through Radient's edge on the way to your computer. On a tunnel you run yourself, session traffic goes only where you pointed it. When you use Team Bridge in an organization workspace, those channel and direct messages and attachments are routed through Radient. If you enable push notifications, device registration and alert payloads (including conversation names and previews unless turned off in Settings) are routed through Radient and Apple Push Notification service.
 
 FREE AND OPEN SOURCE
 

@@ -7,8 +7,8 @@ frames — all nine — in `design/store-screenshots/appstore-ipad-13/`, and Goo
 Play's phone frames — all eight — in `design/store-screenshots/play-phone/`,
 each composed from the raw app captures beside it in
 `design/store-screenshots/app-captures/`. All 26 frames are generated from the
-v0.1.5 web build using clean `store-*` scenarios and `--seed-name "Mac Studio"`,
-replacing the earlier `staged/native-polish-1026/` directory. This file remains
+v0.1.5 web build using clean `store-*` scenarios and `--seed-name "Mac Studio"`.
+This file remains
 the plan: which screenshots each listing carries, how many, in what order, in
 which theme, and how the final assets are made. `design/store-screenshots/README.md`
 holds each set's own table and regeneration commands.
@@ -30,17 +30,16 @@ must stand alone.
 | 01 | `01-session-transcript` | a running session: turns, tool rows, tasks and subagents strips, composer | Sessions · "Every session on your machine, in your pocket." |
 | 02 | `02-session-diff` | a real fenced diff, a summary table, and a fenced TypeScript code block | Code and diffs · "Diffs and code blocks, as your agent writes them." |
 | 03 | `03-approval-card` | the approval card: Approve/Deny and always-allow | Approvals · "Approve each command before it runs." |
-| 04 | `04-inline-charts` | interactive inline charts rendered directly inside the conversation transcript | Charts · "Charts and metrics, right in the reply." |
+| 04 | `04-inline-charts` | interactive inline charts rendered directly inside the conversation transcript, above the composer | Charts · "Charts and metrics, right in the reply." |
 | 05 | `05-session-search` | the in-conversation find sheet on a query | Search · "Find any message in the conversation." |
 | 06 | `06-sessions-remote` | the session list including remote rows | Computers · "Every computer's sessions, in one list." |
-| 07 | `07-move-receipt` | a move/offload receipt and its steps | Session handoff · "Move a session between your computers." |
-| 08 | `08-new-chat` | the home composer, idle | New chat · "Start new work on your computer." |
-| 09 | `09-sign-in` | sign-in, the real sparse state | Connect · "Connect to your own computer." |
+| 07 | `07-move-receipt` | a move's receipt: phase transcript from prepared to done, with a Check the list button | Session handoff · "Move a session between your computers." |
+| 08 | `08-new-chat` | the connected home screen with Mac Studio selected, the composer ready, and an active session card below | New chat · "Start new work on your computer." |
+| 09 | `09-sign-in` | the Welcome screen: value proposition, Team Bridge card, Sign in with Radient, and Set up your own tunnel | Connect · "Connect to your own computer." |
 
-- 01's caption is the templates' committed copy; the iPad template carries its
-  own headline ("Every session, on a bigger screen."). 02–09 were authored for
-  this set and change with one re-render each — wording is the one open item
-  here, listed under "Open at resume".
+- Every caption is driven from `design/store-screenshots/frames.json` and
+  changes with one re-render; the iPad template carries its own headline on
+  frame 01 ("Every session, on a bigger screen.").
 - Every slot shows the real app driven against the mock relay; the conversations
   and labels in it are the relay's fixtures, and nothing in the frame is faked.
 
@@ -53,10 +52,11 @@ must stand alone.
 | Google Play, phone | `design/store-screenshots/play-phone.html` | `design/store-screenshots/play-phone/` | **8** (cap 8 per device type) | 01 → 08 |
 
 - **09 is App Store only**: Play's per-device cap is 8 and the eight feature
-  states carry the listing; sign-in stays in the App Store sets.
+  states carry the listing; the Welcome screen stays in the App Store sets.
 - The iPad class is **required, not optional** — the app sets
-  `supportsTablet: true` and ships two-pane layouts — and its captures are the
-  tablet layouts, not scaled phone shots.
+  `supportsTablet: true` and ships tablet layouts (full-width session transcript
+  and two-pane sidebar + home views) — and its captures are those tablet
+  layouts, not scaled phone shots.
 - Fix the set before upload: after an App Store review, changing screenshots
   needs a new version.
 
@@ -72,7 +72,7 @@ choice, and is not what these files were rendered from.
 | Rendered dir | Template | Canvas | App slot | Caption band |
 | --- | --- | --- | --- | --- |
 | `appstore-iphone-6.9/` | `iphone-6.9.html` | 1320 × 2868 | 1000 × 2172, radius 88 | top, 380 px (13.2 %) |
-| `appstore-ipad-13/` | `ipad-13.html` | 2064 × 2752 | 1400 × 1867, radius 110 | top, 470 px (17.1 %) |
+| `appstore-ipad-13/` | `ipad-13.html` | 2064 × 2752 | 1400 × 1867, radius 56 | top, 470 px (17.1 %) |
 | `play-phone/` | `play-phone.html` | 1080 × 1920 | 1080 × 1700, full-bleed | bottom, 220 px (11.5 %) |
 
 - The App Store frames **inset** the app so the caption never stacks on a
@@ -88,9 +88,7 @@ choice, and is not what these files were rendered from.
 
 ## How the final assets get made
 
-The flow the current files were made with — repeat it on the frozen
-pre-submission build (step 1 is provisional until the capture-method item under
-"Open at resume" is decided):
+The committed `frames.json` pipeline produces every listing asset deterministically:
 
 1. **Capture** the app's web export against the mock relay (`tools/mock-relay/`)
    through `tools/visual/capture.ts` — `design/store-screenshots/capture-frames.mjs`
@@ -115,10 +113,9 @@ The verified 26 rendered files (`appstore-iphone-6.9/` ×9, `appstore-ipad-13/` 
 (`design/store-screenshots/app-captures/`, 1290 × 2796 / 2048 × 2732 / 1080 × 2340,
 RGB) are committed in `design/store-screenshots/`, produced by the standard headless
 pipeline (`capture-frames.mjs --force` + `capture.mjs --target frames`) and
-verified in CI by `node design/preview/capture.mjs --target frames --check`. The
-earlier `staged/native-polish-1026/` directory is retired now that the canonical
-sets carry the v0.1.5 UI, clean `store-*` scenarios, `Mac Studio` display label,
-and polished sentence-case captions.
+verified in CI by `node design/preview/capture.mjs --target frames --check`.
+The canonical sets carry the v0.1.5 UI, clean `store-*` scenarios, `Mac Studio`
+display label, and polished sentence-case captions.
 
 ## Related captures: the README screenshots are not this set
 

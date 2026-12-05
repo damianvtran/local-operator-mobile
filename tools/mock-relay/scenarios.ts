@@ -34,7 +34,11 @@ import { isRecord } from "../lib/json.ts";
 import type { FixtureCorpus } from "./fixtures.ts";
 import { repoRoot } from "./fixtures.ts";
 import { GUARD_SEEDS, type GuardSeed } from "./guard.ts";
-import { type InlineUiFixture, inlineChartWorld } from "./inline-charts.ts";
+import {
+	type InlineUiFixture,
+	inlineChartExamples,
+	inlineChartWorld,
+} from "./inline-charts.ts";
 import type { TranscribeAnswer } from "./transcribe.ts";
 import { syntheticSessionId } from "./wire.ts";
 
@@ -4873,12 +4877,12 @@ export function buildScenarios(fix: FixtureCorpus): ScenarioRegistry {
 				effort: "high",
 			},
 			directories: {
-				home: "/Users/damian",
-				default: "/Users/damian/work/payments-api",
+				home: "/Users/demo",
+				default: "/Users/demo/work/payments-api",
 				recent: [
-					"/Users/damian/work/payments-api",
-					"/Users/damian/work/relay-client",
-					"/Users/damian/work/local-operator",
+					"/Users/demo/work/payments-api",
+					"/Users/demo/work/relay-client",
+					"/Users/demo/work/local-operator",
 				],
 				tmp: "/private/tmp",
 			},
@@ -4967,28 +4971,71 @@ export function buildScenarios(fix: FixtureCorpus): ScenarioRegistry {
 		}),
 	);
 
-	/* Inline charts store frame: reuses inlineChartWorld's negotiated chart fixtures
-	 * with a clean storefront title and model metadata (no "nope/nope" fixture label).
-	 * Declares S5/populated after all audit scenarios so first-match audit worlds and
-	 * plan-figures cell counts stay unchanged. */
+	/* Inline charts store frame: renders one user question, a concise assistant
+	 * summary, and one full dual-axis inline chart ("Throughput and latency")
+	 * so the entire turn fits between header and composer on iPhone 6.9, iPad
+	 * 13, and Play phone with zero clipping and no scrollbar.
+	 * Declares S5/populated after all audit scenarios so first-match audit worlds
+	 * and plan-figures cell counts stay unchanged. */
 	add(
 		"store-charts",
-		"Clean inline-charts session for storefront captures: interactive inline charts rendered directly inside the conversation transcript.",
+		"Clean inline-charts session for storefront captures: user question, concise takeaway, and one full interactive dual-axis inline chart.",
 		["S5/populated"],
 		() => {
-			const world = inlineChartWorld(
-				projectionFrom(liveIdle, {
-					cwd: "~/work/payments-api",
-					model_label: "anthropic/claude-opus-5",
-					model_selector: "anthropic/claude-opus-5",
-					effort: "high",
-				}),
+			const projection = projectionFrom(liveIdle, {
+				conversation_name: "Throughput and latency",
+				cwd: "~/work/payments-api",
+				model_label: "anthropic/claude-opus-5",
+				model_selector: "anthropic/claude-opus-5",
+				effort: "high",
+			});
+			const assistant = projection.transcript.find(
+				(row) => row.kind === "assistant",
 			);
-			const projection = world.projections?.[liveIdle.session_id];
-			if (projection !== undefined) {
-				projection.conversation_name = "Throughput and latency";
+			if (!assistant) {
+				throw new Error("store-charts needs an assistant row");
 			}
-			return { ...world, models: rankedModels };
+			const chartPayload = inlineChartExamples[inlineChartExamples.length - 1];
+			if (!chartPayload) {
+				throw new Error("store-charts needs an inline chart example");
+			}
+			const id = "store-charts-reply";
+			projection.transcript = [
+				storeEntry({
+					id: "store-charts-user",
+					kind: "user",
+					text: "Compare webhook throughput and p95 latency across this week's rollout.",
+				}),
+				storeEntry({
+					id: "store-charts-summary",
+					kind: "assistant",
+					text: "Throughput peaked Tuesday at 800 req/min while p95 latency fell to 6 ms after batching enabled.",
+				}),
+				{
+					...assistant,
+					id,
+					text: chartPayload.title,
+				},
+			];
+			return {
+				projections: { [projection.session_id]: projection },
+				inlineUi: {
+					sessionId: projection.session_id,
+					messages: {
+						[id]: {
+							version: 1,
+							text: "",
+							widgets: [
+								{
+									offset: 0,
+									payload: chartPayload,
+								},
+							],
+						},
+					},
+				},
+				models: rankedModels,
+			};
 		},
 	);
 
