@@ -42,6 +42,7 @@ import Animated, {
 	Easing,
 	interpolate,
 	runOnJS,
+	runOnUI,
 	useAnimatedReaction,
 	useAnimatedStyle,
 	useReducedMotion,
@@ -128,10 +129,8 @@ import {
 	useKeyboardFrame,
 } from "@/features/session/keyboard-frame";
 import {
-	frameAction,
+	KEYBOARD_MOTION_IDLE,
 	keyboardMotionHandlers,
-	SETTLE_SNAP_LIMIT,
-	settleDecision,
 } from "@/features/session/keyboard-motion";
 import {
 	type SkillTrayFrame,
@@ -1085,21 +1084,7 @@ export const Composer = ({
 	 *  not morph in from a pill on every mount. */
 	const progress = useSharedValue(compact === null ? 1 : 0);
 	const keyboardOffset = useSharedValue(0);
-	/* True from the library's `onStart` to its `onEnd`: the keyboard's own frames
-	 *  are writing `keyboardOffset`, so the store's timed lift must not start a
-	 *  second tween over them. */
-	const motionActive = useSharedValue(false);
-	/* A finger is dragging the keyboard (`onInteractive`), so no library `onEnd`
-	 *  will follow it: the store's release frame ends it (`frameAction`). */
-	const interactive = useSharedValue(false);
-	/* A store frame arrived while a library motion ran (`frameAction` -> hold) and
-	 *  is not yet applied: the end of the motion brings the offset to it
-	 *  (`settleDecision`). JS thread only, like both of its writers. */
-	const frameSeenDuringMotion = useRef(false);
-	/* For `settleLift`, which the library's handlers call from a registration
-	 *  made once (`[]` deps) and so cannot see a later render's value. */
-	const reducedMotionRef = useRef(reducedMotion);
-	reducedMotionRef.current = reducedMotion;
+	const motionState = useSharedValue(KEYBOARD_MOTION_IDLE);
 	/* The overlap the lift is heading for (the latest keyboard frame's). A box
 	 *  measured while the offset is anywhere else is a mid-lift layout and is not
 	 *  published (`publishBox`), so the screen keeps the last SETTLED box and can
@@ -1230,152 +1215,56 @@ export const Composer = ({
 		recording: voice?.phase === "recording",
 		micShown,
 	});
-	/* The lift. One keyboard source (`keyboard-frame.ts`); this subscription runs
-	 * in the native event itself, so the lift starts with the keyboard. iOS follows
-	 * the native frame/duration; safe-area clearance belongs OUTSIDE the shell.
-	 *
-	 * RE-MEASURE WHEN THE LIFT LANDS (TestFlight 753). The screen's ceiling is
-	 * `visible - top`, and `top` moves by the whole lift. The measure key flips
-	 * with the keyboard, but that measurement lands while the lift is still
-	 * running and nothing measured again at its end, so the screen held a `top`
-	 * from before the lift. The box carries the offset the lift had reached
-	 * (`publishBox`), the screen discards a box whose offset is not the settled
-	 * keyboard's (`heldComposerLimit`), and the measurement that counts is this
-	 * one: on the next frame after the timing finishes, once the final margin has
-	 * been laid out. A height change while the keyboard is up (predictive bar,
-	 * emoji keyboard, an Android IME resize) is a new frame and lands the same
-	 * way. */
-	useEffect(() => {
-		const remeasure = () => {
-			requestAnimationFrame(() => publishBoxRef.current());
-		};
-		const unsubscribe = subscribeKeyboardFrame((frame) => {
-			keyboardDuration.current = frame.duration;
-			liftTarget.current = frame.visible ? frame.overlap : 0;
-			/* While the keyboard's own frames drive the lift, a SHOW frame must not
-			 *  tween over them: it is remembered and `onEnd` settles on it. A hide
-			 *  frame always applies, which also frees a motion that never ended
-			 *  (`frameAction`). This subscriber stays the whole driver when no motion
-			 *  runs (a frame the library never reports, a platform without the
-			 *  native module). */
-			const action = frameAction(
-				frame.visible,
-				motionActive.value,
-				interactive.value,
-			);
-			if (action === "snap") {
-				motionActive.value = false;
-				interactive.value = false;
-				frameSeenDuringMotion.current = false;
-				keyboardOffset.value = 0;
-				remeasure();
-				return;
-			}
-			if (
-				!lifting.current &&
-				Math.round(keyboardOffset.value) !== frame.overlap
-			) {
-				lifting.current = true;
-				onLiftRef.current?.(true);
-			}
-			if (action === "hold") {
-				frameSeenDuringMotion.current = true;
-				return;
-			}
-			/* The release of a finger-driven drag: the drag is over, and this frame
-			 *  is where the keyboard is going (back up on a cancel, away on a
-			 *  dismissal, whose `onStart` takes the offset over from here). */
-			if (interactive.value) {
-				interactive.value = false;
-				motionActive.value = false;
-			}
-			keyboardOffset.value = withTiming(
-				frame.overlap,
-				{ duration: frame.duration },
-				(finished) => {
-					if (finished) runOnJS(remeasure)();
-				},
-			);
-		});
-		/* SEED FROM THE PRESENT KEYBOARD (PR #216 review m2). Frames are changes;
-		 *  a composer mounting over a keyboard that is already up (the session
-		 *  composer opened from Home with the field focused) got no frame, stayed
-		 *  at offset 0 under the keyboard, and tagged its boxes 0 against the
-		 *  screen's overlap, which discarded them until the keyboard next moved.
-		 *  Read after subscribing, so the store has seeded itself from the native
-		 *  keyboard if this is its first reader. No animation: nothing moved. */
-		const present = keyboardFrameNow();
-		liftTarget.current = present.visible ? present.overlap : 0;
-		keyboardOffset.value = liftTarget.current;
-		if (present.visible) remeasure();
-		return unsubscribe;
-	}, [keyboardOffset, motionActive, interactive]);
-	const publishSoon = useCallback(() => {
-		requestAnimationFrame(() => publishBoxRef.current());
-	}, []);
-	const settleLift = useCallback(() => {
-		const current = keyboardOffset.value;
-		const settled = settleDecision({
-			current,
-			target: liftTarget.current,
-			frameSeenDuringMotion: frameSeenDuringMotion.current,
-		});
-		frameSeenDuringMotion.current = false;
-		if (settled === current) {
-			publishSoon();
-			return;
-		}
-		/* A repair of a real divergence (iPad floating / split view) is moved, not
-		 *  jumped, on the store's own duration; the box is published when it
-		 *  lands. Reduced motion, and a sub-2 pt rounding snap, assign. */
-		if (
-			!reducedMotionRef.current &&
-			Math.abs(settled - current) >= SETTLE_SNAP_LIMIT
-		) {
-			keyboardOffset.value = withTiming(
-				settled,
-				{ duration: keyboardDuration.current },
-				(finished) => {
-					if (finished) runOnJS(publishSoon)();
-				},
-			);
-			return;
-		}
-		keyboardOffset.value = settled;
-		publishSoon();
-	}, [keyboardOffset, publishSoon]);
-	/* A motion that will move the offset is a lift: the screen freezes its slack
-	 *  until `publishBox` ends it. Raised from `onStart` because on Android the
-	 *  store's frame comes after `onEnd`, when the offset already equals it
-	 *  (`shouldHoldLift`). `publishBox` clears it, as for a store-driven lift. */
+	/* The native controller and the store both write the lift on UI. JS only
+	 * reports lift state and measures; a deferred callback from a previous owner
+	 * must not report lifting or release the host's held transcript slack. */
+	const publishSoon = useCallback(
+		(revision: number) => {
+			requestAnimationFrame(() => {
+				if (motionState.value.revision === revision) publishBoxRef.current();
+			});
+		},
+		[motionState],
+	);
 	const holdLift = useCallback(() => {
 		if (lifting.current) return;
 		lifting.current = true;
 		onLiftRef.current?.(true);
 	}, []);
-	/* The lift rides the keyboard frame by frame (`react-native-keyboard-controller`)
-	 *  instead of a fixed-duration tween started when the event lands. On iOS that
-	 *  is the same motion, now exact to the keyboard's frame; on Android the lift
-	 *  used to start after `keyboardDidShow` and now moves in step with the IME.
-	 *
-	 *  Each handler carries its own `"worklet"` directive: the library does not
-	 *  workletize them, and a plain callback is a launch crash on the UI runtime
-	 *  (`composer-worklets.test.ts` pins the directive). `[]` deps: the handlers
-	 *  touch only shared values, `holdLift` and `settleLift`, all stable (the last
-	 *  reads `reducedMotion` through a ref). The handlers themselves live in
-	 *  `keyboard-motion.ts`, where a Node test drives them. */
-	useKeyboardHandler(
-		keyboardMotionHandlers({
-			keyboardOffset,
-			motionActive,
-			interactive,
-			cancelAnimation,
-			runOnJS,
-			holdLift,
-			settleLift,
-		}),
-		[],
+	const keyboardMotion = useMemo(
+		() =>
+			keyboardMotionHandlers({
+				keyboardOffset,
+				motionState,
+				ios: Platform.OS === "ios",
+				cancelAnimation,
+				withTiming,
+				runOnJS,
+				holdLift,
+				publishSoon,
+			}),
+		[keyboardOffset, motionState, holdLift, publishSoon],
 	);
+	useEffect(() => {
+		const applyFrame = runOnUI(keyboardMotion.applyFrame);
+		const unsubscribe = subscribeKeyboardFrame((frame) => {
+			keyboardDuration.current = frame.duration;
+			liftTarget.current = frame.visible ? frame.overlap : 0;
+			applyFrame(frame);
+		});
+		/* Seed after subscribing: the first reader seeds the shared store. An
+		 * already-open keyboard must lift a newly mounted composer even when
+		 * there's no new native frame, and nothing should animate on the seed. */
+		const present = keyboardFrameNow();
+		liftTarget.current = present.visible ? present.overlap : 0;
+		keyboardDuration.current = present.duration;
+		if (present.visible) applyFrame(present, true);
+		return unsubscribe;
+	}, [keyboardMotion]);
+	/* The controller rides per-frame native height; the store's tween is only
+	 * the fallback or an interactive release. Each registered handler declares
+	 * its own worklet (`composer-worklets.test.ts`). */
+	useKeyboardHandler(keyboardMotion.controller, []);
 	useEffect(() => {
 		progress.value = withTiming(presentation.expanded ? 1 : 0, {
 			duration: reducedMotion

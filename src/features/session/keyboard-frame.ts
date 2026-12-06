@@ -34,9 +34,9 @@ import { keyboardOverlap } from "@/features/session/composer-presentation";
  * its animation's duration) and again for every height change while it is up
  * — the predictive bar, the emoji keyboard. Android has no "will" events;
  * `keyboardDidShow` fires on show and again when the IME changes height.
- * `keyboardDidHide` ends it on both. `visible` follows #206's rule: a frame
- * with an overlap or a height shows the keyboard, and only didHide hides it
- * (iOS's hide `willChangeFrame` reports overlap 0 a moment before didHide).
+ * `keyboardDidHide` ends it on both. iOS opens from an off-screen frame or
+ * `keyboardWillShow`, not from an orphan resize after hide. Only didHide hides
+ * a visible keyboard (iOS's hide `willChangeFrame` reports overlap 0 first).
  *
  * One native subscription is shared by all readers and removed with the last
  * of them; the frame resets then, so a remount never starts from a stale one.
@@ -95,10 +95,36 @@ const emit = (next: KeyboardFrame) => {
 const seededFrame = (): KeyboardFrame => {
 	const metrics = Keyboard.isVisible?.() ? Keyboard.metrics?.() : undefined;
 	if (!metrics) return KEYBOARD_HIDDEN;
-	return keyboardFrameFrom(KEYBOARD_HIDDEN, Dimensions.get("window").height, {
-		duration: 0,
-		endCoordinates: metrics,
-	});
+	const frame = keyboardFrameFrom(
+		KEYBOARD_HIDDEN,
+		Dimensions.get("window").height,
+		{
+			duration: 0,
+			endCoordinates: metrics,
+		},
+	);
+	// RN caches didShow coordinates, not the current responder's geometry.
+	// Off-screen iOS metrics must not seed a visible keyboard on remount.
+	return Platform.OS === "ios" && frame.overlap === 0 ? KEYBOARD_HIDDEN : frame;
+};
+
+const handleIOSFrame = (event: KeyboardEvent, showing = false) => {
+	if ("isEventFromThisApp" in event && !event.isEventFromThisApp) return;
+	const height = Dimensions.get("window").height;
+	const next = keyboardFrameFrom(current, height, event);
+	if (!current.visible) {
+		if (next.overlap === 0) return;
+		// A resize of the old keyboard can cross the modal dismissal. The
+		// begin frame distinguishes it from an opening; an explicit WillShow
+		// also allows genuine openings from a partially visible position.
+		if (
+			!showing &&
+			"startCoordinates" in event &&
+			keyboardOverlap(height, event.startCoordinates.screenY) > 0
+		)
+			return;
+	}
+	emit(next);
 };
 
 /** Subscribe to keyboard frames; the listener runs synchronously in the native
@@ -110,16 +136,30 @@ export const subscribeKeyboardFrame = (listener: Listener): (() => void) => {
 	listeners.add(listener);
 	if (native === null && Platform.OS !== "web") {
 		current = seededFrame();
-		native = [
-			Keyboard.addListener(
-				Platform.OS === "ios" ? "keyboardWillChangeFrame" : "keyboardDidShow",
-				(event) =>
-					emit(
-						keyboardFrameFrom(current, Dimensions.get("window").height, event),
-					),
-			),
-			Keyboard.addListener("keyboardDidHide", () => emit(KEYBOARD_HIDDEN)),
-		];
+		const hide = Keyboard.addListener("keyboardDidHide", () =>
+			emit(KEYBOARD_HIDDEN),
+		);
+		native =
+			Platform.OS === "ios"
+				? [
+						hide,
+						Keyboard.addListener("keyboardWillChangeFrame", handleIOSFrame),
+						Keyboard.addListener("keyboardWillShow", (event) => {
+							if (!current.visible) handleIOSFrame(event, true);
+						}),
+					]
+				: [
+						hide,
+						Keyboard.addListener("keyboardDidShow", (event) =>
+							emit(
+								keyboardFrameFrom(
+									current,
+									Dimensions.get("window").height,
+									event,
+								),
+							),
+						),
+					];
 	}
 	return () => {
 		listeners.delete(listener);
