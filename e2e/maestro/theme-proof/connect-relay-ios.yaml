@@ -158,9 +158,12 @@ appId: ${APP_ID}
     visible: "Save Password?"
     timeout: 30000
     optional: true
+# Bounded settle, as on the primer tap below (see the comment there).
 - tapOn:
     text: "(?-i)Not Now"
     optional: true
+    waitToSettleTimeoutMs: 10000
+    retryTapIfNoChange: false
 # The app's first-run notification primer (NotificationPermissionPrimer) opens
 # as a modal sheet on first reaching Home with a live computer, and a modal
 # hides Home from the iOS hierarchy: theme run 47561398088 failed the home wait
@@ -181,8 +184,30 @@ appId: ${APP_ID}
       id: "notification-primer-not-now"
     timeout: 30000
     optional: true
+# BOUNDED SETTLE. Run 47563158083 found this button and then printed no status
+# for 96186 ms before Maestro exited rc 1. A tap in Maestro cli-2.11.0 waits for
+# the app to settle before AND after it (Maestro.kt:229 and :430/:471,
+# `waitForAppToSettle`); with no `waitToSettleTimeoutMs` that wait is up to 10
+# hierarchy reads (ScreenshotUtils.kt:57-70), and an iOS hierarchy read under
+# this modal is slow (the same run's standalone `maestro hierarchy` took 128 s).
+# The option turns that into a wall-clock bound (ScreenshotUtils.kt:44-56).
+# 10000ms sits above every whole tap step that completed in that run, settles
+# included (n=9, median 3263 ms, max 9346 ms, from its stamped command log).
+# `retryTapIfNoChange: false` is Maestro's default (YamlFluentCommand.kt:797);
+# it is pinned so the tap is never repeated, because a second press could land
+# on whatever Home draws under the dismissed sheet.
 - tapOn:
     id: "notification-primer-not-now"
+    optional: true
+    waitToSettleTimeoutMs: 10000
+    retryTapIfNoChange: false
+# The sheet's exit is asserted rather than assumed, by the same id the tap used.
+# Optional: with no primer this passes at once, and a primer that stays up still
+# fails the unchanged home wait below, with its failure frame.
+- extendedWaitUntil:
+    notVisible:
+      id: "notification-primer-not-now"
+    timeout: 15000
     optional: true
 - extendedWaitUntil:
     visible:

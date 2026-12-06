@@ -1,7 +1,18 @@
-import { readFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+	copyRedactedDebug,
 	MAESTRO_DRIVER_STARTUP_TIMEOUT_MS,
 	PROOF_THEMES,
 	stampLines,
@@ -96,11 +107,13 @@ const SHEET_WAIT = [
 	"    timeout: 30000",
 	"    optional: true",
 ];
-const SHEET_DECLINE = [
-	"- tapOn:",
-	'    text: "(?-i)Not Now"',
+/** Both decline taps bound Maestro's settle around the tap and never repeat it. */
+const BOUNDED_TAP = [
 	"    optional: true",
+	"    waitToSettleTimeoutMs: 10000",
+	"    retryTapIfNoChange: false",
 ];
+const SHEET_DECLINE = ["- tapOn:", '    text: "(?-i)Not Now"', ...BOUNDED_TAP];
 const PRIMER_WAIT = [
 	"- extendedWaitUntil:",
 	"    visible:",
@@ -111,6 +124,13 @@ const PRIMER_WAIT = [
 const PRIMER_DECLINE = [
 	"- tapOn:",
 	'    id: "notification-primer-not-now"',
+	...BOUNDED_TAP,
+];
+const PRIMER_GONE = [
+	"- extendedWaitUntil:",
+	"    notVisible:",
+	'      id: "notification-primer-not-now"',
+	"    timeout: 15000",
 	"    optional: true",
 ];
 const HOME_WAIT = [
@@ -138,6 +158,7 @@ const FIRST_RUN_DECLINES = [
 	SHEET_DECLINE,
 	PRIMER_WAIT,
 	PRIMER_DECLINE,
+	PRIMER_GONE,
 ].map((step) => step.join("\n"));
 
 const withoutFirstRunDeclines = (lines: readonly string[]) =>
@@ -149,7 +170,9 @@ const withoutFirstRunDeclines = (lines: readonly string[]) =>
  *  when they are. Directly after the custom-connect tap: an optional wait for
  *  the iOS "Save Password?" sheet and an optional tap on its case-sensitive
  *  "Not Now"; then an optional wait for the app's notification primer and an
- *  optional tap on its Not-now button by id; then the unchanged home wait. No
+ *  optional tap on its Not-now button by id, then an optional wait for that
+ *  button to go; then the unchanged home wait. Both taps carry the bounded
+ *  settle and no retry (`BOUNDED_TAP`). No
  *  step taps "Save", names the primer's enable button, or finds the primer's
  *  button by text (its "Not now" label is translated copy). */
 const firstRunDeclineViolations = (lines: readonly string[]) => {
@@ -167,8 +190,10 @@ const firstRunDeclineViolations = (lines: readonly string[]) => {
 		violations.push("the optional primer wait does not follow the Not Now tap");
 	if (steps[connect + 4] !== PRIMER_DECLINE.join("\n"))
 		violations.push("the optional primer not-now tap does not follow its wait");
-	if (steps[connect + 5] !== HOME_WAIT.join("\n"))
-		violations.push("the home wait does not follow the primer not-now tap");
+	if (steps[connect + 5] !== PRIMER_GONE.join("\n"))
+		violations.push("the optional primer-gone wait does not follow its tap");
+	if (steps[connect + 6] !== HOME_WAIT.join("\n"))
+		violations.push("the home wait does not follow the primer-gone wait");
 	if (steps.some((step) => step.startsWith("- tapOn:") && SAVE.test(step)))
 		violations.push("a step taps Save");
 	if (steps.some((step) => step.includes("notification-primer-enable")))
@@ -287,15 +312,17 @@ describe("the theme proof's first-run dismissals", () => {
 			"the optional primer not-now tap does not follow its wait",
 			"a step finds the primer's Not now by text",
 		]);
-		const primerRequired = stepsOf(theme).flatMap((step) =>
-			step.join("\n") === PRIMER_DECLINE.join("\n") ? step.slice(0, 2) : step,
-		);
+		const without = (target: readonly string[], line: string) =>
+			stepsOf(theme).flatMap((step) =>
+				step.join("\n") === target.join("\n")
+					? step.filter((l) => l !== line)
+					: step,
+			);
+		const primerRequired = without(PRIMER_DECLINE, "    optional: true");
 		expect(firstRunDeclineViolations(primerRequired)).toEqual([
 			"the optional primer not-now tap does not follow its wait",
 		]);
-		const required = stepsOf(theme).flatMap((step) =>
-			step.join("\n") === SHEET_DECLINE.join("\n") ? step.slice(0, 2) : step,
-		);
+		const required = without(SHEET_DECLINE, "    optional: true");
 		expect(firstRunDeclineViolations(required)).toEqual([
 			"the optional Not Now tap does not follow the sheet wait",
 		]);
@@ -303,14 +330,40 @@ describe("the theme proof's first-run dismissals", () => {
 		const at = homeFirst.findIndex(
 			(step) => step.join("\n") === HOME_WAIT.join("\n"),
 		);
-		homeFirst.splice(at - 4, 0, ...homeFirst.splice(at, 1));
+		homeFirst.splice(at - 5, 0, ...homeFirst.splice(at, 1));
 		expect(firstRunDeclineViolations(homeFirst.flat())).toEqual([
 			"the optional sheet wait does not follow custom-connect",
 			"the optional Not Now tap does not follow the sheet wait",
 			"the optional primer wait does not follow the Not Now tap",
 			"the optional primer not-now tap does not follow its wait",
-			"the home wait does not follow the primer not-now tap",
+			"the optional primer-gone wait does not follow its tap",
+			"the home wait does not follow the primer-gone wait",
 		]);
+		// The bounded settle: an unbounded tap, or one Maestro may repeat, fails.
+		expect(
+			firstRunDeclineViolations(
+				without(PRIMER_DECLINE, "    waitToSettleTimeoutMs: 10000"),
+			),
+		).toEqual(["the optional primer not-now tap does not follow its wait"]);
+		expect(
+			firstRunDeclineViolations(
+				without(SHEET_DECLINE, "    waitToSettleTimeoutMs: 10000"),
+			),
+		).toEqual(["the optional Not Now tap does not follow the sheet wait"]);
+		expect(
+			firstRunDeclineViolations(
+				replace(
+					"    retryTapIfNoChange: false",
+					"    retryTapIfNoChange: true",
+				),
+			),
+		).toEqual([
+			"the optional Not Now tap does not follow the sheet wait",
+			"the optional primer not-now tap does not follow its wait",
+		]);
+		expect(
+			firstRunDeclineViolations(without(PRIMER_GONE, "    optional: true")),
+		).toEqual(["the optional primer-gone wait does not follow its tap"]);
 		// The sibling proofs never had the step: the check is not vacuous.
 		expect(
 			firstRunDeclineViolations(connectSteps("projects-create-proof")),
@@ -357,5 +410,97 @@ describe("the theme proof's command-log timestamps", () => {
 		expect(log.replaceAll(secret, "<run-only-redacted>")).toBe(
 			"[+10ms] Input text <run-only-redacted>... COMPLETED\n",
 		);
+	});
+});
+
+const DEBUG_COPY_CALL =
+	/copyRedactedDebug\(\s*join\(ROOT, "maestro", label\),\s*join\(ROOT, "maestro-debug", label\),\s*redact,\s*\)/;
+const RAW_MAESTRO_DIR = /theme-proof\/maestro\//;
+
+describe("the theme proof's redacted Maestro debug output", () => {
+	// The runner's own redaction: the run-only password becomes a marker.
+	const secret = "0123456789abcdef0123456789abcdef0123456789abcdef";
+	const redact = (text: string) =>
+		text.replaceAll(secret, "<run-only-redacted>");
+	const filesUnder = (dir: string): string[] =>
+		readdirSync(dir, { withFileTypes: true }).flatMap((row) =>
+			row.isDirectory()
+				? filesUnder(join(dir, row.name))
+				: [join(dir, row.name)],
+		);
+
+	it("copies text files through the redaction and never a binary file", () => {
+		const root = mkdtempSync(join(tmpdir(), "theme-debug-"));
+		try {
+			const source = join(root, "maestro", "matrix");
+			const run = join(source, "2026-12-05_200832");
+			mkdirSync(run, { recursive: true });
+			// A planted secret in every shape Maestro writes it: the log line,
+			// the command JSON and a step screenshot's bytes.
+			writeFileSync(
+				join(run, "maestro.log"),
+				`Input text ${secret}\nTap on id: notification-primer-not-now\n`,
+			);
+			writeFileSync(
+				join(run, "commands-(theme-matrix).json"),
+				JSON.stringify([{ inputText: { text: secret } }]),
+			);
+			writeFileSync(
+				join(run, "screenshot-❌-1.png"),
+				Buffer.from(`\x89PNG${secret}`, "latin1"),
+			);
+			const destination = join(root, "maestro-debug", "matrix");
+			const result = copyRedactedDebug(source, destination, redact);
+			expect(result).toEqual({
+				copied: [
+					join("2026-12-05_200832", "commands-(theme-matrix).json"),
+					join("2026-12-05_200832", "maestro.log"),
+				],
+				skipped: 1,
+			});
+			const written = filesUnder(destination);
+			expect(written).toHaveLength(2);
+			for (const file of written) {
+				const text = readFileSync(file, "utf8");
+				expect(text).not.toContain(secret);
+				expect(text).toContain("<run-only-redacted>");
+			}
+			expect(
+				existsSync(
+					join(destination, "2026-12-05_200832", "screenshot-❌-1.png"),
+				),
+			).toBe(false);
+			// Negative control: an identity "redaction" leaks the planted secret,
+			// so the assertions above are able to fail.
+			const leaky = join(root, "leaky");
+			copyRedactedDebug(source, leaky, (text) => text);
+			expect(
+				filesUnder(leaky).some((file) =>
+					readFileSync(file, "utf8").includes(secret),
+				),
+			).toBe(true);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it("is wired to the runner's redaction and uploads only the redacted copy", () => {
+		const runner = readFileSync(
+			new URL("./theme-ios-proof.ts", import.meta.url),
+			"utf8",
+		);
+		expect(runner).toMatch(DEBUG_COPY_CALL);
+		const workflow = readFileSync(
+			new URL("../../.github/workflows/e2e.yml", import.meta.url),
+			"utf8",
+		);
+		const start = workflow.indexOf("name: theme-ios-");
+		const upload = workflow.slice(
+			start,
+			workflow.indexOf("retention-days", start),
+		);
+		expect(upload).toContain("/theme-proof/maestro-debug/**");
+		// The raw Maestro directory holds the substituted password: never uploaded.
+		expect(upload).not.toMatch(RAW_MAESTRO_DIR);
 	});
 });

@@ -43,6 +43,7 @@ import {
 } from "./simctl-appearance.ts";
 import {
 	collectThemeFrames,
+	copyRedactedDebug,
 	MAESTRO_DRIVER_STARTUP_TIMEOUT_MS,
 	stampLines,
 } from "./theme-proof-contract.ts";
@@ -418,6 +419,20 @@ async function flowRun(
 		);
 	} catch (error) {
 		await captureFailure(label);
+		// Failed walks only: Maestro's own error is in its debug output, not on
+		// stdout (run 47563158083 exited rc 1 with no failed step printed).
+		try {
+			const debug = copyRedactedDebug(
+				join(ROOT, "maestro", label),
+				join(ROOT, "maestro-debug", label),
+				redact,
+			);
+			note(
+				`maestro debug ${label}: ${debug.copied.length} text files redacted, ${debug.skipped} binary skipped`,
+			);
+		} catch (copyError) {
+			note(`maestro debug unavailable: ${String(copyError).slice(0, 200)}`);
+		}
 		throw error;
 	}
 	const frames = collectThemeFrames(join(ROOT, "maestro", label), shots);

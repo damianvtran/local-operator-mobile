@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
-import { join, relative } from "node:path";
+import {
+	copyFileSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
+import { dirname, join, relative } from "node:path";
 
 /**
  * The theme proof's frame inventory (decision record § 7, PR 2): the picker in
@@ -78,6 +84,42 @@ export function stampLines(
 		start = piece.endsWith("\n");
 	}
 	return { text, atLineStart: start };
+}
+
+/** Maestro debug files that are text, so the redaction can read every byte. */
+const DEBUG_TEXT = /\.(?:log|json|txt|yaml|yml)$/i;
+
+/**
+ * Copy Maestro's debug output (its `--test-output-dir`) for upload, text files
+ * only and each one through the runner's `redact`. The flow's `inputText
+ * ${RELAY_PASSWORD}` puts the run-only relay password into those files, so
+ * the raw directory is never uploaded. Binary files (step screenshots) are
+ * skipped and counted: they cannot be redacted by text replacement, and the
+ * failure frame is captured separately. No link traversal, like
+ * `collectThemeFrames`. Returns the copied relative paths and the skip count.
+ */
+export function copyRedactedDebug(
+	source: string,
+	destination: string,
+	redact: (text: string) => string,
+): { copied: string[]; skipped: number } {
+	const copied: string[] = [];
+	let skipped = 0;
+	const visit = (dir: string) => {
+		for (const row of readdirSync(dir, { withFileTypes: true })) {
+			const path = join(dir, row.name);
+			if (row.isDirectory()) visit(path);
+			else if (row.isFile() && DEBUG_TEXT.test(row.name)) {
+				const rel = relative(source, path);
+				const target = join(destination, rel);
+				mkdirSync(dirname(target), { recursive: true });
+				writeFileSync(target, redact(readFileSync(path, "utf8")));
+				copied.push(rel);
+			} else skipped++;
+		}
+	};
+	visit(source);
+	return { copied: copied.sort(), skipped };
 }
 
 export function collectThemeFrames(output: string, destination: string) {
