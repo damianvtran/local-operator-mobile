@@ -494,9 +494,22 @@ export interface SessionProjection {
 	supplements?: Record<string, Record<string, unknown>>;
 	/** Negotiated sibling keyed by assistant row id; validate in the viewer. */
 	inline_ui?: unknown;
+	/** Latest identified outcomes for `defer_ok` settings switches, keyed by kind
+	 *  (`"model"`, `"effort"`, `"fast"`). Sparse: omitted when empty
+	 *  (`local_operator/mobile/types.py::SessionProjection.settings_results`). */
+	settings_results?: Record<string, SettingsResult>;
 	/** Seed-elision content digest (32-hex sha256 prefix over canonical JSON minus
 	 *  clock fields). Emitted by daemons honoring `?have=` on `/api/sessions/{id}/events`. */
 	digest?: string;
+}
+
+/** One identified outcome of a `defer_ok` settings switch (`set_model` /
+ *  `set_effort`), emitted under `SessionProjection.settings_results[kind]`. */
+export interface SettingsResult {
+	request_id: string;
+	ok: boolean;
+	code?: string | null;
+	message?: string | null;
 }
 
 /** Seed-elision confirmation (`event: unchanged`) emitted when `?have=<digest>`

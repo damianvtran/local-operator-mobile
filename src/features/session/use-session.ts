@@ -18,6 +18,7 @@ import type {
 } from "@/contracts";
 import {
 	configStore,
+	connectionStore,
 	currentWarmScope,
 	listStore,
 	useConnection,
@@ -64,6 +65,7 @@ import type { ImageBytes, RelayError } from "@/relay";
 import { createRefusalGrace, isSilentGatewayWait } from "@/relay/refusal-grace";
 import { readEntry } from "@/state";
 import {
+	attachCatalogueConfigInvalidation,
 	catalogueScopeKey,
 	catalogueStore,
 	readCatalogue,
@@ -116,6 +118,159 @@ const NOOP_STREAM_SINK: SessionStreamSink = {
 	onState: () => {},
 	onError: () => {},
 };
+
+interface HistoryWindowDelegate {
+	fetchPage: (before?: string) => Promise<HistoryResponse>;
+	changed: () => void;
+}
+
+interface RetainedHistoryEntry {
+	owner: ProjectionOwner;
+	window: HistoryWindow;
+	delegate: HistoryWindowDelegate;
+	poolEpoch: number;
+}
+
+const RETAINED_HISTORY_MAX = 12;
+const retainedHistoryWindows = new Map<string, RetainedHistoryEntry>();
+const historyDelegates = new WeakMap<HistoryWindow, HistoryWindowDelegate>();
+const REJECT_DETACHED_HISTORY = (): Promise<HistoryResponse> =>
+	Promise.reject(new Error("History is unavailable."));
+const NOOP_HISTORY_CHANGED = () => {};
+
+function retainedHistoryKey(owner: ProjectionOwner): string {
+	return `${owner.revision}\0${owner.tunnelId ?? ""}\0${owner.sessionId}`;
+}
+
+function createHistoryDelegate(
+	fetchPage: (before?: string) => Promise<HistoryResponse>,
+	changed: () => void,
+): HistoryWindowDelegate {
+	return { fetchPage, changed };
+}
+
+function registerHistoryDelegate(
+	window: HistoryWindow,
+	delegate: HistoryWindowDelegate,
+): void {
+	historyDelegates.set(window, delegate);
+}
+
+// Retain owner-matched `HistoryWindow` state across unmount/remount while its
+// live projection remains valid in RAM so skipping unconditional `/history` on
+// warm revisit never resets `read` back to `"unknown"` (which disables
+// `flagDisjoint` gap detection and strands `olderState` / pinned openers).
+function peekRetainedHistory(
+	owner: ProjectionOwner,
+): RetainedHistoryEntry | null {
+	const key = retainedHistoryKey(owner);
+	const retained = retainedHistoryWindows.get(key);
+	if (!retained) return null;
+	const held = sessions.getState().entries[owner.sessionId];
+	if (
+		retained.poolEpoch !== sessionStreamPool.epoch ||
+		!sameProjectionOwner(retained.owner, owner) ||
+		!held?.projection ||
+		held.hydrated === true ||
+		!sameProjectionOwner(held.owner ?? null, owner)
+	) {
+		retainedHistoryWindows.delete(key);
+		return null;
+	}
+	return retained;
+}
+
+function parkRetainedHistory(key: string, entry: RetainedHistoryEntry): void {
+	retainedHistoryWindows.delete(key);
+	retainedHistoryWindows.set(key, entry);
+	while (retainedHistoryWindows.size > RETAINED_HISTORY_MAX) {
+		const oldest = retainedHistoryWindows.keys().next().value;
+		if (oldest === undefined) break;
+		retainedHistoryWindows.delete(oldest);
+	}
+}
+
+function clearRetainedHistoryExceptRoute(
+	revision: number,
+	tunnelId: string | null,
+): void {
+	for (const [key, retained] of retainedHistoryWindows) {
+		if (
+			retained.owner.revision !== revision ||
+			retained.owner.tunnelId !== tunnelId
+		) {
+			retainedHistoryWindows.delete(key);
+		}
+	}
+}
+
+sessions.subscribe((state) => {
+	if (retainedHistoryWindows.size === 0) return;
+	for (const [key, retained] of retainedHistoryWindows) {
+		const held = state.entries[retained.owner.sessionId];
+		if (
+			!held?.projection ||
+			held.hydrated === true ||
+			!sameProjectionOwner(held.owner ?? null, retained.owner)
+		) {
+			retainedHistoryWindows.delete(key);
+		}
+	}
+});
+
+// Read the module `connectionStore` snapshot defensively: Vitest suites that
+// replace `@/features/auth/connection-provider` with a minimal partial mock
+// throw on accessing an omitted named export.
+function readLiveConnectionState(): ReturnType<
+	typeof connectionStore.getState
+> | null {
+	try {
+		return typeof connectionStore?.getState === "function"
+			? connectionStore.getState()
+			: null;
+	} catch {
+		return null;
+	}
+}
+
+// Check whether the real module `connectionStore` owns this screen's route so
+// unit tests that mock `useConnectionState` without syncing `connectionStore`
+// still exercise render-time refs and `sessionStreamPool.epoch` fencing.
+function isBoundToLiveConnectionStore(owner: ProjectionOwner): boolean {
+	const live = readLiveConnectionState();
+	if (live === null) return false;
+	return (
+		live.revision === owner.revision &&
+		live.tunnelId === owner.tunnelId &&
+		isUsable(live)
+	);
+}
+
+function isOwnerRouteLive(
+	owner: ProjectionOwner,
+	boundToLiveStore: boolean,
+	fallbackIdentity: ProjectionOwner,
+	fallbackUsable: boolean,
+): boolean {
+	if (
+		owner.revision !== fallbackIdentity.revision ||
+		owner.tunnelId !== fallbackIdentity.tunnelId ||
+		!fallbackUsable
+	) {
+		return false;
+	}
+	if (boundToLiveStore) {
+		const live = readLiveConnectionState();
+		if (live !== null) {
+			return (
+				live.revision === owner.revision &&
+				live.tunnelId === owner.tunnelId &&
+				isUsable(live)
+			);
+		}
+	}
+	return true;
+}
 
 /**
  * Everything a session screen reads: the relay client, the projection stream, the
@@ -401,24 +556,91 @@ export const useSessionRuntime = (
 	// account/session's cached rows cannot paint before effect cleanup runs.
 	const historyWindow = useMemo(() => {
 		const owner = identity;
-		return new HistoryWindow(
+		const retained = endpoints !== null ? peekRetainedHistory(owner) : null;
+		if (retained !== null) return retained.window;
+		const delegate = createHistoryDelegate(
 			(before) => {
 				if (!endpoints || !sameProjectionOwner(owner, currentIdentity.current))
 					return Promise.reject(new Error("History is unavailable."));
 				return endpoints.history(sessionId, { before, inlineUi: true });
 			},
 			() => historyChanged((revision) => revision + 1),
+		);
+		const reader = new HistoryWindow(
+			(before) => delegate.fetchPage(before),
+			() => delegate.changed(),
 			// A hole left by a background, a network change or a stream reconnect
 			// is filled from the relay without the reader acting (the TestFlight
 			// "Reload from latest messages" report); only a fill that runs out of
 			// budget surfaces, as a quiet notice.
 			{ autoHeal: true },
 		);
+		registerHistoryDelegate(reader, delegate);
+		return reader;
 	}, [endpoints, identity, sessionId]);
 	useEffect(() => {
 		historyWindow.activate();
 		return () => historyWindow.retire();
 	}, [historyWindow]);
+	useEffect(() => {
+		const owner = identity;
+		const key = retainedHistoryKey(owner);
+		const delegate = historyDelegates.get(historyWindow);
+		if (delegate) {
+			delegate.fetchPage = (before) => {
+				if (!endpoints || !sameProjectionOwner(owner, currentIdentity.current))
+					return Promise.reject(new Error("History is unavailable."));
+				return endpoints.history(sessionId, { before, inlineUi: true });
+			};
+			delegate.changed = () => historyChanged((revision) => revision + 1);
+		}
+		if (endpoints === null) {
+			retainedHistoryWindows.delete(key);
+		} else {
+			clearRetainedHistoryExceptRoute(owner.revision, owner.tunnelId);
+			if (retainedHistoryWindows.get(key)?.window === historyWindow) {
+				retainedHistoryWindows.delete(key);
+			}
+		}
+		const historyPoolEpoch = sessionStreamPool.epoch;
+		const boundToLiveStore = isBoundToLiveConnectionStore(owner);
+		// If a disjoint frame arrived while lingering and was accepted during the
+		// initial render before `activate()` ran, start auto-heal now.
+		if (historyWindow.hasGap && historyWindow.healState === "idle") {
+			void historyWindow.heal();
+		}
+		return () => {
+			if (delegate) {
+				delegate.fetchPage = REJECT_DETACHED_HISTORY;
+				delegate.changed = NOOP_HISTORY_CHANGED;
+			}
+			const held = sessions.getState().entries[sessionId];
+			const canRetain =
+				delegate !== undefined &&
+				endpoints !== null &&
+				historyWindow.read === "ok" &&
+				held?.projection != null &&
+				held.hydrated !== true &&
+				sameProjectionOwner(held.owner ?? null, owner) &&
+				sessionStreamPool.epoch === historyPoolEpoch &&
+				isOwnerRouteLive(
+					owner,
+					boundToLiveStore,
+					currentIdentity.current,
+					currentUsableRef.current,
+				);
+			if (canRetain) {
+				parkRetainedHistory(key, {
+					owner,
+					window: historyWindow,
+					delegate,
+					poolEpoch: historyPoolEpoch,
+				});
+			} else if (retainedHistoryWindows.get(key)?.window === historyWindow) {
+				retainedHistoryWindows.delete(key);
+			}
+		};
+	}, [endpoints, historyWindow, identity, sessionId]);
 	/** The stream effect does not re-run per reader; it reaches the current one
 	 *  through this ref. */
 	const historyRef = useRef(historyWindow);
@@ -496,6 +718,12 @@ export const useSessionRuntime = (
 
 	const currentIdentity = useRef(identity);
 	currentIdentity.current = identity;
+	const currentUsableRef = useRef(false);
+	currentUsableRef.current =
+		isUsable(snapshot) &&
+		endpoints !== null &&
+		source.reason === "ok" &&
+		(providerConnection.lastError ?? null) === null;
 	/** Set by a return to the foreground to the resume gate's verdict; the first
 	 *  frame after it decides whether the newest history page is read at all
 	 *  (`resumeHistoryRead`: only when that frame does not overlap what is held).
@@ -539,6 +767,21 @@ export const useSessionRuntime = (
 		const { identity: owner, focused, endpoints, reason } = visit;
 		// Evict any lingering stream left over from a previous account or computer.
 		sessionStreamPool.clearExceptRoute(owner.revision, owner.tunnelId);
+		const endOwnedStream = () => {
+			const held = sessions.getState().entries[sessionId];
+			if (
+				held &&
+				(held.owner == null || sameProjectionOwner(held.owner, owner))
+			) {
+				sessions.getState().endStream(sessionId);
+			}
+		};
+		// When the route stops being usable (auth expiry, refusal, sign-out), drop
+		// any already-parked stream immediately even if this screen is blurred.
+		if (endpoints === null) {
+			sessionStreamPool.evict(owner);
+			endOwnedStream();
+		}
 		// A hidden or unnamed screen has no stream to open (Q10).
 		if (!focused || !hasSessionId(sessionId)) return;
 		// Refocus is a new visit, not evidence that the old leg dropped. Retain
@@ -558,6 +801,8 @@ export const useSessionRuntime = (
 		let terminalError = false;
 		let activeHandle: LingerableStream | null = null;
 		let activeAwaitingSeed = false;
+		let activePoolEpoch = sessionStreamPool.epoch;
+		let boundToLiveStore = isBoundToLiveConnectionStore(owner);
 		/* A gateway refusal on a stream that was serving moments ago is a
 		 * reconnect for two minutes, not a terminal block (`refusal-grace.ts`;
 		 * field report 2026-11-17: "login may have expired, or billing may be
@@ -570,15 +815,6 @@ export const useSessionRuntime = (
 		const clearSeedGrace = () => {
 			cancelSeedGrace?.();
 			cancelSeedGrace = null;
-		};
-		const endOwnedStream = () => {
-			const held = sessions.getState().entries[sessionId];
-			if (
-				held &&
-				(held.owner == null || sameProjectionOwner(held.owner, owner))
-			) {
-				sessions.getState().endStream(sessionId);
-			}
 		};
 		const scheduleRetry = (
 			missedProjection: boolean,
@@ -626,6 +862,8 @@ export const useSessionRuntime = (
 			)
 				return;
 			if (endpoints === null) {
+				sessionStreamPool.evict(owner);
+				endOwnedStream();
 				setLoading(reason === "pending");
 				return;
 			}
@@ -639,6 +877,8 @@ export const useSessionRuntime = (
 			}
 			const adopted =
 				options?.bypassLinger === true ? null : sessionStreamPool.take(owner);
+			activePoolEpoch = sessionStreamPool.epoch;
+			boundToLiveStore = isBoundToLiveConnectionStore(owner);
 			if (!sameProjectionOwner(ageOwner.current, owner)) {
 				ageOwner.current = owner;
 				const held = sessions.getState().entries[sessionId];
@@ -874,6 +1114,7 @@ export const useSessionRuntime = (
 						const held = sessions.getState().entries[sessionId];
 						if (
 							held?.projection &&
+							held.hydrated !== true &&
 							sameProjectionOwner(held.owner ?? null, owner) &&
 							typeof held.projection.digest === "string" &&
 							held.projection.digest.length > 0
@@ -917,9 +1158,17 @@ export const useSessionRuntime = (
 			active = false;
 			cancelRetry?.();
 			clearSeedGrace();
-			const sameRoute =
-				owner.revision === currentIdentity.current.revision &&
-				owner.tunnelId === currentIdentity.current.tunnelId;
+			// Check both the pool's clear epoch (catches `beginRoute` / `noteError`
+			// clearing the pool before an unmounted child re-renders) and live
+			// route usability so refused/signed-out/old-route sockets never linger.
+			const routeLiveForLinger =
+				sessionStreamPool.epoch === activePoolEpoch &&
+				isOwnerRouteLive(
+					owner,
+					boundToLiveStore,
+					currentIdentity.current,
+					currentUsableRef.current,
+				);
 			const held = sessions.getState().entries[sessionId];
 			const hasLiveOwnedProjection =
 				held?.projection != null &&
@@ -931,17 +1180,29 @@ export const useSessionRuntime = (
 				!activeAwaitingSeed &&
 				!terminalError &&
 				!recovering.current &&
-				sameRoute &&
+				routeLiveForLinger &&
 				hasLiveOwnedProjection &&
 				AppState.currentState !== "background";
 			if (canLinger && activeHandle !== null) {
 				const parkedHandle = activeHandle;
 				activeHandle = null;
 				retireStream = null;
+				const parkedBoundToLiveStore = boundToLiveStore;
 				sessionStreamPool.park({
 					owner,
 					handle: parkedHandle,
 					onParkedFrame: (frame) => {
+						if (parkedBoundToLiveStore) {
+							const live = readLiveConnectionState();
+							if (
+								live !== null &&
+								(live.revision !== owner.revision ||
+									live.tunnelId !== owner.tunnelId ||
+									!isUsable(live))
+							) {
+								return false;
+							}
+						}
 						if (frame.kind === "projection") {
 							if (frame.data.session_id !== sessionId) return false;
 							sessions
@@ -1053,8 +1314,10 @@ export const useSessionRuntime = (
 			const held = sessions.getState().entries[sessionId];
 			const hasCachedTail =
 				held?.projection != null &&
+				held.hydrated !== true &&
 				sameProjectionOwner(held.owner ?? null, owner) &&
 				held.projection.transcript.length > 0 &&
+				historyWindow.read === "ok" &&
 				!historyWindow.hasGap;
 			const shouldReadHistory = wantHistory && (forceHistory || !hasCachedTail);
 			if (!hasCachedTail) setLoading(true);
@@ -1176,6 +1439,9 @@ export const useSessionRuntime = (
 	 * every (re)connect sends names none and costs nothing
 	 * (`catalogueRereadOnConfig`). */
 	useEffect(() => {
+		// Ensure config-stream invalidation stays attached across session unmounts
+		// even when the provider root is mocked in isolation; deduplicated per store.
+		attachCatalogueConfigInvalidation(configStore, catalogueRereadOnConfig);
 		let seen = configStore.getState().frameCount;
 		return configStore.subscribe((next) => {
 			if (next.frameCount === seen) return;
@@ -1206,9 +1472,14 @@ export const useSessionRuntime = (
 	// Keep turn actions ready across focus return when the same-owner live
 	// projection stayed continuously fed by an active lingering SSE stream.
 	// Cold mounts, hydrated disk frames, expired/evicted streams, disconnects,
-	// and owner switches remain gated until the replacement visit's seed lands.
+	// refused/signed-out routes, and owner switches remain gated.
+	const routeLive =
+		endpoints !== null &&
+		source.reason === "ok" &&
+		(error ?? providerConnection.lastError) == null;
 	const turnActionsReady =
 		focused &&
+		routeLive &&
 		ownsProjection &&
 		!hydrated &&
 		entry.connected &&

@@ -113,6 +113,7 @@ import {
 	type ResumeClock,
 } from "@/features/session/resume-hold";
 import {
+	catalogueRereadOnConfig,
 	insideResumeWindow,
 	STREAM_WAKE_SILENCE_MS,
 	shouldWakeStream,
@@ -131,7 +132,10 @@ import {
 	type StreamStatus,
 } from "@/relay";
 import { createRefusalGrace, rearmableOnWake } from "@/relay/refusal-grace";
-import { catalogueStore } from "@/state/catalogue-store";
+import {
+	attachCatalogueConfigInvalidation,
+	catalogueStore,
+} from "@/state/catalogue-store";
 import { type ConfigSnapshot, createConfigStore } from "@/state/config-store";
 import {
 	type ConnectionSnapshot,
@@ -829,6 +833,7 @@ export const ConnectionProvider = ({
 	 *  grant), never for private content. */
 	const revokeAuthorization = useCallback(
 		(afterRevoke?: () => Promise<void>): Promise<boolean> => {
+			sessionStreamPool.clearAll();
 			agentAvatarCache.clear();
 			/* A rotation cached for the session that just ended must never be handed
 			 * to the next one (review round 1, R1-n2). */
@@ -944,6 +949,11 @@ export const ConnectionProvider = ({
 				retryAfterMs: error.retryAfterMs ?? null,
 				storageRefusal: storageRefusalOf(error),
 			});
+			// Clear any lingering session SSE streams as soon as the route stops
+			// being usable (e.g. 401 session expiry / gateway refusal).
+			if (!isUsable(connectionStore.getState())) {
+				sessionStreamPool.clearAll();
+			}
 		},
 		[recordDiagnostic, revokeAuthorization],
 	);
@@ -1526,6 +1536,15 @@ export const ConnectionProvider = ({
 		[stopConfig],
 	);
 
+	// Keep the shared commands/models catalogue store invalidated on
+	// `/api/config/events` changes/resyncs even when no `<Session />` screen is
+	// mounted (e.g. while browsing the conversation list).
+	useEffect(
+		() =>
+			attachCatalogueConfigInvalidation(configStore, catalogueRereadOnConfig),
+		[],
+	);
+
 	/**
 	 * THE RESUME OWNER for the route-level streams (the list and the config
 	 * stream). Before this, neither had any AppState handling: the OS killed
@@ -1651,6 +1670,9 @@ export const ConnectionProvider = ({
 			retryRef.current = null;
 			routeRetryRef.current = null;
 			connectionStore.getState().startRoute(route);
+			// Bump the linger pool epoch after advancing `revision` so an unmounting
+			// `<Session />` that did not re-render cannot re-park the prior route's socket.
+			sessionStreamPool.clearAll();
 			// Keep route ownership independent from the dispatch generation: a 401
 			// closes dispatch immediately, but its typed onError must still reach
 			// this route's refusal surface rather than disappear as a stale event.

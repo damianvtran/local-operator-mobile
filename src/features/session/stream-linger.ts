@@ -81,6 +81,7 @@ export function createSessionStreamPool(options?: {
 	const maxEntries = options?.maxEntries ?? SSE_LINGER_MAX;
 	const pool = new Map<string, ParkedStream>();
 	let wasNonEmpty = false;
+	let clearEpoch = 0;
 
 	const notifyOccupancy = () => {
 		const nonEmpty = pool.size > 0;
@@ -119,6 +120,14 @@ export function createSessionStreamPool(options?: {
 		/** Current count of lingering streams (diagnostics and tests). */
 		get size(): number {
 			return pool.size;
+		},
+
+		/** Monotonic counter bumped on every `clearAll()` (logout, route start,
+		 *  auth refusal, app background). A stream opened under an earlier epoch
+		 *  must never park during unmount even if its component did not re-render
+		 *  before being removed from the tree. */
+		get epoch(): number {
+			return clearEpoch;
 		},
 
 		/** Parks a healthy, seeded stream under `owner`, enforcing the LRU cap. */
@@ -203,18 +212,22 @@ export function createSessionStreamPool(options?: {
 		/** Immediately closes all parked streams belonging to any other route
 		 *  (`revision` or `tunnelId` mismatch). */
 		clearExceptRoute(revision: number, tunnelId: string | null): void {
+			let evicted = false;
 			for (const entry of [...pool.values()]) {
 				if (
 					entry.owner.revision !== revision ||
 					entry.owner.tunnelId !== tunnelId
 				) {
 					evictEntry(entry);
+					evicted = true;
 				}
 			}
+			if (evicted) clearEpoch += 1;
 		},
 
 		/** Immediately closes every lingering stream (logout, route switch, app background). */
 		clearAll(): void {
+			clearEpoch += 1;
 			for (const entry of [...pool.values()]) {
 				evictEntry(entry);
 			}

@@ -109,6 +109,7 @@ import type {
 	SessionProjection,
 	SessionSummary,
 	SessionTagsResponse,
+	SettingsResult,
 	SkillEntry,
 	SkillExpansionReceipt,
 	SkillsResponse,
@@ -1056,6 +1057,19 @@ export const sessionProjectionSchema = z.looseObject({
 		.optional(),
 	/** Optional viewer presentation; malformed bytes must not reject the frame. */
 	inline_ui: z.unknown().optional(),
+	/** Sparse per-kind outcomes for `defer_ok` settings switches, keyed by kind
+	 *  (`"model"`, `"effort"`, `"fast"`). Matched client-side by `request_id`. */
+	settings_results: z
+		.record(
+			z.string(),
+			z.looseObject({
+				request_id: z.string(),
+				ok: z.boolean(),
+				code: z.string().nullish(),
+				message: z.string().nullish(),
+			}),
+		)
+		.optional(),
 	/** Seed-elision content digest stamped when the stream opted in via `?have=`. */
 	digest: z.string().optional(),
 });
@@ -3121,6 +3135,7 @@ export type {
 	SessionProjection,
 	SessionSummary,
 	SessionTagsResponse,
+	SettingsResult,
 	SkillEntry,
 	SkillExpansionReceipt,
 	SkillsResponse,

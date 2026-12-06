@@ -7,6 +7,7 @@ import {
 	formatSessionAge,
 	SessionAgeLabel,
 } from "@/features/session/components/session-age-label";
+import { catalogueRereadOnConfig } from "@/features/session/resume-plan";
 import { sessions } from "@/features/session/runtime";
 import {
 	SSE_LINGER_MAX,
@@ -22,12 +23,14 @@ import { RelayEndpoints } from "@/relay/endpoints";
 import { RelayHttpClient } from "@/relay/http";
 import { decodeFrame } from "@/relay/sse";
 import {
+	attachCatalogueConfigInvalidation,
 	CATALOGUE_TTL_MS,
 	catalogueStore,
 	createCatalogueStore,
 } from "@/state/catalogue-store";
+import { createConfigStore } from "@/state/config-store";
 import { createProjectionStore } from "@/state/projection-store";
-import type { WarmScope } from "@/state/warm-cache";
+import { createWarmCache, type WarmScope } from "@/state/warm-cache";
 import { installDomShim } from "@/testing/dom-shim";
 import { fixtureBody } from "@/testing/fixture-relay";
 
@@ -39,7 +42,13 @@ const connState = vi.hoisted(() => ({
 		mode: "lan";
 		baseUrl: string;
 	} | null,
-	phase: "live" as const,
+	phase: "live" as
+		| "live"
+		| "signed-out"
+		| "refused"
+		| "minting"
+		| "discovering",
+	surface: "live" as "live" | "sign-in",
 	revision: 1,
 	tunnelId: null as string | null,
 }));
@@ -163,11 +172,18 @@ const unchangedEvent = (payload: {
 }) => `event: unchanged\ndata: ${JSON.stringify(payload)}\n\n`;
 
 const EVENTS_PATH_RE = /^\/api\/sessions\/([^/]+)\/events$/;
+const UUID_RE =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function createMockTransport(options?: {
 	models?: () => Promise<{ models: ModelEntry[] }>;
 	commands?: () => Promise<{ commands: SlashCommand[] }>;
 	command?: (body: Record<string, unknown>) => Promise<Response>;
+	history?: (before: string | null) => Promise<{
+		entries: SessionProjection["transcript"];
+		has_more: boolean;
+		unavailable?: boolean;
+	}>;
 }) {
 	const requests: { path: string; search: string; body?: unknown }[] = [];
 	const streams: {
@@ -205,7 +221,11 @@ function createMockTransport(options?: {
 			);
 		}
 		if (url.pathname.endsWith("/history")) {
-			return Response.json({ entries: [], has_more: false });
+			return Response.json(
+				options?.history
+					? await options.history(url.searchParams.get("before"))
+					: { entries: BASE_PROJECTION.transcript, has_more: false },
+			);
 		}
 		if (url.pathname === "/api/commands") {
 			return Response.json(
@@ -264,14 +284,14 @@ afterEach(() => {
 	sessions.getState().reset();
 	catalogueStore.getState().reset();
 	connState.route = { mode: "lan", baseUrl: "https://relay.invalid" };
+	connState.phase = "live";
+	connState.surface = "live";
 	connState.revision = 1;
 	connState.tunnelId = null;
 	warmScopeState.current = { accountId: "acct-a", routeKey: "computer-a" };
 	listCapabilities.current = { seed_digest: { available: true } };
-	configSnapshot.frameCount = 0;
 	configSnapshot.changedKeys = [];
 	configSnapshot.resynced = false;
-	configListeners.clear();
 	appState.currentState = "active";
 	appState.listeners.clear();
 	vi.useRealTimers();
@@ -395,13 +415,31 @@ describe("Slice 3A — owner-tagged ProjectionStore & instant remount", () => {
 				.getState()
 				.confirmUnchanged("s1", { digest: "wrong", version: 6 }, true, ownerA),
 		).toBe(false);
+		// Matching owner + digest on a LIVE entry patches clock/version fields.
+		expect(
+			store
+				.getState()
+				.confirmUnchanged(
+					"s1",
+					{ digest: "digest-a", version: 9, activity_started_s: 42 },
+					false,
+					ownerA,
+				),
+		).toBe(true);
+		expect(store.getState().entries.s1?.connected).toBe(true);
+		expect(store.getState().entries.s1?.awaitingSnapshot).toBe(false);
+		expect(store.getState().entries.s1?.projection?.version).toBe(9);
+		expect(store.getState().entries.s1?.projection?.activity_started_s).toBe(
+			42,
+		);
+
 		// Foreign owner CAN hydrate its own warm cache over ownerA's stale entry.
 		expect(store.getState().hydrate("s1", projB, ownerB, 1234)).toBe(true);
 		expect(store.getState().entries.s1?.owner).toEqual(ownerB);
 		expect(store.getState().entries.s1?.hydrated).toBe(true);
 		expect(store.getState().entries.s1?.lastFrameAt).toBe(1234);
 
-		// Matching owner + digest clears `hydrated` and patches clock fields.
+		// Hydrated warm-cache entries NEVER accept confirmUnchanged (inline_ui was stripped).
 		expect(
 			store
 				.getState()
@@ -411,14 +449,8 @@ describe("Slice 3A — owner-tagged ProjectionStore & instant remount", () => {
 					true,
 					ownerB,
 				),
-		).toBe(true);
-		expect(store.getState().entries.s1?.hydrated).toBeUndefined();
-		expect(store.getState().entries.s1?.connected).toBe(true);
-		expect(store.getState().entries.s1?.awaitingSnapshot).toBe(false);
-		expect(store.getState().entries.s1?.projection?.version).toBe(9);
-		expect(store.getState().entries.s1?.projection?.activity_started_s).toBe(
-			42,
-		);
+		).toBe(false);
+		expect(store.getState().entries.s1?.hydrated).toBe(true);
 	});
 });
 
@@ -843,6 +875,7 @@ describe("Slice 3A — defer_ok, combined set_model+effort & optimistic chip rol
 				provider: MODEL_B.provider,
 				model_id: MODEL_B.model_id,
 				defer_ok: true,
+				request_id: expect.any(String),
 			});
 			await act(async () => {
 				deferred
@@ -864,6 +897,7 @@ describe("Slice 3A — defer_ok, combined set_model+effort & optimistic chip rol
 				op: "set_effort",
 				effort: "high",
 				defer_ok: true,
+				request_id: expect.any(String),
 			});
 			await act(async () => {
 				deferred
@@ -989,6 +1023,529 @@ describe("Slice 3A — isolated 1 Hz age ticker (zero idle screen re-renders)", 
 			expect(formatSessionAge(start, start + 5_000)).toBe("5s");
 			expect(formatSessionAge(start, start + 125_000)).toBe("2m");
 			expect(formatSessionAge(start, start + 7_200_000)).toBe("1h");
+		} finally {
+			await act(async () => root.unmount());
+			dom.dispose();
+		}
+	});
+});
+
+describe("Slice 3A — Wave 1 review regressions (B1, B2, M1–M4)", () => {
+	it("B1: auth expiry / signed-out transition aborts live SSE without parking and flips turnActionsReady false", async () => {
+		vi.useFakeTimers();
+		const { streams } = createMockTransport();
+		const sid = "b1-auth-expiry";
+		const dom = installDomShim();
+		const root = createRoot(dom.container as Element);
+		let latest!: ReturnType<typeof useSessionRuntime>;
+		function Screen({ focused = true }: { focused?: boolean }) {
+			latest = useSessionRuntime(sid, focused);
+			return null;
+		}
+		try {
+			await act(async () => root.render(createElement(Screen)));
+			await act(async () =>
+				streams[0]?.send(projectionEvent(sid, { activity: "before-expiry" })),
+			);
+			expect(latest.turnActionsReady).toBe(true);
+			expect(sessions.getState().entries[sid]?.connected).toBe(true);
+
+			// Phase flips to signed-out on the SAME revision + tunnelId (endpoints -> null).
+			connState.phase = "signed-out";
+			connState.surface = "sign-in";
+			await act(async () => root.render(createElement(Screen)));
+
+			expect(sessionStreamPool.size).toBe(0);
+			expect(streams[0]?.signal?.aborted).toBe(true);
+			expect(sessions.getState().entries[sid]?.connected).toBe(false);
+			expect(latest.turnActionsReady).toBe(false);
+
+			// Also verify a blurred parked stream is evicted when route becomes unusable.
+			connState.phase = "live";
+			connState.surface = "live";
+			await act(async () =>
+				root.render(createElement(Screen, { focused: true })),
+			);
+			await act(async () =>
+				streams[1]?.send(
+					projectionEvent(sid, {
+						version: BASE_PROJECTION.version + 1,
+						activity: "reconnected",
+					}),
+				),
+			);
+			await act(async () =>
+				root.render(createElement(Screen, { focused: false })),
+			);
+			expect(sessionStreamPool.size).toBe(1);
+			connState.phase = "refused";
+			await act(async () =>
+				root.render(createElement(Screen, { focused: false })),
+			);
+			expect(sessionStreamPool.size).toBe(0);
+			expect(streams[1]?.signal?.aborted).toBe(true);
+			expect(sessions.getState().entries[sid]?.connected).toBe(false);
+			expect(latest.turnActionsReady).toBe(false);
+		} finally {
+			await act(async () => root.unmount());
+			dom.dispose();
+		}
+	});
+
+	it("M1: beginRoute clearAll followed by parent unmount without re-rendering does not re-park the old route stream", async () => {
+		vi.useFakeTimers();
+		const { streams } = createMockTransport();
+		const sid = "m1-route-switch";
+		const dom = installDomShim();
+		const root = createRoot(dom.container as Element);
+		function Child() {
+			useSessionRuntime(sid, true);
+			return null;
+		}
+		function Parent({ show }: { show: boolean }) {
+			return show ? createElement(Child) : null;
+		}
+		try {
+			await act(async () => root.render(createElement(Parent, { show: true })));
+			await act(async () => streams[0]?.send(projectionEvent(sid)));
+			expect(streams[0]?.signal?.aborted).toBe(false);
+
+			// Simulate beginRoute(): clears pool & updates route state, then parent
+			// immediately unmounts Child without ever re-rendering Child first.
+			connState.revision = 2;
+			connState.tunnelId = "computer-b";
+			sessionStreamPool.clearAll();
+			await act(async () =>
+				root.render(createElement(Parent, { show: false })),
+			);
+
+			expect(sessionStreamPool.size).toBe(0);
+			expect(streams[0]?.signal?.aborted).toBe(true);
+			expect(sessions.getState().entries[sid]?.connected).toBe(false);
+		} finally {
+			await act(async () => root.unmount());
+			dom.dispose();
+		}
+	});
+
+	it("M2: warmCache strips digest with inline_ui, hydrated frame skips ?have= & fetches /history, and confirmUnchanged rejects missing digest & older versions", async () => {
+		const bag = new Map<string, string>();
+		const cache = createWarmCache(
+			{
+				get: async (k) => bag.get(k) ?? null,
+				set: async (k, v) => {
+					bag.set(k, v);
+				},
+				remove: async (k) => {
+					bag.delete(k);
+				},
+				keys: async () => [...bag.keys()],
+			},
+			{ now: () => 10_000 },
+		);
+		const scope: WarmScope = { accountId: "acct-a", routeKey: "computer-a" };
+		const savedProj: SessionProjection = {
+			...BASE_PROJECTION,
+			session_id: "m2-warm",
+			version: 12,
+			digest: "digest-with-inline-ui",
+			inline_ui: {
+				"row-1": [{ id: "card-1", kind: "status", text: "ok" } as never],
+			},
+		};
+		await cache.saveSession(scope, "m2-warm", savedProj);
+		const reloaded = await cache.loadSession(scope, "m2-warm");
+		expect(reloaded).not.toBeNull();
+		expect(reloaded?.projection.inline_ui).toBeUndefined();
+		expect(reloaded?.projection.digest).toBeUndefined();
+
+		// Even if a hydrated entry somehow carried a digest (e.g. legacy cache entry),
+		// useSessionRuntime must NOT send ?have=<digest> and MUST fetch /history.
+		const owner = { revision: 1, tunnelId: null, sessionId: "m2-hydrated" };
+		sessions.getState().hydrate(
+			"m2-hydrated",
+			{
+				...BASE_PROJECTION,
+				session_id: "m2-hydrated",
+				digest: "stale-disk-digest",
+			},
+			owner,
+			9_000,
+		);
+		const { requests, streams } = createMockTransport();
+		const dom = installDomShim();
+		const root = createRoot(dom.container as Element);
+		function Screen() {
+			useSessionRuntime("m2-hydrated", true);
+			return null;
+		}
+		try {
+			await act(async () => root.render(createElement(Screen)));
+			expect(streams[0]?.have).toBe("");
+			expect(requests.some((r) => r.path.endsWith("/history"))).toBe(true);
+		} finally {
+			await act(async () => root.unmount());
+			dom.dispose();
+		}
+
+		// confirmUnchanged rejects missing local digest AND older versions (dropped-older).
+		const store = createProjectionStore();
+		const projNoDigest: SessionProjection = {
+			...BASE_PROJECTION,
+			session_id: "s-no-digest",
+			version: 10,
+		};
+		delete projNoDigest.digest;
+		store.getState().applyFrame("s-no-digest", projNoDigest, true, {
+			revision: 1,
+			tunnelId: null,
+			sessionId: "s-no-digest",
+		});
+		expect(
+			store
+				.getState()
+				.confirmUnchanged(
+					"s-no-digest",
+					{ digest: "any-digest", version: 11 },
+					false,
+					{ revision: 1, tunnelId: null, sessionId: "s-no-digest" },
+				),
+		).toBe(false);
+
+		const projLive: SessionProjection = {
+			...BASE_PROJECTION,
+			session_id: "s-ver",
+			version: 50,
+			digest: "same-digest",
+		};
+		const verOwner = { revision: 1, tunnelId: null, sessionId: "s-ver" };
+		store.getState().applyFrame("s-ver", projLive, true, verOwner);
+		expect(
+			store
+				.getState()
+				.confirmUnchanged(
+					"s-ver",
+					{ digest: "same-digest", version: 40, activity_started_s: 1 },
+					false,
+					verOwner,
+				),
+		).toBe(false);
+		expect(store.getState().entries["s-ver"]?.projection?.version).toBe(50);
+		expect(store.getState().entries["s-ver"]?.droppedFrames).toBe(1);
+	});
+
+	it("B2: queued defer_ok keeps optimistic chip across unrelated idle repaints and reconciles via settings_results[kind]", async () => {
+		const deferred: {
+			resolve: (r: Response) => void;
+			body: Record<string, unknown>;
+		}[] = [];
+		const { client } = createMockTransport({
+			command: (body) =>
+				new Promise<Response>((resolve) => {
+					deferred.push({ resolve, body });
+				}),
+		});
+		const dom = installDomShim();
+		const root = createRoot(dom.container as Element);
+		let projection: SessionProjection = {
+			...BASE_PROJECTION,
+			session_id: "b2-defer",
+			version: 1,
+			streaming: true,
+			model_selector: MODEL_A.selector,
+			model_label: MODEL_A.name,
+			effort: "low",
+		};
+		let sm!: ReturnType<typeof useStoredModel>;
+		function Screen({ proj }: { proj: SessionProjection }) {
+			sm = useStoredModel({
+				client,
+				sessionId: "b2-defer",
+				enabled: false,
+				ended: false,
+				projection: proj,
+			});
+			return null;
+		}
+		try {
+			await act(async () =>
+				root.render(createElement(Screen, { proj: projection })),
+			);
+
+			// 1. Queued model switch rejected later via settings_results.model.ok === false.
+			let pModel!: Promise<void>;
+			await act(async () => {
+				pModel = sm.selectModel(MODEL_B);
+				await Promise.resolve();
+			});
+			const req1 = deferred.shift();
+			const modelReqId = req1?.body.request_id as string;
+			expect(modelReqId).toMatch(UUID_RE);
+			expect(req1?.body.defer_ok).toBe(true);
+			await act(async () => {
+				req1?.resolve(Response.json({ ok: true, detail: "queued" }));
+				await pModel;
+			});
+
+			// Unrelated idle repaint before deferred execution must NOT revert chip!
+			projection = { ...projection, version: 2, streaming: false };
+			await act(async () =>
+				root.render(createElement(Screen, { proj: projection })),
+			);
+			expect(sm.optimisticModel).toEqual(MODEL_B);
+			expect(sm.settingsError).toBeNull();
+
+			// Foreign request_id in settings_results is ignored.
+			projection = {
+				...projection,
+				version: 3,
+				settings_results: {
+					model: {
+						request_id: "00000000-0000-0000-0000-000000000000",
+						ok: false,
+						code: "stale",
+						message: "Stale failure",
+					},
+				},
+			};
+			await act(async () =>
+				root.render(createElement(Screen, { proj: projection })),
+			);
+			expect(sm.optimisticModel).toEqual(MODEL_B);
+			expect(sm.settingsError).toBeNull();
+
+			// Matching request_id failure rolls back chip AND surfaces settingsError.
+			projection = {
+				...projection,
+				version: 4,
+				settings_results: {
+					model: {
+						request_id: modelReqId,
+						ok: false,
+						code: "model_unavailable",
+						message: "Provider offline",
+					},
+				},
+			};
+			await act(async () =>
+				root.render(createElement(Screen, { proj: projection })),
+			);
+			expect(sm.optimisticModel).toBeNull();
+			expect(sm.settingsError).toBe("model");
+
+			// 2. Matching request_id ok: true clears effort chip cleanly without error.
+			let pEffort!: Promise<void>;
+			await act(async () => {
+				pEffort = sm.selectEffort("high", MODEL_A);
+				await Promise.resolve();
+			});
+			const req2 = deferred.shift();
+			const effortReqId = req2?.body.request_id as string;
+			expect(effortReqId).toEqual(expect.any(String));
+			await act(async () => {
+				req2?.resolve(Response.json({ ok: true, detail: "queued" }));
+				await pEffort;
+			});
+			projection = {
+				...projection,
+				version: 5,
+				effort: "high",
+				settings_results: {
+					effort: { request_id: effortReqId, ok: true },
+				},
+			};
+			await act(async () =>
+				root.render(createElement(Screen, { proj: projection })),
+			);
+			expect(sm.optimisticEffort).toBeNull();
+			expect(sm.settingsError).toBeNull();
+
+			// 3. Legacy synchronous 200 ack (detail !== "queued") reconciles on idle version bump.
+			let pLegacy!: Promise<void>;
+			await act(async () => {
+				pLegacy = sm.selectEffort("medium", MODEL_A);
+				await Promise.resolve();
+			});
+			await act(async () => {
+				deferred
+					.shift()
+					?.resolve(Response.json({ ok: true, detail: "accepted" }));
+				await pLegacy;
+			});
+			expect(sm.optimisticEffort).toBe("medium");
+			projection = {
+				...projection,
+				version: 6,
+				streaming: false,
+				effort: "high",
+			};
+			await act(async () =>
+				root.render(createElement(Screen, { proj: projection })),
+			);
+			expect(sm.optimisticEffort).toBeNull();
+		} finally {
+			await act(async () => root.unmount());
+			dom.dispose();
+		}
+	});
+
+	it("M4: config frame while no session is mounted invalidates catalogueStore, and invalidate resets in-flight loading flag", async () => {
+		// Part A: real ConfigStore invalidates catalogueStore even with 0 sessions mounted.
+		const realConfig = createConfigStore();
+		const detach = attachCatalogueConfigInvalidation(
+			realConfig,
+			catalogueRereadOnConfig,
+		);
+		let modelFetches = 0;
+		const { client } = createMockTransport({
+			models: async () => {
+				modelFetches += 1;
+				return { models: modelFetches === 1 ? [MODEL_A] : [MODEL_A, MODEL_B] };
+			},
+		});
+		try {
+			await catalogueStore.getState().fetchModels("scope-a", client);
+			expect(modelFetches).toBe(1);
+			realConfig.getState().applyFrame({
+				changed_keys: ["models"],
+				language: "en",
+			} as never);
+			await catalogueStore.getState().fetchModels("scope-a", client);
+			expect(modelFetches).toBe(2);
+		} finally {
+			detach();
+		}
+
+		// Part B: unmount session, emit config frame while unmounted, reopen -> refetches.
+		const dom = installDomShim();
+		let root = createRoot(dom.container as Element);
+		function Screen() {
+			useSessionRuntime("m4-unmounted", true);
+			return null;
+		}
+		try {
+			await act(async () => root.render(createElement(Screen)));
+			const countAfterFirstMount = modelFetches;
+			await act(async () => root.unmount());
+			await emitConfig(["models"]);
+			root = createRoot(dom.container as Element);
+			await act(async () => root.render(createElement(Screen)));
+			expect(modelFetches).toBe(countAfterFirstMount + 1);
+		} finally {
+			await act(async () => root.unmount());
+			dom.dispose();
+		}
+
+		// Part C: invalidate(scope) during in-flight fetch resets loading to false immediately
+		// and keeps it false when the fenced promise settles.
+		const store = createCatalogueStore();
+		let resolveCmds!: (v: { commands: SlashCommand[] }) => void;
+		const pending = store.getState().fetchCommands(
+			"scope-b",
+			{
+				commands: () =>
+					new Promise<{ commands: SlashCommand[] }>((resolve) => {
+						resolveCmds = resolve;
+					}),
+			},
+			{ force: true },
+		);
+		expect(store.getState().scopes["scope-b"]?.commands.loading).toBe(true);
+		store.getState().invalidate("scope-b");
+		expect(store.getState().scopes["scope-b"]?.commands.loading).toBe(false);
+		resolveCmds({ commands: [CMD_HELP] });
+		expect(await pending).toBeNull();
+		expect(store.getState().scopes["scope-b"]?.commands.loading).toBe(false);
+	});
+
+	it("M3: post-linger remount retains HistoryWindow (read=ok, older state, 0 /history) and detects disjoint gap + auto-heals", async () => {
+		vi.useFakeTimers();
+		const historyCalls: (string | null)[] = [];
+		const baseUser = BASE_PROJECTION.transcript.find((r) => r.kind === "user");
+		const baseAssistant = BASE_PROJECTION.transcript.find(
+			(r) => r.kind === "assistant",
+		);
+		if (!baseUser || !baseAssistant) {
+			throw new Error("Fixture transcript missing user/assistant rows");
+		}
+		const initialRows: SessionProjection["transcript"] = [
+			{ ...baseUser, id: "old-msg-1" },
+			{ ...baseAssistant, id: "old-msg-2" },
+		];
+		const disjointRows: SessionProjection["transcript"] = [
+			{ ...baseUser, id: "new-msg-101" },
+			{ ...baseAssistant, id: "new-msg-102" },
+		];
+		const { streams } = createMockTransport({
+			history: async (before) => {
+				historyCalls.push(before);
+				if (before === null) {
+					return { entries: initialRows, has_more: true };
+				}
+				if (before === "old-msg-1") {
+					return { entries: [], has_more: false };
+				}
+				// Unbridgeable history response so the gap notice remains surfaced.
+				return { entries: [], has_more: false, unavailable: true };
+			},
+		});
+		const sid = "m3-disjoint";
+		const dom = installDomShim();
+		let root = createRoot(dom.container as Element);
+		let latest!: ReturnType<typeof useSessionRuntime>;
+		function Screen() {
+			latest = useSessionRuntime(sid, true);
+			return null;
+		}
+		try {
+			await act(async () => root.render(createElement(Screen)));
+			await act(async () =>
+				streams[0]?.send(
+					projectionEvent(sid, {
+						version: 10,
+						digest: "d-old",
+						transcript: initialRows,
+						transcript_has_older: false,
+						transcript_head_pinned: false,
+					}),
+				),
+			);
+			expect(historyCalls).toEqual([null]);
+			await act(async () => {
+				await latest.loadOlder();
+			});
+			expect(historyCalls).toEqual([null, "old-msg-1"]);
+			expect(latest.hasOlder).toBe(false);
+			const initialOlderClaim = latest.olderThanLoaded;
+
+			// Unmount and let 10 s linger expire.
+			await act(async () => root.unmount());
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(SSE_LINGER_MS + 100);
+			});
+
+			// Remount: retained HistoryWindow preserves hasOlder/olderThanLoaded with 0 /history calls.
+			root = createRoot(dom.container as Element);
+			await act(async () => root.render(createElement(Screen)));
+			expect(historyCalls).toEqual([null, "old-msg-1"]);
+			expect(latest.hasOlder).toBe(false);
+			expect(latest.olderThanLoaded).toBe(initialOlderClaim);
+
+			// Disjoint newer v200 projection triggers flagDisjoint -> auto-heal before=new-msg-101.
+			await act(async () => {
+				streams[1]?.send(
+					projectionEvent(sid, {
+						version: 200,
+						digest: "d-new",
+						transcript: disjointRows,
+					}),
+				);
+				await Promise.resolve();
+				await Promise.resolve();
+			});
+			expect(historyCalls).toContain("new-msg-101");
+			expect(latest.historyGap).toBe(true);
+			expect(latest.historyGapBefore).toBe("new-msg-101");
 		} finally {
 			await act(async () => root.unmount());
 			dom.dispose();

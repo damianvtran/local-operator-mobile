@@ -90,19 +90,32 @@ export async function applyStoredModel(
 	assertCurrent();
 }
 
+/** `detail` returned by `POST /api/sessions/{id}/command` when a runtime
+ *  accepts a `defer_ok` switch immediately before executing its body
+ *  (mirrors `local_operator/mobile/web/src/lib/settings-defer.ts`). */
+export const QUEUED_SETTINGS_DETAIL = "queued";
+
+type OptimisticPhase = "idle" | "in-flight" | "queued" | "settled";
+
 interface OptimisticSettings {
 	model: ModelEntry | null;
 	effort: string | null;
-	/** Snapshot key when each optimistic override was staged so a newer server
-	 *  projection reconciles and clears the overlay cleanly. */
+	/** Snapshot key and deferred `request_id` for each staged optimistic pick.
+	 *  - `"in-flight"`: HTTP POST pending.
+	 *  - `"queued"`: runtime acked `detail: "queued"`; stays visible across
+	 *    unrelated repaints until `projection.settings_results[kind]` arrives
+	 *    with a matching `request_id` (or the projection already displays it).
+	 *  - `"settled"`: legacy synchronous ack (without `detail: "queued"`). */
 	modelBaseVersion: number | null;
 	modelBaseKey: string;
 	modelToken: number;
-	modelSettled: boolean;
+	modelRequestId: string | null;
+	modelPhase: OptimisticPhase;
 	effortBaseVersion: number | null;
 	effortBaseValue: string;
 	effortToken: number;
-	effortSettled: boolean;
+	effortRequestId: string | null;
+	effortPhase: OptimisticPhase;
 }
 
 const EMPTY_OPTIMISTIC: OptimisticSettings = {
@@ -111,12 +124,36 @@ const EMPTY_OPTIMISTIC: OptimisticSettings = {
 	modelBaseVersion: null,
 	modelBaseKey: "",
 	modelToken: 0,
-	modelSettled: false,
+	modelRequestId: null,
+	modelPhase: "idle",
 	effortBaseVersion: null,
 	effortBaseValue: "",
 	effortToken: 0,
-	effortSettled: false,
+	effortRequestId: null,
+	effortPhase: "idle",
 };
+
+const syncRandomUuid = (): string | null => {
+	const cryptoObj = globalThis.crypto;
+	if (cryptoObj && typeof cryptoObj.randomUUID === "function") {
+		return cryptoObj.randomUUID();
+	}
+	return null;
+};
+
+const resolveRequestId = async (existing: string | null): Promise<string> => {
+	if (existing !== null) return existing;
+	const { randomUUID } = await import("expo-crypto");
+	return randomUUID();
+};
+
+const resultDetail = (ack: unknown): string | undefined =>
+	typeof ack === "object" &&
+	ack !== null &&
+	"detail" in ack &&
+	typeof (ack as { detail?: unknown }).detail === "string"
+		? (ack as { detail: string }).detail
+		: undefined;
 
 const modelMatchesProjection = (
 	model: ModelEntry,
@@ -245,44 +282,89 @@ export function useStoredModel(input: {
 
 	useEffect(() => {
 		if (projection === null) return;
+		if (optimistic.model === null && optimistic.effort === null) return;
 		const modelKey = `${projection.model_selector}|${projection.model_label}`;
+		const results = projection.settings_results;
+		const modelOutcome =
+			optimistic.modelRequestId !== null &&
+			results?.model?.request_id === optimistic.modelRequestId
+				? results.model
+				: null;
+		const effortOutcome =
+			optimistic.effortRequestId !== null &&
+			results?.effort?.request_id === optimistic.effortRequestId
+				? results.effort
+				: null;
+
+		const clearModel =
+			optimistic.model !== null &&
+			(modelOutcome !== null ||
+				(modelKey !== optimistic.modelBaseKey &&
+					modelMatchesProjection(optimistic.model, projection)) ||
+				(optimistic.modelPhase === "settled" &&
+					(modelKey !== optimistic.modelBaseKey ||
+						(!projection.streaming &&
+							optimistic.modelBaseVersion !== null &&
+							projection.version !== optimistic.modelBaseVersion))));
+		const clearEffort =
+			optimistic.effort !== null &&
+			(effortOutcome !== null ||
+				(projection.effort !== optimistic.effortBaseValue &&
+					projection.effort === optimistic.effort) ||
+				(optimistic.effortPhase === "settled" &&
+					(projection.effort !== optimistic.effortBaseValue ||
+						(!projection.streaming &&
+							optimistic.effortBaseVersion !== null &&
+							projection.version !== optimistic.effortBaseVersion))));
+
+		if (!clearModel && !clearEffort) return;
+
 		setOptimisticState((prev) => {
 			if (prev.owner !== owner) return prev;
 			const cur = prev.value;
-			if (cur.model === null && cur.effort === null) return prev;
-			const clearModel =
-				cur.model !== null &&
-				(modelMatchesProjection(cur.model, projection) ||
-					(cur.modelSettled &&
-						(modelKey !== cur.modelBaseKey ||
-							(!projection.streaming &&
-								cur.modelBaseVersion !== null &&
-								projection.version !== cur.modelBaseVersion))));
-			const clearEffort =
-				cur.effort !== null &&
-				(projection.effort === cur.effort ||
-					(cur.effortSettled &&
-						(projection.effort !== cur.effortBaseValue ||
-							(!projection.streaming &&
-								cur.effortBaseVersion !== null &&
-								projection.version !== cur.effortBaseVersion))));
-			if (!clearModel && !clearEffort) return prev;
+			const dropModel = clearModel && cur.modelToken === optimistic.modelToken;
+			const dropEffort =
+				clearEffort && cur.effortToken === optimistic.effortToken;
+			if (!dropModel && !dropEffort) return prev;
 			return {
 				owner,
 				value: {
 					...cur,
-					...(clearModel ? { model: null, modelSettled: false } : undefined),
-					...(clearEffort ? { effort: null, effortSettled: false } : undefined),
+					...(dropModel
+						? { model: null, modelPhase: "idle", modelRequestId: null }
+						: undefined),
+					...(dropEffort
+						? { effort: null, effortPhase: "idle", effortRequestId: null }
+						: undefined),
 				},
 			};
 		});
+		if (modelOutcome !== null && !modelOutcome.ok) {
+			setSettingsError("model");
+		} else if (effortOutcome !== null && !effortOutcome.ok) {
+			setSettingsError("effort");
+		}
 	}, [
 		owner,
+		optimistic.model,
+		optimistic.modelToken,
+		optimistic.modelRequestId,
+		optimistic.modelPhase,
+		optimistic.modelBaseKey,
+		optimistic.modelBaseVersion,
+		optimistic.effort,
+		optimistic.effortToken,
+		optimistic.effortRequestId,
+		optimistic.effortPhase,
+		optimistic.effortBaseValue,
+		optimistic.effortBaseVersion,
 		projection,
 		projection?.version,
+		projection?.streaming,
 		projection?.model_selector,
 		projection?.model_label,
 		projection?.effort,
+		projection?.settings_results,
 	]);
 	const pick = useCallback(
 		(model: ModelEntry, effort?: string | null) => {
@@ -408,6 +490,7 @@ export function useStoredModel(input: {
 					await prepare();
 				} else {
 					const token = ++optimisticTokenRef.current;
+					const syncId = syncRandomUuid();
 					const base = projectionRef.current;
 					const baseKey = base
 						? `${base.model_selector}|${base.model_label}`
@@ -433,25 +516,61 @@ export function useStoredModel(input: {
 								modelBaseVersion: baseVersion,
 								modelBaseKey: baseKey,
 								modelToken: token,
-								modelSettled: false,
+								modelRequestId: syncId,
+								modelPhase: "in-flight",
 								...(cur.effort !== null ? { effort: nextEffort } : undefined),
 							},
 						};
 					});
 					try {
-						await endpoints.command(sessionId, {
+						const requestId = await resolveRequestId(syncId);
+						if (syncId === null) {
+							setOptimisticState((prev) => {
+								if (prev.owner !== owner || prev.value.modelToken !== token)
+									return prev;
+								return {
+									owner,
+									value: { ...prev.value, modelRequestId: requestId },
+								};
+							});
+						}
+						const ack = await endpoints.command(sessionId, {
 							op: "set_model",
 							provider: model.provider,
 							model_id: model.model_id,
 							defer_ok: true,
+							request_id: requestId,
 						});
 						assertOwner();
+						const queued = resultDetail(ack) === QUEUED_SETTINGS_DETAIL;
+						const outcome = projectionRef.current?.settings_results?.model;
+						if (outcome && outcome.request_id === requestId) {
+							setOptimisticState((prev) => {
+								if (prev.owner !== owner || prev.value.modelToken !== token)
+									return prev;
+								return {
+									owner,
+									value: {
+										...prev.value,
+										model: null,
+										modelPhase: "idle",
+										modelRequestId: null,
+									},
+								};
+							});
+							if (!outcome.ok) setSettingsError("model");
+							return;
+						}
 						setOptimisticState((prev) => {
 							if (prev.owner !== owner || prev.value.modelToken !== token)
 								return prev;
 							return {
 								owner,
-								value: { ...prev.value, modelSettled: true },
+								value: {
+									...prev.value,
+									modelPhase: queued ? "queued" : "settled",
+									modelRequestId: requestId,
+								},
 							};
 						});
 					} catch (error) {
@@ -460,7 +579,12 @@ export function useStoredModel(input: {
 								return prev;
 							return {
 								owner,
-								value: { ...prev.value, model: null, modelSettled: false },
+								value: {
+									...prev.value,
+									model: null,
+									modelPhase: "idle",
+									modelRequestId: null,
+								},
 							};
 						});
 						throw error;
@@ -482,6 +606,7 @@ export function useStoredModel(input: {
 					await prepare();
 				} else {
 					const token = ++optimisticTokenRef.current;
+					const syncId = syncRandomUuid();
 					const base = projectionRef.current;
 					const baseVersion = base?.version ?? null;
 					const baseEffort = base?.effort ?? "";
@@ -495,23 +620,59 @@ export function useStoredModel(input: {
 								effortBaseVersion: baseVersion,
 								effortBaseValue: baseEffort,
 								effortToken: token,
-								effortSettled: false,
+								effortRequestId: syncId,
+								effortPhase: "in-flight",
 							},
 						};
 					});
 					try {
-						await endpoints.command(sessionId, {
+						const requestId = await resolveRequestId(syncId);
+						if (syncId === null) {
+							setOptimisticState((prev) => {
+								if (prev.owner !== owner || prev.value.effortToken !== token)
+									return prev;
+								return {
+									owner,
+									value: { ...prev.value, effortRequestId: requestId },
+								};
+							});
+						}
+						const ack = await endpoints.command(sessionId, {
 							op: "set_effort",
 							effort,
 							defer_ok: true,
+							request_id: requestId,
 						});
 						assertOwner();
+						const queued = resultDetail(ack) === QUEUED_SETTINGS_DETAIL;
+						const outcome = projectionRef.current?.settings_results?.effort;
+						if (outcome && outcome.request_id === requestId) {
+							setOptimisticState((prev) => {
+								if (prev.owner !== owner || prev.value.effortToken !== token)
+									return prev;
+								return {
+									owner,
+									value: {
+										...prev.value,
+										effort: null,
+										effortPhase: "idle",
+										effortRequestId: null,
+									},
+								};
+							});
+							if (!outcome.ok) setSettingsError("effort");
+							return;
+						}
 						setOptimisticState((prev) => {
 							if (prev.owner !== owner || prev.value.effortToken !== token)
 								return prev;
 							return {
 								owner,
-								value: { ...prev.value, effortSettled: true },
+								value: {
+									...prev.value,
+									effortPhase: queued ? "queued" : "settled",
+									effortRequestId: requestId,
+								},
 							};
 						});
 					} catch (error) {
@@ -520,7 +681,12 @@ export function useStoredModel(input: {
 								return prev;
 							return {
 								owner,
-								value: { ...prev.value, effort: null, effortSettled: false },
+								value: {
+									...prev.value,
+									effort: null,
+									effortPhase: "idle",
+									effortRequestId: null,
+								},
 							};
 						});
 						throw error;

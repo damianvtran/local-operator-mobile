@@ -66,6 +66,12 @@ function readerFactory() {
 			sameProjectionOwner,
 			endpoints,
 			historyChanged: () => {},
+			peekRetainedHistory: () => null,
+			createHistoryDelegate: (fetchPage: unknown, changed: unknown) => ({
+				fetchPage,
+				changed,
+			}),
+			registerHistoryDelegate: () => {},
 			useMemo: (create: () => HistoryWindow, dependencies: unknown[]) => {
 				if (
 					!previous ||

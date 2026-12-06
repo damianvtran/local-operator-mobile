@@ -85,8 +85,12 @@ export interface CatalogueActions {
 	) => Promise<ModelEntry[] | null>;
 	/** Drops cached freshness and fences any in-flight reads for one scope
 	 *  (e.g. on a config stream change). Retained items stay readable while the
-	 *  replacement request runs. */
+	 *  replacement request runs, and `loading` resets to `false` so a fenced
+	 *  in-flight promise cannot leave the slice stuck spinning. */
 	invalidate: (scope: string) => void;
+	/** Invalidates every cached scope while retaining displayed items (used when
+	 *  `/api/config/events` announces a change while no session screen is mounted). */
+	invalidateAll: () => void;
 	/** Associates a relay client instance with its current `(account, computer)`
 	 *  scope so callers holding only `client` share the exact same single-flight
 	 *  bucket without weakening cross-account isolation. */
@@ -404,11 +408,49 @@ export function createCatalogueStore(now: () => number = () => Date.now()) {
 					scopes: {
 						...state.scopes,
 						[scope]: {
-							commands: { ...bucket.commands, fetchedAt: null },
-							models: { ...bucket.models, fetchedAt: null },
+							commands: {
+								...bucket.commands,
+								fetchedAt: null,
+								loading: false,
+							},
+							models: {
+								...bucket.models,
+								fetchedAt: null,
+								loading: false,
+							},
 						},
 					},
 				};
+			});
+		},
+
+		invalidateAll() {
+			globalGeneration += 1;
+			commandsGenerations.clear();
+			modelsGenerations.clear();
+			commandsInFlight.clear();
+			modelsInFlight.clear();
+			set((state) => {
+				const keys = Object.keys(state.scopes);
+				if (keys.length === 0) return state;
+				const scopes: Record<string, ScopedCatalogue> = {};
+				for (const key of keys) {
+					const bucket = state.scopes[key];
+					if (!bucket) continue;
+					scopes[key] = {
+						commands: {
+							...bucket.commands,
+							fetchedAt: null,
+							loading: false,
+						},
+						models: {
+							...bucket.models,
+							fetchedAt: null,
+							loading: false,
+						},
+					};
+				}
+				return { scopes };
 			});
 		},
 
@@ -448,3 +490,55 @@ export function catalogueScopeKey(input: {
 
 /** Process-wide shared catalogue store, reset on route switches and sign-out. */
 export const catalogueStore = createCatalogueStore();
+
+interface ConfigStoreLike {
+	getState: () => {
+		frameCount?: number;
+		changedKeys?: string[];
+		resynced?: boolean;
+	};
+	subscribe: (
+		listener: (next: {
+			frameCount?: number;
+			changedKeys?: string[];
+			resynced?: boolean;
+		}) => void,
+	) => () => void;
+}
+
+const watchedConfigStores = new WeakSet<object>();
+
+/**
+ * Attaches at most one invalidation subscription per `configStore` instance so
+ * `/api/config/events` changes or resyncs that land while no `<Session />`
+ * screen is mounted still expire `catalogueStore`. Returns an unsubscribe handle
+ * when newly attached (for provider teardown); repeated calls for an already
+ * watched store return a no-op cleanup.
+ */
+export function attachCatalogueConfigInvalidation(
+	store: ConfigStoreLike | null | undefined,
+	shouldReread: (changedKeys: string[], resynced: boolean) => boolean,
+): () => void {
+	if (
+		!store ||
+		typeof store.getState !== "function" ||
+		typeof store.subscribe !== "function"
+	) {
+		return () => {};
+	}
+	if (watchedConfigStores.has(store)) return () => {};
+	watchedConfigStores.add(store);
+	let seen = store.getState().frameCount ?? 0;
+	const unsubscribe = store.subscribe((next) => {
+		const count = next.frameCount ?? 0;
+		if (count === seen) return;
+		seen = count;
+		if (shouldReread(next.changedKeys ?? [], next.resynced === true)) {
+			catalogueStore.getState().invalidateAll();
+		}
+	});
+	return () => {
+		watchedConfigStores.delete(store);
+		unsubscribe();
+	};
+}

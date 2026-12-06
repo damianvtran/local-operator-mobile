@@ -225,12 +225,18 @@ export function createProjectionStore() {
 
 		confirmUnchanged(sessionId, update, startsAttempt = false, owner) {
 			const current = get().entries[sessionId];
-			if (!current?.projection) return false;
+			if (!current?.projection || current.hydrated === true) return false;
 			if (owner != null && !sameProjectionOwner(current.owner ?? null, owner)) {
 				return false;
 			}
 			const heldDigest = current.projection.digest;
-			if (heldDigest !== undefined && heldDigest !== update.digest) {
+			// Require a non-empty exact match: never stamp an unverified digest onto
+			// a digest-less projection.
+			if (
+				typeof heldDigest !== "string" ||
+				heldDigest.length === 0 ||
+				heldDigest !== update.digest
+			) {
 				return false;
 			}
 			const nextVersion =
@@ -240,18 +246,30 @@ export function createProjectionStore() {
 			const fence = fences.get(sessionId) ?? new ProjectionFence();
 			fences.set(sessionId, fence);
 			const decision = fence.accept(nextVersion);
+			if (decision === "dropped-older") {
+				set((state) => ({
+					entries: {
+						...state.entries,
+						[sessionId]: {
+							...current,
+							connected: true,
+							awaitingSnapshot: false,
+							droppedFrames: current.droppedFrames + 1,
+						},
+					},
+				}));
+				return false;
+			}
 			const nextActivityStarted =
 				update.activity_started_s !== undefined
 					? update.activity_started_s
 					: current.projection.activity_started_s;
 			const needsPatch =
-				current.projection.digest !== update.digest ||
 				current.projection.version !== nextVersion ||
 				current.projection.activity_started_s !== nextActivityStarted;
 			const nextProjection = needsPatch
 				? {
 						...current.projection,
-						digest: update.digest,
 						version: nextVersion,
 						activity_started_s: nextActivityStarted,
 					}
