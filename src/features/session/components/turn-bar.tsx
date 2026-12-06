@@ -354,6 +354,7 @@ export const TurnBar = ({
 						entryId={img.entryId}
 						index={img.index}
 						mimeType={img.mimeType}
+						group={collapsedImages}
 						load={loadImage}
 						testID={transcriptImageId(img.entryId, img.index)}
 						compact
