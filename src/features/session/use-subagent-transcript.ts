@@ -6,7 +6,7 @@ import type {
 	TranscriptEntry,
 } from "@/contracts";
 import { isRelayMissing } from "@/relay/errors";
-import { HistoryWindow } from "./history-window";
+import { type HistoryGapNotice, HistoryWindow } from "./history-window";
 import { visibleTranscriptEntries } from "./projection";
 
 /**
@@ -65,7 +65,7 @@ export interface SubagentTranscriptSource {
 	loadDetail: () => Promise<SubagentDetail | null>;
 	/** One page of the child's own journal (`GET …/agents/{job}/history`).
 	 *  Throws on failure, so a 404 can be told apart from a dropped link. */
-	loadPage: (before?: string) => Promise<HistoryResponse>;
+	loadPage: (before?: string, signal?: AbortSignal) => Promise<HistoryResponse>;
 }
 
 export interface SubagentTranscriptView {
@@ -88,7 +88,7 @@ export interface SubagentTranscriptView {
 		historyErrorScope: "newest" | "older" | null;
 		retryHistory: () => Promise<void>;
 		healHistory: () => Promise<void>;
-		historyGap: boolean;
+		historyGap: HistoryGapNotice | null;
 		historyGapBefore: string | null;
 	} | null;
 	/** Re-read the newest page after a `failed` state. */
@@ -192,11 +192,11 @@ export function useSubagentTranscript(
 		const own = key;
 		const current = () => keyRef.current === own;
 		return new HistoryWindow(
-			async (before) => {
+			async (before, signal) => {
 				try {
 					const source = sourceRef.current;
 					if (source === null) throw new Error("History is unavailable.");
-					const page = await source.loadPage(before);
+					const page = await source.loadPage(before, signal);
 					if (before === undefined && current()) {
 						newestFailures.current = 0;
 						setNotFound(false);
@@ -343,7 +343,7 @@ export function useSubagentTranscript(
 	// list's memoised header/footer do not rebuild on every poll tick.
 	const loadOlder = useCallback(() => reader.load(), [reader]);
 	const retryHistory = useCallback(() => reader.retry(), [reader]);
-	const healHistory = useCallback(() => reader.heal(), [reader]);
+	const healHistory = useCallback(() => reader.retryGap(), [reader]);
 
 	const historyRows = reader.visibleRows;
 	const inline = detail?.transcript ?? EMPTY_ROWS;
@@ -394,7 +394,7 @@ export function useSubagentTranscript(
 				historyErrorScope,
 				retryHistory,
 				healHistory,
-				historyGap: reader.hasGap && reader.healState !== "healing",
+				historyGap: reader.gapNotice,
 				historyGapBefore: reader.gapBefore,
 			}
 		: null;
