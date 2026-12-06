@@ -127,8 +127,10 @@ describe("Team Bridge copy", () => {
 		// +9 inspection/thread keys (#348): reactions.details, hint_inspect,
 		// sample, sample_none, sample_notice, show_less, show_more, you_reacted;
 		// reply_thread.last_reply. Counted in all eight merged JSON catalogues:
-		// 211 + 9 = 220. Keep the literal count so unrelated additions still fail.
-		expect(keys).toHaveLength(221);
+		// 211 + 9 = 220; +1 card_body.thread_reply; +1 profile.unknown_sender.
+		// Keep the literal count so unrelated additions still fail.
+		expect(keys).toHaveLength(222);
+		expect(keys).toContain("mobile.team_bridge.profile.unknown_sender");
 		expect(keys.sort()).toEqual(
 			Object.keys(CATALOGUES.en)
 				.filter((key) => key.startsWith("mobile.team_bridge."))
