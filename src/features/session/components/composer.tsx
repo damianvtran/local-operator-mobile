@@ -1237,20 +1237,27 @@ export const Composer = ({
 				keyboardOffset,
 				motionState,
 				ios: Platform.OS === "ios",
+				reducedMotion,
 				cancelAnimation,
 				withTiming,
 				runOnJS,
 				holdLift,
 				publishSoon,
 			}),
-		[keyboardOffset, motionState, holdLift, publishSoon],
+		[keyboardOffset, motionState, reducedMotion, holdLift, publishSoon],
 	);
 	useEffect(() => {
 		const applyFrame = runOnUI(keyboardMotion.applyFrame);
 		const unsubscribe = subscribeKeyboardFrame((frame) => {
 			keyboardDuration.current = frame.duration;
 			liftTarget.current = frame.visible ? frame.overlap : 0;
-			applyFrame(frame);
+			// Capture the owner at enqueue, not delivery: runOnUI can lose the
+			// race to a fresh native show. No shared-value read for ordinary frames.
+			const hideAtRevision =
+				Platform.OS === "ios" && !frame.visible
+					? motionState.value.revision
+					: undefined;
+			applyFrame(frame, false, hideAtRevision);
 		});
 		/* Seed after subscribing: the first reader seeds the shared store. An
 		 * already-open keyboard must lift a newly mounted composer even when
@@ -1260,11 +1267,11 @@ export const Composer = ({
 		keyboardDuration.current = present.duration;
 		if (present.visible) applyFrame(present, true);
 		return unsubscribe;
-	}, [keyboardMotion]);
+	}, [keyboardMotion, motionState]);
 	/* The controller rides per-frame native height; the store's tween is only
 	 * the fallback or an interactive release. Each registered handler declares
 	 * its own worklet (`composer-worklets.test.ts`). */
-	useKeyboardHandler(keyboardMotion.controller, []);
+	useKeyboardHandler(keyboardMotion.controller, [reducedMotion]);
 	useEffect(() => {
 		progress.value = withTiming(presentation.expanded ? 1 : 0, {
 			duration: reducedMotion

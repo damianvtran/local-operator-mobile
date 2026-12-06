@@ -81,7 +81,7 @@ export type FrameAction = "snap" | "hold" | "tween";
  * - `hold`: a library motion runs and owns the offset; the frame must not start
  *   a second tween over it. It is REMEMBERED, so the end of the motion can repair
  *   a divergence (`settleDecision`).
- * - `snap`: a hidden frame. It always applies, motion or not.
+ * - `snap`: a terminal hidden frame for the current motion, if any.
  *
  * AN INTERACTIVE DRAG NEVER HOLDS (PR C). On iOS a finger-driven dismissal is
  * reported ONLY as `onInteractive` frames (the library emits no start, and no
@@ -92,13 +92,13 @@ export type FrameAction = "snap" | "hold" | "tween";
  * dismissal the library's `onStart` follows and takes the offset over
  * (`cancelAnimation`), so the tween is only ever the first leg of the same move.
  *
- * WHY A HIDDEN FRAME ALWAYS APPLIES (the stuck-motion rule). The store emits a
+ * WHY A HIDDEN FRAME PREEMPTS MOTION (the stuck-motion rule). The store emits a
  * hidden frame only from `keyboardDidHide` (iOS's hide `willChangeFrame` keeps
  * `visible`, `keyboard-frame.ts`), and a `did` event is the OS saying the
  * keyboard has left the screen. A `motionActive` that outlives it never got its
  * `onEnd` (an Android activity paused mid-animation), and holding the flag would
- * silence the timed fallback until the next library motion. A hide also revokes
- * permission to publish old controller frames: a late end can report the old
+ * silence the timed fallback until the next library motion. On iOS a hide
+ * also revokes old controller frames: a late end can report the old
  * keyboard's full height, not just the final zero of the hide.
  */
 export const frameAction = (
@@ -144,6 +144,7 @@ type SharedNumber = { value: number };
 
 export type KeyboardMotionState = {
 	revision: number;
+	startRevision: number;
 	owner: "idle" | "controller" | "interactive";
 	overlap: number;
 	duration: number;
@@ -153,6 +154,7 @@ export type KeyboardMotionState = {
 
 export const KEYBOARD_MOTION_IDLE: KeyboardMotionState = {
 	revision: 0,
+	startRevision: 0,
 	owner: "idle",
 	overlap: 0,
 	duration: 200,
@@ -167,6 +169,7 @@ export const keyboardMotionHandlers = <Offset extends SharedNumber>(deps: {
 	keyboardOffset: Offset;
 	motionState: { value: KeyboardMotionState };
 	ios: boolean;
+	reducedMotion: boolean;
 	cancelAnimation: (value: Offset) => void;
 	withTiming: (
 		to: number,
@@ -181,6 +184,7 @@ export const keyboardMotionHandlers = <Offset extends SharedNumber>(deps: {
 		keyboardOffset,
 		motionState,
 		ios,
+		reducedMotion,
 		cancelAnimation,
 		withTiming,
 		runOnJS,
@@ -203,12 +207,26 @@ export const keyboardMotionHandlers = <Offset extends SharedNumber>(deps: {
 	const applyFrame = (
 		frame: { visible: boolean; overlap: number; duration: number },
 		seed = false,
+		hideAtRevision?: number,
 	) => {
 		"worklet";
 		const state = motionState.value;
 		// An initial hidden snapshot (not a didHide) cannot revoke a controller
 		// show that has already started, notably before Android's first didShow.
 		if (seed && !frame.visible) return;
+		// A native iOS show can start while the previous hide waits in runOnUI.
+		// Retire its store overlap without revoking the newer controller. Only a
+		// native start can supersede the hide, not a late move or interactive frame.
+		if (
+			ios &&
+			!frame.visible &&
+			hideAtRevision !== undefined &&
+			state.startRevision > hideAtRevision &&
+			state.destination > 0
+		) {
+			motionState.value = { ...state, overlap: 0, held: false };
+			return;
+		}
 		const overlap = frame.visible ? frame.overlap : 0;
 		const action = frameAction(
 			frame.visible,
@@ -251,12 +269,20 @@ export const keyboardMotionHandlers = <Offset extends SharedNumber>(deps: {
 				"worklet";
 				const state = motionState.value;
 				const revision = state.revision + 1;
+				const destination = rideOffset(event.height);
 				motionState.value = {
 					...state,
 					revision,
+					startRevision: revision,
 					owner: "controller",
-					destination: rideOffset(event.height),
-					held: false,
+					destination,
+					// The iOS observer can repeat a will event without a new store
+					// frame. Keep the overlap for that motion, not a different one.
+					held:
+						state.held &&
+						(!ios ||
+							(state.owner === "controller" &&
+								state.destination === destination)),
 				};
 				cancelAnimation(keyboardOffset);
 				if (shouldHoldLift(keyboardOffset.value, event.height)) {
@@ -265,7 +291,8 @@ export const keyboardMotionHandlers = <Offset extends SharedNumber>(deps: {
 			},
 			onMove: (event: { height: number }) => {
 				"worklet";
-				if (motionState.value.owner === "controller") {
+				// Android's modal watcher also sends standalone Move/End pairs.
+				if (!ios || motionState.value.owner === "controller") {
 					keyboardOffset.value = rideOffset(event.height);
 				}
 			},
@@ -276,6 +303,7 @@ export const keyboardMotionHandlers = <Offset extends SharedNumber>(deps: {
 					// A drag can start without onStart, but only from a keyboard
 					// that's still on screen (or a new native show has taken over).
 					if (
+						ios &&
 						state.overlap === 0 &&
 						!(state.owner === "controller" && state.destination > 0)
 					)
@@ -291,15 +319,13 @@ export const keyboardMotionHandlers = <Offset extends SharedNumber>(deps: {
 			onEnd: (event: { height: number }) => {
 				"worklet";
 				const state = motionState.value;
-				if (state.owner === "idle") return;
 				const current = rideOffset(event.height);
-				// iOS doesn't end a drag here, and a timed start/end reports
-				// the same destination. An older end for a different height
-				// must not finish a newer motion. Android reports the final inset,
-				// which can differ from its prediction.
+				// iOS timed start/end describe the same destination; the RN
+				// store ends a drag. Android's end instead reads the actual inset
+				// (including a drag rebound), and modal sync may send it unpaired.
 				if (
 					ios &&
-					(state.owner === "interactive" ||
+					(state.owner !== "controller" ||
 						Math.round(current) !== Math.round(state.destination))
 				)
 					return;
@@ -309,8 +335,11 @@ export const keyboardMotionHandlers = <Offset extends SharedNumber>(deps: {
 					frameSeenDuringMotion: state.held,
 				});
 				motionState.value = { ...state, owner: "idle", held: false };
-				keyboardOffset.value = current;
-				if (Math.abs(settled - current) >= SETTLE_SNAP_LIMIT) {
+				if (
+					!reducedMotion &&
+					Math.abs(settled - current) >= SETTLE_SNAP_LIMIT
+				) {
+					keyboardOffset.value = current;
 					tween(settled, state.duration, state.revision);
 					return;
 				}

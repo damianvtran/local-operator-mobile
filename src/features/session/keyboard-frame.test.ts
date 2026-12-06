@@ -136,6 +136,23 @@ describe("subscribeKeyboardFrame", () => {
 		}
 	});
 
+	it("iOS: accepts an opening with explicitly undefined begin coordinates", () => {
+		native.os = "ios";
+		native.window = 844;
+		const seen: number[] = [];
+		const off = subscribeKeyboardFrame((f) => seen.push(f.overlap));
+		try {
+			native.listeners.get("keyboardWillChangeFrame")?.({
+				...frame(528, 316),
+				startCoordinates: undefined,
+				isEventFromThisApp: true,
+			});
+			expect(seen).toEqual([316]);
+		} finally {
+			off();
+		}
+	});
+
 	it("iOS: does not seed an inset from cached metrics sitting off-screen", () => {
 		native.os = "ios";
 		native.window = 844;

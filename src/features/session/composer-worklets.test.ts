@@ -296,13 +296,16 @@ describe("the composer's keyboard handlers run on the UI runtime", () => {
 
 	it("registers the controller and applies store frames through its UI worklet", () => {
 		expect(componentText).toContain(
-			"useKeyboardHandler(keyboardMotion.controller, []);",
+			"useKeyboardHandler(keyboardMotion.controller, [reducedMotion]);",
 		);
 		expect(componentText).toContain(
 			"const applyFrame = runOnUI(keyboardMotion.applyFrame);",
 		);
 		expect(componentText).toContain(
-			"liftTarget.current = frame.visible ? frame.overlap : 0; applyFrame(frame);",
+			'const hideAtRevision = Platform.OS === "ios" && !frame.visible ? motionState.value.revision : undefined;',
+		);
+		expect(componentText).toContain(
+			"applyFrame(frame, false, hideAtRevision);",
 		);
 		const motion = stripComments(KEYBOARD_MOTION);
 		for (const worklet of ["const applyFrame =", "const tween ="]) {

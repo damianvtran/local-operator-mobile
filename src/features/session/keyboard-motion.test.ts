@@ -110,7 +110,7 @@ describe("settleDecision", () => {
 /** Drive the shipped controller and frame worklets against shared values. The
  * UI-to-JS queue and animation completions are deferred so tests can deliver
  * them on either side of a native frame, rather than reimplementing settle. */
-const rig = ({ overlap = 0, ios = true } = {}) => {
+const rig = ({ overlap = 0, ios = true, reducedMotion = false } = {}) => {
 	const keyboardOffset = { value: overlap };
 	const motionState = { value: { ...KEYBOARD_MOTION_IDLE, overlap } };
 	const events: string[] = [];
@@ -120,6 +120,7 @@ const rig = ({ overlap = 0, ios = true } = {}) => {
 		keyboardOffset,
 		motionState,
 		ios,
+		reducedMotion,
 		cancelAnimation: () => events.push(`cancel@${keyboardOffset.value}`),
 		withTiming: (to, _config, complete) => {
 			events.push(`tween:${keyboardOffset.value}->${to}`);
@@ -139,6 +140,15 @@ const rig = ({ overlap = 0, ios = true } = {}) => {
 		visible: (height: number) =>
 			applyFrame({ visible: true, overlap: height, duration: 250 }),
 		didHide: () => applyFrame({ visible: false, overlap: 0, duration: 200 }),
+		queueHide: () => {
+			const revision = motionState.value.revision;
+			return () =>
+				applyFrame(
+					{ visible: false, overlap: 0, duration: 200 },
+					false,
+					revision,
+				);
+		},
 		finishTweens: () => {
 			for (const complete of completions.splice(0)) complete(true);
 		},
@@ -166,6 +176,36 @@ describe("keyboardMotionHandlers", () => {
 		expect(s.events.slice(-2)).toEqual(["hold@1", "publish@1"]);
 	});
 
+	it("iOS: a repeated will event retains the held overlap, but a terminal hide clears it", () => {
+		const s = rig();
+		s.onStart(height(198));
+		s.visible(168);
+		s.onMove(height(120));
+		s.onStart(height(198));
+		s.onEnd(height(198));
+		s.finishTweens();
+		s.flushJS();
+		expect(s.offset.value).toBe(168);
+		expect(s.events.slice(-2)).toEqual(["hold@2", "publish@2"]);
+
+		s.onStart(height(198));
+		s.visible(168);
+		s.didHide();
+		s.onStart(height(198));
+		s.onEnd(height(198));
+		expect(s.offset.value).toBe(198);
+	});
+
+	it("iOS: snaps a divergent held overlap under Reduce Motion and publishes immediately", () => {
+		const s = rig({ reducedMotion: true });
+		s.onStart(height(198));
+		s.visible(168);
+		s.onEnd(height(198));
+		s.flushJS();
+		expect(s.offset.value).toBe(168);
+		expect(s.events).toEqual(["cancel@0", "hold@1", "publish@1"]);
+	});
+
 	it("Android: start, move and end work before the first didShow, even with a hidden mounting seed", () => {
 		const s = rig({ ios: false });
 		s.onStart(height(336));
@@ -182,6 +222,31 @@ describe("keyboardMotionHandlers", () => {
 		s.flushJS();
 		expect(s.offset.value).toBe(300);
 		expect(s.events.at(-1)).toBe(`publish@${s.state.value.revision}`);
+	});
+
+	it("Android: an older end does not prevent subsequent closing frames from settling", () => {
+		const s = rig({ ios: false, overlap: 394 });
+		s.onStart(height(0));
+		s.onMove(height(36));
+		s.onEnd(height(394));
+		s.onMove(height(15));
+		expect(s.offset.value).toBe(15);
+		s.onEnd(height(0));
+		s.flushJS();
+		expect(s.offset.value).toBe(0);
+		expect(s.events.at(-1)).toBe(`publish@${s.state.value.revision}`);
+	});
+
+	it("Android: honors modal sync in both directions without a paired start or RN frame", () => {
+		const s = rig({ ios: false, overlap: 394 });
+		for (const next of [0, 300]) {
+			s.onMove(height(next));
+			expect(s.offset.value).toBe(next);
+			s.onEnd(height(next));
+			s.flushJS();
+			expect(s.offset.value).toBe(next);
+		}
+		expect(s.events).toEqual(["publish@0", "publish@0"]);
 	});
 
 	it("seeds an already-open keyboard without a tween or a synthetic lift", () => {
@@ -220,6 +285,34 @@ describe("keyboardMotionHandlers", () => {
 		s.onEnd(height(316));
 		expect(s.offset.value).toBe(316);
 		expect(s.state.value.owner).toBe("idle");
+	});
+
+	it("iOS: a queued terminal hide cannot revoke a fresh native show before the store reports it", () => {
+		const s = rig({ overlap: 394 });
+		s.onStart(height(0));
+		s.onMove(height(27));
+		const applyHide = s.queueHide();
+		s.onStart(height(316));
+		applyHide();
+		s.onMove(height(90));
+		s.onEnd(height(0));
+		expect(s.offset.value).toBe(90);
+		s.onEnd(height(316));
+		s.flushJS();
+		expect(s.offset.value).toBe(316);
+		expect(s.events.slice(-2)).toEqual(["hold@2", "publish@2"]);
+	});
+
+	it("iOS: an orphan interactive frame cannot supersede a queued terminal hide", () => {
+		const s = rig({ overlap: 394 });
+		const applyHide = s.queueHide();
+		s.onInteractive(height(35));
+		applyHide();
+		s.onMove(height(68));
+		s.onEnd(height(394));
+		s.flushJS();
+		expect(s.offset.value).toBe(0);
+		expect(s.events).toEqual(["cancel@394", "publish@2"]);
 	});
 
 	it("keeps the dock on its safe inset after sheet search or composer dismissal", () => {

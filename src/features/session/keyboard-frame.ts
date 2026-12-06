@@ -120,6 +120,7 @@ const handleIOSFrame = (event: KeyboardEvent, showing = false) => {
 		if (
 			!showing &&
 			"startCoordinates" in event &&
+			event.startCoordinates &&
 			keyboardOverlap(height, event.startCoordinates.screenY) > 0
 		)
 			return;
