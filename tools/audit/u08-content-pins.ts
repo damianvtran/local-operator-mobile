@@ -261,8 +261,12 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 	 *  a scenario opts into `world.accountRouting` (`store-settings`); every
 	 *  other scenario keeps 404ing unchanged. No U-08 scene, check or threshold
 	 *  changed; source identity only. */
+	/* Re-pinned with `--print` for the live team switch fixture: synthetic
+	 *  identity on start, team command receipts and post-start list frames are
+	 *  gated by `world.liveTeamSwitch`. Default HTTP/SSE behavior is unchanged;
+	 *  source identity only, not a change to any U-08 check or threshold. */
 	"tools/mock-relay/relay.ts":
-		"c9f148b3d9707dcfac0cafa42f51b62b2e99d9aebbd16352355711e94428e753",
+		"5f2d2cf15d4e7eb58148f0dcfef31af8150d2efb755b20bacc7376e892dc74db",
 	/* Inline-chart redesign: the chart dataset gains the operator's Datadog
 	 * series, a 32-day line, a long-label bar and a 12-slice pie; round-1
 	 * remediation ends the 32-day line on a real date (Nov 1, not Oct 32). Data
@@ -306,8 +310,11 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 	 *  after all audit scenarios so first-match audit worlds (including U-08's
 	 *  `long-transcript`) remain byte-identical. Source identity only; no U-08
 	 *  scene or threshold changed. */
+	/* Re-pinned with `--print`: only `live-team-switch` sets the flag and
+	 *  declares no audit cells. Existing worlds, including U-08's
+	 *  `long-transcript`, are unchanged. */
 	"tools/mock-relay/scenarios.ts":
-		"351cdb42c33fe8228ec075ac725e797dd99d92feb598f4fff9e726045f4abd2a",
+		"74cebb00443ff0f083d8abfe2e203a154ebe72ce80c710e2ebf676137e5c95ef",
 	"tools/mock-relay/shape.ts":
 		"0ef0c342578ffaf4a7067d4427f10a999740152d6a56ec2da63d75697f08fb5b",
 	/* The startup evidence helper the fixture's relay imports. It has been loaded by
