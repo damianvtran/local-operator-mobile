@@ -143,7 +143,7 @@ const NAMESPACES = [
 		name: "mobile.composer_input",
 		messages: composerInput,
 		context: composerInputContext,
-		expected: 25, // +2: the failure notice's short Retry / Dismiss actions (visual audit D6); +10: the attach sheet's row labels and Take Photo's notices/error
+		expected: 26, // +1: interrupted-turn retry dismissal; +2: failure notice actions (D6); +10: attach sheet and camera copy
 	},
 	{
 		name: "mobile.library",

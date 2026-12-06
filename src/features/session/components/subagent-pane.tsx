@@ -725,8 +725,6 @@ export const SubagentPane = ({
 							}
 							notice={composer.notice}
 							onRetry={composer.retry}
-							showResume={false}
-							onResume={composer.send}
 							error={composer.error ?? child.settingsError}
 							queuedCount={child.state.queuedSteers}
 							bottomInset={insets.bottom}
