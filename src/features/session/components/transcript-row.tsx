@@ -459,6 +459,7 @@ const TranscriptRowBody = ({
 										entryId={entry.id}
 										index={image.index}
 										mimeType={image.mime_type}
+										group={entry.images}
 										load={loadImage}
 										testID={transcriptImageId(entry.id, image.index)}
 									/>
@@ -503,6 +504,7 @@ const TranscriptRowBody = ({
 										entryId={entry.id}
 										index={image.index}
 										mimeType={image.mime_type}
+										group={entry.images}
 										load={loadImage}
 										testID={transcriptImageId(entry.id, image.index)}
 									/>
@@ -570,6 +572,7 @@ const TranscriptRowBody = ({
 								entryId={entry.id}
 								index={image.index}
 								mimeType={image.mime_type}
+								group={entry.images}
 								load={loadImage}
 								testID={transcriptImageId(entry.id, image.index)}
 							/>
@@ -649,6 +652,7 @@ const TranscriptRowBody = ({
 											entryId={entry.id}
 											index={image.index}
 											mimeType={image.mime_type}
+											group={entry.images}
 											load={loadImage}
 											onBubble
 											testID={transcriptImageId(entry.id, image.index)}
@@ -730,6 +734,7 @@ const TranscriptRowBody = ({
 											entryId={entry.id}
 											index={image.index}
 											mimeType={image.mime_type}
+											group={entry.images}
 											testID={transcriptImageId(entry.id, image.index)}
 											load={loadImage}
 										/>
@@ -846,6 +851,7 @@ const TranscriptRowBody = ({
 										entryId={entry.id}
 										index={image.index}
 										mimeType={image.mime_type}
+										group={entry.images}
 										testID={transcriptImageId(entry.id, image.index)}
 										load={loadImage}
 									/>
@@ -879,6 +885,7 @@ const TranscriptRowBody = ({
 										entryId={entry.id}
 										index={image.index}
 										mimeType={image.mime_type}
+										group={entry.images}
 										testID={transcriptImageId(entry.id, image.index)}
 										load={loadImage}
 									/>
@@ -992,6 +999,7 @@ const TranscriptRowBody = ({
 						entryId={entry.id}
 						index={image.index}
 						mimeType={image.mime_type}
+						group={entry.images}
 						testID={transcriptImageId(entry.id, image.index)}
 						load={loadImage}
 					/>

@@ -523,6 +523,34 @@
 		"role": "heading",
 		"note": "Title of the bottom sheet that lists image sources in the composer (Photo Library, Take Photo, Image from Files and Paste Image on iOS and Android; Choose Image and Paste Image on web). It says what the sheet adds — an image — because the relay accepts images only, so 'Attach' promised files it cannot take. Title case like the Model and Effort sheet titles; scripts without letter case need no change. ~16 characters. No placeholders."
 	},
+	"mobile.session.image_gallery.open": {
+		"role": "button",
+		"note": "Accessible name of the inline conversation image control. It opens the tapped image full screen."
+	},
+	"mobile.session.image_gallery.viewer": {
+		"role": "heading",
+		"note": "Accessible name of the full-screen transcript image viewer, whether one or several images are present."
+	},
+	"mobile.session.image_gallery.image": {
+		"role": "meta",
+		"note": "Screen-reader label for the single image in the full-screen transcript viewer when there are no siblings."
+	},
+	"mobile.session.image_gallery.missing": {
+		"role": "status",
+		"note": "The transcript attachment cannot be displayed. Used both inline and in the viewer; it is possible to continue browsing other images."
+	},
+	"mobile.session.image_gallery.position": {
+		"role": "meta",
+		"note": "Image position shown below the focused image and used as the accessible name for each filmstrip button. {index} is one-based, and {count} is the number of images in this message or condensed group."
+	},
+	"mobile.session.image_gallery.previous": {
+		"role": "button",
+		"note": "Accessible name of the previous-image button. It navigates within the current transcript image group."
+	},
+	"mobile.session.image_gallery.next": {
+		"role": "button",
+		"note": "Accessible name of the next-image button. It navigates within the current transcript image group."
+	},
 	"mobile.session.diagram.label": {
 		"role": "meta",
 		"note": "Accessible name of a drawn diagram in the transcript when it has no title. {type} is the diagram kind as an English technical token (flowchart, sequence, state, class, er, gantt, pie…): keep it as written and never translate it. No final full stop."

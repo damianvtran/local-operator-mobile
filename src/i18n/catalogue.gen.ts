@@ -1066,6 +1066,13 @@ export type CatalogueKey =
 	| "mobile.session.hub_label.surface_remote"
 	| "mobile.session.hub_label.surface_tui"
 	| "mobile.session.hub_label.you"
+	| "mobile.session.image_gallery.image"
+	| "mobile.session.image_gallery.missing"
+	| "mobile.session.image_gallery.next"
+	| "mobile.session.image_gallery.open"
+	| "mobile.session.image_gallery.position"
+	| "mobile.session.image_gallery.previous"
+	| "mobile.session.image_gallery.viewer"
 	| "mobile.session.inline_chart.also_label"
 	| "mobile.session.inline_chart.more"
 	| "mobile.session.inline_chart.no_data"
@@ -2496,6 +2503,12 @@ export type NoParamKey =
 	| "mobile.session.hub_label.surface_remote"
 	| "mobile.session.hub_label.surface_tui"
 	| "mobile.session.hub_label.you"
+	| "mobile.session.image_gallery.image"
+	| "mobile.session.image_gallery.missing"
+	| "mobile.session.image_gallery.next"
+	| "mobile.session.image_gallery.open"
+	| "mobile.session.image_gallery.previous"
+	| "mobile.session.image_gallery.viewer"
 	| "mobile.session.inline_chart.also_label"
 	| "mobile.session.inline_chart.no_data"
 	| "mobile.session.inline_chart.total"
@@ -4012,6 +4025,13 @@ export type MessageParams = {
 	"mobile.session.hub_label.surface_remote": NoParams;
 	"mobile.session.hub_label.surface_tui": NoParams;
 	"mobile.session.hub_label.you": NoParams;
+	"mobile.session.image_gallery.image": NoParams;
+	"mobile.session.image_gallery.missing": NoParams;
+	"mobile.session.image_gallery.next": NoParams;
+	"mobile.session.image_gallery.open": NoParams;
+	"mobile.session.image_gallery.position": { count: string | number; index: string | number };
+	"mobile.session.image_gallery.previous": NoParams;
+	"mobile.session.image_gallery.viewer": NoParams;
 	"mobile.session.inline_chart.also_label": NoParams;
 	"mobile.session.inline_chart.more": { count: string | number };
 	"mobile.session.inline_chart.no_data": NoParams;
@@ -5656,6 +5676,13 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.hub_label.surface_remote": "remote",
 	"mobile.session.hub_label.surface_tui": "terminal",
 	"mobile.session.hub_label.you": "You",
+	"mobile.session.image_gallery.image": "Image",
+	"mobile.session.image_gallery.missing": "Image no longer available.",
+	"mobile.session.image_gallery.next": "Next image",
+	"mobile.session.image_gallery.open": "Open image",
+	"mobile.session.image_gallery.position": "Image {index} of {count}",
+	"mobile.session.image_gallery.previous": "Previous image",
+	"mobile.session.image_gallery.viewer": "Image viewer",
 	"mobile.session.inline_chart.also_label": "Also:",
 	"mobile.session.inline_chart.more": "+{count} more",
 	"mobile.session.inline_chart.no_data": "No data",
@@ -7285,6 +7312,13 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.hub_label.surface_remote": { role: "meta", note: "The surface word inserted into mobile.session.hub_label.operator when the operator wrote from a remote (mesh) session. Lowercase if the language distinguishes; it sits inside parentheses." },
 	"mobile.session.hub_label.surface_tui": { role: "meta", note: "The surface word inserted into mobile.session.hub_label.operator when the operator wrote from the terminal UI (TUI). Lowercase if the language distinguishes; it sits inside parentheses." },
 	"mobile.session.hub_label.you": { role: "meta", note: "Sender label on a subagent's transcript row that the operator (the human) sent to the subagent from THIS kind of device — a phone. The row's own words follow; this is who said them. One word, no final full stop." },
+	"mobile.session.image_gallery.image": { role: "meta", note: "Screen-reader label for the single image in the full-screen transcript viewer when there are no siblings." },
+	"mobile.session.image_gallery.missing": { role: "status", note: "The transcript attachment cannot be displayed. Used both inline and in the viewer; it is possible to continue browsing other images." },
+	"mobile.session.image_gallery.next": { role: "button", note: "Accessible name of the next-image button. It navigates within the current transcript image group." },
+	"mobile.session.image_gallery.open": { role: "button", note: "Accessible name of the inline conversation image control. It opens the tapped image full screen." },
+	"mobile.session.image_gallery.position": { role: "meta", note: "Image position shown below the focused image and used as the accessible name for each filmstrip button. {index} is one-based, and {count} is the number of images in this message or condensed group." },
+	"mobile.session.image_gallery.previous": { role: "button", note: "Accessible name of the previous-image button. It navigates within the current transcript image group." },
+	"mobile.session.image_gallery.viewer": { role: "heading", note: "Accessible name of the full-screen transcript image viewer, whether one or several images are present." },
 	"mobile.session.inline_chart.also_label": { role: "meta", note: "Lead-in label of the one line under a wide donut chart that lists the slices too small to label on the chart; each \"label percentage\" item follows it as its own tappable text. Keep the colon (or this language's equivalent); no final full stop." },
 	"mobile.session.inline_chart.more": { role: "meta", note: "Last line of the tooltip of the grouped \"Other\" pie slice when it groups more items than it lists. {count} is the number not listed (always at least 1). No final full stop." },
 	"mobile.session.inline_chart.no_data": { role: "meta", note: "Value shown in a heatmap tooltip and read by screen readers for a cell that has no value (drawn hatched). Short phrase, no final full stop." },
@@ -8928,6 +8962,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.hub_label.surface_remote": "remoto",
 		"mobile.session.hub_label.surface_tui": "terminal",
 		"mobile.session.hub_label.you": "Tú",
+		"mobile.session.image_gallery.image": "Imagen",
+		"mobile.session.image_gallery.missing": "La imagen ya no está disponible.",
+		"mobile.session.image_gallery.next": "Imagen siguiente",
+		"mobile.session.image_gallery.open": "Abrir imagen",
+		"mobile.session.image_gallery.position": "Imagen {index} de {count}",
+		"mobile.session.image_gallery.previous": "Imagen anterior",
+		"mobile.session.image_gallery.viewer": "Visor de imágenes",
 		"mobile.session.inline_chart.also_label": "También:",
 		"mobile.session.inline_chart.more": "+{count} más",
 		"mobile.session.inline_chart.no_data": "Sin datos",
@@ -10555,6 +10596,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.hub_label.surface_remote": "à distance",
 		"mobile.session.hub_label.surface_tui": "terminal",
 		"mobile.session.hub_label.you": "Vous",
+		"mobile.session.image_gallery.image": "Image",
+		"mobile.session.image_gallery.missing": "L’image n’est plus disponible.",
+		"mobile.session.image_gallery.next": "Image suivante",
+		"mobile.session.image_gallery.open": "Ouvrir l’image",
+		"mobile.session.image_gallery.position": "Image {index} sur {count}",
+		"mobile.session.image_gallery.previous": "Image précédente",
+		"mobile.session.image_gallery.viewer": "Visionneuse d’images",
 		"mobile.session.inline_chart.also_label": "Aussi :",
 		"mobile.session.inline_chart.more": "+{count} de plus",
 		"mobile.session.inline_chart.no_data": "Aucune donnée",
@@ -12182,6 +12230,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.hub_label.surface_remote": "रिमोट",
 		"mobile.session.hub_label.surface_tui": "टर्मिनल",
 		"mobile.session.hub_label.you": "आप",
+		"mobile.session.image_gallery.image": "चित्र",
+		"mobile.session.image_gallery.missing": "यह इमेज अब उपलब्ध नहीं है।",
+		"mobile.session.image_gallery.next": "अगला चित्र",
+		"mobile.session.image_gallery.open": "इमेज खोलें",
+		"mobile.session.image_gallery.position": "चित्र {index}, कुल {count}",
+		"mobile.session.image_gallery.previous": "पिछला चित्र",
+		"mobile.session.image_gallery.viewer": "इमेज व्यूअर",
 		"mobile.session.inline_chart.also_label": "साथ ही:",
 		"mobile.session.inline_chart.more": "+{count} और",
 		"mobile.session.inline_chart.no_data": "कोई डेटा नहीं",
@@ -13809,6 +13864,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.hub_label.surface_remote": "удалённо",
 		"mobile.session.hub_label.surface_tui": "терминал",
 		"mobile.session.hub_label.you": "Вы",
+		"mobile.session.image_gallery.image": "Изображение",
+		"mobile.session.image_gallery.missing": "Изображение больше недоступно.",
+		"mobile.session.image_gallery.next": "Следующее изображение",
+		"mobile.session.image_gallery.open": "Открыть изображение",
+		"mobile.session.image_gallery.position": "Изображение {index} из {count}",
+		"mobile.session.image_gallery.previous": "Предыдущее изображение",
+		"mobile.session.image_gallery.viewer": "Просмотр изображений",
 		"mobile.session.inline_chart.also_label": "Также:",
 		"mobile.session.inline_chart.more": "ещё {count}",
 		"mobile.session.inline_chart.no_data": "Нет данных",
@@ -15436,6 +15498,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.hub_label.surface_remote": "ریموٹ",
 		"mobile.session.hub_label.surface_tui": "ٹرمینل",
 		"mobile.session.hub_label.you": "آپ",
+		"mobile.session.image_gallery.image": "تصویر",
+		"mobile.session.image_gallery.missing": "تصویر اب دستیاب نہیں ہے۔",
+		"mobile.session.image_gallery.next": "اگلی تصویر",
+		"mobile.session.image_gallery.open": "تصویر کھولیں",
+		"mobile.session.image_gallery.position": "تصویر {index}، کل {count}",
+		"mobile.session.image_gallery.previous": "پچھلی تصویر",
+		"mobile.session.image_gallery.viewer": "تصاویر کا ویوَر",
 		"mobile.session.inline_chart.also_label": "نیز:",
 		"mobile.session.inline_chart.more": "+{count} مزید",
 		"mobile.session.inline_chart.no_data": "کوئی ڈیٹا نہیں",
@@ -17063,6 +17132,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.hub_label.surface_remote": "từ xa",
 		"mobile.session.hub_label.surface_tui": "terminal",
 		"mobile.session.hub_label.you": "Bạn",
+		"mobile.session.image_gallery.image": "Hình ảnh",
+		"mobile.session.image_gallery.missing": "Ảnh không còn khả dụng.",
+		"mobile.session.image_gallery.next": "Hình tiếp theo",
+		"mobile.session.image_gallery.open": "Mở ảnh",
+		"mobile.session.image_gallery.position": "Hình {index} trên {count}",
+		"mobile.session.image_gallery.previous": "Hình trước",
+		"mobile.session.image_gallery.viewer": "Trình xem ảnh",
 		"mobile.session.inline_chart.also_label": "Ngoài ra:",
 		"mobile.session.inline_chart.more": "+{count} mục khác",
 		"mobile.session.inline_chart.no_data": "Không có dữ liệu",
@@ -18690,6 +18766,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.hub_label.surface_remote": "远程",
 		"mobile.session.hub_label.surface_tui": "终端",
 		"mobile.session.hub_label.you": "你",
+		"mobile.session.image_gallery.image": "图片",
+		"mobile.session.image_gallery.missing": "图片已不可用。",
+		"mobile.session.image_gallery.next": "下一张图片",
+		"mobile.session.image_gallery.open": "打开图片",
+		"mobile.session.image_gallery.position": "第 {index} 张图片，共 {count} 张",
+		"mobile.session.image_gallery.previous": "上一张图片",
+		"mobile.session.image_gallery.viewer": "图片查看器",
 		"mobile.session.inline_chart.also_label": "另外：",
 		"mobile.session.inline_chart.more": "另有 {count} 项",
 		"mobile.session.inline_chart.no_data": "无数据",

@@ -618,6 +618,9 @@ export const CONTROL = {
 	diagramOpen: "diagram-open",
 	diagramCopy: "diagram-copy",
 	diagramViewerClose: "diagram-viewer-close",
+	transcriptImageGalleryClose: "transcript-image-gallery-close",
+	transcriptImageGalleryPrevious: "transcript-image-gallery-previous",
+	transcriptImageGalleryNext: "transcript-image-gallery-next",
 	/* --- the in-conversation find. One header lever, the sheet's own field, and
 	 *  the navigate bar's three controls. `findEdit` is the bar's count segment,
 	 *  which reopens the sheet with the query intact — deliberately NOT folded
@@ -967,6 +970,7 @@ export const SURFACE = {
 	teamBridgeImageViewer: "team-bridge-image-viewer",
 	/** The full-screen diagram viewer (pan and, on iOS, pinch-zoom). */
 	diagramViewer: "diagram-viewer",
+	transcriptImageGallery: "transcript-image-gallery",
 	teamBridgeChannelPreview: "team-bridge-channel-preview",
 	teamBridgeComposer: "team-bridge-composer",
 	/** The @-mention suggestion strip docked above the composer field. */
