@@ -1,15 +1,22 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
-import { relaySentence } from "@/features/session/connection-view";
 import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useState,
+	useSyncExternalStore,
+} from "react";
+import { Pressable, Text, View } from "react-native";
+import {
+	checkLiveTeamSwitch,
 	type LiveTeamOwner,
-	liveTeamCommand,
+	liveTeamOwnerKey,
+	liveTeamSwitchState,
+	subscribeLiveTeamSwitch,
+	switchLiveTeam,
 	type TeamChoice,
 	teamArgs,
-	teamReceiptAccepted,
 } from "@/features/session/live-team";
 import { t } from "@/i18n";
-import { RelayError } from "@/relay";
 import { CONTROL, ROLE, state } from "@/ui/a11y";
 import { Alert } from "@/ui/components/alert";
 import { Input } from "@/ui/components/input";
@@ -21,10 +28,27 @@ export function useLiveTeamPicker(owner: LiveTeamOwner | null) {
 		owner: LiveTeamOwner;
 		visible: boolean;
 	} | null>(null);
+	const key = owner && liveTeamOwnerKey(owner);
 	const current =
 		owner !== null &&
-		opened?.owner.scope === owner.scope &&
-		opened.owner.client === owner.client;
+		opened !== null &&
+		opened.owner.client === owner.client &&
+		liveTeamOwnerKey(opened.owner) === key;
+	// Read back on either surface even with the sheet closed or after reopening.
+	const client = owner?.client;
+	const subscribe = useCallback(
+		(listener: () => void) =>
+			client && key ? subscribeLiveTeamSwitch(client, key, listener) : () => {},
+		[client, key],
+	);
+	const getChange = useCallback(
+		() => (client && key ? liveTeamSwitchState(client, key) : null),
+		[client, key],
+	);
+	const change = useSyncExternalStore(subscribe, getChange, getChange);
+	useLayoutEffect(() => {
+		if (owner && change?.kind === "waiting") checkLiveTeamSwitch(owner);
+	}, [owner, change]);
 	useLayoutEffect(() => {
 		// A reconnect to the same owner is not a new user press.
 		if (!current) setOpened(null);
@@ -44,8 +68,9 @@ export function useLiveTeamPicker(owner: LiveTeamOwner | null) {
 		sheet:
 			current && opened ? (
 				<LiveTeamSheet
-					key={JSON.stringify(owner.scope)}
+					key={key}
 					owner={owner}
+					change={change}
 					visible={opened.visible}
 					onClose={() =>
 						setOpened((held) => held && { ...held, visible: false })
@@ -55,16 +80,14 @@ export function useLiveTeamPicker(owner: LiveTeamOwner | null) {
 	};
 }
 
-type Switch =
-	| { kind: "sending" | "waiting"; choice: string | null }
-	| { kind: "failed"; choice: string | null; detail: string };
-
 function LiveTeamSheet({
 	owner,
+	change,
 	visible,
 	onClose,
 }: {
 	owner: LiveTeamOwner;
+	change: ReturnType<typeof liveTeamSwitchState>;
 	visible: boolean;
 	onClose: () => void;
 }) {
@@ -72,19 +95,6 @@ function LiveTeamSheet({
 	const [failed, setFailed] = useState(false);
 	const [attempt, setAttempt] = useState(0);
 	const [query, setQuery] = useState("");
-	const [change, setChange] = useState<Switch | null>(null);
-	const intent = useRef<Switch | null>(null);
-	const update = (next: Switch | null) => {
-		intent.current = next;
-		setChange(next);
-	};
-	const mounted = useRef(true);
-	useLayoutEffect(() => {
-		mounted.current = true;
-		return () => {
-			mounted.current = false;
-		};
-	}, []);
 	const client = owner.client;
 	useEffect(() => {
 		void attempt; // Retry is a new catalogue read, not a re-send.
@@ -108,63 +118,11 @@ function LiveTeamSheet({
 		};
 	}, [client, attempt]);
 
-	const select = async (choice: string | null) => {
-		const previous = intent.current;
-		if (previous?.kind === "sending" || previous?.kind === "waiting") return;
-		const request = liveTeamCommand(owner, choice, teams ?? []);
-		if (request === null) return;
-		update({ kind: "sending", choice });
-		const fallback = t("mobile.session.live_team.failed");
-		try {
-			const ack = await request;
-			if (!mounted.current) return;
-			update(
-				teamReceiptAccepted(ack)
-					? { kind: "waiting", choice }
-					: { kind: "failed", choice, detail: ack.detail || fallback },
-			);
-		} catch (error) {
-			if (mounted.current)
-				update({
-					kind: "failed",
-					choice,
-					detail:
-						(error instanceof RelayError ? relaySentence(error) : undefined) ??
-						fallback,
-				});
-		}
-	};
-
+	const select = (choice: string | null) =>
+		switchLiveTeam(owner, choice, teams ?? []);
 	const selected = owner.frame.team;
-	const waiting =
-		change?.kind === "waiting" && (change.choice ?? "") !== selected;
+	const waiting = change?.kind === "waiting";
 	const sending = change?.kind === "sending";
-	useLayoutEffect(() => {
-		if (
-			change !== intent.current ||
-			change?.kind !== "waiting" ||
-			(change.choice ?? "") !== selected
-		)
-			return;
-		intent.current = null;
-		setChange(null);
-	}, [selected, change]);
-	const checkAgain = () => {
-		const held = intent.current;
-		const currentFrame = owner.read();
-		if (held?.kind !== "waiting" || currentFrame === null) return;
-		// A missing readback must not latch the picker forever. Check the same
-		// live owner, then let the reader deliberately retry, never auto-resend.
-		update(
-			currentFrame.team === (held.choice ?? "")
-				? null
-				: {
-						kind: "failed",
-						choice: held.choice,
-						detail: t("mobile.session.live_team.waiting"),
-					},
-		);
-	};
 	const filtered = (teams ?? []).filter((team) =>
 		`${team.label ?? ""} ${team.name}`
 			.toLocaleLowerCase()
@@ -211,6 +169,7 @@ function LiveTeamSheet({
 				teams && teams.length > 0 ? (
 					<View className="px-3 pb-2">
 						<Input
+							testID={CONTROL.liveTeamSearch}
 							label={t("mobile.session.live_team.search")}
 							value={query}
 							onChangeText={setQuery}
@@ -227,7 +186,8 @@ function LiveTeamSheet({
 							severity="info"
 							action={{
 								label: t("mobile.computers.setup.check_again"),
-								onPress: checkAgain,
+								testID: CONTROL.liveTeamCheckAgain,
+								onPress: () => checkLiveTeamSwitch(owner, true),
 							}}
 						>
 							{t("mobile.session.live_team.waiting")}
@@ -252,6 +212,7 @@ function LiveTeamSheet({
 									? undefined
 									: {
 											label: retry,
+											testID: CONTROL.liveTeamRetryChange,
 											onPress: () => void select(change.choice),
 										}
 							}
@@ -271,6 +232,7 @@ function LiveTeamSheet({
 							severity="warning"
 							action={{
 								label: retry,
+								testID: CONTROL.liveTeamRetryCatalogue,
 								onPress: () => setAttempt((value) => value + 1),
 							}}
 						>

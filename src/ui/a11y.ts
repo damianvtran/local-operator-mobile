@@ -551,6 +551,10 @@ export const CONTROL = {
 	 *  card with the field focused. Exists only while the pill stands. */
 	composerPillField: "composer-pill-field",
 	composerContext: "composer-context",
+	liveTeamSearch: "live-team-search",
+	liveTeamCheckAgain: "live-team-check-again",
+	liveTeamRetryChange: "live-team-retry-change",
+	liveTeamRetryCatalogue: "live-team-retry-catalogue",
 	composerOpenQueue: "composer-open-queue",
 	/** More's Model and Folder rows: present only while that control's icon is
 	 *  not on the card's row (a short zone, or short landscape; issue #325). */

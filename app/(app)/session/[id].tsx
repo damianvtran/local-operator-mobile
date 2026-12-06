@@ -235,12 +235,15 @@ export default function SessionRoute() {
 		state.sessions.find((session) => session.session_id === id),
 	);
 	const generation = useListState((state) => state.connectionGeneration);
-	// The route remembers remote ownership when a peer disappears from a list.
-	// Only the relay decides authority; owner is a navigation consistency key.
+	const sawLiveList = useListState((state) => state.liveFrameAt !== null);
+	// Keep a remote URL hint until the relay has supplied a list. Cached
+	// locality cannot admit a recalled conversation through the remote gate.
+	const remoteRoute =
+		(remote === "1" && !sawLiveList) || remoteConversationOf(row, remote);
 	return (
 		<RemoteSessionGate
 			key={`${generation}:${id}:${owner ?? ""}`}
-			remote={remote === "1" || (row !== undefined && isRemoteRow(row))}
+			remote={remoteRoute}
 		>
 			<Session />
 		</RemoteSessionGate>
@@ -301,13 +304,7 @@ function Session() {
 	 *  conversation recalled to this computer while open stops being treated as
 	 *  remote without a re-navigation (review round 1, R1-6). */
 	const remoteConversation = remoteConversationOf(listRow, remote);
-	const teamOwner = useLiveTeamOwner(
-		sessionId,
-		runtime,
-		listRow !== undefined && !remoteConversation && remote !== "1"
-			? "listed"
-			: null,
-	);
+	const teamOwner = useLiveTeamOwner(sessionId, runtime, "listed");
 	const liveTeamPicker = useLiveTeamPicker(teamOwner);
 	const capabilities = useMemo(
 		() => sessionCapabilities(relayCapabilities, remoteConversation),

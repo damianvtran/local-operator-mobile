@@ -450,6 +450,12 @@ export interface CompletionAttention {
  *  stream. Full snapshots, never deltas. */
 export interface SessionProjection {
   session_id: string;
+  /** Absent on older or runtime-less owners; an empty team is explicit. */
+  effective_identity?: {
+    speaker: string;
+    team: string;
+    role_of_speaker: string;
+  };
   /** The runtime's pid, or **0** on a durable rebuild with no live process
    *  (observed live: `fixtures/relay/sse/sse-projection-durable-after-death.json`). */
   pid: number;

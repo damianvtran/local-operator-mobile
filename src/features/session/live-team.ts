@@ -6,22 +6,36 @@ import {
 	useConnectionState,
 	useListState,
 } from "@/features/auth/connection-provider";
+import { relaySentence } from "@/features/session/connection-view";
 import { turnRunning } from "@/features/session/projection";
 import { sessions } from "@/features/session/runtime";
 import type { SessionRuntime } from "@/features/session/use-session";
-import type { RelayEndpoints } from "@/relay";
-import type { ProjectionOwner } from "@/state";
+import { t } from "@/i18n";
+import { type RelayEndpoints, RelayError } from "@/relay";
+import type { ListSnapshot, ProjectionOwner } from "@/state";
 import { isUsable, readEntry, sameProjectionOwner } from "@/state";
 
-export type LocalTeamProof = "adopted" | "listed" | null;
+type LocalTeamProof = "adopted" | "listed";
 
 export type TeamFrame = { team: string; busy: boolean };
 export type LiveTeamOwner = {
 	scope: ProjectionOwner;
 	client: RelayEndpoints;
+	pid: number;
+	kind: string;
 	frame: TeamFrame;
 	read: () => TeamFrame | null;
 };
+
+export function liveTeamOwnerKey({ scope, pid, kind }: LiveTeamOwner): string {
+	return JSON.stringify([
+		scope.revision,
+		scope.tunnelId,
+		scope.sessionId,
+		pid,
+		kind,
+	]);
+}
 
 export function liveTeamFrame(
 	projection: SessionProjection | null,
@@ -41,6 +55,25 @@ export function liveTeamFrame(
 	};
 }
 
+function hasLocalTeamProof(
+	state: ListSnapshot,
+	sessionId: string,
+	proof: LocalTeamProof,
+): boolean {
+	// A URL or cached row cannot authorize a local write. An adopted start
+	// already has direct evidence, unless the list says ownership has moved.
+	let listed = false;
+	for (const row of state.sessions) {
+		if (row.session_id !== sessionId) continue;
+		if (row.locality === "remote") return false;
+		listed = true;
+	}
+	return (
+		proof === "adopted" ||
+		(listed && state.liveFrameAt !== null && !state.stale)
+	);
+}
+
 /** Share only the team reading from the route's existing owner subscription. */
 export function useLiveTeamOwner(
 	sessionId: string,
@@ -56,15 +89,15 @@ export function useLiveTeamOwner(
 		() => ({ revision, tunnelId, sessionId }),
 		[revision, tunnelId, sessionId],
 	);
-	const remote = useListState((state) =>
-		state.sessions.some(
-			(row) => row.session_id === sessionId && row.locality === "remote",
-		),
+	const localProved = useListState((state) =>
+		hasLocalTeamProof(state, sessionId, local),
 	);
 	const client = runtime.source.endpoints;
-	const canActOnVisit = runtime.canActOnVisit;
+	const { canActOnVisit, projection } = runtime;
+	const pid = projection?.pid;
+	const kind = projection?.kind;
 	const read = useCallback(() => {
-		if (!local || !client || !canActOnVisit()) return null;
+		if (!client || !canActOnVisit()) return null;
 		// Recheck at press, not merely at render: a logout, route swap, or SSE
 		// drop can land before React has withdrawn a captured press handler.
 		const connection = connectionStore.getState();
@@ -74,34 +107,36 @@ export function useLiveTeamOwner(
 			!isUsable(connection)
 		)
 			return null;
-		const row = listStore
-			.getState()
-			.sessions.find((row) => row.session_id === scope.sessionId);
-		if (row?.locality === "remote" || (local === "listed" && row === undefined))
-			return null;
+		if (!hasLocalTeamProof(listStore.getState(), sessionId, local)) return null;
 		const entry = readEntry(sessions.getState(), scope.sessionId);
 		if (
 			!sameProjectionOwner(entry.owner, scope) ||
 			!entry.connected ||
 			entry.hydrated ||
 			entry.awaitingSnapshot ||
-			entry.projection?.session_id !== sessionId
+			entry.projection?.session_id !== sessionId ||
+			entry.projection.pid !== pid ||
+			entry.projection.kind !== kind
 		)
 			return null;
 		return liveTeamFrame(entry.projection);
-	}, [local, client, canActOnVisit, scope, sessionId]);
+	}, [local, client, canActOnVisit, scope, sessionId, pid, kind]);
 	const frame =
-		runtime.turnActionsReady && local && client && !remote
-			? liveTeamFrame(runtime.projection)
+		runtime.turnActionsReady && localProved && client
+			? liveTeamFrame(projection)
 			: null;
 	const team = frame?.team;
 	const busy = frame?.busy;
 	return useMemo(
 		() =>
-			client && team !== undefined && busy !== undefined
-				? { scope, client, frame: { team, busy }, read }
+			client &&
+			pid !== undefined &&
+			kind !== undefined &&
+			team !== undefined &&
+			busy !== undefined
+				? { scope, client, pid, kind, frame: { team, busy }, read }
 				: null,
-		[scope, client, team, busy, read],
+		[scope, client, pid, kind, team, busy, read],
 	);
 }
 
@@ -117,26 +152,138 @@ export function teamArgs(team: string | null): string | null {
 
 export type TeamChoice = { name: string; label?: string };
 
-/** No start licence is consulted: that catalogue offers names, not control. */
-export function liveTeamCommand(
+export const teamReceiptAccepted = (ack: CommandAck): boolean =>
+	ack.refused === false && ack.tone === "success";
+
+type Switch =
+	| { kind: "sending" | "waiting"; choice: string | null }
+	| { kind: "failed"; choice: string | null; detail: string };
+
+type Operation = {
+	change: Switch | null;
+	listeners: Set<() => void>;
+};
+
+// Both surfaces share the same exclusion. A hidden/unmounted picker is not a
+// cancelled POST, and a reconnect is not a new owner. The client WeakMap and
+// exact scope + runtime incarnation keep late receipts off replacement owners.
+const operations = new WeakMap<RelayEndpoints, Map<string, Operation>>();
+function operationFor(client: RelayEndpoints, key: string): Operation {
+	let pool = operations.get(client);
+	if (!pool) {
+		pool = new Map();
+		operations.set(client, pool);
+	}
+	let operation = pool.get(key);
+	if (!operation) {
+		operation = { change: null, listeners: new Set() };
+		pool.set(key, operation);
+	}
+	return operation;
+}
+
+function releaseUnused(
+	client: RelayEndpoints,
+	key: string,
+	operation: Operation,
+) {
+	if (
+		operation.listeners.size === 0 &&
+		(operation.change === null || operation.change.kind === "failed")
+	) {
+		operations.get(client)?.delete(key);
+	}
+}
+
+function update(
+	owner: LiveTeamOwner,
+	operation: Operation,
+	next: Switch | null,
+) {
+	operation.change = next;
+	for (const listener of operation.listeners) listener();
+	releaseUnused(owner.client, liveTeamOwnerKey(owner), operation);
+}
+
+export function liveTeamSwitchState(
+	client: RelayEndpoints,
+	key: string,
+): Switch | null {
+	return operations.get(client)?.get(key)?.change ?? null;
+}
+
+export function subscribeLiveTeamSwitch(
+	client: RelayEndpoints,
+	key: string,
+	listener: () => void,
+) {
+	const operation = operationFor(client, key);
+	operation.listeners.add(listener);
+	return () => {
+		operation.listeners.delete(listener);
+		releaseUnused(client, key, operation);
+	};
+}
+
+export function checkLiveTeamSwitch(owner: LiveTeamOwner, retry = false) {
+	const operation = operations.get(owner.client)?.get(liveTeamOwnerKey(owner));
+	const held = operation?.change;
+	if (!operation || held?.kind !== "waiting") return;
+	const frame = owner.read();
+	if (!frame) return;
+	if (frame.team === (held.choice ?? "")) update(owner, operation, null);
+	// A missing readback must not latch forever. A deliberate check can offer
+	// retry after rechecking this owner, but it never automatically resends.
+	else if (retry)
+		update(owner, operation, {
+			kind: "failed",
+			choice: held.choice,
+			detail: t("mobile.session.live_team.waiting"),
+		});
+}
+
+/** The catalogue offers names, not control; authority is re-read before POST. */
+export async function switchLiveTeam(
 	owner: LiveTeamOwner,
 	choice: string | null,
 	catalogue: readonly TeamChoice[],
-): Promise<CommandAck> | null {
-	const frame = owner.read();
-	if (frame === null || frame.busy || frame.team === (choice ?? ""))
-		return null;
-	if (choice !== null && !catalogue.some((team) => team.name === choice))
-		return null;
+): Promise<void> {
+	const key = liveTeamOwnerKey(owner);
+	const held = liveTeamSwitchState(owner.client, key);
+	if (held?.kind === "sending" || held?.kind === "waiting") return;
 	const args = teamArgs(choice);
-	return args === null
-		? null
-		: owner.client.command(owner.scope.sessionId, {
-				op: "slash_result",
-				command: "team",
-				args,
-			});
+	if (
+		args === null ||
+		(choice !== null && !catalogue.some((team) => team.name === choice))
+	)
+		return;
+	const frame = owner.read();
+	if (frame === null || frame.busy || frame.team === (choice ?? "")) return;
+	const operation = operationFor(owner.client, key);
+	// Publish the latch before invoking the transport, not after a render/await.
+	update(owner, operation, { kind: "sending", choice });
+	const fallback = t("mobile.session.live_team.failed");
+	try {
+		const ack = await owner.client.command(owner.scope.sessionId, {
+			op: "slash_result",
+			command: "team",
+			args,
+		});
+		update(
+			owner,
+			operation,
+			teamReceiptAccepted(ack)
+				? { kind: "waiting", choice }
+				: { kind: "failed", choice, detail: ack.detail || fallback },
+		);
+		checkLiveTeamSwitch(owner);
+	} catch (error) {
+		update(owner, operation, {
+			kind: "failed",
+			choice,
+			detail:
+				(error instanceof RelayError ? relaySentence(error) : undefined) ??
+				fallback,
+		});
+	}
 }
-
-export const teamReceiptAccepted = (ack: CommandAck): boolean =>
-	ack.refused === false && ack.tone === "success";
