@@ -152,6 +152,7 @@
 	"mobile.team_bridge.profile.open": "Ver el perfil de {name}",
 	"mobile.team_bridge.profile.opens_hint": "Abre su perfil",
 	"mobile.team_bridge.profile.title": "Perfil",
+	"mobile.team_bridge.profile.unknown_sender": "Remitente desconocido",
 	"mobile.team_bridge.reactions.add": "Añadir reacción",
 	"mobile.team_bridge.reactions.added": "Reacción añadida",
 	"mobile.team_bridge.reactions.failed": "No se pudo guardar la reacción. Inténtalo de nuevo.",

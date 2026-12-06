@@ -611,6 +611,10 @@
 		"role": "heading",
 		"note": "Profile sheet title for either a person or software agent, not their user-provided job title. No parameters; profile names, titles, descriptions and timezones remain untranslated user data."
 	},
+	"mobile.team_bridge.profile.unknown_sender": {
+		"role": "help",
+		"note": "Fallback author label only when an app or an unrecognized source has no display name. Do not imply the sender is a person, a former member, or an agent. No parameters."
+	},
 	"mobile.team_bridge.reactions.add": {
 		"role": "button",
 		"note": "Accessible name of the \"+\" control that adds an emoji reaction to a message: the last cell of the quick-reaction row (opens the system emoji keyboard) and the small \"+\" after a message's reaction pills."

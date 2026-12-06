@@ -807,7 +807,13 @@ setInterval(()=>{try{
 										"Maximiliana Konstantinopoulou-Whitfield-Abernathy",
 								})),
 							}))
-						: conversations;
+						: qaCase === "integration_history"
+							? conversations.map((row) =>
+									row.id === "bcv_humans"
+										? { ...row, builtin: undefined, name: "alerts-scrapers" }
+										: row,
+								)
+							: conversations;
 				if (
 					withImages &&
 					req.headers.authorization !==
@@ -1162,11 +1168,29 @@ setInterval(()=>{try{
 				const id = path.split("/")[2];
 				const row = threadRows.find((c) => c.id === id);
 				const history = histories.get(id ?? "") ?? [];
-				if ((qaCase === "threads" || qaCase === "reactions_details") && id) {
+				if (
+					(qaCase === "threads" ||
+						qaCase === "reactions_details" ||
+						qaCase === "integration_history") &&
+					id
+				) {
 					const thread = replyWorld(worldKey, id);
 					const rootOf = () => {
 						const root = history.find((entry) => entry.id === THREAD_ROOT);
-						return root ? { ...root, ...rollup(thread) } : null;
+						if (!root) return null;
+						const view = { ...root, ...rollup(thread) };
+						if (qaCase !== "integration_history") return view;
+						// Both provenance fields come from the hub, not from alert text.
+						return {
+							...view,
+							sender: {
+								account_id: "iap_fixture",
+								kind: "integration",
+								display_label: "Datadog",
+							},
+							origin: "integration",
+							body: "**Scraper job failed**\n\nExample monitor: scraper queue",
+						};
 					};
 					const replies =
 						/^\/conversations\/[^/]+\/messages\/([^/]+)\/replies$/.exec(path);

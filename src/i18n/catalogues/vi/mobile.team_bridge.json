@@ -152,6 +152,7 @@
 	"mobile.team_bridge.profile.open": "Xem hồ sơ của {name}",
 	"mobile.team_bridge.profile.opens_hint": "Mở hồ sơ của họ",
 	"mobile.team_bridge.profile.title": "Hồ sơ",
+	"mobile.team_bridge.profile.unknown_sender": "Người gửi không xác định",
 	"mobile.team_bridge.reactions.add": "Thêm cảm xúc",
 	"mobile.team_bridge.reactions.added": "Đã thêm cảm xúc",
 	"mobile.team_bridge.reactions.failed": "Không lưu được cảm xúc. Hãy thử lại.",

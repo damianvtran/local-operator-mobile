@@ -152,6 +152,7 @@
 	"mobile.team_bridge.profile.open": "{name} की प्रोफ़ाइल देखें",
 	"mobile.team_bridge.profile.opens_hint": "उनकी प्रोफ़ाइल खोलता है",
 	"mobile.team_bridge.profile.title": "प्रोफ़ाइल",
+	"mobile.team_bridge.profile.unknown_sender": "अज्ञात प्रेषक",
 	"mobile.team_bridge.reactions.add": "प्रतिक्रिया जोड़ें",
 	"mobile.team_bridge.reactions.added": "प्रतिक्रिया जोड़ी गई",
 	"mobile.team_bridge.reactions.failed": "प्रतिक्रिया सहेजी नहीं जा सकी। फिर से कोशिश करें।",

@@ -152,6 +152,7 @@
 	"mobile.team_bridge.profile.open": "Voir le profil de {name}",
 	"mobile.team_bridge.profile.opens_hint": "Ouvre son profil",
 	"mobile.team_bridge.profile.title": "Profil",
+	"mobile.team_bridge.profile.unknown_sender": "Expéditeur inconnu",
 	"mobile.team_bridge.reactions.add": "Ajouter une réaction",
 	"mobile.team_bridge.reactions.added": "Réaction ajoutée",
 	"mobile.team_bridge.reactions.failed": "La réaction n'a pas pu être enregistrée. Réessayez.",
