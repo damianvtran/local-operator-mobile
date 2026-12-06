@@ -494,6 +494,31 @@ export interface SessionProjection {
 	supplements?: Record<string, Record<string, unknown>>;
 	/** Negotiated sibling keyed by assistant row id; validate in the viewer. */
 	inline_ui?: unknown;
+	/** Latest identified outcomes for `defer_ok` settings switches, keyed by kind
+	 *  (`"model"`, `"effort"`, `"fast"`). Sparse: omitted when empty
+	 *  (`local_operator/mobile/types.py::SessionProjection.settings_results`). */
+	settings_results?: Record<string, SettingsResult>;
+	/** Seed-elision content digest (32-hex sha256 prefix over canonical JSON minus
+	 *  clock fields). Emitted by daemons honoring `?have=` on `/api/sessions/{id}/events`. */
+	digest?: string;
+}
+
+/** One identified outcome of a `defer_ok` settings switch (`set_model` /
+ *  `set_effort`), emitted under `SessionProjection.settings_results[kind]`. */
+export interface SettingsResult {
+	request_id: string;
+	ok: boolean;
+	code?: string | null;
+	message?: string | null;
+}
+
+/** Seed-elision confirmation (`event: unchanged`) emitted when `?have=<digest>`
+ *  matches the relay's current projection frame. Carries only the digest plus
+ *  excluded clock fields so the client keeps its cached projection in place. */
+export interface UnchangedFramePayload {
+	digest: string;
+	version?: number;
+	activity_started_s?: number | null;
 }
 
 /* --------------------------------------------------------------- session list */
@@ -1102,8 +1127,23 @@ export type CommandOp =
 	  }
 	| { op: "abort" }
 	| { op: "cancel"; mode?: "graceful" | "immediate" }
-	| { op: "set_model"; provider: string; model_id: string }
-	| { op: "set_effort"; effort: string }
+	| {
+			op: "set_model";
+			provider: string;
+			model_id: string;
+			/** Optional reasoning rung applied alongside the model switch in one RTT. */
+			effort?: string;
+			/** Opt in to immediate queued acknowledgement on busy runtimes. */
+			defer_ok?: boolean;
+			request_id?: string;
+	  }
+	| {
+			op: "set_effort";
+			effort: string;
+			/** Opt in to immediate queued acknowledgement on busy runtimes. */
+			defer_ok?: boolean;
+			request_id?: string;
+	  }
 	| { op: "slash"; command: string; args: string }
 	| {
 			op: "slash_result";

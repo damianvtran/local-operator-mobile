@@ -66,6 +66,12 @@ function readerFactory() {
 			sameProjectionOwner,
 			endpoints,
 			historyChanged: () => {},
+			peekRetainedHistory: () => null,
+			createHistoryDelegate: (fetchPage: unknown, changed: unknown) => ({
+				fetchPage,
+				changed,
+			}),
+			registerHistoryDelegate: () => {},
 			useMemo: (create: () => HistoryWindow, dependencies: unknown[]) => {
 				if (
 					!previous ||
@@ -233,7 +239,10 @@ describe("history reader production wiring", () => {
 			"frameOverlapsHeld: historyRef.current.overlapsHeld(frame.data),",
 		);
 		expect(runtime).toContain(
-			"const readHistory = history\n\t\t\t\t? historyWindow.load(true)\n\t\t\t\t: Promise.resolve();",
+			"const shouldReadHistory = wantHistory && (forceHistory || !hasCachedTail);",
+		);
+		expect(runtime).toContain(
+			"const readHistory = shouldReadHistory\n\t\t\t\t? historyWindow.load(true)\n\t\t\t\t: Promise.resolve();",
 		);
 		// A drop, a stall or a transient error arms the recovery re-read; the
 		// first frame after it spends it through the same gate.

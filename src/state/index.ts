@@ -18,6 +18,7 @@
  * connection layer may depend on it.
  */
 
+export * from "./catalogue-store";
 export * from "./config-store";
 export * from "./connection-store";
 export * from "./list-store";

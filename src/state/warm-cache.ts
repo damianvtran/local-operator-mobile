@@ -304,9 +304,14 @@ export function createWarmCache(
 				() => {
 					// Cache the legacy snapshot only: live/paged reads re-negotiate
 					// their typed presentation without duplicating the stored prose.
+					// Strip `digest` alongside `inline_ui`: the daemon hashes the
+					// `inline_ui`-bearing frame when `?inline_ui=1`, so keeping `digest`
+					// after dropping `inline_ui` would let `event: unchanged` promote an
+					// overlay-stripped frame back to live.
 					const {
 						version: _version,
 						inline_ui: _inlineUi,
+						digest: _digest,
 						...rest
 					} = projection;
 					return JSON.stringify({

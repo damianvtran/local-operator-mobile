@@ -109,6 +109,7 @@ import type {
 	SessionProjection,
 	SessionSummary,
 	SessionTagsResponse,
+	SettingsResult,
 	SkillEntry,
 	SkillExpansionReceipt,
 	SkillsResponse,
@@ -126,6 +127,7 @@ import type {
 	TranscriptEntryDetails,
 	TranscriptImageRef,
 	TransferReceipt,
+	UnchangedFramePayload,
 	UnreadBlock,
 } from "./types.gen";
 
@@ -1055,6 +1057,29 @@ export const sessionProjectionSchema = z.looseObject({
 		.optional(),
 	/** Optional viewer presentation; malformed bytes must not reject the frame. */
 	inline_ui: z.unknown().optional(),
+	/** Sparse per-kind outcomes for `defer_ok` settings switches, keyed by kind
+	 *  (`"model"`, `"effort"`, `"fast"`). Matched client-side by `request_id`. */
+	settings_results: z
+		.record(
+			z.string(),
+			z.looseObject({
+				request_id: z.string(),
+				ok: z.boolean(),
+				code: z.string().nullish(),
+				message: z.string().nullish(),
+			}),
+		)
+		.optional(),
+	/** Seed-elision content digest stamped when the stream opted in via `?have=`. */
+	digest: z.string().optional(),
+});
+
+/** Seed-elision confirmation (`event: unchanged`) emitted when `?have=<digest>`
+ *  matches the relay's current projection snapshot. */
+export const unchangedFrameSchema = z.looseObject({
+	digest: nonEmpty,
+	version: z.number().int().optional(),
+	activity_started_s: epochSeconds.nullable().optional(),
 });
 
 /* ----------------------------------------------------- conversation tags */
@@ -2052,8 +2077,16 @@ export const commandOpSchema = z.discriminatedUnion("op", [
 		op: z.literal("set_model"),
 		provider: nonEmpty,
 		model_id: nonEmpty,
+		effort: nonEmpty.optional(),
+		defer_ok: z.boolean().optional(),
+		request_id: nonEmpty.optional(),
 	}),
-	z.looseObject({ op: z.literal("set_effort"), effort: nonEmpty }),
+	z.looseObject({
+		op: z.literal("set_effort"),
+		effort: nonEmpty,
+		defer_ok: z.boolean().optional(),
+		request_id: nonEmpty.optional(),
+	}),
 	z.looseObject({
 		op: z.literal("slash"),
 		command: nonEmpty,
@@ -2181,7 +2214,12 @@ export const commandOpSchema = z.discriminatedUnion("op", [
  *  rides `/api/config/events` (wave-5 slice D, local-operator #2218). The event
  *  name is part of the framing contract, so it is validated rather than
  *  ignored. */
-export const sseEventNameSchema = z.enum(["sessions", "projection", "config"]);
+export const sseEventNameSchema = z.enum([
+	"sessions",
+	"projection",
+	"config",
+	"unchanged",
+]);
 
 export const sessionsStreamFrameSchema = z.looseObject({
 	event: z.literal("sessions"),
@@ -2617,6 +2655,7 @@ export const SCHEMAS = {
 	 *  409 refused) survives for the move surface to read. */
 	transferReceipt: transferReceiptSchema,
 	sessionProjection: sessionProjectionSchema,
+	unchangedFrame: unchangedFrameSchema,
 	pastSessions: pastSessionsResponseSchema,
 	searchSessions: searchSessionsResponseSchema,
 	/** The tag reads/write answers (`local-operator` PR #2625, v0.82.3): the
@@ -2891,6 +2930,7 @@ type WireMirror = {
 	libraryTags: LibraryTagsResponse;
 	libraryTag: LibraryTagResponse;
 	libraryChat: LibraryChatResponse;
+	unchangedFrame: UnchangedFramePayload;
 };
 
 /** `SCHEMAS` names deliberately outside the assertion, each the shape of a
@@ -3095,6 +3135,7 @@ export type {
 	SessionProjection,
 	SessionSummary,
 	SessionTagsResponse,
+	SettingsResult,
 	SkillEntry,
 	SkillExpansionReceipt,
 	SkillsResponse,
@@ -3111,5 +3152,6 @@ export type {
 	TranscriptEntryDetails,
 	TranscriptImageRef,
 	TransferReceipt,
+	UnchangedFramePayload,
 	UnreadBlock,
 };
