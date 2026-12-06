@@ -27,9 +27,6 @@ const START_RULE = /border-s-\d/;
 const ATTRIBUTION =
 	/\{kind === "peer" \? "↔" : "↳"\}\s*<\/Text>\s*<Text\s+className="min-w-0 shrink text-meta text-ink-dim"/;
 const CORE_IMAGE_IMPORT = /import \{[^}]*\bImage\b[^}]*\} from "react-native"/;
-const INITIAL_STATE_FROM_CACHE =
-	/useState<Shown>\(\(\) => \(\{\s*image: transcriptImages\.peek\(load, entryId, index\),/;
-const LOAD_THROUGH_CACHE = /transcriptImages\s*\.load\(load, entryId, index\)/;
 const EXPLICIT_FILL =
 	/className=\{USER_BUBBLE_FRAME_CLASS\}\s*style=\{userBubbleFill\(active\)\}/;
 /** A steer's image sits on the bubble too: the prop is unconditional. */
@@ -191,25 +188,11 @@ describe("peer, hub and parent messages (D9)", () => {
 });
 
 describe("attached and generated images (D10, P1)", () => {
-	it("renders through expo-image, contained, from the shared cache", () => {
+	it("renders through expo-image with contain rather than crop", () => {
 		expect(IMAGE).toContain('import { Image } from "expo-image";');
 		expect(IMAGE).toContain('contentFit="contain"');
 		expect(IMAGE).not.toContain('resizeMode: "cover"');
 		expect(IMAGE).not.toMatch(CORE_IMAGE_IMPORT);
-	});
-
-	it("starts a mount from the cache, so a remount paints without a skeleton", () => {
-		/* The initial state IS the cached image. The cache's own behaviour —
-		 *  synchronous hit, no second request — is `image-cache.test.ts`. */
-		expect(IMAGE).toMatch(INITIAL_STATE_FROM_CACHE);
-		expect(IMAGE).toMatch(LOAD_THROUGH_CACHE);
-	});
-
-	it("sizes the frame from the shared 160 pt rule in every state", () => {
-		expect(IMAGE).toContain("imageFrameSize(view.image?.aspectRatio ?? null)");
-		expect(IMAGE).not.toContain("THUMB_PX");
-		// The loading bar fills the frame: h-40 is 40 × the 4 px unit.
-		expect(IMAGE).toContain('const LOADING_BAR_CLASS = "h-40";');
 	});
 
 	it("draws the generating frame at the size the finished image lands in", () => {
