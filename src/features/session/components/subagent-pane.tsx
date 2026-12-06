@@ -219,7 +219,8 @@ export const SubagentPane = ({
 				? null
 				: {
 						loadDetail: () => loadAgent(jobId),
-						loadPage: (before) => loadAgentHistory(jobId, before),
+						loadPage: (before, signal) =>
+							loadAgentHistory(jobId, before, signal),
 					},
 		[loadAgent, loadAgentHistory, jobId],
 	);

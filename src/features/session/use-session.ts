@@ -73,7 +73,7 @@ import {
 import { isUsable } from "@/state/connection-store";
 import type { WarmScope } from "@/state/warm-cache";
 import { warmSync } from "@/state/warm-sync";
-import { HistoryWindow } from "./history-window";
+import { type HistoryGapNotice, HistoryWindow } from "./history-window";
 import { createResumeGate } from "./resume-gate";
 import {
 	catalogueRereadOnConfig,
@@ -120,7 +120,10 @@ const NOOP_STREAM_SINK: SessionStreamSink = {
 };
 
 interface HistoryWindowDelegate {
-	fetchPage: (before?: string) => Promise<HistoryResponse>;
+	fetchPage: (
+		before?: string,
+		signal?: AbortSignal,
+	) => Promise<HistoryResponse>;
 	changed: () => void;
 }
 
@@ -143,7 +146,7 @@ function retainedHistoryKey(owner: ProjectionOwner): string {
 }
 
 function createHistoryDelegate(
-	fetchPage: (before?: string) => Promise<HistoryResponse>,
+	fetchPage: HistoryWindowDelegate["fetchPage"],
 	changed: () => void,
 ): HistoryWindowDelegate {
 	return { fetchPage, changed };
@@ -306,8 +309,8 @@ export interface SessionRuntime {
 	/** The list may page older on its own to fill a short first window
 	 *  (`olderFillReady`, issue #322). */
 	olderFillReady: boolean;
-	/** A hole the automatic fill could not close; false while it is filling. */
-	historyGap: boolean;
+	/** A visible gap's Load, progress or retry state. Automatic fills stay quiet. */
+	historyGap: HistoryGapNotice | null;
 	/** Entry id of the first row after the newest hole, where the list marks it. */
 	historyGapBefore: string | null;
 	/** Which read `historyError` belongs to; decides retry target and copy. */
@@ -382,7 +385,11 @@ export interface SessionRuntime {
 	 *  no route, or no transcript to serve — from a dropped link. `null` until
 	 *  the relay endpoints exist, so nothing reads (or fails) before a link. */
 	loadAgentHistory:
-		| ((jobId: string, before?: string) => Promise<HistoryResponse>)
+		| ((
+				jobId: string,
+				before?: string,
+				signal?: AbortSignal,
+		  ) => Promise<HistoryResponse>)
 		| null;
 	/** Turn supplements (memo §2.4/§3.1 row 18): the projection's newest beat
 	 *  per anchor, read through `supplementsFromWire` — absent on an older relay
@@ -559,15 +566,15 @@ export const useSessionRuntime = (
 		const retained = endpoints !== null ? peekRetainedHistory(owner) : null;
 		if (retained !== null) return retained.window;
 		const delegate = createHistoryDelegate(
-			(before) => {
+			(before, signal) => {
 				if (!endpoints || !sameProjectionOwner(owner, currentIdentity.current))
 					return Promise.reject(new Error("History is unavailable."));
-				return endpoints.history(sessionId, { before, inlineUi: true });
+				return endpoints.history(sessionId, { before, inlineUi: true, signal });
 			},
 			() => historyChanged((revision) => revision + 1),
 		);
 		const reader = new HistoryWindow(
-			(before) => delegate.fetchPage(before),
+			(before, signal) => delegate.fetchPage(before, signal),
 			() => delegate.changed(),
 			// A hole left by a background, a network change or a stream reconnect
 			// is filled from the relay without the reader acting (the TestFlight
@@ -587,10 +594,10 @@ export const useSessionRuntime = (
 		const key = retainedHistoryKey(owner);
 		const delegate = historyDelegates.get(historyWindow);
 		if (delegate) {
-			delegate.fetchPage = (before) => {
+			delegate.fetchPage = (before, signal) => {
 				if (!endpoints || !sameProjectionOwner(owner, currentIdentity.current))
 					return Promise.reject(new Error("History is unavailable."));
-				return endpoints.history(sessionId, { before, inlineUi: true });
+				return endpoints.history(sessionId, { before, inlineUi: true, signal });
 			};
 			delegate.changed = () => historyChanged((revision) => revision + 1);
 		}
@@ -654,7 +661,10 @@ export const useSessionRuntime = (
 		() => historyWindow.retry(),
 		[historyWindow],
 	);
-	const healHistory = useCallback(() => historyWindow.heal(), [historyWindow]);
+	const healHistory = useCallback(
+		() => historyWindow.retryGap(),
+		[historyWindow],
+	);
 	const warmScope = currentWarmScope();
 	const warmAccountId = warmScope?.accountId ?? null;
 	const warmRouteKey = warmScope?.routeKey ?? null;
@@ -1656,8 +1666,8 @@ export const useSessionRuntime = (
 		() =>
 			endpoints === null
 				? null
-				: (jobId: string, before?: string) =>
-						endpoints.agentHistory(sessionId, jobId, { before }),
+				: (jobId: string, before?: string, signal?: AbortSignal) =>
+						endpoints.agentHistory(sessionId, jobId, { before, signal }),
 		[endpoints, sessionId],
 	);
 
@@ -1813,9 +1823,7 @@ export const useSessionRuntime = (
 			// pin alone, so a compaction marker at row 0 is never detached.
 			frameHasOlder: projection?.transcript_has_older,
 		}),
-		// The notice is for a hole the automatic fill could not close; while the
-		// fill runs the list shows nothing (no flash, no layout jump).
-		historyGap: historyWindow.hasGap && historyWindow.healState !== "healing",
+		historyGap: historyWindow.gapNotice,
 		healHistory,
 		historyGapBefore: historyWindow.gapBefore,
 		historyErrorScope: historyWindow.errorScope,
