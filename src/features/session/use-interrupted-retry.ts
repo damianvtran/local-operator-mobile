@@ -2,10 +2,9 @@ import { useMemo, useState } from "react";
 import type { SessionProjection, TranscriptEntry } from "@/contracts";
 import { attentionRecord } from "./completion-ack";
 
-type RetryFrame = Pick<
-	SessionProjection,
-	"attention" | "stop_reason" | "streaming"
-> & { transcript: readonly Pick<TranscriptEntry, "id" | "kind">[] };
+type RetryFrame = Pick<SessionProjection, "attention"> & {
+	transcript: readonly Pick<TranscriptEntry, "id" | "kind">[];
+};
 
 type Interruption = { token: string | null; work: readonly string[] };
 
@@ -53,16 +52,12 @@ export function useInterruptedRetry(
 		[projection, ready, aborted],
 	);
 	const [dismissed, setDismissed] = useState<Interruption | null>(null);
-	// Only this visit's accepted live projections may advance the occurrence.
-	// A blur, dropped SSE or partial frame means “not actionable”, not “new”.
-	if (dismissed !== null && ready && projection !== null) {
-		if (
-			current !== null
-				? !sameInterruption(dismissed, current)
-				: projection.streaming || projection.stop_reason === "completed"
-		) {
+	// An accepted snapshot on a new stream can replay older completed or running
+	// frames. Those hide the prompt, but only a different interruption re-arms it.
+	if (dismissed !== null && current !== null) {
+		if (!sameInterruption(dismissed, current)) {
 			setDismissed(null);
-		} else if (current !== null) {
+		} else {
 			// An initially partial frame can acquire IDs without reopening the
 			// prompt. Remember them across further gaps for the next comparison.
 			const token = dismissed.token ?? current.token;

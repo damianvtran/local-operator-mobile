@@ -1,11 +1,17 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { CompletionAttention, TranscriptEntry } from "@/contracts";
+import type {
+	CompletionAttention,
+	SessionProjection,
+	TranscriptEntry,
+} from "@/contracts";
+import { ProjectionFence } from "@/relay/sse";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 import { useInterruptedRetry } from "./use-interrupted-retry";
 
-type Frame = NonNullable<Parameters<typeof useInterruptedRetry>[0]>;
+type Frame = NonNullable<Parameters<typeof useInterruptedRetry>[0]> &
+	Pick<SessionProjection, "stop_reason" | "streaming">;
 const attention = (token: string): CompletionAttention => ({
 	conversation_id: "session/retry-test",
 	completion_token: token,
@@ -87,19 +93,44 @@ describe("interrupted-turn retry prompt", () => {
 		).toBe(false);
 	});
 
+	it("keeps the same interruption dismissed through accepted replay on a new stream root", () => {
+		const fence = new ProjectionFence();
+		expect(fence.accept(175)).toBe("accepted-snapshot");
+		expect(draw(frame(), true)).toBe(true);
+		dismiss();
+		expect(draw(null, false)).toBe(false);
+
+		// A fresh SSE root can replay earlier activity with live authority.
+		fence.reset();
+		expect(fence.accept(171)).toBe("accepted-snapshot");
+		const completed = frame({ stop_reason: "completed", attention: {} });
+		expect(draw(completed, true)).toBe(false);
+		expect(fence.accept(172)).toBe("accepted-newer");
+		expect(draw({ ...completed, streaming: true }, true)).toBe(false);
+		expect(fence.accept(175)).toBe("accepted-newer");
+		expect(draw(frame(), true)).toBe(false);
+
+		expect(fence.accept(176)).toBe("accepted-newer");
+		expect(draw(frame({ attention: attention("second") }), true)).toBe(true);
+	});
+
 	it("offers retry for a new completion token even if no running frame was seen", () => {
 		draw(frame());
 		dismiss();
 		expect(draw(frame({ attention: attention("second") }))).toBe(true);
 	});
 
-	it("uses new transcript work as a fallback when the relay has no token", () => {
+	it("ignores older replay but re-arms for new terminal work when the relay has no token", () => {
 		const legacy = frame({ attention: {} });
 		draw(legacy);
 		dismiss();
+		expect(draw(null, false)).toBe(false);
+		const older = { ...legacy, transcript: [row("user-1")] };
+		expect(draw({ ...older, stop_reason: "completed" }, true)).toBe(false);
+		expect(draw({ ...older, streaming: true }, true)).toBe(false);
 		expect(draw({ ...legacy, transcript: [] })).toBe(false);
 		// A partial frame can still contain the pinned opening instruction.
-		expect(draw({ ...legacy, transcript: [row("user-1")] })).toBe(false);
+		expect(draw(older)).toBe(false);
 		expect(draw(legacy)).toBe(false);
 		expect(
 			draw({ ...legacy, transcript: [...legacy.transcript, row("user-2")] }),
@@ -114,14 +145,14 @@ describe("interrupted-turn retry prompt", () => {
 		expect(draw(frame({ attention: attention("second") }))).toBe(true);
 	});
 
-	it("re-arms on a confirmed running turn even when no occurrence IDs exist", () => {
+	it("does not infer a new turn from activity alone when no occurrence IDs exist", () => {
 		const legacy = frame({ attention: {}, transcript: [] });
 		draw(legacy);
 		dismiss();
 		expect(draw({ ...legacy, stop_reason: "" })).toBe(false);
 		expect(draw(legacy)).toBe(false);
-		expect(draw({ ...legacy, streaming: true })).toBe(false);
-		expect(draw(legacy)).toBe(true);
+		expect(draw({ ...legacy, streaming: true }, true)).toBe(false);
+		expect(draw(legacy, true)).toBe(false);
 	});
 
 	it("starts fresh when the session ownership key changes", () => {
