@@ -1544,7 +1544,7 @@ describe("Slice 3A — Wave 1 review regressions (B1, B2, M1–M4)", () => {
 				await Promise.resolve();
 			});
 			expect(historyCalls).toContain("new-msg-101");
-			expect(latest.historyGap).toBe(true);
+			expect(latest.historyGap).toBe("ready");
 			expect(latest.historyGapBefore).toBe("new-msg-101");
 		} finally {
 			await act(async () => root.unmount());

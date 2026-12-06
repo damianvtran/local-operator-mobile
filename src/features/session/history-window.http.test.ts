@@ -10,7 +10,7 @@ import {
 import { RelayEndpoints, RelayHttpClient } from "@/relay";
 import { createProjectionStore } from "@/state";
 import { fixtureBody } from "@/testing/fixture-relay";
-import { HistoryWindow } from "./history-window";
+import { HEAL_BUDGET, HistoryWindow } from "./history-window";
 import { LIVE_INLINE_UI } from "./live-inline-ui";
 
 /** Actual fetch → RelayHttpClient → boundary schema → endpoint → pager. This
@@ -191,6 +191,134 @@ it("pages authenticated synthetic history through production HTTP and retries re
 		);
 	}
 });
+
+it.each(["session", "child"] as const)(
+	"manual %s gap recovery aborts a stalled HTTP read and retries a refused/unknown cursor",
+	async (route) => {
+		const session = "synthetic-session";
+		const job = "synthetic-child";
+		const path = `/api/sessions/${session}${route === "child" ? `/agents/${job}` : ""}/history`;
+		const projection = parsePayload(
+			"sessionProjection",
+			fixtureBody("sse/sse-projection-live-idle.json"),
+		);
+		const template = projection.transcript[0];
+		if (!template) throw new Error("Missing fixture transcript row");
+		const journal = Array.from({ length: 240 }, (_, at) => ({
+			...template,
+			kind: "user" as const,
+			id: `r${at}`,
+		}));
+		const liveOnly = {
+			...template,
+			kind: "user" as const,
+			id: "queued-live-id",
+		};
+		const reads: Array<string | null> = [];
+		const paths: string[] = [];
+		let cancelled = false;
+		const server = createServer((request, response) => {
+			const url = new URL(request.url ?? "/", "http://127.0.0.1");
+			paths.push(url.pathname);
+			const before = url.searchParams.get("before");
+			reads.push(before);
+			response.setHeader("Content-Type", "application/json");
+			if (reads.length === 2) {
+				response.once("close", () => {
+					cancelled = !response.writableEnded;
+				});
+				return;
+			}
+			if (reads.length === 3) {
+				response
+					.writeHead(503)
+					.end(JSON.stringify({ error: "synthetic refusal" }));
+				return;
+			}
+			const end =
+				before === null ? 80 : journal.findIndex((row) => row.id === before);
+			const start = Math.max(0, end - 80);
+			response.end(
+				JSON.stringify({
+					entries: end < 0 ? [] : journal.slice(start, end),
+					has_more: start > 0,
+				}),
+			);
+		});
+		server.listen(0, "127.0.0.1");
+		try {
+			await once(server, "listening");
+			const address = server.address();
+			if (!address || typeof address === "string")
+				throw new Error("No loopback address");
+			const endpoints = new RelayEndpoints(
+				new RelayHttpClient({
+					baseUrl: `http://127.0.0.1:${address.port}`,
+					auth: () => ({ cookie: null, origin: null, credentials: "omit" }),
+				}),
+			);
+			const window = new HistoryWindow(
+				(before, signal) =>
+					route === "child"
+						? endpoints.agentHistory(session, job, { before, signal })
+						: endpoints.history(session, { before, signal }),
+				() => {},
+			);
+			await window.load();
+			window.accept({
+				...projection,
+				session_id: session,
+				transcript: [liveOnly, ...journal.slice(161)],
+				transcript_head_pinned: false,
+			});
+			const auto = window.heal();
+			await vi.waitFor(
+				() => {
+					expect(reads).toEqual([null, liveOnly.id]);
+					expect(window.gapNotice).toBe("ready");
+				},
+				{ timeout: HEAL_BUDGET.ms + 1000 },
+			);
+
+			await window.retryGap();
+			await auto;
+			await vi.waitFor(() => expect(cancelled).toBe(true));
+			expect(window.gapNotice).toBe("failed");
+			expect(window.error).toBeNull();
+			await window.retryGap();
+			expect(window.gapNotice).toBeNull();
+			expect(reads).toEqual([
+				null,
+				liveOnly.id,
+				liveOnly.id,
+				liveOnly.id,
+				"r161",
+				"r81",
+			]);
+			expect(paths).toEqual(reads.map(() => path));
+			expect(window.visibleRows.map((row) => row.id)).toEqual([
+				...journal.slice(0, 161).map((row) => row.id),
+				liveOnly.id,
+				...journal.slice(161).map((row) => row.id),
+			]);
+			console.log(
+				JSON.stringify({
+					route,
+					reads,
+					cancelled,
+					refusal: 503,
+					rows: window.visibleRows.length,
+					gap: window.gapNotice,
+				}),
+			);
+		} finally {
+			server.closeAllConnections();
+			await new Promise<void>((resolve, reject) =>
+				server.close((error) => (error ? reject(error) : resolve())),
+			);
+		}
+	},
+);
 
 it("negotiates live and paged overlays over HTTP and falls back to legacy prose", async () => {
 	const session = "00000000-0000-4000-8000-000000000001";
