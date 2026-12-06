@@ -189,6 +189,8 @@ export interface ScenarioWorld {
 	 *  hazard the phone's capability gate exists for. Opt-in, like tags, so no
 	 *  existing scenario changes shape. */
 	startTargets?: Json;
+	/** Opt-in synthetic owner for rendered team-switch proof. */
+	liveTeamSwitch?: true;
 	/** `GET /api/directories`'s body. `undefined` serves the corpus capture
 	 *  (home `~`, no recents, no default), which every existing scenario reads. */
 	directories?: Json;
@@ -3786,6 +3788,22 @@ export function buildScenarios(fix: FixtureCorpus): ScenarioRegistry {
 		[],
 		() => ({
 			startTargets: startTargetRoster,
+			models: pickerModels,
+		}),
+	);
+	add(
+		"live-team-switch",
+		"An idle-capable owner with two switchable teams and one deliberate refusal.",
+		[],
+		() => ({
+			liveTeamSwitch: true,
+			startTargets: {
+				...startTargetRoster,
+				teams: [
+					...startTargetRoster.teams,
+					{ name: "declined", label: "Declined team" },
+				],
+			},
 			models: pickerModels,
 		}),
 	);

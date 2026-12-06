@@ -2340,6 +2340,44 @@ export function createRelay(options: RelayOptions = {}) {
 			}
 		}
 
+		if (
+			world.liveTeamSwitch &&
+			op === "slash_result" &&
+			body.command === "team"
+		) {
+			const live = projectionFor(sessionId);
+			if (!live?.effective_identity) {
+				sendJson(res, 422, errorBody("no live identity on this owner"));
+				return;
+			}
+			const args = body.args;
+			const team =
+				args === "=lopdev" ? "lopdev" : args === "=support" ? "support" : "";
+			if (!team && args !== "clear") {
+				sendJson(res, 200, {
+					ok: true,
+					tone: "neutral",
+					refused: true,
+					detail: "The owner declined this team change.",
+				});
+				return;
+			}
+			live.effective_identity = {
+				speaker:
+					team === "lopdev" ? "manager" : team === "support" ? "triage" : "",
+				team,
+				role_of_speaker: team ? "manager" : "",
+			};
+			live.version += 1;
+			sendJson(res, 200, {
+				ok: true,
+				tone: "success",
+				refused: false,
+				detail: "Team selection accepted.",
+			});
+			return;
+		}
+
 		const byOp: Record<string, string> = {
 			abort: "command-abort",
 			cancel: "op-cancel",
@@ -2801,10 +2839,20 @@ export function createRelay(options: RelayOptions = {}) {
 							event: "sessions",
 							data: listBody(url.searchParams.get("include_peers") === "true"),
 						};
+			let ids = Object.keys(world.projections ?? {}).join(",");
 			return openStream(req, res, {
 				kind: "sessions",
 				seed,
-				frames: () => null,
+				frames: () => {
+					if (!world.liveTeamSwitch) return null;
+					const next = Object.keys(world.projections ?? {}).join(",");
+					if (next === ids) return null;
+					ids = next;
+					return {
+						event: "sessions",
+						data: listBody(url.searchParams.get("include_peers") === "true"),
+					};
+				},
 				onTick: ({ write }) =>
 					avatarCapture.subscribe(res, () => {
 						write(
@@ -2977,6 +3025,19 @@ export function createRelay(options: RelayOptions = {}) {
 					? { model_selector: body.model, model_label: body.model }
 					: {}),
 			});
+			if (world.liveTeamSwitch) {
+				const team = typeof body.team === "string" ? body.team : "";
+				projection.conversation_name = "Live team demo";
+				projection.effective_identity = {
+					speaker: team
+						? "manager"
+						: typeof body.agent === "string"
+							? body.agent
+							: "",
+					team,
+					role_of_speaker: team ? "manager" : "",
+				};
+			}
 			world.projections ??= {};
 			world.projections[id] = projection;
 			if (

@@ -1,4 +1,13 @@
 {
+	"mobile.session.live_team.title": "Cambiar de equipo",
+	"mobile.session.live_team.none": "Sin equipo",
+	"mobile.session.live_team.search": "Buscar equipos",
+	"mobile.session.live_team.sending": "Cambiando de equipo…",
+	"mobile.session.live_team.waiting": "Esperando a que la conversación confirme el nuevo equipo…",
+	"mobile.session.live_team.busy": "Espera a que termine el turno actual antes de cambiar de equipo.",
+	"mobile.session.live_team.failed": "No se pudo cambiar de equipo. Inténtalo de nuevo.",
+	"mobile.session.live_team.catalogue_failed": "No se pudieron cargar los equipos. Inténtalo de nuevo.",
+	"mobile.session.live_team.no_matches": "No hay equipos que coincidan.",
 	"mobile.session.conversation_details": "Detalles de la conversación",
 	"mobile.session.inline_chart_data": "Datos del gráfico",
 	"mobile.session.chip.model_default": "Predeterminado",

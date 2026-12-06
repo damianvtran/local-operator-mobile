@@ -11,6 +11,10 @@ import { LiveTurnBar } from "@/features/session/components/turn-bar";
 import type { ImageLoader } from "@/features/session/image-cache";
 import type { LiveBarSpec } from "@/features/session/live-bar";
 import {
+	type LiveTeamOwner,
+	useLiveTeamOwner,
+} from "@/features/session/live-team";
+import {
 	owedPendingEchoes,
 	type PendingEcho,
 	projectedCommandIds,
@@ -153,6 +157,7 @@ const NO_ECHOES: readonly PendingEcho[] = [];
 export function StartupTranscript({
 	sessionId,
 	onStreaming,
+	onLiveTeam,
 	echoes = NO_ECHOES,
 	onWitness,
 	onPutBack,
@@ -160,6 +165,7 @@ export function StartupTranscript({
 }: {
 	sessionId: string;
 	onStreaming: (running: boolean) => void;
+	onLiveTeam?: (owner: LiveTeamOwner | null) => void;
 	/** The optimistic rows (`startupEchoes`); filtered here against the
 	 *  transcript so a row and its real entry are never both on screen. */
 	echoes?: readonly PendingEcho[];
@@ -172,6 +178,11 @@ export function StartupTranscript({
 }) {
 	const focused = useIsFocused();
 	const runtime = useSessionRuntime(sessionId, focused);
+	const liveTeam = useLiveTeamOwner(sessionId, runtime, "adopted");
+	useEffect(() => {
+		onLiveTeam?.(liveTeam);
+	}, [liveTeam, onLiveTeam]);
+	useEffect(() => () => onLiveTeam?.(null), [onLiveTeam]);
 	const router = useRouter();
 	const openTopLevel = useOpenTopLevel();
 	const entries: readonly TranscriptEntry[] = runtime.entries;

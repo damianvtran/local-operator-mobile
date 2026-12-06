@@ -1,4 +1,13 @@
 {
+	"mobile.session.live_team.title": "ٹیم بدلیں",
+	"mobile.session.live_team.none": "کوئی ٹیم نہیں",
+	"mobile.session.live_team.search": "ٹیمیں تلاش کریں",
+	"mobile.session.live_team.sending": "ٹیم بدلی جا رہی ہے…",
+	"mobile.session.live_team.waiting": "گفتگو سے نئی ٹیم کی تصدیق کا انتظار ہے…",
+	"mobile.session.live_team.busy": "ٹیم بدلنے سے پہلے موجودہ باری ختم ہونے کا انتظار کریں۔",
+	"mobile.session.live_team.failed": "ٹیم نہیں بدلی جا سکی۔ دوبارہ کوشش کریں۔",
+	"mobile.session.live_team.catalogue_failed": "ٹیمیں لوڈ نہیں ہو سکیں۔ دوبارہ کوشش کریں۔",
+	"mobile.session.live_team.no_matches": "کوئی مماثل ٹیم نہیں ملی۔",
 	"mobile.session.conversation_details": "گفتگو کی تفصیلات",
 	"mobile.session.inline_chart_data": "چارٹ کا ڈیٹا",
 	"mobile.session.chip.model_default": "ڈیفالٹ",

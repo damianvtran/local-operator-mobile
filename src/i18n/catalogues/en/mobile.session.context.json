@@ -1,4 +1,40 @@
 {
+	"mobile.session.live_team.title": {
+		"role": "heading",
+		"note": "Action label in composer More and title of the live team picker."
+	},
+	"mobile.session.live_team.none": {
+		"role": "meta",
+		"note": "Explicit absence of a live team; also the option that clears the team."
+	},
+	"mobile.session.live_team.search": {
+		"role": "meta",
+		"note": "Search field in the live picker; matches team labels and names."
+	},
+	"mobile.session.live_team.sending": {
+		"role": "meta",
+		"note": "The phone is waiting for the owner to answer the team change."
+	},
+	"mobile.session.live_team.waiting": {
+		"role": "meta",
+		"note": "The owner replied, but its live stream has yet to report the selected team."
+	},
+	"mobile.session.live_team.busy": {
+		"role": "meta",
+		"note": "The turn or a pending interaction blocks a team change."
+	},
+	"mobile.session.live_team.failed": {
+		"role": "meta",
+		"note": "Fallback when the relay cannot change the team and sends no detail."
+	},
+	"mobile.session.live_team.catalogue_failed": {
+		"role": "meta",
+		"note": "The connected computer could not list teams."
+	},
+	"mobile.session.live_team.no_matches": {
+		"role": "meta",
+		"note": "No catalogue team matches the current filter."
+	},
 	"mobile.session.chip.model_default": {
 		"role": "meta",
 		"note": "The model chip when the reader has chosen no model: the computer's configured default is what a start uses. One word, sentence case, no final full stop — it sits in a chip beside the folder name and must stay short enough for a 320 pt row."

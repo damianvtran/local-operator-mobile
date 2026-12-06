@@ -88,6 +88,7 @@ import {
 import { createAttachLatch } from "@/features/session/attach-latch";
 import type { AttachSource, PasteVia } from "@/features/session/attach-rule";
 import { Composer } from "@/features/session/components/composer";
+import { useLiveTeamPicker } from "@/features/session/components/live-team-picker";
 import type { ComposerControls } from "@/features/session/composer";
 import {
 	attachFailureLine,
@@ -95,6 +96,7 @@ import {
 	pasteNothingLine,
 } from "@/features/session/composer";
 import { runSettingsSummary } from "@/features/session/composer-controls";
+import type { LiveTeamOwner } from "@/features/session/live-team";
 import { heldTimer } from "@/features/session/resume-hold";
 import { deviceOnline } from "@/features/session/runtime";
 import { useHomeDictation } from "@/features/session/use-dictation";
@@ -351,10 +353,15 @@ export default function Home({
 	);
 	const defaultEffort = defaultEffortFor(chosenModel, catalogueDefault);
 	const startup = useStartup(selection);
-	/* Once the start lands, the conversation's binding is the RECORD's target,
-	 *  not the draft pick (PR #358 U1/D1): the More row and the fixed sheet say
-	 *  what this chat is with. */
+	/* The start record still owns the startup/echo copy. The adopted More row
+	 * reads the live owner's team instead; neither path edits the other. */
 	const adopted = startup.snapshot.sessionId !== null;
+	const [teamOwner, setTeamOwner] = useState<LiveTeamOwner | null>(null);
+	const liveTeamPicker = useLiveTeamPicker(
+		teamOwner?.scope.sessionId === startup.snapshot.sessionId
+			? teamOwner
+			: null,
+	);
 	const identity = target.resolve(startup.snapshot.selection, adopted);
 	/* Held by VALUE: `resolve` builds a fresh object each render, and this is a
 	 *  dependency of the supersede effect below — an identity that changed every
@@ -1047,6 +1054,7 @@ export default function Home({
 					<StartupTranscript
 						sessionId={startup.snapshot.sessionId}
 						onStreaming={setRunning}
+						onLiveTeam={setTeamOwner}
 						echoes={echoes}
 						onWitness={witnessStartup}
 						onPutBack={putBackStartup}
@@ -1292,16 +1300,18 @@ export default function Home({
 						offer,
 					})}
 					identityRow={
-						target.moreRow
-							? {
-									value: identity.label,
-									accessibilityLabel: t("mobile.home.identity.pill_label", {
-										target: identity.label,
-									}),
-									disabled: !connected,
-									onPress: () => setPicker("identity"),
-								}
-							: null
+						adopted
+							? liveTeamPicker.row
+							: target.moreRow
+								? {
+										value: identity.label,
+										accessibilityLabel: t("mobile.home.identity.pill_label", {
+											target: identity.label,
+										}),
+										disabled: !connected,
+										onPress: () => setPicker("identity"),
+									}
+								: null
 					}
 					slashQuery={null}
 					slashSheet={null}
@@ -1466,8 +1476,9 @@ export default function Home({
 					onPick: (effort) => commit({ effort }),
 				}}
 			/>
+			{liveTeamPicker.sheet}
 			<IdentityPicker
-				visible={picker === "identity"}
+				visible={!adopted && picker === "identity"}
 				onClose={() => setPicker(null)}
 				supported={target.offered}
 				roster={target.roster}

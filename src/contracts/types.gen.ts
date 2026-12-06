@@ -397,6 +397,12 @@ export type EmptyAttention = Record<never, never>;
 /* --------------------------------------------------------------- the session */
 
 export interface SessionProjection {
+	/** Absent on older or runtime-less owners; an empty team is explicit. */
+	effective_identity?: {
+		speaker: string;
+		team: string;
+		role_of_speaker: string;
+	};
 	session_id: string;
 	/** `0` on a durable re-materialisation with no live process. */
 	pid: number;
@@ -1208,6 +1214,9 @@ export interface CommandAck {
 	ok: true;
 	/** Prose from the owning runtime; display verbatim, never parse. */
 	detail: string;
+	/** Routed slash verdict; a 200 is not necessarily a mutation. */
+	tone?: string;
+	refused?: boolean;
 	/** Present whenever the relay honoured `expand_skills`, even with both
 	 *  lists empty; absent from a relay that does not expand. */
 	skills?: SkillExpansionReceipt;
