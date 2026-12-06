@@ -66,11 +66,12 @@ describe("stored model selection over the real relay client", () => {
 			{ path: "/api/sessions/resume", body: { session_id: "stored-session" } },
 			{
 				path: "/api/sessions/stored-session/command",
-				body: { op: "set_model", provider: "example", model_id: "model-a" },
-			},
-			{
-				path: "/api/sessions/stored-session/command",
-				body: { op: "set_effort", effort: "high" },
+				body: {
+					op: "set_model",
+					provider: "example",
+					model_id: "model-a",
+					effort: "high",
+				},
 			},
 			{
 				path: "/api/sessions/stored-session/command",
@@ -84,9 +85,12 @@ describe("stored model selection over the real relay client", () => {
 		]);
 	});
 
-	it.each(["set_model", "set_effort"])(
-		"a %s refusal prevents message admission over HTTP",
-		async (refusedOp) => {
+	it.each([
+		["model-only", { ...choice, effort: null }],
+		["combined model+effort", choice],
+	] as const)(
+		"a set_model (%s) refusal prevents message admission over HTTP",
+		async (_label, targetChoice) => {
 			const received: string[] = [];
 			server = createServer(async (request, response) => {
 				let data = "";
@@ -95,12 +99,12 @@ describe("stored model selection over the real relay client", () => {
 				const op =
 					request.url === "/api/sessions/resume" ? "resume" : String(body.op);
 				received.push(op);
-				response.writeHead(op === refusedOp ? 409 : 200, {
+				response.writeHead(op === "set_model" ? 409 : 200, {
 					"content-type": "application/json",
 				});
 				response.end(
 					JSON.stringify(
-						op === refusedOp
+						op === "set_model"
 							? { error: "synthetic settings refusal" }
 							: op === "resume"
 								? { ok: true, session_id: "stored-session", pid: 42 }
@@ -121,7 +125,7 @@ describe("stored model selection over the real relay client", () => {
 			});
 			await expect(
 				(async () => {
-					await applyStoredModel(client, "stored-session", choice, true);
+					await applyStoredModel(client, "stored-session", targetChoice, true);
 					await client.command("stored-session", {
 						op: "prompt",
 						command_id: randomUUID(),
@@ -129,11 +133,7 @@ describe("stored model selection over the real relay client", () => {
 					});
 				})(),
 			).rejects.toMatchObject({ status: 409 });
-			expect(received).toEqual(
-				refusedOp === "set_model"
-					? ["resume", "set_model"]
-					: ["resume", "set_model", "set_effort"],
-			);
+			expect(received).toEqual(["resume", "set_model"]);
 		},
 	);
 

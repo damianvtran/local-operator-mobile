@@ -23,18 +23,21 @@ const read = (path: string) =>
 describe("the slash sheet's catalogue state", () => {
 	it("is recorded by the commands read: a null answer is a failed read", () => {
 		const hook = read("./use-session.ts");
-		expect(hook).toContain("setCommandsFailed(commandList === null);");
-		/* The catalogue's OWN in-flight flag. The session's `loading` is cleared
-		 *  by the first stream frame (it means "no frame yet"), so a held
-		 *  `GET /api/commands` still read "No matching commands" on top of it —
-		 *  measured on the web export with the request held. */
-		expect(hook).toContain("setCommandsLoading(true);");
-		expect(hook).toContain("if (!cancelled) setCommandsLoading(false);");
+		const store = read("../../state/catalogue-store.ts");
 		expect(hook).toContain(
-			"commandsLoading: ownsProjection ? commandsLoading : false,",
+			"store.fetchCommands(scope, endpoints, { force: forceCatalogue })",
+		);
+		/* The catalogue's OWN in-flight and failure flags now live in the shared
+		 *  scoped `catalogueStore` (`catalogue-store.ts`) rather than session-local
+		 *  state, so the slash sheet still distinguishes loading, failed, and empty. */
+		expect(store).toContain("loading: true,");
+		expect(store).toContain("loading: false, failed: true,");
+		expect(store).toContain("loading: false, failed: false,");
+		expect(hook).toContain(
+			"commandsLoading: ownsProjection ? catalogue.commands.loading : false,",
 		);
 		expect(hook).toContain(
-			"commandsFailed: ownsProjection ? commandsFailed : false,",
+			"commandsFailed: ownsProjection ? catalogue.commands.failed : false,",
 		);
 	});
 

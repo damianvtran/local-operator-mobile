@@ -197,6 +197,12 @@ export type ConfigFrame = {
 	kind: "config";
 	data: Payload<"configFrame">;
 };
+/** Seed-elision confirmation (`event: unchanged`) when `?have=<digest>`
+ *  matched the daemon's current frame (local-operator delta-sync Phase 2a). */
+export type UnchangedFrame = {
+	kind: "unchanged";
+	data: Payload<"unchangedFrame">;
+};
 /** A keep-alive comment, or an event name this build does not read. */
 export type IgnorableFrame = {
 	kind: "ignorable";
@@ -214,6 +220,7 @@ export type DecodedFrame =
 	| SessionsFrame
 	| ProjectionFrame
 	| ConfigFrame
+	| UnchangedFrame
 	| IgnorableFrame
 	| MalformedFrame;
 
@@ -233,7 +240,8 @@ export function decodeFrame(frame: SseFrame): DecodedFrame {
 	if (
 		frame.event !== "sessions" &&
 		frame.event !== "projection" &&
-		frame.event !== "config"
+		frame.event !== "config" &&
+		frame.event !== "unchanged"
 	) {
 		return { kind: "ignorable", event: frame.event, reason: "unknown-event" };
 	}
@@ -242,7 +250,9 @@ export function decodeFrame(frame: SseFrame): DecodedFrame {
 			? "sessionListFrame"
 			: frame.event === "projection"
 				? "sessionProjection"
-				: "configFrame";
+				: frame.event === "config"
+					? "configFrame"
+					: "unchangedFrame";
 	const result = safeParseJsonPayload(schema, frame.data);
 	if (!result.ok) {
 		/* The event name is retained so a caller can say which stream misbehaved
@@ -267,6 +277,11 @@ export function decodeFrame(frame: SseFrame): DecodedFrame {
 		return {
 			kind: "projection",
 			data: result.data as Payload<"sessionProjection">,
+		};
+	if (frame.event === "unchanged")
+		return {
+			kind: "unchanged",
+			data: result.data as Payload<"unchangedFrame">,
 		};
 	return { kind: "config", data: result.data as Payload<"configFrame"> };
 }

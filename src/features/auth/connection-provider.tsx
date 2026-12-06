@@ -117,6 +117,8 @@ import {
 	STREAM_WAKE_SILENCE_MS,
 	shouldWakeStream,
 } from "@/features/session/resume-plan";
+import { sessions } from "@/features/session/runtime";
+import { sessionStreamPool } from "@/features/session/stream-linger";
 import { pushComputerHandles, warmCache } from "@/features/session/warm-store";
 import { setLocaleSource, t } from "@/i18n";
 import { sessionPushRouteKey } from "@/notifications/session-push-registration-state";
@@ -129,6 +131,7 @@ import {
 	type StreamStatus,
 } from "@/relay";
 import { createRefusalGrace, rearmableOnWake } from "@/relay/refusal-grace";
+import { catalogueStore } from "@/state/catalogue-store";
 import { type ConfigSnapshot, createConfigStore } from "@/state/config-store";
 import {
 	type ConnectionSnapshot,
@@ -1639,6 +1642,8 @@ export const ConnectionProvider = ({
 				false,
 			);
 			managerRef.current = null;
+			sessionStreamPool.clearAll();
+			catalogueStore.getState().reset();
 			listStore.getState().reset();
 			configStore.getState().reset();
 			setLastError(null);
@@ -2763,6 +2768,9 @@ export const ConnectionProvider = ({
 		 *  would still route a signed-out reader to `/tunnels` ("Set up a
 		 *  computer") instead of the first-run surface (review round 4, M2). */
 		if (mountedRef.current) setRestoredAccount(false);
+		sessionStreamPool.clearAll();
+		sessions.getState().reset();
+		catalogueStore.getState().reset();
 		listStore.getState().reset();
 		configStore.getState().reset();
 		const revision = connectionStore.getState().revision;
@@ -2838,6 +2846,9 @@ export const ConnectionProvider = ({
 			stopConfig();
 			clientRef.current = null;
 			retryRef.current = null;
+			sessionStreamPool.clearAll();
+			sessions.getState().reset();
+			catalogueStore.getState().reset();
 			listStore.getState().reset();
 			configStore.getState().reset();
 			await confirmRevocation(

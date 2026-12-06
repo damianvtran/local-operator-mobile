@@ -26,9 +26,36 @@ import { createStore } from "zustand/vanilla";
 import type { SessionProjection } from "../contracts";
 import { ProjectionFence } from "../relay";
 
+/** A store entry alone is not proof of identity: the process cache can outlive
+ *  a screen, route switch, or sign-out. Storing the owner atomically on the entry
+ *  lets same-owner remounts paint cached rows on frame 0 while preserving strict
+ *  cross-account and cross-computer isolation. */
+export interface ProjectionOwner {
+	revision: number;
+	tunnelId: string | null;
+	sessionId: string;
+}
+
+export const sameProjectionOwner = (
+	left: ProjectionOwner | null | undefined,
+	right: ProjectionOwner,
+): boolean =>
+	left != null &&
+	left.revision === right.revision &&
+	left.tunnelId === right.tunnelId &&
+	left.sessionId === right.sessionId;
+
 export interface ProjectionEntry {
 	/** `null` until the seed frame of the first connection arrives. */
 	projection: SessionProjection | null;
+	/** The route revision, computer tunnel, and session that produced `projection`.
+	 *  Written atomically by `applyFrame` and `hydrate` so remounting the same
+	 *  owner reuses RAM state immediately and a different owner never reads it. */
+	owner?: ProjectionOwner | null;
+	/** Wall-clock ms when `projection` was last confirmed live (or `savedAt` for a
+	 *  warm-cache hydration). Read by the isolated age label rather than ticked at
+	 *  1 Hz inside screen-wide React state. */
+	lastFrameAt?: number | null;
 	/** False while the stream is closed or reconnecting. Never a reason to clear. */
 	connected: boolean;
 	/** True between a connection opening and its seed frame: the state the contract
@@ -58,21 +85,42 @@ export interface ProjectionSnapshot {
 
 export interface ProjectionActions {
 	/** A connection opened. The next frame is authoritative. */
-	beginStream: (sessionId: string) => void;
+	beginStream: (sessionId: string, owner?: ProjectionOwner | null) => void;
 	/** Applies one frame, subject to the fence. Returns what the fence decided, so a
 	 *  caller can count or log drops without a second copy of the rule. */
 	applyFrame: (
 		sessionId: string,
 		projection: SessionProjection,
 		startsAttempt?: boolean,
+		owner?: ProjectionOwner | null,
 	) => "accepted-snapshot" | "accepted-newer" | "dropped-older";
+	/** Confirms the currently held projection matched `?have=<digest>` (`event: unchanged`).
+	 *  Patches excluded clock fields, clears `hydrated`, advances the fence, and
+	 *  returns `false` when no matching owner-tagged projection is held (caller
+	 *  must reopen without `have` to request a full seed). */
+	confirmUnchanged: (
+		sessionId: string,
+		update: {
+			digest: string;
+			version?: number;
+			activity_started_s?: number | null;
+		},
+		startsAttempt?: boolean,
+		owner?: ProjectionOwner | null,
+	) => boolean;
 	/** Paints a cached frame (the warm cache) for a session this process holds
-	 *  nothing for. A no-op when the entry already has a projection: a live or
-	 *  leftover frame of this process is always fresher than a saved one. The
-	 *  fence is not consulted or touched — `beginStream` already makes the next
-	 *  connection's first frame authoritative whatever its version, so a hydrated
-	 *  entry can never block a live frame. Returns whether it painted. */
-	hydrate: (sessionId: string, projection: SessionProjection) => boolean;
+	 *  nothing for (or holds only a different owner's stale frame). A no-op when
+	 *  the entry already has a projection for this owner: a live or leftover frame
+	 *  of this process is always fresher than a saved one. The fence is not
+	 *  consulted or touched — `beginStream` already makes the next connection's
+	 *  first frame authoritative whatever its version, so a hydrated entry can
+	 *  never block a live frame. Returns whether it painted. */
+	hydrate: (
+		sessionId: string,
+		projection: SessionProjection,
+		owner?: ProjectionOwner | null,
+		savedAt?: number | null,
+	) => boolean;
 	/** The stream closed. Keeps the projection and marks it not connected. */
 	endStream: (sessionId: string) => void;
 	/** Forgets one session, e.g. when the relay reports a new epoch. */
@@ -105,13 +153,19 @@ export function createProjectionStore() {
 	return createStore<ProjectionStore>()((set, get) => ({
 		entries: {},
 
-		beginStream(sessionId) {
+		beginStream(sessionId, owner) {
 			/* A new connection: the fence restarts, which is the ONLY place
 			 * `awaitingSnapshot` is set true again. */
 			const fence = fences.get(sessionId) ?? new ProjectionFence();
 			fence.reset();
 			fences.set(sessionId, fence);
-			const current = get().entries[sessionId] ?? EMPTY_ENTRY;
+			const existing = get().entries[sessionId];
+			// Never carry a foreign account/computer's projection across a new owner's stream.
+			const foreignOwner =
+				owner != null &&
+				existing?.owner != null &&
+				!sameProjectionOwner(existing.owner, owner);
+			const current = foreignOwner ? EMPTY_ENTRY : (existing ?? EMPTY_ENTRY);
 			set((state) => ({
 				entries: {
 					...state.entries,
@@ -127,7 +181,7 @@ export function createProjectionStore() {
 			}));
 		},
 
-		applyFrame(sessionId, projection, startsAttempt = false) {
+		applyFrame(sessionId, projection, startsAttempt = false, owner) {
 			const fence = fences.get(sessionId) ?? new ProjectionFence();
 			fences.set(sessionId, fence);
 			const decision = fence.accept(projection.version);
@@ -153,6 +207,8 @@ export function createProjectionStore() {
 					...state.entries,
 					[sessionId]: {
 						projection,
+						owner: owner !== undefined ? owner : current.owner,
+						lastFrameAt: Date.now(),
 						connected: true,
 						awaitingSnapshot: false,
 						streamEpoch:
@@ -167,20 +223,82 @@ export function createProjectionStore() {
 			return decision;
 		},
 
-		hydrate(sessionId, projection) {
+		confirmUnchanged(sessionId, update, startsAttempt = false, owner) {
 			const current = get().entries[sessionId];
-			if (current?.projection) return false;
+			if (!current?.projection) return false;
+			if (owner != null && !sameProjectionOwner(current.owner ?? null, owner)) {
+				return false;
+			}
+			const heldDigest = current.projection.digest;
+			if (heldDigest !== undefined && heldDigest !== update.digest) {
+				return false;
+			}
+			const nextVersion =
+				typeof update.version === "number"
+					? update.version
+					: current.projection.version;
+			const fence = fences.get(sessionId) ?? new ProjectionFence();
+			fences.set(sessionId, fence);
+			const decision = fence.accept(nextVersion);
+			const nextActivityStarted =
+				update.activity_started_s !== undefined
+					? update.activity_started_s
+					: current.projection.activity_started_s;
+			const needsPatch =
+				current.projection.digest !== update.digest ||
+				current.projection.version !== nextVersion ||
+				current.projection.activity_started_s !== nextActivityStarted;
+			const nextProjection = needsPatch
+				? {
+						...current.projection,
+						digest: update.digest,
+						version: nextVersion,
+						activity_started_s: nextActivityStarted,
+					}
+				: current.projection;
+			set((state) => ({
+				entries: {
+					...state.entries,
+					[sessionId]: {
+						projection: nextProjection,
+						owner: owner !== undefined ? owner : current.owner,
+						lastFrameAt: Date.now(),
+						connected: true,
+						awaitingSnapshot: false,
+						streamEpoch:
+							decision === "accepted-snapshot" || startsAttempt
+								? ++nextStreamEpoch
+								: current.streamEpoch,
+						version: nextVersion,
+						droppedFrames: current.droppedFrames,
+					},
+				},
+			}));
+			return true;
+		},
+
+		hydrate(sessionId, projection, owner, savedAt) {
+			const current = get().entries[sessionId];
+			const sameOrUntaggedOwner =
+				owner == null ||
+				current?.owner == null ||
+				sameProjectionOwner(current.owner, owner);
+			if (current?.projection && sameOrUntaggedOwner) return false;
 			set((state) => ({
 				entries: {
 					...state.entries,
 					[sessionId]: {
 						projection,
+						owner: owner !== undefined ? owner : undefined,
+						lastFrameAt: savedAt !== undefined ? savedAt : null,
 						/* Not live, and waiting for a seed — the same flags a session
 						 * shows before its first frame, so every existing gate holds. */
 						connected: false,
 						awaitingSnapshot: true,
 						version: null,
-						droppedFrames: current?.droppedFrames ?? 0,
+						droppedFrames: sameOrUntaggedOwner
+							? (current?.droppedFrames ?? 0)
+							: 0,
 						hydrated: true,
 					},
 				},

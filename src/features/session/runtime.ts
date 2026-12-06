@@ -21,14 +21,13 @@ export const sessions = createProjectionStore();
 
 /* --------------------------------------------------------------- stream state */
 
-/** What the stream is doing, plus the two facts the C-state derivation needs and
- *  the connection layer does not expose: how long ago the last frame landed, and
- *  whether a reconnect has outlived its deadline. */
+/** What the stream is doing, plus whether a reconnect has outlived its deadline.
+ *  Snapshot age (`lastFrameAt`) lives on the projection entry and ticks inside
+ *  the isolated `SessionAgeLabel` leaf rather than driving 1 Hz screen-wide
+ *  state updates here. */
 export interface StreamFacts {
 	state: StreamState;
 	lastEnd: StreamStatus["lastEnd"];
-	/** Milliseconds since the last accepted frame, or `null` before the first. */
-	ageMs: number | null;
 	/** A reconnect opened, no snapshot landed, and the deadline has passed. */
 	overdue: boolean;
 	/** A transport error ended an open since the last accepted frame. STICKY
@@ -43,7 +42,6 @@ export interface StreamFacts {
 export const INITIAL_STREAM_FACTS: StreamFacts = {
 	state: "idle",
 	lastEnd: undefined,
-	ageMs: null,
 	overdue: false,
 	droppedSinceFrame: false,
 };
