@@ -10,11 +10,13 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
 	ActivityIndicator,
 	FlatList,
+	I18nManager,
 	Modal,
 	Platform,
 	Pressable,
 	ScrollView,
 	Text,
+	useWindowDimensions,
 	View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -30,7 +32,7 @@ import {
 	ModalScopeContext,
 	useModalStackEntry,
 } from "@/ui/components/modal-stack-entry";
-import { useIsRTL } from "@/ui/direction";
+import { DirectionView, useIsRTL } from "@/ui/direction";
 import { HORIZONTAL_SCROLL_PROPS } from "@/ui/horizontal-scroll";
 import { TOUCH_FLOOR } from "@/ui/layout";
 
@@ -38,9 +40,17 @@ export type GalleryImage = { entryId: string; index: number };
 const imageKey = ({ entryId, index }: GalleryImage) => `${entryId}:${index}`;
 const TILE_SIZE = TOUCH_FLOOR + 8;
 const TILE_PITCH = TILE_SIZE + 8;
+const STRIP_GUTTER = 12;
 const POSITION_KEY = "mobile.session.image_gallery.position";
 const FOCUS_RING =
 	"web:focus-visible:outline web:focus-visible:outline-2 web:focus-visible:outline-accent";
+
+function offsetFor(index: number, width: number, maxOffset: number) {
+	return Math.max(
+		0,
+		Math.min(maxOffset, (index + 0.5) * TILE_PITCH - width / 2),
+	);
+}
 
 function GalleryButton({
 	label,
@@ -159,11 +169,29 @@ export function TranscriptImageGallery({
 	const image = images[selected];
 	const many = images.length > 1;
 	const strip = useRef<FlatList<GalleryImage>>(null);
-	const revealed = useRef(initialIndex);
+	const readyStrip = useRef<FlatList<GalleryImage>>(null);
 	const insets = useSafeAreaInsets();
+	const windowWidth = useWindowDimensions().width;
+	const stripWidth = Math.max(
+		TILE_PITCH,
+		windowWidth - insets.left - insets.right - 2 * STRIP_GUTTER,
+	);
+	const maxOffset = Math.max(0, images.length * TILE_PITCH - stripWidth);
+	// Seed the virtualizer with the first intersecting tile, not the selected
+	// tile. The platform clamps scroll when tiles fit or at the end, but the
+	// initial render window doesn't follow that clamp.
+	const [firstTile] = useState(() =>
+		Math.floor(offsetFor(initialIndex, stripWidth, maxOffset) / TILE_PITCH),
+	);
 	const ink = useTokenColor("ink");
 	const disabledInk = useTokenColor("ink-disabled");
 	const rtl = useIsRTL();
+	// FlatList's offset math follows the native manager, not the app's live
+	// locale. On web it uses positive scrollLeft. Keep that coordinate system
+	// and use FlatList's own inversion to mirror visuals without reversing data.
+	const nativeRTL = Platform.OS !== "web" && I18nManager.isRTL;
+	const webScrollDirection: object =
+		Platform.OS === "web" ? { dir: "ltr" } : {};
 	const PreviousIcon = rtl ? ChevronRight : ChevronLeft;
 	const NextIcon = rtl ? ChevronLeft : ChevronRight;
 	const { covered, scope } = useModalStackEntry(true);
@@ -188,14 +216,13 @@ export function TranscriptImageGallery({
 	}, [covered, images.length, many, rtl]);
 
 	useEffect(() => {
-		if (revealed.current === selected) return;
-		revealed.current = selected;
-		strip.current?.scrollToIndex({
-			index: selected,
-			viewPosition: 0.5,
-			animated: false,
-		});
-	}, [selected]);
+		if (strip.current && readyStrip.current === strip.current) {
+			strip.current.scrollToOffset({
+				offset: offsetFor(selected, stripWidth, maxOffset),
+				animated: false,
+			});
+		}
+	}, [maxOffset, selected, stripWidth]);
 
 	if (!image) return null;
 
@@ -208,7 +235,7 @@ export function TranscriptImageGallery({
 				onRequestClose={onClose}
 				testID={SURFACE.transcriptImageGallery}
 			>
-				<View
+				<DirectionView
 					role={ROLE.dialog}
 					aria-label={t("mobile.session.image_gallery.viewer")}
 					accessibilityViewIsModal
@@ -217,8 +244,9 @@ export function TranscriptImageGallery({
 					style={{
 						paddingTop: insets.top + 8,
 						paddingBottom: insets.bottom + 8,
-						paddingLeft: insets.left,
-						paddingRight: insets.right,
+						// Insets are physical; keep the cutout on its physical side in RTL.
+						paddingStart: rtl ? insets.right : insets.left,
+						paddingEnd: rtl ? insets.left : insets.right,
 					}}
 				>
 					<View className="items-end px-4 pb-2">
@@ -284,7 +312,9 @@ export function TranscriptImageGallery({
 								horizontal
 								data={images}
 								extraData={selected}
-								initialScrollIndex={selected}
+								initialScrollIndex={firstTile}
+								initialNumToRender={Math.ceil(stripWidth / TILE_PITCH) + 1}
+								inverted={rtl !== nativeRTL}
 								getItemLayout={(_, index) => ({
 									length: TILE_PITCH,
 									offset: TILE_PITCH * index,
@@ -292,11 +322,27 @@ export function TranscriptImageGallery({
 								})}
 								keyExtractor={imageKey}
 								showsHorizontalScrollIndicator={false}
-								style={{ flexGrow: 0 }}
-								contentContainerStyle={{
-									paddingHorizontal: 12,
-									paddingVertical: 4,
+								style={{
+									flexGrow: 0,
+									marginHorizontal: STRIP_GUTTER,
+									direction: nativeRTL ? "rtl" : "ltr",
 								}}
+								contentContainerStyle={{
+									paddingVertical: 4,
+									...(maxOffset === 0 && {
+										flexGrow: 1,
+										justifyContent: "center",
+									}),
+								}}
+								onContentSizeChange={() => {
+									if (!strip.current || readyStrip.current === strip.current)
+										return;
+									readyStrip.current = strip.current;
+									const offset = offsetFor(selected, stripWidth, maxOffset);
+									if (offset > 0)
+										strip.current.scrollToOffset({ offset, animated: false });
+								}}
+								{...webScrollDirection}
 								{...HORIZONTAL_SCROLL_PROPS}
 								renderItem={({ item, index }) => {
 									// A strip is not a prefetch queue. A cold tile is still selectable;
@@ -308,7 +354,9 @@ export function TranscriptImageGallery({
 									);
 									const active = index === selected;
 									return (
-										<View style={{ width: TILE_PITCH, alignItems: "center" }}>
+										<DirectionView
+											style={{ width: TILE_PITCH, alignItems: "center" }}
+										>
 											<Pressable
 												accessibilityRole={ROLE.button}
 												accessibilityLabel={position(index)}
@@ -333,18 +381,18 @@ export function TranscriptImageGallery({
 													</Text>
 												)}
 												{active ? (
-													<View className="absolute bottom-0 end-0 rounded-tl-sm bg-elevated p-0.5">
+													<View className="absolute bottom-0 end-0 rounded-ss-sm bg-elevated p-0.5">
 														<Check size={12} color={ink} />
 													</View>
 												) : null}
 											</Pressable>
-										</View>
+										</DirectionView>
 									);
 								}}
 							/>
 						</View>
 					) : null}
-				</View>
+				</DirectionView>
 			</Modal>
 		</ModalScopeContext.Provider>
 	);

@@ -1,14 +1,22 @@
 import type React from "react";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
+import type { FlatListProps, ScrollViewProps } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GalleryImage } from "@/features/session/components/transcript-image-gallery";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 import { CONTROL, SURFACE } from "@/ui/a11y";
 
-const host = vi.hoisted(() => ({
-	presses: new Map<string, () => void>(),
-	skeletonPaints: 0,
-	requestClose: undefined as (() => void) | undefined,
+const { host, viewportWidth, tilePitch } = vi.hoisted(() => ({
+	viewportWidth: 366, // 390pt window less two 12pt rail gutters
+	tilePitch: 64, // 48pt web touch floor + 8pt tile + 8pt gap
+	host: {
+		presses: new Map<string, () => void>(),
+		skeletonPaints: 0,
+		requestClose: undefined as (() => void) | undefined,
+		stripOffset: 0,
+		firstStripLabels: undefined as string[] | undefined,
+	},
 }));
 
 vi.mock("expo-image", async () => {
@@ -60,8 +68,48 @@ vi.mock("@/ui/components", async () => {
 	};
 });
 
-vi.mock("react-native", async () => {
+vi.mock("react-native", async (importOriginal) => {
 	const React = await import("react");
+	const { FlatList } = await importOriginal<typeof import("react-native")>();
+	// Node has no layout engine. Supply only the scroll viewport/events; the
+	// production RN Web FlatList still decides which cells to mount.
+	const StripViewport = React.forwardRef<
+		{ scrollTo: (params: { x?: number }) => void },
+		ScrollViewProps & { count: number }
+	>(({ children, count, onLayout, onContentSizeChange, onScroll }, ref) => {
+		const width = viewportWidth;
+		const contentWidth = Math.max(width, count * tilePitch);
+		React.useImperativeHandle(ref, () => ({
+			scrollTo: ({ x = 0 }) => {
+				const offset = Math.max(0, Math.min(x, contentWidth - width));
+				if (host.stripOffset === offset) return;
+				host.stripOffset = offset;
+				// A browser reports scroll after applying the position, not inside scrollTo.
+				queueMicrotask(() => {
+					const nativeEvent = {
+						contentOffset: { x: host.stripOffset, y: 0 },
+						contentSize: { width: contentWidth, height: 60 },
+						layoutMeasurement: { width, height: 60 },
+					};
+					onScroll?.({
+						nativeEvent,
+						timeStamp: performance.now(),
+					} as Parameters<NonNullable<ScrollViewProps["onScroll"]>>[0]);
+				});
+			},
+		}));
+		React.useEffect(() => {
+			host.firstStripLabels ??= findAll(
+				modal(),
+				(node) => node.getAttribute?.("aria-selected") != null,
+			).map((node) => node.getAttribute?.("aria-label") ?? "");
+			onLayout?.({
+				nativeEvent: { layout: { width, height: 60, x: 0, y: 0 } },
+			} as Parameters<NonNullable<ScrollViewProps["onLayout"]>>[0]);
+			onContentSizeChange?.(contentWidth, 60);
+		}, [contentWidth, onContentSizeChange, onLayout]);
+		return React.createElement("div", null, children);
+	});
 	const makeEl =
 		(tag: string) =>
 		({
@@ -89,7 +137,13 @@ vi.mock("react-native", async () => {
 				children as React.ReactNode,
 			);
 	return {
-		Platform: { OS: "android" },
+		Platform: { OS: "web" },
+		useWindowDimensions: () => ({
+			width: 390,
+			height: 844,
+			scale: 1,
+			fontScale: 1,
+		}),
 		View: makeEl("div"),
 		Text: makeEl("span"),
 		ActivityIndicator: () =>
@@ -140,29 +194,18 @@ vi.mock("react-native", async () => {
 				children,
 			);
 		},
-		FlatList: ({
-			data,
-			renderItem,
-			keyExtractor,
-		}: {
-			data: readonly { entryId: string; index: number }[];
-			renderItem: (props: {
-				item: { entryId: string; index: number };
-				index: number;
-			}) => React.ReactNode;
-			keyExtractor: (item: { entryId: string; index: number }) => string;
-		}) =>
-			React.createElement(
-				"div",
-				null,
-				data.map((item, index) =>
-					React.createElement(
-						React.Fragment,
-						{ key: keyExtractor(item) },
-						renderItem({ item, index }),
-					),
-				),
-			),
+		FlatList: React.forwardRef<
+			InstanceType<typeof FlatList<GalleryImage>>,
+			FlatListProps<GalleryImage>
+		>((props, ref) => (
+			<FlatList
+				{...props}
+				ref={ref}
+				renderScrollComponent={(scrollProps) => (
+					<StripViewport {...scrollProps} count={props.data?.length ?? 0} />
+				)}
+			/>
+		)),
 	};
 });
 
@@ -206,6 +249,8 @@ beforeEach(() => {
 	host.presses.clear();
 	host.skeletonPaints = 0;
 	host.requestClose = undefined;
+	host.stripOffset = 0;
+	host.firstStripLabels = undefined;
 	dom = installDomShim();
 	const doc = globalThis.document as unknown as {
 		createElement: (tag: string) => Record<string, unknown>;
@@ -279,6 +324,73 @@ describe("TranscriptImage gallery", () => {
 		await press(CONTROL.transcriptImageGalleryClose);
 		expect(modal()).toBeUndefined();
 		expect(labelled("Open image")).toHaveLength(1);
+	});
+
+	it.each([1, 2])(
+		"renders all fitting thumbnails when opened directly at index %i",
+		async (index) => {
+			const load = vi.fn(async () => "blob:picked");
+			await draw({
+				...base,
+				index,
+				load,
+				group: [{ index: 0 }, { index: 1 }, { index: 2 }],
+			});
+			await press("Open image");
+			expect(host.firstStripLabels).toEqual([
+				"Image 1 of 3",
+				"Image 2 of 3",
+				"Image 3 of 3",
+			]);
+			for (let tile = 0; tile < 3; tile++) {
+				expect(
+					labelled(`Image ${tile + 1} of 3`)[0]?.getAttribute?.(
+						"aria-selected",
+					),
+				).toBe(String(tile === index));
+			}
+			expect(host.stripOffset).toBe(0);
+			expect(load.mock.calls).toEqual([[base.entryId, index]]);
+		},
+	);
+
+	it("reveals the last selected tile in an overflowing strip and follows navigation without prefetching", async () => {
+		const count = 300;
+		const load = vi.fn(async () => "blob:picked");
+		await draw({
+			...base,
+			index: count - 1,
+			load,
+			group: Array.from({ length: count }, (_, index) => ({ index })),
+		});
+		await press("Open image");
+		expect(host.firstStripLabels).toContain(`Image ${count - 5} of ${count}`);
+		expect(
+			labelled(`Image ${count} of ${count}`)[0]?.getAttribute?.(
+				"aria-selected",
+			),
+		).toBe("true");
+		expect(labelled(`Image ${count - 5} of ${count}`)).toHaveLength(1);
+		expect(labelled(`Image 1 of ${count}`)).toHaveLength(0);
+		expect(host.stripOffset).toBe(count * tilePitch - viewportWidth);
+		expect(load.mock.calls).toEqual([[base.entryId, count - 1]]);
+		for (let previous = 1; previous <= 4; previous++) {
+			await press(CONTROL.transcriptImageGalleryPrevious);
+		}
+		expect(
+			labelled(`Image ${count - 4} of ${count}`)[0]?.getAttribute?.(
+				"aria-selected",
+			),
+		).toBe("true");
+		expect(host.stripOffset).toBe(
+			(count - 4.5) * tilePitch - viewportWidth / 2,
+		);
+		expect(load.mock.calls).toEqual(
+			Array.from({ length: 5 }, (_, index) => [
+				base.entryId,
+				count - 1 - index,
+			]),
+		);
 	});
 
 	it("opens the pressed later sibling, stops at both boundaries and reopens on that sibling", async () => {
