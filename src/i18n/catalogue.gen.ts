@@ -316,6 +316,7 @@ export type CatalogueKey =
 	| "mobile.composer_input.clear_draft_hint"
 	| "mobile.composer_input.dismiss_error"
 	| "mobile.composer_input.dismiss_error_hint"
+	| "mobile.composer_input.dismiss_retry_prompt"
 	| "mobile.composer_input.notice_dismiss"
 	| "mobile.composer_input.notice_retry"
 	| "mobile.composer_input.paste.denied"
@@ -1900,6 +1901,7 @@ export type NoParamKey =
 	| "mobile.composer_input.clear_draft_hint"
 	| "mobile.composer_input.dismiss_error"
 	| "mobile.composer_input.dismiss_error_hint"
+	| "mobile.composer_input.dismiss_retry_prompt"
 	| "mobile.composer_input.notice_dismiss"
 	| "mobile.composer_input.notice_retry"
 	| "mobile.composer_input.paste.denied"
@@ -3257,6 +3259,7 @@ export type MessageParams = {
 	"mobile.composer_input.clear_draft_hint": NoParams;
 	"mobile.composer_input.dismiss_error": NoParams;
 	"mobile.composer_input.dismiss_error_hint": NoParams;
+	"mobile.composer_input.dismiss_retry_prompt": NoParams;
 	"mobile.composer_input.notice_dismiss": NoParams;
 	"mobile.composer_input.notice_retry": NoParams;
 	"mobile.composer_input.paste.denied": NoParams;
@@ -4899,6 +4902,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.composer_input.clear_draft_hint": "Clears only the draft text and images; keeps queued and unconfirmed messages",
 	"mobile.composer_input.dismiss_error": "Dismiss error",
 	"mobile.composer_input.dismiss_error_hint": "Hides this error without changing the draft or delivery status",
+	"mobile.composer_input.dismiss_retry_prompt": "Dismiss retry prompt",
 	"mobile.composer_input.notice_dismiss": "Dismiss",
 	"mobile.composer_input.notice_retry": "Retry",
 	"mobile.composer_input.paste.denied": "Paste wasn’t allowed. Tap the paste button again and choose “Allow Paste”.",
@@ -6526,6 +6530,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.composer_input.clear_draft_hint": { role: "button", note: "Screen-reader hint for Clear draft. Explicitly distinguishes editor clearing from deleting queued or unconfirmed instructions." },
 	"mobile.composer_input.dismiss_error": { role: "button", note: "Presentation-only error dismissal. Does not retry, delete or acknowledge delivery. The accessible name of the dismissal, and also its VISIBLE text action when the error line sits under a retained-instruction sentence, where a bare Dismiss would read as dismissing that sentence. Keep it short; no final full stop." },
 	"mobile.composer_input.dismiss_error_hint": { role: "button", note: "Screen-reader hint for dismissing only an error message. Draft and delivery records are unchanged." },
+	"mobile.composer_input.dismiss_retry_prompt": { role: "button", note: "Accessible name of the X beside Retry earlier instruction after a session turn was interrupted. Hides only the retry button and its dismissal, not the transcript error or any retained delivery warning. Does not retry, cancel a turn, or alter a draft or queue. Use a short imperative; no final full stop." },
 	"mobile.composer_input.notice_dismiss": { role: "button", note: "Short text action trailing the error line of the composer's failure notice, shown when that error is the only sentence there. Hides the error line only; it does not retry, delete or acknowledge anything. One word where the language allows; no final full stop." },
 	"mobile.composer_input.notice_retry": { role: "button", note: "Short text action inside the composer's failure notice, trailing the sentence saying an earlier instruction may not have been delivered. Sends that instruction again. One word where the language allows; no final full stop." },
 	"mobile.composer_input.paste.denied": { role: "status", note: "Error line under the composer (iOS only) after the reader pressed the Paste image chip and the system paste prompt was declined (Don't Allow). Says paste was not allowed and that pressing the same paste button again shows the system prompt again, then names the system's Allow Paste button. The quoted button name MUST match the label iOS itself shows on its paste prompt in this locale, verbatim — the reader looks for that exact word on the system dialog, so a paraphrase or a fresh translation sends them looking for a button that does not exist. Full sentences with final full stop." },
@@ -8167,6 +8172,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.clear_draft_hint": "Borra solo el texto y las imágenes del borrador; conserva los mensajes en cola y sin confirmar",
 		"mobile.composer_input.dismiss_error": "Ocultar error",
 		"mobile.composer_input.dismiss_error_hint": "Oculta este error sin cambiar el borrador ni el estado de entrega",
+		"mobile.composer_input.dismiss_retry_prompt": "Ocultar el aviso para reintentar",
 		"mobile.composer_input.notice_dismiss": "Ocultar",
 		"mobile.composer_input.notice_retry": "Reintentar",
 		"mobile.composer_input.paste.denied": "No se permitió pegar. Toca el botón de pegar otra vez y elige «Permitir pegar».",
@@ -9792,6 +9798,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.clear_draft_hint": "Efface uniquement le texte et les images du brouillon ; conserve les messages en attente et non confirmés",
 		"mobile.composer_input.dismiss_error": "Masquer l’erreur",
 		"mobile.composer_input.dismiss_error_hint": "Masque cette erreur sans modifier le brouillon ni l’état de livraison",
+		"mobile.composer_input.dismiss_retry_prompt": "Masquer l’invite à réessayer",
 		"mobile.composer_input.notice_dismiss": "Masquer",
 		"mobile.composer_input.notice_retry": "Réessayer",
 		"mobile.composer_input.paste.denied": "Le collage n’a pas été autorisé. Touchez de nouveau le bouton Coller et choisissez « Autoriser le collage ».",
@@ -11417,6 +11424,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.clear_draft_hint": "केवल ड्राफ़्ट का टेक्स्ट और चित्र मिटाता है; कतार में और अपुष्ट संदेश रखता है",
 		"mobile.composer_input.dismiss_error": "त्रुटि छिपाएँ",
 		"mobile.composer_input.dismiss_error_hint": "ड्राफ़्ट या डिलीवरी की स्थिति बदले बिना यह त्रुटि छिपाता है",
+		"mobile.composer_input.dismiss_retry_prompt": "फिर से प्रयास करने का संकेत छिपाएँ",
 		"mobile.composer_input.notice_dismiss": "छिपाएँ",
 		"mobile.composer_input.notice_retry": "फिर से प्रयास करें",
 		"mobile.composer_input.paste.denied": "पेस्ट करने की अनुमति नहीं मिली। पेस्ट बटन पर फिर से टैप करें और अनुमति दें चुनें।",
@@ -13042,6 +13050,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.clear_draft_hint": "Удаляет только текст и изображения черновика; сохраняет сообщения в очереди и без подтверждения",
 		"mobile.composer_input.dismiss_error": "Скрыть ошибку",
 		"mobile.composer_input.dismiss_error_hint": "Скрывает ошибку, не изменяя черновик или статус доставки",
+		"mobile.composer_input.dismiss_retry_prompt": "Скрыть предложение повторить попытку",
 		"mobile.composer_input.notice_dismiss": "Скрыть",
 		"mobile.composer_input.notice_retry": "Повторить",
 		"mobile.composer_input.paste.denied": "Вставка не разрешена. Нажмите кнопку вставки ещё раз и выберите «Разрешить вставку».",
@@ -14667,6 +14676,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.clear_draft_hint": "صرف مسودے کا متن اور تصاویر مٹاتا ہے؛ قطار میں موجود اور غیر مصدقہ پیغامات برقرار رکھتا ہے",
 		"mobile.composer_input.dismiss_error": "خرابی چھپائیں",
 		"mobile.composer_input.dismiss_error_hint": "مسودہ یا ترسیل کی حیثیت بدلے بغیر یہ خرابی چھپاتا ہے",
+		"mobile.composer_input.dismiss_retry_prompt": "دوبارہ کوشش کی پیشکش چھپائیں",
 		"mobile.composer_input.notice_dismiss": "چھپائیں",
 		"mobile.composer_input.notice_retry": "دوبارہ کوشش کریں",
 		"mobile.composer_input.paste.denied": "پیسٹ کرنے کی اجازت نہیں ملی۔ پیسٹ بٹن پر دوبارہ ٹیپ کریں اور اجازت دیں منتخب کریں۔",
@@ -16292,6 +16302,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.clear_draft_hint": "Chỉ xóa văn bản và hình ảnh trong bản nháp; giữ các tin nhắn đang chờ và chưa được xác nhận",
 		"mobile.composer_input.dismiss_error": "Ẩn lỗi",
 		"mobile.composer_input.dismiss_error_hint": "Ẩn lỗi này mà không thay đổi bản nháp hay trạng thái gửi",
+		"mobile.composer_input.dismiss_retry_prompt": "Ẩn lời nhắc thử lại",
 		"mobile.composer_input.notice_dismiss": "Ẩn",
 		"mobile.composer_input.notice_retry": "Thử lại",
 		"mobile.composer_input.paste.denied": "Không được phép dán. Chạm lại vào nút dán và chọn “Cho phép dán”.",
@@ -17917,6 +17928,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.clear_draft_hint": "仅清空草稿中的文字和图片；保留排队中和未确认的消息",
 		"mobile.composer_input.dismiss_error": "关闭错误提示",
 		"mobile.composer_input.dismiss_error_hint": "隐藏此错误，不改变草稿或发送状态",
+		"mobile.composer_input.dismiss_retry_prompt": "关闭重试提示",
 		"mobile.composer_input.notice_dismiss": "关闭",
 		"mobile.composer_input.notice_retry": "重试",
 		"mobile.composer_input.paste.denied": "未允许粘贴。请再次点按粘贴按钮，然后选择“允许粘贴”。",

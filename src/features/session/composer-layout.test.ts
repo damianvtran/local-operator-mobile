@@ -834,6 +834,22 @@ describe("the composer's failure notice is one borderless block (visual audit D6
 	});
 });
 
+describe("the interrupted-turn retry prompt", () => {
+	it("has a separate dismissal beside Retry, outside the delivery failure notice", () => {
+		const code = COMPOSER.replace(SPACE, " ");
+		const prompt = code.slice(
+			code.indexOf("{/* The resume affordance."),
+			code.indexOf("{notice !== null"),
+		);
+		expect(prompt).toContain("testID={CONTROL.composerResume}");
+		expect(prompt).toContain("testID={CONTROL.composerResumeDismiss}");
+		expect(prompt).toContain("onPress={interruptedRetry.onRetry}");
+		expect(prompt).toContain("onPress={interruptedRetry.onDismiss}");
+		expect(prompt).toContain("<IconButton ");
+		expect(prompt).toContain("!ended");
+	});
+});
+
 describe("Clear draft is a trailing icon on the field row (visual audit D7)", () => {
 	const code = stripComments(COMPOSER).replace(/\s+/g, " ");
 

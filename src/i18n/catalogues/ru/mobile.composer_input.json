@@ -14,6 +14,7 @@
 	"mobile.composer_input.dismiss_error_hint": "Скрывает ошибку, не изменяя черновик или статус доставки",
 	"mobile.composer_input.notice_retry": "Повторить",
 	"mobile.composer_input.notice_dismiss": "Скрыть",
+	"mobile.composer_input.dismiss_retry_prompt": "Скрыть предложение повторить попытку",
 	"mobile.composer_input.attach.library": "Фотогалерея",
 	"mobile.composer_input.attach.camera": "Сделать фото",
 	"mobile.composer_input.attach.files": "Изображение из Файлов",

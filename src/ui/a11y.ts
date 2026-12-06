@@ -546,6 +546,7 @@ export const CONTROL = {
 	composerDictationFinish: "composer-dictation-finish",
 	composerPasteImage: "composer-paste-image",
 	composerResume: "composer-resume",
+	composerResumeDismiss: "composer-resume-dismiss",
 	composerInput: "composer-input",
 	/** The scroll-made pill's tap target over its one-line field: a tap opens the
 	 *  card with the field focused. Exists only while the pill stands. */

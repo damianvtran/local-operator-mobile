@@ -14,6 +14,7 @@
 	"mobile.composer_input.dismiss_error_hint": "ड्राफ़्ट या डिलीवरी की स्थिति बदले बिना यह त्रुटि छिपाता है",
 	"mobile.composer_input.notice_retry": "फिर से प्रयास करें",
 	"mobile.composer_input.notice_dismiss": "छिपाएँ",
+	"mobile.composer_input.dismiss_retry_prompt": "फिर से प्रयास करने का संकेत छिपाएँ",
 	"mobile.composer_input.attach.library": "फ़ोटो लाइब्रेरी",
 	"mobile.composer_input.attach.camera": "फ़ोटो लें",
 	"mobile.composer_input.attach.files": "फ़ाइलों से छवि",
