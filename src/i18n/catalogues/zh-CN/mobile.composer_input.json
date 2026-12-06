@@ -14,6 +14,7 @@
 	"mobile.composer_input.dismiss_error_hint": "隐藏此错误，不改变草稿或发送状态",
 	"mobile.composer_input.notice_retry": "重试",
 	"mobile.composer_input.notice_dismiss": "关闭",
+	"mobile.composer_input.dismiss_retry_prompt": "关闭重试提示",
 	"mobile.composer_input.attach.library": "照片图库",
 	"mobile.composer_input.attach.camera": "拍照",
 	"mobile.composer_input.attach.files": "来自“文件”的图片",

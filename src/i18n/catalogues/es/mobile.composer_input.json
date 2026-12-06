@@ -14,6 +14,7 @@
 	"mobile.composer_input.dismiss_error_hint": "Oculta este error sin cambiar el borrador ni el estado de entrega",
 	"mobile.composer_input.notice_retry": "Reintentar",
 	"mobile.composer_input.notice_dismiss": "Ocultar",
+	"mobile.composer_input.dismiss_retry_prompt": "Ocultar el aviso para reintentar",
 	"mobile.composer_input.attach.library": "Fototeca",
 	"mobile.composer_input.attach.camera": "Hacer foto",
 	"mobile.composer_input.attach.files": "Imagen de Archivos",

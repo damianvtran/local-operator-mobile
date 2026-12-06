@@ -59,6 +59,10 @@
 		"role": "button",
 		"note": "Short text action trailing the error line of the composer's failure notice, shown when that error is the only sentence there. Hides the error line only; it does not retry, delete or acknowledge anything. One word where the language allows; no final full stop."
 	},
+	"mobile.composer_input.dismiss_retry_prompt": {
+		"role": "button",
+		"note": "Accessible name of the X beside Retry earlier instruction after a session turn was interrupted. Hides only the retry button and its dismissal, not the transcript error or any retained delivery warning. Does not retry, cancel a turn, or alter a draft or queue. Use a short imperative; no final full stop."
+	},
 	"mobile.composer_input.attach.library": {
 		"role": "button",
 		"note": "Row in the composer's add-image sheet that opens the system photo picker. Use the name the operating system gives its photo library on the platform (iOS: Photos library). No final full stop."

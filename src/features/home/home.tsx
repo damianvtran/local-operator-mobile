@@ -1264,8 +1264,6 @@ export default function Home({
 					}
 					notice={null}
 					onRetry={startup.retry}
-					showResume={false}
-					onResume={() => undefined}
 					error={startup.snapshot.error ?? composerError}
 					/* The attach/paste line is the reader's to dismiss, as on the session
 					 *  view. Offered only while it is the line SHOWN: a startup error

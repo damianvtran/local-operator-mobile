@@ -124,6 +124,7 @@ import { useCheckpoints } from "@/features/session/use-checkpoints";
 import { useCompletionAck } from "@/features/session/use-completion-ack";
 import { draftSlashQuery, useComposer } from "@/features/session/use-composer";
 import { useFind } from "@/features/session/use-find";
+import { useInterruptedRetry } from "@/features/session/use-interrupted-retry";
 import { useSessionRuntime } from "@/features/session/use-session";
 import { useSlashPicker } from "@/features/session/use-slash-picker";
 import {
@@ -835,7 +836,11 @@ function Session() {
 	/* One definition of `aborted`, used by the marker and by the resume affordance.
 	 *  Two copies of this predicate is how the copy a reader sees and the copy a cell
 	 *  is measured by drift apart (`state-marker.ts` § `sessionFactsFrom`). */
-	const aborted = stateFacts.aborted;
+	const interruptedRetry = useInterruptedRetry(
+		projection,
+		runtime.turnActionsReady,
+		stateFacts.aborted,
+	);
 
 	/* The header's status dot: ONE verdict, read by the dot, the composer's
 	 *  placeholder and the ended send-failure sentence. From runtime signals the
@@ -1971,8 +1976,14 @@ function Session() {
 						}
 						notice={composer.notice}
 						onRetry={composer.retry}
-						showResume={runtime.turnActionsReady && aborted}
-						onResume={composer.send}
+						interruptedRetry={
+							interruptedRetry.visible
+								? {
+										onRetry: composer.send,
+										onDismiss: interruptedRetry.dismiss,
+									}
+								: null
+						}
 						ended={ended}
 						error={pending === null ? (composer.error ?? chipError) : null}
 						queuedCount={queuedCount}

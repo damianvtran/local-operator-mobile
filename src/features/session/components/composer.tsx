@@ -359,9 +359,8 @@ export type ComposerProps = {
 	/** A definitive acknowledgement of an EDITED draft: a success, not a failure. */
 	notice: string | null;
 	onRetry: () => void;
-	/** The resume affordance, driven by the wire's `stop_reason === "aborted"`. */
-	showResume: boolean;
-	onResume: () => void;
+	/** Separate from delivery-uncertain retry: dismiss hides only this turn prompt. */
+	interruptedRetry?: { onRetry: () => void; onDismiss: () => void } | null;
 	/** The session's health verdict is ENDED (from the header's dot). Suppresses
 	 *  the aborted-turn Resume and shows the reopening line during a send —
 	 *  an ended session yields to the header's Resume, which is the same act. */
@@ -739,8 +738,7 @@ export const Composer = ({
 	retainedMessage,
 	notice,
 	onRetry,
-	showResume,
-	onResume,
+	interruptedRetry,
 	ended = false,
 	error,
 	queuedCount,
@@ -1928,17 +1926,26 @@ export const Composer = ({
 				</View>
 			) : null}
 
-			{/* The resume affordance. Exactly ONE on the screen, and only for a turn that
-			    was aborted — a completed turn also stops streaming, and offering to
-			    "resume" a finished conversation is a control with no meaning. */}
-			{showResume && !ended ? (
-				<View className="pb-2">
-					<Button
-						label={composerCopy().resumeLabel}
-						variant="outline"
-						size="sm"
-						onPress={onResume}
-						testID={CONTROL.composerResume}
+			{/* The resume affordance. Keep its dismissal separate from retry and
+			    inside the measured extras, so there is no new row to fit. */}
+			{interruptedRetry && !ended ? (
+				<View className="flex-row items-center gap-1 pb-2">
+					<View className="min-w-0 flex-1">
+						<Button
+							label={composerCopy().resumeLabel}
+							variant="outline"
+							size="sm"
+							onPress={interruptedRetry.onRetry}
+							testID={CONTROL.composerResume}
+						/>
+					</View>
+					<IconButton
+						accessibilityLabel={t("mobile.composer_input.dismiss_retry_prompt")}
+						onPress={interruptedRetry.onDismiss}
+						icon={({ color, size }) => (
+							<X color={color} size={size} aria-hidden />
+						)}
+						testID={CONTROL.composerResumeDismiss}
 					/>
 				</View>
 			) : null}
