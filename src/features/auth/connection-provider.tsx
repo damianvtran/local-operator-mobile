@@ -96,6 +96,7 @@ import {
 	writeStoredTunnelSession,
 } from "@/features/auth/tunnel-storage";
 import { routeInvalidSentence } from "@/features/auth/tunnel-verdict";
+import { noteDurableStart } from "@/features/home/start-targets";
 import { forgetAskDrafts } from "@/features/session/ask-drafts";
 import { reconnectDelay } from "@/features/session/connection-view";
 import { clearAuthorizationData } from "@/features/session/device-storage";
@@ -1114,6 +1115,8 @@ export const ConnectionProvider = ({
 					.sessions({ includePeers: true })
 					.then((frame) => {
 						if (stopped || !admission.isCurrent() || lastFrame !== null) return;
+						// Paint from REST without granting permission to replay a create.
+						// Only an accepted frame from the current list subscription can do that.
 						listStore.getState().applyFrame(
 							{
 								sessions: frame.sessions,
@@ -1146,6 +1149,7 @@ export const ConnectionProvider = ({
 				if (stopped || terminal || !admission.isCurrent()) return;
 				clearSeedTimer();
 				recoveryNeeded = true;
+				noteDurableStart(client, null);
 				listStore.getState().markStale();
 				recordDiagnostic(error, "stream");
 				if (backoff !== undefined || resumeClockRef.current.backgrounded())
@@ -1175,7 +1179,11 @@ export const ConnectionProvider = ({
 				backoff = undefined;
 				progressBackoff = false;
 				const seq = ++runSeq;
-				const mine = () => !stopped && seq === runSeq && admission.isCurrent();
+				const mine = () =>
+					!stopped &&
+					seq === runSeq &&
+					admission.isCurrent() &&
+					listStore.getState().connectionGeneration === listGeneration;
 				const stream = client.sessionsStream({
 					/* The flag goes to the STREAM as well as the REST read below, together:
 					 * the relay reads it once at connection open, so a repaint from a
@@ -1253,6 +1261,9 @@ export const ConnectionProvider = ({
 										? current
 										: null,
 								);
+							// Receipt authority belongs to this raw, scoped live frame. The
+							// list may retain cached capabilities for presentation only.
+							noteDurableStart(client, frame.data.capabilities ?? {});
 							listStore.getState().applyFrame(
 								{
 									sessions: frame.data.sessions,
@@ -1291,6 +1302,13 @@ export const ConnectionProvider = ({
 							}, STREAM_SILENCE_MS);
 						}
 						const health = healthFrom(status);
+						if (
+							status.state === "connecting" ||
+							status.state === "closed" ||
+							status.state === "rotating" ||
+							status.state === "stalled"
+						)
+							noteDurableStart(client, null);
 						const resuming = insideResumeWindow(resumeClockRef.current);
 						/* A stall, OR a reopen that failed at transport level (`closed` →
 						 * `offline`, PR #246 Q1-2), inside the resume window is the
@@ -1456,6 +1474,7 @@ export const ConnectionProvider = ({
 			streamKickRef.current = kick;
 			const cancel = () => {
 				stopped = true;
+				noteDurableStart(client, null);
 				clearSeedTimer();
 				cancelHeld();
 				if (backoff !== undefined) clearTimeout(backoff);
@@ -2574,7 +2593,7 @@ export const ConnectionProvider = ({
 	const refreshList = useCallback(async () => {
 		const client = clientRef.current;
 		if (!client) return;
-		const listGeneration = listStore.getState().connectionGeneration;
+		const { connectionGeneration: listGeneration } = listStore.getState();
 		// A refresh can outlive a computer/account switch. Fence errors and busy
 		// ownership as well as list bytes: an old 401 must not refuse the NEW route.
 		const admission = liveAdmissionRef.current;
@@ -2587,6 +2606,7 @@ export const ConnectionProvider = ({
 		try {
 			const frame = await client.sessions({ includePeers: true });
 			if (!ownsRefresh()) return;
+			// Like cold fallback, manual refresh updates presentation, never receipt authority.
 			listStore.getState().applyFrame(
 				{
 					sessions: frame.sessions,

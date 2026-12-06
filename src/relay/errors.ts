@@ -139,6 +139,11 @@ export interface RelayErrorInit {
 	/** A `transport` failure's fixed sub-cause (`TransportCause`), appended to
 	 *  `summary`. */
 	transportCause?: TransportCause;
+	/** The authoritative conversation id a refusal NAMES, when its body carries
+	 *  one (`409 create_indeterminate`, `503 start_target_unsaved` on a keyed
+	 *  start: `docs/design/mobile-start-receipts.md`). It is read off the body,
+	 *  never guessed from a listing. */
+	sessionId?: string;
 	cause?: unknown;
 }
 
@@ -412,6 +417,7 @@ export class RelayError extends Error {
 	readonly surface: ErrorSurface;
 	readonly diagnostic: string | undefined;
 	readonly transportCause: TransportCause | undefined;
+	readonly sessionId: string | undefined;
 
 	constructor(
 		kind: RelayErrorKind,
@@ -433,6 +439,7 @@ export class RelayError extends Error {
 		this.surface = init.surface ?? defaultSurfaceFor(kind);
 		this.diagnostic = init.diagnostic;
 		this.transportCause = init.transportCause;
+		this.sessionId = init.sessionId;
 		if (init.cause !== undefined) this.cause = init.cause;
 	}
 
@@ -752,6 +759,11 @@ export function relayErrorFromResponse(
 		parseRetryAfter(facts.header("retry-after")) ??
 		(status === 429 ? wafRetryAfterMs(objectBody) : undefined);
 
+	const sessionId = nonEmpty(
+		typeof objectBody?.session_id === "string"
+			? objectBody.session_id
+			: undefined,
+	);
 	const common: RelayErrorInit = {
 		status,
 		code,
@@ -760,6 +772,7 @@ export function relayErrorFromResponse(
 		reasonRaw,
 		retryAfterMs,
 		diagnostic,
+		...(sessionId !== undefined ? { sessionId } : {}),
 	};
 
 	/* Only the relay's marked, status-matched remote vocabulary bypasses generic

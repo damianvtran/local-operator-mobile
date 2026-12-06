@@ -5,7 +5,12 @@ import {
 	registerStartupAuthorizationCleanup,
 } from "@/connection/startup-authorization";
 import { promptImageSchema } from "@/contracts/schemas";
-import { gatedStart } from "@/features/home/start-targets";
+import {
+	type DurableStartProof,
+	durableStartLicence,
+	gatedStart,
+	liveDurableStartLicence,
+} from "@/features/home/start-targets";
 import {
 	draftKey,
 	hasOrdinarySessionDraft,
@@ -21,14 +26,29 @@ import {
 import { envelopeStoreFor } from "@/features/session/envelope-store";
 import { runPrivateWrite } from "@/features/session/scoped-storage";
 import type { RelayEndpoints } from "@/relay/endpoints";
+import { RelayError } from "@/relay/errors";
 import { sendPersistedCommand } from "@/relay/send-command";
 import {
 	StartupCoordinator,
 	type StartupDeps,
+	StartupDispatchRetired,
 	type StartupDraft,
 	type StartupRecord,
+	validRecord,
 } from "./startup-coordinator";
 import { startupDeviceStore } from "./startup-device-store";
+import { waitForLiveSession } from "./startup-reopen";
+
+/** Only the local pre-fetch fence can construct this. A decoded HTTP refusal
+ * may carry the same code, but does not prove that no POST left the phone. */
+class LocalStartVeto extends RelayError {
+	constructor(readonly veto: "stale-proof" | "fenced") {
+		super("rejected", "Start receipt support changed", {
+			code: "create_capability_unconfirmed",
+			envelope: "clear",
+		});
+	}
+}
 
 const LOCAL_ID = /^[0-9a-f-]{36}$/i;
 
@@ -59,6 +79,10 @@ type ProvenanceRecord = StartupRecord & {
 const recoveryDraftSchema = z
 	.object({ text: z.string(), images: z.array(promptImageSchema) })
 	.strict();
+const adoptedSessionKey = (scope: string, sessionId: string) =>
+	JSON.stringify([scope, "adopted", sessionId]);
+const sessionIndexKey = (scope: string, sessionId: string) =>
+	JSON.stringify([scope, "session", sessionId]);
 
 const current = (auth: StartupAuthorization) => {
 	const admitted = getStartupAuthorization();
@@ -207,9 +231,12 @@ export async function checkpointRetiringDrafts(
 	const activeId = await startupDeviceStore.get(
 		JSON.stringify([generation, "active"]),
 	);
+	// A pointer write can finish during withdrawal. Its durable selection wins
+	// over any in-memory editor that was attached before the commit.
 	const activeKey =
-		recoveryEditors.get(generation) ??
-		(activeId === null ? null : JSON.stringify([generation, activeId]));
+		activeId === null
+			? (recoveryEditors.get(generation) ?? null)
+			: JSON.stringify([generation, activeId]);
 	const keys = new Set([
 		...(await startupDeviceStore.keys()),
 		...coordinators.keys(),
@@ -260,6 +287,9 @@ function dependencies(
 		recoveryOrigins.set(key, origin);
 	}
 	const provenance = origin;
+	const foregroundFence = (active: () => boolean) => () => {
+		if (!active() || !current(auth)) throw new StartupDispatchRetired();
+	};
 	return {
 		store: {
 			load: async () => {
@@ -300,6 +330,8 @@ function dependencies(
 					draft: recoveryDraftSchema.parse(JSON.parse(recovered)),
 				} as StartupRecord;
 			},
+			locateAdoption: (sessionId) =>
+				startupDeviceStore.set(adoptedSessionKey(auth.scope, sessionId), key),
 			save: async (value) =>
 				startupDeviceStore.set(
 					key,
@@ -334,11 +366,57 @@ function dependencies(
 		 *  also the path a RESTORED record replays by on `resume()`, before the
 		 *  home has rendered, so the capability check must live here, not only
 		 *  in the screen. A body naming no target is sent unchanged. */
-		start: (selection) => gatedStart(client, selection),
-		send: async (sessionId, envelope) => {
-			if (!current(auth)) throw new Error("authorization changed");
+		start: async (selection, proof, fence) => {
+			const keyed = selection.create_request_id !== undefined;
+			const dispatch = (
+				candidate: DurableStartProof | undefined,
+				allowed = fence.active,
+			) =>
+				gatedStart(client, selection, () => {
+					// A disk write or credential renewal can outlive both owners.
+					if (
+						!current(auth) ||
+						!allowed() ||
+						!candidate ||
+						candidate.keyed !== keyed
+					)
+						throw new LocalStartVeto("fenced");
+					if (!candidate.isCurrent()) throw new LocalStartVeto("stale-proof");
+				});
+			const mayHandoff = () => fence.active() && fence.withinBudget();
+			try {
+				return await dispatch(proof);
+			} catch (failure) {
+				if (
+					!(failure instanceof LocalStartVeto) ||
+					failure.veto !== "stale-proof" ||
+					!keyed ||
+					!mayHandoff()
+				)
+					throw failure;
+				const live = liveDurableStartLicence(client);
+				if (live?.keyed !== true) throw failure;
+				// Only an immutable keyed body can move to a fresh receipt authority.
+				// A current legacy proof can license a first attempt, not a handoff.
+				// Further churn holds without polling REST or changing the key.
+				return dispatch(live, mayHandoff);
+			}
+		},
+		keyedStart: () => durableStartLicence(client),
+		resumeSession: (sessionId, active) =>
+			client.resumeSession(sessionId, foregroundFence(active)),
+		waitForLiveSession: (sessionId, pid, signal) =>
+			waitForLiveSession(client, sessionId, pid, signal),
+		send: async (sessionId, envelope, active) => {
+			const beforeFetch = foregroundFence(active);
+			beforeFetch();
 			await sendPersistedCommand({
-				client,
+				// The sender stages its own envelope before HTTP credentials. Both
+				// can outlive New; scope this veto to startup-owned requests only.
+				client: {
+					command: (sid, body, options) =>
+						client.command(sid, body, { ...options, beforeFetch }),
+				},
 				sessionId,
 				envelopes: envelopeStoreFor(sessionId, auth.scope),
 				...envelope,
@@ -355,22 +433,29 @@ export async function openStartup(
 	auth: StartupAuthorization,
 	client: RelayEndpoints,
 	fresh = false,
+	canRestore?: (owner: StartupCoordinator) => boolean,
 ): Promise<StartupCoordinator> {
+	if (!current(auth)) throw new Error("authorization changed");
 	const previous = opening.get(auth.scope);
 	if (previous && !fresh) {
 		const owner = await previous;
 		const key = recoveryEditors.get(auth.scope);
 		if (key) await restoreOptionalDraft(owner, key, auth);
+		if (!current(auth)) throw new Error("authorization changed");
 		return owner;
 	}
 	const operation = (async () => {
-		if (previous) await previous;
+		// A later explicit New can retry a refused predecessor, starting from
+		// whichever pointer actually committed.
+		if (previous) await previous.catch(() => undefined);
+		if (!current(auth)) throw new Error("authorization changed");
 		const pointerKey = JSON.stringify([auth.scope, "active"]);
-		let localId = await startupDeviceStore.get(pointerKey);
-		if (localId !== null && !LOCAL_ID.test(localId))
+		const selectedId = await startupDeviceStore.get(pointerKey);
+		if (!current(auth)) throw new Error("authorization changed");
+		if (selectedId !== null && !LOCAL_ID.test(selectedId))
 			throw new Error("invalid provisional identity");
-		if (localId === null) localId = randomUUID();
-		let key = JSON.stringify([auth.scope, localId]);
+		const localId = selectedId ?? randomUUID();
+		const key = JSON.stringify([auth.scope, localId]);
 		recoveryEditors.set(auth.scope, key);
 		let coordinator = coordinators.get(key);
 		if (!coordinator) {
@@ -381,7 +466,6 @@ export async function openStartup(
 			coordinators.set(key, coordinator);
 		}
 		await coordinator.ready;
-		await restoreOptionalDraft(coordinator, key, auth);
 		/* An explicit New must open a FRESH editor without destroying what the old one
 		 * holds. `sessionId !== null` is not the only state worth keeping: an
 		 * unconfirmed create (no session id, queued messages) has no automatic
@@ -394,52 +478,66 @@ export async function openStartup(
 			previousSnapshot.sessionId !== null ||
 			previousSnapshot.queue.length > 0 ||
 			previousSnapshot.phase === "unconfirmed" ||
-			previousSnapshot.phase === "starting";
+			previousSnapshot.phase === "starting" ||
+			previousSnapshot.phase === "recover";
 		if (fresh && holdsPrivateWork) {
-			if (previousSnapshot.sessionId !== null)
-				// Retain the old conversation's unfinished editor for its exact SID.
-				await startupDeviceStore.set(
-					JSON.stringify([auth.scope, "session", previousSnapshot.sessionId]),
-					key,
-				);
-			else {
-				/* A create still in flight when New is pressed may save its session id
-				 * into the OLD record after the pointer has moved: the coordinator keeps
-				 * that late write (it only forbids navigation and dispatch in a replaced
-				 * scope). Without a mapping that conversation exists but cannot be found
-				 * after a restart, so map it the moment it lands. */
-				const rotated = coordinator;
-				const rotatedKey = key;
-				const stop = rotated.subscribe(() => {
-					const sid = rotated.snapshot().sessionId;
-					if (sid === null) return;
-					stop();
-					void startupDeviceStore.set(
-						JSON.stringify([auth.scope, "session", sid]),
-						rotatedKey,
+			if (!current(auth)) throw new Error("authorization changed");
+			const pause = coordinator.pause();
+			const nextId = randomUUID();
+			const nextKey = JSON.stringify([auth.scope, nextId]);
+			let staged: StartupCoordinator;
+			try {
+				if (previousSnapshot.sessionId !== null) {
+					// Retain the exact index for owners saved by older releases.
+					await startupDeviceStore.set(
+						sessionIndexKey(auth.scope, previousSnapshot.sessionId),
+						key,
 					);
-				});
+				}
+				if (!current(auth)) throw new Error("authorization changed");
+				staged = new StartupCoordinator(
+					nextKey,
+					dependencies(nextKey, auth, client, false),
+				);
+				await staged.ready;
+				// Not registered or selected yet: this blank cannot mirror over the
+				// old active draft, and draining the write tail is not a save receipt.
+				if (!(await staged.edit("", [])))
+					throw new Error("new startup draft was not saved");
+				if (!current(auth)) throw new Error("authorization changed");
+				await startupDeviceStore.set(pointerKey, nextId);
+			} catch (failure) {
+				recoveryOrigins.delete(nextKey);
+				if (
+					current(auth) &&
+					recoveryEditors.get(auth.scope) === key &&
+					canRestore?.(coordinator)
+				)
+					coordinator.restoreExplicitAfterPause(pause);
+				throw failure;
 			}
-			coordinator.pause();
-			localId = randomUUID();
-			key = JSON.stringify([auth.scope, localId]);
-			recoveryEditors.set(auth.scope, key);
-			coordinator = new StartupCoordinator(
-				key,
-				dependencies(key, auth, client, false),
-			);
-			coordinators.set(key, coordinator);
-			await coordinator.ready;
-			// New is a durable empty-editor intent even while proof is unavailable.
-			coordinator.edit("", []);
-			await coordinator.flush();
+			// The acknowledged pointer is the commit, even if the route or auth
+			// changed during I/O. Never reopen the old owner as part of this New.
+			if (!current(auth)) {
+				recoveryOrigins.delete(nextKey);
+				throw new Error("authorization changed");
+			}
+			recoveryEditors.set(auth.scope, nextKey);
+			coordinators.set(nextKey, staged);
+			void mirrorOrdinaryDraft(staged, nextKey, auth);
+			return staged;
 		}
+		// A rotation must not queue behind the old outbox to reconcile the old
+		// optional draft. Only the path keeping this editor needs that work.
+		await restoreOptionalDraft(coordinator, key, auth);
 		if (!current(auth)) {
 			coordinator.pause();
 			throw new Error("authorization changed");
 		}
-		await startupDeviceStore.set(pointerKey, localId);
-		coordinator.bind(dependencies(key, auth, client));
+		if (selectedId === null || !fresh)
+			await startupDeviceStore.set(pointerKey, localId);
+		if (!current(auth)) throw new Error("authorization changed");
+		if (!fresh) coordinator.bind(dependencies(key, auth, client));
 		return coordinator;
 	})();
 	opening.set(auth.scope, operation);
@@ -456,48 +554,37 @@ export async function startupForSession(
 	client: RelayEndpoints,
 	sessionId: string,
 ): Promise<StartupCoordinator | null> {
+	if (!current(auth)) return null;
 	// A legacy ordinary editor (including its durable empty discard) is already
 	// authoritative for this generation; do not replace it with a vault import.
-	if (await hasOrdinarySessionDraft(sessionId, auth.scope)) {
+	const ordinary = await hasOrdinarySessionDraft(sessionId, auth.scope);
+	if (!current(auth)) return null;
+	if (ordinary) {
 		await reconcileOrdinarySessionDraft(sessionId, auth.scope).catch(
 			() => undefined,
 		);
 		return null;
 	}
-	for (const [key, owner] of coordinators) {
-		if (
-			(JSON.parse(key) as string[])[0] === auth.scope &&
-			owner.snapshot().sessionId === sessionId
-		) {
-			owner.bind(dependencies(key, auth, client));
-			await restoreOptionalDraft(owner, key, auth);
-			return owner;
-		}
+	// Discovery joins at most this SID's locator and its exact record. The
+	// adopted outbox wins over a draft-only import of the same SID; an incomplete
+	// locator is not permission to bind or to take a different record's queue.
+	const adopted = await startupDeviceStore.get(
+		adoptedSessionKey(auth.scope, sessionId),
+	);
+	if (!current(auth)) return null;
+	if (adopted !== null) {
+		const owner = await openMappedSession(adopted, sessionId, auth, client);
+		if (!current(auth)) return null;
+		if (owner) return owner;
 	}
 	const mapped = await startupDeviceStore.get(
-		JSON.stringify([auth.scope, "session", sessionId]),
+		sessionIndexKey(auth.scope, sessionId),
 	);
-	if (mapped !== null) {
-		const identity: unknown = JSON.parse(mapped);
-		if (
-			!Array.isArray(identity) ||
-			identity[0] !== auth.scope ||
-			typeof identity[1] !== "string"
-		)
-			throw new Error("foreign provisional identity");
-		const owner = new StartupCoordinator(
-			mapped,
-			dependencies(mapped, auth, client, false),
-		);
-		await owner.ready;
-		if (!current(auth) || owner.snapshot().sessionId !== sessionId) {
-			owner.pause();
-			return null;
-		}
-		coordinators.set(mapped, owner);
-		await restoreOptionalDraft(owner, mapped, auth);
-		return owner;
-	}
+	if (!current(auth)) return null;
+	if (mapped !== null && mapped !== adopted)
+		return openMappedSession(mapped, sessionId, auth, client);
+	// An incomplete adoption must not fall through to an import of its editor.
+	if (adopted !== null) return null;
 	const recovered = await recoveredEditor(sessionId, auth);
 	if (recovered !== null && current(auth)) {
 		// This new owner is not in the coordinator map yet. Register the WHOLE
@@ -526,10 +613,7 @@ export async function startupForSession(
 				}),
 			);
 			if (!current(auth)) return null;
-			await startupDeviceStore.set(
-				JSON.stringify([auth.scope, "session", sessionId]),
-				key,
-			);
+			await startupDeviceStore.set(sessionIndexKey(auth.scope, sessionId), key);
 			if (!current(auth)) return null;
 			const owner = new StartupCoordinator(
 				key,
@@ -542,7 +626,8 @@ export async function startupForSession(
 			}
 			coordinators.set(key, owner);
 			await restoreOptionalDraft(owner, key, auth);
-			if (await hasOrdinarySessionDraft(sessionId, auth.scope)) {
+			const ordinary = await hasOrdinarySessionDraft(sessionId, auth.scope);
+			if (!current(auth) || ordinary) {
 				// Keep the committed record/SID pointer: the mapped branch can reopen a fresh owner.
 				owner.pause();
 				coordinators.delete(key);
@@ -552,10 +637,57 @@ export async function startupForSession(
 			return owner;
 		});
 	}
-	const active = await openStartup(auth, client);
-	if (active.snapshot().sessionId === sessionId) return active;
-	active.pause();
 	return null;
+}
+
+async function openMappedSession(
+	key: string,
+	sessionId: string,
+	auth: StartupAuthorization,
+	client: RelayEndpoints,
+): Promise<StartupCoordinator | null> {
+	const exact = (record: StartupRecord) =>
+		record.sessionId === sessionId &&
+		(record.phase === "ready" || record.phase === "blocked");
+	try {
+		const identity: unknown = JSON.parse(key);
+		if (
+			!Array.isArray(identity) ||
+			identity.length !== 2 ||
+			identity[0] !== auth.scope ||
+			typeof identity[1] !== "string" ||
+			!LOCAL_ID.test(identity[1])
+		)
+			return null;
+
+		let candidate: StartupCoordinator | undefined;
+		if (coordinators.has(key)) {
+			// Validate the exact durable record even for an in-memory owner, but
+			// do not overwrite that owner's live draft reconciliation metadata.
+			const raw = await startupDeviceStore.get(key);
+			if (!current(auth) || raw === null) return null;
+			const record = JSON.parse(raw) as StartupRecord | null;
+			if (!record || !exact(record) || !validRecord(record, key)) return null;
+		} else {
+			candidate = new StartupCoordinator(
+				key,
+				dependencies(key, auth, client, false),
+			);
+			await candidate.ready;
+			if (!current(auth) || !exact(candidate.snapshot())) return null;
+		}
+		// Reuse an owner opened concurrently, not a second writer for this key.
+		const owner = coordinators.get(key) ?? candidate;
+		if (!owner || !exact(owner.snapshot())) return null;
+		coordinators.set(key, owner);
+		if (owner !== candidate) owner.bind(dependencies(key, auth, client, false));
+		await restoreOptionalDraft(owner, key, auth);
+		return current(auth) ? owner : null;
+	} catch {
+		// This exact record is unreadable; never translate it into a different
+		// editor (or bind an in-memory one without its durable authority).
+		return null;
+	}
 }
 
 export async function retireStartupCoordinators(): Promise<void> {

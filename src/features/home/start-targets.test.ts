@@ -659,6 +659,33 @@ describe("refusal mapping", () => {
 		expect(mapped?.displayableMessage.length).toBeGreaterThan(10);
 	});
 
+	it.each([
+		[503, "start_target_unsaved", true],
+		[500, "start_target_unsaved", false],
+		[503, "start_target_registry_unavailable", false],
+	] as const)(
+		"maps only the proved pre-spawn SID-bearing %i %s",
+		(status, code, maps) => {
+			const failure = new RelayError("rejected", code, {
+				status,
+				code,
+				sessionId: "reserved",
+			});
+			const mapped = startTargetRefusal(failure, {
+				cwd: "/synthetic",
+				team: "lopdev",
+				create_request_id: "fixture-key",
+			});
+			if (maps)
+				expect(mapped).toMatchObject({
+					code,
+					sessionId: "reserved",
+					envelope: "clear",
+				});
+			else expect(mapped).toBeNull();
+		},
+	);
+
 	it("names the chosen target in the unknown-target sentence", () => {
 		expect(
 			startTargetRefusal(refusal(404, "unknown_start_target"), {

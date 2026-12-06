@@ -11,7 +11,7 @@
  * first turn already runs as that identity (the desktop's own create path).
  *
  * THE ONE HAZARD. Both are licensed by `capabilities.session_start.agent/team`.
- * A relay older than #4367 reads the UNKEYED start (the one this app sends) with
+ * A relay older than #4367 reads an UNKEYED start with
  * `body.get` and silently DROPS an unknown field, so a phone that sent `team`
  * blind would start an UNBOUND chat while its pill said "Lopdev". So the
  * reader's pick is ALWAYS written into the start record (`startTargetField`),
@@ -345,6 +345,10 @@ const START_TARGET_CODES = new Set([
 	"start_target_unsaved",
 ]);
 
+/** A reserved SID is not a child: the relay failed to persist its binding. */
+export const isUnsavedStartTarget = (error: RelayError): boolean =>
+	error.status === 503 && error.code === "start_target_unsaved";
+
 const refusalSentence = (code: string, name: string): string => {
 	switch (code) {
 		case "unknown_start_target":
@@ -379,6 +383,15 @@ export const startTargetRefusal = (
 	if (!isRelayError(failure)) return null;
 	const code = failure.code;
 	if (code === undefined || !START_TARGET_CODES.has(code)) return null;
+	// The keyed relay reserves a SID before saving the binding. Only this
+	// typed 503 proves that step failed BEFORE spawn; other SID-bearing replies
+	// can describe an existing owner. Keep the SID for the coordinator's gate.
+	if (
+		selection.create_request_id !== undefined &&
+		failure.sessionId !== undefined &&
+		!isUnsavedStartTarget(failure)
+	)
+		return null;
 	/* The name the reader picked, not the wire slug (PR #358 U4/D3): the pill
 	 *  says "Growth", so the sentence must too. */
 	const name = label ?? selection.team ?? selection.agent ?? "";
@@ -386,6 +399,7 @@ export const startTargetRefusal = (
 	return new RelayError("rejected", sentence, {
 		status: failure.status,
 		code,
+		sessionId: failure.sessionId,
 		detail: sentence,
 		envelope: "clear",
 		retry: "never",
@@ -469,6 +483,96 @@ export const noteStartTargetSupport = (
 };
 
 /**
+ * Whether each relay client's computer keeps durable start receipts, as a LIVE
+ * frame said it (`capabilities.session_start.durable_idempotency`).
+ *
+ * Installed on the authenticated client by the connection's accepted live
+ * reads, NOT by the UI's retained capabilities. A live frame with no flag is
+ * a legacy answer; no live reading is unknown, even during reconnect.
+ */
+type ListAuthority = { licence: boolean | null };
+const durableStarts = new WeakMap<object, ListAuthority>();
+
+export type DurableStartProof = Readonly<{
+	keyed: boolean;
+	isCurrent(): boolean;
+}>;
+
+/** Only the list subscription's accepted frame may publish reusable proof.
+ * Withdrawals replace its identity even before the first frame. An identical
+ * repaint on the same subscription does not invalidate an in-progress write. */
+export const noteDurableStart = (
+	client: object,
+	capabilities: Capabilities | null,
+): void => {
+	const licence =
+		capabilities === null
+			? null
+			: capabilities.session_start?.durable_idempotency === true;
+	if (licence === null || durableStarts.get(client)?.licence !== licence)
+		durableStarts.set(client, { licence });
+};
+
+const startProof = (
+	client: object,
+	authority: ListAuthority | undefined,
+	keyed: boolean,
+): DurableStartProof => ({
+	keyed,
+	isCurrent: () => durableStarts.get(client) === authority,
+});
+
+/** A local dispatch veto can hand off to an already accepted live frame, but
+ * must not start another REST probe just to reauthorize that same attempt. */
+export const liveDurableStartLicence = (
+	client: object,
+): DurableStartProof | null => {
+	const live = durableStarts.get(client);
+	return live?.licence == null ? null : startProof(client, live, live.licence);
+};
+
+/** Existing per-read bound, not a start deadline. If it fires we back off and
+ *  read again; a missing answer never authorizes an unsafe legacy start. */
+export const DURABLE_START_PROBE_MS = 4_000;
+
+/**
+ * Does this relay license `create_request_id`? The current live stream answers
+ * the warm path. A REST result lives only in this attempt's proof, never in
+ * the register: the same route can restart on an earlier relay at any time.
+ */
+export const durableStartLicence = async (
+	client: {
+		sessions(options?: { signal?: AbortSignal }): Promise<{
+			capabilities?: Capabilities | null;
+		}>;
+	},
+	probeMs: number = DURABLE_START_PROBE_MS,
+): Promise<DurableStartProof | null> => {
+	const authority = durableStarts.get(client);
+	if (authority?.licence != null)
+		return startProof(client, authority, authority.licence);
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), probeMs);
+	try {
+		const frame = await client.sessions({ signal: controller.signal });
+		// A stream change can supersede this read, but a withdrawal never makes
+		// an older REST response current again. The same token fences dispatch.
+		if (durableStarts.get(client) !== authority)
+			return liveDurableStartLicence(client);
+		return startProof(
+			client,
+			authority,
+			frame.capabilities?.session_start?.durable_idempotency === true,
+		);
+	} catch (error) {
+		if (isRelayError(error) && error.envelope === "clear-all") throw error;
+		return liveDurableStartLicence(client);
+	} finally {
+		clearTimeout(timer);
+	}
+};
+
+/**
  * `POST /api/sessions/start` through the target gate: the one path a start body
  * leaves the phone by. A target this relay has not licensed is refused before
  * any request (definitive, so the draft stays correctable); a start-target
@@ -476,9 +580,16 @@ export const noteStartTargetSupport = (
  * target goes out exactly as before.
  */
 export const gatedStart = async <T>(
-	client: { startSession(request: StartSessionRequest): Promise<T> },
+	client: {
+		startSession(
+			request: StartSessionRequest,
+			beforeFetch?: () => void,
+		): Promise<T>;
+	},
 	selection: StartSessionRequest,
+	beforeFetch?: () => void,
 ): Promise<T> => {
+	beforeFetch?.();
 	const target = targetFromSelection(selection);
 	const label =
 		target === null
@@ -490,7 +601,9 @@ export const gatedStart = async <T>(
 			throw unlicensedRefusal(label, support);
 	}
 	try {
-		return await client.startSession(selection);
+		return await (beforeFetch
+			? client.startSession(selection, beforeFetch)
+			: client.startSession(selection));
 	} catch (failure) {
 		throw startTargetRefusal(failure, selection, label) ?? failure;
 	}

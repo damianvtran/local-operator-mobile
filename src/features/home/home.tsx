@@ -31,7 +31,6 @@ import {
 	foldersReadFailed,
 	foldersReadSignInRequired,
 	modelsReadFailed,
-	startupQueueState,
 } from "@/features/home/home-copy";
 import {
 	type CatalogueRead,
@@ -70,9 +69,14 @@ import {
 	noteStartTargetLabel,
 	type StartTarget,
 } from "@/features/home/start-targets";
+import { StartupPending } from "@/features/home/startup-pending";
 import { useHomeDrawer } from "@/features/home/use-home-drawer";
 import { useStartTarget } from "@/features/home/use-start-target";
 import { workListSlot } from "@/features/home/work-list";
+import {
+	hasStartingWork,
+	startRecoveryAction,
+} from "@/features/new-session/startup-coordinator";
 import { startupEchoes } from "@/features/new-session/startup-echoes";
 import {
 	StartupPreview,
@@ -113,6 +117,7 @@ import { useTokenColor } from "@/ui/appearance";
 import { ReadableColumn, SplitView } from "@/ui/components/adaptive";
 import { Alert } from "@/ui/components/alert";
 import { Button } from "@/ui/components/button";
+
 import { useChromeGlass } from "@/ui/components/chrome-surface";
 import { RefusalSurface } from "@/ui/components/refusal-surface";
 import { Screen } from "@/ui/components/screen";
@@ -408,7 +413,7 @@ export default function Home({
 	const images = startup.snapshot.draft.images;
 	const setDraft = startup.setText;
 	const setImages = startup.setImages;
-	const starting = startup.snapshot.phase === "starting";
+	const starting = hasStartingWork(startup.snapshot);
 	/* D-S18: the NEXT draft starts at the default — reset when the home leaves
 	 *  an adopted conversation for a fresh draft, by whichever path. Not on
 	 *  adoption itself: the conversation still on screen is bound to the target,
@@ -444,11 +449,17 @@ export default function Home({
 				phase: startup.snapshot.phase,
 				queue: startup.snapshot.queue,
 				delivered: startup.snapshot.delivered,
+				createRequestId: startup.snapshot.createRequestId,
+				startHold: startup.snapshot.startHold,
+				retrying: startup.snapshot.retrying,
 			}),
 		[
 			startup.snapshot.phase,
 			startup.snapshot.queue,
 			startup.snapshot.delivered,
+			startup.snapshot.createRequestId,
+			startup.snapshot.startHold,
+			startup.snapshot.retrying,
 		],
 	);
 	/* A refused create's row puts the queue back in the editor — the queue
@@ -474,10 +485,10 @@ export default function Home({
 	const witnessStartup = useCallback((ids: ReadonlySet<string>) => {
 		witnessRef.current(ids);
 	}, []);
-	const queueLine = startupQueueState(
-		startup.snapshot.phase,
-		startup.snapshot.sessionId,
-	);
+	const startupError =
+		startRecoveryAction(startup.snapshot) === null
+			? startup.snapshot.error
+			: null;
 	const { effectiveScale } = useTextScale();
 	/* The composer owns the bottom edge and pays this inset itself (record §2.2);
 	 *  `Screen` therefore pays none here (`bottomInset="child"`, its default for a
@@ -1101,32 +1112,13 @@ export default function Home({
 				keyboardShouldPersistTaps="handled"
 				testID={SURFACE.homeNoticeStack}
 			>
-				{/* State only, and only while there is something to say: the count is the
-				 *  composer chip's (UX U2), an unconfirmed start is named rather than
-				 *  described as "waiting" (UX U1), and the queued sheet stays one tap
-				 *  away whenever it holds anything. */}
-				{startup.snapshot.queue.length > 0 ||
-				startup.snapshot.phase === "unconfirmed" ? (
-					<View className="px-4 py-2" testID={SURFACE.startupPending}>
-						{queueLine !== null ? (
-							<Text
-								accessibilityLiveRegion="polite"
-								className="text-body-sm text-ink-muted"
-							>
-								{queueLine}
-							</Text>
-						) : null}
-						{startup.snapshot.queue.length > 0 ? (
-							<Button
-								label={t("mobile.home.queue.view")}
-								variant="quiet"
-								size="sm"
-								testID={CONTROL.startupViewQueue}
-								onPress={() => setQueueOpen(true)}
-							/>
-						) : null}
-					</View>
-				) : null}
+				<StartupPending
+					snapshot={startup.snapshot}
+					onRetry={startup.retry}
+					onResume={startup.resumeHeld}
+					onOpenConversations={() => router.push("/conversations")}
+					onViewQueue={() => setQueueOpen(true)}
+				/>
 
 				{/* THE COMPOSER STACK. Every notice about the composer's own inputs
 				 *  lives HERE, inset, above the composer — never as a page Banner
@@ -1258,13 +1250,13 @@ export default function Home({
 					onRetry={startup.retry}
 					showResume={false}
 					onResume={() => undefined}
-					error={startup.snapshot.error ?? composerError}
+					error={startupError ?? composerError}
 					/* The attach/paste line is the reader's to dismiss, as on the session
 					 *  view. Offered only while it is the line SHOWN: a startup error
 					 *  outranks it above, and a Dismiss that cleared the hidden line
 					 *  would be a control that visibly does nothing. */
 					onDismissError={
-						startup.snapshot.error == null && composerError !== null
+						startupError == null && composerError !== null
 							? () => setComposerError(null)
 							: undefined
 					}

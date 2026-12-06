@@ -80,7 +80,20 @@ export interface TransferRequest {
 	request_id?: string;
 }
 
+/** The per-attempt deadline of `POST /api/sessions/start`: the send outbox's
+ *  (`OUTBOX_POLICY.attemptTimeoutMs`, 60 s). Kept as a literal here because the
+ *  outbox module imports this one; `endpoints.test.ts` pins the two together. */
+export const START_ATTEMPT_TIMEOUT_MS = 60_000;
+
 export interface StartSessionRequest {
+	/** The creation key (`docs/design/mobile-start-receipts.md`): one UUID per
+	 *  start INTENT, reused byte-for-byte on every retry, so a lost response is
+	 *  replayed to the same conversation instead of making a second one. Sent ONLY
+	 *  when the relay advertises `capabilities.session_start.durable_idempotency`
+	 *  (an older relay ignores the field, and the contract forbids sending it
+	 *  there). It lives in the WIRE body only: the startup record keeps it beside
+	 *  the selection, never inside it, so selection comparisons are unaffected. */
+	create_request_id?: string;
 	cwd?: string;
 	provider?: string;
 	model_id?: string;
@@ -1426,25 +1439,39 @@ export class RelayEndpoints {
 
 	/** Starts a supervised session. `cwd` must be under the owner's home or the
 	 *  resolved temp dir; anything else is a `400` the caller should surface as a
-	 *  validation error rather than a transport failure. */
+	 *  validation error rather than a transport failure.
+	 *
+	 *  DEADLINE: `START_ATTEMPT_TIMEOUT_MS`, not the transport's 20 s. The relay
+	 *  may hold a start up to `SESSION_START_TIMEOUT_S` (30 s) while it spawns or
+	 *  adopts the runtime, and a loaded computer took 19 s of that on 2026-11-28
+	 *  (relay log `mobile-requests.log`, status 200 at 19058 ms) — so a 20 s cut
+	 *  reported "start not confirmed" for a conversation the computer had created.
+	 *  The send outbox's deadline exists for the same reason. */
 	async startSession(
 		request: StartSessionRequest,
+		beforeFetch?: () => void,
 	): Promise<Payload<"startSession">> {
 		return this.http.json("startSession", {
 			method: "POST",
 			path: "/api/sessions/start",
 			body: request,
+			timeoutMs: START_ATTEMPT_TIMEOUT_MS,
+			beforeFetch,
 		});
 	}
 
 	/** Resumes a past conversation. **Does NOT restore its cwd** — the runtime
 	 *  starts at the account home (`daemon.py:4230-4231`), so the caller must not
 	 *  promise otherwise. */
-	async resumeSession(sessionId: string): Promise<Payload<"resumeSession">> {
+	async resumeSession(
+		sessionId: string,
+		beforeFetch?: () => void,
+	): Promise<Payload<"resumeSession">> {
 		return this.http.json("resumeSession", {
 			method: "POST",
 			path: "/api/sessions/resume",
 			body: { session_id: sessionId },
+			...(beforeFetch ? { beforeFetch } : {}),
 		});
 	}
 
@@ -1633,7 +1660,7 @@ export class RelayEndpoints {
 		 * durable outbox passes it: a prompt that wakes a cold conversation can be
 		 * held by the relay for longer than the transport's 20 s default (see
 		 * `OUTBOX_POLICY.attemptTimeoutMs` in `features/session/outbox.ts`). */
-		options: { timeoutMs?: number } = {},
+		options: { timeoutMs?: number; beforeFetch?: () => void } = {},
 	): Promise<Payload<"commandAck">> {
 		/* Validated before it is sent: the relay's own `validate_control_frame` would
 		 * refuse a malformed op with a prose `422`, and a client that can produce one
@@ -1651,6 +1678,7 @@ export class RelayEndpoints {
 			path: `/api/sessions/${encodeURIComponent(sessionId)}/command`,
 			body: payload,
 			timeoutMs: options.timeoutMs,
+			...(options.beforeFetch ? { beforeFetch: options.beforeFetch } : {}),
 		});
 	}
 
