@@ -687,7 +687,9 @@ describe("the gap is shown where it is and where the reader is (PR #207 U2/D1)",
 		expect(marker).toContain(
 			'accessibilityHint={t("mobile.session.history.gap_load_hint")}',
 		);
-		expect(marker).toContain('accessibilityLiveRegion="polite"');
+		expect(marker).toContain(
+			'accessibilityLiveRegion={newest ? "polite" : undefined}',
+		);
 		expect(marker).toContain("loading={loading}");
 		// Quiet: a small text action beside the line, never a full-width
 		// bordered button (the TestFlight screenshot).

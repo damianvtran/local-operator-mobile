@@ -54,7 +54,8 @@ export const HEAL_BUDGET = { pages: 5, rows: 400, ms: 3000 } as const;
 export type HistoryGapNotice = "ready" | "loading" | "failed";
 type HealState = "idle" | "healing" | "exhausted" | "manual" | "failed";
 type HealMode = "auto" | "manual";
-type Gap = { before: string };
+type GapScan = { before: string; through: number };
+type Gap = { before: string; scan?: GapScan };
 
 export interface HistoryWindowOptions {
 	/** Fill a detected reconnect/refresh hole without the reader acting.
@@ -415,6 +416,7 @@ export class HistoryWindow {
 					(live) => rowIdentity(live) === rowIdentity(row),
 				) ?? row,
 		);
+		const previousRows = this.rows;
 		this.rows = [
 			...this.detached,
 			...(disjoint
@@ -429,6 +431,7 @@ export class HistoryWindow {
 						head ? rowIdentity(head) : undefined,
 					)),
 		];
+		this.recheckGapScans(previousRows);
 	}
 
 	/** Merge a newest-edge read (a live frame or a newest-page refresh) that
@@ -743,6 +746,7 @@ export class HistoryWindow {
 				// A durable page states JOURNAL order for the rows it carries; a live
 				// frame may have placed some of them elsewhere (see the opening-read
 				// note above). Re-seat those rows in the page's order.
+				const previousRows = this.rows;
 				this.rows = [
 					...this.detached,
 					...adoptPageOrder(
@@ -751,6 +755,10 @@ export class HistoryWindow {
 						before === undefined ? "newest" : "oldest",
 					),
 				];
+				this.recheckGapScans(
+					previousRows,
+					before === undefined ? pageIds : undefined,
+				);
 				if (before !== undefined) {
 					this.cursor = next ?? before;
 					if (next) this.cursors.add(next);
@@ -846,20 +854,71 @@ export class HistoryWindow {
 		});
 	}
 
-	/** Start at the oldest plausible cursor in this island. A later island
-	 * cannot prove continuity across this one, even if its page is nonempty. */
-	private gapCursor(hole: Gap, rejected: Set<string>): string | undefined {
+	/** Preserve the scan on body/tail updates, not when a frame changes its
+	 * examined prefix (e.g. a queued steer becomes a user row). A newest journal
+	 * read carrying a skipped row is stronger evidence than an earlier empty 200. */
+	private sameGapPrefix(
+		hole: Gap,
+		scan: GapScan,
+		previous: TranscriptEntry[],
+		journalIds?: Set<string>,
+	): boolean {
+		if (scan.before !== hole.before) return false;
+		if (previous === this.rows && !journalIds) return true;
+		const from = previous.findIndex((row) => row.id === scan.before);
+		const to = this.rows.findIndex((row) => row.id === scan.before);
+		if (from < 0 || to < 0) return false;
+		for (let offset = 0; offset < scan.through; offset += 1) {
+			const old = previous[from + offset];
+			const row = this.rows[to + offset];
+			if (
+				!old ||
+				!row ||
+				old.id !== row.id ||
+				old.kind !== row.kind ||
+				journalIds?.has(rowIdentity(row))
+			)
+				return false;
+		}
+		return true;
+	}
+
+	private recheckGapScans(
+		previous: TranscriptEntry[],
+		journalIds?: Set<string>,
+	): void {
+		for (const hole of this.holes) {
+			if (
+				hole.scan &&
+				!this.sameGapPrefix(hole, hole.scan, previous, journalIds)
+			)
+				hole.scan = undefined;
+		}
+	}
+
+	/** Continue within this island, never into a later one. Keep one offset per
+	 * hole, not a blacklist: budget-limited retries can advance, but exhaustion
+	 * clears it so a later retry can check the prefix against a changed journal. */
+	private gapCursor(
+		hole: Gap,
+	): { row: TranscriptEntry; scan: GapScan } | undefined {
 		const at = this.rows.findIndex((row) => row.id === hole.before);
-		if (at < 0) return undefined;
 		const next = this.holes[this.holes.indexOf(hole) + 1];
 		const end = next
 			? this.rows.findIndex((row) => row.id === next.before)
 			: this.rows.length;
-		for (let index = at; index < end; index += 1) {
-			const row = this.rows[index];
-			if (row && journalAddressableRow(row) && !rejected.has(row.id))
-				return row.id;
+		if (at >= 0) {
+			const skipped = hole.scan?.before === hole.before ? hole.scan.through : 0;
+			for (let index = at + skipped; index < end; index += 1) {
+				const row = this.rows[index];
+				if (row && journalAddressableRow(row))
+					return {
+						row,
+						scan: { before: hole.before, through: index - at + 1 },
+					};
+			}
 		}
+		hole.scan = undefined;
 	}
 
 	/** Put one gap page into `hole`, read against the rows as they are NOW (a
@@ -975,15 +1034,16 @@ export class HistoryWindow {
 			let pages = 0;
 			let rows = 0;
 			let progressed = false;
-			const attempts = new Map<
-				Gap,
-				{ read: Set<string>; rejected: Set<string> }
-			>();
+			const attempts = new Map<Gap, Set<string>>();
 			while (current() && this.hasGap) {
 				if (this.pending && this.loadingScope === "newest") {
 					await this.pending.catch(() => undefined);
 					continue;
 				}
+				const hole = this.holes.at(-1);
+				if (!hole) break;
+				const candidate = this.gapCursor(hole);
+				if (!candidate) return "failed";
 				startedAt ??= now();
 				if (
 					pages >= budget.pages ||
@@ -991,17 +1051,16 @@ export class HistoryWindow {
 					now() - startedAt >= budget.ms
 				)
 					return progressed ? "exhausted" : "failed";
-				const hole = this.holes.at(-1);
-				if (!hole) break;
-				const seen = attempts.get(hole) ?? {
-					read: new Set<string>(),
-					rejected: new Set<string>(),
-				};
+				const seen = attempts.get(hole) ?? new Set<string>();
 				attempts.set(hole, seen);
-				const cursor = this.gapCursor(hole, seen.rejected);
-				if (!cursor || seen.read.has(cursor)) return "failed";
-				seen.read.add(cursor);
-				const page = await this.fetchPage(cursor, controller.signal);
+				const { row, scan } = candidate;
+				if (seen.has(row.id)) return "failed";
+				seen.add(row.id);
+				const previousRows = this.rows;
+				const previousScan = hole.scan;
+				const identity = rowIdentity(row);
+				const wasDurable = this.durableIds.has(identity);
+				const page = await this.fetchPage(row.id, controller.signal);
 				// Fence a reply even if a delegate did not honor its abort signal.
 				if (!current()) break;
 				pages += 1;
@@ -1012,7 +1071,14 @@ export class HistoryWindow {
 				// live/queued row needn't exist in the journal). Try the next row
 				// in this island within the same budget, never claim completion.
 				if (page.entries.length === 0) {
-					seen.rejected.add(cursor);
+					// Don't re-install a bookmark invalidated by an in-flight frame
+					// or refresh, including the first proof that this row is durable.
+					if (
+						previousScan === hole.scan &&
+						(wasDurable || !this.durableIds.has(identity)) &&
+						this.sameGapPrefix(hole, scan, previousRows)
+					)
+						hole.scan = scan;
 					continue;
 				}
 				const boundary = hole.before;

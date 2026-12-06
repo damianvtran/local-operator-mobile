@@ -446,7 +446,7 @@ function GapNotice({
 			testID={newest ? undefined : REGION.transcriptGap}
 		>
 			<Text
-				accessibilityLiveRegion="polite"
+				accessibilityLiveRegion={newest ? "polite" : undefined}
 				className="flex-1 text-body-sm text-ink-muted"
 			>
 				{t(

@@ -198,10 +198,11 @@ it.each(["session", "child"] as const)(
 		const session = "synthetic-session";
 		const job = "synthetic-child";
 		const path = `/api/sessions/${session}${route === "child" ? `/agents/${job}` : ""}/history`;
-		const template = parsePayload(
+		const projection = parsePayload(
 			"sessionProjection",
 			fixtureBody("sse/sse-projection-live-idle.json"),
-		).transcript[0];
+		);
+		const template = projection.transcript[0];
 		if (!template) throw new Error("Missing fixture transcript row");
 		const journal = Array.from({ length: 240 }, (_, at) => ({
 			...template,
@@ -265,9 +266,11 @@ it.each(["session", "child"] as const)(
 			);
 			await window.load();
 			window.accept({
+				...projection,
+				session_id: session,
 				transcript: [liveOnly, ...journal.slice(161)],
 				transcript_head_pinned: false,
-			} as SessionProjection);
+			});
 			const auto = window.heal();
 			await vi.waitFor(
 				() => {

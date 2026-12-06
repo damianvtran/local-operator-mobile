@@ -980,16 +980,21 @@ describe("a reconnect or foreground hole heals itself", () => {
 	 * an unknown cursor answered as end-of-history (`_journal_page`), never as
 	 * an arbitrary slice. */
 	const relay = (journal: () => TranscriptEntry[], limit = 80) =>
-		vi.fn(async (before?: string): Promise<HistoryResponse> => {
-			const rows = journal();
-			const end =
-				before === undefined
-					? rows.length
-					: rows.findIndex((entry) => entry.id === before);
-			if (end < 0) return { entries: [], has_more: false };
-			const start = Math.max(0, end - limit);
-			return { entries: rows.slice(start, end), has_more: start > 0 };
-		});
+		vi.fn(
+			async (
+				before?: string,
+				_signal?: AbortSignal,
+			): Promise<HistoryResponse> => {
+				const rows = journal();
+				const end =
+					before === undefined
+						? rows.length
+						: rows.findIndex((entry) => entry.id === before);
+				if (end < 0) return { entries: [], has_more: false };
+				const start = Math.max(0, end - limit);
+				return { entries: rows.slice(start, end), has_more: start > 0 };
+			},
+		);
 	const settle = async (window: HistoryWindow) => {
 		// The fill starts on a microtask after accept(); let it run to the end.
 		for (let turn = 0; turn < 50 && window.healState === "healing"; turn++)
@@ -1207,6 +1212,41 @@ describe("a reconnect or foreground hole heals itself", () => {
 		expect(ids(window.visibleRows)).toEqual(expected);
 	});
 
+	it("uses the next tap's budget past a prefix longer than one run, without disturbing the tail", async () => {
+		const journal = sequence(1500);
+		const fetch = relay(() => journal);
+		const window = new HistoryWindow(fetch, () => {}, { autoHeal: true });
+		window.accept(capped(journal, 1200));
+		await window.load();
+		const queued = sequence(6).map((entry) => row(`queued-${entry.id}`));
+		const resume = capped(journal, 1358);
+		resume.transcript.splice(1, 0, ...queued);
+		const calls = fetch.mock.calls.length;
+		window.accept(resume);
+		await settle(window);
+		expect(window.gapNotice).toBe("ready");
+		expect(fetch.mock.calls.slice(calls).map(([before]) => before)).toEqual(
+			queued.slice(0, 5).map((entry) => entry.id),
+		);
+		// Streaming a new body with the same candidate prefix cannot rewind it.
+		const later = row("q01358");
+		window.accept({ ...resume, transcript: [...resume.transcript, later] });
+		await window.retryGap();
+
+		expect(fetch.mock.calls.slice(calls + 5).map(([before]) => before)).toEqual(
+			[queued[5]?.id, "q01279"],
+		);
+		expect(window.gapNotice).toBeNull();
+		expect(ids(window.visibleRows)).toEqual(
+			ids([
+				...journal.slice(1041, 1279),
+				...queued,
+				...journal.slice(1279, 1358),
+				later,
+			]),
+		);
+	});
+
 	it("leaves the hole retryable if every alternate cursor within the existing budget returns empty", async () => {
 		const journal = sequence(1500);
 		const fetch = relay(() => journal);
@@ -1230,6 +1270,52 @@ describe("a reconnect or foreground hole heals itself", () => {
 		expect(window.gapNotice).toBe("failed");
 		expect(window.gapBefore).toBe("q01279");
 		expect(ids(window.visibleRows)).toEqual(shown);
+	});
+
+	it("rewinds after the last candidate is examined, even at the page budget", async () => {
+		const journal = sequence(1500);
+		const base = relay(() => journal);
+		const fetch = relay(() => journal);
+		const window = new HistoryWindow(fetch, () => {});
+		window.accept(capped(journal, 1200));
+		await window.load();
+		window.accept(frame(...journal.slice(1279, 1284)));
+		fetch.mockResolvedValue({ entries: [], has_more: false });
+		const calls = fetch.mock.calls.length;
+		await window.retryGap();
+		expect(window.gapNotice).toBe("failed");
+		expect(fetch.mock.calls.length - calls).toBe(5);
+
+		fetch.mockImplementation(base);
+		await window.retryGap();
+
+		expect(fetch.mock.calls[calls + 5]?.[0]).toBe("q01279");
+		expect(window.gapNotice).toBeNull();
+		expect(ids(window.visibleRows)).toEqual(ids(journal.slice(1041, 1284)));
+	});
+
+	it("checks the prefix again when a frame delivers a formerly queued steer", async () => {
+		const journal = sequence(1500);
+		const base = relay(() => journal);
+		const fetch = relay(() => journal);
+		const window = new HistoryWindow(fetch, () => {});
+		window.accept(capped(journal, 1200));
+		await window.load();
+		const resume = capped(journal, 1358);
+		resume.transcript[1] = { ...row("q01279"), kind: "steer" };
+		window.accept(resume);
+		fetch.mockResolvedValue({ entries: [], has_more: false });
+		await window.retryGap();
+		expect(window.gapBefore).toBe("q01279");
+		expect(window.gapNotice).toBe("failed");
+
+		window.accept(capped(journal, 1358));
+		fetch.mockImplementation(base);
+		await window.retryGap();
+
+		expect(fetch.mock.calls.at(-1)?.[0]).toBe("q01279");
+		expect(window.gapNotice).toBeNull();
+		expect(ids(window.visibleRows)).toEqual(ids(journal.slice(1041, 1358)));
 	});
 
 	it("(c) a failed automatic read stays quiet; a failed manual read offers a retry", async () => {
@@ -1449,7 +1535,10 @@ describe("a reconnect or foreground hole heals itself", () => {
 		await settle(window);
 		// The fill waited for the refresh, so it walks from the boundary the
 		// refresh moved (q01270), not the frame's oldest row.
-		expect(fetch.mock.calls.slice(calls)).toEqual([[undefined], ["q01270"]]);
+		const reads = fetch.mock.calls.slice(calls);
+		expect(reads.map(([before]) => before)).toEqual([undefined, "q01270"]);
+		expect(reads[0]?.[1]).toBeUndefined();
+		expect(reads[1]?.[1]).toBeInstanceOf(AbortSignal);
 		expect(window.hasGap).toBe(false);
 		expect(ids(window.visibleRows)).toEqual(ids(journal.slice(1041, 1350)));
 	});
