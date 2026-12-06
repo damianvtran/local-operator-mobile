@@ -63,6 +63,11 @@ import {
 import type { ImageBytes, RelayError } from "@/relay";
 import { createRefusalGrace, isSilentGatewayWait } from "@/relay/refusal-grace";
 import { readEntry } from "@/state";
+import {
+	catalogueScopeKey,
+	catalogueStore,
+	readCatalogue,
+} from "@/state/catalogue-store";
 import { isUsable } from "@/state/connection-store";
 import type { WarmScope } from "@/state/warm-cache";
 import { warmSync } from "@/state/warm-sync";
@@ -79,8 +84,38 @@ import {
 	sessionContent,
 } from "./session-content";
 import { steerJournalOrderDeclared } from "./steer-journal-order";
+import {
+	type LingerableStream,
+	type SessionStreamSink,
+	sessionStreamPool,
+	setStreamPoolOccupancyHook,
+} from "./stream-linger";
 import { olderFillReady } from "./underflow-fill";
 import { warmCache } from "./warm-store";
+
+// Close any lingering background SSE streams immediately when the app leaves
+// the foreground, even if no session screen is currently mounted (e.g. the user
+// backed out to the chat list and locked their phone within the 10 s window).
+let poolBackgroundSub: { remove: () => void } | null = null;
+setStreamPoolOccupancyHook((nonEmpty) => {
+	if (nonEmpty) {
+		if (poolBackgroundSub !== null) return;
+		poolBackgroundSub = AppState.addEventListener("change", (state) => {
+			if (state === "background") {
+				sessionStreamPool.clearAll();
+			}
+		});
+		return;
+	}
+	poolBackgroundSub?.remove();
+	poolBackgroundSub = null;
+});
+
+const NOOP_STREAM_SINK: SessionStreamSink = {
+	onFrame: () => {},
+	onState: () => {},
+	onError: () => {},
+};
 
 /**
  * Everything a session screen reads: the relay client, the projection stream, the
@@ -138,6 +173,13 @@ export interface SessionRuntime {
 	/** True while the frame on screen came from the warm cache and no live frame
 	 *  has arrived yet: the conversation is shown as it was when saved, not live. */
 	hydrated: boolean;
+	/** Stable wall-clock ms of the last confirmed frame (or warm cache save), or
+	 *  `null` before the first frame / while resuming from background. Passed to
+	 *  the isolated `<SessionAgeLabel />` leaf so relative age does not re-render
+	 *  the entire session screen at 1 Hz. */
+	lastFrameAt: number | null;
+	/** Route/computer scope key backing the shared commands/models catalogue cache. */
+	catalogueScope: string;
 	connection: ConnectionView;
 	/** The session stream's own liveness (the store's flag). */
 	connected: boolean;
@@ -297,6 +339,7 @@ export const useSessionRuntime = (
 		[focused, identity, endpoints, source.reason],
 	);
 	const currentVisit = useRef<typeof visit | null>(null);
+	const acceptedVisitRef = useRef<typeof visit | null>(null);
 	const [acceptedVisit, setAcceptedVisit] = useState<typeof visit | null>(null);
 	useLayoutEffect(() => {
 		currentVisit.current = visit.focused ? visit : null;
@@ -390,17 +433,37 @@ export const useSessionRuntime = (
 		[historyWindow],
 	);
 	const healHistory = useCallback(() => historyWindow.heal(), [historyWindow]);
-	const [commands, setCommands] = useSessionValue<SlashCommand[]>(identity, []);
-	const [commandsFailed, setCommandsFailed] = useSessionValue(identity, false);
-	/* Starts false, not true: the read below is what sets it, and a read that
-	 *  never starts (no relay yet) must not leave the sheet saying "Loading". */
-	const [commandsLoading, setCommandsLoading] = useSessionValue(
+	const warmScope = currentWarmScope();
+	const warmAccountId = warmScope?.accountId ?? null;
+	const warmRouteKey = warmScope?.routeKey ?? null;
+	const catalogueScope = useMemo(
+		() =>
+			catalogueScopeKey({
+				revision: snapshot.revision,
+				tunnelId: snapshot.tunnelId,
+				warmScope:
+					warmRouteKey !== null
+						? { accountId: warmAccountId, routeKey: warmRouteKey }
+						: null,
+			}),
+		[snapshot.revision, snapshot.tunnelId, warmAccountId, warmRouteKey],
+	);
+	// Bind synchronously so sibling hooks on the same route (e.g. `useStoredModel`)
+	// join the exact same single-flight bucket on render 0.
+	if (endpoints !== null) {
+		catalogueStore.getState().bindClientScope(endpoints, catalogueScope);
+	}
+	const catalogue = useStore(catalogueStore, (state) =>
+		readCatalogue(state, endpoints !== null ? catalogueScope : null),
+	);
+	const [error, setError] = useSessionValue<RelayError | null>(identity, null);
+	const [loading, setLoading] = useSessionValue(identity, true);
+	/** True between AppState `"active"` return and its replacement seed so
+	 *  `lastFrameAt` reads `null` during wakeup without ticking a 1 Hz interval. */
+	const [ageClearedOnResume, setAgeClearedOnResume] = useSessionValue(
 		identity,
 		false,
 	);
-	const [models, setModels] = useSessionValue<ModelEntry[]>(identity, []);
-	const [error, setError] = useSessionValue<RelayError | null>(identity, null);
-	const [loading, setLoading] = useSessionValue(identity, true);
 
 	/* `reload` is an ACT rather than a value in a dependency array.
 	 *
@@ -413,7 +476,13 @@ export const useSessionRuntime = (
 	const reconnectRef = useRef<() => void>(() => undefined);
 	/** `history: false` re-reads commands and models only: the resume gate
 	 * dedupes the history read, never the rest of a return (PR #217 R1-4). */
-	const rereadRef = useRef<(history?: boolean) => void>(() => undefined);
+	const rereadRef = useRef<
+		(options?: {
+			history?: boolean;
+			forceCatalogue?: boolean;
+			forceHistory?: boolean;
+		}) => void
+	>(() => undefined);
 	/** One gate for every resume signal (foreground, stream recovery). */
 	const resumeGate = useRef(createResumeGate());
 	/** Set when the stream reported a drop or stall; the next frame is the
@@ -427,7 +496,6 @@ export const useSessionRuntime = (
 
 	const currentIdentity = useRef(identity);
 	currentIdentity.current = identity;
-	const projectionOwner = useRef<ProjectionOwner | null>(null);
 	/** Set by a return to the foreground to the resume gate's verdict; the first
 	 *  frame after it decides whether the newest history page is read at all
 	 *  (`resumeHistoryRead`: only when that frame does not overlap what is held).
@@ -469,6 +537,8 @@ export const useSessionRuntime = (
 	/* ------------------------------------------------------------- the stream */
 	useEffect(() => {
 		const { identity: owner, focused, endpoints, reason } = visit;
+		// Evict any lingering stream left over from a previous account or computer.
+		sessionStreamPool.clearExceptRoute(owner.revision, owner.tunnelId);
 		// A hidden or unnamed screen has no stream to open (Q10).
 		if (!focused || !hasSessionId(sessionId)) return;
 		// Refocus is a new visit, not evidence that the old leg dropped. Retain
@@ -476,7 +546,7 @@ export const useSessionRuntime = (
 		recovering.current = false;
 		retries.current = 0;
 		resumePending.current = null;
-		setFacts((current) => ({ ...INITIAL_STREAM_FACTS, ageMs: current.ageMs }));
+		setFacts(INITIAL_STREAM_FACTS);
 		setDroppedGrace(false);
 		setHistoryErrorHeld(false);
 		if (AppState.currentState === "background")
@@ -485,6 +555,9 @@ export const useSessionRuntime = (
 		let active = true;
 		let sawFrameThisVisit = false;
 		let acceptedProjection = false;
+		let terminalError = false;
+		let activeHandle: LingerableStream | null = null;
+		let activeAwaitingSeed = false;
 		/* A gateway refusal on a stream that was serving moments ago is a
 		 * reconnect for two minutes, not a terminal block (`refusal-grace.ts`;
 		 * field report 2026-11-17: "login may have expired, or billing may be
@@ -493,24 +566,19 @@ export const useSessionRuntime = (
 		const grace = createRefusalGrace();
 		let retireStream: (() => void) | null = null;
 		let cancelRetry: (() => void) | null = null;
-		/* MISSED-SEED GRACE (#369 design D1). A skipped, foreign or malformed
-		 * seed restarts the stream at the 1 s backoff and the replacement
-		 * usually seeds 30–100 ms later (QA O3, rows 3c/3d). Marking the reopen
-		 * overdue at once flashed C2 for about a second over a retry that had
-		 * not failed, against the operator's "silently … unless subsequent
-		 * retries fail". So a missed seed arms the SAME `OUTAGE_GRACE_MS` the
-		 * drop path holds its report behind (the relay web app's 2.5 s outage
-		 * hysteresis), and only a recovery still unseeded when it fires is
-		 * reported. It is NOT routed through `droppedSinceFrame`: nothing
-		 * dropped, and that flag's copy says it did. A retry that fails before
-		 * the grace ends still reports through its own path (`onError` → the
-		 * graced drop; the reconnect deadline in `onState`). Armed once per
-		 * recovery, like the drop grace: repeated skipped seeds do not push the
-		 * report back. Cleared by an accepted frame and by the effect's end. */
 		let cancelSeedGrace: (() => void) | null = null;
 		const clearSeedGrace = () => {
 			cancelSeedGrace?.();
 			cancelSeedGrace = null;
+		};
+		const endOwnedStream = () => {
+			const held = sessions.getState().entries[sessionId];
+			if (
+				held &&
+				(held.owner == null || sameProjectionOwner(held.owner, owner))
+			) {
+				sessions.getState().endStream(sessionId);
+			}
 		};
 		const scheduleRetry = (
 			missedProjection: boolean,
@@ -540,17 +608,16 @@ export const useSessionRuntime = (
 			}
 			const delay = reconnectDelay(retries.current, retryAfterMs);
 			retries.current += 1;
-			// A retry can become due while iOS is suspended too, so it never opens a
-			// replacement while backgrounded (R2-2) -- but it does NOT wait out the
-			// resume window like a report: the retries inside it are what keep the
-			// held drop report from ever firing (R3-1, `reconnectTimer`).
 			cancelRetry?.();
 			cancelRetry = reconnectTimer(resumeClock.current, delay, () => {
 				cancelRetry = null;
-				connect();
+				connect({ bypassLinger: true });
 			});
 		};
-		const connect = () => {
+		const connect = (options?: {
+			bypassLinger?: boolean;
+			omitHave?: boolean;
+		}) => {
 			if (
 				!focusedRef.current ||
 				!active ||
@@ -562,62 +629,96 @@ export const useSessionRuntime = (
 				setLoading(reason === "pending");
 				return;
 			}
-			// A reload replaces the stream: leaving the old one open would put two
-			// subscribers on one projection and let a stale frame overtake a fresh one.
 			cancelRetry?.();
 			cancelRetry = null;
 			retireStream?.();
-			// The age is only reset for a session this screen has not shown before. It must
-			// NOT be reset per reconnect: `ageS` is "how long since anything arrived", and a
-			// stream that reconnects silently would otherwise reset the one reading `C3`
-			// fires on, so `C3` could never appear for the failure it exists for. A frame
-			// retires the age honestly, because a frame is news.
+			retireStream = null;
+			terminalError = false;
+			if (options?.bypassLinger) {
+				sessionStreamPool.evict(owner);
+			}
+			const adopted =
+				options?.bypassLinger === true ? null : sessionStreamPool.take(owner);
 			if (!sameProjectionOwner(ageOwner.current, owner)) {
 				ageOwner.current = owner;
-				lastFrameAt.current = null;
-				// A recovery belongs to the session it was for: carried into the
-				// next one, it would make that session's slow first load count as a
-				// reconnect and paint `C2` at the deadline (R3-2).
+				const held = sessions.getState().entries[sessionId];
+				lastFrameAt.current =
+					held?.projection && sameProjectionOwner(held.owner ?? null, owner)
+						? (held.lastFrameAt ?? null)
+						: null;
 				recovering.current = false;
 			}
-			sessions.getState().beginStream(sessionId);
-			// The reader can reopen an HTTP body inside this one stream object.
-			// Mark its accepted seed as already-present paint, without resetting
-			// the projection fence or changing how this connection retries.
-			let pendingAttemptSeed = true;
-			setError(null);
+			let pendingAttemptSeed = adopted === null;
 			let retired = false;
 			let cancelDeadline: (() => void) | null = null;
 			let awaitingSeed = false;
+			activeAwaitingSeed = false;
+			setError(null);
 			const isCurrent = () =>
 				focusedRef.current &&
 				!retired &&
 				active &&
 				currentVisit.current === visit &&
 				sameProjectionOwner(owner, currentIdentity.current);
-			/* The relay daemon writes NOTHING between this response's headers and
-			 * its seed frame (`daemon.py` `api_session_events`: the durable capture
-			 * runs first, keepalives start only after it). So silence after the
-			 * headers is a seed still being built -- slow under machine load or for
-			 * a cold conversation -- and the transport's byte watchdog
-			 * (`STREAM_SILENCE_MS`, the relay web app's `SILENCE_MS`) already bounds
-			 * it; a client timer here cut slow and still-arriving seeds (#369 R2-1).
-			 * A keepalive, or a finished projection we cannot use, BEFORE the seed
-			 * proves the daemon skipped this seed, and waiting cannot help: only
-			 * that evidence retires the body, through the held backoff. */
 			const missedSeed = () => {
 				if (!isCurrent() || !awaitingSeed) return;
 				retireStream?.();
-				sessions.getState().endStream(sessionId);
+				retireStream = null;
+				endOwnedStream();
 				scheduleRetry(true);
 			};
-			const stream = endpoints.sessionStream(sessionId, {
-				inlineUi: true,
-				// Read per connect, not per effect: a stream opened before the first
-				// live list frame declares on its next reconnect (`steer-journal-order.ts`).
-				steerJournalOrder: steerJournalOrderDeclared(listStore.getState()),
+			let handle!: LingerableStream;
+			const markFrameConfirmed = (timestamp: number) => {
+				cancelDeadline?.();
+				cancelDeadline = null;
+				clearSeedGrace();
+				awaitingSeed = false;
+				activeAwaitingSeed = false;
+				sawFrameThisVisit = true;
+				lastFrameAt.current = timestamp;
+				handle.lastFrameAt = timestamp;
+				setAgeClearedOnResume(false);
+				grace.healthy(timestamp);
+				retries.current = 0;
+			};
+			const liveSink: SessionStreamSink = {
 				onFrame: (frame) => {
 					if (!isCurrent()) return;
+					if (frame.kind === "unchanged") {
+						const confirmed = sessions
+							.getState()
+							.confirmUnchanged(
+								sessionId,
+								frame.data,
+								pendingAttemptSeed,
+								owner,
+							);
+						if (!confirmed) {
+							// Held digest diverged or was dropped mid-handshake: reopen
+							// immediately without `?have=` so the daemon sends a full seed.
+							connect({ bypassLinger: true, omitHave: true });
+							return;
+						}
+						markFrameConfirmed(Date.now());
+						pendingAttemptSeed = false;
+						if (!acceptedProjection) {
+							acceptedProjection = true;
+							acceptedVisitRef.current = visit;
+							setAcceptedVisit(visit);
+						}
+						// Server confirmed our held projection is byte-identical: no gap.
+						resumePending.current = null;
+						recovering.current = false;
+						setLoading(false);
+						setFacts((current) => ({
+							...current,
+							overdue: false,
+							lastEnd:
+								current.lastEnd === "error" ? undefined : current.lastEnd,
+							droppedSinceFrame: false,
+						}));
+						return;
+					}
 					if (
 						frame.kind !== "projection" ||
 						frame.data.session_id !== sessionId
@@ -625,21 +726,15 @@ export const useSessionRuntime = (
 						// Unknown events stay ignorable: the streams are additive.
 						if (
 							(frame.kind === "ignorable" && frame.reason === "keepalive") ||
-							(frame.kind === "malformed" && frame.event === "projection") ||
+							(frame.kind === "malformed" &&
+								(frame.event === "projection" ||
+									frame.event === "unchanged")) ||
 							frame.kind === "projection"
 						)
 							missedSeed();
 						return;
 					}
-					cancelDeadline?.();
-					cancelDeadline = null;
-					clearSeedGrace();
-					awaitingSeed = false;
-					projectionOwner.current = owner;
-					sawFrameThisVisit = true;
-					lastFrameAt.current = Date.now();
-					grace.healthy(lastFrameAt.current);
-					retries.current = 0;
+					markFrameConfirmed(Date.now());
 					/* The first frame after a return. Decided BEFORE the frame is
 					 * applied, against what the reader holds: a frame that reaches back
 					 * to the newest held row proves there is no hole, and the newest
@@ -654,11 +749,12 @@ export const useSessionRuntime = (
 						});
 					const decision = sessions
 						.getState()
-						.applyFrame(sessionId, frame.data, pendingAttemptSeed);
+						.applyFrame(sessionId, frame.data, pendingAttemptSeed, owner);
 					if (decision !== "dropped-older") {
 						pendingAttemptSeed = false;
 						if (!acceptedProjection) {
 							acceptedProjection = true;
+							acceptedVisitRef.current = visit;
 							setAcceptedVisit(visit);
 						}
 					}
@@ -674,24 +770,14 @@ export const useSessionRuntime = (
 							setHeld: setHistoryErrorHeld,
 						});
 					}
-					// First frame after a drop/stall (a network change lands here too:
-					// native has no route signal, see deviceOnline): re-read the newest
-					// page so a hole the capped frame cannot reveal is found and filled.
-					// History only: the reader's own lease fences a late answer after
-					// unmount, which the commands/models re-read (rereadRef) does not.
 					if (recovering.current) {
 						recovering.current = false;
 						if (resumeGate.current()) void historyRef.current.load(true);
 					}
 					setLoading(false);
-					// Any frame proves the path is alive, so a deadline that fired is
-					// retired by the next frame rather than by a timer of its own.
 					setFacts((current) => ({
 						...current,
-						ageMs: 0,
 						overdue: false,
-						// The drop is over the moment a frame lands: without this, C2's
-						// "Reconnecting…" would outlive the reconnect it announced.
 						lastEnd: current.lastEnd === "error" ? undefined : current.lastEnd,
 						droppedSinceFrame: false,
 					}));
@@ -702,11 +788,7 @@ export const useSessionRuntime = (
 					cancelDeadline?.();
 					cancelDeadline = null;
 					awaitingSeed = status.state === "open";
-					/* Only a RECONNECT that gets no answer is `C2` (connection-view
-					 * rule 2). A first load stays quiet like the relay web app, which
-					 * reports only a failed leg after its outage grace (`store.ts`
-					 * `openEventStream`): under machine load the first answer is slow,
-					 * not lost, and a real failure still arrives via `onError`. */
+					activeAwaitingSeed = awaitingSeed;
 					const reconnecting =
 						recovering.current ||
 						(sawFrameThisVisit && lastFrameAt.current !== null);
@@ -728,39 +810,21 @@ export const useSessionRuntime = (
 						lastEnd: status.lastEnd,
 						droppedSinceFrame:
 							current.droppedSinceFrame || status.lastEnd === "error",
-						// A successful HTTP open is not recovery; only a projection is.
 						overdue: status.state === "rotating" ? false : current.overdue,
 					}));
 				},
 				onError: (rawError) => {
 					if (!isCurrent()) return;
 					const streamError = grace.decide(rawError);
-					/* `sse.ts` stops its loop on ANY error, by design: "a caller that
-					 * wants to retry a transient failure restarts the loop itself", so a
-					 * persistent 401 cannot become an infinite reconnect. This is that
-					 * caller, and the error's own `retry` directive is the decision —
-					 * one reading of one failure, made in `errors.ts`.
-					 *
-					 * A transient drop (`after-backoff` / `same-id`) is reconnected here
-					 * and presented as `C2`, NOT as a refusal: the first captured drop
-					 * painted "The relay can't be reached right now / Check again" over
-					 * a stream the relay was still serving, and left the reader to
-					 * reconnect by hand. Only a failure the reader must resolve (a 401, a
-					 * typed gateway refusal, a client bug) stops and surfaces. */
 					if (isTransient(streamError)) {
+						activeHandle = null;
 						scheduleRetry(false, streamError.retryAfterMs);
 						return;
 					}
 					sessions.getState().endStream(sessionId);
 					setError(streamError);
-					/* A stop ends the recovery the missed-seed grace was guarding, so
-					 * the grace goes with it (#393 m1). Left armed, it fired after
-					 * this failure and set `overdue` behind the error, and the
-					 * reader's next `reload()` painted "Reconnecting…" at once over a
-					 * fresh first open instead of opening quietly. After `setError`,
-					 * not before: the refusal must reach the reader directly, with
-					 * nothing between the stream's end and its report
-					 * (`resume-hold.test.ts` REFUSAL_DIRECT). */
+					terminalError = true;
+					activeHandle = null;
 					clearSeedGrace();
 					setFacts((current) => ({
 						...current,
@@ -768,27 +832,146 @@ export const useSessionRuntime = (
 						overdue: false,
 					}));
 				},
+			};
+			if (adopted !== null) {
+				handle = adopted;
+				handle.sink = liveSink;
+				activeHandle = handle;
+				const held = sessions.getState().entries[sessionId];
+				const restoredAt =
+					handle.lastFrameAt ?? held?.lastFrameAt ?? Date.now();
+				sawFrameThisVisit = true;
+				acceptedProjection = true;
+				acceptedVisitRef.current = visit;
+				setAcceptedVisit(visit);
+				lastFrameAt.current = restoredAt;
+				handle.lastFrameAt = restoredAt;
+				setAgeClearedOnResume(false);
+				grace.healthy(restoredAt);
+				setLoading(false);
+				setFacts({
+					state: "open",
+					lastEnd: undefined,
+					overdue: false,
+					droppedSinceFrame: false,
+				});
+				retireStream = () => {
+					retired = true;
+					cancelDeadline?.();
+					cancelDeadline = null;
+					awaitingSeed = false;
+					activeAwaitingSeed = false;
+					handle.sink = NOOP_STREAM_SINK;
+					handle.stream.stop();
+					if (activeHandle === handle) activeHandle = null;
+				};
+				return;
+			}
+			sessions.getState().beginStream(sessionId, owner);
+			const have = options?.omitHave
+				? undefined
+				: () => {
+						const held = sessions.getState().entries[sessionId];
+						if (
+							held?.projection &&
+							sameProjectionOwner(held.owner ?? null, owner) &&
+							typeof held.projection.digest === "string" &&
+							held.projection.digest.length > 0
+						) {
+							return held.projection.digest;
+						}
+						const caps = listStore.getState().capabilities as
+							| { seed_digest?: { available?: boolean } }
+							| undefined;
+						return caps?.seed_digest?.available === true ? "" : undefined;
+					};
+			const stream = endpoints.sessionStream(sessionId, {
+				inlineUi: true,
+				steerJournalOrder: steerJournalOrderDeclared(listStore.getState()),
+				have,
+				onFrame: (frame) => handle.sink.onFrame(frame),
+				onState: (status) => handle.sink.onState(status),
+				onError: (rawError) => handle.sink.onError(rawError),
 			});
+			handle = {
+				stream,
+				sink: liveSink,
+				lastFrameAt: lastFrameAt.current,
+			};
+			activeHandle = handle;
 			retireStream = () => {
-				// Stop emits `closed` synchronously, and the old body can finish late.
-				// Neither event belongs to the replacement stream.
 				retired = true;
 				cancelDeadline?.();
 				cancelDeadline = null;
 				awaitingSeed = false;
-				stream.stop();
+				activeAwaitingSeed = false;
+				handle.sink = NOOP_STREAM_SINK;
+				handle.stream.stop();
+				if (activeHandle === handle) activeHandle = null;
 			};
 			stream.connection.start();
 		};
-		reconnectRef.current = connect;
+		reconnectRef.current = () => connect({ bypassLinger: true });
 		connect();
 		return () => {
 			active = false;
 			cancelRetry?.();
 			clearSeedGrace();
+			const sameRoute =
+				owner.revision === currentIdentity.current.revision &&
+				owner.tunnelId === currentIdentity.current.tunnelId;
+			const held = sessions.getState().entries[sessionId];
+			const hasLiveOwnedProjection =
+				held?.projection != null &&
+				held.hydrated !== true &&
+				sameProjectionOwner(held.owner ?? null, owner);
+			const canLinger =
+				activeHandle !== null &&
+				sawFrameThisVisit &&
+				!activeAwaitingSeed &&
+				!terminalError &&
+				!recovering.current &&
+				sameRoute &&
+				hasLiveOwnedProjection &&
+				AppState.currentState !== "background";
+			if (canLinger && activeHandle !== null) {
+				const parkedHandle = activeHandle;
+				activeHandle = null;
+				retireStream = null;
+				sessionStreamPool.park({
+					owner,
+					handle: parkedHandle,
+					onParkedFrame: (frame) => {
+						if (frame.kind === "projection") {
+							if (frame.data.session_id !== sessionId) return false;
+							sessions
+								.getState()
+								.applyFrame(sessionId, frame.data, false, owner);
+							parkedHandle.lastFrameAt = Date.now();
+							return true;
+						}
+						if (frame.kind === "unchanged") {
+							const ok = sessions
+								.getState()
+								.confirmUnchanged(sessionId, frame.data, false, owner);
+							if (ok) parkedHandle.lastFrameAt = Date.now();
+							return ok;
+						}
+						if (
+							frame.kind === "malformed" &&
+							(frame.event === "projection" || frame.event === "unchanged")
+						) {
+							return false;
+						}
+						return true;
+					},
+					onEvict: endOwnedStream,
+				});
+				return;
+			}
 			if (retireStream !== null) {
 				retireStream();
-				sessions.getState().endStream(sessionId);
+				endOwnedStream();
 			}
 		};
 	}, [
@@ -799,27 +982,12 @@ export const useSessionRuntime = (
 		setFacts,
 		setDroppedGrace,
 		setHistoryErrorHeld,
+		setAgeClearedOnResume,
 	]);
 
 	/** Consecutive failed reconnects, for the backoff. Reset by any delivered frame,
 	 *  so one blip does not leave the next one waiting fifteen seconds. */
 	const retries = useRef(0);
-
-	/* ---------------------------------------------------------- the age ticker */
-	useEffect(() => {
-		if (!focused) return;
-		const tick = setInterval(() => {
-			const at = lastFrameAt.current;
-			if (at === null) return;
-			const ageMs = Date.now() - at;
-			setFacts((current) =>
-				current.ageMs !== null && Math.abs(current.ageMs - ageMs) < 900
-					? current
-					: { ...current, ageMs },
-			);
-		}, 1000);
-		return () => clearInterval(tick);
-	}, [focused, setFacts]);
 
 	/* A screen that was backgrounded has a stale age and a possibly dead stream:
 	 * `beginStream` on return makes the next frame authoritative, which is the
@@ -832,59 +1000,46 @@ export const useSessionRuntime = (
 			// also a system sheet over a running app, which must not hide a drop.
 			if (state === "background") {
 				resumeClock.current.background();
+				// Drop any lingering background session streams immediately on suspend.
+				sessionStreamPool.clearAll();
 				// The moment that matters for the warm cache: the JS thread still
 				// runs now, and iOS may end the process without another word.
 				saveWarmRef.current();
 			}
 			if (state !== "active") return;
-			// Open the silent window BEFORE anything below can report: the drop
-			// the lock caused, and any timer it armed, are expected, not news.
 			resumeClock.current.resume();
-			// A fresh start for the backoff too: a curve left at 15 s by the drop
-			// before the lock would push the first retry past the window.
 			retries.current = 0;
-			// A quick flick out and back, or a system sheet, reports "active"
-			// again within moments; the first signal's history read already
-			// covers it. ONLY that read is deduped: the gate is shared with the
-			// stream-recovery frame, so gating the reopen too could leave a
-			// return within 1.5 s of a recovery with a dead stream (PR #217 R1-4).
 			const readHistory = resumeGate.current();
-			// This return re-opens the stream itself; its first frame is not a
-			// second resume.
 			recovering.current = false;
 			lastFrameAt.current = null;
-			// The drop and the overdue reopen are cleared, not just the age: before
-			// TestFlight 836 they survived the return and painted C2 on its first
-			// tick. If the reopen below fails, its own drop re-arms the (held) report.
+			setAgeClearedOnResume(true);
 			setFacts((current) => ({
 				...current,
-				ageMs: null,
 				droppedSinceFrame: false,
 				overdue: false,
 			}));
-			// Re-open the stream: its seed frame re-syncs the conversation. The
-			// newest history page is NOT read here any more — the seed carries the
-			// same rows, so the read is deferred to that first frame and runs only
-			// when the frame does not overlap what is held (the hole case #217
-			// heals; `resumeHistoryRead`). Commands and models are not re-read on a
-			// return either: they move on a config change (`catalogueRereadOnConfig`
-			// below), not on a phone being pocketed — unless the last read failed.
 			resumePending.current = readHistory;
 			reconnectRef.current();
-			if (!catalogueLoaded.current) rereadRef.current(false);
+			if (!catalogueLoaded.current) rereadRef.current({ history: false });
 		});
 		return () => subscription.remove();
 		// The reload refs are current, but the setter also has an identity lease.
 		// Re-register on identity changes rather than using a retired setter.
-	}, [focused, setFacts]);
+	}, [focused, setFacts, setAgeClearedOnResume]);
 
 	/* ------------------------------------------------- the one-off read requests */
-	/* Also an act, for the same reason as the stream: these are the three requests a
-	 * refusal interrupted, and `Check again` has to be able to run them. */
+	/* Shared scoped catalogue store (`catalogue-store.ts`) deduplicates
+	 * `/api/commands` and `/api/models` across session opens and sibling hooks
+	 * (`useStoredModel`). Unconditional `/history` on mount is skipped when an
+	 * owner-matched cached projection already holds transcript tail rows. */
 	useEffect(() => {
 		const owner = identity;
-		const read = (history = true) => {
-			// Nothing to read, and nothing to ask the relay about (Q10).
+		const scope = catalogueScope;
+		const read = (options?: {
+			history?: boolean;
+			forceCatalogue?: boolean;
+			forceHistory?: boolean;
+		}) => {
 			if (!hasSessionId(sessionId)) return;
 			if (
 				endpoints === null ||
@@ -892,37 +1047,39 @@ export const useSessionRuntime = (
 			)
 				return;
 			let cancelled = false;
-			setLoading(true);
-			setCommandsLoading(true);
-			const readHistory = history
+			const wantHistory = options?.history !== false;
+			const forceHistory = options?.forceHistory === true;
+			const forceCatalogue = options?.forceCatalogue === true;
+			const held = sessions.getState().entries[sessionId];
+			const hasCachedTail =
+				held?.projection != null &&
+				sameProjectionOwner(held.owner ?? null, owner) &&
+				held.projection.transcript.length > 0 &&
+				!historyWindow.hasGap;
+			const shouldReadHistory = wantHistory && (forceHistory || !hasCachedTail);
+			if (!hasCachedTail) setLoading(true);
+			const readHistory = shouldReadHistory
 				? historyWindow.load(true)
 				: Promise.resolve();
+			const store = catalogueStore.getState();
 			Promise.all([
-				// Refresh the newest durable page without discarding paged history.
 				readHistory,
-				endpoints.commands().catch(() => null),
-				endpoints.models().catch(() => null),
+				store.fetchCommands(scope, endpoints, { force: forceCatalogue }),
+				store.fetchModels(scope, endpoints, { force: forceCatalogue }),
 			])
 				.then(([, commandList, modelList]) => {
 					if (cancelled) return;
-					if (commandList) setCommands(commandList.commands);
-					setCommandsFailed(commandList === null);
-					if (modelList) setModels(modelList.models);
-					/* A failed catalogue read is the one reason a RETURN re-reads
-					 * them (the AppState handler above); a good read waits for a
-					 * config change. */
 					catalogueLoaded.current = commandList !== null && modelList !== null;
 				})
 				.finally(() => {
 					if (!cancelled) setLoading(false);
-					if (!cancelled) setCommandsLoading(false);
 				});
 			return () => {
 				cancelled = true;
 			};
 		};
-		rereadRef.current = (history = true) => {
-			void read(history);
+		rereadRef.current = (options) => {
+			void read(options);
 		};
 		const cancel = read();
 		return cancel;
@@ -930,55 +1087,48 @@ export const useSessionRuntime = (
 		endpoints,
 		sessionId,
 		identity,
+		catalogueScope,
 		setLoading,
 		historyWindow,
-		setCommands,
-		setCommandsFailed,
-		setCommandsLoading,
-		setModels,
 	]);
 
 	/* ---------------------------------------------------------- the warm cache */
-	/* HYDRATE ON OPEN (`state/warm-cache.ts`). A conversation this process holds
-	 * nothing for — a relaunch after the OS killed the app, or a conversation not
-	 * opened since launch — paints its last saved frame at once instead of a
-	 * blank screen. The entry is `hydrated`, not connected and awaiting its
-	 * snapshot, so every gate that holds before a first frame still holds; the
-	 * seeded age (`savedAt`) makes the age machinery say how old it is rather
-	 * than "live". The first live frame replaces it exactly as it replaces any
-	 * frame of a previous connection. */
 	useEffect(() => {
 		if (!hasSessionId(sessionId)) return;
 		const scope = currentWarmScope();
-		if (scope === null || sessions.getState().entries[sessionId]?.projection)
+		const existing = sessions.getState().entries[sessionId];
+		if (
+			scope === null ||
+			(existing?.projection &&
+				sameProjectionOwner(existing.owner ?? null, identity))
+		)
 			return;
 		const owner = identity;
 		let active = true;
 		void warmCache.loadSession(scope, sessionId).then((cached) => {
+			const latest = sessions.getState().entries[sessionId];
 			if (
 				!active ||
 				cached === null ||
 				currentWarmScope() !== scope ||
 				!sameProjectionOwner(owner, currentIdentity.current) ||
-				sessions.getState().entries[sessionId]?.projection
+				(latest?.projection && sameProjectionOwner(latest.owner ?? null, owner))
 			)
 				return;
-			// The cache is keyed by account and computer, so this owner IS the
-			// frame's owner; `ownsProjection` needs to know before the store
-			// update re-renders.
-			projectionOwner.current = owner;
-			if (!sessions.getState().hydrate(sessionId, cached.projection)) return;
+			if (
+				!sessions
+					.getState()
+					.hydrate(sessionId, cached.projection, owner, cached.savedAt)
+			)
+				return;
 			ageOwner.current = owner;
 			lastFrameAt.current = cached.savedAt;
-			setFacts((current) => ({
-				...current,
-				ageMs: Math.max(0, Date.now() - cached.savedAt),
-			}));
+			setAgeClearedOnResume(false);
 		});
 		return () => {
 			active = false;
 		};
-	}, [identity, sessionId, setFacts]);
+	}, [identity, sessionId, setAgeClearedOnResume]);
 
 	/* SAVE, on three moments and never per frame (frames arrive at up to 10/s and
 	 * a save is one sealed write of up to 700 KB): going to the background, a
@@ -996,7 +1146,7 @@ export const useSessionRuntime = (
 				scope === null ||
 				!held?.projection ||
 				held.hydrated === true ||
-				!sameProjectionOwner(projectionOwner.current, owner)
+				!sameProjectionOwner(held.owner ?? null, owner)
 			)
 				return;
 			void warmCache.saveSession(scope, sid, held.projection);
@@ -1030,24 +1180,42 @@ export const useSessionRuntime = (
 		return configStore.subscribe((next) => {
 			if (next.frameCount === seen) return;
 			seen = next.frameCount;
-			if (catalogueRereadOnConfig(next.changedKeys, next.resynced))
-				rereadRef.current(false);
+			if (catalogueRereadOnConfig(next.changedKeys, next.resynced)) {
+				catalogueStore.getState().invalidate(catalogueScope);
+				rereadRef.current({ history: false, forceCatalogue: true });
+			}
 		});
-	}, []);
+	}, [catalogueScope]);
 
 	/* ------------------------------------------------------------- derivations */
-	// A cached entry is private to the frame owner. Filtering HERE protects the
-	// header, panels, pending/working facts and composer as well as the row list.
+	// Ownership lives inside each `ProjectionStore` entry so remounting the same
+	// `(revision, tunnelId, sessionId)` paints cached rows on frame 0 while a
+	// different account/computer remains strictly hidden.
 	const ownsProjection =
-		route !== null && sameProjectionOwner(projectionOwner.current, identity);
+		route !== null &&
+		cachedEntry.projection !== null &&
+		sameProjectionOwner(cachedEntry.owner ?? null, identity);
 	const entry = ownsProjection
 		? cachedEntry
 		: readEntry({ entries: {} }, sessionId);
 	const projection = entry.projection;
 	/** The frame on screen is the warm cache's, not a live one. */
 	const hydrated = entry.hydrated === true;
+	const effectiveLastFrameAt =
+		ownsProjection && !ageClearedOnResume ? (entry.lastFrameAt ?? null) : null;
+	// Keep turn actions ready across focus return when the same-owner live
+	// projection stayed continuously fed by an active lingering SSE stream.
+	// Cold mounts, hydrated disk frames, expired/evicted streams, disconnects,
+	// and owner switches remain gated until the replacement visit's seed lands.
 	const turnActionsReady =
-		focused && ownsProjection && !hydrated && acceptedVisit === visit;
+		focused &&
+		ownsProjection &&
+		!hydrated &&
+		entry.connected &&
+		!entry.awaitingSnapshot &&
+		(acceptedVisit === visit ||
+			acceptedVisitRef.current === visit ||
+			sessionStreamPool.has(identity));
 	const hasProjection = projection !== null;
 	const canActOnVisit = useCallback(
 		(requireProjection = true) =>
@@ -1101,6 +1269,8 @@ export const useSessionRuntime = (
 	});
 
 	const connection = useMemo((): ConnectionView => {
+		const healthDot = headerHealth(projection, link);
+		const healthDotShown = healthDot !== null;
 		const factsForView = {
 			// Authentication failures belong to the provider even though this screen
 			// correctly sent no request of its own. Pending admission is not refusal.
@@ -1121,13 +1291,19 @@ export const useSessionRuntime = (
 			/* The DOT's ended verdict (pid 0 included), not `projection.ended`
 			 *  alone: a history rebuild is ended too, and a band saying "Not
 			 *  answering" over it contradicted the grey dot (UX round 1, U6). */
-			ended: headerHealth(projection, link) === "ended",
-			healthDotShown: headerHealth(projection, link) !== null,
+			ended: healthDot === "ended",
+			healthDotShown,
 			stale: entry.connected && projection?.degraded === true,
 			ageS:
-				facts.ageMs === null
+				healthDotShown || effectiveLastFrameAt === null
 					? null
-					: Math.min(Math.round(facts.ageMs / 1000), 3600),
+					: Math.min(
+							Math.max(
+								0,
+								Math.round((Date.now() - effectiveLastFrameAt) / 1000),
+							),
+							3600,
+						),
 			computerLabel:
 				route?.mode === "radient" ? route.hostname : "this computer",
 			computerLastSeenS: null,
@@ -1150,6 +1326,7 @@ export const useSessionRuntime = (
 		/* The graced drop the banner's C2 now reads — without it the memo would
 		 *  keep painting the previous outage state (QA round 3, Q11). */
 		droppedGrace,
+		effectiveLastFrameAt,
 		route,
 		providerConnection.lastError,
 		snapshot.detail,
@@ -1288,7 +1465,11 @@ export const useSessionRuntime = (
 
 	const reload = useCallback(() => {
 		reconnectRef.current();
-		rereadRef.current();
+		rereadRef.current({
+			history: true,
+			forceHistory: true,
+			forceCatalogue: true,
+		});
 	}, []);
 
 	const streamingRowId = useMemo(() => {
@@ -1301,8 +1482,7 @@ export const useSessionRuntime = (
 		source,
 		content: sessionContent(
 			source.reason,
-			projection !== null &&
-				sameProjectionOwner(projectionOwner.current, identity),
+			ownsProjection,
 			error !== null || providerConnection.lastError !== null,
 		),
 		projection,
@@ -1321,6 +1501,8 @@ export const useSessionRuntime = (
 				: null,
 		streamArrivalTail: projection?.transcript.at(-1) ?? null,
 		hydrated,
+		lastFrameAt: effectiveLastFrameAt,
+		catalogueScope,
 		connection,
 		/** The session stream's own liveness, for the header's status dot
 		 *  (`sessionHealth`: a down link reads "reconnecting", and every frame
@@ -1328,11 +1510,11 @@ export const useSessionRuntime = (
 		 *  a stale frame kept on screen still counts as a reading. */
 		connected: entry.connected,
 		link,
-		commands: ownsProjection ? commands : [],
-		commandsFailed: ownsProjection ? commandsFailed : false,
-		commandsLoading: ownsProjection ? commandsLoading : false,
-		models: ownsProjection ? models : [],
-		loading,
+		commands: ownsProjection ? catalogue.commands.items : [],
+		commandsFailed: ownsProjection ? catalogue.commands.failed : false,
+		commandsLoading: ownsProjection ? catalogue.commands.loading : false,
+		models: ownsProjection ? catalogue.models.items : [],
+		loading: ownsProjection ? false : loading,
 		olderThanLoaded: olderRowClaim,
 		loadOlder,
 		reloadHistory,

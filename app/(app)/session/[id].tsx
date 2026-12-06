@@ -18,7 +18,11 @@ import {
 	useLocaleFrame,
 } from "@/features/auth/connection-provider";
 import { FolderPicker } from "@/features/home/home-pickers";
-import { homeEffortChip, modelLabel } from "@/features/home/picker-model";
+import {
+	effortLabel,
+	homeEffortChip,
+	modelLabel,
+} from "@/features/home/picker-model";
 import { useStartup } from "@/features/new-session/use-startup";
 import { activityCounts } from "@/features/session/activity-counts";
 import { askChipFacts } from "@/features/session/ask-chip";
@@ -325,6 +329,8 @@ function Session() {
 	const storedModel = useStoredModel({
 		client: runtime.source.endpoints,
 		sessionId,
+		scopeKey: runtime.catalogueScope,
+		projection: runtime.projection,
 		ownership: remoteConversation
 			? `remote:${listRow?.owner_device ?? owner ?? "unknown"}`
 			: "local",
@@ -606,6 +612,7 @@ function Session() {
 	const pickerModels = storedPicker ? storedModel.models : runtime.models;
 	const selectedModel =
 		storedModel.pending?.model ??
+		storedModel.optimisticModel ??
 		pickerModels.find(
 			(model) =>
 				model.selector ===
@@ -619,7 +626,9 @@ function Session() {
 		? selectedModel === null
 			? []
 			: storedEfforts(selectedModel)
-		: (projection?.effort_ladder ?? []);
+		: storedModel.optimisticModel !== null
+			? storedEfforts(storedModel.optimisticModel)
+			: (projection?.effort_ladder ?? []);
 
 	const todos = useMemo(
 		() => projectTodos(projection?.todos ?? []),
@@ -663,8 +672,10 @@ function Session() {
 		connection: chipConnection,
 		ended: headerHealth(projection, runtime.link) === "ended",
 	});
-	if (storedModel.pending !== null) {
-		const name = modelLabel(storedModel.pending.model);
+	const activeModelOverride =
+		storedModel.pending?.model ?? storedModel.optimisticModel;
+	if (activeModelOverride !== null) {
+		const name = modelLabel(activeModelOverride);
 		sessionChips.model = {
 			kind: "value",
 			text: name,
@@ -693,6 +704,15 @@ function Session() {
 						catalogueLoading: storedModel.loading,
 						connection: chipConnection,
 					});
+	} else if (storedModel.optimisticEffort !== null) {
+		const effortText = effortLabel(storedModel.optimisticEffort);
+		sessionChips.effort = {
+			kind: "value",
+			text: effortText,
+			accessibilityLabel: t("mobile.session.chip.effort_label", {
+				effort: effortText,
+			}),
+		};
 	}
 	/* A remote conversation keeps its model/effort VALUE visible but disabled
 	 *  when the relay does not forward `set_model`/`set_effort` (R1-1/U2). */
@@ -1099,6 +1119,7 @@ function Session() {
 	const connectionBanner = (
 		<ConnectionBanner
 			view={runtime.connection}
+			lastFrameAt={runtime.lastFrameAt}
 			onAction={(action) => {
 				if (action.kind === "retry") runtime.reload();
 				// A sign-in and a console link are the route screens' work; this
@@ -2265,10 +2286,16 @@ function Session() {
 				models={pickerModels}
 				selectedModel={
 					storedModel.pending?.model.selector ??
+					storedModel.optimisticModel?.selector ??
 					projection?.model_selector ??
 					""
 				}
-				selectedEffort={storedModel.pending?.effort ?? projection?.effort ?? ""}
+				selectedEffort={
+					storedModel.pending?.effort ??
+					storedModel.optimisticEffort ??
+					projection?.effort ??
+					""
+				}
 				loading={storedPicker && storedModel.loading}
 				failed={storedPicker && storedModel.failed}
 				onRetry={storedPicker ? storedModel.retry : undefined}

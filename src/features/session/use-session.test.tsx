@@ -7,6 +7,11 @@ import {
 	RECONNECT_DEADLINE_MS,
 } from "@/features/session/connection-view";
 import { OUTAGE_GRACE_MS } from "@/features/session/resume-hold";
+import { sessions } from "@/features/session/runtime";
+import {
+	SSE_LINGER_MS,
+	sessionStreamPool,
+} from "@/features/session/stream-linger";
 import { resetTurnStopForTests } from "@/features/session/turn-stop";
 import {
 	type ComposerState,
@@ -18,6 +23,7 @@ import {
 } from "@/features/session/use-session";
 import { RelayEndpoints } from "@/relay/endpoints";
 import { RelayHttpClient } from "@/relay/http";
+import { catalogueStore } from "@/state/catalogue-store";
 import { installDomShim } from "@/testing/dom-shim";
 import { fixtureBody } from "@/testing/fixture-relay";
 
@@ -241,6 +247,9 @@ const advance = (ms: number) =>
 	});
 
 afterEach(() => {
+	sessionStreamPool.clearAll();
+	sessions.getState().reset();
+	catalogueStore.getState().reset();
 	vi.restoreAllMocks();
 	vi.useRealTimers();
 	appState.currentState = "active";
@@ -528,6 +537,9 @@ it("retires retained slots for A → B → A and restores the live reader on Bac
 		expect(retained?.session_id).toBe(a);
 
 		await probe.show(a, b);
+		// Healthy seeded stream lingers for SSE_LINGER_MS before closing on blur.
+		expect(attempts[0]?.signal?.aborted).toBe(false);
+		await advance(SSE_LINGER_MS);
 		expect(attempts[0]?.signal?.aborted).toBe(true);
 		await act(async () => attempts[1]?.send(frame(b)));
 		expect(probe.read(b)?.projection?.session_id).toBe(b);
@@ -535,12 +547,16 @@ it("retires retained slots for A → B → A and restores the live reader on Bac
 		expect(bEpoch).toEqual(expect.any(Number));
 
 		await probe.show(a, b, aAgain);
+		expect(attempts[1]?.signal?.aborted).toBe(false);
+		await advance(SSE_LINGER_MS);
 		expect(attempts[1]?.signal?.aborted).toBe(true);
 		await act(async () => attempts[2]?.send(frame(a)));
 		expect(probe.read(aAgain)?.projection?.session_id).toBe(a);
 		expect(probe.read(aAgain)?.connected).toBe(true);
 
 		await probe.show(a, b);
+		expect(attempts[2]?.signal?.aborted).toBe(false);
+		await advance(SSE_LINGER_MS);
 		expect(attempts[2]?.signal?.aborted).toBe(true);
 		// B was already live in its previous visit. Waiting on headers past
 		// the reconnect deadline still isn't an outage on this new first leg.
@@ -559,7 +575,8 @@ it("retires retained slots for A → B → A and restores the live reader on Bac
 	}
 });
 
-it("retains the editor but cannot abort a different desktop turn before Back seeds", async () => {
+it("retains the editor but cannot abort a different desktop turn before Back seeds after linger expires", async () => {
+	vi.useFakeTimers();
 	const a = "busy-back-a";
 	const b = "busy-back-b";
 	const transcript = "sse/sse-projection-live-idle.json";
@@ -585,6 +602,8 @@ it("retains the editor but cannot abort a different desktop turn before Back see
 
 		await probe.show(a, b);
 		await act(async () => attempts[1]?.send(frame(b)));
+		// Expire A's 10 s blur linger so returning to A must open and seed a new stream.
+		await advance(SSE_LINGER_MS);
 		await probe.show(a);
 		// The retained projection is still busy, and `beginStream` is not a seed.
 		expect(probe.read(a)?.projection?.activity).toBe("old turn");
@@ -661,6 +680,7 @@ it("joins a held Stop on authoritative Back until an idle frame ends the turn", 
 
 		await probe.show(a, b);
 		await act(async () => attempts[1]?.send(frame(b)));
+		await advance(SSE_LINGER_MS);
 		expect(probe.read(a)?.awaitingVisit).toBe(true);
 		expect(probe.composer().stopping).toBe(false);
 		await probe.show(a);
@@ -754,7 +774,7 @@ it("ignores a retired frame and refusal during rapid A → B → C and waits for
 	}
 });
 
-it("hands a same-session stream to a focused child and back without ending the active reader", async () => {
+it("hands a same-session stream to a focused child and back without opening duplicate sockets", async () => {
 	const { attempts, requests } = transport();
 	const probe = mountStack();
 	const parent = "child-session";
@@ -762,23 +782,23 @@ it("hands a same-session stream to a focused child and back without ending the a
 	try {
 		await probe.show(parent);
 		await act(async () => attempts[0]?.send(frame(parent)));
+		const parentEpoch = probe.read(parent)?.streamArrivalEpoch;
+		expect(parentEpoch).toEqual(expect.any(Number));
+		// Child immediately adopts the parent's healthy lingering stream (0 new sockets).
 		await probe.show(parent, child);
-		expect(attempts[0]?.signal?.aborted).toBe(true);
-		await act(async () => attempts[1]?.send(frame(parent)));
-		const childEpoch = probe.read(child)?.streamArrivalEpoch;
-		expect(childEpoch).toEqual(expect.any(Number));
+		expect(attempts[0]?.signal?.aborted).toBe(false);
+		expect(probe.read(child)?.connected).toBe(true);
+		expect(probe.read(child)?.turnActionsReady).toBe(true);
+		expect(probe.read(child)?.streamArrivalEpoch).toBe(parentEpoch);
+		// Returning to parent within 10 s adopts the same live stream back cleanly.
 		await probe.show(parent);
-		expect(attempts[1]?.signal?.aborted).toBe(true);
-		expect(probe.read(parent)?.turnActionsReady).toBe(false);
-		await act(async () =>
-			attempts[2]?.send(frame(parent, { activity: "new parent seed" })),
-		);
+		expect(attempts[0]?.signal?.aborted).toBe(false);
 		expect(probe.read(parent)?.turnActionsReady).toBe(true);
-		expect(probe.read(parent)?.projection?.activity).toBe("new parent seed");
-		expect(probe.read(parent)?.streamArrivalEpoch).toBeGreaterThan(
-			childEpoch ?? 0,
+		await act(async () =>
+			attempts[0]?.send(frame(parent, { activity: "live after handoff" })),
 		);
-		expect(requests).toEqual([parent, parent, parent]);
+		expect(probe.read(parent)?.projection?.activity).toBe("live after handoff");
+		expect(requests).toEqual([parent]);
 	} finally {
 		await probe.close();
 	}
