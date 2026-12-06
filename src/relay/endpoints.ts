@@ -54,6 +54,7 @@ export interface HistoryPage {
 	limit?: number;
 	/** Viewer capability; command reconciliation does not need overlays. */
 	inlineUi?: boolean;
+	signal?: AbortSignal;
 }
 
 export interface SearchRequest {
@@ -1124,6 +1125,7 @@ export class RelayEndpoints {
 				limit: wireLimit(page.limit, HISTORY_LIMIT),
 				inline_ui: page.inlineUi ? 1 : undefined,
 			})}`,
+			signal: page.signal,
 		});
 	}
 
@@ -1349,6 +1351,7 @@ export class RelayEndpoints {
 					limit: wireLimit(page.limit, HISTORY_LIMIT),
 				},
 			)}`,
+			signal: page.signal,
 		});
 	}
 

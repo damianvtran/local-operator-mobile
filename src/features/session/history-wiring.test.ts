@@ -26,6 +26,9 @@ const RELOAD_DECLARATION =
 	/const reloadHistory = useCallback\([\s\S]*?\[historyWindow\],?\s*\);/;
 const NON_READER_MUTATIONS =
 	/reloadToken|privateData|openStream|router|setText|setImages|send|queue/;
+const GAP_NOTICE_DECLARATION =
+	/function GapNotice\([\s\S]*?\n\}\n\nexport const TranscriptList/;
+const INLINE_GAP_CONTROL = /CONTROL\.transcriptGapLoad\b/;
 
 const runtime = readFileSync(
 	new URL("./use-session.ts", import.meta.url),
@@ -158,7 +161,7 @@ describe("history reader production wiring", () => {
 		expect(create(identity, current, endpoints)).toBe(historyWindow);
 		expect(endpoints.history).toHaveBeenCalledExactlyOnceWith(
 			identity.sessionId,
-			{ before: undefined, inlineUi: true },
+			{ before: undefined, inlineUi: true, signal: undefined },
 		);
 		expect(JSON.stringify(composer)).toBe(before);
 		expect(declaration).not.toMatch(NON_READER_MUTATIONS);
@@ -219,9 +222,8 @@ describe("history reader production wiring", () => {
 
 	function assertHistoryResumeWiring(runtime: string) {
 		expect(runtime).toContain("{ autoHeal: true },");
-		expect(runtime).toContain(
-			'historyGap: historyWindow.hasGap && historyWindow.healState !== "healing",',
-		);
+		expect(runtime).toContain("historyGap: historyWindow.gapNotice,");
+		expect(runtime).toContain("() => historyWindow.retryGap(),");
 		expect(runtime).toContain("healHistory,");
 		expect(screen).toContain("healHistory={runtime.healHistory}");
 		const foreground = sessionResumeHandler(runtime);
@@ -678,15 +680,17 @@ describe("the gap is shown where it is and where the reader is (PR #207 U2/D1)",
 			list.match(/\{item\.id === gapItemId \? gapMarker : null\}/g),
 			// unified single-tier turn bar, quiet group and the entry row
 		).toHaveLength(3);
-		expect(list).toContain("testID={CONTROL.transcriptGapLoad}");
 		expect(list).toContain("{newestEdgeNotice}");
-		expect(list).toContain("testID={CONTROL.transcriptGapLoadNewest}");
-		expect(list).toContain(
+		const marker = seam(GAP_NOTICE_DECLARATION);
+		expect(marker).toContain("CONTROL.transcriptGapLoadNewest");
+		expect(marker).toMatch(INLINE_GAP_CONTROL);
+		expect(marker).toContain(
 			'accessibilityHint={t("mobile.session.history.gap_load_hint")}',
 		);
+		expect(marker).toContain('accessibilityLiveRegion="polite"');
+		expect(marker).toContain("loading={loading}");
 		// Quiet: a small text action beside the line, never a full-width
 		// bordered button (the TestFlight screenshot).
-		const marker = seam(/const gapMarker = useMemo\([\s\S]*?\n\t\);/);
 		expect(marker).toContain('variant="quiet"');
 		expect(marker).toContain('size="sm"');
 		expect(marker).toContain("flex-row");

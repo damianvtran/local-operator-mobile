@@ -1045,10 +1045,10 @@ describe("a reconnect or foreground hole heals itself", () => {
 		expect(window.hasGap).toBe(true);
 		expect(window.healState).toBe("healing");
 		await settle(window);
-		expect(fetch.mock.calls.slice(calls)).toEqual([
-			["q01421"],
-			["q01341"],
-			["q01261"],
+		expect(fetch.mock.calls.slice(calls).map(([before]) => before)).toEqual([
+			"q01421",
+			"q01341",
+			"q01261",
 		]);
 		expect(window.hasGap).toBe(false);
 		expect(window.gapBefore).toBeNull();
@@ -1083,12 +1083,12 @@ describe("a reconnect or foreground hole heals itself", () => {
 		expect(contiguous(window)).toBe(false);
 		expect(changed).toHaveBeenCalled();
 		// The notice's Load: a fresh budget from the same hole, nothing reset.
-		await window.heal();
-		expect(fetch.mock.calls[calls + 5]).toEqual(["q01921"]);
+		await window.retryGap();
+		expect(fetch.mock.calls[calls + 5]?.[0]).toBe("q01921");
 		// Still more than one budget away (1200..1520): progress, then quiet again.
 		expect(window.gapBefore).toBe("q01521");
 		expect(window.healState).toBe("exhausted");
-		await window.heal();
+		await window.retryGap();
 		expect(fetch.mock.calls.length - calls).toBe(15);
 		expect(window.hasGap).toBe(false);
 		expect(window.healState).toBe("idle");
@@ -1131,7 +1131,108 @@ describe("a reconnect or foreground hole heals itself", () => {
 		}
 	});
 
-	it("(c) a failed or unavailable gap page ends the fill as a quiet notice, never a loop", async () => {
+	it("replaces a yielded auto read, shows manual progress, and ignores even an uncooperative late reply", async () => {
+		vi.useFakeTimers();
+		try {
+			const journal = sequence(1500);
+			const auto = deferred<HistoryResponse>();
+			const manual = deferred<HistoryResponse>();
+			const base = relay(() => journal);
+			const fetch = vi.fn((before?: string, _signal?: AbortSignal) =>
+				base(before),
+			);
+			const window = new HistoryWindow(fetch, () => {});
+			window.accept(capped(journal, 1200));
+			await window.load();
+			window.accept(capped(journal, 1358));
+			const calls = fetch.mock.calls.length;
+			fetch
+				.mockImplementationOnce(() => auto.promise)
+				.mockImplementationOnce(() => manual.promise);
+			const autoRead = window.heal();
+			await vi.advanceTimersByTimeAsync(3000);
+			expect(window.gapNotice).toBe("ready");
+
+			const manualRead = window.retryGap();
+			expect(window.retryGap()).toBe(manualRead);
+			await vi.advanceTimersByTimeAsync(3000);
+			expect(window.gapNotice).toBe("loading");
+			expect(fetch.mock.calls.slice(calls).map(([before]) => before)).toEqual([
+				"q01279",
+				"q01279",
+			]);
+			expect(fetch.mock.calls[calls]?.[1]?.aborted).toBe(true);
+			expect(fetch.mock.calls[calls + 1]?.[1]?.aborted).toBe(false);
+
+			auto.resolve({ entries: [row("stale")], has_more: false });
+			await autoRead;
+			expect(window.gapNotice).toBe("loading");
+			expect(ids(window.visibleRows)).not.toContain("stale");
+			manual.resolve(await base("q01279"));
+			await manualRead;
+			expect(window.gapNotice).toBeNull();
+			expect(ids(window.visibleRows)).toEqual(ids(journal.slice(1041, 1358)));
+			expect(window.cursor).toBe("q01041");
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("tries the next cursor in the newer island when a legacy relay returns an empty page for a live-only id", async () => {
+		const journal = sequence(1500);
+		const base = relay(() => journal);
+		const fetch = vi.fn((before?: string) =>
+			before === "queued-live-id"
+				? Promise.resolve({ entries: [], has_more: false })
+				: base(before),
+		);
+		const window = new HistoryWindow(fetch, () => {});
+		window.accept(capped(journal, 1200));
+		await window.load();
+		const resume = capped(journal, 1358);
+		resume.transcript[1] = row("queued-live-id");
+		window.accept(resume);
+		const calls = fetch.mock.calls.length;
+
+		await window.retryGap();
+
+		expect(fetch.mock.calls.slice(calls).map(([before]) => before)).toEqual([
+			"queued-live-id",
+			"q01280",
+			"q01200",
+		]);
+		expect(window.hasGap).toBe(false);
+		const expected = ids(journal.slice(1041, 1358));
+		expected.splice(1280 - 1041, 0, "queued-live-id");
+		expect(ids(window.visibleRows)).toEqual(expected);
+	});
+
+	it("leaves the hole retryable if every alternate cursor within the existing budget returns empty", async () => {
+		const journal = sequence(1500);
+		const fetch = relay(() => journal);
+		const window = new HistoryWindow(fetch, () => {});
+		window.accept(capped(journal, 1200));
+		await window.load();
+		window.accept(capped(journal, 1358));
+		const calls = fetch.mock.calls.length;
+		const shown = ids(window.visibleRows);
+		fetch.mockResolvedValue({ entries: [], has_more: false });
+
+		await window.retryGap();
+
+		expect(fetch.mock.calls.slice(calls).map(([before]) => before)).toEqual([
+			"q01279",
+			"q01280",
+			"q01281",
+			"q01282",
+			"q01283",
+		]);
+		expect(window.gapNotice).toBe("failed");
+		expect(window.gapBefore).toBe("q01279");
+		expect(ids(window.visibleRows)).toEqual(shown);
+	});
+
+	it("(c) a failed automatic read stays quiet; a failed manual read offers a retry", async () => {
 		const journal = sequence(1500);
 		let mode: "fail" | "unavailable" | "ok" = "fail";
 		const base = relay(() => journal);
@@ -1156,11 +1257,11 @@ describe("a reconnect or foreground hole heals itself", () => {
 		expect(window.healState).toBe("exhausted");
 		expect(window.error).toBeNull();
 		mode = "unavailable";
-		await window.heal();
-		expect(window.healState).toBe("exhausted");
+		await window.retryGap();
+		expect(window.gapNotice).toBe("failed");
 		expect(window.hasGap).toBe(true);
 		mode = "ok";
-		await window.heal();
+		await window.retryGap();
 		expect(window.hasGap).toBe(false);
 	});
 
