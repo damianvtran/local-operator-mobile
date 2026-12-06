@@ -28,10 +28,10 @@
  *   stay reachable with every computer asleep, and while signed out the pane
  *   still offers the full screen (where sign-in lives).
  */
-import { usePathname, useRouter } from "expo-router";
 import { useMemo } from "react";
 import { Text, View } from "react-native";
 import { useLocaleFrame } from "@/features/auth/connection-provider";
+import { useOpenTopLevel } from "@/features/sessions/top-level-navigation";
 import { WorkspaceDrawerButton } from "@/features/sessions/workspace-drawer";
 import type { WorkspaceDrawerBridgeAdapter } from "@/features/sessions/workspace-drawer.contract";
 import { t } from "@/i18n";
@@ -41,7 +41,7 @@ import { CONTROL, SURFACE } from "@/ui/a11y";
 import { Button } from "@/ui/components/button";
 import { gateHelp, gateTitle } from "./gate";
 import { BridgeDirectory } from "./list-screen";
-import { bridgeRouteDisposition } from "./profile-card";
+import { TEAM_BRIDGE_LIST_TARGET } from "./profile-card";
 
 type BadgeInputs = Pick<
 	TeamBridgeState,
@@ -90,8 +90,7 @@ export function TeamBridgeDrawerPane({
 	onNavigate: () => void;
 	onClose?: () => void;
 }) {
-	const router = useRouter();
-	const pathname = usePathname();
+	const openTopLevel = useOpenTopLevel();
 	const gate = useTeamBridgeState((s) => s.gate);
 	return (
 		<View className="min-h-0 flex-1" testID={SURFACE.teamBridgeDrawerPane}>
@@ -127,12 +126,11 @@ export function TeamBridgeDrawerPane({
 							testID={CONTROL.teamBridgeDrawerOpen}
 							onPress={() => {
 								onNavigate();
-								/* Replace, not push, when already on a Team Bridge route
-								 *  (a thread showing its gate): the rows' own rule, so the
-								 *  list never lands on top of a thread (R1-2 / U1-1). */
-								if (bridgeRouteDisposition(pathname) === "replace")
-									router.replace("/team-bridge" as never);
-								else router.push("/team-bridge" as never);
+								/* The list is top-level, so it REPLACES whatever is showing
+								 *  — a session or a channel showing its gate — by the rows'
+								 *  own rule: never stacked on a channel (R1-2 / U1-1) or on a
+								 *  session to swipe back into (#429). */
+								openTopLevel(TEAM_BRIDGE_LIST_TARGET);
 							}}
 						/>
 					</View>
@@ -180,13 +178,12 @@ const bridgePane: WorkspaceDrawerBridgeAdapter["bridgePane"] = (props) => (
  * deep link leads with the same hamburger while admission is still checking,
  * rather than a back arrow into a list that is not under it.
  *
- * SWIPE-BACK. The session screen sets no `gestureEnabled` override and adds no
- * edge-swipe-to-drawer (`app/(app)/_layout.tsx` is one `Stack` on the shared
- * `STACK_SCREEN_OPTIONS`, so back is the left-edge swipe), so the bridge thread
- * mirrors it exactly and keeps the stack's default. The list is kept out from under the thread instead: every
- * open from a Team Bridge route REPLACES (`useOpenTarget`), so the thread's
- * back gesture returns to wherever Team Bridge was entered from (Home), never
- * to the channel list — the same place a session's back gesture goes.
+ * SWIPE. A channel is a top-level screen, like a session: no native pop, and
+ * a rightward swipe opens this same drawer (`PageSwipeHost`), on the Team
+ * Bridge pane as this button does. Nothing is underneath to go back into:
+ * every open — row, card, "Open Team Bridge", notification tap — replaces
+ * the top-level screen (`useOpenTopLevel`), so the stack is `[Home, channel]`
+ * (#429).
  */
 export function BridgeThreadDrawerButton() {
 	return (

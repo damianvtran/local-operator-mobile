@@ -4,7 +4,6 @@
  * with every computer asleep. All hub requests use the connection provider's
  * single-flight OAuth accessor; no second token store exists here.
  */
-import { useRouter } from "expo-router";
 import {
 	createContext,
 	type ReactNode,
@@ -16,6 +15,7 @@ import {
 import { AppState } from "react-native";
 import { useStore } from "zustand";
 import { useConnection } from "@/features/auth/connection-provider";
+import { useOpenTopLevel } from "@/features/sessions/top-level-navigation";
 import { clearBadgeSource, reassertBadge } from "@/notifications/app-badge";
 import { registerBackgroundUnreadScope } from "@/notifications/background-clear";
 import { registerBackgroundNotificationTask } from "@/notifications/background-task";
@@ -48,7 +48,7 @@ import {
 } from "@/team-bridge/push";
 import { retirementAccessForAccount } from "@/team-bridge/push-account";
 import { createPushLifecycle } from "@/team-bridge/push-lifecycle";
-import { teamBridgeThreadPath } from "@/team-bridge/push-payload";
+import { teamBridgePushTarget } from "@/team-bridge/push-payload";
 import {
 	registerTeamBridgeRetirement,
 	retireTeamBridgeScope,
@@ -90,7 +90,7 @@ const Context = createContext<
  */
 export function TeamBridgeProvider({ children }: { children: ReactNode }) {
 	const connection = useConnection();
-	const router = useRouter();
+	const openTopLevel = useOpenTopLevel();
 	const unreadRefresh = useRef<() => Promise<void>>(() => Promise.resolve());
 	const access = useRef(connection.radientAccessToken);
 	access.current = connection.radientAccessToken;
@@ -301,7 +301,11 @@ export function TeamBridgeProvider({ children }: { children: ReactNode }) {
 		void subscribeTeamBridgeTaps((push) => {
 			// The route owns admission. A cold tap can arrive before OAuth restore;
 			// routing now retains its destination while the gate waits for restore.
-			router.push(teamBridgeThreadPath(push) as never);
+			// The channel is top-level, so the tap REPLACES the screen showing
+			// (a reply's thread nests over its channel) rather than stacking on a
+			// session the swipe would go back to (#429); before the container is
+			// ready the hook navigates to the same URL the push used.
+			openTopLevel(teamBridgePushTarget(push));
 			// The tap says the account's unread moved; re-read it for the badge.
 			void unreadRefresh.current();
 		}).then((stop) => {
@@ -312,7 +316,7 @@ export function TeamBridgeProvider({ children }: { children: ReactNode }) {
 			disposed = true;
 			teardown?.();
 		};
-	}, [router]);
+	}, [openTopLevel]);
 	useEffect(() => {
 		// The ref, not `value`, so the once-per-process tap effect above reaches
 		// the CURRENT account's store after an account switch.

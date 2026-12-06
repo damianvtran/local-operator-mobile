@@ -21,6 +21,7 @@
  * half-built route. An unknown future `v` is refused rather than guessed at.
  */
 
+import type { TopLevelTarget } from "@/features/sessions/top-level-navigation";
 import { replyThreadPath } from "@/team-bridge/reply-threads";
 
 export const TEAM_BRIDGE_PUSH_TYPE = "team_bridge_message";
@@ -130,4 +131,49 @@ export const teamBridgeThreadPath = (push: {
 		typeof push.seq === "number" ? `seq=${push.seq}` : null,
 	].filter(Boolean);
 	return query.length ? `${base}?${query.join("&")}` : base;
+};
+
+/** Expo Router's names for the two Team Bridge conversation routes. */
+export const TEAM_BRIDGE_CHANNEL_ROUTE =
+	"team-bridge/[tenantId]/[conversationId]";
+export const TEAM_BRIDGE_THREAD_ROUTE =
+	"team-bridge/[tenantId]/[conversationId]/thread/[rootId]";
+
+/**
+ * The same destination as a top-level target, which is how a tap opens it: the
+ * channel REPLACES whatever top-level screen was showing (#429), with a reply's
+ * thread nested above its channel so the thread's back reaches the channel.
+ * `teamBridgeThreadPath` stays the URL spelling (`pathForTarget` of this is the
+ * same string, pinned by the push suite), used by the cold-start fallback.
+ */
+export const teamBridgePushTarget = (push: {
+	tenantId: string;
+	conversationId: string;
+	messageId?: string | null;
+	seq?: number | null;
+	threadRootId?: string;
+}): TopLevelTarget => {
+	const channel = {
+		tenantId: push.tenantId,
+		conversationId: push.conversationId,
+	};
+	if (push.threadRootId)
+		return {
+			name: TEAM_BRIDGE_CHANNEL_ROUTE,
+			params: channel,
+			nested: [
+				{
+					name: TEAM_BRIDGE_THREAD_ROUTE,
+					params: { ...channel, rootId: push.threadRootId },
+				},
+			],
+		};
+	return {
+		name: TEAM_BRIDGE_CHANNEL_ROUTE,
+		params: {
+			...channel,
+			...(push.messageId ? { messageId: push.messageId } : {}),
+			...(typeof push.seq === "number" ? { seq: String(push.seq) } : {}),
+		},
+	};
 };

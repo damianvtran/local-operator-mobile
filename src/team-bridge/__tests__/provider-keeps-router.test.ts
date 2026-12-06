@@ -46,7 +46,14 @@ vi.mock("react-native", () => ({
 		addEventListener: () => ({ remove() {} }),
 	},
 }));
-vi.mock("expo-router", () => ({ useRouter: () => ({ push() {} }) }));
+vi.mock("expo-router", () => ({
+	router: { navigate() {} },
+	useNavigationContainerRef: () => ({
+		isReady: () => false,
+		getRootState: () => undefined,
+		dispatch() {},
+	}),
+}));
 vi.mock("@/features/auth/connection-provider", () => ({
 	useConnection: () => ({
 		radientAccountId: connection.radientAccountId,

@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
+/* `pathForTarget` shares a module with the reset hook; only its pure half runs
+ *  here. */
+vi.mock("expo-router", () => ({
+	router: { navigate: vi.fn() },
+	useNavigationContainerRef: vi.fn(),
+}));
 vi.mock("expo-constants", () => ({
 	default: { expoConfig: { version: "0.0.0" } },
 }));
@@ -8,11 +14,13 @@ vi.mock("@/notifications/install-id", () => ({
 	ensureInstallRecord: async () => ({ v: 1, install_id: "inst-1" }),
 }));
 
+import { pathForTarget } from "@/features/sessions/top-level-navigation";
 import { foregroundBehaviour, quietWhileWatching } from "@/team-bridge/push";
 import {
 	TEAM_BRIDGE_PUSH_TYPE,
 	teamBridgePushFromData,
 	teamBridgePushFromResponse,
+	teamBridgePushTarget,
 	teamBridgeThreadPath,
 } from "@/team-bridge/push-payload";
 
@@ -77,6 +85,43 @@ describe("team bridge push payload", () => {
 		expect(
 			teamBridgeThreadPath({ tenantId: "t 1", conversationId: "c/2" }),
 		).toBe("/team-bridge/t%201/c%2F2");
+	});
+
+	/* #429: a tap REPLACES the top-level screen instead of pushing onto it, so
+	 *  it needs the route as a target. Its cold-start URL must stay the path a
+	 *  tap always opened — anchor and thread included. */
+	it("names the same destination as a top-level target", () => {
+		const anchored = teamBridgePushFromData(wire);
+		if (anchored === null) throw new Error("wire did not parse");
+		expect(teamBridgePushTarget(anchored)).toEqual({
+			name: "team-bridge/[tenantId]/[conversationId]",
+			params: {
+				tenantId: wire.tenant_id,
+				conversationId: wire.conversation_id,
+				messageId: "bcm_7",
+				seq: "7",
+			},
+		});
+		const reply = { tenantId: "t 1", conversationId: "c/2", threadRootId: "r" };
+		expect(teamBridgePushTarget(reply)).toEqual({
+			name: "team-bridge/[tenantId]/[conversationId]",
+			params: { tenantId: "t 1", conversationId: "c/2" },
+			nested: [
+				{
+					name: "team-bridge/[tenantId]/[conversationId]/thread/[rootId]",
+					params: { tenantId: "t 1", conversationId: "c/2", rootId: "r" },
+				},
+			],
+		});
+		for (const push of [
+			anchored,
+			reply,
+			{ tenantId: "t", conversationId: "c" },
+			{ tenantId: "t", conversationId: "c", seq: 0 },
+		])
+			expect(pathForTarget(teamBridgePushTarget(push))).toBe(
+				teamBridgeThreadPath(push),
+			);
 	});
 });
 

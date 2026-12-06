@@ -43,6 +43,7 @@ import {
 	unhideRadientComputer,
 	unhideSavedComputer,
 } from "@/features/auth/tunnel-storage";
+import { useOpenTopLevel } from "@/features/sessions/top-level-navigation";
 import { t } from "@/i18n";
 import { CONTROL, REGION, ROLE, SURFACE, switcherRowIds } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
@@ -426,6 +427,7 @@ export function ComputerSwitcherSheet({
 }) {
 	const router = useRouter();
 	const pathname = usePathname();
+	const openTopLevel = useOpenTopLevel();
 	const { add: addParam } = useGlobalSearchParams<{ add?: string }>();
 	const {
 		selectComputer,
@@ -605,7 +607,8 @@ export function ComputerSwitcherSheet({
 				openSettings: () => {
 					// Settings already paints this refusal; do not stack a duplicate
 					// screen when the picker was opened from its own Switch control.
-					if (pathname !== "/settings") router.push("/settings");
+					// Top-level, so it replaces the screen showing (#429, m5).
+					if (pathname !== "/settings") openTopLevel({ name: "settings" });
 				},
 				unhide: ({ savedId, tunnelId: hiddenTunnel }) => {
 					/* The store first, so the computer is back in every list at once;
@@ -644,6 +647,7 @@ export function ComputerSwitcherSheet({
 		[
 			connectCustom,
 			onClose,
+			openTopLevel,
 			pathname,
 			router,
 			selectComputer,

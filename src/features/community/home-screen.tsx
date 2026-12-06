@@ -14,7 +14,9 @@ import { Text, View } from "react-native";
 import { communityEnabled } from "@/community/flag";
 import { guidelinesStep, pendingApprovals } from "@/community/model";
 import { useCommunity, useCommunityState } from "@/community/provider";
+import { useOpenTopLevel } from "@/features/sessions/top-level-navigation";
 import { OrgSwitcherSheet } from "@/features/team-bridge/org-switcher-sheet";
+import { TEAM_BRIDGE_LIST_TARGET } from "@/features/team-bridge/profile-card";
 import { t } from "@/i18n";
 import {
 	CONTROL,
@@ -47,7 +49,7 @@ export default function CommunityHomeScreen() {
 }
 
 function HomeFrame({ communityId }: { communityId: string }) {
-	const router = useRouter();
+	const openTopLevel = useOpenTopLevel();
 	const { actions } = useCommunity();
 	const name = useCommunityState(
 		(s) => s.bootstraps[communityId]?.data?.community.name,
@@ -83,15 +85,15 @@ function HomeFrame({ communityId }: { communityId: string }) {
 		>
 			<HomeBody communityId={communityId} />
 			{/* The same sheet as the Team Bridge list's (R1-3): it shows this
-			 *  community checked, and a private pick leaves for that org's list. */}
+			 *  community checked, and a private pick leaves for that org's list.
+			 *  The list is top-level, so the reset makes the stack `[Home,
+			 *  team-bridge]`: a `dismissTo` whose route is not in the stack
+			 *  replaced only the top and left `[Home, community, team-bridge]`
+			 *  (#429). */}
 			<OrgSwitcherSheet
 				visible={switching}
 				onClose={() => setSwitching(false)}
-				onPrivatePicked={() =>
-					router.dismissTo(
-						"/team-bridge" as Parameters<typeof router.dismissTo>[0],
-					)
-				}
+				onPrivatePicked={() => openTopLevel(TEAM_BRIDGE_LIST_TARGET)}
 			/>
 		</CommunityFrame>
 	);
