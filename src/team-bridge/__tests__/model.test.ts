@@ -12,6 +12,7 @@ import {
 	isPreview,
 	localDay,
 	mergeMessages,
+	messageAuthorKind,
 	msUntilNextLocalDay,
 	notifyOf,
 	organizationsFrom,
@@ -347,6 +348,33 @@ describe("people and chiefs of staff", () => {
 			),
 		).toBe("Former member");
 	});
+});
+
+describe("message authors", () => {
+	it.each(["integration", "unknown"] as const)(
+		"keeps %s provenance out of directory naming and human message runs",
+		(origin) => {
+			const human = message(1, BEN, "2026-10-21T09:00:00Z");
+			const source = message(2, BEN, "2026-10-21T09:01:00Z", {
+				origin,
+				sender: { ...human.sender, display_label: "  Stored source  " },
+			});
+			const kind = messageAuthorKind(source);
+			expect(kind).toBe(origin);
+			const author = { ...source.sender, kind };
+			expect(senderLabel(author, [person(BEN, "Live person")])).toBe(
+				"Stored source",
+			);
+			expect(senderLabel({ ...author, display_label: "" }, [])).toBe(
+				"Unknown sender",
+			);
+			expect(
+				threadItems([human, source], new Date("2026-10-21T18:00:00Z")).at(-1),
+			).toMatchObject({
+				continuation: false,
+			});
+		},
+	);
 });
 
 describe("thread items", () => {

@@ -1506,6 +1506,7 @@ export type CatalogueKey =
 	| "mobile.team_bridge.profile.open"
 	| "mobile.team_bridge.profile.opens_hint"
 	| "mobile.team_bridge.profile.title"
+	| "mobile.team_bridge.profile.unknown_sender"
 	| "mobile.team_bridge.reactions.add"
 	| "mobile.team_bridge.reactions.added"
 	| "mobile.team_bridge.reactions.details"
@@ -2877,6 +2878,7 @@ export type NoParamKey =
 	| "mobile.team_bridge.profile.message"
 	| "mobile.team_bridge.profile.opens_hint"
 	| "mobile.team_bridge.profile.title"
+	| "mobile.team_bridge.profile.unknown_sender"
 	| "mobile.team_bridge.reactions.add"
 	| "mobile.team_bridge.reactions.added"
 	| "mobile.team_bridge.reactions.details"
@@ -4467,6 +4469,7 @@ export type MessageParams = {
 	"mobile.team_bridge.profile.open": { name: string | number };
 	"mobile.team_bridge.profile.opens_hint": NoParams;
 	"mobile.team_bridge.profile.title": NoParams;
+	"mobile.team_bridge.profile.unknown_sender": NoParams;
 	"mobile.team_bridge.reactions.add": NoParams;
 	"mobile.team_bridge.reactions.added": NoParams;
 	"mobile.team_bridge.reactions.details": NoParams;
@@ -6119,6 +6122,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.team_bridge.profile.open": "View profile for {name}",
 	"mobile.team_bridge.profile.opens_hint": "Opens their profile",
 	"mobile.team_bridge.profile.title": "Profile",
+	"mobile.team_bridge.profile.unknown_sender": "Unknown sender",
 	"mobile.team_bridge.reactions.add": "Add reaction",
 	"mobile.team_bridge.reactions.added": "Reaction added",
 	"mobile.team_bridge.reactions.details": "Reaction details",
@@ -7756,6 +7760,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.team_bridge.profile.open": { role: "button", note: "Accessibility label for the person or software-agent mark that opens its profile. {name} is the caller-provided display name; preserve the exact placeholder and keep the whole name without translation or ellipsis. This opens a profile, not a conversation." },
 	"mobile.team_bridge.profile.opens_hint": { role: "help", note: "Accessibility hint on a person or software-agent mark: activating it opens their profile. No parameters; do not imply a message is sent or a conversation is created." },
 	"mobile.team_bridge.profile.title": { role: "heading", note: "Profile sheet title for either a person or software agent, not their user-provided job title. No parameters; profile names, titles, descriptions and timezones remain untranslated user data." },
+	"mobile.team_bridge.profile.unknown_sender": { role: "help", note: "Fallback author label only when an app or an unrecognized source has no display name. Do not imply the sender is a person, a former member, or an agent. No parameters." },
 	"mobile.team_bridge.reactions.add": { role: "button", note: "Accessible name of the \"+\" control that adds an emoji reaction to a message: the last cell of the quick-reaction row (opens the system emoji keyboard) and the small \"+\" after a message's reaction pills." },
 	"mobile.team_bridge.reactions.added": { role: "status", note: "Polite screen-reader announcement after the reader's reaction was saved." },
 	"mobile.team_bridge.reactions.details": { role: "heading", note: "Read-only reaction summary sheet heading; never implies verified identities." },
@@ -9407,6 +9412,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.profile.open": "Ver el perfil de {name}",
 		"mobile.team_bridge.profile.opens_hint": "Abre su perfil",
 		"mobile.team_bridge.profile.title": "Perfil",
+		"mobile.team_bridge.profile.unknown_sender": "Remitente desconocido",
 		"mobile.team_bridge.reactions.add": "Añadir reacción",
 		"mobile.team_bridge.reactions.added": "Reacción añadida",
 		"mobile.team_bridge.reactions.details": "Detalles de la reacción",
@@ -11042,6 +11048,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.profile.open": "Voir le profil de {name}",
 		"mobile.team_bridge.profile.opens_hint": "Ouvre son profil",
 		"mobile.team_bridge.profile.title": "Profil",
+		"mobile.team_bridge.profile.unknown_sender": "Expéditeur inconnu",
 		"mobile.team_bridge.reactions.add": "Ajouter une réaction",
 		"mobile.team_bridge.reactions.added": "Réaction ajoutée",
 		"mobile.team_bridge.reactions.details": "Détails de la réaction",
@@ -12677,6 +12684,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.profile.open": "{name} की प्रोफ़ाइल देखें",
 		"mobile.team_bridge.profile.opens_hint": "उनकी प्रोफ़ाइल खोलता है",
 		"mobile.team_bridge.profile.title": "प्रोफ़ाइल",
+		"mobile.team_bridge.profile.unknown_sender": "अज्ञात प्रेषक",
 		"mobile.team_bridge.reactions.add": "प्रतिक्रिया जोड़ें",
 		"mobile.team_bridge.reactions.added": "प्रतिक्रिया जोड़ी गई",
 		"mobile.team_bridge.reactions.details": "प्रतिक्रिया का विवरण",
@@ -14312,6 +14320,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.profile.open": "Посмотреть профиль: {name}",
 		"mobile.team_bridge.profile.opens_hint": "Открывает профиль",
 		"mobile.team_bridge.profile.title": "Профиль",
+		"mobile.team_bridge.profile.unknown_sender": "Неизвестный отправитель",
 		"mobile.team_bridge.reactions.add": "Добавить реакцию",
 		"mobile.team_bridge.reactions.added": "Реакция добавлена",
 		"mobile.team_bridge.reactions.details": "Сведения о реакции",
@@ -15947,6 +15956,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.profile.open": "{name} کی پروفائل دیکھیں",
 		"mobile.team_bridge.profile.opens_hint": "ان کی پروفائل کھولتا ہے",
 		"mobile.team_bridge.profile.title": "پروفائل",
+		"mobile.team_bridge.profile.unknown_sender": "نامعلوم بھیجنے والا",
 		"mobile.team_bridge.reactions.add": "ردعمل شامل کریں",
 		"mobile.team_bridge.reactions.added": "ردعمل شامل ہو گیا",
 		"mobile.team_bridge.reactions.details": "ردِعمل کی تفصیل",
@@ -17582,6 +17592,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.profile.open": "Xem hồ sơ của {name}",
 		"mobile.team_bridge.profile.opens_hint": "Mở hồ sơ của họ",
 		"mobile.team_bridge.profile.title": "Hồ sơ",
+		"mobile.team_bridge.profile.unknown_sender": "Người gửi không xác định",
 		"mobile.team_bridge.reactions.add": "Thêm cảm xúc",
 		"mobile.team_bridge.reactions.added": "Đã thêm cảm xúc",
 		"mobile.team_bridge.reactions.details": "Chi tiết biểu cảm",
@@ -19217,6 +19228,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.profile.open": "查看{name}的个人资料",
 		"mobile.team_bridge.profile.opens_hint": "打开其个人资料",
 		"mobile.team_bridge.profile.title": "个人资料",
+		"mobile.team_bridge.profile.unknown_sender": "未知发送者",
 		"mobile.team_bridge.reactions.add": "添加回应",
 		"mobile.team_bridge.reactions.added": "已添加回应",
 		"mobile.team_bridge.reactions.details": "表情回应详情",

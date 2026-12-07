@@ -279,10 +279,11 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({
 	onOpenReplyThread?: (rootId: string) => void;
 }) {
 	const origin = useRef<View>(null);
-	const sender = model.senderLabel(message.sender, people);
+	const kind = model.messageAuthorKind(message);
+	const author = { ...message.sender, kind };
+	const sender = model.senderLabel(author, people);
 	const replies = onOpenReplyThread ? replyThreadSummary(message) : null;
-	// A sender the directory no longer knows renders a neutral silhouette + inert name.
-	const subject = senderSubject(message.sender, people);
+	const subject = senderSubject(author, people);
 	const attachments = messageAttachments(message);
 	/* The body hands its long-press and screen-reader actions to the row
 	 *  (`HostSelection`): long-press now opens the actions sheet instead of
@@ -375,7 +376,7 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({
 						/>
 					) : (
 						<View className="mt-0.5">
-							<UnknownSenderAvatar kind={message.sender.kind} size="sm" />
+							<UnknownSenderAvatar kind={kind} size="sm" />
 						</View>
 					))}
 			</View>
@@ -1460,7 +1461,11 @@ function ThreadContent({
 														onPress: reload,
 													}}
 												>
-													{t("mobile.team_bridge.thread.refresh_error")}
+													{t(
+														thread.messages.length > 0
+															? "mobile.team_bridge.thread.refresh_error"
+															: "mobile.team_bridge.thread.messages_error",
+													)}
 												</Alert>
 											)}
 										</View>
@@ -1479,24 +1484,15 @@ function ThreadContent({
 													{t("mobile.team_bridge.thread.messages_loading")}
 												</Text>
 											</View>
-										) : (
+										) : thread?.state === "error" ? null : (
 											<View
 												className="items-center justify-center px-6 py-12"
 												testID={SURFACE.teamBridgeThreadEmpty}
 											>
-												<Text
-													className={cx(
-														"text-center text-body-sm",
-														thread?.state === "error"
-															? "text-danger"
-															: "text-ink-muted",
-													)}
-												>
+												<Text className="text-center text-body-sm text-ink-muted">
 													{!conversationId
 														? t("mobile.team_bridge.thread.new_empty")
-														: thread?.state === "error"
-															? t("mobile.team_bridge.thread.messages_error")
-															: t("mobile.team_bridge.thread.messages_empty")}
+														: t("mobile.team_bridge.thread.messages_empty")}
 												</Text>
 											</View>
 										)

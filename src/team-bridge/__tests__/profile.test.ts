@@ -214,6 +214,13 @@ describe("who a row or message is about", () => {
 		).toBeNull();
 	});
 
+	it.each(["integration", "unknown"] as const)(
+		"never resolves a %s author to a person profile even on an id collision",
+		(kind) => {
+			expect(senderSubject({ account_id: BEN, kind }, people)).toBeNull();
+		},
+	);
+
 	it("a DM row is about the other party; channels are about no one", () => {
 		expect(dmSubject(dm(ADA, "Ada"), people, SELF)).toMatchObject({
 			agent: false,

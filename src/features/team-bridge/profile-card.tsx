@@ -12,7 +12,14 @@
  * scrim) and its own modal accessibility scope.
  */
 import { usePathname, useRouter } from "expo-router";
-import { Bot, Clock, MessageSquare, UserRound } from "lucide-react-native";
+import {
+	Bot,
+	CircleHelp,
+	Clock,
+	MessageSquare,
+	Plug,
+	UserRound,
+} from "lucide-react-native";
 import {
 	useCallback,
 	useEffect,
@@ -35,7 +42,7 @@ import {
 	endpointAvatarVersion,
 	endpointDisplayUri,
 } from "@/team-bridge/avatars";
-import type { DirectoryMember } from "@/team-bridge/contract";
+import type { DirectoryMember, Message } from "@/team-bridge/contract";
 import type * as model from "@/team-bridge/model";
 import {
 	type ProfileSubject,
@@ -246,19 +253,23 @@ function AgentAvatar({
 }
 
 /**
- * Neutral silhouette for an unknown or departed sender when no `ProfileSubject`
- * resolves from the directory, matching Desktop's `UserRound` fallback
- * (`team-bridge-message-list.tsx`) instead of painting a `?` initial circle.
+ * Neutral glyph for a sender with no directory profile. An app or an unknown
+ * source must not borrow the person or agent silhouette.
  */
 export function UnknownSenderAvatar({
 	kind,
 	size = "sm",
 }: {
-	kind: "human" | "agent";
+	kind: Message["sender"]["kind"];
 	size?: AvatarSize;
 }) {
 	const ink = useTokenColor(kind === "agent" ? "accent-active" : "ink-muted");
-	const Icon = kind === "agent" ? Bot : UserRound;
+	const Icon = {
+		human: UserRound,
+		agent: Bot,
+		integration: Plug,
+		unknown: CircleHelp,
+	}[kind];
 	return (
 		<Avatar
 			initials=""

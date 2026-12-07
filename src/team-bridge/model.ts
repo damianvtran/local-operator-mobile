@@ -415,14 +415,31 @@ export function chiefsOfStaff(
 	return chiefs;
 }
 
+/** Keep history display consistent with desktop: either provenance field can
+ * identify an app or an unknown source, neither of which may get a person card. */
+export function messageAuthorKind({
+	sender,
+	origin,
+}: Pick<Message, "sender" | "origin">): Message["sender"]["kind"] {
+	if (origin === "integration" || sender.kind === "integration")
+		return "integration";
+	if (origin === "unknown") return "unknown";
+	return sender.kind;
+}
+
 /**
- * The name to paint for a message sender. The directory is the LIVE name, so it
- * wins over the label stored at add time. An agent is "{agent} ({person})".
+ * The directory's live name wins only for people and agents. Apps and unknown
+ * sources are named by the hub's stored sender label, never a directory match.
  */
 export function senderLabel(
 	sender: Message["sender"],
 	people: readonly DirectoryMember[],
 ): string {
+	if (sender.kind !== "human" && sender.kind !== "agent")
+		return displayLabel(
+			sender.display_label,
+			t("mobile.team_bridge.profile.unknown_sender"),
+		);
 	const person = people.find((row) => row.account_id === sender.account_id);
 	const personName = person ? personLabel(person) : null;
 	if (sender.kind === "human") {
@@ -590,7 +607,7 @@ export function threadItems(
 			valid &&
 			day === previousDay &&
 			previous.sender.account_id === message.sender.account_id &&
-			previous.sender.kind === message.sender.kind &&
+			messageAuthorKind(previous) === messageAuthorKind(message) &&
 			at.getTime() - Date.parse(previous.created_at) < RUN_WINDOW_MS;
 		items.push({ type: "message", key: message.id, message, continuation });
 		previous = message;

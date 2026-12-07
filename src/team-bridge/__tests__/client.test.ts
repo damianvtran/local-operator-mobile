@@ -285,6 +285,93 @@ describe("hub client", () => {
 		expect(calls[2]?.url).toContain("/v1/messaging/unread?scope=account");
 	});
 
+	it("loads integration alerts alongside ordinary messages and opens their reply thread", async () => {
+		const alert = {
+			...message(2, "iap_fixture", "2026-12-06T12:00:00Z", {
+				body: "Scraper job failed",
+			}),
+			sender: {
+				account_id: "iap_fixture",
+				kind: "integration",
+				display_label: "Datadog",
+			},
+			origin: "integration",
+		};
+		const human = message(1, "acct_fixture", "2026-12-06T11:59:00Z", {
+			body: "Checking the scraper",
+		});
+		const reply = {
+			...alert,
+			id: "m3",
+			seq: 3,
+			thread_root_id: alert.id,
+		};
+		const { impl } = fakeFetch([
+			() =>
+				ok({ messages: [alert, human], has_more: true, next_before_seq: 1 }),
+			() => ok({ root: alert, replies: [reply], has_more: false }),
+		]);
+		const client = createHubClient({
+			accessToken: async () => "t",
+			fetchImpl: impl,
+		});
+		await expect(
+			client.listMessages(TENANT, alert.conversation_id),
+		).resolves.toMatchObject({
+			messages: [alert, human],
+			has_more: true,
+			next_before_seq: 1,
+		});
+		await expect(
+			client.listReplies(TENANT, alert.conversation_id, alert.id),
+		).resolves.toMatchObject({
+			root: alert,
+			replies: [reply],
+		});
+	});
+
+	it("retains rows with new provenance without accepting malformed required fields", async () => {
+		const human = message(1, "acct_fixture", "2026-12-06T12:00:00Z");
+		const future = {
+			...message(2, "source_fixture", "2026-12-06T12:01:00Z"),
+			sender: {
+				...human.sender,
+				account_id: "source_fixture",
+				kind: "future_source",
+			},
+			origin: "future_source",
+		};
+		const { impl } = fakeFetch([
+			() => ok({ messages: [future, human] }),
+			() =>
+				ok({
+					messages: [{ ...future, sender: { ...future.sender, kind: null } }],
+				}),
+			() => ok({ messages: [{ ...future, seq: "2" }] }),
+		]);
+		const client = createHubClient({
+			accessToken: async () => "t",
+			fetchImpl: impl,
+		});
+		await expect(
+			client.listMessages(TENANT, human.conversation_id),
+		).resolves.toMatchObject({
+			messages: [
+				{
+					...future,
+					sender: { ...future.sender, kind: "unknown" },
+					origin: "unknown",
+				},
+				human,
+			],
+		});
+		for (let i = 0; i < 2; i += 1) {
+			await expect(
+				client.listMessages(TENANT, human.conversation_id),
+			).rejects.toMatchObject({ kind: "malformed" });
+		}
+	});
+
 	it("device registration and sign-out deregistration; a 404 on delete is already-gone success", async () => {
 		const { impl, calls } = fakeFetch([
 			() =>

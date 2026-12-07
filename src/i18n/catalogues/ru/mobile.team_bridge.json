@@ -152,6 +152,7 @@
 	"mobile.team_bridge.profile.open": "Посмотреть профиль: {name}",
 	"mobile.team_bridge.profile.opens_hint": "Открывает профиль",
 	"mobile.team_bridge.profile.title": "Профиль",
+	"mobile.team_bridge.profile.unknown_sender": "Неизвестный отправитель",
 	"mobile.team_bridge.reactions.add": "Добавить реакцию",
 	"mobile.team_bridge.reactions.added": "Реакция добавлена",
 	"mobile.team_bridge.reactions.failed": "Не удалось сохранить реакцию. Попробуйте ещё раз.",

@@ -14,7 +14,11 @@
  */
 
 import { activeLocale, t } from "@/i18n";
-import type { Conversation, DirectoryMember } from "@/team-bridge/contract";
+import type {
+	Conversation,
+	DirectoryMember,
+	Message,
+} from "@/team-bridge/contract";
 import * as model from "@/team-bridge/model";
 
 /** Who the card is about: the person, or the person's chief of staff. */
@@ -208,13 +212,13 @@ export function dmSubject(
 
 /**
  * The directory row a message sender is, and whether the card is about their
- * agent. `null` when the directory does not know them (a former member): the
- * row then renders as before, with no card to open.
+ * agent. A former member, app, or unknown source has no profile to open.
  */
 export function senderSubject(
-	sender: { account_id: string; kind: "human" | "agent" },
+	sender: Pick<Message["sender"], "account_id" | "kind">,
 	people: readonly DirectoryMember[],
 ): ProfileSubject | null {
+	if (sender.kind !== "human" && sender.kind !== "agent") return null;
 	const person = people.find((row) => row.account_id === sender.account_id);
 	if (!person) return null;
 	return { person, agent: sender.kind === "agent" };

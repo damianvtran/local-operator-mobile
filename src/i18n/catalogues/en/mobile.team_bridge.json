@@ -152,6 +152,7 @@
 	"mobile.team_bridge.profile.open": "View profile for {name}",
 	"mobile.team_bridge.profile.opens_hint": "Opens their profile",
 	"mobile.team_bridge.profile.title": "Profile",
+	"mobile.team_bridge.profile.unknown_sender": "Unknown sender",
 	"mobile.team_bridge.reactions.add": "Add reaction",
 	"mobile.team_bridge.reactions.added": "Reaction added",
 	"mobile.team_bridge.reactions.failed": "Reaction couldn't be saved. Try again.",

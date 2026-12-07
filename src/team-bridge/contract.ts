@@ -252,6 +252,20 @@ export const reactionsAnswerSchema = z.looseObject({
 });
 export type ReactionsAnswer = z.infer<typeof reactionsAnswerSchema>;
 
+// Message provenance is additive (the hub already sends Datadog as an
+// integration). A new nonempty value cannot make unrelated history unreadable;
+// unknown sources get no person/agent identity. Keep core fields strict.
+const unknownProvenance = z
+	.string()
+	.min(1)
+	.transform(() => "unknown" as const);
+const messageSenderKind = z
+	.enum(["human", "agent", "integration"])
+	.or(unknownProvenance);
+const messageOrigin = z
+	.enum(["human", "agent", "system", "integration"])
+	.or(unknownProvenance);
+
 export const messageSchema = z
 	.looseObject({
 		id,
@@ -259,7 +273,7 @@ export const messageSchema = z
 		seq: z.number().int().nonnegative(),
 		sender: z.looseObject({
 			account_id: z.string(),
-			kind: z.enum(["human", "agent"]),
+			kind: messageSenderKind,
 			display_label: z.string().max(256),
 		}),
 		/*
@@ -270,7 +284,7 @@ export const messageSchema = z
 		 */
 		body: z.string().nullable(),
 		body_hash: z.string().optional(),
-		origin: z.enum(["human", "agent", "system"]),
+		origin: messageOrigin,
 		agent_label: z.string().optional(),
 		created_at: z.string(),
 		/*
