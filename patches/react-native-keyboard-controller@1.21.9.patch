@@ -1,9 +1,9 @@
 diff --git a/ios/observers/movement/observer/ComposerPickerTrace.swift b/ios/observers/movement/observer/ComposerPickerTrace.swift
 new file mode 100644
-index 0000000..18d8521
+index 0000000..ce33d44
 --- /dev/null
 +++ b/ios/observers/movement/observer/ComposerPickerTrace.swift
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,211 @@
 +#if targetEnvironment(simulator)
 +import Darwin
 +import UIKit
@@ -30,6 +30,19 @@ index 0000000..18d8521
 +    let geometry: Geometry
 +  }
 +
++  private struct PendingRequest {
++    let nonce: String
++    let requestedAt: TimeInterval
++  }
++
++  private struct PendingReceipt: Encodable {
++    let nonce: String
++    let requestedAt: TimeInterval
++    let frameAt: TimeInterval
++    let sampledAt: TimeInterval
++    let boxes: [String: [[CGFloat]]]
++  }
++
 +  private weak var observer: KeyboardMovementObserver?
 +  private let windows = NSMapTable<UIWindow, NSNumber>.weakToStrongObjects()
 +  private var windowCount = 0
@@ -40,6 +53,7 @@ index 0000000..18d8521
 +  private let file: FileHandle
 +  private let directory: URL
 +  private var pendingTrigger: DispatchSourceFileSystemObject?
++  private var pendingRequest: PendingRequest?
 +  private let writer = DispatchQueue(label: "composer-picker-trace")
 +
 +  init?(observer: KeyboardMovementObserver) {
@@ -58,7 +72,7 @@ index 0000000..18d8521
 +  }
 +
 +  func start() {
-+    let link = CADisplayLink(target: self, selector: #selector(display))
++    let link = CADisplayLink(target: self, selector: #selector(display(_:)))
 +    link.add(to: .main, forMode: .common)
 +    self.link = link
 +    watchPendingCapture()
@@ -69,26 +83,35 @@ index 0000000..18d8521
 +    link = nil
 +    pendingTrigger?.cancel()
 +    pendingTrigger = nil
++    pendingRequest = nil
 +  }
 +
 +  // The live start request has a 20 s deadline; a separate AX dump while
-+  // holding its acknowledgement is unsafe. Touch this proof-owned file only
-+  // after the real pending assertion, then read the two painted boxes once.
++  // holding its acknowledgement is unsafe. The host writes one nonce after the
++  // real pending assertion. Sample only a display tick after receipt of that
++  // nonce, and atomically acknowledge that exact frame in the app sandbox.
 +  private func watchPendingCapture() {
 +    let url = directory.appendingPathComponent("lop-composer-picker-pending.trigger")
 +    guard FileManager.default.createFile(atPath: url.path, contents: nil) else { return }
 +    let fd = open(url.path, O_EVTONLY)
 +    guard fd >= 0 else { return }
-+    let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
-+    source.setEventHandler { [weak self] in self?.capturePending() }
++    let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .extend], queue: .main)
++    source.setEventHandler { [weak self] in self?.queuePendingCapture(url) }
 +    source.setCancelHandler { _ = close(fd) }
 +    pendingTrigger = source
 +    source.resume()
 +  }
 +
-+  private func capturePending() {
++  private func queuePendingCapture(_ url: URL) {
++    guard pendingTrigger != nil, pendingRequest == nil,
++          let nonce = try? String(contentsOf: url, encoding: .utf8),
++          UUID(uuidString: nonce) != nil else { return }
 +    pendingTrigger?.cancel()
 +    pendingTrigger = nil
++    pendingRequest = PendingRequest(nonce: nonce, requestedAt: CACurrentMediaTime())
++  }
++
++  private func capturePending(_ request: PendingRequest, frameAt: TimeInterval) {
 +    let pendingPrefix = "pending-echo-"
 +    guard let window = observer?.keyboardTrackingView.window else { return }
 +    var boxes: [String: [[CGFloat]]] = [:]
@@ -110,9 +133,12 @@ index 0000000..18d8521
 +    }
 +    visit(window)
 +    let url = directory.appendingPathComponent("lop-composer-picker-pending.json")
-+    let frames = boxes
++    // CADisplayLink.timestamp and CACurrentMediaTime use Core Animation's
++    // monotonic timebase. The driver separately brackets the PNG on its clock.
++    let receipt = PendingReceipt(nonce: request.nonce, requestedAt: request.requestedAt,
++                                 frameAt: frameAt, sampledAt: CACurrentMediaTime(), boxes: boxes)
 +    writer.async {
-+      if let data = try? JSONEncoder().encode(frames) { try? data.write(to: url, options: .atomic) }
++      if let data = try? JSONEncoder().encode(receipt) { try? data.write(to: url, options: .atomic) }
 +    }
 +  }
 +
@@ -134,7 +160,11 @@ index 0000000..18d8521
 +    emit(event, geometry: geometry(), scheduledGeneration: scheduledGeneration, notificationOverlap: overlap)
 +  }
 +
-+  @objc private func display() {
++  @objc private func display(_ link: CADisplayLink) {
++    if let request = pendingRequest, link.timestamp >= request.requestedAt {
++      pendingRequest = nil
++      capturePending(request, frameAt: link.timestamp)
++    }
 +    let current = geometry()
 +    guard current != lastDisplay else { return }
 +    lastDisplay = current
@@ -172,7 +202,7 @@ index 0000000..18d8521
 +  private func emit(_ event: String, geometry: Geometry, scheduledGeneration: Int? = nil,
 +                    notificationOverlap: CGFloat? = nil) {
 +    sequence += 1
-+    let sample = Sample(sequence: sequence, uptime: ProcessInfo.processInfo.systemUptime, event: event,
++    let sample = Sample(sequence: sequence, uptime: CACurrentMediaTime(), event: event,
 +                        generation: generation, scheduledGeneration: scheduledGeneration,
 +                        notificationOverlap: notificationOverlap, geometry: geometry)
 +    // No I/O or content encoding at notification entry. The serial writer

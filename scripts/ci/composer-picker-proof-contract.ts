@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import type { createRelay } from "../../tools/mock-relay/relay.ts";
+import { existsSync, readFileSync, watch, writeFileSync } from "node:fs";
+import type { IncomingMessage } from "node:http";
+import { dirname } from "node:path";
+import type {
+	createRelay,
+	RecordedRequest,
+} from "../../tools/mock-relay/relay.ts";
 import type { createStartupEvidence } from "../../tools/mock-relay/startup.ts";
 import {
 	type HierarchyNode,
@@ -21,6 +27,73 @@ export const PICKER_QUERY = `${FIXTURE_AGENT_LABEL} 1`;
 // The mock's maximum lease, not a new native timeout. Don't change the app's
 // request budget or replay Send just to obtain a slower hierarchy.
 export const START_LEASE_MS = 60_000;
+const APP_START_BUDGET_MS = 20_000; // RelayHttp default at src/relay/http.ts; not the 60 s mock lease.
+const START_PATH = "/api/sessions/start";
+
+/** Only the isolated app can make these requests after the host preflight and
+ * control login finish. Confirm the new relay handled an actual native login,
+ * cookie-bearing list, and picker roster; Connected by itself is not enough. */
+export function pickerConnection(rows: RecordedRequest[], after: number) {
+	const app = rows.slice(after);
+	const login = app.find(
+		(r) => r.method === "POST" && r.path === "/login" && r.status === 303,
+	);
+	assert(login, "fresh relay did not record the app login after host setup");
+	const authenticated = (path: string) =>
+		app.find(
+			(r) =>
+				r.seq > login.seq &&
+				r.method === "GET" &&
+				typeof r.path === "string" &&
+				r.path.split("?")[0] === path &&
+				r.status === 200 &&
+				r.cookie === "present",
+		);
+	const list = authenticated("/api/sessions");
+	const roster = authenticated("/api/start-targets");
+	assert(
+		list && roster,
+		"fresh relay did not record authenticated app list and roster reads",
+	);
+	return { loginSeq: login.seq, listSeq: list.seq, rosterSeq: roster.seq };
+}
+
+/** Observe the real POST before its body or start barrier; maestro may spend
+ * much of the app's request budget asserting the pending UI. Record no content.
+ * The wire clock is an upper bound (transport starts earlier in the app); the
+ * held checks separately prove the request still exists before release. */
+export function monitorPickerStart(
+	server: ReturnType<typeof createRelay>["handler"],
+) {
+	const arrivals: number[] = [];
+	const onRequest = (req: IncomingMessage) => {
+		if (req.method === "POST" && req.url === START_PATH)
+			arrivals.push(performance.now());
+	};
+	server.prependListener("request", onRequest);
+	return {
+		start: () => {
+			const [first] = arrivals;
+			assert(
+				arrivals.length === 1 && first !== undefined,
+				"expected one start POST ingress",
+			);
+			return first;
+		},
+		stop: () => {
+			server.off("request", onRequest);
+		},
+	};
+}
+
+export function remainingPickerStart(start: number, now = performance.now()) {
+	const left = Math.floor(start + APP_START_BUDGET_MS - now);
+	assert(
+		left > 0 && now >= start,
+		"pending capture inconclusive: app start budget exhausted",
+	);
+	return left;
+}
 
 export function requirePickerArtifact(provenance: Provenance[], sha: string) {
 	const [entry] = provenance;
@@ -152,10 +225,16 @@ export async function pickerControl(origin: string, password: string) {
 		login.status === 303 && cookie,
 		"composer fixture control login refused",
 	);
-	const call = async (path: string, expected: number, body?: object) => {
+	const call = async (
+		path: string,
+		expected: number,
+		body?: object,
+		budget?: AbortSignal,
+	) => {
+		const local = AbortSignal.timeout(5000);
 		const response = await fetch(`${origin}/__mock/${path}`, {
 			method: body ? "POST" : "GET",
-			signal: AbortSignal.timeout(5000),
+			signal: budget ? AbortSignal.any([local, budget]) : local,
 			headers: { origin, cookie, "content-type": "application/json" },
 			...(body ? { body: JSON.stringify(body) } : {}),
 		});
@@ -167,12 +246,18 @@ export async function pickerControl(origin: string, password: string) {
 			call("barriers", 201, {
 				id: PICKER_BARRIER,
 				point: "start-ack",
-				path: "/api/sessions/start",
+				path: START_PATH,
 				timeoutMs: START_LEASE_MS,
 			}),
-		release: () =>
-			call(`barriers/${PICKER_BARRIER}/release`, 200, { outcome: "release" }),
-		snapshot: async () => (await call("startup", 200)) as StartupSnapshot,
+		release: (budget?: AbortSignal) =>
+			call(
+				`barriers/${PICKER_BARRIER}/release`,
+				200,
+				{ outcome: "release" },
+				budget,
+			),
+		snapshot: async (budget?: AbortSignal) =>
+			(await call("startup", 200, undefined, budget)) as StartupSnapshot,
 	};
 }
 
@@ -294,9 +379,30 @@ export function composerFrame(
 }
 
 /** One run-triggered native presentation capture, not model layout. */
-export function readPendingGeometry(raw: string) {
-	const boxes = JSON.parse(raw) as Record<string, unknown>;
-	function read(id: string) {
+export function readPendingGeometry(raw: string, nonce: string) {
+	const receipt = JSON.parse(raw) as {
+		nonce?: string;
+		requestedAt?: number;
+		frameAt?: number;
+		sampledAt?: number;
+		boxes?: Record<string, unknown>;
+	};
+	assert(receipt.nonce === nonce, "pending receipt nonce mismatch");
+	const { requestedAt, frameAt, sampledAt, boxes } = receipt;
+	assert(
+		typeof requestedAt === "number" &&
+			Number.isFinite(requestedAt) &&
+			requestedAt > 0 &&
+			typeof frameAt === "number" &&
+			Number.isFinite(frameAt) &&
+			frameAt >= requestedAt &&
+			typeof sampledAt === "number" &&
+			Number.isFinite(sampledAt) &&
+			sampledAt >= frameAt,
+		"pending presentation was not sampled on a post-request frame",
+	);
+	assert(boxes, "pending receipt has no presentation boxes");
+	const read = (id: string) => {
 		const rows = boxes[id];
 		assert(
 			Array.isArray(rows) && rows.length === 1,
@@ -310,10 +416,77 @@ export function readPendingGeometry(raw: string) {
 		const [left, top, right, bottom] = rect as [number, number, number, number];
 		assert(right > left && bottom > top, `empty pending ${id} frame`);
 		return { left, top, right, bottom };
-	}
+	};
 	const dock = read("composer-shell-ring");
 	const tail = read("pending-echo");
-	return { dock, tail, tailGap: dock.top - tail.bottom };
+	return {
+		nonce,
+		requestedAt,
+		frameAt,
+		sampledAt,
+		dock,
+		tail,
+		tailGap: dock.top - tail.bottom,
+	};
+}
+
+/** Swift atomically renames the acknowledgement into place. Subscribe before
+ * writing, then read once immediately too; neither a sleep nor a new timeout
+ * defines the frame. Never accept a preexisting or mismatched acknowledgement. */
+export async function requestPendingGeometry(
+	trigger: string,
+	file: string,
+	nonce: string,
+	budget: AbortSignal,
+) {
+	budget.throwIfAborted();
+	const requestedAt = performance.now();
+	const geometry = await new Promise<ReturnType<typeof readPendingGeometry>>(
+		(resolve, reject) => {
+			let watcher: ReturnType<typeof watch> | undefined;
+			const cleanup = () => {
+				watcher?.close();
+				budget.removeEventListener("abort", onAbort);
+			};
+			const fail = (error: unknown) => {
+				cleanup();
+				reject(error);
+			};
+			const onAbort = () =>
+				fail(
+					new Error("pending receipt timed out inside the app start budget"),
+				);
+			const check = () => {
+				try {
+					if (budget.aborted) {
+						onAbort();
+						return;
+					}
+					const parsed = readPendingGeometry(readFileSync(file, "utf8"), nonce);
+					cleanup();
+					resolve(parsed);
+				} catch (error) {
+					if ((error as NodeJS.ErrnoException).code !== "ENOENT") fail(error);
+				}
+			};
+			try {
+				assert(
+					!existsSync(file),
+					"pending receipt predates the capture request",
+				);
+				// Darwin can report only the temporary basename for a coalesced
+				// atomic rename. The exact output path and nonce are the gate.
+				watcher = watch(dirname(file), check);
+				watcher.on("error", fail);
+				budget.addEventListener("abort", onAbort, { once: true });
+				writeFileSync(trigger, nonce, { flag: "r+" }); // writes the watched inode, not a replacement
+				check();
+			} catch (error) {
+				fail(error);
+			}
+		},
+	);
+	return { geometry, requestedAt, acknowledgedAt: performance.now() };
 }
 
 export type TraceSample = {
@@ -349,44 +522,4 @@ export function parsePickerTrace(raw: string): TraceSample[] {
 		);
 	}
 	return rows;
-}
-
-export function describeReopen(rows: TraceSample[]) {
-	const hide = rows.find((row) => row.event === "willHide");
-	const show = rows.find(
-		(row) => row.event === "willShow" && hide && row.sequence > hide.sequence,
-	);
-	const lateHide = rows.find(
-		(row) =>
-			row.event === "didHide" &&
-			show?.geometry.window !== undefined &&
-			row.geometry.window === show.geometry.window &&
-			row.sequence > show.sequence,
-	);
-	const nextDisplay = rows.find(
-		(row) =>
-			row.event === "display" &&
-			lateHide?.geometry.window !== undefined &&
-			row.geometry.window === lateHide.geometry.window &&
-			row.sequence > lateHide.sequence,
-	);
-	const firstChangedLayout = rows.find(
-		(row) =>
-			row.event === "display" &&
-			lateHide?.geometry.window !== undefined &&
-			row.geometry.window === lateHide.geometry.window &&
-			row.sequence > lateHide.sequence &&
-			(row.geometry.guide !== lateHide.geometry.guide ||
-				row.geometry.model !== lateHide.geometry.model),
-	);
-	return {
-		hide,
-		show,
-		lateHide,
-		nextDisplay,
-		firstChangedLayout,
-		ordering: lateHide
-			? "didHide observed after a newer willShow (UIKit carries no pairing token)"
-			: "old-terminal-after-will schedule unexercised",
-	};
 }

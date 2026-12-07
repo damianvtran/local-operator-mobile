@@ -34,7 +34,7 @@
  */
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -62,17 +62,19 @@ import {
 import {
 	admittedSend,
 	composerFrame,
-	describeReopen,
 	heldStart,
+	monitorPickerStart,
 	PENDING_FILE,
 	PENDING_TRIGGER,
 	PICKER_DRAFT,
 	PICKER_QUERY,
 	padPickerRoster,
 	parsePickerTrace,
+	pickerConnection,
 	pickerControl,
 	pickerSurface,
-	readPendingGeometry,
+	remainingPickerStart,
+	requestPendingGeometry,
 	requirePickerArtifact,
 	TRACE_ARG,
 	TRACE_FILE,
@@ -489,7 +491,7 @@ function runtimeFor(listing: Listing, major: number): string | null {
 	return rows[0]?.identifier ?? null;
 }
 
-async function shot(udid: string, lane: string, name: string) {
+async function shot(udid: string, lane: string, name: string, cap = 60) {
 	await run(
 		`shot-${lane}-${name}`,
 		"xcrun",
@@ -500,7 +502,7 @@ async function shot(udid: string, lane: string, name: string) {
 			"screenshot",
 			join(ROOT, "frames", lane, `${name}.png`),
 		],
-		60,
+		cap,
 	);
 }
 
@@ -708,17 +710,142 @@ function verdictOf(
 	}
 }
 
-/** The diagnostic trials reuse the provisioned simulator, never an app install
- * or relay world. Native observations are captured even when geometry fails. */
-async function composerPickerTrials(
+const SIMULATOR_UDID = /^[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/i;
+const SIMULATOR_ALREADY_ABSENT = /Unable to find device|Invalid device/i;
+const SIMULATOR_ALREADY_SHUT_DOWN = /current state: Shutdown/i;
+
+async function createChromeSimulator(
+	label: string,
+	deviceType: string,
+	runtime: string,
+) {
+	const created = (
+		await run(
+			`create-${label}`,
+			"xcrun",
+			[
+				"simctl",
+				"create",
+				`CCP-${label}-${randomBytes(4).toString("hex")}`,
+				deviceType,
+				runtime,
+			],
+			120,
+		)
+	).trim();
+	if (!SIMULATOR_UDID.test(created)) throw new Error("unexpected UDID");
+	owned.push(created);
+	return created;
+}
+
+async function bootChromeSimulator(
 	udid: string,
+	label: string,
+	theme: SimctlAppearance,
+) {
+	/* The SOFTWARE keyboard is the subject of session-keyboard.yaml, and a
+	 *  simulator may default to the connected hardware keyboard, which shows
+	 *  none. This device's preference is set before boot; the GLOBAL one only
+	 *  on CI (PR #216 review n1): it is a persistent host-wide Simulator
+	 *  setting, and on a developer's Mac it would silently turn off their
+	 *  hardware keyboard for every simulator. `sendAboveKeyboard` still FAILS
+	 *  when no keyboard is in the hierarchy, so a preference that did not take
+	 *  is reported, never passed. */
+	if (env.CI === "true")
+		await run(
+			`soft-keyboard-${label}`,
+			"defaults",
+			[
+				"write",
+				"com.apple.iphonesimulator",
+				"ConnectHardwareKeyboard",
+				"-bool",
+				"false",
+			],
+			30,
+		);
+	await run(
+		`soft-keyboard-device-${label}`,
+		"defaults",
+		[
+			"write",
+			"com.apple.iphonesimulator",
+			"DevicePreferences",
+			"-dict-add",
+			udid,
+			"<dict><key>ConnectHardwareKeyboard</key><false/></dict>",
+		],
+		30,
+	);
+	await run(`boot-${label}`, "xcrun", ["simctl", "boot", udid], 180);
+	await run(
+		`ready-${label}`,
+		"xcrun",
+		["simctl", "bootstatus", udid, "-b"],
+		600,
+	);
+	await setAppearance(`appearance-${label}`, udid, theme);
+}
+
+async function reapChromeSimulator(udid: string) {
+	assert(
+		owned.includes(udid),
+		"refusing to clean up a simulator not owned by this proof",
+	);
+	const failures: string[] = [];
+	for (const action of ["shutdown", "delete"] as const) {
+		const name = `${action}-owned-simulator`;
+		try {
+			await run(name, "xcrun", ["simctl", action, udid], 120, true);
+		} catch (error) {
+			const detail = String(error);
+			if (
+				!(
+					SIMULATOR_ALREADY_ABSENT.test(detail) ||
+					(action === "shutdown" && SIMULATOR_ALREADY_SHUT_DOWN.test(detail))
+				)
+			)
+				failures.push(`${name}:${udid}`);
+		}
+	}
+	if (!failures.length) owned.splice(owned.indexOf(udid), 1);
+	return failures;
+}
+
+async function reapChromeRelay(relay: Slot) {
+	assert(
+		relays.includes(relay),
+		"refusing to clean up a relay not owned by this proof",
+	);
+	try {
+		await relay.shutdown();
+		assert(
+			!relay.mock.handler.listening,
+			"proof relay remained listening after shutdown",
+		);
+	} finally {
+		await stop(relay.publisher);
+	}
+	relays.splice(relays.indexOf(relay), 1);
+}
+
+/** App uninstall does not erase simulator Keychain. Each trial owns a fresh
+ * simulator and relay, and retires both before the next connection. */
+async function composerPickerTrials(
+	deviceType: string,
+	runtime: string,
 	build: { app: string; bundleId: string },
 	laneReceipt: Record<string, unknown>,
 ) {
 	const results: Record<string, unknown>[] = [];
 	laneReceipt.trials = results;
+	laneReceipt.immediateReopen = {
+		status: "unexercised",
+		reason:
+			"Maestro 2.11.0 iOS waits for screen settling between gestures even with a zero tap timeout; no validated unsettled gesture path",
+	};
 	const failures: string[] = [];
-	for (const trial of ["close", "backdrop", "reopen"] as const) {
+	for (const trial of ["close", "backdrop"] as const) {
 		const dir = `${COMPOSER_PICKER_LANE.id}/${trial}`;
 		const draft = `${PICKER_DRAFT} ${trial}`;
 		const result: Record<string, unknown> = { trial };
@@ -727,19 +854,32 @@ async function composerPickerTrials(
 		result.issues = issues;
 		mkdirSync(join(ROOT, "frames", dir), { recursive: true });
 		let tracePath: string | undefined;
-		let installed = false;
+		let udid: string | undefined;
+		const cleanupFailures: string[] = [];
+		const relayOffset = relays.length;
 		try {
+			const device = await createChromeSimulator(
+				`composer-picker-${trial}`,
+				deviceType,
+				runtime,
+			);
+			udid = device;
+			result.udid = device;
+			await bootChromeSimulator(
+				device,
+				`composer-picker-${trial}`,
+				COMPOSER_PICKER_LANE.theme,
+			);
 			const relay = await startRelay("start-targets", trial);
 			const control = await pickerControl(relay.origin, password);
 			const sim = (name: string, args: string[], cap: number) =>
 				run(`${name}-${trial}`, "xcrun", ["simctl", ...args], cap);
-			await sim("install", ["install", udid, build.app], 180);
-			installed = true;
-			await sim("launch", ["launch", udid, build.bundleId, TRACE_ARG], 120);
+			await sim("install", ["install", device, build.app], 180);
+			await sim("launch", ["launch", device, build.bundleId, TRACE_ARG], 120);
 			const container = (
 				await sim(
 					"container",
-					["get_app_container", udid, build.bundleId, "data"],
+					["get_app_container", device, build.bundleId, "data"],
 					120,
 				)
 			).trim();
@@ -756,7 +896,7 @@ async function composerPickerTrials(
 				render?: Record<string, number>,
 			) =>
 				runFlow(
-					udid,
+					device,
 					dir,
 					build.bundleId,
 					relay,
@@ -767,11 +907,16 @@ async function composerPickerTrials(
 					{ COMPOSER_DRAFT: draft, COMPOSER_QUERY: PICKER_QUERY },
 				);
 			const capture = async (name: string) => {
-				await shot(udid, dir, name);
-				return parseHierarchy(await hierarchy(udid, dir, name));
+				await shot(device, dir, name);
+				return parseHierarchy(await hierarchy(device, dir, name));
 			};
 
+			const afterHostSetup = relay.mock.state.recorded.length;
 			await play("baseline", 600);
+			result.connection = {
+				origin: relay.origin,
+				...pickerConnection(relay.mock.state.recorded, afterHostSetup),
+			};
 			const baseline = composerFrame(await capture("baseline"));
 			result.baseline = baseline;
 			const baselineNative = native().at(-1)?.geometry;
@@ -799,129 +944,138 @@ async function composerPickerTrials(
 			const searchSeq = native().length;
 			result.searchSequence = searchSeq;
 
-			if (trial === "reopen") {
-				await play("reopen");
-				const reopened = composerFrame(await capture("reopened"));
-				result.reopened = reopened;
-				const rows = native().slice(searchSeq);
-				result.reopenOrdering = describeReopen(rows);
-				const final = rows.at(-1)?.geometry;
+			if (trial === "backdrop") {
 				assert(
-					reopened.keyboardTop !== null &&
-						reopened.dock.bottom <= reopened.keyboardTop &&
-						reopened.dock.bottom < baseline.dock.bottom &&
-						final?.guide !== undefined &&
-						final.guide > 0 &&
-						final.presentation !== undefined &&
-						Math.abs(final.presentation - final.guide) <= 1,
-					"reopen did not establish a lifted dock and settled native tracking overlap",
+					surface.scrimY !== null,
+					"no measured tappable area outside the identity sheet (backdrop not exercised)",
 				);
-				const ledger = await control.snapshot();
-				assert(
-					ledger.createdSessions.length === 0 && ledger.admissions.length === 0,
-					"reopen must not send",
-				);
-			} else {
-				if (trial === "backdrop") {
-					assert(
-						surface.scrimY !== null,
-						"no measured tappable area outside the identity sheet (backdrop not exercised)",
-					);
-					await play(trial, 300, { SCRIM_Y: surface.scrimY });
-				} else await play(trial);
-				const settled = composerFrame(await capture("before-send"));
-				result.beforeSend = settled;
-				const beforeSendNative = native().at(-1)?.geometry;
-				result.beforeSendNative = beforeSendNative;
-				// AX coordinates are integer points. Compare the same draft and
-				// device, not a hardcoded bottom inset or a threshold for visibility.
-				if (
-					settled.keyboardTop !== null ||
-					beforeSendNative?.guide !== 0 ||
-					beforeSendNative.safeBottom !== baselineNative.safeBottom ||
-					Math.abs(settled.dock.bottom - baseline.dock.bottom) > 1
-				)
-					issues.push("dismissal did not restore the keyboard-down dock");
-				result.beforeSendSequence = native().length;
+				await play(trial, 300, { SCRIM_Y: surface.scrimY });
+			} else await play(trial);
+			const settled = composerFrame(await capture("before-send"));
+			result.beforeSend = settled;
+			const beforeSendNative = native().at(-1)?.geometry;
+			result.beforeSendNative = beforeSendNative;
+			// AX coordinates are integer points. Compare the same draft and
+			// device, not a hardcoded bottom inset or a threshold for visibility.
+			if (
+				settled.keyboardTop !== null ||
+				beforeSendNative?.guide !== 0 ||
+				beforeSendNative.safeBottom !== baselineNative.safeBottom ||
+				Math.abs(settled.dock.bottom - baseline.dock.bottom) > 1
+			)
+				issues.push("dismissal did not restore the keyboard-down dock");
+			result.beforeSendSequence = native().length;
+			const monitor = monitorPickerStart(relay.mock.handler);
+			let pending:
+				| Awaited<ReturnType<typeof requestPendingGeometry>>["geometry"]
+				| undefined;
+			let held: ReturnType<typeof heldStart>;
+			try {
 				await control.arm();
 				await play("send");
-				const held = heldStart(await control.snapshot());
+				const ingress = monitor.start();
+				const budget = AbortSignal.timeout(remainingPickerStart(ingress));
+				held = heldStart(await control.snapshot(budget));
 				result.held = held;
-				let pending: ReturnType<typeof readPendingGeometry> | undefined;
+				let evidence: Record<string, unknown> | undefined;
 				try {
-					// The app waits at most 20 s for start. The native trigger and
-					// simctl frame run before release; never block on a separate AX dump.
-					writeFileSync(join(container, PENDING_TRIGGER), "capture\n", {
-						flag: "r+",
-					});
-					await shot(udid, dir, "pending");
-					pending = readPendingGeometry(
-						readFileSync(join(container, PENDING_FILE), "utf8"),
+					const ack = await requestPendingGeometry(
+						join(container, PENDING_TRIGGER),
+						join(container, PENDING_FILE),
+						randomUUID(),
+						budget,
 					);
-					result.pending = pending;
-				} catch (error) {
-					issues.push(
-						`held presentation geometry unavailable: ${String(error)}`,
+					// The PNG is a later held frame, not the exact display-link frame.
+					const screenshotStarted = performance.now();
+					await shot(
+						device,
+						dir,
+						"pending",
+						remainingPickerStart(ingress) / 1000,
 					);
-				} finally {
-					// Check again AFTER capture so an expired barrier never labels an
-					// admitted frame as held. One release, no second message or replay.
-					heldStart(await control.snapshot());
-					await control.release();
-				}
-				await play("adopted");
-				await shot(udid, dir, "adopted");
-				const tree = parseHierarchy(await hierarchy(udid, dir, "adopted"));
-				const admitted = admittedSend(
-					await control.snapshot(),
-					held.sessionId,
-					draft,
-				);
-				result.admitted = admitted;
-				const projection =
-					relay.mock.state.world.projections?.[admitted.sessionId];
-				assert(
-					projection?.transcript?.filter((row) => row.id === admitted.commandId)
-						.length === 1,
-					"mock did not project exactly one row for the admitted command",
-				);
-				assert(
-					relay.mock.state.recorded.filter(
-						(r) =>
-							r.method === "POST" &&
-							r.path === `/api/sessions/${admitted.sessionId}/command`,
-					).length === 1,
-					"expected exactly one wire command POST, including duplicates",
-				);
-				const adopted = composerFrame(
-					tree,
-					`transcript-row-${admitted.commandId}`,
-					draft,
-				);
-				result.adopted = adopted;
-				if (
-					adopted.keyboardTop !== null ||
-					Math.abs(adopted.dock.bottom - baseline.dock.bottom) > 1 ||
-					adopted.tailGap === null ||
-					adopted.tailGap < 0 ||
-					(pending &&
-						(pending.tailGap < 0 ||
-							Math.abs(pending.dock.bottom - baseline.dock.bottom) > 1))
-				)
-					issues.push(
-						"pending/adopted tail or dock did not clear the keyboard-down composer",
-					);
-				// PendingEchoRow has a status caption that the projected user row
-				// omits. Report both edges, not a same-height invariant or claim
-				// that two settled frames rule out an intervening transient.
-				if (pending && adopted.tail)
-					result.adoptionTailDelta = {
-						top: adopted.tail.top - pending.tail.top,
-						bottom: adopted.tail.bottom - pending.tail.bottom,
+					const screenshotEnded = performance.now();
+					remainingPickerStart(ingress, screenshotEnded);
+					evidence = {
+						geometry: ack.geometry,
+						hostMsFromIngress: {
+							requested: ack.requestedAt - ingress,
+							acknowledged: ack.acknowledgedAt - ingress,
+							screenshotStarted: screenshotStarted - ingress,
+							screenshotEnded: screenshotEnded - ingress,
+						},
 					};
+					pending = ack.geometry;
+				} catch (error) {
+					issues.push(`pending capture inconclusive: ${String(error)}`);
+				} finally {
+					// No stale geometry is accepted if the app abandoned the held start.
+					remainingPickerStart(ingress);
+					const stillHeld = heldStart(await control.snapshot(budget));
+					assert(
+						stillHeld.sessionId === held.sessionId,
+						"pending start identity changed during capture",
+					);
+					assert.equal(monitor.start(), ingress);
+					remainingPickerStart(ingress);
+					await control.release(budget);
+				}
+				result.pending = evidence ?? { status: "inconclusive" };
+			} finally {
+				monitor.stop();
 			}
+			await play("adopted");
+			await shot(device, dir, "adopted");
+			const tree = parseHierarchy(await hierarchy(device, dir, "adopted"));
+			const admitted = admittedSend(
+				await control.snapshot(),
+				held.sessionId,
+				draft,
+			);
+			result.admitted = admitted;
+			const projection =
+				relay.mock.state.world.projections?.[admitted.sessionId];
+			assert(
+				projection?.transcript?.filter((row) => row.id === admitted.commandId)
+					.length === 1,
+				"mock did not project exactly one row for the admitted command",
+			);
+			assert(
+				relay.mock.state.recorded.filter(
+					(r) =>
+						r.method === "POST" &&
+						r.path === `/api/sessions/${admitted.sessionId}/command`,
+				).length === 1,
+				"expected exactly one wire command POST, including duplicates",
+			);
+			const adopted = composerFrame(
+				tree,
+				`transcript-row-${admitted.commandId}`,
+				draft,
+			);
+			result.adopted = adopted;
+			if (
+				adopted.keyboardTop !== null ||
+				Math.abs(adopted.dock.bottom - baseline.dock.bottom) > 1 ||
+				adopted.tailGap === null ||
+				adopted.tailGap < 0 ||
+				(pending &&
+					(pending.tailGap < 0 ||
+						Math.abs(pending.dock.bottom - baseline.dock.bottom) > 1))
+			)
+				issues.push(
+					"pending/adopted tail or dock did not clear the keyboard-down composer",
+				);
+			// PendingEchoRow has a status caption that the projected user row
+			// omits. Report both edges, not a same-height invariant or claim
+			// that two settled frames rule out an intervening transient.
+			if (pending && adopted.tail)
+				result.adoptionTailDelta = {
+					top: adopted.tail.top - pending.tail.top,
+					bottom: adopted.tail.bottom - pending.tail.bottom,
+				};
 		} catch (error) {
 			issues.push(redact(String(error)));
+			result.pending ??= { status: "inconclusive" };
 		} finally {
 			if (tracePath && existsSync(tracePath)) {
 				try {
@@ -936,16 +1090,23 @@ async function composerPickerTrials(
 					issues.push(`native trace unusable: ${String(error)}`);
 				}
 			} else issues.push("native simulator trace not produced");
-			if (installed)
-				await run(
-					`uninstall-picker-${trial}`,
-					"xcrun",
-					["simctl", "uninstall", udid, build.bundleId],
-					120,
-					true,
-				);
+			// Keep failed reaps in the global ownership lists for a final attempt;
+			// don't start a second trial beside a simulator or relay that survived.
+			if (udid) cleanupFailures.push(...(await reapChromeSimulator(udid)));
+			for (const slot of relays.slice(relayOffset)) {
+				try {
+					await reapChromeRelay(slot);
+				} catch {
+					cleanupFailures.push("relay-shutdown");
+				}
+			}
+			result.cleanupFailures = cleanupFailures;
 			save();
 		}
+		if (cleanupFailures.length)
+			throw new Error(
+				`composer-picker/${trial} cleanup incomplete: ${cleanupFailures.join(", ")}`,
+			);
 		note(
 			`composer-picker/${trial}: ${issues.length ? issues.join("; ") : "CAPTURED"}`,
 		);
@@ -1018,66 +1179,15 @@ try {
 			save();
 			continue;
 		}
-		const created = (
-			await run(
-				`create-${lane.id}`,
-				"xcrun",
-				[
-					"simctl",
-					"create",
-					`CCP-${lane.id}-${randomBytes(4).toString("hex")}`,
-					deviceType,
-					runtime,
-				],
-				120,
-			)
-		).trim();
-		if (!/^[0-9A-F-]{36}$/i.test(created)) throw new Error("unexpected UDID");
-		owned.push(created);
-		const udid = created;
+		if (pickerOnly) {
+			await composerPickerTrials(deviceType, runtime, head, laneReceipt);
+			laneReceipt.verdict =
+				"CAPTURED (diagnostic; immediate reopen unexercised)";
+			continue;
+		}
+		const udid = await createChromeSimulator(lane.id, deviceType, runtime);
 		laneReceipt.udid = udid;
-		/* The SOFTWARE keyboard is the subject of session-keyboard.yaml, and a
-		 *  simulator may default to the connected hardware keyboard, which shows
-		 *  none. This device's preference is set before boot; the GLOBAL one only
-		 *  on CI (PR #216 review n1): it is a persistent host-wide Simulator
-		 *  setting, and on a developer's Mac it would silently turn off their
-		 *  hardware keyboard for every simulator. `sendAboveKeyboard` still FAILS
-		 *  when no keyboard is in the hierarchy, so a preference that did not take
-		 *  is reported, never passed. */
-		if (env.CI === "true")
-			await run(
-				`soft-keyboard-${lane.id}`,
-				"defaults",
-				[
-					"write",
-					"com.apple.iphonesimulator",
-					"ConnectHardwareKeyboard",
-					"-bool",
-					"false",
-				],
-				30,
-			);
-		await run(
-			`soft-keyboard-device-${lane.id}`,
-			"defaults",
-			[
-				"write",
-				"com.apple.iphonesimulator",
-				"DevicePreferences",
-				"-dict-add",
-				udid,
-				"<dict><key>ConnectHardwareKeyboard</key><false/></dict>",
-			],
-			30,
-		);
-		await run(`boot-${lane.id}`, "xcrun", ["simctl", "boot", udid], 180);
-		await run(
-			`ready-${lane.id}`,
-			"xcrun",
-			["simctl", "bootstatus", udid, "-b"],
-			600,
-		);
-		await setAppearance(`appearance-${lane.id}`, udid, lane.theme);
+		await bootChromeSimulator(udid, lane.id, lane.theme);
 		if (lane.reduceTransparency) {
 			/* Reduce Transparency through the simulator's accessibility domain. The
 			 *  app reads it via AccessibilityInfo at mount, so it is set BEFORE the
@@ -1100,12 +1210,6 @@ try {
 				],
 				60,
 			);
-		}
-		if (pickerOnly) {
-			await composerPickerTrials(udid, head, laneReceipt);
-			laneReceipt.verdict =
-				"CAPTURED (diagnostic; see the native ordering and geometry per trial)";
-			continue; // the owned-simulator finally block shuts it down and deletes it
 		}
 		assert(working && idle, "chrome relay setup missing");
 		const builds = [
@@ -1328,31 +1432,15 @@ try {
 	note(`FAIL ${failure}`);
 } finally {
 	const failures: string[] = [];
-	for (const relay of relays) {
+	for (const relay of [...relays]) {
 		try {
-			await relay.shutdown();
+			await reapChromeRelay(relay);
 		} catch {
 			failures.push("relay-shutdown");
 		}
-		await stop(relay.publisher);
 	}
-	for (const udid of owned) {
-		for (const [name, args] of [
-			["shutdown-owned-simulator", ["simctl", "shutdown", udid]],
-			["delete-owned-simulator", ["simctl", "delete", udid]],
-		] as const) {
-			try {
-				await run(name, "xcrun", [...args], 120, true);
-			} catch (error) {
-				if (
-					!/Unable to find device|Invalid device|current state: Shutdown/i.test(
-						String(error),
-					)
-				)
-					failures.push(`${name}:${udid}`);
-			}
-		}
-	}
+	for (const udid of [...owned])
+		failures.push(...(await reapChromeSimulator(udid)));
 	for (const child of [...groups]) await stop(child);
 	receipt.cleanup = {
 		failures,

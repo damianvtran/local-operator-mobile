@@ -16,11 +16,22 @@ production relay, signing input, or user data is involved.
    keyboard-down baseline; no baseline build is used.
 3. Read `receipt.json` with the frames, hierarchy dumps and
    `composer-picker-*-trace.json` from the proof artifact, including on failure.
-   Each fresh install gets a separate loopback mock world. `close` and
-   `backdrop` send once, capturing the held start before explicit release;
-   `reopen` sends nothing. The backdrop is pointer-only and uses the measured
-   sheet/safe-area gap; if the native hierarchy flattens the bounded sheet
-   ancestor, the lane names that missing prerequisite rather than guessing a tap.
+   `close` and `backdrop` each boot a newly created simulator with an empty
+   Keychain and a distinct loopback relay. Both are reaped before the next
+   trial. The baseline conditionally dismisses the native notification primer
+   with **Not now**, then checks it is gone. The trial requires the app's own
+   login and authenticated session/roster reads on that relay after host
+   setup; the host preflight cannot satisfy this assertion. Each trial sends
+   once. The pointer-only backdrop uses the measured sheet/safe-area gap; if
+   the hierarchy flattens the sheet ancestor, the lane reports it rather than
+   guessing a tap.
+
+**Immediate reopen is unexercised in this dispatch.** The pinned Maestro
+2.11.0 [iOS driver](https://github.com/mobile-dev-inc/Maestro/blob/cli-2.11.0/maestro-client/src/main/java/maestro/drivers/IOSDriver.kt#L492-L508)
+waits for a static screen even with a zero tap settle timeout. Two gestures
+in one YAML flow do not prove an unsettled reopen. Reintroducing the trial
+requires an independently verified native gesture path and measured gesture
+and UIKit event ordering.
 
 The pinned Swift pod patch compiles only into simulator targets. It does
 nothing unless a simulator process is launched with the diagnostic argument.
@@ -32,10 +43,14 @@ which will they complete. A did-hide after will-show on the same window is
 an observed ordering, not proof of pairing; if absent, it is unexercised.
 A display tick does not force layout. There is no new keyboard authority.
 
-The real app's start request times out in 20 seconds. Instead of a separate
-AX dump during that lease, the driver requests one sandboxed presentation
-capture of the pending echo and dock, then checks the relay still holds the
-acknowledgement before releasing it. The pending and adopted endpoint frames
-and tail delta do not prove that there was no intermediate transient. A
-missing/non-unique geometry box, closed barrier, extra wire command or lost
-trace record is not a pass.
+The real app's start request times out in 20 seconds. The proof bounds its
+pending work using that budget from observed POST ingress (an outer bound;
+the client starts earlier), not the mock's longer barrier lease. After the
+pending UI assertion and a held-start check, it writes a one-use nonce. Swift
+atomically acknowledges it with presentation boxes from a display tick no
+older than the request, in the Core Animation monotonic timebase. The later
+PNG is separately bracketed on the driver's monotonic clock; it is not the
+exact sampled frame. Only the same still-held start may be released. A
+missing, stale, mismatched, or late receipt is inconclusive; there is no
+screenshot-only pass or Send retry. The pending and adopted endpoint frames
+and tail delta do not prove there was no intermediate transient.
