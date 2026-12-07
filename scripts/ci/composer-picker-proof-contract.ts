@@ -20,6 +20,10 @@ export const PENDING_TRIGGER =
 	"Library/Caches/lop-composer-picker-pending.trigger";
 export const PENDING_FILE = "Library/Caches/lop-composer-picker-pending.json";
 const COMMIT_SHA = /^[0-9a-f]{40}$/;
+const ARCHIVE_SHA = /^[0-9a-f]{64}$/;
+const RUN_ID = /^[1-9][0-9]*$/;
+export const PICKER_BRANCH = "test/mobile-composer-native-proof";
+export const PICKER_ADHOC_ARTIFACT = "ios-simulator-composer-picker-adhoc";
 export const PICKER_BARRIER = "composer-start";
 export const PICKER_DRAFT = "Synthetic picker proof";
 const FIXTURE_AGENT_LABEL = "Fixture Agent";
@@ -33,26 +37,45 @@ const START_PATH = "/api/sessions/start";
 /** Only the isolated app can make these requests after the host preflight and
  * control login finish. Confirm the new relay handled an actual native login,
  * cookie-bearing list, and picker roster; Connected by itself is not enough. */
-export function pickerConnection(rows: RecordedRequest[], after: number) {
+export function pickerRestoredList(rows: RecordedRequest[], after: number) {
+	const list = rows
+		.slice(after)
+		.find((r) => authenticatedRead(r, "/api/sessions"));
+	assert(list, "fresh native process did not read the saved relay with auth");
+	return { restoredListSeq: list.seq };
+}
+
+function authenticatedRead(r: RecordedRequest, path: string) {
+	return (
+		r.method === "GET" &&
+		typeof r.path === "string" &&
+		r.path.split("?")[0] === path &&
+		r.status === 200 &&
+		r.cookie === "present"
+	);
+}
+
+export function pickerConnection(
+	rows: RecordedRequest[],
+	after: number,
+	requireRoster = true,
+) {
 	const app = rows.slice(after);
 	const login = app.find(
 		(r) => r.method === "POST" && r.path === "/login" && r.status === 303,
 	);
 	assert(login, "fresh relay did not record the app login after host setup");
 	const authenticated = (path: string) =>
-		app.find(
-			(r) =>
-				r.seq > login.seq &&
-				r.method === "GET" &&
-				typeof r.path === "string" &&
-				r.path.split("?")[0] === path &&
-				r.status === 200 &&
-				r.cookie === "present",
-		);
+		app.find((r) => r.seq > login.seq && authenticatedRead(r, path));
 	const list = authenticated("/api/sessions");
+	assert(
+		list,
+		"fresh relay did not record authenticated app list and roster reads",
+	);
+	if (!requireRoster) return { loginSeq: login.seq, listSeq: list.seq };
 	const roster = authenticated("/api/start-targets");
 	assert(
-		list && roster,
+		roster,
 		"fresh relay did not record authenticated app list and roster reads",
 	);
 	return { loginSeq: login.seq, listSeq: list.seq, rosterSeq: roster.seq };
@@ -95,18 +118,37 @@ export function remainingPickerStart(start: number, now = performance.now()) {
 	return left;
 }
 
-export function requirePickerArtifact(provenance: Provenance[], sha: string) {
+export function requirePickerArtifact(
+	provenance: Provenance[],
+	sha: string,
+	ref: string,
+) {
 	const [entry] = provenance;
 	assert(
 		provenance.length === 1 &&
-			entry?.role === "after" &&
-			entry.intended.artifactName === "ios-simulator" &&
-			entry.actual.event === "workflow_dispatch" &&
-			entry.actual.compiled.kind === "head" &&
+			ref === `refs/heads/${PICKER_BRANCH}` &&
 			COMMIT_SHA.test(sha) &&
+			entry?.role === "after" &&
+			entry.intended.artifactName === PICKER_ADHOC_ARTIFACT &&
+			entry.intended.sourceSha === sha &&
+			RUN_ID.test(entry.intended.runId) &&
+			ARCHIVE_SHA.test(entry.intended.sha256) &&
+			entry.actual.workflowPath === ".github/workflows/ios.yml" &&
+			entry.actual.event === "workflow_dispatch" &&
+			entry.actual.conclusion === "success" &&
+			entry.actual.headBranch === PICKER_BRANCH &&
+			entry.actual.headSha === sha &&
+			entry.actual.runId === entry.intended.runId &&
+			Number.isSafeInteger(entry.actual.artifactId) &&
+			entry.actual.artifactId > 0 &&
+			Number.isSafeInteger(entry.actual.runAttempt) &&
+			(entry.actual.runAttempt ?? 0) > 0 &&
+			entry.actual.artifactDigest === `sha256:${entry.intended.sha256}` &&
+			entry.actual.compiled.kind === "head" &&
 			entry.actual.compiled.sha === sha,
-		"composer-picker requires one unsigned ios.yml dispatch artifact compiled at the proof workflow SHA (no before artifact)",
+		"composer-picker requires the same-branch, same-workflow-SHA ad-hoc ios.yml dispatch artifact (no unsigned or before artifact)",
 	);
+	return entry;
 }
 
 export function padPickerRoster(relay: ReturnType<typeof createRelay>) {

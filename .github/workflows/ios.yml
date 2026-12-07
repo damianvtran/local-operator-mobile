@@ -35,6 +35,10 @@ on:
   # an explicit input AND main; export-only always takes precedence over upload.
   workflow_dispatch:
     inputs:
+      composer_picker_adhoc:
+        description: "Diagnostic branch only: build the composer picker simulator app with local ad-hoc identity"
+        type: boolean
+        default: false
       composer_keychain_checkpoint:
         description: "Diagnostic branch only: compare unsigned and ad-hoc Keychain fixtures (no app build)"
         type: boolean
@@ -125,7 +129,7 @@ jobs:
       - name: Refuse every route except the isolated manual checkpoint
         env:
           CHECKPOINT_REQUESTED: ${{ inputs.composer_keychain_checkpoint }}
-          CHECKPOINT_CONFLICT: ${{ inputs.signin_app_proof == true || inputs.signed_export_only == true || inputs.testflight_upload == true }}
+          CHECKPOINT_CONFLICT: ${{ inputs.composer_picker_adhoc == true || inputs.signin_app_proof == true || inputs.signed_export_only == true || inputs.testflight_upload == true }}
         run: python3 scripts/ci/composer-keychain-checkpoint/run.py --admit
 
   composer-keychain-checkpoint:
@@ -137,7 +141,7 @@ jobs:
       contents: read
     env:
       CHECKPOINT_REQUESTED: ${{ inputs.composer_keychain_checkpoint }}
-      CHECKPOINT_CONFLICT: ${{ inputs.signin_app_proof == true || inputs.signed_export_only == true || inputs.testflight_upload == true }}
+      CHECKPOINT_CONFLICT: ${{ inputs.composer_picker_adhoc == true || inputs.signin_app_proof == true || inputs.signed_export_only == true || inputs.testflight_upload == true }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -152,7 +156,7 @@ jobs:
           if-no-files-found: error
 
   signin-app-proof:
-    if: inputs.composer_keychain_checkpoint != true && github.event_name == 'workflow_dispatch' && inputs.signin_app_proof == true
+    if: inputs.composer_keychain_checkpoint != true && inputs.composer_picker_adhoc != true && github.event_name == 'workflow_dispatch' && inputs.signin_app_proof == true
     uses: ./.github/workflows/signin-app-proof.yml
 
   changes:
@@ -166,6 +170,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: ${{ inputs.composer_picker_adhoc != true }}
+
+      - name: Admit the exclusive composer picker build before macOS
+        if: inputs.composer_picker_adhoc == true
+        env:
+          PICKER_ADHOC: 'true'
+          PICKER_CONFLICT: ${{ inputs.composer_keychain_checkpoint == true || inputs.signin_app_proof == true || inputs.signed_export_only == true || inputs.testflight_upload == true }}
+        run: python3 scripts/ci/composer-picker-app.py --admit
 
       - name: Decide whether the native jobs are worth running
         id: diff
@@ -216,13 +228,18 @@ jobs:
   ios:
     name: iOS (simulator build, launch and frame)
     needs: changes
-    if: inputs.composer_keychain_checkpoint != true && needs.changes.outputs.native == 'true' && inputs.signin_app_proof != true
+    if: >-
+      inputs.composer_keychain_checkpoint != true && needs.changes.outputs.native == 'true' && inputs.signin_app_proof != true &&
+      (inputs.composer_picker_adhoc != true || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/mobile-composer-native-proof'))
     # `macos-26` is the image that carries Xcode 26.x, which is what Apple's
     # upload requirement is written against (ADR 0004).
     runs-on: macos-26
     # macOS minutes are the pipeline's bottleneck. A cold run is 12-20 minutes;
     # the bound is the diagnosis for a wedged one, not the budget.
     timeout-minutes: 60
+    env:
+      PICKER_ADHOC: ${{ inputs.composer_picker_adhoc == true }}
+      PICKER_CONFLICT: ${{ inputs.composer_keychain_checkpoint == true || inputs.signin_app_proof == true || inputs.signed_export_only == true || inputs.testflight_upload == true }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -232,6 +249,7 @@ jobs:
           # 36755424255, where this checkout had no `fetch-depth` and the step
           # failed with exactly that message.
           fetch-depth: 0
+          persist-credentials: ${{ inputs.composer_picker_adhoc != true }}
 
       - uses: pnpm/action-setup@v6
 
@@ -306,20 +324,31 @@ jobs:
         # never ran) or when the project declares more than one scheme.
         run: node scripts/ci/ios-project.ts --root ios
 
-      - name: Build for the simulator (no signing at all)
-        # `CODE_SIGNING_ALLOWED=NO` is what lets this run with ZERO secrets. It
-        # is not a way of ignoring a signing problem: a simulator build genuinely
-        # has no signing step, and the signed path is the `internal` job.
+      - name: Build for the simulator (unsigned by default)
+        # Only the admitted diagnostic variant gets Xcode's local '-' identity.
+        # The default keeps the original unsigned build flags.
         run: |
           set -euo pipefail
+          selected=$(python3 scripts/ci/composer-picker-app.py --build-args)
+          settings=()
+          while IFS= read -r flag; do settings+=("$flag"); done <<< "$selected"
           xcodebuild \
             -workspace "${{ steps.project.outputs.workspace }}" \
             -scheme "${{ steps.project.outputs.scheme }}" \
             -configuration Release \
             -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            CODE_SIGNING_ALLOWED=NO \
+            "${settings[@]}" \
             build
+
+      - name: Verify and record the local ad-hoc picker app identity
+        if: inputs.composer_picker_adhoc == true
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/launch"
+          python3 scripts/ci/composer-picker-app.py --write-identity \
+            "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphonesimulator" \
+            "$RUNNER_TEMP/launch/composer-picker-app-identity.json"
 
       - name: Assert the built Info.plist carries the local-network configuration
         # THE BUILT PRODUCT, NOT THE SOURCE PLIST. `plutil` reads the plist INSIDE
@@ -733,7 +762,7 @@ jobs:
         if: ${{ !cancelled() && steps.launch.outputs.launched_at != '' }}
         uses: actions/upload-artifact@v7
         with:
-          name: ios-simulator
+          name: ${{ inputs.composer_picker_adhoc == true && 'ios-simulator-composer-picker-adhoc' || 'ios-simulator' }}
           path: |
             ${{ runner.temp }}/frames/*.png
             ${{ runner.temp }}/launch/*
@@ -762,7 +791,7 @@ jobs:
     # This job shares environment: release with the signer because checking
     # secret presence must not bypass the environment's access/approval policy.
     if: >-
-      inputs.composer_keychain_checkpoint != true &&
+      inputs.composer_keychain_checkpoint != true && inputs.composer_picker_adhoc != true &&
       github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && (inputs.signed_export_only == true || inputs.testflight_upload == true)) || (github.event_name == 'push' && vars.IOS_INTERNAL_UPLOAD == 'true'))
     environment: release
     outputs:
@@ -787,7 +816,7 @@ jobs:
     # A merge alone is not permission to upload. Unset IOS_INTERNAL_UPLOAD
     # disables the push lane; protected main dispatches can validate export only.
     if: >-
-      inputs.composer_keychain_checkpoint != true &&
+      inputs.composer_keychain_checkpoint != true && inputs.composer_picker_adhoc != true &&
       needs.changes.outputs.native == 'true' && needs.credentials.outputs.all_present == 'true' &&
       github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && (inputs.signed_export_only == true || inputs.testflight_upload == true)) || (github.event_name == 'push' && vars.IOS_INTERNAL_UPLOAD == 'true'))
     runs-on: macos-26

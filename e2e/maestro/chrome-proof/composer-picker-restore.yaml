@@ -1,0 +1,28 @@
+# simctl cold-launched the same app without clearing or supplying a route.
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: "home-screen"
+    timeout: 78000
+- assertNotVisible:
+    id: "own-tunnel-screen"
+- assertNotVisible:
+    id: "own-tunnel-unsaved"
+# A fresh simulator can present the app-owned primer after connecting. Never
+# select Enable: that would introduce a system alert and notification state.
+- runFlow:
+    when:
+      visible:
+        id: "notification-primer-not-now"
+    commands:
+      - tapOn:
+          id: "notification-primer-not-now"
+- assertNotVisible:
+    id: "notification-primer"
+- extendedWaitUntil:
+    visible:
+      id: "home-identity-pill"
+    timeout: 30000
+- assertNotVisible:
+    id: "notification-primer"

@@ -66,12 +66,14 @@ import {
 	monitorPickerStart,
 	PENDING_FILE,
 	PENDING_TRIGGER,
+	PICKER_ADHOC_ARTIFACT,
 	PICKER_DRAFT,
 	PICKER_QUERY,
 	padPickerRoster,
 	parsePickerTrace,
 	pickerConnection,
 	pickerControl,
+	pickerRestoredList,
 	pickerSurface,
 	remainingPickerStart,
 	requestPendingGeometry,
@@ -157,6 +159,7 @@ function parseProvenance(raw: string): Provenance[] {
 	if (
 		!after ||
 		after.intended.runId !== env.PROOF_NATIVE_RUN_ID ||
+		after.intended.artifactName !== env.PROOF_NATIVE_ARTIFACT_NAME ||
 		after.intended.sha256 !== env.PROOF_NATIVE_ARTIFACT_SHA256
 	)
 		throw new Error(
@@ -855,6 +858,7 @@ async function composerPickerTrials(
 		mkdirSync(join(ROOT, "frames", dir), { recursive: true });
 		let tracePath: string | undefined;
 		let udid: string | undefined;
+		let connectionPassed = false;
 		const cleanupFailures: string[] = [];
 		const relayOffset = relays.length;
 		try {
@@ -912,6 +916,31 @@ async function composerPickerTrials(
 			};
 
 			const afterHostSetup = relay.mock.state.recorded.length;
+			await play("connect", 600);
+			result.nativeAdmission = pickerConnection(
+				relay.mock.state.recorded,
+				afterHostSetup,
+				false,
+			);
+			// A new process, not an in-memory Continue-without-saving route, must
+			// reach Home and read the same unique relay before any draft or picker input.
+			await sim(
+				"terminate-for-restore",
+				["terminate", device, build.bundleId],
+				120,
+			);
+			const afterTerminate = relay.mock.state.recorded.length;
+			await sim(
+				"launch-for-restore",
+				["launch", device, build.bundleId, TRACE_ARG],
+				120,
+			);
+			await play("restore", 600);
+			result.persistence = pickerRestoredList(
+				relay.mock.state.recorded,
+				afterTerminate,
+			);
+			connectionPassed = true;
 			await play("baseline", 600);
 			const baseline = composerFrame(await capture("baseline"));
 			result.baseline = baseline;
@@ -1113,6 +1142,10 @@ async function composerPickerTrials(
 			`composer-picker/${trial}: ${issues.length ? issues.join("; ") : "CAPTURED"}`,
 		);
 		if (issues.length) failures.push(trial);
+		if (!connectionPassed) {
+			laneReceipt.blockedAt = "native login / persistent Home checkpoint";
+			break; // Do not pay for a second fresh simulator after a setup failure.
+		}
 	}
 	assert(
 		failures.length === 0,
@@ -1123,8 +1156,38 @@ async function composerPickerTrials(
 try {
 	const selection = selectLanes(env.PROOF_LANES);
 	const pickerOnly = selection.lanes[0]?.id === COMPOSER_PICKER_LANE.id;
-	if (pickerOnly) requirePickerArtifact(provenance, env.GITHUB_SHA ?? "");
+	const picker = pickerOnly
+		? requirePickerArtifact(
+				provenance,
+				env.GITHUB_SHA ?? "",
+				env.GITHUB_REF ?? "",
+			)
+		: null;
+	assert(
+		picker || env.PROOF_NATIVE_ARTIFACT_NAME !== PICKER_ADHOC_ARTIFACT,
+		"ad-hoc artifact requires composer-picker",
+	);
 	const head = await extract(ZIP, env.PROOF_NATIVE_ARTIFACT_SHA256, "app");
+	if (picker) {
+		// The ZIP digest authenticates the transport. Verify the *actual* app's
+		// ad-hoc signature and compare its bytes to the archived producer receipt.
+		receipt.pickerAppIdentity = JSON.parse(
+			await run(
+				"verify-picker-app-identity",
+				"python3",
+				[
+					"scripts/ci/composer-picker-app.py",
+					"--verify-identity",
+					head.app,
+					join(ROOT, "app", "launch", "composer-picker-app-identity.json"),
+					picker.intended.sourceSha,
+					picker.actual.runId,
+					String(picker.actual.runAttempt),
+				],
+				120,
+			),
+		);
+	}
 	const base = BASE_ZIP
 		? await extract(BASE_ZIP, env.PROOF_BASE_ARTIFACT_SHA256, "base-app")
 		: null;
@@ -1139,10 +1202,22 @@ try {
 			120,
 		),
 	) as Listing;
-	const ios26 = runtimeFor(listing, 26);
+	const runtime26_5 = "com.apple.CoreSimulator.SimRuntime.iOS-26-5";
+	const ios26 = picker
+		? listing.runtimes.some(
+				(r) => r.identifier === runtime26_5 && r.isAvailable,
+			)
+			? runtime26_5
+			: null
+		: runtimeFor(listing, 26);
 	const ios18 = runtimeFor(listing, 18);
 	receipt.runtimes = { ios26, ios18 };
-	if (!ios26) throw new Error("no iOS 26 runtime on this runner");
+	if (!ios26)
+		throw new Error(
+			picker
+				? "composer-picker needs iOS 26.5"
+				: "no iOS 26 runtime on this runner",
+		);
 	note(
 		`runtimes: ios26=${ios26} ios18=${ios18 ?? "ABSENT (fallback lane skipped)"}`,
 	);

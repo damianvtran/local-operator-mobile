@@ -1830,6 +1830,8 @@ jobs:
       PROOF_LANES: ${{ inputs.proof_lanes }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -1874,10 +1876,12 @@ jobs:
           node --input-type=module - "$dir/provenance.json" <<'NODE'
           import { readFileSync } from 'node:fs';
           import { COMPOSER_PICKER_LANE, selectLanes } from './scripts/ci/chrome-ios-proof-contract.ts';
-          import { requirePickerArtifact } from './scripts/ci/composer-picker-proof-contract.ts';
+          import { PICKER_ADHOC_ARTIFACT, requirePickerArtifact } from './scripts/ci/composer-picker-proof-contract.ts';
           const { lanes } = selectLanes(process.env.PROOF_LANES);
           if (lanes[0]?.id === COMPOSER_PICKER_LANE.id)
-            requirePickerArtifact(JSON.parse(readFileSync(process.argv[2], 'utf8')), process.env.GITHUB_SHA);
+            requirePickerArtifact(JSON.parse(readFileSync(process.argv[2], 'utf8')), process.env.GITHUB_SHA, process.env.GITHUB_REF);
+          else if (process.env.AFTER_NAME === PICKER_ADHOC_ARTIFACT)
+            throw new Error('ad-hoc picker artifacts are only for the isolated composer-picker lane');
           NODE
           {
             echo "provenance=$(cat "$dir/provenance.json")"
@@ -1906,6 +1910,8 @@ jobs:
       PROOF_LANES: ${{ inputs.proof_lanes }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}

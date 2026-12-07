@@ -86,8 +86,8 @@ def command(stage, *args, timeout=None, allow_failure=False):
         return stdout, stderr, child.returncode
 
 
-def verify_app(app, adhoc):
-    executable = app / NAME
+def verify_app(app, adhoc, *, name=NAME, bundle=BUNDLE):
+    executable = app / name
     platform_info, _, _ = command('binary platform', 'xcrun', 'vtool', '-show-build', str(executable))
     require(re.search(rb'(?m)^\s*platform\s+IOSSIMULATOR\s*$', platform_info), 'not a simulator executable')
     architecture, _, _ = command('binary architecture', 'xcrun', 'lipo', '-archs', str(executable))
@@ -116,9 +116,9 @@ def verify_app(app, adhoc):
             except (ExpatError, ValueError, plistlib.InvalidFileException):
                 raise CheckError('simulator signature did not return an XML plist') from None
             require(isinstance(supplied, dict) and supplied.keys() <= {'application-identifier', 'get-task-allow'}
-                    and supplied.get('application-identifier', BUNDLE) == BUNDLE
+                    and supplied.get('application-identifier', bundle) == bundle
                     and type(supplied.get('get-task-allow', False)) is bool,
-                    'unexpected signature entitlements on simulator fixture')
+                    'unexpected signature entitlements on simulator app')
     return hashlib.sha256(executable.read_bytes()).hexdigest()
 
 

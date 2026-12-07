@@ -20,23 +20,34 @@ This checkpoint neither identifies the app's native error nor proves a fix.
 
 ### App artifact and picker proof
 
-1. With the candidate SHA recorded, dispatch the existing unsigned route:
-   `gh workflow run ios.yml --ref test/mobile-composer-native-proof`.
-   In that run, confirm `head_sha`, successful dependency install, pod install
-   and unsigned simulator build, and exactly one live `ios-simulator` artifact.
-2. Dispatch `gh workflow run e2e.yml --ref test/mobile-composer-native-proof -f proof_mode=chrome-ios-proof -f proof_lanes=composer-picker -f native_run_id=<ios-run> -f native_artifact_sha256=<digest> -f native_source_sha=<exact-sha>`.
-   The existing Ubuntu provenance job verifies GitHub metadata and rejects a
-   PR merge-ref build, a different commit, a baseline artifact, or a mixed lane
-   selection before the macOS job. Each trial takes its own neutral, same-draft
-   keyboard-down baseline; no baseline build is used.
+The green fixture checkpoint (47775713392) justifies trying the same Xcode
+ad-hoc mode on the Release simulator app. It did not identify the earlier
+app's `OSStatus`. The default iOS build remains unsigned.
+
+1. With the candidate SHA recorded, build only from the diagnostic branch:
+   `gh workflow run ios.yml --ref test/mobile-composer-native-proof -f composer_picker_adhoc=true`.
+   Do not combine it with any other mode. Confirm the completed build run's
+   `head_sha`, the one live `ios-simulator-composer-picker-adhoc` artifact ID,
+   and the build-time `launch/composer-picker-app-identity.json` (source SHA,
+   run/attempt, bundle and executable digest). No re-signing after download.
+2. Dispatch `gh workflow run e2e.yml --ref test/mobile-composer-native-proof -f proof_mode=chrome-ios-proof -f proof_lanes=composer-picker -f native_run_id=<ios-run> -f native_artifact_name=ios-simulator-composer-picker-adhoc -f native_artifact_sha256=<64-hex-digest> -f native_source_sha=<exact-sha>`.
+   Pass the raw 64 lowercase hex digits; remove GitHub's `sha256:` prefix.
+   Provenance checks the exact branch/SHA, run, workflow, artifact ID and
+   archive digest before macOS. The runner verifies the extracted app's
+   actual simulator Mach-O and ad-hoc signature against the archived identity
+   before install. No unsigned fallback, baseline artifact or mixed lanes.
 3. Read `receipt.json` with the frames, hierarchy dumps and
    `composer-picker-*-trace.json` from the proof artifact, including on failure.
    `close` and `backdrop` each boot a newly created simulator with an empty
    Keychain and a distinct loopback relay. Both are reaped before the next
    trial. The baseline conditionally dismisses the native notification primer
-   with **Not now**, then checks it is gone. The trial requires the app's own
-   login and authenticated session/roster reads on that relay after host
-   setup; the host preflight cannot satisfy this assertion. Each trial sends
+   with **Not now**, then checks it is gone. Before typing or opening the
+   picker, the app must log in, reach Home via Save and connect, then reach
+   Home again after a real process restart and make an authenticated list
+   request without re-entering credentials. `nativeAdmission` and
+   `persistence` are separate in the receipt; the host preflight cannot
+   satisfy either. If this checkpoint fails, the run stops after cleanup.
+   Otherwise it continues to the native roster and each trial sends
    once. The pointer-only backdrop uses the measured sheet/safe-area gap; if
    the hierarchy flattens the sheet ancestor, the lane reports it rather than
    guessing a tap.

@@ -1,24 +1,6 @@
-# simctl has already launched the fresh app with the diagnostic argument.
+# Persistent Home was already checked on a fresh native app process.
 appId: ${APP_ID}
 ---
-- runFlow: connect-relay-ios.yaml
-# A fresh simulator can present the app-owned primer after connecting. Never
-# select Enable: that would introduce a system alert and notification state.
-- runFlow:
-    when:
-      visible:
-        id: "notification-primer-not-now"
-    commands:
-      - tapOn:
-          id: "notification-primer-not-now"
-- assertNotVisible:
-    id: "notification-primer"
-- extendedWaitUntil:
-    visible:
-      id: "home-identity-pill"
-    timeout: 30000
-- assertNotVisible:
-    id: "notification-primer"
 - tapOn:
     id: "composer-input"
 - inputText: ${COMPOSER_DRAFT}

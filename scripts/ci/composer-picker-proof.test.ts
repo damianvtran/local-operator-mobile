@@ -25,6 +25,7 @@ import {
 	parsePickerTrace,
 	pickerConnection,
 	pickerControl,
+	pickerRestoredList,
 	pickerSurface,
 	readPendingGeometry,
 	remainingPickerStart,
@@ -36,11 +37,12 @@ import type { Provenance } from "./native-artifact-provenance.ts";
 import { probeNativeRelay } from "./native-relay-preflight.ts";
 
 const sha = "b".repeat(40);
+const ref = "refs/heads/test/mobile-composer-native-proof";
 const artifact: Provenance = {
 	role: "after",
 	intended: {
 		runId: "1",
-		artifactName: "ios-simulator",
+		artifactName: "ios-simulator-composer-picker-adhoc",
 		sha256: "a".repeat(64),
 		sourceSha: sha,
 	},
@@ -48,12 +50,12 @@ const artifact: Provenance = {
 		runId: "1",
 		workflowPath: ".github/workflows/ios.yml",
 		event: "workflow_dispatch",
-		headBranch: "test/composer-picker",
+		headBranch: "test/mobile-composer-native-proof",
 		headSha: sha,
 		runAttempt: 1,
 		conclusion: "success",
 		artifactId: 2,
-		artifactDigest: "a".repeat(64),
+		artifactDigest: `sha256:${"a".repeat(64)}`,
 		compiled: { kind: "head", sha },
 	},
 };
@@ -65,33 +67,39 @@ it("requires an isolated explicit lane and a literal same-SHA dispatch build", (
 		lanes: [{ id: "composer-picker" }],
 	});
 	expect(() => selectLanes("composer-picker,d1-se-dark")).toThrow("on its own");
-	expect(() => requirePickerArtifact([artifact], sha)).not.toThrow();
-	expect(() => requirePickerArtifact([artifact], "e".repeat(40))).toThrow(
-		"workflow SHA",
+	expect(() => requirePickerArtifact([artifact], sha, ref)).not.toThrow();
+	for (const changed of [
+		{
+			...artifact,
+			intended: { ...artifact.intended, artifactName: "ios-simulator" },
+		},
+		{ ...artifact, actual: { ...artifact.actual, headBranch: "main" } },
+		{ ...artifact, actual: { ...artifact.actual, runId: "3" } },
+		{
+			...artifact,
+			actual: { ...artifact.actual, workflowPath: ".github/workflows/e2e.yml" },
+		},
+		{ ...artifact, actual: { ...artifact.actual, artifactId: 0 } },
+		{
+			...artifact,
+			actual: { ...artifact.actual, artifactDigest: "a".repeat(64) },
+		},
+		{ ...artifact, actual: { ...artifact.actual, event: "pull_request" } },
+	])
+		expect(() => requirePickerArtifact([changed], sha, ref)).toThrow("ad-hoc");
+	expect(() =>
+		requirePickerArtifact([artifact], sha, "refs/heads/main"),
+	).toThrow("ad-hoc");
+	expect(() => requirePickerArtifact([artifact], "e".repeat(40), ref)).toThrow(
+		"ad-hoc",
 	);
 	expect(() =>
-		requirePickerArtifact([artifact, { ...artifact, role: "before" }], sha),
-	).toThrow("no before");
-	expect(() =>
 		requirePickerArtifact(
-			[
-				{
-					...artifact,
-					actual: {
-						...artifact.actual,
-						event: "pull_request",
-						compiled: {
-							kind: "pull_request-merge",
-							headSha: sha,
-							ref: "refs/pull/449/merge",
-							note: "not the head",
-						},
-					},
-				},
-			],
+			[artifact, { ...artifact, role: "before" }],
 			sha,
+			ref,
 		),
-	).toThrow("ios.yml dispatch");
+	).toThrow("ad-hoc");
 });
 
 const node = (
@@ -323,6 +331,28 @@ describe("actual loopback relay controls", () => {
 			roster.teams.length +
 				roster.agents.filter((agent) => agent.source !== "builtin").length,
 		).toBe(13);
+		const admission = pickerConnection(
+			relay.state.recorded,
+			afterHostSetup,
+			false,
+		);
+		expect(admission.listSeq).toBeGreaterThan(admission.loginSeq);
+		const beforeCold = relay.state.recorded.length;
+		expect(() => pickerRestoredList(relay.state.recorded, beforeCold)).toThrow(
+			"fresh native process",
+		);
+		const refusedCold = await fetch(`${url}/api/sessions`);
+		expect(refusedCold.status).toBe(401);
+		await refusedCold.arrayBuffer();
+		expect(() => pickerRestoredList(relay.state.recorded, beforeCold)).toThrow(
+			"fresh native process",
+		);
+		const restoredList = await fetch(`${url}/api/sessions`, { headers });
+		expect(restoredList.status).toBe(200);
+		await restoredList.arrayBuffer();
+		expect(
+			pickerRestoredList(relay.state.recorded, beforeCold).restoredListSeq,
+		).toBeGreaterThan(admission.listSeq);
 		const native = pickerConnection(relay.state.recorded, afterHostSetup);
 		expect(native.listSeq).toBeGreaterThan(native.loginSeq);
 		expect(native.rosterSeq).toBeGreaterThan(native.listSeq);

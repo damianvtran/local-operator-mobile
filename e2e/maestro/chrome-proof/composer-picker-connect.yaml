@@ -1,0 +1,8 @@
+# Only the real Save and connect path can reach this Home checkpoint.
+appId: ${APP_ID}
+---
+- runFlow: connect-relay-ios.yaml
+- assertNotVisible:
+    id: "own-tunnel-unsaved"
+- assertNotVisible:
+    id: "own-tunnel-screen"
