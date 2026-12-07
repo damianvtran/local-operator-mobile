@@ -40,6 +40,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRelay } from "../../tools/mock-relay/relay.ts";
 import {
+	COMPOSER_CONNECTION_LANE,
 	COMPOSER_PICKER_LANE,
 	collectChromeFrames,
 	DRAG_FLOWS,
@@ -62,8 +63,11 @@ import {
 import {
 	admittedSend,
 	composerFrame,
+	connectionMilestone,
+	connectionTestFlow,
 	heldStart,
 	monitorPickerStart,
+	observeConnection,
 	PENDING_FILE,
 	PENDING_TRIGGER,
 	PICKER_ADHOC_ARTIFACT,
@@ -77,6 +81,7 @@ import {
 	pickerSurface,
 	remainingPickerStart,
 	requestPendingGeometry,
+	requireConnectionArtifact,
 	requirePickerArtifact,
 	TRACE_ARG,
 	TRACE_FILE,
@@ -387,6 +392,8 @@ async function startRelay(scenario: string, trial?: string): Promise<Slot> {
 		publisher,
 		shutdown: async () => {
 			await relay.shutdown();
+			// Connection-only publishes its smaller allowlisted ingress receipt.
+			if (trial === COMPOSER_CONNECTION_LANE.id) return;
 			writeFileSync(
 				join(ROOT, `relay-${trial ?? scenario}-requests.json`),
 				JSON.stringify(
@@ -594,6 +601,7 @@ async function runFlow(
 	sampleMs?: number,
 	render?: Record<string, number>,
 	extra?: Record<string, string>,
+	generated?: string,
 ): Promise<DragSample[]> {
 	const flowLog = join(
 		ROOT,
@@ -608,16 +616,17 @@ async function runFlow(
 		 *  so the file and output directory carry the command sequence. */
 		let flowPath = `e2e/maestro/chrome-proof/${file}`;
 		let outputName = file;
-		if (render) {
+		if (render || generated !== undefined) {
 			outputName = `${sequence + 1}-${file}`;
 			flowPath = join(ROOT, "flows", flat(lane), outputName);
 			mkdirSync(join(ROOT, "flows", flat(lane)), { recursive: true });
 			writeFileSync(
 				flowPath,
-				renderFlow(
-					readFileSync(`e2e/maestro/chrome-proof/${file}`, "utf8"),
-					render,
-				),
+				generated ??
+					renderFlow(
+						readFileSync(`e2e/maestro/chrome-proof/${file}`, "utf8"),
+						render ?? {},
+					),
 			);
 		}
 		const name = `maestro-${lane}-${file}`;
@@ -652,7 +661,8 @@ async function runFlow(
 	} catch (error) {
 		try {
 			await shot(udid, lane, `failure-${file.replace(".yaml", "")}`);
-			await hierarchy(udid, lane, `failure-${file.replace(".yaml", "")}`);
+			if (lane !== COMPOSER_CONNECTION_LANE.id)
+				await hierarchy(udid, lane, `failure-${file.replace(".yaml", "")}`);
 		} catch {
 			/* best effort; never masks the real error */
 		}
@@ -1153,11 +1163,114 @@ async function composerPickerTrials(
 	);
 }
 
+/** One setup and one native Test tap. If the boundary is red, retain the
+ * frame and ingress and stop: no retries, draft, picker or Send. */
+async function composerConnectionProof(
+	deviceType: string,
+	runtime: string,
+	build: { app: string; bundleId: string },
+	result: Record<string, unknown>,
+) {
+	const lane = COMPOSER_CONNECTION_LANE.id;
+	mkdirSync(join(ROOT, "frames", lane), { recursive: true });
+	const udid = await createChromeSimulator(lane, deviceType, runtime);
+	result.udid = udid;
+	await bootChromeSimulator(udid, lane, COMPOSER_CONNECTION_LANE.theme);
+	const relay = await startRelay("start-targets", lane);
+	const wire = observeConnection(relay.mock.handler);
+	const play = (file: string, generated?: string) =>
+		runFlow(
+			udid,
+			lane,
+			build.bundleId,
+			relay,
+			file,
+			600,
+			undefined,
+			undefined,
+			undefined,
+			generated,
+		);
+	try {
+		await run(
+			"install-connection",
+			"xcrun",
+			["simctl", "install", udid, build.app],
+			180,
+		);
+		const app = (action: "launch" | "terminate") =>
+			run(
+				`${action}-connection`,
+				"xcrun",
+				["simctl", action, udid, build.bundleId],
+				120,
+			);
+		await app("launch");
+		const template = readFileSync(
+			"e2e/maestro/chrome-proof/connect-relay-ios.yaml",
+			"utf8",
+		);
+		let uiConnected = false;
+		let milestone: ReturnType<typeof connectionMilestone>;
+		const nativeStart = relay.mock.state.recorded.length;
+		result.stage = "native Test";
+		try {
+			// Welcome is the first assertion (driver/app readiness). Don't
+			// infer that a completed tap delivered an onPress, or scroll to hunt
+			// for success: Test and its adjacent verdict share the same region.
+			await play("composer-connection-test.yaml", connectionTestFlow(template));
+			uiConnected = true;
+		} finally {
+			const testRequests = wire.requests.map((row) => ({ ...row }));
+			milestone = connectionMilestone(uiConnected, testRequests);
+			result.test = {
+				milestone,
+				uiConnected,
+				requests: testRequests,
+			};
+		}
+		assert(
+			milestone === "test-connected",
+			"Test verdict lacks relay wire admission",
+		);
+		result.nativeAdmission = pickerConnection(
+			relay.mock.state.recorded,
+			nativeStart,
+			false,
+		);
+		await shot(udid, lane, "test-connected");
+		result.stage = "Save and connect";
+		await play("composer-connection-save.yaml");
+		await shot(udid, lane, "saved-home");
+		result.stage = "cold restore";
+		await app("terminate");
+		const afterTerminate = relay.mock.state.recorded.length;
+		await app("launch");
+		await play("composer-connection-restore.yaml");
+		result.persistence = pickerRestoredList(
+			relay.mock.state.recorded,
+			afterTerminate,
+		);
+		await shot(udid, lane, "restored-home");
+		result.verdict = "persistent Home verified; no picker or Send";
+	} finally {
+		wire.stop();
+		result.requests = wire.requests;
+		result.unexpectedPickerOrSendIngress = wire.unexpected();
+		assert(
+			wire.unexpected() === 0,
+			"connection-only run unexpectedly reached picker or Send",
+		);
+	}
+}
+
 try {
 	const selection = selectLanes(env.PROOF_LANES);
 	const pickerOnly = selection.lanes[0]?.id === COMPOSER_PICKER_LANE.id;
-	const picker = pickerOnly
-		? requirePickerArtifact(
+	const connectionOnly = selection.lanes[0]?.id === COMPOSER_CONNECTION_LANE.id;
+	const diagnostic = connectionOnly || pickerOnly;
+	const picker = diagnostic
+		? (connectionOnly ? requireConnectionArtifact : requirePickerArtifact)(
 				provenance,
 				env.GITHUB_SHA ?? "",
 				env.GITHUB_REF ?? "",
@@ -1165,7 +1278,7 @@ try {
 		: null;
 	assert(
 		picker || env.PROOF_NATIVE_ARTIFACT_NAME !== PICKER_ADHOC_ARTIFACT,
-		"ad-hoc artifact requires composer-picker",
+		"ad-hoc artifact requires an explicit composer diagnostic",
 	);
 	const head = await extract(ZIP, env.PROOF_NATIVE_ARTIFACT_SHA256, "app");
 	if (picker) {
@@ -1225,8 +1338,8 @@ try {
 	// Two relays for the whole run: a working session with tasks/agents and a
 	// queued message (the record's "streaming" state), and the idle world whose
 	// home + sidebar are the empty/populated states.
-	const working = pickerOnly ? null : await startRelay("subagent-running");
-	const idle = pickerOnly ? null : await startRelay("idle");
+	const working = diagnostic ? null : await startRelay("subagent-running");
+	const idle = diagnostic ? null : await startRelay("idle");
 
 	/* PROOF_LANES can only REDUCE coverage: a narrowed run is a gesture proof for
 	 * the named lanes, never the full chrome proof, so it says so first in its
@@ -1247,13 +1360,15 @@ try {
 		const laneReceipt: Record<string, unknown> = { ...lane, runtime };
 		(receipt.lanes as unknown[]).push(laneReceipt);
 		if (!runtime || !deviceType) {
-			if (pickerOnly)
-				throw new Error(
-					`composer-picker needs ${lane.device} on iOS ${lane.os}`,
-				);
+			if (diagnostic)
+				throw new Error(`${lane.id} needs ${lane.device} on iOS ${lane.os}`);
 			laneReceipt.verdict = `SKIPPED: ${!runtime ? `no iOS ${lane.os} runtime` : `no device type "${lane.device}"`}`;
 			note(`${lane.id}: ${laneReceipt.verdict as string}`);
 			save();
+			continue;
+		}
+		if (connectionOnly) {
+			await composerConnectionProof(deviceType, runtime, head, laneReceipt);
 			continue;
 		}
 		if (pickerOnly) {
@@ -1499,9 +1614,11 @@ try {
 	if (laneFailures.length > 0)
 		throw new Error(`lanes failed: ${laneFailures.join(",")}`);
 	receipt.verdict = lead(
-		pickerOnly
-			? "CAPTURED (composer-picker diagnostic only, not a fix or a native-causality verdict)"
-			: `CAPTURED (presence assertions only; geometry is measured from the hierarchies and the PNGs)${dragSummary.length ? `; keyboard drag: ${dragSummary.join(", ")}` : ""}`,
+		connectionOnly
+			? "CAPTURED (connection only; composer untested)"
+			: pickerOnly
+				? "CAPTURED (composer-picker diagnostic only, not a fix or a native-causality verdict)"
+				: `CAPTURED (presence assertions only; geometry is measured from the hierarchies and the PNGs)${dragSummary.length ? `; keyboard drag: ${dragSummary.join(", ")}` : ""}`,
 	);
 } catch (error) {
 	failure = error instanceof Error ? error.message : String(error);

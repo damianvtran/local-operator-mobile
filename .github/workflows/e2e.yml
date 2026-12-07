@@ -100,7 +100,7 @@ on:
       # wallet, not a coverage decision: it picks which lanes run, so a narrowed
       # run is a gesture proof of those lanes and never a full-proof claim.
       proof_lanes:
-        description: "chrome-ios-proof only: comma-separated default lane ids (empty = default matrix), or composer-picker alone"
+        description: "chrome-ios-proof: default matrix (empty), selected default lanes, composer-picker alone, or composer-connection alone"
         type: string
         default: ""
   schedule:
@@ -192,8 +192,14 @@ jobs:
         env:
           PROOF_MODE: ${{ inputs.proof_mode || 'full' }}
           PROOF_STAGE: ${{ inputs.proof_stage || 'full' }}
+          PROOF_LANES: ${{ inputs.proof_lanes }}
         run: |
           set -euo pipefail
+          if [[ "$PROOF_LANES" =~ (^|,)[[:space:]]*composer-connection[[:space:]]*(,|$) ]]; then
+            test "$GITHUB_EVENT_NAME" = workflow_dispatch
+            test "$GITHUB_REF" = refs/heads/test/mobile-composer-native-proof
+            test "$PROOF_MODE" = chrome-ios-proof
+          fi
           case "$PROOF_MODE" in
             full) test "$PROOF_STAGE" = full ;;
             s15-proof) test "$GITHUB_EVENT_NAME" = workflow_dispatch; test "$PROOF_STAGE" = full ;;
@@ -1875,13 +1881,15 @@ jobs:
             "${before[@]}" --out "$dir/provenance.json"
           node --input-type=module - "$dir/provenance.json" <<'NODE'
           import { readFileSync } from 'node:fs';
-          import { COMPOSER_PICKER_LANE, selectLanes } from './scripts/ci/chrome-ios-proof-contract.ts';
-          import { PICKER_ADHOC_ARTIFACT, requirePickerArtifact } from './scripts/ci/composer-picker-proof-contract.ts';
+          import { COMPOSER_CONNECTION_LANE, COMPOSER_PICKER_LANE, selectLanes } from './scripts/ci/chrome-ios-proof-contract.ts';
+          import { PICKER_ADHOC_ARTIFACT, requireConnectionArtifact, requirePickerArtifact } from './scripts/ci/composer-picker-proof-contract.ts';
           const { lanes } = selectLanes(process.env.PROOF_LANES);
-          if (lanes[0]?.id === COMPOSER_PICKER_LANE.id)
-            requirePickerArtifact(JSON.parse(readFileSync(process.argv[2], 'utf8')), process.env.GITHUB_SHA, process.env.GITHUB_REF);
-          else if (process.env.AFTER_NAME === PICKER_ADHOC_ARTIFACT)
-            throw new Error('ad-hoc picker artifacts are only for the isolated composer-picker lane');
+          const lane = lanes[0]?.id;
+          if (lane === COMPOSER_PICKER_LANE.id || lane === COMPOSER_CONNECTION_LANE.id) {
+            const validate = lane === COMPOSER_CONNECTION_LANE.id ? requireConnectionArtifact : requirePickerArtifact;
+            validate(JSON.parse(readFileSync(process.argv[2], 'utf8')), process.env.GITHUB_SHA, process.env.GITHUB_REF);
+          } else if (process.env.AFTER_NAME === PICKER_ADHOC_ARTIFACT)
+            throw new Error('ad-hoc picker artifacts require an explicit composer diagnostic lane');
           NODE
           {
             echo "provenance=$(cat "$dir/provenance.json")"

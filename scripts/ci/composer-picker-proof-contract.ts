@@ -150,6 +150,128 @@ export function requirePickerArtifact(
 	return entry;
 }
 
+// One exception for connection diagnosis only: the reviewed producer whose
+// exact bytes launched Welcome. Never use the consumer SHA to relabel it.
+const CONNECTION_PRODUCER = {
+	source: "3357f982046f83e93463fec1c6913693655500a4",
+	run: "47789823739",
+	attempt: 1,
+	artifact: 16049282043,
+	digest: "4bff958067d9d9ddce80077b5ed6bacb55613038f167ce29a95e1d432da1d4e4",
+} as const;
+
+export function requireConnectionArtifact(
+	provenance: Provenance[],
+	consumer: string,
+	ref: string,
+) {
+	assert(
+		COMMIT_SHA.test(consumer),
+		"connection proof requires a literal consumer SHA",
+	);
+	const entry = requirePickerArtifact(
+		provenance,
+		CONNECTION_PRODUCER.source,
+		ref,
+	);
+	assert(
+		entry.intended.runId === CONNECTION_PRODUCER.run &&
+			entry.intended.sha256 === CONNECTION_PRODUCER.digest &&
+			entry.actual.runAttempt === CONNECTION_PRODUCER.attempt &&
+			entry.actual.artifactId === CONNECTION_PRODUCER.artifact,
+		"connection proof refuses any artifact except the reviewed producer run, attempt, id and digest",
+	);
+	return entry;
+}
+
+type ConnectionRequest = {
+	method: "POST" | "GET";
+	path: "/login" | "/api/sessions";
+	status: number | null;
+};
+
+export function connectionMilestone(
+	uiConnected: boolean,
+	requests: readonly ConnectionRequest[],
+) {
+	const login = requests.findIndex(
+		(r) => r.method === "POST" && r.path === "/login" && r.status === 303,
+	);
+	const wire =
+		login !== -1 &&
+		requests
+			.slice(login + 1)
+			.some(
+				(r) =>
+					r.method === "GET" && r.path === "/api/sessions" && r.status === 200,
+			);
+	if (wire)
+		return uiConnected ? "test-connected" : "wire-admitted-without-ui-verdict";
+	if (uiConnected) return "ui-verdict-without-wire-admission";
+	if (requests.some((r) => r.status !== null))
+		return "wire-response-without-admission";
+	return requests.length ? "ingress-without-response" : "no-test-evidence";
+}
+
+/** Subscribe only after host probes finish. Don't record headers, query
+ * values, body, or raw network errors, even if an unexpected route arrives. */
+export function observeConnection(
+	server: ReturnType<typeof createRelay>["handler"],
+) {
+	const requests: ConnectionRequest[] = [];
+	let unexpected = 0;
+	const watch = (
+		req: IncomingMessage,
+		res: import("node:http").ServerResponse,
+	) => {
+		const path = req.url?.split("?")[0];
+		const method = req.method;
+		if (
+			path === START_PATH ||
+			path === "/api/start-targets" ||
+			path?.endsWith("/command")
+		)
+			unexpected++;
+		if (
+			!(
+				(method === "POST" && path === "/login") ||
+				(method === "GET" && path === "/api/sessions")
+			)
+		)
+			return;
+		const row: ConnectionRequest = { method, path, status: null };
+		requests.push(row);
+		res.once("finish", () => {
+			row.status = res.statusCode;
+		});
+	};
+	server.prependListener("request", watch);
+	return {
+		requests,
+		unexpected: () => unexpected,
+		stop: () => {
+			server.off("request", watch);
+		},
+	};
+}
+
+/** Keep the known real form walk byte-for-byte; only this gate replaces the
+ * Test-and-Save tail, so the existing picker lane does not change behavior. */
+export function connectionTestFlow(template: string) {
+	const boundary = '- tapOn:\n    id: "own-tunnel-test"\n';
+	const [prefix, suffix, extra] = template.split(boundary);
+	assert(
+		prefix && suffix && !extra,
+		"expected a unique native Test tap in the shared form flow",
+	);
+	return `${prefix}${boundary}    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      text: "Connected"
+    timeout: 15000
+`;
+}
+
 export function padPickerRoster(relay: ReturnType<typeof createRelay>) {
 	const roster = relay.state.world.startTargets;
 	assert(

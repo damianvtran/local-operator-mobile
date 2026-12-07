@@ -1,0 +1,11 @@
+# A fresh process must return to Home without credentials or a saved-route seed.
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: "home-screen"
+    timeout: 78000
+- assertNotVisible:
+    id: "own-tunnel-screen"
+- assertNotVisible:
+    id: "own-tunnel-unsaved"

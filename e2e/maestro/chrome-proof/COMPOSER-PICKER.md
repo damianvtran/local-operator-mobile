@@ -18,6 +18,36 @@ successful ad-hoc round trip. `fail` means the two valid receipts did not show
 that contrast. Missing receipts, setup or cleanup failures are `inconclusive`.
 This checkpoint neither identifies the app's native error nor proves a fix.
 
+### Connection-only diagnostic (reuse the reviewed artifact; no build)
+
+After review and push, dispatch once on the diagnostic branch:
+
+```sh
+gh workflow run e2e.yml --ref test/mobile-composer-native-proof \
+  -f proof_mode=chrome-ios-proof -f proof_lanes=composer-connection \
+  -f native_run_id=47789823739 -f native_artifact_name=ios-simulator-composer-picker-adhoc \
+  -f native_source_sha=3357f982046f83e93463fec1c6913693655500a4 \
+  -f native_artifact_sha256=4bff958067d9d9ddce80077b5ed6bacb55613038f167ce29a95e1d432da1d4e4
+```
+
+The only admitted producer is artifact `16049282043`, attempt 1, from that
+exact diagnostic build. The newer consumer SHA is reported separately; the
+regular picker lane still requires matching producer/consumer SHAs. If the
+artifact has expired or identity verification fails, stop; don't substitute
+another build. No `base_*` inputs or extra lanes.
+
+One simulator and one synthetic loopback relay. The real form submits one
+Test tap with retries disabled. A visible **Connected** verdict and the app's
+own authenticated login/list must both pass before Save. Save must reach
+Home, and cold launch must reach Home and read the same relay without input.
+The connection receipt separates ingress with no response, ineligible HTTP
+responses, and wire/UI admission. `status: null` means no completed response,
+not that the user tap was missed. The failed stage is photographed; no extra
+hierarchy retry, second simulator, picker, Send, or app build. Read the
+`composer-connection` lane in `receipt.json` and `frames/composer-connection`.
+This cannot show the composer is fixed; that requires baseline/candidate
+proof on the original picker → dismiss → Send path.
+
 ### App artifact and picker proof
 
 The green fixture checkpoint (47775713392) justifies trying the same Xcode

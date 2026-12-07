@@ -36,6 +36,11 @@ export const COMPOSER_PICKER_LANE: Lane = {
 	theme: "dark",
 };
 
+export const COMPOSER_CONNECTION_LANE: Lane = {
+	...COMPOSER_PICKER_LANE,
+	id: "composer-connection",
+};
+
 export const LANES: readonly Lane[] = [
 	// D1: home-button phone, R = 0 → r_b = 16, inner padding 2.
 	{
@@ -142,6 +147,10 @@ export function selectLanes(
 		.map((id) => id.trim())
 		.filter((id) => id.length > 0);
 	if (requested.length === 0) return { lanes, requested: [], narrowed: false };
+	if (lanes === LANES && requested.includes(COMPOSER_CONNECTION_LANE.id)) {
+		assert(requested.length === 1, "composer-connection must run on its own");
+		return { lanes: [COMPOSER_CONNECTION_LANE], requested, narrowed: true };
+	}
 	if (lanes === LANES && requested.includes(COMPOSER_PICKER_LANE.id)) {
 		assert(requested.length === 1, "composer-picker must run on its own");
 		return { lanes: [COMPOSER_PICKER_LANE], requested, narrowed: true };
