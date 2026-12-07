@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, watch, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
-import { dirname } from "node:path";
 import type {
 	createRelay,
 	RecordedRequest,
@@ -472,9 +471,10 @@ export function readPendingGeometry(raw: string, nonce: string) {
 	};
 }
 
-/** Swift atomically renames the acknowledgement into place. Subscribe before
- * writing, then read once immediately too; neither a sleep nor a new timeout
- * defines the frame. Never accept a preexisting or mismatched acknowledgement. */
+/** Swift atomically renames the acknowledgement into place. Recheck the one
+ * expected path within the existing start budget: Darwin can coalesce the
+ * rename, and Vitest workers can miss it entirely. The native frame timestamp
+ * and nonce, not the polling interval, decide whether the capture is valid. */
 export async function requestPendingGeometry(
 	trigger: string,
 	file: string,
@@ -485,9 +485,9 @@ export async function requestPendingGeometry(
 	const requestedAt = performance.now();
 	const geometry = await new Promise<ReturnType<typeof readPendingGeometry>>(
 		(resolve, reject) => {
-			let watcher: ReturnType<typeof watch> | undefined;
+			let timer: ReturnType<typeof setInterval> | undefined;
 			const cleanup = () => {
-				watcher?.close();
+				clearInterval(timer);
 				budget.removeEventListener("abort", onAbort);
 			};
 			const fail = (error: unknown) => {
@@ -516,12 +516,9 @@ export async function requestPendingGeometry(
 					!existsSync(file),
 					"pending receipt predates the capture request",
 				);
-				// Darwin can report only the temporary basename for a coalesced
-				// atomic rename. The exact output path and nonce are the gate.
-				watcher = watch(dirname(file), check);
-				watcher.on("error", fail);
 				budget.addEventListener("abort", onAbort, { once: true });
-				writeFileSync(trigger, nonce, { flag: "r+" }); // writes the watched inode, not a replacement
+				writeFileSync(trigger, nonce, { flag: "r+" }); // writes Swift's watched inode, not a replacement
+				timer = setInterval(check, 20);
 				check();
 			} catch (error) {
 				fail(error);

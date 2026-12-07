@@ -4,7 +4,6 @@ import {
 	readFileSync,
 	renameSync,
 	rmSync,
-	watch,
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -216,29 +215,22 @@ it("waits for an atomic nonce acknowledgement and rejects stale, wrong or missin
 		rmSync(target);
 		for (const matching of [true, false]) {
 			writeFileSync(trigger, "");
-			let published = false;
-			const observer = watch(root, () => {
-				const received = readFileSync(trigger, "utf8");
-				if (received && !published) {
-					published = true;
-					publish(pendingReceipt(matching ? received : randomUUID()));
-				}
-			});
-			try {
-				const capture = requestPendingGeometry(
-					trigger,
-					target,
-					nonce,
-					AbortSignal.timeout(1000),
-				);
-				if (matching) {
-					const ack = await capture;
-					expect(ack.geometry).toMatchObject({ nonce, tailGap: 10.5 });
-					expect(ack.acknowledgedAt).toBeGreaterThanOrEqual(ack.requestedAt);
-				} else await expect(capture).rejects.toThrow("nonce mismatch");
-			} finally {
-				observer.close();
-			}
+			const capture = requestPendingGeometry(
+				trigger,
+				target,
+				nonce,
+				AbortSignal.timeout(1000),
+			);
+			// Simulate Swift publishing the acknowledgement atomically only
+			// after seeing the real trigger, without relying on directory events.
+			const received = readFileSync(trigger, "utf8");
+			expect(received).toBe(nonce);
+			publish(pendingReceipt(matching ? received : randomUUID()));
+			if (matching) {
+				const ack = await capture;
+				expect(ack.geometry).toMatchObject({ nonce, tailGap: 10.5 });
+				expect(ack.acknowledgedAt).toBeGreaterThanOrEqual(ack.requestedAt);
+			} else await expect(capture).rejects.toThrow("nonce mismatch");
 			rmSync(target);
 		}
 		const expiration = new AbortController();
