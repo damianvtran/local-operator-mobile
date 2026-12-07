@@ -1,7 +1,7 @@
 ---
-version: 0.1.7
+version: 0.1.8
 ---
 
-Switch teams in an existing chat without starting over. Your messages and unsent draft stay in the same conversation.
+Team Bridge channels now show their message history when it contains alerts from connected apps such as Datadog.
 
-- Change team: open More in an existing conversation to choose another team or clear the current one. This requires an updated Local Operator relay.
+- If messages cannot load, the retry notice now distinguishes a failed first load from a failed refresh with older messages still visible.
