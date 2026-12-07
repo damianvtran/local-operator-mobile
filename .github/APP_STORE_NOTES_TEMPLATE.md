@@ -30,12 +30,14 @@ SCHEMA (strict)
        version: X.Y.Z
    (numeric semver matching the `vX.Y.Z` tag without the leading `v`).
 2. One blank line, then ONE opening summary paragraph:
-   - Plain prose, 1-2 short sentences (20-400 characters).
+   - Plain prose, 1-2 short sentences (20-400 characters; for compact
+     non-Latin scripts like `zh-CN`, minimum 20 UTF-8 bytes and 8 characters).
    - No leading bullet (`- `) or heading (`#`).
    - Apple collapses App Store "What's New" cards after roughly 3 lines behind
      "more", so lead with the single most useful change for everyday users.
 3. One blank line, then 1 to 8 single-line bullets prefixed with `- `:
-   - Each bullet 10-280 characters (recommended shape: `Short label: plain
+   - Each bullet 10-280 characters (minimum 10 UTF-8 bytes and 4 characters
+     for compact non-Latin scripts; recommended shape: `Short label: plain
      description of what changed for the user.`).
    - No wrapped/indented continuation lines or nested lists.
 4. Total rendered text (everything after the closing `---`, trimmed):
@@ -56,7 +58,8 @@ PLAIN-TEXT & USER-FACING COPY RULES (enforced)
     prefixes (`feat(scope):`, `fix:`, `perf:`, `chore:`, `ci:`, `refactor:`,
     `docs:`, `test:`, `build:`, `style:`, `revert:`).
   - Draft markers (`DRAFT`), HTML comments (`<!--`, `-->`), and placeholders
-    (`<REPLACE...>`, `<TODO...>`, `TODO`, `TBD`, `XXX`, `re-verify`).
+    (`<REPLACE...>`, `<TODO...>`, case-sensitive `TODO`, `TBD`, `XXX`, `[TODO]`,
+    and case-insensitive `re-verify`).
 
 AUTHORING GUIDELINE (editorial quality)
 - Derive the window from the commits merged since the previous tag:

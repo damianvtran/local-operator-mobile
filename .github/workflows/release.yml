@@ -542,7 +542,7 @@ jobs:
               extra=(--whats-new-file "$RUNNER_TEMP/whats-new.txt")
               ;;
           esac
-          node scripts/ci/release-notes.ts --to "$TAG" --platforms "$PLATFORMS" "${extra[@]}" --out notes.md
+          node scripts/ci/release-notes.ts --to "$TAG" --platforms "$PLATFORMS" ${extra[@]+"${extra[@]}"} --out notes.md
 
       - name: Stage the release assets under their published names
         # IN PLACE, inside `artifacts/`. The first version of this step renamed the

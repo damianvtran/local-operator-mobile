@@ -29,9 +29,11 @@ import {
 	existsSync,
 	readdirSync,
 	readFileSync,
+	realpathSync,
 	writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import { parseArgs } from "node:util";
 
 /** Default path relative to the repository root. */
 export const DEFAULT_NOTES_PATH = "release/app-store-notes.md";
@@ -41,10 +43,13 @@ export const MAX_WHATS_NEW_CHARS = 4_000;
 
 /** Schema bounds documented in `.github/APP_STORE_NOTES_TEMPLATE.md`. */
 export const MIN_SUMMARY_CHARS = 20;
+/** Floor in Unicode code points so compact non-Latin scripts (e.g. zh-CN) pass on UTF-8 bytes without letting 2 emojis pass. */
+export const MIN_SUMMARY_CODEPOINTS = 8;
 export const MAX_SUMMARY_CHARS = 400;
 export const MIN_BULLETS = 1;
 export const MAX_BULLETS = 8;
 export const MIN_BULLET_CHARS = 10;
+export const MIN_BULLET_CODEPOINTS = 4;
 export const MAX_BULLET_CHARS = 280;
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
@@ -75,7 +80,10 @@ const HTML_COMMENT = /<!--|-->/;
 const DRAFT_MARKER = /(?:^|\n)\s*DRAFT\b|\bDRAFT\s*[—:-]/;
 const PLACEHOLDER_ANGLE =
 	/<(?:REPLACE|TODO|ONE|SHORT|WHAT|NEXT|VERSION|TAG)[^>\n]*>/i;
-const PLACEHOLDER_TOKEN = /\b(?:TODO|TBD|XXX|re-verify)\b|\[TODO\]/i;
+// Keep TODO/TBD/XXX case-sensitive so natural Spanish/Portuguese ("todo") and
+// English ("todo lists") prose pass; only `re-verify` is case-insensitive.
+const PLACEHOLDER_TOKEN = /\b(?:TODO|TBD|XXX)\b|\[TODO\]/;
+const PLACEHOLDER_REVERIFY = /\bre-verify\b/i;
 
 /** Developer-facing commit and GitHub changelog artefacts. */
 const AUTO_NOTES_HEADING = /\bWhat's Changed\b/;
@@ -189,8 +197,23 @@ export function splitFrontmatter(raw: string): {
 			"leave one blank line after the closing `---` frontmatter line",
 		);
 	}
+	const bodyLines = rest[0] === "" ? rest.slice(1) : rest.slice();
+	// Strip the single empty element produced by the required trailing LF.
+	if (text.endsWith("\n") && bodyLines.length > 0 && bodyLines.at(-1) === "") {
+		bodyLines.pop();
+	}
+	if (bodyLines.length > 0 && bodyLines[0] === "") {
+		errors.push(
+			"leave exactly one blank line after the closing `---` frontmatter line",
+		);
+	}
+	if (bodyLines.length > 1 && bodyLines.at(-1) === "") {
+		errors.push("remove extra blank lines at the end of the file");
+	}
+	while (bodyLines.length > 0 && bodyLines[0] === "") bodyLines.shift();
+	while (bodyLines.length > 0 && bodyLines.at(-1) === "") bodyLines.pop();
 
-	const body = rest.join("\n").trim();
+	const body = bodyLines.join("\n");
 	return { version, body, errors };
 }
 
@@ -251,7 +274,11 @@ export function validateAppStoreNotes(
 	if (DRAFT_MARKER.test(body)) {
 		errors.push("remove `DRAFT` marker before publishing to the App Store");
 	}
-	if (PLACEHOLDER_ANGLE.test(body) || PLACEHOLDER_TOKEN.test(body)) {
+	if (
+		PLACEHOLDER_ANGLE.test(body) ||
+		PLACEHOLDER_TOKEN.test(body) ||
+		PLACEHOLDER_REVERIFY.test(body)
+	) {
 		errors.push(
 			"replace template placeholders (`<...>`, `TODO`, `TBD`, `XXX`, `re-verify`) with real user-facing notes",
 		);
@@ -336,9 +363,14 @@ export function validateAppStoreNotes(
 			errors.push("lead with a plain summary paragraph before the bullet list");
 		}
 		summary = first.trim();
-		if (summary.length < MIN_SUMMARY_CHARS) {
+		const summaryCodepoints = Array.from(summary).length;
+		const summaryBytes = Buffer.byteLength(summary, "utf8");
+		if (
+			summaryBytes < MIN_SUMMARY_CHARS ||
+			summaryCodepoints < MIN_SUMMARY_CODEPOINTS
+		) {
 			errors.push(
-				`summary paragraph is too short (${summary.length} chars; minimum ${MIN_SUMMARY_CHARS})`,
+				`summary paragraph is too short (${summaryCodepoints} chars / ${summaryBytes} UTF-8 bytes; minimum ${MIN_SUMMARY_CHARS} bytes and ${MIN_SUMMARY_CODEPOINTS} chars)`,
 			);
 		} else if (summary.length > MAX_SUMMARY_CHARS) {
 			errors.push(
@@ -358,9 +390,14 @@ export function validateAppStoreNotes(
 					continue;
 				}
 				const content = line.slice(2).trim();
-				if (content.length < MIN_BULLET_CHARS) {
+				const contentCodepoints = Array.from(content).length;
+				const contentBytes = Buffer.byteLength(content, "utf8");
+				if (
+					contentBytes < MIN_BULLET_CHARS ||
+					contentCodepoints < MIN_BULLET_CODEPOINTS
+				) {
 					errors.push(
-						`bullet ${i + 1} is too short (${content.length} chars; minimum ${MIN_BULLET_CHARS})`,
+						`bullet ${i + 1} is too short (${contentCodepoints} chars / ${contentBytes} UTF-8 bytes; minimum ${MIN_BULLET_CHARS} bytes and ${MIN_BULLET_CODEPOINTS} chars)`,
 					);
 				} else if (content.length > MAX_BULLET_CHARS) {
 					errors.push(
@@ -451,21 +488,35 @@ export function findPreviousReleaseTag(
 	return null;
 }
 
+function canonicalPath(target: string): string {
+	try {
+		return realpathSync(target);
+	} catch {
+		return resolve(target);
+	}
+}
+
 /** Read the rendered body of a notes file at `gitRef`, or `null` if absent there. */
 export function readPreviousNotesBody(
 	filePath: string,
 	gitRef: string,
 	repoRoot?: string,
 ): string | null {
-	const root = repoRoot
-		? resolve(repoRoot)
-		: (gitOptional(["rev-parse", "--show-toplevel"])?.trim() ?? process.cwd());
-	const rel = relative(root, resolve(filePath)).replaceAll("\\", "/");
+	const realFile = canonicalPath(filePath);
+	const rawRoot = repoRoot
+		? repoRoot
+		: (gitOptional(
+				["rev-parse", "--show-toplevel"],
+				dirname(realFile),
+			)?.trim() ?? process.cwd());
+	const root = canonicalPath(rawRoot);
+	const rel = relative(root, realFile).replaceAll("\\", "/");
 	if (rel.startsWith("..") || rel.length === 0) return null;
 	const prior = gitOptional(["show", `${gitRef}:${rel}`], root);
 	if (prior === null) return null;
 	const parsed = splitFrontmatter(prior);
-	return parsed.body.length > 0 ? parsed.body : null;
+	const trimmed = parsed.body.trim();
+	return trimmed.length > 0 ? trimmed : null;
 }
 
 export type LoadedNotesSet = {
@@ -508,7 +559,16 @@ export function loadAndValidateNotesSet(options: {
 		string,
 		{ path: string; notes: ValidatedAppStoreNotes }
 	>();
+	const seenLower = new Map<string, string>();
 	for (const entry of findLocaleOverrideFiles(defaultPath)) {
+		const lower = entry.locale.toLowerCase();
+		const dup = seenLower.get(lower);
+		if (dup !== undefined) {
+			throw new Error(
+				`Duplicate locale override files differing only in case: ${dup} and ${entry.path}.`,
+			);
+		}
+		seenLower.set(lower, entry.path);
 		const previousOverrideBody = previousTag
 			? readPreviousNotesBody(entry.path, previousTag, options.repoRoot)
 			: null;
@@ -532,13 +592,15 @@ export function resolveNotesForLocale(
 	set: LoadedNotesSet,
 	locale: string,
 ): { text: string; source: string; charCount: number } {
-	const exact = set.overrides.get(locale);
-	if (exact) {
-		return {
-			text: exact.notes.body,
-			source: exact.path,
-			charCount: exact.notes.charCount,
-		};
+	const target = locale.toLowerCase();
+	for (const [key, entry] of set.overrides.entries()) {
+		if (key.toLowerCase() === target) {
+			return {
+				text: entry.notes.body,
+				source: entry.path,
+				charCount: entry.notes.charCount,
+			};
+		}
 	}
 	return {
 		text: set.defaultNotes.body,
@@ -546,16 +608,6 @@ export function resolveNotesForLocale(
 		charCount: set.defaultNotes.charCount,
 	};
 }
-
-const arg = (name: string): string | undefined => {
-	const index = process.argv.indexOf(`--${name}`);
-	if (index === -1) return undefined;
-	const value = process.argv[index + 1];
-	if (value === undefined || value.startsWith("--")) {
-		throw new Error(`--${name} requires a value.`);
-	}
-	return value;
-};
 
 const isEntryPoint = (import.meta as ImportMeta & { main?: boolean }).main;
 if (isEntryPoint === undefined) {
@@ -567,15 +619,33 @@ if (isEntryPoint === undefined) {
 
 if (isEntryPoint) {
 	try {
-		const notesPath = arg("file") ?? DEFAULT_NOTES_PATH;
-		const tagArg = arg("tag");
-		const versionArg = arg("version");
-		const outPath = arg("out");
-		const ref = arg("ref") ?? "HEAD";
-		const printBody = process.argv.includes("--print-body");
-		const writeSummary = process.argv.includes("--github-summary");
-		const explicitPrevious = arg("previous-tag");
-		const skipFreshness = process.argv.includes("--no-freshness");
+		// Strict parsing rejects typos like `--tags` or stray positionals loudly.
+		const { values } = parseArgs({
+			args: process.argv.slice(2),
+			strict: true,
+			allowPositionals: false,
+			options: {
+				check: { type: "boolean", default: false },
+				file: { type: "string" },
+				tag: { type: "string" },
+				version: { type: "string" },
+				out: { type: "string" },
+				ref: { type: "string" },
+				"previous-tag": { type: "string" },
+				"print-body": { type: "boolean", default: false },
+				"github-summary": { type: "boolean", default: false },
+				"no-freshness": { type: "boolean", default: false },
+			},
+		});
+		const notesPath = values.file ?? DEFAULT_NOTES_PATH;
+		const tagArg = values.tag;
+		const versionArg = values.version;
+		const outPath = values.out;
+		const ref = values.ref ?? "HEAD";
+		const printBody = values["print-body"] === true;
+		const writeSummary = values["github-summary"] === true;
+		const explicitPrevious = values["previous-tag"];
+		const skipFreshness = values["no-freshness"] === true;
 
 		if (tagArg !== undefined && versionArg !== undefined) {
 			throw new Error("pass either --tag or --version, not both.");
@@ -586,16 +656,15 @@ if (isEntryPoint) {
 				: versionArg !== undefined
 					? normalizeVersion(versionArg, "--version")
 					: undefined;
+		// Always normalize to `vX.Y.Z` so bare `--tag 0.2.0` excludes `v0.2.0`.
 		const excludeTag =
-			tagArg !== undefined
-				? tagArg
-				: expectedVersion !== undefined
-					? `v${expectedVersion}`
-					: null;
+			expectedVersion !== undefined ? `v${expectedVersion}` : null;
+		const notesDir = dirname(canonicalPath(notesPath));
+		const gitCwd = existsSync(notesDir) ? notesDir : undefined;
 		const previousTag =
 			skipFreshness || expectedVersion === undefined
 				? null
-				: (explicitPrevious ?? findPreviousReleaseTag(ref, excludeTag));
+				: (explicitPrevious ?? findPreviousReleaseTag(ref, excludeTag, gitCwd));
 
 		const loaded = loadAndValidateNotesSet({
 			notesPath,

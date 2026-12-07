@@ -44,7 +44,14 @@
  */
 
 import { createPrivateKey, type KeyObject, sign } from "node:crypto";
-import { appendFileSync, readFileSync } from "node:fs";
+import {
+	appendFileSync,
+	existsSync,
+	readFileSync,
+	realpathSync,
+} from "node:fs";
+import { dirname, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import {
 	DEFAULT_NOTES_PATH,
 	findPreviousReleaseTag,
@@ -246,6 +253,7 @@ export function validateApiBase(raw: string): string {
 	const isLoopback =
 		parsed.hostname === "127.0.0.1" ||
 		parsed.hostname === "localhost" ||
+		parsed.hostname === "[::1]" ||
 		parsed.hostname === "::1";
 	if (
 		parsed.protocol !== "https:" &&
@@ -600,6 +608,26 @@ function findMatchingIosBuild(
 	version: string,
 	buildNumber: string,
 ): Resource | null {
+	// Deduplicate included resources by (type, id) across paginated responses.
+	const trainsById = new Map<string, Resource>();
+	for (const item of collection.included) {
+		if (item.type !== "preReleaseVersions") continue;
+		const existing = trainsById.get(item.id);
+		if (existing) {
+			if (
+				asString(existing.attributes.version) !==
+					asString(item.attributes.version) ||
+				asString(existing.attributes.platform) !==
+					asString(item.attributes.platform)
+			) {
+				throw new Error(
+					`Conflicting preReleaseVersions records for id "${item.id}" in App Store Connect response.`,
+				);
+			}
+			continue;
+		}
+		trainsById.set(item.id, item);
+	}
 	const matches: Resource[] = [];
 	for (const build of collection.data) {
 		if (build.type !== "builds") continue;
@@ -608,11 +636,7 @@ function findMatchingIosBuild(
 		if (!appRef || appRef.type !== "apps" || appRef.id !== appId) continue;
 		const preRef = relationshipRef(build, "preReleaseVersion");
 		if (!preRef || preRef.type !== "preReleaseVersions") continue;
-		const trains = collection.included.filter(
-			(item) => item.type === "preReleaseVersions" && item.id === preRef.id,
-		);
-		if (trains.length !== 1) continue;
-		const train = trains[0];
+		const train = trainsById.get(preRef.id);
 		if (
 			train &&
 			asString(train.attributes.version) === version &&
@@ -870,134 +894,107 @@ export async function submitToAppStore(
 			IN_FLIGHT_VERSION_STATES.has(versionStateOf(item)),
 	);
 
-	const canceledSubmissionIds: string[] = [];
-	if (activeSubmissions.data.length > 0 || conflictingVersions.length > 0) {
-		const describeSubmission = (sub: Resource): string => {
-			const state = asString(sub.attributes.state) ?? "UNKNOWN";
-			const vRef = relationshipRef(sub, "appStoreVersionForReview");
-			const vObj = vRef
-				? activeSubmissions.included.find(
-						(item) => item.type === "appStoreVersions" && item.id === vRef.id,
-					)
-				: undefined;
-			const vStr = vObj ? asString(vObj.attributes.versionString) : null;
-			return `${sub.id} (${state}${vStr ? `, version ${vStr}` : ""})`;
-		};
-		const conflictSummary = [
-			...activeSubmissions.data.map(describeSubmission),
-			...conflictingVersions.map(
-				(item) =>
-					`version ${asString(item.attributes.versionString) ?? item.id} (${versionStateOf(item)})`,
-			),
-		].join(", ");
+	const describeSubmission = (sub: Resource): string => {
+		const state = asString(sub.attributes.state) ?? "UNKNOWN";
+		const vRef = relationshipRef(sub, "appStoreVersionForReview");
+		const vObj = vRef
+			? activeSubmissions.included.find(
+					(item) => item.type === "appStoreVersions" && item.id === vRef.id,
+				)
+			: undefined;
+		const vStr = vObj ? asString(vObj.attributes.versionString) : null;
+		return `${sub.id} (${state}${vStr ? `, version ${vStr}` : ""})`;
+	};
+	const hasConflict =
+		activeSubmissions.data.length > 0 || conflictingVersions.length > 0;
+	const conflictSummary = hasConflict
+		? [
+				...activeSubmissions.data.map(describeSubmission),
+				...conflictingVersions.map(
+					(item) =>
+						`version ${asString(item.attributes.versionString) ?? item.id} (${versionStateOf(item)})`,
+				),
+			].join(", ")
+		: "";
 
+	if (hasConflict) {
 		if (!options.cancelActiveReview) {
 			throw new Error(
 				`An active iOS App Store review submission already exists (${conflictSummary}). Leaving it untouched. Wait for review to finish, or dispatch app-store-submit.yml with cancel_active_review=true to supersede it.`,
 			);
 		}
-		if (options.checkOnly) {
-			log(
-				`Active review submission detected (${conflictSummary}); would cancel because cancel_active_review=true (skipped in --check-only).`,
+		if (activeSubmissions.data.length === 0) {
+			throw new Error(
+				`Conflicting in-flight iOS version found (${conflictSummary}) without an active reviewSubmissions record to cancel automatically. Resolve it in App Store Connect first.`,
 			);
-		} else {
-			if (activeSubmissions.data.length === 0) {
+		}
+		for (const sub of activeSubmissions.data) {
+			const state = asString(sub.attributes.state) ?? "UNKNOWN";
+			if (state === "UNRESOLVED_ISSUES") {
 				throw new Error(
-					`Conflicting in-flight iOS version found (${conflictSummary}) without an active reviewSubmissions record to cancel automatically. Resolve it in App Store Connect first.`,
+					`Review submission ${describeSubmission(sub)} has UNRESOLVED_ISSUES from App Review. Refusing automatic cancellation; resolve the review feedback in App Store Connect first.`,
 				);
 			}
-			for (const sub of activeSubmissions.data) {
-				const state = asString(sub.attributes.state) ?? "UNKNOWN";
-				if (state === "CANCELING" || state === "COMPLETING") {
-					throw new Error(
-						`Review submission ${sub.id} is already in transitional state ${state}; wait briefly and retry.`,
-					);
-				}
-				log(
-					`Canceling prior active review submission ${describeSubmission(sub)}...`,
+			if (state === "CANCELING" || state === "COMPLETING") {
+				throw new Error(
+					`Review submission ${sub.id} is already in transitional state ${state}; wait briefly and retry.`,
 				);
-				await client.request(
-					"PATCH",
-					`/v1/reviewSubmissions/${encodeURIComponent(sub.id)}`,
-					{
-						data: {
-							type: "reviewSubmissions",
-							id: sub.id,
-							attributes: { canceled: true },
-						},
-					},
-				);
-				canceledSubmissionIds.push(sub.id);
 			}
+		}
+	}
 
-			// Wait until Apple clears the canceled submission before editing versions.
-			const cancelDeadline =
-				nowMs() +
-				(options.cancelWaitSeconds ?? DEFAULT_CANCEL_WAIT_SECONDS) * 1_000;
-			const cancelPollMs = Math.min(options.pollIntervalSeconds, 10) * 1_000;
-			for (;;) {
-				const check = await client.getCollection(
-					query(`/v1/apps/${encodeURIComponent(app.id)}/reviewSubmissions`, {
-						"filter[platform]": "IOS",
-						"filter[state]": ACTIVE_SUBMISSION_FILTER,
-						limit: 20,
-					}),
-				);
-				if (check.data.length === 0) break;
-				const remaining = cancelDeadline - nowMs();
-				if (remaining <= 0) {
-					throw new Error(
-						`Timed out waiting for canceled review submission(s) ${canceledSubmissionIds.join(", ")} to finish canceling.`,
-					);
-				}
-				await sleepMs(Math.min(cancelPollMs, remaining));
+	const checkEditableVersions = (
+		response: { data: Resource[]; included: Resource[] },
+		allowDeveloperRejected: boolean,
+	): {
+		existingEditableTarget: Resource | undefined;
+		otherEditableVersions: Resource[];
+	} => {
+		const targetEditable = response.data.find(
+			(item) =>
+				asString(item.attributes.versionString) === version &&
+				EDITABLE_STATES.has(versionStateOf(item)),
+		);
+		const otherEditable = response.data.filter(
+			(item) =>
+				asString(item.attributes.versionString) !== version &&
+				EDITABLE_STATES.has(versionStateOf(item)),
+		);
+		const foreignBlocked = otherEditable.find((item) => {
+			const state = versionStateOf(item);
+			if (state === "PREPARE_FOR_SUBMISSION") return false;
+			if (state === "DEVELOPER_REJECTED" && allowDeveloperRejected) {
+				return false;
 			}
-
-			// Refresh versions so the newly DEVELOPER_REJECTED version is visible.
-			versionsResponse = await client.getCollection(
-				query(`/v1/apps/${encodeURIComponent(app.id)}/appStoreVersions`, {
-					"filter[platform]": "IOS",
-					include: "build",
-					limit: 50,
-				}),
+			return true;
+		});
+		if (!targetEditable && foreignBlocked) {
+			const foreignVer =
+				asString(foreignBlocked.attributes.versionString) ?? foreignBlocked.id;
+			const foreignState = versionStateOf(foreignBlocked);
+			throw new Error(
+				`An editable iOS version ${foreignVer} is in state ${foreignState}. Refusing to overwrite it automatically; resolve or update it in App Store Connect first.`,
 			);
 		}
-	}
-
-	// Refuse silently renaming another version carrying unresolved App Review rejection feedback.
-	const existingEditableTarget = versionsResponse.data.find(
-		(item) =>
-			asString(item.attributes.versionString) === version &&
-			EDITABLE_STATES.has(versionStateOf(item)),
-	);
-	const otherEditableVersions = versionsResponse.data.filter(
-		(item) =>
-			asString(item.attributes.versionString) !== version &&
-			EDITABLE_STATES.has(versionStateOf(item)),
-	);
-	const foreignRejected = otherEditableVersions.find((item) => {
-		const state = versionStateOf(item);
-		if (state === "PREPARE_FOR_SUBMISSION") return false;
-		if (state === "DEVELOPER_REJECTED" && canceledSubmissionIds.length > 0) {
-			return false;
+		if (!targetEditable && otherEditable.length > 1) {
+			throw new Error(
+				`Found ${otherEditable.length} editable iOS versions; refusing to guess which one to update.`,
+			);
 		}
-		return true;
-	});
-	if (!existingEditableTarget && foreignRejected) {
-		const foreignVer =
-			asString(foreignRejected.attributes.versionString) ?? foreignRejected.id;
-		const foreignState = versionStateOf(foreignRejected);
-		throw new Error(
-			`An editable iOS version ${foreignVer} is in state ${foreignState}. Refusing to overwrite it automatically; resolve or update it in App Store Connect first.`,
-		);
-	}
-	if (!existingEditableTarget && otherEditableVersions.length > 1) {
-		throw new Error(
-			`Found ${otherEditableVersions.length} editable iOS versions; refusing to guess which one to update.`,
-		);
-	}
+		return {
+			existingEditableTarget: targetEditable,
+			otherEditableVersions: otherEditable,
+		};
+	};
 
-	// Step 5: Wait for the exact `(version, buildNumber)` build to finish processing.
+	// Pre-check editable versions BEFORE waiting or canceling anything.
+	let { existingEditableTarget, otherEditableVersions } = checkEditableVersions(
+		versionsResponse,
+		false,
+	);
+
+	// Step 5: Verify the replacement `(version, buildNumber)` build is VALID and
+	// export-compliant BEFORE canceling any prior active review submission.
 	const build = await waitForValidBuild({
 		client,
 		appId: app.id,
@@ -1009,6 +1006,13 @@ export async function submitToAppStore(
 		sleepMs,
 		log,
 	});
+
+	const canceledSubmissionIds: string[] = [];
+	if (hasConflict && options.checkOnly) {
+		log(
+			`Active review submission detected (${conflictSummary}); would cancel because cancel_active_review=true (skipped in --check-only).`,
+		);
+	}
 
 	// Step 6: Read-only readiness report (`--check-only` stops before any write).
 	if (options.checkOnly) {
@@ -1073,6 +1077,63 @@ export async function submitToAppStore(
 			canceledSubmissionIds,
 			action,
 		};
+	}
+
+	// Step 6b: Only after replacement build validation passes, cancel explicit prior active reviews.
+	if (hasConflict) {
+		for (const sub of activeSubmissions.data) {
+			log(
+				`Canceling prior active review submission ${describeSubmission(sub)}...`,
+			);
+			await client.request(
+				"PATCH",
+				`/v1/reviewSubmissions/${encodeURIComponent(sub.id)}`,
+				{
+					data: {
+						type: "reviewSubmissions",
+						id: sub.id,
+						attributes: { canceled: true },
+					},
+				},
+			);
+			canceledSubmissionIds.push(sub.id);
+		}
+
+		// Wait until Apple clears the canceled submission before editing versions.
+		const cancelDeadline =
+			nowMs() +
+			(options.cancelWaitSeconds ?? DEFAULT_CANCEL_WAIT_SECONDS) * 1_000;
+		const cancelPollMs = Math.min(options.pollIntervalSeconds, 10) * 1_000;
+		for (;;) {
+			const check = await client.getCollection(
+				query(`/v1/apps/${encodeURIComponent(app.id)}/reviewSubmissions`, {
+					"filter[platform]": "IOS",
+					"filter[state]": ACTIVE_SUBMISSION_FILTER,
+					limit: 20,
+				}),
+			);
+			if (check.data.length === 0) break;
+			const remaining = cancelDeadline - nowMs();
+			if (remaining <= 0) {
+				throw new Error(
+					`Timed out waiting for canceled review submission(s) ${canceledSubmissionIds.join(", ")} to finish canceling.`,
+				);
+			}
+			await sleepMs(Math.min(cancelPollMs, remaining));
+		}
+
+		// Refresh versions so the newly DEVELOPER_REJECTED version is visible.
+		versionsResponse = await client.getCollection(
+			query(`/v1/apps/${encodeURIComponent(app.id)}/appStoreVersions`, {
+				"filter[platform]": "IOS",
+				include: "build",
+				limit: 50,
+			}),
+		);
+		({ existingEditableTarget, otherEditableVersions } = checkEditableVersions(
+			versionsResponse,
+			true,
+		));
 	}
 
 	// Step 7: Create or reuse the editable App Store version (without touching
@@ -1276,7 +1337,7 @@ export async function submitToAppStore(
 		const itemsResp = await client.getCollection(
 			query(
 				`/v1/reviewSubmissions/${encodeURIComponent(submission.id)}/items`,
-				{ limit: 50 },
+				{ include: "appStoreVersion", limit: 50 },
 			),
 		);
 		const activeItems = itemsResp.data.filter(
@@ -1284,7 +1345,10 @@ export async function submitToAppStore(
 		);
 		if (activeItems.length === 1 && activeItems[0]) {
 			const linked = relationshipRef(activeItems[0], "appStoreVersion");
-			if (linked?.id === editableVersion.id) {
+			if (
+				linked?.type === "appStoreVersions" &&
+				linked.id === editableVersion.id
+			) {
 				itemAlreadyAttached = true;
 			} else {
 				throw new Error(
@@ -1397,20 +1461,15 @@ export async function submitToAppStore(
 	};
 }
 
-const arg = (name: string): string | undefined => {
-	const index = process.argv.indexOf(`--${name}`);
-	if (index === -1) return undefined;
-	const value = process.argv[index + 1];
-	if (value === undefined || value.startsWith("--")) {
-		throw new Error(`--${name} requires a value.`);
-	}
-	return value;
-};
+const NON_NEGATIVE_INT = /^\d+$/;
 
-const nonNegativeIntArg = (name: string, fallback: number): number => {
-	const raw = arg(name);
+const parseNonNegativeInt = (
+	name: string,
+	raw: string | undefined,
+	fallback: number,
+): number => {
 	if (raw === undefined) return fallback;
-	if (!/^\d+$/.test(raw)) {
+	if (!NON_NEGATIVE_INT.test(raw)) {
 		throw new Error(`--${name} "${raw}" must be a non-negative integer.`);
 	}
 	return Number(raw);
@@ -1436,48 +1495,94 @@ if (isEntryPoint === undefined) {
 
 if (isEntryPoint) {
 	const run = async (): Promise<void> => {
-		const checkOnly = process.argv.includes("--check-only");
-		const phasedRelease = process.argv.includes("--phased-release");
-		const cancelActiveReview = process.argv.includes("--cancel-active-review");
-		const writeSummary = process.argv.includes("--github-summary");
-		const skipFreshness = process.argv.includes("--no-freshness");
+		// Strict parsing fails closed on flag typos (e.g. `--checkonly`) so a
+		// mis-typed read-only check can never perform a live submission.
+		const { values } = parseArgs({
+			args: process.argv.slice(2),
+			strict: true,
+			allowPositionals: false,
+			options: {
+				"bundle-id": { type: "string" },
+				version: { type: "string" },
+				tag: { type: "string" },
+				"build-number": { type: "string" },
+				"notes-file": { type: "string" },
+				ref: { type: "string" },
+				"previous-tag": { type: "string" },
+				"release-type": { type: "string" },
+				"wait-timeout-seconds": { type: "string" },
+				"poll-interval-seconds": { type: "string" },
+				"ready-timeout-seconds": { type: "string" },
+				"api-base": { type: "string" },
+				"check-only": { type: "boolean", default: false },
+				"phased-release": { type: "boolean", default: false },
+				"cancel-active-review": { type: "boolean", default: false },
+				"github-summary": { type: "boolean", default: false },
+				"no-freshness": { type: "boolean", default: false },
+			},
+		});
 
-		const bundleId = arg("bundle-id") ?? DEFAULT_BUNDLE_ID;
-		const versionInput = arg("version") ?? arg("tag");
+		const checkOnly = values["check-only"] === true;
+		const phasedRelease = values["phased-release"] === true;
+		const cancelActiveReview = values["cancel-active-review"] === true;
+		const writeSummary = values["github-summary"] === true;
+		const skipFreshness = values["no-freshness"] === true;
+
+		if (values.version !== undefined && values.tag !== undefined) {
+			throw new Error("pass either --version or --tag, not both.");
+		}
+		const bundleId = values["bundle-id"] ?? DEFAULT_BUNDLE_ID;
+		const versionInput = values.version ?? values.tag;
 		if (!versionInput) {
 			throw new Error("pass --version X.Y.Z (or --tag vX.Y.Z).");
 		}
 		const version = normalizeVersion(versionInput, "--version");
-		const buildNumber = arg("build-number");
+		const buildNumber = values["build-number"];
 		if (!buildNumber) {
 			throw new Error("pass --build-number N.");
 		}
-		const notesPath = arg("notes-file") ?? DEFAULT_NOTES_PATH;
-		const ref = arg("ref") ?? "HEAD";
-		const explicitPrevious = arg("previous-tag");
+		const notesPath = values["notes-file"] ?? DEFAULT_NOTES_PATH;
+		const ref = values.ref ?? "HEAD";
+		const explicitPrevious = values["previous-tag"];
+		const rawNotesDir = dirname(resolve(notesPath));
+		let gitCwd: string | undefined;
+		if (existsSync(rawNotesDir)) {
+			try {
+				gitCwd = realpathSync(rawNotesDir);
+			} catch {
+				gitCwd = rawNotesDir;
+			}
+		}
 		const previousTag = skipFreshness
 			? null
-			: (explicitPrevious ?? findPreviousReleaseTag(ref, `v${version}`));
+			: (explicitPrevious ??
+				findPreviousReleaseTag(ref, `v${version}`, gitCwd));
 
-		const rawReleaseType = arg("release-type") ?? "AFTER_APPROVAL";
+		const rawReleaseType = values["release-type"] ?? "AFTER_APPROVAL";
 		if (rawReleaseType !== "AFTER_APPROVAL" && rawReleaseType !== "MANUAL") {
 			throw new Error(
 				`--release-type "${rawReleaseType}" must be AFTER_APPROVAL or MANUAL.`,
 			);
 		}
-		const waitTimeoutSeconds = nonNegativeIntArg(
+		const waitTimeoutSeconds = parseNonNegativeInt(
 			"wait-timeout-seconds",
+			values["wait-timeout-seconds"],
 			checkOnly ? 0 : DEFAULT_WAIT_TIMEOUT_SECONDS,
 		);
 		const pollIntervalSeconds = Math.max(
 			1,
-			nonNegativeIntArg("poll-interval-seconds", DEFAULT_POLL_INTERVAL_SECONDS),
+			parseNonNegativeInt(
+				"poll-interval-seconds",
+				values["poll-interval-seconds"],
+				DEFAULT_POLL_INTERVAL_SECONDS,
+			),
 		);
-		const readyTimeoutSeconds = nonNegativeIntArg(
+		const readyTimeoutSeconds = parseNonNegativeInt(
 			"ready-timeout-seconds",
+			values["ready-timeout-seconds"],
 			DEFAULT_READY_TIMEOUT_SECONDS,
 		);
-		const apiBase = arg("api-base") ?? DEFAULT_API_BASE;
+		const apiBase = values["api-base"] ?? DEFAULT_API_BASE;
 
 		const keyId = requireEnv("APPLE_ASC_KEY_ID");
 		const issuerId = requireEnv("APPLE_ASC_ISSUER_ID");

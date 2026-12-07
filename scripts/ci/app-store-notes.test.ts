@@ -1,5 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -170,6 +177,46 @@ describe("app-store-notes schema and plain-text validator", () => {
 			/placeholders/,
 		],
 		[
+			"TBD token",
+			VALID_SAMPLE.replace("less waiting", "TBD check wording"),
+			/placeholders/,
+		],
+		[
+			"XXX token",
+			VALID_SAMPLE.replace("less waiting", "XXX check wording"),
+			/placeholders/,
+		],
+		[
+			"bracketed [TODO] token",
+			VALID_SAMPLE.replace("less waiting", "[TODO] check wording"),
+			/placeholders/,
+		],
+		[
+			"case-insensitive re-verify placeholder",
+			VALID_SAMPLE.replace("less waiting", "Re-Verify before tagging"),
+			/placeholders/,
+		],
+		[
+			"extra blank line after closing frontmatter",
+			VALID_SAMPLE.replace("---\n\nView shared", "---\n\n\nView shared"),
+			/exactly one blank line/,
+		],
+		[
+			"extra blank line at end of file",
+			`${VALID_SAMPLE}\n`,
+			/extra blank lines at the end/,
+		],
+		[
+			"trailing spaces on final bullet line",
+			VALID_SAMPLE.replace("less waiting.\n", "less waiting.   \n"),
+			/trailing whitespace/,
+		],
+		[
+			"emoji-only short summary below codepoint floor",
+			"---\nversion: 0.2.0\n---\n\n🎉🎉🎉🎉🎉🎉\n\n- A sufficiently descriptive user-facing bullet.\n",
+			/summary paragraph is too short/,
+		],
+		[
 			"Markdown bold",
 			VALID_SAMPLE.replace("Image gallery", "**Image gallery**"),
 			/Markdown emphasis/,
@@ -262,7 +309,25 @@ describe("app-store-notes schema and plain-text validator", () => {
 			expectedVersion: "0.2.0",
 		});
 		expect(resolveNotesForLocale(set, "fr-CA").source).toBe(frPath);
+		expect(resolveNotesForLocale(set, "fr-ca").source).toBe(frPath);
 		expect(resolveNotesForLocale(set, "en-CA").source).toBe(defaultPath);
+
+		// On case-sensitive filesystems, reject duplicate locale overrides differing only in case.
+		const lowerFrPath = join(dir, "app-store-notes.fr-ca.md");
+		writeFileSync(
+			lowerFrPath,
+			`---\nversion: 0.2.0\n---\n\nOuvrez les images partagées dans une galerie plein écran et changez de session plus rapidement.\n\n- Galerie d'images : touchez une image pour l'afficher en plein écran.\n`,
+			"utf8",
+		);
+		const frFiles = readdirSync(dir).filter(
+			(f) => f.toLowerCase() === "app-store-notes.fr-ca.md",
+		);
+		if (frFiles.length > 1) {
+			expect(() => loadAndValidateNotesSet({ notesPath: defaultPath })).toThrow(
+				/Duplicate locale override files/,
+			);
+			rmSync(lowerFrPath);
+		}
 
 		// Mismatched override version must fail loudly.
 		writeFileSync(
@@ -309,5 +374,130 @@ describe("app-store-notes schema and plain-text validator", () => {
 			expect(e.stderr).toContain("expected 9.9.9");
 		}
 		expect(failed).toBe(true);
+	});
+
+	it("allows natural lowercase 'todo' prose and concise zh-CN copy", () => {
+		const spanish = `---
+version: 0.2.0
+---
+
+Consulta todo el historial de conversaciones y organiza tus todo lists desde el móvil.
+
+- Búsqueda rápida: encuentra todo lo que necesitas en segundos.
+`;
+		expect(validateAppStoreNotes(spanish).version).toBe("0.2.0");
+
+		// 17-char summary and 9-char bullet pass via UTF-8 byte floor + codepoint floor.
+		const zhCn = `---
+version: 0.2.0
+---
+
+新增图片全屏浏览，切换会话更流畅。
+
+- 图片画廊：点击全屏
+`;
+		const parsedZh = validateAppStoreNotes(zhCn);
+		expect(parsedZh.version).toBe("0.2.0");
+		expect(Array.from(parsedZh.summary).length).toBe(17);
+		expect(parsedZh.bullets).toHaveLength(1);
+		expect(Array.from(parsedZh.bullets[0] ?? "").length).toBe(9);
+	});
+
+	it("handles bare --tag without self-comparing and enforces freshness through symlinked paths", () => {
+		const repo = makeTempDir();
+		const linkParent = makeTempDir();
+		const linkedRepo = join(linkParent, "repo-link");
+		symlinkSync(repo, linkedRepo, "dir");
+
+		const git = (...args: string[]) =>
+			execFileSync("git", args, {
+				cwd: repo,
+				encoding: "utf8",
+				env: {
+					...process.env,
+					GIT_CONFIG_SYSTEM: "/dev/null",
+					GIT_TERMINAL_PROMPT: "0",
+					GIT_AUTHOR_NAME: "Test",
+					GIT_AUTHOR_EMAIL: "test@example.com",
+					GIT_COMMITTER_NAME: "Test",
+					GIT_COMMITTER_EMAIL: "test@example.com",
+				},
+			});
+		git("init", "-q");
+		const notesPath = join(repo, "app-store-notes.md");
+		writeFileSync(notesPath, VALID_SAMPLE, "utf8");
+		git("add", "app-store-notes.md");
+		git("commit", "-q", "-m", "chore(release): v0.2.0");
+		git("tag", "-a", "v0.2.0", "-m", "v0.2.0");
+
+		// Bare `--tag 0.2.0` must exclude `v0.2.0` instead of self-comparing.
+		const bareOut = execFileSync(
+			process.execPath,
+			[
+				SCRIPT,
+				"--check",
+				"--file",
+				join(linkedRepo, "app-store-notes.md"),
+				"--tag",
+				"0.2.0",
+			],
+			{ encoding: "utf8" },
+		);
+		expect(bareOut).toContain("OK ");
+
+		// Stale 0.2.1 read through a symlinked repo path must still fail freshness.
+		writeFileSync(
+			notesPath,
+			VALID_SAMPLE.replace("version: 0.2.0", "version: 0.2.1"),
+			"utf8",
+		);
+		let staleErr = "";
+		try {
+			execFileSync(
+				process.execPath,
+				[
+					SCRIPT,
+					"--check",
+					"--file",
+					join(linkedRepo, "app-store-notes.md"),
+					"--tag",
+					"v0.2.1",
+				],
+				{ encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+			);
+		} catch (error) {
+			const e = error as { status: number; stderr: string };
+			expect(e.status).toBe(1);
+			staleErr = e.stderr;
+		}
+		expect(staleErr).toContain("identical to the previous release tag");
+	});
+
+	it("rejects unknown CLI flags, positional args, and conflicting --tag/--version", () => {
+		for (const args of [
+			[SCRIPT, "--check", "--file", REPO_NOTES, "--tags", "v9.9.9"],
+			[SCRIPT, "--check", REPO_NOTES],
+			[
+				SCRIPT,
+				"--check",
+				"--file",
+				REPO_NOTES,
+				"--tag",
+				"v0.1.6",
+				"--version",
+				"0.1.6",
+			],
+		]) {
+			let status = 0;
+			try {
+				execFileSync(process.execPath, args, {
+					encoding: "utf8",
+					stdio: ["ignore", "pipe", "pipe"],
+				});
+			} catch (error) {
+				status = (error as { status: number }).status;
+			}
+			expect(status).toBe(1);
+		}
 	});
 });

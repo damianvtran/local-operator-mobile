@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import {
@@ -7,12 +8,15 @@ import {
 } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	signAscJwt,
 	submitToAppStore,
 	validateApiBase,
 } from "./app-store-submit.ts";
+
+const SCRIPT = fileURLToPath(new URL("./app-store-submit.ts", import.meta.url));
 
 const { privateKey, publicKey } = generateKeyPairSync("ec", {
 	namedCurve: "prime256v1",
@@ -213,6 +217,7 @@ describe("app-store-submit", () => {
 		expect(validateApiBase("http://127.0.0.1:8080/")).toBe(
 			"http://127.0.0.1:8080",
 		);
+		expect(validateApiBase("http://[::1]:8080/")).toBe("http://[::1]:8080");
 	});
 
 	it("creates version, polls until VALID, rotates JWT, updates live en-CA whatsNew, and submits", async () => {
@@ -697,7 +702,7 @@ describe("app-store-submit", () => {
 	it("cancels prior active submission and renames DEVELOPER_REJECTED version when --cancel-active-review is enabled", async () => {
 		const notesPath = makeNotesFile();
 		let canceled = false;
-		const { baseUrl } = await startMockAsc((call, res) => {
+		const { baseUrl, calls } = await startMockAsc((call, res) => {
 			if (call.path === "/v1/apps") {
 				return json(res, 200, {
 					data: [
@@ -871,6 +876,14 @@ describe("app-store-submit", () => {
 		expect(result.status).toBe("submitted");
 		expect(result.canceledSubmissionIds).toEqual(["sub-old"]);
 		expect(result.action).toBe("updated draft 0.1.5 -> 0.1.6");
+		const buildCheckIdx = calls.findIndex(
+			(c) => c.method === "GET" && c.path === "/v1/builds",
+		);
+		const cancelIdx = calls.findIndex(
+			(c) => c.method === "PATCH" && c.path === "/v1/reviewSubmissions/sub-old",
+		);
+		expect(buildCheckIdx).toBeGreaterThanOrEqual(0);
+		expect(cancelIdx).toBeGreaterThan(buildCheckIdx);
 	});
 
 	it("fails fast on INVALID build, missing export compliance, malformed links.next, and foreign review items", async () => {
@@ -929,17 +942,25 @@ describe("app-store-submit", () => {
 				return json(res, 200, { data: [] });
 			}
 			if (call.path === "/v1/reviewSubmissions/sub-x/items") {
+				const includesVersion = new URLSearchParams(call.query)
+					.get("include")
+					?.split(",")
+					.includes("appStoreVersion");
 				return json(res, 200, {
 					data: [
 						{
 							type: "reviewSubmissionItems",
 							id: "item-other",
 							attributes: { state: "READY_FOR_REVIEW" },
-							relationships: {
-								appStoreVersion: {
-									data: { type: "appStoreVersions", id: "ver-other" },
-								},
-							},
+							...(includesVersion
+								? {
+										relationships: {
+											appStoreVersion: {
+												data: { type: "appStoreVersions", id: "ver-other" },
+											},
+										},
+									}
+								: {}),
 						},
 					],
 				});
@@ -1073,5 +1094,394 @@ describe("app-store-submit", () => {
 			}),
 		).rejects.toThrow(/Age rating incomplete.*ageRatingDeclaration/);
 		expect(appsCalls).toBe(2);
+	});
+
+	it("does not cancel active submission when replacement build is INVALID or missing compliance, and refuses UNRESOLVED_ISSUES", async () => {
+		const notesPath = makeNotesFile();
+		let submissionState: "WAITING_FOR_REVIEW" | "UNRESOLVED_ISSUES" =
+			"WAITING_FOR_REVIEW";
+		let buildMode: "invalid" | "compliance" = "invalid";
+		const { baseUrl, calls } = await startMockAsc((call, res) => {
+			if (call.path === "/v1/apps") {
+				return json(res, 200, {
+					data: [
+						{
+							type: "apps",
+							id: "app-1",
+							attributes: { bundleId: "com.localoperator.mobile" },
+						},
+					],
+				});
+			}
+			if (call.path === "/v1/apps/app-1/appStoreVersions") {
+				return json(res, 200, {
+					data: [
+						{
+							type: "appStoreVersions",
+							id: "ver-prev",
+							attributes: {
+								versionString: "0.1.5",
+								appVersionState: "WAITING_FOR_REVIEW",
+							},
+						},
+					],
+				});
+			}
+			if (call.path === "/v1/apps/app-1/reviewSubmissions") {
+				return json(res, 200, {
+					data: [
+						{
+							type: "reviewSubmissions",
+							id: "sub-old",
+							attributes: { state: submissionState },
+						},
+					],
+				});
+			}
+			if (call.path === "/v1/builds") {
+				return json(
+					res,
+					200,
+					buildMode === "invalid"
+						? buildDoc("0.1.6", "1824", "INVALID")
+						: buildDoc("0.1.6", "1824", "VALID", {
+								usesNonExemptEncryption: null,
+							}),
+				);
+			}
+			return json(res, 500, {});
+		});
+
+		const run = () =>
+			submitToAppStore({
+				credentials: { keyId: "K", issuerId: "I", privateKeyPem: PRIVATE_PEM },
+				bundleId: "com.localoperator.mobile",
+				version: "0.1.6",
+				buildNumber: "1824",
+				notesPath,
+				previousTag: null,
+				releaseType: "AFTER_APPROVAL",
+				phasedRelease: false,
+				cancelActiveReview: true,
+				checkOnly: false,
+				waitTimeoutSeconds: 10,
+				pollIntervalSeconds: 1,
+				readyTimeoutSeconds: 1,
+				apiBase: baseUrl,
+				sleepMs: async () => {},
+				log: () => {},
+			});
+
+		await expect(run()).rejects.toThrow(/processingState=INVALID/);
+		buildMode = "compliance";
+		await expect(run()).rejects.toThrow(/usesNonExemptEncryption=null/);
+		submissionState = "UNRESOLVED_ISSUES";
+		await expect(run()).rejects.toThrow(/UNRESOLVED_ISSUES/);
+		expect(calls.every((c) => c.method === "GET")).toBe(true);
+	});
+
+	it("reuses open READY_FOR_REVIEW submission when items endpoint requires include=appStoreVersion", async () => {
+		const notesPath = makeNotesFile();
+		const { baseUrl, calls } = await startMockAsc((call, res) => {
+			if (call.path === "/v1/apps") {
+				return json(res, 200, {
+					data: [
+						{
+							type: "apps",
+							id: "app-1",
+							attributes: { bundleId: "com.localoperator.mobile" },
+						},
+					],
+				});
+			}
+			if (
+				call.method === "GET" &&
+				call.path === "/v1/apps/app-1/appStoreVersions"
+			) {
+				return json(res, 200, {
+					data: [
+						{
+							type: "appStoreVersions",
+							id: "ver-016",
+							attributes: {
+								versionString: "0.1.6",
+								appVersionState: "READY_FOR_REVIEW",
+								releaseType: "AFTER_APPROVAL",
+							},
+							relationships: {
+								build: { data: { type: "builds", id: "build-1824" } },
+							},
+						},
+					],
+				});
+			}
+			if (call.path === "/v1/apps/app-1/reviewSubmissions") {
+				if (call.query.includes("READY_FOR_REVIEW")) {
+					return json(res, 200, {
+						data: [
+							{
+								type: "reviewSubmissions",
+								id: "sub-open",
+								attributes: { state: "READY_FOR_REVIEW" },
+							},
+						],
+					});
+				}
+				return json(res, 200, { data: [] });
+			}
+			if (call.path === "/v1/builds") {
+				return json(res, 200, buildDoc("0.1.6", "1824", "VALID"));
+			}
+			if (
+				call.path ===
+				"/v1/appStoreVersions/ver-016/appStoreVersionLocalizations"
+			) {
+				return json(res, 200, {
+					data: [
+						{
+							type: "appStoreVersionLocalizations",
+							id: "loc-ca",
+							attributes: { locale: "en-CA" },
+						},
+					],
+				});
+			}
+			if (
+				call.method === "PATCH" &&
+				call.path === "/v1/appStoreVersionLocalizations/loc-ca"
+			) {
+				return json(res, 200, {
+					data: { type: "appStoreVersionLocalizations", id: "loc-ca" },
+				});
+			}
+			if (call.path === "/v1/reviewSubmissions/sub-open/items") {
+				const includesVersion = new URLSearchParams(call.query)
+					.get("include")
+					?.split(",")
+					.includes("appStoreVersion");
+				return json(res, 200, {
+					data: [
+						{
+							type: "reviewSubmissionItems",
+							id: "item-existing",
+							attributes: { state: "READY_FOR_REVIEW" },
+							...(includesVersion
+								? {
+										relationships: {
+											appStoreVersion: {
+												data: { type: "appStoreVersions", id: "ver-016" },
+											},
+										},
+									}
+								: {}),
+						},
+					],
+				});
+			}
+			if (
+				call.method === "GET" &&
+				call.path === "/v1/appStoreVersions/ver-016"
+			) {
+				return json(res, 200, {
+					data: {
+						type: "appStoreVersions",
+						id: "ver-016",
+						attributes: { appVersionState: "READY_FOR_REVIEW" },
+					},
+				});
+			}
+			if (
+				call.method === "PATCH" &&
+				call.path === "/v1/reviewSubmissions/sub-open"
+			) {
+				return json(res, 200, {
+					data: {
+						type: "reviewSubmissions",
+						id: "sub-open",
+						attributes: { state: "WAITING_FOR_REVIEW" },
+					},
+				});
+			}
+			return json(res, 404, {});
+		});
+
+		const result = await submitToAppStore({
+			credentials: { keyId: "K", issuerId: "I", privateKeyPem: PRIVATE_PEM },
+			bundleId: "com.localoperator.mobile",
+			version: "0.1.6",
+			buildNumber: "1824",
+			notesPath,
+			previousTag: null,
+			releaseType: "AFTER_APPROVAL",
+			phasedRelease: false,
+			cancelActiveReview: false,
+			checkOnly: false,
+			waitTimeoutSeconds: 0,
+			pollIntervalSeconds: 1,
+			readyTimeoutSeconds: 5,
+			apiBase: baseUrl,
+			sleepMs: async () => {},
+			log: () => {},
+		});
+
+		expect(result.status).toBe("submitted");
+		expect(result.submissionId).toBe("sub-open");
+		expect(
+			calls.some(
+				(c) => c.method === "POST" && c.path === "/v1/reviewSubmissionItems",
+			),
+		).toBe(false);
+		expect(
+			calls.some(
+				(c) =>
+					c.method === "GET" &&
+					c.path === "/v1/reviewSubmissions/sub-open/items" &&
+					c.query.includes("include=appStoreVersion"),
+			),
+		).toBe(true);
+	});
+
+	it("deduplicates identical included preReleaseVersions and rejects conflicting duplicates", async () => {
+		const notesPath = makeNotesFile();
+		let conflicting = false;
+		const { baseUrl } = await startMockAsc((call, res) => {
+			if (call.path === "/v1/apps") {
+				return json(res, 200, {
+					data: [
+						{
+							type: "apps",
+							id: "app-1",
+							attributes: { bundleId: "com.localoperator.mobile" },
+						},
+					],
+				});
+			}
+			if (call.path === "/v1/apps/app-1/appStoreVersions") {
+				return json(res, 200, {
+					data: [
+						{
+							type: "appStoreVersions",
+							id: "ver-015",
+							attributes: {
+								versionString: "0.1.5",
+								appVersionState: "READY_FOR_SALE",
+							},
+						},
+					],
+				});
+			}
+			if (call.path === "/v1/apps/app-1/reviewSubmissions") {
+				return json(res, 200, { data: [] });
+			}
+			if (call.path === "/v1/builds") {
+				const doc = buildDoc("0.1.6", "1824", "VALID");
+				doc.included.push({
+					type: "preReleaseVersions",
+					id: "train-1",
+					attributes: {
+						version: conflicting ? "0.1.7" : "0.1.6",
+						platform: "IOS",
+					},
+				});
+				return json(res, 200, doc);
+			}
+			if (
+				call.path ===
+				"/v1/appStoreVersions/ver-015/appStoreVersionLocalizations"
+			) {
+				return json(res, 200, {
+					data: [
+						{
+							type: "appStoreVersionLocalizations",
+							id: "loc-ca",
+							attributes: { locale: "en-CA" },
+						},
+					],
+				});
+			}
+			return json(res, 404, {});
+		});
+
+		const run = () =>
+			submitToAppStore({
+				credentials: { keyId: "K", issuerId: "I", privateKeyPem: PRIVATE_PEM },
+				bundleId: "com.localoperator.mobile",
+				version: "0.1.6",
+				buildNumber: "1824",
+				notesPath,
+				previousTag: null,
+				releaseType: "AFTER_APPROVAL",
+				phasedRelease: false,
+				cancelActiveReview: false,
+				checkOnly: true,
+				waitTimeoutSeconds: 0,
+				pollIntervalSeconds: 1,
+				readyTimeoutSeconds: 1,
+				apiBase: baseUrl,
+				log: () => {},
+			});
+
+		expect((await run()).status).toBe("checked_ready");
+		conflicting = true;
+		await expect(run()).rejects.toThrow(/Conflicting preReleaseVersions/);
+	});
+
+	it("CLI fails closed on unknown flags like --checkonly without contacting the server", async () => {
+		const notesPath = makeNotesFile();
+		const { baseUrl, calls } = await startMockAsc((_call, res) =>
+			json(res, 500, {}),
+		);
+		const env = {
+			...process.env,
+			APPLE_ASC_KEY_ID: "TESTKEY123",
+			APPLE_ASC_ISSUER_ID: "00000000-0000-4000-8000-000000000001",
+			APPLE_ASC_PRIVATE_KEY_BASE64: Buffer.from(PRIVATE_PEM, "utf8").toString(
+				"base64",
+			),
+		};
+
+		for (const badArgs of [
+			[
+				SCRIPT,
+				"--checkonly",
+				"--version",
+				"0.1.6",
+				"--build-number",
+				"1824",
+				"--notes-file",
+				notesPath,
+				"--no-freshness",
+				"--api-base",
+				baseUrl,
+			],
+			[
+				SCRIPT,
+				"--check-only",
+				"--version",
+				"0.1.6",
+				"--tag",
+				"v0.1.6",
+				"--build-number",
+				"1824",
+				"--notes-file",
+				notesPath,
+				"--no-freshness",
+				"--api-base",
+				baseUrl,
+			],
+		]) {
+			let status = 0;
+			try {
+				execFileSync(process.execPath, badArgs, {
+					encoding: "utf8",
+					env,
+					stdio: ["ignore", "pipe", "pipe"],
+				});
+			} catch (error) {
+				status = (error as { status: number }).status;
+			}
+			expect(status).toBe(1);
+		}
+		expect(calls).toHaveLength(0);
 	});
 });
