@@ -307,6 +307,15 @@ describe("actual loopback relay controls", () => {
 				headers: withAuth ? headers : { "content-type": "application/json" },
 				body: JSON.stringify(body),
 			});
+		const list = await fetch(`${url}/api/sessions?include_peers=true`, {
+			headers,
+		});
+		expect(list.status).toBe(200);
+		await list.arrayBuffer();
+		// Home loads the list first. The picker alone requests its roster.
+		expect(() =>
+			pickerConnection(relay.state.recorded, afterHostSetup),
+		).toThrow("authenticated app list and roster");
 		const roster = (await (
 			await fetch(`${url}/api/start-targets`, { headers })
 		).json()) as { teams: unknown[]; agents: { source: string }[] };
@@ -314,17 +323,9 @@ describe("actual loopback relay controls", () => {
 			roster.teams.length +
 				roster.agents.filter((agent) => agent.source !== "builtin").length,
 		).toBe(13);
-		expect(() =>
-			pickerConnection(relay.state.recorded, afterHostSetup),
-		).toThrow("authenticated app list and roster");
-		const list = await fetch(`${url}/api/sessions?include_peers=true`, {
-			headers,
-		});
-		expect(list.status).toBe(200);
-		await list.arrayBuffer();
 		const native = pickerConnection(relay.state.recorded, afterHostSetup);
 		expect(native.listSeq).toBeGreaterThan(native.loginSeq);
-		expect(native.rosterSeq).toBeGreaterThan(native.loginSeq);
+		expect(native.rosterSeq).toBeGreaterThan(native.listSeq);
 		const startPath = "/api/sessions/start";
 		const selection = { cwd: "/synthetic/workspace" };
 		const refused = await post(startPath, selection, false);

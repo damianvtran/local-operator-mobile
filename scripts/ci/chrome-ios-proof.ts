@@ -913,10 +913,6 @@ async function composerPickerTrials(
 
 			const afterHostSetup = relay.mock.state.recorded.length;
 			await play("baseline", 600);
-			result.connection = {
-				origin: relay.origin,
-				...pickerConnection(relay.mock.state.recorded, afterHostSetup),
-			};
 			const baseline = composerFrame(await capture("baseline"));
 			result.baseline = baseline;
 			const baselineNative = native().at(-1)?.geometry;
@@ -930,6 +926,12 @@ async function composerPickerTrials(
 			const baselineSeq = native().length;
 			result.baselineSequence = baselineSeq;
 			await play("search");
+			// The app fetches its roster only after the picker opens. Keep the
+			// checkpoint before native login so the host's preflight can't count.
+			result.connection = {
+				origin: relay.origin,
+				...pickerConnection(relay.mock.state.recorded, afterHostSetup),
+			};
 			const search = await capture("search-keyboard");
 			const searchNative = native().at(-1)?.geometry;
 			const surface = pickerSurface(
