@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
 	mkdtempSync,
 	readdirSync,
@@ -348,32 +348,40 @@ describe("app-store-notes schema and plain-text validator", () => {
 
 	it("runs directly under Node CLI for --check, --print-body, and --out", () => {
 		const dir = makeTempDir();
+		const notesPath = join(dir, "app-store-notes.md");
 		const outPath = join(dir, "whats-new.txt");
+		// Release copy changes with every version; keep the CLI contract independent of it.
+		const body = `Find saved conversations more quickly with the updated search filters.
+
+- Search filters: narrow results to conversations you have saved.
+`;
+		writeFileSync(notesPath, `---\nversion: 0.2.0\n---\n\n${body}`, "utf8");
+		const args = [SCRIPT, "--file", notesPath];
+		const validArgs = [...args, "--tag", "v0.2.0"];
 		const stdout = execFileSync(
 			process.execPath,
-			[SCRIPT, "--check", "--file", REPO_NOTES, "--out", outPath],
+			[...validArgs, "--check", "--out", outPath],
 			{ encoding: "utf8" },
 		);
-		expect(stdout).toContain("OK ");
-		const written = readFileSync(outPath, "utf8");
-		expect(written).not.toContain("version:");
-		expect(written).toContain("Image gallery:");
+		expect(stdout).toBe(
+			`OK ${notesPath}: version=0.2.0 chars=${body.trimEnd().length}/${MAX_WHATS_NEW_CHARS} bullets=1 overrides=0 previousTag=none\n`,
+		);
+		expect(readFileSync(outPath, "utf8")).toBe(body);
+		expect(
+			execFileSync(process.execPath, [...validArgs, "--print-body"], {
+				encoding: "utf8",
+			}),
+		).toBe(body);
 
-		// Negative control: wrong --tag exits 1.
-		let failed = false;
-		try {
-			execFileSync(
-				process.execPath,
-				[SCRIPT, "--check", "--file", REPO_NOTES, "--tag", "v9.9.9"],
-				{ encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-			);
-		} catch (error) {
-			failed = true;
-			const e = error as { status: number; stderr: string };
-			expect(e.status).toBe(1);
-			expect(e.stderr).toContain("expected 9.9.9");
-		}
-		expect(failed).toBe(true);
+		const mismatch = spawnSync(
+			process.execPath,
+			[...args, "--check", "--tag", "v9.9.9"],
+			{ encoding: "utf8" },
+		);
+		expect(mismatch.status).toBe(1);
+		expect(mismatch.stderr).toContain(
+			"frontmatter declares version 0.2.0, expected 9.9.9",
+		);
 	});
 
 	it("allows natural lowercase 'todo' prose and concise zh-CN copy", () => {
