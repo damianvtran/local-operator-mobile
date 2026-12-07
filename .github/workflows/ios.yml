@@ -752,6 +752,14 @@ jobs:
             echo "| fatal signatures in the app's own log ($lines lines), stderr and stdout | none (asserted) |"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Check hidden paths in the picker diagnostic upload
+        id: picker_upload
+        if: ${{ !cancelled() && inputs.composer_picker_adhoc == true && steps.launch.outputs.launched_at != '' }}
+        run: |
+          python3 scripts/ci/composer-picker-app.py --check-hidden-upload \
+            "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphonesimulator" \
+            "$RUNNER_TEMP/launch" "$RUNNER_TEMP/frames"
+
       - name: Upload the frame and the simulator build
         # RED RUNS ARE THE ONES THAT NEED THEIR EVIDENCE. Under the default
         # `success()` this was skipped on every failed launch, so the 73.81%
@@ -759,10 +767,13 @@ jobs:
         # condition as the judging steps: it runs on a failure, and a run that
         # never reached the launch has no frames or app output to keep. The
         # app's own stdout/stderr and its unified-log read go with the frames.
-        if: ${{ !cancelled() && steps.launch.outputs.launched_at != '' }}
+        if: ${{ !cancelled() && steps.launch.outputs.launched_at != '' && (inputs.composer_picker_adhoc != true || steps.picker_upload.outcome == 'success') }}
         uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.composer_picker_adhoc == true && 'ios-simulator-composer-picker-adhoc' || 'ios-simulator' }}
+          # The signed test bundle seals Expo images nested below .pnpm.
+          # Keep default hidden-file exclusion for all other uploads.
+          include-hidden-files: ${{ inputs.composer_picker_adhoc == true }}
           path: |
             ${{ runner.temp }}/frames/*.png
             ${{ runner.temp }}/launch/*

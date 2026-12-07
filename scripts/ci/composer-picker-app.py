@@ -41,6 +41,32 @@ def identity(app, sha, run, attempt):
                 bundleId=bundle, executable=name, executableSha256=digest)
 
 
+def check_hidden_upload(app, launch, frames):
+    # upload-artifact's default discards the .pnpm component of sealed Expo
+    # images. Opt in only after checking the exact output trees. Hidden files
+    # elsewhere (including logs) must never come along with this diagnostic.
+    sealed = plistlib.loads((app / '_CodeSignature/CodeResources').read_bytes())['files2']
+    count = 0
+    for root in (app, launch, frames):
+        require(root.is_dir() and not root.is_symlink(), 'invalid picker upload root')
+        for path in root.rglob('*'):
+            require(not path.is_symlink(), 'symlink in picker upload refused')
+            relative = path.relative_to(root)
+            hidden = [part for part in relative.parts if part.startswith('.')]
+            if not hidden:
+                continue
+            parts = relative.parts
+            require(root == app and hidden == ['.pnpm'] and parts[:3] == ('assets', 'node_modules', '.pnpm'),
+                    'unexpected hidden path in picker upload')
+            if path.is_file():
+                require(len(parts) >= 8 and parts[3].startswith('expo-router@')
+                        and parts[4:7] == ('node_modules', 'expo-router', 'assets')
+                        and path.suffix == '.png' and relative.as_posix() in sealed,
+                        'unexpected hidden resource in picker upload')
+                count += 1
+    return count
+
+
 def match_identity(published, observed):
     require(published == observed, 'archived picker identity differs from the verified simulator app or build run')
     return observed
@@ -48,7 +74,7 @@ def match_identity(published, observed):
 
 def main(args):
     mode, *rest = args
-    if mode in {'--admit', '--build-args', '--write-identity'}:
+    if mode in {'--admit', '--build-args', '--write-identity', '--check-hidden-upload'}:
         flags = build_args(os.environ)
         if mode != '--build-args':
             require('-sdk' in flags, 'ad-hoc picker build was not selected')
@@ -70,6 +96,13 @@ def main(args):
         observed = identity(apps[0], sha, os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT'])
         path.write_text(json.dumps(observed, indent=2) + '\n')
         print(json.dumps(observed))
+        return
+    if mode == '--check-hidden-upload' and len(rest) == 3:
+        root, launch, frames = map(Path, rest)
+        apps = list(root.glob('*.app'))
+        require(len(apps) == 1, 'expected one built picker simulator app')
+        count = check_hidden_upload(apps[0], launch, frames)
+        print(f'Checked picker upload: {count} hidden sealed Expo images')
         return
     if mode == '--verify-identity' and len(rest) == 5:
         app, file, sha, run, attempt = rest

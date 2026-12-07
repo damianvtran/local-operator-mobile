@@ -40,6 +40,34 @@ class PickerApp(unittest.TestCase):
         for field in ('DEVELOPMENT_TEAM', 'PROVISIONING_PROFILE', 'PROVISIONING_PROFILE_SPECIFIER', 'CODE_SIGN_ENTITLEMENTS'):
             self.assertIn(field + '=', flags)
 
+    def test_hidden_upload_is_picker_only_and_preflighted(self):
+        workflow = (SCRIPT.parents[2] / '.github/workflows/ios.yml').read_text()
+        self.assertIn('include-hidden-files: ${{ inputs.composer_picker_adhoc == true }}', workflow)
+        self.assertIn('composer-picker-app.py --check-hidden-upload', workflow)
+
+    def test_only_sealed_hidden_picker_assets_can_be_uploaded(self):
+        parent = os.environ.get('LOCAL_OPERATOR_SCRATCHPAD') or os.environ.get('RUNNER_TEMP') or Path.home()
+        with tempfile.TemporaryDirectory(prefix='picker-hidden-', dir=parent) as directory:
+            root = Path(directory)
+            app, launch, frames = (root / name for name in ('LocalOperator.app', 'launch', 'frames'))
+            for path in (app, launch, frames):
+                path.mkdir()
+            valid = Path('assets/node_modules/.pnpm/expo-router@1/node_modules/expo-router/assets/mask.png')
+            (app / valid).parent.mkdir(parents=True)
+            (app / valid).write_bytes(b'fixture image')
+            (app / '_CodeSignature').mkdir()
+            manifest = app / '_CodeSignature/CodeResources'
+            manifest.write_bytes(plistlib.dumps({'files2': {str(valid): b'fixture seal'}}))
+            check = MODULE['check_hidden_upload']
+            self.assertEqual(check(app, launch, frames), 1)
+            manifest.write_bytes(plistlib.dumps({'files2': {}}))
+            with self.assertRaisesRegex(MODULE['CheckError'], 'unexpected hidden'):
+                check(app, launch, frames)
+            manifest.write_bytes(plistlib.dumps({'files2': {str(valid): b'fixture seal'}}))
+            (launch / '.unexpected').write_text('must remain local')
+            with self.assertRaisesRegex(MODULE['CheckError'], 'unexpected hidden'):
+                check(app, launch, frames)
+
     def test_identity_refuses_mutation_or_wrong_run(self):
         observed = dict(artifact=MODULE['ARTIFACT'], sourceSha='a' * 40, signing='xcode-simulator-adhoc',
                         executableSha256='b' * 64, runId='12', runAttempt='2')
