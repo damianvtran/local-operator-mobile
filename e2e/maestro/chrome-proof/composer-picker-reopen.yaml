@@ -1,0 +1,15 @@
+appId: ${APP_ID}
+---
+# No await/screenshot/settle between gestures. Maestro still has its own event
+# dispatch/lookup latency; the native trace, not the flow, decides the order.
+- tapOn:
+    id: "sheet-close"
+    waitToSettleTimeoutMs: 0
+    retryTapIfNoChange: false
+- tapOn:
+    id: "composer-input"
+    retryTapIfNoChange: false
+- assertNotVisible:
+    id: "home-identity-search"
+- waitForAnimationToEnd:
+    timeout: 3000

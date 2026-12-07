@@ -1,0 +1,8 @@
+appId: ${APP_ID}
+---
+- tapOn:
+    id: "sheet-close"
+- assertNotVisible:
+    id: "home-identity-search"
+- waitForAnimationToEnd:
+    timeout: 3000

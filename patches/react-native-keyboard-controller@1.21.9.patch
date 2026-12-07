@@ -1,0 +1,282 @@
+diff --git a/ios/observers/movement/observer/ComposerPickerTrace.swift b/ios/observers/movement/observer/ComposerPickerTrace.swift
+new file mode 100644
+index 0000000..18d8521
+--- /dev/null
++++ b/ios/observers/movement/observer/ComposerPickerTrace.swift
+@@ -0,0 +1,181 @@
++#if targetEnvironment(simulator)
++import Darwin
++import UIKit
++
++// Only the dedicated proof launch enables this. Read the installed tracking
++// guide and layer; do not install another guide, flush layout, or touch events.
++final class ComposerPickerTrace: NSObject {
++  private struct Geometry: Codable, Equatable {
++    let window: Int?
++    let guide: CGFloat?
++    let model: CGFloat?
++    let safeTop: CGFloat?
++    let safeBottom: CGFloat?
++    let presentation: CGFloat?
++  }
++
++  private struct Sample: Encodable {
++    let sequence: Int
++    let uptime: TimeInterval
++    let event: String
++    let generation: Int
++    let scheduledGeneration: Int?
++    let notificationOverlap: CGFloat?
++    let geometry: Geometry
++  }
++
++  private weak var observer: KeyboardMovementObserver?
++  private let windows = NSMapTable<UIWindow, NSNumber>.weakToStrongObjects()
++  private var windowCount = 0
++  private var sequence = 0
++  private(set) var generation = 0
++  private var lastDisplay: Geometry?
++  private var link: CADisplayLink?
++  private let file: FileHandle
++  private let directory: URL
++  private var pendingTrigger: DispatchSourceFileSystemObject?
++  private let writer = DispatchQueue(label: "composer-picker-trace")
++
++  init?(observer: KeyboardMovementObserver) {
++    guard #available(iOS 26.0, *),
++          ProcessInfo.processInfo.arguments.contains("--lop-composer-picker-trace"),
++          let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
++    else { return nil }
++    let url = caches.appendingPathComponent("lop-composer-picker-trace.ndjson")
++    guard FileManager.default.createFile(atPath: url.path, contents: nil),
++          let file = try? FileHandle(forWritingTo: url)
++    else { return nil }
++    self.file = file
++    directory = caches
++    self.observer = observer
++    super.init()
++  }
++
++  func start() {
++    let link = CADisplayLink(target: self, selector: #selector(display))
++    link.add(to: .main, forMode: .common)
++    self.link = link
++    watchPendingCapture()
++  }
++
++  func stop() {
++    link?.invalidate()
++    link = nil
++    pendingTrigger?.cancel()
++    pendingTrigger = nil
++  }
++
++  // The live start request has a 20 s deadline; a separate AX dump while
++  // holding its acknowledgement is unsafe. Touch this proof-owned file only
++  // after the real pending assertion, then read the two painted boxes once.
++  private func watchPendingCapture() {
++    let url = directory.appendingPathComponent("lop-composer-picker-pending.trigger")
++    guard FileManager.default.createFile(atPath: url.path, contents: nil) else { return }
++    let fd = open(url.path, O_EVTONLY)
++    guard fd >= 0 else { return }
++    let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
++    source.setEventHandler { [weak self] in self?.capturePending() }
++    source.setCancelHandler { _ = close(fd) }
++    pendingTrigger = source
++    source.resume()
++  }
++
++  private func capturePending() {
++    pendingTrigger?.cancel()
++    pendingTrigger = nil
++    let pendingPrefix = "pending-echo-"
++    guard let window = observer?.keyboardTrackingView.window else { return }
++    var boxes: [String: [[CGFloat]]] = [:]
++    func visit(_ view: UIView) {
++      guard !view.isHidden, view.alpha > 0 else { return }
++      let id = view.accessibilityIdentifier ?? ""
++      let isPending = id.hasPrefix(pendingPrefix) && UUID(uuidString: String(id.dropFirst(pendingPrefix.count))) != nil
++      if id == "composer-shell-ring" || isPending {
++        // Presentation conversion follows ancestor animations as well. Missing
++        // committed layers are absence of proof, not a model-frame substitute.
++        if let layer = view.layer.presentation(), let target = window.layer.presentation() {
++          let rect = target.convert(layer.bounds, from: layer)
++          if !rect.isNull && !rect.isEmpty {
++            boxes[isPending ? "pending-echo" : id, default: []].append([rect.minX, rect.minY, rect.maxX, rect.maxY])
++          }
++        }
++      }
++      view.subviews.forEach(visit)
++    }
++    visit(window)
++    let url = directory.appendingPathComponent("lop-composer-picker-pending.json")
++    let frames = boxes
++    writer.async {
++      if let data = try? JSONEncoder().encode(frames) { try? data.write(to: url, options: .atomic) }
++    }
++  }
++
++  func will(_ event: String, _ notification: Notification) {
++    generation += 1
++    record(event, notification: notification)
++  }
++
++  func record(_ event: String, notification: Notification? = nil, scheduledGeneration: Int? = nil) {
++    let window = observer?.keyboardTrackingView.window
++    let (_, end) = notification?.keyboardMetaData() ?? (0, nil)
++    let overlap = window.flatMap { window in
++      end.map { value -> CGFloat in
++        let frame = window.convert(value.cgRectValue, from: window.screen.coordinateSpace)
++        let intersection = window.bounds.intersection(frame)
++        return intersection.isNull ? 0 : intersection.height
++      }
++    }
++    emit(event, geometry: geometry(), scheduledGeneration: scheduledGeneration, notificationOverlap: overlap)
++  }
++
++  @objc private func display() {
++    let current = geometry()
++    guard current != lastDisplay else { return }
++    lastDisplay = current
++    emit("display", geometry: current)
++  }
++
++  private func geometry() -> Geometry {
++    guard #available(iOS 15.0, *), let view = observer?.keyboardTrackingView,
++          let host = view.superview, let window = view.window else {
++      return Geometry(window: nil, guide: nil, model: nil, safeTop: nil, safeBottom: nil, presentation: nil)
++    }
++    let ordinal: Int
++    if let seen = windows.object(forKey: window) {
++      ordinal = seen.intValue
++    } else {
++      windowCount += 1
++      ordinal = windowCount
++      windows.setObject(NSNumber(value: ordinal), forKey: window)
++    }
++    func overlap(_ top: CGFloat) -> CGFloat {
++      let point = host.convert(CGPoint(x: 0, y: top), to: window)
++      return max(0, window.bounds.maxY - point.y)
++    }
++    let presentation: CGFloat?
++    if let layer = view.layer.presentation(), let target = window.layer.presentation() {
++      presentation = max(0, target.bounds.maxY - target.convert(layer.bounds, from: layer).minY)
++    } else {
++      presentation = nil
++    }
++    return Geometry(window: ordinal, guide: overlap(host.keyboardLayoutGuide.layoutFrame.minY),
++                    model: overlap(view.frame.minY), safeTop: window.safeAreaInsets.top,
++                    safeBottom: window.safeAreaInsets.bottom, presentation: presentation)
++  }
++
++  private func emit(_ event: String, geometry: Geometry, scheduledGeneration: Int? = nil,
++                    notificationOverlap: CGFloat? = nil) {
++    sequence += 1
++    let sample = Sample(sequence: sequence, uptime: ProcessInfo.processInfo.systemUptime, event: event,
++                        generation: generation, scheduledGeneration: scheduledGeneration,
++                        notificationOverlap: notificationOverlap, geometry: geometry)
++    // No I/O or content encoding at notification entry. The serial writer
++    // preserves capture order; only numeric geometry and fixed enum labels leave main.
++    writer.async { [file] in
++      guard var bytes = try? JSONEncoder().encode(sample) else { return }
++      bytes.append(10)
++      if #available(iOS 13.4, *) { try? file.write(contentsOf: bytes) }
++    }
++  }
++}
++#endif
+diff --git a/ios/observers/movement/observer/KeyboardMovementObserver+Lifecycle.swift b/ios/observers/movement/observer/KeyboardMovementObserver+Lifecycle.swift
+index cdbd633..a128c7e 100644
+--- a/ios/observers/movement/observer/KeyboardMovementObserver+Lifecycle.swift
++++ b/ios/observers/movement/observer/KeyboardMovementObserver+Lifecycle.swift
+@@ -12,6 +12,15 @@ public extension KeyboardMovementObserver {
+     }
+
+     isMounted = true
++    #if targetEnvironment(simulator)
++    if let trace = composerPickerTrace {
++      trace.start()
++      NotificationCenter.default.addObserver(self, selector: #selector(traceUIKitDidShow),
++                                             name: UIResponder.keyboardDidShowNotification, object: nil)
++      NotificationCenter.default.addObserver(self, selector: #selector(traceUIKitDidHide),
++                                             name: UIResponder.keyboardDidHideNotification, object: nil)
++    }
++    #endif
+
+     NotificationCenter.default.addObserver(
+       self,
+@@ -29,6 +38,9 @@ public extension KeyboardMovementObserver {
+
+   @objc func unmount() {
+     isMounted = false
++    #if targetEnvironment(simulator)
++    composerPickerTrace?.stop()
++    #endif
+     // swiftlint:disable:next notification_center_detachment
+     NotificationCenter.default.removeObserver(self)
+   }
+diff --git a/ios/observers/movement/observer/KeyboardMovementObserver+Listeners.swift b/ios/observers/movement/observer/KeyboardMovementObserver+Listeners.swift
+index 464eec7..07c9c0c 100644
+--- a/ios/observers/movement/observer/KeyboardMovementObserver+Listeners.swift
++++ b/ios/observers/movement/observer/KeyboardMovementObserver+Listeners.swift
+@@ -6,7 +6,20 @@
+ //
+
+ extension KeyboardMovementObserver {
++  #if targetEnvironment(simulator)
++  @objc func traceUIKitDidShow(_ notification: Notification) {
++    composerPickerTrace?.record("didShow", notification: notification)
++  }
++
++  @objc func traceUIKitDidHide(_ notification: Notification) {
++    composerPickerTrace?.record("didHide", notification: notification)
++  }
++  #endif
++
+   @objc func keyboardWillAppear(_ notification: Notification) {
++    #if targetEnvironment(simulator)
++    composerPickerTrace?.will("willShow", notification)
++    #endif
+     guard !UIResponder.isKeyboardPreloading else { return }
+
+     let (duration, frame) = notification.keyboardMetaData()
+@@ -34,6 +47,9 @@ extension KeyboardMovementObserver {
+   }
+
+   @objc func keyboardWillDisappear(_ notification: Notification) {
++    #if targetEnvironment(simulator)
++    composerPickerTrace?.will("willHide", notification)
++    #endif
+     guard !UIResponder.isKeyboardPreloading else { return }
+     let (duration, _) = notification.keyboardMetaData()
+     tag = UIResponder.current.reactViewTag
+@@ -101,8 +117,15 @@ extension KeyboardMovementObserver {
+       return
+     }
+
++    #if targetEnvironment(simulator)
++    let scheduledGeneration = composerPickerTrace?.generation
++    #endif
+     let task = DispatchWorkItem { [weak self] in
+       guard let self = self else { return }
++      #if targetEnvironment(simulator)
++      self.composerPickerTrace?.record(height > 0 ? "scheduledShow" : "scheduledHide",
++                                       scheduledGeneration: scheduledGeneration)
++      #endif
+       if height > 0 {
+         self.keyboardDidAppear(notification)
+       } else {
+diff --git a/ios/observers/movement/observer/KeyboardMovementObserver.swift b/ios/observers/movement/observer/KeyboardMovementObserver.swift
+index ae97d61..25c8c4c 100644
+--- a/ios/observers/movement/observer/KeyboardMovementObserver.swift
++++ b/ios/observers/movement/observer/KeyboardMovementObserver.swift
+@@ -25,6 +25,9 @@ public class KeyboardMovementObserver: NSObject {
+   var displayLink: CADisplayLink!
+   var interactiveKeyboardObserver: NSKeyValueObservation?
+   var isMounted = false
++  #if targetEnvironment(simulator)
++  lazy var composerPickerTrace = ComposerPickerTrace(observer: self)
++  #endif
+   // state variables
+   private var _keyboardHeight: CGFloat = 0.0
+   var keyboardHeight: CGFloat {

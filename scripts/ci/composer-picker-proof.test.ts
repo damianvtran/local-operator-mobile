@@ -1,0 +1,272 @@
+import { randomUUID } from "node:crypto";
+import { afterEach, describe, expect, it } from "vitest";
+import { createRelay } from "../../tools/mock-relay/relay.ts";
+import {
+	type HierarchyNode,
+	LANES,
+	selectLanes,
+} from "./chrome-ios-proof-contract.ts";
+import {
+	admittedSend,
+	composerFrame,
+	describeReopen,
+	heldStart,
+	PICKER_DRAFT,
+	padPickerRoster,
+	parsePickerTrace,
+	pickerControl,
+	pickerSurface,
+	readPendingGeometry,
+	requirePickerArtifact,
+	type TraceSample,
+} from "./composer-picker-proof-contract.ts";
+import type { Provenance } from "./native-artifact-provenance.ts";
+import { probeNativeRelay } from "./native-relay-preflight.ts";
+
+const sha = "b".repeat(40);
+const artifact: Provenance = {
+	role: "after",
+	intended: {
+		runId: "1",
+		artifactName: "ios-simulator",
+		sha256: "a".repeat(64),
+		sourceSha: sha,
+	},
+	actual: {
+		runId: "1",
+		workflowPath: ".github/workflows/ios.yml",
+		event: "workflow_dispatch",
+		headBranch: "test/composer-picker",
+		headSha: sha,
+		runAttempt: 1,
+		conclusion: "success",
+		artifactId: 2,
+		artifactDigest: "a".repeat(64),
+		compiled: { kind: "head", sha },
+	},
+};
+
+it("requires an isolated explicit lane and a literal same-SHA dispatch build", () => {
+	expect(selectLanes("").lanes).toBe(LANES);
+	expect(selectLanes(" composer-picker ")).toMatchObject({
+		narrowed: true,
+		lanes: [{ id: "composer-picker" }],
+	});
+	expect(() => selectLanes("composer-picker,d1-se-dark")).toThrow("on its own");
+	expect(() => requirePickerArtifact([artifact], sha)).not.toThrow();
+	expect(() => requirePickerArtifact([artifact], "e".repeat(40))).toThrow(
+		"workflow SHA",
+	);
+	expect(() =>
+		requirePickerArtifact([artifact, { ...artifact, role: "before" }], sha),
+	).toThrow("no before");
+	expect(() =>
+		requirePickerArtifact(
+			[
+				{
+					...artifact,
+					actual: {
+						...artifact.actual,
+						event: "pull_request",
+						compiled: {
+							kind: "pull_request-merge",
+							headSha: sha,
+							ref: "refs/pull/449/merge",
+							note: "not the head",
+						},
+					},
+				},
+			],
+			sha,
+		),
+	).toThrow("ios.yml dispatch");
+});
+
+const node = (
+	id: string,
+	bounds: string,
+	children: HierarchyNode[] = [],
+	text?: string,
+): HierarchyNode => ({
+	attributes: { "resource-id": id, bounds, ...(text ? { text } : {}) },
+	children,
+});
+const viewport = "[0,0][402,874]";
+const keyboard = node("", "[0,562][402,874]", [
+	node("", "[40,589][80,625]", [], "q"),
+	node("", "[95,783][307,827]", [], "space"),
+]);
+const picker = [
+	node("sheet-close", "[350,210][394,254]"),
+	node("home-identity-search", "[24,256][380,300]"),
+];
+const image = { width: 1206, height: 2622 };
+
+it("chooses a pointer tap from the measured sheet, never a flattened modal or keyboardless control", () => {
+	const sheet = node("", "[0,195][402,562]", picker);
+	const tree = (views: HierarchyNode[], hasKeyboard = true) =>
+		node("", viewport, [...views, ...(hasKeyboard ? [keyboard] : [])]);
+	expect(pickerSurface(tree([sheet]), image, 62)).toMatchObject({
+		surface: { top: 195 },
+		scrimY: 15,
+	});
+	expect(pickerSurface(tree(picker), image, 62).scrimY).toBeNull();
+	expect(() => pickerSurface(tree([sheet], false), image, 62)).toThrow(
+		"software keyboard",
+	);
+	expect(() =>
+		pickerSurface(tree([sheet]), { width: 874, height: 402 }, 62),
+	).toThrow("viewport");
+});
+
+it("measures both dock and transcript row and refuses missing or duplicate pending boxes", () => {
+	const draft = node("composer-input", "[0,721][402,762]");
+	const row = node("transcript-row-c", "[0,690][402,720]", [
+		node("", "[246,699][384,715]", [], PICKER_DRAFT),
+	]);
+	const tree = node("", viewport, [
+		node("composer-shell-ring", "[0,730][402,840]"),
+		draft,
+		row,
+	]);
+	expect(composerFrame(tree, "transcript-row-c", PICKER_DRAFT)).toMatchObject({
+		keyboardTop: null,
+		tailGap: 10,
+	});
+	expect(() => composerFrame(tree, "transcript-row-c", "wrong draft")).toThrow(
+		"synthetic draft",
+	);
+	const pending = {
+		"composer-shell-ring": [[0, 730.5, 402, 840]],
+		"pending-echo": [[0, 690, 402, 720]],
+	};
+	expect(readPendingGeometry(JSON.stringify(pending)).tailGap).toBe(10.5);
+	expect(() =>
+		readPendingGeometry(JSON.stringify({ ...pending, "pending-echo": [] })),
+	).toThrow("one painted");
+	expect(() =>
+		readPendingGeometry(
+			JSON.stringify({ ...pending, "pending-echo": [[0, 0, 0, 0]] }),
+		),
+	).toThrow("empty pending");
+});
+
+it("separates notification-entry overlap from later display samples without inventing paired UIKit ids", () => {
+	const trace = ["willHide", "willShow", "didHide", "display"].map(
+		(event, index): TraceSample => ({
+			sequence: index + 1,
+			uptime: index,
+			event,
+			generation: index > 0 ? 2 : 1,
+			geometry: { window: 1, guide: index === 3 ? 316 : 0 },
+		}),
+	);
+	const parsed = parsePickerTrace(
+		`${trace.map((row) => JSON.stringify(row)).join("\n")}\n{"tail"`,
+	);
+	expect(describeReopen(parsed)).toMatchObject({
+		lateHide: { geometry: { guide: 0 } },
+		nextDisplay: { geometry: { guide: 316 } },
+	});
+	expect(describeReopen(parsed.slice(0, 2)).ordering).toMatch("unexercised");
+	const hide = trace[2];
+	if (!hide) throw new Error("test trace is missing hide");
+	expect(
+		describeReopen([
+			...trace.slice(0, 2),
+			{ ...hide, geometry: { window: 2, guide: 0 } },
+		]).ordering,
+	).toMatch("unexercised");
+	expect(() => parsePickerTrace(`${JSON.stringify(hide)}\n`)).toThrow(
+		"lost or reordered",
+	);
+});
+
+describe("actual loopback relay controls", () => {
+	const password = randomUUID();
+	const relay = createRelay({
+		scenario: "start-targets",
+		password,
+		quiet: true,
+	});
+	afterEach(() => relay.shutdown());
+
+	it("serves a padded isolated roster and holds one start before one immutable admission/projection", async () => {
+		expect(padPickerRoster(relay)).toEqual({ original: 5, padded: 13 });
+		const { url } = await relay.listen({ host: "127.0.0.1", port: 0 });
+		expect(await probeNativeRelay(url, password)).toEqual({
+			authenticatedLists: 2,
+			streamSeed: true,
+		});
+		const control = await pickerControl(url, password);
+		const login = await fetch(`${url}/login`, {
+			method: "POST",
+			redirect: "manual",
+			body: new URLSearchParams({ password }),
+		});
+		const cookie = login.headers.getSetCookie()[0]?.split(";")[0];
+		expect(login.status).toBe(303);
+		if (!cookie) throw new Error("fixture auth cookie missing");
+		await login.arrayBuffer();
+		const headers = { cookie, "content-type": "application/json" };
+		const post = (path: string, body: object, withAuth = true) =>
+			fetch(`${url}${path}`, {
+				method: "POST",
+				headers: withAuth ? headers : { "content-type": "application/json" },
+				body: JSON.stringify(body),
+			});
+		const roster = (await (
+			await fetch(`${url}/api/start-targets`, { headers })
+		).json()) as { teams: unknown[]; agents: { source: string }[] };
+		expect(
+			roster.teams.length +
+				roster.agents.filter((agent) => agent.source !== "builtin").length,
+		).toBe(13);
+		const startPath = "/api/sessions/start";
+		const selection = { cwd: "/synthetic/workspace" };
+		const refused = await post(startPath, selection, false);
+		expect(refused.status).toBe(401);
+		await refused.arrayBuffer();
+		await control.arm();
+		const response = post(startPath, selection);
+		try {
+			await expect
+				.poll(async () => (await control.snapshot()).barriers[0]?.state)
+				.toBe("entered");
+			const held = heldStart(await control.snapshot());
+			expect(held).toMatchObject({ creates: 1, admissions: 0 });
+			await control.release();
+			const created = await response;
+			expect(created.status).toBe(200);
+			expect(await created.json()).toMatchObject({
+				session_id: held.sessionId,
+			});
+			const commandId = randomUUID();
+			const sent = await post(`/api/sessions/${held.sessionId}/command`, {
+				op: "prompt",
+				command_id: commandId,
+				text: PICKER_DRAFT,
+			});
+			expect(sent.status).toBe(200);
+			await sent.arrayBuffer();
+			const ledger = await control.snapshot();
+			expect(admittedSend(ledger, held.sessionId, PICKER_DRAFT)).toMatchObject({
+				commandId,
+				creates: 1,
+				admissions: 1,
+			});
+			expect(() => heldStart(ledger)).toThrow("before start release");
+			expect(() => admittedSend(ledger, held.sessionId, "wrong draft")).toThrow(
+				"single synthetic draft",
+			);
+			expect(
+				relay.state.world.projections?.[held.sessionId]?.transcript.filter(
+					(row) => row.id === commandId,
+				),
+			).toHaveLength(1);
+		} finally {
+			await relay.shutdown();
+			await response.catch(() => undefined);
+		}
+	});
+});

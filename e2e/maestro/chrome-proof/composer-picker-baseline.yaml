@@ -1,0 +1,19 @@
+# simctl has already launched the fresh app with the diagnostic argument.
+appId: ${APP_ID}
+---
+- runFlow: connect-relay-ios.yaml
+- extendedWaitUntil:
+    visible:
+      id: "home-identity-pill"
+    timeout: 30000
+- tapOn:
+    id: "composer-input"
+- inputText: ${COMPOSER_DRAFT}
+# HomeSplash's ScrollView uses keyboardShouldPersistTaps="handled". Its
+# non-interactive greeting gives a same-draft, keyboard-down control.
+- tapOn:
+    id: "home-greeting"
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertVisible:
+    id: "composer-send"

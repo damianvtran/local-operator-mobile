@@ -19,3 +19,6 @@ minimumReleaseAgeExclude:
   - '@expo/ui@57.0.21'
   - expo-router@57.0.24
   - lucide-react-native@1.49.0
+
+patchedDependencies:
+  react-native-keyboard-controller@1.21.9: patches/react-native-keyboard-controller@1.21.9.patch

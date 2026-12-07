@@ -1,0 +1,9 @@
+appId: ${APP_ID}
+---
+# One tap only. A selector retry could silently admit a second Send.
+- tapOn:
+    id: "composer-send"
+    retryTapIfNoChange: false
+    waitToSettleTimeoutMs: 0
+- assertVisible:
+    id: "startup-pending-tail"

@@ -1,0 +1,11 @@
+# The iOS scrim is pointer-only. The driver will not render this if the capture
+# does not expose an actual measured sheet surface with room above it.
+appId: ${APP_ID}
+---
+- tapOn:
+    point: "50%,__SCRIM_Y__%"
+    retryTapIfNoChange: false
+- assertNotVisible:
+    id: "home-identity-search"
+- waitForAnimationToEnd:
+    timeout: 3000

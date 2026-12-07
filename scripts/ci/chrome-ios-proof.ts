@@ -32,6 +32,7 @@
  * display corner (simulator screenshots are rectangular), Android, or glass
  * contrast over real content beyond what these frames show.
  */
+import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
@@ -39,6 +40,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRelay } from "../../tools/mock-relay/relay.ts";
 import {
+	COMPOSER_PICKER_LANE,
 	collectChromeFrames,
 	DRAG_FLOWS,
 	type DragVerdict,
@@ -57,6 +59,24 @@ import {
 	shortpullPair,
 	shortpullVerdict,
 } from "./chrome-ios-proof-contract.ts";
+import {
+	admittedSend,
+	composerFrame,
+	describeReopen,
+	heldStart,
+	PENDING_FILE,
+	PENDING_TRIGGER,
+	PICKER_DRAFT,
+	PICKER_QUERY,
+	padPickerRoster,
+	parsePickerTrace,
+	pickerControl,
+	pickerSurface,
+	readPendingGeometry,
+	requirePickerArtifact,
+	TRACE_ARG,
+	TRACE_FILE,
+} from "./composer-picker-proof-contract.ts";
 import type { Provenance } from "./native-artifact-provenance.ts";
 import {
 	nativeConnectionPrerequisiteFailed,
@@ -317,17 +337,19 @@ type Slot = {
 	origin: string;
 	scenario: string;
 	sessionId: string;
+	mock: ReturnType<typeof createRelay>;
 	shutdown: () => Promise<void>;
 	publisher: ChildProcess;
 };
 
 /** A mock relay on a unique `.local` name — `projects-create-ios-proof.ts`'s
  *  mechanism, for the same ATS reason (run 41554295782). */
-async function startRelay(scenario: string): Promise<Slot> {
+async function startRelay(scenario: string, trial?: string): Promise<Slot> {
 	const nonce = randomBytes(6).toString("hex");
 	const name = `ccp-${scenario.replace(/[^a-z]/g, "")}-${nonce}`.slice(0, 40);
 	const host = `${name}.local`;
 	const relay = createRelay({ scenario, password, quiet: true });
+	if (trial) note(`relay ${trial}: ${JSON.stringify(padPickerRoster(relay))}`);
 	// The historical run omitted the request ledger, so "Connected" followed
 	// by an empty saved route could not be separated into auth vs transport.
 	// The mock records only cookie presence, never its value.
@@ -356,11 +378,12 @@ async function startRelay(scenario: string): Promise<Slot> {
 		origin,
 		scenario,
 		sessionId,
+		mock: relay,
 		publisher,
 		shutdown: async () => {
 			await relay.shutdown();
 			writeFileSync(
-				join(ROOT, `relay-${scenario}-requests.json`),
+				join(ROOT, `relay-${trial ?? scenario}-requests.json`),
 				JSON.stringify(
 					relay.state.recorded.map(
 						({ method, path, status, cookie, origin, note }) => ({
@@ -378,6 +401,8 @@ async function startRelay(scenario: string): Promise<Slot> {
 			);
 		},
 	};
+	// Register ownership before DNS and auth can fail.
+	relays.push(slot);
 	let resolved = false;
 	for (let i = 0; i < 30 && !resolved; i++) {
 		try {
@@ -396,24 +421,16 @@ async function startRelay(scenario: string): Promise<Slot> {
 			await new Promise((r) => setTimeout(r, 250));
 		}
 	}
-	if (!resolved) {
-		await slot.shutdown();
-		throw new Error(`owned ${host} did not resolve to loopback`);
-	}
+	if (!resolved) throw new Error(`owned ${host} did not resolve to loopback`);
 	const unauth = await fetch(`${origin}/api/sessions`, {
 		signal: AbortSignal.timeout(5000),
 	});
 	await unauth.arrayBuffer();
 	if (unauth.status !== 401) throw new Error("relay auth boundary failed");
-	try {
-		const preflight = await probeNativeRelay(origin, password, sessionId);
-		note(
-			`relay ${scenario} HOST preflight: ${JSON.stringify(preflight)}; native handoff not yet proven`,
-		);
-	} catch (error) {
-		await slot.shutdown();
-		throw error;
-	}
+	const preflight = await probeNativeRelay(origin, password, sessionId);
+	note(
+		`relay ${trial ?? scenario} HOST preflight: ${JSON.stringify(preflight)}; native handoff not yet proven`,
+	);
 	return slot;
 }
 
@@ -571,6 +588,7 @@ async function runFlow(
 	cap: number,
 	sampleMs?: number,
 	render?: Record<string, number>,
+	extra?: Record<string, string>,
 ): Promise<DragSample[]> {
 	const flowLog = join(
 		ROOT,
@@ -610,6 +628,7 @@ async function runFlow(
 			`RELAY_PASSWORD=${password}`,
 			"-e",
 			`SESSION_ID=${relay.sessionId}`,
+			...Object.entries(extra ?? {}).flatMap(([k, v]) => ["-e", `${k}=${v}`]),
 			"--test-output-dir",
 			join(ROOT, "maestro", lane, outputName),
 			flowPath,
@@ -689,7 +708,259 @@ function verdictOf(
 	}
 }
 
+/** The diagnostic trials reuse the provisioned simulator, never an app install
+ * or relay world. Native observations are captured even when geometry fails. */
+async function composerPickerTrials(
+	udid: string,
+	build: { app: string; bundleId: string },
+	laneReceipt: Record<string, unknown>,
+) {
+	const results: Record<string, unknown>[] = [];
+	laneReceipt.trials = results;
+	const failures: string[] = [];
+	for (const trial of ["close", "backdrop", "reopen"] as const) {
+		const dir = `${COMPOSER_PICKER_LANE.id}/${trial}`;
+		const draft = `${PICKER_DRAFT} ${trial}`;
+		const result: Record<string, unknown> = { trial };
+		const issues: string[] = [];
+		results.push(result);
+		result.issues = issues;
+		mkdirSync(join(ROOT, "frames", dir), { recursive: true });
+		let tracePath: string | undefined;
+		let installed = false;
+		try {
+			const relay = await startRelay("start-targets", trial);
+			const control = await pickerControl(relay.origin, password);
+			const sim = (name: string, args: string[], cap: number) =>
+				run(`${name}-${trial}`, "xcrun", ["simctl", ...args], cap);
+			await sim("install", ["install", udid, build.app], 180);
+			installed = true;
+			await sim("launch", ["launch", udid, build.bundleId, TRACE_ARG], 120);
+			const container = (
+				await sim(
+					"container",
+					["get_app_container", udid, build.bundleId, "data"],
+					120,
+				)
+			).trim();
+			assert(
+				container.startsWith("/"),
+				"simctl did not return an app data container",
+			);
+			tracePath = join(container, TRACE_FILE);
+			const native = () =>
+				parsePickerTrace(readFileSync(join(container, TRACE_FILE), "utf8"));
+			const play = (
+				stage: string,
+				cap = 300,
+				render?: Record<string, number>,
+			) =>
+				runFlow(
+					udid,
+					dir,
+					build.bundleId,
+					relay,
+					`composer-picker-${stage}.yaml`,
+					cap,
+					undefined,
+					render,
+					{ COMPOSER_DRAFT: draft, COMPOSER_QUERY: PICKER_QUERY },
+				);
+			const capture = async (name: string) => {
+				await shot(udid, dir, name);
+				return parseHierarchy(await hierarchy(udid, dir, name));
+			};
+
+			await play("baseline", 600);
+			const baseline = composerFrame(await capture("baseline"));
+			result.baseline = baseline;
+			const baselineNative = native().at(-1)?.geometry;
+			result.baselineNative = baselineNative;
+			assert(
+				baseline.keyboardTop === null &&
+					baselineNative?.guide === 0 &&
+					baselineNative.safeBottom !== undefined,
+				"baseline did not establish keyboard-down geometry",
+			);
+			const baselineSeq = native().length;
+			result.baselineSequence = baselineSeq;
+			await play("search");
+			const search = await capture("search-keyboard");
+			const searchNative = native().at(-1)?.geometry;
+			const surface = pickerSurface(
+				search,
+				pngSize(readFileSync(join(ROOT, "frames", dir, "search-keyboard.png"))),
+				searchNative?.safeTop,
+			);
+			result.searchNative = searchNative;
+			result.search = surface;
+			if (searchNative?.guide === undefined || searchNative.guide <= 0)
+				issues.push("visible search keyboard had no settled guide overlap");
+			const searchSeq = native().length;
+			result.searchSequence = searchSeq;
+
+			if (trial === "reopen") {
+				await play("reopen");
+				const reopened = composerFrame(await capture("reopened"));
+				result.reopened = reopened;
+				const rows = native().slice(searchSeq);
+				result.reopenOrdering = describeReopen(rows);
+				const final = rows.at(-1)?.geometry;
+				assert(
+					reopened.keyboardTop !== null &&
+						reopened.dock.bottom <= reopened.keyboardTop &&
+						reopened.dock.bottom < baseline.dock.bottom &&
+						final?.guide !== undefined &&
+						final.guide > 0 &&
+						final.presentation !== undefined &&
+						Math.abs(final.presentation - final.guide) <= 1,
+					"reopen did not establish a lifted dock and settled native tracking overlap",
+				);
+				const ledger = await control.snapshot();
+				assert(
+					ledger.createdSessions.length === 0 && ledger.admissions.length === 0,
+					"reopen must not send",
+				);
+			} else {
+				if (trial === "backdrop") {
+					assert(
+						surface.scrimY !== null,
+						"no measured tappable area outside the identity sheet (backdrop not exercised)",
+					);
+					await play(trial, 300, { SCRIM_Y: surface.scrimY });
+				} else await play(trial);
+				const settled = composerFrame(await capture("before-send"));
+				result.beforeSend = settled;
+				const beforeSendNative = native().at(-1)?.geometry;
+				result.beforeSendNative = beforeSendNative;
+				// AX coordinates are integer points. Compare the same draft and
+				// device, not a hardcoded bottom inset or a threshold for visibility.
+				if (
+					settled.keyboardTop !== null ||
+					beforeSendNative?.guide !== 0 ||
+					beforeSendNative.safeBottom !== baselineNative.safeBottom ||
+					Math.abs(settled.dock.bottom - baseline.dock.bottom) > 1
+				)
+					issues.push("dismissal did not restore the keyboard-down dock");
+				result.beforeSendSequence = native().length;
+				await control.arm();
+				await play("send");
+				const held = heldStart(await control.snapshot());
+				result.held = held;
+				let pending: ReturnType<typeof readPendingGeometry> | undefined;
+				try {
+					// The app waits at most 20 s for start. The native trigger and
+					// simctl frame run before release; never block on a separate AX dump.
+					writeFileSync(join(container, PENDING_TRIGGER), "capture\n", {
+						flag: "r+",
+					});
+					await shot(udid, dir, "pending");
+					pending = readPendingGeometry(
+						readFileSync(join(container, PENDING_FILE), "utf8"),
+					);
+					result.pending = pending;
+				} catch (error) {
+					issues.push(
+						`held presentation geometry unavailable: ${String(error)}`,
+					);
+				} finally {
+					// Check again AFTER capture so an expired barrier never labels an
+					// admitted frame as held. One release, no second message or replay.
+					heldStart(await control.snapshot());
+					await control.release();
+				}
+				await play("adopted");
+				await shot(udid, dir, "adopted");
+				const tree = parseHierarchy(await hierarchy(udid, dir, "adopted"));
+				const admitted = admittedSend(
+					await control.snapshot(),
+					held.sessionId,
+					draft,
+				);
+				result.admitted = admitted;
+				const projection =
+					relay.mock.state.world.projections?.[admitted.sessionId];
+				assert(
+					projection?.transcript?.filter((row) => row.id === admitted.commandId)
+						.length === 1,
+					"mock did not project exactly one row for the admitted command",
+				);
+				assert(
+					relay.mock.state.recorded.filter(
+						(r) =>
+							r.method === "POST" &&
+							r.path === `/api/sessions/${admitted.sessionId}/command`,
+					).length === 1,
+					"expected exactly one wire command POST, including duplicates",
+				);
+				const adopted = composerFrame(
+					tree,
+					`transcript-row-${admitted.commandId}`,
+					draft,
+				);
+				result.adopted = adopted;
+				if (
+					adopted.keyboardTop !== null ||
+					Math.abs(adopted.dock.bottom - baseline.dock.bottom) > 1 ||
+					adopted.tailGap === null ||
+					adopted.tailGap < 0 ||
+					(pending &&
+						(pending.tailGap < 0 ||
+							Math.abs(pending.dock.bottom - baseline.dock.bottom) > 1))
+				)
+					issues.push(
+						"pending/adopted tail or dock did not clear the keyboard-down composer",
+					);
+				// PendingEchoRow has a status caption that the projected user row
+				// omits. Report both edges, not a same-height invariant or claim
+				// that two settled frames rule out an intervening transient.
+				if (pending && adopted.tail)
+					result.adoptionTailDelta = {
+						top: adopted.tail.top - pending.tail.top,
+						bottom: adopted.tail.bottom - pending.tail.bottom,
+					};
+			}
+		} catch (error) {
+			issues.push(redact(String(error)));
+		} finally {
+			if (tracePath && existsSync(tracePath)) {
+				try {
+					const rows = parsePickerTrace(readFileSync(tracePath, "utf8"));
+					const baseline = Number(result.baselineSequence ?? 0);
+					const selected = rows.filter((r) => r.sequence >= baseline);
+					writeFileSync(
+						join(ROOT, `composer-picker-${trial}-trace.json`),
+						JSON.stringify(selected, null, 2),
+					);
+				} catch (error) {
+					issues.push(`native trace unusable: ${String(error)}`);
+				}
+			} else issues.push("native simulator trace not produced");
+			if (installed)
+				await run(
+					`uninstall-picker-${trial}`,
+					"xcrun",
+					["simctl", "uninstall", udid, build.bundleId],
+					120,
+					true,
+				);
+			save();
+		}
+		note(
+			`composer-picker/${trial}: ${issues.length ? issues.join("; ") : "CAPTURED"}`,
+		);
+		if (issues.length) failures.push(trial);
+	}
+	assert(
+		failures.length === 0,
+		`composer-picker failed or inconclusive: ${failures.join(", ")}; see trial receipts`,
+	);
+}
+
 try {
+	const selection = selectLanes(env.PROOF_LANES);
+	const pickerOnly = selection.lanes[0]?.id === COMPOSER_PICKER_LANE.id;
+	if (pickerOnly) requirePickerArtifact(provenance, env.GITHUB_SHA ?? "");
 	const head = await extract(ZIP, env.PROOF_NATIVE_ARTIFACT_SHA256, "app");
 	const base = BASE_ZIP
 		? await extract(BASE_ZIP, env.PROOF_BASE_ARTIFACT_SHA256, "base-app")
@@ -716,17 +987,13 @@ try {
 	// Two relays for the whole run: a working session with tasks/agents and a
 	// queued message (the record's "streaming" state), and the idle world whose
 	// home + sidebar are the empty/populated states.
-	const working = await startRelay("subagent-running");
-	relays.push(working);
-	const idle = await startRelay("idle");
-	relays.push(idle);
-	note(`relays: working=${working.origin} idle=${idle.origin}`);
+	const working = pickerOnly ? null : await startRelay("subagent-running");
+	const idle = pickerOnly ? null : await startRelay("idle");
 
 	/* PROOF_LANES can only REDUCE coverage: a narrowed run is a gesture proof for
 	 * the named lanes, never the full chrome proof, so it says so first in its
 	 * verdict (`lead`), and `collectChromeFrames` below still asserts every lane
 	 * that ran produced its required frames. */
-	const selection = selectLanes(env.PROOF_LANES);
 	receipt.lanesRequested = selection.requested;
 	receipt.narrowed = selection.narrowed;
 	if (selection.narrowed) {
@@ -742,6 +1009,10 @@ try {
 		const laneReceipt: Record<string, unknown> = { ...lane, runtime };
 		(receipt.lanes as unknown[]).push(laneReceipt);
 		if (!runtime || !deviceType) {
+			if (pickerOnly)
+				throw new Error(
+					`composer-picker needs ${lane.device} on iOS ${lane.os}`,
+				);
 			laneReceipt.verdict = `SKIPPED: ${!runtime ? `no iOS ${lane.os} runtime` : `no device type "${lane.device}"`}`;
 			note(`${lane.id}: ${laneReceipt.verdict as string}`);
 			save();
@@ -830,6 +1101,13 @@ try {
 				60,
 			);
 		}
+		if (pickerOnly) {
+			await composerPickerTrials(udid, head, laneReceipt);
+			laneReceipt.verdict =
+				"CAPTURED (diagnostic; see the native ordering and geometry per trial)";
+			continue; // the owned-simulator finally block shuts it down and deletes it
+		}
+		assert(working && idle, "chrome relay setup missing");
 		const builds = [
 			...(lane.before && base ? [{ tag: "before", ...base }] : []),
 			{ tag: "after", ...head },
@@ -1040,7 +1318,9 @@ try {
 	if (laneFailures.length > 0)
 		throw new Error(`lanes failed: ${laneFailures.join(",")}`);
 	receipt.verdict = lead(
-		`CAPTURED (presence assertions only; geometry is measured from the hierarchies and the PNGs)${dragSummary.length ? `; keyboard drag: ${dragSummary.join(", ")}` : ""}`,
+		pickerOnly
+			? "CAPTURED (composer-picker diagnostic only, not a fix or a native-causality verdict)"
+			: `CAPTURED (presence assertions only; geometry is measured from the hierarchies and the PNGs)${dragSummary.length ? `; keyboard drag: ${dragSummary.join(", ")}` : ""}`,
 	);
 } catch (error) {
 	failure = error instanceof Error ? error.message : String(error);

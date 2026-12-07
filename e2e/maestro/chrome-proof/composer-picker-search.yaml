@@ -1,0 +1,14 @@
+appId: ${APP_ID}
+---
+- tapOn:
+    id: "home-identity-pill"
+- tapOn:
+    id: "home-identity-search"
+- inputText: ${COMPOSER_QUERY}
+# The synthetic option's spoken label differs from the search field value.
+- assertVisible:
+    text: "${COMPOSER_QUERY}, agent.*"
+- assertNotVisible:
+    id: "home-identity-default"
+- waitForAnimationToEnd:
+    timeout: 3000

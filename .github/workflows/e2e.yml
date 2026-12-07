@@ -100,7 +100,7 @@ on:
       # wallet, not a coverage decision: it picks which lanes run, so a narrowed
       # run is a gesture proof of those lanes and never a full-proof claim.
       proof_lanes:
-        description: "chrome-ios-proof only: comma-separated lane ids to run (narrowed coverage; empty = every lane)"
+        description: "chrome-ios-proof only: comma-separated default lane ids (empty = default matrix), or composer-picker alone"
         type: string
         default: ""
   schedule:
@@ -1827,6 +1827,7 @@ jobs:
       BEFORE_RUN_ID: ${{ inputs.base_run_id }}
       BEFORE_SHA256: ${{ inputs.base_artifact_sha256 }}
       BEFORE_SOURCE_SHA: ${{ inputs.base_source_sha }}
+      PROOF_LANES: ${{ inputs.proof_lanes }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -1870,6 +1871,14 @@ jobs:
             --after-sha256 "$AFTER_SHA256" --after-source-sha "$AFTER_SOURCE_SHA" \
             --after-run "$dir/after-run.json" --after-artifacts "$dir/after-artifacts.json" \
             "${before[@]}" --out "$dir/provenance.json"
+          node --input-type=module - "$dir/provenance.json" <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import { COMPOSER_PICKER_LANE, selectLanes } from './scripts/ci/chrome-ios-proof-contract.ts';
+          import { requirePickerArtifact } from './scripts/ci/composer-picker-proof-contract.ts';
+          const { lanes } = selectLanes(process.env.PROOF_LANES);
+          if (lanes[0]?.id === COMPOSER_PICKER_LANE.id)
+            requirePickerArtifact(JSON.parse(readFileSync(process.argv[2], 'utf8')), process.env.GITHUB_SHA);
+          NODE
           {
             echo "provenance=$(cat "$dir/provenance.json")"
             echo "after_artifact_id=$(jq -r '.[] | select(.role == "after") | .actual.artifactId' "$dir/provenance.json")"
@@ -1956,6 +1965,7 @@ jobs:
           name: chrome-ios-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/chrome-ios-proof/receipt.json
+            ${{ runner.temp }}/chrome-ios-proof/composer-picker-*-trace.json
             ${{ runner.temp }}/chrome-ios-proof/commands.json
             ${{ runner.temp }}/chrome-ios-proof/relay-*-requests.json
             ${{ runner.temp }}/chrome-ios-proof/commands/*.log

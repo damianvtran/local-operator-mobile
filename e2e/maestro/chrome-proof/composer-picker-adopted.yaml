@@ -1,0 +1,8 @@
+appId: ${APP_ID}
+---
+- assertVisible:
+    id: "transcript-row-.*"
+- assertNotVisible:
+    id: "startup-pending-tail"
+- waitForAnimationToEnd:
+    timeout: 3000

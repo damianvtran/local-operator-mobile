@@ -27,6 +27,15 @@ export type Lane = {
 	before?: boolean;
 };
 
+// Diagnostic-only: never add this investigation or its instrumented build to
+// the default chrome matrix. It must be requested by its exact lane id.
+export const COMPOSER_PICKER_LANE: Lane = {
+	id: "composer-picker",
+	device: "iPhone 17 Pro",
+	os: 26,
+	theme: "dark",
+};
+
 export const LANES: readonly Lane[] = [
 	// D1: home-button phone, R = 0 → r_b = 16, inner padding 2.
 	{
@@ -133,6 +142,10 @@ export function selectLanes(
 		.map((id) => id.trim())
 		.filter((id) => id.length > 0);
 	if (requested.length === 0) return { lanes, requested: [], narrowed: false };
+	if (lanes === LANES && requested.includes(COMPOSER_PICKER_LANE.id)) {
+		assert(requested.length === 1, "composer-picker must run on its own");
+		return { lanes: [COMPOSER_PICKER_LANE], requested, narrowed: true };
+	}
 	const unknown = requested.filter((id) => !lanes.some((l) => l.id === id));
 	assert(
 		unknown.length === 0,
@@ -896,7 +909,7 @@ export type GestureGeometry = {
 };
 
 type Rect = { left: number; top: number; right: number; bottom: number };
-const rectOf = (bounds: string | undefined): Rect | null => {
+export const rectOf = (bounds: string | undefined): Rect | null => {
 	const m = bounds?.match(BOUNDS);
 	return m
 		? {
