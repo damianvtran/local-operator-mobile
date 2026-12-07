@@ -18,7 +18,11 @@ import {
 	useLocaleFrame,
 } from "@/features/auth/connection-provider";
 import { FolderPicker } from "@/features/home/home-pickers";
-import { homeEffortChip, modelLabel } from "@/features/home/picker-model";
+import {
+	effortLabel,
+	homeEffortChip,
+	modelLabel,
+} from "@/features/home/picker-model";
 import { useStartup } from "@/features/new-session/use-startup";
 import { activityCounts } from "@/features/session/activity-counts";
 import { askChipFacts } from "@/features/session/ask-chip";
@@ -41,6 +45,7 @@ import { Composer } from "@/features/session/components/composer";
 import { ConnectionBanner } from "@/features/session/components/connection-banner";
 import { FindBar } from "@/features/session/components/find-bar";
 import { FindSheet } from "@/features/session/components/find-sheet";
+import { useLiveTeamPicker } from "@/features/session/components/live-team-picker";
 import { SessionRunSettingsSheet } from "@/features/session/components/model-sheet";
 import { PendingCard } from "@/features/session/components/pending-card";
 import { PendingEchoRows } from "@/features/session/components/pending-echo-row";
@@ -83,6 +88,7 @@ import {
 	sessionLiveBar,
 	sessionWorkingRegion,
 } from "@/features/session/live-bar";
+import { useLiveTeamOwner } from "@/features/session/live-team";
 import { outbox } from "@/features/session/outbox";
 import { rosterNeedsAttention } from "@/features/session/panels";
 import { type PendingView, pendingView } from "@/features/session/pending";
@@ -118,6 +124,7 @@ import { useCheckpoints } from "@/features/session/use-checkpoints";
 import { useCompletionAck } from "@/features/session/use-completion-ack";
 import { draftSlashQuery, useComposer } from "@/features/session/use-composer";
 import { useFind } from "@/features/session/use-find";
+import { useInterruptedRetry } from "@/features/session/use-interrupted-retry";
 import { useSessionRuntime } from "@/features/session/use-session";
 import { useSlashPicker } from "@/features/session/use-slash-picker";
 import {
@@ -229,12 +236,15 @@ export default function SessionRoute() {
 		state.sessions.find((session) => session.session_id === id),
 	);
 	const generation = useListState((state) => state.connectionGeneration);
-	// The route remembers remote ownership when a peer disappears from a list.
-	// Only the relay decides authority; owner is a navigation consistency key.
+	const sawLiveList = useListState((state) => state.liveFrameAt !== null);
+	// Keep a remote URL hint until the relay has supplied a list. Cached
+	// locality cannot admit a recalled conversation through the remote gate.
+	const remoteRoute =
+		(remote === "1" && !sawLiveList) || remoteConversationOf(row, remote);
 	return (
 		<RemoteSessionGate
 			key={`${generation}:${id}:${owner ?? ""}`}
-			remote={remote === "1" || (row !== undefined && isRemoteRow(row))}
+			remote={remoteRoute}
 		>
 			<Session />
 		</RemoteSessionGate>
@@ -295,6 +305,8 @@ function Session() {
 	 *  conversation recalled to this computer while open stops being treated as
 	 *  remote without a re-navigation (review round 1, R1-6). */
 	const remoteConversation = remoteConversationOf(listRow, remote);
+	const teamOwner = useLiveTeamOwner(sessionId, runtime, "listed");
+	const liveTeamPicker = useLiveTeamPicker(teamOwner);
 	const capabilities = useMemo(
 		() => sessionCapabilities(relayCapabilities, remoteConversation),
 		[relayCapabilities, remoteConversation],
@@ -325,6 +337,8 @@ function Session() {
 	const storedModel = useStoredModel({
 		client: runtime.source.endpoints,
 		sessionId,
+		scopeKey: runtime.catalogueScope,
+		projection: runtime.projection,
 		ownership: remoteConversation
 			? `remote:${listRow?.owner_device ?? owner ?? "unknown"}`
 			: "local",
@@ -606,6 +620,7 @@ function Session() {
 	const pickerModels = storedPicker ? storedModel.models : runtime.models;
 	const selectedModel =
 		storedModel.pending?.model ??
+		storedModel.optimisticModel ??
 		pickerModels.find(
 			(model) =>
 				model.selector ===
@@ -619,7 +634,9 @@ function Session() {
 		? selectedModel === null
 			? []
 			: storedEfforts(selectedModel)
-		: (projection?.effort_ladder ?? []);
+		: storedModel.optimisticModel !== null
+			? storedEfforts(storedModel.optimisticModel)
+			: (projection?.effort_ladder ?? []);
 
 	const todos = useMemo(
 		() => projectTodos(projection?.todos ?? []),
@@ -663,8 +680,10 @@ function Session() {
 		connection: chipConnection,
 		ended: headerHealth(projection, runtime.link) === "ended",
 	});
-	if (storedModel.pending !== null) {
-		const name = modelLabel(storedModel.pending.model);
+	const activeModelOverride =
+		storedModel.pending?.model ?? storedModel.optimisticModel;
+	if (activeModelOverride !== null) {
+		const name = modelLabel(activeModelOverride);
 		sessionChips.model = {
 			kind: "value",
 			text: name,
@@ -693,6 +712,15 @@ function Session() {
 						catalogueLoading: storedModel.loading,
 						connection: chipConnection,
 					});
+	} else if (storedModel.optimisticEffort !== null) {
+		const effortText = effortLabel(storedModel.optimisticEffort);
+		sessionChips.effort = {
+			kind: "value",
+			text: effortText,
+			accessibilityLabel: t("mobile.session.chip.effort_label", {
+				effort: effortText,
+			}),
+		};
 	}
 	/* A remote conversation keeps its model/effort VALUE visible but disabled
 	 *  when the relay does not forward `set_model`/`set_effort` (R1-1/U2). */
@@ -808,7 +836,11 @@ function Session() {
 	/* One definition of `aborted`, used by the marker and by the resume affordance.
 	 *  Two copies of this predicate is how the copy a reader sees and the copy a cell
 	 *  is measured by drift apart (`state-marker.ts` § `sessionFactsFrom`). */
-	const aborted = stateFacts.aborted;
+	const interruptedRetry = useInterruptedRetry(
+		projection,
+		runtime.turnActionsReady,
+		stateFacts.aborted,
+	);
 
 	/* The header's status dot: ONE verdict, read by the dot, the composer's
 	 *  placeholder and the ended send-failure sentence. From runtime signals the
@@ -1099,6 +1131,7 @@ function Session() {
 	const connectionBanner = (
 		<ConnectionBanner
 			view={runtime.connection}
+			lastFrameAt={runtime.lastFrameAt}
 			onAction={(action) => {
 				if (action.kind === "retry") runtime.reload();
 				// A sign-in and a console link are the route screens' work; this
@@ -1943,8 +1976,14 @@ function Session() {
 						}
 						notice={composer.notice}
 						onRetry={composer.retry}
-						showResume={runtime.turnActionsReady && aborted}
-						onResume={composer.send}
+						interruptedRetry={
+							interruptedRetry.visible
+								? {
+										onRetry: composer.send,
+										onDismiss: interruptedRetry.dismiss,
+									}
+								: null
+						}
 						ended={ended}
 						error={pending === null ? (composer.error ?? chipError) : null}
 						queuedCount={queuedCount}
@@ -1961,6 +2000,7 @@ function Session() {
 						modelChip={chipLabels.model}
 						effortChip={chipLabels.effort}
 						onOpenRunSettings={() => setRunSettingsOpen(true)}
+						identityRow={liveTeamPicker.row}
 						/* The folder a running conversation is in, read-only: the
 						 *  relay takes a folder only at start (issue #325). The
 						 *  row's cwd backs a durable fold's empty one, as above. */
@@ -2256,6 +2296,7 @@ function Session() {
 				</View>
 			</Sheet>
 
+			{liveTeamPicker.sheet}
 			<SessionRunSettingsSheet
 				visible={runSettingsOpen}
 				onClose={() => setRunSettingsOpen(false)}
@@ -2265,10 +2306,16 @@ function Session() {
 				models={pickerModels}
 				selectedModel={
 					storedModel.pending?.model.selector ??
+					storedModel.optimisticModel?.selector ??
 					projection?.model_selector ??
 					""
 				}
-				selectedEffort={storedModel.pending?.effort ?? projection?.effort ?? ""}
+				selectedEffort={
+					storedModel.pending?.effort ??
+					storedModel.optimisticEffort ??
+					projection?.effort ??
+					""
+				}
 				loading={storedPicker && storedModel.loading}
 				failed={storedPicker && storedModel.failed}
 				onRetry={storedPicker ? storedModel.retry : undefined}

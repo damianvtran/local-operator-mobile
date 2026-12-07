@@ -237,7 +237,7 @@ describe("stored session model intent through the real composer", () => {
 		efforts: ["low", "high"],
 		connected: true,
 	};
-	it.each(["before", "resume", "set_model", "set_effort"])(
+	it.each(["before", "resume", "set_model"])(
 		"revokes local intent on ownership drift at %s",
 		async (stage) => {
 			storedSettings = true;
@@ -277,9 +277,7 @@ describe("stored session model intent through the real composer", () => {
 					? []
 					: stage === "resume"
 						? ["resume"]
-						: stage === "set_model"
-							? ["resume", "set_model"]
-							: ["resume", "set_model", "set_effort"],
+						: ["resume", "set_model"],
 			);
 			await act(async () => c().send());
 			await settle();
@@ -307,10 +305,11 @@ describe("stored session model intent through the real composer", () => {
 							? "resume"
 							: body.op;
 				requests.push(op);
-				if (op === "set_model") appliedModel = String(body.model_id);
-				const refused = op === "set_effort" && fail;
-				if (op === "set_effort" && !refused)
-					appliedEffort = String(body.effort);
+				const refused = op === "set_model" && fail;
+				if (op === "set_model" && !refused) {
+					appliedModel = String(body.model_id);
+					if (body.effort) appliedEffort = String(body.effort);
+				}
 				response.writeHead(refused ? 409 : 200, {
 					"content-type": "application/json",
 				});
@@ -396,11 +395,8 @@ describe("stored session model intent through the real composer", () => {
 			expect(requests.filter((op) => op !== "models")).toEqual([
 				"resume",
 				"set_model",
-				"set_effort",
 				"set_model",
-				"set_effort",
 				"set_model",
-				"set_effort",
 				"prompt",
 			]);
 		},
@@ -489,7 +485,6 @@ describe("stored session model intent through the real composer", () => {
 		expect(calls.map((call) => call.body.op)).toEqual([
 			"resume",
 			"set_model",
-			"set_effort",
 			"prompt",
 		]);
 		expect(calls.every((call) => call.sessionId === SID)).toBe(true);
@@ -497,9 +492,9 @@ describe("stored session model intent through the real composer", () => {
 			op: "set_model",
 			provider: "example",
 			model_id: "model-a",
+			effort: "high",
 		});
-		expect(calls[2]?.body).toEqual({ op: "set_effort", effort: "high" });
-		expect(calls[3]?.body).toMatchObject({
+		expect(calls[2]?.body).toMatchObject({
 			text: "keep this conversation",
 			images: [image],
 		});
@@ -515,7 +510,7 @@ describe("stored session model intent through the real composer", () => {
 			resumeSession: async () => ({ ok: true, session_id: SID, pid: 42 }),
 			command: async (_id: string, body: Record<string, unknown>) => {
 				calls.push(String(body.op));
-				if (fail && body.op === "set_effort")
+				if (fail && body.op === "set_model")
 					throw new Error("synthetic refusal");
 				return { ok: true, detail: "accepted" };
 			},
@@ -526,7 +521,7 @@ describe("stored session model intent through the real composer", () => {
 		await act(async () => c().addImage(image));
 		await act(async () => c().send());
 		await settle();
-		expect(calls).toEqual(["set_model", "set_effort"]);
+		expect(calls).toEqual(["set_model"]);
 		expect(c().draft).toBe("retained");
 		expect(c().images).toEqual([image]);
 		expect(storedModel.pending?.effort).toBe("high");
@@ -573,7 +568,7 @@ describe("stored session model intent through the real composer", () => {
 				},
 				command: async (_id: string, body: Record<string, unknown>) => {
 					calls.push(String(body.op));
-					if (body.op === "set_effort") throw refusal();
+					if (body.op === "set_model") throw refusal();
 					return { ok: true, detail: "accepted" };
 				},
 			} as unknown as RelayEndpoints;
@@ -581,7 +576,7 @@ describe("stored session model intent through the real composer", () => {
 			await act(async () => storedModel.pick(model, "high"));
 			await act(async () => c().send());
 			await settle();
-			expect(calls).toEqual(["resume", "set_model", "set_effort"]);
+			expect(calls).toEqual(["resume", "set_model"]);
 			expect(c().error).toBe(composerCopy().settingsNotApplied);
 			expect(c().error).not.toBe(composerCopy().endedSendFailed);
 			// The card the screen actually renders: a plain error line, never the
@@ -614,7 +609,7 @@ describe("stored session model intent through the real composer", () => {
 				calls.push(String(body.op));
 				if (body.op === "prompt" && promptFails)
 					throw new RelayError("transport", "lost ack");
-				if (body.op === "set_effort")
+				if (body.op === "set_model")
 					throw new RelayError("rejected", "busy", { status: 409 });
 				return { ok: true, detail: "accepted" };
 			},
@@ -635,7 +630,7 @@ describe("stored session model intent through the real composer", () => {
 		await act(async () => c().retry());
 		await settle();
 		expect(c().sendMark).toBe(markBeforeRetry);
-		expect(calls).toEqual(["resume", "set_model", "set_effort"]);
+		expect(calls).toEqual(["resume", "set_model"]);
 		expect(c().error).toBe(composerCopy().settingsNotApplied);
 		expect(c().retained).not.toBeNull();
 		// Retry path: Send is disabled behind the held instruction, so the
@@ -679,7 +674,7 @@ describe("stored session model intent through the real composer", () => {
 			resumeSession: async () => ({ ok: true, session_id: SID, pid: 42 }),
 			command: async (_id: string, body: Record<string, unknown>) => {
 				calls.push(String(body.op));
-				if (fail && body.op === "set_effort")
+				if (fail && body.op === "set_model")
 					throw new RelayError("rejected", "busy", { status: 409 });
 				return { ok: true, detail: "accepted" };
 			},
@@ -689,7 +684,7 @@ describe("stored session model intent through the real composer", () => {
 		await act(async () => c().send());
 		await settle();
 		// The session is Live/Idle now; a newer model choice still rides the
-		// stored lane (pending exists) and is refused by the same effort fault.
+		// stored lane (pending exists) and is refused by the same combined fault.
 		await mount(client, "retained", false, false);
 		await act(async () =>
 			storedModel

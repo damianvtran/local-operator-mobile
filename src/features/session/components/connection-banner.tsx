@@ -1,5 +1,5 @@
 import { Text, View } from "react-native";
-
+import { SessionAgeLabel } from "@/features/session/components/session-age-label";
 import {
 	bannerGlyph,
 	type ConnectionAction,
@@ -33,6 +33,10 @@ export type ConnectionBannerProps = {
 	onAction: (action: ConnectionAction) => void;
 	/** Whether a remedy request is in flight, so its button can show a busy state. */
 	actionBusy?: boolean;
+	/** Stable timestamp of the last accepted frame so a visible `C3` banner can
+	 *  tick its relative age inside `SessionAgeLabel` without re-rendering the
+	 *  parent screen every second. */
+	lastFrameAt?: number | null;
 };
 
 /** The container per tone. Kept as a map rather than a switch so a new tone cannot
@@ -49,10 +53,15 @@ const TONE_INK: Record<ConnectionView["tone"], string> = {
 	danger: "text-danger",
 };
 
+const AGE_TOKEN_RE = /\b\d+[smh]\b/;
+const replaceAgeToken = (text: string, ageLabel: string): string =>
+	text.replace(AGE_TOKEN_RE, ageLabel);
+
 export const ConnectionBanner = ({
 	view,
 	onAction,
 	actionBusy = false,
+	lastFrameAt = null,
 }: ConnectionBannerProps) => {
 	// `C1` — see the file header. Nothing renders, and nothing reflows.
 	if (view.id === null) return null;
@@ -60,6 +69,7 @@ export const ConnectionBanner = ({
 	// cast inside `onPress` would be asserting the shape the compiler deliberately
 	// stopped tracking once it left this scope.
 	const action = view.action;
+	const showLiveAge = view.id === "C3" && lastFrameAt !== null;
 
 	return (
 		<View
@@ -72,7 +82,15 @@ export const ConnectionBanner = ({
 				<Text className={cx("text-mono", TONE_INK[view.tone])} aria-hidden>
 					{bannerGlyph(view)}
 				</Text>
-				<Text className="flex-1 text-body-sm text-ink">{view.text}</Text>
+				{showLiveAge ? (
+					<SessionAgeLabel
+						lastFrameAt={lastFrameAt}
+						className="flex-1 text-body-sm text-ink"
+						formatText={(ageLabel) => replaceAgeToken(view.text, ageLabel)}
+					/>
+				) : (
+					<Text className="flex-1 text-body-sm text-ink">{view.text}</Text>
+				)}
 			</View>
 			{action !== null ? (
 				<View className="pt-2">

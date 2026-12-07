@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PendingEcho } from "@/features/session/pending-echo";
+import { relaySource } from "@/features/session/relay-source";
+import type { SessionRuntime } from "@/features/session/use-session";
 
 /**
  * Operator report, TestFlight 906 (2026-11-13), asserted on RENDERED markup
@@ -101,7 +103,18 @@ vi.mock("@/features/session/components/transcript-image", async () => {
 			}),
 	};
 });
+// These renders paint the supplied transcript without an admitted relay visit.
+// Keep the real live-team hook running, but give it no authority to act.
+const offline: Pick<
+	SessionRuntime,
+	"source" | "turnActionsReady" | "canActOnVisit"
+> = {
+	source: relaySource(null, null, false),
+	turnActionsReady: false,
+	canActOnVisit: () => false,
+};
 const runtime = {
+	...offline,
 	streaming: false,
 	entries: [] as unknown[],
 	projection: null as null | Record<string, unknown>,

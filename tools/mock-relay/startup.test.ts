@@ -3,8 +3,8 @@ import { createRelay, DEFAULT_PASSWORD } from "./relay.ts";
 import { createStartupEvidence, STARTUP_LIMITS } from "./startup.ts";
 
 const rigs: ReturnType<typeof createRelay>[] = [];
-async function start(faults: string[] = []) {
-	const relay = createRelay({ scenario: "idle", faults, quiet: true });
+async function start(faults: string[] = [], scenario = "idle") {
+	const relay = createRelay({ scenario, faults, quiet: true });
 	rigs.push(relay);
 	const { url } = await relay.listen({ port: 0 });
 	const login = await fetch(`${url}/login`, {
@@ -70,6 +70,54 @@ describe("startup evidence over the real relay socket", () => {
 				(row: { sessionId: string }) => row.sessionId,
 			),
 		).toEqual([first.session_id, second.session_id]);
+	});
+
+	it("streams the same session through live team attach, refusal, switch and clear", async () => {
+		const rig = await start([], "live-team-switch");
+		const listResponse = await rig.request("/api/sessions/events");
+		const list = listResponse.body?.getReader();
+		if (!list) throw new Error("No list stream");
+		try {
+			await list.read(); // Seed: the subsequent creation must reach this subscriber.
+			const { session_id: sid } = await (
+				await rig.request("/api/sessions/start", {})
+			).json();
+			const listFrame = new TextDecoder().decode((await list.read()).value);
+			expect(listFrame).toContain(sid);
+			const path = `/api/sessions/${sid}/command`;
+			const prompt = {
+				op: "prompt",
+				command_id: "00000000-0000-4000-8000-000000000001",
+				text: "Synthetic history, not a team command",
+			};
+			expect((await rig.request(path, prompt)).status).toBe(200);
+			const before = await firstProjection(rig, sid);
+			expect(before.pid).toBeGreaterThan(0);
+			expect(before.effective_identity.team).toBe("");
+			expect(before.transcript.map((row: { id: string }) => row.id)).toContain(
+				prompt.command_id,
+			);
+			for (const [args, refused, expected] of [
+				["=lopdev", false, "lopdev"],
+				["=declined", true, "lopdev"],
+				["=support", false, "support"],
+				["clear", false, ""],
+			] as const) {
+				const receipt = await rig.request(path, {
+					op: "slash_result",
+					command: "team",
+					args,
+				});
+				expect(receipt.status).toBe(200);
+				expect((await receipt.json()).refused).toBe(refused);
+				const frame = await firstProjection(rig, sid);
+				expect(frame.effective_identity.team).toBe(expected);
+				expect(frame.session_id).toBe(sid);
+				expect(frame.transcript).toEqual(before.transcript);
+			}
+		} finally {
+			await list.cancel();
+		}
 	});
 
 	it("keeps the admitted row and immutable image evidence after a lost ack and retry", async () => {

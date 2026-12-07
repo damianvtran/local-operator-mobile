@@ -28,7 +28,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 
 /** `type(scope)!: subject` — the conventional-commit grammar, borrowed whole.
  * `!` marks a breaking change and is pulled out of `scope`. */
@@ -125,6 +125,15 @@ const bullet = (commit: Commit): string => {
 };
 
 const lines: string[] = [];
+const whatsNewFile = arg("whats-new-file", "");
+if (whatsNewFile) {
+	const curated = readFileSync(whatsNewFile, "utf8").trim();
+	if (curated.length === 0) {
+		console.error(`::error::--whats-new-file "${whatsNewFile}" is empty`);
+		process.exit(1);
+	}
+	lines.push("## What's New", "", curated, "");
+}
 if (from) lines.push(`Changes since ${from}.`, "");
 else lines.push("First release.", "");
 
@@ -157,7 +166,7 @@ if (unreleased.length > 0) {
 const PLATFORM_NOTES = {
 	android:
 		"Android: the signed APK and AAB are attached here; install the APK, or use the Play internal track.",
-	ios: "iOS: the IPA is attached here; builds go to TestFlight.",
+	ios: "iOS: the IPA is attached here; builds upload to TestFlight and submit for App Store review (automatic release on approval).",
 } as const;
 
 const rawPlatforms = arg("platforms", "android,ios");

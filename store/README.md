@@ -4,10 +4,16 @@ Listing copy for the App Store and Google Play, in the directory layouts the
 `fastlane` tools expect, so the copy is reviewed in a pull request instead of
 being typed into a console.
 
-**iOS metadata (`store/ios/`) is submission-ready for v0.1.5** — no `DRAFT`
-marker remains on the iOS files, and `review_information/notes.txt` carries the
-App Review sign-in instructions. **Android metadata (`store/android/`) remains
-DRAFT** until the Google Play testing track is set up.
+**iOS static listing metadata (`store/ios/metadata/en-CA/`) is live on the App Store**
+(App Store Connect's primary and only configured localization is `English (Canada)` /
+`en-CA`, verified 2026-12-06; `v0.1.5` approved) — no `DRAFT` marker remains on the
+iOS files, and `review_information/notes.txt` carries the App Review sign-in
+instructions. **Per-release iOS "What's New" notes live in [`release/app-store-notes.md`](../release/app-store-notes.md)**
+(single source of truth, schema enforced by `scripts/ci/app-store-notes.ts` from
+[`.github/APP_STORE_NOTES_TEMPLATE.md`](../.github/APP_STORE_NOTES_TEMPLATE.md))
+rather than inside `store/ios/metadata/en-CA/`, so automated tagged releases
+cannot drift from or duplicate the static listing copy. **Android metadata
+(`store/android/`) remains DRAFT** until the Google Play testing track is set up.
 
 ## The `DRAFT:` marker
 
@@ -67,16 +73,17 @@ store/
 │   └── metadata/
 │       ├── review_information/
 │       │   └── notes.txt                       App Review instructions (no secrets)
-│       └── en-US/                              fastlane `deliver`
+│       └── en-CA/                              App Store Connect primary locale (English (Canada))
 │           ├── name.txt                        App Store name
 │           ├── subtitle.txt
 │           ├── keywords.txt                    comma-separated
 │           ├── promotional_text.txt
 │           ├── description.txt
-│           ├── release_notes.txt               "What's New in this Version"
 │           ├── support_url.txt
 │           ├── marketing_url.txt
 │           └── privacy_url.txt
+# Per-release iOS "What's New" lives in `release/app-store-notes.md` (and
+# optional `release/app-store-notes.<locale>.md` overrides for future locales).
 └── android/
     └── metadata/
         └── en-US/                             fastlane `supply`
@@ -104,12 +111,11 @@ python3 - <<'PY'
 import pathlib
 
 LIMITS = {
-    "ios/metadata/en-US/name.txt": 30,
-    "ios/metadata/en-US/subtitle.txt": 30,
-    "ios/metadata/en-US/keywords.txt": 100,        # bytes, not characters
-    "ios/metadata/en-US/promotional_text.txt": 170,
-    "ios/metadata/en-US/description.txt": 4000,
-    "ios/metadata/en-US/release_notes.txt": 4000,
+    "ios/metadata/en-CA/name.txt": 30,
+    "ios/metadata/en-CA/subtitle.txt": 30,
+    "ios/metadata/en-CA/keywords.txt": 100,        # bytes, not characters
+    "ios/metadata/en-CA/promotional_text.txt": 170,
+    "ios/metadata/en-CA/description.txt": 4000,
     "ios/metadata/review_information/notes.txt": 4000, # bytes
     "android/metadata/en-US/title.txt": 30,
     "android/metadata/en-US/short_description.txt": 80,
@@ -161,7 +167,7 @@ are counted in **bytes**, because that is what Apple limits.
 | `ios/keywords.txt` | 100 bytes | 99 | 1 |
 | `ios/promotional_text.txt` | 170 | 162 | 8 |
 | `ios/description.txt` | 4,000 | 3,842 | 158 |
-| `ios/release_notes.txt` | 4,000 | 897 | 3,103 |
+| `release/app-store-notes.md` (iOS What's New) | 4,000 | validated via `pnpm release:notes:check` | — |
 | `ios/review_information/notes.txt` | 4,000 bytes | 2,737 | 1,263 |
 | `android/title.txt` | 30 | 14 | 16 |
 | `android/short_description.txt` | 80 | 65 | 15 |

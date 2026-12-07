@@ -14,6 +14,7 @@
 	"mobile.composer_input.dismiss_error_hint": "Ẩn lỗi này mà không thay đổi bản nháp hay trạng thái gửi",
 	"mobile.composer_input.notice_retry": "Thử lại",
 	"mobile.composer_input.notice_dismiss": "Ẩn",
+	"mobile.composer_input.dismiss_retry_prompt": "Ẩn lời nhắc thử lại",
 	"mobile.composer_input.attach.library": "Thư viện ảnh",
 	"mobile.composer_input.attach.camera": "Chụp ảnh",
 	"mobile.composer_input.attach.files": "Hình ảnh từ Tệp",

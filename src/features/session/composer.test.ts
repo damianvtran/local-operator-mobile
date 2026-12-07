@@ -471,7 +471,7 @@ describe("the cached-frame gate is wired end to end (PR #246 R1)", () => {
 			"utf8",
 		);
 		expect(flat(runtime)).toContain(
-			"focused && ownsProjection && !hydrated && acceptedVisit === visit;",
+			"focused && routeLive && ownsProjection && !hydrated && entry.connected && !entry.awaitingSnapshot && (acceptedVisit === visit || acceptedVisitRef.current === visit || sessionStreamPool.has(identity));",
 		);
 	});
 

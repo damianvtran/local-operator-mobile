@@ -79,6 +79,7 @@ const PendingEchoRowImpl = ({
 	 *  row asks — since a second copy under the local loader is a whole file
 	 *  of heap nothing reads (agent review round 1, M1). */
 	const imageLoader = loadImage ?? LOCAL_ECHO_IMAGES;
+	const imageGroup = echo.images?.map((_, index) => ({ index }));
 	if (echo.images?.length) seedPendingEchoImages(imageLoader, echo);
 	const { active } = useTheme();
 	// The bubble `Show less` keeps in view inside the list's footer (D2).
@@ -125,6 +126,7 @@ const PendingEchoRowImpl = ({
 								entryId={echo.commandId}
 								index={index}
 								mimeType={image.mime_type}
+								group={imageGroup}
 								load={imageLoader}
 								onBubble
 								testID={transcriptImageId(pendingEchoId(echo.commandId), index)}

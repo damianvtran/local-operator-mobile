@@ -14,6 +14,7 @@
 	"mobile.composer_input.dismiss_error_hint": "Masque cette erreur sans modifier le brouillon ni l’état de livraison",
 	"mobile.composer_input.notice_retry": "Réessayer",
 	"mobile.composer_input.notice_dismiss": "Masquer",
+	"mobile.composer_input.dismiss_retry_prompt": "Masquer l’invite à réessayer",
 	"mobile.composer_input.attach.library": "Photothèque",
 	"mobile.composer_input.attach.camera": "Prendre une photo",
 	"mobile.composer_input.attach.files": "Image depuis Fichiers",

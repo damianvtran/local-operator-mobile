@@ -14,6 +14,7 @@
 	"mobile.composer_input.dismiss_error_hint": "Hides this error without changing the draft or delivery status",
 	"mobile.composer_input.notice_retry": "Retry",
 	"mobile.composer_input.notice_dismiss": "Dismiss",
+	"mobile.composer_input.dismiss_retry_prompt": "Dismiss retry prompt",
 	"mobile.composer_input.attach.library": "Photo Library",
 	"mobile.composer_input.attach.camera": "Take Photo",
 	"mobile.composer_input.attach.files": "Image from Files",

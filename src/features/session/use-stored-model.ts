@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ModelEntry } from "@/contracts";
+import { useStore } from "zustand";
+import type { ModelEntry, SessionProjection } from "@/contracts";
 import {
 	effortAfterModelChange,
 	effortOffer,
 } from "@/features/home/picker-model";
 import type { RelayEndpoints } from "@/relay";
+import { catalogueStore, readCatalogue } from "@/state/catalogue-store";
 
 export type StoredModelChoice = { model: ModelEntry; effort: string | null };
 
@@ -70,21 +72,105 @@ export async function applyStoredModel(
 	assertCurrent();
 	if (resume) await client.resumeSession(sessionId);
 	assertCurrent();
+	// Combine `effort` into the single `set_model` call so ended-session
+	// resume-then-send drops from 4 sequential HTTP RTTs to 3 (`server.py:9892`
+	// accepts optional `effort` and delegates to `set_model_effort`; older
+	// runtimes ignore unknown keys and use the model's default). Deliberately
+	// omits `defer_ok`: per `server.py:1517`, a caller that must block a
+	// subsequent `prompt` on a settings refusal waits for the synchronous ack
+	// (the freshly resumed runtime is idle, so the single switch RTT is fast).
 	await markedRefusal(() =>
 		client.command(sessionId, {
 			op: "set_model",
 			provider: choice.model.provider,
 			model_id: choice.model.model_id,
+			...(choice.effort !== null ? { effort: choice.effort } : {}),
 		}),
 	);
 	assertCurrent();
-	const effort = choice.effort;
-	if (effort !== null)
-		await markedRefusal(() =>
-			client.command(sessionId, { op: "set_effort", effort }),
-		);
-	assertCurrent();
 }
+
+/** `detail` returned by `POST /api/sessions/{id}/command` when a runtime
+ *  accepts a `defer_ok` switch immediately before executing its body
+ *  (mirrors `local_operator/mobile/web/src/lib/settings-defer.ts`). */
+export const QUEUED_SETTINGS_DETAIL = "queued";
+
+type OptimisticPhase = "idle" | "in-flight" | "queued" | "settled";
+
+interface OptimisticSettings {
+	model: ModelEntry | null;
+	effort: string | null;
+	/** Snapshot key and deferred `request_id` for each staged optimistic pick.
+	 *  - `"in-flight"`: HTTP POST pending.
+	 *  - `"queued"`: runtime acked `detail: "queued"`; stays visible across
+	 *    unrelated repaints until `projection.settings_results[kind]` arrives
+	 *    with a matching `request_id` (or the projection already displays it).
+	 *  - `"settled"`: legacy synchronous ack (without `detail: "queued"`). */
+	modelBaseVersion: number | null;
+	modelBaseKey: string;
+	modelToken: number;
+	modelRequestId: string | null;
+	modelPhase: OptimisticPhase;
+	effortBaseVersion: number | null;
+	effortBaseValue: string;
+	effortToken: number;
+	effortRequestId: string | null;
+	effortPhase: OptimisticPhase;
+}
+
+const EMPTY_OPTIMISTIC: OptimisticSettings = {
+	model: null,
+	effort: null,
+	modelBaseVersion: null,
+	modelBaseKey: "",
+	modelToken: 0,
+	modelRequestId: null,
+	modelPhase: "idle",
+	effortBaseVersion: null,
+	effortBaseValue: "",
+	effortToken: 0,
+	effortRequestId: null,
+	effortPhase: "idle",
+};
+
+const syncRandomUuid = (): string | null => {
+	const cryptoObj = globalThis.crypto;
+	if (cryptoObj && typeof cryptoObj.randomUUID === "function") {
+		return cryptoObj.randomUUID();
+	}
+	return null;
+};
+
+const resolveRequestId = async (existing: string | null): Promise<string> => {
+	if (existing !== null) return existing;
+	const { randomUUID } = await import("expo-crypto");
+	return randomUUID();
+};
+
+const resultDetail = (ack: unknown): string | undefined =>
+	typeof ack === "object" &&
+	ack !== null &&
+	"detail" in ack &&
+	typeof (ack as { detail?: unknown }).detail === "string"
+		? (ack as { detail: string }).detail
+		: undefined;
+
+const modelMatchesProjection = (
+	model: ModelEntry,
+	projection: SessionProjection,
+): boolean => {
+	const sel = projection.model_selector;
+	const label = projection.model_label;
+	const full = `${model.provider}/${model.model_id}`;
+	return (
+		(sel.length > 0 && (sel === model.selector || sel === full)) ||
+		(label.length > 0 &&
+			(label === model.selector ||
+				label === full ||
+				label === model.model_id ||
+				label === model.name))
+	);
+};
 
 export function useStoredModel(input: {
 	client: RelayEndpoints | null;
@@ -94,8 +180,22 @@ export function useStoredModel(input: {
 	ended: boolean;
 	/** Stable admission identity, independent of ended → live projection changes. */
 	ownership?: string;
+	/** Optional explicit `(account, computer)` key for the shared catalogue store.
+	 *  Defaults to the scope bound to `client` (deduplicating with `useSessionRuntime`). */
+	scopeKey?: string;
+	/** Current live projection, used to clear optimistic model/effort chip state
+	 *  once the server publishes a reconciling projection frame. */
+	projection?: SessionProjection | null;
 }) {
-	const { client, sessionId, enabled, ended, ownership = "local" } = input;
+	const {
+		client,
+		sessionId,
+		enabled,
+		ended,
+		ownership = "local",
+		scopeKey: explicitScopeKey,
+		projection = null,
+	} = input;
 	const owner = useMemo(
 		() => ({ client, sessionId, ownership }),
 		[client, sessionId, ownership],
@@ -140,52 +240,132 @@ export function useStoredModel(input: {
 		},
 		[owner],
 	);
-	const [catalogue, setCatalogue] = useState<{
-		owner: object;
-		models: ModelEntry[];
-		loading: boolean;
-		failed: boolean;
-	}>({ owner, models: [], loading: enabled, failed: false });
-	const [epoch, retry] = useState(0);
-	useEffect(() => {
-		// Explicit retry invalidates only this catalogue read, never the runtime.
-		void epoch;
-		if (!enabled) return;
-		if (!client) {
-			setCatalogue({ owner, models: [], loading: false, failed: true });
-			return;
+	const resolvedScope = useMemo(() => {
+		if (!client) return null;
+		if (explicitScopeKey !== undefined) {
+			catalogueStore.getState().bindClientScope(client, explicitScopeKey);
+			return explicitScopeKey;
 		}
-		let cancelled = false;
-		setCatalogue((previous) => ({
-			owner,
-			models: previous.owner === owner ? previous.models : [],
-			loading: true,
-			failed: false,
-		}));
-		// /api/models belongs to the computer, not an attached session runtime.
-		void client.models().then(
-			(result) => {
-				if (!cancelled)
-					setCatalogue({
-						owner,
-						models: result.models,
-						loading: false,
-						failed: false,
-					});
-			},
-			() => {
-				if (!cancelled)
-					setCatalogue((previous) => ({
-						...previous,
-						loading: false,
-						failed: true,
-					}));
-			},
-		);
-		return () => {
-			cancelled = true;
-		};
-	}, [client, owner, enabled, epoch]);
+		return catalogueStore.getState().scopeForClient(client);
+	}, [client, explicitScopeKey]);
+	const catalogueSlice = useStore(
+		catalogueStore,
+		(state) => readCatalogue(state, resolvedScope).models,
+	);
+	const [epoch, retry] = useState(0);
+	const retryEpochRef = useRef(0);
+	useEffect(() => {
+		const isExplicitRetry = epoch !== retryEpochRef.current;
+		retryEpochRef.current = epoch;
+		if (!enabled || !client || resolvedScope === null) return;
+		// `/api/models` belongs to the computer, not an attached session runtime.
+		// Route through the shared scoped store so `useSessionRuntime` and
+		// `useStoredModel` share one single-flight request and cache TTL.
+		void catalogueStore
+			.getState()
+			.fetchModels(resolvedScope, client, { force: isExplicitRetry });
+	}, [client, resolvedScope, enabled, epoch]);
+
+	// Owner-scoped optimistic chip values for live `set_model` / `set_effort`
+	// switches (`defer_ok: true`). Cleared automatically on owner switch, on the
+	// next reconciling server projection, or on RPC failure (token-fenced so an
+	// older failure never reverts a newer pick).
+	const [optimisticState, setOptimisticState] = useState<{
+		owner: object;
+		value: OptimisticSettings;
+	}>({ owner, value: EMPTY_OPTIMISTIC });
+	const optimistic =
+		optimisticState.owner === owner ? optimisticState.value : EMPTY_OPTIMISTIC;
+	const optimisticTokenRef = useRef(0);
+	const projectionRef = useRef(projection);
+	projectionRef.current = projection;
+
+	useEffect(() => {
+		if (projection === null) return;
+		if (optimistic.model === null && optimistic.effort === null) return;
+		const modelKey = `${projection.model_selector}|${projection.model_label}`;
+		const results = projection.settings_results;
+		const modelOutcome =
+			optimistic.modelRequestId !== null &&
+			results?.model?.request_id === optimistic.modelRequestId
+				? results.model
+				: null;
+		const effortOutcome =
+			optimistic.effortRequestId !== null &&
+			results?.effort?.request_id === optimistic.effortRequestId
+				? results.effort
+				: null;
+
+		const clearModel =
+			optimistic.model !== null &&
+			(modelOutcome !== null ||
+				(modelKey !== optimistic.modelBaseKey &&
+					modelMatchesProjection(optimistic.model, projection)) ||
+				(optimistic.modelPhase === "settled" &&
+					(modelKey !== optimistic.modelBaseKey ||
+						(!projection.streaming &&
+							optimistic.modelBaseVersion !== null &&
+							projection.version !== optimistic.modelBaseVersion))));
+		const clearEffort =
+			optimistic.effort !== null &&
+			(effortOutcome !== null ||
+				(projection.effort !== optimistic.effortBaseValue &&
+					projection.effort === optimistic.effort) ||
+				(optimistic.effortPhase === "settled" &&
+					(projection.effort !== optimistic.effortBaseValue ||
+						(!projection.streaming &&
+							optimistic.effortBaseVersion !== null &&
+							projection.version !== optimistic.effortBaseVersion))));
+
+		if (!clearModel && !clearEffort) return;
+
+		setOptimisticState((prev) => {
+			if (prev.owner !== owner) return prev;
+			const cur = prev.value;
+			const dropModel = clearModel && cur.modelToken === optimistic.modelToken;
+			const dropEffort =
+				clearEffort && cur.effortToken === optimistic.effortToken;
+			if (!dropModel && !dropEffort) return prev;
+			return {
+				owner,
+				value: {
+					...cur,
+					...(dropModel
+						? { model: null, modelPhase: "idle", modelRequestId: null }
+						: undefined),
+					...(dropEffort
+						? { effort: null, effortPhase: "idle", effortRequestId: null }
+						: undefined),
+				},
+			};
+		});
+		if (modelOutcome !== null && !modelOutcome.ok) {
+			setSettingsError("model");
+		} else if (effortOutcome !== null && !effortOutcome.ok) {
+			setSettingsError("effort");
+		}
+	}, [
+		owner,
+		optimistic.model,
+		optimistic.modelToken,
+		optimistic.modelRequestId,
+		optimistic.modelPhase,
+		optimistic.modelBaseKey,
+		optimistic.modelBaseVersion,
+		optimistic.effort,
+		optimistic.effortToken,
+		optimistic.effortRequestId,
+		optimistic.effortPhase,
+		optimistic.effortBaseValue,
+		optimistic.effortBaseVersion,
+		projection,
+		projection?.version,
+		projection?.streaming,
+		projection?.model_selector,
+		projection?.model_label,
+		projection?.effort,
+		projection?.settings_results,
+	]);
 	const pick = useCallback(
 		(model: ModelEntry, effort?: string | null) => {
 			if (!enabled || model.connected === false) return;
@@ -309,15 +489,109 @@ export function useStoredModel(input: {
 					});
 					await prepare();
 				} else {
-					await endpoints.command(sessionId, {
-						op: "set_model",
-						provider: model.provider,
-						model_id: model.model_id,
+					const token = ++optimisticTokenRef.current;
+					const syncId = syncRandomUuid();
+					const base = projectionRef.current;
+					const baseKey = base
+						? `${base.model_selector}|${base.model_label}`
+						: "";
+					const baseVersion = base?.version ?? null;
+					const offer = effortOffer({
+						supported: true,
+						chosenModel: model,
+						models: [model],
+						catalogueDefault: undefined,
 					});
-					assertOwner();
+					setOptimisticState((prev) => {
+						const cur = prev.owner === owner ? prev.value : EMPTY_OPTIMISTIC;
+						const nextEffort =
+							cur.effort !== null
+								? effortAfterModelChange(cur.effort, offer)
+								: null;
+						return {
+							owner,
+							value: {
+								...cur,
+								model,
+								modelBaseVersion: baseVersion,
+								modelBaseKey: baseKey,
+								modelToken: token,
+								modelRequestId: syncId,
+								modelPhase: "in-flight",
+								...(cur.effort !== null ? { effort: nextEffort } : undefined),
+							},
+						};
+					});
+					try {
+						const requestId = await resolveRequestId(syncId);
+						if (syncId === null) {
+							setOptimisticState((prev) => {
+								if (prev.owner !== owner || prev.value.modelToken !== token)
+									return prev;
+								return {
+									owner,
+									value: { ...prev.value, modelRequestId: requestId },
+								};
+							});
+						}
+						const ack = await endpoints.command(sessionId, {
+							op: "set_model",
+							provider: model.provider,
+							model_id: model.model_id,
+							defer_ok: true,
+							request_id: requestId,
+						});
+						assertOwner();
+						const queued = resultDetail(ack) === QUEUED_SETTINGS_DETAIL;
+						const outcome = projectionRef.current?.settings_results?.model;
+						if (outcome && outcome.request_id === requestId) {
+							setOptimisticState((prev) => {
+								if (prev.owner !== owner || prev.value.modelToken !== token)
+									return prev;
+								return {
+									owner,
+									value: {
+										...prev.value,
+										model: null,
+										modelPhase: "idle",
+										modelRequestId: null,
+									},
+								};
+							});
+							if (!outcome.ok) setSettingsError("model");
+							return;
+						}
+						setOptimisticState((prev) => {
+							if (prev.owner !== owner || prev.value.modelToken !== token)
+								return prev;
+							return {
+								owner,
+								value: {
+									...prev.value,
+									modelPhase: queued ? "queued" : "settled",
+									modelRequestId: requestId,
+								},
+							};
+						});
+					} catch (error) {
+						setOptimisticState((prev) => {
+							if (prev.owner !== owner || prev.value.modelToken !== token)
+								return prev;
+							return {
+								owner,
+								value: {
+									...prev.value,
+									model: null,
+									modelPhase: "idle",
+									modelRequestId: null,
+								},
+							};
+						});
+						throw error;
+					}
 				}
 			}),
-		[assertOwner, pick, remember, prepare, sessionId, recordingFailure],
+		[assertOwner, owner, pick, remember, prepare, sessionId, recordingFailure],
 	);
 	const selectEffort = useCallback(
 		async (effort: string, model?: ModelEntry | null) =>
@@ -331,11 +605,95 @@ export function useStoredModel(input: {
 					remember({ ...pendingRef.current, effort });
 					await prepare();
 				} else {
-					await endpoints.command(sessionId, { op: "set_effort", effort });
-					assertOwner();
+					const token = ++optimisticTokenRef.current;
+					const syncId = syncRandomUuid();
+					const base = projectionRef.current;
+					const baseVersion = base?.version ?? null;
+					const baseEffort = base?.effort ?? "";
+					setOptimisticState((prev) => {
+						const cur = prev.owner === owner ? prev.value : EMPTY_OPTIMISTIC;
+						return {
+							owner,
+							value: {
+								...cur,
+								effort,
+								effortBaseVersion: baseVersion,
+								effortBaseValue: baseEffort,
+								effortToken: token,
+								effortRequestId: syncId,
+								effortPhase: "in-flight",
+							},
+						};
+					});
+					try {
+						const requestId = await resolveRequestId(syncId);
+						if (syncId === null) {
+							setOptimisticState((prev) => {
+								if (prev.owner !== owner || prev.value.effortToken !== token)
+									return prev;
+								return {
+									owner,
+									value: { ...prev.value, effortRequestId: requestId },
+								};
+							});
+						}
+						const ack = await endpoints.command(sessionId, {
+							op: "set_effort",
+							effort,
+							defer_ok: true,
+							request_id: requestId,
+						});
+						assertOwner();
+						const queued = resultDetail(ack) === QUEUED_SETTINGS_DETAIL;
+						const outcome = projectionRef.current?.settings_results?.effort;
+						if (outcome && outcome.request_id === requestId) {
+							setOptimisticState((prev) => {
+								if (prev.owner !== owner || prev.value.effortToken !== token)
+									return prev;
+								return {
+									owner,
+									value: {
+										...prev.value,
+										effort: null,
+										effortPhase: "idle",
+										effortRequestId: null,
+									},
+								};
+							});
+							if (!outcome.ok) setSettingsError("effort");
+							return;
+						}
+						setOptimisticState((prev) => {
+							if (prev.owner !== owner || prev.value.effortToken !== token)
+								return prev;
+							return {
+								owner,
+								value: {
+									...prev.value,
+									effortPhase: queued ? "queued" : "settled",
+									effortRequestId: requestId,
+								},
+							};
+						});
+					} catch (error) {
+						setOptimisticState((prev) => {
+							if (prev.owner !== owner || prev.value.effortToken !== token)
+								return prev;
+							return {
+								owner,
+								value: {
+									...prev.value,
+									effort: null,
+									effortPhase: "idle",
+									effortRequestId: null,
+								},
+							};
+						});
+						throw error;
+					}
 				}
 			}),
-		[assertOwner, pick, remember, prepare, sessionId, recordingFailure],
+		[assertOwner, owner, pick, remember, prepare, sessionId, recordingFailure],
 	);
 	const resume = useCallback(async () => {
 		const endpoints = assertOwner();
@@ -345,18 +703,26 @@ export function useStoredModel(input: {
 		await endpoints.resumeSession(sessionId);
 		assertOwner();
 	}, [prepare, assertOwner, owner, sessionId]);
+	const missingClient = enabled && client === null;
+	const waitingInitialFetch =
+		enabled &&
+		client !== null &&
+		catalogueSlice.fetchedAt === null &&
+		!catalogueSlice.failed;
 	return {
 		resume,
 		pending,
+		optimisticModel: optimistic.model,
+		optimisticEffort: optimistic.effort,
 		pick,
 		selectModel,
 		selectEffort,
 		prepare,
 		settingsError,
 		clearSettingsError: () => setSettingsError(null),
-		models: catalogue.owner === owner ? catalogue.models : [],
-		loading: catalogue.owner !== owner || catalogue.loading,
-		failed: catalogue.owner === owner && catalogue.failed,
+		models: client !== null ? catalogueSlice.items : [],
+		loading: !missingClient && (catalogueSlice.loading || waitingInitialFetch),
+		failed: missingClient || catalogueSlice.failed,
 		retry: () => retry((value) => value + 1),
 	};
 }

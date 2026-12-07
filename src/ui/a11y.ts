@@ -546,11 +546,16 @@ export const CONTROL = {
 	composerDictationFinish: "composer-dictation-finish",
 	composerPasteImage: "composer-paste-image",
 	composerResume: "composer-resume",
+	composerResumeDismiss: "composer-resume-dismiss",
 	composerInput: "composer-input",
 	/** The scroll-made pill's tap target over its one-line field: a tap opens the
 	 *  card with the field focused. Exists only while the pill stands. */
 	composerPillField: "composer-pill-field",
 	composerContext: "composer-context",
+	liveTeamSearch: "live-team-search",
+	liveTeamCheckAgain: "live-team-check-again",
+	liveTeamRetryChange: "live-team-retry-change",
+	liveTeamRetryCatalogue: "live-team-retry-catalogue",
 	composerOpenQueue: "composer-open-queue",
 	/** More's Model and Folder rows: present only while that control's icon is
 	 *  not on the card's row (a short zone, or short landscape; issue #325). */
@@ -614,6 +619,9 @@ export const CONTROL = {
 	diagramOpen: "diagram-open",
 	diagramCopy: "diagram-copy",
 	diagramViewerClose: "diagram-viewer-close",
+	transcriptImageGalleryClose: "transcript-image-gallery-close",
+	transcriptImageGalleryPrevious: "transcript-image-gallery-previous",
+	transcriptImageGalleryNext: "transcript-image-gallery-next",
 	/* --- the in-conversation find. One header lever, the sheet's own field, and
 	 *  the navigate bar's three controls. `findEdit` is the bar's count segment,
 	 *  which reopens the sheet with the query intact — deliberately NOT folded
@@ -963,6 +971,7 @@ export const SURFACE = {
 	teamBridgeImageViewer: "team-bridge-image-viewer",
 	/** The full-screen diagram viewer (pan and, on iOS, pinch-zoom). */
 	diagramViewer: "diagram-viewer",
+	transcriptImageGallery: "transcript-image-gallery",
 	teamBridgeChannelPreview: "team-bridge-channel-preview",
 	teamBridgeComposer: "team-bridge-composer",
 	/** The @-mention suggestion strip docked above the composer field. */

@@ -108,6 +108,7 @@ const onListTouchStart = () => {
 	inlineChartsContainerTouch();
 };
 
+import type { HistoryGapNotice } from "@/features/session/history-window";
 import {
 	edgeFadeLevels,
 	type ScrollPresence,
@@ -207,7 +208,7 @@ export type TranscriptListProps = {
 	 *  window is shorter than the viewport or shows no conversation row
 	 *  (`underflow-fill.ts`, issue #322). Off unless the caller passes it. */
 	olderFillReady?: boolean;
-	historyGap?: boolean;
+	historyGap?: HistoryGapNotice | null;
 	/** Entry id of the first row after the newest hole; the gap marker sits there. */
 	historyGapBefore?: string | null;
 	historyError?: string | null;
@@ -426,6 +427,59 @@ const mountedReference = (
 };
 const HISTORY_ANCHOR = { minIndexForVisible: 1 };
 
+/** Both markers reflect the same read and keep their action mounted through
+ * progress and failure, so tapping with a keyboard or screen reader keeps focus. */
+function GapNotice({
+	status,
+	newest = false,
+	onLoad,
+}: {
+	status: HistoryGapNotice;
+	newest?: boolean;
+	onLoad?: () => void;
+}) {
+	const loading = status === "loading";
+	const failed = status === "failed";
+	return (
+		<View
+			className={cx("flex-row items-center gap-2", !newest && "px-4 py-1")}
+			testID={newest ? undefined : REGION.transcriptGap}
+		>
+			<Text
+				accessibilityLiveRegion={newest ? "polite" : undefined}
+				className="flex-1 text-body-sm text-ink-muted"
+			>
+				{t(
+					loading
+						? "mobile.session.history.loading"
+						: failed
+							? "mobile.session.history.failed"
+							: newest
+								? "mobile.session.history.gap_newest"
+								: "mobile.session.history.gap",
+				)}
+			</Text>
+			{onLoad ? (
+				<Button
+					label={t(
+						failed
+							? "mobile.common.try_again"
+							: "mobile.session.history.gap_load",
+					)}
+					accessibilityHint={t("mobile.session.history.gap_load_hint")}
+					loading={loading}
+					onPress={onLoad}
+					variant="quiet"
+					size="sm"
+					testID={
+						newest ? CONTROL.transcriptGapLoadNewest : CONTROL.transcriptGapLoad
+					}
+				/>
+			) : null}
+		</View>
+	);
+}
+
 export const TranscriptList = ({
 	sessionId,
 	entries,
@@ -436,7 +490,7 @@ export const TranscriptList = ({
 	loadingOlder = false,
 	hasOlder = false,
 	olderFillReady = false,
-	historyGap = false,
+	historyGap = null,
 	historyGapBefore = null,
 	historyError = null,
 	streamingRowId,
@@ -1994,8 +2048,9 @@ export const TranscriptList = ({
 	 * INSIDE the measured wrapper of the item that shows the first row after the
 	 * hole (so the offset table includes it), whichever fold currently hides
 	 * that row. It carries the same Reload action as the newest-edge notice. */
+	const showGap = historyGap !== null;
 	const gapItemId = useMemo(() => {
-		if (!historyGap || !historyGapBefore) return null;
+		if (!showGap || !historyGapBefore) return null;
 		// planRef carries THIS render's plan (assigned above); grouped is its trigger.
 		const target = revealTarget(planRef.current, expanded, historyGapBefore);
 		if (target === null) return null;
@@ -2012,33 +2067,16 @@ export const TranscriptList = ({
 									candidate.foldKey === target.foldKey,
 					);
 		return item?.id ?? null;
-	}, [historyGap, historyGapBefore, grouped, expanded]);
+	}, [showGap, historyGapBefore, grouped, expanded]);
 	const gapMarker = useMemo(
 		() =>
-			gapItemId === null ? null : (
-				<View
-					className="flex-row items-center gap-2 px-4 py-1"
-					testID={REGION.transcriptGap}
-				>
-					<Text
-						accessibilityRole="text"
-						className="flex-1 text-body-sm text-ink-muted"
-					>
-						{t("mobile.session.history.gap")}
-					</Text>
-					{healHistory ? (
-						<Button
-							label={t("mobile.session.history.gap_load")}
-							accessibilityHint={t("mobile.session.history.gap_load_hint")}
-							onPress={requestHeal}
-							variant="quiet"
-							size="sm"
-							testID={CONTROL.transcriptGapLoad}
-						/>
-					) : null}
-				</View>
+			gapItemId === null || historyGap === null ? null : (
+				<GapNotice
+					status={historyGap}
+					onLoad={healHistory ? requestHeal : undefined}
+				/>
 			),
-		[gapItemId, healHistory, requestHeal],
+		[gapItemId, historyGap, healHistory, requestHeal],
 	);
 
 	const renderItem = useCallback(
@@ -2250,24 +2288,11 @@ export const TranscriptList = ({
 						</>
 					) : null}
 					{historyGap ? (
-						<View className="flex-row items-center gap-2">
-							<Text
-								accessibilityLiveRegion="polite"
-								className="flex-1 text-body-sm text-ink-muted"
-							>
-								{t("mobile.session.history.gap_newest")}
-							</Text>
-							{healHistory ? (
-								<Button
-									label={t("mobile.session.history.gap_load")}
-									accessibilityHint={t("mobile.session.history.gap_load_hint")}
-									onPress={requestHeal}
-									variant="quiet"
-									size="sm"
-									testID={CONTROL.transcriptGapLoadNewest}
-								/>
-							) : null}
-						</View>
+						<GapNotice
+							newest
+							status={historyGap}
+							onLoad={healHistory ? requestHeal : undefined}
+						/>
 					) : null}
 				</View>
 			) : null,
@@ -2335,7 +2360,7 @@ export const TranscriptList = ({
 								onPress={olderRetry ? requestRetry : requestOlder}
 								testID={CONTROL.transcriptLoadEarlier}
 							/>
-						) : historyGap ? null : (
+						) : historyGapBefore ? null : (
 							<Text className="text-body-sm text-ink-muted">
 								{t(
 									entries.length === 0
@@ -2355,7 +2380,7 @@ export const TranscriptList = ({
 			loadOlder,
 			hasOlder,
 			historyError,
-			historyGap,
+			historyGapBefore,
 			loadingOlder,
 			requestOlder,
 			olderRetry,

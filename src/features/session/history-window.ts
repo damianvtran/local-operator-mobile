@@ -49,10 +49,13 @@ const headPinned = (rows: TranscriptEntry[], flag?: boolean): boolean =>
  * a whole run, however many holes it works. */
 export const HEAL_BUDGET = { pages: 5, rows: 400, ms: 3000 } as const;
 
-/** `healing`: an automatic or requested gap fill is in flight, so the list
- * shows no notice. `exhausted`: the fill stopped (budget, failure or no
- * progress) with the hole still open; the list shows the quiet notice. */
-export type HealState = "idle" | "healing" | "exhausted";
+/** Automatic recovery is quiet until it yields; a reader who explicitly taps
+ * Load gets progress and a retry affordance even when the wire can't help. */
+export type HistoryGapNotice = "ready" | "loading" | "failed";
+type HealState = "idle" | "healing" | "exhausted" | "manual" | "failed";
+type HealMode = "auto" | "manual";
+type GapScan = { before: string; through: number };
+type Gap = { before: string; scan?: GapScan };
 
 export interface HistoryWindowOptions {
 	/** Fill a detected reconnect/refresh hole without the reader acting.
@@ -228,7 +231,7 @@ export class HistoryWindow {
 	 * 621 rows silently missing and "Beginning of retained messages" claimed
 	 * over them (PR #217 R1-1). Objects, not ids, so a fill that is in flight
 	 * still finds its hole after a refresh moved the hole's boundary. */
-	private holes: { before: string }[] = [];
+	private holes: Gap[] = [];
 	/** Some retained rows sit in a hole older paging cannot reach. True until
 	 * EVERY hole is closed; the beginning is never claimed while it is. */
 	get hasGap(): boolean {
@@ -239,6 +242,11 @@ export class HistoryWindow {
 	 * first, and the one the fill works; the next shows once it closes. */
 	get gapBefore(): string | null {
 		return this.holes.at(-1)?.before ?? null;
+	}
+	get gapNotice(): HistoryGapNotice | null {
+		if (!this.hasGap || this.healState === "healing") return null;
+		if (this.healState === "manual") return "loading";
+		return this.healState === "failed" ? "failed" : "ready";
 	}
 	loading = false;
 	/** Which read is in flight: the list must not claim "Loading earlier
@@ -269,10 +277,17 @@ export class HistoryWindow {
 	 * by walking `before=` pages back from the oldest row of the newer island
 	 * until a page shares a row with the island below the hole. */
 	healState: HealState = "idle";
-	private healRun: Promise<void> | null = null;
+	private healRun: {
+		mode: HealMode;
+		controller: AbortController;
+		promise: Promise<void>;
+	} | null = null;
 
 	constructor(
-		private fetchPage: (before?: string) => Promise<HistoryResponse>,
+		private fetchPage: (
+			before?: string,
+			signal?: AbortSignal,
+		) => Promise<HistoryResponse>,
 		private changed: () => void,
 		private options: HistoryWindowOptions = {},
 	) {}
@@ -401,6 +416,7 @@ export class HistoryWindow {
 					(live) => rowIdentity(live) === rowIdentity(row),
 				) ?? row,
 		);
+		const previousRows = this.rows;
 		this.rows = [
 			...this.detached,
 			...(disjoint
@@ -415,6 +431,7 @@ export class HistoryWindow {
 						head ? rowIdentity(head) : undefined,
 					)),
 		];
+		this.recheckGapScans(previousRows);
 	}
 
 	/** Merge a newest-edge read (a live frame or a newest-page refresh) that
@@ -729,6 +746,7 @@ export class HistoryWindow {
 				// A durable page states JOURNAL order for the rows it carries; a live
 				// frame may have placed some of them elsewhere (see the opening-read
 				// note above). Re-seat those rows in the page's order.
+				const previousRows = this.rows;
 				this.rows = [
 					...this.detached,
 					...adoptPageOrder(
@@ -737,6 +755,10 @@ export class HistoryWindow {
 						before === undefined ? "newest" : "oldest",
 					),
 				];
+				this.recheckGapScans(
+					previousRows,
+					before === undefined ? pageIds : undefined,
+				);
 				if (before !== undefined) {
 					this.cursor = next ?? before;
 					if (next) this.cursors.add(next);
@@ -800,7 +822,7 @@ export class HistoryWindow {
 		this.cursors.clear();
 		this.durableIds.clear();
 		this.liveAt.clear();
-		this.healRun = null;
+		this.cancelHeal();
 		this.healState = "idle";
 		this.revision = 0;
 		// Re-seed from the current stream frame, not the retired page islands.
@@ -832,12 +854,71 @@ export class HistoryWindow {
 		});
 	}
 
-	/** The oldest journal-addressable row of the newer island: the `before=`
-	 * cursor whose page is the rows immediately older than that island. */
-	private gapCursor(hole: { before: string }): string | undefined {
+	/** Preserve the scan on body/tail updates, not when a frame changes its
+	 * examined prefix (e.g. a queued steer becomes a user row). A newest journal
+	 * read carrying a skipped row is stronger evidence than an earlier empty 200. */
+	private sameGapPrefix(
+		hole: Gap,
+		scan: GapScan,
+		previous: TranscriptEntry[],
+		journalIds?: Set<string>,
+	): boolean {
+		if (scan.before !== hole.before) return false;
+		if (previous === this.rows && !journalIds) return true;
+		const from = previous.findIndex((row) => row.id === scan.before);
+		const to = this.rows.findIndex((row) => row.id === scan.before);
+		if (from < 0 || to < 0) return false;
+		for (let offset = 0; offset < scan.through; offset += 1) {
+			const old = previous[from + offset];
+			const row = this.rows[to + offset];
+			if (
+				!old ||
+				!row ||
+				old.id !== row.id ||
+				old.kind !== row.kind ||
+				journalIds?.has(rowIdentity(row))
+			)
+				return false;
+		}
+		return true;
+	}
+
+	private recheckGapScans(
+		previous: TranscriptEntry[],
+		journalIds?: Set<string>,
+	): void {
+		for (const hole of this.holes) {
+			if (
+				hole.scan &&
+				!this.sameGapPrefix(hole, hole.scan, previous, journalIds)
+			)
+				hole.scan = undefined;
+		}
+	}
+
+	/** Continue within this island, never into a later one. Keep one offset per
+	 * hole, not a blacklist: budget-limited retries can advance, but exhaustion
+	 * clears it so a later retry can check the prefix against a changed journal. */
+	private gapCursor(
+		hole: Gap,
+	): { row: TranscriptEntry; scan: GapScan } | undefined {
 		const at = this.rows.findIndex((row) => row.id === hole.before);
-		if (at < 0) return undefined;
-		return this.rows.slice(at).find(journalAddressableRow)?.id;
+		const next = this.holes[this.holes.indexOf(hole) + 1];
+		const end = next
+			? this.rows.findIndex((row) => row.id === next.before)
+			: this.rows.length;
+		if (at >= 0) {
+			const skipped = hole.scan?.before === hole.before ? hole.scan.through : 0;
+			for (let index = at + skipped; index < end; index += 1) {
+				const row = this.rows[index];
+				if (row && journalAddressableRow(row))
+					return {
+						row,
+						scan: { before: hole.before, through: index - at + 1 },
+					};
+			}
+		}
+		hole.scan = undefined;
 	}
 
 	/** Put one gap page into `hole`, read against the rows as they are NOW (a
@@ -855,7 +936,7 @@ export class HistoryWindow {
 	 * re-keys or moves; only rows the reader never had are inserted, all of
 	 * them between the islands (native maintainVisibleContentPosition keeps a
 	 * reader inside the upper island still; a reader at the tail stays pinned). */
-	private spliceGapPage(hole: { before: string }, page: HistoryResponse): void {
+	private spliceGapPage(hole: Gap, page: HistoryResponse): void {
 		const at = this.rows.findIndex((row) => row.id === hole.before);
 		if (at < 0) {
 			// Its boundary row is gone (cannot happen short of a reload, which
@@ -904,15 +985,30 @@ export class HistoryWindow {
 		}
 	}
 
-	/** Close every open hole, newest first, by walking `before=` pages back from
-	 * it, within ONE budget for the whole run. Also the quiet notice's Load
-	 * action, which grants a fresh budget. Joins a fill already in flight.
-	 * Independent of `load()`'s oldest-edge cursor: the two touch different
-	 * spans of `rows`, and each applies its page against the rows as they are
-	 * when it lands. A newest-page read in flight is waited for first, so the
-	 * fill starts from the boundary that read leaves (PR #217 Q1). */
+	/** Automatic fill may yield the notice while its last page is still useful. */
 	heal(): Promise<void> {
-		if (this.healRun) return this.healRun;
+		return this.startHeal("auto");
+	}
+
+	/** Load replaces an automatic read that already yielded. Rapid taps at
+	 * either marker share the manual read, including while it waits on HTTP. */
+	retryGap(): Promise<void> {
+		if (this.healRun?.mode === "auto" && this.healState === "exhausted") {
+			this.cancelHeal();
+		}
+		return this.startHeal("manual");
+	}
+
+	private cancelHeal(): void {
+		const run = this.healRun;
+		this.healRun = null;
+		run?.controller.abort();
+	}
+
+	/** Walk the newest hole first, independently of ordinary older paging.
+	 * Wait for any newest refresh to merge so we use the boundary it leaves. */
+	private startHeal(mode: HealMode): Promise<void> {
+		if (this.healRun) return this.healRun.promise;
 		if (!this.active || !this.hasGap) {
 			this.healState = "idle";
 			return Promise.resolve();
@@ -920,76 +1016,102 @@ export class HistoryWindow {
 		const budget = this.options.budget ?? HEAL_BUDGET;
 		const now = this.options.now ?? Date.now;
 		const lease = this.lease;
-		const startedAt = now();
-		this.healState = "healing";
-		this.changed();
-		let run: Promise<void> | null = null;
-		// A hung request must not hide the hole: past the time budget the notice
-		// shows, and a page that still lands closes it after all.
-		const timer = setTimeout(() => {
-			if (this.healRun !== run || lease !== this.lease) return;
-			if (this.healState !== "healing" || !this.hasGap) return;
-			this.healState = "exhausted";
-			this.changed();
-		}, budget.ms);
-		const walk = async () => {
+		const controller = new AbortController();
+		const current = () =>
+			this.active && lease === this.lease && !controller.signal.aborted;
+		let startedAt = mode === "auto" ? now() : undefined;
+		// Only automatic work yields the notice at 3s. Manual progress remains
+		// visible until the read settles (the transport already has a deadline).
+		const timer =
+			mode === "auto"
+				? setTimeout(() => {
+						if (!current() || !this.hasGap) return;
+						this.healState = "exhausted";
+						this.changed();
+					}, budget.ms)
+				: undefined;
+		const walk = async (): Promise<"exhausted" | "failed"> => {
 			let pages = 0;
 			let rows = 0;
-			let previous: string | undefined;
-			let previousHole: { before: string } | undefined;
-			while (this.active && lease === this.lease && this.hasGap) {
-				// The newest-page refresh and the fill fire in the same tick on a
-				// resume; let the refresh merge first (its failure is its own).
+			let progressed = false;
+			const attempts = new Map<Gap, Set<string>>();
+			while (current() && this.hasGap) {
 				if (this.pending && this.loadingScope === "newest") {
 					await this.pending.catch(() => undefined);
 					continue;
 				}
+				const hole = this.holes.at(-1);
+				if (!hole) break;
+				const candidate = this.gapCursor(hole);
+				if (!candidate) return "failed";
+				startedAt ??= now();
 				if (
 					pages >= budget.pages ||
 					rows >= budget.rows ||
 					now() - startedAt >= budget.ms
 				)
-					return;
-				const hole = this.holes.at(-1);
-				if (!hole) return;
-				if (hole !== previousHole) previous = undefined;
-				previousHole = hole;
-				const cursor = this.gapCursor(hole);
-				// No progress since the last page: a repeating page must not become
-				// an automatic request loop.
-				if (!cursor || cursor === previous) return;
-				previous = cursor;
-				const page = await this.fetchPage(cursor);
-				if (!this.active || lease !== this.lease) return;
+					return progressed ? "exhausted" : "failed";
+				const seen = attempts.get(hole) ?? new Set<string>();
+				attempts.set(hole, seen);
+				const { row, scan } = candidate;
+				if (seen.has(row.id)) return "failed";
+				seen.add(row.id);
+				const previousRows = this.rows;
+				const previousScan = hole.scan;
+				const identity = rowIdentity(row);
+				const wasDurable = this.durableIds.has(identity);
+				const page = await this.fetchPage(row.id, controller.signal);
+				// Fence a reply even if a delegate did not honor its abort signal.
+				if (!current()) break;
 				pages += 1;
 				rows += page.entries.length;
-				if (page.unavailable) return;
-				// A read in flight closed this hole (it spanned it): nothing to put.
-				// A NEWER hole opening meanwhile does not void the page: it still
-				// belongs to this hole, and the next turn walks the newest one.
 				if (!this.holes.includes(hole)) continue;
+				if (page.unavailable) return "failed";
+				// Legacy relays also return an empty 200 for an unknown cursor (a
+				// live/queued row needn't exist in the journal). Try the next row
+				// in this island within the same budget, never claim completion.
+				if (page.entries.length === 0) {
+					// Don't re-install a bookmark invalidated by an in-flight frame
+					// or refresh, including the first proof that this row is durable.
+					if (
+						previousScan === hole.scan &&
+						(wasDurable || !this.durableIds.has(identity)) &&
+						this.sameGapPrefix(hole, scan, previousRows)
+					)
+						hole.scan = scan;
+					continue;
+				}
+				const boundary = hole.before;
 				this.spliceGapPage(hole, page);
+				progressed ||= boundary !== hole.before || !this.holes.includes(hole);
 				this.changed();
 			}
+			return "exhausted";
 		};
-		run = walk()
-			.catch(() => undefined)
-			.finally(() => {
-				clearTimeout(timer);
-				if (this.healRun !== run) return;
-				this.healRun = null;
-				if (!this.active || lease !== this.lease) return;
-				this.healState = this.hasGap ? "exhausted" : "idle";
-				this.changed();
-			});
-		this.healRun = run;
-		return run;
+		const finish = (status: "exhausted" | "failed") => {
+			clearTimeout(timer);
+			if (!current()) return;
+			this.healRun = null;
+			this.healState = this.hasGap
+				? mode === "auto"
+					? "exhausted"
+					: status
+				: "idle";
+			this.changed();
+		};
+		const promise = Promise.resolve()
+			.then(walk)
+			.then(finish, () => finish("failed"));
+		this.healRun = { mode, controller, promise };
+		this.healState = mode === "auto" ? "healing" : "manual";
+		this.changed();
+		return promise;
 	}
 
 	retire(): void {
 		this.active = false;
 		this.lease += 1;
-		this.healRun = null;
+		this.cancelHeal();
 		this.healState = "idle";
 		this.pending = null;
 		this.loading = false;

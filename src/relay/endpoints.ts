@@ -54,6 +54,7 @@ export interface HistoryPage {
 	limit?: number;
 	/** Viewer capability; command reconciliation does not need overlays. */
 	inlineUi?: boolean;
+	signal?: AbortSignal;
 }
 
 export interface SearchRequest {
@@ -1124,6 +1125,7 @@ export class RelayEndpoints {
 				limit: wireLimit(page.limit, HISTORY_LIMIT),
 				inline_ui: page.inlineUi ? 1 : undefined,
 			})}`,
+			signal: page.signal,
 		});
 	}
 
@@ -1349,6 +1351,7 @@ export class RelayEndpoints {
 					limit: wireLimit(page.limit, HISTORY_LIMIT),
 				},
 			)}`,
+			signal: page.signal,
 		});
 	}
 
@@ -1893,16 +1896,23 @@ export class RelayEndpoints {
 			signal?: AbortSignal;
 			steerJournalOrder?: boolean;
 			inlineUi?: boolean;
+			/** Optional seed-elision digest (`?have=<digest>`, or `""` to opt into
+			 *  digest-stamped frames). Pass a thunk so 60 s lease rotations send the
+			 *  newest held digest rather than the digest captured at stream creation.
+			 *  `undefined` omits the query parameter for byte-identical legacy URLs. */
+			have?: string | (() => string | undefined);
 		},
 	): RelayStream {
-		const { steerJournalOrder, inlineUi, ...connection } = options;
-		return this.stream(
-			`/api/sessions/${encodeURIComponent(sessionId)}/events${query({
+		const { steerJournalOrder, inlineUi, have, ...connection } = options;
+		const basePath = `/api/sessions/${encodeURIComponent(sessionId)}/events`;
+		return this.stream(() => {
+			const digest = typeof have === "function" ? have() : have;
+			return `${basePath}${query({
 				steer_journal_order: steerJournalOrder ? "1" : undefined,
 				inline_ui: inlineUi ? 1 : undefined,
-			})}`,
-			connection,
-		);
+				have: digest,
+			})}`;
+		}, connection);
 	}
 
 	/** `GET /api/config/events`: the relay's RESOLVED language, live (wave-5
@@ -1918,7 +1928,7 @@ export class RelayEndpoints {
 	}
 
 	private stream(
-		path: string,
+		path: string | (() => string),
 		options: Omit<SseConnectionOptions, "open"> & { signal?: AbortSignal },
 	): RelayStream {
 		const { signal, ...connectionOptions } = options;
@@ -1932,7 +1942,7 @@ export class RelayEndpoints {
 			open: async (abortSignal) => {
 				const response: RelayStreamResponse = await this.http.stream({
 					method: "GET",
-					path,
+					path: typeof path === "function" ? path() : path,
 					streaming: true,
 					signal: signal ?? abortSignal,
 				});

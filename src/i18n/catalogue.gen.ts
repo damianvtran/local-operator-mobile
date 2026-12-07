@@ -316,6 +316,7 @@ export type CatalogueKey =
 	| "mobile.composer_input.clear_draft_hint"
 	| "mobile.composer_input.dismiss_error"
 	| "mobile.composer_input.dismiss_error_hint"
+	| "mobile.composer_input.dismiss_retry_prompt"
 	| "mobile.composer_input.notice_dismiss"
 	| "mobile.composer_input.notice_retry"
 	| "mobile.composer_input.paste.denied"
@@ -1066,6 +1067,13 @@ export type CatalogueKey =
 	| "mobile.session.hub_label.surface_remote"
 	| "mobile.session.hub_label.surface_tui"
 	| "mobile.session.hub_label.you"
+	| "mobile.session.image_gallery.image"
+	| "mobile.session.image_gallery.missing"
+	| "mobile.session.image_gallery.next"
+	| "mobile.session.image_gallery.open"
+	| "mobile.session.image_gallery.position"
+	| "mobile.session.image_gallery.previous"
+	| "mobile.session.image_gallery.viewer"
 	| "mobile.session.inline_chart.also_label"
 	| "mobile.session.inline_chart.more"
 	| "mobile.session.inline_chart.no_data"
@@ -1079,6 +1087,15 @@ export type CatalogueKey =
 	| "mobile.session.jump_to_latest"
 	| "mobile.session.jump_to_latest_name"
 	| "mobile.session.jump_to_latest_short"
+	| "mobile.session.live_team.busy"
+	| "mobile.session.live_team.catalogue_failed"
+	| "mobile.session.live_team.failed"
+	| "mobile.session.live_team.no_matches"
+	| "mobile.session.live_team.none"
+	| "mobile.session.live_team.search"
+	| "mobile.session.live_team.sending"
+	| "mobile.session.live_team.title"
+	| "mobile.session.live_team.waiting"
 	| "mobile.session.not_connected.headline"
 	| "mobile.session.not_connected.next"
 	| "mobile.session.outbox.composer_discarding"
@@ -1894,6 +1911,7 @@ export type NoParamKey =
 	| "mobile.composer_input.clear_draft_hint"
 	| "mobile.composer_input.dismiss_error"
 	| "mobile.composer_input.dismiss_error_hint"
+	| "mobile.composer_input.dismiss_retry_prompt"
 	| "mobile.composer_input.notice_dismiss"
 	| "mobile.composer_input.notice_retry"
 	| "mobile.composer_input.paste.denied"
@@ -2488,6 +2506,12 @@ export type NoParamKey =
 	| "mobile.session.hub_label.surface_remote"
 	| "mobile.session.hub_label.surface_tui"
 	| "mobile.session.hub_label.you"
+	| "mobile.session.image_gallery.image"
+	| "mobile.session.image_gallery.missing"
+	| "mobile.session.image_gallery.next"
+	| "mobile.session.image_gallery.open"
+	| "mobile.session.image_gallery.previous"
+	| "mobile.session.image_gallery.viewer"
 	| "mobile.session.inline_chart.also_label"
 	| "mobile.session.inline_chart.no_data"
 	| "mobile.session.inline_chart.total"
@@ -2495,6 +2519,15 @@ export type NoParamKey =
 	| "mobile.session.jump_to_latest"
 	| "mobile.session.jump_to_latest_name"
 	| "mobile.session.jump_to_latest_short"
+	| "mobile.session.live_team.busy"
+	| "mobile.session.live_team.catalogue_failed"
+	| "mobile.session.live_team.failed"
+	| "mobile.session.live_team.no_matches"
+	| "mobile.session.live_team.none"
+	| "mobile.session.live_team.search"
+	| "mobile.session.live_team.sending"
+	| "mobile.session.live_team.title"
+	| "mobile.session.live_team.waiting"
 	| "mobile.session.not_connected.headline"
 	| "mobile.session.not_connected.next"
 	| "mobile.session.outbox.composer_discarding"
@@ -3246,6 +3279,7 @@ export type MessageParams = {
 	"mobile.composer_input.clear_draft_hint": NoParams;
 	"mobile.composer_input.dismiss_error": NoParams;
 	"mobile.composer_input.dismiss_error_hint": NoParams;
+	"mobile.composer_input.dismiss_retry_prompt": NoParams;
 	"mobile.composer_input.notice_dismiss": NoParams;
 	"mobile.composer_input.notice_retry": NoParams;
 	"mobile.composer_input.paste.denied": NoParams;
@@ -3996,6 +4030,13 @@ export type MessageParams = {
 	"mobile.session.hub_label.surface_remote": NoParams;
 	"mobile.session.hub_label.surface_tui": NoParams;
 	"mobile.session.hub_label.you": NoParams;
+	"mobile.session.image_gallery.image": NoParams;
+	"mobile.session.image_gallery.missing": NoParams;
+	"mobile.session.image_gallery.next": NoParams;
+	"mobile.session.image_gallery.open": NoParams;
+	"mobile.session.image_gallery.position": { count: string | number; index: string | number };
+	"mobile.session.image_gallery.previous": NoParams;
+	"mobile.session.image_gallery.viewer": NoParams;
 	"mobile.session.inline_chart.also_label": NoParams;
 	"mobile.session.inline_chart.more": { count: string | number };
 	"mobile.session.inline_chart.no_data": NoParams;
@@ -4009,6 +4050,15 @@ export type MessageParams = {
 	"mobile.session.jump_to_latest": NoParams;
 	"mobile.session.jump_to_latest_name": NoParams;
 	"mobile.session.jump_to_latest_short": NoParams;
+	"mobile.session.live_team.busy": NoParams;
+	"mobile.session.live_team.catalogue_failed": NoParams;
+	"mobile.session.live_team.failed": NoParams;
+	"mobile.session.live_team.no_matches": NoParams;
+	"mobile.session.live_team.none": NoParams;
+	"mobile.session.live_team.search": NoParams;
+	"mobile.session.live_team.sending": NoParams;
+	"mobile.session.live_team.title": NoParams;
+	"mobile.session.live_team.waiting": NoParams;
 	"mobile.session.not_connected.headline": NoParams;
 	"mobile.session.not_connected.next": NoParams;
 	"mobile.session.outbox.composer_discarding": NoParams;
@@ -4882,6 +4932,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.composer_input.clear_draft_hint": "Clears only the draft text and images; keeps queued and unconfirmed messages",
 	"mobile.composer_input.dismiss_error": "Dismiss error",
 	"mobile.composer_input.dismiss_error_hint": "Hides this error without changing the draft or delivery status",
+	"mobile.composer_input.dismiss_retry_prompt": "Dismiss retry prompt",
 	"mobile.composer_input.notice_dismiss": "Dismiss",
 	"mobile.composer_input.notice_retry": "Retry",
 	"mobile.composer_input.paste.denied": "Paste wasn’t allowed. Tap the paste button again and choose “Allow Paste”.",
@@ -5632,6 +5683,13 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.hub_label.surface_remote": "remote",
 	"mobile.session.hub_label.surface_tui": "terminal",
 	"mobile.session.hub_label.you": "You",
+	"mobile.session.image_gallery.image": "Image",
+	"mobile.session.image_gallery.missing": "Image no longer available.",
+	"mobile.session.image_gallery.next": "Next image",
+	"mobile.session.image_gallery.open": "Open image",
+	"mobile.session.image_gallery.position": "Image {index} of {count}",
+	"mobile.session.image_gallery.previous": "Previous image",
+	"mobile.session.image_gallery.viewer": "Image viewer",
 	"mobile.session.inline_chart.also_label": "Also:",
 	"mobile.session.inline_chart.more": "+{count} more",
 	"mobile.session.inline_chart.no_data": "No data",
@@ -5645,6 +5703,15 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.jump_to_latest": "↓ Jump to latest",
 	"mobile.session.jump_to_latest_name": "Jump to latest",
 	"mobile.session.jump_to_latest_short": "↓ Latest",
+	"mobile.session.live_team.busy": "Wait for the current turn to finish before changing teams.",
+	"mobile.session.live_team.catalogue_failed": "Couldn’t load teams. Try again.",
+	"mobile.session.live_team.failed": "Couldn’t change the team. Try again.",
+	"mobile.session.live_team.no_matches": "No matching teams.",
+	"mobile.session.live_team.none": "No team",
+	"mobile.session.live_team.search": "Search teams",
+	"mobile.session.live_team.sending": "Changing team…",
+	"mobile.session.live_team.title": "Change team",
+	"mobile.session.live_team.waiting": "Waiting for the conversation to report the new team…",
 	"mobile.session.not_connected.headline": "This session is not connected yet.",
 	"mobile.session.not_connected.next": "Open it from the session list once a computer is connected.",
 	"mobile.session.outbox.composer_discarding": "Discarding your earlier message. You can send this one in a moment.",
@@ -6503,6 +6570,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.composer_input.clear_draft_hint": { role: "button", note: "Screen-reader hint for Clear draft. Explicitly distinguishes editor clearing from deleting queued or unconfirmed instructions." },
 	"mobile.composer_input.dismiss_error": { role: "button", note: "Presentation-only error dismissal. Does not retry, delete or acknowledge delivery. The accessible name of the dismissal, and also its VISIBLE text action when the error line sits under a retained-instruction sentence, where a bare Dismiss would read as dismissing that sentence. Keep it short; no final full stop." },
 	"mobile.composer_input.dismiss_error_hint": { role: "button", note: "Screen-reader hint for dismissing only an error message. Draft and delivery records are unchanged." },
+	"mobile.composer_input.dismiss_retry_prompt": { role: "button", note: "Accessible name of the X beside Retry earlier instruction after a session turn was interrupted. Hides only the retry button and its dismissal, not the transcript error or any retained delivery warning. Does not retry, cancel a turn, or alter a draft or queue. Use a short imperative; no final full stop." },
 	"mobile.composer_input.notice_dismiss": { role: "button", note: "Short text action trailing the error line of the composer's failure notice, shown when that error is the only sentence there. Hides the error line only; it does not retry, delete or acknowledge anything. One word where the language allows; no final full stop." },
 	"mobile.composer_input.notice_retry": { role: "button", note: "Short text action inside the composer's failure notice, trailing the sentence saying an earlier instruction may not have been delivered. Sends that instruction again. One word where the language allows; no final full stop." },
 	"mobile.composer_input.paste.denied": { role: "status", note: "Error line under the composer (iOS only) after the reader pressed the Paste image chip and the system paste prompt was declined (Don't Allow). Says paste was not allowed and that pressing the same paste button again shows the system prompt again, then names the system's Allow Paste button. The quoted button name MUST match the label iOS itself shows on its paste prompt in this locale, verbatim — the reader looks for that exact word on the system dialog, so a paraphrase or a fresh translation sends them looking for a button that does not exist. Full sentences with final full stop." },
@@ -7253,6 +7321,13 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.hub_label.surface_remote": { role: "meta", note: "The surface word inserted into mobile.session.hub_label.operator when the operator wrote from a remote (mesh) session. Lowercase if the language distinguishes; it sits inside parentheses." },
 	"mobile.session.hub_label.surface_tui": { role: "meta", note: "The surface word inserted into mobile.session.hub_label.operator when the operator wrote from the terminal UI (TUI). Lowercase if the language distinguishes; it sits inside parentheses." },
 	"mobile.session.hub_label.you": { role: "meta", note: "Sender label on a subagent's transcript row that the operator (the human) sent to the subagent from THIS kind of device — a phone. The row's own words follow; this is who said them. One word, no final full stop." },
+	"mobile.session.image_gallery.image": { role: "meta", note: "Screen-reader label for the single image in the full-screen transcript viewer when there are no siblings." },
+	"mobile.session.image_gallery.missing": { role: "status", note: "The transcript attachment cannot be displayed. Used both inline and in the viewer; it is possible to continue browsing other images." },
+	"mobile.session.image_gallery.next": { role: "button", note: "Accessible name of the next-image button. It navigates within the current transcript image group." },
+	"mobile.session.image_gallery.open": { role: "button", note: "Accessible name of the inline conversation image control. It opens the tapped image full screen." },
+	"mobile.session.image_gallery.position": { role: "meta", note: "Image position shown below the focused image and used as the accessible name for each filmstrip button. {index} is one-based, and {count} is the number of images in this message or condensed group." },
+	"mobile.session.image_gallery.previous": { role: "button", note: "Accessible name of the previous-image button. It navigates within the current transcript image group." },
+	"mobile.session.image_gallery.viewer": { role: "heading", note: "Accessible name of the full-screen transcript image viewer, whether one or several images are present." },
 	"mobile.session.inline_chart.also_label": { role: "meta", note: "Lead-in label of the one line under a wide donut chart that lists the slices too small to label on the chart; each \"label percentage\" item follows it as its own tappable text. Keep the colon (or this language's equivalent); no final full stop." },
 	"mobile.session.inline_chart.more": { role: "meta", note: "Last line of the tooltip of the grouped \"Other\" pie slice when it groups more items than it lists. {count} is the number not listed (always at least 1). No final full stop." },
 	"mobile.session.inline_chart.no_data": { role: "meta", note: "Value shown in a heatmap tooltip and read by screen readers for a cell that has no value (drawn hatched). Short phrase, no final full stop." },
@@ -7266,6 +7341,15 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.jump_to_latest": { role: "button", note: "The visible and accessible name of the floating chip over the transcript that takes a reader who scrolled up back to the newest message. It appears only after new output arrived while they were away. Keep the leading down arrow; imperative, sentence case, no final full stop. The arrow points at the newest content below, not at the reading direction." },
 	"mobile.session.jump_to_latest_name": { role: "button", note: "The ACCESSIBLE name of the floating \"jump to latest\" chip: the same sentence as mobile.session.jump_to_latest WITHOUT the leading down arrow, because a screen reader would read the glyph as \"down arrow\". Imperative, sentence case, no final full stop. Shown visually only by screen readers, never on the chip itself." },
 	"mobile.session.jump_to_latest_short": { role: "button", note: "The visible form of mobile.session.jump_to_latest on phones narrower than 360 pt, where the full sentence crowds the row beside it. Keep the leading down arrow; one or two words at most. The accessible name stays the full sentence, so this label may be an abbreviation." },
+	"mobile.session.live_team.busy": { role: "meta", note: "The turn or a pending interaction blocks a team change." },
+	"mobile.session.live_team.catalogue_failed": { role: "meta", note: "The connected computer could not list teams." },
+	"mobile.session.live_team.failed": { role: "meta", note: "Fallback when the relay cannot change the team and sends no detail." },
+	"mobile.session.live_team.no_matches": { role: "meta", note: "No catalogue team matches the current filter." },
+	"mobile.session.live_team.none": { role: "meta", note: "Explicit absence of a live team; also the option that clears the team." },
+	"mobile.session.live_team.search": { role: "meta", note: "Search field in the live picker; matches team labels and names." },
+	"mobile.session.live_team.sending": { role: "meta", note: "The phone is waiting for the owner to answer the team change." },
+	"mobile.session.live_team.title": { role: "heading", note: "Action label in composer More and title of the live team picker." },
+	"mobile.session.live_team.waiting": { role: "meta", note: "The owner replied, but its live stream has yet to report the selected team." },
 	"mobile.session.not_connected.headline": { role: "status", note: "Empty-state headline on a session screen opened with no computer connected. Sentence with a final full stop." },
 	"mobile.session.not_connected.next": { role: "help", note: "Empty-state follow-up telling the user how to reach the session once a computer is connected. One sentence." },
 	"mobile.session.outbox.composer_discarding": { role: "help", note: "Shown under the disabled send button for the few seconds after the user discarded an earlier message while the app finishes the attempt that was already under way. Nothing for the user to do; sending unlocks by itself." },
@@ -8138,6 +8222,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.clear_draft_hint": "Borra solo el texto y las imágenes del borrador; conserva los mensajes en cola y sin confirmar",
 		"mobile.composer_input.dismiss_error": "Ocultar error",
 		"mobile.composer_input.dismiss_error_hint": "Oculta este error sin cambiar el borrador ni el estado de entrega",
+		"mobile.composer_input.dismiss_retry_prompt": "Ocultar el aviso para reintentar",
 		"mobile.composer_input.notice_dismiss": "Ocultar",
 		"mobile.composer_input.notice_retry": "Reintentar",
 		"mobile.composer_input.paste.denied": "No se permitió pegar. Toca el botón de pegar otra vez y elige «Permitir pegar».",
@@ -8888,6 +8973,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.hub_label.surface_remote": "remoto",
 		"mobile.session.hub_label.surface_tui": "terminal",
 		"mobile.session.hub_label.you": "Tú",
+		"mobile.session.image_gallery.image": "Imagen",
+		"mobile.session.image_gallery.missing": "La imagen ya no está disponible.",
+		"mobile.session.image_gallery.next": "Imagen siguiente",
+		"mobile.session.image_gallery.open": "Abrir imagen",
+		"mobile.session.image_gallery.position": "Imagen {index} de {count}",
+		"mobile.session.image_gallery.previous": "Imagen anterior",
+		"mobile.session.image_gallery.viewer": "Visor de imágenes",
 		"mobile.session.inline_chart.also_label": "También:",
 		"mobile.session.inline_chart.more": "+{count} más",
 		"mobile.session.inline_chart.no_data": "Sin datos",
@@ -8901,6 +8993,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ Ir a lo más reciente",
 		"mobile.session.jump_to_latest_name": "Ir a lo más reciente",
 		"mobile.session.jump_to_latest_short": "↓ Lo último",
+		"mobile.session.live_team.busy": "Espera a que termine el turno actual antes de cambiar de equipo.",
+		"mobile.session.live_team.catalogue_failed": "No se pudieron cargar los equipos. Inténtalo de nuevo.",
+		"mobile.session.live_team.failed": "No se pudo cambiar de equipo. Inténtalo de nuevo.",
+		"mobile.session.live_team.no_matches": "No hay equipos que coincidan.",
+		"mobile.session.live_team.none": "Sin equipo",
+		"mobile.session.live_team.search": "Buscar equipos",
+		"mobile.session.live_team.sending": "Cambiando de equipo…",
+		"mobile.session.live_team.title": "Cambiar de equipo",
+		"mobile.session.live_team.waiting": "Esperando a que la conversación confirme el nuevo equipo…",
 		"mobile.session.not_connected.headline": "Esta sesión aún no está conectada.",
 		"mobile.session.not_connected.next": "Ábrela desde la lista de sesiones cuando haya una máquina conectada.",
 		"mobile.session.outbox.composer_discarding": "Descartando tu mensaje anterior. Podrás enviar este en un momento.",
@@ -9757,6 +9858,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.clear_draft_hint": "Efface uniquement le texte et les images du brouillon ; conserve les messages en attente et non confirmés",
 		"mobile.composer_input.dismiss_error": "Masquer l’erreur",
 		"mobile.composer_input.dismiss_error_hint": "Masque cette erreur sans modifier le brouillon ni l’état de livraison",
+		"mobile.composer_input.dismiss_retry_prompt": "Masquer l’invite à réessayer",
 		"mobile.composer_input.notice_dismiss": "Masquer",
 		"mobile.composer_input.notice_retry": "Réessayer",
 		"mobile.composer_input.paste.denied": "Le collage n’a pas été autorisé. Touchez de nouveau le bouton Coller et choisissez « Autoriser le collage ».",
@@ -10507,6 +10609,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.hub_label.surface_remote": "à distance",
 		"mobile.session.hub_label.surface_tui": "terminal",
 		"mobile.session.hub_label.you": "Vous",
+		"mobile.session.image_gallery.image": "Image",
+		"mobile.session.image_gallery.missing": "L’image n’est plus disponible.",
+		"mobile.session.image_gallery.next": "Image suivante",
+		"mobile.session.image_gallery.open": "Ouvrir l’image",
+		"mobile.session.image_gallery.position": "Image {index} sur {count}",
+		"mobile.session.image_gallery.previous": "Image précédente",
+		"mobile.session.image_gallery.viewer": "Visionneuse d’images",
 		"mobile.session.inline_chart.also_label": "Aussi :",
 		"mobile.session.inline_chart.more": "+{count} de plus",
 		"mobile.session.inline_chart.no_data": "Aucune donnée",
@@ -10520,6 +10629,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ Aller au plus récent",
 		"mobile.session.jump_to_latest_name": "Aller au plus récent",
 		"mobile.session.jump_to_latest_short": "↓ Plus récent",
+		"mobile.session.live_team.busy": "Attendez la fin du tour en cours avant de changer d’équipe.",
+		"mobile.session.live_team.catalogue_failed": "Impossible de charger les équipes. Réessayez.",
+		"mobile.session.live_team.failed": "Impossible de changer d’équipe. Réessayez.",
+		"mobile.session.live_team.no_matches": "Aucune équipe correspondante.",
+		"mobile.session.live_team.none": "Aucune équipe",
+		"mobile.session.live_team.search": "Rechercher une équipe",
+		"mobile.session.live_team.sending": "Changement d’équipe…",
+		"mobile.session.live_team.title": "Changer d’équipe",
+		"mobile.session.live_team.waiting": "En attente de la confirmation de la nouvelle équipe…",
 		"mobile.session.not_connected.headline": "Cette session n’est pas encore connectée.",
 		"mobile.session.not_connected.next": "Ouvrez-la depuis la liste des sessions une fois qu’un ordinateur est connecté.",
 		"mobile.session.outbox.composer_discarding": "Abandon de votre message précédent. Vous pourrez envoyer celui-ci dans un instant.",
@@ -11376,6 +11494,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.clear_draft_hint": "केवल ड्राफ़्ट का टेक्स्ट और चित्र मिटाता है; कतार में और अपुष्ट संदेश रखता है",
 		"mobile.composer_input.dismiss_error": "त्रुटि छिपाएँ",
 		"mobile.composer_input.dismiss_error_hint": "ड्राफ़्ट या डिलीवरी की स्थिति बदले बिना यह त्रुटि छिपाता है",
+		"mobile.composer_input.dismiss_retry_prompt": "फिर से प्रयास करने का संकेत छिपाएँ",
 		"mobile.composer_input.notice_dismiss": "छिपाएँ",
 		"mobile.composer_input.notice_retry": "फिर से प्रयास करें",
 		"mobile.composer_input.paste.denied": "पेस्ट करने की अनुमति नहीं मिली। पेस्ट बटन पर फिर से टैप करें और अनुमति दें चुनें।",
@@ -12126,6 +12245,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.hub_label.surface_remote": "रिमोट",
 		"mobile.session.hub_label.surface_tui": "टर्मिनल",
 		"mobile.session.hub_label.you": "आप",
+		"mobile.session.image_gallery.image": "चित्र",
+		"mobile.session.image_gallery.missing": "यह इमेज अब उपलब्ध नहीं है।",
+		"mobile.session.image_gallery.next": "अगला चित्र",
+		"mobile.session.image_gallery.open": "इमेज खोलें",
+		"mobile.session.image_gallery.position": "चित्र {index}, कुल {count}",
+		"mobile.session.image_gallery.previous": "पिछला चित्र",
+		"mobile.session.image_gallery.viewer": "इमेज व्यूअर",
 		"mobile.session.inline_chart.also_label": "साथ ही:",
 		"mobile.session.inline_chart.more": "+{count} और",
 		"mobile.session.inline_chart.no_data": "कोई डेटा नहीं",
@@ -12139,6 +12265,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ नवीनतम पर जाएँ",
 		"mobile.session.jump_to_latest_name": "नवीनतम पर जाएँ",
 		"mobile.session.jump_to_latest_short": "↓ नवीनतम",
+		"mobile.session.live_team.busy": "टीम बदलने से पहले मौजूदा चरण पूरा होने दें।",
+		"mobile.session.live_team.catalogue_failed": "टीमें लोड नहीं हो सकीं। फिर कोशिश करें।",
+		"mobile.session.live_team.failed": "टीम नहीं बदली जा सकी। फिर कोशिश करें।",
+		"mobile.session.live_team.no_matches": "कोई मेल खाने वाली टीम नहीं मिली।",
+		"mobile.session.live_team.none": "कोई टीम नहीं",
+		"mobile.session.live_team.search": "टीमें खोजें",
+		"mobile.session.live_team.sending": "टीम बदली जा रही है…",
+		"mobile.session.live_team.title": "टीम बदलें",
+		"mobile.session.live_team.waiting": "बातचीत से नई टीम की पुष्टि का इंतज़ार है…",
 		"mobile.session.not_connected.headline": "यह सत्र अभी कनेक्ट नहीं है।",
 		"mobile.session.not_connected.next": "कंप्यूटर कनेक्ट होने पर इसे सत्रों की सूची से खोलें।",
 		"mobile.session.outbox.composer_discarding": "आपका पिछला संदेश छोड़ा जा रहा है। आप यह संदेश कुछ ही पल में भेज सकेंगे।",
@@ -12995,6 +13130,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.clear_draft_hint": "Удаляет только текст и изображения черновика; сохраняет сообщения в очереди и без подтверждения",
 		"mobile.composer_input.dismiss_error": "Скрыть ошибку",
 		"mobile.composer_input.dismiss_error_hint": "Скрывает ошибку, не изменяя черновик или статус доставки",
+		"mobile.composer_input.dismiss_retry_prompt": "Скрыть предложение повторить попытку",
 		"mobile.composer_input.notice_dismiss": "Скрыть",
 		"mobile.composer_input.notice_retry": "Повторить",
 		"mobile.composer_input.paste.denied": "Вставка не разрешена. Нажмите кнопку вставки ещё раз и выберите «Разрешить вставку».",
@@ -13745,6 +13881,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.hub_label.surface_remote": "удалённо",
 		"mobile.session.hub_label.surface_tui": "терминал",
 		"mobile.session.hub_label.you": "Вы",
+		"mobile.session.image_gallery.image": "Изображение",
+		"mobile.session.image_gallery.missing": "Изображение больше недоступно.",
+		"mobile.session.image_gallery.next": "Следующее изображение",
+		"mobile.session.image_gallery.open": "Открыть изображение",
+		"mobile.session.image_gallery.position": "Изображение {index} из {count}",
+		"mobile.session.image_gallery.previous": "Предыдущее изображение",
+		"mobile.session.image_gallery.viewer": "Просмотр изображений",
 		"mobile.session.inline_chart.also_label": "Также:",
 		"mobile.session.inline_chart.more": "ещё {count}",
 		"mobile.session.inline_chart.no_data": "Нет данных",
@@ -13758,6 +13901,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ К последнему сообщению",
 		"mobile.session.jump_to_latest_name": "К последнему сообщению",
 		"mobile.session.jump_to_latest_short": "↓ Последнее",
+		"mobile.session.live_team.busy": "Дождитесь завершения текущего хода, прежде чем менять команду.",
+		"mobile.session.live_team.catalogue_failed": "Не удалось загрузить команды. Попробуйте ещё раз.",
+		"mobile.session.live_team.failed": "Не удалось сменить команду. Попробуйте ещё раз.",
+		"mobile.session.live_team.no_matches": "Подходящих команд нет.",
+		"mobile.session.live_team.none": "Без команды",
+		"mobile.session.live_team.search": "Поиск команд",
+		"mobile.session.live_team.sending": "Смена команды…",
+		"mobile.session.live_team.title": "Сменить команду",
+		"mobile.session.live_team.waiting": "Ожидаем, пока беседа подтвердит новую команду…",
 		"mobile.session.not_connected.headline": "Эта сессия пока не подключена.",
 		"mobile.session.not_connected.next": "После подключения компьютера откройте её в списке сессий.",
 		"mobile.session.outbox.composer_discarding": "Предыдущее сообщение отбрасывается. Это можно будет отправить через мгновение.",
@@ -14614,6 +14766,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.clear_draft_hint": "صرف مسودے کا متن اور تصاویر مٹاتا ہے؛ قطار میں موجود اور غیر مصدقہ پیغامات برقرار رکھتا ہے",
 		"mobile.composer_input.dismiss_error": "خرابی چھپائیں",
 		"mobile.composer_input.dismiss_error_hint": "مسودہ یا ترسیل کی حیثیت بدلے بغیر یہ خرابی چھپاتا ہے",
+		"mobile.composer_input.dismiss_retry_prompt": "دوبارہ کوشش کی پیشکش چھپائیں",
 		"mobile.composer_input.notice_dismiss": "چھپائیں",
 		"mobile.composer_input.notice_retry": "دوبارہ کوشش کریں",
 		"mobile.composer_input.paste.denied": "پیسٹ کرنے کی اجازت نہیں ملی۔ پیسٹ بٹن پر دوبارہ ٹیپ کریں اور اجازت دیں منتخب کریں۔",
@@ -15364,6 +15517,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.hub_label.surface_remote": "ریموٹ",
 		"mobile.session.hub_label.surface_tui": "ٹرمینل",
 		"mobile.session.hub_label.you": "آپ",
+		"mobile.session.image_gallery.image": "تصویر",
+		"mobile.session.image_gallery.missing": "تصویر اب دستیاب نہیں ہے۔",
+		"mobile.session.image_gallery.next": "اگلی تصویر",
+		"mobile.session.image_gallery.open": "تصویر کھولیں",
+		"mobile.session.image_gallery.position": "تصویر {index}، کل {count}",
+		"mobile.session.image_gallery.previous": "پچھلی تصویر",
+		"mobile.session.image_gallery.viewer": "تصاویر کا ویوَر",
 		"mobile.session.inline_chart.also_label": "نیز:",
 		"mobile.session.inline_chart.more": "+{count} مزید",
 		"mobile.session.inline_chart.no_data": "کوئی ڈیٹا نہیں",
@@ -15377,6 +15537,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ تازہ ترین پر جائیں",
 		"mobile.session.jump_to_latest_name": "تازہ ترین پر جائیں",
 		"mobile.session.jump_to_latest_short": "↓ تازہ ترین",
+		"mobile.session.live_team.busy": "ٹیم بدلنے سے پہلے موجودہ باری ختم ہونے کا انتظار کریں۔",
+		"mobile.session.live_team.catalogue_failed": "ٹیمیں لوڈ نہیں ہو سکیں۔ دوبارہ کوشش کریں۔",
+		"mobile.session.live_team.failed": "ٹیم نہیں بدلی جا سکی۔ دوبارہ کوشش کریں۔",
+		"mobile.session.live_team.no_matches": "کوئی مماثل ٹیم نہیں ملی۔",
+		"mobile.session.live_team.none": "کوئی ٹیم نہیں",
+		"mobile.session.live_team.search": "ٹیمیں تلاش کریں",
+		"mobile.session.live_team.sending": "ٹیم بدلی جا رہی ہے…",
+		"mobile.session.live_team.title": "ٹیم بدلیں",
+		"mobile.session.live_team.waiting": "گفتگو سے نئی ٹیم کی تصدیق کا انتظار ہے…",
 		"mobile.session.not_connected.headline": "یہ سیشن ابھی منسلک نہیں ہے۔",
 		"mobile.session.not_connected.next": "کمپیوٹر منسلک ہونے کے بعد اسے سیشن کی فہرست سے کھولیں۔",
 		"mobile.session.outbox.composer_discarding": "آپ کا پچھلا پیغام چھوڑا جا رہا ہے۔ آپ یہ پیغام کچھ ہی لمحے میں بھیج سکیں گے۔",
@@ -16233,6 +16402,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.clear_draft_hint": "Chỉ xóa văn bản và hình ảnh trong bản nháp; giữ các tin nhắn đang chờ và chưa được xác nhận",
 		"mobile.composer_input.dismiss_error": "Ẩn lỗi",
 		"mobile.composer_input.dismiss_error_hint": "Ẩn lỗi này mà không thay đổi bản nháp hay trạng thái gửi",
+		"mobile.composer_input.dismiss_retry_prompt": "Ẩn lời nhắc thử lại",
 		"mobile.composer_input.notice_dismiss": "Ẩn",
 		"mobile.composer_input.notice_retry": "Thử lại",
 		"mobile.composer_input.paste.denied": "Không được phép dán. Chạm lại vào nút dán và chọn “Cho phép dán”.",
@@ -16983,6 +17153,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.hub_label.surface_remote": "từ xa",
 		"mobile.session.hub_label.surface_tui": "terminal",
 		"mobile.session.hub_label.you": "Bạn",
+		"mobile.session.image_gallery.image": "Hình ảnh",
+		"mobile.session.image_gallery.missing": "Ảnh không còn khả dụng.",
+		"mobile.session.image_gallery.next": "Hình tiếp theo",
+		"mobile.session.image_gallery.open": "Mở ảnh",
+		"mobile.session.image_gallery.position": "Hình {index} trên {count}",
+		"mobile.session.image_gallery.previous": "Hình trước",
+		"mobile.session.image_gallery.viewer": "Trình xem ảnh",
 		"mobile.session.inline_chart.also_label": "Ngoài ra:",
 		"mobile.session.inline_chart.more": "+{count} mục khác",
 		"mobile.session.inline_chart.no_data": "Không có dữ liệu",
@@ -16996,6 +17173,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ Đến mới nhất",
 		"mobile.session.jump_to_latest_name": "Đến mới nhất",
 		"mobile.session.jump_to_latest_short": "↓ Mới nhất",
+		"mobile.session.live_team.busy": "Hãy đợi lượt hiện tại kết thúc trước khi đổi nhóm.",
+		"mobile.session.live_team.catalogue_failed": "Không tải được danh sách nhóm. Hãy thử lại.",
+		"mobile.session.live_team.failed": "Không đổi được nhóm. Hãy thử lại.",
+		"mobile.session.live_team.no_matches": "Không tìm thấy nhóm phù hợp.",
+		"mobile.session.live_team.none": "Không có nhóm",
+		"mobile.session.live_team.search": "Tìm nhóm",
+		"mobile.session.live_team.sending": "Đang đổi nhóm…",
+		"mobile.session.live_team.title": "Đổi nhóm",
+		"mobile.session.live_team.waiting": "Đang chờ cuộc trò chuyện xác nhận nhóm mới…",
 		"mobile.session.not_connected.headline": "Phiên này chưa được kết nối.",
 		"mobile.session.not_connected.next": "Sau khi kết nối máy tính, mở lại từ danh sách phiên.",
 		"mobile.session.outbox.composer_discarding": "Đang bỏ tin nhắn trước của bạn. Bạn có thể gửi tin này trong giây lát.",
@@ -17852,6 +18038,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.clear_draft_hint": "仅清空草稿中的文字和图片；保留排队中和未确认的消息",
 		"mobile.composer_input.dismiss_error": "关闭错误提示",
 		"mobile.composer_input.dismiss_error_hint": "隐藏此错误，不改变草稿或发送状态",
+		"mobile.composer_input.dismiss_retry_prompt": "关闭重试提示",
 		"mobile.composer_input.notice_dismiss": "关闭",
 		"mobile.composer_input.notice_retry": "重试",
 		"mobile.composer_input.paste.denied": "未允许粘贴。请再次点按粘贴按钮，然后选择“允许粘贴”。",
@@ -18602,6 +18789,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.hub_label.surface_remote": "远程",
 		"mobile.session.hub_label.surface_tui": "终端",
 		"mobile.session.hub_label.you": "你",
+		"mobile.session.image_gallery.image": "图片",
+		"mobile.session.image_gallery.missing": "图片已不可用。",
+		"mobile.session.image_gallery.next": "下一张图片",
+		"mobile.session.image_gallery.open": "打开图片",
+		"mobile.session.image_gallery.position": "第 {index} 张图片，共 {count} 张",
+		"mobile.session.image_gallery.previous": "上一张图片",
+		"mobile.session.image_gallery.viewer": "图片查看器",
 		"mobile.session.inline_chart.also_label": "另外：",
 		"mobile.session.inline_chart.more": "另有 {count} 项",
 		"mobile.session.inline_chart.no_data": "无数据",
@@ -18615,6 +18809,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ 跳到最新",
 		"mobile.session.jump_to_latest_name": "跳到最新",
 		"mobile.session.jump_to_latest_short": "↓ 最新",
+		"mobile.session.live_team.busy": "请等待当前轮次结束后再更换团队。",
+		"mobile.session.live_team.catalogue_failed": "无法加载团队，请重试。",
+		"mobile.session.live_team.failed": "无法更换团队，请重试。",
+		"mobile.session.live_team.no_matches": "没有匹配的团队。",
+		"mobile.session.live_team.none": "无团队",
+		"mobile.session.live_team.search": "搜索团队",
+		"mobile.session.live_team.sending": "正在更换团队…",
+		"mobile.session.live_team.title": "更换团队",
+		"mobile.session.live_team.waiting": "正在等待会话确认新团队…",
 		"mobile.session.not_connected.headline": "此会话尚未连接。",
 		"mobile.session.not_connected.next": "连接电脑后，从会话列表中打开此会话。",
 		"mobile.session.outbox.composer_discarding": "正在放弃上一条消息。稍后即可发送这一条。",

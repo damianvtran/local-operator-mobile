@@ -87,8 +87,8 @@ describe("build389 persistent field and context", () => {
 			folderRow,
 		);
 		expect(COMPOSER).not.toContain("CONTROL.composerContextEffort");
-		/* Seven: the home-only "Agent or team" row (identity-picker spec D-S2)
-		 *  leads More, rendered only when the host passes `identityRow`. */
+		/* Seven: the new-chat target or live-team row leads More, rendered
+		 *  only when the host passes `identityRow`. */
 		expect(sheet.match(/<ContextRow\b/g) ?? []).toHaveLength(7);
 		expect(sheet.indexOf("CONTROL.composerContextIdentity")).toBeLessThan(
 			folderRow,
@@ -96,6 +96,17 @@ describe("build389 persistent field and context", () => {
 		expect(sheet).not.toContain("<ComposerChipButton");
 		// D2 (round 6): landscape has ONE context affordance — the compact strip's.
 		expect(COMPOSER).not.toContain("CONTROL.composerCompactContext");
+	});
+	it("wires the reopened session route's own owner into More and mounts its picker", () => {
+		const screen = SCREEN.replace(SPACE, " ");
+		expect(screen).toContain('useLiveTeamOwner(sessionId, runtime, "listed")');
+		expect(screen).toContain("useLiveTeamPicker(teamOwner)");
+		expect(screen).toContain("identityRow={liveTeamPicker.row}");
+		expect(screen).toContain("{liveTeamPicker.sheet}");
+		expect(screen).toContain(
+			'(remote === "1" && !sawLiveList) || remoteConversationOf(row, remote)',
+		);
+		expect(screen).toContain("remote={remoteRoute}");
 	});
 });
 describe("More's Questions row (build 753: no bar for timed-out asks)", () => {
@@ -831,6 +842,22 @@ describe("the composer's failure notice is one borderless block (visual audit D6
 		expect(send).toContain(
 			"accessibilityHint={ controls.primary.disabled ? (controls.disabledReason ?? undefined) : undefined }",
 		);
+	});
+});
+
+describe("the interrupted-turn retry prompt", () => {
+	it("has a separate dismissal beside Retry, outside the delivery failure notice", () => {
+		const code = COMPOSER.replace(SPACE, " ");
+		const prompt = code.slice(
+			code.indexOf("{/* The resume affordance."),
+			code.indexOf("{notice !== null"),
+		);
+		expect(prompt).toContain("testID={CONTROL.composerResume}");
+		expect(prompt).toContain("testID={CONTROL.composerResumeDismiss}");
+		expect(prompt).toContain("onPress={interruptedRetry.onRetry}");
+		expect(prompt).toContain("onPress={interruptedRetry.onDismiss}");
+		expect(prompt).toContain("<IconButton ");
+		expect(prompt).toContain("!ended");
 	});
 });
 

@@ -84,6 +84,7 @@ interface TestflightGuardState {
 	credentialsResult?: string;
 	fastlaneResult?: string;
 	publishResult?: string;
+	testflightResult?: string;
 	dryRun?: boolean;
 	platforms?: string;
 }
@@ -112,7 +113,8 @@ function testflightGuardRuns(
 		(state.versionResult ?? "success") === "success" &&
 		(state.credentialsResult ?? "success") === "success" &&
 		(state.fastlaneResult ?? "success") === "success" &&
-		(state.publishResult ?? "success") === "success";
+		(state.publishResult ?? "success") === "success" &&
+		(state.testflightResult ?? "success") === "success";
 	if (!hasStatusCheck && !implicitSuccess) return false;
 	return (
 		runInNewContext(
@@ -133,6 +135,7 @@ function testflightGuardRuns(
 					},
 					fastlane: { result: state.fastlaneResult ?? "success" },
 					publish: { result: state.publishResult ?? "success" },
+					testflight: { result: state.testflightResult ?? "success" },
 				},
 			},
 			{ timeout: 100 },
@@ -297,7 +300,14 @@ describe("hosted iOS native preflight boundaries", () => {
 		).toBe(true);
 	});
 	it("release dry-run excludes native builds and publishing (not prose)", () => {
-		for (const name of ["gate", "android", "ios", "publish", "testflight"]) {
+		for (const name of [
+			"gate",
+			"android",
+			"ios",
+			"publish",
+			"testflight",
+			"app-store",
+		]) {
 			expect(guard(job(workflow("release"), name))).toContain(
 				"inputs.dry_run != true",
 			);
@@ -394,12 +404,91 @@ describe("hosted iOS native preflight boundaries", () => {
 		expect(publish).not.toContain("APPLE_ASC");
 		expect(publish).not.toContain("asc-api-key");
 	});
-	it("reports the testflight job's own result in the release summary", () => {
+	it("reports the testflight and app-store jobs' own results in the release summary", () => {
 		const summary = job(workflow("release"), "summary");
 		expect(summary).toContain(
 			"TESTFLIGHT_OUTCOME: ${{ needs.testflight.result }}",
 		);
+		expect(summary).toContain(
+			"APP_STORE_OUTCOME: ${{ needs.app-store.result }}",
+		);
 		expect(summary).toMatch(/needs: \[[^\]]*\btestflight\b[^\]]*\]/);
+		expect(summary).toMatch(/needs: \[[^\]]*\bapp-store\b[^\]]*\]/);
+	});
+	it("validates hand-written App Store release notes in credentials before building", () => {
+		const credentials = job(workflow("release"), "credentials");
+		expect(credentials).toMatch(/needs: \[[^\]]*\bversion\b[^\]]*\]/);
+		expect(credentials).toContain("fetch-depth: 0");
+		expect(credentials).toContain(
+			'node scripts/ci/app-store-notes.ts --check --tag "$TAG"',
+		);
+	});
+	it("submits to App Store review from a Linux job after TestFlight with an explicit guard", () => {
+		const release = workflow("release");
+		const appStore = job(release, "app-store");
+		const expression = guard(appStore);
+		expect(appStore).toContain("runs-on: ubuntu-latest");
+		expect(appStore).toContain("environment: release");
+		expect(appStore).toContain("persist-credentials: false");
+		expect(appStore).toMatch(/needs: \[[^\]]*\btestflight\b[^\]]*\]/);
+		expect(appStore).toContain("--release-type AFTER_APPROVAL");
+		expect(appStore).not.toContain("--cancel-active-review");
+		expect(appStore).toMatch(
+			/if: always\(\)\n\s+run: rm -f "\$RUNNER_TEMP\/asc-api-key\.p8"/,
+		);
+		expect(
+			testflightGuardRuns(expression, {
+				ancestorSkipped: true,
+				platforms: "ios",
+			}),
+		).toBe(true);
+		expect(
+			testflightGuardRuns(expression, {
+				ancestorSkipped: true,
+				platforms: "android",
+			}),
+		).toBe(false);
+		expect(testflightGuardRuns(expression, { dryRun: true })).toBe(false);
+		expect(testflightGuardRuns(expression, { cancelled: true })).toBe(false);
+		expect(testflightGuardRuns(expression, { failure: true })).toBe(false);
+		for (const key of [
+			"versionResult",
+			"credentialsResult",
+			"fastlaneResult",
+			"publishResult",
+			"testflightResult",
+		] as const) {
+			expect(testflightGuardRuns(expression, { [key]: "skipped" })).toBe(false);
+			expect(testflightGuardRuns(expression, { [key]: "failure" })).toBe(false);
+		}
+		const withoutAlways = expression.replace(ALWAYS_CLAUSE, "");
+		expect(withoutAlways).not.toBe(expression);
+		expect(
+			testflightGuardRuns(
+				withoutAlways.replace(CANCEL_AND_FAILURE_CLAUSES, ""),
+				{ ancestorSkipped: true, platforms: "ios" },
+			),
+		).toBe(false);
+	});
+	it("keeps app-store-submit dispatch-only, verify-only by default, and main-only", () => {
+		const source = workflow("app-store-submit");
+		expect(source).toMatch(DISPATCH_ONLY_ON);
+		expect(source).not.toMatch(AUTO_TRIGGERS);
+		expect(source).toMatch(/submit:\n(?: {8}.+\n)*? {8}default: false\n/);
+		expect(source).toMatch(
+			/cancel_active_review:\n(?: {8}.+\n)*? {8}default: false\n/,
+		);
+		expect(source).toContain("cancel-in-progress: false");
+		const submitJob = job(source, "submit");
+		expect(guard(submitJob)).toBe("github.ref == 'refs/heads/main'");
+		expect(submitJob).toContain("environment: release");
+		expect(submitJob).toContain("persist-credentials: false");
+		expect(submitJob).toContain(
+			'git show "refs/tags/$TAG:release/build-number.txt"',
+		);
+		expect(submitJob).toMatch(
+			/if: always\(\)\n\s+run: rm -f "\$RUNNER_TEMP\/asc-api-key\.p8"/,
+		);
 	});
 	it("keeps the v0.1.1 recovery dispatch-only, verify-only by default and pinned", () => {
 		const source = workflow("recover-v011-testflight");

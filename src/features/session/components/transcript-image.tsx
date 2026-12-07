@@ -1,14 +1,20 @@
 import { Image } from "expo-image";
 import { ImageOff } from "lucide-react-native";
-import { useEffect, useState } from "react";
-import { Text, View } from "react-native";
+import { useState } from "react";
+import { Pressable, Text, View } from "react-native";
 
 import {
+	type GalleryImage,
+	TranscriptImageGallery,
+} from "@/features/session/components/transcript-image-gallery";
+import { useTranscriptImage } from "@/features/session/components/use-transcript-image";
+import {
 	aspectRatioOf,
-	type CachedImage,
+	type ImageLoader,
 	imageFrameSize,
-	transcriptImages,
 } from "@/features/session/image-cache";
+import { t } from "@/i18n";
+import { ROLE } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
 import { Skeleton } from "@/ui/components";
 
@@ -56,7 +62,10 @@ export type TranscriptImageProps = {
 	 *  Injected so this component never holds a client. Its IDENTITY is the
 	 *  cache's scope (see `image-cache.ts`), so pass the runtime's stable
 	 *  callback, never an inline arrow. */
-	load: (entryId: string, index: number) => Promise<string | null>;
+	load: ImageLoader;
+	/** The other images in this message or visible condensed strip, in draw
+	 * order. A sibling without an entryId shares this frame's entry. */
+	group?: readonly { entryId?: string; index: number }[];
 	/** REQUIRED, like every other primitive's: the frame is one image of one entry,
 	 *  and a generic default (`"transcript-image"`) was a second spelling of an id
 	 *  the contract does not carry — the identifier check in `a11y.e2e.test.ts`
@@ -80,65 +89,58 @@ export type TranscriptImageProps = {
 export const imageFrameBorderClass = (onBubble: boolean): string =>
 	onBubble ? "border-hairline-strong" : "border-hairline";
 
-/** What the frame shows. `failed` is a transport failure — the same reading for
- *  the reader as a missing image, but NOT remembered, so the next mount retries. */
-type Shown = { image: CachedImage | undefined; failed: boolean };
-
 /** The loading bar's height class. `h-40` is 40 × the 4 px spacing unit = 160,
  *  i.e. `IMAGE_FRAME_HEIGHT_PT`; `transcript-image.test.ts` holds the two
  *  together, since a class string cannot be computed from the constant. */
 const LOADING_BAR_CLASS = "h-40";
 const COMPACT_FRAME_HEIGHT_PT = 56;
 const COMPACT_LOADING_BAR_CLASS = "h-14";
-const MISSING_IMAGE_LABEL = "Image no longer available.";
 
 export const TranscriptImage = ({
 	entryId,
 	index,
 	load,
+	group,
 	testID,
 	onBubble = false,
 	compact = false,
 }: TranscriptImageProps) => {
 	const missingIconColor = useTokenColor("ink-dim");
-	/* The lazy initialiser reads the cache, so a remount starts settled. */
-	const [view, setView] = useState<Shown>(() => ({
-		image: transcriptImages.peek(load, entryId, index),
-		failed: false,
-	}));
-
-	useEffect(() => {
-		let cancelled = false;
-		const known = transcriptImages.peek(load, entryId, index);
-		/* Functional updates that return the SAME object when nothing changed:
-		 * on the ordinary remount the cache already answered in the initialiser,
-		 * and a fresh object here would re-render a row that is already right. */
-		setView((current) =>
-			current.image === known && !current.failed
-				? current
-				: { image: known, failed: false },
+	const { image, uri, missing, onError, onAspectRatio } = useTranscriptImage(
+		load,
+		entryId,
+		index,
+	);
+	const [gallery, setGallery] = useState<{
+		images: GalleryImage[];
+		load: ImageLoader;
+		initialIndex: number;
+	} | null>(null);
+	const openGallery = () => {
+		const siblings = group?.map((item) => ({
+			entryId: item.entryId ?? entryId,
+			index: item.index,
+		}));
+		const initialIndex =
+			siblings?.findIndex(
+				(item) => item.entryId === entryId && item.index === index,
+			) ?? -1;
+		setGallery(
+			initialIndex >= 0 && siblings
+				? { images: siblings, load, initialIndex }
+				: { images: [{ entryId, index }], load, initialIndex: 0 },
 		);
-		if (known !== undefined) return;
-		transcriptImages
-			.load(load, entryId, index)
-			.then((image) => {
-				if (!cancelled) setView({ image, failed: false });
-			})
-			.catch(() => {
-				// A transport failure is the same reading for the reader as a missing
-				// image: the attachment is not showable. Distinguishing them on screen
-				// would ask the reader to care about a difference they cannot act on.
-				if (!cancelled) setView({ image: undefined, failed: true });
-			});
-		return () => {
-			cancelled = true;
-		};
-	}, [entryId, index, load]);
-
-	const uri = view.image?.uri ?? null;
-	const missing =
-		view.failed || (view.image !== undefined && view.image.uri === null);
-	const fullFrame = imageFrameSize(view.image?.aspectRatio ?? null);
+	};
+	// Never retain a viewer from a recycled row or a previous resolver scope.
+	const opener = gallery?.images[gallery.initialIndex];
+	const currentGallery =
+		gallery?.load === load &&
+		opener?.entryId === entryId &&
+		opener.index === index
+			? gallery
+			: null;
+	if (gallery && !currentGallery) setGallery(null);
+	const fullFrame = imageFrameSize(image?.aspectRatio ?? null);
 	const frame = compact
 		? {
 				width: Math.max(
@@ -162,46 +164,39 @@ export const TranscriptImage = ({
 			style={{ width: frame.width, height: frame.height, maxWidth: "100%" }}
 			testID={testID}
 		>
-			{uri !== null && !view.failed ? (
-				<Image
-					source={{ uri }}
-					style={{ width: "100%", height: "100%" }}
-					contentFit="contain"
-					/* The source is already local (a cache file or a Blob URL), so a
-					 * disk cache would only copy it; `memory` keeps the decoded,
-					 * downsampled bitmap so a remount paints without a decode. */
-					cachePolicy="memory"
-					/* A recycled native view must not show the previous row's image
-					 * while this one decodes. */
-					recyclingKey={`${entryId}:${index}`}
-					/* No cross-fade: a remount's first frame must be the picture, and
-					 * a fade from empty reads as the flash this component removed. */
-					transition={null}
-					accessibilityLabel="Attached image"
-					onLoad={(event) => {
-						const ratio = aspectRatioOf(
-							event.source.width,
-							event.source.height,
-						);
-						if (ratio === null) return;
-						transcriptImages.noteAspectRatio(load, entryId, index, ratio);
-						setView((current) =>
-							current.image === undefined || current.image.aspectRatio === ratio
-								? current
-								: {
-										...current,
-										image: { ...current.image, aspectRatio: ratio },
-									},
-						);
-					}}
-					onError={() => setView({ image: undefined, failed: true })}
-				/>
+			{uri !== null ? (
+				<Pressable
+					accessibilityRole={ROLE.button}
+					accessibilityLabel={t("mobile.session.image_gallery.open")}
+					onPress={openGallery}
+					className="flex-1 web:focus-visible:outline web:focus-visible:outline-2 web:focus-visible:-outline-offset-2 web:focus-visible:outline-accent"
+				>
+					<Image
+						source={{ uri }}
+						style={{ width: "100%", height: "100%" }}
+						contentFit="contain"
+						/* The resolver's source is already local; a disk cache would only copy it. */
+						cachePolicy="memory"
+						/* A recycled native view must not show the previous row's image. */
+						recyclingKey={`${entryId}:${index}`}
+						transition={null}
+						aria-hidden
+						onLoad={(event) => {
+							const ratio = aspectRatioOf(
+								event.source.width,
+								event.source.height,
+							);
+							if (ratio !== null) onAspectRatio(ratio);
+						}}
+						onError={onError}
+					/>
+				</Pressable>
 			) : missing ? (
 				compact ? (
 					<View
 						className="flex-1 items-center justify-center bg-sunken"
 						accessible
-						accessibilityLabel={MISSING_IMAGE_LABEL}
+						accessibilityLabel={t("mobile.session.image_gallery.missing")}
 					>
 						<ImageOff size={18} strokeWidth={1.75} color={missingIconColor} />
 					</View>
@@ -211,7 +206,7 @@ export const TranscriptImage = ({
 							className="text-center text-meta text-ink-dim"
 							numberOfLines={3}
 						>
-							{MISSING_IMAGE_LABEL}
+							{t("mobile.session.image_gallery.missing")}
 						</Text>
 					</View>
 				)
@@ -223,6 +218,14 @@ export const TranscriptImage = ({
 					barClassName={compact ? COMPACT_LOADING_BAR_CLASS : LOADING_BAR_CLASS}
 				/>
 			)}
+			{currentGallery ? (
+				<TranscriptImageGallery
+					images={currentGallery.images}
+					initialIndex={currentGallery.initialIndex}
+					load={load}
+					onClose={() => setGallery(null)}
+				/>
+			) : null}
 		</View>
 	);
 };

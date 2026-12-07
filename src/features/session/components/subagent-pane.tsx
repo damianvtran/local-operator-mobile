@@ -219,7 +219,8 @@ export const SubagentPane = ({
 				? null
 				: {
 						loadDetail: () => loadAgent(jobId),
-						loadPage: (before) => loadAgentHistory(jobId, before),
+						loadPage: (before, signal) =>
+							loadAgentHistory(jobId, before, signal),
 					},
 		[loadAgent, loadAgentHistory, jobId],
 	);
@@ -725,8 +726,6 @@ export const SubagentPane = ({
 							}
 							notice={composer.notice}
 							onRetry={composer.retry}
-							showResume={false}
-							onResume={composer.send}
 							error={composer.error ?? child.settingsError}
 							queuedCount={child.state.queuedSteers}
 							bottomInset={insets.bottom}
