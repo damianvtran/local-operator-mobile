@@ -5,6 +5,21 @@ product fix, a release step, or part of the default chrome matrix. The build
 and proof must be dispatched at the **same literal commit**. No device,
 production relay, signing input, or user data is involved.
 
+### Standalone Keychain checkpoint (before another app build)
+
+Run `gh workflow run ios.yml --ref test/mobile-composer-native-proof -f composer_keychain_checkpoint=true`
+with **no other mode selected**. This runs only the admission check and the
+standalone fixture; it does not build the Expo app or publish an app artifact.
+It uses two fresh arm64 iOS 26.5 simulators, with the same fixture built once
+with Xcode signing disabled and once with Xcode's certificate-free ad-hoc identity.
+Read `composer-keychain-checkpoint-<sha>` for the numeric Security results and
+fixture binary hashes. `pass` requires a control Security refusal and a fully
+successful ad-hoc round trip. `fail` means the two valid receipts did not show
+that contrast. Missing receipts, setup or cleanup failures are `inconclusive`.
+This checkpoint neither identifies the app's native error nor proves a fix.
+
+### App artifact and picker proof
+
 1. With the candidate SHA recorded, dispatch the existing unsigned route:
    `gh workflow run ios.yml --ref test/mobile-composer-native-proof`.
    In that run, confirm `head_sha`, successful dependency install, pod install

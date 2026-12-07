@@ -35,6 +35,10 @@ on:
   # an explicit input AND main; export-only always takes precedence over upload.
   workflow_dispatch:
     inputs:
+      composer_keychain_checkpoint:
+        description: "Diagnostic branch only: compare unsigned and ad-hoc Keychain fixtures (no app build)"
+        type: boolean
+        default: false
       signin_app_proof:
         description: "Simulator-only real Expo app fast OAuth/error/persistence proof"
         type: boolean
@@ -108,11 +112,51 @@ env:
   FASTLANE_OPT_OUT_USAGE: "1"
 
 jobs:
+  composer-keychain-admission:
+    # Invalid requests must fail visibly without getting macOS or release access.
+    if: inputs.composer_keychain_checkpoint == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Refuse every route except the isolated manual checkpoint
+        env:
+          CHECKPOINT_REQUESTED: ${{ inputs.composer_keychain_checkpoint }}
+          CHECKPOINT_CONFLICT: ${{ inputs.signin_app_proof == true || inputs.signed_export_only == true || inputs.testflight_upload == true }}
+        run: python3 scripts/ci/composer-keychain-checkpoint/run.py --admit
+
+  composer-keychain-checkpoint:
+    needs: composer-keychain-admission
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/mobile-composer-native-proof' && inputs.composer_keychain_checkpoint == true
+    runs-on: macos-26
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      CHECKPOINT_REQUESTED: ${{ inputs.composer_keychain_checkpoint }}
+      CHECKPOINT_CONFLICT: ${{ inputs.signin_app_proof == true || inputs.signed_export_only == true || inputs.testflight_upload == true }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Compare real Security calls in two isolated simulator fixtures
+        run: python3 scripts/ci/composer-keychain-checkpoint/run.py
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: composer-keychain-checkpoint-${{ github.sha }}
+          path: ${{ runner.temp }}/composer-keychain-checkpoint.json
+          if-no-files-found: error
+
   signin-app-proof:
-    if: github.event_name == 'workflow_dispatch' && inputs.signin_app_proof == true
+    if: inputs.composer_keychain_checkpoint != true && github.event_name == 'workflow_dispatch' && inputs.signin_app_proof == true
     uses: ./.github/workflows/signin-app-proof.yml
 
   changes:
+    if: inputs.composer_keychain_checkpoint != true
     name: Does this change touch anything native?
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -172,7 +216,7 @@ jobs:
   ios:
     name: iOS (simulator build, launch and frame)
     needs: changes
-    if: needs.changes.outputs.native == 'true' && inputs.signin_app_proof != true
+    if: inputs.composer_keychain_checkpoint != true && needs.changes.outputs.native == 'true' && inputs.signin_app_proof != true
     # `macos-26` is the image that carries Xcode 26.x, which is what Apple's
     # upload requirement is written against (ADR 0004).
     runs-on: macos-26
@@ -718,6 +762,7 @@ jobs:
     # This job shares environment: release with the signer because checking
     # secret presence must not bypass the environment's access/approval policy.
     if: >-
+      inputs.composer_keychain_checkpoint != true &&
       github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && (inputs.signed_export_only == true || inputs.testflight_upload == true)) || (github.event_name == 'push' && vars.IOS_INTERNAL_UPLOAD == 'true'))
     environment: release
     outputs:
@@ -742,6 +787,7 @@ jobs:
     # A merge alone is not permission to upload. Unset IOS_INTERNAL_UPLOAD
     # disables the push lane; protected main dispatches can validate export only.
     if: >-
+      inputs.composer_keychain_checkpoint != true &&
       needs.changes.outputs.native == 'true' && needs.credentials.outputs.all_present == 'true' &&
       github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && (inputs.signed_export_only == true || inputs.testflight_upload == true)) || (github.event_name == 'push' && vars.IOS_INTERNAL_UPLOAD == 'true'))
     runs-on: macos-26
