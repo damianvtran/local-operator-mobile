@@ -14,7 +14,7 @@ Then start a session with `/team local-operator-development <your task>` (or `lo
 
 ## Project status
 
-The app is built and exercised in this repository — the Expo / React Native shell, the connection surfaces, the session list and the session view — but no build has been published: it is in no store, and no GitHub Release has been cut. To run, test and look at it, see [docs/development.md](docs/development.md) and the [README](README.md); the decisions behind the stack are in [`docs/adr/`](docs/adr/).
+The iOS app is **approved and live on the App Store** (initial public release `v0.1.5`, with signed `v*` releases published to GitHub Releases, TestFlight, and submitted automatically for App Store review). Android / Google Play remains deferred while its testing track is parked. To run, test and look at the app, see [docs/development.md](docs/development.md) and the [README](README.md); the decisions behind the stack are in [`docs/adr/`](docs/adr/).
 
 The most useful contributions right now are:
 
@@ -41,7 +41,7 @@ A passing test suite shows the code does what the test expected; it does not sho
 
 ### Versions and releases
 
-Pull requests never change the app's version number — the git tag is the release (`docs/ci.md`, "Versioning"). A maintainer cuts a `vX.Y.Z` tag on `main` once a release window's work is merged. The one exception is `release/build-number.txt`, which a release pull request may raise only when the release job's floor check asks for it. Say in your pull request whether the change is user-visible, so the release notes can describe it.
+Feature pull requests never change the app's version number — `app.config.ts` and `package.json` stay at `0.0.0`, and the git tag drives the version (`docs/ci.md`, "Versioning"). Once a release window's work is merged, a maintainer or releasing agent lands a `chore(release): prepare vX.Y.Z` pull request updating `release/build-number.txt` (when required by the floor check) and writing simplified, user-facing App Store "What's New" notes in `release/app-store-notes.md` following [`.github/APP_STORE_NOTES_TEMPLATE.md`](.github/APP_STORE_NOTES_TEMPLATE.md), then pushes the `vX.Y.Z` tag on `main`. Say in your pull request whether the change is user-visible so the release notes can summarize it clearly.
 
 ## Guidelines
 

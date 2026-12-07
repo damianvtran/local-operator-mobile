@@ -32,6 +32,8 @@
 
 # The release pipeline itself.
 ship: .github/workflows/release.yml
+ship: .github/workflows/app-store-submit.yml
+ship: .github/APP_STORE_NOTES_TEMPLATE.md
 # The PR gate release.yml calls as a required job (release.yml:218,
 # `uses: ./.github/workflows/ci.yml`).
 ship: .github/workflows/ci.yml
@@ -48,6 +50,8 @@ ship: scripts/ci/release-platforms.ts
 ship: scripts/ci/ios-project.ts
 ship: scripts/ci/ios-signing.py
 ship: scripts/ci/release-notes.ts
+ship: scripts/ci/app-store-notes.ts
+ship: scripts/ci/app-store-submit.ts
 ship: scripts/ci/stage-release-assets.sh
 ship: scripts/ci/check-secrets.ts
 # Tests of those scripts. ci.yml (called by release.yml) runs them via
@@ -56,6 +60,8 @@ ship: scripts/ci/check-secrets.ts
 ship: scripts/ci/version.test.ts
 ship: scripts/ci/release-platforms.test.ts
 ship: scripts/ci/release-notes.test.ts
+ship: scripts/ci/app-store-notes.test.ts
+ship: scripts/ci/app-store-submit.test.ts
 ship: scripts/ci/stage-release-assets.test.ts
 ship: scripts/ci/ios-signing-test.py
 ship: scripts/ci/fastlane-path-test.rb

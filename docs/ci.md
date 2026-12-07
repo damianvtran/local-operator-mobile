@@ -16,7 +16,8 @@ view — what runs, what it needs, and what to do when it goes red.
 | `ios.yml` | `pull_request` (native-input filter), `workflow_call` (`full: true`), push to `main`, `workflow_dispatch` | `changes`, `ios`, `internal` (main only) | The app builds for the iOS 26 SDK with Xcode 26 on `macos-26`, **launches on a simulator and its process is still running** — `launchctl list` inside the simulator lists the app's `UIKitApplication:<bundle>` job with a pid at t+5s, t+7s and again at least 30 s after launch (the log and summary print the measured elapsed time; under load that probe can follow the t+7s one by a second) — a launchctl read that fails is shown as `unknown`, never `no`, and still fails the job — **no crash report** for its executable was written after launch (one that exists is printed — exception, termination reason, abort message, crashed thread's top frames — and fails the job; `~/Library/Logs/DiagnosticReports`, `/Library/Logs/DiagnosticReports` and the simulator's own log directory are searched, and on the hosted image the reverted-#168 negative control's report landed in the first about 199 s after the launch returned, so a dead app's run waits for it until 300 s after the launch while a live one waits not at all; a dead app with no report gets an inventory of what did land), **the app's own log, stderr and stdout carry no fatal** (`Unhandled JS Exception`, `RCTFatal`, `Terminating app due to uncaught exception`, `libc++abi: terminating`, `EXC_CRASH`, `SIGABRT`; read with a `process ==` predicate so another process cannot fail it). The t+5s frame's difference from the installed home screen is **reported, not asserted**: a dead app has measured 0.14% and 73.81% against it and a live one 73.33% and 73.52%, so it cannot judge a crash and liveness is the verdict. Red runs upload their frames and the app's stdout, stderr and log read too. Liveness is the primary signal because builds 419, 446 and 449 crashed natively at launch and passed the frame-and-JS-fatal version of this gate: their frame was the springboard, 23.05-23.06% different from the old pre-install baseline (it shows the page with the new icon), against 73.63% for a build that rendered; the abort itself reaches only the app's **stderr** (`libc++abi: terminating due to uncaught exception of type facebook::jsi::JSError: [Worklets] …`), which is why stderr is captured; `scripts/ci/ios-launch-gate.ts` does the judging. The settle delta between two captures two seconds apart is **reported, not asserted**, in pixel-channel bytes: a byte-identity gate was tried and removed because a working UI with a caret moves (measured, run 36727261140). The version in the built app's `Info.plist` is asserted against the one the ref derived, **the built `Info.plist` carries `NSLocalNetworkUsageDescription` and the ATS local-networking configuration** (`NSAllowsLocalNetworking` plus the private-range `NSExceptionDomains` — which mechanism the OS honours is Apple's ambiguity, ADR 0002 §5), and the native project re-generates identically. Content is not judged here — a wrong screen renders just as green. On per-push pull requests, `changes` runs the build only when native-affecting inputs change; pure JS/UI pushes defer to `merge-gate.yml` (`full: true`). On `main`, additionally a signed IPA and, when configured, a TestFlight upload. |
 | `e2e.yml` | `workflow_call` (from `merge-gate.yml`), push to `main`, nightly, `workflow_dispatch` | `harness`, `mock-relay-contract` on `merge-gate.yml` and `main` push; `docs-commands`, `web-audit` (one leg per `ci`-tier device), `web-audit-verdict`, `web-audit-core`, `maestro-android` nightly and on demand only (see [Frames and the device sample: nightly and on demand](#frames-and-the-device-sample-nightly-and-on-demand)) | **The harness was present and its suites ran** — the `harness` job FAILS when it is absent rather than skipping, so a green `e2e` cannot mean "the thing did not run". Then: `pnpm e2e:relay` in its own job (which prints its own assertion count — quote that line, not a number written here) and `pnpm e2e:divergences`; `pnpm e2e:typecheck` in the audit job and in `ci.yml`'s `checks` on every PR (the only typecheck `tools/**` and `e2e/**` get — `pnpm typecheck` covers the app and `scripts/**` only); the web export driven in headless Chrome into a frame per audit cell with every frame checked against the design kit's rubric, and `pnpm e2e:canary`. That audit is **two jobs, not one**: `web-audit` is a device matrix with one leg per `ci`-tier profile (each leg captures and audits only its own profile, and the flows that are not per-cell — the inbox-return proof with its base export, and the canary — run once, on the `flows` leg), and `web-audit-verdict` folds the legs into a single pass/fail, because a failed matrix child would otherwise read as cancelled rather than red. **Every command goes through the harness's own package scripts**, never a file path, so a rename inside the harness cannot silently disable this workflow. **The bounds come from measurements, not from hope**: `pnpm e2e:relay` is the harness's slowest documented command — its own note says the contract plus the canary's mutation self-test is "LOAD-DEPENDENT: 28 minutes measured on this host at load averages 32-46, ~13 minutes on a quiet one" and sizes its default bound at 45 (`--timeout 2700`), and a reviewer's attempt on this host was killed at ~14 minutes inside the mutation group at load 120-226 — so that job gets **45 minutes** and the step 25 — the job's bound covers its parts (install + the contract + the divergence check), not its largest one, and the install prints its own duration so the next person sizing this has a measurement — rather than the 15 minutes it had, which could only ever report a timeout. `pnpm e2e:docs` (every command `docs/e2e/README.md` names, the relay one included) runs only in the nightly `docs-commands` job; on a pull request it would run the relay contract a second time for no extra coverage. The relay job installs explicitly with `--frozen-lockfile`, because the implicit install pnpm 12 performs before a script (`verify-deps-before-run`) was already happening: measured, a "no install" job pulled 631 packages into a tree that had none. Maestro runs the flow set on an Android 16 emulator — nightly and on demand only, because it is the slowest job here and the harness's own note asks for it that way; it, `docs-commands`, `web-audit`/`web-audit-verdict` and `web-audit-core` are the jobs absent from a green merge-gate run (skipped by their event guard). |
 | `merge-gate.yml` | `pull_request: [labeled]` (`ready-to-merge` via `pnpm merge-gate <pr>`), `workflow_dispatch` | `ios` (`full: true`), `android` (`full: true`), `e2e`, `merge-gate` (`Merge gate (full suite)`) | The terminal pre-merge gate on `refs/pull/<n>/merge`. Calls `ios.yml` (`full: true`), `android.yml` (`full: true`), and `e2e.yml` unconditionally, and fails closed (`if: always()`) unless all three conclude `success` — never `skipped`, `failure`, or `cancelled`. |
-| `release.yml` | tag `v*` (or `workflow_dispatch` with a tag and `dry_run`) | `version`, `credentials`, `gate` (= `ci.yml`), `android`, `ios`, `publish`, `testflight`, `summary` | The same gate a pull request runs, the platforms named by `RELEASE_PLATFORMS` (default `ios`) built and signed, a GitHub Release carrying their artefacts (APK/AAB and/or IPA), and the matching uploads: the Play internal track from `publish` (Linux) and TestFlight from `testflight` (`macos-26`, after the Release exists). `summary` reports both. |
+| `release.yml` | tag `v*` (or `workflow_dispatch` with a tag and `dry_run`) | `version`, `credentials`, `fastlane`, `gate` (= `ci.yml`), `android`, `ios`, `publish`, `testflight`, `app-store`, `summary` | The same gate a pull request runs, the platforms named by `RELEASE_PLATFORMS` (default `ios`) built and signed, validated hand-written App Store "What's New" notes (`release/app-store-notes.md` matching the tag's `X.Y.Z` and differing from the previous tag), a GitHub Release carrying their artefacts (APK/AAB and/or IPA), and the matching store flows: Play internal track from `publish` (Linux), TestFlight upload from `testflight` (`macos-26`, after the Release exists), and automated App Store review submission (`AFTER_APPROVAL`, automatic release on approval) from `app-store` (`ubuntu-latest`, waiting for Apple to mark the exact build `VALID`). `summary` reports all of them. |
+| `app-store-submit.yml` | `workflow_dispatch` on `main` only | `submit` | Standalone verify-only (`submit: false`, default) or submit/retry (`submit: true`) path for an already-tagged iOS build in App Store Connect without rebuilding the IPA or recreating the GitHub Release. Reads the build number from `refs/tags/<tag>:release/build-number.txt` and validates `release/app-store-notes.md` on `main`. Supports optional `release_type` (`AFTER_APPROVAL` / `MANUAL`), `phased_release`, and explicit `cancel_active_review` (default `false`). |
 
 Native jobs are **skipped, not failed**, on a per-push pull request that touches
 no native-affecting inputs (`ios/**`, `android/**`, `modules/**`, `plugins/**`,
@@ -419,19 +420,15 @@ runs).
 **Put them in the `release` environment, and configure that environment with two
 deployment rules: a BRANCH rule `main` and a TAG rule `v*`.** Both halves matter:
 
-- GitHub's deployment policies are typed — `type: branch` or `type: tag` — and its
-  own documentation says name patterns "must be configured for branches or tags
-  individually". A *branch* pattern `v*` does **not** cover `refs/tags/v*`, so an
-  environment configured with only `main` refuses `release.yml`'s jobs on a tag
-  ref, and the first tagged release dies at the environment before it signs
-  anything (review round 4, M4-1). The tag rule is what lets the four
-  `environment: release` jobs in `release.yml` (`credentials`, `android`, `ios`,
-  `publish`, `testflight`) run on `refs/tags/v*`.
+- The tag rule is what lets the `environment: release` jobs in `release.yml`
+  (`credentials`, `android`, `ios`, `publish`, `testflight`, `app-store`) run on
+  `refs/tags/v*`.
 - Every job that reads a credential declares `environment: release`: the two
   signing jobs in `android.yml`/`ios.yml` (which run only on a push to `main`, so
-  the branch rule covers them), the `credentials` gate beside each of them, and
-  `release.yml`'s `credentials`, `android`, `ios`, `publish` and `testflight` jobs
-  (tag refs, so the tag rule covers them).
+  the branch rule covers them), the `credentials` gate beside each of them,
+  `app-store-submit.yml`'s `submit` job (`main` dispatch only), and
+  `release.yml`'s `credentials`, `android`, `ios`, `publish`, `testflight` and
+  `app-store` jobs (tag refs, so the tag rule covers them).
 - **Environment** secrets are the point of the exercise: only a job that declares
   the environment can read them, so the deployment rules are what keep signing
   material out of a pull request that edits a workflow to drop an `if:`. Keeping
@@ -454,18 +451,7 @@ answers). A review-free environment with the same two deployment rules keeps the
 protection against a feature branch reaching the secrets without the second
 prompt, and is the configuration this pipeline expects.
 
-**STATE (2026-11-02): Apple organization and six signing/API environment secrets
-are configured; signed execution remains unproven until its first run.** `release`
-allows **branch** `main` and **tag** `v*`, not PR branches. Keep that policy.
-`RELEASE_PLATFORMS=ios` leaves Google parked. The shared signing action consumes
-the six Apple names above; Android adds its five names only when enabled.
-`IOS_PROFILE_NAME` optionally selects the existing App Store profile (default
-`Local Operator iOS App Store`). `IOS_INTERNAL_UPLOAD` is **unset by default**:
-a merge alone does not sign/upload. Main-only dispatch can request
-`signed_export_only=true` or explicitly `testflight_upload=true`; export-only
-always wins if both are set. A main push uploads only if the repository variable
-`IOS_INTERNAL_UPLOAD` is the exact string `true`. See the [submission runbook](publishing/submission-runbook.md)
-for commands and the separate unsigned, signed-export and upload evidence.
+**STATE (2026-12-06): Apple App Store is live (`v0.1.5` approved, `Ready for Distribution`) and tagged releases submit automatically for App Review.** Six Apple signing/API environment secrets are configured in `release` (whose deployment rules allow **branch** `main` and **tag** `v*`, never PR branches; the CI Team API key carries `Admin` access, sufficient for both TestFlight upload and `reviewSubmissions`). Keep that policy. `RELEASE_PLATFORMS=ios` leaves Google Play parked. The shared signing action consumes the six Apple names above; Android adds its five names only when enabled. `IOS_PROFILE_NAME` optionally selects the existing App Store profile (default `Local Operator iOS App Store`). `IOS_INTERNAL_UPLOAD` is **unset by default**: a merge alone does not sign/upload, and `ios.yml` internal builds never submit to the App Store. Main-only dispatch can request `signed_export_only=true` or explicitly `testflight_upload=true`; export-only always wins if both are set. See the [submission runbook](publishing/submission-runbook.md) for details.
 
 ### What a missing credential means, per platform
 
@@ -546,6 +532,7 @@ pnpm lint            # biome check: linter, formatter and import order
 pnpm format:check    # biome format
 pnpm typecheck       # tsc --noEmit, then tsc --noEmit -p tsconfig.tools.json
 pnpm test            # vitest, Node environment
+pnpm release:notes:check   # validate release/app-store-notes.md schema and plain-text rules
 pnpm theme:check     # the generated styling layer matches the tokens
 pnpm export:web      # the web target bundles
 
@@ -583,7 +570,8 @@ node scripts/ci/check-secrets.ts --mode internal --need ANDROID_KEYSTORE_BASE64
 # The simulator a runner would pick, from a captured device list
 node scripts/ci/ios-simulator.ts --prefer "iPhone 17" --json-file devices.json
 
-# Release notes for a range
+# Release notes for a range (plus optional App Store What's New check)
+node scripts/ci/app-store-notes.ts --check --tag v1.0.0
 node scripts/ci/release-notes.ts --from v0.9.0 --to v1.0.0
 ```
 
@@ -619,11 +607,7 @@ command.
 
 ## Versioning
 
-**The git tag is the only source of truth, and nothing in the repository is
-bumped to release.** `scripts/ci/version.ts` derives everything from the ref and
-exports it to the job. The one exception a release may require is
-`release/build-number.txt` (the row below): it is raised in a pull request only
-when the floor check names a higher minimum.
+**The git tag is the only source of truth for the app version; `app.config.ts` and `package.json` stay at `0.0.0`.** `scripts/ci/version.ts` derives everything from the ref and exports it to the job. Before tagging an iOS release, a single `chore(release): prepare vX.Y.Z` pull request updates the two files under `release/`: `release/build-number.txt` (raised above the floor with margin when required) and `release/app-store-notes.md` (hand-written, simplified, user-facing App Store "What's New" notes matching the target version, following `.github/APP_STORE_NOTES_TEMPLATE.md`).
 
 | Value | Rule |
 |---|---|
@@ -750,46 +734,136 @@ environment `bundleRelease` fails loudly instead of signing with the debug key.
 
 ## Release runbook
 
-1. **Confirm `main` is green.** The tag builds the commit you tag; a red `main`
-   means the release build has already failed once.
-2. **Check what the release would claim.** The build number comes from
-   `release/build-number.txt`, and the release refuses to run when it would not
-   outrank the previous release and the internal builds already published from
-   `main`. The version job prints all four numbers in its summary (this release's,
-   an internal build of the same commit, the previous release's, and the floor),
-   and a `workflow_dispatch` with `dry_run: true` prints them without building
-   anything. Raise the counter in a pull request if the run says to.
+Releases are **combined releases** cut from `main` after a window's PRs have merged.
+`app.config.ts` and `package.json` stay at `0.0.0` (never bumped in feature PRs).
 
-3. **Tag and push it.**
+1. **Confirm `main` is green and collect the release window.**
+
+   ```sh
+   git fetch origin --tags
+   git log --no-merges --oneline v<PREV>..origin/main
+   ```
+
+   Choose the next `vX.Y.Z` (patch by default; minor for a major user-facing capability).
+2. **Prepare the release PR (`chore(release): prepare vX.Y.Z (build N)`).** Update the
+   two files under `release/` (no application code changes):
+   - **`release/build-number.txt`**: check the required floor with
+     `node scripts/ci/version.ts --ref-type tag --ref-name vX.Y.Z`. Raise the
+     integer when below the floor, leaving a margin of ~10 so the prep commit
+     itself stays above the floor.
+   - **`release/app-store-notes.md`** (required for iOS releases): copy
+     [`.github/APP_STORE_NOTES_TEMPLATE.md`](../.github/APP_STORE_NOTES_TEMPLATE.md),
+     delete the HTML guidance comment, set `version: X.Y.Z`, and write
+     **hand-written, simplified, user-facing plain text** summarizing the key
+     changes in the window (one 1–2 sentence summary paragraph, blank line, 1–8
+     single-line `- ` bullets). Do not paste `git log`, conventional-commit
+     prefixes, PR numbers, commit SHAs, or Markdown syntax (App Store Connect
+     displays "What's New" as plain text). Skip internal-only changes (`ci`,
+     `test`, `chore`). If a release introduces major new user-facing flows or
+     changes sign-in/review behavior (Apple Guideline 2.3.1(a)), also update
+     `store/ios/metadata/review_information/notes.txt` and update App Review
+     notes in App Store Connect.
+   - Validate locally before opening the PR:
+
+     ```sh
+     node scripts/ci/app-store-notes.ts --check --tag vX.Y.Z
+     ```
+
+   - Optional per-locale overrides: if App Store Connect later enables extra
+     localizations beyond `English (Canada)` (`en-CA`), add sibling files named
+     `release/app-store-notes.<locale>.md` with the same `version:` and schema.
+     Any configured localization without an override uses `release/app-store-notes.md`.
+   - Merge the prep PR once CI checks pass (`ci.yml` validates the notes schema
+     on every PR).
+3. **Tag the merged commit and push the tag.**
 
    ```sh
    git switch main && git pull --ff-only
-   git tag -a v1.0.0 -m "v1.0.0"
-   git push origin v1.0.0
+   git tag -a vX.Y.Z -m "vX.Y.Z"
+   git push origin vX.Y.Z
    ```
 
-   A tag is the whole instruction. There is no version bump to land first and no
-   release branch to cut.
-4. **Watch `release.yml`.** In order: the version is derived, the platforms are
-   resolved from `RELEASE_PLATFORMS` (default `ios`) and the credential check
-   passes for each (it names any missing secret and stops), the gate runs, the
-   enabled platforms build and sign, the GitHub Release is created with their
-   artefacts attached (APK + AAB for Android, IPA for iOS), and only then do the
-   uploads run: Play from `publish` on Linux, TestFlight from the separate
-   `testflight` job on `macos-26` (it downloads the run's `ios-ipa` artifact and
-   runs `bundle exec fastlane ios testflight`; see the paragraph below). A release
-   that dies half-way still leaves the Release — the artefact a user can install.
-5. **Verify**, in this order: the Release page lists the artefacts of the enabled
-   platforms (the IPA alone for the default; three with Android); the run summary
-   names the version, build number and platforms; the Play internal track shows the
-   new `versionCode` (Android only); the build appears in App Store Connect. The
-   `testflight` job's result is on the run summary (`summary` job) — a red
-   `testflight` job with a green Release means the IPA is published but never
-   reached Apple; recover it as described below. TestFlight processing is
-   asynchronous — the job does not wait for it.
-6. **Install the build** — the APK from the Release on an Android device (when
-   Android is enabled), or the TestFlight build on an iPhone — and open it. The
-   artefacts being present is not the same claim as the app working.
+   Pushing `vX.Y.Z` runs the entire release automatically.
+4. **Watch `release.yml`.** In order:
+   1. `version` derives `X.Y.Z` and the build number from `release/build-number.txt`
+      and enforces the floor against `origin/main`.
+   2. `credentials` resolves `RELEASE_PLATFORMS` (default `ios`), checks the
+      required secrets for each enabled platform, and runs
+      `scripts/ci/app-store-notes.ts --check --tag "$TAG"` (failing fast before
+      any macOS build if notes are missing, stale, mismatched, or contain
+      Markdown/commit jargon).
+   3. `fastlane` verifies the pinned `fastlane` bundle loads on both Linux and
+      macOS.
+   4. `gate` runs `ci.yml`, then `ios` (`macos-26`) and/or `android` (`ubuntu-latest`)
+      build and sign the artefacts.
+   5. `publish` (`ubuntu-latest`) creates the GitHub Release (prepending the
+      curated `## What's New` summary above the conventional-commit breakdown,
+      with the signed IPA/APK/AAB attached) and uploads the Android AAB to Play
+      when enabled.
+   6. `testflight` (`macos-26`) uploads the signed IPA to TestFlight (`bundle exec
+      fastlane ios testflight`).
+   7. `app-store` (`ubuntu-latest`, **zero extra macOS minutes**) runs
+      `scripts/ci/app-store-submit.ts`: polls App Store Connect until the exact
+      iOS `(X.Y.Z, buildNumber)` reaches `processingState == VALID` (verifying
+      `usesNonExemptEncryption == false`, rotating ES256 JWTs every 13 min, up
+      to 40 min — measured `v0.1.6` processed in ~9 min), creates or updates the
+      editable App Store version with `releaseType: AFTER_APPROVAL` (automatic
+      release once Apple approves; no phased release), attaches the exact build,
+      updates `whatsNew` on every live localization (`en-CA` today — never
+      creating blank localizations or overwriting static listing copy,
+      screenshots, `contentRightsDeclaration`, or stored App Review sign-in
+      credentials), and submits via the `reviewSubmissions` API.
+   8. `summary` records the outcome of the GitHub Release, Play, TestFlight, and
+      App Store submission jobs.
+
+   A failure in `app-store` (for example, an earlier version still `WAITING_FOR_REVIEW`,
+   a processing wait over 40 min, or a new App Store Connect compliance prompt)
+   leaves **both** the GitHub Release and the TestFlight upload intact.
+5. **Verify**, in this order: the GitHub Release page lists the curated `What's New`
+   summary and attached artefacts; the run summary (`summary` job) shows green
+   for Release, TestFlight, and App Store review; the build shows as
+   `Waiting for Review` in App Store Connect with automatic release selected and
+   the expected `What's New` copy under `English (Canada)`.
+6. **Smoke-test the build** from TestFlight on an iPhone/iPad (or APK on Android
+   when enabled). Submission passing means Apple received a valid signed binary,
+   not that every flow works on device.
+
+**Retrying or manually submitting an already-tagged iOS release (`app-store-submit.yml`).**
+If `app-store` failed after `testflight` already uploaded the IPA — or when
+submitting a tag pushed before this automation — run the dispatch-only workflow
+on `main` (`submit: false` is strictly read-only by default):
+
+```sh
+# Read-only readiness check (auth, build VALID state, live locales, active reviews, notes check)
+gh workflow run app-store-submit.yml --ref main -f tag=vX.Y.Z
+
+# Submit for App Review (automatic release on approval)
+gh workflow run app-store-submit.yml --ref main -f tag=vX.Y.Z -f submit=true
+
+# Explicitly supersede an existing Waiting for Review submission (default is false / fail loudly)
+gh workflow run app-store-submit.yml --ref main -f tag=vX.Y.Z -f submit=true -f cancel_active_review=true
+
+# Optional: manual release after approval, or 7-day phased rollout
+gh workflow run app-store-submit.yml --ref main -f tag=vX.Y.Z -f submit=true -f release_type=MANUAL
+gh workflow run app-store-submit.yml --ref main -f tag=vX.Y.Z -f submit=true -f phased_release=true
+```
+
+**Why `app-store` uses the App Store Connect REST API v1 on Linux instead of `fastlane deliver`.**
+Pinned `fastlane 2.242.0` still uploads the IPA on `macos-26` (`testflight`),
+because Apple's `iTMSTransporter` only ships on macOS. Polling for build
+processing and submitting via `reviewSubmissions` are pure HTTPS calls; running
+`scripts/ci/app-store-submit.ts` on `ubuntu-latest` keeps `macos-26` free while
+avoiding three `deliver` hazards verified in `fastlane 2.242.0`: `build_number:`
+skips waiting for `VALID` processing (while omitting it can pick a newer `main`
+internal build), `skip_metadata: true` silently drops `release_notes` and
+`releaseType`, and `precheck` fails with App Store Connect API keys unless IAP
+checks are disabled.
+
+**Active-review collision policy.** If an earlier tag is still `WAITING_FOR_REVIEW`
+or `IN_REVIEW` when a new tag is pushed, `app-store` **fails loudly and leaves the
+existing submission untouched**. Either wait for Apple to finish reviewing the
+earlier release and retry via `app-store-submit.yml`, or explicitly opt into
+`cancel_active_review=true` on a manual dispatch.
 
 **Why TestFlight uploads from macOS.** The upload used to be the last step of
 `publish` on `ubuntu-latest`, and tag v0.1.1 failed there with `Dir.chdir: No such
@@ -831,8 +905,11 @@ A later release needs its own copy with its own pins (never edit a pin in place:
 the pin is what proves which bytes were uploaded).
 
 **A dry run.** `workflow_dispatch` with a tag and `dry_run: true` runs the version
-derivation, the credential check and the full gate, then stops before any build
-or upload. It is the cheap way to find out what a release would complain about.
+derivation, the credential check, the `release/app-store-notes.md` validation,
+and the `fastlane` bundle check, then stops before the full gate, native builds,
+or any upload. It is the cheap way to find out what a release would complain
+about. (To also run a read-only check against live App Store Connect for an
+already-uploaded build, dispatch `app-store-submit.yml` with `submit=false`.)
 
 **Rolling back.** The releases before this one are on the GitHub Releases page —
 attach or point users at the previous APK. The Play internal track can be halted

@@ -15,7 +15,7 @@
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/damianvtran/local-operator-mobile"></a>
   <a href="https://github.com/damianvtran/local-operator-mobile/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/damianvtran/local-operator-mobile/ci.yml?branch=main"></a>
   <img alt="Platforms: iOS and Android" src="https://img.shields.io/badge/platform-iOS%20%7C%20Android-lightgrey">
-  <img alt="Release: v0.1.5" src="https://img.shields.io/badge/release-v0.1.5-blue">
+  <img alt="Release: v0.1.6" src="https://img.shields.io/badge/release-v0.1.6-blue">
 </p>
 
 <p align="center">
@@ -24,11 +24,12 @@
   <a href="https://local-operator.com">Website</a>
 </p>
 
-> **Status: v0.1.5 on TestFlight & GitHub Releases; submitting for the App Store.**
-> Release `v0.1.5` (build `1806`) is available on TestFlight and GitHub Releases,
-> and the first public iOS App Store release (`v0.1.5`) is being submitted.
-> Android / Google Play publication is planned once its equivalent testing track
-> is ready. See [Features](#features) and [Download](#download).
+> **Status: approved & live on the iOS App Store (`v0.1.5`); automated tagged App Store releases enabled.**
+> Tagged releases publish signed iOS builds to GitHub Releases and TestFlight,
+> then submit automatically for App Store review (`v0.1.6`, build `1824`, is on
+> GitHub Releases and TestFlight). Android / Google Play publication is planned
+> once its equivalent testing track is ready. See [Features](#features) and
+> [Download](#download).
 
 <br />
 
@@ -83,9 +84,9 @@ To set up the computer side, see the Local Operator docs for [tunnels](https://g
 
 | Where | State |
 | --- | --- |
-| **GitHub Releases** | `v0.1.5` is published via the [release pipeline](https://github.com/damianvtran/local-operator-mobile/blob/main/.github/workflows/release.yml) with signed release artefacts. |
-| **TestFlight (iOS beta)** | `v0.1.5` (build `1806`) is uploaded and available for beta testing. |
-| **App Store (iOS & iPadOS)** | Submitting `v0.1.5` (build `1806`) for the first public App Store release. |
+| **GitHub Releases** | `v0.1.6` is published via the [release pipeline](https://github.com/damianvtran/local-operator-mobile/blob/main/.github/workflows/release.yml) with signed release artefacts. |
+| **TestFlight (iOS beta)** | `v0.1.6` (build `1824`) is uploaded and available for beta testing. |
+| **App Store (iOS & iPadOS)** | Live on the App Store (`v0.1.5`, build `1806`); tagged `v*` releases submit automatically for App Review with automatic release upon approval. |
 | **Google Play (Android)** | Deferred until an equivalent Android testing track is set up. See `docs/publishing/google-play.md`. |
 | **Build it yourself** | `pnpm install` then `pnpm dev:web` — see [Development](#development). No Xcode or Android SDK is needed for the web target. |
 
