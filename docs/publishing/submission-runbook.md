@@ -1,16 +1,13 @@
 # Store submission — Apple enrollment and hosted preflight
 
-**Status (2026-11-02): Apple organization enrolled and release secrets configured;
-Google Play remains parked.** The App Store Connect app record exists. This is
-account setup, not signed-build evidence: archive/export remains unproven until
-its first protected run. Publishing uses the organization, never the individual
-desktop-signing team. Human enrollment, payment, legal-authority attestations and
-agreements remain human-only; stop account work at any new login/agreement prompt.
+**Status (2026-12-06): iOS App Store approved and live (`v0.1.5`, build `1806`, `Ready for Distribution`); tagged releases now submit automatically for App Store review (`AFTER_APPROVAL`). Google Play remains parked.**
+The approved identity is **Local Operator**, bundle **`com.localoperator.mobile`**, primary App Store Connect localization **`English (Canada)` (`en-CA`)**, with Apple Silicon Mac and Vision Pro availability disabled. Publishing uses the Radient Inc. organization account, never the individual desktop-signing team. The active CI Team API key carries `Admin` access in the protected `release` environment. Human enrollment, payment, legal-authority attestations and regulatory filings remain human-only; stop account work at any new login/agreement prompt.
 
-The approved identity is **Local Operator**, bundle **`com.localoperator.mobile`**,
-already matching `app.config.ts`. Keep that exact registered identity
-and confirm its App Store Connect app record before any upload.
-A build-only hosted preflight needs neither Apple access nor a tag (below).
+For routine releases after approval, follow [`docs/ci.md` § "Release runbook"](../ci.md#release-runbook):
+1. Land `chore(release): prepare vX.Y.Z` updating `release/build-number.txt` and `release/app-store-notes.md` (validated against [`.github/APP_STORE_NOTES_TEMPLATE.md`](../../.github/APP_STORE_NOTES_TEMPLATE.md)).
+2. Push tag `vX.Y.Z` on `main` — `release.yml` builds/signs the IPA, creates the GitHub Release, uploads to TestFlight (`macos-26`), waits for Apple `VALID` processing (`ubuntu-latest`), updates `whatsNew` on every live localization (`en-CA`), and submits via `reviewSubmissions` with `releaseType: AFTER_APPROVAL` (automatic release once approved).
+3. To verify readiness read-only (`submit=false`), retry a failed submission, or explicitly supersede an in-flight review (`cancel_active_review=true`), use `.github/workflows/app-store-submit.yml` on `main`.
+4. Static App Store listing metadata, screenshots, `contentRightsDeclaration`, and App Review sign-in credentials are preserved automatically by Apple across versions and are **not** overwritten by routine tag runs. Update `store/ios/metadata/review_information/notes.txt` and App Store Connect manually when Guideline 2.3.1(a) review instructions change.
 
 ---
 
@@ -130,8 +127,9 @@ A merge/push to main alone **does not sign or upload** while repository variable
 `IOS_INTERNAL_UPLOAD` is unset (the default). Setting that variable to the exact
 string `true` explicitly opts future main pushes into the existing signed/upload
 lane. Review that choice before setting it. PRs and feature-branch dispatches
-cannot reach signing, even with signed inputs. Tag-triggered **Release** semantics
-are unchanged: a `v*` tag still builds, creates a GitHub Release and uploads.
+cannot reach signing, even with signed inputs. Tag-triggered **Release** semantics build, create a GitHub Release, upload to
+TestFlight (`macos-26`), wait for Apple `VALID` processing, and submit for App
+Store review (`AFTER_APPROVAL`, automatic release on approval) from `ubuntu-latest`.
 Never use a tag or Release `dry_run` as a supposedly harmless native preflight.
 
 `fastlane ios testflight` skips waiting for processing. Upload success is not

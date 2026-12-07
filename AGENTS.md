@@ -92,13 +92,27 @@ once chosen — do not assume one before it lands.
   output, including failure cases (wrong password, expired token, dropped
   stream). If something genuinely cannot run where you are, say so and point at
   the CI run that covers it.
-- **The tag is the release; the version is never bumped in a repository.** Cut a
-  `vX.Y.Z` tag on `main` once a release window's work is merged — the version and
-  the asset names derive from the ref (`scripts/ci/version.ts`; `docs/ci.md`,
-  "Versioning"). There is no bump pull request, and `app.config.ts`'s version is
-  a placeholder that is never edited to release. The one file a release may need
-  in a pull request is `release/build-number.txt`, and only when the release
-  job's floor check asks for it (`docs/ci.md`, "Versioning").
+- **The tag is the release; `app.config.ts` and `package.json` stay at `0.0.0`.**
+  Never bump versions inside feature PRs. Once a release window's work is merged,
+  land a `chore(release): prepare vX.Y.Z` pull request updating only the files
+  under `release/`:
+  1. `release/build-number.txt` — raised above the floor with margin when
+     `node scripts/ci/version.ts --ref-type tag --ref-name vX.Y.Z` asks for it.
+  2. `release/app-store-notes.md` — **hand-written**, simplified, user-facing
+     App Store "What's New" notes matching `version: X.Y.Z` (plain text, zero
+     Markdown, no commit prefixes, no PR numbers, no commit hashes — follow
+     `.github/APP_STORE_NOTES_TEMPLATE.md` and validate with
+     `node scripts/ci/app-store-notes.ts --check --tag vX.Y.Z`).
+
+  Then cut and push the `vX.Y.Z` tag on `main`: `release.yml` validates the
+  version, secrets, and notes, runs `ci.yml`, builds and signs the IPA, creates
+  the GitHub Release (prepending the curated `What's New` summary), uploads to
+  TestFlight (`macos-26`), waits for Apple processing (`VALID`), and
+  automatically submits the version for App Store review (`AFTER_APPROVAL`,
+  automatic release upon approval) via `scripts/ci/app-store-submit.ts` on
+  `ubuntu-latest`. If a prior review is still in flight, submission fails loudly
+  leaving the Release and TestFlight build intact; retry or opt into replacing
+  an active review via `app-store-submit.yml` (`docs/ci.md`, "Release runbook").
 - **No automatic reviewer requests.** Do not add a `CODEOWNERS` file, and do not
   request reviewers or `@`-mention people on a pull request unless a maintainer
   asked for that review.

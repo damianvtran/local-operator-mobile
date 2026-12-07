@@ -1,4 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -28,12 +31,35 @@ const notes = (...extra: string[]) => {
 };
 
 describe("release notes closing paragraph", () => {
-	it("mentions the IPA and TestFlight, and no APK or Play, for ios", () => {
+	it("mentions the IPA, TestFlight, and App Store review, and no APK or Play, for ios", () => {
 		const { code, stdout } = notes("--platforms", "ios");
 		expect(code).toBe(0);
 		expect(stdout).toContain("IPA is attached");
 		expect(stdout).toContain("TestFlight");
+		expect(stdout).toContain("App Store review");
 		expect(stdout).not.toMatch(/APK|AAB|Play/);
+	});
+
+	it("prepends curated What's New copy when --whats-new-file is supplied", () => {
+		const dir = mkdtempSync(join(tmpdir(), "lo-release-notes-"));
+		try {
+			const file = join(dir, "whats-new.txt");
+			writeFileSync(
+				file,
+				"Summary line.\n\n- Gallery: view photos full-screen.\n",
+			);
+			const { code, stdout } = notes(
+				"--platforms",
+				"ios",
+				"--whats-new-file",
+				file,
+			);
+			expect(code).toBe(0);
+			expect(stdout.startsWith("## What's New\n\nSummary line.")).toBe(true);
+			expect(stdout).toContain("- Gallery: view photos full-screen.");
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 
 	it("mentions the APK and Play, and no IPA or TestFlight, for android", () => {
