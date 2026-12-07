@@ -965,6 +965,14 @@ export const projectionAttentionSchema = z.union([
 ]);
 
 export const sessionProjectionSchema = z.looseObject({
+	/** Absent means the owner has not stated its identity, not "no team". */
+	effective_identity: z
+		.looseObject({
+			speaker: z.string(),
+			team: z.string(),
+			role_of_speaker: z.string(),
+		})
+		.optional(),
 	session_id: nonEmpty,
 	/** `0` on a durable re-materialisation with no live process. */
 	pid: z.number(),
@@ -1846,6 +1854,9 @@ export const apiErrorSchema = z.looseObject({
 export const commandAckSchema = z.looseObject({
 	ok: z.literal(true),
 	detail: z.string(),
+	/** A routed slash can refuse or do nothing even with HTTP 200. */
+	tone: z.string().optional(),
+	refused: z.boolean().optional(),
 	skills: skillExpansionReceiptSchema.optional(),
 	/* THE `child_input` RECEIPT (`docs/SUBAGENT_COMPOSER.md` §3.3), additive on
 	 * the one ack shape every op answers with. `job_id` is the CANONICAL id

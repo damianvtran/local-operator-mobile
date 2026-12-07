@@ -441,14 +441,12 @@ export type ComposerProps = {
 	 *  default: the control wears the non-default mark. The home knows this; a
 	 *  running session has no default to compare with and passes nothing. */
 	runSettingsCustom?: boolean;
-	/** The home's "Agent or team" row, FIRST in More (identity-picker spec
-	 *  D-S2): the second door to the start-target sheet, the one that still
-	 *  works when the hero pill has scrolled away at large text, and the place an
-	 *  older relay explains itself (D-S15). A session composer passes nothing —
-	 *  re-addressing a running chat stays `/agent` and `/team`. */
+	/** First in More: either the draft's start target or the live owner's team.
+	 * The host supplies only one, so picking a live team cannot edit a draft. */
 	identityRow?: {
+		label?: string;
 		value: string;
-		accessibilityLabel: string;
+		accessibilityLabel?: string;
 		disabled: boolean;
 		onPress: () => void;
 	} | null;
@@ -2981,7 +2979,9 @@ export const Composer = ({
 			>
 				{identityRow ? (
 					<ContextRow
-						label={t("mobile.chrome.composer.row_identity")}
+						label={
+							identityRow.label ?? t("mobile.chrome.composer.row_identity")
+						}
 						value={identityRow.value}
 						accessibilityLabel={identityRow.accessibilityLabel}
 						disabled={identityRow.disabled}

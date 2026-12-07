@@ -1,4 +1,13 @@
 {
+	"mobile.session.live_team.title": "更换团队",
+	"mobile.session.live_team.none": "无团队",
+	"mobile.session.live_team.search": "搜索团队",
+	"mobile.session.live_team.sending": "正在更换团队…",
+	"mobile.session.live_team.waiting": "正在等待会话确认新团队…",
+	"mobile.session.live_team.busy": "请等待当前轮次结束后再更换团队。",
+	"mobile.session.live_team.failed": "无法更换团队，请重试。",
+	"mobile.session.live_team.catalogue_failed": "无法加载团队，请重试。",
+	"mobile.session.live_team.no_matches": "没有匹配的团队。",
 	"mobile.session.conversation_details": "对话详情",
 	"mobile.session.inline_chart_data": "图表数据",
 	"mobile.session.chip.model_default": "默认",

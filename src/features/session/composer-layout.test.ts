@@ -87,8 +87,8 @@ describe("build389 persistent field and context", () => {
 			folderRow,
 		);
 		expect(COMPOSER).not.toContain("CONTROL.composerContextEffort");
-		/* Seven: the home-only "Agent or team" row (identity-picker spec D-S2)
-		 *  leads More, rendered only when the host passes `identityRow`. */
+		/* Seven: the new-chat target or live-team row leads More, rendered
+		 *  only when the host passes `identityRow`. */
 		expect(sheet.match(/<ContextRow\b/g) ?? []).toHaveLength(7);
 		expect(sheet.indexOf("CONTROL.composerContextIdentity")).toBeLessThan(
 			folderRow,
@@ -96,6 +96,17 @@ describe("build389 persistent field and context", () => {
 		expect(sheet).not.toContain("<ComposerChipButton");
 		// D2 (round 6): landscape has ONE context affordance — the compact strip's.
 		expect(COMPOSER).not.toContain("CONTROL.composerCompactContext");
+	});
+	it("wires the reopened session route's own owner into More and mounts its picker", () => {
+		const screen = SCREEN.replace(SPACE, " ");
+		expect(screen).toContain('useLiveTeamOwner(sessionId, runtime, "listed")');
+		expect(screen).toContain("useLiveTeamPicker(teamOwner)");
+		expect(screen).toContain("identityRow={liveTeamPicker.row}");
+		expect(screen).toContain("{liveTeamPicker.sheet}");
+		expect(screen).toContain(
+			'(remote === "1" && !sawLiveList) || remoteConversationOf(row, remote)',
+		);
+		expect(screen).toContain("remote={remoteRoute}");
 	});
 });
 describe("More's Questions row (build 753: no bar for timed-out asks)", () => {

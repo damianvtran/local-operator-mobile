@@ -45,6 +45,7 @@ import { Composer } from "@/features/session/components/composer";
 import { ConnectionBanner } from "@/features/session/components/connection-banner";
 import { FindBar } from "@/features/session/components/find-bar";
 import { FindSheet } from "@/features/session/components/find-sheet";
+import { useLiveTeamPicker } from "@/features/session/components/live-team-picker";
 import { SessionRunSettingsSheet } from "@/features/session/components/model-sheet";
 import { PendingCard } from "@/features/session/components/pending-card";
 import { PendingEchoRows } from "@/features/session/components/pending-echo-row";
@@ -87,6 +88,7 @@ import {
 	sessionLiveBar,
 	sessionWorkingRegion,
 } from "@/features/session/live-bar";
+import { useLiveTeamOwner } from "@/features/session/live-team";
 import { outbox } from "@/features/session/outbox";
 import { rosterNeedsAttention } from "@/features/session/panels";
 import { type PendingView, pendingView } from "@/features/session/pending";
@@ -234,12 +236,15 @@ export default function SessionRoute() {
 		state.sessions.find((session) => session.session_id === id),
 	);
 	const generation = useListState((state) => state.connectionGeneration);
-	// The route remembers remote ownership when a peer disappears from a list.
-	// Only the relay decides authority; owner is a navigation consistency key.
+	const sawLiveList = useListState((state) => state.liveFrameAt !== null);
+	// Keep a remote URL hint until the relay has supplied a list. Cached
+	// locality cannot admit a recalled conversation through the remote gate.
+	const remoteRoute =
+		(remote === "1" && !sawLiveList) || remoteConversationOf(row, remote);
 	return (
 		<RemoteSessionGate
 			key={`${generation}:${id}:${owner ?? ""}`}
-			remote={remote === "1" || (row !== undefined && isRemoteRow(row))}
+			remote={remoteRoute}
 		>
 			<Session />
 		</RemoteSessionGate>
@@ -300,6 +305,8 @@ function Session() {
 	 *  conversation recalled to this computer while open stops being treated as
 	 *  remote without a re-navigation (review round 1, R1-6). */
 	const remoteConversation = remoteConversationOf(listRow, remote);
+	const teamOwner = useLiveTeamOwner(sessionId, runtime, "listed");
+	const liveTeamPicker = useLiveTeamPicker(teamOwner);
 	const capabilities = useMemo(
 		() => sessionCapabilities(relayCapabilities, remoteConversation),
 		[relayCapabilities, remoteConversation],
@@ -1993,6 +2000,7 @@ function Session() {
 						modelChip={chipLabels.model}
 						effortChip={chipLabels.effort}
 						onOpenRunSettings={() => setRunSettingsOpen(true)}
+						identityRow={liveTeamPicker.row}
 						/* The folder a running conversation is in, read-only: the
 						 *  relay takes a folder only at start (issue #325). The
 						 *  row's cwd backs a durable fold's empty one, as above. */
@@ -2288,6 +2296,7 @@ function Session() {
 				</View>
 			</Sheet>
 
+			{liveTeamPicker.sheet}
 			<SessionRunSettingsSheet
 				visible={runSettingsOpen}
 				onClose={() => setRunSettingsOpen(false)}

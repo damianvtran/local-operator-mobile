@@ -1087,6 +1087,15 @@ export type CatalogueKey =
 	| "mobile.session.jump_to_latest"
 	| "mobile.session.jump_to_latest_name"
 	| "mobile.session.jump_to_latest_short"
+	| "mobile.session.live_team.busy"
+	| "mobile.session.live_team.catalogue_failed"
+	| "mobile.session.live_team.failed"
+	| "mobile.session.live_team.no_matches"
+	| "mobile.session.live_team.none"
+	| "mobile.session.live_team.search"
+	| "mobile.session.live_team.sending"
+	| "mobile.session.live_team.title"
+	| "mobile.session.live_team.waiting"
 	| "mobile.session.not_connected.headline"
 	| "mobile.session.not_connected.next"
 	| "mobile.session.outbox.composer_discarding"
@@ -2509,6 +2518,15 @@ export type NoParamKey =
 	| "mobile.session.jump_to_latest"
 	| "mobile.session.jump_to_latest_name"
 	| "mobile.session.jump_to_latest_short"
+	| "mobile.session.live_team.busy"
+	| "mobile.session.live_team.catalogue_failed"
+	| "mobile.session.live_team.failed"
+	| "mobile.session.live_team.no_matches"
+	| "mobile.session.live_team.none"
+	| "mobile.session.live_team.search"
+	| "mobile.session.live_team.sending"
+	| "mobile.session.live_team.title"
+	| "mobile.session.live_team.waiting"
 	| "mobile.session.not_connected.headline"
 	| "mobile.session.not_connected.next"
 	| "mobile.session.outbox.composer_discarding"
@@ -4030,6 +4048,15 @@ export type MessageParams = {
 	"mobile.session.jump_to_latest": NoParams;
 	"mobile.session.jump_to_latest_name": NoParams;
 	"mobile.session.jump_to_latest_short": NoParams;
+	"mobile.session.live_team.busy": NoParams;
+	"mobile.session.live_team.catalogue_failed": NoParams;
+	"mobile.session.live_team.failed": NoParams;
+	"mobile.session.live_team.no_matches": NoParams;
+	"mobile.session.live_team.none": NoParams;
+	"mobile.session.live_team.search": NoParams;
+	"mobile.session.live_team.sending": NoParams;
+	"mobile.session.live_team.title": NoParams;
+	"mobile.session.live_team.waiting": NoParams;
 	"mobile.session.not_connected.headline": NoParams;
 	"mobile.session.not_connected.next": NoParams;
 	"mobile.session.outbox.composer_discarding": NoParams;
@@ -5673,6 +5700,15 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.jump_to_latest": "↓ Jump to latest",
 	"mobile.session.jump_to_latest_name": "Jump to latest",
 	"mobile.session.jump_to_latest_short": "↓ Latest",
+	"mobile.session.live_team.busy": "Wait for the current turn to finish before changing teams.",
+	"mobile.session.live_team.catalogue_failed": "Couldn’t load teams. Try again.",
+	"mobile.session.live_team.failed": "Couldn’t change the team. Try again.",
+	"mobile.session.live_team.no_matches": "No matching teams.",
+	"mobile.session.live_team.none": "No team",
+	"mobile.session.live_team.search": "Search teams",
+	"mobile.session.live_team.sending": "Changing team…",
+	"mobile.session.live_team.title": "Change team",
+	"mobile.session.live_team.waiting": "Waiting for the conversation to report the new team…",
 	"mobile.session.not_connected.headline": "This session is not connected yet.",
 	"mobile.session.not_connected.next": "Open it from the session list once a computer is connected.",
 	"mobile.session.outbox.composer_discarding": "Discarding your earlier message. You can send this one in a moment.",
@@ -7301,6 +7337,15 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.jump_to_latest": { role: "button", note: "The visible and accessible name of the floating chip over the transcript that takes a reader who scrolled up back to the newest message. It appears only after new output arrived while they were away. Keep the leading down arrow; imperative, sentence case, no final full stop. The arrow points at the newest content below, not at the reading direction." },
 	"mobile.session.jump_to_latest_name": { role: "button", note: "The ACCESSIBLE name of the floating \"jump to latest\" chip: the same sentence as mobile.session.jump_to_latest WITHOUT the leading down arrow, because a screen reader would read the glyph as \"down arrow\". Imperative, sentence case, no final full stop. Shown visually only by screen readers, never on the chip itself." },
 	"mobile.session.jump_to_latest_short": { role: "button", note: "The visible form of mobile.session.jump_to_latest on phones narrower than 360 pt, where the full sentence crowds the row beside it. Keep the leading down arrow; one or two words at most. The accessible name stays the full sentence, so this label may be an abbreviation." },
+	"mobile.session.live_team.busy": { role: "meta", note: "The turn or a pending interaction blocks a team change." },
+	"mobile.session.live_team.catalogue_failed": { role: "meta", note: "The connected computer could not list teams." },
+	"mobile.session.live_team.failed": { role: "meta", note: "Fallback when the relay cannot change the team and sends no detail." },
+	"mobile.session.live_team.no_matches": { role: "meta", note: "No catalogue team matches the current filter." },
+	"mobile.session.live_team.none": { role: "meta", note: "Explicit absence of a live team; also the option that clears the team." },
+	"mobile.session.live_team.search": { role: "meta", note: "Search field in the live picker; matches team labels and names." },
+	"mobile.session.live_team.sending": { role: "meta", note: "The phone is waiting for the owner to answer the team change." },
+	"mobile.session.live_team.title": { role: "heading", note: "Action label in composer More and title of the live team picker." },
+	"mobile.session.live_team.waiting": { role: "meta", note: "The owner replied, but its live stream has yet to report the selected team." },
 	"mobile.session.not_connected.headline": { role: "status", note: "Empty-state headline on a session screen opened with no computer connected. Sentence with a final full stop." },
 	"mobile.session.not_connected.next": { role: "help", note: "Empty-state follow-up telling the user how to reach the session once a computer is connected. One sentence." },
 	"mobile.session.outbox.composer_discarding": { role: "help", note: "Shown under the disabled send button for the few seconds after the user discarded an earlier message while the app finishes the attempt that was already under way. Nothing for the user to do; sending unlocks by itself." },
@@ -8943,6 +8988,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ Ir a lo más reciente",
 		"mobile.session.jump_to_latest_name": "Ir a lo más reciente",
 		"mobile.session.jump_to_latest_short": "↓ Lo último",
+		"mobile.session.live_team.busy": "Espera a que termine el turno actual antes de cambiar de equipo.",
+		"mobile.session.live_team.catalogue_failed": "No se pudieron cargar los equipos. Inténtalo de nuevo.",
+		"mobile.session.live_team.failed": "No se pudo cambiar de equipo. Inténtalo de nuevo.",
+		"mobile.session.live_team.no_matches": "No hay equipos que coincidan.",
+		"mobile.session.live_team.none": "Sin equipo",
+		"mobile.session.live_team.search": "Buscar equipos",
+		"mobile.session.live_team.sending": "Cambiando de equipo…",
+		"mobile.session.live_team.title": "Cambiar de equipo",
+		"mobile.session.live_team.waiting": "Esperando a que la conversación confirme el nuevo equipo…",
 		"mobile.session.not_connected.headline": "Esta sesión aún no está conectada.",
 		"mobile.session.not_connected.next": "Ábrela desde la lista de sesiones cuando haya una máquina conectada.",
 		"mobile.session.outbox.composer_discarding": "Descartando tu mensaje anterior. Podrás enviar este en un momento.",
@@ -10569,6 +10623,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ Aller au plus récent",
 		"mobile.session.jump_to_latest_name": "Aller au plus récent",
 		"mobile.session.jump_to_latest_short": "↓ Plus récent",
+		"mobile.session.live_team.busy": "Attendez la fin du tour en cours avant de changer d’équipe.",
+		"mobile.session.live_team.catalogue_failed": "Impossible de charger les équipes. Réessayez.",
+		"mobile.session.live_team.failed": "Impossible de changer d’équipe. Réessayez.",
+		"mobile.session.live_team.no_matches": "Aucune équipe correspondante.",
+		"mobile.session.live_team.none": "Aucune équipe",
+		"mobile.session.live_team.search": "Rechercher une équipe",
+		"mobile.session.live_team.sending": "Changement d’équipe…",
+		"mobile.session.live_team.title": "Changer d’équipe",
+		"mobile.session.live_team.waiting": "En attente de la confirmation de la nouvelle équipe…",
 		"mobile.session.not_connected.headline": "Cette session n’est pas encore connectée.",
 		"mobile.session.not_connected.next": "Ouvrez-la depuis la liste des sessions une fois qu’un ordinateur est connecté.",
 		"mobile.session.outbox.composer_discarding": "Abandon de votre message précédent. Vous pourrez envoyer celui-ci dans un instant.",
@@ -12195,6 +12258,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ नवीनतम पर जाएँ",
 		"mobile.session.jump_to_latest_name": "नवीनतम पर जाएँ",
 		"mobile.session.jump_to_latest_short": "↓ नवीनतम",
+		"mobile.session.live_team.busy": "टीम बदलने से पहले मौजूदा चरण पूरा होने दें।",
+		"mobile.session.live_team.catalogue_failed": "टीमें लोड नहीं हो सकीं। फिर कोशिश करें।",
+		"mobile.session.live_team.failed": "टीम नहीं बदली जा सकी। फिर कोशिश करें।",
+		"mobile.session.live_team.no_matches": "कोई मेल खाने वाली टीम नहीं मिली।",
+		"mobile.session.live_team.none": "कोई टीम नहीं",
+		"mobile.session.live_team.search": "टीमें खोजें",
+		"mobile.session.live_team.sending": "टीम बदली जा रही है…",
+		"mobile.session.live_team.title": "टीम बदलें",
+		"mobile.session.live_team.waiting": "बातचीत से नई टीम की पुष्टि का इंतज़ार है…",
 		"mobile.session.not_connected.headline": "यह सत्र अभी कनेक्ट नहीं है।",
 		"mobile.session.not_connected.next": "कंप्यूटर कनेक्ट होने पर इसे सत्रों की सूची से खोलें।",
 		"mobile.session.outbox.composer_discarding": "आपका पिछला संदेश छोड़ा जा रहा है। आप यह संदेश कुछ ही पल में भेज सकेंगे।",
@@ -13821,6 +13893,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ К последнему сообщению",
 		"mobile.session.jump_to_latest_name": "К последнему сообщению",
 		"mobile.session.jump_to_latest_short": "↓ Последнее",
+		"mobile.session.live_team.busy": "Дождитесь завершения текущего хода, прежде чем менять команду.",
+		"mobile.session.live_team.catalogue_failed": "Не удалось загрузить команды. Попробуйте ещё раз.",
+		"mobile.session.live_team.failed": "Не удалось сменить команду. Попробуйте ещё раз.",
+		"mobile.session.live_team.no_matches": "Подходящих команд нет.",
+		"mobile.session.live_team.none": "Без команды",
+		"mobile.session.live_team.search": "Поиск команд",
+		"mobile.session.live_team.sending": "Смена команды…",
+		"mobile.session.live_team.title": "Сменить команду",
+		"mobile.session.live_team.waiting": "Ожидаем, пока беседа подтвердит новую команду…",
 		"mobile.session.not_connected.headline": "Эта сессия пока не подключена.",
 		"mobile.session.not_connected.next": "После подключения компьютера откройте её в списке сессий.",
 		"mobile.session.outbox.composer_discarding": "Предыдущее сообщение отбрасывается. Это можно будет отправить через мгновение.",
@@ -15447,6 +15528,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ تازہ ترین پر جائیں",
 		"mobile.session.jump_to_latest_name": "تازہ ترین پر جائیں",
 		"mobile.session.jump_to_latest_short": "↓ تازہ ترین",
+		"mobile.session.live_team.busy": "ٹیم بدلنے سے پہلے موجودہ باری ختم ہونے کا انتظار کریں۔",
+		"mobile.session.live_team.catalogue_failed": "ٹیمیں لوڈ نہیں ہو سکیں۔ دوبارہ کوشش کریں۔",
+		"mobile.session.live_team.failed": "ٹیم نہیں بدلی جا سکی۔ دوبارہ کوشش کریں۔",
+		"mobile.session.live_team.no_matches": "کوئی مماثل ٹیم نہیں ملی۔",
+		"mobile.session.live_team.none": "کوئی ٹیم نہیں",
+		"mobile.session.live_team.search": "ٹیمیں تلاش کریں",
+		"mobile.session.live_team.sending": "ٹیم بدلی جا رہی ہے…",
+		"mobile.session.live_team.title": "ٹیم بدلیں",
+		"mobile.session.live_team.waiting": "گفتگو سے نئی ٹیم کی تصدیق کا انتظار ہے…",
 		"mobile.session.not_connected.headline": "یہ سیشن ابھی منسلک نہیں ہے۔",
 		"mobile.session.not_connected.next": "کمپیوٹر منسلک ہونے کے بعد اسے سیشن کی فہرست سے کھولیں۔",
 		"mobile.session.outbox.composer_discarding": "آپ کا پچھلا پیغام چھوڑا جا رہا ہے۔ آپ یہ پیغام کچھ ہی لمحے میں بھیج سکیں گے۔",
@@ -17073,6 +17163,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ Đến mới nhất",
 		"mobile.session.jump_to_latest_name": "Đến mới nhất",
 		"mobile.session.jump_to_latest_short": "↓ Mới nhất",
+		"mobile.session.live_team.busy": "Hãy đợi lượt hiện tại kết thúc trước khi đổi nhóm.",
+		"mobile.session.live_team.catalogue_failed": "Không tải được danh sách nhóm. Hãy thử lại.",
+		"mobile.session.live_team.failed": "Không đổi được nhóm. Hãy thử lại.",
+		"mobile.session.live_team.no_matches": "Không tìm thấy nhóm phù hợp.",
+		"mobile.session.live_team.none": "Không có nhóm",
+		"mobile.session.live_team.search": "Tìm nhóm",
+		"mobile.session.live_team.sending": "Đang đổi nhóm…",
+		"mobile.session.live_team.title": "Đổi nhóm",
+		"mobile.session.live_team.waiting": "Đang chờ cuộc trò chuyện xác nhận nhóm mới…",
 		"mobile.session.not_connected.headline": "Phiên này chưa được kết nối.",
 		"mobile.session.not_connected.next": "Sau khi kết nối máy tính, mở lại từ danh sách phiên.",
 		"mobile.session.outbox.composer_discarding": "Đang bỏ tin nhắn trước của bạn. Bạn có thể gửi tin này trong giây lát.",
@@ -18699,6 +18798,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ 跳到最新",
 		"mobile.session.jump_to_latest_name": "跳到最新",
 		"mobile.session.jump_to_latest_short": "↓ 最新",
+		"mobile.session.live_team.busy": "请等待当前轮次结束后再更换团队。",
+		"mobile.session.live_team.catalogue_failed": "无法加载团队，请重试。",
+		"mobile.session.live_team.failed": "无法更换团队，请重试。",
+		"mobile.session.live_team.no_matches": "没有匹配的团队。",
+		"mobile.session.live_team.none": "无团队",
+		"mobile.session.live_team.search": "搜索团队",
+		"mobile.session.live_team.sending": "正在更换团队…",
+		"mobile.session.live_team.title": "更换团队",
+		"mobile.session.live_team.waiting": "正在等待会话确认新团队…",
 		"mobile.session.not_connected.headline": "此会话尚未连接。",
 		"mobile.session.not_connected.next": "连接电脑后，从会话列表中打开此会话。",
 		"mobile.session.outbox.composer_discarding": "正在放弃上一条消息。稍后即可发送这一条。",

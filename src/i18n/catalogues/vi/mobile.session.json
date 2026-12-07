@@ -1,4 +1,13 @@
 {
+	"mobile.session.live_team.title": "Đổi nhóm",
+	"mobile.session.live_team.none": "Không có nhóm",
+	"mobile.session.live_team.search": "Tìm nhóm",
+	"mobile.session.live_team.sending": "Đang đổi nhóm…",
+	"mobile.session.live_team.waiting": "Đang chờ cuộc trò chuyện xác nhận nhóm mới…",
+	"mobile.session.live_team.busy": "Hãy đợi lượt hiện tại kết thúc trước khi đổi nhóm.",
+	"mobile.session.live_team.failed": "Không đổi được nhóm. Hãy thử lại.",
+	"mobile.session.live_team.catalogue_failed": "Không tải được danh sách nhóm. Hãy thử lại.",
+	"mobile.session.live_team.no_matches": "Không tìm thấy nhóm phù hợp.",
 	"mobile.session.conversation_details": "Chi tiết cuộc trò chuyện",
 	"mobile.session.inline_chart_data": "Dữ liệu biểu đồ",
 	"mobile.session.chip.model_default": "Mặc định",
