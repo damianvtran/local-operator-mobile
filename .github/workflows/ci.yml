@@ -209,6 +209,9 @@ jobs:
       - name: i18n strings ratchet (no new hardcoded user-facing text)
         run: pnpm i18n:strings:check
 
+      - name: App Store release notes schema (release/app-store-notes.md)
+        run: pnpm release:notes:check
+
       - name: Unit tests (vitest, Node environment)
         run: pnpm test
 

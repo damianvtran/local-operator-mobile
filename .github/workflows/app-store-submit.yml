@@ -1,0 +1,164 @@
+name: App Store submit (manual)
+
+# Standalone, dispatch-only submission & retry path for an already-tagged iOS
+# release whose signed IPA is already uploaded to TestFlight / App Store Connect.
+#
+# Use cases:
+#   - Verify readiness read-only (`submit: false`, the default) against live
+#     App Store Connect before submitting.
+#   - Retry App Review submission after a transient error (e.g., build took
+#     longer than 40 min to process, or an earlier review was still in flight)
+#     without rebuilding the IPA or recreating the GitHub Release.
+#   - Explicitly supersede an active Waiting for Review submission by opting
+#     into `cancel_active_review: true`.
+#
+# Runs only on `refs/heads/main` inside `environment: release`. Reads the exact
+# build number from the tagged commit (`git show "$TAG:release/build-number.txt"`)
+# while reading `release/app-store-notes.md` from `main` (still enforcing exact
+# `version: X.Y.Z` match and freshness against the release tag before `$TAG`).
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag on main, e.g. v0.1.6"
+        required: true
+        type: string
+      submit:
+        description: "Submit to App Review (false = read-only check-only mode)"
+        required: false
+        type: boolean
+        default: false
+      release_type:
+        description: "Release timing after Apple approves"
+        required: false
+        type: choice
+        default: AFTER_APPROVAL
+        options:
+          - AFTER_APPROVAL
+          - MANUAL
+      phased_release:
+        description: "Enable 7-day automatic phased rollout"
+        required: false
+        type: boolean
+        default: false
+      cancel_active_review:
+        description: "Cancel a prior active Waiting for Review submission before submitting"
+        required: false
+        type: boolean
+        default: false
+      wait_timeout_seconds:
+        description: "Optional build-processing wait cap in seconds (blank = 0 for check-only, 2400 for submit)"
+        required: false
+        type: string
+        default: ""
+
+concurrency:
+  group: app-store-submit-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    name: ${{ inputs.submit && 'Submit iOS build to App Review' || 'Check App Store readiness (read-only)' }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Check the App Store Connect API credentials, by name
+        env:
+          APPLE_ASC_KEY_ID: ${{ secrets.APPLE_ASC_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          APPLE_ASC_PRIVATE_KEY_BASE64: ${{ secrets.APPLE_ASC_PRIVATE_KEY_BASE64 }}
+        run: |
+          node scripts/ci/check-secrets.ts --mode release --need APPLE_ASC_KEY_ID,APPLE_ASC_ISSUER_ID,APPLE_ASC_PRIVATE_KEY_BASE64
+
+      - name: Resolve the exact tagged version and build number
+        id: target
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "::error::tag '$TAG' must match vMAJOR.MINOR.PATCH"
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          if ! git rev-parse --verify --quiet "refs/tags/$TAG^{commit}" >/dev/null; then
+            echo "::error::tag '$TAG' does not exist in this repository"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "refs/tags/$TAG^{commit}" HEAD; then
+            echo "::error::tag '$TAG' is not an ancestor of main"
+            exit 1
+          fi
+          build_number=$(git show "refs/tags/$TAG:release/build-number.txt" | tr -d '[:space:]')
+          if ! [[ "$build_number" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::release/build-number.txt at $TAG is not a positive integer: '$build_number'"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build_number=$build_number" >> "$GITHUB_OUTPUT"
+          echo "Resolved $TAG -> version $version, build $build_number (commit $(git rev-parse --short "refs/tags/$TAG^{commit}"))"
+
+      - name: Decode the App Store Connect API key
+        env:
+          APPLE_ASC_PRIVATE_KEY_BASE64: ${{ secrets.APPLE_ASC_PRIVATE_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${APPLE_ASC_PRIVATE_KEY_BASE64:?No App Store Connect private key in release environment}"
+          printf '%s' "$APPLE_ASC_PRIVATE_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/asc-api-key.p8"
+
+      - name: Check readiness or submit to App Store Connect
+        env:
+          APPLE_ASC_KEY_ID: ${{ secrets.APPLE_ASC_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          APPLE_ASC_PRIVATE_KEY_PATH: ${{ runner.temp }}/asc-api-key.p8
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ steps.target.outputs.version }}
+          BUILD_NUMBER: ${{ steps.target.outputs.build_number }}
+          DO_SUBMIT: ${{ inputs.submit }}
+          RELEASE_TYPE: ${{ inputs.release_type }}
+          PHASED_RELEASE: ${{ inputs.phased_release }}
+          CANCEL_ACTIVE_REVIEW: ${{ inputs.cancel_active_review }}
+          WAIT_TIMEOUT_SECONDS: ${{ inputs.wait_timeout_seconds }}
+        run: |
+          set -euo pipefail
+          args=(
+            --version "$VERSION"
+            --build-number "$BUILD_NUMBER"
+            --notes-file release/app-store-notes.md
+            --ref "refs/tags/$TAG^{commit}"
+            --release-type "$RELEASE_TYPE"
+            --github-summary
+          )
+          if [ "$DO_SUBMIT" != "true" ]; then
+            args+=(--check-only)
+          fi
+          if [ "$PHASED_RELEASE" = "true" ]; then
+            args+=(--phased-release)
+          fi
+          if [ "$CANCEL_ACTIVE_REVIEW" = "true" ]; then
+            args+=(--cancel-active-review)
+          fi
+          if [ -n "$WAIT_TIMEOUT_SECONDS" ]; then
+            args+=(--wait-timeout-seconds "$WAIT_TIMEOUT_SECONDS")
+          fi
+          node scripts/ci/app-store-submit.ts "${args[@]}"
+
+      - name: Remove the decoded App Store Connect key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc-api-key.p8"

@@ -5,9 +5,11 @@ name: Release
 # THE ORDER MATTERS, and it is the ADR's order: the full gate runs, the enabled
 # platforms build and sign, the GitHub Release is created with their artefacts
 # attached (APK + AAB for Android, IPA for iOS), and only then do the store
-# uploads run. A release that
-# dies half-way therefore leaves the artefact a user can install (the Release)
-# rather than a store listing nobody can point at.
+# uploads run — TestFlight first (macOS), then App Store submission for App
+# Review with automatic release on approval (Linux, once Apple marks the exact
+# build VALID). A release that dies half-way therefore leaves the artefact a
+# user can install (the Release, and TestFlight if already uploaded) rather
+# than a store listing nobody can point at.
 #
 # WHICH PLATFORMS A TAG RELEASES IS A DECISION, NOT AN ACCIDENT OF WHICH SECRETS
 # EXIST. The repository variable `RELEASE_PLATFORMS` (Settings → Secrets and
@@ -30,8 +32,10 @@ name: Release
 #
 # There is NO VERSION BUMP IN THE REPOSITORY. `pyproject.toml`'s analogue here is
 # `app.config.ts`, whose version is a placeholder that CI overrides from the tag
-# (see scripts/ci/version.ts and docs/ci.md, "Versioning"). A maintainer tags;
-# nothing is edited to release.
+# (see scripts/ci/version.ts and docs/ci.md, "Versioning"). Before tagging an
+# iOS release, a `chore(release): prepare vX.Y.Z` PR updates `release/build-number.txt`
+# (when the floor asks for it) and writes simplified, user-facing "What's New"
+# notes in `release/app-store-notes.md` following `.github/APP_STORE_NOTES_TEMPLATE.md`.
 
 on:
   push:
@@ -44,7 +48,7 @@ on:
         required: true
         type: string
       dry_run:
-        description: "Check version and credential presence only; no full gate, build or upload"
+        description: "Check version, App Store notes, fastlane, and credential presence only; no full gate, build or upload"
         required: false
         type: boolean
         default: false
@@ -155,7 +159,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   credentials:
-    name: Every credential of an enabled platform is present
+    name: Credentials and release notes are ready
+    needs: [version]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # The one place `RELEASE_PLATFORMS` is resolved. Consumers read this output,
@@ -165,17 +170,22 @@ jobs:
     # THE ENVIRONMENT, BECAUSE THIS IS WHERE THE SECRETS ARE READ. `docs/ci.md`
     # tells the operator to create `release` with a `main` branch rule and a `v*`
     # tag rule and to keep the credentials of the platforms it releases there
-    # (nine for both, four for iOS only); a job that reads them but does not
+    # (eleven for both, six for iOS only); a job that reads them but does not
     # declare the environment sees them EMPTY once they live there, and
     # `--mode release` hard-fails on the first tag — before any build, and without
     # the approval prompt that would have surfaced it (QA round 3, Q1; the other
-    # three jobs that touch secrets — `android`, `ios`, `publish` — already declare
-    # it). The tag path is covered by the environment's TAG rule, not its branch
-    # rule: GitHub types these patterns, so `v*` has to be configured as a tag rule
-    # or this job is refused on `refs/tags/v*` (review round 4, M4-1).
+    # jobs that touch secrets — `android`, `ios`, `publish`, `testflight`,
+    # `app-store` — already declare it). The tag path is covered by the
+    # environment's TAG rule, not its branch rule: GitHub types these patterns,
+    # so `v*` has to be configured as a tag rule or this job is refused on
+    # `refs/tags/v*` (review round 4, M4-1).
     environment: release
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Full history/tags so `app-store-notes.ts` can verify freshness
+          # against the previous reachable release tag before any build runs.
+          fetch-depth: 0
 
       - name: Resolve which platforms this release builds
         id: platforms
@@ -202,6 +212,15 @@ jobs:
           APPLE_DIST_CERT_PASSWORD: ${{ secrets.APPLE_DIST_CERT_PASSWORD }}
         run: |
           node scripts/ci/check-secrets.ts --mode release --need APPLE_TEAM_ID,APPLE_ASC_KEY_ID,APPLE_ASC_ISSUER_ID,APPLE_ASC_PRIVATE_KEY_BASE64,APPLE_DIST_CERT_P12_BASE64,APPLE_DIST_CERT_PASSWORD
+
+      - name: Validate hand-written App Store release notes
+        # Fail fast before spending macOS build minutes when `release/app-store-notes.md`
+        # is missing, still carries the previous version, matches the previous
+        # release's body, or leaks Markdown/PR/commit syntax.
+        if: ${{ !cancelled() && contains(steps.platforms.outputs.platforms, 'ios') }}
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: node scripts/ci/app-store-notes.ts --check --tag "$TAG" --github-summary
 
       - name: Check the Android signing and Play credentials, by name
         # Not run while `android` is absent from RELEASE_PLATFORMS: a parked
@@ -502,17 +521,28 @@ jobs:
           name: ios-ipa
           path: artifacts
 
-      - name: Generate the release notes from the conventional commits
+      - name: Generate the release notes from the curated summary and commits
         # Through `env:`, like everything else that is not a literal: a tag is
         # free text on the dispatch path, and a value interpolated straight into a
         # shell body is a quoting question nobody wants to re-derive every time
-        # (review m3).
+        # (review m3). When iOS is enabled, prepend the validated user-facing
+        # `What's New` summary from `release/app-store-notes.md` above the
+        # conventional-commit breakdown.
         env:
           TAG: ${{ needs.version.outputs.tag }}
           # The notes name only the artefacts this release actually has: an
           # iOS-only Release that tells readers to install an APK is false.
           PLATFORMS: ${{ needs.credentials.outputs.platforms }}
-        run: node scripts/ci/release-notes.ts --to "$TAG" --platforms "$PLATFORMS" --out notes.md
+        run: |
+          set -euo pipefail
+          extra=()
+          case ",$PLATFORMS," in
+            *,ios,*)
+              node scripts/ci/app-store-notes.ts --tag "$TAG" --out "$RUNNER_TEMP/whats-new.txt"
+              extra=(--whats-new-file "$RUNNER_TEMP/whats-new.txt")
+              ;;
+          esac
+          node scripts/ci/release-notes.ts --to "$TAG" --platforms "$PLATFORMS" "${extra[@]}" --out notes.md
 
       - name: Stage the release assets under their published names
         # IN PLACE, inside `artifacts/`. The first version of this step renamed the
@@ -669,13 +699,86 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/asc-api-key.p8"
 
+  app-store:
+    name: App Store submission (App Review)
+    # WHY A SEPARATE LINUX JOB AFTER `testflight`.
+    # 1. Binary upload requires macOS (`iTMSTransporter`), whereas waiting for
+    #    Apple build processing (`processingState == VALID`), creating the App
+    #    Store version, updating `whatsNew` across every live localization
+    #    (`en-CA` today), and submitting via `reviewSubmissions` are pure HTTPS
+    #    calls to `api.appstoreconnect.apple.com/v1` — running them on
+    #    `ubuntu-latest` avoids burning `macos-26` runner minutes while polling.
+    # 2. Running after `testflight` ensures a submission error (such as an active
+    #    prior review or a new App Store Connect questionnaire) leaves BOTH the
+    #    GitHub Release and the TestFlight build intact, retryable in seconds via
+    #    `app-store-submit.yml` without rebuilding.
+    # 3. Same `always()` + explicit guard as `testflight` so a legitimately
+    #    skipped `android` ancestor under `RELEASE_PLATFORMS=ios` never causes
+    #    GitHub Actions' implicit transitive `success()` to skip submission.
+    needs: [version, credentials, fastlane, publish, testflight]
+    if: >-
+      ${{ always() && !cancelled() && !failure() &&
+      needs.version.result == 'success' &&
+      needs.credentials.result == 'success' &&
+      needs.fastlane.result == 'success' &&
+      needs.publish.result == 'success' &&
+      needs.testflight.result == 'success' &&
+      inputs.dry_run != true &&
+      contains(needs.credentials.outputs.platforms, 'ios') }}
+    runs-on: ubuntu-latest
+    # Covers the 40-minute build-processing poll bound (measured v0.1.6: ~9 min)
+    # plus up to 3 minutes for READY_FOR_REVIEW and runner setup overhead.
+    timeout-minutes: 45
+    environment: release
+    outputs:
+      status: ${{ steps.submit.outputs.status }}
+      submission_id: ${{ steps.submit.outputs.submission_id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Decode the App Store Connect API key
+        env:
+          APPLE_ASC_PRIVATE_KEY_BASE64: ${{ secrets.APPLE_ASC_PRIVATE_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${APPLE_ASC_PRIVATE_KEY_BASE64:?No App Store Connect private key in release environment}"
+          printf '%s' "$APPLE_ASC_PRIVATE_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/asc-api-key.p8"
+
+      - name: Wait for build processing and submit for App Review
+        id: submit
+        env:
+          APPLE_ASC_KEY_ID: ${{ secrets.APPLE_ASC_KEY_ID }}
+          APPLE_ASC_ISSUER_ID: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          APPLE_ASC_PRIVATE_KEY_PATH: ${{ runner.temp }}/asc-api-key.p8
+          VERSION: ${{ needs.version.outputs.version }}
+          BUILD_NUMBER: ${{ needs.version.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          node scripts/ci/app-store-submit.ts \
+            --version "$VERSION" \
+            --build-number "$BUILD_NUMBER" \
+            --notes-file release/app-store-notes.md \
+            --release-type AFTER_APPROVAL \
+            --github-summary
+
+      - name: Remove the decoded App Store Connect key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc-api-key.p8"
+
   summary:
     name: Release summary
-    # After the store jobs, because it reports what they did. It was the last step
-    # of `publish` until the TestFlight upload moved to its own job. It runs when
+    # After the store jobs, because it reports what they did. It runs when
     # `publish` ran at all (success, failure or cancelled): a skipped publish (gate
     # failed, dry run) wrote no summary before and writes none now.
-    needs: [version, credentials, publish, testflight]
+    needs: [version, credentials, publish, testflight, app-store]
     if: ${{ always() && needs.publish.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -693,8 +796,10 @@ jobs:
           # `cancelled` (empty if the output was never set).
           RELEASE_OUTCOME: ${{ needs.publish.outputs.release_outcome }}
           PLAY_OUTCOME: ${{ needs.publish.outputs.play_outcome }}
-          # The `testflight` JOB's result, not a step's.
+          # The `testflight` and `app-store` JOBS' results, not a step's.
           TESTFLIGHT_OUTCOME: ${{ needs.testflight.result }}
+          APP_STORE_OUTCOME: ${{ needs.app-store.result }}
+          APP_STORE_STATUS: ${{ needs.app-store.outputs.status }}
         run: |
           # Built from the platforms AND the outcomes, so the summary claims no
           # store the run never reached.
@@ -711,7 +816,16 @@ jobs:
           esac
           case ",$PLATFORMS," in *,ios,*)
             if [ "$TESTFLIGHT_OUTCOME" = success ]; then uploaded+=("TestFlight")
-            else not_done+=("TestFlight (${TESTFLIGHT_OUTCOME:-not reached})"); fi ;;
+            else not_done+=("TestFlight (${TESTFLIGHT_OUTCOME:-not reached})"); fi
+            if [ "$APP_STORE_OUTCOME" = success ]; then
+              if [ "$APP_STORE_STATUS" = already_submitted ]; then
+                uploaded+=("App Store review (already submitted)")
+              else
+                uploaded+=("App Store review (auto-release on approval)")
+              fi
+            else
+              not_done+=("App Store review (${APP_STORE_OUTCOME:-not reached})")
+            fi ;;
           esac
           join_list() { local out="" item; for item in "$@"; do out="${out:+$out, }$item"; done; printf '%s' "${out:-nothing}"; }
           {
