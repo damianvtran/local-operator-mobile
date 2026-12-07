@@ -1,11 +1,15 @@
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import run as checkpoint
 
 HERE = Path(__file__).resolve().parent
 REF = 'refs/heads/test/mobile-composer-native-proof'
@@ -54,6 +58,32 @@ class Checkpoint(unittest.TestCase):
             self.assertIn('contents: read', job)
             self.assertIn('persist-credentials: false', job)
             self.assertNotRegex(job, r'(?m)^    environment:|secrets\.')
+
+    def test_entitlements_request_xml_and_reject_malformed_output(self):
+        def fixture(stage, *args, **_kwargs):
+            if stage == 'binary platform':
+                return b'platform IOSSIMULATOR\n', b'', 0
+            if stage == 'binary architecture':
+                return b'arm64\n', b'', 0
+            if stage == 'signature identity':
+                return b'', b'Signature=adhoc\nTeamIdentifier=not set\n', 0
+            if stage == 'ad-hoc integrity':
+                return b'', b'', 0
+            if stage == 'signature entitlements':
+                # Without --xml, codesign may emit its default binary format.
+                return (payload if '--xml' in args else b'raw entitlement output', b'', 0)
+            raise AssertionError(stage)
+
+        scratch = os.environ.get('LOCAL_OPERATOR_SCRATCHPAD') or os.environ.get('RUNNER_TEMP') or Path.home()
+        with tempfile.TemporaryDirectory(prefix='composer-signature-', dir=scratch) as temp:
+            app = Path(temp)
+            (app / checkpoint.NAME).write_bytes(b'fixture executable')
+            with patch.object(checkpoint, 'command', side_effect=fixture):
+                payload = plistlib.dumps({'application-identifier': checkpoint.BUNDLE})
+                self.assertRegex(checkpoint.verify_app(app, True), r'^[0-9a-f]{64}$')
+                payload = b'raw entitlement output'
+                with self.assertRaisesRegex(checkpoint.CheckError, '^simulator signature did not return an XML plist$'):
+                    checkpoint.verify_app(app, True)
 
     def test_receipts_distinguish_pass_fail_and_inconclusive_without_echoing_input(self):
         ok = dict(add=0, read=0, valueMatched=True, delete=0)

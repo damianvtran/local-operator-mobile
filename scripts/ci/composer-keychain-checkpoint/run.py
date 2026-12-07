@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
+from xml.parsers.expat import ExpatError
 
 HERE = Path(__file__).resolve().parent
 REF = 'refs/heads/test/mobile-composer-native-proof'
@@ -104,11 +105,16 @@ def verify_app(app, adhoc):
                 and not any(line.startswith(b'Authority=') for line in lines), 'not a certificate-free ad-hoc signature')
         if adhoc:
             command('ad-hoc integrity', '/usr/bin/codesign', '--verify', '--strict', str(app))
-        entitlements, _, _ = command('signature entitlements', '/usr/bin/codesign', '-d', '--entitlements', '-', str(app))
+        # Without --xml, codesign's native entitlement blob need not be a plist.
+        entitlements, _, _ = command('signature entitlements', '/usr/bin/codesign', '-d',
+                                     '--entitlements', '-', '--xml', str(app))
         if entitlements.strip():
             # The tiny project has no entitlement file. Permit only a local
             # identifier/debug entitlement emitted by simulator Xcode itself.
-            supplied = plistlib.loads(entitlements)
+            try:
+                supplied = plistlib.loads(entitlements, fmt=plistlib.FMT_XML)
+            except (ExpatError, ValueError, plistlib.InvalidFileException):
+                raise CheckError('simulator signature did not return an XML plist') from None
             require(isinstance(supplied, dict) and supplied.keys() <= {'application-identifier', 'get-task-allow'}
                     and supplied.get('application-identifier', BUNDLE) == BUNDLE
                     and type(supplied.get('get-task-allow', False)) is bool,
