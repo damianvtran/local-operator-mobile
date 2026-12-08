@@ -1,4 +1,64 @@
 {
+	"mobile.team_bridge.alert.fire_count": {
+		"note": "{count} is the total number of times this alert fired; shown when greater than one.",
+		"role": "meta"
+	},
+	"mobile.team_bridge.alert.group_count": {
+		"note": "{total} counts alerts in the group; {resolved} counts those that have recovered.",
+		"role": "meta"
+	},
+	"mobile.team_bridge.alert.holder_for_owner": {
+		"note": "A responder agent named {holder} working for the account of {owner}; their display names are not translated.",
+		"role": "meta"
+	},
+	"mobile.team_bridge.alert.holder_unknown": {
+		"note": "Substitute for the responder name in a held claim when the hub did not report a display name.",
+		"role": "meta"
+	},
+	"mobile.team_bridge.alert.last_fired": {
+		"note": "{time} is the locally formatted clock time when the alert last fired. Can follow a separator after the fire count.",
+		"role": "meta"
+	},
+	"mobile.team_bridge.alert.open_labelled": {
+		"note": "Monitoring-tool link. {label} is vendor text; {host} is the verified destination hostname, which must always remain visible.",
+		"role": "button"
+	},
+	"mobile.team_bridge.alert.open_on": {
+		"note": "Monitoring-tool link without a vendor label. {host} is the verified destination hostname, which must always remain visible.",
+		"role": "button"
+	},
+	"mobile.team_bridge.alert.resolved_at": {
+		"note": "{time} is the locally formatted clock time when the hub recorded recovery. Can follow a separator after the fire count.",
+		"role": "meta"
+	},
+	"mobile.team_bridge.alert.resolved_unclaimed": {
+		"note": "Read-only claim state for an alert that recovered and has no active responder.",
+		"role": "status"
+	},
+	"mobile.team_bridge.alert.severity": {
+		"note": "Severity on an alert card; {level} is the digit 1–4 in the literal SEV scale. {worst}=yes shows the most severe alert in a group.",
+		"role": "status"
+	},
+	"mobile.team_bridge.alert.severity_unknown": {
+		"note": "Label when the hub has not supplied a recognized severity.",
+		"role": "status"
+	},
+	"mobile.team_bridge.alert.status": {
+		"note": "Monitor lifecycle state. {status} selects the arm and is never shown directly. Firing means the alert condition is active.",
+		"role": "status"
+	},
+	"mobile.team_bridge.alert.taken_by": {
+		"note": "Read-only claim state. {who} is the responder; {state} selects the arm. Waiting means approval is pending; this label opens no approval or claim controls.",
+		"role": "status"
+	},
+	"mobile.team_bridge.alert.test_badge": {
+		"note": "Short label on a synthetic test alert; it wakes nobody.",
+		"role": "status"
+	},
+	"mobile.team_bridge.alert.unclaimed": {
+		"note": "Read-only state when the hub says a claim was released or expired. Not shown if the hub did not report a claim.",
+		"role": "status"
+	},
 	"mobile.team_bridge.actions.a11y_react": {
 		"role": "button",
 		"note": "Screen-reader action on a Team Bridge message (VoiceOver rotor, TalkBack actions menu) that opens the message-actions sheet with its quick-reaction row. Also the hint on each quick-reaction emoji in that sheet. Imperative verb, like Slack's \"React\"."

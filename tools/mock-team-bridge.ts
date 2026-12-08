@@ -299,6 +299,80 @@ export function createTeamBridgeFixture(options: { root?: string } = {}) {
 			body: "Great. I'll verify **light and dark** frames before review.",
 		}),
 	];
+	// RenderRoot-shaped data, consumed by the same channel and replies HTTP
+	// paths as the real app. Keep the original body on the recovered root to
+	// prove the card's status comes from the live projection, not that body.
+	const alertSender = {
+		account_id: "iap_fixture",
+		kind: "integration" as const,
+		display_label: "Datadog",
+	};
+	const alertLabels = [
+		{ key: "env", value: "production" },
+		{ key: "service", value: "scraper" },
+	];
+	const alertLink = {
+		label: "Monitor",
+		host: "alerts.example.com",
+		url: "https://alerts.example.com/monitors/scraper-queue",
+	};
+	const alertHistory = thread
+		.filter((entry) => entry.seq >= 3)
+		.map((entry) => ({ ...entry, conversation_id: "bcv_humans" }))
+		.map((entry) => {
+			if (entry.seq === 3) {
+				return {
+					...entry,
+					sender: alertSender,
+					origin: "integration" as const,
+					body: [
+						"[SEV2] FIRING · Datadog",
+						"Scraper queue has no data",
+						String.raw`\*\*No data\*\* for \`scraper.queue.depth\` in the past 15 minutes.`,
+						String.raw`\- - -`,
+						String.raw`\[\[Monitor Status\]\(monitor.example.com\)\]`,
+						"env=production · service=scraper",
+						"Links: alerts.example.com",
+					].join("\n"),
+					alert_meta: {
+						source: "datadog",
+						severity: "sev2",
+						status: "firing",
+						fire_count: 3,
+						last_fired_at: at(1),
+						labels: alertLabels,
+						links: [alertLink],
+						claim_summary: {
+							state: "held",
+							holder_name: "Nova",
+							owner_name: "Ada",
+						},
+					},
+				};
+			}
+			if (entry.seq === 5) {
+				return {
+					...entry,
+					sender: alertSender,
+					origin: "integration" as const,
+					body: "[SEV1] FIRING · Datadog\nWorker heartbeat is missing\nNo heartbeat has arrived from the background workers.",
+					alert_meta: {
+						source: "datadog",
+						severity: "sev1",
+						status: "resolved",
+						resolved_at: at(10),
+						is_test: true,
+					},
+				};
+			}
+			return {
+				...entry,
+				body:
+					entry.seq === 4
+						? "I’ll check the production scraper logs."
+						: "Thanks. I’ll keep an eye on the **worker heartbeat**.",
+			};
+		});
 	// Long, paginated synthetic history exercises initial admission and prepend
 	// through the same HTTP contract as the hub, never by injecting DOM rows.
 	const polishHistories = new Map(
@@ -807,7 +881,7 @@ setInterval(()=>{try{
 										"Maximiliana Konstantinopoulou-Whitfield-Abernathy",
 								})),
 							}))
-						: qaCase === "integration_history"
+						: qaCase === "integration_history" || qaCase === "alert_cards"
 							? conversations.map((row) =>
 									row.id === "bcv_humans"
 										? { ...row, builtin: undefined, name: "alerts-scrapers" }
@@ -1167,11 +1241,15 @@ setInterval(()=>{try{
 				}
 				const id = path.split("/")[2];
 				const row = threadRows.find((c) => c.id === id);
-				const history = histories.get(id ?? "") ?? [];
+				const alertChannel = qaCase === "alert_cards" && id === "bcv_humans";
+				const history = alertChannel
+					? alertHistory
+					: (histories.get(id ?? "") ?? []);
 				if (
 					(qaCase === "threads" ||
 						qaCase === "reactions_details" ||
-						qaCase === "integration_history") &&
+						qaCase === "integration_history" ||
+						alertChannel) &&
 					id
 				) {
 					const thread = replyWorld(worldKey, id);

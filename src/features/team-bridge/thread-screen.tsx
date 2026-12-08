@@ -88,6 +88,8 @@ import { TOUCH_FLOOR, useCompactChrome } from "@/ui/layout";
 import { effectiveDuration, parseCubicBezier } from "@/ui/motion";
 import { DURATIONS, EASINGS } from "@/ui/tokens.gen";
 import { CONTROL_DISABLED_INK, cx } from "@/ui/variants";
+import { AlertCard } from "./alert-card";
+import { bridgeAlertCard } from "./alert-model";
 import {
 	addDraftImages,
 	createAttachmentDraft,
@@ -330,6 +332,9 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({
 			activeTextSelection() === hostId,
 	);
 	const referent = actionsOpen || selecting;
+	// Both the channel timeline and the reply screen mount this row; the card
+	// replaces only the body, not the message's action or attachment surfaces.
+	const alert = bridgeAlertCard(message);
 	return (
 		<Pressable
 			ref={origin}
@@ -415,7 +420,9 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({
 						</Text>
 					</View>
 				)}
-				{message.body === null ? (
+				{alert ? (
+					<AlertCard card={alert} host={host} locale={locale} />
+				) : message.body === null ? (
 					<Text
 						className="text-body-read italic text-ink-dim"
 						{...bodylessAccessibility}

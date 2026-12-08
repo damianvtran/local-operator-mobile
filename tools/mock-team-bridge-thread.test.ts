@@ -1,6 +1,10 @@
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { bridgeAlertCard } from "../src/features/team-bridge/alert-model";
+import { TENANT } from "../src/team-bridge/__tests__/fixtures";
+import { createHubClient } from "../src/team-bridge/client";
 import { messagePageSchema } from "../src/team-bridge/contract";
+import { isReplyThreadPageFor } from "../src/team-bridge/reply-threads";
 import { TEAM_BRIDGE_FIXTURE_TOKEN } from "../src/testing/team-bridge-token";
 import { createTeamBridgeFixture } from "./mock-team-bridge";
 
@@ -18,6 +22,41 @@ const get = (url: string, path: string) =>
 		headers: { authorization: `Bearer ${TEAM_BRIDGE_FIXTURE_TOKEN}` },
 	});
 const api = "/mock-hub/thread_polish/v1/messaging";
+
+it("serves alert cards in the actual history and reply-root client paths", async () => {
+	const url = await rig();
+	const client = createHubClient({
+		baseUrl: `${url}/mock-hub/alert_cards`,
+		accessToken: async () => TEAM_BRIDGE_FIXTURE_TOKEN,
+	});
+	const conversationId = "bcv_humans";
+	const rootId = "bcm_3";
+	const { messages } = await client.listMessages(TENANT, conversationId);
+	expect(messages.map((row) => row.conversation_id)).toEqual(
+		Array(4).fill(conversationId),
+	);
+	expect(messages.map((row) => [row.id, bridgeAlertCard(row)?.status])).toEqual(
+		[
+			["bcm_3", "firing"],
+			["bcm_4", undefined],
+			["bcm_5", "resolved"],
+			["bcm_6", undefined],
+		],
+	);
+	const page = await client.listReplies(TENANT, conversationId, rootId);
+	expect(page.replies).toHaveLength(3);
+	const target = { tenantId: TENANT, conversationId, rootId };
+	expect(isReplyThreadPageFor(page, target)).toBe(true);
+	expect(
+		isReplyThreadPageFor(page, { ...target, conversationId: "bcv_group" }),
+	).toBe(false);
+	expect(bridgeAlertCard(page.root)).toMatchObject({
+		status: "firing",
+		title: "Scraper queue has no data",
+		links: [{ host: "alerts.example.com" }],
+	});
+	expect(page.replies.every((row) => bridgeAlertCard(row) === null)).toBe(true);
+});
 
 describe("thread polish real HTTP evidence contract", () => {
 	it("returns long names and exclusive newest-first paginated history through actual routes", async () => {
