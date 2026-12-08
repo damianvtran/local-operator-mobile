@@ -5,8 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { afterEach, describe, expect, it } from "vitest";
+import { bridgeAlertCard } from "@/features/team-bridge/alert-model";
 import { OTHER_TENANT, SELF, TENANT } from "@/team-bridge/__tests__/fixtures";
 import { createHubClient } from "@/team-bridge/client";
+import { isReplyThreadPageFor } from "@/team-bridge/reply-threads";
 import { createTeamBridgeStore } from "@/team-bridge/store";
 import { TEAM_BRIDGE_FIXTURE_TOKEN } from "@/testing/team-bridge-token";
 
@@ -184,4 +186,73 @@ describe("default-on notice over the actual HTTP client", () => {
 			});
 		},
 	);
+});
+
+describe("alert cards over the actual HTTP client", () => {
+	it("serves alert cards in the actual history and reply-root client paths", async () => {
+		const fixture = await rig();
+		const { url } = await fixture.listen();
+		const client = createHubClient({
+			baseUrl: `${url}/mock-hub/alert_cards`,
+			accessToken: async () => TEAM_BRIDGE_FIXTURE_TOKEN,
+		});
+		const conversationId = "bcv_humans";
+		const rootId = "bcm_3";
+		const { messages } = await client.listMessages(TENANT, conversationId);
+		expect(messages.map((row) => row.conversation_id)).toEqual(
+			Array(4).fill(conversationId),
+		);
+		expect(
+			messages.map((row) => [row.id, bridgeAlertCard(row)?.status]),
+		).toEqual([
+			["bcm_3", "firing"],
+			["bcm_4", undefined],
+			["bcm_5", "resolved"],
+			["bcm_6", undefined],
+		]);
+		const page = await client.listReplies(TENANT, conversationId, rootId);
+		expect(page.replies).toHaveLength(3);
+		const target = { tenantId: TENANT, conversationId, rootId };
+		expect(isReplyThreadPageFor(page, target)).toBe(true);
+		expect(
+			isReplyThreadPageFor(page, { ...target, conversationId: "bcv_group" }),
+		).toBe(false);
+		expect(bridgeAlertCard(page.root)).toMatchObject({
+			status: "firing",
+			title: "Scraper queue has no data",
+			links: [{ host: "alerts.example.com" }],
+		});
+		expect(page.replies.every((row) => bridgeAlertCard(row) === null)).toBe(
+			true,
+		);
+	});
+
+	it("opts into a phone-width history pairing recovery with quieter firing severities", async () => {
+		const fixture = await rig();
+		const { url } = await fixture.listen();
+		const client = createHubClient({
+			baseUrl: `${url}/mock-hub/alert_badge_states`,
+			accessToken: async () => TEAM_BRIDGE_FIXTURE_TOKEN,
+		});
+		const { messages } = await client.listMessages(TENANT, "bcv_humans");
+		expect(
+			messages.map((row) => {
+				const card = bridgeAlertCard(row);
+				return [card?.status, card?.level, card?.isTest];
+			}),
+		).toEqual([
+			["resolved", "1", true],
+			["firing", "3", false],
+			["firing", "4", false],
+			["firing", undefined, false],
+		]);
+		const phone = await get(
+			url,
+			"/__phone?case=alert_badge_states&thread=1&width=320",
+		);
+		expect(phone.status).toBe(200);
+		const markup = await phone.text();
+		expect(markup).toContain("width:320px;height:844px");
+		expect(markup).toContain("tb-fixture=alert_badge_states");
+	});
 });

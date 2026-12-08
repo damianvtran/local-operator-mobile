@@ -1359,6 +1359,21 @@ export type CatalogueKey =
 	| "mobile.team_bridge.actions.reply_in_thread"
 	| "mobile.team_bridge.actions.select_text"
 	| "mobile.team_bridge.actions.title"
+	| "mobile.team_bridge.alert.fire_count"
+	| "mobile.team_bridge.alert.group_count"
+	| "mobile.team_bridge.alert.holder_for_owner"
+	| "mobile.team_bridge.alert.holder_unknown"
+	| "mobile.team_bridge.alert.last_fired"
+	| "mobile.team_bridge.alert.open_labelled"
+	| "mobile.team_bridge.alert.open_on"
+	| "mobile.team_bridge.alert.resolved_at"
+	| "mobile.team_bridge.alert.resolved_unclaimed"
+	| "mobile.team_bridge.alert.severity"
+	| "mobile.team_bridge.alert.severity_unknown"
+	| "mobile.team_bridge.alert.status"
+	| "mobile.team_bridge.alert.taken_by"
+	| "mobile.team_bridge.alert.test_badge"
+	| "mobile.team_bridge.alert.unclaimed"
 	| "mobile.team_bridge.attachment.add"
 	| "mobile.team_bridge.attachment.attached_summary"
 	| "mobile.team_bridge.attachment.cannot_send"
@@ -2758,6 +2773,11 @@ export type NoParamKey =
 	| "mobile.team_bridge.actions.reply_in_thread"
 	| "mobile.team_bridge.actions.select_text"
 	| "mobile.team_bridge.actions.title"
+	| "mobile.team_bridge.alert.holder_unknown"
+	| "mobile.team_bridge.alert.resolved_unclaimed"
+	| "mobile.team_bridge.alert.severity_unknown"
+	| "mobile.team_bridge.alert.test_badge"
+	| "mobile.team_bridge.alert.unclaimed"
 	| "mobile.team_bridge.attachment.add"
 	| "mobile.team_bridge.attachment.cannot_send"
 	| "mobile.team_bridge.attachment.close"
@@ -4322,6 +4342,21 @@ export type MessageParams = {
 	"mobile.team_bridge.actions.reply_in_thread": NoParams;
 	"mobile.team_bridge.actions.select_text": NoParams;
 	"mobile.team_bridge.actions.title": NoParams;
+	"mobile.team_bridge.alert.fire_count": { count: number };
+	"mobile.team_bridge.alert.group_count": { resolved: string | number; total: number };
+	"mobile.team_bridge.alert.holder_for_owner": { holder: string | number; owner: string | number };
+	"mobile.team_bridge.alert.holder_unknown": NoParams;
+	"mobile.team_bridge.alert.last_fired": { time: string | number };
+	"mobile.team_bridge.alert.open_labelled": { host: string | number; label: string | number };
+	"mobile.team_bridge.alert.open_on": { host: string | number };
+	"mobile.team_bridge.alert.resolved_at": { time: string | number };
+	"mobile.team_bridge.alert.resolved_unclaimed": NoParams;
+	"mobile.team_bridge.alert.severity": { level: string | number; worst: string };
+	"mobile.team_bridge.alert.severity_unknown": NoParams;
+	"mobile.team_bridge.alert.status": { status: string };
+	"mobile.team_bridge.alert.taken_by": { who: string | number; state: string };
+	"mobile.team_bridge.alert.test_badge": NoParams;
+	"mobile.team_bridge.alert.unclaimed": NoParams;
 	"mobile.team_bridge.attachment.add": NoParams;
 	"mobile.team_bridge.attachment.attached_summary": { count: number };
 	"mobile.team_bridge.attachment.cannot_send": NoParams;
@@ -5975,6 +6010,21 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.team_bridge.actions.reply_in_thread": "Reply in thread",
 	"mobile.team_bridge.actions.select_text": "Select text",
 	"mobile.team_bridge.actions.title": "Message actions",
+	"mobile.team_bridge.alert.fire_count": "{count, plural, one {Fired # time} other {Fired # times}}",
+	"mobile.team_bridge.alert.group_count": "{total, plural, one {# alert} other {# alerts}}, {resolved} resolved",
+	"mobile.team_bridge.alert.holder_for_owner": "{holder} for {owner}",
+	"mobile.team_bridge.alert.holder_unknown": "A responder",
+	"mobile.team_bridge.alert.last_fired": "last {time}",
+	"mobile.team_bridge.alert.open_labelled": "{label} on {host}",
+	"mobile.team_bridge.alert.open_on": "Open on {host}",
+	"mobile.team_bridge.alert.resolved_at": "resolved {time}",
+	"mobile.team_bridge.alert.resolved_unclaimed": "Resolved with no responder",
+	"mobile.team_bridge.alert.severity": "{worst, select, yes {Worst SEV{level}} other {SEV{level}}}",
+	"mobile.team_bridge.alert.severity_unknown": "Severity unknown",
+	"mobile.team_bridge.alert.status": "{status, select, firing {Firing} mitigated {Mitigated} resolved {Resolved} other {Status unknown}}",
+	"mobile.team_bridge.alert.taken_by": "{state, select, waiting {{who} is waiting for approval} escalated {Escalated: {who} did not finish in time} other {Claimed: {who}}}",
+	"mobile.team_bridge.alert.test_badge": "Test",
+	"mobile.team_bridge.alert.unclaimed": "No responder has taken this alert",
 	"mobile.team_bridge.attachment.add": "Add image",
 	"mobile.team_bridge.attachment.attached_summary": "{count, plural, one {# image attached} other {# images attached}}",
 	"mobile.team_bridge.attachment.cannot_send": "Can't send",
@@ -7613,6 +7663,21 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.team_bridge.actions.reply_in_thread": { role: "button", note: "Row in the message-actions sheet that opens this message's reply thread (starting one if it has no replies yet) with the reply box focused. Same wording as mobile.team_bridge.reply_thread.reply; keep them identical." },
 	"mobile.team_bridge.actions.select_text": { role: "button", note: "Row in the message-actions sheet that lets the reader select part of the message with drag handles, then copy or share it. Slack's label for the same action. Also a screen-reader action on the message." },
 	"mobile.team_bridge.actions.title": { role: "heading", note: "Accessible name and title of the sheet that rises when a Team Bridge message is long-pressed (Slack-style message menu). Names the menu, not an action." },
+	"mobile.team_bridge.alert.fire_count": { role: "meta", note: "{count} is the total number of times this alert fired; shown when greater than one." },
+	"mobile.team_bridge.alert.group_count": { role: "meta", note: "{total} counts alerts in the group; {resolved} counts those that have recovered." },
+	"mobile.team_bridge.alert.holder_for_owner": { role: "meta", note: "A responder agent named {holder} working for the account of {owner}; their display names are not translated." },
+	"mobile.team_bridge.alert.holder_unknown": { role: "meta", note: "Substitute for the responder name in a held claim when the hub did not report a display name." },
+	"mobile.team_bridge.alert.last_fired": { role: "meta", note: "{time} is the locally formatted clock time when the alert last fired. Can follow a separator after the fire count." },
+	"mobile.team_bridge.alert.open_labelled": { role: "button", note: "Monitoring-tool link. {label} is vendor text; {host} is the verified destination hostname, which must always remain visible." },
+	"mobile.team_bridge.alert.open_on": { role: "button", note: "Monitoring-tool link without a vendor label. {host} is the verified destination hostname, which must always remain visible." },
+	"mobile.team_bridge.alert.resolved_at": { role: "meta", note: "{time} is the locally formatted clock time when the hub recorded recovery. Can follow a separator after the fire count." },
+	"mobile.team_bridge.alert.resolved_unclaimed": { role: "status", note: "Read-only claim state for an alert that recovered and has no active responder." },
+	"mobile.team_bridge.alert.severity": { role: "status", note: "Severity on an alert card; {level} is the digit 1–4 in the literal SEV scale. {worst}=yes shows the most severe alert in a group." },
+	"mobile.team_bridge.alert.severity_unknown": { role: "status", note: "Label when the hub has not supplied a recognized severity." },
+	"mobile.team_bridge.alert.status": { role: "status", note: "Monitor lifecycle state. {status} selects the arm and is never shown directly. Firing means the alert condition is active." },
+	"mobile.team_bridge.alert.taken_by": { role: "status", note: "Read-only claim state. {who} is the responder; {state} selects the arm. Waiting means approval is pending; this label opens no approval or claim controls." },
+	"mobile.team_bridge.alert.test_badge": { role: "status", note: "Short label on a synthetic test alert; it wakes nobody." },
+	"mobile.team_bridge.alert.unclaimed": { role: "status", note: "Read-only state when the hub says a claim was released or expired. Not shown if the hub did not report a claim." },
 	"mobile.team_bridge.attachment.add": { role: "button", note: "Team Bridge image attachments: add. Preserve all ICU arguments. Counts refer to images, never messages. No public URL, automatic resend, enrollment or guaranteed upload is implied. " },
 	"mobile.team_bridge.attachment.attached_summary": { role: "status", note: "Team Bridge image attachments: attached_summary. Preserve all ICU arguments. Counts refer to images, never messages. No public URL, automatic resend, enrollment or guaranteed upload is implied. " },
 	"mobile.team_bridge.attachment.cannot_send": { role: "status", note: "Team Bridge image attachments: cannot_send. Preserve all ICU arguments. Counts refer to images, never messages. No public URL, automatic resend, enrollment or guaranteed upload is implied. Remove only the failing chip; retry is not available for final refusals." },
@@ -9265,6 +9330,21 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.actions.reply_in_thread": "Responder en el hilo",
 		"mobile.team_bridge.actions.select_text": "Seleccionar texto",
 		"mobile.team_bridge.actions.title": "Acciones del mensaje",
+		"mobile.team_bridge.alert.fire_count": "{count, plural, one {Se activó # vez} many {Se activó # veces} other {Se activó # veces}}",
+		"mobile.team_bridge.alert.group_count": "{total, plural, one {# alerta} many {# alertas} other {# alertas}}, resueltas: {resolved}",
+		"mobile.team_bridge.alert.holder_for_owner": "{holder} para {owner}",
+		"mobile.team_bridge.alert.holder_unknown": "Un respondedor",
+		"mobile.team_bridge.alert.last_fired": "última a las {time}",
+		"mobile.team_bridge.alert.open_labelled": "{label} en {host}",
+		"mobile.team_bridge.alert.open_on": "Abrir en {host}",
+		"mobile.team_bridge.alert.resolved_at": "resuelta a las {time}",
+		"mobile.team_bridge.alert.resolved_unclaimed": "Resuelta sin respondedor",
+		"mobile.team_bridge.alert.severity": "{worst, select, yes {Máx. SEV{level}} other {SEV{level}}}",
+		"mobile.team_bridge.alert.severity_unknown": "Gravedad desconocida",
+		"mobile.team_bridge.alert.status": "{status, select, firing {Activa} mitigated {Mitigada} resolved {Resuelta} other {Estado desconocido}}",
+		"mobile.team_bridge.alert.taken_by": "{state, select, waiting {{who} espera aprobación} escalated {Escalada: {who} no terminó a tiempo} other {Atendida: {who}}}",
+		"mobile.team_bridge.alert.test_badge": "Prueba",
+		"mobile.team_bridge.alert.unclaimed": "Ningún respondedor ha tomado esta alerta",
 		"mobile.team_bridge.attachment.add": "Añadir imagen",
 		"mobile.team_bridge.attachment.attached_summary": "{count, plural, one {# imagen adjunta} other {# imágenes adjuntas}}",
 		"mobile.team_bridge.attachment.cannot_send": "No se puede enviar",
@@ -10901,6 +10981,21 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.actions.reply_in_thread": "Répondre dans le fil",
 		"mobile.team_bridge.actions.select_text": "Sélectionner le texte",
 		"mobile.team_bridge.actions.title": "Actions sur le message",
+		"mobile.team_bridge.alert.fire_count": "{count, plural, one {Déclenchée # fois} many {Déclenchée # fois} other {Déclenchée # fois}}",
+		"mobile.team_bridge.alert.group_count": "{total, plural, one {# alerte} many {# d’alertes} other {# alertes}}, résolues : {resolved}",
+		"mobile.team_bridge.alert.holder_for_owner": "{holder} pour {owner}",
+		"mobile.team_bridge.alert.holder_unknown": "Un intervenant",
+		"mobile.team_bridge.alert.last_fired": "dernière à {time}",
+		"mobile.team_bridge.alert.open_labelled": "{label} sur {host}",
+		"mobile.team_bridge.alert.open_on": "Ouvrir sur {host}",
+		"mobile.team_bridge.alert.resolved_at": "résolue à {time}",
+		"mobile.team_bridge.alert.resolved_unclaimed": "Résolue sans intervenant",
+		"mobile.team_bridge.alert.severity": "{worst, select, yes {Max. SEV{level}} other {SEV{level}}}",
+		"mobile.team_bridge.alert.severity_unknown": "Gravité inconnue",
+		"mobile.team_bridge.alert.status": "{status, select, firing {Active} mitigated {Atténuée} resolved {Résolue} other {État inconnu}}",
+		"mobile.team_bridge.alert.taken_by": "{state, select, waiting {{who} attend une approbation} escalated {Escaladée : {who} n’a pas terminé à temps} other {Prise en charge : {who}}}",
+		"mobile.team_bridge.alert.test_badge": "Test",
+		"mobile.team_bridge.alert.unclaimed": "Aucun intervenant n’a pris cette alerte",
 		"mobile.team_bridge.attachment.add": "Ajouter une image",
 		"mobile.team_bridge.attachment.attached_summary": "{count, plural, one {# image jointe} other {# images jointes}}",
 		"mobile.team_bridge.attachment.cannot_send": "Envoi impossible",
@@ -12537,6 +12632,21 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.actions.reply_in_thread": "थ्रेड में जवाब दें",
 		"mobile.team_bridge.actions.select_text": "टेक्स्ट चुनें",
 		"mobile.team_bridge.actions.title": "संदेश की कार्रवाइयाँ",
+		"mobile.team_bridge.alert.fire_count": "{count, plural, one {# बार सक्रिय हुआ} other {# बार सक्रिय हुआ}}",
+		"mobile.team_bridge.alert.group_count": "{total, plural, one {# अलर्ट} other {# अलर्ट}}, हल: {resolved}",
+		"mobile.team_bridge.alert.holder_for_owner": "{owner} की ओर से {holder}",
+		"mobile.team_bridge.alert.holder_unknown": "एक रिस्पॉन्डर",
+		"mobile.team_bridge.alert.last_fired": "आख़िरी बार {time}",
+		"mobile.team_bridge.alert.open_labelled": "{host} पर {label}",
+		"mobile.team_bridge.alert.open_on": "{host} पर खोलें",
+		"mobile.team_bridge.alert.resolved_at": "{time} पर हल हुआ",
+		"mobile.team_bridge.alert.resolved_unclaimed": "बिना रिस्पॉन्डर के हल हो गया",
+		"mobile.team_bridge.alert.severity": "{worst, select, yes {सबसे गंभीर SEV{level}} other {SEV{level}}}",
+		"mobile.team_bridge.alert.severity_unknown": "गंभीरता अज्ञात",
+		"mobile.team_bridge.alert.status": "{status, select, firing {सक्रिय} mitigated {कम किया गया} resolved {हल हो गया} other {स्थिति अज्ञात}}",
+		"mobile.team_bridge.alert.taken_by": "{state, select, waiting {{who} स्वीकृति का इंतज़ार कर रहा है} escalated {आगे बढ़ाया गया: {who} समय पर पूरा नहीं कर सका} other {लिया गया: {who}}}",
+		"mobile.team_bridge.alert.test_badge": "परीक्षण",
+		"mobile.team_bridge.alert.unclaimed": "किसी रिस्पॉन्डर ने यह अलर्ट नहीं लिया",
 		"mobile.team_bridge.attachment.add": "चित्र जोड़ें",
 		"mobile.team_bridge.attachment.attached_summary": "{count, plural, one {# चित्र जोड़ा गया} other {# चित्र जोड़े गए}}",
 		"mobile.team_bridge.attachment.cannot_send": "भेज नहीं सकते",
@@ -14173,6 +14283,21 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.actions.reply_in_thread": "Ответить в ветке",
 		"mobile.team_bridge.actions.select_text": "Выделить текст",
 		"mobile.team_bridge.actions.title": "Действия с сообщением",
+		"mobile.team_bridge.alert.fire_count": "{count, plural, one {Сработало # раз} few {Сработало # раза} many {Сработало # раз} other {Сработало # раза}}",
+		"mobile.team_bridge.alert.group_count": "{total, plural, one {# оповещение} few {# оповещения} many {# оповещений} other {# оповещения}}, устранено: {resolved}",
+		"mobile.team_bridge.alert.holder_for_owner": "{holder} от имени {owner}",
+		"mobile.team_bridge.alert.holder_unknown": "Ответственный агент",
+		"mobile.team_bridge.alert.last_fired": "последнее в {time}",
+		"mobile.team_bridge.alert.open_labelled": "{label} на {host}",
+		"mobile.team_bridge.alert.open_on": "Открыть на {host}",
+		"mobile.team_bridge.alert.resolved_at": "устранено в {time}",
+		"mobile.team_bridge.alert.resolved_unclaimed": "Устранено, никто не брал",
+		"mobile.team_bridge.alert.severity": "{worst, select, yes {Макс. SEV{level}} other {SEV{level}}}",
+		"mobile.team_bridge.alert.severity_unknown": "Важность неизвестна",
+		"mobile.team_bridge.alert.status": "{status, select, firing {Активно} mitigated {Смягчено} resolved {Устранено} other {Статус неизвестен}}",
+		"mobile.team_bridge.alert.taken_by": "{state, select, waiting {{who} ждёт одобрения} escalated {Эскалировано: {who} не успел вовремя} other {Взял: {who}}}",
+		"mobile.team_bridge.alert.test_badge": "Тест",
+		"mobile.team_bridge.alert.unclaimed": "Никто ещё не взял это оповещение",
 		"mobile.team_bridge.attachment.add": "Добавить изображение",
 		"mobile.team_bridge.attachment.attached_summary": "{count, plural, one {Прикреплено # изображение} few {Прикреплено # изображения} many {Прикреплено # изображений} other {Прикреплено # изображения}}",
 		"mobile.team_bridge.attachment.cannot_send": "Нельзя отправить",
@@ -15809,6 +15934,21 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.actions.reply_in_thread": "تھریڈ میں جواب دیں",
 		"mobile.team_bridge.actions.select_text": "متن منتخب کریں",
 		"mobile.team_bridge.actions.title": "پیغام کی کارروائیاں",
+		"mobile.team_bridge.alert.fire_count": "{count, plural, one {# بار فعال ہوا} other {# بار فعال ہوا}}",
+		"mobile.team_bridge.alert.group_count": "{total, plural, one {# الرٹ} other {# الرٹس}}، حل شدہ: {resolved}",
+		"mobile.team_bridge.alert.holder_for_owner": "{owner} کی طرف سے {holder}",
+		"mobile.team_bridge.alert.holder_unknown": "ایک جواب دہندہ",
+		"mobile.team_bridge.alert.last_fired": "آخری بار {time}",
+		"mobile.team_bridge.alert.open_labelled": "{host} پر {label}",
+		"mobile.team_bridge.alert.open_on": "{host} پر کھولیں",
+		"mobile.team_bridge.alert.resolved_at": "{time} پر حل ہوا",
+		"mobile.team_bridge.alert.resolved_unclaimed": "کسی جواب دہندہ کے بغیر حل ہو گیا",
+		"mobile.team_bridge.alert.severity": "{worst, select, yes {بدترین SEV{level}} other {SEV{level}}}",
+		"mobile.team_bridge.alert.severity_unknown": "شدت نامعلوم",
+		"mobile.team_bridge.alert.status": "{status, select, firing {فعال} mitigated {کم کیا گیا} resolved {حل ہو گیا} other {حالت نامعلوم}}",
+		"mobile.team_bridge.alert.taken_by": "{state, select, waiting {{who} منظوری کا انتظار کر رہا ہے} escalated {آگے بڑھایا گیا: {who} وقت پر مکمل نہیں کر سکا} other {لیا گیا: {who}}}",
+		"mobile.team_bridge.alert.test_badge": "ٹیسٹ",
+		"mobile.team_bridge.alert.unclaimed": "کسی جواب دہندہ نے یہ الرٹ نہیں لیا",
 		"mobile.team_bridge.attachment.add": "تصویر شامل کریں",
 		"mobile.team_bridge.attachment.attached_summary": "{count, plural, one {# تصویر شامل کی گئی} other {# تصاویر شامل کی گئیں}}",
 		"mobile.team_bridge.attachment.cannot_send": "بھیج نہیں سکتے",
@@ -17445,6 +17585,21 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.actions.reply_in_thread": "Trả lời trong chuỗi",
 		"mobile.team_bridge.actions.select_text": "Chọn văn bản",
 		"mobile.team_bridge.actions.title": "Thao tác với tin nhắn",
+		"mobile.team_bridge.alert.fire_count": "{count, plural, other {Đã kích hoạt # lần}}",
+		"mobile.team_bridge.alert.group_count": "{total, plural, other {# cảnh báo}}, {resolved} đã khắc phục",
+		"mobile.team_bridge.alert.holder_for_owner": "{holder} thay cho {owner}",
+		"mobile.team_bridge.alert.holder_unknown": "Một tác nhân",
+		"mobile.team_bridge.alert.last_fired": "lần cuối {time}",
+		"mobile.team_bridge.alert.open_labelled": "{label} trên {host}",
+		"mobile.team_bridge.alert.open_on": "Mở trên {host}",
+		"mobile.team_bridge.alert.resolved_at": "khắc phục lúc {time}",
+		"mobile.team_bridge.alert.resolved_unclaimed": "Đã khắc phục, không có ai nhận",
+		"mobile.team_bridge.alert.severity": "{worst, select, yes {SEV{level} cao nhất} other {SEV{level}}}",
+		"mobile.team_bridge.alert.severity_unknown": "Không rõ mức độ",
+		"mobile.team_bridge.alert.status": "{status, select, firing {Đang báo} mitigated {Đã giảm nhẹ} resolved {Đã khắc phục} other {Không rõ trạng thái}}",
+		"mobile.team_bridge.alert.taken_by": "{state, select, waiting {{who} đang chờ phê duyệt} escalated {Đã chuyển cấp: {who} không hoàn thành kịp} other {Đã nhận: {who}}}",
+		"mobile.team_bridge.alert.test_badge": "Thử nghiệm",
+		"mobile.team_bridge.alert.unclaimed": "Chưa có ai nhận cảnh báo này",
 		"mobile.team_bridge.attachment.add": "Thêm hình ảnh",
 		"mobile.team_bridge.attachment.attached_summary": "{count, plural, other {Đã đính kèm # hình ảnh}}",
 		"mobile.team_bridge.attachment.cannot_send": "Không thể gửi",
@@ -19081,6 +19236,21 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.actions.reply_in_thread": "在话题中回复",
 		"mobile.team_bridge.actions.select_text": "选择文本",
 		"mobile.team_bridge.actions.title": "消息操作",
+		"mobile.team_bridge.alert.fire_count": "{count, plural, other {已触发#次}}",
+		"mobile.team_bridge.alert.group_count": "{total, plural, other {#条告警}}，已恢复{resolved}条",
+		"mobile.team_bridge.alert.holder_for_owner": "{holder}（代表{owner}）",
+		"mobile.team_bridge.alert.holder_unknown": "某位响应者",
+		"mobile.team_bridge.alert.last_fired": "最近一次{time}",
+		"mobile.team_bridge.alert.open_labelled": "{host}上的{label}",
+		"mobile.team_bridge.alert.open_on": "在{host}中打开",
+		"mobile.team_bridge.alert.resolved_at": "{time}已恢复",
+		"mobile.team_bridge.alert.resolved_unclaimed": "已恢复，无人认领",
+		"mobile.team_bridge.alert.severity": "{worst, select, yes {最高SEV{level}} other {SEV{level}}}",
+		"mobile.team_bridge.alert.severity_unknown": "严重级别未知",
+		"mobile.team_bridge.alert.status": "{status, select, firing {告警中} mitigated {已缓解} resolved {已恢复} other {状态未知}}",
+		"mobile.team_bridge.alert.taken_by": "{state, select, waiting {{who}正在等待批准} escalated {已升级：{who}未能及时完成} other {已认领：{who}}}",
+		"mobile.team_bridge.alert.test_badge": "测试",
+		"mobile.team_bridge.alert.unclaimed": "尚无响应者认领此告警",
 		"mobile.team_bridge.attachment.add": "添加图片",
 		"mobile.team_bridge.attachment.attached_summary": "{count, plural, other {已附加 # 张图片}}",
 		"mobile.team_bridge.attachment.cannot_send": "无法发送",

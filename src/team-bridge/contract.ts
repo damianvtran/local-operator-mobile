@@ -266,7 +266,61 @@ const messageOrigin = z
 	.enum(["human", "agent", "system", "integration"])
 	.or(unknownProvenance);
 
-export const messageSchema = z
+// The hub owns the alert state. Optional leaves fail independently so an
+// older or newer hub can never make an otherwise valid message unreadable.
+const alertText = z.string().max(512).optional().catch(undefined);
+const alertCount = z.number().int().nonnegative().optional().catch(undefined);
+const alertFlag = z.boolean().optional().catch(undefined);
+const alertTime = z.iso.datetime({ offset: true }).optional().catch(undefined);
+const alertMetaSchema = z.object({
+	source: alertText,
+	severity: alertText,
+	status: alertText,
+	fire_count: alertCount,
+	first_fired_at: alertTime,
+	last_fired_at: alertTime,
+	resolved_at: alertTime,
+	grouped_count: alertCount,
+	group_resolved_count: alertCount,
+	storm: alertFlag,
+	is_test: alertFlag,
+	labels: z
+		.array(
+			z
+				.object({ key: z.string().max(128), value: z.string().max(256) })
+				.nullable()
+				.catch(null),
+		)
+		.max(64)
+		.optional()
+		.catch(undefined),
+	links: z
+		.array(
+			z
+				.object({
+					label: z.string().max(128).optional().catch(undefined),
+					host: z.string().max(253),
+					url: z.string().max(2048),
+				})
+				.nullable()
+				.catch(null),
+		)
+		.max(16)
+		.optional()
+		.catch(undefined),
+	claim_summary: z
+		.object({
+			state: z.string().max(32).optional().catch(undefined),
+			holder_name: z.string().max(64).optional().catch(undefined),
+			owner_name: z.string().max(64).optional().catch(undefined),
+			waiting_approval: alertFlag,
+		})
+		.optional()
+		.catch(undefined),
+});
+export type AlertMeta = z.infer<typeof alertMetaSchema>;
+
+const messageWireSchema = z
 	.looseObject({
 		id,
 		conversation_id: id,
@@ -357,13 +411,33 @@ export const messageSchema = z
 		 * render the same (no pill row, zero added height).
 		 */
 		reactions: historyReactionsSchema.optional().catch(undefined),
+		alert_meta: alertMetaSchema.optional().catch(undefined),
 	})
 	.transform((message) => {
+		if (message.alert_meta === undefined) delete message.alert_meta;
 		// A malformed non-array projection is absence, not an authorized empty
 		// attestation. Zod parses a fresh object; the caller's wire input is intact.
 		if (message.delivery_states === undefined) delete message.delivery_states;
 		return message;
 	});
+
+export const messageSchema = z.preprocess((wire) => {
+	if (!wire || typeof wire !== "object" || !("alert_meta" in wire)) return wire;
+	// Check raw provenance first: a malformed reply pointer may be dropped by
+	// the thread projection, but must not promote that reply to an alert root.
+	// The hub omits the pointer for roots (an empty string is its zero value).
+	if (
+		"origin" in wire &&
+		wire.origin === "integration" &&
+		(!("thread_root_id" in wire) ||
+			wire.thread_root_id === undefined ||
+			wire.thread_root_id === "")
+	) {
+		return wire;
+	}
+	const { alert_meta: _, ...message } = wire;
+	return message;
+}, messageWireSchema);
 export type Message = z.infer<typeof messageSchema>;
 
 /**

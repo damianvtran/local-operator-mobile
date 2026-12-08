@@ -6,8 +6,31 @@ import { CATALOGUES, renderFor, SHIPPED_LOCALES } from "@/i18n";
  * wire enum may be concatenated into a translated label. Real rendered frames
  * and independent linguistic audit still own line breaking and idiomatic copy. */
 describe("Team Bridge copy", () => {
-	// Keep the added surface explicit: cardinality alone cannot catch a renamed or
-	// substituted key, and every shipped locale must own this same message set.
+	// Keep the added surfaces explicit: cardinality alone cannot catch a renamed or
+	// substituted key, and every shipped locale must own the same message sets.
+	it.each(SHIPPED_LOCALES)("owns the alert key contract in %s", (locale) => {
+		expect(
+			Object.keys(CATALOGUES[locale])
+				.filter((key) => key.startsWith("mobile.team_bridge.alert."))
+				.sort(),
+		).toEqual([
+			"mobile.team_bridge.alert.fire_count",
+			"mobile.team_bridge.alert.group_count",
+			"mobile.team_bridge.alert.holder_for_owner",
+			"mobile.team_bridge.alert.holder_unknown",
+			"mobile.team_bridge.alert.last_fired",
+			"mobile.team_bridge.alert.open_labelled",
+			"mobile.team_bridge.alert.open_on",
+			"mobile.team_bridge.alert.resolved_at",
+			"mobile.team_bridge.alert.resolved_unclaimed",
+			"mobile.team_bridge.alert.severity",
+			"mobile.team_bridge.alert.severity_unknown",
+			"mobile.team_bridge.alert.status",
+			"mobile.team_bridge.alert.taken_by",
+			"mobile.team_bridge.alert.test_badge",
+			"mobile.team_bridge.alert.unclaimed",
+		]);
+	});
 	it.each(SHIPPED_LOCALES)(
 		"owns the attachment key contract in %s",
 		(locale) => {
@@ -128,8 +151,9 @@ describe("Team Bridge copy", () => {
 		// sample, sample_none, sample_notice, show_less, show_more, you_reacted;
 		// reply_thread.last_reply. Counted in all eight merged JSON catalogues:
 		// 211 + 9 = 220; +1 card_body.thread_reply; +1 profile.unknown_sender.
+		// #458: +15 alert.* keys, for a total of 237.
 		// Keep the literal count so unrelated additions still fail.
-		expect(keys).toHaveLength(222);
+		expect(keys).toHaveLength(237);
 		expect(keys).toContain("mobile.team_bridge.profile.unknown_sender");
 		expect(keys.sort()).toEqual(
 			Object.keys(CATALOGUES.en)

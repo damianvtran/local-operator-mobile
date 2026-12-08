@@ -991,6 +991,7 @@ export const SURFACE = {
 	teamBridgeDefaultOnNotice: "team-bridge-default-on-notice",
 	teamBridgeGateSkeleton: "team-bridge-gate-skeleton",
 	teamBridgeMessages: "team-bridge-messages",
+	teamBridgeAlertCard: "team-bridge-alert-card",
 	teamBridgeNoticeError: "team-bridge-notice-error",
 	teamBridgeNoticeText: "team-bridge-notice-text",
 	teamBridgeDeliveryHelpSheet: "team-bridge-delivery-help-sheet",
