@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { TranscriptEntry } from "@/contracts";
 import { withInlineUi } from "@/features/session/live-inline-ui";
+import { buildToolGroupHeader } from "@/features/session/tool-group-header-model";
 import {
 	barAccessibleName,
 	barPhrases,
@@ -18,6 +19,7 @@ import {
 	type QuietGroup,
 	quietGroupOfSpan,
 	quietGroupsOf,
+	syncSegmentStartAnchors,
 	type TranscriptItem,
 	type TurnBarFacts,
 	type TurnView,
@@ -1931,4 +1933,1213 @@ it("accepts the actual live Bridge projection notice and drops only malformed op
 	expect(malformed.success).toBe(true);
 	if (malformed.success)
 		expect(malformed.data.details.bridge_receipt).toBeUndefined();
+});
+
+describe("wake invocation-boundary splitting and intent/timer isolation", () => {
+	const wake = (id: string, over: Partial<TranscriptEntry> = {}) =>
+		row({
+			id,
+			kind: "notice",
+			custom_type: "wake_prompt",
+			text: `wake ${id}`,
+			details: { notice_kind: "wake" },
+			...over,
+		});
+
+	const intentTool = (
+		id: string,
+		over: Partial<TranscriptEntry> = {},
+	): TranscriptEntry =>
+		row({
+			id,
+			kind: "tool",
+			tool_call_id: `call-${id}`,
+			tool_name: "bash",
+			tool_state: "done",
+			elapsed_s: 1,
+			...over,
+		});
+
+	const runList = (
+		entries: readonly TranscriptEntry[],
+		options: {
+			live: boolean;
+			expanded?: ReadonlySet<string>;
+			latch?: ReadonlyMap<string, LatchedTurn>;
+			groupLatch?: ReadonlyMap<string, QuietGroup>;
+		},
+	) => {
+		const expanded = options.expanded ?? new Set<string>();
+		const plan = condensePlan({
+			entries,
+			expanded,
+			latch: options.latch ?? new Map(),
+			live: options.live,
+		});
+		const grouped = groupPlan({
+			items: plan.items,
+			expanded,
+			latch: options.groupLatch ?? new Map(),
+		});
+		return { plan, grouped };
+	};
+
+	const barsOf = (items: readonly TranscriptItem[]) =>
+		items.filter(
+			(item): item is Extract<TranscriptItem, { kind: "bar" }> =>
+				item.kind === "bar",
+		);
+
+	const expectBar = (
+		bars: readonly Extract<TranscriptItem, { kind: "bar" }>[],
+		index: number,
+	): Extract<TranscriptItem, { kind: "bar" }> => {
+		const bar = bars[index];
+		expect(bar).toBeDefined();
+		if (bar === undefined) {
+			throw new Error(`Expected bar at index ${index}`);
+		}
+		return bar;
+	};
+
+	it("splits an active new wake from a prior settled wake and isolates intent, duration, and timer anchor", () => {
+		const tWake1 = 1_000_000;
+		const tWake2 = tWake1 + 4 * 60 * 60 * 1000; // 4 hours later
+
+		// Frame 1: earlier wake running 4 hours ago anchors its own bar.
+		const wake1Live = runList(
+			[
+				user("u1"),
+				answer("a1", "Scheduled"),
+				wake("w1", { invocation_start: true }),
+				intentTool("t1", {
+					tool_state: "running",
+					elapsed_s: 3,
+					intent: "Old check",
+				}),
+			],
+			{ live: true },
+		);
+		const anchorsAtWake1 = syncSegmentStartAnchors(
+			new Map(),
+			wake1Live.grouped.items,
+			tWake1,
+		);
+		expect(barsOf(wake1Live.grouped.items)).toHaveLength(1);
+		const wake1BarKey = expectBar(barsOf(wake1Live.grouped.items), 0).turnKey;
+		expect(anchorsAtWake1.get(wake1BarKey)).toBe(tWake1 - 3_000);
+
+		// Frame 2: 4 hours later, wake 1 is settled (20s) and wake 2 is running (2s).
+		const entriesWake2 = [
+			user("u1"),
+			answer("a1", "Scheduled"),
+			wake("w1", { invocation_start: true }),
+			intentTool("t1", {
+				tool_state: "done",
+				elapsed_s: 20,
+				intent: "Old check",
+			}),
+			wake("w2", { invocation_start: true }),
+			intentTool("t2", {
+				tool_state: "running",
+				elapsed_s: 2,
+				intent: "New check",
+			}),
+		];
+		const wake2Live = runList(entriesWake2, {
+			live: true,
+			latch: wake1Live.plan.latch,
+		});
+		const bars = barsOf(wake2Live.grouped.items);
+		expect(bars).toHaveLength(2);
+
+		const priorBar = expectBar(bars, 0);
+		const activeBar = expectBar(bars, 1);
+		expect(priorBar.segmentActive).toBe(false);
+		expect(priorBar.turnActive).toBe(false);
+		expect(priorBar.facts.durationS).toBe(20);
+		expect(priorBar.facts.intents).toEqual(["Old check"]);
+		expect(
+			buildToolGroupHeader({
+				segmentActive: priorBar.segmentActive,
+				turnActive: priorBar.turnActive,
+				intents: priorBar.facts.intents,
+				steps: priorBar.facts.steps,
+				durationS: priorBar.facts.durationS,
+			}),
+		).toMatchObject({
+			label: "Worked for 20s",
+			kind: "settled-summary",
+			showShimmer: false,
+			allowLiveElapsed: false,
+		});
+
+		expect(activeBar.segmentActive).toBe(true);
+		expect(activeBar.turnActive).toBe(true);
+		expect(activeBar.facts.initialElapsedS).toBe(2);
+		expect(activeBar.facts.intents).toEqual(["New check"]);
+		expect(activeBar.turnKey).not.toBe(priorBar.turnKey);
+		expect(activeBar.turnKey).toBe("fold:call:call-t2");
+		expect(
+			buildToolGroupHeader({
+				segmentActive: activeBar.segmentActive,
+				turnActive: activeBar.turnActive,
+				intents: activeBar.facts.intents,
+				activeTool: activeBar.facts.activeTool,
+				steps: activeBar.facts.steps,
+				durationS: activeBar.facts.durationS,
+			}),
+		).toMatchObject({
+			label: "New check",
+			kind: "active-intent",
+			showShimmer: true,
+			allowLiveElapsed: true,
+		});
+
+		// Even if the client never saw an intermediate `!live` frame between wakes
+		// (e.g. backgrounded for 4 hours), the old wake's anchor drops and wake 2
+		// starts at `now - 2s`, NEVER `now - 22s` or 4 hours ago.
+		const anchorsAtWake2 = syncSegmentStartAnchors(
+			anchorsAtWake1,
+			wake2Live.grouped.items,
+			tWake2,
+		);
+		expect(anchorsAtWake2.has(wake1BarKey)).toBe(false);
+		expect(anchorsAtWake2.get(activeBar.turnKey)).toBe(tWake2 - 2_000);
+	});
+
+	it("keeps consecutive settled quiet wakes merged in ONE QuietGroupBar (preserves quiet-groups parity)", () => {
+		const { grouped } = runList(
+			[
+				user("u1"),
+				answer("a1", "Watching"),
+				wake("w1", { invocation_start: true }),
+				intentTool("t1", { elapsed_s: 20, intent: "First quiet check" }),
+				wake("w2", { invocation_start: true }),
+				intentTool("t2", { elapsed_s: 15, intent: "Second quiet check" }),
+			],
+			{ live: false },
+		);
+		expect(barsOf(grouped.items)).toEqual([]);
+		expect(grouped.groups).toHaveLength(1);
+		expect(grouped.groups[0]?.group).toMatchObject({
+			key: "qg:w1",
+			family: "wake",
+			count: 2,
+			actions: 2,
+		});
+		expect(grouped.items.map((item) => item.id)).toEqual([
+			"u1",
+			"a1",
+			"quiet-group-qg:w1",
+		]);
+
+		// Also with explicit settled `no_reply` rows on mixed-build wires.
+		const withNoReply = runList(
+			[
+				user("u1"),
+				answer("a1", "Watching"),
+				wake("w1", { invocation_start: true }),
+				intentTool("t1", { elapsed_s: 20 }),
+				quietTool("q1"),
+				wake("w2", { invocation_start: true }),
+				intentTool("t2", { elapsed_s: 15 }),
+				quietTool("q2"),
+			],
+			{ live: false },
+		);
+		expect(barsOf(withNoReply.grouped.items)).toEqual([]);
+		expect(withNoReply.grouped.groups).toHaveLength(1);
+		expect(withNoReply.grouped.groups[0]?.group).toMatchObject({
+			key: "qg:w1",
+			count: 2,
+			actions: 2,
+		});
+	});
+
+	it("keeps two settled quiet wakes in ONE QuietGroupBar while isolating an active third wake on its own non-primary key", () => {
+		const tWake3 = 2_000_000;
+		const tWake4 = tWake3 + 4 * 60 * 60 * 1000;
+
+		const wake3 = runList(
+			[
+				user("u1"),
+				answer("a1", "Watching"),
+				wake("w1", { invocation_start: true }),
+				intentTool("t1", { elapsed_s: 20, intent: "Wake 1" }),
+				wake("w2", { invocation_start: true }),
+				intentTool("t2", { elapsed_s: 15, intent: "Wake 2" }),
+				wake("w3", { invocation_start: true }),
+				intentTool("t3", {
+					tool_state: "running",
+					elapsed_s: 2,
+					intent: "Wake 3",
+				}),
+			],
+			{ live: true },
+		);
+		expect(wake3.grouped.groups).toHaveLength(1);
+		expect(wake3.grouped.groups[0]?.group).toMatchObject({
+			key: "qg:w1",
+			count: 2,
+			actions: 2,
+			rowIds: ["w1", "t1", "w2", "t2"],
+		});
+		const bars3 = barsOf(wake3.grouped.items);
+		expect(bars3).toHaveLength(1);
+		// Must NOT steal `turn.key` ("u1") even though prefix emitted zero TurnBars.
+		expect(bars3[0]?.turnKey).toBe("fold:call:call-t3");
+		expect(bars3[0]?.segmentActive).toBe(true);
+		expect(bars3[0]?.facts.initialElapsedS).toBe(2);
+		expect(bars3[0]?.facts.intents).toEqual(["Wake 3"]);
+
+		const anchors3 = syncSegmentStartAnchors(
+			new Map(),
+			wake3.grouped.items,
+			tWake3,
+		);
+		expect(anchors3.get("fold:call:call-t3")).toBe(tWake3 - 2_000);
+
+		// Wake 4 arriving 4 hours later without a `!live` frame gets its own key
+		// and fresh anchor, never colliding with Wake 3 or `u1`.
+		const wake4 = runList(
+			[
+				user("u1"),
+				answer("a1", "Watching"),
+				wake("w1", { invocation_start: true }),
+				intentTool("t1", { elapsed_s: 20, intent: "Wake 1" }),
+				wake("w2", { invocation_start: true }),
+				intentTool("t2", { elapsed_s: 15, intent: "Wake 2" }),
+				wake("w3", { invocation_start: true }),
+				intentTool("t3", { elapsed_s: 10, intent: "Wake 3" }),
+				wake("w4", { invocation_start: true }),
+				intentTool("t4", {
+					tool_state: "running",
+					elapsed_s: 1,
+					intent: "Wake 4",
+				}),
+			],
+			{
+				live: true,
+				latch: wake3.plan.latch,
+				groupLatch: wake3.grouped.latch,
+			},
+		);
+		expect(wake3.grouped.groups[0]?.group.open).toBe(true);
+		expect(wake3.grouped.latch.has("qg:w1")).toBe(false);
+		expect(wake4.grouped.groups).toHaveLength(1);
+		expect(wake4.grouped.groups[0]?.group).toMatchObject({
+			key: "qg:w1",
+			count: 3,
+			actions: 3,
+			open: true,
+		});
+		const bars4 = barsOf(wake4.grouped.items);
+		expect(bars4).toHaveLength(1);
+		expect(bars4[0]?.turnKey).toBe("fold:call:call-t4");
+		const anchors4 = syncSegmentStartAnchors(
+			anchors3,
+			wake4.grouped.items,
+			tWake4,
+		);
+		expect(anchors4.has("fold:call:call-t3")).toBe(false);
+		expect(anchors4.get("fold:call:call-t4")).toBe(tWake4 - 1_000);
+	});
+
+	it("splits hidden wakes cleanly when no wake notice row is emitted", () => {
+		const { grouped } = runList(
+			[
+				user("u1"),
+				answer("a1", "Armed"),
+				intentTool("t1", {
+					tool_state: "done",
+					elapsed_s: 20,
+					intent: "Old hidden check",
+				}),
+				intentTool("t2", {
+					invocation_start: true,
+					tool_state: "running",
+					elapsed_s: 3,
+					intent: "New hidden check",
+				}),
+			],
+			{ live: true },
+		);
+		const bars = barsOf(grouped.items);
+		expect(bars).toHaveLength(2);
+		expect(bars[0]).toMatchObject({
+			segmentActive: false,
+			turnActive: false,
+			facts: expect.objectContaining({
+				steps: 1,
+				durationS: 20,
+				intents: ["Old hidden check"],
+			}),
+		});
+		expect(bars[1]).toMatchObject({
+			turnKey: "fold:call:call-t2",
+			segmentActive: true,
+			turnActive: true,
+			facts: expect.objectContaining({
+				steps: 1,
+				initialElapsedS: 3,
+				intents: ["New hidden check"],
+			}),
+		});
+	});
+
+	it("separates an answering wake from prior quiet wake(s) directly above the visible answer", () => {
+		const singlePrior = runList(
+			[
+				user("u1"),
+				answer("a1", "Watching"),
+				wake("w1", { invocation_start: true }),
+				intentTool("t1", { elapsed_s: 20, intent: "Old check" }),
+				wake("w2", { invocation_start: true }),
+				intentTool("t2", { elapsed_s: 5, intent: "New check" }),
+				answer("a2", "Deploy finished"),
+			],
+			{ live: false },
+		);
+		const bars = barsOf(singlePrior.grouped.items);
+		expect(bars).toHaveLength(2);
+		const priorSingleBar = expectBar(bars, 0);
+		const answeringBar = expectBar(bars, 1);
+		expect(barPhrases(priorSingleBar.facts)).toEqual(["Worked for 20s"]);
+		expect(priorSingleBar.facts.intents).toEqual(["Old check"]);
+		expect(barPhrases(answeringBar.facts)).toEqual(["Worked for 5s"]);
+		expect(answeringBar.facts.intents).toEqual(["New check"]);
+		expect(singlePrior.grouped.items.map((item) => item.id)).toEqual([
+			"u1",
+			"a1",
+			"fold-bar-fold:call:call-t1",
+			"fold-bar-fold:call:call-t2",
+			"a2",
+		]);
+
+		// With two prior quiet wakes, those stay ONE QuietGroupBar above the answering wake's bar.
+		const twoPrior = runList(
+			[
+				user("u1"),
+				answer("a1", "Watching"),
+				wake("w1", { invocation_start: true }),
+				intentTool("t1", { elapsed_s: 20, intent: "Old 1" }),
+				wake("w2", { invocation_start: true }),
+				intentTool("t2", { elapsed_s: 15, intent: "Old 2" }),
+				wake("w3", { invocation_start: true }),
+				intentTool("t3", { elapsed_s: 5, intent: "Answering check" }),
+				answer("a2", "Deploy finished"),
+			],
+			{ live: false },
+		);
+		expect(twoPrior.grouped.groups).toHaveLength(1);
+		expect(twoPrior.grouped.groups[0]?.group).toMatchObject({
+			key: "qg:w1",
+			count: 2,
+			actions: 2,
+		});
+		const answerBars = barsOf(twoPrior.grouped.items);
+		expect(answerBars).toHaveLength(1);
+		const twoPriorAnswerBar = expectBar(answerBars, 0);
+		expect(barPhrases(twoPriorAnswerBar.facts)).toEqual(["Worked for 5s"]);
+		expect(twoPriorAnswerBar.facts.intents).toEqual(["Answering check"]);
+		expect(twoPrior.grouped.items.map((item) => item.id)).toEqual([
+			"u1",
+			"a1",
+			"quiet-group-qg:w1",
+			"fold-bar-fold:call:call-t3",
+			"a2",
+		]);
+	});
+
+	it("negative control: does NOT split a mid-turn busy=true wake that omits invocation_start", () => {
+		const { grouped } = runList(
+			[
+				user("u1"),
+				intentTool("t1", {
+					tool_state: "done",
+					elapsed_s: 10,
+					intent: "Primary work",
+				}),
+				wake("w_busy"),
+				intentTool("t2", {
+					tool_state: "running",
+					elapsed_s: 2,
+					intent: "Continuing work",
+				}),
+			],
+			{ live: true },
+		);
+		const bars = barsOf(grouped.items);
+		expect(bars).toHaveLength(1);
+		expect(bars[0]?.turnKey).toBe("u1");
+		expect(bars[0]?.segmentActive).toBe(true);
+		expect(bars[0]?.facts.steps).toBe(2);
+		expect(bars[0]?.facts.initialElapsedS).toBe(12);
+		expect(bars[0]?.facts.intents).toEqual(["Primary work", "Continuing work"]);
+	});
+
+	it("settles the prior wake and leaves the live indicator fresh when a new wake is thinking before tool #1", () => {
+		const { plan, grouped } = runList(
+			[
+				user("u1"),
+				answer("a1", "Watching"),
+				wake("w1", { invocation_start: true }),
+				intentTool("t1", {
+					tool_state: "done",
+					elapsed_s: 20,
+					intent: "Old check",
+				}),
+				wake("w2", { invocation_start: true }),
+			],
+			{ live: true },
+		);
+		const bars = barsOf(grouped.items);
+		expect(bars).toHaveLength(1);
+		const settledBar = expectBar(bars, 0);
+		expect(settledBar.segmentActive).toBe(false);
+		expect(settledBar.turnActive).toBe(false);
+		expect(barPhrases(settledBar.facts)).toEqual(["Worked for 20s"]);
+		expect(grouped.items.map((item) => item.id)).toEqual([
+			"u1",
+			"a1",
+			"fold-bar-fold:call:call-t1",
+			"w2",
+		]);
+		expect(plan.newestTurn).toEqual({ active: true, carried: false });
+	});
+
+	it("renders an earlier invocation's bar before prose in calm past tense when a newer wake runs in the same turn", () => {
+		const { grouped } = runList(
+			[
+				user("u1"),
+				intentTool("t0", {
+					tool_state: "done",
+					elapsed_s: 12,
+					intent: "Setting up schedule",
+				}),
+				answer("a1", "Scheduled"),
+				wake("w1", { invocation_start: true }),
+				intentTool("t1", {
+					tool_state: "running",
+					elapsed_s: 2,
+					intent: "Checking status",
+				}),
+			],
+			{ live: true },
+		);
+		const bars = barsOf(grouped.items);
+		expect(bars).toHaveLength(2);
+		const earlierBar = expectBar(bars, 0);
+		const activeWakeBar = expectBar(bars, 1);
+		expect(earlierBar.turnKey).toBe("u1");
+		expect(earlierBar.segmentActive).toBe(false);
+		expect(earlierBar.turnActive).toBe(false);
+		expect(barPhrases(earlierBar.facts)).toEqual(["Worked for 12s"]);
+		expect(activeWakeBar.turnKey).toBe("fold:call:call-t1");
+		expect(activeWakeBar.segmentActive).toBe(true);
+		expect(activeWakeBar.facts.initialElapsedS).toBe(2);
+		expect(activeWakeBar.facts.intents).toEqual(["Checking status"]);
+	});
+
+	it("splits on a settled no_reply boundary when an active follow-up wake has no invocation_start", () => {
+		const { grouped } = runList(
+			[
+				user("u1"),
+				answer("a1", "Watching"),
+				wake("w1"),
+				intentTool("t1", {
+					tool_state: "done",
+					elapsed_s: 20,
+					intent: "Old check",
+				}),
+				quietTool("q1"),
+				wake("w2"),
+				intentTool("t2", {
+					tool_state: "running",
+					elapsed_s: 2,
+					intent: "New check",
+				}),
+			],
+			{ live: true },
+		);
+		const bars = barsOf(grouped.items);
+		expect(bars).toHaveLength(2);
+		expect(bars[0]?.segmentActive).toBe(false);
+		expect(bars[0]?.turnActive).toBe(false);
+		expect(bars[0]?.facts.durationS).toBe(20);
+		expect(bars[1]?.turnKey).toBe("fold:call:call-t2");
+		expect(bars[1]?.segmentActive).toBe(true);
+		expect(bars[1]?.facts.initialElapsedS).toBe(2);
+		expect(bars[1]?.facts.intents).toEqual(["New check"]);
+	});
+
+	it("preserves QuietGroupBar open state across stateful live/idle wake transitions without count oscillation or flat-row dumps (BLOCKER-1)", () => {
+		const tBase = 3_000_000;
+		const w1 = wake("w1", { invocation_start: true });
+		const t1 = intentTool("t1", { elapsed_s: 20, intent: "Wake 1" });
+		const w2 = wake("w2", { invocation_start: true });
+		const t2 = intentTool("t2", { elapsed_s: 15, intent: "Wake 2" });
+		const w3 = wake("w3", { invocation_start: true });
+		const t3Running = intentTool("t3", {
+			tool_state: "running",
+			elapsed_s: 2,
+			intent: "Wake 3",
+		});
+		const t3Done = intentTool("t3", {
+			tool_state: "done",
+			elapsed_s: 6,
+			intent: "Wake 3",
+		});
+		const w4 = wake("w4", { invocation_start: true });
+		const t4Running = intentTool("t4", {
+			tool_state: "running",
+			elapsed_s: 1,
+			intent: "Wake 4",
+		});
+		const t4Done = intentTool("t4", {
+			tool_state: "done",
+			elapsed_s: 4,
+			intent: "Wake 4",
+		});
+
+		// F0: 2 settled quiet wakes (idle).
+		const f0 = runList([user("u1"), answer("a1", "Watching"), w1, t1, w2, t2], {
+			live: false,
+		});
+		expect(f0.grouped.items.map((item) => item.id)).toEqual([
+			"u1",
+			"a1",
+			"quiet-group-qg:w1",
+		]);
+		expect(f0.grouped.groups[0]?.group).toMatchObject({
+			key: "qg:w1",
+			count: 2,
+			actions: 2,
+			open: true,
+		});
+		expect(f0.grouped.latch.size).toBe(0);
+
+		// F1: wake 3 arrives and is thinking before tool #1 (`live: true`).
+		// Must NOT be absorbed into `qg:w1` (no 2 -> 3 -> 2 oscillation) and must
+		// NOT prematurely freeze `qg:w1` in `groupLatch`.
+		const f1 = runList(
+			[user("u1"), answer("a1", "Watching"), w1, t1, w2, t2, w3],
+			{
+				live: true,
+				latch: f0.plan.latch,
+				groupLatch: f0.grouped.latch,
+			},
+		);
+		expect(f1.grouped.items.map((item) => item.id)).toEqual([
+			"u1",
+			"a1",
+			"quiet-group-qg:w1",
+			"w3",
+		]);
+		expect(f1.grouped.groups[0]?.group).toMatchObject({
+			key: "qg:w1",
+			count: 2,
+			actions: 2,
+			open: true,
+		});
+		expect(f1.grouped.latch.size).toBe(0);
+		expect(f1.plan.newestTurn).toEqual({ active: true, carried: false });
+
+		// F2: wake 3 starts running tool #1 (including when the reader expands
+		// the active bar): `qg:w1` stays count 2 and remains unlatched.
+		const f2 = runList(
+			[user("u1"), answer("a1", "Watching"), w1, t1, w2, t2, w3, t3Running],
+			{
+				live: true,
+				expanded: new Set(["fold:call:call-t3"]),
+				latch: f1.plan.latch,
+				groupLatch: f1.grouped.latch,
+			},
+		);
+		expect(f2.grouped.groups[0]?.group).toMatchObject({
+			key: "qg:w1",
+			count: 2,
+			actions: 2,
+			open: true,
+		});
+		expect(f2.grouped.latch.size).toBe(0);
+		const f2Bar = expectBar(barsOf(f2.grouped.items), 0);
+		expect(f2Bar.turnKey).toBe("fold:call:call-t3");
+		expect(f2Bar.segmentActive).toBe(true);
+		const anchorsF2 = syncSegmentStartAnchors(
+			new Map(),
+			f2.grouped.items,
+			tBase,
+		);
+		expect(anchorsF2.get("fold:call:call-t3")).toBe(tBase - 2_000);
+
+		// F3: wake 3 settles quietly (`live: false`). `qg:w1` expands cleanly to
+		// count 3 with zero flat rows dumped onto the transcript.
+		const f3 = runList(
+			[user("u1"), answer("a1", "Watching"), w1, t1, w2, t2, w3, t3Done],
+			{
+				live: false,
+				latch: f2.plan.latch,
+				groupLatch: f2.grouped.latch,
+			},
+		);
+		expect(f3.grouped.items.map((item) => item.id)).toEqual([
+			"u1",
+			"a1",
+			"quiet-group-qg:w1",
+		]);
+		expect(f3.grouped.groups).toHaveLength(1);
+		expect(f3.grouped.groups[0]?.group).toMatchObject({
+			key: "qg:w1",
+			count: 3,
+			actions: 3,
+			open: true,
+		});
+		expect(
+			syncSegmentStartAnchors(anchorsF2, f3.grouped.items, tBase + 5_000).size,
+		).toBe(0);
+
+		// F4: wake 4 arrives and runs (`live: true`); `qg:w1` holds at count 3.
+		const f4 = runList(
+			[
+				user("u1"),
+				answer("a1", "Watching"),
+				w1,
+				t1,
+				w2,
+				t2,
+				w3,
+				t3Done,
+				w4,
+				t4Running,
+			],
+			{
+				live: true,
+				latch: f3.plan.latch,
+				groupLatch: f3.grouped.latch,
+			},
+		);
+		expect(f4.grouped.items.map((item) => item.id)).toEqual([
+			"u1",
+			"a1",
+			"quiet-group-qg:w1",
+			"fold-bar-fold:call:call-t4",
+		]);
+		expect(f4.grouped.groups).toHaveLength(1);
+		expect(f4.grouped.groups[0]?.group).toMatchObject({
+			key: "qg:w1",
+			count: 3,
+			actions: 3,
+			open: true,
+		});
+		expect(f4.grouped.latch.size).toBe(0);
+
+		// F5: wake 4 settles quietly (`live: false`); ONE `qg:w1` expands to 4.
+		const f5 = runList(
+			[
+				user("u1"),
+				answer("a1", "Watching"),
+				w1,
+				t1,
+				w2,
+				t2,
+				w3,
+				t3Done,
+				w4,
+				t4Done,
+			],
+			{
+				live: false,
+				latch: f4.plan.latch,
+				groupLatch: f4.grouped.latch,
+			},
+		);
+		expect(f5.grouped.items.map((item) => item.id)).toEqual([
+			"u1",
+			"a1",
+			"quiet-group-qg:w1",
+		]);
+		expect(f5.grouped.groups).toHaveLength(1);
+		expect(f5.grouped.groups[0]?.group).toMatchObject({
+			key: "qg:w1",
+			count: 4,
+			actions: 4,
+			open: true,
+		});
+
+		// Contrast: when an answering wake closes with visible prose, `qg:w1`
+		// DOES close and freeze in `groupLatch` (`open: false`).
+		const answered = runList(
+			[
+				user("u1"),
+				answer("a1", "Watching"),
+				w1,
+				t1,
+				w2,
+				t2,
+				w3,
+				t3Done,
+				answer("a2", "Report ready"),
+			],
+			{
+				live: false,
+				latch: f2.plan.latch,
+				groupLatch: f2.grouped.latch,
+			},
+		);
+		expect(answered.grouped.groups[0]?.group).toMatchObject({
+			key: "qg:w1",
+			count: 2,
+			actions: 2,
+			open: false,
+		});
+		expect(answered.grouped.latch.has("qg:w1")).toBe(true);
+	});
+
+	it("never grants usesPrimarySlot (turn.key) to wake invocations across reasoning-only turns or capped tail slides (BLOCKER-2)", () => {
+		const t0 = 1_000_000;
+		const t4h = t0 + 4 * 60 * 60 * 1000;
+
+		// Path A: opening turn had only live reasoning (anchored `u1`) then
+		// prose answer `a1` with no tools; 4h later wake 1 runs without an
+		// intermediate `!live` frame.
+		const pathAFrame1 = runList(
+			[
+				user("u1"),
+				row({
+					id: "r0",
+					kind: "reasoning",
+					text: "Planning schedule",
+					final: false,
+					text_complete: false,
+				}),
+			],
+			{ live: true },
+		);
+		const anchorsA1 = syncSegmentStartAnchors(
+			new Map(),
+			pathAFrame1.grouped.items,
+			t0,
+		);
+		expect(anchorsA1.get("u1")).toBe(t0);
+
+		const pathAFrame2 = runList(
+			[
+				user("u1"),
+				row({
+					id: "r0",
+					kind: "reasoning",
+					text: "Planning schedule",
+					final: true,
+					text_complete: true,
+				}),
+				answer("a1", "Scheduled"),
+				wake("w1", { invocation_start: true }),
+				intentTool("t1", {
+					tool_state: "running",
+					elapsed_s: 2,
+					intent: "First wake check",
+				}),
+			],
+			{ live: true, latch: pathAFrame1.plan.latch },
+		);
+		const wakeBarA = expectBar(barsOf(pathAFrame2.grouped.items), 0);
+		expect(wakeBarA.turnKey).toBe("fold:call:call-t1");
+		expect(wakeBarA.turnKey).not.toBe("u1");
+		const anchorsA2 = syncSegmentStartAnchors(
+			anchorsA1,
+			pathAFrame2.grouped.items,
+			t4h,
+		);
+		expect(anchorsA2.has("u1")).toBe(false);
+		expect(anchorsA2.get("fold:call:call-t1")).toBe(t4h - 2_000);
+
+		// Path B: capped tail window pins `u1` and drops earlier wake `w1` while
+		// backgrounded; 4h later wake 2 arrives as the first body stretch.
+		const pathBFrame1 = runList(
+			[
+				user("u1"),
+				answer("a1", "Scheduled"),
+				wake("w1", { invocation_start: true }),
+				intentTool("t1", {
+					tool_state: "running",
+					elapsed_s: 2,
+					intent: "Wake 1",
+				}),
+			],
+			{ live: true },
+		);
+		expect(expectBar(barsOf(pathBFrame1.grouped.items), 0).turnKey).toBe(
+			"fold:call:call-t1",
+		);
+		const anchorsB1 = syncSegmentStartAnchors(
+			new Map([["u1", t0]]),
+			pathBFrame1.grouped.items,
+			t0,
+		);
+		expect(anchorsB1.get("fold:call:call-t1")).toBe(t0 - 2_000);
+
+		const pathBFrame2 = runList(
+			[
+				user("u1"),
+				wake("w2", { invocation_start: true }),
+				intentTool("t2", {
+					tool_state: "running",
+					elapsed_s: 1,
+					intent: "Wake 2",
+				}),
+			],
+			{ live: true, latch: pathBFrame1.plan.latch },
+		);
+		const wakeBarB = expectBar(barsOf(pathBFrame2.grouped.items), 0);
+		expect(wakeBarB.turnKey).toBe("fold:call:call-t2");
+		expect(wakeBarB.turnKey).not.toBe("u1");
+		const anchorsB2 = syncSegmentStartAnchors(
+			new Map([...anchorsB1, ["u1", t0]]),
+			pathBFrame2.grouped.items,
+			t4h,
+		);
+		expect(anchorsB2.has("u1")).toBe(false);
+		expect(anchorsB2.has("fold:call:call-t1")).toBe(false);
+		expect(anchorsB2.get("fold:call:call-t2")).toBe(t4h - 1_000);
+	});
+
+	it("splits multiple non-quiet invocations (hidden wakes, monitor_prompt, job_result) at every boundary with live/reload parity (MAJOR-3)", () => {
+		// 2 settled hidden wakes must NOT merge into `Worked for 35s`.
+		const hidden2 = runList(
+			[
+				user("u1"),
+				answer("a1", "Armed"),
+				intentTool("h1", {
+					invocation_start: true,
+					elapsed_s: 20,
+					intent: "Hidden 1",
+				}),
+				intentTool("h2", {
+					invocation_start: true,
+					elapsed_s: 15,
+					intent: "Hidden 2",
+				}),
+			],
+			{ live: false },
+		);
+		const hiddenBars = barsOf(hidden2.grouped.items);
+		expect(hiddenBars).toHaveLength(2);
+		expect(barPhrases(expectBar(hiddenBars, 0).facts)).toEqual([
+			"Worked for 20s",
+		]);
+		expect(expectBar(hiddenBars, 0).facts.intents).toEqual(["Hidden 1"]);
+		expect(barPhrases(expectBar(hiddenBars, 1).facts)).toEqual([
+			"Worked for 15s",
+		]);
+		expect(expectBar(hiddenBars, 1).facts.intents).toEqual(["Hidden 2"]);
+
+		// 2 settled `monitor_prompt` invocations stay separated.
+		const monitor = (id: string) =>
+			row({
+				id,
+				kind: "notice",
+				custom_type: "monitor_prompt",
+				text: `monitor ${id}`,
+				invocation_start: true,
+			});
+		const monitors = runList(
+			[
+				user("u1"),
+				answer("a1", "Armed"),
+				monitor("m1"),
+				intentTool("mt1", { elapsed_s: 20, intent: "Monitor 1" }),
+				monitor("m2"),
+				intentTool("mt2", { elapsed_s: 15, intent: "Monitor 2" }),
+			],
+			{ live: false },
+		);
+		const monitorBars = barsOf(monitors.grouped.items);
+		expect(monitorBars).toHaveLength(2);
+		expect(barPhrases(expectBar(monitorBars, 0).facts)).toEqual([
+			"Worked for 20s",
+		]);
+		expect(barPhrases(expectBar(monitorBars, 1).facts)).toEqual([
+			"Worked for 15s",
+		]);
+
+		// 2 settled `job_result` invocations stay separated.
+		const jobResult = (id: string) =>
+			row({
+				id,
+				kind: "notice",
+				custom_type: "job_result",
+				text: `job ${id}`,
+				invocation_start: true,
+			});
+		const jobs = runList(
+			[
+				user("u1"),
+				answer("a1", "Armed"),
+				jobResult("j1"),
+				intentTool("jt1", { elapsed_s: 20, intent: "Job 1" }),
+				jobResult("j2"),
+				intentTool("jt2", { elapsed_s: 15, intent: "Job 2" }),
+			],
+			{ live: false },
+		);
+		const jobBars = barsOf(jobs.grouped.items);
+		expect(jobBars).toHaveLength(2);
+		expect(barPhrases(expectBar(jobBars, 0).facts)).toEqual(["Worked for 20s"]);
+		expect(barPhrases(expectBar(jobBars, 1).facts)).toEqual(["Worked for 15s"]);
+
+		// 3 hidden wakes: live prefix keeps h1 and h2 separate while h3 runs,
+		// and settling matches a fresh reload byte-for-byte.
+		const hidden3Live = runList(
+			[
+				user("u1"),
+				answer("a1", "Armed"),
+				intentTool("h1", {
+					invocation_start: true,
+					elapsed_s: 20,
+					intent: "Hidden 1",
+				}),
+				intentTool("h2", {
+					invocation_start: true,
+					elapsed_s: 15,
+					intent: "Hidden 2",
+				}),
+				intentTool("h3", {
+					invocation_start: true,
+					tool_state: "running",
+					elapsed_s: 2,
+					intent: "Hidden 3",
+				}),
+			],
+			{ live: true },
+		);
+		const live3Bars = barsOf(hidden3Live.grouped.items);
+		expect(live3Bars).toHaveLength(3);
+		expect(expectBar(live3Bars, 0)).toMatchObject({
+			segmentActive: false,
+			turnActive: false,
+			facts: expect.objectContaining({ durationS: 20, intents: ["Hidden 1"] }),
+		});
+		expect(expectBar(live3Bars, 1)).toMatchObject({
+			segmentActive: false,
+			turnActive: false,
+			facts: expect.objectContaining({ durationS: 15, intents: ["Hidden 2"] }),
+		});
+		expect(expectBar(live3Bars, 2)).toMatchObject({
+			segmentActive: true,
+			turnActive: true,
+			facts: expect.objectContaining({
+				initialElapsedS: 2,
+				intents: ["Hidden 3"],
+			}),
+		});
+
+		const settled3Entries = [
+			user("u1"),
+			answer("a1", "Armed"),
+			intentTool("h1", {
+				invocation_start: true,
+				elapsed_s: 20,
+				intent: "Hidden 1",
+			}),
+			intentTool("h2", {
+				invocation_start: true,
+				elapsed_s: 15,
+				intent: "Hidden 2",
+			}),
+			intentTool("h3", {
+				invocation_start: true,
+				elapsed_s: 5,
+				intent: "Hidden 3",
+			}),
+		];
+		const settled3FromLive = runList(settled3Entries, {
+			live: false,
+			latch: hidden3Live.plan.latch,
+			groupLatch: hidden3Live.grouped.latch,
+		});
+		const settled3Reload = runList(settled3Entries, { live: false });
+		expect(settled3FromLive.grouped.items.map((item) => item.id)).toEqual(
+			settled3Reload.grouped.items.map((item) => item.id),
+		);
+		expect(barsOf(settled3Reload.grouped.items).map((b) => b.facts)).toEqual(
+			barsOf(settled3FromLive.grouped.items).map((b) => b.facts),
+		);
+		expect(barsOf(settled3Reload.grouped.items)).toHaveLength(3);
+
+		// A settled hidden wake after 2 quiet wakes stays its own bar instead of
+		// silently inflating the quiet group's action count.
+		const quietThenHidden = runList(
+			[
+				user("u1"),
+				answer("a1", "Watching"),
+				wake("w1", { invocation_start: true }),
+				intentTool("t1", { elapsed_s: 20, intent: "Wake 1" }),
+				wake("w2", { invocation_start: true }),
+				intentTool("t2", { elapsed_s: 15, intent: "Wake 2" }),
+				intentTool("h3", {
+					invocation_start: true,
+					elapsed_s: 10,
+					intent: "Hidden 3",
+				}),
+			],
+			{ live: false },
+		);
+		expect(quietThenHidden.grouped.items.map((item) => item.id)).toEqual([
+			"u1",
+			"a1",
+			"quiet-group-qg:w1",
+			"fold-bar-fold:call:call-h3",
+		]);
+		expect(quietThenHidden.grouped.groups[0]?.group).toMatchObject({
+			key: "qg:w1",
+			count: 2,
+			actions: 2,
+		});
+	});
+
+	it("keeps a 0-tool answering wake visible above prose instead of absorbing it into the preceding QuietGroupBar (MINOR-4)", () => {
+		const { grouped } = runList(
+			[
+				user("u1"),
+				answer("a1", "Watching"),
+				wake("w1", { invocation_start: true }),
+				intentTool("t1", { elapsed_s: 20 }),
+				wake("w2", { invocation_start: true }),
+				intentTool("t2", { elapsed_s: 15 }),
+				wake("w3", { invocation_start: true }),
+				answer("a2", "Alert: disk full"),
+			],
+			{ live: false },
+		);
+		expect(grouped.items.map((item) => item.id)).toEqual([
+			"u1",
+			"a1",
+			"quiet-group-qg:w1",
+			"w3",
+			"a2",
+		]);
+		expect(grouped.groups).toHaveLength(1);
+		expect(grouped.groups[0]?.group).toMatchObject({
+			key: "qg:w1",
+			count: 2,
+			actions: 2,
+			open: false,
+			rowIds: ["w1", "t1", "w2", "t2"],
+		});
+		expect(grouped.latch.has("qg:w1")).toBe(true);
+	});
+
+	it("settles pre-prose work in calm past tense during a post-no_reply wake on older/mixed relays (MINOR-5)", () => {
+		const { grouped } = runList(
+			[
+				user("u1"),
+				intentTool("t0", {
+					tool_state: "done",
+					elapsed_s: 12,
+					intent: "Setting up schedule",
+				}),
+				answer("a1", "Scheduled"),
+				wake("w1"),
+				intentTool("t1", {
+					tool_state: "done",
+					elapsed_s: 20,
+					intent: "Old check",
+				}),
+				quietTool("q1"),
+				wake("w2"),
+				intentTool("t2", {
+					tool_state: "running",
+					elapsed_s: 2,
+					intent: "New check",
+				}),
+			],
+			{ live: true },
+		);
+		const bars = barsOf(grouped.items);
+		expect(bars).toHaveLength(3);
+		expect(expectBar(bars, 0)).toMatchObject({
+			turnKey: "u1",
+			segmentActive: false,
+			turnActive: false,
+		});
+		expect(barPhrases(expectBar(bars, 0).facts)).toEqual(["Worked for 12s"]);
+		expect(expectBar(bars, 1)).toMatchObject({
+			segmentActive: false,
+			turnActive: false,
+		});
+		expect(barPhrases(expectBar(bars, 1).facts)).toEqual(["Worked for 20s"]);
+		expect(expectBar(bars, 2)).toMatchObject({
+			turnKey: "fold:call:call-t2",
+			segmentActive: true,
+			turnActive: true,
+			facts: expect.objectContaining({
+				initialElapsedS: 2,
+				intents: ["New check"],
+			}),
+		});
+	});
+
+	it("does NOT treat a failed/errored no_reply tool call as a quiet close boundary (MINOR-6)", () => {
+		const failedQuiet = row({
+			id: "q_fail",
+			kind: "tool",
+			tool_name: "no_reply",
+			tool_state: "failed",
+			error: "policy denied",
+		});
+
+		// Must not split mid-invocation when `no_reply` fails and the same run retries.
+		const sameRun = runList(
+			[
+				user("u1"),
+				answer("a1", "Watching"),
+				wake("w1"),
+				intentTool("t1", {
+					tool_state: "done",
+					elapsed_s: 10,
+					intent: "Work 1",
+				}),
+				failedQuiet,
+				intentTool("t2", {
+					tool_state: "running",
+					elapsed_s: 2,
+					intent: "Retry",
+				}),
+			],
+			{ live: true },
+		);
+		const sameBars = barsOf(sameRun.grouped.items);
+		expect(sameBars).toHaveLength(1);
+		expect(expectBar(sameBars, 0).facts).toMatchObject({
+			steps: 2,
+			initialElapsedS: 12,
+			intents: ["Work 1", "Retry"],
+		});
+
+		// Must not treat a trailing failed `no_reply` as `tailClosesQuietly`, so
+		// an answering wake still separates cleanly above its fallback reply.
+		const fallbackAnswer = runList(
+			[
+				user("u1"),
+				answer("a1", "Watching"),
+				wake("w1", { invocation_start: true }),
+				intentTool("t1", { elapsed_s: 20, intent: "Old check" }),
+				wake("w2", { invocation_start: true }),
+				intentTool("t2", { elapsed_s: 5, intent: "New check" }),
+				failedQuiet,
+				answer("a2", "Fallback reply"),
+			],
+			{ live: false },
+		);
+		const fallbackBars = barsOf(fallbackAnswer.grouped.items);
+		expect(fallbackBars).toHaveLength(2);
+		expect(barPhrases(expectBar(fallbackBars, 0).facts)).toEqual([
+			"Worked for 20s",
+		]);
+		expect(barPhrases(expectBar(fallbackBars, 1).facts)).toEqual([
+			"Worked for 5s",
+		]);
+	});
 });

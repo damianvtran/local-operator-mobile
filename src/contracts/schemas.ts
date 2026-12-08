@@ -331,6 +331,11 @@ export const transcriptEntrySchema = z.looseObject({
 	videos: z.array(transcriptVideoRefSchema).default([]),
 	final: z.boolean(),
 	text_complete: z.boolean(),
+	/* Additive boundary flag stamped by core on the first row of each new idle
+	 * execution invocation (wake, hidden wake, monitor prompt, peer message,
+	 * job result); omitted on mid-turn busy steers and relays predating the
+	 * field, so absence simply means "no new invocation boundary here". */
+	invocation_start: z.boolean().optional(),
 });
 
 export const todoItemSchema = z.looseObject({
