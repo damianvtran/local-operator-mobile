@@ -14,9 +14,16 @@ import {
 import { t } from "@/i18n";
 import { messageTime } from "@/team-bridge/model";
 import { ROLE, SURFACE } from "@/ui/a11y";
-import { Badge } from "@/ui/components/badge";
+import { useComposedDir } from "@/ui/direction";
+import { TOUCH_FLOOR } from "@/ui/layout";
 import { useTextScale } from "@/ui/text-scale-provider";
-import { cx } from "@/ui/variants";
+import {
+	badgeClasses,
+	badgeInkClasses,
+	badgeLineClass,
+	cx,
+	type SemanticTone,
+} from "@/ui/variants";
 import type { BridgeAlertView } from "./alert-model";
 
 const BODY = "text-body-read text-ink";
@@ -24,6 +31,47 @@ const WRAP =
 	Platform.OS === "web"
 		? ({ overflowWrap: "anywhere" } as TextStyle)
 		: undefined;
+
+function AlertBadge({
+	label,
+	scale,
+	tone = "neutral",
+	status = false,
+}: {
+	label: string;
+	scale: number;
+	tone?: SemanticTone;
+	status?: boolean;
+}) {
+	// The shared neutral badge carries the brand accent. Here only recovery gets
+	// green; low severity, recovered severity and Test stay unfilled metadata.
+	const shell =
+		tone === "neutral"
+			? "self-start rounded-sm border border-hairline px-2 py-0.5"
+			: badgeClasses(tone);
+	const ink =
+		tone === "neutral"
+			? status
+				? "text-ink"
+				: "text-ink-muted"
+			: tone === "info"
+				? "text-info"
+				: badgeInkClasses(tone);
+	return (
+		<View className={shell}>
+			<Text
+				className={cx(
+					badgeLineClass(scale),
+					"text-meta",
+					ink,
+					status && "font-semibold",
+				)}
+			>
+				{label}
+			</Text>
+		</View>
+	);
+}
 
 function AlertProse({ card }: { card: BridgeAlertView }) {
 	const { accessibility, leafSelectable, selectionColor } = useTextSelection();
@@ -92,6 +140,18 @@ function claimText(
 	return t("mobile.team_bridge.alert.taken_by", { state: claim.kind, who });
 }
 
+function alertLinkLabel(
+	link: BridgeAlertView["links"][number],
+	isolateRuns = false,
+) {
+	// The verified host is LTR; the sanitized vendor label can use either script.
+	// Isolates are presentation only: the accessible name and URL stay unchanged.
+	const host = isolateRuns ? `\u2066${link.host}\u2069` : link.host;
+	if (!link.label) return t("mobile.team_bridge.alert.open_on", { host });
+	const label = isolateRuns ? `\u2068${link.label}\u2069` : link.label;
+	return t("mobile.team_bridge.alert.open_labelled", { label, host });
+}
+
 export function AlertCard({
 	card,
 	host,
@@ -102,6 +162,9 @@ export function AlertCard({
 	locale: string;
 }) {
 	const { scale } = useTextScale();
+	const { style: directionStyle, ...directionProps } = useComposedDir();
+	const rtl =
+		directionProps.dir === "rtl" || directionStyle?.writingDirection === "rtl";
 	const resolved = card.status === "resolved";
 	const count = card.group
 		? t("mobile.team_bridge.alert.group_count", {
@@ -124,7 +187,7 @@ export function AlertCard({
 			className="min-w-0 gap-2 rounded-md border border-hairline bg-sunken p-3"
 		>
 			<View className="flex-row flex-wrap items-center gap-x-2 gap-y-1">
-				<Badge
+				<AlertBadge
 					label={
 						card.level
 							? t("mobile.team_bridge.alert.severity", {
@@ -136,16 +199,14 @@ export function AlertCard({
 					tone={resolved ? "neutral" : card.tone}
 					scale={scale}
 				/>
-				<Text
-					className={cx(
-						"text-meta font-semibold",
-						resolved ? "text-success" : "text-ink",
-					)}
-				>
-					{t("mobile.team_bridge.alert.status", { status: card.status })}
-				</Text>
+				<AlertBadge
+					label={t("mobile.team_bridge.alert.status", { status: card.status })}
+					tone={resolved ? "success" : "neutral"}
+					scale={scale}
+					status
+				/>
 				{card.isTest ? (
-					<Badge
+					<AlertBadge
 						label={t("mobile.team_bridge.alert.test_badge")}
 						scale={scale}
 					/>
@@ -184,16 +245,12 @@ export function AlertCard({
 			{card.links.length ? (
 				<View className="border-t border-hairline">
 					{card.links.map((link) => {
-						const label = link.label
-							? t("mobile.team_bridge.alert.open_labelled", {
-									label: link.label,
-									host: link.host,
-								})
-							: t("mobile.team_bridge.alert.open_on", { host: link.host });
+						const label = alertLinkLabel(link);
 						return (
 							<Pressable
 								key={link.url}
-								className="min-h-11 justify-center rounded-sm py-2 focus-visible:outline-2 focus-visible:outline-accent"
+								className="justify-center rounded-sm py-2 focus-visible:outline-2 focus-visible:outline-accent"
+								style={{ minHeight: TOUCH_FLOOR }}
 								accessibilityRole={ROLE.link}
 								accessibilityLabel={label}
 								onLongPress={host?.onLongPress}
@@ -214,9 +271,10 @@ export function AlertCard({
 							>
 								<Text
 									className="text-body-read text-accent underline"
-									style={WRAP}
+									{...directionProps}
+									style={[WRAP, directionStyle]}
 								>
-									{label}
+									{rtl ? alertLinkLabel(link, true) : label}
 								</Text>
 							</Pressable>
 						);

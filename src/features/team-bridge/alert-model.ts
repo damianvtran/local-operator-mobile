@@ -1,4 +1,5 @@
 import type { AlertMeta, Message } from "@/team-bridge/contract";
+import type { SemanticTone } from "@/ui/variants";
 
 const VENDOR_NAMES: Readonly<Record<string, string>> = {
 	grafana: "Grafana",
@@ -90,7 +91,10 @@ function summaryRuns(text: string): AlertTextRun[] {
 	return runs;
 }
 
-function readBody(body: string, meta: AlertMeta) {
+function readBody(
+	body: string,
+	meta: AlertMeta,
+): { title: string | undefined; summary: AlertTextRun[] } {
 	const [header = "", title, ...rest] = body.split("\n");
 	const source =
 		meta.source && Object.hasOwn(VENDOR_NAMES, meta.source)
@@ -167,7 +171,7 @@ export function bridgeAlertCard(
 		rawStatus === "resolved"
 			? rawStatus
 			: "unknown";
-	const tone =
+	const tone: SemanticTone =
 		status === "resolved"
 			? "success"
 			: level === "1"

@@ -58,6 +58,33 @@ it("serves alert cards in the actual history and reply-root client paths", async
 	expect(page.replies.every((row) => bridgeAlertCard(row) === null)).toBe(true);
 });
 
+it("opts into a phone-width history pairing recovery with quieter firing severities", async () => {
+	const url = await rig();
+	const client = createHubClient({
+		baseUrl: `${url}/mock-hub/alert_badge_states`,
+		accessToken: async () => TEAM_BRIDGE_FIXTURE_TOKEN,
+	});
+	const { messages } = await client.listMessages(TENANT, "bcv_humans");
+	expect(
+		messages.map((row) => {
+			const card = bridgeAlertCard(row);
+			return [card?.status, card?.level, card?.isTest];
+		}),
+	).toEqual([
+		["resolved", "1", true],
+		["firing", "3", false],
+		["firing", "4", false],
+		["firing", undefined, false],
+	]);
+	const phone = await fetch(
+		`${url}/__phone?case=alert_badge_states&thread=1&width=320`,
+	);
+	expect(phone.status).toBe(200);
+	const markup = await phone.text();
+	expect(markup).toContain("width:320px;height:844px");
+	expect(markup).toContain("tb-fixture=alert_badge_states");
+});
+
 describe("thread polish real HTTP evidence contract", () => {
 	it("returns long names and exclusive newest-first paginated history through actual routes", async () => {
 		const url = await rig();

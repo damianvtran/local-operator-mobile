@@ -373,6 +373,30 @@ export function createTeamBridgeFixture(options: { root?: string } = {}) {
 						: "Thanks. I’ll keep an eye on the **worker heartbeat**.",
 			};
 		});
+	// Keep the reply and link cases in alert_cards unchanged. This opt-in view
+	// puts an existing recovery beside the three quieter firing treatments.
+	const alertBadgeHistory = [
+		...alertHistory.filter((entry) => entry.seq === 5),
+		...(
+			[
+				["3", "Queue latency elevated"],
+				["4", "Cache efficiency fell"],
+				[undefined, "Monitor severity not supplied"],
+			] as const
+		).map(([level, title], index) =>
+			message(7 + index, alertSender.account_id, at(13 + index), {
+				conversation_id: "bcv_humans",
+				sender: alertSender,
+				origin: "integration",
+				body: `[${level ? `SEV${level}` : "ALERT"}] FIRING · Datadog\n${title}`,
+				alert_meta: {
+					source: "datadog",
+					severity: level ? `sev${level}` : undefined,
+					status: "firing",
+				},
+			}),
+		),
+	];
 	// Long, paginated synthetic history exercises initial admission and prepend
 	// through the same HTTP contract as the hub, never by injecting DOM rows.
 	const polishHistories = new Map(
@@ -865,6 +889,7 @@ setInterval(()=>{try{
 					: qaCase === "thread_polish"
 						? polishHistories
 						: defaultHistories;
+				const alertBadgeCase = qaCase === "alert_badge_states";
 				const threadRows =
 					qaCase === "thread_polish"
 						? conversations.map((row) => ({
@@ -881,7 +906,9 @@ setInterval(()=>{try{
 										"Maximiliana Konstantinopoulou-Whitfield-Abernathy",
 								})),
 							}))
-						: qaCase === "integration_history" || qaCase === "alert_cards"
+						: qaCase === "integration_history" ||
+								qaCase === "alert_cards" ||
+								alertBadgeCase
 							? conversations.map((row) =>
 									row.id === "bcv_humans"
 										? { ...row, builtin: undefined, name: "alerts-scrapers" }
@@ -1244,7 +1271,9 @@ setInterval(()=>{try{
 				const alertChannel = qaCase === "alert_cards" && id === "bcv_humans";
 				const history = alertChannel
 					? alertHistory
-					: (histories.get(id ?? "") ?? []);
+					: alertBadgeCase && id === "bcv_humans"
+						? alertBadgeHistory
+						: (histories.get(id ?? "") ?? []);
 				if (
 					(qaCase === "threads" ||
 						qaCase === "reactions_details" ||
