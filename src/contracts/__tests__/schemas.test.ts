@@ -1876,3 +1876,50 @@ it("carries transcript_has_older and leaves it absent on older frames", () => {
 		),
 	).toThrow();
 });
+
+// Additive idle execution invocation boundary flag on transcript entries:
+// preserved when boolean, absent on older relays, and rejected if non-boolean.
+it("carries optional invocation_start on transcript entries without requiring it on older frames", () => {
+	const baseEntry = {
+		id: "w1",
+		kind: "notice",
+		text: "Scheduled wake",
+		tool_call_id: "",
+		tool_name: "",
+		tool_state: "done",
+		summary: "",
+		intent: "",
+		diff_added: 0,
+		diff_removed: 0,
+		elapsed_s: 0,
+		error: "",
+		details: { notice_kind: "wake" },
+		images: [],
+		final: true,
+		text_complete: true,
+	};
+	expect(
+		parsePayload(
+			"sessionProjection",
+			projectionWith({ transcript: [baseEntry] }),
+		).transcript[0]?.invocation_start,
+	).toBeUndefined();
+	for (const value of [true, false]) {
+		expect(
+			parsePayload(
+				"sessionProjection",
+				projectionWith({
+					transcript: [{ ...baseEntry, invocation_start: value }],
+				}),
+			).transcript[0]?.invocation_start,
+		).toBe(value);
+	}
+	expect(() =>
+		parsePayload(
+			"sessionProjection",
+			projectionWith({
+				transcript: [{ ...baseEntry, invocation_start: "yes" }],
+			}),
+		),
+	).toThrow();
+});

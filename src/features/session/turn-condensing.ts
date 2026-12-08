@@ -368,10 +368,15 @@ function closingAnswerIndex(
 		if (entry === undefined) continue;
 		if (isUnhandledErrorNotice(entry)) return null;
 		if (entry.kind === "reasoning") {
-			if (!entry.final) return null;
+			if (!entry.final || entry.invocation_start === true) return null;
 			continue;
 		}
-		if (STATEMENT_KINDS.has(entry.kind)) continue;
+		if (STATEMENT_KINDS.has(entry.kind)) {
+			// A new idle invocation receipt opens a fresh execution run; an
+			// earlier closing answer before it must not mark this invocation closed.
+			if (entry.invocation_start === true) return null;
+			continue;
+		}
 		if (isQuietCloseEntry(entry)) return index + 1;
 		// A row that also requests tools is mid-work prose, not the turn's closing
 		// answer: the calls it declares still have to run and be answered. Pinning
@@ -641,6 +646,17 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 		const headline = opening !== undefined ? turnHeadline(opening.text) : "";
 		const bodyStart = turn.opensWithUserRow ? turn.start + 1 : turn.start;
 
+		// Latest idle invocation boundary inside this turn (`-1` when none). Any
+		// tool stretch that ended strictly before this index belongs to an earlier
+		// finished invocation (even across intervening prose) and must render in
+		// calm past tense rather than dimmed present tense while the new wake runs.
+		let latestInvocationStartAt = -1;
+		for (let at = bodyStart; at <= turn.end; at += 1) {
+			if (entries[at]?.invocation_start === true) {
+				latestInvocationStartAt = at;
+			}
+		}
+
 		const bodyItems: TranscriptItem[] = [];
 		const turnBars: BarView[] = [];
 		const primaryLatch = turn.opensWithUserRow
@@ -835,8 +851,56 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 			return spans;
 		};
 
-		const emitToolStretch = (batch: readonly CandidateItem[]) => {
+		/** Locate the latest invocation boundary inside a contiguous pending batch,
+		 *  or `-1` when the entire batch belongs to one execution invocation.
+		 *
+		 *  Core stamps `invocation_start: true` on the first row of each new idle
+		 *  execution invocation (wake, hidden wake, monitor prompt, peer message,
+		 *  job result) and omits it on mid-turn `busy=true` steers/courtesy wakes.
+		 *  A settled `no_reply` row (when present on mixed-build wires) also marks
+		 *  a quiet close so the next non-blank row opens a new invocation. Leading
+		 *  blank assistant rows are skipped so a split never leaves a blank-only
+		 *  prefix. */
+		const findInvocationSplitIndex = (
+			batch: readonly CandidateItem[],
+		): { splitIdx: number; fromQuietClose: boolean } => {
+			let firstNonBlank = 0;
+			while (firstNonBlank < batch.length) {
+				const item = batch[firstNonBlank];
+				if (item === undefined || !isBlankAssistantEntry(item.entry)) break;
+				firstNonBlank += 1;
+			}
+			let splitIdx = -1;
+			let fromQuietClose = false;
+			let lastNonBlank = batch[firstNonBlank]?.entry;
+			for (let i = firstNonBlank + 1; i < batch.length; i += 1) {
+				const cur = batch[i];
+				if (cur === undefined) continue;
+				const isBlank = isBlankAssistantEntry(cur.entry);
+				const isInvocationStart = cur.entry.invocation_start === true;
+				const prevClosedQuietly =
+					!isBlank &&
+					lastNonBlank !== undefined &&
+					isQuietTurnTool(lastNonBlank) &&
+					!isUnsettledToolState(lastNonBlank.tool_state);
+				if (isInvocationStart || prevClosedQuietly) {
+					splitIdx = i;
+					fromQuietClose = prevClosedQuietly;
+				}
+				if (!isBlank) {
+					lastNonBlank = cur.entry;
+				}
+			}
+			return { splitIdx, fromQuietClose };
+		};
+
+		const emitToolStretch = (
+			batch: readonly CandidateItem[],
+			options: { priorInvocation?: boolean; isSplitTail?: boolean } = {},
+		) => {
 			if (batch.length === 0) return;
+			const explicitPriorInvocation = options.priorInvocation === true;
+			const isSplitTail = options.isSplitTail === true;
 
 			// Trim leading and trailing zero-size blank assistant rows so streaming
 			// anchors stay in place outside the bar while interleaved blank rows
@@ -878,6 +942,14 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 				const trimmedEntries = trimmed.map((item) => item.entry);
 				const segStart = firstTrimmed?.index ?? 0;
 				const segEnd = lastTrimmed?.index ?? segStart;
+				// A prior invocation — either split ahead of a newer wake in the same
+				// batch or preceding a later `invocation_start` across prose — is
+				// already finished: render it in calm past tense (`Worked for …`),
+				// never dimmed present-tense or shimmering.
+				const priorInvocation =
+					explicitPriorInvocation ||
+					(latestInvocationStartAt !== -1 && segEnd < latestInvocationStartAt);
+				const barTurnActive = priorInvocation ? false : turnActive;
 
 				const foldableTools = trimmedEntries.filter(isFoldableToolEntry);
 				const firstTool = foldableTools[0];
@@ -886,12 +958,14 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 					firstTool !== undefined &&
 					isCalmAskTool(firstTool);
 
-				let isTailOfTurn = true;
-				for (let after = segEnd + 1; after <= turn.end; after += 1) {
-					const next = entries[after];
-					if (next !== undefined && !isBlankAssistantEntry(next)) {
-						isTailOfTurn = false;
-						break;
+				let isTailOfTurn = !priorInvocation;
+				if (isTailOfTurn) {
+					for (let after = segEnd + 1; after <= turn.end; after += 1) {
+						const next = entries[after];
+						if (next !== undefined && !isBlankAssistantEntry(next)) {
+							isTailOfTurn = false;
+							break;
+						}
 					}
 				}
 				// THE LIVE THINKING PHASE IS THE TURN BAR, NOT A FLAT ROW. While the
@@ -907,7 +981,7 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 				// flat disclosure. Same primary key as the bar it grows into.
 				const liveThinkingRow =
 					firstTool === undefined &&
-					turnActive &&
+					barTurnActive &&
 					isTailOfTurn &&
 					trimmedEntries.every(
 						(row) => row.kind === "reasoning" || isBlankAssistantEntry(row),
@@ -925,8 +999,16 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 						bodyItems.push({ kind: "entry", id: row.id, entry: row });
 					}
 				} else {
+					// A split invocation tail never steals `turn.key` (even if the prior
+					// prefix folded into a QuietGroupBar and emitted zero TurnBars): it
+					// takes its own `fold:<canonicalRowKey>` so `syncSegmentStartAnchors`
+					// always starts a fresh clock for the new wake rather than inheriting
+					// an hours-old anchor from an earlier invocation.
 					const usesPrimarySlot =
-						turn.opensWithUserRow && !primaryBarEmitted && !latch.has(turn.key);
+						!isSplitTail &&
+						turn.opensWithUserRow &&
+						!primaryBarEmitted &&
+						!latch.has(turn.key);
 					const barKey = usesPrimarySlot
 						? turn.key
 						: `fold:${canonicalRowKey(barAnchor)}`;
@@ -955,7 +1037,7 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 							isUnsettledToolState(e.tool_state),
 						);
 						const segmentActive =
-							turnActive && (hasUnsettledHere || isTailOfTurn);
+							barTurnActive && (hasUnsettledHere || isTailOfTurn);
 						const barFacts = factsOverRows(trimmedEntries, {
 							partial,
 							includeLive: segmentActive,
@@ -963,14 +1045,22 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 						const hiddenIds = trimmedEntries.map((row) => row.id);
 						const canonicalIds = trimmedEntries.map(canonicalRowKey);
 						const structurallyClosed =
-							!isNewestTurn || closing !== null || !isTailOfTurn;
+							priorInvocation ||
+							!isNewestTurn ||
+							closing !== null ||
+							!isTailOfTurn;
 
 						// Freeze settled, structurally closed bars into the latch so
 						// transport-cap regressions and sliding windows never un-condense
 						// or rewrite them. An in-progress `!live` dip before any closing
 						// answer or boundary stays unlatched so the next tool merges back
 						// into the same bar seamlessly.
-						if (!turnActive && !segmentActive && structurallyClosed) {
+						if (
+							!barTurnActive &&
+							!segmentActive &&
+							!hasUnsettledHere &&
+							structurallyClosed
+						) {
 							latch.set(barKey, {
 								facts: barFacts,
 								hiddenIds,
@@ -987,7 +1077,7 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 							expanded: open,
 							headline,
 							segmentActive,
-							turnActive,
+							turnActive: barTurnActive,
 						});
 						const barView: BarView = {
 							key: barKey,
@@ -996,7 +1086,7 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 							hiddenIds,
 							canonicalIds,
 							segmentActive,
-							turnActive,
+							turnActive: barTurnActive,
 						};
 						turnBars.push(barView);
 						allBars.push(barView);
@@ -1026,26 +1116,25 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 			}
 		};
 
-		const flushPending = () => {
-			if (pending.length === 0) return;
-			const batch = pending;
-			pending = [];
-
-			const quietSpans = quietGroupSpansIn(batch);
+		const emitQuietOrToolBatch = (
+			slice: readonly CandidateItem[],
+			options: { priorInvocation?: boolean; isSplitTail?: boolean } = {},
+		) => {
+			const quietSpans = quietGroupSpansIn(slice);
 			if (quietSpans.length === 0) {
-				emitToolStretch(batch);
+				emitToolStretch(slice, options);
 				return;
 			}
 
 			let cursor = 0;
 			for (const span of quietSpans) {
 				if (cursor < span.from) {
-					emitToolStretch(batch.slice(cursor, span.from));
+					emitToolStretch(slice.slice(cursor, span.from), options);
 				}
 				// Contiguous `breaksPeerRun`-free quiet-receipt stretch (`>= 2` triggers)
 				// belongs to `QuietGroupBar` (`groupPlan`).
 				for (let i = span.from; i <= span.to; i += 1) {
-					const item = batch[i];
+					const item = slice[i];
 					if (item !== undefined) {
 						bodyItems.push({
 							kind: "entry",
@@ -1056,9 +1145,81 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 				}
 				cursor = span.to + 1;
 			}
-			if (cursor < batch.length) {
-				emitToolStretch(batch.slice(cursor));
+			if (cursor < slice.length) {
+				emitToolStretch(slice.slice(cursor), options);
 			}
+		};
+
+		const isInvocationOutputBoundary = (entry: TranscriptEntry): boolean =>
+			isAssistantProse(entry) ||
+			isUnhandledErrorNotice(entry) ||
+			isExplicitTerminalNotice(entry) ||
+			entry.kind === "steer" ||
+			isOperatorReceipt(entry) ||
+			(entry.kind === "tool" && isMediaArtifactTool(entry));
+
+		const flushPending = (followedByBoundary: boolean) => {
+			if (pending.length === 0) return;
+			const batch = pending;
+			pending = [];
+
+			// Separate a newer active or answering invocation from prior quiet
+			// wakes so the current wake never inherits old intents, old elapsed
+			// durations, or an hours-old segment timer anchor. Consecutive settled
+			// quiet wakes with no active tail and no following output boundary stay
+			// merged so `QuietGroupBar` parity is preserved.
+			const { splitIdx, fromQuietClose } = findInvocationSplitIndex(batch);
+			if (splitIdx > 0) {
+				const prefix = batch.slice(0, splitIdx);
+				const tail = batch.slice(splitIdx);
+				const tailHasUnsettled = tail.some(
+					(item) =>
+						isFoldableToolEntry(item.entry) &&
+						isUnsettledToolState(item.entry.tool_state),
+				);
+				const tailHasFoldableTools = tail.some((item) =>
+					isFoldableToolEntry(item.entry),
+				);
+				const lastBatchIndex = batch[batch.length - 1]?.index ?? turn.end;
+				let tailIsAtTurnEnd = true;
+				for (let after = lastBatchIndex + 1; after <= turn.end; after += 1) {
+					const next = entries[after];
+					if (next !== undefined && !isBlankAssistantEntry(next)) {
+						tailIsAtTurnEnd = false;
+						break;
+					}
+				}
+				const tailIsActiveTail =
+					turnActive && (tailHasUnsettled || tailIsAtTurnEnd);
+				let lastNonBlankInTail: TranscriptEntry | undefined;
+				for (let i = tail.length - 1; i >= 0; i -= 1) {
+					const candidate = tail[i];
+					if (
+						candidate !== undefined &&
+						!isBlankAssistantEntry(candidate.entry)
+					) {
+						lastNonBlankInTail = candidate.entry;
+						break;
+					}
+				}
+				const tailClosesQuietly =
+					lastNonBlankInTail !== undefined &&
+					isQuietTurnTool(lastNonBlankInTail) &&
+					!isUnsettledToolState(lastNonBlankInTail.tool_state);
+
+				const shouldSplit =
+					tailIsActiveTail ||
+					(!tailClosesQuietly &&
+						(followedByBoundary || (fromQuietClose && tailHasFoldableTools)));
+
+				if (shouldSplit) {
+					emitQuietOrToolBatch(prefix, { priorInvocation: true });
+					emitToolStretch(tail, { isSplitTail: true });
+					return;
+				}
+			}
+
+			emitQuietOrToolBatch(batch);
 		};
 
 		for (let at = bodyStart; at <= turn.end; at += 1) {
@@ -1071,7 +1232,7 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 				(primaryHiddenSet.has(row.id) ||
 					primaryHiddenSet.has(canonicalRowKey(row)))
 			) {
-				flushPending();
+				flushPending(false);
 				if (!primaryBarEmitted) {
 					emitLatchedBar(turn.key, turnBarId(turn.key), primaryLatch);
 					primaryBarEmitted = true;
@@ -1087,13 +1248,15 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 				continue;
 			}
 			if (certifiedIds.has(row.id) || !isToolGroupMemberCandidate(row)) {
-				flushPending();
+				flushPending(
+					!certifiedIds.has(row.id) && isInvocationOutputBoundary(row),
+				);
 				bodyItems.push({ kind: "entry", id: row.id, entry: row });
 				continue;
 			}
 			pending.push({ index: at, entry: row });
 		}
-		flushPending();
+		flushPending(false);
 
 		if (isNewestTurn) {
 			newestTurn.active = turnActive;

@@ -233,6 +233,10 @@ export interface TranscriptEntry {
 	videos?: TranscriptVideoRef[];
 	final: boolean;
 	text_complete: boolean;
+	/** Additive boundary flag stamped by core on the first entry of each new
+	 *  idle execution invocation (wake, hidden wake, monitor prompt, peer
+	 *  message, job result); absent on mid-turn busy steers and older relays. */
+	invocation_start?: boolean;
 }
 
 export interface TodoItem {
