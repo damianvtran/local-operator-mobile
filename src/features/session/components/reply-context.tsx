@@ -22,12 +22,28 @@ export function splitReplyContext(text: string) {
 	return { body: quotes.length > 0 ? body.trim() : body, quotes };
 }
 
+export type ReplyQuoteOpen = {
+	defaultOpen: boolean;
+	overrides?: ReadonlyMap<number, boolean>;
+};
+
+export function isReplyQuoteOpen(
+	state: ReplyQuoteOpen | undefined,
+	offset: number,
+) {
+	return state?.overrides?.get(offset) ?? state?.defaultOpen ?? false;
+}
+
 export function ReplyContext({
 	quotes,
 	hasBody,
+	open,
+	onToggle,
 }: {
 	quotes: ReturnType<typeof splitReplyContext>["quotes"];
 	hasBody: boolean;
+	open?: ReplyQuoteOpen;
+	onToggle?: (offset: number, open: boolean) => void;
 }) {
 	const sunken = useTokenColor("sunken");
 	const textClass = "text-body-read text-ink-muted";
@@ -43,7 +59,12 @@ export function ReplyContext({
 					{/* Desktop offers the full excerpt on hover. On a phone the
 					    existing measured clamp discloses it on tap or selection,
 					    independently of the reply's own body and Show more state. */}
-					<UserMessageClamp lines={1} fadeColor={sunken}>
+					<UserMessageClamp
+						lines={1}
+						fadeColor={sunken}
+						expanded={isReplyQuoteOpen(open, quote.offset)}
+						onToggle={onToggle && ((next) => onToggle(quote.offset, next))}
+					>
 						{(expand) => (
 							<SelectableMessage
 								text={quote.text}

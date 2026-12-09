@@ -28,6 +28,10 @@ import { JumpToLatestChip } from "@/features/session/components/jump-to-latest-c
 import { OlderHistoryEdge } from "@/features/session/components/older-history-edge";
 import { QuietGroupBar } from "@/features/session/components/quiet-group-bar";
 import {
+	isReplyQuoteOpen,
+	type ReplyQuoteOpen,
+} from "@/features/session/components/reply-context";
+import {
 	SupplementBlock,
 	type SupplementClient,
 } from "@/features/session/components/supplement-block";
@@ -330,9 +334,14 @@ const NO_FOLDS: readonly FoldView[] = [];
 /** No turns open — a shared empty so a session-switch reset bails out of a
  *  render instead of committing an equal-but-new set. */
 const NO_TURNS: ReadonlySet<string> = new Set();
+type RowDisclosure = { open?: boolean; quotes?: ReplyQuoteOpen };
 /** No row overrides: every row shows its own default (closed, or open for a
  *  bang-mode `user_run` tool row — see `ToolRow`). */
-const NO_ROW_OVERRIDES: ReadonlyMap<string, boolean> = new Map();
+const NO_ROW_OVERRIDES: ReadonlyMap<string, RowDisclosure> = new Map();
+const REVEALED_ROW: RowDisclosure = {
+	open: true,
+	quotes: { defaultOpen: true },
+};
 
 /** The list's key function, hoisted: an inline arrow is a NEW prop on every
  *  render, which is a fresh reason for the virtualiser to re-run its cells. */
@@ -441,7 +450,7 @@ interface MeasuredTranscriptItemProps {
 	isHighlighted: boolean;
 	isStreaming: boolean;
 	isAnchor: boolean;
-	rowOpenValue: boolean | undefined;
+	rowDisclosure: RowDisclosure | undefined;
 	activeStartedAtMs: number | undefined;
 	projectionPid: number;
 	supplementClient: SupplementClient | undefined;
@@ -449,6 +458,7 @@ interface MeasuredTranscriptItemProps {
 	measureRow: (id: string, height: number) => void;
 	toggleExpansion: (key: string, open: boolean) => void;
 	toggleRowOpen: (id: string, open: boolean) => void;
+	toggleReplyQuote: (id: string, offset: number, open: boolean) => void;
 	markChartResize: () => void;
 	loadImage?: (entryId: string, index: number) => Promise<string | null>;
 	loadFile?: (
@@ -465,7 +475,7 @@ interface MeasuredTranscriptItemProps {
 /**
  * Memoised per-row measuring wrapper for `FlatList`.
  *
- * Isolating per-item booleans (`isStreaming`, `isHighlighted`, `rowOpenValue`,
+ * Isolating per-item state (`isStreaming`, `isHighlighted`, `rowDisclosure`,
  * `isAnchor`) and binding `ref` / `onLayout` inside this component ensures that
  * toggling one disclosure, moving a find highlight, or streaming tokens on the
  * tail row only reconciles the affected row instead of every visible cell.
@@ -480,7 +490,7 @@ const MeasuredTranscriptItem = memo(function MeasuredTranscriptItem({
 	isHighlighted,
 	isStreaming,
 	isAnchor,
-	rowOpenValue,
+	rowDisclosure,
 	activeStartedAtMs,
 	projectionPid,
 	supplementClient,
@@ -488,6 +498,7 @@ const MeasuredTranscriptItem = memo(function MeasuredTranscriptItem({
 	measureRow,
 	toggleExpansion,
 	toggleRowOpen,
+	toggleReplyQuote,
 	markChartResize,
 	loadImage,
 	loadFile,
@@ -591,8 +602,10 @@ const MeasuredTranscriptItem = memo(function MeasuredTranscriptItem({
 						loadBridgeBody={loadBridgeBody}
 						loadEntryDetails={loadEntryDetails}
 						onCancelTurn={onCancelTurn}
-						open={rowOpenValue}
+						open={rowDisclosure?.open}
 						onToggleOpen={toggleRowOpen}
+						replyQuoteOpen={rowDisclosure?.quotes}
+						onToggleReplyQuote={toggleReplyQuote}
 					/>
 				</ChartDataResizeContext.Provider>
 			</GroupInsetContext.Provider>
@@ -1111,11 +1124,9 @@ export const TranscriptList = ({
 	 * the anchors (review round 1, Q5 / U6 / m4). Reset on a session switch with
 	 * the turn folds.
 	 */
-	/* A Map of EXPLICIT overrides, not a Set of open ids (R1-1): a Set can only
-	 *  say "closed" for an untouched row, which overrode `user_run` and shut every
-	 *  bang-mode row the reader was waiting on. Absent = the row's own default. */
-	const [rowOpen, setRowOpen] =
-		useState<ReadonlyMap<string, boolean>>(NO_ROW_OVERRIDES);
+	/* Row and quote overrides stay separate. Absent `open` leaves the row's own
+	 * default intact (in particular, `user_run` tools default open). */
+	const [rowOpen, setRowOpen] = useState(NO_ROW_OVERRIDES);
 	/* Set by a reader's own expand or collapse, consumed by the content-size
 	 *  change that toggle causes: see `onContentSizeChange`. */
 	const foldResizeRef = useRef(false);
@@ -1135,13 +1146,33 @@ export const TranscriptList = ({
 			// Callers request the flip of the row's EFFECTIVE state (`ToolRow`
 			// toggles `!open`, `override ?? user_run`), so only a repeat of the
 			// same explicit override is a no-op here.
-			if (current.get(id) === open) return current;
+			const row = current.get(id);
+			if (row?.open === open) return current;
 			foldResizeRef.current = true;
 			const next = new Map(current);
-			next.set(id, open);
+			next.set(id, { ...row, open });
 			return next;
 		});
 	}, []);
+	const toggleReplyQuote = useCallback(
+		(id: string, offset: number, open: boolean) => {
+			setRowOpen((current) => {
+				const row = current.get(id);
+				const quotes = row?.quotes;
+				if (isReplyQuoteOpen(quotes, offset) === open) return current;
+				// A press and selection entry both resize via the clamp's toggle.
+				foldResizeRef.current = true;
+				const defaultOpen = quotes?.defaultOpen ?? false;
+				const overrides = new Map(quotes?.overrides);
+				if (open === defaultOpen) overrides.delete(offset);
+				else overrides.set(offset, open);
+				const next = new Map(current);
+				next.set(id, { ...row, quotes: { defaultOpen, overrides } });
+				return next;
+			});
+		},
+		[],
+	);
 
 	const policy = useMemo(
 		// The window's unit is what the FlatList MOUNTS, so it counts the plan's
@@ -1452,9 +1483,9 @@ export const TranscriptList = ({
 
 	/* A FIND LANDING OPENS THE ROW IT LANDS ON (UX round 1, U2): a hit on line 3
 	 *  of a folded peer message landed on a one-line summary without the word.
-	 *  The landing is RECORDED in the open set, and the set is the only thing
-	 *  the row's `open` reads. Round 1 also OR-ed `id === highlightId` into the
-	 *  render, which made the current hit impossible to close: the reader's tap
+	 *  The landing is RECORDED in the open map, and the map is the only thing
+	 *  the row's disclosures read. Round 1 also OR-ed `id === highlightId` into
+	 *  the render, which made the current hit impossible to close: the reader's tap
 	 *  changed nothing they could see, and — worse — armed the fold-resize mark
 	 *  with no resize to consume it, so the next streamed growth unpinned the
 	 *  tail (round 2, U10 / Q9 / m-r2-1).
@@ -1465,9 +1496,15 @@ export const TranscriptList = ({
 	 *  reason and is declared FIRST: layout effects run in declaration order,
 	 *  and a landing that arrives with the mount must be recorded after the
 	 *  clear, not wiped by it (the passive session effect above runs after every
-	 *  layout effect, so it must not clear this set). */
+	 *  layout effect, so it must not clear this map). */
+	const appliedLanding = useRef<{
+		sessionId: string;
+		id: string;
+		nonce: number;
+	} | null>(null);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `sessionId` is the TRIGGER for the reset, not a read.
 	useLayoutEffect(() => {
+		appliedLanding.current = null;
 		setRowOpen(NO_ROW_OVERRIDES);
 	}, [sessionId]);
 	/* KEYED ON THE LANDING, NOT THE HIGHLIGHT (round 3, U14 / m-r3-1). A
@@ -1481,16 +1518,28 @@ export const TranscriptList = ({
 	 *  re-open a fold the reader closed on every streamed frame (U10). */
 	const landingId = reveal?.id ?? null;
 	const landingNonce = reveal?.nonce ?? null;
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `landingNonce` is the TRIGGER for a re-landing on the same id, not a read.
 	useLayoutEffect(() => {
-		if (landingId === null) return;
+		if (landingId === null || landingNonce === null) return;
+		const previous = appliedLanding.current;
+		// A new search answer can temporarily omit the active id; recovering
+		// that hit with the same nonce is not an instruction to reopen it.
+		if (
+			previous?.sessionId === sessionId &&
+			previous.id === landingId &&
+			previous.nonce === landingNonce
+		)
+			return;
+		appliedLanding.current = { sessionId, id: landingId, nonce: landingNonce };
 		setRowOpen((current) => {
-			if (current.get(landingId) === true) return current;
+			// Find lands on the raw entry, not a block: a soft hit may span the
+			// body and multiple excerpts. Reveal the whole entry as before the
+			// quote split, without making the highlight own any disclosure.
+			if (current.get(landingId) === REVEALED_ROW) return current;
 			const next = new Map(current);
-			next.set(landingId, true);
+			next.set(landingId, REVEALED_ROW);
 			return next;
 		});
-	}, [landingId, landingNonce]);
+	}, [sessionId, landingId, landingNonce]);
 
 	/* ------------------------------------------------------------ the find jump --
 	 *
@@ -2286,7 +2335,7 @@ export const TranscriptList = ({
 				streamingRowId !== null &&
 				item.id === streamingRowId;
 			const isAnchor = item.kind === "entry" && item.id === anchorId;
-			const rowOpenValue =
+			const rowDisclosure =
 				item.kind === "entry"
 					? rowOpen.get(canonicalRowKey(item.entry))
 					: undefined;
@@ -2303,7 +2352,7 @@ export const TranscriptList = ({
 					isHighlighted={isHighlighted}
 					isStreaming={isStreaming}
 					isAnchor={isAnchor}
-					rowOpenValue={rowOpenValue}
+					rowDisclosure={rowDisclosure}
 					activeStartedAtMs={activeStartedAtMs}
 					projectionPid={projectionPid}
 					supplementClient={supplementClient}
@@ -2311,6 +2360,7 @@ export const TranscriptList = ({
 					measureRow={measureRow}
 					toggleExpansion={toggleExpansion}
 					toggleRowOpen={toggleRowOpen}
+					toggleReplyQuote={toggleReplyQuote}
 					markChartResize={markChartResize}
 					loadImage={loadImage}
 					loadFile={loadFile}
@@ -2326,6 +2376,7 @@ export const TranscriptList = ({
 			toggleExpansion,
 			rowOpen,
 			toggleRowOpen,
+			toggleReplyQuote,
 			streamingRowId,
 			loadImage,
 			loadFile,

@@ -81,7 +81,11 @@ import { useTheme } from "@/ui/appearance";
 import { useComposedDir, useIsRTL } from "@/ui/direction";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { cx } from "@/ui/variants";
-import { ReplyContext, splitReplyContext } from "./reply-context";
+import {
+	ReplyContext,
+	type ReplyQuoteOpen,
+	splitReplyContext,
+} from "./reply-context";
 import { TranscriptFiles } from "./transcript-files";
 
 /**
@@ -151,6 +155,9 @@ export type TranscriptRowProps = {
 	/** Asks the owner to open or close this row's fold. Must be stable across
 	 *  frames: it is a prop of a memoised row. */
 	onToggleOpen?: (id: string, open: boolean) => void;
+	/** Reply excerpts have independent disclosures, separate from the row fold. */
+	replyQuoteOpen?: ReplyQuoteOpen;
+	onToggleReplyQuote?: (id: string, offset: number, open: boolean) => void;
 	/** This row opens a turn the list currently shows CONDENSED behind its
 	 *  `TurnBar`. Its image strip waits for the bar to open; its text keeps the
 	 *  same eight-line `Show more` clamp as every prompt (`UserMessageClamp`)
@@ -274,6 +281,8 @@ const TranscriptRowBody = ({
 	onCancelTurn,
 	open,
 	onToggleOpen,
+	replyQuoteOpen,
+	onToggleReplyQuote,
 	condensed = false,
 }: TranscriptRowProps) => {
 	const kind = classifyEntry(entry);
@@ -642,7 +651,15 @@ const TranscriptRowBody = ({
 					{(bubble) => (
 						<>
 							{quotes.length > 0 ? (
-								<ReplyContext quotes={quotes} hasBody={body.length > 0} />
+								<ReplyContext
+									quotes={quotes}
+									hasBody={body.length > 0}
+									open={replyQuoteOpen}
+									onToggle={
+										onToggleReplyQuote &&
+										((offset, next) => onToggleReplyQuote(rowKey, offset, next))
+									}
+								/>
 							) : null}
 							{body.length === 0 ? null : (
 								<UserMessageClamp
