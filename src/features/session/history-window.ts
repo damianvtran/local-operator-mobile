@@ -3,6 +3,7 @@ import type {
 	SessionProjection,
 	TranscriptEntry,
 } from "@/contracts";
+import { isRelayError } from "@/relay/errors";
 import { type DisplayTranscriptEntry, withInlineUi } from "./live-inline-ui";
 import { mergeTranscript, rowIdentity } from "./runtime";
 
@@ -1091,17 +1092,22 @@ export class HistoryWindow {
 				const previousScan = hole.scan;
 				const identity = rowIdentity(row);
 				const wasDurable = this.durableIds.has(identity);
-				const page = await this.fetchPage(row.id, controller.signal);
+				const page = await this.fetchPage(row.id, controller.signal).catch(
+					(error: unknown) => {
+						if (isRelayError(error) && error.historyCursorReset) return null;
+						throw error;
+					},
+				);
 				// Fence a reply even if a delegate did not honor its abort signal.
 				if (!current()) break;
 				pages += 1;
-				rows += page.entries.length;
+				rows += page?.entries.length ?? 0;
 				if (!this.holes.includes(hole)) continue;
-				if (page.unavailable) return "failed";
-				// Legacy relays also return an empty 200 for an unknown cursor (a
-				// live/queued row needn't exist in the journal). Try the next row
-				// in this island within the same budget, never claim completion.
-				if (page.entries.length === 0) {
+				if (page?.unavailable) return "failed";
+				// A typed reset says this row is not a usable cut. Legacy relays
+				// can answer the same way with an empty 200. Try the next cut in
+				// this island under the same budget; neither reply closes the hole.
+				if (!page || page.entries.length === 0) {
 					// Don't re-install a bookmark invalidated by an in-flight frame
 					// or refresh, including the first proof that this row is durable.
 					if (

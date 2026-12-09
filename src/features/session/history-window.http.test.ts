@@ -192,6 +192,116 @@ it("pages authenticated synthetic history through production HTTP and retries re
 	}
 });
 
+it.each(["local", "mesh"] as const)(
+	"continues a manual gap fill after consecutive %s cursor resets, not an unrelated conflict",
+	async (wire) => {
+		const projection = parsePayload(
+			"sessionProjection",
+			fixtureBody("sse/sse-projection-live-idle.json"),
+		);
+		const template = projection.transcript[0];
+		if (!template) throw new Error("Missing fixture transcript row");
+		const row = (id: string) => ({ ...template, kind: "user" as const, id });
+		const journal = Array.from({ length: 7 }, (_, at) => row(`r${at}`));
+		const stale = [row("stale-first"), row("stale-second")];
+		const reads: Array<string | null> = [];
+		let resetMarked = false;
+		const server = createServer((request, response) => {
+			const url = new URL(request.url ?? "/", "http://127.0.0.1");
+			const before = url.searchParams.get("before");
+			reads.push(before);
+			response.setHeader("Content-Type", "application/json");
+			if (stale.some((entry) => entry.id === before)) {
+				const reset =
+					wire === "local"
+						? {
+								error: "history cursor not found",
+								reset: true,
+								reason: "cursor not found",
+							}
+						: {
+								code: "remote_cursor_missing",
+								reset: true,
+								entries: [],
+								has_more: false,
+							};
+				// A 409 without the cursor-reset marker is not proof about the cursor.
+				response
+					.writeHead(409)
+					.end(
+						JSON.stringify(resetMarked ? reset : { ...reset, reset: false }),
+					);
+				return;
+			}
+			const end =
+				before === null ? 2 : journal.findIndex((entry) => entry.id === before);
+			const start = Math.max(0, end - 3);
+			response.end(
+				JSON.stringify({
+					entries: journal.slice(start, end),
+					has_more: start > 0,
+				}),
+			);
+		});
+		server.listen(0, "127.0.0.1");
+		try {
+			await once(server, "listening");
+			const address = server.address();
+			if (!address || typeof address === "string")
+				throw new Error("No loopback address");
+			const endpoints = new RelayEndpoints(
+				new RelayHttpClient({
+					baseUrl: `http://127.0.0.1:${address.port}`,
+					auth: () => ({ cookie: null, origin: null, credentials: "omit" }),
+				}),
+			);
+			const reader = new HistoryWindow(
+				(before, signal) =>
+					endpoints.history("synthetic-session", { before, signal }),
+				() => {},
+			);
+			await reader.load();
+			reader.accept({
+				...projection,
+				transcript_head_pinned: false,
+				transcript: [...stale, ...journal.slice(4)],
+			});
+			const held = reader.visibleRows;
+			await reader.retryGap();
+			expect(reader.gapNotice).toBe("failed");
+			expect(reader.error).toBeNull();
+			expect(reader.visibleRows).toBe(held);
+			expect(reads).toEqual([null, "stale-first"]);
+
+			resetMarked = true;
+			await reader.retryGap();
+			expect(reader.gapNotice).toBeNull();
+			expect(reader.gapBefore).toBeNull();
+			expect(reader.error).toBeNull();
+			expect(reads).toEqual([
+				null,
+				"stale-first",
+				"stale-first",
+				"stale-second",
+				"r4",
+			]);
+			expect(reader.visibleRows.map((entry) => entry.id)).toEqual([
+				...journal.slice(0, 4).map((entry) => entry.id),
+				...stale.map((entry) => entry.id),
+				...journal.slice(4).map((entry) => entry.id),
+			]);
+			expect(
+				reader.visibleRows.filter((entry) => held.includes(entry)),
+			).toEqual(held);
+		} finally {
+			server.closeAllConnections();
+			await new Promise<void>((resolve, reject) =>
+				server.close((error) => (error ? reject(error) : resolve())),
+			);
+		}
+	},
+);
+
 it.each(["session", "child"] as const)(
 	"manual %s gap recovery aborts a stalled HTTP read and retries a refused/unknown cursor",
 	async (route) => {

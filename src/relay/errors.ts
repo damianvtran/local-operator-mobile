@@ -120,6 +120,8 @@ export interface RelayErrorInit {
 	/** A typed `code` the client must decide on (not display) — e.g.
 	 *  `operator_authority_required`, `stt_unavailable`. */
 	code?: string;
+	/** The history relay explicitly rejected this cursor, not the read itself. */
+	historyCursorReset?: boolean;
 	/** A `reason` the client recognises (see `GATEWAY_REASONS`). */
 	reason?: GatewayReason | undefined;
 	/** A `reason` the client does NOT recognise; surfaced so a future gateway
@@ -403,6 +405,7 @@ export class RelayError extends Error {
 	readonly detail: string | undefined;
 	readonly serverError: string | undefined;
 	readonly code: string | undefined;
+	readonly historyCursorReset: boolean;
 	readonly reason: GatewayReason | undefined;
 	readonly reasonRaw: string | undefined;
 	readonly relayStateKind: string | undefined;
@@ -424,6 +427,7 @@ export class RelayError extends Error {
 		this.detail = init.detail;
 		this.serverError = init.serverError;
 		this.code = init.code;
+		this.historyCursorReset = init.historyCursorReset ?? false;
 		this.reason = init.reason;
 		this.reasonRaw = init.reasonRaw;
 		this.relayStateKind = init.relayStateKind;
@@ -757,6 +761,14 @@ export function relayErrorFromResponse(
 		code,
 		detail,
 		serverError,
+		// daemon.py sends a local reset sentence; the mesh owner sends a code.
+		// Neither a generic 409 nor a code without the reset marker invalidates
+		// a cursor: the caller must still be able to retry that same read.
+		historyCursorReset:
+			status === 409 &&
+			objectBody?.reset === true &&
+			(serverError === "history cursor not found" ||
+				code === "remote_cursor_missing"),
 		reasonRaw,
 		retryAfterMs,
 		diagnostic,
