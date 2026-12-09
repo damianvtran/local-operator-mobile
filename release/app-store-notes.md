@@ -1,10 +1,8 @@
 ---
-version: 0.1.9
+version: 0.1.10
 ---
 
-Opening the app, returning from the background, and switching conversations are now significantly faster and use far less mobile data.
+Replies now show the message they quote in a separate preview. This update also makes it easier to recover missing messages after reconnecting.
 
-- Faster launch and refresh: Parallel startup checks and immediate foreground refresh bring up your latest chats faster without long delays on cellular networks.
-- Lighter conversation switching and streaming: Incremental live updates, cached responses, and on-demand tool details cut data transfer when opening chats or watching active runs.
-- Native Team Bridge alert cards: Connected app alerts in Team Bridge channels now display as scannable cards with current status and direct monitor links.
-- Cleaner wake timing: Separate wake runs now keep their own status and elapsed time instead of carrying over previous wake activity.
+- Reply previews: Expand the quote to read the full text without losing your place. Searching a conversation opens the quote when you jump to a match inside it.
+- Missing messages: If the connection returns but an older message can’t be used to resume loading, the app can try the next message instead of getting stuck on the same one.
