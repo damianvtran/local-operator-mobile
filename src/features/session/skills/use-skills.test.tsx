@@ -26,8 +26,12 @@ const mount = (
 	options: {
 		available?: boolean;
 		slash?: boolean;
-		skills?: () => Promise<{ skills: SkillEntry[] }>;
-		endpoints?: boolean;
+		skills?: (
+			sessionId: string,
+			opts?: { signal?: AbortSignal },
+		) => Promise<{ skills: SkillEntry[] }>;
+		endpoints?: boolean | Pick<RelayEndpoints, "skills">;
+		sessionId?: string;
 	} = {},
 ) => {
 	const dom = installDomShim();
@@ -36,18 +40,24 @@ const mount = (
 		options.skills ?? (() => Promise.resolve({ skills: CATALOGUE })),
 	);
 	const state = { text: "", hook: null as Hook | null };
-	const config = { available: options.available ?? true, slash: options.slash };
+	const config = {
+		available: options.available ?? true,
+		slash: options.slash,
+		sessionId: options.sessionId ?? "s1",
+	};
 	const endpoints =
 		options.endpoints === false
 			? null
-			: ({ skills } as unknown as Pick<RelayEndpoints, "skills">);
+			: options.endpoints && typeof options.endpoints === "object"
+				? options.endpoints
+				: ({ skills } as unknown as Pick<RelayEndpoints, "skills">);
 	const setText = vi.fn((next: string) => {
 		state.text = next;
 		render();
 	});
 	function Screen() {
 		state.hook = useSkills({
-			sessionId: "s1",
+			sessionId: config.sessionId,
 			endpoints,
 			available: config.available,
 			text: state.text,
@@ -61,7 +71,7 @@ const mount = (
 		if (!state.hook) throw new Error("not mounted");
 		return state.hook;
 	};
-	return { state, hook, root, skills, setText, config, render };
+	return { state, hook, root, skills, setText, config, render, endpoints };
 };
 
 const settled = async (m: ReturnType<typeof mount>) => {
@@ -71,31 +81,74 @@ const settled = async (m: ReturnType<typeof mount>) => {
 	});
 };
 
+const flushMicrotasks = async () => {
+	await act(async () => {
+		await Promise.resolve();
+		await Promise.resolve();
+	});
+};
+
 const type = (m: ReturnType<typeof mount>, text: string) =>
 	act(() => m.hook().onChangeText(text));
 
+const typeAndSettle = async (m: ReturnType<typeof mount>, text: string) => {
+	await act(async () => {
+		m.hook().onChangeText(text);
+		await Promise.resolve();
+		await Promise.resolve();
+	});
+};
+
 describe("useSkills", () => {
-	it("fetches the catalogue ONCE per session, only when the capability is on", async () => {
+	it("fetches lazily on composer focus or $ input, caches per (endpoints, sessionId), and aborts on unmount", async () => {
 		const on = mount();
 		await settled(on);
+		// Read-only conversation open does NOT fetch `/api/skills` eagerly.
+		expect(on.skills).not.toHaveBeenCalled();
+		// Focusing or typing `$` triggers the single lazy fetch with an AbortSignal.
+		await typeAndSettle(on, "$");
 		expect(on.skills).toHaveBeenCalledTimes(1);
-		expect(on.skills).toHaveBeenCalledWith("s1");
-		// Typing never refetches.
-		type(on, "$");
+		expect(on.skills).toHaveBeenCalledWith("s1", {
+			signal: expect.any(AbortSignal),
+		});
+		// Subsequent edits never refetch.
 		type(on, "$re");
 		expect(on.skills).toHaveBeenCalledTimes(1);
 		act(() => on.root.unmount());
 
+		// Re-mounting the same (endpoints, sessionId) hits the in-memory cache (0 fetches).
+		const revisit = mount({ endpoints: on.endpoints ?? undefined });
+		await settled(revisit);
+		type(revisit, "$re");
+		expect(revisit.hook().rows.map((r) => r.name)).toEqual(["research"]);
+		expect(on.skills).toHaveBeenCalledTimes(1);
+		act(() => revisit.root.unmount());
+
+		// Unmounting mid-flight aborts the AbortSignal passed to endpoints.skills.
+		let capturedSignal: AbortSignal | undefined;
+		const slow = mount({
+			skills: (_id, opts) => {
+				capturedSignal = opts?.signal;
+				return new Promise(() => {});
+			},
+		});
+		await settled(slow);
+		act(() => slow.hook().onFocus());
+		expect(capturedSignal?.aborted).toBe(false);
+		act(() => slow.root.unmount());
+		expect(capturedSignal?.aborted).toBe(true);
+
 		const off = mount({ available: false });
 		await settled(off);
 		expect(off.skills).not.toHaveBeenCalled();
-		type(off, "$");
+		await typeAndSettle(off, "$");
+		expect(off.skills).not.toHaveBeenCalled();
 		expect(off.hook().rows).toEqual([]);
 		act(() => off.root.unmount());
 
 		const none = mount({ endpoints: false });
 		await settled(none);
-		type(none, "$");
+		await typeAndSettle(none, "$");
 		expect(none.hook().rows).toEqual([]);
 		act(() => none.root.unmount());
 	});
@@ -103,7 +156,7 @@ describe("useSkills", () => {
 	it("opens on $ and narrows by prefix as the user types", async () => {
 		const m = mount();
 		await settled(m);
-		type(m, "$");
+		await typeAndSettle(m, "$");
 		expect(m.hook().rows.map((row) => row.name)).toEqual([
 			"ape-agent",
 			"research",
@@ -117,7 +170,7 @@ describe("useSkills", () => {
 	it("a pick rewrites only the token, hands the field a one-shot caret, and closes", async () => {
 		const m = mount();
 		await settled(m);
-		type(m, "please use $re now");
+		await typeAndSettle(m, "please use $re now");
 		// The platform reports the caret inside the token.
 		act(() => m.hook().onSelectionChange(selectionEvent(14)));
 		expect(m.hook().rows.map((row) => row.name)).toEqual(["research"]);
@@ -136,7 +189,7 @@ describe("useSkills", () => {
 	it("the pick never touches focus: only text and selection change", async () => {
 		const m = mount();
 		await settled(m);
-		type(m, "$");
+		await typeAndSettle(m, "$");
 		const before = m.hook();
 		act(() => before.pick("ape-agent"));
 		expect(m.state.text).toBe("$ape-agent ");
@@ -148,7 +201,7 @@ describe("useSkills", () => {
 	it("a leading / belongs to the slash sheet: the tray never opens", async () => {
 		const m = mount();
 		await settled(m);
-		type(m, "/team $re");
+		await typeAndSettle(m, "/team $re");
 		expect(m.hook().rows).toEqual([]);
 		act(() => m.root.unmount());
 	});
@@ -156,7 +209,7 @@ describe("useSkills", () => {
 	it("a remote conversation (capability off) opens nothing and fetches nothing", async () => {
 		const m = mount({ available: false });
 		await settled(m);
-		type(m, "$re");
+		await typeAndSettle(m, "$re");
 		expect(m.hook().rows).toEqual([]);
 		expect(m.skills).not.toHaveBeenCalled();
 		act(() => m.root.unmount());
@@ -165,7 +218,7 @@ describe("useSkills", () => {
 	it("ANY catalogue failure leaves the tray closed, silently", async () => {
 		const m = mount({ skills: () => Promise.reject(new Error("404")) });
 		await settled(m);
-		type(m, "$");
+		await typeAndSettle(m, "$");
 		expect(m.hook().rows).toEqual([]);
 		act(() => m.root.unmount());
 	});
@@ -174,11 +227,13 @@ describe("useSkills", () => {
 		const m = mount();
 		m.state.text = "$re";
 		await settled(m);
-		// A passive selection report on an untouched draft: still closed.
+		// A passive selection report on an untouched draft: still closed and unfetched.
 		act(() => m.hook().onSelectionChange(selectionEvent(3)));
 		expect(m.hook().rows).toEqual([]);
-		// Focus is the user's gesture.
+		expect(m.skills).not.toHaveBeenCalled();
+		// Focus is the user's gesture — fetches lazily and opens the tray.
 		act(() => m.hook().onFocus());
+		await flushMicrotasks();
 		expect(m.hook().rows.map((row) => row.name)).toEqual(["research"]);
 		act(() => m.root.unmount());
 	});
@@ -186,7 +241,7 @@ describe("useSkills", () => {
 	it("text changed under the hook (a send cleared it) resets: nothing stays armed", async () => {
 		const m = mount();
 		await settled(m);
-		type(m, "$re");
+		await typeAndSettle(m, "$re");
 		expect(m.hook().rows).toHaveLength(1);
 		act(() => {
 			m.state.text = "$re";
@@ -202,7 +257,7 @@ describe("useSkills", () => {
 	it("blur dismisses; a row press in flight is not a dismissal; focus re-arms", async () => {
 		const m = mount();
 		await settled(m);
-		type(m, "$re");
+		await typeAndSettle(m, "$re");
 		act(() => m.hook().hold());
 		act(() => m.hook().onBlur());
 		expect(m.hook().rows).toHaveLength(1);
@@ -220,7 +275,7 @@ describe("useSkills", () => {
 	it("a range selection closes the tray; collapsing it reopens", async () => {
 		const m = mount();
 		await settled(m);
-		type(m, "$re");
+		await typeAndSettle(m, "$re");
 		act(() => m.hook().onSelectionChange(selectionEvent(0, 3)));
 		expect(m.hook().rows).toEqual([]);
 		act(() => m.hook().onSelectionChange(selectionEvent(3)));
@@ -231,7 +286,7 @@ describe("useSkills", () => {
 	it("typing past the token closes it without any dismissal", async () => {
 		const m = mount();
 		await settled(m);
-		type(m, "$re");
+		await typeAndSettle(m, "$re");
 		type(m, "$re ");
 		expect(m.hook().rows).toEqual([]);
 		act(() => m.root.unmount());

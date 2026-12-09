@@ -439,7 +439,21 @@ describe("Slice 3A — owner-tagged ProjectionStore & instant remount", () => {
 		expect(store.getState().entries.s1?.hydrated).toBe(true);
 		expect(store.getState().entries.s1?.lastFrameAt).toBe(1234);
 
-		// Hydrated warm-cache entries NEVER accept confirmUnchanged (inline_ui was stripped).
+		// Same-owner hydrated warm-cache entries WITH a matching digest promote
+		// cleanly to live (`hydrated: false`) on `confirmUnchanged` (preserving
+		// inline_ui + skipping full transcript download), while foreign owners
+		// and mismatched digests are still rejected.
+		expect(
+			store
+				.getState()
+				.confirmUnchanged(
+					"s1",
+					{ digest: "digest-b", version: 9, activity_started_s: 42 },
+					true,
+					ownerA,
+				),
+		).toBe(false);
+		expect(store.getState().entries.s1?.hydrated).toBe(true);
 		expect(
 			store
 				.getState()
@@ -449,8 +463,12 @@ describe("Slice 3A — owner-tagged ProjectionStore & instant remount", () => {
 					true,
 					ownerB,
 				),
-		).toBe(false);
-		expect(store.getState().entries.s1?.hydrated).toBe(true);
+		).toBe(true);
+		expect(store.getState().entries.s1?.hydrated).toBe(false);
+		expect(store.getState().entries.s1?.projection?.version).toBe(9);
+		expect(store.getState().entries.s1?.projection?.activity_started_s).toBe(
+			42,
+		);
 	});
 });
 
@@ -1128,7 +1146,7 @@ describe("Slice 3A — Wave 1 review regressions (B1, B2, M1–M4)", () => {
 		}
 	});
 
-	it("M2: warmCache strips digest with inline_ui, hydrated frame skips ?have= & fetches /history, and confirmUnchanged rejects missing digest & older versions", async () => {
+	it("M2: warmCache preserves digest + inline_ui (stripping version), hydrated frame sends ?have=, and confirmUnchanged rejects missing digest & older versions", async () => {
 		const bag = new Map<string, string>();
 		const cache = createWarmCache(
 			{
@@ -1156,18 +1174,20 @@ describe("Slice 3A — Wave 1 review regressions (B1, B2, M1–M4)", () => {
 		await cache.saveSession(scope, "m2-warm", savedProj);
 		const reloaded = await cache.loadSession(scope, "m2-warm");
 		expect(reloaded).not.toBeNull();
-		expect(reloaded?.projection.inline_ui).toBeUndefined();
-		expect(reloaded?.projection.digest).toBeUndefined();
+		expect(reloaded?.projection.inline_ui).toEqual(savedProj.inline_ui);
+		expect(reloaded?.projection.digest).toBe("digest-with-inline-ui");
+		expect(reloaded?.projection.version).toBe(0);
 
-		// Even if a hydrated entry somehow carried a digest (e.g. legacy cache entry),
-		// useSessionRuntime must NOT send ?have=<digest> and MUST fetch /history.
+		// A same-owner hydrated entry carrying its preserved digest sends
+		// `?have=<digest>` so an unchanged reopen promotes via `event: unchanged`
+		// without re-downloading the full transcript.
 		const owner = { revision: 1, tunnelId: null, sessionId: "m2-hydrated" };
 		sessions.getState().hydrate(
 			"m2-hydrated",
 			{
 				...BASE_PROJECTION,
 				session_id: "m2-hydrated",
-				digest: "stale-disk-digest",
+				digest: "warm-disk-digest",
 			},
 			owner,
 			9_000,
@@ -1181,7 +1201,7 @@ describe("Slice 3A — Wave 1 review regressions (B1, B2, M1–M4)", () => {
 		}
 		try {
 			await act(async () => root.render(createElement(Screen)));
-			expect(streams[0]?.have).toBe("");
+			expect(streams[0]?.have).toBe("warm-disk-digest");
 			expect(requests.some((r) => r.path.endsWith("/history"))).toBe(true);
 		} finally {
 			await act(async () => root.unmount());

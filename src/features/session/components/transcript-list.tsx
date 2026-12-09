@@ -1,4 +1,5 @@
 import {
+	memo,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -30,6 +31,7 @@ import {
 	SupplementBlock,
 	type SupplementClient,
 } from "@/features/session/components/supplement-block";
+import type { EntryDetailsLoader } from "@/features/session/components/tool-row";
 import {
 	GROUP_INSET_CLASS,
 	GROUP_STEP_PT,
@@ -239,6 +241,8 @@ export type TranscriptListProps = {
 	 *  serves the route (`bridgeCardBodyServed`), so an old relay's receipt
 	 *  rows render exactly as before. */
 	loadBridgeBody?: BridgeBodyLoader;
+	/** Loads full tool details on expand for entries marked `details_lazy: true`. */
+	loadEntryDetails?: EntryDetailsLoader;
 	/** The turn interrupt, threaded to image-gen cards (the composer's Stop
 	 *  path). `undefined` while no live turn can be acted on; resolves whether
 	 *  the request reached the relay (review round 1, F2). */
@@ -427,6 +431,187 @@ const mountedReference = (
 };
 const HISTORY_ANCHOR = { minIndexForVisible: 1 };
 
+interface MeasuredTranscriptItemProps {
+	item: TranscriptItem;
+	depth: number;
+	spacingTier: TranscriptSpacingTier;
+	beat: SupplementBeat | undefined;
+	gapItemId: string | null;
+	gapMarker: React.ReactElement | null;
+	isHighlighted: boolean;
+	isStreaming: boolean;
+	isAnchor: boolean;
+	rowOpenValue: boolean | undefined;
+	activeStartedAtMs: number | undefined;
+	projectionPid: number;
+	supplementClient: SupplementClient | undefined;
+	registerWebRow: (id: string, node: View | null) => void;
+	measureRow: (id: string, height: number) => void;
+	toggleExpansion: (key: string, open: boolean) => void;
+	toggleRowOpen: (id: string, open: boolean) => void;
+	markChartResize: () => void;
+	loadImage?: (entryId: string, index: number) => Promise<string | null>;
+	loadFile?: (
+		entryId: string,
+		index: number,
+	) => Promise<import("@/relay").ImageBytes>;
+	onOpenAgent?: (jobId: string) => void;
+	onOpenVideo?: (entryId: string, index: number) => void;
+	loadBridgeBody?: BridgeBodyLoader;
+	loadEntryDetails?: EntryDetailsLoader;
+	onCancelTurn?: () => Promise<boolean>;
+}
+
+/**
+ * Memoised per-row measuring wrapper for `FlatList`.
+ *
+ * Isolating per-item booleans (`isStreaming`, `isHighlighted`, `rowOpenValue`,
+ * `isAnchor`) and binding `ref` / `onLayout` inside this component ensures that
+ * toggling one disclosure, moving a find highlight, or streaming tokens on the
+ * tail row only reconciles the affected row instead of every visible cell.
+ */
+const MeasuredTranscriptItem = memo(function MeasuredTranscriptItem({
+	item,
+	depth,
+	spacingTier,
+	beat,
+	gapItemId,
+	gapMarker,
+	isHighlighted,
+	isStreaming,
+	isAnchor,
+	rowOpenValue,
+	activeStartedAtMs,
+	projectionPid,
+	supplementClient,
+	registerWebRow,
+	measureRow,
+	toggleExpansion,
+	toggleRowOpen,
+	markChartResize,
+	loadImage,
+	loadFile,
+	onOpenAgent,
+	onOpenVideo,
+	loadBridgeBody,
+	loadEntryDetails,
+	onCancelTurn,
+}: MeasuredTranscriptItemProps) {
+	const itemId = item.id;
+	const handleRef = useCallback(
+		(node: View | null) => {
+			registerWebRow(itemId, node);
+		},
+		[itemId, registerWebRow],
+	);
+	const handleLayout = useCallback(
+		(event: LayoutChangeEvent) => {
+			measureRow(itemId, event.nativeEvent.layout.height);
+		},
+		[itemId, measureRow],
+	);
+	const barKey =
+		item.kind === "bar"
+			? item.turnKey
+			: item.kind === "group"
+				? item.groupKey
+				: "";
+	const handleToggleExpansion = useCallback(
+		(open: boolean) => {
+			toggleExpansion(barKey, open);
+		},
+		[barKey, toggleExpansion],
+	);
+
+	if (item.kind === "fold") return null;
+
+	const gap = cx(SPACING_TIER_CLASS[spacingTier], GROUP_INSET_CLASS[depth]);
+	const guides = depth > 0 ? <GroupGuides depth={depth} /> : null;
+
+	if (item.kind === "bar") {
+		return (
+			<View ref={handleRef} onLayout={handleLayout} className={cx(gap)}>
+				{item.id === gapItemId ? gapMarker : null}
+				{guides}
+				<TurnBar
+					barId={item.id}
+					turnKey={item.turnKey}
+					facts={item.facts}
+					headline={item.headline}
+					segmentActive={item.segmentActive}
+					turnActive={item.turnActive}
+					activeStartedAtMs={activeStartedAtMs}
+					loadImage={loadImage}
+					open={item.expanded}
+					onToggle={handleToggleExpansion}
+				/>
+			</View>
+		);
+	}
+
+	if (item.kind === "group") {
+		return (
+			<View ref={handleRef} onLayout={handleLayout} className={cx(gap)}>
+				{item.id === gapItemId ? gapMarker : null}
+				{guides}
+				<QuietGroupBar
+					groupKey={item.groupKey}
+					group={item.group}
+					open={item.expanded}
+					onToggle={handleToggleExpansion}
+				/>
+			</View>
+		);
+	}
+
+	return (
+		<View
+			ref={handleRef}
+			onLayout={handleLayout}
+			className={cx(gap, isHighlighted ? "bg-row-selected" : undefined)}
+		>
+			{item.id === gapItemId ? gapMarker : null}
+			{guides}
+			{isHighlighted ? (
+				<View
+					className="absolute bottom-0 start-0 top-0 w-0.5 bg-accent"
+					aria-hidden
+				/>
+			) : null}
+			<GroupInsetContext.Provider value={depth * GROUP_STEP_PT}>
+				<ChartDataResizeContext.Provider value={markChartResize}>
+					<TranscriptRow
+						entry={item.entry}
+						condensed={item.condensed === true}
+						streaming={isStreaming}
+						loadImage={loadImage}
+						loadFile={loadFile}
+						onOpenAgent={onOpenAgent}
+						onOpenVideo={onOpenVideo}
+						loadBridgeBody={loadBridgeBody}
+						loadEntryDetails={loadEntryDetails}
+						onCancelTurn={onCancelTurn}
+						open={rowOpenValue}
+						onToggleOpen={toggleRowOpen}
+					/>
+				</ChartDataResizeContext.Provider>
+			</GroupInsetContext.Provider>
+			{isAnchor ? (
+				<View testID={completionAnchorId(item.id)} aria-hidden />
+			) : null}
+			{beat !== undefined && supplementClient !== undefined ? (
+				<View className="px-4">
+					<SupplementBlock
+						beat={beat}
+						jobLive={beatLive(beat, projectionPid)}
+						client={supplementClient}
+					/>
+				</View>
+			) : null}
+		</View>
+	);
+});
+
 /** Both markers reflect the same read and keep their action mounted through
  * progress and failure, so tapping with a keyboard or screen reader keeps focus. */
 function GapNotice({
@@ -502,6 +687,7 @@ export const TranscriptList = ({
 	onOpenAgent,
 	onOpenVideo,
 	loadBridgeBody,
+	loadEntryDetails,
 	onCancelTurn,
 	supplements,
 	projectionPid = 0,
@@ -2079,155 +2265,61 @@ export const TranscriptList = ({
 		[gapItemId, historyGap, healHistory, requestHeal],
 	);
 
+	const registerWebRow = useCallback((id: string, node: View | null) => {
+		if (node) webRows.current.set(id, node);
+		else webRows.current.delete(id);
+	}, []);
+
 	const renderItem = useCallback(
 		({ item }: { item: TranscriptItem }) => {
-			/* The supplement block's seat: under the FINAL answer, inside the row's
-			 * measured wrapper — the block is the answer's supplement, and the row's
-			 * measured height must include it or the ack gate's arithmetic drifts by
-			 * one unknown block height. The row's own anchor element stays the
-			 * answer's end (`completionAnchorId`). Only an assistant row renders a
-			 * block, and only the beat that NAMES it, so a beat whose anchor is not
-			 * in this transcript renders nothing at all. */
+			if (item.kind === "fold") return null;
 			const beat =
 				item.kind === "entry" && item.entry.kind === "assistant"
 					? supplements?.[item.id]
 					: undefined;
 			const depth = groupDepth(containment.get(item.id));
-			/* The row's outer box: its rhythm tier, plus one 24 pt step per opened
-			 * group around it (`GROUP_INSET_CLASS`, `trace-rail.ts`). */
-			const gap = cx(
-				SPACING_TIER_CLASS[spacingTiers.get(item.id) ?? "first"],
-				GROUP_INSET_CLASS[depth],
-			);
-			const guides = depth > 0 ? <GroupGuides depth={depth} /> : null;
-			return item.kind === "bar" ? (
-				/* The bar is measured like any row: it stands in the list, so the
-				 * anchor geometry (which walks the RENDERED items) must know its
-				 * height. */
-				<View
-					ref={(node) => {
-						if (node) webRows.current.set(item.id, node);
-						else webRows.current.delete(item.id);
-					}}
-					onLayout={(event) =>
-						measureRow(item.id, event.nativeEvent.layout.height)
-					}
-					className={cx(gap)}
-				>
-					{item.id === gapItemId ? gapMarker : null}
-					{guides}
-					<TurnBar
-						barId={item.id}
-						turnKey={item.turnKey}
-						facts={item.facts}
-						headline={item.headline}
-						segmentActive={item.segmentActive}
-						turnActive={item.turnActive}
-						activeStartedAtMs={segmentAnchors.get(item.turnKey)}
-						loadImage={loadImage}
-						open={item.expanded}
-						onToggle={(open) => toggleExpansion(item.turnKey, open)}
-					/>
-				</View>
-			) : item.kind === "group" ? (
-				/* The group bar is measured like the turn bar, for the same reason:
-				 * the anchor geometry walks the RENDERED items. */
-				<View
-					ref={(node) => {
-						if (node) webRows.current.set(item.id, node);
-						else webRows.current.delete(item.id);
-					}}
-					onLayout={(event) =>
-						measureRow(item.id, event.nativeEvent.layout.height)
-					}
-					className={cx(gap)}
-				>
-					{item.id === gapItemId ? gapMarker : null}
-					{guides}
-					<QuietGroupBar
-						groupKey={item.groupKey}
-						group={item.group}
-						open={item.expanded}
-						onToggle={(open) => toggleExpansion(item.groupKey, open)}
-					/>
-				</View>
-			) : item.kind === "fold" ? null : (
-				/* The measuring wrapper: one `onLayout` per row is what makes the
-				 * anchor's position knowable at all in a virtualised list that refuses
-				 * fixed row heights. It adds no styling and no size of its own —
-				 * except the find wash, which is a background on THIS box so it spans
-				 * the row's full bleed without touching any kind's own treatment. */
-				<View
-					ref={(node) => {
-						if (node) webRows.current.set(item.id, node);
-						else webRows.current.delete(item.id);
-					}}
-					onLayout={(event) =>
-						measureRow(item.id, event.nativeEvent.layout.height)
-					}
-					className={cx(
-						gap,
-						item.id === highlightId ? "bg-row-selected" : undefined,
-					)}
-				>
-					{item.id === gapItemId ? gapMarker : null}
-					{guides}
-					{/*
-					 * The find hit's own edge. The wash alone is `row-selected` on the row's
-					 * ground — a ~1.0x luminance step the kit's own contrast contract calls
-					 * out, and invisible for a right-aligned bubble that paints over most of
-					 * it — so the landed row also carries a 2 px accent bar at the list's
-					 * left edge: the same accent-edge motif the user bubble and the
-					 * subagent rows already wear, and a signal that is not colour alone.
-					 * Absolutely positioned so a landing shifts no row's geometry. */}
-					{item.id === highlightId ? (
-						<View
-							className="absolute bottom-0 start-0 top-0 w-0.5 bg-accent"
-							aria-hidden
-						/>
-					) : null}
-					{/* Always provided (0 outside a group), so opening or closing a
-					 *  bar never changes the row's element tree and never remounts it. */}
-					<GroupInsetContext.Provider value={depth * GROUP_STEP_PT}>
-						<ChartDataResizeContext.Provider value={markChartResize}>
-							<TranscriptRow
-								entry={item.entry}
-								condensed={item.condensed === true}
-								streaming={
-									streamingRowId !== null && item.id === streamingRowId
-								}
-								loadImage={loadImage}
-								loadFile={loadFile}
-								onOpenAgent={onOpenAgent}
-								onOpenVideo={onOpenVideo}
-								loadBridgeBody={loadBridgeBody}
-								onCancelTurn={onCancelTurn}
-								open={rowOpen.get(canonicalRowKey(item.entry))}
-								onToggleOpen={toggleRowOpen}
-							/>
-						</ChartDataResizeContext.Provider>
-					</GroupInsetContext.Provider>
-					{/* The completion anchor: a zero-size sibling at the row's bottom edge
-					 * (an element carries one testID, so the anchor is its own element —
-					 * the streaming anchor's note), named by the attention's `anchor_id`
-					 * so flows and the ack gate can address the row the completion ended
-					 * on. */}
-					{item.id === anchorId ? (
-						<View testID={completionAnchorId(item.id)} aria-hidden />
-					) : null}
-					{beat !== undefined && supplementClient !== undefined ? (
-						/* The block's seat: the transcript's own content column (`px-4`, the
-						   answer text's step — `px-3` hung it ~4 px left of the column it
-						   belongs to; design round 1, D5). */
-						<View className="px-4">
-							<SupplementBlock
-								beat={beat}
-								jobLive={beatLive(beat, projectionPid)}
-								client={supplementClient}
-							/>
-						</View>
-					) : null}
-				</View>
+			const spacingTier = spacingTiers.get(item.id) ?? "first";
+			const isGapItem = item.id === gapItemId;
+			const isHighlighted = item.kind === "entry" && item.id === highlightId;
+			const isStreaming =
+				item.kind === "entry" &&
+				streamingRowId !== null &&
+				item.id === streamingRowId;
+			const isAnchor = item.kind === "entry" && item.id === anchorId;
+			const rowOpenValue =
+				item.kind === "entry"
+					? rowOpen.get(canonicalRowKey(item.entry))
+					: undefined;
+			const activeStartedAtMs =
+				item.kind === "bar" ? segmentAnchors.get(item.turnKey) : undefined;
+			return (
+				<MeasuredTranscriptItem
+					item={item}
+					depth={depth}
+					spacingTier={spacingTier}
+					beat={beat}
+					gapItemId={gapItemId}
+					gapMarker={isGapItem ? gapMarker : null}
+					isHighlighted={isHighlighted}
+					isStreaming={isStreaming}
+					isAnchor={isAnchor}
+					rowOpenValue={rowOpenValue}
+					activeStartedAtMs={activeStartedAtMs}
+					projectionPid={projectionPid}
+					supplementClient={supplementClient}
+					registerWebRow={registerWebRow}
+					measureRow={measureRow}
+					toggleExpansion={toggleExpansion}
+					toggleRowOpen={toggleRowOpen}
+					markChartResize={markChartResize}
+					loadImage={loadImage}
+					loadFile={loadFile}
+					onOpenAgent={onOpenAgent}
+					onOpenVideo={onOpenVideo}
+					loadBridgeBody={loadBridgeBody}
+					loadEntryDetails={loadEntryDetails}
+					onCancelTurn={onCancelTurn}
+				/>
 			);
 		},
 		[
@@ -2240,9 +2332,11 @@ export const TranscriptList = ({
 			onOpenAgent,
 			onOpenVideo,
 			loadBridgeBody,
+			loadEntryDetails,
 			onCancelTurn,
 			anchorId,
 			measureRow,
+			registerWebRow,
 			highlightId,
 			supplements,
 			projectionPid,

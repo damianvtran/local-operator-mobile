@@ -130,8 +130,57 @@ export interface WarmCacheOptions {
 	now?: () => number;
 	maxSessions?: number;
 	budgetBytes?: number;
+	/** Trailing debounce window for `scheduleSaveSession`. Defaults to 500 ms. */
+	debounceMs?: number;
+	/** Optional idle deferrer (e.g. `InteractionManager.runAfterInteractions`)
+	 *  used after the debounce timer fires so disk writes never contend with
+	 *  active gestures/animations. */
+	scheduleIdle?: (task: () => void) => { cancel?: () => void } | undefined;
 	warn?: (message: string, cause?: unknown) => void;
 }
+
+/** Exact UTF-8 byte length of `JSON.stringify(text)` without allocating the
+ *  escaped string (a projection can be ~700 KB, and this runs on every save). */
+export function jsonEscapedUtf8Bytes(text: string): number {
+	// Leading and trailing quotes.
+	let bytes = 2;
+	for (let i = 0; i < text.length; i += 1) {
+		const code = text.charCodeAt(i);
+		if (code === 0x22 || code === 0x5c) {
+			bytes += 2;
+		} else if (
+			code === 0x08 ||
+			code === 0x09 ||
+			code === 0x0a ||
+			code === 0x0c ||
+			code === 0x0d
+		) {
+			bytes += 2;
+		} else if (code < 0x20) {
+			bytes += 6;
+		} else if (code < 0x80) {
+			bytes += 1;
+		} else if (code < 0x800) {
+			bytes += 2;
+		} else if (
+			code >= 0xd800 &&
+			code <= 0xdbff &&
+			i + 1 < text.length &&
+			(text.charCodeAt(i + 1) & 0xfc00) === 0xdc00
+		) {
+			bytes += 4;
+			i += 1;
+		} else if (code >= 0xd800 && code <= 0xdfff) {
+			// ES2019 well-formed JSON.stringify escapes lone surrogates as `\udxxx`.
+			bytes += 6;
+		} else {
+			bytes += 3;
+		}
+	}
+	return bytes;
+}
+
+const DEFAULT_DEBOUNCE_MS = 500;
 
 export function createWarmCache(
 	store: WarmStorePort,
@@ -140,9 +189,30 @@ export function createWarmCache(
 	const now = options.now ?? Date.now;
 	const maxSessions = options.maxSessions ?? WARM_MAX_SESSIONS;
 	const budget = options.budgetBytes ?? WARM_BUDGET_BYTES;
+	const debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
+	const scheduleIdle = options.scheduleIdle;
 	const warn =
 		options.warn ??
 		((message: string, cause?: unknown) => console.warn(message, cause));
+	interface PendingSessionSave {
+		scope: WarmScope;
+		sessionId: string;
+		projection: SessionProjection;
+		isCurrent?: () => boolean;
+		timer: ReturnType<typeof setTimeout> | null;
+		idleHandle: { cancel?: () => void } | null;
+	}
+	const pendingSessions = new Map<string, PendingSessionSave>();
+	const cancelPendingKey = (key: string) => {
+		const pending = pendingSessions.get(key);
+		if (!pending) return;
+		if (pending.timer !== null) clearTimeout(pending.timer);
+		pending.idleHandle?.cancel?.();
+		pendingSessions.delete(key);
+	};
+	const cancelAllPending = () => {
+		for (const key of [...pendingSessions.keys()]) cancelPendingKey(key);
+	};
 	const measure = (key: string, value: string): number =>
 		store.storedBytes?.(key, value) ?? utf8Bytes(value);
 	/* The source object each key was last saved FROM (PR #246 R7). Frames are
@@ -288,43 +358,106 @@ export function createWarmCache(
 		}
 	}
 
+	async function saveSessionNow(
+		scope: WarmScope,
+		sessionId: string,
+		projection: SessionProjection,
+		isCurrent?: () => boolean,
+	): Promise<boolean> {
+		const key = sessionKey(scope, sessionId);
+		cancelPendingKey(key);
+		return put(
+			key,
+			"session",
+			projection,
+			() => {
+				// Preserve both `inline_ui` and `digest` (still stripping the
+				// per-connection `version`): the daemon hashes the `inline_ui`-bearing
+				// frame when `?inline_ui=1`, so keeping both lets a warm reopen send
+				// `?have=<digest>` and promote cleanly on `event: unchanged` without
+				// re-downloading the transcript or losing inline UI overlays.
+				const { version: _version, ...rest } = projection;
+				return JSON.stringify({
+					schema: SCHEMA,
+					savedAt: now(),
+					projection: rest,
+				});
+			},
+			isCurrent,
+		).catch((cause) => {
+			warn("[warm-cache] a conversation could not be saved", cause);
+			return false;
+		});
+	}
+
 	return {
 		/** Stores the last frame of a conversation, without its `version`. Never
 		 *  throws: a failed save is a cache that stays cold, not an error. */
-		async saveSession(
+		saveSession: saveSessionNow,
+
+		/** Coalesces rapid session frame saves behind a trailing debounce (and
+		 *  optional idle callback) so fast streaming / tab switches do not seal and
+		 *  rewrite 500 KB+ on every settled frame. Call `flush()` on `background`. */
+		scheduleSaveSession(
 			scope: WarmScope,
 			sessionId: string,
 			projection: SessionProjection,
 			isCurrent?: () => boolean,
-		): Promise<boolean> {
-			return put(
-				sessionKey(scope, sessionId),
-				"session",
+		): void {
+			const key = sessionKey(scope, sessionId);
+			if (savedFrom.get(key) === projection) {
+				cancelPendingKey(key);
+				return;
+			}
+			cancelPendingKey(key);
+			const entry: PendingSessionSave = {
+				scope,
+				sessionId,
 				projection,
-				() => {
-					// Cache the legacy snapshot only: live/paged reads re-negotiate
-					// their typed presentation without duplicating the stored prose.
-					// Strip `digest` alongside `inline_ui`: the daemon hashes the
-					// `inline_ui`-bearing frame when `?inline_ui=1`, so keeping `digest`
-					// after dropping `inline_ui` would let `event: unchanged` promote an
-					// overlay-stripped frame back to live.
-					const {
-						version: _version,
-						inline_ui: _inlineUi,
-						digest: _digest,
-						...rest
-					} = projection;
-					return JSON.stringify({
-						schema: SCHEMA,
-						savedAt: now(),
-						projection: rest,
-					});
-				},
 				isCurrent,
-			).catch((cause) => {
-				warn("[warm-cache] a conversation could not be saved", cause);
-				return false;
-			});
+				timer: null,
+				idleHandle: null,
+			};
+			const runSave = () => {
+				if (pendingSessions.get(key) !== entry) return;
+				pendingSessions.delete(key);
+				void saveSessionNow(scope, sessionId, projection, isCurrent);
+			};
+			if (debounceMs <= 0) {
+				if (scheduleIdle) {
+					entry.idleHandle = scheduleIdle(runSave) ?? null;
+					pendingSessions.set(key, entry);
+				} else {
+					void saveSessionNow(scope, sessionId, projection, isCurrent);
+				}
+				return;
+			}
+			entry.timer = setTimeout(() => {
+				entry.timer = null;
+				if (pendingSessions.get(key) !== entry) return;
+				if (scheduleIdle) {
+					entry.idleHandle = scheduleIdle(runSave) ?? null;
+				} else {
+					runSave();
+				}
+			}, debounceMs);
+			pendingSessions.set(key, entry);
+		},
+
+		/** Flushes every debounced session save immediately (e.g. when the app
+		 *  transitions to `background`) and waits for queued writes to settle. */
+		async flush(): Promise<void> {
+			const queued = [...pendingSessions.values()];
+			cancelAllPending();
+			for (const entry of queued) {
+				void saveSessionNow(
+					entry.scope,
+					entry.sessionId,
+					entry.projection,
+					entry.isCurrent,
+				);
+			}
+			await chain.then(() => undefined);
 		},
 
 		async loadSession(
@@ -373,6 +506,7 @@ export function createWarmCache(
 
 		/** Every warm key, every scope. The sign-out / rejected-login purge. */
 		async clear(): Promise<void> {
+			cancelAllPending();
 			await serial(async () => {
 				savedFrom.clear();
 				for (const key of await store.keys())
@@ -384,6 +518,7 @@ export function createWarmCache(
 		 *  written. For a purge that empties the store BEHIND this cache
 		 *  (`clearWarmCache` on native clears the sealed family directly). */
 		forgetSaved(): void {
+			cancelAllPending();
 			savedFrom.clear();
 		},
 

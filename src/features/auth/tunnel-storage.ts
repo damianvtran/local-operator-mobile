@@ -111,6 +111,124 @@ export type TunnelStorage = {
 	persistent: boolean;
 };
 
+/** Composite cold-start credential snapshot read in one Keychain authorization
+ *  check plus one parallel batch, eliminating 6+ serial Keychain IPC hops on boot
+ *  while preserving the exact fail-closed tombstone and locked-keychain deferral
+ *  invariants of the individual readers. */
+export interface ColdStartCredentials {
+	tombstone: boolean;
+	savedTunnel: SavedTunnel | null;
+	oauth: RadientTokens | null;
+	tunnelSession: TunnelSession | null;
+	savedComputers: SavedComputer[];
+	/** True when the keystore could not answer (`SecureStoreUnavailableError`,
+	 *  e.g. a locked phone on background relaunch), so the caller defers restore
+	 *  until unlock instead of treating it as signed out. */
+	oauthUnavailable: boolean;
+}
+
+/**
+ * Reads every credential cold start needs with ONE `readStartupAuthorization()`
+ * check and ONE parallel `Promise.all` Keychain batch.
+ *
+ * Fail-closed invariants preserved:
+ *  - `state === "tombstone"` returns empty immediately without reading any slot.
+ *  - A corrupt/unreadable startup-authorization record fails closed as tombstone.
+ *  - A locked-keychain `SecureStoreUnavailableError` on startup-authorization or
+ *    OAuth surfaces as `oauthUnavailable: true` so `carryOutRestore` defers.
+ */
+export async function readColdStartCredentials(): Promise<ColdStartCredentials> {
+	let store: SecureStorage;
+	try {
+		({ storage: store } = await open());
+	} catch (error) {
+		if (error instanceof SecureStoreUnavailableError) {
+			return {
+				tombstone: false,
+				savedTunnel: null,
+				oauth: null,
+				tunnelSession: null,
+				savedComputers: [],
+				oauthUnavailable: true,
+			};
+		}
+		return {
+			tombstone: false,
+			savedTunnel: null,
+			oauth: null,
+			tunnelSession: null,
+			savedComputers: [],
+			oauthUnavailable: false,
+		};
+	}
+
+	try {
+		const auth = await store.readStartupAuthorization();
+		if (auth?.state === "tombstone") {
+			return {
+				tombstone: true,
+				savedTunnel: null,
+				oauth: null,
+				tunnelSession: null,
+				savedComputers: [],
+				oauthUnavailable: false,
+			};
+		}
+	} catch (error) {
+		if (error instanceof SecureStoreUnavailableError) {
+			return {
+				tombstone: false,
+				savedTunnel: null,
+				oauth: null,
+				tunnelSession: null,
+				savedComputers: [],
+				oauthUnavailable: true,
+			};
+		}
+		// Corrupt startup-authorization record fails closed like the individual readers.
+		return {
+			tombstone: true,
+			savedTunnel: null,
+			oauth: null,
+			tunnelSession: null,
+			savedComputers: [],
+			oauthUnavailable: false,
+		};
+	}
+
+	const [customRecord, oauthResult, tunnelRecord, computers] =
+		await Promise.all([
+			store.readCustomRoute().catch(() => null),
+			store.readOauth().then(
+				(record) => ({
+					tokens: record ? tokensFromOauthSet(record) : null,
+					unavailable: false,
+				}),
+				(error: unknown) => ({
+					tokens: null,
+					unavailable: error instanceof SecureStoreUnavailableError,
+				}),
+			),
+			store.readTunnelSession().catch(() => null),
+			readSavedComputers(),
+		]);
+
+	return {
+		tombstone: false,
+		savedTunnel: customRecord
+			? {
+					baseUrl: customRecord.base_url,
+					password: customRecord.password,
+					allowInsecure: customRecord.allow_insecure,
+				}
+			: null,
+		oauth: oauthResult.tokens,
+		tunnelSession: tunnelRecord ? sessionFromTunnelSet(tunnelRecord) : null,
+		savedComputers: computers,
+		oauthUnavailable: oauthResult.unavailable,
+	};
+}
+
 async function open(): Promise<TunnelStorage> {
 	if (storage && adapter) {
 		return { storage, adapter, persistent: Platform.OS !== "web" };

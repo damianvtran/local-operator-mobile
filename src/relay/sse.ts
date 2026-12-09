@@ -203,6 +203,18 @@ export type UnchangedFrame = {
 	kind: "unchanged";
 	data: Payload<"unchangedFrame">;
 };
+/** Incremental session projection update (`event: projection_delta`) when
+ *  `?delta=1` is opted in against a capable relay. */
+export type ProjectionDeltaFrame = {
+	kind: "projection_delta";
+	data: Payload<"projectionDelta">;
+};
+/** Incremental session list update (`event: sessions_delta`) when `?delta=1`
+ *  is opted in against a capable relay. */
+export type SessionsDeltaFrame = {
+	kind: "sessions_delta";
+	data: Payload<"sessionsDelta">;
+};
 /** A keep-alive comment, or an event name this build does not read. */
 export type IgnorableFrame = {
 	kind: "ignorable";
@@ -218,7 +230,9 @@ export type MalformedFrame = {
 
 export type DecodedFrame =
 	| SessionsFrame
+	| SessionsDeltaFrame
 	| ProjectionFrame
+	| ProjectionDeltaFrame
 	| ConfigFrame
 	| UnchangedFrame
 	| IgnorableFrame
@@ -239,7 +253,9 @@ export function decodeFrame(frame: SseFrame): DecodedFrame {
 		return { kind: "ignorable", event: "", reason: "keepalive" };
 	if (
 		frame.event !== "sessions" &&
+		frame.event !== "sessions_delta" &&
 		frame.event !== "projection" &&
+		frame.event !== "projection_delta" &&
 		frame.event !== "config" &&
 		frame.event !== "unchanged"
 	) {
@@ -248,11 +264,15 @@ export function decodeFrame(frame: SseFrame): DecodedFrame {
 	const schema: SchemaName =
 		frame.event === "sessions"
 			? "sessionListFrame"
-			: frame.event === "projection"
-				? "sessionProjection"
-				: frame.event === "config"
-					? "configFrame"
-					: "unchangedFrame";
+			: frame.event === "sessions_delta"
+				? "sessionsDelta"
+				: frame.event === "projection"
+					? "sessionProjection"
+					: frame.event === "projection_delta"
+						? "projectionDelta"
+						: frame.event === "config"
+							? "configFrame"
+							: "unchangedFrame";
 	const result = safeParseJsonPayload(schema, frame.data);
 	if (!result.ok) {
 		/* The event name is retained so a caller can say which stream misbehaved
@@ -273,10 +293,20 @@ export function decodeFrame(frame: SseFrame): DecodedFrame {
 			kind: "sessions",
 			data: result.data as Payload<"sessionListFrame">,
 		};
+	if (frame.event === "sessions_delta")
+		return {
+			kind: "sessions_delta",
+			data: result.data as Payload<"sessionsDelta">,
+		};
 	if (frame.event === "projection")
 		return {
 			kind: "projection",
 			data: result.data as Payload<"sessionProjection">,
+		};
+	if (frame.event === "projection_delta")
+		return {
+			kind: "projection_delta",
+			data: result.data as Payload<"projectionDelta">,
 		};
 	if (frame.event === "unchanged")
 		return {

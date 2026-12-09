@@ -130,6 +130,8 @@ export type ListRowProps = {
 	 */
 	tagLine?: ReactNode;
 	onPress: () => void;
+	/** Optional touch-down hook (e.g. local disk -> RAM warm-cache hydration). */
+	onPressIn?: () => void;
 	/** Keeps the existing pin/open sheet reachable from the conversations pane,
 	 *  where a swipe is not a gesture a list under a drawer should own. Optional:
 	 *  every other caller presses straight through. */
@@ -212,6 +214,7 @@ export const ListRow = ({
 	selectedIndicator = false,
 	remote,
 	onPress,
+	onPressIn,
 	onLongPress,
 	longPressAccessibilityHint,
 	tagAnnouncement,
@@ -442,6 +445,7 @@ export const ListRow = ({
 			accessibilityHint={longPressAccessibilityHint}
 			testID={testID}
 			onPress={onPress}
+			onPressIn={onPressIn}
 			onLongPress={onLongPress}
 		>
 			{({ pressed }) => (

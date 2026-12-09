@@ -23,3 +23,27 @@ export const steerJournalOrderDeclared = (
 ): boolean =>
 	list.liveFrameAt !== null &&
 	list.capabilities.steer_journal_order?.available === true;
+
+/** Whether the live relay advertises incremental session projection SSE deltas
+ *  (`?delta=1`, `event: projection_delta`). Strictly gated on `liveFrameAt !== null`
+ *  so warm-cached capabilities never leak onto an older relay. */
+export const projectionDeltaDeclared = (
+	list: Pick<ListSnapshot, "capabilities" | "liveFrameAt">,
+): boolean =>
+	list.liveFrameAt !== null &&
+	list.capabilities.projection_delta?.available === true;
+
+/** Whether the live relay advertises lazy collapsed tool details (`?details=lazy`,
+ *  `GET /api/sessions/{id}/entries/{entry_id}/details`). */
+export const lazyToolDetailsDeclared = (
+	list: Pick<ListSnapshot, "capabilities" | "liveFrameAt">,
+): boolean =>
+	list.liveFrameAt !== null &&
+	list.capabilities.lazy_tool_details?.available === true;
+
+/** Whether the live relay advertises incremental session list SSE deltas
+ *  (`?delta=1`, `event: sessions_delta`). */
+export const listDeltaDeclared = (
+	list: Pick<ListSnapshot, "capabilities" | "liveFrameAt">,
+): boolean =>
+	list.liveFrameAt !== null && list.capabilities.list_delta?.available === true;

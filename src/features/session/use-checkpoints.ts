@@ -67,11 +67,59 @@ export interface CheckpointsSession {
 	readFailed: boolean;
 }
 
+/** Bounded per-client in-memory cache of `"ready"` checkpoint manifests.
+ *  Keyed on `endpoints` object identity via `WeakMap` so route switches discard
+ *  the previous computer's manifests automatically. On revisit, the rail paints
+ *  immediately while a background revalidation runs (and returns 0 body bytes
+ *  on `304 Not Modified` through `RelayHttpClient`'s ETag cache). */
+const CHECKPOINTS_CACHE_MAX = 32;
+const readyManifestCache = new WeakMap<
+	object,
+	Map<string, CheckpointManifest>
+>();
+
+function readCachedManifest(
+	endpoints: object | null,
+	sessionId: string,
+): CheckpointManifest | null {
+	if (endpoints === null || sessionId.length === 0) return null;
+	const bucket = readyManifestCache.get(endpoints);
+	if (!bucket) return null;
+	const hit = bucket.get(sessionId);
+	if (hit !== undefined) {
+		bucket.delete(sessionId);
+		bucket.set(sessionId, hit);
+		return hit;
+	}
+	return null;
+}
+
+function writeCachedManifest(
+	endpoints: object,
+	sessionId: string,
+	manifest: CheckpointManifest,
+): void {
+	if (manifest.index.state !== "ready") return;
+	let bucket = readyManifestCache.get(endpoints);
+	if (!bucket) {
+		bucket = new Map();
+		readyManifestCache.set(endpoints, bucket);
+	}
+	if (bucket.has(sessionId)) {
+		bucket.delete(sessionId);
+	} else if (bucket.size >= CHECKPOINTS_CACHE_MAX) {
+		const oldest = bucket.keys().next().value;
+		if (oldest !== undefined) bucket.delete(oldest);
+	}
+	bucket.set(sessionId, manifest);
+}
+
 export const useCheckpoints = (input: {
 	sessionId: string;
 	endpoints: RelayEndpoints | null;
 }): CheckpointsSession => {
 	const { sessionId, endpoints } = input;
+	const cachedForSession = readCachedManifest(endpoints, sessionId);
 	/**
 	 * The answer AND the conversation it belongs to, in one value: a switch
 	 * needs no reset effect (the stale answer simply stops matching), and a
@@ -79,9 +127,15 @@ export const useCheckpoints = (input: {
 	 */
 	const [answer, setAnswer] = useState<{
 		session: string;
+		endpoints: RelayEndpoints | null;
 		manifest: CheckpointManifest | null;
 		readFailed: boolean;
-	}>({ session: "", manifest: null, readFailed: false });
+	}>(() => ({
+		session: cachedForSession !== null ? sessionId : "",
+		endpoints: cachedForSession !== null ? endpoints : null,
+		manifest: cachedForSession,
+		readFailed: false,
+	}));
 
 	/** Bumped on every session change and unmount: every async continuaton
 	 *  guards on it (the desktop hook's epoch latch, same reason). */
@@ -133,7 +187,13 @@ export const useCheckpoints = (input: {
 			try {
 				const manifest = await client.checkpoints(sessionId, controller.signal);
 				if (mine !== epoch.current) return;
-				setAnswer({ session: sessionId, manifest, readFailed: false });
+				writeCachedManifest(client, sessionId, manifest);
+				setAnswer({
+					session: sessionId,
+					endpoints: client,
+					manifest,
+					readFailed: false,
+				});
 				if (
 					manifest.index.state === "building" ||
 					manifest.index.state === "stale"
@@ -147,10 +207,16 @@ export const useCheckpoints = (input: {
 				// Any failure keeps whatever answer is held (the rail decides
 				// what a held manifest reads as); it only becomes a fact when
 				// there is nothing to paint.
+				const cached = readCachedManifest(client, sessionId);
 				setAnswer((current) =>
-					current.session === sessionId
+					current.session === sessionId && current.endpoints === client
 						? { ...current, readFailed: true }
-						: { session: sessionId, manifest: null, readFailed: true },
+						: {
+								session: sessionId,
+								endpoints: client,
+								manifest: cached,
+								readFailed: true,
+							},
 				);
 				stopPoll();
 			}
@@ -168,8 +234,11 @@ export const useCheckpoints = (input: {
 		};
 	}, [endpoints, sessionId]);
 
-	if (answer.session !== sessionId) {
-		return { manifest: null, readFailed: false };
+	if (answer.session !== sessionId || answer.endpoints !== endpoints) {
+		return { manifest: cachedForSession, readFailed: false };
 	}
-	return { manifest: answer.manifest, readFailed: answer.readFailed };
+	return {
+		manifest: answer.manifest ?? cachedForSession,
+		readFailed: answer.readFailed,
+	};
 };

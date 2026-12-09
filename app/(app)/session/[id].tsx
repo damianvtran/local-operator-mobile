@@ -1,6 +1,6 @@
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { Search, X } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	Pressable,
 	ScrollView,
@@ -10,7 +10,7 @@ import {
 	View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { PendingAsk, PromptImage } from "@/contracts";
+import type { PendingAsk, PromptImage, SessionSummary } from "@/contracts";
 import { avatarRefOf } from "@/features/agent-avatar/agent-avatar";
 import { HeaderAgentAvatar } from "@/features/agent-avatar/agent-avatar-view";
 import {
@@ -39,7 +39,10 @@ import {
 } from "@/features/session/completion-ack";
 import { ActivityCounts } from "@/features/session/components/activity-counts";
 import { AskBar } from "@/features/session/components/ask-bar";
-import { AsksSheet } from "@/features/session/components/asks-sheet";
+import {
+	AsksSheet,
+	type AsksSheetProps,
+} from "@/features/session/components/asks-sheet";
 import { CheckpointRail } from "@/features/session/components/checkpoint-rail";
 import { Composer } from "@/features/session/components/composer";
 import { ConnectionBanner } from "@/features/session/components/connection-banner";
@@ -70,7 +73,7 @@ import { SubagentPane } from "@/features/session/components/subagent-pane";
 import { SubagentsPanel } from "@/features/session/components/subagents-panel";
 import type { SupplementClient } from "@/features/session/components/supplement-block";
 import { TodosPanel } from "@/features/session/components/todos-panel";
-import { TranscriptList } from "@/features/session/components/transcript-list";
+import { TranscriptList as RawTranscriptList } from "@/features/session/components/transcript-list";
 import { WorkingLine } from "@/features/session/components/working-line";
 import { createComposerCompaction } from "@/features/session/composer-compaction";
 import {
@@ -179,6 +182,12 @@ import {
 } from "@/ui/size-class";
 import { useTextScale } from "@/ui/text-scale-provider";
 
+/** Memoized transcript list at the session screen boundary so sibling screen
+ *  updates (sheet toggles, header chrome, composer edits) do not re-run the
+ *  transcript tree when its own props are unchanged, while direct callers and
+ *  windowing test harnesses keep calling the un-memoized `RawTranscriptList`. */
+const TranscriptList = memo(RawTranscriptList);
+
 /** A chip's tap where the asks sheet cannot open. Stable at module scope so the
  *  host's identity memo (`useAskChipHostValue`) is not broken by a new function
  *  on every render. */
@@ -261,7 +270,7 @@ function Session() {
 	 *  `t()` copy and `remoteDeviceLabel`'s translated fallback at render time, and
 	 *  nothing else re-renders it on a language frame — `DirectionRoot` above
 	 *  re-renders, but its `children` element is unchanged, so React bails out. */
-	useLocaleFrame();
+	const language = useLocaleFrame();
 	const sessionId = typeof id === "string" ? id : "";
 	/* The header's tags come from the LIST frame, not the projection: the tag pair
 	 *  is the listing's own field (`SessionSummary.tags`), and the projection
@@ -492,10 +501,6 @@ function Session() {
 	 *  the transcript draws no row for it, so this sheet's read is the only place
 	 *  the app can learn its state (design: ask ids you can match). */
 	const [sheetAskRows, setSheetAskRows] = useState<readonly PendingAsk[]>([]);
-
-	/* The list frame's rows: names for the sheet's foreign-ask rows, which the
-	 *  aggregate route deliberately does not carry. */
-	const listSessions = useListState((state) => state.sessions);
 
 	/* The in-conversation find: its own session of state (which mode, query,
 	 *  landed hit), over the frames this device holds. Declared here because the
@@ -1128,30 +1133,67 @@ function Session() {
 			/>
 		) : null;
 
-	const connectionBanner = (
-		<ConnectionBanner
-			view={runtime.connection}
-			lastFrameAt={runtime.lastFrameAt}
-			onAction={(action) => {
-				if (action.kind === "retry") runtime.reload();
-				// A sign-in and a console link are the route screens' work; this
-				// screen has nowhere to put a credential field, so it sends the
-				// reader to the screen that owns it rather than failing silently.
-				if (action.kind === "sign-in") router.push("/welcome");
-				if (action.kind === "console") router.push("/tunnels");
-			}}
-		/>
+	const onBannerAction = useCallback(
+		(action: { kind: string }) => {
+			if (action.kind === "retry") runtime.reload();
+			// A sign-in and a console link are the route screens' work; this
+			// screen has nowhere to put a credential field, so it sends the
+			// reader to the screen that owns it rather than failing silently.
+			if (action.kind === "sign-in") router.push("/welcome");
+			if (action.kind === "console") router.push("/tunnels");
+		},
+		[runtime.reload, router],
+	);
+	const connectionBanner = useMemo(
+		() => (
+			<ConnectionBanner
+				view={runtime.connection}
+				lastFrameAt={runtime.lastFrameAt}
+				onAction={onBannerAction}
+			/>
+		),
+		[runtime.connection, runtime.lastFrameAt, onBannerAction],
 	);
 
 	// One notice owner: pending bodies already have a readable floor, whereas
 	// another list viewport cannot fit beside the pinned decision/composer.
-	const transcriptNotice = pendingRecovery ? undefined : (
-		<>
-			{connectionBanner}
-			<RemoteFeatureNotice
-				remote={remoteConversation && !supplementsAvailable}
-			/>
-		</>
+	const transcriptNotice = useMemo(
+		() =>
+			pendingRecovery ? undefined : (
+				<>
+					{connectionBanner}
+					<RemoteFeatureNotice
+						remote={remoteConversation && !supplementsAvailable}
+					/>
+				</>
+			),
+		[
+			pendingRecovery,
+			connectionBanner,
+			remoteConversation,
+			supplementsAvailable,
+		],
+	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a re-render trigger for `t()`.
+	const transcriptEmpty = useMemo(
+		() =>
+			pendingEchoes.length > 0 ? null : (
+				<EmptyState
+					headline={t("mobile.session.empty.headline")}
+					next={t("mobile.session.empty.next")}
+					testID={SURFACE.sessionTranscriptEmpty}
+				/>
+			),
+		[pendingEchoes.length, language],
+	);
+	const resolvedSupplementClient = useMemo(
+		() =>
+			sessionSupplementClient(
+				remoteConversation,
+				supplementClient,
+				capabilities,
+			),
+		[remoteConversation, supplementClient, capabilities],
 	);
 	/* The pending rows sit after the last real row, inside the scroller: at the
 	 *  transcript's edge, under the bottom fade like any row, with nothing below
@@ -1308,11 +1350,7 @@ function Session() {
 							onOpenAgent={openAgent}
 							supplements={sessionSupplements}
 							projectionPid={runtime.projectionPid}
-							supplementClient={sessionSupplementClient(
-								remoteConversation,
-								supplementClient,
-								capabilities,
-							)}
+							supplementClient={resolvedSupplementClient}
 							onOpenVideo={openVideo}
 							/* Inbound Team Bridge bodies: only where the relay serves the
 					   route AND can resolve this conversation — the route answers
@@ -1322,6 +1360,9 @@ function Session() {
 								!remoteConversation && bridgeCardBodyServed(capabilities)
 									? runtime.loadBridgeBody
 									: undefined
+							}
+							loadEntryDetails={
+								!remoteConversation ? runtime.loadEntryDetails : undefined
 							}
 							/* Image Cancel is another route to the same abort, not part of
 					   the retained Stop layout. Never infer its authority from the
@@ -1345,15 +1386,7 @@ function Session() {
 							/* A first message in flight is not "nothing here": its pending row
 							 *  is in the footer, and the empty state beside it would contradict
 							 *  it (the relay hides its empty state on the same rule). */
-							empty={
-								pendingEchoes.length > 0 ? null : (
-									<EmptyState
-										headline={t("mobile.session.empty.headline")}
-										next={t("mobile.session.empty.next")}
-										testID={SURFACE.sessionTranscriptEmpty}
-									/>
-								)
-							}
+							empty={transcriptEmpty}
 						/>
 					</AskChipHostContext.Provider>
 				</AskChipDrawnContext.Provider>
@@ -2376,7 +2409,7 @@ function Session() {
 			{/* The walked queue (§5.3): the aggregate route, so a sitting can clear
 			    asks from several conversations. Names come from the list frame;
 			    its own rows carry `session_id` + `cwd` for the foreign ones. */}
-			<AsksSheet
+			<SessionAsksSheet
 				visible={asksOpen}
 				onClose={asksSheet.close}
 				canSettle={runtime.canActOnVisit}
@@ -2389,7 +2422,6 @@ function Session() {
 				onRows={setSheetAskRows}
 				client={runtime.source.endpoints}
 				currentSessionId={sessionId}
-				sessions={listSessions}
 				onOpenConversation={(target, askIds) => {
 					asksSheet.leave(target, askIds);
 					openTopLevel(sessionTarget(target));
@@ -2397,6 +2429,18 @@ function Session() {
 			/>
 		</Screen>
 	);
+}
+
+const EMPTY_LIST_SESSIONS: readonly SessionSummary[] = [];
+
+/** Isolates the `listStore.sessions` subscription from `<Session>` so background
+ *  list updates for unrelated conversations never re-render the active transcript;
+ *  subscribes to live rows only while the asks sheet is actually open. */
+function SessionAsksSheet(props: Omit<AsksSheetProps, "sessions">) {
+	const sessions = useListState((state) =>
+		props.visible ? state.sessions : EMPTY_LIST_SESSIONS,
+	);
+	return <AsksSheet {...props} sessions={sessions} />;
 }
 
 /** Below this width the header's find button folds into ⋮ (record §2.3): the

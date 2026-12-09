@@ -23,7 +23,7 @@
  */
 
 import { createStore } from "zustand/vanilla";
-import type { ModelEntry, SlashCommand } from "../contracts";
+import type { ModelDefault, ModelEntry, SlashCommand } from "../contracts";
 
 /** Fallback staleness ceiling for relays that do not serve `/api/config/events`. */
 export const CATALOGUE_TTL_MS = 5 * 60_000;
@@ -35,9 +35,19 @@ export interface CatalogueSlice<T> {
 	failed: boolean;
 }
 
+export interface ModelsCatalogueSlice extends CatalogueSlice<ModelEntry> {
+	/** Default model descriptor returned by `GET /api/models` (`default`), kept
+	 *  with `undefined` vs `null` fidelity so Home and Session share one
+	 *  single-flight `/api/models` fetch. */
+	defaultModel: ModelDefault | null | undefined;
+	/** Last error thrown by `GET /api/models`, so callers like Home can distinguish
+	 *  transient resume blips from terminal read failures. */
+	lastError: unknown;
+}
+
 export interface ScopedCatalogue {
 	commands: CatalogueSlice<SlashCommand>;
-	models: CatalogueSlice<ModelEntry>;
+	models: ModelsCatalogueSlice;
 }
 
 const EMPTY_COMMANDS: CatalogueSlice<SlashCommand> = {
@@ -47,8 +57,10 @@ const EMPTY_COMMANDS: CatalogueSlice<SlashCommand> = {
 	failed: false,
 };
 
-const EMPTY_MODELS: CatalogueSlice<ModelEntry> = {
+const EMPTY_MODELS: ModelsCatalogueSlice = {
 	items: [],
+	defaultModel: undefined,
+	lastError: null,
 	fetchedAt: null,
 	loading: false,
 	failed: false,
@@ -61,7 +73,10 @@ export const EMPTY_CATALOGUE: ScopedCatalogue = {
 
 export interface CatalogueClient {
 	commands?: () => Promise<{ commands: SlashCommand[] }>;
-	models?: () => Promise<{ models: ModelEntry[] }>;
+	models?: () => Promise<{
+		models: ModelEntry[];
+		default?: ModelDefault | null;
+	}>;
 }
 
 export interface CatalogueSnapshot {
@@ -337,7 +352,10 @@ export function createCatalogueStore(now: () => number = () => Date.now()) {
 				};
 			});
 			const load = client.models;
-			let rawPromise: Promise<{ models: ModelEntry[] }>;
+			let rawPromise: Promise<{
+				models: ModelEntry[];
+				default?: ModelDefault | null;
+			}>;
 			try {
 				rawPromise = Promise.resolve(load.call(client));
 			} catch (err) {
@@ -348,6 +366,7 @@ export function createCatalogueStore(now: () => number = () => Date.now()) {
 					(response) => {
 						if (modelsGenerationOf(scope) !== activeGen) return null;
 						const items = response.models;
+						const defaultModel = response.default;
 						set((state) => {
 							const bucket = state.scopes[scope] ?? EMPTY_CATALOGUE;
 							return {
@@ -357,6 +376,8 @@ export function createCatalogueStore(now: () => number = () => Date.now()) {
 										...bucket,
 										models: {
 											items,
+											defaultModel,
+											lastError: null,
 											fetchedAt: now(),
 											loading: false,
 											failed: false,
@@ -367,7 +388,7 @@ export function createCatalogueStore(now: () => number = () => Date.now()) {
 						});
 						return items;
 					},
-					() => {
+					(cause: unknown) => {
 						if (modelsGenerationOf(scope) !== activeGen) return null;
 						set((state) => {
 							const bucket = state.scopes[scope] ?? EMPTY_CATALOGUE;
@@ -378,6 +399,7 @@ export function createCatalogueStore(now: () => number = () => Date.now()) {
 										...bucket,
 										models: {
 											...bucket.models,
+											lastError: cause,
 											loading: false,
 											failed: true,
 										},

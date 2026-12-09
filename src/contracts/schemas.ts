@@ -52,6 +52,7 @@ import type {
 	CompletionAttention,
 	ConfigFramePayload,
 	Directories,
+	EntryDetailsResponse,
 	GuardConsentAnswer,
 	GuardConsentCard,
 	GuardNonTeamCard,
@@ -82,6 +83,7 @@ import type {
 	ProjectAttachment,
 	ProjectDeleteResponse,
 	ProjectDetailResponse,
+	ProjectionDeltaPayload,
 	ProjectMilestone,
 	ProjectMilestoneResponse,
 	ProjectSummary,
@@ -108,6 +110,7 @@ import type {
 	SessionListFrame,
 	SessionProjection,
 	SessionSummary,
+	SessionsDeltaPayload,
 	SessionTagsResponse,
 	SettingsResult,
 	SkillEntry,
@@ -336,6 +339,10 @@ export const transcriptEntrySchema = z.looseObject({
 	 * job result); omitted on mid-turn busy steers and relays predating the
 	 * field, so absence simply means "no new invocation boundary here". */
 	invocation_start: z.boolean().optional(),
+	/** Present and `true` when `?details=lazy` stripped heavy collapsed tool
+	 *  fields so the client retains the disclosure chevron and loads details
+	 *  on expand. */
+	details_lazy: z.boolean().optional(),
 });
 
 export const todoItemSchema = z.looseObject({
@@ -1095,6 +1102,44 @@ export const unchangedFrameSchema = z.looseObject({
 	activity_started_s: epochSeconds.nullable().optional(),
 });
 
+export const projectionDeltaOpSchema = z.discriminatedUnion("op", [
+	z.looseObject({
+		op: z.literal("trim_head"),
+		count: z.number().int().nonnegative(),
+		keep_pinned_first: z.boolean().optional(),
+	}),
+	z.looseObject({
+		op: z.literal("append_text"),
+		id: nonEmpty,
+		delta: z.string(),
+		final: z.boolean().optional(),
+		text_complete: z.boolean().optional(),
+		elapsed_s: z.number().optional(),
+	}),
+	z.looseObject({
+		op: z.literal("upsert"),
+		row: transcriptEntrySchema,
+	}),
+]);
+
+/** Incremental projection SSE update (`event: projection_delta`) gated on
+ *  `capabilities.projection_delta` and `?delta=1`. */
+export const projectionDeltaSchema = z.looseObject({
+	session_id: nonEmpty,
+	base_version: z.number().int(),
+	version: z.number().int(),
+	digest: z.string().optional(),
+	meta: z.record(z.string(), z.unknown()).optional(),
+	remove_meta: z.array(z.string()).optional(),
+	transcript_ops: z.array(projectionDeltaOpSchema).optional(),
+});
+
+/** On-demand full tool details (`GET /api/sessions/{id}/entries/{entry_id}/details`). */
+export const entryDetailsResponseSchema = z.looseObject({
+	entry_id: nonEmpty,
+	details: transcriptEntryDetailsSchema,
+});
+
 /* ----------------------------------------------------- conversation tags */
 
 /**
@@ -1374,6 +1419,11 @@ export const sessionStartCapabilitySchema = z.looseObject({
 	team: z.boolean().optional(),
 });
 
+const versionedCapabilitySchema = z.looseObject({
+	available: z.boolean(),
+	version: z.number().int().optional(),
+});
+
 export const capabilitiesSchema = z.looseObject({
 	features: z.record(z.string(), z.unknown()).optional(),
 	/** Versioned relay baseline, never inferred from mesh listing/transfer.
@@ -1426,6 +1476,12 @@ export const capabilitiesSchema = z.looseObject({
 	steer_journal_order: z
 		.looseObject({ available: z.boolean().optional() })
 		.optional(),
+	/** Incremental session projection SSE deltas (`?delta=1`). */
+	projection_delta: versionedCapabilitySchema.optional(),
+	/** Lazy collapsed tool details (`?details=lazy`, `GET .../entries/{id}/details`). */
+	lazy_tool_details: versionedCapabilitySchema.optional(),
+	/** Incremental list SSE deltas (`?delta=1`). */
+	list_delta: versionedCapabilitySchema.optional(),
 });
 
 /** The frame-level unread aggregate (push/ack-sync S1, ADR 0006 §1.1).
@@ -1527,6 +1583,20 @@ export const sessionListFrameSchema = z.looseObject({
 	 * assignable — and an older relay omitting the block must still yield a frame
 	 * a screen can read without an absence check. */
 	capabilities: capabilitiesSchema.default(() => capabilitiesSchema.parse({})),
+	/** Content digest for `?have=<digest>` seed elision and `sessions_delta`. */
+	digest: z.string().optional(),
+});
+
+/** Incremental list SSE update (`event: sessions_delta`) gated on
+ *  `capabilities.list_delta` and `?delta=1`. */
+export const sessionsDeltaSchema = z.looseObject({
+	base_digest: nonEmpty,
+	digest: nonEmpty,
+	upsert: sessionRowsSchema.optional(),
+	remove: z.array(nonEmpty).optional(),
+	order: z.array(nonEmpty).optional(),
+	fields: z.record(z.string(), z.unknown()).optional(),
+	remove_fields: z.array(z.string()).optional(),
 });
 
 export const pastSessionSchema = z.looseObject({
@@ -2671,6 +2741,9 @@ export const SCHEMAS = {
 	 *  409 refused) survives for the move surface to read. */
 	transferReceipt: transferReceiptSchema,
 	sessionProjection: sessionProjectionSchema,
+	projectionDelta: projectionDeltaSchema,
+	sessionsDelta: sessionsDeltaSchema,
+	entryDetails: entryDetailsResponseSchema,
 	unchangedFrame: unchangedFrameSchema,
 	pastSessions: pastSessionsResponseSchema,
 	searchSessions: searchSessionsResponseSchema,
@@ -2946,6 +3019,9 @@ type WireMirror = {
 	libraryTags: LibraryTagsResponse;
 	libraryTag: LibraryTagResponse;
 	libraryChat: LibraryChatResponse;
+	projectionDelta: ProjectionDeltaPayload;
+	sessionsDelta: SessionsDeltaPayload;
+	entryDetails: EntryDetailsResponse;
 	unchangedFrame: UnchangedFramePayload;
 };
 
@@ -3124,6 +3200,7 @@ export type {
 	ProjectAttachment,
 	ProjectDeleteResponse,
 	ProjectDetailResponse,
+	ProjectionDeltaPayload,
 	ProjectMilestone,
 	ProjectMilestoneResponse,
 	ProjectSummary,
@@ -3150,6 +3227,7 @@ export type {
 	SessionListFrame,
 	SessionProjection,
 	SessionSummary,
+	SessionsDeltaPayload,
 	SessionTagsResponse,
 	SettingsResult,
 	SkillEntry,

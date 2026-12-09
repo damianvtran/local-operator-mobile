@@ -56,6 +56,8 @@ import {
 	discoverComputers,
 	type RadientTokens,
 	type RouteProfile,
+	SecureStoreUnavailableError,
+	type TunnelSession,
 	TunnelSessionError,
 	TunnelSessionManager,
 	validateCustomBaseUrl,
@@ -81,7 +83,9 @@ import {
 } from "@/connection/startup-authorization";
 import type { SessionListFrame } from "@/contracts";
 import { agentAvatarCache } from "@/features/agent-avatar/agent-avatar";
+import * as tunnelStorage from "@/features/auth/tunnel-storage";
 import {
+	type ColdStartCredentials,
 	clearStoredCredentials,
 	clearStoredOauth,
 	readSavedComputers,
@@ -119,6 +123,7 @@ import {
 	shouldWakeStream,
 } from "@/features/session/resume-plan";
 import { sessions } from "@/features/session/runtime";
+import { listDeltaDeclared } from "@/features/session/steer-journal-order";
 import { sessionStreamPool } from "@/features/session/stream-linger";
 import { pushComputerHandles, warmCache } from "@/features/session/warm-store";
 import { setLocaleSource, t } from "@/i18n";
@@ -134,6 +139,7 @@ import {
 import { createRefusalGrace, rearmableOnWake } from "@/relay/refusal-grace";
 import {
 	attachCatalogueConfigInvalidation,
+	catalogueScopeKey,
 	catalogueStore,
 } from "@/state/catalogue-store";
 import { type ConfigSnapshot, createConfigStore } from "@/state/config-store";
@@ -151,7 +157,11 @@ import {
 	customRouteAuthentication,
 	nativeCredentialRetirement,
 } from "./authentication-lifecycle";
-import { openUsualComputer } from "./cold-start-computer";
+import {
+	autoOpenable,
+	openUsualComputer,
+	optimisticColdStartComputer,
+} from "./cold-start-computer";
 import { type ConfigStreamHandle, startConfigStream } from "./config-stream";
 import { createRadientAccess } from "./radient-access";
 import {
@@ -677,7 +687,7 @@ export const ConnectionProvider = ({
 	 *  starts, so two loops can never share the list. */
 	const listLoopRef = useRef<{
 		cancel: () => void;
-		wake: (now?: number) => boolean;
+		wake: (now?: number, options?: { force?: boolean }) => boolean;
 		lastFrame: () => SessionListFrame | null;
 	} | null>(null);
 	/** The admission `goLive` published, for the resume owner's reopen. */
@@ -766,9 +776,12 @@ export const ConnectionProvider = ({
 	/** The latest `selectComputer`, for the cold start's computer restore. Read
 	 *  through a ref so the cold-start effect does not list it as a dependency: a
 	 *  new revision of the pick must never re-run the whole cold start. */
-	const selectRef = useRef<(computer: DiscoveredComputer) => Promise<void>>(
-		async () => undefined,
-	);
+	const selectRef = useRef<
+		(
+			computer: DiscoveredComputer,
+			options?: { preAdoptedSession?: TunnelSession | null },
+		) => Promise<void>
+	>(async () => undefined);
 	const mountedRef = useRef(true);
 	const signInAbortRef = useRef<AbortController | null>(null);
 
@@ -791,6 +804,7 @@ export const ConnectionProvider = ({
 			configRef.current?.stop();
 			unregisterWarmSync.current?.();
 			unregisterWarmSync.current = null;
+			clientRef.current?.clearCache();
 			clientRef.current = null;
 			void nativeCredentialRetirement.retire(
 				managerRef.current,
@@ -1166,7 +1180,44 @@ export const ConnectionProvider = ({
 				);
 			};
 
-			const run = () => {
+			const markListStreamHealthy = () => {
+				seenAt = Date.now();
+				grace.healthy(seenAt);
+				/* A loop a foreground re-armed after a gateway refusal is
+				 *  serving again: retire the refusal it raised (the same reset
+				 *  a Retry tap performs), so the drawer leaves "Offline". */
+				if (rearmedFrom !== null) {
+					const cleared = rearmedFrom;
+					rearmedFrom = null;
+					if (mountedRef.current) {
+						setLastError((current) => (current === cleared ? null : current));
+						if (connectionStore.getState().phase === "refused")
+							connectionStore.getState().markLive();
+					}
+				}
+				awaitingSeed = false;
+				recoveryNeeded = false;
+				clearSeedTimer();
+				if (progressBackoff && backoff !== undefined) {
+					clearTimeout(backoff);
+					backoff = undefined;
+					progressBackoff = false;
+				}
+				_attempt = 0;
+				cancelHeld();
+				cancelColdStale();
+				/* A good frame ends whatever the stream was retrying through:
+				 *  Diagnostics stops showing it and the transient notice
+				 *  goes (PR #261 R1). Only the stream's OWN record: a
+				 *  refusal or a failed manual refresh is not this loop's to
+				 *  clear (R2-2, `DiagnosticError.source`). */
+				if (mountedRef.current)
+					setDiagnosticError((current) =>
+						current === null || current.source !== "stream" ? current : null,
+					);
+			};
+
+			const run = (omitHave = false) => {
 				if (stopped || terminal || !admission.isCurrent()) return;
 				clearSeedTimer();
 				recoveryNeeded = false;
@@ -1182,9 +1233,24 @@ export const ConnectionProvider = ({
 					 * stream that did not ask would drop the remote rows the cold-start
 					 * GET painted — the flap the relay's contract warns about. */
 					includePeers: true,
+					have: omitHave
+						? undefined
+						: () => listStore.getState().lastDigest ?? undefined,
+					delta: () => listDeltaDeclared(listStore.getState()),
 					onFrame: (frame) => {
 						if (!mine()) return;
 						if (frame.kind === "malformed") {
+							if (
+								frame.event === "sessions_delta" ||
+								frame.event === "unchanged"
+							) {
+								// Delta/unchanged frame unreadable: reopen without `?have=`
+								// so the daemon sends a full `sessions` seed immediately.
+								runSeq += 1;
+								streamRef.current?.stop();
+								run(true);
+								return;
+							}
 							/* NOT SILENT (round 1, R1-1). This handler used to fall through for a
 							 *  frame the schema refused, so a relay answer this build cannot read
 							 *  left the list frozen on its last snapshot with nothing said — the
@@ -1207,34 +1273,55 @@ export const ConnectionProvider = ({
 								);
 							return;
 						}
+						if (frame.kind === "unchanged") {
+							const confirmed = listStore
+								.getState()
+								.confirmUnchanged(
+									frame.data.digest,
+									Date.now(),
+									listGeneration,
+								);
+							if (!confirmed) {
+								// Held digest diverged or was dropped: force full seed.
+								runSeq += 1;
+								streamRef.current?.stop();
+								run(true);
+								return;
+							}
+							markListStreamHealthy();
+							return;
+						}
+						if (frame.kind === "sessions_delta") {
+							const applied = listStore
+								.getState()
+								.applyDelta(frame.data, Date.now(), listGeneration);
+							if (!applied) {
+								// Base digest fence failed: force full seed immediately.
+								runSeq += 1;
+								streamRef.current?.stop();
+								run(true);
+								return;
+							}
+							markListStreamHealthy();
+							const snapshot = listStore.getState();
+							lastFrame = {
+								sessions: snapshot.sessions,
+								degraded: snapshot.degraded,
+								capabilities: snapshot.capabilities,
+								...(snapshot.unread !== null
+									? { unread: snapshot.unread }
+									: {}),
+								...(snapshot.notifications !== null
+									? { notifications: snapshot.notifications }
+									: {}),
+								...(snapshot.lastDigest !== null
+									? { digest: snapshot.lastDigest }
+									: {}),
+							};
+							return;
+						}
 						if (frame.kind === "sessions") {
-							seenAt = Date.now();
-							grace.healthy(seenAt);
-							/* A loop a foreground re-armed after a gateway refusal is
-							 *  serving again: retire the refusal it raised (the same reset
-							 *  a Retry tap performs), so the drawer leaves "Offline". */
-							if (rearmedFrom !== null) {
-								const cleared = rearmedFrom;
-								rearmedFrom = null;
-								if (mountedRef.current) {
-									setLastError((current) =>
-										current === cleared ? null : current,
-									);
-									if (connectionStore.getState().phase === "refused")
-										connectionStore.getState().markLive();
-								}
-							}
-							awaitingSeed = false;
-							recoveryNeeded = false;
-							clearSeedTimer();
-							if (progressBackoff && backoff !== undefined) {
-								clearTimeout(backoff);
-								backoff = undefined;
-								progressBackoff = false;
-							}
-							_attempt = 0;
-							cancelHeld();
-							cancelColdStale();
+							markListStreamHealthy();
 							const first = lastFrame === null;
 							lastFrame = frame.data;
 							/* The first frame of a route is saved at once, so a relaunch
@@ -1242,17 +1329,6 @@ export const ConnectionProvider = ({
 							 * `background`; later frames are saved on `background` only. */
 							if (first && warmScope !== null)
 								void warmCache.saveList(warmScope, frame.data);
-							/* A good frame ends whatever the stream was retrying through:
-							 *  Diagnostics stops showing it and the transient notice
-							 *  goes (PR #261 R1). Only the stream's OWN record: a
-							 *  refusal or a failed manual refresh is not this loop's to
-							 *  clear (R2-2, `DiagnosticError.source`). */
-							if (mountedRef.current)
-								setDiagnosticError((current) =>
-									current === null || current.source !== "stream"
-										? current
-										: null,
-								);
 							listStore.getState().applyFrame(
 								{
 									sessions: frame.data.sessions,
@@ -1265,6 +1341,7 @@ export const ConnectionProvider = ({
 									 * null (design review D3; the mock relay was the other half). */
 									notifications: frame.data.notifications,
 									unread: frame.data.unread,
+									digest: frame.data.digest,
 								},
 								undefined,
 								listGeneration,
@@ -1466,9 +1543,11 @@ export const ConnectionProvider = ({
 			listLoopRef.current = {
 				cancel,
 				lastFrame: () => lastFrame,
-				/* The wake rule (`shouldWakeStream`): silent ≥ 20 s, or waiting out a
-				 * backoff, reopens NOW rather than when the backoff timer says. */
-				wake: (now = Date.now()) => {
+				/* The wake rule (`shouldWakeStream`): silent ≥ 20 s, waiting out a
+				 * backoff, or forced on a real `background → active` transition
+				 * (`force: true` bypasses the 20 s blind spot while `?have=<digest>`
+				 * keeps an unchanged wake to ~100 bytes). */
+				wake: (now = Date.now(), options?: { force?: boolean }) => {
 					if (stopped || !admission.isCurrent()) return false;
 					if (terminal) {
 						/* One fresh attempt per foreground for a loop a GATEWAY refusal
@@ -1497,6 +1576,7 @@ export const ConnectionProvider = ({
 					)
 						return false;
 					if (
+						!options?.force &&
 						!recoveryNeeded &&
 						!shouldWakeStream({
 							silentMs: seenAt === null ? null : now - seenAt,
@@ -1602,17 +1682,20 @@ export const ConnectionProvider = ({
 				const frame = listLoopRef.current?.lastFrame() ?? null;
 				if (frame !== null && warmScope !== null)
 					void warmCache.saveList(warmScope, frame);
+				// Flush any debounced session warm-cache writes synchronously before OS suspension.
+				if (typeof warmCache.flush === "function") void warmCache.flush();
 				return;
 			}
 			if (state !== "active") return;
 			const now = Date.now();
+			const wasBackgrounded = clock.backgrounded();
 			// An inactive-only gap can leave the list just as stale as a suspension.
 			// Reuse the wake silence budget so a quick system sheet is not a resume,
 			// even when a quiet stream's last list happens to be old.
 			const longInactive =
 				inactiveAt !== null && now - inactiveAt >= STREAM_WAKE_SILENCE_MS;
 			inactiveAt = null;
-			if (!clock.backgrounded() && !longInactive) return;
+			if (!wasBackgrounded && !longInactive) return;
 			clock.resume();
 			const admission = liveAdmissionRef.current;
 			if (admission === null || !admission.isCurrent()) return;
@@ -1620,7 +1703,10 @@ export const ConnectionProvider = ({
 				/* The streams' own grant reads surface a real refusal through their
 				 * typed error path; this kick is only a head start. */
 			});
-			listLoopRef.current?.wake(now);
+			// On a real `background → active` return, bypass the 20 s silence blind
+			// spot (`force: true`); paired with `?have=<digest>`, an unchanged list
+			// costs only ~100 bytes while a 5 s missed change reflects in 1 RTT.
+			listLoopRef.current?.wake(now, { force: wasBackgrounded });
 			configRef.current?.wake(now);
 		});
 		return () => subscription.remove();
@@ -1654,6 +1740,7 @@ export const ConnectionProvider = ({
 			stopConfig();
 			unregisterWarmSync.current?.();
 			unregisterWarmSync.current = null;
+			clientRef.current?.clearCache();
 			clientRef.current = null;
 			void nativeCredentialRetirement.retire(
 				managerRef.current,
@@ -1760,6 +1847,15 @@ export const ConnectionProvider = ({
 				})
 			)
 				return;
+			const liveSnap = connectionStore.getState();
+			catalogueStore.getState().bindClientScope(
+				client,
+				catalogueScopeKey({
+					revision: liveSnap.revision,
+					tunnelId: liveSnap.tunnelId,
+					warmScope,
+				}),
+			);
 			rememberLiveRoute(
 				admission,
 				computerId,
@@ -1778,6 +1874,17 @@ export const ConnectionProvider = ({
 						client,
 						scope: cacheScope,
 						cache: warmCache,
+						onSeeded: (sessionId, projection) => {
+							const snap = connectionStore.getState();
+							const owner = {
+								revision: snap.revision,
+								tunnelId: snap.tunnelId,
+								sessionId,
+							};
+							sessions
+								.getState()
+								.hydrate(sessionId, projection, owner, Date.now());
+						},
 						background: {
 							key: JSON.stringify([cacheScope.accountId, cacheScope.routeKey]),
 							matches: async (computer) => {
@@ -2186,6 +2293,7 @@ export const ConnectionProvider = ({
 		stopConfig();
 		unregisterWarmSync.current?.();
 		unregisterWarmSync.current = null;
+		clientRef.current?.clearCache();
 		clientRef.current = null;
 		/* Through the accessor, not the ref: the epoch must end with the grant so an
 		 *  in-flight hub refresh cannot republish it, and `radientSignedIn` re-renders. */
@@ -2362,7 +2470,10 @@ export const ConnectionProvider = ({
 	);
 
 	const selectComputer = useCallback(
-		async (computer: DiscoveredComputer) => {
+		async (
+			computer: DiscoveredComputer,
+			options?: { preAdoptedSession?: TunnelSession | null },
+		) => {
 			setBusy(true);
 			let admission: StartupRouteAdmission | null = null;
 			try {
@@ -2404,10 +2515,10 @@ export const ConnectionProvider = ({
 						return;
 					}
 				}
-				const adopted = adoptableSession(
-					await readStoredTunnelSession(),
-					computer,
-				);
+				const adopted =
+					options?.preAdoptedSession !== undefined
+						? adoptableSession(options.preAdoptedSession, computer)
+						: adoptableSession(await readStoredTunnelSession(), computer);
 				if (!admission.isCurrent()) return;
 				const manager = new TunnelSessionManager({
 					oauthAccessToken: async () => {
@@ -2862,11 +2973,11 @@ export const ConnectionProvider = ({
 			const privacy = verifiedRetirement(retireAuthorization());
 			unregisterWarmSync.current?.();
 			unregisterWarmSync.current = null;
+			clientRef.current?.clearCache();
 			clientRef.current = null;
 			connectionStore.getState().endRoute();
 			stopStream();
 			stopConfig();
-			clientRef.current = null;
 			retryRef.current = null;
 			sessionStreamPool.clearAll();
 			sessions.getState().reset();
@@ -2901,92 +3012,178 @@ export const ConnectionProvider = ({
 	 * set, so a reader whose session lapsed is TOLD that — never quietly shown a
 	 * first-run screen as though they had never signed in.
 	 */
-	const restoreRadient = useCallback(async (): Promise<{
-		/** The keystore could not be read (a locked phone): the cold start must
-		 *  retry on the next `active`, whatever state the launch reported. */
-		deferred: boolean;
-	}> => {
-		let ownsGrant = radientAccessRef.current?.capture();
-		const revision = connectionStore.getState().revision;
-		const authorizationRevision = startupAuthorizationLifecycle.getRevision();
-		const isCurrent = () =>
-			mountedRef.current &&
-			!cancelledRef.current &&
-			connectionStore.getState().revision === revision &&
-			startupAuthorizationLifecycle.isCurrent(authorizationRevision);
-		/* The decision is `planRestore` and the carrying-out is `carryOutRestore`,
-		 *  both data/injectable and therefore testable; this wires them to the
-		 *  live storage, the live refresh and the list's own discovery. See that
-		 *  module for why the two failure arms must not be collapsed — the bare
-		 *  `catch` that used to live here deleted a valid credential on an offline
-		 *  cold start (review round 4, M1). */
-		const outcome = await carryOutRestore({
-			readOauth: readStoredOauth,
-			writeOauth: async (tokens) => {
-				if (isCurrent() && ownsGrant?.())
-					await startupAuthorizationLifecycle.runIfCurrent(
-						authorizationRevision,
-						async () => {
-							await radientAccessRef.current?.persist(tokens, ownsGrant);
-						},
-					);
-			},
-			clearOauth: async () => {
-				if (isCurrent() && ownsGrant?.()) {
-					const revoked = revokeRadientGrant();
+	const restoreRadient = useCallback(
+		async (preloaded?: {
+			creds: ColdStartCredentials;
+			ownTunnelPending: boolean;
+			awaitPickerSweep?: () => Promise<void>;
+		}): Promise<{
+			/** The keystore could not be read (a locked phone): the cold start must
+			 *  retry on the next `active`, whatever state the launch reported. */
+			deferred: boolean;
+		}> => {
+			let ownsGrant = radientAccessRef.current?.capture();
+			const revision = connectionStore.getState().revision;
+			const authorizationRevision = startupAuthorizationLifecycle.getRevision();
+			let optimisticActive = false;
+			const isCurrent = () =>
+				mountedRef.current &&
+				!cancelledRef.current &&
+				(optimisticActive ||
+					(connectionStore.getState().revision === revision &&
+						startupAuthorizationLifecycle.isCurrent(authorizationRevision)));
+			/* The decision is `planRestore` and the carrying-out is `carryOutRestore`,
+			 *  both data/injectable and therefore testable; this wires them to the
+			 *  live storage, the live refresh and the list's own discovery. See that
+			 *  module for why the two failure arms must not be collapsed — the bare
+			 *  `catch` that used to live here deleted a valid credential on an offline
+			 *  cold start (review round 4, M1). */
+			const outcome = await carryOutRestore({
+				readOauth: preloaded
+					? async () => {
+							if (preloaded.creds.oauthUnavailable) {
+								throw new SecureStoreUnavailableError(
+									"Keychain unavailable on cold start",
+									"lop.mobile.oauth",
+								);
+							}
+							return preloaded.creds.tombstone ? null : preloaded.creds.oauth;
+						}
+					: readStoredOauth,
+				writeOauth: async (tokens) => {
+					if (isCurrent() && ownsGrant?.())
+						await startupAuthorizationLifecycle.runIfCurrent(
+							authorizationRevision,
+							async () => {
+								await radientAccessRef.current?.persist(tokens, ownsGrant);
+							},
+						);
+				},
+				clearOauth: async () => {
+					if (isCurrent() && ownsGrant?.()) {
+						const revoked = revokeRadientGrant();
+						ownsGrant = radientAccessRef.current?.capture();
+						await revoked;
+					}
+				},
+				refresh: (tokens) => refreshAccountTokens(tokens),
+				discover: async (tokens) => {
+					if (!isCurrent() || !ownsGrant?.()) return;
+					holdRadientTokens(tokens);
 					ownsGrant = radientAccessRef.current?.capture();
-					await revoked;
-				}
-			},
-			refresh: (tokens) => refreshAccountTokens(tokens),
-			discover: async (tokens) => {
-				if (!isCurrent() || !ownsGrant?.()) return;
-				holdRadientTokens(tokens);
-				ownsGrant = radientAccessRef.current?.capture();
-				if (mountedRef.current) setRestoredAccount(true);
-				/* Discovery is what turns a credential into a computers screen, and
-				 *  its own `unauthorized` arm deletes a grant the server has refused
-				 *  since. */
-				await refreshComputers();
-			},
-			isCancelled: () => !isCurrent() || !ownsGrant?.(),
-		});
-		if (!isCurrent() || !ownsGrant?.()) return { deferred: false };
-		if (outcome.deferred) return { deferred: true };
-		/* One-way latch no more: any restore that does not end accepted clears it, so a
-		 *  later arrival at `/` cannot inherit a stale "signed in" landing. */
-		if (!outcome.restored && mountedRef.current) setRestoredAccount(false);
-		if (outcome.refusal === null) return { deferred: false };
-		/* Radient unreachable on a cold start is a typed failure (PR #261 U9): the
-		 *  same "Radient isn't responding" copy the mint path shows for the same
-		 *  cause, and a Last error instead of "None". Recorded with
-		 *  `setLastError`, not `noteError`: there is no route or session yet, and
-		 *  `noteError` would also replace the retry closure set below. */
-		if (outcome.refusal.surface === "retry" && mountedRef.current) {
-			const unreachable = radientUnreachableError(outcome.refusal.message);
-			setLastError(unreachable);
-			recordDiagnostic(unreachable);
-		}
-		connectionStore.getState().noteFailure({
-			surface: outcome.refusal.surface,
-			displayableMessage: outcome.refusal.message,
-		});
-		/* The retry a network failure offers re-runs the restore it interrupted —
-		 *  `restoreRef` holds the latest revision of this function, because the
-		 *  function is what offers the retry. */
-		if (outcome.refusal.surface === "retry") {
-			retryRef.current = async () => {
-				await restoreRef.current();
-			};
-		}
-		return { deferred: false };
-	}, [
-		refreshComputers,
-		revokeRadientGrant,
-		holdRadientTokens,
-		refreshAccountTokens,
-		recordDiagnostic,
-	]);
+					if (mountedRef.current) setRestoredAccount(true);
+					const optimistic =
+						preloaded &&
+						!preloaded.ownTunnelPending &&
+						!preloaded.creds.tombstone &&
+						connectionStore.getState().route === null &&
+						connectionStore.getState().surface === null
+							? optimisticColdStartComputer({
+									oauth: tokens,
+									saved: preloaded.creds.savedComputers,
+									tunnelSession: preloaded.creds.tunnelSession,
+								})
+							: null;
+					if (optimistic !== null) {
+						if (preloaded?.awaitPickerSweep) {
+							await preloaded.awaitPickerSweep();
+						}
+						if (!isCurrent() || !ownsGrant?.()) return;
+						// Launch optimistic computer restore ONE synchronous tick BEFORE
+						// `refreshComputers()` so `beginRoute()` bumps `startupAuthorizationLifecycle`
+						// first, and `refreshComputers()` captures that exact revision while
+						// running `/v1/tunnels` completely in parallel over the network.
+						optimisticActive = true;
+						const optimisticTunnelId = optimistic.computer.tunnelId;
+						const selectPromise = selectRef.current(optimistic.computer, {
+							preAdoptedSession: optimistic.adopted,
+						});
+						const discoveryPromise = refreshComputers();
+						await Promise.all([selectPromise, discoveryPromise]);
+						if (!mountedRef.current || cancelledRef.current) return;
+						const currentState = connectionStore.getState();
+						const stillOnOptimistic =
+							currentState.route?.mode === "radient" &&
+							currentState.tunnelId === optimisticTunnelId;
+						// Case 1: discovery proved the OAuth grant is revoked (401).
+						// Immediately tear down the optimistic route if it went live.
+						if (tokensRef.current === null) {
+							if (stillOnOptimistic) {
+								stopStream();
+								stopConfig();
+								clientRef.current?.clearCache();
+								clientRef.current = null;
+								connectionStore.getState().endRoute();
+								connectionStore.getState().noteFailure({
+									surface: "sign-in",
+									displayableMessage: "Your Radient session expired.",
+								});
+							}
+							return;
+						}
+						// Case 2: discovery succeeded (no unreachable/rejected failure),
+						// verify the optimistic tunnel is still listed and ready.
+						if (currentState.discoveryFailure === null && stillOnOptimistic) {
+							const discovered = currentState.computers.find(
+								(c) => c.tunnelId === optimisticTunnelId,
+							);
+							if (!discovered || !autoOpenable(discovered)) {
+								stopStream();
+								stopConfig();
+								clientRef.current?.clearCache();
+								clientRef.current = null;
+								connectionStore.getState().endRoute();
+							}
+						}
+						return;
+					}
+					/* Discovery is what turns a credential into a computers screen, and
+					 *  its own `unauthorized` arm deletes a grant the server has refused
+					 *  since. */
+					await refreshComputers();
+				},
+				isCancelled: () => !isCurrent() || !ownsGrant?.(),
+			});
+			if (!isCurrent() || !ownsGrant?.()) return { deferred: false };
+			if (outcome.deferred) return { deferred: true };
+			/* One-way latch no more: any restore that does not end accepted clears it, so a
+			 *  later arrival at `/` cannot inherit a stale "signed in" landing. */
+			if (!outcome.restored && mountedRef.current) setRestoredAccount(false);
+			if (outcome.refusal === null) return { deferred: false };
+			/* Radient unreachable on a cold start is a typed failure (PR #261 U9): the
+			 *  same "Radient isn't responding" copy the mint path shows for the same
+			 *  cause, and a Last error instead of "None". Recorded with
+			 *  `setLastError`, not `noteError`: there is no route or session yet, and
+			 *  `noteError` would also replace the retry closure set below. */
+			if (outcome.refusal.surface === "retry" && mountedRef.current) {
+				const unreachable = radientUnreachableError(outcome.refusal.message);
+				setLastError(unreachable);
+				recordDiagnostic(unreachable);
+			}
+			connectionStore.getState().noteFailure({
+				surface: outcome.refusal.surface,
+				displayableMessage: outcome.refusal.message,
+			});
+			/* The retry a network failure offers re-runs the restore it interrupted —
+			 *  `restoreRef` holds the latest revision of this function, because the
+			 *  function is what offers the retry. */
+			if (outcome.refusal.surface === "retry") {
+				retryRef.current = async () => {
+					await restoreRef.current();
+				};
+			}
+			return { deferred: false };
+		},
+		[
+			refreshComputers,
+			revokeRadientGrant,
+			holdRadientTokens,
+			refreshAccountTokens,
+			recordDiagnostic,
+			stopStream,
+			stopConfig,
+		],
+	);
 
 	/* The restore function is stable (its only dependency is `refreshComputers`), but
 	 *  the retry it publishes must call the latest one, and the two would otherwise
@@ -3122,15 +3319,83 @@ export const ConnectionProvider = ({
 		};
 		void (async () => {
 			try {
+				let pickerSweep: Promise<void> | null = null;
 				if (Platform.OS !== "web") {
 					pickerPrivacy.withdraw();
-					await clearNativePickerCache();
+					pickerSweep = clearNativePickerCache();
 				}
-				const stored = await readSavedTunnel();
+				const awaitPickerSweep = async () => {
+					if (pickerSweep !== null) {
+						await pickerSweep;
+						pickerSweep = null;
+					}
+				};
+				// Single-authorization-check composite Keychain batch in production;
+				// falls back cleanly when isolated unit tests mock only the legacy readers.
+				const loadColdStart = async (): Promise<ColdStartCredentials> => {
+					let batchReader:
+						| typeof tunnelStorage.readColdStartCredentials
+						| null = null;
+					try {
+						if (typeof tunnelStorage.readColdStartCredentials === "function") {
+							batchReader = tunnelStorage.readColdStartCredentials;
+						}
+					} catch {
+						// Partial Vitest mocks of `@/features/auth/tunnel-storage` may omit
+						// `readColdStartCredentials` and throw a Proxy error on property access.
+					}
+					if (batchReader !== null) {
+						return batchReader();
+					}
+					const savedTunnel = await readSavedTunnel();
+					if (savedTunnel?.password != null) {
+						return {
+							tombstone: false,
+							savedTunnel,
+							oauth: null,
+							tunnelSession: null,
+							savedComputers: [],
+							oauthUnavailable: false,
+						};
+					}
+					const oauthResult = await readStoredOauth().then(
+						(tokens) => ({ tokens, unavailable: false }),
+						(error: unknown) => ({
+							tokens: null,
+							unavailable: error instanceof SecureStoreUnavailableError,
+						}),
+					);
+					if (oauthResult.tokens === null) {
+						return {
+							tombstone: false,
+							savedTunnel,
+							oauth: null,
+							tunnelSession: null,
+							savedComputers: [],
+							oauthUnavailable: oauthResult.unavailable,
+						};
+					}
+					const [tunnelSession, savedComputers] = await Promise.all([
+						readStoredTunnelSession(),
+						readSavedComputers(),
+					]);
+					return {
+						tombstone: false,
+						savedTunnel,
+						oauth: oauthResult.tokens,
+						tunnelSession,
+						savedComputers,
+						oauthUnavailable: false,
+					};
+				};
+				const creds = await loadColdStart();
 				if (interrupted()) return;
+				const stored = creds.savedTunnel;
 				if (stored) {
 					setSavedTunnel(stored);
 					if (stored.password != null) {
+						await awaitPickerSweep();
+						if (interrupted()) return;
 						await connectCustom(
 							{
 								url: stored.baseUrl,
@@ -3143,7 +3408,16 @@ export const ConnectionProvider = ({
 					}
 				}
 				/* Nothing of the reader's own to dial: the RECOMMENDED path's turn. */
-				if (!interrupted()) restoreDeferred = (await restoreRadient()).deferred;
+				if (!interrupted()) {
+					restoreDeferred = (
+						await restoreRadient({
+							creds,
+							ownTunnelPending: stored !== null,
+							awaitPickerSweep,
+						})
+					).deferred;
+				}
+				await awaitPickerSweep();
 				if (!interrupted()) await restorePageRoute();
 				/* Last: open the computer the reader was on (or their only one) instead
 				 *  of parking a restored account on the picker every launch. Awaited
@@ -3160,8 +3434,11 @@ export const ConnectionProvider = ({
 						 *  reader's chosen path away from them. */
 						ownTunnelPending: () => stored !== null,
 						computers: () => connectionStore.getState().computers,
-						readSaved: readSavedComputers,
-						select: (computer) => selectRef.current(computer),
+						readSaved: async () => creds.savedComputers,
+						select: (computer) =>
+							selectRef.current(computer, {
+								preAdoptedSession: creds.tunnelSession,
+							}),
 						isCancelled: interrupted,
 					});
 			} catch {
@@ -3309,6 +3586,18 @@ export const ConnectionProvider = ({
 		[connectCustom],
 	);
 
+	// Stabilize `relay` across unrelated ConnectionProvider state updates (busy,
+	// discovering, savedTunnel, computers, etc.), changing identity ONLY when
+	// route usability or route revision changes (`null -> rev` on goLive,
+	// `rev -> null -> rev+1` on computer/route switch).
+	const routeReady = useStore(connectionStore, (state) =>
+		isUsable(state) ? state.revision : null,
+	);
+	const relay = useCallback(() => {
+		void routeReady;
+		return isUsable(connectionStore.getState()) ? clientRef.current : null;
+	}, [routeReady]);
+
 	const value = useMemo<Connection>(
 		() => ({
 			connectCustom: connectCustomQuiet,
@@ -3326,8 +3615,7 @@ export const ConnectionProvider = ({
 			removeCustomRoute,
 			tunnelStoragePersistent,
 			retry,
-			relay: () =>
-				isUsable(connectionStore.getState()) ? clientRef.current : null,
+			relay,
 			radientAccessToken,
 			radientRetirementAccessToken,
 			radientSignedIn,
@@ -3361,6 +3649,7 @@ export const ConnectionProvider = ({
 			removeCustomRoute,
 			tunnelStoragePersistent,
 			retry,
+			relay,
 			radientAccessToken,
 			radientRetirementAccessToken,
 			radientSignedIn,

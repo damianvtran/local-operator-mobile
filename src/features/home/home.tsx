@@ -109,6 +109,7 @@ import { useWorkspaceDrawer } from "@/features/sessions/workspace-drawer-context
 import { t } from "@/i18n";
 import { listLabel } from "@/lib/route-label";
 import type { RelayError } from "@/relay/errors";
+import { catalogueStore } from "@/state/catalogue-store";
 import { useUiStore } from "@/state/ui-store";
 import { CONTROL, ROLE, SCREEN, SURFACE } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
@@ -648,7 +649,9 @@ export default function Home({
 	}, [relay, tunnelId, directoriesAttempt, resumeClock]);
 
 	/* `modelsAttempt` is the re-run trigger (see above), and is now read too: the
-	 *  settle records WHICH attempt answered, for the Retry's `loading`. */
+	 *  settle records WHICH attempt answered, for the Retry's `loading`. Routed
+	 *  through the shared route-scoped `catalogueStore` so Home and Session share
+	 *  one single-flight `/api/models` fetch and `default` descriptor. */
 	useEffect(() => {
 		const active = relay();
 		if (!active) {
@@ -659,23 +662,30 @@ export default function Home({
 		}
 		let live = true;
 		let heldReask: (() => void) | null = null;
-		void active
-			.models()
-			.then((catalogue) => {
+		const scope = catalogueStore.getState().scopeForClient(active);
+		void catalogueStore
+			.getState()
+			.fetchModels(scope, active, { force: modelsAttempt > 0 })
+			.then((items) => {
 				if (!live) return;
-				setModels(catalogue.models);
-				setCatalogueDefault(catalogue.default);
-				setModelsRead("ready");
-				setModelsSettled(modelsAttempt);
-				if (pressAnswered(modelsPressed.current, modelsAttempt)) {
-					modelsPressed.current = NO_PRESS;
-					setHeroFocus((request) => request + 1);
+				const slice = catalogueStore.getState().scopes[scope]?.models;
+				if (items !== null) {
+					setModels(items);
+					setCatalogueDefault(slice?.defaultModel);
+					setModelsRead("ready");
+					setModelsSettled(modelsAttempt);
+					if (pressAnswered(modelsPressed.current, modelsAttempt)) {
+						modelsPressed.current = NO_PRESS;
+						setHeroFocus((request) => request + 1);
+					}
+					return;
 				}
-			})
-			.catch((cause: unknown) => {
-				if (!live) return;
+				const cause = slice?.lastError;
 				// As the folders read: a resume blip is re-asked, not shown.
-				if (holdReadFailure(foldersFailure(cause), resumeClock)) {
+				if (
+					cause != null &&
+					holdReadFailure(foldersFailure(cause), resumeClock)
+				) {
 					heldReask = heldTimer(resumeClock, 0, () => {
 						heldReask = null;
 						if (live) setModelsAttempt((attempt) => attempt + 1);

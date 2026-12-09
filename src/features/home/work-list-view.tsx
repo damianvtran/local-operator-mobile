@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react-native";
 import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { SessionSummary } from "@/contracts";
 import { avatarRefOf } from "@/features/agent-avatar/agent-avatar";
@@ -14,6 +14,7 @@ import {
 	workRowShape,
 } from "@/features/home/work-list";
 import { countLabel } from "@/features/notifications/notifications-model";
+import { prewarmSessionFromWarmCache } from "@/features/sessions/prewarm-session";
 import { unreadBadgeCount } from "@/features/sessions/session-projection";
 import { SessionRow } from "@/features/sessions/session-row";
 import type { SidebarBasis } from "@/features/sessions/sidebar-view";
@@ -131,6 +132,9 @@ export const WorkListView = ({
 		const timer = setInterval(() => setNow(Date.now()), 60_000);
 		return () => clearInterval(timer);
 	}, []);
+	const onRowPressIn = useCallback((session: SessionSummary) => {
+		prewarmSessionFromWarmCache(session.session_id);
+	}, []);
 
 	if (slot.kind === "try") {
 		return (
@@ -178,6 +182,7 @@ export const WorkListView = ({
 					homeDirectory={homeDirectory}
 					tagsAssignable={false}
 					onActivate={onOpenSession}
+					onPressIn={onRowPressIn}
 					titleLines={shape(section).titleLines}
 					showFolder={shape(section).showFolder}
 				/>

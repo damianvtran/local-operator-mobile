@@ -59,6 +59,7 @@ import {
 	pillState,
 	showInListStale,
 } from "@/features/sessions/pill-state";
+import { prewarmSessionFromWarmCache } from "@/features/sessions/prewarm-session";
 import {
 	type RowMenuActionKey,
 	rowMenuActions,
@@ -759,6 +760,9 @@ export const ConversationsPane = ({
 		(session: SessionSummary) => rowHandlers.current.activate(session),
 		[],
 	);
+	const onRowPressIn = useCallback((session: SessionSummary) => {
+		prewarmSessionFromWarmCache(session.session_id);
+	}, []);
 	const onRowLongPress = useCallback((session: SessionSummary) => {
 		if (isRemoteRow(session)) rowHandlers.current.setMoveTarget(session);
 		else rowHandlers.current.setMenuTarget(session);
@@ -816,6 +820,7 @@ export const ConversationsPane = ({
 					tagsAssignable={tagsAssignable}
 					showTags={sidebarView.showTags}
 					onActivate={onRowActivate}
+					onPressIn={onRowPressIn}
 					onLongPress={onRowLongPress}
 				/>
 			),
@@ -825,6 +830,7 @@ export const ConversationsPane = ({
 			homeDirectory,
 			now,
 			onRowActivate,
+			onRowPressIn,
 			onRowLongPress,
 			sidebarView.basis,
 			sidebarView.showTags,

@@ -237,6 +237,10 @@ export interface TranscriptEntry {
 	 *  idle execution invocation (wake, hidden wake, monitor prompt, peer
 	 *  message, job result); absent on mid-turn busy steers and older relays. */
 	invocation_start?: boolean;
+	/** Present and `true` when `?details=lazy` stripped heavy collapsed tool
+	 *  fields (`output`, `diff`, `partial`, or bulky `args`) so the client keeps
+	 *  the disclosure chevron and fetches full details on expand. */
+	details_lazy?: boolean;
 }
 
 export interface TodoItem {
@@ -531,6 +535,59 @@ export interface UnchangedFramePayload {
 	activity_started_s?: number | null;
 }
 
+/** One transcript mutation inside `event: projection_delta` (`?delta=1`). */
+export type ProjectionDeltaOp =
+	| {
+			op: "trim_head";
+			count: number;
+			keep_pinned_first?: boolean;
+	  }
+	| {
+			op: "append_text";
+			id: string;
+			delta: string;
+			final?: boolean;
+			text_complete?: boolean;
+			elapsed_s?: number;
+	  }
+	| {
+			op: "upsert";
+			row: TranscriptEntry;
+	  };
+
+/** Incremental projection update (`event: projection_delta`) gated on
+ *  `capabilities.projection_delta` and `?delta=1`. Applied only when the client's
+ *  held projection matches `session_id` and `base_version`. */
+export interface ProjectionDeltaPayload {
+	session_id: string;
+	base_version: number;
+	version: number;
+	digest?: string;
+	meta?: Record<string, unknown>;
+	remove_meta?: string[];
+	transcript_ops?: ProjectionDeltaOp[];
+}
+
+/** On-demand full tool details (`GET /api/sessions/{id}/entries/{entry_id}/details`)
+ *  for entries marked `details_lazy: true`. */
+export interface EntryDetailsResponse {
+	entry_id: string;
+	details: TranscriptEntryDetails;
+}
+
+/** Incremental list update (`event: sessions_delta`) gated on
+ *  `capabilities.list_delta` and `?delta=1`. Applied only when the client's held
+ *  list digest matches `base_digest`. */
+export interface SessionsDeltaPayload {
+	base_digest: string;
+	digest: string;
+	upsert?: SessionSummary[];
+	remove?: string[];
+	order?: string[];
+	fields?: Record<string, unknown>;
+	remove_fields?: string[];
+}
+
 /* --------------------------------------------------------------- session list */
 
 /**
@@ -778,6 +835,24 @@ export interface Capabilities {
 	 *  `?steer_journal_order=1`. Absent = an older relay, which must not be sent
 	 *  the parameter. */
 	steer_journal_order?: { available?: boolean; [key: string]: unknown };
+	/** Incremental session projection SSE deltas (`?delta=1`, `event: projection_delta`). */
+	projection_delta?: {
+		available: boolean;
+		version?: number;
+		[key: string]: unknown;
+	};
+	/** Lazy collapsed tool details (`?details=lazy`, `GET .../entries/{id}/details`). */
+	lazy_tool_details?: {
+		available: boolean;
+		version?: number;
+		[key: string]: unknown;
+	};
+	/** Incremental list SSE deltas (`?delta=1`, `event: sessions_delta`). */
+	list_delta?: {
+		available: boolean;
+		version?: number;
+		[key: string]: unknown;
+	};
 }
 
 export interface SessionListFrame {
@@ -801,6 +876,9 @@ export interface SessionListFrame {
 	/** The inbox's counts (contract §5.4), on this frame so the phone needs no
 	 *  second stream. Absent on an older relay: the badge then shows no number. */
 	notifications?: NotificationsBlock;
+	/** Content digest stamped by the relay for `?have=<digest>` elision and
+	 *  `sessions_delta` base fences. Absent on older relays. */
+	digest?: string;
 }
 
 /** The frame-level unread aggregate (`SessionListFrame.unread`). */

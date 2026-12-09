@@ -119,6 +119,14 @@ export interface RelayRequest {
 	headers?: Record<string, string>;
 	/** No timeout at all: used by an SSE open, whose deadline is the stream's. */
 	streaming?: boolean;
+	/** Per-instance in-memory ETag/304 cache for idempotent GET requests.
+	 *  Defaults to `true` on `GET` JSON/raw reads unless the caller supplies an
+	 *  explicit `If-None-Match` header or sets `etag: false`. */
+	etag?: boolean;
+	/** Coalesce concurrent identical in-flight GET requests with abort-safe
+	 *  ref-counting. Defaults to `true` on plain `GET` reads; set `false` to
+	 *  force an independent wire call. */
+	coalesce?: boolean;
 	/**
 	 * Statuses this route treats as a SUCCESS rather than classifying as a failure.
 	 *
@@ -158,6 +166,79 @@ const TRAILING_SLASHES = /\/+$/;
 
 const CONTENT_TYPE_JSON = "application/json";
 const CONTENT_TYPE_FORM = "application/x-www-form-urlencoded";
+const CONTENT_TYPE_EVENT_STREAM = "text/event-stream";
+
+/** Per-instance in-memory ETag/304 cache bounds. Scoped strictly to one
+ *  `RelayHttpClient` (discarded on route switch/computer switch/sign-out) and
+ *  never persisted to disk, keeping `no-store` isolation intact. */
+export const ETAG_CACHE_MAX_ENTRIES = 64;
+export const ETAG_CACHE_MAX_BYTES = 4 * 1024 * 1024;
+export const ETAG_CACHE_MAX_ITEM_BYTES = 1 * 1024 * 1024;
+
+interface EtagCacheEntry {
+	etag: string;
+	rawText: string;
+	bytes: number;
+}
+
+interface RawResult {
+	status: number;
+	headers: RelayResponseFactsWithHeaders;
+	text: string;
+	redirectHidden: boolean;
+}
+
+interface InFlightGet {
+	controller: AbortController;
+	waiters: number;
+	promise: Promise<RawResult>;
+}
+
+function makeAbortError(): Error {
+	const error = new Error("The operation was aborted");
+	error.name = "AbortError";
+	return error;
+}
+
+function hasHeaderCaseInsensitive(
+	headers: Record<string, string> | undefined,
+	targetLower: string,
+): boolean {
+	if (!headers) return false;
+	for (const key of Object.keys(headers)) {
+		if (key.toLowerCase() === targetLower) return true;
+	}
+	return false;
+}
+
+function canonicalHeadersKey(
+	headers: Record<string, string> | undefined,
+): string {
+	if (!headers) return "";
+	const entries = Object.entries(headers)
+		.map(([k, v]) => [k.toLowerCase(), v] as const)
+		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+	return entries.map(([k, v]) => `${k}:${v}`).join("\n");
+}
+
+function utf8ByteLength(text: string): number {
+	let bytes = 0;
+	for (let i = 0; i < text.length; i += 1) {
+		const code = text.charCodeAt(i);
+		if (code < 0x80) bytes += 1;
+		else if (code < 0x800) bytes += 2;
+		else if (
+			code >= 0xd800 &&
+			code <= 0xdbff &&
+			i + 1 < text.length &&
+			(text.charCodeAt(i + 1) & 0xfc00) === 0xdc00
+		) {
+			bytes += 4;
+			i += 1;
+		} else bytes += 3;
+	}
+	return bytes;
+}
 
 function isRedirectStatus(status: number): boolean {
 	return status >= 300 && status < 400;
@@ -196,6 +277,9 @@ export class RelayHttpClient {
 	private readonly onResponse: RelayHttpOptions["onResponse"];
 	private readonly timeoutMs: number;
 	private readonly diagnostic: string;
+	private readonly etagCache = new Map<string, EtagCacheEntry>();
+	private etagCacheBytes = 0;
+	private readonly inFlightGets = new Map<string, InFlightGet>();
 
 	constructor(options: RelayHttpOptions) {
 		this.baseUrl = options.baseUrl.replace(TRAILING_SLASHES, "");
@@ -207,6 +291,55 @@ export class RelayHttpClient {
 		this.onResponse = options.onResponse;
 		this.timeoutMs = options.timeoutMs ?? 20_000;
 		this.diagnostic = options.diagnostic ?? "relay";
+	}
+
+	/** Drops all cached ETag entries and aborts/clears any coalesced GET map
+	 *  state. Called on route switch/disposal so cached representations never
+	 *  outlive the client's route or account. */
+	clearCache(): void {
+		this.etagCache.clear();
+		this.etagCacheBytes = 0;
+	}
+
+	private readEtag(key: string): EtagCacheEntry | undefined {
+		const entry = this.etagCache.get(key);
+		if (entry === undefined) return undefined;
+		// Refresh LRU position on hit.
+		this.etagCache.delete(key);
+		this.etagCache.set(key, entry);
+		return entry;
+	}
+
+	private writeEtag(key: string, etag: string, rawText: string): void {
+		const bytes = utf8ByteLength(rawText);
+		const existing = this.etagCache.get(key);
+		if (existing !== undefined) {
+			this.etagCacheBytes -= existing.bytes;
+			this.etagCache.delete(key);
+		}
+		if (bytes > ETAG_CACHE_MAX_ITEM_BYTES || bytes > ETAG_CACHE_MAX_BYTES) {
+			return;
+		}
+		this.etagCache.set(key, { etag, rawText, bytes });
+		this.etagCacheBytes += bytes;
+		while (
+			this.etagCache.size > ETAG_CACHE_MAX_ENTRIES ||
+			this.etagCacheBytes > ETAG_CACHE_MAX_BYTES
+		) {
+			const oldestKey = this.etagCache.keys().next().value;
+			if (oldestKey === undefined) break;
+			const oldest = this.etagCache.get(oldestKey);
+			this.etagCache.delete(oldestKey);
+			if (oldest) this.etagCacheBytes -= oldest.bytes;
+		}
+	}
+
+	private deleteEtag(key: string): void {
+		const existing = this.etagCache.get(key);
+		if (existing !== undefined) {
+			this.etagCacheBytes -= existing.bytes;
+			this.etagCache.delete(key);
+		}
 	}
 
 	url(request: RelayRequest): string {
@@ -230,12 +363,181 @@ export class RelayHttpClient {
 		 *  decides what that means; see `endpoints.login`. */
 		redirectHidden: boolean;
 	}> {
-		const { response, release, timeoutCause } = await this.open(request);
+		const canCoalesce =
+			request.method === "GET" &&
+			!request.streaming &&
+			request.coalesce !== false &&
+			request.body === undefined &&
+			request.form === undefined &&
+			request.multipart === undefined &&
+			request.accept === undefined &&
+			!request.deviceCredential;
+
+		if (!canCoalesce) {
+			return this.executeRaw(request);
+		}
+
+		const etagEnabled =
+			request.etag !== false &&
+			!hasHeaderCaseInsensitive(request.headers, "if-none-match");
+		const key = `${this.url(request)}\0${canonicalHeadersKey(request.headers)}\0${etagEnabled ? "1" : "0"}`;
+		const diagnostic = `${this.diagnostic} ${request.method} ${redactPath(request.path)}`;
+
+		// An already-aborted caller fails immediately without starting or cancelling
+		// any shared in-flight request.
+		if (request.signal?.aborted) {
+			throw transportError(makeAbortError(), diagnostic);
+		}
+
+		let entry = this.inFlightGets.get(key);
+		if (entry === undefined) {
+			const sharedController = new AbortController();
+			const sharedRequest: RelayRequest = {
+				...request,
+				signal: sharedController.signal,
+				// Individual waiters own their own deadlines so a short-deadline
+				// caller cannot kill a sibling waiter's shared request.
+				timeoutMs: 0,
+			};
+			const sharedEntry: InFlightGet = {
+				controller: sharedController,
+				waiters: 0,
+				promise: Promise.resolve() as unknown as Promise<RawResult>,
+			};
+			sharedEntry.promise = this.executeRaw(sharedRequest).finally(() => {
+				if (this.inFlightGets.get(key) === sharedEntry) {
+					this.inFlightGets.delete(key);
+				}
+			});
+			// Prevent unhandled rejections if the final waiter aborts before settlement.
+			sharedEntry.promise.catch(() => undefined);
+			this.inFlightGets.set(key, sharedEntry);
+			entry = sharedEntry;
+		}
+
+		const activeEntry = entry;
+		activeEntry.waiters += 1;
+		const deadlineMs = request.timeoutMs ?? this.timeoutMs;
+
+		return new Promise<RawResult>((resolve, reject) => {
+			let settled = false;
+			let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+
+			const cleanup = () => {
+				if (deadlineTimer !== undefined) {
+					clearTimeout(deadlineTimer);
+					deadlineTimer = undefined;
+				}
+				request.signal?.removeEventListener("abort", onCallerAbort);
+			};
+
+			const leave = () => {
+				activeEntry.waiters -= 1;
+				if (activeEntry.waiters <= 0) {
+					if (this.inFlightGets.get(key) === activeEntry) {
+						this.inFlightGets.delete(key);
+					}
+					activeEntry.controller.abort();
+				}
+			};
+
+			const onCallerAbort = () => {
+				if (settled) return;
+				settled = true;
+				cleanup();
+				leave();
+				reject(transportError(makeAbortError(), diagnostic));
+			};
+
+			if (request.signal) {
+				request.signal.addEventListener("abort", onCallerAbort, { once: true });
+			}
+			if (deadlineMs > 0) {
+				deadlineTimer = setTimeout(() => {
+					if (settled) return;
+					settled = true;
+					cleanup();
+					leave();
+					reject(
+						transportError(
+							makeAbortError(),
+							diagnostic,
+							`timeout ${Math.round(deadlineMs / 1000)}s`,
+						),
+					);
+				}, deadlineMs);
+			}
+
+			activeEntry.promise.then(
+				(result) => {
+					if (settled) return;
+					settled = true;
+					cleanup();
+					resolve(result);
+				},
+				(cause: unknown) => {
+					if (settled) return;
+					settled = true;
+					cleanup();
+					reject(cause);
+				},
+			);
+		});
+	}
+
+	private async executeRaw(request: RelayRequest): Promise<RawResult> {
+		const etagEnabled =
+			request.method === "GET" &&
+			!request.streaming &&
+			request.etag !== false &&
+			!hasHeaderCaseInsensitive(request.headers, "if-none-match");
+		const etagKey = etagEnabled
+			? `${this.url(request)}\0${canonicalHeadersKey(request.headers)}`
+			: null;
+		const cached = etagKey !== null ? this.readEtag(etagKey) : undefined;
+		const wireRequest: RelayRequest =
+			cached !== undefined
+				? {
+						...request,
+						headers: {
+							...(request.headers ?? {}),
+							"if-none-match": cached.etag,
+						},
+						accept: request.accept
+							? request.accept.includes(304)
+								? request.accept
+								: [...request.accept, 304]
+							: [304],
+					}
+				: request;
+
+		const { response, release, timeoutCause } = await this.open(wireRequest);
 		try {
+			const headers = responseFacts(response);
+			if (response.status === 304 && cached !== undefined && etagKey !== null) {
+				const refreshedEtag = response.headers.get("etag");
+				if (refreshedEtag && refreshedEtag !== cached.etag) {
+					this.writeEtag(etagKey, refreshedEtag, cached.rawText);
+				}
+				return {
+					status: 304,
+					headers,
+					text: cached.rawText,
+					redirectHidden: false,
+				};
+			}
 			const text = await response.text();
+			if (etagKey !== null && response.status === 200) {
+				const etag = response.headers.get("etag");
+				if (etag) {
+					this.writeEtag(etagKey, etag, text);
+				} else {
+					this.deleteEtag(etagKey);
+				}
+			}
 			return {
 				status: response.status,
-				headers: responseFacts(response),
+				headers,
 				text,
 				redirectHidden: isOpaqueRedirect(response),
 			};
@@ -588,8 +890,15 @@ function buildHeaders(
 	request: RelayRequest,
 ): Record<string, string> {
 	const headers: Record<string, string> = {
-		accept: request.form ? "text/html, application/json" : CONTENT_TYPE_JSON,
+		accept: request.streaming
+			? CONTENT_TYPE_EVENT_STREAM
+			: request.form
+				? "text/html, application/json"
+				: CONTENT_TYPE_JSON,
 	};
+	if (request.streaming) {
+		headers["cache-control"] = "no-cache";
+	}
 	if (request.form) headers["content-type"] = CONTENT_TYPE_FORM;
 	/* Multipart is the one body whose content type we must NOT set: the boundary is
 	 * generated by the platform's serialiser, and a `content-type` we wrote
