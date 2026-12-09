@@ -81,6 +81,7 @@ import { useTheme } from "@/ui/appearance";
 import { useComposedDir, useIsRTL } from "@/ui/direction";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { cx } from "@/ui/variants";
+import { ReplyContext, splitReplyContext } from "./reply-context";
 import { TranscriptFiles } from "./transcript-files";
 
 /**
@@ -606,6 +607,7 @@ const TranscriptRowBody = ({
 		// reading leading (design item 11, round 1 type parity). It was `body`
 		// 16, one step above the reference.
 		const userTextClass = "text-body-read text-ink";
+		const { body, quotes } = splitReplyContext(entry.text);
 		/* The reader's own prompt is as copyable as the answer: long-press
 		 *  selects on iOS, native `selectable` on Android (#233). It sits INSIDE
 		 *  the Show-more clamp (#235), which wraps this element untouched — the
@@ -619,12 +621,12 @@ const TranscriptRowBody = ({
 		 *  handle was out of reach (PR #237 review, R1-m1; steers too, #240). */
 		const text = (expand: () => void) => (
 			<SelectableMessage
-				text={entry.text}
+				text={body}
 				textClassName={userTextClass}
 				onEnter={expand}
 			>
 				<SelectableLeafText className={userTextClass}>
-					{entry.text}
+					{body}
 				</SelectableLeafText>
 			</SelectableMessage>
 		);
@@ -639,7 +641,10 @@ const TranscriptRowBody = ({
 				<UserBox>
 					{(bubble) => (
 						<>
-							{entry.text.length === 0 ? null : (
+							{quotes.length > 0 ? (
+								<ReplyContext quotes={quotes} hasBody={body.length > 0} />
+							) : null}
+							{body.length === 0 ? null : (
 								<UserMessageClamp
 									anchorRef={bubble}
 									// The list's row-open map, as the folds use: survives

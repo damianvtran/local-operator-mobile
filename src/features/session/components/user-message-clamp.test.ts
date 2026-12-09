@@ -456,7 +456,7 @@ const code = (source: string): string =>
 /** Every non-empty message is clamped, steer or prompt (operator report, iOS
  *  2026-11-11: a steer now takes the bubble, so it takes the clamp too). */
 const CLAMP_EVERY_MESSAGE =
-	/entry\.text\.length === 0 \? null : \(\s*<UserMessageClamp/;
+	/body\.length === 0 \? null : \(\s*<UserMessageClamp/;
 const ECHO_CLAMP_EVERY_MESSAGE =
 	/echo\.text\.length === 0 \? null : \(\s*<UserMessageClamp[^>]*>\s*<Text[^>]*>\{echo\.text\}<\/Text>\s*<\/UserMessageClamp>/;
 const CLAMP_GATED_ON_CONDENSED = /condensed[^;]*UserMessageClamp/;
