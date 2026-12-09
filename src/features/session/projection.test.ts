@@ -362,6 +362,41 @@ describe("visible transcript provenance", () => {
 		expect(visibleTranscriptEntries(visible)).toBe(visible);
 	});
 
+	it("hides only typed MCP availability notices from older relays", () => {
+		const marker = "session_mcp_unavailable";
+		const text = "[session warning] MCP server 'example' is unavailable";
+		const controls = [
+			entry({ id: "user", kind: "user", text }),
+			entry({ id: "peer", kind: "peer_message", text }),
+			entry({ id: "generic", kind: "notice", text }),
+			entry({
+				id: "incident",
+				kind: "notice",
+				custom_type: "session_incident",
+				text,
+			}),
+			entry({
+				id: "recovery",
+				kind: "notice",
+				custom_type: "session_mcp_recovery",
+				text,
+			}),
+			entry({ id: "failed-tool", kind: "tool", tool_state: "failed", text }),
+		];
+		const page = Object.freeze([
+			entry({ id: "typed", kind: "notice", custom_type: marker, text }),
+			...controls,
+			entry({
+				id: "legacy",
+				kind: "notice",
+				details: { custom_kind: marker },
+				text,
+			}),
+		]);
+
+		expect(visibleTranscriptEntries(page)).toEqual(controls);
+	});
+
 	it("hides replay summaries by notice provenance without changing the wire page", () => {
 		const text = "Resume prior conversation. Earlier turns are archived.";
 		const typed = Object.freeze(
