@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TranscriptEntry } from "@/contracts";
+import { searchConversation } from "@/features/session/find";
 import { resetLocaleSource, setLocaleSource } from "@/i18n";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 
@@ -49,6 +50,11 @@ const harness = vi.hoisted(() => ({
 	indexJumps: [] as number[],
 	/** The latest props the list handed its scroller. */
 	props: {} as Record<string, unknown>,
+	/** Native text heights for the few tests with measured message clamps. */
+	textHeights: new Map<string, number>(),
+	platform: "web" as "web" | "ios",
+	selectText: new Map<string, () => void>(),
+	selectionValue: null as string | null,
 	/** The latest fold pressable per accessible name. */
 	folds: new Map<string, PressProps>(),
 	/** The latest non-fold pressable per accessible name (the `open` route). */
@@ -81,11 +87,54 @@ vi.mock("react-native", async () => {
 	const passthrough = ({ children }: { children?: React.ReactNode }) =>
 		children ?? null;
 	return {
-		Platform: { OS: "web" },
+		Platform: {
+			get OS() {
+				return harness.platform;
+			},
+		},
 		Animated: undefined,
 		Easing: undefined,
-		View: passthrough,
-		Text: passthrough,
+		View: ({
+			children,
+			onLayout,
+		}: {
+			children?: React.ReactNode;
+			onLayout?: (event: {
+				nativeEvent: { layout: { height: number } };
+			}) => void;
+		}) => {
+			// A clamp measures the full SelectableMessage, not the clipped viewport.
+			const text = React.isValidElement<{ text?: string }>(children)
+				? children.props.text
+				: undefined;
+			const height =
+				text === undefined ? undefined : harness.textHeights.get(text);
+			React.useLayoutEffect(() => {
+				if (height !== undefined)
+					onLayout?.({ nativeEvent: { layout: { height } } });
+			}, [height, onLayout]);
+			return children ?? null;
+		},
+		Text: ({
+			children,
+			onAccessibilityAction,
+		}: {
+			children?: React.ReactNode;
+			onAccessibilityAction?: (event: {
+				nativeEvent: { actionName: string };
+			}) => void;
+		}) => {
+			if (typeof children === "string" && onAccessibilityAction) {
+				harness.selectText.set(children, () =>
+					onAccessibilityAction({ nativeEvent: { actionName: "selectText" } }),
+				);
+			}
+			return children ?? null;
+		},
+		TextInput: ({ value }: { value: string }) => {
+			harness.selectionValue = value;
+			return value;
+		},
 		ScrollView: passthrough,
 		Pressable: (
 			props: PressProps & {
@@ -330,6 +379,10 @@ beforeEach(() => {
 	harness.to = Number.POSITIVE_INFINITY;
 	harness.maskFromInitialIndex = false;
 	harness.scrolls.length = 0;
+	harness.textHeights.clear();
+	harness.platform = "web";
+	harness.selectText.clear();
+	harness.selectionValue = null;
 	harness.folds.clear();
 	harness.buttons.clear();
 	harness.toolRows.clear();
@@ -653,6 +706,113 @@ describe("re-landing on a hit the reader closed (round 3, U14 / m-r3-1)", () => 
 		landingNonce += 1;
 		await render("p1");
 		expect(drawn()).toContain(HIDDEN);
+	});
+});
+
+describe("reply excerpts in the transcript (round 1, R1-M1 / R1-M2)", () => {
+	const quote = "First line\nSecond line\nA third line tests Find";
+	const more = "Show more";
+	const less = "Show less";
+	const reply = (kind: "user" | "steer", body = "") => {
+		harness.textHeights.set(quote, 400);
+		return row("reply", {
+			kind,
+			text: `<reply-to>${quote}</reply-to>\n${body}`,
+		});
+	};
+
+	it("reveals a quote-only hit once per landing, including wrapping to the same hit", async () => {
+		const entry = reply("steer");
+		const hit = entry.id;
+		entries = [entry];
+		const hits = searchConversation(entries, "A third line tests").hits;
+		expect(hits.map(({ id }) => id)).toEqual([hit]);
+		await render();
+		expect(drawn()).toContain(more);
+		expect(await firstFrame(hit)).toContain(less);
+		await press(less);
+		expect(drawn()).toContain(more);
+
+		entries = [...entries, row("arrival", { text: "An answer begins…" })];
+		await render(hit);
+		expect(drawn()).toContain(more);
+		// The answer temporarily no longer includes this id, then includes
+		// it on a later streamed frame. Neither is a reader action.
+		await render(null);
+		entries = [entry, row("arrival", { text: "An answer begins… and grows." })];
+		await render(hit);
+		expect(drawn()).toContain(more);
+
+		landingNonce += 1;
+		await render(hit);
+		expect(drawn()).toContain(less);
+		await render(null);
+		expect(drawn()).toContain(less);
+		harness.from = 1;
+		await render();
+		harness.from = 0;
+		await render();
+		expect(drawn()).toContain(less);
+	});
+
+	it("reveals all excerpts but keeps sibling quotes, body and other rows independent", async () => {
+		const other = "Another multi-line excerpt";
+		const body = "A long reply of my own";
+		harness.textHeights.set(other, 80);
+		harness.textHeights.set(body, 400);
+		const separate = { ...reply("user"), id: "separate" };
+		entries = [
+			reply("user", `<reply-to>${other}</reply-to>\n${body}`),
+			separate,
+		];
+		await render("reply");
+		expect(drawn()).toContain(
+			`${quote}${less}${other}${less}${body}${less}${quote}${more}`,
+		);
+		// Pressables share copy; the last open one is the body, then its last excerpt.
+		await press(less);
+		expect(drawn()).toContain(
+			`${quote}${less}${other}${less}${body}${more}${quote}${more}`,
+		);
+		await press(less);
+		expect(drawn()).toContain(
+			`${quote}${less}${other}${more}${body}${more}${quote}${more}`,
+		);
+	});
+
+	it.each([2030, 2400])(
+		"treats opening a quote as a reader resize to %i pt",
+		async (height) => {
+			entries = [reply("user")];
+			await render();
+			await parkAtTail();
+			const stalePress = harness.folds.get(more)?.onPress;
+			await press(more);
+			expect(drawn()).toContain(less);
+			await call("onContentSizeChange", 0, height);
+			const stillNearTail = height === 2030;
+			expect(harness.scrolls.length > 0).toBe(stillNearTail);
+			harness.scrolls.length = 0;
+			// A repeated request for the same state is not another resize.
+			await act(async () => stalePress?.());
+			await call("onContentSizeChange", 0, height + 50);
+			expect(harness.scrolls.length > 0).toBe(stillNearTail);
+		},
+	);
+
+	it("opens the iOS selection view before it grows the quote, without pinning the tail", async () => {
+		harness.platform = "ios";
+		entries = [reply("user")];
+		await render();
+		await parkAtTail();
+		const select = harness.selectText.get(quote);
+		expect(select).toBeDefined();
+		// VoiceOver's Select text action enters the same mode as a long press.
+		await act(async () => select?.());
+		expect(harness.selectionValue).toBe(quote);
+		expect(drawn()).toContain(less);
+		await call("onContentSizeChange", 0, 2400);
+		expect(harness.scrolls).toEqual([]);
 	});
 });
 

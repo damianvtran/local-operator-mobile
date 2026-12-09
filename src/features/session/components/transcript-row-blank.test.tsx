@@ -2,10 +2,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import type { TranscriptEntry } from "@/contracts";
+import { parsePayload, type TranscriptEntry } from "@/contracts";
 import type { AssistantPart } from "@/features/session/inline-ui-parts";
 import { LIVE_INLINE_UI } from "@/features/session/live-inline-ui";
 import { transcriptRowTestID } from "@/features/session/projection";
+import { fixtureBody } from "@/testing/fixture-relay";
 import { SURFACE } from "@/ui/a11y";
 
 /**
@@ -51,7 +52,7 @@ vi.mock("lucide-react-native", () => ({
 }));
 vi.mock("@/ui/appearance", () => ({
 	useReducedMotion: () => false,
-	useTheme: () => ({ active: "light" }),
+	useTheme: () => ({ active: { colors: { "user-bubble": "#ededed" } } }),
 	useTokenColor: (role: string) => `token:${role}`,
 }));
 
@@ -88,17 +89,27 @@ vi.mock("@/features/session/components/imagegen-card", () => ({
 	ImageGenCard: () => null,
 }));
 vi.mock("@/features/session/components/transcript-image", () => ({
-	TranscriptImage: () => null,
+	TranscriptImage: ({ testID }: { testID: string }) =>
+		createElement("img", { "data-testid": testID }),
 }));
 vi.mock("@/features/session/components/tool-row", () => ({
 	ToolRow: () => null,
 }));
-/* Integration of #234 with #235: the row now imports the user arm's
- * Show-more clamp, whose `react-native-svg` fade the Node host cannot load
- * (the suite failed to import with "SyntaxError: Unexpected token 'typeof'").
- * This file never renders the user arm, so it is stubbed like the arms above. */
+// Keep the row's real selection and text rendering; only the clamp's native
+// SVG/measurement host is replaced, marking what the row puts inside it.
 vi.mock("@/features/session/components/user-message-clamp", () => ({
-	UserMessageClamp: () => null,
+	UserMessageClamp: ({
+		children,
+		lines,
+	}: {
+		children: (expand: () => void) => import("react").ReactNode;
+		lines?: number;
+	}) =>
+		createElement(
+			"div",
+			{ "data-clamp": lines ?? "body" },
+			children(() => {}),
+		),
 }));
 
 vi.mock("@/ui/components/button", () => ({
@@ -129,6 +140,80 @@ const assistant = (id: string, text: string): TranscriptEntry => ({
 
 const render = (entry: TranscriptEntry, streaming = false) =>
 	renderToStaticMarkup(createElement(TranscriptRow, { entry, streaming }));
+
+describe("reply context in a user bubble", () => {
+	const projected = (kind: "user" | "steer" | "assistant", text: string) =>
+		parsePayload("sessionProjection", {
+			// Use the same wire row and kind consumed by both the live and history list.
+			...(fixtureBody("sse/sse-projection-live-idle.json") as object),
+			transcript: [{ ...assistant("reply", text), kind }],
+		}).transcript[0] as TranscriptEntry;
+
+	it.each(["user", "steer"] as const)(
+		"renders stacked multiline excerpts outside the %s body clamp",
+		(kind) => {
+			const markup = render(
+				projected(
+					kind,
+					" \n<reply-to>First line\nSecond line</reply-to>\n<reply-to>Another excerpt</reply-to>\nMy actual reply",
+				),
+			);
+			expect(markup).not.toContain("&lt;reply-to&gt;");
+			const [context, body] = markup.split('data-clamp="body"');
+			expect(context?.match(/data-clamp="1"/g)).toHaveLength(2);
+			expect(context).toContain("First line\nSecond line");
+			expect(context).toContain("Another excerpt");
+			expect(body).toContain(">My actual reply<");
+			expect(body).not.toContain("First line");
+		},
+	);
+
+	it("keeps quote-only, literal mid-body, malformed, and assistant text distinct", () => {
+		const quoteOnly = render(
+			projected("user", "<reply-to>Context only</reply-to>"),
+		);
+		expect(quoteOnly).toContain("Context only");
+		expect(quoteOnly).toContain('data-clamp="1"');
+		expect(quoteOnly).not.toContain('data-clamp="body"');
+		const literal = render(projected("user", "Explain <reply-to>x</reply-to>"));
+		expect(literal).toContain("Explain &lt;reply-to&gt;x&lt;/reply-to&gt;");
+		const malformed = render(projected("user", "<reply-to>not closed"));
+		expect(malformed).toContain("&lt;reply-to&gt;not closed");
+		const trailing = render(
+			projected("user", "<reply-to>Context</reply-to>\n<reply-to>not closed"),
+		);
+		expect(trailing.split('data-clamp="body"')[1]).toContain(
+			"&lt;reply-to&gt;not closed",
+		);
+		const assistantText = render(
+			projected("assistant", "<reply-to>Literal</reply-to>"),
+		);
+		expect(assistantText).toContain("&lt;reply-to&gt;Literal&lt;/reply-to&gt;");
+	});
+
+	it.each(["user", "steer"] as const)(
+		"preserves the condensed %s image policy alongside a reply",
+		(kind) => {
+			const entry = {
+				...projected(kind, "<reply-to>Context</reply-to>\nBody"),
+				images: [{ index: 7, mime_type: "image/png" }],
+			};
+			const props = {
+				entry,
+				loadImage: async () => null,
+			};
+			const image = 'data-testid="transcript-image-reply-7"';
+			expect(
+				renderToStaticMarkup(createElement(TranscriptRow, props)),
+			).toContain(image);
+			const condensed = renderToStaticMarkup(
+				createElement(TranscriptRow, { ...props, condensed: true }),
+			);
+			expect(condensed).toContain('data-clamp="body"');
+			expect(condensed.includes(image)).toBe(kind === "steer");
+		},
+	);
+});
 
 describe("a blank assistant row paints nothing", () => {
 	it("does not collapse a widget-only answer as an empty tool placeholder", () => {
