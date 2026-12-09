@@ -265,8 +265,13 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 	 *  identity on start, team command receipts and post-start list frames are
 	 *  gated by `world.liveTeamSwitch`. Default HTTP/SSE behavior is unchanged;
 	 *  source identity only, not a change to any U-08 check or threshold. */
+	/* Re-pinned 2026-12-08 for mobile latency optimization PR: `relay.ts` gained
+	 *  strictly opt-in `?have=`, `?delta=1`, `?tail=<N>`, `?details=lazy` query
+	 *  handling and `GET /api/sessions/{id}/entries/{entry_id}/details`. Default
+	 *  capabilities, HTTP/SSE frames, and all U-08 scenes/checks/thresholds are
+	 *  unchanged; source identity only. */
 	"tools/mock-relay/relay.ts":
-		"5f2d2cf15d4e7eb58148f0dcfef31af8150d2efb755b20bacc7376e892dc74db",
+		"15e4f75522fe65e37741ec8f4d7d997050e72eae153b83c5ea49400e4637f6ec",
 	/* Inline-chart redesign: the chart dataset gains the operator's Datadog
 	 * series, a 32-day line, a long-label bar and a 12-slice pie; round-1
 	 * remediation ends the 32-day line on a real date (Nov 1, not Oct 32). Data

@@ -514,16 +514,18 @@ export class SavedComputers {
 			this.writeOptions(),
 		);
 		if (rawIndex === null) return [];
-		const slots: Slot[] = [];
-		for (const id of parseIndex(rawIndex)) {
-			try {
-				const entry = await this.readEntry(id);
-				if (entry) slots.push({ id, entry });
-			} catch (error) {
-				slots.push({ id, error });
-			}
-		}
-		return slots;
+		const ids = parseIndex(rawIndex);
+		const results = await Promise.all(
+			ids.map(async (id): Promise<Slot | null> => {
+				try {
+					const entry = await this.readEntry(id);
+					return entry ? { id, entry } : null;
+				} catch (error) {
+					return { id, error };
+				}
+			}),
+		);
+		return results.filter((slot): slot is Slot => slot !== null);
 	}
 
 	/**

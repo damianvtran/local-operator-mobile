@@ -23,7 +23,11 @@
 
 import { createStore } from "zustand/vanilla";
 
-import type { SessionProjection } from "../contracts";
+import type {
+	ProjectionDeltaPayload,
+	SessionProjection,
+	TranscriptEntry,
+} from "../contracts";
 import { ProjectionFence } from "../relay";
 
 /** A store entry alone is not proof of identity: the process cache can outlive
@@ -94,6 +98,15 @@ export interface ProjectionActions {
 		startsAttempt?: boolean,
 		owner?: ProjectionOwner | null,
 	) => "accepted-snapshot" | "accepted-newer" | "dropped-older";
+	/** Applies an incremental `event: projection_delta` guarded by strict
+	 *  `session_id` + `base_version` + owner fences, preserving exact object
+	 *  references for untouched transcript rows. Returns `{ applied: false }`
+	 *  on any mismatch so the caller immediately reconnects with `omitHave: true`. */
+	applyDelta: (
+		sessionId: string,
+		delta: ProjectionDeltaPayload,
+		owner?: ProjectionOwner | null,
+	) => { applied: boolean; projection: SessionProjection | null };
 	/** Confirms the currently held projection matched `?have=<digest>` (`event: unchanged`).
 	 *  Patches excluded clock fields, clears `hydrated`, advances the fence, and
 	 *  returns `false` when no matching owner-tagged projection is held (caller
@@ -223,15 +236,162 @@ export function createProjectionStore() {
 			return decision;
 		},
 
+		applyDelta(sessionId, delta, owner) {
+			const current = get().entries[sessionId];
+			if (!current?.projection || current.hydrated === true) {
+				return { applied: false, projection: null };
+			}
+			if (owner != null && !sameProjectionOwner(current.owner ?? null, owner)) {
+				return { applied: false, projection: null };
+			}
+			if (
+				current.projection.session_id !== delta.session_id ||
+				current.projection.version !== delta.base_version
+			) {
+				return { applied: false, projection: null };
+			}
+			const nextObj: Record<string, unknown> = { ...current.projection };
+			const protectedKeys = new Set([
+				"transcript",
+				"digest",
+				"session_id",
+				"version",
+				"__proto__",
+				"constructor",
+				"prototype",
+			]);
+			if (delta.remove_meta) {
+				for (const key of delta.remove_meta) {
+					if (!protectedKeys.has(key)) delete nextObj[key];
+				}
+			}
+			if (delta.meta) {
+				for (const [key, value] of Object.entries(delta.meta)) {
+					if (!protectedKeys.has(key)) nextObj[key] = value;
+				}
+			}
+
+			let nextTranscript: TranscriptEntry[] = current.projection.transcript;
+			const ops = delta.transcript_ops;
+			if (ops && ops.length > 0) {
+				// Shallow array clone preserves exact object references for every
+				// untouched `TranscriptEntry` so `memo(TranscriptRow)` bails in O(changed).
+				const rows = current.projection.transcript.slice();
+				for (const op of ops) {
+					if (op.op === "trim_head") {
+						if (op.keep_pinned_first) {
+							if (rows.length < 1 + op.count) {
+								return { applied: false, projection: null };
+							}
+							rows.splice(1, op.count);
+						} else {
+							if (rows.length < op.count) {
+								return { applied: false, projection: null };
+							}
+							rows.splice(0, op.count);
+						}
+					} else if (op.op === "append_text") {
+						let found = -1;
+						for (let idx = rows.length - 1; idx >= 0; idx -= 1) {
+							if (rows[idx]?.id === op.id) {
+								found = idx;
+								break;
+							}
+						}
+						if (found === -1) {
+							return { applied: false, projection: null };
+						}
+						const target = rows[found];
+						if (!target) {
+							return { applied: false, projection: null };
+						}
+						rows[found] = {
+							...target,
+							text: target.text + op.delta,
+							...(op.final !== undefined ? { final: op.final } : {}),
+							...(op.text_complete !== undefined
+								? { text_complete: op.text_complete }
+								: {}),
+							...(op.elapsed_s !== undefined
+								? { elapsed_s: op.elapsed_s }
+								: {}),
+						};
+					} else if (op.op === "upsert") {
+						let found = -1;
+						for (let idx = rows.length - 1; idx >= 0; idx -= 1) {
+							if (rows[idx]?.id === op.row.id) {
+								found = idx;
+								break;
+							}
+						}
+						if (found !== -1) {
+							rows[found] = op.row;
+						} else {
+							rows.push(op.row);
+						}
+					}
+				}
+				nextTranscript = rows;
+			}
+
+			// Advance the fence ONLY after every transcript op validated cleanly,
+			// so a malformed or desynced delta never moves the fence forward.
+			const fence = fences.get(sessionId) ?? new ProjectionFence();
+			fences.set(sessionId, fence);
+			const decision = fence.accept(delta.version);
+			if (decision === "dropped-older") {
+				set((state) => ({
+					entries: {
+						...state.entries,
+						[sessionId]: {
+							...current,
+							connected: true,
+							awaitingSnapshot: false,
+							droppedFrames: current.droppedFrames + 1,
+						},
+					},
+				}));
+				return { applied: false, projection: null };
+			}
+
+			nextObj.transcript = nextTranscript;
+			nextObj.version = delta.version;
+			if (delta.digest !== undefined) {
+				nextObj.digest = delta.digest;
+			}
+			const nextProjection = nextObj as unknown as SessionProjection;
+			set((state) => ({
+				entries: {
+					...state.entries,
+					[sessionId]: {
+						projection: nextProjection,
+						owner: owner !== undefined ? owner : current.owner,
+						lastFrameAt: Date.now(),
+						connected: true,
+						awaitingSnapshot: false,
+						streamEpoch:
+							decision === "accepted-snapshot"
+								? ++nextStreamEpoch
+								: current.streamEpoch,
+						version: delta.version,
+						droppedFrames: current.droppedFrames,
+						hydrated: false,
+					},
+				},
+			}));
+			return { applied: true, projection: nextProjection };
+		},
+
 		confirmUnchanged(sessionId, update, startsAttempt = false, owner) {
 			const current = get().entries[sessionId];
-			if (!current?.projection || current.hydrated === true) return false;
+			if (!current?.projection) return false;
 			if (owner != null && !sameProjectionOwner(current.owner ?? null, owner)) {
 				return false;
 			}
 			const heldDigest = current.projection.digest;
 			// Require a non-empty exact match: never stamp an unverified digest onto
-			// a digest-less projection.
+			// a digest-less projection. Warm-cached (`hydrated: true`) entries with a
+			// verified matching owner & digest promote cleanly to live here.
 			if (
 				typeof heldDigest !== "string" ||
 				heldDigest.length === 0 ||
@@ -283,6 +443,7 @@ export function createProjectionStore() {
 						lastFrameAt: Date.now(),
 						connected: true,
 						awaitingSnapshot: false,
+						hydrated: false,
 						streamEpoch:
 							decision === "accepted-snapshot" || startsAttempt
 								? ++nextStreamEpoch

@@ -48,6 +48,8 @@ export type SessionRowProps = {
 	/** STABLE across renders (the pane hands out ref-backed callbacks): an
 	 *  inline closure here would defeat the memo this component exists for. */
 	onActivate: (session: SessionSummary) => void;
+	/** Optional stable touch-down pre-warm callback (local disk -> RAM only). */
+	onPressIn?: (session: SessionSummary) => void;
 	/** Absent where the row has no menu to open (the home's work list: the
 	 *  drawer's menu is state of the pane, which Home does not own). The row then
 	 *  neither handles nor announces a long press. */
@@ -100,6 +102,7 @@ export const SessionRow = memo(function SessionRow({
 	tagsAssignable,
 	showTags = true,
 	onActivate,
+	onPressIn,
 	onLongPress,
 	titleLines,
 	showFolder = true,
@@ -193,6 +196,7 @@ export const SessionRow = memo(function SessionRow({
 					: undefined
 			}
 			onPress={() => onActivate(session)}
+			onPressIn={onPressIn ? () => onPressIn(session) : undefined}
 			onLongPress={onLongPress ? () => onLongPress(session) : undefined}
 			longPressAccessibilityHint={
 				onLongPress === undefined

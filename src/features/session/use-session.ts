@@ -15,6 +15,7 @@ import type {
 	SlashCommand,
 	SubagentDetail,
 	TranscriptEntry,
+	TranscriptEntryDetails,
 } from "@/contracts";
 import {
 	configStore,
@@ -79,13 +80,18 @@ import {
 	catalogueRereadOnConfig,
 	holdResumeRead,
 	resumeHistoryRead,
+	STREAM_WAKE_SILENCE_MS,
 } from "./resume-plan";
 import {
 	type ProjectionOwner,
 	sameProjectionOwner,
 	sessionContent,
 } from "./session-content";
-import { steerJournalOrderDeclared } from "./steer-journal-order";
+import {
+	lazyToolDetailsDeclared,
+	projectionDeltaDeclared,
+	steerJournalOrderDeclared,
+} from "./steer-journal-order";
 import {
 	type LingerableStream,
 	type SessionStreamSink,
@@ -375,6 +381,9 @@ export interface SessionRuntime {
 	 *  each call is a fresh read, so revocation stays live. The screen offers it
 	 *  to rows only when the relay advertises `team_bridge_card_body`. */
 	loadBridgeBody: (entryId: string) => Promise<BridgeCardBody | null>;
+	/** Loads full tool details on expand for entries marked `details_lazy: true`.
+	 *  Backed by a bounded per-session side-map so `projection.digest` never drifts. */
+	loadEntryDetails: (entryId: string) => Promise<TranscriptEntryDetails | null>;
 	/** Loads a child's full detail, which the aggregate roster strips. */
 	loadAgent: (jobId: string) => Promise<SubagentDetail | null>;
 	/** One page of a child's OWN transcript (`GET …/agents/{job}/history`,
@@ -743,7 +752,7 @@ export const useSessionRuntime = (
 	const catalogueLoaded = useRef(false);
 	/** Saves this conversation's live frame to the warm cache; replaced per
 	 *  render so the AppState handler always reaches the current owner. */
-	const saveWarmRef = useRef<() => void>(() => undefined);
+	const saveWarmRef = useRef<(immediate?: boolean) => void>(() => undefined);
 	// Claim before the stream effect below: a screen supersedes any seed take,
 	// while a same-session reconnect keeps its onscreen token continuously held.
 	useEffect(() => {
@@ -956,9 +965,44 @@ export const useSessionRuntime = (
 							acceptedVisitRef.current = visit;
 							setAcceptedVisit(visit);
 						}
+						if (
+							historyRef.current.read === "unknown" &&
+							steerJournalOrderDeclared(listStore.getState())
+						) {
+							historyRef.current.seedFromProjection(
+								sessions.getState().entries[sessionId]?.projection ?? null,
+							);
+						}
 						// Server confirmed our held projection is byte-identical: no gap.
 						resumePending.current = null;
 						recovering.current = false;
+						setLoading(false);
+						setFacts((current) => ({
+							...current,
+							overdue: false,
+							lastEnd:
+								current.lastEnd === "error" ? undefined : current.lastEnd,
+							droppedSinceFrame: false,
+						}));
+						return;
+					}
+					if (frame.kind === "projection_delta") {
+						if (frame.data.session_id !== sessionId) return;
+						const deltaResult = sessions
+							.getState()
+							.applyDelta(sessionId, frame.data, owner);
+						if (!deltaResult.applied) {
+							// Version/owner/op fence mismatch: force a clean full seed immediately.
+							connect({ bypassLinger: true, omitHave: true });
+							return;
+						}
+						markFrameConfirmed(Date.now());
+						pendingAttemptSeed = false;
+						if (!acceptedProjection) {
+							acceptedProjection = true;
+							acceptedVisitRef.current = visit;
+							setAcceptedVisit(visit);
+						}
 						setLoading(false);
 						setFacts((current) => ({
 							...current,
@@ -975,9 +1019,18 @@ export const useSessionRuntime = (
 					) {
 						// Unknown events stay ignorable: the streams are additive.
 						if (
+							frame.kind === "malformed" &&
+							frame.event === "projection_delta" &&
+							acceptedProjection
+						) {
+							connect({ bypassLinger: true, omitHave: true });
+							return;
+						}
+						if (
 							(frame.kind === "ignorable" && frame.reason === "keepalive") ||
 							(frame.kind === "malformed" &&
 								(frame.event === "projection" ||
+									frame.event === "projection_delta" ||
 									frame.event === "unchanged")) ||
 							frame.kind === "projection"
 						)
@@ -1006,6 +1059,12 @@ export const useSessionRuntime = (
 							acceptedProjection = true;
 							acceptedVisitRef.current = visit;
 							setAcceptedVisit(visit);
+						}
+						if (
+							historyRef.current.read === "unknown" &&
+							steerJournalOrderDeclared(listStore.getState())
+						) {
+							historyRef.current.seedFromProjection(frame.data);
 						}
 					}
 					if (readOnResume) {
@@ -1066,6 +1125,16 @@ export const useSessionRuntime = (
 				onError: (rawError) => {
 					if (!isCurrent()) return;
 					const streamError = grace.decide(rawError);
+					// When SSE failed before any live seed arrived on a modern relay
+					// where eager `/history` was skipped, fall back to durable `/history`
+					// once so the user can still inspect retained messages.
+					if (
+						!acceptedProjection &&
+						historyRef.current.read === "unknown" &&
+						!historyRef.current.loading
+					) {
+						void historyRef.current.load(true);
+					}
 					if (isTransient(streamError)) {
 						activeHandle = null;
 						scheduleRetry(false, streamError.retryAfterMs);
@@ -1124,22 +1193,36 @@ export const useSessionRuntime = (
 						const held = sessions.getState().entries[sessionId];
 						if (
 							held?.projection &&
-							held.hydrated !== true &&
 							sameProjectionOwner(held.owner ?? null, owner) &&
 							typeof held.projection.digest === "string" &&
 							held.projection.digest.length > 0
 						) {
 							return held.projection.digest;
 						}
-						const caps = listStore.getState().capabilities as
+						const listState = listStore.getState();
+						const caps = listState.capabilities as
 							| { seed_digest?: { available?: boolean } }
 							| undefined;
-						return caps?.seed_digest?.available === true ? "" : undefined;
+						return caps?.seed_digest?.available === true ||
+							projectionDeltaDeclared(listState) ||
+							lazyToolDetailsDeclared(listState)
+							? ""
+							: undefined;
 					};
+			const liveListState = listStore.getState();
+			const useDelta = projectionDeltaDeclared(liveListState);
+			const isRemoteSession =
+				liveListState?.sessions?.find((row) => row.session_id === sessionId)
+					?.locality === "remote";
+			const useLazyDetails =
+				lazyToolDetailsDeclared(liveListState) && !isRemoteSession;
 			const stream = endpoints.sessionStream(sessionId, {
 				inlineUi: true,
-				steerJournalOrder: steerJournalOrderDeclared(listStore.getState()),
+				steerJournalOrder: steerJournalOrderDeclared(liveListState),
 				have,
+				delta: useDelta,
+				tail: useDelta || useLazyDetails ? 40 : undefined,
+				details: useLazyDetails ? "lazy" : undefined,
 				onFrame: (frame) => handle.sink.onFrame(frame),
 				onState: (status) => handle.sink.onState(status),
 				onError: (rawError) => handle.sink.onError(rawError),
@@ -1221,6 +1304,14 @@ export const useSessionRuntime = (
 							parkedHandle.lastFrameAt = Date.now();
 							return true;
 						}
+						if (frame.kind === "projection_delta") {
+							if (frame.data.session_id !== sessionId) return false;
+							const applied = sessions
+								.getState()
+								.applyDelta(sessionId, frame.data, owner);
+							if (applied.applied) parkedHandle.lastFrameAt = Date.now();
+							return applied.applied;
+						}
 						if (frame.kind === "unchanged") {
 							const ok = sessions
 								.getState()
@@ -1230,7 +1321,9 @@ export const useSessionRuntime = (
 						}
 						if (
 							frame.kind === "malformed" &&
-							(frame.event === "projection" || frame.event === "unchanged")
+							(frame.event === "projection" ||
+								frame.event === "projection_delta" ||
+								frame.event === "unchanged")
 						) {
 							return false;
 						}
@@ -1260,24 +1353,41 @@ export const useSessionRuntime = (
 	 *  so one blip does not leave the next one waiting fifteen seconds. */
 	const retries = useRef(0);
 
-	/* A screen that was backgrounded has a stale age and a possibly dead stream:
-	 * `beginStream` on return makes the next frame authoritative, which is the
-	 * contract's rule for the first frame of a connection. */
+	/* A screen that was backgrounded (or held inactive past STREAM_WAKE_SILENCE_MS)
+	 * has a stale age and a possibly dead stream: `beginStream` on return makes the
+	 * next frame authoritative. Brief `inactive → active` interruptions (Face ID,
+	 * Control Center, Share Sheet) keep the live socket open without churning SSE. */
 	useEffect(() => {
 		if (!focused) return;
+		let previousState = AppState.currentState;
+		let inactiveAt: number | null = null;
 		const subscription = AppState.addEventListener("change", (state) => {
 			if (!focusedRef.current) return;
+			if (state === "inactive" && previousState === "active") {
+				inactiveAt = Date.now();
+			}
+			previousState = state;
 			// Only "background" means the process may be suspended; "inactive" is
 			// also a system sheet over a running app, which must not hide a drop.
 			if (state === "background") {
+				inactiveAt = null;
 				resumeClock.current.background();
 				// Drop any lingering background session streams immediately on suspend.
 				sessionStreamPool.clearAll();
 				// The moment that matters for the warm cache: the JS thread still
 				// runs now, and iOS may end the process without another word.
-				saveWarmRef.current();
+				saveWarmRef.current(true);
+				return;
 			}
 			if (state !== "active") return;
+			const now = Date.now();
+			const wasBackgrounded = resumeClock.current.backgrounded();
+			const cameFromBriefInactive =
+				!wasBackgrounded &&
+				inactiveAt !== null &&
+				now - inactiveAt < STREAM_WAKE_SILENCE_MS;
+			inactiveAt = null;
+			if (cameFromBriefInactive) return;
 			resumeClock.current.resume();
 			retries.current = 0;
 			const readHistory = resumeGate.current();
@@ -1318,9 +1428,17 @@ export const useSessionRuntime = (
 			)
 				return;
 			let cancelled = false;
-			const wantHistory = options?.history !== false;
 			const forceHistory = options?.forceHistory === true;
 			const forceCatalogue = options?.forceCatalogue === true;
+			// On relays advertising live `steer_journal_order`, the session SSE seed
+			// already delivers the journal-ordered tail — skip the duplicate eager
+			// `GET /api/sessions/{id}/history?inline_ui=1` on cold mount and seed
+			// `HistoryWindow` from the first live SSE frame instead.
+			const skipInitialHistory =
+				!forceHistory &&
+				historyWindow.read === "unknown" &&
+				steerJournalOrderDeclared(listStore.getState());
+			const wantHistory = options?.history !== false && !skipInitialHistory;
 			const held = sessions.getState().entries[sessionId];
 			const hasCachedTail =
 				held?.projection != null &&
@@ -1413,6 +1531,7 @@ export const useSessionRuntime = (
 			sid: string,
 			owner: ProjectionOwner,
 			scope: WarmScope | null = currentWarmScope(),
+			immediate = false,
 		) => {
 			const held = sessions.getState().entries[sid];
 			if (
@@ -1422,11 +1541,22 @@ export const useSessionRuntime = (
 				!sameProjectionOwner(held.owner ?? null, owner)
 			)
 				return;
-			void warmCache.saveSession(scope, sid, held.projection);
+			if (immediate) {
+				void warmCache.saveSession(scope, sid, held.projection);
+			} else if (typeof warmCache.scheduleSaveSession === "function") {
+				warmCache.scheduleSaveSession(scope, sid, held.projection);
+			} else {
+				void warmCache.saveSession(scope, sid, held.projection);
+			}
 		},
 		[],
 	);
-	saveWarmRef.current = () => saveWarmFor(sessionId, identity);
+	saveWarmRef.current = (immediate = false) => {
+		saveWarmFor(sessionId, identity, currentWarmScope(), immediate);
+		if (immediate && typeof warmCache.flush === "function") {
+			void warmCache.flush();
+		}
+	};
 	useEffect(() => {
 		if (!focused) return;
 		const sid = sessionId;
@@ -1440,7 +1570,7 @@ export const useSessionRuntime = (
 		return () => {
 			heldHistoryRead.current?.();
 			heldHistoryRead.current = null;
-			if (hasSessionId(sid)) saveWarmFor(sid, owner, scope);
+			if (hasSessionId(sid)) saveWarmFor(sid, owner, scope, true);
 		};
 	}, [focused, sessionId, identity, saveWarmFor]);
 
@@ -1650,6 +1780,60 @@ export const useSessionRuntime = (
 		[endpoints, sessionId],
 	);
 
+	// Bounded per-session side-map for lazily fetched tool details. Keeping
+	// resolved details outside `projection-store` guarantees `projection.digest`
+	// stays identical to the server's lazy-stripped frame across 60 s rotations.
+	const entryDetailsCacheRef = useRef<{
+		owner: ProjectionOwner;
+		values: Map<string, TranscriptEntryDetails>;
+		inFlight: Map<string, Promise<TranscriptEntryDetails | null>>;
+	}>({
+		owner: identity,
+		values: new Map(),
+		inFlight: new Map(),
+	});
+	if (!sameProjectionOwner(entryDetailsCacheRef.current.owner, identity)) {
+		entryDetailsCacheRef.current = {
+			owner: identity,
+			values: new Map(),
+			inFlight: new Map(),
+		};
+	}
+
+	const loadEntryDetails = useCallback(
+		async (entryId: string): Promise<TranscriptEntryDetails | null> => {
+			const bucket = entryDetailsCacheRef.current;
+			const cached = bucket.values.get(entryId);
+			if (cached !== undefined) return cached;
+			const pending = bucket.inFlight.get(entryId);
+			if (pending !== undefined) return pending;
+			if (endpoints === null) return null;
+			const owner = identity;
+			const work = endpoints
+				.entryDetails(sessionId, entryId)
+				.then((response) => {
+					if (sameProjectionOwner(entryDetailsCacheRef.current.owner, owner)) {
+						// Bound memory per session to 64 expanded entries (FIFO eviction).
+						if (bucket.values.size >= 64) {
+							const oldest = bucket.values.keys().next().value;
+							if (oldest !== undefined) bucket.values.delete(oldest);
+						}
+						bucket.values.set(entryId, response.details);
+					}
+					return response.details;
+				})
+				.catch(() => null)
+				.finally(() => {
+					if (bucket.inFlight.get(entryId) === work) {
+						bucket.inFlight.delete(entryId);
+					}
+				});
+			bucket.inFlight.set(entryId, work);
+			return work;
+		},
+		[endpoints, sessionId, identity],
+	);
+
 	const loadAgent = useCallback(
 		async (jobId: string): Promise<SubagentDetail | null> => {
 			if (endpoints === null) return null;
@@ -1836,6 +2020,7 @@ export const useSessionRuntime = (
 		loadFile,
 		loadVideo,
 		loadBridgeBody,
+		loadEntryDetails,
 		loadAgent,
 		loadAgentHistory,
 		supplements,

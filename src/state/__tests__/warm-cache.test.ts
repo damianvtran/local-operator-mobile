@@ -67,22 +67,24 @@ describe("warm cache", () => {
 		expect(got).toEqual(want);
 	});
 
-	it("does not copy negotiated presentation into the warm snapshot", async () => {
+	it("round-trips inline_ui and digest while still stripping version", async () => {
 		const store = memoryWarmStore();
 		const cache = createWarmCache(store, { warn: quiet() });
-		const frame = projection();
-		expect(
-			await cache.saveSession(A, "s1", {
-				...frame,
-				inline_ui: { version: 1, messages: { a: { text: "Sidecar basis" } } },
-			}),
-		).toBe(true);
+		const frame = {
+			...projection(),
+			version: 41,
+			digest: "abc123def4560000",
+			inline_ui: { version: 1, messages: { a: { text: "Sidecar basis" } } },
+		};
+		expect(await cache.saveSession(A, "s1", frame)).toBe(true);
 		const back = (await cache.loadSession(A, "s1"))?.projection;
 		expect(back?.transcript).toEqual(frame.transcript);
-		expect(back?.inline_ui).toBeUndefined();
+		expect(back?.inline_ui).toEqual(frame.inline_ui);
+		expect(back?.digest).toBe("abc123def4560000");
+		expect(back?.version).toBe(0);
 	});
 
-	it("warms an empty conversation but cannot overwrite fetched charts or win a pending HTTP read", async () => {
+	it("warms an empty conversation with inline_ui and never overwrites fetched charts", async () => {
 		const frame = projection();
 		const row = {
 			...frame.transcript[0],
@@ -125,7 +127,9 @@ describe("warm cache", () => {
 		const pending = inFlight.load(true);
 		inFlight.seedFromCache(hydrated);
 		expect(inFlight.visibleRows[0]?.text).toBe("");
-		expect(inFlight.visibleRows[0]?.[LIVE_INLINE_UI]).toBeUndefined();
+		expect(inFlight.visibleRows[0]?.[LIVE_INLINE_UI]).toMatchObject([
+			{ kind: "ui", value: payload },
+		]);
 		await pending;
 		expect(inFlight.visibleRows[0]?.[LIVE_INLINE_UI]).toMatchObject([
 			{ kind: "ui", value: payload },

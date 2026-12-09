@@ -165,6 +165,14 @@ export function startsTable(lines: string[], index: number): boolean {
 	return divider.length === header.length && isDividerRow(divider);
 }
 
+/** Bounded LRU cache for settled (non-streaming) markdown parses. Skipping
+ *  calls that pass `checkpoint` or `blockStart` keeps the streaming incremental
+ *  tail path untouched while eliminating repeated reparses on switches, mounts,
+ *  and plain-text projections (`markdownPlainText` / `hasTableBlock`). */
+const MARKDOWN_CACHE_MAX = 128;
+const MARKDOWN_CACHE_MAX_LEN = 64_000;
+const markdownCache = new Map<string, Block[]>();
+
 /**
  * Split a document into blocks.
  *
@@ -178,6 +186,18 @@ export const parseMarkdown = (
 	checkpoint?: (offset: number, blockCount: number) => void,
 	blockStart?: (offset: number) => void,
 ): Block[] => {
+	const cacheable =
+		checkpoint === undefined &&
+		blockStart === undefined &&
+		text.length <= MARKDOWN_CACHE_MAX_LEN;
+	if (cacheable) {
+		const hit = markdownCache.get(text);
+		if (hit !== undefined) {
+			markdownCache.delete(text);
+			markdownCache.set(text, hit);
+			return hit;
+		}
+	}
 	const blocks: Block[] = [];
 	const lines = text.split("\n");
 	// A complete blank line reached by the outer parser is a hard boundary.
@@ -338,6 +358,13 @@ export const parseMarkdown = (
 			offset -= (lines[line]?.length ?? 0) + (line > lastBlank + 1 ? 1 : 0);
 		}
 		checkpoint(offset, stableBlocks);
+	}
+	if (cacheable) {
+		if (markdownCache.size >= MARKDOWN_CACHE_MAX) {
+			const oldest = markdownCache.keys().next().value;
+			if (oldest !== undefined) markdownCache.delete(oldest);
+		}
+		markdownCache.set(text, blocks);
 	}
 	return blocks;
 };

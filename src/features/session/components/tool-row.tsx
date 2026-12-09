@@ -4,7 +4,14 @@ import {
 	MessageSquareOff,
 	MessagesSquare,
 } from "lucide-react-native";
-import { useCallback, useContext, useMemo, useState } from "react";
+import {
+	useCallback,
+	useContext,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	Pressable,
 	ScrollView,
@@ -13,7 +20,7 @@ import {
 	View,
 } from "react-native";
 
-import type { TranscriptEntry } from "@/contracts";
+import type { TranscriptEntry, TranscriptEntryDetails } from "@/contracts";
 import {
 	bridgeAccessibleName,
 	bridgeBody,
@@ -64,6 +71,7 @@ import {
 	toolGlyph,
 	toolRowSummary,
 } from "@/features/session/projection";
+import { t } from "@/i18n";
 import { ROLE, toolRowToggleId } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
 import { TOUCH_FLOOR } from "@/ui/layout";
@@ -118,6 +126,10 @@ import { cx } from "@/ui/variants";
 /** The transcript row's horizontal chrome: `px-4` outside (`16 pt` each side), `px-0` here. */
 const ROW_CHROME_PT = TRACE_ROW_CHROME_PT;
 
+export type EntryDetailsLoader = (
+	entryId: string,
+) => Promise<TranscriptEntryDetails | null>;
+
 export type ToolRowProps = {
 	entry: TranscriptEntry;
 	testID?: string;
@@ -126,6 +138,8 @@ export type ToolRowProps = {
 	 *  and the live-to-durable handoff. `undefined` = untouched: `user_run` decides. */
 	open?: boolean;
 	onToggleOpen?: (next: boolean) => void;
+	/** On-demand details loader for entries stripped under `?details=lazy`. */
+	loadEntryDetails?: EntryDetailsLoader;
 };
 
 const DIFF_TONE_CLASS = {
@@ -228,6 +242,7 @@ export const ToolRow = ({
 	testID,
 	open: controlledOpen,
 	onToggleOpen,
+	loadEntryDetails,
 }: ToolRowProps) => {
 	/**
 	 * `user_run` is the DEFAULT under every override, never initial state.
@@ -371,9 +386,87 @@ export const ToolRow = ({
 		bridgeOutcome !== null ||
 		cardTitle !== "" ||
 		(bridgeCopy !== null && bridgeCopy.outcomeSentence !== "");
-	/* Memoised on the entry so the output wells' `lines` arrays (and the joins
+	const [lazyState, setLazyState] = useState<{
+		entryId: string;
+		status: "idle" | "loading" | "loaded" | "error";
+		details: TranscriptEntryDetails | null;
+	}>({ entryId: entry.id, status: "idle", details: null });
+	const [lazyRetryNonce, setLazyRetryNonce] = useState(0);
+	const currentLazy =
+		lazyState.entryId === entry.id
+			? lazyState
+			: { entryId: entry.id, status: "idle" as const, details: null };
+	const currentLazyRef = useRef(currentLazy);
+	currentLazyRef.current = currentLazy;
+
+	useEffect(() => {
+		void lazyRetryNonce;
+		if (
+			!open ||
+			entry.details_lazy !== true ||
+			loadEntryDetails === undefined
+		) {
+			return;
+		}
+		const targetId = entry.id;
+		// Skip refetch if this exact row already resolved; do NOT put
+		// `currentLazy.status` in effect deps, or setting `status: "loading"`
+		// triggers cleanup (`cancelled = true`) and drops the in-flight response.
+		if (
+			currentLazyRef.current.entryId === targetId &&
+			currentLazyRef.current.status === "loaded"
+		) {
+			return;
+		}
+		let cancelled = false;
+		setLazyState({ entryId: targetId, status: "loading", details: null });
+		void loadEntryDetails(targetId).then(
+			(resolved) => {
+				if (cancelled) return;
+				if (resolved === null) {
+					setLazyState({ entryId: targetId, status: "error", details: null });
+				} else {
+					setLazyState({
+						entryId: targetId,
+						status: "loaded",
+						details: resolved,
+					});
+				}
+			},
+			() => {
+				if (cancelled) return;
+				setLazyState({ entryId: targetId, status: "error", details: null });
+			},
+		);
+		return () => {
+			cancelled = true;
+		};
+	}, [open, entry.details_lazy, entry.id, loadEntryDetails, lazyRetryNonce]);
+
+	const retryLazyDetails = useCallback(() => {
+		setLazyRetryNonce((nonce) => nonce + 1);
+	}, []);
+
+	const resolvedEntry = useMemo(
+		() =>
+			currentLazy.details !== null
+				? {
+						...entry,
+						details: {
+							...entry.details,
+							...currentLazy.details,
+						},
+					}
+				: entry,
+		[entry, currentLazy.details],
+	);
+
+	/* Memoised on the resolved entry so the output wells' `lines` arrays (and the joins
 	 *  memoised on them, review R1 m1) survive an unrelated row re-render. */
-	const blocks = useMemo(() => toolDetailBlocks(entry), [entry]);
+	const blocks = useMemo(
+		() => toolDetailBlocks(resolvedEntry),
+		[resolvedEntry],
+	);
 	/* A bridge card also suppresses a lone RECEIPT token (`ok`): one word that
 	 * says nothing, sitting in a well heavier than the card's own sentence (QA
 	 * round 2, Q2). The no-copy card is the case this exists for — it has no
@@ -634,6 +727,23 @@ export const ToolRow = ({
 						>
 							{bridgeCopy.outcomeSentence}
 						</Text>
+					) : null}
+					{entry.details_lazy === true && currentLazy.status === "loading" ? (
+						<Text className="text-meta text-ink-dim">
+							{t("mobile.common.loading")}
+						</Text>
+					) : null}
+					{entry.details_lazy === true && currentLazy.status === "error" ? (
+						<Pressable
+							accessibilityRole={ROLE.button}
+							accessibilityLabel={t("mobile.common.try_again")}
+							onPress={retryLazyDetails}
+							className="self-start rounded-sm py-1 active:bg-row-hover"
+						>
+							<Text className="text-meta text-accent">
+								{t("mobile.common.try_again")}
+							</Text>
+						</Pressable>
 					) : null}
 					{showArgs ? (
 						<TextBlock lines={blocks.args} tone="text-ink-muted" />

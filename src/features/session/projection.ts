@@ -786,7 +786,7 @@ export function toolRowSummary(
 	entry: Pick<TranscriptEntry, "tool_name" | "summary" | "intent" | "details">,
 ): string {
 	const raw = entry.summary.trim();
-	const rawArgs = entry.details.args;
+	const rawArgs = entry.details?.args;
 	const argsObj =
 		rawArgs !== null && typeof rawArgs === "object" && !Array.isArray(rawArgs)
 			? (rawArgs as Record<string, unknown>)
@@ -848,7 +848,7 @@ const DIFF_FIRST_TOOLS: ReadonlySet<string> = new Set([
 
 export const isDiffFirstTool = (entry: TranscriptEntry): boolean =>
 	DIFF_FIRST_TOOLS.has(entry.tool_name.toLowerCase()) &&
-	entry.details.diff !== undefined;
+	entry.details?.diff !== undefined;
 
 const MAX_SERIALIZED_LINE_CHARS = 400;
 
@@ -905,9 +905,9 @@ export interface ToolDetailBlocks {
 export const toolDetailBlocks = (entry: TranscriptEntry): ToolDetailBlocks => {
 	const showArgs = !isDiffFirstTool(entry);
 	return {
-		args: showArgs ? toLines(entry.details.args) : [],
-		output: toLines(entry.details.output),
-		diff: toLines(entry.details.diff),
+		args: showArgs ? toLines(entry.details?.args) : [],
+		output: toLines(entry.details?.output),
+		diff: toLines(entry.details?.diff),
 		showArgs,
 	};
 };
@@ -920,6 +920,9 @@ export const toolDetailBlocks = (entry: TranscriptEntry): ToolDetailBlocks => {
  * concludes the app is broken rather than that the call had no output.
  */
 export const hasToolDetails = (entry: TranscriptEntry): boolean => {
+	// Lazy-stripped tool entries carry `details_lazy: true` so the collapsed row
+	// keeps its exact disclosure chevron without downloading heavy output/diff upfront.
+	if (entry.details_lazy === true) return true;
 	const blocks = toolDetailBlocks(entry);
 	return Boolean(
 		entry.intent ||

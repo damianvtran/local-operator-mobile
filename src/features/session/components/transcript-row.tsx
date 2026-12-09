@@ -23,7 +23,10 @@ import {
 	SelectableLeafText,
 	SelectableMessage,
 } from "@/features/session/components/selectable-message";
-import { ToolRow } from "@/features/session/components/tool-row";
+import {
+	type EntryDetailsLoader,
+	ToolRow,
+} from "@/features/session/components/tool-row";
 import {
 	GroupInsetContext,
 	isBlankAssistantEntry,
@@ -133,6 +136,8 @@ export type TranscriptRowProps = {
 	 *  `team_bridge_card_body` (or a remote conversation, whose relay cannot
 	 *  resolve it): the receipt row then renders exactly as it always has. */
 	loadBridgeBody?: BridgeBodyLoader;
+	/** On-demand tool details loader for entries stripped under `?details=lazy`. */
+	loadEntryDetails?: EntryDetailsLoader;
 	/** The turn interrupt, threaded to the image-gen card's Cancel. The screen
 	 *  requires an actionable composer Stop, not just a reserved slot during
 	 *  a retained visit. Resolves whether the request reached the relay. */
@@ -264,6 +269,7 @@ const TranscriptRowBody = ({
 	onOpenAgent,
 	onOpenVideo,
 	loadBridgeBody,
+	loadEntryDetails,
 	onCancelTurn,
 	open,
 	onToggleOpen,
@@ -487,6 +493,7 @@ const TranscriptRowBody = ({
 						<ToolRow
 							entry={entry}
 							testID={testID}
+							loadEntryDetails={loadEntryDetails}
 							{...(onToggleOpen !== undefined
 								? {
 										// Pass-through, not `=== true`: `undefined` is "untouched",

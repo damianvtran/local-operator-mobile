@@ -347,12 +347,43 @@ export class HistoryWindow {
 			this.rows.length > 0
 		)
 			return;
-		// Warm storage intentionally drops inline overlays. It can fill an empty
-		// first paint, but it cannot replace HTTP history or win a pending page's
-		// revision fence. A real frame still goes through accept(), even if it
-		// has the same row ids or version as this snapshot.
+		// Warm storage keeps `inline_ui` alongside `digest` so frame 0 renders
+		// cached charts/overlays without losing them on `event: unchanged`, while
+		// still not replacing HTTP history or winning a pending page's revision
+		// fence. A real frame still goes through accept(), even if it has the same
+		// row ids or version as this snapshot.
 		this.seedCursor(projection.transcript, projection.transcript_head_pinned);
-		this.rows = projection.transcript;
+		this.rows = withInlineUi(projection.inline_ui, projection.transcript);
+	}
+
+	/**
+	 * Marks this window bootstrapped directly from a live SSE seed when the
+	 * relay advertises `capabilities.steer_journal_order`: the live frame's tail
+	 * is already in journal order, so cold open does not need a duplicate
+	 * `GET /api/sessions/{id}/history?inline_ui=1` over the same rows.
+	 *
+	 * Older paging (`load(false)`) starts strictly from `before=<oldestTailId>`,
+	 * while explicit refresh/reload/gap-heal (`load(true)`) still hits `/history`.
+	 */
+	seedFromProjection(projection: SessionProjection | null): void {
+		if (!this.active || !projection || this.read === "ok") return;
+		this.accept(projection);
+		this.read = "ok";
+		this.error = null;
+		this.errorScope = null;
+		// `SessionProjection.to_json()` emits `transcript_has_older` sparsely
+		// (omitted when false, present as `true` only when older journal rows
+		// exist). Treating omission as false/exhausted prevents `useUnderflowFill`
+		// from firing an immediate redundant `/history?before=...` on short chats.
+		const hasOlder = projection.transcript_has_older === true;
+		if (hasOlder && this.cursor !== undefined) {
+			this.hasMore = true;
+			this.olderState = "more";
+		} else {
+			this.hasMore = false;
+			this.olderState = "end";
+		}
+		this.changed();
 	}
 
 	accept(projection: SessionProjection | null): void {

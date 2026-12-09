@@ -15,20 +15,36 @@
  * login (`401` → reauthenticate) and every proven owner change.
  */
 
-import { Platform } from "react-native";
+import * as RN from "react-native";
 import {
 	createPushHandleStore,
 	PUSH_HANDLE_KEY_PREFIX,
 } from "@/state/push-computer-handle";
 import {
 	createWarmCache,
+	jsonEscapedUtf8Bytes,
 	memoryWarmStore,
-	utf8Bytes,
 	WARM_KEY_PREFIX,
 	type WarmStorePort,
 } from "@/state/warm-cache";
 import { nativePrivateStore } from "./native-private-store";
 import { runPrivateWrite } from "./scoped-storage";
+
+const Platform = RN.Platform;
+
+function resolveIdleScheduler():
+	| ((task: () => void) => { cancel?: () => void } | undefined)
+	| undefined {
+	try {
+		const im = RN.InteractionManager;
+		if (typeof im?.runAfterInteractions === "function") {
+			return (task: () => void) => im.runAfterInteractions(task);
+		}
+	} catch {
+		// Partial Vitest mocks of `react-native` may omit `InteractionManager`.
+	}
+	return undefined;
+}
 
 const sealedWarm = nativePrivateStore("warm");
 
@@ -40,10 +56,15 @@ const nativePort: WarmStorePort = {
 	/* What `nativePrivateStore.set` actually writes (PR #246 R6): the value is
 	 * wrapped as `JSON.stringify({key, value})` (which escapes every quote of
 	 * the projection JSON), sealed with AES-GCM (+12 B nonce, +16 B tag) and
-	 * stored base64 (×4/3) inside the sealed-value envelope. 256 B covers that
-	 * envelope's fields with room to spare; an overestimate only evicts sooner. */
-	storedBytes: (key, value) =>
-		Math.ceil((utf8Bytes(JSON.stringify({ key, value })) + 28) / 3) * 4 + 256,
+	 * stored base64 (×4/3) inside the sealed-value envelope. Computing the
+	 * escaped UTF-8 length directly avoids allocating a second ~500 KB string on
+	 * every save while remaining byte-exact (`{"key":` + `,` + `"value":` + `}`
+	 * = 17 bytes). 256 B covers the sealed envelope's fields with room to spare. */
+	storedBytes: (key, value) => {
+		const wrappedBytes =
+			17 + jsonEscapedUtf8Bytes(key) + jsonEscapedUtf8Bytes(value);
+		return Math.ceil((wrappedBytes + 28) / 3) * 4 + 256;
+	},
 };
 
 const webPort = memoryWarmStore();
@@ -64,6 +85,9 @@ export const pushComputerHandles = createPushHandleStore(
 
 export const warmCache = createWarmCache(
 	Platform.OS === "web" ? fencedWebPort : nativePort,
+	{
+		scheduleIdle: resolveIdleScheduler(),
+	},
 );
 
 /**

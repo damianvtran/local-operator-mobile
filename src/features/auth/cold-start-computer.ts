@@ -1,6 +1,11 @@
-import type { DiscoveredComputer } from "@/connection";
+import type {
+	DiscoveredComputer,
+	RadientTokens,
+	TunnelSession,
+} from "@/connection";
 import type { SavedComputer } from "@/connection/saved-computers";
 import { SavedComputers } from "@/connection/saved-computers";
+import { adoptableSession } from "./radient-restore";
 
 /**
  * Which computer a cold start opens on its own, if any.
@@ -48,6 +53,73 @@ export type ColdStartComputer =
 	| { kind: "last"; computer: DiscoveredComputer }
 	| { kind: "only"; computer: DiscoveredComputer }
 	| { kind: "picker" };
+
+export interface OptimisticColdStartTarget {
+	computer: DiscoveredComputer;
+	adopted: TunnelSession;
+}
+
+/**
+ * Selects a last-used Radient computer that cold start may dial optimistically
+ * IN PARALLEL with `GET /v1/tunnels` discovery — eliminating one full serial WAN
+ * RTT while keeping every auth/account/revocation precondition fail-closed:
+ *
+ *  1. Valid non-empty `oauth.account_id` (already accepted or refreshed grant).
+ *  2. Most-recently-used non-hidden `transport === "radient"` saved computer
+ *     whose `account === oauth.account_id`, `lastUsedAt > 0`, and
+ *     `SavedComputers.mayAutoReconnect(entry)` is true.
+ *  3. `adoptableSession(tunnelSession, candidate, now)` returns a valid,
+ *     non-expired tunnel handle for that exact `(tunnelId, hostname)`.
+ *
+ * Returns `null` whenever ANY precondition fails so callers fall back cleanly to
+ * discovery-first `openUsualComputer`.
+ */
+export function optimisticColdStartComputer(input: {
+	oauth: RadientTokens | null;
+	saved: readonly SavedComputer[];
+	tunnelSession: TunnelSession | null;
+	now?: number;
+}): OptimisticColdStartTarget | null {
+	const accountId = input.oauth?.account_id?.trim() ?? "";
+	if (accountId.length === 0 || input.tunnelSession === null) return null;
+	const now = input.now ?? Date.now();
+	const candidate = input.saved
+		.filter(
+			(entry): entry is Extract<SavedComputer, { transport: "radient" }> =>
+				entry.transport === "radient" &&
+				entry.account === accountId &&
+				SavedComputers.mayAutoReconnect(entry) &&
+				entry.lastUsedAt > 0,
+		)
+		.reduce<Extract<SavedComputer, { transport: "radient" }> | null>(
+			(latest, entry) =>
+				latest === null || entry.lastUsedAt > latest.lastUsedAt
+					? entry
+					: latest,
+			null,
+		);
+	if (candidate === null) return null;
+	const adopted = adoptableSession(input.tunnelSession, candidate, now);
+	if (adopted === null) return null;
+	return {
+		adopted,
+		computer: {
+			tunnelId: candidate.tunnelId,
+			name: candidate.name,
+			deviceId: "",
+			hostname: candidate.hostname,
+			status: "ready",
+			rawStatus: "active",
+			supportsLocalOperator: true,
+			billing: {
+				active: null,
+				eligible: null,
+				message: null,
+			},
+			updatedAt: candidate.lastUsedAt,
+		},
+	};
+}
 
 /** Whether the cold start may open this computer without a tap. The same facts the
  *  picker paints as "route ready" on a Local Operator row. */

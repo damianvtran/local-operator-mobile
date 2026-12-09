@@ -238,6 +238,11 @@ export interface OutboxLedger {
 /** The ledger's key family (see `OutboxLedger`). */
 export const OUTBOX_KEY_PREFIX = "lo-mobile-outbox:";
 
+/** Single O(1) index key listing every session id currently owned by the outbox
+ *  under a scope. Lives under `OUTBOX_KEY_PREFIX` so sign-out purges it alongside
+ *  legacy per-session marks. */
+export const OUTBOX_INDEX_KEY = `${OUTBOX_KEY_PREFIX}index`;
+
 /** A loaded session's held envelope, for `resume`. */
 export interface HeldSession {
 	sessionId: string;

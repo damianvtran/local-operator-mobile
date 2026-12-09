@@ -512,6 +512,114 @@ interface StreamOptions {
 	duplicate?: () => StreamFrame | null;
 }
 
+/** Deterministic 16-hex content digest matching the relay contract (excludes
+ *  per-connection `version`, `activity_started_s`, and `digest` itself). */
+function mockContentDigest(value: unknown): string {
+	const clone = isRecord(value)
+		? Object.fromEntries(
+				Object.entries(value).filter(
+					([key]) =>
+						key !== "version" &&
+						key !== "activity_started_s" &&
+						key !== "digest",
+				),
+			)
+		: value;
+	return createHash("sha256")
+		.update(JSON.stringify(clone))
+		.digest("hex")
+		.slice(0, 16);
+}
+
+const LAZY_EXEMPT_TOOLS = new Set([
+	"generate_image",
+	"generate_video",
+	"generate_voiceover",
+	"generate_sound_effect",
+	"ask",
+]);
+const PYTHON_REPR_ARG_PATTERN = /[A-Za-z_]\w*=['"]/;
+
+/** Lazy tool-detail stripping mirroring `local_operator/mobile/projection.py`
+ *  so mock-relay `?details=lazy` preserves collapsed ToolRow parity 100%. */
+function stripLazyToolDetails(
+	entries: SessionProjection["transcript"],
+): SessionProjection["transcript"] {
+	return entries.map((entry) => {
+		if (entry.kind !== "tool") return entry;
+		if (
+			entry.tool_state !== "done" &&
+			entry.tool_state !== "failed" &&
+			entry.tool_state !== "interrupted"
+		) {
+			return entry;
+		}
+		const details = entry.details;
+		if (!details || typeof details !== "object") return entry;
+		const detailsObj = details as Record<string, unknown>;
+		if (detailsObj.user_run === true) return entry;
+		const toolNameNorm = entry.tool_name.trim().toLowerCase();
+		if (LAZY_EXEMPT_TOOLS.has(toolNameNorm)) return entry;
+		const keys = Object.keys(detailsObj);
+		if (keys.length === 0) return entry;
+
+		const nextDetails: Record<string, unknown> = {};
+		let strippedSomething = false;
+
+		for (const [key, value] of Object.entries(detailsObj)) {
+			if (
+				key === "user_run" ||
+				key === "delivery" ||
+				key === "bridge_row" ||
+				key === "bridge_copy"
+			) {
+				nextDetails[key] = value;
+				continue;
+			}
+			if (key === "output" || key === "diff" || key === "partial") {
+				const nonEmpty =
+					value !== undefined &&
+					value !== null &&
+					value !== "" &&
+					!(Array.isArray(value) && value.length === 0);
+				if (nonEmpty) strippedSomething = true;
+				continue;
+			}
+			if (key === "args") {
+				const argsJson =
+					value !== undefined && value !== null ? JSON.stringify(value) : "";
+				const summaryTrimmed =
+					typeof entry.summary === "string" ? entry.summary.trim() : "";
+				const keepArgs =
+					argsJson.length <= 256 ||
+					summaryTrimmed.length === 0 ||
+					summaryTrimmed.toLowerCase() === toolNameNorm ||
+					PYTHON_REPR_ARG_PATTERN.test(summaryTrimmed);
+				if (keepArgs) {
+					nextDetails.args = value;
+				} else if (
+					(toolNameNorm === "todo" || toolNameNorm === "jobs") &&
+					isRecord(value) &&
+					"op" in value
+				) {
+					nextDetails.args = { op: value.op };
+					strippedSomething = true;
+				} else if (value !== undefined && value !== null) {
+					strippedSomething = true;
+				}
+				continue;
+			}
+			nextDetails[key] = value;
+		}
+		if (!strippedSomething) return entry;
+		return {
+			...entry,
+			details: nextDetails,
+			details_lazy: true,
+		} as unknown as SessionProjection["transcript"][number];
+	});
+}
+
 /** A peer address on this machine (IPv4, IPv6, or IPv4-mapped IPv6 loopback). */
 function isLoopbackAddress(address: string | undefined): boolean {
 	if (address === undefined) return false;
@@ -2832,14 +2940,70 @@ export function createRelay(options: RelayOptions = {}) {
 
 		if (pathname === "/api/sessions/events" && method === "GET") {
 			const stream: StreamSpec = world.stream ?? { mode: "idle" };
+			const includePeers = url.searchParams.get("include_peers") === "true";
+			const have = url.searchParams.get("have");
+			const deltaRequested = url.searchParams.get("delta") === "1";
+			const wantDigest = have !== null || deltaRequested;
+			const buildList = () => {
+				const body = listBody(includePeers);
+				const digest = mockContentDigest(body);
+				return {
+					digest,
+					body: wantDigest ? { ...body, digest } : body,
+				};
+			};
+			const initial = buildList();
+			let lastDigest = initial.digest;
+			let lastSessions = initial.body.sessions;
 			const seed =
 				stream.mode === "keepalive-only"
 					? null
-					: {
-							event: "sessions",
-							data: listBody(url.searchParams.get("include_peers") === "true"),
-						};
+					: have !== null && have === initial.digest
+						? {
+								event: "unchanged",
+								data: { digest: initial.digest },
+							}
+						: {
+								event: "sessions",
+								data: initial.body,
+							};
 			let ids = Object.keys(world.projections ?? {}).join(",");
+			const nextListFrame = (): StreamFrame => {
+				const next = buildList();
+				if (deltaRequested) {
+					const prevById = new Map(
+						lastSessions.map((row) => [row.session_id, JSON.stringify(row)]),
+					);
+					const nextById = new Map(
+						next.body.sessions.map((row) => [row.session_id, row]),
+					);
+					const upserted = next.body.sessions.filter(
+						(row) => prevById.get(row.session_id) !== JSON.stringify(row),
+					);
+					const removed = lastSessions
+						.filter((row) => !nextById.has(row.session_id))
+						.map((row) => row.session_id);
+					const frame: StreamFrame = {
+						event: "sessions_delta",
+						data: {
+							base_digest: lastDigest,
+							digest: next.digest,
+							upsert: upserted,
+							remove: removed,
+							order: next.body.sessions.map((row) => row.session_id),
+						},
+					};
+					lastDigest = next.digest;
+					lastSessions = next.body.sessions;
+					return frame;
+				}
+				lastDigest = next.digest;
+				lastSessions = next.body.sessions;
+				return {
+					event: "sessions",
+					data: next.body,
+				};
+			};
 			return openStream(req, res, {
 				kind: "sessions",
 				seed,
@@ -2848,19 +3012,12 @@ export function createRelay(options: RelayOptions = {}) {
 					const next = Object.keys(world.projections ?? {}).join(",");
 					if (next === ids) return null;
 					ids = next;
-					return {
-						event: "sessions",
-						data: listBody(url.searchParams.get("include_peers") === "true"),
-					};
+					return nextListFrame();
 				},
 				onTick: ({ write }) =>
 					avatarCapture.subscribe(res, () => {
-						write(
-							sseFrame(
-								"sessions",
-								listBody(url.searchParams.get("include_peers") === "true"),
-							),
-						);
+						const frame = nextListFrame();
+						write(sseFrame(frame.event, frame.data));
 					}),
 			});
 		}
@@ -3885,18 +4042,118 @@ export function createRelay(options: RelayOptions = {}) {
 				}
 				// As on the real relay, negotiation applies at serialization of
 				// every outgoing snapshot, not just the stream's initial seed.
-				const snapshot = (frame: SessionProjection) => ({
-					...structuredClone(frame),
-					...withChartMessages(frame.transcript),
-				});
+				const have = url.searchParams.get("have");
+				const deltaRequested = url.searchParams.get("delta") === "1";
+				const tailRaw = url.searchParams.get("tail");
+				const tailCount =
+					tailRaw !== null && /^\d+$/.test(tailRaw)
+						? Math.min(200, Math.max(1, Number(tailRaw)))
+						: null;
+				const lazyDetails = url.searchParams.get("details") === "lazy";
+				const wantDigest = have !== null || deltaRequested;
+				const snapshot = (frame: SessionProjection) => {
+					const cloned = structuredClone(frame);
+					if (tailCount !== null && cloned.transcript.length > tailCount) {
+						cloned.transcript = cloned.transcript.slice(-tailCount);
+						cloned.transcript_has_older = true;
+						delete (cloned as { transcript_head_pinned?: boolean })
+							.transcript_head_pinned;
+					}
+					if (lazyDetails) {
+						cloned.transcript = stripLazyToolDetails(cloned.transcript);
+					}
+					const out = {
+						...cloned,
+						...withChartMessages(cloned.transcript),
+					};
+					if (wantDigest) {
+						const digest = mockContentDigest(out);
+						return Object.assign({}, out, { digest }) as SessionProjection;
+					}
+					return out;
+				};
 				const seedProjection = snapshot(projection);
+				const seedDigest =
+					(seedProjection as { digest?: string }).digest ??
+					mockContentDigest(seedProjection);
+				const baseFrames = sessionFrames(projection, snapshot);
+				let prevFrame = seedProjection;
+				const frames = deltaRequested
+					? (tick: number): StreamFrame | "end" | null => {
+							const next = baseFrames(tick);
+							if (
+								next === null ||
+								next === "end" ||
+								next.event !== "projection"
+							)
+								return next;
+							const nextProj = next.data as SessionProjection & {
+								digest?: string;
+							};
+							const prevRows = prevFrame.transcript;
+							const nextRows = nextProj.transcript;
+							const ops: unknown[] = [];
+							const prevById = new Map(prevRows.map((r) => [r.id, r]));
+							for (const row of nextRows) {
+								const prev = prevById.get(row.id);
+								if (
+									prev &&
+									prev.kind === row.kind &&
+									typeof prev.text === "string" &&
+									typeof row.text === "string" &&
+									row.text.startsWith(prev.text) &&
+									row.text.length > prev.text.length
+								) {
+									ops.push({
+										op: "append_text",
+										id: row.id,
+										delta: row.text.slice(prev.text.length),
+									});
+								} else if (
+									!prev ||
+									JSON.stringify(prev) !== JSON.stringify(row)
+								) {
+									ops.push({ op: "upsert", row });
+								}
+							}
+							const deltaData: Record<string, unknown> = {
+								session_id: nextProj.session_id,
+								base_version: prevFrame.version,
+								version: nextProj.version,
+								digest: nextProj.digest ?? mockContentDigest(nextProj),
+								meta: {
+									streaming: nextProj.streaming,
+									activity: nextProj.activity,
+									activity_started_s: nextProj.activity_started_s ?? null,
+									stop_reason: nextProj.stop_reason,
+									cut_off: nextProj.cut_off,
+									...(nextProj.attention !== undefined
+										? { attention: nextProj.attention }
+										: {}),
+								},
+								transcript_ops: ops,
+							};
+							prevFrame = nextProj;
+							return { event: "projection_delta", data: deltaData };
+						}
+					: baseFrames;
 				return openStream(req, res, {
 					kind: "projection",
 					seed:
 						stream.mode === "keepalive-only"
 							? null
-							: { event: "projection", data: seedProjection },
-					frames: sessionFrames(projection, snapshot),
+							: have !== null && have === seedDigest
+								? {
+										event: "unchanged",
+										data: {
+											digest: seedDigest,
+											version: seedProjection.version,
+											activity_started_s:
+												seedProjection.activity_started_s ?? null,
+										},
+									}
+								: { event: "projection", data: seedProjection },
+					frames,
 					// The duplicate provider reads the live projection, so the second copy
 					// carries the admitted command's row and the version that announces it.
 					duplicate: () => ({
@@ -3904,6 +4161,26 @@ export function createRelay(options: RelayOptions = {}) {
 						data: snapshot(projection),
 					}),
 				});
+			}
+
+			const entryDetailsMatch = /^\/entries\/([^/]+)\/details$/.exec(rest);
+			if (entryDetailsMatch && method === "GET") {
+				if (!projection) {
+					sendJson(res, 404, errorBody("unknown session"));
+					return;
+				}
+				const entryId = decodeURIComponent(entryDetailsMatch[1] ?? "");
+				const allEntries = world.history ?? projection.transcript ?? [];
+				const found = allEntries.find((entry) => entry.id === entryId);
+				if (!found) {
+					sendJson(res, 404, errorBody("unknown entry"));
+					return;
+				}
+				sendJson(res, 200, {
+					entry_id: found.id,
+					details: (found.details ?? {}) as Json,
+				});
+				return;
 			}
 
 			if (rest === "/history" && method === "GET") {
@@ -4463,6 +4740,10 @@ export function createRelay(options: RelayOptions = {}) {
 		// is a 405 and not the generic 404 a coarser table produced.
 		{ match: /^\/api\/sessions\/[^/]+\/command$/, methods: ["POST"] },
 		{ match: /^\/api\/sessions\/(start|resume)$/, methods: ["POST"] },
+		{
+			match: /^\/api\/sessions\/[^/]+\/entries\/[^/]+\/details$/,
+			methods: ["GET", "HEAD"],
+		},
 		{
 			match: /^\/api\/sessions\/[^/]+\/(events|image|history|attachment)$/,
 			methods: ["GET", "HEAD"],

@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	FlatList,
 	Pressable,
@@ -53,6 +53,82 @@ import { Skeleton } from "@/ui/components/skeleton";
  *     is explicit, citing PR #1784's U26: "This session is no longer saved." is
  *     the sentence, and no session id appears anywhere on this screen.
  */
+const PastSessionRow = memo(function PastSessionRow({
+	item,
+	isOpening,
+	onResume,
+}: {
+	item: PastSession;
+	isOpening: boolean;
+	onResume: (session: PastSession) => void;
+}) {
+	return (
+		<Pressable
+			accessibilityRole={ROLE.button}
+			accessibilityLabel={`${item.name || "untitled"}${item.forked ? ", a copy" : ""}${
+				(item.tags?.length ?? 0) > 0
+					? `, ${tagAnnouncement(item.tags ?? [])}`
+					: ""
+			}`}
+			onPress={() => onResume(item)}
+			testID={pastRowId(item.id)}
+		>
+			{({ pressed }) => (
+				<View
+					className={`gap-1 border-b border-hairline py-3 ${
+						pressed ? "bg-row-hover" : ""
+					}`}
+				>
+					<Text className="text-body-sm text-ink" numberOfLines={1}>
+						{item.name.trim() || "untitled"}
+					</Text>
+					{/* Read-only: past rows carry the same `tags`/`primary` pair as a
+					 *  live row (the schema defaults an older relay to `[]`), and this
+					 *  screen has no assignment action — resuming is its only verb. */}
+					<SessionTagLine
+						tags={item.tags ?? []}
+						testID={pastTagLineId(item.id)}
+						/* The pressable row announces the tags; a second
+						 *  accessible node here would say them twice. */
+						announce={false}
+					/>
+					<View className="flex-row items-center gap-2">
+						<Text
+							className="flex-1 text-meta text-ink-dim"
+							numberOfLines={1}
+							ellipsizeMode="tail"
+						>
+							{relativeTime(item.mtime)}
+							{" · "}
+							{absoluteDate(item.mtime)}
+							{item.forked ? " · a copy" : ""}
+						</Text>
+						{/* Body-only matches are marked: the title not containing
+						 *  the query is a legitimate result, and an unmarked one
+						 *  looks like a broken search. */}
+						{item.body_match ? (
+							<Text
+								className="shrink-0 text-meta text-accent"
+								testID={REGION.searchBodyMatch}
+							>
+								matched what was said
+							</Text>
+						) : null}
+						<Button
+							testID={CONTROL.pastBackToSessions}
+							label={isOpening ? "opening…" : "Resume"}
+							onPress={() => onResume(item)}
+							loading={isOpening}
+							size="sm"
+							variant="outline"
+						/>
+					</View>
+				</View>
+			)}
+		</Pressable>
+	);
+});
+
 export default function PastSessions() {
 	const router = useRouter();
 	const openTopLevel = useOpenTopLevel();
@@ -111,20 +187,43 @@ export default function PastSessions() {
 		}
 	};
 
-	const resume = async (session: PastSession) => {
-		const client = relay();
-		if (!client) return;
-		setOpening(session.id);
-		setRefusal(null);
-		try {
-			await client.resumeSession(session.id);
-			openTopLevel(sessionTarget(session.id));
-		} catch {
-			setRefusal("This session is no longer saved.");
-		} finally {
-			setOpening(null);
-		}
-	};
+	const openTopLevelRef = useRef(openTopLevel);
+	openTopLevelRef.current = openTopLevel;
+	const resume = useCallback(
+		async (session: PastSession) => {
+			const client = relay();
+			if (!client) return;
+			setOpening(session.id);
+			setRefusal(null);
+			try {
+				await client.resumeSession(session.id);
+				openTopLevelRef.current(sessionTarget(session.id));
+			} catch {
+				setRefusal("This session is no longer saved.");
+			} finally {
+				setOpening(null);
+			}
+		},
+		[relay],
+	);
+
+	const onResumeRow = useCallback(
+		(session: PastSession) => {
+			void resume(session);
+		},
+		[resume],
+	);
+
+	const renderItem = useCallback(
+		({ item }: { item: PastSession }) => (
+			<PastSessionRow
+				item={item}
+				isOpening={opening === item.id}
+				onResume={onResumeRow}
+			/>
+		),
+		[opening, onResumeRow],
+	);
 
 	const items = useMemo(() => rows, [rows]);
 
@@ -276,71 +375,7 @@ export default function PastSessions() {
 							onRefresh={() => void load(query)}
 						/>
 					}
-					renderItem={({ item }) => (
-						<Pressable
-							accessibilityRole={ROLE.button}
-							accessibilityLabel={`${item.name || "untitled"}${item.forked ? ", a copy" : ""}${
-								(item.tags?.length ?? 0) > 0
-									? `, ${tagAnnouncement(item.tags ?? [])}`
-									: ""
-							}`}
-							onPress={() => void resume(item)}
-							testID={pastRowId(item.id)}
-						>
-							{({ pressed }) => (
-								<View
-									className={`gap-1 border-b border-hairline py-3 ${
-										pressed ? "bg-row-hover" : ""
-									}`}
-								>
-									<Text className="text-body-sm text-ink" numberOfLines={1}>
-										{item.name.trim() || "untitled"}
-									</Text>
-									{/* Read-only: past rows carry the same `tags`/`primary` pair as a
-									 *  live row (the schema defaults an older relay to `[]`), and this
-									 *  screen has no assignment action — resuming is its only verb. */}
-									<SessionTagLine
-										tags={item.tags ?? []}
-										testID={pastTagLineId(item.id)}
-										/* The pressable row announces the tags; a second
-										 *  accessible node here would say them twice. */
-										announce={false}
-									/>
-									<View className="flex-row items-center gap-2">
-										<Text
-											className="flex-1 text-meta text-ink-dim"
-											numberOfLines={1}
-											ellipsizeMode="tail"
-										>
-											{relativeTime(item.mtime)}
-											{" · "}
-											{absoluteDate(item.mtime)}
-											{item.forked ? " · a copy" : ""}
-										</Text>
-										{/* Body-only matches are marked: the title not containing
-										 *  the query is a legitimate result, and an unmarked one
-										 *  looks like a broken search. */}
-										{item.body_match ? (
-											<Text
-												className="shrink-0 text-meta text-accent"
-												testID={REGION.searchBodyMatch}
-											>
-												matched what was said
-											</Text>
-										) : null}
-										<Button
-											testID={CONTROL.pastBackToSessions}
-											label={opening === item.id ? "opening…" : "Resume"}
-											onPress={() => void resume(item)}
-											loading={opening === item.id}
-											size="sm"
-											variant="outline"
-										/>
-									</View>
-								</View>
-							)}
-						</Pressable>
-					)}
+					renderItem={renderItem}
 				/>
 			)}
 		</Screen>

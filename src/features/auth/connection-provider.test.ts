@@ -4534,7 +4534,7 @@ describe("the cold start reopens the reader's computer (startup restore, PR H)",
 describe("warm resume", () => {
 	/* Through the mock's own `emit` (PR #246 R5-N1), so `currentState` tracks
 	 *  the transitions as React Native's does and a later mount reads it right. */
-	const emitAppState = async (state: "background" | "active") => {
+	const emitAppState = async (state: "background" | "inactive" | "active") => {
 		await act(async () => appState.emit(state));
 	};
 	const awayFor = (ms: number) => {
@@ -4575,16 +4575,29 @@ describe("warm resume", () => {
 		expect(mock.events).not.toContain("GET /api/sessions");
 	});
 
-	it("a quick switch with a live list stream reopens nothing", async () => {
+	it("a brief inactive switch reopens nothing, while background → active wakes immediately", async () => {
 		const mock = await relay({});
 		await live(mock);
-		const before = mock.events.length;
-		await emitAppState("background");
+		const beforeInactive = mock.events.length;
+		await emitAppState("inactive");
 		await emitAppState("active");
 		await act(async () => {
 			await new Promise<void>((resolve) => setTimeout(resolve, 50));
 		});
-		expect(mock.events.slice(before)).toEqual([]);
+		// Brief inactive (Face ID / Control Center) keeps the live list stream intact.
+		expect(mock.events.slice(beforeInactive)).toEqual([]);
+
+		// A real `background → active` return bypasses the 20 s blind spot and
+		// wakes the list stream immediately (paired with `?have=<digest>`).
+		const beforeBackground = count(mock.events, "GET /api/sessions/events");
+		await emitAppState("background");
+		await emitAppState("active");
+		await until(
+			() => count(mock.events, "GET /api/sessions/events") > beforeBackground,
+		);
+		expect(count(mock.events, "GET /api/sessions/events")).toBe(
+			beforeBackground + 1,
+		);
 	});
 
 	it("holds the list's stale mark and degraded pill inside the resume window, and paints them once it closes", async () => {

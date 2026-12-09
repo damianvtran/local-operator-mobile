@@ -34,6 +34,45 @@ import {
 	skillView,
 } from "./skill-state";
 
+/** Bounded per-client cache of per-session skill catalogues. Keyed on the
+ *  `endpoints` object identity via `WeakMap` so route switches / client disposal
+ *  discard prior computer catalogues automatically without cross-account leaks. */
+const SKILLS_CACHE_MAX = 32;
+const skillsCache = new WeakMap<object, Map<string, readonly SkillEntry[]>>();
+
+function readCachedSkills(
+	endpoints: object,
+	sessionId: string,
+): readonly SkillEntry[] | undefined {
+	const bucket = skillsCache.get(endpoints);
+	if (!bucket) return undefined;
+	const hit = bucket.get(sessionId);
+	if (hit !== undefined) {
+		bucket.delete(sessionId);
+		bucket.set(sessionId, hit);
+	}
+	return hit;
+}
+
+function writeCachedSkills(
+	endpoints: object,
+	sessionId: string,
+	entries: readonly SkillEntry[],
+): void {
+	let bucket = skillsCache.get(endpoints);
+	if (!bucket) {
+		bucket = new Map();
+		skillsCache.set(endpoints, bucket);
+	}
+	if (bucket.has(sessionId)) {
+		bucket.delete(sessionId);
+	} else if (bucket.size >= SKILLS_CACHE_MAX) {
+		const oldest = bucket.keys().next().value;
+		if (oldest !== undefined) bucket.delete(oldest);
+	}
+	bucket.set(sessionId, entries);
+}
+
 export function useSkills(input: {
 	sessionId: string;
 	/** `null` while there is no relay to ask. */
@@ -48,28 +87,49 @@ export function useSkills(input: {
 	slashDraft: boolean;
 }) {
 	const { sessionId, endpoints, available, text, setText, slashDraft } = input;
-	const [skills, setSkills] = useState<readonly SkillEntry[]>([]);
+	const [skills, setSkills] = useState<readonly SkillEntry[]>(() =>
+		available && endpoints !== null
+			? (readCachedSkills(endpoints, sessionId) ?? [])
+			: [],
+	);
+	/** Session id for which the reader has interacted with the composer (focus
+	 *  or `$` input). Keeping the initial fetch lazy avoids firing `/api/skills`
+	 *  on every read-only conversation open. */
+	const [requestedFor, setRequestedFor] = useState<string | null>(null);
+	const sessionIdRef = useRef(sessionId);
+	sessionIdRef.current = sessionId;
 
 	useEffect(() => {
+		if (!available || endpoints === null) {
+			setSkills([]);
+			return;
+		}
+		const cached = readCachedSkills(endpoints, sessionId);
+		if (cached !== undefined) {
+			setSkills(cached);
+			return;
+		}
 		/* Cleared BEFORE the fetch, so a reused instance (the same screen
-		 * repointed at another session) never shows the previous session's rows.
-		 * A skill created mid-session needs a reload: the relay drops unknown names
-		 * anyway, and fetch-once is the contract. */
+		 * repointed at another session) never shows the previous session's rows. */
 		setSkills([]);
-		if (!available || endpoints === null) return;
+		if (requestedFor !== sessionId) return;
+		const controller = new AbortController();
 		let cancelled = false;
 		endpoints
-			.skills(sessionId)
+			.skills(sessionId, { signal: controller.signal })
 			.then((answer) => {
-				if (!cancelled) setSkills(answer.skills);
+				if (cancelled || controller.signal.aborted) return;
+				writeCachedSkills(endpoints, sessionId, answer.skills);
+				setSkills(answer.skills);
 			})
 			.catch(() => {
-				if (!cancelled) setSkills([]);
+				if (!cancelled && !controller.signal.aborted) setSkills([]);
 			});
 		return () => {
 			cancelled = true;
+			controller.abort();
 		};
-	}, [available, endpoints, sessionId]);
+	}, [available, endpoints, sessionId, requestedFor]);
 
 	const draft = useRef<SkillDraft>(initialSkillDraft(text));
 	const [, rerender] = useState(0);
@@ -88,6 +148,7 @@ export function useSkills(input: {
 
 	const onChangeText = useCallback(
 		(next: string) => {
+			if (next.includes("$")) setRequestedFor(sessionIdRef.current);
 			draft.current = editSkillDraft(draft.current, next);
 			setText(next);
 			rerender((n) => n + 1);
@@ -115,6 +176,7 @@ export function useSkills(input: {
 
 	const onFocus = useCallback(() => {
 		focused.current = true;
+		setRequestedFor(sessionIdRef.current);
 		// A tap into the field is an explicit gesture: it re-arms a dismissed tray.
 		draft.current = { ...draft.current, armed: true, dismissed: null };
 		rerender((n) => n + 1);

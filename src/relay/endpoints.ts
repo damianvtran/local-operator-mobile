@@ -1367,11 +1367,35 @@ export class RelayEndpoints {
 	 * Only meaningful when `capabilities.skill_invocation.available`; an unknown
 	 * id is a `404 unknown_session`, which the caller reads as "no tray".
 	 */
-	async skills(sessionId: string): Promise<Payload<"skills">> {
+	async skills(
+		sessionId: string,
+		options: { signal?: AbortSignal } = {},
+	): Promise<Payload<"skills">> {
 		return this.http.json("skills", {
 			method: "GET",
 			path: `/api/skills${query({ session_id: sessionId })}`,
+			signal: options.signal,
 		});
+	}
+
+	/** `GET /api/sessions/{id}/entries/{entry_id}/details`: on-demand full tool
+	 *  details for a row stripped under `?details=lazy`. Cached in memory by
+	 *  `RelayHttpClient`'s per-instance ETag/304 cache. */
+	async entryDetails(
+		sessionId: string,
+		entryId: string,
+		options: { signal?: AbortSignal } = {},
+	): Promise<Payload<"entryDetails">> {
+		return this.http.json("entryDetails", {
+			method: "GET",
+			path: `/api/sessions/${encodeURIComponent(sessionId)}/entries/${encodeURIComponent(entryId)}/details`,
+			signal: options.signal,
+		});
+	}
+
+	/** Clears per-client in-memory HTTP caches (ETag/304) on route switch or disposal. */
+	clearCache(): void {
+		this.http.clearCache();
 	}
 
 	/** The model catalogue. **The array order is the ranking** — render it as
@@ -1868,15 +1892,24 @@ export class RelayEndpoints {
 		options: Omit<SseConnectionOptions, "open"> & {
 			signal?: AbortSignal;
 			includePeers?: boolean;
+			/** Optional seed-elision digest (`?have=<digest>`). Pass a thunk so 60 s
+			 *  rotations send the newest held list digest. */
+			have?: string | (() => string | undefined);
+			/** Opt into incremental `event: sessions_delta` updates (`?delta=1`).
+			 *  Pass ONLY when live `capabilities.list_delta.available === true`. */
+			delta?: boolean | (() => boolean);
 		},
 	): RelayStream {
-		const { includePeers, ...connection } = options;
-		return this.stream(
-			`/api/sessions/events${query({
+		const { includePeers, have, delta, ...connection } = options;
+		return this.stream(() => {
+			const digest = typeof have === "function" ? have() : have;
+			const useDelta = typeof delta === "function" ? delta() : delta;
+			return `/api/sessions/events${query({
 				include_peers: includePeers ? "true" : undefined,
-			})}`,
-			connection,
-		);
+				have: digest,
+				delta: useDelta ? "1" : undefined,
+			})}`;
+		}, connection);
 	}
 
 	/** `GET /api/sessions/{id}/events`: one session's projection stream. The relay
@@ -1901,9 +1934,26 @@ export class RelayEndpoints {
 			 *  newest held digest rather than the digest captured at stream creation.
 			 *  `undefined` omits the query parameter for byte-identical legacy URLs. */
 			have?: string | (() => string | undefined);
+			/** Opt into incremental `event: projection_delta` updates (`?delta=1`).
+			 *  Pass ONLY when live `capabilities.projection_delta.available === true`. */
+			delta?: boolean;
+			/** Compact initial tail limit (`?tail=<N>`). Pass ONLY when supported by
+			 *  the live relay so legacy relays keep identical URLs. */
+			tail?: number;
+			/** Opt into lazy collapsed tool details (`?details=lazy`). Pass ONLY when
+			 *  live `capabilities.lazy_tool_details.available === true` on local sessions. */
+			details?: "lazy";
 		},
 	): RelayStream {
-		const { steerJournalOrder, inlineUi, have, ...connection } = options;
+		const {
+			steerJournalOrder,
+			inlineUi,
+			have,
+			delta,
+			tail,
+			details,
+			...connection
+		} = options;
 		const basePath = `/api/sessions/${encodeURIComponent(sessionId)}/events`;
 		return this.stream(() => {
 			const digest = typeof have === "function" ? have() : have;
@@ -1911,6 +1961,9 @@ export class RelayEndpoints {
 				steer_journal_order: steerJournalOrder ? "1" : undefined,
 				inline_ui: inlineUi ? 1 : undefined,
 				have: digest,
+				delta: delta ? "1" : undefined,
+				tail: tail !== undefined ? tail : undefined,
+				details,
 			})}`;
 		}, connection);
 	}

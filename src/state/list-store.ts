@@ -20,12 +20,16 @@
 
 import { createStore } from "zustand/vanilla";
 
-import type {
-	Capabilities,
-	NotificationsBlock,
-	SessionListFrame,
-	SessionSummary,
-	UnreadBlock,
+import {
+	type Capabilities,
+	capabilitiesSchema,
+	type NotificationsBlock,
+	notificationsBlockSchema,
+	type SessionListFrame,
+	type SessionSummary,
+	type SessionsDeltaPayload,
+	type UnreadBlock,
+	unreadBlockSchema,
 } from "../contracts";
 import { sameValue } from "../features/session/row-identity";
 
@@ -59,6 +63,9 @@ export interface ListSnapshot {
 	 *  stale cache that lacks `push_preferences` would reset the reader's mute on
 	 *  a daemon that has since gained it. */
 	liveFrameAt: number | null;
+	/** Content digest of the last applied list frame (live or warm-cached), used
+	 *  for `?have=<digest>` seed elision and `sessions_delta` base fences. */
+	lastDigest: string | null;
 	/** True while what is shown is the last good frame rather than a live one. */
 	stale: boolean;
 }
@@ -68,7 +75,10 @@ export interface ListActions {
 	applyFrame: (
 		frame: Pick<SessionListFrame, "sessions" | "degraded"> &
 			Partial<
-				Pick<SessionListFrame, "capabilities" | "unread" | "notifications">
+				Pick<
+					SessionListFrame,
+					"capabilities" | "unread" | "notifications" | "digest"
+				>
 			>,
 		at?: number,
 		connectionGeneration?: number,
@@ -76,6 +86,22 @@ export interface ListActions {
 		 *  `liveFrameAt`. Defaults to `"live"`. */
 		origin?: "live" | "cache",
 	) => void;
+	/** Confirms the currently held list matched `?have=<digest>` (`event: unchanged`).
+	 *  Marks the list live without reallocating `sessions`. Returns `false` if the
+	 *  held digest does not match (caller must reconnect with `omitHave: true`). */
+	confirmUnchanged: (
+		digest: string,
+		at?: number,
+		connectionGeneration?: number,
+	) => boolean;
+	/** Applies an incremental `event: sessions_delta` guarded by `base_digest`.
+	 *  Returns `false` on digest/generation mismatch or invalid field update
+	 *  (caller must reconnect with `omitHave: true`). */
+	applyDelta: (
+		delta: SessionsDeltaPayload,
+		at?: number,
+		connectionGeneration?: number,
+	) => boolean;
 	/** Applies the inbox counts a fresher `GET /api/notifications` answer carried,
 	 *  so the badge and the inbox's own count line agree at the same moment. */
 	applyInboxCounts: (
@@ -101,6 +127,7 @@ const INITIAL: ListSnapshot = {
 	frameCount: 0,
 	lastFrameAt: null,
 	liveFrameAt: null,
+	lastDigest: null,
 	stale: true,
 };
 
@@ -167,12 +194,18 @@ export function createListStore(deps: { now?: () => number } = {}) {
 	const withoutLiveOptIns = (capabilities: Capabilities): Capabilities => {
 		if (
 			capabilities.remote_sessions === undefined &&
-			capabilities.steer_journal_order === undefined
+			capabilities.steer_journal_order === undefined &&
+			capabilities.projection_delta === undefined &&
+			capabilities.lazy_tool_details === undefined &&
+			capabilities.list_delta === undefined
 		)
 			return capabilities;
 		const {
 			remote_sessions: _remote,
 			steer_journal_order: _steer,
+			projection_delta: _projectionDelta,
+			lazy_tool_details: _lazyToolDetails,
+			list_delta: _listDelta,
 			...rest
 		} = capabilities;
 		return rest;
@@ -230,8 +263,147 @@ export function createListStore(deps: { now?: () => number } = {}) {
 				frameCount: get().frameCount + 1,
 				lastFrameAt: at ?? now(),
 				liveFrameAt: origin === "cache" ? get().liveFrameAt : (at ?? now()),
+				lastDigest:
+					typeof frame.digest === "string" && frame.digest.length > 0
+						? frame.digest
+						: null,
 				stale: false,
 			});
+		},
+
+		confirmUnchanged(
+			digest,
+			at,
+			connectionGeneration = get().connectionGeneration,
+		) {
+			const state = get();
+			if (connectionGeneration !== state.connectionGeneration) return false;
+			if (
+				typeof digest !== "string" ||
+				digest.length === 0 ||
+				state.lastDigest !== digest
+			) {
+				return false;
+			}
+			const stamp = at ?? now();
+			set({
+				frameCount: state.frameCount + 1,
+				lastFrameAt: stamp,
+				liveFrameAt: stamp,
+				stale: false,
+			});
+			return true;
+		},
+
+		applyDelta(delta, at, connectionGeneration = get().connectionGeneration) {
+			const state = get();
+			if (connectionGeneration !== state.connectionGeneration) return false;
+			if (state.lastDigest === null || state.lastDigest !== delta.base_digest) {
+				return false;
+			}
+			const byId = new Map<string, SessionSummary>();
+			for (const row of state.sessions) {
+				byId.set(row.session_id, row);
+			}
+			for (const id of delta.remove ?? []) {
+				byId.delete(id);
+			}
+			for (const incoming of delta.upsert ?? []) {
+				const prev = byId.get(incoming.session_id);
+				byId.set(
+					incoming.session_id,
+					prev !== undefined && sameValue(prev, incoming) ? prev : incoming,
+				);
+			}
+			let ordered: SessionSummary[];
+			if (delta.order !== undefined) {
+				const seen = new Set<string>();
+				ordered = [];
+				for (const id of delta.order) {
+					const row = byId.get(id);
+					if (row !== undefined && !seen.has(id)) {
+						seen.add(id);
+						ordered.push(row);
+					}
+				}
+				// Preserve any upserted row not named in `order` defensively,
+				// though a conforming relay lists every surviving id.
+				for (const [id, row] of byId) {
+					if (!seen.has(id)) ordered.push(row);
+				}
+			} else {
+				const seen = new Set<string>();
+				ordered = [];
+				for (const prev of state.sessions) {
+					const row = byId.get(prev.session_id);
+					if (row !== undefined && !seen.has(prev.session_id)) {
+						seen.add(prev.session_id);
+						ordered.push(row);
+					}
+				}
+				for (const [id, row] of byId) {
+					if (!seen.has(id)) ordered.push(row);
+				}
+			}
+
+			let nextDegraded = state.degraded;
+			let nextCapabilities = state.capabilities;
+			let nextUnread = state.unread;
+			let nextNotifications = state.notifications;
+
+			for (const removed of delta.remove_fields ?? []) {
+				if (removed === "degraded") nextDegraded = [];
+				else if (removed === "unread") nextUnread = null;
+				else if (removed === "notifications") nextNotifications = null;
+				else if (removed === "capabilities") {
+					nextCapabilities = withoutLiveOptIns(nextCapabilities);
+				}
+			}
+
+			const fields = delta.fields;
+			if (fields) {
+				if ("degraded" in fields) {
+					if (
+						!Array.isArray(fields.degraded) ||
+						!fields.degraded.every((item) => typeof item === "string")
+					) {
+						return false;
+					}
+					nextDegraded = fields.degraded;
+				}
+				if ("capabilities" in fields) {
+					const parsed = capabilitiesSchema.safeParse(fields.capabilities);
+					if (!parsed.success) return false;
+					nextCapabilities = parsed.data;
+				}
+				if ("unread" in fields) {
+					const parsed = unreadBlockSchema.safeParse(fields.unread);
+					if (!parsed.success) return false;
+					nextUnread = parsed.data;
+				}
+				if ("notifications" in fields) {
+					const parsed = notificationsBlockSchema.safeParse(
+						fields.notifications,
+					);
+					if (!parsed.success) return false;
+					nextNotifications = admitCounts(nextNotifications, parsed.data);
+				}
+			}
+
+			const stamp = at ?? now();
+			set({
+				sessions: reuseSessions(state.sessions, ordered),
+				degraded: nextDegraded,
+				capabilities: nextCapabilities,
+				unread: nextUnread,
+				notifications: nextNotifications,
+				frameCount: state.frameCount + 1,
+				lastFrameAt: stamp,
+				liveFrameAt: stamp,
+				lastDigest: delta.digest,
+				stale: false,
+			});
+			return true;
 		},
 
 		applyInboxCounts(block, connectionGeneration) {

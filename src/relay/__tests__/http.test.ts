@@ -410,3 +410,250 @@ describe("a runtime with no fetch at all", () => {
 		}
 	});
 });
+
+describe("streaming headers, ETag/304 cache, and abort-safe GET coalescing", () => {
+	it("sends Accept: text/event-stream and Cache-Control: no-cache when streaming", async () => {
+		const { calls, fetchImpl } = captureFetch(
+			() =>
+				new Response(
+					'event: sessions\ndata: {"sessions":[],"degraded":[]}\n\n',
+					{
+						status: 200,
+						headers: { "content-type": "text/event-stream; charset=utf-8" },
+					},
+				),
+		);
+		const http = client(fetchImpl);
+		const stream = await http.stream({
+			method: "GET",
+			path: "/api/sessions/events",
+		});
+		const headers = new Headers(calls[0]?.init.headers);
+		expect(headers.get("accept")).toBe("text/event-stream");
+		expect(headers.get("cache-control")).toBe("no-cache");
+		expect(calls[0]?.init.cache).toBe("no-store");
+		await stream.release();
+	});
+
+	it("caches 200 JSON responses with ETag, sends If-None-Match, serves 304 from cache, enforces >1 MiB skip & LRU eviction, and clears on clearCache()", async () => {
+		let rev = 1;
+		const seenIfNoneMatch: Array<string | null> = [];
+		const { fetchImpl } = captureFetch(({ url, init }) => {
+			const hdrs = new Headers(init.headers);
+			const inm = hdrs.get("if-none-match");
+			seenIfNoneMatch.push(inm);
+			if (url.endsWith("/api/big")) {
+				return new Response(
+					JSON.stringify({
+						ok: true,
+						version: 1,
+						sessions: 0,
+						dist: false,
+						pad: "x".repeat(1_100_000),
+					}),
+					{
+						status: 200,
+						headers: {
+							"content-type": "application/json",
+							etag: 'W/"big-1"',
+						},
+					},
+				);
+			}
+			const currentEtag = `W/"rev-${rev}"`;
+			if (inm === currentEtag) {
+				return new Response(null, {
+					status: 304,
+					headers: { etag: currentEtag },
+				});
+			}
+			return new Response(
+				JSON.stringify({ ok: true, version: rev, sessions: 0, dist: false }),
+				{
+					status: 200,
+					headers: {
+						"content-type": "application/json",
+						etag: currentEtag,
+					},
+				},
+			);
+		});
+
+		const http = client(fetchImpl);
+		const first = await http.json("healthz", {
+			method: "GET",
+			path: "/api/models",
+		});
+		expect(first.version).toBe(1);
+		expect(seenIfNoneMatch[0]).toBeNull();
+
+		// Second call sends If-None-Match and receives 304 -> parses cached text
+		const second = await http.json("healthz", {
+			method: "GET",
+			path: "/api/models",
+		});
+		expect(second.version).toBe(1);
+		expect(seenIfNoneMatch[1]).toBe('W/"rev-1"');
+
+		// Server updates ETag -> 200 replaces cache
+		rev = 2;
+		const third = await http.json("healthz", {
+			method: "GET",
+			path: "/api/models",
+		});
+		expect(third.version).toBe(2);
+		expect(seenIfNoneMatch[2]).toBe('W/"rev-1"');
+
+		// Responses > 1 MiB are never cached
+		await http.json("healthz", { method: "GET", path: "/api/big" });
+		await http.json("healthz", { method: "GET", path: "/api/big" });
+		expect(seenIfNoneMatch.at(-1)).toBeNull();
+
+		// clearCache() wipes cached entries (route/account switch isolation)
+		http.clearCache();
+		await http.json("healthz", { method: "GET", path: "/api/models" });
+		expect(seenIfNoneMatch.at(-1)).toBeNull();
+
+		// LRU cap (64 entries): filling 65 distinct paths evicts the oldest entry
+		for (let i = 0; i < 65; i += 1) {
+			await http.json("healthz", { method: "GET", path: `/api/lru/${i}` });
+		}
+		const beforeProbe = seenIfNoneMatch.length;
+		await http.json("healthz", { method: "GET", path: "/api/lru/0" });
+		// Entry 0 was evicted -> no If-None-Match header sent
+		expect(seenIfNoneMatch[beforeProbe]).toBeNull();
+	});
+
+	it("coalesces concurrent identical GETs and isolates per-caller AbortSignal without cancelling siblings", async () => {
+		let fetchCount = 0;
+		let capturedSignal: AbortSignal | undefined;
+		const pendingFetch: { resolve: ((res: Response) => void) | null } = {
+			resolve: null,
+		};
+		const fetchImpl = (async (
+			_url: string | URL | Request,
+			init?: RequestInit,
+		) => {
+			fetchCount += 1;
+			capturedSignal = init?.signal ?? undefined;
+			return new Promise<Response>((resolve, reject) => {
+				pendingFetch.resolve = resolve;
+				init?.signal?.addEventListener("abort", () => {
+					const err = new Error("aborted");
+					err.name = "AbortError";
+					reject(err);
+				});
+			});
+		}) as unknown as typeof globalThis.fetch;
+
+		const http = client(fetchImpl);
+		const acA = new AbortController();
+		const acB = new AbortController();
+
+		const pA = http.json("healthz", {
+			method: "GET",
+			path: "/api/models",
+			signal: acA.signal,
+		});
+		const pB = http.json("healthz", {
+			method: "GET",
+			path: "/api/models",
+			signal: acB.signal,
+		});
+		// Let auth microtask dispatch the single shared fetch
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(fetchCount).toBe(1);
+
+		// Aborting caller A rejects ONLY caller A without aborting the shared fetch
+		acA.abort();
+		await expect(pA).rejects.toMatchObject({
+			kind: "transport",
+			message: expect.stringMatching(/abort/i),
+		});
+		expect(capturedSignal?.aborted).toBe(false);
+
+		// Resolve shared fetch -> caller B succeeds cleanly
+		pendingFetch.resolve?.(
+			new Response(
+				JSON.stringify({ ok: true, version: 5, sessions: 0, dist: false }),
+				{
+					status: 200,
+					headers: { "content-type": "application/json" },
+				},
+			),
+		);
+		await expect(pB).resolves.toMatchObject({ ok: true, version: 5 });
+
+		// When ALL coalesced callers abort, the shared underlying AbortController aborts too
+		const acC = new AbortController();
+		const acD = new AbortController();
+		const pC = http.json("healthz", {
+			method: "GET",
+			path: "/api/commands",
+			signal: acC.signal,
+		});
+		const pD = http.json("healthz", {
+			method: "GET",
+			path: "/api/commands",
+			signal: acD.signal,
+		});
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(fetchCount).toBe(2);
+		acC.abort();
+		await expect(pC).rejects.toMatchObject({
+			kind: "transport",
+			message: expect.stringMatching(/abort/i),
+		});
+		expect(capturedSignal?.aborted).toBe(false);
+		acD.abort();
+		await expect(pD).rejects.toMatchObject({
+			kind: "transport",
+			message: expect.stringMatching(/abort/i),
+		});
+		expect(capturedSignal?.aborted).toBe(true);
+	});
+
+	it("still refuses opaque redirects (status 0) on ETag-cached GETs instead of treating 304 as a redirect", async () => {
+		let callCount = 0;
+		const fetchImpl = (async () => {
+			callCount += 1;
+			if (callCount === 1) {
+				return new Response(
+					JSON.stringify({ ok: true, version: 1, sessions: 0, dist: false }),
+					{
+						status: 200,
+						headers: {
+							"content-type": "application/json",
+							etag: 'W/"health-v1"',
+						},
+					},
+				);
+			}
+			// Simulate browser `redirect: "manual"` opaque redirect (e.g. proxy auth redirect)
+			return {
+				type: "opaqueredirect",
+				status: 0,
+				ok: false,
+				headers: new Headers(),
+				body: null,
+				text: async () => "",
+			} as unknown as Response;
+		}) as unknown as typeof globalThis.fetch;
+
+		const http = client(fetchImpl);
+		const seeded = await http.json("healthz", {
+			method: "GET",
+			path: "/healthz",
+		});
+		expect(seeded.version).toBe(1);
+
+		await expect(
+			http.json("healthz", { method: "GET", path: "/healthz" }),
+		).rejects.toMatchObject({
+			kind: "transport",
+			status: 0,
+		});
+	});
+});

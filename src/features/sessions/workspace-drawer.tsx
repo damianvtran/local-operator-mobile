@@ -4,6 +4,7 @@ import {
 	type ReactNode,
 	useCallback,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -179,26 +180,43 @@ export const WorkspaceDrawerProvider = ({
 		) : (
 			children
 		);
+	const contextValue = useMemo(
+		() => ({
+			mode,
+			bridgeAdapter,
+			open,
+			close,
+			progress,
+			visible,
+			prime,
+			reveal,
+			abandon,
+			settle,
+			resume: resumeProgress,
+			selectMode,
+			newChatRequest,
+			consumeNewChatRequest,
+			setAgentsPresentation,
+		}),
+		[
+			mode,
+			bridgeAdapter,
+			open,
+			close,
+			progress,
+			visible,
+			prime,
+			reveal,
+			abandon,
+			settle,
+			resumeProgress,
+			selectMode,
+			newChatRequest,
+			consumeNewChatRequest,
+		],
+	);
 	return (
-		<WorkspaceDrawerContext.Provider
-			value={{
-				mode,
-				bridgeAdapter,
-				open,
-				close,
-				progress,
-				visible,
-				prime,
-				reveal,
-				abandon,
-				settle,
-				resume: resumeProgress,
-				selectMode,
-				newChatRequest,
-				consumeNewChatRequest,
-				setAgentsPresentation,
-			}}
-		>
+		<WorkspaceDrawerContext.Provider value={contextValue}>
 			{page}
 			<ConversationsDrawer
 				visible={visible}
