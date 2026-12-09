@@ -1,4 +1,8 @@
 import { View } from "react-native";
+import {
+	isReplyQuoteOpen,
+	type ReplyQuoteOpen,
+} from "@/features/session/reply-quote-open";
 import { useTokenColor } from "@/ui/appearance";
 import { cx } from "@/ui/variants";
 import { SelectableLeafText, SelectableMessage } from "./selectable-message";
@@ -20,18 +24,6 @@ export function splitReplyContext(text: string) {
 		body = body.slice(match[0].length);
 	}
 	return { body: quotes.length > 0 ? body.trim() : body, quotes };
-}
-
-export type ReplyQuoteOpen = {
-	defaultOpen: boolean;
-	overrides?: ReadonlyMap<number, boolean>;
-};
-
-export function isReplyQuoteOpen(
-	state: ReplyQuoteOpen | undefined,
-	offset: number,
-) {
-	return state?.overrides?.get(offset) ?? state?.defaultOpen ?? false;
 }
 
 export function ReplyContext({

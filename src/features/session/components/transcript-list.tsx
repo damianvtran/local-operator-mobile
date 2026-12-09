@@ -28,10 +28,6 @@ import { JumpToLatestChip } from "@/features/session/components/jump-to-latest-c
 import { OlderHistoryEdge } from "@/features/session/components/older-history-edge";
 import { QuietGroupBar } from "@/features/session/components/quiet-group-bar";
 import {
-	isReplyQuoteOpen,
-	type ReplyQuoteOpen,
-} from "@/features/session/components/reply-context";
-import {
 	SupplementBlock,
 	type SupplementClient,
 } from "@/features/session/components/supplement-block";
@@ -86,6 +82,10 @@ import {
 	type ReaderScrollHold,
 	restsAtTail,
 } from "@/features/session/reader-scroll-hold";
+import {
+	isReplyQuoteOpen,
+	type ReplyQuoteOpen,
+} from "@/features/session/reply-quote-open";
 import {
 	reuseItems,
 	reuseMap,

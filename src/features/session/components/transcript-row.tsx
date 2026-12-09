@@ -63,6 +63,7 @@ import {
 	toolRowSummary,
 	transcriptRowTestID,
 } from "@/features/session/projection";
+import type { ReplyQuoteOpen } from "@/features/session/reply-quote-open";
 import { StreamArrivalContext } from "@/features/session/stream-arrival";
 import {
 	USER_BUBBLE_FRAME_CLASS,
@@ -81,11 +82,7 @@ import { useTheme } from "@/ui/appearance";
 import { useComposedDir, useIsRTL } from "@/ui/direction";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { cx } from "@/ui/variants";
-import {
-	ReplyContext,
-	type ReplyQuoteOpen,
-	splitReplyContext,
-} from "./reply-context";
+import { ReplyContext, splitReplyContext } from "./reply-context";
 import { TranscriptFiles } from "./transcript-files";
 
 /**
