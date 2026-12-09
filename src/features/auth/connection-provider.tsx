@@ -198,6 +198,10 @@ import {
 } from "./stream-health-reason";
 import { webRelayNameOverride } from "./web-relay-name";
 
+/** Shared sign-in expiry copy used by discovery 401 and optimistic cold-start
+ *  reconciliation so both surfaces present the exact same sentence. */
+const RADIENT_SESSION_EXPIRED_MESSAGE = "Your Radient session expired.";
+
 /**
  * The three stores, as process-wide singletons.
  *
@@ -1233,9 +1237,10 @@ export const ConnectionProvider = ({
 					 * stream that did not ask would drop the remote rows the cold-start
 					 * GET painted — the flap the relay's contract warns about. */
 					includePeers: true,
-					have: omitHave
-						? undefined
-						: () => listStore.getState().lastDigest ?? undefined,
+					/* Always pass `have=` (empty string on cold start or forced resync)
+					 * so daemons matching `daemon.py:9370` stamp `"digest"` on the
+					 * initial `event: sessions` seed instead of omitting it. */
+					have: omitHave ? "" : () => listStore.getState().lastDigest ?? "",
 					delta: () => listDeltaDeclared(listStore.getState()),
 					onFrame: (frame) => {
 						if (!mine()) return;
@@ -1711,6 +1716,49 @@ export const ConnectionProvider = ({
 		});
 		return () => subscription.remove();
 	}, []);
+
+	/** Full route teardown shared by optimistic cold-start reconciliation
+	 *  (401 revocation or missing/unready/hostname-changed tunnel). Clears
+	 *  every transport handle, RAM store, warm scope, retry ref, and retires
+	 *  the tunnel manager cleanly without leaving leaked streams or caches. */
+	const teardownOptimisticRoute = useCallback(
+		(options: { suspendAuth: boolean; revokeManager: boolean }) => {
+			cancelColdStale();
+			liveAdmissionRef.current = null;
+			warmScope = null;
+			if (options.suspendAuth) startupAuthorizationLifecycle.suspend();
+			agentAvatarCache.clear();
+			stopStream();
+			stopConfig();
+			unregisterWarmSync.current?.();
+			unregisterWarmSync.current = null;
+			clientRef.current?.clearCache();
+			clientRef.current = null;
+			const manager = managerRef.current;
+			managerRef.current = null;
+			void nativeCredentialRetirement.retire(
+				manager,
+				undefined,
+				options.revokeManager,
+			);
+			retryRef.current = null;
+			routeRetryRef.current = null;
+			setLastError(null);
+			setDiagnosticError(null);
+			setStreamHealth("idle");
+			setStreamHealthReason(null);
+			sessionStreamPool.clearAll();
+			sessions.getState().reset();
+			catalogueStore.getState().reset();
+			listStore.getState().reset();
+			configStore.getState().reset();
+			connectionStore.getState().endRoute();
+			// Bump linger epoch after advancing `revision` so an unmounting
+			// `<Session />` cannot re-park the torn-down route's socket.
+			sessionStreamPool.clearAll();
+		},
+		[cancelColdStale, stopConfig, stopStream],
+	);
 
 	/** Retire the old client before publishing a provisional route. Its address
 	 * is useful for loading/refusal UI, but must not carry protected requests. */
@@ -2234,7 +2282,7 @@ export const ConnectionProvider = ({
 					if (mountedRef.current) setRestoredAccount(false);
 					connectionStore.getState().noteFailure({
 						surface: "sign-in",
-						displayableMessage: "Your Radient session expired.",
+						displayableMessage: RADIENT_SESSION_EXPIRED_MESSAGE,
 					});
 					return;
 				}
@@ -3025,13 +3073,13 @@ export const ConnectionProvider = ({
 			let ownsGrant = radientAccessRef.current?.capture();
 			const revision = connectionStore.getState().revision;
 			const authorizationRevision = startupAuthorizationLifecycle.getRevision();
-			let optimisticActive = false;
+			let expectedRevision = revision;
+			let expectedAuthRevision = authorizationRevision;
 			const isCurrent = () =>
 				mountedRef.current &&
 				!cancelledRef.current &&
-				(optimisticActive ||
-					(connectionStore.getState().revision === revision &&
-						startupAuthorizationLifecycle.isCurrent(authorizationRevision)));
+				connectionStore.getState().revision === expectedRevision &&
+				startupAuthorizationLifecycle.isCurrent(expectedAuthRevision);
 			/* The decision is `planRestore` and the carrying-out is `carryOutRestore`,
 			 *  both data/injectable and therefore testable; this wires them to the
 			 *  live storage, the live refresh and the list's own discovery. See that
@@ -3090,49 +3138,67 @@ export const ConnectionProvider = ({
 						}
 						if (!isCurrent() || !ownsGrant?.()) return;
 						// Launch optimistic computer restore ONE synchronous tick BEFORE
-						// `refreshComputers()` so `beginRoute()` bumps `startupAuthorizationLifecycle`
-						// first, and `refreshComputers()` captures that exact revision while
-						// running `/v1/tunnels` completely in parallel over the network.
-						optimisticActive = true;
+						// `refreshComputers()` so `beginRoute()` bumps `connectionStore.revision`
+						// and `startupAuthorizationLifecycle` first; pin BOTH revisions so any
+						// manual route switch or sign-out during discovery supersedes us cleanly.
 						const optimisticTunnelId = optimistic.computer.tunnelId;
 						const selectPromise = selectRef.current(optimistic.computer, {
 							preAdoptedSession: optimistic.adopted,
 						});
+						const optimisticRevision = connectionStore.getState().revision;
+						expectedRevision = optimisticRevision;
+						expectedAuthRevision = startupAuthorizationLifecycle.getRevision();
 						const discoveryPromise = refreshComputers();
 						await Promise.all([selectPromise, discoveryPromise]);
 						if (!mountedRef.current || cancelledRef.current) return;
 						const currentState = connectionStore.getState();
 						const stillOnOptimistic =
+							currentState.revision === optimisticRevision &&
 							currentState.route?.mode === "radient" &&
 							currentState.tunnelId === optimisticTunnelId;
 						// Case 1: discovery proved the OAuth grant is revoked (401).
-						// Immediately tear down the optimistic route if it went live.
+						// Immediately tear down the optimistic route if it was not superseded.
 						if (tokensRef.current === null) {
 							if (stillOnOptimistic) {
-								stopStream();
-								stopConfig();
-								clientRef.current?.clearCache();
-								clientRef.current = null;
-								connectionStore.getState().endRoute();
+								teardownOptimisticRoute({
+									suspendAuth: false,
+									revokeManager: true,
+								});
+								setRestoredAccount(false);
 								connectionStore.getState().noteFailure({
 									surface: "sign-in",
-									displayableMessage: "Your Radient session expired.",
+									displayableMessage: RADIENT_SESSION_EXPIRED_MESSAGE,
 								});
 							}
 							return;
 						}
-						// Case 2: discovery succeeded (no unreachable/rejected failure),
-						// verify the optimistic tunnel is still listed and ready.
-						if (currentState.discoveryFailure === null && stillOnOptimistic) {
+						// Case 2: discovery succeeded under the SAME grant and optimistic
+						// revision — verify the tunnel is still listed, auto-openable, and
+						// still bound to the exact same hostname.
+						if (
+							ownsGrant?.() &&
+							currentState.discoveryFailure === null &&
+							stillOnOptimistic
+						) {
 							const discovered = currentState.computers.find(
 								(c) => c.tunnelId === optimisticTunnelId,
 							);
-							if (!discovered || !autoOpenable(discovered)) {
-								stopStream();
-								stopConfig();
-								clientRef.current?.clearCache();
-								clientRef.current = null;
-								connectionStore.getState().endRoute();
+							const hostnameMatches =
+								discovered !== undefined &&
+								currentState.route?.mode === "radient" &&
+								discovered.hostname === currentState.route.hostname;
+							if (
+								!discovered ||
+								!autoOpenable(discovered) ||
+								!hostnameMatches
+							) {
+								const freshComputers = currentState.computers;
+								teardownOptimisticRoute({
+									suspendAuth: true,
+									revokeManager: false,
+								});
+								// Preserve freshly discovered computers for the picker screen.
+								connectionStore.getState().setComputers(freshComputers);
 							}
 						}
 						return;
@@ -3180,8 +3246,7 @@ export const ConnectionProvider = ({
 			holdRadientTokens,
 			refreshAccountTokens,
 			recordDiagnostic,
-			stopStream,
-			stopConfig,
+			teardownOptimisticRoute,
 		],
 	);
 

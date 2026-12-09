@@ -241,7 +241,13 @@ function utf8ByteLength(text: string): number {
 }
 
 function isRedirectStatus(status: number): boolean {
-	return status >= 300 && status < 400;
+	return (
+		status === 301 ||
+		status === 302 ||
+		status === 303 ||
+		status === 307 ||
+		status === 308
+	);
 }
 
 /**
@@ -293,9 +299,11 @@ export class RelayHttpClient {
 		this.diagnostic = options.diagnostic ?? "relay";
 	}
 
-	/** Drops all cached ETag entries and aborts/clears any coalesced GET map
-	 *  state. Called on route switch/disposal so cached representations never
-	 *  outlive the client's route or account. */
+	/** Drops all cached ETag entries and resets byte accounting. In-flight
+	 *  coalesced GET entries are left to settle or abort via their callers'
+	 *  signals so awaiting callers are never stranded. Called on route
+	 *  switch/disposal so cached representations never outlive the client's
+	 *  route or account. */
 	clearCache(): void {
 		this.etagCache.clear();
 		this.etagCacheBytes = 0;

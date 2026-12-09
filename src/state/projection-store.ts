@@ -256,6 +256,9 @@ export function createProjectionStore() {
 				"digest",
 				"session_id",
 				"version",
+				"__proto__",
+				"constructor",
+				"prototype",
 			]);
 			if (delta.remove_meta) {
 				for (const key of delta.remove_meta) {

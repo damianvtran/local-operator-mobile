@@ -531,6 +531,15 @@ function mockContentDigest(value: unknown): string {
 		.slice(0, 16);
 }
 
+const LAZY_EXEMPT_TOOLS = new Set([
+	"generate_image",
+	"generate_video",
+	"generate_voiceover",
+	"generate_sound_effect",
+	"ask",
+]);
+const PYTHON_REPR_ARG_PATTERN = /[A-Za-z_]\w*=['"]/;
+
 /** Lazy tool-detail stripping mirroring `local_operator/mobile/projection.py`
  *  so mock-relay `?details=lazy` preserves collapsed ToolRow parity 100%. */
 function stripLazyToolDetails(
@@ -538,35 +547,70 @@ function stripLazyToolDetails(
 ): SessionProjection["transcript"] {
 	return entries.map((entry) => {
 		if (entry.kind !== "tool") return entry;
+		if (
+			entry.tool_state !== "done" &&
+			entry.tool_state !== "failed" &&
+			entry.tool_state !== "interrupted"
+		) {
+			return entry;
+		}
 		const details = entry.details;
 		if (!details || typeof details !== "object") return entry;
-		const keys = Object.keys(details);
+		const detailsObj = details as Record<string, unknown>;
+		if (detailsObj.user_run === true) return entry;
+		const toolNameNorm = entry.tool_name.trim().toLowerCase();
+		if (LAZY_EXEMPT_TOOLS.has(toolNameNorm)) return entry;
+		const keys = Object.keys(detailsObj);
 		if (keys.length === 0) return entry;
-		const isSpecial =
-			entry.tool_name === "user_run" ||
-			entry.tool_name === "delivery" ||
-			entry.tool_name === "bridge_row" ||
-			entry.tool_name === "todo" ||
-			entry.tool_name === "jobs";
-		const detailsArgs = (details as Record<string, unknown>).args;
-		const argsJson =
-			detailsArgs !== undefined && detailsArgs !== null
-				? JSON.stringify(detailsArgs)
-				: "";
-		const summaryTrimmed =
-			typeof entry.summary === "string" ? entry.summary.trim() : "";
-		const keepArgs =
-			detailsArgs !== undefined &&
-			(isSpecial ||
-				argsJson.length <= 256 ||
-				summaryTrimmed.length === 0 ||
-				summaryTrimmed.toLowerCase() === entry.tool_name.toLowerCase());
-		const nextDetails: Record<string, unknown> = keepArgs
-			? { args: detailsArgs }
-			: {};
-		const strippedSomething =
-			keys.some((k) => k !== "args") ||
-			(!keepArgs && detailsArgs !== undefined);
+
+		const nextDetails: Record<string, unknown> = {};
+		let strippedSomething = false;
+
+		for (const [key, value] of Object.entries(detailsObj)) {
+			if (
+				key === "user_run" ||
+				key === "delivery" ||
+				key === "bridge_row" ||
+				key === "bridge_copy"
+			) {
+				nextDetails[key] = value;
+				continue;
+			}
+			if (key === "output" || key === "diff" || key === "partial") {
+				const nonEmpty =
+					value !== undefined &&
+					value !== null &&
+					value !== "" &&
+					!(Array.isArray(value) && value.length === 0);
+				if (nonEmpty) strippedSomething = true;
+				continue;
+			}
+			if (key === "args") {
+				const argsJson =
+					value !== undefined && value !== null ? JSON.stringify(value) : "";
+				const summaryTrimmed =
+					typeof entry.summary === "string" ? entry.summary.trim() : "";
+				const keepArgs =
+					argsJson.length <= 256 ||
+					summaryTrimmed.length === 0 ||
+					summaryTrimmed.toLowerCase() === toolNameNorm ||
+					PYTHON_REPR_ARG_PATTERN.test(summaryTrimmed);
+				if (keepArgs) {
+					nextDetails.args = value;
+				} else if (
+					(toolNameNorm === "todo" || toolNameNorm === "jobs") &&
+					isRecord(value) &&
+					"op" in value
+				) {
+					nextDetails.args = { op: value.op };
+					strippedSomething = true;
+				} else if (value !== undefined && value !== null) {
+					strippedSomething = true;
+				}
+				continue;
+			}
+			nextDetails[key] = value;
+		}
 		if (!strippedSomething) return entry;
 		return {
 			...entry,
@@ -4011,6 +4055,9 @@ export function createRelay(options: RelayOptions = {}) {
 					const cloned = structuredClone(frame);
 					if (tailCount !== null && cloned.transcript.length > tailCount) {
 						cloned.transcript = cloned.transcript.slice(-tailCount);
+						cloned.transcript_has_older = true;
+						delete (cloned as { transcript_head_pinned?: boolean })
+							.transcript_head_pinned;
 					}
 					if (lazyDetails) {
 						cloned.transcript = stripLazyToolDetails(cloned.transcript);

@@ -4,7 +4,14 @@ import {
 	MessageSquareOff,
 	MessagesSquare,
 } from "lucide-react-native";
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+	useCallback,
+	useContext,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	Pressable,
 	ScrollView,
@@ -389,21 +396,33 @@ export const ToolRow = ({
 		lazyState.entryId === entry.id
 			? lazyState
 			: { entryId: entry.id, status: "idle" as const, details: null };
-	const needsLazyLoad =
-		open &&
-		entry.details_lazy === true &&
-		loadEntryDetails !== undefined &&
-		currentLazy.status === "idle";
+	const currentLazyRef = useRef(currentLazy);
+	currentLazyRef.current = currentLazy;
 
 	useEffect(() => {
 		void lazyRetryNonce;
-		if (!needsLazyLoad || loadEntryDetails === undefined) return;
-		let active = true;
+		if (
+			!open ||
+			entry.details_lazy !== true ||
+			loadEntryDetails === undefined
+		) {
+			return;
+		}
 		const targetId = entry.id;
+		// Skip refetch if this exact row already resolved; do NOT put
+		// `currentLazy.status` in effect deps, or setting `status: "loading"`
+		// triggers cleanup (`cancelled = true`) and drops the in-flight response.
+		if (
+			currentLazyRef.current.entryId === targetId &&
+			currentLazyRef.current.status === "loaded"
+		) {
+			return;
+		}
+		let cancelled = false;
 		setLazyState({ entryId: targetId, status: "loading", details: null });
 		void loadEntryDetails(targetId).then(
 			(resolved) => {
-				if (!active) return;
+				if (cancelled) return;
 				if (resolved === null) {
 					setLazyState({ entryId: targetId, status: "error", details: null });
 				} else {
@@ -415,19 +434,18 @@ export const ToolRow = ({
 				}
 			},
 			() => {
-				if (!active) return;
+				if (cancelled) return;
 				setLazyState({ entryId: targetId, status: "error", details: null });
 			},
 		);
 		return () => {
-			active = false;
+			cancelled = true;
 		};
-	}, [needsLazyLoad, loadEntryDetails, entry.id, lazyRetryNonce]);
+	}, [open, entry.details_lazy, entry.id, loadEntryDetails, lazyRetryNonce]);
 
 	const retryLazyDetails = useCallback(() => {
-		setLazyState({ entryId: entry.id, status: "idle", details: null });
 		setLazyRetryNonce((nonce) => nonce + 1);
-	}, [entry.id]);
+	}, []);
 
 	const resolvedEntry = useMemo(
 		() =>
@@ -718,6 +736,7 @@ export const ToolRow = ({
 					{entry.details_lazy === true && currentLazy.status === "error" ? (
 						<Pressable
 							accessibilityRole={ROLE.button}
+							accessibilityLabel={t("mobile.common.try_again")}
 							onPress={retryLazyDetails}
 							className="self-start rounded-sm py-1 active:bg-row-hover"
 						>

@@ -271,7 +271,7 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 	 *  capabilities, HTTP/SSE frames, and all U-08 scenes/checks/thresholds are
 	 *  unchanged; source identity only. */
 	"tools/mock-relay/relay.ts":
-		"6cd464936d6d9765912cba805d2c7002e00d67658ad176b89a5b9fa79afc53c8",
+		"15e4f75522fe65e37741ec8f4d7d997050e72eae153b83c5ea49400e4637f6ec",
 	/* Inline-chart redesign: the chart dataset gains the operator's Datadog
 	 * series, a 32-day line, a long-label bar and a 12-slice pie; round-1
 	 * remediation ends the 32-day line on a real date (Nov 1, not Oct 32). Data

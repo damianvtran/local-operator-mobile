@@ -154,11 +154,15 @@ vi.mock("@/features/auth/tunnel-storage", async (importOriginal) => {
 
 import {
 	ConnectionProvider,
+	configStore,
 	connectionStore,
+	currentWarmScope,
 	listStore,
 	useConnection,
 } from "@/features/auth/connection-provider";
 import { ledgerFor, resumeHeld } from "@/features/session/outbox-host";
+import { sessions } from "@/features/session/runtime";
+import { catalogueStore } from "@/state/catalogue-store";
 
 function validOauth(overrides: Partial<RadientTokens> = {}): RadientTokens {
 	return {
@@ -294,6 +298,10 @@ describe("ConnectionProvider optimistic cold start, revocation teardown, and sta
 		tunnelsBody: unknown;
 		tombstone?: boolean;
 		oauthUnavailable?: boolean;
+		tunnelsDelayMs?: number;
+		onDiscoveryStarted?: (
+			conn: ReturnType<typeof useConnection>,
+		) => Promise<void> | void;
 	}) {
 		const authStorage = new SecureStorage(memorySecureStore());
 		configureStartupAuthorizationStorage({
@@ -302,24 +310,38 @@ describe("ConnectionProvider optimistic cold start, revocation teardown, and sta
 		});
 		connectionStore.getState().endRoute();
 		listStore.getState().reset();
+		sessions.getState().reset();
+		catalogueStore.getState().reset();
+		configStore.getState().reset();
 
-		const requestedPaths: Array<{ path: string; at: number }> = [];
+		const requestedPaths: Array<{
+			path: string;
+			search: string;
+			at: number;
+		}> = [];
+		let tunnelsRespondedAt = Number.POSITIVE_INFINITY;
 		const startMs = performance.now();
 		const openRes = new Set<ServerResponse>();
+		let latestConn: ReturnType<typeof useConnection> | null = null;
 
 		const server = createServer((req: IncomingMessage, res: ServerResponse) => {
 			const url = new URL(req.url ?? "/", "http://127.0.0.1");
 			requestedPaths.push({
 				path: url.pathname,
+				search: url.search,
 				at: performance.now() - startMs,
 			});
 			if (url.pathname === "/v1/tunnels") {
+				if (config.onDiscoveryStarted && latestConn) {
+					void config.onDiscoveryStarted(latestConn);
+				}
 				setTimeout(() => {
+					tunnelsRespondedAt = performance.now() - startMs;
 					res.writeHead(config.tunnelsStatus, {
 						"content-type": "application/json",
 					});
 					res.end(JSON.stringify(config.tunnelsBody));
-				}, 50);
+				}, config.tunnelsDelayMs ?? 120);
 				return;
 			}
 			if (url.pathname === "/v1/auth/oauth/token") {
@@ -328,10 +350,15 @@ describe("ConnectionProvider optimistic cold start, revocation teardown, and sta
 				return;
 			}
 			if (url.pathname === "/api/sessions/events") {
+				// Enforce REAL Python `daemon.py:9370` semantics: only stamp `digest`
+				// when `?have=` is present OR `?delta=1` is requested!
+				const wantDigest =
+					url.searchParams.has("have") || url.searchParams.get("delta") === "1";
+				const body = wantDigest
+					? { sessions: [], degraded: [], capabilities: {}, digest: "list-d1" }
+					: { sessions: [], degraded: [], capabilities: {} };
 				res.writeHead(200, { "content-type": "text/event-stream" });
-				res.write(
-					`event: sessions\ndata: ${JSON.stringify({ sessions: [], degraded: [], capabilities: {}, digest: "list-d1" })}\n\n`,
-				);
+				res.write(`event: sessions\ndata: ${JSON.stringify(body)}\n\n`);
 				openRes.add(res);
 				req.on("close", () => openRes.delete(res));
 				return;
@@ -347,7 +374,17 @@ describe("ConnectionProvider optimistic cold start, revocation teardown, and sta
 			}
 			if (url.pathname === "/api/models") {
 				res.writeHead(200, { "content-type": "application/json" });
-				res.end(JSON.stringify({ models: [], default: null }));
+				res.end(
+					JSON.stringify({
+						models: [{ id: "m1", label: "Model 1", provider: "test" }],
+						default: "m1",
+					}),
+				);
+				return;
+			}
+			if (url.pathname === "/api/sessions") {
+				res.writeHead(200, { "content-type": "application/json" });
+				res.end(JSON.stringify({ sessions: [], degraded: [] }));
 				return;
 			}
 			res.writeHead(404);
@@ -398,6 +435,7 @@ describe("ConnectionProvider optimistic cold start, revocation teardown, and sta
 
 		function Probe() {
 			const conn = useConnection();
+			latestConn = conn;
 			if (prevRelay !== null && prevRelay !== conn.relay) {
 				relayChanges += 1;
 			}
@@ -426,19 +464,21 @@ describe("ConnectionProvider optimistic cold start, revocation teardown, and sta
 			);
 		});
 		await act(async () => {
-			await new Promise((resolve) => setTimeout(resolve, 220));
+			await new Promise((resolve) => setTimeout(resolve, 260));
 		});
 
 		return {
 			connectionStore,
 			listStore,
 			requestedPaths,
+			tunnelsRespondedAt,
 			relayChanges,
 			modelsEffectRuns,
+			base,
 		};
 	}
 
-	it("connects optimistically in parallel with /v1/tunnels and keeps relay stable (1 /api/models)", async () => {
+	it("connects optimistically in parallel with /v1/tunnels, requests ?have= to populate listStore.lastDigest on frame 1, and keeps relay stable", async () => {
 		const res = await runProviderScenario({
 			tunnelsStatus: 200,
 			tunnelsBody: {
@@ -460,11 +500,13 @@ describe("ConnectionProvider optimistic cold start, revocation teardown, and sta
 		});
 		expect(res.connectionStore.getState().phase).toBe("live");
 		expect(res.listStore.getState().liveFrameAt).not.toBeNull();
+		// Real daemon.py:9370 semantics: first seed only stamps digest because client sent `?have=`!
+		expect(res.listStore.getState().lastDigest).toBe("list-d1");
 		expect(res.requestedPaths.some((r) => r.path === "/v1/tunnels")).toBe(true);
 		expect(
 			res.requestedPaths.some((r) => r.path === "/api/sessions/events"),
 		).toBe(true);
-		// Optimistic SSE fired IN PARALLEL with /v1/tunnels (before the 50ms discovery delay!)
+		// Optimistic SSE fired IN PARALLEL with /v1/tunnels (arrived BEFORE /v1/tunnels even responded!)
 		const tunnelsReq = res.requestedPaths.find((r) => r.path === "/v1/tunnels");
 		const sseReq = res.requestedPaths.find(
 			(r) => r.path === "/api/sessions/events",
@@ -472,14 +514,15 @@ describe("ConnectionProvider optimistic cold start, revocation teardown, and sta
 		expect(tunnelsReq).toBeDefined();
 		expect(sseReq).toBeDefined();
 		if (tunnelsReq && sseReq) {
-			expect(Math.abs(sseReq.at - tunnelsReq.at)).toBeLessThan(40);
+			expect(sseReq.at).toBeLessThan(res.tunnelsRespondedAt);
+			expect(new URLSearchParams(sseReq.search).has("have")).toBe(true);
 		}
 		// Stable relay fired /api/models exactly ONCE!
 		expect(res.modelsEffectRuns).toBe(1);
 		expect(res.relayChanges).toBeLessThanOrEqual(1);
 	});
 
-	it("tears down optimistic route immediately when /v1/tunnels returns 401 unauthorized", async () => {
+	it("runs full route teardown (stores, warm scope, route) when /v1/tunnels returns 401 unauthorized", async () => {
 		const res = await runProviderScenario({
 			tunnelsStatus: 401,
 			tunnelsBody: { error: "unauthorized" },
@@ -487,15 +530,95 @@ describe("ConnectionProvider optimistic cold start, revocation teardown, and sta
 		const state = res.connectionStore.getState();
 		expect(state.route).toBeNull();
 		expect(state.surface).toBe("sign-in");
+		expect(state.detail).toBe("Your Radient session expired.");
+		expect(res.listStore.getState().frameCount).toBe(0);
+		expect(Object.keys(sessions.getState().entries)).toHaveLength(0);
+		expect(Object.keys(catalogueStore.getState().scopes)).toHaveLength(0);
+		expect(currentWarmScope()).toBeNull();
 	});
 
-	it("tears down optimistic route cleanly when /v1/tunnels succeeds without the optimistic tunnel", async () => {
+	it("runs full route teardown when /v1/tunnels succeeds without the optimistic tunnel, preserving discovered computers", async () => {
+		const otherHost = "fedcba9876543210fedcba9876543210-lop.radienthq.com";
 		const res = await runProviderScenario({
 			tunnelsStatus: 200,
-			tunnelsBody: { msg: "ok", result: [] },
+			tunnelsBody: {
+				msg: "ok",
+				result: [
+					{
+						id: "tun-other-2",
+						name: "Studio Mac",
+						hostname: otherHost,
+						status: "active",
+						updated_at: "2026-12-08T20:00:00Z",
+						billing: { active: true, eligible: true },
+						harnesses: [
+							{ id: "local-operator", enabled: true, hostname: otherHost },
+						],
+					},
+				],
+			},
 		});
 		const state = res.connectionStore.getState();
 		expect(state.route).toBeNull();
+		expect(res.listStore.getState().frameCount).toBe(0);
+		expect(currentWarmScope()).toBeNull();
+		// Freshly discovered computers stay available for the picker screen!
+		expect(state.computers.map((c) => c.tunnelId)).toEqual(["tun-other-2"]);
+	});
+
+	it("tears down optimistic route when /v1/tunnels reports a changed hostname for the same tunnelId", async () => {
+		const rotatedHost = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-lop.radienthq.com";
+		const res = await runProviderScenario({
+			tunnelsStatus: 200,
+			tunnelsBody: {
+				msg: "ok",
+				result: [
+					{
+						id: TUNNEL_ID,
+						name: "Work MacBook",
+						hostname: rotatedHost,
+						status: "active",
+						updated_at: "2026-12-08T20:05:00Z",
+						billing: { active: true, eligible: true },
+						harnesses: [
+							{ id: "local-operator", enabled: true, hostname: rotatedHost },
+						],
+					},
+				],
+			},
+		});
+		const state = res.connectionStore.getState();
+		expect(state.route).toBeNull();
+		expect(res.listStore.getState().frameCount).toBe(0);
+		expect(currentWarmScope()).toBeNull();
+		expect(state.computers[0]?.hostname).toBe(rotatedHost);
+	});
+
+	it("does not clobber a manual route switch performed while background discovery is in flight", async () => {
+		let switched = false;
+		const res = await runProviderScenario({
+			tunnelsStatus: 200,
+			tunnelsDelayMs: 90,
+			tunnelsBody: { msg: "ok", result: [] },
+			onDiscoveryStarted: () => {
+				if (switched) return;
+				switched = true;
+				// Simulate the user manually switching to a custom route mid-discovery.
+				setTimeout(() => {
+					connectionStore.getState().startRoute({
+						mode: "custom",
+						baseUrl: "http://127.0.0.1:9",
+						allowInsecure: true,
+					});
+				}, 15);
+			},
+		});
+		const state = res.connectionStore.getState();
+		expect(state.route).toEqual({
+			mode: "custom",
+			baseUrl: "http://127.0.0.1:9",
+			allowInsecure: true,
+		});
 	});
 
 	it("tombstone never auto-connects or hits /v1/tunnels", async () => {

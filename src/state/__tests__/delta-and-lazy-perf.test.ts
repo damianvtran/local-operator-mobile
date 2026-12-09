@@ -252,6 +252,25 @@ describe("ProjectionStore.applyDelta", () => {
 		expect(Object.is(after1[0], after2[0])).toBe(true);
 		expect(Object.is(after1[2], after2[1])).toBe(true);
 		expect(after2[2]).toEqual(newRow);
+
+		// 3. Prototype-pollution keys in meta/remove_meta are ignored cleanly.
+		const res3 = store.getState().applyDelta(
+			"sess-1",
+			{
+				session_id: "sess-1",
+				base_version: 3,
+				version: 4,
+				meta: JSON.parse(
+					'{"__proto__":{"polluted":true},"constructor":{"bad":1},"prototype":{"bad":2},"activity":"safe"}',
+				) as Record<string, unknown>,
+				remove_meta: ["__proto__", "constructor", "prototype"],
+			},
+			owner,
+		);
+		expect(res3.applied).toBe(true);
+		expect(({} as { polluted?: boolean }).polluted).toBeUndefined();
+		expect(res3.projection?.activity).toBe("safe");
+		expect(res3.projection?.constructor).toBe(Object);
 	});
 
 	it("rejects base_version, session_id, owner, and missing-id mismatches atomically without advancing fence", () => {
@@ -680,6 +699,18 @@ describe("HistoryWindow.seedFromProjection", () => {
 		expect(win.olderState).toBe("more");
 		expect(win.visibleRows.map((r) => r.id)).toEqual(["r1", "r2"]);
 	});
+
+	it("treats omitted sparse transcript_has_older as exhausted (hasMore=false, olderState=end)", () => {
+		const fetchPage = vi.fn(async () => ({ entries: [], has_more: false }));
+		const changed = vi.fn();
+		const win = new HistoryWindow(fetchPage, changed);
+
+		win.seedFromProjection(makeProjection([makeEntry("r1"), makeEntry("r2")]));
+		expect(fetchPage).not.toHaveBeenCalled();
+		expect(win.read).toBe("ok");
+		expect(win.hasMore).toBe(false);
+		expect(win.olderState).toBe("end");
+	});
 });
 
 describe("mock-relay opt-in protocol wire proof (?have=, ?delta=1, ?tail=, ?details=lazy, /entries/{id}/details)", () => {
@@ -787,6 +818,19 @@ describe("mock-relay opt-in protocol wire proof (?have=, ?delta=1, ?tail=, ?deta
 					};
 					expect(detailBody.entry_id).toBe(firstEntry.id);
 					expect(typeof detailBody.details).toBe("object");
+				}
+
+				// 5. ?tail=1 truncates, sets transcript_has_older=true, and deletes transcript_head_pinned
+				if (projSeed.data.transcript.length > 1) {
+					const [tailed] = await readFirstFrames(
+						`/api/sessions/${sid}/events?have=&tail=1`,
+					);
+					expect(tailed?.kind).toBe("projection");
+					if (tailed?.kind === "projection") {
+						expect(tailed.data.transcript).toHaveLength(1);
+						expect(tailed.data.transcript_has_older).toBe(true);
+						expect(tailed.data.transcript_head_pinned).toBeUndefined();
+					}
 				}
 				const missingRes = await fetch(
 					`${base}/api/sessions/${sid}/entries/nonexistent-id/details`,

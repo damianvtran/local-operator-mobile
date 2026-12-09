@@ -1204,7 +1204,8 @@ export const useSessionRuntime = (
 							| { seed_digest?: { available?: boolean } }
 							| undefined;
 						return caps?.seed_digest?.available === true ||
-							projectionDeltaDeclared(listState)
+							projectionDeltaDeclared(listState) ||
+							lazyToolDetailsDeclared(listState)
 							? ""
 							: undefined;
 					};

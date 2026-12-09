@@ -371,14 +371,17 @@ export class HistoryWindow {
 		this.read = "ok";
 		this.error = null;
 		this.errorScope = null;
-		if (projection.transcript_has_older === true) {
-			this.hasMore = this.cursor !== undefined;
-			this.olderState = this.hasMore ? "more" : "unknown";
-		} else if (projection.transcript_has_older === false) {
+		// `SessionProjection.to_json()` emits `transcript_has_older` sparsely
+		// (omitted when false, present as `true` only when older journal rows
+		// exist). Treating omission as false/exhausted prevents `useUnderflowFill`
+		// from firing an immediate redundant `/history?before=...` on short chats.
+		const hasOlder = projection.transcript_has_older === true;
+		if (hasOlder && this.cursor !== undefined) {
+			this.hasMore = true;
+			this.olderState = "more";
+		} else {
 			this.hasMore = false;
 			this.olderState = "end";
-		} else {
-			this.hasMore = this.cursor !== undefined;
 		}
 		this.changed();
 	}

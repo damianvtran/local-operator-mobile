@@ -614,4 +614,46 @@ describe("streaming headers, ETag/304 cache, and abort-safe GET coalescing", () 
 		});
 		expect(capturedSignal?.aborted).toBe(true);
 	});
+
+	it("still refuses opaque redirects (status 0) on ETag-cached GETs instead of treating 304 as a redirect", async () => {
+		let callCount = 0;
+		const fetchImpl = (async () => {
+			callCount += 1;
+			if (callCount === 1) {
+				return new Response(
+					JSON.stringify({ ok: true, version: 1, sessions: 0, dist: false }),
+					{
+						status: 200,
+						headers: {
+							"content-type": "application/json",
+							etag: 'W/"health-v1"',
+						},
+					},
+				);
+			}
+			// Simulate browser `redirect: "manual"` opaque redirect (e.g. proxy auth redirect)
+			return {
+				type: "opaqueredirect",
+				status: 0,
+				ok: false,
+				headers: new Headers(),
+				body: null,
+				text: async () => "",
+			} as unknown as Response;
+		}) as unknown as typeof globalThis.fetch;
+
+		const http = client(fetchImpl);
+		const seeded = await http.json("healthz", {
+			method: "GET",
+			path: "/healthz",
+		});
+		expect(seeded.version).toBe(1);
+
+		await expect(
+			http.json("healthz", { method: "GET", path: "/healthz" }),
+		).rejects.toMatchObject({
+			kind: "transport",
+			status: 0,
+		});
+	});
 });
