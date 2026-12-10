@@ -126,11 +126,13 @@ const HIDDEN_NOTICE_TYPES: ReadonlySet<string> = new Set([
 	"session_state",
 	// Core's "Resume prior conversation" summary is for model replay, not the reader.
 	"compaction_summary",
+	// Older relays still send this agent guidance as a transcript notice.
+	"session_mcp_unavailable",
 	SESSION_CREDENTIAL_NOTICE_TYPE,
 ]);
 
 /** Core stamps provenance in `custom_type` or `details.custom_kind`. Never
- * infer session state or replay summaries from words the reader may quote. */
+ * infer agent guidance from words the reader may quote. */
 const hiddenNotice = (entry: TranscriptEntry): boolean => {
 	const type = entry.custom_type || entry.details.custom_kind || "";
 	if (type !== "") return HIDDEN_NOTICE_TYPES.has(type);
