@@ -961,6 +961,73 @@ describe("the cap-shaped drive: a latched turn's render is a function of the lat
 /* --------------------------------------------------------------- the group */
 
 describe("quietGroupsOf — the derivation", () => {
+	it("keeps an incidental job completion in the surrounding hub group", () => {
+		const hub = (id: string) =>
+			row({
+				id,
+				kind: "subagent_message",
+				details: { direction: "to_parent" },
+			});
+		const result = row({
+			id: "result",
+			kind: "notice",
+			custom_type: "job_result",
+			// Core flattens headers and report bodies in the retained projection.
+			text: "background job 'reviewer's check' completed: No tests failed.",
+		});
+		const entries = [
+			user("u"),
+			hub("h1"),
+			tool("t1"),
+			result,
+			tool("t2"),
+			hub("h2"),
+			tool("t3"),
+			answer("a"),
+		];
+		for (const streaming of [true, false]) {
+			const plan = condensePlan({ entries, expanded: new Set(), streaming });
+			expect(quietGroupsOf(plan.items)).toEqual([
+				expect.objectContaining({
+					count: 2,
+					actions: 3,
+					rowIds: ["h1", "t1", "result", "t2", "h2", "t3"],
+				}),
+			]);
+		}
+		const newInvocation = condensePlan({
+			entries: entries.map((entry) =>
+				entry === result ? { ...result, invocation_start: true } : entry,
+			),
+			expanded: new Set(),
+			streaming: false,
+		});
+		expect(newInvocation.bars.map((bar) => bar.hiddenIds)).toEqual([
+			["h1", "t1"],
+			["result", "t2", "h2", "t3"],
+		]);
+		for (const boundary of [
+			{ ...result, details: { severity: "warning" as const } },
+			{ ...result, text: "background job 'reviewer' failed: exit 1" },
+			{ ...result, custom_type: "unrelated_notice" },
+		]) {
+			const plan = condensePlan({
+				entries: entries.map((entry) =>
+					entry.id === result.id ? boundary : entry,
+				),
+				expanded: new Set(),
+				streaming: false,
+			});
+			expect(
+				quietGroupsOf(plan.items).some((group) =>
+					group.rowIds.includes(result.id),
+				),
+			).toBe(false);
+			expect(plan.items).toContainEqual(
+				expect.objectContaining({ id: result.id, kind: "entry" }),
+			);
+		}
+	});
 	it("one proven hub bridges three real tools while an unknown launch remains a boundary", () => {
 		const hub = row({
 			id: "h",

@@ -93,7 +93,7 @@ export const DisclosureChevron = ({ open }: { open: boolean }) => {
 
 /**
  * Calm standalone disclosure row for ungrouped peer, hub, Team Bridge, and
- * non-error/non-warning background job receipts (matching `<TurnBar>`'s settled
+ * background job receipts (matching `<TurnBar>`'s settled
  * `text-trace text-ink-muted` bar).
  *
  * WHY THIS EXISTS. Standalone inter-agent receipts used to render with the

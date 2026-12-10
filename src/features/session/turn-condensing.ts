@@ -107,6 +107,7 @@ import { entryComplete } from "@/features/session/completion-visibility";
 import {
 	buildFoldRun,
 	detectSingleActionFamily,
+	entryReceiptFamily,
 	type FoldRun,
 	isFoldableToolEntry,
 	isFoldReceiptEntry,
@@ -1751,6 +1752,10 @@ const breaksPeerRun = (entry: TranscriptEntry): boolean => {
 		return true;
 	if (
 		quietTriggerFamilyOf(entry) !== null ||
+		// Mid-invocation completions are part of the trace, not another hub
+		// message. An idle-start completion still opens its own invocation.
+		(entry.invocation_start !== true &&
+			entryReceiptFamily(entry) === "job_result") ||
 		(entry.kind === "tool" &&
 			!MEDIA_ARTIFACT_TOOLS.has(entry.tool_name.trim().toLowerCase()))
 	) {

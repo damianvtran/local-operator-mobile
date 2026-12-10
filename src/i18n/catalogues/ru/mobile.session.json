@@ -1,4 +1,5 @@
 {
+	"mobile.session.job_receipt.held": "Отложено · {label}",
 	"mobile.session.live_team.title": "Сменить команду",
 	"mobile.session.live_team.none": "Без команды",
 	"mobile.session.live_team.search": "Поиск команд",

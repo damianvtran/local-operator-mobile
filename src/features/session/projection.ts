@@ -274,22 +274,38 @@ export function bridgeReceiptLabel(entry: TranscriptEntry): string {
 		: "Team Bridge";
 }
 
-const JOB_RESULT_NAME_RE = /^(?:background\s+)?job\s+['"]([^'"]+)['"]/i;
-const JOB_RESULT_FAILED_RE = /^(?:background\s+)?job\b[^\n]*\bfailed\b/i;
+// A verdict follows the *closing* quote. Core flattens the report into the
+// same line on retained rows, so a word in the report (or name) is not a status.
+const JOB_RESULT_HEADER_RE =
+	/^(?:background\s+job|job|subagent)\s+(['"])(.+?)\1\s+(completed|finished|failed|cancelled|paused)(?=\s+\(pinned\b|\s+—|[:.…]|$)/i;
+const JOB_RESULT_HELD_MARKER =
+	"[session warning] held when it arrived — no turn ran for it at that point";
+
+const jobResultHeader = (text: string) =>
+	JOB_RESULT_HEADER_RE.exec(
+		text.trimStart().split("\n", 1)[0]?.trimEnd() ?? "",
+	);
 
 /** True when a notice row is a background `job_result` delivery. */
 export const isJobResultNotice = (entry: TranscriptEntry): boolean =>
 	entry.kind === "notice" &&
 	(entry.custom_type || entry.details.custom_kind) === "job_result";
 
-/** Non-music, non-error/non-warning `job_result` notice eligible for calm
- *  standalone disclosure (errors, warnings, and audio/music outputs stay
- *  visible outside the fold, matching `fold-model.ts` / `turn-condensing.ts`). */
+/** Core sends held reports as warning notices, with a reserved suffix even
+ *  when the report is truncated. Keep them visible outside groups, but give
+ *  them a receipt disclosure that states the held status before opening. */
+export const isHeldJobResultNotice = (entry: TranscriptEntry): boolean =>
+	isJobResultNotice(entry) &&
+	entry.details.severity === "warning" &&
+	entry.text.trimEnd().endsWith(JOB_RESULT_HELD_MARKER);
+
+/** Non-error, non-audio result eligible for standalone receipt styling.
+ *  Held results use that styling too, but are never eligible for group folds. */
 export function isCalmJobResultNotice(entry: TranscriptEntry): boolean {
 	if (!isJobResultNotice(entry)) return false;
 	if (
 		entry.details.severity === "error" ||
-		entry.details.severity === "warning" ||
+		(entry.details.severity === "warning" && !isHeldJobResultNotice(entry)) ||
 		entry.error.trim().length > 0
 	) {
 		return false;
@@ -303,13 +319,8 @@ export function isCalmJobResultNotice(entry: TranscriptEntry): boolean {
 	) {
 		return false;
 	}
-	const firstNonEmpty =
-		entry.text
-			.split("\n")
-			.map((line) => line.trim())
-			.find((line) => line.length > 0) ?? "";
-	if (JOB_RESULT_FAILED_RE.test(firstNonEmpty)) return false;
-	return true;
+	const status = jobResultHeader(entry.text)?.[3]?.toLowerCase();
+	return status !== "failed" && status !== "cancelled" && status !== "paused";
 }
 
 /** Extract the sanitized job name from a `job_result` notice (`details.label`,
@@ -317,16 +328,8 @@ export function isCalmJobResultNotice(entry: TranscriptEntry): boolean {
 export function jobResultLabel(entry: TranscriptEntry): string | null {
 	const fromLabel = sanitizeIdentityField(entry.details.label);
 	if (fromLabel) return fromLabel;
-	const firstNonEmpty =
-		entry.text
-			.split("\n")
-			.map((line) => line.trim())
-			.find((line) => line.length > 0) ?? "";
-	const matched = JOB_RESULT_NAME_RE.exec(firstNonEmpty);
-	if (matched?.[1]) {
-		const fromText = sanitizeIdentityField(matched[1]);
-		if (fromText) return fromText;
-	}
+	const fromText = sanitizeIdentityField(jobResultHeader(entry.text)?.[2]);
+	if (fromText) return fromText;
 	const fromJobId = sanitizeIdentityField(entry.details.job_id);
 	return fromJobId || null;
 }

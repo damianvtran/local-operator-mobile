@@ -40,6 +40,7 @@ import {
 	canonicalRowKey,
 	displayToolName,
 	isBridgeReceipt,
+	isCalmJobResultNotice,
 	isHubReceipt,
 	isOperatorReceipt,
 	toolElapsed,
@@ -110,7 +111,9 @@ export function entryReceiptFamily(
 	if (customType === "wake_prompt" || entry.details.notice_kind === "wake") {
 		return "wake";
 	}
-	if (customType === "job_result") return "job_result";
+	if (customType === "job_result") {
+		return isCalmJobResultNotice(entry) ? "job_result" : null;
+	}
 	if (customType === "monitor_prompt") return "monitor_prompt";
 	if (customType === "team_bridge_message") {
 		return "incoming";

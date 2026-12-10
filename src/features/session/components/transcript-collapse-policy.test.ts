@@ -587,6 +587,29 @@ describe("which event kinds fold", () => {
 		expect(folds.seen).toHaveLength(0);
 		expect(folds.calm).toEqual([{ label: "Message from nightly-lint" }]);
 
+		// A retained relay flattens report lines; report words are not the verdict.
+		await render(
+			entry({
+				kind: "notice",
+				details: { custom_kind: "job_result" },
+				text: "background job 'reviewer's check' completed: No tests failed.",
+			}),
+		);
+		expect(folds.calm).toEqual([{ label: "Message from reviewer's check" }]);
+
+		// The screenshot's held completion remains separate, with its warning
+		// stated on the disclosure even before the full result is opened.
+		await render(
+			entry({
+				kind: "notice",
+				custom_type: "job_result",
+				text: "background job 'nightly-lint' completed: 0 warnings [session warning] held when it arrived — no turn ran for it at that point",
+				details: { severity: "warning" },
+			}),
+		);
+		expect(folds.calm).toEqual([{ label: "Held · Message from nightly-lint" }]);
+		expect(textOf(dom?.container as TextNode)).toContain("no turn ran for it");
+
 		// Anonymous non-error job_result falls back to "Job result".
 		await render(
 			entry({

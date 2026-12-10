@@ -52,6 +52,7 @@ import {
 	isCalmAskTool,
 	isCalmJobResultNotice,
 	isCalmWakeNotice,
+	isHeldJobResultNotice,
 	isHubReceipt,
 	isLiveBridgeEcho,
 	isOperatorReceipt,
@@ -889,14 +890,16 @@ const TranscriptRowBody = ({
 				</View>
 			);
 		}
-		/* Standalone non-music, non-error `job_result` notices use the same calm
-		 *  disclosure as standalone peer/hub receipts; inside an expanded group
-		 *  they fall through to the technical trace rail below. */
+		/* Standalone job receipts use the peer/hub chevron. A held completion
+		 * remains visibly held without forcing its whole report onto the rail. */
 		if (!insideGroup && isCalmJobResultNotice(entry)) {
 			const jobName = jobResultLabel(entry);
-			const calmLabel = jobName
+			const jobLabel = jobName
 				? t("relay.transcript.tool_group.message_from", { name: jobName })
 				: t("relay.transcript.label.job");
+			const calmLabel = isHeldJobResultNotice(entry)
+				? t("mobile.session.job_receipt.held", { label: jobLabel })
+				: jobLabel;
 			return (
 				<View testID={testID}>
 					<CalmReceiptDisclosure label={calmLabel} {...fold}>

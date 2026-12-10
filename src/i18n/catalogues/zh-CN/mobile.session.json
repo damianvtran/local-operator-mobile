@@ -1,4 +1,5 @@
 {
+	"mobile.session.job_receipt.held": "已暂留 · {label}",
 	"mobile.session.live_team.title": "更换团队",
 	"mobile.session.live_team.none": "无团队",
 	"mobile.session.live_team.search": "搜索团队",
