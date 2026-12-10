@@ -1082,6 +1082,15 @@ describe("quietGroupsOf — the derivation", () => {
 		expect(plan(legacy).items).toContainEqual(
 			expect.objectContaining({ id: "j1", kind: "entry" }),
 		);
+		const held = {
+			...legacy,
+			details: {
+				job_status: "completed",
+				job_held: true,
+				label: "Compile verification",
+			},
+		};
+		expect(quietGroupsOf(plan(held).items)).toEqual([]);
 		const media = {
 			...legacy,
 			details: {

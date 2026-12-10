@@ -701,6 +701,26 @@ describe("which event kinds fold", () => {
 		await render({ ...legacy, details: { job_status: "other" } });
 		expect(folds.calm).toHaveLength(0);
 		expect(folds.seen).toHaveLength(0);
+
+		const frameCapped = {
+			...legacy,
+			text: `${prefix}verification…`,
+			text_complete: false,
+		};
+		await render(frameCapped);
+		expect(folds.calm).toHaveLength(0);
+		expect(folds.seen).toHaveLength(0);
+		await render({
+			...frameCapped,
+			details: {
+				job_status: "completed",
+				job_held: true,
+				label: "Compile verification",
+			},
+		});
+		expect(folds.calm).toEqual([
+			{ label: "Held · Message from Compile verification" },
+		]);
 	});
 
 	it("omits blank prose blocks on empty-body standalone receipts (R-MINOR-3)", async () => {

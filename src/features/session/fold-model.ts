@@ -41,6 +41,7 @@ import {
 	displayToolName,
 	isBridgeReceipt,
 	isCalmJobResultNotice,
+	isHeldJobResultNotice,
 	isHubReceipt,
 	isJobResultNotice,
 	isOperatorReceipt,
@@ -105,6 +106,7 @@ export function entryReceiptFamily(
 		return (entry as TranscriptEntry & { terminal?: boolean }).terminal !==
 			true &&
 			entry.details.severity !== "warning" &&
+			!isHeldJobResultNotice(entry) &&
 			isCalmJobResultNotice(entry)
 			? "job_result"
 			: null;

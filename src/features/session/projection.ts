@@ -326,6 +326,8 @@ const jobResultStatus = (entry: TranscriptEntry): string | undefined => {
 	if (wireStatus !== undefined) {
 		return JOB_RESULT_WIRE_STATUSES.has(wireStatus) ? wireStatus : "unverified";
 	}
+	// The full-frame cap can shorten a row again, below the notice cap.
+	if (!entry.text_complete) return "unverified";
 	const header = jobResultHeader(entry.text);
 	return header === "unverified" ? header : header?.status;
 };
@@ -350,8 +352,9 @@ export const isJobResultNotice = (entry: TranscriptEntry): boolean =>
  *  them a receipt disclosure that states the held status before opening. */
 export const isHeldJobResultNotice = (entry: TranscriptEntry): boolean =>
 	isJobResultNotice(entry) &&
-	entry.details.severity === "warning" &&
-	entry.text.trimEnd().endsWith(JOB_RESULT_HELD_MARKER);
+	(entry.details.job_held === true ||
+		(entry.details.severity === "warning" &&
+			entry.text.trimEnd().endsWith(JOB_RESULT_HELD_MARKER)));
 
 /** A typed success or failure may use the receipt chevron. A failed job is
  *  not an incident; an error without a confirmed failed-job verdict still is.

@@ -177,6 +177,8 @@ export interface TranscriptEntryDetails {
 	job_id?: string;
 	/** Producer-owned result verdict. Distinct from the capped display text. */
 	job_status?: string;
+	/** The result was held without starting a turn when it arrived. */
+	job_held?: boolean;
 	/** The result belongs to a media generation job, even on failure. */
 	media_result?: boolean;
 	expects_reply?: boolean;

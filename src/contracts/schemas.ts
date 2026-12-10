@@ -294,6 +294,7 @@ export const transcriptEntryDetailsSchema = z.looseObject({
 	job_id: z.string().optional(),
 	// Future verdicts must not reject an otherwise usable transcript frame.
 	job_status: z.string().optional(),
+	job_held: z.boolean().optional(),
 	media_result: z.boolean().optional(),
 	expects_reply: z.boolean().optional(),
 	steer: z.boolean().optional(),
