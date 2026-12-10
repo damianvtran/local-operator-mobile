@@ -1090,7 +1090,6 @@ export type CatalogueKey =
 	| "mobile.session.jump_to_latest"
 	| "mobile.session.jump_to_latest_name"
 	| "mobile.session.jump_to_latest_short"
-	| "mobile.session.live_team.busy"
 	| "mobile.session.live_team.catalogue_failed"
 	| "mobile.session.live_team.failed"
 	| "mobile.session.live_team.no_matches"
@@ -2538,7 +2537,6 @@ export type NoParamKey =
 	| "mobile.session.jump_to_latest"
 	| "mobile.session.jump_to_latest_name"
 	| "mobile.session.jump_to_latest_short"
-	| "mobile.session.live_team.busy"
 	| "mobile.session.live_team.catalogue_failed"
 	| "mobile.session.live_team.failed"
 	| "mobile.session.live_team.no_matches"
@@ -4077,7 +4075,6 @@ export type MessageParams = {
 	"mobile.session.jump_to_latest": NoParams;
 	"mobile.session.jump_to_latest_name": NoParams;
 	"mobile.session.jump_to_latest_short": NoParams;
-	"mobile.session.live_team.busy": NoParams;
 	"mobile.session.live_team.catalogue_failed": NoParams;
 	"mobile.session.live_team.failed": NoParams;
 	"mobile.session.live_team.no_matches": NoParams;
@@ -5748,7 +5745,6 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.jump_to_latest": "↓ Jump to latest",
 	"mobile.session.jump_to_latest_name": "Jump to latest",
 	"mobile.session.jump_to_latest_short": "↓ Latest",
-	"mobile.session.live_team.busy": "Wait for the current turn to finish before changing teams.",
 	"mobile.session.live_team.catalogue_failed": "Couldn’t load teams. Try again.",
 	"mobile.session.live_team.failed": "Couldn’t change the team. Try again.",
 	"mobile.session.live_team.no_matches": "No matching teams.",
@@ -7404,7 +7400,6 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.jump_to_latest": { role: "button", note: "The visible and accessible name of the floating chip over the transcript that takes a reader who scrolled up back to the newest message. It appears only after new output arrived while they were away. Keep the leading down arrow; imperative, sentence case, no final full stop. The arrow points at the newest content below, not at the reading direction." },
 	"mobile.session.jump_to_latest_name": { role: "button", note: "The ACCESSIBLE name of the floating \"jump to latest\" chip: the same sentence as mobile.session.jump_to_latest WITHOUT the leading down arrow, because a screen reader would read the glyph as \"down arrow\". Imperative, sentence case, no final full stop. Shown visually only by screen readers, never on the chip itself." },
 	"mobile.session.jump_to_latest_short": { role: "button", note: "The visible form of mobile.session.jump_to_latest on phones narrower than 360 pt, where the full sentence crowds the row beside it. Keep the leading down arrow; one or two words at most. The accessible name stays the full sentence, so this label may be an abbreviation." },
-	"mobile.session.live_team.busy": { role: "meta", note: "The turn or a pending interaction blocks a team change." },
 	"mobile.session.live_team.catalogue_failed": { role: "meta", note: "The connected computer could not list teams." },
 	"mobile.session.live_team.failed": { role: "meta", note: "Fallback when the relay cannot change the team and sends no detail." },
 	"mobile.session.live_team.no_matches": { role: "meta", note: "No catalogue team matches the current filter." },
@@ -9074,7 +9069,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ Ir a lo más reciente",
 		"mobile.session.jump_to_latest_name": "Ir a lo más reciente",
 		"mobile.session.jump_to_latest_short": "↓ Lo último",
-		"mobile.session.live_team.busy": "Espera a que termine el turno actual antes de cambiar de equipo.",
 		"mobile.session.live_team.catalogue_failed": "No se pudieron cargar los equipos. Inténtalo de nuevo.",
 		"mobile.session.live_team.failed": "No se pudo cambiar de equipo. Inténtalo de nuevo.",
 		"mobile.session.live_team.no_matches": "No hay equipos que coincidan.",
@@ -10728,7 +10722,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ Aller au plus récent",
 		"mobile.session.jump_to_latest_name": "Aller au plus récent",
 		"mobile.session.jump_to_latest_short": "↓ Plus récent",
-		"mobile.session.live_team.busy": "Attendez la fin du tour en cours avant de changer d’équipe.",
 		"mobile.session.live_team.catalogue_failed": "Impossible de charger les équipes. Réessayez.",
 		"mobile.session.live_team.failed": "Impossible de changer d’équipe. Réessayez.",
 		"mobile.session.live_team.no_matches": "Aucune équipe correspondante.",
@@ -12382,7 +12375,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ नवीनतम पर जाएँ",
 		"mobile.session.jump_to_latest_name": "नवीनतम पर जाएँ",
 		"mobile.session.jump_to_latest_short": "↓ नवीनतम",
-		"mobile.session.live_team.busy": "टीम बदलने से पहले मौजूदा चरण पूरा होने दें।",
 		"mobile.session.live_team.catalogue_failed": "टीमें लोड नहीं हो सकीं। फिर कोशिश करें।",
 		"mobile.session.live_team.failed": "टीम नहीं बदली जा सकी। फिर कोशिश करें।",
 		"mobile.session.live_team.no_matches": "कोई मेल खाने वाली टीम नहीं मिली।",
@@ -14036,7 +14028,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ К последнему сообщению",
 		"mobile.session.jump_to_latest_name": "К последнему сообщению",
 		"mobile.session.jump_to_latest_short": "↓ Последнее",
-		"mobile.session.live_team.busy": "Дождитесь завершения текущего хода, прежде чем менять команду.",
 		"mobile.session.live_team.catalogue_failed": "Не удалось загрузить команды. Попробуйте ещё раз.",
 		"mobile.session.live_team.failed": "Не удалось сменить команду. Попробуйте ещё раз.",
 		"mobile.session.live_team.no_matches": "Подходящих команд нет.",
@@ -15690,7 +15681,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ تازہ ترین پر جائیں",
 		"mobile.session.jump_to_latest_name": "تازہ ترین پر جائیں",
 		"mobile.session.jump_to_latest_short": "↓ تازہ ترین",
-		"mobile.session.live_team.busy": "ٹیم بدلنے سے پہلے موجودہ باری ختم ہونے کا انتظار کریں۔",
 		"mobile.session.live_team.catalogue_failed": "ٹیمیں لوڈ نہیں ہو سکیں۔ دوبارہ کوشش کریں۔",
 		"mobile.session.live_team.failed": "ٹیم نہیں بدلی جا سکی۔ دوبارہ کوشش کریں۔",
 		"mobile.session.live_team.no_matches": "کوئی مماثل ٹیم نہیں ملی۔",
@@ -17344,7 +17334,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ Đến mới nhất",
 		"mobile.session.jump_to_latest_name": "Đến mới nhất",
 		"mobile.session.jump_to_latest_short": "↓ Mới nhất",
-		"mobile.session.live_team.busy": "Hãy đợi lượt hiện tại kết thúc trước khi đổi nhóm.",
 		"mobile.session.live_team.catalogue_failed": "Không tải được danh sách nhóm. Hãy thử lại.",
 		"mobile.session.live_team.failed": "Không đổi được nhóm. Hãy thử lại.",
 		"mobile.session.live_team.no_matches": "Không tìm thấy nhóm phù hợp.",
@@ -18998,7 +18987,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.jump_to_latest": "↓ 跳到最新",
 		"mobile.session.jump_to_latest_name": "跳到最新",
 		"mobile.session.jump_to_latest_short": "↓ 最新",
-		"mobile.session.live_team.busy": "请等待当前轮次结束后再更换团队。",
 		"mobile.session.live_team.catalogue_failed": "无法加载团队，请重试。",
 		"mobile.session.live_team.failed": "无法更换团队，请重试。",
 		"mobile.session.live_team.no_matches": "没有匹配的团队。",

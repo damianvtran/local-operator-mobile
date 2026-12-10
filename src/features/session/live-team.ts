@@ -7,7 +7,6 @@ import {
 	useListState,
 } from "@/features/auth/connection-provider";
 import { relaySentence } from "@/features/session/connection-view";
-import { turnRunning } from "@/features/session/projection";
 import { sessions } from "@/features/session/runtime";
 import type { SessionRuntime } from "@/features/session/use-session";
 import { t } from "@/i18n";
@@ -17,7 +16,18 @@ import { isUsable, readEntry, sameProjectionOwner } from "@/state";
 
 type LocalTeamProof = "adopted" | "listed";
 
-export type TeamFrame = { team: string; busy: boolean };
+/**
+ * What the live team control reads off the owner's frame: the bound team, and
+ * nothing about the turn. A running turn (or a pending approval/ask) does NOT
+ * gate a switch: the owner's `/team <name>` handler (`serving.py`
+ * `_team_attach_slash`, the TUI's `_team_attach_slash_result`) calls
+ * `Session.attach_team`, which swaps the team brief in the volatile system tail
+ * that is re-rendered on every provider step, so the switch applies at the next
+ * inference boundary without starting a turn. The desktop header sends the same
+ * `slash_result /team` mid-turn and only greys its menu while its OWN switch is
+ * in flight — the `sending`/`waiting` latch below is that parity, not a turn gate.
+ */
+export type TeamFrame = { team: string };
 export type LiveTeamOwner = {
 	scope: ProjectionOwner;
 	client: RelayEndpoints;
@@ -49,10 +59,7 @@ export function liveTeamFrame(
 		projection.effective_identity === undefined
 	)
 		return null;
-	return {
-		team: projection.effective_identity.team,
-		busy: turnRunning(projection) || projection.pending != null,
-	};
+	return { team: projection.effective_identity.team };
 }
 
 function hasLocalTeamProof(
@@ -126,17 +133,12 @@ export function useLiveTeamOwner(
 			? liveTeamFrame(projection)
 			: null;
 	const team = frame?.team;
-	const busy = frame?.busy;
 	return useMemo(
 		() =>
-			client &&
-			pid !== undefined &&
-			kind !== undefined &&
-			team !== undefined &&
-			busy !== undefined
-				? { scope, client, pid, kind, frame: { team, busy }, read }
+			client && pid !== undefined && kind !== undefined && team !== undefined
+				? { scope, client, pid, kind, frame: { team }, read }
 				: null,
-		[scope, client, pid, kind, team, busy, read],
+		[scope, client, pid, kind, team, read],
 	);
 }
 
@@ -258,7 +260,7 @@ export async function switchLiveTeam(
 	)
 		return;
 	const frame = owner.read();
-	if (frame === null || frame.busy || frame.team === (choice ?? "")) return;
+	if (frame === null || frame.team === (choice ?? "")) return;
 	const operation = operationFor(owner.client, key);
 	// Publish the latch before invoking the transport, not after a render/await.
 	update(owner, operation, { kind: "sending", choice });

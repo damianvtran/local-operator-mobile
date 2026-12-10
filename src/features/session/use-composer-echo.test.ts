@@ -149,6 +149,7 @@ function Host({
 	});
 	composer = useComposer({
 		beforeSend: storedSettings ? storedModel.prepare : undefined,
+		onSendFailed: storedSettings ? storedModel.sendFailed : undefined,
 		sessionId: SID,
 		source: {
 			endpoints: client,
@@ -771,6 +772,207 @@ describe("stored session model intent through the real composer", () => {
 		expect(storedModel.pending).toBeNull();
 		expect(client.resumeSession).not.toHaveBeenCalled();
 		expect(client.command).not.toHaveBeenCalled();
+	});
+
+	/* Operator report: "can't change the model/effort after I send the message".
+	 * Sending to an ENDED chat is resume-then-send, and the relay holds a cold
+	 * prompt until the runtime admits it, while the projection still reads ended.
+	 * A pick in that window lands on the stored lane AFTER `prepare` ran; it used
+	 * to sit in `pending` (chip showing it, runtime never told) until the NEXT
+	 * send. It must reach the runtime as soon as the reopened chat is live. */
+	it("a pick made while Send is reopening the chat reaches the runtime once it is live", async () => {
+		storedSettings = true;
+		let admit!: () => void;
+		const calls: Record<string, unknown>[] = [];
+		const client = {
+			models: async () => ({ models: [model] }),
+			resumeSession: async () => ({ ok: true, session_id: SID, pid: 42 }),
+			command: async (_id: string, body: Record<string, unknown>) => {
+				calls.push(body);
+				if (body.op === "prompt")
+					await new Promise<void>((resolve) => {
+						admit = resolve;
+					});
+				return { ok: true, detail: "accepted" };
+			},
+		} as unknown as RelayEndpoints;
+		await mount(client, "wake up", false, true);
+		await act(async () => c().send());
+		await settle();
+		expect(c().sending).toBe(true);
+		const modelB = {
+			...model,
+			model_id: "model-b",
+			selector: "example/model-b",
+		};
+		await act(async () => storedModel.selectModel(modelB));
+		await act(async () => storedModel.selectEffort("low", modelB));
+		// Still ended: nothing to switch yet, and nothing was dropped.
+		expect(calls.map((call) => call.op)).toEqual(["prompt"]);
+		expect(storedModel.pending).toEqual({ model: modelB, effort: "low" });
+		await act(async () => admit());
+		await mount(client, "", true, false);
+		await settle();
+		expect(calls.map((call) => call.op)).toEqual(["prompt", "set_model"]);
+		expect(calls[1]).toEqual({
+			op: "set_model",
+			provider: "example",
+			model_id: "model-b",
+			effort: "low",
+		});
+		expect(storedModel.pending).toBeNull();
+		expect(storedModel.settingsError).toBeNull();
+	});
+
+	/* PR #466 review round 1, MAJOR-1: the hand-off above is armed when this
+	 * screen STARTS a reopen. When the reopen definitely failed — the prompt or
+	 * the header's Resume refused outright — this screen woke nothing, so a later
+	 * pick is ordinary stored intent: if another surface (desktop) resumes the
+	 * chat, the phone must not push `set_model` into a runtime it never woke. A
+	 * lost ack is the opposite case: that request may have woken the chat, so
+	 * the hand-off stays armed. */
+	const modelB = {
+		...model,
+		model_id: "model-b",
+		selector: "example/model-b",
+	};
+	const reopenClient = (fail: {
+		prompt?: () => RelayError;
+		resume?: () => RelayError;
+	}) => {
+		const calls: string[] = [];
+		const client = {
+			models: async () => ({ models: [model, modelB] }),
+			resumeSession: async () => {
+				calls.push("resume");
+				if (fail.resume) throw fail.resume();
+				return { ok: true, session_id: SID, pid: 42 };
+			},
+			command: async (_id: string, body: Record<string, unknown>) => {
+				calls.push(String(body.op));
+				if (body.op === "prompt" && fail.prompt) throw fail.prompt();
+				return { ok: true, detail: "accepted" };
+			},
+		} as unknown as RelayEndpoints;
+		return { client, calls };
+	};
+	const refused = () => new RelayError("rejected", "busy", { status: 409 });
+	const lostAck = () => new RelayError("transport", "lost ack");
+
+	it("P1: a prompt refused outright disarms the hand-off; a later desktop resume gets no set_model", async () => {
+		storedSettings = true;
+		const { client, calls } = reopenClient({ prompt: refused });
+		await mount(client, "wake up", false, true);
+		await act(async () => c().send());
+		await settle();
+		expect(calls).toEqual(["prompt"]);
+		expect(c().sending).toBe(false);
+		await act(async () => storedModel.selectModel(modelB));
+		expect(storedModel.pending?.model).toEqual(modelB);
+		// Another surface resumes the chat: the phone's intent stays stored.
+		await mount(client, "", true, false);
+		await settle();
+		expect(calls).toEqual(["prompt"]);
+		expect(storedModel.pending?.model).toEqual(modelB);
+	});
+
+	it("P2: a header Resume refused outright disarms the hand-off; a later desktop resume gets no set_model", async () => {
+		storedSettings = true;
+		const { client, calls } = reopenClient({ resume: refused });
+		await mount(client, "", false, true);
+		await expect(storedModel.resume()).rejects.toMatchObject({ status: 409 });
+		await act(async () => storedModel.selectModel(modelB));
+		expect(storedModel.pending?.model).toEqual(modelB);
+		await mount(client, "", true, false);
+		await settle();
+		expect(calls).toEqual(["resume"]);
+		expect(storedModel.pending?.model).toEqual(modelB);
+	});
+
+	it("a header Resume whose ack was lost keeps the hand-off: that resume may have woken the chat", async () => {
+		storedSettings = true;
+		const { client, calls } = reopenClient({ resume: lostAck });
+		await mount(client, "", false, true);
+		await expect(storedModel.resume()).rejects.toBeInstanceOf(RelayError);
+		await act(async () => storedModel.selectModel(modelB));
+		await mount(client, "", true, false);
+		await settle();
+		expect(calls).toEqual(["resume", "set_model"]);
+		expect(storedModel.pending).toBeNull();
+	});
+
+	it("a refused prompt after this screen's resume landed keeps the hand-off: the phone did wake the chat", async () => {
+		storedSettings = true;
+		const { client, calls } = reopenClient({ prompt: refused });
+		await mount(client, "wake up", false, true);
+		await act(async () => storedModel.pick(model, "high"));
+		await act(async () => c().send());
+		await settle();
+		expect(calls).toEqual(["resume", "set_model", "prompt"]);
+		await act(async () => storedModel.selectModel(modelB));
+		await mount(client, "", true, false);
+		await settle();
+		expect(calls).toEqual(["resume", "set_model", "prompt", "set_model"]);
+		expect(storedModel.pending).toBeNull();
+	});
+
+	it("a chat another surface reopened keeps its stored intent until an explicit Resume/Send", async () => {
+		storedSettings = true;
+		const client = {
+			models: async () => ({ models: [model] }),
+			resumeSession: vi.fn(async () => ({ ok: true })),
+			command: vi.fn(async () => ({ ok: true, detail: "accepted" })),
+		} as unknown as RelayEndpoints;
+		await mount(client, "", false, true);
+		await act(async () => storedModel.pick(model, "high"));
+		await mount(client, "", true, false);
+		await settle();
+		expect(client.command).not.toHaveBeenCalled();
+		expect(storedModel.pending).toEqual({ model, effort: "high" });
+	});
+
+	/* The live half of the same report, as a HOOK guard: the dropped press lived
+	 * in the session screen (`composer.sending` gate, pinned gone by
+	 * `run-settings-wiring.test.ts`), so this passes on the base too. It pins that
+	 * the lane itself never grows such a gate — a live pick is a `defer_ok`
+	 * switch the runtime orders on its own switch lane, so it goes out even
+	 * while a steer is still unanswered. */
+	it("a live pick goes out while a steer is still in flight", async () => {
+		storedSettings = true;
+		let answer!: () => void;
+		const calls: Record<string, unknown>[] = [];
+		const client = {
+			models: async () => ({ models: [model] }),
+			resumeSession: vi.fn(),
+			command: async (_id: string, body: Record<string, unknown>) => {
+				calls.push(body);
+				if (body.op === "steer")
+					await new Promise<void>((resolve) => {
+						answer = resolve;
+					});
+				return {
+					ok: true,
+					detail: body.op === "steer" ? "accepted" : "queued",
+				};
+			},
+		} as unknown as RelayEndpoints;
+		await mount(client, "go faster", true, false);
+		await act(async () => c().send());
+		await settle();
+		expect(c().sending).toBe(true);
+		await act(async () => storedModel.selectModel(model));
+		await act(async () => storedModel.selectEffort("high", model));
+		expect(calls.map((call) => call.op)).toEqual([
+			"steer",
+			"set_model",
+			"set_effort",
+		]);
+		expect(calls[1]).toMatchObject({ defer_ok: true, model_id: "model-a" });
+		expect(calls[2]).toMatchObject({ defer_ok: true, effort: "high" });
+		expect(storedModel.optimisticModel).toEqual(model);
+		expect(storedModel.optimisticEffort).toBe("high");
+		await act(async () => answer());
+		await settle();
 	});
 });
 

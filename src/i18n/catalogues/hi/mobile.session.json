@@ -7,7 +7,6 @@
 	"mobile.session.live_team.search": "टीमें खोजें",
 	"mobile.session.live_team.sending": "टीम बदली जा रही है…",
 	"mobile.session.live_team.waiting": "बातचीत से नई टीम की पुष्टि का इंतज़ार है…",
-	"mobile.session.live_team.busy": "टीम बदलने से पहले मौजूदा चरण पूरा होने दें।",
 	"mobile.session.live_team.failed": "टीम नहीं बदली जा सकी। फिर कोशिश करें।",
 	"mobile.session.live_team.catalogue_failed": "टीमें लोड नहीं हो सकीं। फिर कोशिश करें।",
 	"mobile.session.live_team.no_matches": "कोई मेल खाने वाली टीम नहीं मिली।",

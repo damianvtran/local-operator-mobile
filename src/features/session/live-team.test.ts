@@ -64,7 +64,7 @@ function makeOwner(frame: ReturnType<LiveTeamOwner["read"]>) {
 		client: { command } as unknown as RelayEndpoints,
 		pid: 12,
 		kind: "daemon",
-		frame: { team: "old", busy: false },
+		frame: { team: "old" },
 		read: () => frame,
 	};
 	return { owner, command };
@@ -74,7 +74,7 @@ const catalogue = [{ name: "promote" }, { name: "clear" }];
 
 describe("live team command", () => {
 	it("escapes exact catalogue names; only the separate clear action sends a verb", async () => {
-		const { owner, command } = makeOwner({ team: "old", busy: false });
+		const { owner, command } = makeOwner({ team: "old" });
 		for (const choice of ["promote", "clear", null]) {
 			await switchLiveTeam(owner, choice, catalogue);
 			checkLiveTeamSwitch(owner, true);
@@ -89,17 +89,13 @@ describe("live team command", () => {
 		).toEqual(Array(6).fill(null));
 	});
 
-	it("does not send off the offered scope, while busy, or for the current or an unlisted team", async () => {
-		for (const frame of [
-			null,
-			{ team: "old", busy: true },
-			{ team: "promote", busy: false },
-		]) {
+	it("does not send off the offered scope, or for the current or an unlisted team", async () => {
+		for (const frame of [null, { team: "promote" }]) {
 			const { owner, command } = makeOwner(frame);
 			await switchLiveTeam(owner, "promote", catalogue);
 			expect(command).not.toHaveBeenCalled();
 		}
-		const { owner, command } = makeOwner({ team: "old", busy: false });
+		const { owner, command } = makeOwner({ team: "old" });
 		await switchLiveTeam(owner, "unlisted", catalogue);
 		expect(command).not.toHaveBeenCalled();
 	});
@@ -157,7 +153,7 @@ describe("live team command", () => {
 			frame = owner.frame;
 			await switchLiveTeam(reopened, "clear", catalogue);
 			expect(command).toHaveBeenCalledTimes(1);
-			frame = { team: "promote", busy: false };
+			frame = { team: "promote" };
 			checkLiveTeamSwitch(reopened);
 			expect(state(reopened)).toBeNull();
 			await switchLiveTeam(reopened, "clear", catalogue);
@@ -233,7 +229,7 @@ describe("live team command", () => {
 			const recalled = mounted.current;
 			if (!recalled)
 				throw new Error("Live listed session did not expose Change team");
-			expect(recalled.read()).toEqual({ team: "", busy: false });
+			expect(recalled.read()).toEqual({ team: "" });
 			await act(async () => {
 				listStore.getState().applyFrame(remote);
 				await switchLiveTeam(recalled, "promote", catalogue);
@@ -256,7 +252,7 @@ describe("live team command", () => {
 			pending: null,
 			effective_identity: { speaker: "", team: "", role_of_speaker: "" },
 		} as SessionProjection;
-		expect(liveTeamFrame(explicit)).toEqual({ team: "", busy: false });
+		expect(liveTeamFrame(explicit)).toEqual({ team: "" });
 		for (const frame of [
 			{ ...explicit, effective_identity: undefined },
 			{ ...explicit, pid: 0 },
