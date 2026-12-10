@@ -620,17 +620,25 @@ describe("which event kinds fold", () => {
 		);
 		expect(folds.calm).toEqual([{ label: "Job result" }]);
 
-		// Error job_result NEVER collapses calmly (stays open as an error notice).
-		await render(
-			entry({
-				kind: "notice",
-				custom_type: "job_result",
-				text: "background job 'nightly-lint' failed:\nexit 1",
-				details: { severity: "error" },
-			}),
-		);
-		expect(folds.calm).toHaveLength(0);
+		// The retained producer needn't send severity to signal a failed job.
+		const failedJob = entry({
+			kind: "notice",
+			custom_type: "job_result",
+			text: "background job 'nightly-lint' failed: exit 1",
+		});
+		await render(failedJob);
+		expect(folds.calm).toEqual([
+			{ label: "Failed · Message from nightly-lint" },
+		]);
 		expect(folds.seen).toHaveLength(0);
+		await render({ ...failedJob, details: { severity: "error" } });
+		expect(folds.calm).toEqual([
+			{ label: "Failed · Message from nightly-lint" },
+		]);
+		await render(failedJob, { groupInsetPt: GROUP_STEP_PT });
+		expect(folds.calm).toHaveLength(0);
+		expect(textOf(dom?.container as TextNode)).toContain("✗");
+		expect(textOf(dom?.container as TextNode)).toContain("exit 1");
 
 		// Warning job_result NEVER collapses calmly (R-MINOR-1: matches fold-model.ts).
 		await render(
@@ -653,6 +661,17 @@ describe("which event kinds fold", () => {
 			}),
 		);
 		expect(folds.calm).toHaveLength(0);
+	});
+
+	it.each([
+		"background job 'Compile' completed: full verification' failed: exit 3",
+		"background job 'Compile' failed: full verification' completed: exit 0",
+	])("keeps ambiguous flattened job verdicts visible: %s", async (header) => {
+		const text = `${header} ${LONG}`;
+		await render(entry({ kind: "notice", custom_type: "job_result", text }));
+		expect(folds.calm).toHaveLength(0);
+		expect(folds.seen).toHaveLength(0);
+		expect(textOf(dom?.container as TextNode)).toContain(header);
 	});
 
 	it("omits blank prose blocks on empty-body standalone receipts (R-MINOR-3)", async () => {

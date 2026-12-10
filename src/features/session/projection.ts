@@ -274,17 +274,48 @@ export function bridgeReceiptLabel(entry: TranscriptEntry): string {
 		: "Team Bridge";
 }
 
-// A verdict follows the *closing* quote. Core flattens the report into the
-// same line on retained rows, so a word in the report (or name) is not a status.
-const JOB_RESULT_HEADER_RE =
-	/^(?:background\s+job|job|subagent)\s+([\u0022\u0027])(.+?)\1\s+(completed|finished|failed|cancelled|paused)(?=\s+\(pinned\b|\s+—|[:.…]|$)/i;
+const JOB_RESULT_OPENER_RE =
+	/^(?:background\s+job|job|subagent)\s+([\u0022\u0027])/i;
+const JOB_RESULT_VERDICT_RE =
+	/([\u0022\u0027])\s+(completed|finished|failed|cancelled|paused)(?=\s+\(pinned\b|\s+—|[:.…]|$)/gi;
 const JOB_RESULT_HELD_MARKER =
 	"[session warning] held when it arrived — no turn ran for it at that point";
 
-const jobResultHeader = (text: string) =>
-	JOB_RESULT_HEADER_RE.exec(
-		text.trimStart().split("\n", 1)[0]?.trimEnd() ?? "",
-	);
+type JobResultHeader = { name: string; status: string };
+
+function jobResultHeader(text: string): JobResultHeader | "unverified" | null {
+	const line = text.trimStart().split("\n", 1)[0]?.trimEnd() ?? "";
+	const opener = JOB_RESULT_OPENER_RE.exec(line);
+	if (!opener) return null;
+	const tail = line.slice(opener[0].length);
+	let header: JobResultHeader | null = null;
+	for (const match of tail.matchAll(JOB_RESULT_VERDICT_RE)) {
+		const status = match[2]?.toLowerCase();
+		if (match[1] !== opener[1] || !status) continue;
+		// Core neither escapes quotes in names nor preserves newlines in
+		// retained reports. More than one plausible close means the outcome
+		// could belong to the name or body; leave the whole result visible.
+		if (header !== null) return "unverified";
+		header = { name: tail.slice(0, match.index), status };
+	}
+	return header ?? "unverified";
+}
+
+const jobResultStatus = (entry: TranscriptEntry): string | undefined => {
+	if (!isJobResultNotice(entry)) return undefined;
+	const header = jobResultHeader(entry.text);
+	return header === "unverified" ? header : header?.status;
+};
+
+export const isFailedJobResultNotice = (entry: TranscriptEntry): boolean =>
+	jobResultStatus(entry) === "failed";
+
+const unconfirmedJobResult = (status: string | undefined): boolean =>
+	status === "unverified" || status === "cancelled" || status === "paused";
+
+/** Paused, cancelled, or ambiguous verdicts stay in full view. */
+export const jobResultStaysOpen = (entry: TranscriptEntry): boolean =>
+	unconfirmedJobResult(jobResultStatus(entry));
 
 /** True when a notice row is a background `job_result` delivery. */
 export const isJobResultNotice = (entry: TranscriptEntry): boolean =>
@@ -299,14 +330,17 @@ export const isHeldJobResultNotice = (entry: TranscriptEntry): boolean =>
 	entry.details.severity === "warning" &&
 	entry.text.trimEnd().endsWith(JOB_RESULT_HELD_MARKER);
 
-/** Non-error, non-audio result eligible for standalone receipt styling.
- *  Held results use that styling too, but are never eligible for group folds. */
+/** A typed success or failure may use the receipt chevron. A failed job is
+ *  not an incident; an error without a confirmed failed-job verdict still is.
+ *  Held results use the same styling but remain outside group folds. */
 export function isCalmJobResultNotice(entry: TranscriptEntry): boolean {
 	if (!isJobResultNotice(entry)) return false;
+	const status = jobResultStatus(entry);
 	if (
-		entry.details.severity === "error" ||
+		(status !== "failed" &&
+			(entry.details.severity === "error" || entry.error.trim().length > 0)) ||
 		(entry.details.severity === "warning" && !isHeldJobResultNotice(entry)) ||
-		entry.error.trim().length > 0
+		unconfirmedJobResult(status)
 	) {
 		return false;
 	}
@@ -319,8 +353,7 @@ export function isCalmJobResultNotice(entry: TranscriptEntry): boolean {
 	) {
 		return false;
 	}
-	const status = jobResultHeader(entry.text)?.[3]?.toLowerCase();
-	return status !== "failed" && status !== "cancelled" && status !== "paused";
+	return true;
 }
 
 /** Extract the sanitized job name from a `job_result` notice (`details.label`,
@@ -328,7 +361,10 @@ export function isCalmJobResultNotice(entry: TranscriptEntry): boolean {
 export function jobResultLabel(entry: TranscriptEntry): string | null {
 	const fromLabel = sanitizeIdentityField(entry.details.label);
 	if (fromLabel) return fromLabel;
-	const fromText = sanitizeIdentityField(jobResultHeader(entry.text)?.[2]);
+	const header = jobResultHeader(entry.text);
+	const fromText = sanitizeIdentityField(
+		header === "unverified" ? null : header?.name,
+	);
 	if (fromText) return fromText;
 	const fromJobId = sanitizeIdentityField(entry.details.job_id);
 	return fromJobId || null;

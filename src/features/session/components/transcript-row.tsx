@@ -52,11 +52,13 @@ import {
 	isCalmAskTool,
 	isCalmJobResultNotice,
 	isCalmWakeNotice,
+	isFailedJobResultNotice,
 	isHeldJobResultNotice,
 	isHubReceipt,
 	isLiveBridgeEcho,
 	isOperatorReceipt,
 	jobResultLabel,
+	jobResultStaysOpen,
 	peerLabel,
 	peerSenderMeta,
 	peerSenderName,
@@ -724,7 +726,8 @@ const TranscriptRowBody = ({
 	}
 
 	if (kind === "notice" || kind === "compaction") {
-		const severity = entry.details.severity ?? "info";
+		const failedJob = isFailedJobResultNotice(entry);
+		const severity = failedJob ? "error" : (entry.details.severity ?? "info");
 		const glyph =
 			kind === "compaction" ? "≡" : severity === "error" ? "✗" : "•";
 		const ink = SEVERITY_CLASS[severity] ?? "text-info";
@@ -897,9 +900,12 @@ const TranscriptRowBody = ({
 			const jobLabel = jobName
 				? t("relay.transcript.tool_group.message_from", { name: jobName })
 				: t("relay.transcript.label.job");
-			const calmLabel = isHeldJobResultNotice(entry)
-				? t("mobile.session.job_receipt.held", { label: jobLabel })
+			const outcomeLabel = failedJob
+				? t("mobile.session.job_receipt.failed", { label: jobLabel })
 				: jobLabel;
+			const calmLabel = isHeldJobResultNotice(entry)
+				? t("mobile.session.job_receipt.held", { label: outcomeLabel })
+				: outcomeLabel;
 			return (
 				<View testID={testID}>
 					<CalmReceiptDisclosure label={calmLabel} {...fold}>
@@ -932,7 +938,11 @@ const TranscriptRowBody = ({
 		 *  keeps its cause on the bar (`woken` as meta, round 1 m5 / Q6), because
 		 *  the summary line is ellipsised and a cause at its end would be the
 		 *  first thing lost. */
-		if (severity !== "error" && shouldFold(entry.text)) {
+		if (
+			severity !== "error" &&
+			!jobResultStaysOpen(entry) &&
+			shouldFold(entry.text)
+		) {
 			const summary = firstLine(entry.text);
 			return (
 				/* No `py-1`: the fold's touch-floor box is already the line's

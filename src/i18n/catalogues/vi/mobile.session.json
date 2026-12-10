@@ -1,4 +1,6 @@
 {
+	"mobile.session.job_receipt.failed": "Thất bại · {label}",
+	"mobile.session.job_receipt.group": "Kết quả tác vụ",
 	"mobile.session.job_receipt.held": "Đã giữ lại · {label}",
 	"mobile.session.live_team.title": "Đổi nhóm",
 	"mobile.session.live_team.none": "Không có nhóm",

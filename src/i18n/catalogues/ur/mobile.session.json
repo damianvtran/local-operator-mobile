@@ -1,4 +1,6 @@
 {
+	"mobile.session.job_receipt.failed": "ناکام · {label}",
+	"mobile.session.job_receipt.group": "جاب کے نتائج",
 	"mobile.session.job_receipt.held": "روکا گیا · {label}",
 	"mobile.session.live_team.title": "ٹیم بدلیں",
 	"mobile.session.live_team.none": "کوئی ٹیم نہیں",

@@ -42,6 +42,7 @@ import {
 	isBridgeReceipt,
 	isCalmJobResultNotice,
 	isHubReceipt,
+	isJobResultNotice,
 	isOperatorReceipt,
 	toolElapsed,
 	toolRowSummary,
@@ -98,6 +99,16 @@ export function entryReceiptFamily(
 	if (entry.kind === "subagent_message") return "incoming";
 	if (isHubReceipt(entry) || isBridgeReceipt(entry)) return "incoming";
 	if (entry.kind !== "notice") return null;
+	// A confirmed failed job is an outcome like a failed tool call, not a
+	// session incident. Held reports and unverified verdicts stay on screen.
+	if (isJobResultNotice(entry)) {
+		return (entry as TranscriptEntry & { terminal?: boolean }).terminal !==
+			true &&
+			entry.details.severity !== "warning" &&
+			isCalmJobResultNotice(entry)
+			? "job_result"
+			: null;
+	}
 	if (entry.details.severity === "error") {
 		return null;
 	}
@@ -110,9 +121,6 @@ export function entryReceiptFamily(
 	}
 	if (customType === "wake_prompt" || entry.details.notice_kind === "wake") {
 		return "wake";
-	}
-	if (customType === "job_result") {
-		return isCalmJobResultNotice(entry) ? "job_result" : null;
 	}
 	if (customType === "monitor_prompt") return "monitor_prompt";
 	if (customType === "team_bridge_message") {

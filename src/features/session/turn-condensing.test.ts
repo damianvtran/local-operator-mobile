@@ -961,80 +961,101 @@ describe("the cap-shaped drive: a latched turn's render is a function of the lat
 /* --------------------------------------------------------------- the group */
 
 describe("quietGroupsOf — the derivation", () => {
-	it("keeps an incidental job completion in the surrounding hub group", () => {
-		const hub = (id: string) =>
-			row({
-				id,
-				kind: "subagent_message",
-				details: { direction: "to_parent" },
-			});
-		const result = row({
-			id: "result",
-			kind: "notice",
-			custom_type: "job_result",
-			// Core flattens headers and report bodies in the retained projection.
+	it.each([
+		{
 			text: "background job 'reviewer's check' completed: No tests failed.",
-		});
-		const entries = [
-			user("u"),
-			hub("h1"),
-			tool("t1"),
-			result,
-			tool("t2"),
-			hub("h2"),
-			tool("t3"),
-			answer("a"),
-		];
-		for (const live of [true, false]) {
-			const plan = condensePlan({
-				entries: live ? entries.slice(0, -1) : entries,
-				expanded: new Set(),
-				latch: new Map(),
-				live,
+			details: {},
+		},
+		{ text: "background job 'reviewer' failed: exit 1", details: {} },
+		{
+			text: "background job 'reviewer' failed: exit 1",
+			details: { severity: "error" as const },
+		},
+	])(
+		"keeps an incidental job result in the surrounding hub group: $text",
+		({ text, details }) => {
+			const hub = (id: string) =>
+				row({
+					id,
+					kind: "subagent_message",
+					details: { direction: "to_parent" },
+				});
+			const result = row({
+				id: "result",
+				kind: "notice",
+				custom_type: "job_result",
+				text,
+				details,
 			});
-			expect(quietGroupsOf(plan.items)).toEqual([
-				expect.objectContaining({
-					count: 2,
-					actions: 3,
-					rowIds: ["h1", "t1", "result", "t2", "h2", "t3"],
-				}),
-			]);
-		}
-		const newInvocation = condensePlan({
-			entries: entries.map((entry) =>
-				entry === result ? { ...result, invocation_start: true } : entry,
-			),
-			expanded: new Set(),
-			latch: new Map(),
-			live: false,
-		});
-		expect(newInvocation.bars.map((bar) => bar.hiddenIds)).toEqual([
-			["h1", "t1"],
-			["result", "t2", "h2", "t3"],
-		]);
-		for (const boundary of [
-			{ ...result, details: { severity: "warning" as const } },
-			{ ...result, text: "background job 'reviewer' failed: exit 1" },
-			{ ...result, custom_type: "unrelated_notice" },
-		]) {
-			const plan = condensePlan({
+			const entries = [
+				user("u"),
+				hub("h1"),
+				tool("t1"),
+				result,
+				tool("t2"),
+				hub("h2"),
+				tool("t3"),
+				answer("a"),
+			];
+			for (const live of [true, false]) {
+				const plan = condensePlan({
+					entries: live ? entries.slice(0, -1) : entries,
+					expanded: new Set(),
+					latch: new Map(),
+					live,
+				});
+				expect(quietGroupsOf(plan.items)).toEqual([
+					expect.objectContaining({
+						family: "mixed",
+						count: 3,
+						actions: 3,
+						rowIds: ["h1", "t1", "result", "t2", "h2", "t3"],
+					}),
+				]);
+			}
+			const newInvocation = condensePlan({
 				entries: entries.map((entry) =>
-					entry.id === result.id ? boundary : entry,
+					entry === result ? { ...result, invocation_start: true } : entry,
 				),
 				expanded: new Set(),
 				latch: new Map(),
 				live: false,
 			});
-			expect(
-				quietGroupsOf(plan.items).some((group) =>
-					group.rowIds.includes(result.id),
-				),
-			).toBe(false);
-			expect(plan.items).toContainEqual(
-				expect.objectContaining({ id: result.id, kind: "entry" }),
-			);
-		}
-	});
+			expect(newInvocation.bars.map((bar) => bar.hiddenIds)).toEqual([
+				["h1", "t1"],
+				["result", "t2", "h2", "t3"],
+			]);
+			for (const boundary of [
+				{ ...result, details: { severity: "warning" as const } },
+				{
+					...result,
+					text: "background job 'Compile' completed: verification' failed: exit 3",
+				},
+				{
+					...result,
+					text: "background job 'Compile' failed: verification' completed: exit 0",
+				},
+				{ ...result, custom_type: "unrelated_notice" },
+			]) {
+				const plan = condensePlan({
+					entries: entries.map((entry) =>
+						entry.id === result.id ? boundary : entry,
+					),
+					expanded: new Set(),
+					latch: new Map(),
+					live: false,
+				});
+				expect(
+					quietGroupsOf(plan.items).some((group) =>
+						group.rowIds.includes(result.id),
+					),
+				).toBe(false);
+				expect(plan.items).toContainEqual(
+					expect.objectContaining({ id: result.id, kind: "entry" }),
+				);
+			}
+		},
+	);
 	it("one proven hub bridges three real tools while an unknown launch remains a boundary", () => {
 		const hub = row({
 			id: "h",
@@ -1728,12 +1749,8 @@ describe("the group bar's copy", () => {
  *      through untouched.
  *
  * WHAT IS NAMED, NOT SKIPPED. Cases whose EXPECTED group needs a delivery
- * kind this wire does not carry as a receipt — wake / monitor / job rows (all
- * three arrive as `notice` lines here, not as receipt kinds) — cannot produce
- * that group from the native definition
- * (design §5's native bullet: the consecutive `peer_message` run). Those cases
- * are pinned as their wire-boundary outcome with the reason, so the difference
- * is a recorded boundary rather than silent drift.
+ * kind the native quiet-group planner does not group (monitor prompts) are
+ * pinned as a wire-boundary outcome instead of silently skipping the case.
  */
 interface ParityRow {
 	kind: string;
@@ -1816,11 +1833,10 @@ const parityEntry = (fixtureRow: ParityRow): TranscriptEntry => {
 				details: { notice_kind: "wake" },
 			});
 		case "custom":
-			// monitor_prompt / job_result: plain `notice` rows here too (the
-			// phone's custom-message fold has no receipt arm for either).
 			return row({
 				id: fixtureRow.id,
 				kind: "notice",
+				custom_type: fixtureRow.customType,
 				text: fixtureRow.text ?? "",
 			});
 		default:
@@ -1836,16 +1852,14 @@ const unquoted = (label: string): string =>
 /** The fixture's expected, mapped onto this client's spelling (see the block
  *  comment): times dropped, the UI's sender quoting stripped. */
 const parityExpected = (group: ParityGroup) => {
-	// Peer and wake receipts (and their mix) group on this client; monitor and
-	// job families still cannot, and belong in the boundary map — this guard
-	// makes a misplacement fail loudly.
-	expect(["peer", "wake", "mixed"], `${group.key}: family`).toContain(
+	// Pure monitor runs still belong in the boundary map.
+	expect(["peer", "wake", "job", "mixed"], `${group.key}: family`).toContain(
 		group.family,
 	);
 	return {
 		key: group.key,
 		count: group.count,
-		// This client stamps `family` only off the peer default (`wake` | `mixed`).
+		// This client only stamps `family` off the peer default.
 		...(group.family !== "peer" ? { family: group.family } : {}),
 		senders: group.senders.map((sender) => ({
 			label: unquoted(sender.label),
@@ -1858,16 +1872,13 @@ const parityExpected = (group: ParityGroup) => {
 	};
 };
 
-/** Case indexes whose EXPECTED fold needs a delivery kind this client does
- *  not group as a receipt (monitor / job). Wake notices joined the quiet-group
- *  receipts with Tier A condensing, so cases 6 and 11 now meet the fixture's
- *  own expectation instead of pinning a boundary. */
+/** Case indexes whose expected fold needs a delivery kind this client does
+ *  not group as a quiet receipt. */
 const WIRE_BOUNDARY: ReadonlyMap<number, string> = new Map([
 	[
 		11,
 		"monitor-only run: a monitor prompt is a `notice` here, not a receipt kind",
 	],
-	[12, "job-only run: a job result is a `notice` here, not a receipt kind"],
 ]);
 
 describe("the quiet-group derivation matches the shared parity fixture, case by case", () => {

@@ -184,10 +184,7 @@ const isExplicitTerminalNotice = (entry: TranscriptEntry): boolean => {
 	if ((entry as TranscriptEntry & { terminal?: boolean }).terminal === true) {
 		return true;
 	}
-	const customType = entry.custom_type || entry.details.custom_kind || "";
-	return (
-		customType === "session_incident" || entry.details.severity === "error"
-	);
+	return isUnhandledErrorNotice(entry);
 };
 
 const isQuietCloseEntry = (entry: TranscriptEntry): boolean =>
@@ -271,7 +268,9 @@ function isUnhandledErrorNotice(entry: TranscriptEntry): boolean {
 	if (entry.kind !== "notice") return false;
 	const customType = entry.custom_type || entry.details.custom_kind || "";
 	return (
-		entry.details.severity === "error" || customType === "session_incident"
+		(entry.details.severity === "error" &&
+			entryReceiptFamily(entry) !== "job_result") ||
+		customType === "session_incident"
 	);
 }
 
@@ -1680,13 +1679,12 @@ export interface QuietGroupSender {
  * id>`, and a slid window still answers with it while any member survives, so
  * a group is never remounted under a new identity.
  */
-export type QuietGroupFamily = "peer" | "wake" | "mixed";
+export type QuietGroupFamily = "peer" | "wake" | "job" | "mixed";
 
 export interface QuietGroup {
 	/** `qg:<first row id>` — stable for the life of the transcript. */
 	key: string;
-	/** Optional receipt family when wake triggers participate (`wake` | `mixed`);
-	 *  omitted on pure peer/hub groups to preserve existing snapshot shapes. */
+	/** Omitted on pure peer/hub groups to preserve the existing snapshot shape. */
 	family?: QuietGroupFamily;
 	/** Internal receipts; one needs at least three actual non-quiet calls. */
 	count: number;
@@ -1729,7 +1727,7 @@ const isWakeReceiptEntry = (entry: TranscriptEntry): boolean =>
 
 const quietTriggerFamilyOf = (
 	entry: TranscriptEntry,
-): "peer" | "wake" | null => {
+): "peer" | "wake" | "job" | null => {
 	if (
 		entry.kind === "peer_message" ||
 		isHubReceipt(entry) ||
@@ -1738,6 +1736,13 @@ const quietTriggerFamilyOf = (
 		return "peer";
 	}
 	if (isWakeReceiptEntry(entry)) return "wake";
+	// An idle-start result opens a new invocation, not a continuation of the
+	// earlier peer/job run. Its own turn bar can still fold it with its tools.
+	if (
+		entry.invocation_start !== true &&
+		entryReceiptFamily(entry) === "job_result"
+	)
+		return "job";
 	return null;
 };
 
@@ -1752,10 +1757,6 @@ const breaksPeerRun = (entry: TranscriptEntry): boolean => {
 		return true;
 	if (
 		quietTriggerFamilyOf(entry) !== null ||
-		// Mid-invocation completions are part of the trace, not another hub
-		// message. An idle-start completion still opens its own invocation.
-		(entry.invocation_start !== true &&
-			entryReceiptFamily(entry) === "job_result") ||
 		(entry.kind === "tool" &&
 			!MEDIA_ARTIFACT_TOOLS.has(entry.tool_name.trim().toLowerCase()))
 	) {
@@ -1880,6 +1881,7 @@ function groupFactsOf(
 	let steered = 0;
 	let sawPeer = false;
 	let sawWake = false;
+	let sawJob = false;
 	const rowIds: string[] = [];
 	for (let at = stretch.from; at <= stretch.to; at += 1) {
 		const item = items[at];
@@ -1887,6 +1889,11 @@ function groupFactsOf(
 		const entry = item.entry;
 		rowIds.push(entry.id);
 		const trig = quietTriggerFamilyOf(entry);
+		if (trig === "job") {
+			count += 1;
+			sawJob = true;
+			continue;
+		}
 		if (trig === "wake") {
 			count += 1;
 			sawWake = true;
@@ -1919,11 +1926,15 @@ function groupFactsOf(
 	// One receipt can bridge three actual calls; receipt-only still needs two.
 	// This is the existing scanner/latch, not a new coordinator or row order.
 	if (count < 2 && !(count > 0 && actions >= 3)) return null;
-	const family: QuietGroupFamily | undefined = sawWake
-		? sawPeer
+	const family: QuietGroupFamily | undefined = sawJob
+		? sawPeer || sawWake
 			? "mixed"
-			: "wake"
-		: undefined;
+			: "job"
+		: sawWake
+			? sawPeer
+				? "mixed"
+				: "wake"
+			: undefined;
 	return {
 		key: `qg:${first.id}`,
 		...(family !== undefined ? { family } : {}),
@@ -2347,15 +2358,17 @@ export function groupPlan(input: GroupInput): GroupPlan {
  */
 export function groupPhrases(group: QuietGroup): string[] {
 	const what =
-		group.family === "wake"
-			? "Wake messages"
-			: group.family === "mixed"
-				? t("relay.transcript.label.messages")
-				: group.hubCount
-					? group.hubCount === group.count
-						? "Hub messages"
-						: "Incoming messages"
-					: "Peer messages";
+		group.family === "job"
+			? t("mobile.session.job_receipt.group")
+			: group.family === "wake"
+				? "Wake messages"
+				: group.family === "mixed"
+					? t("relay.transcript.label.messages")
+					: group.hubCount
+						? group.hubCount === group.count
+							? "Hub messages"
+							: "Incoming messages"
+						: "Peer messages";
 	const phrases = [what, String(group.count)];
 	// Nonzero actions are ALWAYS stated (matching Relay `quietGroupClauseFacts`:
 	// `if (group.actions) facts.push(...)`, never gated behind >= 3).

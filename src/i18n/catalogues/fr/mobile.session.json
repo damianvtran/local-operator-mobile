@@ -1,4 +1,6 @@
 {
+	"mobile.session.job_receipt.failed": "Échec · {label}",
+	"mobile.session.job_receipt.group": "Résultats des tâches",
 	"mobile.session.job_receipt.held": "Mis en attente · {label}",
 	"mobile.session.live_team.title": "Changer d’équipe",
 	"mobile.session.live_team.none": "Aucune équipe",
