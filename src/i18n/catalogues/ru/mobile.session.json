@@ -4,7 +4,6 @@
 	"mobile.session.live_team.search": "Поиск команд",
 	"mobile.session.live_team.sending": "Смена команды…",
 	"mobile.session.live_team.waiting": "Ожидаем, пока беседа подтвердит новую команду…",
-	"mobile.session.live_team.busy": "Дождитесь завершения текущего хода, прежде чем менять команду.",
 	"mobile.session.live_team.failed": "Не удалось сменить команду. Попробуйте ещё раз.",
 	"mobile.session.live_team.catalogue_failed": "Не удалось загрузить команды. Попробуйте ещё раз.",
 	"mobile.session.live_team.no_matches": "Подходящих команд нет.",

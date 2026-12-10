@@ -19,10 +19,6 @@
 		"role": "meta",
 		"note": "The owner replied, but its live stream has yet to report the selected team."
 	},
-	"mobile.session.live_team.busy": {
-		"role": "meta",
-		"note": "The turn or a pending interaction blocks a team change."
-	},
 	"mobile.session.live_team.failed": {
 		"role": "meta",
 		"note": "Fallback when the relay cannot change the team and sends no detail."

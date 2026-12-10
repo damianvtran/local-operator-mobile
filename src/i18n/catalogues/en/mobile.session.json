@@ -4,7 +4,6 @@
 	"mobile.session.live_team.search": "Search teams",
 	"mobile.session.live_team.sending": "Changing team…",
 	"mobile.session.live_team.waiting": "Waiting for the conversation to report the new team…",
-	"mobile.session.live_team.busy": "Wait for the current turn to finish before changing teams.",
 	"mobile.session.live_team.failed": "Couldn’t change the team. Try again.",
 	"mobile.session.live_team.catalogue_failed": "Couldn’t load teams. Try again.",
 	"mobile.session.live_team.no_matches": "No matching teams.",

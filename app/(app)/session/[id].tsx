@@ -367,6 +367,8 @@ function Session() {
 	const composer = useComposer({
 		expandSkills: skillsAvailable,
 		beforeSend: storedModel.prepare,
+		/* A refused reopen disarms the stored-model hand-off (PR #466 MAJOR-1). */
+		onSendFailed: storedModel.sendFailed,
 		sessionId,
 		source: runtime.source,
 		streaming: runtime.streaming,
@@ -2357,14 +2359,21 @@ function Session() {
 				{...runSettings}
 				/* A refused change shows inside the open sheet (round 1 R2). */
 				error={chipError}
+				/* No in-flight gate (operator report: "can't change the model/effort
+				 *  after I send the message"). The old `composer.sending ||
+				 *  resume.busy` early return DROPPED the press with no feedback for
+				 *  as long as a send was in flight — on a reopened chat the whole
+				 *  cold boot, since the relay holds a cold prompt until the runtime
+				 *  admits it. A live pick is a `defer_ok` switch the runtime orders
+				 *  on its own switch lane and applies at the next provider call; a
+				 *  stored-lane pick is serialized by `prepare` or handed off once the
+				 *  reopen lands (`use-stored-model.ts`, `reopening`). */
 				onPickModel={(model) => {
-					if (composer.sending || resume.busy) return;
 					// The hook records the failure as `settingsError`; the rejection
 					// is only kept from going unhandled here.
 					void storedModel.selectModel(model).catch(() => {});
 				}}
 				onPickEffort={(effort) => {
-					if (composer.sending || resume.busy) return;
 					// The hook records the failure as `settingsError`; the rejection
 					// is only kept from going unhandled here.
 					void storedModel.selectEffort(effort, selectedModel).catch(() => {});

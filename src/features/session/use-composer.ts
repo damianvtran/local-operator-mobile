@@ -250,6 +250,11 @@ export const useComposer = (input: {
 	 * A failure leaves the editor and envelope untouched; this runs inside the
 	 * existing in-flight guard, so double taps cannot duplicate the reopen. */
 	beforeSend?: () => Promise<void>;
+	/** Every failed send or retry, with what it threw (including `beforeSend`'s
+	 *  own failure), BEFORE the composer words it. `useStoredModel.sendFailed`
+	 *  reads it to disarm the reopen hand-off when the waking prompt was refused
+	 *  outright (PR #466 MAJOR-1); the composer itself does not act on it. */
+	onSendFailed?: (failure: unknown) => void;
 	/** The relay's capability block, off the list frame. Decides whether a mic
 	 *  exists at all (`capabilities.stt`, absence = unavailable). */
 	capabilities: Capabilities | null | undefined;
@@ -299,6 +304,7 @@ export const useComposer = (input: {
 	const awaitingVisit = input.awaitingVisit === true;
 	const canActOnVisit = input.canActOnVisit;
 	const beforeSend = input.beforeSend;
+	const onSendFailed = input.onSendFailed;
 	const endpoints = source.endpoints;
 	const authorization = useSyncExternalStore(
 		subscribeStartupAuthorization,
@@ -799,6 +805,7 @@ export const useComposer = (input: {
 				}
 				onSent?.();
 			} catch (failure) {
+				onSendFailed?.(failure);
 				/* The op this send carried, so a failed steer is never worded as a
 				 *  failed "continue this conversation" (TestFlight 578). */
 				const receipt = isRelayError(failure)
@@ -877,6 +884,7 @@ export const useComposer = (input: {
 			echoDraft,
 			slashRefusal,
 			beforeSend,
+			onSendFailed,
 			expandSkills,
 			jobId,
 			sessionId,
@@ -1000,6 +1008,7 @@ export const useComposer = (input: {
 					setNotice(skippedNotice);
 				}
 			} catch (failure) {
+				onSendFailed?.(failure);
 				const receipt = isRelayError(failure)
 					? receiptForError(failure, held.op)
 					: null;
@@ -1062,6 +1071,7 @@ export const useComposer = (input: {
 		echoDraft,
 		cached,
 		beforeSend,
+		onSendFailed,
 	]);
 
 	/**
