@@ -277,7 +277,7 @@ export function bridgeReceiptLabel(entry: TranscriptEntry): string {
 const JOB_RESULT_OPENER_RE =
 	/^(?:background\s+job|job|subagent)\s+([\u0022\u0027])/i;
 const JOB_RESULT_VERDICT_RE =
-	/([\u0022\u0027])\s+(completed|finished|failed|cancelled|paused)(?=\s+\(pinned\b|\s+—|[:.…]|$)/gi;
+	/([\u0022\u0027])\s+(completed|finished|failed|cancelled|paused|interrupted|running)(?=\s+\(pinned\b|\s+—|[:.…]|$)/gi;
 const JOB_RESULT_HELD_MARKER =
 	"[session warning] held when it arrived — no turn ran for it at that point";
 // Core caps old relay notices at 400 Unicode code points, including the ellipsis.
@@ -297,11 +297,9 @@ function jobResultHeader(text: string): JobResultHeader | "unverified" | null {
 	// name whose real closing quote was clipped. Without the typed verdict
 	// it is safer to show the record verbatim than to fold it as a success.
 	if (
-		(line.endsWith("…") &&
-			line.length >= LEGACY_JOB_RESULT_MAX_CHARS &&
-			[...line].length >= LEGACY_JOB_RESULT_MAX_CHARS) ||
-		(line.endsWith(JOB_RESULT_HELD_MARKER) &&
-			line.slice(0, -JOB_RESULT_HELD_MARKER.length).trimEnd().endsWith("…"))
+		line.endsWith("…") &&
+		line.length >= LEGACY_JOB_RESULT_MAX_CHARS &&
+		[...line].length >= LEGACY_JOB_RESULT_MAX_CHARS
 	)
 		return "unverified";
 	const opener = JOB_RESULT_OPENER_RE.exec(line);
@@ -326,8 +324,10 @@ const jobResultStatus = (entry: TranscriptEntry): string | undefined => {
 	if (wireStatus !== undefined) {
 		return JOB_RESULT_WIRE_STATUSES.has(wireStatus) ? wireStatus : "unverified";
 	}
-	// The full-frame cap can shorten a row again, below the notice cap.
-	if (!entry.text_complete) return "unverified";
+	// The full-frame cap marks clipped rows. Old held reports instead make
+	// room for the warning with an unmarked hard slice, then collapse spaces;
+	// neither a short line nor the lack of an ellipsis can prove completeness.
+	if (!entry.text_complete || isHeldJobResultNotice(entry)) return "unverified";
 	const header = jobResultHeader(entry.text);
 	return header === "unverified" ? header : header?.status;
 };
@@ -336,9 +336,12 @@ export const isFailedJobResultNotice = (entry: TranscriptEntry): boolean =>
 	jobResultStatus(entry) === "failed";
 
 const unconfirmedJobResult = (status: string | undefined): boolean =>
-	status === "unverified" || status === "cancelled" || status === "paused";
+	status !== undefined &&
+	status !== "completed" &&
+	status !== "finished" &&
+	status !== "failed";
 
-/** Paused, cancelled, or ambiguous verdicts stay in full view. */
+/** Non-settled, interrupted, or ambiguous verdicts stay in full view. */
 export const jobResultStaysOpen = (entry: TranscriptEntry): boolean =>
 	unconfirmedJobResult(jobResultStatus(entry));
 

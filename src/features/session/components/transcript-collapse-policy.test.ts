@@ -604,7 +604,12 @@ describe("which event kinds fold", () => {
 				kind: "notice",
 				custom_type: "job_result",
 				text: "background job 'nightly-lint' completed: 0 warnings [session warning] held when it arrived — no turn ran for it at that point",
-				details: { severity: "warning" },
+				details: {
+					severity: "warning",
+					job_status: "completed",
+					job_held: true,
+					label: "nightly-lint",
+				},
 			}),
 		);
 		expect(folds.calm).toEqual([{ label: "Held · Message from nightly-lint" }]);
@@ -721,6 +726,31 @@ describe("which event kinds fold", () => {
 		expect(folds.calm).toEqual([
 			{ label: "Held · Message from Compile verification" },
 		]);
+	});
+
+	it("leaves a hard-sliced legacy held report visible without inventing a verdict", async () => {
+		const marker =
+			"[session warning] held when it arrived — no turn ran for it at that point";
+		// Older Core slices the report before flattening whitespace, without
+		// adding an ellipsis. The false failure is inside a completed job's name.
+		const producerReport = `background job 'Compile' failed: ${"review    ".repeat(40)}' completed: all checks passed`;
+		const prefix = producerReport
+			.slice(0, 399 - marker.length)
+			.replace(/\s+/g, " ")
+			.trim();
+		const text = `${prefix} ${marker}`;
+		expect(text.length).toBeLessThan(400);
+		await render(
+			entry({
+				kind: "notice",
+				custom_type: "job_result",
+				text,
+				details: { severity: "warning" },
+			}),
+		);
+		expect(folds.calm).toHaveLength(0);
+		expect(folds.seen).toHaveLength(0);
+		expect(textOf(dom?.container as TextNode)).toContain(marker);
 	});
 
 	it("omits blank prose blocks on empty-body standalone receipts (R-MINOR-3)", async () => {
