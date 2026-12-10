@@ -130,7 +130,10 @@ function LiveTeamSheet({
 	);
 	const row = (choice: string | null, label: string) => {
 		const checked = (choice ?? "") === selected;
-		const disabled = owner.frame.busy || sending || waiting || checked;
+		/* Only this owner's own in-flight switch greys the rows — the desktop
+		 *  header's parity. A running turn does not: the owner applies a team at
+		 *  its next inference boundary (`live-team.ts`, `TeamFrame`). */
+		const disabled = sending || waiting || checked;
 		return (
 			<Pressable
 				key={choice ?? ""}
@@ -193,14 +196,12 @@ function LiveTeamSheet({
 							{t("mobile.session.live_team.waiting")}
 						</Alert>
 					</View>
-				) : owner.frame.busy || sending ? (
+				) : sending ? (
 					<Text
 						className="px-3 text-meta text-ink-muted"
 						accessibilityLiveRegion="polite"
 					>
-						{sending
-							? t("mobile.session.live_team.sending")
-							: t("mobile.session.live_team.busy")}
+						{t("mobile.session.live_team.sending")}
 					</Text>
 				) : null}
 				{change?.kind === "failed" ? (
@@ -208,7 +209,7 @@ function LiveTeamSheet({
 						<Alert
 							severity="warning"
 							action={
-								owner.frame.busy || (change.choice ?? "") === selected
+								(change.choice ?? "") === selected
 									? undefined
 									: {
 											label: retry,

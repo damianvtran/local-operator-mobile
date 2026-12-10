@@ -391,6 +391,21 @@ export function useStoredModel(input: {
 		choice: StoredModelChoice;
 		promise: Promise<void>;
 	} | null>(null);
+	/* The owner whose chat THIS screen is reopening: recorded when Send's
+	 * `beforeSend` (`prepare`) finishes, or the header's Resume starts, while the
+	 * chat is still ended; cleared when the live frame arrives. Between the two, a cold boot holds the prompt (the
+	 * relay answers a cold `/command` only once the runtime admits it, up to
+	 * `PROMPT_WAKE_ACK_WINDOW_S` = 15 s) and the projection still reads `ended`,
+	 * so a pick lands on this stored lane AFTER `prepare` already applied the
+	 * earlier choice. Without the hand-off below that pick sat in `pending` — the
+	 * chip showed it, the running turn never got it — until the NEXT send.
+	 * `left` is what the reopen itself left pending (`null` once applied, or the
+	 * refused choice it already reported), so only a LATER pick is handed off and
+	 * a refusal the composer already showed is not silently retried. */
+	const reopening = useRef<{
+		owner: object;
+		left: StoredModelChoice | null;
+	} | null>(null);
 	const assertOwner = useCallback(() => {
 		if (!client || currentOwner.current !== owner)
 			throw new Error("session route or ownership changed");
@@ -400,53 +415,63 @@ export function useStoredModel(input: {
 	}, [client, owner]);
 	const prepare = useCallback(async () => {
 		const endpoints = assertOwner();
-		// Serialize newer intent behind the old ACK, then read the synchronous
-		// ref, not a render snapshot. Header Resume and Send share this barrier.
-		for (;;) {
-			const captured = pendingRef.current;
-			const existing = applying.current;
-			if (existing?.owner === owner) {
+		const reopen = live.current.ended;
+		try {
+			// Serialize newer intent behind the old ACK, then read the synchronous
+			// ref, not a render snapshot. Header Resume and Send share this barrier.
+			for (;;) {
+				const captured = pendingRef.current;
+				const existing = applying.current;
+				if (existing?.owner === owner) {
+					try {
+						await existing.promise;
+					} catch (error) {
+						assertOwner();
+						if (pendingRef.current === existing.choice) throw error;
+					}
+					assertOwner();
+					continue;
+				}
+				if (!captured) return;
+				const assertCurrent = () => {
+					assertOwner();
+					if (owner.ownership !== "local")
+						throw new Error("stored model selection requires local ownership");
+					if (pendingRef.current !== captured)
+						throw new Error("model selection changed during preparation");
+				};
+				const promise = applyStoredModel(
+					endpoints,
+					sessionId,
+					captured,
+					live.current.ended,
+					assertCurrent,
+				);
+				applying.current = { owner, choice: captured, promise };
 				try {
-					await existing.promise;
+					await promise;
+					if (pendingRef.current === captured) {
+						pendingRef.current = null;
+						choiceRef.current = null;
+						setChoice(null);
+						// The newest stored choice is now the runtime's: any earlier
+						// picker failure on this lane no longer applies (U2).
+						setSettingsError(null);
+					}
 				} catch (error) {
 					assertOwner();
-					if (pendingRef.current === existing.choice) throw error;
+					if (pendingRef.current === captured) throw error;
+				} finally {
+					if (applying.current?.promise === promise) applying.current = null;
 				}
-				assertOwner();
-				continue;
 			}
-			if (!captured) return;
-			const assertCurrent = () => {
-				assertOwner();
-				if (owner.ownership !== "local")
-					throw new Error("stored model selection requires local ownership");
-				if (pendingRef.current !== captured)
-					throw new Error("model selection changed during preparation");
-			};
-			const promise = applyStoredModel(
-				endpoints,
-				sessionId,
-				captured,
-				live.current.ended,
-				assertCurrent,
-			);
-			applying.current = { owner, choice: captured, promise };
-			try {
-				await promise;
-				if (pendingRef.current === captured) {
-					pendingRef.current = null;
-					choiceRef.current = null;
-					setChoice(null);
-					// The newest stored choice is now the runtime's: any earlier
-					// picker failure on this lane no longer applies (U2).
-					setSettingsError(null);
-				}
-			} catch (error) {
-				assertOwner();
-				if (pendingRef.current === captured) throw error;
-			} finally {
-				if (applying.current?.promise === promise) applying.current = null;
-			}
+		} finally {
+			// Synchronous after the last await, so no pick can slip between the
+			// loop's final read and this record of what the reopen left pending.
+			// Already live by now: the loop applied every pick up to its last read
+			// and later picks take the live lane, so there is nothing to hand off.
+			if (reopen && live.current.ended)
+				reopening.current = { owner, left: pendingRef.current };
 		}
 	}, [assertOwner, sessionId, owner]);
 	/* A picker change starts by retiring the previous failure (the reader acted
@@ -464,6 +489,22 @@ export function useStoredModel(input: {
 		},
 		[],
 	);
+	/* The reopen landed: the chat this screen woke is live. A choice still
+	 * pending was picked after `prepare` ran (see `reopening`), so it goes to the
+	 * runtime now rather than at the next send — the same `prepare` lane Send
+	 * uses (`set_model` with its effort, no resume once live), which the runtime
+	 * applies at its next provider call. A choice made before the reopen is not
+	 * handed off: `prepare` applied it ahead of the prompt, or reported its
+	 * refusal (`left`) and keeps it for the next Send. Only THIS screen's
+	 * reopen hands off; a chat another surface resumed keeps its stored intent
+	 * until an explicit Resume/Send, as before. */
+	useEffect(() => {
+		const reopened = reopening.current;
+		if (ended || reopened?.owner !== owner) return;
+		reopening.current = null;
+		if (!pendingRef.current || pendingRef.current === reopened.left) return;
+		void recordingFailure("model", prepare).catch(() => {});
+	}, [ended, owner, prepare, recordingFailure]);
 	// Both sheet callbacks use this same intent lane after Resume. A failed
 	// effort ACK must never resurrect model A over a later explicit model B.
 	const selectModel = useCallback(
@@ -697,6 +738,10 @@ export function useStoredModel(input: {
 	);
 	const resume = useCallback(async () => {
 		const endpoints = assertOwner();
+		// Recorded BEFORE the await: a pick made while the bare resume is in
+		// flight is a later pick, and must be handed off once the chat is live.
+		if (live.current.ended)
+			reopening.current = { owner, left: pendingRef.current };
 		if (pendingRef.current || choiceRef.current) return prepare();
 		if (owner.ownership !== "local")
 			throw new Error("resume requires local ownership");
