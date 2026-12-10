@@ -41,4 +41,15 @@ describe("the session screen's run-settings picks", () => {
 		expect(props).not.toContain("composer.sending");
 		expect(props).not.toContain("resume.busy");
 	});
+
+	/* PR #466 MAJOR-1: the hook's reopen hand-off is disarmed by a refused
+	 * prompt only if the composer reports the failure to it; the hook test's
+	 * host wires it, so pin the screen to the same wiring. */
+	it("reports every failed send to the model lane", () => {
+		const screen = read("../../../app/(app)/session/[id].tsx");
+		const composer = screen.slice(screen.indexOf("useComposer({"));
+		expect(composer.slice(0, composer.indexOf("});"))).toContain(
+			"onSendFailed: storedModel.sendFailed,",
+		);
+	});
 });

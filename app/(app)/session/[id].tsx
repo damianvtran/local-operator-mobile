@@ -367,6 +367,8 @@ function Session() {
 	const composer = useComposer({
 		expandSkills: skillsAvailable,
 		beforeSend: storedModel.prepare,
+		/* A refused reopen disarms the stored-model hand-off (PR #466 MAJOR-1). */
+		onSendFailed: storedModel.sendFailed,
 		sessionId,
 		source: runtime.source,
 		streaming: runtime.streaming,
