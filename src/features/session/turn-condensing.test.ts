@@ -985,8 +985,13 @@ describe("quietGroupsOf — the derivation", () => {
 			tool("t3"),
 			answer("a"),
 		];
-		for (const streaming of [true, false]) {
-			const plan = condensePlan({ entries, expanded: new Set(), streaming });
+		for (const live of [true, false]) {
+			const plan = condensePlan({
+				entries: live ? entries.slice(0, -1) : entries,
+				expanded: new Set(),
+				latch: new Map(),
+				live,
+			});
 			expect(quietGroupsOf(plan.items)).toEqual([
 				expect.objectContaining({
 					count: 2,
@@ -1000,7 +1005,8 @@ describe("quietGroupsOf — the derivation", () => {
 				entry === result ? { ...result, invocation_start: true } : entry,
 			),
 			expanded: new Set(),
-			streaming: false,
+			latch: new Map(),
+			live: false,
 		});
 		expect(newInvocation.bars.map((bar) => bar.hiddenIds)).toEqual([
 			["h1", "t1"],
@@ -1016,7 +1022,8 @@ describe("quietGroupsOf — the derivation", () => {
 					entry.id === result.id ? boundary : entry,
 				),
 				expanded: new Set(),
-				streaming: false,
+				latch: new Map(),
+				live: false,
 			});
 			expect(
 				quietGroupsOf(plan.items).some((group) =>

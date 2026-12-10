@@ -277,7 +277,7 @@ export function bridgeReceiptLabel(entry: TranscriptEntry): string {
 // A verdict follows the *closing* quote. Core flattens the report into the
 // same line on retained rows, so a word in the report (or name) is not a status.
 const JOB_RESULT_HEADER_RE =
-	/^(?:background\s+job|job|subagent)\s+(['"])(.+?)\1\s+(completed|finished|failed|cancelled|paused)(?=\s+\(pinned\b|\s+—|[:.…]|$)/i;
+	/^(?:background\s+job|job|subagent)\s+([\u0022\u0027])(.+?)\1\s+(completed|finished|failed|cancelled|paused)(?=\s+\(pinned\b|\s+—|[:.…]|$)/i;
 const JOB_RESULT_HELD_MARKER =
 	"[session warning] held when it arrived — no turn ran for it at that point";
 
