@@ -1056,6 +1056,60 @@ describe("quietGroupsOf — the derivation", () => {
 			}
 		},
 	);
+	it("groups a capped result only when the relay owns its verdict", () => {
+		const prefix = "background job 'Compile' completed: ";
+		const text = `${`${prefix}${"verification ".repeat(33)}`.slice(0, 399)}…`;
+		const legacy = row({
+			id: "j1",
+			kind: "notice",
+			custom_type: "job_result",
+			text,
+		});
+		const completed = row({
+			id: "j2",
+			kind: "notice",
+			custom_type: "job_result",
+			text: "background job 'lint' completed: no issues",
+		});
+		const plan = (first: TranscriptEntry) =>
+			condensePlan({
+				entries: [user("u"), first, completed],
+				expanded: new Set(),
+				latch: new Map(),
+				live: false,
+			});
+		expect(quietGroupsOf(plan(legacy).items)).toEqual([]);
+		expect(plan(legacy).items).toContainEqual(
+			expect.objectContaining({ id: "j1", kind: "entry" }),
+		);
+		const media = {
+			...legacy,
+			details: {
+				job_status: "failed",
+				media_result: true,
+				label: "Generate audio",
+			},
+		};
+		expect(quietGroupsOf(plan(media).items)).toEqual([]);
+		expect(plan(media).items).toContainEqual(
+			expect.objectContaining({ id: "j1", kind: "entry" }),
+		);
+		for (const job_status of ["failed", "completed"]) {
+			const trusted = {
+				...legacy,
+				details: { job_status, label: "Compile verification" },
+			};
+			expect(quietGroupsOf(plan(trusted).items)).toEqual([
+				expect.objectContaining({
+					family: "job",
+					count: 2,
+					actions: 0,
+					rowIds: ["j1", "j2"],
+				}),
+			]);
+		}
+	});
+
 	it("one proven hub bridges three real tools while an unknown launch remains a boundary", () => {
 		const hub = row({
 			id: "h",

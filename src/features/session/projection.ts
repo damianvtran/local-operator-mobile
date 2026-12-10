@@ -280,11 +280,30 @@ const JOB_RESULT_VERDICT_RE =
 	/([\u0022\u0027])\s+(completed|finished|failed|cancelled|paused)(?=\s+\(pinned\b|\s+—|[:.…]|$)/gi;
 const JOB_RESULT_HELD_MARKER =
 	"[session warning] held when it arrived — no turn ran for it at that point";
+// Core caps old relay notices at 400 Unicode code points, including the ellipsis.
+const LEGACY_JOB_RESULT_MAX_CHARS = 400;
+const JOB_RESULT_WIRE_STATUSES = new Set([
+	"completed",
+	"failed",
+	"cancelled",
+	"paused",
+]);
 
 type JobResultHeader = { name: string; status: string };
 
 function jobResultHeader(text: string): JobResultHeader | "unverified" | null {
 	const line = text.trimStart().split("\n", 1)[0]?.trimEnd() ?? "";
+	// An apparent verdict in the surviving prefix might belong to a job
+	// name whose real closing quote was clipped. Without the typed verdict
+	// it is safer to show the record verbatim than to fold it as a success.
+	if (
+		(line.endsWith("…") &&
+			line.length >= LEGACY_JOB_RESULT_MAX_CHARS &&
+			[...line].length >= LEGACY_JOB_RESULT_MAX_CHARS) ||
+		(line.endsWith(JOB_RESULT_HELD_MARKER) &&
+			line.slice(0, -JOB_RESULT_HELD_MARKER.length).trimEnd().endsWith("…"))
+	)
+		return "unverified";
 	const opener = JOB_RESULT_OPENER_RE.exec(line);
 	if (!opener) return null;
 	const tail = line.slice(opener[0].length);
@@ -303,6 +322,10 @@ function jobResultHeader(text: string): JobResultHeader | "unverified" | null {
 
 const jobResultStatus = (entry: TranscriptEntry): string | undefined => {
 	if (!isJobResultNotice(entry)) return undefined;
+	const wireStatus = entry.details.job_status;
+	if (wireStatus !== undefined) {
+		return JOB_RESULT_WIRE_STATUSES.has(wireStatus) ? wireStatus : "unverified";
+	}
 	const header = jobResultHeader(entry.text);
 	return header === "unverified" ? header : header?.status;
 };
@@ -334,7 +357,8 @@ export const isHeldJobResultNotice = (entry: TranscriptEntry): boolean =>
  *  not an incident; an error without a confirmed failed-job verdict still is.
  *  Held results use the same styling but remain outside group folds. */
 export function isCalmJobResultNotice(entry: TranscriptEntry): boolean {
-	if (!isJobResultNotice(entry)) return false;
+	if (!isJobResultNotice(entry) || entry.details.media_result === true)
+		return false;
 	const status = jobResultStatus(entry);
 	if (
 		(status !== "failed" &&

@@ -674,6 +674,35 @@ describe("which event kinds fold", () => {
 		expect(textOf(dom?.container as TextNode)).toContain(header);
 	});
 
+	it("does not infer success from a relay-capped job label", async () => {
+		const prefix = "background job 'Compile' completed: ";
+		// The relay caps at 400 code points; check astral characters, not JS units.
+		const text = `${[...`${prefix}${"🔧verification ".repeat(33)}`].slice(0, 399).join("")}…`;
+		const legacy = entry({ kind: "notice", custom_type: "job_result", text });
+		await render(legacy);
+		expect(folds.calm).toHaveLength(0);
+		expect(folds.seen).toHaveLength(0);
+		expect(textOf(dom?.container as TextNode)).toContain(text);
+
+		await render({
+			...legacy,
+			details: { job_status: "failed", label: "Compile verification" },
+		});
+		expect(folds.calm).toEqual([
+			{ label: "Failed · Message from Compile verification" },
+		]);
+		await render({
+			...legacy,
+			details: { job_status: "completed", label: "Compile verification" },
+		});
+		expect(folds.calm).toEqual([
+			{ label: "Message from Compile verification" },
+		]);
+		await render({ ...legacy, details: { job_status: "other" } });
+		expect(folds.calm).toHaveLength(0);
+		expect(folds.seen).toHaveLength(0);
+	});
+
 	it("omits blank prose blocks on empty-body standalone receipts (R-MINOR-3)", async () => {
 		await render(
 			entry({
