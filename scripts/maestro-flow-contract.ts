@@ -8,6 +8,7 @@
  * validation gate remain authoritative for the full language and runtime.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -288,12 +289,17 @@ const settingsPath = join(workspace, "flows/07-settings-theme-scale.yaml");
 const aboutWalk = "../helpers/settings-toward-about.yaml";
 const appearanceWalk = "../helpers/settings-toward-appearance.yaml";
 const aboutHeading = { id: "settings-section-about" };
+const notificationsHeading = { text: "^(NOTIFICATIONS|Notifications)$" };
 const landmarkError = /Settings landmark order/;
 const statusLandmarkError = /Settings 200% status landmarks/;
+const playStatusError = /wrong failure status/;
+const playSelectionError = /wrong flow selection/;
 
-const scrollTo = (element: Mapping, direction: "DOWN" | "UP"): Mapping => ({
-	scrollUntilVisible: { element, direction, timeout: 15000 },
-});
+const scrollTo = (
+	element: Mapping,
+	direction: "DOWN" | "UP",
+	timeout = 15000,
+): Mapping => ({ scrollUntilVisible: { element, direction, timeout } });
 
 function checkSettingsWalk(steps: Mapping[], direction: "DOWN" | "UP") {
 	// The measured lower route crosses compact controls and headings, not the
@@ -301,7 +307,7 @@ function checkSettingsWalk(steps: Mapping[], direction: "DOWN" | "UP") {
 	const anchors: Mapping[] = [
 		{ id: "settings-sidebar-order-active-first" },
 		{ id: "settings-sidebar-show-ended" },
-		{ text: "^(NOTIFICATIONS|Notifications)$" },
+		notificationsHeading,
 		{ text: "^(RADIENT GUARD|Radient Guard)$" },
 		{ text: "^(DIAGNOSTICS|Diagnostics)$" },
 		{ id: "settings-copy-diagnostics" },
@@ -309,8 +315,12 @@ function checkSettingsWalk(steps: Mapping[], direction: "DOWN" | "UP") {
 	if (direction === "UP") anchors.reverse().unshift(aboutHeading);
 	assert.deepEqual(
 		steps,
-		anchors.map((anchor) => scrollTo(anchor, direction)),
-		"Settings landmark order",
+		anchors.map((anchor) => {
+			// Only the reverse Notifications lookup needed headroom (job 150156559424).
+			const slowLookup = direction === "UP" && anchor === notificationsHeading;
+			return scrollTo(anchor, direction, slowLookup ? 20000 : undefined);
+		}),
+		"Settings landmark order and exact waypoint budgets",
 	);
 }
 
@@ -571,7 +581,9 @@ export function checkEmulatorGate(workflow: string) {
 	const flows = lines.find((line) => line.includes("run_flows()"));
 	assert(flows !== undefined, "the flows invocation must exist");
 	assert(
-		flows.includes('run_flows "$@" || { [ "$ANDROID_PLAY_READINESS" != true ]'),
+		flows.includes(
+			'run_flows "$@" || { [ "$ANDROID_PLAY_READINESS" != true ] && [ "$ANDROID_PLAY_SETTINGS" != true ]',
+		),
 		"only the full flow set may retry",
 	);
 	assert(
@@ -926,18 +938,32 @@ export const maestroChecks: [string, () => void][] = [
 		},
 	],
 	[
-		"both Settings walks require the Diagnostics waypoint",
+		"both Settings walks pin the waypoints and the sole wider reverse Notifications budget",
 		() => {
-			for (const [path, direction, diagnostics] of [
-				[aboutWalk, "DOWN", 4],
-				[appearanceWalk, "UP", 2],
+			for (const [path, direction, diagnostics, notifications] of [
+				[aboutWalk, "DOWN", 4, 2],
+				[appearanceWalk, "UP", 2, 4],
 			] as const) {
 				const steps = commands(read(resolve(dirname(settingsPath), path)));
 				checkSettingsWalk(steps, direction);
-				assert.throws(
-					() => checkSettingsWalk(steps.toSpliced(diagnostics, 1), direction),
-					landmarkError,
-				);
+				for (const index of [diagnostics, notifications]) {
+					assert.throws(
+						() => checkSettingsWalk(steps.toSpliced(index, 1), direction),
+						landmarkError,
+					);
+					const scroll = mapping(steps[index]?.scrollUntilVisible);
+					const timeout = scroll.timeout === 20000 ? 20001 : 20000;
+					assert.throws(
+						() =>
+							checkSettingsWalk(
+								steps.with(index, {
+									scrollUntilVisible: { ...scroll, timeout },
+								}),
+								direction,
+							),
+						landmarkError,
+					);
+				}
 			}
 		},
 	],
@@ -1258,6 +1284,109 @@ export const maestroChecks: [string, () => void][] = [
 					/re-run must be gated/,
 				);
 			}
+		},
+	],
+	[
+		"Android Play modes run their exact flow sets once while full keeps its retry and captures",
+		() => {
+			const workflow = readFileSync(
+				join(root, ".github/workflows/e2e.yml"),
+				"utf8",
+			);
+			const settings = "e2e/maestro/flows/07-settings-theme-scale.yaml";
+			const targets = {
+				settings: [settings],
+				readiness: [
+					"e2e/maestro/flows/02-tunnel-pick.yaml",
+					settings,
+					"e2e/maestro/flows/11-notification-return.yaml",
+					"e2e/maestro/play-readiness/privacy-policy.yaml",
+				],
+				full: ["--config", "e2e/maestro/config.yaml", "e2e/maestro"],
+			};
+			// The emulator action shells out per line and stops on the first failure.
+			// Exercise those exact lines with no external commands on PATH.
+			const stubs = `
+sh() { :; }
+adb() { :; }
+cat() { printf synthetic-password; }
+curl() { echo reset; }
+bash() { printf '%s\\n' "$1"; }
+maestro() {
+  while [ "$#" -gt 0 ] && [ "$1" != --test-output-dir ]; do shift; done
+  shift 2 || return 1
+  printf maestro; printf ' <%s>' "$@"; printf '\\n'
+  rc=$MAESTRO_RC; MAESTRO_RC=0; return "$rc"
+}
+`;
+			const check = (
+				source: string,
+				mode: keyof typeof targets,
+				firstFails: boolean,
+			) => {
+				const trace: string[] = [];
+				let status = 0;
+				for (const line of emulatorScriptLines(source)) {
+					const result = spawnSync("/bin/sh", ["-c", stubs + line], {
+						encoding: "utf8",
+						env: {
+							NODE_ENV: "test",
+							PATH: "/dev/null",
+							ANDROID_PLAY_SETTINGS: String(mode === "settings"),
+							ANDROID_PLAY_READINESS: String(mode === "readiness"),
+							MAESTRO_RC: firstFails ? "23" : "0",
+							APP_ID: "com.example.probe",
+							RELAY_URL_FOR_DEVICE: "http://10.0.2.2:9999",
+							MOCK_RELAY_URL: "http://127.0.0.1:9999",
+							RUNNER_TEMP: "/runner-temp",
+						},
+					});
+					assert.ifError(result.error);
+					assert.notEqual(result.status, null);
+					assert.equal(result.stderr, "");
+					trace.push(...result.stdout.trimEnd().split("\n").filter(Boolean));
+					if (result.status) {
+						status = result.status;
+						break;
+					}
+				}
+				const full = mode === "full";
+				assert.equal(
+					status === 0,
+					!firstFails || full,
+					`${mode}: wrong failure status`,
+				);
+				const call = `maestro ${targets[mode].map((arg) => `<${arg}>`).join(" ")}`;
+				assert.deepEqual(
+					trace.map((row) => (row.startsWith("::warning ") ? "retry" : row)),
+					[
+						call,
+						...(full && firstFails ? ["retry", "reset", call] : []),
+						...(full
+							? [
+									"scripts/ci/run-maestro-tags.sh",
+									"scripts/ci/rail-android-capture.sh",
+								]
+							: []),
+					],
+					`${mode}: wrong flow selection or follow-up`,
+				);
+			};
+			for (const mode of ["settings", "readiness", "full"] as const)
+				for (const firstFails of [false, true])
+					check(workflow, mode, firstFails);
+			const flowLine = emulatorScriptLines(workflow).find((line) =>
+				line.includes("run_flows()"),
+			);
+			assert(flowLine);
+			const extra = workflow.replace(
+				`then set -- ${settings};`,
+				`then set -- ${settings} ${targets.readiness[0]};`,
+			);
+			const swallowed = workflow.replace(flowLine, `${flowLine} || true`);
+			assert.notEqual(extra, workflow);
+			assert.throws(() => check(extra, "settings", false), playSelectionError);
+			assert.throws(() => check(swallowed, "settings", true), playStatusError);
 		},
 	],
 	[

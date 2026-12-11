@@ -50,6 +50,7 @@ on:
           - account-routing-ios-proof
           - account-routing-android-proof
           - android-play-readiness
+          - android-play-settings
           - projects-create-ios-proof
           - chrome-ios-proof
           - theme-ios-proof
@@ -208,6 +209,7 @@ jobs:
             # the contract's `selectProof`, which rejects a stage for this mode.
             account-routing-android-proof) test "$GITHUB_EVENT_NAME" = workflow_dispatch; test "$PROOF_STAGE" = full ;;
             android-play-readiness) test "$GITHUB_EVENT_NAME" = workflow_dispatch; test "$PROOF_STAGE" = full ;;
+            android-play-settings) test "$GITHUB_EVENT_NAME" = workflow_dispatch; test "$PROOF_STAGE" = full ;;
             # One fixed walk, no stages: a stage argument is an operator mistake.
             projects-create-ios-proof) test "$GITHUB_EVENT_NAME" = workflow_dispatch; test "$PROOF_STAGE" = full ;;
             chrome-ios-proof) test "$GITHUB_EVENT_NAME" = workflow_dispatch; test "$PROOF_STAGE" = full ;;
@@ -260,7 +262,7 @@ jobs:
             echo "## End-to-end harness"
             echo
             if [ ${#missing[@]} -eq 0 ]; then
-              if [ "$PROOF_MODE" = account-routing-ios-proof ] || [ "$PROOF_MODE" = account-routing-android-proof ] || [ "$PROOF_MODE" = android-play-readiness ]; then
+              if [ "$PROOF_MODE" = account-routing-ios-proof ] || [ "$PROOF_MODE" = account-routing-android-proof ] || [ "$PROOF_MODE" = android-play-readiness ] || [ "$PROOF_MODE" = android-play-settings ]; then
                 echo "Targeted native proof only; this is NOT full E2E green."
               else
                 echo "Every piece of the harness is present; the suites below ran."
@@ -1041,11 +1043,12 @@ jobs:
     # release gate", and ADR 0003's risk table limits emulator flows for the same
     # reason — they are the slowest, flakiest part of the pipeline and the least
     # informative on a branch somebody is iterating on.
-    if: ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (inputs.proof_mode || 'full') == 'full') || (github.event_name == 'workflow_dispatch' && inputs.proof_mode == 'android-play-readiness')
+    if: ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (inputs.proof_mode || 'full') == 'full') || (github.event_name == 'workflow_dispatch' && (inputs.proof_mode == 'android-play-readiness' || inputs.proof_mode == 'android-play-settings'))
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
       ANDROID_PLAY_READINESS: ${{ inputs.proof_mode == 'android-play-readiness' }}
+      ANDROID_PLAY_SETTINGS: ${{ inputs.proof_mode == 'android-play-settings' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -1282,8 +1285,8 @@ jobs:
             # `SESSION_ID` is the harness's own fixture session id, from the corpus
             # the mock relay serves (`fixtures/relay/**` — the id every captured
             # projection uses).
-            # Full E2E keeps its workspace glob; the manual proof passes only the
-            # four candidate flows, on the exact same Release APK and AVD.
+            # Full E2E keeps its workspace glob. The manual proofs run either the
+            # four candidates or Settings alone on the exact same Release APK and AVD.
             # Per-step screenshots and per-flow logs land under `--test-output-dir`
             # — v2.11.0 writes its run artifacts (manifest, logs, takeScreenshot/)
             # into that directory — and that directory is what the upload step
@@ -1292,9 +1295,9 @@ jobs:
             # Keep only the existing full-mode retry (ADR 0003). The previous
             # attempt can dismiss n_audit; stop the app and reset this job's own
             # host-loopback mock before the next attempt, or the fixture is wrong.
-            if [ "$ANDROID_PLAY_READINESS" = true ]; then set -- e2e/maestro/flows/02-tunnel-pick.yaml e2e/maestro/flows/07-settings-theme-scale.yaml e2e/maestro/flows/11-notification-return.yaml e2e/maestro/play-readiness/privacy-policy.yaml; else set -- --config e2e/maestro/config.yaml e2e/maestro; fi; run_flows() { maestro test -e APP_ID="$APP_ID" -e RELAY_URL="$RELAY_URL_FOR_DEVICE" -e RELAY_PASSWORD="$(cat "$RUNNER_TEMP/relay-password")" -e SESSION_ID=6714def86197 --test-output-dir "$RUNNER_TEMP/maestro-screenshots" "$@"; }; run_flows "$@" || { [ "$ANDROID_PLAY_READINESS" != true ] && echo "::warning title=Maestro flaked once::the flow set failed; resetting the mock and re-running it once, per ADR 0003" && sh scripts/ci/await-emulator-ready.sh && adb shell am force-stop "$APP_ID" && curl -fsS -X POST "$MOCK_RELAY_URL/__mock/reset" && run_flows "$@"; }
+            if [ "$ANDROID_PLAY_SETTINGS" = true ]; then set -- e2e/maestro/flows/07-settings-theme-scale.yaml; elif [ "$ANDROID_PLAY_READINESS" = true ]; then set -- e2e/maestro/flows/02-tunnel-pick.yaml e2e/maestro/flows/07-settings-theme-scale.yaml e2e/maestro/flows/11-notification-return.yaml e2e/maestro/play-readiness/privacy-policy.yaml; else set -- --config e2e/maestro/config.yaml e2e/maestro; fi; run_flows() { maestro test -e APP_ID="$APP_ID" -e RELAY_URL="$RELAY_URL_FOR_DEVICE" -e RELAY_PASSWORD="$(cat "$RUNNER_TEMP/relay-password")" -e SESSION_ID=6714def86197 --test-output-dir "$RUNNER_TEMP/maestro-screenshots" "$@"; }; run_flows "$@" || { [ "$ANDROID_PLAY_READINESS" != true ] && [ "$ANDROID_PLAY_SETTINGS" != true ] && echo "::warning title=Maestro flaked once::the flow set failed; resetting the mock and re-running it once, per ADR 0003" && sh scripts/ci/await-emulator-ready.sh && adb shell am force-stop "$APP_ID" && curl -fsS -X POST "$MOCK_RELAY_URL/__mock/reset" && run_flows "$@"; }
             # Full mode includes the separate tag world and rail capture.
-            if [ "$ANDROID_PLAY_READINESS" != true ]; then bash scripts/ci/run-maestro-tags.sh && bash scripts/ci/rail-android-capture.sh; fi
+            if [ "$ANDROID_PLAY_READINESS" != true ] && [ "$ANDROID_PLAY_SETTINGS" != true ]; then bash scripts/ci/run-maestro-tags.sh && bash scripts/ci/rail-android-capture.sh; fi
 
       - name: Stop the mock relay
         if: always()
@@ -1317,7 +1320,7 @@ jobs:
 
 
       - name: Upload the tag-flow screenshots
-        if: always() && inputs.proof_mode != 'android-play-readiness'
+        if: always() && inputs.proof_mode != 'android-play-readiness' && inputs.proof_mode != 'android-play-settings'
         uses: actions/upload-artifact@v7
         with:
           name: maestro-tag-screenshots
@@ -1330,7 +1333,7 @@ jobs:
         # the rail's appearance is settled by looking at the same PNGs this step
         # keeps. Uploaded on failure too — a run where the rail did not paint is
         # the run whose frames are worth the most.
-        if: always() && inputs.proof_mode != 'android-play-readiness'
+        if: always() && inputs.proof_mode != 'android-play-readiness' && inputs.proof_mode != 'android-play-settings'
         uses: actions/upload-artifact@v7
         with:
           name: rail-paint-proof
