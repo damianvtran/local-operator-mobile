@@ -158,12 +158,18 @@ const NIGHTLY_ONLY_SINCE_BASELINE: ReadonlySet<string> = new Set(["web-audit"]);
  *  42581162973; the action downloads the same pinned release zip with retries,
  *  a sha256 check and a cache. No other line of the job moved and the condition
  *  is untouched. Derived by `jobBodySha` on that head (the value this test
- *  reported as received), not hand-edited. */
+ *  reported as received), not hand-edited.
+ *
+ *  `maestro-android` 7f60feab → 904720a1 (PR #471): `:app:mergeDexRelease`
+ *  exhausted the default Gradle heap, so `assembleRelease` now shares the
+ *  Android OAuth compile job's 3 GiB heap and two-worker cap. Derived by
+ *  `jobBodySha` on 9015619e: only the Gradle argv and its rationale changed;
+ *  the job condition and executable-drift probe are untouched. */
 const CURRENT_PRESERVED_BODY_WITH_PROBE: Readonly<
 	Record<string, { sha256: string; probe: [string, string] }>
 > = {
 	"maestro-android": {
-		sha256: "7f60feabb36c017157e5158a08e5492e938f4a36ec72a38697b900d9be167b5d",
+		sha256: "904720a1ef39cec2c564e05659229433ef50a4de79967c267bed150b8ea22600",
 		probe: [
 			"bash scripts/ci/run-maestro-tags.sh",
 			"bash scripts/ci/run-maestro-tags.sh --dry",
