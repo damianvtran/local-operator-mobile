@@ -1,0 +1,43 @@
+# From Privacy or Sign out toward the selected Appearance control. Re-find the
+# compact About heading first, then cross the same landmarks in reverse order.
+appId: ${APP_ID}
+---
+- scrollUntilVisible:
+    element:
+      id: "settings-section-about"
+    direction: UP
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "settings-copy-diagnostics"
+    direction: UP
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: "^(DIAGNOSTICS|Diagnostics)$"
+    direction: UP
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: "^(RADIENT GUARD|Radient Guard)$"
+    direction: UP
+    timeout: 15000
+# Android 320×640 (run 48834206005, job 150156559424): four searches,
+# median 5.083 s, max 15.538 s; max inter-swipe gap 3.184 s. At 200%,
+# Maestro 2.11.0 checks before each swipe and timed out just as the heading
+# came fully into view. Leave time for the next lookup, not partial visibility.
+- scrollUntilVisible:
+    element:
+      text: "^(NOTIFICATIONS|Notifications)$"
+    direction: UP
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "settings-sidebar-show-ended"
+    direction: UP
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "settings-sidebar-order-active-first"
+    direction: UP
+    timeout: 15000

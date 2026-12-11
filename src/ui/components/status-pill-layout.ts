@@ -14,21 +14,12 @@ import { LARGE_TEXT_SCALE } from "@/ui/text-scale";
  * React Native's default `flexShrink` is 0 (CSS's is 1), so the pill's box never
  * gave way to the label beside it.
  *
- * THE RULE, in both places:
- *  - the row has `min-w-0`, so its children may shrink below their content;
- *  - the pill sits in a slot that shrinks (`flexShrink: 1`, `minWidth: 0`) and
- *    is capped relative to the row (`maxWidth: "100%"`, never a pt width — the
- *    row is the viewport's, 320 pt SE up to split view);
- *  - the label does NOT shrink: it is one short word, and a shrinking one-word
- *    label breaks mid-word ("Состояни/е") to save the pill a few points. Inline
- *    rows only exist up to `LARGE_TEXT_SCALE`, where the longest catalogue label
- *    is under half the 320 pt row; the test pins that;
- *  - the pill's text is ONE line, tail-ellipsised, with the whole message as its
- *    accessible name (`ConnectionPill singleLine`);
- *  - above `LARGE_TEXT_SCALE` the Status row STACKS (label over pill) instead of
- *    truncating — the same threshold and the same reason as the account card
- *    above it: at 200 % on a 320 pt phone a Russian label and pill side by side
- *    leave the pill a couple of glyphs, which is a dot with "Не…" next to it.
+ * Settings keeps the row label at its natural width and gives the pill the
+ * remainder (`minWidth: 0`, `flexShrink: 1`, capped at the row). The actual
+ * value measures from its text, then wraps if needed (`ConnectionPill
+ * fitLabel`); a zero flex basis collapsed it to dot-only on native Android.
+ * Above `LARGE_TEXT_SCALE` the row stacks so both texts get the row's full
+ * width. The Agents drawer still uses its original one-line, ellipsised pill.
  *
  * Node has no layout engine, so the outcome is modelled here as a pure function
  * of widths (`statusPillFit`, `drawerPillFit`) and pinned by
@@ -80,8 +71,8 @@ export type PillFit = {
 	/** The label's painted width (equal to its natural width unless it had to
 	 *  yield). */
 	labelPt: number;
-	/** The pill's text is tail-ellipsised: its natural width exceeds its box. */
-	truncated: boolean;
+	/** The value wraps because its natural single-line width exceeds its box. */
+	wraps: boolean;
 	/** The label kept its natural width (no mid-word break). */
 	labelIntact: boolean;
 	/** Horizontal extent the row's content occupies, in pt. */
@@ -111,7 +102,7 @@ export function statusPillFit(input: {
 		return {
 			pillPt,
 			labelPt,
-			truncated: natural > pillPt,
+			wraps: natural > pillPt,
 			labelIntact: labelPt >= input.labelPt,
 			usedPt: Math.max(pillPt, labelPt),
 		};
@@ -124,7 +115,7 @@ export function statusPillFit(input: {
 	return {
 		pillPt,
 		labelPt,
-		truncated: natural > pillPt,
+		wraps: natural > pillPt,
 		labelIntact: true,
 		usedPt: labelPt + STATUS_ROW_GAP_PT + pillPt,
 	};

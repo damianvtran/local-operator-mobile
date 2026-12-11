@@ -270,8 +270,12 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 	 *  handling and `GET /api/sessions/{id}/entries/{entry_id}/details`. Default
 	 *  capabilities, HTTP/SSE frames, and all U-08 scenes/checks/thresholds are
 	 *  unchanged; source identity only. */
+	/* PR #470, re-pinned with `--print` after moving the mock inbox reseed to
+	 * world reset so it works before a sessions-list read. Round 1 QA compared
+	 * the real `long-transcript` relay on base and head: inbox, session list and
+	 * initial transcript projection were byte-identical. Source identity only. */
 	"tools/mock-relay/relay.ts":
-		"15e4f75522fe65e37741ec8f4d7d997050e72eae153b83c5ea49400e4637f6ec",
+		"5a929f9c6af07dee0f573613ec6be44eb2b9df21cdf7a4c93885ce98f7ba5147",
 	/* Inline-chart redesign: the chart dataset gains the operator's Datadog
 	 * series, a 32-day line, a long-label bar and a 12-slice pie; round-1
 	 * remediation ends the 32-day line on a real date (Nov 1, not Oct 32). Data

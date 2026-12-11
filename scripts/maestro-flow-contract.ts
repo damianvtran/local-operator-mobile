@@ -8,6 +8,7 @@
  * validation gate remain authoritative for the full language and runtime.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
@@ -25,6 +26,7 @@ type Mapping = { [key: string]: Value };
 const root = fileURLToPath(new URL("../", import.meta.url));
 const workspace = join(root, "e2e/maestro");
 const helperPath = "helpers/connect-relay.yaml";
+const connectedHelperError = /helpers require the public connection prelude/;
 
 const mapping = (value: Value | undefined): Mapping => {
 	assert(value !== null && typeof value === "object" && !Array.isArray(value));
@@ -205,7 +207,7 @@ function checkHelper(steps: Mapping[]) {
 	);
 }
 
-function checkPrerequisites(steps: Mapping[]) {
+function checkPrerequisites(steps: Mapping[], connectedHelpers: string[] = []) {
 	let connected = false;
 	let helperCalls = 0;
 	for (const step of steps) {
@@ -214,10 +216,17 @@ function checkPrerequisites(steps: Mapping[]) {
 			mapping(step.launchApp).clearState === true
 		)
 			connected = false;
-		if (step.runFlow !== undefined) {
-			assert.equal(step.runFlow, `../${helperPath}`);
+		if (step.runFlow === `../${helperPath}`) {
 			connected = true;
 			helperCalls += 1;
+		} else if (step.runFlow !== undefined) {
+			// Scroll-only helpers may follow the real prelude, never stand in for it.
+			assert(
+				connected &&
+					typeof step.runFlow === "string" &&
+					connectedHelpers.includes(step.runFlow),
+				"additional helpers require the public connection prelude and an explicit allowlist",
+			);
 		}
 		if (
 			identifiers(step).some((id) =>
@@ -276,6 +285,45 @@ function checkIdentifiers(value: Value) {
 	}
 }
 
+const settingsPath = join(workspace, "flows/07-settings-theme-scale.yaml");
+const aboutWalk = "../helpers/settings-toward-about.yaml";
+const appearanceWalk = "../helpers/settings-toward-appearance.yaml";
+const aboutHeading = { id: "settings-section-about" };
+const notificationsHeading = { text: "^(NOTIFICATIONS|Notifications)$" };
+const landmarkError = /Settings landmark order/;
+const statusLandmarkError = /Settings 200% status landmarks/;
+const playStatusError = /wrong failure status/;
+const playSelectionError = /wrong flow selection/;
+
+const scrollTo = (
+	element: Mapping,
+	direction: "DOWN" | "UP",
+	timeout = 15000,
+): Mapping => ({ scrollUntilVisible: { element, direction, timeout } });
+
+function checkSettingsWalk(steps: Mapping[], direction: "DOWN" | "UP") {
+	// The measured lower route crosses compact controls and headings, not the
+	// full Settings regions (which can span screens at 200%).
+	const anchors: Mapping[] = [
+		{ id: "settings-sidebar-order-active-first" },
+		{ id: "settings-sidebar-show-ended" },
+		notificationsHeading,
+		{ text: "^(RADIENT GUARD|Radient Guard)$" },
+		{ text: "^(DIAGNOSTICS|Diagnostics)$" },
+		{ id: "settings-copy-diagnostics" },
+	];
+	if (direction === "UP") anchors.reverse().unshift(aboutHeading);
+	assert.deepEqual(
+		steps,
+		anchors.map((anchor) => {
+			// Only the reverse Notifications lookup needed headroom (job 150156559424).
+			const slowLookup = direction === "UP" && anchor === notificationsHeading;
+			return scrollTo(anchor, direction, slowLookup ? 20000 : undefined);
+		}),
+		"Settings landmark order and exact waypoint budgets",
+	);
+}
+
 // Settings has a long saved-tunnel section above Appearance. Roots being ready
 // says nothing about its controls being in the viewport. These ordered targets
 // follow Settings/Segmented source order, not a requirement to scroll every id.
@@ -283,11 +331,19 @@ const settingsTargets = [
 	["assertVisible", "settings-theme-group", "DOWN"],
 	["assertVisible", "settings-theme-system", "DOWN"],
 	["tapOn", "settings-theme-dark", "DOWN"],
+	["assertVisible", "settings-section-about", "DOWN"],
+	["assertVisible", "settings-privacy-policy", "DOWN"],
+	["assertVisible", "settings-theme-dark", "UP"],
 	["tapOn", "settings-theme-light", "DOWN"],
 	["tapOn", "settings-theme-system", "UP"],
 	["assertVisible", "settings-section-connection", "UP"],
 	["tapOn", "settings-text-scale-200", "DOWN"],
+	["assertVisible", "settings-section-about", "DOWN"],
+	["assertVisible", "settings-privacy-policy", "DOWN"],
+	["assertVisible", "settings-sign-out", "DOWN"],
+	["assertVisible", "settings-text-scale-200", "UP"],
 	["tapOn", "settings-text-scale-100", "UP"],
+	["assertVisible", "settings-section-about", "DOWN"],
 	["assertVisible", "settings-sign-out", "DOWN"],
 	["assertVisible", "settings-section-diagnostics", "UP"],
 ] as const;
@@ -336,6 +392,17 @@ function checkSettingsTraversal(steps: Mapping[]) {
 				expected[2],
 				`Settings ${id} scroll direction`,
 			);
+			if (
+				id === aboutHeading.id ||
+				(expected[2] === "UP" &&
+					["settings-theme-dark", "settings-text-scale-200"].includes(id))
+			) {
+				assert.equal(
+					steps[lastScroll.index - 1]?.runFlow,
+					id === aboutHeading.id ? aboutWalk : appearanceWalk,
+					"Settings target requires the shared landmark walk",
+				);
+			}
 			lastScroll = null;
 			targetIndex += 1;
 			if (kind === "tapOn") mutation = { id, index, ready: false };
@@ -380,14 +447,43 @@ function checkSettingsTraversal(steps: Mapping[]) {
 		"11-00-settings",
 		"11-01-theme-control",
 		"11-02-theme-dark",
+		"11-02-theme-dark-about",
+		"11-02-theme-dark-privacy",
 		"11-03-theme-light",
 		"11-04-theme-system",
 		"11-05-connection-section",
 		"11-06-text-200",
+		"11-06-text-200-status",
+		"11-06-text-200-about",
+		"11-06-text-200-privacy",
+		"11-06-text-200-sign-out",
 		"11-07-text-100",
 		"11-08-sign-out",
 		"11-09-diagnostics",
 	]);
+	const connected = { text: "^Connected$" };
+	const upper: Mapping[] = [
+		{ id: "settings-theme-row" },
+		{ text: "^(ACCOUNT ROUTING|Account routing)$" },
+		{ id: "settings-tunnel-edit" },
+	];
+	const statusWalk = [
+		...[...upper, connected].map((anchor) => scrollTo(anchor, "UP")),
+		{ assertVisible: connected },
+		{ takeScreenshot: "11-06-text-200-status" },
+		...[
+			...upper.toReversed(),
+			{ id: "settings-text-scale-200", selected: true },
+		].map((anchor) => scrollTo(anchor, "DOWN")),
+		{ runFlow: aboutWalk },
+	];
+	const start =
+		steps.findIndex((step) => step.takeScreenshot === "11-06-text-200") + 1;
+	assert.deepEqual(
+		steps.slice(start, start + statusWalk.length),
+		statusWalk,
+		"Settings 200% status landmarks",
+	);
 }
 
 /**
@@ -482,13 +578,19 @@ export function checkEmulatorGate(workflow: string) {
 			'EMULATOR_STABLE_PROBES=1 sh scripts/ci/await-emulator-ready.sh "$APP_ID"',
 		"the line after the install must warm the app through the gate",
 	);
-	const flows = lines.find((line) => line.startsWith("run_flows()"));
+	const flows = lines.find((line) => line.includes("run_flows()"));
 	assert(flows !== undefined, "the flows invocation must exist");
 	assert(
-		/run_flows \|\| \{[^}]*sh scripts\/ci\/await-emulator-ready\.sh && run_flows; \}$/.test(
-			flows,
+		flows.includes(
+			'run_flows "$@" || { [ "$ANDROID_PLAY_READINESS" != true ] && [ "$ANDROID_PLAY_SETTINGS" != true ]',
 		),
-		"the one re-run must be gated, and must not run when the gate fails",
+		"only the full flow set may retry",
+	);
+	assert(
+		flows.endsWith(
+			`sh scripts/ci/await-emulator-ready.sh && adb shell am force-stop "$APP_ID" && curl -fsS -X POST "$MOCK_RELAY_URL/__mock/reset" && run_flows "$@"; }`,
+		),
+		"the one re-run must be gated and must stop the app and reset the isolated mock before retrying",
 	);
 }
 
@@ -759,21 +861,16 @@ export const maestroChecks: [string, () => void][] = [
 	[
 		"Settings scrolls to each target and remeasures appearance changes before captures",
 		() => {
-			const steps = commands(
-				read(join(workspace, "flows/07-settings-theme-scale.yaml")),
-			);
-			checkSettingsTraversal(steps);
-			read(join(workspace, "flows/07-settings-theme-scale.yaml")).forEach(
-				checkIdentifiers,
-			);
+			const documents = read(settingsPath);
+			checkSettingsTraversal(commands(documents));
+			documents.forEach(checkIdentifiers);
+			documents.forEach(checkTextSelectors);
 		},
 	],
 	[
 		"Settings traversal rejects omitted scrolls, backwards returns and stale scale geometry",
 		() => {
-			const steps = commands(
-				read(join(workspace, "flows/07-settings-theme-scale.yaml")),
-			);
+			const steps = commands(read(settingsPath));
 			checkSettingsTraversal(steps);
 			const mutateScroll = (id: string, remove: boolean, postScale = false) => {
 				const changed = structuredClone(steps);
@@ -801,6 +898,7 @@ export const maestroChecks: [string, () => void][] = [
 			for (const id of [
 				"settings-section-connection",
 				"settings-text-scale-100",
+				"settings-section-about",
 				"settings-section-diagnostics",
 			]) {
 				assert.throws(
@@ -832,6 +930,95 @@ export const maestroChecks: [string, () => void][] = [
 				() => checkSettingsTraversal(noSelectedWait),
 				/screenshot must wait for selected/,
 			);
+			assert.throws(
+				() =>
+					checkSettingsTraversal(mutateScroll("settings-tunnel-edit", true)),
+				statusLandmarkError,
+			);
+		},
+	],
+	[
+		"both Settings walks pin the waypoints and the sole wider reverse Notifications budget",
+		() => {
+			for (const [path, direction, diagnostics, notifications] of [
+				[aboutWalk, "DOWN", 4, 2],
+				[appearanceWalk, "UP", 2, 4],
+			] as const) {
+				const steps = commands(read(resolve(dirname(settingsPath), path)));
+				checkSettingsWalk(steps, direction);
+				for (const index of [diagnostics, notifications]) {
+					assert.throws(
+						() => checkSettingsWalk(steps.toSpliced(index, 1), direction),
+						landmarkError,
+					);
+					const scroll = mapping(steps[index]?.scrollUntilVisible);
+					const timeout = scroll.timeout === 20000 ? 20001 : 20000;
+					assert.throws(
+						() =>
+							checkSettingsWalk(
+								steps.with(index, {
+									scrollUntilVisible: { ...scroll, timeout },
+								}),
+								direction,
+							),
+						landmarkError,
+					);
+				}
+			}
+		},
+	],
+	[
+		"privacy requires the real Custom Tab close and the original native link and route",
+		() => {
+			const dir = join(workspace, "play-readiness");
+			const steps = commands(read(join(dir, "privacy-policy.yaml")));
+			const browser = commands(read(join(dir, "policy-in-browser.yaml")));
+			assert.deepEqual(browser.at(-1), {
+				extendedWaitUntil: {
+					visible: String.raw`How Radient handles your personal information\.`,
+					timeout: 15000,
+				},
+			});
+			const about = steps.findIndex(
+				(step) =>
+					step.scrollUntilVisible &&
+					mapping(mapping(step.scrollUntilVisible).element).id ===
+						aboutHeading.id,
+			);
+			assert.equal(
+				steps[about - 1]?.runFlow,
+				aboutWalk,
+				"privacy must use the shared Settings walk",
+			);
+			for (const [route, after, fakeClose] of [
+				["welcome", "play-welcome-returned", { back: null }],
+				["settings", "play-settings-returned-link", { launchApp: {} }],
+			] as const) {
+				const capture = `play-privacy-${route}`;
+				const at = steps.findIndex((step) => step.takeScreenshot === capture);
+				assert(at >= 2);
+				const link = { id: `${route}-privacy-policy` };
+				const message = `${route} needs an actual Custom Tab close and native return`;
+				const check = (flow: Mapping[]) =>
+					assert.deepEqual(
+						flow.slice(at - 2, at + 5),
+						[
+							{ tapOn: link },
+							{ runFlow: "policy-in-browser.yaml" },
+							{ takeScreenshot: capture },
+							{ tapOn: { text: "^Close tab$" } },
+							{ extendedWaitUntil: { visible: link, timeout: 15000 } },
+							{ assertVisible: { id: `${route}-screen` } },
+							{ takeScreenshot: after },
+						],
+						message,
+					);
+				check(steps);
+				assert.throws(
+					() => check(steps.toSpliced(at + 1, 1, fakeClose)),
+					new RegExp(message),
+				);
+			}
 		},
 	],
 	[
@@ -892,7 +1079,10 @@ export const maestroChecks: [string, () => void][] = [
 				const path = join(workspace, "flows", name);
 				const steps = commands(read(path));
 				assert.equal(mapping(steps[0]?.launchApp).clearState, true);
-				checkPrerequisites(steps);
+				checkPrerequisites(
+					steps,
+					path === settingsPath ? [aboutWalk, appearanceWalk] : [],
+				);
 				assert.equal(
 					resolve(dirname(path), String(steps[1]?.runFlow)),
 					join(workspace, helperPath),
@@ -985,7 +1175,7 @@ export const maestroChecks: [string, () => void][] = [
 		() => read(join(workspace, helperPath)).forEach(checkIdentifiers),
 	],
 	[
-		"F2 covers saved custom-route restart rather than Radient discovery",
+		"F3 checks the saved route, rendered status, and authenticated conversation after restart",
 		() => {
 			const steps = commands(
 				read(join(workspace, "flows/02-tunnel-pick.yaml")),
@@ -997,8 +1187,24 @@ export const maestroChecks: [string, () => void][] = [
 					mapping(step.launchApp).clearState === false,
 			);
 			assert(restart > 1);
+			const restored = steps.slice(restart + 1);
+			assert(restored.some((step) => visible(step, "home-screen")));
 			assert(
-				steps.slice(restart + 1).some((step) => visible(step, "home-screen")),
+				restored.some(
+					(step) => step.assertVisible === "Connected directly to ${RELAY_URL}",
+				),
+			);
+			for (const text of ["^Connected$", "Hello from the mock provider!"]) {
+				assert(
+					restored.some(
+						(step) =>
+							step.extendedWaitUntil !== undefined &&
+							mapping(mapping(step.extendedWaitUntil).visible).text === text,
+					),
+				);
+			}
+			assert(
+				restored.some((step) => visible(step, "session-row-${SESSION_ID}")),
 			);
 			assert(!steps.flatMap(identifiers).includes("computers-screen"));
 		},
@@ -1013,6 +1219,14 @@ export const maestroChecks: [string, () => void][] = [
 						{ assertVisible: { id: "home-screen" } },
 					]),
 				/require the public connection prelude/,
+			);
+			assert.throws(
+				() =>
+					checkPrerequisites(
+						[{ launchApp: { clearState: true } }, { runFlow: aboutWalk }],
+						[aboutWalk],
+					),
+				connectedHelperError,
 			);
 			assert.throws(
 				() => checkSelectedFlows([{ flows: ["**/*.yaml"] }]),
@@ -1059,16 +1273,120 @@ export const maestroChecks: [string, () => void][] = [
 				() => checkEmulatorGate(workflow.replace(warmLine, "")),
 				/warm the app/,
 			);
-			assert.throws(
-				() =>
-					checkEmulatorGate(
-						workflow.replace(
-							"sh scripts/ci/await-emulator-ready.sh && run_flows; }",
-							"run_flows; }",
-						),
-					),
-				/re-run must be gated/,
+			for (const guard of [
+				"sh scripts/ci/await-emulator-ready.sh && ",
+				'adb shell am force-stop "$APP_ID" && ',
+				'curl -fsS -X POST "$MOCK_RELAY_URL/__mock/reset" && ',
+			]) {
+				assert(workflow.includes(guard));
+				assert.throws(
+					() => checkEmulatorGate(workflow.replace(guard, "")),
+					/re-run must be gated/,
+				);
+			}
+		},
+	],
+	[
+		"Android Play modes run their exact flow sets once while full keeps its retry and captures",
+		() => {
+			const workflow = readFileSync(
+				join(root, ".github/workflows/e2e.yml"),
+				"utf8",
 			);
+			const settings = "e2e/maestro/flows/07-settings-theme-scale.yaml";
+			const targets = {
+				settings: [settings],
+				readiness: [
+					"e2e/maestro/flows/02-tunnel-pick.yaml",
+					settings,
+					"e2e/maestro/flows/11-notification-return.yaml",
+					"e2e/maestro/play-readiness/privacy-policy.yaml",
+				],
+				full: ["--config", "e2e/maestro/config.yaml", "e2e/maestro"],
+			};
+			// The emulator action shells out per line and stops on the first failure.
+			// Exercise those exact lines with no external commands on PATH.
+			const stubs = `
+sh() { :; }
+adb() { :; }
+cat() { printf synthetic-password; }
+curl() { echo reset; }
+bash() { printf '%s\\n' "$1"; }
+maestro() {
+  while [ "$#" -gt 0 ] && [ "$1" != --test-output-dir ]; do shift; done
+  shift 2 || return 1
+  printf maestro; printf ' <%s>' "$@"; printf '\\n'
+  rc=$MAESTRO_RC; MAESTRO_RC=0; return "$rc"
+}
+`;
+			const check = (
+				source: string,
+				mode: keyof typeof targets,
+				firstFails: boolean,
+			) => {
+				const trace: string[] = [];
+				let status = 0;
+				for (const line of emulatorScriptLines(source)) {
+					const result = spawnSync("/bin/sh", ["-c", stubs + line], {
+						encoding: "utf8",
+						env: {
+							NODE_ENV: "test",
+							PATH: "/dev/null",
+							ANDROID_PLAY_SETTINGS: String(mode === "settings"),
+							ANDROID_PLAY_READINESS: String(mode === "readiness"),
+							MAESTRO_RC: firstFails ? "23" : "0",
+							APP_ID: "com.example.probe",
+							RELAY_URL_FOR_DEVICE: "http://10.0.2.2:9999",
+							MOCK_RELAY_URL: "http://127.0.0.1:9999",
+							RUNNER_TEMP: "/runner-temp",
+						},
+					});
+					assert.ifError(result.error);
+					assert.notEqual(result.status, null);
+					assert.equal(result.stderr, "");
+					trace.push(...result.stdout.trimEnd().split("\n").filter(Boolean));
+					if (result.status) {
+						status = result.status;
+						break;
+					}
+				}
+				const full = mode === "full";
+				assert.equal(
+					status === 0,
+					!firstFails || full,
+					`${mode}: wrong failure status`,
+				);
+				const call = `maestro ${targets[mode].map((arg) => `<${arg}>`).join(" ")}`;
+				assert.deepEqual(
+					trace.map((row) => (row.startsWith("::warning ") ? "retry" : row)),
+					[
+						call,
+						...(full && firstFails ? ["retry", "reset", call] : []),
+						...(full
+							? [
+									"scripts/ci/run-maestro-tags.sh",
+									"scripts/ci/rail-android-capture.sh",
+								]
+							: []),
+					],
+					`${mode}: wrong flow selection or follow-up`,
+				);
+			};
+			for (const mode of ["settings", "readiness", "full"] as const)
+				for (const firstFails of [false, true])
+					check(workflow, mode, firstFails);
+			const flowLine = emulatorScriptLines(workflow).find((line) =>
+				line.includes("run_flows()"),
+			);
+			assert(flowLine);
+			const extra = workflow.replace(
+				`then set -- ${settings};`,
+				`then set -- ${settings} ${targets.readiness[0]};`,
+			);
+			const swallowed = workflow.replace(flowLine, `${flowLine} || true`);
+			assert.notEqual(extra, workflow);
+			assert.throws(() => check(extra, "settings", false), playSelectionError);
+			assert.throws(() => check(swallowed, "settings", true), playStatusError);
 		},
 	],
 	[

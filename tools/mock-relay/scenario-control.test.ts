@@ -129,6 +129,46 @@ describe("the scenario control validates before it applies", () => {
 	});
 });
 
+it("reseeds dismissed fixture rows on reset before any session bootstrap", async () => {
+	const rig = await start();
+	const inbox = async () => {
+		const response = await rig.request("/api/notifications?state=all");
+		expect(response.status).toBe(200);
+		const { items } = (await response.json()) as {
+			items: {
+				id: string;
+				seq: number;
+				revision: number;
+				session: { id: string };
+			}[];
+		};
+		return items;
+	};
+	const seed = await inbox();
+	const audit = seed.find((row) => row.id === "n_audit");
+	if (!audit) throw new Error("idle must seed n_audit");
+	expect(seed.some((row) => row.id === "n_fraud")).toBe(true);
+	const write = await fetch(`${rig.url}/api/notifications`, {
+		method: "PATCH",
+		headers: { cookie: rig.cookie, "content-type": "application/json" },
+		body: JSON.stringify({
+			op: "dismiss",
+			session_id: audit.session.id,
+			through_seq: audit.seq,
+			observed: [{ id: audit.id, revision: audit.revision }],
+		}),
+	});
+	expect(write.status).toBe(200);
+	expect(await write.json()).toMatchObject({ changed: ["n_audit"] });
+	expect((await inbox()).map((row) => row.id)).toEqual(
+		seed.map((row) => row.id).filter((id) => id !== "n_audit"),
+	);
+	// The first retry read must not rely on /api/sessions happening to run first.
+	const reset = await rig.request("/__mock/reset", {});
+	expect(reset.status).toBe(200);
+	expect(await inbox()).toEqual(seed);
+});
+
 describe("schedules-future makes the forward-looking instant reachable", () => {
 	it("serves the populated capture with its clock ahead of the reader", async () => {
 		const rig = await start();

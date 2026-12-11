@@ -295,6 +295,7 @@ export const CONTROL = {
 	// silently stops reaching its control.
 	welcomeConnect: "welcome-connect",
 	welcomeCustomUrl: "welcome-custom-url",
+	welcomePrivacyPolicy: "welcome-privacy-policy",
 	/** The two paths on the computer screen: Radient (recommended) and the
 	 *  reader's own tunnel. Distinct identifiers because a flow that walks the
 	 *  self-hosted path must not be able to pass by pressing the Radient one. */
@@ -326,6 +327,7 @@ export const CONTROL = {
 	 *  and the tapped row carries the pending state (PR #121, D1). */
 	computerConnectingMarker: "computer-connecting-marker",
 
+	settingsPrivacyPolicy: "settings-privacy-policy",
 	settingsSignOut: "settings-sign-out",
 	settingsThemeDark: "settings-theme-dark",
 	settingsThemeLight: "settings-theme-light",
@@ -1763,6 +1765,7 @@ export const REGION = {
 	welcomeHeadline: "welcome-headline",
 
 	settingsConnection: "settings-section-connection",
+	settingsAbout: "settings-section-about",
 	/** The Settings Refresh's failure line: discovery failures are account state,
 	 *  not a route refusal (PR #121, D2). */
 	settingsDiscoveryFailure: "settings-discovery-failure",

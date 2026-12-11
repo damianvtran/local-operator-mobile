@@ -23,6 +23,10 @@
 		"role": "button",
 		"note": "Re-runs the action that just failed, next to the error that reported it. An imperative used as a label, no final full stop. LIMIT: a retry of a failed read or write; never a reset and never a restart of the app or the connection."
 	},
+	"mobile.common.privacy_policy": {
+		"role": "button",
+		"note": "Quiet external link on first-run Welcome and under About in Settings. It opens the public privacy policy in the browser. Name the destination, not an action to accept or agree. No final full stop."
+	},
 	"mobile.common.not_found.title": {
 		"role": "heading",
 		"note": "Header title of the screen shown for a route that does not exist. No final full stop."

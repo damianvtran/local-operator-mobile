@@ -144,6 +144,7 @@ export type CatalogueKey =
 	| "mobile.common.not_found.headline"
 	| "mobile.common.not_found.next"
 	| "mobile.common.not_found.title"
+	| "mobile.common.privacy_policy"
 	| "mobile.common.resize_panel"
 	| "mobile.common.save"
 	| "mobile.common.send"
@@ -1778,6 +1779,7 @@ export type NoParamKey =
 	| "mobile.common.not_found.headline"
 	| "mobile.common.not_found.next"
 	| "mobile.common.not_found.title"
+	| "mobile.common.privacy_policy"
 	| "mobile.common.resize_panel"
 	| "mobile.common.save"
 	| "mobile.common.send"
@@ -3125,6 +3127,7 @@ export type MessageParams = {
 	"mobile.common.not_found.headline": NoParams;
 	"mobile.common.not_found.next": NoParams;
 	"mobile.common.not_found.title": NoParams;
+	"mobile.common.privacy_policy": NoParams;
 	"mobile.common.resize_panel": NoParams;
 	"mobile.common.save": NoParams;
 	"mobile.common.send": NoParams;
@@ -4792,6 +4795,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.common.not_found.headline": "That page does not exist.",
 	"mobile.common.not_found.next": "Go back to your sessions to carry on.",
 	"mobile.common.not_found.title": "Page not found",
+	"mobile.common.privacy_policy": "Privacy policy",
 	"mobile.common.resize_panel": "Resize panel",
 	"mobile.common.save": "Save",
 	"mobile.common.send": "Send",
@@ -6444,6 +6448,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.common.not_found.headline": { role: "status", note: "Empty-state headline on the not-found screen. Sentence with a final full stop." },
 	"mobile.common.not_found.next": { role: "help", note: "Empty-state follow-up on the not-found screen, pointing to the session list. One sentence." },
 	"mobile.common.not_found.title": { role: "heading", note: "Header title of the screen shown for a route that does not exist. No final full stop." },
+	"mobile.common.privacy_policy": { role: "button", note: "Quiet external link on first-run Welcome and under About in Settings. It opens the public privacy policy in the browser. Name the destination, not an action to accept or agree. No final full stop." },
 	"mobile.common.resize_panel": { role: "button", note: "Screen-reader name of the grab bar that resizes a bottom sheet between its two sizes. It is an adjustable control, so the current size follows the name as the control's value ('Medium'/'Large') and 'Taller'/'Shorter' are its actions. Short noun phrase, no placeholders, no final full stop." },
 	"mobile.common.save": { role: "button", note: "Commits the edits made in the current sheet or form. A verb used as a label, no final full stop. LIMIT: says nothing about where it is saved or whether it is reversible; screens that must say so (for example a draft saved to one computer) use their own key." },
 	"mobile.common.send": { role: "button", note: "Sends the message the user has typed in the adjacent composer. A verb used as a label, no final full stop. LIMIT: a message to an agent, not a file transfer or a share; do not translate with a word meaning 'post publicly' or 'upload'." },
@@ -8110,6 +8115,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.common.not_found.headline": "Esa página no existe.",
 		"mobile.common.not_found.next": "Vuelve a tus sesiones para continuar.",
 		"mobile.common.not_found.title": "Página no encontrada",
+		"mobile.common.privacy_policy": "Política de privacidad",
 		"mobile.common.resize_panel": "Cambiar el tamaño del panel",
 		"mobile.common.save": "Guardar",
 		"mobile.common.send": "Enviar",
@@ -9760,6 +9766,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.common.not_found.headline": "Cette page n’existe pas.",
 		"mobile.common.not_found.next": "Revenez à vos sessions pour continuer.",
 		"mobile.common.not_found.title": "Page introuvable",
+		"mobile.common.privacy_policy": "Politique de confidentialité",
 		"mobile.common.resize_panel": "Redimensionner le panneau",
 		"mobile.common.save": "Enregistrer",
 		"mobile.common.send": "Envoyer",
@@ -11410,6 +11417,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.common.not_found.headline": "वह पेज मौजूद नहीं है।",
 		"mobile.common.not_found.next": "आगे बढ़ने के लिए अपने सत्रों पर लौटें।",
 		"mobile.common.not_found.title": "पेज नहीं मिला",
+		"mobile.common.privacy_policy": "गोपनीयता नीति",
 		"mobile.common.resize_panel": "पैनल का आकार बदलें",
 		"mobile.common.save": "सहेजें",
 		"mobile.common.send": "भेजें",
@@ -13060,6 +13068,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.common.not_found.headline": "Этой страницы не существует.",
 		"mobile.common.not_found.next": "Вернитесь к сессиям, чтобы продолжить.",
 		"mobile.common.not_found.title": "Страница не найдена",
+		"mobile.common.privacy_policy": "Политика конфиденциальности",
 		"mobile.common.resize_panel": "Изменить размер панели",
 		"mobile.common.save": "Сохранить",
 		"mobile.common.send": "Отправить",
@@ -14710,6 +14719,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.common.not_found.headline": "یہ صفحہ موجود نہیں ہے۔",
 		"mobile.common.not_found.next": "جاری رکھنے کے لیے اپنے سیشنز میں واپس جائیں۔",
 		"mobile.common.not_found.title": "صفحہ نہیں ملا",
+		"mobile.common.privacy_policy": "رازداری کی پالیسی",
 		"mobile.common.resize_panel": "پینل کا سائز تبدیل کریں",
 		"mobile.common.save": "محفوظ کریں",
 		"mobile.common.send": "بھیجیں",
@@ -16360,6 +16370,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.common.not_found.headline": "Trang đó không tồn tại.",
 		"mobile.common.not_found.next": "Quay lại danh sách phiên để tiếp tục.",
 		"mobile.common.not_found.title": "Không tìm thấy trang",
+		"mobile.common.privacy_policy": "Chính sách quyền riêng tư",
 		"mobile.common.resize_panel": "Đổi kích thước bảng",
 		"mobile.common.save": "Lưu",
 		"mobile.common.send": "Gửi",
@@ -18010,6 +18021,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.common.not_found.headline": "此页面不存在。",
 		"mobile.common.not_found.next": "返回会话列表即可继续。",
 		"mobile.common.not_found.title": "找不到页面",
+		"mobile.common.privacy_policy": "隐私政策",
 		"mobile.common.resize_panel": "调整面板大小",
 		"mobile.common.save": "保存",
 		"mobile.common.send": "发送",

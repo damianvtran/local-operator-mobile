@@ -67,6 +67,10 @@ name: "Notifications — detail read and dismiss-all return to the list"
     visible:
       id: "notification-row-n_fraud"
     timeout: 15000
+# A missing seed must fail before any detail or dismiss action. The assertion
+# after dismissal proves a transition from present to absent, not an empty seed.
+- assertVisible:
+    id: "notification-row-n_audit"
 # The unread pile and the All pile both hold these two rows, so the negative
 # control is the empty sentence: a list that emptied itself would still "pass" a
 # row assertion written against the wrong filter.

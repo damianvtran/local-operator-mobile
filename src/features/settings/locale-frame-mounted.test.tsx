@@ -66,6 +66,7 @@ const Nothing = (): null => null;
 vi.mock("react-native", () => ({
 	View: Recorder,
 	Text: Recorder,
+	Pressable: Recorder,
 	Platform: { OS: "web" },
 	AccessibilityInfo: { setAccessibilityFocus: () => undefined },
 	findNodeHandle: () => null,
@@ -209,6 +210,7 @@ const KEYS = [
 	"mobile.settings.section.appearance",
 	"mobile.settings.theme.mode_label",
 	"mobile.settings.theme.mode_dark",
+	"mobile.common.privacy_policy",
 ] as const;
 
 describe("a mounted Settings screen repaints on a language frame", () => {
