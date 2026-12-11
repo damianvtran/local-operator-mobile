@@ -19,11 +19,16 @@ name: "Android Play readiness — privacy policy from Welcome and Settings"
     id: "welcome-privacy-policy"
 - runFlow: policy-in-browser.yaml
 - takeScreenshot: "play-privacy-welcome"
-- back
+# Android Back left the public policy Custom Tab open on the test-key build.
+# Close its actual toolbar control and prove the original app link is still in view.
+- tapOn:
+    text: "^Close tab$"
 - extendedWaitUntil:
     visible:
       id: "welcome-privacy-policy"
     timeout: 15000
+- assertVisible:
+    id: "welcome-screen"
 - takeScreenshot: "play-welcome-returned"
 - runFlow: ../helpers/connect-relay.yaml
 - tapOn:
@@ -34,6 +39,12 @@ name: "Android Play readiness — privacy policy from Welcome and Settings"
     visible:
       id: "settings-screen"
     timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "settings-theme-system"
+    direction: DOWN
+    timeout: 15000
+- runFlow: ../helpers/settings-toward-about.yaml
 - scrollUntilVisible:
     element:
       id: "settings-section-about"
@@ -49,11 +60,14 @@ name: "Android Play readiness — privacy policy from Welcome and Settings"
     id: "settings-privacy-policy"
 - runFlow: policy-in-browser.yaml
 - takeScreenshot: "play-privacy-settings"
-- back
+- tapOn:
+    text: "^Close tab$"
 - extendedWaitUntil:
     visible:
       id: "settings-privacy-policy"
     timeout: 15000
+- assertVisible:
+    id: "settings-screen"
 - takeScreenshot: "play-settings-returned-link"
 # Keep the like-for-like return frame above, then show the adjacent account
 # action is still reachable without leaving Settings.

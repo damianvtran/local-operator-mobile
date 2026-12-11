@@ -1,0 +1,36 @@
+# From a visible Appearance option toward the About heading. The 320×640
+# Android run (48725308111) ran out of scrolls just as DIAGNOSTICS entered view.
+# Use small controls/headings, not full sections that can span screens at 200%.
+# Guard's heading is present for the idle direct-relay fixture (unsupported).
+appId: ${APP_ID}
+---
+- scrollUntilVisible:
+    element:
+      id: "settings-sidebar-order-active-first"
+    direction: DOWN
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "settings-sidebar-show-ended"
+    direction: DOWN
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: "^(NOTIFICATIONS|Notifications)$"
+    direction: DOWN
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: "^(RADIENT GUARD|Radient Guard)$"
+    direction: DOWN
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: "^(DIAGNOSTICS|Diagnostics)$"
+    direction: DOWN
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "settings-copy-diagnostics"
+    direction: DOWN
+    timeout: 15000

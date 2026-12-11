@@ -85,6 +85,7 @@ name: "S11 settings theme and text scale"
 - takeScreenshot: "11-02-theme-dark"
 # Capture About and its legal row in dark appearance, then return to the
 # selected theme before continuing the existing traversal to Light.
+- runFlow: ../helpers/settings-toward-about.yaml
 - scrollUntilVisible:
     element:
       id: "settings-section-about"
@@ -101,6 +102,7 @@ name: "S11 settings theme and text scale"
 - assertVisible:
     id: "settings-privacy-policy"
 - takeScreenshot: "11-02-theme-dark-privacy"
+- runFlow: ../helpers/settings-toward-appearance.yaml
 - scrollUntilVisible:
     element:
       id: "settings-theme-dark"
@@ -166,7 +168,23 @@ name: "S11 settings theme and text scale"
       selected: true
     timeout: 15000
 - takeScreenshot: "11-06-text-200"
-# At the emulator's 320 dp, exercise the value after the Status row stacks.
+# At 200% whole sections can span viewports. Walk small controls and the
+# Account routing heading in both directions to reach the stacked Status value.
+- scrollUntilVisible:
+    element:
+      id: "settings-theme-row"
+    direction: UP
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: "^(ACCOUNT ROUTING|Account routing)$"
+    direction: UP
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "settings-tunnel-edit"
+    direction: UP
+    timeout: 15000
 - scrollUntilVisible:
     element:
       text: "^Connected$"
@@ -177,12 +195,28 @@ name: "S11 settings theme and text scale"
 - takeScreenshot: "11-06-text-200-status"
 - scrollUntilVisible:
     element:
+      id: "settings-tunnel-edit"
+    direction: DOWN
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: "^(ACCOUNT ROUTING|Account routing)$"
+    direction: DOWN
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "settings-theme-row"
+    direction: DOWN
+    timeout: 15000
+- scrollUntilVisible:
+    element:
       id: "settings-text-scale-200"
       selected: true
     direction: DOWN
     timeout: 15000
 # At 200%, About and its actions may no longer fit in a single viewport.
 # Capture each landmark, then re-anchor on the selected 200 option before reset.
+- runFlow: ../helpers/settings-toward-about.yaml
 - scrollUntilVisible:
     element:
       id: "settings-section-about"
@@ -207,6 +241,7 @@ name: "S11 settings theme and text scale"
 - assertVisible:
     id: "settings-sign-out"
 - takeScreenshot: "11-06-text-200-sign-out"
+- runFlow: ../helpers/settings-toward-appearance.yaml
 - scrollUntilVisible:
     element:
       id: "settings-text-scale-200"
@@ -237,8 +272,8 @@ name: "S11 settings theme and text scale"
       selected: true
     timeout: 15000
 - takeScreenshot: "11-07-text-100"
-# Both attempts in run 48706412577 stopped at About, with scrollable content
-# still below it. Find that landmark first, then continue to the actual action.
+# About is not the end of Settings; continue to the actual account action.
+- runFlow: ../helpers/settings-toward-about.yaml
 - scrollUntilVisible:
     element:
       id: "settings-section-about"
