@@ -126,6 +126,9 @@ const HIDDEN_NOTICE_TYPES: ReadonlySet<string> = new Set([
 	"session_state",
 	// Core's "Resume prior conversation" summary is for model replay, not the reader.
 	"compaction_summary",
+	// Older relays and warm caches can carry the model's own switch context.
+	// The header still reads model metadata; peer model-change receipts are rows.
+	"session_model_switch",
 	// Older relays still send this agent guidance as a transcript notice.
 	"session_mcp_unavailable",
 	SESSION_CREDENTIAL_NOTICE_TYPE,
