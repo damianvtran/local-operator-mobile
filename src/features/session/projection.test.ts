@@ -397,23 +397,37 @@ describe("visible transcript provenance", () => {
 		expect(visibleTranscriptEntries(page)).toEqual(controls);
 	});
 
-	it("hides only typed harness model switches, not quotes or operator audit cards", () => {
-		const text = "[model switch] You are now running as Example Model.";
+	it.each([
+		[
+			"session_model_switch",
+			"[model switch] You are now running as Example Model.",
+		],
+		[
+			"team_rederivation_notice",
+			"Team 'example' now uses its current local definition.",
+		],
+	])("hides %s only by harness notice provenance", (type, text) => {
 		const page = [
 			entry({
 				id: "typed",
 				kind: "notice",
-				custom_type: "session_model_switch",
+				custom_type: type,
 				text,
 			}),
 			entry({
 				id: "legacy-field",
 				kind: "notice",
-				details: { custom_kind: "session_model_switch" },
+				details: { custom_kind: type },
 				text: "Different wording",
 			}),
 			entry({ id: "quote", kind: "user", text }),
 			entry({ id: "untyped", kind: "notice", text }),
+			entry({
+				id: "incident",
+				kind: "notice",
+				custom_type: "session_incident",
+				text,
+			}),
 			entry({
 				id: "audit",
 				kind: "peer_message",
@@ -425,6 +439,7 @@ describe("visible transcript provenance", () => {
 		expect(visibleTranscriptEntries(page).map((row) => row.id)).toEqual([
 			"quote",
 			"untyped",
+			"incident",
 			"audit",
 		]);
 	});

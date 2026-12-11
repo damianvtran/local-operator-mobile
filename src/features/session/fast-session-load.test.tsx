@@ -307,9 +307,10 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-it("keeps model-switch context out of the display across warm cache, live deltas and older pages", async () => {
-	const sid = "model-switch-visibility";
-	const text = "[model switch] You are now running as Model B.";
+const noticeTypes = ["session_model_switch", "team_rederivation_notice"];
+it.each(noticeTypes)("hides %s in all reader paths", async (type) => {
+	const sid = "internal-notice-visibility";
+	const text = "An operator can quote internal notice text.";
 	const template = BASE_PROJECTION.transcript[0];
 	if (!template) throw new Error("Expected a transcript row in the fixture");
 	const quote: TranscriptEntry = {
@@ -320,14 +321,14 @@ it("keeps model-switch context out of the display across warm cache, live deltas
 	};
 	const legacy: TranscriptEntry = {
 		...quote,
-		id: "legacy-switch",
+		id: "legacy-notice",
 		kind: "notice",
-		details: { custom_kind: "session_model_switch" },
+		details: { custom_kind: type },
 	};
 	const live: TranscriptEntry = {
 		...legacy,
-		id: "live-switch",
-		custom_type: "session_model_switch",
+		id: "live-notice",
+		custom_type: type,
 		details: {},
 	};
 	const audit: TranscriptEntry = {
@@ -341,7 +342,8 @@ it("keeps model-switch context out of the display across warm cache, live deltas
 		...BASE_PROJECTION,
 		session_id: sid,
 		model_label: "Model A",
-		transcript: [quote, legacy],
+		digest: "warm-notice-digest",
+		transcript: [legacy, quote],
 	};
 	sessions.getState().hydrate(sid, warm, {
 		revision: 1,
@@ -349,12 +351,13 @@ it("keeps model-switch context out of the display across warm cache, live deltas
 		sessionId: sid,
 	});
 	listCapabilities.current = {
+		seed_digest: { available: true },
 		steer_journal_order: { available: true },
 		projection_delta: { available: true },
 	};
 	listCapabilities.liveFrameAt = Date.now();
 	const history = vi.fn(async () => ({
-		entries: [{ ...live, id: "paged-switch" }, audit],
+		entries: [{ ...live, id: "paged-notice" }, audit],
 		has_more: false,
 	}));
 	const { streams, requests } = createMockTransport({ history });
@@ -370,8 +373,9 @@ it("keeps model-switch context out of the display across warm cache, live deltas
 	try {
 		await act(async () => root.render(createElement(Screen)));
 		expect(runtime.hydrated).toBe(true);
-		expect(runtime.entries.map(({ id }) => id)).toEqual([quote.id, legacy.id]);
+		expect(runtime.entries.map(({ id }) => id)).toEqual([legacy.id, quote.id]);
 		expect(rowIds()).toEqual([quote.id]);
+		expect(streams[0]?.have).toBe(warm.digest);
 		expect(
 			requests.find(({ path }) => path.endsWith("/events"))?.search,
 		).toContain("delta=1");
@@ -379,7 +383,7 @@ it("keeps model-switch context out of the display across warm cache, live deltas
 		await act(async () =>
 			streams[0]?.send(
 				projectionEvent(sid, {
-					transcript: [quote],
+					transcript: [legacy, quote],
 					transcript_has_older: true,
 					version: 1,
 				}),
@@ -389,6 +393,7 @@ it("keeps model-switch context out of the display across warm cache, live deltas
 			session_id: sid,
 			base_version: 1,
 			version: 2,
+			digest: "live-notice-digest",
 			meta: { model_label: "Model B" },
 			transcript_ops: [{ op: "upsert", row: live }],
 		};
@@ -405,11 +410,13 @@ it("keeps model-switch context out of the display across warm cache, live deltas
 		expect(rowIds()).toEqual([quote.id]);
 
 		await act(async () => runtime.loadOlder());
-		expect(history).toHaveBeenCalledExactlyOnceWith(quote.id);
+		// The relay's cursor may itself be hidden from the transcript.
+		expect(history).toHaveBeenCalledExactlyOnceWith(legacy.id);
 		expect(runtime.entries).toEqual(
-			expect.arrayContaining([expect.objectContaining({ id: "paged-switch" })]),
+			expect.arrayContaining([expect.objectContaining({ id: "paged-notice" })]),
 		);
 		expect(rowIds()).toEqual([audit.id, quote.id]);
+		expect(runtime.projection?.digest).toBe(delta.digest);
 	} finally {
 		await act(async () => root.unmount());
 		dom.dispose();
