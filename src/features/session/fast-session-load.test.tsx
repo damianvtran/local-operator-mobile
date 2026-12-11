@@ -2,11 +2,18 @@ import { randomUUID } from "node:crypto";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ModelEntry, SessionProjection, SlashCommand } from "@/contracts";
+import type {
+	ModelEntry,
+	ProjectionDeltaPayload,
+	SessionProjection,
+	SlashCommand,
+	TranscriptEntry,
+} from "@/contracts";
 import {
 	formatSessionAge,
 	SessionAgeLabel,
 } from "@/features/session/components/session-age-label";
+import { visibleTranscriptEntries } from "@/features/session/projection";
 import { catalogueRereadOnConfig } from "@/features/session/resume-plan";
 import { sessions } from "@/features/session/runtime";
 import {
@@ -57,6 +64,7 @@ const warmScopeState = vi.hoisted(() => ({
 }));
 const listCapabilities = vi.hoisted(() => ({
 	current: { seed_digest: { available: true } } as Record<string, unknown>,
+	liveFrameAt: null as number | null,
 }));
 const configListeners = vi.hoisted(
 	() =>
@@ -97,7 +105,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 	},
 	listStore: {
 		getState: () => ({
-			liveFrameAt: null,
+			liveFrameAt: listCapabilities.liveFrameAt,
 			capabilities: listCapabilities.current,
 		}),
 	},
@@ -290,12 +298,129 @@ afterEach(() => {
 	connState.tunnelId = null;
 	warmScopeState.current = { accountId: "acct-a", routeKey: "computer-a" };
 	listCapabilities.current = { seed_digest: { available: true } };
+	listCapabilities.liveFrameAt = null;
 	configSnapshot.changedKeys = [];
 	configSnapshot.resynced = false;
 	appState.currentState = "active";
 	appState.listeners.clear();
 	vi.useRealTimers();
 	vi.restoreAllMocks();
+});
+
+const noticeTypes = ["session_model_switch", "team_rederivation_notice"];
+it.each(noticeTypes)("hides %s in all reader paths", async (type) => {
+	const sid = "internal-notice-visibility";
+	const text = "An operator can quote internal notice text.";
+	const template = BASE_PROJECTION.transcript[0];
+	if (!template) throw new Error("Expected a transcript row in the fixture");
+	const quote: TranscriptEntry = {
+		...template,
+		id: "quote",
+		kind: "user",
+		text,
+	};
+	const legacy: TranscriptEntry = {
+		...quote,
+		id: "legacy-notice",
+		kind: "notice",
+		details: { custom_kind: type },
+	};
+	const live: TranscriptEntry = {
+		...legacy,
+		id: "live-notice",
+		custom_type: type,
+		details: {},
+	};
+	const audit: TranscriptEntry = {
+		...quote,
+		id: "audit",
+		kind: "peer_message",
+		text: "Model changed by a peer operator.",
+		details: { sender: { conversation_name: "Operator" } },
+	};
+	const warm: SessionProjection = {
+		...BASE_PROJECTION,
+		session_id: sid,
+		model_label: "Model A",
+		digest: "warm-notice-digest",
+		transcript: [legacy, quote],
+	};
+	sessions.getState().hydrate(sid, warm, {
+		revision: 1,
+		tunnelId: null,
+		sessionId: sid,
+	});
+	listCapabilities.current = {
+		seed_digest: { available: true },
+		steer_journal_order: { available: true },
+		projection_delta: { available: true },
+	};
+	listCapabilities.liveFrameAt = Date.now();
+	const history = vi.fn(async () => ({
+		entries: [{ ...live, id: "paged-notice" }, audit],
+		has_more: false,
+	}));
+	const { streams, requests } = createMockTransport({ history });
+	const dom = installDomShim();
+	const root = createRoot(dom.container as Element);
+	let runtime!: ReturnType<typeof useSessionRuntime>;
+	function Screen() {
+		runtime = useSessionRuntime(sid, true);
+		return null;
+	}
+	const rowIds = () =>
+		visibleTranscriptEntries(runtime.entries).map(({ id }) => id);
+	try {
+		await act(async () => root.render(createElement(Screen)));
+		expect(runtime.hydrated).toBe(true);
+		expect(runtime.entries.map(({ id }) => id)).toEqual([legacy.id, quote.id]);
+		expect(rowIds()).toEqual([quote.id]);
+		expect(streams[0]?.have).toBe(warm.digest);
+		expect(
+			requests.find(({ path }) => path.endsWith("/events"))?.search,
+		).toContain("delta=1");
+
+		await act(async () =>
+			streams[0]?.send(
+				projectionEvent(sid, {
+					transcript: [legacy, quote],
+					transcript_has_older: true,
+					version: 1,
+				}),
+			),
+		);
+		const delta: ProjectionDeltaPayload = {
+			session_id: sid,
+			base_version: 1,
+			version: 2,
+			digest: "live-notice-digest",
+			meta: { model_label: "Model B" },
+			transcript_ops: [{ op: "upsert", row: live }],
+		};
+		await act(async () =>
+			streams[0]?.send(
+				`event: projection_delta\ndata: ${JSON.stringify(delta)}\n\n`,
+			),
+		);
+		expect(runtime.hydrated).toBe(false);
+		expect(runtime.projection?.model_label).toBe("Model B");
+		expect(runtime.entries).toEqual(
+			expect.arrayContaining([expect.objectContaining({ id: live.id })]),
+		);
+		expect(rowIds()).toEqual([quote.id]);
+
+		await act(async () => runtime.loadOlder());
+		// The relay's cursor may itself be hidden from the transcript.
+		expect(history).toHaveBeenCalledExactlyOnceWith(legacy.id);
+		expect(runtime.entries).toEqual(
+			expect.arrayContaining([expect.objectContaining({ id: "paged-notice" })]),
+		);
+		expect(rowIds()).toEqual([audit.id, quote.id]);
+		expect(runtime.projection?.digest).toBe(delta.digest);
+	} finally {
+		await act(async () => root.unmount());
+		dom.dispose();
+	}
 });
 
 describe("Slice 3A — owner-tagged ProjectionStore & instant remount", () => {
