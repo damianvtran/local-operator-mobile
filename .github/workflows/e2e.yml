@@ -1117,6 +1117,9 @@ jobs:
         # Built here rather than downloaded from the Android workflow: that job
         # uploads the debug, Metro-dependent APK, and a cross-workflow artefact
         # download would couple two independent triggers.
+        #
+        # D8 exhausted the default 2 GiB heap in :app:mergeDexRelease.
+        # Reuse the Android OAuth compile job's 3 GiB heap and two-worker profile.
         run: |
           set -euo pipefail
           pnpm exec expo prebuild --platform android --clean --no-install
@@ -1130,7 +1133,8 @@ jobs:
           LO_RELEASE_STORE_PASSWORD=lo-e2e-ci \
           LO_RELEASE_KEY_ALIAS=lo-e2e \
           LO_RELEASE_KEY_PASSWORD=lo-e2e-ci \
-            ./gradlew assembleRelease --no-daemon
+            ./gradlew assembleRelease --no-daemon --max-workers=2 \
+              '-Dorg.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=512m'
 
       - name: Read the app's identity from the APK it just built
         # The flows are told the APP_ID they should launch, and until this step

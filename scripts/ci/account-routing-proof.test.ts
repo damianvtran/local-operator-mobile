@@ -160,6 +160,12 @@ const NIGHTLY_ONLY_SINCE_BASELINE: ReadonlySet<string> = new Set(["web-audit"]);
  *  is untouched. Derived by `jobBodySha` on that head (the value this test
  *  reported as received), not hand-edited.
  *
+ *  `maestro-android` 7f60feab → 904720a1 (PR #471): `:app:mergeDexRelease`
+ *  exhausted the default Gradle heap, so `assembleRelease` now shares the
+ *  Android OAuth compile job's 3 GiB heap and two-worker cap. Derived by
+ *  `jobBodySha` on 9015619e: only the Gradle argv and its rationale changed;
+ *  the job condition and executable-drift probe are untouched.
+ *
  *  Android Play readiness: the same Release APK job gained a four-flow manual
  *  selection and reseeds the isolated mock before its existing full-mode retry.
  *  All full-mode job membership and the other job bodies stay pinned. */
@@ -167,7 +173,7 @@ const CURRENT_PRESERVED_BODY_WITH_PROBE: Readonly<
 	Record<string, { sha256: string; probe: [string, string] }>
 > = {
 	"maestro-android": {
-		sha256: "0b75471307a76575672106b69784fe012f36af51dee282b0efc602e520269fc9",
+		sha256: "e7dcc37cd2c7a22febf739bcb3242fad8ff60711b8cf8088514e9d375a75fbad",
 		probe: [
 			"bash scripts/ci/run-maestro-tags.sh",
 			"bash scripts/ci/run-maestro-tags.sh --dry",
