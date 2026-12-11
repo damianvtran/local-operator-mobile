@@ -1,7 +1,7 @@
 ---
-version: 0.1.12
+version: 0.1.13
 ---
 
-You can now change a conversation's team, model and effort while it is working.
+Conversation transcripts are easier to read. Routine model switches and team updates no longer add messages to the chat.
 
-- Team, model and effort: Pick a new one at any time, including while a reply is running. The change applies from the conversation's next step instead of waiting for the whole turn to finish.
+- You can still see which model is active. Warnings that need your attention stay visible, and your existing messages are unchanged.
