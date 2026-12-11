@@ -288,6 +288,7 @@ const settingsTargets = [
 	["assertVisible", "settings-section-connection", "UP"],
 	["tapOn", "settings-text-scale-200", "DOWN"],
 	["tapOn", "settings-text-scale-100", "UP"],
+	["assertVisible", "settings-section-about", "DOWN"],
 	["assertVisible", "settings-sign-out", "DOWN"],
 	["assertVisible", "settings-section-diagnostics", "UP"],
 ] as const;
@@ -384,6 +385,7 @@ function checkSettingsTraversal(steps: Mapping[]) {
 		"11-04-theme-system",
 		"11-05-connection-section",
 		"11-06-text-200",
+		"11-06-text-200-status",
 		"11-07-text-100",
 		"11-08-sign-out",
 		"11-09-diagnostics",
@@ -482,13 +484,17 @@ export function checkEmulatorGate(workflow: string) {
 			'EMULATOR_STABLE_PROBES=1 sh scripts/ci/await-emulator-ready.sh "$APP_ID"',
 		"the line after the install must warm the app through the gate",
 	);
-	const flows = lines.find((line) => line.startsWith("run_flows()"));
+	const flows = lines.find((line) => line.includes("run_flows()"));
 	assert(flows !== undefined, "the flows invocation must exist");
 	assert(
-		/run_flows \|\| \{[^}]*sh scripts\/ci\/await-emulator-ready\.sh && run_flows; \}$/.test(
-			flows,
+		flows.includes('run_flows "$@" || { [ "$ANDROID_PLAY_READINESS" != true ]'),
+		"only the full flow set may retry",
+	);
+	assert(
+		flows.endsWith(
+			`sh scripts/ci/await-emulator-ready.sh && adb shell am force-stop "$APP_ID" && curl -fsS -X POST "$MOCK_RELAY_URL/__mock/reset" && run_flows "$@"; }`,
 		),
-		"the one re-run must be gated, and must not run when the gate fails",
+		"the one re-run must be gated and must stop the app and reset the isolated mock before retrying",
 	);
 }
 
@@ -801,6 +807,7 @@ export const maestroChecks: [string, () => void][] = [
 			for (const id of [
 				"settings-section-connection",
 				"settings-text-scale-100",
+				"settings-section-about",
 				"settings-section-diagnostics",
 			]) {
 				assert.throws(
@@ -985,7 +992,7 @@ export const maestroChecks: [string, () => void][] = [
 		() => read(join(workspace, helperPath)).forEach(checkIdentifiers),
 	],
 	[
-		"F2 covers saved custom-route restart rather than Radient discovery",
+		"F3 checks the saved route, rendered status, and authenticated conversation after restart",
 		() => {
 			const steps = commands(
 				read(join(workspace, "flows/02-tunnel-pick.yaml")),
@@ -997,8 +1004,24 @@ export const maestroChecks: [string, () => void][] = [
 					mapping(step.launchApp).clearState === false,
 			);
 			assert(restart > 1);
+			const restored = steps.slice(restart + 1);
+			assert(restored.some((step) => visible(step, "home-screen")));
 			assert(
-				steps.slice(restart + 1).some((step) => visible(step, "home-screen")),
+				restored.some(
+					(step) => step.assertVisible === "Connected directly to ${RELAY_URL}",
+				),
+			);
+			for (const text of ["^Connected$", "Hello from the mock provider!"]) {
+				assert(
+					restored.some(
+						(step) =>
+							step.extendedWaitUntil !== undefined &&
+							mapping(mapping(step.extendedWaitUntil).visible).text === text,
+					),
+				);
+			}
+			assert(
+				restored.some((step) => visible(step, "session-row-${SESSION_ID}")),
 			);
 			assert(!steps.flatMap(identifiers).includes("computers-screen"));
 		},
@@ -1059,16 +1082,17 @@ export const maestroChecks: [string, () => void][] = [
 				() => checkEmulatorGate(workflow.replace(warmLine, "")),
 				/warm the app/,
 			);
-			assert.throws(
-				() =>
-					checkEmulatorGate(
-						workflow.replace(
-							"sh scripts/ci/await-emulator-ready.sh && run_flows; }",
-							"run_flows; }",
-						),
-					),
-				/re-run must be gated/,
-			);
+			for (const guard of [
+				"sh scripts/ci/await-emulator-ready.sh && ",
+				'adb shell am force-stop "$APP_ID" && ',
+				'curl -fsS -X POST "$MOCK_RELAY_URL/__mock/reset" && ',
+			]) {
+				assert(workflow.includes(guard));
+				assert.throws(
+					() => checkEmulatorGate(workflow.replace(guard, "")),
+					/re-run must be gated/,
+				);
+			}
 		},
 	],
 	[

@@ -10,6 +10,7 @@ import { t } from "@/i18n";
 import { TeamBridgeEntry } from "@/team-bridge/navigation";
 import { CONTROL, REGION, ROLE, SCREEN } from "@/ui/a11y";
 import { Button } from "@/ui/components/button";
+import { PrivacyPolicyLink } from "@/ui/components/privacy-policy-link";
 import { Screen } from "@/ui/components/screen";
 import { useComposedDir } from "@/ui/direction";
 import { signInPresentation } from "./sign-in-presentation";
@@ -110,6 +111,9 @@ export default function Welcome() {
 							variant="quiet"
 							testID={CONTROL.welcomeCustomUrl}
 						/>
+						<View className="items-center">
+							<PrivacyPolicyLink testID={CONTROL.welcomePrivacyPolicy} />
+						</View>
 					</View>
 				) : null}
 			</View>

@@ -54,10 +54,22 @@ const DRAWER_ROW =
 const labelWidth = (text: string, scale: number) =>
 	sansTextWidthDp(text, (scale * 14) / 12);
 
-const statusRow = (locale: string, scale: number) => {
+const STATUS_VALUES = [
+	"mobile.settings.status.connected",
+	"mobile.settings.status.no_connection",
+	"mobile.settings.status.not_connected",
+	"mobile.settings.status.offline",
+	"mobile.settings.status.not_answering",
+] as const;
+
+const statusRow = (
+	locale: string,
+	scale: number,
+	key: (typeof STATUS_VALUES)[number] = "mobile.settings.status.not_answering",
+) => {
 	const copy = settingsCopy(locale);
 	const label = copy["mobile.settings.connection.status"] ?? "";
-	const word = copy["mobile.settings.status.not_answering"] ?? "";
+	const word = copy[key] ?? "";
 	return {
 		label,
 		word,
@@ -74,20 +86,27 @@ describe("Settings › Status: the pill stays inside a 320 pt row", () => {
 	it("never overflows the row, in any locale, at any scale up to 200 %", () => {
 		for (const locale of LOCALES) {
 			for (const scale of [1, 1.2, LARGE_TEXT_SCALE, 1.6, 2]) {
-				const { fit } = statusRow(locale, scale);
-				expect(fit.usedPt, `${locale} @ ${scale}`).toBeLessThanOrEqual(
-					SETTINGS_ROW,
-				);
-				expect(fit.pillPt).toBeGreaterThanOrEqual(0);
+				for (const key of STATUS_VALUES) {
+					const { fit, word } = statusRow(locale, scale, key);
+					const context = `${locale} @ ${scale} / ${key}`;
+					expect(word, context).not.toBe("");
+					expect(fit.usedPt, context).toBeLessThanOrEqual(SETTINGS_ROW);
+					expect(fit.pillPt, context).toBeGreaterThan(STATUS_PILL_CHROME_PT);
+				}
 			}
 		}
 	});
 	it("at 320 pt / 200 % stacks, and the long locales keep the WHOLE word", () => {
 		expect(statusRowStacked(2)).toBe(true);
 		for (const locale of LOCALES) {
-			const { fit } = statusRow(locale, 2);
-			expect(fit.truncated, locale).toBe(false);
-			expect(fit.labelIntact, locale).toBe(true);
+			for (const key of [
+				"mobile.settings.status.connected",
+				"mobile.settings.status.not_answering",
+			] as const) {
+				const { fit } = statusRow(locale, 2, key);
+				expect(fit.wraps, locale).toBe(false);
+				expect(fit.labelIntact, locale).toBe(true);
+			}
 		}
 		/* The cases that overflowed side by side: ru's label alone is 176 pt and its
 		 *  pill 206 pt at 200 %, 394 pt in a 288 pt row. */
@@ -102,8 +121,13 @@ describe("Settings › Status: the pill stays inside a 320 pt row", () => {
 	it("at 100 % stays inline and shows every locale's word whole", () => {
 		expect(statusRowStacked(1)).toBe(false);
 		for (const locale of LOCALES) {
-			const { fit } = statusRow(locale, 1);
-			expect(fit.truncated, locale).toBe(false);
+			for (const key of [
+				"mobile.settings.status.connected",
+				"mobile.settings.status.not_answering",
+			] as const) {
+				const { fit } = statusRow(locale, 1, key);
+				expect(fit.wraps, locale).toBe(false);
+			}
 		}
 	});
 	it("inline, the label keeps its word: every label fits half the row at LARGE_TEXT_SCALE", () => {
@@ -117,18 +141,22 @@ describe("Settings › Status: the pill stays inside a 320 pt row", () => {
 			);
 		}
 	});
-	it("truncates the pill, not the row, for a sentence longer than the row", () => {
-		const fit = statusPillFit({
-			rowPt: SETTINGS_ROW,
-			labelPt: labelWidth("Status", 1),
-			textPt: sansTextWidthDp(
-				"Offline. Messages will send when you're back. ".repeat(3),
-				1,
-			),
-			stacked: false,
-		});
-		expect(fit.truncated).toBe(true);
-		expect(fit.usedPt).toBeCloseTo(SETTINGS_ROW);
+	it("wraps a long RTL value within the row rather than clipping it", () => {
+		const { label, word } = statusRow(
+			"ur",
+			2,
+			"mobile.settings.status.no_connection",
+		);
+		for (const scale of [1, 2]) {
+			const fit = statusPillFit({
+				rowPt: SETTINGS_ROW,
+				labelPt: labelWidth(label, scale),
+				textPt: sansTextWidthDp(`${word} `.repeat(4), scale),
+				stacked: statusRowStacked(scale),
+			});
+			expect(fit.wraps).toBe(true);
+			expect(fit.usedPt).toBeCloseTo(SETTINGS_ROW);
+		}
 	});
 	it("the row, label and slot carry exactly the constraints the model assumes", () => {
 		expect(statusRowClass(false)).toContain("min-w-0");
@@ -150,7 +178,7 @@ describe("Settings › Status: the pill stays inside a 320 pt row", () => {
 		expect(settings).toContain("className={statusRowClass(statusStacked)}");
 		expect(settings).toContain("style={STATUS_LABEL_STYLE}");
 		expect(settings).toContain(
-			"<View style={STATUS_PILL_SLOT_STYLE}> <ConnectionPill state={status.state} message={status.message} singleLine />",
+			"<View style={STATUS_PILL_SLOT_STYLE}> <ConnectionPill state={status.state} message={status.message} fitLabel />",
 		);
 	});
 });
@@ -198,5 +226,10 @@ describe("ConnectionPill singleLine: one tail-truncated line, whole accessible n
 		expect(pill).toContain('ellipsizeMode={singleLine ? "tail" : undefined}');
 		expect(pill).toContain("style={{ flexShrink: 1, minWidth: 0 }}");
 		expect(pill).toContain('style={{ maxWidth: "100%", minWidth: 0 }}');
+	});
+	it("only uses the zero-basis label class outside the Settings value", () => {
+		const pill = flat("ui/components/connection-pill.tsx");
+		expect(pill).toContain("fitLabel = false");
+		expect(pill).toContain('fitLabel ? "" : "flex-1"');
 	});
 });

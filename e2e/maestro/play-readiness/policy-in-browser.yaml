@@ -1,0 +1,17 @@
+appId: ${APP_ID}
+---
+# The baseline emulator showed Chrome's first-run screen. Dismiss only that
+# screen if present; a chooser or a browser error is not a passing result.
+- extendedWaitUntil:
+    visible: 'Use without an account|How Radient handles your personal information\.'
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Use without an account"
+    commands:
+      - tapOn: "Use without an account"
+# The policy's subtitle is not the app's link label. It proves the destination
+# loaded, rather than merely that our app lost focus to some browser activity.
+- extendedWaitUntil:
+    visible: 'How Radient handles your personal information\.'
+    timeout: 15000

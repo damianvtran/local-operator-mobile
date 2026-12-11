@@ -1,0 +1,53 @@
+# Targeted Android proof: `flows/*.yaml` deliberately excludes the public site
+# from nightly. Check the policy page itself and return to each source screen.
+appId: ${APP_ID}
+name: "Android Play readiness — privacy policy from Welcome and Settings"
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: "welcome-screen"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "welcome-privacy-policy"
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: "welcome-privacy-policy"
+- runFlow: policy-in-browser.yaml
+- takeScreenshot: "play-privacy-welcome"
+- back
+- extendedWaitUntil:
+    visible:
+      id: "welcome-privacy-policy"
+    timeout: 15000
+- runFlow: ../helpers/connect-relay.yaml
+- tapOn:
+    id: "home-sidebar"
+- tapOn:
+    id: "settings-button"
+- extendedWaitUntil:
+    visible:
+      id: "settings-screen"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "settings-section-about"
+    direction: DOWN
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "settings-privacy-policy"
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: "settings-privacy-policy"
+- runFlow: policy-in-browser.yaml
+- takeScreenshot: "play-privacy-settings"
+- back
+- extendedWaitUntil:
+    visible:
+      id: "settings-privacy-policy"
+    timeout: 15000

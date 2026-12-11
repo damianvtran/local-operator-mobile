@@ -60,10 +60,26 @@ name: "F-3 own tunnel setup and saved-route restart"
     timeout: 15000
 - extendedWaitUntil:
     visible:
-      text: "Connected"
+      text: "^Connected$"
     timeout: 15000
 - assertVisible: "Connected directly to ${RELAY_URL}"
 - takeScreenshot: "02-01-saved-route-restored"
+# Status and the saved URL alone cannot prove the credential works. Settings
+# opens the same workspace drawer; require the relay's actual list and then a
+# message from the idle fixture's session stream, not just the session shell.
+- tapOn:
+    id: "settings-back"
+- extendedWaitUntil:
+    visible:
+      id: "session-row-${SESSION_ID}"
+    timeout: 15000
+- tapOn:
+    id: "session-row-${SESSION_ID}"
+- extendedWaitUntil:
+    visible:
+      text: "Hello from the mock provider!"
+    timeout: 15000
+- takeScreenshot: "02-02-restored-session-stream"
 # These rows are rendered by computers.tsx, but a relay scenario cannot provide
 # the Radient account/discovery prerequisite. No live assertion above claims it.
 # SCENARIO: computer-row-<host> from computers

@@ -48,6 +48,7 @@ import {
 } from "@/ui/components/connection-pill";
 import { Dialog } from "@/ui/components/dialog";
 import { Divider } from "@/ui/components/divider";
+import { PrivacyPolicyLink } from "@/ui/components/privacy-policy-link";
 import { RefusalSurface } from "@/ui/components/refusal-surface";
 import { Screen } from "@/ui/components/screen";
 import { SectionHeader } from "@/ui/components/section-header";
@@ -347,12 +348,9 @@ export default function Settings() {
 						/* Programmatically focusable, never a Tab stop: the target of U18's
 						 *  focus move after Try now, and nothing else. */
 						tabIndex={-1}
-						/* `statusRowClass` (min-w-0) + a shrinkable pill slot capped
-						 *  relative to the row + a label that keeps its word: "Not
-						 *  answering" ran past the right edge on an iPhone (Sherman's
-						 *  report via Aida). Above LARGE_TEXT_SCALE the row stacks rather than cut
-						 *  the word to a glyph. `statusPillFit` is the rule;
-						 *  `status-pill-layout.test.ts` checks it at 320 pt / 200 %. */
+						/* The label keeps its own width; the status value wraps in a
+						 * bounded slot. At large type the row stacks to give each its
+						 * own line, including on a 320 pt phone. */
 						className={statusRowClass(statusStacked)}
 					>
 						<Text
@@ -378,7 +376,7 @@ export default function Settings() {
 							<ConnectionPill
 								state={status.state}
 								message={status.message}
-								singleLine
+								fitLabel
 							/>
 						</View>
 					</View>
@@ -750,7 +748,10 @@ export default function Settings() {
 
 				{/* ------------------------------------------------------- about, legal */}
 				<View className="gap-2">
-					<SectionHeader label={t("mobile.settings.section.about")} />
+					<SectionHeader
+						label={t("mobile.settings.section.about")}
+						testID={REGION.settingsAbout}
+					/>
 					<DiagnosticRow
 						label={t("mobile.settings.about.version")}
 						value={version}
@@ -758,6 +759,9 @@ export default function Settings() {
 					<Text className="text-body-sm text-ink-dim">
 						{t("mobile.settings.about.blurb")}
 					</Text>
+					<View className="items-start">
+						<PrivacyPolicyLink testID={CONTROL.settingsPrivacyPolicy} />
+					</View>
 				</View>
 
 				{/* -------------------------------------------------- sign out, delete */}

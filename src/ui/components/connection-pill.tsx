@@ -41,12 +41,12 @@ export type ConnectionPillProps = {
 	/** Overrides the default sentence. Used where the pill must name the machine
 	 *  ("Your computer is not answering") rather than the transport. */
 	message?: string;
-	/** One line, tail-truncated, with the whole message kept as the accessible
-	 *  name. For a pill that sits in a ROW beside other content (Settings ›
-	 *  Status, the Agents drawer header), where a wrapped or unbounded sentence
-	 *  pushed the pill past the right edge on an iPhone (Sherman's report via
-	 *  Aida). See `status-pill-layout.ts` for the geometry rule. */
+	/** One line, tail-truncated, with the whole accessible name. The Agents
+	 *  drawer uses this for a transport notice that must not grow its header. */
 	singleLine?: boolean;
+	/** Settings reads the pill as a value: measure the label before shrinking
+	 *  it, and let it wrap rather than hide part of the value. */
+	fitLabel?: boolean;
 	testID?: string;
 };
 
@@ -101,6 +101,7 @@ export const ConnectionPill = ({
 	state,
 	message,
 	singleLine = false,
+	fitLabel = false,
 	testID = SURFACE.connectionPill,
 }: ConnectionPillProps) => {
 	const dotColor = useTokenColor(DOT_ROLE[state]);
@@ -149,7 +150,10 @@ export const ConnectionPill = ({
 					 *  554 pt inside a 320 pt viewport while carrying `max-w-full` and
 					 *  `flex-1` as classes, and every sibling inherited that width. */
 					style={{ flexShrink: 1, minWidth: 0 }}
-					className={`min-w-0 flex-1 text-meta ${INK_CLASS[state]}`}
+					// `flex-1` gives the label a zero basis. Inside Settings' shrink-to-fit
+					// slot Yoga then measured only the dot, padding and gap. Start with
+					// the text's natural width there; flexShrink still bounds it.
+					className={`min-w-0 text-meta ${fitLabel ? "" : "flex-1"} ${INK_CLASS[state]}`}
 					accessibilityRole={ROLE.text}
 					/* Truncation hides words from sight only: the accessible name is the
 					 *  whole message, so a screen reader never hears "Не отвеч…". */

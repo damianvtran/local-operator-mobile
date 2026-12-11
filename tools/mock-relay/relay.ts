@@ -908,7 +908,7 @@ export function createRelay(options: RelayOptions = {}) {
 				n_audit: inboxFixture("notifications-detail"),
 			},
 		});
-	let notificationsStore = notifications({});
+	let notificationsStore: NotificationsStore;
 	/* Radient Guard's host-twin store, rebuilt whenever the scenario world changes
 	 * (like the inbox store above), so a "Share" taken in one capture never leaks
 	 * into the next scenario. */
@@ -922,10 +922,6 @@ export function createRelay(options: RelayOptions = {}) {
 		}
 		return guardStore;
 	};
-	/** The world the store above was built for. A scenario change rebuilds it so a
-	 *  dismiss taken in one cell cannot be read back in the next (the projects
-	 *  store's rule, which has the same failure mode). */
-	let notificationsScanned: ScenarioWorld | null = null;
 	/** The Library store (see `library.ts`): seeded from the hand-authored
 	 *  `library-listing` fixture and mutated by the same writes the metadata store
 	 *  performs. Reset with the world so a tag/patch in one cell cannot leak into
@@ -1035,6 +1031,9 @@ export function createRelay(options: RelayOptions = {}) {
 		startup.reset();
 		avatarCapture.reset();
 		state.world = scenarios[state.scenario]?.world() ?? {};
+		// A retry may read the inbox before the sessions list. Reseed here rather
+		// than making reset correctness depend on which route it reads first.
+		notificationsStore = notifications(state.world);
 		// Freeze fixture admission before /start can append runtime sessions.
 		// Capture metadata is not a general-purpose session editing capability.
 		avatarFixtureSessions = new Set(Object.keys(state.world.projections ?? {}));
@@ -1382,10 +1381,6 @@ export function createRelay(options: RelayOptions = {}) {
 	/** The session rows for the listing, in the relay's own rank order. */
 	const rowsFor = (): SessionSummary[] => {
 		const world = state.world;
-		if (world !== notificationsScanned) {
-			notificationsScanned = world;
-			notificationsStore = notifications(world);
-		}
 		const overrides = world.rowOverrides ?? {};
 		/* Per-session overrides win over the blanket ones: `unseen` is a fact about
 		 * ONE conversation, and the §1.4 equality cell needs a mix. */

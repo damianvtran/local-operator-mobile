@@ -158,12 +158,16 @@ const NIGHTLY_ONLY_SINCE_BASELINE: ReadonlySet<string> = new Set(["web-audit"]);
  *  42581162973; the action downloads the same pinned release zip with retries,
  *  a sha256 check and a cache. No other line of the job moved and the condition
  *  is untouched. Derived by `jobBodySha` on that head (the value this test
- *  reported as received), not hand-edited. */
+ *  reported as received), not hand-edited.
+ *
+ *  Android Play readiness: the same Release APK job gained a four-flow manual
+ *  selection and reseeds the isolated mock before its existing full-mode retry.
+ *  All full-mode job membership and the other job bodies stay pinned. */
 const CURRENT_PRESERVED_BODY_WITH_PROBE: Readonly<
 	Record<string, { sha256: string; probe: [string, string] }>
 > = {
 	"maestro-android": {
-		sha256: "7f60feabb36c017157e5158a08e5492e938f4a36ec72a38697b900d9be167b5d",
+		sha256: "0b75471307a76575672106b69784fe012f36af51dee282b0efc602e520269fc9",
 		probe: [
 			"bash scripts/ci/run-maestro-tags.sh",
 			"bash scripts/ci/run-maestro-tags.sh --dry",
@@ -355,9 +359,14 @@ describe("staged proof source contract — mocks only, no mDNS/native/CI executi
 								event === "schedule" ||
 								event === MANUAL),
 					);
-			for (const event of ["pull_request", "push", "schedule", MANUAL])
-				if (name !== "harness")
+			for (const event of ["pull_request", "push", "schedule", MANUAL]) {
+				if (name !== "harness") {
 					expect(evaluate(job.condition, event, PROOF_MODE)).toBe(false);
+					expect(evaluate(job.condition, event, "android-play-readiness")).toBe(
+						name === "maestro-android" && event === MANUAL,
+					);
+				}
+			}
 		}
 		/* The verdict job must select EXACTLY when the legs it aggregates select —
 		 * `always()` appended, so a failed leg still produces its red check rather
