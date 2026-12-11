@@ -1,0 +1,175 @@
+name: Android Play candidate (build only)
+
+# Play needs a first manual AAB upload before its API can publish. Keep this
+# path independent of tag releases, internal uploads and RELEASE_PLATFORMS.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing stable release tag (vX.Y.Z)"
+        required: true
+        type: string
+      expected_sha:
+        description: "Full lowercase commit SHA the tag must resolve to (not the tag object SHA)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    name: Verify the candidate source without signing access
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+    steps:
+      - name: Resolve the exact tag commit on dispatched main
+        id: pin
+        env:
+          TAG: ${{ inputs.tag }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          # Actions expression comparisons ignore case. Before fetching anything,
+          # enforce the exact workflow, branch and event in Bash as well.
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main &&
+             "$GITHUB_WORKFLOW_REF" == damianvtran/local-operator-mobile/.github/workflows/android-play-candidate.yml@refs/heads/main &&
+             "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" ]] || fail 'Dispatch this workflow from main.'
+          part='(0|[1-9][0-9]*)'
+          [[ "$TAG" =~ ^v$part\.$part\.$part$ ]] || fail 'tag must be an exact stable vX.Y.Z release tag.'
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] || fail 'expected_sha must be a full lowercase commit SHA.'
+
+          # Use the canonical public remote, no token and no working tree. A
+          # newer main tip cannot authorize a commit not in the dispatch snapshot.
+          git init --bare --quiet "$RUNNER_TEMP/candidate-source.git"
+          cd "$RUNNER_TEMP/candidate-source.git"
+          git fetch --quiet --no-tags --filter=blob:none https://github.com/damianvtran/local-operator-mobile.git \
+            refs/heads/main:refs/heads/main "refs/tags/$TAG:refs/tags/$TAG"
+          sha=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          [[ "$sha" == "$EXPECTED_SHA" ]] || fail 'Tag commit does not match expected_sha.'
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/heads/main || fail 'Dispatch commit is not on main.'
+          git merge-base --is-ancestor "$sha" "$GITHUB_SHA" || fail 'Tag commit is not on dispatched main.'
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          printf 'Candidate: %s at %s (dispatched main: %s)\n' "$TAG" "$sha" "$GITHUB_SHA"
+
+  build:
+    name: Build and verify the signed Android candidate (no store upload)
+    needs: source
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.source.result == 'success' && needs.source.outputs.sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Confirm the checked-out source and tag
+        env:
+          TAG: ${{ inputs.tag }}
+          SOURCE_SHA: ${{ needs.source.outputs.sha }}
+        run: |
+          set -euo pipefail
+          # Do not proceed if the tag moved between the two jobs. The checkout
+          # was by SHA, never by a caller-supplied ref; keep origin/main for the
+          # same versionCode floor used by release.yml.
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse --verify "refs/tags/$TAG^{commit}")" = "$SOURCE_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Require signing and FCM config before building
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          node scripts/ci/check-secrets.ts --mode release --need \
+            ANDROID_KEYSTORE_BASE64,ANDROID_KEYSTORE_PASSWORD,ANDROID_KEY_ALIAS,ANDROID_KEY_PASSWORD,GOOGLE_SERVICES_JSON_BASE64
+          node scripts/ci/google-services.ts
+
+      - name: Derive the Expo version and Android versionCode from the tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: node scripts/ci/version.ts --write --ref-type tag --ref-name "$TAG"
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install dependencies and generate the Android project
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec expo prebuild --platform android --clean --no-install
+
+      - name: Build the candidate with the Play upload key
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          LO_RELEASE_STORE_FILE: ${{ runner.temp }}/play-upload.keystore
+          LO_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          LO_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          LO_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cert="$RUNNER_TEMP/play-upload.der"
+          trust="$RUNNER_TEMP/play-upload-trust.p12"
+          trap 'rm -f "$LO_RELEASE_STORE_FILE" "$cert" "$trust"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$LO_RELEASE_STORE_FILE"
+          unset ANDROID_KEYSTORE_BASE64
+          keytool -exportcert -keystore "$LO_RELEASE_STORE_FILE" -storepass:env LO_RELEASE_STORE_PASSWORD \
+            -alias "$LO_RELEASE_KEY_ALIAS" -file "$cert"
+          sha256sum "$cert" | cut -d ' ' -f1 > "$RUNNER_TEMP/play-upload.sha256"
+          ./gradlew --no-daemon bundleRelease assembleRelease
+          rm -f "$LO_RELEASE_STORE_FILE"
+
+          # The APK and AAB have different signature formats. Trust only the
+          # exported public certificate (a PrivateKeyEntry isn't a trust
+          # anchor), and require it to sign every AAB payload entry.
+          PUBLIC_TRUST_PASSWORD=$(openssl rand -hex 16)
+          export PUBLIC_TRUST_PASSWORD
+          keytool -importcert -noprompt -keystore "$trust" -storetype PKCS12 \
+            -storepass:env PUBLIC_TRUST_PASSWORD -alias play-upload -file "$cert"
+          jarsigner -verify -strict -keystore "$trust" -storetype PKCS12 -storepass:env PUBLIC_TRUST_PASSWORD \
+            app/build/outputs/bundle/release/app-release.aab play-upload
+
+      - name: Verify the artifacts and stage only the candidate files
+        env:
+          TAG: ${{ inputs.tag }}
+          SOURCE_SHA: ${{ needs.source.outputs.sha }}
+        run: |
+          set -euo pipefail
+          # A valid candidate can predate this workflow. Take the verifier from
+          # the same protected main revision as the dispatch, not from the tag.
+          git show "$GITHUB_SHA:scripts/ci/android-play-evidence.ts" > "$RUNNER_TEMP/android-play-evidence.mts"
+          node "$RUNNER_TEMP/android-play-evidence.mts"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-play-candidate-${{ inputs.tag }}-${{ needs.source.outputs.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/android-play-candidate/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Remove transient signing and FCM material
+        if: ${{ always() }}
+        run: |
+          rm -f "$RUNNER_TEMP/play-upload.keystore" "$RUNNER_TEMP/play-upload.der" \
+            "$RUNNER_TEMP/play-upload-trust.p12" "$RUNNER_TEMP/google-services.json" android/app/google-services.json

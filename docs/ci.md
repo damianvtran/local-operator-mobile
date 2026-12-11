@@ -917,6 +917,55 @@ and a previous AAB re-promoted in the Play Console; TestFlight builds cannot be
 deleted but can be expired. Over-the-air JavaScript rollback does not exist yet:
 OTA is designed in and switched off for v1 (ADR 0004).
 
+### First Google Play candidate (build only)
+
+Play requires the first AAB to be uploaded manually before its publishing API
+can be used. The **Android Play candidate (build only)** workflow does not use
+`PLAY_SERVICE_ACCOUNT_JSON_BASE64` or `RELEASE_PLATFORMS`, create a GitHub
+Release, or contact a store. It does not change tag or internal releases.
+
+- Dispatch only from protected `main`, once this workflow is merged. The
+  candidate must be an **existing** stable `vX.Y.Z` tag on the dispatched main
+  commit's history; supply the full lowercase **commit** SHA, not an annotated
+  tag's object SHA. The workflow checks both inputs before the signing job and
+  checks out only the verified SHA. The normal tag versionCode floor still
+  applies; do not move an existing tag to work around it.
+- The `release` environment must have the four `ANDROID_KEY*` signing secrets
+  listed above (the Play **upload** key, not the Play-managed app signing key)
+  **and** `GOOGLE_SERVICES_JSON_BASE64` for `com.localoperator.mobile`. This lane
+  requires FCM so its candidate can be tested with push enabled; other lanes
+  still treat that config as optional. Set those values only in `release`, not
+  as repository secrets. The existing `v*` environment allowance for tag
+  releases is unchanged: restrict who can create release-eligible tags.
+
+```sh
+# Use the existing release tag selected for validation/QA.
+git fetch origin main --tags
+tag=vX.Y.Z
+sha=$(git rev-parse --verify "refs/tags/$tag^{commit}")
+git merge-base --is-ancestor "$sha" origin/main && \
+  gh workflow run android-play-candidate.yml --ref main -f tag="$tag" -f expected_sha="$sha"
+# Once the run succeeds, use the attempt number on the successful run.
+attempt=1
+gh run download RUN_ID -n "android-play-candidate-$tag-$sha-attempt-$attempt" --dir candidate
+```
+
+Check `verification.md` against the run summary and the downloaded files'
+SHA-256 hashes. The artifact contains the upload-signed AAB for Play and the
+separately assembled APK for sideload/emulator QA. It records the bundle's
+actual package, version, versionCode and target SDK (at least 36), the upload
+certificate fingerprint, and the packaged FCM resource checks without their
+values. Compare the certificate fingerprint with Play's **upload key** record
+once registered. Only the AAB is for manual upload, after QA passes.
+
+The workflow checks the bundle's 16 KB alignment request, its 64-bit libraries'
+ELF `LOAD` alignment, and the candidate APK's ZIP alignment. These are not
+checks of Play's generated APKs or runtime behavior. When Play generates the
+APKs, download the applicable splits from App bundle explorer and run SDK
+build-tools `zipalign -c -P 16 -v 4 SPLIT.apk` on each. Install the delivered
+split set and exercise launch and FCM on a 16 KB device/emulator (confirm
+`adb shell getconf PAGE_SIZE` returns `16384`).
+
 ## Runner images, and what a run costs
 
 Both platforms build on GitHub-hosted runners, which are **free for standard
