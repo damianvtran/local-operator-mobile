@@ -168,12 +168,17 @@ const NIGHTLY_ONLY_SINCE_BASELINE: ReadonlySet<string> = new Set(["web-audit"]);
  *
  *  Android Play readiness: the same Release APK job gained a four-flow manual
  *  selection and reseeds the isolated mock before its existing full-mode retry.
- *  All full-mode job membership and the other job bodies stay pinned. */
+ *  All full-mode job membership and the other job bodies stay pinned.
+ *
+ *  Android Play Settings-only proof: `e7dcc37c` → `33a8e936`, derived with
+ *  `jobBodySha` (reproducing the previous pin from 29903469). Only the targeted
+ *  flow choice, retry gate and tag/rail gates changed; the Release build and
+ *  emulator configuration are identical. */
 const CURRENT_PRESERVED_BODY_WITH_PROBE: Readonly<
 	Record<string, { sha256: string; probe: [string, string] }>
 > = {
 	"maestro-android": {
-		sha256: "e7dcc37cd2c7a22febf739bcb3242fad8ff60711b8cf8088514e9d375a75fbad",
+		sha256: "33a8e936b09cb06c938741c5b7173c8eedd68b5021799e0329414bac60877b77",
 		probe: [
 			"bash scripts/ci/run-maestro-tags.sh",
 			"bash scripts/ci/run-maestro-tags.sh --dry",
@@ -365,14 +370,9 @@ describe("staged proof source contract — mocks only, no mDNS/native/CI executi
 								event === "schedule" ||
 								event === MANUAL),
 					);
-			for (const event of ["pull_request", "push", "schedule", MANUAL]) {
-				if (name !== "harness") {
+			if (name !== "harness")
+				for (const event of ["pull_request", "push", "schedule", MANUAL])
 					expect(evaluate(job.condition, event, PROOF_MODE)).toBe(false);
-					expect(evaluate(job.condition, event, "android-play-readiness")).toBe(
-						name === "maestro-android" && event === MANUAL,
-					);
-				}
-			}
 		}
 		/* The verdict job must select EXACTLY when the legs it aggregates select —
 		 * `always()` appended, so a failed leg still produces its red check rather
@@ -381,6 +381,32 @@ describe("staged proof source contract — mocks only, no mDNS/native/CI executi
 		expect(current["web-audit-verdict"]?.condition).toBe(
 			`${current["web-audit"]?.condition} && always()`,
 		);
+		for (const [mode, flag] of [
+			["android-play-readiness", "ANDROID_PLAY_READINESS"],
+			["android-play-settings", "ANDROID_PLAY_SETTINGS"],
+		] as const) {
+			expect(current["maestro-android"]?.body).toContain(
+				`      ${flag}: \${{ inputs.proof_mode == '${mode}' }}`,
+			);
+			for (const event of ["pull_request", "push", "schedule", MANUAL]) {
+				const selected = Object.entries(current)
+					.filter(([name, job]) =>
+						evaluate(
+							// Its trigger membership is the audit's predicate, pinned above.
+							name === "web-audit-verdict"
+								? job.condition.slice(0, -" && always()".length)
+								: job.condition,
+							event,
+							mode,
+						),
+					)
+					.map(([name]) => name)
+					.sort();
+				expect(selected, `${mode}/${event}`).toEqual(
+					event === MANUAL ? ["harness", "maestro-android"] : ["harness"],
+				);
+			}
+		}
 		const targeted = current[PROOF_MODE];
 		if (!targeted) throw new Error("missing targeted job");
 		for (const event of ["pull_request", "push", "schedule", MANUAL])
@@ -447,8 +473,8 @@ describe("staged proof source contract — mocks only, no mDNS/native/CI executi
 		if (!step) throw new Error("missing validator step");
 		const script = step.split("\n        run: |\n")[1]?.split(/\n {6}- /)[0];
 		if (!script) throw new Error("missing validator script");
-		const modes: [string, string, boolean][] = [
-			// mode, stage, must the validator ACCEPT on a manual dispatch?
+		const modes: [string, string, boolean, string?][] = [
+			// mode, stage, must the validator ACCEPT, event (default: manual)?
 			["full", "full", true],
 			["s15-proof", "full", true],
 			["core-audit-only", "full", true],
@@ -459,6 +485,13 @@ describe("staged proof source contract — mocks only, no mDNS/native/CI executi
 			["account-routing-ios-proof", "preflight", true],
 			["account-routing-ios-proof", "setup", true],
 			["account-routing-android-proof", "full", true],
+			["android-play-readiness", "full", true],
+			["android-play-settings", "full", true],
+			["android-play-settings", "setup", false],
+			["android-play-settings", "preflight", false],
+			["android-play-settings", "full", false, "pull_request"],
+			["android-play-settings", "full", false, "push"],
+			["android-play-settings", "full", false, "schedule"],
 			// The Urdu project-create proof is one fixed walk: no stage argument.
 			["projects-create-ios-proof", "full", true],
 			["projects-create-ios-proof", "setup", false],
@@ -471,19 +504,20 @@ describe("staged proof source contract — mocks only, no mDNS/native/CI executi
 			["account-routing-android-proof", "preflight", false],
 			["not-a-mode", "full", false],
 		];
-		for (const [mode, stage, accepted] of modes) {
-			const result = spawnSync("bash", ["-c", script], {
+		for (const [mode, stage, accepted, event = MANUAL] of modes) {
+			const result = spawnSync("/bin/bash", ["-c", script], {
 				encoding: "utf8",
 				env: {
-					...process.env,
+					NODE_ENV: "test",
 					PROOF_MODE: mode,
 					PROOF_STAGE: stage,
-					GITHUB_EVENT_NAME: "workflow_dispatch",
+					GITHUB_EVENT_NAME: event,
 				},
 			});
+			expect(result.status).not.toBeNull();
 			expect(
 				result.status === 0,
-				`${mode}/${stage} on a manual dispatch (stderr: ${result.stderr.trim()})`,
+				`${mode}/${stage}/${event} (stderr: ${result.stderr.trim()})`,
 			).toBe(accepted);
 		}
 		// And the class guard itself: every mode the workflow offers must appear as an
@@ -497,7 +531,7 @@ describe("staged proof source contract — mocks only, no mDNS/native/CI executi
 				?.split("\n")
 				.map((line) => line.trim().replace(/^-\s*/, ""))
 				.filter((line) => /^[a-z0-9-]+$/.test(line)) ?? [];
-		expect(options.length).toBeGreaterThan(0);
+		expect(options).toContain("android-play-settings");
 		for (const mode of options)
 			expect(script, `arm for ${mode}`).toContain(`${mode})`);
 	});
