@@ -83,6 +83,33 @@ name: "S11 settings theme and text scale"
       selected: true
     timeout: 15000
 - takeScreenshot: "11-02-theme-dark"
+# Capture About and its legal row in dark appearance, then return to the
+# selected theme before continuing the existing traversal to Light.
+- scrollUntilVisible:
+    element:
+      id: "settings-section-about"
+    direction: DOWN
+    timeout: 15000
+- assertVisible:
+    id: "settings-section-about"
+- takeScreenshot: "11-02-theme-dark-about"
+- scrollUntilVisible:
+    element:
+      id: "settings-privacy-policy"
+    direction: DOWN
+    timeout: 15000
+- assertVisible:
+    id: "settings-privacy-policy"
+- takeScreenshot: "11-02-theme-dark-privacy"
+- scrollUntilVisible:
+    element:
+      id: "settings-theme-dark"
+      selected: true
+    direction: UP
+    timeout: 15000
+- assertVisible:
+    id: "settings-theme-dark"
+    selected: true
 - scrollUntilVisible:
     element:
       id: "settings-theme-light"
@@ -154,6 +181,41 @@ name: "S11 settings theme and text scale"
       selected: true
     direction: DOWN
     timeout: 15000
+# At 200%, About and its actions may no longer fit in a single viewport.
+# Capture each landmark, then re-anchor on the selected 200 option before reset.
+- scrollUntilVisible:
+    element:
+      id: "settings-section-about"
+    direction: DOWN
+    timeout: 15000
+- assertVisible:
+    id: "settings-section-about"
+- takeScreenshot: "11-06-text-200-about"
+- scrollUntilVisible:
+    element:
+      id: "settings-privacy-policy"
+    direction: DOWN
+    timeout: 15000
+- assertVisible:
+    id: "settings-privacy-policy"
+- takeScreenshot: "11-06-text-200-privacy"
+- scrollUntilVisible:
+    element:
+      id: "settings-sign-out"
+    direction: DOWN
+    timeout: 15000
+- assertVisible:
+    id: "settings-sign-out"
+- takeScreenshot: "11-06-text-200-sign-out"
+- scrollUntilVisible:
+    element:
+      id: "settings-text-scale-200"
+      selected: true
+    direction: UP
+    timeout: 15000
+- assertVisible:
+    id: "settings-text-scale-200"
+    selected: true
 - scrollUntilVisible:
     element:
       id: "settings-text-scale-100"
