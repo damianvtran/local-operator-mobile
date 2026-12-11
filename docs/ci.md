@@ -924,26 +924,33 @@ can be used. The **Android Play candidate (build only)** workflow does not use
 `PLAY_SERVICE_ACCOUNT_JSON_BASE64` or `RELEASE_PLATFORMS`, create a GitHub
 Release, or contact a store. It does not change tag or internal releases.
 
-- Dispatch only from protected `main`, once this workflow is merged. The
-  candidate must be an **existing** stable `vX.Y.Z` tag on the dispatched main
-  commit's history; supply the full lowercase **commit** SHA, not an annotated
-  tag's object SHA. The workflow checks both inputs before the signing job and
-  checks out only the verified SHA. The normal tag versionCode floor still
-  applies; do not move an existing tag to work around it.
-- The `release` environment must have the four `ANDROID_KEY*` signing secrets
-  listed above (the Play **upload** key, not the Play-managed app signing key)
-  **and** `GOOGLE_SERVICES_JSON_BASE64` for `com.localoperator.mobile`. This lane
-  requires FCM so its candidate can be tested with push enabled; other lanes
-  still treat that config as optional. Set those values only in `release`, not
-  as repository secrets. The existing `v*` environment allowance for tag
-  releases is unchanged: restrict who can create release-eligible tags.
+- Dispatch only from protected `main`, using the **next approved stable release
+  tag** (`vX.Y.Z`) while its commit is still the tip of `main`. The first signed
+  candidate is the repaired launch candidate tagged after this workflow lands;
+  `v0.1.12` cannot be used after merging it. Supply the full lowercase **commit**
+  SHA, not an annotated tag's object SHA. The peeled tag, `expected_sha`, the
+  dispatch SHA and the workflow SHA must all match the canonical `main` tip.
+  The build checks out that SHA and repeats the check before running checkout
+  code or exposing secrets. If the tip or tag moves before either check, do not
+  move an existing tag or work around the gate: use a later approved release.
+  The normal tag versionCode floor still applies.
+- Before any signed run, configure the dedicated `android-play-release`
+  environment. Its **only** deployment branch/tag policy must be **Selected
+  branches and tags** with one **Branch** rule exactly `main` (`main` must be
+  protected). Do not add any **Tag** rule. Put the four `ANDROID_KEY*` signing
+  secrets listed above (the Play **upload** key, not Play's app signing key)
+  and `GOOGLE_SERVICES_JSON_BASE64` for `com.localoperator.mobile` only there;
+  verify that none of these candidate credentials are available in the legacy
+  `release` environment or as repository secrets. This lane requires FCM for
+  push QA; other lanes still treat the config as optional. The candidate does
+  not use or change the legacy release environment or its tag policy.
 
 ```sh
-# Use the existing release tag selected for validation/QA.
+# Only after the dedicated environment is verified and the approved tag exists.
 git fetch origin main --tags
 tag=vX.Y.Z
 sha=$(git rev-parse --verify "refs/tags/$tag^{commit}")
-git merge-base --is-ancestor "$sha" origin/main && \
+test "$sha" = "$(git rev-parse --verify origin/main)" && \
   gh workflow run android-play-candidate.yml --ref main -f tag="$tag" -f expected_sha="$sha"
 # Once the run succeeds, use the attempt number on the successful run.
 attempt=1
@@ -955,8 +962,11 @@ SHA-256 hashes. The artifact contains the upload-signed AAB for Play and the
 separately assembled APK for sideload/emulator QA. It records the bundle's
 actual package, version, versionCode and target SDK (at least 36), the upload
 certificate fingerprint, and the packaged FCM resource checks without their
-values. Compare the certificate fingerprint with Play's **upload key** record
-once registered. Only the AAB is for manual upload, after QA passes.
+values. The AAB must be signed by the expected upload certificate, whose
+not-before and not-after bounds are checked against the runner clock. The
+workflow also checks all JAR payload entries with strict signature validation.
+Compare the certificate fingerprint with Play's **upload key** record once
+registered. Only the AAB is for manual upload, after QA passes.
 
 The workflow checks the bundle's 16 KB alignment request, its 64-bit libraries'
 ELF `LOAD` alignment, and the candidate APK's ZIP alignment. These are not

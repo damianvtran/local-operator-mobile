@@ -1,7 +1,17 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -42,10 +52,11 @@ function script(jobText: string, stepNeedle: string): string {
 let home: string;
 let remote: string;
 let candidate: string;
-let dispatch: string;
+let older: string;
 let newer: string;
 let side: string;
 let gitEnv: NodeJS.ProcessEnv;
+type EnvOverrides = Partial<NodeJS.ProcessEnv>;
 
 function git(args: string[], cwd = remote): string {
 	return execFileSync("git", args, {
@@ -67,6 +78,7 @@ beforeAll(() => {
 	remote = join(home, "remote");
 	gitEnv = {
 		PATH: process.env.PATH,
+		NODE_ENV: "test",
 		HOME: home,
 		GIT_CONFIG_GLOBAL: join(home, "test.gitconfig"),
 		GIT_CONFIG_SYSTEM: "/dev/null",
@@ -89,27 +101,32 @@ beforeAll(() => {
 		git(["commit", "--quiet", "--allow-empty", "-m", message]);
 		return git(["rev-parse", "HEAD"]);
 	};
-	candidate = commit("candidate");
+	older = commit("older main release");
+	git(["tag", "v1.2.2"]);
+	git(["switch", "--quiet", "-c", "side"]);
+	side = commit("merged PR side commit");
+	git(["tag", "v1.2.6"]);
+	git(["switch", "--quiet", "main"]);
+	git(["merge", "--quiet", "--no-ff", "-m", "protected main tip", "side"]);
+	candidate = git(["rev-parse", "HEAD"]);
 	git(["tag", "-am", "annotated candidate", "v1.2.3"]);
 	git(["tag", "v1.2.4"]);
 	git(["branch", "v1.2.9"]);
-	dispatch = commit("main at dispatch");
+	git(["switch", "--quiet", "-c", "future"]);
 	newer = commit("main after dispatch");
 	git(["tag", "v1.2.5"]);
-	git(["switch", "--quiet", "-c", "side"]);
-	side = commit("not on main");
-	git(["tag", "v1.2.6"]);
+	git(["switch", "--quiet", "main"]);
 });
 afterAll(() => {
 	if (home) rmSync(home, { recursive: true, force: true });
 });
 
-function runStep(run: string, env: NodeJS.ProcessEnv) {
+function runStep(run: string, env: EnvOverrides, cwd = ROOT) {
 	const temp = mkdtempSync(join(home, "step-"));
 	const output = join(temp, "output");
 	const githubEnv = join(temp, "env");
 	const result = spawnSync("bash", ["-c", run], {
-		cwd: ROOT,
+		cwd,
 		env: {
 			...gitEnv,
 			RUNNER_TEMP: temp,
@@ -123,13 +140,14 @@ function runStep(run: string, env: NodeJS.ProcessEnv) {
 	return { ...result, output, githubEnv, temp };
 }
 
-const resolveCandidate = (overrides: NodeJS.ProcessEnv = {}) =>
+const resolveCandidate = (overrides: EnvOverrides = {}) =>
 	runStep(script(job("source"), "id: pin"), {
 		GITHUB_EVENT_NAME: "workflow_dispatch",
 		GITHUB_REF: "refs/heads/main",
+		GITHUB_REF_PROTECTED: "true",
 		GITHUB_WORKFLOW_REF: WORKFLOW_REF,
-		GITHUB_WORKFLOW_SHA: dispatch,
-		GITHUB_SHA: dispatch,
+		GITHUB_WORKFLOW_SHA: candidate,
+		GITHUB_SHA: candidate,
 		TAG: "v1.2.3",
 		EXPECTED_SHA: candidate,
 		...overrides,
@@ -154,6 +172,7 @@ describe("Android Play candidate source gate", () => {
 	it.each([
 		{ GITHUB_EVENT_NAME: "push" },
 		{ GITHUB_REF: "refs/heads/Main" },
+		{ GITHUB_REF_PROTECTED: "false" },
 		{ GITHUB_REF: "refs/heads/side" },
 		{ GITHUB_REF: "refs/tags/v1.2.3" },
 		{ GITHUB_WORKFLOW_REF: WORKFLOW_REF.replace("/main", "/side") },
@@ -187,16 +206,88 @@ describe("Android Play candidate source gate", () => {
 		expect(existsSync(run.output)).toBe(false);
 	});
 
-	it("rejects tags on a side branch or added to main after dispatch", () => {
+	it("rejects a valid but mismatched commit SHA for a tag", () => {
+		const run = resolveCandidate({ EXPECTED_SHA: older });
+		expect(run.status).toBe(1);
+		expect(run.stdout).toContain("does not match expected_sha");
+		expect(existsSync(run.output)).toBe(false);
+	});
+
+	it("rejects a tag/SHA pair on older main, a merged PR side commit or a later commit", () => {
 		for (const [TAG, EXPECTED_SHA] of [
-			["v1.2.5", newer],
+			["v1.2.2", older],
 			["v1.2.6", side],
+			["v1.2.5", newer],
 		]) {
 			const run = resolveCandidate({ TAG, EXPECTED_SHA });
 			expect(run.status).toBe(1);
-			expect(run.stdout).toContain("not on dispatched main");
+			expect(run.stdout).toContain("must equal the dispatched main SHA");
 			expect(existsSync(run.output)).toBe(false);
 		}
+	});
+
+	it("rejects a once-valid dispatch if main advanced before fetching", () => {
+		const run = resolveCandidate({
+			TAG: "v1.2.2",
+			EXPECTED_SHA: older,
+			GITHUB_SHA: older,
+			GITHUB_WORKFLOW_SHA: older,
+		});
+		expect(run.status).toBe(1);
+		expect(run.stdout).toContain("no longer the canonical main tip");
+		expect(existsSync(run.output)).toBe(false);
+	});
+});
+
+function detachedCheckout(): string {
+	const checkout = mkdtempSync(join(home, "checkout-"));
+	git(["clone", "--quiet", "--no-local", remote, checkout], home);
+	git(["checkout", "--quiet", "--detach", candidate], checkout);
+	return checkout;
+}
+
+const confirmCheckout = (cwd: string, overrides: EnvOverrides = {}) =>
+	runStep(
+		script(job("build"), "Confirm the checked-out source and tag"),
+		{
+			GITHUB_SHA: candidate,
+			GITHUB_WORKFLOW_SHA: candidate,
+			EXPECTED_SHA: candidate,
+			SOURCE_SHA: candidate,
+			TAG: "v1.2.3",
+			...overrides,
+		},
+		cwd,
+	);
+
+describe("Android Play candidate checkout gate", () => {
+	it("re-proves the pin on the detached checkout", () => {
+		const run = confirmCheckout(detachedCheckout());
+		expect(run.status, run.stderr).toBe(0);
+	});
+
+	it.each(["EXPECTED_SHA", "SOURCE_SHA", "GITHUB_SHA", "GITHUB_WORKFLOW_SHA"])(
+		"rejects a different %s before any build step runs",
+		(name) => {
+			const run = confirmCheckout(detachedCheckout(), { [name]: older });
+			expect(run.status).toBe(1);
+			expect(run.stdout).toContain("Checkout pin must equal expected_sha");
+		},
+	);
+
+	it.each([
+		["HEAD", "Checkout HEAD does not match"],
+		["refs/tags/v1.2.3", "Checkout tag does not match"],
+		["refs/remotes/origin/main", "no longer the canonical main tip"],
+	])("rejects a changed %s after pinning", (ref, message) => {
+		const checkout = detachedCheckout();
+		git(
+			["update-ref", ref, ref === "refs/remotes/origin/main" ? newer : older],
+			checkout,
+		);
+		const run = confirmCheckout(checkout);
+		expect(run.status).toBe(1);
+		expect(run.stdout).toContain(message);
 	});
 });
 
@@ -225,7 +316,7 @@ const fixtureConfig = (pkg: string) =>
 			],
 		}),
 	).toString("base64");
-function checkCredentials(overrides: NodeJS.ProcessEnv) {
+function checkCredentials(overrides: EnvOverrides) {
 	return runStep(script(job("build"), "Require signing and FCM config"), {
 		...Object.fromEntries(
 			credentialNames.map((name) => [name, "synthetic-never-logged"]),
@@ -270,9 +361,14 @@ describe("Android Play candidate build boundary", () => {
 		expect(workflow).not.toMatch(AUTO_TRIGGER);
 		expect(workflow).toContain("\npermissions:\n  contents: read\n");
 		expect(job("source")).not.toMatch(SOURCE_ACCESS);
-		expect(build).toContain("\n    environment: release\n");
+		expect(build).toContain("\n    environment: android-play-release\n");
+		expect(build).not.toContain("\n    environment: release\n");
+		expect(
+			build.indexOf("Confirm the checked-out source and tag"),
+		).toBeLessThan(build.indexOf("secrets."));
 		expect(build).toContain("needs: source");
 		expect(build).toContain("github.ref == 'refs/heads/main'");
+		expect(build).toContain("github.ref_protected");
 		expect(build).toContain("needs.source.result == 'success'");
 		expect(build).toContain(`ref: \${{ needs.source.outputs.sha }}`);
 		expect(build).toContain("persist-credentials: false");
@@ -285,4 +381,173 @@ describe("Android Play candidate build boundary", () => {
 			"actions/upload-artifact@v7",
 		]);
 	});
+});
+
+// Match the signing job's JDK on GitHub Linux runners, even when their default
+// Java changes. Node-only contributors can still run the non-signing tests.
+const hostedLinux =
+	process.env.GITHUB_ACTIONS === "true" && process.platform === "linux";
+const hostedJdk = hostedLinux && process.env.JAVA_HOME_17_X64;
+const signingPath = hostedJdk
+	? `${join(hostedJdk, "bin")}${delimiter}${process.env.PATH ?? ""}`
+	: process.env.PATH;
+const jdk = spawnSync("javac", ["-version"], {
+	env: { PATH: signingPath, NODE_ENV: "test" },
+	encoding: "utf8",
+});
+const hasJdk =
+	jdk.status === 0 && Number(/^javac (\d+)/.exec(jdk.stdout)?.[1]) >= 17;
+
+describe.skipIf(!hasJdk && !hostedLinux)("Android Play AAB signing", () => {
+	const password = "synthetic-signing-fixture";
+	let fixtures: string;
+
+	function tool(command: string, args: string[]) {
+		execFileSync(command, args, {
+			cwd: fixtures,
+			env: { ...gitEnv, PATH: signingPath, FIXTURE_PASSWORD: password },
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+	}
+
+	beforeAll(() => {
+		if (!hasJdk)
+			throw new Error("AAB signing fixtures require JDK 17 or later");
+		fixtures = mkdtempSync(join(home, "signing-"));
+		mkdirSync(join(fixtures, "payload/base/manifest"), { recursive: true });
+		writeFileSync(join(fixtures, "payload/BundleConfig.pb"), "fixture config");
+		writeFileSync(
+			join(fixtures, "payload/base/manifest/AndroidManifest.xml"),
+			"fixture manifest",
+		);
+		tool("jar", [
+			"--create",
+			"--file",
+			"unsigned.aab",
+			"--no-manifest",
+			"-C",
+			"payload",
+			".",
+		]);
+		writeFileSync(join(fixtures, "malformed.aab"), "not a ZIP archive");
+		for (const [key, start] of [
+			["upload", null],
+			["other", null],
+			["expired", "-2y"],
+			["future", "+2y"],
+		] as const) {
+			const store = [
+				"-keystore",
+				`${key}.p12`,
+				"-storetype",
+				"PKCS12",
+				"-storepass:env",
+				"FIXTURE_PASSWORD",
+			];
+			tool("keytool", [
+				"-genkeypair",
+				...store,
+				"-alias",
+				key,
+				"-dname",
+				`CN=${key} fixture`,
+				"-keyalg",
+				"EC",
+				"-groupname",
+				"secp256r1",
+				"-validity",
+				"30",
+				...(start ? ["-startdate", start] : []),
+			]);
+			tool("jarsigner", [
+				...store,
+				"-signedjar",
+				`${key}.aab`,
+				"unsigned.aab",
+				key,
+			]);
+			if (key === "upload") {
+				tool("keytool", [
+					"-exportcert",
+					...store,
+					"-alias",
+					key,
+					"-file",
+					"upload.der",
+				]);
+			}
+		}
+		for (const [archive, entry] of [
+			["partial.aab", "unsigned-extra.xml"],
+			["tampered.aab", "BundleConfig.pb"],
+		] as const) {
+			copyFileSync(join(fixtures, "upload.aab"), join(fixtures, archive));
+			writeFileSync(join(fixtures, entry), "added after signing");
+			tool("jar", ["--update", "--file", archive, entry]);
+		}
+	});
+
+	const wrongSigner = "not signed by the expected upload certificate";
+	it.each([
+		["upload", "upload", 0, "jar verified"],
+		["malformed", "upload", 1, "ZipException"],
+		["unsigned", "upload", 1, wrongSigner],
+		["partial", "upload", 16, "unsigned entries"],
+		["other", "upload", 1, wrongSigner],
+		["tampered", "upload", 1, "digest error for BundleConfig.pb"],
+		["expired", "expired", 1, "CertificateExpiredException"],
+		["future", "future", 1, "CertificateNotYetValidException"],
+	] as const)(
+		"checks %s with %s certificate (exit %i)",
+		(archive, signer, status, message) => {
+			const checkout = mkdtempSync(join(home, "signing-checkout-"));
+			const android = join(checkout, "android");
+			const keystore = join(checkout, "play-upload.keystore");
+			mkdirSync(android);
+			symlinkSync(join(ROOT, "scripts"), join(checkout, "scripts"), "dir");
+			// Only Gradle's output boundary is substituted. Run the actual workflow
+			// block with real X.509 export, signed archives, and both JDK verifiers.
+			writeFileSync(
+				join(android, "gradlew"),
+				`#!/bin/bash
+set -eu
+mkdir -p app/build/outputs/bundle/release
+cp "$FIXTURE_AAB" app/build/outputs/bundle/release/app-release.aab
+`,
+				{ mode: 0o700 },
+			);
+			const run = runStep(
+				script(job("build"), "Build the candidate with the Play upload key"),
+				{
+					PATH: signingPath,
+					ANDROID_KEYSTORE_BASE64: readFileSync(
+						join(fixtures, `${signer}.p12`),
+						"base64",
+					),
+					LO_RELEASE_STORE_FILE: keystore,
+					LO_RELEASE_STORE_PASSWORD: password,
+					LO_RELEASE_KEY_ALIAS: signer,
+					LO_RELEASE_KEY_PASSWORD: password,
+					FIXTURE_AAB: join(fixtures, `${archive}.aab`),
+				},
+				android,
+			);
+			const log = run.stdout + run.stderr;
+			expect(run.status, log).toBe(status);
+			expect(log).toContain(message);
+			expect(log).not.toContain(password);
+			expect(existsSync(keystore)).toBe(false);
+			expect(existsSync(join(run.temp, "play-upload.der"))).toBe(false);
+			expect(existsSync(join(run.temp, "play-upload-trust.p12"))).toBe(false);
+			const evidence = join(run.temp, "play-upload.sha256");
+			if (status === 0) {
+				const sha = createHash("sha256")
+					.update(readFileSync(join(fixtures, "upload.der")))
+					.digest("hex");
+				expect(readFileSync(evidence, "utf8")).toBe(`${sha}\n`);
+			} else {
+				expect(existsSync(evidence)).toBe(false);
+			}
+		},
+	);
 });
