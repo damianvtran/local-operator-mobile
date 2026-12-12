@@ -1,4 +1,7 @@
 {
+	"mobile.session.job_receipt.failed": "Failed · {label}",
+	"mobile.session.job_receipt.group": "Job results",
+	"mobile.session.job_receipt.held": "Held · {label}",
 	"mobile.session.live_team.title": "Change team",
 	"mobile.session.live_team.none": "No team",
 	"mobile.session.live_team.search": "Search teams",

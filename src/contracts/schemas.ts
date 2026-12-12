@@ -292,6 +292,10 @@ export const transcriptEntryDetailsSchema = z.looseObject({
 	direction: z.string().optional(),
 	label: z.string().optional(),
 	job_id: z.string().optional(),
+	// Future verdicts must not reject an otherwise usable transcript frame.
+	job_status: z.string().optional(),
+	job_held: z.boolean().optional(),
+	media_result: z.boolean().optional(),
 	expects_reply: z.boolean().optional(),
 	steer: z.boolean().optional(),
 	/* Who wrote a hub receipt and from where (`docs/SUBAGENT_COMPOSER.md` §3.2):

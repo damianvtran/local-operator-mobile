@@ -1085,6 +1085,9 @@ export type CatalogueKey =
 	| "mobile.session.inline_chart.total"
 	| "mobile.session.inline_chart.value_count"
 	| "mobile.session.inline_chart_data"
+	| "mobile.session.job_receipt.failed"
+	| "mobile.session.job_receipt.group"
+	| "mobile.session.job_receipt.held"
 	| "mobile.session.jump_to_latest"
 	| "mobile.session.jump_to_latest_name"
 	| "mobile.session.jump_to_latest_short"
@@ -2532,6 +2535,7 @@ export type NoParamKey =
 	| "mobile.session.inline_chart.no_data"
 	| "mobile.session.inline_chart.total"
 	| "mobile.session.inline_chart_data"
+	| "mobile.session.job_receipt.group"
 	| "mobile.session.jump_to_latest"
 	| "mobile.session.jump_to_latest_name"
 	| "mobile.session.jump_to_latest_short"
@@ -4068,6 +4072,9 @@ export type MessageParams = {
 	"mobile.session.inline_chart.total": NoParams;
 	"mobile.session.inline_chart.value_count": { count: string | number };
 	"mobile.session.inline_chart_data": NoParams;
+	"mobile.session.job_receipt.failed": { label: string | number };
+	"mobile.session.job_receipt.group": NoParams;
+	"mobile.session.job_receipt.held": { label: string | number };
 	"mobile.session.jump_to_latest": NoParams;
 	"mobile.session.jump_to_latest_name": NoParams;
 	"mobile.session.jump_to_latest_short": NoParams;
@@ -5736,6 +5743,9 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.inline_chart.total": "Total",
 	"mobile.session.inline_chart.value_count": "Values: {count}",
 	"mobile.session.inline_chart_data": "Chart data",
+	"mobile.session.job_receipt.failed": "Failed · {label}",
+	"mobile.session.job_receipt.group": "Job results",
+	"mobile.session.job_receipt.held": "Held · {label}",
 	"mobile.session.jump_to_latest": "↓ Jump to latest",
 	"mobile.session.jump_to_latest_name": "Jump to latest",
 	"mobile.session.jump_to_latest_short": "↓ Latest",
@@ -7389,6 +7399,9 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.inline_chart.total": { role: "meta", note: "Row label in a stacked-chart tooltip and the caption under the total in the centre of a donut chart. One word, no final full stop." },
 	"mobile.session.inline_chart.value_count": { role: "meta", note: "Read by screen readers as the value of a chart before any mark is selected: how many values the chart holds, e.g. \"Values: 9\". {count} is a positive integer; the label-colon-number form avoids a plural. No final full stop." },
 	"mobile.session.inline_chart_data": { role: "button", note: "Disclosure below a chart in an assistant reply. Opens and closes the chart's exact values as a table. The button label stays the same and the expanded state is read separately. Short noun phrase, no final full stop." },
+	"mobile.session.job_receipt.failed": { role: "meta", note: "Collapsed receipt of a job that failed. {label} is the translated receipt label, e.g. Message from reviewer. Place the failure first so it remains visible with long job names." },
+	"mobile.session.job_receipt.group": { role: "heading", note: "Heading for a group of two or more job results, successful or failed. The receipt count is printed separately." },
+	"mobile.session.job_receipt.held": { role: "meta", note: "Collapsed job completion receipt. Held means no agent turn ran for the result when it arrived, not that the job is still running. {label} is the translated receipt label, e.g. Message from reviewer. Place the status first so a long job name cannot hide it." },
 	"mobile.session.jump_to_latest": { role: "button", note: "The visible and accessible name of the floating chip over the transcript that takes a reader who scrolled up back to the newest message. It appears only after new output arrived while they were away. Keep the leading down arrow; imperative, sentence case, no final full stop. The arrow points at the newest content below, not at the reading direction." },
 	"mobile.session.jump_to_latest_name": { role: "button", note: "The ACCESSIBLE name of the floating \"jump to latest\" chip: the same sentence as mobile.session.jump_to_latest WITHOUT the leading down arrow, because a screen reader would read the glyph as \"down arrow\". Imperative, sentence case, no final full stop. Shown visually only by screen readers, never on the chip itself." },
 	"mobile.session.jump_to_latest_short": { role: "button", note: "The visible form of mobile.session.jump_to_latest on phones narrower than 360 pt, where the full sentence crowds the row beside it. Keep the leading down arrow; one or two words at most. The accessible name stays the full sentence, so this label may be an abbreviation." },
@@ -9056,6 +9069,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.inline_chart.total": "Total",
 		"mobile.session.inline_chart.value_count": "Valores: {count}",
 		"mobile.session.inline_chart_data": "Datos del gráfico",
+		"mobile.session.job_receipt.failed": "Falló · {label}",
+		"mobile.session.job_receipt.group": "Resultados de tareas",
+		"mobile.session.job_receipt.held": "En espera · {label}",
 		"mobile.session.jump_to_latest": "↓ Ir a lo más reciente",
 		"mobile.session.jump_to_latest_name": "Ir a lo más reciente",
 		"mobile.session.jump_to_latest_short": "↓ Lo último",
@@ -10707,6 +10723,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.inline_chart.total": "Total",
 		"mobile.session.inline_chart.value_count": "Valeurs : {count}",
 		"mobile.session.inline_chart_data": "Données du graphique",
+		"mobile.session.job_receipt.failed": "Échec · {label}",
+		"mobile.session.job_receipt.group": "Résultats des tâches",
+		"mobile.session.job_receipt.held": "Mis en attente · {label}",
 		"mobile.session.jump_to_latest": "↓ Aller au plus récent",
 		"mobile.session.jump_to_latest_name": "Aller au plus récent",
 		"mobile.session.jump_to_latest_short": "↓ Plus récent",
@@ -12358,6 +12377,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.inline_chart.total": "कुल",
 		"mobile.session.inline_chart.value_count": "मान: {count}",
 		"mobile.session.inline_chart_data": "चार्ट का डेटा",
+		"mobile.session.job_receipt.failed": "विफल · {label}",
+		"mobile.session.job_receipt.group": "जॉब के नतीजे",
+		"mobile.session.job_receipt.held": "रोका गया · {label}",
 		"mobile.session.jump_to_latest": "↓ नवीनतम पर जाएँ",
 		"mobile.session.jump_to_latest_name": "नवीनतम पर जाएँ",
 		"mobile.session.jump_to_latest_short": "↓ नवीनतम",
@@ -14009,6 +14031,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.inline_chart.total": "Итого",
 		"mobile.session.inline_chart.value_count": "Значений: {count}",
 		"mobile.session.inline_chart_data": "Данные диаграммы",
+		"mobile.session.job_receipt.failed": "Ошибка · {label}",
+		"mobile.session.job_receipt.group": "Результаты задач",
+		"mobile.session.job_receipt.held": "Отложено · {label}",
 		"mobile.session.jump_to_latest": "↓ К последнему сообщению",
 		"mobile.session.jump_to_latest_name": "К последнему сообщению",
 		"mobile.session.jump_to_latest_short": "↓ Последнее",
@@ -15660,6 +15685,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.inline_chart.total": "کل",
 		"mobile.session.inline_chart.value_count": "اقدار: {count}",
 		"mobile.session.inline_chart_data": "چارٹ کا ڈیٹا",
+		"mobile.session.job_receipt.failed": "ناکام · {label}",
+		"mobile.session.job_receipt.group": "جاب کے نتائج",
+		"mobile.session.job_receipt.held": "روکا گیا · {label}",
 		"mobile.session.jump_to_latest": "↓ تازہ ترین پر جائیں",
 		"mobile.session.jump_to_latest_name": "تازہ ترین پر جائیں",
 		"mobile.session.jump_to_latest_short": "↓ تازہ ترین",
@@ -17311,6 +17339,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.inline_chart.total": "Tổng",
 		"mobile.session.inline_chart.value_count": "Giá trị: {count}",
 		"mobile.session.inline_chart_data": "Dữ liệu biểu đồ",
+		"mobile.session.job_receipt.failed": "Thất bại · {label}",
+		"mobile.session.job_receipt.group": "Kết quả tác vụ",
+		"mobile.session.job_receipt.held": "Đã giữ lại · {label}",
 		"mobile.session.jump_to_latest": "↓ Đến mới nhất",
 		"mobile.session.jump_to_latest_name": "Đến mới nhất",
 		"mobile.session.jump_to_latest_short": "↓ Mới nhất",
@@ -18962,6 +18993,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.inline_chart.total": "总计",
 		"mobile.session.inline_chart.value_count": "数值：{count}",
 		"mobile.session.inline_chart_data": "图表数据",
+		"mobile.session.job_receipt.failed": "失败 · {label}",
+		"mobile.session.job_receipt.group": "任务结果",
+		"mobile.session.job_receipt.held": "已暂留 · {label}",
 		"mobile.session.jump_to_latest": "↓ 跳到最新",
 		"mobile.session.jump_to_latest_name": "跳到最新",
 		"mobile.session.jump_to_latest_short": "↓ 最新",

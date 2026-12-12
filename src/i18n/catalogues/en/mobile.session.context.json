@@ -1,4 +1,16 @@
 {
+	"mobile.session.job_receipt.failed": {
+		"role": "meta",
+		"note": "Collapsed receipt of a job that failed. {label} is the translated receipt label, e.g. Message from reviewer. Place the failure first so it remains visible with long job names."
+	},
+	"mobile.session.job_receipt.group": {
+		"role": "heading",
+		"note": "Heading for a group of two or more job results, successful or failed. The receipt count is printed separately."
+	},
+	"mobile.session.job_receipt.held": {
+		"role": "meta",
+		"note": "Collapsed job completion receipt. Held means no agent turn ran for the result when it arrived, not that the job is still running. {label} is the translated receipt label, e.g. Message from reviewer. Place the status first so a long job name cannot hide it."
+	},
 	"mobile.session.live_team.title": {
 		"role": "heading",
 		"note": "Action label in composer More and title of the live team picker."

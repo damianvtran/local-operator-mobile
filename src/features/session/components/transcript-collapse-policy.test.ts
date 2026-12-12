@@ -587,6 +587,34 @@ describe("which event kinds fold", () => {
 		expect(folds.seen).toHaveLength(0);
 		expect(folds.calm).toEqual([{ label: "Message from nightly-lint" }]);
 
+		// A retained relay flattens report lines; report words are not the verdict.
+		await render(
+			entry({
+				kind: "notice",
+				details: { custom_kind: "job_result" },
+				text: "background job 'reviewer's check' completed: No tests failed.",
+			}),
+		);
+		expect(folds.calm).toEqual([{ label: "Message from reviewer's check" }]);
+
+		// The screenshot's held completion remains separate, with its warning
+		// stated on the disclosure even before the full result is opened.
+		await render(
+			entry({
+				kind: "notice",
+				custom_type: "job_result",
+				text: "background job 'nightly-lint' completed: 0 warnings [session warning] held when it arrived — no turn ran for it at that point",
+				details: {
+					severity: "warning",
+					job_status: "completed",
+					job_held: true,
+					label: "nightly-lint",
+				},
+			}),
+		);
+		expect(folds.calm).toEqual([{ label: "Held · Message from nightly-lint" }]);
+		expect(textOf(dom?.container as TextNode)).toContain("no turn ran for it");
+
 		// Anonymous non-error job_result falls back to "Job result".
 		await render(
 			entry({
@@ -597,17 +625,25 @@ describe("which event kinds fold", () => {
 		);
 		expect(folds.calm).toEqual([{ label: "Job result" }]);
 
-		// Error job_result NEVER collapses calmly (stays open as an error notice).
-		await render(
-			entry({
-				kind: "notice",
-				custom_type: "job_result",
-				text: "background job 'nightly-lint' failed:\nexit 1",
-				details: { severity: "error" },
-			}),
-		);
-		expect(folds.calm).toHaveLength(0);
+		// The retained producer needn't send severity to signal a failed job.
+		const failedJob = entry({
+			kind: "notice",
+			custom_type: "job_result",
+			text: "background job 'nightly-lint' failed: exit 1",
+		});
+		await render(failedJob);
+		expect(folds.calm).toEqual([
+			{ label: "Failed · Message from nightly-lint" },
+		]);
 		expect(folds.seen).toHaveLength(0);
+		await render({ ...failedJob, details: { severity: "error" } });
+		expect(folds.calm).toEqual([
+			{ label: "Failed · Message from nightly-lint" },
+		]);
+		await render(failedJob, { groupInsetPt: GROUP_STEP_PT });
+		expect(folds.calm).toHaveLength(0);
+		expect(textOf(dom?.container as TextNode)).toContain("✗");
+		expect(textOf(dom?.container as TextNode)).toContain("exit 1");
 
 		// Warning job_result NEVER collapses calmly (R-MINOR-1: matches fold-model.ts).
 		await render(
@@ -630,6 +666,91 @@ describe("which event kinds fold", () => {
 			}),
 		);
 		expect(folds.calm).toHaveLength(0);
+	});
+
+	it.each([
+		"background job 'Compile' completed: full verification' failed: exit 3",
+		"background job 'Compile' failed: full verification' completed: exit 0",
+	])("keeps ambiguous flattened job verdicts visible: %s", async (header) => {
+		const text = `${header} ${LONG}`;
+		await render(entry({ kind: "notice", custom_type: "job_result", text }));
+		expect(folds.calm).toHaveLength(0);
+		expect(folds.seen).toHaveLength(0);
+		expect(textOf(dom?.container as TextNode)).toContain(header);
+	});
+
+	it("does not infer success from a relay-capped job label", async () => {
+		const prefix = "background job 'Compile' completed: ";
+		// The relay caps at 400 code points; check astral characters, not JS units.
+		const text = `${[...`${prefix}${"🔧verification ".repeat(33)}`].slice(0, 399).join("")}…`;
+		const legacy = entry({ kind: "notice", custom_type: "job_result", text });
+		await render(legacy);
+		expect(folds.calm).toHaveLength(0);
+		expect(folds.seen).toHaveLength(0);
+		expect(textOf(dom?.container as TextNode)).toContain(text);
+
+		await render({
+			...legacy,
+			details: { job_status: "failed", label: "Compile verification" },
+		});
+		expect(folds.calm).toEqual([
+			{ label: "Failed · Message from Compile verification" },
+		]);
+		await render({
+			...legacy,
+			details: { job_status: "completed", label: "Compile verification" },
+		});
+		expect(folds.calm).toEqual([
+			{ label: "Message from Compile verification" },
+		]);
+		await render({ ...legacy, details: { job_status: "other" } });
+		expect(folds.calm).toHaveLength(0);
+		expect(folds.seen).toHaveLength(0);
+
+		const frameCapped = {
+			...legacy,
+			text: `${prefix}verification…`,
+			text_complete: false,
+		};
+		await render(frameCapped);
+		expect(folds.calm).toHaveLength(0);
+		expect(folds.seen).toHaveLength(0);
+		await render({
+			...frameCapped,
+			details: {
+				job_status: "completed",
+				job_held: true,
+				label: "Compile verification",
+			},
+		});
+		expect(folds.calm).toEqual([
+			{ label: "Held · Message from Compile verification" },
+		]);
+	});
+
+	it("leaves a hard-sliced legacy held report visible without inventing a verdict", async () => {
+		const marker =
+			"[session warning] held when it arrived — no turn ran for it at that point";
+		// Older Core slices the report before flattening whitespace, without
+		// adding an ellipsis. The false failure is inside a completed job's name.
+		const producerReport = `background job 'Compile' failed: ${"review    ".repeat(40)}' completed: all checks passed`;
+		const prefix = producerReport
+			.slice(0, 399 - marker.length)
+			.replace(/\s+/g, " ")
+			.trim();
+		const text = `${prefix} ${marker}`;
+		expect(text.length).toBeLessThan(400);
+		await render(
+			entry({
+				kind: "notice",
+				custom_type: "job_result",
+				text,
+				details: { severity: "warning" },
+			}),
+		);
+		expect(folds.calm).toHaveLength(0);
+		expect(folds.seen).toHaveLength(0);
+		expect(textOf(dom?.container as TextNode)).toContain(marker);
 	});
 
 	it("omits blank prose blocks on empty-body standalone receipts (R-MINOR-3)", async () => {

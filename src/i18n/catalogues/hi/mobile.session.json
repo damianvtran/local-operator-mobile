@@ -1,4 +1,7 @@
 {
+	"mobile.session.job_receipt.failed": "विफल · {label}",
+	"mobile.session.job_receipt.group": "जॉब के नतीजे",
+	"mobile.session.job_receipt.held": "रोका गया · {label}",
 	"mobile.session.live_team.title": "टीम बदलें",
 	"mobile.session.live_team.none": "कोई टीम नहीं",
 	"mobile.session.live_team.search": "टीमें खोजें",

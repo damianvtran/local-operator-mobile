@@ -1,4 +1,7 @@
 {
+	"mobile.session.job_receipt.failed": "Falló · {label}",
+	"mobile.session.job_receipt.group": "Resultados de tareas",
+	"mobile.session.job_receipt.held": "En espera · {label}",
 	"mobile.session.live_team.title": "Cambiar de equipo",
 	"mobile.session.live_team.none": "Sin equipo",
 	"mobile.session.live_team.search": "Buscar equipos",
