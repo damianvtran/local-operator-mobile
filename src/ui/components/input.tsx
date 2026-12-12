@@ -1,11 +1,17 @@
 import { useRef } from "react";
-import { Text, TextInput, type TextInputProps, View } from "react-native";
+import {
+	Platform,
+	Text,
+	TextInput,
+	type TextInputProps,
+	View,
+} from "react-native";
 
 import { ROLE, state } from "@/ui/a11y";
 import { useKeyboardAppearance, useTokenColor } from "@/ui/appearance";
 import type { ComposedDirProps } from "@/ui/direction";
 import { TOUCH_FLOOR } from "@/ui/layout";
-import { type FieldState, fieldClasses } from "@/ui/variants";
+import { type FieldState, inputFieldClasses } from "@/ui/variants";
 
 /**
  * A single-line text field.
@@ -112,7 +118,9 @@ export const Input = ({
 			<Text className="text-body-sm text-ink-muted">{label}</Text>
 			<TextInput
 				ref={resolvedRef}
-				className={fieldClasses(fieldState)}
+				/* Single-line type: no line height on iOS, where it sat the text
+				 *  and placeholder low (issue #428, `inputFieldClasses`). */
+				className={inputFieldClasses(fieldState, Platform.OS)}
 				/* The platform floor, measured as BOX height — 48 wherever `Platform.OS`
 				 *  is not iOS, which includes the web/audit profile. `fieldClasses`
 				 *  carries `min-h-11` for the native iOS case; this is what makes the

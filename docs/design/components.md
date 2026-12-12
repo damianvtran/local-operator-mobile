@@ -184,7 +184,7 @@ around it paints the surface and its edge (§ 12).
 | Corner | `radius.sm` (6) from `fieldClasses` (`variants.ts:285-286`) on both variants — carried, and *unpainted* inside the composer, where the fill is transparent and the border is zero-width. The composer's own corner is the shell's morph (§ 12), not `radius.frame` |
 | Fill | `surface` standalone; `elevated` as the composer's field, which the `integrated` variant overrides to `transparent` — the shell owns the surface |
 | Border | `border-control` standalone (structural: it is the field's only boundary on a plain ground); zero-width when integrated, where the shell's `border-control` edge is the boundary (§ 12) |
-| Type | **`body` = 16pt, always.** See § 0.1 |
+| Type | **`body` = 16pt, always.** See § 0.1. A single-line `Input` on iOS takes `body` without its line height: iOS adds the extra line height above the glyphs, which sat the text and placeholder low (`inputFieldClasses`, issue #428) |
 | Placeholder | `ink-muted`; a placeholder is never the only label |
 | Caret | `accent` |
 
