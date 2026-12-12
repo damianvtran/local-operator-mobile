@@ -127,6 +127,7 @@ export class StartupCoordinator {
 	private userDraftEdited = false;
 	private reservedRevision = -1;
 	private tail: Promise<void> = Promise.resolve();
+	private queuedEdit: Promise<void> | null = null;
 	private flight: Promise<void> | null = null;
 	private pendingKick = false;
 	private listeners = new Set<() => void>();
@@ -276,7 +277,11 @@ export class StartupCoordinator {
 		const operation = this.tail.then(async () => {
 			await this.ready;
 			if (this.unreadable || this.revoked) return;
-			const next = transform(copy({ ...this.record, draft: this.value.draft }));
+			// Transforms replace fields, never mutate the previous record. Share the
+			// immutable photo bytes instead of round-tripping the editor and FIFO
+			// through JSON before the store itself serializes them.
+			if (this.queuedEdit === operation) this.queuedEdit = null;
+			const next = transform({ ...this.record, draft: this.value.draft });
 			try {
 				await this.deps.store.save(next);
 				if (this.revoked) return;
@@ -301,8 +306,18 @@ export class StartupCoordinator {
 	edit(text: string, images: PromptImage[]) {
 		if (this.revoked) return;
 		this.draftRevision += 1;
-		this.publish({ draft: copy({ text, images }) });
+		// Own the two string fields on attachment changes. Typing and dictation
+		// pass our existing array back, so a text edit need not touch the bytes.
+		const owned =
+			images === this.value.draft.images
+				? images
+				: images.map((image) => ({ ...image }));
+		this.publish({ draft: { text, images: owned } });
+		// Only a not-yet-started editor write at the very end can cover this
+		// revision. Admission, configuration and metadata remain FIFO barriers.
+		if (this.queuedEdit === this.tail) return;
 		void this.persist((record) => record);
+		this.queuedEdit = this.tail;
 	}
 
 	async configure(selection: StartSessionRequest, replace = false) {

@@ -15,6 +15,7 @@ import {
 	X,
 } from "lucide-react-native";
 import {
+	memo,
 	type ReactElement,
 	useCallback,
 	useEffect,
@@ -180,6 +181,24 @@ import {
 	cx,
 } from "@/ui/variants";
 
+/** A photo can be megabytes. The editor replaces images rather than mutating
+ * them, so typing and recording ticks can leave both URI and native Image alone. */
+const AttachmentThumbnail = memo(function AttachmentThumbnail({
+	image,
+	index,
+}: {
+	image: PromptImage;
+	index: number;
+}) {
+	return (
+		<Image
+			source={{ uri: `data:${image.mime_type};base64,${image.data_b64}` }}
+			style={{ width: 64, height: 64, resizeMode: "cover" }}
+			accessibilityLabel={`Attachment ${index + 1}`}
+		/>
+	);
+});
+
 /** The outcome lines the status row can rest on, and whether the row is showing a
  *  LIVE dictation (a phase) rather than a settled outcome. Both are read from the
  *  machine's own snapshot; the row is one height either way (design §2.5 D3). */
@@ -194,13 +213,6 @@ const VISUALLY_HIDDEN = {
 	overflow: "hidden",
 } as const;
 
-/** The row's own border, top and bottom (the `border` utility is 1 px each side).
- *  Named because the row's height is a BORDER box: a `minHeight` of exactly
- *  `TOUCH_FLOOR` left a live row 2 px taller than an outcome one, because the live
- *  row's own 48 px discard control set the content height and the outcome's did not —
- *  measured 50 against 48 at 100 % (design round 1, D1's own figures). Adding the
- *  border to the floor makes every state the same box at the default scale. */
-const DICTATION_ROW_BORDER_PX = 2;
 /** The scroll-driven morph's curve, built once from the spec's CSS string by the
  *  same adapter the sheets use. */
 const MORPH_EASING = Easing.bezier(...parseCubicBezier(COMPOSER_MORPH_EASING));
@@ -220,18 +232,12 @@ const DICTATION_ROW_GAP_PX = 8;
 
 /** The dictation row's height at the reader's scale (design §2.5 D3's "one height").
  *
- *  At the default scale it is the touch floor plus the row's own border. Past
- *  `LARGE_TEXT_SCALE` it is one status line, the gap, and a touch-floor controls
- *  line, plus that border: two status lines — the longest outcome copy at 200 % — are SHORTER than
- *  that sum (2 x 41 < 41 + 8 + 48 at 200 %), so fixing the box gives every state
- *  the same height with no layout pass and no dependence on which sentence shows. */
+ *  No inset panel: the row itself is one touch target tall. At larger
+ *  scales the status has its own line above the waveform and controls. */
 const dictationRowBox = (scale: number): number =>
 	scale > LARGE_TEXT_SCALE
-		? Math.round(STATUS_LINE_PX * scale) +
-			DICTATION_ROW_GAP_PX +
-			TOUCH_FLOOR +
-			DICTATION_ROW_BORDER_PX
-		: TOUCH_FLOOR + DICTATION_ROW_BORDER_PX;
+		? Math.round(STATUS_LINE_PX * scale) + DICTATION_ROW_GAP_PX + TOUCH_FLOOR
+		: TOUCH_FLOOR;
 
 /**
  * A DOM keyboard event, narrowed to what this file reads.
@@ -817,7 +823,7 @@ export const Composer = ({
 	 *  row itself all read this one value, so they cannot disagree. */
 	const micShown = voice != null && (voice.micVisible || voice.micSetup);
 	/* The ✓ and the transcribing spinner: full ink, so the confirming control is
-	 *  the strongest thing on the recording row's danger wash. */
+	 *  the strongest thing on the recording row. */
 	const dictationInk = useTokenColor("ink");
 
 	/* The handler the listener calls, kept in a ref: re-attaching the listener on
@@ -936,6 +942,9 @@ export const Composer = ({
 				}
 				className={cx(
 					"text-body-sm",
+					voice.phase === "transcribing" &&
+						!dictationLargeText &&
+						"min-w-0 flex-1",
 					rowIsLive(voice.phase) ? "text-danger" : "text-ink-muted",
 				)}
 				style={
@@ -948,10 +957,9 @@ export const Composer = ({
 				{voice.status}
 			</Text>
 		);
-	/* A function of where ✓ goes: on the row, or MOVED to the controls row's
-	 * trailing slot when the card is open only for dictation (`controlsTrailing`,
-	 * UX round 2, U7) — never both, which would be D2's two finish controls. */
-	const dictationControls = (finishOnRow: boolean) =>
+	/* Keep the waveform, clock and decisions together. Moving ✓ to the mic
+	 * slot on an empty draft made it jump rows on focus or attachment. */
+	const dictationControls =
 		voice === null ? null : (
 			<>
 				{voice.phase === "recording" ? (
@@ -959,26 +967,9 @@ export const Composer = ({
 						meter={voice.meter}
 						testID={SURFACE.composerDictationMeter}
 					/>
-				) : voice.phase === "transcribing" ? (
-					/* The wait, shown: the computer is transcribing, and a row that
-					 * froze on the last waveform read as hung. Indeterminate because
-					 * `/api/transcribe` reports no progress — only that it settled.
-					 * `flex-1` takes the meter's slot so the row does not reflow. */
-					<View
-						className="flex-1 flex-row items-center"
-						testID={SURFACE.composerDictationMeter}
-					>
-						{/* Hidden from assistive tech: the polite status row beside it already
-						 *  says "Transcribing", and a labelled spinner made VoiceOver say it
-						 *  twice (agent review round 1, N2). */}
-						<ActivityIndicator
-							size="small"
-							color={dictationInk}
-							aria-hidden
-							accessibilityElementsHidden
-							importantForAccessibility="no-hide-descendants"
-						/>
-					</View>
+				) : voice.phase === "transcribing" && dictationLargeText ? (
+					/* At large text the flexible status is on its own line. */
+					<View className="flex-1" aria-hidden />
 				) : null}
 				{voice.phase === "recording" ? (
 					<Text
@@ -1016,20 +1007,29 @@ export const Composer = ({
 						testID={CONTROL.composerDictationCancel}
 					/>
 				) : null}
-				{voice.phase === "recording" && finishOnRow ? dictationFinish : null}
+				{voice.phase === "recording" ? (
+					<IconButton
+						accessibilityLabel={t("mobile.composer_input.voice.finish")}
+						onPress={voice.press}
+						icon={({ size }) => <Check color={dictationInk} size={size} />}
+						testID={CONTROL.composerDictationFinish}
+					/>
+				) : voice.phase === "transcribing" ? (
+					/* Keep ✕ out from under a second ✓ tap. The live status already
+					 * announces the wait, so the replacement is purely visual. */
+					<View
+						className="shrink-0 items-center justify-center"
+						style={{ width: TOUCH_FLOOR, height: TOUCH_FLOOR }}
+						pointerEvents="none"
+						aria-hidden
+						accessibilityElementsHidden
+						importantForAccessibility="no-hide-descendants"
+						testID={SURFACE.composerDictationMeter}
+					>
+						<ActivityIndicator size="small" color={dictationInk} />
+					</View>
+				) : null}
 			</>
-		);
-
-	/* ✓, wherever `dictationControls` places it. One node so the row's and the
-	 * trailing slot's copies cannot drift (label, ink, testID). */
-	const dictationFinish =
-		voice === null ? null : (
-			<IconButton
-				accessibilityLabel={t("mobile.composer_input.voice.finish")}
-				onPress={voice.press}
-				icon={({ size }) => <Check color={dictationInk} size={size} />}
-				testID={CONTROL.composerDictationFinish}
-			/>
 		);
 
 	/* The compact budget, spent in order of what must never leave the screen: the receipt
@@ -1230,7 +1230,7 @@ export const Composer = ({
 	/* The trailing slot and the dead-Send drop come from ONE decision
 	 *  (`dictationSlots`): on the card a blank draft is no draft for both; short
 	 *  landscape keeps its Send, so ' ' stays a draft there. They cannot disagree,
-	 *  which left an empty slot and a ✓ sliding off the finger (review R4-1). */
+	 *  or the toolbar can lose both actions on an empty draft. */
 	const { trailing, dropSend: dropSendForDictation } = dictationSlots({
 		facts: presentationFacts,
 		restsAsCard,
@@ -1529,7 +1529,7 @@ export const Composer = ({
 		voice !== null &&
 		micShown &&
 		(rowIsLive(voice.phase) || voice.status !== "");
-	const DICTATION_ROW_MARGIN_PX = 8;
+	const DICTATION_ROW_MARGIN_PX = 4;
 	/* The vertical padding the root actually paints: `pt-1 pb-1` in the short-landscape
 	 *  form, and `pt-2` plus the inset-paying bottom padding everywhere else. The
 	 *  budget spends what the box paints. */
@@ -1896,13 +1896,7 @@ export const Composer = ({
 									    a button (design round 1, D58-1). Removal now lives on the badge
 									    below, the only control on this chip. */}
 									<View className="overflow-hidden rounded-sm border border-border-control">
-										<Image
-											source={{
-												uri: `data:${image.mime_type};base64,${image.data_b64}`,
-											}}
-											style={{ width: 64, height: 64, resizeMode: "cover" }}
-											accessibilityLabel={`Attachment ${index + 1}`}
-										/>
+										<AttachmentThumbnail image={image} index={index} />
 									</View>
 									{/* The one removal affordance: a visible ✕ badge with a real accessible
 									    name (glyph, never colour alone) and a 44 pt hit area on the
@@ -2476,50 +2470,23 @@ export const Composer = ({
 			</View>
 		) : null;
 
-	/* The dictation row (design §2.5): a line that SPANS the composer, holding
-	    one height across recording, transcribing and the three outcome states, so
-			    stopping a recording does not move the line (D3).
-
-			    It is a ROW rather than the previous button-morph alone because a 44 pt
-			    button swap did not read as "the composer is recording" — a reader had to
-			    find the morph to know. The span is the state: a full-width bar with a live
-			    level meter, the word, and the elapsed time.
-
-			    The meter is `flex-1`, so it takes whatever the word, the clock and the
-			    cancel do not: that is what makes the peaks SPAN rather than sit in a corner.
-
-			    It sits directly UNDER the field and OVER the controls row: under the field
-			    because that is the thing it appends to (and the mic that runs it is one row
-			    further down, on the controls row), and never OVER it — defect 1 was that the
-			    draft could not be read while a recording was live, so nothing here masks,
-			    dims or disables the field, which keeps its own height, content and
-			    editability for the whole take.
-
-			    TWO layouts, one box height. At 100 % everything shares one line. Past
-			    `LARGE_TEXT_SCALE` the status takes its own full-width line and the controls
-			    take the next: side by side, the status was squeezed to ~99 pt and clipped
-			    (`Recor…`, `Didn't catch that — tr…`, D3) and the meter's flex bars collapsed
-			    to 0.0 px (D2). The box is fixed rather than content-sized so a one-line
-			    outcome does not shrink the row below the two-line states — the jump the
-			    design round measured (D1). */
+	/* In flow between field and toolbar, never covering the draft. Only the
+	 * live status moves above the controls at large text, leaving all the
+	 * remaining width for the waveform and a stable, single-line clock. */
 	const dictationRow =
 		voice !== null &&
 		micShown &&
 		(rowIsLive(voice.phase) || voice.status !== "") ? (
 			<View
-				className={cx(
-					"mb-2 rounded-sm border px-3",
+				className={
 					dictationLargeText
 						? "flex-col items-stretch justify-center gap-2"
-						: "flex-row items-center gap-2",
-					rowIsLive(voice.phase)
-						? "border-danger-border bg-danger-wash"
-						: "border-hairline",
-				)}
-				// One height for every state the row can show (D3). At the default scale it
-				// is the touch floor plus the row's border; past `LARGE_TEXT_SCALE` it is the
-				// row's own two-line sum, so neither the meter nor a short outcome sets it.
-				style={{ minHeight: dictationRowBox(effectiveScale) }}
+						: "flex-row items-center gap-2"
+				}
+				style={{
+					minHeight: dictationRowBox(effectiveScale),
+					marginBottom: DICTATION_ROW_MARGIN_PX,
+				}}
 				testID={SURFACE.composerDictationBar}
 			>
 				{dictationLargeText ? (
@@ -2527,14 +2494,14 @@ export const Composer = ({
 						{dictationStatus}
 						<View className="flex-row items-center gap-2">
 							{dictationDot}
-							{dictationControls(trailing !== "finish")}
+							{dictationControls}
 						</View>
 					</>
 				) : (
 					<>
 						{dictationDot}
 						{dictationStatus}
-						{dictationControls(trailing !== "finish")}
+						{dictationControls}
 					</>
 				)}
 			</View>
@@ -2784,16 +2751,7 @@ export const Composer = ({
 							 *  plan, as they do for any narrow zone. */}
 							{pasteChip}
 							{controlZone}
-							{/* ONE slot for the mic, whatever the card is open for. The
-							 *  card no longer expands out of a pill under the finger that
-							 *  pressed the mic, so nothing slides: the mic stays here,
-							 *  Send stays beside it, and while RECORDING on an otherwise
-							 *  empty card the ✓ takes the mic's own slot — the spot a
-							 *  tap-to-toggle reader taps again (UX round 2, U7). It still
-							 *  MOVES there from the dictation row, never copied. */}
-							{trailing === "finish" ? dictationFinish : mic}
-							{/* No dead Send under a take that began on the pill: the mic (or
-							 *  ✓) takes the right-most slot, where the finger already is. */}
+							{mic}
 							{dropSendForDictation ? null : actionCluster}
 						</>
 					) : (
@@ -2806,9 +2764,7 @@ export const Composer = ({
 							{trailing === "actions" ? (
 								actionCluster
 							) : (
-								<View className={COMPOSER_ACTION_CLUSTER}>
-									{trailing === "finish" ? dictationFinish : mic}
-								</View>
+								<View className={COMPOSER_ACTION_CLUSTER}>{mic}</View>
 							)}
 						</>
 					)}

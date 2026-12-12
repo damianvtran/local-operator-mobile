@@ -4,12 +4,18 @@ export interface RecoveryStore {
 	remove(key: string): Promise<void>;
 	keys?(): Promise<string[]>;
 }
+type Checkpoint = {
+	value: string | (() => string) | null;
+	savedAt: number;
+	result: Promise<void>;
+};
 /** Recovery is draft text/images only. The vault never sees a continuation
  * envelope, session-creation state, dispatch generation or a send callback. */
 export class DraftRecoveryVault {
 	private authority: string | null = null;
 	private epoch = 0;
 	private tail: Promise<unknown> = Promise.resolve();
+	private readonly pending = new Map<string, Checkpoint>();
 	private current: () => boolean = () => false;
 	private erasureFailed = false;
 	// Checkpoint deletion failures are retryable per slot. Do not conflate them
@@ -29,11 +35,13 @@ export class DraftRecoveryVault {
 	authorityScope = (): string | null =>
 		this.available() ? this.authority : null;
 	withdraw = (): void => {
+		this.pending.clear(); // Seal queued writes; their captured destinations still drain.
 		this.authority = null;
 		this.epoch++;
 		this.current = () => false;
 	};
 	drain = async (): Promise<void> => {
+		this.pending.clear();
 		await Promise.allSettled([this.tail]);
 		if (this.failedWrites.size === 0) return;
 		await this.run(async () => {
@@ -107,24 +115,11 @@ export class DraftRecoveryVault {
 		}
 		return epoch === this.epoch && this.current() ? record.value : null;
 	}
-	write(key: string, value: string): Promise<void> {
-		if (value.length > 16 * 1024 * 1024)
-			return Promise.reject(new Error("recovery draft capacity reached"));
-		const authority = this.authority;
-		if (!authority || !this.current()) return Promise.resolve();
-		// Capture the authorized destination before enqueueing. Withdrawal stops new
-		// writes but drains already-accepted writes into that OLD sealed destination.
-		const destination = this.key(authority, key);
-		const record = JSON.stringify({ version: 1, savedAt: this.now(), value });
-		return this.checkpoint(destination, () =>
-			this.store.set(destination, record),
-		);
+	write(key: string, value: string | (() => string)): Promise<void> {
+		return this.checkpoint(key, value);
 	}
 	remove(key: string): Promise<void> {
-		const authority = this.authority;
-		if (!authority || !this.current()) return Promise.resolve();
-		const destination = this.key(authority, key);
-		return this.checkpoint(destination, () => this.store.remove(destination));
+		return this.checkpoint(key, null);
 	}
 	/** Retirement-only write capability. The tuple comes from the generation's
 	 * persisted last proof, NOT from a caller's display/account hint. It never
@@ -197,21 +192,60 @@ export class DraftRecoveryVault {
 			this.erasureFailed = false;
 		});
 	}
-	private checkpoint(key: string, write: () => Promise<void>): Promise<void> {
-		return this.run(async () => {
-			try {
-				await write();
-				this.failedWrites.delete(key);
-			} catch (error) {
-				this.failedWrites.set(key, write);
-				throw error;
-			}
-		});
+	private checkpoint(slot: string, value: Checkpoint["value"]): Promise<void> {
+		const authority = this.authority;
+		if (!authority || !this.current()) return Promise.resolve();
+		// Accept under this proof NOW. Only the encoding waits for the writer;
+		// withdrawal cannot redirect or cancel already accepted edits.
+		const key = this.key(authority, slot);
+		const savedAt = this.now();
+		const queued = this.pending.get(key);
+		// Independent slots can each replace their unstarted value. Do not fold
+		// across a discard: it must stick even if the next write fails.
+		if (queued && (queued.value === null) === (value === null)) {
+			queued.value = value;
+			queued.savedAt = savedAt;
+			return queued.result;
+		}
+		const result = this.tail
+			.catch(() => undefined)
+			.then(async () => {
+				if (this.pending.get(key) === entry) this.pending.delete(key);
+				const raw =
+					typeof entry.value === "function" ? entry.value() : entry.value;
+				if (raw !== null && raw.length > 16 * 1024 * 1024)
+					throw new Error("recovery draft capacity reached");
+				const write =
+					raw === null
+						? () => this.store.remove(key)
+						: () =>
+								this.store.set(
+									key,
+									JSON.stringify({
+										version: 1,
+										savedAt: entry.savedAt,
+										value: raw,
+									}),
+								);
+				try {
+					await write();
+					this.failedWrites.delete(key);
+				} catch (error) {
+					this.failedWrites.set(key, write);
+					throw error;
+				}
+			});
+		const entry: Checkpoint = { value, savedAt, result };
+		this.pending.set(key, entry);
+		this.tail = result;
+		return result;
 	}
 	private key(authority: string, key: string): string {
 		return JSON.stringify([authority, key]);
 	}
 	private run<T>(operation: () => Promise<T>): Promise<T> {
+		// Preparation, retirement and erasure are FIFO barriers for all slots.
+		this.pending.clear();
 		const next = this.tail.catch(() => undefined).then(operation);
 		this.tail = next;
 		return next;

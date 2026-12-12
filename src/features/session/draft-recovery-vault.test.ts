@@ -202,6 +202,49 @@ describe("sealed draft authority lease", () => {
 		x.advance();
 		expect(await vault.read("draft")).toBeNull();
 	});
+	it("encodes only the latest queued edit per slot and drains it under its original proof", async () => {
+		const x = fixture();
+		const vault = x.create();
+		await vault.prepare("owner-a", () => true);
+		const superseded = vi.fn(() => "superseded");
+		const latest = vi.fn(() => "last photo and text");
+		const edits = [
+			vault.write("draft", superseded),
+			vault.write("other", "independent"),
+			vault.write("draft", latest),
+		];
+		vault.withdraw();
+		await vault.write("draft", "late");
+		await vault.drain();
+		await Promise.all(edits);
+		expect(superseded).not.toHaveBeenCalled();
+		expect(latest).toHaveBeenCalledOnce();
+		await vault.prepare("owner-a", () => true);
+		expect(await vault.read("draft")).toBe("last photo and text");
+		expect(await vault.read("other")).toBe("independent");
+	});
+	it("keeps discard ordered and surfaces a failed replacement to all queued editors", async () => {
+		const x = fixture();
+		const vault = x.create();
+		await vault.prepare("owner-a", () => true);
+		await vault.write("draft", "old");
+		const original = x.store.set;
+		x.store.set = async () => {
+			throw new Error("disk full");
+		};
+		const remove = vault.remove("draft");
+		const results = await Promise.allSettled([
+			vault.write("draft", "first"),
+			vault.write("draft", "latest"),
+		]);
+		await remove;
+		expect(results.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+		expect(x.disk.size).toBe(1); // Only the authority header survives discard.
+		await expect(vault.drain()).rejects.toThrow("disk full");
+		x.store.set = original;
+		await vault.drain();
+		expect(await vault.read("draft")).toBe("latest");
+	});
 	it("drains an accepted write, refuses later writes, and erases after draining", async () => {
 		const x = fixture();
 		let release = () => {};
