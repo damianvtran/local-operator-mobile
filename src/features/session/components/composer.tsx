@@ -1,6 +1,7 @@
 // biome-ignore-all lint/suspicious/noArrayIndexKey: every list in this file is regenerated from the same source on each render (a parsed string, a diff, a todo phase), so position IS the identity — the case React's own key docs exempt. A content-derived key would be recomputed every frame to produce the same value.
 
 import {
+	ArrowUp,
 	Check,
 	ClipboardPaste,
 	Folder,
@@ -1504,6 +1505,9 @@ export const Composer = ({
 
 	const dangerInk = useTokenColor("danger");
 	const attachInk = useTokenColor("ink-muted");
+	const sendInk = useTokenColor(
+		controls.primary.disabled ? "ink-dim" : "on-accent",
+	);
 	/* The extras' natural height, from the scroller's own content size, so the budget can
 	 *  give them what they need and no more. */
 
@@ -2415,14 +2419,27 @@ export const Composer = ({
 				    own stricter rule being missed: a label NAMES the action, so
 				    `CONTROL_DISABLED_INK` is `ink-dim` and `variants.test.ts` pins it. That
 				    is 5.02:1 light, 6.59:1 dark. */}
-				<Text
-					className={cx(
-						"text-body-sm font-medium",
-						controls.primary.disabled ? CONTROL_DISABLED_INK : "text-on-accent",
-					)}
-				>
-					{controls.primary.label}
-				</Text>
+				{/* Android's fallback ↑ can be just a hairline. Use the toolbar's
+				 * stroke and size, but keep the visible in-flight ellipsis. */}
+				{Platform.OS === "android" && !controls.sending ? (
+					<ArrowUp
+						size={ATTACH_GLYPH_PT}
+						color={sendInk}
+						pointerEvents="none"
+						aria-hidden
+					/>
+				) : (
+					<Text
+						className={cx(
+							"text-body-sm font-medium",
+							controls.primary.disabled
+								? CONTROL_DISABLED_INK
+								: "text-on-accent",
+						)}
+					>
+						{controls.primary.label}
+					</Text>
+				)}
 			</View>
 		</Pressable>
 	);

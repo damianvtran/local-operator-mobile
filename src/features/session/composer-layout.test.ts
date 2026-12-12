@@ -29,6 +29,21 @@ describe("build389 persistent field and context", () => {
 		expect(COMPOSER_ACTION_CLUSTER).toContain("gap-1");
 		expect(COMPOSER_DISC).toContain("h-11 w-11");
 	});
+	it("keeps the Android Send vector decorative and the sending ellipsis visible", () => {
+		const send = COMPOSER.slice(
+			COMPOSER.indexOf("const sendButton ="),
+			COMPOSER.indexOf("const actionCluster ="),
+		).replace(SPACE, " ");
+		expect(send).toContain(
+			'Platform.OS === "android" && !controls.sending ? ( <ArrowUp',
+		);
+		expect(send).toContain('pointerEvents="none" aria-hidden />');
+		expect(send).toContain("{controls.primary.label}");
+		expect(send).toContain(
+			"accessibilityLabel={controls.primary.accessibilityLabel}",
+		);
+		expect(send).toContain("minWidth: TOUCH_FLOOR, minHeight: TOUCH_FLOOR");
+	});
 	it("disables the retained Stop in place in both toolbar layouts", () => {
 		const composer = COMPOSER.replace(SPACE, " ");
 		const stop = composer.slice(

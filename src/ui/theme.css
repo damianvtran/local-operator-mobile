@@ -301,6 +301,11 @@
  */
 @layer theme {
 	:root {
+		/* Android needs one registered family, not a CSS stack. */
+		@variant android {
+			--font-sans: 'Figtree';
+			--font-mono: 'JetBrains Mono';
+		}
 		/* Light: the kit's default. */
 		@variant light {
 			--color-canvas: #f2ede3;

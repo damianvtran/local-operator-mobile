@@ -12,6 +12,8 @@ const host = vi.hoisted(() => ({
 	},
 	presses: new Map<string, () => void>(),
 	texts: [] as string[],
+	platform: { OS: "android" },
+	heading: "",
 	refreshList: vi.fn(async () => undefined),
 	back: vi.fn(),
 	mounts: 0,
@@ -30,8 +32,18 @@ vi.mock("@/features/auth/connection-provider", () => ({
 		selector(host.state),
 }));
 vi.mock("react-native", () => ({
+	Platform: host.platform,
 	View: ({ children }: { children: import("react").ReactNode }) => children,
-	Text: ({ children }: { children: string }) => {
+	Text: ({
+		children,
+		className,
+		accessibilityRole,
+	}: {
+		children: string;
+		className: string;
+		accessibilityRole?: string;
+	}) => {
+		if (accessibilityRole === "header") host.heading = className;
 		host.texts.push(children);
 		return children;
 	},
@@ -92,6 +104,7 @@ let dom: DomShim;
 let root: ReturnType<typeof createRoot>;
 const paint = async (remote = true, key = "session-owner") => {
 	host.texts = [];
+	host.heading = "";
 	await act(async () =>
 		root.render(
 			<RemoteSessionGate remote={remote} key={key}>
@@ -108,6 +121,7 @@ beforeEach(() => {
 		liveFrameAt: 1,
 		detail: null,
 	};
+	host.platform.OS = "android";
 	host.presses.clear();
 	host.texts = [];
 	host.mounts = 0;
@@ -121,6 +135,14 @@ afterEach(async () => {
 });
 
 describe("remote session route admission", () => {
+	it("selects the kit face on Android only for the stock-sized heading", async () => {
+		for (const os of ["android", "ios", "web"]) {
+			host.platform.OS = os;
+			await paint();
+			expect(host.heading).toContain("text-lg");
+			expect(host.heading.includes("font-sans")).toBe(os === "android");
+		}
+	});
 	it("does not mount readers/composer against an older relay; back and refresh are real controls", async () => {
 		await paint();
 		expect(host.mounts).toBe(0);

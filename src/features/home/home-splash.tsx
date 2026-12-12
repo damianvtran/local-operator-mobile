@@ -407,6 +407,10 @@ export const HomeSplash = ({
 						className={cx(
 							headline ? "text-title" : "text-heading",
 							"text-center text-ink",
+							// Give just the Android title the composer's 12 dp gutter.
+							// Figtree 600 needs ~290 dp, just over a 320 dp phone's
+							// 288 dp text rail. Keep larger text free to wrap and scroll.
+							headline && "android:-mx-1",
 						)}
 						testID={starting ? SURFACE.homeStarting : SURFACE.homeGreeting}
 					>
