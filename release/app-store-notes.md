@@ -1,7 +1,8 @@
 ---
-version: 0.1.13
+version: 0.1.14
 ---
 
-Conversation transcripts are easier to read. Routine model switches and team updates no longer add messages to the chat.
+Dictation takes fewer steps to start after you’ve granted microphone access. The microphone stays off until you tap to record.
 
-- You can still see which model is active. Warnings that need your attention stay visible, and your existing messages are unchanged.
+- If you cancel while the microphone is starting, the old recording won’t start when you try again.
+- Background job results now stay with the related work in your conversation. Failed or held jobs are still easy to spot.
