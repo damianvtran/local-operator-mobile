@@ -71,7 +71,7 @@ function checkpointEditor(
 ): Promise<void> {
 	return draft.text === "" && draft.images.length === 0
 		? discardRecoveryDraft(key, scope)
-		: writeRecoveryDraft(key, JSON.stringify(draft), scope);
+		: writeRecoveryDraft(key, () => JSON.stringify(draft), scope);
 }
 async function recoveredEditor(
 	sessionId: string | null,
@@ -123,7 +123,10 @@ async function mirrorOrdinaryDraft(
 					auth.scope,
 				),
 			);
-		await Promise.all(writes);
+		// Accept the vault writes above synchronously, but don't let a fast
+		// vault enqueue a metadata save between every pair of keystrokes while
+		// ordinary storage is busy. Recheck this revision after both settle.
+		await Promise.all([...writes, owner.flush()]);
 		if (
 			!current(auth) ||
 			getDraftRecoveryAuthority() !== authority ||

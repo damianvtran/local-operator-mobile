@@ -51,8 +51,13 @@ vi.mock("@/features/session/draft-recovery", () => ({
 		authorization?.scope === scope && recoveryAuthority !== null
 			? (recoveryRecords.get(key) ?? null)
 			: null,
-	writeRecoveryDraft: async (key: string, value: string, scope: string) => {
-		if (authorization?.scope === scope) recoveryRecords.set(key, value);
+	writeRecoveryDraft: async (
+		key: string,
+		value: string | (() => string),
+		scope: string,
+	) => {
+		if (authorization?.scope === scope)
+			recoveryRecords.set(key, typeof value === "function" ? value() : value);
 	},
 }));
 vi.mock("@/features/session/envelope-store", () => ({

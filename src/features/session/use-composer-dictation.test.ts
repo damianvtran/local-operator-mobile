@@ -16,17 +16,22 @@
  * as in `use-composer-echo.test.ts`, so no device storage read races the
  * assertions.
  */
-import { act, createElement, useState } from "react";
+import { act, createElement, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Capabilities, PromptImage } from "@/contracts";
+import { StartupCoordinator } from "@/features/new-session/startup-coordinator";
 import { outbox } from "@/features/session/outbox";
 import { clearPendingEchoes } from "@/features/session/pending-echo";
 import {
 	type ComposerState,
 	useComposer,
 } from "@/features/session/use-composer";
+import {
+	type DictationState,
+	useHomeDictation,
+} from "@/features/session/use-dictation";
 import type { RelayEndpoints } from "@/relay";
 import { DICTATION_OUTCOME_COPY } from "@/stt/dictation-machine";
 import type {
@@ -97,13 +102,19 @@ let sessions = 0;
 
 function fakeClient() {
 	const commands: Record<string, unknown>[] = [];
-	const transcribe = { body: JSON.stringify({ text: "", path: "" }) };
+	const transcribe = {
+		body: JSON.stringify({ text: "", path: "" }),
+		wait: null as Promise<void> | null,
+	};
 	const client = {
 		command(_sessionId: string, body: Record<string, unknown>) {
 			commands.push(body);
 			return Promise.resolve({ ok: true, detail: "queued" });
 		},
-		transcribe: async () => ({ status: 200, text: transcribe.body }),
+		transcribe: async () => {
+			await transcribe.wait;
+			return { status: 200, text: transcribe.body };
+		},
 	} as unknown as RelayEndpoints;
 	return { client, commands, transcribe };
 }
@@ -178,6 +189,75 @@ afterEach(async () => {
 	dom = null;
 	clearPendingEchoes();
 });
+
+it.each([false, true])(
+	"new chat: retain edits and photos across a delayed transcript (cancel: %s)",
+	async (cancel) => {
+		const { client, transcribe } = fakeClient();
+		const response = Promise.withResolvers<void>();
+		transcribe.wait = response.promise;
+		transcribe.body = JSON.stringify({ text: "at sunset", path: "synthetic" });
+		mic.start = () => ({
+			stop: async () => ({
+				uri: "file:///synthetic/take.m4a",
+				name: "take.m4a",
+				mimeType: "audio/mp4",
+				durationMs: 1200,
+			}),
+			cancel: async () => undefined,
+			level: () => null,
+		});
+		const send = vi.fn(async () => {});
+		const owner = new StartupCoordinator("synthetic", {
+			store: { load: async () => null, save: async () => {} },
+			start: async () => ({ session_id: SID }),
+			send,
+			isCurrent: () => true,
+			uuid: () => "00000000-0000-4000-8000-000000000001",
+		});
+		await owner.configure({ cwd: "/synthetic" });
+		owner.edit("first", [{ mime_type: "image/jpeg", data_b64: "YQ==" }]);
+		let voice: DictationState;
+		function Home() {
+			const { draft } = useSyncExternalStore(owner.subscribe, owner.snapshot);
+			voice = useHomeDictation({
+				endpoints: client,
+				capabilities: VOICE,
+				draft: draft.text,
+				setDraft: (text) => owner.edit(text, owner.snapshot().draft.images),
+				onError: (message) => {
+					throw new Error(message);
+				},
+			});
+			return null;
+		}
+		await act(async () => root?.render(createElement(Home)));
+		await act(async () => voice.press());
+		await settle();
+		await act(async () => voice.press());
+		await settle();
+		const currentVoice = () => voice;
+		expect(currentVoice().phase).toBe("transcribing");
+		const images = [{ mime_type: "image/png", data_b64: "Yg==" }];
+		await act(async () => owner.edit("second photo", images));
+		const attached = owner.snapshot().draft.images;
+		if (cancel) await act(async () => voice.cancel());
+		await act(async () => response.resolve());
+		await settle();
+		const text = cancel ? "second photo" : "second photo at sunset";
+		expect(currentVoice().phase).toBe("idle");
+		expect(owner.snapshot().draft).toEqual({ text, images });
+		expect(owner.snapshot().draft.images).toBe(attached);
+		await act(async () => {
+			await owner.enqueue();
+			await owner.settled();
+		});
+		expect(send).toHaveBeenCalledExactlyOnceWith(
+			SID,
+			expect.objectContaining({ text, images }),
+		);
+	},
+);
 
 describe("a resting mic line in the session composer (issue #323)", () => {
 	it("ends on the reader's own edit of the draft", async () => {

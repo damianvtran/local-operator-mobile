@@ -199,38 +199,18 @@ export const composerPresentation = (facts: ComposerPresentationFacts) => {
 export const keyboardOverlap = (hostBottom: number, keyboardTop: number) =>
 	Math.max(0, hostBottom - keyboardTop);
 
-/**
- * What the expanded controls row's TRAILING slot holds — the spot under the
- * finger that pressed the collapsed pill's mic.
- *
- * - `actions` (Stop/Send) whenever the card is open for its own reasons: a
- *   draft, an attachment, focus or an error put Send there, and it is live.
- * - `mic` when the card is open ONLY for dictation and the take is not
- *   recording: the press that expanded the card must not slide a disabled Send
- *   under the same finger (UX round 1, U2). A start or permission failure keeps
- *   this too, because it rests on the dictation row, not the error line
- *   (`DictationOutcome`, D6/U6/Q4).
- * - `finish` while RECORDING on that card: the toolbar mic is hidden then (D2,
- *   one finish control), and a reader used to tap-to-toggle taps the same spot
- *   again, so ✓ moves from the dictation row to here rather than leaving a
- *   disabled Send in its place (UX round 2, U7). It MOVES, it is not copied —
- *   two "Finish and transcribe" controls is the D2 defect again.
- *
- * A value rather than a ternary in the JSX so a test can pin the decision.
- */
-export type ControlsTrailing = "actions" | "mic" | "finish";
+/** The toolbar never borrows a recording control. Keep the mic under the
+ * original press during setup or a failed start; once recording, only the
+ * waveform row owns discard and finish, with or without a sendable draft. */
+export type ControlsTrailing = "actions" | "mic";
 export const controlsTrailing = (input: {
-	/** The card would be the collapsed pill without the dictation. */
 	openForDictationOnly: boolean;
 	recording: boolean;
-	/** A mic (usable or set-up) renders at all. */
 	micShown: boolean;
 }): ControlsTrailing =>
-	!input.openForDictationOnly || !input.micShown
-		? "actions"
-		: input.recording
-			? "finish"
-			: "mic";
+	input.openForDictationOnly && input.micShown && !input.recording
+		? "mic"
+		: "actions";
 
 /**
  * The pill's radius for a painted height: half of it, so every resting pill is a
@@ -449,13 +429,8 @@ export const openOnlyForDictation = (
 /**
  * Whether the card that dictation opened drops its dead Send disc (review R2).
  *
- * The scroll-made pill has no Send beside an empty field, so its mic is the
- * right-most control. The card that dictation then pins renders `mic · Send`, which
- * moved the mic one disc LEFT of the finger that pressed it, over a disabled Send —
- * and a tap-again-to-finish reader silently did nothing. When the take STARTED FROM
- * THE PILL the card therefore drops Send, and the mic (or ✓) takes the right-most
- * slot, the spot the finger is already on. When it started on the card the mic was
- * already beside Send, so that layout is unchanged (`controlsTrailing`, U2/U7).
+ * The scroll-made pill has no Send beside an empty field. When its mic
+ * opens the card, keep the mic at the same edge for setup and retries.
  */
 export const dictationDropsSend = (input: {
 	openForDictationOnly: boolean;
@@ -463,13 +438,8 @@ export const dictationDropsSend = (input: {
 }) => input.openForDictationOnly && input.startedFromPill;
 
 /**
- * The card's trailing slot and whether its Send is dropped, decided TOGETHER
- * (review R4-1 / QA Q2). They used to read two different rules for a blank draft:
- * the slot the strict one (`actions`, which renders no mic while recording) and
- * the Send the blank-aware one (dropped), so a ' ' draft with a take begun on the
- * pill left an EMPTY slot and slid the ✓ off the finger. One function means they
- * cannot disagree: Send is dropped only when the slot holds the mic or ✓ in its
- * place.
+ * Only drop a disabled Send when a visible mic will occupy its slot.
+ * During recording the mic is absent and the toolbar keeps Stop/Send.
  *
  * `restsAsCard` picks the rule. The card reads a whitespace-only draft as no draft
  * (the pill's Send is already dead there, `pillShowsSend`). Short landscape keeps
