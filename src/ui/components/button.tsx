@@ -1,5 +1,11 @@
 import type { ReactNode } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import {
+	ActivityIndicator,
+	Platform,
+	Pressable,
+	Text,
+	View,
+} from "react-native";
 
 import { ROLE, state } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
@@ -120,6 +126,19 @@ export const Button = ({
 	 * so the label `Text` it lands on must keep no `style` of its own. */
 	const web: object = labelDir;
 	const visualHeight = BUTTON_VISUAL_HEIGHT[size];
+	const hasLabel = size !== "icon" && size !== "fab";
+	const androidLabel = hasLabel && Platform.OS === "android";
+	const type = buttonLabelClasses(size, disabled, variant);
+	const caption = hasLabel ? (
+		<Text
+			{...web}
+			className={androidLabel ? `${type} text-center` : type}
+			numberOfLines={labelLines}
+			ellipsizeMode={labelLines === 1 ? "tail" : undefined}
+		>
+			{label}
+		</Text>
+	) : null;
 
 	return (
 		<Pressable
@@ -144,6 +163,7 @@ export const Button = ({
 			 *  honestly. Deliberately no `hitSlop` as well: with the box already at the
 			 *  floor it could only grow the target past it and into a neighbour, and
 			 *  hit areas must not overlap (`docs/design/components.md` § 0.1). */
+			className={androidLabel ? "max-w-full" : undefined}
 			style={
 				visualHeight < TOUCH_FLOOR
 					? {
@@ -167,11 +187,17 @@ export const Button = ({
 		>
 			{({ pressed }) => (
 				<View
-					className={buttonClasses(variant, size, { pressed, disabled })}
+					className={buttonClasses(
+						variant,
+						size,
+						{ pressed, disabled },
+						Platform.OS,
+					)}
 					style={fill ? FILL : undefined}
 				>
 					{loading ? (
 						<ActivityIndicator
+							className={androidLabel ? "ms-1" : undefined}
 							size="small"
 							color={spinnerColor}
 							// A spinner is not content; the label is what a reader needs,
@@ -180,22 +206,45 @@ export const Button = ({
 							importantForAccessibility="no"
 						/>
 					) : leadingIcon ? (
-						<View pointerEvents="none">
+						<View
+							pointerEvents="none"
+							className={androidLabel ? "ms-1" : undefined}
+						>
 							{leadingIcon({ color: iconColor, size: ICON_SIZE[size] })}
 						</View>
 					) : null}
-					{size === "icon" || size === "fab" ? null : (
-						<Text
-							{...web}
-							className={buttonLabelClasses(size, disabled, variant)}
-							numberOfLines={labelLines}
-							ellipsizeMode={labelLines === 1 ? "tail" : undefined}
+					{androidLabel ? (
+						// At the exact measured advance Android can paint the last word
+						// on a second, clipped line. A zero-height sizer reserves a step
+						// of the kit inset either side even in a shrink-wrapped row.
+						// Only the live, stretched caption sets height. Let it fill spare
+						// width unless that would separate it from its icon or spinner.
+						<View
+							className={
+								loading || leadingIcon || trailingIcon
+									? "min-w-0 shrink"
+									: "min-w-0 shrink grow"
+							}
 						>
-							{label}
-						</Text>
+							<Text
+								{...web}
+								className={`${type} mx-1 h-0 opacity-0`}
+								aria-hidden
+								pointerEvents="none"
+								selectable={false}
+							>
+								{label}
+							</Text>
+							{caption}
+						</View>
+					) : (
+						caption
 					)}
 					{trailingIcon && !loading ? (
-						<View pointerEvents="none">
+						<View
+							pointerEvents="none"
+							className={androidLabel ? "me-1" : undefined}
+						>
 							{trailingIcon({ color: iconColor, size: ICON_SIZE[size] })}
 						</View>
 					) : null}

@@ -8,9 +8,12 @@ import {
 } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Pressable } from "react-native";
+import { Platform, Pressable } from "react-native";
 import { describe, expect, it, vi } from "vitest";
-import { COMPOSER_DISC } from "@/features/session/composer-layout";
+import {
+	ATTACH_GLYPH_PT,
+	COMPOSER_DISC,
+} from "@/features/session/composer-layout";
 import {
 	COMPOSER_BASE_HEIGHT,
 	composerPaintedHeight,
@@ -48,14 +51,20 @@ import {
  */
 
 // The Node SSR host has no native SVG loader; the glyph is aria-hidden anyway.
-vi.mock("lucide-react-native", () => ({ Paperclip: () => null }));
-// No native appearance provider in Node. Every token reads #000000 EXCEPT
-// `border-control`, so the edge ring's focused colour is distinguishable from
-// the shell fill and from its clear rest (design D1).
+const arrow = vi.hoisted(() => vi.fn((_props: object) => null));
+vi.mock("lucide-react-native", () => ({
+	Paperclip: () => null,
+	ArrowUp: arrow,
+}));
+// Distinguish the edge ring, disabled Send and active Send from the shell.
 const BORDER_CONTROL = "#123456";
 vi.mock("@/ui/appearance", () => ({
 	useTokenColor: (name: string) =>
-		name === "border-control" ? BORDER_CONTROL : "#000000",
+		name === "border-control"
+			? BORDER_CONTROL
+			: name === "ink-dim" || name === "on-accent"
+				? name
+				: "#000000",
 }));
 /** The field's focus handlers as the composer passed them, so a mounted test
  *  can fire the same focus the platform input would. */
@@ -424,6 +433,32 @@ describe("bridge composer field", () => {
 		expect(disc.props.children.props.className).toBe(
 			cx("text-body-sm font-medium", CONTROL_DISABLED_INK),
 		);
+	});
+
+	it("uses the decorative Android arrow for Send and Retry, but keeps the busy ellipsis", () => {
+		const original = Platform.OS;
+		try {
+			Object.assign(Platform, { OS: "android" });
+			const render = (over: Partial<BridgeComposerFieldProps>) =>
+				renderToStaticMarkup(createElement(BridgeComposerField, props(over)));
+			const retry = render({ sendLabel: "Retry send" });
+			expect(tagOf(retry, CONTROL.teamBridgeSend)).toContain(
+				'aria-label="Retry send"',
+			);
+			expect(arrow.mock.calls.at(-1)?.[0]).toMatchObject({
+				size: ATTACH_GLYPH_PT,
+				color: "on-accent",
+				"aria-hidden": true,
+				pointerEvents: "none",
+			});
+			render({ sendDisabled: true });
+			expect(arrow.mock.calls.at(-1)?.[0]).toMatchObject({ color: "ink-dim" });
+			arrow.mockClear();
+			expect(render({ sending: true })).toContain("…");
+			expect(arrow).not.toHaveBeenCalled();
+		} finally {
+			Object.assign(Platform, { OS: original });
+		}
 	});
 
 	it("wires attach and send to the screen's handlers", () => {

@@ -1,6 +1,12 @@
-import { Paperclip } from "lucide-react-native";
+import { ArrowUp, Paperclip } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import {
+	Platform,
+	Pressable,
+	Text,
+	useWindowDimensions,
+	View,
+} from "react-native";
 import {
 	ATTACH_GLYPH_PT,
 	COMPOSER_DISC,
@@ -242,6 +248,7 @@ export function BridgeComposerFieldView({
 	const attachInk = useTokenColor("ink-muted");
 	const disabledInk = useTokenColor("ink-disabled");
 	const sendOff = sendDisabled || sending;
+	const sendInk = useTokenColor(sendOff ? "ink-dim" : "on-accent");
 	const attachOff = attachDisabled || sending;
 	const pad = composerShellPadding(false);
 	const row = composerRestRow(TOUCH_FLOOR);
@@ -401,15 +408,24 @@ export function BridgeComposerFieldView({
 				<View
 					className={cx(COMPOSER_DISC, sendOff ? "bg-sunken" : "bg-accent")}
 				>
-					<Text
-						aria-hidden
-						className={cx(
-							"text-body-sm font-medium",
-							sendOff ? CONTROL_DISABLED_INK : "text-on-accent",
-						)}
-					>
-						{sending ? "…" : "↑"}
-					</Text>
+					{Platform.OS === "android" && !sending ? (
+						<ArrowUp
+							size={ATTACH_GLYPH_PT}
+							color={sendInk}
+							pointerEvents="none"
+							aria-hidden
+						/>
+					) : (
+						<Text
+							aria-hidden
+							className={cx(
+								"text-body-sm font-medium",
+								sendOff ? CONTROL_DISABLED_INK : "text-on-accent",
+							)}
+						>
+							{sending ? "…" : "↑"}
+						</Text>
+					)}
 				</View>
 			</Pressable>
 			{/* THE SHELL'S EDGE, the agent composer's construction (`composer.tsx`,
