@@ -26,7 +26,14 @@
  * the PR).
  */
 
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Capabilities } from "@/contracts";
+import type { DictationState } from "@/features/session/use-dictation";
+import type { RelayEndpoints } from "@/relay";
+import { installDomShim } from "@/testing/dom-shim";
 
 interface AudioModeInput {
 	allowsRecording?: boolean;
@@ -38,6 +45,14 @@ interface AudioModeInput {
 const platform = vi.hoisted(() => ({ OS: "ios" as string }));
 
 const calls = vi.hoisted(() => ({
+	read: vi.fn(async () => ({ status: "granted" })),
+	request: vi.fn(async () => ({ status: "granted" })),
+	mode: vi.fn(async () => {}),
+	prepare: vi.fn(async () => {}),
+	record: vi.fn(),
+	stop: vi.fn(async () => {}),
+	release: vi.fn(),
+	deleteFile: vi.fn(),
 	modes: [] as unknown[],
 	options: [] as unknown[],
 	recorded: 0,
@@ -47,10 +62,19 @@ const calls = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({ Platform: platform }));
 
+vi.mock("expo-file-system", () => ({
+	File: class {
+		exists = true;
+		delete = calls.deleteFile;
+	},
+}));
+
 vi.mock("expo-audio", () => ({
-	getRecordingPermissionsAsync: async () => ({ status: "granted" }),
+	getRecordingPermissionsAsync: calls.read,
+	requestRecordingPermissionsAsync: calls.request,
 	setAudioModeAsync: async (mode: AudioModeInput) => {
 		calls.modes.push(mode);
+		await calls.mode();
 		/* Mirrors AudioUtils.validateAudioMode on iOS; `Record` defaults are false. */
 		if (mode.allowsRecording === true && mode.playsInSilentMode !== true) {
 			throw new Error(
@@ -86,11 +110,14 @@ vi.mock("expo-audio", () => ({
 			uri: string | null = "file:///tmp/take.m4a";
 			prepareToRecordAsync = async () => {
 				if (calls.prepareFailure !== null) throw calls.prepareFailure;
+				await calls.prepare();
 			};
-			record = () => {
+			record = (options: unknown) => {
 				calls.recorded += 1;
+				calls.record(options);
 			};
-			stop = async () => undefined;
+			stop = calls.stop;
+			release = calls.release;
 			getStatus = () => ({ durationMillis: 0, metering: undefined });
 		},
 	},
@@ -223,5 +250,158 @@ describe("a start that throws leaves a development diagnostic (issue #323)", () 
 		const { startRecording } = await import("@/stt/recorder");
 		expect(await startRecording({ permission: "granted" })).toBeNull();
 		expect(warn).not.toHaveBeenCalled();
+	});
+});
+
+// Run the real hook and recorder together. A pending promise stands for a
+// platform round trip; no JS timing assertion can measure hardware latency.
+describe("press to native capture", () => {
+	let voice: DictationState;
+	let root: ReturnType<typeof createRoot>;
+	let dom: ReturnType<typeof installDomShim>;
+	beforeEach(async () => {
+		vi.resetModules();
+		vi.clearAllMocks();
+		platform.OS = "android";
+		const { useDictation } = await import("@/features/session/use-dictation");
+		function Host() {
+			voice = useDictation({
+				capabilities: { stt: { available: true } } as Capabilities,
+				endpoints: {} as RelayEndpoints,
+				sending: false,
+				onTranscript: vi.fn(),
+				onError: vi.fn(),
+			});
+			return null;
+		}
+		dom = installDomShim();
+		root = createRoot(dom.container as Element);
+		await act(async () => root.render(createElement(Host)));
+		expect(calls.read).not.toHaveBeenCalled();
+		expect(calls.request).not.toHaveBeenCalled();
+		expect(calls.mode).not.toHaveBeenCalled();
+		expect(calls.prepare).not.toHaveBeenCalled();
+	});
+	afterEach(async () => {
+		await act(async () => root.unmount());
+		dom.dispose();
+	});
+
+	it("uses only a fresh grant read and prepare on returning Android; rechecks a revocation", async () => {
+		await act(async () => voice.press());
+		expect(voice.phase).toBe("recording");
+		expect(calls.read).toHaveBeenCalledOnce();
+		expect(calls.request).not.toHaveBeenCalled();
+		expect(calls.mode).not.toHaveBeenCalled();
+		expect(calls.record).toHaveBeenCalledWith({ forDuration: 120 });
+		await act(async () => voice.cancel());
+		expect(calls.stop).toHaveBeenCalledOnce();
+		expect(calls.release).toHaveBeenCalledOnce();
+		expect(calls.deleteFile).toHaveBeenCalledOnce();
+		calls.read.mockResolvedValueOnce({ status: "denied" });
+		calls.request.mockResolvedValueOnce({ status: "denied" });
+		await act(async () => voice.press());
+		expect(voice.phase).toBe("idle");
+		expect(calls.request).toHaveBeenCalledOnce();
+		expect(calls.record).toHaveBeenCalledOnce();
+	});
+
+	it("asks on an undetermined Android grant and starts only after approval", async () => {
+		const pending = Promise.withResolvers<{ status: string }>();
+		calls.read.mockResolvedValueOnce({ status: "undetermined" });
+		calls.request.mockReturnValueOnce(pending.promise);
+		await act(async () => voice.press());
+		expect(calls.prepare).not.toHaveBeenCalled();
+		expect(calls.request).toHaveBeenCalledOnce();
+		await act(async () => pending.resolve({ status: "granted" }));
+		expect(calls.record).toHaveBeenCalledOnce();
+	});
+
+	it("releases a failed start and retries iOS session setup", async () => {
+		platform.OS = "ios";
+		calls.record.mockImplementationOnce(() => {
+			throw new Error("start failed");
+		});
+		await act(async () => voice.press());
+		expect(voice.phase).toBe("idle");
+		expect(calls.release).toHaveBeenCalledOnce();
+		expect(calls.deleteFile).toHaveBeenCalledOnce();
+		await act(async () => voice.press());
+		expect(calls.mode).toHaveBeenCalledTimes(2);
+		expect(voice.phase).toBe("recording");
+	});
+
+	it("discards a file returned after cancellation during stop", async () => {
+		const pending = Promise.withResolvers<void>();
+		calls.stop.mockReturnValueOnce(pending.promise);
+		await act(async () => voice.press());
+		await act(async () => voice.press());
+		expect(voice.phase).toBe("transcribing");
+		await act(async () => voice.cancel());
+		await act(async () => pending.resolve());
+		expect(calls.release).toHaveBeenCalledOnce();
+		expect(calls.deleteFile).toHaveBeenCalledOnce();
+		expect(voice.phase).toBe("idle");
+	});
+
+	it("uses the iOS permission service on every press but sets the identical mode once", async () => {
+		platform.OS = "ios";
+		await act(async () => voice.press());
+		await act(async () => voice.cancel());
+		await act(async () => voice.press());
+		expect(calls.request).toHaveBeenCalledTimes(2);
+		expect(calls.mode).toHaveBeenCalledOnce();
+		expect(calls.prepare).toHaveBeenCalledTimes(2);
+		expect(calls.record).toHaveBeenCalledTimes(2);
+	});
+
+	it("does not raise an Android prompt if a send cancels the permission read", async () => {
+		const pending = Promise.withResolvers<{ status: string }>();
+		calls.read.mockReturnValueOnce(pending.promise);
+		await act(async () => voice.press());
+		await act(async () => voice.cancelForSend());
+		await act(async () => pending.resolve({ status: "undetermined" }));
+		expect(calls.request).not.toHaveBeenCalled();
+		expect(calls.prepare).not.toHaveBeenCalled();
+	});
+
+	it.each(["request", "mode", "prepare"] as const)(
+		"unmount during %s never records",
+		async (stage) => {
+			platform.OS = "ios";
+			const pending = Promise.withResolvers<void>();
+			if (stage === "request") {
+				calls.request.mockReturnValueOnce(
+					pending.promise.then(() => ({ status: "granted" })),
+				);
+			} else calls[stage].mockReturnValueOnce(pending.promise);
+			await act(async () => voice.press());
+			expect(voice.phase).toBe("starting");
+			expect(calls[stage]).toHaveBeenCalledOnce();
+			await act(async () => root.unmount());
+			await act(async () => pending.resolve());
+			expect(calls.record).not.toHaveBeenCalled();
+			expect(calls.prepare).toHaveBeenCalledTimes(stage === "prepare" ? 1 : 0);
+			if (stage === "prepare") {
+				expect(calls.release).toHaveBeenCalledOnce();
+				expect(calls.deleteFile).toHaveBeenCalledOnce();
+			}
+		},
+	);
+
+	it("drains a cancelled prepare before a rapid retry can own the microphone", async () => {
+		const pending = Promise.withResolvers<void>();
+		calls.prepare.mockReturnValueOnce(pending.promise);
+		await act(async () => voice.press());
+		await act(async () => {
+			voice.cancel();
+			voice.press();
+		});
+		expect(calls.prepare).toHaveBeenCalledOnce();
+		await act(async () => pending.resolve());
+		expect(calls.release).toHaveBeenCalledOnce();
+		expect(calls.prepare).toHaveBeenCalledTimes(2);
+		expect(calls.record).toHaveBeenCalledOnce();
+		expect(voice.phase).toBe("recording");
 	});
 });
