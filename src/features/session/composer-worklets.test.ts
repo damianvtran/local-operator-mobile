@@ -294,35 +294,24 @@ describe("the composer's keyboard handlers run on the UI runtime", () => {
 	 * wiring between it and them is a source pin. */
 	const componentText = stripComments(COMPONENT).replace(/\s+/g, " ");
 
-	it("registers the handlers the module builds, with the component's own callbacks", () => {
+	it("registers the controller and applies store frames through its UI worklet", () => {
 		expect(componentText).toContain(
-			"useKeyboardHandler( keyboardMotionHandlers({ keyboardOffset, motionActive, interactive, cancelAnimation, runOnJS, holdLift, settleLift, }), [], );",
-		);
-	});
-
-	it("keeps the store's timed lift as the fallback, decided by `frameAction`", () => {
-		/* Two writers of one shared value: the handlers while the keyboard moves,
-		 *  the store's `withTiming` otherwise. */
-		expect(componentText).toContain(
-			"const action = frameAction( frame.visible, motionActive.value, interactive.value, );",
+			"useKeyboardHandler(keyboardMotion.controller, [reducedMotion]);",
 		);
 		expect(componentText).toContain(
-			'if (action === "hold") { frameSeenDuringMotion.current = true; return; } if (interactive.value) {',
+			"const applyFrame = runOnUI(keyboardMotion.applyFrame);",
 		);
 		expect(componentText).toContain(
-			'if (action === "snap") { motionActive.value = false; interactive.value = false; frameSeenDuringMotion.current = false; keyboardOffset.value = 0;',
+			'const hideAtRevision = Platform.OS === "ios" && !frame.visible ? motionState.value.revision : undefined;',
 		);
-	});
-
-	it("a store frame that ends a finger drag frees both flags before it tweens", () => {
 		expect(componentText).toContain(
-			"if (interactive.value) { interactive.value = false; motionActive.value = false; } keyboardOffset.value = withTiming(",
+			"applyFrame(frame, false, hideAtRevision);",
 		);
-	});
-
-	it("settles on the frame held during the motion and clears it", () => {
-		expect(componentText).toContain(
-			"frameSeenDuringMotion: frameSeenDuringMotion.current, }); frameSeenDuringMotion.current = false;",
-		);
+		const motion = stripComments(KEYBOARD_MOTION);
+		for (const worklet of ["const applyFrame =", "const tween ="]) {
+			const at = motion.indexOf(worklet);
+			expect(at).toBeGreaterThan(-1);
+			expect(declaresWorklet(motion.slice(at))).toBe(true);
+		}
 	});
 });
