@@ -181,9 +181,25 @@ export async function readMicPermission(): Promise<MicPermission> {
  * rather than `denied`: "we could not ask" and "you said no" are different
  * sentences.
  */
-export async function requestMicPermission(): Promise<MicPermission> {
+export async function requestMicPermission(
+	isCurrent: () => boolean,
+): Promise<MicPermission> {
 	const module = await loadRecorder();
 	if (module === null) return "unsupported";
+	if (!isCurrent()) return "undetermined";
+	/* Expo 57's iOS EXPermissionsService already short-circuits a grant. Android's
+	 * PermissionsService instead writes the asked-permissions cache and delegates
+	 * to Activity.requestPermissions even for a returning user. Read the LIVE
+	 * Android grant first, never a cached JS flag (one-time grants can expire). */
+	if (Platform.OS === "android") {
+		try {
+			const permission = await module.getRecordingPermissionsAsync();
+			if (permission.status === "granted") return "granted";
+		} catch {
+			// A failed read is not a grant. Fall through to the ordinary OS request.
+		}
+		if (!isCurrent()) return "undetermined";
+	}
 	try {
 		const response = await module.requestRecordingPermissionsAsync();
 		return fromStatus(response.status);
@@ -305,6 +321,13 @@ export async function finishActiveRecording(
 	return recordingFor(uri, recorder.getStatus().durationMillis);
 }
 
+/* This is the only writer of Expo's mode in the app. On iOS the module keeps
+ * its options (including speaker/Bluetooth routing) across takes and restores
+ * them on media-services reset. prepare() still sets the category and activates
+ * the session on EVERY take. Only skip re-sending identical options, never the
+ * permission check, preparation or a previous failure. */
+let iosModeConfigured = false;
+
 /**
  * Begins a recording. Returns `null` when the platform, the module or the
  * permission is missing — the caller treats null as "no mic" and says so, rather
@@ -322,9 +345,12 @@ export async function startRecording(options?: {
 	 *  `record()`. Absent means "read it here", which is what a standalone caller
 	 *  wants. A value other than `granted` refuses without touching the recorder. */
 	permission?: MicPermission;
+	/** A cancel, send, retry or unmount can invalidate this press at any await. */
+	isCurrent?: () => boolean;
 }): Promise<ActiveRecording | null> {
 	const module = await loadRecorder();
-	if (module === null) return null;
+	const isCurrent = options?.isCurrent ?? (() => true);
+	if (module === null || !isCurrent()) return null;
 	let stage: StartStage = "permission";
 	try {
 		if (options?.permission !== undefined) {
@@ -333,19 +359,19 @@ export async function startRecording(options?: {
 			const permission = await module.getRecordingPermissionsAsync();
 			if (permission.status !== "granted") return null;
 		}
-		/* The iOS audio session has to allow recording before `record()`. It must ALSO
-		 * play in silent mode: expo-audio's iOS `validateAudioMode` rejects
-		 * `allowsRecording: true` with `playsInSilentMode: false` (its default) as an
-		 * invalid mode, and the catch below turned that throw into the "Couldn’t start
-		 * recording" line straight after the reader granted access. On Android
-		 * `setAudioModeAsync` (build/ExpoAudio.js) drops `allowsRecording` and forwards
-		 * `playsInSilentMode`, whose native default is already true
-		 * (AudioRecords.kt), so the mode there is unchanged. */
-		stage = "audio-mode";
-		await module.setAudioModeAsync({
-			allowsRecording: true,
-			playsInSilentMode: true,
-		});
+		if (!isCurrent()) return null;
+		/* On Android Expo drops allowsRecording and playsInSilentMode already
+		 * defaults to true (AudioRecords.kt); don't enqueue a no-op mode change.
+		 * iOS requires BOTH flags together or validateAudioMode rejects. */
+		if (Platform.OS === "ios" && !iosModeConfigured) {
+			stage = "audio-mode";
+			await module.setAudioModeAsync({
+				allowsRecording: true,
+				playsInSilentMode: true,
+			});
+			iosModeConfigured = true;
+			if (!isCurrent()) return null;
+		}
 		stage = "recorder";
 		const preset = module.RecordingPresets.HIGH_QUALITY;
 		const recorder = new module.AudioModule.AudioRecorder({
@@ -373,15 +399,32 @@ export async function startRecording(options?: {
 					? preset.android
 					: preset.web),
 		});
-		stage = "prepare";
-		await recorder.prepareToRecordAsync();
-		stage = "record";
-		recorder.record({ forDuration: MAX_RECORDING_SECONDS });
+		let started = false;
+		try {
+			stage = "prepare";
+			await recorder.prepareToRecordAsync();
+			if (!isCurrent()) return null;
+			stage = "record";
+			recorder.record({ forDuration: MAX_RECORDING_SECONDS });
+			started = true;
+		} finally {
+			if (!started) {
+				/* On iOS stop() ignores a prepared recorder, and Expo can resume
+				 * registered recorders after interruption. Release it explicitly. */
+				const uri = recorder.uri;
+				recorder.release();
+				if (uri) await discardRecording(recordingFor(uri, 0));
+			}
+		}
 		let stopped = false;
 		const stop = async (): Promise<MicrophoneRecording | null> => {
 			if (stopped) return null;
 			stopped = true;
-			return finishActiveRecording(recorder);
+			try {
+				return await finishActiveRecording(recorder);
+			} finally {
+				recorder.release();
+			}
 		};
 		return {
 			stop,
@@ -403,6 +446,7 @@ export async function startRecording(options?: {
 	} catch (cause) {
 		/* Still `null` for the reader — the hook turns it into the mic-failed line —
 		 * but no longer silent for a developer (issue #323). */
+		if (Platform.OS === "ios") iosModeConfigured = false;
 		noteStartFailure(stage, cause);
 		return null;
 	}

@@ -169,6 +169,9 @@ export const useDictation = (input: DictationInput): DictationState => {
 	 * callbacks that must see the CURRENT handle, and a re-render is not what makes
 	 * them valid. */
 	const activeRef = useRef<ActiveRecording | null>(null);
+	/* Cancellation cannot interrupt a native prepare/stop already in flight. A
+	 * rapid retry must wait for that handle to be released, NOT for an upload. */
+	const pendingMic = useRef<Promise<unknown> | null>(null);
 	const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
 	const meterTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 	const capRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -230,11 +233,20 @@ export const useDictation = (input: DictationInput): DictationState => {
 		activeRef.current = null;
 		let recording = null;
 		try {
-			recording = await active.stop();
+			const stopping = active.stop();
+			// Keep only the release barrier, never the file descriptor it resolves to.
+			pendingMic.current = stopping.then(
+				() => undefined,
+				() => undefined,
+			);
+			recording = await stopping;
 		} catch {
 			recording = null;
 		}
-		if (run !== runIdRef.current) return;
+		if (run !== runIdRef.current) {
+			if (recording !== null) await discardRecording(recording);
+			return;
+		}
 		if (recording === null) {
 			/* Nothing was captured — a stop that produced no file is the same reader
 			 * outcome as an empty transcript (D2's sentence). */
@@ -289,11 +301,15 @@ export const useDictation = (input: DictationInput): DictationState => {
 	}, [clearTimers, dispatch, endpoints]);
 
 	const openMic = useCallback(async () => {
-		/* The permission is asked HERE, at the press — never at first launch. */
-		const permission = await requestMicPermission();
-		/* Cancelled (or superseded) while the prompt was up: never leave a recorder
-		 * hot. The machine has already moved off `starting` if so. */
-		if (snapshotRef.current.phase !== "starting") return;
+		// Phase alone is ambiguous: cancel then retry returns to `starting`.
+		const run = ++runIdRef.current;
+		const isCurrent = () => run === runIdRef.current;
+		if (pendingMic.current) {
+			await pendingMic.current.catch(() => undefined);
+			if (!isCurrent()) return;
+		}
+		const permission = await requestMicPermission(isCurrent);
+		if (!isCurrent()) return;
 		if (permission !== "granted") {
 			/* The refusal is the dictation row's outcome line, not the composer's
 			 * error line (D6/U6/Q4, see `DictationOutcome`). `undetermined` is "we
@@ -303,9 +319,9 @@ export const useDictation = (input: DictationInput): DictationState => {
 		}
 		/* `permission` is passed so the recorder does not read it from the OS a second
 		 * time — one of the awaited round-trips between the press and `record()`. */
-		const active = await startRecording({ permission });
-		if (snapshotRef.current.phase !== "starting") {
-			if (active !== null) void active.cancel();
+		const active = await startRecording({ permission, isCurrent });
+		if (!isCurrent()) {
+			if (active !== null) await active.cancel();
 			return;
 		}
 		if (active === null) {
@@ -313,7 +329,6 @@ export const useDictation = (input: DictationInput): DictationState => {
 			return;
 		}
 		activeRef.current = active;
-		const run = runIdRef.current;
 		dispatch({ type: "mic-opened" });
 		setSeconds(0);
 		meter.set([]);
@@ -342,7 +357,7 @@ export const useDictation = (input: DictationInput): DictationState => {
 		abortRef.current = null;
 		const active = activeRef.current;
 		activeRef.current = null;
-		if (active !== null) void active.cancel();
+		if (active !== null) pendingMic.current = active.cancel();
 		meter.set([]);
 		setSeconds(0);
 	}, [clearTimers, meter]);
@@ -371,7 +386,7 @@ export const useDictation = (input: DictationInput): DictationState => {
 		)
 			return;
 		const { effects } = dispatch({ type: "press", sending });
-		if (effects.includes("open-mic")) void openMic();
+		if (effects.includes("open-mic")) pendingMic.current = openMic();
 	}, [
 		dispatch,
 		endpoints,
