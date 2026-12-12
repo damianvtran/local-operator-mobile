@@ -2050,6 +2050,7 @@ jobs:
             ${{ runner.temp }}/theme-proof/commands/*.log
             ${{ runner.temp }}/theme-proof/frames/**/*.png
             ${{ runner.temp }}/theme-proof/hierarchies/*.txt
+            ${{ runner.temp }}/theme-proof/maestro-debug/**
           retention-days: 14
           if-no-files-found: warn
   u08-geometry-proof:
