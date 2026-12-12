@@ -253,6 +253,23 @@ the five-device core sample alone. The inbox return-flow proof's PR-base export
 step only fires on a `pull_request` event, so a dispatched run captures that flow
 without its base baseline.
 
+## Offline sample (Android only)
+
+Dispatch `e2e.yml` with `proof_mode=android-play-sample` and the default
+`proof_stage=full` to run the harness preflight and the existing ephemeral
+Release APK job only. This is **not** a full E2E result or store submission.
+The disposable emulator uses 640×1280 pixels at 320 dpi (320×640 dp); it
+neither restores nor saves the shared AVD. No mock relay or password is
+created. Maestro runs only `e2e/maestro/play-readiness/offline-sample.yaml`,
+with `APP_ID` from that APK, once, without the full suite's retry or tag and
+rail captures. The normal `flows/*.yaml` glob does not include it.
+
+Check the run's SHA and `wm` output and inspect `maestro-screenshots` for
+Welcome, simulated replies, decisions, the agent result, the Bridge thread,
+project, document, settings, reset and clean re-entry. A successful host test
+validates the selection, not touch behavior or clipping on a real display.
+See the [app access instructions](publishing/google-play.md#101-android-app-access-offline-sample).
+
 ## Core device audit only (on demand)
 
 Dispatch `e2e.yml` with `proof_mode=core-audit-only` to run only the harness

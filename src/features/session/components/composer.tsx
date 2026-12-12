@@ -314,10 +314,7 @@ export type ComposerSkills = Pick<
 	onBlur: () => void;
 };
 
-export type ComposerProps = {
-	controls: ComposerControls;
-	draft: string;
-	onDraftChange: (text: string) => void;
+type ComposerMedia = {
 	images: PromptImage[];
 	onRemoveImage: (index: number) => void;
 	/** The attach sheet's chosen source. The sheet itself is this component's;
@@ -343,6 +340,18 @@ export type ComposerProps = {
 	 *  gets `micVisible: false`, and a computer that answered "no STT here"
 	 *  gets the set-up mic (`micSetup`) rather than no mic at all. */
 	voice?: DictationState | null;
+};
+
+/** A text-only host has no media capabilities. Don't merely hide the
+ * paperclip: probing the clipboard or mounting a paste target is a read. */
+type ComposerMode =
+	| ({ textOnly?: false } & ComposerMedia)
+	| ({ textOnly: true } & { [K in keyof ComposerMedia]?: never });
+
+export type ComposerProps = ComposerMode & {
+	controls: ComposerControls;
+	draft: string;
+	onDraftChange: (text: string) => void;
 	onSend: () => void;
 	/** Clears only the unsent editor, never retained/queued instructions. */
 	onClearDraft?: () => void;
@@ -719,10 +728,11 @@ const ContextRow = ({
 };
 
 export const Composer = ({
+	textOnly = false,
 	controls,
 	draft,
 	onDraftChange,
-	images,
+	images = [],
 	onRemoveImage,
 	onAttach,
 	onPasteFile,
@@ -868,7 +878,7 @@ export const Composer = ({
 	 * event when the payload is one this component owns. A paste with no image in
 	 * it — plain text — stays the field's own business. */
 	useEffect(() => {
-		if (Platform.OS !== "web") return;
+		if (textOnly || Platform.OS !== "web") return;
 		const node = rootRef.current as unknown as WebFieldNode | null;
 		if (node === null || typeof node.addEventListener !== "function") return;
 		const onPaste = (event: WebPasteEvent) => {
@@ -878,11 +888,11 @@ export const Composer = ({
 			/* The image must not ALSO land as the browser's default (a filename, at
 			 * best): what it becomes is an attachment, and only that. */
 			event.preventDefault();
-			pasteFileRef.current(image);
+			pasteFileRef.current?.(image);
 		};
 		node.addEventListener("paste", onPaste);
 		return () => node.removeEventListener("paste", onPaste);
-	}, []);
+	}, [textOnly]);
 
 	/* The dictation row's pieces, built once and laid out by the row below. Extracting
 	 * them keeps the two layouts — one line at 100 %, and the stacked pair past
@@ -1046,7 +1056,8 @@ export const Composer = ({
 	/* Offered while COMPOSING, not only while focused (`pasteOfferComposing`,
 	 *  TestFlight 753: a blur after the first paste hid the chip). */
 	const pasteOffer = useClipboardImageOffer(
-		pasteOfferComposing({ focused, draft, attachments: images.length }),
+		!textOnly &&
+			pasteOfferComposing({ focused, draft, attachments: images.length }),
 	);
 	/* The ONE keyboard frame the screen also caps against (`keyboard-frame.ts`). */
 	const keyboard = useKeyboardFrame();
@@ -1901,7 +1912,7 @@ export const Composer = ({
 									<Pressable
 										accessibilityRole={ROLE.button}
 										accessibilityLabel={`Remove attachment ${index + 1}`}
-										onPress={() => onRemoveImage(index)}
+										onPress={() => onRemoveImage?.(index)}
 										testID={composerAttachmentId(index)}
 										style={{
 											position: "absolute",
@@ -2308,27 +2319,28 @@ export const Composer = ({
 	 *  the row's one elastic chip, was squeezed to its 44 pt floor and read
 	 *  "Cl…"). The clipboard glyph is the attach sheet's own Paste glyph, and
 	 *  the words stay the control's accessible name and hint. */
-	const pasteChip = pasteOffer.visible ? (
-		<IconButton
-			accessibilityLabel={t("mobile.composer_input.paste.image")}
-			accessibilityHint={t("mobile.composer_input.paste.image_hint")}
-			icon={({ size }) => (
-				<ClipboardPaste size={size} color={attachInk} aria-hidden />
-			)}
-			size={ATTACH_GLYPH_PT}
-			disabled={attaching}
-			onPress={() => {
-				/* `"offer"`: an empty answer to THIS press is the iOS denial, not an
-				 *  empty clipboard, and is said as such (`pasteNothingLine`, U3). */
-				onAttach("paste", "offer");
-			}}
-			testID={CONTROL.composerPasteImage}
-		/>
-	) : null;
+	const pasteChip =
+		pasteOffer.visible && onAttach ? (
+			<IconButton
+				accessibilityLabel={t("mobile.composer_input.paste.image")}
+				accessibilityHint={t("mobile.composer_input.paste.image_hint")}
+				icon={({ size }) => (
+					<ClipboardPaste size={size} color={attachInk} aria-hidden />
+				)}
+				size={ATTACH_GLYPH_PT}
+				disabled={attaching}
+				onPress={() => {
+					/* `"offer"`: an empty answer to THIS press is the iOS denial, not an
+					 *  empty clipboard, and is said as such (`pasteNothingLine`, U3). */
+					onAttach("paste", "offer");
+				}}
+				testID={CONTROL.composerPasteImage}
+			/>
+		) : null;
 	/* Web only: a native press on Attach proves the pick in flight is not on
 	 *  screen, and recovers it (`attachLocksWhilePicking`). */
 	const attachLocked = attaching && attachLocksWhilePicking(Platform.OS);
-	const attach = (
+	const attach = textOnly ? null : (
 		<Pressable
 			style={{ minWidth: TOUCH_FLOOR, minHeight: TOUCH_FLOOR }}
 			className="items-center justify-center"
@@ -2530,7 +2542,7 @@ export const Composer = ({
 
 	/* One attach sheet instance, rendered once by the shell: the dock's two rows
 	 *  are layout, so the sheet must not be mounted twice. */
-	const attachSheet = (
+	const attachSheet = !onAttach ? null : (
 		<AttachSheet
 			visible={attachSheetOpen}
 			onClose={() => setAttachSheetOpen(false)}

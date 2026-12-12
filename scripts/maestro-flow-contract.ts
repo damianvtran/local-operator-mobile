@@ -582,7 +582,7 @@ export function checkEmulatorGate(workflow: string) {
 	assert(flows !== undefined, "the flows invocation must exist");
 	assert(
 		flows.includes(
-			'run_flows "$@" || { [ "$ANDROID_PLAY_READINESS" != true ] && [ "$ANDROID_PLAY_SETTINGS" != true ]',
+			'run_flows "$@" || { [ "$ANDROID_PLAY_READINESS" != true ] && [ "$ANDROID_PLAY_SETTINGS" != true ] && [ "$ANDROID_PLAY_SAMPLE" != true ]',
 		),
 		"only the full flow set may retry",
 	);
@@ -1296,6 +1296,7 @@ export const maestroChecks: [string, () => void][] = [
 			const settings = "e2e/maestro/flows/07-settings-theme-scale.yaml";
 			const targets = {
 				settings: [settings],
+				sample: ["e2e/maestro/play-readiness/offline-sample.yaml"],
 				readiness: [
 					"e2e/maestro/flows/02-tunnel-pick.yaml",
 					settings,
@@ -1308,11 +1309,14 @@ export const maestroChecks: [string, () => void][] = [
 			// Exercise those exact lines with no external commands on PATH.
 			const stubs = `
 sh() { :; }
-adb() { :; }
-cat() { printf synthetic-password; }
+adb() { if [ "$2" = wm ]; then printf '%s\n' "$*"; fi; }
+cat() { if [ "$ANDROID_PLAY_SAMPLE" = true ]; then echo "unexpected credential read" >&2; fi; printf synthetic-password; }
 curl() { echo reset; }
 bash() { printf '%s\\n' "$1"; }
 maestro() {
+  if [ "$ANDROID_PLAY_SAMPLE" = true ]; then
+    [ "$1 $2 $3 $4 $5" = "test -e APP_ID=$APP_ID --test-output-dir $RUNNER_TEMP/maestro-screenshots" ] || return 1
+  fi
   while [ "$#" -gt 0 ] && [ "$1" != --test-output-dir ]; do shift; done
   shift 2 || return 1
   printf maestro; printf ' <%s>' "$@"; printf '\\n'
@@ -1333,6 +1337,7 @@ maestro() {
 							NODE_ENV: "test",
 							PATH: "/dev/null",
 							ANDROID_PLAY_SETTINGS: String(mode === "settings"),
+							ANDROID_PLAY_SAMPLE: String(mode === "sample"),
 							ANDROID_PLAY_READINESS: String(mode === "readiness"),
 							MAESTRO_RC: firstFails ? "23" : "0",
 							APP_ID: "com.example.probe",
@@ -1360,6 +1365,14 @@ maestro() {
 				assert.deepEqual(
 					trace.map((row) => (row.startsWith("::warning ") ? "retry" : row)),
 					[
+						...(mode === "sample"
+							? [
+									"shell wm size 640x1280",
+									"shell wm density 320",
+									"shell wm size",
+									"shell wm density",
+								]
+							: []),
 						call,
 						...(full && firstFails ? ["retry", "reset", call] : []),
 						...(full
@@ -1372,7 +1385,7 @@ maestro() {
 					`${mode}: wrong flow selection or follow-up`,
 				);
 			};
-			for (const mode of ["settings", "readiness", "full"] as const)
+			for (const mode of ["settings", "readiness", "sample", "full"] as const)
 				for (const firstFails of [false, true])
 					check(workflow, mode, firstFails);
 			const flowLine = emulatorScriptLines(workflow).find((line) =>
@@ -1387,6 +1400,19 @@ maestro() {
 			assert.notEqual(extra, workflow);
 			assert.throws(() => check(extra, "settings", false), playSelectionError);
 			assert.throws(() => check(swallowed, "settings", true), playStatusError);
+			assert.throws(() => check(swallowed, "sample", true), playStatusError);
+			assert.throws(
+				() =>
+					check(
+						workflow.replace(
+							"then maestro test -e APP_ID=",
+							"then maestro test -e RELAY_URL=unexpected -e APP_ID=",
+						),
+						"sample",
+						false,
+					),
+				playStatusError,
+			);
 		},
 	],
 	[

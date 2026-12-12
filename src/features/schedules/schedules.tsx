@@ -366,7 +366,7 @@ const allMonitorRows = (
  *  rather than wrapping (audit U-04/U-07, which reads a multi-line clamp as
  *  clipped text) — the honesty this surface exists for is exactly that
  *  sentence staying readable. */
-const WakeEntry = ({
+export const WakeEntry = ({
 	entry,
 	expanded,
 	onToggle,

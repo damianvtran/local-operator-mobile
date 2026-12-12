@@ -1,0 +1,223 @@
+# Manual android-play-sample only. No helper, fixture credentials, URL or
+# account. Use the same first-launch wait as the other Play readiness flow.
+appId: ${APP_ID}
+name: "Android Play — offline sample, 320x640 dp"
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: "welcome-screen"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "welcome-privacy-policy"
+    direction: DOWN
+- assertVisible:
+    id: "welcome-sample"
+- takeScreenshot: "sample-01-welcome"
+- tapOn:
+    id: "welcome-sample"
+- assertVisible: "Offline sample"
+- assertNotVisible:
+    id: "welcome-connect"
+- takeScreenshot: "sample-02-home"
+- tapOn:
+    id: "sample-new"
+- assertVisible:
+    id: "composer-send"
+    enabled: false
+- assertNotVisible:
+    id: "composer-attach"
+- assertNotVisible:
+    id: "composer-mic"
+- tapOn:
+    id: "composer-input"
+- inputText: "Sky notes"
+- hideKeyboard
+- tapOn:
+    id: "composer-send"
+    enabled: true
+- extendedWaitUntil:
+    visible:
+      id: "transcript-row-chat-4-1"
+    timeout: 15000
+- assertVisible: ".*simulated reply.*"
+- takeScreenshot: "sample-03-reply"
+- tapOn:
+    id: "sample-back"
+- tapOn:
+    id: "sample-open-inbox"
+- assertVisible:
+    id: "notification-row-sample-ask"
+- takeScreenshot: "sample-04-inbox"
+- tapOn:
+    id: "notification-row-sample-approval"
+- assertVisible:
+    id: "pending-approve"
+- takeScreenshot: "sample-05-approval"
+- tapOn:
+    id: "pending-approve"
+- assertVisible: ".*No file was written.*"
+- assertNotVisible:
+    id: "pending-approve"
+- tapOn:
+    id: "sample-back"
+- assertNotVisible:
+    id: "notification-row-sample-approval"
+- tapOn:
+    id: "notification-row-sample-ask"
+- assertVisible:
+    id: "pending-ask-submit"
+    enabled: false
+- tapOn:
+    id: "ask-option-0"
+- tapOn:
+    id: "pending-ask-submit"
+    enabled: true
+- scrollUntilVisible:
+    element:
+      text: ".*Map choice recorded.*Northern sky.*"
+    direction: DOWN
+- takeScreenshot: "sample-06-answer"
+- tapOn:
+    id: "sample-back"
+- assertVisible:
+    id: "sample-caught-up"
+- tapOn:
+    id: "sample-back"
+- scrollUntilVisible:
+    element:
+      id: "sample-session-guide"
+    direction: DOWN
+- tapOn:
+    id: "sample-session-guide"
+- scrollUntilVisible:
+    element:
+      id: "subagent-chip-Vega"
+    direction: DOWN
+- takeScreenshot: "sample-07-agents"
+- tapOn:
+    id: "subagent-chip-Vega"
+- assertVisible:
+    id: "sample-agent-result"
+- takeScreenshot: "sample-08-result"
+- tapOn:
+    id: "sample-back"
+- tapOn:
+    id: "sample-back"
+- tapOn:
+    id: "sample-open-bridge"
+- assertVisible:
+    id: "sample-room-sample-sky"
+- takeScreenshot: "sample-09-team"
+- tapOn:
+    id: "sample-room-sample-sky"
+- tapOn:
+    id: "team-bridge-reply-thread-open-sample-sky-1"
+- assertVisible:
+    id: "team-bridge-send"
+    enabled: false
+- tapOn:
+    id: "team-bridge-message-input"
+- inputText: "Ready tonight"
+- hideKeyboard
+- tapOn:
+    id: "team-bridge-send"
+    enabled: true
+- scrollUntilVisible:
+    element:
+      text: ".*No one else can see these messages.*"
+    direction: DOWN
+- takeScreenshot: "sample-10-thread"
+- tapOn:
+    id: "sample-back"
+- tapOn:
+    id: "sample-back"
+- tapOn:
+    id: "sample-back"
+- scrollUntilVisible:
+    element:
+      id: "sample-open-project"
+    direction: DOWN
+- tapOn:
+    id: "sample-open-project"
+- assertVisible:
+    id: "sample-add-milestone"
+- takeScreenshot: "sample-11-project"
+- tapOn:
+    id: "sample-back"
+- scrollUntilVisible:
+    element:
+      id: "sample-open-library"
+    direction: DOWN
+- tapOn:
+    id: "sample-open-library"
+- tapOn:
+    id: "library-tile-sample-guide"
+- assertVisible:
+    id: "sample-document-body"
+- takeScreenshot: "sample-12-document"
+- tapOn:
+    id: "sample-back"
+- tapOn:
+    id: "sample-back"
+- scrollUntilVisible:
+    element:
+      id: "sample-open-settings"
+    direction: DOWN
+- tapOn:
+    id: "sample-open-settings"
+- assertVisible:
+    id: "sample-show-ended"
+- takeScreenshot: "sample-13-settings"
+- scrollUntilVisible:
+    element:
+      id: "sample-settings-reset"
+    direction: DOWN
+- tapOn:
+    id: "sample-settings-reset"
+- tapOn:
+    id: "dialog-confirm"
+- assertVisible:
+    id: "sample-home"
+- tapOn:
+    id: "sample-open-inbox"
+- assertVisible:
+    id: "notification-row-sample-approval"
+- assertVisible:
+    id: "notification-row-sample-ask"
+- takeScreenshot: "sample-14-reset"
+- tapOn:
+    id: "sample-back"
+# Exit with an unsent draft. Opening a fresh sample must not restore it.
+- tapOn:
+    id: "sample-new"
+- tapOn:
+    id: "composer-input"
+- inputText: "Unsent note"
+- hideKeyboard
+- assertVisible: "Unsent note"
+- tapOn:
+    id: "sample-exit"
+- assertVisible:
+    id: "welcome-screen"
+- scrollUntilVisible:
+    element:
+      id: "welcome-sample"
+    direction: DOWN
+- tapOn:
+    id: "welcome-sample"
+- tapOn:
+    id: "sample-new"
+- assertNotVisible: "Unsent note"
+- assertVisible:
+    id: "composer-send"
+    enabled: false
+- takeScreenshot: "sample-15-clean-entry"
+- tapOn:
+    id: "sample-exit"
+- assertVisible:
+    id: "welcome-connect"
+- assertNotVisible:
+    id: "sample-exit"
