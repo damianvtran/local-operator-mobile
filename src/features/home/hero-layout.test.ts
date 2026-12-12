@@ -20,6 +20,8 @@ import {
 const DRAWS_PILL_MARK = /size=\{marks\.mark\}/;
 const DRAWS_PILL_CHEVRON = /size=\{marks\.chevron\}/;
 const FIXED_PILL_CHEVRON = /<ChevronDown size=\{14\}/;
+const RESTRICTS_TITLE_REFLOW =
+	/numberOfLines|adjustsFontSizeToFit|allowFontScaling/;
 
 /* Design spec §2: the hero is optically centred in the band between the header
  * and the composer STACK, clamped 24 pt from both ends, on the 4 pt scale. */
@@ -122,6 +124,15 @@ describe("the hero is a centred stack: mark, greeting, rows", () => {
 	it("steps the greeting one size down the scale, by token", () => {
 		expect(splash).toContain('headline ? "text-title" : "text-heading"');
 		expect(splash).not.toContain("text-display");
+	});
+
+	it("borrows a single spacing step for the Android headline, never shrinking the text", () => {
+		const greeting = block.slice(
+			block.indexOf("ref={greetingRef}"),
+			block.indexOf("</Text>"),
+		);
+		expect(greeting).toContain('headline && "android:-mx-1"');
+		expect(greeting).not.toMatch(RESTRICTS_TITLE_REFLOW);
 	});
 
 	it("draws no suggestion rows in the hero: the bottom of the band is the work list's", () => {

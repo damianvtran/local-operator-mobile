@@ -449,11 +449,8 @@ const css = (): string => {
 	out.push(
 		"\t/* ---- faces: the kit's three, with their documented fallbacks ---- */",
 	);
-	for (const [name, typeface] of entries(
-		tokens.type.faces,
-		face,
-		"type.faces",
-	)) {
+	const faces = entries(tokens.type.faces, face, "type.faces");
+	for (const [name, typeface] of faces) {
 		out.push(
 			"\t--font-" +
 				name +
@@ -667,6 +664,17 @@ const css = (): string => {
 	out.push(" */");
 	out.push("@layer theme {");
 	out.push("\t:root {");
+	// Uniwind passes a CSS stack through as one literal name on Android.
+	// Match the XML families registered by expo-font instead; Android still
+	// supplies fallback glyphs for scripts the bundled faces don't cover.
+	out.push("\t\t/* Android needs one registered family, not a CSS stack. */");
+	out.push("\t\t@variant android {");
+	for (const [name, typeface] of faces) {
+		if (Object.values(typeSteps).some((step) => step.face === name)) {
+			out.push(`\t\t\t--font-${name}: '${typeface.family}';`);
+		}
+	}
+	out.push("\t\t}");
 	for (const theme of THEMES) {
 		out.push(
 			"\t\t/* " +

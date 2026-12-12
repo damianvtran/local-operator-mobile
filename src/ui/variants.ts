@@ -85,15 +85,26 @@ export type ButtonSize = "sm" | "md" | "lg" | "icon" | "fab";
  * `fab` keep fixed boxes: they carry no label, so nothing can wrap.
  */
 const BUTTON_SIZES: Record<ButtonSize, string> = {
-	sm: "min-h-8 px-3 gap-1.5",
-	md: "min-h-11 px-4 gap-2",
+	sm: "min-h-8",
+	md: "min-h-11",
 	// `lg` is 50pt (`tokens.json` size.controls.lg.height), the one height that is
 	// not on the 4pt scale, so no numeric `min-h-*` step exists for it. HAND-WRITTEN:
 	// changing the token regenerates nothing here, and `BUTTON_VISUAL_HEIGHT.lg`
 	// below must move with it.
-	lg: "min-h-[50px] px-6 gap-2.5",
+	lg: "min-h-[50px]",
 	icon: "h-11 w-11",
 	fab: "h-14 w-14",
+};
+
+// Android lends one spacing step on each side to the label's drawing
+// area. Button restores it on the OUTSIDE of any adjacent icon, so the
+// resting insets, icon gaps and intrinsic width stay the kit's (§ 2).
+// Choose the set explicitly: Uniwind can collapse grouped android: rules
+// into unconditional native styles, which would also shrink iOS buttons.
+const BUTTON_INSETS = {
+	sm: { standard: "px-3 gap-1.5", android: "px-2 gap-0.5" },
+	md: { standard: "px-4 gap-2", android: "px-3 gap-1" },
+	lg: { standard: "px-6 gap-2.5", android: "px-5 gap-1.5" },
 };
 
 const BUTTON_TEXT: Record<ButtonSize, string> = {
@@ -160,6 +171,7 @@ export const buttonClasses = (
 	variant: ButtonVariant,
 	size: ButtonSize,
 	state: ControlState = {},
+	platform?: string,
 ): string => {
 	const base =
 		"flex-row items-center justify-center rounded-sm border font-medium";
@@ -168,7 +180,11 @@ export const buttonClasses = (
 		: state.pressed
 			? BUTTON_VARIANTS[variant].pressed
 			: BUTTON_VARIANTS[variant].rest;
-	return cx(base, BUTTON_SIZES[size], BUTTON_TEXT[size], look);
+	const inset =
+		size !== "icon" &&
+		size !== "fab" &&
+		BUTTON_INSETS[size][platform === "android" ? "android" : "standard"];
+	return cx(base, BUTTON_SIZES[size], inset, BUTTON_TEXT[size], look);
 };
 
 /* -------------------------------------------------------------------------- */

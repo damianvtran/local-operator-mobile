@@ -39,6 +39,29 @@ const color = (path: string, theme: "light" | "dark"): string => {
 	return value;
 };
 
+// Android's ReactFontManager looks up a family, not the TTF's internal
+// name. Only expo-font's XML form registers the family and its weights;
+// plain paths only support exact asset basenames like JetBrainsMono-Regular.
+// RN applies numeric weights on API 28+; on earlier Android it picks the
+// family's nearest normal/bold style (ReactFontManager.TypefaceStyle).
+const nativeFontFamilies = [
+	{
+		fontFamily: "Figtree",
+		fontDefinitions: [
+			{ path: "./design/fonts/Figtree-Regular.ttf", weight: 400 },
+			{ path: "./design/fonts/Figtree-Medium.ttf", weight: 500 },
+			{ path: "./design/fonts/Figtree-SemiBold.ttf", weight: 600 },
+		],
+	},
+	{
+		fontFamily: "JetBrains Mono",
+		fontDefinitions: [
+			{ path: "./design/fonts/JetBrainsMono-Regular.ttf", weight: 400 },
+			{ path: "./design/fonts/JetBrainsMono-SemiBold.ttf", weight: 600 },
+		],
+	},
+];
+
 /**
  * The bundled notification sounds, as project-relative paths for the
  * expo-notifications plugin. Read from the export manifest (plain JSON, for
@@ -442,16 +465,22 @@ const config: ExpoConfig = {
 				// upstream Figtree variable file additionally names its family
 				// "Figtree Light" (its typographic family is `Figtree`, its family record is
 				// not), which is a family a style asking for `Figtree` never matches.
-				// The weights are exactly the ones the type ramp uses, so no step renders a
-				// synthesised weight. The web target uses the woff2 files instead — see
+				// Embed just the weights the type ramp uses. The web target uses
+				// the woff2 files instead — see
 				// `design/fonts/README.md`.
-				fonts: [
-					"./design/fonts/Figtree-Regular.ttf",
-					"./design/fonts/Figtree-Medium.ttf",
-					"./design/fonts/Figtree-SemiBold.ttf",
-					"./design/fonts/JetBrainsMono-Regular.ttf",
-					"./design/fonts/JetBrainsMono-SemiBold.ttf",
-				],
+				ios: {
+					fonts: nativeFontFamilies.flatMap(({ fontDefinitions }) =>
+						fontDefinitions.map(({ path }) => path),
+					),
+				},
+				android: {
+					fonts: [
+						...nativeFontFamilies,
+						// Markdown and diagrams also request the exact asset basename
+						// (NATIVE_MONO_FAMILY), independently of the theme family.
+						"./design/fonts/JetBrainsMono-Regular.ttf",
+					],
+				},
 			},
 		],
 		"expo-image",

@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { type ReactNode, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
 	useConnection,
@@ -13,6 +13,7 @@ import { isRelayError } from "@/relay";
 import { CONTROL, SURFACE } from "@/ui/a11y";
 import { BackButton } from "@/ui/components/back-button";
 import { Button } from "@/ui/components/button";
+import { cx } from "@/ui/variants";
 
 /** Fail closed before mounting session readers on an older relay. Once admitted,
  * keep the screen mounted through offline/permission/listing changes: throwing
@@ -67,7 +68,12 @@ export function RemoteSessionGate({
 			<View className="flex-1 justify-center gap-4">
 				<Text
 					accessibilityRole="header"
-					className="text-lg font-semibold text-ink"
+					// Stock text-lg has no kit face. Gate the class here: Uniwind
+					// 1.12 also emits the prefixed font utility on iOS.
+					className={cx(
+						"text-lg font-semibold text-ink",
+						Platform.OS === "android" && "font-sans",
+					)}
 				>
 					{t("mobile.remote_sessions.title")}
 				</Text>

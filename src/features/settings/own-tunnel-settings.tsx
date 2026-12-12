@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 
 import { useConnection } from "@/features/auth/connection-provider";
 import { runTunnelTest } from "@/features/auth/tunnel-test";
@@ -16,7 +16,7 @@ import { Button } from "@/ui/components/button";
 import { Dialog } from "@/ui/components/dialog";
 import { Input } from "@/ui/components/input";
 import { SectionHeader } from "@/ui/components/section-header";
-import { useComposedDir } from "@/ui/direction";
+import { LTR_TEXT, useComposedDir } from "@/ui/direction";
 
 /**
  * The saved own-tunnel, under Settings: edit it, test it again, remove it.
@@ -116,8 +116,18 @@ export const OwnTunnelSettings = () => {
 				<View className="gap-2">
 					{/* Mono: a host:port is exactly the voice brand-kit § 3.5 rations mono
 					 *  to (paths, ids, hosts), and it is the string a reader compares
-					 *  character by character against what their tunnel printed (N1). */}
-					<Text className="text-mono-sm text-ink" numberOfLines={1}>
+					 *  character by character against what their tunnel printed (N1).
+					 *  At large Android scales the port needs a second line. Use an LTR
+					 *  layout too: Android does not honour writingDirection alone. */}
+					<Text
+						className="text-mono-sm text-ink"
+						numberOfLines={Platform.OS === "android" ? undefined : 1}
+						style={
+							Platform.OS === "android"
+								? { ...LTR_TEXT, direction: "ltr" }
+								: undefined
+						}
+					>
 						{saved.baseUrl}
 					</Text>
 					<Text className="text-body-sm text-ink-dim">
