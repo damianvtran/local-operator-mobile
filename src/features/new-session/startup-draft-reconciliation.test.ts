@@ -12,6 +12,7 @@ const disk = vi.hoisted(() => ({
 	failedWrites: 0,
 	erased: 0,
 	uuid: 0,
+	beforeSet: null as ((family: string) => Promise<void>) | null,
 }));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 vi.mock("expo-crypto", () => ({
@@ -40,6 +41,7 @@ vi.mock("@/features/session/native-private-store", () => ({
 		return {
 			get: async (key: string) => store.get(key) ?? null,
 			set: async (key: string, value: string) => {
+				if (disk.beforeSet) await disk.beforeSet(family);
 				if (family === "recovery" && key !== "authority" && disk.failWrite) {
 					disk.failedWrites++;
 					throw new Error("synthetic vault write failed");
@@ -155,7 +157,71 @@ beforeEach(() => {
 	disk.removals = 0;
 	disk.failedWrites = 0;
 	disk.erased = 0;
+	disk.beforeSet = null;
 	storage = new SecureStorage(memorySecureStore());
+});
+it("does not queue a stale ordinary acknowledgement for each fast vault reply", async () => {
+	const p = await restart("owner-a");
+	const owner = await p.runtime.openStartup(p.admitted, client);
+	const blocked = Promise.withResolvers<void>();
+	const started = Promise.withResolvers<void>();
+	let ordinary = 0;
+	disk.beforeSet = async (family) => {
+		if (family !== "startup") return;
+		ordinary++;
+		started.resolve();
+		await blocked.promise;
+	};
+	const image = { mime_type: "image/png", data_b64: "YQ==" };
+	owner.edit("", [image]);
+	await started.promise;
+	for (const text of ["a", "ab", "abc"]) {
+		await p.recovery.awaitDraftRecoveryWrites();
+		owner.edit(text, owner.snapshot().draft.images);
+	}
+	await p.recovery.awaitDraftRecoveryWrites();
+	blocked.resolve();
+	await owner.flush();
+	await owner.quiesce();
+	expect(ordinary).toBe(3); // First write, latest editor and its acknowledgement.
+	expect(owner.snapshot().draft).toEqual({ text: "abc", images: [image] });
+});
+
+it("bounds photo checkpoints while both writers are busy and recovers the last edit", async () => {
+	const p = await restart("owner-a");
+	const owner = await p.runtime.openStartup(p.admitted, client);
+	const image = {
+		mime_type: "image/jpeg",
+		data_b64: "/9j/".repeat(1024 * 1024),
+	};
+	const blocked = Promise.withResolvers<void>();
+	const started = Promise.withResolvers<void>();
+	const writes: string[] = [];
+	disk.beforeSet = async (family) => {
+		writes.push(family);
+		if (writes.includes("startup") && writes.includes("recovery"))
+			started.resolve();
+		await blocked.promise;
+	};
+	owner.edit("", [image]);
+	await started.promise;
+	const images = owner.snapshot().draft.images;
+	const text = "Look at this";
+	for (let n = 1; n <= text.length; n++)
+		owner.edit(text.slice(0, n), owner.snapshot().draft.images);
+	blocked.resolve();
+	await owner.flush();
+	await p.recovery.awaitDraftRecoveryWrites();
+	await owner.quiesce();
+	// Each writer has just its in-flight photo and one latest value. Ordinary
+	// storage also records the acknowledgement of that final vault write.
+	expect(writes.filter((f) => f === "recovery")).toHaveLength(2);
+	expect(writes.filter((f) => f === "startup")).toHaveLength(3);
+	expect(owner.snapshot().draft.images === images).toBe(true);
+	await p.auth.startupAuthorizationLifecycle.revoke();
+	const fresh = await restart("owner-a");
+	const restored = await fresh.runtime.openStartup(fresh.admitted, client);
+	expect(restored.snapshot().draft).toEqual({ text, images: [image] });
 });
 for (const kind of ["startup", "legacy"] as const)
 	describe(`${kind}: real vault across JS restart and actual auth retirement`, () => {

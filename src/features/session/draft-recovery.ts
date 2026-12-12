@@ -115,7 +115,7 @@ export async function readRecoveryDraft(
 }
 export async function writeRecoveryDraft(
 	key: string,
-	value: string,
+	value: string | (() => string),
 	scope: string | null,
 ): Promise<void> {
 	if (Platform.OS !== "web" && admitted(scope)) {

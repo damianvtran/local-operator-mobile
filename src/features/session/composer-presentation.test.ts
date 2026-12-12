@@ -260,8 +260,8 @@ describe("the controls row's trailing slot (UX U2 / U7, design D2)", () => {
 		expect(at(true, false)).toBe("mic");
 	});
 
-	it("puts ✓ there while recording rather than a disabled Send (U7)", () => {
-		expect(at(true, true)).toBe("finish");
+	it("leaves recording controls on the waveform, even while empty", () => {
+		expect(at(true, true)).toBe("actions");
 	});
 
 	it("falls back to Stop/Send when no mic renders at all", () => {
@@ -269,15 +269,45 @@ describe("the controls row's trailing slot (UX U2 / U7, design D2)", () => {
 		expect(at(true, true, false)).toBe("actions");
 	});
 
-	it("moves ✓ rather than copying it: one finish control (D2)", () => {
-		const COMPOSER = read("src/features/session/components/composer.tsx");
-		expect(COMPOSER).toContain(
-			'voice.phase === "recording" && finishOnRow ? dictationFinish : null',
+	it("isolates the native thumbnail from draft, clock and level updates", () => {
+		const component = read("src/features/session/components/composer.tsx");
+		expect(component).toContain("const AttachmentThumbnail = memo(");
+		expect(component).toContain(
+			"<AttachmentThumbnail image={image} index={index} />",
 		);
-		expect(COMPOSER).toContain('dictationControls(trailing !== "finish")');
-		expect(
-			COMPOSER.match(/testID=\{CONTROL\.composerDictationFinish\}/g),
-		).toHaveLength(1);
+		const uri = component.indexOf(";base64,");
+		expect(uri).toBeGreaterThan(
+			component.indexOf("const AttachmentThumbnail ="),
+		);
+		expect(uri).toBeLessThan(component.indexOf("const attachmentSummary"));
+	});
+
+	it("keeps a single cancel/finish pair in the waveform row at both text sizes", () => {
+		const component = read("src/features/session/components/composer.tsx");
+		const pair = component.slice(
+			component.indexOf("const dictationControls ="),
+			component.indexOf("const [receiptHeight"),
+		);
+		expect(pair).toContain("composerDictationMeter");
+		expect(pair).toContain("composerDictationTimer");
+		for (const id of ["composerDictationCancel", "composerDictationFinish"]) {
+			expect(pair).toContain(id);
+			expect(component.split(id)).toHaveLength(2);
+		}
+		// The spinner occupies ✓'s slot. A second tap there must never hit ✕.
+		const waiting = pair.slice(pair.indexOf("composerDictationFinish"));
+		expect(waiting).toContain('voice.phase === "transcribing"');
+		expect(waiting).toContain("<ActivityIndicator");
+		expect(waiting).toContain("width: TOUCH_FLOOR");
+		expect(waiting).toContain('pointerEvents="none"');
+		expect(waiting).toContain("aria-hidden");
+		const row = component.slice(
+			component.indexOf("const dictationRow ="),
+			component.indexOf("const main ="),
+		);
+		expect(row.match(/\{dictationControls\}/g)).toHaveLength(2);
+		expect(row).not.toContain("bg-danger-wash");
+		expect(row).not.toContain("border-danger-border");
 	});
 });
 
@@ -538,23 +568,6 @@ describe("a take that starts from the pill drops the dead Send (R2)", () => {
 			).toBe(false);
 	});
 
-	it("leaves the trailing-slot rule alone: mic or finish, in the slot Send vacates", () => {
-		expect(
-			controlsTrailing({
-				openForDictationOnly: true,
-				recording: false,
-				micShown: true,
-			}),
-		).toBe("mic");
-		expect(
-			controlsTrailing({
-				openForDictationOnly: true,
-				recording: true,
-				micShown: true,
-			}),
-		).toBe("finish");
-	});
-
 	it("is wired: the mic press records where it began and the card arm honours it", () => {
 		const component = read("src/features/session/components/composer.tsx");
 		expect(component).toContain("onPress={pressMic}");
@@ -687,20 +700,22 @@ describe("a blank draft and the dictation card (R2-2)", () => {
 				micShown: true,
 			});
 
-		it("whenever Send is dropped the slot holds the mic or the finish tick", () => {
+		it("drops Send only for a visible mic and never moves recording controls to the toolbar", () => {
 			let dropped = 0;
 			for (const c of cases) {
 				const { trailing, dropSend } = slots(c);
+				if (c.phase === "recording")
+					expect(trailing, JSON.stringify(c)).toBe("actions");
 				if (dropSend) {
 					dropped++;
-					expect(["mic", "finish"], JSON.stringify(c)).toContain(trailing);
+					expect(trailing, JSON.stringify(c)).toBe("mic");
 				}
 			}
 			/* The matrix must actually reach the case, or this proves nothing. */
 			expect(dropped).toBeGreaterThan(0);
 		});
 
-		it("a blank draft on the card with a take begun on the pill: the tick takes the slot", () => {
+		it("a blank draft recording begun on the pill keeps the same toolbar as a photo", () => {
 			expect(
 				dictationSlots({
 					facts: { ...empty, draft: " ", shrunk: true, dictation: true },
@@ -709,7 +724,7 @@ describe("a blank draft and the dictation card (R2-2)", () => {
 					recording: true,
 					micShown: true,
 				}),
-			).toEqual({ trailing: "finish", dropSend: true });
+			).toEqual({ trailing: "actions", dropSend: false });
 		});
 
 		it("short landscape keeps its Send and `actions` for ' ' through a take", () => {
