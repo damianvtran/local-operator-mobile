@@ -24,6 +24,8 @@ import {
 	SectionHeader,
 	Sheet,
 } from "@/ui/components";
+import { type SampleAccess, SampleAccessSettings } from "./access";
+import type { Room } from "./bridge";
 import { SampleRunSettings } from "./session";
 import type { RunSettings, SampleSession } from "./sessions";
 
@@ -443,12 +445,16 @@ export function SampleSchedule({
 }
 
 export function SampleSettings({
+	access,
+	rooms,
 	settings,
 	onChange,
 	showEnded,
 	onEnded,
 	onReset,
 }: {
+	access: SampleAccess;
+	rooms: Room[];
 	settings: RunSettings;
 	onChange: (settings: RunSettings) => void;
 	showEnded: boolean;
@@ -476,6 +482,7 @@ export function SampleSettings({
 				onPress={() => onEnded(!showEnded)}
 				testID={CONTROL.sampleShowEnded}
 			/>
+			<SampleAccessSettings access={access} rooms={rooms} />
 			<SectionHeader label={t("mobile.settings.section.about")} />
 			<Text className="text-body-sm text-ink-muted">
 				{t("mobile.sample.limits")}

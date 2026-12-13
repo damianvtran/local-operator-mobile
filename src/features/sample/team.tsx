@@ -55,14 +55,24 @@ import {
 	Sheet,
 } from "@/ui/components";
 import { TOUCH_FLOOR } from "@/ui/layout";
-import { blankDraft, people, post, type Room, react } from "./bridge";
+import { OrganizationPicker, type SampleAccess } from "./access";
+import {
+	blankDraft,
+	organizationName,
+	people,
+	post,
+	type Room,
+	react,
+} from "./bridge";
 
 export type ChatPage = { kind: "chat"; id: string; root?: string };
 
 export function TeamDirectory({
+	access,
 	rooms,
 	open,
 }: {
+	access: SampleAccess;
 	rooms: Room[];
 	open: (id: string) => void;
 }) {
@@ -72,11 +82,15 @@ export function TeamDirectory({
 				{t("mobile.team_bridge.title")}
 			</Text>
 			<Text className="text-body-sm text-ink-muted">
-				{t("mobile.sample.bridge")}
+				{t(
+					access.account === "team"
+						? "mobile.sample.bridge"
+						: "mobile.sample.personal_limits",
+				)}
 			</Text>
-			<Text className="text-body font-semibold text-ink">
-				{t("mobile.sample.channel")}
-			</Text>
+			{access.account === "team" ? (
+				<OrganizationPicker access={access} />
+			) : null}
 			{rooms.map(({ conversation }) => (
 				<View key={conversation.id}>
 					<SectionHeader
@@ -146,7 +160,7 @@ export function SampleThread({
 		selfAccountId: "sample-me",
 	});
 	const mentions = mentionView(draft, candidates);
-	const directory = people();
+	const directory = people(conversation.tenant_id);
 	const person = directory[0];
 	const reply = (id: string) =>
 		open({ kind: "chat", id: conversation.id, root: id });
@@ -170,7 +184,9 @@ export function SampleThread({
 							? t("mobile.team_bridge.reply_thread.title")
 							: (conversation.name ?? "")
 					}
-					subtitle={root ? conversation.name : t("mobile.sample.channel")}
+					subtitle={
+						root ? conversation.name : organizationName(conversation.tenant_id)
+					}
 				/>
 				<IconButton
 					testID={CONTROL.sampleRoomNotifications}

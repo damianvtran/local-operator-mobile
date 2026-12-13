@@ -8,6 +8,10 @@ import type {
 } from "@/team-bridge/contract";
 import { toggleReaction } from "@/team-bridge/reactions";
 
+export type SampleOrganization = "sample-club" | "sample-studio";
+export const organizationName = (id: string) =>
+	t(id === "sample-club" ? "mobile.sample.channel" : "mobile.sample.studio");
+
 export interface Room {
 	conversation: Conversation;
 	messages: Message[];
@@ -36,7 +40,7 @@ function member(
 	};
 }
 
-export const people = (): DirectoryMember[] => [
+export const people = (tenant: string): DirectoryMember[] => [
 	{
 		account_id: "sample-mina",
 		display_label: "Mina",
@@ -44,7 +48,7 @@ export const people = (): DirectoryMember[] => [
 		bridge_enabled: true,
 		bridge_state: "active",
 		profile: {
-			title: t("mobile.sample.channel"),
+			title: organizationName(tenant),
 			description: t("mobile.sample.prompt"),
 		},
 	},
@@ -70,7 +74,7 @@ function message(
 	};
 }
 
-export function sampleRooms(now: Date): Room[] {
+export function sampleRooms(now: Date, tenant: SampleOrganization): Room[] {
 	const at = now.toISOString();
 	const me = member("sample-me", t("mobile.session.hub_label.you"));
 	const observer = member("sample-mina", "Mina");
@@ -111,7 +115,7 @@ export function sampleRooms(now: Date): Room[] {
 			conversation: {
 				id,
 				name,
-				tenant_id: "sample-club",
+				tenant_id: tenant,
 				kind: channel ? "channel" : "dm",
 				visibility: channel ? "tenant" : "private",
 				agent_capable: true,
@@ -129,7 +133,16 @@ export function sampleRooms(now: Date): Room[] {
 		};
 	}
 	return [
-		room("sample-sky", t("mobile.sample.guide"), observer, true),
+		room(
+			tenant === "sample-club" ? "sample-sky" : "sample-map",
+			t(
+				tenant === "sample-club"
+					? "mobile.sample.guide"
+					: "mobile.sample.check",
+			),
+			observer,
+			true,
+		),
 		room("sample-mina", observer.display_label, observer),
 		room("sample-vega", agent.display_label, agent),
 	];

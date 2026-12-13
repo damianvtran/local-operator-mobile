@@ -114,5 +114,69 @@
 	"mobile.sample.stopped": {
 		"role": "status",
 		"note": "Receipt on stopping a simulated response before it finishes."
+	},
+	"mobile.sample.account": {
+		"role": "heading",
+		"note": "Settings switcher for two fictional accounts. This is not a sign-in action."
+	},
+	"mobile.sample.team": {
+		"role": "meta",
+		"note": "Team account option. Keep the plan name Radient Team unchanged."
+	},
+	"mobile.sample.personal": {
+		"role": "meta",
+		"note": "Personal, non-Team account option in the offline sample."
+	},
+	"mobile.sample.laptop": {
+		"role": "meta",
+		"note": "Name of the first fictional Team computer, also used in place of {computer}."
+	},
+	"mobile.sample.desktop": {
+		"role": "meta",
+		"note": "Name of the second fictional Team computer, also used in place of {computer}."
+	},
+	"mobile.sample.home": {
+		"role": "meta",
+		"note": "Name of the personal account’s only fictional computer."
+	},
+	"mobile.sample.studio": {
+		"role": "heading",
+		"note": "Second fictional organization in Team Bridge and Guard. A studio that draws star maps."
+	},
+	"mobile.sample.personal_limits": {
+		"role": "help",
+		"note": "Account capability boundary in Settings and Team Bridge. The Team option simulates access without a subscription."
+	},
+	"mobile.sample.guard": {
+		"role": "help",
+		"note": "Guard simulation. {computer} is the current sample computer name. Nothing leaves this workspace, even after Share."
+	},
+	"mobile.sample.routing.help": {
+		"role": "help",
+		"note": "Account routing in the sample computer named {computer}. Selects between accounts with the same model provider, not Radient identities."
+	},
+	"mobile.sample.routing.reset": {
+		"role": "meta",
+		"note": "Routing option: prefer the account whose usage quota replenishes first."
+	},
+	"mobile.sample.routing.headroom": {
+		"role": "meta",
+		"note": "Routing option: prefer the account with the largest remaining usage quota."
+	},
+	"mobile.sample.routing.fair": {
+		"role": "meta",
+		"note": "Routing option: spread sessions across eligible accounts."
+	},
+	"mobile.sample.routing.saved": {
+		"role": "status",
+		"note": "Policy was saved in memory only, never on a real computer."
+	},
+	"mobile.sample.notifications": {
+		"role": "help",
+		"note": "The switches change a local preview only; no system permission or push registration."
+	},
+	"mobile.sample.no_notifications": {
+		"role": "status",
+		"note": "Empty preview with notifications off or no matching category."
 	}
 }

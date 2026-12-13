@@ -27,5 +27,21 @@
 	"mobile.sample.chat": "今晚的核对清单在谁手上？",
 	"mobile.sample.chat_reply": "谢谢！这条回复是示例的一部分。其他人看不到这些消息。",
 	"mobile.sample.schedule": "每周五检查指南",
-	"mobile.sample.stopped": "模拟已停止"
+	"mobile.sample.stopped": "模拟已停止",
+	"mobile.sample.account": "示例账号",
+	"mobile.sample.team": "Radient Team",
+	"mobile.sample.personal": "个人",
+	"mobile.sample.laptop": "笔记本电脑",
+	"mobile.sample.desktop": "台式电脑",
+	"mobile.sample.home": "家用电脑",
+	"mobile.sample.studio": "地图工作室",
+	"mobile.sample.personal_limits": "此个人账号无法使用 Guard 和 Team Bridge。要体验这些功能，请在设置中选择 Radient Team。",
+	"mobile.sample.guard": "模拟分享来自“{computer}”的安全防护统计数据。不会收集或发送任何数据。",
+	"mobile.sample.routing.help": "在此示例中，选择“{computer}”如何选用模型提供商的账号。",
+	"mobile.sample.routing.reset": "最早重置",
+	"mobile.sample.routing.headroom": "剩余额度最多",
+	"mobile.sample.routing.fair": "均匀分配",
+	"mobile.sample.routing.saved": "已保存到示例中。",
+	"mobile.sample.notifications": "仅供预览，不会向你的手机发送任何通知。",
+	"mobile.sample.no_notifications": "暂无示例通知。"
 }

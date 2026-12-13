@@ -27,5 +27,21 @@
 	"mobile.sample.chat": "У кого чек-лист на сегодняшний вечер?",
 	"mobile.sample.chat_reply": "Спасибо. Этот ответ — часть демо. Никто другой не видит эти сообщения.",
 	"mobile.sample.schedule": "Проверять путеводитель каждую пятницу",
-	"mobile.sample.stopped": "Симуляция остановлена."
+	"mobile.sample.stopped": "Симуляция остановлена.",
+	"mobile.sample.account": "Демоаккаунт",
+	"mobile.sample.team": "Radient Team",
+	"mobile.sample.personal": "Личный",
+	"mobile.sample.laptop": "Ноутбук",
+	"mobile.sample.desktop": "Настольный ПК",
+	"mobile.sample.home": "Домашний ПК",
+	"mobile.sample.studio": "Студия карт",
+	"mobile.sample.personal_limits": "Guard и Team Bridge недоступны в этом личном аккаунте. Чтобы их попробовать, выберите Radient Team в настройках.",
+	"mobile.sample.guard": "Попробуйте поделиться статистикой защитных правил с компьютера «{computer}». Данные не собираются и не отправляются.",
+	"mobile.sample.routing.help": "Выберите, как в демо компьютер «{computer}» выбирает аккаунт поставщика модели.",
+	"mobile.sample.routing.reset": "Ближайший сброс лимита",
+	"mobile.sample.routing.headroom": "Максимум квоты",
+	"mobile.sample.routing.fair": "Равномерно",
+	"mobile.sample.routing.saved": "Сохранено в демо.",
+	"mobile.sample.notifications": "Это только предпросмотр. На телефон не придут уведомления.",
+	"mobile.sample.no_notifications": "Нет примеров уведомлений."
 }

@@ -27,5 +27,21 @@
 	"mobile.sample.chat": "آج رات کی چیک لسٹ کس کے پاس ہے؟",
 	"mobile.sample.chat_reply": "شکریہ۔ یہ جواب ڈیمو کا حصہ ہے۔ آپ کے علاوہ کوئی اور یہ پیغامات نہیں دیکھ سکتا۔",
 	"mobile.sample.schedule": "ہر جمعے کو رہنما کتاب کا جائزہ لیں",
-	"mobile.sample.stopped": "سمیولیشن روک دی گئی۔"
+	"mobile.sample.stopped": "سمیولیشن روک دی گئی۔",
+	"mobile.sample.account": "ڈیمو اکاؤنٹ",
+	"mobile.sample.team": "Radient Team",
+	"mobile.sample.personal": "ذاتی",
+	"mobile.sample.laptop": "لیپ ٹاپ",
+	"mobile.sample.desktop": "ڈیسک ٹاپ",
+	"mobile.sample.home": "گھر کا کمپیوٹر",
+	"mobile.sample.studio": "نقشہ اسٹوڈیو",
+	"mobile.sample.personal_limits": "اس ذاتی اکاؤنٹ پر Guard اور Team Bridge دستیاب نہیں ہیں۔ انہیں آزمانے کے لیے ترتیبات میں Radient Team منتخب کریں۔",
+	"mobile.sample.guard": "”{computer}“ سے حفاظتی انتظامات کے اعداد و شمار شیئر کر کے دیکھیں۔ کوئی ڈیٹا جمع یا ارسال نہیں کیا جاتا۔",
+	"mobile.sample.routing.help": "اس ڈیمو میں طے کریں کہ ”{computer}“ ماڈل فراہم کرنے والی سروس کا اکاؤنٹ کیسے منتخب کرے۔",
+	"mobile.sample.routing.reset": "سب سے پہلے حد بحال ہو",
+	"mobile.sample.routing.headroom": "سب سے زیادہ کوٹہ باقی ہو",
+	"mobile.sample.routing.fair": "یکساں تقسیم",
+	"mobile.sample.routing.saved": "ڈیمو میں محفوظ ہو گیا۔",
+	"mobile.sample.notifications": "یہ صرف پیش نظارہ ہے۔ آپ کے فون پر کوئی اطلاع نہیں بھیجی جائے گی۔",
+	"mobile.sample.no_notifications": "کوئی ڈیمو اطلاع نہیں۔"
 }

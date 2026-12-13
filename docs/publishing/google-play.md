@@ -423,28 +423,63 @@ No special review account, computer, URL, OTP, subscription or network is needed
    what remains. Open **Night sky field guide** for the transcript, tasks,
    context and sample costs, tool details, and two agents with results.
    **Past** opens an ended chat that can be resumed. Search and pin are local.
-3. Switch from **Agents** to **Team Bridge** to see the sample team without a
-   paid account. Open the channel, reply in its thread, use a reaction, try
-   @mentions or open a person or agent conversation. Only the fictional
-   participants reply.
+3. Switch from **Agents** to **Team Bridge**. Under **Organization**, open
+   **Night sky field guide** in **Observing club**. Reply in a thread, react,
+   try @mentions, or open a person or agent conversation. The bell offers
+   **All messages**, **Mentions only** and **Mute**. Choose **Map studio** to
+   see a different channel, then return to **Observing club**. Each organization
+   keeps its own drafts, messages and bell choices. Only fictional participants reply.
 4. Use the bottom bar for **Projects** (change a milestone), **Library**
-   (read or edit the guide's metadata) and **Schedules** (toggle the sample
-   wake). Tap the **Settings** gear to change new-chat defaults or visibility
-   of ended chats.
-5. **Reset sample** restores the starting data. **Exit sample** returns to
+   (edit the guide's metadata) and **Schedules** (toggle the sample wake).
+   Tap the **Settings** gear. **Model and effort · Orion** opens the new-chat
+   defaults, including **Low**, **Medium** and **High**. Close the sheet and
+   scroll past **Show ended sessions** to **Sample account**.
+5. Start with **Radient Team** → **Laptop** → **Observing club**. Under
+   **Radient Guard**, tap **Review**. Read the disclosure. **Decide later**
+   leaves the request open. To try both decisions, choose **Don't share**,
+   then **Share again** → **Review** → **Share**. Check the sharing status and
+   list of items. Tap **Stop sharing**, then **Keep sharing** to cancel, or
+   **Stop sharing** again to confirm. Stopping applies to both sample computers
+   for that organization. **Share again** only queues another request; it never
+   grants consent. The disclosure describes live behavior. Every action here
+   is simulated: Guard collects and sends nothing and starts no background work.
+6. Switch to **Map studio** to inspect separate Guard status, then back to
+   **Observing club**. Under **Account routing**, select **Most headroom** or
+   **Fair spread** and tap **Save policy**. Switch to **Desktop** to see a
+   different computer's policy and Guard state. Return to **Laptop** to check
+   the saved policy. **Personal** uses **Home computer**, without Team Bridge
+   rooms or Guard controls. Choose **Radient Team** to restore the team.
+7. Under **Notifications**, change **Allow notifications**, **Agent finished**,
+   **Agent hit an error**, **Show conversation name and preview** and **Team
+   Bridge messages**. Check the examples below the switches. The preview switch
+   affects agent updates only; the Bridge example also respects the bell for
+   ordinary messages. This changes neither system notifications nor permissions.
+8. **Reset sample** restores the starting data. **Exit sample** returns to
    Welcome and discards all sample changes. Re-enter as often as needed.
 
-The sample uses the app's controls and local display data, not a live session,
-trial or account entitlement. It does not connect to a relay, run a model,
+**On-screen labels by language** (the same public entry and simulated Guard
+controls, not separate sign-ins):
+
+| Locale | Welcome action | Settings | Review | Decline | Share | Stop | Request again | Reset | Exit |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| en | Explore a sample workspace | Settings | Review | Don't share | Share | Stop sharing | Share again | Reset sample | Exit sample |
+| fr | Explorer un espace de travail fictif | Paramètres | Examiner | Ne pas partager | Partager | Arrêter le partage | Partager à nouveau | Réinitialiser la démo | Quitter la démo |
+| es | Probar un espacio de trabajo de ejemplo | Ajustes | Revisar | No compartir | Compartir | Dejar de compartir | Volver a compartir | Restablecer la demo | Salir de la demo |
+| zh-CN | 探索示例工作区 | 设置 | 查看 | 不共享 | 共享 | 停止共享 | 重新共享 | 重置示例 | 退出示例 |
+| ru | Открыть демо рабочего пространства | Настройки | Просмотреть | Не делиться | Делиться | Прекратить передачу | Делиться снова | Сбросить демо | Выйти из демо |
+| vi | Khám phá không gian làm việc mẫu | Cài đặt | Xem | Không chia sẻ | Chia sẻ | Ngừng chia sẻ | Chia sẻ lại | Đặt lại bản mẫu | Thoát bản mẫu |
+| ur | ڈیمو ورک اسپیس آزمائیں | ترتیبات | دیکھیں | شیئر نہ کریں | شیئر کریں | شیئرنگ بند کریں | دوبارہ شیئر کریں | ڈیمو ری سیٹ کریں | ڈیمو سے نکلیں |
+| hi | डेमो कार्यक्षेत्र आज़माएँ | सेटिंग | देखें | शेयर न करें | शेयर करें | शेयर करना बंद करें | फिर से शेयर करें | डेमो रीसेट करें | डेमो से बाहर जाएँ |
+
+The sample uses the app's controls and fictional, in-memory data. It is not a
+trial or an account entitlement. It does not connect to a relay, run a model,
 execute tools, export a PDF, fire a schedule, make a purchase or send messages
-to people. Chat input is text only. The team, directory and documents are
-fixed examples. Costs, models, unread state, chat notification preferences and
-project edits affect only this in-memory view. The ordinary screens outside
-it handle OAuth, pairing, account management, production organizations and
-permissions, background sync, files, camera, image paste, microphone, media,
-sharing, system notifications and persistent settings. The sample never
-requests those permissions. The Android keyboard, text selection, Back and
-other OS controls are still the device's own. Use fictional text.
+to people. Chat input is text only. The ordinary screens outside the sample
+handle OAuth, pairing, real accounts and organizations, background sync, files,
+camera, image paste, microphone, media, sharing, system notifications and
+persistent settings. The sample never requests those permissions. The Android
+keyboard, text selection, Back and other OS controls are still the device's own.
+Use fictional text.
 
 For local layout inspection the same button is available on a loopback web
 origin, not on the iOS sign-in screen. The [manual Android journey](../ci.md#offline-sample-android-only)

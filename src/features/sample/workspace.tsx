@@ -11,6 +11,7 @@ import {
 	SectionHeader,
 } from "@/ui/components";
 import { BackButton } from "@/ui/components/back-button";
+import { useSampleAccess } from "./access";
 import { sampleRooms } from "./bridge";
 import { SampleHome, SampleSearch } from "./home";
 import {
@@ -80,6 +81,34 @@ export function SampleWorkspace({ onExit }: { onExit: () => void }) {
 	);
 }
 
+// Each fictional computer owns its conversations, files and run defaults. A
+// switch changes the active data, not the lifetime of another computer's work.
+function useSampleComputer(now: number) {
+	const [settings, setSettings] = useState<RunSettings>({
+		model: models[0],
+		effort: "medium",
+	});
+	const [milestones, setMilestones] = useState(sampleMilestones);
+	const [asset, setAsset] = useState(() => sampleAsset(now));
+	const [scheduled, setScheduled] = useState(true);
+	const [sessions, setSessions] = useState(() => sampleSessions(settings));
+	const [query, setQuery] = useState("");
+	return {
+		settings,
+		setSettings,
+		milestones,
+		setMilestones,
+		asset,
+		setAsset,
+		scheduled,
+		setScheduled,
+		sessions,
+		setSessions,
+		query,
+		setQuery,
+	};
+}
+
 function Workspace({
 	onExit,
 	onReset,
@@ -89,19 +118,37 @@ function Workspace({
 }) {
 	const [history, setHistory] = useState<Page[]>([{ kind: "home" }]);
 	const page = history[history.length - 1] ?? { kind: "home" as const };
-	const [settings, setSettings] = useState<RunSettings>({
-		model: models[0],
-		effort: "medium",
-	});
+	// The sample phone outlives Settings, but never a reset or a trip back to
+	// Welcome. In particular, no preference is read from the real installation.
+	const access = useSampleAccess();
 	const [now] = useState(Date.now);
-	const [rooms, setRooms] = useState(() => sampleRooms(new Date(now)));
-	const [milestones, setMilestones] = useState(sampleMilestones);
-	const [asset, setAsset] = useState(() => sampleAsset(now));
+	const computers = {
+		laptop: useSampleComputer(now),
+		desktop: useSampleComputer(now),
+		home: useSampleComputer(now),
+	};
+	const {
+		settings,
+		setSettings,
+		milestones,
+		setMilestones,
+		asset,
+		setAsset,
+		scheduled,
+		setScheduled,
+		sessions,
+		setSessions,
+		query,
+		setQuery,
+	} = computers[access.computer];
+	// Bridge belongs to the account, not the selected computer. A different
+	// organization can have a DM with the very same person and a separate draft.
+	const club = useState(() => sampleRooms(new Date(now), "sample-club"));
+	const studio = useState(() => sampleRooms(new Date(now), "sample-studio"));
+	const [orgRooms, setRooms] = access.tenant === "sample-club" ? club : studio;
+	const rooms = access.account === "team" ? orgRooms : [];
 	const [showEnded, setShowEnded] = useState(true);
-	const [scheduled, setScheduled] = useState(true);
-	const [sessions, setSessions] = useState(() => sampleSessions(settings));
 	const [confirm, setConfirm] = useState(false);
-	const [query, setQuery] = useState("");
 	const open = (next: Page) => setHistory((stack) => [...stack, next]);
 	const back = useCallback(() => {
 		if (history.length === 1) onExit();
@@ -130,7 +177,7 @@ function Workspace({
 		(change: (session: SampleSession) => SampleSession) => {
 			setSessions((all) => all.map((s) => (s.id === current ? change(s) : s)));
 		},
-		[current],
+		[current, setSessions],
 	);
 	const agent =
 		page.kind === "agent"
@@ -187,6 +234,7 @@ function Workspace({
 				return (
 					<View className="px-4 pt-2 pb-4">
 						<TeamDirectory
+							access={access}
 							rooms={rooms}
 							open={(id) => openChat({ kind: "chat", id })}
 						/>
@@ -240,6 +288,8 @@ function Workspace({
 			case "settings":
 				return (
 					<SampleSettings
+						rooms={rooms}
+						access={access}
 						settings={settings}
 						onChange={setSettings}
 						showEnded={showEnded}

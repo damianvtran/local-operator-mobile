@@ -27,5 +27,21 @@
 	"mobile.sample.chat": "Who has the checklist for tonight?",
 	"mobile.sample.chat_reply": "Thanks! This reply is part of the sample. No one else can see these messages.",
 	"mobile.sample.schedule": "Review the guide every Friday",
-	"mobile.sample.stopped": "Simulation stopped."
+	"mobile.sample.stopped": "Simulation stopped.",
+	"mobile.sample.account": "Sample account",
+	"mobile.sample.team": "Radient Team",
+	"mobile.sample.personal": "Personal",
+	"mobile.sample.laptop": "Laptop",
+	"mobile.sample.desktop": "Desktop",
+	"mobile.sample.home": "Home computer",
+	"mobile.sample.studio": "Map studio",
+	"mobile.sample.personal_limits": "Guard and Team Bridge are not available on this personal account. Choose Radient Team in Settings to try them.",
+	"mobile.sample.guard": "Try sharing guardrail stats from {computer}. No data is collected or sent.",
+	"mobile.sample.routing.help": "Choose how {computer} picks a model provider account in this sample.",
+	"mobile.sample.routing.reset": "Reset soonest",
+	"mobile.sample.routing.headroom": "Most headroom",
+	"mobile.sample.routing.fair": "Fair spread",
+	"mobile.sample.routing.saved": "Saved in the sample.",
+	"mobile.sample.notifications": "Preview only. No notifications will be sent to your phone.",
+	"mobile.sample.no_notifications": "No sample notifications."
 }

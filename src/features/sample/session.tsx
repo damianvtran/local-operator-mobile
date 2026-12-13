@@ -71,6 +71,7 @@ export function SampleRunSettings({
 							key={effort}
 							rung={effort}
 							label={effortLabel(effort)}
+							compact
 							selected={value.effort === effort}
 							onPress={() => onChange({ ...value, effort })}
 						/>
