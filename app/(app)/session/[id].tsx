@@ -35,7 +35,9 @@ import { askBarLabel, blockingPending } from "@/features/session/asks";
 import { bridgeCardBodyServed } from "@/features/session/bridge-card-body";
 import {
 	attentionRecord,
+	completionForView,
 	overlaysBlocked,
+	type VisibleAnchor,
 } from "@/features/session/completion-ack";
 import { ActivityCounts } from "@/features/session/components/activity-counts";
 import { AskBar } from "@/features/session/components/ask-bar";
@@ -150,6 +152,7 @@ import {
 	useOpenTopLevel,
 } from "@/features/sessions/top-level-navigation";
 import { WorkspaceDrawerButton } from "@/features/sessions/workspace-drawer";
+import { useWorkspaceDrawer } from "@/features/sessions/workspace-drawer-context";
 import { t } from "@/i18n";
 import { CONTROL, EMPTY, ROLE, SCREEN, STATE_MARKER, SURFACE } from "@/ui/a11y";
 import {
@@ -545,7 +548,11 @@ function Session() {
 	/** Whether the completion's anchor row bottom is inside the transcript's
 	 *  viewport — measured by `TranscriptList` (the list owns the geometry; this
 	 *  screen only carries the answer to the ack gate). */
-	const [completionVisible, setCompletionVisible] = useState(false);
+	const [visibleAnchor, setVisibleAnchor] = useState<VisibleAnchor | null>(
+		null,
+	);
+	const drawer = useWorkspaceDrawer();
+	const completion = completionForView(attentionRecord(runtime.projection));
 
 	const slashPicker = useSlashPicker({
 		sessionId,
@@ -564,30 +571,6 @@ function Session() {
 	});
 	// The same visible query drives the sheet, composer layout and arrival gate.
 	const slash = slashPicker.query;
-
-	/* The read receipt: fires only when the completion's END is genuinely on
-	 *  screen while the app is foregrounded on this session (ADR 0006 §1.3).
-	 *  A sheet (models, effort, asks, slash) or either panel counts as
-	 *  `blocked`, exactly like the web's gate list — a completion behind an
-	 *  overlay has not been read. This build measures no DOM, so the overlay set
-	 *  is its ONLY occlusion channel; it lives in `overlaysBlocked`, and a test
-	 *  walks it (review round 2, R2-2). */
-	useCompletionAck({
-		sessionId,
-		endpoints: runtime.source.endpoints,
-		projection: runtime.projection,
-		entries: runtime.entries,
-		anchorVisible: completionVisible,
-		blocked: overlaysBlocked({
-			runSettings: runSettingsOpen,
-			folder: folderOpen,
-			panel: openPanel !== null,
-			asks: asksOpen,
-			slash: slash !== null,
-			find: find.sheetOpen,
-			findBar: find.barVisible,
-		}),
-	});
 
 	const projection = runtime.projection;
 
@@ -798,6 +781,42 @@ function Session() {
 	const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
 	/* Focus goes back to the header control when its sheet closes (UX U10). */
 	const healthControlRef = useRef<View | null>(null);
+
+	/* The read receipt: fires only when the completion's END is genuinely on
+	 *  screen while the app is foregrounded on this session (ADR 0006 §1.3).
+	 *  A sheet (models, effort, asks, slash) or either panel counts as
+	 *  `blocked`, exactly like the web's gate list — a completion behind an
+	 *  overlay has not been read. This build measures no DOM, so the overlay set
+	 *  is its ONLY occlusion channel; it lives in `overlaysBlocked`, and a test
+	 *  walks it (review round 2, R2-2). */
+	useCompletionAck({
+		sessionId,
+		endpoints: runtime.source.endpoints,
+		projection: runtime.projection,
+		entries: runtime.entries,
+		visibleAnchor,
+		// A cached projection, another device or a covered screen is not a view.
+		blocked:
+			!runtime.turnActionsReady ||
+			runtime.content === "loading" ||
+			runtime.content === "disconnected" ||
+			remoteConversation ||
+			drawer.visible ||
+			healthSheetOpen ||
+			sessionMenuOpen ||
+			statusSheetOpen ||
+			tagsOpen ||
+			liveTeamPicker.visible ||
+			overlaysBlocked({
+				runSettings: runSettingsOpen,
+				folder: folderOpen,
+				panel: openPanel !== null,
+				asks: asksOpen,
+				slash: slash !== null,
+				find: find.sheetOpen,
+				findBar: find.barVisible,
+			}),
+	});
 
 	/* The state markers the design audit reads, from the same facts the screen renders
 	 *  from — a marker is a claim about the state the reader is in, so it may only be
@@ -1374,8 +1393,9 @@ function Session() {
 									? composer.stop
 									: undefined
 							}
-							anchorId={attentionRecord(runtime.projection)?.anchor_id ?? null}
-							onAnchorVisible={setCompletionVisible}
+							anchorId={completion?.anchorId ?? null}
+							anchorToken={completion?.token ?? null}
+							onAnchorVisible={setVisibleAnchor}
 							// The scroll signal the edge fades and the transient rail both read
 							// (design items 8 and 10).
 							presence={scrollPresence}

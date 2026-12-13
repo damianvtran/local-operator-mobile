@@ -382,7 +382,19 @@ export interface PendingAsk {
 
 /* ----------------------------------------------------------------- attention */
 
+/** Direct outcome retained independently of later background completions. */
+export interface HumanUnread {
+	sequence: number;
+	completion_token: string;
+	anchor_id: string;
+	kind: "complete" | "error";
+	at_ms: number;
+}
+
 export interface CompletionAttention {
+	human_unread?: HumanUnread | null;
+	/** A projection can be opened directly without receiving the list first. */
+	human_unread_supported?: boolean;
 	conversation_id: string;
 	completion_token: string | null;
 	anchor_id: string | null;
@@ -631,6 +643,9 @@ export interface TagRef {
  * those defaults.
  */
 export interface SessionSummary {
+	/** Canonical running fact and zero-based local pin order on newer relays. */
+	running?: boolean;
+	pin_order?: number;
 	session_id: string;
 	section: "active" | "previous";
 	pinned: boolean;
@@ -665,12 +680,18 @@ export interface SessionSummary {
 	/** `null` = not reported. Never read as `0`. */
 	subagents_running: number | null;
 	subagents_queued: number | null;
+	/** Includes live jobs and parked waits. A false claim overrides stale counts. */
+	background_work?: boolean;
 	todos_open: number;
 	/** Outstanding queued asks on this row (design §4/§5.0), from the runtime's
 	 *  own count. ABSENT — never `0` — while the runtime does not publish asks:
 	 *  presence is the capability proxy. Distinct from `pending_kind`, which
 	 *  stays the APPROVAL signal. */
 	asks_open?: number;
+	/** `null` rules out a direct unread outcome; omission is an older relay. */
+	human_unread?: HumanUnread | null;
+	agent_unread_at_ms?: number;
+	ask_opened_at_ms?: number;
 	mtime: number;
 	/** Absent on an older relay; `createdAt()` falls back to `mtime`.
 	 *  A non-number or `<= 0` stamp is the relay's NO CLAIM: a remote row's
@@ -786,6 +807,7 @@ export interface SttCapability {
 }
 
 export interface Capabilities {
+	human_unread?: number;
 	features?: Record<string, unknown>;
 	/** Relay-owned, versioned remote view/drive/media baseline. Absent on old
 	 * relays; mesh listing or transfer alone never implies viewer support. */

@@ -22,9 +22,8 @@
  * provider's `useLocaleFrame`, bound to this test's config store in the same way
  * `projects/__tests__/locale-frame-mounted.test.tsx` does.
  *
- * `askCount`/`todoCount` are not asserted here: `SessionRow` does not pass them
- * to the row today, so the conversation list never paints those chips. The
- * repaint mechanism is the row's, so it covers them the moment they are wired.
+ * A busy row carries a direct reply and open asks independently. Both the
+ * badge and the spoken "new" must repaint without losing the working state.
  */
 import {
 	act,
@@ -137,6 +136,14 @@ const SESSION = {
 	streaming: false,
 	needs_attention: false,
 	unseen: true,
+	human_unread: {
+		sequence: 2,
+		at_ms: 1_700_000_000_000,
+		completion_token: "direct",
+		anchor_id: "a2",
+		kind: "complete",
+	},
+	asks_open: 2,
 	pending_kind: "",
 	leaving: "",
 	updating: "",
@@ -151,6 +158,8 @@ const SESSION = {
 /** The keyed copy this row paints, with the arguments it paints it with. */
 const COPY = [
 	["mobile.sidebar.row.new", {}],
+	["mobile.sidebar.row_label.working", {}],
+	["mobile.sidebar.row.asks", { count: 2 }],
 	["mobile.sidebar.row.agents", { count: 3 }],
 	["mobile.sidebar.tags.announcement", { names: "work" }],
 ] as const;

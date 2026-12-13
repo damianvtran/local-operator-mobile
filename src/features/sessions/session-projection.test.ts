@@ -6,10 +6,13 @@ import {
 	degradedNote,
 	degradedShortNote,
 	isRemoteRow,
+	isStoppedOnReader,
 	relativeTimeFor,
 	remoteAttention,
 	remoteDeviceLabel,
+	rowIsRunning,
 	rowMark,
+	sidebarAttention,
 	splitSidebarSections,
 	staleNote,
 	staleShortNote,
@@ -96,6 +99,102 @@ describe("rowMark", () => {
 		// absence reads as false, so a plain session must not render as ended.
 		expect(rowMark(session({ ended: undefined, degraded: undefined }))).toBe(
 			"idle",
+		);
+	});
+});
+
+describe("independent sidebar marks", () => {
+	const direct = {
+		unseen: true,
+		human_unread: {
+			sequence: 4,
+			at_ms: 42000,
+			completion_token: "direct",
+			anchor_id: "entry",
+			kind: "complete",
+		},
+	} as const;
+	it("trusts the explicit idle verdict for a queued mirror without weakening real gates", () => {
+		const mirror = session({
+			needs_attention: true,
+			pending_kind: "ask",
+			asks_open: 2,
+			running: false,
+		});
+		expect(isStoppedOnReader(mirror)).toBe(false);
+		expect(rowMark(mirror)).toBe("idle");
+		expect(rowIsRunning(mirror)).toBe(false);
+		expect(sidebarAttention(mirror)).toMatchObject({
+			focused: true,
+			asks: 2,
+			unread: false,
+		});
+		expect(rowMark({ ...mirror, running: true })).toBe("running");
+		expect(rowMark({ ...mirror, running: undefined })).toBe("idle");
+		for (const gate of [
+			{ ...mirror, pending_kind: "approval" as const },
+			{ ...mirror, asks_open: undefined },
+		]) {
+			expect(rowMark(gate)).toBe("decision");
+			expect(rowIsRunning(gate)).toBe(true);
+		}
+	});
+	it("keeps the read dot and ask count beside pins, busy work and approvals", () => {
+		for (const extra of [
+			{ pinned: true, running: true },
+			{ streaming: true },
+			{ background_work: true },
+			{ subagents_queued: 1 },
+			{ needs_attention: true },
+		]) {
+			const item = session({ ...direct, ...extra, asks_open: 2 });
+			expect(sidebarAttention(item)).toMatchObject({ unread: true, asks: 2 });
+			expect(rowMark(item)).toBe(item.needs_attention ? "decision" : "running");
+		}
+		const error = session({
+			...direct,
+			human_unread: { ...direct.human_unread, kind: "error" },
+		});
+		expect(sidebarAttention(error)).toMatchObject({
+			focused: true,
+			error: true,
+		});
+		expect(sidebarAttention({ ...error, running: true }).unread).toBe(true);
+		expect(
+			sidebarAttention(session({ agent_unread_at_ms: 2, running: true }))
+				.unread,
+		).toBe(true);
+	});
+	it("does not invent attention from stale, remote, negative or routine activity", () => {
+		for (const item of [
+			session({ ...direct, unseen: false }),
+			session({ unseen: true, human_unread: null, completion_kind: "error" }),
+			session({ asks_open: -1, ask_opened_at_ms: 500, agent_unread_at_ms: -3 }),
+			remoteSession({ ...direct, agent_unread_at_ms: 10, asks_open: 4 }),
+		]) {
+			expect(sidebarAttention(item)).toEqual({
+				focused: false,
+				unread: false,
+				error: false,
+				asks: 0,
+				atMs: 0,
+			});
+		}
+		expect(
+			rowIsRunning(
+				remoteSession({
+					reachable: false,
+					live_state: "busy",
+					pending: "approval",
+					running: true,
+				}),
+			),
+		).toBe(false);
+		expect(
+			rowIsRunning(session({ degraded: true, subagents_running: 2 })),
+		).toBe(false);
+		expect(rowIsRunning(session({ running: false, subagents_queued: 2 }))).toBe(
+			false,
 		);
 	});
 });
@@ -198,7 +297,7 @@ describe("splitSidebarSections", () => {
 			NOON,
 		);
 		expect(sections.today.map((s) => s.session_id)).toEqual(["early"]);
-		expect(sections.week.map((s) => s.session_id)).toEqual(["late"]);
+		expect(sections.yesterday.map((s) => s.session_id)).toEqual(["late"]);
 	});
 
 	it("bins by the reader's clock: `mtime` by default, `created_at` on Created", () => {
@@ -227,6 +326,19 @@ describe("splitSidebarSections", () => {
 });
 
 describe("relativeTimeFor", () => {
+	it("labels the same clock that ordered the unread row, never a later automated turn", () => {
+		const item = session({
+			mtime: NOON / 1000,
+			agent_unread_at_ms: NOON - 3 * HOUR_MS,
+			created_at: (NOON - 5 * DAY_MS_T) / 1000,
+		});
+		expect(relativeTimeFor(item, NOON)).toBe("3h");
+		expect(relativeTimeFor(item, NOON, "created")).toBe("5d");
+		expect(
+			relativeTimeFor(session({ mtime: NOON / 1000, asks_open: 1 }), NOON),
+		).toBeNull();
+	});
+
 	it("spells the units the panel's rows use, and none for a running row", () => {
 		// The section says WHEN; the row must say how long ago. Minutes are spelled
 		// `min` (the spec's examples), and a running row carries no time at all —

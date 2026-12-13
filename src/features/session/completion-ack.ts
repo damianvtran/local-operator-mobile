@@ -56,6 +56,79 @@ export function attentionRecord(
 	return "conversation_id" in attention ? attention : null;
 }
 
+/** The list reports the identity it actually measured. Entry ids alone may
+ * repeat across conversations and a replacement can reuse the same row. */
+export interface VisibleAnchor {
+	sessionId: string;
+	anchorId: string;
+	token: string;
+}
+
+export interface ViewCompletion {
+	token: string;
+	anchorId: string;
+	latestSequence: number;
+	/** Only a positively identified direct outcome has this sequence. */
+	humanSequence?: number;
+}
+
+function validRevision([
+	published,
+	read,
+]: CompletionAttention["revision"]): boolean {
+	return (
+		Number.isSafeInteger(published) &&
+		Number.isSafeInteger(read) &&
+		read >= 0 &&
+		read <= published
+	);
+}
+
+/** Choose the row to measure AND the token to send in one decision. A newer
+ * automatic turn cannot stand in for an unseen human reply. Older relays can
+ * pass through the record without implementing the target: hold, never fall
+ * back to acknowledging the later head and thereby reading both. */
+export function completionForView(
+	attention: CompletionAttention | null,
+): ViewCompletion | null {
+	if (!attention?.unseen || !validRevision(attention.revision)) return null;
+	const [latestSequence, read] = attention.revision;
+	if (latestSequence === read) return null;
+	const human = attention.human_unread;
+	const current = attention.completion_token;
+	if (!human)
+		return current && attention.anchor_id
+			? { token: current, anchorId: attention.anchor_id, latestSequence }
+			: null;
+	if (
+		human.sequence <= read ||
+		human.sequence > latestSequence ||
+		!human.anchor_id ||
+		!human.completion_token
+	)
+		return null;
+	const reply = {
+		token: human.completion_token,
+		anchorId: human.anchor_id,
+		humanSequence: human.sequence,
+		latestSequence,
+	};
+	if (human.sequence === latestSequence)
+		return current === reply.token && attention.anchor_id === reply.anchorId
+			? reply
+			: null;
+	if (attention.human_unread_supported !== true || current === reply.token)
+		return null;
+	return reply;
+}
+
+export function isRetained(completion: ViewCompletion): boolean {
+	return (
+		completion.humanSequence !== undefined &&
+		completion.humanSequence < completion.latestSequence
+	);
+}
+
 /**
  * The anchored completion row, as the gate reads it: the live frame's copy
  * first (the freshest representation of a row both hold), then the rows the
@@ -177,21 +250,60 @@ export function overlaysBlocked(overlays: ScreenOverlays): boolean {
 	);
 }
 
-/** Whether the answer settles the completion this attempt was about: the three
- *  fields the contract says to read, and nothing else. A resolved call is not a
- *  read — an older daemon answered a superseded token with a 200 whose state
- *  still said `unseen`, and latching on the resolution is what left the "new"
- *  mark on for good. */
+/** Verify the response, not just HTTP success. Reading a retained reply advances
+ * only through that sequence: the later completion and broad unread survive.
+ * A response naming a newer human outcome can never settle the observed one. */
 export function settlesCompletion(
 	answer: Pick<
 		CompletionAttention,
-		"conversation_id" | "completion_token" | "unseen"
-	>,
-	expected: { conversationId: string; token: string },
+		"conversation_id" | "completion_token" | "unseen" | "human_unread"
+	> &
+		Partial<Pick<CompletionAttention, "revision">>,
+	expected: {
+		conversationId: string;
+		token: string;
+		latestSequence?: number;
+		humanSequence?: number;
+	},
+	latest?: CompletionAttention | null,
 ): boolean {
-	return (
-		answer.unseen === false &&
-		answer.conversation_id === expected.conversationId &&
-		answer.completion_token === expected.token
-	);
+	if (
+		answer.conversation_id !== expected.conversationId ||
+		answer.human_unread != null
+	)
+		return false;
+	const requested = expected.humanSequence ?? expected.latestSequence;
+	if (requested !== undefined) {
+		const revision = answer.revision;
+		if (
+			!revision ||
+			!validRevision(revision) ||
+			revision[1] !== requested ||
+			revision[0] < (expected.latestSequence ?? requested)
+		)
+			return false;
+		if (
+			latest &&
+			(latest.conversation_id !== expected.conversationId ||
+				revision[0] < latest.revision[0] ||
+				revision[1] < latest.revision[1])
+		)
+			return false;
+		if (expected.humanSequence !== undefined && answer.human_unread !== null)
+			return false;
+		// The broad head can advance again in flight. It must remain unread;
+		// only the exact observed direct sequence was acknowledged.
+		if (
+			expected.latestSequence !== undefined &&
+			requested < expected.latestSequence
+		) {
+			return (
+				answer.unseen === true &&
+				answer.completion_token !== expected.token &&
+				(answer.completion_token === null || !!answer.completion_token)
+			);
+		}
+		if (revision[0] !== requested) return false;
+	}
+	return answer.unseen === false && answer.completion_token === expected.token;
 }

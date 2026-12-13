@@ -41,6 +41,8 @@ const NOW_MS = 1_800_000_000_000;
 
 const host = vi.hoisted(() => ({
 	texts: [] as string[],
+	appState: null as ((state: string) => void) | null,
+	selected: [] as string[],
 	sessions: [] as unknown[],
 	store: null as unknown as ReturnType<
 		typeof import("@/state/config-store").createConfigStore
@@ -95,6 +97,16 @@ function FlatList(props: {
 }
 
 vi.mock("react-native", () => ({
+	AppState: {
+		addEventListener: (_event: string, listener: (state: string) => void) => {
+			host.appState = listener;
+			return {
+				remove: () => {
+					host.appState = null;
+				},
+			};
+		},
+	},
 	View: Recorder,
 	Text: Recorder,
 	Pressable: Recorder,
@@ -182,7 +194,18 @@ vi.mock("@/features/sessions/use-sidebar-view", async () => {
 		}),
 	};
 });
-vi.mock("@/features/sessions/session-row", () => ({ SessionRow: () => null }));
+vi.mock("@/features/sessions/session-row", () => ({
+	SessionRow: ({
+		session,
+		selected,
+	}: {
+		session: SessionSummary;
+		selected: boolean;
+	}) => {
+		if (selected) host.selected.push(session.session_id);
+		return null;
+	},
+}));
 vi.mock("@/features/sessions/sidebar-view-sheet", () => ({
 	SidebarViewButton: () => null,
 }));
@@ -242,8 +265,9 @@ const session = (
 		...overrides,
 	}) as unknown as SessionSummary;
 
-/** The headers this fixture draws: one running row, one 60-day-old row. */
+/** The selected unread row remains in place across a language frame. */
 const HEADERS = [
+	"mobile.sidebar.section.unread",
 	"mobile.sidebar.section.running",
 	"mobile.sidebar.section.older",
 ] as const;
@@ -254,7 +278,9 @@ beforeEach(() => {
 	vi.useFakeTimers({ now: NOW_MS });
 	host.store = createConfigStore({ now: () => 1 });
 	host.texts = [];
+	host.selected = [];
 	host.sessions = [
+		session("unread-one", { agent_unread_at_ms: NOW_MS - 1 }),
 		session("running-one", { streaming: true }),
 		session("older-one", { mtime: NOW_MS / 1000 - 60 * 86_400 }),
 	];
@@ -267,6 +293,7 @@ afterEach(async () => {
 	dom.dispose();
 	resetLocaleSource();
 	vi.useRealTimers();
+	expect(host.appState).toBeNull();
 });
 
 const frame = (language: string, at: number): void =>
@@ -277,6 +304,39 @@ const frame = (language: string, at: number): void =>
 const painted = (text: string): boolean => host.texts.includes(text);
 
 describe("the mounted conversations pane repaints its headers on a language frame", () => {
+	it("rebins at local midnight on resume, even without an interval or a list frame", async () => {
+		const { ConversationsPane } = await import(
+			"@/features/sessions/conversations-pane"
+		);
+		const midnight = new Date(2026, 2, 9).getTime();
+		vi.setSystemTime(midnight - 1);
+		host.sessions = [session("yesterday", { mtime: (midnight - 1) / 1000 })];
+		frame("fr", 2);
+		await act(async () =>
+			root.render(
+				createElement(ConversationsPane, {
+					onClose: () => undefined,
+					onNavigate: () => undefined,
+					onNewChat: () => undefined,
+				}),
+			),
+		);
+		expect(painted(renderFor("mobile.sidebar.section.today", {}, "fr"))).toBe(
+			true,
+		);
+		host.texts = [];
+		vi.setSystemTime(midnight);
+		await act(async () => host.appState?.("background"));
+		expect(host.texts).toEqual([]);
+		await act(async () => host.appState?.("active"));
+		expect(painted(renderFor("mobile.sidebar.section.today", {}, "fr"))).toBe(
+			false,
+		);
+		expect(painted(renderFor("mobile.time.bucket.yesterday", {}, "fr"))).toBe(
+			true,
+		);
+	});
+
 	it("follows fr → ur without the minute tick", async () => {
 		const { ConversationsPane } = await import(
 			"@/features/sessions/conversations-pane"
@@ -291,6 +351,7 @@ describe("the mounted conversations pane repaints its headers on a language fram
 		await act(async () =>
 			root.render(
 				createElement(ConversationsPane, {
+					currentSessionId: "unread-one",
 					onClose: () => undefined,
 					onNavigate: () => undefined,
 					onNewChat: () => undefined,
@@ -302,8 +363,11 @@ describe("the mounted conversations pane repaints its headers on a language fram
 			expect(painted(renderFor(key, {}, "fr"))).toBe(true);
 		}
 
+		expect(host.selected).toEqual(["unread-one"]);
+		host.selected = [];
 		host.texts = [];
 		await act(async () => frame("ur", 3));
+		expect(host.selected).toEqual(["unread-one"]);
 		for (const key of HEADERS) {
 			expect(painted(renderFor(key, {}, "ur"))).toBe(true);
 			expect(painted(renderFor(key, {}, "fr"))).toBe(false);

@@ -947,9 +947,19 @@ export const checkpointManifestSchema = z.looseObject({
 	checkpoints: z.array(checkpointEntrySchema),
 });
 
+const humanUnreadSchema = z.looseObject({
+	sequence: z.number().int().positive(),
+	completion_token: z.string().min(1),
+	anchor_id: z.string().min(1),
+	kind: z.enum(["complete", "error"]),
+	at_ms: z.number().int(),
+});
+
 /** The completion-attention record. This — not transcript activity, not
  *  heartbeat freshness — is how a client learns a turn ENDED. */
 export const completionAttentionSchema = z.looseObject({
+	human_unread: humanUnreadSchema.nullable().optional(),
+	human_unread_supported: z.boolean().optional(),
 	conversation_id: z.string(),
 	/** Single-use per completion; a superseded one is refused with 409 + code. */
 	completion_token: z.string().nullable(),
@@ -1202,6 +1212,8 @@ export const skillInvocationCapabilitySchema = z.looseObject({
 });
 
 export const sessionSummarySchema = z.looseObject({
+	running: z.boolean().optional(),
+	pin_order: z.number().int().nonnegative().optional(),
 	session_id: nonEmpty,
 	section: z.enum(["active", "previous"]),
 	/** An older relay may omit this; absence means `false`. */
@@ -1257,11 +1269,15 @@ export const sessionSummarySchema = z.looseObject({
 	 *  row omits the pair, and absence reads as the same `null`. */
 	subagents_running: z.number().nullable().default(null),
 	subagents_queued: z.number().nullable().default(null),
+	background_work: z.boolean().optional(),
 	todos_open: z.number().int().default(0),
 	/** Outstanding asks on the row. ABSENT — never `0` — while the runtime does
 	 *  not publish asks: presence is the capability proxy the row badge obeys, and
 	 *  a `.default(0)` would erase exactly the distinction. */
 	asks_open: z.number().int().optional(),
+	human_unread: humanUnreadSchema.nullable().optional(),
+	agent_unread_at_ms: z.number().optional(),
+	ask_opened_at_ms: z.number().optional(),
 	mtime: epochSeconds,
 	/** Absent on an older relay; the client falls back to `mtime`. */
 	created_at: epochSeconds.optional(),
@@ -1429,6 +1445,7 @@ const versionedCapabilitySchema = z.looseObject({
 });
 
 export const capabilitiesSchema = z.looseObject({
+	human_unread: z.number().int().optional(),
 	features: z.record(z.string(), z.unknown()).optional(),
 	/** Versioned relay baseline, never inferred from mesh listing/transfer.
 	 * Missing or partial flags must not turn a remote read into a local start. */

@@ -1723,8 +1723,8 @@ export const REGION = {
 	libraryOrigins: "library-origins",
 	/** The conversations panel's list and its sections. `session-section-active`
 	 *  and `session-section-previous` retired WITH the list's move into the panel:
-	 *  the panel's vocabulary is the desktop's (Pinned · Running · Today · This
-	 *  week · Older), and the two spellings cannot both be true of one list.
+	 *  the panel's vocabulary is the desktop's (Pinned · Unread · Running ·
+	 *  Today · Yesterday · This week · Older), and the two spellings cannot both be true of one list.
 	 *  `e2e/maestro/**` and this contract moved together — a rename here without
 	 *  the flows is a flow that silently stops reaching its control. */
 	sidebarList: "conversations-list",
@@ -1732,8 +1732,10 @@ export const REGION = {
 	 *  row. The layout capture measures it against the ≤ 104 pt + inset rule. */
 	sidebarFooter: "sidebar-footer",
 	sidebarSectionPinned: "sidebar-section-pinned",
+	sidebarSectionUnread: "sidebar-section-unread",
 	sidebarSectionRunning: "sidebar-section-running",
 	sidebarSectionToday: "sidebar-section-today",
+	sidebarSectionYesterday: "sidebar-section-yesterday",
 	sidebarSectionWeek: "sidebar-section-week",
 	sidebarSectionOlder: "sidebar-section-older",
 	/** The hairline after the pinned run in the `In one list` drawer (PR #255

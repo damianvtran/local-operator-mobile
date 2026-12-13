@@ -8,9 +8,11 @@ import { useOutboxPhase } from "@/features/session/outbox";
 import {
 	attentionWord,
 	isRemoteRow,
+	isStoppedOnReader,
 	relativeTimeFor,
-	remoteAttention,
 	remoteDeviceLabel,
+	rowBusy,
+	sidebarAttention,
 } from "@/features/sessions/session-projection";
 import type { SidebarBasis } from "@/features/sessions/sidebar-view";
 import { SessionTagLine } from "@/features/sessions/tag-line";
@@ -18,6 +20,7 @@ import { tagAnnouncement } from "@/features/sessions/tags";
 import { t } from "@/i18n";
 import { homeShortened } from "@/lib/format";
 import {
+	asksBadgeId,
 	remoteSessionRowId,
 	sessionRowAvatarId,
 	sessionRowId,
@@ -119,6 +122,7 @@ export const SessionRow = memo(function SessionRow({
 	 *  connection-provider.tsx; proved by `session-row-locale-frame.test.tsx`). */
 	useLocaleFrame();
 	const remote = isRemoteRow(session);
+	const attention = sidebarAttention(session);
 	/* `showTags` is the drawer's option, and it gates BOTH the line and the
 	 *  row's announcement: a line withheld from the screen must not be spoken
 	 *  either, or the view would lie to a screen-reader reader in the other
@@ -175,17 +179,22 @@ export const SessionRow = memo(function SessionRow({
 					? undefined
 					: (relativeTimeFor(session, now, basis) ?? undefined)
 			}
-			pending={
-				remote ? remoteAttention(session) !== null : session.needs_attention
-			}
+			pending={isStoppedOnReader(session)}
 			attentionWord={attentionWord(session)}
-			streaming={remote ? session.live_state === "busy" : session.streaming}
-			unread={session.unseen}
+			streaming={rowBusy(session)}
+			unread={attention.unread}
+			unreadError={attention.error}
+			askCount={attention.asks}
+			askBadgeTestID={asksBadgeId(session.session_id)}
 			ended={session.ended === true}
 			degraded={
 				remote ? session.live_state === "wedged" : session.degraded === true
 			}
-			subagentCount={session.subagents_running ?? 0}
+			subagentCount={
+				remote
+					? 0
+					: (session.subagents_running ?? 0) + (session.subagents_queued ?? 0)
+			}
 			remote={
 				remote
 					? {

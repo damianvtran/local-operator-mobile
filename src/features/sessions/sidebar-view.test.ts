@@ -112,7 +112,8 @@ describe("arrangeSidebar — the desktop's default view", () => {
 			// Today: by `mtime`, newest first — the one used a minute ago leads
 			// though it was born 20 days ago (the operator's report).
 			["today", ["touched", "fresh"]],
-			["week", ["yesterday", "week-old"]],
+			["yesterday", ["yesterday"]],
+			["week", ["week-old"]],
 			// A no-claim clock sorts after every row with one and bins Older.
 			["older", ["nolabel"]],
 		]);
@@ -165,6 +166,130 @@ describe("arrangeSidebar — the desktop's default view", () => {
 		expect(
 			drawn(arrangeSidebar(rows, DEFAULT_SIDEBAR_VIEW, NOON, NO_TAGS)),
 		).toEqual([["running", ["gate", "busy"]]]);
+	});
+});
+
+describe("attention sections", () => {
+	const reply = {
+		unseen: true,
+		human_unread: {
+			sequence: 3,
+			at_ms: NOON - HOUR * 1000,
+			completion_token: "answer",
+			anchor_id: "a",
+			kind: "complete",
+		},
+	} as const;
+	const queued = {
+		running: false,
+		needs_attention: true,
+		pending_kind: "ask",
+		asks_open: 2,
+		ask_opened_at_ms: NOON - 1000,
+	} as const;
+	const arrange = (
+		rows: SessionSummary[],
+		options: Partial<SidebarView> = {},
+	) =>
+		drawn(
+			arrangeSidebar(
+				rows,
+				{ ...DEFAULT_SIDEBAR_VIEW, ...options },
+				NOON,
+				NO_TAGS,
+			),
+		);
+
+	it("keeps pins, work and gates in place and promotes each resting conversation once", () => {
+		const rows = [
+			row("pin-b", { ...reply, pinned: true, pin_order: 1, running: true }),
+			row("pin-a", { pinned: true, pin_order: 0, ...queued }),
+			row("reply", { ...reply, mtime: at(1) }),
+			row("notice", { agent_unread_at_ms: NOON - MIN * 1000 }),
+			row("queue", {
+				...reply,
+				...queued,
+				agent_unread_at_ms: NOON - DAY * 1000,
+			}),
+			row("job", { ...reply, running: true, asks_open: 1 }),
+			row("gate", {
+				...reply,
+				running: true,
+				needs_attention: true,
+				pending_kind: "approval",
+				asks_open: 1,
+			}),
+			row("ambient", { mtime: at(1), unseen: true, human_unread: null }),
+			row("legacy", { mtime: at(DAY), unseen: true }),
+			row("quiet", { mtime: at(2 * DAY) }),
+			row("old"),
+		];
+		expect(arrange(rows)).toEqual([
+			["pinned", ["pin-a", "pin-b"]],
+			["unread", ["queue", "notice", "reply"]],
+			["running", ["gate", "job"]],
+			["today", ["ambient"]],
+			["yesterday", ["legacy"]],
+			["week", ["quiet"]],
+			["older", ["old"]],
+		]);
+	});
+
+	it("disabling promotion returns the row to the calendar without losing its tag or duplicating it", () => {
+		const rows = [
+			row("answer", {
+				...reply,
+				mtime: at(DAY),
+				tags: [{ id: "work", name: "Work" }],
+				primary: "work",
+			}),
+		];
+		expect(arrange(rows, { hidden: ["unread"] })).toEqual([
+			["yesterday", ["answer"]],
+		]);
+		expect(arrange(rows, { hidden: ["yesterday"] })).toEqual([
+			["unread", ["answer"]],
+		]);
+		expect(arrange(rows, { groupBy: "flat" })).toEqual([["all", ["answer"]]]);
+		expect(
+			drawn(
+				arrangeSidebar(
+					rows,
+					{ ...DEFAULT_SIDEBAR_VIEW, groupBy: "tag" },
+					NOON,
+					{ tagsAvailable: true },
+				),
+			),
+		).toEqual([["tag:work", ["answer"]]]);
+	});
+
+	it("orders by attention milliseconds, then stable seconds for old asks; Created still means birth", () => {
+		const rows = [
+			row("undated", { asks_open: 1, mtime: at(1) }),
+			row("reply", {
+				...reply,
+				created_at: at(4 * DAY),
+				ask_opened_at_ms: NOON,
+				asks_open: 0,
+			}),
+			row("birth", {
+				asks_open: 2,
+				created_at: at(2 * HOUR),
+				mtime: at(1),
+				last_user_at: -1,
+			}),
+			row("last-user", {
+				asks_open: 1,
+				last_user_at: at(2 * MIN),
+				created_at: at(2 * DAY),
+			}),
+		];
+		expect(arrange(rows)).toEqual([
+			["unread", ["last-user", "reply", "birth", "undated"]],
+		]);
+		expect(arrange(rows, { basis: "created" })).toEqual([
+			["unread", ["undated", "birth", "last-user", "reply"]],
+		]);
 	});
 });
 
@@ -228,7 +353,7 @@ describe("arrangeSidebar — the reader's options", () => {
 		);
 		expect(drawn(groups).slice(2)).toEqual([
 			["today", ["fresh"]],
-			["week", ["yesterday"]],
+			["yesterday", ["yesterday"]],
 			["older", ["touched", "week-old", "nolabel"]],
 		]);
 	});
@@ -261,7 +386,7 @@ describe("arrangeSidebar — the reader's options", () => {
 		expect(hidden.hidden).toEqual(["today"]);
 		expect(
 			arrangeSidebar(RELAY_ORDER, hidden, NOON, NO_TAGS).map((g) => g.key),
-		).toEqual(["pinned", "running", "week", "older"]);
+		).toEqual(["pinned", "running", "yesterday", "week", "older"]);
 		expect(toggleSidebarSection(hidden, "today").hidden).toEqual([]);
 		const flat = arrangeSidebar(
 			RELAY_ORDER,
@@ -416,7 +541,7 @@ describe("arrangeSidebar — the tag grouping", () => {
 			drawn(arrangeSidebar(RELAY_ORDER, view, NOON, NO_TAGS)).map(
 				([key]) => key,
 			),
-		).toEqual(["pinned", "running", "today", "week", "older"]);
+		).toEqual(["pinned", "running", "today", "yesterday", "week", "older"]);
 		// The trigger must not fill for a change the list does not show…
 		expect(isCustomSidebarView(view, false)).toBe(false);
 		// …and the stored word survives a write of another field.

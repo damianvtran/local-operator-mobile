@@ -334,33 +334,29 @@ wherever it is.
    close. Home's own header stays minimal — the sidebar affordance (44 pt) and
 the avatar (Settings); Home carries no title, because its largest type is the
 greeting.
-2. **Sections:** Pinned · Running · Today · This week · Older — a heading is a
-   REGION, never a control. A session row shows: name, working directory
-   (**one truncation rule per row**: the directory keeps its head and ellipsises
-   its tail, since the volume and first segment identify it; the leading
-   shorten is computed against `$HOME` first), model label, a **relative time**
-   (trailing, reserved in every row: "now" / "5 min" / "3h" / "2d"), and
-   **one** state mark chosen by this precedence (matching the web client's
-   documented ranking so the two surfaces never disagree):
-   **needs a decision** › **running** › **new activity** › **ended** ›
-   **degraded**.
-   - *Decision state:* word `approval` / `question` in danger ink plus a dot.
-     *Queued asks are not part of this mark* — they are counted separately
-     (item 3 below), so an ask never competes with an approval for the row's one
-     state.
-   - *Running:* shimmer on the name (never a spinner beside it). **A running
-     row is never collapsed into a time section** and shows no time ("now"
-     says nothing); its section is Running.
-   - *New:* accent word `new`, cleared on open.
-   - *Ended:* muted, with resume offered inside the session.
-   - *Degraded:* muted "not answering" (see §9).
-3. **Attention badges:** count of conversations with unread notifications, on
-   the header and as the app icon badge (§10; [ADR 0006](../adr/0006-push-and-ack-sync.md)
-   §1.4). *Queued asks get their own count*, from
-   `asks_open`: an ask badge sits beside the decision badge and ranks below it, so
-   "the agent asked something and kept working" never reads as "you are blocking
-   it" ([ADR 0005](../adr/0005-queued-asks.md) §8). **Target state** — nothing
-   changes until the relay publishes the `asks` field.
+2. **Sections:** Pinned · Unread · Running · Today · Yesterday · This week ·
+   Older. Empty sections disappear. Pins keep their order. A live turn,
+   background job or blocking gate stays in Running unless pinned. Every other
+   conversation with a direct outcome, an explicit notification or an outstanding
+   queued ask appears once in Unread. Hiding Unread returns those rows to their
+   calendar sections. The calendar uses local midnights, not rolling 24-hour
+   windows. Tag and flat views keep their grouping.
+   - Keep the name, home-shortened working directory and compact relative time.
+     Running rows omit time. While sorting by activity, a later automated turn
+     cannot refresh the time of an unread answer or question.
+   - *Decision:* `approval` / `question` takes priority over the working
+     indicator. A nonblocking queued ask has its own count instead.
+   - *Unread:* an accent dot for a reply or notification remains visible beside
+     a gate or live work. A failed reply has a danger glyph. Opening the drawer
+     or selecting a conversation does not mark it read: the focused foreground
+     transcript must show the end of that exact completed reply unobscured.
+     Notifications retain their inbox read state. Reading never answers a
+     question or resolves an approval.
+   - *Ended* and *not answering* remain muted health receipts (§9).
+3. **Attention badges:** the machine's aggregate remains separate from the
+   number of rows promoted to Unread (§10; [ADR 0006](../adr/0006-push-and-ack-sync.md)
+   §1.4). `asks_open` counts outstanding asks, not conversations or blocking
+   decisions ([ADR 0005](../adr/0005-queued-asks.md) §8).
 4. **Search:** revealed on tap from the panel's header — the icon becomes the
    field in place (a search that is always-open steals the header's first
    action). It filters the loaded sessions by name, id and folder; an empty

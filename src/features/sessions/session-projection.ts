@@ -72,15 +72,44 @@ export function isRemoteRow(session: SessionSummary): boolean {
 export function remoteAttention(
 	session: SessionSummary,
 ): "approval" | "answer" | null {
-	if (!session.pending) return null;
+	if (session.reachable === false || !session.pending) return null;
 	return session.pending === "approval" ? "approval" : "answer";
+}
+
+/** The relay mirrors queued asks into the legacy pending slot. Like the
+ * session screen's blockingPending, count the queue once, even during work.
+ * An approval or a legacy question without a queue remains a real gate. */
+export function isStoppedOnReader(session: SessionSummary): boolean {
+	if (isRemoteRow(session)) return remoteAttention(session) !== null;
+	const mirror =
+		session.pending_kind === "ask" && session.asks_open !== undefined;
+	return session.needs_attention && !mirror;
+}
+
+/** The relay vouches for all live work (including jobs and waits) in one
+ * flag. Older versions only advertise the running/queued child counts. */
+export function rowBusy(session: SessionSummary): boolean {
+	if (isRemoteRow(session))
+		return (
+			session.reachable !== false &&
+			(session.live_state === "busy" ||
+				(session.running === true && session.live_state !== "wedged"))
+		);
+	if (session.streaming) return true;
+	if (session.running !== undefined) return session.running;
+	if (session.ended || session.degraded) return false;
+	return (
+		session.background_work ??
+		((session.subagents_running ?? 0) > 0 ||
+			(session.subagents_queued ?? 0) > 0)
+	);
 }
 
 /**
  * True when the row belongs in the Running bin — a turn is live on it, or it
  * waits on the reader.
  *
- * LOCAL rows read the relay's `streaming`/`needs_attention` pair. REMOTE rows
+ * LOCAL rows read the relay's live work and blocking gate. REMOTE rows
  * read the transport's `pending`/`live_state` VERBATIM, per the relay's own
  * staging rule: any gate word, or a busy/wedged owner. The other
  * two live words are deliberately NOT Running: `idle` is live but not working,
@@ -92,11 +121,42 @@ export function rowIsRunning(session: SessionSummary): boolean {
 	if (isRemoteRow(session)) {
 		return (
 			remoteAttention(session) !== null ||
-			session.live_state === "busy" ||
-			session.live_state === "wedged"
+			rowBusy(session) ||
+			(session.reachable !== false && session.live_state === "wedged")
 		);
 	}
-	return session.streaming || session.needs_attention;
+	return rowBusy(session) || isStoppedOnReader(session);
+}
+
+/** Only the route owner can attest to local replies and notifications. Mesh
+ * rows describe the peer's gate and liveness, not this reader's watermarks.
+ * An old relay's broad mark remains readable, but never promotes a session. */
+export function sidebarAttention(session: SessionSummary) {
+	const local = !isRemoteRow(session);
+	const human = local && session.unseen ? session.human_unread : null;
+	const notice = local ? (session.agent_unread_at_ms ?? 0) : 0;
+	const asks = local ? Math.max(0, session.asks_open ?? 0) : 0;
+	const reply = Boolean(human?.completion_token);
+	const legacy = local && session.human_unread === undefined && session.unseen;
+	const error =
+		human?.kind === "error" || (legacy && session.completion_kind === "error");
+	return {
+		focused: reply || notice > 0 || asks > 0,
+		// A resting failure has its own danger glyph. While work or a decision
+		// owns the leading slot, keep the separate read dot too.
+		unread:
+			notice > 0 || ((reply || legacy) && (!error || rowIsRunning(session))),
+		error,
+		asks,
+		// Resolved asks lose their clock too. An ambient change to mtime is
+		// never a reason to move a still-unread answer up the list.
+		atMs: Math.max(
+			0,
+			human?.at_ms ?? 0,
+			notice,
+			asks > 0 ? (session.ask_opened_at_ms ?? 0) : 0,
+		),
+	};
 }
 
 export function rowMark(session: SessionSummary): RowMark {
@@ -110,13 +170,14 @@ export function rowMark(session: SessionSummary): RowMark {
 		 * this device holds no attention store or generation record for a peer's
 		 * conversation, so their defaults read `false` and are not consulted. */
 		if (remoteAttention(session) !== null) return "decision";
-		if (session.live_state === "busy") return "running";
+		if (rowBusy(session)) return "running";
 		if (session.live_state === "wedged") return "degraded";
 		return "idle";
 	}
-	if (session.needs_attention) return "decision";
-	if (session.streaming) return "running";
-	if (session.unseen) return "new";
+	if (isStoppedOnReader(session)) return "decision";
+	if (rowBusy(session)) return "running";
+	const attention = sidebarAttention(session);
+	if (attention.unread || attention.error) return "new";
 	if (session.ended) return "ended";
 	if (session.degraded) return "degraded";
 	return "idle";
@@ -307,14 +368,15 @@ export function degradedNote(degraded: readonly string[]): string | null {
  * desktop's own vocabulary and rules (`local-operator-ui` `chat-list-sections.ts`,
  * read at 854afeb7), adopted here because the panel IS the sessions list now.
  *
- *   RUNNING    a turn is live or waiting on the reader (`streaming ||
- *              needs_attention`). Never collapsed, and **no time**: a running
+ *   UNREAD     resting conversations with direct outcomes, notices or asks.
+ *   RUNNING    a turn is live or waiting on the reader. No time: a running
  *              row's time is "now", which says nothing.
  *   TODAY      last moved on this local calendar day. Calendar days rather than a
  *              rolling 24 h, because "today" is the word on screen: a
  *              conversation from 11 pm yesterday is not from today at 9 am,
  *              whatever the arithmetic says.
- *   THIS WEEK  within the last seven days, and not today.
+ *   YESTERDAY  the preceding local calendar day.
+ *   THIS WEEK  the five local calendar days before yesterday.
  *   OLDER      everything else.
  *
  * PINNED outranks the binning — the app's existing rule (a pinned previous
@@ -344,13 +406,13 @@ export function degradedNote(degraded: readonly string[]): string | null {
  */
 export type SidebarSections = {
 	pinned: SessionSummary[];
+	unread: SessionSummary[];
 	running: SessionSummary[];
 	today: SessionSummary[];
+	yesterday: SessionSummary[];
 	week: SessionSummary[];
 	older: SessionSummary[];
 };
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A row's time in epoch MILLISECONDS on the reader's `basis` — `active` reads
  *  the activity clock (`mtime`), `created` the birth (`created_at`, else `mtime`
@@ -372,26 +434,68 @@ export function rowTimeMs(
 		: null;
 }
 
-/** Local midnight for `now` — the boundary "Today" means. */
-const startOfDayMs = (now: number): number => {
-	const date = new Date(now);
-	date.setHours(0, 0, 0, 0);
-	return date.getTime();
-};
+/**
+ * The instant a RUNNING row orders by, in ms, or `null`. The desktop's
+ * `runningOrderMs` chain (`chat-list-sections.ts`): the person's last message
+ * (`last_user_at`, v0.102.5+) × 1000, else the row's birth, else `null`.
+ * Neither clock moves when the assistant replies, so a response streaming into
+ * a running conversation never reshuffles the Running section under the
+ * reader's thumb; only the person speaking lifts it.
+ *
+ * A non-finite or `<= 0` `last_user_at` is "no claim" (the desktop's same
+ * refusal), never 1970. `created_at` ONLY as the fallback — not
+ * `rowTimeMs(…, "created")`, whose older-relay fallback is `mtime`, the very
+ * clock a streamed reply moves (review round 1 on #255, M3). A relay with
+ * neither gives `null`, so the row sorts last in its lane by arrival.
+ */
+export function runningOrderMs(session: SessionSummary): number | null {
+	const isClaim = (value: unknown): value is number =>
+		typeof value === "number" && Number.isFinite(value) && value > 0;
+	if (isClaim(session.last_user_at)) return session.last_user_at * 1000;
+	return isClaim(session.created_at) ? session.created_at * 1000 : null;
+}
+
+/** Active uses the last attention event, not a later automated turn. On
+ * older relays an open question may lack a timestamp; the same stable fallback
+ * as Running is preferable to promoting it on every transcript write. */
+export function orderKeyMs(
+	session: SessionSummary,
+	basis: SidebarBasis,
+): number | null {
+	if (rowIsRunning(session)) return runningOrderMs(session);
+	const attention = sidebarAttention(session);
+	if (basis === "active" && attention.focused)
+		return attention.atMs || runningOrderMs(session);
+	return rowTimeMs(session, basis);
+}
+
+/** Each boundary is local midnight, even across a 23- or 25-hour day. */
+const startOfDayMs = (date: Date, daysAgo: number): number =>
+	new Date(
+		date.getFullYear(),
+		date.getMonth(),
+		date.getDate() - daysAgo,
+	).getTime();
 
 export function splitSidebarSections(
 	sessions: readonly SessionSummary[],
 	now: number = Date.now(),
 	basis: SidebarBasis = "active",
+	showUnread = true,
 ): SidebarSections {
 	const out: SidebarSections = {
 		pinned: [],
+		unread: [],
 		running: [],
 		today: [],
+		yesterday: [],
 		week: [],
 		older: [],
 	};
-	const startOfDay = startOfDayMs(now);
+	const date = new Date(now);
+	const today = startOfDayMs(date, 0);
+	const yesterday = startOfDayMs(date, 1);
+	const week = startOfDayMs(date, 6);
 	for (const session of sessions) {
 		if (session.pinned) {
 			out.pinned.push(session);
@@ -401,10 +505,15 @@ export function splitSidebarSections(
 			out.running.push(session);
 			continue;
 		}
+		// Like desktop, hiding Unread disables promotion, not access to the row.
+		if (showUnread && sidebarAttention(session).focused) {
+			out.unread.push(session);
+			continue;
+		}
 		const at = rowTimeMs(session, basis);
-		if (at !== null && at >= startOfDay) out.today.push(session);
-		else if (at !== null && at >= startOfDay - 6 * DAY_MS)
-			out.week.push(session);
+		if (at !== null && at >= today) out.today.push(session);
+		else if (at !== null && at >= yesterday) out.yesterday.push(session);
+		else if (at !== null && at >= week) out.week.push(session);
 		else out.older.push(session);
 	}
 	return out;
@@ -429,7 +538,7 @@ export function relativeTimeFor(
 	basis: SidebarBasis = "active",
 ): string | null {
 	if (rowIsRunning(session)) return null;
-	const at = rowTimeMs(session, basis);
+	const at = orderKeyMs(session, basis);
 	if (at === null) return null;
 	const minutes = Math.floor(Math.max(0, now - at) / 60_000);
 	if (minutes < 1) return t("mobile.time.relative.now");

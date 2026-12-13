@@ -20,6 +20,7 @@ import {
 import { KeyboardGestureArea } from "react-native-keyboard-controller";
 
 import type { TranscriptEntry } from "@/contracts";
+import type { VisibleAnchor } from "@/features/session/completion-ack";
 import { anchorBottomVisible } from "@/features/session/completion-visibility";
 import type { BridgeBodyLoader } from "@/features/session/components/bridge-card-body";
 import { GroupGuides } from "@/features/session/components/group-guides";
@@ -284,9 +285,11 @@ export type TranscriptListProps = {
 	 *  attention's `anchor_id` (ADR 0006 §3.1). `null` when nothing is being
 	 *  watched. */
 	anchorId?: string | null;
-	/** Fired when "the anchor row's bottom is inside this list's viewport"
-	 *  flips. The list owns the measurements; the screen owns the meaning. */
-	onAnchorVisible?: (visible: boolean) => void;
+	/** Never send geometry for a decorative anchor without a receipt token. */
+	anchorToken?: string | null;
+	/** Report the exact visible row, not a boolean a different reply could
+	 * inherit before its own measurement. Null means outside or unknown. */
+	onAnchorVisible?: (visible: VisibleAnchor | null) => void;
 	/** The landed find hit: its row wears the selection wash while it is the
 	 *  current hit, and nothing otherwise. A colour wash alone is never the
 	 *  only signal — the find bar's `n of m` and the results list's selected
@@ -712,6 +715,7 @@ export const TranscriptList = ({
 	liveBar = null,
 	sendMark = 0,
 	anchorId = null,
+	anchorToken = null,
 	onAnchorVisible,
 	highlightId = null,
 	reveal = null,
@@ -719,6 +723,15 @@ export const TranscriptList = ({
 	compaction,
 	testID,
 }: TranscriptListProps) => {
+	// Geometry belongs to one owner and one completion. A same-reply frame
+	// must not report a visibility change (and re-render the screen) again.
+	const watchAnchor = useMemo(
+		() =>
+			anchorId && anchorToken
+				? { sessionId, anchorId, token: anchorToken }
+				: null,
+		[sessionId, anchorId, anchorToken],
+	);
 	// This reveal is optional; don't start one before the OS preference arrives.
 	const reduceMotion = useReducedMotion(true);
 	const { arrival, motion } = useStreamArrival(
@@ -1267,12 +1280,11 @@ export const TranscriptList = ({
 		},
 		[],
 	);
-	/** The last boolean reported upward; only flips are reported. */
-	const lastAnchorVisibleRef = useRef(false);
+	const lastAnchorVisibleRef = useRef<VisibleAnchor | null>(null);
 	/* Latest props read by `recompute`, which must be stable: a re-created scroll
 	 * handler is fine, but the refs keep the decision ONE function. */
-	const anchorIdRef = useRef<string | null>(anchorId);
-	anchorIdRef.current = anchorId;
+	const watchAnchorRef = useRef(watchAnchor);
+	watchAnchorRef.current = watchAnchor;
 	/* The plan's items, not the raw entries: the anchor's position is computed
 	 * over what is RENDERED (see `recompute`), and this is that list. */
 	const itemsRef = useRef<readonly TranscriptItem[]>(grouped.items);
@@ -1358,12 +1370,14 @@ export const TranscriptList = ({
 	onAnchorVisibleRef.current = onAnchorVisible;
 
 	const recompute = useCallback(() => {
+		const watched = watchAnchorRef.current;
+		const anchor = watched?.anchorId ?? null;
 		const report = (visible: boolean) => {
-			if (lastAnchorVisibleRef.current === visible) return;
-			lastAnchorVisibleRef.current = visible;
-			onAnchorVisibleRef.current?.(visible);
+			const measured = visible ? watched : null;
+			if (lastAnchorVisibleRef.current === measured) return;
+			lastAnchorVisibleRef.current = measured;
+			onAnchorVisibleRef.current?.(measured);
 		};
-		const anchor = anchorIdRef.current;
 		if (anchor === null) {
 			report(false);
 			return;
@@ -1461,6 +1475,7 @@ export const TranscriptList = ({
 	 *  own note). */
 	useEffect(() => {
 		heightsRef.current.clear();
+		heightsVersionRef.current += 1;
 		setReaderExpanded(NO_TURNS);
 		const elsewhere =
 			scrollAnchor !== null || scrollPlaces.get(sessionId)?.atTail === false;
@@ -1715,7 +1730,17 @@ export const TranscriptList = ({
 	// biome-ignore lint/correctness/useExhaustiveDependencies: see the comment above
 	useEffect(() => {
 		recompute();
-	}, [recompute, anchorId, stableEntries]);
+	}, [recompute, watchAnchor, stableEntries]);
+
+	// Loading/recovery may remove the list without unmounting the screen.
+	// Returning to that same reply still needs a new measurement.
+	useLayoutEffect(
+		() => () => {
+			lastAnchorVisibleRef.current = null;
+			onAnchorVisibleRef.current?.(null);
+		},
+		[],
+	);
 
 	const fadesRef = useRef<TranscriptEdgeFadesHandle>(null);
 	/** Aim the two edge fades from the facts just recorded — called on every path

@@ -79,6 +79,41 @@ function liveFrame(sessions: unknown[]) {
 	};
 }
 
+it("distinguishes a legacy row, an ambient head and a retained direct outcome in one list", () => {
+	const human = {
+		at_ms: 1762500000123,
+		sequence: 4,
+		completion_token: "direct",
+		anchor_id: "reply",
+		kind: "error",
+	};
+	const fields = {
+		running: false,
+		pinned: true,
+		pin_order: 0,
+		unseen: true,
+		human_unread: human,
+		agent_unread_at_ms: 1762500000124,
+		asks_open: 2,
+		ask_opened_at_ms: 1762500000125,
+	};
+	const frame = liveFrame([
+		durableRow("old"),
+		durableRow("ambient", { human_unread: null, unseen: true }),
+		durableRow("direct", fields),
+	]);
+	const parsed = safeParsePayload("sessionListFrame", {
+		...frame,
+		capabilities: { ...frame.capabilities, human_unread: 1 },
+	});
+	expect(parsed.ok).toBe(true);
+	if (!parsed.ok) return;
+	expect(parsed.data.capabilities.human_unread).toBe(1);
+	expect(parsed.data.sessions[0]).not.toHaveProperty("human_unread");
+	expect(parsed.data.sessions[1]?.human_unread).toBeNull();
+	expect(parsed.data.sessions[2]).toMatchObject(fields);
+});
+
 describe("the v0.101.19 session list (TestFlight 628)", () => {
 	it("parses rows whose effort is null and reads the null as no claim", () => {
 		const result = safeParsePayload(

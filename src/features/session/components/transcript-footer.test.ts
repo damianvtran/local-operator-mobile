@@ -367,9 +367,9 @@ describe("session banner-only relocation structure", () => {
 		const attrs = text(opening(list));
 		expect(attrs).toContain("footer={transcriptNotice}");
 		expect(attrs).toContain("entries={runtime.entries}");
-		expect(attrs).toContain(
-			"anchorId={attentionRecord(runtime.projection)?.anchor_id ?? null}",
-		);
+		expect(attrs).toContain("anchorId={completion?.anchorId ?? null}");
+		expect(attrs).toContain("anchorToken={completion?.token ?? null}");
+		expect(attrs).toContain("onAnchorVisible={setVisibleAnchor}");
 		expect(attrs).not.toContain("Composer");
 	});
 	it("keeps non-list notices in bounded disconnected/recovery/loading content", () => {

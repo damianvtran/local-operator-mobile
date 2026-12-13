@@ -23,12 +23,9 @@
  *   inside the transcript viewport, computed from the list's measurements
  *   (`completion-visibility.ts`, fed by `TranscriptList`).
  *
- * The recognition of the answer is the web's hard-won lesson, verbatim: a
- * resolved call is not a read. The response's own state must say
- * `unseen === false`, about this conversation, for this token; anything else —
- * including a 2xx that still says `unseen` (the superseded-token answer the
- * shipped daemon gave) — counts as an UNRESOLVED outcome and keeps the poll
- * running. Consecutive unresolved outcomes back the 500 ms cadence off up to
+ * A resolved call is not a read. A current head must settle on its exact
+ * token. A displaced reply settles only at its own sequence, with the broad
+ * head still unseen. Any other verdict keeps the check running. Consecutive unresolved outcomes back the 500 ms cadence off up to
  * one attempt a minute; a `409` resolves itself the same way every other
  * refusal does: the next attempt re-reads the token the CURRENT projection
  * names (the daemon wakes the projection stream on a supersede; the refusal
@@ -50,9 +47,12 @@ import {
 	type AckGates,
 	attentionRecord,
 	completionAnchorEntry,
+	completionForView,
+	isRetained,
 	mayAcknowledge,
 	retryDelayMs,
 	settlesCompletion,
+	type VisibleAnchor,
 } from "@/features/session/completion-ack";
 import { entryComplete } from "@/features/session/completion-visibility";
 import type { RelayEndpoints } from "@/relay";
@@ -67,8 +67,8 @@ export interface CompletionAckInput {
 	 *  reader paged in — so an anchor that fell out of the live frame still
 	 *  resolves (`completionAnchorEntry`, issue #322). */
 	entries: readonly TranscriptEntry[];
-	/** From `TranscriptList`: the anchor row's bottom is inside the viewport. */
-	anchorVisible: boolean;
+	/** A visibility reading is evidence only for the row actually measured. */
+	visibleAnchor: VisibleAnchor | null;
 	/** A sheet or panel is open (models, effort, asks, slash, todos/subagents). */
 	blocked: boolean;
 }
@@ -78,7 +78,7 @@ export const useCompletionAck = ({
 	endpoints,
 	projection,
 	entries,
-	anchorVisible,
+	visibleAnchor,
 	blocked,
 }: CompletionAckInput): void => {
 	/* The latest render, read per attempt rather than closed over — the desktop
@@ -89,7 +89,7 @@ export const useCompletionAck = ({
 		endpoints,
 		projection,
 		entries,
-		anchorVisible,
+		visibleAnchor,
 		blocked,
 	});
 	liveRef.current = {
@@ -97,7 +97,7 @@ export const useCompletionAck = ({
 		endpoints,
 		projection,
 		entries,
-		anchorVisible,
+		visibleAnchor,
 		blocked,
 	};
 
@@ -114,6 +114,7 @@ export const useCompletionAck = ({
 	}, []);
 
 	const attention = attentionRecord(projection);
+	const completion = completionForView(attention);
 
 	/* The dependency list is FIELD-level on purpose — the web client's own list —
 	 * and exhaustive-deps wants the OBJECTS (`attention`/`projection`). Listing
@@ -129,10 +130,7 @@ export const useCompletionAck = ({
 		 * web's rule: `unseen` is the one fact the loop is ABOUT, and every other
 		 * gate is asked again per attempt so a momentary flip cannot kill it. */
 		if (
-			attention === null ||
-			attention.unseen !== true ||
-			attention.completion_token === null ||
-			attention.anchor_id === null ||
+			completion === null ||
 			projection === null ||
 			projection.streaming ||
 			blocked ||
@@ -167,13 +165,23 @@ export const useCompletionAck = ({
 			const live = liveRef.current;
 			const client = live.endpoints;
 			const current = attentionRecord(live.projection);
+			const observed = completionForView(current);
+			const visible = live.visibleAnchor;
+			if (
+				!observed ||
+				!visible ||
+				visible.sessionId !== live.sessionId ||
+				visible.token !== observed.token ||
+				visible.anchorId !== observed.anchorId
+			)
+				return;
 			/* The anchored row's completeness, re-read per attempt like every other
 			 * gate — the transcript can change between attempts, and a row that is
 			 * not loaded resolves to NOT complete (the unknown-geometry direction,
 			 * by the CURRENT anchor_id). Loaded means RENDERED: paged-in history
 			 * counts, not only the live frame's capped tail. */
 			const anchorEntry = completionAnchorEntry(
-				current?.anchor_id,
+				observed.anchorId,
 				live.entries,
 				live.projection?.transcript ?? [],
 			);
@@ -181,32 +189,38 @@ export const useCompletionAck = ({
 				appActive: appActiveRef.current,
 				focused: focusedRef.current,
 				blocked: live.blocked,
-				anchorVisible: live.anchorVisible,
+				anchorVisible: true,
 				completionComplete:
 					anchorEntry !== undefined && entryComplete(anchorEntry),
 				streaming: live.projection?.streaming === true,
 				unseen: current?.unseen === true,
-				hasToken: typeof current?.completion_token === "string",
-				hasAnchor: typeof current?.anchor_id === "string",
+				hasToken: Boolean(observed.token),
+				hasAnchor: Boolean(observed.anchorId),
 				sameConversation:
 					live.projection?.session_id === live.sessionId &&
 					current?.conversation_id === `session/${live.sessionId}`,
 				hasClient: client !== null,
 			};
 			if (!mayAcknowledge(gates) || client === null) return;
-			const token = current?.completion_token;
-			if (typeof token !== "string") return;
 			pending = true;
 			void client
-				.seen(live.sessionId, token)
+				.seen(
+					live.sessionId,
+					observed.token,
+					isRetained(observed) ? "human_unread" : undefined,
+				)
 				.then((answer) => {
-					/* VERIFY, never latch on resolution — the three fields, and the
-					 * token checks the one this attempt SENT. */
+					if (cancelled) return;
+					/* Verify the exact observed target, never latch on resolution. */
 					if (
-						settlesCompletion(answer.attention, {
-							conversationId: `session/${live.sessionId}`,
-							token,
-						})
+						settlesCompletion(
+							answer.attention,
+							{
+								conversationId: `session/${live.sessionId}`,
+								...observed,
+							},
+							attentionRecord(liveRef.current.projection),
+						)
 					) {
 						acknowledged = true;
 					} else {
@@ -235,8 +249,10 @@ export const useCompletionAck = ({
 		sessionId,
 		endpoints,
 		attention?.completion_token,
-		attention?.anchor_id,
-		attention?.unseen,
+		completion?.anchorId,
+		completion?.token,
+		completion?.humanSequence,
+		completion?.latestSequence,
 		attention?.conversation_id,
 		projection?.session_id,
 		projection?.streaming,

@@ -17,6 +17,7 @@
 	"mobile.sidebar.show_tags_hint": "Теги остаются в меню каждой беседы.",
 	"mobile.sidebar.sections": "Разделы",
 	"mobile.sidebar.section.pinned": "Закреплённые",
+	"mobile.sidebar.section.unread": "Непрочитанные",
 	"mobile.sidebar.section.running": "В работе",
 	"mobile.sidebar.section.today": "Сегодня",
 	"mobile.sidebar.section.week": "На этой неделе",
