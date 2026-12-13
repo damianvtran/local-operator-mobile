@@ -15,6 +15,8 @@
  * `components/` directory already keeps between logic and its rendering.
  */
 
+import type { ChecklistMarker } from "./checklist-markers";
+
 /** The opening/closing fence, the renderer's own pattern moved verbatim:
  *  `parseMarkdown` uses it both to open a block and to find a paragraph's end, so
  *  a fence this does not match is a fence the transcript does not draw either. */
@@ -45,6 +47,7 @@ export type Block =
 			items: string[];
 			indents?: number[];
 			markers?: string[];
+			tasks?: (ChecklistMarker | undefined)[];
 	  }
 	| { kind: "quote"; text: string }
 	| { kind: "table"; header: string[]; rows: string[][] }
@@ -71,6 +74,10 @@ const ANGLE_BOUNDARY = /[<>\n]/;
 const INLINE_CANDIDATE = /[\\`*_~[<]|https?:\/\//i;
 
 const HEADING = /^(#{1,6})\s+(.*)$/;
+// Without the list prefix the closing delimiter would become an opener
+// and swallow later controls. Only the settled task path has list context.
+const LIST_FENCE =
+	/^[ \t]*(?:[-*+]|[0-9]{1,9}[.)])[ \t]+```[ \t]*([A-Za-z0-9_+-]*)[ \t]*$/;
 const BULLET = /^\s*[-*+]\s+(.*)$/;
 const ORDERED = /^\s*\d+[.)]\s+(.*)$/;
 const QUOTE = /^\s*>\s?(.*)$/;
@@ -185,8 +192,12 @@ export const parseMarkdown = (
 	text: string,
 	checkpoint?: (offset: number, blockCount: number) => void,
 	blockStart?: (offset: number) => void,
+	// Only settled assistant prose gets a binding. Never cache a row id by
+	// text: a revision with identical Markdown owns an independent list.
+	taskAt?: (line: number) => ChecklistMarker | undefined,
 ): Block[] => {
 	const cacheable =
+		taskAt === undefined &&
 		checkpoint === undefined &&
 		blockStart === undefined &&
 		text.length <= MARKDOWN_CACHE_MAX_LEN;
@@ -227,18 +238,22 @@ export const parseMarkdown = (
 			}
 			blockStart(sourceOffset);
 		}
-		const fence = FENCE.exec(line);
+		const fence = FENCE.exec(line) ?? (taskAt && LIST_FENCE.exec(line));
 		if (fence) {
 			const language = fence[1] ?? "";
 			const body: string[] = [];
 			index += 1;
-			while (index < lines.length && !FENCE.test(lines[index] ?? "")) {
+			while (
+				index < lines.length &&
+				!FENCE.test(lines[index] ?? "") &&
+				!taskAt?.(index)
+			) {
 				body.push(lines[index] ?? "");
 				index += 1;
 			}
 			// Consume the closing fence when there is one; an unterminated fence is a
 			// stream still arriving, so the body so far is the honest render.
-			const closed = index < lines.length;
+			const closed = index < lines.length && FENCE.test(lines[index] ?? "");
 			if (closed) index += 1;
 			blocks.push(
 				closed
@@ -272,11 +287,13 @@ export const parseMarkdown = (
 		const ordered = bullet ? null : ORDERED.exec(line);
 		if (bullet || ordered) {
 			const isOrdered = ordered !== null;
+			const firstLine = index;
 			const items: string[] = [];
 			const indents: number[] = [];
 			const markers: string[] = [];
 			while (index < lines.length) {
 				const source = lines[index] ?? "";
+				if (taskAt && LIST_FENCE.test(source)) break;
 				const item = BULLET.exec(source) ?? ORDERED.exec(source);
 				if (!item) break;
 				items.push(item[1] ?? "");
@@ -295,6 +312,9 @@ export const parseMarkdown = (
 				kind: "list",
 				ordered: isOrdered,
 				items,
+				...(taskAt
+					? { tasks: items.map((_, i) => taskAt(firstLine + i)) }
+					: {}),
 				...(indents.some((indent) => indent > 0) ? { indents } : {}),
 				...(!plainMarkers ? { markers } : {}),
 			});

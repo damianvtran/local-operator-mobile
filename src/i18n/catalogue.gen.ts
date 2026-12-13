@@ -1682,6 +1682,7 @@ export type CatalogueKey =
 	| "relay.skills.too_large"
 	| "relay.skills.tray.hidden"
 	| "relay.skills.tray.label"
+	| "relay.transcript.checklist_failed"
 	| "relay.transcript.composer.queued"
 	| "relay.transcript.fold.failed_label"
 	| "relay.transcript.fold.more"
@@ -3059,6 +3060,7 @@ export type NoParamKey =
 	| "relay.skills.too_large"
 	| "relay.skills.tray.hidden"
 	| "relay.skills.tray.label"
+	| "relay.transcript.checklist_failed"
 	| "relay.transcript.fold.failed_label"
 	| "relay.transcript.label.ask"
 	| "relay.transcript.label.job"
@@ -4730,6 +4732,7 @@ export type MessageParams = {
 	"relay.skills.too_large": NoParams;
 	"relay.skills.tray.hidden": NoParams;
 	"relay.skills.tray.label": NoParams;
+	"relay.transcript.checklist_failed": NoParams;
 	"relay.transcript.composer.queued": { count: number };
 	"relay.transcript.fold.failed_label": NoParams;
 	"relay.transcript.fold.more": { count: number };
@@ -6432,6 +6435,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"relay.skills.too_large": "These skills are too large to send together. Remove one skill and send again.",
 	"relay.skills.tray.hidden": "hidden",
 	"relay.skills.tray.label": "Skills",
+	"relay.transcript.checklist_failed": "Couldn’t update this checklist. Try again.",
 	"relay.transcript.composer.queued": "{count, plural, one {# queued} other {# queued}}",
 	"relay.transcript.fold.failed_label": "Includes a failed action",
 	"relay.transcript.fold.more": "{count, plural, one {and # other action} other {and # other actions}}",
@@ -8119,6 +8123,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"relay.skills.too_large": { role: "status", note: "Mirrored verbatim from the core relay catalogue (local_operator/i18n/catalogues/en/relay.skills.json at bfa3df2ac). Error under the message field: the skills named in the draft are too large to send together, so nothing was sent and the draft is kept. States the remedy: remove one skill and send again." },
 	"relay.skills.tray.hidden": { role: "meta", note: "Mirrored verbatim from the core relay catalogue (local_operator/i18n/catalogues/en/relay.skills.json at bfa3df2ac). Small tag on a skill row whose author marked it as not offered automatically (frontmatter 'hide'); the skill is still listed because the user typed its name. One lowercase word, no punctuation." },
 	"relay.skills.tray.label": { role: "heading", note: "Mirrored verbatim from the core relay catalogue (local_operator/i18n/catalogues/en/relay.skills.json at bfa3df2ac). Accessible name of the list of skills docked above the message field while the user types a $name. The noun 'skills' as the product names them; no punctuation." },
+	"relay.transcript.checklist_failed": { role: "status", note: "Shown when checking or unchecking a task in an assistant message fails. Keep it brief and calm, with an invitation to retry. No placeholders." },
 	"relay.transcript.composer.queued": { role: "status", note: "Mirrored from the core relay catalogue (local_operator/i18n/catalogues/en/relay.transcript.context.json; core role: composer queued prompt count). Restores the pre-redesign queued-prompt count; {count} is the number of prompts waiting, not tool calls." },
 	"relay.transcript.fold.failed_label": { role: "status", note: "Mirrored from the core relay catalogue (local_operator/i18n/catalogues/en/relay.transcript.context.json; core role: collapsed group accessible failure state). Screen-reader text accompanying the failure glyph; it does not claim a count." },
 	"relay.transcript.fold.more": { role: "meta", note: "Mirrored from the core relay catalogue (local_operator/i18n/catalogues/en/relay.transcript.context.json; core role: tool-fold overflow unit). Follows at most five count units and counts actions hidden by that display cap, not additional tool types." },
@@ -9820,6 +9825,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.skills.too_large": "Estas habilidades son demasiado grandes para enviarlas juntas. Quita una habilidad y envía de nuevo.",
 		"relay.skills.tray.hidden": "oculta",
 		"relay.skills.tray.label": "Habilidades",
+		"relay.transcript.checklist_failed": "No se pudo actualizar esta lista de tareas. Inténtalo de nuevo.",
 		"relay.transcript.composer.queued": "{count, plural, one {# en cola} many {# en cola} other {# en cola}}",
 		"relay.transcript.fold.failed_label": "Incluye una acción fallida",
 		"relay.transcript.fold.more": "{count, plural, one {y # acción más} many {y # de acciones más} other {y # acciones más}}",
@@ -11505,6 +11511,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.skills.too_large": "Ces compétences sont trop volumineuses pour être envoyées ensemble. Retirez-en une et renvoyez le message.",
 		"relay.skills.tray.hidden": "masquée",
 		"relay.skills.tray.label": "Compétences",
+		"relay.transcript.checklist_failed": "Impossible de mettre à jour cette liste de tâches. Réessayez.",
 		"relay.transcript.composer.queued": "{count, plural, one {# en attente} many {# en attente} other {# en attente}}",
 		"relay.transcript.fold.failed_label": "Contient une action en échec",
 		"relay.transcript.fold.more": "{count, plural, one {et # autre action} many {et # d’autres actions} other {et # autres actions}}",
@@ -13190,6 +13197,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.skills.too_large": "ये कौशल एक साथ भेजने के लिए बहुत बड़े हैं। एक कौशल हटाएँ और फिर से भेजें।",
 		"relay.skills.tray.hidden": "छिपा",
 		"relay.skills.tray.label": "कौशल",
+		"relay.transcript.checklist_failed": "यह चेकलिस्ट अपडेट नहीं हो सकी। फिर कोशिश करें।",
 		"relay.transcript.composer.queued": "{count, plural, one {# कतार में} other {# कतार में}}",
 		"relay.transcript.fold.failed_label": "इसमें एक विफल क्रिया शामिल है",
 		"relay.transcript.fold.more": "{count, plural, one {और # अन्य क्रिया} other {और # अन्य क्रियाएँ}}",
@@ -14875,6 +14883,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.skills.too_large": "Эти навыки слишком велики, чтобы отправить их вместе. Удалите один навык и отправьте снова.",
 		"relay.skills.tray.hidden": "скрыт",
 		"relay.skills.tray.label": "Навыки",
+		"relay.transcript.checklist_failed": "Не удалось обновить этот список задач. Повторите попытку.",
 		"relay.transcript.composer.queued": "{count, plural, one {# в очереди} few {# в очереди} many {# в очереди} other {# в очереди}}",
 		"relay.transcript.fold.failed_label": "Содержит неудачное действие",
 		"relay.transcript.fold.more": "{count, plural, one {и ещё # действие} few {и ещё # действия} many {и ещё # действий} other {и ещё # действия}}",
@@ -16560,6 +16569,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.skills.too_large": "یہ مہارتیں ایک ساتھ بھیجنے کے لیے بہت بڑی ہیں۔ ایک مہارت ہٹا کر دوبارہ بھیجیں۔",
 		"relay.skills.tray.hidden": "پوشیدہ",
 		"relay.skills.tray.label": "مہارتیں",
+		"relay.transcript.checklist_failed": "یہ چیک لسٹ اپ ڈیٹ نہیں ہو سکی۔ دوبارہ کوشش کریں۔",
 		"relay.transcript.composer.queued": "{count, plural, one {# قطار میں} other {# قطار میں}}",
 		"relay.transcript.fold.failed_label": "اس میں ناکام عمل شامل ہے",
 		"relay.transcript.fold.more": "{count, plural, one {اور # دوسرا عمل} other {اور # دیگر اعمال}}",
@@ -18245,6 +18255,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.skills.too_large": "Các kỹ năng này quá lớn để gửi cùng nhau. Bỏ một kỹ năng và gửi lại.",
 		"relay.skills.tray.hidden": "ẩn",
 		"relay.skills.tray.label": "Kỹ năng",
+		"relay.transcript.checklist_failed": "Không thể cập nhật danh sách kiểm tra này. Hãy thử lại.",
 		"relay.transcript.composer.queued": "{count, plural, other {# đang chờ}}",
 		"relay.transcript.fold.failed_label": "Có thao tác thất bại",
 		"relay.transcript.fold.more": "{count, plural, other {và # thao tác khác}}",
@@ -19930,6 +19941,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.skills.too_large": "这些技能太大，无法一起发送。移除一个技能后重新发送。",
 		"relay.skills.tray.hidden": "隐藏",
 		"relay.skills.tray.label": "技能",
+		"relay.transcript.checklist_failed": "无法更新此任务列表。请重试。",
 		"relay.transcript.composer.queued": "{count, plural, other {# 条已排队}}",
 		"relay.transcript.fold.failed_label": "包含失败的操作",
 		"relay.transcript.fold.more": "{count, plural, other {另有 # 项操作}}",

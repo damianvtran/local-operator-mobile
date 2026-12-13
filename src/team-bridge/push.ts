@@ -44,6 +44,7 @@ import {
 	loadNotifications,
 	notificationsSupported,
 } from "@/notifications/native";
+import { isBridgeReadWake } from "@/notifications/payload";
 import { notePushToken } from "@/notifications/push-token-changes";
 import { ensureAndroidTeamBridgePresentation } from "@/team-bridge/android-presentation";
 import { type HubClient, isHubError } from "@/team-bridge/client";
@@ -402,6 +403,7 @@ export async function installTeamBridgeNotifications(): Promise<void> {
  */
 export async function subscribeTeamBridgeReceived(
 	onPush: (push: TeamBridgePush) => void,
+	onRead?: () => void,
 ): Promise<() => void> {
 	const module = await loadNotifications();
 	if (module === null) return () => {};
@@ -410,6 +412,8 @@ export async function subscribeTeamBridgeReceived(
 			(notification) => {
 				const push = teamBridgePushFromResponse({ notification });
 				if (push !== null) onPush(push);
+				else if (isBridgeReadWake(notification.request.content.data))
+					onRead?.();
 			},
 		);
 		return () => subscription.remove();

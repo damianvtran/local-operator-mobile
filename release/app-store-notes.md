@@ -1,8 +1,9 @@
 ---
-version: 0.1.14
+version: 0.1.15
 ---
 
-Dictation takes fewer steps to start after you’ve granted microphone access. The microphone stays off until you tap to record.
+Your photo and caption now appear in the conversation right after you tap Send, even while the photo is still uploading.
 
-- If you cancel while the microphone is starting, the old recording won’t start when you try again.
-- Background job results now stay with the related work in your conversation. Failed or held jobs are still easy to spot.
+- With the latest version of Local Operator on your computer, large photos can upload in smaller parts when needed, without extra compression.
+- Queue controls are now under More, so the toolbar shifts less as the queue changes.
+- Photos you open from a conversation now appear centred on the screen.

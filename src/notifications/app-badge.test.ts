@@ -199,10 +199,10 @@ describe("writeBadge per platform (ADR 0010 S4, row 7)", () => {
 		};
 	};
 
-	it("Android 0 dismisses only Team Bridge notifications and never sets 0 (no cancelAll)", async () => {
+	it("Android badge zero cannot prove a banner was read (no dismiss or cancelAll)", async () => {
 		const { calls, module } = fakeModule();
 		await writeBadge(module, 0, "android");
-		expect(calls).toEqual(["dismiss:tb:c1:m1", "dismiss:tb:c2:m9"]);
+		expect(calls).toEqual([]);
 		// The session notification survives: it is never dismissed.
 		expect(calls).not.toContain("dismiss:sess-1");
 	});
@@ -217,15 +217,5 @@ describe("writeBadge per platform (ADR 0010 S4, row 7)", () => {
 		const { calls, module } = fakeModule();
 		await writeBadge(module, 0, "ios");
 		expect(calls).toEqual(["set:0"]);
-	});
-
-	it("a dismiss that fails does not stop the rest", async () => {
-		const { calls, module } = fakeModule();
-		module.dismissNotificationAsync = async (id: string) => {
-			if (id === "tb:c1:m1") throw new Error("gone");
-			calls.push(`dismiss:${id}`);
-		};
-		await writeBadge(module, 0, "android");
-		expect(calls).toEqual(["dismiss:tb:c2:m9"]);
 	});
 });

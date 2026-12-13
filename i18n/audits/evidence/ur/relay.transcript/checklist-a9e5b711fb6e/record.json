@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "auditor": "i18n-auditor",
+  "session": "a9e5b711fb6e",
+  "instance": "a9e5b711fb6e",
+  "model": "openai/gpt-6.3-astra",
+  "model_source": "Session runtime; no fallback indicated. One independent audit of changed copy only.",
+  "date": "2026-12-12",
+  "independent": true,
+  "repo": "damianvtran/local-operator-mobile",
+  "base_head": "90aeccd02962240f30a58082090d0c420bd52241",
+  "locale": "ur",
+  "namespace": "relay.transcript",
+  "source_sha256": "1a921f1ceb95b4a3127950b37df69464d2415a56129d0833aabe24c5572914f3",
+  "context_sha256": "b81d12fa5e61aac299425bcf96683a4deb8ed45d469fded294bf0f955d137a39",
+  "target_sha256": "43a011c502d1afde5e29243108e33ccdf4cbb6c395830498eb3f1d4fbb26723d",
+  "translator": {
+    "agent": "i18n-translator",
+    "session": "0221b4360d42",
+    "job": "427b78c30ca5",
+    "model": "openai/gpt-6.3-astra",
+    "date": "2026-12-12",
+    "provenance": "Translator identity and actual model from the assignment; no fallback reported."
+  },
+  "status": "passed",
+  "result": "clean",
+  "findings": [],
+  "scope": "relay.transcript.checklist_failed only, added against 90aeccd02962. Whole namespace files hashed; previous copy unchanged and not re-audited.",
+  "audited_keys": [
+    "relay.transcript.checklist_failed"
+  ],
+  "paths": {
+    "en": "src/i18n/catalogues/en/relay.transcript.json",
+    "context": "src/i18n/catalogues/en/relay.transcript.context.json",
+    "ur": "src/i18n/catalogues/ur/relay.transcript.json"
+  },
+  "guides": {
+    "repo": "damianvtran/local-operator",
+    "revision": "e40c277b8b80026369773656fd7c77a453f5f120",
+    "glossary": {
+      "path": "i18n/glossary.md",
+      "sha256": "5de3929198c3f603ce14bf75fb992c0f5c7a1952c440b496386977f8c636fcc7"
+    },
+    "style": {
+      "path": "i18n/style-guides/ur.md",
+      "sha256": "7276e96210fe5f23fd82a39ae4cc0c88b2c1009d3a551d914efc3f61516eddc4"
+    }
+  },
+  "linguistic_review": "چیک لسٹ has feminine agreement in نہیں ہو سکی۔ The respectful دوبارہ کوشش کریں۔ follows in logical RTL order, with Urdu stops and no mixed-direction tokens.",
+  "meaning": "The checklist update failed, whether checking or unchecking a task. The reader is invited to retry without blame or a promise of success.",
+  "direction": "rtl",
+  "namespace_keys": 33,
+  "format": "NFC; literal with no ICU arguments, plural/select arms, markup, code or manual bidi controls. No explicit width cap.",
+  "limits": "Catalogue audit only. Not an app layout, shaping, accessibility or interaction test.",
+  "language_manifest": {
+    "path": "src/i18n/locale.ts",
+    "sha256": "63984b6c6b934d3196f42e69f6e5e38575194bb5e6177d4904799d6fdac244e2"
+  },
+  "verification": "Native parseMessage and formatMessage reproduced the source exactly. Expanded en-XA and invalid-ICU controls passed. Generated projection freshness is a separate check after regeneration."
+}

@@ -553,9 +553,19 @@ describe("session banner-only relocation structure", () => {
 		const attrs = text(opening(list));
 		expect(attrs).toContain("footer={transcriptNotice}");
 		expect(attrs).toContain("entries={runtime.entries}");
-		expect(attrs).toContain("anchorId={completion?.anchorId ?? null}");
-		expect(attrs).toContain("anchorToken={completion?.token ?? null}");
-		expect(attrs).toContain("anchorReader={anchorReader}");
+		// Pin each expression, not the line breaks inside its JSX braces.
+		// Keep every match so duplicate props cannot hide a stale binding.
+		const expressions = (name: string) =>
+			(opening(list).attributes as Ast[])
+				.filter(
+					(prop) =>
+						prop.type === "JSXAttribute" && ast(prop.name).name === name,
+				)
+				.map((prop) => text(ast(ast(prop.value).expression)));
+		expect(expressions("anchorId")).toEqual(["completion?.anchorId ?? null"]);
+		expect(expressions("anchorToken")).toEqual(["completion?.token ?? null"]);
+		expect(expressions("anchorReader")).toEqual(["anchorReader"]);
+		expect(expressions("onAnchorVisible")).toEqual([]);
 		expect(attrs).not.toContain("Composer");
 	});
 	it("keeps non-list notices in bounded disconnected/recovery/loading content", () => {

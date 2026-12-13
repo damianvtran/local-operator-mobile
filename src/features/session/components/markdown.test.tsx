@@ -7,14 +7,21 @@ import {
 	AskChipDrawnContext,
 	AskChipHostContext,
 } from "@/features/session/ask-chip-host";
+import {
+	ChecklistContext,
+	type ChecklistState,
+	createChecklist,
+} from "@/features/session/checklist";
 import type { AssistantPart } from "@/features/session/inline-ui-parts";
 import { useStreamArrival } from "@/features/session/stream-arrival";
+import { t } from "@/i18n";
 import { installDomShim } from "@/testing/dom-shim";
 import { TYPE_STEPS, type TypeStepName } from "@/ui/tokens.gen";
 
 // Mount the real block/inline component tree; only native adapters/providers are
 // replaced. This proves dispatch/actions, not native layout (browser/device QA).
 const host = vi.hoisted(() => ({
+	tasks: new Map<string, { press?: () => void; checked?: boolean }>(),
 	links: [] as {
 		label: string;
 		press: (event: {
@@ -136,23 +143,43 @@ vi.mock("react-native", async () => {
 			onPress,
 			accessible,
 			accessibilityRole,
+			accessibilityState,
+			"aria-checked": ariaChecked,
 			"aria-expanded": expanded,
 			accessibilityLabel,
 		}: {
 			children: ReactNode;
 			onLongPress?: () => void;
 			onPress?: () => void;
+			accessibilityState?: { checked?: boolean };
+			"aria-checked"?: boolean;
 			"aria-expanded"?: boolean;
 			accessibilityLabel?: string;
 			accessible?: boolean;
 			accessibilityRole?: string;
 		}) => {
+			if (accessibilityRole === "checkbox" && accessibilityLabel)
+				host.tasks.set(accessibilityLabel, {
+					press: onPress,
+					checked: accessibilityState?.checked,
+				});
 			if (onLongPress) host.copies.push(onLongPress);
 			host.pressables.push({
 				accessible,
 				accessibilityRole,
 				longPress: onLongPress !== undefined,
 			});
+			if (accessibilityRole === "checkbox")
+				return createElement(
+					"button",
+					{
+						role: accessibilityRole,
+						"aria-label": accessibilityLabel,
+						"aria-checked": ariaChecked,
+						"data-native-checked": String(accessibilityState?.checked),
+					},
+					children,
+				);
 			return expanded !== undefined
 				? createElement(
 						"button",
@@ -503,6 +530,8 @@ import { GroupInsetContext } from "./trace-rail";
 
 const INLINE_UI_ORDER =
 	/Before 😀[\s\S]*Daily counts[\s\S]*Monday[\s\S]*17[\s\S]*After the grid/;
+const END_ALIGNED_BULLET =
+	/data-class="[^"]*web:text-end native:text-right[^"]*"[^>]*>•/;
 
 describe("rendered assistant markdown dispatch", () => {
 	beforeEach(() => {
@@ -510,6 +539,202 @@ describe("rendered assistant markdown dispatch", () => {
 		host.copies = [];
 		host.pressables = [];
 		host.open.mockClear();
+	});
+	// These physical indices and stamps come from Core's CommonMark owner.
+	it.each([
+		{
+			text: "- ```md\n  - [x] ExampleInItem\n  ```\n- [ ] RealItem",
+			labels: ["RealItem"],
+			source: "a35b6a98",
+			index: 1,
+		},
+		{
+			text: "- normal\n\n      - [x] indented_example\n\n- [ ] Actual",
+			labels: ["Actual"],
+			source: "6bd8bde1",
+			index: 1,
+		},
+		{
+			text: "- [ ] Parent\n  continuation\n    - [ ] Nested",
+			labels: ["Parent", "Nested"],
+			source: "367eb71c",
+			index: 1,
+		},
+		{
+			text: "    - [ ] Example\n\n- [ ] Work",
+			labels: ["Work"],
+			source: "6ab4e564",
+			index: 1,
+		},
+		{
+			text: "- [ ] Café 🍜\r\n- [X] Arroz",
+			labels: ["Café 🍜", "Arroz"],
+			source: "b6c908c5",
+			index: 1,
+		},
+		{
+			text: "- [ ] First\r\n- [ ] Second\r\n- [ ] Third",
+			labels: ["First", "Second", "Third"],
+			source: "b11a5ea5",
+			index: 2,
+		},
+	])(
+		"binds only eligible checklist rows for $source",
+		async ({ text, labels, source, index }) => {
+			await withWebMount(async ({ root }) => {
+				host.tasks.clear();
+				const send = vi.fn();
+				const store = createChecklist(async (change) => {
+					if (change) send(change);
+					return { revision: 0, items: {} };
+				});
+				await act(async () =>
+					root.render(
+						createElement(
+							ChecklistContext.Provider,
+							{ value: store },
+							createElement(Markdown, { messageId: "answer", text }),
+						),
+					),
+				);
+				expect([...host.tasks.keys()]).toEqual(labels);
+				const selected = host.tasks.get(labels.at(-1) ?? "");
+				await act(async () => selected?.press?.());
+				expect(send).toHaveBeenCalledWith({
+					message_id: "answer",
+					source,
+					index,
+					checked: !selected?.checked,
+					expected_revision: 0,
+				});
+			});
+		},
+	);
+
+	it("keeps a hydrated checklist usable through failed reads and rolls back rejected writes", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		try {
+			await withWebMount(async ({ root, container }) => {
+				let reads = 0;
+				let writes = 0;
+				const store = createChecklist(async (change) => {
+					if (change) {
+						if (++writes === 1) throw new Error("rejected");
+					} else if (++reads !== 2) throw new Error("offline");
+					return {
+						revision: 2,
+						items: {
+							a: { 1: { revision: 2, checked: true, source: "6ab4e564" } },
+						},
+					};
+				});
+				await act(async () =>
+					root.render(
+						createElement(
+							ChecklistContext.Provider,
+							{ value: store },
+							createElement(Markdown, {
+								messageId: "a",
+								text: "    - [ ] Example\n\n- [ ] Work",
+							}),
+							createElement(Markdown, { messageId: "b", text: "- [ ] Tea" }),
+						),
+					),
+				);
+				expect(host.tasks.get("Work")?.press).toBeUndefined();
+				expect(
+					nodeText(container).split(t("relay.health.reconnecting")),
+				).toHaveLength(2);
+				await act(async () => {
+					await vi.advanceTimersByTimeAsync(4500);
+				});
+				expect(reads).toBe(4);
+				expect(host.tasks.get("Work")?.checked).toBe(true);
+				expect(nodeText(container)).not.toContain(
+					t("relay.transcript.checklist_failed"),
+				);
+				await act(async () => host.tasks.get("Work")?.press?.());
+				expect(host.tasks.get("Work")?.checked).toBe(true);
+				expect(nodeText(container)).toContain(
+					t("relay.transcript.checklist_failed"),
+				);
+				await act(async () => host.tasks.get("Work")?.press?.());
+				expect(writes).toBe(2);
+				expect(nodeText(container)).not.toContain(
+					t("relay.transcript.checklist_failed"),
+				);
+			});
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("aligns bullets to the reading end only when sharing a task column", () => {
+		const list = (text: string) =>
+			renderToStaticMarkup(
+				createElement(Markdown, { messageId: "answer", text }),
+			);
+		expect(list("- [ ] Tea\n- Coffee")).toMatch(END_ALIGNED_BULLET);
+		expect(list("- Tea\n- Coffee")).not.toMatch(END_ALIGNED_BULLET);
+	});
+
+	it("binds nested tasks after a widget and keeps examples and links independent", async () => {
+		await withWebMount(async ({ root }) => {
+			host.tasks.clear();
+			const send = vi.fn();
+			const store = createChecklist(async (change): Promise<ChecklistState> => {
+				if (!change) return { revision: 0, items: {} };
+				send(change);
+				return {
+					revision: 1,
+					items: { answer: { 3: { ...change, revision: 1 } } },
+				};
+			});
+			const assistantParts: AssistantPart[] = [
+				{ kind: "markdown", text: "# Packing list\n- [ ] Tea\n- [x] Coffee\n" },
+				{ kind: "ui", value: { type: "bar", title: "A", data: [["A", 1]] } },
+				{
+					kind: "markdown",
+					text: "- [X] Coffee\n  - [ ] **Cup** [link](https://example.test)\n- bullet\n\n```md\n- [ ] Code\n```\n- [ ] 🍵",
+				},
+			];
+			await act(async () =>
+				root.render(
+					createElement(
+						ChecklistContext.Provider,
+						{ value: store },
+						createElement(Markdown, {
+							messageId: "answer",
+							text: "fallback",
+							assistantParts,
+						}),
+					),
+				),
+			);
+			expect([...host.tasks.keys()]).toEqual([
+				"Tea",
+				"Coffee",
+				"Cup link",
+				"🍵",
+			]);
+			expect(host.tasks.get("Coffee")?.checked).toBe(true);
+			expect(host.tasks.get("Tea")?.checked).toBe(false);
+			host.links[0]?.press({
+				stopPropagation: vi.fn(),
+				preventDefault: vi.fn(),
+			});
+			expect(host.open).toHaveBeenCalledOnce();
+			expect(send).not.toHaveBeenCalled();
+			await act(async () => host.tasks.get("Cup link")?.press?.());
+			expect(send).toHaveBeenCalledWith({
+				message_id: "answer",
+				source: "1a9c9c70",
+				checked: true,
+				expected_revision: 0,
+				index: 3,
+			});
+			expect(host.tasks.get("Cup link")?.checked).toBe(true);
+		});
 	});
 	it("places typed blocks between exact prose and never interprets a literal lop-ui fence", () => {
 		const legacy = '```lop-ui\n{"title":"Source code"}\n```';
@@ -910,6 +1135,37 @@ describe("iOS VoiceOver reach inside a selectable answer", () => {
 		expect(host.links.map((link) => link.label)).toEqual(["Reuters"]);
 		// VoiceOver's way into the mode: a "Select text" action on the paragraph.
 		expect(markup).toContain('data-actions="selectText"');
+	});
+
+	it("keeps linked checklist text and Select text outside the accessible iOS checkbox", () => {
+		host.os = "ios";
+		const markup = renderToStaticMarkup(
+			createElement(Markdown, {
+				messageId: "answer",
+				text: "- [x] **Plan** [docs](https://example.test)\n- [ ] Next",
+			}),
+		);
+		const [wrapper, checkbox, label] = host.pressables;
+		expect(wrapper?.accessible).toBe(false);
+		expect(checkbox?.accessibilityRole).toBe("checkbox");
+		expect(label).toEqual({
+			accessible: false,
+			accessibilityRole: undefined,
+			longPress: true,
+		});
+		expect(markup).toContain(
+			'aria-label="Plan docs" aria-checked="true" data-native-checked="true"',
+		);
+		expect(markup).toContain(
+			'aria-label="Next" aria-checked="false" data-native-checked="false"',
+		);
+		expect(markup).toContain("border-border-control");
+		const firstEnd = markup.indexOf("</button>");
+		expect(firstEnd).toBeGreaterThan(0);
+		expect(markup.indexOf('role="link"')).toBeGreaterThan(firstEnd);
+		expect(markup.indexOf('data-actions="selectText"')).toBeGreaterThan(
+			firstEnd,
+		);
 	});
 
 	it("adds no Select text action where the leaf selects natively", () => {

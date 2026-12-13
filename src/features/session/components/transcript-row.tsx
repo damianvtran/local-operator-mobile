@@ -242,10 +242,12 @@ const UserBox = ({
  * stream settling); arrival itself changes only with this row's own text.
  */
 function AssistantMarkdown({
+	messageId,
 	text,
 	assistantParts,
 	streaming,
 }: {
+	messageId?: string;
 	text: string;
 	assistantParts: React.ComponentProps<typeof Markdown>["assistantParts"];
 	streaming: boolean;
@@ -261,6 +263,7 @@ function AssistantMarkdown({
 	return (
 		<Markdown
 			text={text}
+			messageId={messageId}
 			assistantParts={assistantParts}
 			streaming={streaming}
 			arrival={live?.arrival ?? null}
@@ -573,6 +576,9 @@ const TranscriptRowBody = ({
 		return (
 			<View className="px-4 py-1" testID={testID}>
 				<AssistantMarkdown
+					messageId={
+						entry.final && entry.text_complete !== false ? entry.id : undefined
+					}
 					text={entry.text}
 					assistantParts={entry[LIVE_INLINE_UI]}
 					streaming={streaming}
