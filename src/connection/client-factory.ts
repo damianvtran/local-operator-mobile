@@ -29,6 +29,7 @@ import {
 	isRelayError,
 	RelayEndpoints,
 	type RelayError,
+	type RelayFetch,
 	RelayHttpClient,
 	type RelayResponseFactsWithHeaders,
 	TRANSPORT_SENTENCE,
@@ -73,7 +74,7 @@ export function createRelayClient(
 	const auth = async (signal?: AbortSignal) =>
 		requestAuthFor(route, { grant: (await tunnelSession?.(signal))?.grant });
 	const baseFetch = resolveFetch(options.fetchImpl);
-	const fetchImpl: typeof globalThis.fetch = async (input, init) => {
+	const fetchImpl: RelayFetch = async (input, { beforeDispatch, ...init }) => {
 		const signal = init?.signal ?? undefined;
 		options.assertCurrent?.();
 		const response = await baseFetch(input, init);
@@ -102,6 +103,8 @@ export function createRelayClient(
 		const headers = new Headers(init?.headers);
 		if (currentAuth.cookie) headers.set("cookie", currentAuth.cookie);
 		await response.body?.cancel();
+		// A pre-forward refusal permits a replay, not a new POST after Discard.
+		beforeDispatch?.();
 		return baseFetch(input, { ...init, headers });
 	};
 	const http = new RelayHttpClient({
@@ -118,7 +121,14 @@ export function createRelayClient(
 		 * the platform jar keeps `lop_mobile` and the app never reads it. */
 		onResponse,
 	});
-	return new RelayEndpoints(http);
+	return new RelayEndpoints(http, async (bytes) => {
+		// Hermes lacks WebCrypto on some devices. Keep platform modules out
+		// of the protocol layer and hash the decoded bytes, never base64 text.
+		if (globalThis.crypto?.subtle)
+			return globalThis.crypto.subtle.digest("SHA-256", bytes);
+		const native = await import("expo-crypto");
+		return native.digest(native.CryptoDigestAlgorithm.SHA256, bytes);
+	});
 }
 
 export interface CustomRouteSignIn {

@@ -19,6 +19,7 @@ import {
 	writeRecoveryDraft,
 } from "@/features/session/draft-recovery";
 import { envelopeStoreFor } from "@/features/session/envelope-store";
+import { OUTBOX_POLICY } from "@/features/session/outbox";
 import { runPrivateWrite } from "@/features/session/scoped-storage";
 import type { RelayEndpoints } from "@/relay/endpoints";
 import { sendPersistedCommand } from "@/relay/send-command";
@@ -346,6 +347,9 @@ function dependencies(
 				envelopes: envelopeStoreFor(sessionId, auth.scope),
 				...envelope,
 				envelope,
+				...(envelope.images?.length
+					? { timeoutMs: OUTBOX_POLICY.attemptTimeoutMs }
+					: {}),
 			});
 		},
 	};

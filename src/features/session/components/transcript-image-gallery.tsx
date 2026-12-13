@@ -95,7 +95,6 @@ function GalleryStage({
 		image.entryId,
 		image.index,
 	);
-	const [size, setSize] = useState({ width: 0, height: 0 });
 	const muted = useTokenColor("ink-dim");
 	const picture =
 		uri === null ? null : (
@@ -131,19 +130,17 @@ function GalleryStage({
 			) : Platform.OS === "ios" ? (
 				<ScrollView
 					className="flex-1"
-					onLayout={({
-						nativeEvent: {
-							layout: { width, height },
-						},
-					}) => setSize({ width, height })}
+					// Fill the viewport in the same layout pass, even on resize. Native
+					// centerContent can retain a half-height inset while waiting for
+					// onLayout; expo-image already centers the contained picture.
+					contentContainerStyle={{ flex: 1 }}
 					minimumZoomScale={1}
 					maximumZoomScale={4}
-					centerContent
 					contentInsetAdjustmentBehavior="never"
 					showsHorizontalScrollIndicator={false}
 					showsVerticalScrollIndicator={false}
 				>
-					<View style={size}>{picture}</View>
+					{picture}
 				</ScrollView>
 			) : (
 				picture

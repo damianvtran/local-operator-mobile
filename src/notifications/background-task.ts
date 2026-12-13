@@ -3,6 +3,8 @@ import { outbox } from "@/features/session/outbox";
 import {
 	type BackgroundClearDeps,
 	BackgroundResult,
+	isBridgeReadTask,
+	runBackgroundClear,
 	waitForBackgroundUnreadScope,
 } from "@/notifications/background-clear";
 import { loadNotifications } from "@/notifications/native";
@@ -80,6 +82,8 @@ export async function backgroundNotificationTask({
 }): Promise<BackgroundResult> {
 	// A task error is the OS's, not the push's; there is nothing to clear.
 	if (error) return BackgroundResult.NoData;
+	// A Bridge invalidation is not a relay wake: no outbox or computer sync.
+	if (isBridgeReadTask(data)) return runBackgroundClear(data, nativeDeps);
 	// `data` is the NotificationTaskPayload: `{data: {body, dataString,
 	// …}, notification, aps?}` on iOS (userInfo minus `aps`) and the
 	// serialized RemoteMessage on Android (`RemoteMessageSerializer`).

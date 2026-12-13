@@ -1,4 +1,6 @@
 import type { PromptImage } from "@/contracts";
+import { afterPhotoPaint } from "@/features/session/send-paint";
+import { t } from "@/i18n";
 import type { StartSessionRequest } from "@/relay/endpoints";
 import { isRelayError } from "@/relay/errors";
 import {
@@ -28,6 +30,8 @@ export type StartupRecord = {
 	queue: ContinuationEnvelope[];
 };
 export type StartupSnapshot = StartupRecord & {
+	/** Tap-time rows only. Never part of a recoverable or dispatchable queue. */
+	saving?: ContinuationEnvelope[];
 	error: string | null;
 	loaded: boolean;
 	/** Envelopes the relay ACKNOWLEDGED (the continuation POST answered 2xx and
@@ -65,6 +69,16 @@ export type StartupDeps = {
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
+/** Refusal and failed admission are both reversible. A newer editor must
+ * survive, including any attachments added while storage was outstanding. */
+const putBack = (
+	submitted: { text: string; images?: PromptImage[] },
+	current: StartupDraft,
+): StartupDraft => ({
+	text: [submitted.text, current.text].filter(Boolean).join("\n\n"),
+	images: [...(submitted.images ?? []), ...current.images],
+});
+
 /** What a failure means for work already committed to the outbox.
  *
  *  This does NOT re-derive anything from status codes: `RelayError.envelope` is
@@ -89,11 +103,13 @@ export const classifyFailure = (error: unknown): FailureClass => {
 
 /** The relay's own sentence when it has one, and never a status code. */
 const failureMessage = (error: unknown, fallback: string): string =>
-	isRelayError(error) && error.displayableMessage.trim() !== ""
-		? error.displayableMessage
-		: error instanceof Error && error.message.trim() !== ""
-			? error.message
-			: fallback;
+	isRelayError(error) && error.code === "image_too_large"
+		? t("mobile.session.composer.images_too_large")
+		: isRelayError(error) && error.displayableMessage.trim() !== ""
+			? error.displayableMessage
+			: error instanceof Error && error.message.trim() !== ""
+				? error.message
+				: fallback;
 const SAVE_FAILED =
 	"Could not save this conversation. Your message is still here; nothing new was sent.";
 const REFUSED =
@@ -126,6 +142,9 @@ export class StartupCoordinator {
 	private draftRevision = 0;
 	private userDraftEdited = false;
 	private reservedRevision = -1;
+	// While the editor paints empty, preceding writes must still see the
+	// submitted draft until the transaction that replaces it with a queue row.
+	private savingDraft: StartupDraft | null = null;
 	private tail: Promise<void> = Promise.resolve();
 	private queuedEdit: Promise<void> | null = null;
 	private flight: Promise<void> | null = null;
@@ -202,6 +221,15 @@ export class StartupCoordinator {
 		for (const listener of this.listeners) listener();
 	}
 
+	private returnToDraft(
+		submitted: { text: string; images?: PromptImage[] },
+		patch: Partial<StartupSnapshot>,
+	) {
+		this.draftRevision++;
+		this.savingDraft = null;
+		this.publish({ ...patch, draft: putBack(submitted, this.value.draft) });
+	}
+
 	private async restore() {
 		try {
 			const saved = await this.deps.store.load();
@@ -272,6 +300,7 @@ export class StartupCoordinator {
 	 * happened to exist before an earlier asynchronous write completed. */
 	private persist(
 		transform: (record: StartupRecord) => StartupRecord,
+		paint?: Promise<void>,
 	): Promise<boolean> {
 		let success = false;
 		const operation = this.tail.then(async () => {
@@ -281,7 +310,12 @@ export class StartupCoordinator {
 			// immutable photo bytes instead of round-tripping the editor and FIFO
 			// through JSON before the store itself serializes them.
 			if (this.queuedEdit === operation) this.queuedEdit = null;
-			const next = transform({ ...this.record, draft: this.value.draft });
+			if (paint) await paint;
+			if (this.revoked) return;
+			const next = transform({
+				...this.record,
+				draft: this.savingDraft ?? this.value.draft,
+			});
 			try {
 				await this.deps.store.save(next);
 				if (this.revoked) return;
@@ -289,7 +323,7 @@ export class StartupCoordinator {
 				this.publish({ ...next, draft: this.value.draft });
 				success = true;
 			} catch {
-				this.publish({ error: SAVE_FAILED });
+				if (!this.revoked) this.publish({ error: SAVE_FAILED });
 			}
 		});
 		this.tail = operation;
@@ -306,6 +340,7 @@ export class StartupCoordinator {
 	edit(text: string, images: PromptImage[]) {
 		if (this.revoked) return;
 		this.draftRevision += 1;
+		this.savingDraft = null;
 		// Own the two string fields on attachment changes. Typing and dictation
 		// pass our existing array back, so a text edit need not touch the bytes.
 		const owned =
@@ -359,9 +394,9 @@ export class StartupCoordinator {
 			this.publish({ error: UNCONFIRMED_SEND });
 			return;
 		}
-		const draft = copy(this.value.draft);
+		const draft = this.value.draft;
 		if (draft.text.trim() === "" && draft.images.length === 0) return;
-		if (this.record.queue.length >= 64) {
+		if (this.record.queue.length + (this.value.saving?.length ?? 0) >= 64) {
 			this.publish({ error: "The queue is full. Your draft is still here." });
 			return;
 		}
@@ -373,22 +408,36 @@ export class StartupCoordinator {
 			text: draft.text,
 			...(draft.images.length ? { images: draft.images } : {}),
 		};
-		const saved = await this.persist((record) => ({
-			...record,
-			queue: [...record.queue, envelope],
-			draft:
-				revision === this.draftRevision
-					? { text: "", images: [] }
-					: this.value.draft,
-		}));
+		// Reserve the FIFO position synchronously, but do not make it dispatchable
+		// or checkpoint the empty editor until the atomic outbox write succeeds.
+		this.savingDraft = draft;
+		const admission = this.persist(
+			(record) => ({
+				...record,
+				queue: [...record.queue, envelope],
+				draft: this.value.draft,
+			}),
+			draft.images.length ? afterPhotoPaint() : undefined,
+		);
+		this.publish(
+			{
+				saving: [...(this.value.saving ?? []), envelope],
+				draft: { text: "", images: [] },
+			},
+			false,
+		);
+		const saved = await admission;
+		if (this.revoked) return;
+		const saving = this.value.saving?.filter((item) => item !== envelope);
+		if (this.savingDraft === draft) this.savingDraft = null;
 		if (!saved) {
-			if (this.reservedRevision === revision) this.reservedRevision = -1;
+			this.returnToDraft(draft, { saving });
 			return;
 		}
 		if (revision === this.draftRevision) {
 			this.draftRevision += 1;
-			this.publish({ draft: { text: "", images: [] } });
-		}
+			this.publish({ saving, draft: { text: "", images: [] } });
+		} else this.publish({ saving });
 		this.kick();
 		// Admission is the intentional UI transition, not the tap or a transient
 		// `starting` render (React may batch that render with the start receipt).
@@ -490,35 +539,37 @@ export class StartupCoordinator {
 			const message = this.record.queue[0];
 			if (!message) return;
 			try {
-				await deps.send(this.record.sessionId, copy(message));
+				await deps.send(this.record.sessionId, {
+					...message,
+					...(message.images
+						? { images: message.images.map((image) => ({ ...image })) }
+						: {}),
+				});
+				if (this.revoked) return;
 			} catch (failure) {
+				if (this.revoked) return;
 				const outcome = classifyFailure(failure);
 				if (outcome === "definitive") {
 					/* The relay answered "no" about THIS command. Replaying it would be a
 					 * lie about delivery and would stall everything behind it, so the item
 					 * leaves the queue and its bytes go back to the editor the reader owns. */
-					const restored =
-						this.record.draft.text.trim() === "" &&
-						this.record.draft.images.length === 0
-							? {
-									text: message.text,
-									images: message.images ? copy(message.images) : [],
-								}
-							: null;
-					if (
-						await this.persist((record) => ({
-							...record,
-							queue: record.queue.filter(
-								(entry) => entry.command_id !== message.command_id,
-							),
-							draft: restored ?? record.draft,
-						}))
-					) {
-						this.publish({
-							...(restored ? { draft: restored } : {}),
-							error: failureMessage(failure, SEND_REFUSED),
-						});
+					const restored = await this.persist((record) => ({
+						...record,
+						queue: record.queue.filter(
+							(entry) => entry.command_id !== message.command_id,
+						),
+						draft: putBack(message, record.draft),
+					}));
+					if (this.revoked) return;
+					if (!restored) {
+						// No committed removal: do not spin against a rejected head.
+						this.record.phase = "blocked";
+						this.publish({ phase: "blocked" });
+						return;
 					}
+					this.returnToDraft(message, {
+						error: failureMessage(failure, SEND_REFUSED),
+					});
 					continue;
 				}
 				await this.persist((record) => ({ ...record, phase: "blocked" }));
@@ -537,7 +588,7 @@ export class StartupCoordinator {
 						...this.value.delivered.filter(
 							(held) => held.command_id !== message.command_id,
 						),
-						copy(message),
+						message,
 					],
 				},
 				false,
@@ -580,14 +631,14 @@ export class StartupCoordinator {
 		const revision = this.draftRevision;
 		let merged: StartupDraft | null = null;
 		const saved = await this.persist((record) => {
-			const held = record.queue.map((message) => copy(message));
+			const held = record.queue;
 			const text = [record.draft.text, ...held.map((message) => message.text)]
 				.filter((part) => part.trim() !== "")
 				.join("\n\n");
 			const images = [
 				...record.draft.images,
 				...held.flatMap((message) => message.images ?? []),
-			].map((image) => copy(image));
+			].map((image) => ({ ...image }));
 			merged = { text, images };
 			return { ...record, queue: [], draft: { text, images } };
 		});
@@ -660,9 +711,11 @@ export class StartupCoordinator {
 	revoke() {
 		this.revoked = true;
 		this.active = false;
+		this.savingDraft = null;
 		this.publish({
 			draft: { text: "", images: [] },
 			queue: [],
+			saving: [],
 			delivered: [],
 			error: null,
 		});

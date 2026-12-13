@@ -51,14 +51,31 @@
 
 import type { InputMode, PromptImage } from "../contracts";
 import type { RelayError } from "./errors";
+import { PHOTO_RECORD_CHARS } from "./image-limits";
 
 /** Key prefix, identical to the web client's so the two clients describe the
  *  same state in the same words. */
 export const ENVELOPE_KEY_PREFIX = "lo-mobile-command:";
+
+/** Compare the actual wire fields, in order. String identity makes the usual
+ * immutable-photo path constant time per image without copying its base64. */
+export function sameImages(
+	left?: readonly PromptImage[],
+	right?: readonly PromptImage[],
+): boolean {
+	return (
+		(left?.length ?? 0) === (right?.length ?? 0) &&
+		(left?.every(
+			(image, index) =>
+				image.mime_type === right?.[index]?.mime_type &&
+				image.data_b64 === right[index]?.data_b64,
+		) ??
+			true)
+	);
+}
 /** 24 h, per `docs/mobile.md` §Retry-envelope. */
 export const ENVELOPE_TTL_MS = 24 * 60 * 60 * 1000;
-/** The web client's bound, kept: a bigger envelope cannot be retained safely. */
-export const MAX_STORED_ENVELOPE_CHARS = 4 * 1024 * 1024;
+export const MAX_STORED_ENVELOPE_CHARS = PHOTO_RECORD_CHARS;
 /** Bounded by COUNT, oldest evicted. */
 export const MAX_PENDING_ENVELOPES = 8;
 
@@ -125,6 +142,9 @@ export interface ContinuationEnvelope {
 	command_id: string;
 	text: string;
 	images?: PromptImage[];
+	/** Local-only retry policy. Once staged, never switch to inline JSON on
+	 * a reconnect whose first live capability frame has not arrived yet. */
+	stagedPhotos?: true;
 	input_mode?: InputMode;
 	input_path?: string;
 	/** Ask the relay to expand `$name` mentions (SKM-D1). Part of the retry
@@ -216,6 +236,13 @@ export function isValidEnvelope(value: unknown): value is ContinuationEnvelope {
 	)
 		return false;
 	if (typeof candidate.text !== "string") return false;
+	if (
+		candidate.stagedPhotos !== undefined &&
+		(candidate.stagedPhotos !== true ||
+			candidate.child ||
+			!candidate.images?.length)
+	)
+		return false;
 	if (candidate.images !== undefined) {
 		if (!Array.isArray(candidate.images)) return false;
 		for (const image of candidate.images) {
@@ -310,6 +337,11 @@ export class RetryEnvelopeStore {
 	private readonly now: () => number;
 	private readonly randomUuid: () => string;
 
+	/** An identity for the tap-time row, not permission to dispatch it. */
+	reserveId(): string {
+		return this.randomUuid();
+	}
+
 	constructor(deps: RetryEnvelopeDeps) {
 		this.store = deps.store;
 		this.now = deps.now ?? (() => Date.now());
@@ -342,6 +374,17 @@ export class RetryEnvelopeStore {
 					: "this instruction cannot be retained safely for retry",
 			);
 		}
+		// Keep a too-large camera roll out of the serializer. The exact check
+		// below still accounts for JSON escapes and all envelope metadata.
+		const imageChars =
+			envelope.images?.reduce(
+				(length, image) => length + image.data_b64.length,
+				0,
+			) ?? 0;
+		if (imageChars + envelope.text.length >= MAX_STORED_ENVELOPE_CHARS)
+			throw new EnvelopeStorageError(
+				"this instruction is too large to retain safely for retry",
+			);
 		const key = envelopeKey(sessionId);
 		const raw = JSON.stringify({
 			version: 1,
@@ -382,6 +425,7 @@ export class RetryEnvelopeStore {
 		text: string,
 		images?: PromptImage[],
 		annotation?: {
+			stagedPhotos?: boolean;
 			input_mode?: InputMode;
 			input_path?: string;
 			expand_skills?: boolean;
@@ -404,6 +448,7 @@ export class RetryEnvelopeStore {
 			...(images && images.length > 0
 				? { images: images.map((image) => ({ ...image })) }
 				: {}),
+			...(annotation?.stagedPhotos ? { stagedPhotos: true } : {}),
 			...(annotation?.input_mode !== undefined
 				? { input_mode: annotation.input_mode }
 				: {}),

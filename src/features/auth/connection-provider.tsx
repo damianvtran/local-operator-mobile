@@ -1,4 +1,5 @@
 import { accountIdFromToken } from "@/connection/radient-identity";
+import { supportsImageUploads } from "@/relay/image-upload";
 /**
  * The connection layer, as the screens see it: one route at a time, one list
  * stream, one place that can start or end either.
@@ -1895,6 +1896,20 @@ export const ConnectionProvider = ({
 				})
 			)
 				return;
+			const generation = listStore.getState().connectionGeneration;
+			client.bindImageUploads((id, started) => {
+				const list = listStore.getState();
+				if (
+					clientRef.current !== client ||
+					!admission.isCurrent() ||
+					generation !== list.connectionGeneration ||
+					list.liveFrameAt === null ||
+					!supportsImageUploads(list.capabilities.image_uploads)
+				)
+					return false;
+				const row = list.sessions.find((item) => item.session_id === id);
+				return row ? row.locality !== "remote" : started;
+			});
 			const liveSnap = connectionStore.getState();
 			catalogueStore.getState().bindClientScope(
 				client,

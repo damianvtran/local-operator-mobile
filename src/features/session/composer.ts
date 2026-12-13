@@ -27,6 +27,7 @@ import {
 } from "@/features/session/skills/skill-send";
 import { t } from "@/i18n";
 import type { ContinuationOp, RelayError } from "@/relay";
+import { sameImages } from "@/relay/retry-envelope";
 import { SendPreparationError } from "@/relay/send-command";
 
 /* ------------------------------------------------------------------- copy */
@@ -381,6 +382,11 @@ export const receiptForError = (
 	 *  Working). Omitted, the class decides, as before. */
 	op?: ContinuationOp,
 ): SendReceipt => {
+	if (error.code === "image_too_large")
+		return {
+			kind: "rejected",
+			message: t("mobile.session.composer.images_too_large"),
+		};
 	if (error instanceof SendPreparationError) {
 		return {
 			kind: "not-sent",
@@ -474,10 +480,7 @@ export const acknowledgedCurrentDraft = (
 	current: DraftPayload,
 ): boolean => {
 	if (envelope.text !== current.text) return false;
-	return (
-		JSON.stringify(envelope.images ?? null) ===
-		JSON.stringify(current.images ?? null)
-	);
+	return sameImages(envelope.images, current.images);
 };
 
 /* --------------------------------------------------------------- attachments */

@@ -443,19 +443,21 @@ export default function Home({
 		if (refusedWithTarget) invalidateRoster();
 	}, [refusedWithTarget, invalidateRoster]);
 	/* The reader's sent-but-not-yet-transcribed messages, as rows on screen from
-	 *  the moment the outbox holds them (`startup-echoes.ts`). Memoised on the
-	 *  three coordinator fields it reads, which change only on a real transition,
+	 *  the tap, before the outbox holds them (`startup-echoes.ts`). Memoised on the
+	 *  coordinator fields it reads, which change only on a real transition,
 	 *  so the memoised rows do not re-render per keystroke. */
 	const echoes = useMemo(
 		() =>
 			startupEchoes({
 				phase: startup.snapshot.phase,
 				queue: startup.snapshot.queue,
+				saving: startup.snapshot.saving,
 				delivered: startup.snapshot.delivered,
 			}),
 		[
 			startup.snapshot.phase,
 			startup.snapshot.queue,
+			startup.snapshot.saving,
 			startup.snapshot.delivered,
 		],
 	);
@@ -482,6 +484,11 @@ export default function Home({
 	const witnessStartup = useCallback((ids: ReadonlySet<string>) => {
 		witnessRef.current(ids);
 	}, []);
+	// The pending row is the normal send receipt. Only a stalled queue
+	// needs recovery controls above the composer.
+	const needsRecovery = ["refused", "blocked", "unconfirmed"].includes(
+		startup.snapshot.phase,
+	);
 	const queueLine = startupQueueState(
 		startup.snapshot.phase,
 		startup.snapshot.sessionId,
@@ -950,7 +957,8 @@ export default function Home({
 	const send = (onAccepted?: () => void) => {
 		const firstSend =
 			startup.snapshot.sessionId === null &&
-			startup.snapshot.queue.length === 0;
+			startup.snapshot.queue.length === 0 &&
+			!startup.snapshot.saving?.length;
 		startup.send(() => {
 			onAccepted?.();
 			if (!firstSend) return;
@@ -1119,12 +1127,7 @@ export default function Home({
 				keyboardShouldPersistTaps="handled"
 				testID={SURFACE.homeNoticeStack}
 			>
-				{/* State only, and only while there is something to say: the count is the
-				 *  composer chip's (UX U2), an unconfirmed start is named rather than
-				 *  described as "waiting" (UX U1), and the queued sheet stays one tap
-				 *  away whenever it holds anything. */}
-				{startup.snapshot.queue.length > 0 ||
-				startup.snapshot.phase === "unconfirmed" ? (
+				{needsRecovery ? (
 					<View className="px-4 py-2" testID={SURFACE.startupPending}>
 						{queueLine !== null ? (
 							<Text

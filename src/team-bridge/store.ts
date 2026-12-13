@@ -38,6 +38,7 @@ import type {
 	Reaction,
 	StatusConsent,
 } from "@/team-bridge/contract";
+import type { deliveredBridgeMessages } from "@/team-bridge/delivered-reads";
 import {
 	clearTeamBridgeEmoji,
 	recordTeamBridgeEmoji,
@@ -433,6 +434,7 @@ export function createTeamBridgeStore(deps: {
 	/** Absent (tests, web fixtures without storage) means the notice never shows: it cannot promise "once". */
 	dismissals?: NoticeDismissals;
 	blocks?: BlockStorage;
+	delivered?: typeof deliveredBridgeMessages;
 	now?: () => number;
 }) {
 	const store = createStore<TeamBridgeState>(() => initialTeamBridgeState());
@@ -952,6 +954,121 @@ export function createTeamBridgeStore(deps: {
 		return false;
 	}
 
+	/** The hub maintains independent cursors for timeline messages and replies.
+	 * One read per represented tenant, one per distinct reply root, never one
+	 * per notification. A missing row or failed read is not a zero. */
+	async function reconcileReads(
+		client: HubClient,
+		byTenant: Map<string, number>,
+		owned: () => boolean,
+	) {
+		const { selfAccountId, selectedTenantId, orgs } = store.getState();
+		if (!deps.delivered || !selfAccountId) return;
+		const current = () =>
+			owned() &&
+			store.getState().gate === "open" &&
+			store.getState().selfAccountId === selfAccountId;
+		if (!current() || backedOff("unread-details", clock())) return;
+		const items = await deps.delivered(selfAccountId, byTenant).catch(() => []);
+		const tenants = new Set(items.map((item) => item.tenantId));
+		// The open drawer must update even with notifications disabled. Other
+		// organizations are invalidated on change and refreshed on next open.
+		if (
+			selectedTenantId &&
+			orgs[selectedTenantId]?.conversations.length &&
+			byTenant.has(selectedTenantId)
+		)
+			tenants.add(selectedTenantId);
+		function stop(error: unknown) {
+			if (!current() || gateFailure(error)) return true;
+			if (!isRateLimited(error)) return false;
+			noteTransient("unread-details", error, clock());
+			return true;
+		}
+		for (const tenantId of tenants) {
+			if (!current() || !byTenant.has(tenantId)) continue;
+			let answer: Awaited<ReturnType<HubClient["tenantUnread"]>>;
+			try {
+				answer = await client.tenantUnread(tenantId);
+			} catch (error) {
+				if (stop(error)) return;
+				continue;
+			}
+			if (!current()) return;
+			const rows = new Map(
+				answer.conversations.map((row) => [row.conversation_id, row]),
+			);
+			const held = store.getState().orgs[tenantId]?.conversations;
+			// Do not apply a delta to the account badge here. It already reflects
+			// these reads, and a muted row may still carry its own unread count.
+			if (held) {
+				const updated = held.map((c) => {
+					const row = rows.get(c.id);
+					if (
+						!row ||
+						row.last_read_seq < c.last_read_seq ||
+						row.latest_seq < c.latest_seq ||
+						(row.last_read_seq === c.last_read_seq &&
+							row.unread_count === c.unread_count &&
+							row.latest_seq === c.latest_seq)
+					)
+						return c;
+					return {
+						...c,
+						last_read_seq: row.last_read_seq,
+						unread_count: row.unread_count,
+						latest_seq: row.latest_seq,
+					};
+				});
+				if (updated.some((row, i) => row !== held[i]))
+					patchOrg(tenantId, { conversations: updated, refreshedAt: null });
+			}
+			const roots = new Map<string, number | undefined>();
+			for (const item of items) {
+				if (!current()) return;
+				if (item.tenantId !== tenantId) continue;
+				const { conversationId, threadRootId: rootId, seq } = item;
+				const row = rows.get(conversationId);
+				if (!row || seq > row.latest_seq) continue;
+				let cursor: number | undefined = row.last_read_seq;
+				if (rootId) {
+					const target = { tenantId, conversationId, rootId };
+					const key = replyThreadKey(target);
+					if (!roots.has(key)) {
+						roots.set(key, undefined);
+						try {
+							// We only need the viewer-scoped root, not reply history.
+							const page = await client.listReplies(
+								tenantId,
+								conversationId,
+								rootId,
+								{ limit: 1 },
+							);
+							if (!current()) return;
+							if (!isReplyThreadPageFor(page, target)) continue;
+							roots.set(key, page.root.thread_last_read_seq);
+							patchRoot(target, (root) => rootAfterThreadRead(root, page.root));
+						} catch (error) {
+							if (stop(error)) return;
+						}
+					}
+					cursor = roots.get(key);
+				}
+				if (current() && cursor !== undefined && seq <= cursor) {
+					await item.dismiss().catch(() => undefined);
+				}
+			}
+		}
+	}
+
+	// A confirmed receipt may race an older account read. Retire its right
+	// to publish before asking for a post-write snapshot.
+	let unreadRevision = 0;
+	function invalidateUnread() {
+		unreadRevision++;
+		inFlight.delete("unread");
+	}
+
 	const actions = {
 		async setBlocked(
 			viewer: string,
@@ -1226,13 +1343,19 @@ export function createTeamBridgeStore(deps: {
 		},
 
 		/** The account-wide badge and the switcher's per-org counts. Best effort. */
-		refreshUnread(): Promise<void> {
-			return once("unread", async (owned) => {
+		refreshUnread(current?: () => boolean): Promise<void> {
+			// A bounded background wake must not join a pre-wake foreground read.
+			if (current) invalidateUnread();
+			return once("unread", async (live) => {
+				const revision = unreadRevision;
+				const owned = () =>
+					live() && revision === unreadRevision && (!current || current());
 				const client = deps.hub();
-				if (!client) return;
+				if (!client || !owned() || backedOff("unread", clock())) return;
 				try {
 					const answer = await client.accountUnread();
 					if (!owned()) return;
+					backoff.delete("unread");
 					const byTenant = new Map(
 						(answer.organizations ?? []).map((o) => [o.tenant_id, o.unread]),
 					);
@@ -1262,8 +1385,10 @@ export function createTeamBridgeStore(deps: {
 							})),
 						};
 					});
+					await reconcileReads(client, byTenant, owned);
 				} catch (error) {
 					if (!owned()) return;
+					if (isRateLimited(error)) noteTransient("unread", error, clock());
 					// A gate failure (sign-in, plan) resets or re-gates the store, and
 					// the gate then speaks for the badge.
 					if (gateFailure(error) || !owned()) return;
@@ -1746,6 +1871,10 @@ export function createTeamBridgeStore(deps: {
 						...(answer.notify ? { notify: answer.notify } : {}),
 					};
 				});
+				if (deps.delivered) {
+					invalidateUnread();
+					void actions.refreshUnread();
+				}
 			} catch (error) {
 				if (closed || epoch !== generation) return;
 				if (gateFailure(error)) return;
@@ -1982,6 +2111,7 @@ export function createTeamBridgeStore(deps: {
 			}
 			if (closed || epoch !== generation) return false;
 			patchRoot(target, (root) => rootAfterThreadRead(root, answer));
+			invalidateUnread();
 			void actions.refreshUnread();
 			return true;
 		},
