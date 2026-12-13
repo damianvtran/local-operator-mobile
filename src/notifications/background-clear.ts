@@ -3,9 +3,9 @@ import {
 	type AttentionPush,
 	attentionPushFromData,
 	conversationPushFromData,
+	isBridgeReadWake,
 	pushDataObject,
 } from "@/notifications/payload";
-import { teamBridgePushFromData } from "@/team-bridge/push-payload";
 
 /**
  * What the background notification task does with a silent attention push: the
@@ -28,9 +28,9 @@ import { teamBridgePushFromData } from "@/team-bridge/push-payload";
  *    Radient account is signed in (`team-bridge/provider.tsx`); with no scope
  *    the task returns before touching the badge or the tray.
  *  - It only DISMISSES what a fresh read proves read. A Team Bridge banner goes
- *    when the fresh account read says its organization (or the whole account)
- *    has nothing unread. A computer (relay) banner goes only when this attention
- *    push reports `count: 0` for that banner's computer: the attention form
+ *    through the same bound, per-message reconciliation as the foreground,
+ *    never from an account or organization total. A computer (relay) banner
+ *    goes only when this attention push reports `count: 0` for that banner's computer: the attention form
  *    carries no conversation handle, so a non-zero count cannot say WHICH
  *    conversations were read, and a banner that might still be unread stays.
  *  - Bounded and never throws: iOS gives a background fetch ~30 s, so the whole
@@ -69,7 +69,7 @@ export interface BackgroundUnreadScope {
 	 * snapshot is non-null only when THIS read landed for this account; a failed,
 	 * dropped or superseded read is `null`, and nothing is dismissed on it.
 	 */
-	refreshUnread(): Promise<UnreadSnapshot | null>;
+	refreshUnread(current?: () => boolean): Promise<UnreadSnapshot | null>;
 }
 
 /** A delivered notification, reduced to what the clear reads. */
@@ -91,6 +91,14 @@ export interface BackgroundClearDeps {
 	clearTimer?: (handle: unknown) => void;
 }
 
+export function isBridgeReadTask(payload: unknown): boolean {
+	return (
+		!!payload &&
+		typeof payload === "object" &&
+		isBridgeReadWake((payload as Record<string, unknown>).data)
+	);
+}
+
 /** The attention push inside a background task payload, or `null`. */
 export function attentionFromTaskPayload(
 	payload: unknown,
@@ -109,22 +117,11 @@ export function attentionFromTaskPayload(
 export function readNotificationIds(
 	presented: readonly PresentedNotification[],
 	attention: AttentionPush,
-	unread: UnreadSnapshot | null,
 ): string[] {
 	const ids: string[] = [];
 	for (const notification of presented) {
 		const data = pushDataObject(notification.data);
-		if (data === null) continue;
-		const bridge = teamBridgePushFromData(data);
-		if (bridge !== null) {
-			if (
-				unread !== null &&
-				(unread.total === 0 || unread.byTenant.get(bridge.tenantId) === 0)
-			) {
-				ids.push(notification.identifier);
-			}
-			continue;
-		}
+		if (data === null || data.type === "team_bridge_message") continue;
 		// Computer banners: completion (has a conversation) and digest (does not).
 		const relayComputer =
 			conversationPushFromData(data)?.computer ??
@@ -139,7 +136,7 @@ export function readNotificationIds(
 }
 
 async function clear(
-	attention: AttentionPush,
+	attention: AttentionPush | null,
 	deps: BackgroundClearDeps,
 	expired: () => boolean,
 ): Promise<BackgroundResult> {
@@ -147,16 +144,21 @@ async function clear(
 	if (scope === null || !scope.isActive() || expired()) {
 		return BackgroundResult.NoData;
 	}
-	const unread = await scope.refreshUnread();
+	const unread = await scope.refreshUnread(
+		() => scope.isActive() && !expired(),
+	);
 	// The badge moved (or not) through the store's own subscription; let those
 	// writes reach the OS before the task can be suspended.
 	await (deps.badgeSettled ?? badgeWritesSettled)();
 	// An account switch during the read: the store already dropped it, and
 	// nothing of the old account's may touch the new account's tray.
 	if (!scope.isActive() || expired()) return BackgroundResult.NoData;
-	const ids = readNotificationIds(await deps.presented(), attention, unread);
+	if (!attention)
+		return unread ? BackgroundResult.NewData : BackgroundResult.NoData;
+	const ids = readNotificationIds(await deps.presented(), attention);
 	if (!scope.isActive() || expired()) return BackgroundResult.NoData;
 	for (const id of ids) {
+		if (!scope.isActive() || expired()) return BackgroundResult.NoData;
 		try {
 			await deps.dismiss(id);
 		} catch {
@@ -178,7 +180,8 @@ export async function runBackgroundClear(
 	budgetMs: number = BUDGET_MS,
 ): Promise<BackgroundResult> {
 	const attention = attentionFromTaskPayload(payload);
-	if (attention === null) return BackgroundResult.NoData;
+	if (attention === null && !isBridgeReadTask(payload))
+		return BackgroundResult.NoData;
 	const setTimer =
 		deps.setTimer ?? ((run: () => void, ms: number) => setTimeout(run, ms));
 	const clearTimer =

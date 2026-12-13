@@ -63,6 +63,8 @@ import {
 	type Status,
 	settingsSchema,
 	statusSchema,
+	type TenantUnread,
+	tenantUnreadSchema,
 	type UploadedAttachment,
 	uploadedAttachmentSchema,
 } from "@/team-bridge/contract";
@@ -1124,6 +1126,16 @@ export function createHubClient(deps: HubClientDeps) {
 					},
 				},
 			);
+		},
+
+		tenantUnread(
+			tenantId: string,
+			signal?: AbortSignal,
+		): Promise<TenantUnread> {
+			return request("GET", "/unread", (v) => tenantUnreadSchema.parse(v), {
+				query: { tenant_id: tenantId },
+				signal,
+			});
 		},
 
 		/** The account-wide unread aggregate (one authorized read, never a client sum). */

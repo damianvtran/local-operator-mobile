@@ -118,6 +118,14 @@ export function conversationPushFromResponse(
 	return conversationPushFromData((content as Record<string, unknown>).data);
 }
 
+/** The hub sends no counts or targets: this can only invalidate our own read. */
+export function isBridgeReadWake(data: unknown): boolean {
+	const record = pushDataObject(data);
+	return (
+		record?.type === "team_bridge_read" && (record.v === 1 || record.v === "1")
+	);
+}
+
 /** The silent attention push (ADR 0006 §3.2's attention form), as the app reads it. */
 export interface AttentionPush {
 	/** `computer` — the opaque handle whose unread count this push reports. */
@@ -129,7 +137,7 @@ export interface AttentionPush {
 /**
  * Parse an attention push from any envelope `pushDataObject` accepts. Only `v: 1`
  * with `type: "attention"` and a non-empty `computer` is one; everything else is
- * `null`, so a completion or a Team Bridge push never drives the background clear.
+ * `null`, so a Bridge wake cannot clear a computer banner.
  */
 export function attentionPushFromData(raw: unknown): AttentionPush | null {
 	const record = pushDataObject(raw);

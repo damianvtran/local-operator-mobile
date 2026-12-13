@@ -88,12 +88,14 @@ export function backgroundUnreadScope(scope: {
 			listener: (state: TeamBridgeState, previous: TeamBridgeState) => void,
 		): () => void;
 	};
-	actions: { refreshUnread(): Promise<void> };
+	actions: { refreshUnread(current?: () => boolean): Promise<void> };
 	isActive(): boolean;
 }): BackgroundUnreadScope {
 	return {
 		isActive: () => scope.isActive(),
-		async refreshUnread(): Promise<UnreadSnapshot | null> {
+		async refreshUnread(
+			current?: () => boolean,
+		): Promise<UnreadSnapshot | null> {
 			let landed: UnreadSnapshot | null = null;
 			const stop = scope.store.subscribe((state, previous) => {
 				if (state.gate === "signed_out" || state.gate === "plan_required") {
@@ -114,7 +116,7 @@ export function backgroundUnreadScope(scope: {
 				}
 			});
 			try {
-				await scope.actions.refreshUnread();
+				await scope.actions.refreshUnread(current);
 			} finally {
 				stop();
 			}
