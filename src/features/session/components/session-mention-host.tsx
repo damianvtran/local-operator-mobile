@@ -9,7 +9,7 @@ import {
 import { Platform } from "react-native";
 
 import type { SessionSummary } from "@/contracts";
-import { listStore } from "@/features/auth/connection-provider";
+import { listStore, useLocaleFrame } from "@/features/auth/connection-provider";
 import {
 	SessionMentionHoverCard,
 	SessionMentionSheet,
@@ -22,6 +22,7 @@ import {
 } from "@/features/session/session-chip-host";
 import { sessionMentionTarget } from "@/features/session/session-mention";
 import { useOpenTopLevel } from "@/features/sessions/top-level-navigation";
+import { useOptionalWorkspaceDrawer } from "@/features/sessions/workspace-drawer-context";
 
 /** Delay before dismissing the web hover popover so a mouse moving from the
  *  inline chip into the popover card does not flicker it shut. */
@@ -47,6 +48,11 @@ export function SessionMentionHost({
 	children,
 }: SessionMentionHostProps) {
 	const openTopLevel = useOpenTopLevel();
+	// Subscribe to live language frames so mounted chips, hoisted Sheet, and web
+	// hover popover immediately re-localize on `/api/config/events` updates.
+	const language = useLocaleFrame();
+	const drawer = useOptionalWorkspaceDrawer();
+	const effectiveHomeDirectory = homeDirectory ?? drawer?.homeDirectory ?? null;
 	const [inspected, setInspected] =
 		useState<SessionMentionInspectRequest | null>(null);
 	const [hovered, setHovered] = useState<SessionMentionHoverRequest | null>(
@@ -123,12 +129,21 @@ export function SessionMentionHost({
 		() => ({
 			store: listStore,
 			currentSessionId,
-			homeDirectory,
+			homeDirectory: effectiveHomeDirectory,
+			locale: language,
 			open,
 			inspect,
 			...(Platform.OS === "web" ? { hoverEnter, hoverLeave } : {}),
 		}),
-		[currentSessionId, homeDirectory, hoverEnter, hoverLeave, inspect, open],
+		[
+			currentSessionId,
+			effectiveHomeDirectory,
+			hoverEnter,
+			hoverLeave,
+			inspect,
+			language,
+			open,
+		],
 	);
 
 	return (
@@ -138,7 +153,7 @@ export function SessionMentionHost({
 				request={inspected}
 				store={listStore}
 				currentSessionId={currentSessionId}
-				homeDirectory={homeDirectory}
+				homeDirectory={effectiveHomeDirectory}
 				onClose={closeSheet}
 				onOpen={open}
 			/>
@@ -147,7 +162,7 @@ export function SessionMentionHost({
 					request={hovered}
 					store={listStore}
 					currentSessionId={currentSessionId}
-					homeDirectory={homeDirectory}
+					homeDirectory={effectiveHomeDirectory}
 					onPointerEnter={clearCloseTimer}
 					onPointerLeave={() => hoverLeave(hovered.sessionId)}
 					onDismiss={dismissHover}

@@ -1,18 +1,36 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useStore } from "zustand";
+import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type { SessionSummary } from "@/contracts";
 import { SessionChipDrawnContext } from "@/features/session/session-chip-host";
+import { setLocaleSource, t } from "@/i18n";
 import { createListStore, type ListStoreApi } from "@/state/list-store";
 import { installDomShim } from "@/testing/dom-shim";
 import { CONTROL, SURFACE } from "@/ui/a11y";
+
+type DomNode = {
+	nodeType: number;
+	nodeValue: string | null;
+	textContent: string | null;
+	childNodes: DomNode[];
+	ownerDocument: {
+		createElement: (tag: string) => DomNode;
+		body?: DomNode;
+	};
+};
 
 const host = vi.hoisted(() => ({
 	os: "web" as "ios" | "android" | "web",
 	openTopLevel: vi.fn(),
 	store: null as unknown as ListStoreApi,
+	localeStore: null as unknown as StoreApi<{ language: string | null }>,
+	drawerHomeDirectory: "/Users/dev" as string | null,
+	scopedVarsSeen: [] as Array<Record<string, unknown>>,
 	nodes: new Map<string, Record<string, unknown>>(),
+	textPropsByContent: new Map<string, Record<string, unknown>>(),
 	ticks: [] as string[],
 }));
 
@@ -20,9 +38,31 @@ vi.mock("@/features/sessions/top-level-navigation", () => ({
 	useOpenTopLevel: () => host.openTopLevel,
 }));
 
+vi.mock("@/features/sessions/workspace-drawer-context", () => ({
+	useOptionalWorkspaceDrawer: () => ({
+		homeDirectory: host.drawerHomeDirectory,
+	}),
+}));
+
 vi.mock("@/features/auth/connection-provider", () => ({
 	get listStore() {
 		return host.store;
+	},
+	useLocaleFrame: () => useStore(host.localeStore, (state) => state.language),
+}));
+
+vi.mock("@/ui/web-portal", async () => import("@/ui/web-portal.web"));
+
+vi.mock("uniwind", () => ({
+	ScopedVariables: ({
+		variables,
+		children,
+	}: {
+		variables: Record<string, unknown>;
+		children?: ReactNode;
+	}) => {
+		host.scopedVarsSeen.push(variables);
+		return createElement("div", { "data-scoped-vars": "1" }, children);
 	},
 }));
 
@@ -49,8 +89,12 @@ vi.mock("react-native", () => {
 			select: (options: Record<string, unknown>) =>
 				host.os in options ? options[host.os] : options.default,
 		},
-		Text: (props: Record<string, unknown>) =>
-			createElement("span", record(props), props.children as ReactNode),
+		Text: (props: Record<string, unknown>) => {
+			if (typeof props.children === "string") {
+				host.textPropsByContent.set(props.children, props);
+			}
+			return createElement("span", record(props), props.children as ReactNode);
+		},
 		View: (props: Record<string, unknown>) =>
 			createElement("div", record(props), props.children as ReactNode),
 		ScrollView: (props: Record<string, unknown>) =>
@@ -112,6 +156,14 @@ vi.mock("@/ui/direction", () => ({
 	useComposedDir: () => ({}),
 	LTR_TEXT: { writingDirection: "ltr" },
 	TEXT_END_CLASS: "web:text-end native:text-right",
+	DirectionView: (props: Record<string, unknown>) => {
+		if (typeof props.testID === "string") host.nodes.set(props.testID, props);
+		return createElement(
+			"div",
+			{ "data-testid": props.testID, "data-dir": "ltr" },
+			props.children as ReactNode,
+		);
+	},
 }));
 
 vi.mock("@/ui/elevation", () => ({
@@ -119,7 +171,11 @@ vi.mock("@/ui/elevation", () => ({
 }));
 
 vi.mock("@/ui/text-scale-provider", () => ({
-	useTextScale: () => ({ scale: 1, effectiveScale: 1, variables: {} }),
+	useTextScale: () => ({
+		scale: 1,
+		effectiveScale: 1,
+		variables: { "--text-body": "16px" },
+	}),
 }));
 
 vi.mock("@/ui/components/sheet", () => ({
@@ -201,21 +257,37 @@ const handler = (props: Record<string, unknown> | undefined, name: string) => {
 	return fn as (event: unknown) => void;
 };
 
+const textOf = (node: DomNode): string => {
+	if (node.nodeType === 3) return node.nodeValue ?? "";
+	if (node.childNodes.length === 0) return node.textContent ?? "";
+	return node.childNodes.map((child) => textOf(child)).join("");
+};
+
 describe("SessionMentionHost end-to-end flow", () => {
 	beforeEach(() => {
 		host.os = "web";
 		host.openTopLevel.mockClear();
 		host.store = createListStore();
+		host.localeStore = createStore<{ language: string | null }>(() => ({
+			language: "en",
+		}));
+		setLocaleSource(() => host.localeStore.getState().language);
+		host.drawerHomeDirectory = "/Users/dev";
+		host.scopedVarsSeen.length = 0;
 		host.nodes.clear();
+		host.textPropsByContent.clear();
 		host.ticks.length = 0;
 	});
 
 	afterEach(() => {
+		setLocaleSource(() => null);
 		vi.useRealTimers();
 	});
 
-	it("opens mentioned sessions via useOpenTopLevel preserving remote owner metadata, ignores self-links, lazily mounts web hover popover, and hoists details Sheet", () => {
+	it("opens mentioned sessions via useOpenTopLevel preserving remote owner metadata, portals hover card into document.body with ScopedVariables, shows inline Copied confirmation, renders full untruncated titles, shortens homeDirectory, and re-localizes on live locale frames", () => {
 		vi.useFakeTimers();
+		const longTitle =
+			"Investigate intermittent webhook delivery timeout across eu-west worker pool during nightly reconciliation batch";
 		host.store.getState().applyFrame({
 			sessions: [
 				makeSession("sess-self", { conversation_name: "Current Session" }),
@@ -227,11 +299,20 @@ describe("SessionMentionHost end-to-end flow", () => {
 					reachable: true,
 					live_state: "busy",
 				}),
+				makeSession("sess-long", {
+					conversation_name: longTitle,
+					cwd: "/Users/dev/work/payments-api",
+					streaming: true,
+				}),
 			],
 			degraded: [],
 		});
 
 		const dom = installDomShim();
+		const container = dom.container as unknown as DomNode;
+		// Provide `document.body` so `web-portal.web.ts` runs real `createPortal`.
+		const body = container.ownerDocument.createElement("body");
+		container.ownerDocument.body = body;
 		const root = createRoot(dom.container as unknown as Element);
 		try {
 			act(() => {
@@ -243,7 +324,7 @@ describe("SessionMentionHost end-to-end flow", () => {
 							SessionChipDrawnContext.Provider,
 							{ value: true },
 							createElement(Markdown, {
-								text: "Compare [Self](session://sess-self), [Remote](session://sess-remote), and [Archived](session://sess-old-99).",
+								text: "Compare [Self](session://sess-self), [Remote](session://sess-remote), [Long](session://sess-long), and [Archived](session://sess-old-99).",
 							}),
 						),
 					),
@@ -308,7 +389,7 @@ describe("SessionMentionHost end-to-end flow", () => {
 			};
 			act(() => {
 				handler(
-					host.nodes.get("session-mention-chip-sess-remote"),
+					host.nodes.get("session-mention-chip-sess-long"),
 					"onPointerEnter",
 				)({
 					pointerType: "mouse",
@@ -316,11 +397,45 @@ describe("SessionMentionHost end-to-end flow", () => {
 				});
 			});
 			expect(host.nodes.has(SURFACE.sessionMentionPopover)).toBe(true);
+			// Hover card portals directly into `document.body` (escaping transformed
+			// screen ancestors), wrapped in `ScopedVariables`, with full untruncated
+			// title (no `numberOfLines` cutoff) and `~`-shortened folder.
+			expect(body.childNodes.length).toBeGreaterThan(0);
+			expect(textOf(body)).toContain(longTitle);
+			expect(textOf(body)).toContain("~/work/payments-api");
+			expect(textOf(body)).toContain(t("mobile.asks.open_conversation"));
+			expect(textOf(container)).not.toContain(
+				t("mobile.asks.open_conversation"),
+			);
+			expect(
+				host.textPropsByContent.get(longTitle)?.numberOfLines,
+			).toBeUndefined();
+			expect(host.scopedVarsSeen.at(-1)).toEqual({ "--text-body": "16px" });
+
+			// Live locale frame (`en` -> `fr`) immediately re-localizes mounted chips
+			// AND the open portalled hover popover without remounting.
+			expect(
+				String(
+					host.nodes.get("session-mention-chip-sess-long")?.accessibilityLabel,
+				),
+			).toContain("Working");
+			act(() => {
+				host.localeStore.setState({ language: "fr" });
+			});
+			expect(
+				String(
+					host.nodes.get("session-mention-chip-sess-long")?.accessibilityLabel,
+				),
+			).toContain(t("relay.chrome.session.subtitle.working_plain"));
+			expect(textOf(body)).toContain(t("mobile.asks.open_conversation"));
+			act(() => {
+				host.localeStore.setState({ language: "en" });
+			});
 
 			// Moving pointer onto the popover keeps it open; leaving closes after delay.
 			act(() => {
 				handler(
-					host.nodes.get("session-mention-chip-sess-remote"),
+					host.nodes.get("session-mention-chip-sess-long"),
 					"onPointerLeave",
 				)({ pointerType: "mouse" });
 			});
@@ -333,22 +448,25 @@ describe("SessionMentionHost end-to-end flow", () => {
 			act(() => {
 				vi.advanceTimersByTime(200);
 			});
-			expect(host.nodes.has(SURFACE.sessionMentionPopover)).toBe(true);
+			expect(body.childNodes.length).toBeGreaterThan(0);
 
 			host.nodes.delete(SURFACE.sessionMentionPopover);
 			act(() => {
 				handler(
-					host.nodes.get("session-mention-chip-sess-remote"),
+					host.nodes.get("session-mention-chip-sess-long"),
 					"onPointerLeave",
 				)({ pointerType: "mouse" });
 				vi.advanceTimersByTime(150);
 			});
-			expect(host.nodes.has(SURFACE.sessionMentionPopover)).toBe(false);
+			expect(body.childNodes.length).toBe(0);
 
-			// Long-press opens the single hoisted Sheet (and triggers selection haptic).
+			// Long-press opens the single hoisted Sheet with full untruncated title
+			// (no `numberOfLines` cutoff), `~`-shortened folder, and inline "Copied"
+			// confirmation on Copy ID press.
+			host.textPropsByContent.clear();
 			act(() => {
 				handler(
-					host.nodes.get("session-mention-chip-sess-remote"),
+					host.nodes.get("session-mention-chip-sess-long"),
 					"onLongPress",
 				)({
 					stopPropagation: vi.fn(),
@@ -358,6 +476,24 @@ describe("SessionMentionHost end-to-end flow", () => {
 			expect(host.ticks).toEqual(["selection"]);
 			expect(host.nodes.has(SURFACE.sessionMentionSheet)).toBe(true);
 			expect(host.nodes.has(CONTROL.sessionMentionOpen)).toBe(true);
+			expect(textOf(container)).toContain(longTitle);
+			expect(
+				host.textPropsByContent.get(longTitle)?.numberOfLines,
+			).toBeUndefined();
+			expect(textOf(container)).toContain("~/work/payments-api");
+			expect(textOf(container)).toContain(t("mobile.common.copy"));
+
+			act(() => {
+				handler(
+					host.nodes.get(CONTROL.sessionMentionCopyId),
+					"onPress",
+				)(undefined);
+			});
+			expect(textOf(container)).toContain(t("mobile.common.copied"));
+			act(() => {
+				vi.advanceTimersByTime(1600);
+			});
+			expect(textOf(container)).not.toContain(t("mobile.common.copied"));
 		} finally {
 			act(() => {
 				root.unmount();

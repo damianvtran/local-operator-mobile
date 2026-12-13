@@ -24,6 +24,8 @@ export const WorkspaceDrawerContext = createContext<
 				notice?: string | null;
 				homeDirectory?: string | null;
 			}) => void;
+			/** Latest home directory published by Home for `~`-shortening local paths. */
+			homeDirectory?: string | null;
 	  })
 	| null
 >(null);

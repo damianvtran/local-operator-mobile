@@ -124,11 +124,23 @@ vi.mock("@/ui/appearance", () => ({
 	useTheme: () => ({ active: { colors: {} }, chart: [], theme: "light" }),
 }));
 
+vi.mock("uniwind", () => ({
+	ScopedVariables: ({ children }: { children?: ReactNode }) => children ?? null,
+}));
+
 vi.mock("@/ui/direction", () => ({
 	useIsRTL: () => false,
 	useComposedDir: () => ({}),
 	LTR_TEXT: { writingDirection: "ltr" },
 	TEXT_END_CLASS: "web:text-end native:text-right",
+	DirectionView: (props: Record<string, unknown>) => {
+		if (typeof props.testID === "string") host.nodes.set(props.testID, props);
+		return createElement(
+			"div",
+			{ "data-testid": props.testID },
+			props.children as ReactNode,
+		);
+	},
 }));
 
 vi.mock("@/ui/elevation", () => ({
@@ -311,6 +323,13 @@ describe("SessionMentionChip", () => {
 			const chip = host.nodes.get("session-mention-chip-sess-long");
 			expect(chip?.style).toEqual({ lineHeight: 21.7 });
 			expect(chip?.accessibilityLabel).toContain(longName);
+			// Responsive max-width (`min(12rem, 100%)`), pill padding (`px-2`), and
+			// tight web line-height prevent 200%-scale overflow and vertical border kiss.
+			expect(String(chip?.className ?? "")).toContain(
+				"web:max-w-[min(12rem,100%)]",
+			);
+			expect(String(chip?.className ?? "")).toContain("web:px-2");
+			expect(String(chip?.className ?? "")).toContain("web:leading-tight");
 		} finally {
 			view.unmount();
 		}
@@ -685,11 +704,14 @@ describe("SessionMentionSheet & SessionMentionHoverCard", () => {
 			expect(rendered).toContain("sess-detail-99");
 			expect(rendered).toContain(t("mobile.asks.open_conversation"));
 
-			// Tap session ID row copies to clipboard and shows toast.
-			handler(
-				host.nodes.get(CONTROL.sessionMentionCopyId),
-				"onPress",
-			)(undefined);
+			// Tap session ID row copies to clipboard, shows inline "Copied" confirmation, and fires toast.
+			act(() => {
+				handler(
+					host.nodes.get(CONTROL.sessionMentionCopyId),
+					"onPress",
+				)(undefined);
+			});
+			expect(view.text()).toContain(t("mobile.common.copied"));
 			await vi.waitFor(() => expect(host.copied).toEqual(["sess-detail-99"]));
 			expect(useUiStore.getState().toast?.message).toBe(
 				t("mobile.asks.chip.copied", { id: "sess-detail-99" }),

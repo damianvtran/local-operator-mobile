@@ -197,6 +197,7 @@ export const WorkspaceDrawerProvider = ({
 			newChatRequest,
 			consumeNewChatRequest,
 			setAgentsPresentation,
+			homeDirectory: agentsPresentation.homeDirectory,
 		}),
 		[
 			mode,
@@ -213,6 +214,7 @@ export const WorkspaceDrawerProvider = ({
 			selectMode,
 			newChatRequest,
 			consumeNewChatRequest,
+			agentsPresentation.homeDirectory,
 		],
 	);
 	return (

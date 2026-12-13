@@ -129,7 +129,7 @@ const takeGesture = (event: {
 const CHIP_CLASS =
 	"text-body-sm font-medium bg-elevated text-ink " +
 	"web:inline-flex web:items-baseline web:gap-1 web:rounded-full web:border web:border-hairline " +
-	"web:px-1 web:max-w-[12rem] web:align-baseline web:cursor-pointer " +
+	"web:px-2 web:leading-tight web:max-w-[min(12rem,100%)] web:align-baseline web:cursor-pointer " +
 	"web:hover:bg-row-hover web:focus-visible:outline web:focus-visible:outline-2 " +
 	"web:focus-visible:-outline-offset-2 web:focus-visible:outline-accent";
 

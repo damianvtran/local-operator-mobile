@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	type LayoutChangeEvent,
 	Platform,
@@ -8,6 +8,7 @@ import {
 	View,
 	type ViewStyle,
 } from "react-native";
+import { ScopedVariables } from "uniwind";
 import { useStore } from "zustand";
 
 import type { SessionSummary } from "@/contracts";
@@ -29,11 +30,17 @@ import { useUiStore } from "@/state/ui-store";
 import { CONTROL, ROLE, SURFACE } from "@/ui/a11y";
 import { Button } from "@/ui/components/button";
 import { Sheet } from "@/ui/components/sheet";
-import { LTR_TEXT, useComposedDir } from "@/ui/direction";
+import { DirectionView, LTR_TEXT, useComposedDir } from "@/ui/direction";
 import { useShadow } from "@/ui/elevation";
 import { TOUCH_FLOOR } from "@/ui/layout";
+import { useTextScale } from "@/ui/text-scale-provider";
 import { Z_LEVELS } from "@/ui/tokens.gen";
 import { cx } from "@/ui/variants";
+import { renderWebPortal } from "@/ui/web-portal";
+
+/** Duration for inline Copy ID confirmation inside Sheet / Hover Card so
+ *  feedback stays visible above `<Sheet>`'s `<Modal>` portal layer. */
+const COPY_FEEDBACK_MS = 1500;
 
 /** Copies a session id to the clipboard using lazy `expo-clipboard` loading
  *  (matching `ask-id.tsx` so Node test suites never load native modules on import). */
@@ -79,8 +86,31 @@ function SessionMentionFacts({
 }) {
 	const composedDir = useComposedDir();
 	const statusStyle = sessionMentionStatusStyle(details.status);
+	const [copied, setCopied] = useState(false);
+	const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+	useEffect(
+		() => () => {
+			if (copyTimer.current !== null) {
+				clearTimeout(copyTimer.current);
+				copyTimer.current = null;
+			}
+		},
+		[],
+	);
+
+	const handleCopy = useCallback(() => {
+		onCopyId(details.sessionId);
+		setCopied(true);
+		if (copyTimer.current !== null) clearTimeout(copyTimer.current);
+		copyTimer.current = setTimeout(() => {
+			copyTimer.current = null;
+			setCopied(false);
+		}, COPY_FEEDBACK_MS);
+	}, [details.sessionId, onCopyId]);
+
 	const copyLabel = t("mobile.sidebar.row_label.join", {
-		first: t("mobile.common.copy"),
+		first: copied ? t("mobile.common.copied") : t("mobile.common.copy"),
 		second: details.sessionId,
 	});
 	return (
@@ -127,6 +157,7 @@ function SessionMentionFacts({
 						className="font-mono text-mono-sm text-ink"
 						style={LTR_TEXT}
 						numberOfLines={compact ? 1 : 2}
+						ellipsizeMode="head"
 					>
 						{details.folder}
 					</Text>
@@ -144,7 +175,7 @@ function SessionMentionFacts({
 			<Pressable
 				accessibilityRole={ROLE.button}
 				accessibilityLabel={copyLabel}
-				onPress={() => onCopyId(details.sessionId)}
+				onPress={handleCopy}
 				style={compact ? undefined : { minHeight: TOUCH_FLOOR }}
 				className="flex-row items-center justify-between gap-2 rounded-sm border border-hairline bg-surface px-3 py-2"
 				testID={copyTestID}
@@ -161,9 +192,25 @@ function SessionMentionFacts({
 						{details.sessionId}
 					</Text>
 				</View>
-				<Text className="shrink-0 text-meta text-accent-active dark:text-accent-hover">
-					{t("mobile.common.copy")}
-				</Text>
+				<View className="shrink-0 flex-row items-center gap-1">
+					{copied ? (
+						<Text
+							aria-hidden
+							className="text-meta font-medium text-accent-active dark:text-accent-hover"
+						>
+							✓
+						</Text>
+					) : null}
+					<Text
+						accessibilityLiveRegion="polite"
+						className={cx(
+							"text-meta text-accent-active dark:text-accent-hover",
+							copied && "font-medium",
+						)}
+					>
+						{copied ? t("mobile.common.copied") : t("mobile.common.copy")}
+					</Text>
+				</View>
 			</Pressable>
 		</View>
 	);
@@ -215,8 +262,7 @@ export const SessionMentionSheet = ({
 		<Sheet
 			visible={request !== null}
 			onClose={onClose}
-			title={details?.title ?? ""}
-			titleLines={2}
+			title={t("mobile.session_health.menu_title")}
 			detent="content"
 			testID={SURFACE.sessionMentionSheet}
 			footer={
@@ -241,11 +287,20 @@ export const SessionMentionSheet = ({
 			}
 		>
 			{details !== null ? (
-				<SessionMentionFacts
-					details={details}
-					onCopyId={copyId}
-					copyTestID={CONTROL.sessionMentionCopyId}
-				/>
+				<View className="gap-3">
+					{/* Full untruncated title in the scrollable body: keeps the Sheet
+					 *  header at its compact 1-line chrome budget while letting long
+					 *  session names wrap without any line cutoff. */}
+					<Text className="text-body font-medium text-ink">
+						{details.title}
+					</Text>
+					<SessionMentionFacts
+						key={details.sessionId}
+						details={details}
+						onCopyId={copyId}
+						copyTestID={CONTROL.sessionMentionCopyId}
+					/>
+				</View>
 			) : null}
 		</Sheet>
 	);
@@ -285,6 +340,7 @@ export const SessionMentionHoverCard = ({
 	const copyId = useCopySessionId();
 	const viewport = useWindowDimensions();
 	const shadow = useShadow("overlay");
+	const { variables } = useTextScale();
 	const [measuredHeight, setMeasuredHeight] = useState(HOVER_CARD_SEED_HEIGHT);
 
 	useEffect(() => {
@@ -325,42 +381,50 @@ export const SessionMentionHoverCard = ({
 		onPointerLeave,
 	} as Record<string, unknown>;
 
-	return (
-		<View
-			testID={SURFACE.sessionMentionPopover}
-			role="dialog"
-			aria-label={details.title}
-			className="gap-3 rounded-md border border-hairline bg-elevated p-3"
-			style={[positionStyle, shadow]}
-			onLayout={(event: LayoutChangeEvent) => {
-				const h = event.nativeEvent.layout.height;
-				if (h > 0 && Math.abs(h - measuredHeight) > 1) setMeasuredHeight(h);
-			}}
-			{...webHoverHandlers}
-		>
-			<Text className="text-body font-medium text-ink" numberOfLines={2}>
-				{details.title}
-			</Text>
-			<SessionMentionFacts details={details} compact onCopyId={copyId} />
-			{details.isCurrent ? (
-				<Text className="text-meta text-ink-dim">
-					{t("mobile.home.picker.badge_this_chat")}
-				</Text>
-			) : (
-				<Pressable
-					accessibilityRole={ROLE.button}
-					accessibilityLabel={t("mobile.asks.open_conversation")}
-					onPress={() => {
-						onDismiss();
-						onOpen(request.sessionId, row);
-					}}
-					className="items-center rounded-sm bg-accent px-3 py-2"
-				>
-					<Text className="text-body-sm font-medium text-on-accent">
-						{t("mobile.asks.open_conversation")}
+	const card = (
+		<ScopedVariables variables={variables}>
+			<DirectionView
+				testID={SURFACE.sessionMentionPopover}
+				role="dialog"
+				aria-label={details.title}
+				className="gap-3 rounded-md border border-hairline bg-elevated p-3"
+				style={[positionStyle, shadow]}
+				onLayout={(event: LayoutChangeEvent) => {
+					const h = event.nativeEvent.layout.height;
+					if (h > 0 && Math.abs(h - measuredHeight) > 1) setMeasuredHeight(h);
+				}}
+				{...webHoverHandlers}
+			>
+				{/* No line cap: hovering a truncated chip must expose the full title. */}
+				<Text className="text-body font-medium text-ink">{details.title}</Text>
+				<SessionMentionFacts
+					key={details.sessionId}
+					details={details}
+					compact
+					onCopyId={copyId}
+				/>
+				{details.isCurrent ? (
+					<Text className="text-meta text-ink-dim">
+						{t("mobile.home.picker.badge_this_chat")}
 					</Text>
-				</Pressable>
-			)}
-		</View>
+				) : (
+					<Pressable
+						accessibilityRole={ROLE.button}
+						accessibilityLabel={t("mobile.asks.open_conversation")}
+						onPress={() => {
+							onDismiss();
+							onOpen(request.sessionId, row);
+						}}
+						className="items-center rounded-sm bg-accent px-3 py-2"
+					>
+						<Text className="text-body-sm font-medium text-on-accent">
+							{t("mobile.asks.open_conversation")}
+						</Text>
+					</Pressable>
+				)}
+			</DirectionView>
+		</ScopedVariables>
 	);
+
+	return Platform.OS === "web" ? renderWebPortal(card) : card;
 };

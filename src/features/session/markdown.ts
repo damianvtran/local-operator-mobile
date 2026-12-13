@@ -16,7 +16,7 @@
  */
 
 import type { ChecklistMarker } from "./checklist-markers";
-import { parseSessionHref } from "./markdown-links";
+import { parseSessionHref } from "./markdown-links.ts";
 
 /** The opening/closing fence, the renderer's own pattern moved verbatim:
  *  `parseMarkdown` uses it both to open a block and to find a paragraph's end, so

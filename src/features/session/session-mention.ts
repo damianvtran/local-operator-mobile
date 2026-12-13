@@ -15,6 +15,7 @@ import {
 import {
 	attentionWord,
 	isRemoteRow,
+	isStoppedOnReader,
 	remoteDeviceLabel,
 	rowMark,
 	rowTimeMs,
@@ -174,6 +175,12 @@ export function sessionMentionStatus(
 	if (isRemoteRow(row) && row.reachable === false) return "unreachable";
 	if (mark === "degraded") return "degraded";
 	const attention = sidebarAttention(row);
+	// Resting sessions with open queued asks (`asks_open > 0`) or a remote peer's
+	// queued question (`pending_queued: true`) still need reader input even though
+	// `isStoppedOnReader` returns false for the non-blocking queue mirror. Checked
+	// after running/unreachable/degraded so active work keeps its spinner while
+	// resting queued asks show the warning attention mark rather than Idle.
+	if (attention.asks > 0 || attention.peerQuestion) return "decision";
 	if (attention.error) return "error";
 	if (attention.unread) return "unread";
 	if (mark === "ended") return "ended";
@@ -243,10 +250,20 @@ export function sessionMentionStatusLabel(
 	status: SessionMentionStatusKind = sessionMentionStatus(row),
 ): string | null {
 	switch (status) {
-		case "decision":
-			return row !== undefined
-				? t("mobile.sidebar.row_label.waiting", { kind: attentionWord(row) })
-				: t("relay.chrome.session.subtitle.waiting");
+		case "decision": {
+			if (row === undefined) {
+				return t("relay.chrome.session.subtitle.waiting");
+			}
+			const attention = sidebarAttention(row);
+			// A queued ask (local `asks_open > 0` or remote `pending_queued`) is always
+			// a question even when `pending_kind` is empty — never mislabel it approval.
+			const kind =
+				!isStoppedOnReader(row) &&
+				(attention.asks > 0 || attention.peerQuestion)
+					? "question"
+					: attentionWord(row);
+			return t("mobile.sidebar.row_label.waiting", { kind });
+		}
 		case "running":
 			return t("relay.chrome.session.subtitle.working_plain");
 		case "error":

@@ -168,6 +168,51 @@ describe("sessionMentionStatus precedence and labels", () => {
 		expect(sessionMentionStatusLabel(idle)).toBe(
 			t("relay.chrome.session.subtitle.idle"),
 		);
+
+		// Resting queued asks (`asks_open > 0` local and `pending_queued` remote)
+		// classify as decision / question waiting rather than falling through to Idle.
+		const queuedAskLocal = makeSession({
+			streaming: false,
+			needs_attention: true,
+			pending_kind: "ask",
+			asks_open: 2,
+		});
+		expect(sessionMentionStatus(queuedAskLocal)).toBe("decision");
+		expect(sessionMentionStatusLabel(queuedAskLocal)).toBe(
+			t("mobile.sidebar.row_label.waiting", { kind: "question" }),
+		);
+
+		const queuedAskEmptyPending = makeSession({
+			streaming: false,
+			needs_attention: false,
+			pending_kind: "",
+			asks_open: 1,
+		});
+		expect(sessionMentionStatus(queuedAskEmptyPending)).toBe("decision");
+		expect(sessionMentionStatusLabel(queuedAskEmptyPending)).toBe(
+			t("mobile.sidebar.row_label.waiting", { kind: "question" }),
+		);
+
+		const queuedAskRemote = makeSession({
+			locality: "remote",
+			reachable: true,
+			pending: null,
+			pending_queued: true,
+			live_state: "idle",
+		});
+		expect(sessionMentionStatus(queuedAskRemote)).toBe("decision");
+		expect(sessionMentionStatusLabel(queuedAskRemote)).toBe(
+			t("mobile.sidebar.row_label.waiting", { kind: "question" }),
+		);
+
+		// While actively streaming, queued asks keep the running spinner.
+		const streamingWithQueuedAsk = makeSession({
+			streaming: true,
+			needs_attention: true,
+			pending_kind: "ask",
+			asks_open: 2,
+		});
+		expect(sessionMentionStatus(streamingWithQueuedAsk)).toBe("running");
 	});
 });
 

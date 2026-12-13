@@ -36,6 +36,9 @@ export interface SessionChipHost {
 	currentSessionId?: string;
 	/** Optional home directory for shortening `cwd` in details views. */
 	homeDirectory?: string | null;
+	/** Active locale frame from `useLocaleFrame()`, propagated through the memoised
+	 *  host so live language switches repaint mounted chips and details views. */
+	locale?: string | null;
 	/** Navigates to the mentioned session (chip tap or details CTA). */
 	open: (sessionId: string, row: SessionSummary | undefined) => void;
 	/** Opens the hoisted compact details Sheet (touch long-press / context menu). */
