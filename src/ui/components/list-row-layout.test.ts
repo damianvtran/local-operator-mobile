@@ -44,8 +44,10 @@ describe("D6: state marks and folder/model share line 2", () => {
 			"const line2 = listRowLine2({ hasMarks: Boolean(hasMarks), wrapMarks });",
 		);
 		expect(row).toContain('line2 === "inline" && "min-w-0 flex-1"');
+		// Keep the ordinary row inline. An ask pill adds padding, so a gate +
+		// translated count + progress may need a break even at normal scale.
 		expect(row).toContain(
-			'{line2 === "inline" ? ( <View className="flex-row items-center gap-2"> {marks} {metaLine} </View>',
+			'{line2 === "inline" ? ( <View className={cx( "flex-row items-center gap-2", askLabel !== null && "flex-wrap", )} > {marks} {metaLine} </View>',
 		);
 	});
 });

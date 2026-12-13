@@ -38,6 +38,29 @@ describe("mayAcknowledge", () => {
 		expect(mayAcknowledge(open)).toBe(true);
 	});
 
+	it("a selected published reply replaces passive measurement, not identity or foreground gates", () => {
+		const selected = {
+			...open,
+			selectedReply: true,
+			anchorVisible: false,
+			completionComplete: false,
+			streaming: true,
+		};
+		expect(mayAcknowledge(selected)).toBe(true);
+		for (const gate of [
+			"appActive",
+			"focused",
+			"hasClient",
+			"hasToken",
+			"hasAnchor",
+			"sameConversation",
+			"unseen",
+		]) {
+			expect(mayAcknowledge({ ...selected, [gate]: false })).toBe(false);
+		}
+		expect(mayAcknowledge({ ...selected, blocked: true })).toBe(false);
+	});
+
 	it.each([
 		["appActive", { appActive: false }],
 		["focused", { focused: false }],

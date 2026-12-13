@@ -335,25 +335,30 @@ wherever it is.
 the avatar (Settings); Home carries no title, because its largest type is the
 greeting.
 2. **Sections:** Pinned · Unread · Running · Today · Yesterday · This week ·
-   Older. Empty sections disappear. Pins keep their order. A live turn,
-   background job or blocking gate stays in Running unless pinned. Every other
-   conversation with a direct outcome, an explicit notification or an outstanding
-   queued ask appears once in Unread. Hiding Unread returns those rows to their
-   calendar sections. The calendar uses local midnights, not rolling 24-hour
-   windows. Tag and flat views keep their grouping.
+   Older. Empty sections disappear. Pins keep their order. An unpinned
+   conversation with an open queued ask appears once at the top of Unread,
+   ahead of replies and notices, even during a live turn, background job or
+   blocking gate. Each group keeps the chosen sort. When the last ask closes,
+   ongoing work returns to Running. A reply or notification alone moves only
+   a resting conversation into Unread. Hiding Unread leaves work in Running
+   and resting rows in their calendar sections. The calendar uses local
+   midnights, not rolling 24-hour windows. Tag and flat views keep their grouping.
    - Keep the name, home-shortened working directory and compact relative time.
      Running rows omit time. While sorting by activity, a later automated turn
      cannot refresh the time of an unread answer or question.
    - *Decision:* `approval` / `question` takes priority over the working
-     indicator. A nonblocking queued ask has its own count instead. When a peer
-     reports only that a question is queued, show the muted question label
-     without a count or decision indicator.
+     indicator. A nonblocking queued ask has a filled count badge independent
+     of that indicator and the unread dot. A reachable peer reporting only
+     that a question is queued gets the same badge with the question label,
+     never a guessed count or decision indicator.
    - *Unread:* an accent dot for a reply or notification remains visible beside
-     a gate or live work. A failed reply has a danger glyph. Opening the drawer
-     or selecting a conversation does not mark it read: the focused foreground
-     transcript must show the end of that exact completed reply unobscured.
-     Notifications retain their inbox read state. Reading never answers a
-     question or resolves an approval.
+     a gate or live work. A failed reply has a danger glyph. Selecting a row
+     identifies its unread reply. Once that exact conversation is live, focused
+     and unobscured in the foreground, the app acknowledges that reply even if
+     its end is offscreen. Opening the drawer alone does nothing. Passive reads
+     still require the reply’s complete end to be visible. A visit dismisses
+     only the selected notice from the drawer; it does not change Inbox read
+     state. Reading never answers a question or resolves an approval.
    - *Ended* and *not answering* remain muted health receipts (§9).
 3. **Attention badges:** the machine's aggregate remains separate from the
    number of rows promoted to Unread (§10; [ADR 0006](../adr/0006-push-and-ack-sync.md)
