@@ -102,6 +102,7 @@ export const OwnTunnelSettings = () => {
 		setBusy(true);
 		try {
 			await removeCustomRoute();
+			setRemoving(false);
 			setEditing(false);
 			setVerdict(null);
 		} finally {
