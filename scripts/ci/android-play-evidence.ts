@@ -12,6 +12,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
+import { verifyApkSigner } from "./android-play-apk-signer.ts";
 
 const PACKAGE = "com.localoperator.mobile";
 const FCM_RESOURCES = [
@@ -27,8 +28,6 @@ const ELF_LOAD = /^\s*LOAD\s/;
 const ELF_ALIGNMENT = /\s(0x[\da-f]+)$/i;
 const POSITIVE_INT = /^[1-9]\d*$/;
 const FCM_DEFAULT = /^\t\(default\) - \[STR\] "[^"\s]+"$/m;
-const SIGNER = /^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$/gm;
-const DEBUG_CERT = /CN=Android Debug/i;
 const BUNDLE_16K = /"alignment"\s*:\s*"PAGE_ALIGNMENT_16K"/;
 
 function require(condition: unknown, message: string): asserts condition {
@@ -191,17 +190,7 @@ function verify(): void {
 	}
 
 	const cert = readFileSync(join(temp, "play-upload.sha256"), "utf8").trim();
-	const apkCerts = run(sdkTool(buildTools, "apksigner"), [
-		"verify",
-		"--print-certs",
-		APK,
-	]);
-	const signers = [...apkCerts.matchAll(SIGNER)];
-	require(signers.length === 1 &&
-		signers[0]?.[1] === cert &&
-		!DEBUG_CERT.test(
-			apkCerts,
-		), "APK must be signed only by the non-debug upload certificate used for the AAB.");
+	verifyApkSigner(sdkTool(buildTools, "apksigner"), APK, cert);
 
 	// QA sideloads the APK, so its manifest must agree with the AAB's too.
 	const badges = run(sdkTool(buildTools, "aapt2"), [

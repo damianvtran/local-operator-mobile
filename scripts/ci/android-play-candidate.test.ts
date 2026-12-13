@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, X509Certificate } from "node:crypto";
 import {
 	copyFileSync,
 	existsSync,
@@ -14,6 +14,10 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+	matchesUploadCertificate,
+	verifyApkSigner,
+} from "./android-play-apk-signer.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const FILE = ".github/workflows/android-play-candidate.yml";
@@ -398,7 +402,7 @@ const jdk = spawnSync("javac", ["-version"], {
 const hasJdk =
 	jdk.status === 0 && Number(/^javac (\d+)/.exec(jdk.stdout)?.[1]) >= 17;
 
-describe.skipIf(!hasJdk && !hostedLinux)("Android Play AAB signing", () => {
+describe.skipIf(!hasJdk && !hostedLinux)("Android Play signing", () => {
 	const password = "synthetic-signing-fixture";
 	let fixtures: string;
 
@@ -487,6 +491,163 @@ describe.skipIf(!hasJdk && !hostedLinux)("Android Play AAB signing", () => {
 		}
 	});
 
+	function uploadLeaf() {
+		const der = readFileSync(join(fixtures, "upload.der"));
+		return {
+			der,
+			sha: createHash("sha256").update(der).digest("hex"),
+			pem: new X509Certificate(der).toString(),
+		};
+	}
+
+	// These labels are from pre-37 and Build Tools 37 verify output. The
+	// certificate is the actual ephemeral leaf exported for the AAB above.
+	it.each(["Signer #1", "V2 Signer:", "V3.0 Signer:"])(
+		"checks the APK leaf independently of the %s label",
+		(label) => {
+			const { sha, pem } = uploadLeaf();
+			const output = `Verifies\nNumber of signers: 1\n${label} certificate SHA-256 digest: ${sha}\n${pem}`;
+			expect(matchesUploadCertificate(output, sha)).toBe(true);
+		},
+	);
+
+	it("rejects ambiguous, malformed and digest-only APK signer reports", () => {
+		const { sha, pem, der } = uploadLeaf();
+		const count = "Number of signers: 1\n";
+		const extra = Buffer.concat([der, der]).toString("base64");
+		for (const output of [
+			pem,
+			`Number of signers: 2\n${pem}`,
+			`${count}${count}${pem}`,
+			`${count}${pem}${pem}`,
+			`${count}${pem}-----BEGIN CERTIFICATE-----`,
+			`${count}Signer #1 certificate SHA-256 digest: ${sha}`,
+			`${count}-----BEGIN CERTIFICATE-----\n${extra}\n-----END CERTIFICATE-----`,
+			`${count}-----BEGIN CERTIFICATE-----\nZm9v\n-----END CERTIFICATE-----`,
+			`${count}${pem.replace("\n", "\n!")}`,
+			`${count}V2 Signer: certificate DN: CN=Android Debug\n${pem}`,
+		]) {
+			expect(matchesUploadCertificate(output, sha)).toBe(false);
+		}
+		expect(matchesUploadCertificate(count + pem, "0".repeat(64))).toBe(false);
+	});
+
+	it("rejects a debug leaf even without the printed DN", () => {
+		const store = [
+			"-keystore",
+			"other.p12",
+			"-storepass:env",
+			"FIXTURE_PASSWORD",
+			"-alias",
+			"other",
+		];
+		tool("keytool", [
+			"-certreq",
+			...store,
+			"-dname",
+			"CN=Android Debug",
+			"-file",
+			"debug.csr",
+		]);
+		tool("keytool", [
+			"-gencert",
+			...store,
+			"-infile",
+			"debug.csr",
+			"-outfile",
+			"debug.der",
+		]);
+		const der = readFileSync(join(fixtures, "debug.der"));
+		const cert = new X509Certificate(der);
+		expect(cert.subject).toBe("CN=Android Debug");
+		const sha = createHash("sha256").update(der).digest("hex");
+		expect(matchesUploadCertificate(`Number of signers: 1\n${cert}`, sha)).toBe(
+			false,
+		);
+	});
+
+	// Use the runner's installed tools, never fetch an SDK in the test suite.
+	// The parser cases above still run on JDK-only contributor machines.
+	const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
+	const tools = join(sdk ?? "", "build-tools", "37.0.0");
+	const platform = join(sdk ?? "", "platforms", "android-36", "android.jar");
+	const apksigner = join(tools, "apksigner");
+	describe.skipIf(!sdk || !existsSync(apksigner) || !existsSync(platform))(
+		"Build Tools 37 APK verification",
+		() => {
+			const signer = (key: string) => [
+				"--ks",
+				`${key}.p12`,
+				"--ks-pass",
+				"env:FIXTURE_PASSWORD",
+			];
+			beforeAll(() => {
+				writeFileSync(
+					join(fixtures, "AndroidManifest.xml"),
+					'<manifest package="com.example.fixture"><application/></manifest>',
+				);
+				tool(join(tools, "aapt2"), [
+					"link",
+					"-I",
+					platform,
+					"--manifest",
+					"AndroidManifest.xml",
+					"--min-sdk-version",
+					"24",
+					"--target-sdk-version",
+					"36",
+					"-o",
+					"unsigned.apk",
+				]);
+			});
+
+			function sign(name: string, ...args: string[]): string {
+				const apk = join(fixtures, `${name}.apk`);
+				tool(apksigner, ["sign", ...args, "--out", apk, "unsigned.apk"]);
+				return apk;
+			}
+
+			it.each(["v2", "v2+v3"])("accepts the exact upload leaf (%s)", (name) => {
+				const apk = sign(
+					name,
+					...signer("upload"),
+					"--v3-signing-enabled",
+					String(name === "v2+v3"),
+				);
+				verifyApkSigner(apksigner, apk, uploadLeaf().sha);
+			});
+
+			it.each([
+				["different", signer("other")],
+				[
+					"multiple",
+					[
+						...signer("upload"),
+						"--v3-signing-enabled",
+						"false",
+						"--next-signer",
+						...signer("other"),
+					],
+				],
+			] as const)("rejects %s APK signers", (name, keys) => {
+				const apk = sign(name, ...keys);
+				expect(() => verifyApkSigner(apksigner, apk, uploadLeaf().sha)).toThrow(
+					"APK must be signed only",
+				);
+			});
+
+			it("rejects an unsigned APK at apksigner", () => {
+				expect(() =>
+					verifyApkSigner(
+						apksigner,
+						join(fixtures, "unsigned.apk"),
+						uploadLeaf().sha,
+					),
+				).toThrow("Command failed");
+			});
+		},
+	);
+
 	const wrongSigner = "not signed by the expected upload certificate";
 	it.each([
 		["upload", "upload", 0, "jar verified"],
@@ -541,9 +702,7 @@ cp "$FIXTURE_AAB" app/build/outputs/bundle/release/app-release.aab
 			expect(existsSync(join(run.temp, "play-upload-trust.p12"))).toBe(false);
 			const evidence = join(run.temp, "play-upload.sha256");
 			if (status === 0) {
-				const sha = createHash("sha256")
-					.update(readFileSync(join(fixtures, "upload.der")))
-					.digest("hex");
+				const { sha } = uploadLeaf();
 				expect(readFileSync(evidence, "utf8")).toBe(`${sha}\n`);
 			} else {
 				expect(existsSync(evidence)).toBe(false);
