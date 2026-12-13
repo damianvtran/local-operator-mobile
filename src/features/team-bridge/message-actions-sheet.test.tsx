@@ -29,6 +29,10 @@ const rec = vi.hoisted(() => ({
 	details: null as null | { visible: boolean; onClose: () => void },
 	focusReturns: 0,
 	clipboard: [] as string[],
+	denyCopy: false,
+	replace: vi.fn(),
+	params: {} as Record<string, string>,
+	replyRows: [] as { key: string }[],
 	webView: null as Record<string, unknown> | null,
 	haptics: [] as string[],
 	rtl: false,
@@ -57,6 +61,28 @@ vi.mock("react-native", async (importOriginal) => {
 	const { createElement, useEffect } = await import("react");
 	return {
 		...rnw,
+		// RNW has no AppState subscription without a document visibility API.
+		AppState: {
+			currentState: "active",
+			addEventListener: () => ({ remove: vi.fn() }),
+		},
+		Modal: ({
+			visible,
+			children,
+		}: {
+			visible: boolean;
+			children: ReactNode;
+		}) => (visible ? children : null),
+		FlatList: ({
+			data,
+			ListFooterComponent,
+		}: {
+			data: { key: string }[];
+			ListFooterComponent: ReactNode;
+		}) => {
+			rec.replyRows = data;
+			return ListFooterComponent;
+		},
 		View: (props: { testID?: string; style?: unknown; className?: string }) => {
 			useEffect(() => {
 				const id = props.testID;
@@ -133,6 +159,7 @@ vi.mock("react-native-webview", () => ({
 }));
 vi.mock("expo-clipboard", () => ({
 	setStringAsync: async (value: string) => {
+		if (rec.denyCopy) return false;
 		rec.clipboard.push(value);
 		return true;
 	},
@@ -245,6 +272,7 @@ vi.mock("lucide-react-native", () =>
 	),
 );
 vi.mock("@/ui/appearance", () => ({
+	useTheme: () => ({ theme: "light" }),
 	useTokenColor: () => "#137742",
 	useKeyboardAppearance: () => "default",
 	useReducedMotion: () => false,
@@ -311,9 +339,18 @@ vi.mock("@/ui/direction", async (importOriginal) => ({
 vi.mock("./message-delivery", () => ({ MessageDelivery: () => null }));
 /* The rest of thread-screen's import graph that ships native or Flow source
  *  Node cannot load; none of it is on the path under test. */
+vi.mock("@/features/auth/connection-provider", () => ({
+	useConnection: () => ({}),
+	useLocaleFrame: () => "en",
+}));
 vi.mock("expo-router", () => ({
-	useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
-	useLocalSearchParams: () => ({}),
+	useRouter: () => ({
+		push: vi.fn(),
+		replace: rec.replace,
+		back: vi.fn(),
+		canGoBack: () => false,
+	}),
+	useLocalSearchParams: () => rec.params,
 	useFocusEffect: () => {},
 	usePathname: () => "/",
 	router: { push: vi.fn(), replace: vi.fn(), back: vi.fn() },
@@ -375,7 +412,9 @@ const {
 	person: personFixture,
 	SELF,
 } = await import("@/team-bridge/__tests__/fixtures");
-const { replyThreadPath } = await import("@/team-bridge/reply-threads");
+const { replyThreadPath, replyThreadKey } = await import(
+	"@/team-bridge/reply-threads"
+);
 const { useUiStore } = await import("@/state/ui-store");
 const a11y = await import("@/ui/a11y");
 const selection = await import("@/features/session/text-selection");
@@ -386,7 +425,11 @@ const { ThreadMessageRow } = await import("./thread-screen");
 const { BlockBoundary } = await import("./block-boundary");
 const { createHubClient } = await import("@/team-bridge/client");
 const { createBlockStorage } = await import("@/team-bridge/device-blocks");
-const { dm, status } = await import("@/team-bridge/__tests__/fixtures");
+const { dm, status, conversation } = await import(
+	"@/team-bridge/__tests__/fixtures"
+);
+const { default: ReplyThreadScreen } = await import("./reply-thread-screen");
+const { t } = await import("@/i18n");
 type Message = import("@/team-bridge/contract").Message;
 
 const ROOT = fixture(1, SELF, "2026-11-18T09:00:00Z", {
@@ -457,6 +500,10 @@ beforeEach(() => {
 	rec.sheet = null;
 	rec.visible = false;
 	rec.clipboard.length = 0;
+	rec.denyCopy = false;
+	rec.replace.mockReset();
+	rec.params = {};
+	rec.replyRows = [];
 	rec.webView = null;
 	rec.haptics.length = 0;
 	rec.announced.length = 0;
@@ -630,7 +677,16 @@ describe("Android safety actions", () => {
 			mixedContentMode: "never",
 		});
 		const source = JSON.stringify(rec.webView?.source);
-		expect(source).toContain("https://radienthq.com/contact");
+		const reportUrl = "https://radienthq.com/mobile-report";
+		const html = (rec.webView?.source as { html: string } | undefined)?.html;
+		expect(html).toContain(`frame-src ${reportUrl};`);
+		expect(html).toContain(`src="${reportUrl}" referrerpolicy="no-referrer"`);
+		expect(html).not.toContain("/contact");
+		expect(rec.webView?.source).toEqual({ html });
+		expect(rec.webView?.sharedCookiesEnabled).toBe(false);
+		expect(rec.texts.map((item) => item.children)).toContain(
+			t("mobile.safety.report.instructions"),
+		);
 		expect(source).toContain("camera 'none'; microphone 'none'");
 		expect(source).not.toMatch(FORBIDDEN_EMBED);
 		expect(rec.webView?.onMessage).toBeUndefined();
@@ -639,21 +695,46 @@ describe("Android safety actions", () => {
 			rec.webView ?? undefined,
 			"onShouldStartLoadWithRequest",
 		);
-		expect(navigate({ url: "https://radienthq.com/contact" })).toBe(true);
+		expect(navigate({ url: reportUrl })).toBe(true);
+		expect(navigate({ url: "about:blank" })).toBe(true);
 		for (const url of [
-			"https://radienthq.com/contact?private",
-			"https://radienthq.com.evil.example/contact",
+			"https://radienthq.com/contact",
+			`${reportUrl}?private`,
+			`${reportUrl}#pricing`,
+			`${reportUrl}/`,
+			"https://radienthq.com.evil.example/mobile-report",
 			"mailto:support@example.com",
 			"intent://example",
 			"https://radienthq.com/pricing",
 		])
 			expect(navigate({ url })).toBe(false);
+		await act(async () =>
+			handler(
+				rec.webView ?? undefined,
+				"onHttpError",
+			)({ nativeEvent: { url: reportUrl } }),
+		);
+		expect(rec.texts.map((item) => item.children)).toContain(
+			t("mobile.safety.report.load_error"),
+		);
+		await press(a11y.CONTROL.reportRetry);
 		await act(async () => handler(rec.webView ?? undefined, "onError")());
 		expect(
 			rec.texts.some((item) =>
 				String(item.children).includes("support@radienthq.com"),
 			),
 		).toBe(true);
+		await press(a11y.CONTROL.reportBack);
+		expect(draft()?.value).toBe("Redacted");
+		// A previous copy is not permission to suggest pasting on a later blank open.
+		rec.texts.length = 0;
+		await press(a11y.CONTROL.reportBlank);
+		expect(rec.texts.map((item) => item.children)).toContain(
+			t("mobile.safety.report.blank_instructions"),
+		);
+		expect(rec.texts.map((item) => item.children)).not.toContain(
+			t("mobile.safety.report.instructions"),
+		);
 	});
 	it("allows a person report without copying any data, including on a reply", async () => {
 		const message = { ...other, thread_root_id: ROOT.id };
@@ -666,6 +747,122 @@ describe("Android safety actions", () => {
 		await press(a11y.CONTROL.reportBlank);
 		expect(rec.clipboard).toEqual([]);
 		expect(rec.webView).not.toBeNull();
+		expect(rec.texts.map((item) => item.children)).toContain(
+			t("mobile.safety.report.blank_instructions"),
+		);
+		expect(rec.texts.map((item) => item.children)).not.toContain(
+			t("mobile.safety.report.instructions"),
+		);
+	});
+	it("preserves an edited draft on failed copy, blank open and cancelled dismissals", async () => {
+		rec.denyCopy = true;
+		rec.clipboard.push("Unrelated clipboard value");
+		await render({ message: other });
+		await longPress(other);
+		await choose("report_message");
+		await act(async () => handler(draft(), "onChangeText")("Reviewed report"));
+		await press(a11y.CONTROL.reportCopy);
+		expect(rec.texts.map((item) => item.children)).toContain(
+			t("mobile.safety.report.copy_error"),
+		);
+		expect(rec.webView).toBeNull();
+		await press(a11y.CONTROL.reportBlank);
+		expect(rec.clipboard).toEqual(["Unrelated clipboard value"]);
+		expect(rec.texts.map((item) => item.children)).toContain(
+			t("mobile.safety.report.blank_instructions"),
+		);
+		expect(rec.texts.map((item) => item.children)).not.toContain(
+			t("mobile.safety.report.instructions"),
+		);
+		const dismiss = async () => {
+			await act(async () => rec.sheet?.onClose());
+			await act(async () => vi.dynamicImportSettled());
+			expect(rec.texts.map((item) => item.children)).toContain(
+				t("mobile.safety.report.discard_title"),
+			);
+			expect(rec.mounted.get(a11y.CONTROL.dialogConfirm)).toBe(1);
+		};
+		await dismiss();
+		await press(a11y.CONTROL.dialogCancel);
+		await press(a11y.CONTROL.reportBack);
+		expect(draft()?.value).toBe("Reviewed report");
+		await dismiss();
+		await press(a11y.CONTROL.dialogScrim);
+		expect(draft()?.value).toBe("Reviewed report");
+		await dismiss();
+		await press(a11y.CONTROL.dialogConfirm);
+		expect(sheetOpen()).toBe(false);
+		expect(rec.clipboard).toEqual(["Unrelated clipboard value"]);
+	});
+	it("closes an unedited draft without prompting", async () => {
+		await render({ message: other });
+		await longPress(other);
+		await choose("report_message");
+		await act(async () => rec.sheet?.onClose());
+		expect(sheetOpen()).toBe(false);
+		expect(rec.presses.has(a11y.CONTROL.dialogConfirm)).toBe(false);
+	});
+	it("offers continuation past 500 blocked replies, showing only the allowed reply when pressed", async () => {
+		const { hub, actions, store } = rec.bridge as ReturnType<
+			typeof createTeamBridgeStore
+		> & { hub: ReturnType<typeof createHubClient> };
+		const channel = conversation({ tenant_id: "ten_x", status: "archived" });
+		const target = {
+			tenantId: channel.tenant_id,
+			conversationId: channel.id,
+			rootId: ROOT.id,
+		};
+		rec.params = target;
+		actions.adopt(channel);
+		await actions.setBlocked(
+			SELF,
+			target.tenantId,
+			{ accountId: "other", label: "Other" },
+			true,
+		);
+		const cursors: number[] = [];
+		hub.listReplies = async (
+			_tenant,
+			_conversation,
+			rootId,
+			{ afterSeq = 2 } = {},
+		) => {
+			cursors.push(afterSeq);
+			const more = afterSeq < 502;
+			return {
+				root: { ...ROOT, reply_count: 501 },
+				replies: Array.from({ length: more ? 50 : 1 }, (_, index) =>
+					fixture(afterSeq + index, more ? "other" : SELF, ROOT.created_at, {
+						thread_root_id: rootId,
+					}),
+				),
+				has_more: more,
+				next_after_seq: afterSeq + 50,
+			};
+		};
+		await actions.loadReplyThread(target);
+		const snapshot = () =>
+			store.getState().replyThreads[replyThreadKey(target)];
+		expect(snapshot()).toMatchObject({
+			state: "ready",
+			replies: [],
+			moreAfterSeq: 502,
+		});
+		await act(async () => root.render(<ReplyThreadScreen />));
+		expect(rec.texts.map((item) => item.children)).not.toContain(
+			t("mobile.team_bridge.reply_thread.empty"),
+		);
+		expect(rec.replyRows.map((item) => item.key)).toEqual([ROOT.id, "divider"]);
+		expect(cursors).toHaveLength(10);
+		await press(a11y.CONTROL.teamBridgeReplyThreadMore);
+		expect(cursors.at(-1)).toBe(502);
+		expect(snapshot()?.moreAfterSeq).toBeNull();
+		expect(rec.replyRows.map((item) => item.key)).toEqual([
+			ROOT.id,
+			"divider",
+			"bcm_502",
+		]);
+		expect(rec.mounted.get(a11y.CONTROL.teamBridgeReplyThreadMore)).toBe(0);
 	});
 	it("offers blocking only for a known other person and requires confirmation", async () => {
 		await render({ message: ROOT });
@@ -678,6 +875,9 @@ describe("Android safety actions", () => {
 		await longPress(other);
 		await choose("block_person");
 		expect(rec.presses.has(a11y.CONTROL.blockConfirm)).toBe(true);
+		expect(rec.presses.get(a11y.CONTROL.blockConfirm)?.accessibilityLabel).toBe(
+			"Block other",
+		);
 		expect(
 			rec.texts.some((item) =>
 				String(item.children).includes("push notifications"),
@@ -694,6 +894,7 @@ describe("Android safety actions", () => {
 		// stay behind the boundary, even for the first paint before lookup.
 		const composer = vi.fn(() => null);
 		for (const conversationId of [null, direct.id]) {
+			rec.texts.length = 0;
 			await act(async () =>
 				root.render(
 					<BlockBoundary
@@ -706,7 +907,20 @@ describe("Android safety actions", () => {
 				),
 			);
 			expect(composer).not.toHaveBeenCalled();
+			expect(rec.texts.map((item) => item.children)).toEqual(
+				expect.arrayContaining([
+					"This conversation is hidden",
+					"You blocked other on this device.",
+					"Back to Team Bridge",
+				]),
+			);
+			expect(
+				rec.presses.get(a11y.CONTROL.blockManage)?.accessibilityLabel,
+			).toBe("Blocked people");
+			expect(rec.texts.map((item) => item.children)).not.toContain(other.body);
 		}
+		await press(a11y.CONTROL.blockBack);
+		expect(rec.replace).toHaveBeenCalledWith("/team-bridge?directory=1");
 		await press(a11y.CONTROL.blockManage);
 		await press("team-bridge-unblock-0");
 		expect(blocked()).toEqual([]);

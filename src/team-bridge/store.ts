@@ -77,7 +77,8 @@ import {
 export type LoadState = "idle" | "loading" | "ready" | "error";
 
 export interface OrgData {
-	hiddenDms?: ReadonlySet<string>;
+	/** Projected DMs carry only a reference to the local block, never hub content. */
+	hiddenDms?: ReadonlyMap<string, BlockedPerson>;
 	conversations: Conversation[];
 	conversationsState: LoadState;
 	conversationsError: HubError | null;
@@ -99,6 +100,8 @@ export interface OrgData {
 }
 
 export interface ThreadData {
+	/** The real before_seq cursor when local blocks filter out the oldest row. */
+	historyStartSeq?: number;
 	messages: Message[];
 	state: LoadState;
 	error: HubError | null;

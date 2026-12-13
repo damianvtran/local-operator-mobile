@@ -1,7 +1,7 @@
+import { useRouter } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { ActivityIndicator, Platform, Text, View } from "react-native";
 import { t } from "@/i18n";
-import { isBlocked } from "@/team-bridge/blocks";
 import { forgetTeamBridgeTarget } from "@/team-bridge/last-target";
 import { useTeamBridge, useTeamBridgeState } from "@/team-bridge/provider";
 import { replyThreadKey } from "@/team-bridge/reply-threads";
@@ -10,6 +10,7 @@ import { Button } from "@/ui/components/button";
 import { Screen } from "@/ui/components/screen";
 import { ManageBlocks } from "./block-controls";
 import { BridgeBack } from "./gate";
+import { TEAM_BRIDGE_DIRECTORY } from "./last-target-hooks";
 
 /** Cold pushes and manually composed links bypass the directory. Resolve
  * membership before mounting either composer, even the one under a reply.
@@ -27,6 +28,7 @@ export function BlockBoundary({
 	rootId?: string;
 	children: ReactNode;
 }) {
+	const router = useRouter();
 	const { actions, hub } = useTeamBridge();
 	const viewer = useTeamBridgeState((s) => s.selfAccountId);
 	const list = useTeamBridgeState((s) =>
@@ -44,9 +46,15 @@ export function BlockBoundary({
 					?.hiddenRoot
 			),
 	);
-	const hiddenDm = !!conversationId && org?.hiddenDms?.has(conversationId);
-	const hidden =
-		hiddenDm || hiddenRoot || (!!recipient && isBlocked(list, recipient));
+	const hiddenDm = conversationId
+		? org?.hiddenDms?.get(conversationId)
+		: undefined;
+	// A recipient parameter identifies only a NEW draft. On an existing
+	// conversation, never trust a link to name the person who was blocked.
+	const person = conversationId
+		? hiddenDm
+		: list?.find((item) => item.accountId === recipient);
+	const hidden = !!person || hiddenRoot;
 	const lookup =
 		!!list?.length &&
 		!!conversationId &&
@@ -87,15 +95,29 @@ export function BlockBoundary({
 	return (
 		<Screen
 			title={t("mobile.team_bridge.title")}
-			headerLeading={<BridgeBack />}
+			headerLeading={<BridgeBack fallback={TEAM_BRIDGE_DIRECTORY} />}
 		>
 			<View className="gap-3 px-4 py-6">
-				{hidden ? (
+				{hidden && list ? (
 					<>
+						<Text accessibilityRole="header" className="text-heading text-ink">
+							{t("mobile.safety.block.hidden")}
+						</Text>
+						<Text className="text-body text-ink">
+							{person?.label
+								? t("mobile.safety.block.reason", { person: person.label })
+								: t("mobile.safety.block.reason_unknown")}
+						</Text>
+						<ManageBlocks tenantId={tenantId} primary />
+						<Button
+							testID={CONTROL.blockBack}
+							variant="outline"
+							label={t("mobile.safety.block.back")}
+							onPress={() => router.replace(TEAM_BRIDGE_DIRECTORY)}
+						/>
 						<Text className="text-body text-ink">
 							{t("mobile.safety.block.scope")}
 						</Text>
-						<ManageBlocks tenantId={tenantId} />
 					</>
 				) : failed || !list ? (
 					<>

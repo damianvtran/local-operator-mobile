@@ -4,7 +4,7 @@
  * Kept apart from the screens so their behaviour is driven from the outside
  * in Node tests with a real store, not re-derived from a rendered tree.
  */
-import { usePathname, useRouter } from "expo-router";
+import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 import {
 	forgetTeamBridgeTarget,
@@ -16,6 +16,8 @@ import { useTeamBridgeState } from "@/team-bridge/provider";
 
 /** The list route's own path; anything else is a thread, a draft DM or not Bridge. */
 export const TEAM_BRIDGE_LIST_PATH = "/team-bridge";
+export const TEAM_BRIDGE_DIRECTORY =
+	`${TEAM_BRIDGE_LIST_PATH}?directory=1` as const;
 
 /**
  * RESTORE THE LAST CONVERSATION. A target-less entry onto the list route —
@@ -42,6 +44,7 @@ export const TEAM_BRIDGE_LIST_PATH = "/team-bridge";
 export function useRestoreLastTarget(): void {
 	const router = useRouter();
 	const pathname = usePathname();
+	const { directory } = useLocalSearchParams<{ directory?: string }>();
 	const gate = useTeamBridgeState((s) => s.gate);
 	const accountId = useTeamBridgeState((s) => s.selfAccountId);
 	const tenantId = useTeamBridgeState((s) => s.selectedTenantId);
@@ -65,6 +68,9 @@ export function useRestoreLastTarget(): void {
 			if (seenList.current) decided.current.add(key);
 			return;
 		}
+		// An explicit return from a blocked deep link asks for the directory,
+		// not another conversation. Preserve memory for ordinary future opens.
+		if (!seenList.current && directory === "1") decided.current.add(key);
 		seenList.current = true;
 		if (decided.current.has(key)) return;
 		const decision = restoreDecision({
@@ -84,7 +90,7 @@ export function useRestoreLastTarget(): void {
 					restored: "1",
 				},
 			});
-	}, [gate, pathname, accountId, tenantId, org, router]);
+	}, [gate, pathname, accountId, tenantId, org, router, directory]);
 }
 
 /**

@@ -236,8 +236,8 @@ const NAMESPACES = [
 		name: "mobile.safety",
 		messages: safety,
 		context: safetyContext,
-		// 4 connection / access messages, 8 device-block controls and 13 report strings.
-		expected: 25,
+		// 4 connection / access messages, 13 device-block controls and 17 report strings.
+		expected: 34,
 	},
 	{
 		name: "mobile.refusal",
@@ -421,6 +421,33 @@ const NAMESPACES = [
 		expected: 33,
 	},
 ] as const;
+
+const URDU_START = /^\p{Script=Arabic}/u;
+
+describe("the dedicated report form", () => {
+	const steps = [
+		"mobile.safety.report.instructions",
+		"mobile.safety.report.blank_instructions",
+	] as const;
+	it.each(SHIPPED_LOCALES)(
+		"%s names the actual English fields and submit button on both paths",
+		(locale) => {
+			const messages = locale === "en" ? ENGLISH_MESSAGES : CATALOGUES[locale];
+			for (const key of steps) {
+				for (const label of ["Name", "Email", "Message", "Send report"]) {
+					expect(messages[key]).toContain(label);
+				}
+			}
+		},
+	);
+	// Android infers paragraph direction from the first strong character;
+	// starting on a Latin field or brand would reorder the Urdu instructions.
+	it("starts the Urdu heading and instructions in Urdu", () => {
+		for (const key of ["mobile.safety.report.form", ...steps] as const) {
+			expect(CATALOGUES.ur[key]).toMatch(URDU_START);
+		}
+	});
+});
 
 describe("the English catalogues", () => {
 	it.each(NAMESPACES)("$name owns its keys and nothing else", (namespace) => {

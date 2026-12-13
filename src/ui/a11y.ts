@@ -246,11 +246,13 @@ export const CONTROL = {
 	reportDetails: "safety-report-details",
 	reportCopy: "safety-report-copy",
 	reportBlank: "safety-report-blank",
+	reportBack: "safety-report-back",
 	reportRetry: "safety-report-retry",
 	reportPerson: "safety-report-person",
 	blockPerson: "safety-block-person",
 	blockConfirm: "safety-block-confirm",
 	blockManage: "safety-block-manage",
+	blockBack: "safety-block-back",
 	blockLookupRetry: "safety-block-lookup-retry",
 	/** A Bridge thread's leading workspace-drawer button (Team Bridge mode). */
 	teamBridgeMenu: "team-bridge-menu",

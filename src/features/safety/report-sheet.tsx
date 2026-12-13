@@ -10,6 +10,9 @@ const Textarea = lazy(async () => ({
 }));
 
 const SupportForm = lazy(() => import("./support-form"));
+const Dialog = lazy(async () => ({
+	default: (await import("@/ui/components/dialog")).Dialog,
+}));
 
 /** A report is neither a Community flag nor a message to a relay. Do not
  * persist drafts, pass context in a URL, or copy even one ID by default.
@@ -24,35 +27,49 @@ export function ReportSheet({
 	onClose: () => void;
 }) {
 	const title = t(`mobile.safety.report.${kind}`);
-	const [draft, setDraft] = useState(`${title}\n`);
+	const [seed] = useState(`${title}\n`);
+	const [draft, setDraft] = useState(seed);
+	const [discard, setDiscard] = useState(false);
 	const [included, setIncluded] = useState(false);
-	const [copyState, setCopyState] = useState<"idle" | "busy" | "failed">(
-		"idle",
-	);
-	const [form, setForm] = useState(false);
+	// The clipboard may hold unrelated private data. A prior successful copy
+	// is never evidence for pasting after another trip through the editor.
+	const [step, setStep] = useState<
+		"draft" | "busy" | "failed" | "copied" | "blank"
+	>("draft");
+	const form = step === "copied" || step === "blank";
 	const copy = async () => {
-		setCopyState("busy");
+		setStep("busy");
 		try {
 			const clipboard = await import("expo-clipboard");
 			if (!(await clipboard.setStringAsync(draft)))
 				throw new Error("Clipboard unavailable");
-			setForm(true);
+			setStep("copied");
 		} catch {
-			setCopyState("failed");
+			setStep("failed");
 		}
 	};
 	return (
 		<Sheet
 			visible
 			title={form ? t("mobile.safety.report.form") : title}
-			onClose={onClose}
+			onClose={() => (draft === seed ? onClose() : setDiscard(true))}
 			detent="full"
 			testID={SURFACE.reportSheet}
 		>
 			{form ? (
 				<View className="gap-3">
-					<Text className="text-body-sm text-ink-muted">
-						{t("mobile.safety.report.instructions")}
+					<Button
+						testID={CONTROL.reportBack}
+						variant="outline"
+						label={t("mobile.safety.report.back")}
+						onPress={() => setStep("draft")}
+					/>
+					<Text className="text-body text-ink">
+						{t(
+							step === "copied"
+								? "mobile.safety.report.instructions"
+								: "mobile.safety.report.blank_instructions",
+						)}
 					</Text>
 					<Suspense fallback={<ActivityIndicator />}>
 						<SupportForm />
@@ -69,7 +86,7 @@ export function ReportSheet({
 							label={t("mobile.safety.report.draft")}
 							value={draft}
 							onChangeText={setDraft}
-							disabled={copyState === "busy"}
+							disabled={step === "busy"}
 						/>
 					</Suspense>
 					{!included && !!details && (
@@ -77,7 +94,7 @@ export function ReportSheet({
 							testID={CONTROL.reportDetails}
 							variant="outline"
 							label={t("mobile.safety.report.include")}
-							disabled={copyState === "busy"}
+							disabled={step === "busy"}
 							onPress={() => {
 								setDraft((text) => `${text}\n${details}`);
 								setIncluded(true);
@@ -87,7 +104,7 @@ export function ReportSheet({
 					<Text className="text-body-sm text-ink-muted">
 						{t("mobile.safety.report.clipboard")}
 					</Text>
-					{copyState === "failed" && (
+					{step === "failed" && (
 						<Text
 							accessibilityRole="alert"
 							className="text-body-sm text-danger"
@@ -98,18 +115,33 @@ export function ReportSheet({
 					<Button
 						testID={CONTROL.reportCopy}
 						label={t("mobile.safety.report.copy")}
-						disabled={!draft.trim() || copyState === "busy"}
-						loading={copyState === "busy"}
+						disabled={!draft.trim() || step === "busy"}
+						loading={step === "busy"}
 						onPress={() => void copy()}
 					/>
 					<Button
 						testID={CONTROL.reportBlank}
 						variant="quiet"
 						label={t("mobile.safety.report.blank")}
-						disabled={copyState === "busy"}
-						onPress={() => setForm(true)}
+						disabled={step === "busy"}
+						onPress={() => setStep("blank")}
 					/>
 				</View>
+			)}
+			{/* Nest the confirmation so Cancel doesn't remount a partially
+			 * completed form. Close, scrim and Android Back all use onClose. */}
+			{discard && (
+				<Suspense fallback={<ActivityIndicator />}>
+					<Dialog
+						visible
+						title={title}
+						body={t("mobile.safety.report.discard_title")}
+						confirmLabel={t("mobile.safety.report.discard")}
+						destructive
+						onCancel={() => setDiscard(false)}
+						onConfirm={onClose}
+					/>
+				</Suspense>
 			)}
 		</Sheet>
 	);

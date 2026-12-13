@@ -27,6 +27,7 @@ import { type DomShim, installDomShim } from "@/testing/dom-shim";
  */
 const host = vi.hoisted(() => ({
 	pathname: "/team-bridge",
+	directory: undefined as string | undefined,
 	replace: vi.fn(),
 	push: vi.fn(),
 	state: null as unknown as TeamBridgeState,
@@ -34,6 +35,7 @@ const host = vi.hoisted(() => ({
 }));
 vi.mock("expo-router", () => ({
 	usePathname: () => host.pathname,
+	useLocalSearchParams: () => ({ directory: host.directory }),
 	useRouter: () => ({ replace: host.replace, push: host.push }),
 }));
 vi.mock("@/team-bridge/provider", () => ({
@@ -94,6 +96,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	clearTeamBridgeTargets();
 	host.pathname = "/team-bridge";
+	host.directory = undefined;
 	host.state = openState({ [TENANT]: org(["conv_general", "conv_ops"]) });
 	dom = installDomShim();
 	root = createRoot(dom.container as Element);
@@ -110,6 +113,14 @@ describe("useRestoreLastTarget (target-less entry onto the list)", () => {
 		expect(host.replace).toHaveBeenCalledTimes(1);
 		expect(host.replace).toHaveBeenCalledWith(threadOpen("conv_ops"));
 		expect(host.push).not.toHaveBeenCalled();
+	});
+
+	it("keeps a blocked-link return in the directory without erasing an allowed last target", async () => {
+		rememberTeamBridgeTarget(SELF, TENANT, "conv_ops");
+		host.directory = "1";
+		await act(async () => root.render(<Restore />));
+		expect(host.replace).not.toHaveBeenCalled();
+		expect(recallTeamBridgeTarget(SELF, TENANT)).toBe("conv_ops");
 	});
 
 	it("stays on the list with nothing remembered", async () => {

@@ -1,4 +1,4 @@
-import type { Conversation, Message } from "./contract";
+import type { Message } from "./contract";
 import type {
 	OrgData,
 	ReplyThreadData,
@@ -22,10 +22,6 @@ export type BlockStorage = {
 // can collide or change; neither labels nor endpoint IDs establish identity.
 export const isBlocked = (list: BlockList | undefined, id: string) =>
 	list?.some((person) => person.accountId === id) ?? false;
-
-export const hiddenDm = (row: Conversation, list: BlockList) =>
-	row.kind === "dm" &&
-	row.members.some((member) => isBlocked(list, member.account_id));
 
 function visibleMessage(message: Message, ids: Set<string>): Message {
 	// Reply previews have parallel identity + label arrays. Old hubs only
@@ -88,10 +84,19 @@ export function createBlockProjection() {
 				const cached = organizations.get(org);
 				if (cached?.list === list) orgs[tenant] = cached.value;
 				else {
-					const hidden = new Set<string>();
+					const hidden = new Map<string, BlockedPerson>();
 					const conversations = org.conversations.flatMap((row) => {
-						if (hiddenDm(row, list)) {
-							hidden.add(row.id);
+						// Only confirmed membership can connect a cold link to a
+						// locally saved name. Never keep the hidden DM itself.
+						const blocked =
+							row.kind === "dm" &&
+							list.find((person) =>
+								row.members.some(
+									(member) => member.account_id === person.accountId,
+								),
+							);
+						if (blocked) {
+							hidden.set(row.id, blocked);
 							return [];
 						}
 						return [
@@ -138,7 +143,11 @@ export function createBlockProjection() {
 					const value =
 						cached?.list === list
 							? cached.value
-							: { ...page, messages: visible(page.messages) };
+							: {
+									...page,
+									historyStartSeq: page.messages[0]?.seq,
+									messages: visible(page.messages),
+								};
 					timelines.set(page, { list, value });
 					threads[key] = value;
 				}

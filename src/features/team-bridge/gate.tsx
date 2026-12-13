@@ -63,7 +63,10 @@ export function gateTitle(
  * Bridge pane so the pane is not a bare heading plus a button (UX U2/U3). */
 export function gateHelp(
 	gate: Exclude<TeamBridgeState["gate"], "open">,
+	blockLoadFailed = false,
 ): string {
+	if (gate === "unavailable" && blockLoadFailed)
+		return t("mobile.safety.block.load_error");
 	if (gate === "plan_required" && Platform.OS === "android")
 		return t("mobile.safety.bridge.unavailable");
 	return gate === "checking"
@@ -181,11 +184,7 @@ export function BridgeGate({
 				{gate === "unavailable" && (
 					<>
 						<Text className="text-body text-ink-muted">
-							{t(
-								blockLoadFailed
-									? "mobile.safety.block.load_error"
-									: "mobile.team_bridge.gate.unavailable_help",
-							)}
+							{gateHelp(gate, blockLoadFailed)}
 						</Text>
 						<Button
 							label={t("mobile.team_bridge.retry")}
