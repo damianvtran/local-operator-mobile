@@ -367,9 +367,14 @@ describe("session banner-only relocation structure", () => {
 		const attrs = text(opening(list));
 		expect(attrs).toContain("footer={transcriptNotice}");
 		expect(attrs).toContain("entries={runtime.entries}");
-		expect(attrs).toContain(
-			"anchorId={attentionRecord(runtime.projection)?.anchor_id ?? null}",
+		// Pin the expression, not the line breaks inside its JSX braces.
+		const anchors = (opening(list).attributes as Ast[]).filter(
+			(prop) =>
+				prop.type === "JSXAttribute" && ast(prop.name).name === "anchorId",
 		);
+		expect(
+			anchors.map((prop) => text(ast(ast(prop.value).expression))),
+		).toEqual(["attentionRecord(runtime.projection)?.anchor_id ?? null"]);
 		expect(attrs).not.toContain("Composer");
 	});
 	it("keeps non-list notices in bounded disconnected/recovery/loading content", () => {

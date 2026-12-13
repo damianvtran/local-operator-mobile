@@ -530,6 +530,8 @@ import { GroupInsetContext } from "./trace-rail";
 
 const INLINE_UI_ORDER =
 	/Before 😀[\s\S]*Daily counts[\s\S]*Monday[\s\S]*17[\s\S]*After the grid/;
+const END_ALIGNED_BULLET =
+	/data-class="[^"]*web:text-end native:text-right[^"]*"[^>]*>•/;
 
 describe("rendered assistant markdown dispatch", () => {
 	beforeEach(() => {
@@ -665,6 +667,15 @@ describe("rendered assistant markdown dispatch", () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	it("aligns bullets to the reading end only when sharing a task column", () => {
+		const list = (text: string) =>
+			renderToStaticMarkup(
+				createElement(Markdown, { messageId: "answer", text }),
+			);
+		expect(list("- [ ] Tea\n- Coffee")).toMatch(END_ALIGNED_BULLET);
+		expect(list("- Tea\n- Coffee")).not.toMatch(END_ALIGNED_BULLET);
 	});
 
 	it("binds nested tasks after a widget and keeps examples and links independent", async () => {

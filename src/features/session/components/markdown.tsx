@@ -85,7 +85,7 @@ import { t } from "@/i18n";
 import { CONTROL, ROLE, SURFACE } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
 import { estimatedColumnWidth } from "@/ui/column";
-import { LTR_TEXT, useIsRTL } from "@/ui/direction";
+import { LTR_TEXT, TEXT_END_CLASS, useIsRTL } from "@/ui/direction";
 import { HORIZONTAL_SCROLL_PROPS } from "@/ui/horizontal-scroll";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { ScrollSafePressable } from "@/ui/scroll-safe-pressable";
@@ -1395,12 +1395,11 @@ const BlockBody = memo(function BlockBody({
 								}}
 							>
 								<Text
-									className="text-body-read text-ink-dim"
-									style={
-										mixed
-											? { minWidth: TASK_COLUMN - 8, textAlign: "right" }
-											: undefined
-									}
+									className={cx(
+										"text-body-read text-ink-dim",
+										mixed && TEXT_END_CLASS,
+									)}
+									style={mixed ? { minWidth: TASK_COLUMN - 8 } : undefined}
 									aria-hidden
 								>
 									{block.markers?.[itemIndex] ??
