@@ -9,6 +9,7 @@ import {
 } from "@/relay/retry-envelope";
 import { sendPersistedCommand } from "@/relay/send-command";
 import { StartupCoordinator, type StartupRecord } from "./startup-coordinator";
+import { startupEchoes } from "./startup-echoes";
 
 /**
  * WHERE A FIRST SEND'S TIME GOES (TestFlight 906: "when I click to send it
@@ -22,7 +23,7 @@ import { StartupCoordinator, type StartupRecord } from "./startup-coordinator";
  * cover.
  *
  * Printed, not gated — EXCEPT the one ordering that is the fix: the message is
- * paintable (in the published queue) before the start POST has even reached
+ * paintable (via the real preview projection) before admission and before the start POST has reached
  * the relay, so no network latency can sit between the tap and the bubble.
  * Device storage here is in-memory; on a phone each `persist` also seals the
  * record (`native-private-store.ts`), which this does not measure.
@@ -112,7 +113,8 @@ const run = async (imageBytes: number) => {
 		coordinator.edit("synthetic first message", images);
 		coordinator.subscribe(() => {
 			const snap = coordinator.snapshot();
-			if (snap.queue.length > 0) at("message paintable (optimistic row)");
+			if (startupEchoes(snap).length > 0)
+				at("message paintable (optimistic row)");
 			if (snap.sessionId !== null) at("session id published (old mount)");
 			if (snap.delivered.length > 0) at("continuation acknowledged");
 		});
@@ -141,6 +143,9 @@ it("measures tap → paint → start → session id → continuation (printed)",
 			expect(paint).toBeDefined();
 			expect(startPost).toBeDefined();
 			// THE FIX'S ORDERING: the row can paint before any network happens.
+			expect(paint as number).toBeLessThanOrEqual(
+				marks["durable admission (keyboard yields)"] as number,
+			);
 			expect(paint as number).toBeLessThanOrEqual(startPost as number);
 			samples.push(Object.fromEntries(rows));
 		}

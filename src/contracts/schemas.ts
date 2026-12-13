@@ -1429,6 +1429,10 @@ const versionedCapabilitySchema = z.looseObject({
 });
 
 export const capabilitiesSchema = z.looseObject({
+	image_uploads: versionedCapabilitySchema
+		.extend({ chunk_bytes: z.number().int().positive().optional() })
+		.optional()
+		.catch(undefined),
 	features: z.record(z.string(), z.unknown()).optional(),
 	/** Versioned relay baseline, never inferred from mesh listing/transfer.
 	 * Missing or partial flags must not turn a remote read into a local start. */

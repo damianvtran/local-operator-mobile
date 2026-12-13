@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { DispatchClosedError } from "@/relay/command-lifecycle";
 import { RelayError } from "@/relay/errors";
+import { hdPhoto } from "@/testing/hd-photo";
 import { StartupCoordinator, type StartupRecord } from "./startup-coordinator";
+import { startupEchoes } from "./startup-echoes";
 
 const deferred = <T>() => {
 	let resolve!: (value: T) => void;
@@ -261,6 +263,78 @@ describe("durable provisional conversation", () => {
 		]);
 		expect(x.coordinator.snapshot().draft.text).toBe("newer unsent");
 		expect(x.coordinator.snapshot().queue).toEqual([]);
+	});
+
+	it("paints one HD photo before a gated save and promotes the same id", async () => {
+		const x = setup();
+		await x.coordinator.ready;
+		await x.coordinator.configure({ cwd: "/synthetic" });
+		const photo = hdPhoto();
+		x.coordinator.edit("photo", [photo]);
+		await x.coordinator.flush();
+		const gate = deferred<void>();
+		x.store.save.mockImplementationOnce(() => gate.promise);
+		const first = x.coordinator.enqueue();
+		const second = x.coordinator.enqueue();
+		const preview = startupEchoes(x.coordinator.snapshot());
+		expect(preview.length).toBe(1);
+		expect(preview[0]?.images?.[0]?.data_b64 === photo.data_b64).toBe(true);
+		expect(preview[0]?.accepted).toBe(false);
+		expect(x.coordinator.snapshot().draft.images.length).toBe(0);
+		expect(x.start).not.toHaveBeenCalled();
+		gate.resolve();
+		await Promise.all([first, second]);
+		x.create.resolve({ session_id: "synthetic" });
+		await x.coordinator.settled();
+		expect(x.admissions.map((m) => m.id)).toEqual([preview[0]?.commandId]);
+		expect(
+			startupEchoes(x.coordinator.snapshot()).map((m) => m.commandId),
+		).toEqual([preview[0]?.commandId]);
+	});
+
+	it("withdraws photo previews on revocation even when a pending save completes later", async () => {
+		const x = setup();
+		await x.coordinator.ready;
+		await x.coordinator.configure({ cwd: "/synthetic" });
+		x.coordinator.edit("private", [hdPhoto(1)]);
+		await x.coordinator.flush();
+		const gate = deferred<void>();
+		const entered = deferred<void>();
+		x.store.save.mockImplementationOnce(async () => {
+			entered.resolve();
+			await gate.promise;
+		});
+		const pending = x.coordinator.enqueue();
+		await entered.promise;
+		expect(startupEchoes(x.coordinator.snapshot())).toHaveLength(1);
+		x.coordinator.revoke();
+		gate.resolve();
+		await pending;
+		expect(startupEchoes(x.coordinator.snapshot())).toEqual([]);
+		expect(x.coordinator.snapshot().draft).toEqual({ text: "", images: [] });
+		expect(x.start).not.toHaveBeenCalled();
+	});
+
+	it("keeps all photo bytes and newer typing when a staged send is refused", async () => {
+		const x = setup();
+		const photo = hdPhoto(1);
+		await x.coordinator.ready;
+		await x.coordinator.configure({ cwd: "/synthetic" });
+		x.coordinator.edit("earlier", [photo]);
+		await x.coordinator.enqueue();
+		x.coordinator.edit("newer", []);
+		x.send.mockRejectedValue(
+			new RelayError("too-large", "oversize", { code: "image_too_large" }),
+		);
+		x.create.resolve({ session_id: "synthetic" });
+		await x.coordinator.settled();
+		expect(x.coordinator.snapshot().draft).toEqual({
+			text: "earlier\n\nnewer",
+			images: [photo],
+		});
+		expect(x.coordinator.snapshot().error).toContain("too large");
+		expect(x.coordinator.snapshot().queue).toEqual([]);
+		expect(x.disk()?.draft).toEqual(x.coordinator.snapshot().draft);
 	});
 
 	it("coalesces same-tick Send without clearing typing after its persistence barrier", async () => {
