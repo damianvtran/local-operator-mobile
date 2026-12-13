@@ -28,6 +28,7 @@
  * conversation), so state never leaks between conversations.
  */
 
+import { createElement, type ReactElement } from "react";
 import {
 	createReaderScrollHold,
 	DRAG_RELEASE_MS,
@@ -71,6 +72,24 @@ export function landingRenderCount(
 	return positioned
 		? LANDED_RENDER_COUNT
 		: Math.max(LANDED_RENDER_COUNT, itemCount);
+}
+
+/** RN 0.86's VirtualizedList forwards the empty row's layout to the list's
+ * onLayout, overwriting the scroll window with the skeleton's height. Android
+ * clamps the resulting scroll on a fitting page without firing onScroll, so
+ * the rows stay hidden until a resize. Accept only the row, not the injected
+ * onLayout. This adds no native view and leaves content measurement intact. */
+function AndroidEmptyRow({ row }: { row: ReactElement }) {
+	return row;
+}
+
+export function threadEmptyComponent(
+	platform: string,
+	row: ReactElement | null,
+) {
+	return platform === "android" && row
+		? createElement(AndroidEmptyRow, { row })
+		: row;
 }
 
 /** Sub-pixel slack for "at the exact end": web scrollTop is fractional
