@@ -31,6 +31,8 @@ import {
 import { refusalSentence } from "@/features/notifications/use-notifications";
 import { AsksSheet } from "@/features/session/components/asks-sheet";
 import { Markdown } from "@/features/session/components/markdown";
+import { SessionMentionHost } from "@/features/session/components/session-mention-host";
+import { SessionChipDrawnContext } from "@/features/session/session-chip-host";
 import { useSessionRuntime } from "@/features/session/use-session";
 import {
 	sessionTarget,
@@ -418,7 +420,11 @@ function DetailBody({
 					<SectionHeader
 						label={t("mobile.notifications.detail.section_notification")}
 					/>
-					<Markdown text={item.body_md ?? ""} />
+					<SessionMentionHost>
+						<SessionChipDrawnContext.Provider value>
+							<Markdown text={item.body_md ?? ""} />
+						</SessionChipDrawnContext.Provider>
+					</SessionMentionHost>
 				</View>
 			) : null}
 			{(item.links ?? []).length > 0 ? (

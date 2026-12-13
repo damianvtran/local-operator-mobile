@@ -16,6 +16,7 @@
  */
 
 import type { ChecklistMarker } from "./checklist-markers";
+import { parseSessionHref } from "./markdown-links";
 
 /** The opening/closing fence, the renderer's own pattern moved verbatim:
  *  `parseMarkdown` uses it both to open a block and to find a paragraph's end, so
@@ -703,6 +704,16 @@ export const parseInline = (text: string): InlineSpan[] => {
 				if (href !== undefined) {
 					frame.index = end + 1;
 					frame.plain = -1;
+					// An empty-label session mention (`[](session://<id>)`) falls back to
+					// the short session id in the chip renderer instead of vanishing.
+					if (
+						index + 1 === labelEnd &&
+						frame.style.href === undefined &&
+						parseSessionHref(href) !== null
+					) {
+						spans.push({ text: "", ...frame.style, href });
+						continue;
+					}
 					frames.push({
 						index: index + 1,
 						end: labelEnd,

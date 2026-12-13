@@ -47,6 +47,11 @@ export interface ListSnapshot {
 	drawerVisit: DrawerVisit | null;
 	drawerReads: DrawerReads;
 	sessions: SessionSummary[];
+	/** O(1) lookup index over `sessions`, kept in lockstep by `reconcileSessions`
+	 *  and `reset`. Unchanged rows preserve their `SessionSummary` object identity
+	 *  via `reuseSessions`, so per-id subscribers (`s => s.sessionsById.get(id)`)
+	 *  do not re-render when unrelated sessions change or reorder. */
+	sessionsById: ReadonlyMap<string, SessionSummary>;
 	/** The relay's own markers for the durable half of the listing. Empty means
 	 *  healthy; present means say so, because a partial list is not an empty one. */
 	degraded: string[];
@@ -143,11 +148,14 @@ export interface ListActions {
 
 export type ListStore = ListSnapshot & ListActions;
 
+const EMPTY_SESSIONS_BY_ID: ReadonlyMap<string, SessionSummary> = new Map();
+
 const INITIAL: ListSnapshot = {
 	connectionGeneration: 0,
 	drawerVisit: null,
 	drawerReads: new Map(),
 	sessions: [],
+	sessionsById: EMPTY_SESSIONS_BY_ID,
 	degraded: [],
 	capabilities: {},
 	unread: null,
@@ -200,13 +208,23 @@ export const reuseSessions = (
 		: out;
 };
 
+function indexSessions(
+	sessions: readonly SessionSummary[],
+): ReadonlyMap<string, SessionSummary> {
+	if (sessions.length === 0) return EMPTY_SESSIONS_BY_ID;
+	const byId = new Map<string, SessionSummary>();
+	for (const row of sessions) byId.set(row.session_id, row);
+	return byId;
+}
+
 /** Bound receipts to one per listed conversation, and revoke an unconsumed
  * tap on replacement. A stale event cannot retarget it to a different row. */
 function reconcileSessions(state: ListSnapshot, incoming: SessionSummary[]) {
 	const sessions = reuseSessions(state.sessions, incoming);
+	if (sessions === state.sessions) return { sessions };
+	const sessionsById = indexSessions(sessions);
 	const { drawerVisit, drawerReads } = state;
-	if (sessions === state.sessions || (!drawerVisit && !drawerReads.size))
-		return { sessions };
+	if (!drawerVisit && !drawerReads.size) return { sessions, sessionsById };
 	const reads = new Map<string, DrawerRead>();
 	let visit: DrawerVisit | null = null;
 	for (const row of sessions) {
@@ -223,7 +241,7 @@ function reconcileSessions(state: ListSnapshot, incoming: SessionSummary[]) {
 						: { ...drawerVisit, ...held };
 		}
 	}
-	return { sessions, drawerVisit: visit, drawerReads: reads };
+	return { sessions, sessionsById, drawerVisit: visit, drawerReads: reads };
 }
 
 export function createListStore(deps: { now?: () => number } = {}) {
@@ -278,13 +296,10 @@ export function createListStore(deps: { now?: () => number } = {}) {
 				!state.stale &&
 				state.liveFrameAt !== null &&
 				row.locality !== "remote" &&
-				matchingRead(
-					state.sessions.find((entry) => entry.session_id === sessionId),
-					{
-						reply: row.unseen ? (row.human_unread ?? undefined) : undefined,
-						notice: row.agent_unread_at_ms,
-					},
-				);
+				matchingRead(state.sessionsById.get(sessionId), {
+					reply: row.unseen ? (row.human_unread ?? undefined) : undefined,
+					notice: row.agent_unread_at_ms,
+				});
 			const drawerVisit =
 				routeKey && target
 					? pendingVisit(
@@ -306,9 +321,7 @@ export function createListStore(deps: { now?: () => number } = {}) {
 		recordDrawerRead(sessionId, read, generation, routeKey) {
 			const state = get();
 			if (generation !== state.connectionGeneration) return;
-			const row = state.sessions.find(
-				(entry) => entry.session_id === sessionId,
-			);
+			const row = state.sessionsById.get(sessionId);
 			const match = matchingRead(row, read);
 			if (!match) return;
 			const held = state.drawerReads.get(sessionId);

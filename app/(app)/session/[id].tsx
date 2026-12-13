@@ -72,6 +72,7 @@ import {
 	SessionHealthControl,
 	useResume,
 } from "@/features/session/components/session-health";
+import { SessionMentionHost } from "@/features/session/components/session-mention-host";
 import { SlashSheet } from "@/features/session/components/slash-sheet";
 import {
 	FindStateMarkers,
@@ -1369,74 +1370,76 @@ function Session() {
 				<ChecklistContext.Provider value={checklist}>
 					<AskChipDrawnContext.Provider value>
 						<AskChipHostContext.Provider value={chipHost}>
-							<TranscriptList
-								testID={SURFACE.sessionTranscript}
-								sessionId={sessionId}
-								entries={runtime.entries}
-								loadOlder={runtime.loadOlder}
-								healHistory={runtime.healHistory}
-								retryHistory={runtime.retryHistory}
-								historyErrorScope={runtime.historyErrorScope}
-								loadingOlder={runtime.loadingOlder}
-								hasOlder={runtime.hasOlder}
-								olderFillReady={runtime.olderFillReady}
-								historyError={runtime.historyError}
-								historyGap={runtime.historyGap}
-								historyGapBefore={runtime.historyGapBefore}
-								footer={transcriptNotice}
-								pending={pendingRows}
-								liveBar={liveBar}
-								sendMark={composer.sendMark}
-								streamingRowId={runtime.streamingRowId}
-								// If there is no streaming row yet, the list must not infer idle
-								// from the image Cancel callback being withheld on a busy visit.
-								turnLive={runtime.streaming}
-								streamArrivalEpoch={runtime.streamArrivalEpoch}
-								streamArrivalTail={runtime.streamArrivalTail}
-								loadImage={runtime.loadImage}
-								loadFile={runtime.loadFile}
-								onOpenAgent={openAgent}
-								supplements={sessionSupplements}
-								projectionPid={runtime.projectionPid}
-								supplementClient={resolvedSupplementClient}
-								onOpenVideo={openVideo}
-								/* Inbound Team Bridge bodies: only where the relay serves the
+							<SessionMentionHost currentSessionId={sessionId}>
+								<TranscriptList
+									testID={SURFACE.sessionTranscript}
+									sessionId={sessionId}
+									entries={runtime.entries}
+									loadOlder={runtime.loadOlder}
+									healHistory={runtime.healHistory}
+									retryHistory={runtime.retryHistory}
+									historyErrorScope={runtime.historyErrorScope}
+									loadingOlder={runtime.loadingOlder}
+									hasOlder={runtime.hasOlder}
+									olderFillReady={runtime.olderFillReady}
+									historyError={runtime.historyError}
+									historyGap={runtime.historyGap}
+									historyGapBefore={runtime.historyGapBefore}
+									footer={transcriptNotice}
+									pending={pendingRows}
+									liveBar={liveBar}
+									sendMark={composer.sendMark}
+									streamingRowId={runtime.streamingRowId}
+									// If there is no streaming row yet, the list must not infer idle
+									// from the image Cancel callback being withheld on a busy visit.
+									turnLive={runtime.streaming}
+									streamArrivalEpoch={runtime.streamArrivalEpoch}
+									streamArrivalTail={runtime.streamArrivalTail}
+									loadImage={runtime.loadImage}
+									loadFile={runtime.loadFile}
+									onOpenAgent={openAgent}
+									supplements={sessionSupplements}
+									projectionPid={runtime.projectionPid}
+									supplementClient={resolvedSupplementClient}
+									onOpenVideo={openVideo}
+									/* Inbound Team Bridge bodies: only where the relay serves the
 					   route AND can resolve this conversation — the route answers
 					   durable sessions on its own machine, so a remote conversation
 					   keeps today's receipt row rather than a guaranteed failure. */
-								loadBridgeBody={
-									!remoteConversation && bridgeCardBodyServed(capabilities)
-										? runtime.loadBridgeBody
-										: undefined
-								}
-								loadEntryDetails={
-									!remoteConversation ? runtime.loadEntryDetails : undefined
-								}
-								/* Image Cancel is another route to the same abort, not part of
+									loadBridgeBody={
+										!remoteConversation && bridgeCardBodyServed(capabilities)
+											? runtime.loadBridgeBody
+											: undefined
+									}
+									loadEntryDetails={
+										!remoteConversation ? runtime.loadEntryDetails : undefined
+									}
+									/* Image Cancel is another route to the same abort, not part of
 					   the retained Stop layout. Never infer its authority from the
 					   reserved composer slot. */
-								onCancelTurn={
-									stopAllowed && composerControls.stopVisible
-										? composer.stop
-										: undefined
-								}
-								anchorId={completion?.anchorId ?? null}
-								anchorToken={completion?.token ?? null}
-								anchorReader={anchorReader}
-								// The scroll signal the edge fades and the transient rail both read
-								// (design items 8 and 10).
-								presence={scrollPresence}
-								compaction={composerCompaction}
-								// The find session's two outputs into the list: the wash on the current
-								// hit, and the jump to reveal it (opening a condensed turn on the way
-								// when one hides it).
-								highlightId={find.activeHit?.id ?? null}
-								reveal={find.reveal}
-								/* A first message in flight is not "nothing here": its pending row
-								 *  is in the footer, and the empty state beside it would contradict
-								 *  it (the relay hides its empty state on the same rule). */
-								empty={transcriptEmpty}
-							/>
+									onCancelTurn={
+										stopAllowed && composerControls.stopVisible
+											? composer.stop
+											: undefined
+									}
+									anchorId={completion?.anchorId ?? null}
+									anchorToken={completion?.token ?? null}
+									anchorReader={anchorReader}
+									// The scroll signal the edge fades and the transient rail both read
+									// (design items 8 and 10).
+									presence={scrollPresence}
+									compaction={composerCompaction}
+									// The find session's two outputs into the list: the wash on the current
+									// hit, and the jump to reveal it (opening a condensed turn on the way
+									// when one hides it).
+									highlightId={find.activeHit?.id ?? null}
+									reveal={find.reveal}
+									/* A first message in flight is not "nothing here": its pending row
+									 *  is in the footer, and the empty state beside it would contradict
+									 *  it (the relay hides its empty state on the same rule). */
+									empty={transcriptEmpty}
+								/>
+							</SessionMentionHost>
 						</AskChipHostContext.Provider>
 					</AskChipDrawnContext.Provider>
 				</ChecklistContext.Provider>

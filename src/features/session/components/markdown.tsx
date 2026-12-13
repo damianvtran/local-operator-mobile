@@ -43,6 +43,7 @@ import {
 	SelectableMessage,
 	useTextSelection,
 } from "@/features/session/components/selectable-message";
+import { SessionMentionChip } from "@/features/session/components/session-mention-chip";
 import {
 	CODE_CARD_INITIAL_OPACITY,
 	StreamBlock,
@@ -64,7 +65,9 @@ import {
 	tablePricing,
 } from "@/features/session/markdown";
 import {
+	isSessionScheme,
 	openMarkdownLink,
+	parseSessionHref,
 	safeMarkdownHref,
 } from "@/features/session/markdown-links";
 import { NATIVE_MONO_FAMILY } from "@/features/session/mono-face";
@@ -74,6 +77,10 @@ import {
 	type FadeRun,
 	splitFade,
 } from "@/features/session/paced-reveal";
+import {
+	sessionChipsDrawn,
+	useSessionChipHost,
+} from "@/features/session/session-chip-host";
 import type { StreamArrival } from "@/features/session/stream-arrival";
 import {
 	type MarkdownFrame,
@@ -168,7 +175,10 @@ const spanClass = (span: InlineSpan): string =>
 		span.bold && "font-medium",
 		span.italic && "italic",
 		span.strike && "line-through",
-		span.href && safeMarkdownHref(span.href) && "text-info underline",
+		span.href &&
+			!isSessionScheme(span.href) &&
+			safeMarkdownHref(span.href) &&
+			"text-info underline",
 	);
 
 // Split only at a space (without isolating bidi runs). Splitting a word can
@@ -348,6 +358,8 @@ const Inline = memo(function Inline({
 	 *  input did not change. */
 	const spans = useMemo(() => parseInline(text), [text]);
 	const chips = askChipsDrawn();
+	const sessionHost = useSessionChipHost();
+	const sessionChips = sessionChipsDrawn() && sessionHost !== null;
 	const previous = useRef<{
 		text: string;
 		spans: InlineSpan[];
@@ -437,6 +449,94 @@ const Inline = memo(function Inline({
 		Platform.OS === "web"
 			? undefined
 			: inlineChipLineHeight(base ?? MESSAGE_BODY_CLASS, scale);
+	const renderedSpans: ReactNode[] = [];
+	for (let index = 0; index < spans.length; index += 1) {
+		const span = spans[index];
+		if (!span) continue;
+		if (span.href !== undefined && isSessionScheme(span.href)) {
+			const sessionId = parseSessionHref(span.href);
+			if (sessionChips && sessionId !== null) {
+				// Coalesce formatted child spans (e.g. `[Fix **auth**](session://<id>)`)
+				// sharing the same session href into one inline mention chip.
+				let label = span.text;
+				const href = span.href;
+				while (index + 1 < spans.length && spans[index + 1]?.href === href) {
+					index += 1;
+					label += spans[index]?.text ?? "";
+				}
+				renderedSpans.push(
+					<SessionMentionChip
+						key={index}
+						sessionId={sessionId}
+						fallbackLabel={label}
+						lineHeight={chipLineHeight}
+					/>,
+				);
+			} else {
+				// Untrusted surface or malformed `session:` destination: render as
+				// inert inline text and never hand to `safeMarkdownHref` / `Linking`.
+				renderedSpans.push(
+					<Text
+						key={index}
+						className={spanClass(span)}
+						style={inlineSpanStyle(span, chipLineHeight)}
+					>
+						{span.text}
+					</Text>,
+				);
+			}
+			continue;
+		}
+		const publicHref =
+			span.href !== undefined ? safeMarkdownHref(span.href) : null;
+		renderedSpans.push(
+			<Text
+				// Index keys are correct here: the spans are regenerated from the same
+				// string on every frame, so position IS the identity.
+				key={index}
+				className={spanClass(span)}
+				style={inlineSpanStyle(span, chipLineHeight)}
+				{...(Platform.OS === "web" && publicHref !== null
+					? {
+							href: publicHref,
+							hrefAttrs: { target: "_blank", rel: "noopener noreferrer" },
+						}
+					: {})}
+				accessibilityRole={publicHref !== null ? "link" : undefined}
+				onPress={
+					publicHref !== null
+						? (event) => {
+								// A link tap must not also trigger the transcript row's actions.
+								event.stopPropagation();
+								event.preventDefault();
+								void openMarkdownLink(span.href ?? "", Linking.openURL);
+							}
+						: undefined
+				}
+			>
+				{spanBody({
+					span,
+					chips,
+					split: split?.span === index ? split : null,
+					nodeRef,
+					animate: fresh !== null,
+					lineHeight: chipLineHeight,
+					// Only a plain last span carries the tail: a link or a code chip
+					// keeps its own colour, and the next frame's words are plain.
+					faded:
+						fade !== null &&
+						index === spans.length - 1 &&
+						!span.code &&
+						span.href === undefined
+							? {
+									runs: fade,
+									role: base?.includes("text-ink-muted") ? "ink-muted" : "ink",
+								}
+							: null,
+				})}
+			</Text>,
+		);
+	}
 	return (
 		<Text
 			selectable={leafSelectable}
@@ -445,57 +545,7 @@ const Inline = memo(function Inline({
 			className={cx(base ?? MESSAGE_BODY_CLASS)}
 			style={INLINE_WRAP}
 		>
-			{spans.map((span, index) => (
-				<Text
-					// Index keys are correct here: the spans are regenerated from the same
-					// string on every frame, so position IS the identity.
-					key={index}
-					className={spanClass(span)}
-					style={inlineSpanStyle(span, chipLineHeight)}
-					{...(Platform.OS === "web" && span.href && safeMarkdownHref(span.href)
-						? {
-								href: span.href,
-								hrefAttrs: { target: "_blank", rel: "noopener noreferrer" },
-							}
-						: {})}
-					accessibilityRole={
-						span.href && safeMarkdownHref(span.href) ? "link" : undefined
-					}
-					onPress={
-						span.href && safeMarkdownHref(span.href)
-							? (event) => {
-									// A link tap must not also trigger the transcript row's actions.
-									event.stopPropagation();
-									event.preventDefault();
-									void openMarkdownLink(span.href ?? "", Linking.openURL);
-								}
-							: undefined
-					}
-				>
-					{spanBody({
-						span,
-						chips,
-						split: split?.span === index ? split : null,
-						nodeRef,
-						animate: fresh !== null,
-						lineHeight: chipLineHeight,
-						// Only a plain last span carries the tail: a link or a code chip
-						// keeps its own colour, and the next frame's words are plain.
-						faded:
-							fade !== null &&
-							index === spans.length - 1 &&
-							!span.code &&
-							span.href === undefined
-								? {
-										runs: fade,
-										role: base?.includes("text-ink-muted")
-											? "ink-muted"
-											: "ink",
-									}
-								: null,
-					})}
-				</Text>
-			))}
+			{renderedSpans}
 		</Text>
 	);
 });

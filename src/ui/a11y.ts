@@ -724,6 +724,10 @@ export const CONTROL = {
 	 *  in a flow or a frame. */
 	sessionHeaderMenuSheet: "session-header-menu-sheet",
 	sessionMenuResume: "session-menu-resume",
+	/** Inline session-mention details sheet actions: copy the full session id
+	 *  and navigate to the mentioned conversation. */
+	sessionMentionCopyId: "session-mention-copy-id",
+	sessionMentionOpen: "session-mention-open",
 	findField: "find-field",
 	findEdit: "find-edit",
 	findPrev: "find-prev",
@@ -1345,6 +1349,9 @@ export const SURFACE = {
 	modelSheet: "model-sheet",
 	effortSheet: "effort-sheet",
 	slashSheet: "slash-sheet",
+	/** Hoisted details sheet and web hover popover for inline session mentions. */
+	sessionMentionSheet: "session-mention-sheet",
+	sessionMentionPopover: "session-mention-popover",
 	/** The `$skill` list docked above the session composer's field. */
 	skillTray: "skill-tray",
 	todosPanel: "todos-panel",
@@ -1684,6 +1691,8 @@ export const IDENTIFIER_FAMILIES: readonly string[] = [
 	 *  so a flow reaches the chip of the id the transcript carries. */
 	"ask-chip-",
 	"ask-id-copy-",
+	/* Inline session mentions (`[Title](session://<id>)`) rendered inside prose. */
+	"session-mention-chip-",
 	/* The find sheet's result rows: one per hit, keyed by the message the row
 	 *  will land on, so a flow (or the capture's press) reaches a specific hit
 	 *  without counting rows. */
@@ -2762,6 +2771,11 @@ export const askIdChipId = (askId: string): string => `ask-chip-${askId}`;
 /** The copy affordance at the foot of an ask card, row or transcript receipt —
  *  the same id, where it can be pressed as a real box rather than as prose. */
 export const askIdCopyId = (askId: string): string => `ask-id-copy-${askId}`;
+
+/** An inline session mention (`[Title](session://<id>)`) inside assistant or
+ *  notification prose, keyed by the validated target session id. */
+export const sessionMentionChipId = (sessionId: string): string =>
+	`session-mention-chip-${sessionId}`;
 
 /** One file-callout row of a supplement block: its index within the row's
  *  featured `files` list (the recorded order, newest job version first). */

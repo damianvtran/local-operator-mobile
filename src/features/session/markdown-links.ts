@@ -4,6 +4,23 @@
  * No HTML/entity decoding occurs here; a disguised scheme never gains a handler.
  */
 const PUBLIC_SCHEME = /^https?:\/\//i;
+/** Any destination claiming the `session:` scheme (valid or malformed), so the
+ *  renderer can intercept it before `safeMarkdownHref` / `Linking.openURL` ever
+ *  see it. */
+const SESSION_SCHEME = /^session:/i;
+/** Shared cross-surface allowlist for inline session mentions (`session://<id>`).
+ *  Rejects path separators, dot segments, queries, fragments, percent-encoding,
+ *  whitespace, and control characters by construction. */
+const SESSION_HREF = /^session:\/\/([A-Za-z0-9][A-Za-z0-9_-]{0,63})$/i;
+
+export function isSessionScheme(value: string): boolean {
+	return SESSION_SCHEME.test(value);
+}
+
+export function parseSessionHref(value: string): string | null {
+	const match = SESSION_HREF.exec(value);
+	return match?.[1] ?? null;
+}
 
 export function safeMarkdownHref(value: string): string | null {
 	if (

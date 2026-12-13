@@ -68,6 +68,7 @@ import {
 	transcriptRowTestID,
 } from "@/features/session/projection";
 import type { ReplyQuoteOpen } from "@/features/session/reply-quote-open";
+import { SessionChipDrawnContext } from "@/features/session/session-chip-host";
 import { StreamArrivalContext } from "@/features/session/stream-arrival";
 import {
 	USER_BUBBLE_FRAME_CLASS,
@@ -264,14 +265,16 @@ function AssistantMarkdown({
 	useSyncExternalStore(slot?.subscribe ?? NO_SUBSCRIBE, motion, motion);
 	const live = streaming ? slot?.read() : undefined;
 	return (
-		<Markdown
-			text={text}
-			messageId={messageId}
-			assistantParts={assistantParts}
-			streaming={streaming}
-			arrival={live?.arrival ?? null}
-			motion={live?.motion ?? null}
-		/>
+		<SessionChipDrawnContext.Provider value>
+			<Markdown
+				text={text}
+				messageId={messageId}
+				assistantParts={assistantParts}
+				streaming={streaming}
+				arrival={live?.arrival ?? null}
+				motion={live?.motion ?? null}
+			/>
+		</SessionChipDrawnContext.Provider>
 	);
 }
 const NO_SUBSCRIBE = () => () => {};
