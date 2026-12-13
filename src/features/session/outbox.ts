@@ -215,9 +215,11 @@ export interface OutboxEntry {
 	nextAttemptAt: number | null;
 }
 
-/** The composer's input: `sendPersistedCommand`'s, minus the deadline, which is
- *  the outbox's policy. */
-export type OutboxSendInput = Omit<SendCommandInput, "timeoutMs">;
+/** The outbox owns the deadline and cancellation of each attempt. */
+export type OutboxSendInput = Omit<
+	SendCommandInput,
+	"timeoutMs" | "beforeDispatch"
+>;
 
 /**
  * Which sessions the outbox owns, persisted, so a relaunch resumes exactly
@@ -592,9 +594,8 @@ export class Outbox {
 	 * attempt already on the wire cannot be aborted (`RelayEndpoints.command`
 	 * takes no `AbortSignal`), so the job lingers as `discarding` until it
 	 * settles: should it land, the message WAS delivered, the row turns `sent`
-	 * and the transcript shows it — the truth beats the discard. Every await in
-	 * `attempt` re-checks `cancelled`, so no NEW POST starts after the tap
-	 * (agent review round 1, R1).
+	 * and the transcript shows it — the truth beats the discard. The sender
+	 * checks cancellation again before each new POST, not just on entry.
 	 */
 	async discard(sessionId: string): Promise<void> {
 		const job = this.jobs.get(sessionId);
@@ -758,13 +759,18 @@ export class Outbox {
 					timeoutMs: this.policy.attemptTimeoutMs,
 				};
 			}
-			/* The last gate before the wire. `discard` finalizes. An attached
-			 * first attempt is exempt: the row offers no Discard while the
-			 * composer still awaits it, and the composer must get an outcome. */
 			if (job.cancelled && job.attached === null) return;
 			let result: SendResult;
 			try {
-				result = await sendPersistedCommand(input);
+				result = await sendPersistedCommand({
+					...input,
+					// Discard vetoes future requests, but must not abort an already
+					// dispatched command whose acknowledgement can still arrive.
+					beforeDispatch: () => {
+						if (job.cancelled)
+							throw transportError(undefined, "outbox discard", "aborted");
+					},
+				});
 			} catch (cause) {
 				this.afterFailure(
 					job,

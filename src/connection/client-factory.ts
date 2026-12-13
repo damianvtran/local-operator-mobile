@@ -29,6 +29,7 @@ import {
 	isRelayError,
 	RelayEndpoints,
 	type RelayError,
+	type RelayFetch,
 	RelayHttpClient,
 	type RelayResponseFactsWithHeaders,
 	TRANSPORT_SENTENCE,
@@ -73,7 +74,7 @@ export function createRelayClient(
 	const auth = async (signal?: AbortSignal) =>
 		requestAuthFor(route, { grant: (await tunnelSession?.(signal))?.grant });
 	const baseFetch = resolveFetch(options.fetchImpl);
-	const fetchImpl: typeof globalThis.fetch = async (input, init) => {
+	const fetchImpl: RelayFetch = async (input, { beforeDispatch, ...init }) => {
 		const signal = init?.signal ?? undefined;
 		options.assertCurrent?.();
 		const response = await baseFetch(input, init);
@@ -102,6 +103,8 @@ export function createRelayClient(
 		const headers = new Headers(init?.headers);
 		if (currentAuth.cookie) headers.set("cookie", currentAuth.cookie);
 		await response.body?.cancel();
+		// A pre-forward refusal permits a replay, not a new POST after Discard.
+		beforeDispatch?.();
 		return baseFetch(input, { ...init, headers });
 	};
 	const http = new RelayHttpClient({

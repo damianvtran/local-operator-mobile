@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { capabilitiesSchema } from "@/contracts/schemas";
+import {
+	StartupCoordinator,
+	type StartupRecord,
+} from "@/features/new-session/startup-coordinator";
 import { hdPhoto } from "@/testing/hd-photo";
+import { reopenDispatch, withdrawDispatch } from "../command-lifecycle";
 import { IMAGE_CHUNK_BYTES } from "../image-limits";
 import { supportsImageUploads } from "../image-upload";
 import {
@@ -141,6 +146,95 @@ describe("original image transfer", () => {
 			`/api/sessions/${sid}/image-chunk`,
 			`/api/sessions/${sid}/image-command`,
 		]);
+	});
+
+	it("keeps a lost-ACK startup photo queued when upload eligibility vanishes before or during replay", async () => {
+		let allowed = true;
+		let chunks = 0;
+		const commands: string[] = [];
+		const admitted = new Set<string>();
+		const x = fixture((url, body) => {
+			if (url.pathname.endsWith("/image-chunk")) {
+				if (++chunks === 2) allowed = false;
+				return answer({ ok: true });
+			}
+			const sent = JSON.parse(String(body)).command_id;
+			commands.push(sent);
+			admitted.add(sent);
+			if (commands.length === 1) throw new TypeError("lost acknowledgement");
+			return ack();
+		});
+		x.client.bindImageUploads(() => allowed);
+		let disk: StartupRecord | null = null;
+		const store = {
+			load: async () => disk,
+			save: async (record: StartupRecord) => {
+				disk = structuredClone(record);
+			},
+		};
+		const coordinator = new StartupCoordinator("synthetic", {
+			store,
+			isCurrent: () => true,
+			uuid: () => crypto.randomUUID(),
+			start: async () => ({ session_id: sid }),
+			send: async (sessionId, envelope) => {
+				await sendPersistedCommand({ ...x, sessionId, ...envelope, envelope });
+			},
+		});
+		await coordinator.ready;
+		await coordinator.configure({ cwd: "/synthetic" });
+		const images = [hdPhoto(1)];
+		coordinator.edit("original", images);
+		await coordinator.enqueue();
+		await coordinator.settled();
+		expect(commands).toHaveLength(1);
+		const original = { command_id: commands[0], text: "original", images };
+		for (const availableAtStart of [false, true]) {
+			allowed = availableAtStart;
+			await coordinator.retry();
+			await coordinator.settled();
+			expect(chunks).toBe(availableAtStart ? 2 : 1);
+			expect(commands).toHaveLength(1);
+			expect(await store.load()).toMatchObject({
+				phase: "blocked",
+				queue: [original],
+				draft: { text: "", images: [] },
+			});
+			expect(await x.envelopes.peek(sid)).toMatchObject({
+				...original,
+				stagedPhotos: true,
+			});
+		}
+		allowed = true;
+		await coordinator.retry();
+		await coordinator.settled();
+		expect(commands).toEqual([original.command_id, original.command_id]);
+		expect(admitted.size).toBe(1);
+		expect(x.paths).not.toContain(`/api/sessions/${sid}/command`);
+		expect(await store.load()).toMatchObject({ phase: "ready", queue: [] });
+		expect(await x.envelopes.peek(sid)).toBeNull();
+	});
+
+	it("still treats actual sign-out during staging as dispatch withdrawal", async () => {
+		const x = fixture(() => {
+			withdrawDispatch();
+			return answer({ ok: true });
+		});
+		x.client.bindImageUploads(() => true);
+		try {
+			await expect(
+				sendPersistedCommand({
+					...x,
+					op: "prompt",
+					text: "stop",
+					images: [hdPhoto(1)],
+				}),
+			).rejects.toMatchObject({ code: "dispatch-closed", envelope: "clear" });
+			expect(x.paths).toEqual([`/api/sessions/${sid}/image-chunk`]);
+			expect(await x.envelopes.peek(sid)).toBeNull();
+		} finally {
+			reopenDispatch();
+		}
 	});
 
 	it("stops on revoked capability or an invalid acknowledgement", async () => {

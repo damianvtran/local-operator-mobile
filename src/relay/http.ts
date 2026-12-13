@@ -71,6 +71,13 @@ export interface RelayResponseFactsWithHeaders extends RelayResponseFacts {
 	headerNames: readonly string[];
 }
 
+/** The route adapter may have to re-dispatch after credential renewal. It
+ * consumes the local veto itself, never as a header or part of the body. */
+export type RelayFetch = (
+	url: string,
+	init: RequestInit & Pick<RelayRequest, "beforeDispatch">,
+) => Promise<Response>;
+
 export interface RelayHttpOptions {
 	/** Relay base URL with no trailing slash — the tunnel origin or the custom
 	 *  base. Every route is resolved against it. */
@@ -82,7 +89,7 @@ export interface RelayHttpOptions {
 	auth: (signal?: AbortSignal) => RequestAuth | Promise<RequestAuth>;
 	/** Injected for tests and for `expo/fetch` on a platform where the global
 	 *  fetch cannot stream. Defaults to the global. */
-	fetchImpl?: typeof globalThis.fetch;
+	fetchImpl?: RelayFetch;
 	/** Route-level response observer, including authentication failures. A typed
 	 *  device-key refusal on a deviceCredential request stays operation-local;
 	 *  callers still receive its thrown RelayError with status/code intact. */
@@ -139,6 +146,9 @@ export interface RelayRequest {
 	 */
 	accept?: readonly number[];
 	signal?: AbortSignal;
+	/** Throw to prevent a new dispatch after an auth wait. Unlike an abort
+	 * signal this does not interrupt a request already on the wire. */
+	beforeDispatch?: () => void;
 	/**
 	 * Per-request deadline override, in ms. Omitted, the client's own
 	 * `timeoutMs` applies (20 s by default); `0` disables the deadline for this
@@ -281,7 +291,7 @@ export function isOpaqueRedirect(response: Response): boolean {
 export class RelayHttpClient {
 	private readonly baseUrl: string;
 	private readonly auth: RelayHttpOptions["auth"];
-	private readonly fetchImpl: typeof globalThis.fetch;
+	private readonly fetchImpl: RelayFetch;
 	private readonly onResponse: RelayHttpOptions["onResponse"];
 	private readonly timeoutMs: number;
 	private readonly diagnostic: string;
@@ -295,7 +305,7 @@ export class RelayHttpClient {
 		/* Bound, not merely captured: see `platform-fetch.ts` for the browser
 		 * brand-check this avoids. A missing fetch is a build problem and is loud
 		 * here, rather than every request failing later as a transport error. */
-		this.fetchImpl = resolveFetch(options.fetchImpl);
+		this.fetchImpl = options.fetchImpl ?? resolveFetch();
 		this.onResponse = options.onResponse;
 		this.timeoutMs = options.timeoutMs ?? 20_000;
 		this.diagnostic = options.diagnostic ?? "relay";
@@ -659,7 +669,11 @@ export class RelayHttpClient {
 
 		let response: Response;
 		try {
+			request.beforeDispatch?.();
 			response = await this.fetchImpl(this.url(request), {
+				...(request.beforeDispatch
+					? { beforeDispatch: request.beforeDispatch }
+					: {}),
 				method: request.method,
 				headers,
 				body: serialiseBody(request),

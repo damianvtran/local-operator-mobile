@@ -79,11 +79,16 @@ export async function uploadPhotoCommand(
 	allowed: () => boolean,
 	digest: PhotoDigest,
 	timeoutMs?: number,
+	beforeDispatch?: () => void,
 ) {
 	const { images, ...command } = payload;
 	const digests: string[] = [];
 	const guard = () => {
-		if (isDispatchWithdrawn() || !allowed()) throw new DispatchClosedError();
+		if (isDispatchWithdrawn()) throw new DispatchClosedError();
+		beforeDispatch?.();
+		// A missing live flag says nothing about an earlier admission. Keep
+		// the staged UUID and original bytes until the route recovers.
+		if (!allowed()) throw malformedFrameError("image upload capability", null);
 	};
 	// Only one decoded photo is retained at a time. Uploads and their hash
 	// references follow the original attachment order, including duplicates.
@@ -112,6 +117,7 @@ export async function uploadPhotoCommand(
 				path: `${path}/image-chunk?${query}`,
 				binary,
 				timeoutMs,
+				beforeDispatch: guard,
 			});
 			try {
 				if (status !== 200 || JSON.parse(text)?.ok !== true)
@@ -129,6 +135,7 @@ export async function uploadPhotoCommand(
 			path: `${path}/image-command`,
 			body: { ...command, image_uploads: digests },
 			timeoutMs,
+			beforeDispatch: guard,
 		});
 	} catch (error) {
 		// A live terminal can predate its upgraded relay. This exact refusal
@@ -148,6 +155,7 @@ export async function uploadPhotoCommand(
 			path: `${path}/command`,
 			body: payload,
 			timeoutMs,
+			beforeDispatch: guard,
 		});
 	}
 }

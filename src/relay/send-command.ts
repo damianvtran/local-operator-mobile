@@ -199,6 +199,9 @@ export interface SendCommandInput {
 	 * can now retire its masked draft; a retry can repaint its existing row.
 	 * A joiner is not called: the original caller already owns the echo. */
 	onHeld?: (envelope: ContinuationEnvelope) => void;
+	/** Synchronous veto after preparation and before every POST, including a
+	 * reconciled op. Local to the attempt; never persisted or sent. */
+	beforeDispatch?: () => void;
 	/** Per-attempt deadline for the command POST; omitted, the transport default
 	 *  applies. Deliberately NOT part of the payload identity: two attempts of one
 	 *  instruction with different budgets are still one instruction. */
@@ -453,6 +456,7 @@ async function runSend(input: SendCommandInput): Promise<SendResult> {
 	 * (`sid#job`) is storage identity only (`wireSessionOf`). */
 	const wireSession = wireSessionOf(sessionId);
 	const deliver = (sent: ContinuationEnvelope) => {
+		input.beforeDispatch?.();
 		const common = {
 			command_id: sent.command_id,
 			text: sent.text,
@@ -487,17 +491,15 @@ async function runSend(input: SendCommandInput): Promise<SendResult> {
 						...common,
 						...(sent.expand_skills === true ? { expand_skills: true } : {}),
 					};
-		if (!sent.child && sent.images?.length && client.photoUploadAvailable) {
-			return client.command(wireSession, body, {
-				timeoutMs: input.timeoutMs,
-				stagedPhotos: sent.stagedPhotos === true,
-			});
-		}
-		/* The override is passed only when set, so every existing caller sees the
-		 * same two-argument call it always made. */
-		return input.timeoutMs !== undefined
-			? client.command(wireSession, body, { timeoutMs: input.timeoutMs })
-			: client.command(wireSession, body);
+		const photos =
+			!sent.child && sent.images?.length && client.photoUploadAvailable;
+		if (!photos && input.timeoutMs === undefined && !input.beforeDispatch)
+			return client.command(wireSession, body);
+		return client.command(wireSession, body, {
+			timeoutMs: input.timeoutMs,
+			...(photos ? { stagedPhotos: sent.stagedPhotos === true } : {}),
+			...(input.beforeDispatch ? { beforeDispatch: input.beforeDispatch } : {}),
+		});
 	};
 	try {
 		let ack: Awaited<ReturnType<typeof deliver>>;
@@ -512,6 +514,7 @@ async function runSend(input: SendCommandInput): Promise<SendResult> {
 					? reconciledOp(envelope.op, first)
 					: null;
 			if (alternate === null) throw first;
+			input.beforeDispatch?.();
 			/* ONE replay under the same id with the op the session's real state
 			 * asks for (see `reconciledOp`). The swapped envelope is HELD before the
 			 * round trip, so an ambiguous failure of the replay retains — and a later

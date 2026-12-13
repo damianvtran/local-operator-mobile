@@ -35,7 +35,7 @@ import {
 	type PromptImage,
 	parsePayload,
 } from "../contracts";
-import { isRelayError, malformedFrameError, type RelayError } from "./errors";
+import { isRelayError, type RelayError } from "./errors";
 import type { RelayHttpClient, RelayStreamResponse } from "./http";
 import {
 	checkInlineImages,
@@ -1687,7 +1687,11 @@ export class RelayEndpoints {
 		 * durable outbox passes it: a prompt that wakes a cold conversation can be
 		 * held by the relay for longer than the transport's 20 s default (see
 		 * `OUTBOX_POLICY.attemptTimeoutMs` in `features/session/outbox.ts`). */
-		options: { timeoutMs?: number; stagedPhotos?: boolean } = {},
+		options: {
+			timeoutMs?: number;
+			stagedPhotos?: boolean;
+			beforeDispatch?: () => void;
+		} = {},
 	): Promise<Payload<"commandAck">> {
 		/* Validated before it is sent: the relay's own `validate_control_frame` would
 		 * refuse a malformed op with a prose `422`, and a client that can produce one
@@ -1706,9 +1710,9 @@ export class RelayEndpoints {
 			payload.images?.length
 		) {
 			const allowed = () => this.photoUploadAvailable(sessionId);
-			if (options.stagedPhotos && !allowed())
-				throw malformedFrameError("image upload capability", null);
-			if (options.stagedPhotos !== false && allowed())
+			// A staged replay must pass the same live guard as every subsequent
+			// chunk. Never downgrade it to inline just because the flag vanished.
+			if (options.stagedPhotos ?? allowed())
 				return uploadPhotoCommand(
 					this.http,
 					path,
@@ -1716,6 +1720,7 @@ export class RelayEndpoints {
 					allowed,
 					this.digestPhoto,
 					options.timeoutMs,
+					options.beforeDispatch,
 				);
 			checkInlineImages(payload);
 		} else if (payload.op === "child_input") checkInlineImages(payload);
@@ -1724,6 +1729,7 @@ export class RelayEndpoints {
 			path: `${path}/command`,
 			body: payload,
 			timeoutMs: options.timeoutMs,
+			beforeDispatch: options.beforeDispatch,
 		});
 	}
 
