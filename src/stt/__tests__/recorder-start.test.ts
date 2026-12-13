@@ -21,9 +21,8 @@
  * android/…/AudioRecords.kt), so the preset's platform block must arrive spread
  * flat or iOS records uncompressed PCM.
  *
- * Both fakes are transcriptions of the native check and of the shipped preset, not
- * proof of either: the real session needs a device build (named as a QA gap in
- * the PR).
+ * Use Expo's shipped preset, not a copy that could drift from the codec and
+ * container we actually upload. The native session still needs a device build.
  */
 
 import { act, createElement } from "react";
@@ -48,7 +47,7 @@ const calls = vi.hoisted(() => ({
 	read: vi.fn(async () => ({ status: "granted" })),
 	request: vi.fn(async () => ({ status: "granted" })),
 	mode: vi.fn(async () => {}),
-	prepare: vi.fn(async () => {}),
+	prepare: vi.fn(async (..._args: unknown[]) => {}),
 	record: vi.fn(),
 	stop: vi.fn(async () => {}),
 	release: vi.fn(),
@@ -69,7 +68,7 @@ vi.mock("expo-file-system", () => ({
 	},
 }));
 
-vi.mock("expo-audio", () => ({
+vi.mock("expo-audio", async () => ({
 	getRecordingPermissionsAsync: calls.read,
 	requestRecordingPermissionsAsync: calls.request,
 	setAudioModeAsync: async (mode: AudioModeInput) => {
@@ -82,35 +81,16 @@ vi.mock("expo-audio", () => ({
 			);
 		}
 	},
-	/* `HIGH_QUALITY` copied from build/RecordingConstants.js. The platform blocks
-	 * are the only place `outputFormat`/`audioQuality` live, which is why spreading
-	 * the whole preset at the native constructor loses them. */
-	RecordingPresets: {
-		HIGH_QUALITY: {
-			extension: ".m4a",
-			sampleRate: 44100,
-			numberOfChannels: 2,
-			bitRate: 128000,
-			android: { outputFormat: "mpeg4", audioEncoder: "aac" },
-			ios: {
-				outputFormat: "aac ",
-				audioQuality: 127,
-				linearPCMBitDepth: 16,
-				linearPCMIsBigEndian: false,
-				linearPCMIsFloat: false,
-			},
-			web: { mimeType: "audio/webm", bitsPerSecond: 128000 },
-		},
-	},
+	...(await import("expo-audio/build/RecordingConstants")),
 	AudioModule: {
 		AudioRecorder: class {
 			constructor(options: unknown) {
 				calls.options.push(options);
 			}
 			uri: string | null = "file:///tmp/take.m4a";
-			prepareToRecordAsync = async () => {
+			prepareToRecordAsync = async (...args: unknown[]) => {
 				if (calls.prepareFailure !== null) throw calls.prepareFailure;
-				await calls.prepare();
+				await calls.prepare(...args);
 			};
 			record = (options: unknown) => {
 				calls.recorded += 1;
@@ -141,25 +121,6 @@ describe("startRecording on iOS", () => {
 		expect(calls.recorded).toBe(1);
 	});
 
-	it("hands the recorder FLAT options, so iOS picks AAC", async () => {
-		const { startRecording } = await import("@/stt/recorder");
-		await startRecording({ permission: "granted" });
-		expect(calls.options).toEqual([
-			{
-				extension: ".m4a",
-				sampleRate: 44100,
-				numberOfChannels: 2,
-				bitRate: 128000,
-				isMeteringEnabled: true,
-				outputFormat: "aac ",
-				audioQuality: 127,
-				linearPCMBitDepth: 16,
-				linearPCMIsBigEndian: false,
-				linearPCMIsFloat: false,
-			},
-		]);
-	});
-
 	it("opens nothing when the permission was not granted", async () => {
 		const { startRecording } = await import("@/stt/recorder");
 		expect(await startRecording({ permission: "denied" })).toBeNull();
@@ -168,31 +129,42 @@ describe("startRecording on iOS", () => {
 	});
 });
 
-describe("startRecording on Android", () => {
-	beforeEach(() => {
-		platform.OS = "android";
-		calls.modes.length = 0;
-		calls.options.length = 0;
-		calls.recorded = 0;
+it.each([
+	{
+		os: "ios",
+		codec: {
+			outputFormat: "aac ",
+			audioQuality: 127,
+			linearPCMBitDepth: 16,
+			linearPCMIsBigEndian: false,
+			linearPCMIsFloat: false,
+		},
+	},
+	{ os: "android", codec: { outputFormat: "mpeg4", audioEncoder: "aac" } },
+])("records mono AAC for upload on $os", async ({ os, codec }) => {
+	platform.OS = os;
+	vi.clearAllMocks();
+	calls.options.length = 0;
+	const { startRecording } = await import("@/stt/recorder");
+	const active = await startRecording({ permission: "granted" });
+	expect(calls.options).toEqual([
+		{
+			extension: ".m4a",
+			sampleRate: 24_000,
+			numberOfChannels: 1,
+			bitRate: 48_000,
+			isMeteringEnabled: true,
+			...codec,
+		},
+	]);
+	// Passing options here replaces the constructor settings on both platforms.
+	expect(calls.prepare).toHaveBeenCalledExactlyOnceWith();
+	expect(calls.record).toHaveBeenCalledExactlyOnceWith({ forDuration: 120 });
+	expect(await active?.stop()).toMatchObject({
+		name: "take.m4a",
+		mimeType: "audio/mp4",
 	});
-
-	it("hands the recorder FLAT Android options", async () => {
-		const { startRecording } = await import("@/stt/recorder");
-		const active = await startRecording({ permission: "granted" });
-		expect(calls.options).toEqual([
-			{
-				extension: ".m4a",
-				sampleRate: 44100,
-				numberOfChannels: 2,
-				bitRate: 128000,
-				isMeteringEnabled: true,
-				outputFormat: "mpeg4",
-				audioEncoder: "aac",
-			},
-		]);
-		expect(active).not.toBeNull();
-		expect(calls.recorded).toBe(1);
-	});
+	expect(calls.release).toHaveBeenCalledOnce();
 });
 
 describe("a start that throws leaves a development diagnostic (issue #323)", () => {
