@@ -39,7 +39,7 @@ import { cx } from "@/ui/variants";
 import { renderWebPortal } from "@/ui/web-portal";
 
 /** Duration for inline Copy ID confirmation inside Sheet / Hover Card so
- *  feedback stays visible above `<Sheet>`'s `<Modal>` portal layer. */
+ *  feedback stays visible above `Sheet`'s Modal portal layer. */
 const COPY_FEEDBACK_MS = 1500;
 
 /** Copies a session id to the clipboard using lazy `expo-clipboard` loading
