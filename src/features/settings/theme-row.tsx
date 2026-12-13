@@ -29,33 +29,36 @@ export const ThemeRow = () => {
 				name: active.name,
 			})}
 			onPress={() => router.push("/theme")}
-			className="flex-row items-center gap-3 rounded-sm border border-border-control bg-surface px-3"
+			className="flex-row flex-wrap content-center items-center gap-x-3 gap-y-1 rounded-sm border border-border-control bg-surface px-3 py-1.5"
 			style={{ minHeight: TOUCH_FLOOR }}
 		>
-			<Text className="flex-1 text-label text-ink">
+			{/* Keep both flex bases intrinsic: flex-1 made the title measure as zero,
+			 *  so even a one-letter column looked like a fit. Wrap the value as a
+			 *  unit first; only a name wider than its own line needs to break. */}
+			<Text className="min-w-0 shrink text-label text-ink">
 				{t("mobile.settings.theme.title")}
 			</Text>
-			{/* The swatch paints the palette's own canvas and accent — a picture of
-			 *  the theme, not a role of the current one, though here they coincide. */}
-			<View
-				className="h-5 w-5 items-center justify-center rounded-full border border-hairline"
-				style={{ backgroundColor: active.colors.canvas }}
-			>
+			<View className="ms-auto min-w-0 shrink flex-row items-center gap-3">
 				<View
-					className="h-2.5 w-2.5 rounded-full"
-					style={{ backgroundColor: active.colors.accent }}
-				/>
+					className="h-5 w-5 shrink-0 items-center justify-center rounded-full border border-hairline"
+					style={{ backgroundColor: active.colors.canvas }}
+				>
+					<View
+						className="h-2.5 w-2.5 rounded-full"
+						style={{ backgroundColor: active.colors.accent }}
+					/>
+				</View>
+				<Text className="min-w-0 shrink text-body-sm text-ink-muted">
+					{active.name}
+				</Text>
+				<View className="shrink-0">
+					{rtl ? (
+						<ChevronLeft size={18} color={chevron} />
+					) : (
+						<ChevronRight size={18} color={chevron} />
+					)}
+				</View>
 			</View>
-			<Text className="shrink text-body-sm text-ink-muted" numberOfLines={1}>
-				{active.name}
-			</Text>
-			{/* A "go forward" chevron points the reading direction, as BackIcon's
-			 *  does the other way. */}
-			{rtl ? (
-				<ChevronLeft size={18} color={chevron} />
-			) : (
-				<ChevronRight size={18} color={chevron} />
-			)}
 		</Pressable>
 	);
 };
