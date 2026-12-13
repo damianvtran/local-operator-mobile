@@ -320,4 +320,4 @@ export const replyThreadPath = (
 export const REPLY_THREAD_COMPOSE_PARAM = "compose";
 
 export const replyThreadKey = (target: ReplyThreadTarget): string =>
-	`${target.tenantId}/${target.conversationId}/${target.rootId}`;
+	`${encodeURIComponent(target.tenantId)}/${encodeURIComponent(target.conversationId)}/${encodeURIComponent(target.rootId)}`;

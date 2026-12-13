@@ -1,0 +1,138 @@
+{
+	"mobile.safety.connection.unavailable": {
+		"role": "status",
+		"note": "Android. Connection refused because remote access is inactive or unavailable. No purchase advice."
+	},
+	"mobile.safety.connection.check": {
+		"role": "help",
+		"note": "Android. A practical next step when this account cannot connect. Do not point to billing."
+	},
+	"mobile.safety.connection.setup": {
+		"role": "help",
+		"note": "Android. Help finding an existing computer, not instructions to buy a service."
+	},
+	"mobile.safety.bridge.unavailable": {
+		"role": "status",
+		"note": "Android. A team feature is unavailable. Do not suggest upgrading."
+	},
+	"mobile.safety.block.action": {
+		"role": "button",
+		"note": "Team Bridge. Opens a confirmation for a local block, not an organization ban."
+	},
+	"mobile.safety.block.confirm": {
+		"role": "heading",
+		"note": "Confirmation heading. {person} is the person’s display name."
+	},
+	"mobile.safety.block.confirm_action": {
+		"role": "button",
+		"note": "Confirms the local block. {person} is the person’s display name."
+	},
+	"mobile.safety.block.scope": {
+		"role": "help",
+		"note": "Explain the scope of a local block, including the limitations. Also displayed in the list of blocked people."
+	},
+	"mobile.safety.block.hidden": {
+		"role": "heading",
+		"note": "Shown instead of a direct conversation or reply thread hidden by a local block. No messages are shown."
+	},
+	"mobile.safety.block.reason": {
+		"role": "help",
+		"note": "Why this conversation is hidden. {person} is the display name stored in the reader’s local block list."
+	},
+	"mobile.safety.block.reason_unknown": {
+		"role": "help",
+		"note": "Fallback when a local block hides the conversation but we cannot identify one person by name."
+	},
+	"mobile.safety.block.back": {
+		"role": "button",
+		"note": "Leave a hidden conversation and open the Team Bridge directory, even from a notification."
+	},
+	"mobile.safety.block.manage": {
+		"role": "heading",
+		"note": "Team Bridge. Opens or titles the list of people blocked on this device in the current account and organization."
+	},
+	"mobile.safety.block.unblock": {
+		"role": "button",
+		"note": "Remove a local block. Appears beside a person’s name."
+	},
+	"mobile.safety.block.empty": {
+		"role": "status",
+		"note": "No blocked people for this account and organization."
+	},
+	"mobile.safety.block.error": {
+		"role": "status",
+		"note": "Failed to write a local block or unblock. The previous state still applies."
+	},
+	"mobile.safety.block.load_error": {
+		"role": "status",
+		"note": "The local block list could not be read. Private content stays hidden until the reader retries."
+	},
+	"mobile.safety.report.person": {
+		"role": "button",
+		"note": "Report a person to Radient Support. Opens a review step, does not send anything yet."
+	},
+	"mobile.safety.report.message": {
+		"role": "button",
+		"note": "Report a Team Bridge message to Radient Support. Opens a review step."
+	},
+	"mobile.safety.report.assistant": {
+		"role": "button",
+		"note": "Report offensive AI-generated content in an assistant response. Opens a review step."
+	},
+	"mobile.safety.report.review": {
+		"role": "help",
+		"note": "Local editable report. No private message, user data or identifier is sent by the app."
+	},
+	"mobile.safety.report.draft": {
+		"role": "meta",
+		"note": "Accessible label above an editable local draft."
+	},
+	"mobile.safety.report.include": {
+		"role": "button",
+		"note": "Optional. Adds the selected item or person’s details only to the local draft, where the reader can redact them."
+	},
+	"mobile.safety.report.form": {
+		"role": "heading",
+		"note": "In-app form on the official Radient website. The form, not the app, handles submission."
+	},
+	"mobile.safety.report.instructions": {
+		"role": "help",
+		"note": "Only after a successful clipboard copy. Keep the English website labels Message, Name, Email and Send report exactly as shown. The reader submits manually. Lead with native script in Urdu."
+	},
+	"mobile.safety.report.blank_instructions": {
+		"role": "help",
+		"note": "Blank form, also after failed copy. Never suggest pasting. Keep the English website labels Message, Name, Email and Send report exactly as shown. Lead with native script in Urdu."
+	},
+	"mobile.safety.report.back": {
+		"role": "button",
+		"note": "Return from the web form (even on load error) to the local draft, keeping edits made in the app."
+	},
+	"mobile.safety.report.discard_title": {
+		"role": "heading",
+		"note": "Confirmation when closing a report with a changed local draft. Does not undo a copy or web submission."
+	},
+	"mobile.safety.report.discard": {
+		"role": "button",
+		"note": "Destructive action to close the sheet and discard the local draft. The other action is Cancel."
+	},
+	"mobile.safety.report.copy": {
+		"role": "button",
+		"note": "Explicit permission to copy the reviewed report to the system clipboard and open a blank contact form. Does not send it."
+	},
+	"mobile.safety.report.clipboard": {
+		"role": "help",
+		"note": "Privacy warning before copying a draft to the system clipboard."
+	},
+	"mobile.safety.report.blank": {
+		"role": "button",
+		"note": "Open a blank support form without putting any text on the clipboard."
+	},
+	"mobile.safety.report.copy_error": {
+		"role": "status",
+		"note": "Clipboard failed. The local draft is still there."
+	},
+	"mobile.safety.report.load_error": {
+		"role": "status",
+		"note": "In-app form load failed. Keep the email address exactly as written."
+	}
+}

@@ -141,6 +141,17 @@ const assistant = (id: string, text: string): TranscriptEntry => ({
 const render = (entry: TranscriptEntry, streaming = false) =>
 	renderToStaticMarkup(createElement(TranscriptRow, { entry, streaming }));
 
+it("offers reporting only on finished answers in a reportable transcript, not standalone offline previews", () => {
+	const entry = assistant("fixture-answer", "A synthetic reply");
+	const reportable = (streaming: boolean) =>
+		renderToStaticMarkup(
+			createElement(TranscriptRow, { entry, streaming, reportable: true }),
+		);
+	expect(reportable(false)).toContain("Report response");
+	expect(reportable(true)).not.toContain("Report response");
+	expect(render(entry)).not.toContain("Report response");
+});
+
 describe("reply context in a user bubble", () => {
 	const projected = (kind: "user" | "steer" | "assistant", text: string) =>
 		parsePayload("sessionProjection", {

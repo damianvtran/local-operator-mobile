@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	ActivityIndicator,
 	AppState,
+	Platform,
 	Pressable,
 	Text,
 	View,
@@ -242,8 +243,10 @@ const ComputerRow = ({
 						) : null}
 						{computer.billing.eligible === false ? (
 							<Text className="text-body-sm text-warning">
-								{computer.billing.message ??
-									t("mobile.computers.billing_inactive")}
+								{Platform.OS === "android"
+									? t("mobile.safety.connection.unavailable")
+									: (computer.billing.message ??
+										t("mobile.computers.billing_inactive"))}
 							</Text>
 						) : null}
 					</View>

@@ -13,7 +13,7 @@ import {
 	useMemo,
 	useRef,
 } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import { useStore } from "zustand";
 import { useConnection } from "@/features/auth/connection-provider";
 import { clearBadgeSource, reassertBadge } from "@/notifications/app-badge";
@@ -37,6 +37,7 @@ import {
 } from "@/team-bridge/badge";
 import { createHubClient, type HubClient } from "@/team-bridge/client";
 import { deliveredBridgeMessages } from "@/team-bridge/delivered-reads";
+import { deviceBlocks } from "@/team-bridge/device-blocks";
 import { deviceNoticeDismissals } from "@/team-bridge/notice-dismissals";
 import {
 	createBackoffRetry,
@@ -196,6 +197,7 @@ export function TeamBridgeProvider({ children }: { children: ReactNode }) {
 			hub: () => hub,
 			accessToken,
 			dismissals: deviceNoticeDismissals,
+			blocks: Platform.OS === "android" ? deviceBlocks : undefined,
 			delivered: deliveredBridgeMessages,
 		});
 		return {

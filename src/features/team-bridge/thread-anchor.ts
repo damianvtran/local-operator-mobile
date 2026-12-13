@@ -80,6 +80,7 @@ export function anchorStep(
 	thread:
 		| {
 				messages: readonly Message[];
+				historyStartSeq?: number;
 				state: "idle" | "loading" | "ready" | "error";
 				hasMore: boolean;
 				loadingOlder: boolean;
@@ -92,15 +93,16 @@ export function anchorStep(
 	if (held) return { kind: "found", messageId: held.id };
 	if (thread.state === "error" && !thread.messages.length)
 		return { kind: "missing", reason: "unloaded" };
-	if (!thread.messages.length)
-		return thread.state === "ready"
-			? { kind: "missing", reason: "gone" }
-			: { kind: "wait" };
+	// All rows can be filtered, including across several consecutive pages.
+	// Neither an empty projection nor a gap in it proves history has ended.
+	if (!thread.messages.length && thread.state !== "ready")
+		return { kind: "wait" };
 	// A seq beyond the newest held message is not proof of deletion: it may be
 	// newer than the page just read (a push outrunning the read) or a bad link.
 	// Open at newest, silently — the pre-remediation `seq=999` landing.
 	if (
 		anchor.seq !== null &&
+		thread.messages.length > 0 &&
 		anchor.seq > Math.max(...thread.messages.map((m) => m.seq))
 	)
 		return { kind: "missing", reason: "unloaded" };
@@ -110,7 +112,8 @@ export function anchorStep(
 	if (thread.olderError) return { kind: "missing", reason: "unloaded" };
 	if (!thread.hasMore) return { kind: "missing", reason: "gone" };
 	if (anchor.seq !== null) {
-		const oldest = Math.min(...thread.messages.map((m) => m.seq));
+		const oldest =
+			thread.historyStartSeq ?? Math.min(...thread.messages.map((m) => m.seq));
 		if (oldest <= anchor.seq) return { kind: "missing", reason: "gone" };
 	}
 	return { kind: "older" };

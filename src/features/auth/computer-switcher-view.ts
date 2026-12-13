@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import type { DiscoveredComputer, RouteProfile } from "@/connection";
 import type {
 	SavedComputer,
@@ -556,7 +557,8 @@ export function switcherTap(row: SwitcherRow, slot: CustomSlot): SwitcherTap {
 	)
 		return { kind: "close" };
 	if (row.health.kind === "sign-in") return { kind: "sign-in" };
-	if (row.health.kind === "paused") return { kind: "open-console" };
+	if (row.health.kind === "paused" && Platform.OS !== "android")
+		return { kind: "open-console" };
 	if (row.transport.kind === "custom") {
 		const transport = row.transport;
 		if (row.savedId === null) return { kind: "close" };
@@ -727,7 +729,10 @@ export function rowHint(
 				? t("mobile.computers.hint.radient_unreachable")
 				: "Open Settings to fix the connection";
 	if (row.hidden) return "Removed from this phone. Tap to bring it back.";
-	if (row.health.kind === "paused") return "Add credit in Radient";
+	if (row.health.kind === "paused")
+		return Platform.OS === "android"
+			? t("mobile.safety.connection.unavailable")
+			: "Add credit in Radient";
 	return section === "not-connected" ? "Tap to connect" : null;
 }
 

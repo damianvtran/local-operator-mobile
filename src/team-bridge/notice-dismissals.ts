@@ -22,7 +22,7 @@ export const NOTICE_KEY_PREFIX = "lo-mobile-tb-default-on-notice.";
 
 // SecureStore allows only alphanumerics, '.', '-' and '_'. Fixed-width UTF-16
 // encoding is injective even for punctuation/Unicode and cannot alias two owners.
-const keyPart = (value: string): string =>
+export const keyPart = (value: string): string =>
 	Array.from({ length: value.length }, (_, i) =>
 		value.charCodeAt(i).toString(16).padStart(4, "0"),
 	).join("");

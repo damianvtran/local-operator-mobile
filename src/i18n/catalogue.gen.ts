@@ -966,6 +966,40 @@ export type CatalogueKey =
 	| "mobile.remote_sessions.title"
 	| "mobile.remote_sessions.unreachable"
 	| "mobile.remote_sessions.unsupported"
+	| "mobile.safety.block.action"
+	| "mobile.safety.block.back"
+	| "mobile.safety.block.confirm"
+	| "mobile.safety.block.confirm_action"
+	| "mobile.safety.block.empty"
+	| "mobile.safety.block.error"
+	| "mobile.safety.block.hidden"
+	| "mobile.safety.block.load_error"
+	| "mobile.safety.block.manage"
+	| "mobile.safety.block.reason"
+	| "mobile.safety.block.reason_unknown"
+	| "mobile.safety.block.scope"
+	| "mobile.safety.block.unblock"
+	| "mobile.safety.bridge.unavailable"
+	| "mobile.safety.connection.check"
+	| "mobile.safety.connection.setup"
+	| "mobile.safety.connection.unavailable"
+	| "mobile.safety.report.assistant"
+	| "mobile.safety.report.back"
+	| "mobile.safety.report.blank"
+	| "mobile.safety.report.blank_instructions"
+	| "mobile.safety.report.clipboard"
+	| "mobile.safety.report.copy"
+	| "mobile.safety.report.copy_error"
+	| "mobile.safety.report.discard"
+	| "mobile.safety.report.discard_title"
+	| "mobile.safety.report.draft"
+	| "mobile.safety.report.form"
+	| "mobile.safety.report.include"
+	| "mobile.safety.report.instructions"
+	| "mobile.safety.report.load_error"
+	| "mobile.safety.report.message"
+	| "mobile.safety.report.person"
+	| "mobile.safety.report.review"
 	| "mobile.sample.answer"
 	| "mobile.sample.approval"
 	| "mobile.sample.approved"
@@ -2485,6 +2519,37 @@ export type NoParamKey =
 	| "mobile.remote_sessions.title"
 	| "mobile.remote_sessions.unreachable"
 	| "mobile.remote_sessions.unsupported"
+	| "mobile.safety.block.action"
+	| "mobile.safety.block.back"
+	| "mobile.safety.block.empty"
+	| "mobile.safety.block.error"
+	| "mobile.safety.block.hidden"
+	| "mobile.safety.block.load_error"
+	| "mobile.safety.block.manage"
+	| "mobile.safety.block.reason_unknown"
+	| "mobile.safety.block.scope"
+	| "mobile.safety.block.unblock"
+	| "mobile.safety.bridge.unavailable"
+	| "mobile.safety.connection.check"
+	| "mobile.safety.connection.setup"
+	| "mobile.safety.connection.unavailable"
+	| "mobile.safety.report.assistant"
+	| "mobile.safety.report.back"
+	| "mobile.safety.report.blank"
+	| "mobile.safety.report.blank_instructions"
+	| "mobile.safety.report.clipboard"
+	| "mobile.safety.report.copy"
+	| "mobile.safety.report.copy_error"
+	| "mobile.safety.report.discard"
+	| "mobile.safety.report.discard_title"
+	| "mobile.safety.report.draft"
+	| "mobile.safety.report.form"
+	| "mobile.safety.report.include"
+	| "mobile.safety.report.instructions"
+	| "mobile.safety.report.load_error"
+	| "mobile.safety.report.message"
+	| "mobile.safety.report.person"
+	| "mobile.safety.report.review"
 	| "mobile.sample.approval"
 	| "mobile.sample.approved"
 	| "mobile.sample.ask"
@@ -4014,6 +4079,40 @@ export type MessageParams = {
 	"mobile.remote_sessions.title": NoParams;
 	"mobile.remote_sessions.unreachable": NoParams;
 	"mobile.remote_sessions.unsupported": NoParams;
+	"mobile.safety.block.action": NoParams;
+	"mobile.safety.block.back": NoParams;
+	"mobile.safety.block.confirm": { person: string | number };
+	"mobile.safety.block.confirm_action": { person: string | number };
+	"mobile.safety.block.empty": NoParams;
+	"mobile.safety.block.error": NoParams;
+	"mobile.safety.block.hidden": NoParams;
+	"mobile.safety.block.load_error": NoParams;
+	"mobile.safety.block.manage": NoParams;
+	"mobile.safety.block.reason": { person: string | number };
+	"mobile.safety.block.reason_unknown": NoParams;
+	"mobile.safety.block.scope": NoParams;
+	"mobile.safety.block.unblock": NoParams;
+	"mobile.safety.bridge.unavailable": NoParams;
+	"mobile.safety.connection.check": NoParams;
+	"mobile.safety.connection.setup": NoParams;
+	"mobile.safety.connection.unavailable": NoParams;
+	"mobile.safety.report.assistant": NoParams;
+	"mobile.safety.report.back": NoParams;
+	"mobile.safety.report.blank": NoParams;
+	"mobile.safety.report.blank_instructions": NoParams;
+	"mobile.safety.report.clipboard": NoParams;
+	"mobile.safety.report.copy": NoParams;
+	"mobile.safety.report.copy_error": NoParams;
+	"mobile.safety.report.discard": NoParams;
+	"mobile.safety.report.discard_title": NoParams;
+	"mobile.safety.report.draft": NoParams;
+	"mobile.safety.report.form": NoParams;
+	"mobile.safety.report.include": NoParams;
+	"mobile.safety.report.instructions": NoParams;
+	"mobile.safety.report.load_error": NoParams;
+	"mobile.safety.report.message": NoParams;
+	"mobile.safety.report.person": NoParams;
+	"mobile.safety.report.review": NoParams;
 	"mobile.sample.answer": { choice: string | number };
 	"mobile.sample.approval": NoParams;
 	"mobile.sample.approved": NoParams;
@@ -5716,6 +5815,40 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.remote_sessions.title": "Remote conversation",
 	"mobile.remote_sessions.unreachable": "The owner computer is not reachable. Check that it is online, then try again.",
 	"mobile.remote_sessions.unsupported": "This action isn’t available in remote conversations yet. Use it on the owner computer.",
+	"mobile.safety.block.action": "Block person",
+	"mobile.safety.block.back": "Back to Team Bridge",
+	"mobile.safety.block.confirm": "Block {person}?",
+	"mobile.safety.block.confirm_action": "Block {person}",
+	"mobile.safety.block.empty": "You haven’t blocked anyone here.",
+	"mobile.safety.block.error": "Couldn’t save this change. Try again.",
+	"mobile.safety.block.hidden": "This conversation is hidden",
+	"mobile.safety.block.load_error": "Can’t check blocked people on this device. Retry to load Team Bridge.",
+	"mobile.safety.block.manage": "Blocked people",
+	"mobile.safety.block.reason": "You blocked {person} on this device.",
+	"mobile.safety.block.reason_unknown": "You blocked someone in this conversation on this device.",
+	"mobile.safety.block.scope": "Only on this device, for this account and organization. Blocking hides their messages and direct conversations and stops you from messaging them directly. They can still send messages, and you may still get push notifications.",
+	"mobile.safety.block.unblock": "Unblock",
+	"mobile.safety.bridge.unavailable": "Team Bridge isn’t available for this organization.",
+	"mobile.safety.connection.check": "Check that you’re signed in to the right Radient account, then retry.",
+	"mobile.safety.connection.setup": "Check that Local Operator is running on your computer and signed in to the same Radient account.",
+	"mobile.safety.connection.unavailable": "Phone access isn’t available for this account right now.",
+	"mobile.safety.report.assistant": "Report response",
+	"mobile.safety.report.back": "Back to draft",
+	"mobile.safety.report.blank": "Open form without copying",
+	"mobile.safety.report.blank_instructions": "Nothing was copied. Write your report in “Message”. Fill in “Name” and “Email”, then tap “Send report” to submit to Radient.",
+	"mobile.safety.report.clipboard": "Other apps may be able to read your clipboard.",
+	"mobile.safety.report.copy": "Copy draft and open form",
+	"mobile.safety.report.copy_error": "Couldn’t copy the draft. Try again or open the blank form.",
+	"mobile.safety.report.discard": "Discard draft",
+	"mobile.safety.report.discard_title": "Discard your report draft?",
+	"mobile.safety.report.draft": "Report details",
+	"mobile.safety.report.form": "Radient support form",
+	"mobile.safety.report.include": "Add details for review",
+	"mobile.safety.report.instructions": "Paste your draft into “Message”. Fill in “Name” and “Email”, then tap “Send report” to submit to Radient.",
+	"mobile.safety.report.load_error": "Couldn’t load the form. Try again or contact support@radienthq.com.",
+	"mobile.safety.report.message": "Report message",
+	"mobile.safety.report.person": "Report person",
+	"mobile.safety.report.review": "Describe what happened. Remove anything private. Your draft stays here until you choose to copy it.",
 	"mobile.sample.answer": "Map choice recorded in this sample: {choice}",
 	"mobile.sample.approval": "Export the guide as a PDF?",
 	"mobile.sample.approved": "Sample export approved. No file was written.",
@@ -7403,6 +7536,40 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.remote_sessions.title": { role: "heading", note: "Remote conversation support or per-operation relay failure; owner means the mesh computer that holds the conversation, not the phone. Never suggest signing out or recalling the session." },
 	"mobile.remote_sessions.unreachable": { role: "status", note: "Remote conversation support or per-operation relay failure; owner means the mesh computer that holds the conversation, not the phone. Never suggest signing out or recalling the session." },
 	"mobile.remote_sessions.unsupported": { role: "status", note: "Remote conversation support or per-operation relay failure; owner means the mesh computer that holds the conversation, not the phone. Never suggest signing out or recalling the session." },
+	"mobile.safety.block.action": { role: "button", note: "Team Bridge. Opens a confirmation for a local block, not an organization ban." },
+	"mobile.safety.block.back": { role: "button", note: "Leave a hidden conversation and open the Team Bridge directory, even from a notification." },
+	"mobile.safety.block.confirm": { role: "heading", note: "Confirmation heading. {person} is the person’s display name." },
+	"mobile.safety.block.confirm_action": { role: "button", note: "Confirms the local block. {person} is the person’s display name." },
+	"mobile.safety.block.empty": { role: "status", note: "No blocked people for this account and organization." },
+	"mobile.safety.block.error": { role: "status", note: "Failed to write a local block or unblock. The previous state still applies." },
+	"mobile.safety.block.hidden": { role: "heading", note: "Shown instead of a direct conversation or reply thread hidden by a local block. No messages are shown." },
+	"mobile.safety.block.load_error": { role: "status", note: "The local block list could not be read. Private content stays hidden until the reader retries." },
+	"mobile.safety.block.manage": { role: "heading", note: "Team Bridge. Opens or titles the list of people blocked on this device in the current account and organization." },
+	"mobile.safety.block.reason": { role: "help", note: "Why this conversation is hidden. {person} is the display name stored in the reader’s local block list." },
+	"mobile.safety.block.reason_unknown": { role: "help", note: "Fallback when a local block hides the conversation but we cannot identify one person by name." },
+	"mobile.safety.block.scope": { role: "help", note: "Explain the scope of a local block, including the limitations. Also displayed in the list of blocked people." },
+	"mobile.safety.block.unblock": { role: "button", note: "Remove a local block. Appears beside a person’s name." },
+	"mobile.safety.bridge.unavailable": { role: "status", note: "Android. A team feature is unavailable. Do not suggest upgrading." },
+	"mobile.safety.connection.check": { role: "help", note: "Android. A practical next step when this account cannot connect. Do not point to billing." },
+	"mobile.safety.connection.setup": { role: "help", note: "Android. Help finding an existing computer, not instructions to buy a service." },
+	"mobile.safety.connection.unavailable": { role: "status", note: "Android. Connection refused because remote access is inactive or unavailable. No purchase advice." },
+	"mobile.safety.report.assistant": { role: "button", note: "Report offensive AI-generated content in an assistant response. Opens a review step." },
+	"mobile.safety.report.back": { role: "button", note: "Return from the web form (even on load error) to the local draft, keeping edits made in the app." },
+	"mobile.safety.report.blank": { role: "button", note: "Open a blank support form without putting any text on the clipboard." },
+	"mobile.safety.report.blank_instructions": { role: "help", note: "Blank form, also after failed copy. Never suggest pasting. Keep the English website labels Message, Name, Email and Send report exactly as shown. Lead with native script in Urdu." },
+	"mobile.safety.report.clipboard": { role: "help", note: "Privacy warning before copying a draft to the system clipboard." },
+	"mobile.safety.report.copy": { role: "button", note: "Explicit permission to copy the reviewed report to the system clipboard and open a blank contact form. Does not send it." },
+	"mobile.safety.report.copy_error": { role: "status", note: "Clipboard failed. The local draft is still there." },
+	"mobile.safety.report.discard": { role: "button", note: "Destructive action to close the sheet and discard the local draft. The other action is Cancel." },
+	"mobile.safety.report.discard_title": { role: "heading", note: "Confirmation when closing a report with a changed local draft. Does not undo a copy or web submission." },
+	"mobile.safety.report.draft": { role: "meta", note: "Accessible label above an editable local draft." },
+	"mobile.safety.report.form": { role: "heading", note: "In-app form on the official Radient website. The form, not the app, handles submission." },
+	"mobile.safety.report.include": { role: "button", note: "Optional. Adds the selected item or person’s details only to the local draft, where the reader can redact them." },
+	"mobile.safety.report.instructions": { role: "help", note: "Only after a successful clipboard copy. Keep the English website labels Message, Name, Email and Send report exactly as shown. The reader submits manually. Lead with native script in Urdu." },
+	"mobile.safety.report.load_error": { role: "status", note: "In-app form load failed. Keep the email address exactly as written." },
+	"mobile.safety.report.message": { role: "button", note: "Report a Team Bridge message to Radient Support. Opens a review step." },
+	"mobile.safety.report.person": { role: "button", note: "Report a person to Radient Support. Opens a review step, does not send anything yet." },
+	"mobile.safety.report.review": { role: "help", note: "Local editable report. No private message, user data or identifier is sent by the app." },
 	"mobile.sample.answer": { role: "meta", note: "Simulated reply. {choice} is the localized label of the selected map." },
 	"mobile.sample.approval": { role: "heading", note: "Approval request for a fictional tool. Nothing is actually exported." },
 	"mobile.sample.approved": { role: "status", note: "Transcript receipt after allowing the simulated export." },
@@ -9104,6 +9271,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "Conversación remota",
 		"mobile.remote_sessions.unreachable": "No se puede contactar con el equipo propietario. Comprueba que esté conectado y vuelve a intentarlo.",
 		"mobile.remote_sessions.unsupported": "Esta acción aún no está disponible en conversaciones remotas. Úsala en el equipo propietario.",
+		"mobile.safety.block.action": "Bloquear a esta persona",
+		"mobile.safety.block.back": "Volver a Team Bridge",
+		"mobile.safety.block.confirm": "¿Bloquear a {person}?",
+		"mobile.safety.block.confirm_action": "Bloquear a {person}",
+		"mobile.safety.block.empty": "No has bloqueado a nadie aquí.",
+		"mobile.safety.block.error": "No se pudo guardar el cambio. Vuelve a intentarlo.",
+		"mobile.safety.block.hidden": "Esta conversación está oculta",
+		"mobile.safety.block.load_error": "No se pudo consultar la lista de personas bloqueadas en este dispositivo. Vuelve a intentarlo para cargar Team Bridge.",
+		"mobile.safety.block.manage": "Personas bloqueadas",
+		"mobile.safety.block.reason": "Has bloqueado a {person} en este dispositivo.",
+		"mobile.safety.block.reason_unknown": "Has bloqueado a alguien de esta conversación en este dispositivo.",
+		"mobile.safety.block.scope": "El bloqueo solo se aplica en este dispositivo, con esta cuenta y en esta organización. Oculta los mensajes de esa persona y tus conversaciones privadas con ella. No podrás enviarle mensajes directos. Esa persona podrá seguir enviando mensajes y es posible que sigas recibiendo notificaciones push.",
+		"mobile.safety.block.unblock": "Desbloquear",
+		"mobile.safety.bridge.unavailable": "Team Bridge no está disponible para esta organización.",
+		"mobile.safety.connection.check": "Comprueba que hayas iniciado sesión con la cuenta de Radient correcta y vuelve a intentarlo.",
+		"mobile.safety.connection.setup": "Comprueba que Local Operator se esté ejecutando en tu máquina y que hayas iniciado sesión con la misma cuenta de Radient.",
+		"mobile.safety.connection.unavailable": "El acceso desde el teléfono no está disponible para esta cuenta en este momento.",
+		"mobile.safety.report.assistant": "Denunciar respuesta",
+		"mobile.safety.report.back": "Volver al borrador",
+		"mobile.safety.report.blank": "Abrir formulario sin copiar",
+		"mobile.safety.report.blank_instructions": "No se ha copiado nada. Escribe tu denuncia en “Message”. Completa los campos “Name” y “Email” y toca “Send report” para enviar la denuncia a Radient.",
+		"mobile.safety.report.clipboard": "Otras apps podrían leer el contenido del portapapeles.",
+		"mobile.safety.report.copy": "Copiar borrador y abrir formulario",
+		"mobile.safety.report.copy_error": "No se pudo copiar el borrador. Vuelve a intentarlo o abre el formulario en blanco.",
+		"mobile.safety.report.discard": "Descartar borrador",
+		"mobile.safety.report.discard_title": "¿Descartar el borrador de la denuncia?",
+		"mobile.safety.report.draft": "Detalles de la denuncia",
+		"mobile.safety.report.form": "Formulario de soporte de Radient",
+		"mobile.safety.report.include": "Añadir datos para revisarlos",
+		"mobile.safety.report.instructions": "Pega tu borrador en “Message”. Completa los campos “Name” y “Email” y toca “Send report” para enviar la denuncia a Radient.",
+		"mobile.safety.report.load_error": "No se pudo cargar el formulario. Vuelve a intentarlo o escribe a support@radienthq.com.",
+		"mobile.safety.report.message": "Denunciar mensaje",
+		"mobile.safety.report.person": "Denunciar a esta persona",
+		"mobile.safety.report.review": "Describe lo ocurrido y elimina toda la información privada. El borrador se queda aquí hasta que decidas copiarlo.",
 		"mobile.sample.answer": "Tu elección de mapa quedó registrada en esta demo: {choice}",
 		"mobile.sample.approval": "¿Exportar la guía en PDF?",
 		"mobile.sample.approved": "Exportación simulada aprobada. No se guardó ningún archivo.",
@@ -10789,6 +10990,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "Conversation distante",
 		"mobile.remote_sessions.unreachable": "L’ordinateur propriétaire est injoignable. Vérifiez qu’il est en ligne, puis réessayez.",
 		"mobile.remote_sessions.unsupported": "Cette action n’est pas encore disponible dans les conversations à distance. Utilisez-la sur l’ordinateur propriétaire.",
+		"mobile.safety.block.action": "Bloquer cette personne",
+		"mobile.safety.block.back": "Retour à Team Bridge",
+		"mobile.safety.block.confirm": "Bloquer {person} ?",
+		"mobile.safety.block.confirm_action": "Bloquer {person}",
+		"mobile.safety.block.empty": "Vous n’avez bloqué personne ici.",
+		"mobile.safety.block.error": "Impossible d’enregistrer la modification. Réessayez.",
+		"mobile.safety.block.hidden": "Cette conversation est masquée",
+		"mobile.safety.block.load_error": "Impossible de consulter la liste des personnes bloquées sur cet appareil. Réessayez pour charger Team Bridge.",
+		"mobile.safety.block.manage": "Personnes bloquées",
+		"mobile.safety.block.reason": "Vous avez bloqué {person} sur cet appareil.",
+		"mobile.safety.block.reason_unknown": "Vous avez bloqué un membre de cette conversation sur cet appareil.",
+		"mobile.safety.block.scope": "Le blocage ne s’applique que sur cet appareil, pour ce compte et cette organisation. Il masque les messages de cette personne et vos conversations privées avec elle. Vous ne pouvez plus lui envoyer de messages directs. Elle peut toujours envoyer des messages et vous pouvez encore recevoir des notifications push.",
+		"mobile.safety.block.unblock": "Débloquer",
+		"mobile.safety.bridge.unavailable": "Team Bridge n’est pas disponible pour cette organisation.",
+		"mobile.safety.connection.check": "Vérifiez que vous avez ouvert une session avec le bon compte Radient, puis réessayez.",
+		"mobile.safety.connection.setup": "Vérifiez que Local Operator fonctionne sur votre ordinateur et que vous y avez ouvert une session avec le même compte Radient.",
+		"mobile.safety.connection.unavailable": "L’accès depuis un téléphone est actuellement indisponible pour ce compte.",
+		"mobile.safety.report.assistant": "Signaler la réponse",
+		"mobile.safety.report.back": "Retour au brouillon",
+		"mobile.safety.report.blank": "Ouvrir le formulaire sans copier",
+		"mobile.safety.report.blank_instructions": "Rien n’a été copié. Rédigez votre signalement dans « Message ». Remplissez les champs « Name » et « Email », puis appuyez sur « Send report » pour envoyer le signalement à Radient.",
+		"mobile.safety.report.clipboard": "D’autres apps pourraient lire le contenu du presse-papiers.",
+		"mobile.safety.report.copy": "Copier le brouillon et ouvrir le formulaire",
+		"mobile.safety.report.copy_error": "Impossible de copier le brouillon. Réessayez ou ouvrez le formulaire vierge.",
+		"mobile.safety.report.discard": "Abandonner le brouillon",
+		"mobile.safety.report.discard_title": "Abandonner le brouillon du signalement ?",
+		"mobile.safety.report.draft": "Détails du signalement",
+		"mobile.safety.report.form": "Formulaire d’assistance de Radient",
+		"mobile.safety.report.include": "Ajouter des détails à vérifier",
+		"mobile.safety.report.instructions": "Collez votre brouillon dans « Message ». Remplissez les champs « Name » et « Email », puis appuyez sur « Send report » pour envoyer le signalement à Radient.",
+		"mobile.safety.report.load_error": "Impossible de charger le formulaire. Réessayez ou écrivez à support@radienthq.com.",
+		"mobile.safety.report.message": "Signaler le message",
+		"mobile.safety.report.person": "Signaler cette personne",
+		"mobile.safety.report.review": "Décrivez ce qui s’est passé. Retirez toute information privée. Le brouillon reste ici tant que vous ne choisissez pas de le copier.",
 		"mobile.sample.answer": "Choix de carte enregistré dans cette démo : {choice}",
 		"mobile.sample.approval": "Exporter le guide au format PDF ?",
 		"mobile.sample.approved": "Exportation simulée approuvée. Aucun fichier n’a été enregistré.",
@@ -12474,6 +12709,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "दूरस्थ बातचीत",
 		"mobile.remote_sessions.unreachable": "स्वामी कंप्यूटर से संपर्क नहीं हो पा रहा। जाँचें कि वह ऑनलाइन है, फिर दोबारा कोशिश करें।",
 		"mobile.remote_sessions.unsupported": "यह कार्रवाई अभी रिमोट बातचीत में उपलब्ध नहीं है। इसे मालिक कंप्यूटर पर इस्तेमाल करें।",
+		"mobile.safety.block.action": "इस व्यक्ति को ब्लॉक करें",
+		"mobile.safety.block.back": "Team Bridge पर वापस जाएँ",
+		"mobile.safety.block.confirm": "क्या {person} को ब्लॉक करें?",
+		"mobile.safety.block.confirm_action": "{person} को ब्लॉक करें",
+		"mobile.safety.block.empty": "आपने यहाँ किसी को ब्लॉक नहीं किया है।",
+		"mobile.safety.block.error": "बदलाव सहेजा नहीं जा सका। फिर से कोशिश करें।",
+		"mobile.safety.block.hidden": "यह बातचीत छिपी हुई है",
+		"mobile.safety.block.load_error": "इस डिवाइस पर ब्लॉक किए गए लोगों की सूची नहीं देखी जा सकी। Team Bridge लोड करने के लिए फिर से कोशिश करें।",
+		"mobile.safety.block.manage": "ब्लॉक किए गए लोग",
+		"mobile.safety.block.reason": "आपने इस डिवाइस पर {person} को ब्लॉक किया है।",
+		"mobile.safety.block.reason_unknown": "आपने इस डिवाइस पर इस बातचीत में शामिल किसी व्यक्ति को ब्लॉक किया है।",
+		"mobile.safety.block.scope": "यह ब्लॉक सिर्फ़ इसी डिवाइस पर, इसी खाते और संगठन के लिए लागू होता है। इससे उस व्यक्ति के संदेश और उनके साथ आपकी निजी बातचीत छिप जाती है। आप उन्हें सीधे संदेश नहीं भेज सकते। वे फिर भी संदेश भेज सकते हैं और आपको अब भी पुश सूचनाएँ मिल सकती हैं।",
+		"mobile.safety.block.unblock": "अनब्लॉक करें",
+		"mobile.safety.bridge.unavailable": "इस संगठन के लिए Team Bridge उपलब्ध नहीं है।",
+		"mobile.safety.connection.check": "जाँचें कि आपने सही Radient खाते से साइन इन किया है, फिर दोबारा कोशिश करें।",
+		"mobile.safety.connection.setup": "जाँचें कि आपके कंप्यूटर पर Local Operator चल रहा है और आपने उसमें उसी Radient खाते से साइन इन किया है।",
+		"mobile.safety.connection.unavailable": "इस खाते के लिए अभी फ़ोन से एक्सेस उपलब्ध नहीं है।",
+		"mobile.safety.report.assistant": "जवाब की रिपोर्ट करें",
+		"mobile.safety.report.back": "ड्राफ़्ट पर वापस जाएँ",
+		"mobile.safety.report.blank": "बिना कॉपी किए फ़ॉर्म खोलें",
+		"mobile.safety.report.blank_instructions": "कुछ भी कॉपी नहीं हुआ। अपनी रिपोर्ट “Message” में लिखें। “Name” और “Email” भरें, फिर Radient को रिपोर्ट भेजने के लिए “Send report” पर टैप करें।",
+		"mobile.safety.report.clipboard": "दूसरे ऐप आपके क्लिपबोर्ड का डेटा पढ़ सकते हैं।",
+		"mobile.safety.report.copy": "ड्राफ़्ट कॉपी करें और फ़ॉर्म खोलें",
+		"mobile.safety.report.copy_error": "ड्राफ़्ट कॉपी नहीं हो सका। फिर से कोशिश करें या खाली फ़ॉर्म खोलें।",
+		"mobile.safety.report.discard": "ड्राफ़्ट हटाएँ",
+		"mobile.safety.report.discard_title": "क्या रिपोर्ट का ड्राफ़्ट हटाएँ?",
+		"mobile.safety.report.draft": "रिपोर्ट का विवरण",
+		"mobile.safety.report.form": "Radient का सहायता फ़ॉर्म",
+		"mobile.safety.report.include": "समीक्षा के लिए विवरण जोड़ें",
+		"mobile.safety.report.instructions": "अपना ड्राफ़्ट “Message” में पेस्ट करें। “Name” और “Email” भरें, फिर Radient को रिपोर्ट भेजने के लिए “Send report” पर टैप करें।",
+		"mobile.safety.report.load_error": "फ़ॉर्म लोड नहीं हो सका। फिर से कोशिश करें या support@radienthq.com पर संपर्क करें।",
+		"mobile.safety.report.message": "संदेश की रिपोर्ट करें",
+		"mobile.safety.report.person": "इस व्यक्ति की रिपोर्ट करें",
+		"mobile.safety.report.review": "बताएँ कि क्या हुआ। कोई भी निजी जानकारी हटा दें। जब तक आप ड्राफ़्ट कॉपी करने का फ़ैसला नहीं करते, वह यहीं रहता है।",
 		"mobile.sample.answer": "नक्शे के लिए आपकी पसंद इस डेमो में दर्ज हो गई: {choice}",
 		"mobile.sample.approval": "गाइड को PDF के रूप में एक्सपोर्ट करें?",
 		"mobile.sample.approved": "डेमो में एक्सपोर्ट की स्वीकृति मिली। कोई फ़ाइल नहीं सहेजी गई।",
@@ -14159,6 +14428,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "Удалённый разговор",
 		"mobile.remote_sessions.unreachable": "Компьютер-владелец недоступен. Убедитесь, что он в сети, и повторите попытку.",
 		"mobile.remote_sessions.unsupported": "Это действие пока недоступно в удалённых разговорах. Выполните его на компьютере-владельце.",
+		"mobile.safety.block.action": "Заблокировать пользователя",
+		"mobile.safety.block.back": "Вернуться в Team Bridge",
+		"mobile.safety.block.confirm": "Заблокировать {person}?",
+		"mobile.safety.block.confirm_action": "Заблокировать {person}",
+		"mobile.safety.block.empty": "Здесь вы никого не заблокировали.",
+		"mobile.safety.block.error": "Не удалось сохранить изменение. Повторите попытку.",
+		"mobile.safety.block.hidden": "Эта беседа скрыта",
+		"mobile.safety.block.load_error": "Не удалось проверить список заблокированных пользователей на этом устройстве. Повторите попытку, чтобы загрузить Team Bridge.",
+		"mobile.safety.block.manage": "Заблокированные пользователи",
+		"mobile.safety.block.reason": "Вы заблокировали пользователя {person} на этом устройстве.",
+		"mobile.safety.block.reason_unknown": "На этом устройстве вы заблокировали одного из участников беседы.",
+		"mobile.safety.block.scope": "Блокировка действует только на этом устройстве и только для этой учётной записи и организации. Сообщения этого человека и личная переписка с ним скрыты. Вы не можете писать ему лично. Он по-прежнему может отправлять сообщения, а вам всё ещё могут приходить push-уведомления.",
+		"mobile.safety.block.unblock": "Разблокировать",
+		"mobile.safety.bridge.unavailable": "Для этой организации Team Bridge недоступен.",
+		"mobile.safety.connection.check": "Убедитесь, что вы вошли в нужную учётную запись Radient, и повторите попытку.",
+		"mobile.safety.connection.setup": "Убедитесь, что на компьютере запущен Local Operator и в нём вы вошли в ту же учётную запись Radient.",
+		"mobile.safety.connection.unavailable": "Сейчас подключение с телефона для этой учётной записи недоступно.",
+		"mobile.safety.report.assistant": "Пожаловаться на ответ",
+		"mobile.safety.report.back": "Вернуться к черновику",
+		"mobile.safety.report.blank": "Открыть форму без копирования",
+		"mobile.safety.report.blank_instructions": "Ничего не скопировано. Напишите жалобу в поле «Message». Заполните поля «Name» и «Email», затем нажмите «Send report», чтобы отправить жалобу в Radient.",
+		"mobile.safety.report.clipboard": "Другие приложения могут прочитать содержимое буфера обмена.",
+		"mobile.safety.report.copy": "Скопировать черновик и открыть форму",
+		"mobile.safety.report.copy_error": "Не удалось скопировать черновик. Повторите попытку или откройте пустую форму.",
+		"mobile.safety.report.discard": "Удалить черновик",
+		"mobile.safety.report.discard_title": "Удалить черновик жалобы?",
+		"mobile.safety.report.draft": "Подробности жалобы",
+		"mobile.safety.report.form": "Форма связи с поддержкой Radient",
+		"mobile.safety.report.include": "Добавить данные для проверки",
+		"mobile.safety.report.instructions": "Вставьте черновик в поле «Message». Заполните поля «Name» и «Email», затем нажмите «Send report», чтобы отправить жалобу в Radient.",
+		"mobile.safety.report.load_error": "Не удалось загрузить форму. Повторите попытку или напишите на support@radienthq.com.",
+		"mobile.safety.report.message": "Пожаловаться на сообщение",
+		"mobile.safety.report.person": "Пожаловаться на пользователя",
+		"mobile.safety.report.review": "Опишите, что произошло. Удалите все конфиденциальные данные. Черновик останется здесь, пока вы не решите его скопировать.",
 		"mobile.sample.answer": "Ваш выбор карты записан в этом демо: {choice}",
 		"mobile.sample.approval": "Экспортировать путеводитель в PDF?",
 		"mobile.sample.approved": "Пробный экспорт одобрен. Файл не записан.",
@@ -15844,6 +16147,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "دور دراز گفتگو",
 		"mobile.remote_sessions.unreachable": "مالک کمپیوٹر سے رابطہ نہیں ہو رہا۔ تصدیق کریں کہ وہ آن لائن ہے، پھر دوبارہ کوشش کریں۔",
 		"mobile.remote_sessions.unsupported": "یہ کارروائی ابھی ریموٹ گفتگو میں دستیاب نہیں ہے۔ اسے مالک کمپیوٹر پر استعمال کریں۔",
+		"mobile.safety.block.action": "اس شخص کو بلاک کریں",
+		"mobile.safety.block.back": "واپس Team Bridge پر جائیں",
+		"mobile.safety.block.confirm": "کیا {person} کو بلاک کریں؟",
+		"mobile.safety.block.confirm_action": "بلاک کریں: {person}",
+		"mobile.safety.block.empty": "آپ نے یہاں کسی کو بلاک نہیں کیا۔",
+		"mobile.safety.block.error": "تبدیلی محفوظ نہیں ہو سکی۔ دوبارہ کوشش کریں۔",
+		"mobile.safety.block.hidden": "یہ گفتگو چھپی ہوئی ہے",
+		"mobile.safety.block.load_error": "اس ڈیوائس پر بلاک کیے گئے لوگوں کی فہرست چیک نہیں ہو سکی۔ Team Bridge لوڈ کرنے کے لیے دوبارہ کوشش کریں۔",
+		"mobile.safety.block.manage": "بلاک کیے گئے لوگ",
+		"mobile.safety.block.reason": "آپ نے اس ڈیوائس پر {person} کو بلاک کیا ہے۔",
+		"mobile.safety.block.reason_unknown": "آپ نے اس ڈیوائس پر اس گفتگو میں شامل کسی شخص کو بلاک کیا ہے۔",
+		"mobile.safety.block.scope": "یہ پابندی صرف اسی ڈیوائس پر، اسی اکاؤنٹ اور تنظیم کے لیے ہے۔ بلاک کرنے سے اس شخص کے پیغامات اور ان کے ساتھ آپ کی نجی گفتگو چھپ جاتی ہے۔ آپ انہیں براہ راست پیغامات نہیں بھیج سکتے۔ وہ پھر بھی پیغامات بھیج سکتے ہیں اور آپ کو اب بھی پُش اطلاعات مل سکتی ہیں۔",
+		"mobile.safety.block.unblock": "ان بلاک کریں",
+		"mobile.safety.bridge.unavailable": "اس تنظیم کے لیے Team Bridge دستیاب نہیں ہے۔",
+		"mobile.safety.connection.check": "یقینی بنائیں کہ آپ نے درست Radient اکاؤنٹ سے سائن ان کیا ہے، پھر دوبارہ کوشش کریں۔",
+		"mobile.safety.connection.setup": "یقینی بنائیں کہ آپ کے کمپیوٹر پر Local Operator چل رہا ہے اور آپ نے اس میں اسی Radient اکاؤنٹ سے سائن ان کیا ہے۔",
+		"mobile.safety.connection.unavailable": "اس اکاؤنٹ کے لیے فی الحال فون سے رسائی دستیاب نہیں ہے۔",
+		"mobile.safety.report.assistant": "جواب رپورٹ کریں",
+		"mobile.safety.report.back": "مسودے پر واپس جائیں",
+		"mobile.safety.report.blank": "کاپی کیے بغیر فارم کھولیں",
+		"mobile.safety.report.blank_instructions": "کچھ بھی کاپی نہیں ہوا۔ اپنی رپورٹ “Message” میں لکھیں۔ “Name” اور “Email” کے خانے پُر کریں، پھر Radient کو رپورٹ بھیجنے کے لیے “Send report” پر ٹیپ کریں۔",
+		"mobile.safety.report.clipboard": "دوسری ایپس آپ کے کلپ بورڈ کا مواد پڑھ سکتی ہیں۔",
+		"mobile.safety.report.copy": "مسودہ کاپی کر کے فارم کھولیں",
+		"mobile.safety.report.copy_error": "مسودہ کاپی نہیں ہو سکا۔ دوبارہ کوشش کریں یا خالی فارم کھولیں۔",
+		"mobile.safety.report.discard": "مسودہ حذف کریں",
+		"mobile.safety.report.discard_title": "کیا رپورٹ کا مسودہ حذف کریں؟",
+		"mobile.safety.report.draft": "رپورٹ کی تفصیلات",
+		"mobile.safety.report.form": "مدد کے لیے Radient سے رابطے کا فارم",
+		"mobile.safety.report.include": "جائزے کے لیے تفصیلات شامل کریں",
+		"mobile.safety.report.instructions": "اپنا مسودہ “Message” میں پیسٹ کریں۔ “Name” اور “Email” کے خانے پُر کریں، پھر Radient کو رپورٹ بھیجنے کے لیے “Send report” پر ٹیپ کریں۔",
+		"mobile.safety.report.load_error": "فارم لوڈ نہیں ہو سکا۔ دوبارہ کوشش کریں یا support@radienthq.com پر رابطہ کریں۔",
+		"mobile.safety.report.message": "پیغام رپورٹ کریں",
+		"mobile.safety.report.person": "اس شخص کو رپورٹ کریں",
+		"mobile.safety.report.review": "بتائیں کہ کیا ہوا۔ تمام نجی معلومات ہٹا دیں۔ جب تک آپ اسے کاپی کرنے کا فیصلہ نہیں کرتے، مسودہ یہیں رہتا ہے۔",
 		"mobile.sample.answer": "نقشے کے لیے آپ کا انتخاب اس ڈیمو میں درج ہو گیا: {choice}",
 		"mobile.sample.approval": "رہنما کتاب کو PDF کے طور پر ایکسپورٹ کریں؟",
 		"mobile.sample.approved": "ڈیمو میں ایکسپورٹ کی منظوری مل گئی۔ کوئی فائل محفوظ نہیں کی گئی۔",
@@ -17529,6 +17866,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "Cuộc trò chuyện từ xa",
 		"mobile.remote_sessions.unreachable": "Không thể liên lạc với máy tính sở hữu phiên. Kiểm tra máy đang trực tuyến rồi thử lại.",
 		"mobile.remote_sessions.unsupported": "Thao tác này chưa khả dụng trong cuộc trò chuyện từ xa. Hãy dùng nó trên máy chủ sở hữu.",
+		"mobile.safety.block.action": "Chặn người này",
+		"mobile.safety.block.back": "Quay lại Team Bridge",
+		"mobile.safety.block.confirm": "Chặn {person}?",
+		"mobile.safety.block.confirm_action": "Chặn {person}",
+		"mobile.safety.block.empty": "Bạn chưa chặn ai ở đây.",
+		"mobile.safety.block.error": "Không lưu được thay đổi này. Hãy thử lại.",
+		"mobile.safety.block.hidden": "Cuộc trò chuyện này đã bị ẩn",
+		"mobile.safety.block.load_error": "Không kiểm tra được danh sách người bị chặn trên thiết bị này. Hãy thử lại để tải Team Bridge.",
+		"mobile.safety.block.manage": "Người bạn đã chặn",
+		"mobile.safety.block.reason": "Bạn đã chặn {person} trên thiết bị này.",
+		"mobile.safety.block.reason_unknown": "Bạn đã chặn một người trong cuộc trò chuyện này trên thiết bị này.",
+		"mobile.safety.block.scope": "Việc chặn chỉ có hiệu lực trên thiết bị này, với tài khoản và tổ chức này. Tin nhắn của người đó và các cuộc trò chuyện riêng với họ sẽ bị ẩn. Bạn không thể nhắn tin trực tiếp cho họ. Họ vẫn có thể gửi tin nhắn và bạn vẫn có thể nhận thông báo đẩy.",
+		"mobile.safety.block.unblock": "Bỏ chặn",
+		"mobile.safety.bridge.unavailable": "Team Bridge không khả dụng cho tổ chức này.",
+		"mobile.safety.connection.check": "Kiểm tra xem bạn đã đăng nhập đúng tài khoản Radient chưa, rồi thử lại.",
+		"mobile.safety.connection.setup": "Đảm bảo Local Operator đang chạy trên máy tính và bạn đã đăng nhập trên đó bằng cùng tài khoản Radient.",
+		"mobile.safety.connection.unavailable": "Hiện không thể truy cập từ điện thoại bằng tài khoản này.",
+		"mobile.safety.report.assistant": "Báo cáo phản hồi",
+		"mobile.safety.report.back": "Quay lại bản nháp",
+		"mobile.safety.report.blank": "Mở biểu mẫu mà không sao chép",
+		"mobile.safety.report.blank_instructions": "Không có nội dung nào được sao chép. Viết báo cáo vào ô “Message”. Điền vào hai ô “Name” và “Email”, rồi nhấn “Send report” để gửi báo cáo cho Radient.",
+		"mobile.safety.report.clipboard": "Các ứng dụng khác có thể đọc nội dung khay nhớ tạm.",
+		"mobile.safety.report.copy": "Sao chép bản nháp và mở biểu mẫu",
+		"mobile.safety.report.copy_error": "Không sao chép được bản nháp. Hãy thử lại hoặc mở biểu mẫu trống.",
+		"mobile.safety.report.discard": "Bỏ bản nháp",
+		"mobile.safety.report.discard_title": "Bỏ bản nháp báo cáo?",
+		"mobile.safety.report.draft": "Chi tiết báo cáo",
+		"mobile.safety.report.form": "Biểu mẫu hỗ trợ của Radient",
+		"mobile.safety.report.include": "Thêm thông tin để xem lại",
+		"mobile.safety.report.instructions": "Dán bản nháp vào ô “Message”. Điền vào hai ô “Name” và “Email”, rồi nhấn “Send report” để gửi báo cáo cho Radient.",
+		"mobile.safety.report.load_error": "Không tải được biểu mẫu. Hãy thử lại hoặc liên hệ qua support@radienthq.com.",
+		"mobile.safety.report.message": "Báo cáo tin nhắn",
+		"mobile.safety.report.person": "Báo cáo người này",
+		"mobile.safety.report.review": "Mô tả sự việc và xóa mọi thông tin riêng tư. Bản nháp vẫn ở đây cho đến khi bạn chọn sao chép.",
 		"mobile.sample.answer": "Bản đồ bạn chọn đã được ghi nhận trong bản mẫu này: {choice}",
 		"mobile.sample.approval": "Xuất cẩm nang dưới dạng PDF?",
 		"mobile.sample.approved": "Đã phê duyệt thao tác xuất trong bản mẫu. Không có tệp nào được ghi.",
@@ -19214,6 +19585,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.remote_sessions.title": "远程对话",
 		"mobile.remote_sessions.unreachable": "无法连接会话所属电脑。请确认其在线，然后重试。",
 		"mobile.remote_sessions.unsupported": "远程对话暂不支持此操作。请在所属电脑上使用。",
+		"mobile.safety.block.action": "屏蔽此人",
+		"mobile.safety.block.back": "返回Team Bridge",
+		"mobile.safety.block.confirm": "要屏蔽{person}吗？",
+		"mobile.safety.block.confirm_action": "屏蔽{person}",
+		"mobile.safety.block.empty": "你还没有在这里屏蔽任何人。",
+		"mobile.safety.block.error": "未能保存此更改。再试一次。",
+		"mobile.safety.block.hidden": "此对话已隐藏",
+		"mobile.safety.block.load_error": "无法查看此设备上的屏蔽名单。重试以加载Team Bridge。",
+		"mobile.safety.block.manage": "已屏蔽的人",
+		"mobile.safety.block.reason": "你已在此设备上屏蔽了{person}。",
+		"mobile.safety.block.reason_unknown": "你已在此设备上屏蔽了参与此对话的某个人。",
+		"mobile.safety.block.scope": "屏蔽只在此设备上生效，且仅限当前账户和组织。屏蔽后，对方的消息和你与对方的私聊都会隐藏，你也无法给对方发私信。对方仍能发送消息，你也可能继续收到推送通知。",
+		"mobile.safety.block.unblock": "取消屏蔽",
+		"mobile.safety.bridge.unavailable": "此组织无法使用Team Bridge。",
+		"mobile.safety.connection.check": "确认已登录正确的Radient账户，然后重试。",
+		"mobile.safety.connection.setup": "确认电脑上的Local Operator正在运行，且登录的是同一个Radient账户。",
+		"mobile.safety.connection.unavailable": "此账户目前无法通过手机访问。",
+		"mobile.safety.report.assistant": "举报回复",
+		"mobile.safety.report.back": "返回草稿",
+		"mobile.safety.report.blank": "不复制，直接打开表单",
+		"mobile.safety.report.blank_instructions": "未复制任何内容。在“Message”栏填写举报内容。填写“Name”和“Email”，然后轻点“Send report”向Radient提交举报。",
+		"mobile.safety.report.clipboard": "其他应用可能会读取剪贴板中的内容。",
+		"mobile.safety.report.copy": "复制草稿并打开表单",
+		"mobile.safety.report.copy_error": "无法复制草稿。可重试或打开空白表单。",
+		"mobile.safety.report.discard": "放弃草稿",
+		"mobile.safety.report.discard_title": "要放弃举报草稿吗？",
+		"mobile.safety.report.draft": "举报详情",
+		"mobile.safety.report.form": "Radient支持表单",
+		"mobile.safety.report.include": "添加详情以便核对",
+		"mobile.safety.report.instructions": "将草稿粘贴到“Message”栏。填写“Name”和“Email”，然后轻点“Send report”向Radient提交举报。",
+		"mobile.safety.report.load_error": "无法加载表单。可重试或发邮件至support@radienthq.com。",
+		"mobile.safety.report.message": "举报消息",
+		"mobile.safety.report.person": "举报此人",
+		"mobile.safety.report.review": "描述发生的情况，删去所有隐私信息。在你选择复制之前，草稿只会保留在这里。",
 		"mobile.sample.answer": "你选的星图已记录在此示例中：{choice}",
 		"mobile.sample.approval": "将指南导出为PDF吗？",
 		"mobile.sample.approved": "已批准模拟导出。未写入任何文件。",

@@ -66,6 +66,7 @@ export function useThreadAnchor(input: {
 	thread:
 		| {
 				messages: readonly Message[];
+				historyStartSeq?: number;
 				state: "idle" | "loading" | "ready" | "error";
 				hasMore: boolean;
 				loadingOlder: boolean;
@@ -107,8 +108,11 @@ export function useThreadAnchor(input: {
 	 *  measured as admitted data and lands them at the newest edge (Q1-1). */
 	const phase: AnchorPhase =
 		phaseState === "pending" && step?.kind === "missing" ? "none" : phaseState;
+	// React may batch away the in-flight render. Two pages with the same
+	// visible rows must still advance the walk when before_seq changes.
+	const cursor = thread?.historyStartSeq ?? thread?.messages[0]?.seq;
 	const stepKey = step
-		? `${step.kind}:${step.kind === "found" ? step.messageId : ""}:${thread?.messages.length ?? 0}`
+		? `${step.kind}:${step.kind === "found" ? step.messageId : ""}:${cursor}`
 		: null;
 	const itemsRef = useRef(items);
 	itemsRef.current = items;

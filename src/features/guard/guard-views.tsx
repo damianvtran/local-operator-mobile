@@ -385,24 +385,31 @@ export const GuardNonTeamCardView = ({ view }: { view: NonTeamView }) => (
 		testID={SURFACE.guardNonTeamCard}
 	>
 		<GuardText className="text-label text-ink">{view.title}</GuardText>
-		<GuardText className="text-body-sm text-ink-muted">{view.body}</GuardText>
-		{view.cta === "ask_owner" ? (
-			<GuardText className="text-body-sm text-ink">
-				{t("mobile.guard.card_ask_owner")}
-			</GuardText>
-		) : view.ctaLabel !== null && view.url !== null ? (
-			<View className="items-start">
-				<Button
-					testID={CONTROL.guardNonTeamCta}
-					label={view.ctaLabel}
-					variant="outline"
-					size="sm"
-					onPress={() => {
-						const url = view.url;
-						if (url !== null) void Linking.openURL(url).catch(() => undefined);
-					}}
-				/>
-			</View>
+		{Platform.OS !== "android" ? (
+			<>
+				<GuardText className="text-body-sm text-ink-muted">
+					{view.body}
+				</GuardText>
+				{view.cta === "ask_owner" ? (
+					<GuardText className="text-body-sm text-ink">
+						{t("mobile.guard.card_ask_owner")}
+					</GuardText>
+				) : view.ctaLabel !== null && view.url !== null ? (
+					<View className="items-start">
+						<Button
+							testID={CONTROL.guardNonTeamCta}
+							label={view.ctaLabel}
+							variant="outline"
+							size="sm"
+							onPress={() => {
+								const url = view.url;
+								if (url !== null)
+									void Linking.openURL(url).catch(() => undefined);
+							}}
+						/>
+					</View>
+				) : null}
+			</>
 		) : null}
 		<GuardText className="text-body-sm text-ink-muted">{view.footer}</GuardText>
 	</View>

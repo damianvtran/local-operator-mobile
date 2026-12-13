@@ -65,6 +65,7 @@ import { Skeleton } from "@/ui/components/skeleton";
 import { TEXT_END_CLASS } from "@/ui/direction";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { CONTROL_DISABLED_INK, cx } from "@/ui/variants";
+import { ManageBlocks } from "./block-controls";
 import { DefaultOnNoticeBanner } from "./default-on-notice-banner";
 import { BridgeBack, BridgeGate } from "./gate";
 import { useRestoreLastTarget } from "./last-target-hooks";
@@ -460,8 +461,14 @@ export function BridgeDirectory({
 		openTarget(target);
 	};
 	const [switching, setSwitching] = useState(false);
-	const [profile, setProfile] = useState<ProfileSubject | null>(null);
 	const tenantId = state.selectedTenantId;
+	const scope = JSON.stringify([state.selfAccountId, tenantId]);
+	const [selectedProfile, selectProfile] = useState<{
+		scope: string;
+		subject: ProfileSubject;
+	} | null>(null);
+	const setProfile = (subject: ProfileSubject | null) =>
+		selectProfile(subject && { scope, subject });
 	const org = tenantId ? state.orgs[tenantId] : undefined;
 	const selected = state.organizations.find((o) => o.tenantId === tenantId);
 	useEffect(() => {
@@ -874,10 +881,16 @@ export function BridgeDirectory({
 						)}
 					</>
 				)}
+				{tenantId && state.blocked?.has(tenantId) && (
+					<ManageBlocks key={scope} tenantId={tenantId} />
+				)}
 			</ScrollView>
 			{tenantId && (
 				<ProfileSheet
-					subject={profile}
+					key={scope}
+					subject={
+						selectedProfile?.scope === scope ? selectedProfile.subject : null
+					}
 					tenantId={tenantId}
 					onClose={() => setProfile(null)}
 					onBeforeOpen={onBeforeOpen}

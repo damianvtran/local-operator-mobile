@@ -1,4 +1,25 @@
 import { createElement as h } from "react";
+
+const STEERING = /billing|credit|console/i;
+const PURCHASE_COPY = /billing|credit|price|console|example\.com|how-to/i;
+const PAID_SETUP =
+	/Add credit|price|Phone access → Set up|billing|example\.com/i;
+const CLI_COMMAND = /lop (login|tunnel)/;
+
+const platform = vi.hoisted(() => ({ OS: "web" }));
+vi.mock("react-native", async (importOriginal) => {
+	const rn = await importOriginal<typeof import("react-native")>();
+	return {
+		...rn,
+		Platform: {
+			...rn.Platform,
+			get OS() {
+				return platform.OS;
+			},
+		},
+	};
+});
+
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -252,6 +273,93 @@ describe("Retry and keyed labels after the #257 merge", () => {
 	});
 });
 
+describe("Play recovery, not a purchase route", () => {
+	it("renders neutral copy, retry and own-address for blocked accounts; preserves web and iOS actions", async () => {
+		const { tunnelRefusalCopy, refusalFromError, tunnelSessionRelayError } =
+			await import("@/features/auth/refusal");
+		const { TunnelSessionError } = await import("@/connection/tunnel-session");
+		const { relayErrorFromResponse } = await import("@/relay");
+		const row = {
+			rawStatus: "disabled",
+			billing: {
+				active: true,
+				eligible: false,
+				message: "Add credit at https://example.com",
+			},
+		};
+		const stale = tunnelRefusalCopy(row, "Mac");
+		try {
+			for (const os of ["web", "ios"]) {
+				platform.OS = os;
+				expect(tunnelRefusalCopy(row, "Mac").actions[0]).toMatchObject({
+					id: "add-credit",
+				});
+			}
+			platform.OS = "android";
+			const billing = tunnelSessionRelayError(
+				new TunnelSessionError("billing", "Add credit now", 402),
+			);
+			expect(billing.detail).not.toMatch(STEERING);
+			for (const error of [
+				billing,
+				...["billing_lapsed", "billing_inactive"].map((reason) =>
+					relayErrorFromResponse({
+						status: 503,
+						header: () => "application/json",
+						text: JSON.stringify({ reason, detail: row.billing.message }),
+					}),
+				),
+			]) {
+				const refusal = refusalFromError({
+					error,
+					surface: error.surface,
+					detail: row.billing.message,
+					retryAfterMs: null,
+					subject: "Mac",
+				});
+				expect(refusal?.copy?.actions.map((item) => item.id)).toEqual([
+					"retry",
+				]);
+				expect(refusal?.detail).toBeNull();
+			}
+			for (const copy of [
+				stale,
+				null,
+				tunnelRefusalCopy(row, "Mac"),
+				tunnelRefusalCopy(
+					{ ...row, billing: { ...row.billing, active: false } },
+					"Mac",
+				),
+			]) {
+				const html = render({
+					kind: "console",
+					subject: "Mac",
+					copy,
+					onRetry: vi.fn(),
+					onUseAnotherAddress: vi.fn(),
+					onOpenConsole: vi.fn(),
+				});
+				expect(html).toContain(CONTROL.refusalActionRetry);
+				expect(html).toContain(CONTROL.refusalAnotherAddress);
+				expect(html).not.toMatch(PURCHASE_COPY);
+			}
+			const setup = renderToStaticMarkup(
+				h(SetupComputer, {
+					billing: row.billing,
+					onWaitForConnector: vi.fn(),
+					waiting: false,
+					onCheckAgain: vi.fn(),
+				}),
+			);
+			expect(setup).toContain(CONTROL.setupCheckAgain);
+			expect(setup).toContain("Use an address instead");
+			expect(setup).not.toMatch(PAID_SETUP);
+		} finally {
+			platform.OS = "web";
+		}
+	});
+});
+
 describe("the set-up screen", () => {
 	const setup = (
 		billing: Parameters<typeof SetupComputer>[0]["billing"] = null,
@@ -268,7 +376,7 @@ describe("the set-up screen", () => {
 
 	it("keeps every command behind its closed disclosure, and Check again outside it (U2)", () => {
 		const html = setup();
-		expect(html).not.toMatch(/lop (login|tunnel)/);
+		expect(html).not.toMatch(CLI_COMMAND);
 		const button = toggle(html, CONTROL.setupTerminalToggle);
 		expect(button).not.toBe("");
 		expect(button).not.toContain('aria-expanded="true"');

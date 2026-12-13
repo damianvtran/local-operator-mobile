@@ -1,9 +1,18 @@
 import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { message, SELF } from "@/team-bridge/__tests__/fixtures";
+import {
+	ADA,
+	conversation,
+	message,
+	SELF,
+	status,
+	TENANT,
+} from "@/team-bridge/__tests__/fixtures";
+import { createHubClient } from "@/team-bridge/client";
 import type { Message } from "@/team-bridge/contract";
 import * as model from "@/team-bridge/model";
+import { createTeamBridgeStore, threadKey } from "@/team-bridge/store";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 import { DURATIONS } from "@/ui/tokens.gen";
 import {
@@ -170,6 +179,74 @@ describe("useThreadAnchor", () => {
 		expect(result.highlightFading).toBe(true);
 		await act(async () => vi.advanceTimersByTime(DURATIONS.draw));
 		expect(result.highlightId).toBeNull();
+	});
+
+	it("walks real before_seq cursors across two entirely blocked pages without rendering a blocked row", async () => {
+		const channel = conversation();
+		const cursors: (string | null)[] = [];
+		const accessToken = async () =>
+			`h.${Buffer.from(JSON.stringify({ sub: SELF })).toString("base64url")}.s`;
+		const hub = createHubClient({
+			accessToken,
+			fetchImpl: async (url) => {
+				const { pathname, searchParams } = new URL(String(url));
+				if (pathname.endsWith("/status"))
+					return Response.json({ result: status() });
+				if (!pathname.endsWith(`/${channel.id}/messages`))
+					throw new Error(pathname);
+				const before = searchParams.get("before_seq");
+				cursors.push(before);
+				const end = Number(before ?? 102) - 1;
+				const first = Math.max(1, end - 49);
+				return Response.json({
+					result: {
+						messages: page(first, end)
+							.reverse()
+							.map((m) =>
+								m.seq === 1 ? m : message(m.seq, ADA, m.created_at),
+							),
+						has_more: first > 1,
+					},
+				});
+			},
+		});
+		const { actions, store } = createTeamBridgeStore({
+			hub: () => hub,
+			accessToken,
+			blocks: {
+				read: async () => [{ accountId: ADA, label: "Ada" }],
+				change: vi.fn(),
+			},
+		});
+		await actions.checkStatus();
+		actions.adopt(channel);
+		await actions.loadThread(TENANT, channel.id);
+		const snapshot = () =>
+			store.getState().threads[threadKey(TENANT, channel.id)];
+		const anchor = { messageId: "bcm_1", seq: 1 };
+		// Publish completed pages only: React can coalesce loadingOlder=true
+		// and its completion, so no intermediate render can drive the walk.
+		loadOlder
+			.mockImplementationOnce(() => actions.loadOlder(TENANT, channel.id))
+			.mockImplementationOnce(() => actions.loadOlder(TENANT, channel.id));
+		for (const seq of [52, 2]) {
+			expect(snapshot()).toMatchObject({
+				state: "ready",
+				messages: [],
+				hasMore: true,
+				historyStartSeq: seq,
+			});
+			await render(anchor, snapshot());
+			expect(result.pending).toBe(true);
+			expect(scrollToIndex).not.toHaveBeenCalled();
+			await loadOlder.mock.results.at(-1)?.value;
+		}
+		expect(cursors).toEqual([null, "52", "2"]);
+		expect(snapshot()?.messages.map((m) => m.seq)).toEqual([1]);
+		await render(anchor, snapshot());
+		expect(result.highlightId).toBe("bcm_1");
+		expect(result.phase).toBe("landed");
+		expect(onGone).not.toHaveBeenCalled();
 	});
 
 	it("fetches older pages until the anchored message is held, then lands", async () => {

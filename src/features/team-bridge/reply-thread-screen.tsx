@@ -16,6 +16,7 @@
  * the composer: threads are short, and the desktop pane is text-first too.
  * Threads are one level deep, so its rows never offer a nested thread.
  */
+
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -54,6 +55,7 @@ import { Screen } from "@/ui/components/screen";
 import { Sheet } from "@/ui/components/sheet";
 import { Skeleton } from "@/ui/components/skeleton";
 import { useCompactChrome } from "@/ui/layout";
+import { BlockBoundary } from "./block-boundary";
 import { BridgeComposerDock } from "./composer-dock";
 import { BridgeBack, BridgeGate } from "./gate";
 import { useMessageActions } from "./message-actions-sheet";
@@ -383,12 +385,9 @@ function ReplyThreadContent({
 							<RefreshControl refreshing={refreshing} onRefresh={refresh} />
 						}
 						ListFooterComponent={
-							thread.replies.length === 0 ? (
-								<Text className="px-4 py-3 text-body-sm text-ink-dim">
-									{t("mobile.team_bridge.reply_thread.empty")}
-								</Text>
-							) : thread.moreAfterSeq !== null ? (
-								/* Past one load's 500-reply cap (agent review R2): the rest
+							thread.moreAfterSeq !== null ? (
+								/* Even a full page can have no visible replies after a block.
+								 * Past one load's 500-reply cap (agent review R2): the rest
 								 *  is one tap away, never silently cut off. An explicit
 								 *  control rather than end-reached paging, so a long thread
 								 *  opened at its top never fetches its tail unasked. */
@@ -402,6 +401,10 @@ function ReplyThreadContent({
 										}}
 									/>
 								</View>
+							) : thread.replies.length === 0 ? (
+								<Text className="px-4 py-3 text-body-sm text-ink-dim">
+									{t("mobile.team_bridge.reply_thread.empty")}
+								</Text>
 							) : null
 						}
 					/>
@@ -485,13 +488,20 @@ export default function TeamBridgeReplyThreadScreen() {
 				<BridgeBack fallback={conversationPath({ tenantId, conversationId })} />
 			}
 		>
-			<ReplyThreadContent
-				/* A new account or thread is a new screen: no cursor, draft or
-				 *  visibility evidence survives into another one. */
-				key={`${selfAccountId}/${tenantId}/${conversationId}/${rootId}`}
-				target={target}
-				compose={single(params[REPLY_THREAD_COMPOSE_PARAM]) === "1"}
-			/>
+			<BlockBoundary
+				key={JSON.stringify([selfAccountId, tenantId, conversationId, rootId])}
+				tenantId={tenantId}
+				conversationId={conversationId}
+				rootId={rootId}
+			>
+				<ReplyThreadContent
+					/* A new account or thread is a new screen: no cursor, draft or
+					 *  visibility evidence survives into another one. */
+					key={`${selfAccountId}/${tenantId}/${conversationId}/${rootId}`}
+					target={target}
+					compose={single(params[REPLY_THREAD_COMPOSE_PARAM]) === "1"}
+				/>
+			</BlockBoundary>
 		</BridgeGate>
 	);
 }

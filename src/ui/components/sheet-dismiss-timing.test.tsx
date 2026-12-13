@@ -46,6 +46,7 @@ const rec = vi.hoisted(() => ({
 	 *  too, so each test clears it after opening: set again = the exit started. */
 	finishExit: null as null | (() => void),
 	reduceMotion: false,
+	reportBack: undefined as (() => void) | undefined,
 	/** The last props each `Pressable` received, by testID. */
 	presses: new Map<string, { onPress?: () => void }>(),
 }));
@@ -73,20 +74,27 @@ vi.mock("react-native", async (importOriginal) => {
 	};
 	return {
 		...rnw,
+		// The DOM shim lacks createElementNS for RNW's loading spinner SVG.
+		ActivityIndicator: () => null,
 		Platform: { ...(rnw.Platform as object), OS: "web" },
 		Modal: (props: {
+			testID?: string;
+			onRequestClose?: () => void;
 			visible: boolean;
 			onDismiss?: () => void;
 			onShow?: () => void;
 			children?: ReactNode;
-		}) =>
-			createElement(ModalAnimation as never, {
+		}) => {
+			if (props.testID === SURFACE.reportSheet)
+				rec.reportBack = props.onRequestClose;
+			return createElement(ModalAnimation as never, {
 				animationType: "none",
 				visible: props.visible,
 				onDismiss: props.onDismiss,
 				onShow: props.onShow,
 				children: createElement(Surface, null, props.children),
-			}),
+			});
+		},
 		/* Recorded, so a test can press an action row: the shim has no events. */
 		Pressable: (props: { testID?: string; onPress?: () => void }) => {
 			if (props.testID) rec.presses.set(props.testID, props);
@@ -106,6 +114,9 @@ vi.mock("react-native", async (importOriginal) => {
 });
 vi.mock("lucide-react-native", () => ({
 	X: () => null,
+	Flag: () => null,
+	UserRoundX: () => null,
+	Ban: () => null,
 	Copy: () => null,
 	MessageSquareReply: () => null,
 	TextCursor: () => null,
@@ -128,6 +139,8 @@ vi.mock("@/team-bridge/provider", () => {
 	};
 });
 vi.mock("expo-clipboard", () => ({ setStringAsync: async () => true }));
+// Add details edits the local draft without needing a native input host.
+vi.mock("@/ui/components/textarea", () => ({ Textarea: () => null }));
 vi.mock("@/ui/appearance", async (importOriginal) => ({
 	...((await importOriginal()) as object),
 	useTheme: () => ({ theme: "light" }),
@@ -162,7 +175,10 @@ const { useMessageActions } = await import(
 const { message: fixture, SELF } = await import(
 	"@/team-bridge/__tests__/fixtures"
 );
-const { teamBridgeMessageActionId } = await import("@/ui/a11y");
+const { CONTROL, SURFACE, teamBridgeMessageActionId } = await import(
+	"@/ui/a11y"
+);
+const { ReportSheet } = await import("@/features/safety/report-sheet");
 
 describe("Sheet web onDismiss timing", () => {
 	let dom: ReturnType<typeof installDomShim>;
@@ -197,6 +213,39 @@ describe("Sheet web onDismiss timing", () => {
 		dom.dispose();
 		vi.useRealTimers();
 	});
+
+	it.each([CONTROL.sheetClose, CONTROL.sheetScrim, "onRequestClose"])(
+		"%s protects an edited report until discard is confirmed",
+		async (trigger) => {
+			vi.useRealTimers();
+			rec.reportBack = undefined;
+			const onClose = vi.fn();
+			await act(async () =>
+				root.render(
+					createElement(ReportSheet, {
+						kind: "message",
+						details: "Synthetic details",
+						onClose,
+					}),
+				),
+			);
+			await act(async () =>
+				rec.presses.get(CONTROL.reportDetails)?.onPress?.(),
+			);
+			const close =
+				trigger === "onRequestClose"
+					? rec.reportBack
+					: rec.presses.get(trigger)?.onPress;
+			expect(close).toBeTypeOf("function");
+			await act(async () => close?.());
+			await act(async () => vi.dynamicImportSettled());
+			expect(onClose).not.toHaveBeenCalled();
+			await act(async () =>
+				rec.presses.get(CONTROL.dialogConfirm)?.onPress?.(),
+			);
+			expect(onClose).toHaveBeenCalledOnce();
+		},
+	);
 
 	it("does not report a dismissal while the exit keeps the surface mounted", async () => {
 		await render(true);

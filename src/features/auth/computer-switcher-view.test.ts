@@ -1,4 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+const PLATFORM_UPSELL = /credit|billing|console/i;
+
+const platform = vi.hoisted(() => ({ OS: "web" }));
+vi.mock("react-native", async (importOriginal) => {
+	const rn = await importOriginal<typeof import("react-native")>();
+	return {
+		...rn,
+		Platform: {
+			...rn.Platform,
+			get OS() {
+				return platform.OS;
+			},
+		},
+	};
+});
+
 import type { DiscoveredComputer } from "@/connection";
 import type {
 	SavedCustomComputer,
@@ -636,6 +653,13 @@ describe("the line under a row says what its tap does (design D3/D7, UX U7)", ()
 		if (!paused) throw new Error("no row");
 		expect(switcherTap(paused, null)).toEqual({ kind: "open-console" });
 		expect(rowHint(paused, "not-connected")).toBe("Add credit in Radient");
+		try {
+			platform.OS = "android";
+			expect(rowHint(paused, "not-connected")).not.toMatch(PLATFORM_UPSELL);
+			expect(switcherTap(paused, null).kind).toBe("select-radient");
+		} finally {
+			platform.OS = "web";
+		}
 	});
 
 	it("says nothing under Connecting…", () => {
