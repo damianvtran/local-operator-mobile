@@ -1,8 +1,8 @@
 ---
-version: 0.1.17
+version: 0.1.18
 ---
 
-A new badge in your conversation list makes it easier to spot questions waiting for your answer.
+When a message mentions another session, you can now see its live status without leaving the conversation.
 
-- Conversations with questions come first in Unread until you answer, even while work continues.
-- Opening a conversation marks the waiting reply as read. It leaves the question open and any later replies unread.
+- Tap a session mention to open that session, or press and hold to see details like its device and model.
+- Dictation now records in mono, so there’s less audio data to upload for transcription.
