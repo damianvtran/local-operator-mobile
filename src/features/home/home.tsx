@@ -99,6 +99,7 @@ import { runSettingsSummary } from "@/features/session/composer-controls";
 import type { LiveTeamOwner } from "@/features/session/live-team";
 import { heldTimer } from "@/features/session/resume-hold";
 import { deviceOnline } from "@/features/session/runtime";
+import { useCameraVisit } from "@/features/session/use-camera-visit";
 import { useHomeDictation } from "@/features/session/use-dictation";
 import { ConversationsPane } from "@/features/sessions/conversations-pane";
 import { sessionLocation } from "@/features/sessions/session-navigation";
@@ -771,8 +772,12 @@ export default function Home({
 	 * rule: `null` draws no numeral, never a 0 the machine did not send. */
 	const inboxCount = inboxBadgeCount(inbox);
 
+	// Home can start a new conversation or switch computers without unmounting.
+	const ownsCamera = useCameraVisit(focused, startup.coordinator, tunnelId);
 	const attach = useCallback(
 		(source: AttachSource, via: PasteVia = "sheet") => {
+			const stale = () => source === "camera" && !ownsCamera();
+			if (stale()) return;
 			void (async () => {
 				const endAttach = attachLatch.begin();
 				setComposerError(null);
@@ -780,7 +785,7 @@ export default function Home({
 					const image = await readImageFrom(source);
 					/* Abandoned by an Attach press, or superseded by a newer pick
 					 *  (`attach-latch.ts`, R1): the reader has moved on. */
-					if (!endAttach.current()) return;
+					if (!endAttach.current() || stale()) return;
 					if (image !== null) {
 						setImages((current) => [...current, image]);
 					} else if (source === "paste") {
@@ -788,16 +793,16 @@ export default function Home({
 						 *  `attachError` follows in the other direction. */
 						setComposerError(pasteNothingLine(via, Platform.OS));
 					}
-				} catch {
-					if (!endAttach.current()) return;
+				} catch (failure) {
+					if (!endAttach.current() || stale()) return;
 					/* Said, never swallowed — the composer's own error line. */
-					setComposerError(attachFailureLine(source));
+					setComposerError(attachFailureLine(source, failure));
 				} finally {
 					endAttach();
 				}
 			})();
 		},
-		[attachLatch, setImages],
+		[attachLatch, ownsCamera, setImages],
 	);
 
 	/** Images pasted into the message field on a phone (`paste-image-field.tsx`):

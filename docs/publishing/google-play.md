@@ -225,8 +225,13 @@ and the app requests **no media permission at all**: `READ_MEDIA_IMAGES`,
 `READ_MEDIA_VIDEO` and both storage permissions are blocked in `app.config.ts`
 (`expo-image-picker`'s own library manifest declares some of them) and asserted
 ABSENT from the release merged manifest by `scripts/ci/native-config.ts`, so the
-Play Photo and Video Permissions policy is not engaged. The camera is not a
-feature of this app and its permission is blocked the same way. The composer's
+Play Photo and Video Permissions policy is not engaged. **Take Photo** delegates
+one still to the [system camera](https://developer.android.com/privacy-and-security/minimize-permission-requests#take-a-photo)
+with `ACTION_IMAGE_CAPTURE` and a temporary output URI. The mobile app blocks
+`CAMERA` the same way: requesting its own one-time grant can cause Android to
+stop it mid-capture. The pinned `expo-image-picker` patch requires Android's
+`buildFromSource` override in `package.json` so Expo does not substitute its
+unpatched precompiled module. The composer's
 voice input (STT) uses the microphone: the manifest declares `RECORD_AUDIO`,
 requested at the mic press and never at launch, and each recording is sent to
 the reader's own computer for one transcription and not kept — the same

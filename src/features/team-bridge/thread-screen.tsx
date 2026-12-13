@@ -37,6 +37,7 @@ import {
 	textSelectionContainerTouchEnd,
 	usesSelectionMode,
 } from "@/features/session/text-selection";
+import { useCameraVisit } from "@/features/session/use-camera-visit";
 import { activeLocale, type ShippedLocale, t } from "@/i18n";
 import { useUiStore } from "@/state/ui-store";
 import {
@@ -676,7 +677,10 @@ function ThreadContent({
 			? (draftImages.current?.draft ?? null)
 			: null;
 	const chips = images?.chips() ?? [];
+	const ownsCamera = useCameraVisit(focused, images, draftStorageKey);
 	const addImages = async (source: "library" | "camera" | "paste") => {
+		const stale = () => source === "camera" && !ownsCamera();
+		if (stale()) return;
 		setAttachOpen(false);
 		setAttachNotice(null);
 		const draft = images;
@@ -687,7 +691,8 @@ function ThreadContent({
 			paste: pasteTeamBridgeImage,
 			// A capability/conversation replacement can happen while the screen
 			// remains mounted, so mounted ownership alone is not enough.
-			isCurrent: () => isCurrent() && draftImages.current?.draft === draft,
+			isCurrent: () =>
+				!stale() && isCurrent() && draftImages.current?.draft === draft,
 			release: (raw) => {
 				void releaseTeamBridgeSource(raw);
 			},

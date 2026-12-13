@@ -19,3 +19,8 @@ minimumReleaseAgeExclude:
   - '@expo/ui@57.0.21'
   - expo-router@57.0.24
   - lucide-react-native@1.49.0
+# Android delegates stills to ACTION_IMAGE_CAPTURE, without a one-time CAMERA
+# grant. package.json must build this module from source, not Expo's bundled AAR.
+# Recheck the upstream launch guard on upgrades and drop both overrides once fixed.
+patchedDependencies:
+  expo-image-picker@57.0.20: patches/expo-image-picker@57.0.20.patch

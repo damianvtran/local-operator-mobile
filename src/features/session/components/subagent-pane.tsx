@@ -297,6 +297,7 @@ export const SubagentPane = ({
 		ended: false,
 		cached: runtime.hydrated,
 		awaitingVisit: runtime.awaitingVisit,
+		attachmentVisit: runtime.attachmentVisit,
 		canActOnVisit: runtime.canActOnVisit,
 		capabilities,
 	});

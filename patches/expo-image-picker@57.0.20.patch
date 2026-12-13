@@ -1,0 +1,20 @@
+diff --git a/android/src/main/java/expo/modules/imagepicker/ImagePickerModule.kt b/android/src/main/java/expo/modules/imagepicker/ImagePickerModule.kt
+index 50663d81d25054ebf5456fa465ba4d17a14bbe34..d74e8b6b5a7aa8b4ccd45ec726bfc065d3d53609 100644
+--- a/android/src/main/java/expo/modules/imagepicker/ImagePickerModule.kt
++++ b/android/src/main/java/expo/modules/imagepicker/ImagePickerModule.kt
+@@ -69,5 +69,14 @@ class ImagePickerModule : Module() {
+     AsyncFunction("launchCameraAsync") Coroutine { options: ImagePickerOptions ->
+       ensureTargetActivityIsAvailable(options)
+-      ensureCameraPermissionsAreGranted()
++      // ACTION_IMAGE_CAPTURE writes to our FileProvider URI. Only a host that
++      // declares CAMERA needs its own grant; a one-time grant can expire and
++      // kill the backgrounded host while the system camera is still open.
++      // https://developer.android.com/privacy-and-security/minimize-permission-requests#take-a-photo
++      val delegatedStill = options.mediaTypes.singleOrNull() == JSMediaTypes.IMAGES &&
++        context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
++          .requestedPermissions?.contains(Manifest.permission.CAMERA) != true
++      if (!delegatedStill) {
++        ensureCameraPermissionsAreGranted()
++      }
+
+       val tempFile = createOutputFile(cacheDirectory, options.nativeMediaTypes.toFileExtension())

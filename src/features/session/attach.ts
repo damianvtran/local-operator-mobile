@@ -79,22 +79,21 @@ const pickFromLibraryNative = async (
 /**
  * Make the camera ready to open, from the reader's press on the Camera row.
  *
- * **Permission at the moment of use, never at launch.** The camera, unlike the
- * photo picker, is a privacy-gated device on both platforms: iOS needs
- * `NSCameraUsageDescription` and the reader's consent, Android needs a granted
- * `CAMERA` runtime permission (a manifest that declares it makes the system
- * camera intent refuse without it). `expo-image-picker`'s `launchCameraAsync`
+ * **iOS permission at the moment of use, never at launch.** iOS needs
+ * `NSCameraUsageDescription` and the reader's consent. `launchCameraAsync`
  * REJECTS on iOS when the permission is not already granted rather than asking
  * (`MissingCameraPermissionException`, `ImagePickerModule.swift` at 57.0.20), so
  * the ask has to happen here, first. It runs while the attach sheet is still up,
  * so a refusal lands where the reader is looking: the sheet answers `denied` and
  * offers Open Settings, instead of the sheet closing on a press that did nothing.
  *
- * `unavailable` covers the iOS simulator (see `isIosSimulatorSandbox` for why it
- * must be caught BEFORE the picker is asked) and a status read that throws.
+ * Android delegates the shutter and confirmation to the system camera. The
+ * pinned picker patch checks for a handler before launching ACTION_IMAGE_CAPTURE;
+ * our app neither declares nor requests direct camera access.
  */
 export const prepareCamera = async (): Promise<CameraReadiness> => {
 	if (Platform.OS === "web") return "unavailable";
+	if (Platform.OS === "android") return "ready";
 	try {
 		if (Platform.OS === "ios") {
 			const { Paths } = await import("expo-file-system");
@@ -130,8 +129,8 @@ export const prepareCamera = async (): Promise<CameraReadiness> => {
  * handling, preview, removal and upload are the photo library's, unchanged.
  *
  * Only ever called after `prepareCamera` answered `ready`; a launch that still
- * throws (Android with no camera app, a revoked permission) throws to the
- * caller, which says `camera_error` rather than pretending nothing happened.
+ * throws reaches `cameraFailureLine`: a missing Android handler is distinct
+ * from a retryable launch error and neither is a silent cancellation.
  */
 export const takePhotoWithCamera = async (): Promise<PromptImage | null> => {
 	if (Platform.OS === "web") return null;

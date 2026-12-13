@@ -1,12 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 
 import {
-	ANDROID_CAMERA_PERMISSION,
 	ANDROID_FORBIDDEN_PERMISSIONS,
 	ANDROID_LOCAL_NETWORK_PERMISSION,
 	ANDROID_OPTIONAL_CAMERA_FEATURES,
@@ -79,7 +78,6 @@ const fields = (findings: { field: string }[]): string[] =>
 const validManifest = (): string => `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
   <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK"/>
-  <uses-permission android:name="android.permission.CAMERA"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.RECORD_AUDIO"/>
   <uses-feature android:name="android.hardware.camera" android:required="false"/>
@@ -359,22 +357,23 @@ describe("checkAndroidManifest", () => {
 			"AndroidManifest.xml",
 			`uses-permission[${ANDROID_LOCAL_NETWORK_PERMISSION}]`,
 			`receiver[${TEAM_BRIDGE_RECEIVER}]`,
-			`uses-permission[${ANDROID_CAMERA_PERMISSION}]`,
 			...ANDROID_OPTIONAL_CAMERA_FEATURES.map(
 				(feature) => `uses-feature[${feature}]@android:required`,
 			),
 		]);
 	});
 
-	it("requires CAMERA, which the Camera row asks for at use", () => {
-		/* An undeclared permission can never be granted: without the declaration
-		 * the row would answer "access is off" forever. */
+	it.each([
+		"uses-permission",
+		"uses-permission-sdk-23",
+		"uses-permission-sdk-m",
+	])("rejects direct CAMERA access via %s even with a max SDK", (tag) => {
 		const manifest = validManifest().replace(
-			'  <uses-permission android:name="android.permission.CAMERA"/>\n',
-			"",
+			"</manifest>",
+			`<${tag} android:maxSdkVersion="36" android:name='android.permission.CAMERA'/></manifest>`,
 		);
 		expect(fields(checkAndroidManifest(manifest))).toEqual([
-			`uses-permission[${ANDROID_CAMERA_PERMISSION}]`,
+			"uses-permission[android.permission.CAMERA]",
 		]);
 	});
 
@@ -413,7 +412,7 @@ describe("checkAndroidManifest", () => {
 
 	it("reports a library-manifest media permission the merge brought in", () => {
 		/* What expo-image-picker's own manifest would contribute without the
-		 * blockedPermissions list: the storage pair (CAMERA is required now). */
+		 * blockedPermissions list, in addition to CAMERA. */
 		const manifest = validManifest().replace(
 			'  <uses-permission android:name="android.permission.INTERNET"/>',
 			'  <uses-permission android:name="android.permission.INTERNET"/>\n  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>\n  <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>',
@@ -537,6 +536,53 @@ describe("summarize", () => {
 			'android.hardware.camera and android.hardware.camera.autofocus declared required="false"',
 		);
 	});
+});
+
+it("selects the patched Android picker source instead of Expo's precompiled AAR", () => {
+	// Exercise the same resolver the Gradle settings plugin reads. The npm
+	// package ships both Kotlin and an unpatched local Maven publication.
+	const root = fileURLToPath(new URL("../../", import.meta.url));
+	const resolved = JSON.parse(
+		execFileSync(
+			process.execPath,
+			[
+				join(root, "node_modules/expo/bin/autolinking"),
+				"resolve",
+				"--platform",
+				"android",
+				"--json",
+			],
+			{ cwd: root, encoding: "utf8" },
+		),
+	);
+	const picker = resolved.modules.find(
+		(module: { packageName: string }) =>
+			module.packageName === "expo-image-picker",
+	);
+	expect(picker.packageVersion).toBe("57.0.20");
+	const [project] = picker.projects;
+	expect(resolved.configuration.buildFromSource).toContain(project.name);
+	const source = readFileSync(
+		join(
+			project.sourceDir,
+			"src/main/java/expo/modules/imagepicker/ImagePickerModule.kt",
+		),
+		"utf8",
+	);
+	const launch = source.slice(
+		source.indexOf('AsyncFunction("launchCameraAsync")'),
+		source.indexOf('AsyncFunction("launchImageLibraryAsync")'),
+	);
+	expect(launch).toContain("ensureTargetActivityIsAvailable(options)");
+	expect(
+		launch,
+	).toContain(`val delegatedStill = options.mediaTypes.singleOrNull() == JSMediaTypes.IMAGES &&
+        context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+          .requestedPermissions?.contains(Manifest.permission.CAMERA) != true
+      if (!delegatedStill) {
+        ensureCameraPermissionsAreGranted()
+      }`);
+	expect(launch.split("ensureCameraPermissionsAreGranted()")).toHaveLength(2);
 });
 
 describe("CLI", () => {

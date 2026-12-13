@@ -68,8 +68,8 @@ export async function pickTeamBridgeImages(limit: number): Promise<RawImage[]> {
  *
  * Team Bridge's Take Photo row (round 1 of PR #278, U5/D1: Team Bridge renders
  * the session composer's AttachSheet). The camera PERMISSION is not asked here:
- * the shared sheet's `prepareCamera` asks on the reader's press and only hands
- * the row over once access is granted, exactly as for the session composer.
+ * the shared sheet's `prepareCamera` asks on iOS. On Android both composers
+ * delegate the shutter and confirmation to the system camera without a grant.
  * What differs is the pipeline after the shutter — this returns the same
  * `RawImage` (a cache-file URI plus dimensions) as a picked photo, so the
  * capture is bounded, EXIF-stripped and its cache copy released by the same
@@ -87,7 +87,8 @@ export async function takeTeamBridgePhoto(): Promise<RawImage | null> {
 	});
 	if (result.canceled) return null;
 	const asset = result.assets[0];
-	if (asset === undefined) return null;
+	// Only an explicit cancellation is silent; a failed capture needs feedback.
+	if (asset === undefined) throw new Error("the image could not be read");
 	return {
 		uri: asset.uri,
 		width: asset.width,

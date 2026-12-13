@@ -91,6 +91,7 @@ vi.mock("expo-file-system", () => {
 });
 
 import { prepareCamera, readImageFrom, takePhotoWithCamera } from "./attach";
+import { pickerPrivacy } from "./picker-privacy";
 
 const CAMERA_LAUNCH = /^launchCameraAsync /;
 
@@ -137,12 +138,9 @@ describe("the camera's permission step (prepareCamera)", () => {
 		expect(await prepareCamera()).toBe("denied");
 	});
 
-	it("answers refused, NOT denied, when the OS can still ask — and the next press prompts again (Android first refusal)", async () => {
-		/* R2/U3/Q2: Android keeps canAskAgain=true after a first "Don't allow".
-		 * Settings would be the wrong recovery; a second press re-prompts. */
+	it("answers refused, NOT denied, when the OS can still ask", async () => {
 		native.requestAnswer = { granted: false, canAskAgain: true };
 		expect(await prepareCamera()).toBe("refused");
-		native.os = "android";
 		native.calls = [];
 		expect(await prepareCamera()).toBe("refused");
 		expect(native.calls).toEqual([
@@ -161,8 +159,6 @@ describe("the camera's permission step (prepareCamera)", () => {
 	it("answers failed, NOT unavailable, when the permission check itself throws", async () => {
 		native.readThrows = true;
 		expect(await prepareCamera()).toBe("failed");
-		native.os = "android";
-		expect(await prepareCamera()).toBe("failed");
 	});
 
 	it("answers unavailable on the iOS simulator BEFORE touching the picker, which would crash it", async () => {
@@ -172,10 +168,20 @@ describe("the camera's permission step (prepareCamera)", () => {
 		expect(native.calls).toEqual([]);
 	});
 
-	it("does not apply the simulator rule on Android, whose emulator paths never match it", async () => {
+	it("delegates Android stills even after a prior denial, without reading or asking for permission", async () => {
 		native.os = "android";
-		native.documentUri = "file:///data/user/0/com.localoperator.mobile/files/";
+		native.permission = { granted: false, canAskAgain: false };
+		native.launchResult = { canceled: false, assets: [capturedAsset()] };
 		expect(await prepareCamera()).toBe("ready");
+		expect(native.calls).toEqual([]);
+		expect(await readImageFrom("camera")).toMatchObject({
+			data_b64: capturedAsset().base64,
+			mime_type: "image/jpeg",
+		});
+		expect(native.calls).toEqual([
+			'launchCameraAsync {"mediaTypes":["images"],"base64":true,"allowsEditing":false}',
+		]);
+		expect(native.deleted).toEqual([capturedAsset().uri]);
 	});
 
 	it("answers unavailable on the web build, which has no camera row", async () => {
@@ -198,9 +204,27 @@ describe("taking a photo (takePhotoWithCamera)", () => {
 		expect(native.deleted).toEqual([capturedAsset().uri]);
 	});
 
-	it("returns null when the reader backs out of the camera", async () => {
-		native.launchResult = { canceled: true, assets: null };
-		expect(await takePhotoWithCamera()).toBeNull();
+	it.each(["ios", "android"] as const)(
+		"returns null on %s camera cancellation",
+		async (os) => {
+			native.os = os;
+			native.launchResult = { canceled: true, assets: null };
+			expect(await takePhotoWithCamera()).toBeNull();
+			expect(native.deleted).toEqual([]);
+		},
+	);
+
+	it("discards a late Android photo after auth withdrawal but still removes its cache copy", async () => {
+		native.os = "android";
+		const result = Promise.withResolvers<unknown>();
+		native.launchResult = result.promise;
+		const photo = takePhotoWithCamera();
+		await vi.waitFor(() => expect(native.calls[0]).toMatch(CAMERA_LAUNCH));
+		pickerPrivacy.withdraw();
+		pickerPrivacy.reopen();
+		result.resolve({ canceled: false, assets: [capturedAsset()] });
+		await expect(photo).rejects.toThrow("could not be read");
+		expect(native.deleted).toEqual([capturedAsset().uri]);
 	});
 
 	it("throws, never resolves null, when the capture has no bytes", async () => {
