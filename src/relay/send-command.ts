@@ -67,6 +67,7 @@ import {
 	canonicalChildTarget,
 	EnvelopeStorageError,
 	type RetryEnvelopeStore,
+	sameImages,
 	wireSessionOf,
 } from "./retry-envelope";
 
@@ -164,7 +165,8 @@ export function reconciledOp(
 }
 
 export interface SendCommandInput {
-	client: Pick<RelayEndpoints, "command">;
+	client: Pick<RelayEndpoints, "command"> &
+		Partial<Pick<RelayEndpoints, "photoUploadAvailable">>;
 	envelopes: RetryEnvelopeStore;
 	/** The composer's SLOT (`composerSlot`): the session id for the parent's
 	 *  composer, `${sessionId}#${jobId}` for a child's. It keys the envelope
@@ -193,12 +195,13 @@ export interface SendCommandInput {
 	 *  identity and stored WITH the envelope, so a retry asks for the same
 	 *  expansion. */
 	expand_skills?: boolean;
-	/** Called once the envelope is HELD and before the request goes out — the
-	 *  first moment the `command_id` exists. The composer paints its pending row
-	 *  here (`features/session/pending-echo.ts`), keyed by that id, because the id
-	 *  is also the id the session writes the real row under. A joiner of an
-	 *  already-running send is not called: the first caller painted it. */
+	/** Called after durable hold and before the request. A fresh composer
+	 * can now retire its masked draft; a retry can repaint its existing row.
+	 * A joiner is not called: the original caller already owns the echo. */
 	onHeld?: (envelope: ContinuationEnvelope) => void;
+	/** Synchronous veto after preparation and before every POST, including a
+	 * reconciled op. Local to the attempt; never persisted or sent. */
+	beforeDispatch?: () => void;
 	/** Per-attempt deadline for the command POST; omitted, the transport default
 	 *  applies. Deliberately NOT part of the payload identity: two attempts of one
 	 *  instruction with different budgets are still one instruction. */
@@ -215,7 +218,7 @@ type Settled =
 /** The unresolved send for one session. */
 interface InFlightSend {
 	/** The exact bytes, so a concurrent duplicate is recognised as one. */
-	payload: string;
+	payload: SendIdentity;
 	/** Resolves to the settled outcome once this send's envelope work is done.
 	 *  Never rejects, so any number of callers may await it. */
 	finished: Promise<Settled>;
@@ -243,27 +246,33 @@ function registryFor(envelopes: RetryEnvelopeStore): Map<string, InFlightSend> {
 /** The instruction's identity as the wire sees it. The image fields are ordered
  *  here rather than read from the caller's object, so two callers that built the
  *  same image with its fields in a different order are still one instruction. */
-function payloadKeyOf(input: SendCommandInput): string {
-	return JSON.stringify([
-		input.envelope?.command_id ?? null,
-		input.op,
-		input.text,
-		(input.images ?? []).map((image) => [image.mime_type, image.data_b64]),
-		/* The annotation is part of the body's identity: two sends that differ only
-		 * in how they were produced must not be joined as one instruction. */
-		input.input_mode ?? null,
-		input.input_path ?? null,
-		input.expand_skills === true,
-		/* Canonicalised so an `undefined` field and an absent one are one target. */
-		input.child !== undefined ? canonicalChildTarget(input.child) : null,
-	]);
+export type SendIdentity = { metadata: string; images?: PromptImage[] };
+export function sameSend(a: SendIdentity | null, b: SendIdentity): boolean {
+	return a?.metadata === b.metadata && sameImages(a.images, b.images);
+}
+export function payloadKeyOf(input: SendCommandInput): SendIdentity {
+	return {
+		images: input.images?.map((image) => ({ ...image })),
+		metadata: JSON.stringify([
+			input.envelope?.command_id ?? null,
+			input.op,
+			input.text,
+			/* The annotation is part of the body's identity: two sends that differ only
+			 * in how they were produced must not be joined as one instruction. */
+			input.input_mode ?? null,
+			input.input_path ?? null,
+			input.expand_skills === true,
+			/* Canonicalised so an `undefined` field and an absent one are one target. */
+			input.child !== undefined ? canonicalChildTarget(input.child) : null,
+		]),
+	};
 }
 
 function begin(
 	input: SendCommandInput,
 	registry: Map<string, InFlightSend>,
 	predecessor: InFlightSend | undefined,
-	payload: string,
+	payload: SendIdentity,
 ): InFlightSend {
 	/* The whole hold -> HTTP -> settle lifecycle is the registered operation. Doing
 	 * it here rather than in `runSend` is what makes "through final settle" exact: a
@@ -287,7 +296,7 @@ function begin(
 			 * guard makes explicit. A DEFINITIVE failure has already cleared the
 			 * envelope, so that waiter proceeds with a fresh id. */
 			if (
-				predecessor.payload !== payload &&
+				!sameSend(predecessor.payload, payload) &&
 				!settled.ok &&
 				settled.error.envelope === "keep"
 			) {
@@ -372,7 +381,7 @@ export async function sendPersistedCommand(
 	const registry = registryFor(input.envelopes);
 	const unresolved = registry.get(input.sessionId);
 	const payload = payloadKeyOf(input);
-	if (unresolved && unresolved.payload === payload) {
+	if (unresolved && sameSend(unresolved.payload, payload)) {
 		/* The same instruction: join it. The joiner's own bytes ARE what is being
 		 * sent, so `reusedPreviousDraft` stays false — nothing was discarded. The
 		 * wait is registered as an operation, because a purge that starts now still
@@ -385,6 +394,10 @@ export async function sendPersistedCommand(
 /** The one place an envelope is held, sent and settled. */
 async function runSend(input: SendCommandInput): Promise<SendResult> {
 	const { client, envelopes, sessionId } = input;
+	const stage =
+		!input.child &&
+		!!input.images?.length &&
+		client.photoUploadAvailable?.(sessionId);
 	let held: { envelope: ContinuationEnvelope; reused: boolean };
 	try {
 		if (input.envelope) {
@@ -398,17 +411,23 @@ async function runSend(input: SendCommandInput): Promise<SendResult> {
 				envelope: expected,
 			});
 			if (
-				expectedPayload !== payloadKeyOf(input) ||
+				!sameSend(expectedPayload, payloadKeyOf(input)) ||
 				(existing &&
-					payloadKeyOf({ ...input, ...existing, envelope: existing }) !==
-						expectedPayload)
+					!sameSend(
+						payloadKeyOf({ ...input, ...existing, envelope: existing }),
+						expectedPayload,
+					))
 			) {
 				throw new EnvelopeStorageError(
 					"a different unresolved instruction owns this session",
 				);
 			}
-			await envelopes.hold(sessionId, expected);
-			held = { envelope: expected, reused: false };
+			const envelope =
+				stage || existing?.stagedPhotos
+					? { ...expected, stagedPhotos: true as const }
+					: expected;
+			await envelopes.hold(sessionId, envelope);
+			held = { envelope, reused: false };
 		} else {
 			held = await envelopes.holdNew(
 				sessionId,
@@ -416,6 +435,7 @@ async function runSend(input: SendCommandInput): Promise<SendResult> {
 				input.text,
 				input.images,
 				{
+					stagedPhotos: stage,
 					input_mode: input.input_mode,
 					input_path: input.input_path,
 					expand_skills: input.expand_skills,
@@ -429,15 +449,14 @@ async function runSend(input: SendCommandInput): Promise<SendResult> {
 		throw new SendPreparationError(cause);
 	}
 	let { envelope } = held;
-	/* Paint ONCE, before the first attempt: a reconciled replay re-holds the
-	 * swapped envelope but must not repaint — a second paint would clear text
-	 * typed during the first attempt. The swapped op reaches the row through
-	 * `result.op`. */
+	/* Notify ONCE: reconciliation re-holds the swapped envelope but must
+	 * not retire a newer draft or publish a second row. */
 	input.onHeld?.(envelope);
 	/* A child's instruction goes to the PARENT's command route: the slot key
 	 * (`sid#job`) is storage identity only (`wireSessionOf`). */
 	const wireSession = wireSessionOf(sessionId);
 	const deliver = (sent: ContinuationEnvelope) => {
+		input.beforeDispatch?.();
 		const common = {
 			command_id: sent.command_id,
 			text: sent.text,
@@ -472,11 +491,15 @@ async function runSend(input: SendCommandInput): Promise<SendResult> {
 						...common,
 						...(sent.expand_skills === true ? { expand_skills: true } : {}),
 					};
-		/* The override is passed only when set, so every existing caller sees the
-		 * same two-argument call it always made. */
-		return input.timeoutMs !== undefined
-			? client.command(wireSession, body, { timeoutMs: input.timeoutMs })
-			: client.command(wireSession, body);
+		const photos =
+			!sent.child && sent.images?.length && client.photoUploadAvailable;
+		if (!photos && input.timeoutMs === undefined && !input.beforeDispatch)
+			return client.command(wireSession, body);
+		return client.command(wireSession, body, {
+			timeoutMs: input.timeoutMs,
+			...(photos ? { stagedPhotos: sent.stagedPhotos === true } : {}),
+			...(input.beforeDispatch ? { beforeDispatch: input.beforeDispatch } : {}),
+		});
 	};
 	try {
 		let ack: Awaited<ReturnType<typeof deliver>>;
@@ -491,6 +514,7 @@ async function runSend(input: SendCommandInput): Promise<SendResult> {
 					? reconciledOp(envelope.op, first)
 					: null;
 			if (alternate === null) throw first;
+			input.beforeDispatch?.();
 			/* ONE replay under the same id with the op the session's real state
 			 * asks for (see `reconciledOp`). The swapped envelope is HELD before the
 			 * round trip, so an ambiguous failure of the replay retains — and a later

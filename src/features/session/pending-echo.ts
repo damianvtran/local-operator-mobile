@@ -7,7 +7,7 @@
  * flow that exists only while a turn is running — left the user's words in the
  * composer until the daemon answered, so on a phone link a send looked like
  * nothing had happened until the message popped into the conversation. The row is
- * painted the instant the envelope is held, and withdrawn or replaced the instant
+ * painted as soon as its UUID is reserved, and withdrawn or replaced the instant
  * the truth about it arrives.
  *
  * ## Reconciliation is by IDENTITY, never by words
@@ -66,6 +66,7 @@ import {
 import { USER_BUBBLE_FRAME_CLASS } from "@/features/session/user-bubble";
 import { t } from "@/i18n";
 import type { ContinuationEnvelope, ContinuationOp } from "@/relay";
+import { sameImages } from "@/relay/retry-envelope";
 
 /** One in-flight command, as the row that stands in for it needs it. */
 export interface PendingEcho {
@@ -293,9 +294,8 @@ export interface PaintedEcho {
  *  A replay of a DIFFERENT body (an earlier unresolved envelope, or a Retry while
  *  the reader has typed something new) paints its row and leaves the draft:
  *  that text was not sent, and clearing it would be the loss the envelope design
- *  refuses. The move itself loses nothing: the envelope is durably held BEFORE
- *  this runs (`sendPersistedCommand`'s `onHeld`), so a kill mid-flight reopens on
- *  the retained-retry affordance.
+ *  refuses. A new send masks the underlying editor until `onHeld`; only a
+ *  durably held envelope can retire the stored draft. A retry is already held.
  *
  *  The clear also requires the composer to STILL hold exactly what was sent:
  *  `holdNew` persists and may queue behind another send, so the reader can type
@@ -316,8 +316,7 @@ export function paintPendingEcho(
 		accepted: false,
 	});
 	const bodyIsDraft =
-		envelope.text === sent.text &&
-		JSON.stringify(envelope.images ?? []) === JSON.stringify(sent.images ?? []);
+		envelope.text === sent.text && sameImages(envelope.images, sent.images);
 	const visible = draft.read();
 	const draftUnchanged =
 		visible.text === sent.text &&

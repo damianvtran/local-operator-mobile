@@ -91,13 +91,15 @@ import {
 import {
 	type ChildTarget,
 	type ContinuationEnvelope,
-	canonicalChildTarget,
 	isRelayError,
+	payloadKeyOf,
 	type RelayEndpoints,
 	RelayError,
 	type RetryEnvelopeStore,
 	type SendCommandInput,
+	type SendIdentity,
 	type SendResult,
+	sameSend,
 	sendPersistedCommand,
 	transportError,
 	wireSessionOf,
@@ -213,9 +215,11 @@ export interface OutboxEntry {
 	nextAttemptAt: number | null;
 }
 
-/** The composer's input: `sendPersistedCommand`'s, minus the deadline, which is
- *  the outbox's policy. */
-export type OutboxSendInput = Omit<SendCommandInput, "timeoutMs">;
+/** The outbox owns the deadline and cancellation of each attempt. */
+export type OutboxSendInput = Omit<
+	SendCommandInput,
+	"timeoutMs" | "beforeDispatch"
+>;
 
 /**
  * Which sessions the outbox owns, persisted, so a relaunch resumes exactly
@@ -339,7 +343,7 @@ interface Job {
 	client: CommandClient | null;
 	/** The composer's draft identity while the first attempt is attached, so a
 	 *  double tap joins it instead of being refused. */
-	payload: string | null;
+	payload: SendIdentity | null;
 	/** The composer awaiting the first attempt; `null` once detached. */
 	attached: Deferred<OutboxOutcome> | null;
 	since: number;
@@ -350,20 +354,6 @@ interface Job {
 	/** Resolves whenever an attempt finishes; awaited by `discard` and drains. */
 	idle: Promise<void>;
 	markIdle: () => void;
-}
-
-function payloadOf(input: OutboxSendInput): string {
-	return JSON.stringify([
-		input.envelope?.command_id ?? null,
-		input.op,
-		input.text,
-		(input.images ?? []).map((image) => [image.mime_type, image.data_b64]),
-		input.input_mode ?? null,
-		input.input_path ?? null,
-		input.expand_skills === true,
-		/* The child addressed is identity too (`send-command.ts`'s key agrees). */
-		input.child !== undefined ? canonicalChildTarget(input.child) : null,
-	]);
 }
 
 /** Refusal for a DIFFERENT instruction while the outbox owns this session's
@@ -462,7 +452,7 @@ export class Outbox {
 			const sameCommand =
 				input.envelope !== undefined &&
 				existing.entry.commandId === input.envelope.command_id;
-			const sameDraft = existing.payload === payloadOf(input);
+			const sameDraft = sameSend(existing.payload, payloadKeyOf(input));
 			if (!sameCommand && !sameDraft)
 				return Promise.reject(outboxBusy(input.sessionId));
 			/* The composer's Retry on a send the outbox already owns: one attempt
@@ -478,7 +468,7 @@ export class Outbox {
 			client: input.client as CommandClient,
 			commandId: input.envelope?.command_id ?? null,
 			phase: "sending",
-			payload: payloadOf(input),
+			payload: payloadKeyOf(input),
 		});
 		const attached = deferred<OutboxOutcome>();
 		job.attached = attached;
@@ -604,9 +594,8 @@ export class Outbox {
 	 * attempt already on the wire cannot be aborted (`RelayEndpoints.command`
 	 * takes no `AbortSignal`), so the job lingers as `discarding` until it
 	 * settles: should it land, the message WAS delivered, the row turns `sent`
-	 * and the transcript shows it — the truth beats the discard. Every await in
-	 * `attempt` re-checks `cancelled`, so no NEW POST starts after the tap
-	 * (agent review round 1, R1).
+	 * and the transcript shows it — the truth beats the discard. The sender
+	 * checks cancellation again before each new POST, not just on entry.
 	 */
 	async discard(sessionId: string): Promise<void> {
 		const job = this.jobs.get(sessionId);
@@ -652,7 +641,7 @@ export class Outbox {
 			client: CommandClient | null;
 			commandId: string | null;
 			phase: OutboxEntry["phase"];
-			payload: string | null;
+			payload: SendIdentity | null;
 		},
 	): Job {
 		const job: Job = {
@@ -770,13 +759,18 @@ export class Outbox {
 					timeoutMs: this.policy.attemptTimeoutMs,
 				};
 			}
-			/* The last gate before the wire. `discard` finalizes. An attached
-			 * first attempt is exempt: the row offers no Discard while the
-			 * composer still awaits it, and the composer must get an outcome. */
 			if (job.cancelled && job.attached === null) return;
 			let result: SendResult;
 			try {
-				result = await sendPersistedCommand(input);
+				result = await sendPersistedCommand({
+					...input,
+					// Discard vetoes future requests, but must not abort an already
+					// dispatched command whose acknowledgement can still arrive.
+					beforeDispatch: () => {
+						if (job.cancelled)
+							throw transportError(undefined, "outbox discard", "aborted");
+					},
+				});
 			} catch (cause) {
 				this.afterFailure(
 					job,

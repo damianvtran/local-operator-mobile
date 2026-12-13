@@ -193,6 +193,7 @@ export function createListStore(deps: { now?: () => number } = {}) {
 	};
 	const withoutLiveOptIns = (capabilities: Capabilities): Capabilities => {
 		if (
+			capabilities.image_uploads === undefined &&
 			capabilities.remote_sessions === undefined &&
 			capabilities.steer_journal_order === undefined &&
 			capabilities.projection_delta === undefined &&
@@ -201,6 +202,7 @@ export function createListStore(deps: { now?: () => number } = {}) {
 		)
 			return capabilities;
 		const {
+			image_uploads: _uploads,
 			remote_sessions: _remote,
 			steer_journal_order: _steer,
 			projection_delta: _projectionDelta,

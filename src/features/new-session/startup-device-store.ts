@@ -1,12 +1,12 @@
 import { Platform } from "react-native";
 import { nativePrivateStore } from "@/features/session/native-private-store";
+import { PHOTO_RECORD_CHARS } from "@/relay/image-limits";
 
 /** Startup records contain private text/image bytes. No memory fallback: a Send
  * cannot outrun durable admission merely because Safari storage is unavailable.
  * Auth lifecycle must withdraw writers and await their tails before purge. */
 export const STARTUP_PREFIX = "lo-mobile-startup:";
 const DIRECTORY = "lo-mobile-startup";
-const MAX_CHARS = 16 * 1024 * 1024;
 const serial = new Map<string, Promise<void>>();
 
 const sealedStartupStore = nativePrivateStore("startup");
@@ -23,7 +23,7 @@ export const startupDeviceStore = {
 			: sealedStartupStore.get(key);
 	},
 	async set(key: string, value: string): Promise<void> {
-		if (value.length > MAX_CHARS)
+		if (value.length > PHOTO_RECORD_CHARS)
 			throw new Error("startup storage capacity reached");
 		const previous = serial.get(key) ?? Promise.resolve();
 		const write = previous

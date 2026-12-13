@@ -33,6 +33,7 @@ import {
 	RetryEnvelopeStore,
 	sendPersistedCommand,
 } from "@/relay";
+import { hdPhoto } from "@/testing/hd-photo";
 import { composerControls } from "./composer";
 import {
 	Outbox,
@@ -94,7 +95,12 @@ const servers: Server[] = [];
 
 async function relay(
 	script: (postNumber: number) => Behaviour,
-	options: { slowMs?: number; transcriptWrites?: boolean; port?: number } = {},
+	options: {
+		slowMs?: number;
+		transcriptWrites?: boolean;
+		port?: number;
+		chunk?: (response: ServerResponse) => void;
+	} = {},
 ): Promise<Relay> {
 	const ledger = new Map<string, string>();
 	const childLedger = new Map<string, string>();
@@ -135,6 +141,12 @@ async function relay(
 					entries: state.transcriptWrites ? rows : [],
 					has_more: false,
 				});
+				return;
+			}
+			if (url.includes("/image-chunk?") && options.chunk) {
+				const chunk = options.chunk;
+				request.on("end", () => chunk(response));
+				request.resume();
 				return;
 			}
 			let raw = "";
@@ -736,6 +748,121 @@ describe("the reader stays in control", () => {
 		expect(restored).toEqual(["hello"]);
 		expect(pendingEchoFor(SESSION, id)).toBeUndefined();
 	});
+
+	it.each([1, 2])(
+		"Discard during a retry chunk stops all subsequent POSTs (%i photos)",
+		async (count) => {
+			const held = Promise.withResolvers<ServerResponse>();
+			let chunks = 0;
+			const server = await relay(() => "ok", {
+				chunk(response) {
+					if (++chunks === 1) response.destroy();
+					else if (chunks === 2) held.resolve(response);
+					else response.end('{"ok":true}');
+				},
+			});
+			const client = clientFor(server.baseUrl);
+			client.bindImageUploads(() => true);
+			const envelopes = envelopesOn();
+			const box = makeOutbox();
+			const outcome = await box.deliver({
+				client,
+				envelopes,
+				sessionId: SESSION,
+				op: "prompt",
+				text: "cancel upload",
+				images: Array.from({ length: count }, () => hdPhoto(1)),
+				onHeld: paint("cancel upload"),
+			});
+			expect(outcome.kind).toBe("background");
+			box.onForeground();
+			const response = await held.promise;
+			expect(server.posts).toEqual([]);
+			const discarded = box.discard(SESSION);
+			expect(box.entryFor(SESSION)?.phase).toBe("discarding");
+			response.end('{"ok":true}');
+			await discarded;
+			expect(chunks).toBe(2);
+			expect(server.posts).toEqual([]);
+			expect(server.admissions).toBe(0);
+			expect(await envelopes.peek(SESSION)).toBeNull();
+			const id = outcome.kind === "background" ? outcome.commandId : "";
+			expect(pendingEchoFor(SESSION, id)?.outbox).toBe("discarded");
+		},
+	);
+
+	it.each(["auth", "refresh", "fallback", "reconcile", "accepted"])(
+		"Discard at the photo command boundary: %s",
+		async (stage) => {
+			const entered = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			const pause = () => {
+				entered.resolve();
+				return release.promise;
+			};
+			const posts: string[] = [];
+			const client = createRelayClient({
+				route: {
+					mode: "radient",
+					hostname: `${"a".repeat(32)}-lop.radienthq.com`,
+					tunnelId: "test",
+				},
+				tunnelSession: async () => {
+					if (stage === "auth" && posts.length === 2) await pause();
+					return null;
+				},
+				refreshTunnelSession: pause,
+				fetchImpl: async (input) => {
+					const path = new URL(String(input)).pathname;
+					posts.push(path);
+					if (posts.length === 1) throw new TypeError("dropped chunk");
+					if (path.endsWith("/image-chunk")) return Response.json({ ok: true });
+					if (stage === "refresh")
+						return new Response(null, {
+							status: 401,
+							headers: { "x-radient-login": "required" },
+						});
+					await pause();
+					if (stage === "fallback") {
+						const code = "image_refs_unsupported";
+						return Response.json({ code, error: code }, { status: 422 });
+					}
+					if (stage === "reconcile")
+						return Response.json(
+							{ error: "already streaming" },
+							{ status: 422 },
+						);
+					return Response.json({ ok: true, detail: "accepted" });
+				},
+			});
+			client.bindImageUploads(() => true);
+			const box = makeOutbox({ reconcile: async () => false });
+			const envelopes = envelopesOn();
+			const outcome = await box.deliver({
+				client,
+				envelopes,
+				sessionId: SESSION,
+				op: "prompt",
+				text: "test",
+				images: [hdPhoto(1)],
+				onHeld: paint("test"),
+			});
+			expect(outcome.kind).toBe("background");
+			box.onForeground();
+			await entered.promise;
+			const discarded = box.discard(SESSION);
+			release.resolve();
+			await discarded;
+			const routes = ["image-chunk", "image-chunk"];
+			if (stage !== "auth") routes.push("image-command");
+			expect(posts).toEqual(
+				routes.map((route) => `/api/sessions/${SESSION}/${route}`),
+			);
+			const id = outcome.kind === "background" ? outcome.commandId : "";
+			expect(pendingEchoFor(SESSION, id)?.accepted).toBe(stage === "accepted");
+			expect(await envelopes.peek(SESSION)).toBeNull();
+		},
+	);
 
 	it("Discard during the reconcile read sends nothing more (agent review round 1, R1)", async () => {
 		const server = await relay(() => "drop");

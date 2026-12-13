@@ -44,6 +44,7 @@
 	"mobile.session.pending_echo.not_confirmed_plain": "chưa xác nhận",
 	"mobile.session.pending_echo.earlier_not_sent": "Tin nhắn trước của bạn chưa được gửi ({reason}). Chạm vào nó ở trên để đưa lại.",
 	"mobile.session.pending_echo.earlier_went_through": "Tin nhắn trước của bạn đã được gửi. Nội dung bên dưới chưa được gửi.",
+	"mobile.session.composer.images_too_large": "Chưa gửi. Dung lượng ảnh đã chọn vượt quá giới hạn của kết nối này. Thử gửi ít ảnh hơn hoặc chọn ảnh có dung lượng nhỏ hơn.",
 	"mobile.session.composer.not_sent_storage": "Chưa gửi. Không thể lưu tin nhắn này an toàn để thử lại. Văn bản và hình ảnh của bạn vẫn còn ở đây. Hãy thử lại.",
 	"mobile.session.composer.retry_not_sent_storage": "Lần thử gửi lại này chưa được gửi đi. Không thể chuẩn bị an toàn để gửi lại chỉ dẫn trước đó. Hãy thử gửi lại chỉ dẫn trước đó. Bản nháp hiện tại của bạn chưa được gửi.",
 	"mobile.session.reasoning_disclosure": "Suy nghĩ",
