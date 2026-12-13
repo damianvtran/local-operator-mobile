@@ -380,28 +380,31 @@ export async function startRecording(options?: {
 			 * for this constructor. The native side reads top-level fields only
 			 * (ios/AudioRecords.swift `RecordingOptions`, android/…/AudioRecords.kt), so a
 			 * spread of the preset hands iOS no `outputFormat` and the recorder writes
-			 * uncompressed PCM inside the `.m4a`. Measured on a device (expo-audio 58,
-			 * iPhone): the nested preset wrote 535,528 bytes for 3 s, this flat object
-			 * 95,001 bytes (AAC). At the 120 s cap that is ~21 MB against the app's
-			 * 20 MB upload limit (`stt/transcribe.ts`). */
+			 * uncompressed PCM inside the `.m4a`. In the original iPhone test (Expo 58),
+			 * 3 s took 535,528 bytes nested vs 95,001 flat at the stereo preset. */
 			extension: preset.extension,
-			sampleRate: preset.sampleRate,
-			numberOfChannels: preset.numberOfChannels,
-			bitRate: preset.bitRate,
-			/* Drives the recording meter (design §2.5's fourth state carrier). Costs
-			 * one status field per read; a platform that ignores it leaves `metering`
-			 * undefined and `level()` answers null, so the meter degrades rather than
-			 * invents a level. */
-			isMeteringEnabled: true,
 			...(Platform.OS === "ios"
 				? preset.ios
 				: Platform.OS === "android"
 					? preset.android
 					: preset.web),
+			/* Only native recorders reach here. Keep the preset's AAC encoder and
+			 * container, but encode one voice at capture time: target 6 kB/s instead
+			 * of stereo's 16 kB/s, with no transcode between stop and upload. */
+			sampleRate: 24_000,
+			numberOfChannels: 1,
+			bitRate: 48_000,
+			/* Drives the recording meter (design §2.5's fourth state carrier). Costs
+			 * one status field per read; a platform that ignores it leaves `metering`
+			 * undefined and `level()` answers null, so the meter degrades rather than
+			 * invents a level. */
+			isMeteringEnabled: true,
 		});
 		let started = false;
 		try {
 			stage = "prepare";
+			/* No options: Expo 57 reuses the configured iOS recorder and passes the
+			 * constructor settings to Android's MediaRecorder. */
 			await recorder.prepareToRecordAsync();
 			if (!isCurrent()) return null;
 			stage = "record";
