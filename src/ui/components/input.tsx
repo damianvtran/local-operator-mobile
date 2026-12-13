@@ -45,6 +45,8 @@ export type InputProps = {
 	invalid?: boolean;
 	disabled?: boolean;
 	secureTextEntry?: boolean;
+	/** Disable system autofill for a one-use, non-account secret. */
+	noAutofill?: boolean;
 	/** URLs, hosts and ids are typed without the keyboard's automatic
 	 *  capitalisation — a capitalised hostname is a different string. */
 	autoCapitalize?: TextInputProps["autoCapitalize"];
@@ -72,6 +74,7 @@ export const Input = ({
 	invalid = false,
 	disabled = false,
 	secureTextEntry,
+	noAutofill,
 	autoFocus,
 	autoCapitalize,
 	fieldRef,
@@ -130,6 +133,13 @@ export const Input = ({
 				keyboardAppearance={keyboardAppearance}
 				editable={!disabled}
 				secureTextEntry={secureTextEntry}
+				{...(noAutofill
+					? {
+							importantForAutofill: "no" as const,
+							autoComplete: "off" as const,
+							autoCorrect: false,
+						}
+					: {})}
 				autoFocus={autoFocus}
 				autoCapitalize={autoCapitalize}
 				onSubmitEditing={onSubmitEditing}

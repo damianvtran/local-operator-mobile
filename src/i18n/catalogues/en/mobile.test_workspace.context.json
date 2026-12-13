@@ -1,0 +1,38 @@
+{
+	"mobile.test_workspace.title": {
+		"role": "heading",
+		"note": "Android entry and persistent label for a hosted, synthetic workspace. This is not the offline sample."
+	},
+	"mobile.test_workspace.intro": {
+		"role": "help",
+		"note": "Instructions before either password is entered. No sign-up or password recovery here."
+	},
+	"mobile.test_workspace.companion_password": {
+		"role": "heading",
+		"note": "Label for the first secure field. Companion refers to the computer relay, not Team Bridge."
+	},
+	"mobile.test_workspace.bridge_password": {
+		"role": "heading",
+		"note": "Label for the second secure field. Keep the Team Bridge product name."
+	},
+	"mobile.test_workspace.connect": {
+		"role": "button",
+		"note": "Submits only the companion password and verifies access before the second sign-in."
+	},
+	"mobile.test_workspace.enter": {
+		"role": "button",
+		"note": "Submits only the Team Bridge test password and opens the authenticated workspace."
+	},
+	"mobile.test_workspace.exit": {
+		"role": "button",
+		"note": "Leaves the hosted workspace and ends both test sessions. Can also cancel pending sign-ins."
+	},
+	"mobile.test_workspace.ended": {
+		"role": "status",
+		"note": "Shared sign-in, expired access and connection error. No technical details or credentials are shown."
+	},
+	"mobile.test_workspace.reserved": {
+		"role": "help",
+		"note": "Refused an ordinary connection to the dedicated hosted test service."
+	}
+}

@@ -2,7 +2,10 @@ import { act, createElement, Fragment, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { useModalStackEntry } from "@/ui/components/modal-stack-entry";
+import {
+	ModalCoveredContext,
+	useModalStackEntry,
+} from "@/ui/components/modal-stack-entry";
 
 /**
  * THE HOOK, not the store — and the distinction is the whole point of this file.
@@ -189,6 +192,28 @@ const mount = () => {
 };
 
 describe("the modal stack hook", () => {
+	it("covers an already open native dialog until its subtree has access again", async () => {
+		const { render, unmount } = mount();
+		let reading: Reading;
+		const draw = (checking: boolean) =>
+			render(
+				createElement(
+					ModalCoveredContext.Provider,
+					{ value: checking },
+					createElement(FadeModal, {
+						visible: true,
+						report: (r: Reading) => (reading = r),
+					}),
+				),
+			);
+		await draw(false);
+		expect(reading?.covered).toBe(false);
+		await draw(true);
+		expect(reading?.covered).toBe(true);
+		await draw(false);
+		expect(reading?.covered).toBe(false);
+		await unmount();
+	});
 	it("keeps the dim on a dismissing modal while its content is mounted, and hands it over once", async () => {
 		let a: Reading;
 		let b: Reading;

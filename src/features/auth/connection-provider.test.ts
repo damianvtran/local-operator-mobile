@@ -9,6 +9,11 @@ import type {
 	TunnelSession,
 } from "@/connection";
 import * as recoveryProof from "@/connection/recovery-authority";
+import * as platformOrigin from "@/connection/reserved-origin";
+import {
+	isReservedHost,
+	TEST_ORIGIN,
+} from "@/connection/reserved-origin.android";
 import type { SavedComputer } from "@/connection/saved-computers";
 import {
 	configureStartupAuthorizationStorage,
@@ -4092,6 +4097,38 @@ describe("the computer switcher's registry (M2a)", () => {
 		expect(entries[0]?.lastUsedAt).toBeGreaterThanOrEqual(before);
 		/* The store names the live computer by its REGISTRY id, not its address. */
 		expect(connectionStore.getState().computerId).toBe(entries[0]?.id);
+	});
+
+	it("refuses Android's reserved workspace on restore, connect and save before transport", async () => {
+		// Emulate Metro's Android resolution for this case only. No real network
+		// fallback even if the admission predicate regresses.
+		const checked = vi
+			.spyOn(platformOrigin, "isReservedHost")
+			.mockImplementation(isReservedHost);
+		const transport = vi.fn(async () => {
+			throw new Error("unexpected transport");
+		});
+		vi.stubGlobal("fetch", transport);
+		const input = {
+			url: TEST_ORIGIN,
+			password: "test-only",
+			allowInsecure: false,
+		};
+		durable.saved = {
+			baseUrl: input.url,
+			password: input.password,
+			allowInsecure: false,
+		};
+		await mount();
+		await until(() => latest.coldStartSettled);
+		expect(checked).toHaveBeenCalledWith(new URL(TEST_ORIGIN).hostname);
+		await act(async () => {
+			expect((await latest.connectCustomOutcome(input)).status).toBe("refused");
+			expect(await latest.saveCustomRoute(input)).toBeNull();
+		});
+		expect(connectionStore.getState().route).toBeNull();
+		expect(await saved()).toEqual([]);
+		expect(transport).not.toHaveBeenCalled();
 	});
 
 	it("remembers a live custom route by address and marks it used", async () => {

@@ -57,6 +57,7 @@ import { Skeleton } from "@/ui/components/skeleton";
 import { useCompactChrome } from "@/ui/layout";
 import { BlockBoundary } from "./block-boundary";
 import { BridgeComposerDock } from "./composer-dock";
+import { useEmbeddedBridge } from "./embedded";
 import { BridgeBack, BridgeGate } from "./gate";
 import { useMessageActions } from "./message-actions-sheet";
 import { ProfileSheet } from "./profile-card";
@@ -467,12 +468,13 @@ function ReplyThreadContent({
 
 export default function TeamBridgeReplyThreadScreen() {
 	const selfAccountId = useTeamBridgeState((state) => state.selfAccountId);
-	const params = useLocalSearchParams<{
+	const routeParams = useLocalSearchParams<{
 		tenantId?: string;
 		conversationId?: string;
 		rootId?: string;
 		compose?: string;
 	}>();
+	const params = useEmbeddedBridge()?.params ?? routeParams;
 	const tenantId = single(params.tenantId);
 	const conversationId = single(params.conversationId);
 	const rootId = single(params.rootId);

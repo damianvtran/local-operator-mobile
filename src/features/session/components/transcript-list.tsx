@@ -200,6 +200,8 @@ import { cx } from "@/ui/variants";
  */
 export type TranscriptListProps = {
 	sessionId: string;
+	/** Never restore or publish a hosted session's position in the account map. */
+	ephemeral?: boolean;
 	entries: TranscriptEntry[];
 	loadOlder?: () => Promise<void>;
 	/** Continues filling the newest disconnected gap (`HistoryWindow.heal`):
@@ -418,7 +420,7 @@ interface ScrollPlace {
 	atTail: boolean;
 }
 
-const scrollPlaces = new Map<string, ScrollPlace>();
+const accountScrollPlaces = new Map<string, ScrollPlace>();
 
 /** A mounted row converts the offset table into content coordinates: its DOM
  *  position already includes the list header, so nothing has to measure that
@@ -688,6 +690,7 @@ function GapNotice({
 
 export const TranscriptList = ({
 	sessionId,
+	ephemeral = false,
 	entries,
 	loadOlder,
 	healHistory,
@@ -728,6 +731,10 @@ export const TranscriptList = ({
 	compaction,
 	testID,
 }: TranscriptListProps) => {
+	const scrollPlaces = useMemo(
+		() => (ephemeral ? new Map<string, ScrollPlace>() : accountScrollPlaces),
+		[ephemeral],
+	);
 	// This reveal is optional; don't start one before the OS preference arrives.
 	const reduceMotion = useReducedMotion(true);
 	const { arrival, motion } = useStreamArrival(
@@ -1404,7 +1411,7 @@ export const TranscriptList = ({
 				: JUMP_CUE_AT_TAIL,
 		);
 		bottomMark.current = NO_BOTTOM;
-	}, [sessionId, scrollAnchor, applyCue]);
+	}, [sessionId, scrollAnchor, applyCue, scrollPlaces]);
 
 	/* A FIND LANDING OPENS THE ROW IT LANDS ON (UX round 1, U2): a hit on line 3
 	 *  of a folded peer message landed on a one-line summary without the word.
@@ -1715,6 +1722,7 @@ export const TranscriptList = ({
 			presence,
 			compaction,
 			sessionId,
+			scrollPlaces,
 			requestOlder,
 			historyError,
 			releaseWebAnchor,
@@ -1900,7 +1908,7 @@ export const TranscriptList = ({
 				});
 			});
 		},
-		[sessionId, markAtTail],
+		[sessionId, markAtTail, scrollPlaces],
 	);
 	/* The gap row's Load continues the fill where the automatic one stopped.
 	 *  Unlike the reload it replaced, it keeps every loaded page and the
@@ -2143,6 +2151,7 @@ export const TranscriptList = ({
 				driveFades,
 				underflowMeasured,
 				sessionId,
+				scrollPlaces,
 				scrollAnchor,
 				pinTail,
 				markAtTail,

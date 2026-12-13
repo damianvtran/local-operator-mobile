@@ -12,6 +12,12 @@
  * `app/` (`docs/architecture.md` "Module layout").
  */
 
+import {
+	type RouteInvalidCode as BaseInvalidCode,
+	validateCustomBaseUrl as validateBase,
+} from "./profile";
+import { isReservedHost } from "./reserved-origin";
+
 export * from "./client-factory";
 export * from "./discovery";
 export * from "./loopback";
@@ -20,3 +26,16 @@ export * from "./profile";
 export * from "./radient-oauth";
 export * from "./storage";
 export * from "./tunnel-session";
+
+// All app paths (test, connect, save and restore) enter through this public
+// boundary. Keep the pinned, Node-runnable proof validator platform-independent:
+// only *after* its exact decisions may Android refuse the dedicated workspace.
+export type RouteInvalidCode = BaseInvalidCode | "reserved-host";
+export function validateCustomBaseUrl(
+	...args: Parameters<typeof validateBase>
+) {
+	const result = validateBase(...args);
+	if (result.ok && isReservedHost(new URL(result.route.baseUrl).hostname))
+		return { ok: false, code: "reserved-host" } as const;
+	return result;
+}

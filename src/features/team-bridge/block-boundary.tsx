@@ -10,6 +10,7 @@ import { BackButton } from "@/ui/components/back-button";
 import { Button } from "@/ui/components/button";
 import { Screen } from "@/ui/components/screen";
 import { ManageBlocks } from "./block-controls";
+import { useEmbeddedBridge } from "./embedded";
 import { BridgeBack } from "./gate";
 import { TEAM_BRIDGE_DIRECTORY } from "./last-target-hooks";
 
@@ -32,6 +33,7 @@ export function BlockBoundary({
 	const router = useRouter();
 	const { actions, hub } = useTeamBridge();
 	const viewer = useTeamBridgeState((s) => s.selfAccountId);
+	const embedded = useEmbeddedBridge();
 	const list = useTeamBridgeState((s) =>
 		s.organizations.some((org) => org.tenantId === tenantId)
 			? s.blocked.get(tenantId)
@@ -63,7 +65,7 @@ export function BlockBoundary({
 		!org?.conversations.some((row) => row.id === conversationId);
 	const [failed, setFailed] = useState(false);
 	useEffect(() => {
-		if (hiddenDm && conversationId)
+		if (!embedded && hiddenDm && conversationId)
 			forgetTeamBridgeTarget(viewer, tenantId, conversationId);
 		if (!lookup || !conversationId || failed) return;
 		let current = true;
@@ -88,6 +90,7 @@ export function BlockBoundary({
 		tenantId,
 		conversationId,
 		hiddenDm,
+		embedded,
 		lookup,
 		failed,
 	]);
@@ -104,7 +107,10 @@ export function BlockBoundary({
 					<BackButton
 						testID={CONTROL.blockBack}
 						accessibilityLabel={t("mobile.safety.block.back")}
-						onPress={() => router.replace(TEAM_BRIDGE_DIRECTORY)}
+						onPress={
+							embedded?.directory ??
+							(() => router.replace(TEAM_BRIDGE_DIRECTORY))
+						}
 					/>
 				) : (
 					<BridgeBack fallback={TEAM_BRIDGE_DIRECTORY} />

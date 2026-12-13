@@ -27,6 +27,7 @@ import {
 	verdictOpensWithDetail,
 	verdictSentence,
 } from "@/features/auth/tunnel-verdict";
+import { useTestWorkspace } from "@/features/test-workspace/entry";
 import { activeLocale, t } from "@/i18n";
 import { sentencePlatform } from "@/lib/platform";
 import { CONTROL, REGION, ROLE, SCREEN } from "@/ui/a11y";
@@ -255,6 +256,10 @@ export default function OwnTunnel() {
 	 * a route that requires it cannot be saved with an empty field, and the disabled
 	 * state says which field is missing rather than going grey silently. */
 	const canSave = url.trim().length > 0 && verdict?.kind === "ok";
+	const workspace = useTestWorkspace(
+		!computerId && !testing && !saving && !url && !password,
+	);
+	if (workspace.screen) return workspace.screen;
 
 	const testAndSave = (
 		<>
@@ -405,6 +410,7 @@ export default function OwnTunnel() {
 				<Text className="text-body text-ink">
 					{t("mobile.computers.own_tunnel.intro")}
 				</Text>
+				{workspace.entry}
 
 				{/* ------------------------------------------------ 1. the computer */}
 				<View className="gap-2">

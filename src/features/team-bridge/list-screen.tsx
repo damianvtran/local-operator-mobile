@@ -67,6 +67,7 @@ import { TOUCH_FLOOR } from "@/ui/layout";
 import { CONTROL_DISABLED_INK, cx } from "@/ui/variants";
 import { ManageBlocks } from "./block-controls";
 import { DefaultOnNoticeBanner } from "./default-on-notice-banner";
+import { useEmbeddedBridge } from "./embedded";
 import { BridgeBack, BridgeGate } from "./gate";
 import { useRestoreLastTarget } from "./last-target-hooks";
 import { OrgSwitcherSheet } from "./org-switcher-sheet";
@@ -436,6 +437,7 @@ export function BridgeDirectory({
 	const { actions } = useTeamBridge();
 	const state = useTeamBridgeState((s) => s);
 	const pathname = usePathname();
+	const embedded = useEmbeddedBridge();
 	const searchParams = useGlobalSearchParams<{
 		kind?: string;
 		accountId?: string;
@@ -444,10 +446,11 @@ export function BridgeDirectory({
 	/* The marked row: the open thread, else — from Home or an agent chat —
 	 *  the conversation a target-less entry would reopen (`last-target.ts`),
 	 *  so the drawer shows where "Team Bridge" will land. */
-	const openRoute = activeBridgeRoute(pathname, searchParams);
-	const remembered = openRoute
-		? null
-		: recallTeamBridgeTarget(state.selfAccountId, state.selectedTenantId);
+	const openRoute = embedded ? null : activeBridgeRoute(pathname, searchParams);
+	const remembered =
+		embedded || openRoute
+			? null
+			: recallTeamBridgeTarget(state.selfAccountId, state.selectedTenantId);
 	const mark = directoryMark(openRoute, remembered, state.selectedTenantId);
 	/* Only a row naming the OPEN thread is the current page (`directoryMark`);
 	 *  the remembered preview keeps the visual marker without the a11y state. */
@@ -609,6 +612,7 @@ export function BridgeDirectory({
 						},
 					)}
 					testID={CONTROL.teamBridgeOrgSwitcher}
+					disabled={!!embedded}
 					onPress={() => setSwitching(true)}
 					style={{ minHeight: TOUCH_FLOOR }}
 				>
@@ -639,7 +643,7 @@ export function BridgeDirectory({
 								})}
 							</Text>
 							{/* With communities on, the sheet always has a second group to offer. */}
-							{multiOrg || communityEnabled() ? (
+							{!embedded && (multiOrg || communityEnabled()) ? (
 								<ChevronsUpDown size={15} color={chevronColor} aria-hidden />
 							) : null}
 						</View>
@@ -896,10 +900,12 @@ export function BridgeDirectory({
 					onBeforeOpen={onBeforeOpen}
 				/>
 			)}
-			<OrgSwitcherSheet
-				visible={switching}
-				onClose={() => setSwitching(false)}
-			/>
+			{!embedded && (
+				<OrgSwitcherSheet
+					visible={switching}
+					onClose={() => setSwitching(false)}
+				/>
+			)}
 		</DirectoryProviders>
 	);
 }
@@ -920,11 +926,12 @@ function ListContent() {
 }
 
 export default function TeamBridgeListScreen() {
+	const embedded = useEmbeddedBridge();
 	return (
 		<>
 			{/* Outside the gate: rule 7 (no private org) must act while the
 			 *  no-plan gate is what would otherwise paint. */}
-			<CommunityOpening />
+			{!embedded && <CommunityOpening />}
 			<BridgeGate>
 				<ListContent />
 			</BridgeGate>

@@ -110,6 +110,7 @@ import { ComposerAttachments, MessageAttachments } from "./attachment-views";
 import { BlockBoundary } from "./block-boundary";
 import { BridgeComposerDock } from "./composer-dock";
 import { BridgeThreadDrawerButton } from "./drawer-adapter";
+import { useEmbeddedBridge } from "./embedded";
 import { BridgeGate } from "./gate";
 import { useRememberedThread } from "./last-target-hooks";
 import { buildMentionCandidates, memberKeys } from "./mentions/candidates";
@@ -505,6 +506,8 @@ function ThreadContent({
 	restored?: boolean;
 }) {
 	const { actions, hub, store } = useTeamBridge();
+	const embedded = useEmbeddedBridge();
+	const drafts = embedded?.drafts;
 	const state = useTeamBridgeState((s) => s);
 	const insets = useSafeAreaInsets();
 	/* The composer shell's fill: glass on iOS 26 with Reduce Transparency off,
@@ -542,15 +545,18 @@ function ThreadContent({
 		[accountId, tenantId, conversationId, routeId, target],
 	);
 	const [composerDraft, setDraftState] = useState(() =>
-		readTeamBridgeDraft(draftStorageKey),
+		drafts
+			? (drafts.get(draftStorageKey ?? "") ?? { text: "", tokens: [] })
+			: readTeamBridgeDraft(draftStorageKey),
 	);
 	const draft = composerDraft.text;
 	const setDraft = useCallback(
 		(next: TeamBridgeDraft) => {
 			setDraftState(next);
-			writeTeamBridgeDraft(draftStorageKey, next.text, next.tokens);
+			if (drafts && draftStorageKey) drafts.set(draftStorageKey, next);
+			else writeTeamBridgeDraft(draftStorageKey, next.text, next.tokens);
 		},
-		[draftStorageKey],
+		[draftStorageKey, drafts],
 	);
 	const [sending, setSending] = useState(false);
 	const sendingRef = useRef(false);
@@ -608,7 +614,8 @@ function ThreadContent({
 			isCurrent,
 			adopt: (answer) => {
 				// Clear the initial `new` route key before adopting the created conversation id.
-				writeTeamBridgeDraft(draftStorageKey, "");
+				if (drafts && draftStorageKey) drafts.delete(draftStorageKey);
+				else writeTeamBridgeDraft(draftStorageKey, "");
 				actions.adopt(answer);
 				setCreatedId(answer.id);
 			},
@@ -775,7 +782,7 @@ function ThreadContent({
 	// Records this open as the last target; `gone` handles a 403/404 (`last-target-hooks.ts`).
 	const gone = useRememberedThread({
 		admitted,
-		accountId,
+		accountId: embedded ? null : accountId,
 		tenantId,
 		conversationId,
 		restored,
@@ -815,13 +822,14 @@ function ThreadContent({
 				focusNow.current = false;
 				setFocused(false);
 				suspendMentions();
-				setWatchedThread(null);
+				if (!embedded) setWatchedThread(null);
 			};
-		}, [suspendMentions]),
+		}, [suspendMentions, embedded]),
 	);
 	useEffect(() => {
 		if (!focused || !active || !admitted || !conversationId) return;
-		setWatchedThread({ tenantId, conversationId });
+		// The notification watch belongs to the ordinary account, even on blur.
+		if (!embedded) setWatchedThread({ tenantId, conversationId });
 		void actions.loadThread(tenantId, conversationId);
 		// Hub messages do not ride the computer's relay stream. Poll only the visible,
 		// active thread, so another sender appears even with the laptop closed.
@@ -831,9 +839,9 @@ function ThreadContent({
 		}, 20_000);
 		return () => {
 			clearInterval(timer);
-			setWatchedThread(null);
+			if (!embedded) setWatchedThread(null);
 		};
-	}, [focused, active, admitted, conversationId, tenantId, actions]);
+	}, [focused, active, admitted, conversationId, tenantId, actions, embedded]);
 	const list = useRef<FlatList<model.ThreadItem>>(null);
 	const [positioned, setPositioned] = useState(false);
 	/* A newer message arrived while the reader's own scroll held the list or
@@ -1095,11 +1103,13 @@ function ThreadContent({
 	const openReplyThread = useCallback(
 		(rootId: string) => {
 			if (!conversationId) return;
+			if (embedded)
+				return embedded.reply({ tenantId, conversationId, rootId }, false);
 			router.push(
 				replyThreadPath({ tenantId, conversationId, rootId }) as never,
 			);
 		},
-		[router, tenantId, conversationId],
+		[router, tenantId, conversationId, embedded],
 	);
 	/* The actions sheet's "Reply in thread": the chip's route plus `compose`,
 	 *  so the thread screen lands with its composer focused. This is the only
@@ -1108,6 +1118,8 @@ function ThreadContent({
 	const startReplyThread = useCallback(
 		(rootId: string) => {
 			if (!conversationId) return;
+			if (embedded)
+				return embedded.reply({ tenantId, conversationId, rootId }, true);
 			router.push(
 				replyThreadPath(
 					{ tenantId, conversationId, rootId },
@@ -1115,7 +1127,7 @@ function ThreadContent({
 				) as never,
 			);
 		},
-		[router, tenantId, conversationId],
+		[router, tenantId, conversationId, embedded],
 	);
 	const messageActions = useMessageActions({
 		scope: "timeline",
@@ -1787,7 +1799,7 @@ function ThreadContent({
 
 export default function TeamBridgeThreadScreen() {
 	const selfAccountId = useTeamBridgeState((state) => state.selfAccountId);
-	const params = useLocalSearchParams<{
+	const routeParams = useLocalSearchParams<{
 		tenantId?: string;
 		conversationId?: string;
 		kind?: string;
@@ -1799,6 +1811,7 @@ export default function TeamBridgeThreadScreen() {
 		seq?: string;
 		restored?: string;
 	}>();
+	const params = useEmbeddedBridge()?.params ?? routeParams;
 	const tenantId = single(params.tenantId);
 	const routeId = single(params.conversationId);
 	const label = single(params.label);

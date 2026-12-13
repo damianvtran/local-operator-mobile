@@ -62,6 +62,7 @@ import { Sheet } from "@/ui/components/sheet";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { AVATAR_SIZES, type AvatarSize } from "@/ui/variants";
 import { BlockSheet } from "./block-controls";
+import { useEmbeddedBridge } from "./embedded";
 import { ProfileDetails } from "./profile-details";
 
 /** Rows read the 64 px variant; only the card's large mark reads 256 px. */
@@ -335,8 +336,10 @@ export function ProfileSubjectAvatar({
 export function useOpenTarget(): (target: model.Target) => void {
 	const router = useRouter();
 	const pathname = usePathname();
+	const embedded = useEmbeddedBridge();
 	return useCallback(
 		(target: model.Target) => {
+			if (embedded) return embedded.open(target);
 			const params =
 				target.kind === "conversation"
 					? { tenantId: target.tenantId, conversationId: target.conversationId }
@@ -350,7 +353,7 @@ export function useOpenTarget(): (target: model.Target) => void {
 			if (disposition === "replace") router.replace(destination);
 			else router.push(destination);
 		},
-		[router, pathname],
+		[router, pathname, embedded],
 	);
 }
 

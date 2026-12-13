@@ -482,6 +482,37 @@ const receipt = (seq: number, unread = 0, muted = false) => ({
 });
 
 describe("account ownership and concurrent reconciliation", () => {
+	it("never consults the device tray for an isolated viewer, even with colliding ids", async () => {
+		const dismiss = vi.fn(async () => undefined);
+		const delivered = vi.fn(async () => [
+			{
+				tenantId: TENANT,
+				conversationId: "bcv_channel_general",
+				seq: 4,
+				dismiss,
+			},
+		]);
+		const hub = fakeHub({
+			tenantUnread: vi.fn(async () => ({
+				conversations: [{ ...receipt(4), latest_seq: 5 }],
+			})),
+		});
+		const { actions, store } = createTeamBridgeStore({
+			hub: () => hub,
+			accessToken: async () => token(SELF),
+			isolatedViewer: { accountId: SELF, tenantId: TENANT },
+			delivered,
+		});
+		await actions.checkStatus();
+		await actions.refreshUnread();
+		expect(store.getState().totalUnread).toBe(5);
+		await actions.markRead(TENANT, "bcv_channel_general", 4);
+		await actions.refreshUnread();
+		actions.retire();
+		expect(delivered).not.toHaveBeenCalled();
+		expect(hub.tenantUnread).not.toHaveBeenCalled();
+		expect(dismiss).not.toHaveBeenCalled();
+	});
 	it.each(["expired", "retired", "refused"])(
 		"%s tenant read never removes a delivered message",
 		async (reason) => {

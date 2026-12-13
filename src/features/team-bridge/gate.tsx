@@ -12,6 +12,7 @@ import { BackButton } from "@/ui/components/back-button";
 import { Button } from "@/ui/components/button";
 import { Screen } from "@/ui/components/screen";
 import { Skeleton } from "@/ui/components/skeleton";
+import { useEmbeddedBridge } from "./embedded";
 import { BridgeThreadTitle } from "./thread-chrome";
 
 /**
@@ -29,14 +30,17 @@ import { BridgeThreadTitle } from "./thread-chrome";
  */
 export function BridgeBack({ fallback = "/" }: { fallback?: string } = {}) {
 	const router = useRouter();
+	const embedded = useEmbeddedBridge();
 	return (
 		<BackButton
 			accessibilityLabel={t("mobile.team_bridge.back")}
 			testID={CONTROL.teamBridgeBack}
-			onPress={() =>
-				router.canGoBack()
-					? router.back()
-					: router.replace(fallback as Parameters<typeof router.replace>[0])
+			onPress={
+				embedded?.back ??
+				(() =>
+					router.canGoBack()
+						? router.back()
+						: router.replace(fallback as Parameters<typeof router.replace>[0]))
 			}
 		/>
 	);
@@ -97,7 +101,9 @@ export function BridgeGate({
 	const { actions } = useTeamBridge();
 	const connection = useConnection();
 	const [error, setError] = useState<string | null>(null);
+	const embedded = useEmbeddedBridge();
 	if (gate === "open") return children;
+	if (embedded) return null; // The owner retires a lost gate, never starts OAuth.
 	const title = gateTitle(gate);
 	return (
 		<Screen

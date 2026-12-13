@@ -1,0 +1,11 @@
+{
+	"mobile.test_workspace.title": "Espacio de trabajo de prueba",
+	"mobile.test_workspace.intro": "Usa las dos contraseñas de prueba que recibiste. Este espacio de trabajo está alojado en un servidor y solo usa datos de ejemplo. No introduzcas datos personales ni la contraseña de tu cuenta.",
+	"mobile.test_workspace.companion_password": "Contraseña de prueba del relé",
+	"mobile.test_workspace.bridge_password": "Contraseña de prueba de Team Bridge",
+	"mobile.test_workspace.connect": "Conectarse a la máquina de prueba",
+	"mobile.test_workspace.enter": "Iniciar sesión en Team Bridge",
+	"mobile.test_workspace.exit": "Salir del espacio de trabajo de prueba",
+	"mobile.test_workspace.ended": "Se cerró el espacio de trabajo de prueba. Revisa tu conexión y las dos contraseñas de prueba. Luego vuelve a intentarlo.",
+	"mobile.test_workspace.reserved": "Usa “Espacio de trabajo de prueba” en vez de añadir esta dirección como máquina."
+}

@@ -7,6 +7,7 @@ import type { TeamBridgeState } from "@/team-bridge/store";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 import { timingCompletions } from "@/testing/native-gesture-mocks";
 import { CONTROL } from "@/ui/a11y";
+import { EmbeddedBridge } from "./embedded";
 
 /**
  * The Team Bridge drawer adapter mounted in the REAL shared workspace drawer
@@ -167,7 +168,12 @@ vi.mock("@/ui/layout", () => ({ TOUCH_FLOOR: 44 }));
 vi.mock("@/ui/text-scale-provider", () => ({
 	useTextScale: () => ({ effectiveScale: host.scale }),
 }));
-vi.mock("@/ui/components/back-button", () => ({ BackButton: () => null }));
+vi.mock("@/ui/components/back-button", () => ({
+	BackButton: (props: { testID: string; onPress: () => void }) => {
+		host.presses.set(props.testID, props.onPress);
+		return null;
+	},
+}));
 vi.mock("@/ui/components/screen", () => ({ Screen: () => null }));
 vi.mock("@/ui/components/skeleton", () => ({ Skeleton: () => null }));
 vi.mock("./thread-chrome", () => ({ BridgeThreadTitle: () => null }));
@@ -846,6 +852,31 @@ describe("a Bridge thread leads with the drawer, not back (TestFlight 773)", () 
 		expect(host.directory).not.toBeNull();
 		expect(host.selected.get(CONTROL.workspaceDrawerTeamBridge)).toBe(true);
 		expect(host.selected.get(CONTROL.workspaceDrawerAgents)).toBe(false);
+	});
+
+	it("returns only to the embedded directory when outside the account stack", async () => {
+		const back = vi.fn();
+		await act(async () =>
+			root.render(
+				<EmbeddedBridge.Provider
+					value={{
+						back,
+						directory: vi.fn(),
+						drafts: new Map(),
+						params: {},
+						open: vi.fn(),
+						reply: vi.fn(),
+					}}
+				>
+					<BridgeThreadDrawerButton />
+				</EmbeddedBridge.Provider>,
+			),
+		);
+		expect(host.presses.has(CONTROL.teamBridgeMenu)).toBe(false);
+		await press(CONTROL.teamBridgeBack);
+		expect(back).toHaveBeenCalledOnce();
+		expect(host.push).not.toHaveBeenCalled();
+		expect(host.replace).not.toHaveBeenCalled();
 	});
 
 	it("the agents hamburger (no mode) still opens on the drawer's current mode", async () => {

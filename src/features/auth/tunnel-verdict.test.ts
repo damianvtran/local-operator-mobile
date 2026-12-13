@@ -11,6 +11,7 @@ import {
 	verdictSentence,
 } from "@/features/auth/tunnel-verdict";
 import computers from "@/i18n/catalogues/en/mobile.computers.json";
+import workspace from "@/i18n/catalogues/en/mobile.test_workspace.json";
 import type { SentencePlatform } from "@/lib/platform";
 import { RelayError } from "@/relay";
 
@@ -384,10 +385,13 @@ const UNFILLED_PLACEHOLDER = /[{}]/;
 
 describe("refused-address codes", () => {
 	const codes = Object.keys(ROUTE_INVALID_KEY) as RouteInvalidCode[];
-	const english = computers as Record<string, string>;
+	const english: Record<string, string> = { ...computers, ...workspace };
 
 	it("maps every code to a key that exists in the English catalogue", () => {
-		expect(codes).toHaveLength(9);
+		expect(codes).toHaveLength(10);
+		expect(routeInvalidSentence("reserved-host")).toBe(
+			workspace["mobile.test_workspace.reserved"],
+		);
 		for (const code of codes) {
 			expect(english[ROUTE_INVALID_KEY[code]], code).toBeTypeOf("string");
 		}
@@ -398,7 +402,7 @@ describe("refused-address codes", () => {
 		for (const code of codes) {
 			const sentence = routeInvalidSentence(code);
 			expect(sentence, code).not.toMatch(UNFILLED_PLACEHOLDER);
-			expect(sentence, code).not.toContain("mobile.computers");
+			expect(sentence, code).not.toContain("mobile.");
 		}
 		expect(routeInvalidSentence("http-public")).toBe(
 			"http:// is only allowed for a private address. Use https://, or a private host such as 192.168.x.x.",

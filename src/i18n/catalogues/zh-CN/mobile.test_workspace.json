@@ -1,0 +1,11 @@
+{
+	"mobile.test_workspace.title": "测试工作区",
+	"mobile.test_workspace.intro": "使用提供给你的两个测试密码。此工作区托管在服务器上，仅使用示例数据。不要输入个人信息或你自己的账户密码。",
+	"mobile.test_workspace.companion_password": "中继测试密码",
+	"mobile.test_workspace.bridge_password": "Team Bridge测试密码",
+	"mobile.test_workspace.connect": "连接测试电脑",
+	"mobile.test_workspace.enter": "登录Team Bridge",
+	"mobile.test_workspace.exit": "退出测试工作区",
+	"mobile.test_workspace.ended": "测试工作区已关闭。检查网络连接和两个测试密码后重试。",
+	"mobile.test_workspace.reserved": "使用“测试工作区”，不要将此地址添加为电脑。"
+}

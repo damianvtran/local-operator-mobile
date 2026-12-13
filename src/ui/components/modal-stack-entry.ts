@@ -21,6 +21,10 @@ import {
  */
 export const ModalScopeContext = createContext<ModalScope | null>(null);
 
+/** A native dialog draws above its parent's mask. Cover the whole subtree
+ * without dismissing its sheets or losing drafts while access is rechecked. */
+export const ModalCoveredContext = createContext(false);
+
 export interface ModalStackEntry {
 	/** Whether this modal should actually be DRAWN (a newer, overlapping modal is up). */
 	covered: boolean;
@@ -77,6 +81,7 @@ export function useModalStackEntry(
 	options: { scrim?: boolean } = {},
 ): ModalStackEntry {
 	const parent = useContext(ModalScopeContext);
+	const covered = useContext(ModalCoveredContext);
 	/* The holder is created during render and filled by the effect below: a nested
 	 *  modal's own registration effect runs BEFORE its host's (React runs the
 	 *  innermost effects first), so a child reading a handle would read null. It
@@ -143,7 +148,7 @@ export function useModalStackEntry(
 	}, [visible, parent, scope, scrim]);
 
 	return {
-		covered: snapshot.covered,
+		covered: covered || snapshot.covered,
 		dims: snapshot.dims,
 		hostDims: snapshot.hostDims,
 		nested: snapshot.nested,

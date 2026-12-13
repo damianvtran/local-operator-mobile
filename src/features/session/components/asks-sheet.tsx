@@ -185,6 +185,8 @@ type SettleKind = "respond" | "decline" | "dismiss";
 type PendingAction = { askId: string; kind: SettleKind } | null;
 
 export type AsksSheetProps = {
+	/** A hosted scope must neither read nor prune ordinary account drafts. */
+	ephemeral?: boolean;
 	visible: boolean;
 	onClose: () => void;
 	/** The relay client, or `null` while nothing is connected: the sheet then
@@ -903,6 +905,7 @@ const AskDetail = ({
 };
 
 export const AsksSheet = ({
+	ephemeral = false,
 	visible,
 	onClose,
 	client,
@@ -986,7 +989,7 @@ export const AsksSheet = ({
 		[expansionRow],
 	);
 	const draftKey =
-		expansion === null
+		ephemeral || expansion === null
 			? null
 			: askDraftKeyFor(expansionRow ?? { ask_id: expansion }, currentSessionId);
 	if (draft.ask !== expansion) {
@@ -1192,14 +1195,14 @@ export const AsksSheet = ({
 		 *  pruning on it would throw away the very draft this store exists to keep
 		 *  (#247 is the same shape of "short list while reading" the sheet already
 		 *  defends against). */
-		if (!loaded) return;
+		if (ephemeral || !loaded) return;
 		const live = new Set(
 			outstandingAsks(shownRows).map((row) =>
 				askDraftKeyFor(row, currentSessionId),
 			),
 		);
 		retainAskDrafts(live);
-	}, [shownRows, currentSessionId, loaded]);
+	}, [shownRows, currentSessionId, loaded, ephemeral]);
 
 	/* The head first, then the wire's own order — the order the bar names. */
 	const listed = useMemo(() => orderedForDisplay(shownRows), [shownRows]);
@@ -1377,7 +1380,7 @@ export const AsksSheet = ({
 				 *  list the ask as open, and the merge must not resurrect it. */
 				setSettled((previous) => new Set(previous).add(row.ask_id));
 				/* Settled is settled: the typed text has no ask left to belong to. */
-				dropAskDraft(askDraftKeyFor(row, currentSessionId));
+				if (!ephemeral) dropAskDraft(askDraftKeyFor(row, currentSessionId));
 				/* Advance the walk from the list as it stood: the re-read below
 				 *  refreshes the truth, but the reader's next ask is already
 				 *  visible here. Any row with a verb — a lapsed ask's Dismiss
@@ -1393,7 +1396,15 @@ export const AsksSheet = ({
 				setPendingAction(null);
 			}
 		},
-		[client, canSettle, currentSessionId, load, pendingAction, shownRows],
+		[
+			client,
+			canSettle,
+			currentSessionId,
+			load,
+			pendingAction,
+			shownRows,
+			ephemeral,
+		],
 	);
 
 	/* The footer's settle — the only submit path, and the guard keeps a second

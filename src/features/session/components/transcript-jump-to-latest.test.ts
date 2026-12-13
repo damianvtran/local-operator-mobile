@@ -255,6 +255,7 @@ const grown = (count: number): TranscriptEntry[] => {
 const VIEWPORT = 100;
 const CONTENT = 1000;
 interface RenderOptions {
+	ephemeral?: boolean;
 	/** The composer's accepted-send mark; a CHANGE is a send. */
 	sendMark?: number;
 	loadOlder?: () => Promise<void>;
@@ -265,6 +266,7 @@ async function render(entries: TranscriptEntry[], options: RenderOptions = {}) {
 		root?.render(
 			createElement(TranscriptList, {
 				sessionId: session,
+				ephemeral: options.ephemeral,
 				entries,
 				streamingRowId: null,
 				loadOlder: options.loadOlder,
@@ -339,6 +341,17 @@ afterEach(async () => {
 });
 
 describe("the jump-to-latest chip", () => {
+	it("isolates a hosted reader from an ordinary reader with the same id", async () => {
+		await openAtTail(rows(20));
+		await act(async () => scrollTo(125));
+		await act(async () => root?.render(null));
+		await openAtTail(rows(20), { ephemeral: true });
+		await act(async () => scrollTo(310));
+		await act(async () => root?.render(null));
+		await render(rows(20));
+		await act(async () => props().onContentSizeChange(320, CONTENT));
+		expect(host.scroll).toHaveBeenCalledWith({ offset: 125, animated: false });
+	});
 	it("stays down until output arrives below a reader who left the end, and never pulls them", async () => {
 		await openAtTail(rows(20));
 		await scrollAway();

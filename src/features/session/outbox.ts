@@ -939,10 +939,13 @@ export function useOutboxEntry(sessionId: string): OutboxEntry | null {
 
 /** The outbox phase for a conversation-list row, as a primitive so a memoised
  *  row re-renders only when ITS phase changes. */
-export function useOutboxPhase(sessionId: string): OutboxEntry["phase"] | null {
+export function useOutboxPhase(
+	sessionId: string | null,
+): OutboxEntry["phase"] | null {
 	return useSyncExternalStore(
 		outbox.subscribe,
-		() => outbox.entryFor(sessionId)?.phase ?? null,
+		() =>
+			sessionId === null ? null : (outbox.entryFor(sessionId)?.phase ?? null),
 		NO_ENTRY,
 	);
 }

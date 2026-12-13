@@ -434,6 +434,7 @@ const sheetModule = await import("./message-actions-sheet");
 const { useTeamBridgeState } = await import("@/team-bridge/provider");
 const { ThreadMessageRow } = await import("./thread-screen");
 const { BlockBoundary } = await import("./block-boundary");
+const { EmbeddedBridge } = await import("./embedded");
 const { createHubClient } = await import("@/team-bridge/client");
 const { createBlockStorage } = await import("@/team-bridge/device-blocks");
 const { dm, status, conversation } = await import(
@@ -892,6 +893,44 @@ describe("Android safety actions", () => {
 		expect(rec.mounted.get(a11y.CONTROL.blockBack) ?? 0).toBe(0);
 		await press(a11y.CONTROL.teamBridgeBack);
 		expect(rec.replace).toHaveBeenCalledWith("/team-bridge?directory=1");
+	});
+	it("keeps the blocked BackButton in the embedded directory, never the account stack", async () => {
+		const bridge = rec.bridge as ReturnType<typeof createTeamBridgeStore>;
+		await bridge.actions.setBlocked(
+			SELF,
+			"ten_x",
+			{ accountId: "other", label: "Other" },
+			true,
+		);
+		const directory = vi.fn();
+		const back = vi.fn();
+		await act(async () =>
+			root.render(
+				<EmbeddedBridge.Provider
+					value={{
+						directory,
+						back,
+						params: {},
+						drafts: new Map(),
+						open: vi.fn(),
+						reply: vi.fn(),
+					}}
+				>
+					<BlockBoundary
+						tenantId="ten_x"
+						conversationId={direct.id}
+						rootId={ROOT.id}
+					>
+						{null}
+					</BlockBoundary>
+				</EmbeddedBridge.Provider>,
+			),
+		);
+		expect(rec.mounted.get(a11y.CONTROL.blockBack)).toBe(1);
+		await press(a11y.CONTROL.blockBack);
+		expect(directory).toHaveBeenCalledOnce();
+		expect(back).not.toHaveBeenCalled();
+		expect(rec.replace).not.toHaveBeenCalled();
 	});
 	it("offers blocking only for a known other person and requires confirmation", async () => {
 		await render({ message: ROOT });

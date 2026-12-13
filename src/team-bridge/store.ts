@@ -428,6 +428,8 @@ const isTransient = (error: unknown): error is HubError => {
 export function createTeamBridgeStore(deps: {
 	hub: () => HubClient | null;
 	accessToken: () => Promise<string | null>;
+	/** Opaque, non-OAuth login. This store owns no process-wide caches. */
+	isolatedViewer?: { accountId: string; tenantId: string };
 	/** Persisted org choice. Injected so tests and the web build stay in memory. */
 	rememberOrg?: (tenantId: string) => void;
 	recallOrg?: () => string | null;
@@ -438,6 +440,9 @@ export function createTeamBridgeStore(deps: {
 	now?: () => number;
 }) {
 	const store = createStore<TeamBridgeState>(() => initialTeamBridgeState());
+	// The device tray always belongs to the ordinary account. Matching viewer
+	// and conversation ids are not permission to reconcile it from a sandbox.
+	const delivered = deps.isolatedViewer ? undefined : deps.delivered;
 	// The wire cache remains private to this closure. All consumers, including
 	// imperative callbacks, read the same synchronous filtered projection.
 	const published = deps.blocks
@@ -963,13 +968,13 @@ export function createTeamBridgeStore(deps: {
 		owned: () => boolean,
 	) {
 		const { selfAccountId, selectedTenantId, orgs } = store.getState();
-		if (!deps.delivered || !selfAccountId) return;
+		if (!delivered || !selfAccountId) return;
 		const current = () =>
 			owned() &&
 			store.getState().gate === "open" &&
 			store.getState().selfAccountId === selfAccountId;
 		if (!current() || backedOff("unread-details", clock())) return;
-		const items = await deps.delivered(selfAccountId, byTenant).catch(() => []);
+		const items = await delivered(selfAccountId, byTenant).catch(() => []);
 		const tenants = new Set(items.map((item) => item.tenantId));
 		// The open drawer must update even with notifications disabled. Other
 		// organizations are invalidated on change and refreshed on next open.
@@ -1175,7 +1180,8 @@ export function createTeamBridgeStore(deps: {
 				const previous = store.getState().organizations;
 				const unread = new Map(previous.map((o) => [o.tenantId, o.unread]));
 				const organizations = organizationsFrom(read.status.tenants, unread);
-				const viewer = accountIdFromToken(token);
+				const viewer =
+					deps.isolatedViewer?.accountId ?? accountIdFromToken(token);
 				// A cold deep link must not flash a DM while the keystore is opening.
 				// Load only new scopes. Never let a foreground status refresh overwrite
 				// an edit that committed while it was in flight.
@@ -1871,7 +1877,7 @@ export function createTeamBridgeStore(deps: {
 						...(answer.notify ? { notify: answer.notify } : {}),
 					};
 				});
-				if (deps.delivered) {
+				if (delivered) {
 					invalidateUnread();
 					void actions.refreshUnread();
 				}
@@ -2255,7 +2261,7 @@ export function createTeamBridgeStore(deps: {
 					backoff.delete("reactions");
 				patchMessage(target, (m) => ({ ...m, reactions: answer.reactions }));
 				settle({});
-				if (active)
+				if (active && !deps.isolatedViewer)
 					recordTeamBridgeEmoji(
 						store.getState().selfAccountId,
 						emoji,
@@ -2304,6 +2310,10 @@ export function createTeamBridgeStore(deps: {
 			generation += 1;
 			inFlight.clear();
 			clearBackoff();
+			if (deps.isolatedViewer) {
+				store.setState(initialTeamBridgeState());
+				return;
+			}
 			clearAttachmentCache();
 			clearTeamBridgeDrafts();
 			// The remembered last conversation is the same account-scoped class (`last-target.ts`).
@@ -2318,6 +2328,10 @@ export function createTeamBridgeStore(deps: {
 			inFlight.clear();
 			// The next account starts with no inherited waits or pending retries.
 			clearBackoff();
+			if (deps.isolatedViewer) {
+				store.setState(initialTeamBridgeState());
+				return;
+			}
 			// Sign-out and account change both land here: the previous account's
 			// decoded images and unsent text drafts must not outlive it in memory.
 			clearAttachmentCache();
