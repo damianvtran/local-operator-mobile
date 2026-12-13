@@ -152,6 +152,46 @@ export const ReactionPills = memo(function ReactionPills({
 		message,
 	);
 	const toggle = useReactionToggle();
+	if (unserved) return null;
+	const target = {
+		tenantId,
+		conversationId: message.conversation_id,
+		messageId: message.id,
+	};
+	return (
+		<ReactionPillsView
+			rows={rows}
+			pendingEmoji={pendingEmoji}
+			failed={failed}
+			locale={locale}
+			canReact={canReact}
+			onAdd={onAdd}
+			onLongPress={onLongPress}
+			onToggle={(emoji) => void toggle(target, emoji)}
+		/>
+	);
+});
+
+/** A controlled row keeps the account-bound hooks above out of local previews. */
+export function ReactionPillsView({
+	rows,
+	pendingEmoji = null,
+	failed = false,
+	locale,
+	canReact,
+	onAdd,
+	onLongPress,
+	onToggle,
+}: {
+	rows: readonly Reaction[];
+	pendingEmoji?: string | null;
+	failed?: boolean;
+	locale: ShippedLocale;
+	canReact: boolean;
+	onAdd?: (origin: () => View | null) => void;
+	onLongPress?: () => void;
+	onToggle: (emoji: string) => void;
+}) {
 	const plusColor = useTokenColor("ink-muted");
 	const [inspecting, setInspecting] = useState<string | null>(null);
 	const [expanded, setExpanded] = useState(false);
@@ -166,12 +206,7 @@ export const ReactionPills = memo(function ReactionPills({
 	const shown = expanded ? rows : rows.slice(0, limit);
 	const detail = rows.find((r) => r.emoji === inspecting);
 	const sample = detail ? sampledReactionDetails(detail) : null;
-	if (unserved || (rows.length === 0 && !failed)) return null;
-	const target = {
-		tenantId,
-		conversationId: message.conversation_id,
-		messageId: message.id,
-	};
+	if (rows.length === 0 && !failed) return null;
 	return (
 		<View className="mt-1" testID={SURFACE.teamBridgeReactionPills}>
 			<View
@@ -238,7 +273,7 @@ export const ReactionPills = memo(function ReactionPills({
 								}}
 								testID={teamBridgeReactionPillId(reaction.emoji)}
 								onPress={() => {
-									if (canReact) void toggle(target, reaction.emoji);
+									if (canReact) onToggle(reaction.emoji);
 									else setInspecting(reaction.emoji);
 								}}
 								onLongPress={() => {
@@ -358,7 +393,7 @@ export const ReactionPills = memo(function ReactionPills({
 			) : null}
 		</View>
 	);
-});
+}
 
 /** Out of the layout and out of sight, still in the accessibility tree (the
  *  composer's `VISUALLY_HIDDEN`, the web's `sr-only`). */

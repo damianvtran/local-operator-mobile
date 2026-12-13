@@ -870,7 +870,7 @@ function SegmentedFilter({
  * (`list-row.tsx`): a shorter string that is itself valid ("59m 59s" → "59m")
  * looks correct while saying something false.
  */
-function InboxRow({
+export function InboxRow({
 	item,
 	nowMs,
 	selecting,

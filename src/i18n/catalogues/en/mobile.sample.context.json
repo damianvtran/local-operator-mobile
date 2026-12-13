@@ -1,0 +1,118 @@
+{
+	"mobile.sample.enter": {
+		"role": "button",
+		"note": "Welcome screen. Opens an interactive offline workspace, not an account or a tutorial."
+	},
+	"mobile.sample.label": {
+		"role": "status",
+		"note": "Short, persistent heading identifying the entire sample workspace as a simulation."
+	},
+	"mobile.sample.exit": {
+		"role": "button",
+		"note": "Closes the sample and discards all its changes, returning to Welcome. Keep short."
+	},
+	"mobile.sample.intro": {
+		"role": "help",
+		"note": "Explains the limits before interacting. Team Bridge is a product name."
+	},
+	"mobile.sample.limits": {
+		"role": "help",
+		"note": "Settings note. No device, account or system permission prompts in the sample."
+	},
+	"mobile.sample.reset": {
+		"role": "button",
+		"note": "Restores all sample data, including messages and pending decisions."
+	},
+	"mobile.sample.reset_confirm": {
+		"role": "confirm",
+		"note": "Confirmation before resetting only this fictional workspace."
+	},
+	"mobile.sample.bridge": {
+		"role": "help",
+		"note": "Only the simulation is free. Do not imply real Team Bridge access. Keep the product name."
+	},
+	"mobile.sample.guide": {
+		"role": "heading",
+		"note": "Name of a fictional project and its finished document about stargazing."
+	},
+	"mobile.sample.print": {
+		"role": "heading",
+		"note": "Title of the sample session that needs approval to export a PDF."
+	},
+	"mobile.sample.check": {
+		"role": "heading",
+		"note": "A second session title and task. The map is a chart of stars."
+	},
+	"mobile.sample.kit": {
+		"role": "heading",
+		"note": "Title of an older, completed session."
+	},
+	"mobile.sample.prompt": {
+		"role": "meta",
+		"note": "A fictional user’s first message asking for a small field guide."
+	},
+	"mobile.sample.stream": {
+		"role": "meta",
+		"note": "Fictional agent message shown progressively as if streamed. Translate naturally."
+	},
+	"mobile.sample.ask": {
+		"role": "heading",
+		"note": "Question from a simulated agent. The user chooses one of the two sky maps."
+	},
+	"mobile.sample.north": {
+		"role": "meta",
+		"note": "One possible map, showing the northern sky."
+	},
+	"mobile.sample.south": {
+		"role": "meta",
+		"note": "Another map, showing the southern sky."
+	},
+	"mobile.sample.approval": {
+		"role": "heading",
+		"note": "Approval request for a fictional tool. Nothing is actually exported."
+	},
+	"mobile.sample.approved": {
+		"role": "status",
+		"note": "Transcript receipt after allowing the simulated export."
+	},
+	"mobile.sample.denied": {
+		"role": "status",
+		"note": "Transcript receipt after denying the simulated export."
+	},
+	"mobile.sample.answer": {
+		"role": "meta",
+		"note": "Simulated reply. {choice} is the localized label of the selected map."
+	},
+	"mobile.sample.kit_result": {
+		"role": "meta",
+		"note": "Result from a fictional assistant. Also part of the field guide."
+	},
+	"mobile.sample.map_result": {
+		"role": "meta",
+		"note": "Fictional research result for the field guide. Use the local name for the Big Dipper asterism."
+	},
+	"mobile.sample.reply": {
+		"role": "meta",
+		"note": "Scripted response to any message in the offline session composer."
+	},
+	"mobile.sample.channel": {
+		"role": "heading",
+		"note": "Fictional Team Bridge workspace for amateur astronomers."
+	},
+	"mobile.sample.chat": {
+		"role": "meta",
+		"note": "First incoming message in a fictional group chat."
+	},
+	"mobile.sample.chat_reply": {
+		"role": "meta",
+		"note": "Scripted chat response from a fictional teammate."
+	},
+	"mobile.sample.schedule": {
+		"role": "heading",
+		"note": "Fictional recurring task. A local switch changes only its sample status."
+	},
+	"mobile.sample.stopped": {
+		"role": "status",
+		"note": "Receipt on stopping a simulated response before it finishes."
+	}
+}

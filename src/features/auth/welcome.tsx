@@ -1,11 +1,12 @@
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import {
 	useConnection,
 	useConnectionState,
 } from "@/features/auth/connection-provider";
 import { SignInPanel } from "@/features/auth/sign-in-panel";
+import { SampleWorkspace } from "@/features/sample/workspace";
 import { t } from "@/i18n";
 import { TeamBridgeEntry } from "@/team-bridge/navigation";
 import { CONTROL, REGION, ROLE, SCREEN } from "@/ui/a11y";
@@ -36,6 +37,21 @@ import { signInPresentation } from "./sign-in-presentation";
  * for a machine Radient does not know about (F-3), so it is quieter and below.
  */
 export default function Welcome() {
+	const [sample, setSample] = useState(false);
+	// No router target or synthetic sign-in: unmounting the sample discards
+	// its entire tree and never changes the account or the user's route.
+	if (sample) return <SampleWorkspace onExit={() => setSample(false)} />;
+	return <WelcomeActions onExplore={() => setSample(true)} />;
+}
+
+function WelcomeActions({ onExplore }: { onExplore: () => void }) {
+	// Keep the public Android entry available on local web layouts too; no
+	// flag, link, account, distribution channel or reviewer identity unlocks it.
+	const offersSample =
+		Platform.OS === "android" ||
+		(Platform.OS === "web" &&
+			typeof location !== "undefined" &&
+			["localhost", "127.0.0.1", "[::1]"].includes(location.hostname));
 	const router = useRouter();
 	/* `Radient …` leads the Urdu label, so `dir="auto"` would resolve it left-to-right
 	 * on an RTL page (M3 S1 design D2); the button states the page's base. */
@@ -65,9 +81,26 @@ export default function Welcome() {
 		if (presentation.navigate) router.replace(presentation.destination);
 	}, [presentation.navigate, presentation.destination, router]);
 
+	const explore = offersSample ? (
+		<Button
+			label={t("mobile.sample.enter")}
+			onPress={onExplore}
+			variant="outline"
+			testID={CONTROL.welcomeSample}
+		/>
+	) : null;
+
 	return (
 		<Screen brand title="Local Operator" testID={SCREEN.welcome}>
-			<View className="flex-1 justify-center gap-6 pb-12">
+			{/* A flex-basis of zero collapses tall localized content inside a
+			  ScrollView. Grow from its natural height so even the final link scrolls. */}
+			<View
+				className={
+					offersSample
+						? "grow shrink-0 justify-center gap-4 pb-4"
+						: "flex-1 justify-center gap-6 pb-12"
+				}
+			>
 				<View className="items-center gap-4">
 					<Text
 						className="text-center text-title text-ink"
@@ -111,10 +144,15 @@ export default function Welcome() {
 							variant="quiet"
 							testID={CONTROL.welcomeCustomUrl}
 						/>
+						{explore}
 						<View className="items-center">
 							<PrivacyPolicyLink testID={CONTROL.welcomePrivacyPolicy} />
 						</View>
 					</View>
+				) : ["cancelled", "unavailable", "failed"].includes(
+						presentation.state.kind,
+					) ? (
+					explore
 				) : null}
 			</View>
 		</Screen>

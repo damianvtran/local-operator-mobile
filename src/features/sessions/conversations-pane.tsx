@@ -16,7 +16,14 @@ import {
 	Tag,
 	X,
 } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	AppState,
 	FlatList,
@@ -112,6 +119,7 @@ import { Banner } from "@/ui/components/banner";
 import { ConnectionPill } from "@/ui/components/connection-pill";
 import { EmptyState } from "@/ui/components/empty-state";
 import { IconButton } from "@/ui/components/icon-button";
+import { sansTextWidthDp } from "@/ui/components/list-row-meta";
 import { SectionHeader } from "@/ui/components/section-header";
 import { Sheet } from "@/ui/components/sheet";
 import { Skeleton } from "@/ui/components/skeleton";
@@ -246,27 +254,95 @@ export const WorkspaceSidebarFooter = ({
 	const capabilities = useListState((state) => state.capabilities);
 	const inboxBlock = useListState((state) => state.notifications);
 	const inboxCount = inboxBadgeCount(inboxBlock);
+	const go = (target: TopLevelTarget) => {
+		onNavigate?.();
+		openTopLevel(target);
+	};
+
+	return (
+		<WorkspaceFooterView
+			hasInbox={notificationsEnabled(capabilities)}
+			hasLibrary={libraryEnabled(capabilities)}
+			inboxCount={inboxCount}
+			onSelect={(key) =>
+				go({ name: key === "inbox" ? "notifications/index" : key })
+			}
+		>
+			<View className="min-w-0 flex-1">
+				<DrawerComputerRow
+					testID={CONTROL.sidebarComputers}
+					onNavigate={onNavigate}
+				/>
+			</View>
+			{/* Team Bridge: a hub destination, never a relay capability, so it is
+			 *  not capability-gated. Shown as a compact icon control ONLY when no
+			 *  labelled `WorkspaceModeBar` sits at the top of the panel; inside
+			 *  the drawer or split pane with `bridgeAdapter`, the mode bar owns
+			 *  the labelled Agents / Team Bridge switch so we never duplicate an
+			 *  unlabelled icon in the footer. */}
+			{hasModeHeader ? null : (
+				<TeamBridgeEntry variant="compact" onNavigate={onNavigate} />
+			)}
+			<IconButton
+				accessibilityLabel={t("relay.chrome.drawer.settings")}
+				onPress={() => go({ name: "settings" })}
+				icon={({ color, size }) => <Settings color={color} size={size} />}
+				testID={CONTROL.settingsButton}
+			/>
+		</WorkspaceFooterView>
+	);
+};
+
+export type WorkspaceDestination =
+	| "inbox"
+	| "past"
+	| "projects"
+	| "schedules"
+	| "library";
+
+/** The computer switcher and navigation belong to the caller. A local workspace
+ * can share the rail and its More sheet without subscribing to a live account. */
+export function WorkspaceFooterView({
+	children,
+	hasInbox,
+	hasLibrary,
+	inboxCount,
+	inboxLabel,
+	onSelect,
+	testIDs,
+	width,
+}: {
+	children: ReactNode;
+	hasInbox: boolean;
+	hasLibrary: boolean;
+	inboxCount: number | null;
+	inboxLabel?: string;
+	onSelect: (key: WorkspaceDestination) => void;
+	testIDs?: Record<WorkspaceDestination, string>;
+	/** A full-width screen knows its safe content width before first paint. */
+	width?: number;
+}) {
 	const hasInboxCount = inboxCount !== null && inboxCount > 0;
 	const [destinationsOpen, setDestinationsOpen] = useState(false);
 	const destinationInk = useTokenColor("ink-muted");
 	const { effectiveScale } = useTextScale();
-	const largeText = effectiveScale > LARGE_TEXT_SCALE;
 
 	const destinations = [
-		...(notificationsEnabled(capabilities)
+		...(hasInbox
 			? [
 					{
-						key: "inbox",
+						key: "inbox" as const,
 						label: t("mobile.chrome.destination.inbox"),
-						accessibilityLabel: hasInboxCount
-							? t("mobile.chrome.destination.inbox_count", {
-									count: inboxCount ?? 0,
-								})
-							: t("mobile.chrome.destination.inbox"),
-						name: "notifications/index",
+						accessibilityLabel:
+							inboxLabel ??
+							(hasInboxCount
+								? t("mobile.chrome.destination.inbox_count", {
+										count: inboxCount ?? 0,
+									})
+								: t("mobile.chrome.destination.inbox")),
 						Icon: Inbox,
 						count: hasInboxCount ? inboxCount : null,
-						testID: CONTROL.sidebarNotifications,
+						testID: testIDs?.inbox ?? CONTROL.sidebarNotifications,
 					},
 				]
 			: []),
@@ -274,48 +350,50 @@ export const WorkspaceSidebarFooter = ({
 			key: "past",
 			label: t("mobile.chrome.destination.past"),
 			accessibilityLabel: t("relay.chrome.drawer.past"),
-			name: "past",
 			Icon: History,
 			count: null,
-			testID: CONTROL.sidebarPast,
+			testID: testIDs?.past ?? CONTROL.sidebarPast,
 		},
 		{
 			key: "projects",
 			label: t("relay.chrome.drawer.projects"),
 			accessibilityLabel: t("relay.chrome.drawer.projects"),
-			name: "projects",
 			Icon: FolderKanban,
 			count: null,
-			testID: CONTROL.sidebarProjects,
+			testID: testIDs?.projects ?? CONTROL.sidebarProjects,
 		},
 		{
 			key: "schedules",
 			label: t("mobile.chrome.destination.schedules"),
 			accessibilityLabel: t("mobile.chrome.destination.schedules"),
-			name: "schedules",
 			Icon: CalendarClock,
 			count: null,
-			testID: CONTROL.sidebarSchedules,
+			testID: testIDs?.schedules ?? CONTROL.sidebarSchedules,
 		},
-		...(libraryEnabled(capabilities)
+		...(hasLibrary
 			? [
 					{
-						key: "library",
+						key: "library" as const,
 						label: t("relay.chrome.drawer.library"),
 						accessibilityLabel: t("relay.chrome.drawer.library"),
-						name: "library",
 						Icon: Library,
 						count: null,
-						testID: CONTROL.sidebarLibrary,
+						testID: testIDs?.library ?? CONTROL.sidebarLibrary,
 					},
 				]
 			: []),
 	] as const;
-
-	const go = (target: TopLevelTarget) => {
-		onNavigate?.();
-		openTopLevel(target);
-	};
+	// The rail's px-2 leaves 16 dp less than the safe column. Give a long
+	// translation the same full rows as large text instead of clipping it.
+	const slot =
+		width === undefined ? undefined : (width - 16) / destinations.length;
+	const largeText =
+		effectiveScale > LARGE_TEXT_SCALE ||
+		(slot !== undefined &&
+			(slot < TOUCH_FLOOR ||
+				destinations.some(
+					(item) => sansTextWidthDp(item.label, effectiveScale) > slot,
+				)));
 
 	return (
 		<>
@@ -334,31 +412,9 @@ export const WorkspaceSidebarFooter = ({
 				 *  With a 4 pt gap the badge crossed the computer chip's outline (0.4 pt
 				 *  at 100 % on iOS, 2 pt at 135 %; design round 1 D1); 8 pt keeps it
 				 *  clear at every scale. `sidebar-footer.test.ts` pins the arithmetic. */}
-				<View className="flex-row items-center gap-1">
-					<View className="min-w-0 flex-1">
-						<DrawerComputerRow
-							testID={CONTROL.sidebarComputers}
-							onNavigate={onNavigate}
-						/>
-					</View>
-					{/* Team Bridge: a hub destination, never a relay capability, so it is
-					 *  not capability-gated. Shown as a compact icon control ONLY when no
-					 *  labelled `WorkspaceModeBar` sits at the top of the panel; inside
-					 *  the drawer or split pane with `bridgeAdapter`, the mode bar owns
-					 *  the labelled Agents / Team Bridge switch so we never duplicate an
-					 *  unlabelled icon in the footer. */}
-					{hasModeHeader ? null : (
-						<TeamBridgeEntry variant="compact" onNavigate={onNavigate} />
-					)}
-					<IconButton
-						accessibilityLabel={t("relay.chrome.drawer.settings")}
-						onPress={() => go({ name: "settings" })}
-						icon={({ color, size }) => <Settings color={color} size={size} />}
-						testID={CONTROL.settingsButton}
-					/>
-				</View>
+				<View className="flex-row items-center gap-1">{children}</View>
 				{largeText ? (
-					/* ≥ 200 %-class text: one honest row instead of five clipped labels. */
+					/* Large type or a narrow column: one row instead of five clipped labels. */
 					<Pressable
 						accessibilityRole={ROLE.button}
 						accessibilityLabel={t("relay.chrome.row.more")}
@@ -386,7 +442,7 @@ export const WorkspaceSidebarFooter = ({
 								key={item.key}
 								accessibilityRole={ROLE.button}
 								accessibilityLabel={item.accessibilityLabel}
-								onPress={() => go({ name: item.name })}
+								onPress={() => onSelect(item.key)}
 								testID={item.testID}
 								className="min-w-0 flex-1 items-center justify-center gap-1"
 								style={{ minHeight: TOUCH_FLOOR, minWidth: TOUCH_FLOOR }}
@@ -431,11 +487,12 @@ export const WorkspaceSidebarFooter = ({
 					{destinations.map((item) => (
 						<Pressable
 							key={item.key}
+							testID={largeText ? testIDs?.[item.key] : undefined}
 							accessibilityRole={ROLE.button}
 							accessibilityLabel={item.accessibilityLabel}
 							onPress={() => {
 								setDestinationsOpen(false);
-								go({ name: item.name });
+								onSelect(item.key);
 							}}
 							className="flex-row items-center gap-3 px-4"
 							style={{ minHeight: TOUCH_FLOOR }}
@@ -455,7 +512,125 @@ export const WorkspaceSidebarFooter = ({
 			</Sheet>
 		</>
 	);
-};
+}
+
+/** The search field and its keyboard handling are shared. Its caller supplies
+ * the actions: the live view options sheet owns a router and saved preferences. */
+export function WorkspaceSearchRow({
+	query,
+	setQuery,
+	fieldTestID,
+	children,
+}: {
+	query: string;
+	setQuery: (query: string) => void;
+	fieldTestID: string;
+	children: ReactNode;
+}) {
+	const destinationInk = useTokenColor("ink-muted");
+	/* The header pill's field, focused by a tap anywhere on the capsule. */
+	const searchField = useRef<TextInput | null>(null);
+	const searchPlaceholderInk = useTokenColor("ink-dim");
+	const keyboardAppearance = useKeyboardAppearance();
+	const composedDir = useComposedDir();
+	/* Escape: clear, then blur, then the drawer's (QA round 1, Q1). The
+	 *  drawer's react-native-web `Modal` closes on a document keyup Escape, so
+	 *  the keyup of an Escape the field already acted on is stopped by a
+	 *  window capture listener (`search-escape.ts`). Read through a ref so the
+	 *  handler and its listener stay one identity for the pane's life. */
+	const queryRef = useRef(query);
+	queryRef.current = query;
+	const searchEscape = useMemo(
+		() =>
+			createSearchEscape({
+				query: () => queryRef.current,
+				clear: () => setQuery(""),
+				blur: () => searchField.current?.blur(),
+			}),
+		[setQuery],
+	);
+	useEffect(() => {
+		// Native has no document keyup; Android back stays the Modal's own.
+		if (Platform.OS !== "web" || typeof window === "undefined") return;
+		return searchEscape.guard(window as unknown as KeyEventTarget);
+	}, [searchEscape]);
+	return (
+		<View className="flex-row items-center gap-1 px-2 py-1">
+			{/* THE PILL IS THE FIELD (operator, TestFlight 906: "The typing in the
+			 *  search is not in the part of the UI that is already the search bar,
+			 *  it creates a second uglier looking bar"). It used to be a button that
+			 *  toggled a second, labelled `Input` under the header. Now the text
+			 *  input lives inside the pill — same `sunken` capsule, same touch-floor
+			 *  height, same glyph and the same "Search" words as its placeholder —
+			 *  so the reader types where they tapped and nothing appears below.
+			 *
+			 *  - The whole capsule focuses the field (`onPress`), so a tap on the
+			 *    glyph or the padding still lands the caret; the outer Pressable is
+			 *    not itself accessible, so a screen reader meets ONE control, the
+			 *    field, named by `relay.chrome.list.search_label`.
+			 *  - `×` appears only with text, clears it and keeps focus (the reader
+			 *    is mid-search). Escape (web/hardware keyboard) clears first, then
+			 *    blurs, and only an Escape on an empty, unfocused field closes the
+			 *    drawer (`search-escape.ts`, Q1). Blurring KEEPS the query: the
+			 *    filtered list is what they were looking for, and `×` or the empty
+			 *    state's Clear search action undoes it.
+			 *  - The empty field states the page's direction (`useComposedDir`) so
+			 *    an RTL locale's placeholder sits on the right, as `Input` does. */}
+			<Pressable
+				accessible={false}
+				onPress={() => searchField.current?.focus()}
+				testID={CONTROL.sidebarSearch}
+				/* `sunken`, the mode track's ground: `elevated` on the `elevated` panel
+				 *  measured 1.00:1, so "Search" floated as bare text (design D10). */
+				className="min-w-0 flex-1 flex-row items-center gap-2 rounded-full bg-sunken ps-3"
+				style={{ minHeight: TOUCH_FLOOR }}
+			>
+				<Search size={18} color={destinationInk} aria-hidden />
+				<TextInput
+					ref={searchField}
+					value={query}
+					onChangeText={setQuery}
+					placeholder={t("relay.chrome.list.search_open")}
+					placeholderTextColor={searchPlaceholderInk}
+					{...(query === "" ? composedDir : {})}
+					accessibilityLabel={t("relay.chrome.list.search_label")}
+					keyboardAppearance={keyboardAppearance}
+					autoCapitalize="none"
+					autoCorrect={false}
+					returnKeyType="search"
+					onKeyPress={(event) => {
+						searchEscape.keyDown(event.nativeEvent.key);
+					}}
+					/* The pill's own box is the height; the field fills it so the
+					 *  whole capsule is the caret target. No vertical padding: the
+					 *  platform default would push the pill past the touch floor.
+					 *  `web:outline-none` as `fieldClasses` does: the browser's square
+					 *  focus ring drew a second box inside the capsule, and `px-1` keeps
+					 *  the glyphs off the field's edge (design round 1, D3). */
+					className="min-w-0 flex-1 px-1 text-body-sm text-ink web:outline-none"
+					style={SEARCH_FIELD_STYLE}
+					testID={fieldTestID}
+				/>
+				{query === "" ? (
+					/* Keeps the trailing edge of the empty pill where it was (`px-3`). */
+					<View className="w-3" />
+				) : (
+					<IconButton
+						accessibilityLabel={t("mobile.chrome.clear_search")}
+						onPress={() => {
+							setQuery("");
+							searchField.current?.focus();
+						}}
+						icon={({ color, size }) => <X color={color} size={size} />}
+						size={16}
+						testID={CONTROL.sidebarSearchClear}
+					/>
+				)}
+			</Pressable>
+			{children}
+		</View>
+	);
+}
 
 export const ConversationsPane = ({
 	onClose,
@@ -502,33 +677,7 @@ export const ConversationsPane = ({
 		? (workspaceDrawer?.mode ?? "agents")
 		: "agents";
 
-	/* The header pill's field, focused by a tap anywhere on the capsule. */
-	const searchField = useRef<TextInput | null>(null);
-	const searchPlaceholderInk = useTokenColor("ink-dim");
-	const keyboardAppearance = useKeyboardAppearance();
-	const composedDir = useComposedDir();
 	const [query, setQuery] = useState("");
-	/* Escape: clear, then blur, then the drawer's (QA round 1, Q1). The
-	 *  drawer's react-native-web `Modal` closes on a document keyup Escape, so
-	 *  the keyup of an Escape the field already acted on is stopped by a
-	 *  window capture listener (`search-escape.ts`). Read through a ref so the
-	 *  handler and its listener stay one identity for the pane's life. */
-	const queryRef = useRef(query);
-	queryRef.current = query;
-	const searchEscape = useMemo(
-		() =>
-			createSearchEscape({
-				query: () => queryRef.current,
-				clear: () => setQuery(""),
-				blur: () => searchField.current?.blur(),
-			}),
-		[],
-	);
-	useEffect(() => {
-		// Native has no document keyup; Android back stays the Modal's own.
-		if (Platform.OS !== "web" || typeof window === "undefined") return;
-		return searchEscape.guard(window as unknown as KeyEventTarget);
-	}, [searchEscape]);
 	const [menuTarget, setMenuTarget] = useState<SessionSummary | null>(null);
 	/* The move/offload sheet's subject. A REMOTE row's tap opens it directly
 	 *  (that IS its detail affordance — there is no local session screen for
@@ -920,78 +1069,11 @@ export const ConversationsPane = ({
 			 *  full-bleed "New chat" row below it is now the square-pen button, so the
 			 *  list starts ~112 pt higher. The brand mark left too: the panel is for
 			 *  conversations, and the home already carries the identity. */}
-			<View className="flex-row items-center gap-1 px-2 py-1">
-				{/* THE PILL IS THE FIELD (operator, TestFlight 906: "The typing in the
-				 *  search is not in the part of the UI that is already the search bar,
-				 *  it creates a second uglier looking bar"). It used to be a button that
-				 *  toggled a second, labelled `Input` under the header. Now the text
-				 *  input lives inside the pill — same `sunken` capsule, same touch-floor
-				 *  height, same glyph and the same "Search" words as its placeholder —
-				 *  so the reader types where they tapped and nothing appears below.
-				 *
-				 *  - The whole capsule focuses the field (`onPress`), so a tap on the
-				 *    glyph or the padding still lands the caret; the outer Pressable is
-				 *    not itself accessible, so a screen reader meets ONE control, the
-				 *    field, named by `relay.chrome.list.search_label`.
-				 *  - `×` appears only with text, clears it and keeps focus (the reader
-				 *    is mid-search). Escape (web/hardware keyboard) clears first, then
-				 *    blurs, and only an Escape on an empty, unfocused field closes the
-				 *    drawer (`search-escape.ts`, Q1). Blurring KEEPS the query: the
-				 *    filtered list is what they were looking for, and `×` or the empty
-				 *    state's Clear search action undoes it.
-				 *  - The empty field states the page's direction (`useComposedDir`) so
-				 *    an RTL locale's placeholder sits on the right, as `Input` does. */}
-				<Pressable
-					accessible={false}
-					onPress={() => searchField.current?.focus()}
-					testID={CONTROL.sidebarSearch}
-					/* `sunken`, the mode track's ground: `elevated` on the `elevated` panel
-					 *  measured 1.00:1, so "Search" floated as bare text (design D10). */
-					className="min-w-0 flex-1 flex-row items-center gap-2 rounded-full bg-sunken ps-3"
-					style={{ minHeight: TOUCH_FLOOR }}
-				>
-					<Search size={18} color={destinationInk} aria-hidden />
-					<TextInput
-						ref={searchField}
-						value={query}
-						onChangeText={setQuery}
-						placeholder={t("relay.chrome.list.search_open")}
-						placeholderTextColor={searchPlaceholderInk}
-						{...(query === "" ? composedDir : {})}
-						accessibilityLabel={t("relay.chrome.list.search_label")}
-						keyboardAppearance={keyboardAppearance}
-						autoCapitalize="none"
-						autoCorrect={false}
-						returnKeyType="search"
-						onKeyPress={(event) => {
-							searchEscape.keyDown(event.nativeEvent.key);
-						}}
-						/* The pill's own box is the height; the field fills it so the
-						 *  whole capsule is the caret target. No vertical padding: the
-						 *  platform default would push the pill past the touch floor.
-						 *  `web:outline-none` as `fieldClasses` does: the browser's square
-						 *  focus ring drew a second box inside the capsule, and `px-1` keeps
-						 *  the glyphs off the field's edge (design round 1, D3). */
-						className="min-w-0 flex-1 px-1 text-body-sm text-ink web:outline-none"
-						style={SEARCH_FIELD_STYLE}
-						testID={CONTROL.sidebarSearchField}
-					/>
-					{query === "" ? (
-						/* Keeps the trailing edge of the empty pill where it was (`px-3`). */
-						<View className="w-3" />
-					) : (
-						<IconButton
-							accessibilityLabel={t("mobile.chrome.clear_search")}
-							onPress={() => {
-								setQuery("");
-								searchField.current?.focus();
-							}}
-							icon={({ color, size }) => <X color={color} size={size} />}
-							size={16}
-							testID={CONTROL.sidebarSearchClear}
-						/>
-					)}
-				</Pressable>
+			<WorkspaceSearchRow
+				query={query}
+				setQuery={setQuery}
+				fieldTestID={CONTROL.sidebarSearchField}
+			>
 				{/* Hidden while the empty state's own "New chat" is on screen — the
 				 *  same no-duplicate rule the old full-bleed row followed
 				 *  (`noSessionsYet`). */}
@@ -1016,7 +1098,7 @@ export const ConversationsPane = ({
 						testID={CONTROL.sidebarClose}
 					/>
 				) : null}
-			</View>
+			</WorkspaceSearchRow>
 
 			{notice ? (
 				<View className="px-4 pb-1">

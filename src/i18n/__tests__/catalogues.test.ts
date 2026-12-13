@@ -46,6 +46,8 @@ import refusalContext from "@/i18n/catalogues/en/mobile.refusal.context.json";
 import refusal from "@/i18n/catalogues/en/mobile.refusal.json";
 import remoteSessionsContext from "@/i18n/catalogues/en/mobile.remote_sessions.context.json";
 import remoteSessions from "@/i18n/catalogues/en/mobile.remote_sessions.json";
+import sampleContext from "@/i18n/catalogues/en/mobile.sample.context.json";
+import sample from "@/i18n/catalogues/en/mobile.sample.json";
 import schedulesContext from "@/i18n/catalogues/en/mobile.schedules.context.json";
 import schedules from "@/i18n/catalogues/en/mobile.schedules.json";
 import sessionContext from "@/i18n/catalogues/en/mobile.session.context.json";
@@ -189,6 +191,12 @@ const NAMESPACES = [
 		// O3-b +23: the list's error/empty copy (3) and Project detail plus its
 		// milestone editor (20) (36 + 23 = 59, counted over the en JSON).
 		expected: 59,
+	},
+	{
+		name: "mobile.sample",
+		messages: sample,
+		context: sampleContext,
+		expected: 29,
 	},
 	{
 		name: "mobile.schedules",

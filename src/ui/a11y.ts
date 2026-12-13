@@ -61,6 +61,20 @@ export type A11yRole = (typeof ROLE)[keyof typeof ROLE];
  * rewrite.
  */
 export const SCREEN = {
+	// Offline workspace. These never identify a relay route or a real account.
+	sampleHome: "sample-home",
+	sampleInbox: "sample-inbox",
+	samplePast: "sample-past",
+	sampleBridge: "sample-bridge",
+	sampleProject: "sample-project",
+	sampleLibrary: "sample-library",
+	sampleDocument: "sample-document",
+	sampleSchedules: "sample-schedules",
+	sampleSettings: "sample-settings",
+	sampleSession: "sample-session",
+	sampleAgent: "sample-agent",
+	sampleChat: "sample-chat",
+
 	/** Team Bridge is hub-owned: these selectors remain stable without a relay connection. */
 	teamBridgeList: "team-bridge-list",
 	/* The public community client (RFC v2.4; dark behind EXPO_PUBLIC_COMMUNITY). */
@@ -171,6 +185,42 @@ export const EMPTY = {
  * identifier is typed as a literal where a constant exists.
  */
 export const CONTROL = {
+	// Offline workspace. These never identify a relay route or a real account.
+	welcomeSample: "welcome-sample",
+	sampleAddMilestone: "sample-add-milestone",
+	sampleAssetChat: "sample-asset-chat",
+	sampleAssetDescription: "sample-asset-description",
+	sampleAssetEdit: "sample-asset-edit",
+	sampleAssetName: "sample-asset-name",
+	sampleAssetSave: "sample-asset-save",
+	sampleBack: "sample-back",
+	sampleDefaults: "sample-defaults",
+	sampleExit: "sample-exit",
+	sampleFind: "sample-find",
+	sampleFindInput: "sample-find-input",
+	sampleLibrarySearch: "sample-library-search",
+	sampleMilestoneName: "sample-milestone-name",
+	sampleMilestoneSave: "sample-milestone-save",
+	sampleNew: "sample-new",
+	sampleOpenBridge: "sample-open-bridge",
+	sampleOpenInbox: "sample-open-inbox",
+	sampleOpenLibrary: "sample-open-library",
+	sampleOpenPast: "sample-open-past",
+	sampleOpenProject: "sample-open-project",
+	sampleOpenSchedules: "sample-open-schedules",
+	sampleOpenSettings: "sample-open-settings",
+	samplePin: "sample-pin",
+	sampleProfileMessage: "sample-profile-message",
+	sampleReset: "sample-reset",
+	sampleResume: "sample-resume",
+	sampleRoomNotifications: "sample-room-notifications",
+	sampleScheduleChat: "sample-schedule-chat",
+	sampleScheduleToggle: "sample-schedule-toggle",
+	sampleSearch: "sample-search",
+	sampleSettingsReset: "sample-settings-reset",
+	sampleShowEnded: "sample-show-ended",
+	sampleViewOptions: "sample-view-options",
+
 	/** The remote-conversation admission gate's Back and Try again (PR #271). */
 	remoteSessionBack: "remote-session-back",
 	remoteSessionRetry: "remote-session-retry",
@@ -934,6 +984,26 @@ export const CONTROL = {
  * a state ("the certificate was rejected") without inventing a control for it.
  */
 export const SURFACE = {
+	// Offline workspace. These never identify a relay route or a real account.
+	sampleAgentResult: "sample-agent-result",
+	sampleStream: "sample-stream",
+	sampleTranscript: "sample-transcript",
+	sampleTasks: "sample-tasks",
+	sampleAgents: "sample-agents",
+	sampleComposer: "sample-composer",
+	sampleResetConfirm: "sample-reset-confirm",
+	sampleMessages: "sample-messages",
+	sampleBridgeComposer: "sample-bridge-composer",
+	sampleNotifySheet: "sample-notify-sheet",
+	sampleProfile: "sample-profile",
+	sampleCaughtUp: "sample-caught-up",
+	sampleViewSheet: "sample-view-sheet",
+	sampleMilestoneEditor: "sample-milestone-editor",
+	sampleDocumentBody: "sample-document-body",
+	sampleAssetEditor: "sample-asset-editor",
+	sampleModels: "sample-models",
+	sampleEfforts: "sample-efforts",
+
 	/** Radient Guard: the consent card's sheet, the stop-sharing confirm, the
 	 *  non-Team card, a write's result line and the inbox's pinned row. */
 	guardConsentSheet: "guard-consent-sheet",
@@ -1477,6 +1547,13 @@ export const SURFACE = {
  * renderer is the drift the families exist to prevent.
  */
 export const IDENTIFIER_FAMILIES: readonly string[] = [
+	"sample-session-",
+	"sample-project-",
+	"sample-room-",
+	"sample-actions-",
+	"sample-profile-",
+	"sample-notify-",
+
 	// One show/hide switch per drawer section, keyed by the section's own key.
 	"settings-sidebar-section-",
 	// Hub identities, never list indices, keep directory and thread selectors stable across refreshes.
@@ -1489,6 +1566,7 @@ export const IDENTIFIER_FAMILIES: readonly string[] = [
 	"team-bridge-chief-",
 	"team-bridge-org-",
 	"team-bridge-message-",
+	"team-bridge-reply-thread-open-",
 	// Community rows are keyed by server ids (community, channel, public profile, request, approval, message).
 	"community-row-",
 	"community-featured-",
@@ -2282,6 +2360,15 @@ export const themeCardId = (themeId: string): string => `theme-card-${themeId}`;
  *  row without the screen inventing a second naming scheme. */
 export const sessionRowId = (sessionId: string): string =>
 	`session-row-${sessionId}`;
+
+export const sampleSessionId = (id: string): string => `sample-session-${id}`;
+export const sampleProjectSessionId = (id: string): string =>
+	`sample-project-${id}`;
+export const sampleRoomId = (id: string): string => `sample-room-${id}`;
+export const sampleActionsId = (id: string): string => `sample-actions-${id}`;
+export const sampleProfileId = (id: string): string => `sample-profile-${id}`;
+export const sampleNotificationOptionId = (id: string): string =>
+	`sample-notify-${id}`;
 
 /** Settings → Sidebar's show/hide switch for one drawer section, keyed by the
  *  section's own key (`pinned`, `running`, …). Family `settings-sidebar-section-`. */

@@ -178,7 +178,16 @@ describe("sidebar chrome (relay session-list.chrome)", () => {
 			PANE.indexOf("---- the header row (record §2.5)"),
 			PANE.indexOf("{notice ? ("),
 		);
-		expect(header).toContain("testID={CONTROL.sidebarSearch}");
+		expect(header).toContain("<WorkspaceSearchRow");
+		expect(header).toContain("fieldTestID={CONTROL.sidebarSearchField}");
+		const search = PANE.slice(
+			PANE.indexOf("export function WorkspaceSearchRow("),
+			PANE.indexOf("export const ConversationsPane = ("),
+		);
+		expect(search).toContain("testID={CONTROL.sidebarSearch}");
+		expect(search.indexOf("{children}")).toBeGreaterThan(
+			search.indexOf("</Pressable>"),
+		);
 		expect(header).toContain("testID={CONTROL.sidebarNewChat}");
 		expect(header).toContain("testID={CONTROL.sidebarClose}");
 		expect(PANE).not.toContain("<NavigationMark");

@@ -660,7 +660,7 @@ export default function ProjectDetail() {
  * the derived status as a WORD, so the checkbox's own `checked` is never the
  * only channel (`docs/ux/audit-rubric.md` U-03).
  */
-const MilestoneRow = ({
+export const MilestoneRow = ({
 	milestone,
 	busy,
 	onToggle,
