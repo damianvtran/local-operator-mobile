@@ -118,7 +118,14 @@ export function createRelayClient(
 		 * the platform jar keeps `lop_mobile` and the app never reads it. */
 		onResponse,
 	});
-	return new RelayEndpoints(http);
+	return new RelayEndpoints(http, async (bytes) => {
+		// Hermes lacks WebCrypto on some devices. Keep platform modules out
+		// of the protocol layer and hash the decoded bytes, never base64 text.
+		if (globalThis.crypto?.subtle)
+			return globalThis.crypto.subtle.digest("SHA-256", bytes);
+		const native = await import("expo-crypto");
+		return native.digest(native.CryptoDigestAlgorithm.SHA256, bytes);
+	});
 }
 
 export interface CustomRouteSignIn {

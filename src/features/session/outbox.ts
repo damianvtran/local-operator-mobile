@@ -91,13 +91,15 @@ import {
 import {
 	type ChildTarget,
 	type ContinuationEnvelope,
-	canonicalChildTarget,
 	isRelayError,
+	payloadKeyOf,
 	type RelayEndpoints,
 	RelayError,
 	type RetryEnvelopeStore,
 	type SendCommandInput,
+	type SendIdentity,
 	type SendResult,
+	sameSend,
 	sendPersistedCommand,
 	transportError,
 	wireSessionOf,
@@ -339,7 +341,7 @@ interface Job {
 	client: CommandClient | null;
 	/** The composer's draft identity while the first attempt is attached, so a
 	 *  double tap joins it instead of being refused. */
-	payload: string | null;
+	payload: SendIdentity | null;
 	/** The composer awaiting the first attempt; `null` once detached. */
 	attached: Deferred<OutboxOutcome> | null;
 	since: number;
@@ -350,20 +352,6 @@ interface Job {
 	/** Resolves whenever an attempt finishes; awaited by `discard` and drains. */
 	idle: Promise<void>;
 	markIdle: () => void;
-}
-
-function payloadOf(input: OutboxSendInput): string {
-	return JSON.stringify([
-		input.envelope?.command_id ?? null,
-		input.op,
-		input.text,
-		(input.images ?? []).map((image) => [image.mime_type, image.data_b64]),
-		input.input_mode ?? null,
-		input.input_path ?? null,
-		input.expand_skills === true,
-		/* The child addressed is identity too (`send-command.ts`'s key agrees). */
-		input.child !== undefined ? canonicalChildTarget(input.child) : null,
-	]);
 }
 
 /** Refusal for a DIFFERENT instruction while the outbox owns this session's
@@ -462,7 +450,7 @@ export class Outbox {
 			const sameCommand =
 				input.envelope !== undefined &&
 				existing.entry.commandId === input.envelope.command_id;
-			const sameDraft = existing.payload === payloadOf(input);
+			const sameDraft = sameSend(existing.payload, payloadKeyOf(input));
 			if (!sameCommand && !sameDraft)
 				return Promise.reject(outboxBusy(input.sessionId));
 			/* The composer's Retry on a send the outbox already owns: one attempt
@@ -478,7 +466,7 @@ export class Outbox {
 			client: input.client as CommandClient,
 			commandId: input.envelope?.command_id ?? null,
 			phase: "sending",
-			payload: payloadOf(input),
+			payload: payloadKeyOf(input),
 		});
 		const attached = deferred<OutboxOutcome>();
 		job.attached = attached;
@@ -652,7 +640,7 @@ export class Outbox {
 			client: CommandClient | null;
 			commandId: string | null;
 			phase: OutboxEntry["phase"];
-			payload: string | null;
+			payload: SendIdentity | null;
 		},
 	): Job {
 		const job: Job = {

@@ -102,6 +102,8 @@ export interface RelayRequest {
 	path?: string;
 	/** JSON body. Serialised once and reused, never re-encoded per attempt. */
 	body?: unknown;
+	/** Authenticated opaque image bytes: no multipart framing or JSON. */
+	binary?: ArrayBuffer;
 	/** Form body for `POST /login`, which the relay only accepts as
 	 *  `application/x-www-form-urlencoded`. */
 	form?: Record<string, string>;
@@ -915,7 +917,9 @@ function buildHeaders(
 		request.multipart !== undefined
 	) {
 		/* no content-type: the platform supplies `multipart/form-data; boundary=…` */
-	} else if (request.body !== undefined)
+	} else if (request.binary !== undefined)
+		headers["content-type"] = "application/octet-stream";
+	else if (request.body !== undefined)
 		headers["content-type"] = CONTENT_TYPE_JSON;
 	if (auth.cookie) headers.cookie = auth.cookie;
 	if (auth.origin) headers.origin = auth.origin;
@@ -927,7 +931,10 @@ function buildHeaders(
 	return headers;
 }
 
-function serialiseBody(request: RelayRequest): string | FormData | undefined {
+function serialiseBody(
+	request: RelayRequest,
+): string | FormData | ArrayBuffer | undefined {
+	if (request.binary !== undefined) return request.binary;
 	if (request.form) {
 		/* The relay's login route only reads a form body; `URLSearchParams` escapes
 		 * it the way a browser would, which is what the daemon's parser expects. */

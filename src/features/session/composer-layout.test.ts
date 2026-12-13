@@ -557,8 +557,13 @@ describe("the card's icon controls (issue #325)", () => {
 		expect(plan).toContain("moreRows,");
 		/* More is shown for its own rows or a displaced control, never empty. */
 		expect(code).toContain(
-			"const moreRows = moreHasRows({ context: !!contextLabel, cost: !!costLabel, queued: queuedCount, questions: questions !== null, identity: identityRow !== null, });",
+			"const moreRows = !!onOpenQueue || moreHasRows({ context: !!contextLabel, cost: !!costLabel, queued: queuedCount, questions: questions !== null, identity: identityRow !== null, });",
 		);
+		expect(code).toContain(
+			"const queuedChip = onOpenQueue ? null : queuedChipFor(dictationLargeText, null);",
+		);
+		expect(code).toContain("{queuedCount > 0 || onOpenQueue ? (");
+		expect(code).toContain("{onOpenQueue && queuedCount > 0 ? (");
 		expect(zone).toContain('controlsPlan.trailing === "more" ? (');
 	});
 

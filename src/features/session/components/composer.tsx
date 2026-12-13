@@ -379,10 +379,10 @@ export type ComposerProps = {
 	 *  passes this wherever it has no activity line above the composer to carry
 	 *  the count (a tablet, short landscape) — on those layouts nothing else on
 	 *  screen says a message is waiting (review round 1, M1). Off by default:
-	 *  the home states its queue on its own line, and a portrait phone on the
+	 *  the home paints queued rows in the transcript, and a portrait phone on the
 	 *  activity line, and a second copy on the card would only take the model's
 	 *  width. Short landscape wide enough for the compact strip shows the count
-	 *  there whatever this says. */
+	 *  there unless the host owns a queue sheet. */
 	queueOnCard?: boolean;
 	onOpenQueue?: () => void;
 	/** The More sheet's Questions row, or `null` while the session has no ask
@@ -2049,7 +2049,11 @@ export const Composer = ({
 				</Text>
 			</Pressable>
 		) : null;
-	const queuedChip = queuedChipFor(dictationLargeText, null);
+	// Home already shows each pending row. Keep its queue inside More even
+	// in compact landscape, rather than shifting the toolbar on each save.
+	const queuedChip = onOpenQueue
+		? null
+		: queuedChipFor(dictationLargeText, null);
 
 	/* WHAT FITS ON THE CARD'S CONTROLS ROW (issue #325). The zone between
 	 *  attach and the mic/send cluster holds the folder and run-settings ICONS
@@ -2059,13 +2063,17 @@ export const Composer = ({
 	 *  row) has no shape to take. `composerControlsPlan` decides who fits from
 	 *  the zone's width, which is `flex-1` between fixed siblings and so cannot
 	 *  feed itself; what does not fit becomes a row in More. */
-	const moreRows = moreHasRows({
-		context: !!contextLabel,
-		cost: !!costLabel,
-		queued: queuedCount,
-		questions: questions !== null,
-		identity: identityRow !== null,
-	});
+	// The queue sheet's host always has a count row, including at zero.
+	// This keeps More (and its neighbouring controls) in place across ACKs.
+	const moreRows =
+		!!onOpenQueue ||
+		moreHasRows({
+			context: !!contextLabel,
+			cost: !!costLabel,
+			queued: queuedCount,
+			questions: questions !== null,
+			identity: identityRow !== null,
+		});
 	const queuedOnCard = queueOnCard && queuedCount > 0;
 	const controlsPlan = composerControlsPlan({
 		width: zoneWidth,
@@ -3009,7 +3017,7 @@ export const Composer = ({
 						value={costLabel}
 					/>
 				) : null}
-				{queuedCount > 0 ? (
+				{queuedCount > 0 || onOpenQueue ? (
 					<View>
 						<ContextRow
 							label={t("mobile.chrome.composer.row_queue")}
@@ -3017,7 +3025,7 @@ export const Composer = ({
 								count: queuedCount,
 							})}
 						/>
-						{onOpenQueue ? (
+						{onOpenQueue && queuedCount > 0 ? (
 							<Button
 								variant="quiet"
 								label={t("mobile.chrome.composer.open_queue")}
