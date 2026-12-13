@@ -7,6 +7,11 @@ import {
 	AskChipDrawnContext,
 	AskChipHostContext,
 } from "@/features/session/ask-chip-host";
+import {
+	ChecklistContext,
+	type ChecklistState,
+	createChecklist,
+} from "@/features/session/checklist";
 import type { AssistantPart } from "@/features/session/inline-ui-parts";
 import { useStreamArrival } from "@/features/session/stream-arrival";
 import { installDomShim } from "@/testing/dom-shim";
@@ -15,6 +20,7 @@ import { TYPE_STEPS, type TypeStepName } from "@/ui/tokens.gen";
 // Mount the real block/inline component tree; only native adapters/providers are
 // replaced. This proves dispatch/actions, not native layout (browser/device QA).
 const host = vi.hoisted(() => ({
+	tasks: new Map<string, { press?: () => void; checked?: boolean }>(),
 	links: [] as {
 		label: string;
 		press: (event: {
@@ -136,17 +142,24 @@ vi.mock("react-native", async () => {
 			onPress,
 			accessible,
 			accessibilityRole,
+			accessibilityState,
 			"aria-expanded": expanded,
 			accessibilityLabel,
 		}: {
 			children: ReactNode;
 			onLongPress?: () => void;
 			onPress?: () => void;
+			accessibilityState?: { checked?: boolean };
 			"aria-expanded"?: boolean;
 			accessibilityLabel?: string;
 			accessible?: boolean;
 			accessibilityRole?: string;
 		}) => {
+			if (accessibilityRole === "checkbox" && accessibilityLabel)
+				host.tasks.set(accessibilityLabel, {
+					press: onPress,
+					checked: accessibilityState?.checked,
+				});
 			if (onLongPress) host.copies.push(onLongPress);
 			host.pressables.push({
 				accessible,
@@ -510,6 +523,64 @@ describe("rendered assistant markdown dispatch", () => {
 		host.copies = [];
 		host.pressables = [];
 		host.open.mockClear();
+	});
+	it("binds nested tasks after a widget and keeps examples and links independent", async () => {
+		await withWebMount(async ({ root }) => {
+			host.tasks.clear();
+			const send = vi.fn();
+			const store = createChecklist(async (change): Promise<ChecklistState> => {
+				if (!change) return { revision: 0, items: {} };
+				send(change);
+				return {
+					revision: 1,
+					items: { answer: { 3: { ...change, revision: 1 } } },
+				};
+			});
+			const assistantParts: AssistantPart[] = [
+				{ kind: "markdown", text: "# Packing list\n- [ ] Tea\n- [x] Coffee\n" },
+				{ kind: "ui", value: { type: "bar", title: "A", data: [["A", 1]] } },
+				{
+					kind: "markdown",
+					text: "- [X] Coffee\n  - [ ] **Cup** [link](https://example.test)\n- bullet\n\n```md\n- [ ] Code\n```\n- [ ] 🍵",
+				},
+			];
+			await act(async () =>
+				root.render(
+					createElement(
+						ChecklistContext.Provider,
+						{ value: store },
+						createElement(Markdown, {
+							messageId: "answer",
+							text: "fallback",
+							assistantParts,
+						}),
+					),
+				),
+			);
+			expect([...host.tasks.keys()]).toEqual([
+				"Tea",
+				"Coffee",
+				"Cup link",
+				"🍵",
+			]);
+			expect(host.tasks.get("Coffee")?.checked).toBe(true);
+			expect(host.tasks.get("Tea")?.checked).toBe(false);
+			host.links[0]?.press({
+				stopPropagation: vi.fn(),
+				preventDefault: vi.fn(),
+			});
+			expect(host.open).toHaveBeenCalledOnce();
+			expect(send).not.toHaveBeenCalled();
+			await act(async () => host.tasks.get("Cup link")?.press?.());
+			expect(send).toHaveBeenCalledWith({
+				message_id: "answer",
+				source: "1a9c9c70",
+				checked: true,
+				expected_revision: 0,
+				index: 3,
+			});
+			expect(host.tasks.get("Cup link")?.checked).toBe(true);
+		});
 	});
 	it("places typed blocks between exact prose and never interprets a literal lop-ui fence", () => {
 		const legacy = '```lop-ui\n{"title":"Source code"}\n```';

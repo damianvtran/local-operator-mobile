@@ -15,6 +15,8 @@
  * `components/` directory already keeps between logic and its rendering.
  */
 
+import type { ChecklistMarker } from "./checklist";
+
 /** The opening/closing fence, the renderer's own pattern moved verbatim:
  *  `parseMarkdown` uses it both to open a block and to find a paragraph's end, so
  *  a fence this does not match is a fence the transcript does not draw either. */
@@ -45,6 +47,7 @@ export type Block =
 			items: string[];
 			indents?: number[];
 			markers?: string[];
+			tasks?: (ChecklistMarker | undefined)[];
 	  }
 	| { kind: "quote"; text: string }
 	| { kind: "table"; header: string[]; rows: string[][] }
@@ -185,8 +188,12 @@ export const parseMarkdown = (
 	text: string,
 	checkpoint?: (offset: number, blockCount: number) => void,
 	blockStart?: (offset: number) => void,
+	// Only settled assistant prose gets a binding. Never cache a row id by
+	// text: a revision with identical Markdown owns an independent list.
+	taskAt?: (line: number) => ChecklistMarker | undefined,
 ): Block[] => {
 	const cacheable =
+		taskAt === undefined &&
 		checkpoint === undefined &&
 		blockStart === undefined &&
 		text.length <= MARKDOWN_CACHE_MAX_LEN;
@@ -272,6 +279,7 @@ export const parseMarkdown = (
 		const ordered = bullet ? null : ORDERED.exec(line);
 		if (bullet || ordered) {
 			const isOrdered = ordered !== null;
+			const firstLine = index;
 			const items: string[] = [];
 			const indents: number[] = [];
 			const markers: string[] = [];
@@ -295,6 +303,9 @@ export const parseMarkdown = (
 				kind: "list",
 				ordered: isOrdered,
 				items,
+				...(taskAt
+					? { tasks: items.map((_, i) => taskAt(firstLine + i)) }
+					: {}),
 				...(indents.some((indent) => indent > 0) ? { indents } : {}),
 				...(!plainMarkers ? { markers } : {}),
 			});
