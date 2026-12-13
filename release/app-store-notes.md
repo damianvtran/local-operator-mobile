@@ -1,9 +1,8 @@
 ---
-version: 0.1.15
+version: 0.1.16
 ---
 
-Your photo and caption now appear in the conversation right after you tap Send, even while the photo is still uploading.
+With your apps up to date, reading a new Team Bridge message on another device clears its notification on your phone.
 
-- With the latest version of Local Operator on your computer, large photos can upload in smaller parts when needed, without extra compression.
-- Queue controls are now under More, so the toolbar shifts less as the queue changes.
-- Photos you open from a conversation now appear centred on the screen.
+- Notifications for other messages stay in place.
+- If your phone misses an update in the background, your notifications catch up the next time you open Local Operator.
