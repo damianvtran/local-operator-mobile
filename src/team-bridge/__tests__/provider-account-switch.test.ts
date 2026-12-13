@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +8,7 @@ import {
 	cachedAttachment,
 	loadAttachment,
 } from "@/team-bridge/attachments";
+import { conversation, message, status, TENANT } from "./fixtures";
 
 /*
  * R1-01: the image cache must not survive a DIRECT account replacement (A→B
@@ -35,7 +37,14 @@ vi.mock("react-native", () => ({
 	Platform: { OS: "web" },
 	AppState: {
 		currentState: "active",
-		addEventListener: () => ({ remove() {} }),
+		addEventListener: (_event: string, listener: (state: string) => void) => {
+			tray.stateChanged = listener;
+			return {
+				remove() {
+					tray.stateChanged = undefined;
+				},
+			};
+		},
 	},
 }));
 vi.mock("expo-router", () => ({ useRouter: () => ({ push() {} }) }));
@@ -57,8 +66,30 @@ vi.mock("@/features/auth/connection-provider", () => ({
 		radientRetirementAccessToken: async () => null,
 	}),
 }));
+const tray = vi.hoisted(() => ({
+	stateChanged: undefined as ((state: string) => void) | undefined,
+	presented: vi.fn(),
+	dismiss: vi.fn(async (_id: string) => undefined),
+}));
 vi.mock("@/notifications/native", () => ({
-	loadNotifications: async () => null,
+	loadNotifications: async () =>
+		tray.presented.getMockImplementation()
+			? {
+					getPresentedNotificationsAsync: tray.presented,
+					dismissNotificationAsync: tray.dismiss,
+					setBadgeCountAsync: async () => true,
+				}
+			: null,
+}));
+vi.mock("@/notifications/install-id", () => ({
+	readInstallRecord: async () => ({
+		install_id: "0123456789abcdef0123456789abcdef",
+	}),
+}));
+vi.mock("expo-crypto", () => ({
+	CryptoDigestAlgorithm: { SHA256: "SHA-256" },
+	digestStringAsync: async (_algorithm: string, input: string) =>
+		createHash("sha256").update(input).digest("hex"),
 }));
 vi.mock("@/team-bridge/push", () => ({
 	createBackoffRetry: () => ({
@@ -165,10 +196,136 @@ afterEach(async () => {
 	connection.forcedRefreshes = 0;
 	connection.waitForAccess = null;
 	connection.coldStartSettled = false;
+	tray.presented.mockReset();
+	tray.dismiss.mockReset();
+	vi.useRealTimers();
 	resetBackgroundUnreadScopeForTests();
 });
 
 describe("Team Bridge provider account boundary", () => {
+	it("a remote read clears only proven delivered items even at the same total", async () => {
+		vi.useFakeTimers();
+		connection.coldStartSettled = true;
+		connection.radientAccountId = "acct_a";
+		let cursor = 0;
+		const banner = (
+			id: string,
+			seq: number,
+			extra: Record<string, unknown> = {},
+		) => ({
+			request: {
+				identifier: id,
+				content: {
+					data: {
+						v: 1,
+						type: "team_bridge_message",
+						tenant_id: TENANT,
+						conversation_id: "bcv_channel_general",
+						message_id: id,
+						seq,
+						read_binding: createHash("sha256")
+							.update(
+								`tb-read-v1\n0123456789abcdef0123456789abcdef\nacct_a\n${id}`,
+							)
+							.digest("hex")
+							.slice(0, 32),
+						...extra,
+					},
+				},
+			},
+		});
+		const first = banner("msg_1", 1);
+		expect(first.request.content.data.read_binding).toBe(
+			"1468f8484e67255038ed19e4ef85c3a8",
+		);
+		tray.presented.mockResolvedValue([
+			first,
+			banner("new", 5),
+			banner("wrong-org", 1, { tenant_id: "other" }),
+			banner("wrong-account", 1, { read_binding: "a".repeat(32) }),
+			banner("legacy", 1, { read_binding: undefined }),
+			banner("malformed", 1, { thread_root_id: "/bad" }),
+			banner("reply", 2, { thread_root_id: "r" }),
+			banner("sibling", 3, { thread_root_id: "other" }),
+			banner("computer", 1, { type: "completion", computer: "cmp" }),
+		]);
+		const transport = vi.fn(async (input: string) => {
+			const url = new URL(input);
+			const result = url.pathname.endsWith("/status")
+				? status()
+				: url.pathname.endsWith("/replies")
+					? {
+							root: message(1, "acct_b", "2026-10-21T15:00:00Z", {
+								id: url.pathname.split("/").at(-2) ?? "r",
+								thread_last_read_seq:
+									url.pathname.endsWith("/r/replies") && cursor ? 2 : 0,
+							}),
+							replies: [],
+						}
+					: url.searchParams.get("scope") === "account"
+						? {
+								total: 1,
+								organizations: [
+									{
+										tenant_id: TENANT,
+										tenant_name: "Example Org",
+										eligible: true,
+										unread: 1,
+									},
+								],
+							}
+						: {
+								total: 1,
+								conversations: [
+									{
+										conversation_id: "bcv_channel_general",
+										last_read_seq: cursor,
+										latest_seq: 5,
+										unread_count: 1,
+										muted: false,
+									},
+								],
+							};
+			return new Response(JSON.stringify({ msg: "ok", result }));
+		});
+		vi.stubGlobal("fetch", transport);
+		root = createRoot(host());
+		await render();
+		await vi.advanceTimersByTimeAsync(0);
+		await captured().actions.refreshUnread();
+		const before = transport.mock.calls.length;
+		expect(captured().store.getState().totalUnread).toBe(1);
+		captured().actions.adopt(
+			conversation({ last_read_seq: 0, unread_count: 1 }),
+		);
+		expect(tray.dismiss).not.toHaveBeenCalled();
+		cursor = 4;
+		await vi.advanceTimersByTimeAsync(30_000);
+		await vi.waitFor(() =>
+			expect(
+				transport.mock.calls
+					.slice(before)
+					.map(([url]) => new URL(url).pathname),
+			).toHaveLength(4),
+		);
+
+		expect(tray.dismiss.mock.calls.map(([id]) => id).sort()).toEqual([
+			"msg_1",
+			"reply",
+		]);
+		expect(
+			captured().store.getState().orgs[TENANT]?.conversations[0]?.last_read_seq,
+		).toBe(4);
+		expect(captured().store.getState().totalUnread).toBe(1);
+		tray.stateChanged?.("background");
+		const paused = transport.mock.calls.length;
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(transport).toHaveBeenCalledTimes(paused);
+		tray.presented.mockResolvedValue([]);
+		tray.stateChanged?.("active");
+		await vi.advanceTimersByTimeAsync(0);
+		expect(transport.mock.calls.length).toBeGreaterThan(paused);
+	});
 	it.each(["A→B", "A→null→A"])(
 		"%s refuses work admitted AFTER disposal, including retained store/client references",
 		async (transition) => {

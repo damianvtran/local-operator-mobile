@@ -10,6 +10,7 @@ export const EmbeddedBridge = createContext<{
 	open: (target: Target) => void;
 	reply: (target: ReplyThreadTarget, compose: boolean) => void;
 	back: () => void;
+	directory: () => void;
 	drafts: Map<string, TeamBridgeDraft>;
 } | null>(null);
 export const useEmbeddedBridge = () => useContext(EmbeddedBridge);

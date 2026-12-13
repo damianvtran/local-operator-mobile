@@ -5,7 +5,10 @@ import { t } from "@/i18n";
 import { CONTROL, SURFACE } from "@/ui/a11y";
 import { Button } from "@/ui/components/button";
 
-const CONTACT = "https://radienthq.com/contact";
+// Do not embed the general contact page: its in-document router can reach
+// marketing pages without a load request the WebView could reject. The
+// dedicated form has no site navigation and must serve this exact URL.
+const REPORT_URL = "https://radienthq.com/mobile-report";
 const SUPPORT_EMAIL = "support@radienthq.com";
 
 // RNCWebChromeClient can grant a top-level document permissions already
@@ -15,12 +18,12 @@ const SUPPORT_EMAIL = "support@radienthq.com";
 // Radient's own form can collect data and show the outcome of a submission.
 export const contactDocument = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${CONTACT}; style-src 'unsafe-inline'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${REPORT_URL}; style-src 'unsafe-inline'; base-uri 'none'">
 <style>html,body,iframe{margin:0;border:0;width:100%;height:100%;display:block}</style>
-<iframe title="Radient" src="${CONTACT}" referrerpolicy="no-referrer" sandbox="allow-scripts allow-forms allow-same-origin" allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'; display-capture 'none'; payment 'none'"></iframe>`;
+<iframe title="Radient" src="${REPORT_URL}" referrerpolicy="no-referrer" sandbox="allow-scripts allow-forms allow-same-origin" allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'; display-capture 'none'; payment 'none'"></iframe>`;
 
 export const allowSupportNavigation = ({ url }: { url: string }) =>
-	url === "about:blank" || url === CONTACT;
+	url === "about:blank" || url === REPORT_URL;
 
 export default function SupportForm() {
 	const { height } = useWindowDimensions();
@@ -72,6 +75,7 @@ export default function SupportForm() {
 					allowUniversalAccessFromFileURLs={false}
 					geolocationEnabled={false}
 					allowsProtectedMedia={false}
+					sharedCookiesEnabled={false}
 					thirdPartyCookiesEnabled={false}
 					mixedContentMode="never"
 					cacheEnabled={false}
@@ -79,7 +83,7 @@ export default function SupportForm() {
 					startInLoadingState
 					onError={() => setFailed(true)}
 					onHttpError={({ nativeEvent }) => {
-						if (nativeEvent.url === CONTACT) setFailed(true);
+						if (nativeEvent.url === REPORT_URL) setFailed(true);
 					}}
 					onRenderProcessGone={() => setFailed(true)}
 				/>

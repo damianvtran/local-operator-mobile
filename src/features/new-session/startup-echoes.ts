@@ -11,9 +11,8 @@ import type { StartupSnapshot } from "./startup-coordinator";
  * mobile, when I click to send it takes a while"). The transcript adopts the
  * session only once `POST /api/sessions/start` has returned an id, and the
  * reader's message reached the screen only after the continuation POST and the
- * stream's first frame after that. The message is now on screen from durable
- * admission — the moment the coordinator commits it to the outbox, which is the
- * relay's own rule ("the row is painted the instant the envelope is held").
+ * stream's first frame after that. The tap-time `saving` row and its
+ * durable successor share the command id; only the latter can dispatch.
  *
  * DERIVED, NOT A SECOND STORE. The coordinator already owns every fact a row
  * needs: the queue (admitted, not yet acknowledged), `delivered` (acknowledged,
@@ -38,7 +37,7 @@ import type { StartupSnapshot } from "./startup-coordinator";
  * delivered one.
  */
 export function startupEchoes(
-	snapshot: Pick<StartupSnapshot, "phase" | "queue" | "delivered">,
+	snapshot: Pick<StartupSnapshot, "phase" | "queue" | "delivered" | "saving">,
 ): PendingEcho[] {
 	const delivered = new Set(
 		snapshot.delivered.map((message) => message.command_id),
@@ -57,6 +56,14 @@ export function startupEchoes(
 				...echoOf(message, false),
 				...(failure ? { failure } : {}),
 			})),
+		...(snapshot.saving ?? [])
+			.filter(
+				(message) =>
+					!snapshot.queue.some(
+						(item) => item.command_id === message.command_id,
+					) && !delivered.has(message.command_id),
+			)
+			.map((message) => echoOf(message, false)),
 	];
 }
 

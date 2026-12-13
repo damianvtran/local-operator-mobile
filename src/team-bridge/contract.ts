@@ -513,6 +513,20 @@ export const readStateSchema = z.looseObject({
 });
 export type ReadState = z.infer<typeof readStateSchema>;
 
+/** A tenant read includes muted rows. Missing rows and totals are never receipts. */
+export const tenantUnreadSchema = z.looseObject({
+	conversations: z.array(
+		z.looseObject({
+			conversation_id: id,
+			last_read_seq: z.number().int().nonnegative(),
+			latest_seq: z.number().int().nonnegative(),
+			unread_count: z.number().int().nonnegative(),
+			muted: z.boolean(),
+		}),
+	),
+});
+export type TenantUnread = z.infer<typeof tenantUnreadSchema>;
+
 /** `GET /unread?scope=account`: the one aggregate the badge spends. */
 export const accountUnreadSchema = z.looseObject({
 	total: z.number().int().nonnegative(),

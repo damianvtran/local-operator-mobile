@@ -6,6 +6,7 @@ import { useTeamBridge, useTeamBridgeState } from "@/team-bridge/provider";
 import { CONTROL, SURFACE, teamBridgeUnblockId } from "@/ui/a11y";
 import { Button } from "@/ui/components/button";
 import { Sheet } from "@/ui/components/sheet";
+import { useComposedDir } from "@/ui/direction";
 
 export function BlockSheet({
 	tenantId,
@@ -17,6 +18,7 @@ export function BlockSheet({
 	onClose: () => void;
 }) {
 	const { actions } = useTeamBridge();
+	const direction = useComposedDir();
 	const viewer = useTeamBridgeState((s) => s.selfAccountId);
 	const blocked = useTeamBridgeState((s) => s.blocked.get(tenantId));
 	const [busy, setBusy] = useState<string | null>(null);
@@ -39,17 +41,15 @@ export function BlockSheet({
 			visible
 			onClose={onClose}
 			testID={SURFACE.blockSheet}
-			title={t(
-				person ? "mobile.safety.block.action" : "mobile.safety.block.manage",
-			)}
+			titleDir={direction}
+			title={
+				person
+					? t("mobile.safety.block.confirm", { person: person.label })
+					: t("mobile.safety.block.manage")
+			}
 		>
 			<View className="gap-3">
-				{person && (
-					<Text className="text-heading text-ink">
-						{t("mobile.safety.block.confirm", { person: person.label })}
-					</Text>
-				)}
-				<Text className="text-body-sm text-ink-muted">
+				<Text className="text-body text-ink">
 					{t("mobile.safety.block.scope")}
 				</Text>
 				{error && (
@@ -60,7 +60,11 @@ export function BlockSheet({
 				{person ? (
 					<Button
 						testID={CONTROL.blockConfirm}
-						label={t("mobile.safety.block.action")}
+						labelDir={direction}
+						variant="outline"
+						label={t("mobile.safety.block.confirm_action", {
+							person: person.label,
+						})}
 						disabled={!!busy}
 						loading={!!busy}
 						onPress={() => void change(person, true)}
@@ -97,12 +101,18 @@ export function BlockSheet({
 	);
 }
 
-export function ManageBlocks({ tenantId }: { tenantId: string }) {
+export function ManageBlocks({
+	tenantId,
+	primary = false,
+}: {
+	tenantId: string;
+	primary?: boolean;
+}) {
 	const [open, setOpen] = useState(false);
 	return (
-		<View className="px-4 py-2">
+		<View className={primary ? undefined : "px-4 py-2"}>
 			<Button
-				variant="quiet"
+				variant={primary ? "primary" : "quiet"}
 				testID={CONTROL.blockManage}
 				label={t("mobile.safety.block.manage")}
 				onPress={() => setOpen(true)}

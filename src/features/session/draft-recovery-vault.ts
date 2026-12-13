@@ -1,3 +1,5 @@
+import { PHOTO_RECORD_CHARS } from "@/relay/image-limits";
+
 export interface RecoveryStore {
 	get(key: string): Promise<string | null>;
 	set(key: string, value: string): Promise<void>;
@@ -213,7 +215,7 @@ export class DraftRecoveryVault {
 				if (this.pending.get(key) === entry) this.pending.delete(key);
 				const raw =
 					typeof entry.value === "function" ? entry.value() : entry.value;
-				if (raw !== null && raw.length > 16 * 1024 * 1024)
+				if (raw !== null && raw.length > PHOTO_RECORD_CHARS)
 					throw new Error("recovery draft capacity reached");
 				const write =
 					raw === null

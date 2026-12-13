@@ -23,9 +23,29 @@
 		"role": "heading",
 		"note": "Confirmation heading. {person} is the person’s display name."
 	},
+	"mobile.safety.block.confirm_action": {
+		"role": "button",
+		"note": "Confirms the local block. {person} is the person’s display name."
+	},
 	"mobile.safety.block.scope": {
 		"role": "help",
 		"note": "Explain the scope of a local block, including the limitations. Also displayed in the list of blocked people."
+	},
+	"mobile.safety.block.hidden": {
+		"role": "heading",
+		"note": "Shown instead of a direct conversation or reply thread hidden by a local block. No messages are shown."
+	},
+	"mobile.safety.block.reason": {
+		"role": "help",
+		"note": "Why this conversation is hidden. {person} is the display name stored in the reader’s local block list."
+	},
+	"mobile.safety.block.reason_unknown": {
+		"role": "help",
+		"note": "Fallback when a local block hides the conversation but we cannot identify one person by name."
+	},
+	"mobile.safety.block.back": {
+		"role": "button",
+		"note": "Leave a hidden conversation and open the Team Bridge directory, even from a notification."
 	},
 	"mobile.safety.block.manage": {
 		"role": "heading",
@@ -77,7 +97,23 @@
 	},
 	"mobile.safety.report.instructions": {
 		"role": "help",
-		"note": "Steps for the official support form. Message and Send message are the form field and button."
+		"note": "Only after a successful clipboard copy. Keep the English website labels Message, Name, Email and Send report exactly as shown. The reader submits manually. Lead with native script in Urdu."
+	},
+	"mobile.safety.report.blank_instructions": {
+		"role": "help",
+		"note": "Blank form, also after failed copy. Never suggest pasting. Keep the English website labels Message, Name, Email and Send report exactly as shown. Lead with native script in Urdu."
+	},
+	"mobile.safety.report.back": {
+		"role": "button",
+		"note": "Return from the web form (even on load error) to the local draft, keeping edits made in the app."
+	},
+	"mobile.safety.report.discard_title": {
+		"role": "heading",
+		"note": "Confirmation when closing a report with a changed local draft. Does not undo a copy or web submission."
+	},
+	"mobile.safety.report.discard": {
+		"role": "button",
+		"note": "Destructive action to close the sheet and discard the local draft. The other action is Cancel."
 	},
 	"mobile.safety.report.copy": {
 		"role": "button",

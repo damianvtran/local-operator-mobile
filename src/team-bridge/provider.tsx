@@ -36,6 +36,7 @@ import {
 	TEAM_BRIDGE_BADGE,
 } from "@/team-bridge/badge";
 import { createHubClient, type HubClient } from "@/team-bridge/client";
+import { deliveredBridgeMessages } from "@/team-bridge/delivered-reads";
 import { deviceBlocks } from "@/team-bridge/device-blocks";
 import { deviceNoticeDismissals } from "@/team-bridge/notice-dismissals";
 import {
@@ -56,6 +57,7 @@ import {
 } from "@/team-bridge/retirement";
 import {
 	accountIdFromToken,
+	CONVERSATIONS_FRESH_MS,
 	createTeamBridgeStore,
 	type TeamBridgeState,
 	type TeamBridgeStore,
@@ -195,6 +197,7 @@ export function TeamBridgeProvider({ children }: { children: ReactNode }) {
 			accessToken,
 			dismissals: deviceNoticeDismissals,
 			blocks: Platform.OS === "android" ? deviceBlocks : undefined,
+			delivered: deliveredBridgeMessages,
 		});
 		return {
 			...scope,
@@ -260,12 +263,37 @@ export function TeamBridgeProvider({ children }: { children: ReactNode }) {
 			backgroundUnreadScope(value),
 		);
 		void registerBackgroundNotificationTask();
+		let disposed = false;
+		const current = () => !disposed && value.isActive();
 		const refresh = () => {
-			void value.actions.refreshUnread();
+			if (!current()) return;
+			void value.actions.refreshUnread(current);
 			void value.registerPush().catch(() => undefined);
 		};
 		void value.actions.checkStatus().then(refresh);
+		// A silent push is best effort. While active, use the existing list
+		// freshness window even if no Bridge screen is mounted. Polling must
+		// never trigger device registration or run in the background.
+		let poll: ReturnType<typeof setInterval> | undefined;
+		const polling = (active: boolean) => {
+			clearInterval(poll);
+			if (active)
+				poll = setInterval(async () => {
+					if (!current()) return;
+					// Recover launch-offline without repeatedly asking a refused gate.
+					if (value.store.getState().gate === "unavailable")
+						await value.actions.checkStatus();
+					if (
+						current() &&
+						AppState.currentState === "active" &&
+						value.store.getState().gate === "open"
+					)
+						void value.actions.refreshUnread();
+				}, CONVERSATIONS_FRESH_MS);
+		};
+		polling(AppState.currentState === "active");
 		const subscription = AppState.addEventListener("change", (state) => {
+			polling(state === "active");
 			if (state === "active") {
 				// Re-write the known number at once (the OS may hold another), then
 				// the refresh's answer moves it through the store subscription.
@@ -273,7 +301,6 @@ export function TeamBridgeProvider({ children }: { children: ReactNode }) {
 				refresh();
 			}
 		});
-		let disposed = false;
 		let tokenSubscription: { remove: () => void } | undefined;
 		// Providers can rotate a token while the app is running, not just at launch.
 		void loadNotifications()
@@ -289,6 +316,7 @@ export function TeamBridgeProvider({ children }: { children: ReactNode }) {
 			.catch(() => undefined);
 		return () => {
 			disposed = true;
+			clearInterval(poll);
 			stopBackground();
 			subscription.remove();
 			tokenSubscription?.remove();
@@ -317,23 +345,35 @@ export function TeamBridgeProvider({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		// The ref, not `value`, so the once-per-process tap effect above reaches
 		// the CURRENT account's store after an account switch.
-		unreadRefresh.current = () => value.actions.refreshUnread();
+		if (
+			!fixture &&
+			(!connection.coldStartSettled || !connection.radientSignedIn)
+		)
+			return;
 		let disposed = false;
+		unreadRefresh.current = () => value.actions.refreshUnread();
 		let teardown: (() => void) | undefined;
 		// A Team Bridge push arriving while the app runs (foreground, or a
 		// background delivery the OS hands to JS) means unread moved: re-read the
 		// authoritative total rather than counting pushes (ADR 0006 §1.4).
-		void subscribeTeamBridgeReceived(() => {
-			void value.actions.refreshUnread();
-		}).then((stop) => {
+		void subscribeTeamBridgeReceived(
+			() => {
+				if (!disposed) void value.actions.refreshUnread();
+			},
+			() => {
+				if (!disposed && AppState.currentState === "active")
+					void value.actions.refreshUnread(() => !disposed);
+			},
+		).then((stop) => {
 			if (disposed) stop();
 			else teardown = stop;
 		});
 		return () => {
 			disposed = true;
+			unreadRefresh.current = () => Promise.resolve();
 			teardown?.();
 		};
-	}, [value]);
+	}, [value, fixture, connection.coldStartSettled, connection.radientSignedIn]);
 	return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

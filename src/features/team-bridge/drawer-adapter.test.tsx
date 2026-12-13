@@ -23,7 +23,7 @@ const SHRINKING_LABEL = /\b(min-w-0|shrink)\b/;
 type BridgeSlice = Pick<
 	TeamBridgeState,
 	"gate" | "unreadKnown" | "unreadFailed" | "totalUnread"
->;
+> & { blockLoadFailed?: boolean };
 type ViewProps = {
 	className?: string;
 	style?: Record<string, number>;
@@ -738,6 +738,19 @@ describe("the Bridge pane omits a duplicate close row and shows gate help (D3, U
 		);
 		expect(host.directory?.ground).toBe("canvas");
 	});
+	it("distinguishes a local block lookup failure and opens the full gate for retry", async () => {
+		host.platform = "android";
+		setBridge({ gate: "unavailable", blockLoadFailed: true });
+		await act(async () =>
+			root.render(<TeamBridgeDrawerPane onNavigate={vi.fn()} />),
+		);
+		expect(host.texts).toContain(t("mobile.safety.block.load_error"));
+		expect(host.texts).not.toContain(
+			t("mobile.team_bridge.gate.unavailable_help"),
+		);
+		await press(CONTROL.teamBridgeDrawerOpen);
+		expect(host.push).toHaveBeenCalledWith("/team-bridge");
+	});
 	it.each([
 		["signed_out", "mobile.team_bridge.gate.signed_out_help"],
 		["unavailable", "mobile.team_bridge.gate.unavailable_help"],
@@ -848,6 +861,7 @@ describe("a Bridge thread leads with the drawer, not back (TestFlight 773)", () 
 				<EmbeddedBridge.Provider
 					value={{
 						back,
+						directory: vi.fn(),
 						drafts: new Map(),
 						params: {},
 						open: vi.fn(),

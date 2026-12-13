@@ -49,6 +49,7 @@ import {
 	withdrawPendingEcho,
 } from "@/features/session/pending-echo";
 import type { SessionRelaySource } from "@/features/session/relay-source";
+import { afterPhotoPaint } from "@/features/session/send-paint";
 import { sendSlashCommand } from "@/features/session/send-slash";
 import {
 	skippedSkillsNotice,
@@ -313,6 +314,8 @@ export const useComposer = (input: {
 	);
 	const scope = authorization?.scope ?? null;
 	const storageIdentity = JSON.stringify([scope, slot]);
+	const currentStorage = useRef(storageIdentity);
+	currentStorage.current = storageIdentity;
 	const editor = input.editor;
 
 	/* ONE store per session, shared process-wide: two instances on one session
@@ -321,7 +324,12 @@ export const useComposer = (input: {
 	const envelopeStore = envelopeStoreFor(slot, scope);
 
 	const [privateDraft, setPrivateDraft] = useState("");
-	const draft = editor?.draft ?? privateDraft;
+	// Mask the submitted editor immediately, without persisting an empty
+	// replacement before the retry envelope is held. Edits during that gap
+	// belong to the next message, even if they repeat the previous caption.
+	const [preparing, setPreparing] = useState<string | null>(null);
+	const masked = preparing === storageIdentity;
+	const draft = masked ? "" : (editor?.draft ?? privateDraft);
 	/* Keyed by the session it was read for, not a bare boolean: a session switch
 	 * re-points this hook without remounting it, and a boolean left `true` from the
 	 * previous session would read the NEW session's still-unread draft as known.
@@ -334,31 +342,40 @@ export const useComposer = (input: {
 	 * clear is a one-line belt, not a repair of a seen defect. */
 	const [draftReadFor, setDraftReadFor] = useState<string | null>(null);
 	const [privateImages, setPrivateImages] = useState<PromptImage[]>([]);
-	const images = editor?.images ?? privateImages;
+	const images = masked ? [] : (editor?.images ?? privateImages);
 	/* Both writers stay STABLE while targeting whichever surface currently owns the
 	 * bytes. A plain `editor?.setter ?? setState` changes identity on every render,
 	 * which both invalidates the memoized callbacks below and can write through a
 	 * stale editor after adoption — the one handoff that must not lose a keystroke. */
 	const editorRef = useRef(editor);
 	editorRef.current = editor;
-	const draftRefForWrite = useRef(draft);
-	draftRefForWrite.current = draft;
 	const imagesRefForWrite = useRef(images);
 	imagesRefForWrite.current = images;
+	const maskRef = useRef(masked);
+	maskRef.current = masked;
 	const setDraftState = useCallback((text: string) => {
 		const owner = editorRef.current;
+		if (maskRef.current) {
+			maskRef.current = false;
+			setPreparing(null);
+			if (owner) owner.setImages([]);
+			else setPrivateImages([]);
+		}
 		if (owner === undefined) setPrivateDraft(text);
 		else owner.setDraft(text);
 	}, []);
 	const setImages = useCallback(
 		(next: PromptImage[] | ((current: PromptImage[]) => PromptImage[])) => {
-			const current = editorRef.current?.images ?? imagesRefForWrite.current;
+			const current = maskRef.current
+				? []
+				: (editorRef.current?.images ?? imagesRefForWrite.current);
+			if (maskRef.current) setDraftState("");
 			const value = typeof next === "function" ? next(current) : next;
 			const owner = editorRef.current;
 			if (owner === undefined) setPrivateImages(value);
 			else owner.setImages(value);
 		},
-		[],
+		[setDraftState],
 	);
 	const [retained, setRetained] = useState<ContinuationEnvelope | null>(null);
 	/* The outbox's send for this session, if it owns one. While it does, the
@@ -575,7 +592,12 @@ export const useComposer = (input: {
 
 	const runSend = useCallback(
 		async (op: "prompt" | "steer") => {
-			if (endpoints === null || inFlight.current) return;
+			if (
+				endpoints === null ||
+				inFlight.current ||
+				(!draftRef.current.trim() && imagesRef.current.length === 0)
+			)
+				return;
 			/* Refused BEFORE the haptic and the dictation discard: nothing leaves,
 			 * so nothing is felt or dropped (same parse as the slash branch below). */
 			if (
@@ -604,12 +626,6 @@ export const useComposer = (input: {
 			 * after the echo moved them out (`unpaintPendingEcho`). */
 			const draftImages = imagesRef.current;
 			let painted: PaintedEcho | null = null;
-			/* What the PAINTED envelope carries. It differs from the composer's body
-			 * when `holdNew` replays an earlier unresolved envelope
-			 * (`reusedPreviousDraft`): a failure must hand back that envelope's text
-			 * and images, as retry does with `held.*`, never the composer's (review
-			 * round 2, m1). */
-			let sentBody: { text: string; images: PromptImage[] } | null = null;
 			const payloadImages =
 				imagesRef.current.length > 0
 					? imagesRef.current.map((image) => ({ ...image }))
@@ -644,9 +660,17 @@ export const useComposer = (input: {
 			setError(null);
 			setNotice(null);
 			skipNotice.current = false;
+			let held = false;
+			const original = draftRef.current;
+			const provenance = provenanceRef.current;
+			// A slow save or settings call can outlive its route. A late callback
+			// must never paint, clear or restore bytes into the replacement editor.
+			const current = () =>
+				currentStorage.current === storageIdentity &&
+				getStartupAuthorization() === authorization;
 			try {
-				await beforeSend?.();
 				if (parsed !== null) {
+					await beforeSend?.();
 					/* No envelope: a slash command carries no durable identity to replay,
 					 * so there is nothing whose outcome could be ambiguous. The send itself
 					 * is `sendSlashCommand` — the SAME call the tap path makes, so typing
@@ -660,69 +684,55 @@ export const useComposer = (input: {
 					});
 					return;
 				}
-				/* Hold, send and settle live in `@/relay`'s `sendPersistedCommand`: one
-				 * implementation of the rule that a retry replays the SAME `command_id`, with
-				 * the envelope's disposition decided by the error taxonomy rather than here.
-				 * The envelope's op belongs to the envelope — `streaming` can change between
-				 * admission and acknowledgement — so the op passed in is used only when a NEW
-				 * instruction is minted. */
-				/* Through the durable outbox (`outbox.ts`): the first attempt is this
-				 * call's, with the outbox's longer per-attempt deadline; a failure that
-				 * leaves delivery unknown hands the send to the outbox, which keeps
-				 * retrying the SAME envelope after this screen is gone. */
+				// Reserve a single UUID for tap → hold → replay → transcript. The
+				// existing envelope path refuses to displace another unresolved id.
+				const envelope: ContinuationEnvelope = {
+					command_id: envelopeStore.reserveId(),
+					op,
+					text: trimmed,
+					...(payloadImages ? { images: payloadImages } : {}),
+					...(childTarget ? { child: childTarget } : {}),
+					...(wantsSkillExpansion({
+						available: expandSkills && jobId === null,
+						text: trimmed,
+						slash: false,
+					})
+						? { expand_skills: true }
+						: {}),
+					...annotationForSend(provenance),
+				};
+				painted = paintPendingEcho(
+					slot,
+					envelope,
+					{ text: trimmed, images: payloadImages },
+					{
+						...echoDraft,
+						clear: () => {
+							maskRef.current = true;
+							setPreparing(storageIdentity);
+							provenanceRef.current = emptyProvenance();
+						},
+					},
+				);
+				if (payloadImages) await afterPhotoPaint();
+				if (!current()) return;
+				await beforeSend?.();
+				if (!current()) return;
 				const outcome = await outbox.deliver({
 					client: endpoints,
 					envelopes: envelopeStore,
 					sessionId: slot,
-					op,
-					text: trimmed,
-					...(payloadImages ? { images: payloadImages } : {}),
-					...(childTarget !== undefined ? { child: childTarget } : {}),
-					...(wantsSkillExpansion({
-						available: expandSkills && jobId === null,
-						text: trimmed,
-						slash: parsed !== null,
-					})
-						? { expand_skills: true }
-						: {}),
-					onHeld: (envelope) => {
-						sentBody = {
-							text: envelope.text,
-							images: envelope.images ?? [],
-						};
-						painted = paintPendingEcho(
-							slot,
-							envelope,
-							{ text: trimmed, images: payloadImages },
-							echoDraft,
-						);
+					...envelope,
+					envelope,
+					onHeld: () => {
+						held = true;
+						if (current() && maskRef.current) setDraft("");
 					},
-					/* The silent annotation, off the draft window's provenance. A freshly
-					 * typed message carries `typed` with no path; a dictated one carries
-					 * `dictated` and the path the response returned; both carries `mixed`. */
-					...annotationForSend(provenanceRef.current),
 				});
+				if (!current()) return;
 				if (outcome.kind === "background") {
-					/* The outbox owns it now and the row reads "waiting for your
-					 * computer". The composer is released: what is left in it is the
-					 * reader's next message, and an identical copy of what went out is
-					 * cleared exactly as an acknowledgement would clear it. */
+					// The outbox owns delivery. The editor holds only the next message.
 					setRetained(null);
-					if (
-						acknowledgedCurrentDraft(
-							{
-								text: trimmed,
-								...(payloadImages ? { images: payloadImages } : {}),
-							},
-							{
-								text: draftRef.current.trim(),
-								...(payloadImages ? { images: imagesRef.current } : {}),
-							},
-						)
-					) {
-						setDraft("");
-						setImages([]);
-					}
 					onSent?.();
 					return;
 				}
@@ -747,57 +757,8 @@ export const useComposer = (input: {
 						result.child.resumedFrom,
 					);
 				} else markPendingEchoAccepted(slot, result.commandId, result.op);
-				if (result.reusedPreviousDraft) {
-					/* An EARLIER unresolved instruction was replayed under its own UUID: the
-					 * text the reader just typed was NOT sent as a new instruction, so it is
-					 * re-offered — left exactly as they left it, in the composer, with a
-					 * notice that says it was not sent. A draft that vanishes without a word
-					 * is the failure this mechanism exists to prevent; the same applies to a
-					 * draft that looks sent and is not.
-					 *
-					 * How this arm is reached, because QA could not reach it and recorded the
-					 * gap as O1 (low, no user impact): while an envelope is held,
-					 * `envelopePending` disables the primary — measured, so the shipped
-					 * sequence cannot send a NEW draft over an unresolved one, and the
-					 * reader's only move is Retry, which lands on `earlierWentThroughNotice`.
-					 * This arm is the RACE around that guard: the reader presses send on a
-					 * render that still says "not pending", and the failure that makes the
-					 * earlier instruction unresolved lands while this request is in flight.
-					 * It is kept for that race, deliberately not deleted, and it is the only
-					 * path that reaches this sentence — so it stays untested end-to-end
-					 * rather than being claimed as a live flow. */
-					setNotice(composerCopy().reusedDraftNotice);
-				} else if (
-					// An EMPTY composer is covered by any acknowledgement: the send moved
-					// the draft into its pending row, so there is nothing left for the ack
-					// to be behind (`paintPendingEcho`).
-					(draftRef.current.trim() === "" && imagesRef.current.length === 0) ||
-					// Only clear the visible draft when the acknowledged bytes ARE the
-					// visible draft. If the reader edited while the request was out, the ack
-					// proves the OLD instruction was delivered and says nothing about what is
-					// on screen — so the edit stays, as the next command.
-					acknowledgedCurrentDraft(
-						{
-							text: trimmed,
-							...(payloadImages ? { images: payloadImages } : {}),
-						},
-						{
-							text: draftRef.current.trim(),
-							...(payloadImages ? { images: payloadImages } : {}),
-						},
-					)
-				) {
-					setDraft("");
-					setImages([]);
-				} else if (!(painted as PaintedEcho | null)?.movedDraft) {
-					/* Only when the composer holds an EDIT of what was sent. When the
-					 * send moved the draft out, what is in the composer now is the
-					 * reader's NEXT message, and the row's caption is the receipt —
-					 * rapid steering stays silent (UX round 1, U2). */
-					setNotice(earlierWentThroughNotice());
-				}
-				/* AFTER the chain above: what the message CONTAINS outranks the
-				 * "your edit is still here" line, and the send went either way. */
+				// The submitted draft moved at tap time; an acknowledgement must
+				// never clear a newer draft, even an identical one.
 				const skippedNotice = skippedSkillsNotice(result.skills);
 				if (skippedNotice !== null) {
 					skipNotice.current = true;
@@ -805,18 +766,28 @@ export const useComposer = (input: {
 				}
 				onSent?.();
 			} catch (failure) {
+				if (!current()) return;
 				onSendFailed?.(failure);
 				/* The op this send carried, so a failed steer is never worded as a
 				 *  failed "continue this conversation" (TestFlight 578). */
 				const receipt = isRelayError(failure)
 					? receiptForError(failure, op)
 					: null;
+				if (!held && maskRef.current && painted) {
+					// The underlying draft never moved. Reveal it without rewriting
+					// storage or losing whitespace and dictation provenance.
+					withdrawPendingEcho(slot, painted.commandId);
+					painted = null;
+					maskRef.current = false;
+					setPreparing(null);
+					provenanceRef.current = provenance;
+				}
 				const echoed = unpaintPendingEcho(
 					slot,
 					painted,
-					sentBody ?? { text: trimmed, images: draftImages },
+					{ text: original, images: draftImages },
 					echoDraft,
-					receipt !== null && receipt.kind !== "ambiguous"
+					!held || (receipt !== null && receipt.kind !== "ambiguous")
 						? "refused"
 						: "unconfirmed",
 				);
@@ -848,7 +819,9 @@ export const useComposer = (input: {
 					 * A refused message kept as its row names the EARLIER message: the
 					 * text under the line is the reader's next one, not what failed. */
 					setError(
-						ended && receipt.kind !== "not-sent"
+						ended &&
+							receipt.kind !== "not-sent" &&
+							!(isRelayError(failure) && failure.code === "image_too_large")
 							? composerCopy().endedSendFailed
 							: echoed === "kept" && receipt.kind !== "ambiguous"
 								? earlierNotSentMessage(receipt.message)
@@ -863,6 +836,10 @@ export const useComposer = (input: {
 					);
 				}
 			} finally {
+				if (!current()) {
+					if (painted && !held) withdrawPendingEcho(slot, painted.commandId);
+					setPreparing(null);
+				}
 				inFlight.current = false;
 				setSending(false);
 			}
@@ -876,8 +853,9 @@ export const useComposer = (input: {
 			endpoints,
 			slot,
 			envelopeStore,
+			storageIdentity,
+			authorization,
 			setDraft,
-			setImages,
 			onSent,
 			ended,
 			cancelDictationForSend,

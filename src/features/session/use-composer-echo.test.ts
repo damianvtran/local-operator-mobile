@@ -40,6 +40,7 @@ import { useStoredModel } from "@/features/session/use-stored-model";
 import { type RelayEndpoints, RelayError } from "@/relay";
 import { MAX_STORED_ENVELOPE_CHARS } from "@/relay/retry-envelope";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
+import { hdPhoto } from "@/testing/hd-photo";
 
 // PR #353 U1: the settings sentence must name neither the Send nor the Retry button.
 const NAMES_SEND = /\bsend\b/i;
@@ -47,6 +48,7 @@ const NAMES_RETRY = /\bretry\b/i;
 
 const storageFault = vi.hoisted(() => ({
 	failWrite: false,
+	gate: null as Promise<void> | null,
 	reads: 0,
 	failReadAt: 0,
 }));
@@ -79,6 +81,7 @@ vi.mock("@/features/session/envelope-store", async (importOriginal) => {
 					return get(key);
 				};
 				backing.set = async (key, value) => {
+					if (storageFault.gate) await storageFault.gate;
 					if (storageFault.failWrite)
 						throw new Error("synthetic private file failure");
 					return set(key, value);
@@ -192,6 +195,7 @@ beforeEach(() => {
 	storedSettings = false;
 	ownership = "local";
 	storageFault.failWrite = false;
+	storageFault.gate = null;
 	storageFault.reads = 0;
 	storageFault.failReadAt = 0;
 	sessions += 1;
@@ -1263,6 +1267,74 @@ it("keeps paste retry available after a null read, adds a second image, and reta
 	expect(c().error).toBeNull();
 	expect(c().draft).toBe("image instructions");
 	expect(open).toHaveLength(0);
+});
+
+it("paints one HD photo immediately, well before storage, and sends the original once", async () => {
+	const { client, open } = handClient();
+	await mount(client, "photo", false);
+	const photo = hdPhoto();
+	await act(async () => c().addImage(photo));
+	let release!: () => void;
+	storageFault.gate = new Promise<void>((done) => {
+		release = done;
+	});
+	act(() => {
+		c().send();
+		c().send();
+	});
+	const first = rows;
+	const cleared = c().draft === "" && c().images.length === 0;
+	// The same caption is still a NEW draft once the submitted one moved.
+	await act(async () => c().setDraft("photo"));
+	await settle();
+	expect(open.length).toBe(0);
+	release();
+	await settle();
+	expect.soft(first.length).toBe(1);
+	expect.soft(cleared).toBe(true);
+	expect.soft(first[0]?.images?.[0]?.data_b64 === photo.data_b64).toBe(true);
+	expect(open.length).toBe(1);
+	expect(open[0]?.body.command_id).toBe(first[0]?.commandId);
+	const sent = open[0]?.body.images as PromptImage[];
+	expect(sent.length).toBe(1);
+	expect(sent[0]?.data_b64 === photo.data_b64).toBe(true);
+	await act(async () => open[0]?.resolve({ ok: true }));
+	expect(c().draft).toBe("photo");
+	expect(c().images).toEqual([]);
+	expect(rows.map((m) => m.commandId)).toEqual([first[0]?.commandId]);
+	expect(rows[0]?.accepted).toBe(true);
+});
+
+it("yields a frame before holding the photo and keeps a newer editor on a failed hold", async () => {
+	const { client, open } = handClient();
+	await mount(client, "old");
+	const photo = hdPhoto(1);
+	await act(async () => c().addImage(photo));
+	const reads = storageFault.reads;
+	storageFault.failWrite = true;
+	let paint!: FrameRequestCallback;
+	vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+		paint = callback;
+		return 1;
+	});
+	try {
+		await act(async () => c().send());
+		expect(rows.length).toBe(1);
+		expect(storageFault.reads).toBe(reads);
+		await act(async () => c().setDraft("new"));
+		paint(0);
+		await settle();
+		expect(open).toHaveLength(0);
+		expect(c().draft).toBe("new");
+		expect(rows[0]?.failure).toBe("refused");
+		const command = rows[0]?.commandId ?? "";
+		await act(async () => c().putBack(command));
+		expect(c().draft).toBe("old\nnew");
+		expect(c().images).toEqual([photo]);
+		expect(rows).toHaveLength(0);
+	} finally {
+		vi.unstubAllGlobals();
+	}
 });
 
 it("refuses an oversized encoded attachment before POST and keeps the complete draft", async () => {

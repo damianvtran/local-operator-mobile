@@ -47,7 +47,6 @@ import {
 	MessageSquareReply,
 	SmilePlus,
 	TextCursor,
-	UserRoundX,
 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -188,7 +187,7 @@ const ACTION_ICON = {
 	copy_text: Copy,
 	select_text: TextCursor,
 	report_message: Flag,
-	report_person: UserRoundX,
+	report_person: Flag,
 	block_person: Ban,
 } as const;
 

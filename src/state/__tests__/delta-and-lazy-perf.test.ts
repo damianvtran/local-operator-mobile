@@ -132,6 +132,11 @@ describe("capabilities live-opt-in stripping", () => {
 			degraded: [],
 			digest: "list-digest-1",
 			capabilities: {
+				image_uploads: {
+					version: 1,
+					available: true,
+					chunk_bytes: 10 * 1024 * 1024,
+				},
 				steer_journal_order: { available: true },
 				projection_delta: { available: true },
 				lazy_tool_details: { available: true },
@@ -157,6 +162,7 @@ describe("capabilities live-opt-in stripping", () => {
 				"live",
 			);
 		const flagless = list.getState();
+		expect(flagless.capabilities?.image_uploads).toBeUndefined();
 		expect(flagless.capabilities?.projection_delta).toBeUndefined();
 		expect(flagless.capabilities?.lazy_tool_details).toBeUndefined();
 		expect(flagless.capabilities?.list_delta).toBeUndefined();

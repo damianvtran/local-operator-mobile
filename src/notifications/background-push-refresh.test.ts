@@ -6,8 +6,9 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
+const drain = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("@/features/session/outbox", () => ({
-	outbox: { drainForBackgroundWake: async () => undefined },
+	outbox: { drainForBackgroundWake: drain },
 }));
 vi.mock("@/notifications/native", () => ({
 	loadNotifications: async () => ({
@@ -216,6 +217,28 @@ async function open(
 }
 
 describe("push-wake warm refresh over the production task path", () => {
+	it.each([ios, android])(
+		"Bridge read wake refreshes only an admitted Bridge scope (%#)",
+		async (wrap) => {
+			drain.mockClear();
+			const wake = wrap({ v: 1, type: "team_bridge_read" });
+			expect(await backgroundNotificationTask(wake)).toBe(
+				BackgroundResult.NoData,
+			);
+			const refreshUnread = vi.fn(async () => ({
+				total: 2,
+				byTenant: new Map(),
+			}));
+			cleanup.push(
+				registerBackgroundUnreadScope({ isActive: () => true, refreshUnread }),
+			);
+			expect(await backgroundNotificationTask(wake)).toBe(
+				BackgroundResult.NewData,
+			);
+			expect(refreshUnread).toHaveBeenCalledOnce();
+			expect(drain).not.toHaveBeenCalled();
+		},
+	);
 	it("badge/tray clearing spends the same 25 s budget, not a second warming budget", async () => {
 		vi.useFakeTimers();
 		const pushed = vi.fn(async () => false);

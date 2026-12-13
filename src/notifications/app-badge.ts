@@ -1,6 +1,5 @@
 import { Platform } from "react-native";
 import { loadNotifications } from "@/notifications/native";
-import { teamBridgePushFromResponse } from "@/team-bridge/push-payload";
 
 /**
  * THE ONE WRITER of the app icon badge.
@@ -42,9 +41,7 @@ type Writer = (count: number) => Promise<unknown>;
 
 type BadgeModule = Pick<
 	typeof import("expo-notifications"),
-	| "setBadgeCountAsync"
-	| "getPresentedNotificationsAsync"
-	| "dismissNotificationAsync"
+	"setBadgeCountAsync"
 >;
 
 /**
@@ -56,8 +53,8 @@ type BadgeModule = Pick<
  * 57.0.21). Reading every Team Bridge message would therefore also wipe a
  * finished SESSION's notification the reader had not looked at yet. On Android
  * 8+ the launcher's badge dot is derived from the notifications in the shade,
- * so the honest equivalent of "0 unread" is to dismiss the Team Bridge
- * notifications, which are the ones the count was about, and leave the rest.
+ * so only a verified read can remove one. Zero can also mean muted, signed
+ * out or optimistic: it proves nothing about a particular delivered item.
  * Non-zero counts still go through `setBadgeCountAsync` (ShortcutBadger), which
  * cancels nothing.
  */
@@ -66,20 +63,7 @@ export async function writeBadge(
 	count: number,
 	os: string = Platform.OS,
 ): Promise<void> {
-	if (os === "android" && count === 0) {
-		const presented = await module.getPresentedNotificationsAsync();
-		for (const notification of presented) {
-			// Parsed, not prefix-matched on the tag: the payload type is the
-			// contract, while the tag shape is a cloud implementation detail.
-			if (teamBridgePushFromResponse({ notification }) === null) continue;
-			try {
-				await module.dismissNotificationAsync(notification.request.identifier);
-			} catch {
-				/* Already gone (swiped, tapped): nothing left to clear. */
-			}
-		}
-		return;
-	}
+	if (os === "android" && count === 0) return;
 	await module.setBadgeCountAsync(count);
 }
 

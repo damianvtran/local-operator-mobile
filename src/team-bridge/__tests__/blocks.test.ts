@@ -216,7 +216,10 @@ describe("Android Team Bridge device blocks", () => {
 			expect.arrayContaining([channel.id, dm(BEN, target.label).id]),
 		);
 		expect(state.orgs[TENANT]?.hiddenDms).toEqual(
-			new Set([direct.id, agentDm(ADA, "Aida").id]),
+			new Map([
+				[direct.id, target],
+				[agentDm(ADA, "Aida").id, target],
+			]),
 		);
 		expect(
 			state.orgs[TENANT]?.conversations.flatMap((row) =>

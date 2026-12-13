@@ -69,6 +69,9 @@ export function LiveWorkspace({
 				value={{
 					drafts,
 					back,
+					// A blocked reply must skip its now-hidden parent conversation.
+					directory: () =>
+						setPages([{ kind: "sessions" }, { kind: "directory" }]),
 					params: page.kind === "directory" ? {} : page.params,
 					open(target) {
 						const params =

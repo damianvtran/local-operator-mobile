@@ -938,13 +938,21 @@ function ThreadContent({
 		onScrollToIndexFailed,
 	} = anchorState;
 	useEffect(() => {
-		// Empty admitted threads have no message layout event to wait for.
+		// A filtered page may look empty while the anchor is still walking.
+		// Don't settle the viewport before the target gets a layout event.
 		if (
 			!conversationId ||
-			(thread?.state === "ready" && thread.messages.length === 0)
+			(!anchorState.pending &&
+				thread?.state === "ready" &&
+				thread.messages.length === 0)
 		)
 			viewport.current?.settledEmpty();
-	}, [conversationId, thread?.state, thread?.messages.length]);
+	}, [
+		conversationId,
+		anchorState.pending,
+		thread?.state,
+		thread?.messages.length,
+	]);
 	// Loading/empty/error copy remains visible; only unpositioned message rows
 	// are concealed, so a failed initial request never becomes a blank screen.
 	const initialRowsHidden = !positioned && items.length > 0;
@@ -1500,7 +1508,8 @@ function ThreadContent({
 										conversationId &&
 										(!thread ||
 											thread.state === "idle" ||
-											thread.state === "loading") ? (
+											thread.state === "loading" ||
+											anchorState.pending) ? (
 											<View
 												className="gap-3 px-4 py-6"
 												testID={SURFACE.teamBridgeThreadEmpty}
@@ -1510,7 +1519,7 @@ function ThreadContent({
 													{t("mobile.team_bridge.thread.messages_loading")}
 												</Text>
 											</View>
-										) : thread?.state === "error" ? null : (
+										) : thread?.state === "error" || thread?.hasMore ? null : (
 											<View
 												className="items-center justify-center px-6 py-12"
 												testID={SURFACE.teamBridgeThreadEmpty}

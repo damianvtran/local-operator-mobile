@@ -786,6 +786,12 @@ export interface SttCapability {
 }
 
 export interface Capabilities {
+	/** Original image bytes can be staged before a local prompt/steer. */
+	image_uploads?: {
+		available: boolean;
+		version?: number;
+		chunk_bytes?: number;
+	};
 	features?: Record<string, unknown>;
 	/** Relay-owned, versioned remote view/drive/media baseline. Absent on old
 	 * relays; mesh listing or transfer alone never implies viewer support. */

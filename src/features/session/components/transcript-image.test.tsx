@@ -11,6 +11,8 @@ const { host, viewportWidth, tilePitch } = vi.hoisted(() => ({
 	viewportWidth: 366, // 390pt window less two 12pt rail gutters
 	tilePitch: 64, // 48pt web touch floor + 8pt tile + 8pt gap
 	host: {
+		platform: { OS: "web" },
+		zoom: vi.fn(({ children }: ScrollViewProps) => children),
 		presses: new Map<string, () => void>(),
 		skeletonPaints: 0,
 		requestClose: undefined as (() => void) | undefined,
@@ -137,7 +139,9 @@ vi.mock("react-native", async (importOriginal) => {
 				children as React.ReactNode,
 			);
 	return {
-		Platform: { OS: "web" },
+		Platform: host.platform,
+		I18nManager: { isRTL: false },
+		ScrollView: host.zoom,
 		useWindowDimensions: () => ({
 			width: 390,
 			height: 844,
@@ -246,6 +250,8 @@ let dom: DomShim | null = null;
 let root: ReturnType<typeof createRoot> | null = null;
 
 beforeEach(() => {
+	host.platform.OS = "web";
+	host.zoom.mockClear();
 	host.presses.clear();
 	host.skeletonPaints = 0;
 	host.requestClose = undefined;
@@ -309,6 +315,44 @@ const base = {
 };
 
 describe("TranscriptImage gallery", () => {
+	it("fills the iOS zoom viewport before any layout event on open, slide change and reopen", async () => {
+		host.platform.OS = "ios";
+		const load = async (_entry: string, index: number) =>
+			`file:///${index}.png`;
+
+		// Don't dispatch onLayout: native centering can already have inset the
+		// viewport by half its height if the first content frame is empty.
+		const expectStage = (index: number) => {
+			expect(stageUri()).toBe(`file:///${index}.png`);
+			const zoom = host.zoom.mock.calls[0]?.[0];
+			expect(zoom?.contentContainerStyle).toEqual({ flex: 1 });
+			expect(zoom?.centerContent).not.toBe(true);
+			expect(zoom?.onLayout).toBeUndefined();
+			expect(zoom).toMatchObject({
+				minimumZoomScale: 1,
+				maximumZoomScale: 4,
+				contentInsetAdjustmentBehavior: "never",
+				children: {
+					props: {
+						contentFit: "contain",
+						style: { width: "100%", height: "100%" },
+					},
+				},
+			});
+			host.zoom.mockClear();
+		};
+		await draw({ ...base, load });
+		await press("Open image");
+		expectStage(4);
+		await press(CONTROL.transcriptImageGalleryClose);
+		expect(modal()).toBeUndefined();
+		await draw({ ...base, load, group: [{ index: 4 }, { index: 8 }] });
+		await press("Open image");
+		expectStage(4);
+		await press(CONTROL.transcriptImageGalleryNext);
+		expectStage(8);
+	});
+
 	it("opens a single resolved image without gallery chrome and reuses its authenticated source", async () => {
 		const load = vi.fn(async () => "blob:authenticated-image");
 		await draw({ ...base, load });

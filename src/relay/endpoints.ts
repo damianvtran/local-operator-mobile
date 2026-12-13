@@ -38,6 +38,11 @@ import {
 import { isRelayError, type RelayError } from "./errors";
 import type { RelayHttpClient, RelayStreamResponse } from "./http";
 import {
+	checkInlineImages,
+	type PhotoDigest,
+	uploadPhotoCommand,
+} from "./image-upload";
+import {
 	type DecodedFrame,
 	SseConnection,
 	type SseConnectionOptions,
@@ -440,9 +445,28 @@ const SOUND_SHA256_RE = /^[a-f0-9]{64}$/;
 
 export class RelayEndpoints {
 	private readonly http: RelayHttpClient;
+	private readonly digestPhoto: PhotoDigest;
+	private readonly startedHere = new Set<string>();
+	private canUpload: (sessionId: string, started: boolean) => boolean = () =>
+		false;
 
-	constructor(http: RelayHttpClient) {
+	/** The authenticated provider owns the live list generation. Read on
+	 * every request, not just when the command was originally captured. */
+	bindImageUploads(allowed: (sessionId: string, started: boolean) => boolean) {
+		this.canUpload = allowed;
+	}
+
+	photoUploadAvailable(sessionId: string) {
+		return this.canUpload(sessionId, this.startedHere.has(sessionId));
+	}
+
+	constructor(
+		http: RelayHttpClient,
+		digestPhoto: PhotoDigest = (bytes) =>
+			globalThis.crypto.subtle.digest("SHA-256", bytes),
+	) {
 		this.http = http;
+		this.digestPhoto = digestPhoto;
 	}
 
 	/** The selected computer's canonical non-security setting projection.
@@ -1457,11 +1481,14 @@ export class RelayEndpoints {
 	async startSession(
 		request: StartSessionRequest,
 	): Promise<Payload<"startSession">> {
-		return this.http.json("startSession", {
+		const created = await this.http.json("startSession", {
 			method: "POST",
 			path: "/api/sessions/start",
 			body: request,
 		});
+		// The first photo can precede the list frame for this local session.
+		this.startedHere.add(created.session_id);
+		return created;
 	}
 
 	/** Resumes a past conversation. **Does NOT restore its cwd** — the runtime
@@ -1660,7 +1687,11 @@ export class RelayEndpoints {
 		 * durable outbox passes it: a prompt that wakes a cold conversation can be
 		 * held by the relay for longer than the transport's 20 s default (see
 		 * `OUTBOX_POLICY.attemptTimeoutMs` in `features/session/outbox.ts`). */
-		options: { timeoutMs?: number } = {},
+		options: {
+			timeoutMs?: number;
+			stagedPhotos?: boolean;
+			beforeDispatch?: () => void;
+		} = {},
 	): Promise<Payload<"commandAck">> {
 		/* Validated before it is sent: the relay's own `validate_control_frame` would
 		 * refuse a malformed op with a prose `422`, and a client that can produce one
@@ -1673,11 +1704,32 @@ export class RelayEndpoints {
 			validated.op === "prompt" || validated.op === "steer"
 				? { ...validated, inline_ui: true }
 				: validated;
+		const path = `/api/sessions/${encodeURIComponent(sessionId)}`;
+		if (
+			(payload.op === "prompt" || payload.op === "steer") &&
+			payload.images?.length
+		) {
+			const allowed = () => this.photoUploadAvailable(sessionId);
+			// A staged replay must pass the same live guard as every subsequent
+			// chunk. Never downgrade it to inline just because the flag vanished.
+			if (options.stagedPhotos ?? allowed())
+				return uploadPhotoCommand(
+					this.http,
+					path,
+					payload,
+					allowed,
+					this.digestPhoto,
+					options.timeoutMs,
+					options.beforeDispatch,
+				);
+			checkInlineImages(payload);
+		} else if (payload.op === "child_input") checkInlineImages(payload);
 		return this.http.json("commandAck", {
 			method: "POST",
-			path: `/api/sessions/${encodeURIComponent(sessionId)}/command`,
+			path: `${path}/command`,
 			body: payload,
 			timeoutMs: options.timeoutMs,
+			beforeDispatch: options.beforeDispatch,
 		});
 	}
 

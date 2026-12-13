@@ -94,6 +94,7 @@ export function TeamBridgeDrawerPane({
 	const router = useRouter();
 	const pathname = usePathname();
 	const gate = useTeamBridgeState((s) => s.gate);
+	const blockLoadFailed = useTeamBridgeState((s) => s.blockLoadFailed);
 	return (
 		<View className="min-h-0 flex-1" testID={SURFACE.teamBridgeDrawerPane}>
 			{gate === "open" ? (
@@ -119,7 +120,9 @@ export function TeamBridgeDrawerPane({
 					 *  says why before offering the way out — a signed-out heading
 					 *  alone read as a mismatch with "Open" (UX U2/U3). Existing
 					 *  copy, shared with `BridgeGate`. */}
-					<Text className="text-body-sm text-ink-muted">{gateHelp(gate)}</Text>
+					<Text className="text-body-sm text-ink-muted">
+						{gateHelp(gate, blockLoadFailed)}
+					</Text>
 					<View className="self-start">
 						<Button
 							label={t("mobile.team_bridge.navigation.open_hub")}

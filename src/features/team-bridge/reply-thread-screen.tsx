@@ -386,12 +386,9 @@ function ReplyThreadContent({
 							<RefreshControl refreshing={refreshing} onRefresh={refresh} />
 						}
 						ListFooterComponent={
-							thread.replies.length === 0 ? (
-								<Text className="px-4 py-3 text-body-sm text-ink-dim">
-									{t("mobile.team_bridge.reply_thread.empty")}
-								</Text>
-							) : thread.moreAfterSeq !== null ? (
-								/* Past one load's 500-reply cap (agent review R2): the rest
+							thread.moreAfterSeq !== null ? (
+								/* Even a full page can have no visible replies after a block.
+								 * Past one load's 500-reply cap (agent review R2): the rest
 								 *  is one tap away, never silently cut off. An explicit
 								 *  control rather than end-reached paging, so a long thread
 								 *  opened at its top never fetches its tail unasked. */
@@ -405,6 +402,10 @@ function ReplyThreadContent({
 										}}
 									/>
 								</View>
+							) : thread.replies.length === 0 ? (
+								<Text className="px-4 py-3 text-body-sm text-ink-dim">
+									{t("mobile.team_bridge.reply_thread.empty")}
+								</Text>
 							) : null
 						}
 					/>
