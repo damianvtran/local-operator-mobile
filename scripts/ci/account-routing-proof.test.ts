@@ -173,12 +173,18 @@ const NIGHTLY_ONLY_SINCE_BASELINE: ReadonlySet<string> = new Set(["web-audit"]);
  *  Android Play Settings-only proof: `e7dcc37c` → `33a8e936`, derived with
  *  `jobBodySha` (reproducing the previous pin from 29903469). Only the targeted
  *  flow choice, retry gate and tag/rail gates changed; the Release build and
- *  emulator configuration are identical. */
+ *  emulator configuration are identical.
+ *
+ *  Android offline sample: 33a8e936 → 745cb9ba, via jobBodySha (previous pin
+ *  reproduced on d05f7af5). Manual-only flow; skip the AVD cache, mock and
+ *  credential steps, size this disposable device to 320×640 dp, pass APP_ID
+ *  alone and suppress retries and ancillary captures. Same build and install,
+ *  same full-mode guards and executable-drift probe. */
 const CURRENT_PRESERVED_BODY_WITH_PROBE: Readonly<
 	Record<string, { sha256: string; probe: [string, string] }>
 > = {
 	"maestro-android": {
-		sha256: "33a8e936b09cb06c938741c5b7173c8eedd68b5021799e0329414bac60877b77",
+		sha256: "745cb9ba301ef717fbbfc536408a48eb77ffc485dbe86a05b2c8c4cd0af6fa75",
 		probe: [
 			"bash scripts/ci/run-maestro-tags.sh",
 			"bash scripts/ci/run-maestro-tags.sh --dry",
@@ -384,6 +390,7 @@ describe("staged proof source contract — mocks only, no mDNS/native/CI executi
 		for (const [mode, flag] of [
 			["android-play-readiness", "ANDROID_PLAY_READINESS"],
 			["android-play-settings", "ANDROID_PLAY_SETTINGS"],
+			["android-play-sample", "ANDROID_PLAY_SAMPLE"],
 		] as const) {
 			expect(current["maestro-android"]?.body).toContain(
 				`      ${flag}: \${{ inputs.proof_mode == '${mode}' }}`,
@@ -492,6 +499,12 @@ describe("staged proof source contract — mocks only, no mDNS/native/CI executi
 			["android-play-settings", "full", false, "pull_request"],
 			["android-play-settings", "full", false, "push"],
 			["android-play-settings", "full", false, "schedule"],
+			["android-play-sample", "full", true],
+			["android-play-sample", "setup", false],
+			["android-play-sample", "preflight", false],
+			["android-play-sample", "full", false, "pull_request"],
+			["android-play-sample", "full", false, "push"],
+			["android-play-sample", "full", false, "schedule"],
 			// The Urdu project-create proof is one fixed walk: no stage argument.
 			["projects-create-ios-proof", "full", true],
 			["projects-create-ios-proof", "setup", false],
@@ -532,6 +545,7 @@ describe("staged proof source contract — mocks only, no mDNS/native/CI executi
 				.map((line) => line.trim().replace(/^-\s*/, ""))
 				.filter((line) => /^[a-z0-9-]+$/.test(line)) ?? [];
 		expect(options).toContain("android-play-settings");
+		expect(options).toContain("android-play-sample");
 		for (const mode of options)
 			expect(script, `arm for ${mode}`).toContain(`${mode})`);
 	});

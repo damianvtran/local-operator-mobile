@@ -452,8 +452,22 @@ function LibraryTile({
 	client: RelayEndpoints | null;
 	onPress: () => void;
 }) {
-	const ink = useTokenColor("ink-dim");
 	const thumb = useLibraryThumbnail(client, asset);
+	return <LibraryTileView asset={asset} thumb={thumb} onPress={onPress} />;
+}
+
+/** The thumbnail hook can consult cached media even without a connection.
+ * Keep the controlled view separate for assets that never came from a relay. */
+export function LibraryTileView({
+	asset,
+	thumb,
+	onPress,
+}: {
+	asset: LibraryAsset;
+	thumb: string | null;
+	onPress: () => void;
+}) {
+	const ink = useTokenColor("ink-dim");
 	return (
 		<Pressable
 			accessibilityRole={ROLE.button}

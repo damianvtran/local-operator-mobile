@@ -17,9 +17,12 @@ const PANE = readFileSync(
 	resolve(import.meta.dirname, "conversations-pane.tsx"),
 	"utf8",
 );
+const LIVE_SEARCH =
+	/<WorkspaceSearchRow\s+query=\{query\}\s+setQuery=\{setQuery\}\s+fieldTestID=\{CONTROL\.sidebarSearchField\}/;
+const FIELD_ID = /fieldTestID=\{CONTROL\.sidebarSearchField\}/g;
 const header = (() => {
-	const start = PANE.indexOf("---- the header row (record §2.5)");
-	const end = PANE.indexOf("{notice ? (", start);
+	const start = PANE.indexOf("export function WorkspaceSearchRow(");
+	const end = PANE.indexOf("export const ConversationsPane = (", start);
 	expect(start).toBeGreaterThan(-1);
 	expect(end).toBeGreaterThan(start);
 	return PANE.slice(start, end);
@@ -34,13 +37,12 @@ describe("the search pill is the search field", () => {
 	it("puts the text input INSIDE the pill, and no second search bar exists", () => {
 		expect(pill).toContain("testID={CONTROL.sidebarSearch}");
 		expect(pill).toContain("<TextInput");
-		expect(pill).toContain("testID={CONTROL.sidebarSearchField}");
+		expect(pill).toContain("testID={fieldTestID}");
+		expect(PANE).toMatch(LIVE_SEARCH);
 		// The old shape: a toggle that mounted a labelled Input below the header.
 		expect(PANE).not.toMatch(/<Input\b/);
 		expect(PANE).not.toContain("setSearching");
-		expect(PANE.match(/testID=\{CONTROL\.sidebarSearchField\}/g)).toHaveLength(
-			1,
-		);
+		expect(PANE.match(FIELD_ID)).toHaveLength(1);
 	});
 
 	it("a tap anywhere on the capsule focuses the field (type in place)", () => {

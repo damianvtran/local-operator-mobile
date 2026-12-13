@@ -42,6 +42,8 @@ import { cx } from "@/ui/variants";
  */
 export type PendingCardProps = {
 	view: PendingView;
+	/** A one-off decision must not offer a persistent rule it cannot honour. */
+	allowRemember?: boolean;
 	/** An answer is in flight: every control is disabled and the primary is busy. */
 	busy?: boolean;
 	/** The refusal to show in the pinned controls region, if the last answer failed. */
@@ -73,6 +75,7 @@ const FRAME = "rounded-md border border-accent-border bg-accent-wash p-2.5";
 
 export const PendingCard = ({
 	view,
+	allowRemember = true,
 	busy = false,
 	error = null,
 	onApprove,
@@ -116,7 +119,7 @@ export const PendingCard = ({
 	const compactBody = bodyMaxHeight !== undefined;
 	/* A 44-high row with a 16 checkbox. The label NAMES THE SCOPE (`R12`): "remember
 	 *  this choice" never said which choice. */
-	const rememberRow = (
+	const rememberRow = !allowRemember ? null : (
 		<Pressable
 			accessibilityRole={ROLE.checkbox}
 			accessibilityLabel={view.rememberLabel}

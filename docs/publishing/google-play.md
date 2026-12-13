@@ -376,10 +376,9 @@ stitched image is not.
   read 2026-09-29).
   **It cannot get past a sign-in screen unless you give it credentials**, and
   "you do not need to provide credentials if your app supports 'Sign-in with
-  Google', (which enables the crawler to log in automatically)". For this app the
-  crawler needs either the **demo mode** from
-  `docs/publishing/apple-app-store.md` § 3.1 or testable credentials — and the
-  same demo mode, reused, satisfies both stores. Expect accessibility findings;
+  Google', (which enables the crawler to log in automatically)". On Android the public **Explore a sample workspace** action (§ 10.1)
+  does not require a sign-in. Do not assume the crawler selects it, or that
+  another store has accepted this access method. Expect accessibility findings;
   the report is the cheapest accessibility audit available before submission.
 - **Tracks:** internal (up to 100 testers, no gate, available before app setup),
   closed (the gate in § 2 for new personal accounts), open (only after production
@@ -400,6 +399,51 @@ stitched image is not.
   (<https://developer.android.com/google/play/age-signals/overview>,
   read 2026-09-29). Not needed for a general-audience developer client today;
   revisit if the app ever carries content that needs per-age gating.
+
+---
+
+### 10.1 Android app access: offline sample
+
+For a build that includes the sample, these are the steps to reproduce from
+Welcome. Check them on the submitted version before using them in **App access**.
+No special review account, computer, URL, OTP, subscription or network is needed.
+
+1. Tap **Explore a sample workspace**. The header says **Offline sample**.
+   In **Agents**, tap the pen beside Search for **New chat**. Type a note and
+   tap Send. The reply is scripted; no prompt is transmitted. Try Stop while
+   the reply appears, then go back.
+2. Open **Inbox** from the bottom bar (under **More** if space is tight).
+   Open the print request and approve or deny it. Pick an
+   answer to the sky-map question and submit. Return to the inbox to check
+   what remains. Open **Night sky field guide** for the transcript, tasks,
+   context and sample costs, tool details, and two agents with results.
+   **Past** opens an ended chat that can be resumed. Search and pin are local.
+3. Switch from **Agents** to **Team Bridge** to see the sample team without a
+   paid account. Open the channel, reply in its thread, use a reaction, try
+   @mentions or open a person or agent conversation. Only the fictional
+   participants reply.
+4. Use the bottom bar for **Projects** (change a milestone), **Library**
+   (read or edit the guide's metadata) and **Schedules** (toggle the sample
+   wake). Tap the **Settings** gear to change new-chat defaults or visibility
+   of ended chats.
+5. **Reset sample** restores the starting data. **Exit sample** returns to
+   Welcome and discards all sample changes. Re-enter as often as needed.
+
+The sample uses the app's controls and local display data, not a live session,
+trial or account entitlement. It does not connect to a relay, run a model,
+execute tools, export a PDF, fire a schedule, make a purchase or send messages
+to people. Chat input is text only. The team, directory and documents are
+fixed examples. Costs, models, unread state, chat notification preferences and
+project edits affect only this in-memory view. The ordinary screens outside
+it handle OAuth, pairing, account management, production organizations and
+permissions, background sync, files, camera, image paste, microphone, media,
+sharing, system notifications and persistent settings. The sample never
+requests those permissions. The Android keyboard, text selection, Back and
+other OS controls are still the device's own. Use fictional text.
+
+For local layout inspection the same button is available on a loopback web
+origin, not on the iOS sign-in screen. The [manual Android journey](../ci.md#offline-sample-android-only)
+checks this path independently of normal release and store workflows.
 
 ---
 
