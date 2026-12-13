@@ -44,6 +44,7 @@ import {
 	messageAttachments,
 	sendableAttachmentIds,
 } from "@/team-bridge/attachments";
+import { isBlocked } from "@/team-bridge/blocks";
 import { type HubClient, isHubError } from "@/team-bridge/client";
 import type { DirectoryMember, Message, Notify } from "@/team-bridge/contract";
 import { isGoneStatus } from "@/team-bridge/last-target";
@@ -106,6 +107,7 @@ import {
 	takeTeamBridgePhoto,
 } from "./attachment-source";
 import { ComposerAttachments, MessageAttachments } from "./attachment-views";
+import { BlockBoundary } from "./block-boundary";
 import { BridgeComposerDock } from "./composer-dock";
 import { BridgeThreadDrawerButton } from "./drawer-adapter";
 import { BridgeGate } from "./gate";
@@ -587,8 +589,13 @@ function ThreadContent({
 		() =>
 			mounted.current &&
 			store.getState().gate === "open" &&
-			store.getState().selfAccountId === accountId,
-		[accountId, store],
+			store.getState().selfAccountId === accountId &&
+			(!target ||
+				!isBlocked(
+					store.getState().blocked.get(tenantId),
+					target.kind === "person" ? target.accountId : target.ownerAccountId,
+				)),
+		[accountId, store, target, tenantId],
 	);
 	const sender = useRef<ReturnType<typeof createMessageSender> | null>(null);
 	if (!sender.current)
@@ -1813,15 +1820,24 @@ export default function TeamBridgeThreadScreen() {
 	const restored = single(params.restored) === "1";
 	return (
 		<BridgeGate headerLeading={<BridgeThreadDrawerButton />}>
-			<ThreadContent
-				key={`${selfAccountId}/${tenantId}/${routeId}/${kind}/${accountId}/${ownerAccountId}/${endpointId}/${messageId}/${seq}`}
+			<BlockBoundary
+				key={JSON.stringify([selfAccountId, tenantId, routeId])}
 				tenantId={tenantId}
-				routeId={routeId}
-				target={target}
-				label={label}
-				anchor={anchor}
-				restored={restored}
-			/>
+				conversationId={routeId === "new" ? null : routeId}
+				recipient={
+					target?.kind === "person" ? target.accountId : target?.ownerAccountId
+				}
+			>
+				<ThreadContent
+					key={`${selfAccountId}/${tenantId}/${routeId}/${kind}/${accountId}/${ownerAccountId}/${endpointId}/${messageId}/${seq}`}
+					tenantId={tenantId}
+					routeId={routeId}
+					target={target}
+					label={label}
+					anchor={anchor}
+					restored={restored}
+				/>
+			</BlockBoundary>
 		</BridgeGate>
 	);
 }

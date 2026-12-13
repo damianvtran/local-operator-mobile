@@ -25,6 +25,7 @@
  * readers who do use one.
  */
 
+import { Platform } from "react-native";
 import type { DiscoveredComputer } from "@/connection/discovery";
 import { RADIENT_CONSOLE_TUNNELS_URL } from "@/connection/discovery";
 import type { RouteProfile } from "@/connection/profile";
@@ -62,7 +63,11 @@ class TunnelConnectionError extends RelayError {
 							: "diagnostic";
 		const detail =
 			error.failure === "billing"
-				? t("mobile.computers.billing_help")
+				? t(
+						Platform.OS === "android"
+							? "mobile.safety.connection.unavailable"
+							: "mobile.computers.billing_help",
+					)
 				: error.failure === "disabled"
 					? t("mobile.computers.disabled_help")
 					: error.failure === "harness"
@@ -287,8 +292,19 @@ function copyFor(cause: RefusalCause, subject: string): RefusalCopy {
 		body,
 		actions,
 		help: null,
-		accountCause: ACCOUNT_CAUSES.has(cause),
+		accountCause: Platform.OS !== "android" && ACCOUNT_CAUSES.has(cause),
 	});
+	// An unclassified mint 403 can be a billing refusal too. Preserve
+	// the cause, but never hand Play a purchase link or a setup pitch.
+	if (Platform.OS === "android" && ACCOUNT_CAUSES.has(cause)) {
+		return plain(
+			BILLING_CAUSES.has(cause)
+				? t("mobile.safety.connection.unavailable")
+				: t("mobile.refusal.refused.title", { computer: subject }),
+			t("mobile.safety.connection.check"),
+			[action.retry()],
+		);
+	}
 	/* Every action list ends in Retry wherever the fix happens somewhere else
 	 *  (the desktop, the console, billing): nothing on this phone polls while a
 	 *  refusal shows, so the return trip needs a button (U6, D1, D4). */
@@ -355,7 +371,11 @@ function copyFor(cause: RefusalCause, subject: string): RefusalCopy {
 			 *  fresh list is what shows whether the computer was set up again. */
 			return plain(
 				t("mobile.refusal.tunnel_gone.title", { computer: subject }),
-				t("mobile.refusal.tunnel_gone.body"),
+				t(
+					Platform.OS === "android"
+						? "mobile.safety.connection.setup"
+						: "mobile.refusal.tunnel_gone.body",
+				),
 				[action.refreshList()],
 			);
 		case "radient-unreachable":
@@ -729,6 +749,8 @@ export function connectRefusalSentence(input: {
 	 *  the relay's sanitised sentence, which is already written for the reader. */
 	if (input.surface === "password")
 		return t("mobile.computers.connect_refused.password");
+	if (Platform.OS === "android" && input.surface === "console")
+		return t("mobile.safety.connection.unavailable");
 	const detail = input.detail?.trim();
 	return detail ? detail : t("mobile.computers.connect_refused.generic");
 }
@@ -787,13 +809,16 @@ export function refusalFromError(input: {
 		 *  refusal puts the reader's sentence (with the platform code) there instead of
 		 *  the bare `RelayError · rejected`, which named nothing they could act on. */
 		detail:
-			input.surface === "diagnostic"
-				? input.storageRefusal
-					? secureStorageRefusalSentence(input.storageRefusal)
-					: input.error?.kind != null
-						? `RelayError · ${input.error.kind}`
-						: DIAGNOSTIC_FALLBACK
-				: (input.detail ?? input.error?.displayableMessage ?? null),
+			Platform.OS === "android" &&
+			(input.surface === "console" || (copy && BILLING_CAUSES.has(copy.cause)))
+				? null
+				: input.surface === "diagnostic"
+					? input.storageRefusal
+						? secureStorageRefusalSentence(input.storageRefusal)
+						: input.error?.kind != null
+							? `RelayError · ${input.error.kind}`
+							: DIAGNOSTIC_FALLBACK
+					: (input.detail ?? input.error?.displayableMessage ?? null),
 		remedy:
 			copy && BILLING_CAUSES.has(copy.cause)
 				? null

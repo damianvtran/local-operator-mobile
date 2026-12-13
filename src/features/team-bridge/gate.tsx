@@ -64,6 +64,8 @@ export function gateTitle(
 export function gateHelp(
 	gate: Exclude<TeamBridgeState["gate"], "open">,
 ): string {
+	if (gate === "plan_required" && Platform.OS === "android")
+		return t("mobile.safety.bridge.unavailable");
 	return gate === "checking"
 		? t("mobile.team_bridge.gate.connecting")
 		: gate === "signed_out"
@@ -88,6 +90,7 @@ export function BridgeGate({
 	headerLeading?: ReactNode;
 }) {
 	const gate = useTeamBridgeState((s) => s.gate);
+	const blockLoadFailed = useTeamBridgeState((s) => s.blockLoadFailed);
 	const { actions } = useTeamBridge();
 	const connection = useConnection();
 	const [error, setError] = useState<string | null>(null);
@@ -118,32 +121,34 @@ export function BridgeGate({
 				)}
 				{gate === "plan_required" && (
 					<>
-						<Text className="text-body text-ink">
-							{t("mobile.team_bridge.gate.plan_description")}
-						</Text>
-						<Text className="text-body text-ink-muted">
-							{t("mobile.team_bridge.gate.plan_features")}
-						</Text>
-						{/* Store companion-app rules prohibit a native purchase affordance, including an external purchase link. */}
-						{Platform.OS === "web" ? (
-							<Button
-								label={t("mobile.team_bridge.gate.upgrade")}
-								testID={CONTROL.teamBridgeUpgrade}
-								onPress={() => {
-									void WebBrowser.openBrowserAsync(
-										"https://console.radienthq.com/dashboard/team",
-									).catch(() =>
-										setError(t("mobile.team_bridge.gate.console_error")),
-									);
-								}}
-							/>
-						) : (
-							<Text
-								className="text-body text-ink-muted"
-								testID={SURFACE.teamBridgePlanConsole}
-							>
-								{t("mobile.team_bridge.gate.manage_plan")}
-							</Text>
+						<Text className="text-body text-ink">{gateHelp(gate)}</Text>
+						{Platform.OS === "android" ? null : (
+							<>
+								<Text className="text-body text-ink-muted">
+									{t("mobile.team_bridge.gate.plan_features")}
+								</Text>
+								{/* Store companion-app rules prohibit a native purchase affordance, including an external purchase link. */}
+								{Platform.OS === "web" ? (
+									<Button
+										label={t("mobile.team_bridge.gate.upgrade")}
+										testID={CONTROL.teamBridgeUpgrade}
+										onPress={() => {
+											void WebBrowser.openBrowserAsync(
+												"https://console.radienthq.com/dashboard/team",
+											).catch(() =>
+												setError(t("mobile.team_bridge.gate.console_error")),
+											);
+										}}
+									/>
+								) : (
+									<Text
+										className="text-body text-ink-muted"
+										testID={SURFACE.teamBridgePlanConsole}
+									>
+										{t("mobile.team_bridge.gate.manage_plan")}
+									</Text>
+								)}
+							</>
 						)}
 						{/* RFC v2.4 §5.1: the free community join is offered on every
 						 *  no-plan path; it renders nothing while the flag is off. */}
@@ -176,7 +181,11 @@ export function BridgeGate({
 				{gate === "unavailable" && (
 					<>
 						<Text className="text-body text-ink-muted">
-							{t("mobile.team_bridge.gate.unavailable_help")}
+							{t(
+								blockLoadFailed
+									? "mobile.safety.block.load_error"
+									: "mobile.team_bridge.gate.unavailable_help",
+							)}
 						</Text>
 						<Button
 							label={t("mobile.team_bridge.retry")}

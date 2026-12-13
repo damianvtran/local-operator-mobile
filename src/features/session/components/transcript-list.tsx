@@ -595,6 +595,7 @@ const MeasuredTranscriptItem = memo(function MeasuredTranscriptItem({
 						entry={item.entry}
 						condensed={item.condensed === true}
 						streaming={isStreaming}
+						reportable={Platform.OS === "android"}
 						loadImage={loadImage}
 						loadFile={loadFile}
 						onOpenAgent={onOpenAgent}

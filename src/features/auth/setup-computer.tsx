@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 
 import { useConnectorWait } from "@/features/auth/connector-wait";
 import { t } from "@/i18n";
@@ -105,55 +105,56 @@ const TerminalRoutes = ({
 	const [tunnelId, setTunnelId] = useState("");
 	return (
 		<>
-			{/* (a) Create — recommended for terminal users; needs no console. */}
-			<Card>
-				<View className="gap-3">
-					<Text className="text-heading text-ink">
-						{t("mobile.computers.setup.create_title")}
-					</Text>
-					<Text className="text-body-sm text-ink-muted">
-						{t("mobile.computers.setup.create_help")}
-					</Text>
-					<CommandBlock
-						id="terminal"
-						label={t("mobile.computers.setup.terminal_label")}
-						command={createCommands()}
-					/>
-					{/* The amount is a placeholder and the copy says where the real one
-					 *  is: this app no longer reads the quoted price (the merged client
-					 *  surfaces eligibility, not the amount), and inventing a number is
-					 *  the one thing the guide forbids on this step. The placeholder and
-					 *  the command are values, never copy: a translator must not
-					 *  translate what the reader types (the backticks the English used
-					 *  to wear are gone for the same reason — the catalogue carries
-					 *  prose, the values carry the code). */}
-					<Text className="text-body-sm text-ink-dim">
-						{t("mobile.computers.setup.amount_note", {
-							amount: "<amount>",
-							command: "lop tunnel create",
-						})}
-					</Text>
-					<Text className="text-body-sm text-ink-muted">
-						{t("mobile.computers.setup.tui_help")}
-					</Text>
-					<CommandBlock
-						id="tui"
-						label={t("mobile.computers.setup.tui_label")}
-						command={tuiCommands()}
-					/>
-					<Button
-						testID={CONTROL.setupCreateTunnel}
-						label={
-							waiting
-								? t("mobile.computers.setup.watching")
-								: t("mobile.computers.setup.ran_it")
-						}
-						onPress={onWaitForConnector}
-						loading={waiting}
-					/>
-				</View>
-			</Card>
-
+			{/* On Android keep the existing-tunnel instructions, not paid creation. */}
+			{Platform.OS !== "android" ? (
+				<Card>
+					<View className="gap-3">
+						<Text className="text-heading text-ink">
+							{t("mobile.computers.setup.create_title")}
+						</Text>
+						<Text className="text-body-sm text-ink-muted">
+							{t("mobile.computers.setup.create_help")}
+						</Text>
+						<CommandBlock
+							id="terminal"
+							label={t("mobile.computers.setup.terminal_label")}
+							command={createCommands()}
+						/>
+						{/* The amount is a placeholder and the copy says where the real one
+						 *  is: this app no longer reads the quoted price (the merged client
+						 *  surfaces eligibility, not the amount), and inventing a number is
+						 *  the one thing the guide forbids on this step. The placeholder and
+						 *  the command are values, never copy: a translator must not
+						 *  translate what the reader types (the backticks the English used
+						 *  to wear are gone for the same reason — the catalogue carries
+						 *  prose, the values carry the code). */}
+						<Text className="text-body-sm text-ink-dim">
+							{t("mobile.computers.setup.amount_note", {
+								amount: "<amount>",
+								command: "lop tunnel create",
+							})}
+						</Text>
+						<Text className="text-body-sm text-ink-muted">
+							{t("mobile.computers.setup.tui_help")}
+						</Text>
+						<CommandBlock
+							id="tui"
+							label={t("mobile.computers.setup.tui_label")}
+							command={tuiCommands()}
+						/>
+						<Button
+							testID={CONTROL.setupCreateTunnel}
+							label={
+								waiting
+									? t("mobile.computers.setup.watching")
+									: t("mobile.computers.setup.ran_it")
+							}
+							onPress={onWaitForConnector}
+							loading={waiting}
+						/>
+					</View>
+				</Card>
+			) : null}
 			{/* (b) Attach — only right when the tunnel already exists. */}
 			<Card>
 				<View className="gap-3">
@@ -225,7 +226,11 @@ export const SetupComputer = ({
 			<Card>
 				<View className="gap-2">
 					<Text className="text-body text-ink">
-						{t("mobile.computers.setup.open_settings")}
+						{t(
+							Platform.OS === "android"
+								? "mobile.safety.connection.setup"
+								: "mobile.computers.setup.open_settings",
+						)}
 					</Text>
 					<Text className="text-body-sm text-ink-muted">
 						{t("mobile.computers.setup.list_updates")}

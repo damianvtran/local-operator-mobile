@@ -1,5 +1,6 @@
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
@@ -15,6 +16,8 @@ import { DURATIONS } from "@/ui/tokens.gen";
  * a View that forwards its ref to a recorder, so the focus CALLS are the thing
  * measured.
  */
+const OFFER = /Sales pitch|Open offer|upgrade/i;
+
 const host = vi.hoisted(() => ({
 	platform: { OS: "web" as string },
 	focused: [] as unknown[],
@@ -52,10 +55,37 @@ vi.mock("@/features/auth/connection-provider", () => ({
 vi.mock("@/ui/components/alert", () => ({
 	Alert: ({ children }: { children: string }) => <>{children}</>,
 }));
-vi.mock("@/ui/components/button", () => ({ Button: () => null }));
+vi.mock("@/ui/components/button", () => ({
+	Button: ({ label }: { label: string }) => (
+		<button type="button">{label}</button>
+	),
+}));
 vi.mock("@/ui/components/sheet", () => ({ Sheet: () => null }));
 
-const { GuardOutcomeAlert } = await import("./guard-views");
+const { GuardOutcomeAlert, GuardNonTeamCardView } = await import(
+	"./guard-views"
+);
+
+it("keeps Guard’s collection disclosure but omits trial, learn and ask-owner pitches on Play", () => {
+	for (const cta of ["trial", "see", "ask_owner"] as const) {
+		const view = {
+			title: "Guard",
+			body: "Sales pitch",
+			footer: "No collection",
+			cta,
+			ctaLabel: "Open offer",
+			url: "https://example.invalid",
+		};
+		host.platform.OS = "android";
+		const android = renderToStaticMarkup(<GuardNonTeamCardView view={view} />);
+		expect(android).toContain("No collection");
+		expect(android).not.toMatch(OFFER);
+		host.platform.OS = "ios";
+		expect(
+			renderToStaticMarkup(<GuardNonTeamCardView view={view} />),
+		).toContain("Sales pitch");
+	}
+});
 
 let dom: DomShim;
 let root: ReturnType<typeof createRoot>;

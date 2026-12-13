@@ -11,6 +11,7 @@
  * it as a sheet, which brings its own dismiss (the Close control and the
  * scrim) and its own modal accessibility scope.
  */
+
 import { usePathname, useRouter } from "expo-router";
 import {
 	Bot,
@@ -27,7 +28,8 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import { Platform, Pressable, Text, type View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
+import { ReportSheet } from "@/features/safety/report-sheet";
 import { toBase64 } from "@/features/session/runtime";
 import { useAvatarViewport } from "@/features/team-bridge/avatar-viewport-context";
 import { t } from "@/i18n";
@@ -42,8 +44,9 @@ import {
 	endpointAvatarVersion,
 	endpointDisplayUri,
 } from "@/team-bridge/avatars";
+import { isBlocked } from "@/team-bridge/blocks";
 import type { DirectoryMember, Message } from "@/team-bridge/contract";
-import type * as model from "@/team-bridge/model";
+import * as model from "@/team-bridge/model";
 import {
 	type ProfileSubject,
 	profileCard,
@@ -58,6 +61,7 @@ import { Button } from "@/ui/components/button";
 import { Sheet } from "@/ui/components/sheet";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { AVATAR_SIZES, type AvatarSize } from "@/ui/variants";
+import { BlockSheet } from "./block-controls";
 import { ProfileDetails } from "./profile-details";
 
 /** Rows read the 64 px variant; only the card's large mark reads 256 px. */
@@ -561,6 +565,35 @@ export function ProfileSheet({
 		const timer = setInterval(() => setNow(new Date()), 60_000);
 		return () => clearInterval(timer);
 	}, [subject]);
+	const [safety, setSafety] = useState<"block" | "report" | null>(null);
+	const list = useTeamBridgeState((s) => s.blocked?.get(tenantId));
+	const person =
+		subject &&
+		!subject.agent &&
+		Platform.OS === "android" &&
+		selfAccountId &&
+		subject.person.account_id !== selfAccountId
+			? {
+					accountId: subject.person.account_id,
+					label: model.personLabel(subject.person),
+				}
+			: null;
+	if (subject && isBlocked(list, subject.person.account_id)) return null;
+	if (person && safety) {
+		const close = () => {
+			setSafety(null);
+			onClose();
+		};
+		return safety === "block" ? (
+			<BlockSheet tenantId={tenantId} person={person} onClose={close} />
+		) : (
+			<ReportSheet
+				kind="person"
+				details={[person.label, person.accountId, tenantId].join("\n")}
+				onClose={close}
+			/>
+		);
+	}
 	const card = subject ? profileCard(subject, now) : null;
 	const target = subject
 		? profileMessageTarget(
@@ -607,6 +640,24 @@ export function ProfileSheet({
 					clock={<Clock size={14} color={mutedInk} />}
 					photo={<ProfileSubjectAvatar subject={subject} size="lg" />}
 				/>
+			)}
+			{person && (
+				<View className="gap-1 pt-3">
+					<Button
+						testID={CONTROL.reportPerson}
+						label={t("mobile.safety.report.person")}
+						variant="outline"
+						onPress={() => setSafety("report")}
+					/>
+					{list && (
+						<Button
+							testID={CONTROL.blockPerson}
+							label={t("mobile.safety.block.action")}
+							variant="quiet"
+							onPress={() => setSafety("block")}
+						/>
+					)}
+				</View>
 			)}
 		</Sheet>
 	);

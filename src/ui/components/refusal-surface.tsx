@@ -1,7 +1,7 @@
 import * as WebBrowser from "expo-web-browser";
 import { AlertTriangle, ChevronDown, ChevronUp } from "lucide-react-native";
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import { t } from "@/i18n";
 
 import { CONTROL, LIVE_REGION, REGION, ROLE, SURFACE } from "@/ui/a11y";
@@ -264,7 +264,7 @@ export const RefusalSurface = ({
 	onSignIn,
 	onUseAnotherAddress,
 	onOpenConsole,
-	copy,
+	copy: suppliedCopy,
 	onRefreshList,
 	onOpenUrl = (url) => void WebBrowser.openBrowserAsync(url),
 	testID = SURFACE.refusalSurface,
@@ -284,7 +284,7 @@ export const RefusalSurface = ({
 				setShowHowTo(true);
 				return;
 			default:
-				onOpenUrl(item.url);
+				if (Platform.OS !== "android") onOpenUrl(item.url);
 		}
 	};
 	const danger = useTokenColor("danger");
@@ -293,6 +293,25 @@ export const RefusalSurface = ({
 	 *  laid an Urdu sentence out left-to-right on a right-to-left page (#243 QA
 	 *  Q-02). The page's direction, stated, is the fix S1 applied elsewhere. */
 	const composedDir = useComposedDir();
+	// An old caller may have no named copy or may still supply billing actions.
+	// Substitute the whole remedy, not just its button: the old help sheet and
+	// gateway detail can themselves contain instructions to purchase.
+	const copy: RefusalSurfaceCopy | null | undefined =
+		Platform.OS === "android" &&
+		((!suppliedCopy && (kind === "console" || kind === "tunnel-gone")) ||
+			suppliedCopy?.actions.some(
+				(item) => "url" in item || item.id === "how-to",
+			))
+			? {
+					cause: suppliedCopy?.cause ?? kind,
+					title: HEADLINE[kind](subject),
+					body: t("mobile.safety.connection.setup"),
+					help: null,
+					actions: onRetry
+						? [{ id: "retry", label: t("mobile.refusal.action.retry") }]
+						: [],
+				}
+			: suppliedCopy;
 	const waitSeconds = retryAfterMs ? Math.round(retryAfterMs / 1000) : null;
 	const { effectiveScale } = useTextScale();
 
@@ -446,7 +465,9 @@ export const RefusalSurface = ({
 							testID={CONTROL.refusalRetry}
 						/>
 					) : null}
-					{(kind === "console" || kind === "tunnel-gone") && onOpenConsole ? (
+					{Platform.OS !== "android" &&
+					(kind === "console" || kind === "tunnel-gone") &&
+					onOpenConsole ? (
 						<Button
 							label={t("mobile.computers.refusal.open_console")}
 							/* ur `Radient کنسول کھولیں` opens with the Latin product name, so

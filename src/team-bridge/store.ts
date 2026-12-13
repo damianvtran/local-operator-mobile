@@ -22,7 +22,6 @@ export { accountIdFromToken } from "@/connection/radient-identity";
  */
 
 import { createStore } from "zustand/vanilla";
-
 import {
 	type AttachmentLimits,
 	attachmentLimits,
@@ -67,10 +66,18 @@ import {
 	withRoot,
 } from "@/team-bridge/reply-threads";
 import { clearTeamBridgeDrafts } from "@/team-bridge/thread-drafts";
+import {
+	type BlockedPerson,
+	type BlockList,
+	type BlockStorage,
+	createBlockProjection,
+	isBlocked,
+} from "./blocks";
 
 export type LoadState = "idle" | "loading" | "ready" | "error";
 
 export interface OrgData {
+	hiddenDms?: ReadonlySet<string>;
 	conversations: Conversation[];
 	conversationsState: LoadState;
 	conversationsError: HubError | null;
@@ -107,6 +114,7 @@ export interface ThreadData {
  * with it on sign-out.
  */
 export interface ReplyThreadData {
+	hiddenRoot?: boolean;
 	root: Message | null;
 	replies: Message[];
 	state: LoadState;
@@ -122,6 +130,8 @@ export interface ReplyThreadData {
 }
 
 export interface TeamBridgeState {
+	blocked: ReadonlyMap<string, BlockList>;
+	blockLoadFailed: boolean;
 	/** `checking` until the first status answer; then a gate or `open`. */
 	gate: "checking" | "open" | Eligibility;
 	gateError: HubError | null;
@@ -228,6 +238,8 @@ const emptyThread = (): ThreadData => ({
 
 export const initialTeamBridgeState = (): TeamBridgeState => ({
 	gate: "checking",
+	blocked: new Map(),
+	blockLoadFailed: false,
 	gateError: null,
 	selfAccountId: null,
 	organizations: [],
@@ -256,7 +268,7 @@ export interface ReactionTarget {
 	messageId: string;
 }
 export const reactionKey = (target: ReactionTarget): string =>
-	`${target.tenantId}/${target.conversationId}/${target.messageId}`;
+	`${threadKey(target.tenantId, target.conversationId)}/${encodeURIComponent(target.messageId)}`;
 
 /** What one tap did, so the screen can pick the haptic and announcement. */
 export type ReactionOutcome =
@@ -297,7 +309,7 @@ export const PAGE_SIZE = 50;
 
 /** Key each history by tenant as well as conversation identity. */
 export const threadKey = (tenantId: string, conversationId: string): string =>
-	`${tenantId}/${conversationId}`;
+	`${encodeURIComponent(tenantId)}/${encodeURIComponent(conversationId)}`;
 
 /**
  * The silent retries a thread refresh gets when the hub gave NO answer
@@ -417,9 +429,56 @@ export function createTeamBridgeStore(deps: {
 	recallOrg?: () => string | null;
 	/** Absent (tests, web fixtures without storage) means the notice never shows: it cannot promise "once". */
 	dismissals?: NoticeDismissals;
+	blocks?: BlockStorage;
 	now?: () => number;
 }) {
 	const store = createStore<TeamBridgeState>(() => initialTeamBridgeState());
+	// The wire cache remains private to this closure. All consumers, including
+	// imperative callbacks, read the same synchronous filtered projection.
+	const published = deps.blocks
+		? createStore<TeamBridgeState>(initialTeamBridgeState)
+		: store;
+	if (deps.blocks) {
+		const project = createBlockProjection();
+		store.subscribe((state) => published.setState(project(state), true));
+	}
+	function canInteract(tenant: string, conversation: string) {
+		if (!deps.blocks) return true;
+		const state = published.getState();
+		return (
+			state.gate === "open" &&
+			state.blocked.has(tenant) &&
+			state.organizations.some((org) => org.tenantId === tenant) &&
+			(!state.blocked.get(tenant)?.length ||
+				!!state.orgs[tenant]?.conversations.some(
+					(row) => row.id === conversation,
+				))
+		);
+	}
+	function requireInteraction(
+		tenant: string,
+		conversation: string,
+		mentions: MentionRow[] = [],
+	) {
+		if (
+			!canInteract(tenant, conversation) ||
+			mentions.some((row) =>
+				isBlocked(store.getState().blocked.get(tenant), row.account_id),
+			)
+		)
+			throw new HubError({
+				kind: "refused",
+				message: "Conversation unavailable.",
+			});
+	}
+	function canReply(target: ReplyThreadTarget) {
+		const state = published.getState();
+		return (
+			canInteract(target.tenantId, target.conversationId) &&
+			(!state.blocked.get(target.tenantId)?.length ||
+				!!state.replyThreads[replyThreadKey(target)]?.root)
+		);
+	}
 
 	/** Apply a change to one conversation row wherever it is held. */
 	function patchConversation(
@@ -891,6 +950,40 @@ export function createTeamBridgeStore(deps: {
 	}
 
 	const actions = {
+		async setBlocked(
+			viewer: string,
+			tenant: string,
+			person: BlockedPerson,
+			block: boolean,
+		) {
+			requireLive();
+			const state = store.getState();
+			if (
+				!deps.blocks ||
+				!viewer ||
+				viewer !== state.selfAccountId ||
+				!state.blocked.has(tenant) ||
+				!state.organizations.some((org) => org.tenantId === tenant) ||
+				state.gate !== "open" ||
+				!person.accountId.trim() ||
+				person.accountId === viewer
+			)
+				throw new HubError({
+					kind: "refused",
+					message: "Block scope unavailable.",
+				});
+			const epoch = generation;
+			const next = await deps.blocks.change(viewer, tenant, person, block);
+			if (
+				closed ||
+				epoch !== generation ||
+				store.getState().selfAccountId !== viewer
+			)
+				return;
+			store.setState((current) => ({
+				blocked: new Map(current.blocked).set(tenant, next),
+			}));
+		},
 		/**
 		 * Read the hub's status and decide the gate. The status read is the ONE
 		 * input of the eligibility ladder (desktop `teamBridgeEligibility`); a
@@ -962,6 +1055,30 @@ export function createTeamBridgeStore(deps: {
 				const previous = store.getState().organizations;
 				const unread = new Map(previous.map((o) => [o.tenantId, o.unread]));
 				const organizations = organizationsFrom(read.status.tenants, unread);
+				const viewer = accountIdFromToken(token);
+				// A cold deep link must not flash a DM while the keystore is opening.
+				// Load only new scopes. Never let a foreground status refresh overwrite
+				// an edit that committed while it was in flight.
+				const loaded = new Map<string, BlockList>();
+				if (deps.blocks) {
+					try {
+						if (
+							!viewer ||
+							(store.getState().selfAccountId &&
+								store.getState().selfAccountId !== viewer)
+						)
+							throw new Error("Viewer changed");
+						for (const { tenantId } of organizations) {
+							if (store.getState().blocked.has(tenantId)) continue;
+							loaded.set(tenantId, await deps.blocks.read(viewer, tenantId));
+							if (!owned()) return;
+						}
+					} catch {
+						if (owned())
+							store.setState({ gate: "unavailable", blockLoadFailed: true });
+						return;
+					}
+				}
 				const current = store.getState().selectedTenantId;
 				const selected = preferredOrganization(
 					organizations,
@@ -970,7 +1087,9 @@ export function createTeamBridgeStore(deps: {
 				store.setState({
 					gate: "open",
 					gateError: null,
-					selfAccountId: accountIdFromToken(token),
+					selfAccountId: viewer,
+					blockLoadFailed: false,
+					blocked: new Map([...loaded, ...store.getState().blocked]),
 					organizations,
 					selectedTenantId: selected?.tenantId ?? null,
 					attachments: attachmentLimits(read.status.attachments),
@@ -1593,6 +1712,7 @@ export function createTeamBridgeStore(deps: {
 		 */
 		async markRead(tenantId: string, conversationId: string, seq: number) {
 			requireLive();
+			if (!canInteract(tenantId, conversationId)) return;
 			const client = deps.hub();
 			if (!client) return;
 			const epoch = generation;
@@ -1658,6 +1778,7 @@ export function createTeamBridgeStore(deps: {
 			bytes: Uint8Array,
 		) {
 			requireLive();
+			requireInteraction(tenantId, conversationId);
 			const gate = store.getState().gate;
 			if (gate === "plan_required" || gate === "signed_out")
 				throw new HubError({
@@ -1700,6 +1821,7 @@ export function createTeamBridgeStore(deps: {
 		/** Change this conversation's notification policy. Throws so the menu can say so. */
 		async setNotify(tenantId: string, conversationId: string, notify: Notify) {
 			requireLive();
+			requireInteraction(tenantId, conversationId);
 			const gate = store.getState().gate;
 			if (gate === "plan_required" || gate === "signed_out")
 				throw new HubError({
@@ -1751,6 +1873,7 @@ export function createTeamBridgeStore(deps: {
 			mentions: MentionRow[] = [],
 		): Promise<Message> {
 			requireLive();
+			requireInteraction(tenantId, conversationId, mentions);
 			const gate = store.getState().gate;
 			if (gate === "plan_required" || gate === "signed_out")
 				throw new HubError({
@@ -1838,7 +1961,7 @@ export function createTeamBridgeStore(deps: {
 			target: ReplyThreadTarget,
 			seq: number,
 		): Promise<boolean> {
-			if (closed) return false;
+			if (closed || !canReply(target)) return false;
 			const client = deps.hub();
 			if (!client) return false;
 			const epoch = generation;
@@ -1873,6 +1996,8 @@ export function createTeamBridgeStore(deps: {
 			clientRef: string,
 		): Promise<Message> {
 			requireLive();
+			if (!canReply(target))
+				throw new HubError({ kind: "refused", message: "Thread unavailable." });
 			const gate = store.getState().gate;
 			if (gate === "plan_required" || gate === "signed_out")
 				throw new HubError({
@@ -1934,7 +2059,23 @@ export function createTeamBridgeStore(deps: {
 			target: ReactionTarget,
 			emoji: string,
 		): Promise<ReactionOutcome> {
-			if (closed) return "ignored";
+			if (closed || !canInteract(target.tenantId, target.conversationId))
+				return "ignored";
+			const visible = published.getState();
+			if (visible.blocked.get(target.tenantId)?.length) {
+				const key = threadKey(target.tenantId, target.conversationId);
+				const matches = (row: Message) => row.id === target.messageId;
+				if (
+					!visible.threads[key]?.messages.some(matches) &&
+					!Object.entries(visible.replyThreads).some(
+						([id, page]) =>
+							id.startsWith(`${key}/`) &&
+							(page.root?.id === target.messageId ||
+								page.replies.some(matches)),
+					)
+				)
+					return "ignored";
+			}
 			const state = store.getState();
 			if (state.reactionsUnserved) return "unserved";
 			if (
@@ -2056,7 +2197,7 @@ export function createTeamBridgeStore(deps: {
 		},
 	};
 
-	return { store, actions, isActive: () => !closed };
+	return { store: published, actions, isActive: () => !closed };
 }
 
 export type TeamBridgeStore = ReturnType<typeof createTeamBridgeStore>;

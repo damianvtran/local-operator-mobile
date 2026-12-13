@@ -16,6 +16,9 @@ import { act, createElement, type ReactNode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const FORBIDDEN_EMBED =
+	/Private message|Redacted|bcm_7|ten_x|<script|allow-top-navigation|allow-popups/;
+
 const rec = vi.hoisted(() => ({
 	os: "ios" as "ios" | "android" | "web",
 	presses: new Map<string, Record<string, unknown>>(),
@@ -26,6 +29,7 @@ const rec = vi.hoisted(() => ({
 	details: null as null | { visible: boolean; onClose: () => void },
 	focusReturns: 0,
 	clipboard: [] as string[],
+	webView: null as Record<string, unknown> | null,
 	haptics: [] as string[],
 	rtl: false,
 	/** Mount counts by testID: a memoised row that does not re-render keeps
@@ -121,6 +125,12 @@ vi.mock("react-native", async (importOriginal) => {
 vi.mock("expo-paste-input", () => ({
 	TextInputWrapper: ({ children }: { children?: ReactNode }) => children,
 }));
+vi.mock("react-native-webview", () => ({
+	WebView: (props: Record<string, unknown>) => {
+		rec.webView = props;
+		return null;
+	},
+}));
 vi.mock("expo-clipboard", () => ({
 	setStringAsync: async (value: string) => {
 		rec.clipboard.push(value);
@@ -175,6 +185,9 @@ vi.mock("lucide-react-native", () =>
 			"Copy",
 			"File",
 			"FileAudio",
+			"Flag",
+			"Ban",
+			"UserRoundX",
 			"FileText",
 			"Folder",
 			"FolderOpen",
@@ -233,6 +246,7 @@ vi.mock("lucide-react-native", () =>
 );
 vi.mock("@/ui/appearance", () => ({
 	useTokenColor: () => "#137742",
+	useKeyboardAppearance: () => "default",
 	useReducedMotion: () => false,
 }));
 vi.mock("@/ui/components/sheet", () => ({
@@ -311,6 +325,9 @@ vi.mock("expo-crypto", () => ({
 	getRandomBytes: (n: number) => new Uint8Array(n),
 }));
 vi.mock("expo-web-browser", () => ({}));
+vi.mock("@/ui/components/screen", () => ({
+	Screen: ({ children }: { children: ReactNode }) => children,
+}));
 vi.mock("expo-image", () => ({ Image: () => null }));
 vi.mock("expo-glass-effect", () => ({
 	GlassView: () => null,
@@ -366,6 +383,10 @@ const { createTeamBridgeStore } = await import("@/team-bridge/store");
 const sheetModule = await import("./message-actions-sheet");
 const { useTeamBridgeState } = await import("@/team-bridge/provider");
 const { ThreadMessageRow } = await import("./thread-screen");
+const { BlockBoundary } = await import("./block-boundary");
+const { createHubClient } = await import("@/team-bridge/client");
+const { createBlockStorage } = await import("@/team-bridge/device-blocks");
+const { dm, status } = await import("@/team-bridge/__tests__/fixtures");
 type Message = import("@/team-bridge/contract").Message;
 
 const ROOT = fixture(1, SELF, "2026-11-18T09:00:00Z", {
@@ -436,6 +457,7 @@ beforeEach(() => {
 	rec.sheet = null;
 	rec.visible = false;
 	rec.clipboard.length = 0;
+	rec.webView = null;
 	rec.haptics.length = 0;
 	rec.announced.length = 0;
 	rec.width = 390;
@@ -530,6 +552,165 @@ describe("the action list (pure)", () => {
 		expect(replyThreadPath(target, { compose: true })).toBe(
 			"/team-bridge/t/c/thread/r?compose=1",
 		);
+	});
+});
+
+describe("Android safety actions", () => {
+	const other = fixture(7, "other", ROOT.created_at, {
+		body: "Private message",
+	});
+	const press = async (id: string) => {
+		await act(async () => handler(rec.presses.get(id), "onPress")());
+		// The lazy form import starts *at* that render, so flush it after the
+		// press commits. Only the native WebView boundary is replaced.
+		await act(async () => vi.dynamicImportSettled());
+	};
+	const draft = () =>
+		rec.inputs.findLast((props) => props.testID === a11y.CONTROL.reportDraft);
+	const direct = dm("other", "Other", { tenant_id: "ten_x" });
+	beforeEach(async () => {
+		rec.os = "android";
+		const accessToken = async () =>
+			`h.${Buffer.from(JSON.stringify({ sub: SELF })).toString("base64url")}.s`;
+		const hub = {
+			...createHubClient({
+				accessToken,
+				fetchImpl: async () => {
+					throw new Error("No live transport");
+				},
+			}),
+			status: async () =>
+				status({
+					tenants: status().tenants.map((row) => ({
+						...row,
+						tenant_id: "ten_x",
+					})),
+				}),
+			getConversation: async () => direct,
+		};
+		const rows = new Map<string, string>();
+		const blocks = createBlockStorage(async () => ({
+			getItemAsync: async (key) => rows.get(key) ?? null,
+			setItemAsync: async (key, value) => {
+				rows.set(key, value);
+			},
+		}));
+		const bridge = createTeamBridgeStore({
+			hub: () => hub,
+			accessToken,
+			blocks,
+		});
+		rec.bridge = { ...bridge, hub };
+		await bridge.actions.checkStatus();
+	});
+	it("offers user and content reporting to TalkBack and the sheet; copies only a reviewed, redacted draft", async () => {
+		await render({ message: other });
+		expect(leafActions()).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ name: "report_message" }),
+				expect.objectContaining({ name: "report_person" }),
+				expect.objectContaining({ name: "block_person" }),
+			]),
+		);
+		await longPress(other);
+		await choose("report_message");
+		expect(draft()?.value).toBe("Report message\n");
+		expect(rec.clipboard).toEqual([]);
+		expect(rec.webView).toBeNull();
+		await press(a11y.CONTROL.reportDetails);
+		expect(draft()?.value).toContain(other.body);
+		expect(draft()?.value).toContain(other.id);
+		await act(async () => handler(draft(), "onChangeText")("Redacted"));
+		await press(a11y.CONTROL.reportCopy);
+		expect(rec.clipboard).toEqual(["Redacted"]);
+		expect(rec.webView).toMatchObject({
+			allowFileAccess: false,
+			thirdPartyCookiesEnabled: false,
+			geolocationEnabled: false,
+			mixedContentMode: "never",
+		});
+		const source = JSON.stringify(rec.webView?.source);
+		expect(source).toContain("https://radienthq.com/contact");
+		expect(source).toContain("camera 'none'; microphone 'none'");
+		expect(source).not.toMatch(FORBIDDEN_EMBED);
+		expect(rec.webView?.onMessage).toBeUndefined();
+		expect(rec.webView?.injectedJavaScript).toBeUndefined();
+		const navigate = handler(
+			rec.webView ?? undefined,
+			"onShouldStartLoadWithRequest",
+		);
+		expect(navigate({ url: "https://radienthq.com/contact" })).toBe(true);
+		for (const url of [
+			"https://radienthq.com/contact?private",
+			"https://radienthq.com.evil.example/contact",
+			"mailto:support@example.com",
+			"intent://example",
+			"https://radienthq.com/pricing",
+		])
+			expect(navigate({ url })).toBe(false);
+		await act(async () => handler(rec.webView ?? undefined, "onError")());
+		expect(
+			rec.texts.some((item) =>
+				String(item.children).includes("support@radienthq.com"),
+			),
+		).toBe(true);
+	});
+	it("allows a person report without copying any data, including on a reply", async () => {
+		const message = { ...other, thread_root_id: ROOT.id };
+		await render({ message, scope: "reply", canReplyInThread: false });
+		await longPress(message);
+		await choose("report_person");
+		await press(a11y.CONTROL.reportDetails);
+		expect(draft()?.value).toContain("other");
+		expect(draft()?.value).not.toContain(other.body);
+		await press(a11y.CONTROL.reportBlank);
+		expect(rec.clipboard).toEqual([]);
+		expect(rec.webView).not.toBeNull();
+	});
+	it("offers blocking only for a known other person and requires confirmation", async () => {
+		await render({ message: ROOT });
+		await longPress(ROOT);
+		expect(
+			rec.presses.has(a11y.teamBridgeMessageActionId("block_person")),
+		).toBe(false);
+		await act(async () => rec.sheet?.onClose());
+		await render({ message: other });
+		await longPress(other);
+		await choose("block_person");
+		expect(rec.presses.has(a11y.CONTROL.blockConfirm)).toBe(true);
+		expect(
+			rec.texts.some((item) =>
+				String(item.children).includes("push notifications"),
+			),
+		).toBe(true);
+		const blocked = () =>
+			(rec.bridge as ReturnType<typeof createTeamBridgeStore>).store
+				.getState()
+				.blocked.get("ten_x");
+		expect(blocked()).toEqual([]);
+		await press(a11y.CONTROL.blockConfirm);
+		expect(blocked()).toEqual([{ accountId: "other", label: "other" }]);
+		// Both a draft DM and a cold route with only a conversation id must
+		// stay behind the boundary, even for the first paint before lookup.
+		const composer = vi.fn(() => null);
+		for (const conversationId of [null, direct.id]) {
+			await act(async () =>
+				root.render(
+					<BlockBoundary
+						tenantId="ten_x"
+						conversationId={conversationId}
+						recipient={conversationId ? undefined : "other"}
+					>
+						{createElement(composer)}
+					</BlockBoundary>,
+				),
+			);
+			expect(composer).not.toHaveBeenCalled();
+		}
+		await press(a11y.CONTROL.blockManage);
+		await press("team-bridge-unblock-0");
+		expect(blocked()).toEqual([]);
+		expect(composer).toHaveBeenCalled();
 	});
 });
 

@@ -242,6 +242,16 @@ export const CONTROL = {
 	teamBridgeReplyThreadRetry: "team-bridge-reply-thread-retry",
 	/** Continues a reply thread past one load's page cap. */
 	teamBridgeReplyThreadMore: "team-bridge-reply-thread-more",
+	reportDraft: "safety-report-draft",
+	reportDetails: "safety-report-details",
+	reportCopy: "safety-report-copy",
+	reportBlank: "safety-report-blank",
+	reportRetry: "safety-report-retry",
+	reportPerson: "safety-report-person",
+	blockPerson: "safety-block-person",
+	blockConfirm: "safety-block-confirm",
+	blockManage: "safety-block-manage",
+	blockLookupRetry: "safety-block-lookup-retry",
 	/** A Bridge thread's leading workspace-drawer button (Team Bridge mode). */
 	teamBridgeMenu: "team-bridge-menu",
 	teamBridgeConversationsRetry: "team-bridge-conversations-retry",
@@ -1022,6 +1032,9 @@ export const SURFACE = {
 	teamBridgeAttachSheet: "team-bridge-attach-sheet",
 	/** The long-press message-actions sheet (Reply in thread, Copy, Select). */
 	teamBridgeMessageActionsSheet: "team-bridge-message-actions-sheet",
+	blockSheet: "safety-block-sheet",
+	reportSheet: "safety-report-sheet",
+	reportForm: "safety-report-form",
 	/** The selected tint a row holds while its actions sheet is open. */
 	teamBridgeMessageActionsTint: "team-bridge-message-actions-tint",
 	/** The quick-reaction row at the top of the message-actions sheet. */
@@ -1567,6 +1580,7 @@ export const IDENTIFIER_FAMILIES: readonly string[] = [
 	"team-bridge-org-",
 	"team-bridge-message-",
 	"team-bridge-reply-thread-open-",
+	"team-bridge-unblock-",
 	// Community rows are keyed by server ids (community, channel, public profile, request, approval, message).
 	"community-row-",
 	"community-featured-",
@@ -2855,6 +2869,11 @@ export const teamBridgeAttachmentId = (value: string): string =>
 	`team-bridge-attachment-${value}`;
 export const teamBridgeAttachSourceId = (value: string): string =>
 	`team-bridge-attach-source-${value}`;
+/** Reuse the visible transcript row identity, never its response text. */
+export const transcriptReportId = (rowId: string): string => `${rowId}-report`;
+/** Position, not a private account ID, identifies the unblock control. */
+export const teamBridgeUnblockId = (index: number): string =>
+	`team-bridge-unblock-${index}`;
 /** One row of the message-actions sheet, keyed by its action name. */
 export const teamBridgeMessageActionId = (value: string): string =>
 	`team-bridge-message-action-${value}`;

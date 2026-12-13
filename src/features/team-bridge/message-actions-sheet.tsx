@@ -38,12 +38,16 @@
  * as `accessibilityActions`, which VoiceOver's rotor and TalkBack's actions
  * menu reach without a hold (`messageActionAccessibility`).
  */
+
 import * as Clipboard from "expo-clipboard";
 import {
+	Ban,
 	Copy,
+	Flag,
 	MessageSquareReply,
 	SmilePlus,
 	TextCursor,
+	UserRoundX,
 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -54,6 +58,7 @@ import {
 	useWindowDimensions,
 	View,
 } from "react-native";
+import { ReportSheet } from "@/features/safety/report-sheet";
 import { createAttachmentSheetHandoff } from "@/features/session/attach-handoff";
 import type { SelectTextAccessibility } from "@/features/session/components/selectable-message";
 import { requestTextSelection } from "@/features/session/components/selectable-message";
@@ -75,6 +80,7 @@ import { useTokenColor } from "@/ui/appearance";
 import { Sheet } from "@/ui/components/sheet";
 import { useIsRTL } from "@/ui/direction";
 import { cx } from "@/ui/variants";
+import { BlockSheet } from "./block-controls";
 import { EmojiCapture } from "./emoji-capture";
 import { captureReactionFocus } from "./reaction-focus";
 import { useReactionToggle } from "./reaction-pills";
@@ -88,7 +94,12 @@ import { useReactionToggle } from "./reaction-pills";
 export const quickReactionCells = (width: number): number =>
 	Math.max(2, Math.min(8, Math.floor((width - 32 + 4) / 48)));
 
-export type MessageAction = "reply_in_thread" | "copy_text" | "select_text";
+type SafetyAction = "report_message" | "report_person" | "block_person";
+export type MessageAction =
+	| "reply_in_thread"
+	| "copy_text"
+	| "select_text"
+	| SafetyAction;
 
 /** Which screen a row lives on. The timeline stays mounted under the reply
  *  thread, so one message can be on screen twice; the selection id must tell
@@ -165,6 +176,9 @@ const QUICK_GLYPH = { fontSize: 28, lineHeight: 34 } as const;
 const ACTION_LABEL: Record<MessageAction, () => string> = {
 	reply_in_thread: () => t("mobile.team_bridge.actions.reply_in_thread"),
 	copy_text: () => t("mobile.team_bridge.actions.copy_text"),
+	report_message: () => t("mobile.safety.report.message"),
+	report_person: () => t("mobile.safety.report.person"),
+	block_person: () => t("mobile.safety.block.action"),
 	select_text: () => t("mobile.team_bridge.actions.select_text"),
 };
 
@@ -172,6 +186,9 @@ const ACTION_ICON = {
 	reply_in_thread: MessageSquareReply,
 	copy_text: Copy,
 	select_text: TextCursor,
+	report_message: Flag,
+	report_person: UserRoundX,
+	block_person: Ban,
 } as const;
 
 /* The reply glyph's arrow points back at the message being answered, a
@@ -285,18 +302,43 @@ export function useMessageActions({
 	useEffect(() => () => handoff.cancel(), [handoff]);
 	const replyRef = useRef(onReplyInThread);
 	replyRef.current = onReplyInThread;
+	const [safety, setSafety] = useState<{
+		action: SafetyAction;
+		message: Message;
+	} | null>(null);
 	const replyable = canReplyInThread && onReplyInThread !== undefined;
 
 	const list = useCallback(
-		(message: Message) =>
-			messageActions(message, {
+		(message: Message) => {
+			const choices = messageActions(message, {
 				canReplyInThread: replyable,
 				selectableAtRest: Platform.OS === "web",
-			}),
-		[replyable],
+			});
+			if (Platform.OS === "android") {
+				choices.push("report_message");
+				const sender = message.sender;
+				if (
+					sender.kind === "human" &&
+					sender.account_id.trim() &&
+					selfAccountId &&
+					sender.account_id !== selfAccountId
+				)
+					choices.push("report_person", "block_person");
+			}
+			return choices;
+		},
+		[replyable, selfAccountId],
 	);
 	const run = useCallback(
 		(action: MessageAction, message: Message) => {
+			if (
+				action === "report_message" ||
+				action === "report_person" ||
+				action === "block_person"
+			) {
+				setSafety({ action, message });
+				return;
+			}
 			if (action === "reply_in_thread") {
 				replyRef.current?.(message.id);
 				return;
@@ -424,6 +466,39 @@ export function useMessageActions({
 				}}
 				onDismiss={dismissed}
 			/>
+			{safety &&
+				(safety.action === "block_person" ? (
+					<BlockSheet
+						tenantId={tenantId}
+						person={{
+							accountId: safety.message.sender.account_id,
+							label:
+								safety.message.sender.display_label.trim() ||
+								t("mobile.team_bridge.profile.former_member"),
+						}}
+						onClose={() => setSafety(null)}
+					/>
+				) : (
+					<ReportSheet
+						kind={safety.action === "report_person" ? "person" : "message"}
+						details={[
+							safety.message.sender.display_label,
+							safety.message.sender.account_id,
+							tenantId,
+							...(safety.action === "report_message"
+								? [
+										safety.message.conversation_id,
+										safety.message.id,
+										safety.message.created_at,
+										safety.message.body,
+									]
+								: []),
+						]
+							.filter(Boolean)
+							.join("\n")}
+						onClose={() => setSafety(null)}
+					/>
+				))}
 			<EmojiCapture
 				active={capturing !== null}
 				onPick={(emoji) => {

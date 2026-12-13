@@ -6,6 +6,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
+import { ReportResponse } from "@/features/safety/report-response";
 import { AskResponseRow } from "@/features/session/components/ask-response-row";
 import {
 	type BridgeBodyLoader,
@@ -123,6 +124,8 @@ import { TranscriptFiles } from "./transcript-files";
  */
 export type TranscriptRowProps = {
 	entry: DisplayTranscriptEntry;
+	/** Only production transcripts may open network-backed reporting. Reused offline preview rows must stay local. */
+	reportable?: boolean;
 	/** The anchor `transcript-streaming` belongs on this row. */
 	streaming?: boolean;
 	/** Resolves an attachment's bytes; threaded from the screen. */
@@ -273,6 +276,7 @@ const NO_SUBSCRIBE = () => () => {};
 const TranscriptRowBody = ({
 	entry,
 	streaming = false,
+	reportable = false,
 	loadImage,
 	onOpenAgent,
 	onOpenVideo,
@@ -490,14 +494,19 @@ const TranscriptRowBody = ({
 		return (
 			<View className="px-4">
 				{imageGen !== null ? (
-					<ImageGenCard
-						view={imageGen}
-						entryId={entry.id}
-						loadImage={loadImage}
-						onCancelTurn={onCancelTurn}
-						onOpenVideo={onOpenVideo}
-						testID={testID}
-					/>
+					<>
+						<ImageGenCard
+							view={imageGen}
+							entryId={entry.id}
+							loadImage={loadImage}
+							onCancelTurn={onCancelTurn}
+							onOpenVideo={onOpenVideo}
+							testID={testID}
+						/>
+						{reportable && imageGen.phase === "done" && (
+							<ReportResponse key={testID} rowId={testID} text="" />
+						)}
+					</>
 				) : (
 					<>
 						<ToolRow
@@ -596,6 +605,9 @@ const TranscriptRowBody = ({
 						))}
 					</View>
 				) : null}
+				{reportable && !streaming && (
+					<ReportResponse key={testID} rowId={testID} text={entry.text} />
+				)}
 				{anchors}
 			</View>
 		);
