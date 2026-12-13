@@ -17,6 +17,7 @@
 	"mobile.sidebar.show_tags_hint": "Tags stay in each conversation's menu.",
 	"mobile.sidebar.sections": "Sections",
 	"mobile.sidebar.section.pinned": "Pinned",
+	"mobile.sidebar.section.unread": "Unread",
 	"mobile.sidebar.section.running": "Running",
 	"mobile.sidebar.section.today": "Today",
 	"mobile.sidebar.section.week": "This week",

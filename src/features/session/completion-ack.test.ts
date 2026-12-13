@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import type { TranscriptEntry } from "@/contracts";
+import type { CompletionAttention, TranscriptEntry } from "@/contracts";
 import {
 	ACK_MAX_BACKOFF_MS,
 	type AckGates,
 	completionAnchorEntry,
+	completionForView,
 	mayAcknowledge,
 	overlaysBlocked,
 	retryDelayMs,
@@ -116,6 +117,105 @@ describe("overlaysBlocked", () => {
 		["findBar"],
 	] as const)("holds the screen while %s is open", (overlay) => {
 		expect(overlaysBlocked({ ...closed, [overlay]: true })).toBe(true);
+	});
+});
+
+describe("direct outcomes and broad receipt watermarks", () => {
+	const human = {
+		sequence: 4,
+		completion_token: "direct",
+		anchor_id: "a4",
+		at_ms: 4000,
+		kind: "complete",
+	} as const;
+	const attention: CompletionAttention = {
+		conversation_id: "session/abc",
+		revision: [7, 2],
+		unseen: true,
+		completion_token: "wake",
+		anchor_id: "a7",
+		kind: "complete",
+		human_unread: human,
+		human_unread_supported: true,
+	};
+	it("holds an unsupported or stale displaced target rather than choosing the wake", () => {
+		for (const mismatch of [
+			{ human_unread_supported: undefined },
+			{ human_unread_supported: false },
+			{ unseen: false },
+			{ revision: [7, 4] },
+			{ revision: [3, 2] },
+			{ revision: [7, -1] },
+			{ revision: [4, 2] },
+			{ completion_token: "direct" },
+		] satisfies Array<Partial<CompletionAttention>>) {
+			expect(completionForView({ ...attention, ...mismatch })).toBeNull();
+		}
+		expect(
+			completionForView({ ...attention, completion_token: null }),
+		).toMatchObject({ token: "direct", anchorId: "a4" });
+	});
+	it("accepts only the exact retained sequence, including below an even newer unseen ambient head", () => {
+		const observed = completionForView(attention);
+		if (!observed) throw new Error("expected a retained target");
+		const expected = { ...observed, conversationId: attention.conversation_id };
+		const read: CompletionAttention = {
+			...attention,
+			revision: [7, 4],
+			human_unread: null,
+		};
+		expect(settlesCompletion(read, expected)).toBe(true);
+		expect(
+			settlesCompletion(
+				{ ...read, revision: [9, 4], completion_token: "other-wake" },
+				expected,
+			),
+		).toBe(true);
+		expect(
+			settlesCompletion({ ...read, completion_token: null }, expected),
+		).toBe(true);
+		expect(
+			settlesCompletion(read, expected, { ...attention, revision: [9, 2] }),
+		).toBe(false);
+		for (const mismatch of [
+			{ conversation_id: "session/other" },
+			{ revision: [6, 4] },
+			{ revision: [7, 3] },
+			{ revision: [7, 5] },
+			{ revision: [7, 7], unseen: false },
+			{ completion_token: "direct" },
+			{ completion_token: "" },
+			{ human_unread: undefined },
+			{ human_unread: { ...human, sequence: 6 } },
+		] satisfies Array<Partial<CompletionAttention>>) {
+			expect(settlesCompletion({ ...read, ...mismatch }, expected)).toBe(false);
+		}
+	});
+	it("a direct head needs matching identity, a cleared direct record and no later sequence", () => {
+		const head: CompletionAttention = {
+			...attention,
+			revision: [4, 2],
+			completion_token: "direct",
+			anchor_id: "a4",
+			human_unread_supported: undefined,
+		};
+		expect(completionForView({ ...head, anchor_id: "different" })).toBeNull();
+		const observed = completionForView(head);
+		if (!observed) throw new Error("expected the direct head");
+		const expected = { ...observed, conversationId: head.conversation_id };
+		const read: CompletionAttention = {
+			...head,
+			human_unread: null,
+			unseen: false,
+			revision: [4, 4],
+		};
+		expect(settlesCompletion(read, expected)).toBe(true);
+		expect(
+			settlesCompletion({ ...read, human_unread: undefined }, expected),
+		).toBe(false);
+		expect(settlesCompletion({ ...read, revision: [5, 4] }, expected)).toBe(
+			false,
+		);
 	});
 });
 

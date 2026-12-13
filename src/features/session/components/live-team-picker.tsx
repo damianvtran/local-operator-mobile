@@ -55,6 +55,7 @@ export function useLiveTeamPicker(owner: LiveTeamOwner | null) {
 	}, [current]);
 	const title = t("mobile.session.live_team.title");
 	return {
+		visible: current && opened?.visible === true,
 		row: !owner
 			? null
 			: {

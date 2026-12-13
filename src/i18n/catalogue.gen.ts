@@ -1367,6 +1367,7 @@ export type CatalogueKey =
 	| "mobile.sidebar.section.pinned"
 	| "mobile.sidebar.section.running"
 	| "mobile.sidebar.section.today"
+	| "mobile.sidebar.section.unread"
 	| "mobile.sidebar.section.untagged"
 	| "mobile.sidebar.section.week"
 	| "mobile.sidebar.sections"
@@ -1724,6 +1725,7 @@ export type CatalogueKey =
 	| "relay.skills.too_large"
 	| "relay.skills.tray.hidden"
 	| "relay.skills.tray.label"
+	| "relay.transcript.checklist_failed"
 	| "relay.transcript.composer.queued"
 	| "relay.transcript.fold.failed_label"
 	| "relay.transcript.fold.more"
@@ -2854,6 +2856,7 @@ export type NoParamKey =
 	| "mobile.sidebar.section.pinned"
 	| "mobile.sidebar.section.running"
 	| "mobile.sidebar.section.today"
+	| "mobile.sidebar.section.unread"
 	| "mobile.sidebar.section.untagged"
 	| "mobile.sidebar.section.week"
 	| "mobile.sidebar.sections"
@@ -3140,6 +3143,7 @@ export type NoParamKey =
 	| "relay.skills.too_large"
 	| "relay.skills.tray.hidden"
 	| "relay.skills.tray.label"
+	| "relay.transcript.checklist_failed"
 	| "relay.transcript.fold.failed_label"
 	| "relay.transcript.label.ask"
 	| "relay.transcript.label.job"
@@ -4496,6 +4500,7 @@ export type MessageParams = {
 	"mobile.sidebar.section.pinned": NoParams;
 	"mobile.sidebar.section.running": NoParams;
 	"mobile.sidebar.section.today": NoParams;
+	"mobile.sidebar.section.unread": NoParams;
 	"mobile.sidebar.section.untagged": NoParams;
 	"mobile.sidebar.section.week": NoParams;
 	"mobile.sidebar.sections": NoParams;
@@ -4853,6 +4858,7 @@ export type MessageParams = {
 	"relay.skills.too_large": NoParams;
 	"relay.skills.tray.hidden": NoParams;
 	"relay.skills.tray.label": NoParams;
+	"relay.transcript.checklist_failed": NoParams;
 	"relay.transcript.composer.queued": { count: number };
 	"relay.transcript.fold.failed_label": NoParams;
 	"relay.transcript.fold.more": { count: number };
@@ -6240,6 +6246,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.sidebar.section.pinned": "Pinned",
 	"mobile.sidebar.section.running": "Running",
 	"mobile.sidebar.section.today": "Today",
+	"mobile.sidebar.section.unread": "Unread",
 	"mobile.sidebar.section.untagged": "Untagged",
 	"mobile.sidebar.section.week": "This week",
 	"mobile.sidebar.sections": "Sections",
@@ -6597,6 +6604,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"relay.skills.too_large": "These skills are too large to send together. Remove one skill and send again.",
 	"relay.skills.tray.hidden": "hidden",
 	"relay.skills.tray.label": "Skills",
+	"relay.transcript.checklist_failed": "Couldn’t update this checklist. Try again.",
 	"relay.transcript.composer.queued": "{count, plural, one {# queued} other {# queued}}",
 	"relay.transcript.fold.failed_label": "Includes a failed action",
 	"relay.transcript.fold.more": "{count, plural, one {and # other action} other {and # other actions}}",
@@ -7935,7 +7943,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.sidebar.empty_by_view.reset": { role: "button", note: "Action of that empty state: restores the default drawer view (every section shown, ended sessions shown, default order and grouping)." },
 	"mobile.sidebar.group.one_list": { role: "button", note: "Grouping option: one list with no section headings. Desktop: ui.chat.sidebar_view.one_list." },
 	"mobile.sidebar.group.tag": { role: "button", note: "Grouping option: one group per tag, pinned conversations first and untagged last. Only offered on a relay with the tag registry. Desktop: ui.chat.sidebar_view.tag." },
-	"mobile.sidebar.group.time_section": { role: "button", note: "Grouping option: headed sections Pinned, Running, Today, This week, Older. Desktop: ui.chat.sidebar_view.time_section." },
+	"mobile.sidebar.group.time_section": { role: "button", note: "Grouping option: headed sections Pinned, Unread, Running, Today, Yesterday, This week, Older. Desktop: ui.chat.sidebar_view.time_section." },
 	"mobile.sidebar.group_by": { role: "heading", note: "Label of the choice of how the drawer groups conversations. Desktop: ui.chat.sidebar_view.group_by." },
 	"mobile.sidebar.hidden_sections": { role: "status", note: "Quiet line at the top of the drawer's list when the reader has switched sections off in Settings → Sidebar; {count} is a number. Preserve ICU plural arms and #. Desktop: ui.chat.sidebar_view.hidden." },
 	"mobile.sidebar.menu.move": { role: "button", note: "Row in the long-press menu of a conversation: opens a sheet to move or copy the conversation to another computer. The ellipsis says another step follows; keep it." },
@@ -7969,8 +7977,9 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.sidebar.section.pinned": { role: "heading", note: "Drawer section heading for conversations the reader pinned; also the switch label that shows or hides it. Desktop: ui.chat.sidebar_view.section.pinned." },
 	"mobile.sidebar.section.running": { role: "heading", note: "Drawer section heading for conversations with a turn in flight or waiting on the reader. Desktop: ui.chat.sidebar_view.section.running." },
 	"mobile.sidebar.section.today": { role: "heading", note: "Drawer section heading for conversations from this local calendar day. Desktop: ui.chat.sidebar_view.section.today." },
+	"mobile.sidebar.section.unread": { role: "heading", note: "Drawer section heading and visibility switch for conversations with an unread reply, an explicit notification or an open question. Short, like Pinned and Running. Desktop: ui.chat.sidebar_view.section.unread." },
 	"mobile.sidebar.section.untagged": { role: "heading", note: "Drawer section heading under the Tag grouping for conversations whose primary tag is unset. Not a switch label; the tag grouping has no per-section switches." },
-	"mobile.sidebar.section.week": { role: "heading", note: "Drawer section heading for conversations from the last six calendar days, not today. Desktop: ui.chat.sidebar_view.section.week." },
+	"mobile.sidebar.section.week": { role: "heading", note: "Drawer section heading for conversations from the past seven calendar days excluding today and yesterday. Desktop: ui.chat.sidebar_view.section.week." },
 	"mobile.sidebar.sections": { role: "heading", note: "Label of the list of switches that show or hide each drawer section. Desktop: ui.chat.sidebar_view.sections." },
 	"mobile.sidebar.settings_heading": { role: "heading", note: "Heading of the Settings section holding every drawer (sidebar) view option." },
 	"mobile.sidebar.show_ended": { role: "button", note: "Switch label: whether conversations whose session has ended stay in the drawer. Phone-only setting; on by default." },
@@ -8326,6 +8335,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"relay.skills.too_large": { role: "status", note: "Mirrored verbatim from the core relay catalogue (local_operator/i18n/catalogues/en/relay.skills.json at bfa3df2ac). Error under the message field: the skills named in the draft are too large to send together, so nothing was sent and the draft is kept. States the remedy: remove one skill and send again." },
 	"relay.skills.tray.hidden": { role: "meta", note: "Mirrored verbatim from the core relay catalogue (local_operator/i18n/catalogues/en/relay.skills.json at bfa3df2ac). Small tag on a skill row whose author marked it as not offered automatically (frontmatter 'hide'); the skill is still listed because the user typed its name. One lowercase word, no punctuation." },
 	"relay.skills.tray.label": { role: "heading", note: "Mirrored verbatim from the core relay catalogue (local_operator/i18n/catalogues/en/relay.skills.json at bfa3df2ac). Accessible name of the list of skills docked above the message field while the user types a $name. The noun 'skills' as the product names them; no punctuation." },
+	"relay.transcript.checklist_failed": { role: "status", note: "Shown when checking or unchecking a task in an assistant message fails. Keep it brief and calm, with an invitation to retry. No placeholders." },
 	"relay.transcript.composer.queued": { role: "status", note: "Mirrored from the core relay catalogue (local_operator/i18n/catalogues/en/relay.transcript.context.json; core role: composer queued prompt count). Restores the pre-redesign queued-prompt count; {count} is the number of prompts waiting, not tool calls." },
 	"relay.transcript.fold.failed_label": { role: "status", note: "Mirrored from the core relay catalogue (local_operator/i18n/catalogues/en/relay.transcript.context.json; core role: collapsed group accessible failure state). Screen-reader text accompanying the failure glyph; it does not claim a count." },
 	"relay.transcript.fold.more": { role: "meta", note: "Mirrored from the core relay catalogue (local_operator/i18n/catalogues/en/relay.transcript.context.json; core role: tool-fold overflow unit). Follows at most five count units and counts actions hidden by that display cap, not additional tool types." },
@@ -9712,6 +9722,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.section.pinned": "Fijadas",
 		"mobile.sidebar.section.running": "En curso",
 		"mobile.sidebar.section.today": "Hoy",
+		"mobile.sidebar.section.unread": "Sin leer",
 		"mobile.sidebar.section.untagged": "Sin etiqueta",
 		"mobile.sidebar.section.week": "Esta semana",
 		"mobile.sidebar.sections": "Secciones",
@@ -10069,6 +10080,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.skills.too_large": "Estas habilidades son demasiado grandes para enviarlas juntas. Quita una habilidad y envía de nuevo.",
 		"relay.skills.tray.hidden": "oculta",
 		"relay.skills.tray.label": "Habilidades",
+		"relay.transcript.checklist_failed": "No se pudo actualizar esta lista de tareas. Inténtalo de nuevo.",
 		"relay.transcript.composer.queued": "{count, plural, one {# en cola} many {# en cola} other {# en cola}}",
 		"relay.transcript.fold.failed_label": "Incluye una acción fallida",
 		"relay.transcript.fold.more": "{count, plural, one {y # acción más} many {y # de acciones más} other {y # acciones más}}",
@@ -11439,6 +11451,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.section.pinned": "Épinglées",
 		"mobile.sidebar.section.running": "En cours",
 		"mobile.sidebar.section.today": "Aujourd’hui",
+		"mobile.sidebar.section.unread": "Non lues",
 		"mobile.sidebar.section.untagged": "Sans tag",
 		"mobile.sidebar.section.week": "Cette semaine",
 		"mobile.sidebar.sections": "Sections",
@@ -11796,6 +11809,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.skills.too_large": "Ces compétences sont trop volumineuses pour être envoyées ensemble. Retirez-en une et renvoyez le message.",
 		"relay.skills.tray.hidden": "masquée",
 		"relay.skills.tray.label": "Compétences",
+		"relay.transcript.checklist_failed": "Impossible de mettre à jour cette liste de tâches. Réessayez.",
 		"relay.transcript.composer.queued": "{count, plural, one {# en attente} many {# en attente} other {# en attente}}",
 		"relay.transcript.fold.failed_label": "Contient une action en échec",
 		"relay.transcript.fold.more": "{count, plural, one {et # autre action} many {et # d’autres actions} other {et # autres actions}}",
@@ -13166,6 +13180,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.section.pinned": "पिन किए हुए",
 		"mobile.sidebar.section.running": "चल रहे",
 		"mobile.sidebar.section.today": "आज",
+		"mobile.sidebar.section.unread": "अपठित",
 		"mobile.sidebar.section.untagged": "बिना टैग",
 		"mobile.sidebar.section.week": "इस हफ़्ते",
 		"mobile.sidebar.sections": "खंड",
@@ -13523,6 +13538,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.skills.too_large": "ये कौशल एक साथ भेजने के लिए बहुत बड़े हैं। एक कौशल हटाएँ और फिर से भेजें।",
 		"relay.skills.tray.hidden": "छिपा",
 		"relay.skills.tray.label": "कौशल",
+		"relay.transcript.checklist_failed": "यह चेकलिस्ट अपडेट नहीं हो सकी। फिर कोशिश करें।",
 		"relay.transcript.composer.queued": "{count, plural, one {# कतार में} other {# कतार में}}",
 		"relay.transcript.fold.failed_label": "इसमें एक विफल क्रिया शामिल है",
 		"relay.transcript.fold.more": "{count, plural, one {और # अन्य क्रिया} other {और # अन्य क्रियाएँ}}",
@@ -14893,6 +14909,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.section.pinned": "Закреплённые",
 		"mobile.sidebar.section.running": "В работе",
 		"mobile.sidebar.section.today": "Сегодня",
+		"mobile.sidebar.section.unread": "Непрочитанные",
 		"mobile.sidebar.section.untagged": "Без тега",
 		"mobile.sidebar.section.week": "На этой неделе",
 		"mobile.sidebar.sections": "Разделы",
@@ -15250,6 +15267,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.skills.too_large": "Эти навыки слишком велики, чтобы отправить их вместе. Удалите один навык и отправьте снова.",
 		"relay.skills.tray.hidden": "скрыт",
 		"relay.skills.tray.label": "Навыки",
+		"relay.transcript.checklist_failed": "Не удалось обновить этот список задач. Повторите попытку.",
 		"relay.transcript.composer.queued": "{count, plural, one {# в очереди} few {# в очереди} many {# в очереди} other {# в очереди}}",
 		"relay.transcript.fold.failed_label": "Содержит неудачное действие",
 		"relay.transcript.fold.more": "{count, plural, one {и ещё # действие} few {и ещё # действия} many {и ещё # действий} other {и ещё # действия}}",
@@ -16620,6 +16638,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.section.pinned": "پن شدہ",
 		"mobile.sidebar.section.running": "جاری",
 		"mobile.sidebar.section.today": "آج",
+		"mobile.sidebar.section.unread": "نہ پڑھی گئی",
 		"mobile.sidebar.section.untagged": "بغیر ٹیگ",
 		"mobile.sidebar.section.week": "اس ہفتے",
 		"mobile.sidebar.sections": "حصے",
@@ -16977,6 +16996,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.skills.too_large": "یہ مہارتیں ایک ساتھ بھیجنے کے لیے بہت بڑی ہیں۔ ایک مہارت ہٹا کر دوبارہ بھیجیں۔",
 		"relay.skills.tray.hidden": "پوشیدہ",
 		"relay.skills.tray.label": "مہارتیں",
+		"relay.transcript.checklist_failed": "یہ چیک لسٹ اپ ڈیٹ نہیں ہو سکی۔ دوبارہ کوشش کریں۔",
 		"relay.transcript.composer.queued": "{count, plural, one {# قطار میں} other {# قطار میں}}",
 		"relay.transcript.fold.failed_label": "اس میں ناکام عمل شامل ہے",
 		"relay.transcript.fold.more": "{count, plural, one {اور # دوسرا عمل} other {اور # دیگر اعمال}}",
@@ -18347,6 +18367,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.section.pinned": "Đã ghim",
 		"mobile.sidebar.section.running": "Đang chạy",
 		"mobile.sidebar.section.today": "Hôm nay",
+		"mobile.sidebar.section.unread": "Chưa đọc",
 		"mobile.sidebar.section.untagged": "Không có nhãn",
 		"mobile.sidebar.section.week": "Tuần này",
 		"mobile.sidebar.sections": "Các mục",
@@ -18704,6 +18725,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.skills.too_large": "Các kỹ năng này quá lớn để gửi cùng nhau. Bỏ một kỹ năng và gửi lại.",
 		"relay.skills.tray.hidden": "ẩn",
 		"relay.skills.tray.label": "Kỹ năng",
+		"relay.transcript.checklist_failed": "Không thể cập nhật danh sách kiểm tra này. Hãy thử lại.",
 		"relay.transcript.composer.queued": "{count, plural, other {# đang chờ}}",
 		"relay.transcript.fold.failed_label": "Có thao tác thất bại",
 		"relay.transcript.fold.more": "{count, plural, other {và # thao tác khác}}",
@@ -20074,6 +20096,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.section.pinned": "已置顶",
 		"mobile.sidebar.section.running": "运行中",
 		"mobile.sidebar.section.today": "今天",
+		"mobile.sidebar.section.unread": "未读",
 		"mobile.sidebar.section.untagged": "无标签",
 		"mobile.sidebar.section.week": "本周",
 		"mobile.sidebar.sections": "分区",
@@ -20431,6 +20454,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"relay.skills.too_large": "这些技能太大，无法一起发送。移除一个技能后重新发送。",
 		"relay.skills.tray.hidden": "隐藏",
 		"relay.skills.tray.label": "技能",
+		"relay.transcript.checklist_failed": "无法更新此任务列表。请重试。",
 		"relay.transcript.composer.queued": "{count, plural, other {# 条已排队}}",
 		"relay.transcript.fold.failed_label": "包含失败的操作",
 		"relay.transcript.fold.more": "{count, plural, other {另有 # 项操作}}",

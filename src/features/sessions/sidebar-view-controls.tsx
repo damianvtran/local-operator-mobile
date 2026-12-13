@@ -38,8 +38,10 @@ import { switchGeometry, switchRoles } from "@/ui/variants";
 
 export const SIDEBAR_SECTION_LABEL = {
 	pinned: "mobile.sidebar.section.pinned",
+	unread: "mobile.sidebar.section.unread",
 	running: "mobile.sidebar.section.running",
 	today: "mobile.sidebar.section.today",
+	yesterday: "mobile.time.bucket.yesterday",
 	week: "mobile.sidebar.section.week",
 	older: "mobile.sidebar.section.older",
 } as const satisfies Record<SidebarSectionKey, string>;

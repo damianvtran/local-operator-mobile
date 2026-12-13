@@ -59,10 +59,10 @@
 
 import type { SessionSummary } from "@/contracts";
 import {
-	isRemoteRow,
-	remoteAttention,
+	isStoppedOnReader,
+	orderKeyMs,
 	rowIsRunning,
-	rowTimeMs,
+	runningOrderMs,
 	splitSidebarSections,
 } from "@/features/sessions/session-projection";
 
@@ -82,7 +82,7 @@ export const SIDEBAR_ORDERS: readonly SidebarOrderBy[] = [
 	"recent",
 ];
 
-/** `section` draws Pinned/Running/Today/This week/Older; `flat` one list;
+/** `section` draws Pinned/Unread/Running/Today/Yesterday/This week/Older; `flat` one list;
  *  `tag` draws one group per tag (Pinned leads), Untagged last. */
 export type SidebarGroupBy = "section" | "flat" | "tag";
 export const SIDEBAR_GROUPINGS: readonly SidebarGroupBy[] = [
@@ -94,14 +94,18 @@ export const SIDEBAR_GROUPINGS: readonly SidebarGroupBy[] = [
 /** Every section the drawer can draw, in the desktop's canonical order. */
 export type SidebarSectionKey =
 	| "pinned"
+	| "unread"
 	| "running"
 	| "today"
+	| "yesterday"
 	| "week"
 	| "older";
 export const SIDEBAR_SECTIONS: readonly SidebarSectionKey[] = [
 	"pinned",
+	"unread",
 	"running",
 	"today",
+	"yesterday",
 	"week",
 	"older",
 ];
@@ -273,37 +277,8 @@ export function toggleSidebarSection(
 	};
 }
 
-/**
- * A turn that cannot proceed without the reader: an approval or a question.
- * The desktop's `STOPPED_ON_READER_CODES` (`approval`, `answer`), read from
- * the phone's own vocabulary — `needs_attention` on a local row, the gate word
- * (`remoteAttention`) on a remote one — so the lift and the row's mark agree.
- */
-export function isStoppedOnReader(session: SessionSummary): boolean {
-	if (isRemoteRow(session)) return remoteAttention(session) !== null;
-	return session.needs_attention;
-}
-
-/**
- * The instant a RUNNING row orders by, in ms, or `null`. The desktop's
- * `runningOrderMs` chain (`chat-list-sections.ts`): the person's last message
- * (`last_user_at`, v0.102.5+) × 1000, else the row's birth, else `null`.
- * Neither clock moves when the assistant replies, so a response streaming into
- * a running conversation never reshuffles the Running section under the
- * reader's thumb; only the person speaking lifts it.
- *
- * A non-finite or `<= 0` `last_user_at` is "no claim" (the desktop's same
- * refusal), never 1970. `created_at` ONLY as the fallback — not
- * `rowTimeMs(…, "created")`, whose older-relay fallback is `mtime`, the very
- * clock a streamed reply moves (review round 1 on #255, M3). A relay with
- * neither gives `null`, so the row sorts last in its lane by arrival.
- */
-export function runningOrderMs(session: SessionSummary): number | null {
-	const isClaim = (value: unknown): value is number =>
-		typeof value === "number" && Number.isFinite(value) && value > 0;
-	if (isClaim(session.last_user_at)) return session.last_user_at * 1000;
-	return isClaim(session.created_at) ? session.created_at * 1000 : null;
-}
+// Home and the drawer use the same gate as the row's leading mark.
+export { isStoppedOnReader, runningOrderMs };
 
 /** The lane a row occupies under `active-first`: stopped on the reader, then
  *  the other running rows, then everything else. `recent` is all lane 0. */
@@ -338,9 +313,7 @@ export function arrangeRows(
 			session,
 			index,
 			lane: orderBy === "active-first" ? liftLane(session) : 0,
-			at: rowIsRunning(session)
-				? runningOrderMs(session)
-				: rowTimeMs(session, basis),
+			at: orderKeyMs(session, basis),
 		}))
 		.sort(
 			(a, b) => a.lane - b.lane || byNewest(a.at, b.at) || a.index - b.index,
@@ -495,7 +468,15 @@ export function arrangeSidebar(
 ): SidebarGroup[] {
 	const grouping = drawnGroupBy(view, options.tagsAvailable);
 	const shown = sessions.filter((session) => !isHiddenAsEnded(session, view));
-	const pinned = shown.filter((session) => session.pinned);
+	// The desktop's local pin preference is explicit on newer relays. Stable
+	// ties (including two omitted positions) keep the legacy catalogue order.
+	const pinned = shown
+		.filter((session) => session.pinned)
+		.sort(
+			(a, b) =>
+				(a.pin_order ?? Number.MAX_SAFE_INTEGER) -
+				(b.pin_order ?? Number.MAX_SAFE_INTEGER),
+		);
 	const rest = arrangeRows(
 		shown.filter((session) => !session.pinned),
 		view.orderBy,
@@ -509,14 +490,13 @@ export function arrangeSidebar(
 	}
 	if (grouping === "tag") return arrangeByTag(pinned, rest, options.tagOrder);
 	// Bins are a filter over the arranged list, so each section keeps its order.
-	const bins = splitSidebarSections(rest, now, view.basis);
-	const byKey: Record<SidebarSectionKey, SessionSummary[]> = {
-		pinned,
-		running: bins.running,
-		today: bins.today,
-		week: bins.week,
-		older: bins.older,
-	};
+	const byKey = splitSidebarSections(
+		rest,
+		now,
+		view.basis,
+		!view.hidden.includes("unread"),
+	);
+	byKey.pinned = pinned;
 	return SIDEBAR_SECTIONS.filter(
 		(key) => !view.hidden.includes(key) && byKey[key].length > 0,
 	).map((key) => ({ key, rows: byKey[key] }));

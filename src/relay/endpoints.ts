@@ -30,6 +30,7 @@
 import { z } from "zod";
 
 import {
+	type ChecklistChange,
 	type commandOpSchema,
 	type Payload,
 	type PromptImage,
@@ -1508,11 +1509,15 @@ export class RelayEndpoints {
 	async seen(
 		sessionId: string,
 		completionToken: string,
+		target?: "human_unread",
 	): Promise<Payload<"seen">> {
 		return this.http.json("seen", {
 			method: "POST",
 			path: `/api/sessions/${encodeURIComponent(sessionId)}/seen`,
-			body: { completion_token: completionToken },
+			body: {
+				completion_token: completionToken,
+				...(target ? { target } : {}),
+			},
 		});
 	}
 
@@ -1668,6 +1673,20 @@ export class RelayEndpoints {
 			method: "PUT",
 			path: `/api/sessions/${encodeURIComponent(sessionId)}/tags`,
 			body: { tags, primary },
+		});
+	}
+
+	/** Presentation state uses the same authenticated route for saved and
+	 * live sessions. It must never submit a command or start a turn. */
+	async sessionChecklist(
+		sessionId: string,
+		change?: ChecklistChange,
+	): Promise<Payload<"sessionChecklist">> {
+		return this.http.json("sessionChecklist", {
+			path: `/api/sessions/${encodeURIComponent(sessionId)}/checklist`,
+			...(change
+				? { method: "PUT" as const, body: change }
+				: { method: "GET" as const }),
 		});
 	}
 

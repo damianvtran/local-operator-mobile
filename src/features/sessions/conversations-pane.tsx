@@ -25,6 +25,7 @@ import {
 	useState,
 } from "react";
 import {
+	AppState,
 	FlatList,
 	Platform,
 	Pressable,
@@ -146,7 +147,7 @@ import { cx } from "@/ui/variants";
  *     stays under a sentence carrying its age. `degraded: ["sessions"]` is a
  *     DIFFERENT fact: the relay could not walk the catalogue, so the list is
  *     incomplete rather than old.
- *  4. **Sections** are the desktop's vocabulary (Pinned · Running · Today ·
+ *  4. **Sections** are the desktop's vocabulary (Pinned · Unread · Running · Today · Yesterday ·
  *     This week · Older). The old app's Active/Previous split retired with the
  *     move: two vocabularies for one list is the drift this repo's contract
  *     checks exist to stop, and the section ids in `ui/a11y` moved with it.
@@ -715,8 +716,16 @@ export const ConversationsPane = ({
 	 * desktop's own cadence. */
 	const [now, setNow] = useState(() => Date.now());
 	useEffect(() => {
-		const timer = setInterval(() => setNow(Date.now()), 60_000);
-		return () => clearInterval(timer);
+		const tick = () => setNow(Date.now());
+		const timer = setInterval(tick, 60_000);
+		// Suspended screens can cross midnight or change time zones entirely.
+		const listener = AppState.addEventListener("change", (state) => {
+			if (state === "active") tick();
+		});
+		return () => {
+			clearInterval(timer);
+			listener.remove();
+		};
 	}, []);
 
 	const { effectiveScale } = useTextScale();
@@ -1465,8 +1474,10 @@ const itemKey = (item: Item): string => item.key;
  */
 const SECTION_TEST_ID: Record<SidebarSectionKey, string> = {
 	pinned: REGION.sidebarSectionPinned,
+	unread: REGION.sidebarSectionUnread,
 	running: REGION.sidebarSectionRunning,
 	today: REGION.sidebarSectionToday,
+	yesterday: REGION.sidebarSectionYesterday,
 	week: REGION.sidebarSectionWeek,
 	older: REGION.sidebarSectionOlder,
 };

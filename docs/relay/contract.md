@@ -289,7 +289,12 @@ transports** (`daemon.py:3485-3491`). The phone's home screen reads the SSE one.
 | `streaming` | bool | |
 | `leaving` | string | the record's own phrase when a runtime was **signalled** and is draining; `""` otherwise. Additive (`daemon.py:973-981`) |
 | `updating` | string | the build pair while an idle runtime moves to the build on disk; `""` otherwise. Additive (`daemon.py:984-990`) |
-| `needs_attention` | bool | an approval/ask is waiting (`daemon.py:991`) |
+| `needs_attention` | bool | An approval/ask is waiting. The legacy queued-ask mirror (`pending_kind: "ask"` with `asks_open` present) is not a gate. `running` independently covers live work. |
+| `running` | bool, optional | Shared running verdict, including live background work and blocking gates. Older relays can supply `background_work` or child counts instead. |
+| `pin_order` | int, optional | Zero-based position among pins. Omitted positions retain relay order. |
+| `human_unread` | object or null, optional | With `unseen`, the outstanding direct outcome: `{at_ms, sequence, completion_token, anchor_id, kind}`. Null excludes a broad, automated completion from Unread. An older relay's missing field does not prove a direct outcome. |
+| `agent_unread_at_ms` | int, optional | Latest unread explicit notification for this conversation, epoch ms. |
+| `ask_opened_at_ms` | int, optional | Latest open ask, epoch ms. Only relevant while `asks_open` is positive. |
 | `pending_kind` | `"approval" \| "ask" \| ""` | |
 | `subagents_running` | `int \| null` | **`null` means "not reported" and must never be read as `0`** — the relay returns `null` for a session it cannot vouch for (degraded dial, stale heartbeat, leaving runtime) (`daemon.py:466-529,1041-1066`) |
 | `subagents_queued` | `int \| null` | same terms as above, deliberately (`web/src/types.ts:342-348`) |
@@ -303,10 +308,13 @@ transports** (`daemon.py:3485-3491`). The phone's home screen reads the SSE one.
 | `tags` | `[{id, name}]` | v0.82.3 (#2625): the conversation's assigned tags in ASSIGNMENT order, names from one registry snapshot; `[]` when untagged. Absent on an older relay, which the client reads as `[]` |
 | `primary` | `string \| null` | v0.82.3 (#2625): the store's settled primary id, or `null`; always one of `tags`' ids when non-null. Absent on an older relay, read as `null` |
 
-Ordering: rows come back **already ordered** by the shared catalogue rank
-(tier, wake band, birth, id); the client only groups them into
-★ Pinned / Active / Previous and must not re-sort (`daemon.py:1047`, `docs/mobile.md`
-§session list). The per-row `degraded`-style marker on the listing is the
+The relay sends catalogue order, the stable tie-breaker for the native drawer.
+The default view groups Pinned / Unread / Running / Today / Yesterday / This week /
+Older. Pins and live work own their rows even when unread. Activity ordering for
+Unread uses attention timestamps, falling back to `last_user_at` then `created_at`
+(epoch seconds), not a subsequent transcript write. The listing advertises
+`capabilities.human_unread: 1`; a directly opened projection advertises its own
+receipt capability (§4.6). The per-row `degraded`-style marker on the listing is the
 top-level `degraded` array above; **the row's own health is `ended`/`degraded`,
 which are per-row booleans** (`daemon.py:906-914`).
 
@@ -320,8 +328,8 @@ ask on BOTH transports or its repaint drops the rows its first GET painted.
 Without the flag every answer is byte-identical to what it was before.
 
 A remote row carries the phone's own `session_id`/`section`/`pinned`/
-`conversation_name`/`mtime`/`created_at`, the transport's `live_state`/`pending`
-VERBATIM, and the desktop row's flat locality fields — `locality: "remote"`,
+`conversation_name`/`mtime`/`created_at`, the peer's `live_state`/`pending`,
+and the desktop row's flat locality fields — `locality: "remote"`,
 `owner_device`, `owner_device_name`, `reachable`, `unreachable_reason` (glossed,
 so no client keeps a glossary) — plus `placement`/`origin`/`last_synced_at` as
 nulls (the federated row carries no owner's stamp; a null is no claim). It does
@@ -332,6 +340,12 @@ row into the ordinary bins through the shared `active` rule (pending, unseen or
 live is active); a cold row lands `previous`. **`created_at <= 0` is the
 no-claim** an old-build peer's non-number birth stamp reads as: render NO label
 and keep the relay's last-in-bin order (`session/peer_rows._started_epoch`).
+
+An owner-attested queue mirror has `pending_queued: true`, `pending: null`
+and an independent `running` verdict. A reachable peer's queued question is
+nonblocking: idle goes in Unread, work stays in Running, and pins stay pinned.
+It supplies no count, attention time or local read receipt. A real `pending`
+gate still wins; do not infer a queue from a legacy gate word.
 
 ### 3.3 `GET /api/sessions/past`
 
@@ -749,7 +763,15 @@ Request `{"session_id": string}`.
 
 ### 4.6 `POST /api/sessions/{id}/seen` — the unread acknowledgement
 
-Request `{"completion_token": "<uuid>"}`.
+Request `{"completion_token": "<uuid>"}` for the current head. If a newer
+ambient completion displaced a direct reply, only a projection explicitly
+advertising `attention.human_unread_supported: true` permits
+`{"completion_token": "<direct reply token>", "target": "human_unread"}`.
+Measure the retained reply's own anchor. Without that capability, hold the
+receipt rather than acknowledging the ambient head over the unread reply.
+An explicit `attention.human_unread: null` leaves no direct outcome to read,
+even if the ambient head remains unseen. Only omission enables legacy broad
+auto-acknowledgement.
 
 | Case | Response |
 | --- | --- |
@@ -764,9 +786,12 @@ Request `{"completion_token": "<uuid>"}`.
 live `seen-missing-token.json`, `seen-unknown-session.json`,
 `seen-real-token.json`, `seen-superseded.json`.
 
-The token is the `attention.completion_token` the projection carried. On the
-superseded branch the remedy differs: re-read the projection and acknowledge the
-token it now names (`daemon.py:3662-3676`). A success invalidates the listing
+Check the response against the observed conversation and exact acknowledged
+sequence (`revision[1]`). For a retained reply, `human_unread` must be null and
+the later head must remain unseen, even if another automated turn arrived in
+flight. For a current completion, require the same token and `unseen: false`.
+On supersession, re-read the projection and recheck visibility before retrying.
+A success invalidates the listing
 cache and wakes the list stream so the next paint already shows the truth
 (`daemon.py:3679-3681`).
 

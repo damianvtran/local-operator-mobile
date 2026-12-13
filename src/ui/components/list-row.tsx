@@ -1,4 +1,4 @@
-import { Check } from "lucide-react-native";
+import { Check, CircleAlert } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -90,6 +90,7 @@ export type ListRowProps = {
 	attentionWord?: "approval" | "question";
 	streaming?: boolean;
 	unread?: boolean;
+	unreadError?: boolean;
 	/** The daemon watched this session's runtime die: a receipt of a death THIS
 	 *  daemon saw, not an error (`SessionSummary.ended`). */
 	ended?: boolean;
@@ -113,6 +114,8 @@ export type ListRowProps = {
 	remote?: {
 		/** The device's display label (`session-projection.remoteDeviceLabel`). */
 		device: string;
+		/** Nonblocking; the peer publishes no count. */
+		queuedQuestion?: boolean;
 		/** False when the mesh cannot reach the owner: the row says so, muted —
 		 *  a dead mesh is a condition, not an error a session caused. */
 		reachable: boolean;
@@ -208,6 +211,7 @@ export const ListRow = ({
 	attentionWord = "approval",
 	streaming = false,
 	unread = false,
+	unreadError = false,
 	ended = false,
 	degraded = false,
 	selected = false,
@@ -225,6 +229,7 @@ export const ListRow = ({
 	testID,
 }: ListRowProps) => {
 	const selectionInk = useTokenColor("ink");
+	const errorInk = useTokenColor("danger");
 	const attention = listRowIndicator({
 		ready: true,
 		pending,
@@ -286,6 +291,7 @@ export const ListRow = ({
 	const { word: statusWord, testID: statusTestID } = listRowStatus({
 		pending,
 		attentionWord,
+		queuedQuestion: remote?.queuedQuestion,
 		remoteUnreachable,
 		ended,
 		degraded,
@@ -294,14 +300,13 @@ export const ListRow = ({
 	/* Line 2's two halves (design D6, below): the marks and the meta. */
 	const hasMarks =
 		statusWord ||
-		unread ||
 		askCount > 0 ||
 		(!progressCountsYield && (subagentCount > 0 || todoCount > 0));
 	const line2 = listRowLine2({ hasMarks: Boolean(hasMarks), wrapMarks });
 	const marks = hasMarks ? (
 		<>
-			{/* One word slot. `approval`/`question` are danger; the two
-			 * receipts are muted, because neither is an error. */}
+			{/* Only a blocking gate gets danger ink. A queued peer question
+			 * uses the same word in the muted status slot without a count. */}
 			{statusWord ? (
 				<Text
 					testID={statusTestID}
@@ -310,11 +315,6 @@ export const ListRow = ({
 					}`}
 				>
 					{t(ROW_STATUS_KEY[statusWord])}
-				</Text>
-			) : null}
-			{unread ? (
-				<Text className="shrink-0 text-meta text-accent">
-					{t("mobile.sidebar.row.new")}
 				</Text>
 			) : null}
 			{/* The asks count comes FIRST in the count strip (design E2 §2.1): a
@@ -434,10 +434,14 @@ export const ListRow = ({
 				title,
 				attention,
 				attentionWord,
+				unread,
+				unreadError,
+				askCount,
 				selected,
 				ended,
 				degraded,
 				remoteDevice: remote?.device,
+				queuedQuestion: !pending && statusWord === "question",
 				remoteUnreachable,
 				tagAnnouncement,
 			})}
@@ -558,7 +562,14 @@ export const ListRow = ({
 									<Check color={selectionInk} size={18} />
 								</View>
 							) : null}
-							{time !== undefined && time !== "" ? (
+							{/* An active turn keeps its spinner or gate. Carry the independent
+							 * read mark beside it without a second word on the count line. */}
+							{unread && attention !== "unread" ? <UnreadDot /> : null}
+							{unreadError ? (
+								<View className="shrink-0" aria-hidden>
+									<CircleAlert color={errorInk} size={16} />
+								</View>
+							) : time !== undefined && time !== "" ? (
 								<Text
 									className="ms-auto shrink-0 text-mono-label text-ink-dim"
 									// The row's accessible name already carries the state; the time is
@@ -800,6 +811,14 @@ const Spinner = ({ pt, color }: { pt?: number; color: string }) => {
 };
 
 /** The reserved slot. Same 12×12 box in every state. */
+const UnreadDot = () => (
+	<View
+		aria-hidden
+		className="h-1.5 w-1.5 shrink-0 rounded-full"
+		style={{ backgroundColor: useTokenColor("accent") }}
+	/>
+);
+
 const Indicator = ({
 	attention,
 	spinnerPt,
@@ -863,10 +882,7 @@ const Indicator = ({
 			) : attention === "streaming" ? (
 				<Spinner pt={spinnerPt} color={accent} />
 			) : attention === "unread" ? (
-				<View
-					className="h-1.5 w-1.5 rounded-full"
-					style={{ backgroundColor: accent }}
-				/>
+				<UnreadDot />
 			) : null}
 		</View>
 	);

@@ -126,5 +126,9 @@
 	"relay.transcript.tool_group.past_tasks": {
 		"role": "meta",
 		"note": "Past-tense settled summary for a durationless tool group whose actions were exclusively delegated subagent tasks. Must be past tense."
+	},
+	"relay.transcript.checklist_failed": {
+		"role": "status",
+		"note": "Shown when checking or unchecking a task in an assistant message fails. Keep it brief and calm, with an invitation to retry. No placeholders."
 	}
 }

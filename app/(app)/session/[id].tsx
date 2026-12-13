@@ -34,7 +34,13 @@ import {
 import { askBarLabel, blockingPending } from "@/features/session/asks";
 import { bridgeCardBodyServed } from "@/features/session/bridge-card-body";
 import {
+	ChecklistContext,
+	useSessionChecklist,
+} from "@/features/session/checklist";
+import {
+	type AnchorReader,
 	attentionRecord,
+	completionForView,
 	overlaysBlocked,
 } from "@/features/session/completion-ack";
 import { ActivityCounts } from "@/features/session/components/activity-counts";
@@ -150,6 +156,7 @@ import {
 	useOpenTopLevel,
 } from "@/features/sessions/top-level-navigation";
 import { WorkspaceDrawerButton } from "@/features/sessions/workspace-drawer";
+import { useWorkspaceDrawer } from "@/features/sessions/workspace-drawer-context";
 import { t } from "@/i18n";
 import { CONTROL, EMPTY, ROLE, SCREEN, STATE_MARKER, SURFACE } from "@/ui/a11y";
 import {
@@ -314,6 +321,11 @@ function Session() {
 	 *  conversation recalled to this computer while open stops being treated as
 	 *  remote without a re-navigation (review round 1, R1-6). */
 	const remoteConversation = remoteConversationOf(listRow, remote);
+	const checklist = useSessionChecklist(
+		sessionId,
+		runtime.source,
+		focused && !remoteConversation,
+	);
 	const teamOwner = useLiveTeamOwner(sessionId, runtime, "listed");
 	const liveTeamPicker = useLiveTeamPicker(teamOwner);
 	const capabilities = useMemo(
@@ -542,10 +554,11 @@ function Session() {
 	const composerCompaction = useMemo(() => createComposerCompaction(), []);
 	useEffect(() => () => composerCompaction.dispose(), [composerCompaction]);
 
-	/** Whether the completion's anchor row bottom is inside the transcript's
-	 *  viewport — measured by `TranscriptList` (the list owns the geometry; this
-	 *  screen only carries the answer to the ack gate). */
-	const [completionVisible, setCompletionVisible] = useState(false);
+	// Read the mounted marker at dispatch: React state can still hold the
+	// preceding window's measurement when a sheet closes and a row unmounts.
+	const anchorReader = useRef<AnchorReader | null>(null);
+	const drawer = useWorkspaceDrawer();
+	const completion = completionForView(attentionRecord(runtime.projection));
 
 	const slashPicker = useSlashPicker({
 		sessionId,
@@ -564,30 +577,6 @@ function Session() {
 	});
 	// The same visible query drives the sheet, composer layout and arrival gate.
 	const slash = slashPicker.query;
-
-	/* The read receipt: fires only when the completion's END is genuinely on
-	 *  screen while the app is foregrounded on this session (ADR 0006 §1.3).
-	 *  A sheet (models, effort, asks, slash) or either panel counts as
-	 *  `blocked`, exactly like the web's gate list — a completion behind an
-	 *  overlay has not been read. This build measures no DOM, so the overlay set
-	 *  is its ONLY occlusion channel; it lives in `overlaysBlocked`, and a test
-	 *  walks it (review round 2, R2-2). */
-	useCompletionAck({
-		sessionId,
-		endpoints: runtime.source.endpoints,
-		projection: runtime.projection,
-		entries: runtime.entries,
-		anchorVisible: completionVisible,
-		blocked: overlaysBlocked({
-			runSettings: runSettingsOpen,
-			folder: folderOpen,
-			panel: openPanel !== null,
-			asks: asksOpen,
-			slash: slash !== null,
-			find: find.sheetOpen,
-			findBar: find.barVisible,
-		}),
-	});
 
 	const projection = runtime.projection;
 
@@ -798,6 +787,42 @@ function Session() {
 	const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
 	/* Focus goes back to the header control when its sheet closes (UX U10). */
 	const healthControlRef = useRef<View | null>(null);
+
+	/* The read receipt: fires only when the completion's END is genuinely on
+	 *  screen while the app is foregrounded on this session (ADR 0006 §1.3).
+	 *  A sheet (models, effort, asks, slash) or either panel counts as
+	 *  `blocked`, exactly like the web's gate list — a completion behind an
+	 *  overlay has not been read. The marker measures bounds, not occlusion, so this set
+	 *  is its ONLY occlusion channel; it lives in `overlaysBlocked`, and a test
+	 *  walks it (review round 2, R2-2). */
+	useCompletionAck({
+		sessionId,
+		endpoints: runtime.source.endpoints,
+		projection: runtime.projection,
+		entries: runtime.entries,
+		anchorReader,
+		// A cached projection, another device or a covered screen is not a view.
+		blocked:
+			!runtime.turnActionsReady ||
+			runtime.content === "loading" ||
+			runtime.content === "disconnected" ||
+			remoteConversation ||
+			drawer.visible ||
+			healthSheetOpen ||
+			sessionMenuOpen ||
+			statusSheetOpen ||
+			tagsOpen ||
+			liveTeamPicker.visible ||
+			overlaysBlocked({
+				runSettings: runSettingsOpen,
+				folder: folderOpen,
+				panel: openPanel !== null,
+				asks: asksOpen,
+				slash: slash !== null,
+				find: find.sheetOpen,
+				findBar: find.barVisible,
+			}),
+	});
 
 	/* The state markers the design audit reads, from the same facts the screen renders
 	 *  from — a marker is a claim about the state the reader is in, so it may only be
@@ -1321,77 +1346,80 @@ function Session() {
 						: undefined
 				}
 			>
-				<AskChipDrawnContext.Provider value>
-					<AskChipHostContext.Provider value={chipHost}>
-						<TranscriptList
-							testID={SURFACE.sessionTranscript}
-							sessionId={sessionId}
-							entries={runtime.entries}
-							loadOlder={runtime.loadOlder}
-							healHistory={runtime.healHistory}
-							retryHistory={runtime.retryHistory}
-							historyErrorScope={runtime.historyErrorScope}
-							loadingOlder={runtime.loadingOlder}
-							hasOlder={runtime.hasOlder}
-							olderFillReady={runtime.olderFillReady}
-							historyError={runtime.historyError}
-							historyGap={runtime.historyGap}
-							historyGapBefore={runtime.historyGapBefore}
-							footer={transcriptNotice}
-							pending={pendingRows}
-							liveBar={liveBar}
-							sendMark={composer.sendMark}
-							streamingRowId={runtime.streamingRowId}
-							// If there is no streaming row yet, the list must not infer idle
-							// from the image Cancel callback being withheld on a busy visit.
-							turnLive={runtime.streaming}
-							streamArrivalEpoch={runtime.streamArrivalEpoch}
-							streamArrivalTail={runtime.streamArrivalTail}
-							loadImage={runtime.loadImage}
-							loadFile={runtime.loadFile}
-							onOpenAgent={openAgent}
-							supplements={sessionSupplements}
-							projectionPid={runtime.projectionPid}
-							supplementClient={resolvedSupplementClient}
-							onOpenVideo={openVideo}
-							/* Inbound Team Bridge bodies: only where the relay serves the
+				<ChecklistContext.Provider value={checklist}>
+					<AskChipDrawnContext.Provider value>
+						<AskChipHostContext.Provider value={chipHost}>
+							<TranscriptList
+								testID={SURFACE.sessionTranscript}
+								sessionId={sessionId}
+								entries={runtime.entries}
+								loadOlder={runtime.loadOlder}
+								healHistory={runtime.healHistory}
+								retryHistory={runtime.retryHistory}
+								historyErrorScope={runtime.historyErrorScope}
+								loadingOlder={runtime.loadingOlder}
+								hasOlder={runtime.hasOlder}
+								olderFillReady={runtime.olderFillReady}
+								historyError={runtime.historyError}
+								historyGap={runtime.historyGap}
+								historyGapBefore={runtime.historyGapBefore}
+								footer={transcriptNotice}
+								pending={pendingRows}
+								liveBar={liveBar}
+								sendMark={composer.sendMark}
+								streamingRowId={runtime.streamingRowId}
+								// If there is no streaming row yet, the list must not infer idle
+								// from the image Cancel callback being withheld on a busy visit.
+								turnLive={runtime.streaming}
+								streamArrivalEpoch={runtime.streamArrivalEpoch}
+								streamArrivalTail={runtime.streamArrivalTail}
+								loadImage={runtime.loadImage}
+								loadFile={runtime.loadFile}
+								onOpenAgent={openAgent}
+								supplements={sessionSupplements}
+								projectionPid={runtime.projectionPid}
+								supplementClient={resolvedSupplementClient}
+								onOpenVideo={openVideo}
+								/* Inbound Team Bridge bodies: only where the relay serves the
 					   route AND can resolve this conversation — the route answers
 					   durable sessions on its own machine, so a remote conversation
 					   keeps today's receipt row rather than a guaranteed failure. */
-							loadBridgeBody={
-								!remoteConversation && bridgeCardBodyServed(capabilities)
-									? runtime.loadBridgeBody
-									: undefined
-							}
-							loadEntryDetails={
-								!remoteConversation ? runtime.loadEntryDetails : undefined
-							}
-							/* Image Cancel is another route to the same abort, not part of
+								loadBridgeBody={
+									!remoteConversation && bridgeCardBodyServed(capabilities)
+										? runtime.loadBridgeBody
+										: undefined
+								}
+								loadEntryDetails={
+									!remoteConversation ? runtime.loadEntryDetails : undefined
+								}
+								/* Image Cancel is another route to the same abort, not part of
 					   the retained Stop layout. Never infer its authority from the
 					   reserved composer slot. */
-							onCancelTurn={
-								stopAllowed && composerControls.stopVisible
-									? composer.stop
-									: undefined
-							}
-							anchorId={attentionRecord(runtime.projection)?.anchor_id ?? null}
-							onAnchorVisible={setCompletionVisible}
-							// The scroll signal the edge fades and the transient rail both read
-							// (design items 8 and 10).
-							presence={scrollPresence}
-							compaction={composerCompaction}
-							// The find session's two outputs into the list: the wash on the current
-							// hit, and the jump to reveal it (opening a condensed turn on the way
-							// when one hides it).
-							highlightId={find.activeHit?.id ?? null}
-							reveal={find.reveal}
-							/* A first message in flight is not "nothing here": its pending row
-							 *  is in the footer, and the empty state beside it would contradict
-							 *  it (the relay hides its empty state on the same rule). */
-							empty={transcriptEmpty}
-						/>
-					</AskChipHostContext.Provider>
-				</AskChipDrawnContext.Provider>
+								onCancelTurn={
+									stopAllowed && composerControls.stopVisible
+										? composer.stop
+										: undefined
+								}
+								anchorId={completion?.anchorId ?? null}
+								anchorToken={completion?.token ?? null}
+								anchorReader={anchorReader}
+								// The scroll signal the edge fades and the transient rail both read
+								// (design items 8 and 10).
+								presence={scrollPresence}
+								compaction={composerCompaction}
+								// The find session's two outputs into the list: the wash on the current
+								// hit, and the jump to reveal it (opening a condensed turn on the way
+								// when one hides it).
+								highlightId={find.activeHit?.id ?? null}
+								reveal={find.reveal}
+								/* A first message in flight is not "nothing here": its pending row
+								 *  is in the footer, and the empty state beside it would contradict
+								 *  it (the relay hides its empty state on the same rule). */
+								empty={transcriptEmpty}
+							/>
+						</AskChipHostContext.Provider>
+					</AskChipDrawnContext.Provider>
+				</ChecklistContext.Provider>
 				<CheckpointRail
 					manifest={checkpoints.manifest}
 					readFailed={checkpoints.readFailed}
