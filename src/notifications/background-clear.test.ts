@@ -143,9 +143,9 @@ describe("runBackgroundClear", () => {
 			const result = await runBackgroundClear(wrap(attention(0)), deps);
 			expect(result).toBe(BackgroundResult.NewData);
 			expect(scope.reads).toBe(1);
-			// cmp-1 reported 0 → its banner goes; cmp-other's stays; only the tenant
-			// the fresh read proves empty loses its banner.
-			expect(deps.dismissed).toEqual(["a", "c"]);
+			// cmp-1 reported 0 → its banner goes; cmp-other's stays; the relay path
+			// never infers a Bridge receipt from the tenant count.
+			expect(deps.dismissed).toEqual(["a"]);
 		},
 	);
 
@@ -284,14 +284,13 @@ describe("runBackgroundClear", () => {
 });
 
 describe("readNotificationIds", () => {
-	it("dismisses every Team Bridge banner when the whole account is read", () => {
+	it("does not dismiss unproven banners on an account zero", () => {
 		expect(
 			readNotificationIds(
 				[bridgeBanner("x", "t-1"), bridgeBanner("y", "t-2")],
 				{ computer: "cmp-1", count: 3 },
-				{ total: 0, byTenant: new Map() },
 			),
-		).toEqual(["x", "y"]);
+		).toEqual([]);
 	});
 
 	it("matches a digest banner by computer too", () => {
@@ -304,7 +303,6 @@ describe("readNotificationIds", () => {
 					},
 				],
 				{ computer: "cmp-1", count: 0 },
-				null,
 			),
 		).toEqual(["d"]);
 	});
