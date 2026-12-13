@@ -23,6 +23,8 @@
  *
  * WHERE IT DELIBERATELY DIFFERS, each for a stated reason:
  *
+ *   - An open ask takes precedence over work in the time sections. While in
+ *     Unread, even a live row orders with other attention, not running work.
  *   - RUNNING rows key on the person's LAST MESSAGE, as the desktop does:
  *     `last_user_at` (so a response landing in a running chat never re-sorts
  *     it), falling back to `created_at`. The relay's list (`/api/sessions`,
@@ -59,6 +61,7 @@
 
 import type { SessionSummary } from "@/contracts";
 import {
+	belongsInUnread,
 	isStoppedOnReader,
 	orderKeyMs,
 	rowIsRunning,
@@ -298,23 +301,27 @@ function byNewest(a: number | null, b: number | null): number {
 
 /**
  * The arrangement — the desktop's `pageOrder`, the ONE place the drawn order of
- * an unpinned row is decided. The key is total: lane, then clock (a running
- * row's `runningOrderMs`, every other row's basis clock — the clock its label
- * prints), then ARRIVAL position. A tie keeps the relay's own order, never an
+ * an unpinned row is decided. The key is total: lane, then clock (Running's
+ * `runningOrderMs`, Unread's attention or creation time, otherwise the basis
+ * clock), then ARRIVAL position. A tie keeps the relay's own order, never an
  * id or a title, which also makes the function idempotent.
  */
 export function arrangeRows(
 	rows: readonly SessionSummary[],
 	orderBy: SidebarOrderBy,
 	basis: SidebarBasis,
+	showUnread = false,
 ): SessionSummary[] {
 	return rows
-		.map((session, index) => ({
-			session,
-			index,
-			lane: orderBy === "active-first" ? liftLane(session) : 0,
-			at: orderKeyMs(session, basis),
-		}))
+		.map((session, index) => {
+			const inUnread = showUnread && belongsInUnread(session);
+			return {
+				session,
+				index,
+				lane: orderBy === "active-first" && !inUnread ? liftLane(session) : 0,
+				at: orderKeyMs(session, basis, inUnread),
+			};
+		})
 		.sort(
 			(a, b) => a.lane - b.lane || byNewest(a.at, b.at) || a.index - b.index,
 		)
@@ -477,10 +484,12 @@ export function arrangeSidebar(
 				(a.pin_order ?? Number.MAX_SAFE_INTEGER) -
 				(b.pin_order ?? Number.MAX_SAFE_INTEGER),
 		);
+	const showUnread = grouping === "section" && !view.hidden.includes("unread");
 	const rest = arrangeRows(
 		shown.filter((session) => !session.pinned),
 		view.orderBy,
 		view.basis,
+		showUnread,
 	);
 	if (grouping === "flat") {
 		const rows = [...pinned, ...rest];
@@ -490,12 +499,7 @@ export function arrangeSidebar(
 	}
 	if (grouping === "tag") return arrangeByTag(pinned, rest, options.tagOrder);
 	// Bins are a filter over the arranged list, so each section keeps its order.
-	const byKey = splitSidebarSections(
-		rest,
-		now,
-		view.basis,
-		!view.hidden.includes("unread"),
-	);
+	const byKey = splitSidebarSections(rest, now, view.basis, showUnread);
 	byKey.pinned = pinned;
 	return SIDEBAR_SECTIONS.filter(
 		(key) => !view.hidden.includes(key) && byKey[key].length > 0,

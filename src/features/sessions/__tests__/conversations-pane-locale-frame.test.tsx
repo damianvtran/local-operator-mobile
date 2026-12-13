@@ -17,7 +17,7 @@
  * mask the defect. Everything Node cannot load, and every child this contract
  * does not read, is a boundary stub: react-native's primitives (recorded;
  * `FlatList` calls the pane's own `renderItem`), the connection provider's
- * hooks (a fixed list, and `useLocaleFrame` bound to this test's config store
+ * hooks (a real list store, and `useLocaleFrame` bound to this test's config store
  * as `session-row-locale-frame.test.tsx` does), the drawer chrome, the sheets
  * and the rows themselves — the ROW's repaint is proved in that sibling test.
  * The pane, `arrangeSidebar`, `buildItems` and the real `SectionHeader` run.
@@ -35,6 +35,7 @@ import { useStore } from "zustand";
 import type { SessionSummary } from "@/contracts";
 import { renderFor, resetLocaleSource, setLocaleSource } from "@/i18n";
 import { createConfigStore } from "@/state/config-store";
+import { createListStore, type ListStore } from "@/state/list-store";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 
 const NOW_MS = 1_800_000_000_000;
@@ -43,7 +44,8 @@ const host = vi.hoisted(() => ({
 	texts: [] as string[],
 	appState: null as ((state: string) => void) | null,
 	selected: [] as string[],
-	sessions: [] as unknown[],
+	list: null as unknown as ReturnType<typeof createListStore>,
+	rows: [] as [string, string, number | undefined][],
 	store: null as unknown as ReturnType<
 		typeof import("@/state/config-store").createConfigStore
 	>,
@@ -172,16 +174,8 @@ vi.mock("@/features/auth/connection-provider", () => ({
 	useConnectionState: (
 		selector: (state: { route: unknown }) => unknown,
 	): unknown => selector({ route: { kind: "lan" } }),
-	useListState: (selector: (state: Record<string, unknown>) => unknown) =>
-		selector({
-			sessions: host.sessions,
-			degraded: [],
-			frameCount: 1,
-			stale: false,
-			lastFrameAt: null,
-			capabilities: {},
-			notifications: null,
-		}),
+	useListState: (selector: (state: ListStore) => unknown) =>
+		useStore(host.list, selector),
 }));
 vi.mock("@/features/sessions/use-sidebar-view", async () => {
 	const { DEFAULT_SIDEBAR_VIEW } = await import(
@@ -198,10 +192,13 @@ vi.mock("@/features/sessions/session-row", () => ({
 	SessionRow: ({
 		session,
 		selected,
+		section,
 	}: {
 		session: SessionSummary;
 		selected: boolean;
+		section: string;
 	}) => {
+		host.rows.push([session.session_id, section, session.asks_open]);
 		if (selected) host.selected.push(session.session_id);
 		return null;
 	},
@@ -279,11 +276,16 @@ beforeEach(() => {
 	host.store = createConfigStore({ now: () => 1 });
 	host.texts = [];
 	host.selected = [];
-	host.sessions = [
-		session("unread-one", { agent_unread_at_ms: NOW_MS - 1 }),
-		session("running-one", { streaming: true }),
-		session("older-one", { mtime: NOW_MS / 1000 - 60 * 86_400 }),
-	];
+	host.rows = [];
+	host.list = createListStore();
+	host.list.getState().applyFrame({
+		degraded: [],
+		sessions: [
+			session("unread-one", { agent_unread_at_ms: NOW_MS - 1 }),
+			session("running-one", { streaming: true }),
+			session("older-one", { mtime: NOW_MS / 1000 - 60 * 86_400 }),
+		],
+	});
 	setLocaleSource(() => host.store.getState().language);
 	dom = installDomShim();
 	root = createRoot(dom.container as Element);
@@ -303,6 +305,61 @@ const frame = (language: string, at: number): void =>
 
 const painted = (text: string): boolean => host.texts.includes(text);
 
+it("moves one live conversation on ask deltas without waiting for the minute tick", async () => {
+	const { ConversationsPane } = await import(
+		"@/features/sessions/conversations-pane"
+	);
+	frame("en", 2);
+	const busy = (asks_open: number, unseen: boolean) =>
+		session("busy", { streaming: true, asks_open, unseen });
+	const { applyFrame, applyDelta } = host.list.getState();
+	applyFrame(
+		{ sessions: [busy(0, false)], degraded: [], digest: "d0" },
+		NOW_MS,
+		0,
+		"cache",
+	);
+	await act(async () =>
+		root.render(
+			<ConversationsPane
+				onClose={() => undefined}
+				onNavigate={() => undefined}
+				onNewChat={() => undefined}
+			/>,
+		),
+	);
+	expect(host.rows).toEqual([["busy", "running", 0]]);
+	// Reading clears the dot, not the ask. Even the last count-only delta
+	// must invalidate the pane's memoised groups and retire the empty header.
+	for (const [i, [count, unseen]] of (
+		[
+			[2, true],
+			[2, false],
+			[1, false],
+			[0, false],
+		] as const
+	).entries()) {
+		host.rows = [];
+		host.texts = [];
+		await act(async () => {
+			expect(
+				applyDelta({
+					base_digest: `d${i}`,
+					digest: `d${i + 1}`,
+					upsert: [busy(count, unseen)],
+				}),
+			).toBe(true);
+		});
+		expect(host.rows).toEqual([["busy", count ? "unread" : "running", count]]);
+		expect(painted(renderFor("mobile.sidebar.section.unread", {}, "en"))).toBe(
+			count > 0,
+		);
+		expect(painted(renderFor("mobile.sidebar.section.running", {}, "en"))).toBe(
+			count === 0,
+		);
+	}
+});
+
 describe("the mounted conversations pane repaints its headers on a language frame", () => {
 	it("rebins at local midnight on resume, even without an interval or a list frame", async () => {
 		const { ConversationsPane } = await import(
@@ -310,7 +367,10 @@ describe("the mounted conversations pane repaints its headers on a language fram
 		);
 		const midnight = new Date(2026, 2, 9).getTime();
 		vi.setSystemTime(midnight - 1);
-		host.sessions = [session("yesterday", { mtime: (midnight - 1) / 1000 })];
+		host.list.getState().applyFrame({
+			degraded: [],
+			sessions: [session("yesterday", { mtime: (midnight - 1) / 1000 })],
+		});
 		frame("fr", 2);
 		await act(async () =>
 			root.render(

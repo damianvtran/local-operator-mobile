@@ -200,7 +200,7 @@ describe("attention sections", () => {
 			),
 		);
 
-	it("promotes only an idle peer queue, leaving work, pins and real gates in place", () => {
+	it("promotes idle and busy peer queues, never inferring a queue from a gate or stale peer", () => {
 		const peer = {
 			locality: "remote",
 			reachable: true,
@@ -214,22 +214,23 @@ describe("attention sections", () => {
 				row("idle", peer),
 				row("busy", { ...peer, live_state: "busy", running: true }),
 				row("gate", { ...peer, pending: "approval" }),
+				row("no-queue", { ...peer, live_state: "busy", pending_queued: false }),
 				row("pin", { ...peer, pinned: true }),
 				row("offline", { ...peer, reachable: false }),
 				row("local", { pending_queued: true }),
 			]),
 		).toEqual([
 			["pinned", ["pin"]],
-			["unread", ["idle"]],
-			["running", ["gate", "busy"]],
+			["unread", ["idle", "busy"]],
+			["running", ["gate", "no-queue"]],
 			["older", ["offline", "local"]],
 		]);
 	});
 
-	it("keeps pins, work and gates in place and promotes each resting conversation once", () => {
+	it("pins win and only a queued ask lifts work or a gate into Unread", () => {
 		const rows = [
 			row("pin-b", { ...reply, pinned: true, pin_order: 1, running: true }),
-			row("pin-a", { pinned: true, pin_order: 0, ...queued }),
+			row("pin-a", { pinned: true, pin_order: 0, ...queued, running: true }),
 			row("reply", { ...reply, mtime: at(1) }),
 			row("notice", { agent_unread_at_ms: NOON - MIN * 1000 }),
 			row("queue", {
@@ -238,6 +239,9 @@ describe("attention sections", () => {
 				agent_unread_at_ms: NOON - DAY * 1000,
 			}),
 			row("job", { ...reply, running: true, asks_open: 1 }),
+			row("busy-reply", { ...reply, running: true, asks_open: 0 }),
+			row("busy-notice", { streaming: true, agent_unread_at_ms: NOON }),
+			row("blocking", { ...reply, needs_attention: true, pending_kind: "ask" }),
 			row("gate", {
 				...reply,
 				running: true,
@@ -252,13 +256,62 @@ describe("attention sections", () => {
 		];
 		expect(arrange(rows)).toEqual([
 			["pinned", ["pin-a", "pin-b"]],
-			["unread", ["queue", "notice", "reply"]],
-			["running", ["gate", "job"]],
+			["unread", ["queue", "notice", "reply", "job", "gate"]],
+			["running", ["blocking", "busy-reply", "busy-notice"]],
 			["today", ["ambient"]],
 			["yesterday", ["legacy"]],
 			["week", ["quiet"]],
 			["older", ["old"]],
 		]);
+	});
+
+	it("orders promoted work by attention, not the running lift, then restores its running clock", () => {
+		const job = row("job", {
+			background_work: true,
+			asks_open: 1,
+			ask_opened_at_ms: NOON - 2 * HOUR * 1000,
+			last_user_at: at(MIN),
+			created_at: at(3 * DAY),
+			mtime: at(1),
+		});
+		const stream = row("stream", {
+			streaming: true,
+			last_user_at: at(10 * MIN),
+		});
+		const rows = [
+			job,
+			stream,
+			row("reply", { ...reply, created_at: at(4 * DAY) }),
+		];
+		for (const orderBy of ["active-first", "recent"] as const) {
+			expect(arrange(rows, { orderBy })).toEqual([
+				["unread", ["reply", "job"]],
+				["running", ["stream"]],
+			]);
+			expect(arrange(rows, { orderBy, basis: "created" })).toEqual([
+				["unread", ["job", "reply"]],
+				["running", ["stream"]],
+			]);
+		}
+		expect(arrange([{ ...job, asks_open: 0 }, stream])).toEqual([
+			["running", ["job", "stream"]],
+		]);
+		expect(arrange([job, stream], { hidden: ["unread"] })).toEqual([
+			["running", ["job", "stream"]],
+		]);
+		expect(arrange([job, stream], { groupBy: "flat" })).toEqual([
+			["all", ["job", "stream"]],
+		]);
+		expect(
+			drawn(
+				arrangeSidebar(
+					[job, stream],
+					{ ...DEFAULT_SIDEBAR_VIEW, groupBy: "tag" },
+					NOON,
+					{ tagsAvailable: true },
+				),
+			),
+		).toEqual([["untagged", ["job", "stream"]]]);
 	});
 
 	it("disabling promotion returns the row to the calendar without losing its tag or duplicating it", () => {

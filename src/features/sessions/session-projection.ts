@@ -106,8 +106,8 @@ export function rowBusy(session: SessionSummary): boolean {
 }
 
 /**
- * True when the row belongs in the Running bin — a turn is live on it, or it
- * waits on the reader.
+ * True when work is live or waiting on the reader. This drives the indicator
+ * independently of placement: a pinned or queued-ask row can still be running.
  *
  * LOCAL rows read the relay's live work and blocking gate. REMOTE rows
  * read the transport's `pending`/`live_state` VERBATIM, per the relay's own
@@ -376,8 +376,9 @@ export function degradedNote(degraded: readonly string[]): string | null {
  * desktop's own vocabulary and rules (`local-operator-ui` `chat-list-sections.ts`,
  * read at 854afeb7), adopted here because the panel IS the sessions list now.
  *
- *   UNREAD     resting conversations with direct outcomes, notices or asks.
- *   RUNNING    a turn is live or waiting on the reader. No time: a running
+ *   UNREAD     outstanding queued asks, even during work, plus resting
+ *              conversations with direct outcomes or notices.
+ *   RUNNING    other live turns, jobs and gates. No time: a running
  *              row's time is "now", which says nothing.
  *   TODAY      last moved on this local calendar day. Calendar days rather than a
  *              rolling 24 h, because "today" is the word on screen: a
@@ -463,14 +464,23 @@ export function runningOrderMs(session: SessionSummary): number | null {
 	return isClaim(session.created_at) ? session.created_at * 1000 : null;
 }
 
+/** Only an outstanding queue outranks work. Use the same decision for
+ * placement and ordering so a live turn doesn't carry its Running lift into
+ * Unread, or lose that lift when the reader has hidden the section. */
+export function belongsInUnread(session: SessionSummary): boolean {
+	const { asks, peerQuestion, focused } = sidebarAttention(session);
+	return asks > 0 || peerQuestion || (focused && !rowIsRunning(session));
+}
+
 /** Active uses the last attention event, not a later automated turn. On
  * older relays an open question may lack a timestamp; the same stable fallback
  * as Running is preferable to promoting it on every transcript write. */
 export function orderKeyMs(
 	session: SessionSummary,
 	basis: SidebarBasis,
+	inUnread = false,
 ): number | null {
-	if (rowIsRunning(session)) return runningOrderMs(session);
+	if (!inUnread && rowIsRunning(session)) return runningOrderMs(session);
 	const attention = sidebarAttention(session);
 	if (basis === "active" && attention.focused)
 		return attention.atMs || runningOrderMs(session);
@@ -509,13 +519,13 @@ export function splitSidebarSections(
 			out.pinned.push(session);
 			continue;
 		}
-		if (rowIsRunning(session)) {
-			out.running.push(session);
+		// Hiding Unread disables promotion, not access to the row.
+		if (showUnread && belongsInUnread(session)) {
+			out.unread.push(session);
 			continue;
 		}
-		// Like desktop, hiding Unread disables promotion, not access to the row.
-		if (showUnread && sidebarAttention(session).focused) {
-			out.unread.push(session);
+		if (rowIsRunning(session)) {
+			out.running.push(session);
 			continue;
 		}
 		const at = rowTimeMs(session, basis);

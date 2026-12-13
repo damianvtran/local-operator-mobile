@@ -36,12 +36,21 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useStore } from "zustand";
 import type { SessionSummary } from "@/contracts";
-import { renderFor, resetLocaleSource, setLocaleSource } from "@/i18n";
+import {
+	activeDirection,
+	activeLocale,
+	renderFor,
+	resetLocaleSource,
+	setLocaleSource,
+} from "@/i18n";
 import { createConfigStore } from "@/state/config-store";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
+import { asksBadgeId } from "@/ui/a11y";
 
 const host = vi.hoisted(() => ({
 	texts: [] as string[],
+	classes: new Map<string, string>(),
+	scale: 1,
 	store: null as unknown as ReturnType<
 		typeof import("@/state/config-store").createConfigStore
 	>,
@@ -68,6 +77,12 @@ function Recorder(props: Record<string, unknown>): ReactNode {
 					pressed: false,
 				})
 			: (props.children as ReactNode);
+	if (typeof props.className === "string") {
+		if (typeof props.testID === "string")
+			host.classes.set(props.testID, props.className);
+		if (typeof children === "string")
+			host.classes.set(children, props.className);
+	}
 	host.texts.push(...strings(children));
 	return createElement(Fragment, null, ...nested, children ?? null);
 }
@@ -103,7 +118,7 @@ vi.mock("@/ui/appearance", () => ({
 	useReducedMotion: () => true,
 }));
 vi.mock("@/ui/text-scale-provider", () => ({
-	useTextScale: () => ({ effectiveScale: 1 }),
+	useTextScale: () => ({ effectiveScale: host.scale }),
 }));
 vi.mock("@/ui/components/shimmer", () => ({ Shimmer: () => null }));
 vi.mock("@/features/sessions/tag-line", () => ({
@@ -169,6 +184,8 @@ let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
 	host.store = createConfigStore({ now: () => 1 });
 	host.texts = [];
+	host.classes.clear();
+	host.scale = 1;
 	setLocaleSource(() => host.store.getState().language);
 	dom = installDomShim();
 	root = createRoot(dom.container as Element);
@@ -189,6 +206,92 @@ const frame = (language: string, at: number): void =>
 const painted = (text: string): boolean =>
 	host.texts.some((recorded) => recorded.includes(text));
 
+describe("a queued ask is distinct from the folder, unread dot and blocking gate", () => {
+	const badge = asksBadgeId(SESSION.session_id);
+	async function paint(changes: Partial<SessionSummary>) {
+		const { SessionRow } = await import("@/features/sessions/session-row");
+		const { DirectionProvider } = await import("@/ui/direction");
+		host.texts = [];
+		host.classes.clear();
+		await act(async () =>
+			root.render(
+				<DirectionProvider
+					direction={activeDirection()}
+					locale={activeLocale()}
+				>
+					<SessionRow
+						session={{ ...SESSION, subagents_running: 0, ...changes }}
+						section="active"
+						selected
+						now={1_700_000_100}
+						tagsAssignable={false}
+						reserveLeading={false}
+						onActivate={() => undefined}
+					/>
+				</DirectionProvider>,
+			),
+		);
+	}
+
+	it("keeps the filled count when read and removes it on resolution", async () => {
+		frame("en", 2);
+		for (const unseen of [true, false]) {
+			await paint({ asks_open: 1, unseen });
+			expect(host.classes.get(badge)).toContain("rounded-full");
+			expect(host.classes.get(badge)).toContain("bg-accent");
+			expect(host.classes.get("1 ask")).toContain("text-on-accent");
+			expect(
+				host.texts.filter((text) => text.includes("1 ask, not a blocker")),
+			).toEqual([expect.stringContaining(SESSION.conversation_name)]);
+			expect(painted(renderFor("mobile.sidebar.row.new", {}, "en"))).toBe(
+				unseen,
+			);
+		}
+		await paint({ asks_open: 0, unseen: false });
+		expect(host.texts).not.toContain(badge);
+		expect(painted("1 ask")).toBe(false);
+	});
+
+	it("keeps a real gate in danger ink beside an ask, never badges a legacy gate", async () => {
+		frame("en", 2);
+		await paint({
+			needs_attention: true,
+			pending_kind: "approval",
+			streaming: true,
+		});
+		expect(host.classes.get("approval")).toContain("text-danger");
+		expect(host.classes.get(badge)).toContain("bg-accent");
+		await paint({
+			needs_attention: true,
+			pending_kind: "ask",
+			asks_open: undefined,
+		});
+		expect(host.classes.get("question")).toContain("text-danger");
+		expect(host.texts).not.toContain(badge);
+	});
+
+	it("keeps the Urdu count at large text while progress yields", async () => {
+		frame("ur", 2);
+		host.scale = 3;
+		await paint({
+			subagents_running: 3,
+			needs_attention: true,
+			pending_kind: "ask",
+		});
+		const asks = renderFor("mobile.sidebar.row.asks", { count: 2 }, "ur");
+		expect(host.classes.get(asks)).toContain("text-on-accent");
+		expect(host.classes.get(asks)).toContain("leading-none");
+		expect(
+			host.classes.has(
+				renderFor("mobile.sidebar.row_status.question", {}, "ur"),
+			),
+		).toBe(false);
+		expect(host.texts).not.toContain(
+			renderFor("mobile.sidebar.row.agents", { count: 3 }, "ur"),
+		);
+	});
+});
+
 it.each([false, true])(
 	"shows a peer question without a gate, count or local receipt (busy: %s)",
 	async (busy) => {
@@ -207,7 +310,7 @@ it.each([false, true])(
 						running: busy,
 						live_state: busy ? "busy" : "idle",
 					},
-					section: busy ? "running" : "unread",
+					section: "unread",
 					selected: false,
 					now: 1_700_000_100,
 					tagsAssignable: false,
@@ -218,6 +321,8 @@ it.each([false, true])(
 		);
 		const question = renderFor("mobile.sidebar.row_status.question", {}, "fr");
 		expect(host.texts).toContain(question);
+		expect(host.classes.get(question)).toContain("text-on-accent");
+		expect(host.texts).not.toContain(asksBadgeId(SESSION.session_id));
 		expect(
 			painted(
 				renderFor(

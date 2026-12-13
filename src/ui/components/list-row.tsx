@@ -13,6 +13,7 @@ import {
 import { t } from "@/i18n";
 import { ROLE, state } from "@/ui/a11y";
 import { useReducedMotion, useTokenColor } from "@/ui/appearance";
+import { Badge } from "@/ui/components/badge";
 import {
 	metaLineFor,
 	metaPathBox,
@@ -262,7 +263,7 @@ export const ListRow = ({
 	 *  reads as the truth. */
 	const progressCountsYield = effectiveScale > LARGE_TEXT_SCALE && askCount > 0;
 
-	/* The marks WRAP only at large text (`wrapMarks` at the title row). Wrapping
+	/* The TITLE row wraps only at large text (`wrapMarks`). Wrapping
 	 *  exists so no mark is pushed past the pane edge when the title cannot share
 	 *  a line (`D13`, measured at 200 %), but at normal text it was pure cost:
 	 *  measured at 320 pt / 100 %, the title took the full line and `4 asks`
@@ -297,17 +298,25 @@ export const ListRow = ({
 		degraded,
 	});
 
+	/* A peer attests to a queue, not a count. Only badge its question if it
+	 * won the status ladder; a blocking question keeps its danger word and dot. */
+	const queuedQuestion = !pending && statusWord === "question";
+	const askLabel =
+		askCount > 0
+			? t("mobile.sidebar.row.asks", { count: askCount })
+			: queuedQuestion
+				? t(ROW_STATUS_KEY.question)
+				: null;
+
 	/* Line 2's two halves (design D6, below): the marks and the meta. */
 	const hasMarks =
 		statusWord ||
-		askCount > 0 ||
+		askLabel !== null ||
 		(!progressCountsYield && (subagentCount > 0 || todoCount > 0));
 	const line2 = listRowLine2({ hasMarks: Boolean(hasMarks), wrapMarks });
 	const marks = hasMarks ? (
 		<>
-			{/* Only a blocking gate gets danger ink. A queued peer question
-			 * uses the same word in the muted status slot without a count. */}
-			{statusWord ? (
+			{statusWord && !queuedQuestion ? (
 				<Text
 					testID={statusTestID}
 					className={`shrink-0 text-meta ${
@@ -317,32 +326,18 @@ export const ListRow = ({
 					{t(ROW_STATUS_KEY[statusWord])}
 				</Text>
 			) : null}
-			{/* The asks count comes FIRST in the count strip (design E2 §2.1): a
-			 *  deadline outranks a progress count, so when the strip is under
-			 *  pressure it is the agents/todos counts that yield, never this one —
-			 *  and no count is ever truncated (a dropped count is ABSENT; a
-			 *  truncated one is a valid-looking lie).
-			 *
-			 *  THE UNIT IS THE FIELD'S OWN: `asks_open` counts ASKS (open only
-			 *  since local-operator #2388), so the chip says "asks" while the bar
-			 *  above a composer counts questions. The accessible name uses this
-			 *  surface's word for the set — "not a blocker" — because a queued ask
-			 *  is not a "waiting for you" state: the agent keeps working
-			 *  (design §5's header rule), and a reader who heard "waiting" beside a
-			 *  danger approval would rightly conclude the run was held. */}
-			{/* The counts are ICU plurals rather than `countLabel`'s appended "s":
-			 *  several shipped languages have more than two plural forms (ru, and
-			 *  ur/hi agreement), so the noun must come from the catalogue per form. */}
-			{askCount > 0 ? (
-				<Text
-					className="shrink-0 text-mono-sm text-ink-dim"
-					testID={askBadgeTestID}
-					accessibilityLabel={t("mobile.sidebar.row.asks_not_blocker", {
-						asks: t("mobile.sidebar.row.asks", { count: askCount }),
-					})}
-				>
-					{t("mobile.sidebar.row.asks", { count: askCount })}
-				</Text>
+			{/* Ask before progress: the filled pill stays recognizable even when
+			 * the read dot clears. The row's single name already announces the
+			 * localized count (or peer question) as nonblocking. */}
+			{askLabel !== null ? (
+				<View className="max-w-full shrink-0" aria-hidden>
+					<Badge
+						emphasis
+						label={askLabel}
+						scale={effectiveScale}
+						testID={askCount > 0 ? askBadgeTestID : undefined}
+					/>
+				</View>
 			) : null}
 			{subagentCount > 0 && !progressCountsYield ? (
 				<Text className="shrink-0 text-mono-sm text-ink-dim">
@@ -441,7 +436,7 @@ export const ListRow = ({
 				ended,
 				degraded,
 				remoteDevice: remote?.device,
-				queuedQuestion: !pending && statusWord === "question",
+				queuedQuestion,
 				remoteUnreachable,
 				tagAnnouncement,
 			})}
@@ -630,10 +625,18 @@ export const ListRow = ({
 						 *  share line 2: the marks first, each `shrink-0`, then the meta in a
 						 *  `min-w-0 flex-1` box whose `onLayout` reports the width the marks
 						 *  left, so `metaLineFor` fits the path and model into exactly that.
+						 *  With a pill, even below the large-text threshold a long translated
+						 *  gate + count + progress can exceed the whole line. Allow a break
+						 *  between marks then, not a clipped count or an offscreen mark.
 						 *  Above `LARGE_TEXT_SCALE` (`wrapMarks`) the stacked layout stays: the
 						 *  marks wrap on a line of their own there (D13/Q4-1). */}
 						{line2 === "inline" ? (
-							<View className="flex-row items-center gap-2">
+							<View
+								className={cx(
+									"flex-row items-center gap-2",
+									askLabel !== null && "flex-wrap",
+								)}
+							>
 								{marks}
 								{metaLine}
 							</View>
