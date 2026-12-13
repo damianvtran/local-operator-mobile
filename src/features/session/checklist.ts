@@ -1,81 +1,24 @@
 import {
 	createContext,
+	useCallback,
 	useContext,
+	useId,
 	useMemo,
 	useSyncExternalStore,
 } from "react";
 import { AppState } from "react-native";
+import type {
+	ChecklistChange,
+	ChecklistMarker,
+	ChecklistState,
+} from "./checklist-markers";
 import type { SessionRelaySource } from "./relay-source";
 
-export type ChecklistMarker = {
-	message_id: string;
-	index: number;
-	source: string;
-	initial: boolean;
-};
-export type ChecklistChange = Omit<ChecklistMarker, "initial"> & {
-	checked: boolean;
-	expected_revision: number;
-};
-export type ChecklistState = {
-	revision: number;
-	items: Record<
-		string,
-		Record<
-			string,
-			{ source: string; checked: boolean | null; revision: number }
-		>
-	>;
-};
-
-// Wire contract: local_operator/session/checklist.py. Count physical marker
-// lines across the whole answer, including examples. Only return actionable
-// lines to the list renderer; the owner independently checks CommonMark.
-const newline = /\r\n?|\n/;
-const indentation = /^(?: {4}|\t)/;
-const trimPadding = /^[ \t]+|[ \t]+$/g;
-const marker = /^[ \t]*(?:[-*+]|[0-9]{1,9}[.)])[ \t]+\[([ xX])\](?:[ \t]+|$)/;
-const fence = /^[ \t]*(`{3,}|~{3,})(.*)$/;
-const list = /^[ \t]*(?:[-*+]|[0-9]{1,9}[.)])[ \t]+/;
-export function checklistMarkers(message_id: string, text: string) {
-	const tasks = new Map<number, ChecklistMarker>();
-	if (!text.includes("[")) return tasks;
-	let stamp = 2166136261;
-	let index = 0;
-	let open = "";
-	let inList = false;
-	for (const [line, raw] of text.split(newline).entries()) {
-		const delimiter = fence.exec(raw);
-		if (delimiter) {
-			const run = delimiter[1] ?? "";
-			if (!open) open = run;
-			else if (run.startsWith(open) && !delimiter[2]?.trim()) open = "";
-		}
-		const indented = indentation.test(raw);
-		if (!indented && raw.trim()) inList = !open && list.test(raw);
-		const match = marker.exec(raw);
-		if (!match) continue;
-		if (!open && (!indented || inList)) {
-			tasks.set(line, {
-				message_id,
-				index,
-				initial: match[1] !== " ",
-				source: "",
-			});
-		}
-		index++;
-		// FNV-1a on UTF-16LE bytes. No labels are persisted or sent back.
-		const value = `${raw.replace(trimPadding, "")}\n`;
-		for (let i = 0; i < value.length; i++) {
-			const code = value.charCodeAt(i);
-			stamp = Math.imul(stamp ^ (code & 255), 16777619);
-			stamp = Math.imul(stamp ^ (code >>> 8), 16777619);
-		}
-	}
-	const source = (stamp >>> 0).toString(16).padStart(8, "0");
-	for (const task of tasks.values()) task.source = source;
-	return tasks;
-}
+export type {
+	ChecklistChange,
+	ChecklistMarker,
+	ChecklistState,
+} from "./checklist-markers";
 
 // One lazy subscription per conversation, never a timer per item. Reuse the
 // existing 1.5s relay transcript cadence (SUBAGENT_TRANSCRIPT_POLL_MS) on
@@ -89,6 +32,7 @@ export function createChecklist(
 	let reading = false;
 	let status: "loading" | "ready" | "failed" | "unsupported" = "loading";
 	const listeners = new Set<() => void>();
+	const mounted = new Set<string>();
 	const pending = new Map<string, boolean>();
 	const failed = new Set<string>();
 	const key = (m: ChecklistMarker) => `${m.message_id}:${m.index}:${m.source}`;
@@ -117,13 +61,20 @@ export function createChecklist(
 			if (code === 404 || code === 405 || code === 409) {
 				status = "unsupported";
 				clearInterval(timer);
-			} else status = "failed";
+			} else if (status === "loading") {
+				status = "failed";
+			} else {
+				// Background read failures must not revoke a good snapshot or
+				// masquerade as write failures. The next poll still retries.
+				return;
+			}
 			notify();
 		} finally {
 			reading = false;
 		}
 	}
-	function subscribe(listener: () => void) {
+	function subscribe(listener: () => void, id?: string) {
+		if (id) mounted.add(id);
 		listeners.add(listener);
 		if (listeners.size === 1 && status !== "unsupported") {
 			void refresh();
@@ -131,6 +82,7 @@ export function createChecklist(
 		}
 		return () => {
 			listeners.delete(listener);
+			if (id && mounted.delete(id) && status === "failed") notify();
 			if (!listeners.size) clearInterval(timer);
 		};
 	}
@@ -171,7 +123,12 @@ export function createChecklist(
 		subscribe,
 		toggle,
 		checked,
-		status: () => status,
+		// Only the first mounted item reports an unavailable initial read.
+		// It need not be occurrence zero (code, quotes or a virtualized page).
+		status: (id?: string) =>
+			status === "failed" && id && mounted.values().next().value !== id
+				? "loading"
+				: status,
 		failed: (m: ChecklistMarker) => failed.has(key(m)),
 	};
 }
@@ -203,12 +160,13 @@ const noop = () => () => {};
 export function useChecklistItem(task: ChecklistMarker) {
 	const store = useContext(ChecklistContext);
 	const snapshot = () => store?.checked(task) ?? task.initial;
-	const readStatus = () => store?.status() ?? "unsupported";
-	const status = useSyncExternalStore(
-		store?.subscribe ?? noop,
-		readStatus,
-		readStatus,
+	const id = useId();
+	const subscribe = useCallback(
+		(listener: () => void) => store?.subscribe(listener, id) ?? noop(),
+		[store, id],
 	);
+	const readStatus = () => store?.status(id) ?? "unsupported";
+	const status = useSyncExternalStore(subscribe, readStatus, readStatus);
 	const error = () => store?.failed(task) ?? false;
 	const checked = useSyncExternalStore(
 		store?.subscribe ?? noop,
@@ -218,7 +176,8 @@ export function useChecklistItem(task: ChecklistMarker) {
 	const failed = useSyncExternalStore(store?.subscribe ?? noop, error, error);
 	return {
 		checked,
-		failed: failed || (status === "failed" && task.index === 0),
+		failed,
+		retrying: status === "failed",
 		toggle:
 			store && status === "ready" ? () => void store.toggle(task) : undefined,
 	};

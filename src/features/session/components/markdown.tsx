@@ -25,11 +25,11 @@ import {
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 import { askIdSegments } from "@/features/session/ask-chip";
 import { askChipsDrawn } from "@/features/session/ask-chip-host";
+import { useChecklistItem } from "@/features/session/checklist";
 import {
 	type ChecklistMarker,
 	checklistMarkers,
-	useChecklistItem,
-} from "@/features/session/checklist";
+} from "@/features/session/checklist-markers";
 import { AskIdChip } from "@/features/session/components/ask-id";
 import { DiagramBlock } from "@/features/session/components/diagram-block";
 import {
@@ -121,6 +121,7 @@ import { cx } from "@/ui/variants";
  *  traces" — is that ratio; with the trace on `trace` 13 (`tool-row.tsx`) it is
  *  now the relay's 1.08x (review round 1, m1). */
 const MESSAGE_BODY_CLASS = "text-body-read text-ink";
+const CARRIAGE_RETURN = /\r\n?/g;
 /* Leaf selectability comes from `useTextSelection().leafSelectable`: the
  *  platform policy (`text-selection.ts` has the why), except a host-driven
  *  Bridge message on Android, selectable only while in the mode. */
@@ -1052,9 +1053,12 @@ export const Markdown = memo(function Markdown({
 		let nextLine = 0;
 		const parse = (source: string) => {
 			if (!markers?.size) return parseMarkdown(source);
+			// Normalize only after slicing the wire projection at its UTF-16
+			// widget offsets. The parser and marker index count the same lines.
+			const normalized = source.replace(CARRIAGE_RETURN, "\n");
 			const first = nextLine;
-			nextLine += source.split("\n").length - 1;
-			return parseMarkdown(source, undefined, undefined, (i) =>
+			nextLine += normalized.split("\n").length - 1;
+			return parseMarkdown(normalized, undefined, undefined, (i) =>
 				markers.get(first + i),
 			);
 		};
@@ -1210,6 +1214,11 @@ const MarkdownBlock = memo(function MarkdownBlock({
 	);
 });
 
+// A full touch target for the mark. Two Markdown spaces step a nested
+// list by one circle and its gap; wrap lines stay in the label column.
+const TASK_COLUMN = 48;
+const TASK_INDENT = 16;
+
 function TaskItem({
 	task,
 	text,
@@ -1219,7 +1228,7 @@ function TaskItem({
 	text: string;
 	indent: number;
 }) {
-	const { checked, toggle, failed } = useChecklistItem(task);
+	const { checked, toggle, failed, retrying } = useChecklistItem(task);
 	const { enter } = useTextSelection();
 	const [focused, setFocused] = useState(false);
 	const [hovered, setHovered] = useState(false);
@@ -1230,57 +1239,69 @@ function TaskItem({
 	const { effectiveScale } = useTextScale();
 	const firstLine = inlineChipLineHeight(MESSAGE_BODY_CLASS, effectiveScale);
 	const diameter = 20;
+	const vertical = Math.max(4, (TOUCH_FLOOR - firstLine) / 2);
+	const press = {
+		onPress: toggle,
+		onLongPress: enter,
+		onHoverIn: () => setHovered(true),
+		onHoverOut: () => setHovered(false),
+	};
 	return (
-		<View style={{ paddingStart: indent * 8 }}>
-			<Pressable
-				accessibilityRole={ROLE.checkbox}
-				accessibilityState={{ checked, disabled: !toggle }}
-				accessibilityLabel={parseInline(label)
-					.map((span) => span.text)
-					.join("")}
-				onPress={toggle}
-				onLongPress={enter}
-				onFocus={() => setFocused(true)}
-				onBlur={() => setFocused(false)}
-				onHoverIn={() => setHovered(true)}
-				onHoverOut={() => setHovered(false)}
-				style={{
-					minHeight: TOUCH_FLOOR,
-					paddingVertical: Math.max(4, (TOUCH_FLOOR - firstLine) / 2),
-				}}
-				className="flex-row items-start gap-2.5 ps-4"
-			>
-				<View
-					aria-hidden
-					style={{
-						width: diameter,
-						height: diameter,
-						marginTop: Math.max(0, (firstLine - diameter) / 2),
-					}}
-					className={cx(
-						"items-center justify-center rounded-full border",
-						checked
-							? "border-accent bg-accent"
-							: hovered || focused
-								? "border-accent"
-								: "border-control",
-						focused && "outline outline-2 outline-offset-2 outline-accent",
-					)}
+		<View style={{ paddingStart: indent * TASK_INDENT }}>
+			<View className="flex-row" style={{ minHeight: TOUCH_FLOOR }}>
+				<Pressable
+					{...press}
+					aria-checked={checked}
+					accessibilityRole={ROLE.checkbox}
+					accessibilityState={{ checked, disabled: !toggle }}
+					accessibilityLabel={parseInline(label)
+						.map((span) => span.text)
+						.join("")}
+					onFocus={() => setFocused(true)}
+					onBlur={() => setFocused(false)}
+					style={{ width: TASK_COLUMN, paddingVertical: vertical }}
+					className="shrink-0 items-start ps-4"
 				>
-					{checked ? (
-						<Svg width={16} height={16} viewBox="0 0 16 16">
-							<Path
-								d="m3 8 3.2 3.2L13 4.5"
-								stroke={ink}
-								strokeWidth={2}
-								strokeLinecap="round"
-								strokeLinejoin="round"
-								fill="none"
-							/>
-						</Svg>
-					) : null}
-				</View>
-				<View className="min-w-0 flex-1">
+					<View
+						aria-hidden
+						style={{
+							width: diameter,
+							height: diameter,
+							marginTop: Math.max(0, (firstLine - diameter) / 2),
+						}}
+						className={cx(
+							"items-center justify-center rounded-full border",
+							checked
+								? "border-accent bg-accent"
+								: hovered || focused
+									? "border-accent"
+									: "border-border-control",
+							focused && "outline outline-2 outline-offset-2 outline-accent",
+						)}
+					>
+						{checked ? (
+							<Svg width={16} height={16} viewBox="0 0 16 16">
+								<Path
+									d="m3 8 3.2 3.2L13 4.5"
+									stroke={ink}
+									strokeWidth={2}
+									strokeLinecap="round"
+									strokeLinejoin="round"
+									fill="none"
+								/>
+							</Svg>
+						) : null}
+					</View>
+				</Pressable>
+				{/* An accessible iOS container hides its descendants. Keep the link
+			    and Select text leaf beside the checkbox, not inside it. */}
+				<Pressable
+					{...press}
+					accessible={false}
+					focusable={false}
+					className="min-w-0 flex-1"
+					style={{ paddingVertical: vertical }}
+				>
 					<Inline
 						text={label}
 						base={
@@ -1289,10 +1310,23 @@ function TaskItem({
 								: MESSAGE_BODY_CLASS
 						}
 					/>
-				</View>
-			</Pressable>
+				</Pressable>
+			</View>
+			{retrying ? (
+				<Text
+					accessibilityLiveRegion="polite"
+					style={{ paddingStart: TASK_COLUMN }}
+					className="text-meta text-ink-muted"
+				>
+					{t("relay.health.reconnecting")}
+				</Text>
+			) : null}
 			{failed ? (
-				<Text accessibilityRole="alert" className="text-meta text-danger">
+				<Text
+					accessibilityRole="alert"
+					style={{ paddingStart: TASK_COLUMN }}
+					className="text-meta text-danger"
+				>
 					{t("relay.transcript.checklist_failed")}
 				</Text>
 			) : null}
@@ -1335,7 +1369,8 @@ const BlockBody = memo(function BlockBody({
 					fade={fade}
 				/>
 			);
-		case "list":
+		case "list": {
+			const mixed = block.tasks?.some(Boolean);
 			return (
 				<View className="gap-1">
 					{block.items.map((item, itemIndex) => {
@@ -1354,10 +1389,20 @@ const BlockBody = memo(function BlockBody({
 								key={itemIndex}
 								className="flex-row gap-2"
 								style={{
-									paddingStart: (block.indents?.[itemIndex] ?? 0) * 8,
+									paddingStart:
+										(block.indents?.[itemIndex] ?? 0) *
+										(mixed ? TASK_INDENT : 8),
 								}}
 							>
-								<Text className="text-body-read text-ink-dim" aria-hidden>
+								<Text
+									className="text-body-read text-ink-dim"
+									style={
+										mixed
+											? { minWidth: TASK_COLUMN - 8, textAlign: "right" }
+											: undefined
+									}
+									aria-hidden
+								>
 									{block.markers?.[itemIndex] ??
 										(block.ordered ? `${itemIndex + 1}.` : "•")}
 								</Text>
@@ -1372,6 +1417,7 @@ const BlockBody = memo(function BlockBody({
 					})}
 				</View>
 			);
+		}
 		case "quote":
 			return (
 				<View className="border-s-2 border-hairline ps-2">
