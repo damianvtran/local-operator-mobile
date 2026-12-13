@@ -1,0 +1,11 @@
+{
+	"mobile.test_workspace.title": "Тестовое рабочее пространство",
+	"mobile.test_workspace.intro": "Используйте два тестовых пароля, которые вам выдали. Это рабочее пространство размещено на сервере и содержит только демонстрационные данные. Не вводите личные данные или пароль от своего аккаунта.",
+	"mobile.test_workspace.companion_password": "Тестовый пароль ретранслятора",
+	"mobile.test_workspace.bridge_password": "Тестовый пароль Team Bridge",
+	"mobile.test_workspace.connect": "Подключиться к тестовому компьютеру",
+	"mobile.test_workspace.enter": "Войти в Team Bridge",
+	"mobile.test_workspace.exit": "Выйти из тестового рабочего пространства",
+	"mobile.test_workspace.ended": "Тестовое рабочее пространство закрылось. Проверьте подключение и оба тестовых пароля, затем попробуйте снова.",
+	"mobile.test_workspace.reserved": "Вместо того чтобы добавлять этот адрес как компьютер, выберите «Тестовое рабочее пространство»."
+}

@@ -1,0 +1,11 @@
+{
+	"mobile.test_workspace.title": "ٹیسٹ ورک اسپیس",
+	"mobile.test_workspace.intro": "آپ کو دیے گئے دونوں ٹیسٹ پاس ورڈ استعمال کریں۔ یہ ورک اسپیس سرور پر ہوسٹ کی گئی ہے اور اس میں صرف نمونے کا ڈیٹا ہے۔ ذاتی معلومات یا اپنے اکاؤنٹ کا پاس ورڈ درج نہ کریں۔",
+	"mobile.test_workspace.companion_password": "ریلے کا ٹیسٹ پاس ورڈ",
+	"mobile.test_workspace.bridge_password": "Team Bridge کا ٹیسٹ پاس ورڈ",
+	"mobile.test_workspace.connect": "ٹیسٹ کمپیوٹر سے جڑیں",
+	"mobile.test_workspace.enter": "Team Bridge میں سائن ان کریں",
+	"mobile.test_workspace.exit": "ٹیسٹ ورک اسپیس سے باہر نکلیں",
+	"mobile.test_workspace.ended": "ٹیسٹ ورک اسپیس بند ہو گئی ہے۔ اپنا کنکشن اور دونوں ٹیسٹ پاس ورڈ جانچیں، پھر دوبارہ کوشش کریں۔",
+	"mobile.test_workspace.reserved": "اس پتے کو کمپیوٹر کے طور پر شامل کرنے کے بجائے “ٹیسٹ ورک اسپیس” منتخب کریں۔"
+}

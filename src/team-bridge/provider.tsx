@@ -68,7 +68,6 @@ const Context = createContext<
 			avatars: AvatarCache;
 			registerPush: () => Promise<void>;
 			withdrawPush: () => Promise<void>;
-			pushes: ReturnType<typeof createPushLifecycle>;
 	  })
 	| null
 >(null);
@@ -336,6 +335,24 @@ export function TeamBridgeProvider({ children }: { children: ReactNode }) {
 		};
 	}, [value]);
 	return <Context.Provider value={value}>{children}</Context.Provider>;
+}
+
+/** Render the same messaging screens without mounting account effects, push
+ * registration/retirement, badge publishers or notification routing. */
+export function EmbeddedTeamBridgeProvider({
+	value,
+	children,
+}: {
+	value: TeamBridgeStore & { hub: HubClient; avatars: AvatarCache };
+	children: ReactNode;
+}) {
+	const scoped = useMemo(() => {
+		const unsupported = async () => {
+			throw new Error("No device registration in an embedded workspace");
+		};
+		return { ...value, registerPush: unsupported, withdrawPush: unsupported };
+	}, [value]);
+	return <Context.Provider value={scoped}>{children}</Context.Provider>;
 }
 
 export function useTeamBridge() {

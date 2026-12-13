@@ -81,6 +81,7 @@ import { Sheet } from "@/ui/components/sheet";
 import { useIsRTL } from "@/ui/direction";
 import { cx } from "@/ui/variants";
 import { BlockSheet } from "./block-controls";
+import { useEmbeddedBridge } from "./embedded";
 import { EmojiCapture } from "./emoji-capture";
 import { captureReactionFocus } from "./reaction-focus";
 import { useReactionToggle } from "./reaction-pills";
@@ -274,6 +275,7 @@ export function useMessageActions({
 }) {
 	const unserved = useTeamBridgeState((s) => s.reactionsUnserved);
 	const selfAccountId = useTeamBridgeState((s) => s.selfAccountId);
+	const embedded = useEmbeddedBridge();
 	const reactable = canReact && !unserved;
 	const toggle = useReactionToggle();
 	/** The message whose `+` is waiting on the system emoji keyboard. */
@@ -424,10 +426,10 @@ export function useMessageActions({
 	const quick =
 		reactable && message
 			? {
-					emoji: teamBridgeFrequentEmoji(selfAccountId, Date.now()).slice(
-						0,
-						quickReactionCells(width) - 1,
-					),
+					emoji: teamBridgeFrequentEmoji(
+						embedded ? null : selfAccountId,
+						Date.now(),
+					).slice(0, quickReactionCells(width) - 1),
 					mine: new Set(
 						rows.filter((r) => r.reacted_by_me).map((r) => r.emoji),
 					),

@@ -1,0 +1,11 @@
+{
+	"mobile.test_workspace.title": "Test workspace",
+	"mobile.test_workspace.intro": "Use the two test passwords provided to you. This hosted workspace uses sample data only. Do not enter personal information or your own account password.",
+	"mobile.test_workspace.companion_password": "Companion test password",
+	"mobile.test_workspace.bridge_password": "Team Bridge test password",
+	"mobile.test_workspace.connect": "Connect to test computer",
+	"mobile.test_workspace.enter": "Sign in to Team Bridge",
+	"mobile.test_workspace.exit": "Exit test workspace",
+	"mobile.test_workspace.ended": "The test workspace closed. Check your connection and both test passwords, then try again.",
+	"mobile.test_workspace.reserved": "Use Test workspace instead of adding this address as a computer."
+}

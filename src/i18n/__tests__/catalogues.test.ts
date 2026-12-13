@@ -64,6 +64,8 @@ import signinContext from "@/i18n/catalogues/en/mobile.signin.context.json";
 import signin from "@/i18n/catalogues/en/mobile.signin.json";
 import teamBridgeContext from "@/i18n/catalogues/en/mobile.team_bridge.context.json";
 import teamBridge from "@/i18n/catalogues/en/mobile.team_bridge.json";
+import testWorkspaceContext from "@/i18n/catalogues/en/mobile.test_workspace.context.json";
+import testWorkspace from "@/i18n/catalogues/en/mobile.test_workspace.json";
 import timeContext from "@/i18n/catalogues/en/mobile.time.context.json";
 import time from "@/i18n/catalogues/en/mobile.time.json";
 import relayChromeContext from "@/i18n/catalogues/en/relay.chrome.context.json";
@@ -105,6 +107,12 @@ const NAMESPACES = [
 		// 140 keys, +10 in review round 1's remediation = 150, counted over the
 		// en JSON.
 		expected: 150,
+	},
+	{
+		name: "mobile.test_workspace",
+		messages: testWorkspace,
+		context: testWorkspaceContext,
+		expected: 9,
 	},
 	{
 		name: "mobile.team_bridge",

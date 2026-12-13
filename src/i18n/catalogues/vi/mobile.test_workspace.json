@@ -1,0 +1,11 @@
+{
+	"mobile.test_workspace.title": "Không gian làm việc thử nghiệm",
+	"mobile.test_workspace.intro": "Dùng hai mật khẩu thử nghiệm đã được cấp. Không gian làm việc này chạy trên máy chủ và chỉ dùng dữ liệu mẫu. Không nhập thông tin cá nhân hoặc mật khẩu tài khoản của bạn.",
+	"mobile.test_workspace.companion_password": "Mật khẩu thử nghiệm cho máy chủ chuyển tiếp",
+	"mobile.test_workspace.bridge_password": "Mật khẩu thử nghiệm cho Team Bridge",
+	"mobile.test_workspace.connect": "Kết nối với máy tính thử nghiệm",
+	"mobile.test_workspace.enter": "Đăng nhập vào Team Bridge",
+	"mobile.test_workspace.exit": "Thoát khỏi không gian làm việc thử nghiệm",
+	"mobile.test_workspace.ended": "Không gian làm việc thử nghiệm đã đóng. Kiểm tra kết nối và cả hai mật khẩu thử nghiệm rồi thử lại.",
+	"mobile.test_workspace.reserved": "Chọn “Không gian làm việc thử nghiệm” thay vì thêm địa chỉ này dưới dạng máy tính."
+}

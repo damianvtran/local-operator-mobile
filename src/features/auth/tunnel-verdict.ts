@@ -125,6 +125,7 @@ export function transportKind(
  *  than rendering `undefined`; exported so a test can prove every key exists. */
 export const ROUTE_INVALID_KEY = {
 	empty: "mobile.computers.route_invalid.empty",
+	"reserved-host": "mobile.test_workspace.reserved",
 	"not-address": "mobile.computers.route_invalid.not_address",
 	scheme: "mobile.computers.route_invalid.scheme",
 	credentials: "mobile.computers.route_invalid.credentials",

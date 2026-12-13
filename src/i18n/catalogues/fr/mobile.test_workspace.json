@@ -1,0 +1,11 @@
+{
+	"mobile.test_workspace.title": "Espace de travail de test",
+	"mobile.test_workspace.intro": "Utilisez les deux mots de passe de test fournis. Cet espace de travail hébergé n’utilise que des données d’exemple. Ne saisissez pas de données personnelles ni le mot de passe de votre compte.",
+	"mobile.test_workspace.companion_password": "Mot de passe de test du relais",
+	"mobile.test_workspace.bridge_password": "Mot de passe de test de Team Bridge",
+	"mobile.test_workspace.connect": "Se connecter à l’ordinateur de test",
+	"mobile.test_workspace.enter": "Se connecter à Team Bridge",
+	"mobile.test_workspace.exit": "Quitter l’espace de travail de test",
+	"mobile.test_workspace.ended": "L’espace de travail de test s’est fermé. Vérifiez votre connexion et les deux mots de passe de test, puis réessayez.",
+	"mobile.test_workspace.reserved": "Utilisez « Espace de travail de test » au lieu d’ajouter cette adresse comme ordinateur."
+}

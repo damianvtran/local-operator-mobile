@@ -181,11 +181,13 @@ export interface HubClientDeps {
 	accessToken: (options?: { force?: boolean }) => Promise<string | null>;
 	fetchImpl?: typeof globalThis.fetch;
 	baseUrl?: string;
+	/** A non-renewable bearer must never enter the OAuth refresh/replay path. */
+	refreshOnUnauthorized?: false;
 	/** Per-request ceiling. A hung read is itself a failure the screen shows. */
 	timeoutMs?: number;
 }
 
-const DEFAULT_TIMEOUT_MS = 15_000;
+export const DEFAULT_TIMEOUT_MS = 15_000;
 /*
  * Image bytes in either direction. A bounded upload is up to 1 MiB: at 15 s
  * that needs ~560 kbit/s sustained upstream, which weak cellular does not
@@ -472,7 +474,7 @@ export function createHubClient(deps: HubClientDeps) {
 			options.timeoutMs,
 		);
 		assertPhotoActive(response);
-		if (response.status === 401) {
+		if (response.status === 401 && deps.refreshOnUnauthorized !== false) {
 			// Photo refusals carry no image identity. Never parse/cache the first
 			// 401 body while acquiring the one permitted refresh.
 			if (options.raw?.photo) cancelPhotoBody(response);

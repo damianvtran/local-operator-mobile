@@ -110,7 +110,8 @@ import { ComposerAttachments, MessageAttachments } from "./attachment-views";
 import { BlockBoundary } from "./block-boundary";
 import { BridgeComposerDock } from "./composer-dock";
 import { BridgeThreadDrawerButton } from "./drawer-adapter";
-import { BridgeGate } from "./gate";
+import { useEmbeddedBridge } from "./embedded";
+import { BridgeBack, BridgeGate } from "./gate";
 import { useRememberedThread } from "./last-target-hooks";
 import { buildMentionCandidates, memberKeys } from "./mentions/candidates";
 import {
@@ -505,6 +506,8 @@ function ThreadContent({
 	restored?: boolean;
 }) {
 	const { actions, hub, store } = useTeamBridge();
+	const embedded = useEmbeddedBridge();
+	const drafts = embedded?.drafts;
 	const state = useTeamBridgeState((s) => s);
 	const insets = useSafeAreaInsets();
 	/* The composer shell's fill: glass on iOS 26 with Reduce Transparency off,
@@ -542,15 +545,18 @@ function ThreadContent({
 		[accountId, tenantId, conversationId, routeId, target],
 	);
 	const [composerDraft, setDraftState] = useState(() =>
-		readTeamBridgeDraft(draftStorageKey),
+		drafts
+			? (drafts.get(draftStorageKey ?? "") ?? { text: "", tokens: [] })
+			: readTeamBridgeDraft(draftStorageKey),
 	);
 	const draft = composerDraft.text;
 	const setDraft = useCallback(
 		(next: TeamBridgeDraft) => {
 			setDraftState(next);
-			writeTeamBridgeDraft(draftStorageKey, next.text, next.tokens);
+			if (drafts && draftStorageKey) drafts.set(draftStorageKey, next);
+			else writeTeamBridgeDraft(draftStorageKey, next.text, next.tokens);
 		},
-		[draftStorageKey],
+		[draftStorageKey, drafts],
 	);
 	const [sending, setSending] = useState(false);
 	const sendingRef = useRef(false);
@@ -608,7 +614,8 @@ function ThreadContent({
 			isCurrent,
 			adopt: (answer) => {
 				// Clear the initial `new` route key before adopting the created conversation id.
-				writeTeamBridgeDraft(draftStorageKey, "");
+				if (drafts && draftStorageKey) drafts.delete(draftStorageKey);
+				else writeTeamBridgeDraft(draftStorageKey, "");
 				actions.adopt(answer);
 				setCreatedId(answer.id);
 			},
@@ -775,7 +782,7 @@ function ThreadContent({
 	// Records this open as the last target; `gone` handles a 403/404 (`last-target-hooks.ts`).
 	const gone = useRememberedThread({
 		admitted,
-		accountId,
+		accountId: embedded ? null : accountId,
 		tenantId,
 		conversationId,
 		restored,
@@ -1087,11 +1094,13 @@ function ThreadContent({
 	const openReplyThread = useCallback(
 		(rootId: string) => {
 			if (!conversationId) return;
+			if (embedded)
+				return embedded.reply({ tenantId, conversationId, rootId }, false);
 			router.push(
 				replyThreadPath({ tenantId, conversationId, rootId }) as never,
 			);
 		},
-		[router, tenantId, conversationId],
+		[router, tenantId, conversationId, embedded],
 	);
 	/* The actions sheet's "Reply in thread": the chip's route plus `compose`,
 	 *  so the thread screen lands with its composer focused. This is the only
@@ -1100,6 +1109,8 @@ function ThreadContent({
 	const startReplyThread = useCallback(
 		(rootId: string) => {
 			if (!conversationId) return;
+			if (embedded)
+				return embedded.reply({ tenantId, conversationId, rootId }, true);
 			router.push(
 				replyThreadPath(
 					{ tenantId, conversationId, rootId },
@@ -1107,7 +1118,7 @@ function ThreadContent({
 				) as never,
 			);
 		},
-		[router, tenantId, conversationId],
+		[router, tenantId, conversationId, embedded],
 	);
 	const messageActions = useMessageActions({
 		scope: "timeline",
@@ -1217,7 +1228,7 @@ function ThreadContent({
 			 *  (`app/(app)/session/[id].tsx`), opened straight into the drawer's
 			 *  Team Bridge mode so the channel list is one tap away; a channel
 			 *  picked there REPLACES this thread (`useOpenTarget`). */
-			headerLeading={<BridgeThreadDrawerButton />}
+			headerLeading={embedded ? <BridgeBack /> : <BridgeThreadDrawerButton />}
 			headerAction={
 				admitted ? (
 					// Icon-only so a 390 px header gives the channel name the width the
@@ -1778,7 +1789,7 @@ function ThreadContent({
 
 export default function TeamBridgeThreadScreen() {
 	const selfAccountId = useTeamBridgeState((state) => state.selfAccountId);
-	const params = useLocalSearchParams<{
+	const routeParams = useLocalSearchParams<{
 		tenantId?: string;
 		conversationId?: string;
 		kind?: string;
@@ -1790,6 +1801,7 @@ export default function TeamBridgeThreadScreen() {
 		seq?: string;
 		restored?: string;
 	}>();
+	const params = useEmbeddedBridge()?.params ?? routeParams;
 	const tenantId = single(params.tenantId);
 	const routeId = single(params.conversationId);
 	const label = single(params.label);

@@ -26,6 +26,8 @@ import {
 
 export type SessionRowProps = {
 	session: SessionSummary;
+	/** This scope has no durable delivery queue. Never read an account row by id. */
+	ephemeral?: boolean;
 	/** The sidebar section the row sits in (`buildItems`): a Running row shows
 	 *  no relative time, because "running" already is its time. */
 	section: string;
@@ -92,6 +94,7 @@ export type SessionRowProps = {
  */
 export const SessionRow = memo(function SessionRow({
 	session,
+	ephemeral = false,
 	section,
 	selected,
 	now,
@@ -128,7 +131,7 @@ export const SessionRow = memo(function SessionRow({
 	 *  to this conversation, so leaving it never hides that the message has not
 	 *  landed yet. A primitive subscription, so only THIS row re-renders when
 	 *  its phase moves — the memo above still holds for every other row. */
-	const outboxPhase = useOutboxPhase(session.session_id);
+	const outboxPhase = useOutboxPhase(ephemeral ? null : session.session_id);
 	/* `discarding`: the reader already dismissed it; no list line. */
 	const outboxWords =
 		outboxPhase === null || outboxPhase === "discarding"

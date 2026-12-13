@@ -1647,6 +1647,15 @@ export type CatalogueKey =
 	| "mobile.team_bridge.thread.send_retry"
 	| "mobile.team_bridge.title"
 	| "mobile.team_bridge.unread"
+	| "mobile.test_workspace.bridge_password"
+	| "mobile.test_workspace.companion_password"
+	| "mobile.test_workspace.connect"
+	| "mobile.test_workspace.ended"
+	| "mobile.test_workspace.enter"
+	| "mobile.test_workspace.exit"
+	| "mobile.test_workspace.intro"
+	| "mobile.test_workspace.reserved"
+	| "mobile.test_workspace.title"
 	| "mobile.time.bucket.earlier"
 	| "mobile.time.bucket.earlier_this_week"
 	| "mobile.time.bucket.today"
@@ -3066,6 +3075,15 @@ export type NoParamKey =
 	| "mobile.team_bridge.thread.send_error"
 	| "mobile.team_bridge.thread.send_retry"
 	| "mobile.team_bridge.title"
+	| "mobile.test_workspace.bridge_password"
+	| "mobile.test_workspace.companion_password"
+	| "mobile.test_workspace.connect"
+	| "mobile.test_workspace.ended"
+	| "mobile.test_workspace.enter"
+	| "mobile.test_workspace.exit"
+	| "mobile.test_workspace.intro"
+	| "mobile.test_workspace.reserved"
+	| "mobile.test_workspace.title"
 	| "mobile.time.bucket.earlier"
 	| "mobile.time.bucket.earlier_this_week"
 	| "mobile.time.bucket.today"
@@ -4740,6 +4758,15 @@ export type MessageParams = {
 	"mobile.team_bridge.thread.send_retry": NoParams;
 	"mobile.team_bridge.title": NoParams;
 	"mobile.team_bridge.unread": { count: number };
+	"mobile.test_workspace.bridge_password": NoParams;
+	"mobile.test_workspace.companion_password": NoParams;
+	"mobile.test_workspace.connect": NoParams;
+	"mobile.test_workspace.ended": NoParams;
+	"mobile.test_workspace.enter": NoParams;
+	"mobile.test_workspace.exit": NoParams;
+	"mobile.test_workspace.intro": NoParams;
+	"mobile.test_workspace.reserved": NoParams;
+	"mobile.test_workspace.title": NoParams;
 	"mobile.time.bucket.earlier": NoParams;
 	"mobile.time.bucket.earlier_this_week": NoParams;
 	"mobile.time.bucket.today": NoParams;
@@ -6465,6 +6492,15 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.team_bridge.thread.send_retry": "Retry send",
 	"mobile.team_bridge.title": "Team Bridge",
 	"mobile.team_bridge.unread": "{count, plural, one {# unread} other {# unread}}",
+	"mobile.test_workspace.bridge_password": "Team Bridge test password",
+	"mobile.test_workspace.companion_password": "Companion test password",
+	"mobile.test_workspace.connect": "Connect to test computer",
+	"mobile.test_workspace.ended": "The test workspace closed. Check your connection and both test passwords, then try again.",
+	"mobile.test_workspace.enter": "Sign in to Team Bridge",
+	"mobile.test_workspace.exit": "Exit test workspace",
+	"mobile.test_workspace.intro": "Use the two test passwords provided to you. This hosted workspace uses sample data only. Do not enter personal information or your own account password.",
+	"mobile.test_workspace.reserved": "Use Test workspace instead of adding this address as a computer.",
+	"mobile.test_workspace.title": "Test workspace",
 	"mobile.time.bucket.earlier": "Earlier",
 	"mobile.time.bucket.earlier_this_week": "Earlier this week",
 	"mobile.time.bucket.today": "Today",
@@ -8175,6 +8211,15 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.team_bridge.thread.send_retry": { role: "button", note: "Team Bridge mobile UI: thread / send retry. Preserve the distinction between a temporary failure, unavailable access and a deliberate read-only state." },
 	"mobile.team_bridge.title": { role: "heading", note: "Team Bridge mobile UI: title. Preserve the distinction between a temporary failure, unavailable access and a deliberate read-only state." },
 	"mobile.team_bridge.unread": { role: "status", note: "Team Bridge mobile UI: unread. Preserve the distinction between a temporary failure, unavailable access and a deliberate read-only state. Parameters are caller-supplied names/counts or protocol selects; do not translate their identifiers. Preserve ICU plural/select syntax and all variants; names are not translated." },
+	"mobile.test_workspace.bridge_password": { role: "heading", note: "Label for the second secure field. Keep the Team Bridge product name." },
+	"mobile.test_workspace.companion_password": { role: "heading", note: "Label for the first secure field. Companion refers to the computer relay, not Team Bridge." },
+	"mobile.test_workspace.connect": { role: "button", note: "Submits only the companion password and verifies access before the second sign-in." },
+	"mobile.test_workspace.ended": { role: "status", note: "Shared sign-in, expired access and connection error. No technical details or credentials are shown." },
+	"mobile.test_workspace.enter": { role: "button", note: "Submits only the Team Bridge test password and opens the authenticated workspace." },
+	"mobile.test_workspace.exit": { role: "button", note: "Leaves the hosted workspace and ends both test sessions. Can also cancel pending sign-ins." },
+	"mobile.test_workspace.intro": { role: "help", note: "Instructions before either password is entered. No sign-up or password recovery here." },
+	"mobile.test_workspace.reserved": { role: "help", note: "Refused an ordinary connection to the dedicated hosted test service." },
+	"mobile.test_workspace.title": { role: "heading", note: "Android entry and persistent label for a hosted, synthetic workspace. This is not the offline sample." },
 	"mobile.time.bucket.earlier": { role: "heading", note: "Notifications inbox section heading for items older than a week. One short word, keep under ~16 characters. No placeholders." },
 	"mobile.time.bucket.earlier_this_week": { role: "heading", note: "Notifications inbox section heading for items from two to six days ago (before yesterday, within the last week). Short heading, keep under ~24 characters. No placeholders." },
 	"mobile.time.bucket.today": { role: "heading", note: "Notifications inbox section heading and Team Bridge thread day divider for items from this local calendar day. Short heading, keep under ~16 characters. Sentence case. No placeholders." },
@@ -9899,6 +9944,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.thread.send_retry": "Reintentar envío",
 		"mobile.team_bridge.title": "Team Bridge",
 		"mobile.team_bridge.unread": "{count, plural, one {# sin leer} other {# sin leer}}",
+		"mobile.test_workspace.bridge_password": "Contraseña de prueba de Team Bridge",
+		"mobile.test_workspace.companion_password": "Contraseña de prueba del relé",
+		"mobile.test_workspace.connect": "Conectarse a la máquina de prueba",
+		"mobile.test_workspace.ended": "Se cerró el espacio de trabajo de prueba. Revisa tu conexión y las dos contraseñas de prueba. Luego vuelve a intentarlo.",
+		"mobile.test_workspace.enter": "Iniciar sesión en Team Bridge",
+		"mobile.test_workspace.exit": "Salir del espacio de trabajo de prueba",
+		"mobile.test_workspace.intro": "Usa las dos contraseñas de prueba que recibiste. Este espacio de trabajo está alojado en un servidor y solo usa datos de ejemplo. No introduzcas datos personales ni la contraseña de tu cuenta.",
+		"mobile.test_workspace.reserved": "Usa “Espacio de trabajo de prueba” en vez de añadir esta dirección como máquina.",
+		"mobile.test_workspace.title": "Espacio de trabajo de prueba",
 		"mobile.time.bucket.earlier": "Anteriores",
 		"mobile.time.bucket.earlier_this_week": "Esta semana",
 		"mobile.time.bucket.today": "Hoy",
@@ -11607,6 +11661,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.thread.send_retry": "Réessayer l’envoi",
 		"mobile.team_bridge.title": "Team Bridge",
 		"mobile.team_bridge.unread": "{count, plural, one {# non lu} other {# non lus}}",
+		"mobile.test_workspace.bridge_password": "Mot de passe de test de Team Bridge",
+		"mobile.test_workspace.companion_password": "Mot de passe de test du relais",
+		"mobile.test_workspace.connect": "Se connecter à l’ordinateur de test",
+		"mobile.test_workspace.ended": "L’espace de travail de test s’est fermé. Vérifiez votre connexion et les deux mots de passe de test, puis réessayez.",
+		"mobile.test_workspace.enter": "Se connecter à Team Bridge",
+		"mobile.test_workspace.exit": "Quitter l’espace de travail de test",
+		"mobile.test_workspace.intro": "Utilisez les deux mots de passe de test fournis. Cet espace de travail hébergé n’utilise que des données d’exemple. Ne saisissez pas de données personnelles ni le mot de passe de votre compte.",
+		"mobile.test_workspace.reserved": "Utilisez « Espace de travail de test » au lieu d’ajouter cette adresse comme ordinateur.",
+		"mobile.test_workspace.title": "Espace de travail de test",
 		"mobile.time.bucket.earlier": "Plus tôt",
 		"mobile.time.bucket.earlier_this_week": "Plus tôt cette semaine",
 		"mobile.time.bucket.today": "Aujourd’hui",
@@ -13315,6 +13378,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.thread.send_retry": "भेजने की फिर कोशिश करें",
 		"mobile.team_bridge.title": "Team Bridge",
 		"mobile.team_bridge.unread": "{count, plural, one {# अपठित} other {# अपठित}}",
+		"mobile.test_workspace.bridge_password": "Team Bridge का टेस्ट पासवर्ड",
+		"mobile.test_workspace.companion_password": "रिले का टेस्ट पासवर्ड",
+		"mobile.test_workspace.connect": "टेस्ट कंप्यूटर से कनेक्ट करें",
+		"mobile.test_workspace.ended": "टेस्ट कार्यक्षेत्र बंद हो गया। अपना कनेक्शन और दोनों टेस्ट पासवर्ड जाँचें, फिर से कोशिश करें।",
+		"mobile.test_workspace.enter": "Team Bridge में साइन इन करें",
+		"mobile.test_workspace.exit": "टेस्ट कार्यक्षेत्र से बाहर निकलें",
+		"mobile.test_workspace.intro": "आपको दिए गए दोनों टेस्ट पासवर्ड इस्तेमाल करें। यह कार्यक्षेत्र सर्वर पर होस्ट किया गया है और इसमें सिर्फ़ नमूना डेटा है। निजी जानकारी या अपने खाते का पासवर्ड न डालें।",
+		"mobile.test_workspace.reserved": "इस पते को कंप्यूटर के तौर पर जोड़ने के बजाय “टेस्ट कार्यक्षेत्र” चुनें।",
+		"mobile.test_workspace.title": "टेस्ट कार्यक्षेत्र",
 		"mobile.time.bucket.earlier": "पहले",
 		"mobile.time.bucket.earlier_this_week": "पिछले कुछ दिन",
 		"mobile.time.bucket.today": "आज",
@@ -15023,6 +15095,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.thread.send_retry": "Повторить отправку",
 		"mobile.team_bridge.title": "Team Bridge",
 		"mobile.team_bridge.unread": "{count, plural, one {# непрочитанное} few {# непрочитанных} many {# непрочитанных} other {# непрочитанных}}",
+		"mobile.test_workspace.bridge_password": "Тестовый пароль Team Bridge",
+		"mobile.test_workspace.companion_password": "Тестовый пароль ретранслятора",
+		"mobile.test_workspace.connect": "Подключиться к тестовому компьютеру",
+		"mobile.test_workspace.ended": "Тестовое рабочее пространство закрылось. Проверьте подключение и оба тестовых пароля, затем попробуйте снова.",
+		"mobile.test_workspace.enter": "Войти в Team Bridge",
+		"mobile.test_workspace.exit": "Выйти из тестового рабочего пространства",
+		"mobile.test_workspace.intro": "Используйте два тестовых пароля, которые вам выдали. Это рабочее пространство размещено на сервере и содержит только демонстрационные данные. Не вводите личные данные или пароль от своего аккаунта.",
+		"mobile.test_workspace.reserved": "Вместо того чтобы добавлять этот адрес как компьютер, выберите «Тестовое рабочее пространство».",
+		"mobile.test_workspace.title": "Тестовое рабочее пространство",
 		"mobile.time.bucket.earlier": "Ранее",
 		"mobile.time.bucket.earlier_this_week": "За последние 7 дней",
 		"mobile.time.bucket.today": "Сегодня",
@@ -16731,6 +16812,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.thread.send_retry": "دوبارہ بھیجیں",
 		"mobile.team_bridge.title": "Team Bridge",
 		"mobile.team_bridge.unread": "{count, plural, one {# نا پڑھا گیا پیغام} other {# نا پڑھے گئے پیغامات}}",
+		"mobile.test_workspace.bridge_password": "Team Bridge کا ٹیسٹ پاس ورڈ",
+		"mobile.test_workspace.companion_password": "ریلے کا ٹیسٹ پاس ورڈ",
+		"mobile.test_workspace.connect": "ٹیسٹ کمپیوٹر سے جڑیں",
+		"mobile.test_workspace.ended": "ٹیسٹ ورک اسپیس بند ہو گئی ہے۔ اپنا کنکشن اور دونوں ٹیسٹ پاس ورڈ جانچیں، پھر دوبارہ کوشش کریں۔",
+		"mobile.test_workspace.enter": "Team Bridge میں سائن ان کریں",
+		"mobile.test_workspace.exit": "ٹیسٹ ورک اسپیس سے باہر نکلیں",
+		"mobile.test_workspace.intro": "آپ کو دیے گئے دونوں ٹیسٹ پاس ورڈ استعمال کریں۔ یہ ورک اسپیس سرور پر ہوسٹ کی گئی ہے اور اس میں صرف نمونے کا ڈیٹا ہے۔ ذاتی معلومات یا اپنے اکاؤنٹ کا پاس ورڈ درج نہ کریں۔",
+		"mobile.test_workspace.reserved": "اس پتے کو کمپیوٹر کے طور پر شامل کرنے کے بجائے “ٹیسٹ ورک اسپیس” منتخب کریں۔",
+		"mobile.test_workspace.title": "ٹیسٹ ورک اسپیس",
 		"mobile.time.bucket.earlier": "پہلے",
 		"mobile.time.bucket.earlier_this_week": "پچھلے چند دن",
 		"mobile.time.bucket.today": "آج",
@@ -18439,6 +18529,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.thread.send_retry": "Thử gửi lại",
 		"mobile.team_bridge.title": "Team Bridge",
 		"mobile.team_bridge.unread": "{count, plural, other {# chưa đọc}}",
+		"mobile.test_workspace.bridge_password": "Mật khẩu thử nghiệm cho Team Bridge",
+		"mobile.test_workspace.companion_password": "Mật khẩu thử nghiệm cho máy chủ chuyển tiếp",
+		"mobile.test_workspace.connect": "Kết nối với máy tính thử nghiệm",
+		"mobile.test_workspace.ended": "Không gian làm việc thử nghiệm đã đóng. Kiểm tra kết nối và cả hai mật khẩu thử nghiệm rồi thử lại.",
+		"mobile.test_workspace.enter": "Đăng nhập vào Team Bridge",
+		"mobile.test_workspace.exit": "Thoát khỏi không gian làm việc thử nghiệm",
+		"mobile.test_workspace.intro": "Dùng hai mật khẩu thử nghiệm đã được cấp. Không gian làm việc này chạy trên máy chủ và chỉ dùng dữ liệu mẫu. Không nhập thông tin cá nhân hoặc mật khẩu tài khoản của bạn.",
+		"mobile.test_workspace.reserved": "Chọn “Không gian làm việc thử nghiệm” thay vì thêm địa chỉ này dưới dạng máy tính.",
+		"mobile.test_workspace.title": "Không gian làm việc thử nghiệm",
 		"mobile.time.bucket.earlier": "Trước đó",
 		"mobile.time.bucket.earlier_this_week": "Vài ngày trước",
 		"mobile.time.bucket.today": "Hôm nay",
@@ -20147,6 +20246,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.thread.send_retry": "重试发送",
 		"mobile.team_bridge.title": "Team Bridge",
 		"mobile.team_bridge.unread": "{count, plural, other {# 条未读}}",
+		"mobile.test_workspace.bridge_password": "Team Bridge测试密码",
+		"mobile.test_workspace.companion_password": "中继测试密码",
+		"mobile.test_workspace.connect": "连接测试电脑",
+		"mobile.test_workspace.ended": "测试工作区已关闭。检查网络连接和两个测试密码后重试。",
+		"mobile.test_workspace.enter": "登录Team Bridge",
+		"mobile.test_workspace.exit": "退出测试工作区",
+		"mobile.test_workspace.intro": "使用提供给你的两个测试密码。此工作区托管在服务器上，仅使用示例数据。不要输入个人信息或你自己的账户密码。",
+		"mobile.test_workspace.reserved": "使用“测试工作区”，不要将此地址添加为电脑。",
+		"mobile.test_workspace.title": "测试工作区",
 		"mobile.time.bucket.earlier": "更早",
 		"mobile.time.bucket.earlier_this_week": "前几天",
 		"mobile.time.bucket.today": "今天",

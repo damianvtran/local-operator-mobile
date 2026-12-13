@@ -22,6 +22,7 @@
  */
 
 import type { RequestAuth } from "../relay";
+import { isReservedHost } from "./reserved-origin";
 
 /* Hoisted: a route label is computed for every settings row and every diagnostic. */
 const RADIENT_HOST_SUFFIX = /\.radienthq\.com$/;
@@ -73,6 +74,7 @@ export type RouteProfile = RadientRoute | CustomRoute;
 export type RouteInvalidCode =
 	| "empty"
 	| "not-address"
+	| "reserved-host"
 	| "scheme"
 	| "credentials"
 	| "query"
@@ -164,6 +166,7 @@ export function validateCustomBaseUrl(
 	if (url.protocol !== "https:" && url.protocol !== "http:") {
 		return { ok: false, code: "scheme" };
 	}
+	if (isReservedHost(url.hostname)) return { ok: false, code: "reserved-host" };
 	if (url.username || url.password) {
 		/* Credentials in a URL end up in a log, a screenshot and a crash report. */
 		return { ok: false, code: "credentials" };
