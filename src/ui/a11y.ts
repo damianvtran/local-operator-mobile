@@ -219,6 +219,7 @@ export const CONTROL = {
 	sampleSearch: "sample-search",
 	sampleSettingsReset: "sample-settings-reset",
 	sampleShowEnded: "sample-show-ended",
+	sampleViewOptions: "sample-view-options",
 
 	/** The remote-conversation admission gate's Back and Try again (PR #271). */
 	remoteSessionBack: "remote-session-back",
@@ -996,6 +997,7 @@ export const SURFACE = {
 	sampleNotifySheet: "sample-notify-sheet",
 	sampleProfile: "sample-profile",
 	sampleCaughtUp: "sample-caught-up",
+	sampleViewSheet: "sample-view-sheet",
 	sampleMilestoneEditor: "sample-milestone-editor",
 	sampleDocumentBody: "sample-document-body",
 	sampleAssetEditor: "sample-asset-editor",

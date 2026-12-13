@@ -2,9 +2,10 @@
  * Stub host views (Node has no keyboard, gestures or layout), not the sample
  * state, composer, cards, directory, action callbacks or rendered data. */
 import { readFileSync } from "node:fs";
-import { act, createElement, type ReactNode } from "react";
+import { act, createElement, isValidElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { resetLocaleSource, setLocaleSource, t } from "@/i18n";
 import { installDomShim } from "@/testing/dom-shim";
 import { parseFlow } from "../../../scripts/maestro-flow-contract";
 
@@ -16,7 +17,10 @@ type Props = {
 	children?: ReactNode | ((state: { pressed: boolean }) => ReactNode);
 	onPress?: () => void;
 	onFocus?: () => void;
-	accessibilityState?: { selected?: boolean };
+	accessibilityState?: { selected?: boolean; checked?: boolean };
+	accessibilityLabel?: string;
+	className?: string;
+	style?: unknown;
 	onChangeText?: (text: string) => void;
 	disabled?: boolean;
 	value?: string;
@@ -24,6 +28,10 @@ type Props = {
 const host = vi.hoisted(() => ({
 	os: "android",
 	motion: false,
+	inset: 24,
+	fontScale: 1,
+	connection: vi.fn(),
+	parents: new Map<string, Props>(),
 	controls: new Map<string, Props>(),
 	forbidden: vi.fn(() => {
 		throw new Error("crossed sample boundary");
@@ -41,10 +49,16 @@ vi.mock("react-native", async (load) => {
 		}));
 		useLayoutEffect(() => {
 			const id = props.testID;
-			if (!id) return;
-			host.controls.set(id, props);
+			if (id) host.controls.set(id, props);
+			// Some controls (notably the composer) pay the inset in a carrier
+			// outside their measured box, so record the actual wrapping host too.
+			const child = isValidElement<Props>(props.children)
+				? props.children.props.testID
+				: undefined;
+			if (child) host.parents.set(child, props);
 			return () => {
-				host.controls.delete(id);
+				if (id) host.controls.delete(id);
+				if (child) host.parents.delete(child);
 			};
 		});
 		return createElement(
@@ -67,6 +81,7 @@ vi.mock("react-native", async (load) => {
 		Pressable: node,
 		Text: node,
 		TextInput: node,
+		Switch: node,
 		ScrollView: node,
 		ActivityIndicator: node,
 		BackHandler: {
@@ -83,7 +98,7 @@ vi.mock("react-native", async (load) => {
 			width: 320,
 			height: 640,
 			scale: 2,
-			fontScale: 1,
+			fontScale: host.fontScale,
 		}),
 	};
 });
@@ -98,16 +113,29 @@ vi.mock("expo-router", async () => ({
 	useRouter: () => ({ push: host.forbidden, replace: host.forbidden }),
 }));
 vi.mock("@/features/auth/connection-provider", () => ({
-	useConnection: () => ({
-		busy: false,
-		restoredAccount: false,
-		signInState: { kind: "idle" },
-		signInDiagnostics: [],
-		signInWithRadient: host.forbidden,
-		relay: host.forbidden,
-		radientAccessToken: host.forbidden,
-	}),
-	useConnectionState: () => false,
+	useListState: host.forbidden,
+	useConnection: () => {
+		host.connection();
+		return {
+			busy: false,
+			restoredAccount: false,
+			signInState: { kind: "idle" },
+			signInDiagnostics: [],
+			signInWithRadient: host.forbidden,
+			relay: host.forbidden,
+			radientAccessToken: host.forbidden,
+		};
+	},
+	useConnectionState: () => {
+		host.connection();
+		return false;
+	},
+}));
+vi.mock("@/features/sessions/top-level-navigation", () => ({
+	useOpenTopLevel: host.forbidden,
+}));
+vi.mock("@/features/sessions/use-sidebar-view", () => ({
+	useSidebarView: host.forbidden,
 }));
 vi.mock("@/team-bridge/navigation", () => ({ TeamBridgeEntry: () => null }));
 vi.mock("@/team-bridge/provider", () => ({
@@ -147,7 +175,7 @@ vi.mock("react-native-reanimated", async () => ({
 	Easing: { bezier: () => () => 0 },
 }));
 vi.mock("react-native-safe-area-context", () => ({
-	useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+	useSafeAreaInsets: () => ({ top: 0, bottom: host.inset, left: 0, right: 0 }),
 }));
 vi.mock("react-native-keyboard-controller", () => ({
 	useKeyboardHandler: () => {},
@@ -225,6 +253,8 @@ beforeEach(() => {
 	root = createRoot(dom.container as Element);
 	host.os = "android";
 	host.motion = false;
+	host.fontScale = 1;
+	host.inset = 24;
 	host.forbidden.mockClear();
 	vi.stubGlobal("fetch", host.forbidden);
 	vi.stubGlobal("requestAnimationFrame", (cb: () => void) => cb());
@@ -232,6 +262,7 @@ beforeEach(() => {
 afterEach(() => {
 	act(() => root.unmount());
 	dom.dispose();
+	resetLocaleSource();
 	vi.unstubAllGlobals();
 	expect(host.forbidden).not.toHaveBeenCalled();
 });
@@ -253,9 +284,169 @@ function type(id: string, text: string) {
 }
 function enter() {
 	act(() => root.render(<Welcome />));
+	host.connection.mockClear();
 	press("welcome-sample");
 	control("sample-home");
 }
+function labels(node: Node): string[] {
+	return [
+		node.nodeValue ?? node.textContent ?? "",
+		...Array.from(node.childNodes).flatMap(labels),
+	];
+}
+
+it.each([0, 24, 34])(
+	"pays the %i dp bottom inset exactly once on each dock",
+	(inset) => {
+		host.inset = inset;
+		enter();
+		expect(control("sample-home").style).toMatchObject({
+			paddingBottom: inset,
+		});
+		press("sample-new");
+		expect(control("sample-session").style).toMatchObject({ paddingBottom: 0 });
+		expect(host.parents.get("sample-composer")?.style).toMatchObject({
+			paddingBottom: inset,
+		});
+		expect(control("sample-composer").style).toMatchObject({ marginBottom: 8 });
+		press("sample-back");
+		press("sample-open-bridge");
+		press("sample-room-sample-sky");
+		for (const thread of [false, true]) {
+			if (thread) press("team-bridge-reply-thread-open-sample-sky-1");
+			expect(control("sample-chat").style).toMatchObject({ paddingBottom: 0 });
+			expect(control("sample-bridge-composer").style).toMatchObject({
+				paddingBottom: inset + 8,
+			});
+			const sender = control("sample-profile-sample-sky-1");
+			expect(sender).toMatchObject({
+				accessibilityLabel: "Mina",
+				accessibilityRole: "button",
+				style: { minHeight: 48, minWidth: 48 },
+			});
+			expect(sender.className).toContain("items-start");
+			expect(sender.children).toMatchObject({
+				props: {
+					className: "text-body-read font-semibold text-ink",
+					children: "Mina",
+				},
+			});
+		}
+	},
+);
+
+it.each(["dismiss", "approve"])(
+	"counts notifications, not decisions, in Chinese after %s and answer",
+	(action) => {
+		setLocaleSource(() => "zh-CN");
+		enter();
+		expect(control("sample-open-inbox").accessibilityLabel).toBe("收件箱 · 2");
+		press("sample-open-inbox");
+		if (action === "dismiss") press("notification-dismiss-sample-approval");
+		else {
+			press("notification-row-sample-approval");
+			const text = labels(dom.container as Node).join("\n");
+			const question = t("mobile.sample.approval");
+			expect(text.split(question)).toHaveLength(2);
+			expect(text).toContain(t("mobile.sidebar.row_status.approval"));
+			// The title repeats the user's request; the transcript must also precede the decision.
+			expect(text.split(t("mobile.sample.print"))).toHaveLength(3);
+			expect(text.lastIndexOf(t("mobile.sample.print"))).toBeLessThan(
+				text.indexOf(question),
+			);
+			press("pending-approve");
+			press("sample-back");
+		}
+		expect(host.controls.has("sample-caught-up")).toBe(false);
+		press("notification-row-sample-ask");
+		const text = labels(dom.container as Node).join("\n");
+		expect(text.split(t("mobile.sample.ask"))).toHaveLength(2);
+		expect(text).toContain(t("mobile.sidebar.row_status.question"));
+		expect(text).toContain(t("mobile.sample.map_result"));
+		expect(text.indexOf(t("mobile.sample.map_result"))).toBeLessThan(
+			text.indexOf(t("mobile.sample.ask")),
+		);
+		press("ask-option-0");
+		press("pending-ask-submit");
+		press("sample-back");
+		expect(control("sample-caught-up").children).toBe("收件箱 · 0");
+		expect(labels(dom.container as Node)).not.toContain("All caught up");
+		press("sample-back");
+		expect(control("sample-open-inbox").accessibilityLabel).toBe("收件箱");
+		expect(host.controls.has("sidebar-notifications-count")).toBe(false);
+		press("sample-session-print");
+		expect(host.controls.has("pending-approve")).toBe(action === "dismiss");
+	},
+);
+
+it("qualifies the simulated amount in the context sheet itself", () => {
+	setLocaleSource(() => "zh-CN");
+	enter();
+	press("sample-new");
+	press("composer-context");
+	expect(labels(dom.container as Node)).toContain("离线示例 · $0.04");
+});
+
+it("keeps search, filters and Android back inside the sample drawer", () => {
+	enter();
+	const back = () =>
+		act(() => {
+			expect(host.back?.()).toBe(true);
+		});
+	expect(control("workspace-drawer-agents").accessibilityState?.selected).toBe(
+		true,
+	);
+	press("workspace-drawer-agents");
+	type("sample-search", "print");
+	control("sample-session-print");
+	expect(host.controls.has("sample-session-guide")).toBe(false);
+	press("sample-open-bridge");
+	press("sample-open-bridge");
+	expect(control("sample-open-bridge").accessibilityState?.selected).toBe(true);
+	expect(host.controls.has("sample-search")).toBe(false);
+	press("sample-open-project");
+	back();
+	control("sample-bridge");
+	back();
+	expect(control("sample-search").value).toBe("print");
+	press("sidebar-search-clear");
+	control("sample-session-guide");
+	press("sample-view-options");
+	expect(control("sample-show-ended").accessibilityState?.checked).toBe(true);
+	press("sample-show-ended");
+	expect(host.controls.has("sample-session-kit")).toBe(false);
+	press("sample-show-ended");
+	control("sample-session-kit");
+	expect(host.connection).not.toHaveBeenCalled();
+});
+
+it.each([
+	["fr", 1],
+	["ur", 2],
+	["en", 2],
+] as const)(
+	"keeps every route in More at 320 dp in %s at %ix",
+	(locale, scale) => {
+		setLocaleSource(() => locale);
+		host.fontScale = scale;
+		enter();
+		for (const page of ["inbox", "past", "project", "schedules", "library"]) {
+			expect(host.controls.has(`sample-open-${page}`)).toBe(false);
+			press("sidebar-more");
+			press(`sample-open-${page}`);
+			control(`sample-${page}`);
+			press("sample-back");
+		}
+		press("sample-open-bridge");
+		press("sidebar-more");
+		press("sample-open-library");
+		press("sample-back");
+		control("sample-bridge");
+		press("sample-open-settings");
+		control("sample-settings");
+		expect(host.connection).not.toHaveBeenCalled();
+	},
+);
 
 it("opens from Welcome, exercises sessions, discards drafts on exit and resets in place", () => {
 	enter();
@@ -448,12 +639,6 @@ it("preflights the standalone Maestro journey against mounted controls and outco
 	expect(header).toMatchObject({ appId: MAESTRO_APP_ID });
 	expect(flow).not.toMatch(LIVE_FLOW_STEP);
 	type Target = string | { id?: string; text?: string; enabled?: boolean };
-	function labels(node: Node): string[] {
-		return [
-			node.nodeValue ?? node.textContent ?? "",
-			...Array.from(node.childNodes).flatMap(labels),
-		];
-	}
 	function exists(target: Target) {
 		if (typeof target !== "string" && target.id) {
 			const props = host.controls.get(target.id);

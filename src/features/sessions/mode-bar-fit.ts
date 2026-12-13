@@ -40,7 +40,7 @@ const GEOMETRY = {
  * any other mount starts unmeasured, i.e. proportional. `enabled` is
  * false at large text, where the track wraps instead and nothing is measured.
  */
-export const useModeBarFit = (enabled: boolean, key: string) => {
+export const useModeBarFit = (enabled: boolean, key?: string) => {
 	const fit = useSegmentFit({
 		enabled,
 		count: 2,

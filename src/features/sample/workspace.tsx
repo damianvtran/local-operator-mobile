@@ -5,15 +5,14 @@ import { t } from "@/i18n";
 import { CONTROL, SCREEN, SURFACE, sampleSessionId } from "@/ui/a11y";
 import {
 	Button,
-	Chip,
 	Dialog,
-	Input,
 	ListRow,
 	Screen,
 	SectionHeader,
 } from "@/ui/components";
 import { BackButton } from "@/ui/components/back-button";
 import { sampleRooms } from "./bridge";
+import { SampleHome, SampleSearch } from "./home";
 import {
 	SampleDocument,
 	SampleInbox,
@@ -162,6 +161,8 @@ function Workspace({
 		open(next);
 	};
 	const home = page.kind === "home";
+	const drawer = home || page.kind === "bridge";
+	const conversation = page.kind === "session" || page.kind === "chat";
 	const listed =
 		page.kind === "past"
 			? sessions.filter((s) => s.ended)
@@ -184,10 +185,12 @@ function Workspace({
 		switch (page.kind) {
 			case "bridge":
 				return (
-					<TeamDirectory
-						rooms={rooms}
-						open={(id) => openChat({ kind: "chat", id })}
-					/>
+					<View className="px-4 pt-2 pb-4">
+						<TeamDirectory
+							rooms={rooms}
+							open={(id) => openChat({ kind: "chat", id })}
+						/>
+					</View>
 				);
 			case "chat":
 				return chat ? (
@@ -276,47 +279,19 @@ function Workspace({
 	}
 	function list() {
 		return (
-			<View className="gap-3">
+			<View className="gap-3 pb-4">
 				{home ? (
-					<>
-						<Text className="text-body-sm text-ink-muted">
-							{t("mobile.sample.intro")}
-						</Text>
-						<View className="flex-row flex-wrap items-center gap-2">
-							<Button
-								label={t("mobile.chrome.new_chat")}
-								onPress={start}
-								size="sm"
-								testID={CONTROL.sampleNew}
-							/>
-							<Chip
-								label={`${t("mobile.chrome.destination.inbox")} · ${pending.length}`}
-								labelTypography="prose"
-								onPress={() => open({ kind: "inbox" })}
-								testID={CONTROL.sampleOpenInbox}
-							/>
-							<Chip
-								label={t("mobile.team_bridge.title")}
-								labelTypography="prose"
-								onPress={() => open({ kind: "bridge" })}
-								testID={CONTROL.sampleOpenBridge}
-							/>
-							<Chip
-								label={t("mobile.chrome.destination.past")}
-								labelTypography="prose"
-								onPress={() => open({ kind: "past" })}
-								testID={CONTROL.sampleOpenPast}
-							/>
-						</View>
-						<Input
-							label={t("relay.chrome.list.search_label")}
-							value={query}
-							onChangeText={setQuery}
-							testID={CONTROL.sampleSearch}
-						/>
-					</>
+					<SampleSearch
+						query={query}
+						setQuery={setQuery}
+						onNew={start}
+						showEnded={showEnded}
+						onEnded={setShowEnded}
+					/>
 				) : null}
-				<SectionHeader label={heading} />
+				<View className={home ? "px-4" : undefined}>
+					<SectionHeader label={heading} />
+				</View>
 				<View>
 					{listed.map((s) => (
 						<ListRow
@@ -338,47 +313,11 @@ function Workspace({
 						/>
 					))}
 					{!listed.length ? (
-						<Text className="text-body text-ink-muted">
+						<Text className="px-4 text-body text-ink-muted">
 							{t("mobile.common.no_matches")}
 						</Text>
 					) : null}
 				</View>
-				{home ? (
-					<>
-						<View className="flex-row flex-wrap gap-2">
-							<Chip
-								label={t("mobile.projects.title")}
-								labelTypography="prose"
-								onPress={() => open({ kind: "project" })}
-								testID={CONTROL.sampleOpenProject}
-							/>
-							<Chip
-								label={t("mobile.library.title")}
-								labelTypography="prose"
-								onPress={() => open({ kind: "library" })}
-								testID={CONTROL.sampleOpenLibrary}
-							/>
-							<Chip
-								label={t("mobile.chrome.destination.schedules")}
-								labelTypography="prose"
-								onPress={() => open({ kind: "schedules" })}
-								testID={CONTROL.sampleOpenSchedules}
-							/>
-							<Chip
-								label={t("mobile.settings.screen_title")}
-								labelTypography="prose"
-								onPress={() => open({ kind: "settings" })}
-								testID={CONTROL.sampleOpenSettings}
-							/>
-						</View>
-						<Button
-							label={t("mobile.sample.reset")}
-							onPress={() => setConfirm(true)}
-							variant="quiet"
-							testID={CONTROL.sampleReset}
-						/>
-					</>
-				) : null}
 			</View>
 		);
 	}
@@ -398,7 +337,8 @@ function Workspace({
 				</Text>
 			}
 			testID={pageIds[page.kind]}
-			scroll={page.kind !== "session" && page.kind !== "chat"}
+			scroll={!drawer && !conversation}
+			bottomInset={conversation ? "child" : "screen"}
 			headerLeading={
 				home ? undefined : (
 					<BackButton onPress={back} testID={CONTROL.sampleBack} />
@@ -416,7 +356,23 @@ function Workspace({
 				</View>
 			}
 		>
-			{content()}
+			{drawer ? (
+				<SampleHome
+					bridge={!home}
+					onSwitch={home ? () => open({ kind: "bridge" }) : back}
+					unread={rooms.reduce(
+						(sum, room) => sum + room.conversation.unread_count,
+						0,
+					)}
+					inboxCount={pending.length}
+					onOpen={(key) => open({ kind: key === "projects" ? "project" : key })}
+					onReset={() => setConfirm(true)}
+				>
+					{content()}
+				</SampleHome>
+			) : (
+				content()
+			)}
 			{confirm ? (
 				<Dialog
 					visible

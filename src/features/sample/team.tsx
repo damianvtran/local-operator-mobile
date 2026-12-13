@@ -1,6 +1,13 @@
 import { Bell, Ellipsis } from "lucide-react-native";
 import { useRef, useState } from "react";
-import { ScrollView, Text, useWindowDimensions, View } from "react-native";
+import {
+	Pressable,
+	ScrollView,
+	Text,
+	useWindowDimensions,
+	View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BridgeComposerDock } from "@/features/team-bridge/composer-dock";
 import { EmojiCapture } from "@/features/team-bridge/emoji-capture";
 import { BridgeRow } from "@/features/team-bridge/list-screen";
@@ -47,6 +54,7 @@ import {
 	SectionHeader,
 	Sheet,
 } from "@/ui/components";
+import { TOUCH_FLOOR } from "@/ui/layout";
 import { blankDraft, people, post, type Room, react } from "./bridge";
 
 export type ChatPage = { kind: "chat"; id: string; root?: string };
@@ -113,6 +121,7 @@ export function SampleThread({
 	open: (page: ChatPage) => void;
 }) {
 	const { width } = useWindowDimensions();
+	const insets = useSafeAreaInsets();
 	const locale = activeLocale();
 	const scroll = useRef<ScrollView>(null);
 	const scrollOnSend = useRef(false);
@@ -186,26 +195,38 @@ export function SampleThread({
 				{items.map((m) => {
 					const summary = !root && replyThreadSummary(m);
 					const sender = m.sender.display_label;
+					const name = (
+						<Text className="text-body-read font-semibold text-ink">
+							{sender}
+						</Text>
+					);
 					return (
 						<View key={m.id} testID={teamBridgeMessageId(m.id)}>
 							<View className="flex-row items-center gap-2">
 								<Avatar initials={initialsOf(sender)} size="sm" />
-								<View className="min-w-0 flex-1">
+								<View
+									className="flex-1 items-start"
+									style={{ minWidth: TOUCH_FLOOR }}
+								>
 									{m.sender.account_id === person?.account_id ? (
-										<Button
-											variant="quiet"
-											size="sm"
-											label={sender}
+										<Pressable
+											accessibilityRole="button"
+											accessibilityLabel={sender}
+											accessibilityHint={t(
+												"mobile.team_bridge.profile.opens_hint",
+											)}
+											className="max-w-full items-start justify-center rounded-xs active:bg-row-hover web:focus-visible:outline web:focus-visible:outline-2 web:focus-visible:-outline-offset-2 web:focus-visible:outline-accent"
+											style={{ minHeight: TOUCH_FLOOR, minWidth: TOUCH_FLOOR }}
 											onPress={() => setProfile(true)}
 											testID={sampleProfileId(m.id)}
-										/>
+										>
+											{name}
+										</Pressable>
 									) : (
-										<Text className="text-body-read font-semibold text-ink">
-											{sender}
-										</Text>
+										name
 									)}
 								</View>
-								<Text className="text-meta text-ink-muted">
+								<Text className="shrink text-meta text-ink-muted">
 									{messageTime(m.created_at, locale)}
 								</Text>
 								<IconButton
@@ -243,7 +264,10 @@ export function SampleThread({
 					);
 				})}
 			</ScrollView>
-			<BridgeComposerDock bottomInset={0} testID={SURFACE.sampleBridgeComposer}>
+			<BridgeComposerDock
+				bottomInset={insets.bottom}
+				testID={SURFACE.sampleBridgeComposer}
+			>
 				{mentions ? (
 					<MentionStrip
 						view={mentions}

@@ -409,19 +409,23 @@ Welcome. Check them on the submitted version before using them in **App access**
 No special review account, computer, URL, OTP, subscription or network is needed.
 
 1. Tap **Explore a sample workspace**. The header says **Offline sample**.
-   **New chat** opens the composer. Type a note and tap Send. The reply is
-   scripted; no prompt is transmitted. Try Stop while the reply appears.
-2. Open **Inbox**. Open the print request and approve or deny it. Pick an
+   In **Agents**, tap the pen beside Search for **New chat**. Type a note and
+   tap Send. The reply is scripted; no prompt is transmitted. Try Stop while
+   the reply appears, then go back.
+2. Open **Inbox** from the bottom bar (under **More** if space is tight).
+   Open the print request and approve or deny it. Pick an
    answer to the sky-map question and submit. Return to the inbox to check
    what remains. Open **Night sky field guide** for the transcript, tasks,
    context and sample costs, tool details, and two agents with results.
    **Past** opens an ended chat that can be resumed. Search and pin are local.
-3. **Team Bridge** shows the sample team without a paid account. Open the
-   channel, reply in its thread, use a reaction, try @mentions or open a
-   person or agent conversation. Only the fictional participants reply.
-4. Scroll down for **Projects** (change a milestone), **Library** (read or
-   edit the guide's metadata), **Schedules** (toggle the sample wake) and
-   **Settings** (change new-chat defaults or visibility of ended chats).
+3. Switch from **Agents** to **Team Bridge** to see the sample team without a
+   paid account. Open the channel, reply in its thread, use a reaction, try
+   @mentions or open a person or agent conversation. Only the fictional
+   participants reply.
+4. Use the bottom bar for **Projects** (change a milestone), **Library**
+   (read or edit the guide's metadata) and **Schedules** (toggle the sample
+   wake). Tap the **Settings** gear to change new-chat defaults or visibility
+   of ended chats.
 5. **Reset sample** restores the starting data. **Exit sample** returns to
    Welcome and discards all sample changes. Re-enter as often as needed.
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { SubagentRow } from "@/contracts";
 import { effortLabel } from "@/features/home/picker-model";
 import { Composer } from "@/features/session/components/composer";
@@ -156,6 +157,7 @@ export function SampleConversation({
 	// guessed animation frame. Never drag a reader back during search or scroll.
 	const scrollOnAppend = useRef(false);
 	const { height } = useWindowDimensions();
+	const insets = useSafeAreaInsets();
 	const { draft, entries, pending, response, ended, pinned } = session;
 	const { model, effort } = session.settings;
 	const controls = composerControls({
@@ -194,6 +196,8 @@ export function SampleConversation({
 				}}
 				keyboardShouldPersistTaps="handled"
 				contentContainerClassName="gap-2 pb-4"
+				// Without a composer the last action belongs to the scroll view.
+				style={pending || ended ? { marginBottom: insets.bottom } : undefined}
 				testID={SURFACE.sampleTranscript}
 			>
 				<View className="gap-2 px-4">
@@ -232,23 +236,6 @@ export function SampleConversation({
 							testID={CONTROL.sampleFindInput}
 						/>
 					) : null}
-					{pending ? (
-						<PendingCard
-							key={pending.request_id}
-							allowRemember={false}
-							view={pendingView({
-								pending,
-								sessionKind: "mobile",
-								ended,
-								pendingCount: 1,
-								computerLabel: t("mobile.sample.label"),
-								cwd: "",
-							})}
-							onApprove={() => answer(true)}
-							onDeny={() => answer(false)}
-							onAnswer={answer}
-						/>
-					) : null}
 				</View>
 				{visible.map((entry) => (
 					<TranscriptRow key={entry.id} entry={entry} />
@@ -284,6 +271,33 @@ export function SampleConversation({
 					viewportHeight={height}
 					testID={SURFACE.sampleAgents}
 				/>
+				{pending ? (
+					<View className="px-4">
+						<PendingCard
+							key={pending.request_id}
+							allowRemember={false}
+							view={{
+								...pendingView({
+									pending,
+									sessionKind: "mobile",
+									ended,
+									pendingCount: 1,
+									computerLabel: t("mobile.sample.label"),
+									cwd: "",
+								}),
+								// These requests have a question for a title, not a tool name.
+								meta: t(
+									pending.kind === "ask"
+										? "mobile.sidebar.row_status.question"
+										: "mobile.sidebar.row_status.approval",
+								),
+							}}
+							onApprove={() => answer(true)}
+							onDeny={() => answer(false)}
+							onAnswer={answer}
+						/>
+					</View>
+				) : null}
 				{ended ? (
 					<View className="px-4">
 						<Button
@@ -298,6 +312,7 @@ export function SampleConversation({
 			{!ended && !pending ? (
 				<Composer
 					textOnly
+					bottomInset={insets.bottom}
 					controls={controls}
 					draft={draft}
 					onDraftChange={(draft) => update((s) => ({ ...s, draft }))}
@@ -325,7 +340,7 @@ export function SampleConversation({
 					}}
 					onOpenRunSettings={() => setSettings(true)}
 					contextLabel={t("mobile.session.tray.context", { percent: 12 })}
-					costLabel="$0.04"
+					costLabel={`${t("mobile.sample.label")} · $0.04`}
 					slashQuery={null}
 					slashSheet={null}
 					testID={SURFACE.sampleComposer}

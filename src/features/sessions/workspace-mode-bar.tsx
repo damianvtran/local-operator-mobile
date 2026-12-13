@@ -128,11 +128,16 @@ export const WorkspaceModeBar = ({
 	mode,
 	onSelectMode,
 	bridgeBadge,
+	bridgeTestID = CONTROL.workspaceDrawerTeamBridge,
+	rememberFit = true,
 	onClose,
 }: {
 	mode: WorkspaceDrawerMode;
 	onSelectMode: (next: WorkspaceDrawerMode) => void;
 	bridgeBadge: WorkspaceDrawerBridgeAdapter["bridgeBadge"];
+	bridgeTestID?: string;
+	/** A disposable workspace must not read or seed the live panel's measurements. */
+	rememberFit?: boolean;
 	onClose?: () => void;
 }) => {
 	const { effectiveScale } = useTextScale();
@@ -143,7 +148,9 @@ export const WorkspaceModeBar = ({
 		!largeText,
 		/* The drawer's bar (with Close) and the docked pane's are different
 		 *  tracks, so their fits are remembered apart (PR #333 R1-2). */
-		`${onClose ? "drawer" : "docked"}\u0000${effectiveScale}\u0000${agentsLabel}\u0000${bridgeLabel}`,
+		rememberFit
+			? `${onClose ? "drawer" : "docked"}\u0000${effectiveScale}\u0000${agentsLabel}\u0000${bridgeLabel}`
+			: undefined,
 	);
 	const layout = modeBarLayout(largeText, fit.mode);
 	const agentsSelected = mode === "agents";
@@ -245,7 +252,7 @@ export const WorkspaceModeBar = ({
 				 *  count to trust, and neither may paint as a zero. */}
 				<View className={layout.segment}>
 					<Pressable
-						testID={CONTROL.workspaceDrawerTeamBridge}
+						testID={bridgeTestID}
 						accessibilityRole={ROLE.button}
 						accessibilityLabel={bridgeBadge.a11yLabel}
 						accessibilityState={a11yState({ selected: bridgeSelected })}

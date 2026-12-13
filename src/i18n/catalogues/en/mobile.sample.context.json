@@ -57,7 +57,7 @@
 	},
 	"mobile.sample.ask": {
 		"role": "heading",
-		"note": "Question from a simulated agent. The user chooses a map or types a different answer."
+		"note": "Question from a simulated agent. The user chooses one of the two sky maps."
 	},
 	"mobile.sample.north": {
 		"role": "meta",
@@ -81,7 +81,7 @@
 	},
 	"mobile.sample.answer": {
 		"role": "meta",
-		"note": "Simulated reply. {choice} is the user’s answer, not necessarily one of the offered options."
+		"note": "Simulated reply. {choice} is the localized label of the selected map."
 	},
 	"mobile.sample.kit_result": {
 		"role": "meta",

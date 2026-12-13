@@ -8,14 +8,13 @@ import type {
 } from "@/contracts";
 import { LibraryTileView } from "@/features/library/library-screen";
 import { InboxRow } from "@/features/notifications/notifications";
-import { ALL_CAUGHT_UP_TITLE } from "@/features/notifications/notifications-model";
 import { MilestoneRow } from "@/features/projects/project-detail";
 import { WakeEntry } from "@/features/schedules/schedules";
 import {
 	wakeCountClause,
 	wakeLineView,
 } from "@/features/schedules/schedules-copy";
-import { t } from "@/i18n";
+import { activeLocale, t } from "@/i18n";
 import { CONTROL, SURFACE, sampleProjectSessionId } from "@/ui/a11y";
 import {
 	Button,
@@ -27,6 +26,9 @@ import {
 } from "@/ui/components";
 import { SampleRunSettings } from "./session";
 import type { RunSettings, SampleSession } from "./sessions";
+
+export const sampleInboxTitle = (count: number) =>
+	`${t("mobile.chrome.destination.inbox")} · ${count.toLocaleString(activeLocale())}`;
 
 export function SampleInbox({
 	sessions,
@@ -44,17 +46,14 @@ export function SampleInbox({
 }) {
 	return (
 		<View className="gap-3">
-			<Text className="text-title text-ink" accessibilityRole="header">
-				{t("mobile.chrome.destination.inbox")}
+			{/* Count notices, not decisions: a dismissed approval can still be pending. */}
+			<Text
+				className="text-title text-ink"
+				accessibilityRole="header"
+				testID={sessions.length === 0 ? SURFACE.sampleCaughtUp : undefined}
+			>
+				{sampleInboxTitle(sessions.length)}
 			</Text>
-			{!sessions.length ? (
-				<Text
-					className="text-body text-ink-muted"
-					testID={SURFACE.sampleCaughtUp}
-				>
-					{ALL_CAUGHT_UP_TITLE}
-				</Text>
-			) : null}
 			{sessions.map((s) => {
 				const p = s.pending;
 				if (!p) return null;
