@@ -382,7 +382,19 @@ export interface PendingAsk {
 
 /* ----------------------------------------------------------------- attention */
 
+/** Direct outcome retained independently of later background completions. */
+export interface HumanUnread {
+	sequence: number;
+	completion_token: string;
+	anchor_id: string;
+	kind: "complete" | "error";
+	at_ms: number;
+}
+
 export interface CompletionAttention {
+	human_unread?: HumanUnread | null;
+	/** A projection can be opened directly without receiving the list first. */
+	human_unread_supported?: boolean;
 	conversation_id: string;
 	completion_token: string | null;
 	anchor_id: string | null;
@@ -618,7 +630,7 @@ export interface TagRef {
  *   the live marks, the counts, the clocks);
  * - a REMOTE row carries `session_id`/`section`/`pinned`/`conversation_name`/
  *   `mtime`/`created_at` PLUS the flat locality fields and the transport's
- *   `live_state`/`pending` at the bottom of this interface — and OMITS the
+ *   peer liveness, gate and queue fields at the bottom of this interface — and OMITS the
  *   local-only fields (no cwd, no model, no streaming/unseen/pending_kind, no
  *   counts). `locality` is the discriminator: a row without it is local. The
  *   nested transport `peer` block is deliberately NOT published and must never
@@ -626,11 +638,14 @@ export interface TagRef {
  *
  * The boundary (`schemas.sessionSummarySchema`) resolves each omitted
  * local-only field to an INERT default (false/""/null/0) so no `undefined`
- * reaches a render; a remote row's live facts are read from `live_state`/
- * `pending` alone (`features/sessions/session-projection.ts`), never through
+ * reaches a render; a remote row's live facts are read from its
+ * peer fields alone (`features/sessions/session-projection.ts`), never through
  * those defaults.
  */
 export interface SessionSummary {
+	/** Canonical running fact and zero-based local pin order on newer relays. */
+	running?: boolean;
+	pin_order?: number;
 	session_id: string;
 	section: "active" | "previous";
 	pinned: boolean;
@@ -665,12 +680,18 @@ export interface SessionSummary {
 	/** `null` = not reported. Never read as `0`. */
 	subagents_running: number | null;
 	subagents_queued: number | null;
+	/** Includes live jobs and parked waits. A false claim overrides stale counts. */
+	background_work?: boolean;
 	todos_open: number;
 	/** Outstanding queued asks on this row (design §4/§5.0), from the runtime's
 	 *  own count. ABSENT — never `0` — while the runtime does not publish asks:
 	 *  presence is the capability proxy. Distinct from `pending_kind`, which
 	 *  stays the APPROVAL signal. */
 	asks_open?: number;
+	/** `null` rules out a direct unread outcome; omission is an older relay. */
+	human_unread?: HumanUnread | null;
+	agent_unread_at_ms?: number;
+	ask_opened_at_ms?: number;
 	mtime: number;
 	/** Absent on an older relay; `createdAt()` falls back to `mtime`.
 	 *  A non-number or `<= 0` stamp is the relay's NO CLAIM: a remote row's
@@ -725,6 +746,8 @@ export interface SessionSummary {
 	 *  spells approval and every other non-empty word is the answer family
 	 *  (`remoteAttention`). `null` is no gate. */
 	pending?: string | null;
+	/** Owner-attested nonblocking question on a remote row. No count or clock. */
+	pending_queued?: boolean;
 	/** Declared for the mirror only — never read by this client. A null is no
 	 *  claim: the federated row carries no owner's stamp, so nothing may be
 	 *  derived from these three. */
@@ -786,6 +809,7 @@ export interface SttCapability {
 }
 
 export interface Capabilities {
+	human_unread?: number;
 	/** Original image bytes can be staged before a local prompt/steer. */
 	image_uploads?: {
 		available: boolean;

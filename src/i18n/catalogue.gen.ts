@@ -1367,6 +1367,7 @@ export type CatalogueKey =
 	| "mobile.sidebar.section.pinned"
 	| "mobile.sidebar.section.running"
 	| "mobile.sidebar.section.today"
+	| "mobile.sidebar.section.unread"
 	| "mobile.sidebar.section.untagged"
 	| "mobile.sidebar.section.week"
 	| "mobile.sidebar.sections"
@@ -2846,6 +2847,7 @@ export type NoParamKey =
 	| "mobile.sidebar.section.pinned"
 	| "mobile.sidebar.section.running"
 	| "mobile.sidebar.section.today"
+	| "mobile.sidebar.section.unread"
 	| "mobile.sidebar.section.untagged"
 	| "mobile.sidebar.section.week"
 	| "mobile.sidebar.sections"
@@ -4480,6 +4482,7 @@ export type MessageParams = {
 	"mobile.sidebar.section.pinned": NoParams;
 	"mobile.sidebar.section.running": NoParams;
 	"mobile.sidebar.section.today": NoParams;
+	"mobile.sidebar.section.unread": NoParams;
 	"mobile.sidebar.section.untagged": NoParams;
 	"mobile.sidebar.section.week": NoParams;
 	"mobile.sidebar.sections": NoParams;
@@ -6216,6 +6219,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.sidebar.section.pinned": "Pinned",
 	"mobile.sidebar.section.running": "Running",
 	"mobile.sidebar.section.today": "Today",
+	"mobile.sidebar.section.unread": "Unread",
 	"mobile.sidebar.section.untagged": "Untagged",
 	"mobile.sidebar.section.week": "This week",
 	"mobile.sidebar.sections": "Sections",
@@ -7903,7 +7907,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.sidebar.empty_by_view.reset": { role: "button", note: "Action of that empty state: restores the default drawer view (every section shown, ended sessions shown, default order and grouping)." },
 	"mobile.sidebar.group.one_list": { role: "button", note: "Grouping option: one list with no section headings. Desktop: ui.chat.sidebar_view.one_list." },
 	"mobile.sidebar.group.tag": { role: "button", note: "Grouping option: one group per tag, pinned conversations first and untagged last. Only offered on a relay with the tag registry. Desktop: ui.chat.sidebar_view.tag." },
-	"mobile.sidebar.group.time_section": { role: "button", note: "Grouping option: headed sections Pinned, Running, Today, This week, Older. Desktop: ui.chat.sidebar_view.time_section." },
+	"mobile.sidebar.group.time_section": { role: "button", note: "Grouping option: headed sections Pinned, Unread, Running, Today, Yesterday, This week, Older. Desktop: ui.chat.sidebar_view.time_section." },
 	"mobile.sidebar.group_by": { role: "heading", note: "Label of the choice of how the drawer groups conversations. Desktop: ui.chat.sidebar_view.group_by." },
 	"mobile.sidebar.hidden_sections": { role: "status", note: "Quiet line at the top of the drawer's list when the reader has switched sections off in Settings → Sidebar; {count} is a number. Preserve ICU plural arms and #. Desktop: ui.chat.sidebar_view.hidden." },
 	"mobile.sidebar.menu.move": { role: "button", note: "Row in the long-press menu of a conversation: opens a sheet to move or copy the conversation to another computer. The ellipsis says another step follows; keep it." },
@@ -7937,8 +7941,9 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.sidebar.section.pinned": { role: "heading", note: "Drawer section heading for conversations the reader pinned; also the switch label that shows or hides it. Desktop: ui.chat.sidebar_view.section.pinned." },
 	"mobile.sidebar.section.running": { role: "heading", note: "Drawer section heading for conversations with a turn in flight or waiting on the reader. Desktop: ui.chat.sidebar_view.section.running." },
 	"mobile.sidebar.section.today": { role: "heading", note: "Drawer section heading for conversations from this local calendar day. Desktop: ui.chat.sidebar_view.section.today." },
+	"mobile.sidebar.section.unread": { role: "heading", note: "Drawer section heading and visibility switch for conversations with an unread reply, an explicit notification or an open question. Short, like Pinned and Running. Desktop: ui.chat.sidebar_view.section.unread." },
 	"mobile.sidebar.section.untagged": { role: "heading", note: "Drawer section heading under the Tag grouping for conversations whose primary tag is unset. Not a switch label; the tag grouping has no per-section switches." },
-	"mobile.sidebar.section.week": { role: "heading", note: "Drawer section heading for conversations from the last six calendar days, not today. Desktop: ui.chat.sidebar_view.section.week." },
+	"mobile.sidebar.section.week": { role: "heading", note: "Drawer section heading for conversations from the past seven calendar days excluding today and yesterday. Desktop: ui.chat.sidebar_view.section.week." },
 	"mobile.sidebar.sections": { role: "heading", note: "Label of the list of switches that show or hide each drawer section. Desktop: ui.chat.sidebar_view.sections." },
 	"mobile.sidebar.settings_heading": { role: "heading", note: "Heading of the Settings section holding every drawer (sidebar) view option." },
 	"mobile.sidebar.show_ended": { role: "button", note: "Switch label: whether conversations whose session has ended stay in the drawer. Phone-only setting; on by default." },
@@ -9672,6 +9677,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.section.pinned": "Fijadas",
 		"mobile.sidebar.section.running": "En curso",
 		"mobile.sidebar.section.today": "Hoy",
+		"mobile.sidebar.section.unread": "Sin leer",
 		"mobile.sidebar.section.untagged": "Sin etiqueta",
 		"mobile.sidebar.section.week": "Esta semana",
 		"mobile.sidebar.sections": "Secciones",
@@ -11391,6 +11397,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.section.pinned": "Épinglées",
 		"mobile.sidebar.section.running": "En cours",
 		"mobile.sidebar.section.today": "Aujourd’hui",
+		"mobile.sidebar.section.unread": "Non lues",
 		"mobile.sidebar.section.untagged": "Sans tag",
 		"mobile.sidebar.section.week": "Cette semaine",
 		"mobile.sidebar.sections": "Sections",
@@ -13110,6 +13117,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.section.pinned": "पिन किए हुए",
 		"mobile.sidebar.section.running": "चल रहे",
 		"mobile.sidebar.section.today": "आज",
+		"mobile.sidebar.section.unread": "अपठित",
 		"mobile.sidebar.section.untagged": "बिना टैग",
 		"mobile.sidebar.section.week": "इस हफ़्ते",
 		"mobile.sidebar.sections": "खंड",
@@ -14829,6 +14837,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.section.pinned": "Закреплённые",
 		"mobile.sidebar.section.running": "В работе",
 		"mobile.sidebar.section.today": "Сегодня",
+		"mobile.sidebar.section.unread": "Непрочитанные",
 		"mobile.sidebar.section.untagged": "Без тега",
 		"mobile.sidebar.section.week": "На этой неделе",
 		"mobile.sidebar.sections": "Разделы",
@@ -16548,6 +16557,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.section.pinned": "پن شدہ",
 		"mobile.sidebar.section.running": "جاری",
 		"mobile.sidebar.section.today": "آج",
+		"mobile.sidebar.section.unread": "نہ پڑھی گئی",
 		"mobile.sidebar.section.untagged": "بغیر ٹیگ",
 		"mobile.sidebar.section.week": "اس ہفتے",
 		"mobile.sidebar.sections": "حصے",
@@ -18267,6 +18277,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.section.pinned": "Đã ghim",
 		"mobile.sidebar.section.running": "Đang chạy",
 		"mobile.sidebar.section.today": "Hôm nay",
+		"mobile.sidebar.section.unread": "Chưa đọc",
 		"mobile.sidebar.section.untagged": "Không có nhãn",
 		"mobile.sidebar.section.week": "Tuần này",
 		"mobile.sidebar.sections": "Các mục",
@@ -19986,6 +19997,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.section.pinned": "已置顶",
 		"mobile.sidebar.section.running": "运行中",
 		"mobile.sidebar.section.today": "今天",
+		"mobile.sidebar.section.unread": "未读",
 		"mobile.sidebar.section.untagged": "无标签",
 		"mobile.sidebar.section.week": "本周",
 		"mobile.sidebar.sections": "分区",

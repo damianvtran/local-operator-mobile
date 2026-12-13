@@ -17,6 +17,7 @@
 	"mobile.sidebar.show_tags_hint": "标签仍保留在每个对话的菜单中。",
 	"mobile.sidebar.sections": "分区",
 	"mobile.sidebar.section.pinned": "已置顶",
+	"mobile.sidebar.section.unread": "未读",
 	"mobile.sidebar.section.running": "运行中",
 	"mobile.sidebar.section.today": "今天",
 	"mobile.sidebar.section.week": "本周",

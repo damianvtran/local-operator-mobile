@@ -21,7 +21,7 @@
 	},
 	"mobile.sidebar.group.time_section": {
 		"role": "button",
-		"note": "Grouping option: headed sections Pinned, Running, Today, This week, Older. Desktop: ui.chat.sidebar_view.time_section."
+		"note": "Grouping option: headed sections Pinned, Unread, Running, Today, Yesterday, This week, Older. Desktop: ui.chat.sidebar_view.time_section."
 	},
 	"mobile.sidebar.group.one_list": {
 		"role": "button",
@@ -71,6 +71,10 @@
 		"role": "heading",
 		"note": "Drawer section heading for conversations the reader pinned; also the switch label that shows or hides it. Desktop: ui.chat.sidebar_view.section.pinned."
 	},
+	"mobile.sidebar.section.unread": {
+		"role": "heading",
+		"note": "Drawer section heading and visibility switch for conversations with an unread reply, an explicit notification or an open question. Short, like Pinned and Running. Desktop: ui.chat.sidebar_view.section.unread."
+	},
 	"mobile.sidebar.section.running": {
 		"role": "heading",
 		"note": "Drawer section heading for conversations with a turn in flight or waiting on the reader. Desktop: ui.chat.sidebar_view.section.running."
@@ -81,7 +85,7 @@
 	},
 	"mobile.sidebar.section.week": {
 		"role": "heading",
-		"note": "Drawer section heading for conversations from the last six calendar days, not today. Desktop: ui.chat.sidebar_view.section.week."
+		"note": "Drawer section heading for conversations from the past seven calendar days excluding today and yesterday. Desktop: ui.chat.sidebar_view.section.week."
 	},
 	"mobile.sidebar.section.older": {
 		"role": "heading",

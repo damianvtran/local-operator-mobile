@@ -17,6 +17,7 @@
 	"mobile.sidebar.show_tags_hint": "Las etiquetas siguen en el menú de cada conversación.",
 	"mobile.sidebar.sections": "Secciones",
 	"mobile.sidebar.section.pinned": "Fijadas",
+	"mobile.sidebar.section.unread": "Sin leer",
 	"mobile.sidebar.section.running": "En curso",
 	"mobile.sidebar.section.today": "Hoy",
 	"mobile.sidebar.section.week": "Esta semana",

@@ -1509,11 +1509,15 @@ export class RelayEndpoints {
 	async seen(
 		sessionId: string,
 		completionToken: string,
+		target?: "human_unread",
 	): Promise<Payload<"seen">> {
 		return this.http.json("seen", {
 			method: "POST",
 			path: `/api/sessions/${encodeURIComponent(sessionId)}/seen`,
-			body: { completion_token: completionToken },
+			body: {
+				completion_token: completionToken,
+				...(target ? { target } : {}),
+			},
 		});
 	}
 

@@ -1,0 +1,34 @@
+{
+	"schema": 1,
+	"receipt_kind": "translation-only; independent audit pending",
+	"instance": "46c0f52d2299",
+	"date": "2026-12-12",
+	"translator": {
+		"agent": "i18n-translator (lopdev translation pass)",
+		"session": "46c0f52d2299",
+		"model": "openai/gpt-6.3-astra",
+		"fallback": "none"
+	},
+	"status": "translated-awaiting-independent-audit",
+	"scope_note": "Only the listed new keys are translated. No audit, rendered-fit or activation claim. Chưa đọc is a concise state, with no personal pronoun.",
+	"style_inputs": {
+		"repository": "local-operator",
+		"revision": "a4520ce15dcb687a6745c8aadc3672788bcf3e72",
+		"glossary_sha256": "5de3929198c3f603ce14bf75fb992c0f5c7a1952c440b496386977f8c636fcc7",
+		"style_sha256": "99eed3b6f9b619f9eb7fb00e4ffc8963df0adaea29891dfa3aefc58d658eba51",
+		"terminology_reference": "local-operator-ui@321bf21c55ab267a10f84391440b23e2d721a1cf ui.chat.sidebar_view.section.*"
+	},
+	"namespaces": {
+		"mobile.sidebar": {
+			"keys_translated_reviewed": ["mobile.sidebar.section.unread"],
+			"source_path": "src/i18n/catalogues/en/mobile.sidebar.json",
+			"target_path": "src/i18n/catalogues/vi/mobile.sidebar.json",
+			"context_path": "src/i18n/catalogues/en/mobile.sidebar.context.json",
+			"sha256": {
+				"en": "5d33a2a38163766d0f872ee95adc406d5dd49f715b7ef96d4c183a54191f7ed3",
+				"vi": "193d6e5d28e7957224e75db53bee8531ee250dd8ba38cbf1dfa6179b71e3baa0",
+				"context": "4ead6a338bfd9f3cf2d7d2ce557182beb102284802a436c656496fe6d1e3434e"
+			}
+		}
+	}
+}

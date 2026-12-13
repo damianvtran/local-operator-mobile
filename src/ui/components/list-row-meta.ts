@@ -456,6 +456,10 @@ export const rowAccessibilityLabel = (options: {
 	title: string;
 	attention: "pending" | "streaming" | "unread" | "none";
 	attentionWord: "approval" | "question";
+	unread?: boolean;
+	unreadError?: boolean;
+	askCount?: number;
+	queuedQuestion?: boolean;
 	selected: boolean;
 	ended?: boolean;
 	degraded?: boolean;
@@ -479,9 +483,20 @@ export const rowAccessibilityLabel = (options: {
 		);
 	} else if (options.attention === "streaming") {
 		parts.push(t("mobile.sidebar.row_label.working"));
-	} else if (options.attention === "unread") {
-		parts.push(t("mobile.sidebar.row.new"));
 	}
+	// The row, not its decorative children, is the one spoken control. Work
+	// or a decision may own the leading slot without making the reply read.
+	if (options.unread || options.attention === "unread" || options.unreadError)
+		parts.push(t("mobile.sidebar.row.new"));
+	if (options.unreadError)
+		parts.push(t("mobile.notifications.preferences.errors"));
+	const asks =
+		options.askCount && options.askCount > 0
+			? t("mobile.sidebar.row.asks", { count: options.askCount })
+			: options.queuedQuestion
+				? t(ROW_STATUS_KEY.question)
+				: null;
+	if (asks) parts.push(t("mobile.sidebar.row.asks_not_blocker", { asks }));
 	/* Read in the same voice as the visible word — the SAME keys `ListRow` paints:
 	 * a reader who cannot see the muted receipt still hears that this session
 	 * ended or stopped answering. */

@@ -1,10 +1,22 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { act, createElement, useEffect } from "react";
+import { act, createElement, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { TranscriptEntry } from "@/contracts";
+import type {
+	CompletionAttention,
+	SessionProjection,
+	TranscriptEntry,
+} from "@/contracts";
+import {
+	ACK_CHECK_MS,
+	type AnchorReader,
+	completionForView,
+} from "@/features/session/completion-ack";
+import { useCompletionAck } from "@/features/session/use-completion-ack";
 import { TAIL_CLAMP_OFFSET_PT } from "@/features/session/windowing";
+import type { RelayEndpoints } from "@/relay";
+import { completionAnchorId } from "@/ui/a11y";
 import { TranscriptList } from "./transcript-list";
 
 // Exercise the actual list hooks and event handlers with a null native host,
@@ -15,7 +27,11 @@ const host = vi.hoisted(() => ({
 	scroll: vi.fn(),
 	mounts: 0,
 	unmounts: 0,
+	firstRow: null as number | null,
+	layouts: new Set<ListProps["onLayout"]>(),
+	marker: null as { bottom: number; width: number } | null,
 }));
+vi.mock("expo-router", () => ({ useIsFocused: () => true }));
 /* The null host has no accessibility or theme engine. Answer only the motion
  * preference so the real list can still exercise its footer/tail policies. */
 /* `TranscriptList` wraps the host in the keyboard-controller's gesture area on
@@ -38,18 +54,72 @@ vi.mock("react-native", async () => {
 	const React = await import("react");
 	return {
 		Platform: { OS: "web" },
-		View: ({ children }: { children?: React.ReactNode }) => children ?? null,
-		FlatList: React.forwardRef(
-			(props: { ListFooterComponent?: React.ReactElement }, ref) => {
+		AppState: {
+			currentState: "active",
+			addEventListener: () => ({ remove() {} }),
+		},
+		View: React.forwardRef(
+			(
+				{
+					children,
+					onLayout,
+					testID,
+				}: {
+					children?: React.ReactNode;
+					onLayout?: ListProps["onLayout"];
+					testID?: string;
+				},
+				ref,
+			) => {
 				React.useImperativeHandle(
 					ref,
-					() => ({ scrollToOffset: host.scroll }),
-					[],
+					() => ({
+						getBoundingClientRect: () =>
+							testID === completionAnchorId("footer-row-0")
+								? host.marker
+								: null,
+					}),
+					[testID],
 				);
-				host.props = props;
-				return props.ListFooterComponent ?? null;
+				React.useLayoutEffect(() => {
+					if (!onLayout) return;
+					host.layouts.add(onLayout);
+					return () => {
+						host.layouts.delete(onLayout);
+					};
+				}, [onLayout]);
+				return children ?? null;
 			},
 		),
+		FlatList: React.forwardRef((props: ListProps, ref) => {
+			React.useImperativeHandle(
+				ref,
+				() => ({
+					scrollToOffset: host.scroll,
+					getNativeScrollRef: () => ({
+						getBoundingClientRect: () => ({ top: 80, bottom: 580, width: 320 }),
+					}),
+				}),
+				[],
+			);
+			host.props = props;
+			if (host.firstRow !== null)
+				return React.createElement(
+					React.Fragment,
+					null,
+					...props.data
+						.slice(host.firstRow)
+						.map((item) =>
+							React.createElement(
+								React.Fragment,
+								{ key: item.id },
+								props.renderItem({ item }),
+							),
+						),
+					props.ListFooterComponent,
+				);
+			return props.ListFooterComponent ?? null;
+		}),
 	};
 });
 /* The edge fades are a drawing (an Animated opacity over a react-native-svg
@@ -96,7 +166,9 @@ vi.mock("@/features/session/components/older-history-edge", () => ({
 }));
 
 interface ListProps {
-	data: unknown[];
+	data: { id: string }[];
+	renderItem: (props: { item: { id: string } }) => React.ReactNode;
+	contentContainerStyle: { paddingBottom: number };
 	initialScrollIndex?: number;
 	ListFooterComponent: React.ReactElement<{ children?: React.ReactNode }>;
 	onContentSizeChange: (width: number, height: number) => void;
@@ -187,7 +259,121 @@ beforeEach(() => {
 afterEach(async () => {
 	await act(async () => root?.unmount());
 	root = null;
+	host.firstRow = null;
+	host.marker = null;
+	vi.useRealTimers();
 	vi.unstubAllGlobals();
+});
+
+it("acknowledges only a mounted, visible reply end, independent of footer growth and padding", async () => {
+	vi.useFakeTimers();
+	host.firstRow = 0;
+	const entries = rows(2).map((row) => ({
+		...row,
+		kind: "assistant" as const,
+		final: true,
+		text_complete: true,
+	}));
+	const attention: CompletionAttention = {
+		conversation_id: `session/${session}`,
+		unseen: true,
+		revision: [2, 0],
+		kind: "complete",
+		completion_token: "ambient",
+		anchor_id: "footer-row-1",
+		human_unread_supported: true,
+		human_unread: {
+			sequence: 1,
+			at_ms: 10,
+			completion_token: "reply",
+			anchor_id: "footer-row-0",
+			kind: "complete",
+		},
+	};
+	const projection = {
+		session_id: session,
+		attention,
+		transcript: entries,
+		streaming: false,
+	} as SessionProjection;
+	const seen = vi.fn(async () => ({
+		ok: true,
+		attention: { ...attention, revision: [2, 1], human_unread: null },
+	}));
+	const endpoints = { seen } as unknown as RelayEndpoints;
+	function Reader({ blocked }: { blocked: boolean }) {
+		const anchorReader = useRef<AnchorReader | null>(null);
+		const completion = completionForView(attention);
+		useCompletionAck({
+			sessionId: session,
+			entries,
+			projection,
+			anchorReader,
+			endpoints,
+			blocked,
+		});
+		return createElement(TranscriptList, {
+			sessionId: session,
+			entries,
+			streamingRowId: null,
+			testID: "test-transcript",
+			anchorId: completion?.anchorId,
+			anchorToken: completion?.token,
+			anchorReader,
+		});
+	}
+	const draw = (blocked: boolean) =>
+		act(async () => root?.render(createElement(Reader, { blocked })));
+	const tick = () =>
+		act(async () => {
+			await vi.advanceTimersByTimeAsync(ACK_CHECK_MS);
+		});
+	const scroll = (offset: number, footer: number) => {
+		const height =
+			100 + 480 + props().contentContainerStyle.paddingBottom + footer;
+		host.marker = { bottom: 80 + 100 - offset, width: 320 };
+		props().onScroll({
+			nativeEvent: {
+				contentOffset: { y: offset },
+				contentSize: { height },
+				layoutMeasurement: { height: 500 },
+			},
+		});
+	};
+	await draw(false);
+	expect(props().contentContainerStyle.paddingBottom).toBe(40);
+	expect(host.layouts.size).toBe(2);
+	await act(async () => {
+		props().onLayout({ nativeEvent: { layout: { height: 500 } } });
+		[...host.layouts].forEach((layout, index) => {
+			layout({ nativeEvent: { layout: { height: index ? 480 : 100 } } });
+		});
+		scroll(120, 0); // A ends 20 pt above the viewport, not 20 pt inside it.
+	});
+	await tick();
+	expect(seen).not.toHaveBeenCalled();
+	await act(async () => scroll(165, 90));
+	await tick();
+	expect(seen).not.toHaveBeenCalled();
+	// A row leaving the render window invalidates even a positive reading.
+	await draw(true);
+	await act(async () => scroll(60, 90));
+	host.firstRow = 1;
+	await draw(false);
+	await tick();
+	expect(seen).not.toHaveBeenCalled();
+	host.firstRow = 0;
+	host.marker = null;
+	await draw(false);
+	await tick();
+	expect(seen).not.toHaveBeenCalled();
+	await act(async () => scroll(60, 90)); // The same A actually ends 40 pt inside.
+	await tick();
+	expect(seen).toHaveBeenCalledExactlyOnceWith(
+		session,
+		"reply",
+		"human_unread",
+	);
 });
 
 describe("permanent transcript notice footer", () => {
@@ -367,14 +553,19 @@ describe("session banner-only relocation structure", () => {
 		const attrs = text(opening(list));
 		expect(attrs).toContain("footer={transcriptNotice}");
 		expect(attrs).toContain("entries={runtime.entries}");
-		// Pin the expression, not the line breaks inside its JSX braces.
-		const anchors = (opening(list).attributes as Ast[]).filter(
-			(prop) =>
-				prop.type === "JSXAttribute" && ast(prop.name).name === "anchorId",
-		);
-		expect(
-			anchors.map((prop) => text(ast(ast(prop.value).expression))),
-		).toEqual(["attentionRecord(runtime.projection)?.anchor_id ?? null"]);
+		// Pin each expression, not the line breaks inside its JSX braces.
+		// Keep every match so duplicate props cannot hide a stale binding.
+		const expressions = (name: string) =>
+			(opening(list).attributes as Ast[])
+				.filter(
+					(prop) =>
+						prop.type === "JSXAttribute" && ast(prop.name).name === name,
+				)
+				.map((prop) => text(ast(ast(prop.value).expression)));
+		expect(expressions("anchorId")).toEqual(["completion?.anchorId ?? null"]);
+		expect(expressions("anchorToken")).toEqual(["completion?.token ?? null"]);
+		expect(expressions("anchorReader")).toEqual(["anchorReader"]);
+		expect(expressions("onAnchorVisible")).toEqual([]);
 		expect(attrs).not.toContain("Composer");
 	});
 	it("keeps non-list notices in bounded disconnected/recovery/loading content", () => {

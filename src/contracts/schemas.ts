@@ -947,9 +947,19 @@ export const checkpointManifestSchema = z.looseObject({
 	checkpoints: z.array(checkpointEntrySchema),
 });
 
+const humanUnreadSchema = z.looseObject({
+	sequence: z.number().int().positive(),
+	completion_token: z.string().min(1),
+	anchor_id: z.string().min(1),
+	kind: z.enum(["complete", "error"]),
+	at_ms: z.number().int(),
+});
+
 /** The completion-attention record. This — not transcript activity, not
  *  heartbeat freshness — is how a client learns a turn ENDED. */
 export const completionAttentionSchema = z.looseObject({
+	human_unread: humanUnreadSchema.nullable().optional(),
+	human_unread_supported: z.boolean().optional(),
 	conversation_id: z.string(),
 	/** Single-use per completion; a superseded one is refused with 409 + code. */
 	completion_token: z.string().nullable(),
@@ -1202,6 +1212,8 @@ export const skillInvocationCapabilitySchema = z.looseObject({
 });
 
 export const sessionSummarySchema = z.looseObject({
+	running: z.boolean().optional(),
+	pin_order: z.number().int().nonnegative().optional(),
 	session_id: nonEmpty,
 	section: z.enum(["active", "previous"]),
 	/** An older relay may omit this; absence means `false`. */
@@ -1215,7 +1227,7 @@ export const sessionSummarySchema = z.looseObject({
 	 * conversation) carries every field below; a REMOTE row (another device's
 	 * conversation, appended only when the client asked `include_peers`) carries
 	 * the same id/section/pinned/name/mtime/created_at plus the desktop's flat
-	 * locality fields and the transport's `live_state`/`pending` verbatim — and
+	 * locality fields and the peer's liveness and question/gate fields — and
 	 * NONE of the local-only fields: no cwd, no model, no streaming/unseen/
 	 * pending_kind, no counts, and no nested `peer` block (deliberately not
 	 * published).
@@ -1223,7 +1235,7 @@ export const sessionSummarySchema = z.looseObject({
 	 * SO EACH LOCAL-ONLY FIELD DEFAULTS TO THE INERT value for a row that has
 	 * none, and the defaults are load-bearing in one direction only: they must
 	 * never state [redacted] the row has not said. A remote row's live facts are
-	 * read from `live_state`/`pending` (ONE home: `session-projection.remoteMark`),
+	 * read from the peer fields (`session-projection.ts`),
 	 * never from these fields, and its action set is locality-gated — a counter
 	 * that reads `0` here paints nothing because the remote row renders no local
 	 * counts at all. The alternative — letting `undefined` reach a render — is the
@@ -1257,11 +1269,15 @@ export const sessionSummarySchema = z.looseObject({
 	 *  row omits the pair, and absence reads as the same `null`. */
 	subagents_running: z.number().nullable().default(null),
 	subagents_queued: z.number().nullable().default(null),
+	background_work: z.boolean().optional(),
 	todos_open: z.number().int().default(0),
 	/** Outstanding asks on the row. ABSENT — never `0` — while the runtime does
 	 *  not publish asks: presence is the capability proxy the row badge obeys, and
 	 *  a `.default(0)` would erase exactly the distinction. */
 	asks_open: z.number().int().optional(),
+	human_unread: humanUnreadSchema.nullable().optional(),
+	agent_unread_at_ms: z.number().optional(),
+	ask_opened_at_ms: z.number().optional(),
 	mtime: epochSeconds,
 	/** Absent on an older relay; the client falls back to `mtime`. */
 	created_at: epochSeconds.optional(),
@@ -1331,6 +1347,8 @@ export const sessionSummarySchema = z.looseObject({
 	 *  "answer`), which `remoteAttention` mirrors. `null` (or an empty word, which
 	 *  the relay's boundary turns into `null`: `mesh.py` `or None`) is no gate. */
 	pending: z.string().nullable().optional(),
+	/** A peer's queued question is a presence bit, not a gate or a count. */
+	pending_queued: z.boolean().optional(),
 	/** Declared for the mirror only — never read by this client. The federated
 	 *  row carries no owner's stamp, so the relay publishes nulls, and a null is
 	 *  no claim: nothing may be derived from these three. */
@@ -1429,6 +1447,7 @@ const versionedCapabilitySchema = z.looseObject({
 });
 
 export const capabilitiesSchema = z.looseObject({
+	human_unread: z.number().int().optional(),
 	image_uploads: versionedCapabilitySchema
 		.extend({ chunk_bytes: z.number().int().positive().optional() })
 		.optional()
