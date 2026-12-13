@@ -78,6 +78,9 @@ const send = () => act(async () => composer.onSend());
 const lost = async () => {
 	throw new Error("ack lost");
 };
+const conflict = () =>
+	Response.json({ error: "session not connected" }, { status: 409 });
+const accepted = async () => Response.json({ ok: true, detail: "accepted" });
 
 beforeEach(async () => {
 	dom = installDomShim();
@@ -125,6 +128,87 @@ afterEach(async () => {
 });
 
 describe("hosted instruction receipts", () => {
+	it.each([
+		{ reason: "409", refuse: conflict, dropped: false },
+		{ reason: "409 after a dropped request", refuse: conflict, dropped: true },
+		{
+			reason: "refused ack",
+			refuse: () =>
+				Response.json({ ok: true, detail: "refused", refused: true }),
+			dropped: false,
+		},
+	])(
+		"$reason: keeps the draft for an explicit Send with a new prompt ID",
+		async ({ refuse, dropped }) => {
+			await act(async () => composer.onPasteImages?.(["synthetic"]));
+			const stale = composer.onSend;
+			if (dropped) {
+				await send();
+				await project(false);
+			}
+			reply = async () => refuse();
+			await send();
+			const first = JSON.parse(bodies[0] ?? "{}");
+			expect(first.op).toBe("steer");
+			if (!dropped) await project(false);
+			expect(bodies).toEqual(dropped ? [bodies[0], bodies[0]] : [bodies[0]]);
+			expect(composer.error).toBeTruthy();
+			expect(composer.draft).toBe("test instruction");
+			expect(composer.images).toEqual(first.images);
+			expect(composer.controls.primary).toMatchObject({
+				op: "prompt",
+				disabled: false,
+			});
+			if (dropped) await act(async () => composer.onDismissError?.());
+			await act(async () => stale());
+			expect(bodies).toHaveLength(dropped ? 2 : 1);
+			reply = accepted;
+			await send();
+			expect(bodies).toHaveLength(dropped ? 3 : 2);
+			const next = JSON.parse(bodies.at(-1) ?? "{}");
+			expect(next).toEqual({
+				...first,
+				op: "prompt",
+				command_id: expect.any(String),
+			});
+			expect(next.command_id).not.toBe(first.command_id);
+			expect(composer.draft).toBe("");
+			expect(composer.images).toEqual([]);
+			expect(composer.error).toBeNull();
+		},
+	);
+	it("ignores a late refusal after an edit", async () => {
+		const response = Promise.withResolvers<Response>();
+		reply = () => response.promise;
+		await send();
+		await type("new draft");
+		await project(false);
+		await act(async () => response.resolve(conflict()));
+		expect(composer.error).toBeNull();
+		expect(composer.draft).toBe("new draft");
+		expect(bodies).toHaveLength(1);
+		reply = accepted;
+		await send();
+		expect(JSON.parse(bodies[1] ?? "{}")).toMatchObject({
+			op: "prompt",
+			text: "new draft",
+		});
+		expect(composer.draft).toBe("");
+	});
+	it("keeps an ambiguous steer through an unrelated Stop refusal", async () => {
+		const code = "remote_command_ambiguous";
+		reply = async () =>
+			Response.json({ code, error: code, remote: true }, { status: 409 });
+		await send();
+		reply = async () => conflict();
+		await act(async () => composer.onStop());
+		expect(JSON.parse(bodies[1] ?? "{}").op).toBe("abort");
+		await project(false);
+		reply = accepted;
+		await send();
+		expect(bodies).toEqual([bodies[0], bodies[1], bodies[0]]);
+		expect(composer.draft).toBe("");
+	});
 	it("retries identical steer bytes after streaming ends until a matching user row settles it", async () => {
 		await act(async () => composer.onPasteImages?.(["synthetic"]));
 		await send();
@@ -170,7 +254,7 @@ describe("hosted instruction receipts", () => {
 		);
 		expect(composer.draft).toBe("test instruction");
 		expect(bodies).toHaveLength(1);
-		reply = async () => Response.json({ ok: true, detail: "accepted" });
+		reply = accepted;
 		await send();
 		const next = JSON.parse(bodies[1] ?? "{}");
 		expect(next.op).toBe("prompt");

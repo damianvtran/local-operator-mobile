@@ -24,7 +24,7 @@ import { pendingView } from "@/features/session/pending";
 import { projectedCommandIds } from "@/features/session/pending-echo";
 import { streamingRowId } from "@/features/session/projection";
 import { t } from "@/i18n";
-import type { CommandBody } from "@/relay";
+import { type CommandBody, isRelayError, RelayError } from "@/relay";
 import { CONTROL, SCREEN, SURFACE, subagentChipId } from "@/ui/a11y";
 import { Alert } from "@/ui/components/alert";
 import { BackButton } from "@/ui/components/back-button";
@@ -128,8 +128,8 @@ export function Conversation({
 		const sent = revision.current;
 		setBusy(true);
 		setError(null);
+		let session = id;
 		try {
-			let session = id;
 			if (!session) {
 				if (command.op !== "prompt") return;
 				const created = await relay.startSession({});
@@ -139,11 +139,21 @@ export function Conversation({
 				if (revision.current !== sent) return;
 			}
 			const ack = await relay.command(session, command);
-			if (ack.refused) throw new Error("Command refused");
+			if (ack.refused) throw new RelayError("rejected", "Command refused");
 			settle(command);
-		} catch {
-			// A lost HTTP response after a projected receipt is not a new failure.
-			if (revision.current === sent) setError(composerCopy().continuationError);
+		} catch (cause) {
+			// An edit or a projected receipt already superseded this attempt.
+			if (revision.current !== sent) return;
+			// Only a definitive refusal of this instruction releases its UUID.
+			// Invalidate old Send callbacks, but keep the draft and attachments.
+			if (
+				session &&
+				instruction.current === command &&
+				isRelayError(cause) &&
+				cause.envelope === "clear"
+			)
+				change();
+			setError(composerCopy().continuationError);
 		} finally {
 			sending.current = false;
 			setBusy(false);
@@ -187,8 +197,8 @@ export function Conversation({
 			(!draft.trim() && !images.length)
 		)
 			return;
-		// The UUID identifies the whole body. In particular, a retry after
-		// streaming ends must still be the original steer, never a prompt.
+		// While delivery is unknown, retry the entire original body and UUID
+		// even if streaming ended. Only a fresh Send chooses the current op.
 		const command: Instruction = instruction.current ?? {
 			op: chooseOp(streaming),
 			command_id: randomUUID(),
