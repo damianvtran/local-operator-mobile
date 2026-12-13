@@ -2759,6 +2759,20 @@ export const SCHEMAS = {
 	 *  catalogue and the canonical assignment read-back. Both are registered so
 	 *  their routes parse at the same boundary as every other payload. */
 	tags: tagsResponseSchema,
+	sessionChecklist: z.object({
+		revision: z.number().int().nonnegative(),
+		items: z.record(
+			z.string(),
+			z.record(
+				z.string(),
+				z.object({
+					source: z.string().regex(/^[0-9a-f]{8}$/),
+					checked: z.boolean().nullable(),
+					revision: z.number().int().nonnegative(),
+				}),
+			),
+		),
+	}),
 	sessionTags: sessionTagsResponseSchema,
 	history: historyResponseSchema,
 	subagentRow: subagentRowSchema,
@@ -2960,6 +2974,7 @@ type WireMirror = {
 	 *  declarations trips `AssertAll` before a phone renders a tag the relay no
 	 *  longer sends. */
 	tags: TagsResponse;
+	sessionChecklist: import("./types.gen").SessionChecklist;
 	sessionTags: SessionTagsResponse;
 	history: HistoryResponse;
 	subagentDetail: SubagentDetail;

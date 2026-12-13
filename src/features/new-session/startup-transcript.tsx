@@ -3,6 +3,10 @@ import { memo, useEffect, useMemo } from "react";
 import { ScrollView, Text, View, type ViewStyle } from "react-native";
 import type { TranscriptEntry } from "@/contracts";
 import { startupLiveBarLabel } from "@/features/home/start-targets";
+import {
+	ChecklistContext,
+	useSessionChecklist,
+} from "@/features/session/checklist";
 import { PendingEchoRows } from "@/features/session/components/pending-echo-row";
 import type { SupplementClient } from "@/features/session/components/supplement-block";
 import { tailSpacingTier } from "@/features/session/components/trace-rail";
@@ -178,6 +182,7 @@ export function StartupTranscript({
 }) {
 	const focused = useIsFocused();
 	const runtime = useSessionRuntime(sessionId, focused);
+	const checklist = useSessionChecklist(sessionId, runtime.source, focused);
 	const liveTeam = useLiveTeamOwner(sessionId, runtime, "adopted");
 	useEffect(() => {
 		onLiveTeam?.(liveTeam);
@@ -265,39 +270,41 @@ export function StartupTranscript({
 					/>
 				</View>
 			) : null}
-			<TranscriptList
-				sessionId={sessionId}
-				entries={runtime.entries}
-				streamingRowId={runtime.streamingRowId}
-				streamArrivalEpoch={runtime.streamArrivalEpoch}
-				streamArrivalTail={runtime.streamArrivalTail}
-				// This screen threads no turn interrupt, so the list cannot read
-				// "running" off `onCancelTurn`: between streamed rows a first turn
-				// would look idle and condense mid-run. The projection says.
-				turnLive={
-					runtime.projection === null ? true : turnRunning(runtime.projection)
-				}
-				loadImage={runtime.loadImage}
-				onOpenAgent={(jobId) =>
-					router.push(`/session/${sessionId}/agent/${jobId}`)
-				}
-				supplements={runtime.supplements}
-				projectionPid={runtime.projectionPid}
-				supplementClient={supplementClient}
-				testID={SURFACE.startupTranscript}
-				pending={pending}
-				liveBar={liveBar}
-				/* The waiting line stands for "nothing yet"; with the reader's own
-				 *  message or the live bar on screen it would sit ABOVE them and say
-				 *  something false. */
-				empty={
-					owed.length > 0 || liveBar !== null ? null : (
-						<Text className="px-4 py-3 text-body-sm text-ink-muted">
-							{t("mobile.home.transcript.waiting")}
-						</Text>
-					)
-				}
-			/>
+			<ChecklistContext.Provider value={checklist}>
+				<TranscriptList
+					sessionId={sessionId}
+					entries={runtime.entries}
+					streamingRowId={runtime.streamingRowId}
+					streamArrivalEpoch={runtime.streamArrivalEpoch}
+					streamArrivalTail={runtime.streamArrivalTail}
+					// This screen threads no turn interrupt, so the list cannot read
+					// "running" off `onCancelTurn`: between streamed rows a first turn
+					// would look idle and condense mid-run. The projection says.
+					turnLive={
+						runtime.projection === null ? true : turnRunning(runtime.projection)
+					}
+					loadImage={runtime.loadImage}
+					onOpenAgent={(jobId) =>
+						router.push(`/session/${sessionId}/agent/${jobId}`)
+					}
+					supplements={runtime.supplements}
+					projectionPid={runtime.projectionPid}
+					supplementClient={supplementClient}
+					testID={SURFACE.startupTranscript}
+					pending={pending}
+					liveBar={liveBar}
+					/* The waiting line stands for "nothing yet"; with the reader's own
+					 *  message or the live bar on screen it would sit ABOVE them and say
+					 *  something false. */
+					empty={
+						owed.length > 0 || liveBar !== null ? null : (
+							<Text className="px-4 py-3 text-body-sm text-ink-muted">
+								{t("mobile.home.transcript.waiting")}
+							</Text>
+						)
+					}
+				/>
+			</ChecklistContext.Provider>
 		</View>
 	);
 }

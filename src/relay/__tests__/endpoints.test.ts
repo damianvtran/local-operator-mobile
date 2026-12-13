@@ -285,6 +285,28 @@ describe("mutations send exactly the bodies the relay validates", () => {
 	});
 });
 
+describe("assistant checklist state", () => {
+	it("keeps desired item state out of the command stream", async () => {
+		const change = {
+			message_id: "row",
+			index: 0,
+			source: "1a9c9c70",
+			checked: true,
+			expected_revision: 0,
+		};
+		const { http, client } = endpoints(() => ({
+			json: { revision: 0, items: {} },
+		}));
+		const path = "/api/sessions/6714def86197/checklist";
+		await client.sessionChecklist("6714def86197");
+		await client.sessionChecklist("6714def86197", change);
+		expect(http.requests).toMatchObject([
+			{ method: "GET", path },
+			{ method: "PUT", path, body: change },
+		]);
+	});
+});
+
 describe("the conversation-tag routes", () => {
 	it("reads the catalogue with GET and assigns with PUT on the session path", async () => {
 		const catalogue = fixtureBody("http/tags-populated.json").body;

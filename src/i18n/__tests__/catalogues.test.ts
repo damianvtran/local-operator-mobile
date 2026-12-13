@@ -331,11 +331,12 @@ const NAMESPACES = [
 		 * on phone and relay web.
 		 * +13 `relay.transcript.tool_group.*` keys for unified single-tier tool-group
 		 * headers (active fallback, wait fallback, past-tense duration/steps/single-family
-		 * prose, single-receipt label). */
+		 * prose, single-receipt label).
+		 * +1 `relay.transcript.checklist_failed` for a rejected checklist update. */
 		name: "relay.transcript",
 		messages: relayTranscript,
 		context: relayTranscriptContext,
-		expected: 32,
+		expected: 33,
 	},
 	{
 		/* This app's own chrome for the health surface: the control's labels, the

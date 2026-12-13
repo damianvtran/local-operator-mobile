@@ -1103,6 +1103,26 @@ export interface SessionTagsResponse {
 	primary: string | null;
 }
 
+/** GET/PUT /api/sessions/{id}/checklist. A cleared override retains its
+ * revision so a delayed press cannot reapply an older choice. */
+export interface SessionChecklist {
+	revision: number;
+	items: Record<
+		string,
+		Record<
+			string,
+			{ source: string; checked: boolean | null; revision: number }
+		>
+	>;
+}
+export interface ChecklistChange {
+	message_id: string;
+	index: number;
+	source: string;
+	checked: boolean;
+	expected_revision: number;
+}
+
 export interface HistoryResponse {
 	entries: TranscriptEntry[];
 	has_more: boolean;
