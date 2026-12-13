@@ -27,5 +27,21 @@
 	"mobile.sample.chat": "Ai có danh sách những việc cần kiểm tra tối nay?",
 	"mobile.sample.chat_reply": "Cảm ơn bạn. Câu trả lời này là một phần của bản mẫu. Ngoài bạn ra, không ai thấy được những tin nhắn này.",
 	"mobile.sample.schedule": "Xem lại cẩm nang vào thứ Sáu hằng tuần",
-	"mobile.sample.stopped": "Đã dừng mô phỏng."
+	"mobile.sample.stopped": "Đã dừng mô phỏng.",
+	"mobile.sample.account": "Tài khoản mẫu",
+	"mobile.sample.team": "Radient Team",
+	"mobile.sample.personal": "Cá nhân",
+	"mobile.sample.laptop": "Máy tính xách tay",
+	"mobile.sample.desktop": "Máy tính để bàn",
+	"mobile.sample.home": "Máy tính ở nhà",
+	"mobile.sample.studio": "Xưởng bản đồ",
+	"mobile.sample.personal_limits": "Tài khoản cá nhân này không có Guard và Team Bridge. Để dùng thử, hãy chọn Radient Team trong phần Cài đặt.",
+	"mobile.sample.guard": "Thử chia sẻ số liệu thống kê về các biện pháp bảo vệ từ “{computer}”. Không có dữ liệu nào được thu thập hay gửi đi.",
+	"mobile.sample.routing.help": "Chọn cách “{computer}” chọn tài khoản của nhà cung cấp mô hình trong bản mẫu này.",
+	"mobile.sample.routing.reset": "Đặt lại sớm nhất",
+	"mobile.sample.routing.headroom": "Còn nhiều hạn mức nhất",
+	"mobile.sample.routing.fair": "Phân bổ đều",
+	"mobile.sample.routing.saved": "Đã lưu trong bản mẫu.",
+	"mobile.sample.notifications": "Chỉ xem trước. Điện thoại của bạn sẽ không nhận được thông báo nào.",
+	"mobile.sample.no_notifications": "Không có thông báo mẫu."
 }

@@ -206,7 +206,8 @@ const NAMESPACES = [
 		name: "mobile.sample",
 		messages: sample,
 		context: sampleContext,
-		expected: 29,
+		// 29 workspace strings plus 16 for simulated accounts, Guard and preferences.
+		expected: 45,
 	},
 	{
 		name: "mobile.schedules",
@@ -614,6 +615,10 @@ describe("the English catalogues", () => {
 const IDENTITY_PROSE = /[\p{L}\p{N}]/u;
 /* These are valid ASCII identifiers and tag examples, not untranslated prose.
  * List them per locale below so a changed translation is still caught as stale. */
+const SAMPLE_PLAN_NAME = {
+	"mobile.sample.team":
+		"Radient Team is the plan name, kept in Latin script in every locale. The adjacent account heading and help are localized.",
+};
 const PROJECT_NAME_EXAMPLE = {
 	"mobile.projects.create.name_placeholder":
 		"Valid project-name example: the relay accepts ASCII letters, digits, dot, underscore or hyphen and the example preserves that grammar.",
@@ -706,6 +711,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		"mobile.sidebar.row_label.join":
 			"Placeholder-only list separator, `{first}, {second}` — this locale enumerates with the Latin comma; there is no prose to translate.",
 		...PROJECT_TAG_EXAMPLE,
+		...SAMPLE_PLAN_NAME,
 		"mobile.projects.create.description":
 			"Description is the same French word for the project description field, not English fallback.",
 		"mobile.projects.status.validation":
@@ -774,6 +780,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 	/* Spanish preserves these placeholder-only templates: names and separators
 	 * have no English prose to translate. Each key remains explicitly listed. */
 	es: {
+		"mobile.sample.personal":
+			"Personal is the Spanish adjective for the personal account option (cuenta personal), spelled exactly as in English.",
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
 		"mobile.session.inline_chart.total":
@@ -804,6 +812,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Placeholder-only list separator, `{first}, {second}` — this locale enumerates with the Latin comma; there is no prose to translate.",
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
+		...SAMPLE_PLAN_NAME,
 		"mobile.schedules.head.overdue":
 			"Placeholder-only template, `{head} · {label}` — the separator is the same in Spanish; there is no prose to translate.",
 		/* M3 S2b-2b (set-up-a-computer screen): command-block labels kept as audited. */
@@ -830,6 +839,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Radient is the product's name, and every shipped catalogue already keeps it in Latin script inside translated sentences (e.g. the switcher's own section heading); there is no word to translate.",
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
+		...SAMPLE_PLAN_NAME,
 		/* ASCII example, not an untranslated value */
 		"mobile.library.editor.new_tag_placeholder":
 			"The server accepts only ASCII slug tags (`^[a-z0-9][a-z0-9_-]{0,23}$`), so the placeholder example stays ASCII here; a localised example is refused when used as a tag.",
@@ -865,6 +875,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Placeholder-only list separator, `{first}, {second}` — this locale enumerates with the Latin comma; there is no prose to translate.",
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
+		...SAMPLE_PLAN_NAME,
 		/* ASCII example, not an untranslated value */
 		"mobile.library.editor.new_tag_placeholder":
 			"The server accepts only ASCII slug tags (`^[a-z0-9][a-z0-9_-]{0,23}$`), so the placeholder example stays ASCII here; a localised example is refused when used as a tag.",
@@ -905,6 +916,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Placeholder-only list separator, `{first}, {second}` — this locale enumerates with the Latin comma; there is no prose to translate.",
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
+		...SAMPLE_PLAN_NAME,
 		/* ASCII example, not an untranslated value */
 		"mobile.library.editor.new_tag_placeholder":
 			"The server accepts only ASCII slug tags (`^[a-z0-9][a-z0-9_-]{0,23}$`), so the placeholder example stays ASCII here; a localised example is refused when used as a tag.",
@@ -945,6 +957,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Placeholder-only list separator, `{first}, {second}` — this locale enumerates with the Latin comma; there is no prose to translate.",
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
+		...SAMPLE_PLAN_NAME,
 		/* ASCII example, not an untranslated value */
 		"mobile.library.editor.new_tag_placeholder":
 			"The server accepts only ASCII slug tags (`^[a-z0-9][a-z0-9_-]{0,23}$`), so the placeholder example stays ASCII here; a localised example is refused when used as a tag.",
@@ -975,6 +988,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Radient is the product's name, and every shipped catalogue already keeps it in Latin script inside translated sentences (e.g. the switcher's own section heading); there is no word to translate.",
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
+		...SAMPLE_PLAN_NAME,
 		/* ASCII example, not an untranslated value */
 		"mobile.library.editor.new_tag_placeholder":
 			"The server accepts only ASCII slug tags (`^[a-z0-9][a-z0-9_-]{0,23}$`), so the placeholder example stays ASCII here; a localised example is refused when used as a tag.",

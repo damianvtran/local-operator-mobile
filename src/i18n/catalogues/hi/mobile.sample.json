@@ -27,5 +27,21 @@
 	"mobile.sample.chat": "आज रात की चेकलिस्ट किसके पास है?",
 	"mobile.sample.chat_reply": "धन्यवाद। यह जवाब डेमो का हिस्सा है। ये संदेश आपके अलावा कोई और नहीं देख सकता।",
 	"mobile.sample.schedule": "हर शुक्रवार गाइड की समीक्षा करें",
-	"mobile.sample.stopped": "सिम्युलेशन रोक दिया गया।"
+	"mobile.sample.stopped": "सिम्युलेशन रोक दिया गया।",
+	"mobile.sample.account": "डेमो खाता",
+	"mobile.sample.team": "Radient Team",
+	"mobile.sample.personal": "निजी",
+	"mobile.sample.laptop": "लैपटॉप",
+	"mobile.sample.desktop": "डेस्कटॉप",
+	"mobile.sample.home": "घर का कंप्यूटर",
+	"mobile.sample.studio": "मानचित्र स्टूडियो",
+	"mobile.sample.personal_limits": "इस निजी खाते में Guard और Team Bridge उपलब्ध नहीं हैं। इन्हें आज़माने के लिए सेटिंग में Radient Team चुनें।",
+	"mobile.sample.guard": "“{computer}” से सुरक्षा उपायों के आँकड़े शेयर करके देखें। कोई डेटा इकट्ठा या भेजा नहीं जाता।",
+	"mobile.sample.routing.help": "चुनें कि इस डेमो में “{computer}” मॉडल प्रदाता का खाता कैसे चुने।",
+	"mobile.sample.routing.reset": "सबसे पहले रीसेट",
+	"mobile.sample.routing.headroom": "सबसे ज़्यादा बचा कोटा",
+	"mobile.sample.routing.fair": "बराबर बँटवारा",
+	"mobile.sample.routing.saved": "डेमो में सेव किया गया।",
+	"mobile.sample.notifications": "यह सिर्फ़ झलक है। आपके फ़ोन पर कोई सूचना नहीं भेजी जाएगी।",
+	"mobile.sample.no_notifications": "कोई डेमो सूचना नहीं है।"
 }

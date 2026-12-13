@@ -2,11 +2,19 @@
  * Stub host views (Node has no keyboard, gestures or layout), not the sample
  * state, composer, cards, directory, action callbacks or rendered data. */
 import { readFileSync } from "node:fs";
-import { act, createElement, isValidElement, type ReactNode } from "react";
+import {
+	act,
+	Children,
+	createElement,
+	isValidElement,
+	type ReactNode,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CONSENT_DEBOUNCE_MS } from "@/features/guard/guard-model";
 import { resetLocaleSource, setLocaleSource, t } from "@/i18n";
 import { installDomShim } from "@/testing/dom-shim";
+import { DURATIONS } from "@/ui/tokens.gen";
 import { parseFlow } from "../../../scripts/maestro-flow-contract";
 
 const LIVE_FLOW_STEP = /RELAY_|SESSION_ID|runFlow|openLink/;
@@ -142,6 +150,18 @@ vi.mock("@/team-bridge/provider", () => ({
 	useTeamBridge: host.forbidden,
 	useTeamBridgeState: host.forbidden,
 }));
+vi.mock("@/notifications/native", () => ({
+	readAvailability: host.forbidden,
+	requestPermission: host.forbidden,
+}));
+vi.mock("@/notifications/notification-preferences", () => ({
+	loadNotificationPreferences: host.forbidden,
+	updateNotificationPreferences: host.forbidden,
+	resetNotificationPreferences: host.forbidden,
+}));
+vi.mock("@/notifications/use-session-push-registration", () => ({
+	requestSessionPushRegistration: host.forbidden,
+}));
 vi.mock("expo-secure-store", () => ({
 	getItemAsync: host.forbidden,
 	setItemAsync: host.forbidden,
@@ -211,15 +231,18 @@ vi.mock("@/ui/appearance", () => ({
 vi.mock("@/ui/components/sheet", () => ({
 	Sheet: ({
 		visible,
+		title,
 		children,
 		footer,
 	}: {
 		visible: boolean;
+		title?: string;
 		children: ReactNode;
 		footer: ReactNode;
 	}) =>
 		visible ? (
 			<>
+				{title}
 				{children}
 				{footer}
 			</>
@@ -277,6 +300,13 @@ function press(id: string) {
 	expect(props.onPress, id).toBeTypeOf("function");
 	act(() => {
 		props.onPress?.();
+	});
+}
+// Scope switches and Guard answers include a real controller read. Flush
+// that promise before inspecting the visible state, not just the tap itself.
+async function settlePress(id: string) {
+	await act(async () => {
+		press(id);
 	});
 }
 function type(id: string, text: string) {
@@ -426,7 +456,7 @@ it.each([
 	["en", 2],
 ] as const)(
 	"keeps every route in More at 320 dp in %s at %ix",
-	(locale, scale) => {
+	async (locale, scale) => {
 		setLocaleSource(() => locale);
 		host.fontScale = scale;
 		enter();
@@ -442,8 +472,9 @@ it.each([
 		press("sample-open-library");
 		press("sample-back");
 		control("sample-bridge");
-		press("sample-open-settings");
+		await settlePress("sample-open-settings");
 		control("sample-settings");
+		control("guard-review");
 		expect(host.connection).not.toHaveBeenCalled();
 	},
 );
@@ -598,6 +629,26 @@ it("applies model and effort choices and can cancel a reset without losing them"
 	enter();
 	press("sample-open-settings");
 	press("sample-defaults");
+	// A full-width flex-1 label collapses to zero alongside its dot in a
+	// wrapping, intrinsically sized group. Pin the mounted sizing contract;
+	// physical pixels still require rendered evidence.
+	for (const rung of ["low", "medium", "high"] as const) {
+		const radio = control(`effort-rung-${rung}`);
+		expect(radio.className).toContain("max-w-full shrink");
+		const row = radio.children;
+		if (!isValidElement<Props>(row) || typeof row.props.children === "function")
+			throw new Error("Missing effort row");
+		expect(row.props.className).toContain("min-h-11");
+		expect(row.props.className).toContain("flex-wrap");
+		const label = Children.toArray(row.props.children).find(
+			(child) =>
+				isValidElement<Props>(child) &&
+				child.props.children === t(`mobile.home.effort.${rung}`),
+		);
+		if (!isValidElement<Props>(label)) throw new Error(`Missing ${rung} label`);
+		expect(label.props.className).toContain("shrink");
+		expect(label.props.className).not.toContain("flex-1");
+	}
 	press("model-option-Lyra");
 	press("effort-rung-high");
 	expect(control("model-option-Lyra").accessibilityState?.selected).toBe(true);
@@ -615,6 +666,227 @@ it("applies model and effort choices and can cancel a reset without losing them"
 	expect(control("model-option-Lyra").accessibilityState?.selected).toBe(true);
 	expect(control("effort-rung-high").accessibilityState?.selected).toBe(true);
 });
+
+const sampleText = () => labels(dom.container as Node).join("\n");
+const switcher = (name: string) => `switcher-row-sample-${name}`;
+const orgId = (name: string) => `team-bridge-org-sample-${name}`;
+const policyId = (name: string) => `settings-account-routing-group:${name}`;
+const notifyId = (name: string) => `settings-notifications-${name}`;
+
+it("reviews a simulated Guard request, never grants by reopening it, and stops across computers only in this org", async () => {
+	vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+	try {
+		enter();
+		await settlePress("sample-open-settings");
+		const org = `${t("mobile.sample.label")} · ${t("mobile.sample.channel")}`;
+		expect(sampleText()).toContain(
+			t("mobile.guard.indicator_waiting", { org }),
+		);
+		await settlePress("guard-review");
+		expect(sampleText()).toContain(t("mobile.guard.prompt_title", { org }));
+		expect(sampleText()).toContain(t("mobile.guard.prompt_never_sent"));
+		expect(sampleText()).toContain(t("mobile.guard.scope_decisions"));
+		// An immediate tap cannot answer before the disclosure settles.
+		await settlePress("guard-consent-share");
+		control("guard-consent-dont-share");
+		press("guard-consent-later");
+		expect(host.controls.has("guard-stop")).toBe(false);
+		const answer = async (id: string) => {
+			await settlePress("guard-review");
+			act(() => {
+				vi.advanceTimersByTime(DURATIONS.slow + CONSENT_DEBOUNCE_MS + 1);
+			});
+			await settlePress(id);
+		};
+		await answer("guard-consent-dont-share");
+		expect(sampleText()).toContain(
+			t("mobile.guard.indicator_not_sharing", { org }),
+		);
+		await settlePress("guard-share-again");
+		expect(host.controls.has("guard-stop")).toBe(false);
+		expect(host.controls.has("guard-consent-share")).toBe(false);
+		await answer("guard-consent-share");
+		expect(sampleText()).toContain(
+			t("mobile.guard.indicator_sharing", { org }),
+		);
+		expect(sampleText()).toContain(t("mobile.guard.scope_label_decisions"));
+		press("guard-stop");
+		press("guard-stop-keep");
+		control("guard-stop");
+		await settlePress(switcher("desktop"));
+		expect(host.controls.has("guard-stop")).toBe(false);
+		await settlePress("guard-share-again");
+		await answer("guard-consent-share");
+		press("guard-stop");
+		await settlePress("guard-stop-confirm");
+		control("guard-share-again");
+		await settlePress(switcher("laptop"));
+		control("guard-share-again");
+		await settlePress(orgId("studio"));
+		control("guard-stop");
+		expect(sampleText()).toContain(t("mobile.sample.studio"));
+		await settlePress(orgId("club"));
+		control("guard-share-again");
+		expect(host.connection).not.toHaveBeenCalled();
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+it("keeps sample computer work and saved routing separate and gates Team features on the selected account", async () => {
+	enter();
+	press("sample-new");
+	type("composer-input", "Laptop draft");
+	press("sample-back");
+	await settlePress("sample-open-settings");
+	press(policyId("fair"));
+	expect(sampleText()).toContain(t("mobile.account_routing.unsaved"));
+	press("settings-account-routing-save");
+	expect(sampleText()).toContain(t("mobile.sample.routing.saved"));
+	await settlePress(switcher("desktop"));
+	expect(control(policyId("reset-soonest")).accessibilityState?.selected).toBe(
+		true,
+	);
+	press(policyId("headroom"));
+	press("sample-back");
+	expect(host.controls.has("sample-session-chat-4")).toBe(false);
+	await settlePress("sample-open-settings");
+	expect(control(policyId("reset-soonest")).accessibilityState?.selected).toBe(
+		true,
+	);
+	press(switcher("personal"));
+	expect(sampleText()).toContain(t("mobile.sample.personal_limits"));
+	for (const id of [
+		orgId("club"),
+		"guard-review",
+		"guard-stop",
+		"guard-share-again",
+		"guard-non-team-cta",
+		notifyId("team-bridge"),
+	]) {
+		expect(host.controls.has(id), id).toBe(false);
+	}
+	press(policyId("headroom"));
+	press("settings-account-routing-save");
+	press("sample-back");
+	expect(host.controls.has("sample-session-chat-4")).toBe(false);
+	press("sample-open-bridge");
+	expect(sampleText()).toContain(t("mobile.sample.personal_limits"));
+	expect(host.controls.has("sample-room-sample-sky")).toBe(false);
+	press("sample-back");
+	await settlePress("sample-open-settings");
+	expect(control(policyId("headroom")).accessibilityState?.selected).toBe(true);
+	await settlePress(switcher("team"));
+	control("guard-share-again");
+	expect(control(policyId("reset-soonest")).accessibilityState?.selected).toBe(
+		true,
+	);
+	await settlePress(switcher("laptop"));
+	expect(control(policyId("fair")).accessibilityState?.selected).toBe(true);
+	control("guard-review");
+	press("sample-back");
+	press("sample-session-chat-4");
+	expect(control("composer-input").value).toBe("Laptop draft");
+	expect(host.connection).not.toHaveBeenCalled();
+});
+
+it("switches Bridge organizations without sharing a DM draft or bell preference and previews only eligible sample notifications", async () => {
+	enter();
+	press("sample-open-bridge");
+	press("sample-room-sample-mina");
+	type("team-bridge-message-input", "Club only");
+	press("sample-back");
+	press(orgId("studio"));
+	control("sample-room-sample-map");
+	expect(host.controls.has("sample-room-sample-sky")).toBe(false);
+	press("sample-room-sample-mina");
+	expect(control("team-bridge-message-input").value).toBe("");
+	press("sample-back");
+	press(orgId("club"));
+	press("sample-room-sample-mina");
+	expect(control("team-bridge-message-input").value).toBe("Club only");
+	press("sample-back");
+	press("sample-room-sample-sky");
+	press("sample-room-notifications");
+	press("sample-notify-mute");
+	press("sample-back");
+	await settlePress("sample-open-settings");
+	expect(sampleText()).toContain("Team Bridge · Mina");
+	await settlePress(orgId("studio"));
+	control("guard-stop");
+	const rendered = labels(dom.container as Node);
+	const preview = rendered.indexOf(
+		t("mobile.notifications.preferences.previews"),
+	);
+	const heading = t("mobile.notifications.preferences.bridge_heading");
+	expect(preview).toBeGreaterThan(-1);
+	expect(rendered.indexOf(heading)).toBeGreaterThan(preview);
+	expect(
+		rendered.indexOf(t("mobile.notifications.preferences.team_bridge")),
+	).toBeGreaterThan(rendered.indexOf(heading));
+	const message = `Team Bridge · ${t("mobile.sample.check")}`;
+	expect(sampleText()).toContain(message);
+	expect(sampleText()).toContain(t("mobile.sample.kit"));
+	press(notifyId("previews"));
+	expect(sampleText()).not.toContain(t("mobile.sample.kit"));
+	expect(sampleText()).toContain(message);
+	press(notifyId("team-bridge"));
+	expect(sampleText()).not.toContain(message);
+	press(notifyId("errors"));
+	expect(labels(dom.container as Node)).toContain(
+		t("mobile.notifications.preferences.completions"),
+	);
+	press(notifyId("completions"));
+	expect(sampleText()).toContain(t("mobile.sample.no_notifications"));
+	press(notifyId("master"));
+	expect(labels(dom.container as Node)).not.toContain(heading);
+	for (const id of ["errors", "completions", "previews", "team-bridge"])
+		expect(host.controls.has(notifyId(id))).toBe(false);
+	press("sample-back");
+	control("sample-room-sample-map");
+	await settlePress("sample-open-settings");
+	press(notifyId("master"));
+	for (const id of ["errors", "completions", "previews", "team-bridge"])
+		expect(control(notifyId(id)).accessibilityState?.checked).toBe(false);
+	expect(host.connection).not.toHaveBeenCalled();
+});
+
+it.each(["reset", "exit"])(
+	"discards access, Guard and preview changes on %s",
+	async (action) => {
+		enter();
+		await settlePress("sample-open-settings");
+		await settlePress(orgId("studio"));
+		press("guard-stop");
+		await settlePress("guard-stop-confirm");
+		control("guard-share-again");
+		press(policyId("fair"));
+		press("settings-account-routing-save");
+		press(notifyId("master"));
+		await settlePress(switcher("desktop"));
+		press(switcher("personal"));
+		if (action === "reset") {
+			press("sample-settings-reset");
+			press("dialog-confirm");
+		} else {
+			press("sample-exit");
+			control("welcome-screen");
+			press("welcome-sample");
+		}
+		await settlePress("sample-open-settings");
+		control("guard-review");
+		for (const id of [
+			switcher("team"),
+			switcher("laptop"),
+			orgId("club"),
+			policyId("reset-soonest"),
+		])
+			expect(control(id).accessibilityState?.selected, id).toBe(true);
+		expect(control(notifyId("master")).accessibilityState?.checked).toBe(true);
+		await settlePress(orgId("studio"));
+		control("guard-stop");
+	},
+);
 
 it("keeps ordinary sign-in and custom connection controls intact and the sample off iOS", () => {
 	host.os = "ios";

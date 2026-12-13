@@ -85,7 +85,7 @@ describe("offline sample", () => {
 		});
 	});
 	it("keeps channel, reply and DM data disjoint; mutations cannot change the next run", () => {
-		const rooms = sampleRooms(at);
+		const rooms = sampleRooms(at, "sample-club");
 		for (const room of rooms) {
 			conversationSchema.parse(room.conversation);
 			for (const m of room.messages) messageSchema.parse(m);
@@ -113,7 +113,7 @@ describe("offline sample", () => {
 		const reacted = react(sent, root.id, "👍");
 		expect(reacted.messages[0]?.reactions?.[0]?.count).toBe(2);
 		expect(react(reacted, root.id, "👍")).toEqual(sent);
-		expect(sampleRooms(at)).toEqual(rooms);
+		expect(sampleRooms(at, "sample-club")).toEqual(rooms);
 		expect(dm.messages).toHaveLength(1);
 	});
 });

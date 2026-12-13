@@ -27,5 +27,21 @@
 	"mobile.sample.chat": "Qui a la liste des vérifications pour ce soir ?",
 	"mobile.sample.chat_reply": "Merci ! Cette réponse fait partie de la démo. Personne d’autre ne peut voir ces messages.",
 	"mobile.sample.schedule": "Relire le guide chaque vendredi",
-	"mobile.sample.stopped": "Simulation arrêtée."
+	"mobile.sample.stopped": "Simulation arrêtée.",
+	"mobile.sample.account": "Compte de démo",
+	"mobile.sample.team": "Radient Team",
+	"mobile.sample.personal": "Personnel",
+	"mobile.sample.laptop": "Portable",
+	"mobile.sample.desktop": "Ordinateur de bureau",
+	"mobile.sample.home": "Ordinateur personnel",
+	"mobile.sample.studio": "Atelier de cartographie",
+	"mobile.sample.personal_limits": "Guard et Team Bridge ne sont pas disponibles sur ce compte personnel. Pour les essayer, choisissez Radient Team dans les paramètres.",
+	"mobile.sample.guard": "Simulez le partage des statistiques de garde-fous depuis « {computer} ». Aucune donnée n’est collectée ni envoyée.",
+	"mobile.sample.routing.help": "Choisissez comment « {computer} » sélectionne un compte chez le fournisseur du modèle dans cette démo.",
+	"mobile.sample.routing.reset": "Prochain renouvellement",
+	"mobile.sample.routing.headroom": "Plus de quota restant",
+	"mobile.sample.routing.fair": "Répartition équitable",
+	"mobile.sample.routing.saved": "Enregistré dans la démo.",
+	"mobile.sample.notifications": "Aperçu uniquement. Aucune notification ne sera envoyée à votre téléphone.",
+	"mobile.sample.no_notifications": "Aucune notification de démo."
 }

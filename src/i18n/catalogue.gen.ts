@@ -1000,6 +1000,7 @@ export type CatalogueKey =
 	| "mobile.safety.report.message"
 	| "mobile.safety.report.person"
 	| "mobile.safety.report.review"
+	| "mobile.sample.account"
 	| "mobile.sample.answer"
 	| "mobile.sample.approval"
 	| "mobile.sample.approved"
@@ -1010,25 +1011,40 @@ export type CatalogueKey =
 	| "mobile.sample.chat_reply"
 	| "mobile.sample.check"
 	| "mobile.sample.denied"
+	| "mobile.sample.desktop"
 	| "mobile.sample.enter"
 	| "mobile.sample.exit"
+	| "mobile.sample.guard"
 	| "mobile.sample.guide"
+	| "mobile.sample.home"
 	| "mobile.sample.intro"
 	| "mobile.sample.kit"
 	| "mobile.sample.kit_result"
 	| "mobile.sample.label"
+	| "mobile.sample.laptop"
 	| "mobile.sample.limits"
 	| "mobile.sample.map_result"
+	| "mobile.sample.no_notifications"
 	| "mobile.sample.north"
+	| "mobile.sample.notifications"
+	| "mobile.sample.personal"
+	| "mobile.sample.personal_limits"
 	| "mobile.sample.print"
 	| "mobile.sample.prompt"
 	| "mobile.sample.reply"
 	| "mobile.sample.reset"
 	| "mobile.sample.reset_confirm"
+	| "mobile.sample.routing.fair"
+	| "mobile.sample.routing.headroom"
+	| "mobile.sample.routing.help"
+	| "mobile.sample.routing.reset"
+	| "mobile.sample.routing.saved"
 	| "mobile.sample.schedule"
 	| "mobile.sample.south"
 	| "mobile.sample.stopped"
 	| "mobile.sample.stream"
+	| "mobile.sample.studio"
+	| "mobile.sample.team"
 	| "mobile.schedules.cadence.every"
 	| "mobile.schedules.cadence.left"
 	| "mobile.schedules.cadence.once"
@@ -2560,6 +2576,7 @@ export type NoParamKey =
 	| "mobile.safety.report.message"
 	| "mobile.safety.report.person"
 	| "mobile.safety.report.review"
+	| "mobile.sample.account"
 	| "mobile.sample.approval"
 	| "mobile.sample.approved"
 	| "mobile.sample.ask"
@@ -2569,25 +2586,38 @@ export type NoParamKey =
 	| "mobile.sample.chat_reply"
 	| "mobile.sample.check"
 	| "mobile.sample.denied"
+	| "mobile.sample.desktop"
 	| "mobile.sample.enter"
 	| "mobile.sample.exit"
 	| "mobile.sample.guide"
+	| "mobile.sample.home"
 	| "mobile.sample.intro"
 	| "mobile.sample.kit"
 	| "mobile.sample.kit_result"
 	| "mobile.sample.label"
+	| "mobile.sample.laptop"
 	| "mobile.sample.limits"
 	| "mobile.sample.map_result"
+	| "mobile.sample.no_notifications"
 	| "mobile.sample.north"
+	| "mobile.sample.notifications"
+	| "mobile.sample.personal"
+	| "mobile.sample.personal_limits"
 	| "mobile.sample.print"
 	| "mobile.sample.prompt"
 	| "mobile.sample.reply"
 	| "mobile.sample.reset"
 	| "mobile.sample.reset_confirm"
+	| "mobile.sample.routing.fair"
+	| "mobile.sample.routing.headroom"
+	| "mobile.sample.routing.reset"
+	| "mobile.sample.routing.saved"
 	| "mobile.sample.schedule"
 	| "mobile.sample.south"
 	| "mobile.sample.stopped"
 	| "mobile.sample.stream"
+	| "mobile.sample.studio"
+	| "mobile.sample.team"
 	| "mobile.schedules.cadence.once"
 	| "mobile.schedules.empty.body"
 	| "mobile.schedules.empty.title"
@@ -4133,6 +4163,7 @@ export type MessageParams = {
 	"mobile.safety.report.message": NoParams;
 	"mobile.safety.report.person": NoParams;
 	"mobile.safety.report.review": NoParams;
+	"mobile.sample.account": NoParams;
 	"mobile.sample.answer": { choice: string | number };
 	"mobile.sample.approval": NoParams;
 	"mobile.sample.approved": NoParams;
@@ -4143,25 +4174,40 @@ export type MessageParams = {
 	"mobile.sample.chat_reply": NoParams;
 	"mobile.sample.check": NoParams;
 	"mobile.sample.denied": NoParams;
+	"mobile.sample.desktop": NoParams;
 	"mobile.sample.enter": NoParams;
 	"mobile.sample.exit": NoParams;
+	"mobile.sample.guard": { computer: string | number };
 	"mobile.sample.guide": NoParams;
+	"mobile.sample.home": NoParams;
 	"mobile.sample.intro": NoParams;
 	"mobile.sample.kit": NoParams;
 	"mobile.sample.kit_result": NoParams;
 	"mobile.sample.label": NoParams;
+	"mobile.sample.laptop": NoParams;
 	"mobile.sample.limits": NoParams;
 	"mobile.sample.map_result": NoParams;
+	"mobile.sample.no_notifications": NoParams;
 	"mobile.sample.north": NoParams;
+	"mobile.sample.notifications": NoParams;
+	"mobile.sample.personal": NoParams;
+	"mobile.sample.personal_limits": NoParams;
 	"mobile.sample.print": NoParams;
 	"mobile.sample.prompt": NoParams;
 	"mobile.sample.reply": NoParams;
 	"mobile.sample.reset": NoParams;
 	"mobile.sample.reset_confirm": NoParams;
+	"mobile.sample.routing.fair": NoParams;
+	"mobile.sample.routing.headroom": NoParams;
+	"mobile.sample.routing.help": { computer: string | number };
+	"mobile.sample.routing.reset": NoParams;
+	"mobile.sample.routing.saved": NoParams;
 	"mobile.sample.schedule": NoParams;
 	"mobile.sample.south": NoParams;
 	"mobile.sample.stopped": NoParams;
 	"mobile.sample.stream": NoParams;
+	"mobile.sample.studio": NoParams;
+	"mobile.sample.team": NoParams;
 	"mobile.schedules.cadence.every": { duration: string | number };
 	"mobile.schedules.cadence.left": { cadence: string | number; remaining: number };
 	"mobile.schedules.cadence.once": NoParams;
@@ -5879,6 +5925,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.safety.report.message": "Report message",
 	"mobile.safety.report.person": "Report person",
 	"mobile.safety.report.review": "Describe what happened. Remove anything private. Your draft stays here until you choose to copy it.",
+	"mobile.sample.account": "Sample account",
 	"mobile.sample.answer": "Map choice recorded in this sample: {choice}",
 	"mobile.sample.approval": "Export the guide as a PDF?",
 	"mobile.sample.approved": "Sample export approved. No file was written.",
@@ -5889,25 +5936,40 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.sample.chat_reply": "Thanks! This reply is part of the sample. No one else can see these messages.",
 	"mobile.sample.check": "Check the sky map",
 	"mobile.sample.denied": "Sample export declined. The guide is unchanged.",
+	"mobile.sample.desktop": "Desktop",
 	"mobile.sample.enter": "Explore a sample workspace",
 	"mobile.sample.exit": "Exit sample",
+	"mobile.sample.guard": "Try sharing guardrail stats from {computer}. No data is collected or sent.",
 	"mobile.sample.guide": "Night sky field guide",
+	"mobile.sample.home": "Home computer",
 	"mobile.sample.intro": "Try sessions and Team Bridge with fictional data. Replies are simulated. Nothing runs or leaves this workspace. Exiting clears your changes.",
 	"mobile.sample.kit": "Pack for stargazing",
 	"mobile.sample.kit_result": "Bring binoculars, a red flashlight and a warm layer. Give your eyes twenty minutes to adjust.",
 	"mobile.sample.label": "Offline sample",
+	"mobile.sample.laptop": "Laptop",
 	"mobile.sample.limits": "Connecting a computer, using the microphone or photos, sharing files, and receiving push notifications require the real app outside this sample.",
 	"mobile.sample.map_result": "Find the two stars on the outer edge of the Big Dipper’s bowl. Follow their line toward the North Star.",
+	"mobile.sample.no_notifications": "No sample notifications.",
 	"mobile.sample.north": "Northern sky",
+	"mobile.sample.notifications": "Preview only. No notifications will be sent to your phone.",
+	"mobile.sample.personal": "Personal",
+	"mobile.sample.personal_limits": "Guard and Team Bridge are not available on this personal account. Choose Radient Team in Settings to try them.",
 	"mobile.sample.print": "Prepare the print edition",
 	"mobile.sample.prompt": "Make a pocket guide for our first night under the stars.",
 	"mobile.sample.reply": "This is a simulated reply. Try opening the field guide in the library or answering a request in the inbox.",
 	"mobile.sample.reset": "Reset sample",
 	"mobile.sample.reset_confirm": "Discard your changes and start the sample again?",
+	"mobile.sample.routing.fair": "Fair spread",
+	"mobile.sample.routing.headroom": "Most headroom",
+	"mobile.sample.routing.help": "Choose how {computer} picks a model provider account in this sample.",
+	"mobile.sample.routing.reset": "Reset soonest",
+	"mobile.sample.routing.saved": "Saved in the sample.",
 	"mobile.sample.schedule": "Review the guide every Friday",
 	"mobile.sample.south": "Southern sky",
 	"mobile.sample.stopped": "Simulation stopped.",
 	"mobile.sample.stream": "I’m comparing the star chart with the notes from our two observers. Both marked the North Star as the best place to start.",
+	"mobile.sample.studio": "Map studio",
+	"mobile.sample.team": "Radient Team",
 	"mobile.schedules.cadence.every": "every {duration}",
 	"mobile.schedules.cadence.left": "{cadence} · {remaining} left",
 	"mobile.schedules.cadence.once": "once",
@@ -7610,6 +7672,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.safety.report.message": { role: "button", note: "Report a Team Bridge message to Radient Support. Opens a review step." },
 	"mobile.safety.report.person": { role: "button", note: "Report a person to Radient Support. Opens a review step, does not send anything yet." },
 	"mobile.safety.report.review": { role: "help", note: "Local editable report. No private message, user data or identifier is sent by the app." },
+	"mobile.sample.account": { role: "heading", note: "Settings switcher for two fictional accounts. This is not a sign-in action." },
 	"mobile.sample.answer": { role: "meta", note: "Simulated reply. {choice} is the localized label of the selected map." },
 	"mobile.sample.approval": { role: "heading", note: "Approval request for a fictional tool. Nothing is actually exported." },
 	"mobile.sample.approved": { role: "status", note: "Transcript receipt after allowing the simulated export." },
@@ -7620,25 +7683,40 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.sample.chat_reply": { role: "meta", note: "Scripted chat response from a fictional teammate." },
 	"mobile.sample.check": { role: "heading", note: "A second session title and task. The map is a chart of stars." },
 	"mobile.sample.denied": { role: "status", note: "Transcript receipt after denying the simulated export." },
+	"mobile.sample.desktop": { role: "meta", note: "Name of the second fictional Team computer, also used in place of {computer}." },
 	"mobile.sample.enter": { role: "button", note: "Welcome screen. Opens an interactive offline workspace, not an account or a tutorial." },
 	"mobile.sample.exit": { role: "button", note: "Closes the sample and discards all its changes, returning to Welcome. Keep short." },
+	"mobile.sample.guard": { role: "help", note: "Guard simulation. {computer} is the current sample computer name. Nothing leaves this workspace, even after Share." },
 	"mobile.sample.guide": { role: "heading", note: "Name of a fictional project and its finished document about stargazing." },
+	"mobile.sample.home": { role: "meta", note: "Name of the personal account’s only fictional computer." },
 	"mobile.sample.intro": { role: "help", note: "Explains the limits before interacting. Team Bridge is a product name." },
 	"mobile.sample.kit": { role: "heading", note: "Title of an older, completed session." },
 	"mobile.sample.kit_result": { role: "meta", note: "Result from a fictional assistant. Also part of the field guide." },
 	"mobile.sample.label": { role: "status", note: "Short, persistent heading identifying the entire sample workspace as a simulation." },
+	"mobile.sample.laptop": { role: "meta", note: "Name of the first fictional Team computer, also used in place of {computer}." },
 	"mobile.sample.limits": { role: "help", note: "Settings note. No device, account or system permission prompts in the sample." },
 	"mobile.sample.map_result": { role: "meta", note: "Fictional research result for the field guide. Use the local name for the Big Dipper asterism." },
+	"mobile.sample.no_notifications": { role: "status", note: "Empty preview with notifications off or no matching category." },
 	"mobile.sample.north": { role: "meta", note: "One possible map, showing the northern sky." },
+	"mobile.sample.notifications": { role: "help", note: "The switches change a local preview only; no system permission or push registration." },
+	"mobile.sample.personal": { role: "meta", note: "Personal, non-Team account option in the offline sample." },
+	"mobile.sample.personal_limits": { role: "help", note: "Account capability boundary in Settings and Team Bridge. The Team option simulates access without a subscription." },
 	"mobile.sample.print": { role: "heading", note: "Title of the sample session that needs approval to export a PDF." },
 	"mobile.sample.prompt": { role: "meta", note: "A fictional user’s first message asking for a small field guide." },
 	"mobile.sample.reply": { role: "meta", note: "Scripted response to any message in the offline session composer." },
 	"mobile.sample.reset": { role: "button", note: "Restores all sample data, including messages and pending decisions." },
 	"mobile.sample.reset_confirm": { role: "confirm", note: "Confirmation before resetting only this fictional workspace." },
+	"mobile.sample.routing.fair": { role: "meta", note: "Routing option: spread sessions across eligible accounts." },
+	"mobile.sample.routing.headroom": { role: "meta", note: "Routing option: prefer the account with the largest remaining usage quota." },
+	"mobile.sample.routing.help": { role: "help", note: "Account routing in the sample computer named {computer}. Selects between accounts with the same model provider, not Radient identities." },
+	"mobile.sample.routing.reset": { role: "meta", note: "Routing option: prefer the account whose usage quota replenishes first." },
+	"mobile.sample.routing.saved": { role: "status", note: "Policy was saved in memory only, never on a real computer." },
 	"mobile.sample.schedule": { role: "heading", note: "Fictional recurring task. A local switch changes only its sample status." },
 	"mobile.sample.south": { role: "meta", note: "Another map, showing the southern sky." },
 	"mobile.sample.stopped": { role: "status", note: "Receipt on stopping a simulated response before it finishes." },
 	"mobile.sample.stream": { role: "meta", note: "Fictional agent message shown progressively as if streamed. Translate naturally." },
+	"mobile.sample.studio": { role: "heading", note: "Second fictional organization in Team Bridge and Guard. A studio that draws star maps." },
+	"mobile.sample.team": { role: "meta", note: "Team account option. Keep the plan name Radient Team unchanged." },
 	"mobile.schedules.cadence.every": { role: "meta", note: "Cadence phrase for a repeating schedule. {duration} is a formatted interval such as '1d' or '1h30m'; it is formatting, not prose, and is not translated in this slice." },
 	"mobile.schedules.cadence.left": { role: "meta", note: "Cadence with a bounded delivery budget. {cadence} is the already-rendered 'every …' phrase; {remaining} is a positive integer. The middle dot is a separator, keep it." },
 	"mobile.schedules.cadence.once": { role: "meta", note: "A schedule that fires once. One lower-case word; it replaces the whole cadence phrase." },
@@ -9355,6 +9433,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.safety.report.message": "Denunciar mensaje",
 		"mobile.safety.report.person": "Denunciar a esta persona",
 		"mobile.safety.report.review": "Describe lo ocurrido y elimina toda la información privada. El borrador se queda aquí hasta que decidas copiarlo.",
+		"mobile.sample.account": "Cuenta de demostración",
 		"mobile.sample.answer": "Tu elección de mapa quedó registrada en esta demo: {choice}",
 		"mobile.sample.approval": "¿Exportar la guía en PDF?",
 		"mobile.sample.approved": "Exportación simulada aprobada. No se guardó ningún archivo.",
@@ -9365,25 +9444,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sample.chat_reply": "Gracias. Esta respuesta forma parte de la demo. Nadie más puede ver estos mensajes.",
 		"mobile.sample.check": "Revisar el mapa del cielo",
 		"mobile.sample.denied": "Exportación simulada rechazada. La guía sigue igual.",
+		"mobile.sample.desktop": "Equipo de escritorio",
 		"mobile.sample.enter": "Probar un espacio de trabajo de ejemplo",
 		"mobile.sample.exit": "Salir de la demo",
+		"mobile.sample.guard": "Simula el envío de estadísticas de las protecciones desde «{computer}». No se recopila ni se envía ningún dato.",
 		"mobile.sample.guide": "Guía de campo del cielo nocturno",
+		"mobile.sample.home": "Equipo de casa",
 		"mobile.sample.intro": "Prueba las sesiones y Team Bridge con datos ficticios. Las respuestas son simuladas. Aquí no se ejecuta nada y ningún dato sale del espacio de trabajo. Al salir, se borran tus cambios.",
 		"mobile.sample.kit": "Preparar el equipo de observación",
 		"mobile.sample.kit_result": "Lleva binoculares, una linterna de luz roja y una prenda de abrigo. Dales veinte minutos a tus ojos para que se adapten a la oscuridad.",
 		"mobile.sample.label": "Demo sin conexión",
+		"mobile.sample.laptop": "Portátil",
 		"mobile.sample.limits": "Para conectar una máquina, usar el micrófono o tus fotos, compartir archivos y recibir notificaciones push, sal de la demo y usa la app en modo normal.",
 		"mobile.sample.map_result": "En el Carro de la Osa Mayor, busca las dos estrellas del lado opuesto al timón. Prolonga la línea que las une hacia la estrella polar.",
+		"mobile.sample.no_notifications": "No hay notificaciones de ejemplo.",
 		"mobile.sample.north": "Cielo del norte",
+		"mobile.sample.notifications": "Solo es una vista previa. No se enviarán notificaciones a tu teléfono.",
+		"mobile.sample.personal": "Personal",
+		"mobile.sample.personal_limits": "Guard y Team Bridge no están disponibles en esta cuenta personal. Para probarlos, elige Radient Team en Ajustes.",
 		"mobile.sample.print": "Preparar la edición impresa",
 		"mobile.sample.prompt": "Crea una guía de bolsillo para nuestra primera noche bajo las estrellas.",
 		"mobile.sample.reply": "Esta respuesta es simulada. Prueba a abrir la guía de campo en la biblioteca o a responder a una solicitud en la bandeja de entrada.",
 		"mobile.sample.reset": "Restablecer la demo",
 		"mobile.sample.reset_confirm": "¿Quieres descartar tus cambios y volver a empezar la demo?",
+		"mobile.sample.routing.fair": "Reparto equitativo",
+		"mobile.sample.routing.headroom": "Mayor cuota disponible",
+		"mobile.sample.routing.help": "Elige cómo selecciona «{computer}» una cuenta del proveedor del modelo en esta demo.",
+		"mobile.sample.routing.reset": "Próxima renovación",
+		"mobile.sample.routing.saved": "Guardado en la demo.",
 		"mobile.sample.schedule": "Revisar la guía todos los viernes",
 		"mobile.sample.south": "Cielo del sur",
 		"mobile.sample.stopped": "Simulación detenida.",
 		"mobile.sample.stream": "Estoy comparando el mapa estelar con las notas de nuestros dos observadores. Ambos señalaron la estrella polar como el mejor punto de partida.",
+		"mobile.sample.studio": "Estudio de mapas",
+		"mobile.sample.team": "Radient Team",
 		"mobile.schedules.cadence.every": "cada {duration}",
 		"mobile.schedules.cadence.left": "{cadence} · {remaining} por enviar",
 		"mobile.schedules.cadence.once": "una vez",
@@ -11084,6 +11178,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.safety.report.message": "Signaler le message",
 		"mobile.safety.report.person": "Signaler cette personne",
 		"mobile.safety.report.review": "Décrivez ce qui s’est passé. Retirez toute information privée. Le brouillon reste ici tant que vous ne choisissez pas de le copier.",
+		"mobile.sample.account": "Compte de démo",
 		"mobile.sample.answer": "Choix de carte enregistré dans cette démo : {choice}",
 		"mobile.sample.approval": "Exporter le guide au format PDF ?",
 		"mobile.sample.approved": "Exportation simulée approuvée. Aucun fichier n’a été enregistré.",
@@ -11094,25 +11189,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sample.chat_reply": "Merci ! Cette réponse fait partie de la démo. Personne d’autre ne peut voir ces messages.",
 		"mobile.sample.check": "Vérifier la carte du ciel",
 		"mobile.sample.denied": "Exportation simulée refusée. Le guide reste inchangé.",
+		"mobile.sample.desktop": "Ordinateur de bureau",
 		"mobile.sample.enter": "Explorer un espace de travail fictif",
 		"mobile.sample.exit": "Quitter la démo",
+		"mobile.sample.guard": "Simulez le partage des statistiques de garde-fous depuis « {computer} ». Aucune donnée n’est collectée ni envoyée.",
 		"mobile.sample.guide": "Guide d’observation du ciel nocturne",
+		"mobile.sample.home": "Ordinateur personnel",
 		"mobile.sample.intro": "Essayez les sessions et Team Bridge avec des données fictives. Les réponses sont simulées. Rien ne s’exécute et rien ne sort de cet espace de travail. Vos modifications sont effacées à la sortie.",
 		"mobile.sample.kit": "Préparer le matériel pour observer les étoiles",
 		"mobile.sample.kit_result": "Emportez des jumelles, une lampe de poche à lumière rouge et un vêtement chaud. Laissez à vos yeux vingt minutes pour s’habituer à l’obscurité.",
 		"mobile.sample.label": "Démo hors ligne",
+		"mobile.sample.laptop": "Portable",
 		"mobile.sample.limits": "Pour connecter un ordinateur, utiliser le micro ou vos photos, partager des fichiers et recevoir des notifications push, quittez la démo et utilisez l’app en mode normal.",
 		"mobile.sample.map_result": "Dans la Grande Casserole, repérez les deux étoiles du bord opposé au manche. Prolongez la ligne qui les relie en direction de l’étoile polaire.",
+		"mobile.sample.no_notifications": "Aucune notification de démo.",
 		"mobile.sample.north": "Ciel boréal",
+		"mobile.sample.notifications": "Aperçu uniquement. Aucune notification ne sera envoyée à votre téléphone.",
+		"mobile.sample.personal": "Personnel",
+		"mobile.sample.personal_limits": "Guard et Team Bridge ne sont pas disponibles sur ce compte personnel. Pour les essayer, choisissez Radient Team dans les paramètres.",
 		"mobile.sample.print": "Préparer l’édition imprimée",
 		"mobile.sample.prompt": "Créez un guide de poche pour notre première nuit sous les étoiles.",
 		"mobile.sample.reply": "Cette réponse est simulée. Essayez d’ouvrir le guide d’observation dans la bibliothèque ou de répondre à une demande dans la boîte de réception.",
 		"mobile.sample.reset": "Réinitialiser la démo",
 		"mobile.sample.reset_confirm": "Effacer vos modifications et recommencer la démo ?",
+		"mobile.sample.routing.fair": "Répartition équitable",
+		"mobile.sample.routing.headroom": "Plus de quota restant",
+		"mobile.sample.routing.help": "Choisissez comment « {computer} » sélectionne un compte chez le fournisseur du modèle dans cette démo.",
+		"mobile.sample.routing.reset": "Prochain renouvellement",
+		"mobile.sample.routing.saved": "Enregistré dans la démo.",
 		"mobile.sample.schedule": "Relire le guide chaque vendredi",
 		"mobile.sample.south": "Ciel austral",
 		"mobile.sample.stopped": "Simulation arrêtée.",
 		"mobile.sample.stream": "Je compare la carte du ciel aux notes de nos deux observateurs. Tous deux indiquent que l’étoile polaire est le meilleur point de départ.",
+		"mobile.sample.studio": "Atelier de cartographie",
+		"mobile.sample.team": "Radient Team",
 		"mobile.schedules.cadence.every": "tous les {duration}",
 		"mobile.schedules.cadence.left": "{cadence} · {remaining, plural, one {# envoi restant} many {# d’envois restants} other {# envois restants}}",
 		"mobile.schedules.cadence.once": "une fois",
@@ -12813,6 +12923,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.safety.report.message": "संदेश की रिपोर्ट करें",
 		"mobile.safety.report.person": "इस व्यक्ति की रिपोर्ट करें",
 		"mobile.safety.report.review": "बताएँ कि क्या हुआ। कोई भी निजी जानकारी हटा दें। जब तक आप ड्राफ़्ट कॉपी करने का फ़ैसला नहीं करते, वह यहीं रहता है।",
+		"mobile.sample.account": "डेमो खाता",
 		"mobile.sample.answer": "नक्शे के लिए आपकी पसंद इस डेमो में दर्ज हो गई: {choice}",
 		"mobile.sample.approval": "गाइड को PDF के रूप में एक्सपोर्ट करें?",
 		"mobile.sample.approved": "डेमो में एक्सपोर्ट की स्वीकृति मिली। कोई फ़ाइल नहीं सहेजी गई।",
@@ -12823,25 +12934,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sample.chat_reply": "धन्यवाद। यह जवाब डेमो का हिस्सा है। ये संदेश आपके अलावा कोई और नहीं देख सकता।",
 		"mobile.sample.check": "तारों का नक्शा जाँचें",
 		"mobile.sample.denied": "डेमो में एक्सपोर्ट का अनुरोध अस्वीकार कर दिया गया। गाइड में कोई बदलाव नहीं हुआ।",
+		"mobile.sample.desktop": "डेस्कटॉप",
 		"mobile.sample.enter": "डेमो कार्यक्षेत्र आज़माएँ",
 		"mobile.sample.exit": "डेमो से बाहर जाएँ",
+		"mobile.sample.guard": "“{computer}” से सुरक्षा उपायों के आँकड़े शेयर करके देखें। कोई डेटा इकट्ठा या भेजा नहीं जाता।",
 		"mobile.sample.guide": "रात का आसमान देखने की गाइड",
+		"mobile.sample.home": "घर का कंप्यूटर",
 		"mobile.sample.intro": "काल्पनिक डेटा के साथ सत्र और Team Bridge आज़माएँ। जवाब सिम्युलेट किए जाते हैं। असल में कोई कार्रवाई नहीं होती और इस कार्यक्षेत्र से बाहर कुछ भी नहीं भेजा जाता। बाहर निकलते ही आपके बदलाव मिट जाते हैं।",
 		"mobile.sample.kit": "तारे देखने के लिए सामान बाँधें",
 		"mobile.sample.kit_result": "दूरबीन, लाल रोशनी वाली टॉर्च और कोई गर्म कपड़ा साथ रखें। आँखों को अँधेरे की आदत पड़ने के लिए बीस मिनट दें।",
 		"mobile.sample.label": "ऑफ़लाइन डेमो",
+		"mobile.sample.laptop": "लैपटॉप",
 		"mobile.sample.limits": "कंप्यूटर कनेक्ट करने, माइक्रोफ़ोन या फ़ोटो इस्तेमाल करने, फ़ाइलें शेयर करने और पुश सूचनाएँ पाने के लिए डेमो से बाहर निकलकर ऐप का सामान्य रूप से इस्तेमाल करें।",
 		"mobile.sample.map_result": "सप्तर्षि मंडल में करछी की डंडी के ठीक सामने वाले किनारे पर दो तारे ढूँढें। इन्हें जोड़ने वाली रेखा को ध्रुव तारे की ओर बढ़ाएँ।",
+		"mobile.sample.no_notifications": "कोई डेमो सूचना नहीं है।",
 		"mobile.sample.north": "उत्तरी आकाश",
+		"mobile.sample.notifications": "यह सिर्फ़ झलक है। आपके फ़ोन पर कोई सूचना नहीं भेजी जाएगी।",
+		"mobile.sample.personal": "निजी",
+		"mobile.sample.personal_limits": "इस निजी खाते में Guard और Team Bridge उपलब्ध नहीं हैं। इन्हें आज़माने के लिए सेटिंग में Radient Team चुनें।",
 		"mobile.sample.print": "प्रिंट संस्करण तैयार करें",
 		"mobile.sample.prompt": "तारों के नीचे हमारी पहली रात के लिए एक पॉकेट गाइड बनाएँ।",
 		"mobile.sample.reply": "यह एक सिम्युलेट किया गया जवाब है। लाइब्रेरी में गाइड खोलकर या इनबॉक्स में किसी अनुरोध का जवाब देकर देखें।",
 		"mobile.sample.reset": "डेमो रीसेट करें",
 		"mobile.sample.reset_confirm": "अपने बदलाव हटाकर डेमो फिर से शुरू करें?",
+		"mobile.sample.routing.fair": "बराबर बँटवारा",
+		"mobile.sample.routing.headroom": "सबसे ज़्यादा बचा कोटा",
+		"mobile.sample.routing.help": "चुनें कि इस डेमो में “{computer}” मॉडल प्रदाता का खाता कैसे चुने।",
+		"mobile.sample.routing.reset": "सबसे पहले रीसेट",
+		"mobile.sample.routing.saved": "डेमो में सेव किया गया।",
 		"mobile.sample.schedule": "हर शुक्रवार गाइड की समीक्षा करें",
 		"mobile.sample.south": "दक्षिणी आकाश",
 		"mobile.sample.stopped": "सिम्युलेशन रोक दिया गया।",
 		"mobile.sample.stream": "मैं तारों का नक्शा हमारे दोनों प्रेक्षकों के नोट्स से मिला रहा हूँ। दोनों ने लिखा है कि ध्रुव तारे से शुरुआत करना सबसे अच्छा रहेगा।",
+		"mobile.sample.studio": "मानचित्र स्टूडियो",
+		"mobile.sample.team": "Radient Team",
 		"mobile.schedules.cadence.every": "हर {duration}",
 		"mobile.schedules.cadence.left": "{cadence} · {remaining} शेष",
 		"mobile.schedules.cadence.once": "एक बार",
@@ -14542,6 +14668,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.safety.report.message": "Пожаловаться на сообщение",
 		"mobile.safety.report.person": "Пожаловаться на пользователя",
 		"mobile.safety.report.review": "Опишите, что произошло. Удалите все конфиденциальные данные. Черновик останется здесь, пока вы не решите его скопировать.",
+		"mobile.sample.account": "Демоаккаунт",
 		"mobile.sample.answer": "Ваш выбор карты записан в этом демо: {choice}",
 		"mobile.sample.approval": "Экспортировать путеводитель в PDF?",
 		"mobile.sample.approved": "Пробный экспорт одобрен. Файл не записан.",
@@ -14552,25 +14679,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sample.chat_reply": "Спасибо. Этот ответ — часть демо. Никто другой не видит эти сообщения.",
 		"mobile.sample.check": "Проверить карту звёздного неба",
 		"mobile.sample.denied": "Пробный экспорт отклонён. Путеводитель не изменился.",
+		"mobile.sample.desktop": "Настольный ПК",
 		"mobile.sample.enter": "Открыть демо рабочего пространства",
 		"mobile.sample.exit": "Выйти из демо",
+		"mobile.sample.guard": "Попробуйте поделиться статистикой защитных правил с компьютера «{computer}». Данные не собираются и не отправляются.",
 		"mobile.sample.guide": "Путеводитель по ночному небу",
+		"mobile.sample.home": "Домашний ПК",
 		"mobile.sample.intro": "Попробуйте сессии и Team Bridge на вымышленных данных. Ответы имитируются. Здесь ничего не запускается, и данные не покидают рабочее пространство. При выходе ваши изменения удаляются.",
 		"mobile.sample.kit": "Собрать вещи для наблюдения за звёздами",
 		"mobile.sample.kit_result": "Возьмите бинокль, фонарик с красным светом и тёплую одежду. Дайте глазам двадцать минут, чтобы привыкнуть к темноте.",
 		"mobile.sample.label": "Демо без сети",
+		"mobile.sample.laptop": "Ноутбук",
 		"mobile.sample.limits": "Чтобы подключить компьютер, использовать микрофон или фотографии, делиться файлами и получать push-уведомления, выйдите из демо и пользуйтесь приложением в обычном режиме.",
 		"mobile.sample.map_result": "Найдите две звезды на краю Большого Ковша напротив ручки. Продлите линию, которая их соединяет, в сторону Полярной звезды.",
+		"mobile.sample.no_notifications": "Нет примеров уведомлений.",
 		"mobile.sample.north": "Северное небо",
+		"mobile.sample.notifications": "Это только предпросмотр. На телефон не придут уведомления.",
+		"mobile.sample.personal": "Личный",
+		"mobile.sample.personal_limits": "Guard и Team Bridge недоступны в этом личном аккаунте. Чтобы их попробовать, выберите Radient Team в настройках.",
 		"mobile.sample.print": "Подготовить печатное издание",
 		"mobile.sample.prompt": "Составьте карманный путеводитель для нашей первой ночи под звёздами.",
 		"mobile.sample.reply": "Это имитация ответа. Попробуйте открыть путеводитель в библиотеке или ответить на запрос в разделе «Входящие».",
 		"mobile.sample.reset": "Сбросить демо",
 		"mobile.sample.reset_confirm": "Отменить изменения и начать демо заново?",
+		"mobile.sample.routing.fair": "Равномерно",
+		"mobile.sample.routing.headroom": "Максимум квоты",
+		"mobile.sample.routing.help": "Выберите, как в демо компьютер «{computer}» выбирает аккаунт поставщика модели.",
+		"mobile.sample.routing.reset": "Ближайший сброс лимита",
+		"mobile.sample.routing.saved": "Сохранено в демо.",
 		"mobile.sample.schedule": "Проверять путеводитель каждую пятницу",
 		"mobile.sample.south": "Южное небо",
 		"mobile.sample.stopped": "Симуляция остановлена.",
 		"mobile.sample.stream": "Сравниваю карту звёздного неба с заметками двух наших наблюдателей. Оба отметили, что лучше всего начать с Полярной звезды.",
+		"mobile.sample.studio": "Студия карт",
+		"mobile.sample.team": "Radient Team",
 		"mobile.schedules.cadence.every": "раз в {duration}",
 		"mobile.schedules.cadence.left": "{cadence} · {remaining, plural, one {осталось #} few {осталось #} many {осталось #} other {осталось #}}",
 		"mobile.schedules.cadence.once": "однократно",
@@ -16271,6 +16413,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.safety.report.message": "پیغام رپورٹ کریں",
 		"mobile.safety.report.person": "اس شخص کو رپورٹ کریں",
 		"mobile.safety.report.review": "بتائیں کہ کیا ہوا۔ تمام نجی معلومات ہٹا دیں۔ جب تک آپ اسے کاپی کرنے کا فیصلہ نہیں کرتے، مسودہ یہیں رہتا ہے۔",
+		"mobile.sample.account": "ڈیمو اکاؤنٹ",
 		"mobile.sample.answer": "نقشے کے لیے آپ کا انتخاب اس ڈیمو میں درج ہو گیا: {choice}",
 		"mobile.sample.approval": "رہنما کتاب کو PDF کے طور پر ایکسپورٹ کریں؟",
 		"mobile.sample.approved": "ڈیمو میں ایکسپورٹ کی منظوری مل گئی۔ کوئی فائل محفوظ نہیں کی گئی۔",
@@ -16281,25 +16424,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sample.chat_reply": "شکریہ۔ یہ جواب ڈیمو کا حصہ ہے۔ آپ کے علاوہ کوئی اور یہ پیغامات نہیں دیکھ سکتا۔",
 		"mobile.sample.check": "ستاروں کا نقشہ جانچیں",
 		"mobile.sample.denied": "ڈیمو میں ایکسپورٹ کی درخواست مسترد ہو گئی۔ رہنما کتاب میں کوئی تبدیلی نہیں ہوئی۔",
+		"mobile.sample.desktop": "ڈیسک ٹاپ",
 		"mobile.sample.enter": "ڈیمو ورک اسپیس آزمائیں",
 		"mobile.sample.exit": "ڈیمو سے نکلیں",
+		"mobile.sample.guard": "”{computer}“ سے حفاظتی انتظامات کے اعداد و شمار شیئر کر کے دیکھیں۔ کوئی ڈیٹا جمع یا ارسال نہیں کیا جاتا۔",
 		"mobile.sample.guide": "رات کا آسمان دیکھنے کی رہنما کتاب",
+		"mobile.sample.home": "گھر کا کمپیوٹر",
 		"mobile.sample.intro": "فرضی ڈیٹا کے ساتھ سیشن اور Team Bridge آزمائیں۔ جوابات بھی فرضی ہیں۔ حقیقت میں کوئی کارروائی نہیں ہوتی اور اس ورک اسپیس سے باہر کچھ نہیں بھیجا جاتا۔ نکلتے ہی آپ کی تبدیلیاں مٹ جاتی ہیں۔",
 		"mobile.sample.kit": "ستارے دیکھنے کے لیے سامان باندھیں",
 		"mobile.sample.kit_result": "دوربین، سرخ روشنی والی ٹارچ اور کوئی گرم کپڑا ساتھ رکھیں۔ آنکھوں کو اندھیرے کا عادی ہونے کے لیے بیس منٹ دیں۔",
 		"mobile.sample.label": "آف لائن ڈیمو",
+		"mobile.sample.laptop": "لیپ ٹاپ",
 		"mobile.sample.limits": "کمپیوٹر جوڑنے، مائیکروفون یا تصاویر استعمال کرنے، فائلیں شیئر کرنے اور پُش اطلاعات موصول کرنے کے لیے ڈیمو سے نکل کر ایپ کو معمول کے مطابق استعمال کریں۔",
 		"mobile.sample.map_result": "بنات النعشِ کبریٰ میں چمچے کی ڈنڈی کے مخالف کنارے پر دو ستارے تلاش کریں۔ ان دونوں کو ملانے والی لکیر کو قطبی ستارے کی طرف بڑھائیں۔",
+		"mobile.sample.no_notifications": "کوئی ڈیمو اطلاع نہیں۔",
 		"mobile.sample.north": "شمالی آسمان",
+		"mobile.sample.notifications": "یہ صرف پیش نظارہ ہے۔ آپ کے فون پر کوئی اطلاع نہیں بھیجی جائے گی۔",
+		"mobile.sample.personal": "ذاتی",
+		"mobile.sample.personal_limits": "اس ذاتی اکاؤنٹ پر Guard اور Team Bridge دستیاب نہیں ہیں۔ انہیں آزمانے کے لیے ترتیبات میں Radient Team منتخب کریں۔",
 		"mobile.sample.print": "چھپائی کے لیے نسخہ تیار کریں",
 		"mobile.sample.prompt": "ستاروں تلے ہماری پہلی رات کے لیے ایک ایسی رہنما کتاب بنائیں جو جیب میں آ جائے۔",
 		"mobile.sample.reply": "یہ ایک فرضی جواب ہے۔ لائبریری میں رہنما کتاب کھول کر دیکھیں یا ان باکس میں کسی درخواست کا جواب دیں۔",
 		"mobile.sample.reset": "ڈیمو ری سیٹ کریں",
 		"mobile.sample.reset_confirm": "اپنی تبدیلیاں مٹا کر ڈیمو دوبارہ شروع کریں؟",
+		"mobile.sample.routing.fair": "یکساں تقسیم",
+		"mobile.sample.routing.headroom": "سب سے زیادہ کوٹہ باقی ہو",
+		"mobile.sample.routing.help": "اس ڈیمو میں طے کریں کہ ”{computer}“ ماڈل فراہم کرنے والی سروس کا اکاؤنٹ کیسے منتخب کرے۔",
+		"mobile.sample.routing.reset": "سب سے پہلے حد بحال ہو",
+		"mobile.sample.routing.saved": "ڈیمو میں محفوظ ہو گیا۔",
 		"mobile.sample.schedule": "ہر جمعے کو رہنما کتاب کا جائزہ لیں",
 		"mobile.sample.south": "جنوبی آسمان",
 		"mobile.sample.stopped": "سمیولیشن روک دی گئی۔",
 		"mobile.sample.stream": "میں ستاروں کا نقشہ مشاہدہ کرنے والے اپنے دونوں ساتھیوں کے نوٹس سے ملا رہا ہوں۔ دونوں نے لکھا ہے کہ قطبی ستارے سے آغاز کرنا سب سے بہتر ہے۔",
+		"mobile.sample.studio": "نقشہ اسٹوڈیو",
+		"mobile.sample.team": "Radient Team",
 		"mobile.schedules.cadence.every": "ہر {duration}",
 		"mobile.schedules.cadence.left": "{cadence} · {remaining} باقی",
 		"mobile.schedules.cadence.once": "ایک بار",
@@ -18000,6 +18158,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.safety.report.message": "Báo cáo tin nhắn",
 		"mobile.safety.report.person": "Báo cáo người này",
 		"mobile.safety.report.review": "Mô tả sự việc và xóa mọi thông tin riêng tư. Bản nháp vẫn ở đây cho đến khi bạn chọn sao chép.",
+		"mobile.sample.account": "Tài khoản mẫu",
 		"mobile.sample.answer": "Bản đồ bạn chọn đã được ghi nhận trong bản mẫu này: {choice}",
 		"mobile.sample.approval": "Xuất cẩm nang dưới dạng PDF?",
 		"mobile.sample.approved": "Đã phê duyệt thao tác xuất trong bản mẫu. Không có tệp nào được ghi.",
@@ -18010,25 +18169,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sample.chat_reply": "Cảm ơn bạn. Câu trả lời này là một phần của bản mẫu. Ngoài bạn ra, không ai thấy được những tin nhắn này.",
 		"mobile.sample.check": "Kiểm tra bản đồ sao",
 		"mobile.sample.denied": "Đã từ chối thao tác xuất trong bản mẫu. Cẩm nang không thay đổi.",
+		"mobile.sample.desktop": "Máy tính để bàn",
 		"mobile.sample.enter": "Khám phá không gian làm việc mẫu",
 		"mobile.sample.exit": "Thoát bản mẫu",
+		"mobile.sample.guard": "Thử chia sẻ số liệu thống kê về các biện pháp bảo vệ từ “{computer}”. Không có dữ liệu nào được thu thập hay gửi đi.",
 		"mobile.sample.guide": "Cẩm nang quan sát bầu trời đêm",
+		"mobile.sample.home": "Máy tính ở nhà",
 		"mobile.sample.intro": "Dùng thử các phiên và Team Bridge với dữ liệu giả định. Các câu trả lời đều là mô phỏng. Không có thao tác nào thực sự diễn ra và không có gì được gửi ra ngoài không gian làm việc này. Khi bạn thoát, mọi thay đổi sẽ bị xóa.",
 		"mobile.sample.kit": "Soạn đồ đi ngắm sao",
 		"mobile.sample.kit_result": "Mang theo ống nhòm, đèn pin ánh sáng đỏ và một chiếc áo ấm. Hãy dành hai mươi phút để mắt quen với bóng tối.",
 		"mobile.sample.label": "Bản mẫu ngoại tuyến",
+		"mobile.sample.laptop": "Máy tính xách tay",
 		"mobile.sample.limits": "Để kết nối máy tính, dùng micrô hoặc ảnh, chia sẻ tệp và nhận thông báo đẩy, hãy thoát bản mẫu và dùng ứng dụng ở chế độ bình thường.",
 		"mobile.sample.map_result": "Trong chòm sao Bắc Đẩu, tìm hai ngôi sao ở mép gáo phía đối diện với cán. Kéo dài đường thẳng nối hai ngôi sao ấy về phía sao Bắc Cực.",
+		"mobile.sample.no_notifications": "Không có thông báo mẫu.",
 		"mobile.sample.north": "Bầu trời phương Bắc",
+		"mobile.sample.notifications": "Chỉ xem trước. Điện thoại của bạn sẽ không nhận được thông báo nào.",
+		"mobile.sample.personal": "Cá nhân",
+		"mobile.sample.personal_limits": "Tài khoản cá nhân này không có Guard và Team Bridge. Để dùng thử, hãy chọn Radient Team trong phần Cài đặt.",
 		"mobile.sample.print": "Chuẩn bị bản in",
 		"mobile.sample.prompt": "Soạn một cuốn cẩm nang bỏ túi cho đêm đầu tiên chúng ta cùng ngắm sao.",
 		"mobile.sample.reply": "Đây là câu trả lời mô phỏng. Hãy thử mở cẩm nang trong thư viện hoặc trả lời một yêu cầu trong hộp thư.",
 		"mobile.sample.reset": "Đặt lại bản mẫu",
 		"mobile.sample.reset_confirm": "Bỏ các thay đổi của bạn và bắt đầu lại bản mẫu?",
+		"mobile.sample.routing.fair": "Phân bổ đều",
+		"mobile.sample.routing.headroom": "Còn nhiều hạn mức nhất",
+		"mobile.sample.routing.help": "Chọn cách “{computer}” chọn tài khoản của nhà cung cấp mô hình trong bản mẫu này.",
+		"mobile.sample.routing.reset": "Đặt lại sớm nhất",
+		"mobile.sample.routing.saved": "Đã lưu trong bản mẫu.",
 		"mobile.sample.schedule": "Xem lại cẩm nang vào thứ Sáu hằng tuần",
 		"mobile.sample.south": "Bầu trời phương Nam",
 		"mobile.sample.stopped": "Đã dừng mô phỏng.",
 		"mobile.sample.stream": "Tôi đang đối chiếu bản đồ sao với ghi chép của hai người quan sát trong nhóm. Cả hai đều cho rằng tốt nhất là bắt đầu từ sao Bắc Cực.",
+		"mobile.sample.studio": "Xưởng bản đồ",
+		"mobile.sample.team": "Radient Team",
 		"mobile.schedules.cadence.every": "mỗi {duration}",
 		"mobile.schedules.cadence.left": "{cadence} · còn {remaining}",
 		"mobile.schedules.cadence.once": "không lặp",
@@ -19729,6 +19903,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.safety.report.message": "举报消息",
 		"mobile.safety.report.person": "举报此人",
 		"mobile.safety.report.review": "描述发生的情况，删去所有隐私信息。在你选择复制之前，草稿只会保留在这里。",
+		"mobile.sample.account": "示例账号",
 		"mobile.sample.answer": "你选的星图已记录在此示例中：{choice}",
 		"mobile.sample.approval": "将指南导出为PDF吗？",
 		"mobile.sample.approved": "已批准模拟导出。未写入任何文件。",
@@ -19739,25 +19914,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sample.chat_reply": "谢谢！这条回复是示例的一部分。其他人看不到这些消息。",
 		"mobile.sample.check": "核对星图",
 		"mobile.sample.denied": "已拒绝模拟导出。指南未更改。",
+		"mobile.sample.desktop": "台式电脑",
 		"mobile.sample.enter": "探索示例工作区",
 		"mobile.sample.exit": "退出示例",
+		"mobile.sample.guard": "模拟分享来自“{computer}”的安全防护统计数据。不会收集或发送任何数据。",
 		"mobile.sample.guide": "夜空观测指南",
+		"mobile.sample.home": "家用电脑",
 		"mobile.sample.intro": "使用虚构数据体验会话和Team Bridge。所有回复均为模拟内容。这里不会实际执行任何操作，也不会将任何内容发送到工作区外。退出后，你的更改会被清除。",
 		"mobile.sample.kit": "准备观星装备",
 		"mobile.sample.kit_result": "带上双筒望远镜、红光手电筒和一件保暖外套。给眼睛二十分钟适应黑暗。",
 		"mobile.sample.label": "离线示例",
+		"mobile.sample.laptop": "笔记本电脑",
 		"mobile.sample.limits": "要连接电脑、使用麦克风或照片、共享文件或接收推送通知，需要退出示例，回到应用的正常模式。",
 		"mobile.sample.map_result": "找到北斗七星中斗口外侧的两颗星。沿着它们的连线朝北极星的方向看去。",
+		"mobile.sample.no_notifications": "暂无示例通知。",
 		"mobile.sample.north": "北天星图",
+		"mobile.sample.notifications": "仅供预览，不会向你的手机发送任何通知。",
+		"mobile.sample.personal": "个人",
+		"mobile.sample.personal_limits": "此个人账号无法使用 Guard 和 Team Bridge。要体验这些功能，请在设置中选择 Radient Team。",
 		"mobile.sample.print": "准备印刷版",
 		"mobile.sample.prompt": "帮我们做一本口袋指南，第一次在星空下过夜时用。",
 		"mobile.sample.reply": "这是一条模拟回复。试试在资料库中打开观测指南，或在收件箱中回复一条请求。",
 		"mobile.sample.reset": "重置示例",
 		"mobile.sample.reset_confirm": "要放弃更改，从头体验这个示例吗？",
+		"mobile.sample.routing.fair": "均匀分配",
+		"mobile.sample.routing.headroom": "剩余额度最多",
+		"mobile.sample.routing.help": "在此示例中，选择“{computer}”如何选用模型提供商的账号。",
+		"mobile.sample.routing.reset": "最早重置",
+		"mobile.sample.routing.saved": "已保存到示例中。",
 		"mobile.sample.schedule": "每周五检查指南",
 		"mobile.sample.south": "南天星图",
 		"mobile.sample.stopped": "模拟已停止",
 		"mobile.sample.stream": "我正在根据两位观测者的笔记核对星图。两人都标明了北极星，认为从这颗星开始观测最合适。",
+		"mobile.sample.studio": "地图工作室",
+		"mobile.sample.team": "Radient Team",
 		"mobile.schedules.cadence.every": "每{duration}",
 		"mobile.schedules.cadence.left": "{cadence} · 剩余{remaining}次",
 		"mobile.schedules.cadence.once": "单次",

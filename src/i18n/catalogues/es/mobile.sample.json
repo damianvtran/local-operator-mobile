@@ -27,5 +27,21 @@
 	"mobile.sample.chat": "¿Quién tiene la lista de verificación para esta noche?",
 	"mobile.sample.chat_reply": "Gracias. Esta respuesta forma parte de la demo. Nadie más puede ver estos mensajes.",
 	"mobile.sample.schedule": "Revisar la guía todos los viernes",
-	"mobile.sample.stopped": "Simulación detenida."
+	"mobile.sample.stopped": "Simulación detenida.",
+	"mobile.sample.account": "Cuenta de demostración",
+	"mobile.sample.team": "Radient Team",
+	"mobile.sample.personal": "Personal",
+	"mobile.sample.laptop": "Portátil",
+	"mobile.sample.desktop": "Equipo de escritorio",
+	"mobile.sample.home": "Equipo de casa",
+	"mobile.sample.studio": "Estudio de mapas",
+	"mobile.sample.personal_limits": "Guard y Team Bridge no están disponibles en esta cuenta personal. Para probarlos, elige Radient Team en Ajustes.",
+	"mobile.sample.guard": "Simula el envío de estadísticas de las protecciones desde «{computer}». No se recopila ni se envía ningún dato.",
+	"mobile.sample.routing.help": "Elige cómo selecciona «{computer}» una cuenta del proveedor del modelo en esta demo.",
+	"mobile.sample.routing.reset": "Próxima renovación",
+	"mobile.sample.routing.headroom": "Mayor cuota disponible",
+	"mobile.sample.routing.fair": "Reparto equitativo",
+	"mobile.sample.routing.saved": "Guardado en la demo.",
+	"mobile.sample.notifications": "Solo es una vista previa. No se enviarán notificaciones a tu teléfono.",
+	"mobile.sample.no_notifications": "No hay notificaciones de ejemplo."
 }
