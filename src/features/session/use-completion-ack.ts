@@ -6,9 +6,11 @@
  * transcript's own geometry instead of `document.visibilityState` and
  * `elementFromPoint`. The rule it implements (ADR 0006 §1.3 / :367-372):
  * **only a gesture, or a result a human actually rendered, may acknowledge
- * anything** — arriving, tapping or being woken by a push is NOT a read.
+ * anything**. A drawer selection names a specific direct reply; only a
+ * successful, live visit to that route can acknowledge it without geometry.
+ * A push, route mount or cold preview alone is NOT that gesture.
  *
- * What counts as "rendered", in this app's terms:
+ * What counts as "rendered" for a passive read:
  *
  * - the app is foregrounded (`AppState === "active"`),
  * - the session screen is the focused route,
@@ -32,8 +34,8 @@
  * carries no state on purpose).
  *
  * No `device_id` is sent: pre-registration it is meaningless, and the scope
- * says so. No local clearing either: the visible claim is the mark clearing on
- * the repaint the daemon wakes, never an optimistic edit.
+ * says so. The drawer can reflect the validated receipt before the next
+ * list frame, but never guesses at a pending or failed request.
  */
 
 import { useIsFocused } from "expo-router";
@@ -56,9 +58,18 @@ import {
 } from "@/features/session/completion-ack";
 import { entryComplete } from "@/features/session/completion-visibility";
 import type { RelayEndpoints } from "@/relay";
+import { type DrawerVisit, sameReply } from "@/state/drawer-reads";
+import type { ListStoreApi } from "@/state/list-store";
 
 export interface CompletionAckInput {
 	sessionId: string;
+	/** Bound to the actual route, not an id that another account can reuse. */
+	drawer?: {
+		list: ListStoreApi;
+		generation: number;
+		routeKey: string;
+		visit: DrawerVisit | null;
+	};
 	/** The session screen's own relay client — the same one the composer sends
 	 *  through. `null` while there is no route. */
 	endpoints: RelayEndpoints | null;
@@ -75,6 +86,7 @@ export interface CompletionAckInput {
 
 export const useCompletionAck = ({
 	sessionId,
+	drawer,
 	endpoints,
 	projection,
 	entries,
@@ -86,6 +98,7 @@ export const useCompletionAck = ({
 	 * the attempt sends the token the CURRENT projection names. */
 	const liveRef = useRef({
 		sessionId,
+		drawer,
 		endpoints,
 		projection,
 		entries,
@@ -94,6 +107,7 @@ export const useCompletionAck = ({
 	});
 	liveRef.current = {
 		sessionId,
+		drawer,
 		endpoints,
 		projection,
 		entries,
@@ -104,6 +118,20 @@ export const useCompletionAck = ({
 	const focused = useIsFocused();
 	const focusedRef = useRef(focused);
 	focusedRef.current = focused;
+
+	// Opening and dismissing the drawer restarts the effect. Do not send
+	// an in-flight receipt or a settled one whose projection is lagging.
+	const sent = useRef<{
+		client: RelayEndpoints;
+		sessionId: string;
+		token: string;
+	} | null>(null);
+	const { list, generation, routeKey, visit } = drawer ?? {};
+	useEffect(() => {
+		if (focused && list && routeKey && generation !== undefined) {
+			return () => list.getState().endDrawerVisit(routeKey, generation);
+		}
+	}, [focused, list, routeKey, generation]);
 
 	const appActiveRef = useRef(AppState.currentState === "active");
 	useEffect(() => {
@@ -126,13 +154,11 @@ export const useCompletionAck = ({
 	 * or a new conversation identity — the events this loop exists for. */
 	// biome-ignore lint/correctness/useExhaustiveDependencies: see the comment above
 	useEffect(() => {
-		/* The loop exists only while there is something to acknowledge — the
-		 * web's rule: `unseen` is the one fact the loop is ABOUT, and every other
-		 * gate is asked again per attempt so a momentary flip cannot kill it. */
+		/* A notice-only selection also needs a successful foreground visit,
+		 * but has no completion and must never trigger an Inbox write. */
 		if (
-			completion === null ||
 			projection === null ||
-			projection.streaming ||
+			(!visit && (completion === null || projection.streaming)) ||
 			blocked ||
 			endpoints === null
 		) {
@@ -166,30 +192,71 @@ export const useCompletionAck = ({
 			const client = live.endpoints;
 			const current = attentionRecord(live.projection);
 			const observed = completionForView(current);
-			const visible = live.anchorReader.current?.();
 			if (
-				!observed ||
-				!visible ||
-				visible.sessionId !== live.sessionId ||
-				visible.token !== observed.token ||
-				visible.anchorId !== observed.anchorId
+				!client ||
+				!focusedRef.current ||
+				!appActiveRef.current ||
+				live.blocked ||
+				live.projection?.session_id !== live.sessionId ||
+				(current && current.conversation_id !== `session/${live.sessionId}`)
 			)
 				return;
+			const scope = live.drawer;
+			const state = scope?.list.getState();
+			if (scope && scope.generation !== state?.connectionGeneration) return;
+			const selected = scope?.visit;
+			const human = current?.human_unread;
+			let explicit = false;
+			if (
+				scope &&
+				selected &&
+				selected === state?.drawerVisit &&
+				selected.routeKey === scope.routeKey &&
+				selected.sessionId === live.sessionId &&
+				!state.stale &&
+				state.liveFrameAt !== null
+			) {
+				if (selected.notice)
+					state.recordDrawerRead(
+						live.sessionId,
+						{ notice: selected.notice },
+						scope.generation,
+					);
+				// A tap never follows a replacement reply, even on the same chat.
+				explicit = !!observed && sameReply(selected.reply, human);
+				if (!explicit) state.endDrawerVisit(scope.routeKey, scope.generation);
+			}
+			if (
+				!observed ||
+				(sent.current?.client === client &&
+					sent.current.sessionId === live.sessionId &&
+					sent.current.token === observed.token) ||
+				sameReply(state?.drawerReads.get(live.sessionId)?.reply, human)
+			)
+				return;
+			const visible = explicit ? null : live.anchorReader.current?.();
+			if (!explicit && !visible) return;
 			/* The anchored row's completeness, re-read per attempt like every other
 			 * gate — the transcript can change between attempts, and a row that is
 			 * not loaded resolves to NOT complete (the unknown-geometry direction,
 			 * by the CURRENT anchor_id). Loaded means RENDERED: paged-in history
 			 * counts, not only the live frame's capped tail. */
-			const anchorEntry = completionAnchorEntry(
-				observed.anchorId,
-				live.entries,
-				live.projection?.transcript ?? [],
-			);
+			const anchorEntry = explicit
+				? undefined
+				: completionAnchorEntry(
+						observed.anchorId,
+						live.entries,
+						live.projection?.transcript ?? [],
+					);
 			const gates: AckGates = {
 				appActive: appActiveRef.current,
 				focused: focusedRef.current,
 				blocked: live.blocked,
-				anchorVisible: true,
+				selectedReply: explicit,
+				anchorVisible:
+					visible?.sessionId === live.sessionId &&
+					visible.token === observed.token &&
+					visible.anchorId === observed.anchorId,
 				completionComplete:
 					anchorEntry !== undefined && entryComplete(anchorEntry),
 				streaming: live.projection?.streaming === true,
@@ -201,7 +268,13 @@ export const useCompletionAck = ({
 					current?.conversation_id === `session/${live.sessionId}`,
 				hasClient: client !== null,
 			};
-			if (!mayAcknowledge(gates) || client === null) return;
+			if (!mayAcknowledge(gates)) return;
+			const request = {
+				client,
+				sessionId: live.sessionId,
+				token: observed.token,
+			};
+			sent.current = request;
 			pending = true;
 			void client
 				.seen(
@@ -210,8 +283,8 @@ export const useCompletionAck = ({
 					isRetained(observed) ? "human_unread" : undefined,
 				)
 				.then((answer) => {
-					if (cancelled) return;
-					/* Verify the exact observed target, never latch on resolution. */
+					/* A drawer can reopen before the response lands. The store also
+					 * checks the generation and the exact reply still on its row. */
 					if (
 						settlesCompletion(
 							answer.attention,
@@ -223,7 +296,17 @@ export const useCompletionAck = ({
 						)
 					) {
 						acknowledged = true;
-					} else {
+						if (scope && human) {
+							const latest = scope.list.getState();
+							latest.recordDrawerRead(
+								live.sessionId,
+								{ reply: human },
+								scope.generation,
+							);
+							if (selected && selected === latest.drawerVisit)
+								latest.endDrawerVisit(scope.routeKey, scope.generation);
+						}
+					} else if (!cancelled) {
 						unresolved("answer did not settle the rendered completion");
 					}
 				})
@@ -235,6 +318,7 @@ export const useCompletionAck = ({
 					unresolved(error);
 				})
 				.finally(() => {
+					if (!acknowledged && sent.current === request) sent.current = null;
 					pending = false;
 				});
 		};
@@ -247,6 +331,8 @@ export const useCompletionAck = ({
 		};
 	}, [
 		sessionId,
+		generation,
+		visit,
 		endpoints,
 		attention?.completion_token,
 		completion?.anchorId,

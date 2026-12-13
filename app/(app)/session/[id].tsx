@@ -1,4 +1,9 @@
-import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import {
+	useIsFocused,
+	useLocalSearchParams,
+	useRoute,
+	useRouter,
+} from "expo-router";
 import { Search, X } from "lucide-react-native";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -14,6 +19,7 @@ import type { PendingAsk, PromptImage, SessionSummary } from "@/contracts";
 import { avatarRefOf } from "@/features/agent-avatar/agent-avatar";
 import { HeaderAgentAvatar } from "@/features/agent-avatar/agent-avatar-view";
 import {
+	listStore,
 	useListState,
 	useLocaleFrame,
 } from "@/features/auth/connection-provider";
@@ -788,8 +794,16 @@ function Session() {
 	/* Focus goes back to the header control when its sheet closes (UX U10). */
 	const healthControlRef = useRef<View | null>(null);
 
-	/* The read receipt: fires only when the completion's END is genuinely on
-	 *  screen while the app is foregrounded on this session (ADR 0006 §1.3).
+	const routeKey = useRoute().key;
+	const listGeneration = useListState((state) => state.connectionGeneration);
+	const drawerVisit = useListState((state) =>
+		state.drawerVisit?.routeKey === routeKey &&
+		state.drawerVisit.sessionId === sessionId
+			? state.drawerVisit
+			: null,
+	);
+	/* Passive reads require a visible end. An explicit selection is scoped
+	 *  to this exact route and reply; both need a live, uncovered visit.
 	 *  A sheet (models, effort, asks, slash) or either panel counts as
 	 *  `blocked`, exactly like the web's gate list — a completion behind an
 	 *  overlay has not been read. The marker measures bounds, not occlusion, so this set
@@ -797,6 +811,12 @@ function Session() {
 	 *  walks it (review round 2, R2-2). */
 	useCompletionAck({
 		sessionId,
+		drawer: {
+			list: listStore,
+			generation: listGeneration,
+			routeKey,
+			visit: drawerVisit,
+		},
 		endpoints: runtime.source.endpoints,
 		projection: runtime.projection,
 		entries: runtime.entries,

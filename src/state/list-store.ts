@@ -32,10 +32,19 @@ import {
 	unreadBlockSchema,
 } from "../contracts";
 import { sameValue } from "../features/session/row-identity";
+import {
+	type DrawerRead,
+	type DrawerReads,
+	type DrawerVisit,
+	matchingRead,
+} from "./drawer-reads";
 
 export interface ListSnapshot {
 	/** Reset is an identity boundary, even when the same computer reconnects. */
 	connectionGeneration: number;
+	/** In memory for this connection only; never part of the cached wire frame. */
+	drawerVisit: DrawerVisit | null;
+	drawerReads: DrawerReads;
 	sessions: SessionSummary[];
 	/** The relay's own markers for the durable half of the listing. Empty means
 	 *  healthy; present means say so, because a partial list is not an empty one. */
@@ -71,6 +80,17 @@ export interface ListSnapshot {
 }
 
 export interface ListActions {
+	beginDrawerVisit: (
+		row: SessionSummary,
+		routeKey: string | undefined,
+		generation: number,
+	) => void;
+	endDrawerVisit: (routeKey: string, generation: number) => void;
+	recordDrawerRead: (
+		sessionId: string,
+		read: DrawerRead,
+		generation: number,
+	) => void;
 	/** Applies one full frame. Wholesale replacement, by design. */
 	applyFrame: (
 		frame: Pick<SessionListFrame, "sessions" | "degraded"> &
@@ -119,6 +139,8 @@ export type ListStore = ListSnapshot & ListActions;
 
 const INITIAL: ListSnapshot = {
 	connectionGeneration: 0,
+	drawerVisit: null,
+	drawerReads: new Map(),
 	sessions: [],
 	degraded: [],
 	capabilities: {},
@@ -172,6 +194,32 @@ export const reuseSessions = (
 		: out;
 };
 
+/** Bound receipts to one per listed conversation, and revoke an unconsumed
+ * tap on replacement. A stale event cannot retarget it to a different row. */
+function reconcileSessions(state: ListSnapshot, incoming: SessionSummary[]) {
+	const sessions = reuseSessions(state.sessions, incoming);
+	const { drawerVisit, drawerReads } = state;
+	if (sessions === state.sessions || (!drawerVisit && !drawerReads.size))
+		return { sessions };
+	const reads = new Map<string, DrawerRead>();
+	let visit: DrawerVisit | null = null;
+	for (const row of sessions) {
+		const read = drawerReads.get(row.session_id);
+		const match = read && matchingRead(row, read);
+		if (match) reads.set(row.session_id, match);
+		if (drawerVisit?.sessionId === row.session_id) {
+			const held = matchingRead(row, drawerVisit);
+			if (held)
+				visit =
+					sameValue(held.reply, drawerVisit.reply) &&
+					held.notice === drawerVisit.notice
+						? drawerVisit
+						: { ...drawerVisit, ...held };
+		}
+	}
+	return { sessions, drawerVisit: visit, drawerReads: reads };
+}
+
 export function createListStore(deps: { now?: () => number } = {}) {
 	const now = deps.now ?? (() => Date.now());
 	// Keep freshness even while a degraded frame hides the badge. Otherwise an
@@ -215,6 +263,51 @@ export function createListStore(deps: { now?: () => number } = {}) {
 	return createStore<ListStore>()((set, get) => ({
 		...INITIAL,
 
+		beginDrawerVisit(row, routeKey, generation) {
+			const state = get();
+			if (generation !== state.connectionGeneration) return;
+			const sessionId = row.session_id;
+			const target =
+				routeKey &&
+				!state.stale &&
+				state.liveFrameAt !== null &&
+				row.locality !== "remote" &&
+				matchingRead(
+					state.sessions.find((entry) => entry.session_id === sessionId),
+					{
+						reply: row.unseen ? (row.human_unread ?? undefined) : undefined,
+						notice: row.agent_unread_at_ms,
+					},
+				);
+			const drawerVisit =
+				routeKey && target ? { sessionId, routeKey, ...target } : null;
+			if (!sameValue(drawerVisit, state.drawerVisit)) set({ drawerVisit });
+		},
+		endDrawerVisit(routeKey, generation) {
+			const state = get();
+			if (
+				generation === state.connectionGeneration &&
+				state.drawerVisit?.routeKey === routeKey
+			)
+				set({ drawerVisit: null });
+		},
+		recordDrawerRead(sessionId, read, generation) {
+			const state = get();
+			if (generation !== state.connectionGeneration) return;
+			const row = state.sessions.find(
+				(entry) => entry.session_id === sessionId,
+			);
+			const match = matchingRead(row, read);
+			if (!match) return;
+			const held = state.drawerReads.get(sessionId);
+			const next = {
+				reply: match.reply ?? held?.reply,
+				notice: match.notice ?? held?.notice,
+			};
+			if (!sameValue(held, next))
+				set({ drawerReads: new Map(state.drawerReads).set(sessionId, next) });
+		},
+
 		applyFrame(
 			frame,
 			at,
@@ -226,7 +319,7 @@ export function createListStore(deps: { now?: () => number } = {}) {
 				/* Nothing is merged: the frame IS the list. Unchanged rows keep
 				 * their previous OBJECT so the sidebar re-renders only what moved
 				 * (`reuseSessions`). */
-				sessions: reuseSessions(get().sessions, frame.sessions),
+				...reconcileSessions(get(), frame.sessions),
 				degraded: frame.degraded,
 				/* A frame that carries no capabilities must not erase the ones a previous
 				 * frame established: `capabilities.stt` decides whether a mic exists, and
@@ -394,7 +487,7 @@ export function createListStore(deps: { now?: () => number } = {}) {
 
 			const stamp = at ?? now();
 			set({
-				sessions: reuseSessions(state.sessions, ordered),
+				...reconcileSessions(state, ordered),
 				degraded: nextDegraded,
 				capabilities: nextCapabilities,
 				unread: nextUnread,
@@ -423,7 +516,7 @@ export function createListStore(deps: { now?: () => number } = {}) {
 				 * does not exist. The empty state is honest here. */
 				return;
 			}
-			set({ stale: true });
+			set({ stale: true, drawerVisit: null });
 		},
 
 		reset() {

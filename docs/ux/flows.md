@@ -351,11 +351,13 @@ greeting.
      that a question is queued gets the same badge with the question label,
      never a guessed count or decision indicator.
    - *Unread:* an accent dot for a reply or notification remains visible beside
-     a gate or live work. A failed reply has a danger glyph. Opening the drawer
-     or selecting a conversation does not mark it read: the focused foreground
-     transcript must show the end of that exact completed reply unobscured.
-     Notifications retain their inbox read state. Reading never answers a
-     question or resolves an approval.
+     a gate or live work. A failed reply has a danger glyph. Selecting a row
+     identifies its unread reply. Once that exact conversation is live, focused
+     and unobscured in the foreground, the app acknowledges that reply even if
+     its end is offscreen. Opening the drawer alone does nothing. Passive reads
+     still require the reply’s complete end to be visible. A visit dismisses
+     only the selected notice from the drawer; it does not change Inbox read
+     state. Reading never answers a question or resolves an approval.
    - *Ended* and *not answering* remain muted health receipts (§9).
 3. **Attention badges:** the machine's aggregate remains separate from the
    number of rows promoted to Unread (§10; [ADR 0006](../adr/0006-push-and-ack-sync.md)

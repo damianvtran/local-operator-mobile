@@ -1,3 +1,4 @@
+import { useNavigationContainerRef } from "expo-router";
 import {
 	ArrowRightLeft,
 	CalendarClock,
@@ -44,6 +45,7 @@ import {
 } from "@/features/auth/computer-entry-points";
 import { useComputerSwitcher } from "@/features/auth/computer-switcher-sheet";
 import {
+	listStore,
 	useConnection,
 	useConnectionState,
 	useListState,
@@ -103,6 +105,7 @@ import { SidebarViewButton } from "@/features/sessions/sidebar-view-sheet";
 import { canAssignSessionTags } from "@/features/sessions/tags";
 import { SessionTagsSheet } from "@/features/sessions/tags-sheet";
 import {
+	currentRouteKey,
 	type TopLevelTarget,
 	useOpenTopLevel,
 } from "@/features/sessions/top-level-navigation";
@@ -110,6 +113,7 @@ import { useSidebarView } from "@/features/sessions/use-sidebar-view";
 import { useOptionalWorkspaceDrawer } from "@/features/sessions/workspace-drawer-context";
 import { WorkspaceModeBar } from "@/features/sessions/workspace-mode-bar";
 import { t } from "@/i18n";
+import { drawerRows } from "@/state/drawer-reads";
 import { useUiStore } from "@/state/ui-store";
 import { TeamBridgeEntry } from "@/team-bridge/navigation";
 import { CONTROL, EMPTY, REGION, ROLE, STATE_MARKER, SURFACE } from "@/ui/a11y";
@@ -648,7 +652,14 @@ export const ConversationsPane = ({
 	/* The New chat row's glyph, in the same ink as every other quiet control in
 	 *  the panel — the icon ramp's `ink-muted`, not a decorative accent. */
 
-	const sessions = useListState((state) => state.sessions);
+	const navigation = useNavigationContainerRef();
+	const generation = useListState((state) => state.connectionGeneration);
+	const rawSessions = useListState((state) => state.sessions);
+	const reads = useListState((state) => state.drawerReads);
+	const sessions = useMemo(
+		() => drawerRows(rawSessions, reads),
+		[rawSessions, reads],
+	);
 	const degraded = useListState((state) => state.degraded);
 	/* NARROW SUBSCRIPTIONS (perf audit P11). `frameCount` and `lastFrameAt`
 	 *  change on EVERY list frame, and subscribing to them re-rendered this
@@ -895,8 +906,11 @@ export const ConversationsPane = ({
 	const openSession = (session: SessionSummary) => {
 		// Selecting the current chat is a dismissal, not a duplicate route that
 		// remounts its input. Other selections switch directly, without Home.
-		if (session.session_id !== currentSessionId)
-			openTopLevel(sessionTargetOf(session));
+		const routeKey =
+			session.session_id === currentSessionId
+				? currentRouteKey(navigation)
+				: openTopLevel(sessionTargetOf(session));
+		listStore.getState().beginDrawerVisit(session, routeKey, generation);
 		onNavigate?.();
 	};
 

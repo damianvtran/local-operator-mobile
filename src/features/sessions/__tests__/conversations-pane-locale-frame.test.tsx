@@ -32,8 +32,9 @@ import {
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useStore } from "zustand";
-import type { SessionSummary } from "@/contracts";
+import type { SessionProjection, SessionSummary } from "@/contracts";
 import { renderFor, resetLocaleSource, setLocaleSource } from "@/i18n";
+import type { RelayEndpoints } from "@/relay";
 import { createConfigStore } from "@/state/config-store";
 import { createListStore, type ListStore } from "@/state/list-store";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
@@ -44,6 +45,8 @@ const host = vi.hoisted(() => ({
 	texts: [] as string[],
 	appState: null as ((state: string) => void) | null,
 	selected: [] as string[],
+	activate: () => {},
+	resets: [] as { key: string; params: Record<string, string> }[],
 	list: null as unknown as ReturnType<typeof createListStore>,
 	rows: [] as [string, string, number | undefined][],
 	store: null as unknown as ReturnType<
@@ -100,6 +103,7 @@ function FlatList(props: {
 
 vi.mock("react-native", () => ({
 	AppState: {
+		currentState: "active",
 		addEventListener: (_event: string, listener: (state: string) => void) => {
 			host.appState = listener;
 			return {
@@ -145,12 +149,19 @@ vi.mock("lucide-react-native", () => {
 	};
 });
 vi.mock("expo-router", () => ({
+	useIsFocused: () => true,
 	useRouter: () => ({ push: () => undefined, replace: () => undefined }),
 	router: { navigate: () => undefined },
 	useNavigationContainerRef: () => ({
-		isReady: () => false,
-		getRootState: () => undefined,
-		dispatch: () => undefined,
+		isReady: () => true,
+		getRootState: () => ({
+			routes: [
+				{ name: "(app)", state: { key: "stack", routes: [{ name: "index" }] } },
+			],
+		}),
+		getCurrentRoute: () => ({ key: "existing" }),
+		dispatch: (action: { payload: { routes: typeof host.resets } }) =>
+			host.resets.push(...action.payload.routes.slice(1)),
 	}),
 }));
 vi.mock("@/ui/appearance", () => ({
@@ -162,6 +173,7 @@ vi.mock("@/ui/text-scale-provider", () => ({
 	useTextScale: () => ({ effectiveScale: 1 }),
 }));
 vi.mock("@/features/auth/connection-provider", () => ({
+	listStore: { getState: () => host.list.getState() },
 	useLocaleFrame: () => useStore(host.store, (state) => state.language),
 	useConnection: () => ({
 		refreshList: () => undefined,
@@ -193,11 +205,14 @@ vi.mock("@/features/sessions/session-row", () => ({
 		session,
 		selected,
 		section,
+		onActivate,
 	}: {
 		session: SessionSummary;
 		selected: boolean;
 		section: string;
+		onActivate: (session: SessionSummary) => void;
 	}) => {
+		host.activate = () => onActivate(session);
 		host.rows.push([session.session_id, section, session.asks_open]);
 		if (selected) host.selected.push(session.session_id);
 		return null;
@@ -277,6 +292,7 @@ beforeEach(() => {
 	host.texts = [];
 	host.selected = [];
 	host.rows = [];
+	host.resets = [];
 	host.list = createListStore();
 	host.list.getState().applyFrame({
 		degraded: [],
@@ -304,6 +320,99 @@ const frame = (language: string, at: number): void =>
 		.applyFrame({ changed_keys: ["language"], language }, at);
 
 const painted = (text: string): boolean => host.texts.includes(text);
+
+it.each([false, true])(
+	"carries a tapped row to its exact route and re-bins only on receipt (reselect: %s)",
+	async (reselect) => {
+		const { ConversationsPane } = await import(
+			"@/features/sessions/conversations-pane"
+		);
+		const reply = {
+			sequence: 5,
+			anchor_id: "a5",
+			completion_token: "direct",
+			kind: "complete",
+			at_ms: NOW_MS,
+		} as const;
+		const row = session("chat", { unseen: true, human_unread: reply });
+		host.list.getState().applyFrame({ degraded: [], sessions: [row] });
+		const pane = (
+			<ConversationsPane currentSessionId={reselect ? "chat" : undefined} />
+		);
+		await act(async () => root.render(pane));
+		expect(host.rows).toEqual([["chat", "unread", undefined]]);
+		expect(host.list.getState().drawerVisit).toBeNull();
+		await act(async () => host.activate());
+		expect(host.resets).toHaveLength(reselect ? 0 : 1);
+		if (!reselect) expect(host.resets[0]?.params).toEqual({ id: "chat" });
+		const routeKey = reselect ? "existing" : host.resets[0]?.key;
+		expect(routeKey).toBeTruthy();
+		expect(host.list.getState().drawerVisit).toMatchObject({
+			routeKey,
+			sessionId: "chat",
+			reply,
+		});
+		expect(host.list.getState().drawerReads.size).toBe(0);
+		// Land the destination on the same store. No measured end and no
+		// stream update: the validated reply itself must move the mounted row.
+		const { useCompletionAck } = await import(
+			"@/features/session/use-completion-ack"
+		);
+		const attention = {
+			conversation_id: "session/chat",
+			completion_token: "direct",
+			anchor_id: "a5",
+			kind: "complete",
+			human_unread: reply,
+			unseen: true,
+			revision: [5, 0],
+		};
+		const seen = vi.fn(async () => ({
+			attention: {
+				...attention,
+				human_unread: null,
+				unseen: false,
+				revision: [5, 5],
+			},
+		}));
+		const endpoints = { seen } as unknown as RelayEndpoints;
+		function Destination() {
+			const visit = useStore(host.list, (state) => state.drawerVisit);
+			useCompletionAck({
+				sessionId: "chat",
+				drawer: {
+					list: host.list,
+					generation: 0,
+					routeKey: routeKey ?? "",
+					visit,
+				},
+				endpoints,
+				projection: {
+					session_id: "chat",
+					streaming: false,
+					attention,
+					transcript: [],
+				} as unknown as SessionProjection,
+				entries: [],
+				anchorReader: { current: null },
+				blocked: false,
+			});
+			return null;
+		}
+		host.rows = [];
+		await act(async () =>
+			root.render(
+				<>
+					{pane}
+					<Destination />
+				</>,
+			),
+		);
+		expect(seen).toHaveBeenCalledExactlyOnceWith("chat", "direct", undefined);
+		expect(host.rows).toEqual([["chat", "today", undefined]]);
+		expect(host.list.getState().sessions[0]).toBe(row);
+	},
+);
 
 it("moves one live conversation on ask deltas without waiting for the minute tick", async () => {
 	const { ConversationsPane } = await import(

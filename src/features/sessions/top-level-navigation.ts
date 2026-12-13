@@ -41,6 +41,11 @@ export type StackRouteLike = {
 	params?: Record<string, unknown>;
 };
 
+/** Reselection keeps the existing route and its input, including on tablet. */
+export const currentRouteKey = (navigation: {
+	getCurrentRoute(): StackRouteLike | undefined;
+}) => navigation.getCurrentRoute()?.key;
+
 /** The subset of the `(app)` stack state the reset reads and spreads. */
 export type AppStackStateLike = {
 	key?: string;
@@ -174,7 +179,9 @@ export const pathForTarget = (target: TopLevelTarget): string => {
  * mounted — falls back to `router.navigate` with the target's URL, because a
  * reset needs a state to read.
  */
-export const useOpenTopLevel = (): ((target: TopLevelTarget) => void) => {
+export const useOpenTopLevel = (): ((
+	target: TopLevelTarget,
+) => string | undefined) => {
 	const navigationRef = useNavigationContainerRef();
 	return useCallback(
 		(target: TopLevelTarget) => {
@@ -186,7 +193,11 @@ export const useOpenTopLevel = (): ((target: TopLevelTarget) => void) => {
 				return;
 			}
 			const action = topLevelResetFor(root, target);
-			if (action) navigationRef.dispatch(action as never);
+			if (!action) return currentRouteKey(navigationRef);
+			navigationRef.dispatch(action as never);
+			// This only identifies the intended route. The destination must
+			// actually focus before it can attest to an explicit drawer visit.
+			return action.payload.routes[action.payload.index]?.key;
 		},
 		[navigationRef],
 	);

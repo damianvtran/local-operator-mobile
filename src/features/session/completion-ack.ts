@@ -170,6 +170,9 @@ export interface AckGates {
 	focused: boolean;
 	/** A sheet or panel holds the screen (the web's `blocked`). */
 	blocked: boolean;
+	/** A successful drawer visit to this exact, already published human
+	 * outcome. A later turn may be streaming; it is not the selected reply. */
+	selectedReply?: boolean;
 	/** The completion's end is on screen (`TranscriptList`'s measurement). */
 	anchorVisible: boolean;
 	/** The anchored completion's representation is complete — `final &&
@@ -198,9 +201,8 @@ export function mayAcknowledge(gates: AckGates): boolean {
 		gates.appActive &&
 		gates.focused &&
 		!gates.blocked &&
-		gates.anchorVisible &&
-		gates.completionComplete &&
-		!gates.streaming &&
+		(gates.selectedReply ||
+			(gates.anchorVisible && gates.completionComplete && !gates.streaming)) &&
 		gates.unseen &&
 		gates.hasToken &&
 		gates.hasAnchor &&
