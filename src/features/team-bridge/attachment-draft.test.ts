@@ -123,6 +123,25 @@ describe("deferred picker/paste authority", () => {
 		expect(draft.chips()).toEqual([]);
 	});
 
+	it("explains a missing Android camera handler without attempting an upload", async () => {
+		const { draft, deps } = setup();
+		const notice = vi.fn();
+		await addDraftImages(draft, "camera", {
+			pick: vi.fn(),
+			capture: vi
+				.fn()
+				.mockRejectedValue({ code: "ERR_MISSING_ACTIVITY_TO_HANDLE_INTENT" }),
+			paste: vi.fn(),
+			isCurrent: () => true,
+			release: vi.fn(),
+			notice,
+		});
+		expect(notice).toHaveBeenCalledWith(
+			t("mobile.composer_input.attach.camera_unavailable"),
+		);
+		expect(deps.upload).not.toHaveBeenCalled();
+	});
+
 	/* PR #354 U2: a camera that failed to open has no image to "not read". */
 	it.each([
 		["camera", "mobile.composer_input.attach.camera_error"],
@@ -182,7 +201,10 @@ describe("deferred picker/paste authority", () => {
 			"utf8",
 		);
 		expect(screen).toContain(
-			"isCurrent: () => isCurrent() && draftImages.current?.draft === draft",
+			"useCameraVisit(focused, images, draftStorageKey)",
+		);
+		expect(screen).toContain(
+			"!stale() && isCurrent() && draftImages.current?.draft === draft",
 		);
 	});
 });

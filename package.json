@@ -6,6 +6,15 @@
 	"license": "MIT",
 	"packageManager": "pnpm@12.6.0",
 	"main": "expo-router/entry",
+	"expo": {
+		"autolinking": {
+			"android": {
+				"buildFromSource": [
+					"expo-image-picker"
+				]
+			}
+		}
+	},
 	"scripts": {
 		"dev": "expo start",
 		"dev:web": "expo start --web",
@@ -57,7 +66,7 @@
 		"expo-haptics": "~57.0.3",
 		"expo-image": "~57.0.5",
 		"expo-image-manipulator": "~57.0.21",
-		"expo-image-picker": "~57.0.20",
+		"expo-image-picker": "57.0.20",
 		"expo-linking": "~57.0.11",
 		"expo-notifications": "~57.0.21",
 		"expo-paste-input": "0.2.2",

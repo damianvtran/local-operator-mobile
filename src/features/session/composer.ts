@@ -19,7 +19,11 @@
  */
 
 import type { PromptImage } from "@/contracts";
-import type { AttachSource, PasteVia } from "@/features/session/attach-rule";
+import {
+	type AttachSource,
+	cameraFailureLine,
+	type PasteVia,
+} from "@/features/session/attach-rule";
 import { healthCopy, healthResumeCopy } from "@/features/session/health-copy";
 import {
 	SKILLS_TOO_LARGE,
@@ -173,10 +177,11 @@ export const noticeActionName = (label: string, sentence: string): string =>
  * check and the launch) — telling that reader their "image" failed to attach
  * describes an image that never existed.
  */
-export const attachFailureLine = (source: AttachSource): string =>
-	source === "camera"
-		? t("mobile.composer_input.attach.camera_error")
-		: composerCopy().attachError;
+export const attachFailureLine = (
+	source: AttachSource,
+	failure: unknown,
+): string =>
+	source === "camera" ? cameraFailureLine(failure) : composerCopy().attachError;
 
 /**
  * The line for a paste that came back with no image.

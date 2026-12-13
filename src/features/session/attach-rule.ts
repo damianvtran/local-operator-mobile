@@ -171,6 +171,19 @@ export const attachActions = (
 
 /* ------------------------------------------------------------- the camera */
 
+/** Expo 57 rejects with MissingActivityToHandleIntent when Android cannot
+ * resolve the camera intent. Only that code means "no camera"; a failed
+ * launch or an unreadable result must remain retryable. */
+export const cameraFailureLine = (failure: unknown): string =>
+	t(
+		typeof failure === "object" &&
+			failure !== null &&
+			"code" in failure &&
+			failure.code === "ERR_MISSING_ACTIVITY_TO_HANDLE_INTENT"
+			? "mobile.composer_input.attach.camera_unavailable"
+			: "mobile.composer_input.attach.camera_error",
+	);
+
 /**
  * The slice of `expo-image-picker`'s permission response the camera row reads.
  * Typed here so the decision runs in Node (this module's reason to exist).
@@ -185,16 +198,11 @@ export interface CameraPermissionState {
  *
  * - `ready` — the camera may open now.
  * - `denied` — the reader has refused, and the OS will not show its prompt again
- *   (iOS after the first "Don't Allow"; Android after the second refusal or
- *   "Don't ask again"). The only way back is the app's page in Settings, so the
- *   sheet stays open and says so with an Open Settings action instead of a
- *   press that silently does nothing.
+ *   (iOS after the first "Don't Allow"). The only way back is the app's
+ *   page in Settings, so the sheet stays open with an Open Settings action.
  * - `refused` — the reader just said no to the OS prompt, but the OS WILL ask
- *   again on the next press (Android after a first "Don't allow":
- *   `canAskAgain` stays true). Sending them to Settings would be wrong — a
- *   second press re-prompts — so the sheet says access wasn't allowed and
- *   that the next press asks again, with no Settings detour (PR #278 round 1,
- *   R2/U3/Q2; PR #354 U4).
+ *   again on the next press (`canAskAgain` stays true). The sheet says so
+ *   without a Settings detour (PR #278 round 1, R2/U3/Q2; PR #354 U4).
  * - `unavailable` — there is no camera to open (the iOS simulator; a device or
  *   emulator with no camera app). Said, never crashed into.
  * - `failed` — the check itself threw (the picker module would not load, the
@@ -227,10 +235,8 @@ export const cameraPermissionStep = (
  * What the reader's answer to the OS prompt means for the sheet.
  *
  * WHY `canAskAgain` IS READ HERE: iOS never re-asks after "Don't Allow", so a
- * refusal there is final and only Settings can undo it (`denied`). Android
- * keeps `canAskAgain: true` after a first refusal and shows the prompt again on
- * the next request, so the same refusal there is `refused`: no Settings, and
- * the next press on Take Photo simply asks again.
+ * refusal there is final and only Settings can undo it (`denied`). Keep a
+ * retryable refusal distinct. Android delegates capture without this prompt.
  */
 export const cameraAnswer = (
 	asked: CameraPermissionState,

@@ -2,6 +2,7 @@ import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import type { PromptImage } from "@/contracts";
+import * as attachments from "@/features/session/attach";
 import {
 	RECONNECT_BACKOFF_MIN_MS,
 	RECONNECT_DEADLINE_MS,
@@ -21,6 +22,7 @@ import {
 	type SessionRuntime,
 	useSessionRuntime,
 } from "@/features/session/use-session";
+import { t } from "@/i18n";
 import { RelayEndpoints } from "@/relay/endpoints";
 import { RelayHttpClient } from "@/relay/http";
 import { catalogueStore } from "@/state/catalogue-store";
@@ -28,6 +30,7 @@ import { installDomShim } from "@/testing/dom-shim";
 import { fixtureBody } from "@/testing/fixture-relay";
 
 const admission = vi.hoisted(() => ({
+	revision: 1,
 	relay: () => null as RelayEndpoints | null,
 }));
 const appState = vi.hoisted(() => ({
@@ -43,7 +46,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 	useConnectionState: () => ({
 		route: { mode: "lan", baseUrl: "https://relay.invalid" },
 		phase: "live",
-		revision: 1,
+		revision: admission.revision,
 		tunnelId: null,
 	}),
 	configStore: { getState: () => ({}), subscribe: () => () => {} },
@@ -113,6 +116,7 @@ function mountStack(composerRoute?: string) {
 			streaming: runtime.streaming,
 			cached: runtime.hydrated,
 			awaitingVisit: runtime.awaitingVisit,
+			attachmentVisit: runtime.attachmentVisit,
 			canActOnVisit: runtime.canActOnVisit,
 			ended: false,
 			capabilities: null,
@@ -252,6 +256,7 @@ afterEach(() => {
 	catalogueStore.getState().reset();
 	vi.restoreAllMocks();
 	vi.useRealTimers();
+	admission.revision = 1;
 	appState.currentState = "active";
 	appState.listeners.clear();
 });
@@ -396,6 +401,62 @@ it("keeps a slow first answer quiet but reports a reconnect that gets no answer"
 		await probe.close();
 	}
 });
+
+it.each([
+	"return",
+	"navigate",
+	"revisit",
+	"route replaced",
+	"late error",
+	"missing handler",
+] as const)(
+	"binds camera completion to the original visit: %s",
+	async (outcome) => {
+		const { commands, attempts } = transport();
+		const probe = mountStack("camera-a");
+		const photo = { mime_type: "image/jpeg", data_b64: "/9j/AQ==" };
+		const pending = Promise.withResolvers<PromptImage>();
+		const read = vi
+			.spyOn(attachments, "readImageFrom")
+			.mockReturnValueOnce(pending.promise);
+		try {
+			await probe.show("camera-a");
+			await act(async () =>
+				attempts[0]?.send(frame("camera-a", { streaming: true })),
+			);
+			expect(probe.read("camera-a")?.streaming).toBe(true);
+			await act(async () => probe.composer().attach("camera"));
+			expect(read).toHaveBeenCalledExactlyOnceWith("camera");
+			await changeAppState("background");
+			if (outcome === "navigate" || outcome === "revisit") {
+				await probe.show("camera-a", "camera-b");
+				if (outcome === "revisit") await probe.show("camera-a");
+			} else if (outcome === "route replaced" || outcome === "late error") {
+				// Same session id, different authenticated route.
+				admission.revision++;
+				await probe.show("camera-a");
+			}
+			await changeAppState("active");
+			await act(async () => {
+				if (outcome === "missing handler" || outcome === "late error") {
+					pending.reject({ code: "ERR_MISSING_ACTIVITY_TO_HANDLE_INTENT" });
+				} else pending.resolve(photo);
+			});
+			expect(probe.composer().images).toEqual(
+				outcome === "return" ? [photo] : [],
+			);
+			expect(probe.composer().error).toBe(
+				outcome === "missing handler"
+					? t("mobile.composer_input.attach.camera_unavailable")
+					: null,
+			);
+			expect(probe.composer().attaching).toBe(false);
+			expect(commands).toEqual([]);
+		} finally {
+			await probe.close();
+		}
+	},
+);
 
 it("does not start the held retry while backgrounded", async () => {
 	vi.useFakeTimers();

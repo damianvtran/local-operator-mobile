@@ -7,17 +7,10 @@ const { withAndroidManifest } = require("expo/config-plugins");
  * Declare the camera an OPTIONAL device feature in the generated Android
  * manifest.
  *
- * WHY THIS EXISTS. The composer's Take Photo row needs the `CAMERA` runtime
- * permission, and Android treats that permission as IMPLYING two hardware
- * features: `android.hardware.camera` and `android.hardware.camera.autofocus`
- * ("Permissions that imply feature requirements", the `<uses-feature>`
- * reference, Table 2: "a back camera is a required feature unless
- * android.hardware.camera is declared with android:required="false""). Google
- * Play filters on implied features, so without this plugin adding CAMERA
- * would silently hide the app from — and stop updating it on — every device
- * with no back camera (many Chromebooks and tablets). The camera is an extra
- * way to add an image, not the app's purpose: the sheet already says "No
- * camera is available" when there is none (`unavailable`). PR #278 round 1, R1.
+ * Take Photo delegates to the system camera and needs no CAMERA permission.
+ * Keep both features explicitly optional anyway: the camera is an extra way
+ * to attach an image, not a reason to exclude Chromebooks and tablets without
+ * a back camera from Google Play (PR #278 round 1, R1).
  *
  * WHY A PLUGIN. `android/` is generated (continuous native generation, ADR
  * 0004) and no `app.config.ts` field writes `<uses-feature>`.

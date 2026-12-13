@@ -1,3 +1,4 @@
+import { cameraFailureLine } from "@/features/session/attach-rule";
 import { t } from "@/i18n";
 import { type ChipStatus, dataUri } from "@/team-bridge/attachments";
 import { isHubError } from "@/team-bridge/client";
@@ -384,16 +385,14 @@ export async function addDraftImages<Raw>(
 		if (sources.length > 0) deps.notice(draft.add(sources));
 		else if (source === "paste")
 			deps.notice(t("mobile.team_bridge.attachment.paste_empty"));
-	} catch {
+	} catch (failure) {
 		/* A camera that failed to open has no image to "not read" (PR #354 U2):
 		 *  the composer's camera sentence, as `attachFailureLine` says there. */
 		if (deps.isCurrent())
 			deps.notice(
-				t(
-					source === "camera"
-						? "mobile.composer_input.attach.camera_error"
-						: "mobile.team_bridge.attachment.read_error",
-				),
+				source === "camera"
+					? cameraFailureLine(failure)
+					: t("mobile.team_bridge.attachment.read_error"),
 			);
 	}
 }

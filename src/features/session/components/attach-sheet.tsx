@@ -52,7 +52,7 @@ import { CONTROL_DISABLED_INK } from "@/ui/variants";
  * is its label alone.
  *
  * **The camera row asks first, here.** A press on Camera runs `prepareCamera`
- * while the sheet is still open: the OS consent prompt (first time only) appears
+ * while the sheet is still open: on iOS the consent prompt (first time only) appears
  * over it, and a refusal the OS will not re-ask becomes a notice in this sheet
  * with Open Settings — the one place a reader can turn it back on — rather than
  * a sheet that closes on a press that did nothing. Every other row, and a camera

@@ -162,6 +162,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  expo-image-picker@57.0.20: 41894f56d67c1cfc9ccd9cfef5e49e7e69869ea564a4fdbebdb4364447c1854c
+
 importers:
 
   .:
@@ -206,8 +209,8 @@ importers:
         specifier: ~57.0.21
         version: 57.0.21(expo@57.0.26)
       expo-image-picker:
-        specifier: ~57.0.20
-        version: 57.0.20(expo@57.0.26)
+        specifier: 57.0.20
+        version: 57.0.20(patch_hash=41894f56d67c1cfc9ccd9cfef5e49e7e69869ea564a4fdbebdb4364447c1854c)(expo@57.0.26)
       expo-linking:
         specifier: ~57.0.11
         version: 57.0.11(expo@57.0.26)(react-native@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.87.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)(supports-color@8.1.1)
@@ -6260,7 +6263,7 @@ snapshots:
       expo: 57.0.26(2ac7758ab014b65b9c05dad623544f4d)
       expo-image-loader: 57.0.1(expo@57.0.26)
 
-  expo-image-picker@57.0.20(expo@57.0.26):
+  expo-image-picker@57.0.20(patch_hash=41894f56d67c1cfc9ccd9cfef5e49e7e69869ea564a4fdbebdb4364447c1854c)(expo@57.0.26):
     dependencies:
       expo: 57.0.26(2ac7758ab014b65b9c05dad623544f4d)
       expo-image-loader: 57.0.1(expo@57.0.26)

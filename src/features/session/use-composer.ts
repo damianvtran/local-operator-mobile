@@ -62,6 +62,7 @@ import {
 	slashTapRequest,
 } from "@/features/session/slash";
 import { stopTurn, useTurnStopping } from "@/features/session/turn-stop";
+import { useCameraVisit } from "@/features/session/use-camera-visit";
 import {
 	type DictationState,
 	useDictation,
@@ -244,6 +245,8 @@ export const useComposer = (input: {
 	/** Retained rows on Back aren't authority to start a new prompt or steer.
 	 *  The editor and an already admitted, immutable Retry keep their own leases. */
 	awaitingVisit?: boolean;
+	/** Focused route visit; a retained but blurred route passes null. */
+	attachmentVisit?: object | null;
 	/** A captured press must still belong to this visit. Cold prompt/slash may
 	 *  run without a projection; a steer or turn control cannot. */
 	canActOnVisit?: (requireProjection?: boolean) => boolean;
@@ -1199,8 +1202,19 @@ export const useComposer = (input: {
 		[endpoints, sessionId, canActOnVisit],
 	);
 
+	// setImages targets the latest editor via a ref. A late camera result must
+	// belong to this route visit, auth generation and parent/child draft slot.
+	const ownsCamera = useCameraVisit(
+		input.attachmentVisit !== null,
+		input.attachmentVisit,
+		storageIdentity,
+	);
 	const attach = useCallback(
 		(source: AttachSource, via: PasteVia = "sheet") => {
+			const stale = () =>
+				source === "camera" &&
+				(!ownsCamera() || authorization !== getStartupAuthorization());
+			if (stale()) return;
 			void (async () => {
 				const endAttach = attachLatch.begin();
 				/* A new attach supersedes the last failure the way `home.tsx`'s copies of
@@ -1213,7 +1227,7 @@ export const useComposer = (input: {
 					const image = await readImageFrom(source);
 					/* Abandoned by an Attach press, or superseded by a newer pick
 					 *  (`attach-latch.ts`, R1): the reader has moved on. */
-					if (!endAttach.current()) return;
+					if (!endAttach.current() || stale()) return;
 					if (image !== null) {
 						setImages((current) => [...current, image]);
 					} else if (source === "paste") {
@@ -1222,15 +1236,15 @@ export const useComposer = (input: {
 						 *  broken control — the same rule `attachError` follows. */
 						setError(pasteNothingLine(via, Platform.OS));
 					}
-				} catch {
-					if (!endAttach.current()) return;
-					setError(attachFailureLine(source));
+				} catch (failure) {
+					if (!endAttach.current() || stale()) return;
+					setError(attachFailureLine(source, failure));
 				} finally {
 					endAttach();
 				}
 			})();
 		},
-		[attachLatch, setImages],
+		[attachLatch, authorization, ownsCamera, setImages],
 	);
 
 	/** Images pasted INTO the message field on a phone: the same latch, strip and

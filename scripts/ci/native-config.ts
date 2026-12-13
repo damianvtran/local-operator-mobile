@@ -79,14 +79,7 @@ export const LAUNCHER_LABEL = "Operator";
 export const ANDROID_LOCAL_NETWORK_PERMISSION =
 	"android.permission.ACCESS_LOCAL_NETWORK";
 
-/** The Android runtime permission the composer's Camera row asks for at the
- *  moment of use (`prepareCamera` in `src/features/session/attach.ts`). It must
- *  be DECLARED: an undeclared permission can never be granted, and a manifest
- *  without it would leave the row answering "access is off" forever. Required
- *  in the strict (un-gated) form, like the local-network permission. */
-export const ANDROID_CAMERA_PERMISSION = "android.permission.CAMERA";
-
-/** The hardware features CAMERA implies, which must be declared OPTIONAL
+/** The camera hardware features must remain explicitly OPTIONAL
  *  (`<uses-feature android:required="false"/>`): otherwise Google Play treats a
  *  back camera as required and hides the app from camera-less devices (PR #278
  *  round 1, R1). Written by `plugins/with-android-optional-camera.js`. */
@@ -158,8 +151,8 @@ export const IOS_FORBIDDEN_KEYS = [
  *  pair is the Google Play "approved core use case" permission the picker-only
  *  design does not need (checklist B10). Blocked in `app.config.ts`
  *  (`blockedPermissions`); asserted absent here, where the merge result is what
- *  is read. CAMERA left this list with the composer's camera capture and is
- *  REQUIRED now (`ANDROID_CAMERA_PERMISSION`).
+ *  is read. CAMERA would make even delegated ACTION_IMAGE_CAPTURE depend on
+ *  a runtime grant that can expire while the system camera is open.
  *
  *  The four entries added by agent review round 1 (R2) are the adjacent
  *  spellings a transitively-merged library manifest could contribute without
@@ -170,6 +163,7 @@ export const IOS_FORBIDDEN_KEYS = [
  *  manifest and found none of them); this list exists so the next plugin bump
  *  that adds one is a CI failure rather than a silent over-declaration. */
 export const ANDROID_FORBIDDEN_PERMISSIONS = [
+	"android.permission.CAMERA",
 	"android.permission.READ_EXTERNAL_STORAGE",
 	"android.permission.WRITE_EXTERNAL_STORAGE",
 	"android.permission.READ_MEDIA_IMAGES",
@@ -435,20 +429,12 @@ export function checkAndroidManifest(xml: string): Finding[] {
 		});
 	}
 
-	if (!declaresPermission(text, ANDROID_CAMERA_PERMISSION)) {
-		findings.push({
-			field: `uses-permission[${ANDROID_CAMERA_PERMISSION}]`,
-			problem:
-				"missing — the composer's Camera row asks for it at use, and an undeclared permission can never be granted",
-		});
-	}
-
 	for (const feature of ANDROID_OPTIONAL_CAMERA_FEATURES) {
 		if (!declaresOptionalFeature(text, feature)) {
 			findings.push({
 				field: `uses-feature[${feature}]@android:required`,
 				problem:
-					'expected "false" — CAMERA implies this feature, and Google Play would hide the app from devices without it (plugins/with-android-optional-camera.js)',
+					'expected "false" — keep the app available on Google Play to devices without this feature (plugins/with-android-optional-camera.js)',
 			});
 		}
 	}
@@ -459,7 +445,7 @@ export function checkAndroidManifest(xml: string): Finding[] {
 			findings.push({
 				field: `uses-permission[${permission}]`,
 				problem:
-					"present — picker-only library attachments need no media permission (checklist B10); block it in app.config.ts's blockedPermissions and regenerate",
+					"present — the system camera and photo picker need no direct camera, storage or media permission; block it in app.config.ts's blockedPermissions and regenerate",
 			});
 		}
 	}
@@ -519,7 +505,7 @@ export const summarize = (platform: Platform): string =>
 		? `built APK carries application-label=${JSON.stringify(LAUNCHER_LABEL)} with no locale override that differs`
 		: platform === "ios"
 			? `built Info.plist carries CFBundleDisplayName=${JSON.stringify(LAUNCHER_LABEL)}, ITSAppUsesNonExemptEncryption=false, UIBackgroundModes exactly ${JSON.stringify(IOS_BACKGROUND_MODES)}, NSLocalNetworkUsageDescription and the ATS local-networking configuration (NSAllowsLocalNetworking + ${IOS_EXCEPTION_DOMAINS.length} CIDR exceptions), NSCameraUsageDescription, and none of the ${IOS_FORBIDDEN_KEYS.length} photo-library permission keys`
-			: `release merged manifest carries android:usesCleartextTraffic="true", ${ANDROID_LOCAL_NETWORK_PERMISSION}, ${ANDROID_CAMERA_PERMISSION} and the Team Bridge notification receiver (not Expo's), ${ANDROID_OPTIONAL_CAMERA_FEATURES.join(" and ")} declared required="false", and none of the ${ANDROID_FORBIDDEN_PERMISSIONS.length} media-library/storage permissions`;
+			: `release merged manifest carries android:usesCleartextTraffic="true", ${ANDROID_LOCAL_NETWORK_PERMISSION} and the Team Bridge notification receiver (not Expo's), ${ANDROID_OPTIONAL_CAMERA_FEATURES.join(" and ")} declared required="false", and none of the ${ANDROID_FORBIDDEN_PERMISSIONS.length} camera/media-library/storage permissions`;
 
 // ---------------------------------------------------------------------------
 // CLI

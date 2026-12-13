@@ -150,6 +150,10 @@ describe("Team Bridge camera acquisition", () => {
 			quality: 1,
 		});
 	});
+	it("does not mistake a missing confirmed photo for cancellation", async () => {
+		native.capture.mockResolvedValue({ canceled: false, assets: [] });
+		await expect(takeTeamBridgePhoto()).rejects.toThrow("could not be read");
+	});
 	it("returns null on camera cancellation", async () => {
 		native.capture.mockResolvedValue({ canceled: true });
 		expect(await takeTeamBridgePhoto()).toBeNull();

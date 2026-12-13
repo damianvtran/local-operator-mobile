@@ -28,6 +28,11 @@ const read = (path: string) =>
 const OWNER_LATCH =
 	/const endAttach = attachLatch\.begin\(\);[\s\S]*?finally \{\s*endAttach\(\);\s*\}/;
 
+const CURRENT_RESULT =
+	/await readImageFrom\(source\);[\s\S]{0,200}?if \(!endAttach\.current\(\) \|\| stale\(\)\) return;[\s\S]*?setImages/;
+const CURRENT_ERROR =
+	/\} catch \(failure\) \{\s*if \(!endAttach\.current\(\) \|\| stale\(\)\) return;/;
+
 afterEach(() => vi.useRealTimers());
 
 /** An owner whose attach runs through the real handoff, as the composer does. */
@@ -188,12 +193,8 @@ describe("a pick that never settles (R1)", () => {
 		["Home", "../home/home.tsx"],
 	])("%s drops a superseded pick's result and error", (_owner, path) => {
 		const source = read(path);
-		expect(source).toMatch(
-			/await readImageFrom\(source\);[\s\S]{0,200}?if \(!endAttach\.current\(\)\) return;[\s\S]*?setImages/,
-		);
-		expect(source).toMatch(
-			/\} catch \{\s*if \(!endAttach\.current\(\)\) return;/,
-		);
+		expect(source).toMatch(CURRENT_RESULT);
+		expect(source).toMatch(CURRENT_ERROR);
 	});
 
 	it("wires the Attach press to abandon, on both owners, and locks Attach on the web only", () => {

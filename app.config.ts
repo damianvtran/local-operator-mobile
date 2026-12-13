@@ -157,8 +157,8 @@ const MICROPHONE_USAGE =
  * first time the reader presses Camera in the composer's add-image sheet (never
  * at launch: `prepareCamera` in `src/features/session/attach.ts` asks at the
  * moment of use). Declared through the image-picker plugin's `cameraPermission`
- * option, which writes `NSCameraUsageDescription` AND stops the plugin blocking
- * `android.permission.CAMERA`; one source, the way `MICROPHONE_USAGE` is.
+ * option, which writes `NSCameraUsageDescription`. Android blocks the direct
+ * permission independently; its camera UI belongs to another app.
  * `scripts/ci/native-config.ts` requires the key on the built plist, because a
  * missing string is a crash on first use rather than a prompt.
  *
@@ -367,16 +367,18 @@ const config: ExpoConfig = {
 		// The permissions that may NEVER reach the manifest, whatever a dependency's
 		// library manifest declares. `expo-image-picker` ships
 		// READ_EXTERNAL_STORAGE / WRITE_EXTERNAL_STORAGE for camera-roll flows this
-		// app does not use (CAMERA is no longer blocked: the composer's Camera row
-		// uses it, see `CAMERA_USAGE` and `permissions` below), and
-		// the media-library pair is the Google Play-documented "approved core use
-		// case" permission this app deliberately does not need: attachments are
-		// picked through the system PHOTO pickers (iOS 14+ `PHPickerViewController`,
-		// Android 13+ Photo Picker), which grant per-item access without any
+		// app does not use. The media-library pair is the Google Play-documented
+		// "approved core use case" permission this app deliberately does not need:
+		// system photo pickers (iOS 14+ `PHPickerViewController`, Android 13+
+		// Photo Picker) grant per-item access without any
 		// library permission. Blocked here, asserted absent from the built release
 		// manifest by `scripts/ci/native-config.ts` — moving any of these back in is
 		// a deliberate change with a policy review, not a silent dependency bump.
+		// Delegate stills to the system camera via ACTION_IMAGE_CAPTURE. Declaring
+		// CAMERA would require a grant even for that intent; Android can kill our
+		// backgrounded process when a one-time grant expires mid-capture.
 		blockedPermissions: [
+			"android.permission.CAMERA",
 			"android.permission.READ_EXTERNAL_STORAGE",
 			"android.permission.WRITE_EXTERNAL_STORAGE",
 			"android.permission.READ_MEDIA_IMAGES",
@@ -403,20 +405,7 @@ const config: ExpoConfig = {
 		// Settings. expo-notifications' library manifest already declares it and
 		// the manifest merger carries it; declared here for the same visibility
 		// reason as RECORD_AUDIO (Android 12 and below grant it at install).
-		//
-		// CAMERA is the composer's Camera row (take one photo and attach it). It is
-		// a runtime permission requested at the press, never at launch
-		// (`prepareCamera`); declaring it is what makes it grantable at all, and
-		// once declared, Android also requires it for the system camera intent the
-		// picker launches. Declared here for the same visibility reason as
-		// RECORD_AUDIO; `scripts/ci/native-config.ts` requires it on the release
-		// manifest.
-		permissions: [
-			"RECORD_AUDIO",
-			"ACCESS_LOCAL_NETWORK",
-			"POST_NOTIFICATIONS",
-			"CAMERA",
-		],
+		permissions: ["RECORD_AUDIO", "ACCESS_LOCAL_NETWORK", "POST_NOTIFICATIONS"],
 		adaptiveIcon: {
 			foregroundImage:
 				"./design/app-icon/android/ic_launcher_foreground-432.png",
@@ -496,14 +485,9 @@ const config: ExpoConfig = {
 				// permissions are blocked in the `android.blockedPermissions` list
 				// above. That half is unchanged.
 				//
-				// THE CAMERA DECISION WAS REVERSED (2026-11-15, the operator asked for
-				// "take a picture" in the composer). This option used to be `false`,
-				// which dropped the plist string and blocked `android.permission.CAMERA`
-				// because the camera was not a feature. It is one now, so the option
-				// carries `CAMERA_USAGE` — the plist string the iOS prompt shows — and
-				// CAMERA reaches the Android manifest (`permissions` above). The app
-				// still never asks at launch: `prepareCamera` asks when the reader
-				// presses Camera, and a refusal is answered with Open Settings.
+				// Keep the iOS consent prompt. Android blocks CAMERA separately above;
+				// the pinned expo-image-picker patch delegates still capture to the
+				// system camera app without requesting direct access.
 				//
 				// `microphonePermission` receives the SAME sentence as `ios.infoPlist`
 				// — see `MICROPHONE_USAGE` for why neither the default nor `false` is
@@ -551,10 +535,8 @@ const config: ExpoConfig = {
 		// would promise something the platform refuses. Its comment has the why of
 		// the shape (app-wide; a user-typed host cannot be narrowed at build time).
 		"./plugins/with-android-local-network.js",
-		// CAMERA (the composer's Take Photo row) implies a REQUIRED back camera on
-		// Google Play unless the feature is declared optional; this plugin declares
-		// android.hardware.camera and .autofocus with required="false" so camera-
-		// less devices keep the app. Its comment has the why; CI asserts both.
+		// Keep camera and autofocus explicitly optional on Google Play: the
+		// composer also works on devices without a system camera.
 		"./plugins/with-android-optional-camera.js",
 		// The Android half of `LAUNCHER_LABEL`: Expo has no Android label separate
 		// from `name`, so this plugin rewrites the `app_name` string the template's

@@ -394,6 +394,7 @@ function Session() {
 		 *  first live frame replaces it (PR #246 R1). */
 		cached: runtime.hydrated,
 		awaitingVisit: runtime.awaitingVisit,
+		attachmentVisit: runtime.attachmentVisit,
 		canActOnVisit: runtime.canActOnVisit,
 		/* The ended verdict comes FROM THE DOT (`headerHealth`), not
 		 *  `projection.ended` alone: a history-only conversation (pid 0) is ended

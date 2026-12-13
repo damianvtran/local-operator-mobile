@@ -327,6 +327,8 @@ export interface SessionRuntime {
 	turnActionsReady: boolean;
 	/** True only when retained paint is waiting on this visit's projection. */
 	awaitingVisit: boolean;
+	/** Opaque editor identity, not permission to dispatch a turn. */
+	attachmentVisit: object | null;
 	/** Fences captured presses across blur. Only a new submission without any
 	 * projection may opt out of the seed requirement (ordinary cold open). */
 	canActOnVisit: (requireProjection?: boolean) => boolean;
@@ -1959,6 +1961,7 @@ export const useSessionRuntime = (
 		streamingRowId,
 		turnActionsReady,
 		awaitingVisit: hasProjection && !turnActionsReady,
+		attachmentVisit: focused ? visit : null,
 		canActOnVisit,
 		streamArrivalEpoch:
 			ownsProjection && entry.connected && !entry.awaitingSnapshot
