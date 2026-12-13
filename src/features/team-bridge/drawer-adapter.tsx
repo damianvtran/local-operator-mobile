@@ -39,7 +39,8 @@ import { useTeamBridgeState } from "@/team-bridge/provider";
 import type { TeamBridgeState } from "@/team-bridge/store";
 import { CONTROL, SURFACE } from "@/ui/a11y";
 import { Button } from "@/ui/components/button";
-import { gateHelp, gateTitle } from "./gate";
+import { useEmbeddedBridge } from "./embedded";
+import { BridgeBack, gateHelp, gateTitle } from "./gate";
 import { BridgeDirectory } from "./list-screen";
 import { bridgeRouteDisposition } from "./profile-card";
 
@@ -189,6 +190,8 @@ const bridgePane: WorkspaceDrawerBridgeAdapter["bridgePane"] = (props) => (
  * to the channel list — the same place a session's back gesture goes.
  */
 export function BridgeThreadDrawerButton() {
+	// The nested directory is a local stack, never the account drawer.
+	if (useEmbeddedBridge()) return <BridgeBack />;
 	return (
 		<WorkspaceDrawerButton mode="team-bridge" testID={CONTROL.teamBridgeMenu} />
 	);

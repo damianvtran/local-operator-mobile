@@ -222,6 +222,7 @@ function Sessions({
 			</View>
 			<AsksSheet
 				ephemeral
+				canSettle={workspace.canMutate}
 				visible={questions}
 				onClose={() => setQuestions(false)}
 				sessions={sessions}

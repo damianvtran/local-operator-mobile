@@ -1,6 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { validateCustomBaseUrl } from "@/connection/profile";
+import { validateCustomBaseUrl } from "@/connection";
+import { validateCustomBaseUrl as validateBase } from "@/connection/profile";
 import { TEST_ORIGIN } from "@/connection/reserved-origin.android";
 import { runTunnelTest } from "@/features/auth/tunnel-test";
 import { createConnectionStore } from "@/state/connection-store";
@@ -11,6 +12,7 @@ import {
 	status,
 	TENANT,
 } from "@/team-bridge/__tests__/fixtures";
+import { DEFAULT_TIMEOUT_MS } from "@/team-bridge/client";
 import {
 	readTeamBridgeDraft,
 	writeTeamBridgeDraft,
@@ -27,7 +29,18 @@ const redirect = (location: string) =>
 	new Response(null, { status: 303, headers: { location } });
 const denied = () => new Response(null, { status: 401 });
 const ok = (result: unknown) => Response.json({ result });
-function fixture() {
+function fixture(jar = new Map<string, string>()) {
+	const pair = `__Host-review-companion=${randomBytes(32).toString("hex")}`;
+	const loginResponse = () =>
+		new Response(null, {
+			status: 303,
+			headers: {
+				location: "/",
+				"set-cookie": `${pair}; Path=/; Max-Age=7200; HttpOnly; Secure; SameSite=Strict`,
+			},
+		});
+	const signals = new Map<string, AbortSignal>();
+	const mutations: string[] = [];
 	const passwords = [randomUUID(), randomUUID()] as const;
 	const token = randomUUID();
 	const calls: string[] = [];
@@ -42,7 +55,16 @@ function fixture() {
 		});
 	const room = conversation();
 	const routes: Record<string, () => Response | Promise<Response>> = {
-		"/login": () => redirect("/"),
+		"/login": loginResponse,
+		"/api/sessions/sample/command": () =>
+			Response.json({ ok: true, detail: "accepted" }),
+		[`/v1/messaging/conversations/${room.id}/read`]: () =>
+			ok({
+				conversation_id: room.id,
+				last_read_seq: 1,
+				unread_count: 0,
+				muted: false,
+			}),
 		"/api/models": () => Response.json({ models: [] }),
 		"/api/sessions": () =>
 			Response.json({ sessions: [], degraded: [], capabilities: {} }),
@@ -62,10 +84,15 @@ function fixture() {
 		calls.push(path);
 		expect(url.origin).toBe(TEST_ORIGIN);
 		const headers = new Headers(init?.headers);
-		expect(headers.has("cookie")).toBe(false);
+		if (init.signal) signals.set(path, init.signal);
+		if (init.method !== "GET" && !path.includes("login")) mutations.push(path);
+		// A platform jar is process-wide and survives offline exit. Model the
+		// write independently of assertions swallowed by best-effort cleanup.
+		if (init.credentials !== "omit") jar.set(path, "jar accessed");
+		expect(init.credentials).toBe("omit");
 		if (path.startsWith("/v1/")) {
+			expect(headers.has("cookie")).toBe(false);
 			expect(init?.redirect).toBe("error");
-			expect(init?.credentials).toBe("omit");
 			if (path === "/v1/review/login") {
 				expect(init.method).toBe("POST");
 				expect(headers.has("authorization")).toBe(false);
@@ -81,7 +108,9 @@ function fixture() {
 		} else {
 			expect(headers.get("origin")).toBe(TEST_ORIGIN);
 			expect(headers.has("authorization")).toBe(false);
-			expect(init?.credentials).toBe("include");
+			expect(headers.get("cookie") === (path === "/login" ? null : pair)).toBe(
+				true,
+			);
 			expect(init?.redirect).toBe(
 				path.startsWith("/api/") ? "error" : "manual",
 			);
@@ -91,7 +120,8 @@ function fixture() {
 					String(init?.body) ===
 						new URLSearchParams({ password: passwords[0] }).toString(),
 				).toBe(true);
-			} else expect(init?.method).toBe("GET");
+			} else
+				expect(init?.method).toBe(path.endsWith("/command") ? "POST" : "GET");
 		}
 		const route = routes[path];
 		if (!route) throw new Error("Unexpected request");
@@ -101,6 +131,9 @@ function fixture() {
 	const access = createTestAccess(transport, ended);
 	return {
 		calls,
+		signals,
+		mutations,
+		loginResponse,
 		routes,
 		access,
 		ended,
@@ -164,6 +197,19 @@ describe("Android test workspace", () => {
 			`${TEST_ORIGIN}:9443`,
 			new URL(TEST_ORIGIN).hostname,
 		]) {
+			// The unmodified Node proof validator accepts this host. Only
+			// Android's public app boundary adds the narrower refusal.
+			for (const options of [
+				undefined,
+				{ allowInsecure: true },
+				{ allowInsecure: false },
+			]) {
+				expect(validateBase(url, options).ok).toBe(true);
+				expect(validateCustomBaseUrl(url, options)).toEqual({
+					ok: false,
+					code: "reserved-host",
+				});
+			}
 			const result = await runTunnelTest(
 				{ url, password: randomUUID(), allowInsecure: false },
 				{ fetchImpl },
@@ -245,7 +291,7 @@ describe("Android test workspace", () => {
 			f.routes["/login"] = () => redirect(location);
 			await expect(f.login()).rejects.toThrow();
 			await f.access.exit();
-			expect(f.calls).toEqual(["/login", "/logout"]);
+			expect(f.calls).toEqual(["/login"]);
 		},
 	);
 	it.each([
@@ -264,6 +310,192 @@ describe("Android test workspace", () => {
 		await f.access.exit();
 		expect(f.calls).not.toContain("/v1/messaging/unread");
 		expect(f.calls).toContain("/v1/review/logout");
+	});
+	it("keeps every leg out of the platform jar, even on offline exit and relaunch", async () => {
+		const jar = new Map([["ordinary", randomUUID()]]);
+		const before = new Map(jar);
+		const first = fixture(jar);
+		const { relay } = await first.login();
+		first.routes["/logout"] = first.routes["/v1/review/logout"] = () => {
+			throw new Error("offline");
+		};
+		await first.access.exit();
+		expect(first.calls.slice(-2).sort()).toEqual([
+			"/logout",
+			"/v1/review/logout",
+		]);
+		await expect(relay.models()).rejects.toThrow();
+		expect(jar).toEqual(before);
+		const next = fixture(jar);
+		expect(next.calls).toEqual([]);
+		await expect(next.access.team(randomUUID())).rejects.toThrow();
+		await next.login();
+		await next.access.exit();
+		expect(jar).toEqual(before);
+	});
+	it.each(["missing", "foreign", "combined", "domain", "insecure"])(
+		"refuses a %s companion session before any API call",
+		async (variant) => {
+			const f = fixture();
+			f.routes["/login"] = () => {
+				const response = f.loginResponse();
+				const name = "set-cookie";
+				const header = response.headers.get(name) ?? "";
+				if (variant === "missing") response.headers.delete(name);
+				if (variant === "foreign")
+					response.headers.set(
+						name,
+						header.replace("__Host-review-companion", "other"),
+					);
+				if (variant === "combined") response.headers.append(name, header);
+				if (variant === "domain")
+					response.headers.set(name, `${header}; Domain=example.com`);
+				if (variant === "insecure")
+					response.headers.set(name, header.replace("; Secure", ""));
+				return response;
+			};
+			await expect(f.login()).rejects.toThrow();
+			await f.access.exit();
+			expect(f.calls).toEqual(["/login"]);
+		},
+	);
+	it.each([200, 401])(
+		"fences an open Ask, read cursor and local block through delayed status %i",
+		async (code) => {
+			const f = fixture();
+			const { relay, bridge, canMutate } = await f.login();
+			const answer = () =>
+				relay.command("sample", {
+					op: "ask_respond",
+					ask_id: "q",
+					answers: { a: ["one"] },
+				});
+			const cursor = () => bridge.hub.markRead(TENANT, f.room.id, { seq: 1 });
+			const block = () =>
+				bridge.actions.setBlocked(
+					SELF,
+					TENANT,
+					{ accountId: "other", label: "Other" },
+					true,
+				);
+			const blocked = async () => {
+				expect(canMutate()).toBe(false);
+				await expect(answer()).rejects.toThrow();
+				await expect(cursor()).rejects.toThrow();
+				await expect(block()).rejects.toThrow();
+				expect(f.mutations).toEqual([]);
+			};
+			f.access.suspend();
+			await blocked();
+			const entered = Promise.withResolvers<void>();
+			const response = Promise.withResolvers<Response>();
+			f.routes["/v1/messaging/status"] = () => {
+				entered.resolve();
+				return response.promise;
+			};
+			const resume = f.access.foreground();
+			await entered.promise;
+			await blocked();
+			response.resolve(code === 200 ? ok(status()) : denied());
+			await resume;
+			if (code === 200) {
+				expect(canMutate()).toBe(true);
+				await answer();
+				await cursor();
+				await block();
+				expect(f.mutations).toHaveLength(2);
+			} else {
+				expect(f.ended).toHaveBeenCalledWith(true);
+				expect(canMutate()).toBe(false);
+				await expect(answer()).rejects.toThrow();
+				expect(f.mutations).toEqual(["/v1/review/logout"]);
+			}
+			await f.access.exit();
+		},
+	);
+	it("requires a new status after every suspend, even with an older check pending", async () => {
+		const f = fixture();
+		const { canMutate } = await f.login();
+		const path = "/v1/messaging/status";
+		const first = Promise.withResolvers<Response>();
+		const second = Promise.withResolvers<Response>();
+		const entered = Promise.withResolvers<void>();
+		f.routes[path] = () => {
+			entered.resolve();
+			return first.promise;
+		};
+		const earlier = f.access.foreground();
+		await entered.promise;
+		const previous = f.signals.get(path);
+		f.access.suspend();
+		expect(previous?.aborted).toBe(true);
+		f.routes[path] = () => second.promise;
+		const latest = f.access.foreground();
+		first.resolve(ok(status()));
+		await earlier;
+		expect(canMutate()).toBe(false);
+		expect(f.calls.filter((p) => p === path)).toHaveLength(3);
+		second.resolve(ok(status()));
+		await latest;
+		expect(canMutate()).toBe(true);
+		await f.access.exit();
+	});
+	it.each(["admission", "foreground"])(
+		"aborts a partial status body at the existing deadline on %s",
+		async (stage) => {
+			vi.useFakeTimers();
+			const f = fixture();
+			if (stage === "foreground") await f.login();
+			const entered = Promise.withResolvers<void>();
+			const path = "/v1/messaging/status";
+			f.routes[path] = () => {
+				entered.resolve();
+				// The reader ignores abort: the gate must settle independently.
+				return new Response(
+					new ReadableStream({
+						start(controller) {
+							controller.enqueue(new TextEncoder().encode('{"result":'));
+						},
+					}),
+				);
+			};
+			const check =
+				stage === "admission"
+					? f.login().catch(() => null)
+					: f.access.foreground();
+			await entered.promise;
+			await vi.advanceTimersByTimeAsync(DEFAULT_TIMEOUT_MS - 1);
+			expect(f.ended).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+			await check;
+			expect(f.signals.get(path)?.aborted).toBe(true);
+			expect(f.ended).toHaveBeenCalledWith(true);
+			await f.access.exit();
+			expect(f.calls).toContain("/logout");
+			expect(f.calls).toContain("/v1/review/logout");
+		},
+	);
+	it("cancels a refusal without waiting for an error page", async () => {
+		const f = fixture();
+		await f.login();
+		const cancel = vi.fn();
+		f.routes["/v1/messaging/status"] = () =>
+			new Response(new ReadableStream({ cancel }), { status: 503 });
+		await f.access.foreground();
+		expect(cancel).toHaveBeenCalledOnce();
+		expect(f.signals.get("/v1/messaging/status")?.aborted).toBe(true);
+		expect(f.ended).toHaveBeenCalledWith(true);
+		await f.access.exit();
+	});
+	it("retires on an unsolicited Bridge status refusal even outside foreground verification", async () => {
+		const f = fixture();
+		const { bridge, canMutate } = await f.login();
+		f.routes["/v1/messaging/status"] = () =>
+			new Response(null, { status: 403 });
+		await bridge.actions.checkStatus();
+		expect(f.ended).toHaveBeenCalledWith(true);
+		expect(canMutate()).toBe(false);
+		await f.access.exit();
 	});
 	it("does not refresh or replay a revoked bearer on foreground", async () => {
 		const f = fixture();
@@ -309,6 +541,28 @@ describe("Android test workspace", () => {
 		expect(next.ended).not.toHaveBeenCalled();
 		await next.access.exit();
 	});
+	it("cannot reopen on a successful check that crosses expiry", async () => {
+		vi.useFakeTimers();
+		const f = fixture();
+		const { canMutate } = await f.login();
+		await vi.advanceTimersByTimeAsync(7_200_000 - 1);
+		const entered = Promise.withResolvers<void>();
+		const response = Promise.withResolvers<Response>();
+		const path = "/v1/messaging/status";
+		f.routes[path] = () => {
+			entered.resolve();
+			return response.promise;
+		};
+		const resume = f.access.foreground();
+		await entered.promise;
+		await vi.advanceTimersByTimeAsync(1);
+		expect(f.signals.get(path)?.aborted).toBe(true);
+		response.resolve(ok(status()));
+		await resume;
+		expect(canMutate()).toBe(false);
+		expect(f.ended).toHaveBeenCalledExactlyOnceWith(true);
+		await f.access.exit();
+	});
 	it("ends both scopes at the earlier deadline even without a foreground event", async () => {
 		vi.useFakeTimers();
 		const f = fixture();
@@ -333,7 +587,7 @@ describe("Android test workspace", () => {
 			const retiring = f.access.exit();
 			const next = fixture();
 			const newer = next.login();
-			deferred.resolve(path === "/login" ? redirect("/") : f.grant());
+			deferred.resolve(path === "/login" ? f.loginResponse() : f.grant());
 			await retiring;
 			expect(await old).toBeNull();
 			await newer;

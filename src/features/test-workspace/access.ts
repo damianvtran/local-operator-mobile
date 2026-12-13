@@ -86,20 +86,47 @@ function requireRedirect(response: Response, path: string) {
 		throw unavailable();
 }
 
-// The Android cookie jar outlives React. Queue cleanup behind any outstanding
-// login and before the next one, including across unmount/remount. A fresh
-// password is always required; a surviving cookie never grants entry.
-let jar = Promise.resolve();
-let owner: (() => void) | null = null;
-function serialize(operation: () => Promise<void>) {
-	const result = jar.then(operation);
-	jar = result.catch(() => undefined);
-	return result;
+// Expo Android forwards explicit request headers and exposes the manual 303's
+// raw response headers even with CookieJar.NO_COOKIES. Accept only the one
+// host-only session issued by reviewcompanion.server; never import a jar or
+// replay attributes, a second cookie, or a cookie supplied by an API response.
+const companionPair = /^__Host-review-companion=[a-f0-9]{64}$/;
+function loginSession(response: Response) {
+	requireRedirect(response, "/");
+	const [pair, ...attributes] = (response.headers.get("set-cookie") ?? "")
+		.split(";")
+		.map((part) => part.trim());
+	const expected = [
+		"Path=/",
+		`Max-Age=${lifetimeSeconds}`,
+		"HttpOnly",
+		"Secure",
+		"SameSite=Strict",
+	];
+	if (
+		!pair ||
+		!companionPair.test(pair) ||
+		attributes.length !== expected.length ||
+		!expected.every((part) => attributes.includes(part))
+	)
+		throw unavailable();
+	return pair;
 }
+
+function discard(response: Response) {
+	// A refusal may never finish streaming. Never await its untrusted body.
+	void response.body?.cancel().catch(() => undefined);
+}
+
+let owner: (() => void) | null = null;
 
 // Supplementary device safety state belongs to this viewer + organization only.
 // No SecureStore, shared block lists or sign-out cleanup in the hosted scope.
-function isolatedBlocks(accountId: string, tenantId: string): BlockStorage {
+function isolatedBlocks(
+	accountId: string,
+	tenantId: string,
+	assertWritable: () => void,
+): BlockStorage {
 	let people: BlockList = [];
 	const read = (viewer: string, tenant: string) => {
 		if (viewer !== accountId || tenant !== tenantId) throw unavailable();
@@ -108,6 +135,7 @@ function isolatedBlocks(accountId: string, tenantId: string): BlockStorage {
 	return {
 		read: async (viewer, tenant) => read(viewer, tenant),
 		async change(viewer, tenant, person, block) {
+			assertWritable();
 			const next = read(viewer, tenant).filter(
 				(p) => p.accountId !== person.accountId,
 			);
@@ -129,7 +157,11 @@ export function createTestAccess(
 	let stage: "start" | "pending" | "bridge" | "open" = "start";
 	let expires = Infinity;
 	let expiry: ReturnType<typeof setTimeout> | undefined;
+	let session: string | null = null;
 	let token: string | null = null;
+	let suspended = false;
+	let revision = 0;
+	const checks = new Set<AbortController>();
 	let bridge: ReturnType<typeof connectBridge> | null = null;
 	let pending: Promise<void> | undefined;
 	let cleanup: Promise<void> | undefined;
@@ -140,6 +172,19 @@ export function createTestAccess(
 			throw unavailable();
 		}
 	};
+
+	// Native dialogs, delayed handlers and automatic read receipts share this
+	// fence. The view mask alone cannot prevent a request leaving the device.
+	const canMutate = () => active() && stage === "open" && !suspended;
+	function assertWritable() {
+		assertCurrent();
+		if (!canMutate()) throw unavailable();
+	}
+	function suspend() {
+		suspended = true;
+		revision++;
+		for (const check of checks) check.abort();
+	}
 
 	function expireBy(deadline: number) {
 		expires = Math.min(deadline, expires);
@@ -160,25 +205,75 @@ export function createTestAccess(
 				headers.has("authorization") ||
 				headers.has("cookie") ||
 				(login
-					? init?.method !== "POST" || stage !== "pending"
-					: !relayPath.test(url.pathname))
+					? init?.method !== "POST" ||
+						stage !== "pending" ||
+						!!session ||
+						suspended
+					: !relayPath.test(url.pathname) || !session)
 			)
 				throw unavailable();
+			if (!login && init?.method !== "GET") assertWritable();
 			headers.set("origin", TEST_ORIGIN);
+			if (!login && session) headers.set("cookie", session);
 			const response = await fetchImpl(input, {
 				...init,
 				headers,
-				credentials: "include",
+				credentials: "omit",
 				redirect: login ? "manual" : "error",
 			});
-			if (response.status === 401) void exit(true);
-			assertCurrent();
-			if (login) requireRedirect(response, "/");
-			else if (response.status >= 300 && response.status < 400)
-				throw unavailable();
-			return response;
+			try {
+				// A late success belongs only to this generation's logout.
+				if (login) session = loginSession(response);
+				else if (response.status === 401 || response.status === 403)
+					void exit(true);
+				else if (response.status >= 300 && response.status < 400)
+					throw unavailable();
+				assertCurrent();
+				return response;
+			} catch (error) {
+				discard(response);
+				throw error;
+			}
 		},
 	});
+
+	// Hub's usual timeout stops at headers. Buffer only this admission read
+	// under the existing deadline, leaving parsing to the stock Hub client.
+	// Cancelling Expo's stream alone need not cancel a blocked OkHttp call.
+	async function readStatus(url: string, init: RequestInit) {
+		const check = new AbortController();
+		const abort = () => check.abort();
+		checks.add(check);
+		if (init.signal?.aborted) abort();
+		else init.signal?.addEventListener("abort", abort, { once: true });
+		try {
+			const { body } = await readWithDeadline(
+				fetchImpl,
+				url,
+				{ ...init, signal: check.signal },
+				DEFAULT_TIMEOUT_MS,
+				async (response) => {
+					if (response.status !== 200 || !active() || check.signal.aborted) {
+						discard(response);
+						if (
+							!check.signal.aborted &&
+							(response.status === 401 || response.status === 403)
+						)
+							void exit(true);
+						abort();
+						throw unavailable();
+					}
+					return response.text();
+				},
+			);
+			assertCurrent();
+			if (check.signal.aborted) throw unavailable();
+			return new Response(body);
+		} finally {
+			checks.delete(check);
+			init.signal?.removeEventListener("abort", abort);
+		}
+	}
 
 	function connectBridge(accountId: string, tenantId: string) {
 		const accessToken = async () => (active() ? token : null);
@@ -207,15 +302,21 @@ export function createTestAccess(
 						init?.method !== "GET")
 				)
 					throw unavailable();
-				const response = await fetchImpl(input, {
+				if (init?.method !== "GET") assertWritable();
+				const options = {
 					...init,
 					credentials: "omit",
 					redirect: "error",
-				});
+				} as const;
+				if (url.pathname === "/v1/messaging/status") {
+					return readStatus(url.href, options);
+				}
+				const response = await fetchImpl(input, options);
 				if (response.status === 401 || response.status === 403) void exit(true);
-				assertCurrent();
-				if (response.status >= 300 && response.status < 400)
+				if (!active() || (response.status >= 300 && response.status < 400)) {
+					discard(response);
 					throw unavailable();
+				}
 				return response;
 			},
 		});
@@ -241,10 +342,11 @@ export function createTestAccess(
 			hub: () => hub,
 			accessToken,
 			isolatedViewer: { accountId, tenantId },
-			blocks: isolatedBlocks(accountId, tenantId),
+			blocks: isolatedBlocks(accountId, tenantId, assertWritable),
 			dismissals: {
 				has: async () => dismissed,
 				set: async () => {
+					assertWritable();
 					dismissed = true;
 				},
 			},
@@ -256,10 +358,31 @@ export function createTestAccess(
 		};
 	}
 
+	// A cancelled login can still return a grant. Wait for this generation
+	// only, then detach the grant *before* attempting its best-effort revoke.
+	async function logout() {
+		if (!session) await pending?.catch(() => undefined);
+		const pair = session;
+		session = null;
+		if (!pair) return;
+		await readWithDeadline(
+			fetchImpl,
+			`${TEST_ORIGIN}/logout`,
+			{
+				method: "GET",
+				headers: { origin: TEST_ORIGIN, cookie: pair },
+				credentials: "omit",
+				redirect: "manual",
+			},
+			DEFAULT_TIMEOUT_MS,
+			async (response) => {
+				discard(response);
+				requireRedirect(response, "/login");
+			},
+		);
+	}
 	async function revoke() {
-		// A cancelled second login may still return a new grant. Revoke that
-		// exact grant, never a successor's and never a Radient credential.
-		await pending?.catch(() => undefined);
+		if (!token) await pending?.catch(() => undefined);
 		const grant = token;
 		token = null;
 		if (grant)
@@ -274,6 +397,7 @@ export function createTestAccess(
 				},
 				DEFAULT_TIMEOUT_MS,
 				async (response) => {
+					discard(response);
 					if (response.status !== 204) throw unavailable();
 				},
 			);
@@ -281,29 +405,13 @@ export function createTestAccess(
 	function exit(failed = false) {
 		if (retired) return cleanup;
 		retired = true;
+		suspend();
 		owner = null;
 		clearTimeout(expiry);
 		bridge?.actions.retire();
 		bridge?.avatars.clear();
-		const logout =
-			stage === "start"
-				? Promise.resolve()
-				: serialize(async () => {
-						await readWithDeadline(
-							fetchImpl,
-							`${TEST_ORIGIN}/logout`,
-							{
-								method: "GET",
-								headers: { origin: TEST_ORIGIN },
-								credentials: "include",
-								redirect: "manual",
-							},
-							DEFAULT_TIMEOUT_MS,
-							async (response) => requireRedirect(response, "/login"),
-						);
-					});
 		// Local retirement is unconditional, even when the network has gone away.
-		cleanup = Promise.allSettled([logout, revoke()]).then(() => undefined);
+		cleanup = Promise.allSettled([logout(), revoke()]).then(() => undefined);
 		ended(failed);
 		return cleanup;
 	}
@@ -323,7 +431,9 @@ export function createTestAccess(
 		if (!bridge) throw unavailable();
 		const [data] = await Promise.all([
 			verifyRelay(),
-			bridge.actions.checkStatus(),
+			// The store joins concurrent status reads. A resume must prove a
+			// fresh status, not reuse an earlier, pre-background admission.
+			stage === "open" ? bridge.hub.status() : bridge.actions.checkStatus(),
 		]);
 		const state = bridge.store.getState();
 		if (
@@ -335,22 +445,23 @@ export function createTestAccess(
 			throw unavailable();
 		assertCurrent();
 		void bridge.actions.refreshUnread();
-		return { ...data, relay, bridge };
+		return { ...data, relay, bridge, canMutate };
 	}
 	return {
 		exit,
 		active,
+		suspend,
 		async companion(password: string) {
 			assertCurrent();
-			if (stage !== "start" || !password) throw unavailable();
+			if (suspended || stage !== "start" || !password) throw unavailable();
 			stage = "pending";
 			try {
-				await serialize(async () => {
-					assertCurrent();
-					const start = Date.now();
-					if (!(await relay.login(password)).signedIn) throw unavailable();
+				const start = Date.now();
+				pending = relay.login(password).then(({ signedIn }) => {
+					if (!signedIn || !session) throw unavailable();
 					expireBy(start + lifetimeSeconds * 1000);
 				});
+				await pending;
 				await verifyRelay();
 				stage = "bridge";
 			} catch {
@@ -360,7 +471,7 @@ export function createTestAccess(
 		},
 		async team(password: string) {
 			assertCurrent();
-			if (stage !== "bridge" || !password) throw unavailable();
+			if (suspended || stage !== "bridge" || !password) throw unavailable();
 			stage = "pending";
 			const start = Date.now();
 			try {
@@ -376,7 +487,10 @@ export function createTestAccess(
 					},
 					DEFAULT_TIMEOUT_MS,
 					async (response) => {
-						if (response.status !== 200) throw unavailable();
+						if (response.status !== 200) {
+							discard(response);
+							throw unavailable();
+						}
 						const parsed = grantSchema.safeParse(await response.json());
 						if (!parsed.success) throw unavailable();
 						return parsed.data;
@@ -396,12 +510,18 @@ export function createTestAccess(
 			}
 		},
 		async foreground() {
+			suspend();
+			const request = revision;
 			try {
 				assertCurrent();
 				if (stage === "open") await verify();
 				else if (stage === "bridge") await verifyRelay();
+				else if (stage === "pending") throw unavailable();
+				assertCurrent();
+				if (request === revision) suspended = false;
 			} catch {
-				void exit(true);
+				// A newer transition already cancelled this verification.
+				if (request === revision) void exit(true);
 			}
 		},
 	};

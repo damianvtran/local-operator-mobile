@@ -1,5 +1,5 @@
 import { randomUUID } from "expo-crypto";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import type {
 	PromptImage,
@@ -21,6 +21,7 @@ import {
 	composerCopy,
 } from "@/features/session/composer";
 import { pendingView } from "@/features/session/pending";
+import { projectedCommandIds } from "@/features/session/pending-echo";
 import { streamingRowId } from "@/features/session/projection";
 import { t } from "@/i18n";
 import type { CommandBody } from "@/relay";
@@ -31,6 +32,8 @@ import { Button } from "@/ui/components/button";
 import { Screen } from "@/ui/components/screen";
 import { Sheet } from "@/ui/components/sheet";
 import type { Workspace } from "./access";
+
+type Instruction = Extract<CommandBody, { op: "prompt" | "steer" }>;
 
 /** Use the actual relay projection and stock transcript, pending request and
  * composer. Never join the durable outbox or restore a draft written under a
@@ -59,7 +62,24 @@ export function Conversation({
 	const live = useRef(true);
 	const sending = useRef(false);
 	const revision = useRef(0);
-	const pendingId = useRef<string | null>(null);
+	const draftRevision = revision.current;
+	const instruction = useRef<Instruction | null>(null);
+	const change = useCallback(() => {
+		revision.current++;
+		instruction.current = null;
+		setError(null);
+	}, []);
+	const settle = useCallback(
+		(sent: CommandBody) => {
+			// Either the ack or the projection can arrive first. An edit (even
+			// back to the same text) detaches the old receipt from this draft.
+			if (instruction.current !== sent) return;
+			change();
+			setDraft("");
+			setImages([]);
+		},
+		[change],
+	);
 	const streaming = projection?.streaming === true;
 	const pending = projection?.pending;
 	const model =
@@ -79,6 +99,12 @@ export function Conversation({
 		const stream = relay.sessionStream(id, {
 			onFrame(frame) {
 				if (frame.kind === "projection" && frame.data.session_id === id) {
+					const sent = instruction.current;
+					if (
+						sent &&
+						projectedCommandIds(frame.data.transcript).has(sent.command_id)
+					)
+						settle(sent);
 					setProjection(frame.data);
 					setOffline(false);
 				} else if (frame.kind !== "ignorable") setOffline(true);
@@ -93,15 +119,11 @@ export function Conversation({
 		});
 		stream.connection.start();
 		return () => stream.stop();
-	}, [id, relay, retry]);
+	}, [id, relay, retry, settle]);
 
-	const change = () => {
-		revision.current++;
-		pendingId.current = null;
-		setError(null);
-	};
-	const dispatch = async (command: CommandBody, clear = false) => {
-		if (sending.current || offline || !live.current) return;
+	const dispatch = async (command: CommandBody) => {
+		if (sending.current || offline || !live.current || !workspace.canMutate())
+			return;
 		sending.current = true;
 		const sent = revision.current;
 		setBusy(true);
@@ -114,16 +136,14 @@ export function Conversation({
 				if (!live.current) return;
 				session = created.session_id;
 				setId(session);
+				if (revision.current !== sent) return;
 			}
 			const ack = await relay.command(session, command);
 			if (ack.refused) throw new Error("Command refused");
-			if (clear && revision.current === sent) {
-				change();
-				setDraft("");
-				setImages([]);
-			}
+			settle(command);
 		} catch {
-			setError(composerCopy().continuationError);
+			// A lost HTTP response after a projected receipt is not a new failure.
+			if (revision.current === sent) setError(composerCopy().continuationError);
 		} finally {
 			sending.current = false;
 			setBusy(false);
@@ -157,20 +177,27 @@ export function Conversation({
 		}
 	};
 	const send = () => {
-		if (pending || attaching || (!draft.trim() && !images.length)) return;
-		// A second explicit tap after an ambiguous delivery keeps its receipt
-		// identity, but an edit is a new instruction. No automatic replays.
-		pendingId.current ??= randomUUID();
-		void dispatch(
-			{
-				op: chooseOp(streaming),
-				command_id: pendingId.current,
-				text: draft.trim(),
-				input_mode: "typed",
-				...(images.length ? { images } : {}),
-			},
-			true,
-		);
+		if (
+			pending ||
+			attaching ||
+			sending.current ||
+			offline ||
+			!workspace.canMutate() ||
+			draftRevision !== revision.current ||
+			(!draft.trim() && !images.length)
+		)
+			return;
+		// The UUID identifies the whole body. In particular, a retry after
+		// streaming ends must still be the original steer, never a prompt.
+		const command: Instruction = instruction.current ?? {
+			op: chooseOp(streaming),
+			command_id: randomUUID(),
+			text: draft.trim(),
+			input_mode: "typed",
+			...(images.length ? { images } : {}),
+		};
+		instruction.current = command;
+		void dispatch(command);
 	};
 	const openHelper = async (job: string) => {
 		if (!id) return;
@@ -210,6 +237,7 @@ export function Conversation({
 				) : null}
 				{projection ? (
 					<TranscriptList
+						ephemeral
 						testID={SURFACE.sessionTranscript}
 						sessionId={projection.session_id}
 						entries={projection.transcript}

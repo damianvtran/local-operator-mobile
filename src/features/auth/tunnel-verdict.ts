@@ -18,7 +18,7 @@
  * as `{address}`/`{scheme}`/`{command}`, never copy. Server text (`detail`,
  * `refused.detail`) passes through untranslated.
  *
- * **Refused addresses (M3 S2b-2b).** The validator in `src/connection/profile.ts`
+ * **Refused addresses (M3 S2b-2b).** The app validator in `src/connection`
  * returns a `RouteInvalidCode`, not English, and `routeInvalidSentence` below is
  * the one place a code becomes copy — for the `invalid` verdict and for the
  * connect path in `connection-provider.tsx` alike.
@@ -29,7 +29,7 @@ const RELAY_LOOPBACK = "127.0.0.1:4098";
 
 /* Type-only: `@/connection` (the barrel) imports `react-native`, which this
  *  Node-tested module must not load; the import is erased at build time. */
-import type { RouteInvalidCode } from "@/connection/profile";
+import type { RouteInvalidCode } from "@/connection";
 import { t } from "@/i18n";
 import type { SentencePlatform } from "@/lib/platform";
 import { RelayError } from "@/relay";

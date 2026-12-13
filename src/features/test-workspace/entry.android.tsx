@@ -17,6 +17,7 @@ import { Alert } from "@/ui/components/alert";
 import { Button } from "@/ui/components/button";
 import { IconButton } from "@/ui/components/icon-button";
 import { Input } from "@/ui/components/input";
+import { ModalCoveredContext } from "@/ui/components/modal-stack-entry";
 import { Screen } from "@/ui/components/screen";
 import {
 	canEnterWorkspace,
@@ -94,7 +95,8 @@ function WorkspaceScreen({
 		const subscription = AppState.addEventListener("change", (state) => {
 			const request = ++revision;
 			setChecking(true);
-			if (state === "active")
+			if (state !== "active") access.suspend();
+			else
 				void access.foreground().then(() => {
 					if (request === revision && access.active()) setChecking(false);
 				});
@@ -163,7 +165,9 @@ function WorkspaceScreen({
 					pointerEvents={checking ? "none" : "auto"}
 					importantForAccessibility={checking ? "no-hide-descendants" : "auto"}
 				>
-					<LiveWorkspace workspace={workspace} close={close} />
+					<ModalCoveredContext.Provider value={checking}>
+						<LiveWorkspace workspace={workspace} close={close} />
+					</ModalCoveredContext.Provider>
 					{checking && (
 						<View className="absolute inset-0 items-center justify-center bg-canvas">
 							<Text className="text-body text-ink">

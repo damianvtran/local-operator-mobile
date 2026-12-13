@@ -111,7 +111,7 @@ import { BlockBoundary } from "./block-boundary";
 import { BridgeComposerDock } from "./composer-dock";
 import { BridgeThreadDrawerButton } from "./drawer-adapter";
 import { useEmbeddedBridge } from "./embedded";
-import { BridgeBack, BridgeGate } from "./gate";
+import { BridgeGate } from "./gate";
 import { useRememberedThread } from "./last-target-hooks";
 import { buildMentionCandidates, memberKeys } from "./mentions/candidates";
 import {
@@ -822,13 +822,14 @@ function ThreadContent({
 				focusNow.current = false;
 				setFocused(false);
 				suspendMentions();
-				setWatchedThread(null);
+				if (!embedded) setWatchedThread(null);
 			};
-		}, [suspendMentions]),
+		}, [suspendMentions, embedded]),
 	);
 	useEffect(() => {
 		if (!focused || !active || !admitted || !conversationId) return;
-		setWatchedThread({ tenantId, conversationId });
+		// The notification watch belongs to the ordinary account, even on blur.
+		if (!embedded) setWatchedThread({ tenantId, conversationId });
 		void actions.loadThread(tenantId, conversationId);
 		// Hub messages do not ride the computer's relay stream. Poll only the visible,
 		// active thread, so another sender appears even with the laptop closed.
@@ -838,9 +839,9 @@ function ThreadContent({
 		}, 20_000);
 		return () => {
 			clearInterval(timer);
-			setWatchedThread(null);
+			if (!embedded) setWatchedThread(null);
 		};
-	}, [focused, active, admitted, conversationId, tenantId, actions]);
+	}, [focused, active, admitted, conversationId, tenantId, actions, embedded]);
 	const list = useRef<FlatList<model.ThreadItem>>(null);
 	const [positioned, setPositioned] = useState(false);
 	/* A newer message arrived while the reader's own scroll held the list or
@@ -1228,7 +1229,7 @@ function ThreadContent({
 			 *  (`app/(app)/session/[id].tsx`), opened straight into the drawer's
 			 *  Team Bridge mode so the channel list is one tap away; a channel
 			 *  picked there REPLACES this thread (`useOpenTarget`). */
-			headerLeading={embedded ? <BridgeBack /> : <BridgeThreadDrawerButton />}
+			headerLeading={<BridgeThreadDrawerButton />}
 			headerAction={
 				admitted ? (
 					// Icon-only so a 390 px header gives the channel name the width the
