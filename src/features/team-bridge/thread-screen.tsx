@@ -145,6 +145,7 @@ import {
 	landingRenderCount,
 	showsMetadataOverlay,
 	type ThreadViewport,
+	threadEmptyComponent,
 } from "./thread-viewport";
 import { useThreadAnchor } from "./use-thread-anchor";
 
@@ -1509,12 +1510,13 @@ function ThreadContent({
 											)}
 										</View>
 									}
-									ListEmptyComponent={
+									ListEmptyComponent={threadEmptyComponent(
+										Platform.OS,
 										conversationId &&
-										(!thread ||
-											thread.state === "idle" ||
-											thread.state === "loading" ||
-											anchorState.pending) ? (
+											(!thread ||
+												thread.state === "idle" ||
+												thread.state === "loading" ||
+												anchorState.pending) ? (
 											<View
 												className="gap-3 px-4 py-6"
 												testID={SURFACE.teamBridgeThreadEmpty}
@@ -1535,8 +1537,8 @@ function ThreadContent({
 														: t("mobile.team_bridge.thread.messages_empty")}
 												</Text>
 											</View>
-										)
-									}
+										),
+									)}
 								/>
 								<BridgeComposerDock
 									/* The agent composer's dock, not a footer bar (operator,
