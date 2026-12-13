@@ -54,6 +54,7 @@ const retained: CompletionAttention = {
 };
 const entry = { id: "a4", final: true, text_complete: true } as TranscriptEntry;
 const visible = { sessionId: "abc", anchorId: "a4", token: "reply" };
+const reader = (anchor: typeof visible) => ({ current: () => anchor });
 const projection = (attention: CompletionAttention) =>
 	({
 		session_id: "abc",
@@ -78,7 +79,7 @@ async function draw(overrides: Partial<CompletionAckInput> = {}) {
 				endpoints: client,
 				projection: projection(retained),
 				entries: [entry],
-				visibleAnchor: visible,
+				anchorReader: reader(visible),
 				blocked: false,
 				...overrides,
 			}),
@@ -123,10 +124,10 @@ afterEach(async () => {
 });
 
 it("never inherits visibility across sessions, anchors, tokens, background or covered views", async () => {
-	await draw({ visibleAnchor: null });
-	await draw({ visibleAnchor: { ...visible, sessionId: "other" } });
-	await draw({ visibleAnchor: { ...visible, anchorId: "a7" } });
-	await draw({ visibleAnchor: { ...visible, token: "previous" } });
+	await draw({ anchorReader: { current: null } });
+	await draw({ anchorReader: reader({ ...visible, sessionId: "other" }) });
+	await draw({ anchorReader: reader({ ...visible, anchorId: "a7" }) });
+	await draw({ anchorReader: reader({ ...visible, token: "previous" }) });
 	await draw({ blocked: true });
 	await draw({
 		projection: projection({ ...retained, human_unread_supported: undefined }),
@@ -146,6 +147,33 @@ it("never inherits visibility across sessions, anchors, tokens, background or co
 	host.listener?.("active");
 	await draw();
 	await draw();
+	expect(requests).toEqual([
+		[
+			"https://synthetic.example.invalid/api/sessions/abc/seen",
+			"POST",
+			{ completion_token: "reply", target: "human_unread" },
+		],
+	]);
+});
+
+it("does not follow a targeted read with a broad read of the refreshed ambient head", async () => {
+	const before: CompletionAttention = {
+		...retained,
+		revision: [2, 0],
+		human_unread: { ...human, sequence: 1 },
+	};
+	answer = { ...before, revision: [2, 1], human_unread: null };
+	const rows = [entry, { ...entry, id: "a7" }];
+	await draw({
+		projection: { ...projection(before), transcript: rows },
+		entries: rows,
+	});
+	// Even seeing B after A's receipt has landed cannot authorize reading B.
+	await draw({
+		projection: { ...projection(answer), transcript: rows },
+		entries: rows,
+		anchorReader: reader({ ...visible, anchorId: "a7", token: "ambient" }),
+	});
 	expect(requests).toEqual([
 		[
 			"https://synthetic.example.invalid/api/sessions/abc/seen",

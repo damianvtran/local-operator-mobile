@@ -64,6 +64,9 @@ export interface VisibleAnchor {
 	token: string;
 }
 
+/** Only the mounted marker can sample its position at the instant of an ack. */
+export type AnchorReader = () => VisibleAnchor | null;
+
 export interface ViewCompletion {
 	token: string;
 	anchorId: string;
@@ -95,8 +98,11 @@ export function completionForView(
 	const [latestSequence, read] = attention.revision;
 	if (latestSequence === read) return null;
 	const human = attention.human_unread;
+	// An explicit null settles the human lane even if a later automatic head
+	// remains unseen. Only a legacy projection omits the lane entirely.
+	if (human === null) return null;
 	const current = attention.completion_token;
-	if (!human)
+	if (human === undefined)
 		return current && attention.anchor_id
 			? { token: current, anchorId: attention.anchor_id, latestSequence }
 			: null;
@@ -208,8 +214,8 @@ export function mayAcknowledge(gates: AckGates): boolean {
  * stand-in for the web's occlusion check.
  *
  * The web confirms every attempt with `document.elementFromPoint`, and its
- * sheets are full-column scrims, so an open sheet blocks by OCCLUSION. This
- * build measures no DOM (`completion-visibility.ts`), which makes this set the
+ * sheets are full-column scrims, so an open sheet blocks by OCCLUSION. The
+ * native viewport measures bounds, not occlusion, which makes this set the
  * ONLY overlay channel the gate has: every sheet the screen can open over the
  * transcript must appear here, or the 500 ms loop acknowledges a completion
  * nobody could see (review round 2, R2-2 — the asks and slash sheets were the

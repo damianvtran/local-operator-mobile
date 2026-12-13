@@ -37,7 +37,7 @@
  */
 
 import { useIsFocused } from "expo-router";
-import { useEffect, useRef } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 import { AppState } from "react-native";
 
 import type { SessionProjection, TranscriptEntry } from "@/contracts";
@@ -45,6 +45,7 @@ import {
 	ACK_CHECK_MS,
 	ACK_FAILURES_BEFORE_BACKOFF,
 	type AckGates,
+	type AnchorReader,
 	attentionRecord,
 	completionAnchorEntry,
 	completionForView,
@@ -52,7 +53,6 @@ import {
 	mayAcknowledge,
 	retryDelayMs,
 	settlesCompletion,
-	type VisibleAnchor,
 } from "@/features/session/completion-ack";
 import { entryComplete } from "@/features/session/completion-visibility";
 import type { RelayEndpoints } from "@/relay";
@@ -68,7 +68,7 @@ export interface CompletionAckInput {
 	 *  resolves (`completionAnchorEntry`, issue #322). */
 	entries: readonly TranscriptEntry[];
 	/** A visibility reading is evidence only for the row actually measured. */
-	visibleAnchor: VisibleAnchor | null;
+	anchorReader: RefObject<AnchorReader | null>;
 	/** A sheet or panel is open (models, effort, asks, slash, todos/subagents). */
 	blocked: boolean;
 }
@@ -78,7 +78,7 @@ export const useCompletionAck = ({
 	endpoints,
 	projection,
 	entries,
-	visibleAnchor,
+	anchorReader,
 	blocked,
 }: CompletionAckInput): void => {
 	/* The latest render, read per attempt rather than closed over — the desktop
@@ -89,7 +89,7 @@ export const useCompletionAck = ({
 		endpoints,
 		projection,
 		entries,
-		visibleAnchor,
+		anchorReader,
 		blocked,
 	});
 	liveRef.current = {
@@ -97,7 +97,7 @@ export const useCompletionAck = ({
 		endpoints,
 		projection,
 		entries,
-		visibleAnchor,
+		anchorReader,
 		blocked,
 	};
 
@@ -166,7 +166,7 @@ export const useCompletionAck = ({
 			const client = live.endpoints;
 			const current = attentionRecord(live.projection);
 			const observed = completionForView(current);
-			const visible = live.visibleAnchor;
+			const visible = live.anchorReader.current?.();
 			if (
 				!observed ||
 				!visible ||

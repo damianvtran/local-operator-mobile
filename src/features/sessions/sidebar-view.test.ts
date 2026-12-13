@@ -200,6 +200,32 @@ describe("attention sections", () => {
 			),
 		);
 
+	it("promotes only an idle peer queue, leaving work, pins and real gates in place", () => {
+		const peer = {
+			locality: "remote",
+			reachable: true,
+			pending_queued: true,
+			pending: null,
+			live_state: "idle",
+			running: false,
+		} as const;
+		expect(
+			arrange([
+				row("idle", peer),
+				row("busy", { ...peer, live_state: "busy", running: true }),
+				row("gate", { ...peer, pending: "approval" }),
+				row("pin", { ...peer, pinned: true }),
+				row("offline", { ...peer, reachable: false }),
+				row("local", { pending_queued: true }),
+			]),
+		).toEqual([
+			["pinned", ["pin"]],
+			["unread", ["idle"]],
+			["running", ["gate", "busy"]],
+			["older", ["offline", "local"]],
+		]);
+	});
+
 	it("keeps pins, work and gates in place and promotes each resting conversation once", () => {
 		const rows = [
 			row("pin-b", { ...reply, pinned: true, pin_order: 1, running: true }),

@@ -165,15 +165,38 @@ describe("independent sidebar marks", () => {
 				.unread,
 		).toBe(true);
 	});
+	it("treats a peer queue as a question only, with no local read or timestamp", () => {
+		const peer = remoteSession({
+			pending_queued: true,
+			...direct,
+			asks_open: 5,
+			ask_opened_at_ms: 23,
+		});
+		expect(sidebarAttention(peer)).toEqual({
+			focused: true,
+			peerQuestion: true,
+			unread: false,
+			error: false,
+			asks: 0,
+			atMs: 0,
+		});
+		expect(rowMark(peer)).toBe("idle");
+		expect(rowMark({ ...peer, running: true })).toBe("running");
+		expect(rowMark({ ...peer, pending: "approval" })).toBe("decision");
+	});
 	it("does not invent attention from stale, remote, negative or routine activity", () => {
 		for (const item of [
 			session({ ...direct, unseen: false }),
 			session({ unseen: true, human_unread: null, completion_kind: "error" }),
 			session({ asks_open: -1, ask_opened_at_ms: 500, agent_unread_at_ms: -3 }),
 			remoteSession({ ...direct, agent_unread_at_ms: 10, asks_open: 4 }),
+			remoteSession({ pending_queued: true, reachable: false }),
+			remoteSession({ pending_queued: true, pending: "approval" }),
+			session({ pending_queued: true }),
 		]) {
 			expect(sidebarAttention(item)).toEqual({
 				focused: false,
+				peerQuestion: false,
 				unread: false,
 				error: false,
 				asks: 0,

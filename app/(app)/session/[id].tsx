@@ -34,10 +34,10 @@ import {
 import { askBarLabel, blockingPending } from "@/features/session/asks";
 import { bridgeCardBodyServed } from "@/features/session/bridge-card-body";
 import {
+	type AnchorReader,
 	attentionRecord,
 	completionForView,
 	overlaysBlocked,
-	type VisibleAnchor,
 } from "@/features/session/completion-ack";
 import { ActivityCounts } from "@/features/session/components/activity-counts";
 import { AskBar } from "@/features/session/components/ask-bar";
@@ -545,12 +545,9 @@ function Session() {
 	const composerCompaction = useMemo(() => createComposerCompaction(), []);
 	useEffect(() => () => composerCompaction.dispose(), [composerCompaction]);
 
-	/** Whether the completion's anchor row bottom is inside the transcript's
-	 *  viewport — measured by `TranscriptList` (the list owns the geometry; this
-	 *  screen only carries the answer to the ack gate). */
-	const [visibleAnchor, setVisibleAnchor] = useState<VisibleAnchor | null>(
-		null,
-	);
+	// Read the mounted marker at dispatch: React state can still hold the
+	// preceding window's measurement when a sheet closes and a row unmounts.
+	const anchorReader = useRef<AnchorReader | null>(null);
 	const drawer = useWorkspaceDrawer();
 	const completion = completionForView(attentionRecord(runtime.projection));
 
@@ -786,7 +783,7 @@ function Session() {
 	 *  screen while the app is foregrounded on this session (ADR 0006 §1.3).
 	 *  A sheet (models, effort, asks, slash) or either panel counts as
 	 *  `blocked`, exactly like the web's gate list — a completion behind an
-	 *  overlay has not been read. This build measures no DOM, so the overlay set
+	 *  overlay has not been read. The marker measures bounds, not occlusion, so this set
 	 *  is its ONLY occlusion channel; it lives in `overlaysBlocked`, and a test
 	 *  walks it (review round 2, R2-2). */
 	useCompletionAck({
@@ -794,7 +791,7 @@ function Session() {
 		endpoints: runtime.source.endpoints,
 		projection: runtime.projection,
 		entries: runtime.entries,
-		visibleAnchor,
+		anchorReader,
 		// A cached projection, another device or a covered screen is not a view.
 		blocked:
 			!runtime.turnActionsReady ||
@@ -1395,7 +1392,7 @@ function Session() {
 							}
 							anchorId={completion?.anchorId ?? null}
 							anchorToken={completion?.token ?? null}
-							onAnchorVisible={setVisibleAnchor}
+							anchorReader={anchorReader}
 							// The scroll signal the edge fades and the transient rail both read
 							// (design items 8 and 10).
 							presence={scrollPresence}

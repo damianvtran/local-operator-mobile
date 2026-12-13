@@ -199,6 +199,7 @@ export const SessionRow = memo(function SessionRow({
 				remote
 					? {
 							device: remoteDeviceLabel(session),
+							queuedQuestion: attention.peerQuestion,
 							reachable: session.reachable !== false,
 							indicatorTestID: remoteSessionRowId(session.session_id),
 						}

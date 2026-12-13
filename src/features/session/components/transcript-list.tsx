@@ -1,5 +1,6 @@
 import {
 	memo,
+	type RefObject,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -20,7 +21,7 @@ import {
 import { KeyboardGestureArea } from "react-native-keyboard-controller";
 
 import type { TranscriptEntry } from "@/contracts";
-import type { VisibleAnchor } from "@/features/session/completion-ack";
+import type { AnchorReader } from "@/features/session/completion-ack";
 import { anchorBottomVisible } from "@/features/session/completion-visibility";
 import type { BridgeBodyLoader } from "@/features/session/components/bridge-card-body";
 import { GroupGuides } from "@/features/session/components/group-guides";
@@ -287,9 +288,8 @@ export type TranscriptListProps = {
 	anchorId?: string | null;
 	/** Never send geometry for a decorative anchor without a receipt token. */
 	anchorToken?: string | null;
-	/** Report the exact visible row, not a boolean a different reply could
-	 * inherit before its own measurement. Null means outside or unknown. */
-	onAnchorVisible?: (visible: VisibleAnchor | null) => void;
+	/** Read only at receipt time. The mounted marker owns this callback. */
+	anchorReader?: RefObject<AnchorReader | null>;
 	/** The landed find hit: its row wears the selection wash while it is the
 	 *  current hit, and nothing otherwise. A colour wash alone is never the
 	 *  only signal — the find bar's `n of m` and the results list's selected
@@ -452,7 +452,7 @@ interface MeasuredTranscriptItemProps {
 	gapMarker: React.ReactElement | null;
 	isHighlighted: boolean;
 	isStreaming: boolean;
-	isAnchor: boolean;
+	anchorRef?: (node: View | null) => void;
 	rowDisclosure: RowDisclosure | undefined;
 	activeStartedAtMs: number | undefined;
 	projectionPid: number;
@@ -479,7 +479,7 @@ interface MeasuredTranscriptItemProps {
  * Memoised per-row measuring wrapper for `FlatList`.
  *
  * Isolating per-item state (`isStreaming`, `isHighlighted`, `rowDisclosure`,
- * `isAnchor`) and binding `ref` / `onLayout` inside this component ensures that
+ * `anchorRef`) and binding `ref` / `onLayout` inside this component ensures that
  * toggling one disclosure, moving a find highlight, or streaming tokens on the
  * tail row only reconciles the affected row instead of every visible cell.
  */
@@ -492,7 +492,7 @@ const MeasuredTranscriptItem = memo(function MeasuredTranscriptItem({
 	gapMarker,
 	isHighlighted,
 	isStreaming,
-	isAnchor,
+	anchorRef,
 	rowDisclosure,
 	activeStartedAtMs,
 	projectionPid,
@@ -612,8 +612,12 @@ const MeasuredTranscriptItem = memo(function MeasuredTranscriptItem({
 					/>
 				</ChartDataResizeContext.Provider>
 			</GroupInsetContext.Provider>
-			{isAnchor ? (
-				<View testID={completionAnchorId(item.id)} aria-hidden />
+			{anchorRef ? (
+				<View
+					ref={anchorRef}
+					testID={completionAnchorId(item.id)}
+					aria-hidden
+				/>
 			) : null}
 			{beat !== undefined && supplementClient !== undefined ? (
 				<View className="px-4">
@@ -716,22 +720,13 @@ export const TranscriptList = ({
 	sendMark = 0,
 	anchorId = null,
 	anchorToken = null,
-	onAnchorVisible,
+	anchorReader,
 	highlightId = null,
 	reveal = null,
 	presence,
 	compaction,
 	testID,
 }: TranscriptListProps) => {
-	// Geometry belongs to one owner and one completion. A same-reply frame
-	// must not report a visibility change (and re-render the screen) again.
-	const watchAnchor = useMemo(
-		() =>
-			anchorId && anchorToken
-				? { sessionId, anchorId, token: anchorToken }
-				: null,
-		[sessionId, anchorId, anchorToken],
-	);
 	// This reveal is optional; don't start one before the OS preference arrives.
 	const reduceMotion = useReducedMotion(true);
 	const { arrival, motion } = useStreamArrival(
@@ -1194,20 +1189,31 @@ export const TranscriptList = ({
 		[viewportPt, grouped.items.length],
 	);
 
-	/* ---------------------------------------------------- the anchor geometry --
-	 *
-	 * The ack gate needs one fact from this component — "the anchor row's bottom
-	 * is inside the viewport" — and it is computed HERE because this is where
-	 * the three inputs live: the scroll facts (onScroll/onContentSizeChange),
-	 * the viewport height (onLayout), and every row's measured height
-	 * (`measureRow`, fed by each row's onLayout). The decision itself is the
-	 * pure `anchorBottomVisible`, so the arithmetic that gates a read receipt
-	 * is testable without a renderer.
-	 *
-	 * The scroll path runs at frame rate, so NOTHING here writes state per
-	 * event: facts and heights live in refs, and only a FLIP of the boolean
-	 * reaches React (via `onAnchorVisible`). A flip is rare — it is what the
-	 * per-frame computation exists to find. */
+	/* The marker sits at the answer's actual end, before any supplement.
+	 * Padding, a variable footer and virtual spacers make tail arithmetic
+	 * unreliable. Sample the two host rects only when the gate checks, not
+	 * during every scroll/layout. Detaching a virtualized marker clears the
+	 * reader synchronously, even in the same commit that uncovers the list. */
+	const registerAnchor = useCallback(
+		(node: View | null) => {
+			if (!anchorReader) return;
+			if (!node || !anchorId || !anchorToken) {
+				anchorReader.current = null;
+				return;
+			}
+			anchorReader.current = () => {
+				const viewport = listRef.current?.getNativeScrollRef?.();
+				if (!viewport || !("getBoundingClientRect" in viewport)) return null;
+				return anchorBottomVisible(
+					node.getBoundingClientRect?.(),
+					viewport.getBoundingClientRect?.(),
+				)
+					? { sessionId, anchorId, token: anchorToken }
+					: null;
+			};
+		},
+		[anchorReader, sessionId, anchorId, anchorToken],
+	);
 	/** Scroll facts, updated in place on every scroll/content event. */
 	const factsRef = useRef({ contentPt: 0, offsetY: 0 });
 	/** Measured row heights, keyed by entry id. Persisted across repaints so an
@@ -1218,35 +1224,20 @@ export const TranscriptList = ({
 	 *  mutated in place and cannot be a dependency, so a version is. */
 	const heightsVersionRef = useRef(0);
 	/** The offset table `getItemLayout` answers from, rebuilt when the row list
-	 *  changes identity or a row has been measured since it was built. It carries
-	 *  THREE facts from one pass, because they are all functions of the same row
-	 *  list and rebuilding any of them separately would be the same walk again:
-	 *  the prefix-summed offsets, the id→index map, and how many rows before each
-	 *  index are still unmeasured. */
+	 *  changes identity or a row has been measured since it was built. The web
+	 *  scroll anchor shares the same offsets and id→index map. */
 	const layoutTable = useRef<{
 		rows: unknown;
 		version: number;
 		offsets: number[];
 		index: Map<string, number>;
-		unmeasuredPrefix: number[];
 	}>({
 		rows: null,
 		version: -1,
 		offsets: [],
 		index: new Map(),
-		unmeasuredPrefix: [0],
 	});
 	/**
-	 * The geometry cache, and why the scroll path has to be O(1).
-	 *
-	 * `recompute` runs on EVERY scroll event — roughly every 16 ms while a finger
-	 * is on the glass — and it used to answer "where is the anchor" by walking
-	 * the rows after it. That is O(n) per frame for a question the offset table
-	 * already knows: the anchor's index is a Map lookup, and the mass below it is
-	 * one subtraction of two prefix sums. The unmeasured count is what keeps the
-	 * original rule honest — a row after the anchor that has never laid out leaves
-	 * the distance unknown, and unknown must never read as "visible".
-	 *
 	 * One walk, shared: `getItemLayout` calls this for every row of a batch and
 	 * gets the cache back, and the offset table is invalidated by the measurement
 	 * version (`heightsRef` is mutated in place, so it cannot be a dependency).
@@ -1264,29 +1255,18 @@ export const TranscriptList = ({
 					heightsRef.current,
 				);
 				const index = new Map<string, number>();
-				const unmeasuredPrefix = new Array<number>(count + 1);
-				unmeasuredPrefix[0] = 0;
 				for (let at = 0; at < count; at += 1) {
 					const id = rows?.[at]?.id;
 					if (id !== undefined && !index.has(id)) index.set(id, at);
-					unmeasuredPrefix[at + 1] =
-						(unmeasuredPrefix[at] ?? 0) +
-						(heightsRef.current.has(id ?? "") ? 0 : 1);
 				}
 				cache.index = index;
-				cache.unmeasuredPrefix = unmeasuredPrefix;
 			}
 			return cache;
 		},
 		[],
 	);
-	const lastAnchorVisibleRef = useRef<VisibleAnchor | null>(null);
-	/* Latest props read by `recompute`, which must be stable: a re-created scroll
-	 * handler is fine, but the refs keep the decision ONE function. */
-	const watchAnchorRef = useRef(watchAnchor);
-	watchAnchorRef.current = watchAnchor;
-	/* The plan's items, not the raw entries: the anchor's position is computed
-	 * over what is RENDERED (see `recompute`), and this is that list. */
+
+	/* The web scroll anchor and reveal jumps follow the rendered plan, not the raw entries. */
 	const itemsRef = useRef<readonly TranscriptItem[]>(grouped.items);
 	itemsRef.current = grouped.items;
 	/* Which row the reader is looking at, captured before an older page is
@@ -1366,80 +1346,11 @@ export const TranscriptList = ({
 	// Event snapshots must not be overwritten by onLayout before onScroll gets them.
 	const previousScrollGeometry = useRef({ viewport: 0, content: 0 });
 	viewportRef.current = viewportPt;
-	const onAnchorVisibleRef = useRef(onAnchorVisible);
-	onAnchorVisibleRef.current = onAnchorVisible;
-
-	const recompute = useCallback(() => {
-		const watched = watchAnchorRef.current;
-		const anchor = watched?.anchorId ?? null;
-		const report = (visible: boolean) => {
-			const measured = visible ? watched : null;
-			if (lastAnchorVisibleRef.current === measured) return;
-			lastAnchorVisibleRef.current = measured;
-			onAnchorVisibleRef.current?.(measured);
-		};
-		if (anchor === null) {
-			report(false);
-			return;
-		}
-		/* The walk runs over the RENDERED items, not the wire rows: a condensed
-		 * turn's hidden rows take no space, so counting them (or waiting for
-		 * heights they never get) would misreport where the anchor sits. Every
-		 * item AFTER the anchor must have a measured height, or the anchor's
-		 * position relative to the content's end is unknown — and unknown must
-		 * never read as "visible" (see `anchorBottomVisible`). */
-		const rows = itemsRef.current;
-		const geometry = geometryFor(rows);
-		const at = geometry.index.get(anchor) ?? -1;
-		if (at < 0) {
-			report(false);
-			return;
-		}
-		const count = rows.length;
-		const missing =
-			(geometry.unmeasuredPrefix[count] ?? 0) -
-			(geometry.unmeasuredPrefix[at + 1] ?? 0);
-		const afterHeight =
-			missing > 0
-				? null
-				: (geometry.offsets[count] ?? 0) - (geometry.offsets[at + 1] ?? 0);
-		const facts = factsRef.current;
-		report(
-			anchorBottomVisible({
-				tailDistance: facts.contentPt - facts.offsetY - viewportRef.current,
-				viewportPt: viewportRef.current,
-				afterHeight,
-				anchorRendered: heightsRef.current.has(anchor),
-			}),
-		);
-	}, [geometryFor]);
-
-	/**
-	 * The per-row `onLayout` storm, coalesced to one recompute per frame.
-	 *
-	 * WHY. Opening a transcript lays out every mounted row in a burst (and a
-	 * streaming answer re-lays out its row every few frames). Each of those used to
-	 * run the anchor walk immediately, so a window full of rows walked once per row
-	 * inside one frame to answer a question whose answer cannot change before that
-	 * frame is painted anyway. Every OTHER path still runs the walk synchronously —
-	 * the scroll handler, a new frame's rows, the list's own layout event — so the
-	 * first truthful reading is never late; only the redundant repeats inside one
-	 * frame are dropped.
-	 */
-	const recomputeFrameRef = useRef<number | null>(null);
-	const scheduleRecompute = useCallback(() => {
-		if (recomputeFrameRef.current !== null) return;
-		recomputeFrameRef.current = requestAnimationFrame(() => {
-			recomputeFrameRef.current = null;
-			recompute();
-		});
-	}, [recompute]);
 
 	/** One row's laid-out height arrived. Heights change while text streams, so
 	 *  a re-measure overwrites — the latest layout is the truth. The height is
 	 *  written SYNCHRONOUSLY, because the layout cache `getItemLayout` answers from
-	 *  must be current before the next scroll request is computed; only the
-	 *  downstream recompute is deferred (see `scheduleRecompute`). */
+	 *  must be current before the next scroll request is computed. */
 	const measureRow = useCallback(
 		(id: string, height: number) => {
 			heightsRef.current.set(id, height);
@@ -1459,9 +1370,8 @@ export const TranscriptList = ({
 				bottomMark.current = next;
 			}
 			restoreWebAnchor();
-			scheduleRecompute();
 		},
-		[noteArrival, scheduleRecompute, restoreWebAnchor],
+		[noteArrival, restoreWebAnchor],
 	);
 
 	/* A session switch starts the geometry over: heights belong to the rows that
@@ -1493,8 +1403,7 @@ export const TranscriptList = ({
 				: JUMP_CUE_AT_TAIL,
 		);
 		bottomMark.current = NO_BOTTOM;
-		recompute();
-	}, [sessionId, recompute, scrollAnchor, applyCue]);
+	}, [sessionId, scrollAnchor, applyCue]);
 
 	/* A FIND LANDING OPENS THE ROW IT LANDS ON (UX round 1, U2): a hit on line 3
 	 *  of a folded peer message landed on a one-line summary without the word.
@@ -1660,9 +1569,6 @@ export const TranscriptList = ({
 			if (revealTimerRef.current !== null) {
 				clearTimeout(revealTimerRef.current);
 			}
-			if (recomputeFrameRef.current !== null) {
-				cancelAnimationFrame(recomputeFrameRef.current);
-			}
 		},
 		[],
 	);
@@ -1715,32 +1621,11 @@ export const TranscriptList = ({
 
 	/* The walk's other half: every fold it opens re-plans the items, and a new
 	 * frame can move the plan under a pending request — both are EVENTS that
-	 * must re-ask the walk, while the body reads the plan through the ref. The
-	 * same shape, and the same exemption, as the recompute effect below. */
+	 * must re-ask the walk, while the body reads the plan through the ref. */
 	// biome-ignore lint/correctness/useExhaustiveDependencies: grouped is the re-plan event; the body reads the plan through planRef
 	useEffect(() => {
 		resolveRevealWalk();
 	}, [grouped, resolveRevealWalk]);
-
-	/* Anchors and frames change outside scroll events too (a new frame appends
-	 * rows; the attention moves to a new anchor). The rule reads the body —
-	 * `recompute` alone — while these deps are the EVENTS that must re-ask the
-	 * question; the body deliberately reads them through refs so the per-frame
-	 * scroll path never re-creates this callback. */
-	// biome-ignore lint/correctness/useExhaustiveDependencies: see the comment above
-	useEffect(() => {
-		recompute();
-	}, [recompute, watchAnchor, stableEntries]);
-
-	// Loading/recovery may remove the list without unmounting the screen.
-	// Returning to that same reply still needs a new measurement.
-	useLayoutEffect(
-		() => () => {
-			lastAnchorVisibleRef.current = null;
-			onAnchorVisibleRef.current?.(null);
-		},
-		[],
-	);
 
 	const fadesRef = useRef<TranscriptEdgeFadesHandle>(null);
 	/** Aim the two edge fades from the facts just recorded — called on every path
@@ -1823,14 +1708,12 @@ export const TranscriptList = ({
 				layoutMeasurement.height,
 			);
 			driveFades();
-			recompute();
 		},
 		[
 			driveFades,
 			presence,
 			compaction,
 			sessionId,
-			recompute,
 			requestOlder,
 			historyError,
 			releaseWebAnchor,
@@ -2042,10 +1925,9 @@ export const TranscriptList = ({
 			viewportRef.current = height;
 			// The viewport is one of the two facts a fade level is made of.
 			driveFades();
-			recompute();
 			if (changed && viewportRef.current > 0) pinTail();
 		},
-		[driveFades, recompute, pinTail],
+		[driveFades, pinTail],
 	);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `grouped.items.length` is the trigger (a commit that brought rows); the body reads refs by design.
@@ -2177,7 +2059,6 @@ export const TranscriptList = ({
 							 * merged list parked the reader thousands of points above the
 							 * newest message. */
 							pinTail();
-							recompute();
 							return;
 						}
 						/* Elsewhere: their offset, clamped to the content that exists now —
@@ -2191,7 +2072,6 @@ export const TranscriptList = ({
 							),
 							animated: false,
 						});
-						recompute();
 						return;
 					}
 				}
@@ -2224,7 +2104,6 @@ export const TranscriptList = ({
 						atTail: stillAtTail,
 					});
 					if (stillAtTail) pinTail();
-					recompute();
 					return;
 				}
 				/* NEW OUTPUT, NOT OLDER HISTORY. Content height grew for SOME reason;
@@ -2258,13 +2137,11 @@ export const TranscriptList = ({
 					 * that decides where the list starts — that is `initialScrollIndex`. */
 					pinTail();
 				}
-				recompute();
 			},
 			[
 				driveFades,
 				underflowMeasured,
 				sessionId,
-				recompute,
 				scrollAnchor,
 				pinTail,
 				markAtTail,
@@ -2376,7 +2253,7 @@ export const TranscriptList = ({
 					gapMarker={isGapItem ? gapMarker : null}
 					isHighlighted={isHighlighted}
 					isStreaming={isStreaming}
-					isAnchor={isAnchor}
+					anchorRef={isAnchor ? registerAnchor : undefined}
 					rowDisclosure={rowDisclosure}
 					activeStartedAtMs={activeStartedAtMs}
 					projectionPid={projectionPid}
@@ -2411,6 +2288,7 @@ export const TranscriptList = ({
 			loadEntryDetails,
 			onCancelTurn,
 			anchorId,
+			registerAnchor,
 			measureRow,
 			registerWebRow,
 			highlightId,

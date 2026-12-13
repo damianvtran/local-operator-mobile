@@ -345,7 +345,9 @@ greeting.
      Running rows omit time. While sorting by activity, a later automated turn
      cannot refresh the time of an unread answer or question.
    - *Decision:* `approval` / `question` takes priority over the working
-     indicator. A nonblocking queued ask has its own count instead.
+     indicator. A nonblocking queued ask has its own count instead. When a peer
+     reports only that a question is queued, show the muted question label
+     without a count or decision indicator.
    - *Unread:* an accent dot for a reply or notification remains visible beside
      a gate or live work. A failed reply has a danger glyph. Opening the drawer
      or selecting a conversation does not mark it read: the focused foreground

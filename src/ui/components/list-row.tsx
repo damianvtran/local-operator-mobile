@@ -114,6 +114,8 @@ export type ListRowProps = {
 	remote?: {
 		/** The device's display label (`session-projection.remoteDeviceLabel`). */
 		device: string;
+		/** Nonblocking; the peer publishes no count. */
+		queuedQuestion?: boolean;
 		/** False when the mesh cannot reach the owner: the row says so, muted —
 		 *  a dead mesh is a condition, not an error a session caused. */
 		reachable: boolean;
@@ -289,6 +291,7 @@ export const ListRow = ({
 	const { word: statusWord, testID: statusTestID } = listRowStatus({
 		pending,
 		attentionWord,
+		queuedQuestion: remote?.queuedQuestion,
 		remoteUnreachable,
 		ended,
 		degraded,
@@ -302,8 +305,8 @@ export const ListRow = ({
 	const line2 = listRowLine2({ hasMarks: Boolean(hasMarks), wrapMarks });
 	const marks = hasMarks ? (
 		<>
-			{/* One word slot. `approval`/`question` are danger; the two
-			 * receipts are muted, because neither is an error. */}
+			{/* Only a blocking gate gets danger ink. A queued peer question
+			 * uses the same word in the muted status slot without a count. */}
 			{statusWord ? (
 				<Text
 					testID={statusTestID}
@@ -438,6 +441,7 @@ export const ListRow = ({
 				ended,
 				degraded,
 				remoteDevice: remote?.device,
+				queuedQuestion: !pending && statusWord === "question",
 				remoteUnreachable,
 				tagAnnouncement,
 			})}

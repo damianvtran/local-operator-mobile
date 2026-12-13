@@ -33,12 +33,14 @@ export const listRowStatus = ({
 	pending,
 	attentionWord,
 	remoteUnreachable,
+	queuedQuestion,
 	ended,
 	degraded,
 }: {
 	pending: boolean;
 	attentionWord: "approval" | "question";
 	remoteUnreachable: boolean;
+	queuedQuestion?: boolean;
 	ended: boolean;
 	degraded: boolean;
 }): { word: ListRowStatusWord | null; testID: string | undefined } => {
@@ -50,7 +52,9 @@ export const listRowStatus = ({
 				? "ended"
 				: degraded
 					? "not_answering"
-					: null;
+					: queuedQuestion
+						? "question"
+						: null;
 	const testID =
 		word === "ended"
 			? SURFACE.sessionEnded

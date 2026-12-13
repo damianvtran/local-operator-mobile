@@ -328,8 +328,8 @@ ask on BOTH transports or its repaint drops the rows its first GET painted.
 Without the flag every answer is byte-identical to what it was before.
 
 A remote row carries the phone's own `session_id`/`section`/`pinned`/
-`conversation_name`/`mtime`/`created_at`, the transport's `live_state`/`pending`
-VERBATIM, and the desktop row's flat locality fields — `locality: "remote"`,
+`conversation_name`/`mtime`/`created_at`, the peer's `live_state`/`pending`,
+and the desktop row's flat locality fields — `locality: "remote"`,
 `owner_device`, `owner_device_name`, `reachable`, `unreachable_reason` (glossed,
 so no client keeps a glossary) — plus `placement`/`origin`/`last_synced_at` as
 nulls (the federated row carries no owner's stamp; a null is no claim). It does
@@ -340,6 +340,12 @@ row into the ordinary bins through the shared `active` rule (pending, unseen or
 live is active); a cold row lands `previous`. **`created_at <= 0` is the
 no-claim** an old-build peer's non-number birth stamp reads as: render NO label
 and keep the relay's last-in-bin order (`session/peer_rows._started_epoch`).
+
+An owner-attested queue mirror has `pending_queued: true`, `pending: null`
+and an independent `running` verdict. A reachable peer's queued question is
+nonblocking: idle goes in Unread, work stays in Running, and pins stay pinned.
+It supplies no count, attention time or local read receipt. A real `pending`
+gate still wins; do not infer a queue from a legacy gate word.
 
 ### 3.3 `GET /api/sessions/past`
 
@@ -763,6 +769,9 @@ advertising `attention.human_unread_supported: true` permits
 `{"completion_token": "<direct reply token>", "target": "human_unread"}`.
 Measure the retained reply's own anchor. Without that capability, hold the
 receipt rather than acknowledging the ambient head over the unread reply.
+An explicit `attention.human_unread: null` leaves no direct outcome to read,
+even if the ambient head remains unseen. Only omission enables legacy broad
+auto-acknowledgement.
 
 | Case | Response |
 | --- | --- |

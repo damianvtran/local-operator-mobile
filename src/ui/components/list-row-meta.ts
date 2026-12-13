@@ -459,6 +459,7 @@ export const rowAccessibilityLabel = (options: {
 	unread?: boolean;
 	unreadError?: boolean;
 	askCount?: number;
+	queuedQuestion?: boolean;
 	selected: boolean;
 	ended?: boolean;
 	degraded?: boolean;
@@ -489,12 +490,13 @@ export const rowAccessibilityLabel = (options: {
 		parts.push(t("mobile.sidebar.row.new"));
 	if (options.unreadError)
 		parts.push(t("mobile.notifications.preferences.errors"));
-	if (options.askCount && options.askCount > 0)
-		parts.push(
-			t("mobile.sidebar.row.asks_not_blocker", {
-				asks: t("mobile.sidebar.row.asks", { count: options.askCount }),
-			}),
-		);
+	const asks =
+		options.askCount && options.askCount > 0
+			? t("mobile.sidebar.row.asks", { count: options.askCount })
+			: options.queuedQuestion
+				? t(ROW_STATUS_KEY.question)
+				: null;
+	if (asks) parts.push(t("mobile.sidebar.row.asks_not_blocker", { asks }));
 	/* Read in the same voice as the visible word — the SAME keys `ListRow` paints:
 	 * a reader who cannot see the muted receipt still hears that this session
 	 * ended or stopped answering. */

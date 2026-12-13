@@ -136,12 +136,20 @@ export function sidebarAttention(session: SessionSummary) {
 	const human = local && session.unseen ? session.human_unread : null;
 	const notice = local ? (session.agent_unread_at_ms ?? 0) : 0;
 	const asks = local ? Math.max(0, session.asks_open ?? 0) : 0;
+	// A peer can attest to a queue, not its size, age or a local read. A real
+	// gate keeps its own status; don't reinterpret an older peer's `pending`.
+	const peerQuestion =
+		!local &&
+		session.reachable !== false &&
+		!session.pending &&
+		session.pending_queued === true;
 	const reply = Boolean(human?.completion_token);
 	const legacy = local && session.human_unread === undefined && session.unseen;
 	const error =
 		human?.kind === "error" || (legacy && session.completion_kind === "error");
 	return {
-		focused: reply || notice > 0 || asks > 0,
+		focused: reply || notice > 0 || asks > 0 || peerQuestion,
+		peerQuestion,
 		// A resting failure has its own danger glyph. While work or a decision
 		// owns the leading slot, keep the separate read dot too.
 		unread:

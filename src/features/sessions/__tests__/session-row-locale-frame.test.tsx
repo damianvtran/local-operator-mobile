@@ -189,6 +189,64 @@ const frame = (language: string, at: number): void =>
 const painted = (text: string): boolean =>
 	host.texts.some((recorded) => recorded.includes(text));
 
+it.each([false, true])(
+	"shows a peer question without a gate, count or local receipt (busy: %s)",
+	async (busy) => {
+		const { SessionRow } = await import("@/features/sessions/session-row");
+		frame("fr", 2);
+		await act(async () =>
+			root.render(
+				createElement(SessionRow, {
+					session: {
+						...SESSION,
+						locality: "remote",
+						reachable: true,
+						owner_device_name: "Studio",
+						pending: null,
+						pending_queued: true,
+						running: busy,
+						live_state: busy ? "busy" : "idle",
+					},
+					section: busy ? "running" : "unread",
+					selected: false,
+					now: 1_700_000_100,
+					tagsAssignable: false,
+					reserveLeading: false,
+					onActivate: () => undefined,
+				}),
+			),
+		);
+		const question = renderFor("mobile.sidebar.row_status.question", {}, "fr");
+		expect(host.texts).toContain(question);
+		expect(
+			painted(
+				renderFor(
+					"mobile.sidebar.row.asks_not_blocker",
+					{ asks: question },
+					"fr",
+				),
+			),
+		).toBe(true);
+		expect(
+			painted(renderFor("mobile.sidebar.row_label.working", {}, "fr")),
+		).toBe(busy);
+		expect(
+			painted(
+				renderFor(
+					"mobile.sidebar.row_label.waiting",
+					{ kind: "question" },
+					"fr",
+				),
+			),
+		).toBe(false);
+		expect(painted(renderFor("mobile.sidebar.row.new", {}, "fr"))).toBe(false);
+		for (const count of [1, 2])
+			expect(
+				painted(renderFor("mobile.sidebar.row.asks", { count }, "fr")),
+			).toBe(false);
+	},
+);
+
 describe("a mounted conversation row repaints on a language frame", () => {
 	it("follows fr → ur without a prop change or the minute tick", async () => {
 		const { SessionRow } = await import("@/features/sessions/session-row");

@@ -1227,7 +1227,7 @@ export const sessionSummarySchema = z.looseObject({
 	 * conversation) carries every field below; a REMOTE row (another device's
 	 * conversation, appended only when the client asked `include_peers`) carries
 	 * the same id/section/pinned/name/mtime/created_at plus the desktop's flat
-	 * locality fields and the transport's `live_state`/`pending` verbatim — and
+	 * locality fields and the peer's liveness and question/gate fields — and
 	 * NONE of the local-only fields: no cwd, no model, no streaming/unseen/
 	 * pending_kind, no counts, and no nested `peer` block (deliberately not
 	 * published).
@@ -1235,7 +1235,7 @@ export const sessionSummarySchema = z.looseObject({
 	 * SO EACH LOCAL-ONLY FIELD DEFAULTS TO THE INERT value for a row that has
 	 * none, and the defaults are load-bearing in one direction only: they must
 	 * never state [redacted] the row has not said. A remote row's live facts are
-	 * read from `live_state`/`pending` (ONE home: `session-projection.remoteMark`),
+	 * read from the peer fields (`session-projection.ts`),
 	 * never from these fields, and its action set is locality-gated — a counter
 	 * that reads `0` here paints nothing because the remote row renders no local
 	 * counts at all. The alternative — letting `undefined` reach a render — is the
@@ -1347,6 +1347,8 @@ export const sessionSummarySchema = z.looseObject({
 	 *  "answer`), which `remoteAttention` mirrors. `null` (or an empty word, which
 	 *  the relay's boundary turns into `null`: `mesh.py` `or None`) is no gate. */
 	pending: z.string().nullable().optional(),
+	/** A peer's queued question is a presence bit, not a gate or a count. */
+	pending_queued: z.boolean().optional(),
 	/** Declared for the mirror only — never read by this client. The federated
 	 *  row carries no owner's stamp, so the relay publishes nulls, and a null is
 	 *  no claim: nothing may be derived from these three. */

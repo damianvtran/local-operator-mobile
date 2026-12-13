@@ -79,6 +79,31 @@ function liveFrame(sessions: unknown[]) {
 	};
 }
 
+it("retains a peer's queued-question bit without inventing a count or a clock", () => {
+	const peer = {
+		session_id: "peer-1",
+		locality: "remote",
+		section: "active",
+		pinned: false,
+		conversation_name: "On a peer",
+		mtime: 1700000000,
+		reachable: true,
+		live_state: "idle",
+		running: false,
+		pending: null,
+		pending_queued: true,
+	};
+	const parsed = safeParsePayload("sessionListFrame", liveFrame([peer]));
+	expect(parsed.ok).toBe(true);
+	if (!parsed.ok) return;
+	expect(parsed.data.sessions[0]).toMatchObject(peer);
+	expect(parsed.data.sessions[0]?.asks_open).toBeUndefined();
+	expect(parsed.data.sessions[0]?.ask_opened_at_ms).toBeUndefined();
+	expect(
+		safeParsePayload("sessionSummary", { ...peer, pending_queued: "yes" }).ok,
+	).toBe(false);
+});
+
 it("distinguishes a legacy row, an ambient head and a retained direct outcome in one list", () => {
 	const human = {
 		at_ms: 1762500000123,
