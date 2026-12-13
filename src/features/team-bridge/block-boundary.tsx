@@ -6,6 +6,7 @@ import { forgetTeamBridgeTarget } from "@/team-bridge/last-target";
 import { useTeamBridge, useTeamBridgeState } from "@/team-bridge/provider";
 import { replyThreadKey } from "@/team-bridge/reply-threads";
 import { CONTROL } from "@/ui/a11y";
+import { BackButton } from "@/ui/components/back-button";
 import { Button } from "@/ui/components/button";
 import { Screen } from "@/ui/components/screen";
 import { ManageBlocks } from "./block-controls";
@@ -92,13 +93,26 @@ export function BlockBoundary({
 	]);
 	if (Platform.OS !== "android" || (list && !hidden && !lookup))
 		return children;
+	// History can lead back to the hidden DM. Only the blocked state
+	// replaces it with the directory; lookup and error keep normal Back.
+	const showBlocked = hidden && !!list;
 	return (
 		<Screen
 			title={t("mobile.team_bridge.title")}
-			headerLeading={<BridgeBack fallback={TEAM_BRIDGE_DIRECTORY} />}
+			headerLeading={
+				showBlocked ? (
+					<BackButton
+						testID={CONTROL.blockBack}
+						accessibilityLabel={t("mobile.safety.block.back")}
+						onPress={() => router.replace(TEAM_BRIDGE_DIRECTORY)}
+					/>
+				) : (
+					<BridgeBack fallback={TEAM_BRIDGE_DIRECTORY} />
+				)
+			}
 		>
 			<View className="gap-3 px-4 py-6">
-				{hidden && list ? (
+				{showBlocked ? (
 					<>
 						<Text accessibilityRole="header" className="text-heading text-ink">
 							{t("mobile.safety.block.hidden")}
@@ -109,12 +123,6 @@ export function BlockBoundary({
 								: t("mobile.safety.block.reason_unknown")}
 						</Text>
 						<ManageBlocks tenantId={tenantId} primary />
-						<Button
-							testID={CONTROL.blockBack}
-							variant="outline"
-							label={t("mobile.safety.block.back")}
-							onPress={() => router.replace(TEAM_BRIDGE_DIRECTORY)}
-						/>
 						<Text className="text-body text-ink">
 							{t("mobile.safety.block.scope")}
 						</Text>

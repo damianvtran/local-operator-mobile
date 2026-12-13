@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { t } from "@/i18n";
 import { CONTROL, SURFACE } from "@/ui/a11y";
+import { BackButton } from "@/ui/components/back-button";
 import { Button } from "@/ui/components/button";
 import { Sheet } from "@/ui/components/sheet";
 
@@ -58,19 +59,20 @@ export function ReportSheet({
 		>
 			{form ? (
 				<View className="gap-3">
-					<Button
-						testID={CONTROL.reportBack}
-						variant="outline"
-						label={t("mobile.safety.report.back")}
-						onPress={() => setStep("draft")}
-					/>
-					<Text className="text-body text-ink">
-						{t(
-							step === "copied"
-								? "mobile.safety.report.instructions"
-								: "mobile.safety.report.blank_instructions",
-						)}
-					</Text>
+					<View className="flex-row items-start gap-2">
+						<BackButton
+							testID={CONTROL.reportBack}
+							accessibilityLabel={t("mobile.safety.report.back")}
+							onPress={() => setStep("draft")}
+						/>
+						<Text className="flex-1 text-body text-ink">
+							{t(
+								step === "copied"
+									? "mobile.safety.report.instructions"
+									: "mobile.safety.report.blank_instructions",
+							)}
+						</Text>
+					</View>
 					<Suspense fallback={<ActivityIndicator />}>
 						<SupportForm />
 					</Suspense>

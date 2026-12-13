@@ -363,7 +363,18 @@ vi.mock("expo-crypto", () => ({
 }));
 vi.mock("expo-web-browser", () => ({}));
 vi.mock("@/ui/components/screen", () => ({
-	Screen: ({ children }: { children: ReactNode }) => children,
+	Screen: ({
+		headerLeading,
+		children,
+	}: {
+		headerLeading?: ReactNode;
+		children: ReactNode;
+	}) => (
+		<>
+			{headerLeading}
+			{children}
+		</>
+	),
 }));
 vi.mock("expo-image", () => ({ Image: () => null }));
 vi.mock("expo-glass-effect", () => ({
@@ -724,7 +735,12 @@ describe("Android safety actions", () => {
 				String(item.children).includes("support@radienthq.com"),
 			),
 		).toBe(true);
+		expect(rec.mounted.get(a11y.CONTROL.reportBack)).toBe(1);
+		expect(rec.presses.get(a11y.CONTROL.reportBack)?.accessibilityLabel).toBe(
+			"Back to draft",
+		);
 		await press(a11y.CONTROL.reportBack);
+		expect(rec.mounted.get(a11y.CONTROL.reportBack)).toBe(0);
 		expect(draft()?.value).toBe("Redacted");
 		// A previous copy is not permission to suggest pasting on a later blank open.
 		rec.texts.length = 0;
@@ -864,6 +880,19 @@ describe("Android safety actions", () => {
 		]);
 		expect(rec.mounted.get(a11y.CONTROL.teamBridgeReplyThreadMore)).toBe(0);
 	});
+	it("keeps ordinary Bridge Back when membership is unavailable", async () => {
+		await act(async () =>
+			root.render(
+				<BlockBoundary tenantId="unknown" conversationId={direct.id}>
+					{null}
+				</BlockBoundary>,
+			),
+		);
+		expect(rec.mounted.get(a11y.CONTROL.teamBridgeBack)).toBe(1);
+		expect(rec.mounted.get(a11y.CONTROL.blockBack) ?? 0).toBe(0);
+		await press(a11y.CONTROL.teamBridgeBack);
+		expect(rec.replace).toHaveBeenCalledWith("/team-bridge?directory=1");
+	});
 	it("offers blocking only for a known other person and requires confirmation", async () => {
 		await render({ message: ROOT });
 		await longPress(ROOT);
@@ -911,8 +940,12 @@ describe("Android safety actions", () => {
 				expect.arrayContaining([
 					"This conversation is hidden",
 					"You blocked other on this device.",
-					"Back to Team Bridge",
 				]),
+			);
+			expect(rec.mounted.get(a11y.CONTROL.teamBridgeBack) ?? 0).toBe(0);
+			expect(rec.mounted.get(a11y.CONTROL.blockBack)).toBe(1);
+			expect(rec.presses.get(a11y.CONTROL.blockBack)?.accessibilityLabel).toBe(
+				"Back to Team Bridge",
 			);
 			expect(
 				rec.presses.get(a11y.CONTROL.blockManage)?.accessibilityLabel,
