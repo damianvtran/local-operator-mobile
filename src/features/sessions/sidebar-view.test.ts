@@ -256,7 +256,7 @@ describe("attention sections", () => {
 		];
 		expect(arrange(rows)).toEqual([
 			["pinned", ["pin-a", "pin-b"]],
-			["unread", ["queue", "notice", "reply", "job", "gate"]],
+			["unread", ["queue", "job", "gate", "notice", "reply"]],
 			["running", ["blocking", "busy-reply", "busy-notice"]],
 			["today", ["ambient"]],
 			["yesterday", ["legacy"]],
@@ -265,7 +265,7 @@ describe("attention sections", () => {
 		]);
 	});
 
-	it("orders promoted work by attention, not the running lift, then restores its running clock", () => {
+	it("keeps older asks above replies and notices, using the chosen clock within each group", () => {
 		const job = row("job", {
 			background_work: true,
 			asks_open: 1,
@@ -279,17 +279,29 @@ describe("attention sections", () => {
 			last_user_at: at(10 * MIN),
 		});
 		const rows = [
+			row("reply", { ...reply, created_at: at(MIN) }),
 			job,
 			stream,
-			row("reply", { ...reply, created_at: at(4 * DAY) }),
+			row("idle", {
+				...queued,
+				ask_opened_at_ms: NOON - 3 * HOUR * 1000,
+				created_at: at(2 * DAY),
+			}),
+			row("notice", { agent_unread_at_ms: NOON, created_at: at(HOUR) }),
+			row("peer", {
+				locality: "remote",
+				reachable: true,
+				pending_queued: true,
+				live_state: "busy",
+			}),
 		];
 		for (const orderBy of ["active-first", "recent"] as const) {
 			expect(arrange(rows, { orderBy })).toEqual([
-				["unread", ["reply", "job"]],
+				["unread", ["job", "idle", "peer", "notice", "reply"]],
 				["running", ["stream"]],
 			]);
 			expect(arrange(rows, { orderBy, basis: "created" })).toEqual([
-				["unread", ["job", "reply"]],
+				["unread", ["idle", "job", "peer", "reply", "notice"]],
 				["running", ["stream"]],
 			]);
 		}
@@ -312,6 +324,30 @@ describe("attention sections", () => {
 				),
 			),
 		).toEqual([["untagged", ["job", "stream"]]]);
+	});
+
+	it("does not lift older asks when Unread is hidden or the view has no sections", () => {
+		const rows = [
+			row("question", {
+				asks_open: 1,
+				ask_opened_at_ms: NOON - DAY * 1000,
+				mtime: at(MIN),
+			}),
+			row("reply", { ...reply, mtime: at(HOUR) }),
+		];
+		const ids = ["reply", "question"];
+		expect(arrange(rows, { hidden: ["unread"] })).toEqual([["today", ids]]);
+		expect(arrange(rows, { groupBy: "flat" })).toEqual([["all", ids]]);
+		expect(
+			drawn(
+				arrangeSidebar(
+					rows,
+					{ ...DEFAULT_SIDEBAR_VIEW, groupBy: "tag" },
+					NOON,
+					{ tagsAvailable: true },
+				),
+			),
+		).toEqual([["untagged", ids]]);
 	});
 
 	it("disabling promotion returns the row to the calendar without losing its tag or duplicating it", () => {
@@ -364,7 +400,7 @@ describe("attention sections", () => {
 			}),
 		];
 		expect(arrange(rows)).toEqual([
-			["unread", ["last-user", "reply", "birth", "undated"]],
+			["unread", ["last-user", "birth", "undated", "reply"]],
 		]);
 		expect(arrange(rows, { basis: "created" })).toEqual([
 			["unread", ["undated", "birth", "last-user", "reply"]],

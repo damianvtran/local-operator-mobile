@@ -37,6 +37,7 @@ import {
 	type DrawerReads,
 	type DrawerVisit,
 	matchingRead,
+	pendingVisit,
 } from "./drawer-reads";
 
 export interface ListSnapshot {
@@ -85,11 +86,16 @@ export interface ListActions {
 		routeKey: string | undefined,
 		generation: number,
 	) => void;
-	endDrawerVisit: (routeKey: string, generation: number) => void;
+	endDrawerVisit: (
+		sessionId: string,
+		routeKey: string,
+		generation: number,
+	) => void;
 	recordDrawerRead: (
 		sessionId: string,
 		read: DrawerRead,
 		generation: number,
+		routeKey: string,
 	) => void;
 	/** Applies one full frame. Wholesale replacement, by design. */
 	applyFrame: (
@@ -280,18 +286,24 @@ export function createListStore(deps: { now?: () => number } = {}) {
 					},
 				);
 			const drawerVisit =
-				routeKey && target ? { sessionId, routeKey, ...target } : null;
+				routeKey && target
+					? pendingVisit(
+							{ sessionId, routeKey, ...target },
+							state.drawerReads.get(sessionId),
+						)
+					: null;
 			if (!sameValue(drawerVisit, state.drawerVisit)) set({ drawerVisit });
 		},
-		endDrawerVisit(routeKey, generation) {
+		endDrawerVisit(sessionId, routeKey, generation) {
 			const state = get();
 			if (
 				generation === state.connectionGeneration &&
-				state.drawerVisit?.routeKey === routeKey
+				state.drawerVisit?.sessionId === sessionId &&
+				state.drawerVisit.routeKey === routeKey
 			)
 				set({ drawerVisit: null });
 		},
-		recordDrawerRead(sessionId, read, generation) {
+		recordDrawerRead(sessionId, read, generation, routeKey) {
 			const state = get();
 			if (generation !== state.connectionGeneration) return;
 			const row = state.sessions.find(
@@ -304,8 +316,16 @@ export function createListStore(deps: { now?: () => number } = {}) {
 				reply: match.reply ?? held?.reply,
 				notice: match.notice ?? held?.notice,
 			};
-			if (!sameValue(held, next))
-				set({ drawerReads: new Map(state.drawerReads).set(sessionId, next) });
+			const visit = state.drawerVisit;
+			const drawerVisit =
+				visit?.routeKey === routeKey && visit.sessionId === sessionId
+					? pendingVisit(visit, next)
+					: visit;
+			if (!sameValue(held, next) || drawerVisit !== visit)
+				set({
+					drawerVisit,
+					drawerReads: new Map(state.drawerReads).set(sessionId, next),
+				});
 		},
 
 		applyFrame(

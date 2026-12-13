@@ -123,15 +123,17 @@ export const useCompletionAck = ({
 	// an in-flight receipt or a settled one whose projection is lagging.
 	const sent = useRef<{
 		client: RelayEndpoints;
+		generation: number | undefined;
 		sessionId: string;
 		token: string;
 	} | null>(null);
 	const { list, generation, routeKey, visit } = drawer ?? {};
 	useEffect(() => {
 		if (focused && list && routeKey && generation !== undefined) {
-			return () => list.getState().endDrawerVisit(routeKey, generation);
+			return () =>
+				list.getState().endDrawerVisit(sessionId, routeKey, generation);
 		}
-	}, [focused, list, routeKey, generation]);
+	}, [focused, list, sessionId, routeKey, generation]);
 
 	const appActiveRef = useRef(AppState.currentState === "active");
 	useEffect(() => {
@@ -221,14 +223,29 @@ export const useCompletionAck = ({
 						live.sessionId,
 						{ notice: selected.notice },
 						scope.generation,
+						scope.routeKey,
 					);
-				// A tap never follows a replacement reply, even on the same chat.
-				explicit = !!observed && sameReply(selected.reply, human);
-				if (!explicit) state.endDrawerVisit(scope.routeKey, scope.generation);
+				// The list can publish a reply before this mounted chat's stream.
+				// Keep its exact selection through an empty or older projection;
+				// once caught up, a read or replacement must retire it instead.
+				if (selected.reply) {
+					explicit = !!observed && sameReply(selected.reply, human);
+					if (
+						!explicit &&
+						current &&
+						current.revision[0] >= selected.reply.sequence
+					)
+						state.endDrawerVisit(
+							live.sessionId,
+							scope.routeKey,
+							scope.generation,
+						);
+				}
 			}
 			if (
 				!observed ||
 				(sent.current?.client === client &&
+					sent.current.generation === scope?.generation &&
 					sent.current.sessionId === live.sessionId &&
 					sent.current.token === observed.token) ||
 				sameReply(state?.drawerReads.get(live.sessionId)?.reply, human)
@@ -271,6 +288,7 @@ export const useCompletionAck = ({
 			if (!mayAcknowledge(gates)) return;
 			const request = {
 				client,
+				generation: scope?.generation,
 				sessionId: live.sessionId,
 				token: observed.token,
 			};
@@ -296,16 +314,15 @@ export const useCompletionAck = ({
 						)
 					) {
 						acknowledged = true;
-						if (scope && human) {
-							const latest = scope.list.getState();
-							latest.recordDrawerRead(
-								live.sessionId,
-								{ reply: human },
-								scope.generation,
-							);
-							if (selected && selected === latest.drawerVisit)
-								latest.endDrawerVisit(scope.routeKey, scope.generation);
-						}
+						if (scope && human)
+							scope.list
+								.getState()
+								.recordDrawerRead(
+									live.sessionId,
+									{ reply: human },
+									scope.generation,
+									scope.routeKey,
+								);
 					} else if (!cancelled) {
 						unresolved("answer did not settle the rendered completion");
 					}
@@ -338,7 +355,7 @@ export const useCompletionAck = ({
 		completion?.anchorId,
 		completion?.token,
 		completion?.humanSequence,
-		completion?.latestSequence,
+		attention?.revision[0],
 		attention?.conversation_id,
 		projection?.session_id,
 		projection?.streaming,

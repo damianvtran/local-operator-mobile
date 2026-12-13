@@ -336,8 +336,9 @@ the avatar (Settings); Home carries no title, because its largest type is the
 greeting.
 2. **Sections:** Pinned · Unread · Running · Today · Yesterday · This week ·
    Older. Empty sections disappear. Pins keep their order. An unpinned
-   conversation with an open queued ask appears once in Unread, even during
-   a live turn, background job or blocking gate. When the last ask closes,
+   conversation with an open queued ask appears once at the top of Unread,
+   ahead of replies and notices, even during a live turn, background job or
+   blocking gate. Each group keeps the chosen sort. When the last ask closes,
    ongoing work returns to Running. A reply or notification alone moves only
    a resting conversation into Unread. Hiding Unread leaves work in Running
    and resting rows in their calendar sections. The calendar uses local

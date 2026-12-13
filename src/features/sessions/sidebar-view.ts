@@ -23,8 +23,8 @@
  *
  * WHERE IT DELIBERATELY DIFFERS, each for a stated reason:
  *
- *   - An open ask takes precedence over work in the time sections. While in
- *     Unread, even a live row orders with other attention, not running work.
+ *   - Open asks lead Unread, even during live work. Both sets of rows —
+ *     asks first, then other attention — follow the chosen clock.
  *   - RUNNING rows key on the person's LAST MESSAGE, as the desktop does:
  *     `last_user_at` (so a response landing in a running chat never re-sorts
  *     it), falling back to `created_at`. The relay's list (`/api/sessions`,
@@ -61,12 +61,12 @@
 
 import type { SessionSummary } from "@/contracts";
 import {
-	belongsInUnread,
 	isStoppedOnReader,
 	orderKeyMs,
 	rowIsRunning,
 	runningOrderMs,
 	splitSidebarSections,
+	unreadLane,
 } from "@/features/sessions/session-projection";
 
 /** Which clock the time sections, the labels and the order read. */
@@ -284,7 +284,8 @@ export function toggleSidebarSection(
 export { isStoppedOnReader, runningOrderMs };
 
 /** The lane a row occupies under `active-first`: stopped on the reader, then
- *  the other running rows, then everything else. `recent` is all lane 0. */
+ *  the other running rows, then everything else. Unread has its own lanes
+ *  under either order; flat and tag views don't promote asks. */
 function liftLane(session: SessionSummary): number {
 	if (isStoppedOnReader(session)) return 0;
 	if (rowIsRunning(session)) return 1;
@@ -314,12 +315,12 @@ export function arrangeRows(
 ): SessionSummary[] {
 	return rows
 		.map((session, index) => {
-			const inUnread = showUnread && belongsInUnread(session);
+			const unread = showUnread ? unreadLane(session) : null;
 			return {
 				session,
 				index,
-				lane: orderBy === "active-first" && !inUnread ? liftLane(session) : 0,
-				at: orderKeyMs(session, basis, inUnread),
+				lane: unread ?? (orderBy === "active-first" ? liftLane(session) : 0),
+				at: orderKeyMs(session, basis, unread !== null),
 			};
 		})
 		.sort(

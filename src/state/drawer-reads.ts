@@ -19,6 +19,20 @@ export function sameReply(
 	);
 }
 
+/** A re-selection can change just the notice while /seen is in flight. Retire
+ * the exact parts already viewed, never the entire replacement by reference. */
+export function pendingVisit(
+	visit: DrawerVisit,
+	read: DrawerRead | undefined,
+): DrawerVisit | null {
+	if (!read) return visit;
+	const reply = sameReply(visit.reply, read.reply) ? undefined : visit.reply;
+	const notice = visit.notice === read.notice ? undefined : visit.notice;
+	if (!reply && !notice) return null;
+	if (reply === visit.reply && notice === visit.notice) return visit;
+	return { ...visit, reply, notice };
+}
+
 /** Check each source independently. A newer reply, or a fresh notice on a
  * conversation whose reply we just acknowledged, must still be visible. */
 export function matchingRead(

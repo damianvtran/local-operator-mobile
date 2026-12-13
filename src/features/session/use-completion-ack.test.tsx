@@ -261,6 +261,132 @@ it("rejects a warm list, different route, replacement, background, session exit 
 	expect(requests).toEqual([]);
 });
 
+it.each([
+	"newer projection",
+	"already read",
+	"newer list",
+	"unsupported target",
+	"session change",
+	"blur",
+	"stale",
+	"reset",
+])("revokes an offscreen tap before catch-up on %s", async (reason) => {
+	const { list, visit, frame, row } = selection();
+	const old = projection({
+		...retained,
+		revision: [3, 2],
+		completion_token: "previous",
+		anchor_id: "a3",
+		human_unread: {
+			...human,
+			sequence: 3,
+			completion_token: "previous",
+			anchor_id: "a3",
+		},
+	});
+	await visit({ projection: old });
+	expect(requests).toEqual([]);
+	expect(list.getState().drawerVisit?.reply).toEqual(human);
+	const newer = { ...human, sequence: 5, completion_token: "replacement" };
+	switch (reason) {
+		case "newer projection":
+			await visit({
+				projection: projection({ ...retained, human_unread: newer }),
+			});
+			break;
+		case "already read":
+			await visit({
+				projection: projection({
+					...retained,
+					revision: [7, 4],
+					human_unread: null,
+				}),
+			});
+			break;
+		case "newer list":
+			frame({ ...row, human_unread: newer });
+			break;
+		case "unsupported target":
+			await visit({
+				projection: projection({ ...retained, human_unread_supported: false }),
+			});
+			break;
+		case "session change":
+			await visit({ sessionId: "other", projection: null });
+			break;
+		case "blur":
+			host.focused = false;
+			await visit({ projection: old });
+			host.focused = true;
+			break;
+		case "stale":
+			list.getState().markStale();
+			frame(row);
+			break;
+		case "reset":
+			list.getState().reset();
+			list.getState().applyFrame({ degraded: [], sessions: [row] });
+			break;
+	}
+	expect(list.getState().drawerVisit).toBeNull();
+	await visit();
+	expect(requests).toEqual([]);
+	expect(list.getState().drawerReads.size).toBe(0);
+});
+
+it.each([false, true])(
+	"retires the equivalent in-flight selection without consuming a fresh notice (reselected: %s)",
+	async (reselect) => {
+		const { visit, frame, row, list, marks } = selection({
+			agent_unread_at_ms: 100,
+		});
+		let finish!: (response: Response) => void;
+		respond = () =>
+			new Promise((resolve) => {
+				finish = resolve;
+			});
+		await visit();
+		expect(marks().unread).toBe(true);
+		await visit({ blocked: true });
+		const next = { ...row, agent_unread_at_ms: 101 };
+		frame(next);
+		if (reselect) list.getState().beginDrawerVisit(next, "opened", 0);
+		expect(list.getState().drawerVisit?.reply).toEqual(human);
+		await act(async () => {
+			finish(Response.json({ ok: true, attention: answer }));
+		});
+		expect(list.getState().drawerVisit?.reply).toBeUndefined();
+		expect(list.getState().drawerVisit?.notice).toBe(
+			reselect ? 101 : undefined,
+		);
+		expect(marks()).toMatchObject({ unread: true, atMs: 101 });
+		await visit();
+		expect(list.getState().drawerVisit).toBeNull();
+		expect(marks().unread).toBe(!reselect);
+		expect(requests).toHaveLength(1);
+	},
+);
+
+it("does not reuse a settled selection or its send guard after a generation change", async () => {
+	const { list, visit, row, press } = selection();
+	await visit();
+	press();
+	expect(list.getState().drawerVisit).toBeNull();
+	list.getState().reset();
+	list.getState().applyFrame({ degraded: [], sessions: [row] });
+	list.getState().beginDrawerVisit(row, "opened", 1);
+	await visit({
+		drawer: {
+			list,
+			generation: 1,
+			routeKey: "opened",
+			visit: list.getState().drawerVisit,
+		},
+	});
+	expect(requests).toHaveLength(2);
+	expect(list.getState().drawerVisit).toBeNull();
+});
+
 it("does not duplicate a pending receipt on reselection or hide a reply arriving in flight", async () => {
 	const { visit, press, frame, row, list, marks } = selection();
 	let finish!: (response: Response) => void;

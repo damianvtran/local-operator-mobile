@@ -37,6 +37,7 @@ import { renderFor, resetLocaleSource, setLocaleSource } from "@/i18n";
 import type { RelayEndpoints } from "@/relay";
 import { createConfigStore } from "@/state/config-store";
 import { createListStore, type ListStore } from "@/state/list-store";
+import { createProjectionStore } from "@/state/projection-store";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 
 const NOW_MS = 1_800_000_000_000;
@@ -321,9 +322,11 @@ const frame = (language: string, at: number): void =>
 
 const painted = (text: string): boolean => host.texts.includes(text);
 
-it.each([false, true])(
-	"carries a tapped row to its exact route and re-bins only on receipt (reselect: %s)",
-	async (reselect) => {
+it.each(["new", "current", "list-first", "delta-first", "empty"])(
+	"carries one tap to its exact route and re-bins on receipt (%s)",
+	async (arrival) => {
+		const reselect = arrival !== "new";
+		const behind = reselect && arrival !== "current";
 		const { ConversationsPane } = await import(
 			"@/features/sessions/conversations-pane"
 		);
@@ -334,27 +337,16 @@ it.each([false, true])(
 			kind: "complete",
 			at_ms: NOW_MS,
 		} as const;
-		const row = session("chat", { unseen: true, human_unread: reply });
-		host.list.getState().applyFrame({ degraded: [], sessions: [row] });
+		const row = session("chat", {
+			unseen: true,
+			human_unread: reply,
+			agent_unread_at_ms: arrival === "empty" ? NOW_MS : undefined,
+		});
+		const { applyFrame, applyDelta } = host.list.getState();
+		applyFrame({ degraded: [], sessions: [session("chat", {})], digest: "d0" });
 		const pane = (
 			<ConversationsPane currentSessionId={reselect ? "chat" : undefined} />
 		);
-		await act(async () => root.render(pane));
-		expect(host.rows).toEqual([["chat", "unread", undefined]]);
-		expect(host.list.getState().drawerVisit).toBeNull();
-		await act(async () => host.activate());
-		expect(host.resets).toHaveLength(reselect ? 0 : 1);
-		if (!reselect) expect(host.resets[0]?.params).toEqual({ id: "chat" });
-		const routeKey = reselect ? "existing" : host.resets[0]?.key;
-		expect(routeKey).toBeTruthy();
-		expect(host.list.getState().drawerVisit).toMatchObject({
-			routeKey,
-			sessionId: "chat",
-			reply,
-		});
-		expect(host.list.getState().drawerReads.size).toBe(0);
-		// Land the destination on the same store. No measured end and no
-		// stream update: the validated reply itself must move the mounted row.
 		const { useCompletionAck } = await import(
 			"@/features/session/use-completion-ack"
 		);
@@ -376,39 +368,124 @@ it.each([false, true])(
 			},
 		}));
 		const endpoints = { seen } as unknown as RelayEndpoints;
-		function Destination() {
+		const projections = createProjectionStore();
+		const stream = projections.getState();
+		const next = {
+			session_id: "chat",
+			version: 31,
+			streaming: false,
+			attention,
+			transcript: [],
+		} as unknown as SessionProjection;
+		const prior = {
+			...attention,
+			completion_token: "old",
+			anchor_id: "a4",
+			unseen: false,
+			human_unread: null,
+			revision: [4, 4],
+		};
+		stream.beginStream("chat");
+		stream.applyFrame(
+			"chat",
+			behind
+				? {
+						...next,
+						version: 30,
+						attention: arrival === "empty" ? {} : prior,
+					}
+				: next,
+		);
+		function Destination({
+			routeKey,
+			blocked,
+		}: {
+			routeKey: string;
+			blocked: boolean;
+		}) {
 			const visit = useStore(host.list, (state) => state.drawerVisit);
+			const projection = useStore(
+				projections,
+				(state) => state.entries.chat?.projection ?? null,
+			);
 			useCompletionAck({
 				sessionId: "chat",
 				drawer: {
 					list: host.list,
 					generation: 0,
-					routeKey: routeKey ?? "",
+					routeKey,
 					visit,
 				},
 				endpoints,
-				projection: {
-					session_id: "chat",
-					streaming: false,
-					attention,
-					transcript: [],
-				} as unknown as SessionProjection,
+				projection,
 				entries: [],
 				anchorReader: { current: null },
-				blocked: false,
+				blocked,
 			});
 			return null;
 		}
+		// The current chat stays mounted under the drawer. Its stream and the
+		// list stream are independent: either one can report the reply first.
+		const draw = (routeKey: string | undefined, blocked: boolean) =>
+			act(async () =>
+				root.render(
+					<>
+						{pane}
+						{routeKey && <Destination routeKey={routeKey} blocked={blocked} />}
+					</>,
+				),
+			);
+		await draw(reselect ? "existing" : undefined, true);
 		host.rows = [];
-		await act(async () =>
-			root.render(
-				<>
-					{pane}
-					<Destination />
-				</>,
-			),
-		);
+		await act(async () => {
+			if (arrival === "delta-first")
+				expect(
+					applyDelta({ base_digest: "d0", digest: "d1", upsert: [row] }),
+				).toBe(true);
+			else applyFrame({ degraded: [], sessions: [row] });
+		});
+		expect(host.rows).toEqual([["chat", "unread", undefined]]);
+		expect(host.list.getState().drawerVisit).toBeNull();
+		await act(async () => host.activate());
+		expect(host.resets).toHaveLength(reselect ? 0 : 1);
+		if (!reselect) expect(host.resets[0]?.params).toEqual({ id: "chat" });
+		const routeKey = reselect ? "existing" : host.resets[0]?.key;
+		expect(routeKey).toBeTruthy();
+		expect(host.list.getState().drawerVisit).toMatchObject({
+			routeKey,
+			sessionId: "chat",
+			reply,
+		});
+		expect(host.list.getState().drawerReads.size).toBe(0);
+		host.rows = [];
+		await draw(routeKey, false);
+		if (behind) {
+			expect(seen).not.toHaveBeenCalled();
+			expect(host.list.getState().drawerVisit?.reply).toEqual(reply);
+			if (arrival === "empty") {
+				// The visit clears its notice even before the reply is available.
+				expect(host.list.getState().drawerReads.get("chat")).toEqual({
+					notice: NOW_MS,
+				});
+				expect(host.rows.at(-1)).toEqual(["chat", "unread", undefined]);
+			} else expect(host.list.getState().drawerReads.size).toBe(0);
+			host.rows = [];
+			await act(async () => {
+				if (arrival === "delta-first")
+					expect(
+						stream.applyDelta("chat", {
+							session_id: "chat",
+							base_version: 30,
+							version: 31,
+							digest: "v31",
+							meta: { attention },
+						}).applied,
+					).toBe(true);
+				else expect(stream.applyFrame("chat", next)).toBe("accepted-newer");
+			});
+		}
 		expect(seen).toHaveBeenCalledExactlyOnceWith("chat", "direct", undefined);
+		expect(host.list.getState().drawerVisit).toBeNull();
 		expect(host.rows).toEqual([["chat", "today", undefined]]);
 		expect(host.list.getState().sessions[0]).toBe(row);
 	},

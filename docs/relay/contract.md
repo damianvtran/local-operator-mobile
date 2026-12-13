@@ -310,9 +310,11 @@ transports** (`daemon.py:3485-3491`). The phone's home screen reads the SSE one.
 
 The relay sends catalogue order, the stable tie-breaker for the native drawer.
 The default view groups Pinned / Unread / Running / Today / Yesterday / This week /
-Older. Pins and live work own their rows even when unread. Activity ordering for
-Unread uses attention timestamps, falling back to `last_user_at` then `created_at`
-(epoch seconds), not a subsequent transcript write. The listing advertises
+Older. Pins keep their place. Open queued asks lead Unread, even during live work;
+replies and notices alone promote only resting conversations. Within each of
+these two groups, activity ordering uses attention timestamps, falling back to
+`last_user_at` then `created_at` (epoch seconds), not a subsequent transcript
+write. The listing advertises
 `capabilities.human_unread: 1`; a directly opened projection advertises its own
 receipt capability (§4.6). The per-row `degraded`-style marker on the listing is the
 top-level `degraded` array above; **the row's own health is `ended`/`degraded`,
@@ -343,9 +345,11 @@ and keep the relay's last-in-bin order (`session/peer_rows._started_epoch`).
 
 An owner-attested queue mirror has `pending_queued: true`, `pending: null`
 and an independent `running` verdict. A reachable peer's queued question is
-nonblocking: idle goes in Unread, work stays in Running, and pins stay pinned.
-It supplies no count, attention time or local read receipt. A real `pending`
-gate still wins; do not infer a queue from a legacy gate word.
+nonblocking. It appears with the other open asks in Unread whether the peer is
+idle or busy. Pins stay pinned, and hiding Unread restores the ordinary Running
+or calendar placement. The mirror supplies no count, attention time or local
+read receipt. A real `pending` gate still wins; do not infer a queue from a
+legacy gate word.
 
 ### 3.3 `GET /api/sessions/past`
 

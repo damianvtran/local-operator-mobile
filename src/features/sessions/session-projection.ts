@@ -464,12 +464,13 @@ export function runningOrderMs(session: SessionSummary): number | null {
 	return isClaim(session.created_at) ? session.created_at * 1000 : null;
 }
 
-/** Only an outstanding queue outranks work. Use the same decision for
- * placement and ordering so a live turn doesn't carry its Running lift into
- * Unread, or lose that lift when the reader has hidden the section. */
-export function belongsInUnread(session: SessionSummary): boolean {
+/** An outstanding queue leads Unread even during work. Only resting rows
+ * qualify on a reply or notice alone. Keep placement and ordering together
+ * so a running row never carries its Running lift into this section. */
+export function unreadLane(session: SessionSummary): 0 | 1 | null {
 	const { asks, peerQuestion, focused } = sidebarAttention(session);
-	return asks > 0 || peerQuestion || (focused && !rowIsRunning(session));
+	if (asks > 0 || peerQuestion) return 0;
+	return focused && !rowIsRunning(session) ? 1 : null;
 }
 
 /** Active uses the last attention event, not a later automated turn. On
@@ -520,7 +521,7 @@ export function splitSidebarSections(
 			continue;
 		}
 		// Hiding Unread disables promotion, not access to the row.
-		if (showUnread && belongsInUnread(session)) {
+		if (showUnread && unreadLane(session) !== null) {
 			out.unread.push(session);
 			continue;
 		}
