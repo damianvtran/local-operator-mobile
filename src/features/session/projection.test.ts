@@ -28,6 +28,7 @@ import {
 	workingLine,
 } from "@/features/session/projection";
 import {
+	condensePlan,
 	groupPlan,
 	type TranscriptItem,
 } from "@/features/session/turn-condensing";
@@ -277,6 +278,15 @@ describe("a tool row's one line", () => {
 });
 
 describe("visible transcript provenance", () => {
+	const marker =
+		"[session warning] held when it arrived — no turn ran for it at that point";
+	const held = entry({
+		kind: "notice",
+		custom_type: "job_result",
+		text: marker,
+		details: { severity: "warning", job_held: true },
+	});
+
 	it("excludes injected metadata from group membership and action counts", () => {
 		const rows = [
 			entry({ id: "p1", kind: "peer_message" }),
@@ -290,6 +300,7 @@ describe("visible transcript provenance", () => {
 				}),
 				{ attribution: "system" },
 			),
+			...["held-1", "held-2", "held-3"].map((id) => ({ ...held, id })),
 			entry({ id: "t2" }),
 			entry({ id: "t3", tool_state: "failed" }),
 			entry({ id: "p2", kind: "peer_message" }),
@@ -360,6 +371,89 @@ describe("visible transcript provenance", () => {
 		expect(JSON.stringify(rows)).toBe(before);
 		const visible = rows.slice(2);
 		expect(visibleTranscriptEntries(visible)).toBe(visible);
+	});
+
+	it("hides only standalone held job warnings, not reports, media or quoted markers", () => {
+		const legacy: TranscriptEntry = {
+			...held,
+			id: "legacy",
+			custom_type: "",
+			details: { custom_kind: "job_result", severity: "warning" },
+			text: `  ${marker}\n`,
+		};
+		const controls: TranscriptEntry[] = [
+			{ ...held, kind: "user" },
+			{ ...held, kind: "assistant" },
+			{ ...held, kind: "peer_message" },
+			{ ...held, custom_type: "" },
+			{ ...legacy, custom_type: "session_incident" },
+			{ ...held, details: {} },
+			{ ...held, details: { severity: "warning", job_held: false } },
+			{ ...held, text: "[session warning] Connection lost" },
+			{ ...held, text: `background job 'build' completed: OK ${marker}` },
+			{ ...legacy, text: `A retained report ${marker}` },
+			{ ...held, details: { ...held.details, job_status: "paused" } },
+			{ ...held, details: { ...held.details, job_status: "failed" } },
+			{ ...held, details: { ...held.details, severity: "error" } },
+			{ ...held, error: "Delivery failed" },
+			{ ...held, details: { ...held.details, media_result: true } },
+			// Loose receipt fields survive the wire schema on older relays.
+			...[
+				{ material: "music" },
+				{ content_type: "video/mp4" },
+				{ music: {} },
+			].map((receipt) => ({
+				...held,
+				details: { ...held.details, ...receipt },
+			})),
+			{ ...held, images: [{ index: 0, mime_type: "image/png" }] },
+			{ ...held, videos: [{ index: 0, mime_type: "video/mp4" }] },
+			{
+				...held,
+				files: [
+					{
+						index: 0,
+						mime_type: "audio/mpeg",
+						filename: "song.mp3",
+						bytes: 100,
+					},
+				],
+			},
+		];
+		const page = Object.freeze([held, ...controls, legacy]);
+		const before = JSON.stringify(page);
+		expect(visibleTranscriptEntries(page)).toEqual(controls);
+		expect(JSON.stringify(page)).toBe(before);
+		expect(visibleTranscriptEntries(controls)).toBe(controls);
+	});
+
+	it("keeps adjacent work runs separate when the hidden warning carried the invocation start", () => {
+		const first = entry({ id: "t1", tool_call_id: "a", elapsed_s: 20 });
+		const next = entry({ id: "t2", tool_call_id: "b", elapsed_s: 15 });
+		const boundary = { ...held, invocation_start: true };
+		const page = [first, boundary, { ...held, id: "repeat" }, next];
+		const entries = visibleTranscriptEntries(page);
+		expect(entries).toEqual([first, { ...next, invocation_start: true }]);
+		expect(next.invocation_start).toBeUndefined();
+		const plan = condensePlan({
+			entries,
+			live: false,
+			expanded: new Set(),
+			latch: new Map(),
+		});
+		expect(plan.bars.map((bar) => bar.hiddenIds)).toEqual([["t1"], ["t2"]]);
+
+		for (const opener of [
+			entry({ kind: "user" }),
+			entry({ kind: "steer" }),
+			entry({ kind: "parent_message", details: { actor: "operator" } }),
+			entry({ invocation_start: true }),
+		]) {
+			const rows = visibleTranscriptEntries([boundary, opener, next]);
+			expect(rows[0]).toBe(opener);
+			expect(rows[1]).toBe(next);
+		}
+		expect(visibleTranscriptEntries([held, next])[0]).toBe(next);
 	});
 
 	it("hides only typed MCP availability notices from older relays", () => {

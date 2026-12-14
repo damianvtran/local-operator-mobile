@@ -643,6 +643,11 @@ describe("the subagent screen under a slow, flaky or reused link", () => {
 				entries: [
 					notice("n1", "session_state"),
 					notice("n2", "session_credential_binding_notice.v1"),
+					{
+						...notice("held", "job_result"),
+						text: "[session warning] held when it arrived — no turn ran for it at that point",
+						details: { job_held: true, severity: "warning" },
+					},
 				],
 				has_more: false,
 			}),
