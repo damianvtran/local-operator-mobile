@@ -314,9 +314,11 @@ export const ListRow = ({
 		degraded,
 	});
 
-	/* A peer attests to a queue, not a count. Only badge its question if it
-	 * won the status ladder; a blocking question keeps its danger word and dot. */
-	const queuedQuestion = !pending && statusWord === "question";
+	/* A peer attests to a queue, not a count. Keep its warning badge independent
+	 * of `statusWord` so a wedged peer shows both "not answering" and its
+	 * "question" badge (matching local `askCount > 0`); a blocking gate keeps
+	 * its danger word and dot. */
+	const queuedQuestion = !pending && remote?.queuedQuestion === true;
 	const askLabel =
 		askCount > 0
 			? t("mobile.sidebar.row.asks", { count: askCount })
@@ -332,7 +334,7 @@ export const ListRow = ({
 	const line2 = listRowLine2({ hasMarks: Boolean(hasMarks), wrapMarks });
 	const marks = hasMarks ? (
 		<>
-			{statusWord && !queuedQuestion ? (
+			{statusWord && !(queuedQuestion && statusWord === "question") ? (
 				<Text
 					testID={statusTestID}
 					className={`shrink-0 text-meta ${
@@ -588,8 +590,13 @@ export const ListRow = ({
 								</View>
 							) : null}
 							{/* An active turn keeps its spinner or gate. Carry the independent
-							 * read mark beside it without a second word on the count line. */}
-							{unread && attention !== "unread" ? <UnreadDot /> : null}
+							 * read mark beside it without a second word on the count line, and
+							 * avoid painting a trailing green dot beside resting error, ask, or
+							 * urgent rows that already occupy the leading slot. */}
+							{unread &&
+							(attention === "pending" || attention === "streaming") ? (
+								<UnreadDot />
+							) : null}
 							{unreadError ? (
 								<View className="shrink-0" aria-hidden>
 									<CircleAlert color={errorInk} size={16} />

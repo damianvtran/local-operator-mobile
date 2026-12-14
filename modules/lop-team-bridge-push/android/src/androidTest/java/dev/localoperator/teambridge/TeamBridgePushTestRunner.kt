@@ -263,6 +263,13 @@ class TeamBridgePushTestRunner : Instrumentation() {
     check(SessionChannels.deviceChannelFor("team-bridge", "high") == null)
     check(SessionChannels.deviceChannelFor("sound.", "high") == null)
     check(SessionChannels.deviceChannelFor(null, "high") == null)
+    // Direct urgencyFrom parsing cases: explicit JSON null must not stringify to "null",
+    // missing/malformed JSON yields null, and blank top-level urgency falls back to body.
+    check(SessionChannels.urgencyFrom(mapOf("body" to """{"urgency":null}""")) == null)
+    check(SessionChannels.urgencyFrom(mapOf("body" to """{"type":"session_complete"}""")) == null)
+    check(SessionChannels.urgencyFrom(mapOf("body" to "{not-json")) == null)
+    check(SessionChannels.urgencyFrom(mapOf("urgency" to "   ", "body" to """{"urgency":"high"}""")) == "high")
+    check(SessionChannels.urgencyFrom(mapOf("urgency" to " high ", "body" to """{"urgency":"normal"}""")) == "high")
     if (Build.VERSION.SDK_INT < 26) return
     val manager = ctx.getSystemService(NotificationManager::class.java)
     val wire = "sound.rt-${System.nanoTime()}"

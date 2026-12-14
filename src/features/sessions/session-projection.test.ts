@@ -165,6 +165,22 @@ describe("independent sidebar marks", () => {
 		});
 		expect(sidebarAttention({ ...error, running: true }).unread).toBe(true);
 		expect(
+			sidebarAttention({
+				...error,
+				needs_attention: true,
+				pending_kind: "approval",
+			}).unread,
+		).toBe(true);
+		// A local wedged+error row is stopped (not actively busy or at a blocking
+		// gate), so its danger glyph owns the row without a spurious unread dot (`m1`).
+		expect(
+			sidebarAttention({ ...error, live_state: "wedged", running: true }),
+		).toMatchObject({
+			error: true,
+			wedged: true,
+			unread: false,
+		});
+		expect(
 			sidebarAttention(session({ agent_unread_at_ms: 2, running: true }))
 				.unread,
 		).toBe(true);

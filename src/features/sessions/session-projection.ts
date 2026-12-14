@@ -172,10 +172,13 @@ export function sidebarAttention(session: SessionSummary) {
 		focused:
 			reply || notice > 0 || urgentNotice > 0 || asks > 0 || peerQuestion,
 		peerQuestion,
-		// A resting failure has its own danger glyph. While work or a decision
-		// owns the leading slot, keep the separate read dot too.
+		// A resting failure has its own danger glyph (including when wedged, where
+		// the runtime is stopped rather than actively working). While live work or
+		// a blocking decision owns the leading slot, keep the separate read dot too.
 		unread:
-			passiveNotice || ((reply || legacy) && (!error || rowIsRunning(session))),
+			passiveNotice ||
+			((reply || legacy) &&
+				(!error || rowBusy(session) || isStoppedOnReader(session))),
 		urgentNotice,
 		wedged,
 		error,

@@ -27,9 +27,11 @@
  *    A kept pinned row is never running, so it lands in Recent and paints the
  *    row's own Ended word.
  *
- * "Needs you" is `needs_attention` on a local row — the per-session gate the
- * drawer paints as `approval` / `question` — NOT the inbox's waiting count,
- * which is per ask and can name sessions that are not in this list.
+ * "Needs you" is `needsYouLane` on a local row — the same 4-lane predicate the
+ * drawer paints (`approval` / `question` gates, open queued asks, unread
+ * high-priority agent notices, and wedged or resting unread-error rows) — NOT
+ * the inbox's waiting count, which is per ask and can name sessions that are
+ * not in this list.
  */
 import type { SessionSummary } from "@/contracts";
 import { draftExistsFor, homeSuggestions } from "@/features/home/home-copy";

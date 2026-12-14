@@ -137,7 +137,7 @@ async function registerAll(): Promise<void> {
 }
 
 /**
- * Registers the three categories with iOS. Safe to call at every start and on
+ * Registers the four categories with iOS. Safe to call at every start and on
  * every language change: setting an id that exists replaces it, and it never
  * asks for notification permission (categories need none). Never rejects.
  */

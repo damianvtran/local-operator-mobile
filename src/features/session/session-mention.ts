@@ -182,7 +182,10 @@ export function sessionMentionStatus(
 	// resting queued asks show the warning attention mark rather than Idle.
 	if (attention.asks > 0 || attention.peerQuestion) return "decision";
 	if (attention.error) return "error";
-	if (attention.unread) return "unread";
+	// `sidebarAttention().unread` tracks only passive notices (`notice > urgentNotice`)
+	// so rows don't paint a second dot beside the urgent marker; resting urgent-only
+	// rows (`agent_unread_at_ms === agent_urgent_at_ms > 0`) still carry unread attention.
+	if (attention.unread || attention.urgentNotice > 0) return "unread";
 	if (mark === "ended") return "ended";
 	return "idle";
 }

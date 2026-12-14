@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ModelEntry, SessionSummary } from "@/contracts";
 import { HeaderComputerChip } from "@/features/auth/computer-entry-points";
 import {
+	listStore,
 	useConnection,
 	useConnectionState,
 	useListState,
@@ -102,8 +103,9 @@ import { deviceOnline } from "@/features/session/runtime";
 import { useCameraVisit } from "@/features/session/use-camera-visit";
 import { useHomeDictation } from "@/features/session/use-dictation";
 import { ConversationsPane } from "@/features/sessions/conversations-pane";
-import { sessionLocation } from "@/features/sessions/session-navigation";
+import { sessionTargetOf } from "@/features/sessions/session-navigation";
 import { inboxBadgeCount } from "@/features/sessions/session-projection";
+import { useOpenTopLevel } from "@/features/sessions/top-level-navigation";
 import { useSidebarView } from "@/features/sessions/use-sidebar-view";
 import { WorkspaceDrawerButton } from "@/features/sessions/workspace-drawer";
 import { useWorkspaceDrawer } from "@/features/sessions/workspace-drawer-context";
@@ -111,6 +113,7 @@ import { t } from "@/i18n";
 import { listLabel } from "@/lib/route-label";
 import type { RelayError } from "@/relay/errors";
 import { catalogueStore } from "@/state/catalogue-store";
+import { drawerRows } from "@/state/drawer-reads";
 import { useUiStore } from "@/state/ui-store";
 import { CONTROL, ROLE, SCREEN, SURFACE } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
@@ -189,6 +192,7 @@ export default function Home({
 	notice = null,
 }: HomeProps) {
 	const router = useRouter();
+	const openTopLevel = useOpenTopLevel();
 	const focused = useIsFocused();
 	const layout = useLayout();
 	const split = layout.split;
@@ -226,9 +230,18 @@ export default function Home({
 	const effortSupported = capabilities?.session_start?.effort === true;
 	const liveFrameAt = useListState((state) => state.liveFrameAt);
 	const listStale = useListState((state) => state.stale);
+	const generation = useListState((state) => state.connectionGeneration);
 	/* This computer's conversations, off the frame the drawer paints from — no
-	 *  request of the home's own. `workListSlot` decides whether they show. */
-	const sessions = useListState((state) => state.sessions);
+	 *  request of the home's own. Overlay confirmed drawer reads here too so a
+	 *  visit from either Home or the drawer clears urgent/unread state on both
+	 *  surfaces immediately while the stream catches up. `workListSlot` decides
+	 *  whether they show. */
+	const rawSessions = useListState((state) => state.sessions);
+	const drawerReads = useListState((state) => state.drawerReads);
+	const sessions = useMemo(
+		() => drawerRows(rawSessions, drawerReads),
+		[rawSessions, drawerReads],
+	);
 	const { view: sidebarView } = useSidebarView();
 	const _showToast = useUiStore((state) => state.showToast);
 
@@ -472,13 +485,18 @@ export default function Home({
 	}, []);
 	/* STABLE for the work list's memoised `SessionRow`s (session-row.tsx):
 	 *  Home re-renders on every keystroke and stream tick, and an inline closure
-	 *  would re-render every row each time. `router` is read through a ref. */
-	const routerRef = useRef(router);
-	routerRef.current = router;
+	 *  would re-render every row each time. `openTopLevel` and `generation` are
+	 *  read through a ref so the callback identity stays constant while still
+	 *  recording the explicit visit (matching `conversations-pane.tsx`). */
+	const openWorkListRef = useRef({ openTopLevel, generation });
+	openWorkListRef.current = { openTopLevel, generation };
 	const openWorkListSession = useCallback((session: SessionSummary) => {
-		routerRef.current.navigate(
-			sessionLocation(session) as `/session/${string}`,
+		const routeKey = openWorkListRef.current.openTopLevel(
+			sessionTargetOf(session),
 		);
+		listStore
+			.getState()
+			.beginDrawerVisit(session, routeKey, openWorkListRef.current.generation);
 	}, []);
 	const witnessRef = useRef(startup.witness);
 	witnessRef.current = startup.witness;

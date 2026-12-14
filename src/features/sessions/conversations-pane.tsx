@@ -959,7 +959,9 @@ export const ConversationsPane = ({
 						{item.composed === true ? (
 							<TagGroupHeader
 								label={item.label}
+								testID={item.testID}
 								accessibilityLabel={item.accessibilityLabel ?? item.label}
+								emphasis={item.emphasis}
 							/>
 						) : (
 							<SectionHeader
@@ -1445,26 +1447,34 @@ type Item =
 	| { kind: "row"; key: string; session: SessionSummary; section: string };
 
 /**
- * A tag group's heading: the reader's tag name and the group's count, spliced.
+ * A composed section heading (a tag group's `{name} · {count}` or the Needs-you
+ * section's `{label} · {count}`): splices text with a count, so its paragraph
+ * base must come from the page (`useComposedDir()`).
  *
  * A COMPONENT so it can own `useComposedDir()` and the pane's hoisted
- * `renderItem` keeps one identity across pane renders (perf audit P11); the
- * composed label's base comes from the page, as `SectionHeader` requires, and
- * the spoken name says "conversations" rather than reading a dot.
+ * `renderItem` keeps one identity across pane renders (perf audit P11); forwards
+ * `testID` and `emphasis` so `needs_you` keeps its section marker and monochrome
+ * `text-ink` hierarchy alongside RTL base direction.
  */
 const TagGroupHeader = ({
 	label,
+	testID,
 	accessibilityLabel,
+	emphasis,
 }: {
 	label: string;
+	testID?: string;
 	accessibilityLabel: string;
+	emphasis?: boolean;
 }) => {
 	const composedDir = useComposedDir();
 	return (
 		<SectionHeader
 			label={label}
+			testID={testID}
 			labelDir={composedDir}
 			accessibilityLabel={accessibilityLabel}
+			emphasis={emphasis}
 		/>
 	);
 };
@@ -1540,6 +1550,7 @@ function buildItems(groups: readonly SidebarGroup[]): Item[] {
 						},
 					),
 					testID: SECTION_TEST_ID[group.key],
+					composed: true,
 					emphasis: true,
 				});
 			} else {
