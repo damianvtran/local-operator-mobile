@@ -3,7 +3,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TranscriptEntry } from "@/contracts";
 import type { LiveBarSpec } from "@/features/session/live-bar";
-import { TranscriptList } from "./transcript-list";
+import type { TranscriptItem } from "@/features/session/turn-condensing";
+import { TranscriptList, type TranscriptListProps } from "./transcript-list";
 import { LiveTurnBar } from "./turn-bar";
 
 /**
@@ -106,17 +107,21 @@ const prose = (over: Partial<TranscriptEntry> = {}) =>
 const callsTools = () =>
 	prose({ calls_tools: true } as Partial<TranscriptEntry>);
 
+const held = row({
+	id: "held",
+	kind: "notice",
+	text: "[session warning] held when it arrived — no turn ran for it at that point",
+	custom_type: "job_result",
+	details: { severity: "warning", job_held: true },
+	invocation_start: true,
+});
 const SPEC: LiveBarSpec = { elapsedS: 4, testID: "live-turn-bar" };
 
 let root: ReturnType<typeof createRoot> | null = null;
 let serial = 0;
 async function render(
 	entries: TranscriptEntry[],
-	extra: {
-		liveBar?: LiveBarSpec | null;
-		turnLive?: boolean;
-		pending?: React.ReactElement | null;
-	} = {},
+	extra: Partial<TranscriptListProps> = {},
 ) {
 	await act(async () =>
 		root?.render(
@@ -181,11 +186,80 @@ afterEach(async () => {
 	vi.unstubAllGlobals();
 });
 
+const list = () =>
+	host.props as {
+		data: TranscriptItem[];
+		renderItem: (props: {
+			item: TranscriptItem;
+		}) => React.ReactElement<{ gapMarker: React.ReactElement | null }>;
+	};
+const bars = () => list().data.filter((item) => item.kind === "bar");
+
+describe("work on either side of a hidden notice", () => {
+	const previous = [user, { ...tool("done"), elapsed_s: 20 }];
+	const next = { ...tool("done"), id: "tc-2", elapsed_s: 15 };
+	const settled = { sessionId: "history", turnLive: false };
+
+	it("keeps a witnessed head complete before and after paging, but not a cut-off tool", async () => {
+		const page = [held, next, prose()];
+		await render(page, settled);
+		expect(bars()[0]?.facts.durationS).toBe(15);
+		expect(bars()[0]?.facts.partial).not.toBe(true);
+		await render([...previous, ...page], settled);
+		expect(bars().map((bar) => bar.facts.durationS)).toEqual([20, 15]);
+		expect(bars()[1]?.facts.partial).not.toBe(true);
+		await render([next, prose()], { turnLive: false });
+		expect(bars()[0]?.facts.partial).toBe(true);
+	});
+
+	it("splits before a legacy hidden cursor during auto-fill and marks its successor on failure", async () => {
+		const legacy = row({
+			id: "cursor",
+			kind: "notice",
+			text: held.text,
+			details: { custom_kind: "job_result", severity: "warning" },
+		});
+		const blank = row({ id: "blank", kind: "assistant" });
+		const entries = [...previous, blank, legacy, next, prose()];
+		const gap = { ...settled, historyGapBefore: legacy.id };
+		await render(entries, gap);
+		expect(bars().map((bar) => bar.facts.durationS)).toEqual([20, 15]);
+		await render(entries, { ...gap, historyGap: "failed" });
+		const marked = list().data.filter(
+			(item) => list().renderItem({ item }).props.gapMarker !== null,
+		);
+		expect(marked).toEqual([bars()[1]]);
+		expect(bars().map((bar) => bar.facts.durationS)).toEqual([20, 15]);
+		// Closing the gap on this same mount restores a single continuous run.
+		await render(entries, settled);
+		expect(bars().map((bar) => bar.facts.durationS)).toEqual([35]);
+	});
+});
+
 describe("the list adds the live bar only where no row carries the turn", () => {
 	it("session route, first token: exactly one bar, at the tier the real bar takes", async () => {
 		await render([user], { liveBar: SPEC });
 		expect(tail()).toMatchObject({ tier: "block", elapsedS: 4 });
 	});
+
+	it.each([
+		["a tool", [user, tool("done")]],
+		["a closed answer", [user, prose()]],
+		["no visible rows", []],
+	] as const)(
+		"a hidden invocation after %s gets its own first-token wait",
+		async (_, past) => {
+			// Same live session and same visible rows: only the pending edge changes.
+			const props = { sessionId: "same-session", liveBar: SPEC };
+			await render([...past], props);
+			expect(tail()).toBeNull();
+			await render([...past, held], props);
+			expect(tail()).toMatchObject({ elapsedS: 4 });
+			expect(bars().some((bar) => bar.turnActive)).toBe(false);
+			await render([...past, held, { ...tool("running"), id: "tc-2" }], props);
+			expect(tail()).toBeNull();
+		},
+	);
 
 	it("prose that finished but declares calls_tools: the gap gets the bar", async () => {
 		await render([user, callsTools()], { liveBar: SPEC });
@@ -208,6 +282,8 @@ describe("the list adds the live bar only where no row carries the turn", () => 
 
 	it("a finished answer while the stream flag lingers: no flash of a bar", async () => {
 		await render([user, prose()], { liveBar: SPEC });
+		expect(tail()).toBeNull();
+		await render([held, prose()], { liveBar: SPEC });
 		expect(tail()).toBeNull();
 	});
 

@@ -205,6 +205,7 @@ const isQuietCloseEntry = (entry: TranscriptEntry): boolean =>
  */
 export function transcriptTurns(
 	entries: readonly TranscriptEntry[],
+	gapIndex = -1,
 ): TranscriptTurn[] {
 	const turns: TranscriptTurn[] = [];
 	let open: TranscriptTurn | null = null;
@@ -213,6 +214,12 @@ export function transcriptTurns(
 	for (let index = 0; index < entries.length; index += 1) {
 		const entry = entries[index];
 		if (entry === undefined) continue;
+		// A reconnect hole breaks continuity even when its cursor was hidden.
+		// Don't carry an opener or a pending tool call across missing history.
+		if (index === gapIndex) {
+			open = null;
+			awaitingToolCall = false;
+		}
 		if (entry.kind === "user") {
 			if (open !== null && awaitingToolCall) {
 				open.end = index;
@@ -361,9 +368,12 @@ function isUnsettledToolState(state: TranscriptEntry["tool_state"]): boolean {
  */
 function closingAnswerIndex(
 	entries: readonly TranscriptEntry[],
-	turn: TranscriptTurn,
+	bodyStart: number,
+	end: number,
 ): number | null {
-	for (let index = turn.end; index > turn.start; index -= 1) {
+	// Without an opening user row, the first visible row can itself be the
+	// complete answer to an invocation whose only receipt was hidden.
+	for (let index = end; index >= bodyStart; index -= 1) {
 		const entry = entries[index];
 		if (entry === undefined) continue;
 		if (isUnhandledErrorNotice(entry)) return null;
@@ -543,6 +553,10 @@ export interface TurnView {
 
 export interface CondenseInput {
 	entries: readonly TranscriptEntry[];
+	/** The invocation has opened, but none of its rows are visible yet. */
+	pendingInvocationStart?: boolean;
+	/** Cut between displayed entries, including during silent auto-fill. */
+	gapIndex?: number;
 	/** Bar keys the reader has opened — plus the capture hook's own keys (`parseExpandHook`). */
 	expanded: ReadonlySet<string>;
 	/** The latch from the previous pass; settled bars recorded here stay frozen. */
@@ -558,6 +572,8 @@ export interface CondenseInput {
 
 export interface CondensePlan {
 	items: TranscriptItem[];
+	/** The same history cut in item coordinates, for the quiet-group pass. */
+	gapItemIndex: number;
 	turns: TurnView[];
 	/** Every condensed tool-group bar emitted in this pass, in order. */
 	bars: BarView[];
@@ -608,15 +624,20 @@ export interface CondensePlan {
  *     sliding windows never un-condense or mutate it.
  */
 export function condensePlan(input: CondenseInput): CondensePlan {
-	const { entries } = input;
-	const turns = transcriptTurns(entries);
+	const { entries, gapIndex = -1 } = input;
+	const turns = transcriptTurns(entries, gapIndex);
+	let gapItemIndex = -1;
 	const latch = new Map(input.latch);
 	const items: TranscriptItem[] = [];
 	const views: TurnView[] = [];
 	const allBars: BarView[] = [];
 
 	const live = input.live ?? true;
-	const newestTurn = { active: false, carried: false };
+	// A trailing hidden opener owns the first-token wait, even on an empty
+	// display. No earlier bar or answer can carry this invocation's progress.
+	const pendingTail =
+		input.pendingInvocationStart || gapIndex === entries.length;
+	const newestTurn = { active: pendingTail && live, carried: false };
 
 	// Owner-certified single-receipt peer cycles yield to `groupPlan` (`QuietGroupBar`).
 	const certifiedIds = new Set<string>();
@@ -626,14 +647,20 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 			id: entry.id,
 			entry,
 		}));
-		for (const cert of certifiedPeerCycleGroups(rawItems, input.sessionId)) {
+		for (const cert of certifiedPeerCycleGroups(
+			rawItems,
+			input.sessionId,
+			gapIndex,
+		)) {
 			for (const id of cert.rowIds) certifiedIds.add(id);
 		}
 	}
 
 	turns.forEach((turn, turnIndex) => {
-		const isNewestTurn = turnIndex === turns.length - 1;
-		const closing = closingAnswerIndex(entries, turn);
+		if (turn.start === gapIndex) gapItemIndex = items.length;
+		const isNewestTurn = !pendingTail && turnIndex === turns.length - 1;
+		const bodyStart = turn.opensWithUserRow ? turn.start + 1 : turn.start;
+		const closing = closingAnswerIndex(entries, bodyStart, turn.end);
 		let hasUnsettledToolInTurn = false;
 		for (let at = turn.start; at <= turn.end; at += 1) {
 			const row = entries[at];
@@ -654,7 +681,6 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 
 		const opening = turn.opensWithUserRow ? entries[turn.start] : undefined;
 		const headline = opening !== undefined ? turnHeadline(opening.text) : "";
-		const bodyStart = turn.opensWithUserRow ? turn.start + 1 : turn.start;
 
 		// First and latest post-opening invocation boundaries inside this turn
 		// (`-1` when none). A new invocation begins at any `invocation_start: true`
@@ -1089,7 +1115,12 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 						}
 					} else {
 						if (usesPrimarySlot) primaryBarEmitted = true;
-						const partial = !turn.opensWithUserRow && segStart === 0;
+						// A witnessed opener (including one inherited from a hidden
+						// notice) proves the first stretch wasn't cut by the page.
+						const partial =
+							!turn.opensWithUserRow &&
+							segStart === 0 &&
+							firstInvocationStartAt !== 0;
 						const hasUnsettledHere = foldableTools.some((e) =>
 							isUnsettledToolState(e.tool_state),
 						);
@@ -1116,7 +1147,12 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 							!barTurnActive &&
 							!segmentActive &&
 							!hasUnsettledHere &&
-							structurallyClosed
+							structurallyClosed &&
+							!touchesGap(
+								batch[0]?.index ?? segStart,
+								batch.at(-1)?.index ?? segEnd,
+								gapIndex,
+							)
 						) {
 							latch.set(barKey, {
 								facts: barFacts,
@@ -1391,7 +1427,14 @@ export function condensePlan(input: CondenseInput): CondensePlan {
 		});
 	});
 
-	return { items, turns: views, bars: allBars, latch, newestTurn };
+	return {
+		items,
+		gapItemIndex,
+		turns: views,
+		bars: allBars,
+		latch,
+		newestTurn,
+	};
 }
 
 /**
@@ -1696,8 +1739,8 @@ export interface QuietGroup {
 	/** Of `actions`, the rows that FAILED (`tool_state === "failed"`; an
 	 *  interrupted call is not a failure — the contract the turn bar counts by). */
 	failed: number;
-	/** It reaches the end of the frame: no later visible row exists and it may
-	 *  still grow. Frozen `false` on a latched group. */
+	/** It reaches the live tail or a gap in history, so the group may still
+	 *  grow. Frozen `false` on a latched group. */
 	open: boolean;
 	/** Every row the group stands for, in order. */
 	rowIds: readonly string[];
@@ -1821,20 +1864,26 @@ export interface ItemSpan {
 	to: number;
 }
 
+/** A hole splits a run now, but isn't proof that it ended. Don't freeze either
+ * fragment before a successful backfill can restore the continuous group. */
+const touchesGap = (from: number, to: number, gapIndex: number) =>
+	from === gapIndex || to + 1 === gapIndex;
+
 /** The stretches where `isRunItem` holds, in order. */
 function stretchesOf(
 	length: number,
 	isRunItem: (at: number) => boolean,
+	breakBefore = -1,
 ): ItemSpan[] {
 	const stretches: ItemSpan[] = [];
 	let from: number | null = null;
 	for (let at = 0; at < length; at += 1) {
-		if (!isRunItem(at)) {
+		const member = isRunItem(at);
+		if (!member || at === breakBefore) {
 			if (from !== null) stretches.push({ from, to: at - 1 });
 			from = null;
-			continue;
 		}
-		if (from === null) from = at;
+		if (member && from === null) from = at;
 	}
 	if (from !== null) stretches.push({ from, to: length - 1 });
 	return stretches;
@@ -2089,6 +2138,7 @@ const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
 export function certifiedPeerCycleGroups(
 	items: readonly TranscriptItem[],
 	sessionId?: string,
+	gapIndex = -1,
 ): QuietGroup[] {
 	if (!sessionId) return [];
 	const claimed = new Set<string>();
@@ -2129,7 +2179,8 @@ export function certifiedPeerCycleGroups(
 			new Set(ids).size !== ids.length ||
 			stamp.last_id !== ids[ids.length - 1] ||
 			ids.some((id) => claimed.has(id)) ||
-			start + ids.length > items.length
+			start + ids.length > items.length ||
+			(start < gapIndex && gapIndex < start + ids.length)
 		) {
 			continue;
 		}
@@ -2189,6 +2240,8 @@ export function certifiedPeerCycleGroups(
 
 export interface GroupInput {
 	items: readonly TranscriptItem[];
+	/** Quiet receipts may group on either side, never across missing history. */
+	gapIndex?: number;
 	/** Keys the reader has opened. The same set the turn bars read — the two
 	 *  key spaces ("a user row id" and "qg:<first row id>") cannot collide. */
 	expanded: ReadonlySet<string>;
@@ -2246,7 +2299,7 @@ export interface GroupPlan {
  *     opened them does not move — the turn bar's own rule).
  */
 export function groupPlan(input: GroupInput): GroupPlan {
-	const { items } = input;
+	const { items, gapIndex = -1 } = input;
 	const latch = new Map(input.latch);
 
 	/* (1) The claims: only for ids this frame carries. */
@@ -2274,7 +2327,11 @@ export function groupPlan(input: GroupInput): GroupPlan {
 	}
 
 	/* (1b) Certified `peer_cycle` single-receipt spans when `sessionId` matches. */
-	for (const cert of certifiedPeerCycleGroups(items, input.sessionId)) {
+	for (const cert of certifiedPeerCycleGroups(
+		items,
+		input.sessionId,
+		gapIndex,
+	)) {
 		if (cert.rowIds.some((id) => claimed.has(id))) continue;
 		if (!latch.has(cert.key)) latch.set(cert.key, cert);
 		for (const id of cert.rowIds) {
@@ -2284,11 +2341,17 @@ export function groupPlan(input: GroupInput): GroupPlan {
 
 	/* (2) Fresh stretches and their groups. */
 	const fresh = new Map<number, QuietGroup>();
-	for (const stretch of stretchesOf(items.length, (at) => {
-		const item = items[at];
-		return item !== undefined && !claimed.has(item.id) && !breaksRun(item);
-	})) {
-		const open = trailingItemsAreActiveTail(items, stretch.to + 1);
+	for (const stretch of stretchesOf(
+		items.length,
+		(at) => {
+			const item = items[at];
+			return item !== undefined && !claimed.has(item.id) && !breaksRun(item);
+		},
+		gapIndex,
+	)) {
+		const open =
+			touchesGap(stretch.from, stretch.to, gapIndex) ||
+			trailingItemsAreActiveTail(items, stretch.to + 1);
 		const group = groupFactsOf(items, stretch, open);
 		if (group === null) continue;
 		if (!group.open && !latch.has(group.key)) latch.set(group.key, group);

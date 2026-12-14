@@ -77,7 +77,7 @@ import { keyboardDragPlan } from "@/features/session/keyboard-drag";
 import type { LiveBarSpec } from "@/features/session/live-bar";
 import {
 	canonicalRowKey,
-	visibleTranscriptEntries,
+	projectTranscript,
 } from "@/features/session/projection";
 import {
 	createReaderScrollHold,
@@ -950,15 +950,21 @@ export const TranscriptList = ({
 		session: string;
 		rows: readonly TranscriptEntry[];
 	} | null>(null);
-	const stableEntries = useMemo(() => {
+	const {
+		entries: stableEntries,
+		pendingInvocationStart,
+		gapIndex,
+	} = useMemo(() => {
 		const previous =
 			previousRows.current?.session === sessionId
 				? previousRows.current.rows
 				: null;
-		const rows = reuseRows(previous, visibleTranscriptEntries(entries));
+		const display = projectTranscript(entries, historyGapBefore);
+		const rows = reuseRows(previous, display.entries);
 		previousRows.current = { session: sessionId, rows };
-		return rows;
-	}, [entries, sessionId]);
+		return { ...display, entries: rows };
+	}, [entries, historyGapBefore, sessionId]);
+	const gapBefore = stableEntries[gapIndex]?.id ?? null;
 
 	/* ---------------------------------------------------------------- condense --
 	 *
@@ -1001,12 +1007,21 @@ export const TranscriptList = ({
 		() =>
 			condensePlan({
 				entries: stableEntries,
+				pendingInvocationStart,
+				gapIndex,
 				expanded,
 				latch: latchRef.current.latch,
 				live,
 				sessionId,
 			}),
-		[stableEntries, expanded, live, sessionId],
+		[
+			stableEntries,
+			pendingInvocationStart,
+			gapIndex,
+			expanded,
+			live,
+			sessionId,
+		],
 	);
 	/* Idempotent for a given `entries` (the latch only grows), so a
 	 * double-invoked render computes the same plan. */
@@ -1028,6 +1043,7 @@ export const TranscriptList = ({
 		() =>
 			groupPlan({
 				items: plan.items,
+				gapIndex: plan.gapItemIndex,
 				expanded,
 				latch: groupLatchRef.current.latch,
 				// R1-2: without it `certifiedPeerCycleGroups` returns nothing, so the
@@ -2197,9 +2213,9 @@ export const TranscriptList = ({
 	 * that row. It carries the same Reload action as the newest-edge notice. */
 	const showGap = historyGap !== null;
 	const gapItemId = useMemo(() => {
-		if (!showGap || !historyGapBefore) return null;
+		if (!showGap || !gapBefore) return null;
 		// planRef carries THIS render's plan (assigned above); grouped is its trigger.
-		const target = revealTarget(planRef.current, expanded, historyGapBefore);
+		const target = revealTarget(planRef.current, expanded, gapBefore);
 		if (target === null) return null;
 		const item =
 			target.kind === "item"
@@ -2214,7 +2230,7 @@ export const TranscriptList = ({
 									candidate.foldKey === target.foldKey,
 					);
 		return item?.id ?? null;
-	}, [showGap, historyGapBefore, grouped, expanded]);
+	}, [showGap, gapBefore, grouped, expanded]);
 	const gapMarker = useMemo(
 		() =>
 			gapItemId === null || historyGap === null ? null : (

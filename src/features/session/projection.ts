@@ -94,10 +94,40 @@ export const isVisibleTranscriptEntry = (entry: TranscriptEntry): boolean =>
 export function visibleTranscriptEntries(
 	entries: readonly TranscriptEntry[],
 ): readonly TranscriptEntry[] {
-	if (entries.every(isVisibleTranscriptEntry)) return entries;
+	return projectTranscript(entries).entries;
+}
+
+/** A filtered row may still locate a boundary. Keep those facts separate from
+ * row identity: two frames with identical visible rows can need different bars. */
+export function projectTranscript(
+	entries: readonly TranscriptEntry[],
+	historyGapBefore: string | null = null,
+): {
+	entries: readonly TranscriptEntry[];
+	pendingInvocationStart: boolean;
+	/** -1 when continuous; entries.length when the newer island is still hidden. */
+	gapIndex: number;
+} {
+	if (entries.every(isVisibleTranscriptEntry)) {
+		return {
+			entries,
+			pendingInvocationStart: false,
+			gapIndex: historyGapBefore
+				? entries.findIndex((entry) => entry.id === historyGapBefore)
+				: -1,
+		};
+	}
 	const visible: TranscriptEntry[] = [];
 	let pendingStart = false;
+	let gapIndex = -1;
 	for (const entry of entries) {
+		// The history reader must keep paging from the raw id. The display
+		// boundary falls before the next surviving row, even during auto-fill.
+		if (gapIndex === -1 && entry.id === historyGapBefore) {
+			gapIndex = visible.length;
+			// An opener on the older island can't vouch for the newer one.
+			pendingStart = false;
+		}
 		if (!isVisibleTranscriptEntry(entry)) {
 			// Core can put the only invocation boundary on the held warning.
 			// Losing it would pool adjacent jobs' work, durations and live timers.
@@ -116,7 +146,11 @@ export function visibleTranscriptEntries(
 		visible.push(inheritStart ? { ...entry, invocation_start: true } : entry);
 		pendingStart = false;
 	}
-	return visible;
+	return {
+		entries: visible,
+		pendingInvocationStart: pendingStart,
+		gapIndex,
+	};
 }
 
 /** The credential-binding notice Core's fold emits ("[session credential] This
