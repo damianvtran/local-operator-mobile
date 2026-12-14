@@ -296,7 +296,9 @@ const NAMESPACES = [
 		// button for a channel switched off in Android settings (79 + 5 = 84).
 		// feat/nav-rework: −1 `back` — the inbox's ‹ became the shared ☰ drawer
 		// button, and no code reads the label any more (84 − 1 = 83).
-		expected: 83,
+		// feat/needs-you-section: +4 Needs-you iOS category summary/placeholder
+		// and Android high-importance channel name/description (83 + 4 = 87).
+		expected: 87,
 	},
 	{
 		name: "mobile.session",
@@ -383,7 +385,7 @@ const NAMESPACES = [
 		name: "mobile.sidebar",
 		messages: sidebar,
 		context: sidebarContext,
-		expected: 69, // +1 section.unread (Yesterday reuses mobile.time.bucket.yesterday). fix/session-list-nav-polish +10: the row long-press menu (5) and the drawer's empty states (5) (58 + 10 = 68, counted over the merged en JSON). Sidebar tag view options (2026-11-22): +5 (group.tag, show_tags, show_tags_hint, section.untagged, tag_group.announcement) (53 + 5 = 58, counted over the en JSON). On-device slice +2: the remote row's device line (row.on_device) and the screen-reader label separator (row_label.join) (51 + 2 = 53, counted over the en JSON). O3-c +9: the row's five status words (row_status.*) and four screen-reader label fragments (row_label.*) (42 + 9 = 51, counted over the en JSON). O3-b +15: the Tags sheet and row tag announcement (10) and the row's new marker and plural counts (5) (27 + 15 = 42, counted over the en JSON). PR #275 +2: the conversation row's outbox lines, sending and stopped (25 + 2 = 27)
+		expected: 78, // feat/needs-you-section +9: section.needs_you/count/announcement/hint (4), row_status.error/urgent (2), row_label.urgent/error/pinned (3) (69 + 9 = 78). +1 section.unread (Yesterday reuses mobile.time.bucket.yesterday). fix/session-list-nav-polish +10: the row long-press menu (5) and the drawer's empty states (5) (58 + 10 = 68, counted over the merged en JSON). Sidebar tag view options (2026-11-22): +5 (group.tag, show_tags, show_tags_hint, section.untagged, tag_group.announcement) (53 + 5 = 58, counted over the en JSON). On-device slice +2: the remote row's device line (row.on_device) and the screen-reader label separator (row_label.join) (51 + 2 = 53, counted over the en JSON). O3-c +9: the row's five status words (row_status.*) and four screen-reader label fragments (row_label.*) (42 + 9 = 51, counted over the en JSON). O3-b +15: the Tags sheet and row tag announcement (10) and the row's new marker and plural counts (5) (27 + 15 = 42, counted over the en JSON). PR #275 +2: the conversation row's outbox lines, sending and stopped (25 + 2 = 27)
 	},
 	{
 		/* This app's own short chrome words the relay has no key for: the sidebar
@@ -768,6 +770,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"« Notifications » is the French plural, spelled as in English (as mobile.notifications.title); the fr audit passed this Settings section header (i18n/audits/evidence/fr/mobile.settings/o3a-fr-b3177c/).",
 		"mobile.sidebar.row_status.question":
 			"« question » is the French noun too, the row's waiting-on-a-question status chip paired with « approbation »; the O3-c fr audit passed it as is (i18n/audits/evidence/fr/mobile.sidebar/o3c-fr-f99d15/), not an English fallback.",
+		"mobile.sidebar.row_status.urgent":
+			"« urgent » is the idiomatic French adjective for a high-priority status chip too, matching mobile.asks.urgent (« · Urgent »); identical spelling is a genuine cognate, not an English fallback.",
 		"mobile.community.approvals.agent":
 			"Agent is also the French term for a software agent; this approval badge is the same idiomatic cognate as mobile.team_bridge.profile.badge_agent, not an English fallback.",
 		"mobile.community.conversation.agent":
@@ -823,6 +827,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		/* O3-a (date/time): the abbreviated unit is the same symbol in Spanish. */
 		"mobile.time.short.minutes_spaced":
 			"«min» is the Spanish abbreviation of «minuto(s)» too, with no «de» after an abbreviated unit, so `{count, plural, one {# min} other {# min}}` is the correct Spanish value; the es audit passed it (i18n/audits/evidence/es/mobile.time/o3a-es-268e89/).",
+		"mobile.sidebar.row_status.error":
+			"«error» is the exact Spanish noun for an error status chip, matching mobile.notifications.preferences.errors («El agente tuvo un error»); identical spelling is a genuine cognate, not an English fallback.",
 	},
 	"zh-CN": {
 		"mobile.guard.screen_title":
