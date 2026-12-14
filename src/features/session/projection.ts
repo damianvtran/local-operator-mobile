@@ -91,12 +91,67 @@ export const isVisibleTranscriptEntry = (entry: TranscriptEntry): boolean =>
 
 /** Filter before condensing so hidden metadata adds no rows or counts. The
  * received projection and durable history stay intact. */
-export const visibleTranscriptEntries = (
+export function visibleTranscriptEntries(
 	entries: readonly TranscriptEntry[],
-): readonly TranscriptEntry[] =>
-	entries.every(isVisibleTranscriptEntry)
-		? entries
-		: entries.filter(isVisibleTranscriptEntry);
+): readonly TranscriptEntry[] {
+	return projectTranscript(entries).entries;
+}
+
+/** A filtered row may still locate a boundary. Keep those facts separate from
+ * row identity: two frames with identical visible rows can need different bars. */
+export function projectTranscript(
+	entries: readonly TranscriptEntry[],
+	historyGapBefore: string | null = null,
+): {
+	entries: readonly TranscriptEntry[];
+	pendingInvocationStart: boolean;
+	/** -1 when continuous; entries.length when the newer island is still hidden. */
+	gapIndex: number;
+} {
+	if (entries.every(isVisibleTranscriptEntry)) {
+		return {
+			entries,
+			pendingInvocationStart: false,
+			gapIndex: historyGapBefore
+				? entries.findIndex((entry) => entry.id === historyGapBefore)
+				: -1,
+		};
+	}
+	const visible: TranscriptEntry[] = [];
+	let pendingStart = false;
+	let gapIndex = -1;
+	for (const entry of entries) {
+		// The history reader must keep paging from the raw id. The display
+		// boundary falls before the next surviving row, even during auto-fill.
+		if (gapIndex === -1 && entry.id === historyGapBefore) {
+			gapIndex = visible.length;
+			// An opener on the older island can't vouch for the newer one.
+			pendingStart = false;
+		}
+		if (!isVisibleTranscriptEntry(entry)) {
+			// Core can put the only invocation boundary on the held warning.
+			// Losing it would pool adjacent jobs' work, durations and live timers.
+			pendingStart ||=
+				entry.invocation_start === true && isJobResultNotice(entry);
+			continue;
+		}
+		// Keep the edge at its position in the visible sequence. Operator input
+		// starts its own work and must not inherit an earlier background run.
+		const inheritStart =
+			pendingStart &&
+			!entry.invocation_start &&
+			entry.kind !== "user" &&
+			entry.kind !== "steer" &&
+			!isOperatorReceipt(entry);
+		visible.push(inheritStart ? { ...entry, invocation_start: true } : entry);
+		pendingStart = false;
+	}
+	return {
+		entries: visible,
+		pendingInvocationStart: pendingStart,
+		gapIndex,
+	};
+}
 
 /** The credential-binding notice Core's fold emits ("[session credential] This
  * session is now using <account> on <host>.") — Core
@@ -140,6 +195,7 @@ const HIDDEN_NOTICE_TYPES: ReadonlySet<string> = new Set([
  * infer agent guidance from words the reader may quote. */
 const hiddenNotice = (entry: TranscriptEntry): boolean => {
 	const type = entry.custom_type || entry.details.custom_kind || "";
+	if (type === "job_result") return isStandaloneHeldWarning(entry);
 	if (type !== "") return HIDDEN_NOTICE_TYPES.has(type);
 	return entry.text.trimStart().startsWith(SESSION_CREDENTIAL_NOTICE_HEAD);
 };
@@ -363,6 +419,28 @@ export const isHeldJobResultNotice = (entry: TranscriptEntry): boolean =>
 	(entry.details.job_held === true ||
 		(entry.details.severity === "warning" &&
 			entry.text.trimEnd().endsWith(JOB_RESULT_HELD_MARKER)));
+
+/** Core's held-only notice has no report. Older relays also append the same
+ * marker to real reports, and media receipts can carry their payload outside
+ * the text (including loose legacy music/video fields). Keep both intact. */
+function isStandaloneHeldWarning(entry: TranscriptEntry): boolean {
+	const { details } = entry;
+	return (
+		entry.text.trim() === JOB_RESULT_HELD_MARKER &&
+		isHeldJobResultNotice(entry) &&
+		details.job_held !== false &&
+		details.severity !== "error" &&
+		details.job_status === undefined &&
+		!entry.error.trim() &&
+		!details.media_result &&
+		!("music" in details) &&
+		!("material" in details) &&
+		!("content_type" in details) &&
+		!entry.images.length &&
+		!entry.files?.length &&
+		!entry.videos?.length
+	);
+}
 
 /** A typed success or failure may use the receipt chevron. A failed job is
  *  not an incident; an error without a confirmed failed-job verdict still is.

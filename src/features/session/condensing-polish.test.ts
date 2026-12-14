@@ -498,6 +498,7 @@ const pipeline = (
 		expanded?: ReadonlySet<string>;
 		latch?: ReadonlyMap<string, LatchedTurn>;
 		sessionId?: string;
+		gapIndex?: number;
 	},
 ) => {
 	const expanded = options.expanded ?? NONE;
@@ -505,6 +506,7 @@ const pipeline = (
 		entries,
 		expanded,
 		latch: options.latch ?? NO_LATCH,
+		gapIndex: options.gapIndex ?? -1,
 		live: options.live,
 		...(options.sessionId !== undefined
 			? { sessionId: options.sessionId }
@@ -513,6 +515,7 @@ const pipeline = (
 	const grouped = groupPlan({
 		items: plan.items,
 		expanded,
+		gapIndex: plan.gapItemIndex,
 		latch: NO_GROUPS,
 		...(options.sessionId !== undefined
 			? { sessionId: options.sessionId }
@@ -557,6 +560,27 @@ describe("certified peer cycles reach the list (R1-2)", () => {
 		expect(groupKeys(cycle("sess-1"), "sess-2")).toEqual([]);
 		expect(groupKeys(cycle("sess-1"), "sess-1:child-7")).toEqual([]);
 		expect(groupKeys(cycle("sess-1"))).toEqual([]);
+	});
+
+	it("does not group through missing history, even with a certified cycle", () => {
+		const options = { live: false, sessionId: "sess-1" };
+		const disconnected = pipeline(cycle("sess-1"), {
+			...options,
+			gapIndex: 2,
+		});
+		expect(disconnected.grouped.groups).toHaveLength(0);
+		expect(disconnected.plan.bars[0]?.hiddenIds).toEqual(["s1"]);
+
+		const peers = ["p1", "p2", "p3", "p4"].map((id) => peerRow(id));
+		const { grouped } = pipeline([tool("a"), tool("b"), ...peers], {
+			...options,
+			gapIndex: 4,
+		});
+		expect(grouped.latch.size).toBe(0);
+		expect(grouped.groups.map((group) => group.hiddenIds)).toEqual([
+			["p1", "p2"],
+			["p3", "p4"],
+		]);
 	});
 
 	it("is wired: the list hands groupPlan its sessionId and re-plans on it", () => {

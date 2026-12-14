@@ -13,6 +13,7 @@ import {
 	formatSessionAge,
 	SessionAgeLabel,
 } from "@/features/session/components/session-age-label";
+import { findDocs } from "@/features/session/find";
 import { visibleTranscriptEntries } from "@/features/session/projection";
 import { catalogueRereadOnConfig } from "@/features/session/resume-plan";
 import { sessions } from "@/features/session/runtime";
@@ -307,10 +308,17 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-const noticeTypes = ["session_model_switch", "team_rederivation_notice"];
-it.each(noticeTypes)("hides %s in all reader paths", async (type) => {
+const noticeTypes = [
+	"session_model_switch",
+	"team_rederivation_notice",
+	"job_result",
+];
+it.each(noticeTypes)("hides %s metadata in all reader paths", async (type) => {
 	const sid = "internal-notice-visibility";
-	const text = "An operator can quote internal notice text.";
+	const held = type === "job_result";
+	const text = held
+		? "[session warning] held when it arrived — no turn ran for it at that point"
+		: "An operator can quote internal notice text.";
 	const template = BASE_PROJECTION.transcript[0];
 	if (!template) throw new Error("Expected a transcript row in the fixture");
 	const quote: TranscriptEntry = {
@@ -323,13 +331,13 @@ it.each(noticeTypes)("hides %s in all reader paths", async (type) => {
 		...quote,
 		id: "legacy-notice",
 		kind: "notice",
-		details: { custom_kind: type },
+		details: { custom_kind: type, ...(held && { severity: "warning" }) },
 	};
 	const live: TranscriptEntry = {
 		...legacy,
 		id: "live-notice",
 		custom_type: type,
-		details: {},
+		details: held ? { severity: "warning", job_held: true } : {},
 	};
 	const audit: TranscriptEntry = {
 		...quote,
@@ -416,6 +424,10 @@ it.each(noticeTypes)("hides %s in all reader paths", async (type) => {
 			expect.arrayContaining([expect.objectContaining({ id: "paged-notice" })]),
 		);
 		expect(rowIds()).toEqual([audit.id, quote.id]);
+		expect(findDocs(runtime.entries).map(({ id }) => id)).toEqual([
+			audit.id,
+			quote.id,
+		]);
 		expect(runtime.projection?.digest).toBe(delta.digest);
 	} finally {
 		await act(async () => root.unmount());
