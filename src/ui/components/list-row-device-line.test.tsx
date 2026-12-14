@@ -100,7 +100,15 @@ vi.mock("react-native", () => {
 		useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
 	};
 });
-vi.mock("lucide-react-native", () => ({ Check: () => null }));
+vi.mock("lucide-react-native", () => ({
+	Check: () => null,
+	CircleAlert: () => null,
+	Pin: () => null,
+}));
+vi.mock("react-native-svg", () => ({
+	default: () => null,
+	Rect: () => null,
+}));
 vi.mock("@/ui/appearance", () => ({
 	useTokenColor: () => "#000000",
 	useReducedMotion: () => true,
@@ -116,6 +124,8 @@ const DEVICE = "Studio Mac 2";
 
 let dom: DomShim;
 let root: ReturnType<typeof createRoot>;
+const { ListRow } = await import("@/ui/components/list-row");
+const { DirectionProvider } = await import("@/ui/direction");
 beforeEach(() => {
 	host.records = [];
 	dom = installDomShim();
@@ -130,8 +140,6 @@ afterEach(async () => {
 /** Mounts the real row; `direction` wraps it in the app's DirectionProvider,
  *  as the root does for the active catalogue. */
 async function mountRemoteRow(direction?: "ltr" | "rtl"): Promise<void> {
-	const { ListRow } = await import("@/ui/components/list-row");
-	const { DirectionProvider } = await import("@/ui/direction");
 	const row = createElement(ListRow, {
 		testID: "remote-row",
 		title: "Payments",

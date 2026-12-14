@@ -20,6 +20,9 @@ import {
 	workListSlot,
 	workRowShape,
 } from "@/features/home/work-list";
+import { splitSidebarSections } from "@/features/sessions/session-projection";
+import { drawerRows } from "@/state/drawer-reads";
+import { createListStore } from "@/state/list-store";
 
 /**
  * The work list's model and, above all, the decision that decides whether it is
@@ -250,6 +253,85 @@ describe("workListFor", () => {
 		);
 		expect(ids(list.recent)).toEqual(["fresh", "mid", "none"]);
 	});
+
+	it("aligns needsYou with the drawer's full needsYouLane predicate without duplicating pinned rows", () => {
+		const errorUnread = {
+			unseen: true,
+			human_unread: {
+				sequence: 3,
+				at_ms: (NOON - 5 * MIN) * 1000,
+				completion_token: "err",
+				anchor_id: "e3",
+				kind: "error",
+			},
+		} as const;
+		const list = workListFor(
+			[
+				row("gate", {
+					needs_attention: true,
+					pending_kind: "approval",
+					last_user_at: NOON - 10 * MIN,
+				}),
+				row("queued-ask", {
+					asks_open: 2,
+					ask_opened_at_ms: (NOON - 2 * MIN) * 1000,
+					pinned: true,
+					streaming: true,
+				}),
+				row("urgent-pin", {
+					agent_urgent_at_ms: (NOON - 3 * MIN) * 1000,
+					agent_unread_at_ms: (NOON - 3 * MIN) * 1000,
+					pinned: true,
+				}),
+				row("wedged", {
+					live_state: "wedged",
+					running: true,
+					last_user_at: NOON - MIN,
+				}),
+				row("ended-err", { ...errorUnread, ended: true }),
+				row("busy-err", { ...errorUnread, streaming: true }),
+				row("ambient-err", {
+					unseen: true,
+					human_unread: null,
+					completion_kind: "error",
+					mtime: NOON - 20 * MIN,
+				}),
+				row("plain-pin", { pinned: true, mtime: NOON - 100 * MIN }),
+			],
+			1,
+		);
+		// Lane 0 (gate) → Lane 1 (queued-ask) → Lane 2 (urgent-pin) → Lane 3 (wedged, ended-err).
+		expect(ids(list.needsYou)).toEqual([
+			"gate",
+			"queued-ask",
+			"urgent-pin",
+			"wedged",
+			"ended-err",
+		]);
+		// Needs-you is uncapped (5 rows > budget 4), so running/recent are empty
+		// and `rest` counts the remaining 3 rows (busy-err, plain-pin, ambient-err)
+		// without double-counting the elevated pinned rows!
+		expect(list.running).toEqual([]);
+		expect(list.recent).toEqual([]);
+		expect(list.rest).toBe(3);
+
+		// With budget left, busy-err stays in Running and plain-pin stays in Recent.
+		const small = workListFor(
+			[
+				row("urgent-pin", {
+					agent_urgent_at_ms: (NOON - 3 * MIN) * 1000,
+					pinned: true,
+				}),
+				row("busy-err", { ...errorUnread, streaming: true }),
+				row("plain-pin", { pinned: true, mtime: NOON - 100 * MIN }),
+			],
+			1,
+		);
+		expect(ids(small.needsYou)).toEqual(["urgent-pin"]);
+		expect(ids(small.running)).toEqual(["busy-err"]);
+		expect(ids(small.recent)).toEqual(["plain-pin"]);
+		expect(small.rest).toBe(0);
+	});
 });
 
 describe("trimWorkList", () => {
@@ -468,6 +550,81 @@ describe("the work list's wiring (source pins; Node cannot render these)", () =>
 		const home = read("./home.tsx");
 		expect(home).toContain("onOpenSession={openWorkListSession}");
 		expect(home).toContain("const openWorkListSession = useCallback(");
+	});
+
+	it("shares drawerReads overlay and visit tracking between Home and Drawer (M1/D1)", () => {
+		const home = read("./home.tsx");
+		expect(home).toContain("drawerRows(rawSessions, drawerReads)");
+		expect(home).toContain("useOpenTopLevel()");
+		expect(home).toContain("sessionTargetOf(session)");
+		expect(home).toContain("beginDrawerVisit(");
+
+		// Behavioral parity: visiting an urgent-notice row clears it on BOTH
+		// Drawer and Home immediately while the stream catches up, and a newer
+		// urgent revision re-elevates it on BOTH surfaces.
+		const store = createListStore();
+		const urgent = row("urgent-alpha", {
+			agent_unread_at_ms: 1000,
+			agent_urgent_at_ms: 1000,
+			mtime: NOON - 2 * MIN,
+		});
+		store.getState().applyFrame({ degraded: [], sessions: [urgent] });
+
+		const initial = drawerRows(
+			store.getState().sessions,
+			store.getState().drawerReads,
+		);
+		expect(ids(splitSidebarSections(initial, NOON * 1000).needs_you)).toEqual([
+			"urgent-alpha",
+		]);
+		expect(ids(workListFor(initial, 1).needsYou)).toEqual(["urgent-alpha"]);
+
+		store.getState().beginDrawerVisit(urgent, "session/[id]-1", 0);
+		store
+			.getState()
+			.recordDrawerRead(
+				"urgent-alpha",
+				{ notice: 1000, urgentNotice: 1000 },
+				0,
+				"session/[id]-1",
+			);
+
+		const afterVisit = drawerRows(
+			store.getState().sessions,
+			store.getState().drawerReads,
+		);
+		expect(splitSidebarSections(afterVisit, NOON * 1000).needs_you).toEqual([]);
+		expect(workListFor(afterVisit, 1).needsYou).toEqual([]);
+
+		const newerUrgent = row("urgent-alpha", {
+			agent_unread_at_ms: 2000,
+			agent_urgent_at_ms: 2000,
+			mtime: NOON - MIN,
+		});
+		store.getState().applyFrame({ degraded: [], sessions: [newerUrgent] });
+		const afterNewer = drawerRows(
+			store.getState().sessions,
+			store.getState().drawerReads,
+		);
+		expect(
+			ids(splitSidebarSections(afterNewer, NOON * 1000).needs_you),
+		).toEqual(["urgent-alpha"]);
+		expect(ids(workListFor(afterNewer, 1).needsYou)).toEqual(["urgent-alpha"]);
+	});
+
+	it("emphasises the Needs you section header on Home and marks the Drawer's composed for RTL (D3/D5)", () => {
+		expect(read("./work-list-view.tsx")).toContain(
+			'<SectionHeader label={label} emphasis={key === "needs-you"} />',
+		);
+		const pane = read("../sessions/conversations-pane.tsx");
+		const needsYouBranch = pane
+			.split('if (group.key === "needs_you")')[1]
+			?.split("} else {")[0];
+		expect(needsYouBranch).toContain("composed: true");
+		expect(needsYouBranch).toContain("emphasis: true");
+		expect(needsYouBranch).toContain("testID: SECTION_TEST_ID[group.key]");
+		expect(pane).toContain("testID={item.testID}");
+		expect(pane).toContain("emphasis={item.emphasis}");
 	});
 
 	it("opens the drawer on Agents from the footer, as the header button does", () => {

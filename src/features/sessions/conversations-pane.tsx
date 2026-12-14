@@ -959,13 +959,16 @@ export const ConversationsPane = ({
 						{item.composed === true ? (
 							<TagGroupHeader
 								label={item.label}
+								testID={item.testID}
 								accessibilityLabel={item.accessibilityLabel ?? item.label}
+								emphasis={item.emphasis}
 							/>
 						) : (
 							<SectionHeader
 								label={item.label}
 								testID={item.testID}
 								accessibilityLabel={item.accessibilityLabel}
+								emphasis={item.emphasis}
 							/>
 						)}
 					</View>
@@ -1437,31 +1440,41 @@ type Item =
 			/** The label splices the reader's tag name to a count, so its
 			 *  paragraph base must come from the page (`SectionHeader.labelDir`). */
 			composed?: boolean;
+			/** Monochrome emphasis (`text-ink`) for the Needs you heading. */
+			emphasis?: boolean;
 	  }
 	| { kind: "divider"; key: string }
 	| { kind: "row"; key: string; session: SessionSummary; section: string };
 
 /**
- * A tag group's heading: the reader's tag name and the group's count, spliced.
+ * A composed section heading (a tag group's `{name} · {count}` or the Needs-you
+ * section's `{label} · {count}`): splices text with a count, so its paragraph
+ * base must come from the page (`useComposedDir()`).
  *
  * A COMPONENT so it can own `useComposedDir()` and the pane's hoisted
- * `renderItem` keeps one identity across pane renders (perf audit P11); the
- * composed label's base comes from the page, as `SectionHeader` requires, and
- * the spoken name says "conversations" rather than reading a dot.
+ * `renderItem` keeps one identity across pane renders (perf audit P11); forwards
+ * `testID` and `emphasis` so `needs_you` keeps its section marker and monochrome
+ * `text-ink` hierarchy alongside RTL base direction.
  */
 const TagGroupHeader = ({
 	label,
+	testID,
 	accessibilityLabel,
+	emphasis,
 }: {
 	label: string;
+	testID?: string;
 	accessibilityLabel: string;
+	emphasis?: boolean;
 }) => {
 	const composedDir = useComposedDir();
 	return (
 		<SectionHeader
 			label={label}
+			testID={testID}
 			labelDir={composedDir}
 			accessibilityLabel={accessibilityLabel}
+			emphasis={emphasis}
 		/>
 	);
 };
@@ -1487,6 +1500,7 @@ const itemKey = (item: Item): string => item.key;
  * contributes no heading; the flat grouping is one list with no heading at all.
  */
 const SECTION_TEST_ID: Record<SidebarSectionKey, string> = {
+	needs_you: REGION.sidebarSectionNeedsYou,
 	pinned: REGION.sidebarSectionPinned,
 	unread: REGION.sidebarSectionUnread,
 	running: REGION.sidebarSectionRunning,
@@ -1522,12 +1536,31 @@ function buildItems(groups: readonly SidebarGroup[]): Item[] {
 				accessibilityLabel: tagGroupAnnouncement(label, group.rows.length),
 			});
 		} else if (isSectionGroup(group)) {
-			items.push({
-				kind: "header",
-				key: `h-${group.key}`,
-				label: t(SIDEBAR_SECTION_LABEL[group.key]),
-				testID: SECTION_TEST_ID[group.key],
-			});
+			if (group.key === "needs_you") {
+				items.push({
+					kind: "header",
+					key: `h-${group.key}`,
+					label: t("mobile.sidebar.section.needs_you_count", {
+						count: group.rows.length,
+					}),
+					accessibilityLabel: t(
+						"mobile.sidebar.section.needs_you_announcement",
+						{
+							count: group.rows.length,
+						},
+					),
+					testID: SECTION_TEST_ID[group.key],
+					composed: true,
+					emphasis: true,
+				});
+			} else {
+				items.push({
+					kind: "header",
+					key: `h-${group.key}`,
+					label: t(SIDEBAR_SECTION_LABEL[group.key]),
+					testID: SECTION_TEST_ID[group.key],
+				});
+			}
 		}
 		group.rows.forEach((session, index) => {
 			/* After the flat list's pinned run, and only between two runs: a divider

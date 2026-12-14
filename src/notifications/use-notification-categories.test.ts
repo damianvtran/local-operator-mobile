@@ -166,7 +166,7 @@ afterEach(() => {
 });
 
 describe("useNotificationTapRouting — categories", () => {
-	it("registers the three categories once at mount, alongside the listeners", async () => {
+	it("registers the four categories once at mount, alongside the listeners", async () => {
 		hooks.render(useNotificationTapRouting);
 		await settle();
 		expect(ids()).toEqual([...NOTIFICATION_CATEGORY_IDS]);
@@ -194,7 +194,14 @@ describe("useNotificationTapRouting — categories", () => {
 			...NOTIFICATION_CATEGORY_IDS,
 			...NOTIFICATION_CATEGORY_IDS,
 		]);
-		expect(seam.categoryCalls[3]?.[1]).toEqual({
+		const secondRun = seam.categoryCalls.slice(
+			NOTIFICATION_CATEGORY_IDS.length,
+		);
+		expect(secondRun.find(([id]) => id === "lo.needs_you")?.[1]).toEqual({
+			categorySummaryFormat: "Ещё %u — нужно ваше внимание",
+			previewPlaceholder: "Агент ждёт вас",
+		});
+		expect(secondRun.find(([id]) => id === "lo.completion")?.[1]).toEqual({
 			categorySummaryFormat: "Ещё %u от ваших агентов",
 			previewPlaceholder: "Обновление агента",
 		});

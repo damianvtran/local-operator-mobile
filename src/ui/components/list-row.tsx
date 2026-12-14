@@ -1,4 +1,4 @@
-import { Check, CircleAlert } from "lucide-react-native";
+import { Check, CircleAlert, Pin } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -20,6 +20,7 @@ import {
 	rowAccessibilityLabel,
 } from "@/ui/components/list-row-meta";
 import { listRowStatus, ROW_STATUS_KEY } from "@/ui/components/list-row-status";
+import { PriorityBars } from "@/ui/components/priority-bars";
 import { Shimmer } from "@/ui/components/shimmer";
 import { useComposedDir } from "@/ui/direction";
 import { TOUCH_FLOOR } from "@/ui/layout";
@@ -92,6 +93,13 @@ export type ListRowProps = {
 	streaming?: boolean;
 	unread?: boolean;
 	unreadError?: boolean;
+	/** Unread `notify(priority="high")` callout on this conversation: renders
+	 *  the warning indicator, 3-bar trailing mark, and `"urgent"` status word. */
+	highPriorityNotice?: boolean;
+	/** True when a pinned conversation is rendered outside the `Pinned` section
+	 *  (e.g. elevated into `Needs you`): renders a subtle trailing pin beside the
+	 *  title and appends `"pinned"` to the atomic accessibility label. */
+	elevatedPin?: boolean;
 	/** The daemon watched this session's runtime die: a receipt of a death THIS
 	 *  daemon saw, not an error (`SessionSummary.ended`). */
 	ended?: boolean;
@@ -213,6 +221,8 @@ export const ListRow = ({
 	streaming = false,
 	unread = false,
 	unreadError = false,
+	highPriorityNotice = false,
+	elevatedPin = false,
 	ended = false,
 	degraded = false,
 	selected = false,
@@ -231,10 +241,14 @@ export const ListRow = ({
 }: ListRowProps) => {
 	const selectionInk = useTokenColor("ink");
 	const errorInk = useTokenColor("danger");
+	const inkDim = useTokenColor("ink-dim");
 	const attention = listRowIndicator({
 		ready: true,
 		pending,
 		streaming,
+		error: unreadError,
+		ask: askCount > 0 || remote?.queuedQuestion === true,
+		urgent: highPriorityNotice,
 		unread,
 	});
 
@@ -292,15 +306,19 @@ export const ListRow = ({
 	const { word: statusWord, testID: statusTestID } = listRowStatus({
 		pending,
 		attentionWord,
+		unreadError,
+		highPriorityNotice,
 		queuedQuestion: remote?.queuedQuestion,
 		remoteUnreachable,
 		ended,
 		degraded,
 	});
 
-	/* A peer attests to a queue, not a count. Only badge its question if it
-	 * won the status ladder; a blocking question keeps its danger word and dot. */
-	const queuedQuestion = !pending && statusWord === "question";
+	/* A peer attests to a queue, not a count. Keep its warning badge independent
+	 * of `statusWord` so a wedged peer shows both "not answering" and its
+	 * "question" badge (matching local `askCount > 0`); a blocking gate keeps
+	 * its danger word and dot. */
+	const queuedQuestion = !pending && remote?.queuedQuestion === true;
 	const askLabel =
 		askCount > 0
 			? t("mobile.sidebar.row.asks", { count: askCount })
@@ -316,23 +334,28 @@ export const ListRow = ({
 	const line2 = listRowLine2({ hasMarks: Boolean(hasMarks), wrapMarks });
 	const marks = hasMarks ? (
 		<>
-			{statusWord && !queuedQuestion ? (
+			{statusWord && !(queuedQuestion && statusWord === "question") ? (
 				<Text
 					testID={statusTestID}
 					className={`shrink-0 text-meta ${
-						pending ? "text-danger" : "text-ink-dim"
+						pending || statusWord === "error"
+							? "text-danger"
+							: statusWord === "urgent"
+								? "text-warning"
+								: "text-ink-dim"
 					}`}
 				>
 					{t(ROW_STATUS_KEY[statusWord])}
 				</Text>
 			) : null}
-			{/* Ask before progress: the filled pill stays recognizable even when
-			 * the read dot clears. The row's single name already announces the
-			 * localized count (or peer question) as nonblocking. */}
+			{/* Ask before progress: warning-toned badge distinguishes queued asks
+			 * from blocking danger gates and passive accent unread dots. The row's
+			 * single name already announces the localized count (or peer question)
+			 * as nonblocking. */}
 			{askLabel !== null ? (
 				<View className="max-w-full shrink-0" aria-hidden>
 					<Badge
-						emphasis
+						tone="warning"
 						label={askLabel}
 						scale={effectiveScale}
 						testID={askCount > 0 ? askBadgeTestID : undefined}
@@ -431,6 +454,8 @@ export const ListRow = ({
 				attentionWord,
 				unread,
 				unreadError,
+				highPriorityNotice,
+				elevatedPin,
 				askCount,
 				selected,
 				ended,
@@ -549,6 +574,13 @@ export const ListRow = ({
 									{title}
 								</Text>
 							</Shimmer>
+							{/* Subtle cue when a pinned conversation is temporarily elevated
+							 * out of Pinned (e.g. into Needs you) without mutating pin order. */}
+							{elevatedPin ? (
+								<View className="shrink-0" aria-hidden>
+									<Pin color={inkDim} size={12} />
+								</View>
+							) : null}
 							{/* A non-shrinking pictogram survives long titles and large text without
 							 * competing with the counts on line two. No duplicated spoken label:
 							 * accessibilityState already announces the current row. */}
@@ -558,11 +590,20 @@ export const ListRow = ({
 								</View>
 							) : null}
 							{/* An active turn keeps its spinner or gate. Carry the independent
-							 * read mark beside it without a second word on the count line. */}
-							{unread && attention !== "unread" ? <UnreadDot /> : null}
+							 * read mark beside it without a second word on the count line, and
+							 * avoid painting a trailing green dot beside resting error, ask, or
+							 * urgent rows that already occupy the leading slot. */}
+							{unread &&
+							(attention === "pending" || attention === "streaming") ? (
+								<UnreadDot />
+							) : null}
 							{unreadError ? (
 								<View className="shrink-0" aria-hidden>
 									<CircleAlert color={errorInk} size={16} />
+								</View>
+							) : highPriorityNotice ? (
+								<View className="shrink-0" aria-hidden>
+									<PriorityBars priority="high" />
 								</View>
 							) : time !== undefined && time !== "" ? (
 								<Text
@@ -845,6 +886,7 @@ const Indicator = ({
 	pulseFloor?: number;
 }) => {
 	const danger = useTokenColor("danger");
+	const warning = useTokenColor("warning");
 	const accent = useTokenColor("accent");
 	const reduceMotion = useReducedMotion();
 	const pulse = useRef(new Animated.Value(1)).current;
@@ -884,6 +926,16 @@ const Indicator = ({
 				/>
 			) : attention === "streaming" ? (
 				<Spinner pt={spinnerPt} color={accent} />
+			) : attention === "error" ? (
+				<View
+					className="h-1.5 w-1.5 rounded-full"
+					style={{ backgroundColor: danger }}
+				/>
+			) : attention === "ask" || attention === "urgent" ? (
+				<View
+					className="h-1.5 w-1.5 rounded-full"
+					style={{ backgroundColor: warning }}
+				/>
 			) : attention === "unread" ? (
 				<UnreadDot />
 			) : null}

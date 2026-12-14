@@ -1277,6 +1277,9 @@ export const sessionSummarySchema = z.looseObject({
 	asks_open: z.number().int().optional(),
 	human_unread: humanUnreadSchema.nullable().optional(),
 	agent_unread_at_ms: z.number().optional(),
+	/** Latest unread `notify(priority="high")` timestamp (ms) from `notifications.db`.
+	 *  Additive: older relays omit it, which reads as no urgent agent notice. */
+	agent_urgent_at_ms: z.number().optional(),
 	ask_opened_at_ms: z.number().optional(),
 	mtime: epochSeconds,
 	/** Absent on an older relay; the client falls back to `mtime`. */

@@ -119,6 +119,7 @@ it("distinguishes a legacy row, an ambient head and a retained direct outcome in
 		unseen: true,
 		human_unread: human,
 		agent_unread_at_ms: 1762500000124,
+		agent_urgent_at_ms: 1762500000126,
 		asks_open: 2,
 		ask_opened_at_ms: 1762500000125,
 	};

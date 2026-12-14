@@ -64,6 +64,8 @@ const EXPO_FORBIDDEN_ID_CHARS = /[:-]/;
 const FORMAT_SPECIFIER = /%./g;
 
 const KEYS = [
+	"needs_you_summary",
+	"needs_you_placeholder",
 	"completion_summary",
 	"completion_placeholder",
 	"digest_summary",
@@ -84,9 +86,15 @@ afterEach(resetLocaleSource);
 describe("NOTIFICATION_CATEGORY_IDS", () => {
 	it("is exactly the cloud's aps.category contract", () => {
 		expect(new Set(NOTIFICATION_CATEGORY_IDS)).toEqual(
-			new Set(["lo.completion", "lo.digest", "tb.message"]),
+			new Set(["lo.needs_you", "lo.completion", "lo.digest", "tb.message"]),
 		);
-		expect(NOTIFICATION_CATEGORY_IDS).toHaveLength(3);
+		expect(NOTIFICATION_CATEGORY_IDS).toEqual([
+			"lo.needs_you",
+			"lo.completion",
+			"lo.digest",
+			"tb.message",
+		]);
+		expect(NOTIFICATION_CATEGORY_IDS).toHaveLength(4);
 	});
 
 	it("uses no character expo warns breaks a category id", () => {
@@ -99,6 +107,11 @@ describe("NOTIFICATION_CATEGORY_IDS", () => {
 describe("notificationCategorySpecs", () => {
 	it("renders English copy when no language frame has arrived", () => {
 		expect(notificationCategorySpecs()).toEqual([
+			{
+				id: "lo.needs_you",
+				categorySummaryFormat: "%u more waiting on you",
+				previewPlaceholder: "Agent needs you",
+			},
 			{
 				id: "lo.completion",
 				categorySummaryFormat: "%u more from your agents",
@@ -119,9 +132,10 @@ describe("notificationCategorySpecs", () => {
 
 	it("follows the language at call time", () => {
 		setLocaleSource(() => "fr");
-		expect(notificationCategorySpecs()[0]?.categorySummaryFormat).toBe(
-			"%u de plus de vos agents",
-		);
+		expect(
+			notificationCategorySpecs().find((spec) => spec.id === "lo.completion")
+				?.categorySummaryFormat,
+		).toBe("%u de plus de vos agents");
 	});
 
 	it("keeps exactly one %u per summary and none per placeholder, in every locale", () => {
@@ -184,6 +198,7 @@ describe("ensureNotificationCategories", () => {
 		native.failId = "lo.digest";
 		await expect(ensureNotificationCategories()).resolves.toBeUndefined();
 		expect(native.calls.map(([id]) => id)).toEqual([
+			"lo.needs_you",
 			"lo.completion",
 			"tb.message",
 		]);
@@ -199,14 +214,18 @@ describe("ensureNotificationCategories", () => {
 		const second = ensureNotificationCategories();
 		release();
 		await Promise.all([first, second]);
-		// Six calls, never interleaved: the whole English run, then Spanish.
+		// Eight calls, never interleaved: the whole English run, then Spanish.
 		expect(native.calls.map(([id]) => id)).toEqual([
 			...NOTIFICATION_CATEGORY_IDS,
 			...NOTIFICATION_CATEGORY_IDS,
 		]);
-		expect(
-			native.calls.slice(3).map(([, , o]) => o?.categorySummaryFormat),
-		).toEqual([
+		const secondRun = native.calls
+			.slice(NOTIFICATION_CATEGORY_IDS.length)
+			.map(([, , o]) => o?.categorySummaryFormat);
+		expect(secondRun).toEqual(
+			notificationCategorySpecs().map((spec) => spec.categorySummaryFormat),
+		);
+		expect(secondRun.slice(1)).toEqual([
 			"%u más de tus agentes",
 			"%u más de tu resumen",
 			"%u más de Team Bridge",

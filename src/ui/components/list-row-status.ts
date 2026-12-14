@@ -9,6 +9,8 @@ import { SURFACE } from "@/ui/a11y";
 export type ListRowStatusWord =
 	| "approval"
 	| "question"
+	| "error"
+	| "urgent"
 	| "not_reachable"
 	| "ended"
 	| "not_answering";
@@ -20,6 +22,8 @@ export type ListRowStatusWord =
 export const ROW_STATUS_KEY = {
 	approval: "mobile.sidebar.row_status.approval",
 	question: "mobile.sidebar.row_status.question",
+	error: "mobile.sidebar.row_status.error",
+	urgent: "mobile.sidebar.row_status.urgent",
 	not_reachable: "mobile.sidebar.row_status.not_reachable",
 	ended: "mobile.sidebar.row_status.ended",
 	not_answering: "mobile.sidebar.row_status.not_answering",
@@ -32,6 +36,8 @@ export const ROW_STATUS_KEY = {
 export const listRowStatus = ({
 	pending,
 	attentionWord,
+	unreadError = false,
+	highPriorityNotice = false,
 	remoteUnreachable,
 	queuedQuestion,
 	ended,
@@ -39,6 +45,8 @@ export const listRowStatus = ({
 }: {
 	pending: boolean;
 	attentionWord: "approval" | "question";
+	unreadError?: boolean;
+	highPriorityNotice?: boolean;
 	remoteUnreachable: boolean;
 	queuedQuestion?: boolean;
 	ended: boolean;
@@ -46,15 +54,19 @@ export const listRowStatus = ({
 }): { word: ListRowStatusWord | null; testID: string | undefined } => {
 	const word: ListRowStatusWord | null = pending
 		? attentionWord
-		: remoteUnreachable
-			? "not_reachable"
-			: ended
-				? "ended"
-				: degraded
-					? "not_answering"
-					: queuedQuestion
-						? "question"
-						: null;
+		: unreadError
+			? "error"
+			: highPriorityNotice
+				? "urgent"
+				: remoteUnreachable
+					? "not_reachable"
+					: ended
+						? "ended"
+						: degraded
+							? "not_answering"
+							: queuedQuestion
+								? "question"
+								: null;
 	const testID =
 		word === "ended"
 			? SURFACE.sessionEnded

@@ -213,6 +213,26 @@ describe("sessionMentionStatus precedence and labels", () => {
 			asks_open: 2,
 		});
 		expect(sessionMentionStatus(streamingWithQueuedAsk)).toBe("running");
+
+		// Resting urgent-notice-only sessions (`agent_unread_at_ms === agent_urgent_at_ms > 0`
+		// or `agent_urgent_at_ms > 0` alone) must classify as unread rather than idle
+		// even though `sidebarAttention().unread` only tracks passive notices (`M2`).
+		const urgentMirrored = makeSession({
+			agent_unread_at_ms: 1_700_000_000_000,
+			agent_urgent_at_ms: 1_700_000_000_000,
+		});
+		expect(sessionMentionStatus(urgentMirrored)).toBe("unread");
+		expect(sessionMentionStatusLabel(urgentMirrored)).toBe(
+			t("mobile.sidebar.row.new"),
+		);
+
+		const urgentOnly = makeSession({
+			agent_urgent_at_ms: 1_700_000_000_000,
+		});
+		expect(sessionMentionStatus(urgentOnly)).toBe("unread");
+		expect(sessionMentionStatusLabel(urgentOnly)).toBe(
+			t("mobile.sidebar.row.new"),
+		);
 	});
 });
 

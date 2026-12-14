@@ -691,6 +691,8 @@ export interface SessionSummary {
 	/** `null` rules out a direct unread outcome; omission is an older relay. */
 	human_unread?: HumanUnread | null;
 	agent_unread_at_ms?: number;
+	/** Latest unread `notify(priority="high")` timestamp (ms). Absent on older relays. */
+	agent_urgent_at_ms?: number;
 	ask_opened_at_ms?: number;
 	mtime: number;
 	/** Absent on an older relay; `createdAt()` falls back to `mtime`.

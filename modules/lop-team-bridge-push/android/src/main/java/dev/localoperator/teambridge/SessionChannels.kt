@@ -8,33 +8,69 @@ import expo.modules.notifications.notifications.model.Notification
 import expo.modules.notifications.notifications.model.NotificationRequest
 import expo.modules.notifications.notifications.model.RemoteNotificationContent
 import expo.modules.notifications.notifications.model.triggers.FirebaseNotificationTrigger
+import org.json.JSONObject
 
 /**
- * The wire → device session channel remap (ADR 0010 S4, §7 row 4).
+ * The wire → device session channel remap (ADR 0010 S4, §7 row 4 + dual-importance
+ * Needs-you vs baseline routing).
  *
- * WHY. Session pushes name `data.channelId = "sound.<v>"` (agent-server
- * `sessionpush/envelope.go`). Those channels were created at
- * IMPORTANCE_DEFAULT — sound, but no heads-up banner — and Android fixes a
- * channel's importance at creation, so the app now creates `alert.<v>` at HIGH
- * and deletes `sound.<v>` (`src/notifications/sound-catalog.ts`). Rewriting the
- * id here, on the device, is what lets the cloud keep sending `sound.<v>`:
- * no cloud change, and an old app against the same cloud is unaffected.
+ * WHY. Session pushes always name `data.channelId = "sound.<v>"` (agent-server
+ * `sessionpush/envelope.go`) so older Android builds keep remapping `sound.<v>`
+ * to `alert.<v>` without dropping onto Expo's silent "Miscellaneous" channel.
+ * Android fixes a channel's importance at creation, so this build creates TWO
+ * device tiers (`src/notifications/sound-catalog.ts`):
+ *   - `alert.<v>` at `IMPORTANCE_HIGH` (heads-up + sound) when `urgency == "high"`
+ *     (Needs you: approvals, questions, urgent agent notices, errors);
+ *   - `update.<v>` at `IMPORTANCE_DEFAULT` (shade-only + sound, no heads-up) for
+ *     baseline Unread completions and digests (`urgency` absent or `"normal"`).
  *
- * SAFETY. The rewrite happens only when the `alert.<v>` channel EXISTS. A phone
- * whose JS has not yet run the migration keeps posting on its old channel; any
- * failure returns the notification untouched, which is today's behaviour.
+ * SAFETY. If the preferred `update.<v>` channel does not exist on the device
+ * yet (e.g. before the first JS channel sync after upgrade), baseline pushes
+ * fall back to `alert.<v>` if that exists; if neither exists, the notification
+ * is returned untouched. Any failure returns the notification untouched.
  *
  * The prefixes are the contract with `sound-catalog.ts`
- * (`WIRE_SESSION_CHANNEL_PREFIX`, `DEVICE_SESSION_CHANNEL_PREFIX`);
- * `session-channels.test.ts` reads this file and fails if they drift.
+ * (`WIRE_SESSION_CHANNEL_PREFIX`, `DEVICE_SESSION_CHANNEL_PREFIX`,
+ * `BASELINE_SESSION_CHANNEL_PREFIX`); `session-channels.test.ts` reads this
+ * file and fails if they drift.
  */
 internal object SessionChannels {
   const val WIRE_PREFIX = "sound."
   const val DEVICE_PREFIX = "alert."
+  const val BASELINE_PREFIX = "update."
+  const val HIGH_URGENCY = "high"
 
-  /** Pure: the device channel for a wire id, or null when it is not a session
-   *  sound channel (Team Bridge's `team-bridge`, anything unknown). */
-  fun deviceChannelFor(wire: String?): String? {
+  /** Read urgency from top-level FCM `data["urgency"]`, falling back to
+   *  parsing `"urgency"` from `data["body"]` JSON (`pushData.urgency`). */
+  fun urgencyFrom(data: Map<String, String>): String? {
+    val direct = data["urgency"]?.trim()
+    if (!direct.isNullOrEmpty()) return direct
+    val body = data["body"] ?: return null
+    return try {
+      val json = JSONObject(body)
+      if (json.isNull("urgency")) return null
+      val parsed = json.optString("urgency", "").trim()
+      parsed.ifEmpty { null }
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  /** Pure: the preferred device channel for a wire id and urgency, or null
+   *  when it is not a session sound channel (Team Bridge's `team-bridge`,
+   *  anything unknown). `"high"` maps to `alert.<v>`; baseline/absent maps to
+   *  `update.<v>`. */
+  fun deviceChannelFor(wire: String?, urgency: String? = null): String? {
+    if (wire == null || !wire.startsWith(WIRE_PREFIX)) return null
+    val value = wire.removePrefix(WIRE_PREFIX)
+    if (value.isEmpty()) return null
+    val prefix = if (urgency == HIGH_URGENCY) DEVICE_PREFIX else BASELINE_PREFIX
+    return prefix + value
+  }
+
+  /** Pure: the `alert.<v>` fallback channel for a wire id when `update.<v>`
+   *  has not been created on this device yet. */
+  fun alertChannelFor(wire: String?): String? {
     if (wire == null || !wire.startsWith(WIRE_PREFIX)) return null
     val value = wire.removePrefix(WIRE_PREFIX)
     return if (value.isEmpty()) null else DEVICE_PREFIX + value
@@ -55,10 +91,17 @@ internal object SessionChannels {
     val request = notification.notificationRequest
     val trigger = request.trigger as? FirebaseNotificationTrigger ?: return notification
     val original = trigger.remoteMessage
-    val target = deviceChannelFor(original.data["channelId"]) ?: return notification
+    val wire = original.data["channelId"]
+    val urgency = urgencyFrom(original.data)
+    val preferred = deviceChannelFor(wire, urgency) ?: return notification
+    val fallback = alertChannelFor(wire)
     return try {
       val manager = context.getSystemService(NotificationManager::class.java) ?: return notification
-      if (manager.getNotificationChannel(target) == null) return notification
+      val target = when {
+        manager.getNotificationChannel(preferred) != null -> preferred
+        fallback != null && fallback != preferred && manager.getNotificationChannel(fallback) != null -> fallback
+        else -> return notification
+      }
       val rebuilt = RemoteMessage.Builder(original.to ?: original.from ?: "local-operator")
         .apply {
           original.messageId?.let { setMessageId(it) }

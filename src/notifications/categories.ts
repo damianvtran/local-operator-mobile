@@ -14,7 +14,9 @@
  * THE IDS ARE A WIRE CONTRACT, NOT LABELS. The cloud (agent-server) writes one
  * of `NOTIFICATION_CATEGORY_IDS` into `aps.category`; the cloud owner confirmed
  * the mapping against the sender source:
- *   - `lo.completion` — a visible agent completion, including a held
+ *   - `lo.needs_you`  — a high-priority Needs-you alert (approval, open
+ *     question, urgent `notify(priority="high")`, or error);
+ *   - `lo.completion` — a visible baseline agent completion, including a held
  *     completion re-flushed later;
  *   - `lo.digest`     — a visible digest;
  *   - `tb.message`    — a visible Team Bridge message alert.
@@ -56,6 +58,7 @@ import { loadNotifications } from "@/notifications/native";
 /** The `aps.category` ids the cloud may send. Frozen and ordered: this literal
  *  is the contract (see the module comment), compared as a set in the tests. */
 export const NOTIFICATION_CATEGORY_IDS = [
+	"lo.needs_you",
 	"lo.completion",
 	"lo.digest",
 	"tb.message",
@@ -66,6 +69,10 @@ export type NotificationCategoryId = (typeof NOTIFICATION_CATEGORY_IDS)[number];
 /* Keys per category, in a table rather than built from the id, so `tsc`
  * checks that every key exists and `check-strings` can see each one. */
 const CATEGORY_COPY = {
+	"lo.needs_you": {
+		summary: "mobile.notifications.category.needs_you_summary",
+		placeholder: "mobile.notifications.category.needs_you_placeholder",
+	},
 	"lo.completion": {
 		summary: "mobile.notifications.category.completion_summary",
 		placeholder: "mobile.notifications.category.completion_placeholder",
@@ -130,7 +137,7 @@ async function registerAll(): Promise<void> {
 }
 
 /**
- * Registers the three categories with iOS. Safe to call at every start and on
+ * Registers the four categories with iOS. Safe to call at every start and on
  * every language change: setting an id that exists replaces it, and it never
  * asks for notification permission (categories need none). Never rejects.
  */

@@ -87,7 +87,10 @@ export function isStoppedOnReader(session: SessionSummary): boolean {
 }
 
 /** The relay vouches for all live work (including jobs and waits) in one
- * flag. Older versions only advertise the running/queued child counts. */
+ * flag. Older versions only advertise the running/queued child counts.
+ * A `wedged` runtime has stopped reporting its heartbeat — it needs a person,
+ * not a spinner — so it is never reported as actively busy on either local or
+ * remote rows. */
 export function rowBusy(session: SessionSummary): boolean {
 	if (isRemoteRow(session))
 		return (
@@ -95,6 +98,7 @@ export function rowBusy(session: SessionSummary): boolean {
 			(session.live_state === "busy" ||
 				(session.running === true && session.live_state !== "wedged"))
 		);
+	if (session.live_state === "wedged") return false;
 	if (session.streaming) return true;
 	if (session.running !== undefined) return session.running;
 	if (session.ended || session.degraded) return false;
@@ -109,9 +113,9 @@ export function rowBusy(session: SessionSummary): boolean {
  * True when work is live or waiting on the reader. This drives the indicator
  * independently of placement: a pinned or queued-ask row can still be running.
  *
- * LOCAL rows read the relay's live work and blocking gate. REMOTE rows
- * read the transport's `pending`/`live_state` VERBATIM, per the relay's own
- * staging rule: any gate word, or a busy/wedged owner. The other
+ * LOCAL rows read the relay's live work, blocking gate and wedged state.
+ * REMOTE rows read the transport's `pending`/`live_state` VERBATIM, per the
+ * relay's own staging rule: any gate word, or a busy/wedged owner. The other
  * two live words are deliberately NOT Running: `idle` is live but not working,
  * and `attached` means a terminal is watching — neither is this list's
  * "Running", and inventing a third spelling for either is the drift the shared
@@ -125,7 +129,11 @@ export function rowIsRunning(session: SessionSummary): boolean {
 			(session.reachable !== false && session.live_state === "wedged")
 		);
 	}
-	return rowBusy(session) || isStoppedOnReader(session);
+	return (
+		rowBusy(session) ||
+		isStoppedOnReader(session) ||
+		session.live_state === "wedged"
+	);
 }
 
 /** Only the route owner can attest to local replies and notifications. Mesh
@@ -134,7 +142,14 @@ export function rowIsRunning(session: SessionSummary): boolean {
 export function sidebarAttention(session: SessionSummary) {
 	const local = !isRemoteRow(session);
 	const human = local && session.unseen ? session.human_unread : null;
-	const notice = local ? (session.agent_unread_at_ms ?? 0) : 0;
+	const notice =
+		local && (session.agent_unread_at_ms ?? 0) > 0
+			? (session.agent_unread_at_ms ?? 0)
+			: 0;
+	const urgentNotice =
+		local && (session.agent_urgent_at_ms ?? 0) > 0
+			? (session.agent_urgent_at_ms ?? 0)
+			: 0;
 	const asks = local ? Math.max(0, session.asks_open ?? 0) : 0;
 	// A peer can attest to a queue, not its size, age or a local read. A real
 	// gate keeps its own status; don't reinterpret an older peer's `pending`.
@@ -143,17 +158,29 @@ export function sidebarAttention(session: SessionSummary) {
 		session.reachable !== false &&
 		!session.pending &&
 		session.pending_queued === true;
+	const wedged =
+		(local || session.reachable !== false) && session.live_state === "wedged";
 	const reply = Boolean(human?.completion_token);
 	const legacy = local && session.human_unread === undefined && session.unseen;
 	const error =
 		human?.kind === "error" || (legacy && session.completion_kind === "error");
+	// `agent_unread_at_ms` mirrors `agent_urgent_at_ms` so older clients that
+	// only read `agent_unread_at_ms` never lose urgent items. Avoid painting a
+	// second passive unread dot when the notice is solely that urgent item.
+	const passiveNotice = notice > urgentNotice;
 	return {
-		focused: reply || notice > 0 || asks > 0 || peerQuestion,
+		focused:
+			reply || notice > 0 || urgentNotice > 0 || asks > 0 || peerQuestion,
 		peerQuestion,
-		// A resting failure has its own danger glyph. While work or a decision
-		// owns the leading slot, keep the separate read dot too.
+		// A resting failure has its own danger glyph (including when wedged, where
+		// the runtime is stopped rather than actively working). While live work or
+		// a blocking decision owns the leading slot, keep the separate read dot too.
 		unread:
-			notice > 0 || ((reply || legacy) && (!error || rowIsRunning(session))),
+			passiveNotice ||
+			((reply || legacy) &&
+				(!error || rowBusy(session) || isStoppedOnReader(session))),
+		urgentNotice,
+		wedged,
 		error,
 		asks,
 		// Resolved asks lose their clock too. An ambient change to mtime is
@@ -162,9 +189,77 @@ export function sidebarAttention(session: SessionSummary) {
 			0,
 			human?.at_ms ?? 0,
 			notice,
+			urgentNotice,
 			asks > 0 ? (session.ask_opened_at_ms ?? 0) : 0,
 		),
 	};
+}
+
+/**
+ * The priority lane a row occupies in **Needs you**, or `null` when nothing
+ * requires the reader's intervention right now:
+ *
+ *   - Lane `0`: blocking gate (`approval` / legacy `ask` / reachable remote `pending`)
+ *   - Lane `1`: open queued ask (`asks_open > 0` / reachable remote `pending_queued`)
+ *   - Lane `2`: unread `notify(priority="high")` (`agent_urgent_at_ms > 0`)
+ *   - Lane `3`: wedged runtime OR direct unread error while not actively working
+ *
+ * Shared across the drawer (`arrangeSidebar` / `splitSidebarSections`) and Home
+ * (`workListFor`) so the two surfaces never disagree about what Needs you means.
+ */
+export type NeedsYouLane = 0 | 1 | 2 | 3;
+
+export function needsYouLane(session: SessionSummary): NeedsYouLane | null {
+	if (isStoppedOnReader(session)) return 0;
+	const attention = sidebarAttention(session);
+	if (attention.asks > 0 || attention.peerQuestion) return 1;
+	if (attention.urgentNotice > 0) return 2;
+	if (attention.wedged || (attention.error && !rowBusy(session))) return 3;
+	return null;
+}
+
+export function isNeedsYouSession(session: SessionSummary): boolean {
+	return needsYouLane(session) !== null;
+}
+
+/** The event clock used to order rows newest-first within each Needs you lane. */
+export function needsYouOrderMs(
+	session: SessionSummary,
+	lane: NeedsYouLane | null = needsYouLane(session),
+): number | null {
+	if (lane === null) return null;
+	if (lane === 0) return runningOrderMs(session);
+	if (lane === 1) {
+		const askMs =
+			!isRemoteRow(session) &&
+			typeof session.ask_opened_at_ms === "number" &&
+			Number.isFinite(session.ask_opened_at_ms) &&
+			session.ask_opened_at_ms > 0
+				? session.ask_opened_at_ms
+				: null;
+		return askMs ?? runningOrderMs(session);
+	}
+	if (lane === 2) {
+		const urgentMs =
+			!isRemoteRow(session) &&
+			typeof session.agent_urgent_at_ms === "number" &&
+			Number.isFinite(session.agent_urgent_at_ms) &&
+			session.agent_urgent_at_ms > 0
+				? session.agent_urgent_at_ms
+				: null;
+		return urgentMs ?? runningOrderMs(session);
+	}
+	const attention = sidebarAttention(session);
+	if (attention.wedged) return runningOrderMs(session);
+	const errorMs =
+		!isRemoteRow(session) &&
+		session.unseen &&
+		typeof session.human_unread?.at_ms === "number" &&
+		Number.isFinite(session.human_unread.at_ms) &&
+		session.human_unread.at_ms > 0
+			? session.human_unread.at_ms
+			: null;
+	return errorMs ?? runningOrderMs(session) ?? rowTimeMs(session, "active");
 }
 
 export function rowMark(session: SessionSummary): RowMark {
@@ -185,9 +280,10 @@ export function rowMark(session: SessionSummary): RowMark {
 	if (isStoppedOnReader(session)) return "decision";
 	if (rowBusy(session)) return "running";
 	const attention = sidebarAttention(session);
-	if (attention.unread || attention.error) return "new";
+	if (attention.unread || attention.error || attention.urgentNotice > 0)
+		return "new";
 	if (session.ended) return "ended";
-	if (session.degraded) return "degraded";
+	if (session.degraded || session.live_state === "wedged") return "degraded";
 	return "idle";
 }
 
@@ -414,6 +510,7 @@ export function degradedNote(degraded: readonly string[]): string | null {
  * "under seven days" disagreed with it for rows late on the seventh evening.
  */
 export type SidebarSections = {
+	needs_you: SessionSummary[];
 	pinned: SessionSummary[];
 	unread: SessionSummary[];
 	running: SessionSummary[];
@@ -464,13 +561,28 @@ export function runningOrderMs(session: SessionSummary): number | null {
 	return isClaim(session.created_at) ? session.created_at * 1000 : null;
 }
 
-/** An outstanding queue leads Unread even during work. Only resting rows
- * qualify on a reply or notice alone. Keep placement and ordering together
- * so a running row never carries its Running lift into this section. */
-export function unreadLane(session: SessionSummary): 0 | 1 | null {
-	const { asks, peerQuestion, focused } = sidebarAttention(session);
-	if (asks > 0 || peerQuestion) return 0;
-	return focused && !rowIsRunning(session) ? 1 : null;
+/**
+ * Passive unread lane: when `Needs you` is shown, `Unread` holds resting
+ * non-error completions and normal notices only (gates, asks, urgent notices,
+ * errors, and wedged rows live in `Needs you`). When `Needs you` is hidden,
+ * open asks, urgent notices, and resting errors demote cleanly back into
+ * `Unread` (with asks leading lane 0) so hiding the section never hides rows.
+ */
+export function unreadLane(
+	session: SessionSummary,
+	showNeedsYou = true,
+): 0 | 1 | null {
+	const attention = sidebarAttention(session);
+	if (showNeedsYou) {
+		if (needsYouLane(session) !== null) return null;
+		if (rowIsRunning(session)) return null;
+		return attention.focused ? 1 : null;
+	}
+	if (isStoppedOnReader(session)) return null;
+	if (attention.asks > 0 || attention.peerQuestion) return 0;
+	return (attention.focused || attention.error) && !rowIsRunning(session)
+		? 1
+		: null;
 }
 
 /** Active uses the last attention event, not a later automated turn. On
@@ -501,8 +613,10 @@ export function splitSidebarSections(
 	now: number = Date.now(),
 	basis: SidebarBasis = "active",
 	showUnread = true,
+	showNeedsYou = true,
 ): SidebarSections {
 	const out: SidebarSections = {
+		needs_you: [],
 		pinned: [],
 		unread: [],
 		running: [],
@@ -516,12 +630,19 @@ export function splitSidebarSections(
 	const yesterday = startOfDayMs(date, 1);
 	const week = startOfDayMs(date, 6);
 	for (const session of sessions) {
+		// Hiding Needs you disables elevation, never access to the row: pinned
+		// rows return to Pinned, gates/wedged to Running, asks/urgent/errors to
+		// Unread or time buckets.
+		if (showNeedsYou && needsYouLane(session) !== null) {
+			out.needs_you.push(session);
+			continue;
+		}
 		if (session.pinned) {
 			out.pinned.push(session);
 			continue;
 		}
 		// Hiding Unread disables promotion, not access to the row.
-		if (showUnread && unreadLane(session) !== null) {
+		if (showUnread && unreadLane(session, showNeedsYou) !== null) {
 			out.unread.push(session);
 			continue;
 		}

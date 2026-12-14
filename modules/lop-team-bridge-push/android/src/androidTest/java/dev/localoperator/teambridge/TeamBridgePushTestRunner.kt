@@ -257,29 +257,54 @@ class TeamBridgePushTestRunner : Instrumentation() {
   }
 
   private fun sessionRemap() {
-    check(SessionChannels.deviceChannelFor("sound.soft-pulse") == "alert.soft-pulse")
-    check(SessionChannels.deviceChannelFor("team-bridge") == null)
-    check(SessionChannels.deviceChannelFor("sound.") == null)
-    check(SessionChannels.deviceChannelFor(null) == null)
+    check(SessionChannels.deviceChannelFor("sound.soft-pulse", "high") == "alert.soft-pulse")
+    check(SessionChannels.deviceChannelFor("sound.soft-pulse", "normal") == "update.soft-pulse")
+    check(SessionChannels.deviceChannelFor("sound.soft-pulse") == "update.soft-pulse")
+    check(SessionChannels.deviceChannelFor("team-bridge", "high") == null)
+    check(SessionChannels.deviceChannelFor("sound.", "high") == null)
+    check(SessionChannels.deviceChannelFor(null, "high") == null)
+    // Direct urgencyFrom parsing cases: explicit JSON null must not stringify to "null",
+    // missing/malformed JSON yields null, and blank top-level urgency falls back to body.
+    check(SessionChannels.urgencyFrom(mapOf("body" to """{"urgency":null}""")) == null)
+    check(SessionChannels.urgencyFrom(mapOf("body" to """{"type":"session_complete"}""")) == null)
+    check(SessionChannels.urgencyFrom(mapOf("body" to "{not-json")) == null)
+    check(SessionChannels.urgencyFrom(mapOf("urgency" to "   ", "body" to """{"urgency":"high"}""")) == "high")
+    check(SessionChannels.urgencyFrom(mapOf("urgency" to " high ", "body" to """{"urgency":"normal"}""")) == "high")
     if (Build.VERSION.SDK_INT < 26) return
     val manager = ctx.getSystemService(NotificationManager::class.java)
     val wire = "sound.rt-${System.nanoTime()}"
-    val target = SessionChannels.deviceChannelFor(wire)!!
-    val message = remote(mapOf("title" to "Done", "message" to "ok", "channelId" to wire, "tag" to "s-tag", "body" to """{"type":"session_complete","sessionId":"s1"}"""))
-    val n = Notification(NotificationRequest("s-tag", RemoteNotificationContent(message), FirebaseNotificationTrigger(message)), Date(42))
-    // Target absent: untouched (a phone that has not migrated keeps its channel).
-    check(SessionChannels.remap(ctx, n) === n)
-    manager.createNotificationChannel(NotificationChannel(target, "t", NotificationManager.IMPORTANCE_HIGH))
+    val alertTarget = SessionChannels.deviceChannelFor(wire, "high")!!
+    val baselineTarget = SessionChannels.deviceChannelFor(wire, "normal")!!
+    val baselineMsg = remote(mapOf("title" to "Done", "message" to "ok", "channelId" to wire, "tag" to "s-tag", "body" to """{"type":"session_complete","sessionId":"s1"}"""))
+    val baselineNotif = Notification(NotificationRequest("s-tag", RemoteNotificationContent(baselineMsg), FirebaseNotificationTrigger(baselineMsg)), Date(42))
+    val urgentMsg = remote(mapOf("title" to "Approval", "message" to "need you", "channelId" to wire, "urgency" to "high", "tag" to "u-tag", "body" to """{"type":"session_complete","sessionId":"s2","urgency":"high"}"""))
+    val urgentNotif = Notification(NotificationRequest("u-tag", RemoteNotificationContent(urgentMsg), FirebaseNotificationTrigger(urgentMsg)), Date(43))
+    val bodyUrgentMsg = remote(mapOf("title" to "Urgent", "message" to "body only", "channelId" to wire, "tag" to "b-tag", "body" to """{"type":"session_complete","sessionId":"s3","urgency":"high"}"""))
+    val bodyUrgentNotif = Notification(NotificationRequest("b-tag", RemoteNotificationContent(bodyUrgentMsg), FirebaseNotificationTrigger(bodyUrgentMsg)), Date(44))
+    // Neither target exists: untouched (a phone that has not migrated keeps its channel).
+    check(SessionChannels.remap(ctx, baselineNotif) === baselineNotif)
+    check(SessionChannels.remap(ctx, urgentNotif) === urgentNotif)
+    manager.createNotificationChannel(NotificationChannel(alertTarget, "a", NotificationManager.IMPORTANCE_HIGH))
     try {
-      val out = SessionChannels.remap(ctx, n)
+      // Only alert.<v> exists: baseline falls back to alert.<v> instead of dropping.
+      val fallbackOut = SessionChannels.remap(ctx, baselineNotif)
+      check((fallbackOut.notificationRequest.trigger as FirebaseNotificationTrigger).getNotificationChannel() == alertTarget)
+      // Once update.<v> also exists: baseline routes to update.<v>, high urgency routes to alert.<v>.
+      manager.createNotificationChannel(NotificationChannel(baselineTarget, "u", NotificationManager.IMPORTANCE_DEFAULT))
+      val out = SessionChannels.remap(ctx, baselineNotif)
       val trigger = out.notificationRequest.trigger as FirebaseNotificationTrigger
-      check(trigger.getNotificationChannel() == target) { "channel ${trigger.getNotificationChannel()}" }
+      check(trigger.getNotificationChannel() == baselineTarget) { "channel ${trigger.getNotificationChannel()}" }
       check(out.notificationRequest.identifier == "s-tag" && out.originDate.time == 42L)
       check(out.notificationRequest.content.body?.optString("sessionId") == "s1") { "body lost" }
       check(out.notificationRequest.content.title == "Done" && out.notificationRequest.content.text == "ok")
       check((out.notificationRequest.content as RemoteNotificationContent).isDataOnly)
+      val urgentOut = SessionChannels.remap(ctx, urgentNotif)
+      check((urgentOut.notificationRequest.trigger as FirebaseNotificationTrigger).getNotificationChannel() == alertTarget)
+      val bodyUrgentOut = SessionChannels.remap(ctx, bodyUrgentNotif)
+      check((bodyUrgentOut.notificationRequest.trigger as FirebaseNotificationTrigger).getNotificationChannel() == alertTarget)
     } finally {
-      manager.deleteNotificationChannel(target)
+      manager.deleteNotificationChannel(alertTarget)
+      manager.deleteNotificationChannel(baselineTarget)
     }
   }
 

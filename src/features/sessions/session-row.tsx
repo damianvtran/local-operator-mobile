@@ -125,6 +125,7 @@ export const SessionRow = memo(function SessionRow({
 	 *  connection-provider.tsx; proved by `session-row-locale-frame.test.tsx`). */
 	useLocaleFrame();
 	const remote = isRemoteRow(session);
+	const busy = rowBusy(session);
 	const attention = sidebarAttention(session);
 	/* `showTags` is the drawer's option, and it gates BOTH the line and the
 	 *  row's announcement: a line withheld from the screen must not be spoken
@@ -184,14 +185,18 @@ export const SessionRow = memo(function SessionRow({
 			}
 			pending={isStoppedOnReader(session)}
 			attentionWord={attentionWord(session)}
-			streaming={rowBusy(session)}
+			streaming={busy}
 			unread={attention.unread}
-			unreadError={attention.error}
+			unreadError={attention.error && !busy}
+			highPriorityNotice={attention.urgentNotice > 0}
+			elevatedPin={session.pinned && section !== "pinned"}
 			askCount={attention.asks}
 			askBadgeTestID={asksBadgeId(session.session_id)}
 			ended={session.ended === true}
 			degraded={
-				remote ? session.live_state === "wedged" : session.degraded === true
+				remote
+					? session.live_state === "wedged"
+					: session.degraded === true || session.live_state === "wedged"
 			}
 			subagentCount={
 				remote

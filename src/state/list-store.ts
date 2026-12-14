@@ -236,7 +236,8 @@ function reconcileSessions(state: ListSnapshot, incoming: SessionSummary[]) {
 			if (held)
 				visit =
 					sameValue(held.reply, drawerVisit.reply) &&
-					held.notice === drawerVisit.notice
+					held.notice === drawerVisit.notice &&
+					held.urgentNotice === drawerVisit.urgentNotice
 						? drawerVisit
 						: { ...drawerVisit, ...held };
 		}
@@ -299,6 +300,7 @@ export function createListStore(deps: { now?: () => number } = {}) {
 				matchingRead(state.sessionsById.get(sessionId), {
 					reply: row.unseen ? (row.human_unread ?? undefined) : undefined,
 					notice: row.agent_unread_at_ms,
+					urgentNotice: row.agent_urgent_at_ms,
 				});
 			const drawerVisit =
 				routeKey && target
@@ -328,6 +330,7 @@ export function createListStore(deps: { now?: () => number } = {}) {
 			const next = {
 				reply: match.reply ?? held?.reply,
 				notice: match.notice ?? held?.notice,
+				urgentNotice: match.urgentNotice ?? held?.urgentNotice,
 			};
 			const visit = state.drawerVisit;
 			const drawerVisit =

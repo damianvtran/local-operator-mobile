@@ -53,7 +53,7 @@
 	},
 	"mobile.sidebar.show_ended_hint": {
 		"role": "help",
-		"note": "One sentence under the 'Show ended sessions' switch: turning it off never hides a pinned or running conversation."
+		"note": "One sentence under the 'Show ended sessions' switch: turning it off never hides a Needs you, pinned, or running conversation."
 	},
 	"mobile.sidebar.show_tags": {
 		"role": "button",
@@ -66,6 +66,22 @@
 	"mobile.sidebar.sections": {
 		"role": "heading",
 		"note": "Label of the list of switches that show or hide each drawer section. Desktop: ui.chat.sidebar_view.sections."
+	},
+	"mobile.sidebar.section.needs_you": {
+		"role": "heading",
+		"note": "Drawer section heading and Settings switch label for conversations that require the reader's intervention right now (approvals, open questions, urgent agent notifications, errors, or wedged sessions). Short, like Pinned and Running. Desktop: ui.chat.sidebar_view.section.needs_you."
+	},
+	"mobile.sidebar.section.needs_you_count": {
+		"role": "heading",
+		"note": "The Needs you drawer section heading with the number of conversations currently waiting on the reader, e.g. 'Needs you · 3'. {count} is an integer shown as digits; no noun follows it, so no plural arms. Keep the middle dot separator."
+	},
+	"mobile.sidebar.section.needs_you_announcement": {
+		"role": "meta",
+		"note": "Screen-reader name of the Needs you section heading (replaces the visual middle dot and bare number). Keep the ICU plural with `#` for the count and add the locale's own CLDR arms where it has them."
+	},
+	"mobile.sidebar.section.needs_you_hint": {
+		"role": "help",
+		"note": "One short sentence under the Needs you switch in Settings → Sidebar explaining what elevates into Needs you above Pinned. Match the translation of 'Pinned' in mobile.sidebar.section.pinned."
 	},
 	"mobile.sidebar.section.pinned": {
 		"role": "heading",
@@ -243,6 +259,14 @@
 		"role": "status",
 		"note": "The one status word on a conversation row whose agent asked the reader a question and is waiting for the answer. Painted in the danger colour in a crowded meta strip; one lowercase word, keep under ~10 characters. No placeholders."
 	},
+	"mobile.sidebar.row_status.error": {
+		"role": "status",
+		"note": "The one status word on a conversation row whose last direct turn ended with an unread error. Painted in the danger colour in a crowded meta strip; one lowercase word, keep under ~10 characters. No placeholders."
+	},
+	"mobile.sidebar.row_status.urgent": {
+		"role": "status",
+		"note": "The one status word on a conversation row that has an unread high-priority agent notification. Painted in the warning colour in a crowded meta strip; one lowercase word, keep under ~10 characters. No placeholders."
+	},
 	"mobile.sidebar.row_status.not_reachable": {
 		"role": "status",
 		"note": "Muted status word on a row for a conversation on ANOTHER device that the mesh can no longer reach, so the row is stale as a whole. Also read in the row's screen-reader name after the device. Lowercase, keep under ~14 characters; not an error. No placeholders."
@@ -262,6 +286,18 @@
 	"mobile.sidebar.row_label.working": {
 		"role": "status",
 		"note": "Fragment of a conversation row's screen-reader name, read after the title while the agent's turn is running. Fragments are joined by mobile.sidebar.row_label.join (a comma in English). Lowercase, no placeholders."
+	},
+	"mobile.sidebar.row_label.urgent": {
+		"role": "status",
+		"note": "Fragment of a conversation row's screen-reader name when the conversation has an unread high-priority agent notification. Fragments are joined by mobile.sidebar.row_label.join (a comma in English). Lowercase, short, no placeholders."
+	},
+	"mobile.sidebar.row_label.error": {
+		"role": "status",
+		"note": "Fragment of a conversation row's screen-reader name when the conversation has an unread error. Fragments are joined by mobile.sidebar.row_label.join (a comma in English). Lowercase, short, no placeholders."
+	},
+	"mobile.sidebar.row_label.pinned": {
+		"role": "status",
+		"note": "Fragment of a conversation row's screen-reader name when a pinned conversation is temporarily elevated into Needs you (or shown outside the Pinned section). Fragments are joined by mobile.sidebar.row_label.join (a comma in English). Lowercase, one word, no placeholders."
 	},
 	"mobile.sidebar.row_label.on_device": {
 		"role": "meta",

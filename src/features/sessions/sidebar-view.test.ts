@@ -99,16 +99,17 @@ const RELAY_ORDER = [
 ];
 
 describe("arrangeSidebar — the desktop's default view", () => {
-	it("orders each section by the activity clock, pinned in relay order, running lifted", () => {
+	it("orders each section by the activity clock, Needs you above Pinned, pinned in relay order, running lifted", () => {
 		expect(
 			drawn(arrangeSidebar(RELAY_ORDER, DEFAULT_SIDEBAR_VIEW, NOON, NO_TAGS)),
 		).toEqual([
+			// Needs you leads above Pinned: blocking gates (`ask-old`).
+			["needs_you", ["ask-old"]],
 			// Pinned: the catalogue's order, never clock-sorted (`pinnedRows`).
 			["pinned", ["pin-b", "pin-a"]],
-			// Running: stopped-on-reader first (`liftLane` 0), then the rest by
-			// BIRTH (`runningOrderMs` without `last_user_at`), so a streaming
-			// response never reshuffles it.
-			["running", ["ask-old", "run-new", "run-old"]],
+			// Running: by BIRTH (`runningOrderMs` without `last_user_at`), so a
+			// streaming response never reshuffles it.
+			["running", ["run-new", "run-old"]],
 			// Today: by `mtime`, newest first — the one used a minute ago leads
 			// though it was born 20 days ago (the operator's report).
 			["today", ["touched", "fresh"]],
@@ -165,6 +166,20 @@ describe("arrangeSidebar — the desktop's default view", () => {
 		];
 		expect(
 			drawn(arrangeSidebar(rows, DEFAULT_SIDEBAR_VIEW, NOON, NO_TAGS)),
+		).toEqual([
+			["needs_you", ["gate"]],
+			["running", ["busy"]],
+		]);
+		// Hiding Needs you demotes the remote gate back to the top of Running.
+		expect(
+			drawn(
+				arrangeSidebar(
+					rows,
+					{ ...DEFAULT_SIDEBAR_VIEW, hidden: ["needs_you"] },
+					NOON,
+					NO_TAGS,
+				),
+			),
 		).toEqual([["running", ["gate", "busy"]]]);
 	});
 });
@@ -200,7 +215,7 @@ describe("attention sections", () => {
 			),
 		);
 
-	it("promotes idle and busy peer queues, never inferring a queue from a gate or stale peer", () => {
+	it("promotes idle and busy peer queues and gates to Needs you (including pinned peers), never stale peers", () => {
 		const peer = {
 			locality: "remote",
 			reachable: true,
@@ -220,6 +235,29 @@ describe("attention sections", () => {
 				row("local", { pending_queued: true }),
 			]),
 		).toEqual([
+			["needs_you", ["gate", "idle", "busy", "pin"]],
+			["running", ["no-queue"]],
+			["older", ["offline", "local"]],
+		]);
+		// Hiding Needs you restores Pinned, Unread (peer queues), and Running (gate).
+		expect(
+			arrange(
+				[
+					row("idle", peer),
+					row("busy", { ...peer, live_state: "busy", running: true }),
+					row("gate", { ...peer, pending: "approval" }),
+					row("no-queue", {
+						...peer,
+						live_state: "busy",
+						pending_queued: false,
+					}),
+					row("pin", { ...peer, pinned: true }),
+					row("offline", { ...peer, reachable: false }),
+					row("local", { pending_queued: true }),
+				],
+				{ hidden: ["needs_you"] },
+			),
+		).toEqual([
 			["pinned", ["pin"]],
 			["unread", ["idle", "busy"]],
 			["running", ["gate", "no-queue"]],
@@ -227,7 +265,7 @@ describe("attention sections", () => {
 		]);
 	});
 
-	it("pins win and only a queued ask lifts work or a gate into Unread", () => {
+	it("elevates gates and open asks into Needs you ahead of Pinned while Unread holds passive rows only", () => {
 		const rows = [
 			row("pin-b", { ...reply, pinned: true, pin_order: 1, running: true }),
 			row("pin-a", { pinned: true, pin_order: 0, ...queued, running: true }),
@@ -255,9 +293,20 @@ describe("attention sections", () => {
 			row("old"),
 		];
 		expect(arrange(rows)).toEqual([
+			["needs_you", ["blocking", "gate", "pin-a", "queue", "job"]],
+			["pinned", ["pin-b"]],
+			["unread", ["notice", "reply"]],
+			["running", ["busy-reply", "busy-notice"]],
+			["today", ["ambient"]],
+			["yesterday", ["legacy"]],
+			["week", ["quiet"]],
+			["older", ["old"]],
+		]);
+		// Hiding Needs you returns pinned rows to Pinned and demotes asks/gates cleanly.
+		expect(arrange(rows, { hidden: ["needs_you"] })).toEqual([
 			["pinned", ["pin-a", "pin-b"]],
-			["unread", ["queue", "job", "gate", "notice", "reply"]],
-			["running", ["blocking", "busy-reply", "busy-notice"]],
+			["unread", ["queue", "job", "notice", "reply"]],
+			["running", ["blocking", "gate", "busy-reply", "busy-notice"]],
 			["today", ["ambient"]],
 			["yesterday", ["legacy"]],
 			["week", ["quiet"]],
@@ -265,7 +314,7 @@ describe("attention sections", () => {
 		]);
 	});
 
-	it("keeps older asks above replies and notices, using the chosen clock within each group", () => {
+	it("orders Needs you by lane and event clock while Unread orders passive rows by the chosen clock", () => {
 		const job = row("job", {
 			background_work: true,
 			asks_open: 1,
@@ -297,20 +346,22 @@ describe("attention sections", () => {
 		];
 		for (const orderBy of ["active-first", "recent"] as const) {
 			expect(arrange(rows, { orderBy })).toEqual([
-				["unread", ["job", "idle", "peer", "notice", "reply"]],
+				["needs_you", ["job", "idle", "peer"]],
+				["unread", ["notice", "reply"]],
 				["running", ["stream"]],
 			]);
 			expect(arrange(rows, { orderBy, basis: "created" })).toEqual([
-				["unread", ["idle", "job", "peer", "reply", "notice"]],
+				["needs_you", ["job", "idle", "peer"]],
+				["unread", ["reply", "notice"]],
 				["running", ["stream"]],
 			]);
 		}
 		expect(arrange([{ ...job, asks_open: 0 }, stream])).toEqual([
 			["running", ["job", "stream"]],
 		]);
-		expect(arrange([job, stream], { hidden: ["unread"] })).toEqual([
-			["running", ["job", "stream"]],
-		]);
+		expect(arrange([job, stream], { hidden: ["needs_you", "unread"] })).toEqual(
+			[["running", ["job", "stream"]]],
+		);
 		expect(arrange([job, stream], { groupBy: "flat" })).toEqual([
 			["all", ["job", "stream"]],
 		]);
@@ -323,10 +374,13 @@ describe("attention sections", () => {
 					{ tagsAvailable: true },
 				),
 			),
-		).toEqual([["untagged", ["job", "stream"]]]);
+		).toEqual([
+			["needs_you", ["job"]],
+			["untagged", ["stream"]],
+		]);
 	});
 
-	it("does not lift older asks when Unread is hidden or the view has no sections", () => {
+	it("demotes older asks cleanly when both Needs you and Unread are hidden, and elevates Needs you in flat/tag modes", () => {
 		const rows = [
 			row("question", {
 				asks_open: 1,
@@ -335,9 +389,12 @@ describe("attention sections", () => {
 			}),
 			row("reply", { ...reply, mtime: at(HOUR) }),
 		];
-		const ids = ["reply", "question"];
-		expect(arrange(rows, { hidden: ["unread"] })).toEqual([["today", ids]]);
-		expect(arrange(rows, { groupBy: "flat" })).toEqual([["all", ids]]);
+		expect(arrange(rows, { hidden: ["needs_you", "unread"] })).toEqual([
+			["today", ["reply", "question"]],
+		]);
+		expect(arrange(rows, { groupBy: "flat" })).toEqual([
+			["all", ["question", "reply"]],
+		]);
 		expect(
 			drawn(
 				arrangeSidebar(
@@ -347,7 +404,10 @@ describe("attention sections", () => {
 					{ tagsAvailable: true },
 				),
 			),
-		).toEqual([["untagged", ids]]);
+		).toEqual([
+			["needs_you", ["question"]],
+			["untagged", ["reply"]],
+		]);
 	});
 
 	it("disabling promotion returns the row to the calendar without losing its tag or duplicating it", () => {
@@ -378,7 +438,7 @@ describe("attention sections", () => {
 		).toEqual([["tag:work", ["answer"]]]);
 	});
 
-	it("orders by attention milliseconds, then stable seconds for old asks; Created still means birth", () => {
+	it("orders asks by ask_opened_at_ms fallback runningOrderMs inside Needs you while Unread keeps passive reply", () => {
 		const rows = [
 			row("undated", { asks_open: 1, mtime: at(1) }),
 			row("reply", {
@@ -400,10 +460,130 @@ describe("attention sections", () => {
 			}),
 		];
 		expect(arrange(rows)).toEqual([
-			["unread", ["last-user", "birth", "undated", "reply"]],
+			["needs_you", ["last-user", "birth", "undated"]],
+			["unread", ["reply"]],
 		]);
 		expect(arrange(rows, { basis: "created" })).toEqual([
-			["unread", ["undated", "birth", "last-user", "reply"]],
+			["needs_you", ["last-user", "birth", "undated"]],
+			["unread", ["reply"]],
+		]);
+	});
+});
+
+describe("Needs you elevation, pinned preservation, and demotion", () => {
+	const directError = {
+		unseen: true,
+		human_unread: {
+			sequence: 9,
+			at_ms: NOON - 5 * MIN * 1000,
+			completion_token: "err",
+			anchor_id: "a9",
+			kind: "error",
+		},
+	} as const;
+
+	it("sorts all 4 Needs you lanes by (lane, -eventMs) and exempts them from showEnded: false", () => {
+		const rows = [
+			row("err-ended", { ...directError, ended: true }),
+			row("wedged", {
+				live_state: "wedged",
+				running: true,
+				last_user_at: at(2 * MIN),
+			}),
+			row("urgent-old", {
+				agent_urgent_at_ms: NOON - 20 * MIN * 1000,
+				agent_unread_at_ms: NOON - 20 * MIN * 1000,
+				ended: true,
+			}),
+			row("urgent-new", {
+				agent_urgent_at_ms: NOON - 1 * MIN * 1000,
+				agent_unread_at_ms: NOON - 1 * MIN * 1000,
+				streaming: true,
+			}),
+			row("ask-open", {
+				asks_open: 1,
+				ask_opened_at_ms: NOON - 10 * MIN * 1000,
+				ended: true,
+			}),
+			row("gate-approval", {
+				needs_attention: true,
+				pending_kind: "approval",
+				last_user_at: at(30 * MIN),
+			}),
+			row("plain-ended", { ended: true, mtime: at(1) }),
+		];
+		const hideEnded: SidebarView = {
+			...DEFAULT_SIDEBAR_VIEW,
+			showEnded: false,
+		};
+		expect(drawn(arrangeSidebar(rows, hideEnded, NOON, NO_TAGS))).toEqual([
+			[
+				"needs_you",
+				[
+					"gate-approval",
+					"ask-open",
+					"urgent-new",
+					"urgent-old",
+					"wedged",
+					"err-ended",
+				],
+			],
+		]);
+	});
+
+	it("elevates a pinned row without mutating pinned or pin_order and returns it to its exact slot on clear", () => {
+		const p0 = row("pin-0", { pinned: true, pin_order: 0 });
+		const p1 = row("pin-1", {
+			pinned: true,
+			pin_order: 1,
+			agent_urgent_at_ms: NOON - 1000,
+		});
+		const p2 = row("pin-2", { pinned: true, pin_order: 2 });
+		const elevated = arrangeSidebar(
+			[p2, p1, p0],
+			DEFAULT_SIDEBAR_VIEW,
+			NOON,
+			NO_TAGS,
+		);
+		expect(drawn(elevated)).toEqual([
+			["needs_you", ["pin-1"]],
+			["pinned", ["pin-0", "pin-2"]],
+		]);
+		// Pure view-layer elevation: original row flags and pin_order are untouched.
+		expect(p1.pinned).toBe(true);
+		expect(p1.pin_order).toBe(1);
+		// Clearing the urgent notice returns pin-1 straight back to slot 1 between pin-0 and pin-2.
+		const cleared = arrangeSidebar(
+			[p2, { ...p1, agent_urgent_at_ms: undefined }, p0],
+			DEFAULT_SIDEBAR_VIEW,
+			NOON,
+			NO_TAGS,
+		);
+		expect(drawn(cleared)).toEqual([["pinned", ["pin-0", "pin-1", "pin-2"]]]);
+	});
+
+	it("demotes all Needs you kinds cleanly when needs_you is hidden in view.hidden", () => {
+		const rows = [
+			row("pin-urgent", {
+				pinned: true,
+				pin_order: 0,
+				agent_urgent_at_ms: NOON - 1000,
+				agent_unread_at_ms: NOON - 1000,
+			}),
+			row("gate", { needs_attention: true, pending_kind: "approval" }),
+			row("wedged", { live_state: "wedged", running: true }),
+			row("ask", { asks_open: 1, ask_opened_at_ms: NOON - 2000 }),
+			row("urgent", {
+				agent_urgent_at_ms: NOON - 3000,
+				agent_unread_at_ms: NOON - 3000,
+			}),
+			row("err", directError),
+		];
+		const hidden = toggleSidebarSection(DEFAULT_SIDEBAR_VIEW, "needs_you");
+		expect(drawn(arrangeSidebar(rows, hidden, NOON, NO_TAGS))).toEqual([
+			["pinned", ["pin-urgent"]],
+			["unread", ["ask", "urgent", "err"]],
+			["running", ["gate", "wedged"]],
 		]);
 	});
 });
@@ -414,7 +594,7 @@ describe("arrangeSidebar — the reader's options", () => {
 		...patch,
 	});
 
-	it("`In one list` draws pinned first, then the running lift, then newest-first", () => {
+	it("`In one list` draws Needs you first, then Pinned, then the running lift, then newest-first", () => {
 		expect(
 			drawn(
 				arrangeSidebar(RELAY_ORDER, view({ groupBy: "flat" }), NOON, NO_TAGS),
@@ -423,9 +603,9 @@ describe("arrangeSidebar — the reader's options", () => {
 			[
 				"all",
 				[
+					"ask-old",
 					"pin-b",
 					"pin-a",
-					"ask-old",
 					"run-new",
 					"run-old",
 					"touched",
@@ -438,7 +618,7 @@ describe("arrangeSidebar — the reader's options", () => {
 		]);
 	});
 
-	it("`Most recent` drops the lift: one order, running rows keyed by birth", () => {
+	it("`Most recent` drops the running lift while keeping Needs you and Pinned at the lead", () => {
 		const flat = arrangeSidebar(
 			RELAY_ORDER,
 			view({ groupBy: "flat", orderBy: "recent" }),
@@ -446,6 +626,7 @@ describe("arrangeSidebar — the reader's options", () => {
 			NO_TAGS,
 		);
 		expect(ids(flat[0]?.rows ?? [])).toEqual([
+			"ask-old",
 			"pin-b",
 			"pin-a",
 			"touched",
@@ -453,7 +634,6 @@ describe("arrangeSidebar — the reader's options", () => {
 			"fresh",
 			"yesterday",
 			"run-old",
-			"ask-old",
 			"week-old",
 			"nolabel",
 		]);
@@ -466,7 +646,7 @@ describe("arrangeSidebar — the reader's options", () => {
 			NOON,
 			NO_TAGS,
 		);
-		expect(drawn(groups).slice(2)).toEqual([
+		expect(drawn(groups).slice(3)).toEqual([
 			["today", ["fresh"]],
 			["yesterday", ["yesterday"]],
 			["older", ["touched", "week-old", "nolabel"]],
@@ -501,7 +681,7 @@ describe("arrangeSidebar — the reader's options", () => {
 		expect(hidden.hidden).toEqual(["today"]);
 		expect(
 			arrangeSidebar(RELAY_ORDER, hidden, NOON, NO_TAGS).map((g) => g.key),
-		).toEqual(["pinned", "running", "yesterday", "week", "older"]);
+		).toEqual(["needs_you", "pinned", "running", "yesterday", "week", "older"]);
 		expect(toggleSidebarSection(hidden, "today").hidden).toEqual([]);
 		const flat = arrangeSidebar(
 			RELAY_ORDER,
@@ -656,7 +836,15 @@ describe("arrangeSidebar — the tag grouping", () => {
 			drawn(arrangeSidebar(RELAY_ORDER, view, NOON, NO_TAGS)).map(
 				([key]) => key,
 			),
-		).toEqual(["pinned", "running", "today", "yesterday", "week", "older"]);
+		).toEqual([
+			"needs_you",
+			"pinned",
+			"running",
+			"today",
+			"yesterday",
+			"week",
+			"older",
+		]);
 		// The trigger must not fill for a change the list does not show…
 		expect(isCustomSidebarView(view, false)).toBe(false);
 		// …and the stored word survives a write of another field.
@@ -764,14 +952,14 @@ describe("review round 1 remediation", () => {
 		).toEqual(["b", "a"]);
 	});
 
-	it("D1: the flat list reports how many pinned rows lead it, so the drawer can mark the run", () => {
+	it("D1: the flat list reports how many Needs-you + pinned rows lead it, so the drawer can mark the run", () => {
 		const flat = arrangeSidebar(
 			RELAY_ORDER,
 			{ ...DEFAULT_SIDEBAR_VIEW, groupBy: "flat" },
 			NOON,
 			NO_TAGS,
 		);
-		expect(flat[0]?.pinnedLead).toBe(2);
+		expect(flat[0]?.pinnedLead).toBe(3);
 		const sectioned = arrangeSidebar(
 			RELAY_ORDER,
 			DEFAULT_SIDEBAR_VIEW,

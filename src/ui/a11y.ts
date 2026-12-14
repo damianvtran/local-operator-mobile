@@ -1842,6 +1842,7 @@ export const REGION = {
 	/** The panel's footer (record §3): the destinations strip and the workspace
 	 *  row. The layout capture measures it against the ≤ 104 pt + inset rule. */
 	sidebarFooter: "sidebar-footer",
+	sidebarSectionNeedsYou: "sidebar-section-needs-you",
 	sidebarSectionPinned: "sidebar-section-pinned",
 	sidebarSectionUnread: "sidebar-section-unread",
 	sidebarSectionRunning: "sidebar-section-running",
@@ -2406,7 +2407,7 @@ export const sampleNotificationOptionId = (id: string): string =>
 /** Settings → Sidebar's show/hide switch for one drawer section, keyed by the
  *  section's own key (`pinned`, `running`, …). Family `settings-sidebar-section-`. */
 export const sidebarSectionSwitchId = (section: string): string =>
-	`settings-sidebar-section-${section}`;
+	`settings-sidebar-section-${section.replaceAll("_", "-")}`;
 
 /** One conversation row's tag line (LOH-11 S3). The row's identity is the
  *  session's, so a capture or flow addresses the line by the row it belongs to

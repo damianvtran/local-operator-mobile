@@ -27,9 +27,11 @@
  *    A kept pinned row is never running, so it lands in Recent and paints the
  *    row's own Ended word.
  *
- * "Needs you" is `needs_attention` on a local row — the per-session gate the
- * drawer paints as `approval` / `question` — NOT the inbox's waiting count,
- * which is per ask and can name sessions that are not in this list.
+ * "Needs you" is `needsYouLane` on a local row — the same 4-lane predicate the
+ * drawer paints (`approval` / `question` gates, open queued asks, unread
+ * high-priority agent notices, and wedged or resting unread-error rows) — NOT
+ * the inbox's waiting count, which is per ask and can name sessions that are
+ * not in this list.
  */
 import type { SessionSummary } from "@/contracts";
 import { draftExistsFor, homeSuggestions } from "@/features/home/home-copy";
@@ -38,10 +40,11 @@ import {
 	rowIsRunning,
 } from "@/features/sessions/session-projection";
 import {
+	arrangeNeedsYou,
 	arrangeRows,
 	DEFAULT_SIDEBAR_VIEW,
 	isHiddenAsEnded,
-	isStoppedOnReader,
+	isNeedsYouSession,
 	type SidebarBasis,
 	type SidebarView,
 } from "@/features/sessions/sidebar-view";
@@ -113,14 +116,23 @@ export const workListFor = (
 		seen.add(session.session_id);
 		return true;
 	});
-	const arranged = arrangeRows(rows, "active-first", basis);
-	const needsYou = arranged.filter((session) => isStoppedOnReader(session));
-	const running = arranged.filter(
-		(session) => !isStoppedOnReader(session) && rowIsRunning(session),
+	// Home and the drawer share the exact `needsYouLane` predicate so the two
+	// surfaces never disagree on what needs the reader's attention.
+	const needsYou = arrangeNeedsYou(
+		rows.filter((session) => isNeedsYouSession(session)),
 	);
-	// Pins come from `rows`, not `arranged`: the drawer never clock-sorts them.
+	const remaining = rows.filter((session) => !isNeedsYouSession(session));
+	const arranged = arrangeRows(remaining, "active-first", basis);
+	const running = arranged.filter((session) => rowIsRunning(session));
+	// Pins come from `remaining`, not `arranged`: the drawer never clock-sorts them.
 	const recent = [
-		...rows.filter((session) => session.pinned && !rowIsRunning(session)),
+		...remaining
+			.filter((session) => session.pinned && !rowIsRunning(session))
+			.sort(
+				(a, b) =>
+					(a.pin_order ?? Number.MAX_SAFE_INTEGER) -
+					(b.pin_order ?? Number.MAX_SAFE_INTEGER),
+			),
 		...arranged.filter((session) => !session.pinned && !rowIsRunning(session)),
 	];
 	let left = Math.max(0, workListBudget(scale) - needsYou.length);
