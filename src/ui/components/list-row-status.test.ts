@@ -44,6 +44,37 @@ describe("observable row receipts", () => {
 			testID: SURFACE.sessionRemoteUnreachable,
 		});
 	});
+
+	it("ranks error and urgent below pending gates and above receipts", () => {
+		expect(
+			listRowStatus({
+				...idle,
+				pending: true,
+				unreadError: true,
+				highPriorityNotice: true,
+			}),
+		).toEqual({ word: "approval", testID: undefined });
+		expect(
+			listRowStatus({
+				...idle,
+				unreadError: true,
+				highPriorityNotice: true,
+				ended: true,
+			}),
+		).toEqual({ word: "error", testID: undefined });
+		expect(
+			listRowStatus({
+				...idle,
+				highPriorityNotice: true,
+				remoteUnreachable: true,
+				ended: true,
+				degraded: true,
+			}),
+		).toEqual({ word: "urgent", testID: undefined });
+		expect(
+			listRowStatus({ ...idle, queuedQuestion: true, degraded: false }),
+		).toEqual({ word: "question", testID: undefined });
+	});
 });
 
 describe("the painted status word (O3-c)", () => {
@@ -54,6 +85,8 @@ describe("the painted status word (O3-c)", () => {
 		const before = {
 			approval: "approval",
 			question: "question",
+			error: "error",
+			urgent: "urgent",
 			not_reachable: "not reachable",
 			ended: "ended",
 			not_answering: "not answering",

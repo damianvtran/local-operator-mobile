@@ -135,6 +135,7 @@ vi.mock("lucide-react-native", () => {
 		ArrowRightLeft: Icon,
 		CalendarClock: Icon,
 		ChevronRight: Icon,
+		CircleAlert: Icon,
 		FolderKanban: Icon,
 		History: Icon,
 		Inbox: Icon,
@@ -149,6 +150,10 @@ vi.mock("lucide-react-native", () => {
 		X: Icon,
 	};
 });
+vi.mock("react-native-svg", () => ({
+	default: () => null,
+	Rect: () => null,
+}));
 vi.mock("expo-router", () => ({
 	useIsFocused: () => true,
 	useRouter: () => ({ push: () => undefined, replace: () => undefined }),
@@ -201,6 +206,9 @@ vi.mock("@/features/sessions/use-sidebar-view", async () => {
 		}),
 	};
 });
+vi.mock("@/features/agent-avatar/agent-avatar-view", () => ({
+	ROW_AVATAR_PT: 24,
+}));
 vi.mock("@/features/sessions/session-row", () => ({
 	SessionRow: ({
 		session,
@@ -251,6 +259,13 @@ vi.mock("@/ui/components/connection-pill", () => ({
 vi.mock("@/ui/components/sheet", () => ({ Sheet: () => null }));
 vi.mock("@/ui/components/empty-state", () => ({ EmptyState: () => null }));
 vi.mock("@/ui/components/skeleton", () => ({ Skeleton: () => null }));
+
+const { ConversationsPane } = await import(
+	"@/features/sessions/conversations-pane"
+);
+const { useCompletionAck } = await import(
+	"@/features/session/use-completion-ack"
+);
 
 const session = (
 	id: string,
@@ -327,9 +342,6 @@ it.each(["new", "current", "list-first", "delta-first", "empty"])(
 	async (arrival) => {
 		const reselect = arrival !== "new";
 		const behind = reselect && arrival !== "current";
-		const { ConversationsPane } = await import(
-			"@/features/sessions/conversations-pane"
-		);
 		const reply = {
 			sequence: 5,
 			anchor_id: "a5",
@@ -346,9 +358,6 @@ it.each(["new", "current", "list-first", "delta-first", "empty"])(
 		applyFrame({ degraded: [], sessions: [session("chat", {})], digest: "d0" });
 		const pane = (
 			<ConversationsPane currentSessionId={reselect ? "chat" : undefined} />
-		);
-		const { useCompletionAck } = await import(
-			"@/features/session/use-completion-ack"
 		);
 		const attention = {
 			conversation_id: "session/chat",
@@ -492,9 +501,6 @@ it.each(["new", "current", "list-first", "delta-first", "empty"])(
 );
 
 it("moves one live conversation on ask deltas without waiting for the minute tick", async () => {
-	const { ConversationsPane } = await import(
-		"@/features/sessions/conversations-pane"
-	);
 	frame("en", 2);
 	const busy = (asks_open: number, unseen: boolean) =>
 		session("busy", { streaming: true, asks_open, unseen });
@@ -536,10 +542,23 @@ it("moves one live conversation on ask deltas without waiting for the minute tic
 				}),
 			).toBe(true);
 		});
-		expect(host.rows).toEqual([["busy", count ? "unread" : "running", count]]);
-		expect(painted(renderFor("mobile.sidebar.section.unread", {}, "en"))).toBe(
-			count > 0,
-		);
+		expect(host.rows).toEqual([
+			["busy", count ? "needs_you" : "running", count],
+		]);
+		expect(
+			painted(
+				renderFor("mobile.sidebar.section.needs_you_count", { count: 1 }, "en"),
+			),
+		).toBe(count > 0);
+		expect(
+			painted(
+				renderFor(
+					"mobile.sidebar.section.needs_you_announcement",
+					{ count: 1 },
+					"en",
+				),
+			),
+		).toBe(count > 0);
 		expect(painted(renderFor("mobile.sidebar.section.running", {}, "en"))).toBe(
 			count === 0,
 		);
@@ -548,9 +567,6 @@ it("moves one live conversation on ask deltas without waiting for the minute tic
 
 describe("the mounted conversations pane repaints its headers on a language frame", () => {
 	it("rebins at local midnight on resume, even without an interval or a list frame", async () => {
-		const { ConversationsPane } = await import(
-			"@/features/sessions/conversations-pane"
-		);
 		const midnight = new Date(2026, 2, 9).getTime();
 		vi.setSystemTime(midnight - 1);
 		host.list.getState().applyFrame({
@@ -584,9 +600,6 @@ describe("the mounted conversations pane repaints its headers on a language fram
 	});
 
 	it("follows fr → ur without the minute tick", async () => {
-		const { ConversationsPane } = await import(
-			"@/features/sessions/conversations-pane"
-		);
 		for (const key of HEADERS) {
 			// Guard: a header whose fr and ur (or ur and English) read the same
 			// could pass without any repaint.

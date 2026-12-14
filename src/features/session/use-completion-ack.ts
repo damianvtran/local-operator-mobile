@@ -218,10 +218,13 @@ export const useCompletionAck = ({
 				!state.stale &&
 				state.liveFrameAt !== null
 			) {
-				if (selected.notice)
+				if (selected.notice || selected.urgentNotice)
 					state.recordDrawerRead(
 						live.sessionId,
-						{ notice: selected.notice },
+						{
+							notice: selected.notice,
+							urgentNotice: selected.urgentNotice,
+						},
 						scope.generation,
 						scope.routeKey,
 					);

@@ -221,6 +221,42 @@ it("removes only the selected notice from this drawer, never a newer one or an I
 	expect(requests).toEqual([]);
 });
 
+it("clears agent_urgent_at_ms on visit independently of normal notice and re-elevates on a newer urgent revision", async () => {
+	const { row, list, visit, frame, marks } = selection({
+		agent_unread_at_ms: 200,
+		agent_urgent_at_ms: 200,
+		unseen: false,
+		human_unread: null,
+	});
+	expect(list.getState().drawerVisit).toMatchObject({
+		notice: 200,
+		urgentNotice: 200,
+	});
+	await visit({ projection: { ...projection(retained), attention: {} } });
+	expect(marks()).toMatchObject({
+		urgentNotice: 0,
+		unread: false,
+		focused: false,
+	});
+	expect(list.getState().drawerVisit).toBeNull();
+	expect(list.getState().sessions[0]?.agent_urgent_at_ms).toBe(200);
+	// A newer normal notice wakes Unread without re-elevating the cleared urgent revision.
+	frame({ ...row, agent_unread_at_ms: 250, agent_urgent_at_ms: 200 });
+	expect(marks()).toMatchObject({
+		urgentNotice: 0,
+		unread: true,
+		focused: true,
+	});
+	// A newer high-priority revision immediately re-elevates to Needs you.
+	frame({ ...row, agent_unread_at_ms: 300, agent_urgent_at_ms: 300 });
+	expect(marks()).toMatchObject({
+		urgentNotice: 300,
+		focused: true,
+		atMs: 300,
+	});
+	expect(requests).toEqual([]);
+});
+
 it("rejects a warm list, different route, replacement, background, session exit and account switch", async () => {
 	const cached = selection({}, true);
 	await cached.visit();

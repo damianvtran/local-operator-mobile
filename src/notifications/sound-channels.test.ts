@@ -44,6 +44,7 @@ vi.mock("expo-notifications", () => ({
 
 const {
 	BUILTIN_SOUND_IDS,
+	baselineChannelSpecs,
 	bundledSoundFile,
 	LEGACY_ALERT_CHANNEL_ID,
 	soundChannelSpecs,
@@ -83,6 +84,23 @@ describe("soundChannelSpecs", () => {
 		]);
 	});
 
+	it("creates twelve baseline update channels alongside the twelve alert channels", () => {
+		expect(baselineChannelSpecs().map((spec) => spec.id)).toEqual([
+			"update.soft-pulse",
+			"update.two-note-chime",
+			"update.felt-marimba",
+			"update.hum-swell",
+			"update.task-complete",
+			"update.signal-handshake",
+			"update.tape-warble",
+			"update.bubble-chord",
+			"update.airy-whistle",
+			"update.bubble-pulse",
+			"update.default",
+			"update.none",
+		]);
+	});
+
 	it("names a valid Android raw resource for every built-in", () => {
 		for (const id of BUILTIN_SOUND_IDS) {
 			const stem = bundledSoundFile(id).replace(WAV_SUFFIX, "");
@@ -93,26 +111,32 @@ describe("soundChannelSpecs", () => {
 });
 
 describe("ensureAndroidSoundChannels", () => {
-	it("creates all twelve with the right sound for each", async () => {
+	it("creates all 12 HIGH alert.<v> and all 12 DEFAULT update.<v> channels with the right sound", async () => {
 		await ensureAndroidSoundChannels();
 		const byId = new Map(calls);
-		expect([...byId.keys()]).toHaveLength(12);
+		expect([...byId.keys()]).toHaveLength(24);
 		for (const id of BUILTIN_SOUND_IDS) {
 			expect(byId.get(`alert.${id}`)?.sound).toBe(bundledSoundFile(id));
+			expect(byId.get(`update.${id}`)?.sound).toBe(bundledSoundFile(id));
 		}
 		// Absent key = the system default sound; present-and-null = silent.
 		expect(byId.get("alert.default")).not.toHaveProperty("sound");
 		expect(byId.get("alert.none")).toHaveProperty("sound", null);
-		for (const [, input] of calls) {
-			// HIGH, not DEFAULT: DEFAULT never peeks a heads-up banner (ADR 0010 §7 row 4).
-			expect(input.importance).toBe(4);
+		expect(byId.get("update.default")).not.toHaveProperty("sound");
+		expect(byId.get("update.none")).toHaveProperty("sound", null);
+		for (const [id, input] of calls) {
+			// HIGH for Needs-you `alert.*` (heads-up + sound); DEFAULT for baseline
+			// `update.*` (shade-only + sound, no heads-up).
+			expect(input.importance).toBe(id.startsWith("alert.") ? 4 : 3);
 			expect(typeof input.name).toBe("string");
 			expect(input.name).not.toMatch(RAW_KEY);
 			expect(input.description).not.toMatch(RAW_KEY);
 		}
-		expect(byId.get("alert.soft-pulse")?.name).toBe("Soft pulse");
-		expect(byId.get("alert.none")?.name).toBe("Silent");
-		// Every old DEFAULT-importance channel goes, after its replacement exists.
+		expect(byId.get("alert.soft-pulse")?.name).toBe("Soft pulse (Needs you)");
+		expect(byId.get("alert.none")?.name).toBe("Silent (Needs you)");
+		expect(byId.get("update.soft-pulse")?.name).toBe("Soft pulse");
+		expect(byId.get("update.none")?.name).toBe("Silent");
+		// Every old DEFAULT-importance `sound.*` channel goes, after its `alert.*` replacement exists.
 		expect(deleted).toEqual([
 			LEGACY_ALERT_CHANNEL_ID,
 			...BUILTIN_SOUND_IDS.map((id) => `sound.${id}`),
@@ -124,9 +148,10 @@ describe("ensureAndroidSoundChannels", () => {
 	it("keeps going when one channel cannot be created", async () => {
 		failId = "alert.hum-swell";
 		await ensureAndroidSoundChannels();
-		expect(calls.map(([id]) => id)).toHaveLength(11);
+		expect(calls.map(([id]) => id)).toHaveLength(23);
 		expect(calls.map(([id]) => id)).toContain("alert.none");
-		// Its replacement failed, so the old channel stays: the native remap
+		expect(calls.map(([id]) => id)).toContain("update.hum-swell");
+		// Its `alert.*` replacement failed, so the old channel stays: the native remap
 		// falls back to it instead of Expo's generic fallback channel.
 		expect(deleted).not.toContain("sound.hum-swell");
 		expect(deleted).toContain("sound.soft-pulse");

@@ -250,6 +250,85 @@ describe("workListFor", () => {
 		);
 		expect(ids(list.recent)).toEqual(["fresh", "mid", "none"]);
 	});
+
+	it("aligns needsYou with the drawer's full needsYouLane predicate without duplicating pinned rows", () => {
+		const errorUnread = {
+			unseen: true,
+			human_unread: {
+				sequence: 3,
+				at_ms: (NOON - 5 * MIN) * 1000,
+				completion_token: "err",
+				anchor_id: "e3",
+				kind: "error",
+			},
+		} as const;
+		const list = workListFor(
+			[
+				row("gate", {
+					needs_attention: true,
+					pending_kind: "approval",
+					last_user_at: NOON - 10 * MIN,
+				}),
+				row("queued-ask", {
+					asks_open: 2,
+					ask_opened_at_ms: (NOON - 2 * MIN) * 1000,
+					pinned: true,
+					streaming: true,
+				}),
+				row("urgent-pin", {
+					agent_urgent_at_ms: (NOON - 3 * MIN) * 1000,
+					agent_unread_at_ms: (NOON - 3 * MIN) * 1000,
+					pinned: true,
+				}),
+				row("wedged", {
+					live_state: "wedged",
+					running: true,
+					last_user_at: NOON - MIN,
+				}),
+				row("ended-err", { ...errorUnread, ended: true }),
+				row("busy-err", { ...errorUnread, streaming: true }),
+				row("ambient-err", {
+					unseen: true,
+					human_unread: null,
+					completion_kind: "error",
+					mtime: NOON - 20 * MIN,
+				}),
+				row("plain-pin", { pinned: true, mtime: NOON - 100 * MIN }),
+			],
+			1,
+		);
+		// Lane 0 (gate) → Lane 1 (queued-ask) → Lane 2 (urgent-pin) → Lane 3 (wedged, ended-err).
+		expect(ids(list.needsYou)).toEqual([
+			"gate",
+			"queued-ask",
+			"urgent-pin",
+			"wedged",
+			"ended-err",
+		]);
+		// Needs-you is uncapped (5 rows > budget 4), so running/recent are empty
+		// and `rest` counts the remaining 3 rows (busy-err, plain-pin, ambient-err)
+		// without double-counting the elevated pinned rows!
+		expect(list.running).toEqual([]);
+		expect(list.recent).toEqual([]);
+		expect(list.rest).toBe(3);
+
+		// With budget left, busy-err stays in Running and plain-pin stays in Recent.
+		const small = workListFor(
+			[
+				row("urgent-pin", {
+					agent_urgent_at_ms: (NOON - 3 * MIN) * 1000,
+					pinned: true,
+				}),
+				row("busy-err", { ...errorUnread, streaming: true }),
+				row("plain-pin", { pinned: true, mtime: NOON - 100 * MIN }),
+			],
+			1,
+		);
+		expect(ids(small.needsYou)).toEqual(["urgent-pin"]);
+		expect(ids(small.running)).toEqual(["busy-err"]);
+		expect(ids(small.recent)).toEqual(["plain-pin"]);
+		expect(small.rest).toBe(0);
+	});
 });
 
 describe("trimWorkList", () => {

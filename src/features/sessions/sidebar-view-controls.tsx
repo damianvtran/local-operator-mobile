@@ -37,6 +37,7 @@ import { switchGeometry, switchRoles } from "@/ui/variants";
  */
 
 export const SIDEBAR_SECTION_LABEL = {
+	needs_you: "mobile.sidebar.section.needs_you",
 	pinned: "mobile.sidebar.section.pinned",
 	unread: "mobile.sidebar.section.unread",
 	running: "mobile.sidebar.section.running",
@@ -288,6 +289,11 @@ export const SidebarViewControls = ({
 						<SwitchRow
 							key={key}
 							label={t(SIDEBAR_SECTION_LABEL[key])}
+							hint={
+								key === "needs_you"
+									? t("mobile.sidebar.section.needs_you_hint")
+									: undefined
+							}
 							value={!view.hidden.includes(key)}
 							onChange={() => onChange(toggleSidebarSection(view, key))}
 							testID={sidebarSectionSwitchId(key)}

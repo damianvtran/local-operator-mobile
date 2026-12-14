@@ -199,13 +199,44 @@ describe("list row indicator ladder", () => {
 		).toBe("pending");
 	});
 
-	it("puts streaming above unread", () => {
+	it("puts streaming above error, ask, urgent, and unread", () => {
 		expect(
-			listRowIndicator({ ready: true, streaming: true, unread: true }),
+			listRowIndicator({
+				ready: true,
+				streaming: true,
+				error: true,
+				ask: true,
+				urgent: true,
+				unread: true,
+			}),
 		).toBe("streaming");
 	});
 
-	it("falls through to unread, then to an empty slot", () => {
+	it("ranks error > ask > urgent > unread > none when resting", () => {
+		expect(
+			listRowIndicator({
+				ready: true,
+				error: true,
+				ask: true,
+				urgent: true,
+				unread: true,
+			}),
+		).toBe("error");
+		expect(
+			listRowIndicator({
+				ready: true,
+				ask: true,
+				urgent: true,
+				unread: true,
+			}),
+		).toBe("ask");
+		expect(
+			listRowIndicator({
+				ready: true,
+				urgent: true,
+				unread: true,
+			}),
+		).toBe("urgent");
 		expect(listRowIndicator({ ready: true, unread: true })).toBe("unread");
 		expect(listRowIndicator({ ready: true })).toBe("none");
 	});

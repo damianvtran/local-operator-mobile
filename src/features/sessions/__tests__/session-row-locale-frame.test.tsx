@@ -50,6 +50,7 @@ import { asksBadgeId } from "@/ui/a11y";
 const host = vi.hoisted(() => ({
 	texts: [] as string[],
 	classes: new Map<string, string>(),
+	icons: [] as string[],
 	scale: 1,
 	store: null as unknown as ReturnType<
 		typeof import("@/state/config-store").createConfigStore
@@ -112,7 +113,30 @@ vi.mock("react-native", () => {
 		useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
 	};
 });
-vi.mock("lucide-react-native", () => ({ Check: () => null }));
+vi.mock("lucide-react-native", () => ({
+	Check: () => {
+		host.icons.push("Check");
+		return null;
+	},
+	CircleAlert: () => {
+		host.icons.push("CircleAlert");
+		return null;
+	},
+	Pin: () => {
+		host.icons.push("Pin");
+		return null;
+	},
+}));
+vi.mock("react-native-svg", () => ({
+	default: (props: Record<string, unknown>) => {
+		host.icons.push(`Svg:${props.width}x${props.height}`);
+		return (props.children as ReactNode) ?? null;
+	},
+	Rect: () => {
+		host.icons.push("Rect");
+		return null;
+	},
+}));
 vi.mock("@/ui/appearance", () => ({
 	useTokenColor: () => "#000000",
 	useReducedMotion: () => true,
@@ -140,6 +164,9 @@ vi.mock("@/features/agent-avatar/agent-avatar-view", async () => {
 			createElement(ListRow, props as Parameters<typeof ListRow>[0]),
 	};
 });
+
+const { SessionRow } = await import("@/features/sessions/session-row");
+const { DirectionProvider } = await import("@/ui/direction");
 
 const SESSION = {
 	session_id: "session-1",
@@ -185,6 +212,7 @@ beforeEach(() => {
 	host.store = createConfigStore({ now: () => 1 });
 	host.texts = [];
 	host.classes.clear();
+	host.icons = [];
 	host.scale = 1;
 	setLocaleSource(() => host.store.getState().language);
 	dom = installDomShim();
@@ -208,11 +236,10 @@ const painted = (text: string): boolean =>
 
 describe("a queued ask is distinct from the folder, unread dot and blocking gate", () => {
 	const badge = asksBadgeId(SESSION.session_id);
-	async function paint(changes: Partial<SessionSummary>) {
-		const { SessionRow } = await import("@/features/sessions/session-row");
-		const { DirectionProvider } = await import("@/ui/direction");
+	async function paint(changes: Partial<SessionSummary>, section = "active") {
 		host.texts = [];
 		host.classes.clear();
+		host.icons = [];
 		await act(async () =>
 			root.render(
 				<DirectionProvider
@@ -221,7 +248,7 @@ describe("a queued ask is distinct from the folder, unread dot and blocking gate
 				>
 					<SessionRow
 						session={{ ...SESSION, subagents_running: 0, ...changes }}
-						section="active"
+						section={section}
 						selected
 						now={1_700_000_100}
 						tagsAssignable={false}
@@ -233,13 +260,13 @@ describe("a queued ask is distinct from the folder, unread dot and blocking gate
 		);
 	}
 
-	it("keeps the filled count when read and removes it on resolution", async () => {
+	it("keeps the warning ask count when read and removes it on resolution", async () => {
 		frame("en", 2);
 		for (const unseen of [true, false]) {
 			await paint({ asks_open: 1, unseen });
-			expect(host.classes.get(badge)).toContain("rounded-full");
-			expect(host.classes.get(badge)).toContain("bg-accent");
-			expect(host.classes.get("1 ask")).toContain("text-on-accent");
+			expect(host.classes.get(badge)).toContain("bg-warning-wash");
+			expect(host.classes.get(badge)).toContain("border-warning-border");
+			expect(host.classes.get("1 ask")).toContain("text-warning");
 			expect(
 				host.texts.filter((text) => text.includes("1 ask, not a blocker")),
 			).toEqual([expect.stringContaining(SESSION.conversation_name)]);
@@ -252,7 +279,7 @@ describe("a queued ask is distinct from the folder, unread dot and blocking gate
 		expect(painted("1 ask")).toBe(false);
 	});
 
-	it("keeps a real gate in danger ink beside an ask, never badges a legacy gate", async () => {
+	it("keeps a real gate in danger ink beside a warning ask badge, never badges a legacy gate", async () => {
 		frame("en", 2);
 		await paint({
 			needs_attention: true,
@@ -260,7 +287,7 @@ describe("a queued ask is distinct from the folder, unread dot and blocking gate
 			streaming: true,
 		});
 		expect(host.classes.get("approval")).toContain("text-danger");
-		expect(host.classes.get(badge)).toContain("bg-accent");
+		expect(host.classes.get(badge)).toContain("bg-warning-wash");
 		await paint({
 			needs_attention: true,
 			pending_kind: "ask",
@@ -268,6 +295,59 @@ describe("a queued ask is distinct from the folder, unread dot and blocking gate
 		});
 		expect(host.classes.get("question")).toContain("text-danger");
 		expect(host.texts).not.toContain(badge);
+	});
+
+	it("renders urgent PriorityBars + status word, error CircleAlert, and elevated Pin cues", async () => {
+		frame("en", 2);
+		await paint(
+			{
+				asks_open: 0,
+				unseen: false,
+				human_unread: null,
+				agent_unread_at_ms: 1_700_000_050_000,
+				agent_urgent_at_ms: 1_700_000_050_000,
+				pinned: true,
+			},
+			"needs_you",
+		);
+		expect(host.icons).toContain("Svg:14x12");
+		expect(host.icons.filter((name) => name === "Rect")).toHaveLength(3);
+		expect(host.icons).toContain("Pin");
+		expect(host.classes.get("urgent")).toContain("text-warning");
+		expect(painted("urgent update")).toBe(true);
+		expect(painted("pinned")).toBe(true);
+
+		// In Pinned section itself, the redundant pin glyph and "pinned" suffix stay off.
+		await paint(
+			{
+				asks_open: 0,
+				unseen: false,
+				human_unread: null,
+				pinned: true,
+			},
+			"pinned",
+		);
+		expect(host.icons).not.toContain("Pin");
+		expect(painted("pinned")).toBe(false);
+
+		// Unread resting error paints CircleAlert + "error" in text-danger + "stopped with an error".
+		await paint(
+			{
+				asks_open: 0,
+				unseen: true,
+				human_unread: {
+					sequence: 3,
+					at_ms: 1_700_000_050_000,
+					completion_token: "err",
+					anchor_id: "a3",
+					kind: "error",
+				},
+			},
+			"needs_you",
+		);
+		expect(host.icons).toContain("CircleAlert");
+		expect(host.classes.get("error")).toContain("text-danger");
+		expect(painted("stopped with an error")).toBe(true);
 	});
 
 	it("keeps the Urdu count at large text while progress yields", async () => {
@@ -279,7 +359,7 @@ describe("a queued ask is distinct from the folder, unread dot and blocking gate
 			pending_kind: "ask",
 		});
 		const asks = renderFor("mobile.sidebar.row.asks", { count: 2 }, "ur");
-		expect(host.classes.get(asks)).toContain("text-on-accent");
+		expect(host.classes.get(asks)).toContain("text-warning");
 		expect(host.classes.get(asks)).toContain("leading-none");
 		expect(
 			host.classes.has(
@@ -295,7 +375,6 @@ describe("a queued ask is distinct from the folder, unread dot and blocking gate
 it.each([false, true])(
 	"shows a peer question without a gate, count or local receipt (busy: %s)",
 	async (busy) => {
-		const { SessionRow } = await import("@/features/sessions/session-row");
 		frame("fr", 2);
 		await act(async () =>
 			root.render(
@@ -321,7 +400,7 @@ it.each([false, true])(
 		);
 		const question = renderFor("mobile.sidebar.row_status.question", {}, "fr");
 		expect(host.texts).toContain(question);
-		expect(host.classes.get(question)).toContain("text-on-accent");
+		expect(host.classes.get(question)).toContain("text-warning");
 		expect(host.texts).not.toContain(asksBadgeId(SESSION.session_id));
 		expect(
 			painted(
@@ -354,7 +433,6 @@ it.each([false, true])(
 
 describe("a mounted conversation row repaints on a language frame", () => {
 	it("follows fr → ur without a prop change or the minute tick", async () => {
-		const { SessionRow } = await import("@/features/sessions/session-row");
 		for (const [key, params] of COPY) {
 			// Guard: a key whose fr and ur (or ur and English) render the same
 			// could pass without any repaint.

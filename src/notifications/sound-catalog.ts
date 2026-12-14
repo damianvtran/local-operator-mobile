@@ -65,30 +65,39 @@ export const soundChannelId = (value: BuiltinSoundId | "default" | "none") =>
 	`sound.${value}`;
 
 /**
- * The ON-DEVICE channel id for a payload `sound` value (ADR 0010 S4, §7 row 4).
+ * The ON-DEVICE high-importance channel id for a payload `sound` value
+ * (ADR 0010 S4, §7 row 4) — `IMPORTANCE_HIGH` (heads-up + sound) for
+ * high-urgency Needs-you pushes (`urgency = "high"`).
  *
- * WHY A SECOND ID. The `sound.*` channels were created at IMPORTANCE_DEFAULT,
- * which on Android plays the sound but shows NO heads-up banner, where iOS
- * shows one for the same push. Android fixes a channel's importance when the
- * channel is created (`NotificationChannel` docs: only the user may change it
- * afterwards), so raising it means new ids: these `alert.*` channels are
- * created at HIGH and the `sound.*` ones are deleted.
+ * WHY TWO DEVICE PREFIXES (`alert.` AND `update.`). Android fixes a channel's
+ * importance at creation (`NotificationChannel` docs: only the user may change
+ * it afterwards). High-urgency Needs-you pushes (approvals, questions, urgent
+ * notices, errors) route to `alert.<v>` (`IMPORTANCE_HIGH`, heads-up banner),
+ * while baseline updates and digests route to `update.<v>`
+ * (`IMPORTANCE_DEFAULT`, shade-only + sound, no heads-up).
  *
  * WHY THE CLOUD STILL SENDS `sound.*`. The phone's presentation delegate
  * (`modules/lop-team-bridge-push`, `SessionChannels.kt`) rewrites a wire
- * `sound.<v>` to `alert.<v>` before Expo looks the channel up, whenever the
- * `alert.<v>` channel exists. So no cloud change is needed, an old app keeps
- * working against the same cloud, and a phone that has not yet run the
- * migration keeps posting on its old channel. The prefix swap is the whole
+ * `sound.<v>` to `alert.<v>` (for `urgency == "high"`) or `update.<v>` (for
+ * baseline/absent urgency, falling back to `alert.<v>` if `update.<v>` does not
+ * exist yet). Older Android apps keep remapping `sound.<v>` → `alert.<v>` with
+ * zero silent drops on Expo's "Miscellaneous" channel. The prefix set is the
  * contract: change both sides together (`session-channels.test.ts` pins it).
  */
 export const sessionChannelId = (value: BuiltinSoundId | "default" | "none") =>
-	`alert.${value}`;
+	`${DEVICE_SESSION_CHANNEL_PREFIX}${value}`;
+
+/** The ON-DEVICE baseline channel id for a payload `sound` value:
+ *  `IMPORTANCE_DEFAULT` (shade-only + sound, no heads-up) for baseline Unread
+ *  completions and digests. */
+export const baselineChannelId = (value: BuiltinSoundId | "default" | "none") =>
+	`${BASELINE_SESSION_CHANNEL_PREFIX}${value}`;
 
 /** The prefixes the native remap swaps; exported so the Kotlin pin test reads
- *  the same two strings this module builds ids from. */
+ *  the exact strings this module builds ids from. */
 export const WIRE_SESSION_CHANNEL_PREFIX = "sound.";
 export const DEVICE_SESSION_CHANNEL_PREFIX = "alert.";
+export const BASELINE_SESSION_CHANNEL_PREFIX = "update.";
 
 /** The legacy single channel the app created before per-sound channels. No
  *  push ever named it (the cloud forward, S7, is unbuilt), so it is removed
@@ -114,7 +123,8 @@ export type SoundChannelLabel =
 	| { kind: "system" }
 	| { kind: "silent" };
 
-/** The twelve channels, in the order Android settings should list them. */
+/** The twelve high-importance (`alert.<v>`) channels for Needs-you pushes, in
+ *  the order Android settings should list them. */
 export const soundChannelSpecs = (): SoundChannelSpec[] => [
 	...BUILTIN_SOUND_IDS.map(
 		(id): SoundChannelSpec => ({
@@ -125,6 +135,20 @@ export const soundChannelSpecs = (): SoundChannelSpec[] => [
 	),
 	{ id: sessionChannelId("default"), label: { kind: "system" } },
 	{ id: sessionChannelId("none"), label: { kind: "silent" }, sound: null },
+];
+
+/** The twelve baseline (`update.<v>`) channels for normal Unread completions
+ *  and digests (`IMPORTANCE_DEFAULT`: shade-only + sound, no heads-up). */
+export const baselineChannelSpecs = (): SoundChannelSpec[] => [
+	...BUILTIN_SOUND_IDS.map(
+		(id): SoundChannelSpec => ({
+			id: baselineChannelId(id),
+			label: { kind: "builtin", id },
+			sound: bundledSoundFile(id),
+		}),
+	),
+	{ id: baselineChannelId("default"), label: { kind: "system" } },
+	{ id: baselineChannelId("none"), label: { kind: "silent" }, sound: null },
 ];
 
 /**

@@ -5,11 +5,15 @@ import {
 	attentionWord,
 	degradedNote,
 	degradedShortNote,
+	isNeedsYouSession,
 	isRemoteRow,
 	isStoppedOnReader,
+	needsYouLane,
+	needsYouOrderMs,
 	relativeTimeFor,
 	remoteAttention,
 	remoteDeviceLabel,
+	rowBusy,
 	rowIsRunning,
 	rowMark,
 	sidebarAttention,
@@ -176,6 +180,8 @@ describe("independent sidebar marks", () => {
 			focused: true,
 			peerQuestion: true,
 			unread: false,
+			urgentNotice: 0,
+			wedged: false,
 			error: false,
 			asks: 0,
 			atMs: 0,
@@ -188,16 +194,29 @@ describe("independent sidebar marks", () => {
 		for (const item of [
 			session({ ...direct, unseen: false }),
 			session({ unseen: true, human_unread: null, completion_kind: "error" }),
-			session({ asks_open: -1, ask_opened_at_ms: 500, agent_unread_at_ms: -3 }),
-			remoteSession({ ...direct, agent_unread_at_ms: 10, asks_open: 4 }),
+			session({
+				asks_open: -1,
+				ask_opened_at_ms: 500,
+				agent_unread_at_ms: -3,
+				agent_urgent_at_ms: -5,
+			}),
+			remoteSession({
+				...direct,
+				agent_unread_at_ms: 10,
+				agent_urgent_at_ms: 10,
+				asks_open: 4,
+			}),
 			remoteSession({ pending_queued: true, reachable: false }),
 			remoteSession({ pending_queued: true, pending: "approval" }),
+			remoteSession({ live_state: "wedged", reachable: false }),
 			session({ pending_queued: true }),
 		]) {
 			expect(sidebarAttention(item)).toEqual({
 				focused: false,
 				peerQuestion: false,
 				unread: false,
+				urgentNotice: 0,
+				wedged: false,
 				error: false,
 				asks: 0,
 				atMs: 0,
@@ -219,6 +238,157 @@ describe("independent sidebar marks", () => {
 		expect(rowIsRunning(session({ running: false, subagents_queued: 2 }))).toBe(
 			false,
 		);
+	});
+});
+
+describe("needsYouLane", () => {
+	const directError = {
+		unseen: true,
+		human_unread: {
+			sequence: 7,
+			at_ms: 70_000,
+			completion_token: "err-tok",
+			anchor_id: "e7",
+			kind: "error",
+		},
+	} as const;
+
+	it("classifies all 4 lanes in strict priority order (0..3) and returns null for passive/idle rows", () => {
+		// Lane 0: blocking gates (local approval, legacy ask, reachable remote pending)
+		expect(
+			needsYouLane(
+				session({
+					needs_attention: true,
+					pending_kind: "approval",
+					asks_open: 2,
+					agent_urgent_at_ms: 99,
+				}),
+			),
+		).toBe(0);
+		expect(
+			needsYouLane(
+				session({
+					needs_attention: true,
+					pending_kind: "ask",
+					asks_open: undefined,
+				}),
+			),
+		).toBe(0);
+		expect(needsYouLane(remoteSession({ pending: "approval" }))).toBe(0);
+
+		// Lane 1: open queued ask (local mirror does NOT claim Lane 0; reachable remote pending_queued)
+		expect(
+			needsYouLane(
+				session({
+					needs_attention: true,
+					pending_kind: "ask",
+					asks_open: 2,
+					agent_urgent_at_ms: 99,
+				}),
+			),
+		).toBe(1);
+		expect(needsYouLane(remoteSession({ pending_queued: true }))).toBe(1);
+
+		// Lane 2: unread notify(priority="high") even while streaming/busy
+		expect(
+			needsYouLane(session({ agent_urgent_at_ms: 500, streaming: true })),
+		).toBe(2);
+
+		// Lane 3: local or reachable remote wedged, OR resting direct/legacy unread error
+		expect(needsYouLane(session({ live_state: "wedged", running: true }))).toBe(
+			3,
+		);
+		expect(rowBusy(session({ live_state: "wedged", running: true }))).toBe(
+			false,
+		);
+		expect(needsYouLane(remoteSession({ live_state: "wedged" }))).toBe(3);
+		expect(needsYouLane(session(directError))).toBe(3);
+		expect(
+			needsYouLane(
+				session({
+					unseen: true,
+					human_unread: undefined,
+					completion_kind: "error",
+				}),
+			),
+		).toBe(3);
+
+		// Excluded from Needs you:
+		// - resumed/busy error (Running owns it until settled)
+		expect(
+			needsYouLane(session({ ...directError, streaming: true })),
+		).toBeNull();
+		expect(needsYouLane(session({ ...directError, running: true }))).toBeNull();
+		// - ambient/background error (human_unread: null)
+		expect(
+			needsYouLane(
+				session({
+					unseen: true,
+					human_unread: null,
+					completion_kind: "error",
+				}),
+			),
+		).toBeNull();
+		// - passive unread completion or normal notice
+		expect(
+			needsYouLane(
+				session({
+					unseen: true,
+					human_unread: { ...directError.human_unread, kind: "complete" },
+					agent_unread_at_ms: 99,
+				}),
+			),
+		).toBeNull();
+		// - unreachable remote gates/asks/wedged
+		expect(
+			isNeedsYouSession(
+				remoteSession({
+					reachable: false,
+					pending: "approval",
+					pending_queued: true,
+					live_state: "wedged",
+				}),
+			),
+		).toBe(false);
+	});
+
+	it("computes lane-specific event clocks via needsYouOrderMs", () => {
+		expect(
+			needsYouOrderMs(
+				session({
+					needs_attention: true,
+					last_user_at: 100,
+					created_at: 50,
+				}),
+			),
+		).toBe(100_000);
+		expect(
+			needsYouOrderMs(
+				session({
+					asks_open: 1,
+					ask_opened_at_ms: 88_000,
+					created_at: 50,
+				}),
+			),
+		).toBe(88_000);
+		expect(
+			needsYouOrderMs(
+				session({
+					agent_urgent_at_ms: 99_000,
+					created_at: 50,
+				}),
+			),
+		).toBe(99_000);
+		expect(needsYouOrderMs(session(directError))).toBe(70_000);
+		expect(
+			needsYouOrderMs(
+				session({
+					live_state: "wedged",
+					last_user_at: 40,
+					...directError,
+				}),
+			),
+		).toBe(40_000);
 	});
 });
 
@@ -296,8 +466,9 @@ describe("splitSidebarSections", () => {
 			],
 			NOON,
 		);
+		expect(sections.needs_you.map((s) => s.session_id)).toEqual(["4"]);
 		expect(sections.pinned.map((s) => s.session_id)).toEqual(["2"]);
-		expect(sections.running.map((s) => s.session_id)).toEqual(["3", "4"]);
+		expect(sections.running.map((s) => s.session_id)).toEqual(["3"]);
 		expect(sections.today.map((s) => s.session_id)).toEqual(["1"]);
 		expect(sections.week.map((s) => s.session_id)).toEqual(["5"]);
 		expect(sections.older.map((s) => s.session_id)).toEqual(["6"]);
@@ -549,70 +720,80 @@ describe("remote rows", () => {
 		expect(isRemoteRow(session({ locality: "local", cwd: "" }))).toBe(false);
 	});
 
-	it("bins by the transport's own words: approval/answer/busy/wedged are Running", () => {
-		// The relay's vocabulary, verbatim. A live but idle row is NOT Running (it
-		// is live, not working), and an `attached` row means a terminal is
+	it("bins by the transport's own words: gates/wedged are Needs you, busy is Running", () => {
+		// The relay's vocabulary, verbatim. Blocking gates and wedged peers
+		// surface in Needs you (demoting back to Running if Needs you is hidden);
+		// a live but idle row is NOT Running, and `attached` means a terminal is
 		// watching — neither invents a third spelling of "running".
-		const sections = splitSidebarSections(
-			[
-				remoteSession({
-					session_id: "approval",
-					pending: "approval",
-					mtime: at(30 * DAY_MS_T),
-				}),
-				remoteSession({
-					session_id: "answer",
-					pending: "answer",
-					mtime: at(30 * DAY_MS_T),
-				}),
-				remoteSession({
-					/* Round 1, R1-1: the live wire's OTHER gate word — a peer waiting
-					 *  on a free-text question. It bins and marks exactly like the
-					 *  answer family it belongs to. */
-					session_id: "ask",
-					pending: "ask",
-					mtime: at(30 * DAY_MS_T),
-				}),
-				remoteSession({
-					session_id: "busy",
-					live_state: "busy",
-					mtime: at(30 * DAY_MS_T),
-				}),
-				remoteSession({
-					session_id: "wedged",
-					live_state: "wedged",
-					mtime: at(30 * DAY_MS_T),
-				}),
-				remoteSession({
-					session_id: "idle",
-					live_state: "idle",
-					mtime: at(5 * MINUTE_MS),
-				}),
-				remoteSession({
-					session_id: "attached",
-					live_state: "attached",
-					mtime: at(5 * MINUTE_MS),
-				}),
-				remoteSession({
-					session_id: "cold",
-					live_state: "",
-					mtime: at(40 * DAY_MS_T),
-				}),
-			],
-			NOON,
-		);
-		expect(sections.running.map((s) => s.session_id)).toEqual([
+		const peerRows = [
+			remoteSession({
+				session_id: "approval",
+				pending: "approval",
+				mtime: at(30 * DAY_MS_T),
+			}),
+			remoteSession({
+				session_id: "answer",
+				pending: "answer",
+				mtime: at(30 * DAY_MS_T),
+			}),
+			remoteSession({
+				/* Round 1, R1-1: the live wire's OTHER gate word — a peer waiting
+				 *  on a free-text question. It bins and marks exactly like the
+				 *  answer family it belongs to. */
+				session_id: "ask",
+				pending: "ask",
+				mtime: at(30 * DAY_MS_T),
+			}),
+			remoteSession({
+				session_id: "busy",
+				live_state: "busy",
+				mtime: at(30 * DAY_MS_T),
+			}),
+			remoteSession({
+				session_id: "wedged",
+				live_state: "wedged",
+				mtime: at(30 * DAY_MS_T),
+			}),
+			remoteSession({
+				session_id: "idle",
+				live_state: "idle",
+				mtime: at(5 * MINUTE_MS),
+			}),
+			remoteSession({
+				session_id: "attached",
+				live_state: "attached",
+				mtime: at(5 * MINUTE_MS),
+			}),
+			remoteSession({
+				session_id: "cold",
+				live_state: "",
+				mtime: at(40 * DAY_MS_T),
+			}),
+		];
+		const sections = splitSidebarSections(peerRows, NOON);
+		expect(sections.needs_you.map((s) => s.session_id)).toEqual([
+			"approval",
+			"answer",
+			"ask",
+			"wedged",
+		]);
+		expect(sections.running.map((s) => s.session_id)).toEqual(["busy"]);
+		expect(sections.today.map((s) => s.session_id)).toEqual([
+			"idle",
+			"attached",
+		]);
+		expect(sections.older.map((s) => s.session_id)).toEqual(["cold"]);
+
+		// When Needs you is hidden, approval/answer/ask/wedged demote cleanly to Running.
+		const demoted = splitSidebarSections(peerRows, NOON, "active", true, false);
+		expect(demoted.needs_you).toEqual([]);
+		expect(demoted.running.map((s) => s.session_id)).toEqual([
 			"approval",
 			"answer",
 			"ask",
 			"busy",
 			"wedged",
 		]);
-		expect(sections.today.map((s) => s.session_id)).toEqual([
-			"idle",
-			"attached",
-		]);
-		expect(sections.older.map((s) => s.session_id)).toEqual(["cold"]);
 	});
 
 	it("pins a remote row by this device's own pin, before any bin", () => {

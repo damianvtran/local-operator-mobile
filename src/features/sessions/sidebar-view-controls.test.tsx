@@ -201,6 +201,19 @@ describe("the View options sheet", () => {
 describe("Settings → Sidebar", () => {
 	it("holds the full set: clock and section switches change the list", () => {
 		act(() => root.render(createElement(Harness, { scope: "settings" })));
+		// Needs you appears first above Pinned with its explanatory hint.
+		const switchIds = [...host.presses.keys()].filter((id) =>
+			id.startsWith("settings-sidebar-section-"),
+		);
+		expect(switchIds[0]).toBe(sidebarSectionSwitchId("needs_you"));
+		expect(switchIds[1]).toBe(sidebarSectionSwitchId("pinned"));
+		expect(host.texts).toContain(
+			"Approvals, questions, urgent alerts, and errors stay above Pinned.",
+		);
+		expect(host.texts).toContain(
+			"Needs you, pinned, and running conversations always show.",
+		);
+
 		press(host.presses, sidebarSectionSwitchId("running"));
 		expect(host.checked.get(sidebarSectionSwitchId("running"))).toBe(false);
 		expect(drawn()).toEqual(["today:ended,open"]);

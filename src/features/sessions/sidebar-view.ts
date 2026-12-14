@@ -61,7 +61,10 @@
 
 import type { SessionSummary } from "@/contracts";
 import {
+	isNeedsYouSession,
 	isStoppedOnReader,
+	needsYouLane,
+	needsYouOrderMs,
 	orderKeyMs,
 	rowIsRunning,
 	runningOrderMs,
@@ -96,6 +99,7 @@ export const SIDEBAR_GROUPINGS: readonly SidebarGroupBy[] = [
 
 /** Every section the drawer can draw, in the desktop's canonical order. */
 export type SidebarSectionKey =
+	| "needs_you"
 	| "pinned"
 	| "unread"
 	| "running"
@@ -104,6 +108,7 @@ export type SidebarSectionKey =
 	| "week"
 	| "older";
 export const SIDEBAR_SECTIONS: readonly SidebarSectionKey[] = [
+	"needs_you",
 	"pinned",
 	"unread",
 	"running",
@@ -280,8 +285,29 @@ export function toggleSidebarSection(
 	};
 }
 
-// Home and the drawer use the same gate as the row's leading mark.
-export { isStoppedOnReader, runningOrderMs };
+// Home and the drawer use the same predicates as the row's leading mark.
+export { isNeedsYouSession, isStoppedOnReader, needsYouLane, runningOrderMs };
+
+/** Order Needs you rows by `(lane, -eventMs, arrival)` without mutating
+ *  `pinned` or `pin_order`. */
+export function arrangeNeedsYou(
+	rows: readonly SessionSummary[],
+): SessionSummary[] {
+	return rows
+		.map((session, index) => {
+			const lane = needsYouLane(session) ?? 3;
+			return {
+				session,
+				index,
+				lane,
+				at: needsYouOrderMs(session, lane),
+			};
+		})
+		.sort(
+			(a, b) => a.lane - b.lane || byNewest(a.at, b.at) || a.index - b.index,
+		)
+		.map((entry) => entry.session);
+}
 
 /** The lane a row occupies under `active-first`: stopped on the reader, then
  *  the other running rows, then everything else. Unread has its own lanes
@@ -312,10 +338,11 @@ export function arrangeRows(
 	orderBy: SidebarOrderBy,
 	basis: SidebarBasis,
 	showUnread = false,
+	showNeedsYou = true,
 ): SessionSummary[] {
 	return rows
 		.map((session, index) => {
-			const unread = showUnread ? unreadLane(session) : null;
+			const unread = showUnread ? unreadLane(session, showNeedsYou) : null;
 			return {
 				session,
 				index,
@@ -329,9 +356,9 @@ export function arrangeRows(
 		.map((entry) => entry.session);
 }
 
-/** Whether a row is withheld by `showEnded: false`. Pinned and running rows
- *  never are; a remote row's `ended` always reads `false` (this device holds no
- *  generation record for a peer's conversation). */
+/** Whether a row is withheld by `showEnded: false`. Needs-you, pinned, and
+ *  running rows never are; a remote row's `ended` always reads `false` (this
+ *  device holds no generation record for a peer's conversation). */
 export function isHiddenAsEnded(
 	session: SessionSummary,
 	view: SidebarView,
@@ -340,7 +367,8 @@ export function isHiddenAsEnded(
 		!view.showEnded &&
 		session.ended === true &&
 		!session.pinned &&
-		!rowIsRunning(session)
+		!rowIsRunning(session) &&
+		!isNeedsYouSession(session)
 	);
 }
 
@@ -408,6 +436,7 @@ function primaryTagOf(
  * a stale catalogue must never hide an assignment.
  */
 function arrangeByTag(
+	needsYou: readonly SessionSummary[],
 	pinned: readonly SessionSummary[],
 	rest: readonly SessionSummary[],
 	tagOrder: readonly string[] | undefined,
@@ -439,6 +468,8 @@ function arrangeByTag(
 		ordered.push(id);
 	}
 	const groups: SidebarGroup[] = [];
+	if (needsYou.length > 0)
+		groups.push({ key: "needs_you", rows: [...needsYou] });
 	if (pinned.length > 0) groups.push({ key: "pinned", rows: [...pinned] });
 	for (const id of ordered) {
 		const bucket = buckets.get(id);
@@ -457,9 +488,10 @@ function arrangeByTag(
  * The drawer's whole list under `view`: groups in draw order, empty ones
  * omitted (an empty section contributes no heading, the desktop's rule).
  *
- * Pinned rows keep the relay's order and lead — a pin is the reader's own
- * "keep this at the top", and the desktop never clock-sorts its Pinned
- * section. Under `flat` they lead the single list rather than vanish, the
+ * Needs-you rows lead ahead of Pinned (including pinned rows that need the
+ * reader — pure view-layer elevation that never mutates `pinned` or
+ * `pin_order`). Remaining pinned rows keep the relay's order; under `flat`
+ * Needs you → Pinned → rest lead the single list rather than vanish, the
  * desktop's "a grouping changes the arrangement, never which conversations are
  * drawn" (`chat-sidebar.tsx`, operator's view-settings audit 2026-09-27).
  *
@@ -476,9 +508,17 @@ export function arrangeSidebar(
 ): SidebarGroup[] {
 	const grouping = drawnGroupBy(view, options.tagsAvailable);
 	const shown = sessions.filter((session) => !isHiddenAsEnded(session, view));
+	const showNeedsYou =
+		grouping !== "section" || !view.hidden.includes("needs_you");
+	const needsYou = showNeedsYou
+		? arrangeNeedsYou(shown.filter((session) => isNeedsYouSession(session)))
+		: [];
+	const afterNeedsYou = showNeedsYou
+		? shown.filter((session) => !isNeedsYouSession(session))
+		: shown;
 	// The desktop's local pin preference is explicit on newer relays. Stable
 	// ties (including two omitted positions) keep the legacy catalogue order.
-	const pinned = shown
+	const pinned = afterNeedsYou
 		.filter((session) => session.pinned)
 		.sort(
 			(a, b) =>
@@ -487,20 +527,29 @@ export function arrangeSidebar(
 		);
 	const showUnread = grouping === "section" && !view.hidden.includes("unread");
 	const rest = arrangeRows(
-		shown.filter((session) => !session.pinned),
+		afterNeedsYou.filter((session) => !session.pinned),
 		view.orderBy,
 		view.basis,
 		showUnread,
+		showNeedsYou,
 	);
 	if (grouping === "flat") {
-		const rows = [...pinned, ...rest];
+		const rows = [...needsYou, ...pinned, ...rest];
 		return rows.length === 0
 			? []
-			: [{ key: "all", rows, pinnedLead: pinned.length }];
+			: [{ key: "all", rows, pinnedLead: needsYou.length + pinned.length }];
 	}
-	if (grouping === "tag") return arrangeByTag(pinned, rest, options.tagOrder);
+	if (grouping === "tag")
+		return arrangeByTag(needsYou, pinned, rest, options.tagOrder);
 	// Bins are a filter over the arranged list, so each section keeps its order.
-	const byKey = splitSidebarSections(rest, now, view.basis, showUnread);
+	const byKey = splitSidebarSections(
+		rest,
+		now,
+		view.basis,
+		showUnread,
+		showNeedsYou,
+	);
+	byKey.needs_you = needsYou;
 	byKey.pinned = pinned;
 	return SIDEBAR_SECTIONS.filter(
 		(key) => !view.hidden.includes(key) && byKey[key].length > 0,

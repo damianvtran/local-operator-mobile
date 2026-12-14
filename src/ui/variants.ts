@@ -837,19 +837,34 @@ export const LIST_ROW_INDICATOR_CLASS = "h-3 w-3 items-center justify-center";
  * The order is the whole design: an approval gate runs *inside* a turn, so the
  * row that most needs the reader carries `pending` and `streaming` at once.
  * Testing streaming first replaces the danger pulse with a neutral spinner on
- * exactly that row.
+ * exactly that row. Below active work, resting errors take a static danger dot,
+ * open queued asks and urgent agent notices take a static warning dot, and
+ * passive unread activity takes a static accent dot.
  */
-export type ListRowAttention = "pending" | "streaming" | "unread" | "none";
+export type ListRowAttention =
+	| "pending"
+	| "error"
+	| "ask"
+	| "urgent"
+	| "streaming"
+	| "unread"
+	| "none";
 
 export const listRowIndicator = (flags: {
 	ready?: boolean;
 	pending?: boolean;
 	streaming?: boolean;
+	error?: boolean;
+	ask?: boolean;
+	urgent?: boolean;
 	unread?: boolean;
 }): ListRowAttention => {
 	if (!flags.ready) return "none";
 	if (flags.pending) return "pending";
 	if (flags.streaming) return "streaming";
+	if (flags.error) return "error";
+	if (flags.ask) return "ask";
+	if (flags.urgent) return "urgent";
 	if (flags.unread) return "unread";
 	return "none";
 };

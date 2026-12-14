@@ -1,6 +1,7 @@
 import { t } from "@/i18n";
 import { ROW_STATUS_KEY } from "@/ui/components/list-row-status";
 import { TYPE_STEPS } from "@/ui/tokens.gen";
+import type { ListRowAttention } from "@/ui/variants";
 
 /**
  * The session row's metadata line: which of its two fields is painted, and how
@@ -454,10 +455,12 @@ export function metaLineFor({
  */
 export const rowAccessibilityLabel = (options: {
 	title: string;
-	attention: "pending" | "streaming" | "unread" | "none";
+	attention: ListRowAttention;
 	attentionWord: "approval" | "question";
 	unread?: boolean;
 	unreadError?: boolean;
+	highPriorityNotice?: boolean;
+	elevatedPin?: boolean;
 	askCount?: number;
 	queuedQuestion?: boolean;
 	selected: boolean;
@@ -486,10 +489,12 @@ export const rowAccessibilityLabel = (options: {
 	}
 	// The row, not its decorative children, is the one spoken control. Work
 	// or a decision may own the leading slot without making the reply read.
-	if (options.unread || options.attention === "unread" || options.unreadError)
+	if (options.unread || options.attention === "unread")
 		parts.push(t("mobile.sidebar.row.new"));
-	if (options.unreadError)
-		parts.push(t("mobile.notifications.preferences.errors"));
+	if (options.highPriorityNotice || options.attention === "urgent")
+		parts.push(t("mobile.sidebar.row_label.urgent"));
+	if (options.unreadError || options.attention === "error")
+		parts.push(t("mobile.sidebar.row_label.error"));
 	const asks =
 		options.askCount && options.askCount > 0
 			? t("mobile.sidebar.row.asks", { count: options.askCount })
@@ -497,6 +502,7 @@ export const rowAccessibilityLabel = (options: {
 				? t(ROW_STATUS_KEY.question)
 				: null;
 	if (asks) parts.push(t("mobile.sidebar.row.asks_not_blocker", { asks }));
+	if (options.elevatedPin) parts.push(t("mobile.sidebar.row_label.pinned"));
 	/* Read in the same voice as the visible word — the SAME keys `ListRow` paints:
 	 * a reader who cannot see the muted receipt still hears that this session
 	 * ended or stopped answering. */

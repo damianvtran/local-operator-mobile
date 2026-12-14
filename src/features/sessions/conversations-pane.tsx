@@ -966,6 +966,7 @@ export const ConversationsPane = ({
 								label={item.label}
 								testID={item.testID}
 								accessibilityLabel={item.accessibilityLabel}
+								emphasis={item.emphasis}
 							/>
 						)}
 					</View>
@@ -1437,6 +1438,8 @@ type Item =
 			/** The label splices the reader's tag name to a count, so its
 			 *  paragraph base must come from the page (`SectionHeader.labelDir`). */
 			composed?: boolean;
+			/** Monochrome emphasis (`text-ink`) for the Needs you heading. */
+			emphasis?: boolean;
 	  }
 	| { kind: "divider"; key: string }
 	| { kind: "row"; key: string; session: SessionSummary; section: string };
@@ -1487,6 +1490,7 @@ const itemKey = (item: Item): string => item.key;
  * contributes no heading; the flat grouping is one list with no heading at all.
  */
 const SECTION_TEST_ID: Record<SidebarSectionKey, string> = {
+	needs_you: REGION.sidebarSectionNeedsYou,
 	pinned: REGION.sidebarSectionPinned,
 	unread: REGION.sidebarSectionUnread,
 	running: REGION.sidebarSectionRunning,
@@ -1522,12 +1526,30 @@ function buildItems(groups: readonly SidebarGroup[]): Item[] {
 				accessibilityLabel: tagGroupAnnouncement(label, group.rows.length),
 			});
 		} else if (isSectionGroup(group)) {
-			items.push({
-				kind: "header",
-				key: `h-${group.key}`,
-				label: t(SIDEBAR_SECTION_LABEL[group.key]),
-				testID: SECTION_TEST_ID[group.key],
-			});
+			if (group.key === "needs_you") {
+				items.push({
+					kind: "header",
+					key: `h-${group.key}`,
+					label: t("mobile.sidebar.section.needs_you_count", {
+						count: group.rows.length,
+					}),
+					accessibilityLabel: t(
+						"mobile.sidebar.section.needs_you_announcement",
+						{
+							count: group.rows.length,
+						},
+					),
+					testID: SECTION_TEST_ID[group.key],
+					emphasis: true,
+				});
+			} else {
+				items.push({
+					kind: "header",
+					key: `h-${group.key}`,
+					label: t(SIDEBAR_SECTION_LABEL[group.key]),
+					testID: SECTION_TEST_ID[group.key],
+				});
+			}
 		}
 		group.rows.forEach((session, index) => {
 			/* After the flat list's pinned run, and only between two runs: a divider

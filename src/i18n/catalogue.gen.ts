@@ -748,12 +748,16 @@ export type CatalogueKey =
 	| "mobile.notifications.category.digest_summary"
 	| "mobile.notifications.category.message_placeholder"
 	| "mobile.notifications.category.message_summary"
+	| "mobile.notifications.category.needs_you_placeholder"
+	| "mobile.notifications.category.needs_you_summary"
 	| "mobile.notifications.channel.airy_whistle"
 	| "mobile.notifications.channel.bubble_chord"
 	| "mobile.notifications.channel.bubble_pulse"
 	| "mobile.notifications.channel.description"
 	| "mobile.notifications.channel.felt_marimba"
 	| "mobile.notifications.channel.hum_swell"
+	| "mobile.notifications.channel.needs_you_description"
+	| "mobile.notifications.channel.needs_you_name"
 	| "mobile.notifications.channel.signal_handshake"
 	| "mobile.notifications.channel.silent"
 	| "mobile.notifications.channel.soft_pulse"
@@ -1369,16 +1373,25 @@ export type CatalogueKey =
 	| "mobile.sidebar.row.new"
 	| "mobile.sidebar.row.on_device"
 	| "mobile.sidebar.row.todos"
+	| "mobile.sidebar.row_label.error"
 	| "mobile.sidebar.row_label.join"
 	| "mobile.sidebar.row_label.on_device"
 	| "mobile.sidebar.row_label.open"
+	| "mobile.sidebar.row_label.pinned"
+	| "mobile.sidebar.row_label.urgent"
 	| "mobile.sidebar.row_label.waiting"
 	| "mobile.sidebar.row_label.working"
 	| "mobile.sidebar.row_status.approval"
 	| "mobile.sidebar.row_status.ended"
+	| "mobile.sidebar.row_status.error"
 	| "mobile.sidebar.row_status.not_answering"
 	| "mobile.sidebar.row_status.not_reachable"
 	| "mobile.sidebar.row_status.question"
+	| "mobile.sidebar.row_status.urgent"
+	| "mobile.sidebar.section.needs_you"
+	| "mobile.sidebar.section.needs_you_announcement"
+	| "mobile.sidebar.section.needs_you_count"
+	| "mobile.sidebar.section.needs_you_hint"
 	| "mobile.sidebar.section.older"
 	| "mobile.sidebar.section.pinned"
 	| "mobile.sidebar.section.running"
@@ -2361,12 +2374,15 @@ export type NoParamKey =
 	| "mobile.notifications.category.digest_summary"
 	| "mobile.notifications.category.message_placeholder"
 	| "mobile.notifications.category.message_summary"
+	| "mobile.notifications.category.needs_you_placeholder"
+	| "mobile.notifications.category.needs_you_summary"
 	| "mobile.notifications.channel.airy_whistle"
 	| "mobile.notifications.channel.bubble_chord"
 	| "mobile.notifications.channel.bubble_pulse"
 	| "mobile.notifications.channel.description"
 	| "mobile.notifications.channel.felt_marimba"
 	| "mobile.notifications.channel.hum_swell"
+	| "mobile.notifications.channel.needs_you_description"
 	| "mobile.notifications.channel.signal_handshake"
 	| "mobile.notifications.channel.silent"
 	| "mobile.notifications.channel.soft_pulse"
@@ -2875,13 +2891,20 @@ export type NoParamKey =
 	| "mobile.sidebar.outbox_failed"
 	| "mobile.sidebar.outbox_sending"
 	| "mobile.sidebar.row.new"
+	| "mobile.sidebar.row_label.error"
 	| "mobile.sidebar.row_label.open"
+	| "mobile.sidebar.row_label.pinned"
+	| "mobile.sidebar.row_label.urgent"
 	| "mobile.sidebar.row_label.working"
 	| "mobile.sidebar.row_status.approval"
 	| "mobile.sidebar.row_status.ended"
+	| "mobile.sidebar.row_status.error"
 	| "mobile.sidebar.row_status.not_answering"
 	| "mobile.sidebar.row_status.not_reachable"
 	| "mobile.sidebar.row_status.question"
+	| "mobile.sidebar.row_status.urgent"
+	| "mobile.sidebar.section.needs_you"
+	| "mobile.sidebar.section.needs_you_hint"
 	| "mobile.sidebar.section.older"
 	| "mobile.sidebar.section.pinned"
 	| "mobile.sidebar.section.running"
@@ -3911,12 +3934,16 @@ export type MessageParams = {
 	"mobile.notifications.category.digest_summary": NoParams;
 	"mobile.notifications.category.message_placeholder": NoParams;
 	"mobile.notifications.category.message_summary": NoParams;
+	"mobile.notifications.category.needs_you_placeholder": NoParams;
+	"mobile.notifications.category.needs_you_summary": NoParams;
 	"mobile.notifications.channel.airy_whistle": NoParams;
 	"mobile.notifications.channel.bubble_chord": NoParams;
 	"mobile.notifications.channel.bubble_pulse": NoParams;
 	"mobile.notifications.channel.description": NoParams;
 	"mobile.notifications.channel.felt_marimba": NoParams;
 	"mobile.notifications.channel.hum_swell": NoParams;
+	"mobile.notifications.channel.needs_you_description": NoParams;
+	"mobile.notifications.channel.needs_you_name": { sound: string | number };
 	"mobile.notifications.channel.signal_handshake": NoParams;
 	"mobile.notifications.channel.silent": NoParams;
 	"mobile.notifications.channel.soft_pulse": NoParams;
@@ -4532,16 +4559,25 @@ export type MessageParams = {
 	"mobile.sidebar.row.new": NoParams;
 	"mobile.sidebar.row.on_device": { device: string | number };
 	"mobile.sidebar.row.todos": { count: number };
+	"mobile.sidebar.row_label.error": NoParams;
 	"mobile.sidebar.row_label.join": { first: string | number; second: string | number };
 	"mobile.sidebar.row_label.on_device": { device: string | number };
 	"mobile.sidebar.row_label.open": NoParams;
+	"mobile.sidebar.row_label.pinned": NoParams;
+	"mobile.sidebar.row_label.urgent": NoParams;
 	"mobile.sidebar.row_label.waiting": { kind: string };
 	"mobile.sidebar.row_label.working": NoParams;
 	"mobile.sidebar.row_status.approval": NoParams;
 	"mobile.sidebar.row_status.ended": NoParams;
+	"mobile.sidebar.row_status.error": NoParams;
 	"mobile.sidebar.row_status.not_answering": NoParams;
 	"mobile.sidebar.row_status.not_reachable": NoParams;
 	"mobile.sidebar.row_status.question": NoParams;
+	"mobile.sidebar.row_status.urgent": NoParams;
+	"mobile.sidebar.section.needs_you": NoParams;
+	"mobile.sidebar.section.needs_you_announcement": { count: number };
+	"mobile.sidebar.section.needs_you_count": { count: string | number };
+	"mobile.sidebar.section.needs_you_hint": NoParams;
 	"mobile.sidebar.section.older": NoParams;
 	"mobile.sidebar.section.pinned": NoParams;
 	"mobile.sidebar.section.running": NoParams;
@@ -5673,12 +5709,16 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.notifications.category.digest_summary": "%u more from your digest",
 	"mobile.notifications.category.message_placeholder": "Team Bridge message",
 	"mobile.notifications.category.message_summary": "%u more from Team Bridge",
+	"mobile.notifications.category.needs_you_placeholder": "Agent needs you",
+	"mobile.notifications.category.needs_you_summary": "%u more waiting on you",
 	"mobile.notifications.channel.airy_whistle": "Airy whistle",
 	"mobile.notifications.channel.bubble_chord": "Bubble chord",
 	"mobile.notifications.channel.bubble_pulse": "Bubble pulse",
 	"mobile.notifications.channel.description": "Alerts from Local Operator. Your computer's sound setting picks which of these channels plays.",
 	"mobile.notifications.channel.felt_marimba": "Felt marimba",
 	"mobile.notifications.channel.hum_swell": "Hum swell",
+	"mobile.notifications.channel.needs_you_description": "Heads-up alerts when an agent needs your approval, answer, or attention. Your computer's sound setting picks which channel plays.",
+	"mobile.notifications.channel.needs_you_name": "{sound} (Needs you)",
 	"mobile.notifications.channel.signal_handshake": "Signal handshake",
 	"mobile.notifications.channel.silent": "Silent",
 	"mobile.notifications.channel.soft_pulse": "Soft pulse",
@@ -6294,16 +6334,25 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.sidebar.row.new": "new",
 	"mobile.sidebar.row.on_device": "On {device}",
 	"mobile.sidebar.row.todos": "{count, plural, one {# todo} other {# todos}}",
+	"mobile.sidebar.row_label.error": "stopped with an error",
 	"mobile.sidebar.row_label.join": "{first}, {second}",
 	"mobile.sidebar.row_label.on_device": "on {device}",
 	"mobile.sidebar.row_label.open": "open",
+	"mobile.sidebar.row_label.pinned": "pinned",
+	"mobile.sidebar.row_label.urgent": "urgent update",
 	"mobile.sidebar.row_label.waiting": "{kind, select, approval {approval waiting} other {question waiting}}",
 	"mobile.sidebar.row_label.working": "working",
 	"mobile.sidebar.row_status.approval": "approval",
 	"mobile.sidebar.row_status.ended": "ended",
+	"mobile.sidebar.row_status.error": "error",
 	"mobile.sidebar.row_status.not_answering": "not answering",
 	"mobile.sidebar.row_status.not_reachable": "not reachable",
 	"mobile.sidebar.row_status.question": "question",
+	"mobile.sidebar.row_status.urgent": "urgent",
+	"mobile.sidebar.section.needs_you": "Needs you",
+	"mobile.sidebar.section.needs_you_announcement": "Needs you, {count, plural, one {# conversation} other {# conversations}}",
+	"mobile.sidebar.section.needs_you_count": "Needs you · {count}",
+	"mobile.sidebar.section.needs_you_hint": "Approvals, questions, urgent alerts, and errors stay above Pinned.",
 	"mobile.sidebar.section.older": "Older",
 	"mobile.sidebar.section.pinned": "Pinned",
 	"mobile.sidebar.section.running": "Running",
@@ -6314,7 +6363,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.sidebar.sections": "Sections",
 	"mobile.sidebar.settings_heading": "Sidebar",
 	"mobile.sidebar.show_ended": "Show ended sessions",
-	"mobile.sidebar.show_ended_hint": "Pinned and running conversations always show.",
+	"mobile.sidebar.show_ended_hint": "Needs you, pinned, and running conversations always show.",
 	"mobile.sidebar.show_tags": "Show tags",
 	"mobile.sidebar.show_tags_hint": "Tags stay in each conversation's menu.",
 	"mobile.sidebar.tag_group.announcement": "{name}, {count, plural, one {# conversation} other {# conversations}}",
@@ -7420,12 +7469,16 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.notifications.category.digest_summary": { role: "meta", note: "Summary line iOS writes under a stack of grouped digest notifications on the lock screen and in Notification Centre. Keep the literal %u exactly once: iOS replaces it with the number of OTHER notifications in the stack (1 or more). Phrase it so it reads correctly for any number (no singular/plural agreement on a noun), e.g. \"3 more from …\". No other % sequences, no final full stop." },
 	"mobile.notifications.category.message_placeholder": { role: "meta", note: "Generic placeholder iOS shows INSTEAD of a Team Bridge message notification's text when the reader has hidden notification previews. Must stay generic: it never names a session, a person or message content. A short noun phrase, sentence case, no final full stop." },
 	"mobile.notifications.category.message_summary": { role: "meta", note: "Summary line iOS writes under a stack of grouped Team Bridge message notifications on the lock screen and in Notification Centre. Keep the literal %u exactly once: iOS replaces it with the number of OTHER notifications in the stack (1 or more). Phrase it so it reads correctly for any number (no singular/plural agreement on a noun), e.g. \"3 more from …\". No other % sequences, no final full stop." },
+	"mobile.notifications.category.needs_you_placeholder": { role: "meta", note: "Generic placeholder iOS shows INSTEAD of a high-priority Needs-you notification's text when the reader has hidden notification previews. Must stay generic: it never names a session, a person or message content. A short noun phrase, sentence case, no final full stop." },
+	"mobile.notifications.category.needs_you_summary": { role: "meta", note: "Summary line iOS writes under a stack of grouped Needs-you notifications (approvals, questions, urgent alerts, errors) on the lock screen and in Notification Centre. Keep the literal %u exactly once: iOS replaces it with the number of OTHER notifications in the stack (1 or more). Phrase it so it reads correctly for any number (no singular/plural agreement on a noun), e.g. \"3 more waiting on you\". No other % sequences, no final full stop." },
 	"mobile.notifications.channel.airy_whistle": { role: "meta", note: "Name of an Android notification channel, shown in the system's app notification settings. It is the name of one of Local Operator's built-in notification sounds; use the same translation as the desktop app's sound picker (wire.notification_sound.sound.*). Sentence case, no final full stop." },
 	"mobile.notifications.channel.bubble_chord": { role: "meta", note: "Name of an Android notification channel, shown in the system's app notification settings. It is the name of one of Local Operator's built-in notification sounds; use the same translation as the desktop app's sound picker (wire.notification_sound.sound.*). Sentence case, no final full stop." },
 	"mobile.notifications.channel.bubble_pulse": { role: "meta", note: "Name of an Android notification channel, shown in the system's app notification settings. It is the name of one of Local Operator's built-in notification sounds; use the same translation as the desktop app's sound picker (wire.notification_sound.sound.*). Sentence case, no final full stop." },
 	"mobile.notifications.channel.description": { role: "help", note: "Description shared by every Local Operator notification channel, shown under the channel in Android's notification settings. Explains that the computer's setting, not the phone, chooses which channel (sound) an alert uses. Do not imply the phone can change the sound." },
 	"mobile.notifications.channel.felt_marimba": { role: "meta", note: "Name of an Android notification channel, shown in the system's app notification settings. It is the name of one of Local Operator's built-in notification sounds; use the same translation as the desktop app's sound picker (wire.notification_sound.sound.*). Sentence case, no final full stop." },
 	"mobile.notifications.channel.hum_swell": { role: "meta", note: "Name of an Android notification channel, shown in the system's app notification settings. It is the name of one of Local Operator's built-in notification sounds; use the same translation as the desktop app's sound picker (wire.notification_sound.sound.*). Sentence case, no final full stop." },
+	"mobile.notifications.channel.needs_you_description": { role: "help", note: "Description shared by the high-importance Android notification channels (heads-up alerts for approvals, questions, urgent updates, and errors) in Android's notification settings. Explains that the computer's sound setting, not the phone, picks which channel plays." },
+	"mobile.notifications.channel.needs_you_name": { role: "meta", note: "Name of a high-importance (Needs you) Android notification channel in system settings, distinguishing it from the baseline update channel using the same sound. {sound} is the localized sound name (e.g. \"Soft pulse\"). Keep {sound}; match the translation of 'Needs you' in mobile.sidebar.section.needs_you." },
 	"mobile.notifications.channel.signal_handshake": { role: "meta", note: "Name of an Android notification channel, shown in the system's app notification settings. It is the name of one of Local Operator's built-in notification sounds; use the same translation as the desktop app's sound picker (wire.notification_sound.sound.*). Sentence case, no final full stop." },
 	"mobile.notifications.channel.silent": { role: "meta", note: "Name of the Android notification channel that shows alerts with no sound, used when sound is turned off on the computer. Shown in the system's app notification settings. One or two words." },
 	"mobile.notifications.channel.soft_pulse": { role: "meta", note: "Name of an Android notification channel, shown in the system's app notification settings. It is the name of one of Local Operator's built-in notification sounds; use the same translation as the desktop app's sound picker (wire.notification_sound.sound.*). Sentence case, no final full stop." },
@@ -8041,16 +8094,25 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.sidebar.row.new": { role: "status", note: "Accent marker on a conversation row with unread activity. One lowercase word, keep under ~8 characters (sits in a crowded meta strip). No placeholders." },
 	"mobile.sidebar.row.on_device": { role: "meta", note: "Second line of a conversation row for a conversation running on ANOTHER of the reader's devices (paired over the mesh), in place of the folder/model line local rows show: it names the device the conversation lives on, e.g. \"On Studio Mac\". Plain, neutral statement of location in the muted row style, sentence case, no final full stop. Width: one line on narrow phone rows (as little as ~200 dp of text at default size), ellipsized at the tail, so keep the words around the name as short as your language allows; the name is what must stay visible. {device} is the device's NAME as the reader chose it (any script, often Latin even in RTL locales): never translate, transliterate, abbreviate or reorder anything inside it; you may move the placeholder within the sentence to suit your grammar (e.g. postposition languages put it first). Urdu (RTL): a Latin device name inside RTL text is bidirectional, so write no bidi control characters; the app lays out direction. Plain text, no ICU arms." },
 	"mobile.sidebar.row.todos": { role: "meta", note: "Count chip on a conversation row: open todo items in the conversation's task list. Monospace meta strip that yields at large text; keep each arm under ~10 characters. ICU plural with `#` for the number; keep the `one` and `other` arms and add the locale's own CLDR arms (few/many) where it has them." },
+	"mobile.sidebar.row_label.error": { role: "status", note: "Fragment of a conversation row's screen-reader name when the conversation has an unread error. Fragments are joined by mobile.sidebar.row_label.join (a comma in English). Lowercase, short, no placeholders." },
 	"mobile.sidebar.row_label.join": { role: "meta", note: "Separator between two fragments of a conversation row's screen-reader name (never shown on screen; a screen reader speaks it as a pause). {first} is the title or the already-joined fragments so far, {second} is the next fragment, e.g. \"Payments, approval waiting, on Studio, open\" is built by joining one fragment at a time. A bare list separator: use your locale's enumeration comma and spacing (e.g. full-width or ideographic comma, Arabic-script comma), never a word for \"and\", no final full stop. Keep both placeholders, {first} before {second}." },
 	"mobile.sidebar.row_label.on_device": { role: "meta", note: "Fragment of a conversation row's screen-reader name for a conversation on another device: {device} is that device's name as the reader set it (e.g. \"on Studio Mac\"). Fragments are joined by mobile.sidebar.row_label.join (a comma in English). Keep the placeholder; never translate the name." },
 	"mobile.sidebar.row_label.open": { role: "status", note: "Fragment of a conversation row's screen-reader name, read last when this conversation is the one currently open on screen. Fragments are joined by mobile.sidebar.row_label.join (a comma in English). Lowercase, no placeholders." },
+	"mobile.sidebar.row_label.pinned": { role: "status", note: "Fragment of a conversation row's screen-reader name when a pinned conversation is temporarily elevated into Needs you (or shown outside the Pinned section). Fragments are joined by mobile.sidebar.row_label.join (a comma in English). Lowercase, one word, no placeholders." },
+	"mobile.sidebar.row_label.urgent": { role: "status", note: "Fragment of a conversation row's screen-reader name when the conversation has an unread high-priority agent notification. Fragments are joined by mobile.sidebar.row_label.join (a comma in English). Lowercase, short, no placeholders." },
 	"mobile.sidebar.row_label.waiting": { role: "status", note: "Fragment of a conversation row's screen-reader name, read after the title when the agent is waiting on the reader: an approval or an answer to a question. Fragments are joined by mobile.sidebar.row_label.join (a comma in English) (\"Payments, approval waiting, open\"). Keep the select and both arms; translate each arm as a whole phrase, never by composing the status word." },
 	"mobile.sidebar.row_label.working": { role: "status", note: "Fragment of a conversation row's screen-reader name, read after the title while the agent's turn is running. Fragments are joined by mobile.sidebar.row_label.join (a comma in English). Lowercase, no placeholders." },
 	"mobile.sidebar.row_status.approval": { role: "status", note: "The one status word on a conversation row whose agent is waiting for the reader to approve an action. Painted in the danger colour in a crowded meta strip; one lowercase word, keep under ~10 characters. No placeholders." },
 	"mobile.sidebar.row_status.ended": { role: "status", note: "Muted status word on a row whose conversation has ended (a receipt, not an error). Also read in the row's screen-reader name. One lowercase word, keep under ~10 characters. No placeholders." },
+	"mobile.sidebar.row_status.error": { role: "status", note: "The one status word on a conversation row whose last direct turn ended with an unread error. Painted in the danger colour in a crowded meta strip; one lowercase word, keep under ~10 characters. No placeholders." },
 	"mobile.sidebar.row_status.not_answering": { role: "status", note: "Muted status word on a row whose conversation's runtime is up but has stopped answering (a receipt, not an error). Also read in the row's screen-reader name. Lowercase, keep under ~14 characters. No placeholders." },
 	"mobile.sidebar.row_status.not_reachable": { role: "status", note: "Muted status word on a row for a conversation on ANOTHER device that the mesh can no longer reach, so the row is stale as a whole. Also read in the row's screen-reader name after the device. Lowercase, keep under ~14 characters; not an error. No placeholders." },
 	"mobile.sidebar.row_status.question": { role: "status", note: "The one status word on a conversation row whose agent asked the reader a question and is waiting for the answer. Painted in the danger colour in a crowded meta strip; one lowercase word, keep under ~10 characters. No placeholders." },
+	"mobile.sidebar.row_status.urgent": { role: "status", note: "The one status word on a conversation row that has an unread high-priority agent notification. Painted in the warning colour in a crowded meta strip; one lowercase word, keep under ~10 characters. No placeholders." },
+	"mobile.sidebar.section.needs_you": { role: "heading", note: "Drawer section heading and Settings switch label for conversations that require the reader's intervention right now (approvals, open questions, urgent agent notifications, errors, or wedged sessions). Short, like Pinned and Running. Desktop: ui.chat.sidebar_view.section.needs_you." },
+	"mobile.sidebar.section.needs_you_announcement": { role: "meta", note: "Screen-reader name of the Needs you section heading (replaces the visual middle dot and bare number). Keep the ICU plural with `#` for the count and add the locale's own CLDR arms where it has them." },
+	"mobile.sidebar.section.needs_you_count": { role: "heading", note: "The Needs you drawer section heading with the number of conversations currently waiting on the reader, e.g. 'Needs you · 3'. {count} is an integer shown as digits; no noun follows it, so no plural arms. Keep the middle dot separator." },
+	"mobile.sidebar.section.needs_you_hint": { role: "help", note: "One short sentence under the Needs you switch in Settings → Sidebar explaining what elevates into Needs you above Pinned. Match the translation of 'Pinned' in mobile.sidebar.section.pinned." },
 	"mobile.sidebar.section.older": { role: "heading", note: "Drawer section heading for everything older than this week. Desktop: ui.chat.sidebar_view.section.older." },
 	"mobile.sidebar.section.pinned": { role: "heading", note: "Drawer section heading for conversations the reader pinned; also the switch label that shows or hides it. Desktop: ui.chat.sidebar_view.section.pinned." },
 	"mobile.sidebar.section.running": { role: "heading", note: "Drawer section heading for conversations with a turn in flight or waiting on the reader. Desktop: ui.chat.sidebar_view.section.running." },
@@ -8061,7 +8123,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.sidebar.sections": { role: "heading", note: "Label of the list of switches that show or hide each drawer section. Desktop: ui.chat.sidebar_view.sections." },
 	"mobile.sidebar.settings_heading": { role: "heading", note: "Heading of the Settings section holding every drawer (sidebar) view option." },
 	"mobile.sidebar.show_ended": { role: "button", note: "Switch label: whether conversations whose session has ended stay in the drawer. Phone-only setting; on by default." },
-	"mobile.sidebar.show_ended_hint": { role: "help", note: "One sentence under the 'Show ended sessions' switch: turning it off never hides a pinned or running conversation." },
+	"mobile.sidebar.show_ended_hint": { role: "help", note: "One sentence under the 'Show ended sessions' switch: turning it off never hides a Needs you, pinned, or running conversation." },
 	"mobile.sidebar.show_tags": { role: "button", note: "Switch label: whether each conversation row paints its tag line in the drawer. On by default; a relay without the tag routes never shows the switch." },
 	"mobile.sidebar.show_tags_hint": { role: "help", note: "One sentence under the 'Show tags' switch: turning the line off does not remove anything, because the tags sheet in each conversation's long-press menu still assigns them." },
 	"mobile.sidebar.tag_group.announcement": { role: "meta", note: "Screen-reader name of a tag group's heading. {name} is the operator's own tag name (or the word Untagged) and must not be translated here; the ICU plural says how many conversations the group holds and keeps the `#` placeholder." },
@@ -9181,12 +9243,16 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.notifications.category.digest_summary": "%u más de tu resumen",
 		"mobile.notifications.category.message_placeholder": "Mensaje de Team Bridge",
 		"mobile.notifications.category.message_summary": "%u más de Team Bridge",
+		"mobile.notifications.category.needs_you_placeholder": "Agent needs you",
+		"mobile.notifications.category.needs_you_summary": "%u more waiting on you",
 		"mobile.notifications.channel.airy_whistle": "Silbido etéreo",
 		"mobile.notifications.channel.bubble_chord": "Acorde de burbujas",
 		"mobile.notifications.channel.bubble_pulse": "Pulso de burbuja",
 		"mobile.notifications.channel.description": "Alertas de Local Operator. La configuración de sonido de tu máquina elige cuál de estos canales suena.",
 		"mobile.notifications.channel.felt_marimba": "Marimba de fieltro",
 		"mobile.notifications.channel.hum_swell": "Zumbido creciente",
+		"mobile.notifications.channel.needs_you_description": "Heads-up alerts when an agent needs your approval, answer, or attention. Your computer's sound setting picks which channel plays.",
+		"mobile.notifications.channel.needs_you_name": "{sound} (Needs you)",
 		"mobile.notifications.channel.signal_handshake": "Saludo de señales",
 		"mobile.notifications.channel.silent": "Silencio",
 		"mobile.notifications.channel.soft_pulse": "Pulso suave",
@@ -9802,16 +9868,25 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.new": "nueva",
 		"mobile.sidebar.row.on_device": "En {device}",
 		"mobile.sidebar.row.todos": "{count, plural, one {# tarea} many {# de tareas} other {# tareas}}",
+		"mobile.sidebar.row_label.error": "stopped with an error",
 		"mobile.sidebar.row_label.join": "{first}, {second}",
 		"mobile.sidebar.row_label.on_device": "en {device}",
 		"mobile.sidebar.row_label.open": "abierta",
+		"mobile.sidebar.row_label.pinned": "pinned",
+		"mobile.sidebar.row_label.urgent": "urgent update",
 		"mobile.sidebar.row_label.waiting": "{kind, select, approval {aprobación pendiente} other {pregunta pendiente}}",
 		"mobile.sidebar.row_label.working": "trabajando",
 		"mobile.sidebar.row_status.approval": "aprobación",
 		"mobile.sidebar.row_status.ended": "finalizada",
+		"mobile.sidebar.row_status.error": "error",
 		"mobile.sidebar.row_status.not_answering": "no responde",
 		"mobile.sidebar.row_status.not_reachable": "sin conexión",
 		"mobile.sidebar.row_status.question": "pregunta",
+		"mobile.sidebar.row_status.urgent": "urgent",
+		"mobile.sidebar.section.needs_you": "Needs you",
+		"mobile.sidebar.section.needs_you_announcement": "Needs you, {count, plural, one {# conversation} other {# conversations}}",
+		"mobile.sidebar.section.needs_you_count": "Needs you · {count}",
+		"mobile.sidebar.section.needs_you_hint": "Approvals, questions, urgent alerts, and errors stay above Pinned.",
 		"mobile.sidebar.section.older": "Anteriores",
 		"mobile.sidebar.section.pinned": "Fijadas",
 		"mobile.sidebar.section.running": "En curso",
@@ -10926,12 +11001,16 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.notifications.category.digest_summary": "%u de plus de votre résumé",
 		"mobile.notifications.category.message_placeholder": "Message Team Bridge",
 		"mobile.notifications.category.message_summary": "%u de plus de Team Bridge",
+		"mobile.notifications.category.needs_you_placeholder": "Agent needs you",
+		"mobile.notifications.category.needs_you_summary": "%u more waiting on you",
 		"mobile.notifications.channel.airy_whistle": "Sifflement léger",
 		"mobile.notifications.channel.bubble_chord": "Accord de bulles",
 		"mobile.notifications.channel.bubble_pulse": "Bulle brève",
 		"mobile.notifications.channel.description": "Alertes de Local Operator. Le réglage du son sur votre ordinateur choisit lequel de ces canaux est utilisé.",
 		"mobile.notifications.channel.felt_marimba": "Marimba feutré",
 		"mobile.notifications.channel.hum_swell": "Bourdon montant",
+		"mobile.notifications.channel.needs_you_description": "Heads-up alerts when an agent needs your approval, answer, or attention. Your computer's sound setting picks which channel plays.",
+		"mobile.notifications.channel.needs_you_name": "{sound} (Needs you)",
 		"mobile.notifications.channel.signal_handshake": "Poignée de main",
 		"mobile.notifications.channel.silent": "Silencieux",
 		"mobile.notifications.channel.soft_pulse": "Pulsation douce",
@@ -11547,16 +11626,25 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.new": "nouvelle",
 		"mobile.sidebar.row.on_device": "Sur {device}",
 		"mobile.sidebar.row.todos": "{count, plural, one {# tâche} many {# de tâches} other {# tâches}}",
+		"mobile.sidebar.row_label.error": "stopped with an error",
 		"mobile.sidebar.row_label.join": "{first}, {second}",
 		"mobile.sidebar.row_label.on_device": "sur {device}",
 		"mobile.sidebar.row_label.open": "ouverte",
+		"mobile.sidebar.row_label.pinned": "pinned",
+		"mobile.sidebar.row_label.urgent": "urgent update",
 		"mobile.sidebar.row_label.waiting": "{kind, select, approval {approbation en attente} other {question en attente}}",
 		"mobile.sidebar.row_label.working": "en cours",
 		"mobile.sidebar.row_status.approval": "approbation",
 		"mobile.sidebar.row_status.ended": "terminée",
+		"mobile.sidebar.row_status.error": "error",
 		"mobile.sidebar.row_status.not_answering": "ne répond pas",
 		"mobile.sidebar.row_status.not_reachable": "injoignable",
 		"mobile.sidebar.row_status.question": "question",
+		"mobile.sidebar.row_status.urgent": "urgent",
+		"mobile.sidebar.section.needs_you": "Needs you",
+		"mobile.sidebar.section.needs_you_announcement": "Needs you, {count, plural, one {# conversation} other {# conversations}}",
+		"mobile.sidebar.section.needs_you_count": "Needs you · {count}",
+		"mobile.sidebar.section.needs_you_hint": "Approvals, questions, urgent alerts, and errors stay above Pinned.",
 		"mobile.sidebar.section.older": "Plus anciennes",
 		"mobile.sidebar.section.pinned": "Épinglées",
 		"mobile.sidebar.section.running": "En cours",
@@ -12671,12 +12759,16 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.notifications.category.digest_summary": "आपके सारांश से %u और",
 		"mobile.notifications.category.message_placeholder": "Team Bridge संदेश",
 		"mobile.notifications.category.message_summary": "Team Bridge से %u और",
+		"mobile.notifications.category.needs_you_placeholder": "Agent needs you",
+		"mobile.notifications.category.needs_you_summary": "%u more waiting on you",
 		"mobile.notifications.channel.airy_whistle": "हल्की सीटी",
 		"mobile.notifications.channel.bubble_chord": "बुलबुलों का सुर",
 		"mobile.notifications.channel.bubble_pulse": "बुलबुले की धड़कन",
 		"mobile.notifications.channel.description": "Local Operator के अलर्ट। आपके कंप्यूटर की ध्वनि सेटिंग तय करती है कि इनमें से कौन-सा चैनल बजे।",
 		"mobile.notifications.channel.felt_marimba": "मुलायम मारिम्बा",
 		"mobile.notifications.channel.hum_swell": "उभरती गुनगुनाहट",
+		"mobile.notifications.channel.needs_you_description": "Heads-up alerts when an agent needs your approval, answer, or attention. Your computer's sound setting picks which channel plays.",
+		"mobile.notifications.channel.needs_you_name": "{sound} (Needs you)",
 		"mobile.notifications.channel.signal_handshake": "सिग्नल हैंडशेक",
 		"mobile.notifications.channel.silent": "बिना आवाज़",
 		"mobile.notifications.channel.soft_pulse": "कोमल धड़कन",
@@ -13292,16 +13384,25 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.new": "नई",
 		"mobile.sidebar.row.on_device": "{device} पर",
 		"mobile.sidebar.row.todos": "{count, plural, one {# कार्य} other {# कार्य}}",
+		"mobile.sidebar.row_label.error": "stopped with an error",
 		"mobile.sidebar.row_label.join": "{first}, {second}",
 		"mobile.sidebar.row_label.on_device": "{device} पर",
 		"mobile.sidebar.row_label.open": "खुली",
+		"mobile.sidebar.row_label.pinned": "pinned",
+		"mobile.sidebar.row_label.urgent": "urgent update",
 		"mobile.sidebar.row_label.waiting": "{kind, select, approval {स्वीकृति का इंतज़ार} other {सवाल के जवाब का इंतज़ार}}",
 		"mobile.sidebar.row_label.working": "कार्यरत",
 		"mobile.sidebar.row_status.approval": "स्वीकृति",
 		"mobile.sidebar.row_status.ended": "समाप्त",
+		"mobile.sidebar.row_status.error": "error",
 		"mobile.sidebar.row_status.not_answering": "उत्तर नहीं दे रही",
 		"mobile.sidebar.row_status.not_reachable": "पहुँच से बाहर",
 		"mobile.sidebar.row_status.question": "सवाल",
+		"mobile.sidebar.row_status.urgent": "urgent",
+		"mobile.sidebar.section.needs_you": "Needs you",
+		"mobile.sidebar.section.needs_you_announcement": "Needs you, {count, plural, one {# conversation} other {# conversations}}",
+		"mobile.sidebar.section.needs_you_count": "Needs you · {count}",
+		"mobile.sidebar.section.needs_you_hint": "Approvals, questions, urgent alerts, and errors stay above Pinned.",
 		"mobile.sidebar.section.older": "पुराने",
 		"mobile.sidebar.section.pinned": "पिन किए हुए",
 		"mobile.sidebar.section.running": "चल रहे",
@@ -14416,12 +14517,16 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.notifications.category.digest_summary": "Ещё %u из вашей сводки",
 		"mobile.notifications.category.message_placeholder": "Сообщение Team Bridge",
 		"mobile.notifications.category.message_summary": "Ещё %u из Team Bridge",
+		"mobile.notifications.category.needs_you_placeholder": "Agent needs you",
+		"mobile.notifications.category.needs_you_summary": "%u more waiting on you",
 		"mobile.notifications.channel.airy_whistle": "Лёгкий свист",
 		"mobile.notifications.channel.bubble_chord": "Аккорд пузырьков",
 		"mobile.notifications.channel.bubble_pulse": "Пузырьковый импульс",
 		"mobile.notifications.channel.description": "Оповещения Local Operator. Какой из этих каналов звучит, выбирает настройка звука на вашем компьютере.",
 		"mobile.notifications.channel.felt_marimba": "Войлочная маримба",
 		"mobile.notifications.channel.hum_swell": "Нарастающий гул",
+		"mobile.notifications.channel.needs_you_description": "Heads-up alerts when an agent needs your approval, answer, or attention. Your computer's sound setting picks which channel plays.",
+		"mobile.notifications.channel.needs_you_name": "{sound} (Needs you)",
 		"mobile.notifications.channel.signal_handshake": "Обмен сигналами",
 		"mobile.notifications.channel.silent": "Без звука",
 		"mobile.notifications.channel.soft_pulse": "Мягкий импульс",
@@ -15037,16 +15142,25 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.new": "новая",
 		"mobile.sidebar.row.on_device": "На {device}",
 		"mobile.sidebar.row.todos": "{count, plural, one {# задача} few {# задачи} many {# задач} other {# задачи}}",
+		"mobile.sidebar.row_label.error": "stopped with an error",
 		"mobile.sidebar.row_label.join": "{first}, {second}",
 		"mobile.sidebar.row_label.on_device": "на {device}",
 		"mobile.sidebar.row_label.open": "открыта",
+		"mobile.sidebar.row_label.pinned": "pinned",
+		"mobile.sidebar.row_label.urgent": "urgent update",
 		"mobile.sidebar.row_label.waiting": "{kind, select, approval {ждёт одобрения} other {ждёт ответа на вопрос}}",
 		"mobile.sidebar.row_label.working": "работает",
 		"mobile.sidebar.row_status.approval": "одобрение",
 		"mobile.sidebar.row_status.ended": "завершена",
+		"mobile.sidebar.row_status.error": "error",
 		"mobile.sidebar.row_status.not_answering": "не отвечает",
 		"mobile.sidebar.row_status.not_reachable": "недоступна",
 		"mobile.sidebar.row_status.question": "вопрос",
+		"mobile.sidebar.row_status.urgent": "urgent",
+		"mobile.sidebar.section.needs_you": "Needs you",
+		"mobile.sidebar.section.needs_you_announcement": "Needs you, {count, plural, one {# conversation} other {# conversations}}",
+		"mobile.sidebar.section.needs_you_count": "Needs you · {count}",
+		"mobile.sidebar.section.needs_you_hint": "Approvals, questions, urgent alerts, and errors stay above Pinned.",
 		"mobile.sidebar.section.older": "Раньше",
 		"mobile.sidebar.section.pinned": "Закреплённые",
 		"mobile.sidebar.section.running": "В работе",
@@ -16161,12 +16275,16 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.notifications.category.digest_summary": "آپ کے خلاصے سے مزید %u",
 		"mobile.notifications.category.message_placeholder": "Team Bridge پیغام",
 		"mobile.notifications.category.message_summary": "Team Bridge سے مزید %u",
+		"mobile.notifications.category.needs_you_placeholder": "Agent needs you",
+		"mobile.notifications.category.needs_you_summary": "%u more waiting on you",
 		"mobile.notifications.channel.airy_whistle": "ہلکی سیٹی",
 		"mobile.notifications.channel.bubble_chord": "بلبلوں کا سُر",
 		"mobile.notifications.channel.bubble_pulse": "بلبلے کی دھڑکن",
 		"mobile.notifications.channel.description": "Local Operator کے الرٹس۔ آپ کے کمپیوٹر کی آواز کی سیٹنگ طے کرتی ہے کہ ان میں سے کون سا چینل بجے۔",
 		"mobile.notifications.channel.felt_marimba": "نرم ماریمبا",
 		"mobile.notifications.channel.hum_swell": "ابھرتی گنگناہٹ",
+		"mobile.notifications.channel.needs_you_description": "Heads-up alerts when an agent needs your approval, answer, or attention. Your computer's sound setting picks which channel plays.",
+		"mobile.notifications.channel.needs_you_name": "{sound} (Needs you)",
 		"mobile.notifications.channel.signal_handshake": "اشاروں کا تبادلہ",
 		"mobile.notifications.channel.silent": "خاموش",
 		"mobile.notifications.channel.soft_pulse": "نرم دھڑکن",
@@ -16782,16 +16900,25 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.new": "نئی",
 		"mobile.sidebar.row.on_device": "{device} پر",
 		"mobile.sidebar.row.todos": "{count, plural, one {# کام} other {# کام}}",
+		"mobile.sidebar.row_label.error": "stopped with an error",
 		"mobile.sidebar.row_label.join": "{first}، {second}",
 		"mobile.sidebar.row_label.on_device": "{device} پر",
 		"mobile.sidebar.row_label.open": "کھلی ہوئی",
+		"mobile.sidebar.row_label.pinned": "pinned",
+		"mobile.sidebar.row_label.urgent": "urgent update",
 		"mobile.sidebar.row_label.waiting": "{kind, select, approval {منظوری زیر التوا} other {سوال زیر التوا}}",
 		"mobile.sidebar.row_label.working": "کام جاری",
 		"mobile.sidebar.row_status.approval": "منظوری",
 		"mobile.sidebar.row_status.ended": "ختم شدہ",
+		"mobile.sidebar.row_status.error": "error",
 		"mobile.sidebar.row_status.not_answering": "جواب نہیں دے رہی",
 		"mobile.sidebar.row_status.not_reachable": "پہنچ سے باہر",
 		"mobile.sidebar.row_status.question": "سوال",
+		"mobile.sidebar.row_status.urgent": "urgent",
+		"mobile.sidebar.section.needs_you": "Needs you",
+		"mobile.sidebar.section.needs_you_announcement": "Needs you, {count, plural, one {# conversation} other {# conversations}}",
+		"mobile.sidebar.section.needs_you_count": "Needs you · {count}",
+		"mobile.sidebar.section.needs_you_hint": "Approvals, questions, urgent alerts, and errors stay above Pinned.",
 		"mobile.sidebar.section.older": "پرانے",
 		"mobile.sidebar.section.pinned": "پن شدہ",
 		"mobile.sidebar.section.running": "جاری",
@@ -17906,12 +18033,16 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.notifications.category.digest_summary": "Thêm %u từ bản tóm tắt của bạn",
 		"mobile.notifications.category.message_placeholder": "Tin nhắn Team Bridge",
 		"mobile.notifications.category.message_summary": "Thêm %u từ Team Bridge",
+		"mobile.notifications.category.needs_you_placeholder": "Agent needs you",
+		"mobile.notifications.category.needs_you_summary": "%u more waiting on you",
 		"mobile.notifications.channel.airy_whistle": "Tiếng huýt nhẹ",
 		"mobile.notifications.channel.bubble_chord": "Hợp âm bong bóng",
 		"mobile.notifications.channel.bubble_pulse": "Nhịp bong bóng",
 		"mobile.notifications.channel.description": "Cảnh báo từ Local Operator. Cài đặt âm thanh trên máy tính của bạn chọn kênh nào sẽ phát.",
 		"mobile.notifications.channel.felt_marimba": "Marimba êm",
 		"mobile.notifications.channel.hum_swell": "Tiếng ngân tăng dần",
+		"mobile.notifications.channel.needs_you_description": "Heads-up alerts when an agent needs your approval, answer, or attention. Your computer's sound setting picks which channel plays.",
+		"mobile.notifications.channel.needs_you_name": "{sound} (Needs you)",
 		"mobile.notifications.channel.signal_handshake": "Bắt tay tín hiệu",
 		"mobile.notifications.channel.silent": "Im lặng",
 		"mobile.notifications.channel.soft_pulse": "Nhịp êm",
@@ -18527,16 +18658,25 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.new": "mới",
 		"mobile.sidebar.row.on_device": "Trên {device}",
 		"mobile.sidebar.row.todos": "{count, plural, other {# tác vụ}}",
+		"mobile.sidebar.row_label.error": "stopped with an error",
 		"mobile.sidebar.row_label.join": "{first}, {second}",
 		"mobile.sidebar.row_label.on_device": "trên {device}",
 		"mobile.sidebar.row_label.open": "đang xem",
+		"mobile.sidebar.row_label.pinned": "pinned",
+		"mobile.sidebar.row_label.urgent": "urgent update",
 		"mobile.sidebar.row_label.waiting": "{kind, select, approval {đang chờ phê duyệt} other {đang chờ trả lời}}",
 		"mobile.sidebar.row_label.working": "đang làm việc",
 		"mobile.sidebar.row_status.approval": "phê duyệt",
 		"mobile.sidebar.row_status.ended": "đã kết thúc",
+		"mobile.sidebar.row_status.error": "error",
 		"mobile.sidebar.row_status.not_answering": "không phản hồi",
 		"mobile.sidebar.row_status.not_reachable": "mất kết nối",
 		"mobile.sidebar.row_status.question": "câu hỏi",
+		"mobile.sidebar.row_status.urgent": "urgent",
+		"mobile.sidebar.section.needs_you": "Needs you",
+		"mobile.sidebar.section.needs_you_announcement": "Needs you, {count, plural, one {# conversation} other {# conversations}}",
+		"mobile.sidebar.section.needs_you_count": "Needs you · {count}",
+		"mobile.sidebar.section.needs_you_hint": "Approvals, questions, urgent alerts, and errors stay above Pinned.",
 		"mobile.sidebar.section.older": "Cũ hơn",
 		"mobile.sidebar.section.pinned": "Đã ghim",
 		"mobile.sidebar.section.running": "Đang chạy",
@@ -19651,12 +19791,16 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.notifications.category.digest_summary": "另有 %u 条来自你的摘要",
 		"mobile.notifications.category.message_placeholder": "Team Bridge 消息",
 		"mobile.notifications.category.message_summary": "另有 %u 条来自 Team Bridge",
+		"mobile.notifications.category.needs_you_placeholder": "Agent needs you",
+		"mobile.notifications.category.needs_you_summary": "%u more waiting on you",
 		"mobile.notifications.channel.airy_whistle": "轻盈口哨",
 		"mobile.notifications.channel.bubble_chord": "气泡和弦",
 		"mobile.notifications.channel.bubble_pulse": "气泡脉冲",
 		"mobile.notifications.channel.description": "来自 Local Operator 的提醒。由你电脑上的声音设置决定使用哪个渠道。",
 		"mobile.notifications.channel.felt_marimba": "毛毡马林巴",
 		"mobile.notifications.channel.hum_swell": "渐强嗡鸣",
+		"mobile.notifications.channel.needs_you_description": "Heads-up alerts when an agent needs your approval, answer, or attention. Your computer's sound setting picks which channel plays.",
+		"mobile.notifications.channel.needs_you_name": "{sound} (Needs you)",
 		"mobile.notifications.channel.signal_handshake": "信号握手",
 		"mobile.notifications.channel.silent": "静音",
 		"mobile.notifications.channel.soft_pulse": "轻柔脉冲",
@@ -20272,16 +20416,25 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.sidebar.row.new": "新",
 		"mobile.sidebar.row.on_device": "在{device}上",
 		"mobile.sidebar.row.todos": "{count, plural, other {# 项任务}}",
+		"mobile.sidebar.row_label.error": "stopped with an error",
 		"mobile.sidebar.row_label.join": "{first}，{second}",
 		"mobile.sidebar.row_label.on_device": "在{device}上",
 		"mobile.sidebar.row_label.open": "当前已打开",
+		"mobile.sidebar.row_label.pinned": "pinned",
+		"mobile.sidebar.row_label.urgent": "urgent update",
 		"mobile.sidebar.row_label.waiting": "{kind, select, approval {等待你批准} other {等待你回答问题}}",
 		"mobile.sidebar.row_label.working": "工作中",
 		"mobile.sidebar.row_status.approval": "待审批",
 		"mobile.sidebar.row_status.ended": "已结束",
+		"mobile.sidebar.row_status.error": "error",
 		"mobile.sidebar.row_status.not_answering": "未响应",
 		"mobile.sidebar.row_status.not_reachable": "无法连接",
 		"mobile.sidebar.row_status.question": "待回答",
+		"mobile.sidebar.row_status.urgent": "urgent",
+		"mobile.sidebar.section.needs_you": "Needs you",
+		"mobile.sidebar.section.needs_you_announcement": "Needs you, {count, plural, one {# conversation} other {# conversations}}",
+		"mobile.sidebar.section.needs_you_count": "Needs you · {count}",
+		"mobile.sidebar.section.needs_you_hint": "Approvals, questions, urgent alerts, and errors stay above Pinned.",
 		"mobile.sidebar.section.older": "更早",
 		"mobile.sidebar.section.pinned": "已置顶",
 		"mobile.sidebar.section.running": "运行中",

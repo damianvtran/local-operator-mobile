@@ -367,6 +367,26 @@ describe("the row's spoken name is keyed (O3-c)", () => {
 				selected: false,
 			}),
 		).toBe("Payments, question waiting");
+		expect(
+			rowAccessibilityLabel({
+				title: "Payments",
+				attention: "urgent",
+				attentionWord: "approval",
+				highPriorityNotice: true,
+				elevatedPin: true,
+				selected: false,
+			}),
+		).toBe("Payments, urgent update, pinned");
+		expect(
+			rowAccessibilityLabel({
+				title: "Payments",
+				attention: "error",
+				attentionWord: "approval",
+				unreadError: true,
+				elevatedPin: true,
+				selected: false,
+			}),
+		).toBe("Payments, stopped with an error, pinned");
 	});
 
 	it("reads every fragment from the reader's catalogue (ur)", () => {
