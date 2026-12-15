@@ -151,8 +151,12 @@ describe("usePendingEchoes", () => {
 });
 
 describe("pendingEchoCaption", () => {
-	it("says sending, then sent for a prompt, and queued for a steer", () => {
-		expect(pendingEchoCaption(echo(), false)).toBe("sending…");
+	it("has no caption before a receipt for either a prompt or a steer", () => {
+		expect(pendingEchoCaption(echo(), false)).toBeNull();
+		expect(pendingEchoCaption(echo({ op: "steer" }), true)).toBeNull();
+	});
+
+	it("says sent for an accepted prompt and queued for an accepted steer", () => {
 		expect(pendingEchoCaption(echo({ accepted: true }), true)).toBe("sent");
 		expect(
 			pendingEchoCaption(echo({ op: "steer", accepted: true }), true),

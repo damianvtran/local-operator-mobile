@@ -34,7 +34,6 @@
 	"mobile.session.chip.model_resume_hint": "Tiếp tục phiên này để đổi mô hình",
 	"mobile.session.chip.effort_resume_hint": "Tiếp tục phiên này để đổi mức suy luận",
 	"mobile.session.chip.model_unrecorded_hint": "Phiên này chưa ghi lại mô hình nào",
-	"mobile.session.pending_echo.sending": "đang gửi…",
 	"mobile.session.pending_echo.sent": "đã gửi",
 	"mobile.session.pending_echo.queued_step": "đang chờ — sẽ gửi khi bước này xong",
 	"mobile.session.pending_echo.queued_next": "đang chờ — sẽ gửi cùng tin nhắn tiếp theo của bạn",

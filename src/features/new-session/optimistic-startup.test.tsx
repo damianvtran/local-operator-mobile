@@ -194,6 +194,8 @@ const echo = (overrides: Partial<PendingEcho> = {}): PendingEcho => ({
 	...overrides,
 });
 
+const TEXT_HOST = /<span\b/g;
+const MARKUP_TAG = /<[^>]+>/g;
 const LIVE_BAR_ATTR = /data-live-bar="([^"]*)"/;
 const BAR_DIV = /<div[^>]*data-testid="live-turn-bar"/;
 const PADDED_BAR_DIV =
@@ -264,7 +266,8 @@ describe("2 — the first message is on screen before the start returns", () => 
 		);
 		expect(markup).toContain("look at this");
 		expect(markup).toContain('data-testid="pending-echo-cmd-1"');
-		expect(markup).toContain(t("mobile.session.pending_echo.sending"));
+		expect(markup).toContain(`src="${echoImageUri(IMAGE)}"`);
+		expect(markup).not.toContain("sending…");
 		expect(markup).toContain('data-testid="live-turn-bar"');
 		/* The optimistic bar is the turn bar's own look (shimmering "Thinking"),
 		 * not the retired spinner row's "Working" — and nothing to open behind it. */
@@ -277,6 +280,18 @@ describe("2 — the first message is on screen before the start returns", () => 
 		 * gives the real bar after a user row, so the swap to the adopted
 		 * transcript moves it by nothing (measured 8 pt when it was flush). */
 		expect(markup).toMatch(PADDED_BAR_DIV);
+	});
+
+	it("leaves no caption or empty Text below an in-flight session bubble", () => {
+		const markup = renderToStaticMarkup(
+			createElement(PendingEchoRow, {
+				echo: echo({ imageCount: 0, images: [] }),
+				streaming: false,
+			}),
+		);
+		// A second Text would still reserve its padding even without a caption.
+		expect(markup.match(TEXT_HOST)).toHaveLength(1);
+		expect(markup.replace(MARKUP_TAG, "")).toBe("look at this");
 	});
 
 	it("names the agent a chat was started with until the turn reports in", () => {
@@ -317,6 +332,7 @@ describe("2 — the first message is on screen before the start returns", () => 
 			}),
 		);
 		expect(markup).toContain('data-testid="pending-echo-cmd-1"');
+		expect(markup).toContain(t("mobile.session.pending_echo.sent"));
 		/* The adopted transcript asks its list for the bar (from the send, before
 		 * the relay reports anything) instead of painting a second one itself. */
 		expect(markup).not.toMatch(BAR_DIV);

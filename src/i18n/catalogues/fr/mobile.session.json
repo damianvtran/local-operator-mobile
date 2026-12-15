@@ -34,7 +34,6 @@
 	"mobile.session.chip.model_resume_hint": "Reprenez cette session pour changer de modèle",
 	"mobile.session.chip.effort_resume_hint": "Reprenez cette session pour changer l’effort",
 	"mobile.session.chip.model_unrecorded_hint": "Cette session n’a enregistré aucun modèle",
-	"mobile.session.pending_echo.sending": "envoi…",
 	"mobile.session.pending_echo.sent": "envoyé",
 	"mobile.session.pending_echo.queued_step": "en file — part à la fin de cette étape",
 	"mobile.session.pending_echo.queued_next": "en file — part avec votre prochain message",

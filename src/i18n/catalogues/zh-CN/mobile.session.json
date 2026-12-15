@@ -34,7 +34,6 @@
 	"mobile.session.chip.model_resume_hint": "恢复此会话以更改模型",
 	"mobile.session.chip.effort_resume_hint": "恢复此会话以更改推理强度",
 	"mobile.session.chip.model_unrecorded_hint": "此会话未记录模型",
-	"mobile.session.pending_echo.sending": "正在发送…",
 	"mobile.session.pending_echo.sent": "已发送",
 	"mobile.session.pending_echo.queued_step": "已排队——此步骤完成后发送",
 	"mobile.session.pending_echo.queued_next": "已排队——将随你的下一条消息发送",

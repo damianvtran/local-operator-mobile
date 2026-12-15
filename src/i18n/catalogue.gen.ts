@@ -1208,7 +1208,6 @@ export type CatalogueKey =
 	| "mobile.session.pending_echo.not_sent"
 	| "mobile.session.pending_echo.queued_next"
 	| "mobile.session.pending_echo.queued_step"
-	| "mobile.session.pending_echo.sending"
 	| "mobile.session.pending_echo.sent"
 	| "mobile.session.pending_echo.waiting"
 	| "mobile.session.reasoning_disclosure"
@@ -2759,7 +2758,6 @@ export type NoParamKey =
 	| "mobile.session.pending_echo.not_sent"
 	| "mobile.session.pending_echo.queued_next"
 	| "mobile.session.pending_echo.queued_step"
-	| "mobile.session.pending_echo.sending"
 	| "mobile.session.pending_echo.sent"
 	| "mobile.session.pending_echo.waiting"
 	| "mobile.session.reasoning_disclosure"
@@ -4410,7 +4408,6 @@ export type MessageParams = {
 	"mobile.session.pending_echo.not_sent": NoParams;
 	"mobile.session.pending_echo.queued_next": NoParams;
 	"mobile.session.pending_echo.queued_step": NoParams;
-	"mobile.session.pending_echo.sending": NoParams;
 	"mobile.session.pending_echo.sent": NoParams;
 	"mobile.session.pending_echo.waiting": NoParams;
 	"mobile.session.reasoning_disclosure": NoParams;
@@ -6193,7 +6190,6 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.pending_echo.not_sent": "not sent — tap to put back",
 	"mobile.session.pending_echo.queued_next": "queued — sends with your next message",
 	"mobile.session.pending_echo.queued_step": "queued — sends when this step finishes",
-	"mobile.session.pending_echo.sending": "sending…",
 	"mobile.session.pending_echo.sent": "sent",
 	"mobile.session.pending_echo.waiting": "waiting for your computer — still trying",
 	"mobile.session.reasoning_disclosure": "Thinking",
@@ -7961,9 +7957,8 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.pending_echo.not_sent": { role: "meta", note: "Caption, in danger colour, under a message the user sent that the computer definitively refused, kept on screen because the user had already typed something new. Tapping the message puts it back in the message box. Lower case, em dash, no full stop; same register as the other pending_echo captions." },
 	"mobile.session.pending_echo.queued_next": { role: "meta", note: "Caption under a steering message the computer accepted after the turn ended: it will ride along with the next message the user sends. Lower case, em dash, no full stop." },
 	"mobile.session.pending_echo.queued_step": { role: "meta", note: "Caption under a steering message the computer accepted while the agent is mid-step: it will be delivered when the current step finishes. Lower case, em dash, no full stop; the TUI's own wording for a queued steer." },
-	"mobile.session.pending_echo.sending": { role: "meta", note: "Caption under a message the user just sent, before the computer has acknowledged it. Lower case, trailing ellipsis, no full stop; mirrors the desktop relay's pending row. Must not read as an invitation to send again." },
 	"mobile.session.pending_echo.sent": { role: "meta", note: "Caption under a just-sent prompt once the computer acknowledged it but before the conversation shows it. One lower-case word, no full stop." },
-	"mobile.session.pending_echo.waiting": { role: "meta", note: "Caption under a message the user sent whose first attempt timed out or could not reach their computer. The app keeps retrying the SAME message automatically in the background (no duplicate is possible). Quiet, not an error; lower case like the other pending-row captions (“sending…”)." },
+	"mobile.session.pending_echo.waiting": { role: "meta", note: "Caption under a message the user sent whose first attempt timed out or could not reach their computer. The app keeps retrying the SAME message automatically in the background (no duplicate is possible). Quiet, not an error; lower case like the other pending-row captions." },
 	"mobile.session.reasoning_disclosure": { role: "button", note: "Disclosure label for an assistant reasoning trace, shared by its visible heading and accessibility label. Names the reasoning content, not a live progress status: the same label remains after the turn ends. No preview of reasoning is shown until explicitly expanded. Short noun phrase, no full stop." },
 	"mobile.session.region.below_labels": { role: "meta", note: "Cue under the capped activity region naming what is hidden further down. {labels} is a list of region names already joined with the middle dot; keep it unchanged. Keep the down arrow." },
 	"mobile.session.region.end": { role: "meta", note: "Cue under the capped activity region when the reader is at its end. Keep the middle dot and the up arrow; lower case." },
@@ -9743,7 +9738,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.pending_echo.not_sent": "no enviado — toca para recuperarlo",
 		"mobile.session.pending_echo.queued_next": "en cola — se envía con tu próximo mensaje",
 		"mobile.session.pending_echo.queued_step": "en cola — se envía cuando termine este paso",
-		"mobile.session.pending_echo.sending": "enviando…",
 		"mobile.session.pending_echo.sent": "enviado",
 		"mobile.session.pending_echo.waiting": "esperando a tu máquina — se sigue intentando",
 		"mobile.session.reasoning_disclosure": "Razonamiento",
@@ -11509,7 +11503,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.pending_echo.not_sent": "non envoyé — touchez pour le récupérer",
 		"mobile.session.pending_echo.queued_next": "en file — part avec votre prochain message",
 		"mobile.session.pending_echo.queued_step": "en file — part à la fin de cette étape",
-		"mobile.session.pending_echo.sending": "envoi…",
 		"mobile.session.pending_echo.sent": "envoyé",
 		"mobile.session.pending_echo.waiting": "en attente de votre ordinateur — nouvel essai en cours",
 		"mobile.session.reasoning_disclosure": "Réflexion",
@@ -13275,7 +13268,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.pending_echo.not_sent": "नहीं भेजा गया — वापस लाने के लिए टैप करें",
 		"mobile.session.pending_echo.queued_next": "कतार में — आपके अगले संदेश के साथ भेजा जाएगा",
 		"mobile.session.pending_echo.queued_step": "कतार में — यह चरण पूरा होने पर भेजा जाएगा",
-		"mobile.session.pending_echo.sending": "भेजा जा रहा है…",
 		"mobile.session.pending_echo.sent": "भेजा गया",
 		"mobile.session.pending_echo.waiting": "आपके कंप्यूटर का इंतज़ार — कोशिश जारी है",
 		"mobile.session.reasoning_disclosure": "चिंतन",
@@ -15041,7 +15033,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.pending_echo.not_sent": "не отправлено — нажмите, чтобы вернуть",
 		"mobile.session.pending_echo.queued_next": "в очереди — отправится с вашим следующим сообщением",
 		"mobile.session.pending_echo.queued_step": "в очереди — отправится после этого шага",
-		"mobile.session.pending_echo.sending": "отправка…",
 		"mobile.session.pending_echo.sent": "отправлено",
 		"mobile.session.pending_echo.waiting": "ждём компьютер — попытки продолжаются",
 		"mobile.session.reasoning_disclosure": "Размышления",
@@ -16807,7 +16798,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.pending_echo.not_sent": "نہیں بھیجا گیا — واپس لانے کے لیے ٹیپ کریں",
 		"mobile.session.pending_echo.queued_next": "قطار میں — آپ کے اگلے پیغام کے ساتھ بھیجا جائے گا",
 		"mobile.session.pending_echo.queued_step": "قطار میں — یہ مرحلہ ختم ہونے پر بھیجا جائے گا",
-		"mobile.session.pending_echo.sending": "بھیجا جا رہا ہے…",
 		"mobile.session.pending_echo.sent": "بھیج دیا گیا",
 		"mobile.session.pending_echo.waiting": "آپ کے کمپیوٹر کا انتظار — کوشش جاری ہے",
 		"mobile.session.reasoning_disclosure": "سوچ بچار",
@@ -18573,7 +18563,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.pending_echo.not_sent": "chưa gửi — chạm để đưa lại",
 		"mobile.session.pending_echo.queued_next": "đang chờ — sẽ gửi cùng tin nhắn tiếp theo của bạn",
 		"mobile.session.pending_echo.queued_step": "đang chờ — sẽ gửi khi bước này xong",
-		"mobile.session.pending_echo.sending": "đang gửi…",
 		"mobile.session.pending_echo.sent": "đã gửi",
 		"mobile.session.pending_echo.waiting": "đang chờ máy tính của bạn — vẫn đang thử",
 		"mobile.session.reasoning_disclosure": "Suy nghĩ",
@@ -20339,7 +20328,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.pending_echo.not_sent": "未发送——轻点放回",
 		"mobile.session.pending_echo.queued_next": "已排队——将随你的下一条消息发送",
 		"mobile.session.pending_echo.queued_step": "已排队——此步骤完成后发送",
-		"mobile.session.pending_echo.sending": "正在发送…",
 		"mobile.session.pending_echo.sent": "已发送",
 		"mobile.session.pending_echo.waiting": "正在等待你的电脑——仍在重试",
 		"mobile.session.reasoning_disclosure": "思考",

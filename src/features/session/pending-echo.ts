@@ -76,13 +76,12 @@ export interface PendingEcho {
 	text: string;
 	/** How many images the envelope carries. */
 	imageCount: number;
-	/** Which command this was: a steer settles into the transcript's steer row and
-	 *  a prompt into the user bubble, and the pending row takes that box so the
-	 *  receipt is a caption leaving rather than a row changing register. */
+	/** The receipt distinguishes a queued steer from an accepted prompt. Both
+	 *  take the same bubble as their eventual transcript row. */
 	op: ContinuationOp;
 	/** Whether the daemon ACKNOWLEDGED the command (the POST answered 2xx): the
 	 *  only thing separating "we do not know yet" from "the session has it and
-	 *  has not written the row yet", and the two need different words. */
+	 *  has not written the row yet". */
 	accepted: boolean;
 	/** Set when the send threw and the row was KEPT because the reader had typed
 	 *  since (see the header): `refused` — definitively not delivered, the row
@@ -132,15 +131,8 @@ const COMMAND_ROW_KINDS: ReadonlySet<TranscriptEntry["kind"]> = new Set([
 	"parent_message",
 ]);
 
-/** What the pending row says, for the state the echo is in — the relay's three
- *  states, word for word:
- *
- *  - `sending…` — no receipt yet: nothing is known about what happened.
- *  - `queued — …` — the receipt named a STEER: delivered, waiting for a step
- *    boundary. Saying `sending…` for the rest of a long turn is the reading that
- *    invited a second send on the relay. The two tenses are the TUI's own two
- *    states for a queued steer.
- *  - `sent` — accepted, and not a steer: the session's own row is imminent. */
+/** The optimistic bubble and the turn's Thinking line already acknowledge a
+ *  normal send. Reserve captions for receipts, failures and outbox updates. */
 export function pendingEchoCaption(
 	echo: PendingEcho,
 	streaming: boolean,
@@ -148,7 +140,7 @@ export function pendingEchoCaption(
 	 *  unconfirmed start has NO retry below it — by design nothing re-POSTs a
 	 *  start — so its caption must not point at one (QA round 1, Q3). */
 	surface: "session" | "startup" = "session",
-): string {
+): string | null {
 	/* The failure captions name the remedy where the eye already is: the row is
 	 *  what the reader watched go out, so it is where they look for what became
 	 *  of it (design round 1, on the failure state). */
@@ -160,16 +152,15 @@ export function pendingEchoCaption(
 				? "mobile.session.pending_echo.not_confirmed_plain"
 				: "mobile.session.pending_echo.not_confirmed",
 		);
-	/* The outbox states come after the composer's failure captions (a row is
-	 *  never both) and before `sending…`: a send the outbox is retrying has
-	 *  already failed once, and saying `sending…` for minutes reads as a hang. */
+	/* An outbox retry has already failed once. Keep its status visible even
+	 *  without a receipt. */
 	if (echo.outbox === "discarded")
 		return t("mobile.session.pending_echo.discarded");
 	if (echo.outbox === "exhausted")
 		return t("mobile.session.pending_echo.exhausted");
 	if (echo.outbox === "waiting")
 		return t("mobile.session.pending_echo.waiting");
-	if (!echo.accepted) return t("mobile.session.pending_echo.sending");
+	if (!echo.accepted) return null;
 	if (echo.op !== "steer") return t("mobile.session.pending_echo.sent");
 	return streaming
 		? t("mobile.session.pending_echo.queued_step")
@@ -198,8 +189,7 @@ function subscribe(listener: () => void): () => void {
 /** Paint the row for a held envelope. Idempotent per id: a retry of an envelope
  *  whose echo is still up must not paint a second row. A row kept as a FAILURE
  *  is the exception: the composer's Retry replays that envelope under the same
- *  id, and the row goes back to `sending…` in place rather than staying failed
- *  beside a live send. */
+ *  id, clearing the failure caption in place while the send is live. */
 export function registerPendingEcho(
 	sessionId: string,
 	echo: PendingEcho,
@@ -488,8 +478,8 @@ export const earlierWentThroughNotice = (): string =>
  *  around the box (`items-end`) is what aligns the bubble.
  *
  *  No hairline, the settled fill (agent review round 1, M1; design D2). The
- *  pending signal stays in ink (`ink-muted`) and in the caption, which
- *  `pending-echo-row.tsx` renders BELOW the box, on canvas: `ink-dim` and
+ *  pending signal stays in ink (`ink-muted`). When present, the caption in
+ *  `pending-echo-row.tsx` sits BELOW the box, on canvas: `ink-dim` and
  *  `danger` are contracted on canvas but not on `user-bubble`.
  *
  *  A steer takes the SAME box (operator report, iOS 2026-11-11): it used to be
