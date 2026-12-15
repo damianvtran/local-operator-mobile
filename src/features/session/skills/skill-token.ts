@@ -287,11 +287,46 @@ export function skillSpanReplacement(
 	token: SkillToken,
 	name: string,
 ): { text: string; caret: number } {
+	return sigilSpanReplacement(text, token, "$", name);
+}
+
+/**
+ * The same span arithmetic for any one-character sigil (`$` for skills, `/` for
+ * commands), so the two trays rewrite the draft through ONE rule and cannot
+ * drift about the separator or the caret.
+ */
+export function sigilSpanReplacement(
+	text: string,
+	token: SkillToken,
+	sigil: string,
+	name: string,
+): { text: string; caret: number } {
 	const tail = text.slice(token.end);
 	const separator = tail === "" || !isPySpace(tail[0]) ? " " : "";
-	const completed = `${text.slice(0, token.start)}$${name}${separator}${tail}`;
+	const completed = `${text.slice(0, token.start)}${sigil}${name}${separator}${tail}`;
 	if (tail.length > 0 && (tail[0] === "\r" || tail[0] === "\n")) {
 		return { text: completed, caret: token.start + name.length + 1 };
 	}
 	return { text: completed, caret: token.start + name.length + 2 };
+}
+
+/**
+ * The leading `/word` token the caret is in, or `null`.
+ *
+ * Commands are a LEADING token only — unlike an inline `$skill`, a `/` inside a
+ * sentence is prose. The token starts at index 0, runs to the first whitespace,
+ * and the caret must be inside it. `query` is the word after the slash.
+ */
+export function slashToken(
+	text: string,
+	caret?: number | null,
+): SkillToken | null {
+	if (text[0] !== "/") return null;
+	let bounded = caret ?? text.length;
+	if (bounded > text.length) bounded = text.length;
+	if (bounded < 0) bounded = 0;
+	let end = 1;
+	while (end < text.length && !isPySpace(text[end])) end += 1;
+	if (bounded > end) return null;
+	return { start: 0, query: text.slice(1, end), end };
 }

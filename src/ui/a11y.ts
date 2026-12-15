@@ -654,7 +654,6 @@ export const CONTROL = {
 	composerModelChip: "composer-model-chip",
 	/** The session view's folder icon control (read-only folder sheet). */
 	composerFolder: "composer-folder",
-	slashFilter: "slash-filter",
 	pendingApprove: "pending-approve",
 	pendingDeny: "pending-deny",
 	pendingRemember: "pending-remember",
@@ -1349,7 +1348,6 @@ export const SURFACE = {
 	effortRungs: "effort-rungs",
 	modelSheet: "model-sheet",
 	effortSheet: "effort-sheet",
-	slashSheet: "slash-sheet",
 	/** Hoisted details sheet and web hover popover for inline session mentions. */
 	sessionMentionSheet: "session-mention-sheet",
 	sessionMentionPopover: "session-mention-popover",

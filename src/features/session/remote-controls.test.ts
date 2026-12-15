@@ -214,10 +214,9 @@ describe("the session screen reads the one control policy", () => {
 	it("gates the slash palette, typed slash, asks, chips, pending answers and Resume", () => {
 		const screen = SESSION.replace(SPACE, " ");
 		expect(screen).toContain(
-			'const slashPicker = useSlashPicker({ sessionId, focused, allowed: controlPolicy.allows("slash"), draftReady: composer.draftReady,',
+			'commands: controlPolicy.allows("slash") ? runtime.commands : [],',
 		);
-		expect(screen).toContain("const slash = slashPicker.query;");
-		expect(screen).toContain("<SlashSheet visible={slash !== null}");
+		expect(screen).not.toContain("<SlashSheet");
 		expect(SESSION).toContain("slashRefusal:");
 		expect(SESSION).toContain(
 			"asks={asksAnswerable ? projection?.asks : undefined}",

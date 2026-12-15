@@ -904,6 +904,7 @@ export default function Home({
 			},
 			stopVisible: running,
 			sending: false,
+			clearBlocked: false,
 			/* The one sentence the composer says when it cannot send: with nothing
 			 * connected there is nothing to send to. An empty draft is disabled for
 			 * the self-evident reason and says nothing. */
@@ -1396,8 +1397,6 @@ export default function Home({
 									}
 								: null
 					}
-					slashQuery={null}
-					slashSheet={null}
 					/* No `skills` here on purpose: `$skill` autocomplete asks
 					 *  `GET /api/skills?session_id=`, and a new chat has no session id yet
 					 *  (discovery is per conversation directory). The session composer

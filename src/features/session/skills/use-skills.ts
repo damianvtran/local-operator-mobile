@@ -23,7 +23,7 @@ import type {
 	NativeSyntheticEvent,
 	TextInputSelectionChangeEventData,
 } from "react-native";
-import type { SkillEntry } from "@/contracts";
+import type { SkillEntry, SlashCommand } from "@/contracts";
 import type { RelayEndpoints } from "@/relay/endpoints";
 import {
 	dismissSkillDraft,
@@ -32,11 +32,14 @@ import {
 	pickSkill,
 	type SkillDraft,
 	skillView,
+	slashView,
+	type TrayView,
 } from "./skill-state";
 
 /** Bounded per-client cache of per-session skill catalogues. Keyed on the
  *  `endpoints` object identity via `WeakMap` so route switches / client disposal
  *  discard prior computer catalogues automatically without cross-account leaks. */
+const EMPTY_COMMANDS: readonly SlashCommand[] = [];
 const SKILLS_CACHE_MAX = 32;
 const skillsCache = new WeakMap<object, Map<string, readonly SkillEntry[]>>();
 
@@ -83,10 +86,13 @@ export function useSkills(input: {
 	/** The composer's draft, as the screen holds it. */
 	text: string;
 	setText: (next: string) => void;
-	/** The slash sheet owns this draft (a leading `/`): one caret, one list. */
-	slashDraft: boolean;
+	/** The relay's slash-command catalogue (`runtime.commands`, already gated by
+	 *  the control policy). A leading `/word` lists these in the same tray as
+	 *  `$skill`; picking one writes `/name ` inline, like a `$` pick. */
+	commands?: readonly SlashCommand[];
 }) {
-	const { sessionId, endpoints, available, text, setText, slashDraft } = input;
+	const { sessionId, endpoints, available, text, setText } = input;
+	const commands = input.commands ?? EMPTY_COMMANDS;
 	const [skills, setSkills] = useState<readonly SkillEntry[]>(() =>
 		available && endpoints !== null
 			? (readCachedSkills(endpoints, sessionId) ?? [])
@@ -190,17 +196,19 @@ export function useSkills(input: {
 	}, []);
 
 	/* Recomputed every render rather than memoised: the handlers mutate the ref
-	 * and re-render, and a stale memo would show the previous caret's rows. */
-	const live = skillView(draft.current, skills, available && !slashDraft);
+	 * and re-render, and a stale memo would show the previous caret's rows. A
+	 * leading `/` picks the command list; every other draft the skill list —
+	 * one caret, one list, chosen by the sigil the token starts with. */
+	const live: TrayView | null = draft.current.text.startsWith("/")
+		? slashView(draft.current, commands, true)
+		: skillView(draft.current, skills, available);
 
 	const pick = useCallback(
 		(name: string) => {
 			holding.current = false;
-			const current = skillView(
-				draft.current,
-				skills,
-				available && !slashDraft,
-			);
+			const current: TrayView | null = draft.current.text.startsWith("/")
+				? slashView(draft.current, commands, true)
+				: skillView(draft.current, skills, available);
 			if (current === null) return;
 			const result = pickSkill(draft.current, current, name);
 			draft.current = {
@@ -213,7 +221,7 @@ export function useSkills(input: {
 			setText(result.text);
 			rerender((n) => n + 1);
 		},
-		[available, setText, skills, slashDraft],
+		[available, setText, skills, commands],
 	);
 
 	const selectionProp = useMemo(
@@ -223,6 +231,8 @@ export function useSkills(input: {
 	);
 
 	return {
+		/** Which catalogue the open tray shows (`null` when closed). */
+		kind: live?.kind ?? null,
 		/** The tray's rows; empty means closed. */
 		rows: live?.rows ?? [],
 		pick,

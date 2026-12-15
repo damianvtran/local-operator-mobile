@@ -5,21 +5,16 @@ import { describe, expect, it } from "vitest";
 import type { SlashCommand } from "@/contracts";
 import {
 	argumentHint,
-	filterCommands,
+	isKnownCommand,
+	parseKnownSlashDraft,
 	parseSlashDraft,
 	slashQuery,
-	slashSheetStatus,
-	slashTap,
-	slashTapRequest,
-	tapFillsOnly,
 } from "@/features/session/slash";
 
 /**
- * The slash rules that have actually changed behaviour underneath a client.
- *
- * Only the decisions are asserted — the trigger, the ranking, and what a tap does —
- * because those are the three that have produced a defect. A test per exported
- * function would double this file and prove nothing extra.
+ * The slash rules that decide how a draft is read: the trigger, the held-catalogue
+ * check that separates a command from prose, and the argument hint the tray row
+ * shows.
  */
 
 const command = (
@@ -66,216 +61,40 @@ describe("the slash trigger", () => {
 	});
 });
 
-describe("filtering is a ranked subsequence match", () => {
-	it("finds a command by the letters a thumb can spare", () => {
-		// The web client's substring test misses this, which is the improvement the
-		// flow asks for rather than a divergence.
-		const names = filterCommands(catalogue, "rn").map(
-			(row) => row.command.name,
+describe("the argument hint", () => {
+	it("marks a required argument and leaves an optional one unmarked", () => {
+		expect(argumentHint(command("rename", { arguments: "required" }))).toBe(
+			"…",
 		);
-		expect(names).toContain("rename");
-	});
-
-	it("ranks a name match above a description match", () => {
-		// A reader typing two characters means the verb. A description match exists only
-		// so an empty result is rare, and it must never outrank the name.
-		const focused: SlashCommand[] = [
-			command("inspect", { description: "cost estimate for the turn" }),
-			command("cost", { description: "show the spend" }),
-		];
-		expect(
-			filterCommands(focused, "cost").map((row) => row.command.name),
-		).toEqual(["cost", "inspect"]);
-	});
-
-	it("drops a command that matches nowhere, rather than padding the list", () => {
-		// `review` has no `r-e-s` subsequence: the letters are not there, so a reader
-		// typing `res` must not see it. (`rename` does match, via the `s` in its own
-		// description; that is the fallback tier being modestly useful.)
-		const names = filterCommands(catalogue, "res").map(
-			(row) => row.command.name,
-		);
-		expect(names[0]).toBe("resume");
-		expect(names).not.toContain("review");
-	});
-
-	it("keeps the catalogue's own order when nothing is typed", () => {
-		// The relay ranks its own commands; re-sorting an unsearched list throws that
-		// answer away.
-		expect(
-			filterCommands(catalogue, "").map((row) => row.command.name),
-		).toEqual(["rename", "review", "resume", "cost"]);
+		expect(argumentHint(command("goal", { arguments: "optional" }))).toBeNull();
+		expect(argumentHint(command("help"))).toBeNull();
 	});
 });
 
-/**
- * The relay's own catalogue, committed as a fixture: 46 commands, 24 of which take
- * no argument and therefore run on a tap (`fixtures/relay/http/commands.json`).
- * Read from the fixture rather than hand-written here, because the class that broke
- * is defined by the CATALOGUE, not by this file's idea of it.
- */
-const CATALOGUE: SlashCommand[] = JSON.parse(
-	readFileSync(
-		fileURLToPath(
-			new URL("../../../fixtures/relay/http/commands.json", import.meta.url),
-		),
-		"utf8",
-	),
-).body.commands;
-
-describe("a tap sends the command it named, never the token typed so far (Q1)", () => {
-	const runsImmediately = CATALOGUE.filter((c) => c.arguments === "none");
-
-	it("covers the class that broke: every no-argument command in the relay's catalogue", () => {
-		expect(runsImmediately.length).toBe(24);
-		expect(CATALOGUE.length).toBe(46);
+describe("the held-catalogue check", () => {
+	const held: SlashCommand[] = [
+		command("rename", { aliases: ["title"] }),
+		command("help"),
+	];
+	it("matches a command name case-insensitively", () => {
+		expect(isKnownCommand("help", held)).toBe(true);
+		expect(isKnownCommand("HELP", held)).toBe(true);
 	});
-
-	it("sends the WHOLE command for every one of them", () => {
-		// The defect: the reader types `/he`, the sheet filters, they tap `/help`, and
-		// the request on the wire carried `command: "he"` — the partial token — because
-		// the send path re-parsed the draft ref, which React had assigned during the
-		// render that preceded the tap.
-		for (const entry of runsImmediately) {
-			const request = slashTapRequest(entry);
-			expect(request, entry.name).toEqual({
-				command: entry.name,
-				args: "",
-			});
-			// And explicitly not the prefix a reader would have typed to reach the row.
-			const typedSoFar = `/${entry.name}`.slice(0, 3);
-			expect(request?.command, entry.name).not.toBe(
-				typedSoFar.replace("/", ""),
-			);
-		}
+	it("matches an alias", () => {
+		expect(isKnownCommand("title", held)).toBe(true);
 	});
-
-	it("sends nothing for a command that takes text: that tap only fills the field", () => {
-		for (const entry of CATALOGUE.filter((c) => c.arguments !== "none")) {
-			expect(slashTapRequest(entry), entry.name).toBeNull();
-			expect(slashTap(entry).submit, entry.name).toBe(false);
-		}
+	it("refuses a word the catalogue does not name", () => {
+		expect(isKnownCommand("language", held)).toBe(false);
 	});
-
-	it("is derived from the command, so the token typed so far cannot reach the wire", () => {
-		// The claim is about the REQUEST, not about determinism: the draft the reader
-		// had typed (`/he`) parses to a different command than the row they tapped, and
-		// only one of the two is what a tap sends. (An earlier version of this case
-		// compared `slashTapRequest(help)` with `slashTapRequest(help)` — the same call
-		// with the same argument, which passes for any implementation and proved
-		// nothing; review round 2, F3a.)
-		const help = CATALOGUE.find((c) => c.name === "help");
-		expect(help).toBeDefined();
-		if (help === undefined) return;
-		const tapped = slashTapRequest(help);
-		const typed = parseSlashDraft("/he");
-		expect(typed).toEqual({ command: "he", args: "" });
-		expect(tapped).toEqual({ command: "help", args: "" });
-		expect(tapped).not.toEqual(typed);
+	it("treats everything as prose while the catalogue is empty", () => {
+		expect(isKnownCommand("help", [])).toBe(false);
 	});
-});
-
-describe("what a tap does is a property of the catalogue", () => {
-	it("fills and waits for a command that takes text", () => {
-		for (const args of ["required", "optional"] as const) {
-			expect(tapFillsOnly(args)).toBe(true);
-			expect(slashTap(command("x", { arguments: args }))).toEqual({
-				fill: "/x ",
-				submit: false,
-			});
-		}
-	});
-
-	it("runs a command that takes none", () => {
-		expect(slashTap(command("cost"))).toEqual({ fill: "/cost", submit: true });
-	});
-
-	it("hints the one case where a row waits for text", () => {
-		expect(argumentHint(command("x", { arguments: "required" }))).toBe("…");
-		expect(argumentHint(command("x", { arguments: "optional" }))).toBeNull();
-	});
-});
-
-/**
- * The slash TAP is a send, so it takes the composer as `runSend` does.
- *
- * The call site lives in a React hook (`use-composer.ts`), which the Node runner
- * cannot render; the defect it guards is a missing STATEMENT, which no rendered
- * assertion here can see either. So the source is read and the tap arm pinned:
- * the cancellation must precede the send, and `inFlight` must be held only once
- * the arm is actually going to send (agent review round 1 — a tap-cleared draft
- * could otherwise receive a transcript still in flight, annotated with the wrong
- * `dictated`/`mixed` provenance).
- */
-describe("the slash tap takes the composer as a send does", () => {
-	const source = readFileSync(
-		fileURLToPath(new URL("./use-composer.ts", import.meta.url)),
-		"utf8",
-	);
-	const start = source.indexOf("const slash = useCallback(");
-	const end = source.indexOf("const controls = useMemo(");
-	const slashArm = source.slice(start, end);
-
-	it("reads the tap arm from the real hook, not an empty slice", () => {
-		expect(start).toBeGreaterThan(-1);
-		expect(end).toBeGreaterThan(start);
-		expect(slashArm).toContain("sendSlashCommand(");
-	});
-
-	it("cancels an in-flight dictation before the tap sends", () => {
-		const cancel = slashArm.indexOf("cancelDictationForSend()");
-		const send = slashArm.indexOf("sendSlashCommand(");
-		expect(
-			cancel,
-			"the slash tap sends without cancelDictationForSend()",
-		).toBeGreaterThan(-1);
-		expect(cancel, "the cancel must precede the send").toBeLessThan(send);
-	});
-
-	it("holds `inFlight` only once it will actually send", () => {
-		const guard = slashArm.indexOf("if (request === null) return;");
-		const hold = slashArm.indexOf("inFlight.current = true;");
-		expect(guard).toBeGreaterThan(-1);
-		expect(
-			hold,
-			"a return before the send would leak inFlight",
-		).toBeGreaterThan(guard);
-	});
-});
-
-describe("slashSheetStatus (the line under the rows)", () => {
-	/* QA round 1, Q1: the sheet said "No matching commands" over an empty filter
-	 *  while the catalogue was still being read, and again when the read failed —
-	 *  a false statement about a list that had not arrived. */
-	it("says loading while the first read is in flight and nothing is held", () => {
-		expect(
-			slashSheetStatus({ held: 0, shown: 0, loading: true, failed: false }),
-		).toBe("loading");
-	});
-
-	it("says the read failed, not that nothing matched, when nothing is held", () => {
-		expect(
-			slashSheetStatus({ held: 0, shown: 0, loading: false, failed: true }),
-		).toBe("failed");
-	});
-
-	it("keeps showing held rows through a re-read or a failed re-read", () => {
-		expect(
-			slashSheetStatus({ held: 5, shown: 5, loading: true, failed: false }),
-		).toBeNull();
-		expect(
-			slashSheetStatus({ held: 5, shown: 5, loading: false, failed: true }),
-		).toBeNull();
-	});
-
-	it("says no match only when a held catalogue matched nothing", () => {
-		expect(
-			slashSheetStatus({ held: 5, shown: 0, loading: false, failed: false }),
-		).toBe("no_matches");
-		/* A filter that matches nothing in a held catalogue is a fact even while a
-		 *  re-read runs. */
-		expect(
-			slashSheetStatus({ held: 5, shown: 0, loading: true, failed: false }),
-		).toBe("no_matches");
+	it("parses a draft only when the catalogue names its first word", () => {
+		expect(parseKnownSlashDraft("/rename my session", held)).toEqual({
+			command: "rename",
+			args: "my session",
+		});
+		expect(parseKnownSlashDraft("/language", held)).toBeNull();
+		expect(parseKnownSlashDraft("plain text", held)).toBeNull();
 	});
 });

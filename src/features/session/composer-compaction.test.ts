@@ -748,7 +748,6 @@ describe("a keyboard drag over a pinned card (PR C)", () => {
 		dictation: false,
 		error: false,
 		skillTray: false,
-		slashSheet: false,
 	});
 
 	it("the keyboard being up pins the card by itself, focus or not", () => {

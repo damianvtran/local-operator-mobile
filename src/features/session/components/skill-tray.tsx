@@ -27,9 +27,10 @@
  * state.
  */
 import { Pressable, ScrollView, Text, View } from "react-native";
-import type { SkillEntry } from "@/contracts";
+import type { SkillEntry, SlashCommand } from "@/contracts";
+import { argumentHint } from "@/features/session/slash";
 import { t } from "@/i18n";
-import { ROLE, SURFACE, skillTrayRowId } from "@/ui/a11y";
+import { ROLE, SURFACE, skillTrayRowId, slashCommandId } from "@/ui/a11y";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { cx } from "@/ui/variants";
 
@@ -42,9 +43,15 @@ const TRAY_PADDING_PT = 8;
 export const SKILL_TRAY_MAX_PT =
 	Math.round(TOUCH_FLOOR * 3.5) + TRAY_PADDING_PT;
 
+/** A tray row: a `$skill` entry or a `/command` entry. */
+export type TrayRow = SkillEntry | SlashCommand;
+
+const isCommand = (row: TrayRow): row is SlashCommand => "aliases" in row;
+
 export type SkillTrayProps = {
-	/** The matched rows, already filtered and ordered by the hook. */
-	rows: readonly SkillEntry[];
+	/** The matched rows, already filtered and ordered by the hook. Commands
+	 *  render `/name` and the argument hint; skills render `$name` and `hidden`. */
+	rows: readonly TrayRow[];
 	/** Replace the token with this skill. Focus never left the field. */
 	onPick: (name: string) => void;
 	/** A row's press began / ended without landing (see `useSkills.hold`). */
@@ -58,11 +65,20 @@ export function SkillRow({
 	onHold,
 	onRelease,
 }: {
-	row: SkillEntry;
+	row: TrayRow;
 	onPick: SkillTrayProps["onPick"];
 	onHold?: () => void;
 	onRelease?: () => void;
 }) {
+	if (isCommand(row))
+		return (
+			<CommandRow
+				row={row}
+				onPick={onPick}
+				onHold={onHold}
+				onRelease={onRelease}
+			/>
+		);
 	const hidden = t("relay.skills.tray.hidden");
 	return (
 		<Pressable
@@ -96,6 +112,61 @@ export function SkillRow({
 							{hidden}
 						</Text>
 					) : null}
+					<Text
+						numberOfLines={1}
+						className="min-w-0 flex-1 text-body-sm text-ink-muted"
+					>
+						{row.description}
+					</Text>
+				</View>
+			)}
+		</Pressable>
+	);
+}
+
+/** A `/command` row: `/name` + the `…` hint when it requires an argument, and
+ *  the command's one-line description. Tapping writes `/name ` inline like a
+ *  `$skill` pick — the reader still presses Send to run it. */
+export function CommandRow({
+	row,
+	onPick,
+	onHold,
+	onRelease,
+}: {
+	row: SlashCommand;
+	onPick: SkillTrayProps["onPick"];
+	onHold?: () => void;
+	onRelease?: () => void;
+}) {
+	const hint = argumentHint(row);
+	return (
+		<Pressable
+			accessibilityRole={ROLE.button}
+			accessibilityLabel={`/${row.name}, ${row.description}`}
+			accessibilityHint={row.description}
+			testID={slashCommandId(row.name)}
+			onPressIn={onHold}
+			onPressOut={onRelease}
+			onPress={() => onPick(row.name)}
+			style={{ minHeight: TOUCH_FLOOR }}
+		>
+			{({ pressed }) => (
+				<View
+					className={cx(
+						"flex-1 flex-row items-center gap-2 ps-3 pe-3",
+						pressed && "bg-row-hover",
+					)}
+					style={{ minHeight: TOUCH_FLOOR }}
+				>
+					<Text
+						className="shrink-0 text-mono-sm text-ink"
+						style={{ writingDirection: "ltr" }}
+					>
+						/{row.name}
+						{hint !== null ? (
+							<Text className="text-ink-dim">{hint}</Text>
+						) : null}
+					</Text>
 					<Text
 						numberOfLines={1}
 						className="min-w-0 flex-1 text-body-sm text-ink-muted"

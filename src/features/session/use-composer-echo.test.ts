@@ -1526,17 +1526,6 @@ describe("the send mark (code review round 2, m1)", () => {
 		expect(c().sendMark).toBe(mark);
 		await act(async () => open[1]?.resolve({}));
 		await settle();
-
-		const onFillOnly = vi.fn<(draft: string) => void>();
-		await act(async () => c().slash(compact, onFillOnly));
-		await settle();
-		expect(open[2]?.body.op).toBe("slash_result");
-		expect(c().sending).toBe(true);
-		expect(c().sendMark).toBe(mark);
-		await act(async () => open[2]?.resolve({}));
-		await settle();
-		expect(c().sendMark).toBe(mark);
-		expect(onFillOnly).not.toHaveBeenCalled();
 	});
 
 	/* The control the pin above needs: the mark is live, so "unchanged" is a

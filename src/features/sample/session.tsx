@@ -342,8 +342,6 @@ export function SampleConversation({
 					onOpenRunSettings={() => setSettings(true)}
 					contextLabel={t("mobile.session.tray.context", { percent: 12 })}
 					costLabel={`${t("mobile.sample.label")} · $0.04`}
-					slashQuery={null}
-					slashSheet={null}
 					testID={SURFACE.sampleComposer}
 				/>
 			) : null}

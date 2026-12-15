@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
-import type { SkillEntry } from "@/contracts";
+import type { SkillEntry, SlashCommand } from "@/contracts";
 import type { RelayEndpoints } from "@/relay/endpoints";
 import { installDomShim } from "@/testing/dom-shim";
 import { useSkills } from "./use-skills";
@@ -25,7 +25,7 @@ const selectionEvent = (start: number, end = start) =>
 const mount = (
 	options: {
 		available?: boolean;
-		slash?: boolean;
+		commands?: readonly SlashCommand[];
 		skills?: (
 			sessionId: string,
 			opts?: { signal?: AbortSignal },
@@ -42,7 +42,7 @@ const mount = (
 	const state = { text: "", hook: null as Hook | null };
 	const config = {
 		available: options.available ?? true,
-		slash: options.slash,
+		commands: options.commands ?? [],
 		sessionId: options.sessionId ?? "s1",
 	};
 	const endpoints =
@@ -62,7 +62,7 @@ const mount = (
 			available: config.available,
 			text: state.text,
 			setText,
-			slashDraft: config.slash ?? state.text.startsWith("/"),
+			commands: config.commands,
 		});
 		return null;
 	}
@@ -198,11 +198,47 @@ describe("useSkills", () => {
 		act(() => m.root.unmount());
 	});
 
-	it("a leading / belongs to the slash sheet: the tray never opens", async () => {
-		const m = mount();
+	it("a leading /word shows the held commands in the same tray, and picks inline", async () => {
+		const commands: SlashCommand[] = [
+			{
+				name: "rename",
+				aliases: ["title"],
+				description: "Rename this conversation",
+				arguments: "optional",
+			},
+			{
+				name: "research",
+				aliases: [],
+				description: "Show research",
+				arguments: "none",
+			},
+		];
+		const m = mount({ commands });
 		await settled(m);
+		await typeAndSettle(m, "/re");
+		expect(m.hook().kind).toBe("slash");
+		expect(m.hook().rows.map((row) => row.name)).toEqual([
+			"rename",
+			"research",
+		]);
+		await typeAndSettle(m, "/ren");
+		expect(m.hook().rows.map((row) => row.name)).toEqual(["rename"]);
+		act(() => m.hook().pick("rename"));
+		// Inline pick, like $skill: the command text stays for the reader to send.
+		expect(m.state.text).toBe("/rename ");
+		expect(m.hook().rows).toEqual([]);
+		// A leading `/` also never opens the $skill list: one caret, one list.
 		await typeAndSettle(m, "/team $re");
 		expect(m.hook().rows).toEqual([]);
+		act(() => m.root.unmount());
+	});
+
+	it("an inline / is prose: the $skill list still wins on a $ token", async () => {
+		const m = mount();
+		await settled(m);
+		await typeAndSettle(m, "path/to $re");
+		expect(m.hook().kind).toBe("skill");
+		expect(m.hook().rows.map((row) => row.name)).toEqual(["research"]);
 		act(() => m.root.unmount());
 	});
 

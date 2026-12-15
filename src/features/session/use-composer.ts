@@ -55,12 +55,7 @@ import {
 	skippedSkillsNotice,
 	wantsSkillExpansion,
 } from "@/features/session/skills/skill-send";
-import {
-	parseKnownSlashDraft,
-	slashQuery,
-	slashTap,
-	slashTapRequest,
-} from "@/features/session/slash";
+import { parseKnownSlashDraft } from "@/features/session/slash";
 import { stopTurn, useTurnStopping } from "@/features/session/turn-stop";
 import { useCameraVisit } from "@/features/session/use-camera-visit";
 import {
@@ -176,10 +171,6 @@ export interface ComposerState {
 	/** A stop is pending for this session's turn (`turn-stop.ts`): every Stop
 	 *  control on the screen dims on it, and a repeat tap on any is a no-op. */
 	stopping: boolean;
-	/** Runs or fills a slash command the reader tapped in the sheet. It takes the
-	 *  COMMAND, not the text it would produce: the request is derived from the
-	 *  command, so a tap cannot send whatever the draft happened to hold. */
-	slash: (command: SlashCommand, onFillOnly: (draft: string) => void) => void;
 	answerApproval: (
 		requestId: string,
 		approved: boolean,
@@ -695,10 +686,10 @@ export const useComposer = (input: {
 				if (parsed !== null) {
 					slashInFlight.current = true;
 					setSlashSending(true);
-					 try {
-					 await beforeSend?.();
-					 /* No envelope: a slash command carries no durable identity to replay,
-					  * so there is nothing whose outcome could be ambiguous. The send itself
+					try {
+						await beforeSend?.();
+						/* No envelope: a slash command carries no durable identity to replay,
+						 * so there is nothing whose outcome could be ambiguous. The send itself
 						 * is `sendSlashCommand` — the SAME call the tap path makes, so typing
 						 * `/help` and tapping `/help` cannot diverge in state, disable or error
 						 * handling. */
@@ -1325,77 +1316,6 @@ export const useComposer = (input: {
 		[setImages],
 	);
 
-	const slash = useCallback(
-		(command: SlashCommand, onFillOnly: (draft: string) => void) => {
-			const tap = slashTap(command);
-			/* A refused second tap must not overwrite the first tap's draft or
-			 * dismiss the sheet. Close an accepted fill-only pick in the same event
-			 * as the fill. Immediate picks close on success only; a refusal keeps
-			 * the command and its retry row. */
-			if (inFlight.current) return;
-			setDraft(tap.fill);
-			if (!tap.submit) {
-				onFillOnly(tap.fill);
-				return;
-			}
-			if (
-				endpoints === null ||
-				cached ||
-				awaitingVisit ||
-				canActOnVisit?.(false) === false
-			)
-				return;
-			/* The run-immediately arm. Two things it must NOT do, both of which it did:
-			 *
-			 * - Derive the request from the DRAFT. The draft ref is assigned during
-			 *   render, so it still holds the pre-tap text here, and re-parsing it sent
-			 *   the partial token the reader had typed (`/he`) for a tap on `/help` — 24
-			 *   of the relay's 46 commands (QA round 1, Q1). It comes from the COMMAND.
-			 * - Send on its own. The disable, the error surface and the draft clear are
-			 *   `sendSlashCommand`'s, the same call the typed path makes; the tap is a
-			 *   send like any other, and the sheet closes with the draft it clears
-			 *   (review round 2, F1). A slash request carries no attachment, which is
-			 *   the rule the typed path applies too. */
-			const request = slashTapRequest(command);
-			if (request === null) return;
-			/* The tap IS "a send like any other" (the line above), so it takes the composer
-			 * exactly as its typed twin `runSend` does: an in-flight dictation is cancelled
-			 * and its loss is said. Without this the transcript of a take still in flight
-			 * could land in the draft this tap just cleared, annotated `dictated`/`mixed` —
-			 * the durable-row provenance lie `use-composer.ts` calls a defect — because the
-			 * mic is disabled while `transcribing` but the field is not (agent review
-			 * round 1). */
-			cancelDictationForSend();
-			// Set AFTER the null check above: a return between the guard and the send would
-			// leave `inFlight` stuck true, making every later send a silent no-op until
-			// remount — the same leak the retry's early return had.
-			inFlight.current = true;
-			setNotice(null);
-			void sendSlashCommand({
-				client: endpoints,
-				sessionId,
-				request,
-				effects: {
-					setSending,
-					setError,
-					setDraft,
-					released: () => {
-						inFlight.current = false;
-					},
-				},
-			});
-		},
-		[
-			endpoints,
-			sessionId,
-			setDraft,
-			cancelDictationForSend,
-			cached,
-			awaitingVisit,
-			canActOnVisit,
-		],
-	);
-
 	const controls = useMemo(
 		() =>
 			composerControls({
@@ -1475,17 +1395,11 @@ export const useComposer = (input: {
 		stop,
 		recall,
 		stopping,
-		slash,
 		answerApproval,
 		answerAsk,
 		voice,
 	};
 };
-
-/** The slash query the composer's draft implies, or `null` when the sheet should
- *  stay shut. Exported so the screen does not re-derive the trigger. */
-export const draftSlashQuery = (draft: string): string | null =>
-	slashQuery(draft);
 
 /** Discards a session's draft AND its envelope. The only caller is an explicit
  *  sign-out or an identity change: never a `401`. `jobId` names a CHILD's

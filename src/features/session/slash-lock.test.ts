@@ -129,7 +129,9 @@ function Host({
 		ended: false,
 		capabilities: null,
 		commands,
-		...(initial === "" ? {} : { editor: { draft, images, setDraft, setImages } }),
+		...(initial === ""
+			? {}
+			: { editor: { draft, images, setDraft, setImages } }),
 	});
 	return null;
 }
@@ -182,7 +184,9 @@ describe("a slash command in flight never locks the composer", () => {
 	it("clear works while the command is hung, and a late reply does not repaint", async () => {
 		const { client, open } = handClient();
 		await act(async () =>
-			root?.render(createElement(Host, { client, initial: "/help", commands: COMMANDS })),
+			root?.render(
+				createElement(Host, { client, initial: "/help", commands: COMMANDS }),
+			),
 		);
 		await settle();
 		await act(async () => c().send());
@@ -206,7 +210,9 @@ describe("a slash command in flight never locks the composer", () => {
 	it("a clear while a hung slash send is in flight leaves nothing to repaint into", async () => {
 		const { client } = handClient();
 		await act(async () =>
-			root?.render(createElement(Host, { client, initial: "/help", commands: COMMANDS })),
+			root?.render(
+				createElement(Host, { client, initial: "/help", commands: COMMANDS }),
+			),
 		);
 		await settle();
 		await act(async () => c().send());
@@ -243,7 +249,7 @@ describe("a refusal keeps the draft and the composer usable", () => {
 					status: 422,
 					serverError: "/language is not available here",
 					envelope: "keep",
-					retry: "manual",
+					retry: "never",
 				}),
 			),
 		);
@@ -292,7 +298,11 @@ describe("send routing is decided by the held catalogue", () => {
 		await settle();
 		await act(async () => c().send());
 		await settle();
-		expect(open[0]?.body).toEqual({ op: "slash_result", command: "h", args: "" });
+		expect(open[0]?.body).toEqual({
+			op: "slash_result",
+			command: "h",
+			args: "",
+		});
 	});
 
 	it("sends a lone unknown /language as an ordinary prompt", async () => {
@@ -320,13 +330,20 @@ describe("send routing is decided by the held catalogue", () => {
 		const { client, open } = handClient();
 		await act(async () =>
 			root?.render(
-				createElement(Host, { client, initial: "/notes is this a path", commands: COMMANDS }),
+				createElement(Host, {
+					client,
+					initial: "/notes is this a path",
+					commands: COMMANDS,
+				}),
 			),
 		);
 		await settle();
 		await act(async () => c().send());
 		await settle();
-		expect(open[0]?.body).toMatchObject({ op: "prompt", text: "/notes is this a path" });
+		expect(open[0]?.body).toMatchObject({
+			op: "prompt",
+			text: "/notes is this a path",
+		});
 	});
 
 	it("treats a /word as text while the catalogue is not loaded yet", async () => {
