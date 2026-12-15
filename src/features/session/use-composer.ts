@@ -142,6 +142,9 @@ export interface ComposerState {
 	/** The instruction retained under an unknown outcome, or `null`. */
 	retained: ContinuationEnvelope | null;
 	sending: boolean;
+	/** True when the × clear must stay disabled: an attachment read or a durable
+	 *  prompt/retry in flight. A slash command in flight does not block it. */
+	clearBlocked: boolean;
 	/** Counts ACCEPTED sends (a prompt, or a typed slash op). The transcript snaps
 	 *  to the end on a change of this, not of `sending`: that flag is also true
 	 *  while Approve/Deny, an ask answer, a retry or a slash TAP is in flight, and
@@ -407,6 +410,12 @@ export const useComposer = (input: {
 	 * for the same hazard; a slash command carries no id to deduplicate on, so here
 	 * it must not be sent twice at all.) */
 	const inFlight = useRef(false);
+	/* True while the in-flight send is a slash command. The reader may clear the
+	 * field while a slash command is hung: nothing durable is at stake (no id to
+	 * replay) and refusing the clear left the composer untappable behind a dead
+	 * request for up to the transport's deadline. */
+	const slashInFlight = useRef(false);
+	const [slashSending, setSlashSending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [notice, setNotice] = useState<string | null>(null);
 	/* Whether the notice painted is the skipped-skill receipt. It describes the
@@ -673,18 +682,30 @@ export const useComposer = (input: {
 				getStartupAuthorization() === authorization;
 			try {
 				if (parsed !== null) {
-					await beforeSend?.();
-					/* No envelope: a slash command carries no durable identity to replay,
-					 * so there is nothing whose outcome could be ambiguous. The send itself
-					 * is `sendSlashCommand` — the SAME call the tap path makes, so typing
-					 * `/help` and tapping `/help` cannot diverge in state, disable or error
-					 * handling. */
-					await sendSlashCommand({
-						client: endpoints,
-						sessionId,
-						request: parsed,
-						effects: { setSending, setError, setDraft },
-					});
+					slashInFlight.current = true;
+					setSlashSending(true);
+					 try {
+					 await beforeSend?.();
+					 /* No envelope: a slash command carries no durable identity to replay,
+					  * so there is nothing whose outcome could be ambiguous. The send itself
+						 * is `sendSlashCommand` — the SAME call the tap path makes, so typing
+						 * `/help` and tapping `/help` cannot diverge in state, disable or error
+						 * handling. */
+						await sendSlashCommand({
+							client: endpoints,
+							sessionId,
+							request: parsed,
+							effects: {
+								setSending,
+								setError,
+								setDraft,
+								stillOwnsDraft: () => draftRef.current.trim() === trimmed,
+							},
+						});
+					} finally {
+						slashInFlight.current = false;
+						setSlashSending(false);
+					}
 					return;
 				}
 				// Reserve a single UUID for tap → hold → replay → transcript. The
@@ -1375,6 +1396,7 @@ export const useComposer = (input: {
 				hasDraft: draft.trim().length > 0,
 				hasImages: images.length > 0,
 				sending,
+				clearBlocked: attaching || (sending && !slashSending),
 				envelopePending: retained !== null,
 				outboxPhase: outboxEntry?.phase ?? null,
 				ended,
@@ -1384,6 +1406,8 @@ export const useComposer = (input: {
 			draft,
 			images.length,
 			sending,
+			slashSending,
+			attaching,
 			retained,
 			outboxEntry,
 			ended,
@@ -1405,9 +1429,11 @@ export const useComposer = (input: {
 			setImages((current) => current.filter((_, at) => at !== index)),
 		clearImages: () => setImages([]),
 		clearUnsentDraft: () => {
-			// A picker/send owns a snapshot while in flight. Never race its completion
+			// A prompt/retry owns a snapshot while in flight: never race its completion
 			// or turn a presentation reset into retirement of an uncertain instruction.
-			if (inFlight.current || attaching) return;
+			// A slash command owns no durable instruction, so the reader's own clear
+			// always works and the late reply is told the draft moved (stillOwnsDraft).
+			if ((inFlight.current && !slashInFlight.current) || attaching) return;
 			setDraft("");
 			setImages([]);
 			setError(null);
@@ -1424,6 +1450,9 @@ export const useComposer = (input: {
 		abandonAttach: attachLatch.abandon,
 		retained,
 		sending,
+		/* A send owns the draft snapshot only for the durable prompt/retry path; a
+		 * slash command in flight never blocks the × clear. */
+		clearBlocked: attaching || (sending && !slashSending),
 		sendMark,
 		error,
 		notice,

@@ -31,6 +31,10 @@ export type SlashSendInput = {
 		setSending: (sending: boolean) => void;
 		setError: (message: string | null) => void;
 		setDraft: (draft: string) => void;
+		/** True while the draft the request was built from is still the one on
+		 *  screen. A clear or edit during the request means its reply must not
+		 *  repaint or clear the next draft (the composer's × stays live in flight). */
+		stillOwnsDraft?: () => boolean;
 		/** The caller's synchronous in-flight guard, released however this ends. */
 		released?: () => void;
 	};
@@ -53,14 +57,15 @@ export const sendSlashCommand = async (
 		 * A refused immediate pick keeps the draft and the row the reader can try
 		 * again. For typed sends the reader may already have dismissed the token
 		 * to write its arguments; a refusal leaves that draft editable. */
-		effects.setDraft("");
+		if (effects.stillOwnsDraft?.() ?? true) effects.setDraft("");
 		return true;
 	} catch (failure) {
-		effects.setError(
-			isRelayError(failure)
-				? failure.displayableMessage
-				: composerCopy().continuationError,
-		);
+		if (effects.stillOwnsDraft?.() ?? true)
+			effects.setError(
+				isRelayError(failure)
+					? failure.displayableMessage
+					: composerCopy().continuationError,
+			);
 		return false;
 	} finally {
 		/* Always, which is the half that makes a second tap safe: the disable is on

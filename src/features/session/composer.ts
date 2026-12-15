@@ -234,6 +234,9 @@ export interface ComposerControls {
 	stopVisible: boolean;
 	/** A send is in flight: the primary reads `…` and is disabled. */
 	sending: boolean;
+	/** True while the × clear must stay disabled: an attachment read or a durable
+	 *  prompt/retry in flight. A slash command in flight does not block it. */
+	clearBlocked: boolean;
 	/** Why the primary is disabled, when the reason is one the reader must be
 	 *  told. `null` when it is disabled for the self-evident reason (no draft). */
 	disabledReason: string | null;
@@ -275,6 +278,9 @@ export interface ComposerControlInput {
 	 *  failure sentence read it, and because an ended session suppresses the
 	 *  aborted-turn Resume affordance (the health sheet owns Resume now). */
 	ended: boolean;
+	/** Whether the × clear must stay disabled: an attachment read or a durable
+	 *  prompt/retry in flight. Omitted, falls back to `sending`. */
+	clearBlocked?: boolean;
 }
 
 /**
@@ -332,6 +338,9 @@ export const composerControls = (
 		},
 		stopVisible: input.streaming && input.connected !== false && !cached,
 		sending: input.sending,
+		/* A durable send owns its draft snapshot; a slash command does not, so
+		 * the reader's clear stays available while one is in flight. */
+		clearBlocked: input.clearBlocked ?? input.sending,
 		/* On an ENDED session the retained card already carries the one sentence
 		 *  (the ended one) and its Retry; a third line saying "resolve the
 		 *  earlier instruction first" under it was the stack UX U7 / design D5

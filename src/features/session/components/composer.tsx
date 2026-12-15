@@ -2237,7 +2237,7 @@ export const Composer = ({
 			<IconButton
 				accessibilityLabel={t("mobile.composer_input.clear_draft")}
 				accessibilityHint={t("mobile.composer_input.clear_draft_hint")}
-				disabled={attaching || controls.sending}
+				disabled={attaching || controls.clearBlocked}
 				onPress={() => {
 					onClearDraft();
 					inputRef.current?.blur();
