@@ -123,6 +123,18 @@
 		"role": "button",
 		"note": "Centred control under the reader's own long message in the transcript, which is shown clipped to its first eight lines under a fade; activating it shows the whole message. Also its screen-reader label. Short, sentence case, no final full stop."
 	},
+	"mobile.session.todos.progress": {
+		"role": "meta",
+		"note": "Compact button beside the work summary that opens the plan. {closed} counts completed and dropped tasks; {total} counts all tasks. Keep the fraction visible."
+	},
+	"mobile.session.todos.more": {
+		"role": "button",
+		"note": "Expands the in-progress plan. {count} is the number of hidden tasks."
+	},
+	"mobile.session.todos.status": {
+		"role": "meta",
+		"note": "Task state announced before the title by a screen reader. Blocked and Dropped are also visible beside the title. Paused means the agent stopped with this task unfinished."
+	},
 	"mobile.session.user_message.show_less": {
 		"role": "button",
 		"note": "The same control once the reader's long message is shown in full; activating it clips the message back to its first eight lines. Also its screen-reader label. Short, sentence case, no final full stop."
