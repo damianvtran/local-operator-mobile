@@ -1242,6 +1242,9 @@ export type CatalogueKey =
 	| "mobile.session.subagent_open_short"
 	| "mobile.session.subagent_split.close"
 	| "mobile.session.subagents_hint"
+	| "mobile.session.todos.more"
+	| "mobile.session.todos.progress"
+	| "mobile.session.todos.status"
 	| "mobile.session.tray.context"
 	| "mobile.session.tray.context_estimate"
 	| "mobile.session.tray.context_short"
@@ -4428,6 +4431,9 @@ export type MessageParams = {
 	"mobile.session.subagent_open_short": NoParams;
 	"mobile.session.subagent_split.close": NoParams;
 	"mobile.session.subagents_hint": NoParams;
+	"mobile.session.todos.more": { count: string | number };
+	"mobile.session.todos.progress": { closed: string | number; total: number };
+	"mobile.session.todos.status": { status: string };
 	"mobile.session.tray.context": { percent: string | number };
 	"mobile.session.tray.context_estimate": { percent: string | number };
 	"mobile.session.tray.context_short": { percent: string | number };
@@ -6203,6 +6209,9 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.subagent_open_short": "open",
 	"mobile.session.subagent_split.close": "Close the subagent pane",
 	"mobile.session.subagents_hint": "Show the subagents",
+	"mobile.session.todos.more": "Show {count} more",
+	"mobile.session.todos.progress": "{closed}/{total, plural, one {# to-do} other {# to-dos}}",
+	"mobile.session.todos.status": "{status, select, pending {Pending} running {In progress} paused {Paused} done {Done} blocked {Blocked} dropped {Dropped} other {Pending}}",
 	"mobile.session.tray.context": "{percent}% context",
 	"mobile.session.tray.context_estimate": "{percent}% context (est.)",
 	"mobile.session.tray.context_short": "{percent}% ctx",
@@ -7963,6 +7972,9 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.subagent_open_short": { role: "button", note: "Visible text of the small control on a subagent's message in the transcript that opens that subagent's own view; screen readers hear mobile.session.subagent_open instead. Shown in lower case beside quiet meta text: keep it one short word, lower case where the script has case, no final full stop." },
 	"mobile.session.subagent_split.close": { role: "button", note: "Accessibility label of the control that closes the side-by-side subagent pane on a tablet and returns to the conversation alone." },
 	"mobile.session.subagents_hint": { role: "help", note: "Accessibility hint of the control that reveals the subagents list; read after its name, never drawn. Imperative, no final full stop." },
+	"mobile.session.todos.more": { role: "button", note: "Expands the in-progress plan. {count} is the number of hidden tasks." },
+	"mobile.session.todos.progress": { role: "meta", note: "Compact button beside the work summary that opens the plan. {closed} counts completed and dropped tasks; {total} counts all tasks. Keep the fraction visible." },
+	"mobile.session.todos.status": { role: "meta", note: "Task state announced before the title by a screen reader. Blocked and Dropped are also visible beside the title. Paused means the agent stopped with this task unfinished." },
 	"mobile.session.tray.context": { role: "meta", note: "Activity tray fact: how full the model's context window is. {percent} is a whole number; keep the percent sign. Lower case \"context\"." },
 	"mobile.session.tray.context_estimate": { role: "meta", note: "Context-window fact when the percentage is an estimate. \"est.\" abbreviates \"estimated\". Keep the parentheses." },
 	"mobile.session.tray.context_short": { role: "meta", note: "Short form of the context-window fact. \"ctx\" is a standard abbreviation of \"context\"; use the language's own short form. Where the language has no native abbreviation, use the FULL form's wording unchanged rather than leaving the English \"ctx\": the short form only renders in full-width rows (the More sheet Context row and the status sheet, value cell 318 pt at 390 pt wide), so brevity is not needed. Shipped: es and vi keep the short form a byte-copy of the full form; fr keeps \"ctx\", which reads as the French abbreviation of \"contexte\"." },
@@ -9737,6 +9749,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "abrir",
 		"mobile.session.subagent_split.close": "Cerrar el panel del subagente",
 		"mobile.session.subagents_hint": "Mostrar los subagentes",
+		"mobile.session.todos.more": "Mostrar {count} más",
+		"mobile.session.todos.progress": "{closed}/{total, plural, one {# tarea} many {# de tareas} other {# tareas}}",
+		"mobile.session.todos.status": "{status, select, pending {Pendiente} running {En curso} paused {En pausa} done {Completada} blocked {Bloqueada} dropped {Descartada} other {Pendiente}}",
 		"mobile.session.tray.context": "{percent}% de contexto",
 		"mobile.session.tray.context_estimate": "{percent}% de contexto (aprox.)",
 		"mobile.session.tray.context_short": "{percent}% de contexto",
@@ -11495,6 +11510,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "ouvrir",
 		"mobile.session.subagent_split.close": "Fermer le volet du sous-agent",
 		"mobile.session.subagents_hint": "Afficher les sous-agents",
+		"mobile.session.todos.more": "Afficher {count} de plus",
+		"mobile.session.todos.progress": "{closed}/{total, plural, one {# tâche} many {# de tâches} other {# tâches}}",
+		"mobile.session.todos.status": "{status, select, pending {En attente} running {En cours} paused {En pause} done {Terminée} blocked {Bloquée} dropped {Abandonnée} other {En attente}}",
 		"mobile.session.tray.context": "{percent} % du contexte",
 		"mobile.session.tray.context_estimate": "{percent} % du contexte (estim.)",
 		"mobile.session.tray.context_short": "{percent} % ctx",
@@ -13253,6 +13271,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "खोलें",
 		"mobile.session.subagent_split.close": "सबएजेंट पैनल बंद करें",
 		"mobile.session.subagents_hint": "उप-एजेंट दिखाएँ",
+		"mobile.session.todos.more": "{count} और दिखाएँ",
+		"mobile.session.todos.progress": "{closed}/{total, plural, one {# कार्य} other {# कार्य}}",
+		"mobile.session.todos.status": "{status, select, pending {लंबित} running {जारी} paused {रुका हुआ} done {पूरा हुआ} blocked {अटका} dropped {छोड़ा गया} other {लंबित}}",
 		"mobile.session.tray.context": "{percent}% संदर्भ",
 		"mobile.session.tray.context_estimate": "{percent}% संदर्भ (अनुमानित)",
 		"mobile.session.tray.context_short": "{percent}% संद॰",
@@ -15011,6 +15032,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "открыть",
 		"mobile.session.subagent_split.close": "Закрыть панель субагента",
 		"mobile.session.subagents_hint": "Показать субагентов",
+		"mobile.session.todos.more": "Показать ещё {count}",
+		"mobile.session.todos.progress": "{closed}/{total, plural, one {# задача} few {# задачи} many {# задач} other {# задачи}}",
+		"mobile.session.todos.status": "{status, select, pending {В ожидании} running {В работе} paused {Приостановлена} done {Выполнена} blocked {Заблокирована} dropped {Снята} other {В ожидании}}",
 		"mobile.session.tray.context": "{percent}% контекста",
 		"mobile.session.tray.context_estimate": "{percent}% контекста (прибл.)",
 		"mobile.session.tray.context_short": "{percent}% конт.",
@@ -16769,6 +16793,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "کھولیں",
 		"mobile.session.subagent_split.close": "سب ایجنٹ پین بند کریں",
 		"mobile.session.subagents_hint": "ذیلی ایجنٹس دکھائیں",
+		"mobile.session.todos.more": "مزید {count} دکھائیں",
+		"mobile.session.todos.progress": "{closed}/{total, plural, one {# کام} other {# کام}}",
+		"mobile.session.todos.status": "{status, select, pending {زیر التوا} running {جاری} paused {موقوف} done {مکمل} blocked {مسدود} dropped {چھوڑ دیا گیا} other {زیر التوا}}",
 		"mobile.session.tray.context": "{percent}% سیاق",
 		"mobile.session.tray.context_estimate": "{percent}% سیاق (تخمینی)",
 		"mobile.session.tray.context_short": "{percent}% سیاق",
@@ -18527,6 +18554,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "mở",
 		"mobile.session.subagent_split.close": "Đóng ngăn tác tử con",
 		"mobile.session.subagents_hint": "Hiện các tác nhân con",
+		"mobile.session.todos.more": "Xem thêm {count} việc",
+		"mobile.session.todos.progress": "{closed}/{total, plural, other {# việc}}",
+		"mobile.session.todos.status": "{status, select, pending {Đang chờ} running {Đang làm} paused {Tạm dừng} done {Đã xong} blocked {Bị chặn} dropped {Đã bỏ} other {Đang chờ}}",
 		"mobile.session.tray.context": "{percent}% ngữ cảnh",
 		"mobile.session.tray.context_estimate": "{percent}% ngữ cảnh (ước tính)",
 		"mobile.session.tray.context_short": "{percent}% ngữ cảnh",
@@ -20285,6 +20315,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.subagent_open_short": "打开",
 		"mobile.session.subagent_split.close": "关闭子代理面板",
 		"mobile.session.subagents_hint": "显示子智能体",
+		"mobile.session.todos.more": "再显示{count}项",
+		"mobile.session.todos.progress": "{closed}/{total, plural, other {#项待办}}",
+		"mobile.session.todos.status": "{status, select, pending {待处理} running {进行中} paused {已暂停} done {已完成} blocked {受阻} dropped {已取消} other {待处理}}",
 		"mobile.session.tray.context": "上下文{percent}%",
 		"mobile.session.tray.context_estimate": "上下文{percent}%（估算）",
 		"mobile.session.tray.context_short": "上下文{percent}%",
