@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { DispatchClosedError } from "@/relay/command-lifecycle";
-import { RelayError } from "@/relay/errors";
+import { RelayError, relayErrorFromResponse } from "@/relay/errors";
 import { hdPhoto } from "@/testing/hd-photo";
 import { StartupCoordinator, type StartupRecord } from "./startup-coordinator";
 import { startupEchoes } from "./startup-echoes";
@@ -17,7 +17,9 @@ const deferred = <T>() => {
 	void promise.catch(() => undefined);
 	return { promise, resolve, reject };
 };
-const setup = (saved: StartupRecord | null = null) => {
+const setup = (saved: StartupRecord | null = null, keyed = false) => {
+	const release = vi.fn();
+	const begin = vi.fn(() => release);
 	let disk = saved;
 	let valid = true;
 	let counter = 0;
@@ -56,10 +58,14 @@ const setup = (saved: StartupRecord | null = null) => {
 			});
 		},
 	);
+	const resumeSession = vi.fn(async (session_id: string) => ({ session_id }));
 	const checkpoint = vi.fn();
 	const coordinator = new StartupCoordinator("authorization-a/server-a", {
 		store,
 		checkpointDraft: checkpoint,
+		resumeSession,
+		canKeyStart: () => keyed,
+		beginBackgroundTask: begin,
 		start,
 		send,
 		isCurrent: () => valid,
@@ -68,6 +74,9 @@ const setup = (saved: StartupRecord | null = null) => {
 	});
 	return {
 		coordinator,
+		begin,
+		resumeSession,
+		release,
 		checkpoint,
 		store,
 		start,
@@ -223,11 +232,14 @@ describe("durable provisional conversation", () => {
 			model_id: "chosen",
 		});
 		await x.coordinator.flush();
-		expect(x.start).toHaveBeenCalledExactlyOnceWith({
-			cwd: "/home/fixture",
-			provider: "test",
-			model_id: "chosen",
-		});
+		expect(x.start).toHaveBeenCalledExactlyOnceWith(
+			{
+				cwd: "/home/fixture",
+				provider: "test",
+				model_id: "chosen",
+			},
+			expect.any(Function),
+		);
 		expect(x.send).not.toHaveBeenCalled();
 	});
 
@@ -369,6 +381,191 @@ describe("durable provisional conversation", () => {
 		expect(x.coordinator.snapshot().error).toContain("save");
 	});
 
+	it("holds send grace until a delayed initial folder arrives, even after lock", async () => {
+		const x = setup(null, true);
+		await x.coordinator.ready;
+		x.coordinator.edit("before configuration", []);
+		await x.coordinator.enqueue();
+		x.coordinator.setForeground(false);
+		await x.coordinator.settled();
+		expect(x.release).not.toHaveBeenCalled();
+		x.create.resolve({ session_id: "exact" });
+		await x.coordinator.configure({ cwd: "/fixture" });
+		await x.coordinator.settled();
+		expect(x.admissions.map((m) => m.text)).toEqual(["before configuration"]);
+		expect(x.release).toHaveBeenCalledOnce();
+	});
+	it("releases the photo admission if locking freezes animation frames", async () => {
+		vi.stubGlobal("requestAnimationFrame", vi.fn());
+		try {
+			const x = setup(null, true);
+			await x.coordinator.ready;
+			await x.coordinator.configure({ cwd: "/fixture" });
+			x.coordinator.edit("photo", [
+				{ mime_type: "image/png", data_b64: "YWJj" },
+			]);
+			const saved = x.coordinator.enqueue();
+			x.coordinator.setForeground(false);
+			x.create.resolve({ session_id: "exact" });
+			await saved;
+			await x.coordinator.settled();
+			expect(x.admissions[0]?.images).toEqual([
+				{ mime_type: "image/png", data_b64: "YWJj" },
+			]);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+	it.each(["retry", "pause", "restore", "discard"])(
+		"a keyed timeout respects %s during backoff",
+		async (action) => {
+			vi.useFakeTimers();
+			try {
+				const x = setup(null, true);
+				x.setStart(async (call) => {
+					if (call === 1) throw new RelayError("transport", "dropped");
+					return { session_id: "same" };
+				});
+				await x.coordinator.ready;
+				await x.coordinator.configure({ cwd: "/fixture" });
+				x.coordinator.edit("first", []);
+				await x.coordinator.enqueue();
+				await x.coordinator.settled();
+				expect(x.selections).toHaveLength(1);
+				if (action === "pause") x.coordinator.pause();
+				if (action === "restore")
+					expect(await x.coordinator.restoreQueueToDraft()).toBe(true);
+				if (action === "discard")
+					expect(await x.coordinator.discardQueue()).toBe(true);
+				if (action !== "retry") expect(x.release).toHaveBeenCalledOnce();
+				await vi.advanceTimersByTimeAsync(2500);
+				await x.coordinator.settled();
+				expect(x.selections).toEqual(
+					action === "retry"
+						? [x.selections[0], x.selections[0]]
+						: [x.selections[0]],
+				);
+				expect(x.admissions).toHaveLength(action === "retry" ? 1 : 0);
+				expect(x.release).toHaveBeenCalledOnce();
+			} finally {
+				vi.useRealTimers();
+			}
+		},
+	);
+	it("finishes the admitted message after immediate lock, and releases grace after the ACK", async () => {
+		const x = setup(null, true);
+		await x.coordinator.ready;
+		await x.coordinator.configure({ cwd: "/fixture" });
+		x.coordinator.edit("finish this", []);
+		const admission = x.coordinator.enqueue();
+		expect(x.begin).toHaveBeenCalledOnce();
+		x.coordinator.setForeground(false);
+		await admission;
+		await x.entered.promise;
+		expect(x.release).not.toHaveBeenCalled();
+		x.create.resolve({ session_id: "s" });
+		await x.coordinator.settled();
+		expect(x.admissions.map((m) => m.text)).toEqual(["finish this"]);
+		expect(x.disk()?.queue).toEqual([]);
+		expect(x.release).toHaveBeenCalledOnce();
+	});
+	it("persists a held receipt, resumes only that SID and never drains on an identity mismatch", async () => {
+		const x = setup(null, true);
+		await x.coordinator.ready;
+		await x.coordinator.configure({ cwd: "/fixture" });
+		x.coordinator.edit("only here", []);
+		await x.coordinator.enqueue();
+		const session_id = "abcdef123456";
+		x.create.reject(
+			relayErrorFromResponse({
+				status: 409,
+				header: () => null,
+				body: { code: "create_indeterminate", session_id },
+			}),
+		);
+		await x.coordinator.settled();
+		expect(x.disk()).toMatchObject({
+			phase: "unconfirmed",
+			sessionId: null,
+			recoverySessionId: session_id,
+		});
+		const y = setup(x.disk(), true);
+		await y.coordinator.ready;
+		y.coordinator.resume();
+		expect(y.resumeSession).not.toHaveBeenCalled();
+		y.resumeSession.mockResolvedValueOnce({ session_id: "123456abcdef" });
+		await y.coordinator.retry();
+		await y.coordinator.settled();
+		expect(y.send).not.toHaveBeenCalled();
+		expect(y.disk()?.recoverySessionId).toBe(session_id);
+		expect(y.coordinator.snapshot().error).toContain("Reconnect");
+		await y.coordinator.retry();
+		await y.coordinator.settled();
+		expect(y.start).not.toHaveBeenCalled();
+		expect(y.resumeSession.mock.calls.map(([id]) => id)).toEqual([
+			session_id,
+			session_id,
+		]);
+		expect(y.admissions).toHaveLength(1);
+		expect(y.disk()?.sessionId).toBe(session_id);
+		expect(y.disk()?.recoverySessionId).toBeUndefined();
+	});
+	it("preserves a keyed body and FIFO through response loss, relaunch and a double Retry", async () => {
+		const x = setup(null, true);
+		await x.coordinator.ready;
+		const selection = {
+			cwd: "/fixture",
+			provider: "p",
+			model_id: "m",
+			effort: "high",
+			team: "team",
+		};
+		await x.coordinator.configure(selection);
+		x.coordinator.edit("first", [{ mime_type: "image/png", data_b64: "YWJj" }]);
+		await x.coordinator.enqueue();
+		await x.entered.promise;
+		const reservation = x.disk();
+		expect(reservation?.createRequestId).toBeTruthy();
+		expect(x.selections[0]).toEqual({
+			...selection,
+			create_request_id: reservation?.createRequestId,
+		});
+		x.create.reject(new Error("lost reply"));
+		await x.coordinator.settled();
+		expect(x.coordinator.snapshot().phase).toBe("unconfirmed");
+		for (const disk of [reservation, x.disk()]) {
+			const y = setup(disk, true);
+			await y.coordinator.ready;
+			y.coordinator.edit("later unsent", []);
+			y.create.resolve({ session_id: "exact" });
+			await Promise.all([y.coordinator.retry(), y.coordinator.retry()]);
+			await y.coordinator.settled();
+			expect(y.selections).toEqual(x.selections);
+			expect(y.admissions).toEqual([
+				{
+					text: "first",
+					images: reservation?.queue[0]?.images,
+					id: reservation?.queue[0]?.command_id,
+				},
+			]);
+			expect(y.disk()?.draft.text).toBe("later unsent");
+		}
+	});
+	it("never downgrades a saved key on an older computer, even on explicit retry", async () => {
+		const x = setup(null, true);
+		await x.coordinator.ready;
+		await x.coordinator.configure({ cwd: "/fixture" });
+		x.coordinator.edit("kept", []);
+		await x.coordinator.enqueue();
+		x.create.reject(new Error("response lost"));
+		await x.coordinator.settled();
+		const y = setup(x.disk(), false);
+		await y.coordinator.ready;
+		await y.coordinator.retry(true);
+		await y.coordinator.settled();
+		expect(y.start).not.toHaveBeenCalled();
+		expect(y.coordinator.snapshot().createRequestId).toBeTruthy();
+	});
 	it("holds a lost legacy create response across restore, never guesses a SID or retries", async () => {
 		const x = setup();
 		await x.coordinator.ready;
@@ -651,7 +848,6 @@ describe("a refused create is recoverable", () => {
  */
 describe("a sign-out refusal is not an ambiguous delivery", () => {
 	it("returns the message to the editor when dispatch is closed", async () => {
-		const x = setup();
 		const session = setup();
 		await session.coordinator.ready;
 		await session.coordinator.configure({ cwd: "/home/fixture" });
@@ -696,7 +892,7 @@ describe("a queue that cannot drain is not a dead end", () => {
 		expect(x.coordinator.snapshot().queue).toHaveLength(1);
 		expect(x.coordinator.snapshot().draft.text).toBe("second");
 		expect(x.coordinator.snapshot().error).toContain(
-			"never confirmed as started",
+			"The first chat may be empty",
 		);
 	});
 
@@ -715,6 +911,27 @@ describe("a queue that cannot drain is not a dead end", () => {
 		expect(x.disk()?.draft.text).toBe("second\n\nfirst");
 	});
 
+	it("sends a stuck legacy queue in a new chat only on the named action", async () => {
+		const x = await unconfirmed();
+		const id = x.disk()?.queue[0]?.command_id;
+		x.coordinator.edit("later", []);
+		x.setStart(async () => ({ session_id: "fresh" }));
+		await x.coordinator.retry(true);
+		await x.coordinator.settled();
+		expect(x.admissions).toEqual([{ id, text: "first" }]);
+		expect(x.disk()?.draft.text).toBe("later");
+	});
+	it("lets Send recover a legacy draft already moved out of the queue, without the pencil", async () => {
+		const x = await unconfirmed();
+		await x.coordinator.restoreQueueToDraft();
+		const y = setup(x.disk(), true);
+		await y.coordinator.ready;
+		y.create.resolve({ session_id: "new" });
+		await y.coordinator.enqueue();
+		await y.coordinator.settled();
+		expect(y.admissions.map((row) => row.text)).toEqual(["first"]);
+		expect(y.disk()?.draft.text).toBe("");
+	});
 	it("discards only on an explicit word", async () => {
 		const x = setup();
 		await x.coordinator.ready;
@@ -743,7 +960,7 @@ describe("queue surgery is refused while a send is in flight", () => {
 		const gate = new Promise<void>((done) => {
 			release = done;
 		});
-		x.send.mockImplementation(async (id: string, message) => {
+		x.send.mockImplementation(async (_id: string, message) => {
 			await gate;
 			x.admissions.push({ id: message.command_id, text: message.text });
 		});

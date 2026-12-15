@@ -508,6 +508,13 @@ export default function Home({
 	const needsRecovery = ["refused", "blocked", "unconfirmed"].includes(
 		startup.snapshot.phase,
 	);
+	const unconfirmed = startup.snapshot.phase === "unconfirmed";
+	const heldQueue = startup.snapshot.queue.length > 0;
+	const legacyStart = unconfirmed && !startup.snapshot.createRequestId;
+	const resumeStart = unconfirmed && !!startup.snapshot.recoverySessionId;
+	const retryStart =
+		(unconfirmed && (heldQueue || draft.trim() !== "" || images.length > 0)) ||
+		(startup.snapshot.phase === "refused" && heldQueue);
 	const queueLine = startupQueueState(
 		startup.snapshot.phase,
 		startup.snapshot.sessionId,
@@ -890,7 +897,9 @@ export default function Home({
 				 * otherwise, and the word lives in the accessible label. */
 				label: "↑",
 				op: "prompt",
-				disabled: draft.trim() === "" && images.length === 0,
+				disabled:
+					(unconfirmed && heldQueue) ||
+					(draft.trim() === "" && images.length === 0),
 				accessibilityLabel: starting ? "Queue message" : "Send message",
 			},
 			stopVisible: running,
@@ -905,7 +914,16 @@ export default function Home({
 		}),
 		/* See the trigger note above: `t()` reads the locale live, so the rendered
 		 * sentence must be recomputed when `language` changes. */
-		[connected, draft, images.length, starting, running, language],
+		[
+			connected,
+			draft,
+			images.length,
+			starting,
+			running,
+			language,
+			unconfirmed,
+			heldQueue,
+		],
 	);
 
 	/* `language` IS a dependency now: the two "nothing chosen" states show a catalogue
@@ -1157,18 +1175,44 @@ export default function Home({
 								accessibilityLiveRegion="polite"
 								className="text-body-sm text-ink-muted"
 							>
-								{queueLine}
+								{unconfirmed
+									? (startup.snapshot.error ?? queueLine)
+									: queueLine}
 							</Text>
 						) : null}
-						{startup.snapshot.queue.length > 0 ? (
-							<Button
-								label={t("mobile.home.queue.view")}
-								variant="quiet"
-								size="sm"
-								testID={CONTROL.startupViewQueue}
-								onPress={() => setQueueOpen(true)}
-							/>
-						) : null}
+						<View className="flex-row flex-wrap items-center gap-x-2">
+							{retryStart ? (
+								<Button
+									label={
+										resumeStart
+											? t("mobile.home.startup_queue.resume_send")
+											: legacyStart
+												? t("mobile.home.startup_queue.send_new")
+												: t("mobile.session.outbox.retry")
+									}
+									variant="outline"
+									size="sm"
+									testID={CONTROL.startupRetry}
+									disabled={!connected || !startup.coordinator}
+									onPress={
+										!heldQueue
+											? () => sendFromHome(voice, send)
+											: legacyStart
+												? startup.sendInNewChat
+												: startup.retry
+									}
+								/>
+							) : null}
+							{heldQueue ? (
+								<Button
+									label={t("mobile.home.queue.view")}
+									variant="quiet"
+									size="sm"
+									testID={CONTROL.startupViewQueue}
+									onPress={() => setQueueOpen(true)}
+								/>
+							) : null}
+						</View>
 					</View>
 				) : null}
 
@@ -1300,13 +1344,18 @@ export default function Home({
 					}
 					notice={null}
 					onRetry={startup.retry}
-					error={startup.snapshot.error ?? composerError}
+					error={
+						unconfirmed
+							? composerError
+							: (startup.snapshot.error ?? composerError)
+					}
 					/* The attach/paste line is the reader's to dismiss, as on the session
 					 *  view. Offered only while it is the line SHOWN: a startup error
 					 *  outranks it above, and a Dismiss that cleared the hidden line
 					 *  would be a control that visibly does nothing. */
 					onDismissError={
-						startup.snapshot.error == null && composerError !== null
+						(unconfirmed || startup.snapshot.error == null) &&
+						composerError !== null
 							? () => setComposerError(null)
 							: undefined
 					}

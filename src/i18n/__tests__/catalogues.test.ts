@@ -181,8 +181,9 @@ const NAMESPACES = [
 		 *  for the pill, the "Start this chat with" sheet and its refusals, and 1
 		 *  from its round-1 remediation (`refused_connecting`, F2): 66 + 26.
 		 *  98 with the folder sheet's full-path header label, its spoken form and
-		 *  its read-only line (issue #325): 95 + 3. */
-		expected: 98,
+		 *  its read-only line (issue #325): 95 + 3.
+		 *  106 with the eight startup recovery messages and actions. */
+		expected: 106,
 	},
 	{
 		/* The Past sessions screen: its search field's label and its empty

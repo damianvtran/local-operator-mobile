@@ -87,6 +87,10 @@ export interface TransferRequest {
 	request_id?: string;
 }
 
+/** A creation key is transport identity, never an editable picker field. */
+export type StartupRequest = StartSessionRequest & {
+	create_request_id?: string;
+};
 export interface StartSessionRequest {
 	cwd?: string;
 	provider?: string;
@@ -1480,12 +1484,15 @@ export class RelayEndpoints {
 	 *  resolved temp dir; anything else is a `400` the caller should surface as a
 	 *  validation error rather than a transport failure. */
 	async startSession(
-		request: StartSessionRequest,
+		request: StartupRequest,
+		options?: { beforeDispatch?: () => void; timeoutMs?: number },
 	): Promise<Payload<"startSession">> {
 		const created = await this.http.json("startSession", {
 			method: "POST",
 			path: "/api/sessions/start",
 			body: request,
+			beforeDispatch: options?.beforeDispatch,
+			timeoutMs: options?.timeoutMs,
 		});
 		// The first photo can precede the list frame for this local session.
 		this.startedHere.add(created.session_id);
@@ -1495,11 +1502,15 @@ export class RelayEndpoints {
 	/** Resumes a past conversation. **Does NOT restore its cwd** — the runtime
 	 *  starts at the account home (`daemon.py:4230-4231`), so the caller must not
 	 *  promise otherwise. */
-	async resumeSession(sessionId: string): Promise<Payload<"resumeSession">> {
+	async resumeSession(
+		sessionId: string,
+		options?: { beforeDispatch: () => void; timeoutMs: number },
+	): Promise<Payload<"resumeSession">> {
 		return this.http.json("resumeSession", {
 			method: "POST",
 			path: "/api/sessions/resume",
 			body: { session_id: sessionId },
+			...options,
 		});
 	}
 
