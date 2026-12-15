@@ -60,7 +60,7 @@ describe("a tapped slash command is sent like any other send", () => {
 			effects: e.effects,
 		});
 		expect(relay.sent).toEqual([
-			{ sessionId: "s1", body: { op: "slash", command: "help", args: "" } },
+			{ sessionId: "s1", body: { op: "slash_result", command: "help", args: "" } },
 		]);
 	});
 

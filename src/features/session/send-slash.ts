@@ -48,11 +48,19 @@ export const sendSlashCommand = async (
 	effects.setSending(true);
 	effects.setError(null);
 	try {
-		await input.client.command(input.sessionId, {
-			op: "slash",
+		const ack = await input.client.command(input.sessionId, {
+			op: "slash_result",
 			command: input.request.command,
 			args: input.request.args,
 		});
+		/* The routed op answers 200 with `refused: true` when the command ran and
+		 * declined (a bad argument, a command this session cannot do): the draft is
+		 * the reader's to fix, exactly as on the 422 path. */
+		if (ack.refused === true) {
+			if (effects.stillOwnsDraft?.() ?? true)
+				effects.setError(ack.detail || composerCopy().continuationError);
+			return false;
+		}
 		/* Clearing the draft closes any sheet still open after an immediate pick.
 		 * A refused immediate pick keeps the draft and the row the reader can try
 		 * again. For typed sends the reader may already have dismissed the token

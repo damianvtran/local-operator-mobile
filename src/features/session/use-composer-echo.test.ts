@@ -134,12 +134,14 @@ function Host({
 	streaming,
 	ended,
 	slashRefusal = null,
+	commands = [],
 }: {
 	client: RelayEndpoints | null;
 	initial: string;
 	streaming: boolean;
 	ended: boolean;
 	slashRefusal?: null | string;
+	commands?: readonly SlashCommand[];
 }) {
 	const [draft, setDraft] = useState(initial);
 	const [images, setImages] = useState<PromptImage[]>([]);
@@ -165,6 +167,7 @@ function Host({
 		capabilities: null,
 		editor: { draft, images, setDraft, setImages },
 		slashRefusal,
+		commands,
 	});
 	rows = usePendingEchoes(SID, []);
 	return null;
@@ -992,6 +995,14 @@ describe("useComposer's remote slash refusal (PR #271 R1-1/U2)", () => {
 					streaming: false,
 					ended: false,
 					slashRefusal: refusal,
+					commands: [
+						{
+							name: "compact",
+							description: "Summarise the conversation so far",
+							aliases: [],
+							arguments: "none",
+						},
+					],
 				}),
 			),
 		);
@@ -1519,7 +1530,7 @@ describe("the send mark (code review round 2, m1)", () => {
 		const onFillOnly = vi.fn<(draft: string) => void>();
 		await act(async () => c().slash(compact, onFillOnly));
 		await settle();
-		expect(open[2]?.body.op).toBe("slash");
+		expect(open[2]?.body.op).toBe("slash_result");
 		expect(c().sending).toBe(true);
 		expect(c().sendMark).toBe(mark);
 		await act(async () => open[2]?.resolve({}));

@@ -56,7 +56,7 @@ import {
 	wantsSkillExpansion,
 } from "@/features/session/skills/skill-send";
 import {
-	parseSlashDraft,
+	parseKnownSlashDraft,
 	slashQuery,
 	slashTap,
 	slashTapRequest,
@@ -90,6 +90,9 @@ import {
 	resetOnEmptyDraft,
 	resetOnSessionSwitch,
 } from "@/stt/dictation";
+
+/* Stable empty fallback: a new array per render would invalidate `runSend`. */
+const EMPTY_COMMANDS: readonly SlashCommand[] = [];
 
 /**
  * The composer's state, and the one rule it exists to keep: **a typed instruction
@@ -276,6 +279,11 @@ export const useComposer = (input: {
 	 *  (`capabilities.skill_invocation` and a local conversation). Off, no send
 	 *  ever carries `expand_skills`. */
 	expandSkills?: boolean;
+	/** The relay's slash-command catalogue the phone holds (`GET /api/commands`).
+	 *  Only a leading `/word` naming a command here (or an alias) runs as a
+	 *  command; anything else is ordinary prose. Empty until the read lands, so
+	 *  an unloaded `/word` sends as text rather than being held. */
+	commands?: readonly SlashCommand[];
 	/** An adopted provisional editor keeps its identity while this host adds the
 	 * normal session actions, dictation and slash controls around it. */
 	editor?: {
@@ -307,6 +315,7 @@ export const useComposer = (input: {
 	 * sheet, not run on the root. Typed slash text goes to the child verbatim. */
 	const slashRefusal = jobId !== null ? null : (input.slashRefusal ?? null);
 	const expandSkills = input.expandSkills === true;
+	const commands = input.commands ?? EMPTY_COMMANDS;
 	const cached = input.cached === true;
 	const awaitingVisit = input.awaitingVisit === true;
 	const canActOnVisit = input.canActOnVisit;
@@ -615,7 +624,7 @@ export const useComposer = (input: {
 			if (
 				slashRefusal !== null &&
 				imagesRef.current.length === 0 &&
-				parseSlashDraft(draftRef.current.trim()) !== null
+				parseKnownSlashDraft(draftRef.current.trim(), commands) !== null
 			) {
 				setNotice(null);
 				setError(slashRefusal);
@@ -642,12 +651,14 @@ export const useComposer = (input: {
 				imagesRef.current.length > 0
 					? imagesRef.current.map((image) => ({ ...image }))
 					: undefined;
-			/* A slash draft is the slash op, and only when there is no attachment: a
-			 * `/foo` caption with an image is a prompt with a slash in it. Never for
-			 * a child (see `slashRefusal` above): its text is its text. */
+			/* A slash draft is a command ONLY when the held catalogue names its first
+			 * word (or alias), and only when there is no attachment: a `/foo` caption
+			 * with an image is a prompt with a slash in it. Never for a child (see
+			 * `slashRefusal` above): its text is its text. An unrecognised `/word` is
+			 * plain text and sends as a prompt. */
 			const parsed =
 				payloadImages === undefined && jobId === null
-					? parseSlashDraft(trimmed)
+					? parseKnownSlashDraft(trimmed, commands)
 					: null;
 			/* The child target, from the press-time snapshot (§3.1): `resume` ONLY
 			 * when the frame the reader pressed on showed the child settled or
@@ -888,6 +899,7 @@ export const useComposer = (input: {
 			beforeSend,
 			onSendFailed,
 			expandSkills,
+			commands,
 			jobId,
 			sessionId,
 		],

@@ -112,6 +112,37 @@ export const parseSlashDraft = (
 	};
 };
 
+/**
+ * Whether the catalogue the phone HOLDS names this command (by name or alias).
+ *
+ * A leading `/word` is a command only when the relay's own list says it is:
+ * anything else — `/language` against a catalogue that lacks it, a path, a
+ * headline — is ordinary prose and must send as a prompt. Before the catalogue
+ * loads nothing is known, and "plain text" is the safe answer (a draft is never
+ * held back on a guess).
+ */
+export const isKnownCommand = (
+	query: string,
+	commands: readonly SlashCommand[],
+): boolean => {
+	const needle = query.toLowerCase();
+	return commands.some(
+		(command) =>
+			command.name.toLowerCase() === needle ||
+			command.aliases.some((alias) => alias.toLowerCase() === needle),
+	);
+};
+
+/** `parseSlashDraft`, but only when the held catalogue knows the command. */
+export const parseKnownSlashDraft = (
+	text: string,
+	commands: readonly SlashCommand[],
+): { command: string; args: string } | null => {
+	const parsed = parseSlashDraft(text);
+	if (parsed === null || !isKnownCommand(parsed.command, commands)) return null;
+	return parsed;
+};
+
 /* ------------------------------------------------------------------ the filter */
 
 export interface RankedCommand {

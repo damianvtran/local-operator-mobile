@@ -85,12 +85,35 @@ let composer: ComposerState | null = null;
 
 /** No adopted editor: the hook drives its own draft from storage, which is what
  *  a cold launch does. */
+type Cmd = {
+	name: string;
+	aliases: string[];
+	description: string;
+	arguments: "none" | "optional" | "required";
+};
+const COMMANDS: Cmd[] = [
+	{
+		name: "help",
+		aliases: ["h"],
+		description: "Show help",
+		arguments: "none",
+	},
+	{
+		name: "language",
+		aliases: ["lang"],
+		description: "Set language",
+		arguments: "optional",
+	},
+];
+
 function Host({
 	client,
 	initial = "",
+	commands = [],
 }: {
 	client: RelayEndpoints | null;
 	initial?: string;
+	commands?: Cmd[];
 }) {
 	const [draft, setDraft] = useState(initial);
 	const [images, setImages] = useState<PromptImage[]>([]);
@@ -105,6 +128,7 @@ function Host({
 		streaming: false,
 		ended: false,
 		capabilities: null,
+		commands,
 		...(initial === "" ? {} : { editor: { draft, images, setDraft, setImages } }),
 	});
 	return null;
@@ -158,7 +182,7 @@ describe("a slash command in flight never locks the composer", () => {
 	it("clear works while the command is hung, and a late reply does not repaint", async () => {
 		const { client, open } = handClient();
 		await act(async () =>
-			root?.render(createElement(Host, { client, initial: "/help" })),
+			root?.render(createElement(Host, { client, initial: "/help", commands: COMMANDS })),
 		);
 		await settle();
 		await act(async () => c().send());
@@ -182,7 +206,7 @@ describe("a slash command in flight never locks the composer", () => {
 	it("a clear while a hung slash send is in flight leaves nothing to repaint into", async () => {
 		const { client } = handClient();
 		await act(async () =>
-			root?.render(createElement(Host, { client, initial: "/help" })),
+			root?.render(createElement(Host, { client, initial: "/help", commands: COMMANDS })),
 		);
 		await settle();
 		await act(async () => c().send());
@@ -200,12 +224,19 @@ describe("a refusal keeps the draft and the composer usable", () => {
 	it("422 keeps the draft, shows the sentence and releases the latches", async () => {
 		const { client, open } = handClient();
 		await act(async () =>
-			root?.render(createElement(Host, { client, initial: "/language" })),
+			root?.render(
+				createElement(Host, {
+					client,
+					initial: "/language",
+					commands: COMMANDS,
+				}),
+			),
 		);
 		await settle();
 		await act(async () => c().send());
 		await settle();
 		expect(open).toHaveLength(1);
+		expect(open[0]?.body.op).toBe("slash_result");
 		await act(async () =>
 			open[0]?.reject(
 				new RelayError("rejected", "/language is not available here", {
@@ -224,5 +255,128 @@ describe("a refusal keeps the draft and the composer usable", () => {
 		await act(async () => c().send());
 		await settle();
 		expect(open).toHaveLength(2);
+	});
+});
+
+describe("send routing is decided by the held catalogue", () => {
+	it("runs a known command as slash_result, keeps no command text in a message", async () => {
+		const { client, open } = handClient();
+		await act(async () =>
+			root?.render(
+				createElement(Host, { client, initial: "/help", commands: COMMANDS }),
+			),
+		);
+		await settle();
+		await act(async () => c().send());
+		await settle();
+		expect(open).toHaveLength(1);
+		expect(open[0]?.body).toEqual({
+			op: "slash_result",
+			command: "help",
+			args: "",
+		});
+		await act(async () => open[0]?.resolve({ ok: true, detail: "ran /help" }));
+		await settle();
+		// The command text never becomes a prompt, and the draft clears.
+		expect(open).toHaveLength(1);
+		expect(c().draft).toBe("");
+	});
+
+	it("routes a known alias to the command it names", async () => {
+		const { client, open } = handClient();
+		await act(async () =>
+			root?.render(
+				createElement(Host, { client, initial: "/h", commands: COMMANDS }),
+			),
+		);
+		await settle();
+		await act(async () => c().send());
+		await settle();
+		expect(open[0]?.body).toEqual({ op: "slash_result", command: "h", args: "" });
+	});
+
+	it("sends a lone unknown /language as an ordinary prompt", async () => {
+		const { client, open } = handClient();
+		await act(async () =>
+			root?.render(
+				createElement(Host, {
+					client,
+					initial: "/language",
+					commands: [COMMANDS[0] as Cmd],
+				}),
+			),
+		);
+		await settle();
+		await act(async () => c().send());
+		await settle();
+		expect(open).toHaveLength(1);
+		expect(open[0]?.body).toMatchObject({
+			op: "prompt",
+			text: "/language",
+		});
+	});
+
+	it("sends an unknown /word with arguments as a prompt too", async () => {
+		const { client, open } = handClient();
+		await act(async () =>
+			root?.render(
+				createElement(Host, { client, initial: "/notes is this a path", commands: COMMANDS }),
+			),
+		);
+		await settle();
+		await act(async () => c().send());
+		await settle();
+		expect(open[0]?.body).toMatchObject({ op: "prompt", text: "/notes is this a path" });
+	});
+
+	it("treats a /word as text while the catalogue is not loaded yet", async () => {
+		const { client, open } = handClient();
+		await act(async () =>
+			root?.render(createElement(Host, { client, initial: "/help" })),
+		);
+		await settle();
+		await act(async () => c().send());
+		await settle();
+		expect(open[0]?.body).toMatchObject({ op: "prompt", text: "/help" });
+	});
+
+	it("keeps a known command with an attached image as a prompt caption", async () => {
+		const { client, open } = handClient();
+		await act(async () =>
+			root?.render(
+				createElement(Host, { client, initial: "/help", commands: COMMANDS }),
+			),
+		);
+		await settle();
+		await act(async () =>
+			c().addImage({ mime_type: "image/png", data_b64: "iVBORw0KGgo=" }),
+		);
+		await act(async () => c().send());
+		await settle();
+		expect(open[0]?.body).toMatchObject({ op: "prompt", text: "/help" });
+	});
+
+	it("keeps the draft when the routed command answers refused:true", async () => {
+		const { client, open } = handClient();
+		await act(async () =>
+			root?.render(
+				createElement(Host, { client, initial: "/help", commands: COMMANDS }),
+			),
+		);
+		await settle();
+		await act(async () => c().send());
+		await settle();
+		await act(async () =>
+			open[0]?.resolve({
+				ok: true,
+				detail: "usage: /help [topic]",
+				tone: "neutral",
+				refused: true,
+			}),
+		);
+		await settle();
+		expect(c().draft).toBe("/help");
+		expect(c().error).toBe("usage: /help [topic]");
+		expect(c().sending).toBe(false);
 	});
 });

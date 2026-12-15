@@ -385,6 +385,9 @@ function Session() {
 	const skillsAvailable = capabilities.skill_invocation?.available === true;
 	const composer = useComposer({
 		expandSkills: skillsAvailable,
+		/* Only a `/word` the relay's catalogue names runs as a command; anything
+		 * else leading with `/` is ordinary text (see `use-composer.ts`). */
+		commands: runtime.commands,
 		beforeSend: storedModel.prepare,
 		/* A refused reopen disarms the stored-model hand-off (PR #466 MAJOR-1). */
 		onSendFailed: storedModel.sendFailed,
