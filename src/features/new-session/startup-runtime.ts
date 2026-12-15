@@ -5,7 +5,7 @@ import {
 	registerStartupAuthorizationCleanup,
 } from "@/connection/startup-authorization";
 import { promptImageSchema } from "@/contracts/schemas";
-import { gatedStart } from "@/features/home/start-targets";
+import { canKeyStart, gatedStart } from "@/features/home/start-targets";
 import {
 	draftKey,
 	hasOrdinarySessionDraft,
@@ -23,6 +23,7 @@ import { OUTBOX_POLICY } from "@/features/session/outbox";
 import { runPrivateWrite } from "@/features/session/scoped-storage";
 import type { RelayEndpoints } from "@/relay/endpoints";
 import { sendPersistedCommand } from "@/relay/send-command";
+import { beginSendBackgroundTask } from "./send-background";
 import {
 	StartupCoordinator,
 	type StartupDeps,
@@ -338,8 +339,15 @@ function dependencies(
 		 *  also the path a RESTORED record replays by on `resume()`, before the
 		 *  home has rendered, so the capability check must live here, not only
 		 *  in the screen. A body naming no target is sent unchanged. */
-		start: (selection) => gatedStart(client, selection),
-		send: async (sessionId, envelope) => {
+		canKeyStart: () => canKeyStart(client),
+		beginBackgroundTask: beginSendBackgroundTask,
+		start: (selection, beforeDispatch) =>
+			gatedStart(client, selection, {
+				beforeDispatch,
+				// Cold session construction can itself outlast the default HTTP deadline.
+				timeoutMs: OUTBOX_POLICY.attemptTimeoutMs,
+			}),
+		send: async (sessionId, envelope, beforeDispatch) => {
 			if (!current(auth)) throw new Error("authorization changed");
 			await sendPersistedCommand({
 				client,
@@ -347,9 +355,8 @@ function dependencies(
 				envelopes: envelopeStoreFor(sessionId, auth.scope),
 				...envelope,
 				envelope,
-				...(envelope.images?.length
-					? { timeoutMs: OUTBOX_POLICY.attemptTimeoutMs }
-					: {}),
+				beforeDispatch,
+				timeoutMs: OUTBOX_POLICY.attemptTimeoutMs,
 			});
 		},
 	};

@@ -469,6 +469,7 @@ export const CONTROL = {
 	 *  `/new` (one shared editor), so they are named once here rather than typed
 	 *  as literals at three call sites — the a11y contract rejects literals so a
 	 *  capture cell cannot invent an id the contract never declared. */
+	startupRetry: "startup-retry",
 	startupViewQueue: "startup-view-queue",
 	startupQueueSheet: "startup-queue-sheet",
 	startupQueueRestore: "startup-queue-restore",

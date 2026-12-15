@@ -11,7 +11,7 @@
  * first turn already runs as that identity (the desktop's own create path).
  *
  * THE ONE HAZARD. Both are licensed by `capabilities.session_start.agent/team`.
- * A relay older than #4367 reads the UNKEYED start (the one this app sends) with
+ * A relay older than #4367 reads an UNKEYED start with
  * `body.get` and silently DROPS an unknown field, so a phone that sent `team`
  * blind would start an UNBOUND chat while its pill said "Lopdev". So the
  * reader's pick is ALWAYS written into the start record (`startTargetField`),
@@ -30,7 +30,7 @@
 import type { Capabilities, Payload } from "@/contracts";
 import { MODEL_SEARCH_THRESHOLD } from "@/features/home/picker-search-threshold";
 import { t } from "@/i18n";
-import type { StartSessionRequest } from "@/relay/endpoints";
+import type { StartSessionRequest, StartupRequest } from "@/relay/endpoints";
 import { isRelayError, RelayError } from "@/relay/errors";
 
 /** What a new chat starts as. `name` is the wire value the start route takes;
@@ -44,7 +44,11 @@ export type StartTarget = Readonly<{
 
 /** Per-kind licence from `capabilities.session_start`, or `null` while the
  *  capabilities frame has not arrived. */
-export type StartTargetSupport = Readonly<{ agent: boolean; team: boolean }>;
+export type StartTargetSupport = Readonly<{
+	agent: boolean;
+	team: boolean;
+	receipts?: { effort: boolean };
+}>;
 
 /** The picker's search appears above the same row count as the model picker's
  *  (D-S13), so the two sheets behave alike. */
@@ -65,7 +69,13 @@ export const startTargetSupport = (
 ): StartTargetSupport | null => {
 	if (capabilities === null || capabilities === undefined) return null;
 	const flags = capabilities.session_start;
-	return { agent: flags?.agent === true, team: flags?.team === true };
+	return {
+		agent: flags?.agent === true,
+		team: flags?.team === true,
+		...(flags?.version === 1 && flags.durable_idempotency === true
+			? { receipts: { effort: flags.effort === true } }
+			: {}),
+	};
 };
 
 /** Whether the picker exists at all: some kind is licensed (D-S15). */
@@ -436,6 +446,8 @@ const unlicensedRefusal = (
  * Weak, so a retired client takes its entry with it.
  */
 const licences = new WeakMap<object, StartTargetSupport>();
+export const canKeyStart = (client: object) =>
+	licences.get(client)?.receipts !== undefined;
 
 /** The painted label of each target the home has shown for a client, so a
  *  refusal names what the pill named (U4/D3) even for a restored record, which
@@ -476,21 +488,44 @@ export const noteStartTargetSupport = (
  * target goes out exactly as before.
  */
 export const gatedStart = async <T>(
-	client: { startSession(request: StartSessionRequest): Promise<T> },
-	selection: StartSessionRequest,
+	client: {
+		startSession(
+			request: StartupRequest,
+			options?: { beforeDispatch: () => void; timeoutMs?: number },
+		): Promise<T>;
+	},
+	selection: StartupRequest,
+	options?: { beforeDispatch: () => void; timeoutMs: number },
 ): Promise<T> => {
 	const target = targetFromSelection(selection);
 	const label =
 		target === null
 			? undefined
 			: (labels.get(client)?.get(labelKey(target)) ?? target.label);
-	if (target !== null && label !== undefined) {
+	// Credentials may be renewed between the initial call and either physical
+	// fetch. Recheck the *live* licence on both legs; never strip a saved key.
+	const beforeDispatch = () => {
+		options?.beforeDispatch();
 		const support = licences.get(client) ?? null;
-		if (!startTargetLicensed(target, support))
+		if (target && label !== undefined && !startTargetLicensed(target, support))
 			throw unlicensedRefusal(label, support);
-	}
+		if (
+			selection.create_request_id &&
+			(!support?.receipts || (selection.effort && !support.receipts.effort))
+		) {
+			throw new RelayError(
+				"transport",
+				t("mobile.home.startup_queue.check_start"),
+				{ retry: "never" },
+			);
+		}
+	};
+	beforeDispatch();
 	try {
-		return await client.startSession(selection);
+		return await client.startSession(selection, {
+			beforeDispatch,
+			timeoutMs: options?.timeoutMs,
+		});
 	} catch (failure) {
 		throw startTargetRefusal(failure, selection, label) ?? failure;
 	}

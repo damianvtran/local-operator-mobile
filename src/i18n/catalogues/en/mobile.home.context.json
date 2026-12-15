@@ -207,6 +207,22 @@
 		"role": "status",
 		"note": "Queue-row state when the conversation never started (refused or drafting). Two words at most; it sits beside the queued-messages button."
 	},
+	"mobile.home.startup_queue.retry_start": {
+		"role": "status",
+		"note": "New chat did not confirm startup. No message was sent. Retry reuses the same chat request. Short, direct, two lines on a phone."
+	},
+	"mobile.home.startup_queue.legacy_start": {
+		"role": "status",
+		"note": "An older computer may have opened an empty chat. No message was sent. The action below sends in a new chat instead. Keep brief."
+	},
+	"mobile.home.startup_queue.send_new": {
+		"role": "button",
+		"note": "Explicitly send the unsent message in a new chat, not a retry of an unknown legacy start. Short action label, sentence case."
+	},
+	"mobile.home.startup_queue.check_start": {
+		"role": "status",
+		"note": "No compatible start receipt is available from this connection. Do not tell the reader to send a second copy. Keep brief."
+	},
 	"mobile.home.startup_queue.sending": {
 		"role": "status",
 		"note": "Queue-row state while a started conversation drains its queue. Present continuous; keep the ellipsis character. Never repeat the count: the composer chip owns it."

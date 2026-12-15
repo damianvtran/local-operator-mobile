@@ -72,6 +72,9 @@ export function useStartup(
 	const localRef = useRef(local);
 	const typedLocally = useRef(false);
 	const previousAuth = useRef(authorization);
+	// New can replace the owner without remounting Home. Focus cleanup must
+	// retire the current send, not the owner captured on the first render.
+	const visit = useRef<{ owner: StartupCoordinator | null } | null>(null);
 	const active =
 		owner !== null &&
 		owner.auth.scope === authorization?.scope &&
@@ -104,7 +107,15 @@ export function useStartup(
 			// replacing its ordinary auth generation or resetting in-flight typing.
 			void recoveryRevision;
 			let live = true;
-			let attached: StartupCoordinator | null = null;
+			const currentVisit: { owner: StartupCoordinator | null } = {
+				owner: null,
+			};
+			visit.current = currentVisit;
+			const subscription = AppState.addEventListener("change", (state) => {
+				// A lock may arrive between local admission and the start reply.
+				// Inactivity alone must not revoke an explicit Send.
+				currentVisit.owner?.setForeground(state === "active");
+			});
 			if (authorization && client) {
 				void (
 					sessionId === undefined
@@ -120,14 +131,14 @@ export function useStartup(
 							next.pause();
 							return;
 						}
-						attached = next;
+						currentVisit.owner = next;
 						if (typedLocally.current) {
 							next.edit(localRef.current.text, localRef.current.images);
 							typedLocally.current = false;
 						}
 						setOpeningError(null);
 						setOwner({ auth: authorization, coordinator: next });
-						next.resume();
+						next.resume(AppState.currentState === "active");
 					})
 					.catch(() => {
 						if (live)
@@ -138,7 +149,9 @@ export function useStartup(
 			}
 			return () => {
 				live = false;
-				attached?.pause();
+				subscription.remove();
+				currentVisit.owner?.pause();
+				visit.current = null;
 			};
 		}, [authorization, client, sessionId, recoveryRevision]),
 	);
@@ -148,14 +161,6 @@ export function useStartup(
 	}, [coordinator, selection]);
 	const configure = (next: StartSessionRequest) =>
 		coordinator?.configure(next, true) ?? Promise.resolve();
-	useEffect(() => {
-		if (!coordinator) return;
-		const subscription = AppState.addEventListener("change", (state) => {
-			if (state === "active") coordinator.resume();
-			else coordinator.pause();
-		});
-		return () => subscription.remove();
-	}, [coordinator]);
 
 	const edit = (text: string, images: PromptImage[]) => {
 		if (authorization !== getStartupAuthorization()) return;
@@ -199,6 +204,9 @@ export function useStartup(
 		retry: () => {
 			if (coordinator) void coordinator.retry();
 		},
+		sendInNewChat: () => {
+			if (coordinator) void coordinator.retry(true);
+		},
 		/* UX U1 recovery: a queue that cannot drain is the reader's text, so it goes
 		 * back to the editor (or is discarded) on their word, never silently. */
 		/** Report the command ids the adopted transcript carries
@@ -208,10 +216,17 @@ export function useStartup(
 			coordinator?.restoreQueueToDraft() ?? Promise.resolve(false),
 		discardQueue: () => coordinator?.discardQueue() ?? Promise.resolve(false),
 		newConversation: async () => {
-			if (!authorization || !client) return;
+			const currentVisit = visit.current;
+			if (!currentVisit || !authorization || !client) return;
 			const next = await openStartup(authorization, client, true);
+			if (
+				visit.current !== currentVisit ||
+				getStartupAuthorization() !== authorization
+			)
+				return;
+			currentVisit.owner = next;
 			setOwner({ auth: authorization, coordinator: next });
-			next.resume();
+			next.resume(AppState.currentState === "active");
 		},
 	};
 }
