@@ -34,6 +34,8 @@ type RecordedNode = {
 const host = vi.hoisted(() => ({
 	nodes: [] as RecordedNode[],
 	badges: [] as { label: string; tone?: string }[],
+	spinners: 0,
+	circleAlerts: 0,
 }));
 
 function strings(node: unknown): string[] {
@@ -92,7 +94,10 @@ vi.mock("react-native", () => {
 		View: Recorder,
 		Text: Recorder,
 		Pressable: Recorder,
-		ActivityIndicator: () => null,
+		ActivityIndicator: () => {
+			host.spinners += 1;
+			return null;
+		},
 		Animated: {
 			View: Recorder,
 			Value,
@@ -107,7 +112,10 @@ vi.mock("react-native", () => {
 });
 vi.mock("lucide-react-native", () => ({
 	Check: () => null,
-	CircleAlert: () => null,
+	CircleAlert: () => {
+		host.circleAlerts += 1;
+		return null;
+	},
 	Pin: () => null,
 }));
 vi.mock("react-native-svg", () => ({
@@ -137,6 +145,8 @@ const { ListRow } = await import("@/ui/components/list-row");
 beforeEach(() => {
 	host.nodes = [];
 	host.badges = [];
+	host.spinners = 0;
+	host.circleAlerts = 0;
 	dom = installDomShim();
 	root = createRoot(dom.container as Element);
 	setLocaleSource(() => "en");
@@ -263,5 +273,28 @@ describe("ListRow remote queuedQuestion + wedged parity (D4)", () => {
 		expect(host.nodes.filter((node) => node.text === "question")).toHaveLength(
 			1,
 		);
+	});
+});
+
+describe("ListRow wedged row in Running or Pinned", () => {
+	it("paints 'not answering' cleanly with no spinner, error icon, or spurious unread dot", async () => {
+		await mountRow({
+			degraded: true,
+			streaming: false,
+			pending: false,
+			unread: false,
+			unreadError: false,
+		});
+		expect(
+			host.nodes.find((node) => node.testID === SURFACE.sessionDegraded)?.text,
+		).toBe("not answering");
+		expect(host.spinners).toBe(0);
+		expect(host.circleAlerts).toBe(0);
+		expect(accentDots()).toHaveLength(0);
+		expect(host.badges).toEqual([]);
+		expect(rowLabel()).toContain("not answering");
+		expect(rowLabel()).not.toContain("working");
+		expect(rowLabel()).not.toContain("error");
+		expect(rowLabel()).not.toContain("new");
 	});
 });

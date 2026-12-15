@@ -300,37 +300,53 @@ describe("workListFor", () => {
 			],
 			1,
 		);
-		// Lane 0 (gate) → Lane 1 (queued-ask) → Lane 2 (urgent-pin) → Lane 3 (wedged, ended-err).
+		// Lane 0 (gate) → Lane 1 (queued-ask) → Lane 2 (urgent-pin) → Lane 3 (ended-err).
+		// Wedged rows stay out of Needs you and fall into Running instead.
 		expect(ids(list.needsYou)).toEqual([
 			"gate",
 			"queued-ask",
 			"urgent-pin",
-			"wedged",
 			"ended-err",
 		]);
-		// Needs-you is uncapped (5 rows > budget 4), so running/recent are empty
-		// and `rest` counts the remaining 3 rows (busy-err, plain-pin, ambient-err)
-		// without double-counting the elevated pinned rows!
+		// Needs-you fills the 4-row budget, so running/recent are empty and `rest`
+		// counts the remaining 4 rows (wedged, busy-err, plain-pin, ambient-err)
+		// without double-counting the elevated pinned rows.
 		expect(list.running).toEqual([]);
 		expect(list.recent).toEqual([]);
-		expect(list.rest).toBe(3);
+		expect(list.rest).toBe(4);
 
-		// With budget left, busy-err stays in Running and plain-pin stays in Recent.
+		// With budget left, wedged (including wedged + stale error/gate) and
+		// busy-err stay in Running, plain-pin stays in Recent, and wedged + open
+		// queued ask elevates into Needs you.
 		const small = workListFor(
 			[
 				row("urgent-pin", {
 					agent_urgent_at_ms: (NOON - 3 * MIN) * 1000,
 					pinned: true,
 				}),
-				row("busy-err", { ...errorUnread, streaming: true }),
+				row("wedged-ask", {
+					live_state: "wedged",
+					asks_open: 1,
+					ask_opened_at_ms: (NOON - 2 * MIN) * 1000,
+				}),
+				row("wedged-plain", {
+					live_state: "wedged",
+					running: true,
+					last_user_at: NOON - MIN,
+				}),
+				row("wedged-stale-err", {
+					...errorUnread,
+					live_state: "wedged",
+					last_user_at: NOON - 4 * MIN,
+				}),
 				row("plain-pin", { pinned: true, mtime: NOON - 100 * MIN }),
 			],
 			1,
 		);
-		expect(ids(small.needsYou)).toEqual(["urgent-pin"]);
-		expect(ids(small.running)).toEqual(["busy-err"]);
-		expect(ids(small.recent)).toEqual(["plain-pin"]);
-		expect(small.rest).toBe(0);
+		expect(ids(small.needsYou)).toEqual(["wedged-ask", "urgent-pin"]);
+		expect(ids(small.running)).toEqual(["wedged-plain", "wedged-stale-err"]);
+		expect(ids(small.recent)).toEqual([]);
+		expect(small.rest).toBe(1);
 	});
 });
 
@@ -612,19 +628,15 @@ describe("the work list's wiring (source pins; Node cannot render these)", () =>
 		expect(ids(workListFor(afterNewer, 1).needsYou)).toEqual(["urgent-alpha"]);
 	});
 
-	it("emphasises the Needs you section header on Home and marks the Drawer's composed for RTL (D3/D5)", () => {
-		expect(read("./work-list-view.tsx")).toContain(
-			'<SectionHeader label={label} emphasis={key === "needs-you"} />',
-		);
+	it("renders Needs you with standard muted SectionHeader styling and no count on both Home and Drawer", () => {
+		const view = read("./work-list-view.tsx");
+		expect(view).toContain("<SectionHeader label={label} />");
+		expect(view).not.toContain("emphasis=");
 		const pane = read("../sessions/conversations-pane.tsx");
-		const needsYouBranch = pane
-			.split('if (group.key === "needs_you")')[1]
-			?.split("} else {")[0];
-		expect(needsYouBranch).toContain("composed: true");
-		expect(needsYouBranch).toContain("emphasis: true");
-		expect(needsYouBranch).toContain("testID: SECTION_TEST_ID[group.key]");
-		expect(pane).toContain("testID={item.testID}");
-		expect(pane).toContain("emphasis={item.emphasis}");
+		expect(pane).toContain("label: t(SIDEBAR_SECTION_LABEL[group.key])");
+		expect(pane).not.toContain("needs_you_count");
+		expect(pane).not.toContain("needs_you_announcement");
+		expect(pane).not.toContain("emphasis={item.emphasis}");
 	});
 
 	it("opens the drawer on Agents from the footer, as the header button does", () => {

@@ -28,9 +28,6 @@ export type SectionHeaderProps = {
 	 *  tag groups' `{name} · {count}` — so a screen reader hears sentences
 	 *  ("Research, 4 conversations") rather than a dot and a bare number. */
 	accessibilityLabel?: string;
-	/** Steps the heading ink from `ink-muted` to `ink` for the Needs you
-	 *  section: neutral monochrome hierarchy, zero warning fills or pills. */
-	emphasis?: boolean;
 };
 
 /** The label's classes. `ink-muted`, the kit's PANEL-HEADER ink (tokens.json
@@ -40,16 +37,11 @@ export type SectionHeaderProps = {
 export const SECTION_HEADER_LABEL_CLASS =
 	"text-mono-label uppercase text-ink-muted";
 
-/** Emphasised section heading ink (`Needs you`): monochrome step to `ink`. */
-export const SECTION_HEADER_EMPHASIS_LABEL_CLASS =
-	"text-mono-label uppercase text-ink";
-
 export const SectionHeader = ({
 	label,
 	testID,
 	labelDir = {},
 	accessibilityLabel,
-	emphasis = false,
 }: SectionHeaderProps) => {
 	const direction = useDirection();
 	/* Tracking separates Urdu's cursive joins. Limit the override to Arabic-script
@@ -70,11 +62,7 @@ export const SectionHeader = ({
 			<Text
 				{...web}
 				accessibilityLabel={accessibilityLabel}
-				className={
-					emphasis
-						? SECTION_HEADER_EMPHASIS_LABEL_CLASS
-						: SECTION_HEADER_LABEL_CLASS
-				}
+				className={SECTION_HEADER_LABEL_CLASS}
 				style={style}
 			>
 				{label}

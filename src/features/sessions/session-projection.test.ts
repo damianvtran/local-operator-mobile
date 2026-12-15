@@ -310,14 +310,7 @@ describe("needsYouLane", () => {
 			needsYouLane(session({ agent_urgent_at_ms: 500, streaming: true })),
 		).toBe(2);
 
-		// Lane 3: local or reachable remote wedged, OR resting direct/legacy unread error
-		expect(needsYouLane(session({ live_state: "wedged", running: true }))).toBe(
-			3,
-		);
-		expect(rowBusy(session({ live_state: "wedged", running: true }))).toBe(
-			false,
-		);
-		expect(needsYouLane(remoteSession({ live_state: "wedged" }))).toBe(3);
+		// Lane 3: resting direct/legacy unread error (not busy, not wedged)
 		expect(needsYouLane(session(directError))).toBe(3);
 		expect(
 			needsYouLane(
@@ -330,6 +323,54 @@ describe("needsYouLane", () => {
 		).toBe(3);
 
 		// Excluded from Needs you:
+		// - wedged runtimes (health-check failure, not an error — stay in Running or Pinned)
+		const localWedged = session({ live_state: "wedged", running: true });
+		expect(needsYouLane(localWedged)).toBeNull();
+		expect(rowIsRunning(localWedged)).toBe(true);
+		expect(rowBusy(localWedged)).toBe(false);
+		const remoteWedged = remoteSession({ live_state: "wedged" });
+		expect(needsYouLane(remoteWedged)).toBeNull();
+		expect(rowIsRunning(remoteWedged)).toBe(true);
+		expect(rowBusy(remoteWedged)).toBe(false);
+		// - wedged + stale direct unread error stays out of Needs you
+		expect(
+			needsYouLane(session({ ...directError, live_state: "wedged" })),
+		).toBeNull();
+		// - wedged + stale blocking gate (a wedged owner cannot serve a parked gate)
+		const localWedgedGate = session({
+			live_state: "wedged",
+			needs_attention: true,
+			pending_kind: "approval",
+		});
+		expect(isStoppedOnReader(localWedgedGate)).toBe(false);
+		expect(needsYouLane(localWedgedGate)).toBeNull();
+		expect(rowMark(localWedgedGate)).toBe("degraded");
+		const remoteWedgedGate = remoteSession({
+			live_state: "wedged",
+			pending: "approval",
+		});
+		expect(remoteAttention(remoteWedgedGate)).toBeNull();
+		expect(isStoppedOnReader(remoteWedgedGate)).toBe(false);
+		expect(needsYouLane(remoteWedgedGate)).toBeNull();
+		expect(rowMark(remoteWedgedGate)).toBe("degraded");
+		// - wedged + independent open queued ask STILL elevates into Lane 1
+		expect(needsYouLane(session({ live_state: "wedged", asks_open: 2 }))).toBe(
+			1,
+		);
+		expect(
+			needsYouLane(
+				remoteSession({ live_state: "wedged", pending_queued: true }),
+			),
+		).toBe(1);
+		expect(
+			needsYouLane(
+				remoteSession({
+					live_state: "wedged",
+					pending: "approval",
+					pending_queued: true,
+				}),
+			),
+		).toBe(1);
 		// - resumed/busy error (Running owns it until settled)
 		expect(
 			needsYouLane(session({ ...directError, streaming: true })),
@@ -404,7 +445,7 @@ describe("needsYouLane", () => {
 					...directError,
 				}),
 			),
-		).toBe(40_000);
+		).toBeNull();
 	});
 });
 
@@ -736,11 +777,12 @@ describe("remote rows", () => {
 		expect(isRemoteRow(session({ locality: "local", cwd: "" }))).toBe(false);
 	});
 
-	it("bins by the transport's own words: gates/wedged are Needs you, busy is Running", () => {
-		// The relay's vocabulary, verbatim. Blocking gates and wedged peers
-		// surface in Needs you (demoting back to Running if Needs you is hidden);
-		// a live but idle row is NOT Running, and `attached` means a terminal is
-		// watching — neither invents a third spelling of "running".
+	it("bins by the transport's own words: gates are Needs you, busy and wedged are Running", () => {
+		// The relay's vocabulary, verbatim. Blocking gates surface in Needs you
+		// (demoting back to Running if Needs you is hidden); busy and wedged peers
+		// stay in Running (or Pinned when pinned); a live but idle row is NOT
+		// Running, and `attached` means a terminal is watching — neither invents a
+		// third spelling of "running".
 		const peerRows = [
 			remoteSession({
 				session_id: "approval",
@@ -771,6 +813,12 @@ describe("remote rows", () => {
 				mtime: at(30 * DAY_MS_T),
 			}),
 			remoteSession({
+				session_id: "pinned-wedged",
+				pinned: true,
+				live_state: "wedged",
+				mtime: at(30 * DAY_MS_T),
+			}),
+			remoteSession({
 				session_id: "idle",
 				live_state: "idle",
 				mtime: at(5 * MINUTE_MS),
@@ -791,18 +839,22 @@ describe("remote rows", () => {
 			"approval",
 			"answer",
 			"ask",
+		]);
+		expect(sections.pinned.map((s) => s.session_id)).toEqual(["pinned-wedged"]);
+		expect(sections.running.map((s) => s.session_id)).toEqual([
+			"busy",
 			"wedged",
 		]);
-		expect(sections.running.map((s) => s.session_id)).toEqual(["busy"]);
 		expect(sections.today.map((s) => s.session_id)).toEqual([
 			"idle",
 			"attached",
 		]);
 		expect(sections.older.map((s) => s.session_id)).toEqual(["cold"]);
 
-		// When Needs you is hidden, approval/answer/ask/wedged demote cleanly to Running.
+		// When Needs you is hidden, approval/answer/ask demote cleanly to Running.
 		const demoted = splitSidebarSections(peerRows, NOON, "active", true, false);
 		expect(demoted.needs_you).toEqual([]);
+		expect(demoted.pinned.map((s) => s.session_id)).toEqual(["pinned-wedged"]);
 		expect(demoted.running.map((s) => s.session_id)).toEqual([
 			"approval",
 			"answer",

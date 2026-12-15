@@ -519,13 +519,74 @@ describe("Needs you elevation, pinned preservation, and demotion", () => {
 		expect(drawn(arrangeSidebar(rows, hideEnded, NOON, NO_TAGS))).toEqual([
 			[
 				"needs_you",
+				["gate-approval", "ask-open", "urgent-new", "urgent-old", "err-ended"],
+			],
+			["running", ["wedged"]],
+		]);
+	});
+
+	it("keeps wedged sessions in Running or Pinned unless an independent ask or urgent notice elevates them", () => {
+		const rows = [
+			row("wedged-local", {
+				live_state: "wedged",
+				running: true,
+				last_user_at: at(5 * MIN),
+			}),
+			row("wedged-remote", {
+				locality: "remote",
+				reachable: true,
+				live_state: "wedged",
+				last_user_at: at(10 * MIN),
+			}),
+			row("wedged-pinned", {
+				pinned: true,
+				pin_order: 0,
+				live_state: "wedged",
+				running: true,
+			}),
+			row("wedged-stale-err", {
+				...directError,
+				live_state: "wedged",
+				running: true,
+				last_user_at: at(15 * MIN),
+			}),
+			row("wedged-pinned-err", {
+				...directError,
+				pinned: true,
+				pin_order: 1,
+				live_state: "wedged",
+			}),
+			row("wedged-stale-gate", {
+				live_state: "wedged",
+				needs_attention: true,
+				pending_kind: "approval",
+				last_user_at: at(20 * MIN),
+			}),
+			row("wedged-ask-local", {
+				live_state: "wedged",
+				asks_open: 2,
+				ask_opened_at_ms: NOON - 1 * MIN * 1000,
+			}),
+			row("wedged-ask-remote", {
+				locality: "remote",
+				reachable: true,
+				live_state: "wedged",
+				pending_queued: true,
+				last_user_at: at(2 * MIN),
+			}),
+		];
+		expect(
+			drawn(arrangeSidebar(rows, DEFAULT_SIDEBAR_VIEW, NOON, NO_TAGS)),
+		).toEqual([
+			["needs_you", ["wedged-ask-local", "wedged-ask-remote"]],
+			["pinned", ["wedged-pinned", "wedged-pinned-err"]],
+			[
+				"running",
 				[
-					"gate-approval",
-					"ask-open",
-					"urgent-new",
-					"urgent-old",
-					"wedged",
-					"err-ended",
+					"wedged-local",
+					"wedged-remote",
+					"wedged-stale-err",
+					"wedged-stale-gate",
 				],
 			],
 		]);

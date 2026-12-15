@@ -29,7 +29,7 @@
  *
  * "Needs you" is `needsYouLane` on a local row — the same 4-lane predicate the
  * drawer paints (`approval` / `question` gates, open queued asks, unread
- * high-priority agent notices, and wedged or resting unread-error rows) — NOT
+ * high-priority agent notices, and resting unread-error rows) — NOT
  * the inbox's waiting count, which is per ask and can name sessions that are
  * not in this list.
  */
