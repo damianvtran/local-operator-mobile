@@ -68,6 +68,9 @@ vi.mock("@/relay/send-command", () => ({
 }));
 
 const { openStartup } = await import("./startup-runtime");
+// The gate checks instanceof. Load its error class alongside this runtime,
+// before the earlier restart cases reset the module registry.
+const { RelayError } = await import("@/relay/errors");
 /* Loaded with `openStartup`, so it is the SAME module instance the runtime's
  *  `gatedStart` reads its licence register from: tests below reset the module
  *  registry, and a later import would hand back a fresh, empty register. */
@@ -337,7 +340,6 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 	it.each(["start_target_registry_unavailable", "start_target_unsaved"])(
 		"keeps a definite 503 %s correctable",
 		async (code) => {
-			const { RelayError } = await import("@/relay/errors");
 			for (const keyed of [false, true]) {
 				const relay = {
 					startSession: async (request: { team?: string }) => {
