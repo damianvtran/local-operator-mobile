@@ -240,6 +240,48 @@ describe("the row's tag line under the drawer's Show tags switch", () => {
 	});
 });
 
+describe("SessionRow wedged status props", () => {
+	it("passes degraded without spinner, pending gate, unreadError, or unread dot for wedged rows", async () => {
+		const wedgedWithStaleErrorAndGate: SessionSummary = {
+			...summary(2),
+			live_state: "wedged",
+			running: true,
+			needs_attention: true,
+			pending_kind: "approval",
+			unseen: true,
+			human_unread: {
+				sequence: 5,
+				at_ms: 1_700_000_000_000,
+				completion_token: "err",
+				anchor_id: "e5",
+				kind: "error",
+			},
+		};
+		await act(async () =>
+			root?.render(
+				createElement(SessionRow, {
+					session: wedgedWithStaleErrorAndGate,
+					section: "running",
+					selected: false,
+					now: 1_700_000_100_000,
+					reserveLeading: false,
+					tagsAssignable: true,
+					onActivate: noop,
+					onLongPress: noop,
+				}),
+			),
+		);
+		expect(counts.props).toMatchObject({
+			degraded: true,
+			streaming: false,
+			pending: false,
+			unread: false,
+			unreadError: false,
+			time: undefined,
+		});
+	});
+});
+
 describe("reuseSessions", () => {
 	it("returns the frame's rows in the frame's order, never a stale field", () => {
 		const held = frame().sessions;

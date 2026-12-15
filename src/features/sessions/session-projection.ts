@@ -72,14 +72,23 @@ export function isRemoteRow(session: SessionSummary): boolean {
 export function remoteAttention(
 	session: SessionSummary,
 ): "approval" | "answer" | null {
-	if (session.reachable === false || !session.pending) return null;
+	// Defense in depth matching `CatalogEntry.status_code` / TUI `row_state_mark`:
+	// a wedged owner has stopped answering and cannot serve a stale parked gate.
+	if (
+		session.reachable === false ||
+		session.live_state === "wedged" ||
+		!session.pending
+	)
+		return null;
 	return session.pending === "approval" ? "approval" : "answer";
 }
 
 /** The relay mirrors queued asks into the legacy pending slot. Like the
  * session screen's blockingPending, count the queue once, even during work.
- * An approval or a legacy question without a queue remains a real gate. */
+ * An approval or a legacy question without a queue remains a real gate, unless
+ * the runtime is `wedged` (a non-answering owner cannot serve a stale gate). */
 export function isStoppedOnReader(session: SessionSummary): boolean {
+	if (session.live_state === "wedged") return false;
 	if (isRemoteRow(session)) return remoteAttention(session) !== null;
 	const mirror =
 		session.pending_kind === "ask" && session.asks_open !== undefined;
@@ -88,8 +97,9 @@ export function isStoppedOnReader(session: SessionSummary): boolean {
 
 /** The relay vouches for all live work (including jobs and waits) in one
  * flag. Older versions only advertise the running/queued child counts.
- * A `wedged` runtime has stopped reporting its heartbeat — it needs a person,
- * not a spinner — so it is never reported as actively busy on either local or
+ * A `wedged` runtime has stopped reporting its heartbeat — it stays in
+ * `Running` (or `Pinned`) with its "not answering" status rather than a live
+ * spinner — so it is never reported as actively busy on either local or
  * remote rows. */
 export function rowBusy(session: SessionSummary): boolean {
 	if (isRemoteRow(session))
@@ -156,7 +166,7 @@ export function sidebarAttention(session: SessionSummary) {
 	const peerQuestion =
 		!local &&
 		session.reachable !== false &&
-		!session.pending &&
+		remoteAttention(session) === null &&
 		session.pending_queued === true;
 	const wedged =
 		(local || session.reachable !== false) && session.live_state === "wedged";
@@ -202,7 +212,12 @@ export function sidebarAttention(session: SessionSummary) {
  *   - Lane `0`: blocking gate (`approval` / legacy `ask` / reachable remote `pending`)
  *   - Lane `1`: open queued ask (`asks_open > 0` / reachable remote `pending_queued`)
  *   - Lane `2`: unread `notify(priority="high")` (`agent_urgent_at_ms > 0`)
- *   - Lane `3`: wedged runtime OR direct unread error while not actively working
+ *   - Lane `3`: direct unread error while not actively working and not wedged
+ *
+ * A `wedged` runtime failed its health check rather than producing an error, so
+ * it stays where it belongs (`Running`, or `Pinned` when pinned) with its
+ * "not answering" status instead of elevating into Needs you — unless an
+ * independent queued ask (Lane 1) or high-priority notice (Lane 2) elevates it.
  *
  * Shared across the drawer (`arrangeSidebar` / `splitSidebarSections`) and Home
  * (`workListFor`) so the two surfaces never disagree about what Needs you means.
@@ -214,7 +229,7 @@ export function needsYouLane(session: SessionSummary): NeedsYouLane | null {
 	const attention = sidebarAttention(session);
 	if (attention.asks > 0 || attention.peerQuestion) return 1;
 	if (attention.urgentNotice > 0) return 2;
-	if (attention.wedged || (attention.error && !rowBusy(session))) return 3;
+	if (attention.error && !rowBusy(session) && !attention.wedged) return 3;
 	return null;
 }
 
@@ -249,8 +264,6 @@ export function needsYouOrderMs(
 				: null;
 		return urgentMs ?? runningOrderMs(session);
 	}
-	const attention = sidebarAttention(session);
-	if (attention.wedged) return runningOrderMs(session);
 	const errorMs =
 		!isRemoteRow(session) &&
 		session.unseen &&
@@ -564,7 +577,7 @@ export function runningOrderMs(session: SessionSummary): number | null {
 /**
  * Passive unread lane: when `Needs you` is shown, `Unread` holds resting
  * non-error completions and normal notices only (gates, asks, urgent notices,
- * errors, and wedged rows live in `Needs you`). When `Needs you` is hidden,
+ * and resting errors live in `Needs you`). When `Needs you` is hidden,
  * open asks, urgent notices, and resting errors demote cleanly back into
  * `Unread` (with asks leading lane 0) so hiding the section never hides rows.
  */
@@ -631,7 +644,7 @@ export function splitSidebarSections(
 	const week = startOfDayMs(date, 6);
 	for (const session of sessions) {
 		// Hiding Needs you disables elevation, never access to the row: pinned
-		// rows return to Pinned, gates/wedged to Running, asks/urgent/errors to
+		// rows return to Pinned, gates to Running, asks/urgent/errors to
 		// Unread or time buckets.
 		if (showNeedsYou && needsYouLane(session) !== null) {
 			out.needs_you.push(session);

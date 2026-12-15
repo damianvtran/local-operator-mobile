@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 
 import { renderFor } from "@/i18n";
 import {
-	SECTION_HEADER_EMPHASIS_LABEL_CLASS,
 	SECTION_HEADER_LABEL_CLASS,
 	SectionHeader,
 } from "@/ui/components/section-header";
@@ -19,8 +18,6 @@ import { DirectionProvider, useComposedDir } from "@/ui/direction";
  * carries the fix — the label's own `Text`, and the `labelDir` the screen passes
  * it. The mechanism's own tests live in `src/ui/direction.test.ts`.
  */
-
-const EMPHASIS_FORBIDDEN_CLASSES = /warning|danger|bg-/;
 
 /** The heading a screen composes: a fixed title and the real catalogue count. */
 const HEADER = `Wakes · ${renderFor(
@@ -123,17 +120,12 @@ describe("SectionHeader: the label paints the kit's panel-header ink", () => {
 		expect(SECTION_HEADER_LABEL_CLASS).not.toContain("text-ink-dim");
 	});
 
-	it("steps Needs you emphasis cleanly from ink-muted to ink with no warning fill or pill", () => {
-		expect(SECTION_HEADER_EMPHASIS_LABEL_CLASS).toBe(
-			"text-mono-label uppercase text-ink",
+	it("renders Needs you with the same plain muted section header class as every other section", () => {
+		const markup = render(h(SectionHeader, { label: "Needs you" }), "ltr");
+		expect(markup).toContain("Needs you");
+		expect(markup).not.toContain("Needs you ·");
+		expect(SECTION_HEADER_LABEL_CLASS).toBe(
+			"text-mono-label uppercase text-ink-muted",
 		);
-		expect(SECTION_HEADER_EMPHASIS_LABEL_CLASS).not.toMatch(
-			EMPHASIS_FORBIDDEN_CLASSES,
-		);
-		const emphasized = render(
-			h(SectionHeader, { label: "Needs you · 2", emphasis: true }),
-			"ltr",
-		);
-		expect(emphasized).toContain("Needs you · 2");
 	});
 });

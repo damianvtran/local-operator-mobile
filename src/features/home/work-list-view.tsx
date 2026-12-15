@@ -196,7 +196,7 @@ export const WorkListView = ({
 		list.length > 0 ? (
 			<View key={key}>
 				<View className="px-4">
-					<SectionHeader label={label} emphasis={key === "needs-you"} />
+					<SectionHeader label={label} />
 				</View>
 				{rows(list, key)}
 			</View>

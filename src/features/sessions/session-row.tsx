@@ -187,7 +187,9 @@ export const SessionRow = memo(function SessionRow({
 			attentionWord={attentionWord(session)}
 			streaming={busy}
 			unread={attention.unread}
-			unreadError={attention.error && !busy}
+			// A wedged runtime stays in Running/Pinned with "not answering" rather than
+			// elevating as an error (matching `needsYouLane`).
+			unreadError={attention.error && !busy && !attention.wedged}
 			highPriorityNotice={attention.urgentNotice > 0}
 			elevatedPin={session.pinned && section !== "pinned"}
 			askCount={attention.asks}

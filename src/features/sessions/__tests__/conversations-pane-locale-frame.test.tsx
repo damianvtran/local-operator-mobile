@@ -546,19 +546,13 @@ it("moves one live conversation on ask deltas without waiting for the minute tic
 			["busy", count ? "needs_you" : "running", count],
 		]);
 		expect(
-			painted(
-				renderFor("mobile.sidebar.section.needs_you_count", { count: 1 }, "en"),
-			),
+			painted(renderFor("mobile.sidebar.section.needs_you", {}, "en")),
 		).toBe(count > 0);
 		expect(
 			painted(
-				renderFor(
-					"mobile.sidebar.section.needs_you_announcement",
-					{ count: 1 },
-					"en",
-				),
+				renderFor("mobile.sidebar.section.needs_you_count", { count: 1 }, "en"),
 			),
-		).toBe(count > 0);
+		).toBe(false);
 		expect(painted(renderFor("mobile.sidebar.section.running", {}, "en"))).toBe(
 			count === 0,
 		);
