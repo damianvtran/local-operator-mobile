@@ -1,10 +1,9 @@
 ---
-version: 0.2.0
+version: 0.2.1
 ---
 
-Conversations that need your attention now appear in a dedicated Needs you section above Pinned, with priority push notifications when an agent needs your input.
+This update refines the Needs you section so sessions with a missed heartbeat stay in Running or Pinned and the section heading blends cleanly with the rest of your list.
 
-- Questions, approvals, urgent notices, and session errors move into Needs you while completed work stays in Unread.
-- Pinned conversations temporarily rise to Needs you when they need action and return to their pinned spot once answered.
-- Push notifications distinguish urgent questions, approvals, notices, and errors from calm completed-work updates.
-- Standalone held-job warnings no longer clutter conversation transcripts.
+- Sessions that are not answering a health check remain in Running or their Pinned slot instead of moving into Needs you on their own.
+- Open questions and urgent agent notices on those sessions still surface in Needs you when your input is required.
+- The Needs you heading now matches the styling of Pinned, Unread, Running, and Today without a redundant count.
