@@ -41,6 +41,7 @@ import { type DomShim, installDomShim } from "@/testing/dom-shim";
 
 const counts = vi.hoisted(() => ({
 	rows: 0,
+	wheels: 0,
 	cells: 0,
 	parses: 0,
 	inlineParses: 0,
@@ -72,6 +73,14 @@ vi.mock("react-native-keyboard-controller", async () => {
 	);
 	return keyboardControllerModuleMock();
 });
+const todoHost = vi.hoisted(() => ({
+	controls: new Map<
+		string,
+		{ onPress: () => void; accessibilityState: { expanded: boolean } }
+	>(),
+	lines: new Map<string, number | undefined>(),
+	reduced: false,
+}));
 vi.mock("react-native", async () => {
 	const React = await import("react");
 	const passthrough = ({ children }: { children?: React.ReactNode }) =>
@@ -81,8 +90,31 @@ vi.mock("react-native", async () => {
 		Animated: undefined,
 		Easing: undefined,
 		View: passthrough,
-		Text: passthrough,
-		Pressable: passthrough,
+		Text: ({
+			numberOfLines,
+			children,
+		}: {
+			numberOfLines?: number;
+			children?: React.ReactNode;
+		}) => {
+			if (typeof children === "string")
+				todoHost.lines.set(children, numberOfLines);
+			return children ?? null;
+		},
+		Pressable: (props: {
+			accessibilityLabel: string;
+			onPress: () => void;
+			accessibilityState: { expanded: boolean };
+			children?: React.ReactNode;
+		}) => {
+			if (props.accessibilityLabel)
+				todoHost.controls.set(props.accessibilityLabel, props);
+			return props.children ?? null;
+		},
+		ActivityIndicator: () => {
+			counts.wheels++;
+			return "[wheel]";
+		},
 		ScrollView: passthrough,
 		StyleSheet: {
 			create: (value: unknown) => value,
@@ -118,6 +150,7 @@ vi.mock("react-native", async () => {
 						render,
 					}),
 				),
+				props.ListFooterComponent as React.ReactNode,
 			);
 		}),
 	};
@@ -227,7 +260,7 @@ vi.mock("lucide-react-native", () => ({
 vi.mock("@/ui/appearance", () => ({
 	useTextScale: () => ({ effectiveScale: 1, scale: 1 }),
 	useTokenColor: () => "#000000",
-	useReducedMotion: () => false,
+	useReducedMotion: () => todoHost.reduced,
 	useTheme: () => ({ active: { colors: {} } }),
 }));
 vi.mock("@/ui/direction", () => ({
@@ -245,6 +278,8 @@ vi.mock("react-native-svg", () => {
 	return {
 		__esModule: true,
 		default: passthrough,
+		Circle: passthrough,
+		Path: passthrough,
 		Defs: passthrough,
 		LinearGradient: passthrough,
 		Rect: passthrough,
@@ -337,6 +372,9 @@ const render = async (entries: TranscriptEntry[]) => {
 
 beforeEach(() => {
 	session = `perf-${++serial}`;
+	todoHost.controls.clear();
+	todoHost.lines.clear();
+	todoHost.reduced = false;
 	counts.rows = 0;
 	counts.parses = 0;
 	counts.inlineParses = 0;
@@ -353,6 +391,132 @@ afterEach(async () => {
 	dom?.dispose();
 	dom = null;
 	vi.unstubAllGlobals();
+});
+
+it("keeps a parallel plan mounted through stream frames, then folds it beside work", async () => {
+	const entries: TranscriptEntry[] = [
+		{ ...seed, id: "ask", kind: "user", text: "Build it" },
+		{
+			...seed,
+			id: "init",
+			kind: "tool",
+			tool_name: "todo",
+			tool_state: "done",
+			text: "",
+			details: { args: { op: "init", items: '["Audit","Build","Check"]' } },
+		},
+		{
+			...seed,
+			id: "start",
+			kind: "tool",
+			tool_name: "todo",
+			tool_state: "done",
+			text: "",
+			details: {
+				args: JSON.stringify({ op: "start", items: ["Build", "Check"] }),
+			},
+		},
+	];
+	const frame = async (live: boolean, text: string) => {
+		const rows = [
+			...entries.map((row) => ({ ...row })),
+			{
+				...seed,
+				id: "tail",
+				kind: "assistant" as const,
+				final: !live,
+				text_complete: !live,
+				text,
+			},
+		];
+		await act(async () =>
+			root?.render(
+				createElement(TranscriptList, {
+					sessionId: session,
+					entries: rows,
+					todos: [],
+					turnLive: live,
+					streamingRowId: live ? "tail" : null,
+					testID: "todo-transcript",
+					footer: createElement(React.Fragment, null, "[footer]"),
+				}),
+			),
+		);
+		return textOf(dom?.container as TextNode);
+	};
+	expect(await frame(true, "Working")).toContain(
+		"WorkingAudit[wheel]Build[wheel]Check[footer]",
+	);
+	counts.wheels = 0;
+	counts.rows = 0;
+	expect(await frame(true, "Working still")).toContain(
+		"Working stillAudit[wheel]Build[wheel]Check[footer]",
+	);
+	// A segment bar has fresh facts on each pass. Count the actual wheels and
+	// row bodies rather than unrelated virtualiser wrapper renders.
+	expect(counts.wheels).toBe(0);
+	expect(counts.rows).toBe(1);
+	expect(todoHost.lines.get("Build")).toBe(1);
+	await act(async () => todoHost.controls.get("In progress. Build")?.onPress());
+	expect(
+		todoHost.controls.get("In progress. Build")?.accessibilityState.expanded,
+	).toBe(true);
+	expect(todoHost.lines.get("Build")).toBeUndefined();
+	expect(todoHost.lines.get("Check")).toBe(1);
+	const closed = await frame(false, "Finished");
+	expect(closed).toContain("0/3 to-dos");
+	expect(closed).not.toContain("[wheel]");
+	expect(closed).not.toContain("Audit");
+	await act(async () => todoHost.controls.get("0/3 to-dos")?.onPress());
+	expect(textOf(dom?.container as TextNode)).toContain("AuditBuildCheck");
+	expect(todoHost.controls.has("Paused. Build")).toBe(true);
+	expect(textOf(dom?.container as TextNode)).not.toContain("[wheel]");
+});
+
+it("keeps a blocked reason on the task's single line in reduced motion", async () => {
+	todoHost.reduced = true;
+	const reason = "Waiting for approval on a second device";
+	const label = `Release — ${reason}`;
+	const entries: TranscriptEntry[] = [
+		{ ...seed, id: "owner", kind: "user", text: "Release" },
+		{
+			...seed,
+			id: "init",
+			kind: "tool",
+			tool_name: "todo",
+			tool_state: "done",
+			text: "",
+			details: { args: { op: "init" } },
+		},
+	];
+	await act(async () =>
+		root?.render(
+			createElement(TranscriptList, {
+				sessionId: session,
+				entries,
+				turnLive: true,
+				streamingRowId: "init",
+				testID: "reduced-plan",
+				todos: [
+					{
+						name: "Delivery",
+						items: [
+							{ text: "Release", status: "blocked", reason },
+							{ text: "Verify", status: "pending", active: true, reason: "" },
+						],
+					},
+				],
+			}),
+		),
+	);
+	expect(textOf(dom?.container as TextNode)).toContain(
+		`Delivery${label}Verify`,
+	);
+	expect(textOf(dom?.container as TextNode)).not.toContain("[wheel]");
+	expect(todoHost.lines.get(label)).toBe(1);
+	await act(async () => todoHost.controls.get(`Blocked. ${label}`)?.onPress());
+	expect(todoHost.lines.get(label)).toBeUndefined();
+	expect(todoHost.lines.get("Verify")).toBe(1);
 });
 
 describe("streamed frames do not re-render the transcript", () => {

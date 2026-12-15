@@ -20,7 +20,7 @@ import {
 } from "react-native";
 import { KeyboardGestureArea } from "react-native-keyboard-controller";
 
-import type { TranscriptEntry } from "@/contracts";
+import type { TodoPhase, TranscriptEntry } from "@/contracts";
 import type { AnchorReader } from "@/features/session/completion-ack";
 import { anchorBottomVisible } from "@/features/session/completion-visibility";
 import type { BridgeBodyLoader } from "@/features/session/components/bridge-card-body";
@@ -33,6 +33,7 @@ import {
 	SupplementBlock,
 	type SupplementClient,
 } from "@/features/session/components/supplement-block";
+import { InlineTodos } from "@/features/session/components/todos-panel";
 import type { EntryDetailsLoader } from "@/features/session/components/tool-row";
 import {
 	GROUP_INSET_CLASS,
@@ -50,6 +51,10 @@ import {
 } from "@/features/session/components/transcript-edge-fades";
 import { TranscriptRow } from "@/features/session/components/transcript-row";
 import { LiveTurnBar, TurnBar } from "@/features/session/components/turn-bar";
+import {
+	type InlinePlan,
+	useInlineTodos,
+} from "@/features/session/components/use-inline-todos";
 import type { ComposerCompaction } from "@/features/session/composer-compaction";
 import { type RevealSubject, revealTarget } from "@/features/session/find";
 import { groupContainment } from "@/features/session/group-containment";
@@ -203,6 +208,9 @@ export type TranscriptListProps = {
 	/** Never restore or publish a hosted session's position in the account map. */
 	ephemeral?: boolean;
 	entries: TranscriptEntry[];
+	/** Only a session owner can supply the current snapshot; older turns replay receipts. */
+	todos?: TodoPhase[];
+	todosBlocked?: boolean;
 	loadOlder?: () => Promise<void>;
 	/** Continues filling the newest disconnected gap (`HistoryWindow.heal`):
 	 *  the quiet gap row's Load action. Never jumps or clears loaded pages. */
@@ -447,6 +455,7 @@ const HISTORY_ANCHOR = { minIndexForVisible: 1 };
 
 interface MeasuredTranscriptItemProps {
 	item: TranscriptItem;
+	todo?: InlinePlan;
 	depth: number;
 	spacingTier: TranscriptSpacingTier;
 	beat: SupplementBeat | undefined;
@@ -487,6 +496,7 @@ interface MeasuredTranscriptItemProps {
  */
 const MeasuredTranscriptItem = memo(function MeasuredTranscriptItem({
 	item,
+	todo,
 	depth,
 	spacingTier,
 	beat,
@@ -545,37 +555,55 @@ const MeasuredTranscriptItem = memo(function MeasuredTranscriptItem({
 	const guides = depth > 0 ? <GroupGuides depth={depth} /> : null;
 
 	if (item.kind === "bar") {
+		const work = (
+			<TurnBar
+				barId={item.id}
+				turnKey={item.turnKey}
+				facts={item.facts}
+				headline={item.headline}
+				segmentActive={item.segmentActive}
+				turnActive={item.turnActive}
+				activeStartedAtMs={activeStartedAtMs}
+				loadImage={loadImage}
+				open={item.expanded}
+				onToggle={handleToggleExpansion}
+			/>
+		);
 		return (
 			<View ref={handleRef} onLayout={handleLayout} className={cx(gap)}>
 				{item.id === gapItemId ? gapMarker : null}
 				{guides}
-				<TurnBar
-					barId={item.id}
-					turnKey={item.turnKey}
-					facts={item.facts}
-					headline={item.headline}
-					segmentActive={item.segmentActive}
-					turnActive={item.turnActive}
-					activeStartedAtMs={activeStartedAtMs}
-					loadImage={loadImage}
-					open={item.expanded}
-					onToggle={handleToggleExpansion}
-				/>
+				{todo ? (
+					<InlineTodos key={todo.owner} plan={todo}>
+						{work}
+					</InlineTodos>
+				) : (
+					work
+				)}
 			</View>
 		);
 	}
 
 	if (item.kind === "group") {
+		const group = (
+			<QuietGroupBar
+				groupKey={item.groupKey}
+				group={item.group}
+				open={item.expanded}
+				onToggle={handleToggleExpansion}
+			/>
+		);
 		return (
 			<View ref={handleRef} onLayout={handleLayout} className={cx(gap)}>
 				{item.id === gapItemId ? gapMarker : null}
 				{guides}
-				<QuietGroupBar
-					groupKey={item.groupKey}
-					group={item.group}
-					open={item.expanded}
-					onToggle={handleToggleExpansion}
-				/>
+				{todo ? (
+					<InlineTodos key={todo.owner} plan={todo}>
+						{group}
+					</InlineTodos>
+				) : (
+					group
+				)}
 			</View>
 		);
 	}
@@ -597,6 +625,7 @@ const MeasuredTranscriptItem = memo(function MeasuredTranscriptItem({
 			<GroupInsetContext.Provider value={depth * GROUP_STEP_PT}>
 				<ChartDataResizeContext.Provider value={markChartResize}>
 					<TranscriptRow
+						todo={todo ? <InlineTodos key={todo.owner} plan={todo} /> : null}
 						entry={item.entry}
 						condensed={item.condensed === true}
 						streaming={isStreaming}
@@ -692,6 +721,8 @@ export const TranscriptList = ({
 	sessionId,
 	ephemeral = false,
 	entries,
+	todos,
+	todosBlocked = false,
 	loadOlder,
 	healHistory,
 	retryHistory,
@@ -1166,6 +1197,20 @@ export const TranscriptList = ({
 	const markChartResize = useCallback(() => {
 		chartResizeAt.current = previousRows.current;
 	}, []);
+	// A task expansion has the same anchor contract as chart data, even if
+	// the task fits on one line and produces no content-size notification.
+	const { current: activePlan, receipts } = useInlineTodos({
+		sessionId,
+		entries: stableEntries,
+		todos,
+		gapIndex,
+		bars: plan.bars,
+		groups: grouped.groups,
+		live: plan.newestTurn.active && !pendingInvocationStart && pending == null,
+		blocked: todosBlocked,
+		markResize: markChartResize,
+		reduceMotion,
+	});
 	/* The resize mark is set ONLY when the open state really changes (round 2,
 	 *  U10 / Q9 / m-r2-1). A press that asks for the state the row already has
 	 *  produces no content-size change to consume it, so the mark would sit armed
@@ -2271,6 +2316,7 @@ export const TranscriptList = ({
 				item.kind === "bar" ? segmentAnchors.get(item.turnKey) : undefined;
 			return (
 				<MeasuredTranscriptItem
+					todo={receipts.get(item.id)}
 					item={item}
 					depth={depth}
 					spacingTier={spacingTier}
@@ -2325,6 +2371,7 @@ export const TranscriptList = ({
 			gapMarker,
 			spacingTiers,
 			containment,
+			receipts,
 			segmentAnchors,
 			markChartResize,
 		],
@@ -2503,12 +2550,18 @@ export const TranscriptList = ({
 		() => (
 			<View>
 				{newestEdgeNotice}
+				{activePlan ? (
+					<InlineTodos
+						key={`${sessionId}:${activePlan.owner}`}
+						plan={activePlan}
+					/>
+				) : null}
 				{pending ?? null}
 				{liveTail}
 				{footer}
 			</View>
 		),
-		[newestEdgeNotice, pending, liveTail, footer],
+		[newestEdgeNotice, sessionId, activePlan, pending, liveTail, footer],
 	);
 
 	const body = (

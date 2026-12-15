@@ -241,8 +241,7 @@ export const nextAtTail = (input: {
 	contentPt: number;
 	previousContentPt: number;
 }): boolean => {
-	if (input.distanceToEnd < input.bandPt) {
-		if (input.wasAtTail) return true;
+	if (input.distanceToEnd < input.bandPt && !input.wasAtTail) {
 		/* A reader who came to rest inside the band, short of the end, chose
 		 *  that place (TestFlight 1157); a trailing scroll event at the same
 		 *  offset used to re-acquire them, and the next re-measure pinned them.
@@ -261,6 +260,9 @@ export const nextAtTail = (input: {
 		return input.distanceToEnd <= REST_END_SLACK_PT;
 	}
 	if (!input.wasAtTail) return false;
+	// Even inside the band, a real upward scroll must release follow before
+	// the next streamed resize. Ignore only an actual landing or a clamp.
+	if (input.distanceToEnd <= REST_END_SLACK_PT) return true;
 	const previousEnd = Math.max(
 		0,
 		input.previousContentPt - input.previousViewportPt,

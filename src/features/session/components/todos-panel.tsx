@@ -1,9 +1,299 @@
 // biome-ignore-all lint/suspicious/noArrayIndexKey: every list in this file is regenerated from the same source on each render (a parsed string, a diff, a todo phase), so position IS the identity — the case React's own key docs exempt. A content-derived key would be recomputed every frame to produce the same value.
-import { Pressable, ScrollView, Text, View } from "react-native";
-
-import type { TodoProjection } from "@/features/session/projection";
+import {
+	memo,
+	type ReactNode,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import {
+	ActivityIndicator,
+	Animated,
+	Pressable,
+	ScrollView,
+	Text,
+	View,
+} from "react-native";
+import Svg, { Circle, Path } from "react-native-svg";
+import type { TodoItem } from "@/contracts";
+import type { InlinePlan } from "@/features/session/components/use-inline-todos";
+import { todoPreview } from "@/features/session/inline-todos";
+import {
+	IMPLICIT_PHASE,
+	type TodoProjection,
+} from "@/features/session/projection";
+import { t } from "@/i18n";
 import { CONTROL, ROLE, SURFACE, state, todosRowId } from "@/ui/a11y";
+import { useTokenColor } from "@/ui/appearance";
+import { TOUCH_FLOOR } from "@/ui/layout";
 import { cx } from "@/ui/variants";
+
+/** Only opacity changes, never row dimensions. A semantic revision (not a
+ * freshly decoded wire object) owns each reveal. The enclosing list reveals
+ * the initial batch once; only later entrants and changed rows fade again. */
+function Reveal({
+	revision,
+	children,
+}: {
+	revision: string | null;
+	children: ReactNode;
+}) {
+	const opacity = useRef<Animated.Value | null>(null);
+	if (!opacity.current && Animated?.Value)
+		opacity.current = new Animated.Value(revision === null ? 1 : 0.4);
+	useLayoutEffect(() => {
+		const value = opacity.current;
+		if (!value) return;
+		if (revision === null) {
+			value.setValue(1);
+			return;
+		}
+		value.setValue(0.4);
+		const animation = Animated.timing(value, {
+			toValue: 1,
+			duration: 200,
+			useNativeDriver: true,
+		});
+		animation.start();
+		return () => animation.stop();
+	}, [revision]);
+	return opacity.current ? (
+		<Animated.View style={{ opacity: opacity.current }}>
+			{children}
+		</Animated.View>
+	) : (
+		<View>{children}</View>
+	);
+}
+
+function Ring({ fraction, color }: { fraction: number; color: string }) {
+	const length = 2 * Math.PI * 6;
+	return (
+		<Svg width={16} height={16} viewBox="0 0 16 16" fill="none" aria-hidden>
+			<Circle
+				cx={8}
+				cy={8}
+				r={6}
+				stroke={color}
+				strokeWidth={2}
+				opacity={0.3}
+			/>
+			<Circle
+				cx={8}
+				cy={8}
+				r={6}
+				stroke={color}
+				strokeWidth={2}
+				strokeDasharray={[length * fraction, length]}
+				transform="rotate(-90 8 8)"
+			/>
+		</Svg>
+	);
+}
+
+function Step({
+	item,
+	focus,
+	plan,
+	initial,
+}: {
+	item: TodoItem;
+	focus: boolean;
+	plan: InlinePlan;
+	initial: boolean;
+}) {
+	const { status, text, reason } = item;
+	const color = useTokenColor(status === "blocked" ? "warning" : "ink-muted");
+	const spinning = focus && plan.running;
+	// On a legacy relay the first pending wheel is a reading cue, not a claim
+	// that the operator selected that item for execution.
+	const [expanded, setExpanded] = useState(false);
+	const label = status === "blocked" && reason ? `${text} — ${reason}` : text;
+	const stepState =
+		focus && !plan.running
+			? "paused"
+			: spinning && item.active
+				? "running"
+				: status;
+	const revision = `${stepState}:${spinning}:${reason}`;
+	const first = useRef(initial ? revision : null);
+	const changed = first.current !== revision;
+	useLayoutEffect(() => {
+		if (changed) first.current = null;
+	}, [changed]);
+	return (
+		<Reveal
+			revision={plan.live && !plan.reduceMotion && changed ? revision : null}
+		>
+			<Pressable
+				onPress={() => {
+					plan.markResize();
+					setExpanded((value) => !value);
+				}}
+				accessibilityRole={ROLE.button}
+				accessibilityState={state({ expanded })}
+				accessibilityLabel={`${t("mobile.session.todos.status", { status: stepState })}. ${label}`}
+				style={{ minHeight: TOUCH_FLOOR }}
+				className="flex-row items-center gap-2 py-2 active:bg-row-hover web:focus-visible:outline-accent"
+			>
+				<View
+					className="h-5 w-5 shrink-0 items-center justify-center"
+					aria-hidden
+				>
+					{spinning ? (
+						plan.reduceMotion ? (
+							<Ring fraction={0.75} color={color} />
+						) : (
+							<ActivityIndicator
+								size="small"
+								color={color}
+								style={{ transform: [{ scale: 0.8 }] }}
+							/>
+						)
+					) : (
+						<Svg
+							width={16}
+							height={16}
+							viewBox="0 0 16 16"
+							fill="none"
+							stroke={color}
+							strokeWidth={1.5}
+							strokeLinecap="round"
+							strokeLinejoin="round"
+						>
+							{focus ? (
+								<Path d="M6 4v8m4-8v8" strokeWidth={2.5} />
+							) : (
+								<Circle cx={8} cy={8} r={6.25} />
+							)}
+							{status === "done" ? (
+								<Path d="m5 8 2 2 4-4" />
+							) : status === "blocked" ? (
+								<Path d="M8 5v3m0 2.5v.1" />
+							) : status === "dropped" ? (
+								<Path d="M5 8h6" />
+							) : null}
+						</Svg>
+					)}
+				</View>
+				<Text
+					numberOfLines={expanded ? undefined : 1}
+					ellipsizeMode="tail"
+					className={cx(
+						"min-w-0 flex-1 text-body-sm",
+						status === "done" || status === "dropped"
+							? "text-ink-muted"
+							: "text-ink",
+						status === "dropped" && "line-through",
+					)}
+				>
+					{label}
+				</Text>
+			</Pressable>
+		</Reveal>
+	);
+}
+
+/** No inner scroller and no composer chrome: even an expanded list is measured
+ * and scrolled with its message. The static ring and work are sibling buttons. */
+export const InlineTodos = memo(function InlineTodos({
+	plan,
+	children,
+}: {
+	plan: InlinePlan;
+	children?: ReactNode;
+}) {
+	const { live, phases, open, reduceMotion, toggle } = plan;
+	const { focus, keep, closed, total, hidden } = useMemo(
+		() => todoPreview(phases, live),
+		[phases, live],
+	);
+	const progress = t("mobile.session.todos.progress", { closed, total });
+	const color = useTokenColor("ink-muted");
+	const initial = useRef(true);
+	useLayoutEffect(() => {
+		initial.current = false;
+	}, []);
+	const preview = live && !open;
+	const control = {
+		onPress: () => {
+			plan.markResize();
+			toggle();
+		},
+		accessibilityRole: ROLE.button,
+		accessibilityState: state({ expanded: open }),
+		style: { minHeight: TOUCH_FLOOR },
+	};
+	return (
+		<>
+			{!live ? (
+				<View className="flex-row flex-wrap items-start">
+					{children ? (
+						<View className="min-w-0 max-w-full shrink">{children}</View>
+					) : null}
+					<Pressable
+						{...control}
+						accessibilityLabel={progress}
+						className="max-w-full flex-row items-center gap-1.5 px-4 py-2 active:bg-row-hover web:focus-visible:outline-accent"
+					>
+						<Ring fraction={closed / total} color={color} />
+						<Text className="min-w-0 shrink text-meta text-ink-muted">
+							{progress}
+						</Text>
+					</Pressable>
+				</View>
+			) : null}
+			{live || open ? (
+				<Reveal revision={reduceMotion ? null : "enter"}>
+					<View className="mx-4 my-1 rounded-xl border border-hairline px-3 py-1.5">
+						{phases.map((phase, index) => {
+							if (!phase.items.some((item) => !preview || keep.has(item)))
+								return null;
+							return (
+								<View key={`${index}:${phase.name}`}>
+									{phase.name !== IMPLICIT_PHASE ? (
+										<Text
+											numberOfLines={preview ? 1 : undefined}
+											className="pt-1 text-meta font-medium text-ink-muted"
+										>
+											{phase.name}
+										</Text>
+									) : null}
+									{/* Use the original position (including hidden siblings), not the
+						    preview index: add can repeat a title after it closes. */}
+									{phase.items.map((item, i) =>
+										preview && !keep.has(item) ? null : (
+											<Step
+												key={`${i}:${item.text}`}
+												item={item}
+												plan={plan}
+												focus={focus.has(item)}
+												initial={initial.current}
+											/>
+										),
+									)}
+								</View>
+							);
+						})}
+						{live && hidden > 0 ? (
+							<Pressable
+								{...control}
+								className="justify-center active:bg-row-hover web:focus-visible:outline-accent"
+							>
+								<Text className="text-meta font-medium text-ink-muted">
+									{open
+										? t("mobile.session.user_message.show_less")
+										: t("mobile.session.todos.more", { count: hidden })}
+								</Text>
+							</Pressable>
+						) : null}
+					</View>
+				</Reveal>
+			) : null}
+		</>
+	);
+});
 
 /**
  * Todos (`docs/design/components.md` § 16).

@@ -253,6 +253,8 @@ export interface TodoItem {
 	text: string;
 	status: TodoStatus;
 	reason: string;
+	/** Selected by todo(start); omitted when false or on older relays. */
+	active?: boolean;
 }
 
 export interface TodoPhase {

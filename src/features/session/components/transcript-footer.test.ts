@@ -130,6 +130,9 @@ vi.mock("react-native", async () => {
 vi.mock("@/features/session/components/transcript-edge-fades", () => ({
 	TranscriptEdgeFades: () => null,
 }));
+vi.mock("@/features/session/components/todos-panel", () => ({
+	InlineTodos: () => null,
+}));
 vi.mock("@/features/session/components/transcript-row", () => ({
 	TranscriptRow: () => null,
 }));
@@ -408,9 +411,9 @@ describe("permanent transcript notice footer", () => {
 		).toEqual([]);
 		expect(host.mounts).toBe(0);
 	});
-	it.each([true, false])(
-		"notice growth follows only a reader already at tail: %s",
-		async (atTail) => {
+	it.each([900, 876, 300])(
+		"notice growth respects a reader resting at offset %i, even 24 pt from the tail",
+		async (offset) => {
 			const entries = rows(20);
 			await render(entries, false);
 			await act(async () => {
@@ -428,7 +431,7 @@ describe("permanent transcript notice footer", () => {
 				});
 				props().onScroll({
 					nativeEvent: {
-						contentOffset: { y: atTail ? 900 : 300 },
+						contentOffset: { y: offset },
 						contentSize: { height: 1000 },
 						layoutMeasurement: { height: 100 },
 					},
@@ -437,7 +440,7 @@ describe("permanent transcript notice footer", () => {
 			host.scroll.mockClear();
 			await render(entries, true);
 			await act(async () => props().onContentSizeChange(320, 1235));
-			if (atTail)
+			if (offset === 900)
 				expect(host.scroll).toHaveBeenCalledWith({
 					offset: TAIL_CLAMP_OFFSET_PT,
 					animated: false,
