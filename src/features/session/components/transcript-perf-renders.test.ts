@@ -107,8 +107,12 @@ vi.mock("react-native", async () => {
 			accessibilityState: { expanded: boolean };
 			children?: React.ReactNode;
 		}) => {
-			if (props.accessibilityLabel)
-				todoHost.controls.set(props.accessibilityLabel, props);
+			const label =
+				props.accessibilityLabel ??
+				(React.isValidElement<{ children?: React.ReactNode }>(props.children)
+					? props.children.props.children
+					: null);
+			if (typeof label === "string") todoHost.controls.set(label, props);
 			return props.children ?? null;
 		},
 		ActivityIndicator: () => {
@@ -471,6 +475,53 @@ it("keeps a parallel plan mounted through stream frames, then folds it beside wo
 	expect(textOf(dom?.container as TextNode)).toContain("AuditBuildCheck");
 	expect(todoHost.controls.has("Paused. Build")).toBe(true);
 	expect(textOf(dom?.container as TextNode)).not.toContain("[wheel]");
+});
+
+it("reveals all concurrent wheels on demand only after paging reaches the first add", async () => {
+	const tasks = Array.from({ length: 20 }, (_, i) => `Work ${i}`);
+	const entries: TranscriptEntry[] = [
+		{ ...seed, id: "owner", kind: "user", text: "Run checks" },
+		...[
+			{ op: "add", items: [...tasks, "Deploy"] },
+			{ op: "start", items: tasks },
+			{ op: "block", items: ["Deploy"], reason: "Needs approval" },
+		].map(
+			(args): TranscriptEntry => ({
+				...seed,
+				id: args.op,
+				kind: "tool",
+				tool_name: "todo",
+				tool_state: "done",
+				text: "",
+				details: { args },
+			}),
+		),
+	];
+	const draw = async (hasOlder: boolean) =>
+		act(async () =>
+			root?.render(
+				createElement(TranscriptList, {
+					sessionId: session,
+					entries,
+					todos: [],
+					hasOlder,
+					turnLive: true,
+					streamingRowId: "block",
+					testID: "wide-plan",
+				}),
+			),
+		);
+	const text = () => textOf(dom?.container as TextNode);
+	await draw(true);
+	expect(text()).not.toContain("[wheel]");
+	await draw(false);
+	expect(text().match(/\[wheel\]/g)).toHaveLength(5);
+	expect(text()).toContain("Deploy — Needs approvalShow 15 more");
+	await act(async () => todoHost.controls.get("Show 15 more")?.onPress());
+	expect(text().match(/\[wheel\]/g)).toHaveLength(20);
+	expect(text()).toContain("[wheel]Work 19Deploy — Needs approvalShow less");
+	await act(async () => todoHost.controls.get("Show less")?.onPress());
+	expect(text().match(/\[wheel\]/g)).toHaveLength(5);
 });
 
 it("keeps a blocked reason on the task's single line in reduced motion", async () => {

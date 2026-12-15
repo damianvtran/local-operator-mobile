@@ -23,6 +23,7 @@ export function useInlineTodos({
 	entries,
 	todos,
 	gapIndex,
+	hasHistoryStart,
 	bars,
 	groups,
 	live,
@@ -34,6 +35,7 @@ export function useInlineTodos({
 	entries: readonly TranscriptEntry[];
 	todos?: TodoPhase[];
 	gapIndex: number;
+	hasHistoryStart: boolean;
 	bars: readonly BarView[];
 	groups: readonly GroupView[];
 	live: boolean;
@@ -42,8 +44,14 @@ export function useInlineTodos({
 	reduceMotion: boolean;
 }) {
 	const { plans, owner, lastUser } = useMemo(
-		() => projectTurnTodos(todos ? entries : [], todos ?? [], gapIndex),
-		[entries, todos, gapIndex],
+		() =>
+			projectTurnTodos(
+				todos ? entries : [],
+				todos ?? [],
+				gapIndex,
+				hasHistoryStart,
+			),
+		[entries, todos, gapIndex, hasHistoryStart],
 	);
 	const [expanded, setExpanded] = useState(() => ({
 		sessionId,

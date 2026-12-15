@@ -728,7 +728,7 @@ export const TranscriptList = ({
 	retryHistory,
 	historyErrorScope = null,
 	loadingOlder = false,
-	hasOlder = false,
+	hasOlder,
 	olderFillReady = false,
 	historyGap = null,
 	historyGapBefore = null,
@@ -907,7 +907,7 @@ export const TranscriptList = ({
 	 * is shown only when this callback will issue a request. */
 	const newestFailed = historyError !== null && historyErrorScope === "newest";
 	const canRetry =
-		historyError !== null && (newestFailed ? !!retryHistory : hasOlder);
+		historyError !== null && (newestFailed ? !!retryHistory : !!hasOlder);
 	/** The header retries only older pages; a newest failure is retried from
 	 *  the newest edge, where the reader is (PR #207 D1). */
 	const olderRetry = canRetry && !newestFailed;
@@ -1204,6 +1204,7 @@ export const TranscriptList = ({
 		entries: stableEntries,
 		todos,
 		gapIndex,
+		hasHistoryStart: hasOlder === false,
 		bars: plan.bars,
 		groups: grouped.groups,
 		live: plan.newestTurn.active && !pendingInvocationStart && pending == null,
