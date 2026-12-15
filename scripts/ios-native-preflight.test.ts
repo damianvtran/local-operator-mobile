@@ -533,4 +533,12 @@ describe("hosted iOS native preflight boundaries", () => {
 			"ITSAppUsesNonExemptEncryption: false",
 		);
 	});
+	it("declares the iOS Time-Sensitive Notifications entitlement", async () => {
+		const config = (await import("../app.config")).default;
+		expect(
+			config.ios?.entitlements?.[
+				"com.apple.developer.usernotifications.time-sensitive"
+			],
+		).toBe(true);
+	});
 });

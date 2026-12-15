@@ -341,6 +341,17 @@ const config: ExpoConfig = {
 				},
 			},
 		},
+		// Enables iOS Time-Sensitive Notifications so `needs_you` pushes (open
+		// asks, urgent notices, failed turns) carrying APNs
+		// `interruption-level: "time-sensitive"` can break through Focus and
+		// Scheduled Summary. Paired with the "Time-Sensitive Notifications"
+		// capability on App ID `com.localoperator.mobile` and the manually
+		// regenerated `Local Operator iOS App Store` distribution profile, and
+		// fail-closed verified on both the profile and exported IPA in
+		// `scripts/ci/ios-signing.py`.
+		entitlements: {
+			"com.apple.developer.usernotifications.time-sensitive": true,
+		},
 	},
 	android: {
 		package: BUNDLE_ID,

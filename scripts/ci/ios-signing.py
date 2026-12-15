@@ -43,6 +43,7 @@ def validate_profile(profile, team, bundle, name):
         and entitlements.get("application-identifier") == f"{team}.{bundle}"
         and entitlements.get("com.apple.developer.team-identifier") == team
         and entitlements.get("aps-environment") == "production"
+        and entitlements.get("com.apple.developer.usernotifications.time-sensitive") is True
         and entitlements.get("get-task-allow") is False
         and "ProvisionedDevices" not in profile
         and not profile.get("ProvisionsAllDevices", False)
@@ -60,6 +61,7 @@ def validate_entitlements(entitlements, team, bundle):
         entitlements.get("application-identifier") != f"{team}.{bundle}"
         or entitlements.get("com.apple.developer.team-identifier") != team
         or entitlements.get("aps-environment") != "production"
+        or entitlements.get("com.apple.developer.usernotifications.time-sensitive") is not True
         or entitlements.get("get-task-allow") is not False
     ):
         raise SigningError("IPA distribution entitlement check failed")
@@ -189,7 +191,7 @@ def verify(directory):
         raise SigningError("IPA signing certificate is not authorized by its profile")
     entitlements = plistlib.loads(run(["codesign", "-d", "--entitlements", "-", "--xml", app]))
     validate_entitlements(entitlements, team, bundle)
-    print("IPA codesign verified: Distribution identity, bundle/team, production aps-environment, get-task-allow=false")
+    print("IPA codesign verified: Distribution identity, bundle/team, production aps-environment, time-sensitive notifications, get-task-allow=false")
     print("IPA version verified: CFBundleShortVersionString and CFBundleVersion match the derived version")
 
 
