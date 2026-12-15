@@ -151,10 +151,6 @@
 		"role": "help",
 		"note": "Accessibility hint on the model chip of an ended session when no model was ever recorded; the chip itself shows a dash. A statement, no final full stop."
 	},
-	"mobile.session.pending_echo.sending": {
-		"role": "meta",
-		"note": "Caption under a message the user just sent, before the computer has acknowledged it. Lower case, trailing ellipsis, no full stop; mirrors the desktop relay's pending row. Must not read as an invitation to send again."
-	},
 	"mobile.session.pending_echo.sent": {
 		"role": "meta",
 		"note": "Caption under a just-sent prompt once the computer acknowledged it but before the conversation shows it. One lower-case word, no full stop."
@@ -509,7 +505,7 @@
 	},
 	"mobile.session.pending_echo.waiting": {
 		"role": "meta",
-		"note": "Caption under a message the user sent whose first attempt timed out or could not reach their computer. The app keeps retrying the SAME message automatically in the background (no duplicate is possible). Quiet, not an error; lower case like the other pending-row captions (“sending…”)."
+		"note": "Caption under a message the user sent whose first attempt timed out or could not reach their computer. The app keeps retrying the SAME message automatically in the background (no duplicate is possible). Quiet, not an error; lower case like the other pending-row captions."
 	},
 	"mobile.session.pending_echo.exhausted": {
 		"role": "meta",

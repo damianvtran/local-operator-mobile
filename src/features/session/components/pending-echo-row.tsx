@@ -32,14 +32,12 @@ import { cx } from "@/ui/variants";
  *
  * It takes the box of the row its OP settles into — the user bubble, for a
  * prompt and a steer alike (`transcript-row.tsx`'s `user`/`steer` arm) — so
- * reconciliation is the caption leaving rather than a row changing register. The two deliberate departures from a settled row are
- * the pending signal itself, as on the relay: no accent leading edge on a prompt
- * (the accent means "this is what the turn is on", and an unadmitted message is
- * not that yet) and dimmer ink.
+ * reconciliation keeps the same shape. Dimmer ink and no accent leading edge
+ * distinguish a pending message from the one the turn is on.
  *
  * NO spinner, no shimmer: the pinned working line is the session's one
  * in-progress animation, and a second per row is the competing-patterns defect
- * that rule exists for. The pending state is said in words and ink.
+ * that rule exists for. A normal send needs no extra line below its bubble.
  *
  * A row KEPT after a failed send (`echo.failure`) keeps the same box and says
  * so in `danger` ink on the caption alone — the message itself is unchanged,
@@ -145,18 +143,20 @@ const PendingEchoRowImpl = ({
 			 *  `ink-dim` and `danger` are contracted on canvas, and on `user-bubble`
 			 *  they miss 4.5:1 in most light themes (min 4.12 / 3.70). Its own
 			 *  85 % cap and `px-1` keep it under the box's end edge. */}
-			<Text
-				className={cx(
-					"max-w-[85%] px-1 pt-0.5 text-meta",
-					/* `discarded` is the reader's own choice, not a failure: dim. */
-					echo.failure === undefined && echo.outbox !== "exhausted"
-						? "text-ink-dim"
-						: "text-danger",
-				)}
-				accessibilityLiveRegion="polite"
-			>
-				{caption}
-			</Text>
+			{caption === null ? null : (
+				<Text
+					className={cx(
+						"max-w-[85%] px-1 pt-0.5 text-meta",
+						/* `discarded` is the reader's own choice, not a failure: dim. */
+						echo.failure === undefined && echo.outbox !== "exhausted"
+							? "text-ink-dim"
+							: "text-danger",
+					)}
+					accessibilityLiveRegion="polite"
+				>
+					{caption}
+				</Text>
+			)}
 			{/* The outbox's controls sit under the caption they answer. Quiet and
 			 *  small: a waiting send is not an error, and Discard is the reader's
 			 *  way out of an automatic retry they no longer want. Retry appears
