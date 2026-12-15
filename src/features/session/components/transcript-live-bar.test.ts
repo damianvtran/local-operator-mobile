@@ -42,6 +42,9 @@ vi.mock("react-native", async () => {
 vi.mock("@/features/session/components/transcript-edge-fades", () => ({
 	TranscriptEdgeFades: () => null,
 }));
+vi.mock("@/features/session/components/todos-panel", () => ({
+	InlineTodos: () => null,
+}));
 vi.mock("@/features/session/components/transcript-row", () => ({
 	TranscriptRow: () => null,
 }));
