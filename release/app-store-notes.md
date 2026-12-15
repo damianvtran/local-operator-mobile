@@ -1,9 +1,10 @@
 ---
-version: 0.2.1
+version: 0.2.2
 ---
 
-This update refines the Needs you section so sessions with a missed heartbeat stay in Running or Pinned and the section heading blends cleanly with the rest of your list.
+This update enables Time-Sensitive iOS notifications for conversations that need your attention, brings compact live to-do tracking into chat, and makes starting new chats more reliable.
 
-- Sessions that are not answering a health check remain in Running or their Pinned slot instead of moving into Needs you on their own.
-- Open questions and urgent agent notices on those sessions still surface in Needs you when your input is required.
-- The Needs you heading now matches the styling of Pinned, Unread, Running, and Today without a redundant count.
+- Time-Sensitive iOS notifications: Urgent Needs you alerts for open questions, priority notices, and failed turns now support Time-Sensitive delivery so they can break through Focus and Scheduled Summary.
+- Live to-dos in chat: Follow your agent's active plan inline inside the conversation and reopen completed plans from a compact to-do count beside finished work without losing your scroll position.
+- More reliable new-chat sending: Messages sent right before locking your screen or switching apps finish cleanly and recover in place instead of leaving an empty chat behind.
+- Cleaner message status: Removed the redundant sending caption on pending messages while keeping delivery errors and retry controls intact.
