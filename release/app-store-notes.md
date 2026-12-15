@@ -1,8 +1,10 @@
 ---
-version: 0.1.18
+version: 0.2.0
 ---
 
-When a message mentions another session, you can now see its live status without leaving the conversation.
+Conversations that need your attention now appear in a dedicated Needs you section above Pinned, with priority push notifications when an agent needs your input.
 
-- Tap a session mention to open that session, or press and hold to see details like its device and model.
-- Dictation now records in mono, so there’s less audio data to upload for transcription.
+- Questions, approvals, urgent notices, and session errors move into Needs you while completed work stays in Unread.
+- Pinned conversations temporarily rise to Needs you when they need action and return to their pinned spot once answered.
+- Push notifications distinguish urgent questions, approvals, notices, and errors from calm completed-work updates.
+- Standalone held-job warnings no longer clutter conversation transcripts.
