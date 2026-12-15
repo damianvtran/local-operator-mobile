@@ -96,11 +96,16 @@ export const editSkillDraft = (draft: SkillDraft, next: string): SkillDraft => {
 };
 
 /** The identity of one parse (caret + token), for the dismissal snapshot.
- *  Sigil-aware: a leading `/` is parsed by the command rule, `$` by the skill
- *  rule, and the two carry different prefixes so they never collide. */
+ *  Sigil-aware: a leading `/` is parsed by the command rule while it opens a
+ *  command token, and otherwise the `$` rule answers (`/usr/bin notes $ux`
+ *  falls through to the skill tray). The two carry different prefixes so they
+ *  never collide. */
 export const parseKey = (text: string, caret: number | null): string | null => {
 	if (caret === null) return null;
-	if (text[0] === "/") return slashParseKey(text, caret);
+	if (text[0] === "/") {
+		const key = slashParseKey(text, caret);
+		if (key !== null) return key;
+	}
 	const token = skillToken(text, caret);
 	return token === null
 		? null

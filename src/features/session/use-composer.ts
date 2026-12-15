@@ -415,6 +415,10 @@ export const useComposer = (input: {
 	 * replay) and refusing the clear left the composer untappable behind a dead
 	 * request for up to the transport's deadline. */
 	const slashInFlight = useRef(false);
+	/* Ownership token for the current send. A clear during a hung slash command
+	 * abandons that send by bumping this, so its late reply or finally cannot
+	 * release or repaint the next message's state. */
+	const sendToken = useRef(0);
 	const [slashSending, setSlashSending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [notice, setNotice] = useState<string | null>(null);
@@ -633,6 +637,8 @@ export const useComposer = (input: {
 			 * explicit cancel is the reader's own discard and says nothing. */
 			cancelDictationForSend();
 			inFlight.current = true;
+			const generation = ++sendToken.current;
+			const owns = () => sendToken.current === generation;
 			const trimmed = draftRef.current.trim();
 			/* The composer's own image objects, kept to hand back if the send fails
 			 * after the echo moved them out (`unpaintPendingEcho`). */
@@ -698,15 +704,22 @@ export const useComposer = (input: {
 							sessionId,
 							request: parsed,
 							effects: {
-								setSending,
-								setError,
+								setSending: (sending) => {
+									if (owns()) setSending(sending);
+								},
+								setError: (message) => {
+									if (owns()) setError(message);
+								},
 								setDraft,
-								stillOwnsDraft: () => draftRef.current.trim() === trimmed,
+								stillOwnsDraft: () =>
+									owns() && draftRef.current.trim() === trimmed,
 							},
 						});
 					} finally {
-						slashInFlight.current = false;
-						setSlashSending(false);
+						if (owns()) {
+							slashInFlight.current = false;
+							setSlashSending(false);
+						}
 					}
 					return;
 				}
@@ -866,8 +879,10 @@ export const useComposer = (input: {
 					if (painted && !held) withdrawPendingEcho(slot, painted.commandId);
 					setPreparing(null);
 				}
-				inFlight.current = false;
-				setSending(false);
+				if (owns()) {
+					inFlight.current = false;
+					setSending(false);
+				}
 			}
 		},
 		// `streaming` is deliberately NOT read in here any more: the op is chosen
@@ -1366,6 +1381,17 @@ export const useComposer = (input: {
 			// A slash command owns no durable instruction, so the reader's own clear
 			// always works and the late reply is told the draft moved (stillOwnsDraft).
 			if ((inFlight.current && !slashInFlight.current) || attaching) return;
+			/* A clear while a slash command is hung abandons it: the reader gets the
+			 * composer back now rather than after the transport's deadline, and the
+			 * abandoned send no longer owns the composer's state (`sendToken`), so its
+			 * late reply cannot clear or repaint the next message. */
+			if (slashInFlight.current) {
+				sendToken.current += 1;
+				slashInFlight.current = false;
+				inFlight.current = false;
+				setSlashSending(false);
+				setSending(false);
+			}
 			setDraft("");
 			setImages([]);
 			setError(null);

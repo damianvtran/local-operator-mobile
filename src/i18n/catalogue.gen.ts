@@ -1219,7 +1219,6 @@ export type CatalogueKey =
 	| "mobile.session.region.label_working"
 	| "mobile.session.region.more_below"
 	| "mobile.session.sheet_title.attach"
-	| "mobile.session.sheet_title.commands"
 	| "mobile.session.sheet_title.effort"
 	| "mobile.session.sheet_title.model"
 	| "mobile.session.sheet_title.search"
@@ -2768,7 +2767,6 @@ export type NoParamKey =
 	| "mobile.session.region.label_working"
 	| "mobile.session.region.more_below"
 	| "mobile.session.sheet_title.attach"
-	| "mobile.session.sheet_title.commands"
 	| "mobile.session.sheet_title.effort"
 	| "mobile.session.sheet_title.model"
 	| "mobile.session.sheet_title.search"
@@ -4416,7 +4414,6 @@ export type MessageParams = {
 	"mobile.session.region.label_working": NoParams;
 	"mobile.session.region.more_below": NoParams;
 	"mobile.session.sheet_title.attach": NoParams;
-	"mobile.session.sheet_title.commands": NoParams;
 	"mobile.session.sheet_title.effort": NoParams;
 	"mobile.session.sheet_title.model": NoParams;
 	"mobile.session.sheet_title.search": NoParams;
@@ -6198,7 +6195,6 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.region.label_working": "activity",
 	"mobile.session.region.more_below": "more below · scroll ↓",
 	"mobile.session.sheet_title.attach": "Add Image",
-	"mobile.session.sheet_title.commands": "Commands",
 	"mobile.session.sheet_title.effort": "Effort",
 	"mobile.session.sheet_title.model": "Model",
 	"mobile.session.sheet_title.search": "Search",
@@ -7965,7 +7961,6 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.region.label_working": { role: "meta", note: "Lower-case noun spliced into mobile.session.region.below_labels {labels} (joined with ' · '): names the 'activity' band that is scrolled out of view. Must read inside 'X below'. Lower case, one word if possible." },
 	"mobile.session.region.more_below": { role: "meta", note: "Cue under the capped activity region when more rows are hidden below and there are no region names to list. Keep the middle dot and the down arrow; lower case." },
 	"mobile.session.sheet_title.attach": { role: "heading", note: "Title of the bottom sheet that lists image sources in the composer (Photo Library, Take Photo, Image from Files and Paste Image on iOS and Android; Choose Image and Paste Image on web). It says what the sheet adds — an image — because the relay accepts images only, so 'Attach' promised files it cannot take. Title case like the Model and Effort sheet titles; scripts without letter case need no change. ~16 characters. No placeholders." },
-	"mobile.session.sheet_title.commands": { role: "heading", note: "Title of the bottom sheet listing slash commands the reader can run in a conversation. One noun in Title case in English, like its sibling sheet titles (Model, Effort, Search); use your language's natural capitalisation for a title. ~16 characters. No placeholders." },
 	"mobile.session.sheet_title.effort": { role: "heading", note: "Title of the sheet that lists the reasoning-effort levels to choose from. Title case in English." },
 	"mobile.session.sheet_title.model": { role: "heading", note: "Title of the sheet that lists the models to choose from. Title case in English." },
 	"mobile.session.sheet_title.search": { role: "heading", note: "Title of the bottom sheet that searches the messages of the open conversation on this phone. One noun in Title case in English, like its sibling sheet titles (Model, Effort, Commands). Keep it one short word: a longer phrase was cut off at large text on a 320 pt phone. No placeholders." },
@@ -9746,7 +9741,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.region.label_working": "actividad",
 		"mobile.session.region.more_below": "más abajo · desplazar ↓",
 		"mobile.session.sheet_title.attach": "Añadir imagen",
-		"mobile.session.sheet_title.commands": "Comandos",
 		"mobile.session.sheet_title.effort": "Esfuerzo",
 		"mobile.session.sheet_title.model": "Modelo",
 		"mobile.session.sheet_title.search": "Búsqueda",
@@ -11511,7 +11505,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.region.label_working": "activité",
 		"mobile.session.region.more_below": "la suite plus bas · défiler ↓",
 		"mobile.session.sheet_title.attach": "Ajouter une image",
-		"mobile.session.sheet_title.commands": "Commandes",
 		"mobile.session.sheet_title.effort": "Effort",
 		"mobile.session.sheet_title.model": "Modèle",
 		"mobile.session.sheet_title.search": "Recherche",
@@ -13276,7 +13269,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.region.label_working": "गतिविधि",
 		"mobile.session.region.more_below": "नीचे और भी है · स्क्रॉल करें ↓",
 		"mobile.session.sheet_title.attach": "छवि जोड़ें",
-		"mobile.session.sheet_title.commands": "कमांड",
 		"mobile.session.sheet_title.effort": "प्रयास",
 		"mobile.session.sheet_title.model": "मॉडल",
 		"mobile.session.sheet_title.search": "खोज",
@@ -15041,7 +15033,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.region.label_working": "активность",
 		"mobile.session.region.more_below": "ещё ниже · прокрутить ↓",
 		"mobile.session.sheet_title.attach": "Добавить изображение",
-		"mobile.session.sheet_title.commands": "Команды",
 		"mobile.session.sheet_title.effort": "Усилие",
 		"mobile.session.sheet_title.model": "Модель",
 		"mobile.session.sheet_title.search": "Поиск",
@@ -16806,7 +16797,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.region.label_working": "سرگرمی",
 		"mobile.session.region.more_below": "مزید نیچے · اسکرول کریں ↓",
 		"mobile.session.sheet_title.attach": "تصویر شامل کریں",
-		"mobile.session.sheet_title.commands": "کمانڈز",
 		"mobile.session.sheet_title.effort": "شدت",
 		"mobile.session.sheet_title.model": "ماڈل",
 		"mobile.session.sheet_title.search": "تلاش",
@@ -18571,7 +18561,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.region.label_working": "hoạt động",
 		"mobile.session.region.more_below": "còn thêm bên dưới · cuộn ↓",
 		"mobile.session.sheet_title.attach": "Thêm hình ảnh",
-		"mobile.session.sheet_title.commands": "Lệnh",
 		"mobile.session.sheet_title.effort": "Mức suy luận",
 		"mobile.session.sheet_title.model": "Mô hình",
 		"mobile.session.sheet_title.search": "Tìm kiếm",
@@ -20336,7 +20325,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.region.label_working": "动态",
 		"mobile.session.region.more_below": "下方还有内容 · 向下滚动 ↓",
 		"mobile.session.sheet_title.attach": "添加图片",
-		"mobile.session.sheet_title.commands": "命令",
 		"mobile.session.sheet_title.effort": "推理强度",
 		"mobile.session.sheet_title.model": "模型",
 		"mobile.session.sheet_title.search": "搜索",

@@ -316,12 +316,15 @@ export function sigilSpanReplacement(
  * Commands are a LEADING token only — unlike an inline `$skill`, a `/` inside a
  * sentence is prose. The token starts at index 0, runs to the first whitespace,
  * and the caret must be inside it. `query` is the word after the slash.
+ *
+ * A multi-line draft is never a command: `slashQuery` refuses one for the send,
+ * so the tray must not offer one either, whatever line the caret is on.
  */
 export function slashToken(
 	text: string,
 	caret?: number | null,
 ): SkillToken | null {
-	if (text[0] !== "/") return null;
+	if (text[0] !== "/" || text.includes("\n")) return null;
 	let bounded = caret ?? text.length;
 	if (bounded > text.length) bounded = text.length;
 	if (bounded < 0) bounded = 0;

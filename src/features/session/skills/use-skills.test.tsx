@@ -227,9 +227,28 @@ describe("useSkills", () => {
 		// Inline pick, like $skill: the command text stays for the reader to send.
 		expect(m.state.text).toBe("/rename ");
 		expect(m.hook().rows).toEqual([]);
-		// A leading `/` also never opens the $skill list: one caret, one list.
+		// A leading `/word` that names no command falls through to the $skill list:
+		// `/team $re` is prose with a skill token in it (review round 1, m1).
 		await typeAndSettle(m, "/team $re");
-		expect(m.hook().rows).toEqual([]);
+		expect(m.hook().kind).toBe("skill");
+		expect(m.hook().rows.map((row) => row.name)).toEqual(["research"]);
+		act(() => m.root.unmount());
+	});
+
+	it("an unknown leading / falls through to the $skill list", async () => {
+		const commands: SlashCommand[] = [
+			{
+				name: "rename",
+				aliases: [],
+				description: "Rename this conversation",
+				arguments: "optional",
+			},
+		];
+		const m = mount({ commands });
+		await settled(m);
+		await typeAndSettle(m, "/usr/bin notes $re");
+		expect(m.hook().kind).toBe("skill");
+		expect(m.hook().rows.map((row) => row.name)).toEqual(["research"]);
 		act(() => m.root.unmount());
 	});
 

@@ -40,6 +40,26 @@ import {
  *  `endpoints` object identity via `WeakMap` so route switches / client disposal
  *  discard prior computer catalogues automatically without cross-account leaks. */
 const EMPTY_COMMANDS: readonly SlashCommand[] = [];
+
+/**
+ * The tray's one decision for a draft: a leading `/word` that names a held
+ * command lists commands; anything else — including an unknown `/word` or a
+ * path — falls through to the `$skill` list, so `/usr/bin notes $ux` still gets
+ * its skill autocomplete. One caret, one list.
+ */
+const trayViewFor = (
+	draft: SkillDraft,
+	skills: readonly SkillEntry[],
+	commands: readonly SlashCommand[],
+	available: boolean,
+): TrayView | null => {
+	if (draft.text.startsWith("/")) {
+		const slash = slashView(draft, commands, true);
+		if (slash !== null) return slash;
+	}
+	return skillView(draft, skills, available);
+};
+
 const SKILLS_CACHE_MAX = 32;
 const skillsCache = new WeakMap<object, Map<string, readonly SkillEntry[]>>();
 
@@ -197,18 +217,25 @@ export function useSkills(input: {
 
 	/* Recomputed every render rather than memoised: the handlers mutate the ref
 	 * and re-render, and a stale memo would show the previous caret's rows. A
-	 * leading `/` picks the command list; every other draft the skill list —
-	 * one caret, one list, chosen by the sigil the token starts with. */
-	const live: TrayView | null = draft.current.text.startsWith("/")
-		? slashView(draft.current, commands, true)
-		: skillView(draft.current, skills, available);
+	 * leading `/` picks the command list when it names one; otherwise the `$skill`
+	 * list still gets its turn (`/usr/bin notes $ux` is prose with a skill token
+	 * in it), so no sigil swallows the other's autocomplete. */
+	const live: TrayView | null = trayViewFor(
+		draft.current,
+		skills,
+		commands,
+		available,
+	);
 
 	const pick = useCallback(
 		(name: string) => {
 			holding.current = false;
-			const current: TrayView | null = draft.current.text.startsWith("/")
-				? slashView(draft.current, commands, true)
-				: skillView(draft.current, skills, available);
+			const current: TrayView | null = trayViewFor(
+				draft.current,
+				skills,
+				commands,
+				available,
+			);
 			if (current === null) return;
 			const result = pickSkill(draft.current, current, name);
 			draft.current = {

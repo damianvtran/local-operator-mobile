@@ -21,7 +21,7 @@ describe("slash commands use the skill tray", () => {
 	it("feeds the held command catalogue to the tray and the send path", () => {
 		const screen = read("../../../app/(app)/session/[id].tsx");
 		expect(screen).toContain(
-			'commands: controlPolicy.allows("slash") ? runtime.commands : [],',
+			'controlPolicy.allows("slash") && composer.images.length === 0',
 		);
 		expect(screen).toContain("commands: runtime.commands,");
 	});

@@ -166,11 +166,6 @@ export const KEYED_SITES: readonly KeyedSite[] = [
 		keys: ["mobile.session.sheet_title.attach"],
 	},
 	{
-		file: "src/features/session/components/slash-sheet.tsx",
-		retired: ["commands"],
-		keys: ["mobile.session.sheet_title.commands"],
-	},
-	{
 		file: "src/features/session/connection-view.ts",
 		retired: ["${whole}s", "${minutes}m", "${Math.floor(minutes / 60)}h"],
 		keys: [

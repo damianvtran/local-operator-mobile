@@ -24,7 +24,7 @@ import { isRelayError, type RelayEndpoints } from "@/relay";
 export type SlashSendInput = {
 	client: Pick<RelayEndpoints, "command">;
 	sessionId: string;
-	/** The command to run, already derived from the catalogue entry (`slashTapRequest`). */
+	/** The command to run, already derived from the catalogue entry. */
 	request: { command: string; args: string };
 	/** The state the composer owns; a send reports into it and keeps no copy. */
 	effects: {

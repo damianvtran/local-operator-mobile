@@ -130,7 +130,6 @@
 	"mobile.session.pending_echo.discarded": "discarded — it may already have arrived · tap to put back",
 	"mobile.session.outbox.composer_stopped": "Your earlier message stopped sending. Retry or discard it above to send this one.",
 	"mobile.session.outbox.composer_discarding": "Discarding your earlier message. You can send this one in a moment.",
-	"mobile.session.sheet_title.commands": "Commands",
 	"mobile.session.sheet_title.attach": "Add Image",
 	"mobile.session.image_gallery.open": "Open image",
 	"mobile.session.image_gallery.viewer": "Image viewer",

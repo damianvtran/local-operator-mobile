@@ -219,10 +219,40 @@ describe("a slash command in flight never locks the composer", () => {
 		await settle();
 		await act(async () => c().clearUnsentDraft());
 		expect(c().draft).toBe("");
-		expect(c().sending).toBe(true); // the request is still out
-		// The field is still editable while the request is out.
+		// Clearing abandons the hung command: the composer is not stuck in its
+		// sending state until the transport's deadline.
+		expect(c().sending).toBe(false);
+		// The field is still editable after the clear.
 		await act(async () => c().setDraft("typed again"));
 		expect(c().draft).toBe("typed again");
+	});
+
+	it("sends the next message after clearing a hung slash command", async () => {
+		const { client, open } = handClient();
+		await act(async () =>
+			root?.render(
+				createElement(Host, { client, initial: "/help", commands: COMMANDS }),
+			),
+		);
+		await settle();
+		await act(async () => c().send());
+		await settle();
+		expect(open).toHaveLength(1);
+		await act(async () => c().clearUnsentDraft());
+		await act(async () => c().setDraft("next message"));
+		await act(async () => c().send());
+		await settle();
+		// The new prompt is not blocked behind the abandoned slash request.
+		expect(open).toHaveLength(2);
+		expect(open[1]?.body).toMatchObject({ op: "prompt", text: "next message" });
+		// A late acknowledgement of the abandoned command repaints nothing.
+		await act(async () =>
+			open[0]?.resolve({ ok: true, detail: "ran /help", refused: false }),
+		);
+		await settle();
+		expect(c().draft).toBe("");
+		await act(async () => open[1]?.resolve({ ok: true, detail: "queued" }));
+		await settle();
 	});
 });
 

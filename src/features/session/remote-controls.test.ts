@@ -214,7 +214,7 @@ describe("the session screen reads the one control policy", () => {
 	it("gates the slash palette, typed slash, asks, chips, pending answers and Resume", () => {
 		const screen = SESSION.replace(SPACE, " ");
 		expect(screen).toContain(
-			'commands: controlPolicy.allows("slash") ? runtime.commands : [],',
+			'controlPolicy.allows("slash") && composer.images.length === 0',
 		);
 		expect(screen).not.toContain("<SlashSheet");
 		expect(SESSION).toContain("slashRefusal:");

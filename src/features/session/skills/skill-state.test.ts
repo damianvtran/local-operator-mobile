@@ -216,6 +216,9 @@ describe("the leading-/ command tray", () => {
 	it("stays closed for prose: mid-text, multi-line, or an unknown word", () => {
 		expect(commandsFor(typed("see /re"))).toBeNull();
 		expect(commandsFor(typed("/re\nmore"))).toBeNull();
+		// The caret inside the first word must not open it either: the whole
+		// draft is prose once it has a second line.
+		expect(commandsFor({ ...typed("/re\nmore"), caret: 3 })).toBeNull();
 		expect(commandsFor(typed("/language"))).toBeNull();
 	});
 	it("a restored /language draft opens nothing until the user acts", () => {

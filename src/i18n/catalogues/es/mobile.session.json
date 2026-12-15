@@ -130,7 +130,6 @@
 	"mobile.session.pending_echo.discarded": "descartado — puede que ya haya llegado · toca para recuperarlo",
 	"mobile.session.outbox.composer_stopped": "Tu mensaje anterior dejó de enviarse. Reinténtalo o descártalo arriba para enviar este.",
 	"mobile.session.outbox.composer_discarding": "Descartando tu mensaje anterior. Podrás enviar este en un momento.",
-	"mobile.session.sheet_title.commands": "Comandos",
 	"mobile.session.sheet_title.attach": "Añadir imagen",
 	"mobile.session.image_gallery.open": "Abrir imagen",
 	"mobile.session.image_gallery.viewer": "Visor de imágenes",

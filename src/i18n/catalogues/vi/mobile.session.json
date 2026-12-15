@@ -130,7 +130,6 @@
 	"mobile.session.pending_echo.discarded": "đã bỏ — có thể tin đã đến nơi · chạm để đưa lại",
 	"mobile.session.outbox.composer_stopped": "Tin nhắn trước của bạn đã ngừng gửi. Hãy thử lại hoặc bỏ tin đó ở trên để gửi tin này.",
 	"mobile.session.outbox.composer_discarding": "Đang bỏ tin nhắn trước của bạn. Bạn có thể gửi tin này trong giây lát.",
-	"mobile.session.sheet_title.commands": "Lệnh",
 	"mobile.session.sheet_title.attach": "Thêm hình ảnh",
 	"mobile.session.image_gallery.open": "Mở ảnh",
 	"mobile.session.image_gallery.viewer": "Trình xem ảnh",

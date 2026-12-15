@@ -413,8 +413,9 @@ function Session() {
 				: null,
 	});
 	/* The `$skill` tray: catalogue fetched once per session, caret read from the
-	 *  field, a pick rewrites only the token. A leading `/` belongs to the slash
-	 *  sheet (one caret, one list). */
+	 *  field, a pick rewrites only the token. A leading `/word` naming a held
+	 *  command lists commands in the same tray; anything else falls through to
+	 *  the `$skill` list (one caret, one list). */
 	const skills = useSkills({
 		sessionId,
 		endpoints: runtime.source.endpoints,
@@ -423,8 +424,12 @@ function Session() {
 		setText: composer.setDraft,
 		/* A leading `/word` lists the relay's commands in the same tray: gated by
 		 * the conversation's own control policy, so a remote chat with no `slash`
-		 * op lists nothing. */
-		commands: controlPolicy.allows("slash") ? runtime.commands : [],
+		 * op lists nothing — and closed while an image is attached, because a
+		 * `/word` caption with an image sends as a prompt, not a command. */
+		commands:
+			controlPolicy.allows("slash") && composer.images.length === 0
+				? runtime.commands
+				: [],
 	});
 	/* Retain the busy layout, not its authority: replacing the Stop branch
 	 * moves the composer's menu under Stop. Only
