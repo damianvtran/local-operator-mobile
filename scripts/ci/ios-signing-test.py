@@ -32,7 +32,9 @@ def valid_profile():
         "Entitlements": {
             "application-identifier": f"{TEAM}.{BUNDLE}",
             "com.apple.developer.team-identifier": TEAM,
-            "aps-environment": "production", "get-task-allow": False,
+            "aps-environment": "production",
+            "com.apple.developer.usernotifications.time-sensitive": True,
+            "get-task-allow": False,
         },
     }
 
@@ -50,11 +52,20 @@ class SigningTests(unittest.TestCase):
                 candidate.update(change)
                 with self.assertRaises(signing.SigningError):
                     signing.validate_profile(candidate, TEAM, BUNDLE, NAME)
-        for key, value in [("get-task-allow", True), ("aps-environment", "development"), ("application-identifier", "wrong")]:
+        for key, value in [
+            ("get-task-allow", True),
+            ("aps-environment", "development"),
+            ("com.apple.developer.usernotifications.time-sensitive", False),
+            ("application-identifier", "wrong"),
+        ]:
             candidate = valid_profile()
             candidate["Entitlements"][key] = value
             with self.assertRaises(signing.SigningError):
                 signing.validate_profile(candidate, TEAM, BUNDLE, NAME)
+        missing_time_sensitive = valid_profile()
+        del missing_time_sensitive["Entitlements"]["com.apple.developer.usernotifications.time-sensitive"]
+        with self.assertRaises(signing.SigningError):
+            signing.validate_profile(missing_time_sensitive, TEAM, BUNDLE, NAME)
 
     def test_export_is_manual_and_cannot_upload_or_change_build_number(self):
         options = signing.export_options(TEAM, BUNDLE, NAME)
@@ -72,6 +83,10 @@ class SigningTests(unittest.TestCase):
             del candidate[key]
             with self.assertRaises(signing.SigningError):
                 signing.validate_entitlements(candidate, TEAM, BUNDLE)
+        disabled_time_sensitive = copy.deepcopy(entitlements)
+        disabled_time_sensitive["com.apple.developer.usernotifications.time-sensitive"] = False
+        with self.assertRaises(signing.SigningError):
+            signing.validate_entitlements(disabled_time_sensitive, TEAM, BUNDLE)
 
     def test_subprocess_errors_never_include_secret_arguments(self):
         secret = "synthetic-password-do-not-log"

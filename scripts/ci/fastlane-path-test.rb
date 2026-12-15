@@ -124,7 +124,13 @@ Dir.mktmpdir('fastlane-cwd-test-', base) do |root|
   $fixture = root
   %w[fastlane ios/SyntheticApp.xcodeproj ios/App signing artifacts].each { |path| FileUtils.mkdir_p(File.join(root, path)) }
   FileUtils.cp(source, File.join(root, 'fastlane', 'Fastfile'))
-  File.write(File.join(root, 'ios', 'App', 'App.entitlements'), JSON.generate({ 'aps-environment' => 'development' }))
+  File.write(
+    File.join(root, 'ios', 'App', 'App.entitlements'),
+    JSON.generate({
+      'aps-environment' => 'development',
+      'com.apple.developer.usernotifications.time-sensitive' => true
+    })
+  )
   File.write(File.join(root, 'signing', 'asc-api-key.p8'), 'synthetic fixture, not a credential')
   File.write(File.join(root, 'signing', 'synthetic.json'), '{}')
   File.write(File.join(root, 'artifacts', 'synthetic.ipa'), 'synthetic fixture, not an IPA')
@@ -153,7 +159,11 @@ Dir.mktmpdir('fastlane-cwd-test-', base) do |root|
     $lanes[[:android, :internal]].call
     raise 'missing lane execution' unless $called == ([:key, :profile, :settings] * 3 + [:key, :testflight, :play])
     raise 'bundle output path drifted' unless File.read(File.join(root, 'signing', 'bundle-id.txt')) == 'com.example.synthetic'
-    raise 'production push not set' unless JSON.parse(File.read(File.join(root, 'ios', 'App', 'App.entitlements')))['aps-environment'] == 'production'
+    written_entitlements = JSON.parse(File.read(File.join(root, 'ios', 'App', 'App.entitlements')))
+    raise 'production push not set' unless written_entitlements['aps-environment'] == 'production'
+    unless written_entitlements['com.apple.developer.usernotifications.time-sensitive'] == true
+      raise 'time-sensitive notifications entitlement lost during prepare_distribution'
+    end
     absolute = File.join(root, 'artifacts')
     raise 'absolute path changed' unless dsl.repo_path(absolute) == absolute
     puts 'PASS Fastfile lanes from fastlane/: project, entitlements, signing/profile output, IPA/API key, AAB/service key resolve against repository root; absolute paths preserved'
