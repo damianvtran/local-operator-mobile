@@ -28,7 +28,7 @@
 	"mobile.session.subagent_open": "Open {agent}",
 	"mobile.session.subagent_open_short": "open",
 	"mobile.session.user_message.show_more": "Show more",
-	"mobile.session.todos.progress": "{closed}/{total} {total, plural, one {to-do} other {to-dos}}",
+	"mobile.session.todos.progress": "{closed}/{total, plural, one {# to-do} other {# to-dos}}",
 	"mobile.session.todos.more": "Show {count} more",
 	"mobile.session.todos.status": "{status, select, pending {Pending} running {In progress} paused {Paused} done {Done} blocked {Blocked} dropped {Dropped} other {Pending}}",
 	"mobile.session.user_message.show_less": "Show less",
