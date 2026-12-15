@@ -223,6 +223,22 @@
 		"role": "status",
 		"note": "No compatible start receipt is available from this connection. Do not tell the reader to send a second copy. Keep brief."
 	},
+	"mobile.home.startup_queue.resume_send": {
+		"role": "button",
+		"note": "Explicitly reopen the exact previously created chat and send its queued message. Short and clear; both actions happen."
+	},
+	"mobile.home.startup_queue.resume_note": {
+		"role": "status",
+		"note": "The computer named the original chat but cannot verify a live owner. Reopening may change the working directory to the user’s home folder. Keep brief."
+	},
+	"mobile.home.startup_queue.change_settings": {
+		"role": "status",
+		"note": "Start refused before creation. The reader can correct the folder, model or reasoning effort. Match the picker glossary."
+	},
+	"mobile.home.startup_queue.retrying": {
+		"role": "status",
+		"note": "An automatic retry is scheduled; also show a manual Retry button. Short, not a delivery acknowledgement."
+	},
 	"mobile.home.startup_queue.sending": {
 		"role": "status",
 		"note": "Queue-row state while a started conversation drains its queue. Present continuous; keep the ellipsis character. Never repeat the count: the composer chip owns it."

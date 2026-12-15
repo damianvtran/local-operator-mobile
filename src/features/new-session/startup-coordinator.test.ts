@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { DispatchClosedError } from "@/relay/command-lifecycle";
-import { RelayError } from "@/relay/errors";
+import { RelayError, relayErrorFromResponse } from "@/relay/errors";
 import { hdPhoto } from "@/testing/hd-photo";
 import { StartupCoordinator, type StartupRecord } from "./startup-coordinator";
 import { startupEchoes } from "./startup-echoes";
@@ -58,10 +58,12 @@ const setup = (saved: StartupRecord | null = null, keyed = false) => {
 			});
 		},
 	);
+	const resumeSession = vi.fn(async (session_id: string) => ({ session_id }));
 	const checkpoint = vi.fn();
 	const coordinator = new StartupCoordinator("authorization-a/server-a", {
 		store,
 		checkpointDraft: checkpoint,
+		resumeSession,
 		canKeyStart: () => keyed,
 		beginBackgroundTask: begin,
 		start,
@@ -73,6 +75,7 @@ const setup = (saved: StartupRecord | null = null, keyed = false) => {
 	return {
 		coordinator,
 		begin,
+		resumeSession,
 		release,
 		checkpoint,
 		store,
@@ -466,6 +469,47 @@ describe("durable provisional conversation", () => {
 		expect(x.disk()?.queue).toEqual([]);
 		expect(x.release).toHaveBeenCalledOnce();
 	});
+	it("persists a held receipt, resumes only that SID and never drains on an identity mismatch", async () => {
+		const x = setup(null, true);
+		await x.coordinator.ready;
+		await x.coordinator.configure({ cwd: "/fixture" });
+		x.coordinator.edit("only here", []);
+		await x.coordinator.enqueue();
+		const session_id = "abcdef123456";
+		x.create.reject(
+			relayErrorFromResponse({
+				status: 409,
+				header: () => null,
+				body: { code: "create_indeterminate", session_id },
+			}),
+		);
+		await x.coordinator.settled();
+		expect(x.disk()).toMatchObject({
+			phase: "unconfirmed",
+			sessionId: null,
+			recoverySessionId: session_id,
+		});
+		const y = setup(x.disk(), true);
+		await y.coordinator.ready;
+		y.coordinator.resume();
+		expect(y.resumeSession).not.toHaveBeenCalled();
+		y.resumeSession.mockResolvedValueOnce({ session_id: "123456abcdef" });
+		await y.coordinator.retry();
+		await y.coordinator.settled();
+		expect(y.send).not.toHaveBeenCalled();
+		expect(y.disk()?.recoverySessionId).toBe(session_id);
+		expect(y.coordinator.snapshot().error).toContain("Reconnect");
+		await y.coordinator.retry();
+		await y.coordinator.settled();
+		expect(y.start).not.toHaveBeenCalled();
+		expect(y.resumeSession.mock.calls.map(([id]) => id)).toEqual([
+			session_id,
+			session_id,
+		]);
+		expect(y.admissions).toHaveLength(1);
+		expect(y.disk()?.sessionId).toBe(session_id);
+		expect(y.disk()?.recoverySessionId).toBeUndefined();
+	});
 	it("preserves a keyed body and FIFO through response loss, relaunch and a double Retry", async () => {
 		const x = setup(null, true);
 		await x.coordinator.ready;
@@ -804,7 +848,6 @@ describe("a refused create is recoverable", () => {
  */
 describe("a sign-out refusal is not an ambiguous delivery", () => {
 	it("returns the message to the editor when dispatch is closed", async () => {
-		const x = setup();
 		const session = setup();
 		await session.coordinator.ready;
 		await session.coordinator.configure({ cwd: "/home/fixture" });
@@ -917,7 +960,7 @@ describe("queue surgery is refused while a send is in flight", () => {
 		const gate = new Promise<void>((done) => {
 			release = done;
 		});
-		x.send.mockImplementation(async (id: string, message) => {
+		x.send.mockImplementation(async (_id: string, message) => {
 			await gate;
 			x.admissions.push({ id: message.command_id, text: message.text });
 		});

@@ -111,7 +111,11 @@ export type ErrorSurface =
 	/** Nothing user-visible: the caller handles it silently. */
 	| "none";
 
+/** The receipt protocol only mints canonical 12-digit hex session IDs. */
+export const START_RECEIPT_SID = /^[0-9a-f]{12}$/;
+
 export interface RelayErrorInit {
+	startReceiptSessionId?: string;
 	status?: number;
 	/** The gateway's own sentence, written for a phone. Displayed verbatim. */
 	detail?: string;
@@ -415,6 +419,7 @@ export class RelayError extends Error {
 	readonly surface: ErrorSurface;
 	readonly diagnostic: string | undefined;
 	readonly transportCause: TransportCause | undefined;
+	readonly startReceiptSessionId: string | undefined;
 
 	constructor(
 		kind: RelayErrorKind,
@@ -437,6 +442,7 @@ export class RelayError extends Error {
 		this.surface = init.surface ?? defaultSurfaceFor(kind);
 		this.diagnostic = init.diagnostic;
 		this.transportCause = init.transportCause;
+		this.startReceiptSessionId = init.startReceiptSessionId;
 		if (init.cause !== undefined) this.cause = init.cause;
 	}
 
@@ -758,6 +764,15 @@ export function relayErrorFromResponse(
 
 	const common: RelayErrorInit = {
 		status,
+		// An indeterminate receipt is authoritative only about identity, never
+		// liveness. No other error body can select a conversation for retry.
+		startReceiptSessionId:
+			status === 409 &&
+			code === "create_indeterminate" &&
+			typeof objectBody?.session_id === "string" &&
+			START_RECEIPT_SID.test(objectBody.session_id)
+				? objectBody.session_id
+				: undefined,
 		code,
 		detail,
 		serverError,

@@ -1502,11 +1502,15 @@ export class RelayEndpoints {
 	/** Resumes a past conversation. **Does NOT restore its cwd** — the runtime
 	 *  starts at the account home (`daemon.py:4230-4231`), so the caller must not
 	 *  promise otherwise. */
-	async resumeSession(sessionId: string): Promise<Payload<"resumeSession">> {
+	async resumeSession(
+		sessionId: string,
+		options?: { beforeDispatch: () => void; timeoutMs: number },
+	): Promise<Payload<"resumeSession">> {
 		return this.http.json("resumeSession", {
 			method: "POST",
 			path: "/api/sessions/resume",
 			body: { session_id: sessionId },
+			...options,
 		});
 	}
 

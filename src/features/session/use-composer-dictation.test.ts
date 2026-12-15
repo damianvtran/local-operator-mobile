@@ -255,6 +255,7 @@ it.each([false, true])(
 		expect(send).toHaveBeenCalledExactlyOnceWith(
 			SID,
 			expect.objectContaining({ text, images }),
+			expect.any(Function),
 		);
 	},
 );

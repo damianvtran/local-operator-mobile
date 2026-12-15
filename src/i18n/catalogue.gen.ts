@@ -692,10 +692,14 @@ export type CatalogueKey =
 	| "mobile.home.refused_start_fallback"
 	| "mobile.home.starting"
 	| "mobile.home.startup_queue.blocked"
+	| "mobile.home.startup_queue.change_settings"
 	| "mobile.home.startup_queue.check_start"
 	| "mobile.home.startup_queue.legacy_start"
 	| "mobile.home.startup_queue.not_started"
+	| "mobile.home.startup_queue.resume_note"
+	| "mobile.home.startup_queue.resume_send"
 	| "mobile.home.startup_queue.retry_start"
+	| "mobile.home.startup_queue.retrying"
 	| "mobile.home.startup_queue.send_new"
 	| "mobile.home.startup_queue.sending"
 	| "mobile.home.startup_queue.unconfirmed"
@@ -2325,10 +2329,14 @@ export type NoParamKey =
 	| "mobile.home.refused_start_fallback"
 	| "mobile.home.starting"
 	| "mobile.home.startup_queue.blocked"
+	| "mobile.home.startup_queue.change_settings"
 	| "mobile.home.startup_queue.check_start"
 	| "mobile.home.startup_queue.legacy_start"
 	| "mobile.home.startup_queue.not_started"
+	| "mobile.home.startup_queue.resume_note"
+	| "mobile.home.startup_queue.resume_send"
 	| "mobile.home.startup_queue.retry_start"
+	| "mobile.home.startup_queue.retrying"
 	| "mobile.home.startup_queue.send_new"
 	| "mobile.home.startup_queue.sending"
 	| "mobile.home.startup_queue.unconfirmed"
@@ -3886,10 +3894,14 @@ export type MessageParams = {
 	"mobile.home.refused_start_fallback": NoParams;
 	"mobile.home.starting": NoParams;
 	"mobile.home.startup_queue.blocked": NoParams;
+	"mobile.home.startup_queue.change_settings": NoParams;
 	"mobile.home.startup_queue.check_start": NoParams;
 	"mobile.home.startup_queue.legacy_start": NoParams;
 	"mobile.home.startup_queue.not_started": NoParams;
+	"mobile.home.startup_queue.resume_note": NoParams;
+	"mobile.home.startup_queue.resume_send": NoParams;
 	"mobile.home.startup_queue.retry_start": NoParams;
+	"mobile.home.startup_queue.retrying": NoParams;
 	"mobile.home.startup_queue.send_new": NoParams;
 	"mobile.home.startup_queue.sending": NoParams;
 	"mobile.home.startup_queue.unconfirmed": NoParams;
@@ -5665,10 +5677,14 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.home.refused_start_fallback": "That folder doesn't exist on this computer.",
 	"mobile.home.starting": "Starting…",
 	"mobile.home.startup_queue.blocked": "Retry to send queued messages",
+	"mobile.home.startup_queue.change_settings": "Check the folder, model and effort, then try again.",
 	"mobile.home.startup_queue.check_start": "This computer can’t confirm the original chat. Reconnect and retry.",
 	"mobile.home.startup_queue.legacy_start": "Your message hasn’t been sent. The first chat may be empty.",
 	"mobile.home.startup_queue.not_started": "Not started",
+	"mobile.home.startup_queue.resume_note": "Your message hasn’t been sent. Resuming may open this chat in your home folder.",
+	"mobile.home.startup_queue.resume_send": "Resume and send",
 	"mobile.home.startup_queue.retry_start": "Your message hasn’t been sent. Retry to continue this chat.",
+	"mobile.home.startup_queue.retrying": "Trying to start this chat again…",
 	"mobile.home.startup_queue.send_new": "Send in new chat",
 	"mobile.home.startup_queue.sending": "Sending queued messages…",
 	"mobile.home.startup_queue.unconfirmed": "Start not confirmed",
@@ -7429,10 +7445,14 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.home.refused_start_fallback": { role: "status", note: "Used only when the relay sent no refusal sentence of its own for a start request. States the missing folder; does not blame the reader." },
 	"mobile.home.starting": { role: "status", note: "Replaces the greeting while the first send is in flight. Must stay on ONE line: a second line moves the composer." },
 	"mobile.home.startup_queue.blocked": { role: "status", note: "Queue-row state while delivery is blocked on a started conversation. An instruction to retry, not a claim that sending is under way. No placeholder." },
+	"mobile.home.startup_queue.change_settings": { role: "status", note: "Start refused before creation. The reader can correct the folder, model or reasoning effort. Match the picker glossary." },
 	"mobile.home.startup_queue.check_start": { role: "status", note: "No compatible start receipt is available from this connection. Do not tell the reader to send a second copy. Keep brief." },
 	"mobile.home.startup_queue.legacy_start": { role: "status", note: "An older computer may have opened an empty chat. No message was sent. The action below sends in a new chat instead. Keep brief." },
 	"mobile.home.startup_queue.not_started": { role: "status", note: "Queue-row state when the conversation never started (refused or drafting). Two words at most; it sits beside the queued-messages button." },
+	"mobile.home.startup_queue.resume_note": { role: "status", note: "The computer named the original chat but cannot verify a live owner. Reopening may change the working directory to the user’s home folder. Keep brief." },
+	"mobile.home.startup_queue.resume_send": { role: "button", note: "Explicitly reopen the exact previously created chat and send its queued message. Short and clear; both actions happen." },
 	"mobile.home.startup_queue.retry_start": { role: "status", note: "New chat did not confirm startup. No message was sent. Retry reuses the same chat request. Short, direct, two lines on a phone." },
+	"mobile.home.startup_queue.retrying": { role: "status", note: "An automatic retry is scheduled; also show a manual Retry button. Short, not a delivery acknowledgement." },
 	"mobile.home.startup_queue.send_new": { role: "button", note: "Explicitly send the unsent message in a new chat, not a retry of an unknown legacy start. Short action label, sentence case." },
 	"mobile.home.startup_queue.sending": { role: "status", note: "Queue-row state while a started conversation drains its queue. Present continuous; keep the ellipsis character. Never repeat the count: the composer chip owns it." },
 	"mobile.home.startup_queue.unconfirmed": { role: "status", note: "Queue-row state when the create may or may not have happened and no automatic retry is possible. Must not imply anything is waiting." },
@@ -9207,10 +9227,14 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.refused_start_fallback": "Esa carpeta no existe en esta máquina.",
 		"mobile.home.starting": "Iniciando…",
 		"mobile.home.startup_queue.blocked": "Reintenta para enviar los mensajes en cola",
+		"mobile.home.startup_queue.change_settings": "Revisa la carpeta, el modelo y el esfuerzo. Luego reintenta.",
 		"mobile.home.startup_queue.check_start": "Esta máquina no puede confirmar si se inició el chat original. Reconéctate y reintenta.",
 		"mobile.home.startup_queue.legacy_start": "No se envió tu mensaje. El primer chat podría estar vacío.",
 		"mobile.home.startup_queue.not_started": "Sin iniciar",
+		"mobile.home.startup_queue.resume_note": "No se envió tu mensaje. Al reanudar el chat, puede que se abra en tu carpeta personal.",
+		"mobile.home.startup_queue.resume_send": "Reanudar y enviar",
 		"mobile.home.startup_queue.retry_start": "No se envió tu mensaje. Reintenta para seguir en este chat.",
+		"mobile.home.startup_queue.retrying": "Intentando iniciar este chat de nuevo…",
 		"mobile.home.startup_queue.send_new": "Enviar en un nuevo chat",
 		"mobile.home.startup_queue.sending": "Enviando los mensajes en cola…",
 		"mobile.home.startup_queue.unconfirmed": "Inicio sin confirmar",
@@ -10969,10 +10993,14 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.refused_start_fallback": "Ce dossier n’existe pas sur cet ordinateur.",
 		"mobile.home.starting": "Démarrage…",
 		"mobile.home.startup_queue.blocked": "Réessayez d’envoyer les messages en attente",
+		"mobile.home.startup_queue.change_settings": "Vérifiez le dossier, le modèle et l’effort, puis réessayez.",
 		"mobile.home.startup_queue.check_start": "Cet ordinateur ne peut pas confirmer l’ouverture du chat initial. Reconnectez-vous et réessayez.",
 		"mobile.home.startup_queue.legacy_start": "Message non envoyé. Le premier chat est peut-être vide.",
 		"mobile.home.startup_queue.not_started": "Non démarrée",
+		"mobile.home.startup_queue.resume_note": "Message non envoyé. À la reprise, ce chat pourrait s’ouvrir dans votre dossier personnel.",
+		"mobile.home.startup_queue.resume_send": "Reprendre et envoyer",
 		"mobile.home.startup_queue.retry_start": "Message non envoyé. Réessayez pour continuer ce chat.",
+		"mobile.home.startup_queue.retrying": "Nouvelle tentative de démarrage du chat…",
 		"mobile.home.startup_queue.send_new": "Envoyer dans un nouveau chat",
 		"mobile.home.startup_queue.sending": "Envoi des messages en attente…",
 		"mobile.home.startup_queue.unconfirmed": "Démarrage non confirmé",
@@ -12731,10 +12759,14 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.refused_start_fallback": "इस कंप्यूटर पर वह फ़ोल्डर नहीं है।",
 		"mobile.home.starting": "शुरू हो रहा है…",
 		"mobile.home.startup_queue.blocked": "कतार के संदेश भेजने के लिए फिर से कोशिश करें",
+		"mobile.home.startup_queue.change_settings": "फ़ोल्डर, मॉडल और प्रयास जाँचें, फिर से कोशिश करें।",
 		"mobile.home.startup_queue.check_start": "यह कंप्यूटर पहली चैट शुरू होने की पुष्टि नहीं कर सकता। फिर से कनेक्ट करके दोबारा कोशिश करें।",
 		"mobile.home.startup_queue.legacy_start": "संदेश नहीं भेजा गया। पहली चैट ख़ाली हो सकती है।",
 		"mobile.home.startup_queue.not_started": "शुरू नहीं हुआ",
+		"mobile.home.startup_queue.resume_note": "संदेश नहीं भेजा गया। दोबारा खोलने पर यह चैट आपके होम फ़ोल्डर में खुल सकती है।",
+		"mobile.home.startup_queue.resume_send": "फिर से खोलें और भेजें",
 		"mobile.home.startup_queue.retry_start": "संदेश नहीं भेजा गया। यही चैट जारी रखने के लिए दोबारा कोशिश करें।",
+		"mobile.home.startup_queue.retrying": "यह चैट शुरू करने की दोबारा कोशिश हो रही है…",
 		"mobile.home.startup_queue.send_new": "नई चैट में भेजें",
 		"mobile.home.startup_queue.sending": "कतार के संदेश भेजे जा रहे हैं…",
 		"mobile.home.startup_queue.unconfirmed": "शुरू होना पक्का नहीं",
@@ -14493,10 +14525,14 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.refused_start_fallback": "Такой папки на этом компьютере нет.",
 		"mobile.home.starting": "Запуск…",
 		"mobile.home.startup_queue.blocked": "Повторите, чтобы отправить сообщения из очереди",
+		"mobile.home.startup_queue.change_settings": "Проверьте папку, модель и усилие, затем повторите попытку.",
 		"mobile.home.startup_queue.check_start": "Этот компьютер не может подтвердить создание исходного чата. Переподключитесь и повторите попытку.",
 		"mobile.home.startup_queue.legacy_start": "Сообщение не отправлено. Первый чат может быть пустым.",
 		"mobile.home.startup_queue.not_started": "Не запущено",
+		"mobile.home.startup_queue.resume_note": "Сообщение не отправлено. При возобновлении чат может открыться в вашей домашней папке.",
+		"mobile.home.startup_queue.resume_send": "Возобновить и отправить",
 		"mobile.home.startup_queue.retry_start": "Сообщение не отправлено. Повторите попытку, чтобы продолжить этот чат.",
+		"mobile.home.startup_queue.retrying": "Повторная попытка начать этот чат…",
 		"mobile.home.startup_queue.send_new": "Отправить в новом чате",
 		"mobile.home.startup_queue.sending": "Отправка сообщений из очереди…",
 		"mobile.home.startup_queue.unconfirmed": "Запуск не подтверждён",
@@ -16255,10 +16291,14 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.refused_start_fallback": "اس کمپیوٹر پر وہ فولڈر موجود نہیں۔",
 		"mobile.home.starting": "شروع ہو رہا ہے…",
 		"mobile.home.startup_queue.blocked": "قطار کے پیغامات بھیجنے کے لیے دوبارہ کوشش کریں",
+		"mobile.home.startup_queue.change_settings": "فولڈر، ماڈل اور استدلال کی شدت چیک کریں، پھر دوبارہ کوشش کریں۔",
 		"mobile.home.startup_queue.check_start": "یہ کمپیوٹر پہلی چیٹ شروع ہونے کی تصدیق نہیں کر سکتا۔ دوبارہ منسلک ہو کر پھر کوشش کریں۔",
 		"mobile.home.startup_queue.legacy_start": "پیغام نہیں بھیجا گیا۔ پہلی چیٹ خالی ہو سکتی ہے۔",
 		"mobile.home.startup_queue.not_started": "شروع نہیں ہوا",
+		"mobile.home.startup_queue.resume_note": "پیغام نہیں بھیجا گیا۔ دوبارہ کھولنے پر یہ چیٹ آپ کے ہوم فولڈر میں کھل سکتی ہے۔",
+		"mobile.home.startup_queue.resume_send": "دوبارہ کھولیں اور بھیجیں",
 		"mobile.home.startup_queue.retry_start": "پیغام نہیں بھیجا گیا۔ یہی چیٹ جاری رکھنے کے لیے دوبارہ کوشش کریں۔",
+		"mobile.home.startup_queue.retrying": "یہ چیٹ شروع کرنے کی دوبارہ کوشش ہو رہی ہے…",
 		"mobile.home.startup_queue.send_new": "نئی چیٹ میں بھیجیں",
 		"mobile.home.startup_queue.sending": "قطار کے پیغامات بھیجے جا رہے ہیں…",
 		"mobile.home.startup_queue.unconfirmed": "شروع ہونے کی تصدیق نہیں",
@@ -18017,10 +18057,14 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.refused_start_fallback": "Thư mục đó không có trên máy tính này.",
 		"mobile.home.starting": "Đang bắt đầu…",
 		"mobile.home.startup_queue.blocked": "Thử lại để gửi tin nhắn trong hàng đợi",
-		"mobile.home.startup_queue.check_start": "Máy tính này không xác nhận được cuộc trò chuyện ban đầu. Kết nối lại rồi thử lại.",
+		"mobile.home.startup_queue.change_settings": "Kiểm tra thư mục, mô hình và mức suy luận rồi thử lại.",
+		"mobile.home.startup_queue.check_start": "Máy tính này không thể xác nhận đã tạo cuộc trò chuyện ban đầu. Kết nối lại rồi thử lại.",
 		"mobile.home.startup_queue.legacy_start": "Chưa gửi tin nhắn. Cuộc trò chuyện đầu tiên có thể trống.",
 		"mobile.home.startup_queue.not_started": "Chưa bắt đầu",
+		"mobile.home.startup_queue.resume_note": "Chưa gửi tin nhắn. Khi mở lại, cuộc trò chuyện này có thể dùng thư mục home của bạn.",
+		"mobile.home.startup_queue.resume_send": "Mở lại và gửi",
 		"mobile.home.startup_queue.retry_start": "Chưa gửi tin nhắn. Thử lại để tiếp tục cuộc trò chuyện này.",
+		"mobile.home.startup_queue.retrying": "Đang thử lại để bắt đầu cuộc trò chuyện này…",
 		"mobile.home.startup_queue.send_new": "Gửi trong cuộc trò chuyện mới",
 		"mobile.home.startup_queue.sending": "Đang gửi tin nhắn trong hàng đợi…",
 		"mobile.home.startup_queue.unconfirmed": "Chưa xác nhận bắt đầu",
@@ -19779,10 +19823,14 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.refused_start_fallback": "此电脑上没有该文件夹。",
 		"mobile.home.starting": "正在启动……",
 		"mobile.home.startup_queue.blocked": "重试以发送排队消息",
+		"mobile.home.startup_queue.change_settings": "检查文件夹、模型和推理强度后重试。",
 		"mobile.home.startup_queue.check_start": "这台电脑无法确认最初的聊天是否已创建。重新连接后再试。",
 		"mobile.home.startup_queue.legacy_start": "消息未发送。最初的聊天可能是空的。",
 		"mobile.home.startup_queue.not_started": "未启动",
+		"mobile.home.startup_queue.resume_note": "消息未发送。恢复后，此聊天可能会在你的主目录中打开。",
+		"mobile.home.startup_queue.resume_send": "恢复聊天并发送",
 		"mobile.home.startup_queue.retry_start": "消息未发送。重试以继续当前聊天。",
+		"mobile.home.startup_queue.retrying": "正在重新尝试发起聊天……",
 		"mobile.home.startup_queue.send_new": "在新聊天中发送",
 		"mobile.home.startup_queue.sending": "正在发送排队消息……",
 		"mobile.home.startup_queue.unconfirmed": "启动未确认",

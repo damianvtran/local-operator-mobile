@@ -7,7 +7,7 @@ import {
 import { afterPhotoPaint } from "@/features/session/send-paint";
 import { t } from "@/i18n";
 import type { StartSessionRequest, StartupRequest } from "@/relay/endpoints";
-import { isRelayError, RelayError } from "@/relay/errors";
+import { isRelayError, RelayError, START_RECEIPT_SID } from "@/relay/errors";
 import {
 	type ContinuationEnvelope,
 	isValidEnvelope,
@@ -34,6 +34,8 @@ export type StartupRecord = {
 	/** Only issued after a live receipt advertisement. While set, selection is
 	 * the immutable wire body, not a suggestion for the next editor. */
 	createRequestId?: string;
+	/** Not an adopted SID: only an explicit, matching Resume can release this hold. */
+	recoverySessionId?: string;
 	draft: StartupDraft;
 	queue: ContinuationEnvelope[];
 };
@@ -64,6 +66,10 @@ export type StartupDeps = {
 	};
 	canKeyStart?(): boolean;
 	beginBackgroundTask?(): () => void;
+	resumeSession?(
+		sessionId: string,
+		beforeDispatch: () => void,
+	): Promise<{ session_id: string; starting?: unknown }>;
 	start(
 		selection: StartupRequest,
 		beforeDispatch: () => void,
@@ -127,6 +133,15 @@ const failureMessage = (error: unknown, fallback: string): string =>
 			: error instanceof Error && error.message.trim() !== ""
 				? error.message
 				: fallback;
+const startRefusalMessage = (failure: unknown) =>
+	isRelayError(failure) &&
+	[
+		"invalid_start_directory",
+		"invalid_start_selection",
+		"invalid_start_effort",
+	].includes(failure.code ?? "")
+		? t("mobile.home.startup_queue.change_settings")
+		: failureMessage(failure, REFUSED);
 const SAVE_FAILED =
 	"Could not save this conversation. Your message is still here; nothing new was sent.";
 const REFUSED =
@@ -137,10 +152,12 @@ const UNAUTHORIZED =
 	"Sign in again to send this. Your draft has not been sent.";
 const BLOCKED =
 	"Could not confirm message delivery. Retry keeps the same message identity; later messages are waiting.";
-const unconfirmedMessage = (key?: string) =>
-	key
-		? t("mobile.home.startup_queue.retry_start")
-		: t("mobile.home.startup_queue.legacy_start");
+const unconfirmedMessage = (record: StartupRecord) =>
+	record.recoverySessionId
+		? t("mobile.home.startup_queue.resume_note")
+		: record.createRequestId
+			? t("mobile.home.startup_queue.retry_start")
+			: t("mobile.home.startup_queue.legacy_start");
 const QUEUE_BUSY =
 	"A message is being sent right now. Try again when it finishes.";
 
@@ -304,7 +321,7 @@ export class StartupCoordinator {
 							this.draftRevision === 0 ? this.record.draft : this.value.draft,
 						error:
 							this.record.phase === "unconfirmed"
-								? unconfirmedMessage(this.record.createRequestId)
+								? unconfirmedMessage(this.record)
 								: null,
 					},
 					false,
@@ -461,7 +478,7 @@ export class StartupCoordinator {
 		// moved it back to the editor (including on an older build), Send must
 		// submit the edited bytes, not append to a terminal queue.
 		if (this.record.phase === "unconfirmed" && this.record.queue.length) {
-			this.publish({ error: unconfirmedMessage(this.record.createRequestId) });
+			this.publish({ error: unconfirmedMessage(this.record) });
 			return;
 		}
 		const draft = this.value.draft;
@@ -582,6 +599,7 @@ export class StartupCoordinator {
 		if (this.record.sessionId === null) {
 			if (!this.record.selection) return;
 			const previous = this.record.createRequestId;
+			const recovery = this.record.recoverySessionId;
 			if (previous && !deps.canKeyStart?.()) {
 				this.publish({ error: t("mobile.home.startup_queue.check_start") });
 				return;
@@ -608,20 +626,45 @@ export class StartupCoordinator {
 			let sessionId: string;
 			try {
 				beforeDispatch();
-				const request = key
-					? { ...selection, create_request_id: key }
-					: copy(selection);
-				sessionId = (await deps.start(request, beforeDispatch)).session_id;
+				if (recovery) {
+					// Start only looks for a live owner. A receipt whose owner exited
+					// needs explicit Resume; never accept a different or booting child.
+					const reply = await deps.resumeSession?.(recovery, () => {
+						beforeDispatch();
+						if (!deps.canKeyStart?.())
+							throw new Error("receipt support withdrawn");
+					});
+					if (reply?.session_id !== recovery || reply.starting === true)
+						throw new Error("resume not confirmed");
+					sessionId = recovery;
+				} else {
+					const request = key
+						? { ...selection, create_request_id: key }
+						: copy(selection);
+					sessionId = (await deps.start(request, beforeDispatch)).session_id;
+				}
 			} catch (failure) {
 				if (this.revoked) return;
 				const outcome = classifyFailure(failure);
 				// A later refusal says nothing about a prior unanswered attempt.
 				// Nor does a proxy 5xx or a receipt conflict prove a failed spawn.
+				const held =
+					recovery ??
+					(key && isRelayError(failure)
+						? failure.startReceiptSessionId
+						: undefined);
+				// These two typed failures come from the agent/team binding gate
+				// before spawn. A generic 503 does not carry that guarantee.
+				const targetRefused =
+					isRelayError(failure) &&
+					failure.status === 503 &&
+					(failure.code === "start_target_unsaved" ||
+						failure.code === "start_target_registry_unavailable");
 				const refused =
 					!previous &&
 					outcome === "definitive" &&
 					isRelayError(failure) &&
-					(failure.status ?? 0) < 500 &&
+					((failure.status ?? 0) < 500 || targetRefused) &&
 					failure.status !== 409;
 				const phase =
 					outcome === "unauthorized"
@@ -633,19 +676,25 @@ export class StartupCoordinator {
 					...record,
 					phase,
 					createRequestId: refused ? undefined : key,
+					recoverySessionId: held,
 				}));
 				if (this.revoked) return;
 				if (!saved) this.hold(phase);
 				else
 					this.publish({
 						error: refused
-							? failureMessage(failure, REFUSED)
+							? startRefusalMessage(failure)
 							: outcome === "unauthorized"
 								? UNAUTHORIZED
-								: unconfirmedMessage(key),
+								: recovery
+									? t("mobile.home.startup_queue.check_start")
+									: unconfirmedMessage(this.record),
 					});
-				if (key && saved && phase === "unconfirmed")
+				if (key && !held && saved && phase === "unconfirmed") {
 					this.scheduleRetry(failure, epoch);
+					if (this.retryTimer)
+						this.publish({ error: t("mobile.home.startup_queue.retrying") });
+				}
 				return;
 			}
 			// Never send until the exact returned identity is durable. A late
@@ -656,6 +705,7 @@ export class StartupCoordinator {
 					sessionId,
 					phase: "ready",
 					createRequestId: undefined,
+					recoverySessionId: undefined,
 				})))
 			) {
 				if (!this.revoked) this.hold("unconfirmed");
@@ -805,7 +855,7 @@ export class StartupCoordinator {
 				draft: merged,
 				error:
 					this.record.phase === "unconfirmed"
-						? unconfirmedMessage(this.record.createRequestId)
+						? unconfirmedMessage(this.record)
 						: null,
 			});
 		}
@@ -841,6 +891,7 @@ export class StartupCoordinator {
 			queue: [],
 			phase: record.sessionId ? "ready" : "draft",
 			createRequestId: undefined,
+			recoverySessionId: undefined,
 		}));
 		if (saved) this.publish({ error: null });
 		return saved;
@@ -885,6 +936,10 @@ export class StartupCoordinator {
 				Date.now() <= this.retryUntil
 			)
 				this.kick(true);
+			else if (this.allowed(epoch) && this.record.phase === "unconfirmed")
+				this.publish({
+					error: unconfirmedMessage(this.record),
+				});
 			this.finishIfIdle();
 		}, delay);
 	}
@@ -921,6 +976,8 @@ export class StartupCoordinator {
 	pause() {
 		this.active = false;
 		this.epoch += 1;
+		if (this.retryTimer && this.record.phase === "unconfirmed")
+			this.publish({ error: unconfirmedMessage(this.record) });
 		this.resetRetry();
 		this.endSend();
 		for (const finish of this.waitingForPaint) finish();
@@ -974,6 +1031,10 @@ function validRecord(value: StartupRecord, scope: string): boolean {
 	return (
 		value.version === 1 &&
 		value.scope === scope &&
+		(value.recoverySessionId === undefined ||
+			(value.createRequestId !== undefined &&
+				typeof value.recoverySessionId === "string" &&
+				START_RECEIPT_SID.test(value.recoverySessionId))) &&
 		(value.createRequestId === undefined ||
 			(typeof value.createRequestId === "string" &&
 				CREATE_ID.test(value.createRequestId) &&

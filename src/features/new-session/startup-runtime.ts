@@ -347,6 +347,11 @@ function dependencies(
 				// Cold session construction can itself outlast the default HTTP deadline.
 				timeoutMs: OUTBOX_POLICY.attemptTimeoutMs,
 			}),
+		resumeSession: (sessionId, beforeDispatch) =>
+			client.resumeSession(sessionId, {
+				beforeDispatch,
+				timeoutMs: OUTBOX_POLICY.attemptTimeoutMs,
+			}),
 		send: async (sessionId, envelope, beforeDispatch) => {
 			if (!current(auth)) throw new Error("authorization changed");
 			await sendPersistedCommand({

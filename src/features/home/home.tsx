@@ -511,6 +511,7 @@ export default function Home({
 	const unconfirmed = startup.snapshot.phase === "unconfirmed";
 	const heldQueue = startup.snapshot.queue.length > 0;
 	const legacyStart = unconfirmed && !startup.snapshot.createRequestId;
+	const resumeStart = unconfirmed && !!startup.snapshot.recoverySessionId;
 	const retryStart =
 		(unconfirmed && (heldQueue || draft.trim() !== "" || images.length > 0)) ||
 		(startup.snapshot.phase === "refused" && heldQueue);
@@ -1183,9 +1184,11 @@ export default function Home({
 							{retryStart ? (
 								<Button
 									label={
-										legacyStart
-											? t("mobile.home.startup_queue.send_new")
-											: t("mobile.session.outbox.retry")
+										resumeStart
+											? t("mobile.home.startup_queue.resume_send")
+											: legacyStart
+												? t("mobile.home.startup_queue.send_new")
+												: t("mobile.session.outbox.retry")
 									}
 									variant="outline"
 									size="sm"

@@ -334,6 +334,42 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 		authorization = { scope, revision: 1 };
 	});
 
+	it.each(["start_target_registry_unavailable", "start_target_unsaved"])(
+		"keeps a definite 503 %s correctable",
+		async (code) => {
+			const { RelayError } = await import("@/relay/errors");
+			for (const keyed of [false, true]) {
+				const relay = {
+					startSession: async (request: { team?: string }) => {
+						if (request.team)
+							throw new RelayError("computer-offline", code, {
+								status: 503,
+								code,
+							});
+						return { session_id: "corrected" };
+					},
+				} as unknown as RelayEndpoints;
+				noteStartTargetSupport(relay, {
+					agent: true,
+					team: true,
+					receipts: keyed ? { effort: true } : undefined,
+				});
+				scope = `scope-gate-${++scopeCounter}`;
+				authorization = { scope, revision: 1 };
+				const owner = await openStartup(auth(), relay);
+				await owner.configure({ cwd: "/fixture", team: "fixture" });
+				owner.edit("held", []);
+				await owner.enqueue();
+				await owner.settled();
+				expect(owner.snapshot().phase).toBe("refused");
+				expect(owner.snapshot().queue[0]?.text).toBe("held");
+				await owner.configure({ cwd: "/fixture" }, true);
+				await owner.settled();
+				expect(owner.snapshot().sessionId).toBe("corrected");
+				expect(owner.snapshot().queue).toEqual([]);
+			}
+		},
+	);
 	it.each(["route", "support", "auth"])(
 		"withdraws %s while start credentials resolve, before physical fetch",
 		async (reason) => {
