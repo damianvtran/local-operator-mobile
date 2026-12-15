@@ -124,6 +124,8 @@ import { TranscriptFiles } from "./transcript-files";
  * stable.
  */
 export type TranscriptRowProps = {
+	/** Fallback for a work receipt that did not condense into a bar. */
+	todo?: React.ReactNode;
 	entry: DisplayTranscriptEntry;
 	/** Only production transcripts may open network-backed reporting. Reused offline preview rows must stay local. */
 	reportable?: boolean;
@@ -1282,7 +1284,15 @@ const TranscriptRowBody = ({
 /** File-only wrapping leaves every historical row without file refs on its
  * existing layout. Sparse indices are preserved by the file component. */
 const TranscriptRowImpl = (props: TranscriptRowProps) => {
-	const body = <TranscriptRowBody {...props} />;
+	const row = <TranscriptRowBody {...props} />;
+	const body = props.todo ? (
+		<>
+			{row}
+			{props.todo}
+		</>
+	) : (
+		row
+	);
 	return props.entry.files?.length && props.loadFile ? (
 		<View>
 			{body}

@@ -1394,6 +1394,8 @@ function Session() {
 									// If there is no streaming row yet, the list must not infer idle
 									// from the image Cancel callback being withheld on a busy visit.
 									turnLive={runtime.streaming}
+									todos={projection?.todos}
+									todosBlocked={pending !== null}
 									streamArrivalEpoch={runtime.streamArrivalEpoch}
 									streamArrivalTail={runtime.streamArrivalTail}
 									loadImage={runtime.loadImage}

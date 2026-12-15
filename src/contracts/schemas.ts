@@ -353,6 +353,7 @@ export const todoItemSchema = z.looseObject({
 	text: z.string(),
 	status: todoStatusSchema,
 	reason: z.string(),
+	active: z.boolean().optional(),
 });
 
 export const todoPhaseSchema = z.looseObject({
