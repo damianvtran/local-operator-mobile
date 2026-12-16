@@ -291,9 +291,9 @@
 	"mobile.team_bridge.crossing.name_taken": "Это название канала уже занято. Выберите другое.",
 	"mobile.team_bridge.crossing.plan_required_native_body": "Управляйте организацией в Radient Console, затем вернитесь сюда, чтобы принять этот запрос.",
 	"mobile.team_bridge.crossing.plan_required_native_title": "Для принятия нужна подходящая организация",
-	"mobile.team_bridge.crossing.admin_review_badge": "Проверка админа",
+	"mobile.team_bridge.crossing.admin_review_badge": "Проверка администратором",
 	"mobile.team_bridge.crossing.admin_review_for": "Для {recipient} · {org}",
 	"mobile.team_bridge.crossing.admin_review_org": "Для {org}",
-	"mobile.team_bridge.crossing.waiting_admin_body": "Администраторам организации отправлено уведомление, чтобы одобрить или отклонить этот запрос.",
-	"mobile.team_bridge.crossing.waiting_admin_title": "Ожидается одобрение администратора {orgs}"
+	"mobile.team_bridge.crossing.waiting_admin_body": "Администраторам организации отправлено уведомление, чтобы они одобрили или отклонили этот запрос.",
+	"mobile.team_bridge.crossing.waiting_admin_title": "Ожидается одобрение администраторов {orgs}"
 }

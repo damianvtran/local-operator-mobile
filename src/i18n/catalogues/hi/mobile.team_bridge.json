@@ -295,5 +295,5 @@
 	"mobile.team_bridge.crossing.admin_review_for": "{recipient} के लिए · {org}",
 	"mobile.team_bridge.crossing.admin_review_org": "{org} के लिए",
 	"mobile.team_bridge.crossing.waiting_admin_body": "इस अनुरोध को स्वीकार या अस्वीकार करने के लिए संगठन के एडमिन को सूचित कर दिया गया है।",
-	"mobile.team_bridge.crossing.waiting_admin_title": "{orgs} के एडमिन की स्वीकृति की प्रतीक्षा है"
+	"mobile.team_bridge.crossing.waiting_admin_title": "{orgs} के एडमिन की स्वीकृति का इंतज़ार है"
 }

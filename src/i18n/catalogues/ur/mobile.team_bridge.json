@@ -294,6 +294,6 @@
 	"mobile.team_bridge.crossing.admin_review_badge": "منتظم کا جائزہ",
 	"mobile.team_bridge.crossing.admin_review_for": "{recipient} کے لیے · {org}",
 	"mobile.team_bridge.crossing.admin_review_org": "{org} کے لیے",
-	"mobile.team_bridge.crossing.waiting_admin_body": "اس درخواست کو منظور یا مسترد کرنے کے لیے تنظیم کے منتظمین کو مطلع کر دیا گیا ہے۔",
-	"mobile.team_bridge.crossing.waiting_admin_title": "{orgs} کے منتظم کی منظوری کا انتظار ہے"
+	"mobile.team_bridge.crossing.waiting_admin_body": "اس درخواست کو منظور یا مسترد کرنے کے لیے تنظیم کے منتظمین کو اطلاع دے دی گئی ہے۔",
+	"mobile.team_bridge.crossing.waiting_admin_title": "{orgs} کے منتظمین کی منظوری کا انتظار ہے"
 }

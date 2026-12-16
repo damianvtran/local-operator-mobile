@@ -294,6 +294,6 @@
 	"mobile.team_bridge.crossing.admin_review_badge": "Revisión de admin",
 	"mobile.team_bridge.crossing.admin_review_for": "Para {recipient} · {org}",
 	"mobile.team_bridge.crossing.admin_review_org": "Para {org}",
-	"mobile.team_bridge.crossing.waiting_admin_body": "Se ha notificado a los administradores de la organización para aprobar o rechazar esta solicitud.",
-	"mobile.team_bridge.crossing.waiting_admin_title": "Esperando la aprobación de administración de {orgs}"
+	"mobile.team_bridge.crossing.waiting_admin_body": "Se ha notificado a los administradores de la organización para que aprueben o rechacen esta solicitud.",
+	"mobile.team_bridge.crossing.waiting_admin_title": "Esperando aprobación de los administradores de {orgs}"
 }

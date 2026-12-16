@@ -292,8 +292,8 @@
 	"mobile.team_bridge.crossing.plan_required_native_body": "请在 Radient Console 中管理你的组织，然后返回此处接受此请求。",
 	"mobile.team_bridge.crossing.plan_required_native_title": "需要符合条件的组织才能接受",
 	"mobile.team_bridge.crossing.admin_review_badge": "管理员审核",
-	"mobile.team_bridge.crossing.admin_review_for": "面向 {recipient} · {org}",
-	"mobile.team_bridge.crossing.admin_review_org": "面向 {org}",
+	"mobile.team_bridge.crossing.admin_review_for": "发给 {recipient} · {org}",
+	"mobile.team_bridge.crossing.admin_review_org": "发给 {org}",
 	"mobile.team_bridge.crossing.waiting_admin_body": "已通知组织管理员批准或拒绝此请求。",
 	"mobile.team_bridge.crossing.waiting_admin_title": "正在等待 {orgs} 管理员批准"
 }
