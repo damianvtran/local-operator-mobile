@@ -248,10 +248,13 @@ vi.mock("./thread-chrome", () => ({ BridgeThreadTitle: () => null }));
 const {
 	default: TeamBridgeApprovalsScreen,
 	RADIENT_CONSOLE_TEAM_URL,
+	adminReviewContext,
 	approvalsRouteParams,
 	crossingActionErrorMessage,
 	isAlreadyDecidedError,
 	outboundActorLabel,
+	resolveDeclineTenantId,
+	resolveRequestTargetTenants,
 } = await import("./approvals-screen");
 
 const sampleRequest: CrossingRequest = {
@@ -668,6 +671,18 @@ describe("TeamBridgeApprovalsScreen", () => {
 			}),
 		).toEqual({ approvalId: "bia_9", approvalKind: "inbound" });
 		expect(
+			approvalsRouteParams({
+				approvalId: "bcr_42",
+				approvalKind: "crossing_request",
+			}),
+		).toEqual({ approvalId: "bcr_42", approvalKind: "crossing_request" });
+		expect(
+			approvalsRouteParams({
+				approval_id: "bcr_43",
+				approval_kind: "crossing_request",
+			}),
+		).toEqual({ approvalId: "bcr_43", approvalKind: "crossing_request" });
+		expect(
 			approvalsRouteParams({ approvalId: "bia_9", approvalKind: "other" }),
 		).toEqual({ approvalId: "bia_9", approvalKind: null });
 		expect(
@@ -684,5 +699,334 @@ describe("TeamBridgeApprovalsScreen", () => {
 			}),
 		).toBe("claude-desktop");
 		expect(outboundActorLabel({ sender_kind: "human" })).toBe("MCP client");
+	});
+
+	it("highlights the matching crossing request card only for crossing_request or untyped highlights", async () => {
+		const secondRequest: CrossingRequest = {
+			...sampleRequest,
+			id: "bcr_2",
+			proposed_channel_name: "other-channel",
+		};
+		host.hub.listCrossingRequests.mockResolvedValue({
+			requests: [sampleRequest, secondRequest],
+			candidate_tenants: [
+				{
+					tenant_id: "tnt_a",
+					tenant_name: "Acme",
+					role: "owner",
+					entitled: true,
+					trial_eligible: false,
+				},
+			],
+		});
+		host.params = {
+			approvalId: "bcr_1",
+			approvalKind: "crossing_request",
+		};
+		await mountScreen();
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_1", "highlight")),
+		).toBe(true);
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_2", "highlight")),
+		).toBe(false);
+
+		// Mismatched approvalKind ("outbound") must not highlight a crossing request card.
+		host.params = { approvalId: "bcr_1", approvalKind: "outbound" };
+		await act(async () => root.unmount());
+		root = createRoot(dom.container as Element);
+		await mountScreen();
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_1", "highlight")),
+		).toBe(false);
+	});
+
+	it("renders org_admin escalated requests with Admin review context, locks Accept to escalated_tenant_id, and forwards tenantId on Decline", async () => {
+		const escalatedRequest: CrossingRequest = {
+			...sampleRequest,
+			id: "bcr_admin_1",
+			review_role: "org_admin",
+			escalated_tenant_id: "tnt_acme",
+			escalated_tenant_name: "Acme",
+			escalated_for_recipient_label: "Alex Rivera",
+			escalated_for_recipient_email: "alex@acme.example",
+		};
+		host.hub.listCrossingRequests.mockResolvedValue({
+			requests: [escalatedRequest],
+			candidate_tenants: [
+				{
+					tenant_id: "tnt_other",
+					tenant_name: "Other Org",
+					role: "owner",
+					entitled: true,
+					trial_eligible: false,
+				},
+				{
+					tenant_id: "tnt_acme",
+					tenant_name: "Acme",
+					role: "admin",
+					entitled: true,
+					trial_eligible: false,
+				},
+			],
+		});
+		host.hub.acceptCrossingRequest.mockResolvedValue({
+			request: { ...escalatedRequest, status: "accepted" },
+			conversation: makeConversation({
+				id: "bcv_escalated",
+				tenant_id: "tnt_acme",
+				name: "launch-sync",
+			}),
+		});
+
+		await mountScreen();
+
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_admin_1", "admin")),
+		).toBe(true);
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_admin_1", "context")),
+		).toBe(true);
+		expect(host.texts).toContain("Admin review");
+		expect(host.texts).toContain("For Alex Rivera · Acme");
+		// Unrelated entitled org must NEVER be offered as an Accept target.
+		expect(
+			host.testIDs.has(
+				teamBridgeCrossingRequestId("bcr_admin_1", "org-tnt_other"),
+			),
+		).toBe(false);
+		expect(
+			host.testIDs.has(
+				teamBridgeCrossingRequestId("bcr_admin_1", "org-tnt_acme"),
+			),
+		).toBe(false);
+
+		// Accept strictly uses escalated_tenant_id ("tnt_acme"), never "tnt_other".
+		await act(async () => {
+			host.presses.get(
+				teamBridgeCrossingRequestId("bcr_admin_1", "accept"),
+			)?.();
+		});
+		expect(host.hub.acceptCrossingRequest).toHaveBeenCalledWith("bcr_admin_1", {
+			tenantId: "tnt_acme",
+		});
+
+		// Remount to verify Decline forwards `{ tenantId: "tnt_acme" }`.
+		await act(async () => root.unmount());
+		root = createRoot(dom.container as Element);
+		await mountScreen();
+		await act(async () => {
+			host.presses.get(
+				teamBridgeCrossingRequestId("bcr_admin_1", "decline"),
+			)?.();
+		});
+		expect(host.hub.declineCrossingRequest).toHaveBeenCalledWith(
+			"bcr_admin_1",
+			{ tenantId: "tnt_acme" },
+		);
+	});
+
+	it("fails closed with store-safe native copy when an org_admin escalated org is not entitled", async () => {
+		const unentitledEscalation: CrossingRequest = {
+			...sampleRequest,
+			id: "bcr_admin_unentitled",
+			review_role: "org_admin",
+			escalated_tenant_id: "tnt_unentitled",
+			escalated_tenant_name: "Starter Org",
+			escalated_for_recipient_email: "member@starter.example",
+		};
+		host.platformOs = "ios";
+		host.hub.listCrossingRequests.mockResolvedValue({
+			requests: [unentitledEscalation],
+			candidate_tenants: [
+				{
+					tenant_id: "tnt_unrelated",
+					tenant_name: "Unrelated Team Org",
+					role: "owner",
+					entitled: true,
+					trial_eligible: false,
+				},
+				{
+					tenant_id: "tnt_unentitled",
+					tenant_name: "Starter Org",
+					role: "admin",
+					entitled: false,
+					trial_eligible: true,
+				},
+			],
+		});
+
+		await mountScreen();
+
+		expect(host.texts).toContain("Admin review");
+		expect(host.texts).toContain("For member@starter.example · Starter Org");
+		// Never accepts into the unrelated entitled org; native stays store-safe with no external trial CTA.
+		expect(
+			host.testIDs.has(
+				teamBridgeCrossingRequestId("bcr_admin_unentitled", "accept"),
+			),
+		).toBe(false);
+		expect(
+			host.testIDs.has(
+				teamBridgeCrossingRequestId("bcr_admin_unentitled", "trial"),
+			),
+		).toBe(false);
+		expect(host.texts).toContain("Eligible organization required to accept");
+
+		// Decline still scopes strictly to the escalated tenant id.
+		await act(async () => {
+			host.presses.get(
+				teamBridgeCrossingRequestId("bcr_admin_unentitled", "decline"),
+			)?.();
+		});
+		expect(host.hub.declineCrossingRequest).toHaveBeenCalledWith(
+			"bcr_admin_unentitled",
+			{ tenantId: "tnt_unentitled" },
+		);
+	});
+
+	it("renders waiting-for-admin status for non-admin recipients without a broken Accept CTA while keeping Decline", async () => {
+		const waitingRequest: CrossingRequest = {
+			...sampleRequest,
+			id: "bcr_wait_1",
+			review_role: "recipient",
+			escalated_orgs: [
+				{ tenant_id: "tnt_acme", tenant_name: "Acme", status: "pending" },
+				{ tenant_id: "tnt_globex", tenant_name: "Globex", status: "pending" },
+				{
+					tenant_id: "tnt_declined",
+					tenant_name: "Declined Org",
+					status: "declined",
+				},
+			],
+		};
+		host.hub.listCrossingRequests.mockResolvedValue({
+			requests: [waitingRequest],
+			candidate_tenants: [],
+		});
+
+		await mountScreen();
+
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_wait_1", "waiting")),
+		).toBe(true);
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_wait_1", "admin")),
+		).toBe(false);
+		expect(host.texts).toContain("Waiting for Acme, Globex admin approval");
+		expect(host.texts).toContain(
+			"Organization admins have been notified to approve or decline this request.",
+		);
+		expect(host.texts.join(" ")).not.toContain("Declined Org");
+		// No broken direct-Accept CTA and no misleading plan/trial CTA.
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_wait_1", "accept")),
+		).toBe(false);
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_wait_1", "trial")),
+		).toBe(false);
+		expect(host.texts).not.toContain(
+			"Eligible organization required to accept",
+		);
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_wait_1", "decline")),
+		).toBe(true);
+
+		// Recipient Decline does not scope to a single escalated tenant_id.
+		await act(async () => {
+			host.presses.get(
+				teamBridgeCrossingRequestId("bcr_wait_1", "decline"),
+			)?.();
+		});
+		expect(host.hub.declineCrossingRequest).toHaveBeenCalledWith("bcr_wait_1");
+	});
+
+	it("handles dual-hat recipient escalations and pure admin-escalation helpers", async () => {
+		const dualHatRequest: CrossingRequest = {
+			...sampleRequest,
+			id: "bcr_dual",
+			review_role: "recipient",
+			escalated_orgs: [
+				{ tenant_id: "tnt_alpha", tenant_name: "Alpha", status: "pending" },
+			],
+		};
+		host.hub.listCrossingRequests.mockResolvedValue({
+			requests: [dualHatRequest],
+			candidate_tenants: [
+				{
+					tenant_id: "tnt_beta",
+					tenant_name: "Beta",
+					role: "owner",
+					entitled: true,
+					trial_eligible: false,
+				},
+			],
+		});
+
+		await mountScreen();
+
+		expect(host.texts).toContain("Waiting for Alpha admin approval");
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_dual", "accept")),
+		).toBe(true);
+		await act(async () => {
+			host.presses.get(teamBridgeCrossingRequestId("bcr_dual", "accept"))?.();
+		});
+		expect(host.hub.acceptCrossingRequest).toHaveBeenCalledWith("bcr_dual", {
+			tenantId: "tnt_beta",
+		});
+
+		// Pure helper matrix: fallback to pending escalated_orgs when escalated_tenant_id is omitted.
+		const entitled = [
+			{
+				tenant_id: "tnt_1",
+				tenant_name: "Org One",
+				role: "admin",
+				entitled: true,
+				trial_eligible: false,
+			},
+			{
+				tenant_id: "tnt_2",
+				tenant_name: "Org Two",
+				role: "owner",
+				entitled: true,
+				trial_eligible: false,
+			},
+		];
+		expect(
+			resolveRequestTargetTenants(
+				{
+					review_role: "org_admin",
+					escalated_orgs: [
+						{ tenant_id: "tnt_2", tenant_name: "Org Two", status: "pending" },
+						{ tenant_id: "tnt_1", tenant_name: "Org One", status: "declined" },
+					],
+				},
+				entitled,
+			).map((tenant) => tenant.tenant_id),
+		).toEqual(["tnt_2"]);
+		expect(
+			resolveRequestTargetTenants({ review_role: "org_admin" }, entitled),
+		).toEqual([]);
+		expect(
+			resolveDeclineTenantId({
+				review_role: "org_admin",
+				escalated_orgs: [
+					{ tenant_id: "tnt_2", tenant_name: "Org Two", status: "pending" },
+				],
+			}),
+		).toBe("tnt_2");
+		expect(
+			resolveDeclineTenantId({ review_role: "recipient" }),
+		).toBeUndefined();
+		expect(
+			adminReviewContext(
+				{
+					review_role: "org_admin",
+					escalated_tenant_id: "tnt_1",
+				},
+				entitled,
+			),
+		).toBe("For Org One");
 	});
 });

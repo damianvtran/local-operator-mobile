@@ -148,6 +148,12 @@ class TeamBridgePushTestRunner : Instrumentation() {
     check(approvalPush.isApproval && approvalPush.approvalId == "boa_123" && approvalPush.approvalKind == "outbound")
     check(approvalPush.conversationKey == "tb:approval:c1")
     check(ConversationShortcuts.deepLink(approvalPush).toString() == "localoperator://team-bridge/approvals?approvalId=boa_123&approvalKind=outbound")
+    // Escalated shared channel request approval push for org admins (conversation_id may be the request id).
+    val crossingReqJson = JSONObject("""{"v":1,"type":"team_bridge_approval_required","tenant_id":"t_escalated","conversation_id":"bcr_789","message_id":"","seq":0,"approval_kind":"crossing_request","approval_id":"bcr_789"}""")
+    val crossingReqPush = checkNotNull(BridgePushPayload.parse(crossingReqJson))
+    check(crossingReqPush.isApproval && crossingReqPush.approvalId == "bcr_789" && crossingReqPush.approvalKind == "crossing_request")
+    check(crossingReqPush.conversationKey == "tb:approval:bcr_789")
+    check(ConversationShortcuts.deepLink(crossingReqPush).toString() == "localoperator://team-bridge/approvals?approvalId=bcr_789&approvalKind=crossing_request")
     // Missing or invalid approval_id fails closed.
     check(BridgePushPayload.parse(JSONObject("""{"v":1,"type":"team_bridge_approval_required","tenant_id":"t1","conversation_id":"c1","approval_kind":"outbound"}""")) == null)
     check(BridgePushPayload.parse(JSONObject("""{"v":1,"type":"team_bridge_approval_required","tenant_id":"t1","conversation_id":"c1","approval_id":".."}""")) == null)

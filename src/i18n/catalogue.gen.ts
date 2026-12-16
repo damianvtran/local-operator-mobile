@@ -1557,6 +1557,9 @@ export type CatalogueKey =
 	| "mobile.team_bridge.conversation"
 	| "mobile.team_bridge.crossing.accept"
 	| "mobile.team_bridge.crossing.action_error"
+	| "mobile.team_bridge.crossing.admin_review_badge"
+	| "mobile.team_bridge.crossing.admin_review_for"
+	| "mobile.team_bridge.crossing.admin_review_org"
 	| "mobile.team_bridge.crossing.already_decided"
 	| "mobile.team_bridge.crossing.approve_send"
 	| "mobile.team_bridge.crossing.banner_action"
@@ -1610,6 +1613,8 @@ export type CatalogueKey =
 	| "mobile.team_bridge.crossing.trial_required_body"
 	| "mobile.team_bridge.crossing.trial_required_title"
 	| "mobile.team_bridge.crossing.unknown_channel"
+	| "mobile.team_bridge.crossing.waiting_admin_body"
+	| "mobile.team_bridge.crossing.waiting_admin_title"
 	| "mobile.team_bridge.default_on.body"
 	| "mobile.team_bridge.default_on.dismiss"
 	| "mobile.team_bridge.default_on.dismiss_hint"
@@ -3118,6 +3123,7 @@ export type NoParamKey =
 	| "mobile.team_bridge.conversation"
 	| "mobile.team_bridge.crossing.accept"
 	| "mobile.team_bridge.crossing.action_error"
+	| "mobile.team_bridge.crossing.admin_review_badge"
 	| "mobile.team_bridge.crossing.already_decided"
 	| "mobile.team_bridge.crossing.approve_send"
 	| "mobile.team_bridge.crossing.banner_action"
@@ -3160,6 +3166,7 @@ export type NoParamKey =
 	| "mobile.team_bridge.crossing.trial_required_body"
 	| "mobile.team_bridge.crossing.trial_required_title"
 	| "mobile.team_bridge.crossing.unknown_channel"
+	| "mobile.team_bridge.crossing.waiting_admin_body"
 	| "mobile.team_bridge.default_on.body"
 	| "mobile.team_bridge.default_on.dismiss"
 	| "mobile.team_bridge.default_on.dismiss_hint"
@@ -4883,6 +4890,9 @@ export type MessageParams = {
 	"mobile.team_bridge.conversation": NoParams;
 	"mobile.team_bridge.crossing.accept": NoParams;
 	"mobile.team_bridge.crossing.action_error": NoParams;
+	"mobile.team_bridge.crossing.admin_review_badge": NoParams;
+	"mobile.team_bridge.crossing.admin_review_for": { org: string | number; recipient: string | number };
+	"mobile.team_bridge.crossing.admin_review_org": { org: string | number };
 	"mobile.team_bridge.crossing.already_decided": NoParams;
 	"mobile.team_bridge.crossing.approve_send": NoParams;
 	"mobile.team_bridge.crossing.banner_action": NoParams;
@@ -4936,6 +4946,8 @@ export type MessageParams = {
 	"mobile.team_bridge.crossing.trial_required_body": NoParams;
 	"mobile.team_bridge.crossing.trial_required_title": NoParams;
 	"mobile.team_bridge.crossing.unknown_channel": NoParams;
+	"mobile.team_bridge.crossing.waiting_admin_body": NoParams;
+	"mobile.team_bridge.crossing.waiting_admin_title": { orgs: string | number };
 	"mobile.team_bridge.default_on.body": NoParams;
 	"mobile.team_bridge.default_on.dismiss": NoParams;
 	"mobile.team_bridge.default_on.dismiss_hint": NoParams;
@@ -6736,6 +6748,9 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.team_bridge.conversation": "Conversation",
 	"mobile.team_bridge.crossing.accept": "Accept",
 	"mobile.team_bridge.crossing.action_error": "That decision could not be saved. Try again.",
+	"mobile.team_bridge.crossing.admin_review_badge": "Admin review",
+	"mobile.team_bridge.crossing.admin_review_for": "For {recipient} · {org}",
+	"mobile.team_bridge.crossing.admin_review_org": "For {org}",
 	"mobile.team_bridge.crossing.already_decided": "This item was already decided or expired.",
 	"mobile.team_bridge.crossing.approve_send": "Approve & Send",
 	"mobile.team_bridge.crossing.banner_action": "Review in Approvals",
@@ -6789,6 +6804,8 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.team_bridge.crossing.trial_required_body": "Start your 30-day free trial (no card required) and accept the Team Bridge Crossing terms in Radient Console, then return here to accept this request.",
 	"mobile.team_bridge.crossing.trial_required_title": "Activate a Radient Team plan to accept",
 	"mobile.team_bridge.crossing.unknown_channel": "Shared channel",
+	"mobile.team_bridge.crossing.waiting_admin_body": "Organization admins have been notified to approve or decline this request.",
+	"mobile.team_bridge.crossing.waiting_admin_title": "Waiting for {orgs} admin approval",
 	"mobile.team_bridge.default_on.body": "Your organization’s agents can message your chief of staff. You can turn this off at any time.",
 	"mobile.team_bridge.default_on.dismiss": "Dismiss",
 	"mobile.team_bridge.default_on.dismiss_hint": "Keeps Team Bridge on and does not show this notice again",
@@ -8574,6 +8591,9 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.team_bridge.conversation": { role: "heading", note: "Team Bridge mobile UI: conversation. Preserve the distinction between a temporary failure, unavailable access and a deliberate read-only state." },
 	"mobile.team_bridge.crossing.accept": { role: "button", note: "Primary action on a pending incoming Team Bridge Crossing shared channel request. One word, imperative." },
 	"mobile.team_bridge.crossing.action_error": { role: "status", note: "Inline error alert when an accept, decline, approve, reject, release, or discard decision failed to save." },
+	"mobile.team_bridge.crossing.admin_review_badge": { role: "status", note: "Short pill badge shown on a shared channel request card when an organization admin is reviewing a request escalated from a non-admin member. Two words max." },
+	"mobile.team_bridge.crossing.admin_review_for": { role: "meta", note: "Compact context line on an admin-escalated shared channel request naming the intended non-admin member ({recipient}) and target organization ({org}), separated by a middle dot. Preserve both placeholders; display names are never translated." },
+	"mobile.team_bridge.crossing.admin_review_org": { role: "meta", note: "Fallback context line on an admin-escalated shared channel request naming the target organization ({org}) when the intended member's name is unavailable. Preserve the placeholder; organization names are never translated." },
 	"mobile.team_bridge.crossing.already_decided": { role: "status", note: "Inline status when a Crossing request or approval returned 409/404 because another admin decided it or it expired." },
 	"mobile.team_bridge.crossing.approve_send": { role: "button", note: "Primary button on a pending outbound shared channel approval card: approves the agent's draft and posts it to the shared channel." },
 	"mobile.team_bridge.crossing.banner_action": { role: "button", note: "Action label inside the pending Crossing approvals banner at the top of the Team Bridge list screen." },
@@ -8627,6 +8647,8 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.team_bridge.crossing.trial_required_body": { role: "help", note: "Explanation shown on a pending shared channel request when the account has no paid or trial Team organization yet. Keep Team Bridge Crossing and Radient Console verbatim." },
 	"mobile.team_bridge.crossing.trial_required_title": { role: "heading", note: "Short heading on a pending shared channel request when the account must activate a Radient Team plan or free trial before accepting. Keep Radient and Team verbatim." },
 	"mobile.team_bridge.crossing.unknown_channel": { role: "meta", note: "Fallback channel name when an outbound or inbound approval does not carry a local channel name." },
+	"mobile.team_bridge.crossing.waiting_admin_body": { role: "help", note: "Short explanation beneath the waiting-for-admin heading telling a non-admin recipient that their organization admins have been notified to approve or decline the shared channel request." },
+	"mobile.team_bridge.crossing.waiting_admin_title": { role: "status", note: "Status heading on an incoming shared channel request viewed by a non-admin member whose request was escalated to organization admins. {orgs} is a comma-separated list of pending organization names; preserve the placeholder." },
 	"mobile.team_bridge.default_on.body": { role: "help", note: "One sentence under the heading. “Chief of staff” is the product term for the person's own agent. Do not imply the person did anything to enable it." },
 	"mobile.team_bridge.default_on.dismiss": { role: "button", note: "Button. Closes the banner for good on this device, leaving Team Bridge on. Not “OK”, which would read as acceptance." },
 	"mobile.team_bridge.default_on.dismiss_hint": { role: "help", note: "Screen-reader hint for Dismiss only; makes explicit that dismissing is not turning off." },
@@ -10426,6 +10448,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.conversation": "Conversación",
 		"mobile.team_bridge.crossing.accept": "Aceptar",
 		"mobile.team_bridge.crossing.action_error": "No se pudo guardar esa decisión. Inténtalo de nuevo.",
+		"mobile.team_bridge.crossing.admin_review_badge": "Revisión de admin",
+		"mobile.team_bridge.crossing.admin_review_for": "Para {recipient} · {org}",
+		"mobile.team_bridge.crossing.admin_review_org": "Para {org}",
 		"mobile.team_bridge.crossing.already_decided": "Este elemento ya se decidió o caducó.",
 		"mobile.team_bridge.crossing.approve_send": "Aprobar y enviar",
 		"mobile.team_bridge.crossing.banner_action": "Revisar en Aprobaciones",
@@ -10479,6 +10504,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.trial_required_body": "Inicia tu prueba gratuita de 30 días (sin tarjeta) y acepta los términos de Team Bridge Crossing en Radient Console; luego vuelve aquí para aceptar esta solicitud.",
 		"mobile.team_bridge.crossing.trial_required_title": "Activa un plan Radient Team para aceptar",
 		"mobile.team_bridge.crossing.unknown_channel": "Canal compartido",
+		"mobile.team_bridge.crossing.waiting_admin_body": "Se ha notificado a los administradores de la organización para aprobar o rechazar esta solicitud.",
+		"mobile.team_bridge.crossing.waiting_admin_title": "Esperando la aprobación de administración de {orgs}",
 		"mobile.team_bridge.default_on.body": "Los agentes de tu organización pueden enviar mensajes a tu jefe de gabinete. Puedes desactivar esta opción en cualquier momento.",
 		"mobile.team_bridge.default_on.dismiss": "Cerrar",
 		"mobile.team_bridge.default_on.dismiss_hint": "Mantiene Team Bridge activado y no vuelve a mostrar este aviso",
@@ -12262,6 +12289,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.conversation": "Conversation",
 		"mobile.team_bridge.crossing.accept": "Accepter",
 		"mobile.team_bridge.crossing.action_error": "Impossible d’enregistrer cette décision. Réessayez.",
+		"mobile.team_bridge.crossing.admin_review_badge": "Validation admin",
+		"mobile.team_bridge.crossing.admin_review_for": "Pour {recipient} · {org}",
+		"mobile.team_bridge.crossing.admin_review_org": "Pour {org}",
 		"mobile.team_bridge.crossing.already_decided": "Cet élément a déjà été traité ou a expiré.",
 		"mobile.team_bridge.crossing.approve_send": "Approuver et envoyer",
 		"mobile.team_bridge.crossing.banner_action": "Voir dans Approbations",
@@ -12315,6 +12345,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.trial_required_body": "Démarrez votre essai gratuit de 30 jours (sans carte) et acceptez les conditions de Team Bridge Crossing dans Radient Console, puis revenez ici pour accepter cette demande.",
 		"mobile.team_bridge.crossing.trial_required_title": "Activez un forfait Radient Team pour accepter",
 		"mobile.team_bridge.crossing.unknown_channel": "Canal partagé",
+		"mobile.team_bridge.crossing.waiting_admin_body": "Les administrateurs de l’organisation ont été informés pour approuver ou refuser cette demande.",
+		"mobile.team_bridge.crossing.waiting_admin_title": "En attente de l’approbation d’un administrateur de {orgs}",
 		"mobile.team_bridge.default_on.body": "Les agents de votre organisation peuvent envoyer des messages à votre chef de cabinet. Vous pouvez désactiver cette option à tout moment.",
 		"mobile.team_bridge.default_on.dismiss": "Fermer",
 		"mobile.team_bridge.default_on.dismiss_hint": "Laisse Team Bridge activé et ne montre plus cette notification",
@@ -14098,6 +14130,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.conversation": "बातचीत",
 		"mobile.team_bridge.crossing.accept": "स्वीकार करें",
 		"mobile.team_bridge.crossing.action_error": "यह फ़ैसला सहेजा नहीं जा सका। फिर कोशिश करें।",
+		"mobile.team_bridge.crossing.admin_review_badge": "एडमिन समीक्षा",
+		"mobile.team_bridge.crossing.admin_review_for": "{recipient} के लिए · {org}",
+		"mobile.team_bridge.crossing.admin_review_org": "{org} के लिए",
 		"mobile.team_bridge.crossing.already_decided": "इस आइटम पर पहले ही निर्णय हो चुका है या समय समाप्त हो गया है।",
 		"mobile.team_bridge.crossing.approve_send": "स्वीकृत करें और भेजें",
 		"mobile.team_bridge.crossing.banner_action": "स्वीकृतियों में समीक्षा करें",
@@ -14151,6 +14186,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.trial_required_body": "Radient Console में अपना 30 दिन का मुफ़्त ट्रायल (बिना कार्ड के) शुरू करें और Team Bridge Crossing की शर्तें स्वीकार करें, फिर इस अनुरोध को स्वीकार करने के लिए यहाँ वापस आएँ।",
 		"mobile.team_bridge.crossing.trial_required_title": "स्वीकार करने के लिए Radient Team प्लान सक्रिय करें",
 		"mobile.team_bridge.crossing.unknown_channel": "साझा चैनल",
+		"mobile.team_bridge.crossing.waiting_admin_body": "इस अनुरोध को स्वीकार या अस्वीकार करने के लिए संगठन के एडमिन को सूचित कर दिया गया है।",
+		"mobile.team_bridge.crossing.waiting_admin_title": "{orgs} के एडमिन की स्वीकृति की प्रतीक्षा है",
 		"mobile.team_bridge.default_on.body": "आपके संगठन के एजेंट आपके चीफ़ ऑफ़ स्टाफ़ को संदेश भेज सकते हैं। आप इसे कभी भी बंद कर सकते हैं।",
 		"mobile.team_bridge.default_on.dismiss": "हटाएँ",
 		"mobile.team_bridge.default_on.dismiss_hint": "Team Bridge चालू रहता है और यह सूचना दोबारा नहीं दिखाई जाती",
@@ -15934,6 +15971,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.conversation": "Переписка",
 		"mobile.team_bridge.crossing.accept": "Принять",
 		"mobile.team_bridge.crossing.action_error": "Не удалось сохранить решение. Попробуйте ещё раз.",
+		"mobile.team_bridge.crossing.admin_review_badge": "Проверка админа",
+		"mobile.team_bridge.crossing.admin_review_for": "Для {recipient} · {org}",
+		"mobile.team_bridge.crossing.admin_review_org": "Для {org}",
 		"mobile.team_bridge.crossing.already_decided": "Решение уже принято или срок действия истёк.",
 		"mobile.team_bridge.crossing.approve_send": "Одобрить и отправить",
 		"mobile.team_bridge.crossing.banner_action": "Открыть «Одобрения»",
@@ -15987,6 +16027,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.trial_required_body": "Начните 30-дневную бесплатную пробную версию (без карты) и примите условия Team Bridge Crossing в Radient Console, затем вернитесь сюда, чтобы принять этот запрос.",
 		"mobile.team_bridge.crossing.trial_required_title": "Активируйте тариф Radient Team, чтобы принять",
 		"mobile.team_bridge.crossing.unknown_channel": "Общий канал",
+		"mobile.team_bridge.crossing.waiting_admin_body": "Администраторам организации отправлено уведомление, чтобы одобрить или отклонить этот запрос.",
+		"mobile.team_bridge.crossing.waiting_admin_title": "Ожидается одобрение администратора {orgs}",
 		"mobile.team_bridge.default_on.body": "Агенты вашей организации могут писать вашему руководителю аппарата. Вы можете отключить это в любой момент.",
 		"mobile.team_bridge.default_on.dismiss": "Закрыть",
 		"mobile.team_bridge.default_on.dismiss_hint": "Оставляет Team Bridge включённым и больше не показывает это уведомление",
@@ -17770,6 +17812,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.conversation": "گفتگو",
 		"mobile.team_bridge.crossing.accept": "قبول کریں",
 		"mobile.team_bridge.crossing.action_error": "یہ فیصلہ محفوظ نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
+		"mobile.team_bridge.crossing.admin_review_badge": "منتظم کا جائزہ",
+		"mobile.team_bridge.crossing.admin_review_for": "{recipient} کے لیے · {org}",
+		"mobile.team_bridge.crossing.admin_review_org": "{org} کے لیے",
 		"mobile.team_bridge.crossing.already_decided": "اس آئٹم پر پہلے ہی فیصلہ ہو چکا ہے یا میعاد ختم ہو چکی ہے۔",
 		"mobile.team_bridge.crossing.approve_send": "منظور کریں اور بھیجیں",
 		"mobile.team_bridge.crossing.banner_action": "منظوریوں میں جائزہ لیں",
@@ -17823,6 +17868,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.trial_required_body": "Radient Console میں اپنا 30 دن کا مفت ٹرائل (کارڈ کی ضرورت نہیں) شروع کریں اور Team Bridge Crossing کی شرائط قبول کریں، پھر اس درخواست کو قبول کرنے کے لیے یہاں واپس آئیں۔",
 		"mobile.team_bridge.crossing.trial_required_title": "قبول کرنے کے لیے Radient Team پلان فعال کریں",
 		"mobile.team_bridge.crossing.unknown_channel": "مشترکہ چینل",
+		"mobile.team_bridge.crossing.waiting_admin_body": "اس درخواست کو منظور یا مسترد کرنے کے لیے تنظیم کے منتظمین کو مطلع کر دیا گیا ہے۔",
+		"mobile.team_bridge.crossing.waiting_admin_title": "{orgs} کے منتظم کی منظوری کا انتظار ہے",
 		"mobile.team_bridge.default_on.body": "آپ کی تنظیم کے ایجنٹ آپ کے چیف آف اسٹاف کو پیغامات بھیج سکتے ہیں۔ آپ اسے کسی بھی وقت بند کر سکتے ہیں۔",
 		"mobile.team_bridge.default_on.dismiss": "ہٹائیں",
 		"mobile.team_bridge.default_on.dismiss_hint": "Team Bridge آن رہتا ہے اور یہ اطلاع دوبارہ نہیں دکھائی جاتی",
@@ -19606,6 +19653,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.conversation": "Cuộc trò chuyện",
 		"mobile.team_bridge.crossing.accept": "Chấp nhận",
 		"mobile.team_bridge.crossing.action_error": "Không thể lưu quyết định đó. Hãy thử lại.",
+		"mobile.team_bridge.crossing.admin_review_badge": "Quản trị xem xét",
+		"mobile.team_bridge.crossing.admin_review_for": "Cho {recipient} · {org}",
+		"mobile.team_bridge.crossing.admin_review_org": "Cho {org}",
 		"mobile.team_bridge.crossing.already_decided": "Mục này đã được quyết định hoặc đã hết hạn.",
 		"mobile.team_bridge.crossing.approve_send": "Phê duyệt và gửi",
 		"mobile.team_bridge.crossing.banner_action": "Xem trong Phê duyệt",
@@ -19659,6 +19709,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.trial_required_body": "Bắt đầu dùng thử miễn phí 30 ngày (không cần thẻ) và chấp nhận điều khoản Team Bridge Crossing trong Radient Console, sau đó quay lại đây để chấp nhận yêu cầu này.",
 		"mobile.team_bridge.crossing.trial_required_title": "Kích hoạt gói Radient Team để chấp nhận",
 		"mobile.team_bridge.crossing.unknown_channel": "Kênh dùng chung",
+		"mobile.team_bridge.crossing.waiting_admin_body": "Quản trị viên tổ chức đã được thông báo để phê duyệt hoặc từ chối yêu cầu này.",
+		"mobile.team_bridge.crossing.waiting_admin_title": "Đang chờ quản trị viên {orgs} phê duyệt",
 		"mobile.team_bridge.default_on.body": "Các tác nhân trong tổ chức có thể nhắn tin cho chánh văn phòng của bạn. Bạn có thể tắt tính năng này bất cứ lúc nào.",
 		"mobile.team_bridge.default_on.dismiss": "Đóng",
 		"mobile.team_bridge.default_on.dismiss_hint": "Giữ Team Bridge bật và không hiển thị lại thông báo này",
@@ -21442,6 +21494,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.conversation": "会话",
 		"mobile.team_bridge.crossing.accept": "接受",
 		"mobile.team_bridge.crossing.action_error": "无法保存该决定，请重试。",
+		"mobile.team_bridge.crossing.admin_review_badge": "管理员审核",
+		"mobile.team_bridge.crossing.admin_review_for": "面向 {recipient} · {org}",
+		"mobile.team_bridge.crossing.admin_review_org": "面向 {org}",
 		"mobile.team_bridge.crossing.already_decided": "此条目已处理或已过期。",
 		"mobile.team_bridge.crossing.approve_send": "批准并发送",
 		"mobile.team_bridge.crossing.banner_action": "前往审批处理",
@@ -21495,6 +21550,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.trial_required_body": "请在 Radient Console 中开启 30 天免费试用（无需银行卡）并接受 Team Bridge Crossing 条款，然后返回此处接受该请求。",
 		"mobile.team_bridge.crossing.trial_required_title": "激活 Radient Team 套餐以接受",
 		"mobile.team_bridge.crossing.unknown_channel": "共享频道",
+		"mobile.team_bridge.crossing.waiting_admin_body": "已通知组织管理员批准或拒绝此请求。",
+		"mobile.team_bridge.crossing.waiting_admin_title": "正在等待 {orgs} 管理员批准",
 		"mobile.team_bridge.default_on.body": "你所在组织的智能体可以向你的幕僚长发送消息。你可以随时关闭此功能。",
 		"mobile.team_bridge.default_on.dismiss": "关闭提示",
 		"mobile.team_bridge.default_on.dismiss_hint": "保持 Team Bridge 开启，不再显示此提示",

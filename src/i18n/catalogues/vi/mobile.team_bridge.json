@@ -290,5 +290,10 @@
 	"mobile.team_bridge.crossing.member_conflict": "Bạn đã tham gia kênh chia sẻ này thông qua một tổ chức khác.",
 	"mobile.team_bridge.crossing.name_taken": "Tên kênh đó đã được sử dụng. Hãy chọn tên khác.",
 	"mobile.team_bridge.crossing.plan_required_native_body": "Quản lý tổ chức của bạn trong Radient Console, sau đó quay lại đây để chấp nhận yêu cầu này.",
-	"mobile.team_bridge.crossing.plan_required_native_title": "Cần tổ chức đủ điều kiện để chấp nhận"
+	"mobile.team_bridge.crossing.plan_required_native_title": "Cần tổ chức đủ điều kiện để chấp nhận",
+	"mobile.team_bridge.crossing.admin_review_badge": "Quản trị xem xét",
+	"mobile.team_bridge.crossing.admin_review_for": "Cho {recipient} · {org}",
+	"mobile.team_bridge.crossing.admin_review_org": "Cho {org}",
+	"mobile.team_bridge.crossing.waiting_admin_body": "Quản trị viên tổ chức đã được thông báo để phê duyệt hoặc từ chối yêu cầu này.",
+	"mobile.team_bridge.crossing.waiting_admin_title": "Đang chờ quản trị viên {orgs} phê duyệt"
 }

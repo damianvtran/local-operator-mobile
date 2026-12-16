@@ -893,6 +893,17 @@ export type CrossingCandidateTenant = z.infer<
 	typeof crossingCandidateTenantSchema
 >;
 
+/** One organization escalated for admin approval on a non-admin recipient's request. */
+export const crossingEscalatedOrgSchema = z.looseObject({
+	tenant_id: id,
+	tenant_name: z.string().max(256),
+	status: z.string().max(32),
+});
+export type CrossingEscalatedOrg = z.infer<typeof crossingEscalatedOrgSchema>;
+
+export const crossingReviewRoleSchema = z.enum(["recipient", "org_admin"]);
+export type CrossingReviewRole = z.infer<typeof crossingReviewRoleSchema>;
+
 /** One pending or decided Team Bridge Crossing shared channel request. */
 export const crossingRequestSchema = z.looseObject({
 	id,
@@ -910,6 +921,26 @@ export const crossingRequestSchema = z.looseObject({
 	result_conversation_id: z.string().optional(),
 	status: z.string().max(32),
 	existing_external_orgs: nullableStringArray.optional(),
+	/** Additive admin-escalation metadata on incoming Crossing requests. */
+	review_role: crossingReviewRoleSchema.optional().catch(undefined),
+	escalated_tenant_id: id.optional().catch(undefined),
+	escalated_tenant_name: z.string().max(256).optional().catch(undefined),
+	escalated_for_recipient_label: z
+		.string()
+		.max(256)
+		.optional()
+		.catch(undefined),
+	escalated_for_recipient_email: z
+		.string()
+		.max(320)
+		.optional()
+		.catch(undefined),
+	escalated_orgs: z
+		.array(crossingEscalatedOrgSchema)
+		.nullable()
+		.transform((rows) => rows ?? [])
+		.optional()
+		.catch(undefined),
 	last_sent_at: z.string(),
 	resend_count: z.number().int().nonnegative().optional(),
 	created_at: z.string(),

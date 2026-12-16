@@ -26,7 +26,10 @@ import { replyThreadPath } from "@/team-bridge/reply-threads";
 export const TEAM_BRIDGE_PUSH_TYPE = "team_bridge_message";
 export const TEAM_BRIDGE_APPROVAL_PUSH_TYPE = "team_bridge_approval_required";
 
-export type TeamBridgeApprovalKind = "outbound" | "inbound";
+export type TeamBridgeApprovalKind =
+	| "outbound"
+	| "inbound"
+	| "crossing_request";
 
 export interface TeamBridgeApprovalPushMeta {
 	id: string;
@@ -76,7 +79,9 @@ function dataObject(data: unknown): Record<string, unknown> | null {
 }
 
 const approvalKindOf = (value: unknown): TeamBridgeApprovalKind | null =>
-	value === "outbound" || value === "inbound" ? value : null;
+	value === "outbound" || value === "inbound" || value === "crossing_request"
+		? value
+		: null;
 
 export function teamBridgePushFromData(data: unknown): TeamBridgePush | null {
 	const record = dataObject(data);

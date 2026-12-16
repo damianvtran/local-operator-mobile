@@ -1166,5 +1166,25 @@
 	"mobile.team_bridge.crossing.plan_required_native_title": {
 		"role": "heading",
 		"note": "Neutral companion-app heading shown on native iOS/Android when an unentitled account views a pending shared channel request."
+	},
+	"mobile.team_bridge.crossing.admin_review_badge": {
+		"role": "status",
+		"note": "Short pill badge shown on a shared channel request card when an organization admin is reviewing a request escalated from a non-admin member. Two words max."
+	},
+	"mobile.team_bridge.crossing.admin_review_for": {
+		"role": "meta",
+		"note": "Compact context line on an admin-escalated shared channel request naming the intended non-admin member ({recipient}) and target organization ({org}), separated by a middle dot. Preserve both placeholders; display names are never translated."
+	},
+	"mobile.team_bridge.crossing.admin_review_org": {
+		"role": "meta",
+		"note": "Fallback context line on an admin-escalated shared channel request naming the target organization ({org}) when the intended member's name is unavailable. Preserve the placeholder; organization names are never translated."
+	},
+	"mobile.team_bridge.crossing.waiting_admin_body": {
+		"role": "help",
+		"note": "Short explanation beneath the waiting-for-admin heading telling a non-admin recipient that their organization admins have been notified to approve or decline the shared channel request."
+	},
+	"mobile.team_bridge.crossing.waiting_admin_title": {
+		"role": "status",
+		"note": "Status heading on an incoming shared channel request viewed by a non-admin member whose request was escalated to organization admins. {orgs} is a comma-separated list of pending organization names; preserve the placeholder."
 	}
 }

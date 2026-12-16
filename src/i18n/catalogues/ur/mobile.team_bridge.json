@@ -290,5 +290,10 @@
 	"mobile.team_bridge.crossing.member_conflict": "آپ پہلے ہی کسی دوسری تنظیم کے ذریعے اس مشترکہ چینل میں شامل ہیں۔",
 	"mobile.team_bridge.crossing.name_taken": "یہ چینل نام پہلے سے استعمال میں ہے۔ کوئی دوسرا نام منتخب کریں۔",
 	"mobile.team_bridge.crossing.plan_required_native_body": "Radient Console میں اپنی تنظیم کا نظم کریں، پھر اس درخواست کو قبول کرنے کے لیے یہاں واپس آئیں۔",
-	"mobile.team_bridge.crossing.plan_required_native_title": "قبول کرنے کے لیے اہل تنظیم درکار ہے"
+	"mobile.team_bridge.crossing.plan_required_native_title": "قبول کرنے کے لیے اہل تنظیم درکار ہے",
+	"mobile.team_bridge.crossing.admin_review_badge": "منتظم کا جائزہ",
+	"mobile.team_bridge.crossing.admin_review_for": "{recipient} کے لیے · {org}",
+	"mobile.team_bridge.crossing.admin_review_org": "{org} کے لیے",
+	"mobile.team_bridge.crossing.waiting_admin_body": "اس درخواست کو منظور یا مسترد کرنے کے لیے تنظیم کے منتظمین کو مطلع کر دیا گیا ہے۔",
+	"mobile.team_bridge.crossing.waiting_admin_title": "{orgs} کے منتظم کی منظوری کا انتظار ہے"
 }

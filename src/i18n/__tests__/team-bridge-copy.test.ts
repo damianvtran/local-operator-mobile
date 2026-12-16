@@ -156,8 +156,9 @@ describe("Team Bridge copy", () => {
 		// 211 + 9 = 220; +1 card_body.thread_reply; +1 profile.unknown_sender.
 		// #458: +15 alert.* keys, for a total of 237.
 		// feat/bridge-crossing: +55 crossing.* keys, for a total of 292.
+		// feat/crossing-admin-escalation: +5 crossing.* keys, for a total of 297.
 		// Keep the literal count so unrelated additions still fail.
-		expect(keys).toHaveLength(292);
+		expect(keys).toHaveLength(297);
 		expect(keys).toContain("mobile.team_bridge.profile.unknown_sender");
 		expect(keys.sort()).toEqual(
 			Object.keys(CATALOGUES.en)
@@ -244,6 +245,28 @@ describe("Team Bridge copy", () => {
 			);
 			expect(externalBanner).toContain("Partner Co");
 			expect(externalBanner).not.toMatch(RAW_PLACEHOLDER_OR_UNDEFINED);
+			const adminFor = renderFor(
+				"mobile.team_bridge.crossing.admin_review_for",
+				{ recipient: "Alex Rivera", org: "Acme" },
+				locale,
+			);
+			expect(adminFor).toContain("Alex Rivera");
+			expect(adminFor).toContain("Acme");
+			expect(adminFor).not.toMatch(RAW_PLACEHOLDER_OR_UNDEFINED);
+			const adminOrg = renderFor(
+				"mobile.team_bridge.crossing.admin_review_org",
+				{ org: "Acme" },
+				locale,
+			);
+			expect(adminOrg).toContain("Acme");
+			expect(adminOrg).not.toMatch(RAW_PLACEHOLDER_OR_UNDEFINED);
+			const waitingTitle = renderFor(
+				"mobile.team_bridge.crossing.waiting_admin_title",
+				{ orgs: "Acme, Globex" },
+				locale,
+			);
+			expect(waitingTitle).toContain("Acme, Globex");
+			expect(waitingTitle).not.toMatch(RAW_PLACEHOLDER_OR_UNDEFINED);
 		},
 	);
 	/* I1/I2: source-semantic regressions, not proof the longer Urdu labels fit.

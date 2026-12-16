@@ -86,7 +86,7 @@ internal object BridgePushPayload {
     if (type == TYPE_APPROVAL) {
       val approvalId = idOf(body.opt("approval_id")) ?: return null
       val approvalKind = (body.opt("approval_kind") as? String)?.takeIf {
-        it == "outbound" || it == "inbound"
+        it == "outbound" || it == "inbound" || it == "crossing_request"
       }
       return BridgePush(
         tenantId = tenantId,
