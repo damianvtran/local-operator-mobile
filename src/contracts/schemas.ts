@@ -343,6 +343,7 @@ export const transcriptEntrySchema = z.looseObject({
 	 * job result); omitted on mid-turn busy steers and relays predating the
 	 * field, so absence simply means "no new invocation boundary here". */
 	invocation_start: z.boolean().optional(),
+	fork_point: z.boolean().optional(),
 	/** Present and `true` when `?details=lazy` stripped heavy collapsed tool
 	 *  fields so the client retains the disclosure chevron and loads details
 	 *  on expand. */

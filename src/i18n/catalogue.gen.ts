@@ -521,6 +521,7 @@ export type CatalogueKey =
 	| "mobile.computers.wait.tunnel_status"
 	| "mobile.computers.wait.use_computer"
 	| "mobile.computers.your_computer"
+	| "mobile.fork_point.label"
 	| "mobile.guard.answered_elsewhere"
 	| "mobile.guard.answered_on"
 	| "mobile.guard.button_decide_later"
@@ -2206,6 +2207,7 @@ export type NoParamKey =
 	| "mobile.computers.wait.start_again"
 	| "mobile.computers.wait.use_computer"
 	| "mobile.computers.your_computer"
+	| "mobile.fork_point.label"
 	| "mobile.guard.answered_elsewhere"
 	| "mobile.guard.button_decide_later"
 	| "mobile.guard.button_dont_share"
@@ -3716,6 +3718,7 @@ export type MessageParams = {
 	"mobile.computers.wait.tunnel_status": { status: string | number };
 	"mobile.computers.wait.use_computer": NoParams;
 	"mobile.computers.your_computer": NoParams;
+	"mobile.fork_point.label": NoParams;
 	"mobile.guard.answered_elsewhere": NoParams;
 	"mobile.guard.answered_on": { surface: string | number };
 	"mobile.guard.button_decide_later": NoParams;
@@ -5497,6 +5500,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.computers.wait.tunnel_status": "Radient has the tunnel — {status}.",
 	"mobile.computers.wait.use_computer": "Use this computer",
 	"mobile.computers.your_computer": "Your computer",
+	"mobile.fork_point.label": "Forked here",
 	"mobile.guard.answered_elsewhere": "Answered on another device",
 	"mobile.guard.answered_on": "Answered on {surface}",
 	"mobile.guard.button_decide_later": "Decide later",
@@ -7263,6 +7267,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.computers.wait.tunnel_status": { role: "status", note: "Second step of the add-a-computer wait panel. {status} is a LOCALISED status label chosen by tunnel-status-key.ts from Radient's own tunnel-status word (active -> mobile.computers.badge.active; provisioning, suspended, disabled, revoked and unknown -> mobile.computers.status.*). It is a lower-case predicate word placed after the dash, so the sentence must read naturally with a lower-case word or short phrase there. Ends with a full stop; keep {status} unchanged." },
 	"mobile.computers.wait.use_computer": { role: "button", note: "Primary button under the add-a-computer wait panel once the computer answered; switches the app to it. Imperative, short." },
 	"mobile.computers.your_computer": { role: "meta", note: "Names the reader's computer inside connection-failure headlines on the Computers screen when the failing computer has no name of its own (a Radient route, before the list knows it). The same text fills {subject} in headlines such as \"{subject} is not answering.\" and \"The relay is not running on {subject}.\", so it appears both at the start of a sentence and after a preposition: choose a form that reads in both places. Capitalised in English because it usually starts the sentence." },
+	"mobile.fork_point.label": { role: "status", note: "Noninteractive divider. Only in the new conversation, immediately above its first new user message after any inherited history. This marks where the conversation branched, not an action to start a fork. Short, neutral, no final punctuation." },
 	"mobile.guard.answered_elsewhere": { role: "status", note: "Used when the host says another surface answered the request but names none this build knows. Mirrors the shape of 'Answered on {surface}'." },
 	"mobile.guard.answered_on": { role: "status", note: "{surface} is one of the surface_* strings (already localized), e.g. 'the desktop app'. Mirrors the core TUI key tui.guard.answered_on (same words on every surface; audited there)." },
 	"mobile.guard.button_decide_later": { role: "button", note: "Mirrors the core TUI key tui.guard.button_decide_later (same words on every surface; audited there)." },
@@ -9043,6 +9048,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.computers.wait.tunnel_status": "Radient ya tiene el túnel — {status}.",
 		"mobile.computers.wait.use_computer": "Usar esta máquina",
 		"mobile.computers.your_computer": "Tu máquina",
+		"mobile.fork_point.label": "Se bifurcó aquí",
 		"mobile.guard.answered_elsewhere": "Respondido desde otro dispositivo",
 		"mobile.guard.answered_on": "Respondido desde {surface}",
 		"mobile.guard.button_decide_later": "Decidir más tarde",
@@ -10807,6 +10813,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.computers.wait.tunnel_status": "Radient dispose du tunnel — {status}.",
 		"mobile.computers.wait.use_computer": "Utiliser cet ordinateur",
 		"mobile.computers.your_computer": "Votre ordinateur",
+		"mobile.fork_point.label": "Bifurcation créée ici",
 		"mobile.guard.answered_elsewhere": "Réponse donnée depuis un autre appareil",
 		"mobile.guard.answered_on": "Réponse donnée depuis {surface}",
 		"mobile.guard.button_decide_later": "Décider plus tard",
@@ -12571,6 +12578,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.computers.wait.tunnel_status": "Radient के पास टनल है — {status}।",
 		"mobile.computers.wait.use_computer": "इस कंप्यूटर का उपयोग करें",
 		"mobile.computers.your_computer": "कंप्यूटर",
+		"mobile.fork_point.label": "यहाँ से फ़ोर्क किया गया",
 		"mobile.guard.answered_elsewhere": "किसी दूसरे डिवाइस पर जवाब दिया गया",
 		"mobile.guard.answered_on": "{surface} पर जवाब दिया गया",
 		"mobile.guard.button_decide_later": "बाद में तय करें",
@@ -14335,6 +14343,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.computers.wait.tunnel_status": "Туннель на стороне Radient: {status}.",
 		"mobile.computers.wait.use_computer": "Использовать этот компьютер",
 		"mobile.computers.your_computer": "Ваш компьютер",
+		"mobile.fork_point.label": "Здесь создан форк",
 		"mobile.guard.answered_elsewhere": "Ответ дан на другом устройстве",
 		"mobile.guard.answered_on": "Ответ дан: {surface}",
 		"mobile.guard.button_decide_later": "Решить позже",
@@ -16099,6 +16108,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.computers.wait.tunnel_status": "Radient کے پاس ٹنل ہے — {status}۔",
 		"mobile.computers.wait.use_computer": "یہ کمپیوٹر استعمال کریں",
 		"mobile.computers.your_computer": "کمپیوٹر",
+		"mobile.fork_point.label": "یہاں سے فورک کیا گیا",
 		"mobile.guard.answered_elsewhere": "کسی اور ڈیوائس پر جواب دیا گیا",
 		"mobile.guard.answered_on": "{surface} پر جواب دیا گیا",
 		"mobile.guard.button_decide_later": "بعد میں فیصلہ کریں",
@@ -17863,6 +17873,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.computers.wait.tunnel_status": "Radient đã có đường hầm — {status}.",
 		"mobile.computers.wait.use_computer": "Dùng máy tính này",
 		"mobile.computers.your_computer": "Máy tính của bạn",
+		"mobile.fork_point.label": "Đã tách nhánh từ đây",
 		"mobile.guard.answered_elsewhere": "Đã trả lời trên thiết bị khác",
 		"mobile.guard.answered_on": "Đã trả lời trên {surface}",
 		"mobile.guard.button_decide_later": "Để sau",
@@ -19627,6 +19638,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.computers.wait.tunnel_status": "Radient已有此隧道，状态：{status}。",
 		"mobile.computers.wait.use_computer": "使用此电脑",
 		"mobile.computers.your_computer": "你的电脑",
+		"mobile.fork_point.label": "对话在此分叉",
 		"mobile.guard.answered_elsewhere": "已在其他设备上作答",
 		"mobile.guard.answered_on": "已在{surface}上作答",
 		"mobile.guard.button_decide_later": "稍后决定",

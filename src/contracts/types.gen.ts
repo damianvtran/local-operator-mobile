@@ -243,6 +243,9 @@ export interface TranscriptEntry {
 	 *  idle execution invocation (wake, hidden wake, monitor prompt, peer
 	 *  message, job result); absent on mid-turn busy steers and older relays. */
 	invocation_start?: boolean;
+	/** Core marks only the first user entry unique to this fork. A window's
+	 *  first user row is not evidence of a fork, including on older relays. */
+	fork_point?: boolean;
 	/** Present and `true` when `?details=lazy` stripped heavy collapsed tool
 	 *  fields (`output`, `diff`, `partial`, or bulky `args`) so the client keeps
 	 *  the disclosure chevron and fetches full details on expand. */

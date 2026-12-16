@@ -429,6 +429,21 @@ export interface TranscriptMerge {
 	holeBelowPage: boolean;
 }
 
+/** A fork point belongs to the journal entry, independent of which copy
+ * wins for text. Keep positive evidence on that same user occurrence when
+ * a sparse frame or page omits it, never across a kind change or explicit false. */
+export const retainForkPoint = (
+	winner: TranscriptEntry,
+	other: TranscriptEntry | undefined,
+): TranscriptEntry =>
+	winner.kind === "user" &&
+	winner.fork_point === undefined &&
+	other?.fork_point === true &&
+	other.kind === "user" &&
+	other.id === winner.id
+		? { ...winner, fork_point: true }
+		: winner;
+
 /**
  * A shared row's two copies: which one the reader sees.
  *
@@ -460,9 +475,12 @@ const heldRow = (
 	) {
 		// The frame's other fields stay: it is the live row, and only its text was
 		// cut. The text is the page's, so the row is complete again.
-		return { ...frame, text: page.text, text_complete: true };
+		return retainForkPoint(
+			{ ...frame, text: page.text, text_complete: true },
+			page,
+		);
 	}
-	return frame;
+	return retainForkPoint(frame, page);
 };
 
 /**

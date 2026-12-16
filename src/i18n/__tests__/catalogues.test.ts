@@ -28,6 +28,8 @@ import composerInputContext from "@/i18n/catalogues/en/mobile.composer_input.con
 import composerInput from "@/i18n/catalogues/en/mobile.composer_input.json";
 import computersContext from "@/i18n/catalogues/en/mobile.computers.context.json";
 import computers from "@/i18n/catalogues/en/mobile.computers.json";
+import forkPointContext from "@/i18n/catalogues/en/mobile.fork_point.context.json";
+import forkPoint from "@/i18n/catalogues/en/mobile.fork_point.json";
 import guardContext from "@/i18n/catalogues/en/mobile.guard.context.json";
 import guard from "@/i18n/catalogues/en/mobile.guard.json";
 import homeContext from "@/i18n/catalogues/en/mobile.home.context.json";
@@ -89,6 +91,12 @@ const ROLES = ["heading", "help", "status", "button", "confirm", "meta"];
 const JSON_SUFFIX = /\.json$/;
 
 const NAMESPACES = [
+	{
+		name: "mobile.fork_point",
+		messages: forkPoint,
+		context: forkPointContext,
+		expected: 1,
+	},
 	{
 		name: "mobile.guard",
 		messages: guard,
