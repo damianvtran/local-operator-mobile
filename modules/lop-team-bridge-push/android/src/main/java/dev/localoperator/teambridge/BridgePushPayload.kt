@@ -37,10 +37,17 @@ internal data class BridgePush(
   val messageId: String?,
   val sender: BridgeSender?,
   val conv: BridgeConv?,
+  /** Present on `team_bridge_approval_required` pushes (Team Bridge Crossing). */
+  val approvalId: String? = null,
+  val approvalKind: String? = null,
 ) {
+  val isApproval: Boolean get() = approvalId != null
+
   /** The per-conversation key: notification group, shortcut id and locus id.
-   *  Same string as iOS `thread-id` (`tb:<conversation>`, ADR 0010 §4). */
-  val conversationKey: String get() = "$KEY_PREFIX$conversationId"
+   *  Matches iOS `thread-id` (`tb:<conversation>` for messages,
+   *  `tb:approval:<conversation>` for Crossing approvals). */
+  val conversationKey: String
+    get() = if (isApproval) "${KEY_PREFIX}approval:$conversationId" else "$KEY_PREFIX$conversationId"
 
   companion object {
     const val KEY_PREFIX = "tb:"
@@ -49,6 +56,7 @@ internal data class BridgePush(
 
 internal object BridgePushPayload {
   const val TYPE = "team_bridge_message"
+  const val TYPE_APPROVAL = "team_bridge_approval_required"
 
   /** Core's placeholder palette has 8 tones (`BridgePushPaletteSize`). */
   const val TONES = 8
@@ -70,10 +78,26 @@ internal object BridgePushPayload {
 
   fun parse(body: JSONObject?): BridgePush? {
     if (body == null) return null
-    if (body.opt("type") != TYPE) return null
+    val type = body.opt("type")
+    if (type != TYPE && type != TYPE_APPROVAL) return null
     if (intOf(body.opt("v")) != 1) return null
     val tenantId = idOf(body.opt("tenant_id")) ?: return null
     val conversationId = idOf(body.opt("conversation_id")) ?: return null
+    if (type == TYPE_APPROVAL) {
+      val approvalId = idOf(body.opt("approval_id")) ?: return null
+      val approvalKind = (body.opt("approval_kind") as? String)?.takeIf {
+        it == "outbound" || it == "inbound"
+      }
+      return BridgePush(
+        tenantId = tenantId,
+        conversationId = conversationId,
+        messageId = idOf(body.opt("message_id")),
+        sender = null,
+        conv = null,
+        approvalId = approvalId,
+        approvalKind = approvalKind,
+      )
+    }
     return BridgePush(
       tenantId = tenantId,
       conversationId = conversationId,

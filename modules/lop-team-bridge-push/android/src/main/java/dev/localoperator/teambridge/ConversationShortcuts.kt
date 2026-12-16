@@ -38,11 +38,17 @@ import androidx.core.graphics.drawable.IconCompat
  * long-press menu may list recent conversations until sign-out removes them.
  */
 internal object ConversationShortcuts {
-  /** The deep link the app's router already resolves for a thread
-   *  (`teamBridgeThreadPath` in `src/team-bridge/push-payload.ts`; scheme from
-   *  `app.config.ts`). Opening the shortcut lands on the conversation. */
-  fun deepLink(push: BridgePush): Uri =
-    Uri.parse("localoperator://team-bridge/${Uri.encode(push.tenantId)}/${Uri.encode(push.conversationId)}")
+  /** The deep link the app's router already resolves for a thread or Crossing
+   *  approval (`teamBridgeThreadPath` in `src/team-bridge/push-payload.ts`;
+   *  scheme from `app.config.ts`). */
+  fun deepLink(push: BridgePush): Uri {
+    if (push.isApproval) {
+      val approvalId = push.approvalId ?: ""
+      val kindSuffix = push.approvalKind?.let { "&approvalKind=${Uri.encode(it)}" } ?: ""
+      return Uri.parse("localoperator://team-bridge/approvals?approvalId=${Uri.encode(approvalId)}$kindSuffix")
+    }
+    return Uri.parse("localoperator://team-bridge/${Uri.encode(push.tenantId)}/${Uri.encode(push.conversationId)}")
+  }
 
   /**
    * The shortcut's icon (UX U7 / design D3, PR #304). On API 31+ the shade

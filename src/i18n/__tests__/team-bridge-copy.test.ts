@@ -2,6 +2,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CATALOGUES, renderFor, SHIPPED_LOCALES } from "@/i18n";
 
+const RAW_PLURAL_OR_UNDEFINED = /\{|plural|undefined/;
+const RAW_PLACEHOLDER_OR_UNDEFINED = /\{|undefined/;
+
 /* Parameters belong to whole messages: neither an English unread suffix nor a
  * wire enum may be concatenated into a translated label. Real rendered frames
  * and independent linguistic audit still own line breaking and idiomatic copy. */
@@ -152,8 +155,9 @@ describe("Team Bridge copy", () => {
 		// reply_thread.last_reply. Counted in all eight merged JSON catalogues:
 		// 211 + 9 = 220; +1 card_body.thread_reply; +1 profile.unknown_sender.
 		// #458: +15 alert.* keys, for a total of 237.
+		// feat/bridge-crossing: +55 crossing.* keys, for a total of 292.
 		// Keep the literal count so unrelated additions still fail.
-		expect(keys).toHaveLength(237);
+		expect(keys).toHaveLength(292);
 		expect(keys).toContain("mobile.team_bridge.profile.unknown_sender");
 		expect(keys.sort()).toEqual(
 			Object.keys(CATALOGUES.en)
@@ -211,6 +215,35 @@ describe("Team Bridge copy", () => {
 				expect(status).not.toMatch(/\{|undefined/);
 				expect(status.length).toBeGreaterThan(3);
 			}
+			for (const count of [1, 2, 5, 21]) {
+				const banner = renderFor(
+					"mobile.team_bridge.crossing.banner_label",
+					{ count },
+					locale,
+				);
+				expect(banner).toContain(String(count));
+				expect(banner).not.toMatch(RAW_PLURAL_OR_UNDEFINED);
+				const action = renderFor(
+					"mobile.team_bridge.crossing.banner_action",
+					{},
+					locale,
+				);
+				const openLabel = renderFor(
+					"mobile.team_bridge.crossing.banner_open",
+					{ summary: banner, action },
+					locale,
+				);
+				expect(openLabel).toContain(banner);
+				expect(openLabel).toContain(action);
+				expect(openLabel).not.toMatch(RAW_PLACEHOLDER_OR_UNDEFINED);
+			}
+			const externalBanner = renderFor(
+				"mobile.team_bridge.crossing.external_banner",
+				{ orgs: "Partner Co" },
+				locale,
+			);
+			expect(externalBanner).toContain("Partner Co");
+			expect(externalBanner).not.toMatch(RAW_PLACEHOLDER_OR_UNDEFINED);
 		},
 	);
 	/* I1/I2: source-semantic regressions, not proof the longer Urdu labels fit.

@@ -121,7 +121,12 @@ export function readNotificationIds(
 	const ids: string[] = [];
 	for (const notification of presented) {
 		const data = pushDataObject(notification.data);
-		if (data === null || data.type === "team_bridge_message") continue;
+		if (
+			data === null ||
+			data.type === "team_bridge_message" ||
+			data.type === "team_bridge_approval_required"
+		)
+			continue;
 		// Computer banners: completion (has a conversation) and digest (does not).
 		const relayComputer =
 			conversationPushFromData(data)?.computer ??

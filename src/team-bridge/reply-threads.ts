@@ -114,6 +114,7 @@ export function replyThreadSummary(
 export function replierLabel(
 	participant: ReplyParticipant,
 	people: readonly DirectoryMember[],
+	localTenantId?: string | null,
 ): string {
 	const { label, accountId, kind } = participant;
 	if (!accountId || !kind) return label;
@@ -126,7 +127,7 @@ export function replierLabel(
 			agent: label,
 			owner: t("mobile.team_bridge.profile.badge_agent"),
 		});
-	return model.senderLabel(sender, people);
+	return model.senderLabel(sender, people, localTenantId);
 }
 
 /** Whether the row's unread badge shows: only a served count above zero. */

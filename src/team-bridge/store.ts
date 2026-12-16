@@ -45,6 +45,7 @@ import {
 } from "@/team-bridge/emoji-usage";
 import { clearTeamBridgeTargets } from "@/team-bridge/last-target";
 import {
+	crossingPendingTotal,
 	type DefaultOnNotice,
 	defaultOnNoticeFor,
 	type Eligibility,
@@ -169,6 +170,20 @@ export interface TeamBridgeState {
 	 * (`team-bridge/badge.ts` `backgroundUnreadScope`) is that observer.
 	 */
 	unreadReads: number;
+	/** Whether Team Bridge Crossing endpoints are enabled on this hub (`status.crossing_enabled`). */
+	crossingEnabled: boolean;
+	/** Pending incoming shared channel requests awaiting a decision. */
+	pendingCrossingRequests: number;
+	/** Pending outbound agent/MCP drafts awaiting human approval. */
+	pendingCrossingOutboundApprovals: number;
+	/** Pending inbound held external messages awaiting manual release. */
+	pendingCrossingInboundApprovals: number;
+	/** Sum of all pending Crossing items (`requests + outbound + inbound`), rolled into badges. */
+	crossingPendingCount: number;
+	/** True once any unread or crossing-summary read reported Crossing counts. */
+	crossingSummaryKnown: boolean;
+	/** Bumped on `crossing_request_changed` / `crossing_approval_changed` so Approvals screens re-fetch. */
+	crossingRevision: number;
 	/**
 	 * What the composer may attach, from `status.attachments`. `null` until a
 	 * status read says otherwise, and whenever the hub has no attachment store:
@@ -252,6 +267,13 @@ export const initialTeamBridgeState = (): TeamBridgeState => ({
 	unreadKnown: false,
 	unreadFailed: false,
 	unreadReads: 0,
+	crossingEnabled: false,
+	pendingCrossingRequests: 0,
+	pendingCrossingOutboundApprovals: 0,
+	pendingCrossingInboundApprovals: 0,
+	crossingPendingCount: 0,
+	crossingSummaryKnown: false,
+	crossingRevision: 0,
 	attachments: null,
 	orgs: {},
 	threads: {},
@@ -1170,9 +1192,30 @@ export function createTeamBridgeStore(deps: {
 				const gate = eligibility(read);
 				if (read.kind !== "ok" || gate !== null) {
 					if (gate === "signed_out") actions.reset();
+					const viewer =
+						read.kind === "ok" && gate === "plan_required"
+							? (deps.isolatedViewer?.accountId ?? accountIdFromToken(token))
+							: null;
+					const crossingEnabled =
+						read.kind === "ok" && read.status.crossing_enabled === true;
 					store.setState({
 						gateError: null,
 						...(gate === "signed_out" ? initialTeamBridgeState() : {}),
+						...(read.kind === "ok"
+							? {
+									crossingEnabled,
+									...(!crossingEnabled
+										? {
+												pendingCrossingRequests: 0,
+												pendingCrossingOutboundApprovals: 0,
+												pendingCrossingInboundApprovals: 0,
+												crossingPendingCount: 0,
+												crossingSummaryKnown: false,
+											}
+										: {}),
+									...(viewer ? { selfAccountId: viewer } : {}),
+								}
+							: {}),
 						gate: gate ?? "unavailable",
 					});
 					return;
@@ -1210,6 +1253,7 @@ export function createTeamBridgeStore(deps: {
 					organizations,
 					current ?? deps.recallOrg?.() ?? null,
 				);
+				const crossingEnabled = read.status.crossing_enabled === true;
 				store.setState({
 					gate: "open",
 					gateError: null,
@@ -1220,6 +1264,16 @@ export function createTeamBridgeStore(deps: {
 					selectedTenantId: selected?.tenantId ?? null,
 					attachments: attachmentLimits(read.status.attachments),
 					servedConsent: read.status.consent ?? null,
+					crossingEnabled,
+					...(!crossingEnabled
+						? {
+								pendingCrossingRequests: 0,
+								pendingCrossingOutboundApprovals: 0,
+								pendingCrossingInboundApprovals: 0,
+								crossingPendingCount: 0,
+								crossingSummaryKnown: false,
+							}
+						: {}),
 				});
 			});
 		},
@@ -1365,6 +1419,10 @@ export function createTeamBridgeStore(deps: {
 					const byTenant = new Map(
 						(answer.organizations ?? []).map((o) => [o.tenant_id, o.unread]),
 					);
+					const hasCrossingCounts =
+						answer.pending_crossing_requests !== undefined ||
+						answer.pending_crossing_outbound_approvals !== undefined ||
+						answer.pending_crossing_inbound_approvals !== undefined;
 					store.setState((s) => {
 						/* A changed count means the held list is behind (a new message,
 						 * maybe a new conversation): drop that org's list freshness so
@@ -1379,11 +1437,33 @@ export function createTeamBridgeStore(deps: {
 							if (!held || held.refreshedAt === null) continue;
 							orgs = { ...orgs, [o.tenantId]: { ...held, refreshedAt: null } };
 						}
+						// `agent-server` uses Go `omitempty` on `pending_crossing_*` counts
+						// when 0, so omitted fields while Crossing is enabled mean 0 — never
+						// keep stale non-zero counts after items clear on Desktop/Console.
+						const crossingActive = s.crossingEnabled || hasCrossingCounts;
+						const nextRequests = crossingActive
+							? (answer.pending_crossing_requests ?? 0)
+							: 0;
+						const nextOutbound = crossingActive
+							? (answer.pending_crossing_outbound_approvals ?? 0)
+							: 0;
+						const nextInbound = crossingActive
+							? (answer.pending_crossing_inbound_approvals ?? 0)
+							: 0;
 						return {
 							totalUnread: answer.total,
 							unreadKnown: true,
 							unreadFailed: false,
 							unreadReads: s.unreadReads + 1,
+							pendingCrossingRequests: nextRequests,
+							pendingCrossingOutboundApprovals: nextOutbound,
+							pendingCrossingInboundApprovals: nextInbound,
+							crossingPendingCount: crossingPendingTotal({
+								requests: nextRequests,
+								outbound: nextOutbound,
+								inbound: nextInbound,
+							}),
+							crossingSummaryKnown: crossingActive,
 							orgs,
 							organizations: s.organizations.map((o) => ({
 								...o,
@@ -1405,6 +1485,57 @@ export function createTeamBridgeStore(deps: {
 						store.setState({ unreadFailed: true });
 				}
 			});
+		},
+
+		/**
+		 * Refresh Team Bridge Crossing pending counts via `GET /crossing/summary`.
+		 * Works for free/Personal (`plan_required`) accounts as well as Team orgs,
+		 * and never closes the Team Bridge gate on 404/503 (older hub or Crossing off).
+		 */
+		refreshCrossingSummary(current?: () => boolean): Promise<void> {
+			return once("crossing-summary", async (live) => {
+				const owned = () => live() && (!current || current());
+				const client = deps.hub();
+				if (!client || !owned() || backedOff("crossing-summary", clock()))
+					return;
+				try {
+					const summary = await client.getCrossingSummary();
+					if (!owned()) return;
+					backoff.delete("crossing-summary");
+					store.setState({
+						pendingCrossingRequests: summary.pending_incoming_count,
+						pendingCrossingOutboundApprovals:
+							summary.pending_outbound_approvals,
+						pendingCrossingInboundApprovals: summary.pending_inbound_approvals,
+						crossingPendingCount: crossingPendingTotal({
+							requests: summary.pending_incoming_count,
+							outbound: summary.pending_outbound_approvals,
+							inbound: summary.pending_inbound_approvals,
+						}),
+						crossingSummaryKnown: true,
+					});
+				} catch (error) {
+					if (!owned()) return;
+					if (isRateLimited(error))
+						noteTransient("crossing-summary", error, clock());
+					if (isHubError(error) && error.kind === "sign_in") gateFailure(error);
+				}
+			});
+		},
+
+		/**
+		 * React to `crossing_request_changed` / `crossing_approval_changed` refresh
+		 * events: bump `crossingRevision` for mounted Approvals views and re-read
+		 * authoritative counts from the hub.
+		 */
+		async handleCrossingEvent(
+			_event: "crossing_request_changed" | "crossing_approval_changed",
+		): Promise<void> {
+			if (closed) return;
+			store.setState((s) => ({ crossingRevision: s.crossingRevision + 1 }));
+			const tasks: Promise<void>[] = [actions.refreshCrossingSummary()];
+			if (store.getState().gate === "open") tasks.push(actions.refreshUnread());
+			await Promise.all(tasks);
 		},
 
 		/**

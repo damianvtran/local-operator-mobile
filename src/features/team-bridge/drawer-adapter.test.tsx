@@ -388,6 +388,32 @@ describe("bridgeDrawerBadge: unknown is not zero", () => {
 			state: "ready",
 			a11yLabel: "Team Bridge · 4 unread",
 		});
+		expect(
+			bridgeDrawerBadge({
+				gate: "open",
+				unreadKnown: true,
+				unreadFailed: false,
+				totalUnread: 4,
+				crossingPendingCount: 3,
+			}),
+		).toEqual({
+			count: 7,
+			state: "ready",
+			a11yLabel: "Team Bridge · 7 unread",
+		});
+		expect(
+			bridgeDrawerBadge({
+				gate: "plan_required",
+				unreadKnown: false,
+				unreadFailed: false,
+				totalUnread: 0,
+				crossingPendingCount: 2,
+			}),
+		).toEqual({
+			count: 2,
+			state: "ready",
+			a11yLabel: "Team Bridge · 2 unread",
+		});
 	});
 	it("loading, unavailable and zero are three different announcements", () => {
 		expect(new Set([loading, unavailable, "Team Bridge"]).size).toBe(3);

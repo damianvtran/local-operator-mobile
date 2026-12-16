@@ -34,8 +34,26 @@ import {
 	accountUnreadSchema,
 	type Conversation,
 	type ConversationList,
+	type CrossingAcceptResponse,
+	type CrossingInboundApproval,
+	type CrossingInboundApprovalsResponse,
+	type CrossingOutboundApproval,
+	type CrossingOutboundApprovalsResponse,
+	type CrossingOutboundApproveResponse,
+	type CrossingRequest,
+	type CrossingRequestsResponse,
+	type CrossingSummary,
 	conversationListSchema,
 	conversationSchema,
+	crossingAcceptResponseSchema,
+	crossingInboundApprovalSchema,
+	crossingInboundApprovalsResponseSchema,
+	crossingOutboundApprovalSchema,
+	crossingOutboundApprovalsResponseSchema,
+	crossingOutboundApproveResponseSchema,
+	crossingRequestSchema,
+	crossingRequestsResponseSchema,
+	crossingSummarySchema,
 	type Directory,
 	directorySchema,
 	ENDPOINT_AVATAR_PATH,
@@ -161,7 +179,12 @@ export function hubErrorKind(
 	if (status === 400 || status === 413 || status === 415 || status === 422)
 		return "invalid";
 	if (status === 429) return "rate_limited";
-	if (status === 503 || code === "messaging_unavailable") return "unavailable";
+	if (
+		status === 503 ||
+		code === "messaging_unavailable" ||
+		code === "bridge_crossing_unavailable"
+	)
+		return "unavailable";
 	return "server";
 }
 
@@ -1274,6 +1297,187 @@ export function createHubClient(deps: HubClientDeps) {
 				if (isHubError(error) && error.kind === "not_found") return;
 				throw error;
 			}
+		},
+
+		/* -------------------------------------------------------------------- */
+		/* Team Bridge Crossing (`/v1/messaging/crossing/*`)                    */
+		/* -------------------------------------------------------------------- */
+
+		/** `GET /crossing/summary`: works for free/Personal accounts too. */
+		getCrossingSummary(signal?: AbortSignal): Promise<CrossingSummary> {
+			return request(
+				"GET",
+				"/crossing/summary",
+				(v) => crossingSummarySchema.parse(v),
+				{ signal },
+			);
+		},
+
+		/** `GET /crossing/requests`: incoming and/or outgoing Crossing requests. */
+		listCrossingRequests(
+			params: {
+				direction?: "incoming" | "outgoing" | "all";
+				tenantId?: string;
+				status?: string;
+				limit?: number;
+				signal?: AbortSignal;
+			} = {},
+		): Promise<CrossingRequestsResponse> {
+			return request(
+				"GET",
+				"/crossing/requests",
+				(v) => crossingRequestsResponseSchema.parse(v),
+				{
+					query: {
+						direction: params.direction,
+						tenant_id: params.tenantId,
+						status: params.status,
+						limit: params.limit,
+					},
+					signal: params.signal,
+				},
+			);
+		},
+
+		/** `POST /crossing/requests/:requestid/accept`. */
+		acceptCrossingRequest(
+			requestId: string,
+			body: { tenantId: string; channelName?: string },
+		): Promise<CrossingAcceptResponse> {
+			const channelName = body.channelName?.trim();
+			return request(
+				"POST",
+				`/crossing/requests/${encodeURIComponent(requestId)}/accept`,
+				(v) => crossingAcceptResponseSchema.parse(v),
+				{
+					body: {
+						tenant_id: body.tenantId,
+						...(channelName ? { channel_name: channelName } : {}),
+					},
+				},
+			);
+		},
+
+		/** `POST /crossing/requests/:requestid/decline`. */
+		declineCrossingRequest(requestId: string): Promise<CrossingRequest> {
+			return request(
+				"POST",
+				`/crossing/requests/${encodeURIComponent(requestId)}/decline`,
+				(v) => crossingRequestSchema.parse(v),
+			);
+		},
+
+		/** `DELETE /crossing/requests/:requestid`. */
+		withdrawCrossingRequest(
+			requestId: string,
+			tenantId?: string,
+		): Promise<CrossingRequest> {
+			return request(
+				"DELETE",
+				`/crossing/requests/${encodeURIComponent(requestId)}`,
+				(v) => crossingRequestSchema.parse(v),
+				{ query: { tenant_id: tenantId } },
+			);
+		},
+
+		/** `GET /crossing/outbound-approvals`: staged outbound agent/MCP drafts. */
+		listCrossingOutboundApprovals(
+			params: {
+				tenantId?: string;
+				conversationId?: string;
+				status?: string;
+				limit?: number;
+				signal?: AbortSignal;
+			} = {},
+		): Promise<CrossingOutboundApprovalsResponse> {
+			return request(
+				"GET",
+				"/crossing/outbound-approvals",
+				(v) => crossingOutboundApprovalsResponseSchema.parse(v),
+				{
+					query: {
+						tenant_id: params.tenantId,
+						conversation_id: params.conversationId,
+						status: params.status,
+						limit: params.limit,
+					},
+					signal: params.signal,
+				},
+			);
+		},
+
+		/** `POST /crossing/outbound-approvals/:approvalid/approve`. */
+		approveCrossingOutbound(
+			approvalId: string,
+			body?: { body?: string },
+		): Promise<CrossingOutboundApproveResponse> {
+			return request(
+				"POST",
+				`/crossing/outbound-approvals/${encodeURIComponent(approvalId)}/approve`,
+				(v) => crossingOutboundApproveResponseSchema.parse(v),
+				{
+					body: body?.body !== undefined ? { body: body.body } : {},
+				},
+			);
+		},
+
+		/** `POST /crossing/outbound-approvals/:approvalid/reject`. */
+		rejectCrossingOutbound(
+			approvalId: string,
+		): Promise<CrossingOutboundApproval> {
+			return request(
+				"POST",
+				`/crossing/outbound-approvals/${encodeURIComponent(approvalId)}/reject`,
+				(v) => crossingOutboundApprovalSchema.parse(v),
+			);
+		},
+
+		/** `GET /crossing/inbound-approvals`: held incoming external messages. */
+		listCrossingInboundApprovals(
+			params: {
+				tenantId?: string;
+				conversationId?: string;
+				status?: string;
+				limit?: number;
+				signal?: AbortSignal;
+			} = {},
+		): Promise<CrossingInboundApprovalsResponse> {
+			return request(
+				"GET",
+				"/crossing/inbound-approvals",
+				(v) => crossingInboundApprovalsResponseSchema.parse(v),
+				{
+					query: {
+						tenant_id: params.tenantId,
+						conversation_id: params.conversationId,
+						status: params.status,
+						limit: params.limit,
+					},
+					signal: params.signal,
+				},
+			);
+		},
+
+		/** `POST /crossing/inbound-approvals/:approvalid/release`. */
+		releaseCrossingInbound(
+			approvalId: string,
+		): Promise<CrossingInboundApproval> {
+			return request(
+				"POST",
+				`/crossing/inbound-approvals/${encodeURIComponent(approvalId)}/release`,
+				(v) => crossingInboundApprovalSchema.parse(v),
+			);
+		},
+
+		/** `POST /crossing/inbound-approvals/:approvalid/discard`. */
+		discardCrossingInbound(
+			approvalId: string,
+		): Promise<CrossingInboundApproval> {
+			return request(
+				"POST",
+				`/crossing/inbound-approvals/${encodeURIComponent(approvalId)}/discard`,
+				(v) => crossingInboundApprovalSchema.parse(v),
+			);
 		},
 	};
 }

@@ -346,5 +346,13 @@
 	"mobile.notifications.detail.section_message": {
 		"role": "heading",
 		"note": "Section heading above the quoted excerpt of the conversation message a notification points at. A noun, not the verb 'to message'. Short heading, ~16 characters. No placeholders."
+	},
+	"mobile.notifications.category.approval_placeholder": {
+		"role": "meta",
+		"note": "Generic placeholder iOS shows INSTEAD of a Team Bridge Crossing approval notification's text when the reader has hidden notification previews. Must stay generic: it never names a channel, org, person or message content. Keep Team Bridge verbatim. Sentence case, no final full stop."
+	},
+	"mobile.notifications.category.approval_summary": {
+		"role": "meta",
+		"note": "Summary line iOS writes under a stack of grouped Team Bridge Crossing approval notifications on the lock screen and in Notification Centre. Keep the literal %u exactly once: iOS replaces it with the number of OTHER notifications in the stack (1 or more). Phrase it so it reads correctly for any number, e.g. \"3 more waiting for approval\". No other % sequences, no final full stop."
 	}
 }

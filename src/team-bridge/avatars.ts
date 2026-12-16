@@ -55,17 +55,30 @@ export type AvatarPixels = 64 | 256;
  * whose profile hash disagrees with the URL's: showing one person's bytes on
  * another person's row is the failure this exists to make impossible.
  */
+/**
+ * Parse a wire-projected account `avatar_url` (`/v1/accounts/<id>/avatar?v=<hash>`)
+ * for one account, refusing any URL whose account id disagrees with `accountId`.
+ */
+export function avatarVersionFromUrl(
+	accountId: string | null | undefined,
+	avatarUrl: string | null | undefined,
+): { accountId: string; hash: string } | null {
+	if (!accountId || !avatarUrl) return null;
+	const match = AVATAR_PATH.exec(avatarUrl);
+	if (!match) return null;
+	const [, parsedAccountId, hash] = match;
+	if (!parsedAccountId || !hash || parsedAccountId !== accountId) return null;
+	return { accountId: parsedAccountId, hash };
+}
+
 export function avatarVersion(
 	member: DirectoryMember | undefined | null,
 ): { accountId: string; hash: string } | null {
-	if (!member?.avatar_url) return null;
-	const match = AVATAR_PATH.exec(member.avatar_url);
-	if (!match) return null;
-	const [, accountId, hash] = match;
-	if (!accountId || !hash || accountId !== member.account_id) return null;
-	const profileHash = member.profile?.avatar?.hash;
-	if (profileHash && profileHash !== hash) return null;
-	return { accountId, hash };
+	const parsed = avatarVersionFromUrl(member?.account_id, member?.avatar_url);
+	if (!parsed) return null;
+	const profileHash = member?.profile?.avatar?.hash;
+	if (profileHash && profileHash !== parsed.hash) return null;
+	return parsed;
 }
 
 export const avatarKey = (
@@ -79,6 +92,25 @@ export const avatarKey = (
  * An omitted URL may be rebuilt from valid own metadata; an invalid-present
  * URL (the schema's null sentinel) or any disagreement refuses the image.
  */
+/**
+ * Parse a wire-projected endpoint `avatar_url`
+ * (`/v1/messaging/endpoints/<id>/avatar?v=<hash>`). Refuses account avatar URLs
+ * so an agent never borrows its owner's account photo, and verifies `endpointId`
+ * matches when supplied.
+ */
+export function endpointAvatarVersionFromUrl(
+	endpointId: string | null | undefined,
+	avatarUrl: string | null | undefined,
+): { endpointId: string; hash: string } | null {
+	if (!avatarUrl) return null;
+	const match = ENDPOINT_AVATAR_PATH.exec(avatarUrl);
+	if (!match) return null;
+	const [, parsedEndpointId, hash] = match;
+	if (!parsedEndpointId || !hash) return null;
+	if (endpointId && parsedEndpointId !== endpointId) return null;
+	return { endpointId: parsedEndpointId, hash };
+}
+
 export function endpointAvatarVersion(
 	agent: DirectoryAgent | null | undefined,
 ): { endpointId: string; hash: string } | null {

@@ -10,7 +10,9 @@ vi.mock("@/notifications/install-id", () => ({
 
 import { foregroundBehaviour, quietWhileWatching } from "@/team-bridge/push";
 import {
+	TEAM_BRIDGE_APPROVAL_PUSH_TYPE,
 	TEAM_BRIDGE_PUSH_TYPE,
+	teamBridgeApprovalsPath,
 	teamBridgePushFromData,
 	teamBridgePushFromResponse,
 	teamBridgeThreadPath,
@@ -78,6 +80,61 @@ describe("team bridge push payload", () => {
 			teamBridgeThreadPath({ tenantId: "t 1", conversationId: "c/2" }),
 		).toBe("/team-bridge/t%201/c%2F2");
 	});
+
+	it("parses team_bridge_approval_required (iOS + Android) and routes directly to /team-bridge/approvals", () => {
+		const approvalWire = {
+			v: 1,
+			type: TEAM_BRIDGE_APPROVAL_PUSH_TYPE,
+			tenant_id: "ten_0123456789abcdef",
+			conversation_id: "bcv_shared_1",
+			message_id: "",
+			seq: 0,
+			approval_kind: "outbound",
+			approval_id: "boa_abc123",
+		};
+		const parsed = teamBridgePushFromData(approvalWire);
+		expect(parsed).toEqual({
+			tenantId: approvalWire.tenant_id,
+			conversationId: approvalWire.conversation_id,
+			messageId: null,
+			seq: 0,
+			approval: { id: "boa_abc123", kind: "outbound" },
+		});
+		if (!parsed) throw new Error("expected parsed approval push");
+		expect(teamBridgeThreadPath(parsed)).toBe(
+			"/team-bridge/approvals?approvalId=boa_abc123&approvalKind=outbound",
+		);
+		// Android FCM JSON string form for inbound held message.
+		const inboundParsed = teamBridgePushFromData(
+			JSON.stringify({
+				...approvalWire,
+				v: "1",
+				approval_kind: "inbound",
+				approval_id: "bia_xyz",
+			}),
+		);
+		if (!inboundParsed) throw new Error("expected parsed inbound push");
+		expect(teamBridgeThreadPath(inboundParsed)).toBe(
+			"/team-bridge/approvals?approvalId=bia_xyz&approvalKind=inbound",
+		);
+		// Unknown approval_kind degrades to omitting the kind query parameter.
+		const futureKind = teamBridgePushFromData({
+			...approvalWire,
+			approval_kind: "future_kind",
+		});
+		if (!futureKind) throw new Error("expected parsed futureKind push");
+		expect(teamBridgeThreadPath(futureKind)).toBe(
+			"/team-bridge/approvals?approvalId=boa_abc123",
+		);
+		expect(teamBridgeApprovalsPath()).toBe("/team-bridge/approvals");
+		// Missing or malformed approval_id fails closed.
+		expect(
+			teamBridgePushFromData({ ...approvalWire, approval_id: "" }),
+		).toBeNull();
+		expect(
+			teamBridgePushFromData({ ...approvalWire, approval_id: ".." }),
+		).toBeNull();
+	});
 });
 
 describe("foreground presentation", () => {
@@ -112,5 +169,20 @@ describe("foreground presentation", () => {
 			shouldPlaySound: false,
 			shouldSetBadge: false,
 		});
+	});
+
+	it("never silences an approval push while watching that conversation's chat transcript", () => {
+		const approvalPush = teamBridgePushFromData({
+			v: 1,
+			type: TEAM_BRIDGE_APPROVAL_PUSH_TYPE,
+			tenant_id: wire.tenant_id,
+			conversation_id: wire.conversation_id,
+			message_id: "",
+			seq: 0,
+			approval_kind: "outbound",
+			approval_id: "boa_live_1",
+		});
+		expect(quietWhileWatching(approvalPush, here)).toBe(false);
+		expect(foregroundBehaviour(approvalPush, here).shouldShowBanner).toBe(true);
 	});
 });

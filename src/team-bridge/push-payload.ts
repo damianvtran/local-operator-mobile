@@ -24,6 +24,14 @@
 import { replyThreadPath } from "@/team-bridge/reply-threads";
 
 export const TEAM_BRIDGE_PUSH_TYPE = "team_bridge_message";
+export const TEAM_BRIDGE_APPROVAL_PUSH_TYPE = "team_bridge_approval_required";
+
+export type TeamBridgeApprovalKind = "outbound" | "inbound";
+
+export interface TeamBridgeApprovalPushMeta {
+	id: string;
+	kind?: TeamBridgeApprovalKind;
+}
 
 export interface TeamBridgePush {
 	tenantId: string;
@@ -37,6 +45,12 @@ export interface TeamBridgePush {
 	 * before. Absent (or not a valid id) leaves the key off entirely.
 	 */
 	threadRootId?: string;
+	/**
+	 * Present only on `team_bridge_approval_required` pushes (Team Bridge
+	 * Crossing). Routes taps directly to `/team-bridge/approvals` with an
+	 * optional approval highlight instead of a chat thread.
+	 */
+	approval?: TeamBridgeApprovalPushMeta;
 }
 
 const ID = /^[A-Za-z0-9_.:-]{1,128}$/;
@@ -61,10 +75,15 @@ function dataObject(data: unknown): Record<string, unknown> | null {
 	return data as Record<string, unknown>;
 }
 
+const approvalKindOf = (value: unknown): TeamBridgeApprovalKind | null =>
+	value === "outbound" || value === "inbound" ? value : null;
+
 export function teamBridgePushFromData(data: unknown): TeamBridgePush | null {
 	const record = dataObject(data);
 	if (record === null) return null;
-	if (record.type !== TEAM_BRIDGE_PUSH_TYPE) return null;
+	const isMessage = record.type === TEAM_BRIDGE_PUSH_TYPE;
+	const isApproval = record.type === TEAM_BRIDGE_APPROVAL_PUSH_TYPE;
+	if (!isMessage && !isApproval) return null;
 	const version = typeof record.v === "string" ? Number(record.v) : record.v;
 	if (version !== 1) return null;
 	const tenantId = idOf(record.tenant_id);
@@ -72,18 +91,38 @@ export function teamBridgePushFromData(data: unknown): TeamBridgePush | null {
 	if (tenantId === null || conversationId === null) return null;
 	const seqRaw =
 		typeof record.seq === "string" ? Number(record.seq) : record.seq;
+	const seq =
+		typeof seqRaw === "number" && Number.isInteger(seqRaw) && seqRaw >= 0
+			? seqRaw
+			: null;
+	if (isApproval) {
+		const approvalId = idOf(record.approval_id);
+		if (approvalId === null) return null;
+		const kind = approvalKindOf(record.approval_kind);
+		return {
+			tenantId,
+			conversationId,
+			messageId: idOf(record.message_id),
+			seq,
+			approval: {
+				id: approvalId,
+				...(kind === null ? {} : { kind }),
+			},
+		};
+	}
 	const threadRootId = idOf(record.thread_root_id);
 	return {
 		...(threadRootId === null ? {} : { threadRootId }),
 		tenantId,
 		conversationId,
 		messageId: idOf(record.message_id),
-		seq:
-			typeof seqRaw === "number" && Number.isInteger(seqRaw) && seqRaw >= 0
-				? seqRaw
-				: null,
+		seq,
 	};
 }
+
+export const isTeamBridgeApprovalPush = (
+	push: TeamBridgePush | null | undefined,
+): boolean => Boolean(push?.approval);
 
 /** The same read from a full expo-notifications response (or a received notification). */
 export function teamBridgePushFromResponse(
@@ -101,12 +140,31 @@ export function teamBridgePushFromResponse(
 	return teamBridgePushFromData((content as Record<string, unknown>).data);
 }
 
+/** Route to the nested Team Bridge Crossing Approvals screen. */
+export const teamBridgeApprovalsPath = (
+	options: {
+		approvalId?: string | null;
+		approvalKind?: TeamBridgeApprovalKind | null;
+	} = {},
+): string => {
+	const approvalId = idOf(options.approvalId);
+	const approvalKind = approvalKindOf(options.approvalKind);
+	const query = [
+		approvalId ? `approvalId=${encodeURIComponent(approvalId)}` : null,
+		approvalKind ? `approvalKind=${encodeURIComponent(approvalKind)}` : null,
+	].filter(Boolean);
+	return query.length
+		? `/team-bridge/approvals?${query.join("&")}`
+		: "/team-bridge/approvals";
+};
+
 /**
- * The route a tap opens. The message the push is about rides along as the
- * thread route's `messageId`/`seq` anchor (the same params a deep link uses,
- * `thread-anchor.ts`), so the tap lands ON that message rather than at the
- * newest edge. Both are already validated ids/integers; absent ones are left
- * off so an anchor-less tap keeps #208's open-at-newest.
+ * The route a tap opens. Approval pushes open `/team-bridge/approvals` with an
+ * optional `approvalId` / `approvalKind` highlight. Message pushes ride along
+ * as the thread route's `messageId`/`seq` anchor (the same params a deep link
+ * uses, `thread-anchor.ts`), so the tap lands ON that message rather than at
+ * the newest edge. Both are already validated ids/integers; absent ones are
+ * left off so an anchor-less tap keeps #208's open-at-newest.
  */
 export const teamBridgeThreadPath = (push: {
 	tenantId: string;
@@ -114,7 +172,14 @@ export const teamBridgeThreadPath = (push: {
 	messageId?: string | null;
 	seq?: number | null;
 	threadRootId?: string;
+	approval?: TeamBridgeApprovalPushMeta;
 }): string => {
+	if (push.approval) {
+		return teamBridgeApprovalsPath({
+			approvalId: push.approval.id,
+			approvalKind: push.approval.kind,
+		});
+	}
 	/* A reply opens its THREAD, where the reply is (the thread lists every
 	 * reply, so no anchor rides along); the conversation's timeline never
 	 * carries replies, so anchoring there would always miss. */

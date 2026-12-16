@@ -434,13 +434,19 @@ export function messageAuthorKind({
 export function senderLabel(
 	sender: Message["sender"],
 	people: readonly DirectoryMember[],
+	localTenantId?: string | null,
 ): string {
 	if (sender.kind !== "human" && sender.kind !== "agent")
 		return displayLabel(
 			sender.display_label,
 			t("mobile.team_bridge.profile.unknown_sender"),
 		);
-	const person = people.find((row) => row.account_id === sender.account_id);
+	const isExternal = Boolean(
+		localTenantId && sender.tenant_id && sender.tenant_id !== localTenantId,
+	);
+	const person = isExternal
+		? undefined
+		: people.find((row) => row.account_id === sender.account_id);
 	const personName = person ? personLabel(person) : null;
 	if (sender.kind === "human") {
 		return (
@@ -451,18 +457,147 @@ export function senderLabel(
 			)
 		);
 	}
-	const agentName =
-		person?.agent?.name.trim() ||
-		displayLabel(
-			sender.display_label,
-			t("mobile.team_bridge.profile.badge_agent"),
-		);
-	return personName
-		? t("mobile.team_bridge.profile.name_with_owner", {
-				agent: agentName,
-				owner: personName,
-			})
-		: agentName;
+	if (personName) {
+		const agentName =
+			person?.agent?.name.trim() ||
+			sender.agent_name?.trim() ||
+			displayLabel(
+				sender.display_label,
+				t("mobile.team_bridge.profile.badge_agent"),
+			);
+		return t("mobile.team_bridge.profile.name_with_owner", {
+			agent: agentName,
+			owner: personName,
+		});
+	}
+	return displayLabel(
+		sender.display_label,
+		sender.agent_name?.trim() || t("mobile.team_bridge.profile.badge_agent"),
+	);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Team Bridge Crossing (external shared channels & pending counts)           */
+/* -------------------------------------------------------------------------- */
+
+export const isExternalConversation = (
+	conversation: Pick<Conversation, "external"> | null | undefined,
+): boolean => conversation?.external === true;
+
+/**
+ * `agent-server` emits `"inactive_plan_required"` for this org's own Strict Lock
+ * view (`applyExternalViewProjection`) and `"inactive"` on counterparty entries;
+ * match both so Strict Lock never fails open.
+ */
+const isInactiveAccessState = (state: string | undefined): boolean =>
+	state === "inactive_plan_required" || state === "inactive";
+
+export const isInactiveExternalConversation = (
+	conversation:
+		| Pick<Conversation, "external" | "tenant_access_state">
+		| null
+		| undefined,
+): boolean =>
+	isExternalConversation(conversation) &&
+	isInactiveAccessState(conversation?.tenant_access_state);
+
+export const isDisconnectedExternalConversation = (
+	conversation:
+		| Pick<Conversation, "external" | "tenant_access_state">
+		| null
+		| undefined,
+): boolean =>
+	isExternalConversation(conversation) &&
+	conversation?.tenant_access_state === "disconnected";
+
+/**
+ * Whether the signed-in reader can post to this conversation. Disables the
+ * composer cleanly for read-only orgs, archived conversations, and external
+ * shared channels in Strict Lock (`inactive_plan_required` / `inactive`),
+ * disconnected, or `tenant_can_post === false`.
+ */
+export function canPostToConversation(
+	conversation:
+		| Pick<
+				Conversation,
+				"status" | "external" | "tenant_access_state" | "tenant_can_post"
+		  >
+		| null
+		| undefined,
+	organization: Pick<Organization, "readOnly"> | null | undefined,
+): boolean {
+	if (organization?.readOnly) return false;
+	if (!conversation) return true;
+	if (conversation.status === "archived") return false;
+	if (conversation.tenant_can_post === false) return false;
+	if (
+		isInactiveAccessState(conversation.tenant_access_state) ||
+		conversation.tenant_access_state === "disconnected"
+	)
+		return false;
+	return true;
+}
+
+/** Unique active partner organization names connected to an external channel. */
+export function partnerTenantNames(
+	conversation: Pick<Conversation, "connected_tenants"> | null | undefined,
+	localTenantId?: string | null,
+): string[] {
+	const seen = new Set<string>();
+	const names: string[] = [];
+	for (const tenant of conversation?.connected_tenants ?? []) {
+		if (tenant.is_self) continue;
+		if (localTenantId && tenant.tenant_id === localTenantId) continue;
+		if (tenant.status === "disconnected") continue;
+		const name = tenant.tenant_name.trim();
+		if (!name || seen.has(name)) continue;
+		seen.add(name);
+		names.push(name);
+	}
+	return names;
+}
+
+/** External org name to show as a tag on a sender/participant, or `null` when local. */
+export function senderExternalOrg(
+	sender:
+		| Pick<Message["sender"], "tenant_id" | "tenant_name">
+		| null
+		| undefined,
+	localTenantId?: string | null,
+): string | null {
+	const name = sender?.tenant_name?.trim();
+	if (!name) return null;
+	if (localTenantId && sender?.tenant_id && sender.tenant_id === localTenantId)
+		return null;
+	return name;
+}
+
+/** Format an external participant label as "<Name> · <Org>" when an org name is known. */
+export function externalParticipantLabel(
+	name: string,
+	orgName: string | null | undefined,
+): string {
+	const trimmedOrg = orgName?.trim();
+	if (!trimmedOrg) return name;
+	return t("mobile.team_bridge.crossing.member_with_org", {
+		name,
+		org: trimmedOrg,
+	});
+}
+
+/** Aggregate pending Team Bridge Crossing items across all three queues. */
+export function crossingPendingTotal(counts: {
+	requests?: number | null;
+	outbound?: number | null;
+	inbound?: number | null;
+}): number {
+	const clamp = (value: number | null | undefined) =>
+		typeof value === "number" && Number.isFinite(value) && value > 0
+			? Math.floor(value)
+			: 0;
+	return (
+		clamp(counts.requests) + clamp(counts.outbound) + clamp(counts.inbound)
+	);
 }
 
 /* -------------------------------------------------------------------------- */

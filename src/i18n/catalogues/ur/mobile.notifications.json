@@ -85,5 +85,7 @@
 	"mobile.notifications.detail.title": "اطلاع",
 	"mobile.notifications.detail.section_notification": "متن",
 	"mobile.notifications.detail.section_links": "لنکس",
-	"mobile.notifications.detail.section_message": "پیغام"
+	"mobile.notifications.detail.section_message": "پیغام",
+	"mobile.notifications.category.approval_placeholder": "Team Bridge منظوری",
+	"mobile.notifications.category.approval_summary": "منظوری کے انتظار میں مزید %u"
 }

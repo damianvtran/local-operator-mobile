@@ -85,5 +85,7 @@
 	"mobile.notifications.detail.title": "सूचना",
 	"mobile.notifications.detail.section_notification": "विवरण",
 	"mobile.notifications.detail.section_links": "लिंक",
-	"mobile.notifications.detail.section_message": "संदेश"
+	"mobile.notifications.detail.section_message": "संदेश",
+	"mobile.notifications.category.approval_placeholder": "Team Bridge स्वीकृति",
+	"mobile.notifications.category.approval_summary": "%u और स्वीकृति की प्रतीक्षा में"
 }

@@ -15,6 +15,9 @@ import { Skeleton } from "@/ui/components/skeleton";
 import { useEmbeddedBridge } from "./embedded";
 import { BridgeThreadTitle } from "./thread-chrome";
 
+export const RADIENT_CONSOLE_TEAM_URL =
+	"https://console.radienthq.com/dashboard/team";
+
 /**
  * Back out of a Team Bridge screen. With history it pops; without (a cold push
  * or deep link) it REPLACES with `fallback`, which defaults to Home.
@@ -96,8 +99,12 @@ export function BridgeGate({
 	 *  back arrow (TestFlight 773). */
 	headerLeading?: ReactNode;
 }) {
+	const router = useRouter();
 	const gate = useTeamBridgeState((s) => s.gate);
 	const blockLoadFailed = useTeamBridgeState((s) => s.blockLoadFailed);
+	const crossingPendingCount = useTeamBridgeState(
+		(s) => s.crossingPendingCount,
+	);
 	const { actions } = useTeamBridge();
 	const connection = useConnection();
 	const [error, setError] = useState<string | null>(null);
@@ -143,7 +150,7 @@ export function BridgeGate({
 										testID={CONTROL.teamBridgeUpgrade}
 										onPress={() => {
 											void WebBrowser.openBrowserAsync(
-												"https://console.radienthq.com/dashboard/team",
+												RADIENT_CONSOLE_TEAM_URL,
 											).catch(() =>
 												setError(t("mobile.team_bridge.gate.console_error")),
 											);
@@ -159,6 +166,16 @@ export function BridgeGate({
 								)}
 							</>
 						)}
+						{crossingPendingCount > 0 ? (
+							<Button
+								label={t("mobile.team_bridge.crossing.gate_action")}
+								variant="outline"
+								testID={CONTROL.teamBridgeGateApprovals}
+								onPress={() => {
+									router.push("/team-bridge/approvals" as never);
+								}}
+							/>
+						) : null}
 						{/* RFC v2.4 §5.1: the free community join is offered on every
 						 *  no-plan path; it renders nothing while the flag is off. */}
 						<CommunityNoPlanCard />

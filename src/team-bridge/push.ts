@@ -44,7 +44,11 @@ import {
 	loadNotifications,
 	notificationsSupported,
 } from "@/notifications/native";
-import { isBridgeReadWake } from "@/notifications/payload";
+import {
+	type CrossingRefreshEvent,
+	crossingRefreshEventFromData,
+	isBridgeReadWake,
+} from "@/notifications/payload";
 import { notePushToken } from "@/notifications/push-token-changes";
 import { ensureAndroidTeamBridgePresentation } from "@/team-bridge/android-presentation";
 import { type HubClient, isHubError } from "@/team-bridge/client";
@@ -344,6 +348,9 @@ export function quietWhileWatching(
 	push: TeamBridgePush | null,
 	current: { tenantId: string; conversationId: string } | null,
 ): boolean {
+	// An approval push is actionable in /team-bridge/approvals, not in the chat
+	// transcript, so it must still alert even while viewing that channel.
+	if (push?.approval) return false;
 	return (
 		push !== null &&
 		current !== null &&
@@ -404,6 +411,7 @@ export async function installTeamBridgeNotifications(): Promise<void> {
 export async function subscribeTeamBridgeReceived(
 	onPush: (push: TeamBridgePush) => void,
 	onRead?: () => void,
+	onCrossingEvent?: (event: CrossingRefreshEvent) => void,
 ): Promise<() => void> {
 	const module = await loadNotifications();
 	if (module === null) return () => {};
@@ -411,9 +419,17 @@ export async function subscribeTeamBridgeReceived(
 		const subscription = module.addNotificationReceivedListener(
 			(notification) => {
 				const push = teamBridgePushFromResponse({ notification });
-				if (push !== null) onPush(push);
-				else if (isBridgeReadWake(notification.request.content.data))
+				if (push !== null) {
+					onPush(push);
+					return;
+				}
+				const data = notification.request.content.data;
+				if (isBridgeReadWake(data)) {
 					onRead?.();
+					return;
+				}
+				const crossingEvent = crossingRefreshEventFromData(data);
+				if (crossingEvent !== null) onCrossingEvent?.(crossingEvent);
 			},
 		);
 		return () => subscription.remove();

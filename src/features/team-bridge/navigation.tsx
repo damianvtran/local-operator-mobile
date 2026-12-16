@@ -41,7 +41,9 @@ export function TeamBridgeEntry({
 	variant?: "block" | "compact";
 }) {
 	const router = useRouter();
-	const unread = useTeamBridgeState((s) => s.totalUnread);
+	const unread = useTeamBridgeState(
+		(s) => s.totalUnread + s.crossingPendingCount,
+	);
 	const { effectiveScale } = useTextScale();
 	const glyphInk = useTokenColor("ink");
 	const chevronInk = useTokenColor("ink-dim");

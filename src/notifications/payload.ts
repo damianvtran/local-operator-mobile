@@ -126,6 +126,26 @@ export function isBridgeReadWake(data: unknown): boolean {
 	);
 }
 
+export type CrossingRefreshEvent =
+	| "crossing_request_changed"
+	| "crossing_approval_changed";
+
+/** Silent refresh wakes for Team Bridge Crossing state transitions. */
+export function crossingRefreshEventFromData(
+	data: unknown,
+): CrossingRefreshEvent | null {
+	const record = pushDataObject(data);
+	if (!record) return null;
+	if (record.v !== undefined && record.v !== 1 && record.v !== "1") return null;
+	if (
+		record.type === "crossing_request_changed" ||
+		record.type === "crossing_approval_changed"
+	) {
+		return record.type;
+	}
+	return null;
+}
+
 /** The silent attention push (ADR 0006 §3.2's attention form), as the app reads it. */
 export interface AttentionPush {
 	/** `computer` — the opaque handle whose unread count this push reports. */

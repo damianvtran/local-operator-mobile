@@ -14,18 +14,35 @@
  */
 
 import { activeLocale, t } from "@/i18n";
+import {
+	avatarVersionFromUrl,
+	endpointAvatarVersionFromUrl,
+} from "@/team-bridge/avatars";
 import type {
 	Conversation,
+	DirectoryAgent,
 	DirectoryMember,
 	Message,
 } from "@/team-bridge/contract";
 import * as model from "@/team-bridge/model";
+
+/** Wire-projected identity metadata for an external cross-tenant participant. */
+export type ExternalProfileIdentity = {
+	tenantId?: string;
+	tenantName?: string;
+	/** Server-composed display label (e.g. "Nova (Alex)") when no local directory row exists. */
+	displayLabel?: string;
+	/** Owner name parsed from "Agent (Owner)" when available; absent if not separable. */
+	ownerName?: string;
+};
 
 /** Who the card is about: the person, or the person's chief of staff. */
 export type ProfileSubject = {
 	person: DirectoryMember;
 	/** `true` for the person's agent (their directory `agent`). */
 	agent: boolean;
+	/** Present when synthesized from cross-tenant wire metadata rather than local directory. */
+	external?: ExternalProfileIdentity;
 };
 
 export type ProfileCard = {
@@ -53,6 +70,8 @@ export type ProfileCard = {
 	description: string | null;
 	/** The person's wall-clock time, or `null` when no usable zone is known. */
 	localTime: string | null;
+	/** Partner organization name for an external cross-tenant participant. */
+	organization?: string;
 };
 
 /**
@@ -110,19 +129,30 @@ export function profileCard(
 	now: Date,
 	locale?: string,
 ): ProfileCard {
-	const { person } = subject;
-	const personName = model.personLabel(person);
+	const { person, external } = subject;
+	const personName = external?.ownerName ?? model.personLabel(person);
 	const profile = person.profile;
 	const agentName = subject.agent
 		? person.agent?.name.trim() || t("mobile.team_bridge.profile.chief")
 		: null;
+	const name = external?.displayLabel
+		? external.displayLabel
+		: agentName
+			? external && !external.ownerName
+				? agentName
+				: t("mobile.team_bridge.profile.name_with_owner", {
+						agent: agentName,
+						owner: personName,
+					})
+			: personName;
+	const detailsLabel = agentName
+		? !external || external.ownerName
+			? t("mobile.team_bridge.profile.about_owner", { owner: personName })
+			: null
+		: null;
+	const organization = present(external?.tenantName);
 	return {
-		name: agentName
-			? t("mobile.team_bridge.profile.name_with_owner", {
-					agent: agentName,
-					owner: personName,
-				})
-			: personName,
+		name,
 		markLabel: subjectMarkLabel(subject),
 		kind: agentName ? "agent" : "human",
 		badge: agentName
@@ -132,14 +162,13 @@ export function profileCard(
 		 * details sit under "About {owner}", so naming the owner a third time
 		 * pushed their details below the fold for long names (design D8). */
 		owner: agentName ? t("mobile.team_bridge.profile.chief") : null,
-		detailsLabel: agentName
-			? t("mobile.team_bridge.profile.about_owner", { owner: personName })
-			: null,
+		detailsLabel,
 		title: present(profile?.title),
 		description: present(profile?.description),
 		// Format in the catalogue's resolved language, not a different device
 		// locale; explicit test/caller locale still takes precedence.
 		localTime: localTime(profile?.timezone, now, locale ?? activeLocale()),
+		...(organization ? { organization } : {}),
 	};
 }
 
@@ -158,6 +187,8 @@ export function profileMessageTarget(
 	selfAccountId: string | null,
 	tenantId: string,
 ): model.Target | null {
+	// Cross-tenant participants communicate inside shared channels, not single-org DMs.
+	if (subject.external) return null;
 	const { person } = subject;
 	if (subject.agent) {
 		const chief = model.chiefsOfStaff([person], selfAccountId)[0];
@@ -207,19 +238,160 @@ export function dmSubject(
 			member.state !== "removed" &&
 			!(member.kind === "human" && member.account_id === selfAccountId),
 	);
-	return other ? senderSubject(other, people) : null;
+	return other ? senderSubject(other, people, conversation.tenant_id) : null;
 }
 
 /**
+ * Extract an owner name when the server's `agentMemberLabel` formatted
+ * `display_label` as `"<agentName> (<owner>)"`.
+ */
+function parseAgentOwnerLabel(
+	displayLabel: string,
+	agentName: string,
+): string | undefined {
+	const label = displayLabel.trim();
+	const prefix = `${agentName} (`;
+	if (label.startsWith(prefix) && label.endsWith(")")) {
+		const inner = label.slice(prefix.length, -1).trim();
+		if (inner) return inner;
+	}
+	return undefined;
+}
+
+const TRAILING_PARENTHETICAL = /^(.*?)\s*\([^()]+\)\s*$/;
+
+/**
+ * Strip a trailing ` (Owner)` suffix when no separate `agent_name` was sent so
+ * avatar initials come from the agent's own name, never from a parenthesis.
+ */
+function stripTrailingParenthetical(label: string): string {
+	const match = TRAILING_PARENTHETICAL.exec(label.trim());
+	return match?.[1]?.trim() || label.trim();
+}
+
+const SYNTHETIC_AVATAR_UPDATED_AT = "1970-01-01T00:00:00Z";
+
+type WireSenderIdentity = Pick<Message["sender"], "account_id" | "kind"> &
+	Partial<
+		Pick<
+			Message["sender"],
+			| "display_label"
+			| "tenant_id"
+			| "tenant_name"
+			| "avatar_url"
+			| "endpoint_id"
+			| "agent_name"
+		>
+	>;
+
+/**
  * The directory row a message sender is, and whether the card is about their
- * agent. A former member, app, or unknown source has no profile to open.
+ * agent. Falls back cleanly to additive cross-tenant wire metadata
+ * (`tenant_id`, `tenant_name`, `avatar_url`, `endpoint_id`, `agent_name`) when
+ * the sender is outside this organization's directory so external profile pics,
+ * agent avatars, agent names, and partner org tags resolve without N+1 fetches.
+ * A bare former same-org member (no directory row and no cross-tenant metadata),
+ * app, or unknown source still returns `null`.
  */
 export function senderSubject(
-	sender: Pick<Message["sender"], "account_id" | "kind">,
+	sender: WireSenderIdentity,
 	people: readonly DirectoryMember[],
+	localTenantId?: string | null,
 ): ProfileSubject | null {
 	if (sender.kind !== "human" && sender.kind !== "agent") return null;
-	const person = people.find((row) => row.account_id === sender.account_id);
-	if (!person) return null;
-	return { person, agent: sender.kind === "agent" };
+	const isDifferentTenant = Boolean(
+		localTenantId && sender.tenant_id && sender.tenant_id !== localTenantId,
+	);
+	const person = isDifferentTenant
+		? undefined
+		: people.find((row) => row.account_id === sender.account_id);
+	if (person) return { person, agent: sender.kind === "agent" };
+	const hasCrossTenantMeta = Boolean(
+		sender.tenant_id ||
+			sender.tenant_name ||
+			sender.avatar_url ||
+			sender.endpoint_id ||
+			sender.agent_name,
+	);
+	if (!hasCrossTenantMeta) return null;
+	const rawLabel = sender.display_label?.trim() ?? "";
+	const tenantName = sender.tenant_name?.trim() || undefined;
+	const externalOrg =
+		localTenantId && sender.tenant_id && sender.tenant_id === localTenantId
+			? undefined
+			: tenantName;
+	if (sender.kind === "agent") {
+		const endpointAvatar = endpointAvatarVersionFromUrl(
+			sender.endpoint_id,
+			sender.avatar_url,
+		);
+		const endpointId =
+			sender.endpoint_id?.trim() || endpointAvatar?.endpointId || "";
+		const agentName =
+			sender.agent_name?.trim() || stripTrailingParenthetical(rawLabel);
+		const ownerName = agentName
+			? parseAgentOwnerLabel(rawLabel, agentName)
+			: undefined;
+		const canonicalAvatarUrl = endpointAvatar
+			? `/v1/messaging/endpoints/${endpointAvatar.endpointId}/avatar?v=${endpointAvatar.hash}`
+			: undefined;
+		const agent: DirectoryAgent | undefined =
+			endpointId || agentName || endpointAvatar
+				? {
+						endpoint_id: endpointId || `ext_${sender.account_id}`,
+						name: agentName,
+						state: "active",
+						...(endpointAvatar
+							? {
+									avatar: {
+										hash: endpointAvatar.hash,
+										updated_at: SYNTHETIC_AVATAR_UPDATED_AT,
+									},
+									avatar_url: canonicalAvatarUrl,
+								}
+							: {}),
+					}
+				: undefined;
+		return {
+			person: {
+				account_id: sender.account_id,
+				display_label: ownerName ?? rawLabel,
+				role: "member",
+				bridge_enabled: false,
+				bridge_state: "none",
+				...(agent ? { agent } : {}),
+			},
+			agent: true,
+			external: {
+				tenantId: sender.tenant_id,
+				tenantName: externalOrg,
+				...(rawLabel ? { displayLabel: rawLabel } : {}),
+				...(ownerName ? { ownerName } : {}),
+			},
+		};
+	}
+	const humanAvatar = avatarVersionFromUrl(
+		sender.account_id,
+		sender.avatar_url,
+	);
+	return {
+		person: {
+			account_id: sender.account_id,
+			display_label: rawLabel,
+			role: "member",
+			bridge_enabled: false,
+			bridge_state: "none",
+			...(humanAvatar
+				? {
+						avatar_url: `/v1/accounts/${humanAvatar.accountId}/avatar?v=${humanAvatar.hash}`,
+					}
+				: {}),
+		},
+		agent: false,
+		external: {
+			tenantId: sender.tenant_id,
+			tenantName: externalOrg,
+			...(rawLabel ? { displayLabel: rawLabel } : {}),
+		},
+	};
 }

@@ -29,11 +29,15 @@ export const TEAM_BRIDGE_BADGE: BadgeSource = "teamBridge";
  *    `unavailable`/`update_required` gate): leave the last number standing.
  */
 export function teamBridgeBadge(
-	state: Pick<TeamBridgeState, "gate" | "unreadKnown" | "totalUnread">,
+	state: Pick<TeamBridgeState, "gate" | "unreadKnown" | "totalUnread"> & {
+		crossingPendingCount?: number;
+	},
 ): number | "clear" | null {
-	if (state.gate === "signed_out" || state.gate === "plan_required")
-		return "clear";
-	if (state.unreadKnown) return state.totalUnread;
+	const crossing = Math.max(0, state.crossingPendingCount ?? 0);
+	if (state.gate === "signed_out") return "clear";
+	if (state.gate === "plan_required") return crossing > 0 ? crossing : "clear";
+	if (state.unreadKnown) return state.totalUnread + crossing;
+	if (crossing > 0) return crossing;
 	return null;
 }
 

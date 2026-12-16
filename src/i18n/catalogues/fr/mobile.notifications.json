@@ -85,5 +85,7 @@
 	"mobile.notifications.detail.title": "Notification",
 	"mobile.notifications.detail.section_notification": "Notification",
 	"mobile.notifications.detail.section_links": "Liens",
-	"mobile.notifications.detail.section_message": "Message"
+	"mobile.notifications.detail.section_message": "Message",
+	"mobile.notifications.category.approval_placeholder": "Approbation Team Bridge",
+	"mobile.notifications.category.approval_summary": "%u de plus en attente d’approbation"
 }
