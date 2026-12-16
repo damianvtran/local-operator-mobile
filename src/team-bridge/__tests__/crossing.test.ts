@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 
+import { buildMentionCandidates } from "@/features/team-bridge/mentions/candidates";
 import { crossingRefreshEventFromData } from "@/notifications/payload";
 import {
 	avatarVersion,
@@ -624,12 +625,71 @@ describe("Cross-tenant avatars, agent names, and external cues", () => {
 
 		const strictLock = makeConversation({
 			...externalActive,
-			tenant_access_state: "inactive",
+			tenant_access_state: "inactive_plan_required",
 			tenant_can_post: false,
 		});
 		expect(model.isInactiveExternalConversation(strictLock)).toBe(true);
 		expect(model.canPostToConversation(strictLock, { readOnly: false })).toBe(
 			false,
+		);
+		// Exact `agent-server` PR #745 `inactive_plan_required` payload must fail closed even when `tenant_can_post` is omitted.
+		const strictLockOmittedPost = makeConversation({
+			...externalActive,
+			tenant_access_state: "inactive_plan_required",
+			tenant_can_post: undefined,
+		});
+		expect(model.isInactiveExternalConversation(strictLockOmittedPost)).toBe(
+			true,
+		);
+		expect(
+			model.canPostToConversation(strictLockOmittedPost, { readOnly: false }),
+		).toBe(false);
+
+		// Legacy/counterparty `"inactive"` value also stays locked.
+		const legacyInactive = makeConversation({
+			...externalActive,
+			tenant_access_state: "inactive",
+		});
+		expect(model.isInactiveExternalConversation(legacyInactive)).toBe(true);
+		expect(
+			model.canPostToConversation(legacyInactive, { readOnly: false }),
+		).toBe(false);
+	});
+
+	it("attaches synthesized cross-tenant ProfileSubject on external @-mention candidates (D10)", () => {
+		const conv = makeConversation({
+			id: "bcv_ext",
+			tenant_id: "tnt_local",
+			external: true,
+			members: [
+				{
+					account_id: "acct_partner_agent",
+					kind: "agent",
+					display_label: "Nova (Alex)",
+					role: "member",
+					state: "active",
+					tenant_id: "tnt_partner",
+					tenant_name: "Partner Co",
+					endpoint_id: "ep_partner_9",
+					agent_name: "Nova",
+					avatar_url:
+						"/v1/messaging/endpoints/ep_partner_9/avatar?v=0123456789abcdef",
+				},
+			],
+		});
+		const rows = buildMentionCandidates({
+			conversation: conv,
+			people: [],
+			selfAccountId: "acct_me",
+		});
+		expect(rows).toHaveLength(1);
+		expect(rows[0]?.endpointId).toBe("ep_partner_9");
+		expect(rows[0]?.subject).toBeDefined();
+		expect(rows[0]?.subject?.agent).toBe(true);
+		expect(rows[0]?.subject?.external?.tenantName).toBe("Partner Co");
+		expect(rows[0]?.subject?.person.agent?.endpoint_id).toBe("ep_partner_9");
+		expect(rows[0]?.subject?.person.agent?.avatar_url).toBe(
+			"/v1/messaging/endpoints/ep_partner_9/avatar?v=0123456789abcdef",
 		);
 	});
 });
@@ -672,6 +732,36 @@ describe("Store Crossing counts, events, and badge aggregation", () => {
 		await scoped.actions.refreshUnread();
 		expect(scoped.store.getState().crossingPendingCount).toBe(3);
 		expect(teamBridgeBadge(scoped.store.getState())).toBe(7); // 4 unread + 3 crossing
+
+		// MAJOR-1 regression: Go `omitempty` omits all 3 `pending_crossing_*` keys when 0.
+		// Refreshing unread while `crossingEnabled === true` must clear stale counts to 0.
+		unreadCalls.mockResolvedValueOnce({
+			total: 0,
+			organizations: [
+				{ tenant_id: "tnt_a", tenant_name: "Acme", unread: 0, eligible: true },
+			],
+		} as never);
+		await scoped.actions.refreshUnread();
+		expect(scoped.store.getState().pendingCrossingRequests).toBe(0);
+		expect(scoped.store.getState().pendingCrossingOutboundApprovals).toBe(0);
+		expect(scoped.store.getState().pendingCrossingInboundApprovals).toBe(0);
+		expect(scoped.store.getState().crossingPendingCount).toBe(0);
+		expect(scoped.store.getState().crossingSummaryKnown).toBe(true);
+		expect(teamBridgeBadge(scoped.store.getState())).toBe(0);
+
+		// Flipping `crossing_enabled` back to false on status also clears any stale counts.
+		await scoped.actions.refreshUnread();
+		expect(scoped.store.getState().crossingPendingCount).toBe(3);
+		statusCalls.mockResolvedValueOnce({
+			api_version: "1",
+			available: true,
+			crossing_enabled: false,
+			tenants: [{ tenant_id: "tnt_a", tenant_name: "Acme", eligible: true }],
+		});
+		await scoped.actions.checkStatus();
+		expect(scoped.store.getState().crossingEnabled).toBe(false);
+		expect(scoped.store.getState().crossingPendingCount).toBe(0);
+		expect(scoped.store.getState().crossingSummaryKnown).toBe(false);
 
 		const beforeRev = scoped.store.getState().crossingRevision;
 		await scoped.actions.handleCrossingEvent("crossing_approval_changed");

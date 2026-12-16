@@ -1,4 +1,5 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
 import { Bell, BellOff, Check, Globe } from "lucide-react-native";
 import {
 	memo,
@@ -113,7 +114,7 @@ import { BlockBoundary } from "./block-boundary";
 import { BridgeComposerDock } from "./composer-dock";
 import { BridgeThreadDrawerButton } from "./drawer-adapter";
 import { useEmbeddedBridge } from "./embedded";
-import { BridgeGate } from "./gate";
+import { BridgeGate, RADIENT_CONSOLE_TEAM_URL } from "./gate";
 import { useRememberedThread } from "./last-target-hooks";
 import { buildMentionCandidates, memberKeys } from "./mentions/candidates";
 import {
@@ -414,14 +415,22 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({
 							</Text>
 						)}
 						{externalOrg ? (
-							<Badge
-								label={externalOrg}
-								tone="info"
-								accessibilityLabel={t(
-									"mobile.team_bridge.crossing.external_org_label",
-									{ org: externalOrg },
-								)}
-							/>
+							<>
+								{message.sender.kind === "agent" ? (
+									<Badge
+										label={t("mobile.team_bridge.profile.badge_agent")}
+										tone="neutral"
+									/>
+								) : null}
+								<Badge
+									label={externalOrg}
+									tone="info"
+									accessibilityLabel={t(
+										"mobile.team_bridge.crossing.external_org_label",
+										{ org: externalOrg },
+									)}
+								/>
+							</>
 						) : null}
 						<Text
 							className="text-meta text-ink-muted"
@@ -491,6 +500,7 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({
 						rootId={message.id}
 						summary={replies}
 						people={people}
+						tenantId={tenantId}
 						locale={locale}
 						onOpen={onOpenReplyThread}
 						onLongPress={host?.onLongPress}
@@ -544,11 +554,16 @@ function ThreadContent({
 	const isInactiveExternal = model.isInactiveExternalConversation(conversation);
 	const isDisconnectedExternal =
 		model.isDisconnectedExternalConversation(conversation);
+	// Under Strict Lock (`inactive_plan_required` / `inactive`) or `disconnected`,
+	// the hub denies history reads (403/404); skip thread fetches and polling so
+	// the reader sees a clean notice rather than repeated history-load errors.
+	const historyBlocked = isInactiveExternal || isDisconnectedExternal;
 	const partnerOrgs = useMemo(
 		() => (isExternal ? model.partnerTenantNames(conversation, tenantId) : []),
 		[conversation, isExternal, tenantId],
 	);
 	const readOnly = !model.canPostToConversation(conversation, organization);
+	const [consoleError, setConsoleError] = useState<string | null>(null);
 	const [metadataLoading, setMetadataLoading] = useState(false);
 	const [metadataError, setMetadataError] = useState<string | null>(null);
 	const accountId = state.selfAccountId;
@@ -860,7 +875,8 @@ function ThreadContent({
 		}, [suspendMentions, embedded]),
 	);
 	useEffect(() => {
-		if (!focused || !active || !admitted || !conversationId) return;
+		if (!focused || !active || !admitted || !conversationId || historyBlocked)
+			return;
 		// The notification watch belongs to the ordinary account, even on blur.
 		if (!embedded) setWatchedThread({ tenantId, conversationId });
 		void actions.loadThread(tenantId, conversationId);
@@ -874,7 +890,16 @@ function ThreadContent({
 			clearInterval(timer);
 			if (!embedded) setWatchedThread(null);
 		};
-	}, [focused, active, admitted, conversationId, tenantId, actions, embedded]);
+	}, [
+		focused,
+		active,
+		admitted,
+		conversationId,
+		historyBlocked,
+		tenantId,
+		actions,
+		embedded,
+	]);
 	const list = useRef<FlatList<model.ThreadItem>>(null);
 	const [positioned, setPositioned] = useState(false);
 	/* A newer message arrived while the reader's own scroll held the list or
@@ -1412,7 +1437,11 @@ function ThreadContent({
 											numberOfLines={2}
 										>
 											{isInactiveExternal
-												? t("mobile.team_bridge.crossing.inactive_badge")
+												? t(
+														Platform.OS === "web"
+															? "mobile.team_bridge.crossing.inactive_badge"
+															: "mobile.team_bridge.crossing.inactive_badge_native",
+													)
 												: partnerOrgs.length > 0
 													? t("mobile.team_bridge.crossing.external_banner", {
 															orgs: partnerOrgs.join(", "),
@@ -1423,327 +1452,377 @@ function ThreadContent({
 										</Text>
 									</View>
 								) : null}
-								{anchorState.pending && items.length > 0 && !metadataLoading ? (
-									/* The rows are held back (`initialRowsHidden`) while an
-									 *  anchored open fetches older pages to find its message;
-									 *  without this the reader saw a header over an empty
-									 *  canvas for the whole walk (round-1 U1-2). The thread's
-									 *  own loading block and copy, laid OVER the list so it
-									 *  takes no height from it and the landing measures the
-									 *  list it lands in. */
+								{historyBlocked ? (
 									<View
-										pointerEvents="none"
-										className="absolute start-0 end-0 top-0 gap-3 p-4"
-										testID={SURFACE.teamBridgeAnchorLoading}
+										className="flex-1 justify-center px-6 py-8"
+										testID={SURFACE.teamBridgeInactiveNotice}
 									>
-										<Skeleton lines={3} />
-										<Text className="text-body-sm text-ink-dim">
-											{t("mobile.team_bridge.thread.loading")}
-										</Text>
-									</View>
-								) : null}
-								<FlatList
-									testID={SURFACE.teamBridgeMessages}
-									className="flex-1"
-									data={items}
-									keyExtractor={(item) => item.key}
-									renderItem={renderItem}
-									/* 8 pt here plus the dock's own 8 pt = a 16 pt rect gap
-									 *  (~22 pt of ink with the row's leading), the same rest
-									 *  the agent chat's last line has above the same dock
-									 *  (PR #230 design D1; `pb-4` read ~30 pt, a visible step
-									 *  when switching screens). Not tighter: 12 pt puts
-									 *  descenders against the card's rounded top. */
-									/* Grow only AFTER positioning: doing so for skeletons
-									 * can keep content height unchanged on admission and
-									 * suppress the measurement that reveals hidden rows. */
-									contentContainerClassName={
-										positioned ? "grow justify-end pb-2" : "pb-2"
-									}
-									keyboardShouldPersistTaps="handled"
-									onViewableItemsChanged={onViewableItemsChanged}
-									viewabilityConfig={viewabilityConfig}
-									ref={list}
-									// Anchoring helps prepends only AFTER initial-tail authority has
-									// positioned the list; otherwise it can pin the initial top row.
-									maintainVisibleContentPosition={
-										positioned ? { minIndexForVisible: 0 } : undefined
-									}
-									// Mount the whole held page before landing, so the landing never
-									// measures (and reveals) a partial page (`landingRenderCount`).
-									initialNumToRender={landingRenderCount(
-										items.length,
-										positioned,
-									)}
-									style={{ opacity: initialRowsHidden ? 0 : 1 }}
-									accessibilityElementsHidden={initialRowsHidden}
-									importantForAccessibility={
-										initialRowsHidden ? "no-hide-descendants" : "auto"
-									}
-									// Every list callback is the viewport controller's, so the tests
-									// that drive these handlers drive the shipping wiring.
-									{...viewport.current.handlers}
-									/* Drag-to-select (iOS mode, `text-selection.ts`): a TAP
-									 *  outside the selecting message ends it, as in iMessage; a
-									 *  scroll keeps it so the reader can reach a long message's
-									 *  far handle (design R1, D3). Wraps — never replaces — the
-									 *  viewport's intent. */
-									/* Web touch scrolls hold the list through POINTER events
-									 *  (the viewport's handlers, PR #289), so these stay the
-									 *  text-selection wiring alone. */
-									onTouchStart={textSelectionContainerTouch}
-									onTouchEnd={textSelectionContainerTouchEnd}
-									onTouchCancel={textSelectionContainerTouchCancel}
-									onScrollBeginDrag={() => {
-										textSelectionContainerScroll();
-										viewport.current?.handlers.onScrollBeginDrag();
-									}}
-									onScrollToIndexFailed={onScrollToIndexFailed}
-									scrollEventThrottle={100}
-									refreshControl={
-										<RefreshControl
-											refreshing={thread?.state === "loading"}
-											onRefresh={reload}
-										/>
-									}
-									ListHeaderComponent={
-										<View className="gap-2 px-4 pt-2">
-											{thread?.hasMore && (
-												<View className="self-center">
+										<View className="gap-3 rounded-md border border-hairline bg-surface p-4">
+											<Text className="text-body text-ink">
+												{isInactiveExternal
+													? t(
+															Platform.OS === "web"
+																? "mobile.team_bridge.crossing.inactive_notice"
+																: "mobile.team_bridge.crossing.inactive_notice_native",
+														)
+													: t(
+															"mobile.team_bridge.crossing.disconnected_notice",
+														)}
+											</Text>
+											{/* Store companion-app rules (docs/team-bridge.md) gate external
+											 *  /dashboard/team links to web; native iOS/Android stay neutral. */}
+											{isInactiveExternal && Platform.OS === "web" ? (
+												<View className="self-start">
 													<Button
-														label={
-															thread.loadingOlder
-																? t("mobile.team_bridge.thread.older_loading")
-																: t("mobile.team_bridge.thread.older_load")
-														}
-														variant="quiet"
+														label={t(
+															"mobile.team_bridge.crossing.trial_console_cta",
+														)}
 														size="sm"
-														disabled={thread.loadingOlder}
-														testID={CONTROL.teamBridgeLoadOlder}
+														testID={CONTROL.teamBridgeInactiveConsole}
 														onPress={() => {
-															if (!conversationId) return;
-															// A prepend must not pull a history reader down.
-															viewport.current?.releaseFollow();
-															void actions.loadOlder(tenantId, conversationId);
+															setConsoleError(null);
+															void WebBrowser.openBrowserAsync(
+																RADIENT_CONSOLE_TEAM_URL,
+															).catch(() =>
+																setConsoleError(
+																	t("mobile.team_bridge.gate.console_error"),
+																),
+															);
 														}}
 													/>
 												</View>
-											)}
-											{thread?.olderError && (
-												<Alert
-													severity="warning"
-													action={{
-														label: t("mobile.team_bridge.thread.older_retry"),
-														testID: CONTROL.teamBridgeOlderRetry,
-														onPress: () => {
-															if (!conversationId) return;
-															viewport.current?.releaseFollow();
-															void actions.loadOlder(tenantId, conversationId);
-														},
-													}}
-												>
-													{t("mobile.team_bridge.thread.older_error")}
-												</Alert>
-											)}
-											{thread?.state === "error" && (
-												<Alert
-													severity="warning"
-													action={{
-														label: t(
-															"mobile.team_bridge.thread.messages_retry",
-														),
-														testID: CONTROL.teamBridgeMessagesRetry,
-														onPress: reload,
-													}}
-												>
-													{t(
-														thread.messages.length > 0
-															? "mobile.team_bridge.thread.refresh_error"
-															: "mobile.team_bridge.thread.messages_error",
-													)}
-												</Alert>
-											)}
-										</View>
-									}
-									ListEmptyComponent={threadEmptyComponent(
-										Platform.OS,
-										conversationId &&
-											(!thread ||
-												thread.state === "idle" ||
-												thread.state === "loading" ||
-												anchorState.pending) ? (
-											<View
-												className="gap-3 px-4 py-6"
-												testID={SURFACE.teamBridgeThreadEmpty}
-											>
-												<Skeleton lines={4} />
-												<Text className="text-body-sm text-ink-dim">
-													{t("mobile.team_bridge.thread.messages_loading")}
-												</Text>
-											</View>
-										) : thread?.state === "error" || thread?.hasMore ? null : (
-											<View
-												className="items-center justify-center px-6 py-12"
-												testID={SURFACE.teamBridgeThreadEmpty}
-											>
-												<Text className="text-center text-body-sm text-ink-muted">
-													{!conversationId
-														? t("mobile.team_bridge.thread.new_empty")
-														: t("mobile.team_bridge.thread.messages_empty")}
-												</Text>
-											</View>
-										),
-									)}
-								/>
-								<BridgeComposerDock
-									/* The agent composer's dock, not a footer bar (operator,
-									 *  TestFlight 773): NO top hairline rule — he had that line
-									 *  removed above the agent composer, and the shell's own
-									 *  edge is the boundary. The dock pays the agent's 12 pt
-									 *  sides and `composerOuterGap` (inset + 8 with the keyboard
-									 *  down, 8 alone above it) and lifts by the keyboard's
-									 *  overlap (TestFlight 800; `composer-dock.tsx`). */
-									bottomInset={insets.bottom}
-									className="gap-2 pt-2"
-									testID={SURFACE.teamBridgeComposer}
-								>
-									{showJump || newBelow ? (
-										/* Above the dock's top edge, over the list's foot, so it
-										 *  rides the keyboard lift with the composer and takes no
-										 *  row from the transcript (no reflow when it goes). After
-										 *  an anchored open, and (TestFlight 1139) when a newer
-										 *  message arrives while the reader is away from the end,
-										 *  instead of the list pulling them down; it goes once
-										 *  they are back at the newest edge. */
-										<View
-											pointerEvents="box-none"
-											className="absolute start-0 end-0 items-center pb-2"
-											style={{ bottom: "100%" }}
-										>
-											{/* The outline pill's fill is ~1.05:1 on the canvas, so
-											 *  over moving text only its hairline separated it: the
-											 *  kit's `overlay` elevation makes it read as floating
-											 *  (round-1 D6). On a box matching the button's own shape
-											 *  and `surface` fill, which Android's elevation needs to
-											 *  draw a shadow at all. */}
-											<View
-												className="rounded-sm bg-surface"
-												style={jumpShadow ?? undefined}
-											>
-												<Button
-													label={t("mobile.team_bridge.thread.jump_newest")}
-													variant="outline"
-													size="sm"
-													testID={CONTROL.teamBridgeJumpNewest}
-													onPress={jumpToNewest}
-												/>
-											</View>
-										</View>
-									) : null}
-									{readOnly ? (
-										<View
-											className="mx-1 rounded-md border border-hairline bg-surface px-3.5 py-2.5"
-											testID={
-												isInactiveExternal || isDisconnectedExternal
-													? SURFACE.teamBridgeInactiveNotice
-													: undefined
-											}
-										>
-											<Text className="text-body-sm text-ink-muted">
-												{isInactiveExternal
-													? t("mobile.team_bridge.crossing.inactive_notice")
-													: isDisconnectedExternal
-														? t(
-																"mobile.team_bridge.crossing.disconnected_notice",
-															)
-														: conversation?.status === "archived"
-															? t("mobile.team_bridge.thread.archived")
-															: t("mobile.team_bridge.thread.readonly")}
-											</Text>
-										</View>
-									) : (
-										<>
-											{sendError && (
-												<Alert
-													severity="error"
-													testID={SURFACE.teamBridgeSendError}
-												>
-													{sendError}
-												</Alert>
-											)}
-											<ComposerAttachments
-												chips={chips}
-												summary={images?.summary() ?? ""}
-												onRemove={(key) => images?.remove(key)}
-												onRetry={(key) => images?.retry(key)}
-											/>
-											{attachNotice && (
+											) : null}
+											{consoleError ? (
 												<Text
 													accessibilityRole="alert"
-													className="text-meta text-ink-muted"
+													className="text-body-sm text-danger"
 												>
-													{attachNotice}
+													{consoleError}
 												</Text>
+											) : null}
+										</View>
+									</View>
+								) : (
+									<>
+										{anchorState.pending &&
+										items.length > 0 &&
+										!metadataLoading ? (
+											/* The rows are held back (`initialRowsHidden`) while an
+											 *  anchored open fetches older pages to find its message;
+											 *  without this the reader saw a header over an empty
+											 *  canvas for the whole walk (round-1 U1-2). The thread's
+											 *  own loading block and copy, laid OVER the list so it
+											 *  takes no height from it and the landing measures the
+											 *  list it lands in. */
+											<View
+												pointerEvents="none"
+												className="absolute start-0 end-0 top-0 gap-3 p-4"
+												testID={SURFACE.teamBridgeAnchorLoading}
+											>
+												<Skeleton lines={3} />
+												<Text className="text-body-sm text-ink-dim">
+													{t("mobile.team_bridge.thread.loading")}
+												</Text>
+											</View>
+										) : null}
+										<FlatList
+											testID={SURFACE.teamBridgeMessages}
+											className="flex-1"
+											data={items}
+											keyExtractor={(item) => item.key}
+											renderItem={renderItem}
+											/* 8 pt here plus the dock's own 8 pt = a 16 pt rect gap
+											 *  (~22 pt of ink with the row's leading), the same rest
+											 *  the agent chat's last line has above the same dock
+											 *  (PR #230 design D1; `pb-4` read ~30 pt, a visible step
+											 *  when switching screens). Not tighter: 12 pt puts
+											 *  descenders against the card's rounded top. */
+											/* Grow only AFTER positioning: doing so for skeletons
+											 * can keep content height unchanged on admission and
+											 * suppress the measurement that reveals hidden rows. */
+											contentContainerClassName={
+												positioned ? "grow justify-end pb-2" : "pb-2"
+											}
+											keyboardShouldPersistTaps="handled"
+											onViewableItemsChanged={onViewableItemsChanged}
+											viewabilityConfig={viewabilityConfig}
+											ref={list}
+											// Anchoring helps prepends only AFTER initial-tail authority has
+											// positioned the list; otherwise it can pin the initial top row.
+											maintainVisibleContentPosition={
+												positioned ? { minIndexForVisible: 0 } : undefined
+											}
+											// Mount the whole held page before landing, so the landing never
+											// measures (and reveals) a partial page (`landingRenderCount`).
+											initialNumToRender={landingRenderCount(
+												items.length,
+												positioned,
 											)}
-											{mentions.view ? (
-												<MentionStrip
-													view={mentions.view}
-													directoryMissing={directoryMissing}
-													onPick={mentions.pick}
-													shadow={jumpShadow}
+											style={{ opacity: initialRowsHidden ? 0 : 1 }}
+											accessibilityElementsHidden={initialRowsHidden}
+											importantForAccessibility={
+												initialRowsHidden ? "no-hide-descendants" : "auto"
+											}
+											// Every list callback is the viewport controller's, so the tests
+											// that drive these handlers drive the shipping wiring.
+											{...viewport.current.handlers}
+											/* Drag-to-select (iOS mode, `text-selection.ts`): a TAP
+											 *  outside the selecting message ends it, as in iMessage; a
+											 *  scroll keeps it so the reader can reach a long message's
+											 *  far handle (design R1, D3). Wraps — never replaces — the
+											 *  viewport's intent. */
+											/* Web touch scrolls hold the list through POINTER events
+											 *  (the viewport's handlers, PR #289), so these stay the
+											 *  text-selection wiring alone. */
+											onTouchStart={textSelectionContainerTouch}
+											onTouchEnd={textSelectionContainerTouchEnd}
+											onTouchCancel={textSelectionContainerTouchCancel}
+											onScrollBeginDrag={() => {
+												textSelectionContainerScroll();
+												viewport.current?.handlers.onScrollBeginDrag();
+											}}
+											onScrollToIndexFailed={onScrollToIndexFailed}
+											scrollEventThrottle={100}
+											refreshControl={
+												<RefreshControl
+													refreshing={thread?.state === "loading"}
+													onRefresh={reload}
 												/>
+											}
+											ListHeaderComponent={
+												<View className="gap-2 px-4 pt-2">
+													{thread?.hasMore && (
+														<View className="self-center">
+															<Button
+																label={
+																	thread.loadingOlder
+																		? t(
+																				"mobile.team_bridge.thread.older_loading",
+																			)
+																		: t("mobile.team_bridge.thread.older_load")
+																}
+																variant="quiet"
+																size="sm"
+																disabled={thread.loadingOlder}
+																testID={CONTROL.teamBridgeLoadOlder}
+																onPress={() => {
+																	if (!conversationId) return;
+																	// A prepend must not pull a history reader down.
+																	viewport.current?.releaseFollow();
+																	void actions.loadOlder(
+																		tenantId,
+																		conversationId,
+																	);
+																}}
+															/>
+														</View>
+													)}
+													{thread?.olderError && (
+														<Alert
+															severity="warning"
+															action={{
+																label: t(
+																	"mobile.team_bridge.thread.older_retry",
+																),
+																testID: CONTROL.teamBridgeOlderRetry,
+																onPress: () => {
+																	if (!conversationId) return;
+																	viewport.current?.releaseFollow();
+																	void actions.loadOlder(
+																		tenantId,
+																		conversationId,
+																	);
+																},
+															}}
+														>
+															{t("mobile.team_bridge.thread.older_error")}
+														</Alert>
+													)}
+													{thread?.state === "error" && (
+														<Alert
+															severity="warning"
+															action={{
+																label: t(
+																	"mobile.team_bridge.thread.messages_retry",
+																),
+																testID: CONTROL.teamBridgeMessagesRetry,
+																onPress: reload,
+															}}
+														>
+															{t(
+																thread.messages.length > 0
+																	? "mobile.team_bridge.thread.refresh_error"
+																	: "mobile.team_bridge.thread.messages_error",
+															)}
+														</Alert>
+													)}
+												</View>
+											}
+											ListEmptyComponent={threadEmptyComponent(
+												Platform.OS,
+												conversationId &&
+													(!thread ||
+														thread.state === "idle" ||
+														thread.state === "loading" ||
+														anchorState.pending) ? (
+													<View
+														className="gap-3 px-4 py-6"
+														testID={SURFACE.teamBridgeThreadEmpty}
+													>
+														<Skeleton lines={4} />
+														<Text className="text-body-sm text-ink-dim">
+															{t("mobile.team_bridge.thread.messages_loading")}
+														</Text>
+													</View>
+												) : thread?.state === "error" ||
+													thread?.hasMore ? null : (
+													<View
+														className="items-center justify-center px-6 py-12"
+														testID={SURFACE.teamBridgeThreadEmpty}
+													>
+														<Text className="text-center text-body-sm text-ink-muted">
+															{!conversationId
+																? t("mobile.team_bridge.thread.new_empty")
+																: t("mobile.team_bridge.thread.messages_empty")}
+														</Text>
+													</View>
+												),
+											)}
+										/>
+										<BridgeComposerDock
+											/* The agent composer's dock, not a footer bar (operator,
+											 *  TestFlight 773): NO top hairline rule — he had that line
+											 *  removed above the agent composer, and the shell's own
+											 *  edge is the boundary. The dock pays the agent's 12 pt
+											 *  sides and `composerOuterGap` (inset + 8 with the keyboard
+											 *  down, 8 alone above it) and lifts by the keyboard's
+											 *  overlap (TestFlight 800; `composer-dock.tsx`). */
+											bottomInset={insets.bottom}
+											className="gap-2 pt-2"
+											testID={SURFACE.teamBridgeComposer}
+										>
+											{showJump || newBelow ? (
+												/* Above the dock's top edge, over the list's foot, so it
+												 *  rides the keyboard lift with the composer and takes no
+												 *  row from the transcript (no reflow when it goes). After
+												 *  an anchored open, and (TestFlight 1139) when a newer
+												 *  message arrives while the reader is away from the end,
+												 *  instead of the list pulling them down; it goes once
+												 *  they are back at the newest edge. */
+												<View
+													pointerEvents="box-none"
+													className="absolute start-0 end-0 items-center pb-2"
+													style={{ bottom: "100%" }}
+												>
+													{/* The outline pill's fill is ~1.05:1 on the canvas, so
+													 *  over moving text only its hairline separated it: the
+													 *  kit's `overlay` elevation makes it read as floating
+													 *  (round-1 D6). On a box matching the button's own shape
+													 *  and `surface` fill, which Android's elevation needs to
+													 *  draw a shadow at all. */}
+													<View
+														className="rounded-sm bg-surface"
+														style={jumpShadow ?? undefined}
+													>
+														<Button
+															label={t("mobile.team_bridge.thread.jump_newest")}
+															variant="outline"
+															size="sm"
+															testID={CONTROL.teamBridgeJumpNewest}
+															onPress={jumpToNewest}
+														/>
+													</View>
+												</View>
 											) : null}
-											<BridgeComposerField
-												glass={chromeGlass}
-												label={t("mobile.team_bridge.thread.message")}
-												/* The label, not "Message {channel}": the title above
-												 *  names the channel, and a one-line placeholder must
-												 *  never wrap or cut (`BridgeComposerField`). */
-												placeholder={
-													isExternal
-														? partnerOrgs.length > 0
-															? t(
-																	"mobile.team_bridge.crossing.composer_placeholder",
-																	{ orgs: partnerOrgs.join(", ") },
-																)
-															: t(
-																	"mobile.team_bridge.crossing.composer_placeholder_generic",
-																)
-														: t("mobile.team_bridge.thread.message")
-												}
-												draft={draft}
-												onDraftChange={mentions.onChangeText}
-												onSelectionChange={mentions.onSelectionChange}
-												selection={mentions.selection}
-												sending={sending}
-												attachLabel={
-													images
-														? t("mobile.team_bridge.attachment.add")
-														: undefined
-												}
-												attachDisabled={!images || images.remaining() === 0}
-												onAttach={images ? openAttach : undefined}
-												// "Retry send" only when pressing it can succeed: while
-												// images block the send, the control is plain "Send" (D4).
-												sendLabel={
-													sendError && !blockedBy
-														? t("mobile.team_bridge.thread.send_retry")
-														: t("mobile.team_bridge.thread.send")
-												}
-												sendDisabled={!sendable}
-												onSend={() => {
-													void send();
-												}}
-											/>
-											{mentions.notice ? (
-												<MentionNotice
-													text={mentionNoticeText(mentions.notice)}
-													onDismiss={mentions.dismissNotice}
-												/>
-											) : null}
-										</>
-									)}
-								</BridgeComposerDock>
+											{readOnly ? (
+												<View className="mx-1 rounded-md border border-hairline bg-surface px-4 py-3">
+													<Text className="text-body-sm text-ink-muted">
+														{conversation?.status === "archived"
+															? t("mobile.team_bridge.thread.archived")
+															: t("mobile.team_bridge.thread.readonly")}
+													</Text>
+												</View>
+											) : (
+												<>
+													{sendError && (
+														<Alert
+															severity="error"
+															testID={SURFACE.teamBridgeSendError}
+														>
+															{sendError}
+														</Alert>
+													)}
+													<ComposerAttachments
+														chips={chips}
+														summary={images?.summary() ?? ""}
+														onRemove={(key) => images?.remove(key)}
+														onRetry={(key) => images?.retry(key)}
+													/>
+													{attachNotice && (
+														<Text
+															accessibilityRole="alert"
+															className="text-meta text-ink-muted"
+														>
+															{attachNotice}
+														</Text>
+													)}
+													{mentions.view ? (
+														<MentionStrip
+															view={mentions.view}
+															directoryMissing={directoryMissing}
+															onPick={mentions.pick}
+															shadow={jumpShadow}
+														/>
+													) : null}
+													<BridgeComposerField
+														glass={chromeGlass}
+														label={t("mobile.team_bridge.thread.message")}
+														/* Keep the 1-line placeholder compact so it never wraps or
+														 *  clips at 320pt / 200% text scale (TestFlight 773 & D2):
+														 *  partner org names are already shown directly above in the
+														 *  header subtitle and external banner. */
+														placeholder={
+															isExternal
+																? t(
+																		"mobile.team_bridge.crossing.composer_placeholder",
+																	)
+																: t("mobile.team_bridge.thread.message")
+														}
+														draft={draft}
+														onDraftChange={mentions.onChangeText}
+														onSelectionChange={mentions.onSelectionChange}
+														selection={mentions.selection}
+														sending={sending}
+														attachLabel={
+															images
+																? t("mobile.team_bridge.attachment.add")
+																: undefined
+														}
+														attachDisabled={!images || images.remaining() === 0}
+														onAttach={images ? openAttach : undefined}
+														// "Retry send" only when pressing it can succeed: while
+														// images block the send, the control is plain "Send" (D4).
+														sendLabel={
+															sendError && !blockedBy
+																? t("mobile.team_bridge.thread.send_retry")
+																: t("mobile.team_bridge.thread.send")
+														}
+														sendDisabled={!sendable}
+														onSend={() => {
+															void send();
+														}}
+													/>
+													{mentions.notice ? (
+														<MentionNotice
+															text={mentionNoticeText(mentions.notice)}
+															onDismiss={mentions.dismissNotice}
+														/>
+													) : null}
+												</>
+											)}
+										</BridgeComposerDock>
+									</>
+								)}
 							</>
 						) : null}
 					</>

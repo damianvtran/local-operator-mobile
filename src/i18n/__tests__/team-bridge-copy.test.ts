@@ -155,9 +155,9 @@ describe("Team Bridge copy", () => {
 		// reply_thread.last_reply. Counted in all eight merged JSON catalogues:
 		// 211 + 9 = 220; +1 card_body.thread_reply; +1 profile.unknown_sender.
 		// #458: +15 alert.* keys, for a total of 237.
-		// feat/bridge-crossing: +48 crossing.* keys, for a total of 285.
+		// feat/bridge-crossing: +55 crossing.* keys, for a total of 292.
 		// Keep the literal count so unrelated additions still fail.
-		expect(keys).toHaveLength(285);
+		expect(keys).toHaveLength(292);
 		expect(keys).toContain("mobile.team_bridge.profile.unknown_sender");
 		expect(keys.sort()).toEqual(
 			Object.keys(CATALOGUES.en)
@@ -223,6 +223,19 @@ describe("Team Bridge copy", () => {
 				);
 				expect(banner).toContain(String(count));
 				expect(banner).not.toMatch(RAW_PLURAL_OR_UNDEFINED);
+				const action = renderFor(
+					"mobile.team_bridge.crossing.banner_action",
+					{},
+					locale,
+				);
+				const openLabel = renderFor(
+					"mobile.team_bridge.crossing.banner_open",
+					{ summary: banner, action },
+					locale,
+				);
+				expect(openLabel).toContain(banner);
+				expect(openLabel).toContain(action);
+				expect(openLabel).not.toMatch(RAW_PLACEHOLDER_OR_UNDEFINED);
 			}
 			const externalBanner = renderFor(
 				"mobile.team_bridge.crossing.external_banner",

@@ -15,6 +15,7 @@ import { useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+	Platform,
 	Pressable,
 	RefreshControl,
 	ScrollView,
@@ -22,6 +23,7 @@ import {
 	View,
 } from "react-native";
 import { useLocaleFrame } from "@/features/auth/connection-provider";
+import { useKeyboardFrame } from "@/features/session/keyboard-frame";
 import { activeLocale, t } from "@/i18n";
 import { isHubError } from "@/team-bridge/client";
 import type {
@@ -55,14 +57,23 @@ import { Skeleton } from "@/ui/components/skeleton";
 import { Textarea } from "@/ui/components/textarea";
 import { TOUCH_FLOOR, useCompactChrome } from "@/ui/layout";
 import { cx } from "@/ui/variants";
-import { BridgeBack, BridgeGate } from "./gate";
+import { BridgeBack, BridgeGate, RADIENT_CONSOLE_TEAM_URL } from "./gate";
 import { ProfileSubjectAvatar, UnknownSenderAvatar } from "./profile-card";
 import { BridgeThreadTitle } from "./thread-chrome";
 
-export const RADIENT_CONSOLE_TEAM_URL =
-	"https://console.radienthq.com/dashboard/team";
+export { RADIENT_CONSOLE_TEAM_URL };
 
 const NO_PEOPLE: readonly DirectoryMember[] = [];
+const LEADING_HASH = /^#+\s*/;
+
+const TERMINAL_CONFLICT_CODES = new Set([
+	"request_already_decided",
+	"request_expired",
+	"request_withdrawn",
+	"request_revoked",
+	"approval_already_decided",
+	"approval_expired",
+]);
 
 const single = (value: string | string[] | undefined): string | null =>
 	typeof value === "string" && value.trim() !== "" ? value.trim() : null;
@@ -103,10 +114,14 @@ export function outboundActorLabel(
 		"agent_name" | "via_mcp_client" | "sender_kind"
 	>,
 ): string {
-	const agent =
-		item.agent_name?.trim() || t("mobile.team_bridge.profile.badge_agent");
 	const mcp = item.via_mcp_client?.trim();
-	return mcp ? `${agent} · ${mcp}` : agent;
+	const agentName = item.agent_name?.trim();
+	if (agentName) return mcp ? `${agentName} · ${mcp}` : agentName;
+	if (item.sender_kind === "human") {
+		return mcp || t("mobile.team_bridge.crossing.mcp_sender");
+	}
+	const fallback = t("mobile.team_bridge.profile.badge_agent");
+	return mcp ? `${fallback} · ${mcp}` : fallback;
 }
 
 /** Entitled candidate organizations where the signed-in admin may accept a request. */
@@ -123,12 +138,43 @@ function channelHeading(name: string | undefined): string {
 	return trimmed.startsWith("#") ? trimmed : `# ${trimmed}`;
 }
 
-function isAlreadyDecidedError(error: unknown): boolean {
-	return (
-		isHubError(error) &&
-		(error.kind === "conflict" || error.kind === "not_found")
-	);
+/** Screen-reader heading label without the leading `#` symbol (D8). */
+function channelAccessibleName(name: string | undefined): string {
+	const trimmed = name?.trim();
+	if (!trimmed) return t("mobile.team_bridge.crossing.unknown_channel");
+	return trimmed.replace(LEADING_HASH, "") || trimmed;
 }
+
+/**
+ * Only `404 not_found` and terminal-state `409` conflicts mean the item is no
+ * longer pending and should be removed from the queue. Recoverable `409`
+ * conflicts (e.g. `conversation_name_taken`, `member_in_other_connected_org`,
+ * `max_tenants_reached`) keep the pending card visible with an inline error.
+ */
+export function isAlreadyDecidedError(error: unknown): boolean {
+	if (!isHubError(error)) return false;
+	if (error.kind === "not_found") return true;
+	if (error.kind !== "conflict") return false;
+	if (error.code && TERMINAL_CONFLICT_CODES.has(error.code)) return true;
+	if (error.code === "invalid_transition" && error.rule === "not_pending")
+		return true;
+	return false;
+}
+
+/** Actionable localized message for a recoverable Crossing decision failure. */
+export function crossingActionErrorMessage(error: unknown): string {
+	if (isHubError(error)) {
+		if (error.code === "conversation_name_taken") {
+			return t("mobile.team_bridge.crossing.name_taken");
+		}
+		if (error.code === "member_in_other_connected_org") {
+			return t("mobile.team_bridge.crossing.member_conflict");
+		}
+	}
+	return t("mobile.team_bridge.crossing.action_error");
+}
+
+type ApprovalsSection = "requests" | "outbound" | "inbound";
 
 type ApprovalsData = {
 	requests: CrossingRequest[];
@@ -156,6 +202,7 @@ function ApprovalsContent({
 	const crossingRevision = useTeamBridgeState((s) => s.crossingRevision);
 	const orgs = useTeamBridgeState((s) => s.orgs);
 	const compact = useCompactChrome();
+	const keyboardOverlap = useKeyboardFrame().overlap;
 	useLocaleFrame();
 	const locale = activeLocale();
 	const canUseOrgQueues = gate === "open";
@@ -164,7 +211,10 @@ function ApprovalsContent({
 	const [loading, setLoading] = useState(true);
 	const [refreshing, setRefreshing] = useState(false);
 	const [loadError, setLoadError] = useState<string | null>(null);
-	const [actionError, setActionError] = useState<string | null>(null);
+	const [itemErrors, setItemErrors] = useState<Record<string, string>>({});
+	const [sectionNotices, setSectionNotices] = useState<
+		Partial<Record<ApprovalsSection, string>>
+	>({});
 	const [busyIds, setBusyIds] = useState<Record<string, true>>({});
 	const [channelNames, setChannelNames] = useState<Record<string, string>>({});
 	const [selectedOrgs, setSelectedOrgs] = useState<Record<string, string>>({});
@@ -172,6 +222,31 @@ function ApprovalsContent({
 		Record<string, string>
 	>({});
 	const loadIdRef = useRef(0);
+
+	const setItemError = useCallback((id: string, message: string | null) => {
+		setItemErrors((prev) => {
+			if (message === null) {
+				if (!(id in prev)) return prev;
+				const { [id]: _removed, ...rest } = prev;
+				return rest;
+			}
+			return { ...prev, [id]: message };
+		});
+	}, []);
+
+	const setSectionNotice = useCallback(
+		(section: ApprovalsSection, message: string | null) => {
+			setSectionNotices((prev) => {
+				if (message === null) {
+					if (!(section in prev)) return prev;
+					const { [section]: _removed, ...rest } = prev;
+					return rest;
+				}
+				return { ...prev, [section]: message };
+			});
+		},
+		[],
+	);
 
 	const loadAll = useCallback(
 		async (mode: "initial" | "refresh" | "silent" = "initial") => {
@@ -267,12 +342,15 @@ function ApprovalsContent({
 		[data.candidateTenants],
 	);
 
-	const openConsoleTrial = useCallback(() => {
-		setActionError(null);
-		void WebBrowser.openBrowserAsync(RADIENT_CONSOLE_TEAM_URL).catch(() =>
-			setActionError(t("mobile.team_bridge.gate.console_error")),
-		);
-	}, []);
+	const openConsoleTrial = useCallback(
+		(requestId: string) => {
+			setItemError(requestId, null);
+			void WebBrowser.openBrowserAsync(RADIENT_CONSOLE_TEAM_URL).catch(() =>
+				setItemError(requestId, t("mobile.team_bridge.gate.console_error")),
+			);
+		},
+		[setItemError],
+	);
 
 	const acceptRequest = useCallback(
 		async (request: CrossingRequest) => {
@@ -282,7 +360,8 @@ function ApprovalsContent({
 					?.tenant_id ?? entitledTenants[0]?.tenant_id;
 			if (!targetTenantId || busyIds[request.id]) return;
 			markBusy(request.id, true);
-			setActionError(null);
+			setItemError(request.id, null);
+			setSectionNotice("requests", null);
 			try {
 				const localName = channelNames[request.id]?.trim() || undefined;
 				const accepted = await hub.acceptCrossingRequest(request.id, {
@@ -307,10 +386,13 @@ function ApprovalsContent({
 						...prev,
 						requests: prev.requests.filter((r) => r.id !== request.id),
 					}));
-					setActionError(t("mobile.team_bridge.crossing.already_decided"));
+					setSectionNotice(
+						"requests",
+						t("mobile.team_bridge.crossing.already_decided"),
+					);
 					void refreshCounts();
 				} else {
-					setActionError(t("mobile.team_bridge.crossing.action_error"));
+					setItemError(request.id, crossingActionErrorMessage(error));
 				}
 			} finally {
 				markBusy(request.id, false);
@@ -325,6 +407,8 @@ function ApprovalsContent({
 			markBusy,
 			refreshCounts,
 			selectedOrgs,
+			setItemError,
+			setSectionNotice,
 		],
 	);
 
@@ -332,7 +416,8 @@ function ApprovalsContent({
 		async (request: CrossingRequest) => {
 			if (busyIds[request.id]) return;
 			markBusy(request.id, true);
-			setActionError(null);
+			setItemError(request.id, null);
+			setSectionNotice("requests", null);
 			try {
 				await hub.declineCrossingRequest(request.id);
 				setData((prev) => ({
@@ -346,16 +431,19 @@ function ApprovalsContent({
 						...prev,
 						requests: prev.requests.filter((r) => r.id !== request.id),
 					}));
-					setActionError(t("mobile.team_bridge.crossing.already_decided"));
+					setSectionNotice(
+						"requests",
+						t("mobile.team_bridge.crossing.already_decided"),
+					);
 					void refreshCounts();
 				} else {
-					setActionError(t("mobile.team_bridge.crossing.action_error"));
+					setItemError(request.id, crossingActionErrorMessage(error));
 				}
 			} finally {
 				markBusy(request.id, false);
 			}
 		},
-		[busyIds, hub, markBusy, refreshCounts],
+		[busyIds, hub, markBusy, refreshCounts, setItemError, setSectionNotice],
 	);
 
 	const approveOutbound = useCallback(
@@ -366,7 +454,8 @@ function ApprovalsContent({
 				edited !== undefined && edited !== item.body ? edited : undefined;
 			if (bodyOverride !== undefined && bodyOverride.trim() === "") return;
 			markBusy(item.id, true);
-			setActionError(null);
+			setItemError(item.id, null);
+			setSectionNotice("outbound", null);
 			try {
 				await hub.approveCrossingOutbound(
 					item.id,
@@ -387,23 +476,35 @@ function ApprovalsContent({
 						...prev,
 						outbound: prev.outbound.filter((a) => a.id !== item.id),
 					}));
-					setActionError(t("mobile.team_bridge.crossing.already_decided"));
+					setSectionNotice(
+						"outbound",
+						t("mobile.team_bridge.crossing.already_decided"),
+					);
 					void refreshCounts();
 				} else {
-					setActionError(t("mobile.team_bridge.crossing.action_error"));
+					setItemError(item.id, crossingActionErrorMessage(error));
 				}
 			} finally {
 				markBusy(item.id, false);
 			}
 		},
-		[busyIds, editingOutbound, hub, markBusy, refreshCounts],
+		[
+			busyIds,
+			editingOutbound,
+			hub,
+			markBusy,
+			refreshCounts,
+			setItemError,
+			setSectionNotice,
+		],
 	);
 
 	const rejectOutbound = useCallback(
 		async (item: CrossingOutboundApproval) => {
 			if (busyIds[item.id]) return;
 			markBusy(item.id, true);
-			setActionError(null);
+			setItemError(item.id, null);
+			setSectionNotice("outbound", null);
 			try {
 				await hub.rejectCrossingOutbound(item.id);
 				setData((prev) => ({
@@ -417,23 +518,27 @@ function ApprovalsContent({
 						...prev,
 						outbound: prev.outbound.filter((a) => a.id !== item.id),
 					}));
-					setActionError(t("mobile.team_bridge.crossing.already_decided"));
+					setSectionNotice(
+						"outbound",
+						t("mobile.team_bridge.crossing.already_decided"),
+					);
 					void refreshCounts();
 				} else {
-					setActionError(t("mobile.team_bridge.crossing.action_error"));
+					setItemError(item.id, crossingActionErrorMessage(error));
 				}
 			} finally {
 				markBusy(item.id, false);
 			}
 		},
-		[busyIds, hub, markBusy, refreshCounts],
+		[busyIds, hub, markBusy, refreshCounts, setItemError, setSectionNotice],
 	);
 
 	const releaseInbound = useCallback(
 		async (item: CrossingInboundApproval) => {
 			if (busyIds[item.id]) return;
 			markBusy(item.id, true);
-			setActionError(null);
+			setItemError(item.id, null);
+			setSectionNotice("inbound", null);
 			try {
 				await hub.releaseCrossingInbound(item.id);
 				setData((prev) => ({
@@ -447,23 +552,27 @@ function ApprovalsContent({
 						...prev,
 						inbound: prev.inbound.filter((a) => a.id !== item.id),
 					}));
-					setActionError(t("mobile.team_bridge.crossing.already_decided"));
+					setSectionNotice(
+						"inbound",
+						t("mobile.team_bridge.crossing.already_decided"),
+					);
 					void refreshCounts();
 				} else {
-					setActionError(t("mobile.team_bridge.crossing.action_error"));
+					setItemError(item.id, crossingActionErrorMessage(error));
 				}
 			} finally {
 				markBusy(item.id, false);
 			}
 		},
-		[busyIds, hub, markBusy, refreshCounts],
+		[busyIds, hub, markBusy, refreshCounts, setItemError, setSectionNotice],
 	);
 
 	const discardInbound = useCallback(
 		async (item: CrossingInboundApproval) => {
 			if (busyIds[item.id]) return;
 			markBusy(item.id, true);
-			setActionError(null);
+			setItemError(item.id, null);
+			setSectionNotice("inbound", null);
 			try {
 				await hub.discardCrossingInbound(item.id);
 				setData((prev) => ({
@@ -477,21 +586,26 @@ function ApprovalsContent({
 						...prev,
 						inbound: prev.inbound.filter((a) => a.id !== item.id),
 					}));
-					setActionError(t("mobile.team_bridge.crossing.already_decided"));
+					setSectionNotice(
+						"inbound",
+						t("mobile.team_bridge.crossing.already_decided"),
+					);
 					void refreshCounts();
 				} else {
-					setActionError(t("mobile.team_bridge.crossing.action_error"));
+					setItemError(item.id, crossingActionErrorMessage(error));
 				}
 			} finally {
 				markBusy(item.id, false);
 			}
 		},
-		[busyIds, hub, markBusy, refreshCounts],
+		[busyIds, hub, markBusy, refreshCounts, setItemError, setSectionNotice],
 	);
 
 	const totalItems =
 		data.requests.length + data.outbound.length + data.inbound.length;
-	const showEmpty = !loading && !loadError && totalItems === 0;
+	const hasSectionNotice = Object.keys(sectionNotices).length > 0;
+	const showEmpty =
+		!loading && !loadError && totalItems === 0 && !hasSectionNotice;
 
 	return (
 		<Screen
@@ -502,11 +616,16 @@ function ApprovalsContent({
 			compact={compact}
 			headerLeading={<BridgeBack fallback="/team-bridge" />}
 			scroll={false}
+			bottomInset="screen"
 			testID={SCREEN.teamBridgeApprovals}
 		>
 			<ScrollView
 				className="flex-1"
-				contentContainerClassName="gap-4 px-4 py-4 pb-8"
+				contentContainerClassName="gap-4 px-4 py-4"
+				contentContainerStyle={{
+					paddingBottom: keyboardOverlap > 0 ? keyboardOverlap + 32 : 32,
+				}}
+				keyboardShouldPersistTaps="handled"
 				refreshControl={
 					<RefreshControl refreshing={refreshing} onRefresh={onPullRefresh} />
 				}
@@ -524,14 +643,6 @@ function ApprovalsContent({
 						}}
 					>
 						{loadError}
-					</Alert>
-				) : null}
-				{actionError ? (
-					<Alert
-						severity="error"
-						testID={loadError ? undefined : SURFACE.teamBridgeApprovalsError}
-					>
-						{actionError}
 					</Alert>
 				) : null}
 				{loading ? (
@@ -571,6 +682,9 @@ function ApprovalsContent({
 							<SectionHeader
 								label={t("mobile.team_bridge.crossing.section_requests")}
 							/>
+							{sectionNotices.requests ? (
+								<Alert severity="info">{sectionNotices.requests}</Alert>
+							) : null}
 							{data.requests.length === 0 ? (
 								<Text className="text-body-sm text-ink-dim">
 									{t("mobile.team_bridge.crossing.section_requests_empty")}
@@ -591,12 +705,11 @@ function ApprovalsContent({
 										request.existing_external_orgs ?? []
 									).filter(Boolean);
 									const highlighted = highlightId === request.id;
+									const cardError = itemErrors[request.id];
 									return (
 										<View
 											key={request.id}
-											className={cx(
-												highlighted && "rounded-md border-s-4 border-accent",
-											)}
+											className="relative overflow-hidden rounded-md"
 										>
 											<Card
 												inList
@@ -606,6 +719,9 @@ function ApprovalsContent({
 													<View className="flex-row flex-wrap items-center justify-between gap-2">
 														<Text
 															accessibilityRole="header"
+															accessibilityLabel={channelAccessibleName(
+																request.proposed_channel_name,
+															)}
 															className="min-w-0 flex-1 text-label font-semibold text-ink"
 														>
 															{channelHeading(request.proposed_channel_name)}
@@ -641,29 +757,43 @@ function ApprovalsContent({
 															})}
 														</Text>
 													) : null}
+													{cardError ? (
+														<Alert severity="error">{cardError}</Alert>
+													) : null}
 													{entitledTenants.length === 0 ? (
-														<View className="gap-2.5 rounded-sm border border-hairline bg-canvas p-3">
-															<Text className="text-body-sm font-semibold text-ink">
-																{t(
-																	"mobile.team_bridge.crossing.trial_required_title",
-																)}
-															</Text>
-															<Text className="text-body-sm text-ink-muted">
-																{t(
-																	"mobile.team_bridge.crossing.trial_required_body",
-																)}
-															</Text>
-															<View className="flex-row flex-wrap gap-2">
-																<Button
-																	label={t(
-																		"mobile.team_bridge.crossing.trial_console_cta",
+														<View className="gap-3 border-t border-hairline pt-3">
+															<View className="gap-1">
+																<Text className="text-body-sm font-semibold text-ink">
+																	{t(
+																		Platform.OS === "web"
+																			? "mobile.team_bridge.crossing.trial_required_title"
+																			: "mobile.team_bridge.crossing.plan_required_native_title",
 																	)}
-																	size="sm"
-																	testID={
-																		CONTROL.teamBridgeApprovalsTrialConsole
-																	}
-																	onPress={openConsoleTrial}
-																/>
+																</Text>
+																<Text className="text-body-sm text-ink-muted">
+																	{t(
+																		Platform.OS === "web"
+																			? "mobile.team_bridge.crossing.trial_required_body"
+																			: "mobile.team_bridge.crossing.plan_required_native_body",
+																	)}
+																</Text>
+															</View>
+															<View className="flex-row flex-wrap gap-2">
+																{/* Store companion-app rules (docs/team-bridge.md): external
+																 *  /dashboard/team links are web-only; native stays neutral. */}
+																{Platform.OS === "web" ? (
+																	<Button
+																		label={t(
+																			"mobile.team_bridge.crossing.trial_console_cta",
+																		)}
+																		size="sm"
+																		testID={teamBridgeCrossingRequestId(
+																			request.id,
+																			"trial",
+																		)}
+																		onPress={() => openConsoleTrial(request.id)}
+																	/>
+																) : null}
 																<Button
 																	label={t(
 																		"mobile.team_bridge.crossing.decline",
@@ -684,13 +814,19 @@ function ApprovalsContent({
 													) : (
 														<View className="gap-3">
 															{entitledTenants.length > 1 ? (
-																<View className="gap-1.5">
+																<View className="gap-2">
 																	<Text className="text-meta text-ink-muted">
 																		{t(
 																			"mobile.team_bridge.crossing.target_org_label",
 																		)}
 																	</Text>
-																	<View className="flex-row flex-wrap gap-2">
+																	<View
+																		accessibilityRole={ROLE.radiogroup}
+																		accessibilityLabel={t(
+																			"mobile.team_bridge.crossing.target_org_label",
+																		)}
+																		className="flex-row flex-wrap gap-2"
+																	>
 																		{entitledTenants.map((tenant) => {
 																			const selected =
 																				tenant.tenant_id === chosenOrgId;
@@ -698,23 +834,26 @@ function ApprovalsContent({
 																				<Pressable
 																					key={tenant.tenant_id}
 																					accessibilityRole={ROLE.radio}
+																					accessibilityLabel={
+																						tenant.tenant_name
+																					}
 																					accessibilityState={{
-																						selected,
 																						checked: selected,
 																					}}
 																					testID={teamBridgeCrossingRequestId(
 																						request.id,
 																						`org-${tenant.tenant_id}`,
 																					)}
-																					onPress={() =>
+																					onPress={() => {
+																						setItemError(request.id, null);
 																						setSelectedOrgs((prev) => ({
 																							...prev,
 																							[request.id]: tenant.tenant_id,
-																						}))
-																					}
+																						}));
+																					}}
 																					style={{ minHeight: TOUCH_FLOOR }}
 																					className={cx(
-																						"justify-center rounded-sm border px-3 py-1.5",
+																						"justify-center rounded-sm border px-3 py-2",
 																						selected
 																							? "border-accent bg-accent-wash"
 																							: "border-border-control bg-canvas",
@@ -741,12 +880,13 @@ function ApprovalsContent({
 																	"mobile.team_bridge.crossing.local_name_label",
 																)}
 																value={channelNames[request.id] ?? ""}
-																onChangeText={(text) =>
+																onChangeText={(text) => {
+																	setItemError(request.id, null);
 																	setChannelNames((prev) => ({
 																		...prev,
 																		[request.id]: text,
-																	}))
-																}
+																	}));
+																}}
 																placeholder={t(
 																	"mobile.team_bridge.crossing.local_name_placeholder",
 																	{ name: request.proposed_channel_name },
@@ -794,6 +934,13 @@ function ApprovalsContent({
 													)}
 												</View>
 											</Card>
+											{highlighted ? (
+												<View
+													pointerEvents="none"
+													aria-hidden
+													className="absolute inset-y-0 start-0 w-1 bg-accent"
+												/>
+											) : null}
 										</View>
 									);
 								})
@@ -809,6 +956,9 @@ function ApprovalsContent({
 								<SectionHeader
 									label={t("mobile.team_bridge.crossing.section_outbound")}
 								/>
+								{sectionNotices.outbound ? (
+									<Alert severity="info">{sectionNotices.outbound}</Alert>
+								) : null}
 								{data.outbound.length === 0 ? (
 									<Text className="text-body-sm text-ink-dim">
 										{t("mobile.team_bridge.crossing.section_outbound_empty")}
@@ -818,6 +968,7 @@ function ApprovalsContent({
 										const busy = Boolean(busyIds[item.id]);
 										const editing = editingOutbound[item.id] !== undefined;
 										const draftBody = editingOutbound[item.id] ?? item.body;
+										const draftEmpty = editing && draftBody.trim().length === 0;
 										const expiry = formatApprovalExpiry(
 											item.expires_at,
 											locale,
@@ -825,21 +976,23 @@ function ApprovalsContent({
 										const highlighted =
 											highlightId === item.id &&
 											(highlightKind === null || highlightKind === "outbound");
+										const cardError = itemErrors[item.id];
 										return (
 											<View
 												key={item.id}
-												className={cx(
-													highlighted && "rounded-md border-s-4 border-accent",
-												)}
+												className="relative overflow-hidden rounded-md"
 											>
 												<Card
 													inList
 													testID={teamBridgeCrossingOutboundId(item.id)}
 												>
-													<View className="gap-2.5">
+													<View className="gap-3">
 														<View className="flex-row flex-wrap items-center justify-between gap-2">
 															<Text
 																accessibilityRole="header"
+																accessibilityLabel={channelAccessibleName(
+																	item.channel_name,
+																)}
 																className="min-w-0 flex-1 text-label font-semibold text-ink"
 															>
 																{channelHeading(item.channel_name)}
@@ -857,23 +1010,37 @@ function ApprovalsContent({
 															</Text>
 														) : null}
 														{editing ? (
-															<Textarea
-																label={t(
-																	"mobile.team_bridge.crossing.edit_label",
-																)}
-																value={draftBody}
-																onChangeText={(text) =>
-																	setEditingOutbound((prev) => ({
-																		...prev,
-																		[item.id]: text,
-																	}))
-																}
-																disabled={busy}
-																testID={teamBridgeCrossingOutboundId(
-																	item.id,
-																	"input",
-																)}
-															/>
+															<View className="gap-1">
+																<Textarea
+																	label={t(
+																		"mobile.team_bridge.crossing.edit_label",
+																	)}
+																	value={draftBody}
+																	invalid={draftEmpty}
+																	onChangeText={(text) => {
+																		setItemError(item.id, null);
+																		setEditingOutbound((prev) => ({
+																			...prev,
+																			[item.id]: text,
+																		}));
+																	}}
+																	disabled={busy}
+																	testID={teamBridgeCrossingOutboundId(
+																		item.id,
+																		"input",
+																	)}
+																/>
+																{draftEmpty ? (
+																	<Text
+																		accessibilityRole="alert"
+																		className="text-meta text-danger"
+																	>
+																		{t(
+																			"mobile.team_bridge.crossing.empty_body_error",
+																		)}
+																	</Text>
+																) : null}
+															</View>
 														) : (
 															<View className="rounded-sm bg-sunken px-3 py-2">
 																<Text className="text-body-sm text-ink">
@@ -881,6 +1048,9 @@ function ApprovalsContent({
 																</Text>
 															</View>
 														)}
+														{cardError ? (
+															<Alert severity="error">{cardError}</Alert>
+														) : null}
 														<View className="flex-row flex-wrap gap-2">
 															<Button
 																label={t(
@@ -888,10 +1058,7 @@ function ApprovalsContent({
 																)}
 																size="sm"
 																loading={busy}
-																disabled={
-																	busy ||
-																	(editing && draftBody.trim().length === 0)
-																}
+																disabled={busy || draftEmpty}
 																testID={teamBridgeCrossingOutboundId(
 																	item.id,
 																	"approve",
@@ -940,6 +1107,13 @@ function ApprovalsContent({
 														</View>
 													</View>
 												</Card>
+												{highlighted ? (
+													<View
+														pointerEvents="none"
+														aria-hidden
+														className="absolute inset-y-0 start-0 w-1 bg-accent"
+													/>
+												) : null}
 											</View>
 										);
 									})
@@ -956,6 +1130,9 @@ function ApprovalsContent({
 								<SectionHeader
 									label={t("mobile.team_bridge.crossing.section_inbound")}
 								/>
+								{sectionNotices.inbound ? (
+									<Alert severity="info">{sectionNotices.inbound}</Alert>
+								) : null}
 								{data.inbound.length === 0 ? (
 									<Text className="text-body-sm text-ink-dim">
 										{t("mobile.team_bridge.crossing.section_inbound_empty")}
@@ -979,20 +1156,22 @@ function ApprovalsContent({
 										const highlighted =
 											highlightId === item.id &&
 											(highlightKind === null || highlightKind === "inbound");
+										const cardError = itemErrors[item.id];
 										return (
 											<View
 												key={item.id}
-												className={cx(
-													highlighted && "rounded-md border-s-4 border-accent",
-												)}
+												className="relative overflow-hidden rounded-md"
 											>
 												<Card
 													inList
 													testID={teamBridgeCrossingInboundId(item.id)}
 												>
-													<View className="gap-2.5">
+													<View className="gap-3">
 														<Text
 															accessibilityRole="header"
+															accessibilityLabel={channelAccessibleName(
+																item.channel_name,
+															)}
 															className="text-label font-semibold text-ink"
 														>
 															{channelHeading(item.channel_name)}
@@ -1009,10 +1188,18 @@ function ApprovalsContent({
 																	size="sm"
 																/>
 															)}
-															<View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5">
+															<View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-2">
 																<Text className="text-body-sm font-semibold text-ink">
 																	{senderName}
 																</Text>
+																{sender?.kind === "agent" ? (
+																	<Badge
+																		label={t(
+																			"mobile.team_bridge.profile.badge_agent",
+																		)}
+																		tone="neutral"
+																	/>
+																) : null}
 																{externalOrg ? (
 																	<Badge
 																		label={externalOrg}
@@ -1031,6 +1218,9 @@ function ApprovalsContent({
 																	{preview}
 																</Text>
 															</View>
+														) : null}
+														{cardError ? (
+															<Alert severity="error">{cardError}</Alert>
 														) : null}
 														<View className="flex-row flex-wrap gap-2">
 															<Button
@@ -1062,6 +1252,13 @@ function ApprovalsContent({
 														</View>
 													</View>
 												</Card>
+												{highlighted ? (
+													<View
+														pointerEvents="none"
+														aria-hidden
+														className="absolute inset-y-0 start-0 w-1 bg-accent"
+													/>
+												) : null}
 											</View>
 										);
 									})

@@ -184,9 +184,12 @@ export const conversationSchema = z.looseObject({
 	notify: notifySchema.optional(),
 	/** The built-in channels slice (`humans` / `agents`). Not on main yet. */
 	builtin: z.string().optional(),
-	/** Additive Team Bridge Crossing external shared channel metadata. */
+	/** Additive Team Bridge Crossing external shared channel metadata.
+	 *  `tenant_access_state` carries `"active"`, `"inactive_plan_required"`
+	 *  (Strict Lock when this org's Team plan lapses), `"inactive"`, or
+	 *  `"disconnected"`. */
 	external: z.boolean().optional().catch(undefined),
-	tenant_access_state: z.string().max(32).optional().catch(undefined),
+	tenant_access_state: z.string().max(48).optional().catch(undefined),
 	tenant_can_post: z.boolean().optional().catch(undefined),
 	agent_outbound_policy: crossingOutboundPolicySchema
 		.optional()

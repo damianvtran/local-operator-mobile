@@ -973,19 +973,15 @@
 	},
 	"mobile.team_bridge.crossing.banner_open": {
 		"role": "button",
-		"note": "Accessibility label for tapping the pending Crossing approvals banner."
+		"note": "Screen-reader accessible name joining the visible pending approvals count ({summary}) and visible action label ({action}) so Label-in-Name holds across locales."
 	},
 	"mobile.team_bridge.crossing.cancel_edit": {
 		"role": "button",
 		"note": "Button that cancels inline editing of a pending outbound agent message draft."
 	},
 	"mobile.team_bridge.crossing.composer_placeholder": {
-		"role": "meta",
-		"note": "Composer placeholder inside an external shared channel when partner organization names ({orgs}) are known."
-	},
-	"mobile.team_bridge.crossing.composer_placeholder_generic": {
-		"role": "meta",
-		"note": "Composer placeholder inside an external shared channel when partner organization names are absent."
+		"role": "help",
+		"note": "Short one-line composer placeholder inside an external Team Bridge Crossing channel; must stay compact so it never wraps or clips at 320pt / 200% text scale."
 	},
 	"mobile.team_bridge.crossing.decline": {
 		"role": "button",
@@ -997,7 +993,7 @@
 	},
 	"mobile.team_bridge.crossing.disconnected_notice": {
 		"role": "status",
-		"note": "Read-only composer replacement when a shared channel has been disconnected for this organization."
+		"note": "Notice shown when a shared channel has been disconnected and its messages are no longer available."
 	},
 	"mobile.team_bridge.crossing.edit_label": {
 		"role": "meta",
@@ -1138,5 +1134,37 @@
 	"mobile.team_bridge.crossing.unknown_channel": {
 		"role": "meta",
 		"note": "Fallback channel name when an outbound or inbound approval does not carry a local channel name."
+	},
+	"mobile.team_bridge.crossing.empty_body_error": {
+		"role": "status",
+		"note": "Inline validation error shown under the outbound draft textarea on Approvals when the admin clears all text."
+	},
+	"mobile.team_bridge.crossing.inactive_badge_native": {
+		"role": "status",
+		"note": "Neutral companion-app status detail shown on native iOS/Android when an external channel is inactive under Strict Lock (no purchase steering)."
+	},
+	"mobile.team_bridge.crossing.inactive_notice_native": {
+		"role": "status",
+		"note": "Neutral companion-app notice shown on native iOS/Android inside a Strict Lock inactive shared channel (no purchase steering or external checkout link)."
+	},
+	"mobile.team_bridge.crossing.mcp_sender": {
+		"role": "meta",
+		"note": "Fallback badge label for an outbound shared channel approval sent by a human-attributed Hosted MCP client when no client name was supplied."
+	},
+	"mobile.team_bridge.crossing.member_conflict": {
+		"role": "status",
+		"note": "Inline error shown on a pending shared channel request card when accepting fails with 409 member_in_other_connected_org."
+	},
+	"mobile.team_bridge.crossing.name_taken": {
+		"role": "status",
+		"note": "Inline error shown on a pending shared channel request card when accepting fails with 409 conversation_name_taken."
+	},
+	"mobile.team_bridge.crossing.plan_required_native_body": {
+		"role": "help",
+		"note": "Neutral companion-app body shown on native iOS/Android when an unentitled account views a pending shared channel request (no trial/purchase steering)."
+	},
+	"mobile.team_bridge.crossing.plan_required_native_title": {
+		"role": "heading",
+		"note": "Neutral companion-app heading shown on native iOS/Android when an unentitled account views a pending shared channel request."
 	}
 }

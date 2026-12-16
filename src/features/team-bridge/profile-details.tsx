@@ -71,7 +71,7 @@ export function ProfileDetails({
 					{!card.detailsLabel && card.title && (
 						<Text className="text-body text-ink">{card.title}</Text>
 					)}
-					<View className="flex-row flex-wrap items-center gap-1.5">
+					<View className="flex-row flex-wrap items-center gap-2">
 						<Badge label={card.badge} />
 						{card.organization ? (
 							<Badge

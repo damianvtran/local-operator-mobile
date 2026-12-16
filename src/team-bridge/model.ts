@@ -484,6 +484,14 @@ export const isExternalConversation = (
 	conversation: Pick<Conversation, "external"> | null | undefined,
 ): boolean => conversation?.external === true;
 
+/**
+ * `agent-server` emits `"inactive_plan_required"` for this org's own Strict Lock
+ * view (`applyExternalViewProjection`) and `"inactive"` on counterparty entries;
+ * match both so Strict Lock never fails open.
+ */
+const isInactiveAccessState = (state: string | undefined): boolean =>
+	state === "inactive_plan_required" || state === "inactive";
+
 export const isInactiveExternalConversation = (
 	conversation:
 		| Pick<Conversation, "external" | "tenant_access_state">
@@ -491,7 +499,7 @@ export const isInactiveExternalConversation = (
 		| undefined,
 ): boolean =>
 	isExternalConversation(conversation) &&
-	conversation?.tenant_access_state === "inactive";
+	isInactiveAccessState(conversation?.tenant_access_state);
 
 export const isDisconnectedExternalConversation = (
 	conversation:
@@ -505,7 +513,8 @@ export const isDisconnectedExternalConversation = (
 /**
  * Whether the signed-in reader can post to this conversation. Disables the
  * composer cleanly for read-only orgs, archived conversations, and external
- * shared channels in Strict Lock (`inactive`), disconnected, or `tenant_can_post === false`.
+ * shared channels in Strict Lock (`inactive_plan_required` / `inactive`),
+ * disconnected, or `tenant_can_post === false`.
  */
 export function canPostToConversation(
 	conversation:
@@ -522,7 +531,7 @@ export function canPostToConversation(
 	if (conversation.status === "archived") return false;
 	if (conversation.tenant_can_post === false) return false;
 	if (
-		conversation.tenant_access_state === "inactive" ||
+		isInactiveAccessState(conversation.tenant_access_state) ||
 		conversation.tenant_access_state === "disconnected"
 	)
 		return false;

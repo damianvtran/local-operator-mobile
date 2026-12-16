@@ -1196,12 +1196,23 @@ export function createTeamBridgeStore(deps: {
 						read.kind === "ok" && gate === "plan_required"
 							? (deps.isolatedViewer?.accountId ?? accountIdFromToken(token))
 							: null;
+					const crossingEnabled =
+						read.kind === "ok" && read.status.crossing_enabled === true;
 					store.setState({
 						gateError: null,
 						...(gate === "signed_out" ? initialTeamBridgeState() : {}),
 						...(read.kind === "ok"
 							? {
-									crossingEnabled: read.status.crossing_enabled === true,
+									crossingEnabled,
+									...(!crossingEnabled
+										? {
+												pendingCrossingRequests: 0,
+												pendingCrossingOutboundApprovals: 0,
+												pendingCrossingInboundApprovals: 0,
+												crossingPendingCount: 0,
+												crossingSummaryKnown: false,
+											}
+										: {}),
 									...(viewer ? { selfAccountId: viewer } : {}),
 								}
 							: {}),
@@ -1242,6 +1253,7 @@ export function createTeamBridgeStore(deps: {
 					organizations,
 					current ?? deps.recallOrg?.() ?? null,
 				);
+				const crossingEnabled = read.status.crossing_enabled === true;
 				store.setState({
 					gate: "open",
 					gateError: null,
@@ -1252,7 +1264,16 @@ export function createTeamBridgeStore(deps: {
 					selectedTenantId: selected?.tenantId ?? null,
 					attachments: attachmentLimits(read.status.attachments),
 					servedConsent: read.status.consent ?? null,
-					crossingEnabled: read.status.crossing_enabled === true,
+					crossingEnabled,
+					...(!crossingEnabled
+						? {
+								pendingCrossingRequests: 0,
+								pendingCrossingOutboundApprovals: 0,
+								pendingCrossingInboundApprovals: 0,
+								crossingPendingCount: 0,
+								crossingSummaryKnown: false,
+							}
+						: {}),
 				});
 			});
 		},
@@ -1416,15 +1437,19 @@ export function createTeamBridgeStore(deps: {
 							if (!held || held.refreshedAt === null) continue;
 							orgs = { ...orgs, [o.tenantId]: { ...held, refreshedAt: null } };
 						}
-						const nextRequests = hasCrossingCounts
+						// `agent-server` uses Go `omitempty` on `pending_crossing_*` counts
+						// when 0, so omitted fields while Crossing is enabled mean 0 — never
+						// keep stale non-zero counts after items clear on Desktop/Console.
+						const crossingActive = s.crossingEnabled || hasCrossingCounts;
+						const nextRequests = crossingActive
 							? (answer.pending_crossing_requests ?? 0)
-							: s.pendingCrossingRequests;
-						const nextOutbound = hasCrossingCounts
+							: 0;
+						const nextOutbound = crossingActive
 							? (answer.pending_crossing_outbound_approvals ?? 0)
-							: s.pendingCrossingOutboundApprovals;
-						const nextInbound = hasCrossingCounts
+							: 0;
+						const nextInbound = crossingActive
 							? (answer.pending_crossing_inbound_approvals ?? 0)
-							: s.pendingCrossingInboundApprovals;
+							: 0;
 						return {
 							totalUnread: answer.total,
 							unreadKnown: true,
@@ -1438,7 +1463,7 @@ export function createTeamBridgeStore(deps: {
 								outbound: nextOutbound,
 								inbound: nextInbound,
 							}),
-							...(hasCrossingCounts ? { crossingSummaryKnown: true } : {}),
+							crossingSummaryKnown: crossingActive,
 							orgs,
 							organizations: s.organizations.map((o) => ({
 								...o,

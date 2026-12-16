@@ -244,7 +244,7 @@ export const CONTROL = {
 	teamBridgeAttach: "team-bridge-attach",
 	teamBridgeApprovalsBanner: "team-bridge-approvals-banner",
 	teamBridgeApprovalsRetry: "team-bridge-approvals-retry",
-	teamBridgeApprovalsTrialConsole: "team-bridge-approvals-trial-console",
+	teamBridgeInactiveConsole: "team-bridge-inactive-console",
 	teamBridgeBack: "team-bridge-back",
 	teamBridgeGateApprovals: "team-bridge-gate-approvals",
 	teamBridgeReplyThreadRetry: "team-bridge-reply-thread-retry",

@@ -55,6 +55,7 @@ export function ReplyThreadChip({
 	rootId,
 	summary,
 	people: directory,
+	tenantId,
 	locale,
 	onOpen,
 	onLongPress,
@@ -63,6 +64,7 @@ export function ReplyThreadChip({
 	summary: ReplyThreadSummary;
 	/** The tenant's directory, so repliers resolve like the rows do. */
 	people: readonly DirectoryMember[];
+	tenantId?: string;
 	locale: ShippedLocale;
 	onOpen: (rootId: string) => void;
 	/** The message row's long-press (its actions sheet). A Pressable with
@@ -84,7 +86,7 @@ export function ReplyThreadChip({
 		: undefined;
 	const unread = showsThreadUnread(summary) ? (summary.unread ?? 0) : 0;
 	const people = participantsLine(
-		summary.participants.map((p) => replierLabel(p, directory)),
+		summary.participants.map((p) => replierLabel(p, directory, tenantId)),
 		locale,
 	);
 	return (

@@ -19,6 +19,12 @@ import {
 } from "@/ui/a11y";
 
 const host = vi.hoisted(() => ({
+	platformOs: "ios" as "ios" | "android" | "web",
+	keyboardOverlap: 0,
+	screenBottomInset: undefined as string | undefined,
+	scrollKeyboardPersist: undefined as string | undefined,
+	scrollPaddingBottom: undefined as number | undefined,
+	invalidTextareas: new Set<string>(),
 	gate: "open" as "open" | "plan_required" | "signed_out",
 	crossingRevision: 0,
 	params: {} as Record<string, string | undefined>,
@@ -60,9 +66,25 @@ vi.mock("expo-web-browser", () => ({
 	openBrowserAsync: host.openBrowserAsync,
 }));
 vi.mock("react-native", () => ({
-	Platform: { OS: "ios" },
+	Platform: {
+		get OS() {
+			return host.platformOs;
+		},
+	},
 	RefreshControl: () => null,
-	ScrollView: ({ children }: { children?: ReactNode }) => children ?? null,
+	ScrollView: ({
+		children,
+		keyboardShouldPersistTaps,
+		contentContainerStyle,
+	}: {
+		children?: ReactNode;
+		keyboardShouldPersistTaps?: string;
+		contentContainerStyle?: { paddingBottom?: number };
+	}) => {
+		host.scrollKeyboardPersist = keyboardShouldPersistTaps;
+		host.scrollPaddingBottom = contentContainerStyle?.paddingBottom;
+		return children ?? null;
+	},
 	View: ({ children, testID }: { children?: ReactNode; testID?: string }) => {
 		if (testID) host.testIDs.add(testID);
 		return children ?? null;
@@ -92,6 +114,13 @@ vi.mock("@/features/auth/connection-provider", () => ({
 	useLocaleFrame: () => "en",
 	useConnection: () => ({}),
 }));
+vi.mock("@/features/session/keyboard-frame", () => ({
+	useKeyboardFrame: () => ({
+		overlap: host.keyboardOverlap,
+		height: host.keyboardOverlap,
+		visible: host.keyboardOverlap > 0,
+	}),
+}));
 vi.mock("@/team-bridge/provider", () => ({
 	useTeamBridge: () => ({ hub: host.hub, actions: host.actions }),
 	useTeamBridgeState: <T,>(selector: (state: Record<string, unknown>) => T) =>
@@ -106,8 +135,17 @@ vi.mock("@/ui/layout", () => ({
 	useCompactChrome: () => false,
 }));
 vi.mock("@/ui/components/screen", () => ({
-	Screen: ({ children, testID }: { children?: ReactNode; testID?: string }) => {
+	Screen: ({
+		children,
+		testID,
+		bottomInset,
+	}: {
+		children?: ReactNode;
+		testID?: string;
+		bottomInset?: string;
+	}) => {
 		if (testID) host.testIDs.add(testID);
+		host.screenBottomInset = bottomInset;
 		return children ?? null;
 	},
 }));
@@ -182,17 +220,22 @@ vi.mock("@/ui/components/input", () => ({
 vi.mock("@/ui/components/textarea", () => ({
 	Textarea: ({
 		testID,
+		invalid,
 		onChangeText,
 	}: {
 		testID: string;
+		invalid?: boolean;
 		onChangeText: (value: string) => void;
 	}) => {
 		host.testIDs.add(testID);
 		host.inputs.set(testID, onChangeText);
+		if (invalid) host.invalidTextareas.add(testID);
+		else host.invalidTextareas.delete(testID);
 		return null;
 	},
 }));
 vi.mock("./gate", () => ({
+	RADIENT_CONSOLE_TEAM_URL: "https://console.radienthq.com/dashboard/team",
 	BridgeBack: () => null,
 	BridgeGate: ({ children }: { children?: ReactNode }) => children ?? null,
 }));
@@ -206,6 +249,8 @@ const {
 	default: TeamBridgeApprovalsScreen,
 	RADIENT_CONSOLE_TEAM_URL,
 	approvalsRouteParams,
+	crossingActionErrorMessage,
+	isAlreadyDecidedError,
 	outboundActorLabel,
 } = await import("./approvals-screen");
 
@@ -283,6 +328,12 @@ async function mountScreen() {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	host.platformOs = "ios";
+	host.keyboardOverlap = 0;
+	host.screenBottomInset = undefined;
+	host.scrollKeyboardPersist = undefined;
+	host.scrollPaddingBottom = undefined;
+	host.invalidTextareas.clear();
 	host.gate = "open";
 	host.crossingRevision = 0;
 	host.params = {};
@@ -403,30 +454,153 @@ describe("TeamBridgeApprovalsScreen", () => {
 		expect(host.actions.refreshCrossingSummary).toHaveBeenCalled();
 	});
 
-	it("shows the Radient Console 30-day no-card trial CTA for a plan_required account with no entitled org", async () => {
+	it("keeps native iOS/Android plan_required requests store-compliant and shows Radient Console trial CTA on web (D4)", async () => {
 		host.gate = "plan_required";
 		host.hub.listCrossingRequests.mockResolvedValue({
 			requests: [sampleRequest],
 			candidate_tenants: [],
 		});
-		await mountScreen();
 
-		// Does not query org-only queues on a free/Personal account.
+		// Native iOS: neutral companion copy, NO clickable external trial/purchase CTA.
+		host.platformOs = "ios";
+		await mountScreen();
 		expect(host.hub.listCrossingOutboundApprovals).not.toHaveBeenCalled();
 		expect(host.hub.listCrossingInboundApprovals).not.toHaveBeenCalled();
-		expect(host.testIDs.has(CONTROL.teamBridgeApprovalsTrialConsole)).toBe(
-			true,
-		);
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_1", "trial")),
+		).toBe(false);
 		expect(
 			host.testIDs.has(teamBridgeCrossingRequestId("bcr_1", "accept")),
 		).toBe(false);
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_1", "decline")),
+		).toBe(true);
+		expect(host.texts).toContain("Eligible organization required to accept");
 
+		// Web: exposes per-request Radient Console 30-day no-card trial button.
+		host.platformOs = "web";
+		await act(async () => root.unmount());
+		root = createRoot(dom.container as Element);
+		await mountScreen();
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_1", "trial")),
+		).toBe(true);
 		await act(async () => {
-			host.presses.get(CONTROL.teamBridgeApprovalsTrialConsole)?.();
+			host.presses.get(teamBridgeCrossingRequestId("bcr_1", "trial"))?.();
 		});
 		expect(host.openBrowserAsync).toHaveBeenCalledWith(
 			RADIENT_CONSOLE_TEAM_URL,
 		);
+	});
+
+	it("wires bottomInset='screen', keyboardShouldPersistTaps='handled', keyboard padding, and empty-draft validation (D1 & D5)", async () => {
+		host.keyboardOverlap = 260;
+		await mountScreen();
+		expect(host.screenBottomInset).toBe("screen");
+		expect(host.scrollKeyboardPersist).toBe("handled");
+		expect(host.scrollPaddingBottom).toBe(292);
+
+		// Clearing an edited outbound draft marks Textarea invalid and renders inline validation copy.
+		await act(async () => {
+			host.presses.get(teamBridgeCrossingOutboundId("boa_1", "edit"))?.();
+		});
+		host.texts.length = 0;
+		await act(async () => {
+			host.inputs.get(teamBridgeCrossingOutboundId("boa_1", "input"))?.("   ");
+		});
+		expect(
+			host.invalidTextareas.has(teamBridgeCrossingOutboundId("boa_1", "input")),
+		).toBe(true);
+		expect(host.texts).toContain("Message text cannot be empty.");
+	});
+
+	it("keeps pending request card intact with inline error on recoverable 409 conflicts (MAJOR-2)", async () => {
+		host.hub.acceptCrossingRequest.mockRejectedValueOnce(
+			new HubError({
+				kind: "conflict",
+				status: 409,
+				code: "conversation_name_taken",
+				message: "name taken",
+			}),
+		);
+		await mountScreen();
+		host.testIDs.clear();
+		host.texts.length = 0;
+		await act(async () => {
+			host.presses.get(teamBridgeCrossingRequestId("bcr_1", "accept"))?.();
+		});
+		expect(host.testIDs.has(teamBridgeCrossingRequestId("bcr_1"))).toBe(true);
+		expect(host.texts).toContain(
+			"That channel name is already in use. Choose a different name.",
+		);
+		expect(host.texts).not.toContain(
+			"This item was already decided or expired.",
+		);
+
+		// Unit matrix for terminal vs recoverable conflicts.
+		expect(
+			isAlreadyDecidedError(
+				new HubError({
+					kind: "conflict",
+					status: 409,
+					code: "conversation_name_taken",
+					message: "taken",
+				}),
+			),
+		).toBe(false);
+		expect(
+			isAlreadyDecidedError(
+				new HubError({
+					kind: "conflict",
+					status: 409,
+					code: "member_in_other_connected_org",
+					message: "conflict",
+				}),
+			),
+		).toBe(false);
+		expect(
+			crossingActionErrorMessage(
+				new HubError({
+					kind: "conflict",
+					status: 409,
+					code: "member_in_other_connected_org",
+					message: "conflict",
+				}),
+			),
+		).toBe(
+			"You are already in this shared channel through another organization.",
+		);
+		expect(
+			isAlreadyDecidedError(
+				new HubError({
+					kind: "conflict",
+					status: 409,
+					code: "invalid_transition",
+					rule: "max_tenants_reached",
+					message: "max tenants",
+				}),
+			),
+		).toBe(false);
+		expect(
+			isAlreadyDecidedError(
+				new HubError({
+					kind: "conflict",
+					status: 409,
+					code: "invalid_transition",
+					rule: "not_pending",
+					message: "already decided",
+				}),
+			),
+		).toBe(true);
+		expect(
+			isAlreadyDecidedError(
+				new HubError({
+					kind: "not_found",
+					status: 404,
+					message: "not found",
+				}),
+			),
+		).toBe(true);
 	});
 
 	it("renders empty state when all queues are empty", async () => {
@@ -460,18 +634,23 @@ describe("TeamBridgeApprovalsScreen", () => {
 		expect(host.testIDs.has(SURFACE.teamBridgeApprovalsRequests)).toBe(true);
 	});
 
-	it("surfaces an already-decided message cleanly on 409 conflict", async () => {
+	it("removes card and surfaces an already-decided notice on terminal 409 conflict", async () => {
 		host.hub.declineCrossingRequest.mockRejectedValueOnce(
 			new HubError({
 				kind: "conflict",
 				status: 409,
+				code: "invalid_transition",
+				rule: "not_pending",
 				message: "already decided",
 			}),
 		);
 		await mountScreen();
+		host.testIDs.clear();
+		host.texts.length = 0;
 		await act(async () => {
 			host.presses.get(teamBridgeCrossingRequestId("bcr_1", "decline"))?.();
 		});
+		expect(host.testIDs.has(teamBridgeCrossingRequestId("bcr_1"))).toBe(false);
 		expect(host.texts).toContain("This item was already decided or expired.");
 	});
 
@@ -498,5 +677,12 @@ describe("TeamBridgeApprovalsScreen", () => {
 				sender_kind: "agent",
 			}),
 		).toBe("Nova · cursor");
+		expect(
+			outboundActorLabel({
+				via_mcp_client: "claude-desktop",
+				sender_kind: "human",
+			}),
+		).toBe("claude-desktop");
+		expect(outboundActorLabel({ sender_kind: "human" })).toBe("MCP client");
 	});
 });

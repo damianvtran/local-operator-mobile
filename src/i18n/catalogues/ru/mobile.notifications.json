@@ -87,5 +87,5 @@
 	"mobile.notifications.detail.section_links": "Ссылки",
 	"mobile.notifications.detail.section_message": "Сообщение",
 	"mobile.notifications.category.approval_placeholder": "Одобрение Team Bridge",
-	"mobile.notifications.category.approval_summary": "Ещё %u ожидают одобрения"
+	"mobile.notifications.category.approval_summary": "Ещё %u — требуется одобрение"
 }

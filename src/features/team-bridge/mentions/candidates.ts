@@ -26,11 +26,13 @@ import type {
 	Participant,
 } from "@/team-bridge/contract";
 import { personLabel, personRowState } from "@/team-bridge/model";
+import { type ProfileSubject, senderSubject } from "@/team-bridge/profile";
 import type { MentionCandidate } from "./matcher";
 
-/** A candidate plus the directory row its avatar is drawn from. */
+/** A candidate plus the directory row (or synthesized cross-tenant subject) its avatar is drawn from. */
 export type MentionCandidateRow = MentionCandidate & {
 	profile?: DirectoryMember;
+	subject?: ProfileSubject;
 };
 
 /** `kind:account_id`, the key the hub resolves `mentions[]` rows by. */
@@ -59,7 +61,10 @@ const agentLabel = (agent: string, owner: string) =>
 	t("mobile.team_bridge.profile.name_with_owner", { agent, owner });
 
 export function buildMentionCandidates(input: {
-	conversation: Pick<Conversation, "members"> | null | undefined;
+	conversation:
+		| (Pick<Conversation, "members"> & Partial<Pick<Conversation, "tenant_id">>)
+		| null
+		| undefined;
 	people: readonly DirectoryMember[];
 	selfAccountId: string | null;
 }): MentionCandidateRow[] {
@@ -142,6 +147,7 @@ export function buildMentionCandidates(input: {
 		seen.add(key);
 		const endpoint = member.endpoint_id;
 		const orgName = member.tenant_name?.trim();
+		const subject = senderSubject(member, people, conversation?.tenant_id);
 		const secondary =
 			member.kind === "agent"
 				? orgName
@@ -159,6 +165,7 @@ export function buildMentionCandidates(input: {
 				: {}),
 			label,
 			...(secondary ? { secondary } : {}),
+			...(subject ? { subject } : {}),
 			member: members.has(key),
 			invited: invited.has(key),
 			bridgeOff: false,

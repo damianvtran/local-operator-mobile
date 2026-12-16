@@ -1564,13 +1564,13 @@ export type CatalogueKey =
 	| "mobile.team_bridge.crossing.banner_open"
 	| "mobile.team_bridge.crossing.cancel_edit"
 	| "mobile.team_bridge.crossing.composer_placeholder"
-	| "mobile.team_bridge.crossing.composer_placeholder_generic"
 	| "mobile.team_bridge.crossing.decline"
 	| "mobile.team_bridge.crossing.discard"
 	| "mobile.team_bridge.crossing.disconnected_notice"
 	| "mobile.team_bridge.crossing.edit_label"
 	| "mobile.team_bridge.crossing.edit_message"
 	| "mobile.team_bridge.crossing.empty_body"
+	| "mobile.team_bridge.crossing.empty_body_error"
 	| "mobile.team_bridge.crossing.empty_title"
 	| "mobile.team_bridge.crossing.existing_orgs"
 	| "mobile.team_bridge.crossing.expires"
@@ -1582,13 +1582,20 @@ export type CatalogueKey =
 	| "mobile.team_bridge.crossing.from_org"
 	| "mobile.team_bridge.crossing.gate_action"
 	| "mobile.team_bridge.crossing.inactive_badge"
+	| "mobile.team_bridge.crossing.inactive_badge_native"
 	| "mobile.team_bridge.crossing.inactive_notice"
+	| "mobile.team_bridge.crossing.inactive_notice_native"
 	| "mobile.team_bridge.crossing.invited_by"
 	| "mobile.team_bridge.crossing.load_error"
 	| "mobile.team_bridge.crossing.loading"
 	| "mobile.team_bridge.crossing.local_name_label"
 	| "mobile.team_bridge.crossing.local_name_placeholder"
+	| "mobile.team_bridge.crossing.mcp_sender"
+	| "mobile.team_bridge.crossing.member_conflict"
 	| "mobile.team_bridge.crossing.member_with_org"
+	| "mobile.team_bridge.crossing.name_taken"
+	| "mobile.team_bridge.crossing.plan_required_native_body"
+	| "mobile.team_bridge.crossing.plan_required_native_title"
 	| "mobile.team_bridge.crossing.reject"
 	| "mobile.team_bridge.crossing.release"
 	| "mobile.team_bridge.crossing.section_inbound"
@@ -3114,24 +3121,31 @@ export type NoParamKey =
 	| "mobile.team_bridge.crossing.already_decided"
 	| "mobile.team_bridge.crossing.approve_send"
 	| "mobile.team_bridge.crossing.banner_action"
-	| "mobile.team_bridge.crossing.banner_open"
 	| "mobile.team_bridge.crossing.cancel_edit"
-	| "mobile.team_bridge.crossing.composer_placeholder_generic"
+	| "mobile.team_bridge.crossing.composer_placeholder"
 	| "mobile.team_bridge.crossing.decline"
 	| "mobile.team_bridge.crossing.discard"
 	| "mobile.team_bridge.crossing.disconnected_notice"
 	| "mobile.team_bridge.crossing.edit_label"
 	| "mobile.team_bridge.crossing.edit_message"
 	| "mobile.team_bridge.crossing.empty_body"
+	| "mobile.team_bridge.crossing.empty_body_error"
 	| "mobile.team_bridge.crossing.empty_title"
 	| "mobile.team_bridge.crossing.external_badge"
 	| "mobile.team_bridge.crossing.external_banner_generic"
 	| "mobile.team_bridge.crossing.gate_action"
 	| "mobile.team_bridge.crossing.inactive_badge"
+	| "mobile.team_bridge.crossing.inactive_badge_native"
 	| "mobile.team_bridge.crossing.inactive_notice"
+	| "mobile.team_bridge.crossing.inactive_notice_native"
 	| "mobile.team_bridge.crossing.load_error"
 	| "mobile.team_bridge.crossing.loading"
 	| "mobile.team_bridge.crossing.local_name_label"
+	| "mobile.team_bridge.crossing.mcp_sender"
+	| "mobile.team_bridge.crossing.member_conflict"
+	| "mobile.team_bridge.crossing.name_taken"
+	| "mobile.team_bridge.crossing.plan_required_native_body"
+	| "mobile.team_bridge.crossing.plan_required_native_title"
 	| "mobile.team_bridge.crossing.reject"
 	| "mobile.team_bridge.crossing.release"
 	| "mobile.team_bridge.crossing.section_inbound"
@@ -4873,16 +4887,16 @@ export type MessageParams = {
 	"mobile.team_bridge.crossing.approve_send": NoParams;
 	"mobile.team_bridge.crossing.banner_action": NoParams;
 	"mobile.team_bridge.crossing.banner_label": { count: number };
-	"mobile.team_bridge.crossing.banner_open": NoParams;
+	"mobile.team_bridge.crossing.banner_open": { action: string | number; summary: string | number };
 	"mobile.team_bridge.crossing.cancel_edit": NoParams;
-	"mobile.team_bridge.crossing.composer_placeholder": { orgs: string | number };
-	"mobile.team_bridge.crossing.composer_placeholder_generic": NoParams;
+	"mobile.team_bridge.crossing.composer_placeholder": NoParams;
 	"mobile.team_bridge.crossing.decline": NoParams;
 	"mobile.team_bridge.crossing.discard": NoParams;
 	"mobile.team_bridge.crossing.disconnected_notice": NoParams;
 	"mobile.team_bridge.crossing.edit_label": NoParams;
 	"mobile.team_bridge.crossing.edit_message": NoParams;
 	"mobile.team_bridge.crossing.empty_body": NoParams;
+	"mobile.team_bridge.crossing.empty_body_error": NoParams;
 	"mobile.team_bridge.crossing.empty_title": NoParams;
 	"mobile.team_bridge.crossing.existing_orgs": { orgs: string | number };
 	"mobile.team_bridge.crossing.expires": { time: string | number };
@@ -4894,13 +4908,20 @@ export type MessageParams = {
 	"mobile.team_bridge.crossing.from_org": { org: string | number };
 	"mobile.team_bridge.crossing.gate_action": NoParams;
 	"mobile.team_bridge.crossing.inactive_badge": NoParams;
+	"mobile.team_bridge.crossing.inactive_badge_native": NoParams;
 	"mobile.team_bridge.crossing.inactive_notice": NoParams;
+	"mobile.team_bridge.crossing.inactive_notice_native": NoParams;
 	"mobile.team_bridge.crossing.invited_by": { initiator: string | number; org: string | number };
 	"mobile.team_bridge.crossing.load_error": NoParams;
 	"mobile.team_bridge.crossing.loading": NoParams;
 	"mobile.team_bridge.crossing.local_name_label": NoParams;
 	"mobile.team_bridge.crossing.local_name_placeholder": { name: string | number };
+	"mobile.team_bridge.crossing.mcp_sender": NoParams;
+	"mobile.team_bridge.crossing.member_conflict": NoParams;
 	"mobile.team_bridge.crossing.member_with_org": { name: string | number; org: string | number };
+	"mobile.team_bridge.crossing.name_taken": NoParams;
+	"mobile.team_bridge.crossing.plan_required_native_body": NoParams;
+	"mobile.team_bridge.crossing.plan_required_native_title": NoParams;
 	"mobile.team_bridge.crossing.reject": NoParams;
 	"mobile.team_bridge.crossing.release": NoParams;
 	"mobile.team_bridge.crossing.section_inbound": NoParams;
@@ -6719,16 +6740,16 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.team_bridge.crossing.approve_send": "Approve & Send",
 	"mobile.team_bridge.crossing.banner_action": "Review in Approvals",
 	"mobile.team_bridge.crossing.banner_label": "{count, plural, one {# pending shared channel approval} other {# pending shared channel approvals}}",
-	"mobile.team_bridge.crossing.banner_open": "Review pending shared channel approvals",
+	"mobile.team_bridge.crossing.banner_open": "{summary}. {action}",
 	"mobile.team_bridge.crossing.cancel_edit": "Cancel edit",
-	"mobile.team_bridge.crossing.composer_placeholder": "Message shared channel ({orgs})",
-	"mobile.team_bridge.crossing.composer_placeholder_generic": "Message shared channel",
+	"mobile.team_bridge.crossing.composer_placeholder": "Message shared channel",
 	"mobile.team_bridge.crossing.decline": "Decline",
 	"mobile.team_bridge.crossing.discard": "Discard",
-	"mobile.team_bridge.crossing.disconnected_notice": "This shared channel is disconnected. You can read history, but cannot send messages.",
+	"mobile.team_bridge.crossing.disconnected_notice": "This shared channel is disconnected. Messages are no longer available.",
 	"mobile.team_bridge.crossing.edit_label": "Message text",
 	"mobile.team_bridge.crossing.edit_message": "Edit before sending",
 	"mobile.team_bridge.crossing.empty_body": "Shared channel requests, agent drafts, and held external messages will appear here when they need your decision.",
+	"mobile.team_bridge.crossing.empty_body_error": "Message text cannot be empty.",
 	"mobile.team_bridge.crossing.empty_title": "No pending approvals",
 	"mobile.team_bridge.crossing.existing_orgs": "Already connected with {orgs}",
 	"mobile.team_bridge.crossing.expires": "Expires {time}",
@@ -6740,13 +6761,20 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.team_bridge.crossing.from_org": "From {org}",
 	"mobile.team_bridge.crossing.gate_action": "Review pending requests",
 	"mobile.team_bridge.crossing.inactive_badge": "Inactive — Subscribe in Radient Console",
+	"mobile.team_bridge.crossing.inactive_badge_native": "Inactive",
 	"mobile.team_bridge.crossing.inactive_notice": "Inactive — Subscribe in Radient Console to resume posting in this shared channel.",
+	"mobile.team_bridge.crossing.inactive_notice_native": "This shared channel is inactive. Manage your organization in the Radient Console to resume messaging.",
 	"mobile.team_bridge.crossing.invited_by": "Invited by {initiator} from {org}",
 	"mobile.team_bridge.crossing.load_error": "Approvals could not load. Try again.",
 	"mobile.team_bridge.crossing.loading": "Loading approvals…",
 	"mobile.team_bridge.crossing.local_name_label": "Local channel name (optional)",
 	"mobile.team_bridge.crossing.local_name_placeholder": "Use {name}",
+	"mobile.team_bridge.crossing.mcp_sender": "MCP client",
+	"mobile.team_bridge.crossing.member_conflict": "You are already in this shared channel through another organization.",
 	"mobile.team_bridge.crossing.member_with_org": "{name} · {org}",
+	"mobile.team_bridge.crossing.name_taken": "That channel name is already in use. Choose a different name.",
+	"mobile.team_bridge.crossing.plan_required_native_body": "Manage your organization in the Radient Console, then return here to accept this request.",
+	"mobile.team_bridge.crossing.plan_required_native_title": "Eligible organization required to accept",
 	"mobile.team_bridge.crossing.reject": "Reject",
 	"mobile.team_bridge.crossing.release": "Release to agents",
 	"mobile.team_bridge.crossing.section_inbound": "Inbound held messages",
@@ -8550,16 +8578,16 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.team_bridge.crossing.approve_send": { role: "button", note: "Primary button on a pending outbound shared channel approval card: approves the agent's draft and posts it to the shared channel." },
 	"mobile.team_bridge.crossing.banner_action": { role: "button", note: "Action label inside the pending Crossing approvals banner at the top of the Team Bridge list screen." },
 	"mobile.team_bridge.crossing.banner_label": { role: "status", note: "Heading line inside the pending Crossing approvals banner at the top of the Team Bridge list screen. {count} is total pending Crossing items." },
-	"mobile.team_bridge.crossing.banner_open": { role: "button", note: "Accessibility label for tapping the pending Crossing approvals banner." },
+	"mobile.team_bridge.crossing.banner_open": { role: "button", note: "Screen-reader accessible name joining the visible pending approvals count ({summary}) and visible action label ({action}) so Label-in-Name holds across locales." },
 	"mobile.team_bridge.crossing.cancel_edit": { role: "button", note: "Button that cancels inline editing of a pending outbound agent message draft." },
-	"mobile.team_bridge.crossing.composer_placeholder": { role: "meta", note: "Composer placeholder inside an external shared channel when partner organization names ({orgs}) are known." },
-	"mobile.team_bridge.crossing.composer_placeholder_generic": { role: "meta", note: "Composer placeholder inside an external shared channel when partner organization names are absent." },
+	"mobile.team_bridge.crossing.composer_placeholder": { role: "help", note: "Short one-line composer placeholder inside an external Team Bridge Crossing channel; must stay compact so it never wraps or clips at 320pt / 200% text scale." },
 	"mobile.team_bridge.crossing.decline": { role: "button", note: "Secondary button on a pending incoming shared channel request to decline it." },
 	"mobile.team_bridge.crossing.discard": { role: "button", note: "Secondary button on an inbound held external message to discard it without delivering to local agents." },
-	"mobile.team_bridge.crossing.disconnected_notice": { role: "status", note: "Read-only composer replacement when a shared channel has been disconnected for this organization." },
+	"mobile.team_bridge.crossing.disconnected_notice": { role: "status", note: "Notice shown when a shared channel has been disconnected and its messages are no longer available." },
 	"mobile.team_bridge.crossing.edit_label": { role: "meta", note: "Accessible label for the multiline text field when editing a pending outbound agent message before approving." },
 	"mobile.team_bridge.crossing.edit_message": { role: "button", note: "Button that opens inline editing of a pending outbound agent draft before approving and sending." },
 	"mobile.team_bridge.crossing.empty_body": { role: "help", note: "Body copy for the empty state on the Team Bridge Approvals screen when there are zero pending requests or approvals." },
+	"mobile.team_bridge.crossing.empty_body_error": { role: "status", note: "Inline validation error shown under the outbound draft textarea on Approvals when the admin clears all text." },
 	"mobile.team_bridge.crossing.empty_title": { role: "heading", note: "Heading for the empty state on the Team Bridge Approvals screen." },
 	"mobile.team_bridge.crossing.existing_orgs": { role: "meta", note: "Disclosure on a shared channel request inviting the org into an existing multi-org channel, naming already-connected organizations ({orgs})." },
 	"mobile.team_bridge.crossing.expires": { role: "meta", note: "Expiry timestamp metadata on a pending outbound approval card. {time} is a localized date/time string." },
@@ -8571,13 +8599,20 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.team_bridge.crossing.from_org": { role: "meta", note: "Line naming the inviting organization ({org}) on a shared channel request when initiator label is empty." },
 	"mobile.team_bridge.crossing.gate_action": { role: "button", note: "Button on the Team Bridge no-plan gate allowing a signed-in user with pending shared channel requests to open the Approvals screen." },
 	"mobile.team_bridge.crossing.inactive_badge": { role: "status", note: "Status line on an external shared channel whose organization is under Strict Lock (inactive). Keep Radient Console verbatim." },
+	"mobile.team_bridge.crossing.inactive_badge_native": { role: "status", note: "Neutral companion-app status detail shown on native iOS/Android when an external channel is inactive under Strict Lock (no purchase steering)." },
 	"mobile.team_bridge.crossing.inactive_notice": { role: "status", note: "Read-only composer replacement on an external shared channel under Strict Lock (inactive). Keep Radient Console verbatim." },
+	"mobile.team_bridge.crossing.inactive_notice_native": { role: "status", note: "Neutral companion-app notice shown on native iOS/Android inside a Strict Lock inactive shared channel (no purchase steering or external checkout link)." },
 	"mobile.team_bridge.crossing.invited_by": { role: "meta", note: "Metadata line on an incoming shared channel request naming the inviting person ({initiator}) and organization ({org})." },
 	"mobile.team_bridge.crossing.load_error": { role: "status", note: "Error alert on the Team Bridge Approvals screen when loading pending requests or approvals failed." },
 	"mobile.team_bridge.crossing.loading": { role: "status", note: "Loading text beneath the skeleton on the Team Bridge Approvals screen." },
 	"mobile.team_bridge.crossing.local_name_label": { role: "meta", note: "Label for the optional local channel name input when accepting an incoming shared channel request." },
 	"mobile.team_bridge.crossing.local_name_placeholder": { role: "meta", note: "Placeholder in the optional local channel name input showing the proposed channel name ({name})." },
+	"mobile.team_bridge.crossing.mcp_sender": { role: "meta", note: "Fallback badge label for an outbound shared channel approval sent by a human-attributed Hosted MCP client when no client name was supplied." },
+	"mobile.team_bridge.crossing.member_conflict": { role: "status", note: "Inline error shown on a pending shared channel request card when accepting fails with 409 member_in_other_connected_org." },
 	"mobile.team_bridge.crossing.member_with_org": { role: "meta", note: "External participant display label combining name ({name}) and organization ({org}), separated by a middle dot." },
+	"mobile.team_bridge.crossing.name_taken": { role: "status", note: "Inline error shown on a pending shared channel request card when accepting fails with 409 conversation_name_taken." },
+	"mobile.team_bridge.crossing.plan_required_native_body": { role: "help", note: "Neutral companion-app body shown on native iOS/Android when an unentitled account views a pending shared channel request (no trial/purchase steering)." },
+	"mobile.team_bridge.crossing.plan_required_native_title": { role: "heading", note: "Neutral companion-app heading shown on native iOS/Android when an unentitled account views a pending shared channel request." },
 	"mobile.team_bridge.crossing.reject": { role: "button", note: "Secondary button on a pending outbound shared channel approval card to reject the draft." },
 	"mobile.team_bridge.crossing.release": { role: "button", note: "Primary button on a held inbound external message card to release it to local agents." },
 	"mobile.team_bridge.crossing.section_inbound": { role: "heading", note: "Section header on the Approvals screen for incoming external messages held under manual release." },
@@ -10394,20 +10429,20 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.already_decided": "Este elemento ya se decidió o caducó.",
 		"mobile.team_bridge.crossing.approve_send": "Aprobar y enviar",
 		"mobile.team_bridge.crossing.banner_action": "Revisar en Aprobaciones",
-		"mobile.team_bridge.crossing.banner_label": "{count, plural, one {# aprobación pendiente de canal compartido} other {# aprobaciones pendientes de canal compartido}}",
-		"mobile.team_bridge.crossing.banner_open": "Revisar aprobaciones pendientes de canales compartidos",
+		"mobile.team_bridge.crossing.banner_label": "{count, plural, one {# aprobación pendiente de canal compartido} many {# de aprobaciones pendientes de canal compartido} other {# aprobaciones pendientes de canal compartido}}",
+		"mobile.team_bridge.crossing.banner_open": "{summary}. {action}",
 		"mobile.team_bridge.crossing.cancel_edit": "Cancelar edición",
-		"mobile.team_bridge.crossing.composer_placeholder": "Mensaje en canal compartido ({orgs})",
-		"mobile.team_bridge.crossing.composer_placeholder_generic": "Mensaje en canal compartido",
+		"mobile.team_bridge.crossing.composer_placeholder": "Mensaje al canal compartido",
 		"mobile.team_bridge.crossing.decline": "Rechazar",
 		"mobile.team_bridge.crossing.discard": "Descartar",
-		"mobile.team_bridge.crossing.disconnected_notice": "Este canal compartido está desconectado. Puedes leer el historial, pero no enviar mensajes.",
+		"mobile.team_bridge.crossing.disconnected_notice": "Este canal compartido está desconectado. Los mensajes ya no están disponibles.",
 		"mobile.team_bridge.crossing.edit_label": "Texto del mensaje",
 		"mobile.team_bridge.crossing.edit_message": "Editar antes de enviar",
 		"mobile.team_bridge.crossing.empty_body": "Las solicitudes de canales compartidos, los borradores de agentes y los mensajes externos retenidos aparecerán aquí cuando necesiten tu decisión.",
+		"mobile.team_bridge.crossing.empty_body_error": "El texto del mensaje no puede estar vacío.",
 		"mobile.team_bridge.crossing.empty_title": "Sin aprobaciones pendientes",
 		"mobile.team_bridge.crossing.existing_orgs": "Ya conectado con {orgs}",
-		"mobile.team_bridge.crossing.expires": "Caduca {time}",
+		"mobile.team_bridge.crossing.expires": "Caduca el {time}",
 		"mobile.team_bridge.crossing.external_badge": "Externo",
 		"mobile.team_bridge.crossing.external_banner": "Canal compartido externo · {orgs}",
 		"mobile.team_bridge.crossing.external_banner_generic": "Canal compartido externo",
@@ -10416,22 +10451,29 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.from_org": "De {org}",
 		"mobile.team_bridge.crossing.gate_action": "Revisar solicitudes pendientes",
 		"mobile.team_bridge.crossing.inactive_badge": "Inactivo — Suscríbete en Radient Console",
+		"mobile.team_bridge.crossing.inactive_badge_native": "Inactivo",
 		"mobile.team_bridge.crossing.inactive_notice": "Inactivo — Suscríbete en Radient Console para volver a publicar en este canal compartido.",
+		"mobile.team_bridge.crossing.inactive_notice_native": "Este canal compartido está inactivo. Gestiona tu organización en Radient Console para volver a enviar mensajes.",
 		"mobile.team_bridge.crossing.invited_by": "Invitación de {initiator} desde {org}",
 		"mobile.team_bridge.crossing.load_error": "No se pudieron cargar las aprobaciones. Inténtalo de nuevo.",
 		"mobile.team_bridge.crossing.loading": "Cargando aprobaciones…",
 		"mobile.team_bridge.crossing.local_name_label": "Nombre local del canal (opcional)",
 		"mobile.team_bridge.crossing.local_name_placeholder": "Usar {name}",
+		"mobile.team_bridge.crossing.mcp_sender": "Cliente MCP",
+		"mobile.team_bridge.crossing.member_conflict": "Ya participas en este canal compartido a través de otra organización.",
 		"mobile.team_bridge.crossing.member_with_org": "{name} · {org}",
+		"mobile.team_bridge.crossing.name_taken": "Ese nombre de canal ya está en uso. Elige otro nombre.",
+		"mobile.team_bridge.crossing.plan_required_native_body": "Gestiona tu organización en Radient Console y luego vuelve aquí para aceptar esta solicitud.",
+		"mobile.team_bridge.crossing.plan_required_native_title": "Se requiere una organización apta para aceptar",
 		"mobile.team_bridge.crossing.reject": "Rechazar",
-		"mobile.team_bridge.crossing.release": "Liberar a los agentes",
+		"mobile.team_bridge.crossing.release": "Entregar a los agentes",
 		"mobile.team_bridge.crossing.section_inbound": "Mensajes entrantes retenidos",
 		"mobile.team_bridge.crossing.section_inbound_empty": "No hay mensajes externos retenidos.",
 		"mobile.team_bridge.crossing.section_outbound": "Aprobaciones salientes de canales compartidos",
 		"mobile.team_bridge.crossing.section_outbound_empty": "No hay aprobaciones salientes pendientes.",
 		"mobile.team_bridge.crossing.section_requests": "Solicitudes de canales compartidos",
 		"mobile.team_bridge.crossing.section_requests_empty": "No hay solicitudes pendientes de canales compartidos.",
-		"mobile.team_bridge.crossing.target_org_label": "Aceptar en organización",
+		"mobile.team_bridge.crossing.target_org_label": "Aceptar en la organización",
 		"mobile.team_bridge.crossing.title": "Aprobaciones",
 		"mobile.team_bridge.crossing.trial_console_cta": "Abrir Radient Console",
 		"mobile.team_bridge.crossing.trial_required_body": "Inicia tu prueba gratuita de 30 días (sin tarjeta) y acepta los términos de Team Bridge Crossing en Radient Console; luego vuelve aquí para aceptar esta solicitud.",
@@ -12223,35 +12265,42 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.already_decided": "Cet élément a déjà été traité ou a expiré.",
 		"mobile.team_bridge.crossing.approve_send": "Approuver et envoyer",
 		"mobile.team_bridge.crossing.banner_action": "Voir dans Approbations",
-		"mobile.team_bridge.crossing.banner_label": "{count, plural, one {# approbation de canal partagé en attente} other {# approbations de canal partagé en attente}}",
-		"mobile.team_bridge.crossing.banner_open": "Examiner les approbations de canaux partagés en attente",
+		"mobile.team_bridge.crossing.banner_label": "{count, plural, one {# approbation de canal partagé en attente} many {# d’approbations de canal partagé en attente} other {# approbations de canal partagé en attente}}",
+		"mobile.team_bridge.crossing.banner_open": "{summary}. {action}",
 		"mobile.team_bridge.crossing.cancel_edit": "Annuler la modification",
-		"mobile.team_bridge.crossing.composer_placeholder": "Message au canal partagé ({orgs})",
-		"mobile.team_bridge.crossing.composer_placeholder_generic": "Message au canal partagé",
+		"mobile.team_bridge.crossing.composer_placeholder": "Écrire dans le canal partagé",
 		"mobile.team_bridge.crossing.decline": "Refuser",
 		"mobile.team_bridge.crossing.discard": "Ignorer",
-		"mobile.team_bridge.crossing.disconnected_notice": "Ce canal partagé est déconnecté. Vous pouvez lire l’historique, mais pas envoyer de messages.",
+		"mobile.team_bridge.crossing.disconnected_notice": "Ce canal partagé est déconnecté. Les messages ne sont plus disponibles.",
 		"mobile.team_bridge.crossing.edit_label": "Texte du message",
 		"mobile.team_bridge.crossing.edit_message": "Modifier avant l’envoi",
 		"mobile.team_bridge.crossing.empty_body": "Les demandes de canaux partagés, les brouillons d’agents et les messages externes retenus apparaîtront ici lorsqu’ils nécessiteront votre décision.",
+		"mobile.team_bridge.crossing.empty_body_error": "Le texte du message ne peut pas être vide.",
 		"mobile.team_bridge.crossing.empty_title": "Aucune approbation en attente",
 		"mobile.team_bridge.crossing.existing_orgs": "Déjà connecté avec {orgs}",
-		"mobile.team_bridge.crossing.expires": "Expire {time}",
+		"mobile.team_bridge.crossing.expires": "Expire le {time}",
 		"mobile.team_bridge.crossing.external_badge": "Externe",
 		"mobile.team_bridge.crossing.external_banner": "Canal partagé externe · {orgs}",
 		"mobile.team_bridge.crossing.external_banner_generic": "Canal partagé externe",
-		"mobile.team_bridge.crossing.external_org_label": "Organisation externe : {org}",
+		"mobile.team_bridge.crossing.external_org_label": "Organisation externe : {org}",
 		"mobile.team_bridge.crossing.external_orgs": "Partagé avec {orgs}",
 		"mobile.team_bridge.crossing.from_org": "De {org}",
 		"mobile.team_bridge.crossing.gate_action": "Examiner les demandes en attente",
 		"mobile.team_bridge.crossing.inactive_badge": "Inactif — Abonnez-vous dans Radient Console",
+		"mobile.team_bridge.crossing.inactive_badge_native": "Inactif",
 		"mobile.team_bridge.crossing.inactive_notice": "Inactif — Abonnez-vous dans Radient Console pour recommencer à publier dans ce canal partagé.",
+		"mobile.team_bridge.crossing.inactive_notice_native": "Ce canal partagé est inactif. Gérez votre organisation dans Radient Console pour reprendre l’envoi de messages.",
 		"mobile.team_bridge.crossing.invited_by": "Invité par {initiator} de {org}",
 		"mobile.team_bridge.crossing.load_error": "Impossible de charger les approbations. Réessayez.",
 		"mobile.team_bridge.crossing.loading": "Chargement des approbations…",
 		"mobile.team_bridge.crossing.local_name_label": "Nom local du canal (facultatif)",
 		"mobile.team_bridge.crossing.local_name_placeholder": "Utiliser {name}",
+		"mobile.team_bridge.crossing.mcp_sender": "Client MCP",
+		"mobile.team_bridge.crossing.member_conflict": "Vous participez déjà à ce canal partagé via une autre organisation.",
 		"mobile.team_bridge.crossing.member_with_org": "{name} · {org}",
+		"mobile.team_bridge.crossing.name_taken": "Ce nom de canal est déjà utilisé. Choisissez un autre nom.",
+		"mobile.team_bridge.crossing.plan_required_native_body": "Gérez votre organisation dans Radient Console, puis revenez ici pour accepter cette demande.",
+		"mobile.team_bridge.crossing.plan_required_native_title": "Une organisation éligible est requise pour accepter",
 		"mobile.team_bridge.crossing.reject": "Rejeter",
 		"mobile.team_bridge.crossing.release": "Transmettre aux agents",
 		"mobile.team_bridge.crossing.section_inbound": "Messages entrants retenus",
@@ -14048,21 +14097,21 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.card_body.untrusted": "बाहरी संदेश · अविश्वसनीय सामग्री",
 		"mobile.team_bridge.conversation": "बातचीत",
 		"mobile.team_bridge.crossing.accept": "स्वीकार करें",
-		"mobile.team_bridge.crossing.action_error": "यह निर्णय सहेजा नहीं जा सका। फिर से प्रयास करें।",
+		"mobile.team_bridge.crossing.action_error": "यह फ़ैसला सहेजा नहीं जा सका। फिर कोशिश करें।",
 		"mobile.team_bridge.crossing.already_decided": "इस आइटम पर पहले ही निर्णय हो चुका है या समय समाप्त हो गया है।",
 		"mobile.team_bridge.crossing.approve_send": "स्वीकृत करें और भेजें",
 		"mobile.team_bridge.crossing.banner_action": "स्वीकृतियों में समीक्षा करें",
 		"mobile.team_bridge.crossing.banner_label": "{count, plural, one {# साझा चैनल स्वीकृति लंबित} other {# साझा चैनल स्वीकृतियाँ लंबित}}",
-		"mobile.team_bridge.crossing.banner_open": "लंबित साझा चैनल स्वीकृतियों की समीक्षा करें",
+		"mobile.team_bridge.crossing.banner_open": "{summary}। {action}",
 		"mobile.team_bridge.crossing.cancel_edit": "संपादन रद्द करें",
-		"mobile.team_bridge.crossing.composer_placeholder": "साझा चैनल में संदेश लिखें ({orgs})",
-		"mobile.team_bridge.crossing.composer_placeholder_generic": "साझा चैनल में संदेश लिखें",
+		"mobile.team_bridge.crossing.composer_placeholder": "साझा चैनल में संदेश लिखें",
 		"mobile.team_bridge.crossing.decline": "अस्वीकार करें",
-		"mobile.team_bridge.crossing.discard": "त्यागें",
-		"mobile.team_bridge.crossing.disconnected_notice": "यह साझा चैनल डिस्कनेक्ट है। आप इतिहास पढ़ सकते हैं, लेकिन संदेश नहीं भेज सकते।",
+		"mobile.team_bridge.crossing.discard": "छोड़ें",
+		"mobile.team_bridge.crossing.disconnected_notice": "यह साझा चैनल डिस्कनेक्ट हो गया है। संदेश अब उपलब्ध नहीं हैं।",
 		"mobile.team_bridge.crossing.edit_label": "संदेश टेक्स्ट",
 		"mobile.team_bridge.crossing.edit_message": "भेजने से पहले संपादित करें",
 		"mobile.team_bridge.crossing.empty_body": "साझा चैनल अनुरोध, एजेंट ड्राफ़्ट और रोके गए बाहरी संदेश आपके निर्णय की प्रतीक्षा में यहाँ दिखेंगे।",
+		"mobile.team_bridge.crossing.empty_body_error": "संदेश खाली नहीं हो सकता।",
 		"mobile.team_bridge.crossing.empty_title": "कोई लंबित स्वीकृति नहीं",
 		"mobile.team_bridge.crossing.existing_orgs": "पहले से {orgs} से जुड़ा है",
 		"mobile.team_bridge.crossing.expires": "{time} पर समाप्त",
@@ -14074,25 +14123,32 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.from_org": "{org} से",
 		"mobile.team_bridge.crossing.gate_action": "लंबित अनुरोधों की समीक्षा करें",
 		"mobile.team_bridge.crossing.inactive_badge": "निष्क्रिय — Radient Console में सदस्यता लें",
+		"mobile.team_bridge.crossing.inactive_badge_native": "निष्क्रिय",
 		"mobile.team_bridge.crossing.inactive_notice": "निष्क्रिय — इस साझा चैनल में फिर से संदेश भेजने के लिए Radient Console में सदस्यता लें।",
+		"mobile.team_bridge.crossing.inactive_notice_native": "यह साझा चैनल निष्क्रिय है। संदेश भेजना फिर शुरू करने के लिए Radient Console में अपना संगठन प्रबंधित करें।",
 		"mobile.team_bridge.crossing.invited_by": "{org} से {initiator} द्वारा आमंत्रित",
-		"mobile.team_bridge.crossing.load_error": "स्वीकृतियाँ लोड नहीं हो सकीं। फिर से प्रयास करें।",
+		"mobile.team_bridge.crossing.load_error": "स्वीकृतियाँ लोड नहीं हो सकीं। फिर कोशिश करें।",
 		"mobile.team_bridge.crossing.loading": "स्वीकृतियाँ लोड हो रही हैं…",
 		"mobile.team_bridge.crossing.local_name_label": "स्थानीय चैनल नाम (वैकल्पिक)",
 		"mobile.team_bridge.crossing.local_name_placeholder": "{name} उपयोग करें",
+		"mobile.team_bridge.crossing.mcp_sender": "MCP क्लाइंट",
+		"mobile.team_bridge.crossing.member_conflict": "आप किसी अन्य संगठन के ज़रिए इस साझा चैनल में पहले से शामिल हैं।",
 		"mobile.team_bridge.crossing.member_with_org": "{name} · {org}",
+		"mobile.team_bridge.crossing.name_taken": "यह चैनल नाम पहले से उपयोग में है। कोई दूसरा नाम चुनें।",
+		"mobile.team_bridge.crossing.plan_required_native_body": "Radient Console में अपना संगठन प्रबंधित करें, फिर इस अनुरोध को स्वीकार करने के लिए यहाँ वापस आएँ।",
+		"mobile.team_bridge.crossing.plan_required_native_title": "स्वीकार करने के लिए योग्य संगठन ज़रूरी है",
 		"mobile.team_bridge.crossing.reject": "अस्वीकृत करें",
-		"mobile.team_bridge.crossing.release": "एजेंटों को रिलीज़ करें",
-		"mobile.team_bridge.crossing.section_inbound": "रोके गए आवक संदेश",
+		"mobile.team_bridge.crossing.release": "एजेंटों को भेजें",
+		"mobile.team_bridge.crossing.section_inbound": "रोके गए आने वाले संदेश",
 		"mobile.team_bridge.crossing.section_inbound_empty": "कोई रोका गया बाहरी संदेश नहीं है।",
-		"mobile.team_bridge.crossing.section_outbound": "जावक साझा चैनल स्वीकृतियाँ",
-		"mobile.team_bridge.crossing.section_outbound_empty": "कोई लंबित जावक स्वीकृति नहीं है।",
+		"mobile.team_bridge.crossing.section_outbound": "साझा चैनल से भेजने की स्वीकृतियाँ",
+		"mobile.team_bridge.crossing.section_outbound_empty": "भेजने के लिए कोई लंबित स्वीकृति नहीं है।",
 		"mobile.team_bridge.crossing.section_requests": "साझा चैनल अनुरोध",
 		"mobile.team_bridge.crossing.section_requests_empty": "कोई लंबित साझा चैनल अनुरोध नहीं है।",
 		"mobile.team_bridge.crossing.target_org_label": "इस संगठन में स्वीकार करें",
 		"mobile.team_bridge.crossing.title": "स्वीकृतियाँ",
 		"mobile.team_bridge.crossing.trial_console_cta": "Radient Console खोलें",
-		"mobile.team_bridge.crossing.trial_required_body": "Radient Console में अपना 30-दिन का नि:शुल्क ट्रायल (बिना कार्ड के) शुरू करें और Team Bridge Crossing की शर्तें स्वीकार करें, फिर इस अनुरोध को स्वीकार करने के लिए यहाँ वापस आएँ।",
+		"mobile.team_bridge.crossing.trial_required_body": "Radient Console में अपना 30 दिन का मुफ़्त ट्रायल (बिना कार्ड के) शुरू करें और Team Bridge Crossing की शर्तें स्वीकार करें, फिर इस अनुरोध को स्वीकार करने के लिए यहाँ वापस आएँ।",
 		"mobile.team_bridge.crossing.trial_required_title": "स्वीकार करने के लिए Radient Team प्लान सक्रिय करें",
 		"mobile.team_bridge.crossing.unknown_channel": "साझा चैनल",
 		"mobile.team_bridge.default_on.body": "आपके संगठन के एजेंट आपके चीफ़ ऑफ़ स्टाफ़ को संदेश भेज सकते हैं। आप इसे कभी भी बंद कर सकते हैं।",
@@ -15087,7 +15143,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.library.title": "Библиотека",
 		"mobile.notifications.answer": "Ответить",
 		"mobile.notifications.category.approval_placeholder": "Одобрение Team Bridge",
-		"mobile.notifications.category.approval_summary": "Ещё %u ожидают одобрения",
+		"mobile.notifications.category.approval_summary": "Ещё %u — требуется одобрение",
 		"mobile.notifications.category.completion_placeholder": "Обновление агента",
 		"mobile.notifications.category.completion_summary": "Ещё %u от ваших агентов",
 		"mobile.notifications.category.digest_placeholder": "Сводка",
@@ -15881,19 +15937,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.already_decided": "Решение уже принято или срок действия истёк.",
 		"mobile.team_bridge.crossing.approve_send": "Одобрить и отправить",
 		"mobile.team_bridge.crossing.banner_action": "Открыть «Одобрения»",
-		"mobile.team_bridge.crossing.banner_label": "{count, plural, one {# ожидающее одобрение общего канала} few {# ожидающих одобрения общего канала} many {# ожидающих одобрений общего канала} other {# ожидающих одобрений общего канала}}",
-		"mobile.team_bridge.crossing.banner_open": "Просмотреть ожидающие одобрения общих каналов",
+		"mobile.team_bridge.crossing.banner_label": "{count, plural, one {# одобрение общего канала ждёт решения} few {# одобрения общих каналов ждут решения} many {# одобрений общих каналов ждут решения} other {# одобрения общих каналов ждут решения}}",
+		"mobile.team_bridge.crossing.banner_open": "{summary}. {action}",
 		"mobile.team_bridge.crossing.cancel_edit": "Отменить правку",
-		"mobile.team_bridge.crossing.composer_placeholder": "Сообщение в общий канал ({orgs})",
-		"mobile.team_bridge.crossing.composer_placeholder_generic": "Сообщение в общий канал",
+		"mobile.team_bridge.crossing.composer_placeholder": "Сообщение в общий канал",
 		"mobile.team_bridge.crossing.decline": "Отклонить",
-		"mobile.team_bridge.crossing.discard": "Удалить",
-		"mobile.team_bridge.crossing.disconnected_notice": "Этот общий канал отключён. Можно читать историю, но нельзя отправлять сообщения.",
+		"mobile.team_bridge.crossing.discard": "Отбросить",
+		"mobile.team_bridge.crossing.disconnected_notice": "Этот общий канал отключён. Сообщения больше недоступны.",
 		"mobile.team_bridge.crossing.edit_label": "Текст сообщения",
 		"mobile.team_bridge.crossing.edit_message": "Изменить перед отправкой",
 		"mobile.team_bridge.crossing.empty_body": "Запросы на общие каналы, черновики агентов и задержанные внешние сообщения появятся здесь, когда потребуется ваше решение.",
-		"mobile.team_bridge.crossing.empty_title": "Нет ожидающих одобрений",
-		"mobile.team_bridge.crossing.existing_orgs": "Уже подключено к {orgs}",
+		"mobile.team_bridge.crossing.empty_body_error": "Текст сообщения не может быть пустым.",
+		"mobile.team_bridge.crossing.empty_title": "Нет одобрений, ожидающих решения",
+		"mobile.team_bridge.crossing.existing_orgs": "Уже подключены: {orgs}",
 		"mobile.team_bridge.crossing.expires": "Истекает {time}",
 		"mobile.team_bridge.crossing.external_badge": "Внешний",
 		"mobile.team_bridge.crossing.external_banner": "Внешний общий канал · {orgs}",
@@ -15902,22 +15958,29 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.external_orgs": "Общий с {orgs}",
 		"mobile.team_bridge.crossing.from_org": "От {org}",
 		"mobile.team_bridge.crossing.gate_action": "Просмотреть входящие запросы",
-		"mobile.team_bridge.crossing.inactive_badge": "Неактивен — Оформите подписку в Radient Console",
-		"mobile.team_bridge.crossing.inactive_notice": "Неактивен — Оформите подписку в Radient Console, чтобы снова отправлять сообщения в этом общем канале.",
+		"mobile.team_bridge.crossing.inactive_badge": "Неактивен — оформите подписку в Radient Console",
+		"mobile.team_bridge.crossing.inactive_badge_native": "Неактивен",
+		"mobile.team_bridge.crossing.inactive_notice": "Неактивен — оформите подписку в Radient Console, чтобы снова отправлять сообщения в этот общий канал.",
+		"mobile.team_bridge.crossing.inactive_notice_native": "Этот общий канал неактивен. Управляйте организацией в Radient Console, чтобы снова отправлять сообщения.",
 		"mobile.team_bridge.crossing.invited_by": "Приглашение от {initiator} из {org}",
 		"mobile.team_bridge.crossing.load_error": "Не удалось загрузить одобрения. Попробуйте ещё раз.",
 		"mobile.team_bridge.crossing.loading": "Загрузка одобрений…",
 		"mobile.team_bridge.crossing.local_name_label": "Локальное имя канала (необязательно)",
 		"mobile.team_bridge.crossing.local_name_placeholder": "Использовать {name}",
+		"mobile.team_bridge.crossing.mcp_sender": "MCP-клиент",
+		"mobile.team_bridge.crossing.member_conflict": "Вы уже состоите в этом общем канале от другой организации.",
 		"mobile.team_bridge.crossing.member_with_org": "{name} · {org}",
+		"mobile.team_bridge.crossing.name_taken": "Это название канала уже занято. Выберите другое.",
+		"mobile.team_bridge.crossing.plan_required_native_body": "Управляйте организацией в Radient Console, затем вернитесь сюда, чтобы принять этот запрос.",
+		"mobile.team_bridge.crossing.plan_required_native_title": "Для принятия нужна подходящая организация",
 		"mobile.team_bridge.crossing.reject": "Отклонить",
 		"mobile.team_bridge.crossing.release": "Передать агентам",
 		"mobile.team_bridge.crossing.section_inbound": "Задержанные входящие сообщения",
 		"mobile.team_bridge.crossing.section_inbound_empty": "Нет задержанных внешних сообщений.",
 		"mobile.team_bridge.crossing.section_outbound": "Исходящие одобрения общих каналов",
-		"mobile.team_bridge.crossing.section_outbound_empty": "Нет ожидающих исходящих одобрений.",
+		"mobile.team_bridge.crossing.section_outbound_empty": "Нет исходящих одобрений, ожидающих решения.",
 		"mobile.team_bridge.crossing.section_requests": "Запросы общих каналов",
-		"mobile.team_bridge.crossing.section_requests_empty": "Нет ожидающих запросов общих каналов.",
+		"mobile.team_bridge.crossing.section_requests_empty": "Нет входящих запросов общих каналов.",
 		"mobile.team_bridge.crossing.target_org_label": "Принять в организацию",
 		"mobile.team_bridge.crossing.title": "Одобрения",
 		"mobile.team_bridge.crossing.trial_console_cta": "Открыть Radient Console",
@@ -16916,7 +16979,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.library.title": "لائبریری",
 		"mobile.notifications.answer": "جواب دیں",
 		"mobile.notifications.category.approval_placeholder": "Team Bridge منظوری",
-		"mobile.notifications.category.approval_summary": "مزید %u منظوری کے منتظر ہیں",
+		"mobile.notifications.category.approval_summary": "منظوری کے انتظار میں مزید %u",
 		"mobile.notifications.category.completion_placeholder": "ایجنٹ اپڈیٹ",
 		"mobile.notifications.category.completion_summary": "آپ کے ایجنٹس سے مزید %u",
 		"mobile.notifications.category.digest_placeholder": "خلاصہ",
@@ -17710,20 +17773,20 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.already_decided": "اس آئٹم پر پہلے ہی فیصلہ ہو چکا ہے یا میعاد ختم ہو چکی ہے۔",
 		"mobile.team_bridge.crossing.approve_send": "منظور کریں اور بھیجیں",
 		"mobile.team_bridge.crossing.banner_action": "منظوریوں میں جائزہ لیں",
-		"mobile.team_bridge.crossing.banner_label": "{count, plural, one {# مشترکہ چینل کی منظوری زیر التوا} other {# مشترکہ چینل کی منظوریاں زیر التوا}}",
-		"mobile.team_bridge.crossing.banner_open": "زیر التوا مشترکہ چینل منظوریوں کا جائزہ لیں",
+		"mobile.team_bridge.crossing.banner_label": "{count, plural, one {مشترکہ چینل کی # منظوری زیر التوا} other {مشترکہ چینل کی # منظوریاں زیر التوا}}",
+		"mobile.team_bridge.crossing.banner_open": "{summary}۔ {action}",
 		"mobile.team_bridge.crossing.cancel_edit": "ترمیم منسوخ کریں",
-		"mobile.team_bridge.crossing.composer_placeholder": "مشترکہ چینل میں پیغام لکھیں ({orgs})",
-		"mobile.team_bridge.crossing.composer_placeholder_generic": "مشترکہ چینل میں پیغام لکھیں",
+		"mobile.team_bridge.crossing.composer_placeholder": "مشترکہ چینل میں پیغام لکھیں",
 		"mobile.team_bridge.crossing.decline": "مسترد کریں",
 		"mobile.team_bridge.crossing.discard": "حذف کریں",
-		"mobile.team_bridge.crossing.disconnected_notice": "یہ مشترکہ چینل منقطع ہے۔ آپ تاریخ پڑھ سکتے ہیں، لیکن پیغامات نہیں بھیج سکتے۔",
+		"mobile.team_bridge.crossing.disconnected_notice": "یہ مشترکہ چینل منقطع ہو گیا ہے۔ پیغامات اب دستیاب نہیں ہیں۔",
 		"mobile.team_bridge.crossing.edit_label": "پیغام کا متن",
 		"mobile.team_bridge.crossing.edit_message": "بھیجنے سے پہلے ترمیم کریں",
 		"mobile.team_bridge.crossing.empty_body": "مشترکہ چینل کی درخواستیں، ایجنٹ کے مسودے اور روکے گئے بیرونی پیغامات جب آپ کے فیصلے کے منتظر ہوں گے تو یہاں نظر آئیں گے۔",
+		"mobile.team_bridge.crossing.empty_body_error": "پیغام کا متن خالی نہیں ہو سکتا۔",
 		"mobile.team_bridge.crossing.empty_title": "کوئی زیر التوا منظوری نہیں",
 		"mobile.team_bridge.crossing.existing_orgs": "پہلے سے {orgs} سے منسلک",
-		"mobile.team_bridge.crossing.expires": "میعاد ختم {time}",
+		"mobile.team_bridge.crossing.expires": "میعاد کا اختتام: {time}",
 		"mobile.team_bridge.crossing.external_badge": "بیرونی",
 		"mobile.team_bridge.crossing.external_banner": "بیرونی مشترکہ چینل · {orgs}",
 		"mobile.team_bridge.crossing.external_banner_generic": "بیرونی مشترکہ چینل",
@@ -17732,15 +17795,22 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.from_org": "{org} کی طرف سے",
 		"mobile.team_bridge.crossing.gate_action": "زیر التوا درخواستوں کا جائزہ لیں",
 		"mobile.team_bridge.crossing.inactive_badge": "غیر فعال — Radient Console میں سبسکرائب کریں",
+		"mobile.team_bridge.crossing.inactive_badge_native": "غیر فعال",
 		"mobile.team_bridge.crossing.inactive_notice": "غیر فعال — اس مشترکہ چینل میں دوبارہ پیغام بھیجنے کے لیے Radient Console میں سبسکرائب کریں۔",
+		"mobile.team_bridge.crossing.inactive_notice_native": "یہ مشترکہ چینل غیر فعال ہے۔ پیغام رسانی دوبارہ شروع کرنے کے لیے Radient Console میں اپنی تنظیم کا نظم کریں۔",
 		"mobile.team_bridge.crossing.invited_by": "{org} سے {initiator} کی دعوت",
 		"mobile.team_bridge.crossing.load_error": "منظوریاں لوڈ نہیں ہو سکیں۔ دوبارہ کوشش کریں۔",
 		"mobile.team_bridge.crossing.loading": "منظوریاں لوڈ ہو رہی ہیں…",
 		"mobile.team_bridge.crossing.local_name_label": "مقامی چینل کا نام (اختیاری)",
 		"mobile.team_bridge.crossing.local_name_placeholder": "{name} استعمال کریں",
+		"mobile.team_bridge.crossing.mcp_sender": "MCP کلائنٹ",
+		"mobile.team_bridge.crossing.member_conflict": "آپ پہلے ہی کسی دوسری تنظیم کے ذریعے اس مشترکہ چینل میں شامل ہیں۔",
 		"mobile.team_bridge.crossing.member_with_org": "{name} · {org}",
+		"mobile.team_bridge.crossing.name_taken": "یہ چینل نام پہلے سے استعمال میں ہے۔ کوئی دوسرا نام منتخب کریں۔",
+		"mobile.team_bridge.crossing.plan_required_native_body": "Radient Console میں اپنی تنظیم کا نظم کریں، پھر اس درخواست کو قبول کرنے کے لیے یہاں واپس آئیں۔",
+		"mobile.team_bridge.crossing.plan_required_native_title": "قبول کرنے کے لیے اہل تنظیم درکار ہے",
 		"mobile.team_bridge.crossing.reject": "رد کریں",
-		"mobile.team_bridge.crossing.release": "ایجنٹس کو جاری کریں",
+		"mobile.team_bridge.crossing.release": "ایجنٹس کو بھیجیں",
 		"mobile.team_bridge.crossing.section_inbound": "روکے گئے موصولہ پیغامات",
 		"mobile.team_bridge.crossing.section_inbound_empty": "کوئی روکا گیا بیرونی پیغام نہیں ہے۔",
 		"mobile.team_bridge.crossing.section_outbound": "بھیجنے کے لیے مشترکہ چینل کی منظوریاں",
@@ -19537,19 +19607,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.accept": "Chấp nhận",
 		"mobile.team_bridge.crossing.action_error": "Không thể lưu quyết định đó. Hãy thử lại.",
 		"mobile.team_bridge.crossing.already_decided": "Mục này đã được quyết định hoặc đã hết hạn.",
-		"mobile.team_bridge.crossing.approve_send": "Phê duyệt & Gửi",
+		"mobile.team_bridge.crossing.approve_send": "Phê duyệt và gửi",
 		"mobile.team_bridge.crossing.banner_action": "Xem trong Phê duyệt",
 		"mobile.team_bridge.crossing.banner_label": "{count, plural, other {# phê duyệt kênh dùng chung đang chờ}}",
-		"mobile.team_bridge.crossing.banner_open": "Xem các phê duyệt kênh dùng chung đang chờ",
+		"mobile.team_bridge.crossing.banner_open": "{summary}. {action}",
 		"mobile.team_bridge.crossing.cancel_edit": "Hủy chỉnh sửa",
-		"mobile.team_bridge.crossing.composer_placeholder": "Nhắn tin vào kênh dùng chung ({orgs})",
-		"mobile.team_bridge.crossing.composer_placeholder_generic": "Nhắn tin vào kênh dùng chung",
+		"mobile.team_bridge.crossing.composer_placeholder": "Nhắn trong kênh chia sẻ",
 		"mobile.team_bridge.crossing.decline": "Từ chối",
-		"mobile.team_bridge.crossing.discard": "Bỏ qua",
-		"mobile.team_bridge.crossing.disconnected_notice": "Kênh dùng chung này đã ngắt kết nối. Bạn có thể đọc lịch sử nhưng không thể gửi tin nhắn.",
+		"mobile.team_bridge.crossing.discard": "Loại bỏ",
+		"mobile.team_bridge.crossing.disconnected_notice": "Kênh chia sẻ này đã ngắt kết nối. Tin nhắn không còn khả dụng.",
 		"mobile.team_bridge.crossing.edit_label": "Nội dung tin nhắn",
 		"mobile.team_bridge.crossing.edit_message": "Chỉnh sửa trước khi gửi",
 		"mobile.team_bridge.crossing.empty_body": "Yêu cầu kênh dùng chung, bản nháp của tác nhân và tin nhắn bên ngoài đang giữ sẽ xuất hiện tại đây khi cần bạn quyết định.",
+		"mobile.team_bridge.crossing.empty_body_error": "Nội dung tin nhắn không được để trống.",
 		"mobile.team_bridge.crossing.empty_title": "Không có phê duyệt đang chờ",
 		"mobile.team_bridge.crossing.existing_orgs": "Đã kết nối với {orgs}",
 		"mobile.team_bridge.crossing.expires": "Hết hạn {time}",
@@ -19561,13 +19631,20 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.from_org": "Từ {org}",
 		"mobile.team_bridge.crossing.gate_action": "Xem yêu cầu đang chờ",
 		"mobile.team_bridge.crossing.inactive_badge": "Không hoạt động — Đăng ký trong Radient Console",
+		"mobile.team_bridge.crossing.inactive_badge_native": "Không hoạt động",
 		"mobile.team_bridge.crossing.inactive_notice": "Không hoạt động — Đăng ký trong Radient Console để tiếp tục gửi tin trong kênh dùng chung này.",
+		"mobile.team_bridge.crossing.inactive_notice_native": "Kênh chia sẻ này đang không hoạt động. Quản lý tổ chức của bạn trong Radient Console để tiếp tục nhắn tin.",
 		"mobile.team_bridge.crossing.invited_by": "Được {initiator} từ {org} mời",
 		"mobile.team_bridge.crossing.load_error": "Không thể tải danh sách phê duyệt. Hãy thử lại.",
 		"mobile.team_bridge.crossing.loading": "Đang tải phê duyệt…",
 		"mobile.team_bridge.crossing.local_name_label": "Tên kênh cục bộ (tùy chọn)",
 		"mobile.team_bridge.crossing.local_name_placeholder": "Dùng {name}",
+		"mobile.team_bridge.crossing.mcp_sender": "Ứng dụng MCP",
+		"mobile.team_bridge.crossing.member_conflict": "Bạn đã tham gia kênh chia sẻ này thông qua một tổ chức khác.",
 		"mobile.team_bridge.crossing.member_with_org": "{name} · {org}",
+		"mobile.team_bridge.crossing.name_taken": "Tên kênh đó đã được sử dụng. Hãy chọn tên khác.",
+		"mobile.team_bridge.crossing.plan_required_native_body": "Quản lý tổ chức của bạn trong Radient Console, sau đó quay lại đây để chấp nhận yêu cầu này.",
+		"mobile.team_bridge.crossing.plan_required_native_title": "Cần tổ chức đủ điều kiện để chấp nhận",
 		"mobile.team_bridge.crossing.reject": "Từ chối",
 		"mobile.team_bridge.crossing.release": "Chuyển cho tác nhân",
 		"mobile.team_bridge.crossing.section_inbound": "Tin nhắn đến đang giữ",
@@ -21369,16 +21446,16 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.approve_send": "批准并发送",
 		"mobile.team_bridge.crossing.banner_action": "前往审批处理",
 		"mobile.team_bridge.crossing.banner_label": "{count, plural, other {# 项待处理的共享频道审批}}",
-		"mobile.team_bridge.crossing.banner_open": "查看待处理的共享频道审批",
+		"mobile.team_bridge.crossing.banner_open": "{summary}。{action}",
 		"mobile.team_bridge.crossing.cancel_edit": "取消编辑",
-		"mobile.team_bridge.crossing.composer_placeholder": "发送到共享频道（{orgs}）",
-		"mobile.team_bridge.crossing.composer_placeholder_generic": "发送到共享频道",
+		"mobile.team_bridge.crossing.composer_placeholder": "在共享频道发消息",
 		"mobile.team_bridge.crossing.decline": "拒绝",
 		"mobile.team_bridge.crossing.discard": "丢弃",
-		"mobile.team_bridge.crossing.disconnected_notice": "此共享频道已断开连接。你可以查看历史记录，但无法发送消息。",
+		"mobile.team_bridge.crossing.disconnected_notice": "此共享频道已断开连接，消息不再可用。",
 		"mobile.team_bridge.crossing.edit_label": "消息内容",
 		"mobile.team_bridge.crossing.edit_message": "发送前编辑",
 		"mobile.team_bridge.crossing.empty_body": "需要你决定的共享频道请求、智能体草稿和暂留的外部消息将显示在这里。",
+		"mobile.team_bridge.crossing.empty_body_error": "消息内容不能为空。",
 		"mobile.team_bridge.crossing.empty_title": "没有待处理的审批",
 		"mobile.team_bridge.crossing.existing_orgs": "已与 {orgs} 连接",
 		"mobile.team_bridge.crossing.expires": "将于 {time} 过期",
@@ -21389,14 +21466,21 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.external_orgs": "与 {orgs} 共享",
 		"mobile.team_bridge.crossing.from_org": "来自 {org}",
 		"mobile.team_bridge.crossing.gate_action": "查看待处理请求",
-		"mobile.team_bridge.crossing.inactive_badge": "未激活 — 请在 Radient Console 中订阅",
-		"mobile.team_bridge.crossing.inactive_notice": "未激活 — 请在 Radient Console 中订阅以恢复在此共享频道中发言。",
+		"mobile.team_bridge.crossing.inactive_badge": "未激活——请在 Radient Console 中订阅",
+		"mobile.team_bridge.crossing.inactive_badge_native": "未激活",
+		"mobile.team_bridge.crossing.inactive_notice": "未激活——请在 Radient Console 中订阅以恢复在此共享频道中发言。",
+		"mobile.team_bridge.crossing.inactive_notice_native": "此共享频道未激活。请在 Radient Console 中管理你的组织以恢复发送消息。",
 		"mobile.team_bridge.crossing.invited_by": "由来自 {org} 的 {initiator} 邀请",
 		"mobile.team_bridge.crossing.load_error": "无法加载审批列表，请重试。",
 		"mobile.team_bridge.crossing.loading": "正在加载审批…",
 		"mobile.team_bridge.crossing.local_name_label": "本地频道名称（可选）",
 		"mobile.team_bridge.crossing.local_name_placeholder": "使用 {name}",
+		"mobile.team_bridge.crossing.mcp_sender": "MCP 客户端",
+		"mobile.team_bridge.crossing.member_conflict": "你已通过其他组织加入此共享频道。",
 		"mobile.team_bridge.crossing.member_with_org": "{name} · {org}",
+		"mobile.team_bridge.crossing.name_taken": "该频道名称已被使用，请选择其他名称。",
+		"mobile.team_bridge.crossing.plan_required_native_body": "请在 Radient Console 中管理你的组织，然后返回此处接受此请求。",
+		"mobile.team_bridge.crossing.plan_required_native_title": "需要符合条件的组织才能接受",
 		"mobile.team_bridge.crossing.reject": "拒绝",
 		"mobile.team_bridge.crossing.release": "放行给智能体",
 		"mobile.team_bridge.crossing.section_inbound": "暂留的外部入站消息",
@@ -21405,7 +21489,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.crossing.section_outbound_empty": "没有待处理的出站审批。",
 		"mobile.team_bridge.crossing.section_requests": "共享频道请求",
 		"mobile.team_bridge.crossing.section_requests_empty": "没有待处理的共享频道请求。",
-		"mobile.team_bridge.crossing.target_org_label": "接受到组织",
+		"mobile.team_bridge.crossing.target_org_label": "接受至目标组织",
 		"mobile.team_bridge.crossing.title": "审批",
 		"mobile.team_bridge.crossing.trial_console_cta": "打开 Radient Console",
 		"mobile.team_bridge.crossing.trial_required_body": "请在 Radient Console 中开启 30 天免费试用（无需银行卡）并接受 Team Bridge Crossing 条款，然后返回此处接受该请求。",

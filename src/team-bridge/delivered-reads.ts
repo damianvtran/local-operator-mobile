@@ -29,6 +29,7 @@ export async function deliveredBridgeMessages(
 	for (const { request } of presented) {
 		const data = pushDataObject(request.content.data);
 		const push = teamBridgePushFromData(data);
+		if (push?.approval) continue;
 		if (
 			!data ||
 			!push?.messageId ||

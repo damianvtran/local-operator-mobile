@@ -15,6 +15,9 @@ import { Skeleton } from "@/ui/components/skeleton";
 import { useEmbeddedBridge } from "./embedded";
 import { BridgeThreadTitle } from "./thread-chrome";
 
+export const RADIENT_CONSOLE_TEAM_URL =
+	"https://console.radienthq.com/dashboard/team";
+
 /**
  * Back out of a Team Bridge screen. With history it pops; without (a cold push
  * or deep link) it REPLACES with `fallback`, which defaults to Home.
@@ -147,7 +150,7 @@ export function BridgeGate({
 										testID={CONTROL.teamBridgeUpgrade}
 										onPress={() => {
 											void WebBrowser.openBrowserAsync(
-												"https://console.radienthq.com/dashboard/team",
+												RADIENT_CONSOLE_TEAM_URL,
 											).catch(() =>
 												setError(t("mobile.team_bridge.gate.console_error")),
 											);

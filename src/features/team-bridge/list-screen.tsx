@@ -20,6 +20,7 @@ import {
 	useState,
 } from "react";
 import {
+	Platform,
 	Pressable,
 	RefreshControl,
 	ScrollView,
@@ -345,7 +346,7 @@ function BridgeRowLink({
 				>
 					{leading}
 					<View className="min-w-0 flex-1 justify-center">
-						<View className="flex-row items-center gap-1.5">
+						<View className="flex-row items-center gap-2">
 							<Text
 								className={cx(
 									"min-w-0 shrink text-body-sm",
@@ -538,7 +539,11 @@ export function BridgeDirectory({
 					? model.partnerTenantNames(c, c.tenant_id)
 					: [];
 				const rowDetail = isInactive
-					? t("mobile.team_bridge.crossing.inactive_badge")
+					? t(
+							Platform.OS === "web"
+								? "mobile.team_bridge.crossing.inactive_badge"
+								: "mobile.team_bridge.crossing.inactive_badge_native",
+						)
 					: model.isPreview(c)
 						? t("mobile.team_bridge.list.preview")
 						: partners.length > 0
@@ -702,7 +707,12 @@ export function BridgeDirectory({
 					<View className="px-3 pt-2 pb-1">
 						<Pressable
 							accessibilityRole={ROLE.button}
-							accessibilityLabel={t("mobile.team_bridge.crossing.banner_open")}
+							accessibilityLabel={t("mobile.team_bridge.crossing.banner_open", {
+								summary: t("mobile.team_bridge.crossing.banner_label", {
+									count: state.crossingPendingCount,
+								}),
+								action: t("mobile.team_bridge.crossing.banner_action"),
+							})}
 							testID={CONTROL.teamBridgeApprovalsBanner}
 							onPress={() => {
 								onBeforeOpen?.();
@@ -713,12 +723,12 @@ export function BridgeDirectory({
 							{({ pressed }) => (
 								<View
 									className={cx(
-										"flex-row items-center gap-2.5 rounded-md border border-border-control px-3 py-2.5",
+										"flex-row items-center gap-3 rounded-md border border-border-control px-3 py-3",
 										pressed ? "bg-row-hover" : "bg-accent-wash",
 									)}
 								>
 									<ShieldAlert size={18} color={accentInk} aria-hidden />
-									<View className="min-w-0 flex-1 gap-0.5">
+									<View className="min-w-0 flex-1 gap-1">
 										<Text
 											className="text-body-sm font-semibold text-ink"
 											numberOfLines={2}

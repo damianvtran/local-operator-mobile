@@ -107,6 +107,8 @@ export function MentionRow({
 							subject={{ person: row.profile, agent: row.kind === "agent" }}
 							size="sm"
 						/>
+					) : row.subject ? (
+						<ProfileSubjectAvatar subject={row.subject} size="sm" />
 					) : (
 						<UnknownSenderAvatar kind={row.kind} size="sm" />
 					)}

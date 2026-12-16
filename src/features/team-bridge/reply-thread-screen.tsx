@@ -18,10 +18,13 @@
  */
 
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
+import { Globe } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	AppState,
 	FlatList,
+	Platform,
 	RefreshControl,
 	Text,
 	View,
@@ -48,7 +51,9 @@ import {
 	replyThreadKey,
 } from "@/team-bridge/reply-threads";
 import { CONTROL, SCREEN, SURFACE } from "@/ui/a11y";
+import { useTokenColor } from "@/ui/appearance";
 import { Alert } from "@/ui/components/alert";
+import { Badge } from "@/ui/components/badge";
 import { Button } from "@/ui/components/button";
 import { useChromeGlass } from "@/ui/components/chrome-surface";
 import { Screen } from "@/ui/components/screen";
@@ -58,7 +63,7 @@ import { useCompactChrome } from "@/ui/layout";
 import { BlockBoundary } from "./block-boundary";
 import { BridgeComposerDock } from "./composer-dock";
 import { useEmbeddedBridge } from "./embedded";
-import { BridgeBack, BridgeGate } from "./gate";
+import { BridgeBack, BridgeGate, RADIENT_CONSOLE_TEAM_URL } from "./gate";
 import { useMessageActions } from "./message-actions-sheet";
 import { ProfileSheet } from "./profile-card";
 import { BridgeComposerField, BridgeThreadTitle } from "./thread-chrome";
@@ -136,7 +141,24 @@ function ReplyThreadContent({
 				? conversationName
 				: `# ${conversationName}`
 			: (conversationName ?? undefined);
-	const readOnly = !model.canPostToConversation(conversation, organization);
+	const isExternal = model.isExternalConversation(conversation);
+	const isInactiveExternal = model.isInactiveExternalConversation(conversation);
+	const isDisconnectedExternal =
+		model.isDisconnectedExternalConversation(conversation);
+	const historyBlocked = isInactiveExternal || isDisconnectedExternal;
+	const partnerOrgs = useMemo(
+		() =>
+			isExternal ? model.partnerTenantNames(conversation, target.tenantId) : [],
+		[conversation, isExternal, target.tenantId],
+	);
+	const externalInk = useTokenColor("ink-muted");
+	const [consoleError, setConsoleError] = useState<string | null>(null);
+	// On a cold push open before `orgs[tenantId].conversations` resolves, hold
+	// back the reply composer rather than flashing it on an inactive external room.
+	const canCompose = Boolean(
+		conversation && model.canPostToConversation(conversation, organization),
+	);
+	const readOnly = !canCompose;
 
 	/* Focus and foreground gate both the poll and the read cursor. Refs, because
 	 *  the viewability callback FlatList holds is fixed at mount. */
@@ -162,14 +184,14 @@ function ReplyThreadContent({
 		}, []),
 	);
 	useEffect(() => {
-		if (!focused || !active) return;
+		if (!focused || !active || historyBlocked) return;
 		void actions.loadReplyThread(target);
 		const timer = setInterval(() => {
 			if (focusNow.current && activeNow.current)
 				void actions.loadReplyThread(target);
 		}, POLL_MS);
 		return () => clearInterval(timer);
-	}, [focused, active, actions, target]);
+	}, [focused, active, historyBlocked, actions, target]);
 
 	/*
 	 * THE READ RULE. Replies the list reports visible (20 % of the row on
@@ -332,7 +354,80 @@ function ReplyThreadContent({
 			testID={SCREEN.teamBridgeReplyThread}
 		>
 			<View className="flex-1">
-				{failed ? (
+				{isExternal ? (
+					<View
+						className="flex-row items-center gap-2 border-b border-hairline bg-surface px-4 py-2"
+						testID={SURFACE.teamBridgeExternalBanner}
+					>
+						<Globe size={14} color={externalInk} aria-hidden />
+						<Badge
+							label={t("mobile.team_bridge.crossing.external_badge")}
+							tone={isInactiveExternal ? "warning" : "info"}
+							align="center"
+						/>
+						<Text
+							className="min-w-0 flex-1 text-meta text-ink-muted"
+							numberOfLines={2}
+						>
+							{isInactiveExternal
+								? t(
+										Platform.OS === "web"
+											? "mobile.team_bridge.crossing.inactive_badge"
+											: "mobile.team_bridge.crossing.inactive_badge_native",
+									)
+								: partnerOrgs.length > 0
+									? t("mobile.team_bridge.crossing.external_banner", {
+											orgs: partnerOrgs.join(", "),
+										})
+									: t("mobile.team_bridge.crossing.external_banner_generic")}
+						</Text>
+					</View>
+				) : null}
+				{historyBlocked ? (
+					<View
+						className="flex-1 justify-center px-6 py-8"
+						testID={SURFACE.teamBridgeInactiveNotice}
+					>
+						<View className="gap-3 rounded-md border border-hairline bg-surface p-4">
+							<Text className="text-body text-ink">
+								{isInactiveExternal
+									? t(
+											Platform.OS === "web"
+												? "mobile.team_bridge.crossing.inactive_notice"
+												: "mobile.team_bridge.crossing.inactive_notice_native",
+										)
+									: t("mobile.team_bridge.crossing.disconnected_notice")}
+							</Text>
+							{isInactiveExternal && Platform.OS === "web" ? (
+								<View className="self-start">
+									<Button
+										label={t("mobile.team_bridge.crossing.trial_console_cta")}
+										size="sm"
+										testID={CONTROL.teamBridgeInactiveConsole}
+										onPress={() => {
+											setConsoleError(null);
+											void WebBrowser.openBrowserAsync(
+												RADIENT_CONSOLE_TEAM_URL,
+											).catch(() =>
+												setConsoleError(
+													t("mobile.team_bridge.gate.console_error"),
+												),
+											);
+										}}
+									/>
+								</View>
+							) : null}
+							{consoleError ? (
+								<Text
+									accessibilityRole="alert"
+									className="text-body-sm text-danger"
+								>
+									{consoleError}
+								</Text>
+							) : null}
+						</View>
+					</View>
+				) : failed ? (
 					<View
 						className="gap-3 p-4"
 						testID={SURFACE.teamBridgeReplyThreadError}
@@ -409,36 +504,54 @@ function ReplyThreadContent({
 						}
 					/>
 				)}
-				{thread?.root && !readOnly && selfAccountId ? (
-					<BridgeComposerDock
-						bottomInset={insets.bottom}
-						className="gap-2 pt-2"
-						testID={SURFACE.teamBridgeReplyComposer}
-					>
-						{sendError ? (
-							<Alert severity="error" testID={SURFACE.teamBridgeSendError}>
-								{t("mobile.team_bridge.thread.send_error")}
-							</Alert>
-						) : null}
-						<BridgeComposerField
-							glass={chromeGlass}
-							label={t("mobile.team_bridge.reply_thread.reply")}
-							placeholder={t("mobile.team_bridge.reply_thread.reply")}
-							draft={draft}
-							onDraftChange={setDraft}
-							sending={sending}
-							sendLabel={
-								sendError
-									? t("mobile.team_bridge.thread.send_retry")
-									: t("mobile.team_bridge.thread.send")
-							}
-							sendDisabled={!draft.trim()}
-							onSend={() => {
-								void send();
-							}}
-							autoFocus={compose}
-						/>
-					</BridgeComposerDock>
+				{!historyBlocked && thread?.root && selfAccountId ? (
+					readOnly ? (
+						conversation ? (
+							<BridgeComposerDock
+								bottomInset={insets.bottom}
+								className="gap-2 pt-2"
+								testID={SURFACE.teamBridgeReplyComposer}
+							>
+								<View className="mx-1 rounded-md border border-hairline bg-surface px-4 py-3">
+									<Text className="text-body-sm text-ink-muted">
+										{conversation.status === "archived"
+											? t("mobile.team_bridge.thread.archived")
+											: t("mobile.team_bridge.thread.readonly")}
+									</Text>
+								</View>
+							</BridgeComposerDock>
+						) : null
+					) : (
+						<BridgeComposerDock
+							bottomInset={insets.bottom}
+							className="gap-2 pt-2"
+							testID={SURFACE.teamBridgeReplyComposer}
+						>
+							{sendError ? (
+								<Alert severity="error" testID={SURFACE.teamBridgeSendError}>
+									{t("mobile.team_bridge.thread.send_error")}
+								</Alert>
+							) : null}
+							<BridgeComposerField
+								glass={chromeGlass}
+								label={t("mobile.team_bridge.reply_thread.reply")}
+								placeholder={t("mobile.team_bridge.reply_thread.reply")}
+								draft={draft}
+								onDraftChange={setDraft}
+								sending={sending}
+								sendLabel={
+									sendError
+										? t("mobile.team_bridge.thread.send_retry")
+										: t("mobile.team_bridge.thread.send")
+								}
+								sendDisabled={!draft.trim()}
+								onSend={() => {
+									void send();
+								}}
+								autoFocus={compose}
+							/>
+						</BridgeComposerDock>
+					)
 				) : null}
 			</View>
 			<ProfileSheet
