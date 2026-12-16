@@ -127,4 +127,109 @@ describe("dictate", () => {
 		);
 		expect(seen[0]).toBe(controller.signal);
 	});
+
+	it("always discards the recording on every Voice Lock outcome (filtered empty, matched, degraded, 503, 403)", async () => {
+		const scenarios: Array<{
+			name: string;
+			response: TranscribeWireResult;
+			expectedKind: string;
+		}> = [
+			{
+				name: "no_target_speech",
+				response: {
+					status: 200,
+					text: JSON.stringify({
+						text: "",
+						path: "provider_stt_radient",
+						speaker_isolation: {
+							applied: true,
+							mode: "voiceprint",
+							outcome: "no_target_speech",
+							degraded: false,
+							background_words_filtered: 14,
+						},
+					}),
+				},
+				expectedKind: "filtered_empty",
+			},
+			{
+				name: "insufficient_audio",
+				response: {
+					status: 200,
+					text: JSON.stringify({
+						text: "",
+						path: "provider_stt_radient",
+						speaker_isolation: {
+							applied: true,
+							mode: "voiceprint",
+							outcome: "insufficient_audio",
+							degraded: false,
+							background_words_filtered: 0,
+						},
+					}),
+				},
+				expectedKind: "filtered_empty",
+			},
+			{
+				name: "matched with background filtered",
+				response: {
+					status: 200,
+					text: JSON.stringify({
+						text: "ship it",
+						path: "provider_stt_radient",
+						speaker_isolation: {
+							applied: true,
+							mode: "voiceprint",
+							outcome: "matched",
+							degraded: false,
+							background_words_filtered: 9,
+						},
+					}),
+				},
+				expectedKind: "transcript",
+			},
+			{
+				name: "degraded_passthrough",
+				response: {
+					status: 200,
+					text: JSON.stringify({
+						text: "unfiltered draft",
+						path: "provider_stt_radient",
+						speaker_isolation: {
+							applied: false,
+							mode: "voiceprint",
+							outcome: "degraded_passthrough",
+							degraded: true,
+							background_words_filtered: 0,
+						},
+					}),
+				},
+				expectedKind: "transcript",
+			},
+			{
+				name: "503 isolation_unavailable",
+				response: {
+					status: 503,
+					text: JSON.stringify({ code: "isolation_unavailable" }),
+				},
+				expectedKind: "failed",
+			},
+			{
+				name: "403 personal_auth_required",
+				response: {
+					status: 403,
+					text: JSON.stringify({ code: "personal_auth_required" }),
+				},
+				expectedKind: "failed",
+			},
+		];
+
+		for (const scenario of scenarios) {
+			const h = harness(async () => scenario.response);
+			const outcome = await dictate(RECORDING, h.deps);
+			expect(outcome.kind, scenario.name).toBe(scenario.expectedKind);
+			expect(h.discarded, scenario.name).toBe(1);
+			expect(h.order, scenario.name).toEqual(["transcribe", "discard"]);
+		}
+	});
 });

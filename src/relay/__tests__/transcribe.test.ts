@@ -76,10 +76,33 @@ describe("RelayEndpoints.transcribe", () => {
 		expect(request.multipart).toBeInstanceOf(FormData);
 		expect(request.body).toBeUndefined();
 		const accept = [...(request.accept ?? [])].sort();
-		expect(accept).toEqual([402, 413, 422, 500, 502, 503].sort());
+		expect(accept).toEqual(
+			[400, 402, 403, 404, 409, 413, 422, 429, 500, 502, 503].sort(),
+		);
 		/* `401` is deliberately NOT accepted: the transport's taxonomy must raise
 		 * it so the shared reload rule runs once. */
 		expect(request.accept ?? []).not.toContain(401);
+	});
+
+	it("returns Voice Lock 403 personal_auth_required and 503 isolation_unavailable as data", async () => {
+		for (const [status, code] of [
+			[403, "personal_auth_required"],
+			[503, "isolation_unavailable"],
+		] as const) {
+			const body = JSON.stringify({ error: "Voice Lock refused", code });
+			const fetchImpl = (async () =>
+				new Response(body, {
+					status,
+					headers: { "content-type": "application/json" },
+				})) as unknown as typeof globalThis.fetch;
+			const endpoints = new RelayEndpoints(
+				new RelayHttpClient({ baseUrl: BASE, auth: () => auth, fetchImpl }),
+			);
+			expect(await endpoints.transcribe({ audio: new Blob(["x"]) })).toEqual({
+				status,
+				text: body,
+			});
+		}
 	});
 
 	it("returns the status and body for a refusal rather than throwing", async () => {

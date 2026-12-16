@@ -125,3 +125,309 @@ describe("transcribeOutcome", () => {
 		});
 	});
 });
+
+describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
+	it("treats no_target_speech as a clean terminal filtered_empty outcome, never an error", () => {
+		const outcome = transcribeOutcome(
+			200,
+			JSON.stringify({
+				text: "",
+				provider: "elevenlabs",
+				model: "scribe_v3",
+				path: "provider_stt_radient",
+				speaker_isolation: {
+					applied: true,
+					mode: "voiceprint",
+					outcome: "no_target_speech",
+					degraded: false,
+					background_words_filtered: 22,
+				},
+			}),
+		);
+		expect(outcome).toEqual({
+			kind: "filtered_empty",
+			reason: "no_target_speech",
+			sentence: "Only background speech detected",
+			backgroundWordsFiltered: 22,
+		});
+	});
+
+	it("never inserts text on no_target_speech even if a server echoed non-empty text", () => {
+		const outcome = transcribeOutcome(
+			200,
+			JSON.stringify({
+				text: "leaked bystander words",
+				path: "provider_stt_radient",
+				speaker_isolation: {
+					applied: true,
+					mode: "voiceprint",
+					outcome: "no_target_speech",
+					degraded: false,
+					background_words_filtered: 3,
+				},
+			}),
+		);
+		expect(outcome).toEqual({
+			kind: "filtered_empty",
+			reason: "no_target_speech",
+			sentence: STT_COPY.noTargetSpeech,
+			backgroundWordsFiltered: 3,
+		});
+	});
+
+	it("treats insufficient_audio cleanly without erroring", () => {
+		const outcome = transcribeOutcome(
+			200,
+			JSON.stringify({
+				text: "",
+				path: "provider_stt_radient",
+				speaker_isolation: {
+					applied: true,
+					mode: "voiceprint",
+					outcome: "insufficient_audio",
+					degraded: false,
+					background_words_filtered: 0,
+				},
+			}),
+		);
+		expect(outcome).toEqual({
+			kind: "filtered_empty",
+			reason: "insufficient_audio",
+			sentence: "Speech too short to verify voice",
+			backgroundWordsFiltered: 0,
+		});
+	});
+
+	it("parses matched transcript with background_words_filtered metadata", () => {
+		const outcome = transcribeOutcome(
+			200,
+			JSON.stringify({
+				text: "Open the settings panel.",
+				provider: "elevenlabs",
+				model: "scribe_v3",
+				path: "provider_stt_radient",
+				speaker_isolation: {
+					applied: true,
+					mode: "voiceprint",
+					outcome: "matched",
+					degraded: false,
+					background_words_filtered: 17,
+				},
+			}),
+		);
+		expect(outcome).toEqual({
+			kind: "transcript",
+			text: "Open the settings panel.",
+			path: "provider_stt_radient",
+			speakerIsolation: {
+				applied: true,
+				mode: "voiceprint",
+				outcome: "matched",
+				degraded: false,
+				backgroundWordsFiltered: 17,
+			},
+		});
+	});
+
+	it("accepts first_speaker matched transcripts cleanly", () => {
+		const outcome = transcribeOutcome(
+			200,
+			JSON.stringify({
+				text: "check deployment",
+				path: "provider_stt_elevenlabs",
+				speaker_isolation: {
+					applied: true,
+					mode: "first_speaker",
+					outcome: "matched",
+					degraded: false,
+					background_words_filtered: 5,
+				},
+			}),
+		);
+		expect(outcome).toEqual({
+			kind: "transcript",
+			text: "check deployment",
+			path: "provider_stt_elevenlabs",
+			speakerIsolation: {
+				applied: true,
+				mode: "first_speaker",
+				outcome: "matched",
+				degraded: false,
+				backgroundWordsFiltered: 5,
+			},
+		});
+	});
+
+	it("attaches a visible pre-insertion degradedWarning on degraded_passthrough", () => {
+		const outcome = transcribeOutcome(
+			200,
+			JSON.stringify({
+				text: "deploy the fix",
+				path: "provider_stt_radient",
+				speaker_isolation: {
+					applied: false,
+					mode: "voiceprint",
+					outcome: "degraded_passthrough",
+					degraded: true,
+					background_words_filtered: 0,
+				},
+			}),
+		);
+		expect(outcome).toEqual({
+			kind: "transcript",
+			text: "deploy the fix",
+			path: "provider_stt_radient",
+			speakerIsolation: {
+				applied: false,
+				mode: "voiceprint",
+				outcome: "degraded_passthrough",
+				degraded: true,
+				backgroundWordsFiltered: 0,
+			},
+			degradedWarning: "Voice Lock unavailable — unfiltered dictation",
+		});
+	});
+
+	it("returns empty on degraded_passthrough when text is blank", () => {
+		expect(
+			transcribeOutcome(
+				200,
+				JSON.stringify({
+					text: "   ",
+					path: "provider_stt_radient",
+					speaker_isolation: {
+						applied: false,
+						mode: "voiceprint",
+						outcome: "degraded_passthrough",
+						degraded: true,
+					},
+				}),
+			),
+		).toEqual({ kind: "empty" });
+	});
+
+	it("fails closed on malformed or contradictory speaker_isolation metadata", () => {
+		const badPayloads = [
+			// Non-boolean flags (truthy coercion must be refused)
+			{
+				applied: "true",
+				mode: "voiceprint",
+				outcome: "matched",
+				degraded: false,
+			},
+			// Contradictory applied + degraded
+			{ applied: true, mode: "voiceprint", outcome: "matched", degraded: true },
+			// Voiceprint unapplied and non-degraded
+			{
+				applied: false,
+				mode: "voiceprint",
+				outcome: "matched",
+				degraded: false,
+			},
+			// Unknown outcome under applied voiceprint
+			{
+				applied: true,
+				mode: "voiceprint",
+				outcome: "bypassed",
+				degraded: false,
+			},
+			// Mode none claiming applied=true
+			{ applied: true, mode: "none", outcome: "matched", degraded: false },
+			// Missing required fields
+			{ applied: true, degraded: false },
+			// Primitive instead of object
+			"voiceprint",
+		];
+		for (const speaker_isolation of badPayloads) {
+			expect(
+				transcribeOutcome(
+					200,
+					JSON.stringify({
+						text: "unverified text that must not insert",
+						path: "provider_stt_radient",
+						speaker_isolation,
+					}),
+				),
+			).toEqual({
+				kind: "failed",
+				code: "isolation_unacknowledged",
+				sentence: STT_COPY.isolationUnacknowledged,
+			});
+		}
+	});
+
+	it("fails closed on 503 isolation_unavailable with clear actionable copy", () => {
+		expect(
+			transcribeOutcome(
+				503,
+				JSON.stringify({
+					code: "isolation_unavailable",
+					error: "upstream voiceprint service timed out",
+				}),
+			),
+		).toEqual({
+			kind: "failed",
+			code: "isolation_unavailable",
+			sentence: STT_COPY.isolationUnavailable,
+		});
+	});
+
+	it("fails closed on 403 personal_auth_required with clear actionable copy", () => {
+		expect(
+			transcribeOutcome(
+				403,
+				JSON.stringify({
+					error_code: "personal_auth_required",
+					error: "API keys cannot access biometric voice profiles",
+				}),
+			),
+		).toEqual({
+			kind: "failed",
+			code: "personal_auth_required",
+			sentence: STT_COPY.personalAuthRequired,
+		});
+	});
+
+	it("maps structured Voice Lock 400/404/409/502 codes to actionable copy", () => {
+		const cases = [
+			[404, "voice_profile_not_found", STT_COPY.profileNotFound],
+			[
+				409,
+				"voice_profile_recalibration_required",
+				STT_COPY.profileRecalibrationRequired,
+			],
+			[400, "audio_duration_exceeded", STT_COPY.audioDurationExceeded],
+			[
+				400,
+				"speaker_isolation_unsupported_provider",
+				STT_COPY.unsupportedProvider,
+			],
+			[400, "speaker_isolation_unsupported_model", STT_COPY.unsupportedModel],
+			[502, "isolation_unacknowledged", STT_COPY.isolationUnacknowledged],
+		] as const;
+		for (const [status, code, sentence] of cases) {
+			expect(
+				transcribeOutcome(status, JSON.stringify({ code, error: "raw" })),
+			).toEqual({
+				kind: "failed",
+				code,
+				sentence,
+			});
+		}
+	});
+
+	it("reads nested FastAPI detail.error_code envelopes on Voice Lock refusals", () => {
+		expect(
+			transcribeOutcome(
+				403,
+				JSON.stringify({
+					detail: { error_code: "personal_auth_required" },
+				}),
+			),
+		).toEqual({
+			kind: "failed",
+			code: "personal_auth_required",
+			sentence: STT_COPY.personalAuthRequired,
+		});
+	});
+});

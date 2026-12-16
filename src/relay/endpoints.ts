@@ -195,9 +195,14 @@ export interface TranscribeResponse {
 }
 
 /** The statuses `POST /api/transcribe` can answer with that carry a sentence the
- *  app reads rather than a transport failure. `401` is deliberately absent: it is
- *  the shared reload rule, and the transport's own taxonomy must raise it. */
-const TRANSCRIBE_READ_STATUSES = [402, 413, 422, 500, 502, 503] as const;
+ *  app reads rather than a transport failure — including Voice Lock's terminal
+ *  fail-closed refusals (400 duration/provider/model, 403 personal_auth_required,
+ *  404 voice_profile_not_found, 409 voice_profile_recalibration_required,
+ *  429 rate_limited, 503 isolation_unavailable). `401` is deliberately absent:
+ *  it is the shared reload rule, and the transport's own taxonomy must raise it. */
+const TRANSCRIBE_READ_STATUSES = [
+	400, 402, 403, 404, 409, 413, 422, 429, 500, 502, 503,
+] as const;
 
 /** True for a `Blob`, the one arm that wants a filename argument. A `Blob`
  *  answers `arrayBuffer`; the RN descriptor and the bytes part do not — that is

@@ -5,6 +5,7 @@ import {
 	type DictationEvent,
 	type DictationSnapshot,
 	dictationStatusLine,
+	dictationWarningLine,
 	IDLE_DICTATION,
 	MIC_HINT,
 	mayStartDictation,
@@ -307,7 +308,11 @@ describe("a start that fails rests on the dictation row (design D6 / UX U6 / QA 
 const RESTING: DictationSnapshot[] = (
 	[
 		"added",
+		"added-filtered",
+		"added-degraded",
 		"empty",
+		"no-target-speech",
+		"insufficient-audio",
 		"discarded",
 		"unavailable",
 		"blocked",
@@ -354,5 +359,40 @@ describe("a resting line ends when the reader moves on (issue #323)", () => {
 			state: IDLE_DICTATION,
 			effects: [],
 		});
+	});
+});
+
+describe("Voice Lock resting outcomes and degraded warning line (RFC §10.1)", () => {
+	it("announces each Voice Lock resting outcome with exact RFC copy", () => {
+		expect(
+			dictationStatusLine({ phase: "idle", outcome: "no-target-speech" }),
+		).toBe("Only background speech detected");
+		expect(
+			dictationStatusLine({ phase: "idle", outcome: "insufficient-audio" }),
+		).toBe("Speech too short to verify voice");
+		expect(
+			dictationStatusLine({ phase: "idle", outcome: "added-filtered" }),
+		).toBe("Transcript added · Ignored background speech");
+		expect(
+			dictationStatusLine({ phase: "idle", outcome: "added-degraded" }),
+		).toBe("Voice Lock unavailable — unfiltered dictation");
+	});
+
+	it("surfaces dictationWarningLine ONLY on idle added-degraded", () => {
+		expect(
+			dictationWarningLine({ phase: "idle", outcome: "added-degraded" }),
+		).toBe("Voice Lock unavailable — unfiltered dictation");
+		for (const state of [
+			IDLE_DICTATION,
+			starting,
+			recording,
+			transcribing,
+			{ phase: "idle", outcome: "added" } as DictationSnapshot,
+			{ phase: "idle", outcome: "added-filtered" } as DictationSnapshot,
+			{ phase: "idle", outcome: "no-target-speech" } as DictationSnapshot,
+			{ phase: "idle", outcome: "insufficient-audio" } as DictationSnapshot,
+		]) {
+			expect(dictationWarningLine(state)).toBeNull();
+		}
 	});
 });
