@@ -21,8 +21,11 @@ const HOME = source("../../home/home.tsx");
 const ONE_LICENCE =
 	/const skillsAvailable = capabilities\.skill_invocation\?\.available === true;/;
 const FLAG_FROM_LICENCE = /expandSkills: skillsAvailable,/;
-const HOOK_FROM_LICENCE = /available: skillsAvailable,/;
-const FIELD_USES_TRAY = /onDraftChange=\{skills\.onChangeText\}/;
+const HOOK_FROM_LICENCE = /available: !reply && skillsAvailable,/;
+const EXPANSION_FROM_LICENCE =
+	/wantsSkillExpansion\(\{\s*available: !reply && expandSkills && jobId === null,/;
+const FIELD_USES_TRAY =
+	/onDraftChange=\{reply \? composer\.setDraft : skills\.onChangeText\}/;
 const SELECTION_PASSTHROUGH =
 	/onSelectionChange=\{skills\?\.onSelectionChange\}\s*selection=\{skills\?\.selection\}/;
 const TRAY_RENDERED = /<SkillTray\s+rows=\{skills\.rows\}/;
@@ -37,8 +40,9 @@ describe("the session screen", () => {
 		expect(SESSION).toMatch(ONE_LICENCE);
 		expect(SESSION).toMatch(FLAG_FROM_LICENCE);
 		expect(SESSION).toMatch(HOOK_FROM_LICENCE);
+		expect(source("../use-composer.ts")).toMatch(EXPANSION_FROM_LICENCE);
 	});
-	it("routes the field's edits through the one tray hook (skills and commands)", () => {
+	it("routes ordinary edits through the shared tray and replies directly to the composer", () => {
 		expect(SESSION).toMatch(FIELD_USES_TRAY);
 	});
 });

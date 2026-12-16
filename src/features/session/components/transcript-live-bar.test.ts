@@ -29,6 +29,7 @@ vi.mock("react-native", async () => {
 	const React = await import("react");
 	return {
 		Platform: { OS: "web" },
+		Text: ({ children }: { children?: React.ReactNode }) => children ?? null,
 		View: ({ children }: { children?: React.ReactNode }) => children ?? null,
 		FlatList: React.forwardRef(
 			(props: { ListFooterComponent?: React.ReactElement }, ref) => {

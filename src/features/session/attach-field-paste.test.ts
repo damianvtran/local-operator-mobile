@@ -87,9 +87,18 @@ describe("how the field paste is wired", () => {
 		expect(field).toContain("pastedImageUris(payload)");
 	});
 
-	it("hands the composer's host the field's pasted URIs, on Home and in a session", () => {
+	it("forwards image pastes on Home and in a session, but keeps replies text-only", () => {
 		const composer = read("./components/composer.tsx");
-		expect(composer).toContain("onPasteImages={onPasteImages}");
+		// Keep the native wrapper (and its TextInput) mounted even in reply mode.
+		expect(composer).toContain(
+			"onPasteImages={replyMode ? () => {} : onPasteImages}",
+		);
+		expect(composer).toContain(
+			"const textOnly = mediaUnavailable || replyMode !== undefined;",
+		);
+		expect(composer).toContain(
+			'if (textOnly || Platform.OS !== "web") return;',
+		);
 		expect(read("../home/home.tsx")).toContain("onPasteImages={pasteImages}");
 		expect(read("../../../app/(app)/session/[id].tsx")).toContain(
 			"onPasteImages={composer.pasteImages}",

@@ -21,13 +21,23 @@ describe("slash commands use the skill tray", () => {
 	it("feeds the held command catalogue to the tray and the send path", () => {
 		const screen = read("../../../app/(app)/session/[id].tsx");
 		expect(screen).toContain(
-			'controlPolicy.allows("slash") && composer.images.length === 0',
+			'commands: !reply && controlPolicy.allows("slash") && composer.images.length === 0 ? runtime.commands : []',
 		);
 		expect(screen).toContain("commands: runtime.commands,");
+		// A leading slash in a reply is neither a refused nor a runnable command.
+		const hook = read("./use-composer.ts");
+		expect(hook).toContain(
+			"!reply && slashRefusal !== null && draftImages.length === 0 && parseKnownSlashDraft(trimmed, commands) !== null",
+		);
+		expect(hook).toContain(
+			"!reply && payloadImages === undefined && jobId === null ? parseKnownSlashDraft(trimmed, commands) : null",
+		);
 	});
-	it("routes the field's edits through the tray hook", () => {
+	it("routes only ordinary field edits through the tray hook", () => {
 		const screen = read("../../../app/(app)/session/[id].tsx");
-		expect(screen).toContain("onDraftChange={skills.onChangeText}");
+		expect(screen).toContain(
+			"onDraftChange={reply ? composer.setDraft : skills.onChangeText}",
+		);
 		expect(screen).not.toContain("useSlashPicker");
 	});
 	it("no longer mounts the Commands sheet", () => {
