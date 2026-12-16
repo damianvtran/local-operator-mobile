@@ -132,6 +132,10 @@ import type {
 	TransferReceipt,
 	UnchangedFramePayload,
 	UnreadBlock,
+	VoiceLockConfig,
+	VoiceProfile,
+	VoiceProfileSampleResponse,
+	VoiceProfilesResponse,
 } from "./types.gen";
 
 /* ---------------------------------------------------------------- primitives */
@@ -1514,6 +1518,11 @@ export const capabilitiesSchema = z.looseObject({
 	lazy_tool_details: versionedCapabilitySchema.optional(),
 	/** Incremental list SSE deltas (`?delta=1`). */
 	list_delta: versionedCapabilitySchema.optional(),
+	/** Mobile Voice Lock calibration routes (`GET /api/voice-profiles` and
+	 *  `POST /api/voice-profiles/{profile_id}/samples`). Strictly additive and
+	 *  never defaulted: absence is an older relay, so Settings renders nothing
+	 *  and sends zero requests. */
+	voice_profiles: z.number().int().positive().optional(),
 });
 
 /** The frame-level unread aggregate (push/ack-sync S1, ADR 0006 §1.1).
@@ -2458,6 +2467,36 @@ export const guardConsentAnswerSchema = z.looseObject({
 	tenant: z.string(),
 });
 
+/** Voice Lock enrolled profile metadata (`GET /api/voice-profiles` and
+ *  `POST /api/voice-profiles/{profile_id}/samples`). Loose at the object
+ *  boundary so future additive fields survive while required identifiers and
+ *  counts stay strictly typed. */
+export const VoiceProfileSchema = z.looseObject({
+	id: nonEmpty,
+	label: z.string(),
+	sensitivity: z.string(),
+	is_default: z.boolean(),
+	vector_count: z.number().int().nonnegative(),
+	created_at: z.string().nullable().optional(),
+	updated_at: z.string().nullable().optional(),
+});
+
+export const VoiceLockConfigSchema = z.looseObject({
+	mode: nonEmpty,
+	profile_id: z.string(),
+	sensitivity: nonEmpty,
+});
+
+export const VoiceProfilesResponseSchema = z.looseObject({
+	profiles: z.array(VoiceProfileSchema),
+	voice_lock: VoiceLockConfigSchema,
+	max_samples_per_profile: z.number().int().positive(),
+});
+
+export const VoiceProfileSampleResponseSchema = z.looseObject({
+	profile: VoiceProfileSchema,
+});
+
 /** Specific safe setting only, never a generic config mutation capability.
  * The backend owns policy choices, labels and defaults, including additions.
  * Refuse inconsistent/missing metadata rather than invent a saved phone value. */
@@ -2885,6 +2924,8 @@ export const SCHEMAS = {
 	libraryTags: libraryTagsResponseSchema,
 	libraryTag: libraryTagResponseSchema,
 	libraryChat: libraryChatResponseSchema,
+	voiceProfiles: VoiceProfilesResponseSchema,
+	voiceProfileSample: VoiceProfileSampleResponseSchema,
 } as const;
 
 export type SchemaRegistry = typeof SCHEMAS;
@@ -3070,6 +3111,8 @@ type WireMirror = {
 	sessionsDelta: SessionsDeltaPayload;
 	entryDetails: EntryDetailsResponse;
 	unchangedFrame: UnchangedFramePayload;
+	voiceProfiles: VoiceProfilesResponse;
+	voiceProfileSample: VoiceProfileSampleResponse;
 };
 
 /** `SCHEMAS` names deliberately outside the assertion, each the shape of a
@@ -3295,4 +3338,8 @@ export type {
 	TransferReceipt,
 	UnchangedFramePayload,
 	UnreadBlock,
+	VoiceLockConfig,
+	VoiceProfile,
+	VoiceProfileSampleResponse,
+	VoiceProfilesResponse,
 };

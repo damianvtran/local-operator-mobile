@@ -83,6 +83,7 @@ import { SidebarSettingsSection } from "./sidebar-section";
 import { themeModeOptions } from "./theme-picker-model";
 import { ThemeRow } from "./theme-row";
 import { useRefusalReveal } from "./use-refusal-reveal";
+import { VoiceLockSection } from "./voice-lock-section";
 
 /**
  * Settings (docs/ux/flows.md § 10, F-10).
@@ -616,6 +617,12 @@ export default function Settings() {
 				<NotificationsSection />
 
 				<Divider />
+
+				{/* --------------------------------------------------------- voice lock
+				 *  Cross-device phone-mic calibration for Voice Lock. Carries its own
+				 *  trailing divider so older relays without `capabilities.voice_profiles`
+				 *  leave no empty band or double rule behind. */}
+				<VoiceLockSection />
 
 				{/* ------------------------------------------------------------ guard
 				 *  Radient Guard's host-level entry (RFC v0.9, slice M1). It carries

@@ -401,7 +401,7 @@ const NAMESPACES = [
 		name: "mobile.settings",
 		messages: settings,
 		context: settingsContext,
-		expected: 81, // O3-a +1: the Notifications section heading (80 + 1 = 81). Merge of origin/main (#258, 8ca71d54) into #261: the branch's 75 + main's 5 (80, counted over the merged en JSON). Branch: PR #261 round-1 remediation +1: Copy diagnostics' "Couldn't copy" state (74 + 1 = 75); M1 scope additions +4: Diagnostics tunnel id, tunnel address, Copy diagnostics and its copied state (70 + 4 = 74). Main: +4 the account card's `account.signed_in_radient` and the `sign_in_confirm` dialog (PR #258 R1 B1/m1); +1 `diagnostics.reason` (the raw stream-health reason row, Sherman's report). M3 S2b-1 +11: the own-tunnel section of Settings (59 + 11 = 70); +27: Settings screen literals keyed by the app/ scan (title, sections, rows, diagnostics, sign-out); +14: Settings expression literals (account card, status words, stream words, relay words)
+		expected: 121, // +40 voice_lock.* keys for cross-device mobile phone-mic calibration (81 + 40 = 121). O3-a +1: the Notifications section heading (80 + 1 = 81). Merge of origin/main (#258, 8ca71d54) into #261: the branch's 75 + main's 5 (80, counted over the merged en JSON). Branch: PR #261 round-1 remediation +1: Copy diagnostics' "Couldn't copy" state (74 + 1 = 75); M1 scope additions +4: Diagnostics tunnel id, tunnel address, Copy diagnostics and its copied state (70 + 4 = 74). Main: +4 the account card's `account.signed_in_radient` and the `sign_in_confirm` dialog (PR #258 R1 B1/m1); +1 `diagnostics.reason` (the raw stream-health reason row, Sherman's report). M3 S2b-1 +11: the own-tunnel section of Settings (59 + 11 = 70); +27: Settings screen literals keyed by the app/ scan (title, sections, rows, diagnostics, sign-out); +14: Settings expression literals (account card, status words, stream words, relay words)
 	},
 	{
 		/* The conversations drawer's View options (TestFlight 906): the desktop's
@@ -671,6 +671,10 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 	fr: {
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
+		"mobile.settings.voice_lock.section_title":
+			"Voice Lock is the product feature name, kept in Latin script in every locale; surrounding Settings copy is localized.",
+		"mobile.settings.voice_lock.mode_label":
+			"« Mode » is the exact French cognate for the Voice Lock mode row label; identical spelling is idiomatic, not an English fallback.",
 		"mobile.session.inline_chart.total":
 			"« Total » is the French word for a sum (stacked-chart tooltip row, donut centre caption), spelled as in English; identical spelling is idiomatic, not an English fallback.",
 		"mobile.session.image_gallery.image":
@@ -817,6 +821,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Personal is the Spanish adjective for the personal account option (cuenta personal), spelled exactly as in English.",
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
+		"mobile.settings.voice_lock.section_title":
+			"Voice Lock is the product feature name, kept in Latin script in every locale; surrounding Settings copy is localized.",
 		"mobile.session.inline_chart.total":
 			"«Total» is the Spanish word for a sum (stacked-chart tooltip row, donut centre caption), spelled as in English; identical spelling is idiomatic, not an English fallback.",
 		"mobile.settings.account.app_name":
@@ -866,6 +872,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 	"zh-CN": {
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
+		"mobile.settings.voice_lock.section_title":
+			"Voice Lock is the product feature name, kept in Latin script in every locale; surrounding Settings copy is localized.",
 		"mobile.settings.account.app_name":
 			"Local Operator is the product name, kept in Latin script in every locale (glossary: never translated); audited as required in the M2 expression-literal wave.",
 		"mobile.team_bridge.title":
@@ -894,6 +902,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 	ru: {
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
+		"mobile.settings.voice_lock.section_title":
+			"Voice Lock is the product feature name, kept in Latin script in every locale; surrounding Settings copy is localized.",
 		"mobile.settings.account.app_name":
 			"Local Operator is the product name, kept in Latin script in every locale (glossary: never translated); audited as required in the M2 expression-literal wave.",
 		"mobile.team_bridge.profile.name_with_owner":
@@ -933,6 +943,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 	vi: {
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
+		"mobile.settings.voice_lock.section_title":
+			"Voice Lock is the product feature name, kept in Latin script in every locale; surrounding Settings copy is localized.",
 		"mobile.settings.account.app_name":
 			"Local Operator is the product name, kept in Latin script in every locale (glossary: never translated); audited as required in the M2 expression-literal wave.",
 		"mobile.session.video.title_fallback":
@@ -984,6 +996,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 	hi: {
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
+		"mobile.settings.voice_lock.section_title":
+			"Voice Lock is the product feature name, kept in Latin script in every locale; surrounding Settings copy is localized.",
 		"mobile.settings.account.app_name":
 			"Local Operator is the product name, kept in Latin script in every locale (glossary: never translated); audited as required in the M2 expression-literal wave.",
 		"mobile.team_bridge.profile.name_with_owner":
@@ -1025,6 +1039,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 	ur: {
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
+		"mobile.settings.voice_lock.section_title":
+			"Voice Lock is the product feature name, kept in Latin script in every locale; surrounding Settings copy is localized.",
 		"mobile.settings.account.app_name":
 			"Local Operator is the product name, kept in Latin script in every locale (glossary: never translated); audited as required in the M2 expression-literal wave.",
 		"mobile.team_bridge.profile.name_with_owner":

@@ -322,5 +322,165 @@
 	"mobile.settings.section.notifications": {
 		"role": "heading",
 		"note": "Settings section heading above the notification permission state and preferences. Same register as the other Settings section headings (Connection, Appearance, About). ~20 characters. No placeholders."
+	},
+	"mobile.settings.voice_lock.section_title": {
+		"role": "heading",
+		"note": "Section heading on Settings for Voice Lock phone-microphone calibration. 'Voice Lock' is a proper product feature name; keep it verbatim in Latin script across locales."
+	},
+	"mobile.settings.voice_lock.loading": {
+		"role": "status",
+		"note": "Calm loading line shown while Settings fetches the user's Voice Lock status and active voice profile from the connected computer."
+	},
+	"mobile.settings.voice_lock.load_error": {
+		"role": "status",
+		"note": "Calm error sentence shown when Settings could not load Voice Lock details from the connected computer, paired with a Try again button."
+	},
+	"mobile.settings.voice_lock.mode_label": {
+		"role": "meta",
+		"note": "Short row label beside the active Voice Lock mode value (My voice only, First speaker, or Off). One word, no colon."
+	},
+	"mobile.settings.voice_lock.mode_voiceprint": {
+		"role": "status",
+		"note": "Human label for Voice Lock's voiceprint mode, meaning only the enrolled speaker's voice is transcribed."
+	},
+	"mobile.settings.voice_lock.mode_first_speaker": {
+		"role": "status",
+		"note": "Human label for Voice Lock's first_speaker mode, meaning only the first speaker heard in the clip is transcribed."
+	},
+	"mobile.settings.voice_lock.mode_off": {
+		"role": "status",
+		"note": "Human label for Voice Lock when speaker isolation is turned off."
+	},
+	"mobile.settings.voice_lock.default_profile_label": {
+		"role": "meta",
+		"note": "Fallback display name for an active voice profile whose label is empty."
+	},
+	"mobile.settings.voice_lock.profile_summary": {
+		"role": "status",
+		"note": "Summary line showing the active voice profile name and how many device microphone samples are enrolled out of the maximum allowed. Keep {label}, {samples}, and {maxSamples} intact."
+	},
+	"mobile.settings.voice_lock.setup_desktop_first": {
+		"role": "help",
+		"note": "Guidance shown when Voice Lock is supported on the computer but no voice profile is enrolled yet. Keep 'Voice Lock' and 'Local Operator Desktop' verbatim."
+	},
+	"mobile.settings.voice_lock.add_mic": {
+		"role": "button",
+		"note": "Button label in Settings that opens the modal sheet to record and append this phone's microphone sample to the active Voice Lock profile."
+	},
+	"mobile.settings.voice_lock.sample_added": {
+		"role": "status",
+		"note": "Success confirmation shown in Settings after this phone's microphone sample was added to the active voice profile."
+	},
+	"mobile.settings.voice_lock.sample_limit_note": {
+		"role": "help",
+		"note": "Calm note shown instead of the add-mic button when the active profile has already reached its sample limit. Keep {maxSamples} and 'Local Operator Desktop' intact."
+	},
+	"mobile.settings.voice_lock.recorder_unavailable": {
+		"role": "help",
+		"note": "Calm note shown on runtimes that cannot record audio natively (such as the web target), telling the user to add the microphone on their phone."
+	},
+	"mobile.settings.voice_lock.sheet_title": {
+		"role": "heading",
+		"note": "Title of the modal sheet that guides the user through recording a phone-microphone calibration sample for Voice Lock."
+	},
+	"mobile.settings.voice_lock.sheet_intro": {
+		"role": "help",
+		"note": "Short instruction at the top of the phone-mic calibration sheet telling the user to read the sample phrase aloud in their normal voice."
+	},
+	"mobile.settings.voice_lock.phrase_label": {
+		"role": "meta",
+		"note": "Small label above the calibration sentence card indicating the user should read the displayed sentence aloud."
+	},
+	"mobile.settings.voice_lock.calibration_phrase": {
+		"role": "help",
+		"note": "Natural spoken sentence the user reads aloud into their phone microphone to calibrate Voice Lock. Localize into natural speech of similar spoken length (about 5 to 8 seconds)."
+	},
+	"mobile.settings.voice_lock.start_recording": {
+		"role": "button",
+		"note": "Primary button inside the calibration sheet that begins recording the phone microphone sample."
+	},
+	"mobile.settings.voice_lock.stop_and_save": {
+		"role": "button",
+		"note": "Primary button inside the calibration sheet while recording that stops the microphone and uploads the sample."
+	},
+	"mobile.settings.voice_lock.starting_status": {
+		"role": "status",
+		"note": "Live status line shown briefly while the phone requests microphone access and prepares the native audio recorder."
+	},
+	"mobile.settings.voice_lock.recording_status": {
+		"role": "status",
+		"note": "Live status line shown beside the reactive waveform while the phone microphone is actively recording."
+	},
+	"mobile.settings.voice_lock.uploading_status": {
+		"role": "status",
+		"note": "Live status line and busy button label shown while the recorded phone-microphone sample is uploaded and validated."
+	},
+	"mobile.settings.voice_lock.elapsed_seconds": {
+		"role": "status",
+		"note": "Elapsed recording time out of the maximum sample length in seconds, shown beside the live waveform. Keep {seconds} and {maxSeconds} intact."
+	},
+	"mobile.settings.voice_lock.err_too_short": {
+		"role": "status",
+		"note": "Inline coaching message inside the calibration sheet when the server returns enrollment_too_short because the spoken clip was too brief."
+	},
+	"mobile.settings.voice_lock.err_too_long": {
+		"role": "status",
+		"note": "Inline coaching message inside the calibration sheet when the server returns enrollment_too_long because the clip exceeded the duration ceiling."
+	},
+	"mobile.settings.voice_lock.err_low_snr": {
+		"role": "status",
+		"note": "Inline coaching message inside the calibration sheet when the server returns enrollment_low_snr because ambient background noise was too loud."
+	},
+	"mobile.settings.voice_lock.err_clipped": {
+		"role": "status",
+		"note": "Inline coaching message inside the calibration sheet when the server returns enrollment_clipped because the microphone input peaked/distorted."
+	},
+	"mobile.settings.voice_lock.err_multi_speaker": {
+		"role": "status",
+		"note": "Inline coaching message inside the calibration sheet when the server returns enrollment_multi_speaker_detected because more than one person was heard."
+	},
+	"mobile.settings.voice_lock.err_audio_invalid": {
+		"role": "status",
+		"note": "Inline coaching message inside the calibration sheet when the server returns enrollment_audio_invalid or 422 because the clip could not be used."
+	},
+	"mobile.settings.voice_lock.err_sample_limit": {
+		"role": "status",
+		"note": "Inline message when the server returns sample_limit_reached because the profile already holds the maximum number of device samples. Keep 'Local Operator Desktop' verbatim."
+	},
+	"mobile.settings.voice_lock.err_profile_not_found": {
+		"role": "status",
+		"note": "Inline message when the server returns voice_profile_not_found because the active profile no longer exists. Keep 'Voice Lock' and 'Local Operator Desktop' verbatim."
+	},
+	"mobile.settings.voice_lock.err_recalibration_required": {
+		"role": "status",
+		"note": "Inline message when the server returns voice_profile_recalibration_required because the voice model upgraded and requires desktop recalibration."
+	},
+	"mobile.settings.voice_lock.err_personal_auth": {
+		"role": "status",
+		"note": "Inline message when the server returns 403 personal_auth_required because Voice Lock needs a personal Radient sign-in on the user's computer."
+	},
+	"mobile.settings.voice_lock.err_unavailable": {
+		"role": "status",
+		"note": "Inline message when the server returns 503 isolation_unavailable because Voice Lock is temporarily unavailable."
+	},
+	"mobile.settings.voice_lock.err_too_large": {
+		"role": "status",
+		"note": "Inline message when the server returns 413 because the recorded audio clip exceeded the upload size limit."
+	},
+	"mobile.settings.voice_lock.err_rate_limited": {
+		"role": "status",
+		"note": "Inline message when the server returns 429 because too many calibration attempts were sent in a short window."
+	},
+	"mobile.settings.voice_lock.err_mic_denied": {
+		"role": "status",
+		"note": "Inline message shown when the OS microphone permission was denied for Local Operator."
+	},
+	"mobile.settings.voice_lock.err_mic_failed": {
+		"role": "status",
+		"note": "Inline message shown when the phone's native microphone recorder could not start or produced an empty recording."
+	},
+	"mobile.settings.voice_lock.err_generic": {
+		"role": "status",
+		"note": "Fallback inline retry message when uploading the phone-microphone sample fails with an unexpected server or transport error."
 	}
 }

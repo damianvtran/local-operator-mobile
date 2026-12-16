@@ -1363,6 +1363,46 @@ export type CatalogueKey =
 	| "mobile.settings.theme.section_dark"
 	| "mobile.settings.theme.section_light"
 	| "mobile.settings.theme.title"
+	| "mobile.settings.voice_lock.add_mic"
+	| "mobile.settings.voice_lock.calibration_phrase"
+	| "mobile.settings.voice_lock.default_profile_label"
+	| "mobile.settings.voice_lock.elapsed_seconds"
+	| "mobile.settings.voice_lock.err_audio_invalid"
+	| "mobile.settings.voice_lock.err_clipped"
+	| "mobile.settings.voice_lock.err_generic"
+	| "mobile.settings.voice_lock.err_low_snr"
+	| "mobile.settings.voice_lock.err_mic_denied"
+	| "mobile.settings.voice_lock.err_mic_failed"
+	| "mobile.settings.voice_lock.err_multi_speaker"
+	| "mobile.settings.voice_lock.err_personal_auth"
+	| "mobile.settings.voice_lock.err_profile_not_found"
+	| "mobile.settings.voice_lock.err_rate_limited"
+	| "mobile.settings.voice_lock.err_recalibration_required"
+	| "mobile.settings.voice_lock.err_sample_limit"
+	| "mobile.settings.voice_lock.err_too_large"
+	| "mobile.settings.voice_lock.err_too_long"
+	| "mobile.settings.voice_lock.err_too_short"
+	| "mobile.settings.voice_lock.err_unavailable"
+	| "mobile.settings.voice_lock.load_error"
+	| "mobile.settings.voice_lock.loading"
+	| "mobile.settings.voice_lock.mode_first_speaker"
+	| "mobile.settings.voice_lock.mode_label"
+	| "mobile.settings.voice_lock.mode_off"
+	| "mobile.settings.voice_lock.mode_voiceprint"
+	| "mobile.settings.voice_lock.phrase_label"
+	| "mobile.settings.voice_lock.profile_summary"
+	| "mobile.settings.voice_lock.recorder_unavailable"
+	| "mobile.settings.voice_lock.recording_status"
+	| "mobile.settings.voice_lock.sample_added"
+	| "mobile.settings.voice_lock.sample_limit_note"
+	| "mobile.settings.voice_lock.section_title"
+	| "mobile.settings.voice_lock.setup_desktop_first"
+	| "mobile.settings.voice_lock.sheet_intro"
+	| "mobile.settings.voice_lock.sheet_title"
+	| "mobile.settings.voice_lock.start_recording"
+	| "mobile.settings.voice_lock.starting_status"
+	| "mobile.settings.voice_lock.stop_and_save"
+	| "mobile.settings.voice_lock.uploading_status"
 	| "mobile.sidebar.basis.created"
 	| "mobile.sidebar.basis.last_active"
 	| "mobile.sidebar.clock_hint"
@@ -2960,6 +3000,43 @@ export type NoParamKey =
 	| "mobile.settings.theme.search_label"
 	| "mobile.settings.theme.search_placeholder"
 	| "mobile.settings.theme.title"
+	| "mobile.settings.voice_lock.add_mic"
+	| "mobile.settings.voice_lock.calibration_phrase"
+	| "mobile.settings.voice_lock.default_profile_label"
+	| "mobile.settings.voice_lock.err_audio_invalid"
+	| "mobile.settings.voice_lock.err_clipped"
+	| "mobile.settings.voice_lock.err_generic"
+	| "mobile.settings.voice_lock.err_low_snr"
+	| "mobile.settings.voice_lock.err_mic_denied"
+	| "mobile.settings.voice_lock.err_mic_failed"
+	| "mobile.settings.voice_lock.err_multi_speaker"
+	| "mobile.settings.voice_lock.err_personal_auth"
+	| "mobile.settings.voice_lock.err_profile_not_found"
+	| "mobile.settings.voice_lock.err_rate_limited"
+	| "mobile.settings.voice_lock.err_recalibration_required"
+	| "mobile.settings.voice_lock.err_sample_limit"
+	| "mobile.settings.voice_lock.err_too_large"
+	| "mobile.settings.voice_lock.err_too_long"
+	| "mobile.settings.voice_lock.err_too_short"
+	| "mobile.settings.voice_lock.err_unavailable"
+	| "mobile.settings.voice_lock.load_error"
+	| "mobile.settings.voice_lock.loading"
+	| "mobile.settings.voice_lock.mode_first_speaker"
+	| "mobile.settings.voice_lock.mode_label"
+	| "mobile.settings.voice_lock.mode_off"
+	| "mobile.settings.voice_lock.mode_voiceprint"
+	| "mobile.settings.voice_lock.phrase_label"
+	| "mobile.settings.voice_lock.recorder_unavailable"
+	| "mobile.settings.voice_lock.recording_status"
+	| "mobile.settings.voice_lock.sample_added"
+	| "mobile.settings.voice_lock.section_title"
+	| "mobile.settings.voice_lock.setup_desktop_first"
+	| "mobile.settings.voice_lock.sheet_intro"
+	| "mobile.settings.voice_lock.sheet_title"
+	| "mobile.settings.voice_lock.start_recording"
+	| "mobile.settings.voice_lock.starting_status"
+	| "mobile.settings.voice_lock.stop_and_save"
+	| "mobile.settings.voice_lock.uploading_status"
 	| "mobile.sidebar.basis.created"
 	| "mobile.sidebar.basis.last_active"
 	| "mobile.sidebar.clock_hint"
@@ -4689,6 +4766,46 @@ export type MessageParams = {
 	"mobile.settings.theme.section_dark": { count: string | number };
 	"mobile.settings.theme.section_light": { count: string | number };
 	"mobile.settings.theme.title": NoParams;
+	"mobile.settings.voice_lock.add_mic": NoParams;
+	"mobile.settings.voice_lock.calibration_phrase": NoParams;
+	"mobile.settings.voice_lock.default_profile_label": NoParams;
+	"mobile.settings.voice_lock.elapsed_seconds": { maxSeconds: string | number; seconds: string | number };
+	"mobile.settings.voice_lock.err_audio_invalid": NoParams;
+	"mobile.settings.voice_lock.err_clipped": NoParams;
+	"mobile.settings.voice_lock.err_generic": NoParams;
+	"mobile.settings.voice_lock.err_low_snr": NoParams;
+	"mobile.settings.voice_lock.err_mic_denied": NoParams;
+	"mobile.settings.voice_lock.err_mic_failed": NoParams;
+	"mobile.settings.voice_lock.err_multi_speaker": NoParams;
+	"mobile.settings.voice_lock.err_personal_auth": NoParams;
+	"mobile.settings.voice_lock.err_profile_not_found": NoParams;
+	"mobile.settings.voice_lock.err_rate_limited": NoParams;
+	"mobile.settings.voice_lock.err_recalibration_required": NoParams;
+	"mobile.settings.voice_lock.err_sample_limit": NoParams;
+	"mobile.settings.voice_lock.err_too_large": NoParams;
+	"mobile.settings.voice_lock.err_too_long": NoParams;
+	"mobile.settings.voice_lock.err_too_short": NoParams;
+	"mobile.settings.voice_lock.err_unavailable": NoParams;
+	"mobile.settings.voice_lock.load_error": NoParams;
+	"mobile.settings.voice_lock.loading": NoParams;
+	"mobile.settings.voice_lock.mode_first_speaker": NoParams;
+	"mobile.settings.voice_lock.mode_label": NoParams;
+	"mobile.settings.voice_lock.mode_off": NoParams;
+	"mobile.settings.voice_lock.mode_voiceprint": NoParams;
+	"mobile.settings.voice_lock.phrase_label": NoParams;
+	"mobile.settings.voice_lock.profile_summary": { label: string | number; maxSamples: string | number; samples: string | number };
+	"mobile.settings.voice_lock.recorder_unavailable": NoParams;
+	"mobile.settings.voice_lock.recording_status": NoParams;
+	"mobile.settings.voice_lock.sample_added": NoParams;
+	"mobile.settings.voice_lock.sample_limit_note": { maxSamples: string | number };
+	"mobile.settings.voice_lock.section_title": NoParams;
+	"mobile.settings.voice_lock.setup_desktop_first": NoParams;
+	"mobile.settings.voice_lock.sheet_intro": NoParams;
+	"mobile.settings.voice_lock.sheet_title": NoParams;
+	"mobile.settings.voice_lock.start_recording": NoParams;
+	"mobile.settings.voice_lock.starting_status": NoParams;
+	"mobile.settings.voice_lock.stop_and_save": NoParams;
+	"mobile.settings.voice_lock.uploading_status": NoParams;
 	"mobile.sidebar.basis.created": NoParams;
 	"mobile.sidebar.basis.last_active": NoParams;
 	"mobile.sidebar.clock_hint": NoParams;
@@ -6542,6 +6659,46 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.settings.theme.section_dark": "Dark ({count})",
 	"mobile.settings.theme.section_light": "Light ({count})",
 	"mobile.settings.theme.title": "Theme",
+	"mobile.settings.voice_lock.add_mic": "Add this phone’s mic",
+	"mobile.settings.voice_lock.calibration_phrase": "“Show the recent updates for this workspace and highlight anything that still needs a decision.”",
+	"mobile.settings.voice_lock.default_profile_label": "My voice",
+	"mobile.settings.voice_lock.elapsed_seconds": "{seconds}s / {maxSeconds}s",
+	"mobile.settings.voice_lock.err_audio_invalid": "That recording couldn’t be used for calibration. Speak clearly into your phone and try again.",
+	"mobile.settings.voice_lock.err_clipped": "Your voice peaked the microphone. Hold the phone slightly further away and speak at a normal volume.",
+	"mobile.settings.voice_lock.err_generic": "Couldn’t save this phone’s microphone sample. Try again.",
+	"mobile.settings.voice_lock.err_low_snr": "Background noise was too loud. Move to a quieter spot or hold your phone a little closer, then try again.",
+	"mobile.settings.voice_lock.err_mic_denied": "Microphone access is turned off for Local Operator. Allow it in your phone’s settings, then try again.",
+	"mobile.settings.voice_lock.err_mic_failed": "Couldn’t start the microphone. Try again.",
+	"mobile.settings.voice_lock.err_multi_speaker": "More than one voice was heard. Record in a quiet spot where only you are speaking.",
+	"mobile.settings.voice_lock.err_personal_auth": "Voice Lock requires a personal Radient sign-in on your computer.",
+	"mobile.settings.voice_lock.err_profile_not_found": "That voice profile wasn’t found anymore. Check Voice Lock on Local Operator Desktop and try again.",
+	"mobile.settings.voice_lock.err_rate_limited": "Too many attempts right now. Wait a moment and try again.",
+	"mobile.settings.voice_lock.err_recalibration_required": "Your voice profile needs recalibration on Local Operator Desktop before adding a phone microphone.",
+	"mobile.settings.voice_lock.err_sample_limit": "This voice profile already has the maximum number of device samples. Manage samples on Local Operator Desktop.",
+	"mobile.settings.voice_lock.err_too_large": "That recording was too large to upload. Try a shorter clip.",
+	"mobile.settings.voice_lock.err_too_long": "That clip was too long. Keep it under 10 seconds and try again.",
+	"mobile.settings.voice_lock.err_too_short": "That clip was too short. Read the whole sentence aloud and try again.",
+	"mobile.settings.voice_lock.err_unavailable": "Voice Lock is temporarily unavailable. Try again in a moment.",
+	"mobile.settings.voice_lock.load_error": "Couldn’t load Voice Lock details right now.",
+	"mobile.settings.voice_lock.loading": "Checking Voice Lock…",
+	"mobile.settings.voice_lock.mode_first_speaker": "First speaker",
+	"mobile.settings.voice_lock.mode_label": "Mode",
+	"mobile.settings.voice_lock.mode_off": "Off",
+	"mobile.settings.voice_lock.mode_voiceprint": "My voice only",
+	"mobile.settings.voice_lock.phrase_label": "Read aloud",
+	"mobile.settings.voice_lock.profile_summary": "{label} · {samples} of {maxSamples} device samples",
+	"mobile.settings.voice_lock.recorder_unavailable": "Open Local Operator on your phone to add this device’s microphone.",
+	"mobile.settings.voice_lock.recording_status": "Listening…",
+	"mobile.settings.voice_lock.sample_added": "This phone’s microphone was added to your voice profile.",
+	"mobile.settings.voice_lock.sample_limit_note": "This voice profile already has all {maxSamples} device samples. Manage samples on Local Operator Desktop.",
+	"mobile.settings.voice_lock.section_title": "Voice Lock",
+	"mobile.settings.voice_lock.setup_desktop_first": "Set up Voice Lock on Local Operator Desktop first, then add this phone's microphone here so it recognizes you on mobile.",
+	"mobile.settings.voice_lock.sheet_intro": "Read the sentence below aloud in your normal voice so Voice Lock recognizes this phone’s microphone.",
+	"mobile.settings.voice_lock.sheet_title": "Add this phone’s mic",
+	"mobile.settings.voice_lock.start_recording": "Start recording",
+	"mobile.settings.voice_lock.starting_status": "Starting microphone…",
+	"mobile.settings.voice_lock.stop_and_save": "Stop & save",
+	"mobile.settings.voice_lock.uploading_status": "Saving microphone sample…",
 	"mobile.sidebar.basis.created": "Created",
 	"mobile.sidebar.basis.last_active": "Last active",
 	"mobile.sidebar.clock_hint": "Dates and ordering follow the selected clock.",
@@ -8380,6 +8537,46 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.settings.theme.section_dark": { role: "heading", note: "Section heading over the grid of dark themes. {count} is how many dark themes the section currently lists (after search). Rendered in uppercase in some scripts. No final full stop." },
 	"mobile.settings.theme.section_light": { role: "heading", note: "Section heading over the grid of light themes. {count} is how many light themes the section currently lists (after search). No final full stop." },
 	"mobile.settings.theme.title": { role: "heading", note: "Title of the Theme screen and the label of the Settings row that opens it. \"Theme\" means a colour scheme for the whole app. No final full stop." },
+	"mobile.settings.voice_lock.add_mic": { role: "button", note: "Button label in Settings that opens the modal sheet to record and append this phone's microphone sample to the active Voice Lock profile." },
+	"mobile.settings.voice_lock.calibration_phrase": { role: "help", note: "Natural spoken sentence the user reads aloud into their phone microphone to calibrate Voice Lock. Localize into natural speech of similar spoken length (about 5 to 8 seconds)." },
+	"mobile.settings.voice_lock.default_profile_label": { role: "meta", note: "Fallback display name for an active voice profile whose label is empty." },
+	"mobile.settings.voice_lock.elapsed_seconds": { role: "status", note: "Elapsed recording time out of the maximum sample length in seconds, shown beside the live waveform. Keep {seconds} and {maxSeconds} intact." },
+	"mobile.settings.voice_lock.err_audio_invalid": { role: "status", note: "Inline coaching message inside the calibration sheet when the server returns enrollment_audio_invalid or 422 because the clip could not be used." },
+	"mobile.settings.voice_lock.err_clipped": { role: "status", note: "Inline coaching message inside the calibration sheet when the server returns enrollment_clipped because the microphone input peaked/distorted." },
+	"mobile.settings.voice_lock.err_generic": { role: "status", note: "Fallback inline retry message when uploading the phone-microphone sample fails with an unexpected server or transport error." },
+	"mobile.settings.voice_lock.err_low_snr": { role: "status", note: "Inline coaching message inside the calibration sheet when the server returns enrollment_low_snr because ambient background noise was too loud." },
+	"mobile.settings.voice_lock.err_mic_denied": { role: "status", note: "Inline message shown when the OS microphone permission was denied for Local Operator." },
+	"mobile.settings.voice_lock.err_mic_failed": { role: "status", note: "Inline message shown when the phone's native microphone recorder could not start or produced an empty recording." },
+	"mobile.settings.voice_lock.err_multi_speaker": { role: "status", note: "Inline coaching message inside the calibration sheet when the server returns enrollment_multi_speaker_detected because more than one person was heard." },
+	"mobile.settings.voice_lock.err_personal_auth": { role: "status", note: "Inline message when the server returns 403 personal_auth_required because Voice Lock needs a personal Radient sign-in on the user's computer." },
+	"mobile.settings.voice_lock.err_profile_not_found": { role: "status", note: "Inline message when the server returns voice_profile_not_found because the active profile no longer exists. Keep 'Voice Lock' and 'Local Operator Desktop' verbatim." },
+	"mobile.settings.voice_lock.err_rate_limited": { role: "status", note: "Inline message when the server returns 429 because too many calibration attempts were sent in a short window." },
+	"mobile.settings.voice_lock.err_recalibration_required": { role: "status", note: "Inline message when the server returns voice_profile_recalibration_required because the voice model upgraded and requires desktop recalibration." },
+	"mobile.settings.voice_lock.err_sample_limit": { role: "status", note: "Inline message when the server returns sample_limit_reached because the profile already holds the maximum number of device samples. Keep 'Local Operator Desktop' verbatim." },
+	"mobile.settings.voice_lock.err_too_large": { role: "status", note: "Inline message when the server returns 413 because the recorded audio clip exceeded the upload size limit." },
+	"mobile.settings.voice_lock.err_too_long": { role: "status", note: "Inline coaching message inside the calibration sheet when the server returns enrollment_too_long because the clip exceeded the duration ceiling." },
+	"mobile.settings.voice_lock.err_too_short": { role: "status", note: "Inline coaching message inside the calibration sheet when the server returns enrollment_too_short because the spoken clip was too brief." },
+	"mobile.settings.voice_lock.err_unavailable": { role: "status", note: "Inline message when the server returns 503 isolation_unavailable because Voice Lock is temporarily unavailable." },
+	"mobile.settings.voice_lock.load_error": { role: "status", note: "Calm error sentence shown when Settings could not load Voice Lock details from the connected computer, paired with a Try again button." },
+	"mobile.settings.voice_lock.loading": { role: "status", note: "Calm loading line shown while Settings fetches the user's Voice Lock status and active voice profile from the connected computer." },
+	"mobile.settings.voice_lock.mode_first_speaker": { role: "status", note: "Human label for Voice Lock's first_speaker mode, meaning only the first speaker heard in the clip is transcribed." },
+	"mobile.settings.voice_lock.mode_label": { role: "meta", note: "Short row label beside the active Voice Lock mode value (My voice only, First speaker, or Off). One word, no colon." },
+	"mobile.settings.voice_lock.mode_off": { role: "status", note: "Human label for Voice Lock when speaker isolation is turned off." },
+	"mobile.settings.voice_lock.mode_voiceprint": { role: "status", note: "Human label for Voice Lock's voiceprint mode, meaning only the enrolled speaker's voice is transcribed." },
+	"mobile.settings.voice_lock.phrase_label": { role: "meta", note: "Small label above the calibration sentence card indicating the user should read the displayed sentence aloud." },
+	"mobile.settings.voice_lock.profile_summary": { role: "status", note: "Summary line showing the active voice profile name and how many device microphone samples are enrolled out of the maximum allowed. Keep {label}, {samples}, and {maxSamples} intact." },
+	"mobile.settings.voice_lock.recorder_unavailable": { role: "help", note: "Calm note shown on runtimes that cannot record audio natively (such as the web target), telling the user to add the microphone on their phone." },
+	"mobile.settings.voice_lock.recording_status": { role: "status", note: "Live status line shown beside the reactive waveform while the phone microphone is actively recording." },
+	"mobile.settings.voice_lock.sample_added": { role: "status", note: "Success confirmation shown in Settings after this phone's microphone sample was added to the active voice profile." },
+	"mobile.settings.voice_lock.sample_limit_note": { role: "help", note: "Calm note shown instead of the add-mic button when the active profile has already reached its sample limit. Keep {maxSamples} and 'Local Operator Desktop' intact." },
+	"mobile.settings.voice_lock.section_title": { role: "heading", note: "Section heading on Settings for Voice Lock phone-microphone calibration. 'Voice Lock' is a proper product feature name; keep it verbatim in Latin script across locales." },
+	"mobile.settings.voice_lock.setup_desktop_first": { role: "help", note: "Guidance shown when Voice Lock is supported on the computer but no voice profile is enrolled yet. Keep 'Voice Lock' and 'Local Operator Desktop' verbatim." },
+	"mobile.settings.voice_lock.sheet_intro": { role: "help", note: "Short instruction at the top of the phone-mic calibration sheet telling the user to read the sample phrase aloud in their normal voice." },
+	"mobile.settings.voice_lock.sheet_title": { role: "heading", note: "Title of the modal sheet that guides the user through recording a phone-microphone calibration sample for Voice Lock." },
+	"mobile.settings.voice_lock.start_recording": { role: "button", note: "Primary button inside the calibration sheet that begins recording the phone microphone sample." },
+	"mobile.settings.voice_lock.starting_status": { role: "status", note: "Live status line shown briefly while the phone requests microphone access and prepares the native audio recorder." },
+	"mobile.settings.voice_lock.stop_and_save": { role: "button", note: "Primary button inside the calibration sheet while recording that stops the microphone and uploads the sample." },
+	"mobile.settings.voice_lock.uploading_status": { role: "status", note: "Live status line and busy button label shown while the recorded phone-microphone sample is uploaded and validated." },
 	"mobile.sidebar.basis.created": { role: "button", note: "Clock option: when the conversation was started. Desktop: ui.chat.sidebar_view.created." },
 	"mobile.sidebar.basis.last_active": { role: "button", note: "Clock option: when the conversation last had activity. Desktop: ui.chat.sidebar_view.last_active." },
 	"mobile.sidebar.clock_hint": { role: "help", note: "One sentence under the clock choice explaining that it changes both the dates shown and the order. Desktop: ui.chat.sidebar_view.clock_hint." },
@@ -10232,6 +10429,46 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.settings.theme.section_dark": "Oscuros ({count})",
 		"mobile.settings.theme.section_light": "Claros ({count})",
 		"mobile.settings.theme.title": "Tema",
+		"mobile.settings.voice_lock.add_mic": "Añadir el micrófono de este teléfono",
+		"mobile.settings.voice_lock.calibration_phrase": "«Muestra las novedades recientes de este espacio de trabajo y destaca lo que todavía necesita una decisión.»",
+		"mobile.settings.voice_lock.default_profile_label": "Mi voz",
+		"mobile.settings.voice_lock.elapsed_seconds": "{seconds} s / {maxSeconds} s",
+		"mobile.settings.voice_lock.err_audio_invalid": "No se pudo usar esa grabación para la calibración. Habla con claridad en tu teléfono e inténtalo de nuevo.",
+		"mobile.settings.voice_lock.err_clipped": "Tu voz saturó el micrófono. Aleja un poco el teléfono y habla a un volumen normal.",
+		"mobile.settings.voice_lock.err_generic": "No se pudo guardar la muestra del micrófono de este teléfono. Inténtalo de nuevo.",
+		"mobile.settings.voice_lock.err_low_snr": "Había demasiado ruido de fondo. Ve a un lugar más tranquilo o acerca un poco más el teléfono e inténtalo de nuevo.",
+		"mobile.settings.voice_lock.err_mic_denied": "El acceso al micrófono está desactivado para Local Operator. Permítelo en los ajustes de tu teléfono e inténtalo de nuevo.",
+		"mobile.settings.voice_lock.err_mic_failed": "No se pudo iniciar el micrófono. Inténtalo de nuevo.",
+		"mobile.settings.voice_lock.err_multi_speaker": "Se escuchó más de una voz. Graba en un lugar tranquilo donde solo hables tú.",
+		"mobile.settings.voice_lock.err_personal_auth": "Voice Lock requiere una sesión personal de Radient en tu ordenador.",
+		"mobile.settings.voice_lock.err_profile_not_found": "Ya no se encontró ese perfil de voz. Revisa Voice Lock en Local Operator Desktop e inténtalo de nuevo.",
+		"mobile.settings.voice_lock.err_rate_limited": "Demasiados intentos en este momento. Espera un momento e inténtalo de nuevo.",
+		"mobile.settings.voice_lock.err_recalibration_required": "Tu perfil de voz necesita recalibrarse en Local Operator Desktop antes de añadir el micrófono de un teléfono.",
+		"mobile.settings.voice_lock.err_sample_limit": "Este perfil de voz ya tiene el número máximo de muestras de dispositivos. Administra las muestras en Local Operator Desktop.",
+		"mobile.settings.voice_lock.err_too_large": "Esa grabación era demasiado grande para subirla. Prueba con un clip más corto.",
+		"mobile.settings.voice_lock.err_too_long": "Esa grabación fue demasiado larga. Manténla por debajo de 10 segundos e inténtalo de nuevo.",
+		"mobile.settings.voice_lock.err_too_short": "Esa grabación fue demasiado corta. Lee toda la frase en voz alta e inténtalo de nuevo.",
+		"mobile.settings.voice_lock.err_unavailable": "Voice Lock no está disponible temporalmente. Inténtalo de nuevo en un momento.",
+		"mobile.settings.voice_lock.load_error": "No se pudieron cargar los detalles de Voice Lock en este momento.",
+		"mobile.settings.voice_lock.loading": "Comprobando Voice Lock…",
+		"mobile.settings.voice_lock.mode_first_speaker": "Primer hablante",
+		"mobile.settings.voice_lock.mode_label": "Modo",
+		"mobile.settings.voice_lock.mode_off": "Desactivado",
+		"mobile.settings.voice_lock.mode_voiceprint": "Solo mi voz",
+		"mobile.settings.voice_lock.phrase_label": "Lee en voz alta",
+		"mobile.settings.voice_lock.profile_summary": "{label} · {samples} de {maxSamples} muestras de dispositivos",
+		"mobile.settings.voice_lock.recorder_unavailable": "Abre Local Operator en tu teléfono para añadir el micrófono de este dispositivo.",
+		"mobile.settings.voice_lock.recording_status": "Escuchando…",
+		"mobile.settings.voice_lock.sample_added": "El micrófono de este teléfono se añadió a tu perfil de voz.",
+		"mobile.settings.voice_lock.sample_limit_note": "Este perfil de voz ya tiene las {maxSamples} muestras de dispositivos. Administra las muestras en Local Operator Desktop.",
+		"mobile.settings.voice_lock.section_title": "Voice Lock",
+		"mobile.settings.voice_lock.setup_desktop_first": "Configura Voice Lock primero en Local Operator Desktop y luego añade aquí el micrófono de este teléfono para que te reconozca en móvil.",
+		"mobile.settings.voice_lock.sheet_intro": "Lee en voz alta la frase siguiente con tu voz normal para que Voice Lock reconozca el micrófono de este teléfono.",
+		"mobile.settings.voice_lock.sheet_title": "Añadir el micrófono de este teléfono",
+		"mobile.settings.voice_lock.start_recording": "Iniciar grabación",
+		"mobile.settings.voice_lock.starting_status": "Iniciando micrófono…",
+		"mobile.settings.voice_lock.stop_and_save": "Detener y guardar",
+		"mobile.settings.voice_lock.uploading_status": "Guardando muestra del micrófono…",
 		"mobile.sidebar.basis.created": "Fecha de creación",
 		"mobile.sidebar.basis.last_active": "Última actividad",
 		"mobile.sidebar.clock_hint": "Las fechas y el orden siguen el reloj seleccionado.",
@@ -12068,6 +12305,46 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.settings.theme.section_dark": "Sombres ({count})",
 		"mobile.settings.theme.section_light": "Clairs ({count})",
 		"mobile.settings.theme.title": "Thème",
+		"mobile.settings.voice_lock.add_mic": "Ajouter le micro de ce téléphone",
+		"mobile.settings.voice_lock.calibration_phrase": "« Affiche les mises à jour récentes de cet espace de travail et souligne tout ce qui attend encore une décision. »",
+		"mobile.settings.voice_lock.default_profile_label": "Ma voix",
+		"mobile.settings.voice_lock.elapsed_seconds": "{seconds} s / {maxSeconds} s",
+		"mobile.settings.voice_lock.err_audio_invalid": "Cet enregistrement n’a pas pu être utilisé pour le calibrage. Parlez clairement dans votre téléphone et réessayez.",
+		"mobile.settings.voice_lock.err_clipped": "Votre voix a saturé le micro. Éloignez légèrement le téléphone et parlez à volume normal.",
+		"mobile.settings.voice_lock.err_generic": "Impossible d’enregistrer l’échantillon du micro de ce téléphone. Réessayez.",
+		"mobile.settings.voice_lock.err_low_snr": "Le bruit de fond était trop élevé. Placez-vous dans un endroit plus calme ou rapprochez légèrement le téléphone, puis réessayez.",
+		"mobile.settings.voice_lock.err_mic_denied": "L’accès au micro est désactivé pour Local Operator. Autorisez-le dans les réglages de votre téléphone, puis réessayez.",
+		"mobile.settings.voice_lock.err_mic_failed": "Impossible de démarrer le micro. Réessayez.",
+		"mobile.settings.voice_lock.err_multi_speaker": "Plusieurs voix ont été entendues. Enregistrez dans un endroit calme où vous êtes seul à parler.",
+		"mobile.settings.voice_lock.err_personal_auth": "Voice Lock nécessite une connexion Radient personnelle sur votre ordinateur.",
+		"mobile.settings.voice_lock.err_profile_not_found": "Ce profil vocal est introuvable. Vérifiez Voice Lock sur Local Operator Desktop et réessayez.",
+		"mobile.settings.voice_lock.err_rate_limited": "Trop de tentatives pour le moment. Patientez un instant puis réessayez.",
+		"mobile.settings.voice_lock.err_recalibration_required": "Votre profil vocal doit être recalibré sur Local Operator Desktop avant d’ajouter le micro d’un téléphone.",
+		"mobile.settings.voice_lock.err_sample_limit": "Ce profil vocal a déjà atteint le nombre maximal d’échantillons d’appareils. Gérez les échantillons sur Local Operator Desktop.",
+		"mobile.settings.voice_lock.err_too_large": "Cet enregistrement était trop volumineux pour être envoyé. Essayez un extrait plus court.",
+		"mobile.settings.voice_lock.err_too_long": "Cet extrait était trop long. Restez sous 10 secondes et réessayez.",
+		"mobile.settings.voice_lock.err_too_short": "Cet extrait était trop court. Lisez la phrase entière à voix haute et réessayez.",
+		"mobile.settings.voice_lock.err_unavailable": "Voice Lock est temporairement indisponible. Réessayez dans un instant.",
+		"mobile.settings.voice_lock.load_error": "Impossible de charger les détails de Voice Lock pour le moment.",
+		"mobile.settings.voice_lock.loading": "Vérification de Voice Lock…",
+		"mobile.settings.voice_lock.mode_first_speaker": "Premier locuteur",
+		"mobile.settings.voice_lock.mode_label": "Mode",
+		"mobile.settings.voice_lock.mode_off": "Désactivé",
+		"mobile.settings.voice_lock.mode_voiceprint": "Ma voix uniquement",
+		"mobile.settings.voice_lock.phrase_label": "À lire à voix haute",
+		"mobile.settings.voice_lock.profile_summary": "{label} · {samples} sur {maxSamples} échantillons d’appareils",
+		"mobile.settings.voice_lock.recorder_unavailable": "Ouvrez Local Operator sur votre téléphone pour ajouter le micro de cet appareil.",
+		"mobile.settings.voice_lock.recording_status": "Écoute…",
+		"mobile.settings.voice_lock.sample_added": "Le micro de ce téléphone a été ajouté à votre profil vocal.",
+		"mobile.settings.voice_lock.sample_limit_note": "Ce profil vocal contient déjà les {maxSamples} échantillons d’appareils. Gérez les échantillons sur Local Operator Desktop.",
+		"mobile.settings.voice_lock.section_title": "Voice Lock",
+		"mobile.settings.voice_lock.setup_desktop_first": "Configurez d’abord Voice Lock sur Local Operator Desktop, puis ajoutez ici le micro de ce téléphone pour qu’il vous reconnaisse sur mobile.",
+		"mobile.settings.voice_lock.sheet_intro": "Lisez la phrase ci-dessous à voix haute normalement afin que Voice Lock reconnaisse le micro de ce téléphone.",
+		"mobile.settings.voice_lock.sheet_title": "Ajouter le micro de ce téléphone",
+		"mobile.settings.voice_lock.start_recording": "Démarrer l’enregistrement",
+		"mobile.settings.voice_lock.starting_status": "Démarrage du micro…",
+		"mobile.settings.voice_lock.stop_and_save": "Arrêter et enregistrer",
+		"mobile.settings.voice_lock.uploading_status": "Enregistrement de l’échantillon…",
 		"mobile.sidebar.basis.created": "Créée le",
 		"mobile.sidebar.basis.last_active": "Dernière activité",
 		"mobile.sidebar.clock_hint": "Les dates et l’ordre suivent l’horloge sélectionnée.",
@@ -13904,6 +14181,46 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.settings.theme.section_dark": "गहरी ({count})",
 		"mobile.settings.theme.section_light": "हल्की ({count})",
 		"mobile.settings.theme.title": "थीम",
+		"mobile.settings.voice_lock.add_mic": "इस फ़ोन का माइक जोड़ें",
+		"mobile.settings.voice_lock.calibration_phrase": "“इस वर्कस्पेस के हाल के अपडेट दिखाएं और उन सभी बातों को चिह्नित करें जिन पर अभी निर्णय बाकी है।”",
+		"mobile.settings.voice_lock.default_profile_label": "मेरी आवाज़",
+		"mobile.settings.voice_lock.elapsed_seconds": "{seconds} सेकंड / {maxSeconds} सेकंड",
+		"mobile.settings.voice_lock.err_audio_invalid": "उस रिकॉर्डिंग का उपयोग कैलिब्रेशन के लिए नहीं किया जा सका। अपने फ़ोन में स्पष्ट बोलें और फिर से प्रयास करें।",
+		"mobile.settings.voice_lock.err_clipped": "आपकी आवाज़ माइक्रोफ़ोन पर बहुत तेज़ थी। फ़ोन को थोड़ा दूर रखें और सामान्य आवाज़ में बोलें।",
+		"mobile.settings.voice_lock.err_generic": "इस फ़ोन का माइक्रोफ़ोन नमूना सहेजा नहीं जा सका। फिर से प्रयास करें।",
+		"mobile.settings.voice_lock.err_low_snr": "पृष्ठभूमि का शोर बहुत अधिक था। किसी शांत जगह पर जाएं या फ़ोन थोड़ा पास रखें, फिर से प्रयास करें।",
+		"mobile.settings.voice_lock.err_mic_denied": "Local Operator के लिए माइक्रोफ़ोन अनुमति बंद है। अपने फ़ोन की सेटिंग में अनुमति दें और फिर से प्रयास करें।",
+		"mobile.settings.voice_lock.err_mic_failed": "माइक्रोफ़ोन शुरू नहीं हो सका। फिर से प्रयास करें।",
+		"mobile.settings.voice_lock.err_multi_speaker": "एक से अधिक आवाज़ें सुनाई दीं। किसी शांत जगह पर रिकॉर्ड करें जहाँ केवल आप बोल रहे हों।",
+		"mobile.settings.voice_lock.err_personal_auth": "Voice Lock के लिए आपके कंप्यूटर पर व्यक्तिगत Radient साइन-इन आवश्यक है।",
+		"mobile.settings.voice_lock.err_profile_not_found": "वह वॉइस प्रोफ़ाइल अब नहीं मिली। Local Operator Desktop पर Voice Lock जांचें और फिर से प्रयास करें।",
+		"mobile.settings.voice_lock.err_rate_limited": "अभी बहुत अधिक प्रयास हो चुके हैं। थोड़ा रुकें और फिर से प्रयास करें।",
+		"mobile.settings.voice_lock.err_recalibration_required": "फ़ोन का माइक्रोफ़ोन जोड़ने से पहले Local Operator Desktop पर अपनी वॉइस प्रोफ़ाइल को फिर से कैलिब्रेट करें।",
+		"mobile.settings.voice_lock.err_sample_limit": "इस वॉइस प्रोफ़ाइल में पहले से अधिकतम डिवाइस नमूने हैं। Local Operator Desktop पर नमूने प्रबंधित करें।",
+		"mobile.settings.voice_lock.err_too_large": "यह रिकॉर्डिंग अपलोड करने के लिए बहुत बड़ी थी। छोटी क्लिप आज़माएं।",
+		"mobile.settings.voice_lock.err_too_long": "यह क्लिप बहुत लंबी थी। इसे 10 सेकंड से कम रखें और फिर से प्रयास करें।",
+		"mobile.settings.voice_lock.err_too_short": "यह क्लिप बहुत छोटी थी। पूरा वाक्य ज़ोर से पढ़ें और फिर से प्रयास करें।",
+		"mobile.settings.voice_lock.err_unavailable": "Voice Lock अस्थायी रूप से अनुपलब्ध है। थोड़ी देर में फिर से प्रयास करें।",
+		"mobile.settings.voice_lock.load_error": "अभी Voice Lock विवरण लोड नहीं हो सके।",
+		"mobile.settings.voice_lock.loading": "Voice Lock जांचा जा रहा है…",
+		"mobile.settings.voice_lock.mode_first_speaker": "पहला वक्ता",
+		"mobile.settings.voice_lock.mode_label": "मोड",
+		"mobile.settings.voice_lock.mode_off": "बंद",
+		"mobile.settings.voice_lock.mode_voiceprint": "केवल मेरी आवाज़",
+		"mobile.settings.voice_lock.phrase_label": "ज़ोर से पढ़ें",
+		"mobile.settings.voice_lock.profile_summary": "{label} · {maxSamples} में से {samples} डिवाइस नमूने",
+		"mobile.settings.voice_lock.recorder_unavailable": "इस डिवाइस का माइक्रोफ़ोन जोड़ने के लिए अपने फ़ोन पर Local Operator खोलें।",
+		"mobile.settings.voice_lock.recording_status": "सुन रहा है…",
+		"mobile.settings.voice_lock.sample_added": "इस फ़ोन का माइक्रोफ़ोन आपकी वॉइस प्रोफ़ाइल में जोड़ दिया गया।",
+		"mobile.settings.voice_lock.sample_limit_note": "इस वॉइस प्रोफ़ाइल में पहले से सभी {maxSamples} डिवाइस नमूने हैं। Local Operator Desktop पर नमूने प्रबंधित करें।",
+		"mobile.settings.voice_lock.section_title": "Voice Lock",
+		"mobile.settings.voice_lock.setup_desktop_first": "पहले Local Operator Desktop पर Voice Lock सेट करें, फिर यहाँ इस फ़ोन का माइक्रोफ़ोन जोड़ें ताकि वह मोबाइल पर आपको पहचान सके।",
+		"mobile.settings.voice_lock.sheet_intro": "नीचे दिए गए वाक्य को अपनी सामान्य आवाज़ में ज़ोर से पढ़ें ताकि Voice Lock इस फ़ोन के माइक्रोफ़ोन को पहचान सके।",
+		"mobile.settings.voice_lock.sheet_title": "इस फ़ोन का माइक जोड़ें",
+		"mobile.settings.voice_lock.start_recording": "रिकॉर्डिंग शुरू करें",
+		"mobile.settings.voice_lock.starting_status": "माइक्रोफ़ोन शुरू हो रहा है…",
+		"mobile.settings.voice_lock.stop_and_save": "रोकें और सहेजें",
+		"mobile.settings.voice_lock.uploading_status": "माइक्रोफ़ोन नमूना सहेजा जा रहा है…",
 		"mobile.sidebar.basis.created": "बनने का समय",
 		"mobile.sidebar.basis.last_active": "आख़िरी गतिविधि",
 		"mobile.sidebar.clock_hint": "तारीख़ें और क्रम चुनी गई घड़ी के अनुसार हैं।",
@@ -15740,6 +16057,46 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.settings.theme.section_dark": "Тёмные ({count})",
 		"mobile.settings.theme.section_light": "Светлые ({count})",
 		"mobile.settings.theme.title": "Тема",
+		"mobile.settings.voice_lock.add_mic": "Добавить микрофон этого телефона",
+		"mobile.settings.voice_lock.calibration_phrase": "«Покажи последние обновления в этом рабочем пространстве и выдели всё, что ещё требует решения.»",
+		"mobile.settings.voice_lock.default_profile_label": "Мой голос",
+		"mobile.settings.voice_lock.elapsed_seconds": "{seconds} с / {maxSeconds} с",
+		"mobile.settings.voice_lock.err_audio_invalid": "Эту запись не удалось использовать для калибровки. Говорите чётко в телефон и попробуйте снова.",
+		"mobile.settings.voice_lock.err_clipped": "Голос перегрузил микрофон. Держите телефон чуть дальше и говорите с обычной громкостью.",
+		"mobile.settings.voice_lock.err_generic": "Не удалось сохранить образец микрофона этого телефона. Попробуйте снова.",
+		"mobile.settings.voice_lock.err_low_snr": "Слишком громкий фоновый шум. Перейдите в более тихое место или держите телефон чуть ближе и попробуйте снова.",
+		"mobile.settings.voice_lock.err_mic_denied": "Доступ к микрофону для Local Operator отключён. Разрешите его в настройках телефона и попробуйте снова.",
+		"mobile.settings.voice_lock.err_mic_failed": "Не удалось запустить микрофон. Попробуйте снова.",
+		"mobile.settings.voice_lock.err_multi_speaker": "Слышно больше одного голоса. Запишите в тихом месте, где говорите только вы.",
+		"mobile.settings.voice_lock.err_personal_auth": "Для Voice Lock требуется личный вход в Radient на вашем компьютере.",
+		"mobile.settings.voice_lock.err_profile_not_found": "Этот голосовой профиль больше не найден. Проверьте Voice Lock в Local Operator Desktop и попробуйте снова.",
+		"mobile.settings.voice_lock.err_rate_limited": "Слишком много попыток подряд. Подождите немного и попробуйте снова.",
+		"mobile.settings.voice_lock.err_recalibration_required": "Перед добавлением микрофона телефона нужно заново откалибровать голосовой профиль в Local Operator Desktop.",
+		"mobile.settings.voice_lock.err_sample_limit": "В этом голосовом профиле уже максимальное число образцов устройств. Управляйте образцами в Local Operator Desktop.",
+		"mobile.settings.voice_lock.err_too_large": "Запись слишком велика для отправки. Попробуйте более короткий фрагмент.",
+		"mobile.settings.voice_lock.err_too_long": "Запись получилась слишком длинной. Уложитесь в 10 секунд и попробуйте снова.",
+		"mobile.settings.voice_lock.err_too_short": "Запись получилась слишком короткой. Прочитайте всю фразу вслух и попробуйте снова.",
+		"mobile.settings.voice_lock.err_unavailable": "Voice Lock временно недоступен. Попробуйте снова через минуту.",
+		"mobile.settings.voice_lock.load_error": "Сейчас не удалось загрузить данные Voice Lock.",
+		"mobile.settings.voice_lock.loading": "Проверка Voice Lock…",
+		"mobile.settings.voice_lock.mode_first_speaker": "Первый говорящий",
+		"mobile.settings.voice_lock.mode_label": "Режим",
+		"mobile.settings.voice_lock.mode_off": "Выкл.",
+		"mobile.settings.voice_lock.mode_voiceprint": "Только мой голос",
+		"mobile.settings.voice_lock.phrase_label": "Прочитайте вслух",
+		"mobile.settings.voice_lock.profile_summary": "{label} · {samples} из {maxSamples} образцов устройств",
+		"mobile.settings.voice_lock.recorder_unavailable": "Откройте Local Operator на телефоне, чтобы добавить микрофон этого устройства.",
+		"mobile.settings.voice_lock.recording_status": "Слушаю…",
+		"mobile.settings.voice_lock.sample_added": "Микрофон этого телефона добавлен в ваш голосовой профиль.",
+		"mobile.settings.voice_lock.sample_limit_note": "В этом голосовом профиле уже сохранены все {maxSamples} образцов устройств. Управляйте образцами в Local Operator Desktop.",
+		"mobile.settings.voice_lock.section_title": "Voice Lock",
+		"mobile.settings.voice_lock.setup_desktop_first": "Сначала настройте Voice Lock в Local Operator Desktop, а затем добавьте здесь микрофон этого телефона, чтобы он узнавал вас на мобильном.",
+		"mobile.settings.voice_lock.sheet_intro": "Прочитайте вслух фразу ниже обычным голосом, чтобы Voice Lock запомнил микрофон этого телефона.",
+		"mobile.settings.voice_lock.sheet_title": "Добавить микрофон этого телефона",
+		"mobile.settings.voice_lock.start_recording": "Начать запись",
+		"mobile.settings.voice_lock.starting_status": "Запуск микрофона…",
+		"mobile.settings.voice_lock.stop_and_save": "Остановить и сохранить",
+		"mobile.settings.voice_lock.uploading_status": "Сохранение образца микрофона…",
 		"mobile.sidebar.basis.created": "Создано",
 		"mobile.sidebar.basis.last_active": "Последняя активность",
 		"mobile.sidebar.clock_hint": "Даты и порядок зависят от выбранного отсчёта времени.",
@@ -17576,6 +17933,46 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.settings.theme.section_dark": "گہرے ({count})",
 		"mobile.settings.theme.section_light": "روشن ({count})",
 		"mobile.settings.theme.title": "تھیم",
+		"mobile.settings.voice_lock.add_mic": "اس فون کا مائیک شامل کریں",
+		"mobile.settings.voice_lock.calibration_phrase": "”اس ورک اسپیس کی حالیہ اپ ڈیٹس دکھائیں اور ہر اس بات کو نمایاں کریں جس پر ابھی فیصلہ باقی ہے۔“",
+		"mobile.settings.voice_lock.default_profile_label": "میری آواز",
+		"mobile.settings.voice_lock.elapsed_seconds": "{seconds} سیکنڈ / {maxSeconds} سیکنڈ",
+		"mobile.settings.voice_lock.err_audio_invalid": "یہ ریکارڈنگ کیلیبریشن کے لیے استعمال نہیں کی جا سکی۔ اپنے فون میں واضح بولیں اور دوبارہ کوشش کریں۔",
+		"mobile.settings.voice_lock.err_clipped": "آپ کی آواز مائیکروفون پر بہت تیز تھی۔ فون تھوڑا دور رکھیں اور معمول کی آواز میں بولیں۔",
+		"mobile.settings.voice_lock.err_generic": "اس فون کے مائیکروفون کا نمونہ محفوظ نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
+		"mobile.settings.voice_lock.err_low_snr": "پس منظر کا شور بہت زیادہ تھا۔ کسی پرسکون جگہ پر جائیں یا فون تھوڑا قریب رکھیں، پھر دوبارہ کوشش کریں۔",
+		"mobile.settings.voice_lock.err_mic_denied": "Local Operator کے لیے مائیکروفون کی رسائی بند ہے۔ اپنے فون کی سیٹنگز میں اس کی اجازت دیں، پھر دوبارہ کوشش کریں۔",
+		"mobile.settings.voice_lock.err_mic_failed": "مائیکروفون شروع نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
+		"mobile.settings.voice_lock.err_multi_speaker": "ایک سے زیادہ آوازیں سنائی دیں۔ کسی پرسکون جگہ پر ریکارڈ کریں جہاں صرف آپ بول رہے ہوں۔",
+		"mobile.settings.voice_lock.err_personal_auth": "آپ کے کمپیوٹر پر Voice Lock کے لیے ذاتی Radient سائن ان ضروری ہے۔",
+		"mobile.settings.voice_lock.err_profile_not_found": "وہ وائس پروفائل اب نہیں ملا۔ Local Operator Desktop پر Voice Lock چیک کریں اور دوبارہ کوشش کریں۔",
+		"mobile.settings.voice_lock.err_rate_limited": "اس وقت بہت زیادہ کوششیں ہو چکی ہیں۔ تھوڑا انتظار کریں اور دوبارہ کوشش کریں۔",
+		"mobile.settings.voice_lock.err_recalibration_required": "فون کا مائیکروفون شامل کرنے سے پہلے Local Operator Desktop پر اپنے وائس پروفائل کو دوبارہ کیلیبریٹ کریں۔",
+		"mobile.settings.voice_lock.err_sample_limit": "اس وائس پروفائل میں پہلے سے زیادہ سے زیادہ ڈیوائس نمونے موجود ہیں۔ Local Operator Desktop پر نمونوں کا نظم کریں۔",
+		"mobile.settings.voice_lock.err_too_large": "یہ ریکارڈنگ اپ لوڈ کرنے کے لیے بہت بڑی تھی۔ مختصر کلپ آزمائیں۔",
+		"mobile.settings.voice_lock.err_too_long": "یہ کلپ بہت لمبا تھا۔ اسے 10 سیکنڈ سے کم رکھیں اور دوبارہ کوشش کریں۔",
+		"mobile.settings.voice_lock.err_too_short": "یہ کلپ بہت مختصر تھا۔ پورا جملہ بلند آواز سے پڑھیں اور دوبارہ کوشش کریں۔",
+		"mobile.settings.voice_lock.err_unavailable": "فی الحال Voice Lock دستیاب نہیں ہے۔ کچھ لمحے بعد دوبارہ کوشش کریں۔",
+		"mobile.settings.voice_lock.load_error": "اس وقت Voice Lock کی تفصیلات لوڈ نہیں ہو سکیں۔",
+		"mobile.settings.voice_lock.loading": "Voice Lock چیک کیا جا رہا ہے…",
+		"mobile.settings.voice_lock.mode_first_speaker": "پہلا بولنے والا",
+		"mobile.settings.voice_lock.mode_label": "موڈ",
+		"mobile.settings.voice_lock.mode_off": "بند",
+		"mobile.settings.voice_lock.mode_voiceprint": "صرف میری آواز",
+		"mobile.settings.voice_lock.phrase_label": "بلند آواز سے پڑھیں",
+		"mobile.settings.voice_lock.profile_summary": "{label} · {maxSamples} میں سے {samples} ڈیوائس نمونے",
+		"mobile.settings.voice_lock.recorder_unavailable": "اس ڈیوائس کا مائیکروفون شامل کرنے کے لیے اپنے فون پر Local Operator کھولیں۔",
+		"mobile.settings.voice_lock.recording_status": "سن رہا ہے…",
+		"mobile.settings.voice_lock.sample_added": "اس فون کا مائیکروفون آپ کے وائس پروفائل میں شامل کر دیا گیا۔",
+		"mobile.settings.voice_lock.sample_limit_note": "اس وائس پروفائل میں پہلے سے تمام {maxSamples} ڈیوائس نمونے موجود ہیں۔ Local Operator Desktop پر نمونوں کا نظم کریں۔",
+		"mobile.settings.voice_lock.section_title": "Voice Lock",
+		"mobile.settings.voice_lock.setup_desktop_first": "پہلے Local Operator Desktop پر Voice Lock سیٹ اپ کریں، پھر یہاں اس فون کا مائیکروفون شامل کریں تاکہ یہ موبائل پر آپ کو پہچان سکے۔",
+		"mobile.settings.voice_lock.sheet_intro": "نیچے دیا گیا جملہ اپنی معمول کی آواز میں بلند آواز سے پڑھیں تاکہ Voice Lock اس فون کے مائیکروفون کو پہچان سکے۔",
+		"mobile.settings.voice_lock.sheet_title": "اس فون کا مائیک شامل کریں",
+		"mobile.settings.voice_lock.start_recording": "ریکارڈنگ شروع کریں",
+		"mobile.settings.voice_lock.starting_status": "مائیکروفون شروع ہو رہا ہے…",
+		"mobile.settings.voice_lock.stop_and_save": "روکیں اور محفوظ کریں",
+		"mobile.settings.voice_lock.uploading_status": "مائیکروفون کا نمونہ محفوظ ہو رہا ہے…",
 		"mobile.sidebar.basis.created": "تخلیق کا وقت",
 		"mobile.sidebar.basis.last_active": "آخری سرگرمی",
 		"mobile.sidebar.clock_hint": "تاریخیں اور ترتیب منتخب گھڑی کے مطابق ہیں۔",
@@ -19412,6 +19809,46 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.settings.theme.section_dark": "Tối ({count})",
 		"mobile.settings.theme.section_light": "Sáng ({count})",
 		"mobile.settings.theme.title": "Giao diện",
+		"mobile.settings.voice_lock.add_mic": "Thêm mic của điện thoại này",
+		"mobile.settings.voice_lock.calibration_phrase": "“Hiển thị các cập nhật gần đây cho không gian làm việc này và làm nổi bật mọi mục vẫn cần quyết định.”",
+		"mobile.settings.voice_lock.default_profile_label": "Giọng của tôi",
+		"mobile.settings.voice_lock.elapsed_seconds": "{seconds} giây / {maxSeconds} giây",
+		"mobile.settings.voice_lock.err_audio_invalid": "Không thể dùng bản ghi âm đó để hiệu chỉnh. Hãy nói rõ vào điện thoại rồi thử lại.",
+		"mobile.settings.voice_lock.err_clipped": "Giọng của bạn làm quá tải mic. Đưa điện thoại ra xa hơn một chút và nói với âm lượng bình thường.",
+		"mobile.settings.voice_lock.err_generic": "Không thể lưu mẫu mic của điện thoại này. Hãy thử lại.",
+		"mobile.settings.voice_lock.err_low_snr": "Tiếng ồn xung quanh quá lớn. Di chuyển đến nơi yên tĩnh hơn hoặc đưa điện thoại lại gần một chút rồi thử lại.",
+		"mobile.settings.voice_lock.err_mic_denied": "Quyền truy cập mic đang bị tắt đối với Local Operator. Hãy cho phép trong cài đặt điện thoại rồi thử lại.",
+		"mobile.settings.voice_lock.err_mic_failed": "Không thể khởi động mic. Hãy thử lại.",
+		"mobile.settings.voice_lock.err_multi_speaker": "Phát hiện nhiều hơn một giọng nói. Hãy ghi âm ở nơi yên tĩnh chỉ có mình bạn nói.",
+		"mobile.settings.voice_lock.err_personal_auth": "Voice Lock yêu cầu đăng nhập Radient cá nhân trên máy tính của bạn.",
+		"mobile.settings.voice_lock.err_profile_not_found": "Không còn tìm thấy hồ sơ giọng nói đó. Kiểm tra Voice Lock trên Local Operator Desktop rồi thử lại.",
+		"mobile.settings.voice_lock.err_rate_limited": "Quá nhiều lần thử lúc này. Chờ một chút rồi thử lại.",
+		"mobile.settings.voice_lock.err_recalibration_required": "Hồ sơ giọng nói của bạn cần được hiệu chỉnh lại trên Local Operator Desktop trước khi thêm mic điện thoại.",
+		"mobile.settings.voice_lock.err_sample_limit": "Hồ sơ giọng nói này đã đạt số mẫu thiết bị tối đa. Hãy quản lý mẫu trên Local Operator Desktop.",
+		"mobile.settings.voice_lock.err_too_large": "Bản ghi âm đó quá lớn để tải lên. Hãy thử một đoạn ngắn hơn.",
+		"mobile.settings.voice_lock.err_too_long": "Đoạn ghi âm đó quá dài. Hãy giữ dưới 10 giây rồi thử lại.",
+		"mobile.settings.voice_lock.err_too_short": "Đoạn ghi âm đó quá ngắn. Hãy đọc to cả câu rồi thử lại.",
+		"mobile.settings.voice_lock.err_unavailable": "Voice Lock tạm thời không khả dụng. Hãy thử lại sau ít phút.",
+		"mobile.settings.voice_lock.load_error": "Hiện không thể tải thông tin Voice Lock.",
+		"mobile.settings.voice_lock.loading": "Đang kiểm tra Voice Lock…",
+		"mobile.settings.voice_lock.mode_first_speaker": "Người nói đầu tiên",
+		"mobile.settings.voice_lock.mode_label": "Chế độ",
+		"mobile.settings.voice_lock.mode_off": "Tắt",
+		"mobile.settings.voice_lock.mode_voiceprint": "Chỉ giọng của tôi",
+		"mobile.settings.voice_lock.phrase_label": "Đọc to",
+		"mobile.settings.voice_lock.profile_summary": "{label} · {samples} / {maxSamples} mẫu thiết bị",
+		"mobile.settings.voice_lock.recorder_unavailable": "Mở Local Operator trên điện thoại để thêm mic của thiết bị này.",
+		"mobile.settings.voice_lock.recording_status": "Đang nghe…",
+		"mobile.settings.voice_lock.sample_added": "Đã thêm mic của điện thoại này vào hồ sơ giọng nói của bạn.",
+		"mobile.settings.voice_lock.sample_limit_note": "Hồ sơ giọng nói này đã đủ tất cả {maxSamples} mẫu thiết bị. Hãy quản lý mẫu trên Local Operator Desktop.",
+		"mobile.settings.voice_lock.section_title": "Voice Lock",
+		"mobile.settings.voice_lock.setup_desktop_first": "Thiết lập Voice Lock trên Local Operator Desktop trước, sau đó thêm mic của điện thoại này tại đây để nhận diện bạn trên di động.",
+		"mobile.settings.voice_lock.sheet_intro": "Đọc to câu bên dưới bằng giọng bình thường của bạn để Voice Lock nhận diện mic của điện thoại này.",
+		"mobile.settings.voice_lock.sheet_title": "Thêm mic của điện thoại này",
+		"mobile.settings.voice_lock.start_recording": "Bắt đầu ghi âm",
+		"mobile.settings.voice_lock.starting_status": "Đang bật mic…",
+		"mobile.settings.voice_lock.stop_and_save": "Dừng & lưu",
+		"mobile.settings.voice_lock.uploading_status": "Đang lưu mẫu mic…",
 		"mobile.sidebar.basis.created": "Ngày tạo",
 		"mobile.sidebar.basis.last_active": "Hoạt động gần nhất",
 		"mobile.sidebar.clock_hint": "Ngày và thứ tự tuân theo mốc thời gian đã chọn.",
@@ -21248,6 +21685,46 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.settings.theme.section_dark": "深色（{count}）",
 		"mobile.settings.theme.section_light": "浅色（{count}）",
 		"mobile.settings.theme.title": "主题",
+		"mobile.settings.voice_lock.add_mic": "添加此手机的麦克风",
+		"mobile.settings.voice_lock.calibration_phrase": "“显示这个工作区最近的更新，并标出所有仍需要做决定的事项。”",
+		"mobile.settings.voice_lock.default_profile_label": "我的声音",
+		"mobile.settings.voice_lock.elapsed_seconds": "{seconds} 秒 / {maxSeconds} 秒",
+		"mobile.settings.voice_lock.err_audio_invalid": "无法使用这段录音进行校准。请对着手机清晰说话后再试。",
+		"mobile.settings.voice_lock.err_clipped": "声音过响导致麦克风爆音。请把手机稍微拿远一点，用正常音量说话。",
+		"mobile.settings.voice_lock.err_generic": "无法保存此手机的麦克风样本。请重试。",
+		"mobile.settings.voice_lock.err_low_snr": "背景噪音太大。请换到更安静的地方或把手机拿近一点再试。",
+		"mobile.settings.voice_lock.err_mic_denied": "Local Operator 的麦克风权限已关闭。请在手机设置中允许访问后再试。",
+		"mobile.settings.voice_lock.err_mic_failed": "无法启动麦克风。请重试。",
+		"mobile.settings.voice_lock.err_multi_speaker": "检测到不止一个人的声音。请在只有你说话的安静环境中录音。",
+		"mobile.settings.voice_lock.err_personal_auth": "Voice Lock 需要你在电脑上使用个人 Radient 账号登录。",
+		"mobile.settings.voice_lock.err_profile_not_found": "找不到该声音配置文件。请在 Local Operator Desktop 上检查 Voice Lock 后再试。",
+		"mobile.settings.voice_lock.err_rate_limited": "当前尝试次数过多。请稍等片刻后再试。",
+		"mobile.settings.voice_lock.err_recalibration_required": "添加手机麦克风前，需要先在 Local Operator Desktop 上重新校准你的声音配置文件。",
+		"mobile.settings.voice_lock.err_sample_limit": "此声音配置文件的设备样本数量已达上限。请在 Local Operator Desktop 上管理样本。",
+		"mobile.settings.voice_lock.err_too_large": "这段录音体积过大，无法上传。请尝试录制更短的片段。",
+		"mobile.settings.voice_lock.err_too_long": "这段录音太长了。请控制在 10 秒以内后再试。",
+		"mobile.settings.voice_lock.err_too_short": "这段录音太短了。请完整朗读整句话后再试。",
+		"mobile.settings.voice_lock.err_unavailable": "Voice Lock 暂时不可用。请稍后再试。",
+		"mobile.settings.voice_lock.load_error": "目前无法加载 Voice Lock 详情。",
+		"mobile.settings.voice_lock.loading": "正在检查 Voice Lock…",
+		"mobile.settings.voice_lock.mode_first_speaker": "首位说话人",
+		"mobile.settings.voice_lock.mode_label": "模式",
+		"mobile.settings.voice_lock.mode_off": "关闭",
+		"mobile.settings.voice_lock.mode_voiceprint": "仅识别我的声音",
+		"mobile.settings.voice_lock.phrase_label": "请朗读",
+		"mobile.settings.voice_lock.profile_summary": "{label} · 已添加 {samples}/{maxSamples} 个设备样本",
+		"mobile.settings.voice_lock.recorder_unavailable": "请在手机上打开 Local Operator 以添加此设备的麦克风。",
+		"mobile.settings.voice_lock.recording_status": "正在收音…",
+		"mobile.settings.voice_lock.sample_added": "已将此手机的麦克风添加到你的声音配置文件。",
+		"mobile.settings.voice_lock.sample_limit_note": "此声音配置文件已满 {maxSamples} 个设备样本。请在 Local Operator Desktop 上管理样本。",
+		"mobile.settings.voice_lock.section_title": "Voice Lock",
+		"mobile.settings.voice_lock.setup_desktop_first": "请先在 Local Operator Desktop 上设置 Voice Lock，再在此处添加这部手机的麦克风，以便在移动端准确识别你的声音。",
+		"mobile.settings.voice_lock.sheet_intro": "请用正常音量朗读下方句子，让 Voice Lock 识别这部手机的麦克风特征。",
+		"mobile.settings.voice_lock.sheet_title": "添加此手机的麦克风",
+		"mobile.settings.voice_lock.start_recording": "开始录音",
+		"mobile.settings.voice_lock.starting_status": "正在启动麦克风…",
+		"mobile.settings.voice_lock.stop_and_save": "停止并保存",
+		"mobile.settings.voice_lock.uploading_status": "正在保存麦克风样本…",
 		"mobile.sidebar.basis.created": "创建时间",
 		"mobile.sidebar.basis.last_active": "最近活跃时间",
 		"mobile.sidebar.clock_hint": "日期与排序均以所选时间依据为准。",

@@ -583,6 +583,12 @@ export const CONTROL = {
 	guardShareAgain: "guard-share-again",
 	guardRetry: "guard-retry",
 	guardNonTeamCta: "guard-non-team-cta",
+	/** Voice Lock mobile phone-mic calibration controls (Settings → Voice Lock). */
+	voiceLockAddMic: "voice-lock-add-mic",
+	voiceLockRetry: "voice-lock-retry",
+	voiceLockStartRecording: "voice-lock-start-recording",
+	voiceLockStopAndSave: "voice-lock-stop-and-save",
+	voiceLockCancel: "voice-lock-cancel",
 	/** Diagnostics: copies the section as redacted plain text for a helper. */
 	settingsCopyDiagnostics: "settings-copy-diagnostics",
 	refusalSignIn: "refusal-sign-in",
@@ -1044,6 +1050,14 @@ export const SURFACE = {
 	guardOutcome: "guard-outcome",
 	guardInboxRow: "guard-inbox-row",
 	guardUnsupported: "guard-unsupported",
+	/** Voice Lock mobile calibration surfaces: profile summary, confirmation,
+	 *  calibration sheet, spoken phrase card, live meter, and inline error. */
+	voiceLockProfile: "voice-lock-profile",
+	voiceLockSuccess: "voice-lock-success",
+	voiceLockSheet: "voice-lock-sheet",
+	voiceLockPhrase: "voice-lock-phrase",
+	voiceLockMeter: "voice-lock-meter",
+	voiceLockSheetError: "voice-lock-sheet-error",
 	/** The remote-conversation admission gate, shown before readers mount (PR #271). */
 	remoteSessionUnavailable: "remote-session-unavailable",
 	/** The remote transcript's "previews not available here" footer (PR #271). */
@@ -1845,6 +1859,7 @@ export const state = (options: {
  */
 export const REGION = {
 	settingsGuard: "settings-section-guard",
+	settingsVoiceLock: "settings-section-voice-lock",
 	transcriptHistory: "transcript-history",
 	/** The marker at a disconnected gap's actual position in the transcript. */
 	transcriptGap: "transcript-gap",
