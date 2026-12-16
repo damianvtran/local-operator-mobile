@@ -2,7 +2,6 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { VoiceProfile, VoiceProfilesResponse } from "@/contracts";
 import { resetLocaleSource, setLocaleSource, t } from "@/i18n";
 import type {
 	VoiceProfileSampleResult,
@@ -12,6 +11,7 @@ import type { MeterStore } from "@/stt/levels";
 import type { ActiveRecording, MicrophoneRecording } from "@/stt/recorder";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 import { CONTROL, REGION, SURFACE } from "@/ui/a11y";
+import type { VoiceProfile, VoiceProfilesResponse } from "./voice-lock-model";
 
 const host = vi.hoisted(() => ({
 	conn: { phase: "live", route: { mode: "direct" } as object | null },

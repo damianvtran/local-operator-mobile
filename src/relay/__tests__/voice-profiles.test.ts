@@ -24,7 +24,7 @@ import {
 } from "@/relay";
 
 const BASE = "https://tunnel.example.invalid";
-const auth: RequestAuth = { cookie: "lo_session=synthetic" };
+const auth: RequestAuth = { cookie: null, origin: BASE, credentials: "omit" };
 
 class CapturingHttp {
 	request: RelayRequest | null = null;

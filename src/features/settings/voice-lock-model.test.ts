@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import type { VoiceProfile, VoiceProfilesResponse } from "@/contracts";
 import {
 	applyUpdatedVoiceProfile,
 	canAddPhoneSample,
 	isSampleLimitReached,
 	resolveActiveVoiceProfile,
+	type VoiceProfile,
+	type VoiceProfilesResponse,
 	voiceLockLoadFailureKey,
 	voiceLockModeKey,
 	voiceLockSampleFailureKey,

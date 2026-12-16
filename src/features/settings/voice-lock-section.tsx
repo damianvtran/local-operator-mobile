@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
 
-import type { VoiceProfile, VoiceProfilesResponse } from "@/contracts";
 import {
 	useConnection,
 	useConnectionState,
@@ -36,6 +35,8 @@ import {
 	VOICE_LOCK_SAMPLE_MAX_MS,
 	VOICE_LOCK_SAMPLE_MAX_SECONDS,
 	type VoiceLockFailureKey,
+	type VoiceProfile,
+	type VoiceProfilesResponse,
 	voiceLockLoadFailureKey,
 	voiceLockModeKey,
 	voiceLockSampleFailureKey,

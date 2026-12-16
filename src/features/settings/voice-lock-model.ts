@@ -6,11 +6,12 @@
  * unit-tested directly in Node (`voice-lock-model.test.ts`).
  */
 
-import type {
-	Capabilities,
-	VoiceProfile,
-	VoiceProfilesResponse,
-} from "@/contracts";
+import type { Capabilities, Payload } from "@/contracts";
+
+/** Inferred wire payload types from `schemas.ts` (`z.looseObject`), matching
+ *  `RelayEndpoints.voiceProfiles` and `RelayEndpoints.addVoiceProfileSample`. */
+export type VoiceProfilesResponse = Payload<"voiceProfiles">;
+export type VoiceProfile = VoiceProfilesResponse["profiles"][number];
 
 /** Maximum recording length for one phone-mic calibration clip, in seconds.
  *  Enforced both by the JS auto-stop timer and by `expo-audio`'s native
