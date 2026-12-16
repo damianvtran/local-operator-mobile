@@ -89,21 +89,30 @@ type Progress = {
 	prompts: ReadonlyMap<number, Draft>;
 	review?: Draft & { answers: string };
 	literal?: Draft;
+	origin?: { key: string; revision: object };
 	fieldPath?: string;
 	answered?: boolean;
 };
-const initial: Progress = { values: new Map(), prompts: new Map() };
 
 type Book = {
 	scope: string;
+	initial: Progress;
 	progress: ReadonlyMap<string, Progress>;
 	stage?: Stage;
 	collapsed?: ReadonlySet<string>;
 	jump?: { key: string; id: string; nonce: number };
 };
 
+// Even a never-edited card needs a fresh revision on a new visit. An older
+// command must not own an identical placement after an A → B → A switch.
+const newBook = (scope: string): Book => ({
+	scope,
+	initial: { values: new Map(), prompts: new Map() },
+	progress: new Map(),
+});
+
 export type ReplyEditor = {
-	identity: object;
+	identity: Stage;
 	/** Same open stage, but a later edit/choice no longer belongs to a pending send. */
 	revision: object;
 	title: string;
@@ -159,10 +168,11 @@ export function useInlineReplies(
 	blocked: boolean,
 ) {
 	const cards = useMemo(() => replyCards(entries), [entries]);
-	const [book, setBook] = useState<Book>({ scope, progress: new Map() });
+	const [book, setBook] = useState(() => newBook(scope));
+	const { initial } = book;
 	// Reset synchronously: never lend one frame's draft to a replacement route,
 	// or reopen over an Ask just because it was answered elsewhere.
-	if (book.scope !== scope) setBook({ scope, progress: new Map() });
+	if (book.scope !== scope) setBook(newBook(scope));
 	else if (
 		book.stage &&
 		(blocked || (book.stage.kind !== "restored" && !cards.has(book.stage.key)))
@@ -171,39 +181,65 @@ export function useInlineReplies(
 	const stage = book.scope === scope && !blocked ? book.stage : undefined;
 	const active = stage && cards.get(stage.key);
 	const progress = (key: string) => book.progress.get(key) ?? initial;
-	const pending = [...cards]
-		.filter(
-			([key, { card }]) =>
-				!progress(key).answered &&
-				(card.type === "preferences" ||
-					card.items.some((item) => item.prompt !== undefined)),
+	const pendingKeys = new Set<string>();
+	for (const [key, { card }] of cards) {
+		if (
+			!progress(key).answered &&
+			(card.type === "preferences" ||
+				card.items.some((item) => item.prompt !== undefined))
 		)
-		.map(([key]) => key);
-	// Put-back consumes the failed row. Keep its literal draft reachable after
-	// dismissal or an intervening Ask, even if no generated cards remain.
-	for (const [key, state] of book.progress) {
-		if (state.literal && !state.answered) pending.push(key);
+			pendingKeys.add(key);
 	}
-	const restorableScope = useRef<string | null>(null);
+	// The literal replaces its unchanged card in the dock, not the other way
+	// around: after dismissal or an Ask the recovered bytes must still reopen.
+	for (const [key, state] of book.progress) {
+		if (!state.literal || state.answered) continue;
+		const { origin } = state;
+		if (origin && progress(origin.key) === origin.revision)
+			pendingKeys.delete(origin.key);
+		pendingKeys.add(key);
+	}
+	const pending = [...pendingKeys];
+	const restorableScope = useRef<Progress | null>(null);
 	useLayoutEffect(() => {
-		restorableScope.current = blocked ? null : scope;
+		restorableScope.current = blocked ? null : initial;
 		return () => {
 			restorableScope.current = null;
 		};
-	}, [scope, blocked]);
-	const restore = (commandId: string, text: string, path?: string) => {
-		if (restorableScope.current !== scope || !commandId || !text.trim())
+	}, [initial, blocked]);
+	const restore = (
+		commandId: string,
+		text: string,
+		path?: string,
+		attempt?: ReplyEditor,
+	) => {
+		if (restorableScope.current !== initial || !commandId || !text.trim())
 			return false;
 		// The prefix cannot overlap a serialized [messageId, index, card]. Only
 		// local command identity can restore; never match generated text to a row.
-		const key = `literal:${commandId}`;
 		setBook((current) => {
-			if (current.scope !== scope) return current;
-			const literal = current.progress.get(key)?.literal ?? { text, path };
+			if (current.initial !== initial) return current;
+			let key = `literal:${commandId}`;
+			let origin: Progress["origin"];
+			if (attempt) {
+				const { identity, revision } = attempt;
+				if ((current.progress.get(identity.key) ?? initial) === revision) {
+					// A second failed send from a literal already has a dock entry.
+					if (identity.kind === "restored") key = identity.key;
+					else if (cards.has(identity.key))
+						origin = { key: identity.key, revision };
+				}
+			}
+			const restored = current.progress.get(key) ?? {
+				...initial,
+				literal: { text, path },
+				origin,
+			};
 			return {
 				...current,
+				jump: undefined,
 				stage: { key, kind: "restored" },
-				progress: new Map(current.progress).set(key, { ...initial, literal }),
+				progress: new Map(current.progress).set(key, restored),
 			};
 		});
 		return true;
@@ -214,16 +250,24 @@ export function useInlineReplies(
 		accepted = false,
 	) => {
 		setBook((current) => {
-			if (current.scope !== scope) return current;
+			if (current.initial !== initial) return current;
 			const previous = current.progress.get(key) ?? initial;
 			// An in-flight acknowledgement does not own subsequent edits, even
 			// when the reader has retyped exactly the submitted text.
 			if (accepted && previous !== progress(key)) return current;
 			const next = change(previous);
 			if (next === previous) return current;
+			const updated = new Map(current.progress).set(key, next);
+			// The card may also have been edited while its literal was parked.
+			const { origin } = previous;
+			if (accepted && origin) {
+				const source = current.progress.get(origin.key) ?? initial;
+				if (source === origin.revision)
+					updated.set(origin.key, { ...source, answered: true });
+			}
 			return {
 				...current,
-				progress: new Map(current.progress).set(key, next),
+				progress: updated,
 				stage: accepted && current.stage === stage ? undefined : current.stage,
 			};
 		});

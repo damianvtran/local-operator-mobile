@@ -37,7 +37,10 @@ import {
 	writeDraft,
 } from "@/features/session/device-storage";
 import { envelopeStoreFor } from "@/features/session/envelope-store";
-import type { ReplyEditor } from "@/features/session/inline-replies";
+import type {
+	InlineReplies,
+	ReplyEditor,
+} from "@/features/session/inline-replies";
 import { outbox, useOutboxEntry } from "@/features/session/outbox";
 import {
 	type EchoDraft,
@@ -281,7 +284,7 @@ export const useComposer = (input: {
 	/** Optional overlay; never replaces or persists over the ordinary editor. */
 	reply?: ReplyEditor | null;
 	/** A refused or discarded reply stays literal, even after a relaunch. */
-	restoreReply?: (commandId: string, text: string, path?: string) => boolean;
+	restoreReply?: InlineReplies["restore"];
 	/** An adopted provisional editor keeps its identity while this host adds the
 	 * normal session actions, dictation and slash controls around it. */
 	editor?: {
@@ -341,8 +344,8 @@ export const useComposer = (input: {
 			snapshot?.revision === replyRef.current.revision,
 		[],
 	);
-	// Keep only the live receipt callback here. Durable editor ownership lives
-	// on the envelope: an identical parked draft is not a submitted reply.
+	// A live attempt can identify the exact card for an ack or a put-back.
+	// After remount the envelope proves only that the text must stay literal.
 	const replyAttempt = useRef<{ id: string; editor: ReplyEditor } | null>(null);
 	useLayoutEffect(() => {
 		replyRef.current = { identity: reply?.identity, revision: reply?.revision };
@@ -631,7 +634,17 @@ export const useComposer = (input: {
 				slot,
 				commandId,
 				echoDraft,
-				inFlight.current || isDictating() ? undefined : restoreReply,
+				inFlight.current || isDictating() || !restoreReply
+					? undefined
+					: (id, text, path) => {
+							const attempt = replyAttempt.current;
+							return restoreReply(
+								id,
+								text,
+								path,
+								attempt?.id === id ? attempt.editor : undefined,
+							);
+						},
 			),
 		[slot, echoDraft, isDictating, restoreReply],
 	);
