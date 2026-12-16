@@ -9,6 +9,7 @@ import {
 	useState,
 } from "react";
 import {
+	AccessibilityInfo,
 	FlatList,
 	type LayoutChangeEvent,
 	type NativeScrollEvent,
@@ -63,6 +64,7 @@ import {
 	historyTopReached,
 } from "@/features/session/history-scroll";
 import { inlineChartsContainerTouch } from "@/features/session/inline-chart-touch";
+import { ReplyAnchorContext } from "@/features/session/inline-replies";
 import {
 	bottomArrival,
 	contentArrival,
@@ -309,7 +311,7 @@ export type TranscriptListProps = {
 	 *  condensed turn that hides it (the desktop's expand-first walk), scroll
 	 *  to it, and let the wash say where it is. `nonce` distinguishes two
 	 *  landings on the same id (stepping wraps), so a repeat still re-runs. */
-	reveal?: { id: string; nonce: number } | null;
+	reveal?: { id: string; nonce: number; key?: string } | null;
 	/** Turn supplements (memo §2.4/§3.1 row 18): the projection's newest beat
 	 *  per ANCHOR — `{anchor: beat}`, read once by the screen. The block renders
 	 *  under the assistant row whose `id` the beat names; absent map (an older
@@ -1548,9 +1550,69 @@ export const TranscriptList = ({
 	 * message when there is one hit, and a repeat must still re-run — the
 	 * screen bumps the nonce on every landing.
 	 */
-	const pendingRevealRef = useRef<string | null>(null);
+	type Landing = NonNullable<TranscriptListProps["reveal"]>;
+	const pendingRevealRef = useRef<Landing | null>(null);
 	const revealNonceRef = useRef(0);
+	const lastCardRequest = useRef<Landing | null>(null);
 	const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const anchors = useRef(new Map<string, { node: View; title: string }>());
+	const waitingForCard = useRef<Landing | null>(null);
+	const [webLanding, setWebLanding] = useState<{
+		request: Landing;
+		title: string;
+	} | null>(null);
+	const cancelReveal = useCallback(() => {
+		pendingRevealRef.current = null;
+		waitingForCard.current = null;
+		if (revealTimerRef.current !== null) {
+			clearTimeout(revealTimerRef.current);
+			revealTimerRef.current = null;
+		}
+	}, []);
+	// A row may contain several screens of prose between two reply cards. Use
+	// the scroll content itself as the coordinate space, not the row estimate
+	// or an onScroll offset that can lag the initial virtualized jump.
+	const landOnCard = useCallback(() => {
+		const target = waitingForCard.current;
+		if (!target?.key) return false;
+		const key = target.key;
+		const anchor = anchors.current.get(key);
+		const list = listRef.current;
+		const scroll = list?.getNativeScrollRef?.() as {
+			getInnerViewRef?: () => View | null;
+		} | null;
+		const content = scroll?.getInnerViewRef?.();
+		if (!anchor || !list || !content) return false;
+		anchor.node.measureLayout(content, (_x, top) => {
+			// An asynchronous measurement must not undo Next, a drag or a route change.
+			if (
+				target !== waitingForCard.current ||
+				anchors.current.get(key) !== anchor
+			)
+				return;
+			cancelReveal();
+			releaseWebAnchor();
+			markAtTail(false);
+			list.scrollToOffset({
+				offset: Math.max(0, top - TRANSCRIPT_FADE_PT),
+				animated: false,
+			});
+			if (Platform.OS === "web")
+				setWebLanding({ request: target, title: anchor.title });
+			else AccessibilityInfo.announceForAccessibility(anchor.title);
+		});
+		return true;
+	}, [cancelReveal, markAtTail, releaseWebAnchor]);
+	const registerCard = useCallback(
+		(key: string, node: View | null, title: string) => {
+			if (!node) anchors.current.delete(key);
+			else {
+				anchors.current.set(key, { node, title });
+				if (waitingForCard.current?.key === key) landOnCard();
+			}
+		},
+		[landOnCard],
+	);
 	/* What a reveal reads: the rendered items, and every fold's hidden rows —
 	 * single-tier tool-group bars and quiet-group bars alike (`find.ts`'s `RevealSubject`). */
 	const revealSubject: RevealSubject = {
@@ -1634,13 +1696,10 @@ export const TranscriptList = ({
 		[markAtTail],
 	);
 
-	useEffect(
-		() => () => {
-			if (revealTimerRef.current !== null) {
-				clearTimeout(revealTimerRef.current);
-			}
-		},
-		[],
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new route or landing revokes outstanding measurements, not ordinary frame updates.
+	useLayoutEffect(
+		() => cancelReveal,
+		[cancelReveal, sessionId, landingId, landingNonce],
 	);
 
 	/**
@@ -1654,9 +1713,9 @@ export const TranscriptList = ({
 	 * because `revealTarget` skips folds that are already open.
 	 */
 	const resolveRevealWalk = useCallback(() => {
-		const id = pendingRevealRef.current;
-		if (id === null) return;
-		const target = revealTarget(planRef.current, expanded, id);
+		const request = pendingRevealRef.current;
+		if (!request) return;
+		const target = revealTarget(planRef.current, expanded, request.id);
 		if (target === null) {
 			// A frame slid between the search and the press: no fold leads to
 			// the row, so the walk ends here rather than waiting forever.
@@ -1665,6 +1724,12 @@ export const TranscriptList = ({
 		}
 		if (target.kind === "item") {
 			pendingRevealRef.current = null;
+			if (request.key) {
+				waitingForCard.current = request;
+				// Outside the window, bring in the row first. Its expanded card's
+				// ref completes the jump and retires the approximate row retry.
+				if (landOnCard()) return;
+			}
 			revealToIndex(target.index);
 			return;
 		}
@@ -1680,12 +1745,20 @@ export const TranscriptList = ({
 			next.add(key);
 			return next;
 		});
-	}, [expanded, revealToIndex]);
+	}, [expanded, landOnCard, revealToIndex]);
 
 	useEffect(() => {
-		if (reveal === null || reveal.nonce === revealNonceRef.current) return;
-		revealNonceRef.current = reveal.nonce;
-		pendingRevealRef.current = reveal.id;
+		if (reveal === null) return;
+		// Unlike Find, the dock holds one request object per press. Returning
+		// from Find must not replay it, nor may a prior owner's nonce hide a new press.
+		if (reveal.key) {
+			if (reveal === lastCardRequest.current) return;
+			lastCardRequest.current = reveal;
+		} else {
+			if (reveal.nonce === revealNonceRef.current) return;
+			revealNonceRef.current = reveal.nonce;
+		}
+		pendingRevealRef.current = reveal;
 		resolveRevealWalk();
 	}, [reveal, resolveRevealWalk]);
 
@@ -1800,6 +1873,7 @@ export const TranscriptList = ({
 		// a long message's far handle (`text-selection.ts`, design R1 D3). It
 		// only marks the touch as not-a-tap.
 		textSelectionContainerScroll();
+		cancelReveal();
 		releaseWebAnchor();
 		// A reader who takes over a jump in flight owns the list now; the jump's
 		// arrival suppression must not outlive the gesture that interrupted it.
@@ -1810,7 +1884,7 @@ export const TranscriptList = ({
 		 *  down: the offset the last scroll event reported, which is the one the
 		 *  finger is holding. */
 		compaction?.beginDrag(factsRef.current.offsetY);
-	}, [presence, compaction, releaseWebAnchor]);
+	}, [presence, compaction, releaseWebAnchor, cancelReveal]);
 	/* The rest offset from the drag/momentum END event (TestFlight 1157):
 	 *  scroll events can lag a glide, and the end events carry the offset the
 	 *  list actually stopped at. Content height keeps its own, newer source. */
@@ -1887,6 +1961,7 @@ export const TranscriptList = ({
 	 * what reduced-motion readers asked not to get.
 	 */
 	const snapToTail = useCallback(() => {
+		cancelReveal();
 		/* A HELD WEB ANCHOR IS DROPPED (UX round 1, U1). The anchor belongs to an
 		 *  older-page insert that is keeping the reader's row still; a deliberate move
 		 *  to the end supersedes it. Left held, `restoreWebAnchor` recomputed on every
@@ -1909,7 +1984,7 @@ export const TranscriptList = ({
 		/* Jump-to-latest and a send both land here, and both are the reader asking
 		 *  for the composer back: it does not wait for the dwell at the tail. */
 		compaction?.grow();
-	}, [markAtTail, releaseWebAnchor, compaction]);
+	}, [markAtTail, releaseWebAnchor, compaction, cancelReveal]);
 	/* SENDING IS A SNAP (operator, 2026-11-21): the reader who just pressed send
 	 *  is done reading where they were. Typing never moves the list. The mark
 	 *  changes only when the composer admits a message (a prompt, or a typed slash
@@ -2577,6 +2652,22 @@ export const TranscriptList = ({
 			{jumpCueShown(jumpCue) ? (
 				<JumpToLatestChip onPress={snapToTail} viewportPt={viewportPt} />
 			) : null}
+			{Platform.OS === "web" ? (
+				<Text
+					aria-live="polite"
+					style={{
+						position: "absolute",
+						width: 1,
+						height: 1,
+						overflow: "hidden",
+						opacity: 0,
+					}}
+				>
+					{webLanding && webLanding.request === reveal ? (
+						<Text key={webLanding.request.nonce}>{webLanding.title}</Text>
+					) : null}
+				</Text>
+			) : null}
 			<FlatList
 				ref={listRef}
 				testID={testID}
@@ -2647,13 +2738,15 @@ export const TranscriptList = ({
 	return (
 		<StreamArrivalContext.Provider value={arrivalSlot}>
 			<UserMessageCollapseContext.Provider value={keepCollapsedTopInView}>
-				{KEYBOARD_DRAG.gestureArea ? (
-					<KeyboardGestureArea interpolator="ios" style={GESTURE_AREA_STYLE}>
-						{body}
-					</KeyboardGestureArea>
-				) : (
-					body
-				)}
+				<ReplyAnchorContext.Provider value={registerCard}>
+					{KEYBOARD_DRAG.gestureArea ? (
+						<KeyboardGestureArea interpolator="ios" style={GESTURE_AREA_STYLE}>
+							{body}
+						</KeyboardGestureArea>
+					) : (
+						body
+					)}
+				</ReplyAnchorContext.Provider>
 			</UserMessageCollapseContext.Provider>
 		</StreamArrivalContext.Provider>
 	);

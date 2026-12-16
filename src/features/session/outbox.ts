@@ -219,7 +219,10 @@ export interface OutboxEntry {
 export type OutboxSendInput = Omit<
 	SendCommandInput,
 	"timeoutMs" | "beforeDispatch"
->;
+> & {
+	/** Custody alone is not admission. Only live editors observe the later ack. */
+	onBackgroundAccepted?: (commandId: string) => void;
+};
 
 /**
  * Which sessions the outbox owns, persisted, so a relaunch resumes exactly
@@ -346,6 +349,7 @@ interface Job {
 	payload: SendIdentity | null;
 	/** The composer awaiting the first attempt; `null` once detached. */
 	attached: Deferred<OutboxOutcome> | null;
+	onBackgroundAccepted?: (commandId: string) => void;
 	since: number;
 	failures: number;
 	timer: unknown;
@@ -472,6 +476,7 @@ export class Outbox {
 		});
 		const attached = deferred<OutboxOutcome>();
 		job.attached = attached;
+		job.onBackgroundAccepted = input.onBackgroundAccepted;
 		void this.attempt(job, input);
 		return attached.promise;
 	}
@@ -505,6 +510,9 @@ export class Outbox {
 				registerPendingEcho(sessionId, {
 					commandId: envelope.command_id,
 					text: envelope.text,
+					...(envelope.literalReply
+						? { literalReply: { path: envelope.input_path } }
+						: {}),
 					imageCount: envelope.images?.length ?? 0,
 					op: envelope.op,
 					accepted: false,
@@ -621,6 +629,7 @@ export class Outbox {
 	abandonAll(): void {
 		for (const job of this.jobs.values()) {
 			job.cancelled = true;
+			job.onBackgroundAccepted = undefined;
 			if (job.timer !== null) this.clearTimer(job.timer);
 			job.attached?.resolve({
 				kind: "background",
@@ -735,6 +744,7 @@ export class Outbox {
 						.catch(() => undefined);
 					markPendingEchoAccepted(sessionId, held.command_id, held.op);
 					this.finish(job);
+					job.onBackgroundAccepted?.(held.command_id);
 					return;
 				}
 				if (job.cancelled) return;
@@ -778,14 +788,14 @@ export class Outbox {
 				);
 				return;
 			}
-			if (job.attached) {
+			const attached = job.attached;
+			if (attached) {
 				/* The composer marks its own row accepted, as it always has. */
-				job.attached.resolve({ kind: "delivered", result });
+				attached.resolve({ kind: "delivered", result });
 				job.attached = null;
-			} else {
-				markPendingEchoAccepted(sessionId, result.commandId, result.op);
-			}
+			} else markPendingEchoAccepted(sessionId, result.commandId, result.op);
 			this.finish(job);
+			if (!attached) job.onBackgroundAccepted?.(result.commandId);
 		} finally {
 			job.running = false;
 			idle.resolve();

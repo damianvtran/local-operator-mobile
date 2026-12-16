@@ -5,8 +5,15 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TranscriptEntry } from "@/contracts";
+import {
+	InlineReplyBar,
+	InlineReplyHost,
+} from "@/features/session/components/inline-reply-card";
 import { searchConversation } from "@/features/session/find";
-import { resetLocaleSource, setLocaleSource } from "@/i18n";
+import { useInlineReplies } from "@/features/session/inline-replies";
+import { withInlineUi } from "@/features/session/live-inline-ui";
+import { TRANSCRIPT_FADE_PT } from "@/features/session/transcript-presence";
+import { resetLocaleSource, setLocaleSource, t } from "@/i18n";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 
 /**
@@ -48,6 +55,9 @@ const harness = vi.hoisted(() => ({
 	/** Indexes the list was asked to jump to — the find jump, and the
 	 *  emulated one-time `initialScrollIndex` jump (`contentSize`). */
 	indexJumps: [] as number[],
+	cardTops: new Map<string, number>(),
+	content: {},
+	announced: [] as string[],
 	/** The latest props the list handed its scroller. */
 	props: {} as Record<string, unknown>,
 	/** Native text heights for the few tests with measured message clamps. */
@@ -91,6 +101,10 @@ vi.mock("react-native", async () => {
 			get OS() {
 				return harness.platform;
 			},
+		},
+		AccessibilityInfo: {
+			announceForAccessibility: (title: string) =>
+				harness.announced.push(title),
 		},
 		Animated: undefined,
 		Easing: undefined,
@@ -138,11 +152,27 @@ vi.mock("react-native", async () => {
 		ScrollView: passthrough,
 		Pressable: (
 			props: PressProps & {
+				ref?: React.Ref<unknown>;
 				children?:
 					| React.ReactNode
 					| ((state: { pressed: boolean }) => React.ReactNode);
 			},
 		) => {
+			const label = props.accessibilityLabel;
+			React.useImperativeHandle(
+				props.ref,
+				() => ({
+					measureLayout(
+						content: unknown,
+						success: (x: number, y: number) => void,
+					) {
+						const top = label && harness.cardTops.get(label);
+						if (content === harness.content && typeof top === "number")
+							success(0, top);
+					},
+				}),
+				[label],
+			);
 			if (props.accessibilityState?.expanded !== undefined)
 				harness.folds.set(props.accessibilityLabel ?? "", props);
 			else harness.buttons.set(props.accessibilityLabel ?? "", props);
@@ -160,6 +190,9 @@ vi.mock("react-native", async () => {
 			React.useImperativeHandle(
 				ref,
 				() => ({
+					getNativeScrollRef: () => ({
+						getInnerViewRef: () => harness.content,
+					}),
 					scrollToOffset({ offset }: { offset: number }) {
 						harness.scrolls.push(offset);
 					},
@@ -229,6 +262,11 @@ vi.mock("@/features/session/components/transcript-edge-fades", () => ({
 }));
 vi.mock("lucide-react-native", () => ({
 	ChevronRight: () => null,
+	ChevronDown: () => null,
+	ChevronUp: () => null,
+	Check: () => null,
+	Pencil: () => null,
+	X: () => null,
 }));
 vi.mock("@/ui/appearance", () => ({
 	useTextScale: () => ({ effectiveScale: 1, scale: 1 }),
@@ -375,6 +413,8 @@ beforeEach(() => {
 	landingNonce = 1;
 	entries = ENTRIES;
 	harness.indexJumps.length = 0;
+	harness.cardTops.clear();
+	harness.announced.length = 0;
 	harness.from = 0;
 	harness.to = Number.POSITIVE_INFINITY;
 	harness.maskFromInitialIndex = false;
@@ -691,6 +731,64 @@ describe("a folded subagent row's `open` route (round 2, D10 / U12)", () => {
 		// Its own target: pressing it opened the agent, not the fold.
 		expect(drawn()).not.toContain(HIDDEN);
 	});
+});
+
+it("lands Next on the expanded card, not the shared row, including after windowing", async () => {
+	harness.platform = "ios";
+	const text = "A line of prose.\n\n".repeat(40);
+	const widgets = ["First", "Second"].map((title, i) => ({
+		offset: i * text.length,
+		payload: {
+			type: "actions",
+			title,
+			items: [{ label: "Choose", prompt: title }],
+		},
+	}));
+	const cards = withInlineUi(
+		{ version: 1, messages: { guide: { version: 1, text, widgets } } },
+		[row("guide", { final: true, text_complete: true })],
+	);
+	harness.cardTops.set("First", 60);
+	harness.cardTops.set("Second", 1460);
+	function Chat() {
+		const replies = useInlineReplies(session, cards, false);
+		return createElement(
+			InlineReplyHost.Provider,
+			{ value: { replies, busy: false } },
+			createElement(TranscriptList, {
+				sessionId: session,
+				entries: cards,
+				streamingRowId: null,
+				anchorId: null,
+				reveal: replies.reveal,
+				testID: "reply-list",
+			}),
+			createElement(InlineReplyBar, { replies, busy: false }),
+		);
+	}
+	const draw = () => act(async () => root?.render(createElement(Chat)));
+	const next = () =>
+		act(async () =>
+			harness.buttons.get(t("mobile.inline_reply.next"))?.onPress?.(),
+		);
+	await draw();
+	// The mount pins the tail before there has been any navigation.
+	harness.scrolls.length = 0;
+	await press("Second");
+	harness.from = 1;
+	await draw();
+	await next();
+	expect(harness.indexJumps).toEqual([0]);
+	expect(harness.announced).toEqual([]);
+	harness.from = 0;
+	await draw();
+	expect(harness.folds.get("Second")?.accessibilityState?.expanded).toBe(true);
+	await next();
+	await next();
+	expect(harness.scrolls).toEqual(
+		[1460, 60, 1460].map((top) => top - TRANSCRIPT_FADE_PT),
+	);
+	expect(harness.announced).toEqual(["Second", "First", "Second"]);
 });
 
 describe("re-landing on a hit the reader closed (round 3, U14 / m-r3-1)", () => {

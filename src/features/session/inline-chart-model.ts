@@ -10,13 +10,11 @@
  *
  * Section references (§n) point at that spec.
  */
-import { proportions, stackSegments } from "./inline-series";
-import type { CategoryChart, InlineUi } from "./inline-ui-parts";
+import { type InlineSeries, proportions, stackSegments } from "./inline-series";
+import type { CategoryChart, InlineUi, Scatter } from "./inline-ui-parts";
 
-export type InlineChart = Exclude<
-	InlineUi,
-	{ type: "table" | "spreadsheet" | "heatmap" }
->;
+// New inline UI kinds (such as reply cards) must not become plots by default.
+export type InlineChart = CategoryChart | Scatter | InlineSeries;
 export type HeatmapChart = Extract<InlineUi, { type: "heatmap" }>;
 /** Everything the plot component draws: the cartesian/pie charts and the
  * heatmap (§4), which has its own grid model below. */

@@ -88,6 +88,15 @@ vi.mock("react-native-svg", async () => {
 		Stop: node,
 	};
 });
+// Markdown imports the reply card even for plain prose. Keep Lucide's native
+// entry point (and its Flow dependencies) outside this Node rendering host.
+vi.mock("lucide-react-native", () => ({
+	Check: () => null,
+	Pencil: () => null,
+	ChevronUp: () => null,
+	ChevronDown: () => null,
+	X: () => null,
+}));
 vi.mock("expo-clipboard", () => ({ setStringAsync: async () => undefined }));
 vi.mock("@/ui/appearance", () => ({
 	useTokenColor: () => "#102030",

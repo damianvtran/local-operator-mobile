@@ -1,11 +1,12 @@
 import { Check, ChevronDown, ChevronUp, Pencil, X } from "lucide-react-native";
-import { createContext, useContext } from "react";
+import { createContext, useCallback, useContext } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useLocaleFrame } from "@/features/auth/connection-provider";
 import {
 	answer,
 	formatAnswers,
 	type InlineReplies,
+	ReplyAnchorContext,
 	replyKey,
 } from "@/features/session/inline-replies";
 import type { InlineReply } from "@/features/session/inline-ui-parts";
@@ -39,6 +40,13 @@ export function InlineReplyCard({
 	const host = useContext(InlineReplyHost);
 	const accent = useTokenColor("accent");
 	const key = messageId && replyKey(messageId, index, card);
+	const register = useContext(ReplyAnchorContext);
+	const anchor = useCallback(
+		(node: View | null) => {
+			if (key) register?.(key, node, card.title);
+		},
+		[key, register, card.title],
+	);
 	if (!key || !host?.replies.cards.has(key))
 		return (
 			<Text selectable className="text-body text-ink">
@@ -47,17 +55,20 @@ export function InlineReplyCard({
 		);
 	const { replies, busy } = host;
 	const disabled = busy || replies.blocked;
-	const { values, answered } = replies.progress(key);
+	const { values, review, answered } = replies.progress(key);
 	const canReview =
-		card.type === "preferences" && !!formatAnswers(card, values);
+		card.type === "preferences" &&
+		(!!formatAnswers(card, values) || !!review?.text);
 	const expanded = !replies.collapsed?.has(key);
 	const locked = busy && replies.activeKey === key;
 	const Chevron = expanded ? ChevronUp : ChevronDown;
 	const heading = (
 		<Pressable
+			ref={expanded ? anchor : undefined}
 			accessibilityRole="button"
 			accessibilityLabel={card.title}
 			accessibilityState={{ expanded, disabled: locked }}
+			aria-expanded={expanded}
 			disabled={locked}
 			onPress={() => replies.toggle(key)}
 			style={target}
@@ -180,6 +191,7 @@ export function InlineReplyCard({
 													accessibilityRole={single ? "radio" : "checkbox"}
 													accessibilityLabel={`${field.label}: ${option}`}
 													accessibilityState={{ checked, disabled }}
+													aria-checked={checked}
 													disabled={disabled}
 													onPress={() => replies.choose(key, field, option)}
 													style={target}
@@ -247,26 +259,45 @@ export function InlineReplyBar({
 	const ink = useTokenColor("ink-muted");
 	const { editor, count, activeKey } = replies;
 	if (replies.blocked || (!editor && !count)) return null;
+	// Stepping can now reopen a parked literal. Don't replace the composer
+	// under a recording, a pending send or an attachment operation.
+	const locked = busy && !editor;
 	const title = editor
-		? t("mobile.inline_reply.reviewing", { title: editor.title })
+		? activeKey
+			? t("mobile.inline_reply.reviewing", { title: editor.title })
+			: editor.title
 		: t("mobile.inline_reply.pending", { count });
 	return (
 		<View className="flex-row items-center gap-1 rounded-sm bg-surface">
-			<Pressable
-				accessibilityRole="button"
-				accessibilityLabel={title}
-				style={target}
-				onPress={() => (activeKey ? replies.jump(activeKey) : replies.step(-1))}
-				className="min-w-0 flex-1 justify-center rounded-sm px-2 active:bg-row-hover"
-			>
+			{editor && !activeKey ? (
 				<Text
 					accessibilityLiveRegion="polite"
 					numberOfLines={1}
-					className="text-body-sm font-medium text-ink"
+					className="flex-1 px-2 text-body-sm font-medium text-ink"
 				>
 					{title}
 				</Text>
-			</Pressable>
+			) : (
+				<Pressable
+					accessibilityRole="button"
+					accessibilityLabel={title}
+					accessibilityState={{ disabled: locked }}
+					disabled={locked}
+					style={target}
+					onPress={() =>
+						activeKey ? replies.jump(activeKey) : replies.step(-1)
+					}
+					className="min-w-0 flex-1 justify-center rounded-sm px-2 active:bg-row-hover"
+				>
+					<Text
+						accessibilityLiveRegion="polite"
+						numberOfLines={1}
+						className="text-body-sm font-medium text-ink"
+					>
+						{title}
+					</Text>
+				</Pressable>
+			)}
 			{editor ? (
 				<Pressable
 					accessibilityRole="button"
@@ -284,6 +315,8 @@ export function InlineReplyBar({
 					<Pressable
 						accessibilityRole="button"
 						accessibilityLabel={t("mobile.inline_reply.previous")}
+						accessibilityState={{ disabled: locked }}
+						disabled={locked}
 						onPress={() => replies.step(-1)}
 						style={target}
 						className={quietButton}
@@ -293,6 +326,8 @@ export function InlineReplyBar({
 					<Pressable
 						accessibilityRole="button"
 						accessibilityLabel={t("mobile.inline_reply.next")}
+						accessibilityState={{ disabled: locked }}
+						disabled={locked}
 						onPress={() => replies.step(1)}
 						style={target}
 						className={quietButton}

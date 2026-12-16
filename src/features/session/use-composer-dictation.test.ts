@@ -20,15 +20,21 @@ import { act, createElement, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as authorization from "@/connection/startup-authorization";
 import type { Capabilities, PromptImage, TranscriptEntry } from "@/contracts";
 import { StartupCoordinator } from "@/features/new-session/startup-coordinator";
+import * as storage from "@/features/session/device-storage";
+import { envelopeStoreFor } from "@/features/session/envelope-store";
 import {
 	type InlineReplies,
 	useInlineReplies,
 } from "@/features/session/inline-replies";
 import { withInlineUi } from "@/features/session/live-inline-ui";
 import { outbox } from "@/features/session/outbox";
-import { clearPendingEchoes } from "@/features/session/pending-echo";
+import {
+	clearPendingEchoes,
+	pendingEchoFor,
+} from "@/features/session/pending-echo";
 import {
 	type ComposerState,
 	useComposer,
@@ -38,7 +44,7 @@ import {
 	useDictation,
 	useHomeDictation,
 } from "@/features/session/use-dictation";
-import type { RelayEndpoints } from "@/relay";
+import { malformedFrameError, type RelayEndpoints, RelayError } from "@/relay";
 import { DICTATION_OUTCOME_COPY } from "@/stt/dictation-machine";
 import type {
 	ActiveRecording,
@@ -107,7 +113,7 @@ const VOICE = {
 let SID = "s-composer-dictation-0";
 let sessions = 0;
 
-function fakeClient() {
+function fakeClient(beforeAck?: (attempt: number) => void | Promise<void>) {
 	const commands: Record<string, unknown>[] = [];
 	const transcribe = {
 		status: 200,
@@ -115,9 +121,10 @@ function fakeClient() {
 		wait: null as Promise<void> | null,
 	};
 	const client = {
-		command(_sessionId: string, body: Record<string, unknown>) {
+		async command(_sessionId: string, body: Record<string, unknown>) {
 			commands.push(body);
-			return Promise.resolve({ ok: true, detail: "queued" });
+			await beforeAck?.(commands.length);
+			return { ok: true, detail: "queued" };
 		},
 		transcribe: async () => {
 			await transcribe.wait;
@@ -190,6 +197,7 @@ beforeEach(() => {
 
 afterEach(async () => {
 	outbox.abandonAll();
+	outbox.setClient(null);
 	vi.restoreAllMocks();
 	await act(async () => root?.unmount());
 	root = null;
@@ -385,14 +393,18 @@ describe("inline replies in the primary composer", () => {
 		client,
 		blocked,
 		owner,
+		corrected,
+		stored,
 	}: {
 		client: RelayEndpoints;
 		blocked: boolean;
 		owner: string;
+		corrected?: boolean;
+		stored?: boolean;
 	}) {
 		const [draft, setDraft] = useState("Book 2 tickets");
 		const [images, setImages] = useState<PromptImage[]>([photo]);
-		replies = useInlineReplies(owner, cards, blocked);
+		replies = useInlineReplies(owner, corrected ? [] : cards, blocked);
 		composer = useComposer({
 			sessionId: SID,
 			source: {
@@ -413,8 +425,9 @@ describe("inline replies in the primary composer", () => {
 				},
 			],
 			expandSkills: true,
-			editor: { draft, images, setDraft, setImages },
+			editor: stored ? undefined : { draft, images, setDraft, setImages },
 			reply: replies.editor,
+			restoreReply: replies.restore,
 		});
 		return null;
 	}
@@ -461,6 +474,251 @@ describe("inline replies in the primary composer", () => {
 		expect(c().draft).toBe("Book 2 tickets");
 		expect(c().images).toEqual([photo]);
 	});
+
+	it.each(["refuse", "discard", "relaunch", "ack"])(
+		"keeps a dropped reply literal through background %s and put-back",
+		async (outcome) => {
+			const { client, commands } = fakeClient((attempt) => {
+				if (attempt === 1)
+					throw new RelayError("transport", "response dropped");
+				if (attempt === 2 && (outcome === "refuse" || outcome === "relaunch"))
+					throw new RelayError("rejected", "not admitted", {
+						status: 422,
+						envelope: "clear",
+					});
+			});
+			await draw(client);
+			// With an empty ordinary editor the unsafe fallback executes /compact;
+			// with a photo it silently prepends to a different message instead.
+			const empty = outcome === "refuse";
+			if (empty) await act(async () => c().clearUnsentDraft());
+			await stage();
+			await act(async () => c().send());
+			const id = String(commands[0]?.command_id);
+			expect(outbox.entryFor(SID)).toMatchObject({
+				phase: "waiting",
+				commandId: id,
+			});
+			expect(replies.count).toBe(2);
+			expect(c().draft).toBe(prompt);
+			if (outcome === "discard") {
+				await act(async () => outbox.discard(SID));
+			} else if (outcome === "relaunch") {
+				await act(async () => {
+					outbox.abandonAll();
+					clearPendingEchoes();
+					outbox.setClient(client);
+					await outbox.resume([
+						{ sessionId: SID, envelopes: envelopeStoreFor(SID) },
+					]);
+				});
+			} else await act(async () => outbox.retryNow(SID));
+			expect(outbox.owns(SID)).toBe(false);
+			if (outcome !== "discard") expect(commands[1]).toEqual(commands[0]);
+			if (outcome === "ack") {
+				expect(replies.count).toBe(1);
+				expect(c().draft).toBe("Book 2 tickets");
+				expect(c().images).toEqual([photo]);
+				return;
+			}
+			expect(replies.count).toBe(2);
+			await draw(client, true);
+			await act(async () => c().putBack(id));
+			expect(pendingEchoFor(SID, id)?.literalReply).toBeDefined();
+			expect(c().draft).toBe(empty ? "" : "Book 2 tickets");
+			expect(c().images).toEqual(empty ? [] : [photo]);
+			await draw(client);
+			const attempts = commands.length;
+			await act(async () => c().putBack(id));
+			expect(pendingEchoFor(SID, id)).toBeUndefined();
+			expect(c().draft).toBe(prompt);
+			expect(c().images).toEqual([]);
+			expect(commands).toHaveLength(attempts);
+			await act(async () => c().send());
+			expect(commands).toHaveLength(attempts + 1);
+			for (const body of commands) {
+				expect(body).toMatchObject({ op: "prompt", text: prompt });
+				expect(body).not.toHaveProperty("literalReply");
+				expect(body).not.toHaveProperty("expand_skills");
+				expect(body).not.toHaveProperty("images");
+			}
+			expect(c().draft).toBe(empty ? "" : "Book 2 tickets");
+			expect(c().images).toEqual(empty ? [] : [photo]);
+		},
+	);
+
+	it.each([false, true])(
+		"preserves a matching stored draft on remounted reply Retry (new photo: %s)",
+		async (attach) => {
+			const { client, commands } = fakeClient((attempt) => {
+				if (attempt === 1) throw malformedFrameError("command ack", null, 200);
+			});
+			vi.spyOn(authorization, "getStartupAuthorization").mockReturnValue({
+				scope: "synthetic",
+				revision: 1,
+			});
+			vi.spyOn(storage, "readDraft").mockResolvedValue(prompt);
+			const write = vi
+				.spyOn(storage, "writeDraft")
+				.mockResolvedValue(undefined);
+			await draw(client);
+			await stage();
+			await act(async () => c().send());
+			expect(c().retained?.literalReply).toBe(true);
+			await act(async () => root?.render(null));
+			await act(async () =>
+				root?.render(
+					createElement(ReplyHost, {
+						client,
+						owner: SID,
+						blocked: false,
+						stored: true,
+					}),
+				),
+			);
+			expect(c().draft).toBe(prompt);
+			if (attach) await act(async () => c().addImage(photo));
+			await act(async () => c().retry());
+			expect(commands).toHaveLength(2);
+			expect(commands[1]).toEqual(commands[0]);
+			expect(c().retained).toBeNull();
+			expect(c().draft).toBe(prompt);
+			expect(c().images).toEqual(attach ? [photo] : []);
+			expect(write).not.toHaveBeenCalled();
+		},
+	);
+
+	const recordReply = () => {
+		mic.start = () => ({
+			stop: async () => ({
+				uri: "file:///synthetic/reply.m4a",
+				name: "reply.m4a",
+				mimeType: "audio/mp4",
+				durationMs: 1200,
+			}),
+			cancel: async () => undefined,
+			level: () => null,
+		});
+	};
+
+	it("an earlier ack leaves the newer take recording and the transcript in its editor", async () => {
+		const pending = Promise.withResolvers<void>();
+		const { client, commands, transcribe } = fakeClient(() => pending.promise);
+		transcribe.body = JSON.stringify({
+			text: "tomorrow",
+			path: "synthetic-stt",
+		});
+		recordReply();
+		await draw(client);
+		await stage();
+		await act(async () => c().send());
+		expect(commands).toHaveLength(1);
+		await act(async () => c().voice.press());
+		expect(c().voice.phase).toBe("recording");
+		await act(async () => pending.resolve());
+		expect(c().voice.phase).toBe("recording");
+		expect(replies.count).toBe(2);
+		await act(async () => c().voice.press());
+		await settle();
+		expect(c().draft).toBe(`${prompt} tomorrow`);
+		await act(async () => c().voice.press());
+		await draw(client, true);
+		expect(c().voice.phase).toBe("idle");
+		expect(c().draft).toBe("Book 2 tickets");
+		expect(commands).toHaveLength(1);
+	});
+
+	it("rejects captured Send after same-stage edits, during a take, and after completion", async () => {
+		const { client, commands } = fakeClient();
+		recordReply();
+		await draw(client);
+		await stage();
+		const old = c().send;
+		await act(async () => {
+			c().setDraft("revised");
+			old();
+		});
+		await act(async () => old());
+		const edited = c().send;
+		await act(async () => {
+			c().voice.press();
+			edited();
+		});
+		await act(async () => edited());
+		expect(c().voice.phase).toBe("recording");
+		expect(commands).toEqual([]);
+		await act(async () => c().voice.cancel());
+		const submit = c().send;
+		await act(async () => {
+			submit();
+			submit();
+		});
+		await act(async () => submit());
+		expect(commands).toHaveLength(1);
+		expect(commands[0]).toMatchObject({ op: "prompt", text: "revised" });
+	});
+
+	it("does not withdraw same-ID reconciliation after a reply has already dispatched", async () => {
+		const pending = Promise.withResolvers<void>();
+		const { client, commands } = fakeClient(async (attempt) => {
+			if (attempt !== 1) return;
+			await pending.promise;
+			throw new RelayError("rejected", "already streaming", {
+				status: 422,
+				serverError: "already streaming",
+			});
+		});
+		await draw(client);
+		await stage();
+		await act(async () => c().send());
+		expect(commands).toHaveLength(1);
+		await draw(client, true);
+		await act(async () => pending.resolve());
+		expect(commands[1]).toEqual({ ...commands[0], op: "steer" });
+		expect(c().draft).toBe("Book 2 tickets");
+		expect(c().images).toEqual([photo]);
+	});
+
+	it.each(["Ask", "correction", "owner", "edit", "unmount"])(
+		"withdraws on %s during envelope hold without POST or durable replay",
+		async (event) => {
+			const { client, commands } = fakeClient();
+			const store = envelopeStoreFor(SID);
+			const written = Promise.withResolvers<void>();
+			const hold = store.hold.bind(store);
+			vi.spyOn(store, "hold").mockImplementationOnce(async (...args) => {
+				await hold(...args);
+				await written.promise;
+			});
+			await draw(client);
+			await stage();
+			await act(async () => c().send());
+			const held = await store.peek(SID);
+			expect(held?.literalReply).toBe(true);
+			if (event === "correction")
+				await act(async () =>
+					root?.render(
+						createElement(ReplyHost, {
+							client,
+							owner: SID,
+							blocked: false,
+							corrected: true,
+						}),
+					),
+				);
+			else if (event === "unmount") await act(async () => root?.render(null));
+			else if (event === "edit") await act(async () => c().setDraft("newer"));
+			else
+				await draw(client, event === "Ask", event === "owner" ? "other" : SID);
+			await act(async () => written.resolve());
+			expect(commands).toEqual([]);
+			expect(outbox.owns(SID)).toBe(false);
+			expect(await store.peek(SID)).toBeNull();
+			expect(pendingEchoFor(SID, String(held?.command_id))).toBeUndefined();
+			if (event !== "unmount")
+				expect(c().draft).toBe(event === "edit" ? "newer" : "Book 2 tickets");
+		},
+	);
 
 	it("dictates into one optional answer; review does not submit; Ask and owner changes revoke prior sends", async () => {
 		const { client, commands, transcribe } = fakeClient();

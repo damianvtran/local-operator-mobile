@@ -74,6 +74,8 @@ export interface PendingEcho {
 	commandId: string;
 	/** Exactly the body the envelope carries — never the live draft. */
 	text: string;
+	/** Recovery must never feed generated text into the ordinary slash/skill editor. */
+	literalReply?: { path?: string };
 	/** How many images the envelope carries. */
 	imageCount: number;
 	/** The receipt distinguishes a queued steer from an accepted prompt. Both
@@ -300,6 +302,9 @@ export function paintPendingEcho(
 	registerPendingEcho(sessionId, {
 		commandId: envelope.command_id,
 		text: envelope.text,
+		...(envelope.literalReply
+			? { literalReply: { path: envelope.input_path } }
+			: {}),
 		imageCount: envelope.images?.length ?? 0,
 		...(envelope.images?.length ? { images: envelope.images } : {}),
 		op: envelope.op,
@@ -307,7 +312,7 @@ export function paintPendingEcho(
 	});
 	// A card editor retains its own text until admission. Never infer that an
 	// equal-looking ordinary draft (including a provisional one) belongs to it.
-	if (!draft)
+	if (envelope.literalReply || !draft)
 		return {
 			commandId: envelope.command_id,
 			movedDraft: false,
@@ -349,11 +354,17 @@ export function unpaintPendingEcho(
 	sessionId: string,
 	painted: PaintedEcho | null,
 	sent: { text: string; images: readonly PromptImage[] },
-	draft: EchoDraft | null,
+	draft: EchoDraft | null | "detached-reply",
 	failure: "refused" | "unconfirmed",
 ): "none" | "restored" | "kept" {
 	if (painted === null) return "none";
-	if (!draft) {
+	if (draft === "detached-reply" && failure === "refused") {
+		// A remount or later edit took away the original reply editor. Keep
+		// the refused bytes in their own recoverable row, never the parked draft.
+		refusePendingEcho(sessionId, painted.commandId);
+		return "kept";
+	}
+	if (!draft || draft === "detached-reply") {
 		withdrawPendingEcho(sessionId, painted.commandId);
 		return "none";
 	}
@@ -450,11 +461,18 @@ export function putBackPendingEcho(
 	sessionId: string,
 	commandId: string,
 	draft: EchoDraft,
+	restoreReply?: (commandId: string, text: string, path?: string) => boolean,
 ): void {
 	const echo = echoes
 		.get(sessionId)
 		?.find((item) => item.commandId === commandId);
 	if (echo === undefined || !puttable(echo)) return;
+	if (echo.literalReply) {
+		// A blocked editor (e.g. an Ask) leaves the row available for later.
+		if (restoreReply?.(commandId, echo.text, echo.literalReply.path))
+			withdrawPendingEcho(sessionId, commandId);
+		return;
+	}
 	withdrawPendingEcho(sessionId, commandId);
 	draft.prepend(echo.text, echo.images ?? []);
 }

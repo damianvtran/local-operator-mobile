@@ -406,6 +406,7 @@ function Session() {
 	const reply = replies.editor;
 	const composer = useComposer({
 		reply,
+		restoreReply: replies.restore,
 		expandSkills: skillsAvailable,
 		/* Only a `/word` the relay's catalogue names runs as a command; anything
 		 * else leading with `/` is ordinary text (see `use-composer.ts`). */
