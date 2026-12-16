@@ -295,7 +295,7 @@ export function paintPendingEcho(
 	sessionId: string,
 	envelope: ContinuationEnvelope,
 	sent: { text: string; images: readonly PromptImage[] | undefined },
-	draft: EchoDraft,
+	draft: EchoDraft | null,
 ): PaintedEcho {
 	registerPendingEcho(sessionId, {
 		commandId: envelope.command_id,
@@ -305,6 +305,14 @@ export function paintPendingEcho(
 		op: envelope.op,
 		accepted: false,
 	});
+	// A card editor retains its own text until admission. Never infer that an
+	// equal-looking ordinary draft (including a provisional one) belongs to it.
+	if (!draft)
+		return {
+			commandId: envelope.command_id,
+			movedDraft: false,
+			draftKeepsBody: true,
+		};
 	const bodyIsDraft =
 		envelope.text === sent.text && sameImages(envelope.images, sent.images);
 	const visible = draft.read();
@@ -341,10 +349,14 @@ export function unpaintPendingEcho(
 	sessionId: string,
 	painted: PaintedEcho | null,
 	sent: { text: string; images: readonly PromptImage[] },
-	draft: EchoDraft,
+	draft: EchoDraft | null,
 	failure: "refused" | "unconfirmed",
 ): "none" | "restored" | "kept" {
 	if (painted === null) return "none";
+	if (!draft) {
+		withdrawPendingEcho(sessionId, painted.commandId);
+		return "none";
+	}
 	const visible = draft.read();
 	if (visible.text === "" && visible.imageCount === 0) {
 		withdrawPendingEcho(sessionId, painted.commandId);

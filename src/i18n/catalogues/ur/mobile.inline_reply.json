@@ -1,0 +1,16 @@
+{
+	"mobile.inline_reply.pending": "جوابات · {count}",
+	"mobile.inline_reply.previous": "جواب کا پچھلا کارڈ",
+	"mobile.inline_reply.next": "جواب کا اگلا کارڈ",
+	"mobile.inline_reply.close": "اپنے مسودے پر واپس جائیں",
+	"mobile.inline_reply.reviewing": "جواب دیں: {title}",
+	"mobile.inline_reply.review": "جوابات کا جائزہ لیں",
+	"mobile.inline_reply.add_text": "جواب شامل کریں",
+	"mobile.inline_reply.edit_text": "جواب میں ترمیم کریں",
+	"mobile.inline_reply.optional": "اختیاری",
+	"mobile.inline_reply.desktop": "صرف ڈیسک ٹاپ پر",
+	"mobile.inline_reply.multi": "ایک سے زیادہ چن سکتے ہیں",
+	"mobile.inline_reply.single": "ایک چنیں",
+	"mobile.inline_reply.staged": "بھیجنے سے پہلے ترمیم کر سکتے ہیں",
+	"mobile.inline_reply.blocked": "پہلے زیرِ التوا درخواست کا جواب دیں۔"
+}

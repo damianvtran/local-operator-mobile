@@ -1,0 +1,16 @@
+{
+	"mobile.inline_reply.pending": "Réponses · {count}",
+	"mobile.inline_reply.previous": "Carte de réponse précédente",
+	"mobile.inline_reply.next": "Carte de réponse suivante",
+	"mobile.inline_reply.close": "Retour à mon brouillon",
+	"mobile.inline_reply.reviewing": "Répondre à « {title} »",
+	"mobile.inline_reply.review": "Vérifier les réponses",
+	"mobile.inline_reply.add_text": "Ajouter une réponse",
+	"mobile.inline_reply.edit_text": "Modifier la réponse",
+	"mobile.inline_reply.optional": "Facultatif",
+	"mobile.inline_reply.desktop": "Sur ordinateur uniquement",
+	"mobile.inline_reply.multi": "Plusieurs choix possibles",
+	"mobile.inline_reply.single": "Un seul choix",
+	"mobile.inline_reply.staged": "Modifier avant l’envoi",
+	"mobile.inline_reply.blocked": "Répondez d’abord à la demande en attente."
+}

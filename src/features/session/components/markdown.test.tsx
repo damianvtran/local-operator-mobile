@@ -12,7 +12,15 @@ import {
 	type ChecklistState,
 	createChecklist,
 } from "@/features/session/checklist";
+import {
+	type InlineReplies,
+	useInlineReplies,
+} from "@/features/session/inline-replies";
 import type { AssistantPart } from "@/features/session/inline-ui-parts";
+import {
+	LIVE_INLINE_UI,
+	withInlineUi,
+} from "@/features/session/live-inline-ui";
 import { useStreamArrival } from "@/features/session/stream-arrival";
 import { t } from "@/i18n";
 import { installDomShim } from "@/testing/dom-shim";
@@ -22,6 +30,15 @@ import { TYPE_STEPS, type TypeStepName } from "@/ui/tokens.gen";
 // replaced. This proves dispatch/actions, not native layout (browser/device QA).
 const host = vi.hoisted(() => ({
 	tasks: new Map<string, { press?: () => void; checked?: boolean }>(),
+	buttons: new Map<
+		string,
+		{
+			press?: () => void;
+			checked?: boolean;
+			expanded?: boolean;
+			disabled?: boolean;
+		}
+	>(),
 	links: [] as {
 		label: string;
 		press: (event: {
@@ -151,13 +168,22 @@ vi.mock("react-native", async () => {
 			children: ReactNode;
 			onLongPress?: () => void;
 			onPress?: () => void;
-			accessibilityState?: { checked?: boolean };
+			accessibilityState?: {
+				checked?: boolean;
+				expanded?: boolean;
+				disabled?: boolean;
+			};
 			"aria-checked"?: boolean;
 			"aria-expanded"?: boolean;
 			accessibilityLabel?: string;
 			accessible?: boolean;
 			accessibilityRole?: string;
 		}) => {
+			if (accessibilityLabel)
+				host.buttons.set(accessibilityLabel, {
+					press: onPress,
+					...accessibilityState,
+				});
 			if (accessibilityRole === "checkbox" && accessibilityLabel)
 				host.tasks.set(accessibilityLabel, {
 					press: onPress,
@@ -233,6 +259,13 @@ vi.mock("react-native-svg", async () => {
 		Stop: node,
 	};
 });
+vi.mock("lucide-react-native", () => ({
+	Check: () => null,
+	Pencil: () => null,
+	ChevronUp: () => null,
+	ChevronDown: () => null,
+	X: () => null,
+}));
 vi.mock("expo-clipboard", () => ({
 	setStringAsync: vi.fn(async () => undefined),
 }));
@@ -255,6 +288,7 @@ vi.mock("@/features/session/table-scroll-hook", () => ({
 	forcedTableScroll: () => null,
 }));
 
+import { InlineReplyBar, InlineReplyHost } from "./inline-reply-card";
 import { inlineUiData, inlineUiPlainText } from "./inline-ui-preview";
 import { Markdown } from "./markdown";
 
@@ -790,6 +824,114 @@ describe("rendered assistant markdown dispatch", () => {
 		expect(inlineUiPlainText(inlineUiData(value))).toBe(
 			"Mixed units\n\tVolume\tLatency\nMonday\t17009 items\t-12.375 ms",
 		);
+	});
+
+	it("keeps touched selections when collapsed and recycled; the dock reopens the live card, not desktop actions", async () => {
+		await withWebMount(async ({ root, container }) => {
+			const row = {
+				id: "guide",
+				kind: "assistant",
+				final: true,
+				text: "Legacy",
+			} as TranscriptEntry;
+			const entries = withInlineUi(
+				{
+					version: 1,
+					messages: {
+						guide: {
+							version: 1,
+							text: "Before\n",
+							widgets: [
+								{
+									offset: 7,
+									payload: {
+										type: "preferences",
+										title: "Trip",
+										fields: [
+											{
+												kind: "single",
+												id: "pace",
+												label: "Pace",
+												options: ["Slow", "Busy"],
+											},
+											{
+												kind: "multi",
+												id: "themes",
+												label: "Themes",
+												options: ["Art", "Food"],
+												default: ["Food"],
+											},
+										],
+									},
+								},
+								{
+									offset: 7,
+									payload: {
+										type: "actions",
+										title: "Tools",
+										items: [{ label: "Look up", target: "browser" }],
+									},
+								},
+							],
+						},
+					},
+				},
+				[row],
+			);
+			let state: InlineReplies | undefined;
+			function Chat({
+				mounted,
+				blocked,
+			}: {
+				mounted: boolean;
+				blocked: boolean;
+			}) {
+				state = useInlineReplies("guide-session", entries, blocked);
+				return (
+					<InlineReplyHost.Provider value={{ replies: state, busy: false }}>
+						{mounted ? (
+							<Markdown
+								messageId={row.id}
+								text={row.text}
+								assistantParts={entries[0]?.[LIVE_INLINE_UI]}
+							/>
+						) : null}
+						<InlineReplyBar replies={state} busy={false} />
+					</InlineReplyHost.Provider>
+				);
+			}
+			const render = async (mounted: boolean, blocked = false) => {
+				host.buttons.clear();
+				await act(async () =>
+					root.render(<Chat mounted={mounted} blocked={blocked} />),
+				);
+			};
+			const press = async (name: string) => {
+				const button = host.buttons.get(name);
+				if (!button?.press || button.disabled)
+					throw new Error(`Missing enabled control ${name}`);
+				await act(async () => button.press?.());
+			};
+			await render(true);
+			expect(nodeText(container)).toContain(t("mobile.inline_reply.desktop"));
+			expect(state?.count).toBe(1);
+			await press("Pace: Busy");
+			await press("Themes: Art");
+			await press("Trip");
+			expect(host.buttons.get("Trip")?.expanded).toBe(false);
+			await render(false);
+			await press(t("mobile.inline_reply.pending", { count: 1 }));
+			expect(state?.reveal?.id).toBe(row.id);
+			await render(true);
+			expect(host.buttons.get("Trip")?.expanded).toBe(true);
+			expect(host.buttons.get("Pace: Busy")?.checked).toBe(true);
+			expect(host.buttons.get("Themes: Art")?.checked).toBe(true);
+			expect(host.buttons.get("Themes: Food")?.checked).toBe(true);
+			await render(true, true);
+			expect(host.buttons.get("Themes: Art")?.disabled).toBe(true);
+			expect(nodeText(container)).toContain(t("mobile.inline_reply.blocked"));
+			expect(host.open).not.toHaveBeenCalled();
+		});
 	});
 
 	it("keeps a negotiated chart open and unfaded through the matching final", async () => {

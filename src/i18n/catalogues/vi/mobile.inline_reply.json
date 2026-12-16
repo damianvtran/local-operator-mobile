@@ -1,0 +1,16 @@
+{
+	"mobile.inline_reply.pending": "Trả lời · {count}",
+	"mobile.inline_reply.previous": "Thẻ trả lời trước",
+	"mobile.inline_reply.next": "Thẻ trả lời tiếp theo",
+	"mobile.inline_reply.close": "Quay lại bản nháp",
+	"mobile.inline_reply.reviewing": "Trả lời “{title}”",
+	"mobile.inline_reply.review": "Xem lại câu trả lời",
+	"mobile.inline_reply.add_text": "Thêm câu trả lời",
+	"mobile.inline_reply.edit_text": "Sửa câu trả lời",
+	"mobile.inline_reply.optional": "Không bắt buộc",
+	"mobile.inline_reply.desktop": "Chỉ trên máy tính",
+	"mobile.inline_reply.multi": "Có thể chọn nhiều mục",
+	"mobile.inline_reply.single": "Chọn một mục",
+	"mobile.inline_reply.staged": "Chỉnh sửa trước khi gửi",
+	"mobile.inline_reply.blocked": "Trả lời yêu cầu đang chờ trước."
+}

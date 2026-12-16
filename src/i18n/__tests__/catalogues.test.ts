@@ -32,6 +32,8 @@ import guardContext from "@/i18n/catalogues/en/mobile.guard.context.json";
 import guard from "@/i18n/catalogues/en/mobile.guard.json";
 import homeContext from "@/i18n/catalogues/en/mobile.home.context.json";
 import home from "@/i18n/catalogues/en/mobile.home.json";
+import inlineReplyContext from "@/i18n/catalogues/en/mobile.inline_reply.context.json";
+import inlineReply from "@/i18n/catalogues/en/mobile.inline_reply.json";
 import libraryContext from "@/i18n/catalogues/en/mobile.library.context.json";
 import library from "@/i18n/catalogues/en/mobile.library.json";
 import notificationsContext from "@/i18n/catalogues/en/mobile.notifications.context.json";
@@ -159,6 +161,12 @@ const NAMESPACES = [
 		messages: composerInput,
 		context: composerInputContext,
 		expected: 26, // +1: interrupted-turn retry dismissal; +2: failure notice actions (D6); +10: attach sheet and camera copy
+	},
+	{
+		name: "mobile.inline_reply",
+		messages: inlineReply,
+		context: inlineReplyContext,
+		expected: 14,
 	},
 	{
 		name: "mobile.library",

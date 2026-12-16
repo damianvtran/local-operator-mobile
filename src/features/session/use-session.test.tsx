@@ -1,12 +1,16 @@
 import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import type { PromptImage } from "@/contracts";
+import type { PromptImage, SessionProjection } from "@/contracts";
 import * as attachments from "@/features/session/attach";
 import {
 	RECONNECT_BACKOFF_MIN_MS,
 	RECONNECT_DEADLINE_MS,
 } from "@/features/session/connection-view";
+import {
+	type DisplayTranscriptEntry,
+	LIVE_INLINE_UI,
+} from "@/features/session/live-inline-ui";
 import { OUTAGE_GRACE_MS } from "@/features/session/resume-hold";
 import { sessions } from "@/features/session/runtime";
 import {
@@ -237,7 +241,7 @@ function transport(
 
 const frame = (
 	sid: string,
-	overrides?: { streaming?: boolean; activity?: string },
+	overrides?: Partial<SessionProjection>,
 	fixture = "sse/sse-projection-checkpoints-empty.json",
 ) =>
 	`event: projection\ndata: ${JSON.stringify({
@@ -266,6 +270,55 @@ const changeAppState = (state: string) =>
 		appState.currentState = state;
 		for (const listener of appState.listeners) listener(state);
 	});
+
+it("takes replies only from the current v1 assistant sidecar, never prose or row metadata", async () => {
+	const { attempts, commands } = transport();
+	const probe = mount();
+	const sid = "inline-replies";
+	const payload = {
+		type: "actions",
+		title: "Next",
+		items: [{ label: "Compare", prompt: "Compare the plans" }],
+	};
+	const card = { version: 1, text: "", widgets: [{ offset: 0, payload }] };
+	const prose = `\`\`\`lop-ui\n${JSON.stringify(payload)}\n\`\`\``;
+	const seed = fixtureBody(
+		"sse/sse-projection-live-idle.json",
+	) as SessionProjection;
+	const assistant = seed.transcript.find((entry) => entry.kind === "assistant");
+	if (!assistant) throw new Error("Missing assistant fixture");
+	const answer = {
+		...assistant,
+		id: "answer",
+		text: prose,
+		inline_ui: card,
+		LIVE_INLINE_UI: card,
+	};
+	const transcript = [{ ...answer, id: "user", kind: "user" as const }, answer];
+	const send = (version: number, inline_ui?: unknown) =>
+		act(async () =>
+			attempts[0]?.send(frame(sid, { version, transcript, inline_ui })),
+		);
+	const entries = (): DisplayTranscriptEntry[] => probe.read().entries;
+	try {
+		await probe.show(sid);
+		await send(1);
+		expect(entries()[1]?.text).toBe(prose);
+		expect(entries()[1]?.[LIVE_INLINE_UI]).toBeUndefined();
+		const messages = { user: card, answer: card };
+		await send(2, { version: 1, messages });
+		expect(entries()[0]?.[LIVE_INLINE_UI]).toBeUndefined();
+		expect(entries()[1]?.[LIVE_INLINE_UI]).toEqual([
+			{ kind: "ui", value: payload },
+		]);
+		await send(3, { version: 2, messages });
+		expect(entries()[1]?.text).toBe(prose);
+		expect(entries()[1]?.[LIVE_INLINE_UI]).toBeUndefined();
+		expect(commands).toEqual([]);
+	} finally {
+		await probe.close();
+	}
+});
 
 it("retries only when a keepalive proves the seed was skipped, then clears recovery", async () => {
 	vi.useFakeTimers();

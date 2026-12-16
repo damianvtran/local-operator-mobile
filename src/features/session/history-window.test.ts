@@ -5,6 +5,7 @@ import type {
 	TranscriptEntry,
 } from "@/contracts";
 import { HistoryWindow, journalAddressableRow } from "./history-window";
+import { LIVE_INLINE_UI } from "./live-inline-ui";
 import { mergeTranscript, rowIdentity } from "./runtime";
 
 const row = (id: string, text = id): TranscriptEntry => ({
@@ -617,6 +618,49 @@ describe("screen-owned retained history", () => {
 		while (window.hasMore && !window.error) await window.load();
 		expect(ids(window.rows)).toEqual(ids(journal));
 		expect(window.error).toBeNull();
+	});
+
+	it("retains paged replies without attaching a late page's card to a newer live row", async () => {
+		const pending = deferred<HistoryResponse>();
+		const reader = new HistoryWindow(
+			() => pending.promise,
+			() => {},
+		);
+		const older = { ...row("older"), kind: "assistant" as const };
+		const live = { ...row("live"), kind: "assistant" as const };
+		const payload = {
+			type: "preferences",
+			title: "Timing",
+			fields: [
+				{
+					kind: "single",
+					id: "when",
+					label: "When?",
+					options: ["Today", "Later"],
+				},
+			],
+		};
+		const card = { version: 1, text: "", widgets: [{ offset: 0, payload }] };
+		const load = reader.load();
+		reader.accept(frame(live));
+		pending.resolve({
+			entries: [older, row("user"), live],
+			has_more: false,
+			inline_ui: {
+				version: 1,
+				messages: { older: card, user: card, live: card },
+			},
+		});
+		await load;
+		expect(ids(reader.visibleRows)).toEqual(["older", "user", "live"]);
+		expect(reader.visibleRows.map((entry) => entry[LIVE_INLINE_UI])).toEqual([
+			[{ kind: "ui", value: payload }],
+			undefined,
+			undefined,
+		]);
+		reader.accept(frame(older, row("user"), live));
+		expect(reader.visibleRows[0]?.text).toBe(older.text);
+		expect(reader.visibleRows[0]?.[LIVE_INLINE_UI]).toBeUndefined();
 	});
 
 	it("deduplicates concurrent and overlapping page requests", async () => {

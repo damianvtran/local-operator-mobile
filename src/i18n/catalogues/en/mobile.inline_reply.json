@@ -1,0 +1,16 @@
+{
+	"mobile.inline_reply.pending": "Replies · {count}",
+	"mobile.inline_reply.previous": "Previous reply card",
+	"mobile.inline_reply.next": "Next reply card",
+	"mobile.inline_reply.close": "Back to my draft",
+	"mobile.inline_reply.reviewing": "Reply to {title}",
+	"mobile.inline_reply.review": "Review answers",
+	"mobile.inline_reply.add_text": "Add answer",
+	"mobile.inline_reply.edit_text": "Edit answer",
+	"mobile.inline_reply.optional": "Optional",
+	"mobile.inline_reply.desktop": "Desktop only",
+	"mobile.inline_reply.multi": "Choose any",
+	"mobile.inline_reply.single": "Choose one",
+	"mobile.inline_reply.staged": "Edit before sending",
+	"mobile.inline_reply.blocked": "Answer the pending request first."
+}

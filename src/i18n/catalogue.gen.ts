@@ -717,6 +717,20 @@ export type CatalogueKey =
 	| "mobile.home.work.needs_you"
 	| "mobile.home.work.recent"
 	| "mobile.home.work.try"
+	| "mobile.inline_reply.add_text"
+	| "mobile.inline_reply.blocked"
+	| "mobile.inline_reply.close"
+	| "mobile.inline_reply.desktop"
+	| "mobile.inline_reply.edit_text"
+	| "mobile.inline_reply.multi"
+	| "mobile.inline_reply.next"
+	| "mobile.inline_reply.optional"
+	| "mobile.inline_reply.pending"
+	| "mobile.inline_reply.previous"
+	| "mobile.inline_reply.review"
+	| "mobile.inline_reply.reviewing"
+	| "mobile.inline_reply.single"
+	| "mobile.inline_reply.staged"
 	| "mobile.library.action.add_tag"
 	| "mobile.library.action.edit"
 	| "mobile.library.action.open_chat"
@@ -2351,6 +2365,18 @@ export type NoParamKey =
 	| "mobile.home.work.needs_you"
 	| "mobile.home.work.recent"
 	| "mobile.home.work.try"
+	| "mobile.inline_reply.add_text"
+	| "mobile.inline_reply.blocked"
+	| "mobile.inline_reply.close"
+	| "mobile.inline_reply.desktop"
+	| "mobile.inline_reply.edit_text"
+	| "mobile.inline_reply.multi"
+	| "mobile.inline_reply.next"
+	| "mobile.inline_reply.optional"
+	| "mobile.inline_reply.previous"
+	| "mobile.inline_reply.review"
+	| "mobile.inline_reply.single"
+	| "mobile.inline_reply.staged"
 	| "mobile.library.action.add_tag"
 	| "mobile.library.action.edit"
 	| "mobile.library.action.open_chat"
@@ -3912,6 +3938,20 @@ export type MessageParams = {
 	"mobile.home.work.needs_you": NoParams;
 	"mobile.home.work.recent": NoParams;
 	"mobile.home.work.try": NoParams;
+	"mobile.inline_reply.add_text": NoParams;
+	"mobile.inline_reply.blocked": NoParams;
+	"mobile.inline_reply.close": NoParams;
+	"mobile.inline_reply.desktop": NoParams;
+	"mobile.inline_reply.edit_text": NoParams;
+	"mobile.inline_reply.multi": NoParams;
+	"mobile.inline_reply.next": NoParams;
+	"mobile.inline_reply.optional": NoParams;
+	"mobile.inline_reply.pending": { count: string | number };
+	"mobile.inline_reply.previous": NoParams;
+	"mobile.inline_reply.review": NoParams;
+	"mobile.inline_reply.reviewing": { title: string | number };
+	"mobile.inline_reply.single": NoParams;
+	"mobile.inline_reply.staged": NoParams;
 	"mobile.library.action.add_tag": NoParams;
 	"mobile.library.action.edit": NoParams;
 	"mobile.library.action.open_chat": NoParams;
@@ -5693,6 +5733,20 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.home.work.needs_you": "Needs you",
 	"mobile.home.work.recent": "Recent",
 	"mobile.home.work.try": "Try",
+	"mobile.inline_reply.add_text": "Add answer",
+	"mobile.inline_reply.blocked": "Answer the pending request first.",
+	"mobile.inline_reply.close": "Back to my draft",
+	"mobile.inline_reply.desktop": "Desktop only",
+	"mobile.inline_reply.edit_text": "Edit answer",
+	"mobile.inline_reply.multi": "Choose any",
+	"mobile.inline_reply.next": "Next reply card",
+	"mobile.inline_reply.optional": "Optional",
+	"mobile.inline_reply.pending": "Replies · {count}",
+	"mobile.inline_reply.previous": "Previous reply card",
+	"mobile.inline_reply.review": "Review answers",
+	"mobile.inline_reply.reviewing": "Reply to {title}",
+	"mobile.inline_reply.single": "Choose one",
+	"mobile.inline_reply.staged": "Edit before sending",
 	"mobile.library.action.add_tag": "Add",
 	"mobile.library.action.edit": "Edit",
 	"mobile.library.action.open_chat": "Open chat",
@@ -7459,6 +7513,20 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.home.work.needs_you": { role: "heading", note: "Home work-list section heading over conversations waiting on the reader for an approval or an answer. Shown upper-case in a small label; keep it to one to three words and address the reader directly." },
 	"mobile.home.work.recent": { role: "heading", note: "Home work-list section heading over the most recently active conversations. Shown upper-case in a small label; one or two words." },
 	"mobile.home.work.try": { role: "heading", note: "Home section heading over two example prompts shown only on a brand-new account. Shown upper-case in a small label; one word, an invitation." },
+	"mobile.inline_reply.add_text": { role: "button", note: "Opens text entry for a question with no written answer yet. Keep this distinct from editing an existing answer and from sending." },
+	"mobile.inline_reply.blocked": { role: "status", note: "A separate request awaiting the reader’s answer takes priority over this reply. Tell the reader what to do first without implying they must approve it. Full sentence." },
+	"mobile.inline_reply.close": { role: "button", note: "Returns to the reader’s original unsent message in the composer. This is navigation, not a command to send the reply or discard the draft." },
+	"mobile.inline_reply.desktop": { role: "meta", note: "Short label for an interaction available on the computer, not on the phone. Desktop means the desktop app, not a type of hardware." },
+	"mobile.inline_reply.edit_text": { role: "button", note: "Reopens a written answer for editing. Does not submit it. Use the same word for answer as on the add button." },
+	"mobile.inline_reply.multi": { role: "help", note: "Short instruction for a multiple-choice list. More than one option is allowed, not required. Contrast with the single-choice instruction." },
+	"mobile.inline_reply.next": { role: "button", note: "Accessible name of the control that moves to the following reply card, not to the next question on this card. Use reading order, not a physical direction." },
+	"mobile.inline_reply.optional": { role: "meta", note: "Short label on a question that the reader may leave unanswered. It describes the question, not a choice in the list." },
+	"mobile.inline_reply.pending": { role: "button", note: "Compact button that opens the reply cards. {count} is the number of cards still awaiting a reply, not the number of answers already sent. Keep the label short and the middle dot before the count." },
+	"mobile.inline_reply.previous": { role: "button", note: "Accessible name of the control that moves to the preceding reply card, not to the previous question on this card. Use reading order, not a physical direction." },
+	"mobile.inline_reply.review": { role: "button", note: "Brings the answers together for review in the composer. This step does not send them or ask the reader to approve a request." },
+	"mobile.inline_reply.reviewing": { role: "heading", note: "Heading while the reader reviews a reply in the composer. {title} is the card title supplied by the agent, not a person’s name. Keep it intact." },
+	"mobile.inline_reply.single": { role: "help", note: "Short instruction for a list that allows only one selection. Whether the reader can skip the question is shown separately." },
+	"mobile.inline_reply.staged": { role: "help", note: "Accessibility hint: tapping puts the reply in the composer for editing. It never sends it. Sending requires a separate action; editing is not compulsory." },
 	"mobile.library.action.add_tag": { role: "button", note: "Button beside the 'New tag' field that creates the typed tag and selects it for this asset. A verb used as a label, no final full stop. It adds a tag, not a file or an asset." },
 	"mobile.library.action.edit": { role: "button", note: "Header button on an asset that opens the edit-details sheet. A verb used as a label, no final full stop. Edits only the asset's name, description and tags, never the file itself." },
 	"mobile.library.action.open_chat": { role: "button", note: "Button on an asset that opens the conversation the asset is linked to. Imperative label, no final full stop. 'Chat' is a conversation with the agent." },
@@ -9239,6 +9307,20 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.work.needs_you": "Te necesitan",
 		"mobile.home.work.recent": "Recientes",
 		"mobile.home.work.try": "Prueba",
+		"mobile.inline_reply.add_text": "Añadir respuesta",
+		"mobile.inline_reply.blocked": "Responde primero a la solicitud pendiente.",
+		"mobile.inline_reply.close": "Volver a mi borrador",
+		"mobile.inline_reply.desktop": "Solo en la app de escritorio",
+		"mobile.inline_reply.edit_text": "Editar respuesta",
+		"mobile.inline_reply.multi": "Puedes elegir varias",
+		"mobile.inline_reply.next": "Tarjeta de respuesta siguiente",
+		"mobile.inline_reply.optional": "Opcional",
+		"mobile.inline_reply.pending": "Respuestas · {count}",
+		"mobile.inline_reply.previous": "Tarjeta de respuesta anterior",
+		"mobile.inline_reply.review": "Revisar respuestas",
+		"mobile.inline_reply.reviewing": "Responder a “{title}”",
+		"mobile.inline_reply.single": "Elige una opción",
+		"mobile.inline_reply.staged": "Editar antes de enviar",
 		"mobile.library.action.add_tag": "Añadir",
 		"mobile.library.action.edit": "Editar",
 		"mobile.library.action.open_chat": "Abrir conversación",
@@ -11003,6 +11085,20 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.work.needs_you": "Besoin de vous",
 		"mobile.home.work.recent": "Récentes",
 		"mobile.home.work.try": "Essayer",
+		"mobile.inline_reply.add_text": "Ajouter une réponse",
+		"mobile.inline_reply.blocked": "Répondez d’abord à la demande en attente.",
+		"mobile.inline_reply.close": "Retour à mon brouillon",
+		"mobile.inline_reply.desktop": "Sur ordinateur uniquement",
+		"mobile.inline_reply.edit_text": "Modifier la réponse",
+		"mobile.inline_reply.multi": "Plusieurs choix possibles",
+		"mobile.inline_reply.next": "Carte de réponse suivante",
+		"mobile.inline_reply.optional": "Facultatif",
+		"mobile.inline_reply.pending": "Réponses · {count}",
+		"mobile.inline_reply.previous": "Carte de réponse précédente",
+		"mobile.inline_reply.review": "Vérifier les réponses",
+		"mobile.inline_reply.reviewing": "Répondre à « {title} »",
+		"mobile.inline_reply.single": "Un seul choix",
+		"mobile.inline_reply.staged": "Modifier avant l’envoi",
 		"mobile.library.action.add_tag": "Ajouter",
 		"mobile.library.action.edit": "Modifier",
 		"mobile.library.action.open_chat": "Ouvrir la conversation",
@@ -12767,6 +12863,20 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.work.needs_you": "आपका इंतज़ार",
 		"mobile.home.work.recent": "हाल के",
 		"mobile.home.work.try": "आज़माएँ",
+		"mobile.inline_reply.add_text": "उत्तर जोड़ें",
+		"mobile.inline_reply.blocked": "पहले लंबित अनुरोध का जवाब दें।",
+		"mobile.inline_reply.close": "अपने ड्राफ़्ट पर लौटें",
+		"mobile.inline_reply.desktop": "सिर्फ़ डेस्कटॉप पर",
+		"mobile.inline_reply.edit_text": "उत्तर बदलें",
+		"mobile.inline_reply.multi": "कई विकल्प चुन सकते हैं",
+		"mobile.inline_reply.next": "जवाब का अगला कार्ड",
+		"mobile.inline_reply.optional": "वैकल्पिक",
+		"mobile.inline_reply.pending": "जवाब · {count}",
+		"mobile.inline_reply.previous": "जवाब का पिछला कार्ड",
+		"mobile.inline_reply.review": "उत्तर जाँचें",
+		"mobile.inline_reply.reviewing": "“{title}” का जवाब दें",
+		"mobile.inline_reply.single": "एक विकल्प चुनें",
+		"mobile.inline_reply.staged": "भेजने से पहले बदलाव कर सकते हैं",
 		"mobile.library.action.add_tag": "जोड़ें",
 		"mobile.library.action.edit": "संपादित करें",
 		"mobile.library.action.open_chat": "बातचीत खोलें",
@@ -14531,6 +14641,20 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.work.needs_you": "Ждут вас",
 		"mobile.home.work.recent": "Недавние",
 		"mobile.home.work.try": "Попробуйте",
+		"mobile.inline_reply.add_text": "Добавить ответ",
+		"mobile.inline_reply.blocked": "Сначала ответьте на открытый запрос.",
+		"mobile.inline_reply.close": "Вернуться к черновику",
+		"mobile.inline_reply.desktop": "Только на компьютере",
+		"mobile.inline_reply.edit_text": "Изменить ответ",
+		"mobile.inline_reply.multi": "Можно выбрать несколько",
+		"mobile.inline_reply.next": "Следующая карточка для ответа",
+		"mobile.inline_reply.optional": "Необязательно",
+		"mobile.inline_reply.pending": "Ответы · {count}",
+		"mobile.inline_reply.previous": "Предыдущая карточка для ответа",
+		"mobile.inline_reply.review": "Проверить ответы",
+		"mobile.inline_reply.reviewing": "Ответ на «{title}»",
+		"mobile.inline_reply.single": "Выберите один вариант",
+		"mobile.inline_reply.staged": "Изменить перед отправкой",
 		"mobile.library.action.add_tag": "Добавить",
 		"mobile.library.action.edit": "Изменить",
 		"mobile.library.action.open_chat": "Открыть беседу",
@@ -16295,6 +16419,20 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.work.needs_you": "آپ کے منتظر",
 		"mobile.home.work.recent": "حالیہ",
 		"mobile.home.work.try": "آزمائیں",
+		"mobile.inline_reply.add_text": "جواب شامل کریں",
+		"mobile.inline_reply.blocked": "پہلے زیرِ التوا درخواست کا جواب دیں۔",
+		"mobile.inline_reply.close": "اپنے مسودے پر واپس جائیں",
+		"mobile.inline_reply.desktop": "صرف ڈیسک ٹاپ پر",
+		"mobile.inline_reply.edit_text": "جواب میں ترمیم کریں",
+		"mobile.inline_reply.multi": "ایک سے زیادہ چن سکتے ہیں",
+		"mobile.inline_reply.next": "جواب کا اگلا کارڈ",
+		"mobile.inline_reply.optional": "اختیاری",
+		"mobile.inline_reply.pending": "جوابات · {count}",
+		"mobile.inline_reply.previous": "جواب کا پچھلا کارڈ",
+		"mobile.inline_reply.review": "جوابات کا جائزہ لیں",
+		"mobile.inline_reply.reviewing": "جواب دیں: {title}",
+		"mobile.inline_reply.single": "ایک چنیں",
+		"mobile.inline_reply.staged": "بھیجنے سے پہلے ترمیم کر سکتے ہیں",
 		"mobile.library.action.add_tag": "شامل کریں",
 		"mobile.library.action.edit": "ترمیم کریں",
 		"mobile.library.action.open_chat": "گفتگو کھولیں",
@@ -18059,6 +18197,20 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.work.needs_you": "Cần bạn",
 		"mobile.home.work.recent": "Gần đây",
 		"mobile.home.work.try": "Thử",
+		"mobile.inline_reply.add_text": "Thêm câu trả lời",
+		"mobile.inline_reply.blocked": "Trả lời yêu cầu đang chờ trước.",
+		"mobile.inline_reply.close": "Quay lại bản nháp",
+		"mobile.inline_reply.desktop": "Chỉ trên máy tính",
+		"mobile.inline_reply.edit_text": "Sửa câu trả lời",
+		"mobile.inline_reply.multi": "Có thể chọn nhiều mục",
+		"mobile.inline_reply.next": "Thẻ trả lời tiếp theo",
+		"mobile.inline_reply.optional": "Không bắt buộc",
+		"mobile.inline_reply.pending": "Trả lời · {count}",
+		"mobile.inline_reply.previous": "Thẻ trả lời trước",
+		"mobile.inline_reply.review": "Xem lại câu trả lời",
+		"mobile.inline_reply.reviewing": "Trả lời “{title}”",
+		"mobile.inline_reply.single": "Chọn một mục",
+		"mobile.inline_reply.staged": "Chỉnh sửa trước khi gửi",
 		"mobile.library.action.add_tag": "Thêm",
 		"mobile.library.action.edit": "Chỉnh sửa",
 		"mobile.library.action.open_chat": "Mở cuộc trò chuyện",
@@ -19823,6 +19975,20 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.work.needs_you": "待你处理",
 		"mobile.home.work.recent": "最近",
 		"mobile.home.work.try": "试试",
+		"mobile.inline_reply.add_text": "添加回答",
+		"mobile.inline_reply.blocked": "先回应待处理的请求。",
+		"mobile.inline_reply.close": "返回我的草稿",
+		"mobile.inline_reply.desktop": "仅限桌面端",
+		"mobile.inline_reply.edit_text": "编辑回答",
+		"mobile.inline_reply.multi": "可多选",
+		"mobile.inline_reply.next": "下一张回复卡片",
+		"mobile.inline_reply.optional": "选填",
+		"mobile.inline_reply.pending": "待回复 · {count}",
+		"mobile.inline_reply.previous": "上一张回复卡片",
+		"mobile.inline_reply.review": "核对回答",
+		"mobile.inline_reply.reviewing": "回复“{title}”",
+		"mobile.inline_reply.single": "单选",
+		"mobile.inline_reply.staged": "发送前可编辑",
 		"mobile.library.action.add_tag": "添加",
 		"mobile.library.action.edit": "编辑",
 		"mobile.library.action.open_chat": "打开对话",

@@ -20,8 +20,13 @@ import { act, createElement, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Capabilities, PromptImage } from "@/contracts";
+import type { Capabilities, PromptImage, TranscriptEntry } from "@/contracts";
 import { StartupCoordinator } from "@/features/new-session/startup-coordinator";
+import {
+	type InlineReplies,
+	useInlineReplies,
+} from "@/features/session/inline-replies";
+import { withInlineUi } from "@/features/session/live-inline-ui";
 import { outbox } from "@/features/session/outbox";
 import { clearPendingEchoes } from "@/features/session/pending-echo";
 import {
@@ -323,6 +328,186 @@ describe("a resting mic line in the session composer (issue #323)", () => {
 		expect(c().voice.status).toBe(DICTATION_OUTCOME_COPY.added);
 		await act(async () => c().setDraft("run the tests twice"));
 		expect(c().voice.status).toBe("");
+	});
+});
+
+describe("inline replies in the primary composer", () => {
+	const photo = { mime_type: "image/png", data_b64: "Yg==" };
+	const prompt = "/compact $report";
+	const cards = withInlineUi(
+		{
+			version: 1,
+			messages: {
+				answer: {
+					version: 1,
+					text: "",
+					widgets: [
+						{
+							offset: 0,
+							payload: {
+								type: "actions",
+								title: "Next",
+								items: [{ label: "Shorten", prompt }],
+							},
+						},
+						{
+							offset: 0,
+							payload: {
+								type: "preferences",
+								title: "Plan",
+								fields: [
+									{
+										kind: "single",
+										id: "pace",
+										label: "Pace",
+										options: ["Busy", "Slow"],
+										default: "Busy",
+									},
+									{ kind: "text", id: "notes", label: "Notes" },
+								],
+							},
+						},
+					],
+				},
+			},
+		},
+		[
+			{
+				id: "answer",
+				kind: "assistant",
+				final: true,
+				text: "Legacy",
+			} as TranscriptEntry,
+		],
+	);
+	let replies: InlineReplies;
+	function ReplyHost({
+		client,
+		blocked,
+		owner,
+	}: {
+		client: RelayEndpoints;
+		blocked: boolean;
+		owner: string;
+	}) {
+		const [draft, setDraft] = useState("Book 2 tickets");
+		const [images, setImages] = useState<PromptImage[]>([photo]);
+		replies = useInlineReplies(owner, cards, blocked);
+		composer = useComposer({
+			sessionId: SID,
+			source: {
+				endpoints: client,
+				baseUrl: null,
+				fromOrigin: false,
+				reason: "ok",
+			},
+			streaming: false,
+			ended: false,
+			capabilities: VOICE,
+			commands: [
+				{
+					name: "compact",
+					aliases: [],
+					description: "Compact",
+					arguments: "optional",
+				},
+			],
+			expandSkills: true,
+			editor: { draft, images, setDraft, setImages },
+			reply: replies.editor,
+		});
+		return null;
+	}
+	const draw = (client: RelayEndpoints, blocked = false, owner = SID) =>
+		act(async () =>
+			root?.render(createElement(ReplyHost, { client, blocked, owner })),
+		);
+	const stage = () =>
+		act(async () =>
+			replies.open({
+				kind: "prompt",
+				key: [...replies.cards.keys()][0] as string,
+				index: 0,
+				prompt,
+			}),
+		);
+
+	it("parks text and photo, keeps edits across close, sends literal text only on Send", async () => {
+		const { client, commands } = fakeClient();
+		await draw(client);
+		await stage();
+		expect(c().draft).toBe(prompt);
+		expect(c().images).toEqual([]);
+		await act(async () => c().setDraft(`${prompt} please`));
+		await act(async () => replies.open());
+		expect(c().draft).toBe("Book 2 tickets");
+		expect(c().images).toEqual([photo]);
+		await stage();
+		expect(c().draft).toBe(`${prompt} please`);
+		expect(commands).toEqual([]);
+		await act(async () => {
+			c().send();
+			c().send();
+		});
+		await settle();
+		expect(commands).toHaveLength(1);
+		expect(commands[0]).toMatchObject({
+			op: "prompt",
+			text: `${prompt} please`,
+		});
+		expect(commands[0]).not.toHaveProperty("images");
+		expect(commands[0]).not.toHaveProperty("expand_skills");
+		expect(replies.count).toBe(1);
+		expect(c().draft).toBe("Book 2 tickets");
+		expect(c().images).toEqual([photo]);
+	});
+
+	it("dictates into one optional answer; review does not submit; Ask and owner changes revoke prior sends", async () => {
+		const { client, commands, transcribe } = fakeClient();
+		transcribe.body = JSON.stringify({
+			text: "Include cafés",
+			path: "synthetic-stt",
+		});
+		mic.start = () => ({
+			stop: async () => ({
+				uri: "file:///synthetic/card.m4a",
+				name: "card.m4a",
+				mimeType: "audio/mp4",
+				durationMs: 1200,
+			}),
+			cancel: async () => undefined,
+			level: () => null,
+		});
+		await draw(client);
+		const key = [...replies.cards.keys()][1] as string;
+		await act(async () =>
+			replies.open({
+				kind: "field",
+				key,
+				field: { kind: "text", label: "Notes", id: "notes" },
+			}),
+		);
+		await act(async () => c().voice.press());
+		await settle();
+		expect(c().voice.phase).toBe("recording");
+		await act(async () => c().voice.press());
+		await settle();
+		expect(c().draft).toBe("Include cafés");
+		await act(async () => c().send());
+		const full = "Plan:\n- Pace: Busy\n- Notes: Include cafés";
+		expect(c().draft).toBe(full);
+		const stale = c().send;
+		await draw(client, true);
+		await act(async () => stale());
+		expect(c().draft).toBe("Book 2 tickets");
+		expect(commands).toEqual([]);
+		await draw(client);
+		await act(async () => replies.open({ kind: "review", key }));
+		expect(c().draft).toBe(full);
+		await draw(client, false, "different-owner");
+		expect(replies.editor).toBeNull();
+		await act(async () => replies.open({ kind: "review", key }));
+		expect(c().draft).toBe("Plan:\n- Pace: Busy");
 	});
 });
 

@@ -1,0 +1,16 @@
+{
+	"mobile.inline_reply.pending": "Ответы · {count}",
+	"mobile.inline_reply.previous": "Предыдущая карточка для ответа",
+	"mobile.inline_reply.next": "Следующая карточка для ответа",
+	"mobile.inline_reply.close": "Вернуться к черновику",
+	"mobile.inline_reply.reviewing": "Ответ на «{title}»",
+	"mobile.inline_reply.review": "Проверить ответы",
+	"mobile.inline_reply.add_text": "Добавить ответ",
+	"mobile.inline_reply.edit_text": "Изменить ответ",
+	"mobile.inline_reply.optional": "Необязательно",
+	"mobile.inline_reply.desktop": "Только на компьютере",
+	"mobile.inline_reply.multi": "Можно выбрать несколько",
+	"mobile.inline_reply.single": "Выберите один вариант",
+	"mobile.inline_reply.staged": "Изменить перед отправкой",
+	"mobile.inline_reply.blocked": "Сначала ответьте на открытый запрос."
+}

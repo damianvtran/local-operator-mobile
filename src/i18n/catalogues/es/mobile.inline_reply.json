@@ -1,0 +1,16 @@
+{
+	"mobile.inline_reply.pending": "Respuestas · {count}",
+	"mobile.inline_reply.previous": "Tarjeta de respuesta anterior",
+	"mobile.inline_reply.next": "Tarjeta de respuesta siguiente",
+	"mobile.inline_reply.close": "Volver a mi borrador",
+	"mobile.inline_reply.reviewing": "Responder a “{title}”",
+	"mobile.inline_reply.review": "Revisar respuestas",
+	"mobile.inline_reply.add_text": "Añadir respuesta",
+	"mobile.inline_reply.edit_text": "Editar respuesta",
+	"mobile.inline_reply.optional": "Opcional",
+	"mobile.inline_reply.desktop": "Solo en la app de escritorio",
+	"mobile.inline_reply.multi": "Puedes elegir varias",
+	"mobile.inline_reply.single": "Elige una opción",
+	"mobile.inline_reply.staged": "Editar antes de enviar",
+	"mobile.inline_reply.blocked": "Responde primero a la solicitud pendiente."
+}
