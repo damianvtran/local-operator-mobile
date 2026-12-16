@@ -132,6 +132,52 @@ describe("the move picker's device line states the page's base", () => {
 	});
 });
 
+/* Team Bridge Crossing admin escalation (PR #519 design round 1, D2): all three
+ * parameterized escalation strings lead with a Latin recipient or org name in
+ * Urdu (`{recipient} کے لیے · {org}`, `{org} کے لیے`, `{orgs} کے منتظمین کی
+ * منظوری کا انتظار ہے`). Without `useComposedDir()`, first-strong detection sets
+ * them LTR on an RTL card. */
+describe("Crossing admin-escalation lines state the page's base", () => {
+	it("the Urdu admin-escalation lines really start with a Latin name (the premise)", () => {
+		const adminFor = renderFor(
+			"mobile.team_bridge.crossing.admin_review_for",
+			{ recipient: "Alex Rivera", org: "Acme" },
+			"ur",
+		);
+		const adminOrg = renderFor(
+			"mobile.team_bridge.crossing.admin_review_org",
+			{ org: "Acme" },
+			"ur",
+		);
+		const waitingTitle = renderFor(
+			"mobile.team_bridge.crossing.waiting_admin_title",
+			{ orgs: "Acme, Globex" },
+			"ur",
+		);
+		for (const line of [adminFor, adminOrg, waitingTitle]) {
+			expect(line).toMatch(STARTS_LATIN);
+			expect(line).toMatch(HAS_ARABIC_SCRIPT);
+		}
+	});
+
+	it("ApprovalsContent: adminContextLine and waiting Alert both wire useComposedDir()", () => {
+		const source = read("../../features/team-bridge/approvals-screen.tsx");
+		expect(source).toContain("const composedDir = useComposedDir();");
+		expect(textOpeningBefore(source, "{adminContextLine}")).toContain(
+			"{...composedDir}",
+		);
+		const waitingAt = source.indexOf(
+			'"mobile.team_bridge.crossing.waiting_admin_title"',
+		);
+		expect(waitingAt).toBeGreaterThan(-1);
+		const alertOpen = source.lastIndexOf("<Alert", waitingAt);
+		const alertClose = source.indexOf(">", waitingAt);
+		const alertTag = source.slice(alertOpen, alertClose);
+		expect(alertTag).toContain("titleDir={composedDir}");
+		expect(alertTag).toContain("bodyDir={composedDir}");
+	});
+});
+
 describe("a composedDir spread never shares its element with a style prop", () => {
 	/* #257 design round 1, D1: on native the helper's answer is a `style`
 	 * (`writingDirection`), because iOS takes the paragraph base only from that

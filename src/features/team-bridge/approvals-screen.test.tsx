@@ -20,6 +20,8 @@ import {
 
 const host = vi.hoisted(() => ({
 	platformOs: "ios" as "ios" | "android" | "web",
+	effectiveScale: 1,
+	composedDir: {} as Record<string, unknown>,
 	keyboardOverlap: 0,
 	screenBottomInset: undefined as string | undefined,
 	scrollKeyboardPersist: undefined as string | undefined,
@@ -31,6 +33,21 @@ const host = vi.hoisted(() => ({
 	presses: new Map<string, () => void>(),
 	inputs: new Map<string, (value: string) => void>(),
 	testIDs: new Set<string>(),
+	testIDCounts: new Map<string, number>(),
+	badges: [] as Array<{
+		label: string;
+		testID?: string;
+		scale?: number;
+		wrap?: boolean;
+	}>,
+	alerts: [] as Array<{
+		severity: string;
+		title?: string;
+		titleDir?: Record<string, unknown>;
+		bodyDir?: Record<string, unknown>;
+		testID?: string;
+	}>,
+	textDirs: new Map<string, unknown>(),
 	texts: [] as string[],
 	openBrowserAsync: vi.fn(async () => ({ type: "opened" })),
 	hub: {
@@ -86,11 +103,26 @@ vi.mock("react-native", () => ({
 		return children ?? null;
 	},
 	View: ({ children, testID }: { children?: ReactNode; testID?: string }) => {
-		if (testID) host.testIDs.add(testID);
+		if (testID) {
+			host.testIDs.add(testID);
+			host.testIDCounts.set(testID, (host.testIDCounts.get(testID) ?? 0) + 1);
+		}
 		return children ?? null;
 	},
-	Text: ({ children, testID }: { children?: ReactNode; testID?: string }) => {
-		if (testID) host.testIDs.add(testID);
+	Text: ({
+		children,
+		testID,
+		dir,
+	}: {
+		children?: ReactNode;
+		testID?: string;
+		dir?: string;
+	}) => {
+		if (testID) {
+			host.testIDs.add(testID);
+			host.testIDCounts.set(testID, (host.testIDCounts.get(testID) ?? 0) + 1);
+			if (dir !== undefined) host.textDirs.set(testID, dir);
+		}
 		if (typeof children === "string") host.texts.push(children);
 		return children ?? null;
 	},
@@ -103,7 +135,10 @@ vi.mock("react-native", () => ({
 		testID?: string;
 		onPress?: () => void;
 	}) => {
-		if (testID) host.testIDs.add(testID);
+		if (testID) {
+			host.testIDs.add(testID);
+			host.testIDCounts.set(testID, (host.testIDCounts.get(testID) ?? 0) + 1);
+		}
 		if (testID && onPress) host.presses.set(testID, onPress);
 		return typeof children === "function"
 			? children({ pressed: false })
@@ -134,6 +169,19 @@ vi.mock("@/ui/layout", () => ({
 	TOUCH_FLOOR: 44,
 	useCompactChrome: () => false,
 }));
+vi.mock("@/ui/direction", () => ({
+	useComposedDir: () => host.composedDir,
+}));
+vi.mock("@/ui/text-scale-provider", () => ({
+	useTextScale: () => ({
+		scale: host.effectiveScale,
+		effectiveScale: host.effectiveScale,
+		preference: "system",
+		setPreference: vi.fn(),
+		platformScale: host.effectiveScale,
+		variables: {},
+	}),
+}));
 vi.mock("@/ui/components/screen", () => ({
 	Screen: ({
 		children,
@@ -151,13 +199,30 @@ vi.mock("@/ui/components/screen", () => ({
 }));
 vi.mock("@/ui/components/card", () => ({
 	Card: ({ children, testID }: { children?: ReactNode; testID?: string }) => {
-		if (testID) host.testIDs.add(testID);
+		if (testID) {
+			host.testIDs.add(testID);
+			host.testIDCounts.set(testID, (host.testIDCounts.get(testID) ?? 0) + 1);
+		}
 		return children ?? null;
 	},
 }));
 vi.mock("@/ui/components/badge", () => ({
-	Badge: ({ label, testID }: { label: string; testID?: string }) => {
-		if (testID) host.testIDs.add(testID);
+	Badge: ({
+		label,
+		testID,
+		scale,
+		wrap,
+	}: {
+		label: string;
+		testID?: string;
+		scale?: number;
+		wrap?: boolean;
+	}) => {
+		if (testID) {
+			host.testIDs.add(testID);
+			host.testIDCounts.set(testID, (host.testIDCounts.get(testID) ?? 0) + 1);
+		}
+		host.badges.push({ label, testID, scale, wrap });
 		host.texts.push(label);
 		return label;
 	},
@@ -171,15 +236,28 @@ vi.mock("@/ui/components/section-header", () => ({
 vi.mock("@/ui/components/skeleton", () => ({ Skeleton: () => null }));
 vi.mock("@/ui/components/alert", () => ({
 	Alert: ({
+		severity,
+		title,
+		titleDir,
+		bodyDir,
 		children,
 		testID,
 		action,
 	}: {
+		severity: string;
+		title?: string;
+		titleDir?: Record<string, unknown>;
+		bodyDir?: Record<string, unknown>;
 		children?: ReactNode;
 		testID?: string;
 		action?: { label: string; testID: string; onPress: () => void };
 	}) => {
-		if (testID) host.testIDs.add(testID);
+		if (testID) {
+			host.testIDs.add(testID);
+			host.testIDCounts.set(testID, (host.testIDCounts.get(testID) ?? 0) + 1);
+		}
+		host.alerts.push({ severity, title, titleDir, bodyDir, testID });
+		if (typeof title === "string") host.texts.push(title);
 		if (typeof children === "string") host.texts.push(children);
 		if (action) {
 			host.testIDs.add(action.testID);
@@ -199,6 +277,7 @@ vi.mock("@/ui/components/button", () => ({
 		onPress: () => void;
 	}) => {
 		host.testIDs.add(testID);
+		host.testIDCounts.set(testID, (host.testIDCounts.get(testID) ?? 0) + 1);
 		host.presses.set(testID, onPress);
 		host.texts.push(label);
 		return null;
@@ -213,6 +292,7 @@ vi.mock("@/ui/components/input", () => ({
 		onChangeText: (value: string) => void;
 	}) => {
 		host.testIDs.add(testID);
+		host.testIDCounts.set(testID, (host.testIDCounts.get(testID) ?? 0) + 1);
 		host.inputs.set(testID, onChangeText);
 		return null;
 	},
@@ -253,6 +333,7 @@ const {
 	crossingActionErrorMessage,
 	isAlreadyDecidedError,
 	outboundActorLabel,
+	reconcilePartialOrgAdminDecline,
 	resolveDeclineTenantId,
 	resolveRequestTargetTenants,
 } = await import("./approvals-screen");
@@ -316,8 +397,12 @@ let root: ReturnType<typeof createRoot>;
 
 async function mountScreen() {
 	host.testIDs.clear();
+	host.testIDCounts.clear();
 	host.presses.clear();
 	host.inputs.clear();
+	host.badges = [];
+	host.alerts = [];
+	host.textDirs.clear();
 	host.texts = [];
 	await act(async () => {
 		root.render(<TeamBridgeApprovalsScreen />);
@@ -332,6 +417,8 @@ async function mountScreen() {
 beforeEach(() => {
 	vi.clearAllMocks();
 	host.platformOs = "ios";
+	host.effectiveScale = 1;
+	host.composedDir = {};
 	host.keyboardOverlap = 0;
 	host.screenBottomInset = undefined;
 	host.scrollKeyboardPersist = undefined;
@@ -965,7 +1052,22 @@ describe("TeamBridgeApprovalsScreen", () => {
 
 		await mountScreen();
 
-		expect(host.texts).toContain("Waiting for Alpha admin approval");
+		// D4: waiting status renders as an info Alert (distinct from sunken note).
+		expect(
+			host.alerts.find(
+				(alert) =>
+					alert.testID === teamBridgeCrossingRequestId("bcr_dual", "waiting"),
+			),
+		).toMatchObject({
+			severity: "info",
+			title: "Waiting for Alpha admin approval",
+		});
+		// D3: dual-hat card explicitly names the target org ("Beta") above Accept.
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_dual", "target")),
+		).toBe(true);
+		expect(host.texts).toContain("Accept into organization");
+		expect(host.texts).toContain("Beta");
 		expect(
 			host.testIDs.has(teamBridgeCrossingRequestId("bcr_dual", "accept")),
 		).toBe(true);
@@ -1016,6 +1118,21 @@ describe("TeamBridgeApprovalsScreen", () => {
 				],
 			}),
 		).toBe("tnt_2");
+		// m1: resolveDeclineTenantId fails closed on an unrelated chosenOrgId.
+		expect(
+			resolveDeclineTenantId(
+				{
+					review_role: "org_admin",
+					escalated_orgs: [
+						{ tenant_id: "tnt_2", tenant_name: "Org Two", status: "pending" },
+					],
+				},
+				"tnt_unrelated",
+			),
+		).toBe("tnt_2");
+		expect(
+			resolveDeclineTenantId({ review_role: "org_admin" }, "tnt_unrelated"),
+		).toBeUndefined();
 		expect(
 			resolveDeclineTenantId({ review_role: "recipient" }),
 		).toBeUndefined();
@@ -1028,5 +1145,360 @@ describe("TeamBridgeApprovalsScreen", () => {
 				entitled,
 			),
 		).toBe("For Org One");
+		// M1: adminReviewContext follows chosenOrgId on multi-org rows and ignores unrelated ids.
+		expect(
+			adminReviewContext(
+				{
+					review_role: "org_admin",
+					escalated_for_recipient_label: "Alex Rivera",
+					escalated_orgs: [
+						{
+							tenant_id: "tnt_starter",
+							tenant_name: "Starter Org",
+							status: "pending",
+						},
+						{ tenant_id: "tnt_2", tenant_name: "Org Two", status: "pending" },
+					],
+				},
+				entitled,
+				"tnt_2",
+			),
+		).toBe("For Alex Rivera · Org Two");
+		expect(
+			adminReviewContext(
+				{
+					review_role: "org_admin",
+					escalated_for_recipient_label: "Alex Rivera",
+					escalated_orgs: [
+						{
+							tenant_id: "tnt_starter",
+							tenant_name: "Starter Org",
+							status: "pending",
+						},
+					],
+				},
+				entitled,
+				"tnt_unrelated",
+			),
+		).toBe("For Alex Rivera · Starter Org");
+	});
+
+	it("keeps adminReviewContext synchronized with chosenOrgId across mixed-entitlement and multi-entitled org_admin rows (M1)", async () => {
+		// Case 1: mixed entitlement (Starter Org unentitled, Acme Team entitled) -> context names Acme Team.
+		const mixedRequest: CrossingRequest = {
+			...sampleRequest,
+			id: "bcr_mixed",
+			review_role: "org_admin",
+			escalated_for_recipient_label: "Alex Rivera",
+			escalated_orgs: [
+				{
+					tenant_id: "tnt_starter",
+					tenant_name: "Starter Org",
+					status: "pending",
+				},
+				{ tenant_id: "tnt_acme", tenant_name: "Acme Team", status: "pending" },
+			],
+		};
+		host.hub.listCrossingRequests.mockResolvedValue({
+			requests: [mixedRequest],
+			candidate_tenants: [
+				{
+					tenant_id: "tnt_starter",
+					tenant_name: "Starter Org",
+					role: "admin",
+					entitled: false,
+					trial_eligible: true,
+				},
+				{
+					tenant_id: "tnt_acme",
+					tenant_name: "Acme Team",
+					role: "admin",
+					entitled: true,
+					trial_eligible: false,
+				},
+			],
+		});
+		await mountScreen();
+		expect(host.texts).toContain("For Alex Rivera · Acme Team");
+		expect(host.texts).not.toContain("For Alex Rivera · Starter Org");
+
+		// Case 2: multiple entitled escalated orgs -> switching radio updates context line live.
+		const multiEntitledRequest: CrossingRequest = {
+			...sampleRequest,
+			id: "bcr_multi_pick",
+			review_role: "org_admin",
+			escalated_for_recipient_label: "Alex Rivera",
+			escalated_orgs: [
+				{ tenant_id: "tnt_a", tenant_name: "Org A", status: "pending" },
+				{ tenant_id: "tnt_b", tenant_name: "Org B", status: "pending" },
+			],
+		};
+		host.hub.listCrossingRequests.mockResolvedValue({
+			requests: [multiEntitledRequest],
+			candidate_tenants: [
+				{
+					tenant_id: "tnt_a",
+					tenant_name: "Org A",
+					role: "admin",
+					entitled: true,
+					trial_eligible: false,
+				},
+				{
+					tenant_id: "tnt_b",
+					tenant_name: "Org B",
+					role: "admin",
+					entitled: true,
+					trial_eligible: false,
+				},
+			],
+		});
+		await act(async () => root.unmount());
+		root = createRoot(dom.container as Element);
+		await mountScreen();
+		expect(host.texts).toContain("For Alex Rivera · Org A");
+
+		host.texts.length = 0;
+		await act(async () => {
+			host.presses.get(
+				teamBridgeCrossingRequestId("bcr_multi_pick", "org-tnt_b"),
+			)?.();
+		});
+		expect(host.texts).toContain("For Alex Rivera · Org B");
+		expect(host.texts).not.toContain("For Alex Rivera · Org A");
+	});
+
+	it("preserves remaining pending orgs in place and reconciles silently on partial org_admin Decline (M2)", async () => {
+		const multiOrgRequest: CrossingRequest = {
+			...sampleRequest,
+			id: "bcr_multi_decline",
+			review_role: "org_admin",
+			escalated_for_recipient_label: "Alex Rivera",
+			escalated_orgs: [
+				{ tenant_id: "tnt_a", tenant_name: "Org A", status: "pending" },
+				{ tenant_id: "tnt_b", tenant_name: "Org B", status: "pending" },
+			],
+		};
+		const candidates = [
+			{
+				tenant_id: "tnt_a",
+				tenant_name: "Org A",
+				role: "admin",
+				entitled: true,
+				trial_eligible: false,
+			},
+			{
+				tenant_id: "tnt_b",
+				tenant_name: "Org B",
+				role: "admin",
+				entitled: true,
+				trial_eligible: false,
+			},
+		];
+		const remainingAfterDecline: CrossingRequest = {
+			...multiOrgRequest,
+			status: "pending",
+			escalated_tenant_id: "tnt_a",
+			escalated_tenant_name: "Org A",
+			escalated_orgs: [
+				{ tenant_id: "tnt_a", tenant_name: "Org A", status: "pending" },
+				{ tenant_id: "tnt_b", tenant_name: "Org B", status: "declined" },
+			],
+		};
+		host.hub.listCrossingRequests
+			.mockResolvedValueOnce({
+				requests: [multiOrgRequest],
+				candidate_tenants: candidates,
+			})
+			.mockResolvedValueOnce({
+				requests: [remainingAfterDecline],
+				candidate_tenants: candidates,
+			});
+		// Server echoes the just-declined org (`tnt_b`) in `escalated_tenant_id` while keeping `status: "pending"`.
+		host.hub.declineCrossingRequest.mockResolvedValueOnce({
+			...multiOrgRequest,
+			status: "pending",
+			escalated_tenant_id: "tnt_b",
+			escalated_tenant_name: "Org B",
+			escalated_orgs: [
+				{ tenant_id: "tnt_a", tenant_name: "Org A", status: "pending" },
+				{ tenant_id: "tnt_b", tenant_name: "Org B", status: "declined" },
+			],
+		});
+
+		await mountScreen();
+		// Select Org B, then Decline Org B.
+		await act(async () => {
+			host.presses.get(
+				teamBridgeCrossingRequestId("bcr_multi_decline", "org-tnt_b"),
+			)?.();
+		});
+		host.testIDs.clear();
+		host.texts.length = 0;
+		await act(async () => {
+			host.presses.get(
+				teamBridgeCrossingRequestId("bcr_multi_decline", "decline"),
+			)?.();
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+
+		expect(host.hub.declineCrossingRequest).toHaveBeenCalledWith(
+			"bcr_multi_decline",
+			{ tenantId: "tnt_b" },
+		);
+		// Card stays visible with Org A still actionable and silent reload reconciled.
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_multi_decline")),
+		).toBe(true);
+		expect(host.texts).toContain("For Alex Rivera · Org A");
+		expect(host.texts).not.toContain("For Alex Rivera · Org B");
+		expect(host.hub.listCrossingRequests).toHaveBeenCalledTimes(2);
+
+		// Unit check: reconcilePartialOrgAdminDecline drops echoed declined tenant_id and handles 3->2 orgs.
+		const threeOrgs: CrossingRequest = {
+			...multiOrgRequest,
+			escalated_orgs: [
+				{ tenant_id: "tnt_a", tenant_name: "Org A", status: "pending" },
+				{ tenant_id: "tnt_b", tenant_name: "Org B", status: "pending" },
+				{ tenant_id: "tnt_c", tenant_name: "Org C", status: "pending" },
+			],
+		};
+		const reconciledTwo = reconcilePartialOrgAdminDecline(
+			threeOrgs,
+			{
+				...threeOrgs,
+				escalated_tenant_id: "tnt_b",
+				escalated_orgs: [
+					{ tenant_id: "tnt_a", tenant_name: "Org A", status: "pending" },
+					{ tenant_id: "tnt_b", tenant_name: "Org B", status: "declined" },
+					{ tenant_id: "tnt_c", tenant_name: "Org C", status: "pending" },
+				],
+			},
+			"tnt_b",
+		);
+		expect(reconciledTwo?.escalated_tenant_id).toBeUndefined();
+		expect(
+			reconciledTwo?.escalated_orgs?.filter((o) => o.status === "pending"),
+		).toHaveLength(2);
+
+		// Already-decided conflict on multi-org org_admin triggers silent reload so other pending orgs stay visible.
+		host.hub.listCrossingRequests
+			.mockResolvedValueOnce({
+				requests: [multiOrgRequest],
+				candidate_tenants: candidates,
+			})
+			.mockResolvedValueOnce({
+				requests: [remainingAfterDecline],
+				candidate_tenants: candidates,
+			});
+		host.hub.declineCrossingRequest.mockRejectedValueOnce(
+			new HubError({
+				kind: "conflict",
+				status: 409,
+				code: "invalid_transition",
+				rule: "not_pending",
+				message: "already decided",
+			}),
+		);
+		await act(async () => root.unmount());
+		root = createRoot(dom.container as Element);
+		await mountScreen();
+		await act(async () => {
+			host.presses.get(
+				teamBridgeCrossingRequestId("bcr_multi_decline", "decline"),
+			)?.();
+			await Promise.resolve();
+			await Promise.resolve();
+		});
+		expect(host.hub.listCrossingRequests).toHaveBeenCalledTimes(4);
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_multi_decline")),
+		).toBe(true);
+	});
+
+	it("wires wrapping badges at scaled text, composedDir on RTL-sensitive lines, and unique testIDs on duplicate request rows (D1, D2, D5)", async () => {
+		host.effectiveScale = 2;
+		host.composedDir = { dir: "rtl" };
+		const dupRowA: CrossingRequest = {
+			...sampleRequest,
+			id: "bcr_dup",
+			review_role: "org_admin",
+			escalated_tenant_id: "tnt_a",
+			escalated_tenant_name: "Acme",
+			escalated_for_recipient_label: "Alex Rivera",
+		};
+		const dupRowB: CrossingRequest = {
+			...sampleRequest,
+			id: "bcr_dup",
+			review_role: "org_admin",
+			escalated_tenant_id: "tnt_b",
+			escalated_tenant_name: "Globex",
+			escalated_for_recipient_label: "Alex Rivera",
+		};
+		const waitingRow: CrossingRequest = {
+			...sampleRequest,
+			id: "bcr_rtl_wait",
+			review_role: "recipient",
+			escalated_orgs: [
+				{ tenant_id: "tnt_a", tenant_name: "Acme", status: "pending" },
+			],
+		};
+		host.hub.listCrossingRequests.mockResolvedValue({
+			requests: [dupRowA, dupRowB, waitingRow],
+			candidate_tenants: [
+				{
+					tenant_id: "tnt_a",
+					tenant_name: "Acme",
+					role: "admin",
+					entitled: true,
+					trial_eligible: false,
+				},
+				{
+					tenant_id: "tnt_b",
+					tenant_name: "Globex",
+					role: "admin",
+					entitled: true,
+					trial_eligible: false,
+				},
+			],
+		});
+
+		await mountScreen();
+
+		// D1: badges on Crossing request cards pass `wrap` and `scale={effectiveScale}`.
+		const requestBadges = host.badges.filter(
+			(b) => b.label === "Admin review" || b.label === "External",
+		);
+		expect(requestBadges.length).toBeGreaterThanOrEqual(4);
+		for (const badge of requestBadges) {
+			expect(badge.wrap).toBe(true);
+			expect(badge.scale).toBe(2);
+		}
+
+		// D2: composedDir propagates to adminContextLine and waiting Alert title/body.
+		expect(
+			host.textDirs.get(
+				teamBridgeCrossingRequestId("bcr_dup:tnt_a", "context"),
+			),
+		).toBe("rtl");
+		const waitingAlert = host.alerts.find(
+			(a) =>
+				a.testID === teamBridgeCrossingRequestId("bcr_rtl_wait", "waiting"),
+		);
+		expect(waitingAlert?.titleDir).toEqual({ dir: "rtl" });
+		expect(waitingAlert?.bodyDir).toEqual({ dir: "rtl" });
+
+		// D5: duplicate request.id rows get unique rowKey-scoped testIDs (no duplicates).
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_dup:tnt_a", "accept")),
+		).toBe(true);
+		expect(
+			host.testIDs.has(teamBridgeCrossingRequestId("bcr_dup:tnt_b", "accept")),
+		).toBe(true);
+		for (const [id, count] of host.testIDCounts.entries()) {
+			if (id.startsWith("team-bridge-crossing-request-bcr_dup")) {
+				expect(count, `duplicate testID ${id}`).toBe(1);
+			}
+		}
 	});
 });
