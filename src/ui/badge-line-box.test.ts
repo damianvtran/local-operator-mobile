@@ -70,4 +70,13 @@ describe("a badge's line box, and therefore its height", () => {
 		expect(SOURCE).not.toContain("useTextScale");
 		expect(SOURCE).toContain("scale = 1");
 	});
+
+	it("supports opt-in width clamping and scaled line height when wrap is enabled", () => {
+		// PR #519 D1: long localized badges (e.g. Russian "Проверка администратором"
+		// at 200 % scale) opt into `wrap` so they clamp to container width and drop
+		// fixed `leading-4` at LARGE_TEXT_SCALE+ without shifting default badges.
+		expect(SOURCE).toContain("wrap = false");
+		expect(SOURCE).toContain("max-w-full shrink");
+		expect(SOURCE).toContain("wrap && scale >= LARGE_TEXT_SCALE");
+	});
 });

@@ -290,5 +290,10 @@
 	"mobile.team_bridge.crossing.member_conflict": "You are already in this shared channel through another organization.",
 	"mobile.team_bridge.crossing.name_taken": "That channel name is already in use. Choose a different name.",
 	"mobile.team_bridge.crossing.plan_required_native_body": "Manage your organization in the Radient Console, then return here to accept this request.",
-	"mobile.team_bridge.crossing.plan_required_native_title": "Eligible organization required to accept"
+	"mobile.team_bridge.crossing.plan_required_native_title": "Eligible organization required to accept",
+	"mobile.team_bridge.crossing.admin_review_badge": "Admin review",
+	"mobile.team_bridge.crossing.admin_review_for": "For {recipient} · {org}",
+	"mobile.team_bridge.crossing.admin_review_org": "For {org}",
+	"mobile.team_bridge.crossing.waiting_admin_body": "Organization admins have been notified to approve or decline this request.",
+	"mobile.team_bridge.crossing.waiting_admin_title": "Waiting for {orgs} admin approval"
 }

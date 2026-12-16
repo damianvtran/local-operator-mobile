@@ -222,6 +222,81 @@ describe("Team Bridge Crossing wire contracts", () => {
 			}),
 		});
 		expect(accepted.conversation.id).toBe("bcv_shared");
+
+		// Additive admin-escalation fields on incoming requests (org_admin, recipient, null slice, unknown role).
+		const escalatedParsed = crossingRequestsResponseSchema.parse({
+			requests: [
+				{
+					id: "bcr_admin",
+					direction: "incoming",
+					mode: "new_channel",
+					source_tenant_id: "tnt_partner",
+					source_tenant_name: "Partner Co",
+					source_account_id: "acct_partner",
+					proposed_channel_name: "launch-sync",
+					status: "pending",
+					review_role: "org_admin",
+					escalated_tenant_id: "tnt_acme",
+					escalated_tenant_name: "Acme",
+					escalated_for_recipient_label: "Alex Rivera",
+					escalated_for_recipient_email: "alex@acme.example",
+					escalated_orgs: null,
+					last_sent_at: "2026-12-16T10:00:00Z",
+					created_at: "2026-12-16T10:00:00Z",
+					updated_at: "2026-12-16T10:00:00Z",
+					expires_at: "2026-12-23T10:00:00Z",
+				},
+				{
+					id: "bcr_recipient",
+					direction: "incoming",
+					mode: "new_channel",
+					source_tenant_id: "tnt_partner",
+					source_account_id: "acct_partner",
+					proposed_channel_name: "launch-sync",
+					status: "pending",
+					review_role: "recipient",
+					escalated_orgs: [
+						{ tenant_id: "tnt_acme", tenant_name: "Acme", status: "pending" },
+					],
+					last_sent_at: "2026-12-16T10:00:00Z",
+					created_at: "2026-12-16T10:00:00Z",
+					updated_at: "2026-12-16T10:00:00Z",
+					expires_at: "2026-12-23T10:00:00Z",
+				},
+				{
+					id: "bcr_future_role",
+					direction: "incoming",
+					mode: "new_channel",
+					source_tenant_id: "tnt_partner",
+					source_account_id: "acct_partner",
+					proposed_channel_name: "future",
+					status: "pending",
+					review_role: "future_role",
+					escalated_tenant_id: "",
+					last_sent_at: "2026-12-16T10:00:00Z",
+					created_at: "2026-12-16T10:00:00Z",
+					updated_at: "2026-12-16T10:00:00Z",
+					expires_at: "2026-12-23T10:00:00Z",
+				},
+			],
+			candidate_tenants: [],
+		});
+		expect(escalatedParsed.requests[0]).toMatchObject({
+			review_role: "org_admin",
+			escalated_tenant_id: "tnt_acme",
+			escalated_tenant_name: "Acme",
+			escalated_for_recipient_label: "Alex Rivera",
+			escalated_for_recipient_email: "alex@acme.example",
+			escalated_orgs: [],
+		});
+		expect(escalatedParsed.requests[1]).toMatchObject({
+			review_role: "recipient",
+			escalated_orgs: [
+				{ tenant_id: "tnt_acme", tenant_name: "Acme", status: "pending" },
+			],
+		});
+		expect(escalatedParsed.requests[2]?.review_role).toBeUndefined();
+		expect(escalatedParsed.requests[2]?.escalated_tenant_id).toBeUndefined();
 	});
 });
 
@@ -365,6 +440,7 @@ describe("HubClient Crossing endpoints", () => {
 			channelName: "local-ops",
 		});
 		await client.declineCrossingRequest("bcr_1");
+		await client.declineCrossingRequest("bcr_1", { tenantId: "tnt_a" });
 		await client.withdrawCrossingRequest("bcr_2", "tnt_a");
 		await client.listCrossingOutboundApprovals({
 			tenantId: "tnt_a",
@@ -399,6 +475,11 @@ describe("HubClient Crossing endpoints", () => {
 				method: "POST",
 				url: "https://api.example.test/v1/messaging/crossing/requests/bcr_1/decline",
 				body: undefined,
+			},
+			{
+				method: "POST",
+				url: "https://api.example.test/v1/messaging/crossing/requests/bcr_1/decline",
+				body: { tenant_id: "tnt_a" },
 			},
 			{
 				method: "DELETE",

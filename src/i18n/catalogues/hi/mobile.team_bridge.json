@@ -290,5 +290,10 @@
 	"mobile.team_bridge.crossing.member_conflict": "आप किसी अन्य संगठन के ज़रिए इस साझा चैनल में पहले से शामिल हैं।",
 	"mobile.team_bridge.crossing.name_taken": "यह चैनल नाम पहले से उपयोग में है। कोई दूसरा नाम चुनें।",
 	"mobile.team_bridge.crossing.plan_required_native_body": "Radient Console में अपना संगठन प्रबंधित करें, फिर इस अनुरोध को स्वीकार करने के लिए यहाँ वापस आएँ।",
-	"mobile.team_bridge.crossing.plan_required_native_title": "स्वीकार करने के लिए योग्य संगठन ज़रूरी है"
+	"mobile.team_bridge.crossing.plan_required_native_title": "स्वीकार करने के लिए योग्य संगठन ज़रूरी है",
+	"mobile.team_bridge.crossing.admin_review_badge": "एडमिन समीक्षा",
+	"mobile.team_bridge.crossing.admin_review_for": "{recipient} के लिए · {org}",
+	"mobile.team_bridge.crossing.admin_review_org": "{org} के लिए",
+	"mobile.team_bridge.crossing.waiting_admin_body": "इस अनुरोध को स्वीकार या अस्वीकार करने के लिए संगठन के एडमिन को सूचित कर दिया गया है।",
+	"mobile.team_bridge.crossing.waiting_admin_title": "{orgs} के एडमिन की स्वीकृति का इंतज़ार है"
 }

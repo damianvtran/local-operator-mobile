@@ -28,6 +28,7 @@ import { activeLocale, t } from "@/i18n";
 import { isHubError } from "@/team-bridge/client";
 import type {
 	CrossingCandidateTenant,
+	CrossingEscalatedOrg,
 	CrossingInboundApproval,
 	CrossingOutboundApproval,
 	CrossingRequest,
@@ -36,6 +37,7 @@ import type {
 import * as model from "@/team-bridge/model";
 import { senderSubject } from "@/team-bridge/profile";
 import { useTeamBridge, useTeamBridgeState } from "@/team-bridge/provider";
+import type { TeamBridgeApprovalKind } from "@/team-bridge/push-payload";
 import {
 	CONTROL,
 	EMPTY,
@@ -55,7 +57,10 @@ import { Screen } from "@/ui/components/screen";
 import { SectionHeader } from "@/ui/components/section-header";
 import { Skeleton } from "@/ui/components/skeleton";
 import { Textarea } from "@/ui/components/textarea";
+import { useComposedDir } from "@/ui/direction";
 import { TOUCH_FLOOR, useCompactChrome } from "@/ui/layout";
+import { LARGE_TEXT_SCALE } from "@/ui/text-scale";
+import { useTextScale } from "@/ui/text-scale-provider";
 import { cx } from "@/ui/variants";
 import { BridgeBack, BridgeGate, RADIENT_CONSOLE_TEAM_URL } from "./gate";
 import { ProfileSubjectAvatar, UnknownSenderAvatar } from "./profile-card";
@@ -84,11 +89,15 @@ export function approvalsRouteParams(params: {
 	approval_id?: string | string[];
 	approvalKind?: string | string[];
 	approval_kind?: string | string[];
-}): { approvalId: string | null; approvalKind: "outbound" | "inbound" | null } {
+}): { approvalId: string | null; approvalKind: TeamBridgeApprovalKind | null } {
 	const approvalId = single(params.approvalId) ?? single(params.approval_id);
 	const rawKind = single(params.approvalKind) ?? single(params.approval_kind);
-	const approvalKind =
-		rawKind === "outbound" || rawKind === "inbound" ? rawKind : null;
+	const approvalKind: TeamBridgeApprovalKind | null =
+		rawKind === "outbound" ||
+		rawKind === "inbound" ||
+		rawKind === "crossing_request"
+			? rawKind
+			: null;
 	return { approvalId, approvalKind };
 }
 
@@ -129,6 +138,196 @@ export function resolveEntitledTenants(
 	candidates: readonly CrossingCandidateTenant[],
 ): CrossingCandidateTenant[] {
 	return candidates.filter((candidate) => candidate.entitled);
+}
+
+/**
+ * Stable per-card key for incoming requests. An org admin who administers two
+ * escalated organizations for the same request can receive one row per org, so
+ * local UI state (channel name, busy state, inline error) must scope to the
+ * escalated org rather than colliding on `request.id`.
+ */
+export function crossingRequestRowKey(
+	request: Pick<CrossingRequest, "id" | "review_role" | "escalated_tenant_id">,
+): string {
+	const escalatedId = request.escalated_tenant_id?.trim();
+	return request.review_role === "org_admin" && escalatedId
+		? `${request.id}:${escalatedId}`
+		: request.id;
+}
+
+/** Escalated organizations still waiting on admin approval for this request. */
+export function pendingEscalatedOrgs(
+	request: Pick<CrossingRequest, "escalated_orgs">,
+): CrossingEscalatedOrg[] {
+	return (request.escalated_orgs ?? []).filter(
+		(org) => org.status === "pending",
+	);
+}
+
+/** Deduplicated display names for pending escalated organizations. */
+export function pendingEscalatedOrgNames(
+	request: Pick<CrossingRequest, "escalated_orgs">,
+): string[] {
+	const seen = new Set<string>();
+	const names: string[] = [];
+	for (const org of pendingEscalatedOrgs(request)) {
+		const label = org.tenant_name.trim() || org.tenant_id;
+		if (!seen.has(label)) {
+			seen.add(label);
+			names.push(label);
+		}
+	}
+	return names;
+}
+
+/**
+ * Entitled target organizations permitted for Accept on a specific request.
+ *
+ * When reviewing as an `org_admin`, Accept is locked strictly to the escalated
+ * organization (`escalated_tenant_id`, or pending `escalated_orgs` if the
+ * single-org field is absent). It must NEVER fall back to an unrelated
+ * entitled organization the admin happens to own.
+ */
+export function resolveRequestTargetTenants(
+	request: Pick<
+		CrossingRequest,
+		"review_role" | "escalated_tenant_id" | "escalated_orgs"
+	>,
+	entitledTenants: readonly CrossingCandidateTenant[],
+): CrossingCandidateTenant[] {
+	if (request.review_role !== "org_admin") return [...entitledTenants];
+	const escalatedId = request.escalated_tenant_id?.trim();
+	const allowedIds = escalatedId
+		? new Set([escalatedId])
+		: new Set(pendingEscalatedOrgs(request).map((org) => org.tenant_id));
+	if (allowedIds.size === 0) return [];
+	return entitledTenants.filter((tenant) => allowedIds.has(tenant.tenant_id));
+}
+
+/**
+ * Optional `tenant_id` body sent on Decline. Only `org_admin` rows decline for
+ * a specific escalated organization; recipients decline their own request
+ * without scoping to a single org.
+ */
+export function resolveDeclineTenantId(
+	request: Pick<
+		CrossingRequest,
+		"review_role" | "escalated_tenant_id" | "escalated_orgs"
+	>,
+	chosenOrgId?: string,
+): string | undefined {
+	if (request.review_role !== "org_admin") return undefined;
+	const escalatedId = request.escalated_tenant_id?.trim();
+	if (escalatedId) return escalatedId;
+	const pending = pendingEscalatedOrgs(request);
+	const selected = chosenOrgId?.trim();
+	// Fail closed: an explicit selection must belong to this request's pending
+	// escalated orgs so exported callers cannot decline an unrelated org.
+	if (selected && pending.some((org) => org.tenant_id === selected)) {
+		return selected;
+	}
+	return pending[0]?.tenant_id;
+}
+
+/**
+ * Reconcile a partial `org_admin` decline on a multi-org escalated row.
+ *
+ * When an admin administers ≥2 pending escalated orgs for the same request,
+ * declining one org leaves the request `status: "pending"` for the remaining
+ * org(s), while `agent-server` echoes the just-declined org in
+ * `declined.escalated_tenant_id`. Returns the updated in-place request when
+ * pending escalated orgs remain, or `null` when the row should be removed.
+ */
+export function reconcilePartialOrgAdminDecline(
+	request: CrossingRequest,
+	declined: CrossingRequest | undefined,
+	declineTenantId: string | undefined,
+): CrossingRequest | null {
+	if (!declineTenantId || request.review_role !== "org_admin") return null;
+	if (declined && declined.status !== "pending") return null;
+	const sourceOrgs =
+		declined?.escalated_orgs !== undefined
+			? declined.escalated_orgs
+			: (request.escalated_orgs ?? []);
+	const remainingPending = sourceOrgs.filter(
+		(org) => org.status === "pending" && org.tenant_id !== declineTenantId,
+	);
+	if (remainingPending.length === 0) return null;
+	const sole = remainingPending.length === 1 ? remainingPending[0] : undefined;
+	const updatedOrgs = sourceOrgs.map((org) =>
+		org.tenant_id === declineTenantId ? { ...org, status: "declined" } : org,
+	);
+	return {
+		...request,
+		...(declined ?? {}),
+		status: "pending",
+		review_role: "org_admin",
+		escalated_orgs: updatedOrgs,
+		// Do not retain `declined.escalated_tenant_id` (server echoes the declined
+		// org there): lock to the sole remaining pending org or clear for picker.
+		escalated_tenant_id: sole?.tenant_id,
+		escalated_tenant_name: sole?.tenant_name,
+	};
+}
+
+/** Compact single-line context showing who and which org an admin is reviewing for. */
+export function adminReviewContext(
+	request: Pick<
+		CrossingRequest,
+		| "review_role"
+		| "escalated_tenant_id"
+		| "escalated_tenant_name"
+		| "escalated_for_recipient_label"
+		| "escalated_for_recipient_email"
+		| "target_email"
+		| "escalated_orgs"
+	>,
+	candidateTenants: readonly CrossingCandidateTenant[],
+	chosenOrgId?: string,
+): string | null {
+	if (request.review_role !== "org_admin") return null;
+	const recipient =
+		request.escalated_for_recipient_label?.trim() ||
+		request.escalated_for_recipient_email?.trim() ||
+		request.target_email?.trim() ||
+		"";
+	const escalatedId = request.escalated_tenant_id?.trim();
+	const pending = pendingEscalatedOrgs(request);
+	const selectedId = chosenOrgId?.trim();
+	const activePendingId =
+		!escalatedId &&
+		selectedId &&
+		pending.some((org) => org.tenant_id === selectedId)
+			? selectedId
+			: undefined;
+	const orgName = escalatedId
+		? request.escalated_tenant_name?.trim() ||
+			candidateTenants
+				.find((tenant) => tenant.tenant_id === escalatedId)
+				?.tenant_name.trim() ||
+			request.escalated_orgs
+				?.find((org) => org.tenant_id === escalatedId)
+				?.tenant_name.trim() ||
+			escalatedId
+		: activePendingId
+			? candidateTenants
+					.find((tenant) => tenant.tenant_id === activePendingId)
+					?.tenant_name.trim() ||
+				pending
+					.find((org) => org.tenant_id === activePendingId)
+					?.tenant_name.trim() ||
+				activePendingId
+			: pending[0]?.tenant_name.trim() || pending[0]?.tenant_id || "";
+	if (recipient && orgName) {
+		return t("mobile.team_bridge.crossing.admin_review_for", {
+			recipient,
+			org: orgName,
+		});
+	}
+	if (orgName) {
+		return t("mobile.team_bridge.crossing.admin_review_org", { org: orgName });
+	}
+	return null;
 }
 
 /** Format a local channel heading with a single leading `# `. */
@@ -195,7 +394,7 @@ function ApprovalsContent({
 	highlightKind,
 }: {
 	highlightId: string | null;
-	highlightKind: "outbound" | "inbound" | null;
+	highlightKind: TeamBridgeApprovalKind | null;
 }) {
 	const { hub, actions } = useTeamBridge();
 	const gate = useTeamBridgeState((s) => s.gate);
@@ -203,6 +402,8 @@ function ApprovalsContent({
 	const orgs = useTeamBridgeState((s) => s.orgs);
 	const compact = useCompactChrome();
 	const keyboardOverlap = useKeyboardFrame().overlap;
+	const { effectiveScale } = useTextScale();
+	const composedDir = useComposedDir();
 	useLocaleFrame();
 	const locale = activeLocale();
 	const canUseOrgQueues = gate === "open";
@@ -342,6 +543,16 @@ function ApprovalsContent({
 		[data.candidateTenants],
 	);
 
+	const duplicateRequestIds = useMemo(() => {
+		const seen = new Set<string>();
+		const duplicates = new Set<string>();
+		for (const request of data.requests) {
+			if (seen.has(request.id)) duplicates.add(request.id);
+			else seen.add(request.id);
+		}
+		return duplicates;
+	}, [data.requests]);
+
 	const openConsoleTrial = useCallback(
 		(requestId: string) => {
 			setItemError(requestId, null);
@@ -354,16 +565,21 @@ function ApprovalsContent({
 
 	const acceptRequest = useCallback(
 		async (request: CrossingRequest) => {
-			const selectedId = selectedOrgs[request.id];
+			const rowKey = crossingRequestRowKey(request);
+			const targetTenants = resolveRequestTargetTenants(
+				request,
+				entitledTenants,
+			);
+			const selectedId = selectedOrgs[rowKey];
 			const targetTenantId =
-				entitledTenants.find((tenant) => tenant.tenant_id === selectedId)
-					?.tenant_id ?? entitledTenants[0]?.tenant_id;
-			if (!targetTenantId || busyIds[request.id]) return;
-			markBusy(request.id, true);
-			setItemError(request.id, null);
+				targetTenants.find((tenant) => tenant.tenant_id === selectedId)
+					?.tenant_id ?? targetTenants[0]?.tenant_id;
+			if (!targetTenantId || busyIds[rowKey]) return;
+			markBusy(rowKey, true);
+			setItemError(rowKey, null);
 			setSectionNotice("requests", null);
 			try {
-				const localName = channelNames[request.id]?.trim() || undefined;
+				const localName = channelNames[rowKey]?.trim() || undefined;
 				const accepted = await hub.acceptCrossingRequest(request.id, {
 					tenantId: targetTenantId,
 					...(localName ? { channelName: localName } : {}),
@@ -382,6 +598,9 @@ function ApprovalsContent({
 				]);
 			} catch (error) {
 				if (isAlreadyDecidedError(error)) {
+					const hasMultiOrgEscalation =
+						request.review_role === "org_admin" &&
+						pendingEscalatedOrgs(request).length > 1;
 					setData((prev) => ({
 						...prev,
 						requests: prev.requests.filter((r) => r.id !== request.id),
@@ -390,12 +609,16 @@ function ApprovalsContent({
 						"requests",
 						t("mobile.team_bridge.crossing.already_decided"),
 					);
-					void refreshCounts();
+					if (hasMultiOrgEscalation) {
+						void Promise.all([refreshCounts(), loadAll("silent")]);
+					} else {
+						void refreshCounts();
+					}
 				} else {
-					setItemError(request.id, crossingActionErrorMessage(error));
+					setItemError(rowKey, crossingActionErrorMessage(error));
 				}
 			} finally {
-				markBusy(request.id, false);
+				markBusy(rowKey, false);
 			}
 		},
 		[
@@ -404,6 +627,7 @@ function ApprovalsContent({
 			channelNames,
 			entitledTenants,
 			hub,
+			loadAll,
 			markBusy,
 			refreshCounts,
 			selectedOrgs,
@@ -414,36 +638,116 @@ function ApprovalsContent({
 
 	const declineRequest = useCallback(
 		async (request: CrossingRequest) => {
-			if (busyIds[request.id]) return;
-			markBusy(request.id, true);
-			setItemError(request.id, null);
+			const rowKey = crossingRequestRowKey(request);
+			if (busyIds[rowKey]) return;
+			const targetTenants = resolveRequestTargetTenants(
+				request,
+				entitledTenants,
+			);
+			const selectedId = selectedOrgs[rowKey];
+			const chosenOrgId =
+				targetTenants.find((tenant) => tenant.tenant_id === selectedId)
+					?.tenant_id ?? targetTenants[0]?.tenant_id;
+			const declineTenantId = resolveDeclineTenantId(request, chosenOrgId);
+			markBusy(rowKey, true);
+			setItemError(rowKey, null);
 			setSectionNotice("requests", null);
 			try {
-				await hub.declineCrossingRequest(request.id);
-				setData((prev) => ({
-					...prev,
-					requests: prev.requests.filter((r) => r.id !== request.id),
-				}));
-				void refreshCounts();
-			} catch (error) {
-				if (isAlreadyDecidedError(error)) {
+				const declined = declineTenantId
+					? await hub.declineCrossingRequest(request.id, {
+							tenantId: declineTenantId,
+						})
+					: await hub.declineCrossingRequest(request.id);
+				const updated = reconcilePartialOrgAdminDecline(
+					request,
+					declined,
+					declineTenantId,
+				);
+				if (updated) {
 					setData((prev) => ({
 						...prev,
-						requests: prev.requests.filter((r) => r.id !== request.id),
+						requests: prev.requests.map((r) =>
+							crossingRequestRowKey(r) === rowKey ? updated : r,
+						),
 					}));
-					setSectionNotice(
-						"requests",
-						t("mobile.team_bridge.crossing.already_decided"),
-					);
-					void refreshCounts();
+					setSelectedOrgs((prev) => {
+						if (!(rowKey in prev)) return prev;
+						const { [rowKey]: _cleared, ...rest } = prev;
+						return rest;
+					});
+					void Promise.all([refreshCounts(), loadAll("silent")]);
 				} else {
-					setItemError(request.id, crossingActionErrorMessage(error));
+					setData((prev) => ({
+						...prev,
+						requests: prev.requests.filter((r) =>
+							declineTenantId
+								? crossingRequestRowKey(r) !== rowKey
+								: r.id !== request.id,
+						),
+					}));
+					void refreshCounts();
+				}
+			} catch (error) {
+				if (isAlreadyDecidedError(error)) {
+					const updated =
+						request.review_role === "org_admin" &&
+						pendingEscalatedOrgs(request).length > 1
+							? reconcilePartialOrgAdminDecline(
+									request,
+									undefined,
+									declineTenantId,
+								)
+							: null;
+					if (updated) {
+						setData((prev) => ({
+							...prev,
+							requests: prev.requests.map((r) =>
+								crossingRequestRowKey(r) === rowKey ? updated : r,
+							),
+						}));
+						setSelectedOrgs((prev) => {
+							if (!(rowKey in prev)) return prev;
+							const { [rowKey]: _cleared, ...rest } = prev;
+							return rest;
+						});
+						setSectionNotice(
+							"requests",
+							t("mobile.team_bridge.crossing.already_decided"),
+						);
+						void Promise.all([refreshCounts(), loadAll("silent")]);
+					} else {
+						setData((prev) => ({
+							...prev,
+							requests: prev.requests.filter((r) =>
+								declineTenantId
+									? crossingRequestRowKey(r) !== rowKey
+									: r.id !== request.id,
+							),
+						}));
+						setSectionNotice(
+							"requests",
+							t("mobile.team_bridge.crossing.already_decided"),
+						);
+						void refreshCounts();
+					}
+				} else {
+					setItemError(rowKey, crossingActionErrorMessage(error));
 				}
 			} finally {
-				markBusy(request.id, false);
+				markBusy(rowKey, false);
 			}
 		},
-		[busyIds, hub, markBusy, refreshCounts, setItemError, setSectionNotice],
+		[
+			busyIds,
+			entitledTenants,
+			hub,
+			loadAll,
+			markBusy,
+			refreshCounts,
+			selectedOrgs,
+			setItemError,
+			setSectionNotice,
+		],
 	);
 
 	const approveOutbound = useCallback(
@@ -691,48 +995,114 @@ function ApprovalsContent({
 								</Text>
 							) : (
 								data.requests.map((request) => {
-									const busy = Boolean(busyIds[request.id]);
+									const rowKey = crossingRequestRowKey(request);
+									const testIdScope =
+										duplicateRequestIds.has(request.id) && rowKey !== request.id
+											? rowKey
+											: request.id;
+									const busy = Boolean(busyIds[rowKey]);
+									const isAdminReview = request.review_role === "org_admin";
+									const stackHeader =
+										isAdminReview || effectiveScale >= LARGE_TEXT_SCALE;
 									const invitingOrg =
 										request.source_tenant_name?.trim() ||
 										request.source_tenant_id;
 									const initiator = request.initiator_label?.trim();
-									const selectedId = selectedOrgs[request.id];
+									const targetTenants = resolveRequestTargetTenants(
+										request,
+										entitledTenants,
+									);
+									const selectedId = selectedOrgs[rowKey];
 									const chosenOrgId =
-										entitledTenants.find(
+										targetTenants.find(
 											(tenant) => tenant.tenant_id === selectedId,
-										)?.tenant_id ?? entitledTenants[0]?.tenant_id;
+										)?.tenant_id ?? targetTenants[0]?.tenant_id;
+									const adminContextLine = adminReviewContext(
+										request,
+										data.candidateTenants,
+										chosenOrgId,
+									);
+									const waitingOrgNames = !isAdminReview
+										? pendingEscalatedOrgNames(request)
+										: [];
 									const existingOrgs = (
 										request.existing_external_orgs ?? []
 									).filter(Boolean);
-									const highlighted = highlightId === request.id;
-									const cardError = itemErrors[request.id];
+									const highlighted =
+										highlightId === request.id &&
+										(highlightKind === null ||
+											highlightKind === "crossing_request");
+									const cardError = itemErrors[rowKey];
 									return (
 										<View
-											key={request.id}
+											key={rowKey}
 											className="relative overflow-hidden rounded-md"
 										>
 											<Card
 												inList
-												testID={teamBridgeCrossingRequestId(request.id)}
+												testID={teamBridgeCrossingRequestId(testIdScope)}
 											>
 												<View className="gap-3">
-													<View className="flex-row flex-wrap items-center justify-between gap-2">
+													<View
+														className={
+															stackHeader
+																? "gap-2"
+																: "flex-row flex-wrap items-center justify-between gap-2"
+														}
+													>
 														<Text
 															accessibilityRole="header"
 															accessibilityLabel={channelAccessibleName(
 																request.proposed_channel_name,
 															)}
-															className="min-w-0 flex-1 text-label font-semibold text-ink"
+															className={
+																stackHeader
+																	? "text-label font-semibold text-ink"
+																	: "min-w-0 flex-1 text-label font-semibold text-ink"
+															}
 														>
 															{channelHeading(request.proposed_channel_name)}
 														</Text>
-														<Badge
-															label={t(
-																"mobile.team_bridge.crossing.external_badge",
-															)}
-															tone="info"
-														/>
+														<View
+															className="max-w-full flex-row flex-wrap items-center gap-1.5"
+															style={{ maxWidth: "100%" }}
+														>
+															{isAdminReview ? (
+																<Badge
+																	label={t(
+																		"mobile.team_bridge.crossing.admin_review_badge",
+																	)}
+																	tone="warning"
+																	scale={effectiveScale}
+																	wrap
+																	testID={teamBridgeCrossingRequestId(
+																		testIdScope,
+																		"admin",
+																	)}
+																/>
+															) : null}
+															<Badge
+																label={t(
+																	"mobile.team_bridge.crossing.external_badge",
+																)}
+																tone="info"
+																scale={effectiveScale}
+																wrap
+															/>
+														</View>
 													</View>
+													{adminContextLine ? (
+														<Text
+															className="text-body-sm font-medium text-ink"
+															testID={teamBridgeCrossingRequestId(
+																testIdScope,
+																"context",
+															)}
+															{...composedDir}
+														>
+															{adminContextLine}
+														</Text>
+													) : null}
 													<Text className="text-body-sm text-ink-muted">
 														{initiator
 															? t("mobile.team_bridge.crossing.invited_by", {
@@ -757,10 +1127,46 @@ function ApprovalsContent({
 															})}
 														</Text>
 													) : null}
+													{waitingOrgNames.length > 0 ? (
+														<Alert
+															severity="info"
+															title={t(
+																"mobile.team_bridge.crossing.waiting_admin_title",
+																{ orgs: waitingOrgNames.join(", ") },
+															)}
+															titleDir={composedDir}
+															bodyDir={composedDir}
+															testID={teamBridgeCrossingRequestId(
+																testIdScope,
+																"waiting",
+															)}
+														>
+															{t(
+																"mobile.team_bridge.crossing.waiting_admin_body",
+															)}
+														</Alert>
+													) : null}
 													{cardError ? (
 														<Alert severity="error">{cardError}</Alert>
 													) : null}
-													{entitledTenants.length === 0 ? (
+													{targetTenants.length === 0 &&
+													waitingOrgNames.length > 0 ? (
+														<View className="flex-row flex-wrap gap-2 border-t border-hairline pt-3">
+															<Button
+																label={t("mobile.team_bridge.crossing.decline")}
+																variant="outline"
+																size="sm"
+																disabled={busy}
+																testID={teamBridgeCrossingRequestId(
+																	testIdScope,
+																	"decline",
+																)}
+																onPress={() => {
+																	void declineRequest(request);
+																}}
+															/>
+														</View>
+													) : targetTenants.length === 0 ? (
 														<View className="gap-3 border-t border-hairline pt-3">
 															<View className="gap-1">
 																<Text className="text-body-sm font-semibold text-ink">
@@ -788,10 +1194,10 @@ function ApprovalsContent({
 																		)}
 																		size="sm"
 																		testID={teamBridgeCrossingRequestId(
-																			request.id,
+																			testIdScope,
 																			"trial",
 																		)}
-																		onPress={() => openConsoleTrial(request.id)}
+																		onPress={() => openConsoleTrial(rowKey)}
 																	/>
 																) : null}
 																<Button
@@ -802,7 +1208,7 @@ function ApprovalsContent({
 																	size="sm"
 																	disabled={busy}
 																	testID={teamBridgeCrossingRequestId(
-																		request.id,
+																		testIdScope,
 																		"decline",
 																	)}
 																	onPress={() => {
@@ -813,7 +1219,7 @@ function ApprovalsContent({
 														</View>
 													) : (
 														<View className="gap-3">
-															{entitledTenants.length > 1 ? (
+															{targetTenants.length > 1 ? (
 																<View className="gap-2">
 																	<Text className="text-meta text-ink-muted">
 																		{t(
@@ -827,7 +1233,7 @@ function ApprovalsContent({
 																		)}
 																		className="flex-row flex-wrap gap-2"
 																	>
-																		{entitledTenants.map((tenant) => {
+																		{targetTenants.map((tenant) => {
 																			const selected =
 																				tenant.tenant_id === chosenOrgId;
 																			return (
@@ -841,14 +1247,14 @@ function ApprovalsContent({
 																						checked: selected,
 																					}}
 																					testID={teamBridgeCrossingRequestId(
-																						request.id,
+																						testIdScope,
 																						`org-${tenant.tenant_id}`,
 																					)}
 																					onPress={() => {
-																						setItemError(request.id, null);
+																						setItemError(rowKey, null);
 																						setSelectedOrgs((prev) => ({
 																							...prev,
-																							[request.id]: tenant.tenant_id,
+																							[rowKey]: tenant.tenant_id,
 																						}));
 																					}}
 																					style={{ minHeight: TOUCH_FLOOR }}
@@ -874,17 +1280,35 @@ function ApprovalsContent({
 																		})}
 																	</View>
 																</View>
+															) : waitingOrgNames.length > 0 &&
+																targetTenants[0] ? (
+																<View
+																	className="gap-1"
+																	testID={teamBridgeCrossingRequestId(
+																		testIdScope,
+																		"target",
+																	)}
+																>
+																	<Text className="text-meta text-ink-muted">
+																		{t(
+																			"mobile.team_bridge.crossing.target_org_label",
+																		)}
+																	</Text>
+																	<Text className="text-body-sm font-semibold text-ink">
+																		{targetTenants[0].tenant_name}
+																	</Text>
+																</View>
 															) : null}
 															<Input
 																label={t(
 																	"mobile.team_bridge.crossing.local_name_label",
 																)}
-																value={channelNames[request.id] ?? ""}
+																value={channelNames[rowKey] ?? ""}
 																onChangeText={(text) => {
-																	setItemError(request.id, null);
+																	setItemError(rowKey, null);
 																	setChannelNames((prev) => ({
 																		...prev,
-																		[request.id]: text,
+																		[rowKey]: text,
 																	}));
 																}}
 																placeholder={t(
@@ -894,7 +1318,7 @@ function ApprovalsContent({
 																disabled={busy}
 																maxLength={128}
 																testID={teamBridgeCrossingRequestId(
-																	request.id,
+																	testIdScope,
 																	"name",
 																)}
 															/>
@@ -907,7 +1331,7 @@ function ApprovalsContent({
 																	loading={busy}
 																	disabled={busy || !chosenOrgId}
 																	testID={teamBridgeCrossingRequestId(
-																		request.id,
+																		testIdScope,
 																		"accept",
 																	)}
 																	onPress={() => {
@@ -922,7 +1346,7 @@ function ApprovalsContent({
 																	size="sm"
 																	disabled={busy}
 																	testID={teamBridgeCrossingRequestId(
-																		request.id,
+																		testIdScope,
 																		"decline",
 																	)}
 																	onPress={() => {
@@ -938,6 +1362,10 @@ function ApprovalsContent({
 												<View
 													pointerEvents="none"
 													aria-hidden
+													testID={teamBridgeCrossingRequestId(
+														testIdScope,
+														"highlight",
+													)}
 													className="absolute inset-y-0 start-0 w-1 bg-accent"
 												/>
 											) : null}

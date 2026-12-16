@@ -1359,11 +1359,16 @@ export function createHubClient(deps: HubClientDeps) {
 		},
 
 		/** `POST /crossing/requests/:requestid/decline`. */
-		declineCrossingRequest(requestId: string): Promise<CrossingRequest> {
+		declineCrossingRequest(
+			requestId: string,
+			options?: { tenantId?: string },
+		): Promise<CrossingRequest> {
+			const tenantId = options?.tenantId?.trim();
 			return request(
 				"POST",
 				`/crossing/requests/${encodeURIComponent(requestId)}/decline`,
 				(v) => crossingRequestSchema.parse(v),
+				tenantId ? { body: { tenant_id: tenantId } } : undefined,
 			);
 		},
 

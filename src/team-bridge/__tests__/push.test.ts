@@ -117,6 +117,47 @@ describe("team bridge push payload", () => {
 		expect(teamBridgeThreadPath(inboundParsed)).toBe(
 			"/team-bridge/approvals?approvalId=bia_xyz&approvalKind=inbound",
 		);
+		// Admin escalation push (`approval_kind: "crossing_request"`) with `bcr_*` id.
+		const crossingReqParsed = teamBridgePushFromData({
+			v: 1,
+			type: TEAM_BRIDGE_APPROVAL_PUSH_TYPE,
+			tenant_id: "tnt_escalated",
+			conversation_id: "bcr_esc_42",
+			message_id: "",
+			seq: 0,
+			approval_kind: "crossing_request",
+			approval_id: "bcr_esc_42",
+		});
+		expect(crossingReqParsed).toEqual({
+			tenantId: "tnt_escalated",
+			conversationId: "bcr_esc_42",
+			messageId: null,
+			seq: 0,
+			approval: { id: "bcr_esc_42", kind: "crossing_request" },
+		});
+		if (!crossingReqParsed)
+			throw new Error("expected parsed crossing_request push");
+		expect(teamBridgeThreadPath(crossingReqParsed)).toBe(
+			"/team-bridge/approvals?approvalId=bcr_esc_42&approvalKind=crossing_request",
+		);
+		// Android FCM JSON string form for crossing_request with existing channel conversation_id.
+		const crossingReqAndroid = teamBridgePushFromData(
+			JSON.stringify({
+				v: "1",
+				type: TEAM_BRIDGE_APPROVAL_PUSH_TYPE,
+				tenant_id: "tnt_escalated",
+				conversation_id: "bcv_existing_9",
+				message_id: "",
+				seq: "0",
+				approval_kind: "crossing_request",
+				approval_id: "bcr_esc_99",
+			}),
+		);
+		if (!crossingReqAndroid)
+			throw new Error("expected parsed Android crossing_request push");
+		expect(teamBridgeThreadPath(crossingReqAndroid)).toBe(
+			"/team-bridge/approvals?approvalId=bcr_esc_99&approvalKind=crossing_request",
+		);
 		// Unknown approval_kind degrades to omitting the kind query parameter.
 		const futureKind = teamBridgePushFromData({
 			...approvalWire,
@@ -184,5 +225,20 @@ describe("foreground presentation", () => {
 		});
 		expect(quietWhileWatching(approvalPush, here)).toBe(false);
 		expect(foregroundBehaviour(approvalPush, here).shouldShowBanner).toBe(true);
+
+		const crossingReqPush = teamBridgePushFromData({
+			v: 1,
+			type: TEAM_BRIDGE_APPROVAL_PUSH_TYPE,
+			tenant_id: wire.tenant_id,
+			conversation_id: wire.conversation_id,
+			message_id: "",
+			seq: 0,
+			approval_kind: "crossing_request",
+			approval_id: "bcr_live_1",
+		});
+		expect(quietWhileWatching(crossingReqPush, here)).toBe(false);
+		expect(foregroundBehaviour(crossingReqPush, here).shouldShowBanner).toBe(
+			true,
+		);
 	});
 });

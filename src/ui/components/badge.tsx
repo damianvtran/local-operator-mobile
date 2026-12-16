@@ -1,5 +1,6 @@
 import { Text, View } from "react-native";
 
+import { LARGE_TEXT_SCALE } from "@/ui/text-scale";
 import {
 	type BadgeAlign,
 	badgeClasses,
@@ -52,6 +53,10 @@ export type BadgeProps = {
 	 *  bordered family only: the filled `emphasis` count pill keeps its own
 	 *  measured classes. */
 	align?: BadgeAlign;
+	/** Opt-in container width clamping and multi-line wrapping for long localized
+	 *  labels (e.g. Russian "Проверка администратором" at 200 % text scale).
+	 *  Defaults to `false` so single-line badges keep their measured 22 pt box. */
+	wrap?: boolean;
 };
 
 export const Badge = ({
@@ -64,32 +69,43 @@ export const Badge = ({
 	hidden = false,
 	scale = 1,
 	align = "start",
-}: BadgeProps) => (
-	<View
-		className={`${
-			emphasis
-				? "self-start rounded-full border-0 bg-accent px-2 py-0.5"
-				: badgeClasses(tone, align)
-		}${hidden ? " opacity-0" : ""}`}
-		testID={testID}
-		accessible={accessibilityLabel !== undefined}
-		accessibilityLabel={accessibilityLabel}
-	>
-		<Text
-			/* The line box is the FIXED one at every scale a caller was measured at,
-			 *  and only the 300 % step lets the type carry its own — the ordering
-			 *  matters, because the reverse changed 672 of 1200 frames (F-1 / D28). */
-			className={`${badgeLineClass(scale)} ${mono ? "text-mono-label" : "text-meta"} ${emphasis ? "text-on-accent" : badgeInkClasses(tone)}`}
-			// When the call site names the badge, the visible label is a rendering of
-			// that name, not a second name: hidden from assistive tech on every
-			// platform (the same shape as `Avatar`'s initials).
-			accessibilityElementsHidden={accessibilityLabel !== undefined}
-			aria-hidden={accessibilityLabel !== undefined}
-			importantForAccessibility={
-				accessibilityLabel !== undefined ? "no" : "auto"
-			}
+	wrap = false,
+}: BadgeProps) => {
+	/* At `LARGE_TEXT_SCALE` and above, a wrapped pill needs the type step's own
+	 * unitless line height (1.4 on `text-meta`) rather than fixed 16 pt
+	 * `leading-4`, which collides vertically when 24 px glyphs wrap onto two
+	 * lines. Single-line badges (`wrap = false`) keep `badgeLineClass(scale)`
+	 * verbatim so every measured frame stays unchanged. */
+	const lineClass =
+		wrap && scale >= LARGE_TEXT_SCALE ? "" : badgeLineClass(scale);
+	return (
+		<View
+			className={`${
+				emphasis
+					? "self-start rounded-full border-0 bg-accent px-2 py-0.5"
+					: badgeClasses(tone, align)
+			}${wrap ? " max-w-full shrink" : ""}${hidden ? " opacity-0" : ""}`}
+			style={wrap ? { maxWidth: "100%", flexShrink: 1 } : undefined}
+			testID={testID}
+			accessible={accessibilityLabel !== undefined}
+			accessibilityLabel={accessibilityLabel}
 		>
-			{label}
-		</Text>
-	</View>
-);
+			<Text
+				/* The line box is the FIXED one at every scale a caller was measured at,
+				 *  and only the 300 % step lets the type carry its own — the ordering
+				 *  matters, because the reverse changed 672 of 1200 frames (F-1 / D28). */
+				className={`${lineClass ? `${lineClass} ` : ""}${mono ? "text-mono-label" : "text-meta"} ${emphasis ? "text-on-accent" : badgeInkClasses(tone)}`}
+				// When the call site names the badge, the visible label is a rendering of
+				// that name, not a second name: hidden from assistive tech on every
+				// platform (the same shape as `Avatar`'s initials).
+				accessibilityElementsHidden={accessibilityLabel !== undefined}
+				aria-hidden={accessibilityLabel !== undefined}
+				importantForAccessibility={
+					accessibilityLabel !== undefined ? "no" : "auto"
+				}
+			>
+				{label}
+			</Text>
+		</View>
+	);
+};
