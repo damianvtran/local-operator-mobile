@@ -896,6 +896,45 @@ export interface Capabilities {
 		version?: number;
 		[key: string]: unknown;
 	};
+	/** Mobile Voice Lock calibration routes (`GET /api/voice-profiles` and
+	 *  `POST /api/voice-profiles/{profile_id}/samples`). Positive integer version
+	 *  (currently `1`). Optional and never defaulted: absence is an older relay
+	 *  that serves neither route, so Settings renders nothing and makes zero
+	 *  requests. */
+	voice_profiles?: number;
+}
+
+/** One enrolled Voice Lock profile returned by `GET /api/voice-profiles` and
+ *  `POST /api/voice-profiles/{profile_id}/samples`. */
+export interface VoiceProfile {
+	id: string;
+	label: string;
+	sensitivity: string;
+	is_default: boolean;
+	vector_count: number;
+	created_at?: string | null;
+	updated_at?: string | null;
+}
+
+/** Effective Voice Lock configuration reported alongside the enrolled profiles. */
+export interface VoiceLockConfig {
+	mode: string;
+	profile_id: string;
+	sensitivity: string;
+}
+
+/** `GET /api/voice-profiles` — enrolled profiles, active Voice Lock settings,
+ *  and the per-profile sample ceiling. */
+export interface VoiceProfilesResponse {
+	profiles: VoiceProfile[];
+	voice_lock: VoiceLockConfig;
+	max_samples_per_profile: number;
+}
+
+/** `POST /api/voice-profiles/{profile_id}/samples` — updated profile metadata
+ *  after appending a calibration sample from the phone's microphone. */
+export interface VoiceProfileSampleResponse {
+	profile: VoiceProfile;
 }
 
 export interface SessionListFrame {

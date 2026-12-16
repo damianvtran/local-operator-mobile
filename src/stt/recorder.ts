@@ -347,6 +347,10 @@ export async function startRecording(options?: {
 	permission?: MicPermission;
 	/** A cancel, send, retry or unmount can invalidate this press at any await. */
 	isCurrent?: () => boolean;
+	/** Optional native auto-stop bound in seconds (defaults to
+	 *  `MAX_RECORDING_SECONDS`). Voice Lock phone-mic calibration passes `10` so
+	 *  the native recorder enforces the same 10 s cap even if backgrounded. */
+	maxDurationSeconds?: number;
 }): Promise<ActiveRecording | null> {
 	const module = await loadRecorder();
 	const isCurrent = options?.isCurrent ?? (() => true);
@@ -408,7 +412,13 @@ export async function startRecording(options?: {
 			await recorder.prepareToRecordAsync();
 			if (!isCurrent()) return null;
 			stage = "record";
-			recorder.record({ forDuration: MAX_RECORDING_SECONDS });
+			const forDuration =
+				options?.maxDurationSeconds !== undefined &&
+				Number.isFinite(options.maxDurationSeconds) &&
+				options.maxDurationSeconds > 0
+					? options.maxDurationSeconds
+					: MAX_RECORDING_SECONDS;
+			recorder.record({ forDuration });
 			started = true;
 		} finally {
 			if (!started) {

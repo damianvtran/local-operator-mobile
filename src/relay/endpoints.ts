@@ -35,8 +35,9 @@ import {
 	type Payload,
 	type PromptImage,
 	parsePayload,
+	safeParseJsonPayload,
 } from "../contracts";
-import { isRelayError, type RelayError } from "./errors";
+import { isRelayError, malformedFrameError, type RelayError } from "./errors";
 import type { RelayHttpClient, RelayStreamResponse } from "./http";
 import {
 	checkInlineImages,
@@ -203,6 +204,98 @@ export interface TranscribeResponse {
 const TRANSCRIBE_READ_STATUSES = [
 	400, 402, 403, 404, 409, 413, 422, 429, 500, 502, 503,
 ] as const;
+
+/** Multipart audio upload for `POST /api/voice-profiles/{profile_id}/samples`.
+ *  Uses the exact same `audio` file-part union as `/api/transcribe` so Web,
+ *  React Native, and Expo SDK 57 (`TranscribeAudioBytesPart`) share one path. */
+export type VoiceProfileSampleUpload = Pick<
+	TranscribeUpload,
+	"audio" | "filename"
+>;
+
+/** Refusal statuses `GET /api/voice-profiles` returns as structured `{error, code}`
+ *  data instead of throwing a generic transport failure. `401` is deliberately
+ *  excluded so the shared reload rule runs once at the transport boundary. */
+const VOICE_PROFILES_READ_STATUSES = [
+	400, 403, 404, 429, 500, 502, 503,
+] as const;
+
+/** Refusal statuses `POST /api/voice-profiles/{profile_id}/samples` returns as
+ *  structured `{error, code}` data so inline calibration coaching can distinguish
+ *  quality reasons (`enrollment_too_short`, `enrollment_low_snr`, `enrollment_clipped`,
+ *  `enrollment_multi_speaker_detected`), `sample_limit_reached`, and auth/outage
+ *  states. `401` is deliberately absent to preserve the shared reload rule. */
+const VOICE_PROFILE_SAMPLE_STATUSES = [
+	400, 403, 404, 409, 413, 422, 429, 500, 502, 503,
+] as const;
+
+export interface VoiceProfileErrorResponse {
+	status: number;
+	error: string | null;
+	code: string | null;
+	text: string;
+}
+
+export type VoiceProfilesResult =
+	| { ok: true; status: number; data: Payload<"voiceProfiles"> }
+	| ({ ok: false } & VoiceProfileErrorResponse);
+
+export type VoiceProfileSampleResult =
+	| {
+			ok: true;
+			status: number;
+			profile: Payload<"voiceProfileSample">["profile"];
+	  }
+	| ({ ok: false } & VoiceProfileErrorResponse);
+
+function nonEmptyStringField(value: unknown): string | null {
+	return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+}
+
+/** Pulls `{ error, code }` off a non-2xx Voice Lock route body without ever
+ *  throwing on non-JSON or HTML proxy payloads. Supports both flat `{ error, code }`
+ *  (the mobile relay's contract) and nested `{ detail: { code, text } }`. */
+function parseVoiceProfileError(
+	status: number,
+	text: string,
+): VoiceProfileErrorResponse {
+	try {
+		const parsed: unknown = JSON.parse(text);
+		if (
+			typeof parsed !== "object" ||
+			parsed === null ||
+			Array.isArray(parsed)
+		) {
+			return { status, error: null, code: null, text };
+		}
+		const record = parsed as Record<string, unknown>;
+		let error = nonEmptyStringField(record.error);
+		let code =
+			nonEmptyStringField(record.code) ??
+			nonEmptyStringField(record.error_code);
+		const detail = record.detail;
+		if (
+			typeof detail === "object" &&
+			detail !== null &&
+			!Array.isArray(detail)
+		) {
+			const detailRecord = detail as Record<string, unknown>;
+			if (error === null) {
+				error =
+					nonEmptyStringField(detailRecord.text) ??
+					nonEmptyStringField(detailRecord.error);
+			}
+			if (code === null) {
+				code =
+					nonEmptyStringField(detailRecord.code) ??
+					nonEmptyStringField(detailRecord.error_code);
+			}
+		}
+		return { status, error, code, text };
+	} catch {
+		return { status, error: null, code: null, text };
+	}
+}
 
 /** True for a `Blob`, the one arm that wants a filename argument. A `Blob`
  *  answers `arrayBuffer`; the RN descriptor and the bytes part do not — that is
@@ -1463,6 +1556,78 @@ export class RelayEndpoints {
 			signal: options?.signal,
 		});
 		return { status, text };
+	}
+
+	/**
+	 * `GET /api/voice-profiles` — enrolled Voice Lock profiles and active mode.
+	 *
+	 * Callers MUST gate on `capabilities.voice_profiles` before invoking this so
+	 * older relays never receive a 404 probe. Refusal statuses (such as `403
+	 * personal_auth_required` and `503 isolation_unavailable`) return structured
+	 * `{ ok: false, status, error, code }` data so Settings renders calm guidance;
+	 * `401` stays excluded so the shared reload rule fires at the transport layer.
+	 */
+	async voiceProfiles(options?: {
+		signal?: AbortSignal;
+	}): Promise<VoiceProfilesResult> {
+		const { status, text, headers } = await this.http.raw({
+			method: "GET",
+			path: "/api/voice-profiles",
+			accept: VOICE_PROFILES_READ_STATUSES,
+			etag: false,
+			signal: options?.signal,
+		});
+		if (status === 200) {
+			const parsed = safeParseJsonPayload("voiceProfiles", text);
+			if (parsed.ok) return { ok: true, status, data: parsed.data };
+			throw malformedFrameError(
+				"GET /api/voice-profiles",
+				parsed.error,
+				status,
+				headers.headerNames,
+			);
+		}
+		return { ok: false, ...parseVoiceProfileError(status, text) };
+	}
+
+	/**
+	 * `POST /api/voice-profiles/{profile_id}/samples` — append one phone-mic
+	 * calibration clip to an enrolled Voice Lock profile.
+	 *
+	 * Uses the same multipart `audio` upload shape as `POST /api/transcribe`.
+	 * Refusal statuses (`400/403/404/409/413/422/429/500/502/503`) return typed
+	 * `{ ok: false, status, error, code }` data for inline coaching; `401` is NOT
+	 * accepted so the shared reload rule fires once at the transport boundary.
+	 */
+	async addVoiceProfileSample(
+		profileId: string,
+		upload: VoiceProfileSampleUpload,
+		options?: { signal?: AbortSignal },
+	): Promise<VoiceProfileSampleResult> {
+		const path = `/api/voice-profiles/${encodeURIComponent(profileId)}/samples`;
+		const { status, text, headers } = await this.http.raw({
+			method: "POST",
+			path,
+			multipart: transcribeForm({
+				audio: upload.audio,
+				filename: upload.filename,
+			}),
+			accept: VOICE_PROFILE_SAMPLE_STATUSES,
+			signal: options?.signal,
+		});
+		if (status === 200 || status === 201) {
+			const parsed = safeParseJsonPayload("voiceProfileSample", text);
+			if (parsed.ok) {
+				return { ok: true, status, profile: parsed.data.profile };
+			}
+			throw malformedFrameError(
+				`POST ${path}`,
+				parsed.error,
+				status,
+				headers.headerNames,
+			);
+		}
+		return { ok: false, ...parseVoiceProfileError(status, text) };
 	}
 
 	/** The new-chat target picker's roster: the agents and teams a start may
