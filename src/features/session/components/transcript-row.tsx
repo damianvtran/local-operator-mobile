@@ -1,3 +1,4 @@
+import { GitFork } from "lucide-react-native";
 import {
 	memo,
 	type RefObject,
@@ -83,7 +84,7 @@ import {
 	transcriptImageId,
 	userMessageMoreId,
 } from "@/ui/a11y";
-import { useTheme } from "@/ui/appearance";
+import { useTheme, useTokenColor } from "@/ui/appearance";
 import { useComposedDir, useIsRTL } from "@/ui/direction";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { cx } from "@/ui/variants";
@@ -237,6 +238,32 @@ const UserBox = ({
 		</View>
 	);
 };
+
+/** Part of the prompt's cell, not its selectable bubble or a separate row:
+ * windowing and condensing must keep this landmark with its message. */
+function ForkPoint() {
+	const ink = useTokenColor("ink-muted");
+	const isRtl = useIsRTL();
+	return (
+		<View className="flex-row items-center gap-2 self-stretch pb-3">
+			<View className="h-px min-w-3 flex-1 bg-hairline" aria-hidden />
+			<View className="min-w-0 shrink flex-row items-center gap-1">
+				<View className="shrink-0" aria-hidden>
+					<GitFork size={14} strokeWidth={1.75} color={ink} />
+				</View>
+				<Text
+					className={cx(
+						"min-w-0 shrink text-center text-meta text-ink-muted",
+						isRtl && "py-2",
+					)}
+				>
+					{t("mobile.fork_point.label")}
+				</Text>
+			</View>
+			<View className="h-px min-w-3 flex-1 bg-hairline" aria-hidden />
+		</View>
+	);
+}
 
 /**
  * The answer body, and the ONLY reader of the list's stream-arrival slot.
@@ -670,6 +697,9 @@ const TranscriptRowBody = ({
 		 *  or peer receipt, below) folds. A steer is the same reader's voice. */
 		return (
 			<View className="items-end px-4 py-1" testID={testID}>
+				{entry.kind === "user" && entry.fork_point === true ? (
+					<ForkPoint />
+				) : null}
 				<UserBox>
 					{(bubble) => (
 						<>

@@ -1,0 +1,6 @@
+{
+	"mobile.fork_point.label": {
+		"role": "status",
+		"note": "Noninteractive divider. Only in the new conversation, immediately above its first new user message after any inherited history. This marks where the conversation branched, not an action to start a fork. Short, neutral, no final punctuation."
+	}
+}

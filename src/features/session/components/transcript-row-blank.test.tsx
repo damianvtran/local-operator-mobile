@@ -6,6 +6,7 @@ import { parsePayload, type TranscriptEntry } from "@/contracts";
 import type { AssistantPart } from "@/features/session/inline-ui-parts";
 import { LIVE_INLINE_UI } from "@/features/session/live-inline-ui";
 import { transcriptRowTestID } from "@/features/session/projection";
+import { reuseRows } from "@/features/session/row-identity";
 import { fixtureBody } from "@/testing/fixture-relay";
 import { SURFACE } from "@/ui/a11y";
 
@@ -49,6 +50,7 @@ vi.mock("react-native", async (importOriginal) => {
 vi.mock("lucide-react-native", () => ({
 	ChevronRight: () => null,
 	Clock: () => null,
+	GitFork: () => createElement("svg"),
 }));
 vi.mock("@/ui/appearance", () => ({
 	useReducedMotion: () => false,
@@ -150,6 +152,48 @@ it("offers reporting only on finished answers in a reportable transcript, not st
 	expect(reportable(false)).toContain("Report response");
 	expect(reportable(true)).not.toContain("Report response");
 	expect(render(entry)).not.toContain("Report response");
+});
+
+const FORK_BEFORE_BUBBLE =
+	/<svg><\/svg>.*Forked here.*bg-user-bubble.*>My prompt</;
+
+describe("fork point", () => {
+	const prompt = { ...assistant("fork", "My prompt"), kind: "user" } as const;
+	const parse = (fork_point: unknown) =>
+		parsePayload("sessionProjection", {
+			...(fixtureBody("sse/sse-projection-live-idle.json") as object),
+			transcript: [{ ...prompt, fork_point }],
+		}).transcript[0] as TranscriptEntry;
+
+	it.each([false, true])(
+		"precedes the bubble once, including when condensed=%s",
+		(condensed) => {
+			const entry = parse(true);
+			const markup = renderToStaticMarkup(
+				createElement(TranscriptRow, { entry, condensed }),
+			);
+			expect(markup.match(/Forked here/g)).toHaveLength(1);
+			expect(markup).toMatch(FORK_BEFORE_BUBBLE);
+			expect(entry.text).toBe("My prompt");
+		},
+	);
+
+	it("replaces a memoized prompt when only its marker changes", () => {
+		const old = parse(undefined);
+		const marked = parse(true);
+		const next = reuseRows([old], [marked]);
+		expect(next[0]).toBe(marked);
+		expect(reuseRows(next, [parse(true)])).toBe(next);
+	});
+
+	it("requires an explicit boolean on a user row, never a steer or reply", () => {
+		expect(render(prompt)).not.toContain("Forked here");
+		expect(render(parse(false))).not.toContain("Forked here");
+		for (const kind of ["steer", "assistant"] as const) {
+			expect(render({ ...parse(true), kind })).not.toContain("Forked here");
+		}
+		expect(() => parse("true")).toThrow();
+	});
 });
 
 describe("reply context in a user bubble", () => {

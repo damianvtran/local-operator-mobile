@@ -5,7 +5,7 @@ import type {
 } from "@/contracts";
 import { isRelayError } from "@/relay/errors";
 import { type DisplayTranscriptEntry, withInlineUi } from "./live-inline-ui";
-import { mergeTranscript, rowIdentity } from "./runtime";
+import { mergeTranscript, retainForkPoint, rowIdentity } from "./runtime";
 
 /** The relay fold mints these non-journal ids. They cannot be before-cursors;
  * served tool aliases (<message>:call_<call>) remain journal-addressable. Keep
@@ -442,12 +442,12 @@ export class HistoryWindow {
 			this.read === "ok" &&
 			spine.length > 0 &&
 			this.flagDisjoint(spine, frame, head ? rowIdentity(head) : undefined);
-		this.detached = this.detached.map(
-			(row) =>
-				projection.transcript.find(
-					(live) => rowIdentity(live) === rowIdentity(row),
-				) ?? row,
-		);
+		this.detached = this.detached.map((row) => {
+			const live = projection.transcript.find(
+				(entry) => rowIdentity(entry) === rowIdentity(row),
+			);
+			return live ? retainForkPoint(live, row) : row;
+		});
 		const previousRows = this.rows;
 		this.rows = [
 			...this.detached,
@@ -692,9 +692,9 @@ export class HistoryWindow {
 				const pageRows = withInlineUi(page.inline_ui, page.entries);
 				const authoritative = pageRows.map((row) => {
 					const held = accepted.get(rowIdentity(row))?.shift();
-					return (this.liveAt.get(rowIdentity(row)) ?? 0) > started
-						? (held ?? row)
-						: row;
+					return held && (this.liveAt.get(rowIdentity(row)) ?? 0) > started
+						? retainForkPoint(held, row)
+						: retainForkPoint(row, held);
 				});
 				const pageIds = new Set(authoritative.map(rowIdentity));
 				for (const id of pageIds) this.durableIds.add(id);

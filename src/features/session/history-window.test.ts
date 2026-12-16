@@ -51,6 +51,73 @@ const pager = (journal: TranscriptEntry[], limit = 17) =>
 		return { entries: journal.slice(start, end), has_more: start > 0 };
 	});
 
+describe("fork point on the original journal row", () => {
+	it("keeps a live marker through paging, replay and row reordering without changing text", async () => {
+		const journal = [row("parent"), row("fork", "same"), row("later", "same")];
+		const reader = new HistoryWindow(pager(journal), () => {});
+		reader.accept(
+			frame(row("later", "same"), { ...row("fork"), fork_point: true }),
+		);
+		await reader.load(true);
+		expect(reader.visibleRows).toEqual([
+			journal[0],
+			{ ...journal[1], fork_point: true },
+			journal[2],
+		]);
+		reader.accept(frame(row("fork", "updated"), row("later", "same")));
+		expect(reader.visibleRows[1]).toEqual({
+			...row("fork", "updated"),
+			fork_point: true,
+		});
+		expect(journal[1]).not.toHaveProperty("fork_point");
+	});
+
+	it("takes the marker from a late page but the prompt from a newer frame", async () => {
+		const page = deferred<HistoryResponse>();
+		const reader = new HistoryWindow(
+			() => page.promise,
+			() => {},
+		);
+		const load = reader.load(true);
+		reader.accept(frame(row("fork", "live")));
+		page.resolve({
+			entries: [{ ...row("fork", "page"), fork_point: true }],
+			has_more: false,
+		});
+		await load;
+		expect(reader.visibleRows).toEqual([
+			{ ...row("fork", "live"), fork_point: true },
+		]);
+	});
+
+	it("keeps a pinned fork out of the tail until its own page arrives", async () => {
+		const opener = row("fork");
+		const tail = row("tail");
+		const reader = new HistoryWindow(pager([opener, tail]), () => {});
+		const pinned = { ...frame(opener, tail), transcript_head_pinned: true };
+		const marked = { ...opener, fork_point: true };
+		reader.accept({ ...pinned, transcript: [marked, tail] });
+		reader.accept(pinned);
+		expect(reader.visibleRows).toEqual([tail]);
+		await reader.load();
+		expect(reader.visibleRows).toEqual([marked, tail]);
+	});
+
+	it("does not spread the flag across kinds or duplicate occurrences, or override false", () => {
+		const marked = { ...row("shared"), fork_point: true };
+		const different = { ...row("shared"), kind: "steer" } as const;
+		const cleared = { ...row("shared"), fork_point: false };
+		expect(
+			mergeTranscript(frame(row("shared"), row("shared"), different, cleared), [
+				row("shared"),
+				marked,
+				marked,
+				marked,
+			]).rows,
+		).toEqual([row("shared"), marked, different, cleared]);
+	});
+});
+
 describe("screen-owned retained history", () => {
 	it("uses only journal-addressable rows, including served tool aliases", () => {
 		for (const prefix of [
