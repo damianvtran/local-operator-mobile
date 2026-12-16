@@ -73,7 +73,6 @@ import {
 	useResume,
 } from "@/features/session/components/session-health";
 import { SessionMentionHost } from "@/features/session/components/session-mention-host";
-import { SlashSheet } from "@/features/session/components/slash-sheet";
 import {
 	FindStateMarkers,
 	SessionStateMarkers,
@@ -138,11 +137,10 @@ import { createScrollPresence } from "@/features/session/transcript-presence";
 import { useAsksSheet } from "@/features/session/use-asks-sheet";
 import { useCheckpoints } from "@/features/session/use-checkpoints";
 import { useCompletionAck } from "@/features/session/use-completion-ack";
-import { draftSlashQuery, useComposer } from "@/features/session/use-composer";
+import { useComposer } from "@/features/session/use-composer";
 import { useFind } from "@/features/session/use-find";
 import { useInterruptedRetry } from "@/features/session/use-interrupted-retry";
 import { useSessionRuntime } from "@/features/session/use-session";
-import { useSlashPicker } from "@/features/session/use-slash-picker";
 import {
 	storedEfforts,
 	useStoredModel,
@@ -385,6 +383,9 @@ function Session() {
 	const skillsAvailable = capabilities.skill_invocation?.available === true;
 	const composer = useComposer({
 		expandSkills: skillsAvailable,
+		/* Only a `/word` the relay's catalogue names runs as a command; anything
+		 * else leading with `/` is ordinary text (see `use-composer.ts`). */
+		commands: runtime.commands,
 		beforeSend: storedModel.prepare,
 		/* A refused reopen disarms the stored-model hand-off (PR #466 MAJOR-1). */
 		onSendFailed: storedModel.sendFailed,
@@ -412,15 +413,23 @@ function Session() {
 				: null,
 	});
 	/* The `$skill` tray: catalogue fetched once per session, caret read from the
-	 *  field, a pick rewrites only the token. A leading `/` belongs to the slash
-	 *  sheet (one caret, one list). */
+	 *  field, a pick rewrites only the token. A leading `/word` naming a held
+	 *  command lists commands in the same tray; anything else falls through to
+	 *  the `$skill` list (one caret, one list). */
 	const skills = useSkills({
 		sessionId,
 		endpoints: runtime.source.endpoints,
 		available: skillsAvailable,
 		text: composer.draft,
 		setText: composer.setDraft,
-		slashDraft: draftSlashQuery(composer.draft) !== null,
+		/* A leading `/word` lists the relay's commands in the same tray: gated by
+		 * the conversation's own control policy, so a remote chat with no `slash`
+		 * op lists nothing — and closed while an image is attached, because a
+		 * `/word` caption with an image sends as a prompt, not a command. */
+		commands:
+			controlPolicy.allows("slash") && composer.images.length === 0
+				? runtime.commands
+				: [],
 	});
 	/* Retain the busy layout, not its authority: replacing the Stop branch
 	 * moves the composer's menu under Stop. Only
@@ -567,24 +576,6 @@ function Session() {
 	const anchorReader = useRef<AnchorReader | null>(null);
 	const drawer = useWorkspaceDrawer();
 	const completion = completionForView(attentionRecord(runtime.projection));
-
-	const slashPicker = useSlashPicker({
-		sessionId,
-		focused,
-		allowed: controlPolicy.allows("slash"),
-		draftReady: composer.draftReady,
-		/* Diagnostic only: names the conversation a refused `/` was typed in
-		 *  (#433's report was an Ended local chat). */
-		kind: remoteConversation
-			? "remote"
-			: headerHealth(runtime.projection, runtime.link) === "ended"
-				? "ended"
-				: "live",
-		draft: composer.draft,
-		onEdit: skills.onChangeText,
-	});
-	// The same visible query drives the sheet, composer layout and arrival gate.
-	const slash = slashPicker.query;
 
 	const projection = runtime.projection;
 
@@ -840,7 +831,6 @@ function Session() {
 				folder: folderOpen,
 				panel: openPanel !== null,
 				asks: asksOpen,
-				slash: slash !== null,
 				find: find.sheetOpen,
 				findBar: find.barVisible,
 			}),
@@ -2027,7 +2017,7 @@ function Session() {
 						testID={SURFACE.sessionComposer}
 						controls={composerControls}
 						draft={composer.draft}
-						onDraftChange={slashPicker.edit}
+						onDraftChange={skills.onChangeText}
 						skills={{
 							rows: skills.rows,
 							onPick: skills.pick,
@@ -2112,21 +2102,6 @@ function Session() {
 								: { value: label.text, onOpen: asksSheet.open };
 						})()}
 						fieldRef={composerFieldRef}
-						slashQuery={slash}
-						slashSheet={
-							<SlashSheet
-								visible={slash !== null}
-								onClose={slashPicker.close}
-								returnFocus={slashPicker.returnFocus}
-								onShown={slashPicker.shown}
-								commands={runtime.commands}
-								query={slash ?? ""}
-								loading={runtime.commandsLoading}
-								failed={runtime.commandsFailed}
-								busy={composer.sending}
-								onPick={(command) => composer.slash(command, slashPicker.close)}
-							/>
-						}
 					/>
 				</DrawerSwipeClaim>
 			</View>

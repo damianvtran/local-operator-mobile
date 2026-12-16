@@ -9,6 +9,7 @@ import {
 	type SkillDraft,
 	shouldRevealSkillTray,
 	skillView,
+	slashView,
 	trayHeightCanChange,
 } from "./skill-state";
 
@@ -185,5 +186,60 @@ describe("trayHeightCanChange", () => {
 	it("is false when rows do not grow", () => {
 		expect(trayHeightCanChange(2, 2)).toBe(false);
 		expect(trayHeightCanChange(3, 1)).toBe(false);
+	});
+});
+
+describe("the leading-/ command tray", () => {
+	const COMMANDS = [
+		{
+			name: "rename",
+			aliases: ["title"],
+			description: "Rename this conversation",
+			arguments: "optional" as const,
+		},
+		{
+			name: "research",
+			aliases: [],
+			description: "Show research",
+			arguments: "none" as const,
+		},
+	];
+	const commandsFor = (draft: SkillDraft) =>
+		slashView(draft, COMMANDS, true)?.rows.map((row) => row.name) ?? null;
+
+	it("lists the catalogue on a bare / and narrows by prefix of name or alias", () => {
+		expect(commandsFor(typed("/"))).toEqual(["rename", "research"]);
+		expect(commandsFor(typed("/re"))).toEqual(["rename", "research"]);
+		expect(commandsFor(typed("/REN"))).toEqual(["rename"]);
+		expect(commandsFor(typed("/tit"))).toEqual(["rename"]);
+	});
+	it("stays closed for prose: mid-text, multi-line, or an unknown word", () => {
+		expect(commandsFor(typed("see /re"))).toBeNull();
+		expect(commandsFor(typed("/re\nmore"))).toBeNull();
+		// The caret inside the first word must not open it either: the whole
+		// draft is prose once it has a second line.
+		expect(commandsFor({ ...typed("/re\nmore"), caret: 3 })).toBeNull();
+		expect(commandsFor(typed("/language"))).toBeNull();
+	});
+	it("a restored /language draft opens nothing until the user acts", () => {
+		const restored = initialSkillDraft("/language");
+		expect(slashView(restored, COMMANDS, true)).toBeNull();
+		expect(slashView({ ...restored, caret: 9 }, COMMANDS, true)).toBeNull();
+		expect(
+			slashView({ ...restored, caret: 9, armed: true }, COMMANDS, true),
+		).toBeNull(); // no command named language
+	});
+	it("picking writes /name inline with a separator and the caret after it", () => {
+		const draft = { ...typed("/re"), caret: 3 };
+		const view = slashView(draft, COMMANDS, true);
+		if (view === null) throw new Error("tray closed");
+		const out = pickSkill(draft, view, "rename");
+		expect(out.text).toBe("/rename ");
+		expect(out.selection).toBe(8);
+	});
+	it("a dismissal covers only the parse it was made at", () => {
+		const closed = dismissSkillDraft(typed("/re"));
+		expect(commandsFor(closed)).toBeNull();
+		expect(commandsFor(editSkillDraft(closed, "/ren"))).toEqual(["rename"]);
 	});
 });

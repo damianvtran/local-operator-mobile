@@ -1219,14 +1219,10 @@ export type CatalogueKey =
 	| "mobile.session.region.label_working"
 	| "mobile.session.region.more_below"
 	| "mobile.session.sheet_title.attach"
-	| "mobile.session.sheet_title.commands"
 	| "mobile.session.sheet_title.effort"
 	| "mobile.session.sheet_title.model"
 	| "mobile.session.sheet_title.search"
 	| "mobile.session.sheet_title.status"
-	| "mobile.session.slash.filter"
-	| "mobile.session.slash.load_failed"
-	| "mobile.session.slash.no_matches"
 	| "mobile.session.status_tray.hint"
 	| "mobile.session.subagent.load_failed"
 	| "mobile.session.subagent.no_rows"
@@ -2771,14 +2767,10 @@ export type NoParamKey =
 	| "mobile.session.region.label_working"
 	| "mobile.session.region.more_below"
 	| "mobile.session.sheet_title.attach"
-	| "mobile.session.sheet_title.commands"
 	| "mobile.session.sheet_title.effort"
 	| "mobile.session.sheet_title.model"
 	| "mobile.session.sheet_title.search"
 	| "mobile.session.sheet_title.status"
-	| "mobile.session.slash.filter"
-	| "mobile.session.slash.load_failed"
-	| "mobile.session.slash.no_matches"
 	| "mobile.session.status_tray.hint"
 	| "mobile.session.subagent.load_failed"
 	| "mobile.session.subagent.no_rows"
@@ -4422,14 +4414,10 @@ export type MessageParams = {
 	"mobile.session.region.label_working": NoParams;
 	"mobile.session.region.more_below": NoParams;
 	"mobile.session.sheet_title.attach": NoParams;
-	"mobile.session.sheet_title.commands": NoParams;
 	"mobile.session.sheet_title.effort": NoParams;
 	"mobile.session.sheet_title.model": NoParams;
 	"mobile.session.sheet_title.search": NoParams;
 	"mobile.session.sheet_title.status": NoParams;
-	"mobile.session.slash.filter": NoParams;
-	"mobile.session.slash.load_failed": NoParams;
-	"mobile.session.slash.no_matches": NoParams;
 	"mobile.session.status_tray.hint": NoParams;
 	"mobile.session.subagent.load_failed": NoParams;
 	"mobile.session.subagent.no_rows": NoParams;
@@ -6207,14 +6195,10 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.region.label_working": "activity",
 	"mobile.session.region.more_below": "more below · scroll ↓",
 	"mobile.session.sheet_title.attach": "Add Image",
-	"mobile.session.sheet_title.commands": "Commands",
 	"mobile.session.sheet_title.effort": "Effort",
 	"mobile.session.sheet_title.model": "Model",
 	"mobile.session.sheet_title.search": "Search",
 	"mobile.session.sheet_title.status": "Tasks and agents",
-	"mobile.session.slash.filter": "Filter commands",
-	"mobile.session.slash.load_failed": "Couldn’t load commands from your computer. Reopen this conversation to try again.",
-	"mobile.session.slash.no_matches": "No matching commands",
 	"mobile.session.status_tray.hint": "Opens the working line, tasks and subagents",
 	"mobile.session.subagent.load_failed": "This subagent’s messages could not be loaded.",
 	"mobile.session.subagent.no_rows": "This subagent has no transcript rows of its own.",
@@ -7977,14 +7961,10 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.region.label_working": { role: "meta", note: "Lower-case noun spliced into mobile.session.region.below_labels {labels} (joined with ' · '): names the 'activity' band that is scrolled out of view. Must read inside 'X below'. Lower case, one word if possible." },
 	"mobile.session.region.more_below": { role: "meta", note: "Cue under the capped activity region when more rows are hidden below and there are no region names to list. Keep the middle dot and the down arrow; lower case." },
 	"mobile.session.sheet_title.attach": { role: "heading", note: "Title of the bottom sheet that lists image sources in the composer (Photo Library, Take Photo, Image from Files and Paste Image on iOS and Android; Choose Image and Paste Image on web). It says what the sheet adds — an image — because the relay accepts images only, so 'Attach' promised files it cannot take. Title case like the Model and Effort sheet titles; scripts without letter case need no change. ~16 characters. No placeholders." },
-	"mobile.session.sheet_title.commands": { role: "heading", note: "Title of the bottom sheet listing slash commands the reader can run in a conversation. One noun in Title case in English, like its sibling sheet titles (Model, Effort, Search); use your language's natural capitalisation for a title. ~16 characters. No placeholders." },
 	"mobile.session.sheet_title.effort": { role: "heading", note: "Title of the sheet that lists the reasoning-effort levels to choose from. Title case in English." },
 	"mobile.session.sheet_title.model": { role: "heading", note: "Title of the sheet that lists the models to choose from. Title case in English." },
 	"mobile.session.sheet_title.search": { role: "heading", note: "Title of the bottom sheet that searches the messages of the open conversation on this phone. One noun in Title case in English, like its sibling sheet titles (Model, Effort, Commands). Keep it one short word: a longer phrase was cut off at large text on a 320 pt phone. No placeholders." },
 	"mobile.session.sheet_title.status": { role: "heading", note: "Title of the sheet opened from the counts on the activity line above the composer; it lists the conversation's tasks and its sub-agents. Sentence-style capitalisation after the first word in English." },
-	"mobile.session.slash.filter": { role: "meta", note: "The commands sheet's text field: both its placeholder and its accessible name. Typing narrows the list of slash commands (such as /compact) to those whose name matches. An instruction-like label, sentence case, no final full stop. Keep it short: the field is one line on a 320 pt phone." },
-	"mobile.session.slash.load_failed": { role: "status", note: "Muted line in the commands sheet when this phone could not read the list of slash commands from the reader's computer and holds none. It replaces the list, so it must not suggest that nothing matched. The second sentence is the remedy: leaving and reopening the conversation reads the list again. Two short sentences with final full stops; the apostrophe is a typographic ’." },
-	"mobile.session.slash.no_matches": { role: "status", note: "Muted line in the commands sheet when the filter text matches none of the slash commands the computer offers. A short status in sentence case, no final full stop." },
 	"mobile.session.status_tray.hint": { role: "help", note: "Accessibility hint read after the status tray's label. Describes what activating the tray opens; no final full stop. \"Subagents\" is a product term." },
 	"mobile.session.subagent.load_failed": { role: "status", note: "Muted line on a subagent's screen when this phone could not read the subagent's messages (the link dropped); a Try again button follows. Nothing has been shown yet, so it must not say 'the latest' messages. One sentence with a final full stop; the apostrophe is a typographic ’." },
 	"mobile.session.subagent.no_rows": { role: "status", note: "Muted line shown when a subagent's transcript is empty. One sentence." },
@@ -9761,14 +9741,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.region.label_working": "actividad",
 		"mobile.session.region.more_below": "más abajo · desplazar ↓",
 		"mobile.session.sheet_title.attach": "Añadir imagen",
-		"mobile.session.sheet_title.commands": "Comandos",
 		"mobile.session.sheet_title.effort": "Esfuerzo",
 		"mobile.session.sheet_title.model": "Modelo",
 		"mobile.session.sheet_title.search": "Búsqueda",
 		"mobile.session.sheet_title.status": "Tareas y agentes",
-		"mobile.session.slash.filter": "Filtrar comandos",
-		"mobile.session.slash.load_failed": "No se pudieron cargar los comandos desde tu máquina. Vuelve a abrir esta conversación para intentarlo de nuevo.",
-		"mobile.session.slash.no_matches": "Ningún comando coincide",
 		"mobile.session.status_tray.hint": "Abre la línea de trabajo, las tareas y los subagentes",
 		"mobile.session.subagent.load_failed": "No se pudieron cargar los mensajes de este subagente.",
 		"mobile.session.subagent.no_rows": "Este subagente no tiene entradas propias en la transcripción.",
@@ -11529,14 +11505,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.region.label_working": "activité",
 		"mobile.session.region.more_below": "la suite plus bas · défiler ↓",
 		"mobile.session.sheet_title.attach": "Ajouter une image",
-		"mobile.session.sheet_title.commands": "Commandes",
 		"mobile.session.sheet_title.effort": "Effort",
 		"mobile.session.sheet_title.model": "Modèle",
 		"mobile.session.sheet_title.search": "Recherche",
 		"mobile.session.sheet_title.status": "Tâches et agents",
-		"mobile.session.slash.filter": "Filtrer les commandes",
-		"mobile.session.slash.load_failed": "Impossible de charger les commandes depuis votre ordinateur. Rouvrez cette conversation pour réessayer.",
-		"mobile.session.slash.no_matches": "Aucune commande ne correspond",
 		"mobile.session.status_tray.hint": "Ouvre la ligne d’activité, les tâches et les sous-agents",
 		"mobile.session.subagent.load_failed": "Impossible de charger les messages de ce sous-agent.",
 		"mobile.session.subagent.no_rows": "Ce sous-agent n’a aucune ligne de transcription qui lui soit propre.",
@@ -13297,14 +13269,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.region.label_working": "गतिविधि",
 		"mobile.session.region.more_below": "नीचे और भी है · स्क्रॉल करें ↓",
 		"mobile.session.sheet_title.attach": "छवि जोड़ें",
-		"mobile.session.sheet_title.commands": "कमांड",
 		"mobile.session.sheet_title.effort": "प्रयास",
 		"mobile.session.sheet_title.model": "मॉडल",
 		"mobile.session.sheet_title.search": "खोज",
 		"mobile.session.sheet_title.status": "कार्य और एजेंट",
-		"mobile.session.slash.filter": "कमांड फ़िल्टर करें",
-		"mobile.session.slash.load_failed": "आपके कंप्यूटर से कमांड लोड नहीं हो सकीं। फिर से कोशिश करने के लिए यह बातचीत दोबारा खोलें।",
-		"mobile.session.slash.no_matches": "कोई कमांड मेल नहीं खाती",
 		"mobile.session.status_tray.hint": "कार्यरत पंक्ति, कार्य और उप-एजेंट खोलता है",
 		"mobile.session.subagent.load_failed": "इस उप-एजेंट के संदेश लोड नहीं हो सके।",
 		"mobile.session.subagent.no_rows": "इस उप-एजेंट की ट्रांसक्रिप्ट में अपनी कोई पंक्ति नहीं है।",
@@ -15065,14 +15033,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.region.label_working": "активность",
 		"mobile.session.region.more_below": "ещё ниже · прокрутить ↓",
 		"mobile.session.sheet_title.attach": "Добавить изображение",
-		"mobile.session.sheet_title.commands": "Команды",
 		"mobile.session.sheet_title.effort": "Усилие",
 		"mobile.session.sheet_title.model": "Модель",
 		"mobile.session.sheet_title.search": "Поиск",
 		"mobile.session.sheet_title.status": "Задачи и агенты",
-		"mobile.session.slash.filter": "Фильтровать команды",
-		"mobile.session.slash.load_failed": "Не удалось загрузить команды с вашего компьютера. Откройте эту беседу снова, чтобы повторить попытку.",
-		"mobile.session.slash.no_matches": "Нет подходящих команд",
 		"mobile.session.status_tray.hint": "Открывает строку текущей работы, задачи и субагентов",
 		"mobile.session.subagent.load_failed": "Не удалось загрузить сообщения этого субагента.",
 		"mobile.session.subagent.no_rows": "У этого субагента нет собственных строк транскрипта.",
@@ -16833,14 +16797,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.region.label_working": "سرگرمی",
 		"mobile.session.region.more_below": "مزید نیچے · اسکرول کریں ↓",
 		"mobile.session.sheet_title.attach": "تصویر شامل کریں",
-		"mobile.session.sheet_title.commands": "کمانڈز",
 		"mobile.session.sheet_title.effort": "شدت",
 		"mobile.session.sheet_title.model": "ماڈل",
 		"mobile.session.sheet_title.search": "تلاش",
 		"mobile.session.sheet_title.status": "کام اور ایجنٹس",
-		"mobile.session.slash.filter": "کمانڈز فلٹر کریں",
-		"mobile.session.slash.load_failed": "آپ کے کمپیوٹر سے کمانڈز لوڈ نہیں ہو سکیں۔ دوبارہ کوشش کے لیے یہ گفتگو پھر سے کھولیں۔",
-		"mobile.session.slash.no_matches": "کوئی کمانڈ مماثل نہیں",
 		"mobile.session.status_tray.hint": "جاری سرگرمی کی لائن، کام اور ذیلی ایجنٹس کھولتا ہے",
 		"mobile.session.subagent.load_failed": "اس ذیلی ایجنٹ کے پیغامات لوڈ نہیں ہو سکے۔",
 		"mobile.session.subagent.no_rows": "اس ذیلی ایجنٹ کے اپنے ٹرانسکرپٹ میں کوئی سطر نہیں۔",
@@ -18601,14 +18561,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.region.label_working": "hoạt động",
 		"mobile.session.region.more_below": "còn thêm bên dưới · cuộn ↓",
 		"mobile.session.sheet_title.attach": "Thêm hình ảnh",
-		"mobile.session.sheet_title.commands": "Lệnh",
 		"mobile.session.sheet_title.effort": "Mức suy luận",
 		"mobile.session.sheet_title.model": "Mô hình",
 		"mobile.session.sheet_title.search": "Tìm kiếm",
 		"mobile.session.sheet_title.status": "Tác vụ và tác nhân",
-		"mobile.session.slash.filter": "Lọc lệnh",
-		"mobile.session.slash.load_failed": "Không thể tải lệnh từ máy tính của bạn. Hãy mở lại cuộc trò chuyện này để thử lại.",
-		"mobile.session.slash.no_matches": "Không có lệnh phù hợp",
 		"mobile.session.status_tray.hint": "Mở dòng làm việc, tác vụ và tác nhân con",
 		"mobile.session.subagent.load_failed": "Không thể tải tin nhắn của tác nhân con này.",
 		"mobile.session.subagent.no_rows": "Tác nhân con này không có dòng bản ghi riêng nào.",
@@ -20369,14 +20325,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.region.label_working": "动态",
 		"mobile.session.region.more_below": "下方还有内容 · 向下滚动 ↓",
 		"mobile.session.sheet_title.attach": "添加图片",
-		"mobile.session.sheet_title.commands": "命令",
 		"mobile.session.sheet_title.effort": "推理强度",
 		"mobile.session.sheet_title.model": "模型",
 		"mobile.session.sheet_title.search": "搜索",
 		"mobile.session.sheet_title.status": "任务和智能体",
-		"mobile.session.slash.filter": "筛选命令",
-		"mobile.session.slash.load_failed": "无法从你的电脑加载命令。请重新打开此对话以重试。",
-		"mobile.session.slash.no_matches": "没有匹配的命令",
 		"mobile.session.status_tray.hint": "打开工作状态行、任务和子智能体",
 		"mobile.session.subagent.load_failed": "无法加载此子智能体的消息。",
 		"mobile.session.subagent.no_rows": "此子智能体没有自己的会话记录条目。",

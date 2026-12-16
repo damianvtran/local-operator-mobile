@@ -64,6 +64,7 @@ import { AttachSheet } from "@/features/session/components/attach-sheet";
 import {
 	SkillTray,
 	type SkillTrayProps,
+	type TrayRow,
 } from "@/features/session/components/skill-tray";
 import { ComposerStateMarkers } from "@/features/session/components/state-markers";
 import {
@@ -312,7 +313,7 @@ export type ComposerSkills = Pick<
 	SkillTrayProps,
 	"onPick" | "onHold" | "onRelease"
 > & {
-	rows: readonly SkillEntry[];
+	rows: readonly TrayRow[];
 	onSelectionChange: TextareaProps["onSelectionChange"];
 	/** A ONE-SHOT caret placement after a pick, else undefined. */
 	selection: TextareaProps["selection"];
@@ -466,14 +467,12 @@ export type ComposerProps = ComposerMode & {
 		disabled: boolean;
 		onPress: () => void;
 	} | null;
-	/** A leading `/` opens the sheet; `null` keeps it shut. */
-	slashQuery: string | null;
-	slashSheet: React.ReactNode;
 	/** The scroll-compaction signal the session screen owns and its transcript
 	 *  reports into (`composer-compaction.ts`). Absent — Home, any host with no
 	 *  transcript — keeps the dock exactly as it was: never shrunk. */
 	compaction?: ComposerCompaction;
-	/** The `$skill` list and the field plumbing it needs (`use-skills.ts`).
+	/** The autocomplete tray (`$skill` or leading `/command`) and the field
+	 *  plumbing it needs (`use-skills.ts`).
 	 *  Absent keeps the field exactly as before: the HOME composer passes nothing,
 	 *  because a new chat has no session id to ask `GET /api/skills` about yet;
 	 *  Team Bridge has its own composer and its own `@` strip. */
@@ -774,8 +773,6 @@ export const Composer = ({
 	onOpenRunSettings,
 	runSettingsCustom = false,
 	identityRow = null,
-	slashQuery,
-	slashSheet,
 	compaction,
 	skills,
 	fieldRef,
@@ -1132,10 +1129,8 @@ export const Composer = ({
 		stop: controls.stopVisible,
 		error: !!error || !!retainedMessage || !!notice,
 		keyboard: keyboardVisible,
-		/* Pins only: `composerPinsCard` keeps a card under the `$` tray and the `/`
-		 *  sheet, which the other facts do not already say. */
+		/* Pins only: `composerPinsCard` keeps a card under the tray it owns. */
 		skillTray: !!skills && skills.rows.length > 0,
-		slashSheet: slashQuery !== null,
 		shrunk: compactionOk && shrunkSignal,
 		inset: bottomInset ?? 0,
 		scale: effectiveScale,
@@ -2002,9 +1997,9 @@ export const Composer = ({
 					{controls.disabledReason}
 				</Text>
 			) : null}
-			{/* The `$skill` list sits LAST in the extras, directly above the field it
-			    edits, and inside the card so the composer's geometry budget already
-			    accounts for its height (`extrasHeight`). */}
+			{/* The autocomplete tray (`$skill` or leading `/command`) sits LAST in
+			    the extras, directly above the field it edits, and inside the card so
+			    the composer's geometry budget already accounts for its height. */}
 			{skills && skills.rows.length > 0 ? (
 				<SkillTray
 					rows={skills.rows}
@@ -2237,7 +2232,7 @@ export const Composer = ({
 			<IconButton
 				accessibilityLabel={t("mobile.composer_input.clear_draft")}
 				accessibilityHint={t("mobile.composer_input.clear_draft_hint")}
-				disabled={attaching || controls.sending}
+				disabled={attaching || controls.clearBlocked}
 				onPress={() => {
 					onClearDraft();
 					inputRef.current?.blur();
@@ -2794,9 +2789,6 @@ export const Composer = ({
 			{/* The receipt anchor `08-connection-loss-recovery` asserts after a send
 			    across a reconnect: it is the composer's own "the instruction left" mark. */}
 			<View testID={SURFACE.composerReceipt} aria-hidden />
-			{/* Sheet owns the inert exit and hides its modal/scroll body when it
-			    settles. Unmounting here would cut the exit and its focus return. */}
-			{slashSheet}
 		</>
 	);
 

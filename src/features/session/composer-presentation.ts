@@ -127,11 +127,9 @@ export type ComposerPresentationFacts = {
 	 *  turn (Stop) or `card: true`: those force the card only when the dock is
 	 *  not shrunk. */
 	shrunk?: boolean;
-	/** The `$skill` tray is showing. A pin: the list under the field is the thing
-	 *  the reader is choosing from. */
+	/** The autocomplete tray (`$skill` or leading `/command`) is showing. A pin:
+	 *  the list under the field is the thing the reader is choosing from. */
 	skillTray?: boolean;
-	/** The `/` slash sheet is open. A pin, for the same reason. */
-	slashSheet?: boolean;
 };
 /** Facts that keep the dock a CARD whatever the reader's scrolling does: what
  *  the reader is editing or must be able to read. Scrolling never shrinks a
@@ -144,13 +142,7 @@ export type ComposerPresentationFacts = {
 export const composerPinsCard = (
 	facts: Pick<
 		ComposerPresentationFacts,
-		| "focused"
-		| "keyboard"
-		| "attachments"
-		| "dictation"
-		| "error"
-		| "skillTray"
-		| "slashSheet"
+		"focused" | "keyboard" | "attachments" | "dictation" | "error" | "skillTray"
 	>,
 ) =>
 	facts.focused ||
@@ -158,8 +150,7 @@ export const composerPinsCard = (
 	facts.attachments > 0 ||
 	facts.dictation ||
 	facts.error ||
-	facts.skillTray === true ||
-	facts.slashSheet === true;
+	facts.skillTray === true;
 /** Clearance is outside the shell; one radius applies to all corners. Whitespace
  * is still a draft, so geometry must never normalize the reader's content.
  *

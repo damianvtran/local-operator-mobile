@@ -344,7 +344,6 @@ describe("scroll-compacted pill", () => {
 			{ dictation: true },
 			{ error: true },
 			{ skillTray: true },
-			{ slashSheet: true },
 		]) {
 			expect(composerPinsCard({ ...empty, ...delta })).toBe(true);
 			/* A pin only withdraws the shrink; the rest is today's rule. Portrait
@@ -379,13 +378,10 @@ describe("scroll-compacted pill", () => {
 		}
 	});
 
-	it("does not let the tray or slash sheet change a dock that is not shrunk", () => {
-		/* They pin only; Home and the unscrolled composer expand on the same facts
+	it("does not let the tray change a dock that is not shrunk", () => {
+		/* It pins only; Home and the unscrolled composer expand on the same facts
 		 *  as before. */
 		expect(composerPresentation({ ...empty, skillTray: true }).expanded).toBe(
-			false,
-		);
-		expect(composerPresentation({ ...empty, slashSheet: true }).expanded).toBe(
 			false,
 		);
 	});

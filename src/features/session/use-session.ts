@@ -354,12 +354,6 @@ export interface SessionRuntime {
 	 *  client has given up — fed by the same facts as the connection banner. */
 	link: HealthLink;
 	commands: SlashCommand[];
-	/** The last `GET /api/commands` read failed. The slash sheet says so rather
-	 *  than "No matching commands" when it holds none (QA round 1, Q1). */
-	commandsFailed: boolean;
-	/** A `GET /api/commands` read is in flight. Not `loading`, which the first
-	 *  stream frame clears while the catalogue read may still be running. */
-	commandsLoading: boolean;
 	models: ModelEntry[];
 	loading: boolean;
 	/** Whether the conversation provably runs deeper than the rows this device
@@ -1979,8 +1973,6 @@ export const useSessionRuntime = (
 		connected: entry.connected,
 		link,
 		commands: ownsProjection ? catalogue.commands.items : [],
-		commandsFailed: ownsProjection ? catalogue.commands.failed : false,
-		commandsLoading: ownsProjection ? catalogue.commands.loading : false,
 		models: ownsProjection ? catalogue.models.items : [],
 		loading: ownsProjection ? false : loading,
 		olderThanLoaded: olderRowClaim,

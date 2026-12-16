@@ -233,8 +233,6 @@ export interface ScreenOverlays {
 	panel: boolean;
 	/** The queued-questions sheet. */
 	asks: boolean;
-	/** The slash-command sheet (open while the composer's draft leads with `/`). */
-	slash: boolean;
 	/** The find sheet (browse mode: the results cover the transcript). */
 	find: boolean;
 	/** The find navigate bar. Like a panel, it takes a band of the screen and
@@ -252,7 +250,6 @@ export function overlaysBlocked(overlays: ScreenOverlays): boolean {
 		overlays.folder ||
 		overlays.panel ||
 		overlays.asks ||
-		overlays.slash ||
 		overlays.find ||
 		overlays.findBar
 	);

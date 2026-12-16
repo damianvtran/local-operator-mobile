@@ -71,13 +71,13 @@ describe("the guard fails when a site regresses (negative controls)", () => {
 	});
 
 	it("does not count a key that survives only in a comment", () => {
-		const entry = site("src/features/session/components/slash-sheet.tsx");
+		const entry = site("src/features/session/components/composer.tsx");
 		const regressed = read(entry.file).replace(
-			't("mobile.session.sheet_title.commands")',
-			"undefined /* was mobile.session.sheet_title.commands */",
+			't("mobile.session.sheet_title.attach")',
+			"undefined /* was mobile.session.sheet_title.attach */",
 		);
 		expect(keyedSiteViolations(entry, regressed)).toEqual([
-			"src/features/session/components/slash-sheet.tsx: no longer renders mobile.session.sheet_title.commands",
+			"src/features/session/components/composer.tsx: no longer renders mobile.session.sheet_title.attach",
 		]);
 	});
 });

@@ -237,7 +237,7 @@ vi.mock("@/ui/components", async () => ({
 const { Sheet } = await import("./sheet");
 const { SURFACE, CONTROL } = await import("@/ui/a11y");
 const { RunSettingsPicker } = await import("@/features/home/home-pickers");
-const { modelOptionId, slashCommandId } = await import("@/ui/a11y");
+const { modelOptionId } = await import("@/ui/a11y");
 const { MODEL_SEARCH_THRESHOLD } = await import(
 	"@/features/home/picker-search-threshold"
 );
@@ -897,37 +897,5 @@ describe("RunSettingsPicker model search (TestFlight 1295, #335)", () => {
 		expect(bodyMinHeight()).toBe(before.min);
 		expect(bodyMaxHeight()).toBe(before.max);
 		expect(spacerHeight()).toBe(KEYBOARD);
-	});
-});
-
-describe("SlashSheet with the keyboard up (review R1-m2)", () => {
-	it("lets its results take a row tap in one tap", async () => {
-		const { SlashSheet } = await import(
-			"@/features/session/components/slash-sheet"
-		);
-		await act(async () =>
-			root.render(
-				<SlashSheet
-					visible
-					onClose={() => {}}
-					returnFocus
-					commands={[{ name: "goal", description: "Set a goal" } as never]}
-					query=""
-					onPick={() => {}}
-				/>,
-			),
-		);
-		/* RN's tap capture is per ScrollView, so every scroller between the
-		 *  keyboard and a row must persist handled taps. #312 removed the nested
-		 *  `max-h-72` list: the rows sit in the Sheet body, so the body is the
-		 *  only scroller, and a second one coming back would need `handled` too. */
-		const latest = new Map<string, Record<string, unknown>>();
-		for (const p of host.scrollViews)
-			latest.set((p.testID as string | undefined) ?? "nested", p);
-		expect([...latest.keys()]).toEqual([SURFACE.sheetBody]);
-		for (const p of latest.values())
-			expect(p.keyboardShouldPersistTaps).toBe("handled");
-		const row = node(slashCommandId("goal"));
-		expect(row?.path).toContain(SURFACE.sheetBody);
 	});
 });

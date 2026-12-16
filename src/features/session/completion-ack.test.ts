@@ -104,7 +104,6 @@ describe("overlaysBlocked", () => {
 		folder: false,
 		panel: false,
 		asks: false,
-		slash: false,
 		find: false,
 		findBar: false,
 	};
@@ -135,7 +134,6 @@ describe("overlaysBlocked", () => {
 		["folder"],
 		["panel"],
 		["asks"],
-		["slash"],
 		["find"],
 		["findBar"],
 	] as const)("holds the screen while %s is open", (overlay) => {

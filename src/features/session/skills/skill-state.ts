@@ -18,13 +18,15 @@
  * the field loses focus (the keyboard going away); it re-opens on the next edit,
  * on focus, or on a caret move to a different parse.
  */
-import type { SkillEntry } from "@/contracts";
+import type { SkillEntry, SlashCommand } from "@/contracts";
 import {
 	isLeadingSkillToken,
 	type SkillToken,
+	sigilSpanReplacement,
 	skillMatches,
 	skillSpanReplacement,
 	skillToken,
+	slashToken,
 } from "./skill-token";
 
 export type SkillDraft = {
@@ -93,9 +95,17 @@ export const editSkillDraft = (draft: SkillDraft, next: string): SkillDraft => {
 	};
 };
 
-/** The identity of one parse (caret + token), for the dismissal snapshot. */
+/** The identity of one parse (caret + token), for the dismissal snapshot.
+ *  Sigil-aware: a leading `/` is parsed by the command rule while it opens a
+ *  command token, and otherwise the `$` rule answers (`/usr/bin notes $ux`
+ *  falls through to the skill tray). The two carry different prefixes so they
+ *  never collide. */
 export const parseKey = (text: string, caret: number | null): string | null => {
 	if (caret === null) return null;
+	if (text[0] === "/") {
+		const key = slashParseKey(text, caret);
+		if (key !== null) return key;
+	}
 	const token = skillToken(text, caret);
 	return token === null
 		? null
@@ -103,9 +113,35 @@ export const parseKey = (text: string, caret: number | null): string | null => {
 };
 
 export type SkillView = {
+	kind: "skill";
 	token: SkillToken;
 	/** The matched rows, in catalogue order — never re-sorted. */
 	rows: SkillEntry[];
+};
+
+/** What the tray shows for a leading `/word`, or `null` when closed. */
+export type SlashView = {
+	kind: "slash";
+	token: SkillToken;
+	/** The matched commands, in the relay's own order — never re-sorted. */
+	rows: SlashCommand[];
+};
+
+export type TrayView = SkillView | SlashView;
+
+/** Commands a `/query` names: case-insensitive prefix of the name or an alias.
+ *  An empty query lists the whole catalogue, as a bare `$` does for skills. */
+export const commandMatches = (
+	query: string,
+	commands: readonly SlashCommand[],
+): SlashCommand[] => {
+	const needle = query.toLowerCase();
+	if (needle === "") return [...commands];
+	return commands.filter(
+		(command) =>
+			command.name.toLowerCase().startsWith(needle) ||
+			command.aliases.some((alias) => alias.toLowerCase().startsWith(needle)),
+	);
 };
 
 /**
@@ -129,7 +165,41 @@ export const skillView = (
 		skills,
 		isLeadingSkillToken(draft.text, token),
 	);
-	return rows.length === 0 ? null : { token, rows };
+	return rows.length === 0 ? null : { kind: "skill", token, rows };
+};
+
+/** The dismissal identity of a `/` parse, kept separate from a `$` parse so a
+ *  dismissal of one sigil cannot silence the other at the same caret. */
+export function slashParseKey(
+	text: string,
+	caret: number | null,
+): string | null {
+	if (caret === null) return null;
+	const token = slashToken(text, caret);
+	return token === null
+		? null
+		: `/${caret}:${token.start}:${token.end}:${token.query}`;
+}
+
+/**
+ * What the tray shows for a leading `/word`, or `null` when closed.
+ *
+ * Same gesture rules as the `$skill` tray — armed only by the user's own focus or
+ * edit, never by a restored draft — so a stored `/language` opens nothing on
+ * launch and the field stays the reader's. There is no prefix-match fallback
+ * here: the query IS the typed name/alias prefix or nothing.
+ */
+export const slashView = (
+	draft: SkillDraft,
+	commands: readonly SlashCommand[],
+	enabled: boolean,
+): SlashView | null => {
+	if (!enabled || !draft.armed || draft.caret === null) return null;
+	const token = slashToken(draft.text, draft.caret);
+	if (token === null) return null;
+	if (draft.dismissed === slashParseKey(draft.text, draft.caret)) return null;
+	const rows = commandMatches(token.query, commands);
+	return rows.length === 0 ? null : { kind: "slash", token, rows };
 };
 
 /** Close the tray for the parse it is open at. */
@@ -146,10 +216,13 @@ export const dismissSkillDraft = (draft: SkillDraft): SkillDraft => {
  */
 export const pickSkill = (
 	draft: SkillDraft,
-	view: SkillView,
+	view: TrayView,
 	name: string,
 ): SkillDraft & { selection: number } => {
-	const edit = skillSpanReplacement(draft.text, view.token, name);
+	const edit =
+		view.kind === "slash"
+			? sigilSpanReplacement(draft.text, view.token, "/", name)
+			: skillSpanReplacement(draft.text, view.token, name);
 	return {
 		text: edit.text,
 		caret: edit.caret,

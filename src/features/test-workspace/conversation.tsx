@@ -353,8 +353,6 @@ export function Conversation({
 							}),
 						}}
 						onOpenRunSettings={() => setModelOpen(true)}
-						slashQuery={null}
-						slashSheet={null}
 					/>
 				)}
 			</View>

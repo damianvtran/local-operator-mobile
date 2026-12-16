@@ -733,10 +733,6 @@ export const SubagentPane = ({
 							modelChip={chips.model}
 							effortChip={chips.effort}
 							onOpenRunSettings={() => setRunSettingsOpen(true)}
-							/* No slash commands on a child: the relay's slash route is the
-							 *  parent's (`use-composer.ts`), so no sheet opens here. */
-							slashQuery={null}
-							slashSheet={null}
 						/>
 					</View>
 					<SessionRunSettingsSheet

@@ -24,13 +24,17 @@ import { isRelayError, type RelayEndpoints } from "@/relay";
 export type SlashSendInput = {
 	client: Pick<RelayEndpoints, "command">;
 	sessionId: string;
-	/** The command to run, already derived from the catalogue entry (`slashTapRequest`). */
+	/** The command to run, already derived from the catalogue entry. */
 	request: { command: string; args: string };
 	/** The state the composer owns; a send reports into it and keeps no copy. */
 	effects: {
 		setSending: (sending: boolean) => void;
 		setError: (message: string | null) => void;
 		setDraft: (draft: string) => void;
+		/** True while the draft the request was built from is still the one on
+		 *  screen. A clear or edit during the request means its reply must not
+		 *  repaint or clear the next draft (the composer's × stays live in flight). */
+		stillOwnsDraft?: () => boolean;
 		/** The caller's synchronous in-flight guard, released however this ends. */
 		released?: () => void;
 	};
@@ -44,23 +48,32 @@ export const sendSlashCommand = async (
 	effects.setSending(true);
 	effects.setError(null);
 	try {
-		await input.client.command(input.sessionId, {
-			op: "slash",
+		const ack = await input.client.command(input.sessionId, {
+			op: "slash_result",
 			command: input.request.command,
 			args: input.request.args,
 		});
+		/* The routed op answers 200 with `refused: true` when the command ran and
+		 * declined (a bad argument, a command this session cannot do): the draft is
+		 * the reader's to fix, exactly as on the 422 path. */
+		if (ack.refused === true) {
+			if (effects.stillOwnsDraft?.() ?? true)
+				effects.setError(ack.detail || composerCopy().continuationError);
+			return false;
+		}
 		/* Clearing the draft closes any sheet still open after an immediate pick.
 		 * A refused immediate pick keeps the draft and the row the reader can try
 		 * again. For typed sends the reader may already have dismissed the token
 		 * to write its arguments; a refusal leaves that draft editable. */
-		effects.setDraft("");
+		if (effects.stillOwnsDraft?.() ?? true) effects.setDraft("");
 		return true;
 	} catch (failure) {
-		effects.setError(
-			isRelayError(failure)
-				? failure.displayableMessage
-				: composerCopy().continuationError,
-		);
+		if (effects.stillOwnsDraft?.() ?? true)
+			effects.setError(
+				isRelayError(failure)
+					? failure.displayableMessage
+					: composerCopy().continuationError,
+			);
 		return false;
 	} finally {
 		/* Always, which is the half that makes a second tap safe: the disable is on

@@ -23,7 +23,7 @@ import type {
 	NativeSyntheticEvent,
 	TextInputSelectionChangeEventData,
 } from "react-native";
-import type { SkillEntry } from "@/contracts";
+import type { SkillEntry, SlashCommand } from "@/contracts";
 import type { RelayEndpoints } from "@/relay/endpoints";
 import {
 	dismissSkillDraft,
@@ -32,11 +32,34 @@ import {
 	pickSkill,
 	type SkillDraft,
 	skillView,
+	slashView,
+	type TrayView,
 } from "./skill-state";
 
 /** Bounded per-client cache of per-session skill catalogues. Keyed on the
  *  `endpoints` object identity via `WeakMap` so route switches / client disposal
  *  discard prior computer catalogues automatically without cross-account leaks. */
+const EMPTY_COMMANDS: readonly SlashCommand[] = [];
+
+/**
+ * The tray's one decision for a draft: a leading `/word` that names a held
+ * command lists commands; anything else — including an unknown `/word` or a
+ * path — falls through to the `$skill` list, so `/usr/bin notes $ux` still gets
+ * its skill autocomplete. One caret, one list.
+ */
+const trayViewFor = (
+	draft: SkillDraft,
+	skills: readonly SkillEntry[],
+	commands: readonly SlashCommand[],
+	available: boolean,
+): TrayView | null => {
+	if (draft.text.startsWith("/")) {
+		const slash = slashView(draft, commands, true);
+		if (slash !== null) return slash;
+	}
+	return skillView(draft, skills, available);
+};
+
 const SKILLS_CACHE_MAX = 32;
 const skillsCache = new WeakMap<object, Map<string, readonly SkillEntry[]>>();
 
@@ -83,10 +106,13 @@ export function useSkills(input: {
 	/** The composer's draft, as the screen holds it. */
 	text: string;
 	setText: (next: string) => void;
-	/** The slash sheet owns this draft (a leading `/`): one caret, one list. */
-	slashDraft: boolean;
+	/** The relay's slash-command catalogue (`runtime.commands`, already gated by
+	 *  the control policy). A leading `/word` lists these in the same tray as
+	 *  `$skill`; picking one writes `/name ` inline, like a `$` pick. */
+	commands?: readonly SlashCommand[];
 }) {
-	const { sessionId, endpoints, available, text, setText, slashDraft } = input;
+	const { sessionId, endpoints, available, text, setText } = input;
+	const commands = input.commands ?? EMPTY_COMMANDS;
 	const [skills, setSkills] = useState<readonly SkillEntry[]>(() =>
 		available && endpoints !== null
 			? (readCachedSkills(endpoints, sessionId) ?? [])
@@ -190,16 +216,25 @@ export function useSkills(input: {
 	}, []);
 
 	/* Recomputed every render rather than memoised: the handlers mutate the ref
-	 * and re-render, and a stale memo would show the previous caret's rows. */
-	const live = skillView(draft.current, skills, available && !slashDraft);
+	 * and re-render, and a stale memo would show the previous caret's rows. A
+	 * leading `/` picks the command list when it names one; otherwise the `$skill`
+	 * list still gets its turn (`/usr/bin notes $ux` is prose with a skill token
+	 * in it), so no sigil swallows the other's autocomplete. */
+	const live: TrayView | null = trayViewFor(
+		draft.current,
+		skills,
+		commands,
+		available,
+	);
 
 	const pick = useCallback(
 		(name: string) => {
 			holding.current = false;
-			const current = skillView(
+			const current: TrayView | null = trayViewFor(
 				draft.current,
 				skills,
-				available && !slashDraft,
+				commands,
+				available,
 			);
 			if (current === null) return;
 			const result = pickSkill(draft.current, current, name);
@@ -213,7 +248,7 @@ export function useSkills(input: {
 			setText(result.text);
 			rerender((n) => n + 1);
 		},
-		[available, setText, skills, slashDraft],
+		[available, setText, skills, commands],
 	);
 
 	const selectionProp = useMemo(
@@ -223,6 +258,8 @@ export function useSkills(input: {
 	);
 
 	return {
+		/** Which catalogue the open tray shows (`null` when closed). */
+		kind: live?.kind ?? null,
 		/** The tray's rows; empty means closed. */
 		rows: live?.rows ?? [],
 		pick,

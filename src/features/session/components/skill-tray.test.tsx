@@ -7,9 +7,14 @@ import {
 } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { SkillEntry } from "@/contracts";
-import { SURFACE, skillTrayRowId } from "@/ui/a11y";
+import { SURFACE, skillTrayRowId, slashCommandId } from "@/ui/a11y";
 import { TOUCH_FLOOR } from "@/ui/layout";
-import { SKILL_TRAY_MAX_PT, SkillRow, SkillTray } from "./skill-tray";
+import {
+	CommandRow,
+	SKILL_TRAY_MAX_PT,
+	SkillRow,
+	SkillTray,
+} from "./skill-tray";
 
 const PHYSICAL_SPACING = /\b(pl|pr|ml|mr|left|right)-\d/;
 const LOGICAL_ROW_PAD = /\bps-3 pe-3\b/;
@@ -28,6 +33,11 @@ function elements(node: ReactNode, out: ReactElement[] = []): ReactElement[] {
 		const props = child.props as { children?: ReactNode };
 		if (child.type === SkillRow)
 			elements(SkillRow(child.props as Parameters<typeof SkillRow>[0]), out);
+		if (child.type === CommandRow)
+			elements(
+				CommandRow(child.props as Parameters<typeof CommandRow>[0]),
+				out,
+			);
 		if (typeof props.children === "function")
 			elements(
 				(props.children as (state: { pressed: boolean }) => ReactNode)({
@@ -58,6 +68,48 @@ const texts = (nodes: ReactElement[]) =>
 describe("SkillTray", () => {
 	it("draws nothing for no rows", () => {
 		expect(SkillTray({ rows: [], onPick: vi.fn() })).toBeNull();
+	});
+	it("renders a /command row with the argument hint and picks its name", () => {
+		const onPick = vi.fn();
+		const commands = [
+			{
+				name: "rename",
+				aliases: [],
+				description: "Set a title",
+				arguments: "required" as const,
+			},
+			{
+				name: "help",
+				aliases: [],
+				description: "Show help",
+				arguments: "none" as const,
+			},
+		];
+		const nodes = elements(SkillTray({ rows: commands, onPick }));
+		expect(nodes.map((e) => props(e).testID)).toEqual(
+			expect.arrayContaining([
+				slashCommandId("rename"),
+				slashCommandId("help"),
+			]),
+		);
+		// `/rename` and the required-argument `…` are one text node.
+		expect(
+			nodes.some((e) => {
+				const c = props(e).children;
+				return (
+					Array.isArray(c) &&
+					c.filter((x) => typeof x === "string").join("") === "/rename"
+				);
+			}),
+		).toBe(true);
+		expect(texts(nodes)).toContain("Set a title");
+		expect(texts(nodes)).toContain("…");
+		const press = nodes.find(
+			(e) => props(e).testID === slashCommandId("rename"),
+		);
+		(props(press).onPress as () => void)();
+		expect(onPick).toHaveBeenCalledWith("rename");
+		expect(props(press).accessibilityLabel).toBe("/rename, Set a title");
 	});
 	it("keeps the keyboard up on a tap and caps its height at 3.5 rows", () => {
 		const nodes = tree();

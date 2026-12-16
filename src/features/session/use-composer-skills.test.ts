@@ -59,14 +59,25 @@ let root: ReturnType<typeof createRoot> | null = null;
 let composer: ComposerState | null = null;
 const c = () => composer as ComposerState;
 
+const KNOWN_COMMANDS = [
+	{
+		name: "rename",
+		aliases: [],
+		description: "Rename this conversation",
+		arguments: "optional" as const,
+	},
+];
+
 function Host({
 	client,
 	initial,
 	expandSkills,
+	commands,
 }: {
 	client: RelayEndpoints;
 	initial: string;
 	expandSkills: boolean;
+	commands: typeof KNOWN_COMMANDS;
 }) {
 	const [draft, setDraft] = useState(initial);
 	const [images, setImages] = useState<PromptImage[]>([]);
@@ -83,6 +94,7 @@ function Host({
 		capabilities: null,
 		editor: { draft, images, setDraft, setImages },
 		expandSkills,
+		commands,
 	});
 	return null;
 }
@@ -102,9 +114,12 @@ const mount = async (
 	client: RelayEndpoints,
 	initial: string,
 	expandSkills = true,
+	commands: typeof KNOWN_COMMANDS = [],
 ) => {
 	await act(async () =>
-		root?.render(createElement(Host, { client, initial, expandSkills })),
+		root?.render(
+			createElement(Host, { client, initial, expandSkills, commands }),
+		),
 	);
 };
 const settle = async () => {
@@ -176,6 +191,8 @@ describe("expand_skills on a real send", () => {
 		await mount(
 			clientFor(() => ok),
 			"/rename my $thing",
+			true,
+			KNOWN_COMMANDS,
 		);
 		await send();
 		expect(bodies.every((body) => !("expand_skills" in body))).toBe(true);
