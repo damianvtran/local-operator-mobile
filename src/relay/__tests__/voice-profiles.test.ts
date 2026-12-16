@@ -315,7 +315,7 @@ describe("RelayEndpoints.addVoiceProfileSample", () => {
 			);
 			const wire = new TextDecoder().decode(body);
 			expect(wire).toContain('name="audio"; filename="phone-mic.m4a"');
-			expect(wire).toContain("Content-Type: audio/mp4");
+			expect(wire).toContain("content-type: audio/mp4");
 			expect(wire).toContain("fake-aac-m4a-bytes");
 		});
 	});

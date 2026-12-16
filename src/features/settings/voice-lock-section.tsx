@@ -19,18 +19,24 @@ import {
 	startRecording,
 	warmRecorder,
 } from "@/stt/recorder";
-import { CONTROL, REGION, ROLE, SURFACE } from "@/ui/a11y";
+import { CONTROL, LIVE_REGION, REGION, ROLE, SURFACE } from "@/ui/a11y";
 import { Alert } from "@/ui/components/alert";
 import { Button } from "@/ui/components/button";
 import { DictationMeter } from "@/ui/components/dictation-meter";
 import { Divider } from "@/ui/components/divider";
 import { SectionHeader } from "@/ui/components/section-header";
 import { Sheet } from "@/ui/components/sheet";
-import { useComposedDir } from "@/ui/direction";
+import {
+	statusRowClass,
+	statusRowStacked,
+} from "@/ui/components/status-pill-layout";
+import { TEXT_END_CLASS, useComposedDir } from "@/ui/direction";
+import { useTextScale } from "@/ui/text-scale-provider";
 import {
 	applyUpdatedVoiceProfile,
 	canAddPhoneSample,
 	isSampleLimitReached,
+	isTerminalVoiceLockFailureKey,
 	resolveActiveVoiceProfile,
 	VOICE_LOCK_SAMPLE_MAX_MS,
 	VOICE_LOCK_SAMPLE_MAX_SECONDS,
@@ -59,11 +65,12 @@ type CapturePhase = "idle" | "starting" | "recording" | "uploading" | "error";
  * and codec profile. Every stopped clip is discarded in `finally` regardless of
  * outcome so the phone never retains biometric audio on disk.
  */
-const VoiceLockCalibrationSheet = ({
+export const VoiceLockCalibrationSheet = ({
 	visible,
 	client,
 	profile,
 	onClose,
+	onHidden,
 	onSampleAdded,
 	onRefreshNeeded,
 }: {
@@ -71,18 +78,25 @@ const VoiceLockCalibrationSheet = ({
 	client: RelayEndpoints;
 	profile: VoiceProfile;
 	onClose: () => void;
+	onHidden?: () => void;
 	onSampleAdded: (updated: VoiceProfile) => void;
 	onRefreshNeeded: () => void;
 }) => {
 	const composedDir = useComposedDir();
+	const { effectiveScale } = useTextScale();
+	const statusStacked = statusRowStacked(effectiveScale);
 	const [phase, setPhase] = useState<CapturePhase>("idle");
 	const [seconds, setSeconds] = useState(0);
 	const [errorKey, setErrorKey] = useState<VoiceLockFailureKey | null>(null);
 	const meter = useMemo(() => createMeterStore(), []);
 
 	const mountedRef = useRef(true);
+	const prevVisibleRef = useRef(visible);
 	const runIdRef = useRef(0);
 	const activeRef = useRef<ActiveRecording | null>(null);
+	/* Native audio teardown cannot be preempted; rapid retries await the prior
+	 * cancel/stop release barrier before opening a new AudioRecorder handle. */
+	const pendingCancelRef = useRef<Promise<void> | null>(null);
 	const abortRef = useRef<AbortController | null>(null);
 	const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
 	const meterTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -113,7 +127,10 @@ const VoiceLockCalibrationSheet = ({
 		if (activeRef.current !== null) {
 			const active = activeRef.current;
 			activeRef.current = null;
-			void active.cancel();
+			pendingCancelRef.current = Promise.resolve(active.cancel()).then(
+				() => undefined,
+				() => undefined,
+			);
 		}
 		meter.set([]);
 	}, [clearTimers, meter]);
@@ -126,14 +143,25 @@ const VoiceLockCalibrationSheet = ({
 		};
 	}, [cancelActiveWork]);
 
-	/* Reset transient capture state whenever the sheet opens cleanly. */
+	/* Reset transient capture state on open, and tear down any active recording
+	 * or upload if `visible` flips `true -> false` externally. */
 	useEffect(() => {
-		if (!visible) return;
-		setPhase("idle");
-		setSeconds(0);
-		setErrorKey(null);
-		meter.set([]);
-	}, [visible, meter]);
+		const wasVisible = prevVisibleRef.current;
+		prevVisibleRef.current = visible;
+		if (visible) {
+			setPhase("idle");
+			setSeconds(0);
+			setErrorKey(null);
+			meter.set([]);
+			return;
+		}
+		if (wasVisible) {
+			cancelActiveWork();
+			setPhase("idle");
+			setSeconds(0);
+			setErrorKey(null);
+		}
+	}, [visible, meter, cancelActiveWork]);
 
 	const stopAndSave = useCallback(async () => {
 		const active = activeRef.current;
@@ -146,7 +174,12 @@ const VoiceLockCalibrationSheet = ({
 
 		let recording = null;
 		try {
-			recording = await active.stop();
+			const stopping = active.stop();
+			pendingCancelRef.current = Promise.resolve(stopping).then(
+				() => undefined,
+				() => undefined,
+			);
+			recording = await stopping;
 		} catch {
 			recording = null;
 		}
@@ -178,11 +211,14 @@ const VoiceLockCalibrationSheet = ({
 				onSampleAdded(result.profile);
 				return;
 			}
-			setErrorKey(voiceLockSampleFailureKey(result.code, result.status));
+			const failureKey = voiceLockSampleFailureKey(result.code, result.status);
+			setErrorKey(failureKey);
 			setPhase("error");
 			if (
 				result.code === "sample_limit_reached" ||
-				result.code === "voice_profile_not_found"
+				result.code === "voice_profile_not_found" ||
+				failureKey === "mobile.settings.voice_lock.err_sample_limit" ||
+				failureKey === "mobile.settings.voice_lock.err_profile_not_found"
 			) {
 				onRefreshNeeded();
 			}
@@ -222,6 +258,15 @@ const VoiceLockCalibrationSheet = ({
 		setSeconds(0);
 		setPhase("starting");
 
+		const pendingBeforePerm = pendingCancelRef.current;
+		if (pendingBeforePerm !== null) {
+			await pendingBeforePerm;
+			if (pendingCancelRef.current === pendingBeforePerm) {
+				pendingCancelRef.current = null;
+			}
+			if (!isCurrent()) return;
+		}
+
 		const permission = await requestMicPermission(isCurrent);
 		if (!isCurrent()) return;
 		if (permission === "denied") {
@@ -235,13 +280,27 @@ const VoiceLockCalibrationSheet = ({
 			return;
 		}
 
+		const pendingBeforeStart = pendingCancelRef.current;
+		if (pendingBeforeStart !== null) {
+			await pendingBeforeStart;
+			if (pendingCancelRef.current === pendingBeforeStart) {
+				pendingCancelRef.current = null;
+			}
+			if (!isCurrent()) return;
+		}
+
 		const active = await startRecording({
 			permission: "granted",
 			isCurrent,
 			maxDurationSeconds: VOICE_LOCK_SAMPLE_MAX_SECONDS,
 		});
 		if (!isCurrent()) {
-			if (active !== null) void active.cancel();
+			if (active !== null) {
+				pendingCancelRef.current = Promise.resolve(active.cancel()).then(
+					() => undefined,
+					() => undefined,
+				);
+			}
 			return;
 		}
 		if (active === null) {
@@ -283,11 +342,17 @@ const VoiceLockCalibrationSheet = ({
 	const isRecording = phase === "recording";
 	const isUploading = phase === "uploading";
 	const isStarting = phase === "starting";
+	const isTerminalError =
+		phase === "error" &&
+		errorKey !== null &&
+		isTerminalVoiceLockFailureKey(errorKey);
 
 	return (
 		<Sheet
 			visible={visible}
 			onClose={handleClose}
+			onHidden={onHidden}
+			returnFocusTestID={CONTROL.voiceLockAddMic}
 			title={t("mobile.settings.voice_lock.sheet_title")}
 			titleDir={composedDir}
 			detent="full"
@@ -295,45 +360,121 @@ const VoiceLockCalibrationSheet = ({
 			closeDisabled={isUploading}
 			testID={SURFACE.voiceLockSheet}
 			footer={
+				/* Pinned outside the scroll region (`Sheet`'s three-region rule): live
+				 * recording feedback and refusal alerts stay above the fold even at
+				 * 320×568 @ 200% text scale, and Cancel stays mounted (disabled while
+				 * uploading) so footer height never jumps. */
 				<View className="gap-2">
-					{isRecording || isStarting || isUploading ? (
-						<Button
-							testID={CONTROL.voiceLockStopAndSave}
-							label={
-								isUploading
-									? t("mobile.settings.voice_lock.uploading_status")
-									: t("mobile.settings.voice_lock.stop_and_save")
-							}
-							variant="primary"
-							loading={isUploading}
-							disabled={!isRecording}
-							onPress={() => void stopAndSave()}
-						/>
-					) : (
-						<Button
-							testID={CONTROL.voiceLockStartRecording}
-							label={
-								phase === "error"
-									? t("mobile.common.try_again")
-									: t("mobile.settings.voice_lock.start_recording")
-							}
-							variant="primary"
-							onPress={() => void startCapture()}
-						/>
-					)}
-					{!isUploading ? (
+					{isStarting || isRecording || isUploading ? (
+						<View className="gap-2 rounded-lg border border-hairline bg-surface p-3">
+							<View className={statusRowClass(statusStacked)}>
+								{/* Scope the polite live region strictly to the phase label so
+								 * the 1 s ticking clock never talks over active mic capture. */}
+								<Text
+									role={ROLE.status}
+									accessibilityLiveRegion={LIVE_REGION.polite}
+									className={
+										statusStacked
+											? "min-w-0 text-label text-ink"
+											: isRecording
+												? "min-w-0 shrink text-label text-ink"
+												: "min-w-0 flex-1 text-label text-ink"
+									}
+								>
+									{isStarting
+										? t("mobile.settings.voice_lock.starting_status")
+										: isUploading
+											? t("mobile.settings.voice_lock.uploading_status")
+											: t("mobile.settings.voice_lock.recording_status")}
+								</Text>
+								{isRecording ? (
+									<Text
+										className={
+											statusStacked
+												? "min-w-0 text-mono text-ink-muted"
+												: `min-w-0 flex-1 ${TEXT_END_CLASS} text-mono text-ink-muted`
+										}
+									>
+										{t("mobile.settings.voice_lock.elapsed_seconds", {
+											seconds,
+											maxSeconds: VOICE_LOCK_SAMPLE_MAX_SECONDS,
+										})}
+									</Text>
+								) : null}
+							</View>
+							{isRecording ? (
+								/* DictationMeter uses `flex-1` along the horizontal axis and
+								 * therefore requires a `flex-row` parent (matching composer.tsx). */
+								<View className="flex-row items-center">
+									<DictationMeter
+										meter={meter}
+										testID={SURFACE.voiceLockMeter}
+									/>
+								</View>
+							) : null}
+						</View>
+					) : null}
+
+					{errorKey !== null ? (
+						<Alert
+							severity="warning"
+							testID={SURFACE.voiceLockSheetError}
+							bodyDir={composedDir}
+						>
+							{t(errorKey)}
+						</Alert>
+					) : null}
+
+					{isTerminalError ? (
 						<Button
 							testID={CONTROL.voiceLockCancel}
-							label={t("mobile.common.cancel")}
-							variant="quiet"
+							label={t("mobile.common.close")}
+							variant="outline"
 							onPress={handleClose}
 						/>
-					) : null}
+					) : (
+						<>
+							{isRecording || isStarting || isUploading ? (
+								<Button
+									testID={CONTROL.voiceLockStopAndSave}
+									label={
+										isStarting
+											? t("mobile.settings.voice_lock.starting_status")
+											: isUploading
+												? t("mobile.settings.voice_lock.uploading_status")
+												: t("mobile.settings.voice_lock.stop_and_save")
+									}
+									variant="primary"
+									loading={isStarting || isUploading}
+									disabled={!isRecording}
+									onPress={() => void stopAndSave()}
+								/>
+							) : (
+								<Button
+									testID={CONTROL.voiceLockStartRecording}
+									label={
+										phase === "error"
+											? t("mobile.common.try_again")
+											: t("mobile.settings.voice_lock.start_recording")
+									}
+									variant="primary"
+									onPress={() => void startCapture()}
+								/>
+							)}
+							<Button
+								testID={CONTROL.voiceLockCancel}
+								label={t("mobile.common.cancel")}
+								variant="quiet"
+								disabled={isUploading}
+								onPress={handleClose}
+							/>
+						</>
+					)}
 				</View>
 			}
 		>
 			<View className="gap-4 py-2">
-				<Text className="text-body-sm text-ink-muted">
+				<Text {...composedDir} className="text-body-sm text-ink-muted">
 					{t("mobile.settings.voice_lock.sheet_intro")}
 				</Text>
 
@@ -348,45 +489,6 @@ const VoiceLockCalibrationSheet = ({
 						{t("mobile.settings.voice_lock.calibration_phrase")}
 					</Text>
 				</View>
-
-				{isStarting || isRecording || isUploading ? (
-					<View
-						role={ROLE.status}
-						accessibilityLiveRegion="polite"
-						className="gap-3 rounded-lg border border-hairline bg-surface p-3"
-					>
-						<View className="flex-row items-center justify-between gap-2">
-							<Text className="text-label text-ink">
-								{isStarting
-									? t("mobile.settings.voice_lock.starting_status")
-									: isUploading
-										? t("mobile.settings.voice_lock.uploading_status")
-										: t("mobile.settings.voice_lock.recording_status")}
-							</Text>
-							{isRecording ? (
-								<Text className="text-mono text-ink-muted">
-									{t("mobile.settings.voice_lock.elapsed_seconds", {
-										seconds,
-										maxSeconds: VOICE_LOCK_SAMPLE_MAX_SECONDS,
-									})}
-								</Text>
-							) : null}
-						</View>
-						{isRecording ? (
-							<DictationMeter meter={meter} testID={SURFACE.voiceLockMeter} />
-						) : null}
-					</View>
-				) : null}
-
-				{errorKey !== null ? (
-					<Alert
-						severity="warning"
-						testID={SURFACE.voiceLockSheetError}
-						bodyDir={composedDir}
-					>
-						{t(errorKey)}
-					</Alert>
-				) : null}
 			</View>
 		</Sheet>
 	);
@@ -394,8 +496,14 @@ const VoiceLockCalibrationSheet = ({
 
 const VoiceLockEditor = ({ client }: { client: RelayEndpoints }) => {
 	const composedDir = useComposedDir();
+	const { effectiveScale } = useTextScale();
+	const modeStacked = statusRowStacked(effectiveScale);
 	const [read, setRead] = useState<ReadState>({ kind: "loading" });
 	const [sheetOpen, setSheetOpen] = useState(false);
+	/* Keep the profile snapshot that opened the sheet so a `voice_profile_not_found`
+	 * background refresh collapsing `activeProfile` to `null` does not unmount the
+	 * sheet while it is presenting the refusal alert. */
+	const [sheetProfile, setSheetProfile] = useState<VoiceProfile | null>(null);
 	const [addedConfirmation, setAddedConfirmation] = useState(false);
 	const abortRef = useRef<AbortController | null>(null);
 	const requestSeqRef = useRef(0);
@@ -442,6 +550,7 @@ const VoiceLockEditor = ({ client }: { client: RelayEndpoints }) => {
 	 * computer state synchronously on effect entry. */
 	useEffect(() => {
 		setSheetOpen(false);
+		setSheetProfile(null);
 		setAddedConfirmation(false);
 		void load();
 		return () => {
@@ -455,6 +564,7 @@ const VoiceLockEditor = ({ client }: { client: RelayEndpoints }) => {
 	const readyData = read.kind === "ready" ? read.data : null;
 	const activeProfile =
 		readyData !== null ? resolveActiveVoiceProfile(readyData) : null;
+	const calibrationProfile = sheetProfile ?? activeProfile;
 	const showAddButton =
 		readyData !== null &&
 		canAddPhoneSample(
@@ -494,12 +604,14 @@ const VoiceLockEditor = ({ client }: { client: RelayEndpoints }) => {
 					labelDir={composedDir}
 				/>
 				{read.kind === "loading" ? (
-					<Text className="text-body-sm text-ink-muted">
+					<Text {...composedDir} className="text-body-sm text-ink-muted">
 						{t("mobile.settings.voice_lock.loading")}
 					</Text>
 				) : read.kind === "error" ? (
 					<View className="gap-2">
-						<Text className="text-body-sm text-ink-muted">{t(read.key)}</Text>
+						<Text {...composedDir} className="text-body-sm text-ink-muted">
+							{t(read.key)}
+						</Text>
 						<Button
 							testID={CONTROL.voiceLockRetry}
 							label={t("mobile.common.try_again")}
@@ -510,11 +622,17 @@ const VoiceLockEditor = ({ client }: { client: RelayEndpoints }) => {
 					</View>
 				) : (
 					<View className="gap-3">
-						<View className="flex-row items-center justify-between gap-2">
-							<Text className="text-body-sm text-ink-muted">
+						<View className={statusRowClass(modeStacked)}>
+							<Text className="shrink-0 text-body-sm text-ink-muted">
 								{t("mobile.settings.voice_lock.mode_label")}
 							</Text>
-							<Text className="text-body-sm text-ink">
+							<Text
+								className={
+									modeStacked
+										? "min-w-0 text-body-sm text-ink"
+										: `min-w-0 flex-1 ${TEXT_END_CLASS} text-body-sm text-ink`
+								}
+							>
 								{t(voiceLockModeKey(read.data.voice_lock.mode))}
 							</Text>
 						</View>
@@ -530,12 +648,13 @@ const VoiceLockEditor = ({ client }: { client: RelayEndpoints }) => {
 						) : null}
 
 						{activeProfile === null ? (
-							<Text className="text-body-sm text-ink-muted">
+							<Text {...composedDir} className="text-body-sm text-ink-muted">
 								{t("mobile.settings.voice_lock.setup_desktop_first")}
 							</Text>
 						) : (
 							<View className="gap-2">
 								<Text
+									{...composedDir}
 									className="text-body-sm text-ink"
 									testID={SURFACE.voiceLockProfile}
 								>
@@ -552,7 +671,10 @@ const VoiceLockEditor = ({ client }: { client: RelayEndpoints }) => {
 									activeProfile,
 									read.data.max_samples_per_profile,
 								) ? (
-									<Text className="text-body-sm text-ink-muted">
+									<Text
+										{...composedDir}
+										className="text-body-sm text-ink-muted"
+									>
 										{t("mobile.settings.voice_lock.sample_limit_note", {
 											maxSamples: read.data.max_samples_per_profile,
 										})}
@@ -565,23 +687,28 @@ const VoiceLockEditor = ({ client }: { client: RelayEndpoints }) => {
 										size="sm"
 										onPress={() => {
 											setAddedConfirmation(false);
+											setSheetProfile(activeProfile);
 											setSheetOpen(true);
 										}}
 									/>
 								) : (
-									<Text className="text-body-sm text-ink-muted">
+									<Text
+										{...composedDir}
+										className="text-body-sm text-ink-muted"
+									>
 										{t("mobile.settings.voice_lock.recorder_unavailable")}
 									</Text>
 								)}
 							</View>
 						)}
 
-						{activeProfile !== null ? (
+						{calibrationProfile !== null ? (
 							<VoiceLockCalibrationSheet
 								visible={sheetOpen}
 								client={client}
-								profile={activeProfile}
+								profile={calibrationProfile}
 								onClose={() => setSheetOpen(false)}
+								onHidden={() => setSheetProfile(null)}
 								onSampleAdded={handleSampleAdded}
 								onRefreshNeeded={() => void load({ silent: true })}
 							/>

@@ -127,6 +127,25 @@ describe("startRecording on iOS", () => {
 		expect(calls.modes).toEqual([]);
 		expect(calls.recorded).toBe(0);
 	});
+
+	it("honors a caller-supplied maxDurationSeconds without altering the 120 s default", async () => {
+		vi.clearAllMocks();
+		const { MAX_RECORDING_SECONDS } = await import("@/stt/dictation");
+		const { startRecording } = await import("@/stt/recorder");
+		const shortTake = await startRecording({
+			permission: "granted",
+			maxDurationSeconds: 10,
+		});
+		expect(shortTake).not.toBeNull();
+		expect(calls.record).toHaveBeenLastCalledWith({ forDuration: 10 });
+		await shortTake?.cancel();
+
+		const defaultTake = await startRecording({ permission: "granted" });
+		expect(defaultTake).not.toBeNull();
+		expect(MAX_RECORDING_SECONDS).toBe(120);
+		expect(calls.record).toHaveBeenLastCalledWith({ forDuration: 120 });
+		await defaultTake?.cancel();
+	});
 });
 
 it.each([

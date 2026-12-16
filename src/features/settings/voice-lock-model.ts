@@ -169,6 +169,22 @@ export function voiceLockSampleFailureKey(
 	}
 }
 
+const TERMINAL_SAMPLE_FAILURE_KEYS: ReadonlySet<VoiceLockFailureKey> = new Set([
+	"mobile.settings.voice_lock.err_profile_not_found",
+	"mobile.settings.voice_lock.err_recalibration_required",
+	"mobile.settings.voice_lock.err_sample_limit",
+	"mobile.settings.voice_lock.err_personal_auth",
+]);
+
+/** Whether a sample-upload refusal requires Desktop/account action before
+ *  another recording can succeed — the sheet should offer Close rather than a
+ *  misleading "Try again" recording CTA. */
+export function isTerminalVoiceLockFailureKey(
+	key: VoiceLockFailureKey,
+): boolean {
+	return TERMINAL_SAMPLE_FAILURE_KEYS.has(key);
+}
+
 /** Maps a `GET /api/voice-profiles` refusal to a calm section status key. */
 export function voiceLockLoadFailureKey(
 	code: string | null | undefined,
@@ -176,6 +192,9 @@ export function voiceLockLoadFailureKey(
 ): VoiceLockFailureKey {
 	if (code === "personal_auth_required" || status === 403) {
 		return "mobile.settings.voice_lock.err_personal_auth";
+	}
+	if (status === 429) {
+		return "mobile.settings.voice_lock.err_rate_limited";
 	}
 	if (code === "isolation_unavailable" || status === 503) {
 		return "mobile.settings.voice_lock.err_unavailable";

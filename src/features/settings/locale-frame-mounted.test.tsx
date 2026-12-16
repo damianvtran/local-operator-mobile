@@ -155,6 +155,7 @@ vi.mock("./own-tunnel-settings", () => ({ OwnTunnelSettings: Nothing }));
 vi.mock("./sidebar-section", () => ({ SidebarSettingsSection: Nothing }));
 vi.mock("./theme-row", () => ({ ThemeRow: Nothing }));
 vi.mock("./use-refusal-reveal", () => ({ useRefusalReveal: () => undefined }));
+vi.mock("./voice-lock-section", () => ({ VoiceLockSection: Nothing }));
 for (const leaf of [
 	"back-button",
 	"badge",

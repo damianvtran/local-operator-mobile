@@ -95,9 +95,9 @@
 	"mobile.settings.voice_lock.sample_limit_note": "اس وائس پروفائل میں پہلے سے تمام {maxSamples} ڈیوائس نمونے موجود ہیں۔ Local Operator Desktop پر نمونوں کا نظم کریں۔",
 	"mobile.settings.voice_lock.recorder_unavailable": "اس ڈیوائس کا مائیکروفون شامل کرنے کے لیے اپنے فون پر Local Operator کھولیں۔",
 	"mobile.settings.voice_lock.sheet_title": "اس فون کا مائیک شامل کریں",
-	"mobile.settings.voice_lock.sheet_intro": "نیچے دیا گیا جملہ اپنی معمول کی آواز میں بلند آواز سے پڑھیں تاکہ Voice Lock اس فون کے مائیکروفون کو پہچان سکے۔",
+	"mobile.settings.voice_lock.sheet_intro": "نیچے دیا گیا جملہ اپنی معمول کی آواز میں بول کر پڑھیں تاکہ Voice Lock اس فون کے مائیکروفون کو پہچان سکے۔",
 	"mobile.settings.voice_lock.phrase_label": "بلند آواز سے پڑھیں",
-	"mobile.settings.voice_lock.calibration_phrase": "”اس ورک اسپیس کی حالیہ اپ ڈیٹس دکھائیں اور ہر اس بات کو نمایاں کریں جس پر ابھی فیصلہ باقی ہے۔“",
+	"mobile.settings.voice_lock.calibration_phrase": "“اس ورک اسپیس کی حالیہ اپ ڈیٹس دکھائیں اور ہر اس بات کو نمایاں کریں جس پر ابھی فیصلہ باقی ہے۔”",
 	"mobile.settings.voice_lock.start_recording": "ریکارڈنگ شروع کریں",
 	"mobile.settings.voice_lock.stop_and_save": "روکیں اور محفوظ کریں",
 	"mobile.settings.voice_lock.starting_status": "مائیکروفون شروع ہو رہا ہے…",
@@ -117,7 +117,7 @@
 	"mobile.settings.voice_lock.err_unavailable": "فی الحال Voice Lock دستیاب نہیں ہے۔ کچھ لمحے بعد دوبارہ کوشش کریں۔",
 	"mobile.settings.voice_lock.err_too_large": "یہ ریکارڈنگ اپ لوڈ کرنے کے لیے بہت بڑی تھی۔ مختصر کلپ آزمائیں۔",
 	"mobile.settings.voice_lock.err_rate_limited": "اس وقت بہت زیادہ کوششیں ہو چکی ہیں۔ تھوڑا انتظار کریں اور دوبارہ کوشش کریں۔",
-	"mobile.settings.voice_lock.err_mic_denied": "Local Operator کے لیے مائیکروفون کی رسائی بند ہے۔ اپنے فون کی سیٹنگز میں اس کی اجازت دیں، پھر دوبارہ کوشش کریں۔",
+	"mobile.settings.voice_lock.err_mic_denied": "Local Operator کے لیے مائیکروفون کی رسائی بند ہے۔ اپنے فون کی ترتیبات میں اس کی اجازت دیں، پھر دوبارہ کوشش کریں۔",
 	"mobile.settings.voice_lock.err_mic_failed": "مائیکروفون شروع نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
 	"mobile.settings.voice_lock.err_generic": "اس فون کے مائیکروفون کا نمونہ محفوظ نہیں ہو سکا۔ دوبارہ کوشش کریں۔"
 }

@@ -4,6 +4,7 @@ import {
 	applyUpdatedVoiceProfile,
 	canAddPhoneSample,
 	isSampleLimitReached,
+	isTerminalVoiceLockFailureKey,
 	resolveActiveVoiceProfile,
 	type VoiceProfile,
 	type VoiceProfilesResponse,
@@ -186,10 +187,60 @@ describe("voiceLockSampleFailureKey", () => {
 	});
 });
 
+describe("isTerminalVoiceLockFailureKey", () => {
+	it("marks desktop-action refusals as terminal and recording coaching as retryable", () => {
+		expect(
+			isTerminalVoiceLockFailureKey(
+				"mobile.settings.voice_lock.err_profile_not_found",
+			),
+		).toBe(true);
+		expect(
+			isTerminalVoiceLockFailureKey(
+				"mobile.settings.voice_lock.err_recalibration_required",
+			),
+		).toBe(true);
+		expect(
+			isTerminalVoiceLockFailureKey(
+				"mobile.settings.voice_lock.err_sample_limit",
+			),
+		).toBe(true);
+		expect(
+			isTerminalVoiceLockFailureKey(
+				"mobile.settings.voice_lock.err_personal_auth",
+			),
+		).toBe(true);
+
+		expect(
+			isTerminalVoiceLockFailureKey("mobile.settings.voice_lock.err_too_short"),
+		).toBe(false);
+		expect(
+			isTerminalVoiceLockFailureKey("mobile.settings.voice_lock.err_low_snr"),
+		).toBe(false);
+		expect(
+			isTerminalVoiceLockFailureKey(
+				"mobile.settings.voice_lock.err_mic_denied",
+			),
+		).toBe(false);
+		expect(
+			isTerminalVoiceLockFailureKey(
+				"mobile.settings.voice_lock.err_unavailable",
+			),
+		).toBe(false);
+		expect(
+			isTerminalVoiceLockFailureKey(
+				"mobile.settings.voice_lock.err_rate_limited",
+			),
+		).toBe(false);
+	});
+});
+
 describe("voiceLockLoadFailureKey", () => {
-	it("maps auth, outage, and generic load failures", () => {
+	it("maps auth, rate limit, outage, and generic load failures", () => {
 		expect(voiceLockLoadFailureKey("personal_auth_required", 403)).toBe(
 			"mobile.settings.voice_lock.err_personal_auth",
+		);
+		expect(voiceLockLoadFailureKey(null, 429)).toBe(
+			"mobile.settings.voice_lock.err_rate_limited",
 		);
 		expect(voiceLockLoadFailureKey("isolation_unavailable", 503)).toBe(
 			"mobile.settings.voice_lock.err_unavailable",

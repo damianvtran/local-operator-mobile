@@ -10,7 +10,8 @@ import type {
 import type { MeterStore } from "@/stt/levels";
 import type { ActiveRecording, MicrophoneRecording } from "@/stt/recorder";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
-import { CONTROL, REGION, SURFACE } from "@/ui/a11y";
+import { CONTROL, LIVE_REGION, REGION, ROLE, SURFACE } from "@/ui/a11y";
+import { DirectionProvider, TEXT_END_CLASS } from "@/ui/direction";
 import type { VoiceProfile, VoiceProfilesResponse } from "./voice-lock-model";
 
 const host = vi.hoisted(() => ({
@@ -19,11 +20,16 @@ const host = vi.hoisted(() => ({
 	list: { capabilities: { voice_profiles: 1 } as Record<string, unknown> },
 	client: null as unknown,
 	canRecord: true,
+	textScale: 1,
+	direction: "ltr" as "ltr" | "rtl",
 	permission: "granted" as
 		| "granted"
 		| "denied"
 		| "undetermined"
 		| "unsupported",
+	permissionGate: null as Promise<
+		"granted" | "denied" | "undetermined" | "unsupported"
+	> | null,
 	recording: {
 		uri: "file:///cache/phone-sample.m4a",
 		mimeType: "audio/mp4",
@@ -36,23 +42,71 @@ const host = vi.hoisted(() => ({
 	startCalls: [] as Array<Record<string, unknown> | undefined>,
 	meterValues: [] as number[],
 	handlers: {} as Record<string, () => void>,
+	buttonMeta: {} as Record<
+		string,
+		{ label: string; disabled?: boolean; loading?: boolean; variant?: string }
+	>,
 	sheetClose: null as (() => void) | null,
+	sheetHidden: null as (() => void) | null,
+	sheetReturnFocus: undefined as string | readonly string[] | undefined,
+	sheetCloseDisabled: undefined as boolean | undefined,
 }));
 
 vi.mock("react-native", () => ({
 	Platform: { OS: "ios" },
-	View: ({ children, testID }: { children?: ReactNode; testID?: string }) => (
+	View: ({
+		children,
+		testID,
+		className,
+		role,
+		accessibilityLiveRegion,
+	}: {
+		children?: ReactNode;
+		testID?: string;
+		className?: string;
+		role?: string;
+		accessibilityLiveRegion?: string;
+	}) => (
 		<>
+			{`⟦view:${className ?? ""}:${role ?? ""}:${accessibilityLiveRegion ?? ""}⟧`}
 			{testID ? `⟦id:${testID}⟧` : null}
 			{children}
+			{"⟦/view⟧"}
 		</>
 	),
-	Text: ({ children, testID }: { children?: ReactNode; testID?: string }) => (
+	Text: ({
+		children,
+		testID,
+		className,
+		role,
+		accessibilityLiveRegion,
+		dir,
+		style,
+	}: {
+		children?: ReactNode;
+		testID?: string;
+		className?: string;
+		role?: string;
+		accessibilityLiveRegion?: string;
+		dir?: string;
+		style?: { writingDirection?: string };
+	}) => (
 		<>
+			{`⟦text:${className ?? ""}:${role ?? ""}:${accessibilityLiveRegion ?? ""}:${dir ?? style?.writingDirection ?? ""}⟧`}
 			{testID ? `⟦id:${testID}⟧` : null}
 			{children}
+			{"⟦/text⟧"}
 		</>
 	),
+}));
+
+vi.mock("@/ui/text-scale-provider", () => ({
+	useTextScale: () => ({
+		effectiveScale: host.textScale,
+		platformScale: host.textScale,
+		preference: null,
+		setPreference: () => undefined,
+	}),
 }));
 
 vi.mock("@/features/auth/connection-provider", () => ({
@@ -71,7 +125,8 @@ vi.mock("@/stt/recorder", () => ({
 	warmRecorder: () => {
 		host.warmed += 1;
 	},
-	requestMicPermission: async () => host.permission,
+	requestMicPermission: async () =>
+		host.permissionGate !== null ? host.permissionGate : host.permission,
 	startRecording: async (options?: Record<string, unknown>) => {
 		host.startCalls.push(options);
 		return host.activeRecording;
@@ -92,9 +147,21 @@ vi.mock("@/ui/components/button", () => ({
 		label: string;
 		onPress?: () => void;
 		disabled?: boolean;
+		loading?: boolean;
+		variant?: string;
 	}) => {
-		if (props.testID && props.onPress && !props.disabled) {
-			host.handlers[props.testID] = props.onPress;
+		if (props.testID) {
+			host.buttonMeta[props.testID] = {
+				label: props.label,
+				disabled: props.disabled,
+				loading: props.loading,
+				variant: props.variant,
+			};
+			if (props.onPress && !props.disabled) {
+				host.handlers[props.testID] = props.onPress;
+			} else {
+				delete host.handlers[props.testID];
+			}
 		}
 		return <>{`⟦btn:${props.testID ?? ""}:${props.label}⟧`}</>;
 	},
@@ -144,6 +211,9 @@ vi.mock("@/ui/components/sheet", () => ({
 		footer,
 		testID,
 		onClose,
+		onHidden,
+		returnFocusTestID,
+		closeDisabled,
 	}: {
 		visible: boolean;
 		title: string;
@@ -151,21 +221,33 @@ vi.mock("@/ui/components/sheet", () => ({
 		footer?: ReactNode;
 		testID?: string;
 		onClose: () => void;
+		onHidden?: () => void;
+		returnFocusTestID?: string | readonly string[];
+		closeDisabled?: boolean;
 	}) => {
+		host.sheetReturnFocus = returnFocusTestID;
+		host.sheetCloseDisabled = closeDisabled;
+		host.sheetHidden = onHidden ?? null;
 		if (!visible) return null;
 		host.sheetClose = onClose;
 		return (
 			<>
 				{testID ? `⟦id:${testID}⟧` : null}
 				{title}
+				{"⟦sheet-body⟧"}
 				{children}
+				{"⟦/sheet-body⟧"}
+				{"⟦sheet-footer⟧"}
 				{footer}
+				{"⟦/sheet-footer⟧"}
 			</>
 		);
 	},
 }));
 
-const { VoiceLockSection } = await import("./voice-lock-section");
+const { VoiceLockCalibrationSheet, VoiceLockSection } = await import(
+	"./voice-lock-section"
+);
 
 const baseProfile = (overrides: Partial<VoiceProfile> = {}): VoiceProfile => ({
 	id: "vp_user_1",
@@ -252,6 +334,7 @@ const snapshot = () => {
 			return { severity, text: rest.join(":") };
 		});
 	return {
+		raw,
 		texts: raw.filter((x) => !x.startsWith("⟦")),
 		buttons,
 		alerts,
@@ -271,8 +354,7 @@ const press = async (testID: string) => {
 
 const settle = async () => {
 	await act(async () => {
-		await Promise.resolve();
-		await Promise.resolve();
+		for (let i = 0; i < 6; i += 1) await Promise.resolve();
 	});
 };
 
@@ -281,8 +363,21 @@ let root: ReturnType<typeof createRoot>;
 
 async function mount() {
 	host.handlers = {};
+	host.buttonMeta = {};
 	host.sheetClose = null;
-	await act(async () => root.render(<VoiceLockSection />));
+	host.sheetHidden = null;
+	host.sheetReturnFocus = undefined;
+	host.sheetCloseDisabled = undefined;
+	await act(async () =>
+		root.render(
+			<DirectionProvider
+				direction={host.direction}
+				locale={host.direction === "rtl" ? "ur" : "en"}
+			>
+				<VoiceLockSection />
+			</DirectionProvider>,
+		),
+	);
 	await settle();
 }
 
@@ -294,7 +389,10 @@ beforeEach(() => {
 	host.stream = "live";
 	host.list = { capabilities: { voice_profiles: 1 } };
 	host.canRecord = true;
+	host.textScale = 1;
+	host.direction = "ltr";
 	host.permission = "granted";
+	host.permissionGate = null;
 	host.discarded = [];
 	host.warmed = 0;
 	host.startCalls = [];
@@ -552,27 +650,12 @@ describe("phone-mic capture sheet", () => {
 			"mobile.settings.voice_lock.err_multi_speaker",
 		],
 		[
-			409,
-			"sample_limit_reached",
-			"mobile.settings.voice_lock.err_sample_limit",
-		],
-		[
-			404,
-			"voice_profile_not_found",
-			"mobile.settings.voice_lock.err_profile_not_found",
-		],
-		[
-			403,
-			"personal_auth_required",
-			"mobile.settings.voice_lock.err_personal_auth",
-		],
-		[
 			503,
 			"isolation_unavailable",
 			"mobile.settings.voice_lock.err_unavailable",
 		],
 	] as const)(
-		"shows actionable inline coaching on HTTP %i (%s) and still discards the local recording",
+		"shows retryable inline coaching inside the pinned footer on HTTP %i (%s) and discards the local recording",
 		async (status, code, expectedKey) => {
 			installClient({
 				voiceProfiles: async () => ({
@@ -595,9 +678,14 @@ describe("phone-mic capture sheet", () => {
 			await press(CONTROL.voiceLockStopAndSave);
 
 			const s = snapshot();
-			/* Sheet stays open for immediate retry with inline coaching. */
+			/* Sheet stays open for immediate retry with inline coaching pinned in footer. */
 			expect(s.ids).toContain(SURFACE.voiceLockSheet);
 			expect(s.ids).toContain(SURFACE.voiceLockSheetError);
+			const footerStart = s.raw.indexOf("⟦sheet-footer⟧");
+			const footerEnd = s.raw.indexOf("⟦/sheet-footer⟧");
+			const alertIdx = s.raw.indexOf(`⟦id:${SURFACE.voiceLockSheetError}⟧`);
+			expect(alertIdx).toBeGreaterThan(footerStart);
+			expect(alertIdx).toBeLessThan(footerEnd);
 			expect(s.alerts).toContainEqual({
 				severity: "warning",
 				text: t(expectedKey),
@@ -610,6 +698,296 @@ describe("phone-mic capture sheet", () => {
 			expect(host.discarded).toEqual([host.recording]);
 		},
 	);
+
+	it.each([
+		[
+			409,
+			"sample_limit_reached",
+			"mobile.settings.voice_lock.err_sample_limit",
+		],
+		[
+			404,
+			"voice_profile_not_found",
+			"mobile.settings.voice_lock.err_profile_not_found",
+		],
+		[
+			409,
+			"voice_profile_recalibration_required",
+			"mobile.settings.voice_lock.err_recalibration_required",
+		],
+		[
+			403,
+			"personal_auth_required",
+			"mobile.settings.voice_lock.err_personal_auth",
+		],
+	] as const)(
+		"shows Close instead of Try again on terminal desktop-action error HTTP %i (%s)",
+		async (status, code, expectedKey) => {
+			let profiles: VoiceProfile[] = [baseProfile()];
+			installClient({
+				voiceProfiles: async () => ({
+					ok: true,
+					status: 200,
+					data: baseListing({ profiles }),
+				}),
+				addVoiceProfileSample: async () => {
+					if (code === "voice_profile_not_found") profiles = [];
+					return {
+						ok: false,
+						status,
+						error: "refused",
+						code,
+						text: JSON.stringify({ error: "refused", code }),
+					};
+				},
+			});
+
+			await mount();
+			await press(CONTROL.voiceLockAddMic);
+			await press(CONTROL.voiceLockStartRecording);
+			await press(CONTROL.voiceLockStopAndSave);
+
+			const s = snapshot();
+			/* Even when voice_profile_not_found clears activeProfile on silent refresh,
+			 * the sheet MUST stay open showing the refusal until the user taps Close. */
+			expect(s.ids).toContain(SURFACE.voiceLockSheet);
+			expect(s.alerts).toContainEqual({
+				severity: "warning",
+				text: t(expectedKey),
+			});
+			expect(
+				s.buttons.some((b) => b.testID === CONTROL.voiceLockStartRecording),
+			).toBe(false);
+			expect(s.buttons).toContainEqual({
+				testID: CONTROL.voiceLockCancel,
+				label: t("mobile.common.close"),
+			});
+			expect(host.discarded).toEqual([host.recording]);
+
+			await press(CONTROL.voiceLockCancel);
+			expect(snapshot().ids).not.toContain(SURFACE.voiceLockSheet);
+		},
+	);
+
+	it("keeps live status, DictationMeter (in flex-row), and phase-only live region pinned in footer", async () => {
+		installClient({
+			voiceProfiles: async () => ({
+				ok: true,
+				status: 200,
+				data: baseListing(),
+			}),
+		});
+
+		await mount();
+		await press(CONTROL.voiceLockAddMic);
+		expect(host.sheetReturnFocus).toBe(CONTROL.voiceLockAddMic);
+
+		await press(CONTROL.voiceLockStartRecording);
+		const s = snapshot();
+		const footerTokens = s.raw.slice(
+			s.raw.indexOf("⟦sheet-footer⟧") + 1,
+			s.raw.indexOf("⟦/sheet-footer⟧"),
+		);
+
+		/* Live status & DictationMeter are inside the pinned footer. */
+		expect(footerTokens).toContain(`⟦id:${SURFACE.voiceLockMeter}⟧`);
+		expect(footerTokens).toContain(
+			t("mobile.settings.voice_lock.recording_status"),
+		);
+
+		/* DictationMeter sits directly inside a flex-row View wrapper. */
+		const meterIdx = footerTokens.indexOf(`⟦id:${SURFACE.voiceLockMeter}⟧`);
+		expect(footerTokens[meterIdx - 1]).toContain("flex-row");
+
+		/* Live region is scoped STRICTLY to the phase-label Text, never wrapping
+		 * the 1 s ticking elapsed timer or its parent container. */
+		const liveRegionTokens = footerTokens.filter(
+			(tok) =>
+				tok.includes(`:${ROLE.status}:`) ||
+				tok.includes(`:${LIVE_REGION.polite}:`),
+		);
+		expect(liveRegionTokens).toHaveLength(1);
+		const liveToken = liveRegionTokens[0] ?? "";
+		expect(liveToken.startsWith("⟦text:")).toBe(true);
+		const liveIdx = footerTokens.indexOf(liveToken);
+		expect(footerTokens[liveIdx + 1]).toBe(
+			t("mobile.settings.voice_lock.recording_status"),
+		);
+		const timerText = t("mobile.settings.voice_lock.elapsed_seconds", {
+			seconds: 0,
+			maxSeconds: 10,
+		});
+		const timerIdx = footerTokens.indexOf(timerText);
+		expect(timerIdx).toBeGreaterThan(liveIdx + 1);
+		const timerToken = footerTokens[timerIdx - 1] ?? "";
+		expect(timerToken.startsWith("⟦text:")).toBe(true);
+		expect(timerToken).not.toContain(ROLE.status);
+		expect(timerToken).not.toContain(LIVE_REGION.polite);
+		expect(timerToken).toContain(TEXT_END_CLASS);
+		expect(timerToken).toContain("min-w-0");
+		expect(timerToken).toContain("flex-1");
+	});
+
+	it("shows spinner during starting and keeps Cancel mounted & disabled during uploading", async () => {
+		const permDeferred = Promise.withResolvers<
+			"granted" | "denied" | "undetermined" | "unsupported"
+		>();
+		host.permissionGate = permDeferred.promise;
+		const uploadDeferred = Promise.withResolvers<VoiceProfileSampleResult>();
+		installClient({
+			voiceProfiles: async () => ({
+				ok: true,
+				status: 200,
+				data: baseListing(),
+			}),
+			addVoiceProfileSample: () => uploadDeferred.promise,
+		});
+
+		await mount();
+		await press(CONTROL.voiceLockAddMic);
+		await press(CONTROL.voiceLockStartRecording);
+
+		/* During starting: primary shows spinner and is disabled; Cancel remains live. */
+		expect(host.buttonMeta[CONTROL.voiceLockStopAndSave]).toMatchObject({
+			loading: true,
+			disabled: true,
+		});
+		expect(host.buttonMeta[CONTROL.voiceLockCancel]).toMatchObject({
+			disabled: false,
+		});
+
+		permDeferred.resolve("granted");
+		await settle();
+		await press(CONTROL.voiceLockStopAndSave);
+
+		/* During uploading: primary shows spinner; Cancel stays mounted (disabled)
+		 * so the pinned footer height never jumps. */
+		expect(host.buttonMeta[CONTROL.voiceLockStopAndSave]).toMatchObject({
+			loading: true,
+			disabled: true,
+		});
+		expect(
+			snapshot().buttons.some((b) => b.testID === CONTROL.voiceLockCancel),
+		).toBe(true);
+		expect(host.buttonMeta[CONTROL.voiceLockCancel]).toMatchObject({
+			disabled: true,
+		});
+		expect(host.sheetCloseDisabled).toBe(true);
+
+		uploadDeferred.resolve({
+			ok: true,
+			status: 200,
+			profile: baseProfile({ vector_count: 3 }),
+		});
+		await settle();
+		expect(snapshot().ids).not.toContain(SURFACE.voiceLockSheet);
+	});
+
+	it("stacks Mode and status/timer rows at 200% text scale and spreads composedDir in RTL", async () => {
+		host.textScale = 2;
+		host.direction = "rtl";
+		setLocaleSource(() => "ur");
+		installClient({
+			voiceProfiles: async () => ({
+				ok: true,
+				status: 200,
+				data: baseListing(),
+			}),
+		});
+
+		await mount();
+		await press(CONTROL.voiceLockAddMic);
+		await press(CONTROL.voiceLockStartRecording);
+
+		const s = snapshot();
+		/* Mode row stacks vertically (`items-start`, no `flex-row`). */
+		const modeLabelIdx = s.raw.indexOf(
+			t("mobile.settings.voice_lock.mode_label"),
+		);
+		expect(s.raw[modeLabelIdx - 2]).toContain("items-start");
+		expect(s.raw[modeLabelIdx - 2]).not.toContain("flex-row");
+
+		/* Status/timer row inside the footer also stacks at 200% text scale. */
+		const recStatusIdx = s.raw.indexOf(
+			t("mobile.settings.voice_lock.recording_status"),
+		);
+		expect(s.raw[recStatusIdx - 2]).toContain("items-start");
+		expect(s.raw[recStatusIdx - 2]).not.toContain("flex-row");
+
+		/* Profile summary carries composed RTL direction (`writingDirection: rtl`). */
+		const profileIdIdx = s.raw.indexOf(`⟦id:${SURFACE.voiceLockProfile}⟧`);
+		expect(s.raw[profileIdIdx - 1]).toContain(":rtl⟧");
+	});
+
+	it("awaits pending native cancel before starting a rapid retry", async () => {
+		const cancelDeferred = Promise.withResolvers<void>();
+		host.activeRecording = {
+			stop: vi.fn(async () => host.recording),
+			cancel: vi.fn(() => cancelDeferred.promise),
+			level: vi.fn(() => 0.5),
+		};
+		installClient({
+			voiceProfiles: async () => ({
+				ok: true,
+				status: 200,
+				data: baseListing(),
+			}),
+		});
+
+		await mount();
+		await press(CONTROL.voiceLockAddMic);
+		await press(CONTROL.voiceLockStartRecording);
+		expect(host.startCalls).toHaveLength(1);
+
+		/* Close cancels the active recording, whose native teardown is still pending. */
+		await press(CONTROL.voiceLockCancel);
+		expect(host.activeRecording.cancel).toHaveBeenCalledTimes(1);
+
+		/* Rapidly re-open and tap Start before the prior cancel settles. */
+		await press(CONTROL.voiceLockAddMic);
+		await press(CONTROL.voiceLockStartRecording);
+		expect(host.startCalls).toHaveLength(1);
+
+		cancelDeferred.resolve();
+		await settle();
+		expect(host.startCalls).toHaveLength(2);
+	});
+
+	it("cancels active recording when visible flips true to false externally", async () => {
+		installClient({
+			voiceProfiles: async () => ({
+				ok: true,
+				status: 200,
+				data: baseListing(),
+			}),
+		});
+		const client = host.client as never;
+		const profile = baseProfile();
+		const renderSheet = async (visible: boolean) => {
+			await act(async () =>
+				root.render(
+					<DirectionProvider direction="ltr" locale="en">
+						<VoiceLockCalibrationSheet
+							visible={visible}
+							client={client}
+							profile={profile}
+							onClose={() => undefined}
+							onSampleAdded={() => undefined}
+							onRefreshNeeded={() => undefined}
+						/>
+					</DirectionProvider>,
+				),
+			);
+			await settle();
+		};
+
+		await renderSheet(true);
+		await press(CONTROL.voiceLockStartRecording);
+		expect(host.activeRecording?.cancel).toHaveBeenCalledTimes(0);
+
+		await renderSheet(false);
+		expect(host.activeRecording?.cancel).toHaveBeenCalledTimes(1);
+	});
 
 	it("shows clear microphone permission guidance when OS permission is denied", async () => {
 		host.permission = "denied";
