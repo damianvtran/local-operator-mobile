@@ -1311,6 +1311,8 @@ export const SURFACE = {
 	composerNotice: "composer-notice",
 	composerDictationTimer: "composer-dictation-timer",
 	composerDictationStatus: "composer-dictation-status",
+	/** Visible warning banner shown above the field for Voice Lock degraded passthrough. */
+	composerDictationWarning: "composer-dictation-warning",
 	/** The composer-spanning recording bar, and the level meter inside it. */
 	composerDictationBar: "composer-dictation-bar",
 	composerDictationMeter: "composer-dictation-meter",

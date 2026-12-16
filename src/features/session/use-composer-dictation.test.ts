@@ -30,6 +30,7 @@ import {
 } from "@/features/session/use-composer";
 import {
 	type DictationState,
+	useDictation,
 	useHomeDictation,
 } from "@/features/session/use-dictation";
 import type { RelayEndpoints } from "@/relay";
@@ -39,6 +40,7 @@ import type {
 	MicPermission,
 	MicrophoneRecording,
 } from "@/stt/recorder";
+import { STT_COPY } from "@/stt/transcribe";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 
 /** What the fake platform answers on the next press. */
@@ -103,6 +105,7 @@ let sessions = 0;
 function fakeClient() {
 	const commands: Record<string, unknown>[] = [];
 	const transcribe = {
+		status: 200,
 		body: JSON.stringify({ text: "", path: "" }),
 		wait: null as Promise<void> | null,
 	};
@@ -113,7 +116,7 @@ function fakeClient() {
 		},
 		transcribe: async () => {
 			await transcribe.wait;
-			return { status: 200, text: transcribe.body };
+			return { status: transcribe.status, text: transcribe.body };
 		},
 	} as unknown as RelayEndpoints;
 	return { client, commands, transcribe };
@@ -320,5 +323,164 @@ describe("a resting mic line in the session composer (issue #323)", () => {
 		expect(c().voice.status).toBe(DICTATION_OUTCOME_COPY.added);
 		await act(async () => c().setDraft("run the tests twice"));
 		expect(c().voice.status).toBe("");
+	});
+});
+
+describe("Voice Lock dictation outcomes in composer and hook (RFC §10.1)", () => {
+	const stubRecorder = () => {
+		mic.start = () => ({
+			stop: async () => ({
+				uri: "file:///synthetic/voice-lock.m4a",
+				name: "voice-lock.m4a",
+				mimeType: "audio/mp4",
+				durationMs: 2400,
+			}),
+			cancel: async () => undefined,
+			level: () => null,
+		});
+	};
+
+	const recordAndStop = async () => {
+		await act(async () => c().voice.press());
+		await settle();
+		expect(c().voice.phase).toBe("recording");
+		await act(async () => c().voice.press());
+		await settle();
+	};
+
+	it("handles no_target_speech as a clean resting status, never an error", async () => {
+		const { client, transcribe } = fakeClient();
+		transcribe.body = JSON.stringify({
+			text: "",
+			path: "provider_stt_radient",
+			speaker_isolation: {
+				applied: true,
+				mode: "voiceprint",
+				outcome: "no_target_speech",
+				degraded: false,
+				background_words_filtered: 12,
+			},
+		});
+		stubRecorder();
+		await mount(client, "existing");
+		await recordAndStop();
+		expect(c().draft).toBe("existing");
+		expect(c().error).toBeNull();
+		expect(c().voice.warning).toBeNull();
+		expect(c().voice.status).toBe("Only background speech detected");
+	});
+
+	it("handles insufficient_audio as a clean resting status, never an error", async () => {
+		const { client, transcribe } = fakeClient();
+		transcribe.body = JSON.stringify({
+			text: "",
+			path: "provider_stt_radient",
+			speaker_isolation: {
+				applied: true,
+				mode: "voiceprint",
+				outcome: "insufficient_audio",
+				degraded: false,
+				background_words_filtered: 0,
+			},
+		});
+		stubRecorder();
+		await mount(client);
+		await recordAndStop();
+		expect(c().draft).toBe("");
+		expect(c().error).toBeNull();
+		expect(c().voice.warning).toBeNull();
+		expect(c().voice.status).toBe("Speech too short to verify voice");
+	});
+
+	it("notes background_words_filtered on a matched transcript", async () => {
+		const { client, transcribe } = fakeClient();
+		transcribe.body = JSON.stringify({
+			text: "check the build",
+			path: "provider_stt_radient",
+			speaker_isolation: {
+				applied: true,
+				mode: "voiceprint",
+				outcome: "matched",
+				degraded: false,
+				background_words_filtered: 8,
+			},
+		});
+		stubRecorder();
+		await mount(client);
+		await recordAndStop();
+		expect(c().draft).toBe("check the build");
+		expect(c().error).toBeNull();
+		expect(c().voice.warning).toBeNull();
+		expect(c().voice.status).toBe(
+			"Transcript added · Ignored background speech",
+		);
+	});
+
+	it("surfaces the degraded_passthrough warning strictly BEFORE text insertion and clears it on edit", async () => {
+		const { client, transcribe } = fakeClient();
+		transcribe.body = JSON.stringify({
+			text: "unfiltered note",
+			path: "provider_stt_radient",
+			speaker_isolation: {
+				applied: false,
+				mode: "voiceprint",
+				outcome: "degraded_passthrough",
+				degraded: true,
+				background_words_filtered: 0,
+			},
+		});
+		stubRecorder();
+		const events: string[] = [];
+		let voice!: DictationState;
+		let draftText = "";
+		function DirectHookHost() {
+			voice = useDictation({
+				endpoints: client,
+				capabilities: VOICE,
+				sending: false,
+				onDegradedWarning: (warning) => {
+					events.push(`warning:${warning}`);
+				},
+				onTranscript: (text) => {
+					events.push(`transcript:${text}`);
+					draftText = text;
+				},
+				onError: (sentence) => {
+					events.push(`error:${sentence}`);
+				},
+			});
+			return null;
+		}
+		await act(async () => root?.render(createElement(DirectHookHost)));
+		await act(async () => voice.press());
+		await settle();
+		await act(async () => voice.press());
+		await settle();
+		expect(events).toEqual([
+			`warning:${STT_COPY.degradedWarning}`,
+			"transcript:unfiltered note",
+		]);
+		expect(draftText).toBe("unfiltered note");
+		expect(voice.warning).toBe(STT_COPY.degradedWarning);
+		await act(async () => voice.clearOutcome());
+		expect(voice.warning).toBeNull();
+	});
+
+	it("fails closed on 503 isolation_unavailable and 403 personal_auth_required without inserting text", async () => {
+		for (const [status, code, expected] of [
+			[503, "isolation_unavailable", STT_COPY.isolationUnavailable],
+			[403, "personal_auth_required", STT_COPY.personalAuthRequired],
+		] as const) {
+			const { client, transcribe } = fakeClient();
+			transcribe.status = status;
+			transcribe.body = JSON.stringify({ code, error: "raw upstream" });
+			stubRecorder();
+			await mount(client, "keep me");
+			await recordAndStop();
+			expect(c().draft).toBe("keep me");
+			expect(c().error).toBe(expected);
+			expect(c().voice.warning).toBeNull();
+			expect(c().voice.status).toBe("");
+		}
 	});
 });

@@ -49,7 +49,11 @@ export type DictationPhase = "idle" | "starting" | "recording" | "transcribing";
  *  trailing slot and the retry lands on it. */
 export type DictationOutcome =
 	| "added"
+	| "added-filtered"
+	| "added-degraded"
 	| "empty"
+	| "no-target-speech"
+	| "insufficient-audio"
 	| "discarded"
 	| "unavailable"
 	| "blocked"
@@ -258,12 +262,21 @@ export function reduceDictation(
 }
 
 /** The copy the outcome lines own. The first three sentences are design §2.5's,
- *  verbatim; the two refusals are the error line's former copy, verbatim. */
+ *  verbatim; the two refusals are the error line's former copy, verbatim; the
+ *  Voice Lock sentences mirror RFC §10.1 verbatim. */
 export const DICTATION_OUTCOME_COPY = {
 	/** U3: a landed transcript. Focus is deliberately NOT returned to the field. */
 	added: "Transcript added",
+	/** Voice Lock matched transcript where background speaker words were stripped. */
+	"added-filtered": "Transcript added · Ignored background speech",
+	/** Voice Lock attended degraded passthrough warning (RFC §10.1). */
+	"added-degraded": "Voice Lock unavailable — unfiltered dictation",
 	/** D2: a landed but blank transcript (or a stop that captured nothing). */
 	empty: "Didn't catch that — try again.",
+	/** Voice Lock verified empty clip: bystander speech only (never an error). */
+	"no-target-speech": "Only background speech detected",
+	/** Voice Lock verified abstention: clip too short (< 0.8s) to verify voice. */
+	"insufficient-audio": "Speech too short to verify voice",
 	/** U2: speech dropped because a send took the composer. */
 	discarded: "Voice input discarded.",
 	/** The OS microphone permission is denied: only Settings can undo it. Moved
@@ -274,6 +287,18 @@ export const DICTATION_OUTCOME_COPY = {
 	"mic-failed":
 		"Couldn’t start recording. Check your microphone and try again.",
 } as const;
+
+/**
+ * The visible warning banner line for a degraded Voice Lock passthrough, or
+ * `null` for every other state. Rendered above the composer draft field so an
+ * unfiltered dictation never blends in with verified transcripts (RFC §10.1).
+ */
+export const dictationWarningLine = (
+	state: DictationSnapshot,
+): string | null =>
+	state.phase === "idle" && state.outcome === "added-degraded"
+		? DICTATION_OUTCOME_COPY["added-degraded"]
+		: null;
 
 /**
  * The polite status row's line, for every state the machine can be in.

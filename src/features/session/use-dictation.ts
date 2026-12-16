@@ -40,9 +40,11 @@ import { joinDraft, MAX_RECORDING_MS } from "@/stt/dictation";
 import { forcedDictation, forcedLevels } from "@/stt/dictation-hook";
 import {
 	type DictationEvent,
+	type DictationOutcome,
 	type DictationPhase,
 	type DictationSnapshot,
 	dictationStatusLine,
+	dictationWarningLine,
 	IDLE_DICTATION,
 	mayStartDictation,
 	pressRoute,
@@ -87,6 +89,10 @@ export interface DictationState {
 	 *  the only "nothing to say" and is reserved for a resting machine with no
 	 *  outcome. */
 	status: string;
+	/** Visible warning banner copy for Voice Lock `degraded_passthrough`, or `null`
+	 *  for every verified/non-degraded state (RFC §10.1). Rendered above the draft
+	 *  field and cleared on the next edit, send, or press. */
+	warning: string | null;
 	/** The recording meter's live history, oldest first, each a `[0, 1]` bar height.
 	 *  Read by the meter component alone (through `useSyncExternalStore`), never by
 	 *  React state, so a level change does not re-render the field. */
@@ -111,9 +117,13 @@ export interface DictationInput {
 	sending: boolean;
 	/** The transcript landed: append it (never focus) and note the span. */
 	onTranscript: (text: string, path: string) => void;
-	/** A sentence to show on the composer's error line. Empty transcripts are the
-	 *  machine's own outcome line, not an error. */
+	/** A sentence to show on the composer's error line. Empty and Voice Lock
+	 *  filtered-empty transcripts are the machine's own outcome line, not errors. */
 	onError: (sentence: string) => void;
+	/** Invoked BEFORE `onTranscript` when Voice Lock returns attended
+	 *  `degraded_passthrough` so callers can observe/announce the warning before
+	 *  unfiltered text lands in the draft (RFC §10.1). */
+	onDegradedWarning?: (sentence: string) => void;
 	/** A `401` was raised by the transport: the shared reload rule is the caller's. */
 	onUnauthorized?: (error: unknown) => void;
 }
@@ -125,6 +135,7 @@ export const useDictation = (input: DictationInput): DictationState => {
 		sending,
 		onTranscript,
 		onError,
+		onDegradedWarning,
 		onUnauthorized,
 	} = input;
 
@@ -204,6 +215,8 @@ export const useDictation = (input: DictationInput): DictationState => {
 	onTranscriptRef.current = onTranscript;
 	const onErrorRef = useRef(onError);
 	onErrorRef.current = onError;
+	const onDegradedWarningRef = useRef(onDegradedWarning);
+	onDegradedWarningRef.current = onDegradedWarning;
 	const onUnauthorizedRef = useRef(onUnauthorized);
 	onUnauthorizedRef.current = onUnauthorized;
 
@@ -278,11 +291,33 @@ export const useDictation = (input: DictationInput): DictationState => {
 			 * own line (if any) has already been set. */
 			if (run !== runIdRef.current) return;
 			if (outcome.kind === "transcript") {
-				onTranscriptRef.current(outcome.text, outcome.path);
-				/* U3: the completion announcement. It is the machine's outcome rather
-				 * than a second notice state, so it rides the same polite row the live
-				 * states use. */
-				dispatch({ type: "settle", outcome: "added" });
+				if (outcome.degradedWarning !== undefined) {
+					/* RFC §10.1: surface the visible warning banner BEFORE inserting
+					 * unfiltered degraded text into the composer draft. */
+					dispatch({ type: "settle", outcome: "added-degraded" });
+					onDegradedWarningRef.current?.(outcome.degradedWarning);
+					onTranscriptRef.current(outcome.text, outcome.path);
+				} else {
+					onTranscriptRef.current(outcome.text, outcome.path);
+					/* U3: the completion announcement. When Voice Lock filtered out
+					 * background speaker words, note that subtly on the same polite
+					 * row. */
+					const settled: DictationOutcome =
+						(outcome.speakerIsolation?.backgroundWordsFiltered ?? 0) > 0
+							? "added-filtered"
+							: "added";
+					dispatch({ type: "settle", outcome: settled });
+				}
+			} else if (outcome.kind === "filtered_empty") {
+				/* Verified Voice Lock terminal empty (`no_target_speech` or
+				 * `insufficient_audio`): never an error, never inserts text. */
+				dispatch({
+					type: "settle",
+					outcome:
+						outcome.reason === "insufficient_audio"
+							? "insufficient-audio"
+							: "no-target-speech",
+				});
 			} else if (outcome.kind === "empty") {
 				dispatch({ type: "settle", outcome: "empty" });
 			} else {
@@ -445,12 +480,14 @@ export const useDictation = (input: DictationInput): DictationState => {
 		[clearTimers],
 	);
 
+	const activeSnapshot = forced ?? snapshot;
 	return {
 		micVisible,
 		micSetup,
-		phase: forced?.phase ?? snapshot.phase,
+		phase: activeSnapshot.phase,
 		seconds,
-		status: dictationStatusLine(forced ?? snapshot),
+		status: dictationStatusLine(activeSnapshot),
+		warning: dictationWarningLine(activeSnapshot),
 		meter,
 		press,
 		cancel,
@@ -483,6 +520,7 @@ export const useHomeDictation = (input: {
 	draft: string;
 	setDraft: (text: string) => void;
 	onError: (sentence: string) => void;
+	onDegradedWarning?: (sentence: string) => void;
 }): DictationState => {
 	const draftRef = useRef(input.draft);
 	draftRef.current = input.draft;
@@ -501,6 +539,7 @@ export const useHomeDictation = (input: {
 			setDraftRef.current(joined);
 		},
 		onError: input.onError,
+		onDegradedWarning: input.onDegradedWarning,
 	});
 };
 

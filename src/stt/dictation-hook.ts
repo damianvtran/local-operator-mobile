@@ -43,7 +43,11 @@ const FORCED: Record<string, DictationSnapshot> = {
 	recording: { phase: "recording", outcome: null },
 	transcribing: { phase: "transcribing", outcome: null },
 	added: { phase: "idle", outcome: "added" },
+	"added-filtered": { phase: "idle", outcome: "added-filtered" },
+	"added-degraded": { phase: "idle", outcome: "added-degraded" },
 	empty: { phase: "idle", outcome: "empty" },
+	"no-target-speech": { phase: "idle", outcome: "no-target-speech" },
+	"insufficient-audio": { phase: "idle", outcome: "insufficient-audio" },
 	discarded: { phase: "idle", outcome: "discarded" },
 	unavailable: { phase: "idle", outcome: "unavailable" },
 };

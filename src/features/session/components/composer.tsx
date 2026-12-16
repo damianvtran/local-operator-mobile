@@ -822,6 +822,8 @@ export const Composer = ({
 	/* The ✓ and the transcribing spinner: full ink, so the confirming control is
 	 *  the strongest thing on the recording row. */
 	const dictationInk = useTokenColor("ink");
+	const warningInk = useTokenColor("warning");
+	const dictationWarning = voice !== null && micShown ? voice.warning : null;
 
 	/* The handler the listener calls, kept in a ref: re-attaching the listener on
 	 * every render (to capture the current closure) is the other way to do this, and
@@ -1125,9 +1127,13 @@ export const Composer = ({
 		focused,
 		draft,
 		attachments: images.length,
-		dictation: !!voice && (rowIsLive(voice.phase) || voice.status !== ""),
+		dictation:
+			!!voice &&
+			dictationWarning === null &&
+			(rowIsLive(voice.phase) || voice.status !== ""),
 		stop: controls.stopVisible,
-		error: !!error || !!retainedMessage || !!notice,
+		error:
+			!!error || !!retainedMessage || !!notice || dictationWarning !== null,
 		keyboard: keyboardVisible,
 		/* Pins only: `composerPinsCard` keeps a card under the tray it owns. */
 		skillTray: !!skills && skills.rows.length > 0,
@@ -1523,6 +1529,7 @@ export const Composer = ({
 	const dictationShowing =
 		voice !== null &&
 		micShown &&
+		dictationWarning === null &&
 		(rowIsLive(voice.phase) || voice.status !== "");
 	const DICTATION_ROW_MARGIN_PX = 4;
 	/* The vertical padding the root actually paints: `pt-1 pb-1` in the short-landscape
@@ -1951,6 +1958,24 @@ export const Composer = ({
 						)}
 						testID={CONTROL.composerResumeDismiss}
 					/>
+				</View>
+			) : null}
+
+			{dictationWarning !== null ? (
+				<View
+					className="mb-1 flex-row items-start gap-2 rounded-sm border border-warning-border bg-warning-wash px-3 py-2"
+					testID={SURFACE.composerDictationWarning}
+				>
+					<View className="mt-0.5 shrink-0" aria-hidden>
+						<TriangleAlert size={14} color={warningInk} />
+					</View>
+					<Text
+						className="flex-1 text-body-sm text-warning"
+						accessibilityRole={ROLE.alert}
+						accessibilityLiveRegion="assertive"
+					>
+						{dictationWarning}
+					</Text>
 				</View>
 			) : null}
 
@@ -2479,6 +2504,7 @@ export const Composer = ({
 	const dictationRow =
 		voice !== null &&
 		micShown &&
+		dictationWarning === null &&
 		(rowIsLive(voice.phase) || voice.status !== "") ? (
 			<View
 				className={

@@ -31,6 +31,22 @@ describe("the lo-dictation capture hook", () => {
 			phase: "idle",
 			outcome: "discarded",
 		});
+		expect(dictationFromHook("added-filtered")).toEqual({
+			phase: "idle",
+			outcome: "added-filtered",
+		});
+		expect(dictationFromHook("added-degraded")).toEqual({
+			phase: "idle",
+			outcome: "added-degraded",
+		});
+		expect(dictationFromHook("no-target-speech")).toEqual({
+			phase: "idle",
+			outcome: "no-target-speech",
+		});
+		expect(dictationFromHook("insufficient-audio")).toEqual({
+			phase: "idle",
+			outcome: "insufficient-audio",
+		});
 	});
 
 	it("forces nothing for an absent or unknown value", () => {
