@@ -145,6 +145,9 @@ export interface ContinuationEnvelope {
 	/** Local-only retry policy. Once staged, never switch to inline JSON on
 	 * a reconnect whose first live capability frame has not arrived yet. */
 	stagedPhotos?: true;
+	/** Local editor ownership, never a wire field. A recovered reply must not
+	 * become an ordinary draft (which can execute slash or expand skills). */
+	literalReply?: true;
 	input_mode?: InputMode;
 	input_path?: string;
 	/** Ask the relay to expand `$name` mentions (SKM-D1). Part of the retry
@@ -236,6 +239,13 @@ export function isValidEnvelope(value: unknown): value is ContinuationEnvelope {
 	)
 		return false;
 	if (typeof candidate.text !== "string") return false;
+	if (
+		candidate.literalReply !== undefined &&
+		(candidate.literalReply !== true ||
+			candidate.expand_skills !== undefined ||
+			candidate.images !== undefined)
+	)
+		return false;
 	if (
 		candidate.stagedPhotos !== undefined &&
 		(candidate.stagedPhotos !== true ||

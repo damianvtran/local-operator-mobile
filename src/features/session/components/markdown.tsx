@@ -32,6 +32,7 @@ import {
 } from "@/features/session/checklist-markers";
 import { AskIdChip } from "@/features/session/components/ask-id";
 import { DiagramBlock } from "@/features/session/components/diagram-block";
+import { InlineReplyCard } from "@/features/session/components/inline-reply-card";
 import {
 	type InlineUiData,
 	InlineUiPreview,
@@ -1065,7 +1066,9 @@ const HEADING_CLASS: Record<number, string> = {
 	3: "text-body-lg font-medium text-ink",
 };
 
-type MessageBlock = Block | { kind: "inline-ui"; data: InlineUiData };
+type MessageBlock =
+	| Block
+	| { kind: "inline-ui"; data: InlineUiData; partIndex: number };
 
 export const Markdown = memo(function Markdown({
 	messageId,
@@ -1113,10 +1116,10 @@ export const Markdown = memo(function Markdown({
 			);
 		};
 		return (
-			assistantParts?.flatMap<MessageBlock>((part) =>
+			assistantParts?.flatMap<MessageBlock>((part, partIndex) =>
 				part.kind === "markdown"
 					? parse(part.text)
-					: [{ kind: "inline-ui", data: inlineUiData(part.value) }],
+					: [{ kind: "inline-ui", data: inlineUiData(part.value), partIndex }],
 			) ?? parse(text)
 		);
 	}, [assistantParts, messageId, streaming, text]);
@@ -1207,7 +1210,17 @@ export const Markdown = memo(function Markdown({
 			<View className="gap-3">
 				{blocks.map((block, index) => {
 					if (block.kind === "inline-ui")
-						return <InlineUiPreview key={index} data={block.data} />;
+						return block.data.reply ? (
+							<InlineReplyCard
+								key={index}
+								messageId={streaming ? undefined : messageId}
+								index={block.partIndex}
+								card={block.data.reply}
+								fallback={inlineUiPlainText(block.data)}
+							/>
+						) : (
+							<InlineUiPreview key={index} data={block.data} />
+						);
 					const prior = oldBlocks?.[index];
 					const start = frame?.starts[index];
 					const born =

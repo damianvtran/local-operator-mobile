@@ -37,7 +37,11 @@ import {
 	AskChipHostContext,
 	useAskChipHostValue,
 } from "@/features/session/ask-chip-host";
-import { askBarLabel, blockingPending } from "@/features/session/asks";
+import {
+	askBarLabel,
+	blockingPending,
+	outstandingAsks,
+} from "@/features/session/asks";
 import { bridgeCardBodyServed } from "@/features/session/bridge-card-body";
 import {
 	ChecklistContext,
@@ -60,6 +64,10 @@ import { Composer } from "@/features/session/components/composer";
 import { ConnectionBanner } from "@/features/session/components/connection-banner";
 import { FindBar } from "@/features/session/components/find-bar";
 import { FindSheet } from "@/features/session/components/find-sheet";
+import {
+	InlineReplyBar,
+	InlineReplyHost,
+} from "@/features/session/components/inline-reply-card";
 import { useLiveTeamPicker } from "@/features/session/components/live-team-picker";
 import { SessionRunSettingsSheet } from "@/features/session/components/model-sheet";
 import { PendingCard } from "@/features/session/components/pending-card";
@@ -98,6 +106,7 @@ import {
 	headerSubtitle,
 	remoteHealthDetail,
 } from "@/features/session/health-copy";
+import { useInlineReplies } from "@/features/session/inline-replies";
 import { useKeyboardFrame } from "@/features/session/keyboard-frame";
 import {
 	sessionLiveBar,
@@ -381,7 +390,23 @@ function Session() {
 	 *  the tray, the catalogue fetch and the `expand_skills` flag, so they cannot
 	 *  disagree. */
 	const skillsAvailable = capabilities.skill_invocation?.available === true;
+	// A real decision always owns the surface, including a minimized Ask
+	// (and its free-form Other answer). Cards have no answer/approval API.
+	const replies = useInlineReplies(
+		JSON.stringify([
+			sessionId,
+			runtime.catalogueScope,
+			remoteConversation,
+			listRow?.owner_device ?? owner,
+		]),
+		runtime.entries,
+		blockingPending(runtime.projection?.pending, runtime.projection?.asks) !==
+			null || outstandingAsks(runtime.projection?.asks).length > 0,
+	);
+	const reply = replies.editor;
 	const composer = useComposer({
+		reply,
+		restoreReply: replies.restore,
 		expandSkills: skillsAvailable,
 		/* Only a `/word` the relay's catalogue names runs as a command; anything
 		 * else leading with `/` is ordinary text (see `use-composer.ts`). */
@@ -416,10 +441,18 @@ function Session() {
 	 *  field, a pick rewrites only the token. A leading `/word` naming a held
 	 *  command lists commands in the same tray; anything else falls through to
 	 *  the `$skill` list (one caret, one list). */
+	const replyBusy =
+		!focused ||
+		!runtime.turnActionsReady ||
+		!composer.draftReady ||
+		composer.sending ||
+		composer.attaching ||
+		composer.voice.phase !== "idle" ||
+		!!composer.retained;
 	const skills = useSkills({
 		sessionId,
 		endpoints: runtime.source.endpoints,
-		available: skillsAvailable,
+		available: !reply && skillsAvailable,
 		text: composer.draft,
 		setText: composer.setDraft,
 		/* A leading `/word` lists the relay's commands in the same tray: gated by
@@ -427,7 +460,7 @@ function Session() {
 		 * op lists nothing — and closed while an image is attached, because a
 		 * `/word` caption with an image sends as a prompt, not a command. */
 		commands:
-			controlPolicy.allows("slash") && composer.images.length === 0
+			!reply && controlPolicy.allows("slash") && composer.images.length === 0
 				? runtime.commands
 				: [],
 	});
@@ -1358,84 +1391,86 @@ function Session() {
 						: undefined
 				}
 			>
-				<ChecklistContext.Provider value={checklist}>
-					<AskChipDrawnContext.Provider value>
-						<AskChipHostContext.Provider value={chipHost}>
-							<SessionMentionHost currentSessionId={sessionId}>
-								<TranscriptList
-									testID={SURFACE.sessionTranscript}
-									sessionId={sessionId}
-									entries={runtime.entries}
-									loadOlder={runtime.loadOlder}
-									healHistory={runtime.healHistory}
-									retryHistory={runtime.retryHistory}
-									historyErrorScope={runtime.historyErrorScope}
-									loadingOlder={runtime.loadingOlder}
-									hasOlder={runtime.hasOlder}
-									olderFillReady={runtime.olderFillReady}
-									historyError={runtime.historyError}
-									historyGap={runtime.historyGap}
-									historyGapBefore={runtime.historyGapBefore}
-									footer={transcriptNotice}
-									pending={pendingRows}
-									liveBar={liveBar}
-									sendMark={composer.sendMark}
-									streamingRowId={runtime.streamingRowId}
-									// If there is no streaming row yet, the list must not infer idle
-									// from the image Cancel callback being withheld on a busy visit.
-									turnLive={runtime.streaming}
-									todos={projection?.todos}
-									todosBlocked={pending !== null}
-									streamArrivalEpoch={runtime.streamArrivalEpoch}
-									streamArrivalTail={runtime.streamArrivalTail}
-									loadImage={runtime.loadImage}
-									loadFile={runtime.loadFile}
-									onOpenAgent={openAgent}
-									supplements={sessionSupplements}
-									projectionPid={runtime.projectionPid}
-									supplementClient={resolvedSupplementClient}
-									onOpenVideo={openVideo}
-									/* Inbound Team Bridge bodies: only where the relay serves the
+				<InlineReplyHost.Provider value={{ replies, busy: replyBusy }}>
+					<ChecklistContext.Provider value={checklist}>
+						<AskChipDrawnContext.Provider value>
+							<AskChipHostContext.Provider value={chipHost}>
+								<SessionMentionHost currentSessionId={sessionId}>
+									<TranscriptList
+										testID={SURFACE.sessionTranscript}
+										sessionId={sessionId}
+										entries={runtime.entries}
+										loadOlder={runtime.loadOlder}
+										healHistory={runtime.healHistory}
+										retryHistory={runtime.retryHistory}
+										historyErrorScope={runtime.historyErrorScope}
+										loadingOlder={runtime.loadingOlder}
+										hasOlder={runtime.hasOlder}
+										olderFillReady={runtime.olderFillReady}
+										historyError={runtime.historyError}
+										historyGap={runtime.historyGap}
+										historyGapBefore={runtime.historyGapBefore}
+										footer={transcriptNotice}
+										pending={pendingRows}
+										liveBar={liveBar}
+										sendMark={composer.sendMark}
+										streamingRowId={runtime.streamingRowId}
+										// If there is no streaming row yet, the list must not infer idle
+										// from the image Cancel callback being withheld on a busy visit.
+										turnLive={runtime.streaming}
+										todos={projection?.todos}
+										todosBlocked={pending !== null}
+										streamArrivalEpoch={runtime.streamArrivalEpoch}
+										streamArrivalTail={runtime.streamArrivalTail}
+										loadImage={runtime.loadImage}
+										loadFile={runtime.loadFile}
+										onOpenAgent={openAgent}
+										supplements={sessionSupplements}
+										projectionPid={runtime.projectionPid}
+										supplementClient={resolvedSupplementClient}
+										onOpenVideo={openVideo}
+										/* Inbound Team Bridge bodies: only where the relay serves the
 					   route AND can resolve this conversation — the route answers
 					   durable sessions on its own machine, so a remote conversation
 					   keeps today's receipt row rather than a guaranteed failure. */
-									loadBridgeBody={
-										!remoteConversation && bridgeCardBodyServed(capabilities)
-											? runtime.loadBridgeBody
-											: undefined
-									}
-									loadEntryDetails={
-										!remoteConversation ? runtime.loadEntryDetails : undefined
-									}
-									/* Image Cancel is another route to the same abort, not part of
+										loadBridgeBody={
+											!remoteConversation && bridgeCardBodyServed(capabilities)
+												? runtime.loadBridgeBody
+												: undefined
+										}
+										loadEntryDetails={
+											!remoteConversation ? runtime.loadEntryDetails : undefined
+										}
+										/* Image Cancel is another route to the same abort, not part of
 					   the retained Stop layout. Never infer its authority from the
 					   reserved composer slot. */
-									onCancelTurn={
-										stopAllowed && composerControls.stopVisible
-											? composer.stop
-											: undefined
-									}
-									anchorId={completion?.anchorId ?? null}
-									anchorToken={completion?.token ?? null}
-									anchorReader={anchorReader}
-									// The scroll signal the edge fades and the transient rail both read
-									// (design items 8 and 10).
-									presence={scrollPresence}
-									compaction={composerCompaction}
-									// The find session's two outputs into the list: the wash on the current
-									// hit, and the jump to reveal it (opening a condensed turn on the way
-									// when one hides it).
-									highlightId={find.activeHit?.id ?? null}
-									reveal={find.reveal}
-									/* A first message in flight is not "nothing here": its pending row
-									 *  is in the footer, and the empty state beside it would contradict
-									 *  it (the relay hides its empty state on the same rule). */
-									empty={transcriptEmpty}
-								/>
-							</SessionMentionHost>
-						</AskChipHostContext.Provider>
-					</AskChipDrawnContext.Provider>
-				</ChecklistContext.Provider>
+										onCancelTurn={
+											stopAllowed && composerControls.stopVisible
+												? composer.stop
+												: undefined
+										}
+										anchorId={completion?.anchorId ?? null}
+										anchorToken={completion?.token ?? null}
+										anchorReader={anchorReader}
+										// The scroll signal the edge fades and the transient rail both read
+										// (design items 8 and 10).
+										presence={scrollPresence}
+										compaction={composerCompaction}
+										// The find session's two outputs into the list: the wash on the current
+										// hit, and the jump to reveal it (opening a condensed turn on the way
+										// when one hides it).
+										highlightId={find.activeHit?.id ?? null}
+										reveal={find.reveal ?? replies.reveal}
+										/* A first message in flight is not "nothing here": its pending row
+										 *  is in the footer, and the empty state beside it would contradict
+										 *  it (the relay hides its empty state on the same rule). */
+										empty={transcriptEmpty}
+									/>
+								</SessionMentionHost>
+							</AskChipHostContext.Provider>
+						</AskChipDrawnContext.Provider>
+					</ChecklistContext.Provider>
+				</InlineReplyHost.Provider>
 				<CheckpointRail
 					manifest={checkpoints.manifest}
 					readFailed={checkpoints.readFailed}
@@ -1979,6 +2014,9 @@ function Session() {
 						onOpen={asksSheet.open}
 						barRef={asksSheet.barRef}
 					/>
+					{!find.barVisible || reply ? (
+						<InlineReplyBar replies={replies} busy={replyBusy} />
+					) : null}
 				</View>
 
 				<DrawerSwipeClaim>
@@ -2017,7 +2055,9 @@ function Session() {
 						testID={SURFACE.sessionComposer}
 						controls={composerControls}
 						draft={composer.draft}
-						onDraftChange={skills.onChangeText}
+						replyMode={reply ? (reply.review ? "field" : "review") : undefined}
+						placeholder={reply?.placeholder}
+						onDraftChange={reply ? composer.setDraft : skills.onChangeText}
 						skills={{
 							rows: skills.rows,
 							onPick: skills.pick,
@@ -2056,7 +2096,7 @@ function Session() {
 						notice={composer.notice}
 						onRetry={composer.retry}
 						interruptedRetry={
-							interruptedRetry.visible
+							!reply && interruptedRetry.visible
 								? {
 										onRetry: composer.send,
 										onDismiss: interruptedRetry.dismiss,

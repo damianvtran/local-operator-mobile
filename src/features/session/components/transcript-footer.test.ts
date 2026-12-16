@@ -54,6 +54,7 @@ vi.mock("react-native", async () => {
 	const React = await import("react");
 	return {
 		Platform: { OS: "web" },
+		Text: ({ children }: { children?: React.ReactNode }) => children ?? null,
 		AppState: {
 			currentState: "active",
 			addEventListener: () => ({ remove() {} }),

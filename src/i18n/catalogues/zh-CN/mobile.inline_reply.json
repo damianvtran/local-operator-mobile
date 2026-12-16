@@ -1,0 +1,16 @@
+{
+	"mobile.inline_reply.pending": "待回复 · {count}",
+	"mobile.inline_reply.previous": "上一张回复卡片",
+	"mobile.inline_reply.next": "下一张回复卡片",
+	"mobile.inline_reply.close": "返回我的草稿",
+	"mobile.inline_reply.reviewing": "回复“{title}”",
+	"mobile.inline_reply.review": "核对回答",
+	"mobile.inline_reply.add_text": "添加回答",
+	"mobile.inline_reply.edit_text": "编辑回答",
+	"mobile.inline_reply.optional": "选填",
+	"mobile.inline_reply.desktop": "仅限桌面端",
+	"mobile.inline_reply.multi": "可多选",
+	"mobile.inline_reply.single": "单选",
+	"mobile.inline_reply.staged": "发送前可编辑",
+	"mobile.inline_reply.blocked": "先回应待处理的请求。"
+}

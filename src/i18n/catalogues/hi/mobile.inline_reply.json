@@ -1,0 +1,16 @@
+{
+	"mobile.inline_reply.pending": "जवाब · {count}",
+	"mobile.inline_reply.previous": "जवाब का पिछला कार्ड",
+	"mobile.inline_reply.next": "जवाब का अगला कार्ड",
+	"mobile.inline_reply.close": "अपने ड्राफ़्ट पर लौटें",
+	"mobile.inline_reply.reviewing": "“{title}” का जवाब दें",
+	"mobile.inline_reply.review": "उत्तर जाँचें",
+	"mobile.inline_reply.add_text": "उत्तर जोड़ें",
+	"mobile.inline_reply.edit_text": "उत्तर बदलें",
+	"mobile.inline_reply.optional": "वैकल्पिक",
+	"mobile.inline_reply.desktop": "सिर्फ़ डेस्कटॉप पर",
+	"mobile.inline_reply.multi": "कई विकल्प चुन सकते हैं",
+	"mobile.inline_reply.single": "एक विकल्प चुनें",
+	"mobile.inline_reply.staged": "भेजने से पहले बदलाव कर सकते हैं",
+	"mobile.inline_reply.blocked": "पहले लंबित अनुरोध का जवाब दें।"
+}

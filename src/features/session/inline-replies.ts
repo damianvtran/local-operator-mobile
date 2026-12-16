@@ -1,0 +1,362 @@
+import {
+	createContext,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import type { View } from "react-native";
+import { t } from "@/i18n";
+import {
+	type InlinePreferenceField as Field,
+	type InlineReply,
+	isInlineReply,
+	type InlinePreferences as Preferences,
+} from "./inline-ui-parts";
+import { type DisplayTranscriptEntry, LIVE_INLINE_UI } from "./live-inline-ui";
+
+// Registered only while an expanded card is mounted inside the virtual list.
+export const ReplyAnchorContext = createContext<
+	((key: string, node: View | null, title: string) => void) | null
+>(null);
+
+type TextField = Extract<Field, { kind: "text" }>;
+type Values = ReadonlyMap<string, string | readonly string[]>;
+
+/** Placements, not titles, identify cards. A refreshed copy of the same frame
+ * keeps the reader's work; a revised question at the same offset never gets it. */
+export const replyKey = (messageId: string, index: number, card: InlineReply) =>
+	// Core sorts object keys on SSE but history can retain insertion order.
+	// Canonicalize nested fields/items too, never the arrays (order is content).
+	JSON.stringify([messageId, index, card], (_, value: unknown) => {
+		if (!value || typeof value !== "object" || Array.isArray(value))
+			return value;
+		return Object.fromEntries(
+			Object.keys(value)
+				.sort()
+				.map((key) => [key, (value as Record<string, unknown>)[key]]),
+		);
+	});
+
+export function replyCards(entries: readonly DisplayTranscriptEntry[]) {
+	const cards = new Map<string, { messageId: string; card: InlineReply }>();
+	for (const entry of entries) {
+		if (
+			entry.kind !== "assistant" ||
+			!entry.final ||
+			entry.text_complete === false
+		)
+			continue;
+		entry[LIVE_INLINE_UI]?.forEach((part, index) => {
+			if (part.kind !== "ui" || !isInlineReply(part.value)) return;
+			cards.set(replyKey(entry.id, index, part.value), {
+				messageId: entry.id,
+				card: part.value,
+			});
+		});
+	}
+	return cards;
+}
+
+export const answer = (field: Field, values: Values) =>
+	values.get(field.id) ?? field.default ?? (field.kind === "multi" ? [] : "");
+
+/** Same model-facing prose as desktop, never a command or an ask response. */
+export function formatAnswers(card: Preferences, values: Values) {
+	const lines: string[] = [];
+	for (const field of card.fields) {
+		const value = answer(field, values);
+		const text =
+			typeof value === "string"
+				? value.trim()
+				: value.map((v) => v.trim()).join(", ");
+		if (text) lines.push(`- ${field.label}: ${text}`);
+	}
+	return lines.length ? `${card.title}:\n${lines.join("\n")}` : "";
+}
+
+// Only screen-local presentation state. Credentials, envelope storage and the
+// ordinary (possibly provisional) draft remain entirely useComposer's concern.
+type Stage = { key: string } & (
+	| { kind: "field"; field: TextField }
+	| { kind: "review" }
+	| { kind: "restored" }
+	| { kind: "prompt"; index: number; prompt: string }
+);
+type Draft = { text: string; path?: string };
+type Progress = {
+	values: Values;
+	prompts: ReadonlyMap<number, Draft>;
+	review?: Draft & { answers: string };
+	literal?: Draft;
+	fieldPath?: string;
+	answered?: boolean;
+};
+const initial: Progress = { values: new Map(), prompts: new Map() };
+
+type Book = {
+	scope: string;
+	progress: ReadonlyMap<string, Progress>;
+	stage?: Stage;
+	collapsed?: ReadonlySet<string>;
+	jump?: { key: string; id: string; nonce: number };
+};
+
+export type ReplyEditor = {
+	identity: object;
+	/** Same open stage, but a later edit/choice no longer belongs to a pending send. */
+	revision: object;
+	title: string;
+	placeholder?: string;
+	draft: string;
+	path?: string;
+	edit: (text: string, path?: string) => void;
+	review?: () => void;
+	accepted: () => void;
+};
+
+function draftFor(
+	stage: Stage,
+	card: InlineReply | undefined,
+	state: Progress,
+): Draft {
+	if (stage.kind === "restored") return state.literal ?? { text: "" };
+	if (stage.kind === "prompt")
+		return state.prompts.get(stage.index) ?? { text: stage.prompt };
+	if (stage.kind === "field")
+		return {
+			text: String(answer(stage.field, state.values)),
+			path: state.fieldPath,
+		};
+	const answers =
+		card?.type === "preferences" ? formatAnswers(card, state.values) : "";
+	const { review } = state;
+	if (!review) return { text: answers, path: state.fieldPath };
+	if (answers === review.answers) return review;
+	// Only replace a still-verbatim generated block. Keep free writing (even a
+	// complete rewrite) alongside updated answers, always deriving from the last
+	// manual edit rather than accumulating a fresh block on every keystroke.
+	const custom =
+		review.answers &&
+		(review.text === review.answers ||
+			review.text.startsWith(`${review.answers}\n`))
+			? review.text.slice(review.answers.length)
+			: review.text;
+	return {
+		text:
+			answers && custom && !custom.startsWith("\n")
+				? `${answers}\n\n${custom}`
+				: answers + custom,
+		path: review.path ?? state.fieldPath,
+	};
+}
+
+/** Own the edits above the virtualized rows. The same card can be reached
+ * from the transcript or the dock; neither path dispatches a message. */
+export function useInlineReplies(
+	scope: string,
+	entries: readonly DisplayTranscriptEntry[],
+	blocked: boolean,
+) {
+	const cards = useMemo(() => replyCards(entries), [entries]);
+	const [book, setBook] = useState<Book>({ scope, progress: new Map() });
+	// Reset synchronously: never lend one frame's draft to a replacement route,
+	// or reopen over an Ask just because it was answered elsewhere.
+	if (book.scope !== scope) setBook({ scope, progress: new Map() });
+	else if (
+		book.stage &&
+		(blocked || (book.stage.kind !== "restored" && !cards.has(book.stage.key)))
+	)
+		setBook({ ...book, stage: undefined });
+	const stage = book.scope === scope && !blocked ? book.stage : undefined;
+	const active = stage && cards.get(stage.key);
+	const progress = (key: string) => book.progress.get(key) ?? initial;
+	const pending = [...cards]
+		.filter(
+			([key, { card }]) =>
+				!progress(key).answered &&
+				(card.type === "preferences" ||
+					card.items.some((item) => item.prompt !== undefined)),
+		)
+		.map(([key]) => key);
+	// Put-back consumes the failed row. Keep its literal draft reachable after
+	// dismissal or an intervening Ask, even if no generated cards remain.
+	for (const [key, state] of book.progress) {
+		if (state.literal && !state.answered) pending.push(key);
+	}
+	const restorableScope = useRef<string | null>(null);
+	useLayoutEffect(() => {
+		restorableScope.current = blocked ? null : scope;
+		return () => {
+			restorableScope.current = null;
+		};
+	}, [scope, blocked]);
+	const restore = (commandId: string, text: string, path?: string) => {
+		if (restorableScope.current !== scope || !commandId || !text.trim())
+			return false;
+		// The prefix cannot overlap a serialized [messageId, index, card]. Only
+		// local command identity can restore; never match generated text to a row.
+		const key = `literal:${commandId}`;
+		setBook((current) => {
+			if (current.scope !== scope) return current;
+			const literal = current.progress.get(key)?.literal ?? { text, path };
+			return {
+				...current,
+				stage: { key, kind: "restored" },
+				progress: new Map(current.progress).set(key, { ...initial, literal }),
+			};
+		});
+		return true;
+	};
+	const update = (
+		key: string,
+		change: (prior: Progress) => Progress,
+		accepted = false,
+	) => {
+		setBook((current) => {
+			if (current.scope !== scope) return current;
+			const previous = current.progress.get(key) ?? initial;
+			// An in-flight acknowledgement does not own subsequent edits, even
+			// when the reader has retyped exactly the submitted text.
+			if (accepted && previous !== progress(key)) return current;
+			const next = change(previous);
+			if (next === previous) return current;
+			return {
+				...current,
+				progress: new Map(current.progress).set(key, next),
+				stage: accepted && current.stage === stage ? undefined : current.stage,
+			};
+		});
+	};
+	const open = (next?: Stage) => {
+		if (next && (blocked || !cards.has(next.key))) return;
+		setBook((current) =>
+			current.scope === scope ? { ...current, stage: next } : current,
+		);
+	};
+	const toggle = (key: string) => {
+		setBook((current) => {
+			if (current.scope !== scope) return current;
+			const collapsed = new Set(current.collapsed);
+			if (!collapsed.delete(key)) collapsed.add(key);
+			return {
+				...current,
+				collapsed,
+				stage: current.stage?.key === key ? undefined : current.stage,
+			};
+		});
+	};
+	const jump = (key: string) => {
+		const id = cards.get(key)?.messageId;
+		if (blocked || (!id && !progress(key).literal)) return;
+		// Negative nonces distinguish these from Find's positive reveal requests.
+		setBook((current) => {
+			if (current.scope !== scope) return current;
+			const collapsed = new Set(current.collapsed);
+			collapsed.delete(key);
+			return {
+				...current,
+				collapsed,
+				stage: id ? current.stage : { key, kind: "restored" },
+				jump: { key, id: id ?? "", nonce: (current.jump?.nonce ?? 0) - 1 },
+			};
+		});
+	};
+	const step = (by: 1 | -1) => {
+		const at = book.jump ? pending.indexOf(book.jump.key) : -1;
+		const next =
+			pending[
+				at < 0
+					? pending.length - 1
+					: (at + by + pending.length) % pending.length
+			];
+		if (next) jump(next);
+	};
+	const editorFor = (target: Stage, card?: InlineReply): ReplyEditor => {
+		const key = target.key;
+		const draft = draftFor(target, card, progress(key));
+		return {
+			identity: target,
+			revision: progress(key),
+			title:
+				target.kind === "field"
+					? target.field.label
+					: (card?.title ?? t("mobile.inline_reply.edit_text")),
+			placeholder:
+				target.kind === "field" ? target.field.placeholder : undefined,
+			draft: draft.text,
+			path: draft.path,
+			edit: (text, path) =>
+				update(key, (prior) => {
+					const current = draftFor(target, card, prior);
+					const next = {
+						text,
+						path: text.trim() ? (path ?? current.path) : undefined,
+					};
+					if (text === current.text && next.path === current.path) return prior;
+					if (target.kind === "restored")
+						return { ...prior, literal: next, answered: false };
+					if (target.kind === "prompt")
+						return {
+							...prior,
+							prompts: new Map(prior.prompts).set(target.index, next),
+							answered: false,
+						};
+					if (target.kind === "field")
+						return {
+							...prior,
+							values: new Map(prior.values).set(target.field.id, text),
+							fieldPath: next.path,
+							answered: false,
+						};
+					const answers =
+						card?.type === "preferences"
+							? formatAnswers(card, prior.values)
+							: "";
+					return { ...prior, review: { ...next, answers }, answered: false };
+				}),
+			review:
+				target.kind === "field"
+					? () => open({ key, kind: "review" })
+					: undefined,
+			accepted: () =>
+				update(key, (prior) => ({ ...prior, answered: true }), true),
+		};
+	};
+	return {
+		cards,
+		collapsed: book.collapsed,
+		toggle,
+		blocked,
+		progress,
+		open,
+		restore,
+		step,
+		jump,
+		editor:
+			stage && (active || stage.kind === "restored")
+				? editorFor(stage, active?.card)
+				: null,
+		activeKey: active ? stage?.key : undefined,
+		reveal:
+			!blocked && book.jump && cards.has(book.jump.key) ? book.jump : null,
+		count: pending.length,
+		choose: (key: string, field: Field, option: string) =>
+			update(key, (prior) => {
+				const selected = answer(field, prior.values);
+				if (selected === option) return prior;
+				const value =
+					typeof selected === "string"
+						? option
+						: selected.includes(option)
+							? selected.filter((item) => item !== option)
+							: [...selected, option];
+				return {
+					...prior,
+					values: new Map(prior.values).set(field.id, value),
+					answered: false,
+				};
+			}),
+	};
+}
+export type InlineReplies = ReturnType<typeof useInlineReplies>;

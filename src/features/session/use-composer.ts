@@ -1,6 +1,7 @@
 import {
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -36,6 +37,7 @@ import {
 	writeDraft,
 } from "@/features/session/device-storage";
 import { envelopeStoreFor } from "@/features/session/envelope-store";
+import type { ReplyEditor } from "@/features/session/inline-replies";
 import { outbox, useOutboxEntry } from "@/features/session/outbox";
 import {
 	type EchoDraft,
@@ -67,6 +69,7 @@ import { haptic } from "@/lib/haptics";
 import {
 	type ContinuationEnvelope,
 	isRelayError,
+	RelayError,
 	type SendResult,
 } from "@/relay";
 import {
@@ -156,8 +159,8 @@ export interface ComposerState {
 	send: () => void;
 	/** Replays the retained instruction under its own UUID. */
 	retry: () => void;
-	/** The tap on a pending row kept as `not sent`: its text goes back into the
-	 *  composer ahead of the current draft (`putBackPendingEcho`). Stable. */
+	/** A pending row kept as `not sent` returns to its own editor. Ordinary
+	 * instructions go ahead of the draft; literal replies never merge into it. */
 	putBack: (commandId: string) => void;
 	/** The turn interrupt. Resolves whether the request reached the relay — see
 	 *  the implementation; callers that ignore the value are unaffected. */
@@ -275,6 +278,10 @@ export const useComposer = (input: {
 	 *  command; anything else is ordinary prose. Empty until the read lands, so
 	 *  an unloaded `/word` sends as text rather than being held. */
 	commands?: readonly SlashCommand[];
+	/** Optional overlay; never replaces or persists over the ordinary editor. */
+	reply?: ReplyEditor | null;
+	/** A refused or discarded reply stays literal, even after a relaunch. */
+	restoreReply?: (commandId: string, text: string, path?: string) => boolean;
 	/** An adopted provisional editor keeps its identity while this host adds the
 	 * normal session actions, dictation and slash controls around it. */
 	editor?: {
@@ -323,6 +330,32 @@ export const useComposer = (input: {
 	const currentStorage = useRef(storageIdentity);
 	currentStorage.current = storageIdentity;
 	const editor = input.editor;
+	const reply = input.reply ?? null;
+	const replyRef = useRef({
+		identity: reply?.identity,
+		revision: reply?.revision,
+	});
+	const matchesReply = useCallback(
+		(snapshot: ReplyEditor | null) =>
+			snapshot?.identity === replyRef.current.identity &&
+			snapshot?.revision === replyRef.current.revision,
+		[],
+	);
+	// Keep only the live receipt callback here. Durable editor ownership lives
+	// on the envelope: an identical parked draft is not a submitted reply.
+	const replyAttempt = useRef<{ id: string; editor: ReplyEditor } | null>(null);
+	useLayoutEffect(() => {
+		replyRef.current = { identity: reply?.identity, revision: reply?.revision };
+		return () => {
+			replyRef.current = { identity: undefined, revision: undefined };
+		};
+	}, [reply]);
+	useLayoutEffect(
+		() => () => {
+			replyAttempt.current = null;
+		},
+		[],
+	);
 
 	/* ONE store per session, shared process-wide: two instances on one session
 	 * would each mint an id for the same typed instruction, which is the duplicate
@@ -401,6 +434,9 @@ export const useComposer = (input: {
 	const [sending, setSending] = useState(false);
 	/* Bumped where a send is ADMITTED and nowhere else — see the prop's doc. */
 	const [sendMark, setSendMark] = useState(0);
+	// A captured Send is spent at admission, including the gap before React
+	// commits the acknowledgement and retires the editor.
+	const admitted = useRef(0);
 	/* The same guard as `sending`, but synchronous. React state is what DISABLES the
 	 * controls; it is not visible to a second event in the same frame, and a double
 	 * tap on a slash row arrives exactly there — measured: two taps in one tick put
@@ -463,6 +499,7 @@ export const useComposer = (input: {
 		 * with A's `input_path`: immutable identity written onto a durable row (agent
 		 * review round 1, M1). It resets with the rest of the per-session state. */
 		provenanceRef.current = resetOnSessionSwitch();
+		replyAttempt.current = null;
 		readDraft(slot, scope).then((stored) => {
 			if (cancelled) return;
 			setPrivateDraft(stored);
@@ -549,10 +586,6 @@ export const useComposer = (input: {
 		}),
 		[setDraft, setImages],
 	);
-	const putBack = useCallback(
-		(commandId: string) => putBackPendingEcho(slot, commandId, echoDraft),
-		[slot, echoDraft],
-	);
 
 	/* The voice mic. The transcript is APPENDED (never a clobber), the returned
 	 * `path` is recorded as the dictated span's provenance, and the field is
@@ -569,10 +602,15 @@ export const useComposer = (input: {
 		capabilities,
 		sending,
 		onTranscript: (text, path) => {
-			const previous = draftRef.current;
+			const previous = reply?.draft ?? draftRef.current;
 			const joined = joinDraft(previous, text);
 			const cleaned = text.trim();
 			if (cleaned === "" || joined === previous) return;
+			if (reply) {
+				replyRef.current.revision = undefined;
+				reply.edit(joined, path);
+				return;
+			}
 			provenanceRef.current = noteDictation(provenanceRef.current, {
 				start: joined.length - cleaned.length,
 				end: joined.length,
@@ -585,8 +623,46 @@ export const useComposer = (input: {
 			if (isRelayError(cause)) setError(receiptForError(cause).message);
 		},
 	});
+	const isDictating = voice.isLive;
+	const restoreReply = input.restoreReply;
+	const putBack = useCallback(
+		(commandId: string) =>
+			putBackPendingEcho(
+				slot,
+				commandId,
+				echoDraft,
+				inFlight.current || isDictating() ? undefined : restoreReply,
+			),
+		[slot, echoDraft, isDictating, restoreReply],
+	);
+	const acceptReply = useCallback(
+		(commandId: string) => {
+			const attempt = replyAttempt.current;
+			if (attempt?.id !== commandId) return;
+			replyAttempt.current = null;
+			// Accepting closes the editor. A newer take already owns it, even
+			// before its transcript has changed the progress revision.
+			if (
+				attempt.editor.identity === replyRef.current.identity &&
+				isDictating()
+			)
+				return;
+			attempt.editor.accepted();
+		},
+		[isDictating],
+	);
 	const cancelDictationForSend = voice.cancelForSend;
 	const clearDictationOutcome = voice.clearOutcome;
+	// Card taps are locked during a take. A forced switch (an arriving Ask,
+	// corrected row or route change) must also invalidate a late transcript.
+	const voiceOwner = reply?.identity ?? storageIdentity;
+	const priorOwner = useRef(voiceOwner);
+	useLayoutEffect(() => {
+		if (priorOwner.current === voiceOwner) return;
+		priorOwner.current = voiceOwner;
+		voice.cancel();
+		clearDictationOutcome();
+	}, [voiceOwner, voice.cancel, clearDictationOutcome]);
 
 	/** The FIELD's change handler (what the screen hands the TextInput): the
 	 *  reader's own edit also ends a resting dictation line (issue #323). Kept off
@@ -599,27 +675,44 @@ export const useComposer = (input: {
 				skipNotice.current = false;
 				setNotice(null);
 			}
-			setDraft(text);
+			if (reply) {
+				if (text !== reply.draft) replyRef.current.revision = undefined;
+				reply.edit(text);
+			} else setDraft(text);
 		},
-		[clearDictationOutcome, setDraft],
+		[clearDictationOutcome, setDraft, reply],
 	);
 
 	/* --------------------------------------------------------------- the send */
 
 	const runSend = useCallback(
 		async (op: "prompt" | "steer") => {
+			if (!matchesReply(reply) || inFlight.current) return;
 			if (
-				endpoints === null ||
-				inFlight.current ||
-				(!draftRef.current.trim() && imagesRef.current.length === 0)
+				reply &&
+				(admitted.current !== sendMark ||
+					sending ||
+					isDictating() ||
+					retained ||
+					outbox.owns(slot) ||
+					attaching)
 			)
 				return;
+			if (reply?.review) {
+				reply.review();
+				return;
+			}
+			const original = reply?.draft ?? draftRef.current;
+			const trimmed = original.trim();
+			const draftImages = reply ? [] : imagesRef.current;
+			if (endpoints === null || (!trimmed && draftImages.length === 0)) return;
 			/* Refused BEFORE the haptic and the dictation discard: nothing leaves,
 			 * so nothing is felt or dropped (same parse as the slash branch below). */
 			if (
+				!reply &&
 				slashRefusal !== null &&
-				imagesRef.current.length === 0 &&
-				parseKnownSlashDraft(draftRef.current.trim(), commands) !== null
+				draftImages.length === 0 &&
+				parseKnownSlashDraft(trimmed, commands) !== null
 			) {
 				setNotice(null);
 				setError(slashRefusal);
@@ -639,14 +732,12 @@ export const useComposer = (input: {
 			inFlight.current = true;
 			const generation = ++sendToken.current;
 			const owns = () => sendToken.current === generation;
-			const trimmed = draftRef.current.trim();
-			/* The composer's own image objects, kept to hand back if the send fails
-			 * after the echo moved them out (`unpaintPendingEcho`). */
-			const draftImages = imagesRef.current;
+			// A staged reply is literal text even after editing. Its parked
+			// counterpart keeps the media, slash and skill expansion paths.
 			let painted: PaintedEcho | null = null;
 			const payloadImages =
-				imagesRef.current.length > 0
-					? imagesRef.current.map((image) => ({ ...image }))
+				draftImages.length > 0
+					? draftImages.map((image) => ({ ...image }))
 					: undefined;
 			/* A slash draft is a command ONLY when the held catalogue names its first
 			 * word (or alias), and only when there is no attachment: a `/foo` caption
@@ -654,7 +745,7 @@ export const useComposer = (input: {
 			 * `slashRefusal` above): its text is its text. An unrecognised `/word` is
 			 * plain text and sends as a prompt. */
 			const parsed =
-				payloadImages === undefined && jobId === null
+				!reply && payloadImages === undefined && jobId === null
 					? parseKnownSlashDraft(trimmed, commands)
 					: null;
 			/* The child target, from the press-time snapshot (§3.1): `resume` ONLY
@@ -676,13 +767,20 @@ export const useComposer = (input: {
 						};
 
 			setSending(true);
-			setSendMark((at) => at + 1);
+			setSendMark(++admitted.current);
 			setError(null);
 			setNotice(null);
 			skipNotice.current = false;
 			let held = false;
-			const original = draftRef.current;
-			const provenance = provenanceRef.current;
+			let withdrawn = false;
+			const provenance = reply
+				? {
+						...emptyProvenance(),
+						sawTyping: true,
+						sawDictation: !!reply.path,
+						lastPath: reply.path ?? "",
+					}
+				: provenanceRef.current;
 			// A slow save or settings call can outlive its route. A late callback
 			// must never paint, clear or restore bytes into the replacement editor.
 			const current = () =>
@@ -729,10 +827,11 @@ export const useComposer = (input: {
 					command_id: envelopeStore.reserveId(),
 					op,
 					text: trimmed,
+					...(reply ? { literalReply: true } : {}),
 					...(payloadImages ? { images: payloadImages } : {}),
 					...(childTarget ? { child: childTarget } : {}),
 					...(wantsSkillExpansion({
-						available: expandSkills && jobId === null,
+						available: !reply && expandSkills && jobId === null,
 						text: trimmed,
 						slash: false,
 					})
@@ -744,38 +843,76 @@ export const useComposer = (input: {
 					slot,
 					envelope,
 					{ text: trimmed, images: payloadImages },
-					{
-						...echoDraft,
-						clear: () => {
-							maskRef.current = true;
-							setPreparing(storageIdentity);
-							provenanceRef.current = emptyProvenance();
-						},
-					},
+					reply
+						? null
+						: {
+								...echoDraft,
+								clear: () => {
+									maskRef.current = true;
+									setPreparing(storageIdentity);
+									provenanceRef.current = emptyProvenance();
+								},
+							},
 				);
 				if (payloadImages) await afterPhotoPaint();
 				if (!current()) return;
 				await beforeSend?.();
 				if (!current()) return;
+				// An Ask or an authoritative correction can withdraw this reply
+				// while session settings are being applied.
+				const replyRevoked = () =>
+					!current() ||
+					!matchesReply(reply) ||
+					isDictating() ||
+					canActOnVisit?.(op === "steer") === false;
+				if (reply && replyRevoked()) {
+					withdrawPendingEcho(slot, painted.commandId);
+					return;
+				}
 				const outcome = await outbox.deliver({
 					client: endpoints,
 					envelopes: envelopeStore,
 					sessionId: slot,
 					...envelope,
 					envelope,
+					onBackgroundAccepted: reply ? acceptReply : undefined,
+					// Check again after the durable write and transport auth. Only this
+					// fresh UUID can be withdrawn; a dispatched retry is immutable.
+					beforeFirstDispatch: reply
+						? () => {
+								if (!replyRevoked()) return;
+								withdrawn = true;
+								throw new RelayError(
+									"rejected",
+									"reply withdrawn before dispatch",
+									{
+										envelope: "clear",
+										retry: "never",
+										surface: "diagnostic",
+									},
+								);
+							}
+						: undefined,
 					onHeld: () => {
 						held = true;
-						if (current() && maskRef.current) setDraft("");
+						if (!current()) return;
+						if (reply)
+							replyAttempt.current = {
+								id: envelope.command_id,
+								editor: reply,
+							};
+						else if (maskRef.current) setDraft("");
 					},
 				});
 				if (!current()) return;
 				if (outcome.kind === "background") {
-					// The outbox owns delivery. The editor holds only the next message.
+					// The outbox owns delivery, not a receipt for the card.
 					setRetained(null);
 					onSent?.();
 					return;
 				}
 				const result = outcome.result;
+				if (reply) acceptReply(result.commandId);
 				/* The receipt is the session's admission: the row stops saying it is
 				 * still going out. A no-op when the transcript already answered it.
 				 * `result.op` is the op the command was finally DELIVERED as, so a
@@ -805,6 +942,12 @@ export const useComposer = (input: {
 				}
 				onSent?.();
 			} catch (failure) {
+				if (withdrawn && painted) {
+					if (replyAttempt.current?.id === painted.commandId)
+						replyAttempt.current = null;
+					withdrawPendingEcho(slot, painted.commandId);
+					return;
+				}
 				if (!current()) return;
 				onSendFailed?.(failure);
 				/* The op this send carried, so a failed steer is never worded as a
@@ -825,7 +968,7 @@ export const useComposer = (input: {
 					slot,
 					painted,
 					{ text: original, images: draftImages },
-					echoDraft,
+					reply ? (matchesReply(reply) ? null : "detached-reply") : echoDraft,
 					!held || (receipt !== null && receipt.kind !== "ambiguous")
 						? "refused"
 						: "unconfirmed",
@@ -902,6 +1045,15 @@ export const useComposer = (input: {
 			cancelDictationForSend,
 			echoDraft,
 			slashRefusal,
+			reply,
+			matchesReply,
+			acceptReply,
+			sendMark,
+			sending,
+			isDictating,
+			canActOnVisit,
+			attaching,
+			retained,
 			beforeSend,
 			onSendFailed,
 			expandSkills,
@@ -930,7 +1082,8 @@ export const useComposer = (input: {
 
 	const retry = useCallback(() => {
 		void (async () => {
-			if (inFlight.current) return;
+			if (inFlight.current || (replyRef.current.identity && isDictating()))
+				return;
 			/* A retry is a send: it takes the composer exactly as the primary does, so an
 			 * in-flight dictation is cancelled and its loss is said. The web client's own
 			 * retry goes through its `send()` for this reason (design §2.5/U2). */
@@ -956,23 +1109,29 @@ export const useComposer = (input: {
 			setSending(true);
 			setError(null);
 			const retryImages = imagesRef.current;
+			const retryReply = held.literalReply;
+			const originalEditor =
+				replyAttempt.current?.id === held.command_id
+					? replyAttempt.current.editor
+					: null;
 			let painted: PaintedEcho | null = null;
 			try {
 				await beforeSend?.();
-				/* The retry IS the replay: `holdNew` returns the stored envelope for this
-				 * session, so this sends the bytes and the UUID it was minted with. */
+				// Reuse the exact retained UUID, bytes and local provenance. No
+				// editor lease is needed to replay an already dispatched message.
 				const outcome = await outbox.deliver({
 					client: endpoints,
 					envelopes: envelopeStore,
 					sessionId: slot,
 					op: held.op,
 					text: held.text,
-					...(held.images ? { images: held.images } : {}),
-					/* From the ENVELOPE: a retry asks for the expansion the first attempt
-					 * asked for, or it would send the literal text. */
-					...(held.expand_skills === true ? { expand_skills: true } : {}),
-					/* And the SAME child with the same resume decision (§8 risk). */
-					...(held.child !== undefined ? { child: held.child } : {}),
+					images: held.images,
+					input_mode: held.input_mode,
+					input_path: held.input_path,
+					expand_skills: held.expand_skills,
+					child: held.child,
+					envelope: held,
+					onBackgroundAccepted: retryReply ? acceptReply : undefined,
 					/* A retry paints its row too, under the SAME id — the replayed
 					 * envelope's — and moves the draft only when the visible draft is
 					 * that envelope's body (the failed send handed it back untouched). */
@@ -981,7 +1140,7 @@ export const useComposer = (input: {
 							slot,
 							envelope,
 							{ text: draftRef.current.trim(), images: retryImages },
-							echoDraft,
+							retryReply ? null : echoDraft,
 						);
 					},
 				});
@@ -997,6 +1156,10 @@ export const useComposer = (input: {
 						result.child.resumedFrom,
 					);
 				} else markPendingEchoAccepted(slot, result.commandId, result.op);
+				if (retryReply) {
+					acceptReply(result.commandId);
+					return;
+				}
 				/* The replayed instruction is the ENVELOPE's. When the visible draft is
 				 * BYTE-IDENTICAL to it, the draft IS what was just delivered — the
 				 * failed send left the text in the box and the reader pressed Retry
@@ -1013,7 +1176,7 @@ export const useComposer = (input: {
 						},
 						{
 							text: draftRef.current.trim(),
-							...(held.images ? { images: imagesRef.current } : {}),
+							images: imagesRef.current,
 						},
 					)
 				) {
@@ -1038,7 +1201,11 @@ export const useComposer = (input: {
 					slot,
 					painted,
 					{ text: held.text, images: held.images ?? [] },
-					echoDraft,
+					retryReply
+						? originalEditor && matchesReply(originalEditor)
+							? null
+							: "detached-reply"
+						: echoDraft,
 					receipt !== null && receipt.kind !== "ambiguous"
 						? "refused"
 						: "unconfirmed",
@@ -1085,6 +1252,9 @@ export const useComposer = (input: {
 		envelopeStore,
 		slot,
 		cancelDictationForSend,
+		acceptReply,
+		isDictating,
+		matchesReply,
 		setDraft,
 		setImages,
 		ended,
@@ -1340,8 +1510,10 @@ export const useComposer = (input: {
 				// Keep the composer in its running layout while a retained busy frame
 				// waits for authority. The press-time visit check still fences dispatch.
 				streaming,
-				hasDraft: draft.trim().length > 0,
-				hasImages: images.length > 0,
+				hasDraft:
+					(reply?.draft ?? draft).trim().length > 0 &&
+					(!reply || voice.phase === "idle"),
+				hasImages: !reply && images.length > 0,
 				sending,
 				clearBlocked: attaching || (sending && !slashSending),
 				envelopePending: retained !== null,
@@ -1351,6 +1523,8 @@ export const useComposer = (input: {
 		[
 			streaming,
 			draft,
+			reply,
+			voice.phase,
 			images.length,
 			sending,
 			slashSending,
@@ -1366,11 +1540,14 @@ export const useComposer = (input: {
 
 	return {
 		draft:
-			editor !== undefined || draftReadFor === storageIdentity ? draft : "",
+			reply?.draft ??
+			(editor !== undefined || draftReadFor === storageIdentity ? draft : ""),
 		draftReady: editor !== undefined || draftReadFor === storageIdentity,
 		setDraft: editDraft,
 		images:
-			editor !== undefined || draftReadFor === storageIdentity ? images : [],
+			!reply && (editor !== undefined || draftReadFor === storageIdentity)
+				? images
+				: [],
 		addImage: (image) => setImages((current) => [...current, image]),
 		removeImage: (index) =>
 			setImages((current) => current.filter((_, at) => at !== index)),
@@ -1381,6 +1558,10 @@ export const useComposer = (input: {
 			// A slash command owns no durable instruction, so the reader's own clear
 			// always works and the late reply is told the draft moved (stillOwnsDraft).
 			if ((inFlight.current && !slashInFlight.current) || attaching) return;
+			if (reply) {
+				editDraft("");
+				return;
+			}
 			/* A clear while a slash command is hung abandons it: the reader gets the
 			 * composer back now rather than after the transport's deadline, and the
 			 * abandoned send no longer owns the composer's state (`sendToken`), so its

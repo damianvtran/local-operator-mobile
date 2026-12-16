@@ -1,8 +1,18 @@
+import { type InlineReply, isInlineReplyPayload } from "./inline-reply-schema";
 import {
 	decodeInlineSeries,
 	type InlineSeries,
 	isInlineNumber,
 } from "./inline-series";
+
+export type {
+	InlineActionItem,
+	InlineActions,
+	InlineActionTarget,
+	InlinePreferenceField,
+	InlinePreferences,
+	InlineReply,
+} from "./inline-reply-schema";
 
 export type CategoryChart = {
 	type: "bar" | "line" | "pie" | "histogram";
@@ -43,7 +53,13 @@ export type InlineUi =
 	| Table
 	| Spreadsheet
 	| Heatmap
-	| InlineSeries;
+	| InlineSeries
+	| InlineReply;
+
+export function isInlineReply(ui: InlineUi): ui is InlineReply {
+	return ui.type === "actions" || ui.type === "preferences";
+}
+
 export type AssistantPart =
 	| { kind: "markdown"; text: string }
 	| { kind: "ui"; value: InlineUi };
@@ -63,6 +79,8 @@ export function decodeInlineUi(value: unknown): InlineUi | null {
 	const { type, title, unit, data, columns, rows, rowLabels, xLabel, yLabel } =
 		record;
 	if (type === "series") return decodeInlineSeries(record);
+	if (type === "actions" || type === "preferences")
+		return isInlineReplyPayload(record) ? record : null;
 	if (!isLabel(title)) return null;
 	if (
 		type === "bar" ||

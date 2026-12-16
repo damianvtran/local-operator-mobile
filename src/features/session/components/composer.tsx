@@ -360,6 +360,9 @@ export type ComposerProps = ComposerMode & {
 	draft: string;
 	onDraftChange: (text: string) => void;
 	onSend: () => void;
+	/** Field mode reviews only. Both reply modes keep the same native editor
+	 * and voice controls without attaching images to the parked draft. */
+	replyMode?: "field" | "review";
 	/** Clears only the unsent editor, never retained/queued instructions. */
 	onClearDraft?: () => void;
 	/** Presentation only; the host must not discard any delivery record. */
@@ -733,7 +736,8 @@ const ContextRow = ({
 };
 
 export const Composer = ({
-	textOnly = false,
+	textOnly: mediaUnavailable = false,
+	replyMode,
 	controls,
 	draft,
 	onDraftChange,
@@ -787,6 +791,7 @@ export const Composer = ({
 	stopAccessibilityLabel,
 	placeholder,
 }: ComposerProps) => {
+	const textOnly = mediaUnavailable || replyMode !== undefined;
 	const restingPlaceholder = placeholder ?? composerCopy().placeholder;
 	const feedback = composerFeedback({ ended, error, retainedMessage });
 	const attachmentSummary = useMemo(
@@ -2342,7 +2347,7 @@ export const Composer = ({
 	 *  "Cl…"). The clipboard glyph is the attach sheet's own Paste glyph, and
 	 *  the words stay the control's accessible name and hint. */
 	const pasteChip =
-		pasteOffer.visible && onAttach ? (
+		!textOnly && pasteOffer.visible && onAttach ? (
 			<IconButton
 				accessibilityLabel={t("mobile.composer_input.paste.image")}
 				accessibilityHint={t("mobile.composer_input.paste.image_hint")}
@@ -2420,7 +2425,11 @@ export const Composer = ({
 	const sendButton = (
 		<Pressable
 			accessibilityRole={ROLE.button}
-			accessibilityLabel={controls.primary.accessibilityLabel}
+			accessibilityLabel={
+				replyMode === "field"
+					? t("mobile.inline_reply.review")
+					: controls.primary.accessibilityLabel
+			}
 			/* Why the primary is dead, on the control itself: the visible
 			 *  sentence yields to the retained notice (D6), and a screen reader
 			 *  landing on a disabled Send should still hear the reason. */
@@ -2455,7 +2464,9 @@ export const Composer = ({
 				    is 5.02:1 light, 6.59:1 dark. */}
 				{/* Android's fallback ↑ can be just a hairline. Use the toolbar's
 				 * stroke and size, but keep the visible in-flight ellipsis. */}
-				{Platform.OS === "android" && !controls.sending ? (
+				{replyMode === "field" ? (
+					<Check size={ATTACH_GLYPH_PT} color={sendInk} aria-hidden />
+				) : Platform.OS === "android" && !controls.sending ? (
 					<ArrowUp
 						size={ATTACH_GLYPH_PT}
 						color={sendInk}
@@ -2647,7 +2658,9 @@ export const Composer = ({
 							if (canSendRef.current) sendRef.current();
 						}}
 						fieldRef={inputRef}
-						onPasteImages={onPasteImages}
+						/* Keep the native paste wrapper mounted through a reply switch;
+						 * removing it also replaces the IME's TextInput. */
+						onPasteImages={replyMode ? () => {} : onPasteImages}
 						onFocus={() => {
 							setFocused(true);
 							skills?.onFocus();

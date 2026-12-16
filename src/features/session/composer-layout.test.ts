@@ -40,9 +40,22 @@ describe("build389 persistent field and context", () => {
 		expect(send).toContain('pointerEvents="none" aria-hidden />');
 		expect(send).toContain("{controls.primary.label}");
 		expect(send).toContain(
-			"accessibilityLabel={controls.primary.accessibilityLabel}",
+			'accessibilityLabel={ replyMode === "field" ? t("mobile.inline_reply.review") : controls.primary.accessibilityLabel }',
 		);
+		expect(send).toContain('{replyMode === "field" ? ( <Check');
+		expect(send).toContain("onPress={onSend}");
 		expect(send).toContain("minWidth: TOUCH_FLOOR, minHeight: TOUCH_FLOOR");
+	});
+	it("uses the same primary for field review and Send, without sending on review", () => {
+		expect(SCREEN).toContain(
+			'replyMode={reply ? (reply.review ? "field" : "review") : undefined}',
+		);
+		expect(SCREEN).toContain("onSend={composer.send}");
+		const hook = read("src/features/session/use-composer.ts").replace(
+			SPACE,
+			" ",
+		);
+		expect(hook).toContain("if (reply?.review) { reply.review(); return; }");
 	});
 	it("disables the retained Stop in place in both toolbar layouts", () => {
 		const composer = COMPOSER.replace(SPACE, " ");

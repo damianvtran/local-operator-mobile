@@ -8,7 +8,7 @@ import {
 	type PlotChart,
 	withUnit,
 } from "@/features/session/inline-chart-model";
-import type { InlineUi } from "@/features/session/inline-ui-parts";
+import type { InlineReply, InlineUi } from "@/features/session/inline-ui-parts";
 import { activeLocale, t } from "@/i18n";
 import { useTokenColor } from "@/ui/appearance";
 import { TEXT_END_CLASS } from "@/ui/direction";
@@ -26,6 +26,7 @@ export type InlineUiData = {
 	rows: string[][];
 	measures?: (Measure | null)[][];
 	chart?: PlotChart;
+	reply?: InlineReply;
 };
 
 const cell = (value: string | number | null) =>
@@ -37,6 +38,31 @@ const measure = (value: number, unit?: string) => withUnit(String(value), unit);
 export function inlineUiData(value: InlineUi): InlineUiData {
 	const { title } = value;
 	switch (value.type) {
+		case "actions":
+		case "preferences":
+			// Selection/copy gets the authored choices, not the reader's private
+			// edits. Only the live session host can make these parts interactive.
+			return {
+				title,
+				reply: value,
+				rows: [
+					...(value.description ? [[value.description]] : []),
+					...(value.type === "actions"
+						? value.items.map((item) =>
+								[
+									item.label,
+									item.description,
+									item.prompt ?? item.target,
+								].filter((s): s is string => !!s),
+							)
+						: value.fields.map((field) => [
+								field.label,
+								...(field.kind === "text"
+									? [field.placeholder ?? ""]
+									: field.options),
+							])),
+				],
+			};
 		case "table":
 		case "spreadsheet":
 			return {

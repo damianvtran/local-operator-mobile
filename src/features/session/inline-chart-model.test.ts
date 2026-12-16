@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { sansTextWidthDp } from "@/ui/components/list-row-meta";
 import {
 	axisText,
@@ -19,6 +19,7 @@ import {
 	labelWidth,
 	layoutXLabels,
 	niceTicks,
+	type PlotChart,
 	pieDiameterFor,
 	pieSlices,
 	plotHeightFor,
@@ -32,6 +33,16 @@ import {
 	withUnit,
 } from "./inline-chart-model";
 import type { InlineSeries } from "./inline-series";
+import type { Heatmap, InlineReply } from "./inline-ui-parts";
+
+it("keeps replies out of the chart model and renderer while retaining every plot family", () => {
+	type ModelInput = Parameters<typeof inlineChartModel>[0];
+	expectTypeOf<Extract<InlineReply, PlotChart>>().toBeNever();
+	expectTypeOf<ModelInput["type"]>().toEqualTypeOf<
+		"bar" | "line" | "pie" | "histogram" | "scatter" | "series"
+	>();
+	expectTypeOf<PlotChart>().toEqualTypeOf<ModelInput | Heatmap>();
+});
 
 const plot = (chart: InlineChart, height = 240): Cartesian => {
 	const model = inlineChartModel(chart, height);

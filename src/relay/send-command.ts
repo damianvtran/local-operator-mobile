@@ -202,6 +202,9 @@ export interface SendCommandInput {
 	/** Synchronous veto after preparation and before every POST, including a
 	 * reconciled op. Local to the attempt; never persisted or sent. */
 	beforeDispatch?: () => void;
+	/** Only a new submission has a revocable editor. Once dispatched, even
+	 * a reconciled op must keep the original durable delivery identity. */
+	beforeFirstDispatch?: () => void;
 	/** Per-attempt deadline for the command POST; omitted, the transport default
 	 *  applies. Deliberately NOT part of the payload identity: two attempts of one
 	 *  instruction with different budgets are still one instruction. */
@@ -455,8 +458,11 @@ async function runSend(input: SendCommandInput): Promise<SendResult> {
 	/* A child's instruction goes to the PARENT's command route: the slot key
 	 * (`sid#job`) is storage identity only (`wireSessionOf`). */
 	const wireSession = wireSessionOf(sessionId);
-	const deliver = (sent: ContinuationEnvelope) => {
-		input.beforeDispatch?.();
+	const deliver = (
+		sent: ContinuationEnvelope,
+		beforeDispatch = input.beforeDispatch,
+	) => {
+		beforeDispatch?.();
 		const common = {
 			command_id: sent.command_id,
 			text: sent.text,
@@ -493,18 +499,26 @@ async function runSend(input: SendCommandInput): Promise<SendResult> {
 					};
 		const photos =
 			!sent.child && sent.images?.length && client.photoUploadAvailable;
-		if (!photos && input.timeoutMs === undefined && !input.beforeDispatch)
+		if (!photos && input.timeoutMs === undefined && !beforeDispatch)
 			return client.command(wireSession, body);
 		return client.command(wireSession, body, {
 			timeoutMs: input.timeoutMs,
 			...(photos ? { stagedPhotos: sent.stagedPhotos === true } : {}),
-			...(input.beforeDispatch ? { beforeDispatch: input.beforeDispatch } : {}),
+			...(beforeDispatch ? { beforeDispatch } : {}),
 		});
 	};
 	try {
 		let ack: Awaited<ReturnType<typeof deliver>>;
 		try {
-			ack = await deliver(envelope);
+			ack = await deliver(
+				envelope,
+				input.beforeFirstDispatch
+					? () => {
+							input.beforeDispatch?.();
+							input.beforeFirstDispatch?.();
+						}
+					: input.beforeDispatch,
+			);
 		} catch (first) {
 			/* No reconciliation for a child: `prompt`↔`steer` is the PARENT's turn
 			 * state moving under the send. A child's `409 child_not_live` is the

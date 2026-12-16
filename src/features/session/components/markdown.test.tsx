@@ -12,7 +12,16 @@ import {
 	type ChecklistState,
 	createChecklist,
 } from "@/features/session/checklist";
+import {
+	type InlineReplies,
+	useInlineReplies,
+} from "@/features/session/inline-replies";
 import type { AssistantPart } from "@/features/session/inline-ui-parts";
+import {
+	LIVE_INLINE_UI,
+	withInlineUi,
+} from "@/features/session/live-inline-ui";
+import { reuseRows } from "@/features/session/row-identity";
 import { useStreamArrival } from "@/features/session/stream-arrival";
 import { t } from "@/i18n";
 import { installDomShim } from "@/testing/dom-shim";
@@ -22,6 +31,17 @@ import { TYPE_STEPS, type TypeStepName } from "@/ui/tokens.gen";
 // replaced. This proves dispatch/actions, not native layout (browser/device QA).
 const host = vi.hoisted(() => ({
 	tasks: new Map<string, { press?: () => void; checked?: boolean }>(),
+	buttons: new Map<
+		string,
+		{
+			press?: () => void;
+			checked?: boolean;
+			expanded?: boolean;
+			ariaChecked?: boolean;
+			ariaExpanded?: boolean;
+			disabled?: boolean;
+		}
+	>(),
 	links: [] as {
 		label: string;
 		press: (event: {
@@ -151,13 +171,24 @@ vi.mock("react-native", async () => {
 			children: ReactNode;
 			onLongPress?: () => void;
 			onPress?: () => void;
-			accessibilityState?: { checked?: boolean };
+			accessibilityState?: {
+				checked?: boolean;
+				expanded?: boolean;
+				disabled?: boolean;
+			};
 			"aria-checked"?: boolean;
 			"aria-expanded"?: boolean;
 			accessibilityLabel?: string;
 			accessible?: boolean;
 			accessibilityRole?: string;
 		}) => {
+			if (accessibilityLabel)
+				host.buttons.set(accessibilityLabel, {
+					press: onPress,
+					ariaChecked,
+					ariaExpanded: expanded,
+					...accessibilityState,
+				});
 			if (accessibilityRole === "checkbox" && accessibilityLabel)
 				host.tasks.set(accessibilityLabel, {
 					press: onPress,
@@ -233,6 +264,13 @@ vi.mock("react-native-svg", async () => {
 		Stop: node,
 	};
 });
+vi.mock("lucide-react-native", () => ({
+	Check: () => null,
+	Pencil: () => null,
+	ChevronUp: () => null,
+	ChevronDown: () => null,
+	X: () => null,
+}));
 vi.mock("expo-clipboard", () => ({
 	setStringAsync: vi.fn(async () => undefined),
 }));
@@ -255,6 +293,7 @@ vi.mock("@/features/session/table-scroll-hook", () => ({
 	forcedTableScroll: () => null,
 }));
 
+import { InlineReplyBar, InlineReplyHost } from "./inline-reply-card";
 import { inlineUiData, inlineUiPlainText } from "./inline-ui-preview";
 import { Markdown } from "./markdown";
 
@@ -790,6 +829,359 @@ describe("rendered assistant markdown dispatch", () => {
 		expect(inlineUiPlainText(inlineUiData(value))).toBe(
 			"Mixed units\n\tVolume\tLatency\nMonday\t17009 items\t-12.375 ms",
 		);
+	});
+
+	it("keeps touched selections when collapsed and recycled; the dock reopens the live card, not desktop actions", async () => {
+		await withWebMount(async ({ root, container }) => {
+			const row = {
+				id: "guide",
+				kind: "assistant",
+				final: true,
+				text: "Legacy",
+			} as TranscriptEntry;
+			const entries = withInlineUi(
+				{
+					version: 1,
+					messages: {
+						guide: {
+							version: 1,
+							text: "Before\n",
+							widgets: [
+								{
+									offset: 7,
+									payload: {
+										type: "preferences",
+										title: "Trip",
+										fields: [
+											{
+												kind: "single",
+												id: "pace",
+												label: "Pace",
+												options: ["Slow", "Busy"],
+											},
+											{
+												kind: "multi",
+												id: "themes",
+												label: "Themes",
+												options: ["Art", "Food"],
+												default: ["Food"],
+											},
+										],
+									},
+								},
+								{
+									offset: 7,
+									payload: {
+										type: "actions",
+										title: "Tools",
+										items: [{ label: "Look up", target: "browser" }],
+									},
+								},
+							],
+						},
+					},
+				},
+				[row],
+			);
+			let state: InlineReplies | undefined;
+			function Chat({
+				mounted,
+				blocked,
+			}: {
+				mounted: boolean;
+				blocked: boolean;
+			}) {
+				state = useInlineReplies("guide-session", entries, blocked);
+				return (
+					<InlineReplyHost.Provider value={{ replies: state, busy: false }}>
+						{mounted ? (
+							<Markdown
+								messageId={row.id}
+								text={row.text}
+								assistantParts={entries[0]?.[LIVE_INLINE_UI]}
+							/>
+						) : null}
+						<InlineReplyBar replies={state} busy={false} />
+					</InlineReplyHost.Provider>
+				);
+			}
+			const render = async (mounted: boolean, blocked = false) => {
+				host.buttons.clear();
+				await act(async () =>
+					root.render(<Chat mounted={mounted} blocked={blocked} />),
+				);
+			};
+			const press = async (name: string) => {
+				const button = host.buttons.get(name);
+				if (!button?.press || button.disabled)
+					throw new Error(`Missing enabled control ${name}`);
+				await act(async () => button.press?.());
+			};
+			await render(true);
+			expect(nodeText(container)).toContain(t("mobile.inline_reply.desktop"));
+			expect(state?.count).toBe(1);
+			await press("Pace: Busy");
+			await press("Themes: Art");
+			await press("Trip");
+			expect(host.buttons.get("Trip")).toMatchObject({
+				expanded: false,
+				ariaExpanded: false,
+			});
+			await render(false);
+			await press(t("mobile.inline_reply.pending", { count: 1 }));
+			expect(state?.reveal?.id).toBe(row.id);
+			await render(true);
+			expect(host.buttons.get("Trip")).toMatchObject({
+				expanded: true,
+				ariaExpanded: true,
+			});
+			expect(host.buttons.get("Pace: Busy")).toMatchObject({
+				checked: true,
+				ariaChecked: true,
+			});
+			expect(host.buttons.get("Pace: Slow")).toMatchObject({
+				checked: false,
+				ariaChecked: false,
+			});
+			expect(host.buttons.get("Themes: Art")).toMatchObject({
+				checked: true,
+				ariaChecked: true,
+			});
+			expect(host.buttons.get("Themes: Food")?.checked).toBe(true);
+			await render(true, true);
+			expect(host.buttons.get("Themes: Art")?.disabled).toBe(true);
+			expect(nodeText(container)).toContain(t("mobile.inline_reply.blocked"));
+			expect(host.open).not.toHaveBeenCalled();
+		});
+	});
+
+	it("keeps a reused SSE row interactive across history key order, but not an array revision", async () => {
+		await withWebMount(async ({ root }) => {
+			const row = {
+				id: "trip",
+				kind: "assistant",
+				final: true,
+				text: "Legacy",
+			} as TranscriptEntry;
+			const frame = (payload: unknown) =>
+				withInlineUi(
+					{
+						version: 1,
+						messages: {
+							trip: { version: 1, text: "", widgets: [{ offset: 0, payload }] },
+						},
+					},
+					[row],
+				);
+			const options = ["Slow", "Busy"];
+			const sse = frame({
+				fields: [
+					{
+						default: "Slow",
+						id: "pace",
+						kind: "single",
+						label: "Pace",
+						options,
+					},
+				],
+				title: "Trip",
+				type: "preferences",
+			});
+			const history = (choices: string[]) =>
+				frame({
+					type: "preferences",
+					title: "Trip",
+					fields: [
+						{
+							kind: "single",
+							label: "Pace",
+							options: choices,
+							id: "pace",
+							default: "Slow",
+						},
+					],
+				});
+			let state!: InlineReplies;
+			function Chat({ entries }: { entries: typeof sse }) {
+				state = useInlineReplies("trip", entries, false);
+				const reused = reuseRows(sse, entries);
+				return (
+					<InlineReplyHost.Provider value={{ replies: state, busy: false }}>
+						<Markdown
+							text={row.text}
+							messageId={row.id}
+							assistantParts={reused[0]?.[LIVE_INLINE_UI]}
+						/>
+					</InlineReplyHost.Provider>
+				);
+			}
+			await act(async () => root.render(<Chat entries={sse} />));
+			const [key] = state.cards.keys();
+			if (!key) throw new Error("Missing decoded card");
+			await act(async () => state.open({ key, kind: "review" }));
+			await act(async () => state.editor?.edit("Please include no stairs."));
+			const editor = state.editor;
+			host.buttons.clear();
+			const refreshed = history(options);
+			expect(reuseRows(sse, refreshed)).toBe(sse);
+			await act(async () => root.render(<Chat entries={refreshed} />));
+			expect(state.editor?.identity).toBe(editor?.identity);
+			expect(state.editor?.revision).toBe(editor?.revision);
+			expect(host.buttons.get("Pace: Slow")?.checked).toBe(true);
+			await act(async () => host.buttons.get("Pace: Slow")?.press?.());
+			expect(state.editor?.draft).toBe("Please include no stairs.");
+			expect(state.editor?.revision).toBe(editor?.revision);
+			await act(async () => host.buttons.get("Pace: Busy")?.press?.());
+			expect(state.editor?.revision).not.toBe(editor?.revision);
+			expect(state.editor?.draft).toBe(
+				"Trip:\n- Pace: Busy\n\nPlease include no stairs.",
+			);
+			await act(async () => editor?.accepted());
+			expect(state.count).toBe(1);
+			await act(async () =>
+				root.render(<Chat entries={history([...options].reverse())} />),
+			);
+			expect(state.editor).toBeNull();
+			expect(state.cards.has(key)).toBe(false);
+		});
+	});
+
+	it("updates answers alongside review edits and counts new field, review and prompt work again", async () => {
+		await withWebMount(async ({ root }) => {
+			const field = {
+				kind: "text" as const,
+				id: "note",
+				label: "Note",
+				default: "Museum",
+			};
+			const entries = withInlineUi(
+				{
+					version: 1,
+					messages: {
+						trip: {
+							version: 1,
+							text: "",
+							widgets: [
+								{
+									offset: 0,
+									payload: {
+										type: "preferences",
+										title: "Trip",
+										fields: [field],
+									},
+								},
+								{
+									offset: 0,
+									payload: {
+										type: "actions",
+										title: "Next",
+										items: [{ label: "Go", prompt: "Go" }],
+									},
+								},
+							],
+						},
+					},
+				},
+				[
+					{
+						id: "trip",
+						kind: "assistant",
+						final: true,
+						text: "Legacy",
+					} as TranscriptEntry,
+				],
+			);
+			let state!: InlineReplies;
+			function Chat() {
+				state = useInlineReplies("trip", entries, false);
+				return null;
+			}
+			await act(async () => root.render(<Chat />));
+			const [key, action] = state.cards.keys();
+			if (!key || !action) throw new Error("Missing decoded cards");
+			const review = () => act(async () => state.open({ key, kind: "review" }));
+			const prompt = () =>
+				act(async () =>
+					state.open({ key: action, kind: "prompt", index: 0, prompt: "Go" }),
+				);
+			await review();
+			const original = state.editor?.revision;
+			await act(async () =>
+				state.editor?.edit(`${state.editor.draft}\nPlease include no stairs.`),
+			);
+			expect(state.editor?.revision).not.toBe(original);
+			await act(async () => state.editor?.accepted());
+			expect(state.count).toBe(1);
+			await act(async () => state.open({ key, kind: "field", field }));
+			await act(async () => state.editor?.edit("Gallery"));
+			expect(state.count).toBe(2);
+			await act(async () => state.editor?.review?.());
+			expect(state.editor?.draft).toBe(
+				"Trip:\n- Note: Gallery\nPlease include no stairs.",
+			);
+			await act(async () => state.editor?.accepted());
+			await review();
+			await act(async () => state.editor?.edit("No stairs, please."));
+			expect(state.count).toBe(2);
+			await prompt();
+			await act(async () => state.editor?.accepted());
+			expect(state.count).toBe(1);
+			await prompt();
+			await act(async () => state.editor?.edit("Keep going"));
+			expect(state.count).toBe(2);
+		});
+	});
+
+	it("parks a put-back literal without a generated card, revokes on Ask or owner change", async () => {
+		await withWebMount(async ({ root }) => {
+			let replies!: InlineReplies;
+			function Chat({ blocked, scope }: { blocked: boolean; scope: string }) {
+				replies = useInlineReplies(scope, [], blocked);
+				return <InlineReplyBar replies={replies} busy={false} />;
+			}
+			const draw = (blocked = false, scope = "A") =>
+				act(async () => root.render(<Chat blocked={blocked} scope={scope} />));
+			await draw();
+			const restore = replies.restore;
+			await act(async () => {
+				expect(restore("local-1", "/compact", "dictated")).toBe(true);
+			});
+			expect(replies.cards.size).toBe(0);
+			expect(replies.editor).toMatchObject({
+				draft: "/compact",
+				path: "dictated",
+			});
+			const first = replies.editor;
+			await act(async () => replies.editor?.edit("/compact please"));
+			expect(replies.editor?.revision).not.toBe(first?.revision);
+			await act(async () => first?.accepted());
+			await draw(true);
+			expect(replies.editor).toBeNull();
+			expect(restore("local-2", "Blocked")).toBe(false);
+			await draw();
+			const reopen = () =>
+				act(async () =>
+					host.buttons
+						.get(t("mobile.inline_reply.pending", { count: 1 }))
+						?.press?.(),
+				);
+			await reopen();
+			expect(replies.editor?.draft).toBe("/compact please");
+			await act(async () =>
+				host.buttons.get(t("mobile.inline_reply.close"))?.press?.(),
+			);
+			expect(replies.editor).toBeNull();
+			await reopen();
+			await act(async () => replies.editor?.accepted());
+			expect(replies.count).toBe(0);
+			await act(async () => {
+				expect(restore("local-2", "Other")).toBe(true);
+			});
+			await draw(false, "B");
+			expect(restore("old-scope", "Old")).toBe(false);
+			expect(replies.count).toBe(0);
+			expect(replies.editor).toBeNull();
+		});
 	});
 
 	it("keeps a negotiated chart open and unfaded through the matching final", async () => {

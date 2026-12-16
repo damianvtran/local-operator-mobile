@@ -1,0 +1,58 @@
+{
+	"mobile.inline_reply.pending": {
+		"role": "button",
+		"note": "Compact button that opens the reply cards. {count} is the number of cards still awaiting a reply, not the number of answers already sent. Keep the label short and the middle dot before the count."
+	},
+	"mobile.inline_reply.previous": {
+		"role": "button",
+		"note": "Accessible name of the control that moves to the preceding reply card, not to the previous question on this card. Use reading order, not a physical direction."
+	},
+	"mobile.inline_reply.next": {
+		"role": "button",
+		"note": "Accessible name of the control that moves to the following reply card, not to the next question on this card. Use reading order, not a physical direction."
+	},
+	"mobile.inline_reply.close": {
+		"role": "button",
+		"note": "Returns to the reader’s original unsent message in the composer. This is navigation, not a command to send the reply or discard the draft."
+	},
+	"mobile.inline_reply.reviewing": {
+		"role": "heading",
+		"note": "Heading while the reader reviews a reply in the composer. {title} is the card title supplied by the agent, not a person’s name. Keep it intact."
+	},
+	"mobile.inline_reply.review": {
+		"role": "button",
+		"note": "Brings the answers together for review in the composer. This step does not send them or ask the reader to approve a request."
+	},
+	"mobile.inline_reply.add_text": {
+		"role": "button",
+		"note": "Opens text entry for a question with no written answer yet. Keep this distinct from editing an existing answer and from sending."
+	},
+	"mobile.inline_reply.edit_text": {
+		"role": "button",
+		"note": "Reopens a written answer for editing. Does not submit it. Use the same word for answer as on the add button."
+	},
+	"mobile.inline_reply.optional": {
+		"role": "meta",
+		"note": "Short label on a question that the reader may leave unanswered. It describes the question, not a choice in the list."
+	},
+	"mobile.inline_reply.desktop": {
+		"role": "meta",
+		"note": "Short label for an interaction available on the computer, not on the phone. Desktop means the desktop app, not a type of hardware."
+	},
+	"mobile.inline_reply.multi": {
+		"role": "help",
+		"note": "Short instruction for a multiple-choice list. More than one option is allowed, not required. Contrast with the single-choice instruction."
+	},
+	"mobile.inline_reply.single": {
+		"role": "help",
+		"note": "Short instruction for a list that allows only one selection. Whether the reader can skip the question is shown separately."
+	},
+	"mobile.inline_reply.staged": {
+		"role": "help",
+		"note": "Accessibility hint: tapping puts the reply in the composer for editing. It never sends it. Sending requires a separate action; editing is not compulsory."
+	},
+	"mobile.inline_reply.blocked": {
+		"role": "status",
+		"note": "A separate request awaiting the reader’s answer takes priority over this reply. Tell the reader what to do first without implying they must approve it. Full sentence."
+	}
+}

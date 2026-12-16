@@ -137,6 +137,14 @@ vi.mock("react-native-svg", () => {
 	};
 });
 
+// The real Markdown tree imports reply icons even when rendering only mentions.
+vi.mock("lucide-react-native", () => ({
+	Check: () => null,
+	Pencil: () => null,
+	ChevronUp: () => null,
+	ChevronDown: () => null,
+	X: () => null,
+}));
 vi.mock("expo-clipboard", () => ({
 	setStringAsync: vi.fn(async () => true),
 }));

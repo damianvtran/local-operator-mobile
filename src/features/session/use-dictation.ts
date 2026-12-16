@@ -128,7 +128,9 @@ export interface DictationInput {
 	onUnauthorized?: (error: unknown) => void;
 }
 
-export const useDictation = (input: DictationInput): DictationState => {
+export const useDictation = (
+	input: DictationInput,
+): DictationState & { isLive: () => boolean } => {
 	const {
 		endpoints,
 		capabilities,
@@ -480,8 +482,15 @@ export const useDictation = (input: DictationInput): DictationState => {
 		[clearTimers],
 	);
 
+	// Send and an earlier acknowledgement can race a mic press before React
+	// paints its first recording frame. Consult the machine, not that frame.
+	const isLive = useCallback(
+		() => (forced ?? snapshotRef.current).phase !== "idle",
+		[forced],
+	);
 	const activeSnapshot = forced ?? snapshot;
 	return {
+		isLive,
 		micVisible,
 		micSetup,
 		phase: activeSnapshot.phase,
