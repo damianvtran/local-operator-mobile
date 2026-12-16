@@ -271,6 +271,7 @@
 	"mobile.team_bridge.crossing.member_with_org": "{name} · {org}",
 	"mobile.team_bridge.crossing.reject": "Отклонить",
 	"mobile.team_bridge.crossing.release": "Передать агентам",
+	"mobile.team_bridge.crossing.section_external": "Внешние каналы",
 	"mobile.team_bridge.crossing.section_inbound": "Задержанные входящие сообщения",
 	"mobile.team_bridge.crossing.section_inbound_empty": "Нет задержанных внешних сообщений.",
 	"mobile.team_bridge.crossing.section_outbound": "Исходящие одобрения общих каналов",

@@ -271,6 +271,7 @@
 	"mobile.team_bridge.crossing.member_with_org": "{name} · {org}",
 	"mobile.team_bridge.crossing.reject": "Từ chối",
 	"mobile.team_bridge.crossing.release": "Chuyển cho tác nhân",
+	"mobile.team_bridge.crossing.section_external": "Kênh bên ngoài",
 	"mobile.team_bridge.crossing.section_inbound": "Tin nhắn đến đang giữ",
 	"mobile.team_bridge.crossing.section_inbound_empty": "Không có tin nhắn bên ngoài đang giữ.",
 	"mobile.team_bridge.crossing.section_outbound": "Phê duyệt gửi đi trên kênh dùng chung",

@@ -809,6 +809,12 @@ export function BridgeDirectory({
 										? t("mobile.team_bridge.list.channels_empty")
 										: "",
 								)}
+								{sections.externalChannels.length > 0 && (
+									<>
+										{heading(t("mobile.team_bridge.crossing.section_external"))}
+										{conversationRows(sections.externalChannels, "")}
+									</>
+								)}
 								{heading(t("mobile.team_bridge.list.groups"))}
 								{conversationRows(
 									sections.groups,

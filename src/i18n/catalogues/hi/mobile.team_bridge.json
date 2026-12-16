@@ -271,6 +271,7 @@
 	"mobile.team_bridge.crossing.member_with_org": "{name} · {org}",
 	"mobile.team_bridge.crossing.reject": "अस्वीकृत करें",
 	"mobile.team_bridge.crossing.release": "एजेंटों को भेजें",
+	"mobile.team_bridge.crossing.section_external": "बाहरी चैनल",
 	"mobile.team_bridge.crossing.section_inbound": "रोके गए आने वाले संदेश",
 	"mobile.team_bridge.crossing.section_inbound_empty": "कोई रोका गया बाहरी संदेश नहीं है।",
 	"mobile.team_bridge.crossing.section_outbound": "साझा चैनल से भेजने की स्वीकृतियाँ",

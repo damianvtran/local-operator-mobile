@@ -230,6 +230,9 @@ const BUILTIN_ORDER = ["humans", "agents"];
 
 export type Sections = {
 	channels: Conversation[];
+	/** Cross-organization external channels (`external === true`), separated from
+	 *  internal channels so the directory renders them under their own section. */
+	externalChannels: Conversation[];
 	groups: Conversation[];
 	/** DMs the directory will not paint (a person no longer listed, an agent DM
 	 *  with no chief-of-staff row). Listed so a conversation is never hidden. */
@@ -239,20 +242,23 @@ export type Sections = {
 /**
  * Split one organization's conversations into Slack's sections.
  *
- * Built-ins lead the channels in a fixed order; everything else keeps the hub's
- * activity order. Archived rows are left out: they are history put away, not a
- * live thread. DMs go to `directs` and the screen folds the ones a People or
- * Chiefs-of-staff row already represents (`dmWithPerson`, `dmWithAgent`).
+ * Built-ins lead the internal channels in a fixed order; external channels are
+ * split into `externalChannels` while keeping the hub's activity order. Archived
+ * rows are left out: they are history put away, not a live thread. DMs go to
+ * `directs` and the screen folds the ones a People or Chiefs-of-staff row
+ * already represents (`dmWithPerson`, `dmWithAgent`).
  */
 export function sections(rows: readonly Conversation[]): Sections {
 	const builtins: Conversation[] = [];
 	const channels: Conversation[] = [];
+	const externalChannels: Conversation[] = [];
 	const groups: Conversation[] = [];
 	const directs: Conversation[] = [];
 	for (const row of rows) {
 		if (row.status === "archived") continue;
 		if (row.kind === "channel") {
-			if (row.builtin && BUILTIN_ORDER.includes(row.builtin))
+			if (isExternalConversation(row)) externalChannels.push(row);
+			else if (row.builtin && BUILTIN_ORDER.includes(row.builtin))
 				builtins.push(row);
 			else channels.push(row);
 		} else if (row.kind === "group") groups.push(row);
@@ -263,7 +269,12 @@ export function sections(rows: readonly Conversation[]): Sections {
 			BUILTIN_ORDER.indexOf(a.builtin as string) -
 			BUILTIN_ORDER.indexOf(b.builtin as string),
 	);
-	return { channels: [...builtins, ...channels], groups, directs };
+	return {
+		channels: [...builtins, ...channels],
+		externalChannels,
+		groups,
+		directs,
+	};
 }
 
 /** Most recent activity first; id breaks ties so the order is stable. */

@@ -497,13 +497,13 @@ describe("TeamBridgeApprovalsScreen", () => {
 		expect(host.testIDs.has(SURFACE.teamBridgeApprovalsRequests)).toBe(true);
 		expect(host.testIDs.has(SURFACE.teamBridgeApprovalsOutbound)).toBe(true);
 		expect(host.testIDs.has(SURFACE.teamBridgeApprovalsInbound)).toBe(true);
-		expect(host.texts).toContain("Shared channel requests");
-		expect(host.texts).toContain("Outbound shared channel approvals");
+		expect(host.texts).toContain("External channel requests");
+		expect(host.texts).toContain("Outbound external channel approvals");
 		expect(host.texts).toContain("Inbound held messages");
 		expect(host.texts).toContain("Partner Co");
 		expect(host.texts).toContain("Aida · claude-code");
 
-		// 1. Rename local channel and accept shared channel request.
+		// 1. Rename local channel and accept external channel request.
 		await act(async () => {
 			host.inputs.get(teamBridgeCrossingRequestId("bcr_1", "name"))?.(
 				"my-launch",
@@ -567,7 +567,7 @@ describe("TeamBridgeApprovalsScreen", () => {
 		).toBe(true);
 		expect(host.texts).toContain("Eligible organization required to accept");
 
-		// Web: exposes per-request Radient Console 30-day no-card trial button.
+		// Web: exposes per-request Radient Console 30-day no-card trial button and clean external channel terms copy.
 		host.platformOs = "web";
 		await act(async () => root.unmount());
 		root = createRoot(dom.container as Element);
@@ -575,6 +575,9 @@ describe("TeamBridgeApprovalsScreen", () => {
 		expect(
 			host.testIDs.has(teamBridgeCrossingRequestId("bcr_1", "trial")),
 		).toBe(true);
+		expect(host.texts).toContain(
+			"Start your 30-day free trial (no card required) and accept the external channel terms in Radient Console, then return here to accept this request.",
+		);
 		await act(async () => {
 			host.presses.get(teamBridgeCrossingRequestId("bcr_1", "trial"))?.();
 		});
@@ -658,7 +661,7 @@ describe("TeamBridgeApprovalsScreen", () => {
 				}),
 			),
 		).toBe(
-			"You are already in this shared channel through another organization.",
+			"You are already in this external channel through another organization.",
 		);
 		expect(
 			isAlreadyDecidedError(

@@ -429,7 +429,7 @@ describe("Crossing thread & reply-thread regressions (MAJOR-3, D2, D3, D4)", () 
 		expect(host.testIDs.has(SURFACE.teamBridgeInactiveNotice)).toBe(true);
 		expect(host.testIDs.has(CONTROL.teamBridgeInactiveConsole)).toBe(false);
 		expect(host.texts).toContain(
-			"This shared channel is inactive. Manage your organization in the Radient Console to resume messaging.",
+			"This external channel is inactive. Manage your organization in the Radient Console to resume messaging.",
 		);
 
 		host.platformOs = "web";
@@ -438,6 +438,9 @@ describe("Crossing thread & reply-thread regressions (MAJOR-3, D2, D3, D4)", () 
 		await mount(<TeamBridgeThreadScreen />);
 		expect(host.actions.loadThread).not.toHaveBeenCalled();
 		expect(host.testIDs.has(CONTROL.teamBridgeInactiveConsole)).toBe(true);
+		expect(host.texts).toContain(
+			"Inactive. Subscribe in Radient Console to resume posting in this external channel.",
+		);
 		await act(async () => {
 			host.presses.get(CONTROL.teamBridgeInactiveConsole)?.();
 		});
@@ -449,7 +452,8 @@ describe("Crossing thread & reply-thread regressions (MAJOR-3, D2, D3, D4)", () 
 	it("keeps the external channel composer placeholder compact without unbounded org names (D2)", async () => {
 		host.conversations = [activeExternalConversation];
 		await mount(<TeamBridgeThreadScreen />);
-		expect(host.composerPlaceholder).toBe("Message shared channel");
+		expect(host.texts).toContain("External channel · Partner Co");
+		expect(host.composerPlaceholder).toBe("Message external channel");
 	});
 
 	it("holds back reply composer on cold open and blocks reply polling with Strict Lock cues (D3)", async () => {

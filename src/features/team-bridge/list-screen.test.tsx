@@ -1,0 +1,422 @@
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { conversation as makeConversation } from "@/team-bridge/__tests__/fixtures";
+import type { Conversation } from "@/team-bridge/contract";
+import { type DomShim, installDomShim } from "@/testing/dom-shim";
+import { CONTROL, teamBridgeConversationId } from "@/ui/a11y";
+
+type OrderedEvent =
+	| { kind: "section"; label: string }
+	| {
+			kind: "row";
+			testID: string;
+			accessibilityLabel?: string;
+			selected?: boolean;
+			ariaCurrent?: string;
+	  };
+
+const host = vi.hoisted(() => ({
+	platformOs: "ios" as "ios" | "android" | "web",
+	pathname: "/team-bridge",
+	conversations: [] as Conversation[],
+	conversationsState: "ready" as "idle" | "loading" | "ready" | "error",
+	crossingPendingCount: 0,
+	order: [] as OrderedEvent[],
+	texts: [] as string[],
+	badges: [] as string[],
+	presses: new Map<string, () => void>(),
+	openTarget: vi.fn(),
+	routerPush: vi.fn(),
+	loadOrganization: vi.fn(async () => undefined),
+}));
+
+vi.mock("expo-router", () => ({
+	useGlobalSearchParams: () => ({}),
+	usePathname: () => host.pathname,
+	useRouter: () => ({
+		push: host.routerPush,
+		replace: vi.fn(),
+		back: vi.fn(),
+		canGoBack: () => false,
+	}),
+}));
+
+vi.mock("lucide-react-native", () => ({
+	AtSign: () => null,
+	BellOff: () => null,
+	ChevronRight: () => null,
+	ChevronsUpDown: () => null,
+	Globe: () => null,
+	Hash: () => null,
+	Lock: () => null,
+	ShieldAlert: () => null,
+	Users: () => null,
+}));
+
+vi.mock("react-native", () => ({
+	Platform: {
+		get OS() {
+			return host.platformOs;
+		},
+	},
+	RefreshControl: () => null,
+	ScrollView: ({ children }: { children?: ReactNode }) => children ?? null,
+	View: ({ children }: { children?: ReactNode }) => children ?? null,
+	Text: ({ children }: { children?: ReactNode }) => {
+		if (typeof children === "string") host.texts.push(children);
+		return children ?? null;
+	},
+	Pressable: ({
+		children,
+		testID,
+		accessibilityLabel,
+		accessibilityState,
+		"aria-current": ariaCurrent,
+		onPress,
+	}: {
+		children?: ReactNode | ((state: { pressed: boolean }) => ReactNode);
+		testID?: string;
+		accessibilityLabel?: string;
+		accessibilityState?: { selected?: boolean };
+		"aria-current"?: string;
+		onPress?: () => void;
+	}) => {
+		if (testID?.startsWith("team-bridge-conversation-")) {
+			host.order.push({
+				kind: "row",
+				testID,
+				accessibilityLabel,
+				selected: accessibilityState?.selected,
+				ariaCurrent,
+			});
+		}
+		if (testID && onPress) host.presses.set(testID, onPress);
+		return typeof children === "function"
+			? children({ pressed: false })
+			: (children ?? null);
+	},
+}));
+
+vi.mock("@/community/flag", () => ({
+	communityEnabled: () => false,
+}));
+vi.mock("@/features/community/opening", () => ({
+	CommunityOpening: () => null,
+}));
+vi.mock("@/features/team-bridge/avatar-viewport-context", () => ({
+	AvatarViewportProvider: ({ children }: { children?: ReactNode }) =>
+		children ?? null,
+}));
+vi.mock("@/team-bridge/last-target", () => ({
+	directoryMark: (openRoute: unknown) => ({
+		route: openRoute,
+		current: Boolean(openRoute),
+	}),
+	recallTeamBridgeTarget: () => null,
+}));
+vi.mock("@/team-bridge/provider", () => ({
+	useTeamBridge: () => ({
+		hub: {},
+		actions: { loadOrganization: host.loadOrganization },
+	}),
+	useTeamBridgeState: <T,>(selector: (state: Record<string, unknown>) => T) =>
+		selector({
+			gate: "open",
+			selfAccountId: "acct_me",
+			selectedTenantId: "tnt_a",
+			crossingPendingCount: host.crossingPendingCount,
+			organizations: [
+				{ tenantId: "tnt_a", name: "Acme", readOnly: false, unread: 0 },
+			],
+			orgs: {
+				tnt_a: {
+					conversations: host.conversations,
+					conversationsState: host.conversationsState,
+					people: [],
+					peopleState: "ready",
+				},
+			},
+			blocked: new Map(),
+		}),
+}));
+vi.mock("@/ui/appearance", () => ({
+	useTokenColor: () => "#000000",
+}));
+vi.mock("@/ui/components/avatar", () => ({
+	initialsOf: (value: string) => value.slice(0, 2).toUpperCase(),
+}));
+vi.mock("@/ui/components/badge", () => ({
+	Badge: ({ label }: { label: string }) => {
+		host.badges.push(label);
+		host.texts.push(label);
+		return label;
+	},
+}));
+vi.mock("@/ui/components/button", () => ({
+	Button: ({ label }: { label: string }) => {
+		host.texts.push(label);
+		return null;
+	},
+}));
+vi.mock("@/ui/components/screen", () => ({
+	Screen: ({ children }: { children?: ReactNode }) => children ?? null,
+}));
+vi.mock("@/ui/components/section-header", () => ({
+	SectionHeader: ({ label }: { label: string }) => {
+		host.order.push({ kind: "section", label });
+		host.texts.push(label);
+		return label;
+	},
+}));
+vi.mock("@/ui/components/skeleton", () => ({
+	Skeleton: () => null,
+}));
+vi.mock("@/ui/direction", () => ({
+	TEXT_END_CLASS: "text-right",
+}));
+vi.mock("@/ui/layout", () => ({
+	TOUCH_FLOOR: 44,
+}));
+vi.mock("./block-controls", () => ({
+	ManageBlocks: () => null,
+}));
+vi.mock("./default-on-notice-banner", () => ({
+	DefaultOnNoticeBanner: () => null,
+}));
+vi.mock("./embedded", () => ({
+	useEmbeddedBridge: () => null,
+}));
+vi.mock("./gate", () => ({
+	BridgeBack: () => null,
+	BridgeGate: ({ children }: { children?: ReactNode }) => children ?? null,
+}));
+vi.mock("./last-target-hooks", () => ({
+	useRestoreLastTarget: () => undefined,
+}));
+vi.mock("./org-switcher-sheet", () => ({
+	OrgSwitcherSheet: () => null,
+}));
+vi.mock("./profile-card", () => ({
+	PersonAvatar: () => null,
+	ProfileAvatarButton: () => null,
+	ProfileSheet: () => null,
+	useOpenTarget: () => host.openTarget,
+}));
+vi.mock("./thread-chrome", () => ({
+	BridgeThreadTitle: () => null,
+}));
+
+const { BridgeDirectory } = await import("./list-screen");
+
+const internalHumans = makeConversation({
+	id: "bcv_humans",
+	tenant_id: "tnt_a",
+	name: "humans",
+	builtin: "humans",
+});
+const internalDesign = makeConversation({
+	id: "bcv_design",
+	tenant_id: "tnt_a",
+	name: "design",
+});
+const externalLaunch = makeConversation({
+	id: "bcv_ext_launch",
+	tenant_id: "tnt_a",
+	name: "partner-launch",
+	external: true,
+	unread_count: 3,
+	tenant_access_state: "active",
+	tenant_can_post: true,
+	connected_tenants: [
+		{
+			tenant_id: "tnt_a",
+			tenant_name: "Acme",
+			role: "host",
+			status: "active",
+			is_self: true,
+		},
+		{
+			tenant_id: "tnt_b",
+			tenant_name: "Partner Co",
+			role: "member",
+			status: "active",
+			is_self: false,
+		},
+	],
+});
+const externalStrictLock = makeConversation({
+	id: "bcv_ext_locked",
+	tenant_id: "tnt_a",
+	name: "vendor-ops",
+	external: true,
+	tenant_access_state: "inactive_plan_required",
+	tenant_can_post: false,
+	connected_tenants: [
+		{
+			tenant_id: "tnt_a",
+			tenant_name: "Acme",
+			role: "member",
+			status: "inactive",
+			is_self: true,
+		},
+		{
+			tenant_id: "tnt_c",
+			tenant_name: "Vendor Corp",
+			role: "host",
+			status: "active",
+			is_self: false,
+		},
+	],
+});
+const groupLaunch = makeConversation({
+	id: "bcv_grp_1",
+	tenant_id: "tnt_a",
+	kind: "group",
+	name: "launch-crew",
+});
+
+let dom: DomShim;
+let root: ReturnType<typeof createRoot>;
+
+async function mountDirectory(onBeforeOpen?: () => void) {
+	host.order.length = 0;
+	host.texts.length = 0;
+	host.badges.length = 0;
+	host.presses.clear();
+	await act(async () => {
+		root.render(<BridgeDirectory onBeforeOpen={onBeforeOpen} />);
+	});
+}
+
+beforeEach(() => {
+	vi.clearAllMocks();
+	host.platformOs = "ios";
+	host.pathname = "/team-bridge";
+	host.conversations = [];
+	host.conversationsState = "ready";
+	host.crossingPendingCount = 0;
+	dom = installDomShim();
+	root = createRoot(dom.container as Element);
+});
+
+afterEach(async () => {
+	await act(async () => root.unmount());
+	dom.dispose();
+});
+
+describe("BridgeDirectory External channels section", () => {
+	it("renders a dedicated External channels section directly below Channels with badges, partner detail, unread counts, and selection", async () => {
+		const onBeforeOpen = vi.fn();
+		host.pathname = "/team-bridge/tnt_a/bcv_ext_launch";
+		host.crossingPendingCount = 2;
+		host.conversations = [
+			externalLaunch,
+			internalDesign,
+			internalHumans,
+			externalStrictLock,
+			groupLaunch,
+		];
+
+		await mountDirectory(onBeforeOpen);
+
+		// Visual order: Channels -> internal channels -> External channels -> external channels -> Groups -> group.
+		const sequence = host.order.map((entry) =>
+			entry.kind === "section" ? `SECTION:${entry.label}` : entry.testID,
+		);
+		expect(sequence).toEqual([
+			"SECTION:Channels",
+			teamBridgeConversationId("bcv_humans"),
+			teamBridgeConversationId("bcv_design"),
+			"SECTION:External channels",
+			teamBridgeConversationId("bcv_ext_launch"),
+			teamBridgeConversationId("bcv_ext_locked"),
+			"SECTION:Groups",
+			teamBridgeConversationId("bcv_grp_1"),
+			"SECTION:People",
+			"SECTION:Chiefs of staff",
+		]);
+
+		// Selected external row carries selection state, External badge, Connected with partner detail, and unread count.
+		const extRow = host.order.find(
+			(entry) =>
+				entry.kind === "row" &&
+				entry.testID === teamBridgeConversationId("bcv_ext_launch"),
+		);
+		expect(extRow).toMatchObject({
+			kind: "row",
+			selected: true,
+			ariaCurrent: "page",
+		});
+		if (extRow?.kind === "row") {
+			expect(extRow.accessibilityLabel).toContain("partner-launch");
+			expect(extRow.accessibilityLabel).toContain("External");
+			expect(extRow.accessibilityLabel).toContain("Connected with Partner Co");
+			expect(extRow.accessibilityLabel).toContain("3 unread");
+		}
+		expect(host.texts).toContain("Connected with Partner Co");
+		expect(host.texts).toContain("3");
+		expect(host.badges).toContain("External");
+
+		// Native iOS Strict Lock row stays store-safe ("Inactive", no Subscribe/billing copy).
+		expect(host.texts).toContain("Inactive");
+		expect(host.texts).not.toContain("Inactive — Subscribe in Radient Console");
+
+		// Pending approvals banner uses updated External channels copy.
+		expect(host.texts).toContain("2 pending external channel approvals");
+		expect(host.presses.has(CONTROL.teamBridgeApprovalsBanner)).toBe(true);
+
+		// Tapping an external row calls onBeforeOpen before routing.
+		await act(async () => {
+			host.presses.get(teamBridgeConversationId("bcv_ext_launch"))?.();
+		});
+		expect(onBeforeOpen).toHaveBeenCalledTimes(1);
+		expect(host.openTarget).toHaveBeenCalledWith({
+			kind: "conversation",
+			tenantId: "tnt_a",
+			conversationId: "bcv_ext_launch",
+		});
+	});
+
+	it("omits the External channels section when no active external channels exist", async () => {
+		host.conversations = [
+			internalHumans,
+			internalDesign,
+			makeConversation({
+				...externalLaunch,
+				id: "bcv_ext_archived",
+				status: "archived",
+			}),
+			groupLaunch,
+		];
+
+		await mountDirectory();
+
+		const sectionLabels = host.order
+			.filter((entry) => entry.kind === "section")
+			.map((entry) => entry.label);
+		expect(sectionLabels).toEqual([
+			"Channels",
+			"Groups",
+			"People",
+			"Chiefs of staff",
+		]);
+		expect(sectionLabels).not.toContain("External channels");
+	});
+
+	it("keeps Channels empty state above External channels when only external channels exist", async () => {
+		host.conversations = [externalLaunch];
+		await mountDirectory();
+
+		const sequence = host.order.map((entry) =>
+			entry.kind === "section" ? `SECTION:${entry.label}` : entry.testID,
+		);
+		expect(sequence.slice(0, 4)).toEqual([
+			"SECTION:Channels",
+			"SECTION:External channels",
+			teamBridgeConversationId("bcv_ext_launch"),
+			"SECTION:Groups",
+		]);
+		expect(host.texts).toContain("No channels yet.");
+	});
+});
