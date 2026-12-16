@@ -342,6 +342,27 @@ describe("a resting mic line in the session composer (issue #323)", () => {
 describe("inline replies in the primary composer", () => {
 	const photo = { mime_type: "image/png", data_b64: "Yg==" };
 	const prompt = "/compact $report";
+	const action = {
+		offset: 0,
+		payload: {
+			type: "actions",
+			title: "Next",
+			items: [{ label: "Shorten", prompt }],
+		},
+	};
+	const row = {
+		id: "answer",
+		kind: "assistant",
+		final: true,
+		text: "Legacy",
+	} as TranscriptEntry;
+	const twins = withInlineUi(
+		{
+			version: 1,
+			messages: { answer: { version: 1, text: "", widgets: [action, action] } },
+		},
+		[row],
+	);
 	const cards = withInlineUi(
 		{
 			version: 1,
@@ -350,14 +371,7 @@ describe("inline replies in the primary composer", () => {
 					version: 1,
 					text: "",
 					widgets: [
-						{
-							offset: 0,
-							payload: {
-								type: "actions",
-								title: "Next",
-								items: [{ label: "Shorten", prompt }],
-							},
-						},
+						action,
 						{
 							offset: 0,
 							payload: {
@@ -379,32 +393,25 @@ describe("inline replies in the primary composer", () => {
 				},
 			},
 		},
-		[
-			{
-				id: "answer",
-				kind: "assistant",
-				final: true,
-				text: "Legacy",
-			} as TranscriptEntry,
-		],
+		[row],
 	);
 	let replies: InlineReplies;
 	function ReplyHost({
 		client,
 		blocked,
 		owner,
-		corrected,
+		entries = cards,
 		stored,
 	}: {
 		client: RelayEndpoints;
 		blocked: boolean;
 		owner: string;
-		corrected?: boolean;
+		entries?: typeof cards;
 		stored?: boolean;
 	}) {
 		const [draft, setDraft] = useState("Book 2 tickets");
 		const [images, setImages] = useState<PromptImage[]>([photo]);
-		replies = useInlineReplies(owner, corrected ? [] : cards, blocked);
+		replies = useInlineReplies(owner, entries, blocked);
 		composer = useComposer({
 			sessionId: SID,
 			source: {
@@ -431,15 +438,22 @@ describe("inline replies in the primary composer", () => {
 		});
 		return null;
 	}
-	const draw = (client: RelayEndpoints, blocked = false, owner = SID) =>
+	const draw = (
+		client: RelayEndpoints,
+		blocked = false,
+		owner = SID,
+		entries = cards,
+	) =>
 		act(async () =>
-			root?.render(createElement(ReplyHost, { client, blocked, owner })),
+			root?.render(
+				createElement(ReplyHost, { client, blocked, owner, entries }),
+			),
 		);
-	const stage = () =>
+	const stage = (key = [...replies.cards.keys()][0] as string) =>
 		act(async () =>
 			replies.open({
 				kind: "prompt",
-				key: [...replies.cards.keys()][0] as string,
+				key,
 				index: 0,
 				prompt,
 			}),
@@ -531,11 +545,19 @@ describe("inline replies in the primary composer", () => {
 			const attempts = commands.length;
 			await act(async () => c().putBack(id));
 			expect(pendingEchoFor(SID, id)).toBeUndefined();
+			expect(replies.count).toBe(2);
+			expect(c().draft).toBe(prompt);
+			await act(async () => replies.open());
+			await act(async () => replies.step(-1));
 			expect(c().draft).toBe(prompt);
 			expect(c().images).toEqual([]);
 			expect(commands).toHaveLength(attempts);
 			await act(async () => c().send());
 			expect(commands).toHaveLength(attempts + 1);
+			expect(replies.count).toBe(1);
+			expect(
+				replies.progress([...replies.cards.keys()][0] as string).answered,
+			).toBe(true);
 			for (const body of commands) {
 				expect(body).toMatchObject({ op: "prompt", text: prompt });
 				expect(body).not.toHaveProperty("literalReply");
@@ -546,6 +568,127 @@ describe("inline replies in the primary composer", () => {
 			expect(c().images).toEqual(empty ? [] : [photo]);
 		},
 	);
+
+	const refusal = () =>
+		new RelayError("rejected", "not admitted", {
+			status: 422,
+			envelope: "clear",
+		});
+
+	it("reopens the exact twin after foreground refusal, even if the literal fails again", async () => {
+		const pending = Promise.withResolvers<void>();
+		const { client, commands } = fakeClient(async (attempt) => {
+			if (attempt === 1) await pending.promise;
+			if (attempt === 2) throw new RelayError("transport", "response dropped");
+			if (attempt === 1 || attempt === 3) throw refusal();
+		});
+		await draw(client, false, SID, twins);
+		const [peer, origin] = replies.cards.keys();
+		if (!peer || !origin) throw new Error("Missing identical actions");
+		await stage(origin);
+		await act(async () => c().send());
+		await draw(client, true, SID, twins);
+		await act(async () => pending.resolve());
+		await draw(client, false, SID, twins);
+		await act(async () => c().putBack(String(commands[0]?.command_id)));
+		expect(replies.count).toBe(2);
+		await act(async () => c().setDraft(`${prompt} please`));
+		await act(async () => replies.open());
+		await act(async () => replies.step(-1));
+		expect(c().draft).toBe(`${prompt} please`);
+		await act(async () => c().send());
+		await act(async () => outbox.retryNow(SID));
+		expect(commands[2]).toEqual(commands[1]);
+		await act(async () => c().putBack(String(commands[1]?.command_id)));
+		expect(replies.count).toBe(2);
+		expect(c().draft).toBe(`${prompt} please`);
+		await act(async () => c().send());
+		expect(commands).toHaveLength(4);
+		expect(commands[3]).toMatchObject({
+			op: "prompt",
+			text: `${prompt} please`,
+		});
+		expect(replies.count).toBe(1);
+		expect(replies.progress(origin).answered).toBe(true);
+		expect(replies.progress(peer).answered).toBeFalsy();
+		expect(c().draft).toBe("Book 2 tickets");
+		expect(c().images).toEqual([photo]);
+	});
+
+	it.each([
+		"retyped",
+		"later edit",
+		"replacement",
+		"owner",
+		"remount",
+		"another command",
+	])(
+		"keeps a separate literal when the origin is no longer current: %s",
+		async (event) => {
+			const { client, commands } = fakeClient((attempt) => {
+				if (attempt === 1)
+					throw new RelayError("transport", "response dropped");
+				if (attempt === 2 || (event === "another command" && attempt === 3))
+					throw refusal();
+			});
+			await draw(client, false, SID, twins);
+			const origin = [...replies.cards.keys()][1] as string;
+			await stage(origin);
+			await act(async () => c().send());
+			await act(async () => outbox.retryNow(SID));
+			if (event === "retyped") {
+				await act(async () => c().setDraft("different"));
+				await act(async () => c().setDraft(prompt));
+			} else if (event === "another command") {
+				// The last live attempt belongs to the identical peer, not this echo.
+				await stage();
+				await act(async () => c().send());
+				expect(commands[2]?.command_id).not.toBe(commands[0]?.command_id);
+			} else if (event === "replacement") await draw(client);
+			else if (event === "owner" || event === "remount") {
+				if (event === "owner") await draw(client, false, "other", twins);
+				else await act(async () => root?.render(null));
+				await draw(client, false, SID, twins);
+			}
+			await act(async () => c().putBack(String(commands[0]?.command_id)));
+			if (event === "later edit") {
+				expect(replies.count).toBe(2);
+				await stage(origin);
+				await act(async () => c().setDraft("newer answer"));
+			}
+			expect(replies.count).toBe(3);
+			await act(async () => replies.open());
+			await act(async () => replies.step(-1));
+			expect(c().draft).toBe(prompt);
+			await act(async () => c().send());
+			expect(commands).toHaveLength(event === "another command" ? 4 : 3);
+			expect(replies.count).toBe(2);
+			expect(replies.progress(origin).answered).toBeFalsy();
+			expect(c().draft).toBe("Book 2 tickets");
+			expect(c().images).toEqual([photo]);
+			if (event === "later edit") {
+				await stage(origin);
+				expect(c().draft).toBe("newer answer");
+			}
+		},
+	);
+
+	it("a retained Retry acknowledges the original id without touching the parked draft", async () => {
+		const { client, commands } = fakeClient((attempt) => {
+			if (attempt === 1) throw malformedFrameError("command ack", null, 200);
+		});
+		await draw(client);
+		await stage();
+		await act(async () => c().send());
+		expect(replies.count).toBe(2);
+		expect(c().retained?.literalReply).toBe(true);
+		await act(async () => c().retry());
+		expect(commands).toHaveLength(2);
+		expect(commands[1]).toEqual(commands[0]);
+		expect(replies.count).toBe(1);
+		expect(c().draft).toBe("Book 2 tickets");
+		expect(c().images).toEqual([photo]);
+	});
 
 	it.each([false, true])(
 		"preserves a matching stored draft on remounted reply Retry (new photo: %s)",
@@ -695,17 +838,7 @@ describe("inline replies in the primary composer", () => {
 			await act(async () => c().send());
 			const held = await store.peek(SID);
 			expect(held?.literalReply).toBe(true);
-			if (event === "correction")
-				await act(async () =>
-					root?.render(
-						createElement(ReplyHost, {
-							client,
-							owner: SID,
-							blocked: false,
-							corrected: true,
-						}),
-					),
-				);
+			if (event === "correction") await draw(client, false, SID, []);
 			else if (event === "unmount") await act(async () => root?.render(null));
 			else if (event === "edit") await act(async () => c().setDraft("newer"));
 			else
