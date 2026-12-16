@@ -140,7 +140,17 @@ export function buildMentionCandidates(input: {
 		const label = member.display_label.trim();
 		if (label === "") continue;
 		seen.add(key);
-		const endpoint = (member as { endpoint_id?: unknown }).endpoint_id;
+		const endpoint = member.endpoint_id;
+		const orgName = member.tenant_name?.trim();
+		const secondary =
+			member.kind === "agent"
+				? orgName
+					? t("mobile.team_bridge.crossing.member_with_org", {
+							name: t("mobile.team_bridge.profile.chief"),
+							org: orgName,
+						})
+					: t("mobile.team_bridge.profile.chief")
+				: orgName || undefined;
 		rows.push({
 			kind: member.kind,
 			accountId: member.account_id,
@@ -148,9 +158,7 @@ export function buildMentionCandidates(input: {
 				? { endpointId: endpoint }
 				: {}),
 			label,
-			...(member.kind === "agent"
-				? { secondary: t("mobile.team_bridge.profile.chief") }
-				: {}),
+			...(secondary ? { secondary } : {}),
 			member: members.has(key),
 			invited: invited.has(key),
 			bridgeOff: false,

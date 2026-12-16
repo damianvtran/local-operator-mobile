@@ -1,5 +1,5 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { Bell, BellOff, Check } from "lucide-react-native";
+import { Bell, BellOff, Check, Globe } from "lucide-react-native";
 import {
 	memo,
 	useCallback,
@@ -79,6 +79,7 @@ import {
 } from "@/ui/a11y";
 import { useReducedMotion, useTokenColor } from "@/ui/appearance";
 import { Alert } from "@/ui/components/alert";
+import { Badge } from "@/ui/components/badge";
 import { Button } from "@/ui/components/button";
 import { useChromeGlass } from "@/ui/components/chrome-surface";
 import { IconButton } from "@/ui/components/icon-button";
@@ -288,9 +289,10 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({
 	const origin = useRef<View>(null);
 	const kind = model.messageAuthorKind(message);
 	const author = { ...message.sender, kind };
-	const sender = model.senderLabel(author, people);
+	const sender = model.senderLabel(author, people, tenantId);
+	const externalOrg = model.senderExternalOrg(author, tenantId);
 	const replies = onOpenReplyThread ? replyThreadSummary(message) : null;
-	const subject = senderSubject(author, people);
+	const subject = senderSubject(author, people, tenantId);
 	const attachments = messageAttachments(message);
 	/* The body hands its long-press and screen-reader actions to the row
 	 *  (`HostSelection`): long-press now opens the actions sheet instead of
@@ -411,6 +413,16 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({
 								{sender}
 							</Text>
 						)}
+						{externalOrg ? (
+							<Badge
+								label={externalOrg}
+								tone="info"
+								accessibilityLabel={t(
+									"mobile.team_bridge.crossing.external_org_label",
+									{ org: externalOrg },
+								)}
+							/>
+						) : null}
 						<Text
 							className="text-meta text-ink-muted"
 							/* A message with no text has no body leaf to carry the
@@ -528,8 +540,15 @@ function ThreadContent({
 		: undefined;
 	const preview = !!conversation && model.isPreview(conversation);
 	const admitted = !!organization && !!conversation && !preview;
-	const readOnly =
-		!!organization?.readOnly || conversation?.status === "archived";
+	const isExternal = model.isExternalConversation(conversation);
+	const isInactiveExternal = model.isInactiveExternalConversation(conversation);
+	const isDisconnectedExternal =
+		model.isDisconnectedExternalConversation(conversation);
+	const partnerOrgs = useMemo(
+		() => (isExternal ? model.partnerTenantNames(conversation, tenantId) : []),
+		[conversation, isExternal, tenantId],
+	);
+	const readOnly = !model.canPostToConversation(conversation, organization);
 	const [metadataLoading, setMetadataLoading] = useState(false);
 	const [metadataError, setMetadataError] = useState<string | null>(null);
 	const accountId = state.selfAccountId;
@@ -580,6 +599,7 @@ function ThreadContent({
 	const activeNow = useRef(AppState.currentState === "active");
 	const mounted = useRef(true);
 	const checkColor = useTokenColor("accent");
+	const externalInk = useTokenColor("ink-muted");
 	// Derive visibility synchronously from the actual account/route identity,
 	// not a passive reset effect: even the first boundary render cannot display
 	// another account's help or return focus to its opener.
@@ -784,6 +804,13 @@ function ThreadContent({
 		conversation?.kind === "channel" && !rawTitle.startsWith("#")
 			? `# ${rawTitle}`
 			: rawTitle;
+	const externalSubtitle = isExternal
+		? partnerOrgs.length > 0
+			? t("mobile.team_bridge.crossing.external_orgs", {
+					orgs: partnerOrgs.join(", "),
+				})
+			: t("mobile.team_bridge.crossing.external_badge")
+		: undefined;
 	const notifyMode = conversation ? model.notifyOf(conversation) : "all";
 	// Records this open as the last target; `gone` handles a 403/404 (`last-target-hooks.ts`).
 	const gone = useRememberedThread({
@@ -1228,6 +1255,7 @@ function ThreadContent({
 				 *  "number sign humans" (review R1-10). */
 				<BridgeThreadTitle
 					title={title}
+					subtitle={externalSubtitle}
 					accessibilityLabel={title === rawTitle ? undefined : rawTitle}
 				/>
 			}
@@ -1368,6 +1396,33 @@ function ThreadContent({
 							</View>
 						) : admitted || validDraft ? (
 							<>
+								{isExternal ? (
+									<View
+										className="flex-row items-center gap-2 border-b border-hairline bg-surface px-4 py-2"
+										testID={SURFACE.teamBridgeExternalBanner}
+									>
+										<Globe size={14} color={externalInk} aria-hidden />
+										<Badge
+											label={t("mobile.team_bridge.crossing.external_badge")}
+											tone={isInactiveExternal ? "warning" : "info"}
+											align="center"
+										/>
+										<Text
+											className="min-w-0 flex-1 text-meta text-ink-muted"
+											numberOfLines={2}
+										>
+											{isInactiveExternal
+												? t("mobile.team_bridge.crossing.inactive_badge")
+												: partnerOrgs.length > 0
+													? t("mobile.team_bridge.crossing.external_banner", {
+															orgs: partnerOrgs.join(", "),
+														})
+													: t(
+															"mobile.team_bridge.crossing.external_banner_generic",
+														)}
+										</Text>
+									</View>
+								) : null}
 								{anchorState.pending && items.length > 0 && !metadataLoading ? (
 									/* The rows are held back (`initialRowsHidden`) while an
 									 *  anchored open fetches older pages to find its message;
@@ -1586,11 +1641,24 @@ function ThreadContent({
 										</View>
 									) : null}
 									{readOnly ? (
-										<View className="mx-1 rounded-md border border-hairline bg-surface px-3.5 py-2.5">
+										<View
+											className="mx-1 rounded-md border border-hairline bg-surface px-3.5 py-2.5"
+											testID={
+												isInactiveExternal || isDisconnectedExternal
+													? SURFACE.teamBridgeInactiveNotice
+													: undefined
+											}
+										>
 											<Text className="text-body-sm text-ink-muted">
-												{conversation?.status === "archived"
-													? t("mobile.team_bridge.thread.archived")
-													: t("mobile.team_bridge.thread.readonly")}
+												{isInactiveExternal
+													? t("mobile.team_bridge.crossing.inactive_notice")
+													: isDisconnectedExternal
+														? t(
+																"mobile.team_bridge.crossing.disconnected_notice",
+															)
+														: conversation?.status === "archived"
+															? t("mobile.team_bridge.thread.archived")
+															: t("mobile.team_bridge.thread.readonly")}
 											</Text>
 										</View>
 									) : (
@@ -1631,7 +1699,18 @@ function ThreadContent({
 												/* The label, not "Message {channel}": the title above
 												 *  names the channel, and a one-line placeholder must
 												 *  never wrap or cut (`BridgeComposerField`). */
-												placeholder={t("mobile.team_bridge.thread.message")}
+												placeholder={
+													isExternal
+														? partnerOrgs.length > 0
+															? t(
+																	"mobile.team_bridge.crossing.composer_placeholder",
+																	{ orgs: partnerOrgs.join(", ") },
+																)
+															: t(
+																	"mobile.team_bridge.crossing.composer_placeholder_generic",
+																)
+														: t("mobile.team_bridge.thread.message")
+												}
 												draft={draft}
 												onDraftChange={mentions.onChangeText}
 												onSelectionChange={mentions.onSelectionChange}

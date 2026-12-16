@@ -54,6 +54,7 @@ class TeamBridgePushTestRunner : Instrumentation() {
       "decorateMessaging" to ::decorateMessaging,
       "decoratePlainTier" to ::decoratePlainTier,
       "decorateWithoutSender" to ::decorateWithoutSender,
+      "decorateApproval" to ::decorateApproval,
       "nonBridgeUntouched" to ::nonBridgeUntouched,
       "sessionRemap" to ::sessionRemap,
       "foregroundRewrap" to ::foregroundRewrap,
@@ -141,6 +142,18 @@ class TeamBridgePushTestRunner : Instrumentation() {
     check(BridgePushPayload.cleanInitials("B!") == "")
     check(BridgePushPayload.cleanInitials("Ⅻ") == "Ⅻ")
     check(BridgePushPayload.cleanInitials("李") == "李")
+    // Crossing approval push: parsed cleanly, grouped under tb:approval:<cid>, deep-linked to /team-bridge/approvals.
+    val approvalJson = JSONObject("""{"v":1,"type":"team_bridge_approval_required","tenant_id":"t1","conversation_id":"c1","message_id":"","seq":0,"approval_kind":"outbound","approval_id":"boa_123"}""")
+    val approvalPush = checkNotNull(BridgePushPayload.parse(approvalJson))
+    check(approvalPush.isApproval && approvalPush.approvalId == "boa_123" && approvalPush.approvalKind == "outbound")
+    check(approvalPush.conversationKey == "tb:approval:c1")
+    check(ConversationShortcuts.deepLink(approvalPush).toString() == "localoperator://team-bridge/approvals?approvalId=boa_123&approvalKind=outbound")
+    // Missing or invalid approval_id fails closed.
+    check(BridgePushPayload.parse(JSONObject("""{"v":1,"type":"team_bridge_approval_required","tenant_id":"t1","conversation_id":"c1","approval_kind":"outbound"}""")) == null)
+    check(BridgePushPayload.parse(JSONObject("""{"v":1,"type":"team_bridge_approval_required","tenant_id":"t1","conversation_id":"c1","approval_id":".."}""")) == null)
+    // Unknown approval_kind degrades to null rather than dropping the push.
+    val unknownKind = checkNotNull(BridgePushPayload.parse(JSONObject("""{"v":1,"type":"team_bridge_approval_required","tenant_id":"t1","conversation_id":"c1","approval_id":"bia_9","approval_kind":"future"}""")))
+    check(unknownKind.approvalKind == null && ConversationShortcuts.deepLink(unknownKind).toString() == "localoperator://team-bridge/approvals?approvalId=bia_9")
   }
 
   private fun fixtureRows() {
@@ -247,6 +260,20 @@ class TeamBridgePushTestRunner : Instrumentation() {
     val out = TeamBridgeDecorator.decorate(ctx, bridgeNotification(body(sender = null)), expoBuilt())
     check(out.group == "tb:c1" && out.publicVersion != null)
     check(out.extras.getString(AndroidNotification.EXTRA_TEMPLATE) != AndroidNotification.MessagingStyle::class.java.name) { "no sender must keep today's look" }
+  }
+
+  private fun decorateApproval() {
+    val approvalBody = JSONObject("""{"v":1,"type":"team_bridge_approval_required","tenant_id":"t1","conversation_id":"c1","message_id":"","seq":0,"approval_kind":"inbound","approval_id":"bia_42"}""")
+    val message = remote(mapOf(
+      "title" to "Approval required", "message" to "External message held",
+      "channelId" to "team-bridge", "tag" to "tb:approval:bia_42", "body" to approvalBody.toString(),
+    ))
+    val notif = Notification(NotificationRequest("tb:approval:bia_42", RemoteNotificationContent(message), FirebaseNotificationTrigger(message)), Date(1_700_000_000_000))
+    val out = TeamBridgeDecorator.decorate(ctx, notif, expoBuilt())
+    check(out.group == "tb:approval:c1") { "approval group ${out.group}" }
+    check(out.visibility == AndroidNotification.VISIBILITY_PRIVATE && out.publicVersion != null)
+    check(out.extras.getByteArray("expo.notification_request")?.contentEquals(byteArrayOf(7, 7, 7)) == true)
+    check(out.extras.getString(AndroidNotification.EXTRA_TEMPLATE) != AndroidNotification.MessagingStyle::class.java.name) { "approval push must not render MessagingStyle" }
   }
 
   private fun nonBridgeUntouched() {

@@ -136,8 +136,7 @@ function ReplyThreadContent({
 				? conversationName
 				: `# ${conversationName}`
 			: (conversationName ?? undefined);
-	const readOnly =
-		!!organization?.readOnly || conversation?.status === "archived";
+	const readOnly = !model.canPostToConversation(conversation, organization);
 
 	/* Focus and foreground gate both the poll and the read cursor. Refs, because
 	 *  the viewability callback FlatList holds is fixed at mount. */

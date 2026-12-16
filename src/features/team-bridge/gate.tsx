@@ -96,8 +96,12 @@ export function BridgeGate({
 	 *  back arrow (TestFlight 773). */
 	headerLeading?: ReactNode;
 }) {
+	const router = useRouter();
 	const gate = useTeamBridgeState((s) => s.gate);
 	const blockLoadFailed = useTeamBridgeState((s) => s.blockLoadFailed);
+	const crossingPendingCount = useTeamBridgeState(
+		(s) => s.crossingPendingCount,
+	);
 	const { actions } = useTeamBridge();
 	const connection = useConnection();
 	const [error, setError] = useState<string | null>(null);
@@ -159,6 +163,16 @@ export function BridgeGate({
 								)}
 							</>
 						)}
+						{crossingPendingCount > 0 ? (
+							<Button
+								label={t("mobile.team_bridge.crossing.gate_action")}
+								variant="outline"
+								testID={CONTROL.teamBridgeGateApprovals}
+								onPress={() => {
+									router.push("/team-bridge/approvals" as never);
+								}}
+							/>
+						) : null}
 						{/* RFC v2.4 §5.1: the free community join is offered on every
 						 *  no-plan path; it renders nothing while the flag is off. */}
 						<CommunityNoPlanCard />

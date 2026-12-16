@@ -72,6 +72,8 @@ const KEYS = [
 	"digest_placeholder",
 	"message_summary",
 	"message_placeholder",
+	"approval_summary",
+	"approval_placeholder",
 ].map((name) => `mobile.notifications.category.${name}`);
 
 beforeEach(() => {
@@ -86,15 +88,22 @@ afterEach(resetLocaleSource);
 describe("NOTIFICATION_CATEGORY_IDS", () => {
 	it("is exactly the cloud's aps.category contract", () => {
 		expect(new Set(NOTIFICATION_CATEGORY_IDS)).toEqual(
-			new Set(["lo.needs_you", "lo.completion", "lo.digest", "tb.message"]),
+			new Set([
+				"lo.needs_you",
+				"lo.completion",
+				"lo.digest",
+				"tb.message",
+				"tb.approval",
+			]),
 		);
 		expect(NOTIFICATION_CATEGORY_IDS).toEqual([
 			"lo.needs_you",
 			"lo.completion",
 			"lo.digest",
 			"tb.message",
+			"tb.approval",
 		]);
-		expect(NOTIFICATION_CATEGORY_IDS).toHaveLength(4);
+		expect(NOTIFICATION_CATEGORY_IDS).toHaveLength(5);
 	});
 
 	it("uses no character expo warns breaks a category id", () => {
@@ -126,6 +135,11 @@ describe("notificationCategorySpecs", () => {
 				id: "tb.message",
 				categorySummaryFormat: "%u more from Team Bridge",
 				previewPlaceholder: "Team Bridge message",
+			},
+			{
+				id: "tb.approval",
+				categorySummaryFormat: "%u more waiting for approval",
+				previewPlaceholder: "Team Bridge approval",
 			},
 		]);
 	});
@@ -201,6 +215,7 @@ describe("ensureNotificationCategories", () => {
 			"lo.needs_you",
 			"lo.completion",
 			"tb.message",
+			"tb.approval",
 		]);
 	});
 
@@ -229,6 +244,7 @@ describe("ensureNotificationCategories", () => {
 			"%u más de tus agentes",
 			"%u más de tu resumen",
 			"%u más de Team Bridge",
+			"%u más esperando aprobación",
 		]);
 	});
 });

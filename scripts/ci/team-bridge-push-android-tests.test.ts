@@ -67,22 +67,22 @@ function execute(log: string) {
 }
 
 describe("Team Bridge push native completion count", () => {
-	it.each(["16/16", "17/17"])("accepts an all-passed %s run", (summary) => {
+	it.each(["17/17", "18/18"])("accepts an all-passed %s run", (summary) => {
 		const r = execute(raw(summary));
 		expect(r.status, r.stderr).toBe(0);
 	});
 	it("accepts Android CRLF raw framing", () => {
-		const r = execute(raw("16/16").replaceAll("\n", "\r\n"));
+		const r = execute(raw("17/17").replaceAll("\n", "\r\n"));
 		expect(r.status, r.stderr).toBe(0);
 	});
 	it.each([
-		["a failed case", raw("15/16")],
-		["a case dropped from the runner (below the floor)", raw("15/15")],
+		["a failed case", raw("16/17")],
+		["a case dropped from the runner (below the floor)", raw("16/16")],
 		[
 			"no summary at all",
 			"INSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_CODE: -1\n",
 		],
-		["two summaries", raw("16/16") + raw("16/16")],
+		["two summaries", raw("17/17") + raw("17/17")],
 	])("refuses %s", (_label, log) => {
 		expect(execute(log).status).not.toBe(0);
 	});

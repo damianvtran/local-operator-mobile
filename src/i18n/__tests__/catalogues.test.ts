@@ -131,7 +131,8 @@ const NAMESPACES = [
 		// Current union: endpoint-profile keys plus six delivery/help keys.
 		// A hub sender of an unknown kind gets a localized neutral author label.
 		// #458 adds 15 alert.* keys (222 + 15 = 237).
-		expected: 237, // +1 profile.unknown_sender; +1 card_body.thread_reply (inline received-card context); +9 #348: eight reaction-inspection keys + reply_thread.last_reply (211 + 9), counted in merged JSON. 159 existing + list.catching_up (#297) + ten reply_thread keys (#303: nine, + reply_thread.more for the continuation, R2) + nine mentions.* (#305): 170 + 9 = 179, + five actions.* (#339: title, reply_in_thread, copy_text, select_text, copied) = 184, counted over the merged en JSON. Merged with #344: + sixteen card_body.* (inbound card body states, framing, show more/less, more count): 184 + 16 = 200, counted over the merged en JSON + eleven reaction keys (reactions slice PR b: actions.a11y_react + ten reactions.*) = 211.
+		// feat/bridge-crossing adds 48 crossing.* keys (237 + 48 = 285).
+		expected: 285, // +1 profile.unknown_sender; +1 card_body.thread_reply (inline received-card context); +9 #348: eight reaction-inspection keys + reply_thread.last_reply (211 + 9), counted in merged JSON. 159 existing + list.catching_up (#297) + ten reply_thread keys (#303: nine, + reply_thread.more for the continuation, R2) + nine mentions.* (#305): 170 + 9 = 179, + five actions.* (#339: title, reply_in_thread, copy_text, select_text, copied) = 184, counted over the merged en JSON. Merged with #344: + sixteen card_body.* (inbound card body states, framing, show more/less, more count): 184 + 16 = 200, counted over the merged en JSON + eleven reaction keys (reactions slice PR b: actions.a11y_react + ten reactions.*) = 211.
 	},
 	{
 		name: "mobile.signin",
@@ -315,7 +316,8 @@ const NAMESPACES = [
 		// button, and no code reads the label any more (84 − 1 = 83).
 		// feat/needs-you-section: +4 Needs-you iOS category summary/placeholder
 		// and Android high-importance channel name/description (83 + 4 = 87).
-		expected: 87,
+		// feat/bridge-crossing: +2 tb.approval iOS category placeholder and summary (87 + 2 = 89).
+		expected: 89,
 	},
 	{
 		name: "mobile.session",
@@ -707,6 +709,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"`{name}, agent. {description}`: both arguments are relay-supplied display text (never translated) and « agent » is the French noun, as in mobile.home.identity.row_agent; the template carries no other prose.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
+		"mobile.team_bridge.crossing.member_with_org":
+			"Placeholder-only cross-tenant identity template `{name} · {org}`: both arguments are display names and the middle dot is a separator; there is no prose to translate.",
 		"mobile.team_bridge.profile.badge_agent":
 			"Agent is also the French term for a software agent; this role badge is an idiomatic cognate, not an English fallback.",
 		"mobile.team_bridge.profile.message":
@@ -821,6 +825,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"terminal is the Spanish noun for the terminal (the TUI surface word inside «Operador (terminal)»); identical spelling is idiomatic, not an English fallback.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
+		"mobile.team_bridge.crossing.member_with_org":
+			"Placeholder-only cross-tenant identity template `{name} · {org}`: both arguments are display names and the middle dot is a separator; there is no prose to translate.",
 		"mobile.team_bridge.title":
 			"Team Bridge is the unchanged product name in every locale, not an untranslated English sentence.",
 		"mobile.notifications.preferences.bridge_heading":
@@ -860,6 +866,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Local Operator is the product name, kept in Latin script in every locale (glossary: never translated); audited as required in the M2 expression-literal wave.",
 		"mobile.team_bridge.title":
 			"Team Bridge is the unchanged product name in every locale, not an untranslated English sentence.",
+		"mobile.team_bridge.crossing.member_with_org":
+			"Placeholder-only cross-tenant identity template `{name} · {org}`: both arguments are display names and the middle dot is a separator; there is no prose to translate.",
 		"mobile.notifications.preferences.bridge_heading":
 			"Team Bridge is the same unchanged product name in this notification group heading; surrounding guidance remains translated.",
 		"mobile.notifications.channel.team_bridge":
@@ -886,6 +894,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Local Operator is the product name, kept in Latin script in every locale (glossary: never translated); audited as required in the M2 expression-literal wave.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
+		"mobile.team_bridge.crossing.member_with_org":
+			"Placeholder-only cross-tenant identity template `{name} · {org}`: both arguments are display names and the middle dot is a separator; there is no prose to translate.",
 		"mobile.team_bridge.title":
 			"Team Bridge is the unchanged product name in every locale, not an untranslated English sentence.",
 		"mobile.notifications.preferences.bridge_heading":
@@ -927,6 +937,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"terminal is the loanword Vietnamese UIs use for the command-line terminal (the TUI surface word inside “Người điều hành (terminal)”); identical spelling is idiomatic, not an English fallback.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
+		"mobile.team_bridge.crossing.member_with_org":
+			"Placeholder-only cross-tenant identity template `{name} · {org}`: both arguments are display names and the middle dot is a separator; there is no prose to translate.",
 		"mobile.team_bridge.title":
 			"Team Bridge is the unchanged product name in every locale, not an untranslated English sentence.",
 		"mobile.notifications.preferences.bridge_heading":
@@ -968,6 +980,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Local Operator is the product name, kept in Latin script in every locale (glossary: never translated); audited as required in the M2 expression-literal wave.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
+		"mobile.team_bridge.crossing.member_with_org":
+			"Placeholder-only cross-tenant identity template `{name} · {org}`: both arguments are display names and the middle dot is a separator; there is no prose to translate.",
 		"mobile.team_bridge.title":
 			"Team Bridge is the unchanged product name in every locale, not an untranslated English sentence.",
 		"mobile.notifications.preferences.bridge_heading":
@@ -1007,6 +1021,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Local Operator is the product name, kept in Latin script in every locale (glossary: never translated); audited as required in the M2 expression-literal wave.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
+		"mobile.team_bridge.crossing.member_with_org":
+			"Placeholder-only cross-tenant identity template `{name} · {org}`: both arguments are display names and the middle dot is a separator; there is no prose to translate.",
 		"mobile.team_bridge.title":
 			"Team Bridge is the unchanged product name in every locale, not an untranslated English sentence.",
 		"mobile.notifications.preferences.bridge_heading":

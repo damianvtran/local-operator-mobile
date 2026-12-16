@@ -65,7 +65,7 @@ internal object TeamBridgeDecorator {
 
     val tier = PresentationTier.forSdk(sdk)
     val sender = push.sender
-    if (tier == PresentationTier.PLAIN || sender == null) return builder.build()
+    if (tier == PresentationTier.PLAIN || sender == null || push.isApproval) return builder.build()
 
     val title = content.title?.takeIf { it.isNotBlank() } ?: return builder.build()
     val text = content.text ?: ""

@@ -28,6 +28,37 @@ import { z } from "zod";
 
 const id = z.string().min(1).max(128);
 
+/*
+ * The hub's relative, hash-pinned account avatar path
+ * (`/v1/accounts/<id>/avatar?v=<16 hex>`). Only the transport-safe id
+ * alphabet is admitted: the path is rebuilt from the parts by the client, and
+ * an escaped slash or dot segment must never widen what the phone requests.
+ */
+export const AVATAR_PATH =
+	/^\/v1\/accounts\/([A-Za-z0-9_-]{1,128})\/avatar\?v=([0-9a-f]{16})$/;
+
+/** Only the hub-owned, hash-pinned endpoint route is an avatar identity. */
+export const ENDPOINT_AVATAR_PATH =
+	/^\/v1\/messaging\/endpoints\/([A-Za-z0-9_-]{1,128})\/avatar\?v=([0-9a-f]{16})$/;
+
+/**
+ * Additive avatar path carried on cross-tenant participant and message sender
+ * views (Team Bridge Crossing). Accepts only hub-owned, hash-pinned account or
+ * endpoint paths so a malformed or third-party URL fails closed to absent.
+ */
+const wireAvatarUrlSchema = z
+	.union([
+		z.string().regex(AVATAR_PATH),
+		z.string().regex(ENDPOINT_AVATAR_PATH),
+	])
+	.optional()
+	.catch(undefined);
+
+const nullableStringArray = z
+	.array(z.string())
+	.nullish()
+	.transform((rows) => rows ?? []);
+
 /** `{msg, result}`, the hub's success envelope (`internal/responses/responses.go`). */
 export const hubEnvelopeSchema = z.looseObject({
 	msg: z.string().optional(),
@@ -79,6 +110,30 @@ export const mentionRowsSchema = z
 		{ message: "mentions must name each member once" },
 	);
 
+export const crossingOutboundPolicySchema = z.enum([
+	"approval_required",
+	"auto_send",
+]);
+export type CrossingOutboundPolicy = z.infer<
+	typeof crossingOutboundPolicySchema
+>;
+
+export const crossingInboundPolicySchema = z.enum([
+	"auto_engage",
+	"approval_required",
+]);
+export type CrossingInboundPolicy = z.infer<typeof crossingInboundPolicySchema>;
+
+/** One organization connected to an external Team Bridge Crossing channel. */
+export const connectedTenantSchema = z.looseObject({
+	tenant_id: id,
+	tenant_name: z.string().max(256),
+	role: z.string().max(32),
+	status: z.string().max(32),
+	is_self: z.boolean().optional(),
+});
+export type ConnectedTenant = z.infer<typeof connectedTenantSchema>;
+
 export const participantSchema = z.looseObject({
 	account_id: id,
 	kind: z.enum(["human", "agent"]),
@@ -93,6 +148,12 @@ export const participantSchema = z.looseObject({
 	state: z.enum(["invited", "active", "left", "removed"]),
 	joined_seq: z.number().int().nonnegative().optional(),
 	notify: notifySchema.optional(),
+	/** Additive cross-tenant identity fields (Team Bridge Crossing). */
+	tenant_id: id.optional().catch(undefined),
+	tenant_name: z.string().max(256).optional().catch(undefined),
+	avatar_url: wireAvatarUrlSchema,
+	endpoint_id: id.optional().catch(undefined),
+	agent_name: z.string().max(128).optional().catch(undefined),
 });
 export type Participant = z.infer<typeof participantSchema>;
 
@@ -123,6 +184,15 @@ export const conversationSchema = z.looseObject({
 	notify: notifySchema.optional(),
 	/** The built-in channels slice (`humans` / `agents`). Not on main yet. */
 	builtin: z.string().optional(),
+	/** Additive Team Bridge Crossing external shared channel metadata. */
+	external: z.boolean().optional().catch(undefined),
+	tenant_access_state: z.string().max(32).optional().catch(undefined),
+	tenant_can_post: z.boolean().optional().catch(undefined),
+	agent_outbound_policy: crossingOutboundPolicySchema
+		.optional()
+		.catch(undefined),
+	agent_inbound_policy: crossingInboundPolicySchema.optional().catch(undefined),
+	connected_tenants: z.array(connectedTenantSchema).optional().catch(undefined),
 });
 export type Conversation = z.infer<typeof conversationSchema>;
 
@@ -320,16 +390,25 @@ const alertMetaSchema = z.object({
 });
 export type AlertMeta = z.infer<typeof alertMetaSchema>;
 
+export const messageSenderSchema = z.looseObject({
+	account_id: z.string(),
+	kind: messageSenderKind,
+	display_label: z.string().max(256),
+	/** Additive cross-tenant identity fields (Team Bridge Crossing). */
+	tenant_id: id.optional().catch(undefined),
+	tenant_name: z.string().max(256).optional().catch(undefined),
+	avatar_url: wireAvatarUrlSchema,
+	endpoint_id: id.optional().catch(undefined),
+	agent_name: z.string().max(128).optional().catch(undefined),
+});
+export type MessageSender = z.infer<typeof messageSenderSchema>;
+
 const messageWireSchema = z
 	.looseObject({
 		id,
 		conversation_id: id,
 		seq: z.number().int().nonnegative(),
-		sender: z.looseObject({
-			account_id: z.string(),
-			kind: messageSenderKind,
-			display_label: z.string().max(256),
-		}),
+		sender: messageSenderSchema,
 		/*
 		 * Nullable on the wire. A human member's history carries the body, and an
 		 * agent member's carries `null` until that agent admitted the message. This
@@ -524,6 +603,24 @@ export const tenantUnreadSchema = z.looseObject({
 			muted: z.boolean(),
 		}),
 	),
+	pending_crossing_requests: z
+		.number()
+		.int()
+		.nonnegative()
+		.optional()
+		.catch(undefined),
+	pending_crossing_outbound_approvals: z
+		.number()
+		.int()
+		.nonnegative()
+		.optional()
+		.catch(undefined),
+	pending_crossing_inbound_approvals: z
+		.number()
+		.int()
+		.nonnegative()
+		.optional()
+		.catch(undefined),
 });
 export type TenantUnread = z.infer<typeof tenantUnreadSchema>;
 
@@ -540,12 +637,26 @@ export const accountUnreadSchema = z.looseObject({
 			}),
 		)
 		.optional(),
+	pending_crossing_requests: z
+		.number()
+		.int()
+		.nonnegative()
+		.optional()
+		.catch(undefined),
+	pending_crossing_outbound_approvals: z
+		.number()
+		.int()
+		.nonnegative()
+		.optional()
+		.catch(undefined),
+	pending_crossing_inbound_approvals: z
+		.number()
+		.int()
+		.nonnegative()
+		.optional()
+		.catch(undefined),
 });
 export type AccountUnread = z.infer<typeof accountUnreadSchema>;
-
-/** Only the hub-owned, hash-pinned endpoint route is an avatar identity. */
-export const ENDPOINT_AVATAR_PATH =
-	/^\/v1\/messaging\/endpoints\/([A-Za-z0-9_-]{1,128})\/avatar\?v=([0-9a-f]{16})$/;
 
 /**
  * A person's chief of staff, when the directory publishes one. Malformed photo
@@ -610,15 +721,6 @@ export const accountProfileSchema = z.object({
 		.catch(undefined),
 });
 export type AccountProfile = z.infer<typeof accountProfileSchema>;
-
-/*
- * The hub's relative, hash-pinned avatar path
- * (`/v1/accounts/<id>/avatar?v=<16 hex>`). Only the transport-safe id
- * alphabet is admitted: the path is rebuilt from the parts by the client, and
- * an escaped slash or dot segment must never widen what the phone requests.
- */
-export const AVATAR_PATH =
-	/^\/v1\/accounts\/([A-Za-z0-9_-]{1,128})\/avatar\?v=([0-9a-f]{16})$/;
 
 export const directoryMemberSchema = z.looseObject({
 	account_id: id,
@@ -756,8 +858,167 @@ export const statusSchema = z.looseObject({
 	attachments: attachmentsCapabilitySchema.optional().catch(undefined),
 	/** Eligible callers only; absent otherwise ("absent means absent"). */
 	consent: statusConsentSchema.optional().catch(undefined),
+	/** Additive: whether Team Bridge Crossing endpoints are enabled on this hub. */
+	crossing_enabled: z.boolean().optional().catch(undefined),
 });
 export type Status = z.infer<typeof statusSchema>;
+
+/* -------------------------------------------------------------------------- */
+/* Team Bridge Crossing wire contracts (`responses/bridge_crossing.go`)       */
+/* -------------------------------------------------------------------------- */
+
+/** `GET /v1/messaging/crossing/summary` — works for free/Personal accounts too. */
+export const crossingSummarySchema = z.looseObject({
+	pending_incoming_count: z.number().int().nonnegative(),
+	pending_outbound_approvals: z.number().int().nonnegative(),
+	pending_inbound_approvals: z.number().int().nonnegative(),
+});
+export type CrossingSummary = z.infer<typeof crossingSummarySchema>;
+
+/** One org where the signed-in recipient is owner/admin and may accept a request. */
+export const crossingCandidateTenantSchema = z.looseObject({
+	tenant_id: id,
+	tenant_name: z.string().max(256),
+	role: z.string().max(32),
+	entitled: z.boolean(),
+	entitlement_source: z.string().max(64).optional(),
+	trial_eligible: z.boolean(),
+	trial_reason: z.string().max(64).optional(),
+	trial_days: z.number().int().nonnegative().optional(),
+});
+export type CrossingCandidateTenant = z.infer<
+	typeof crossingCandidateTenantSchema
+>;
+
+/** One pending or decided Team Bridge Crossing shared channel request. */
+export const crossingRequestSchema = z.looseObject({
+	id,
+	direction: z.string().max(32).optional(),
+	mode: z.string().max(32),
+	source_tenant_id: id,
+	source_tenant_name: z.string().max(256).optional(),
+	source_account_id: z.string(),
+	initiator_label: z.string().max(256).optional(),
+	conversation_id: z.string().optional(),
+	proposed_channel_name: z.string().max(256),
+	note: z.string().max(2000).optional(),
+	target_email: z.string().max(320).optional(),
+	target_tenant_id: z.string().optional(),
+	result_conversation_id: z.string().optional(),
+	status: z.string().max(32),
+	existing_external_orgs: nullableStringArray.optional(),
+	last_sent_at: z.string(),
+	resend_count: z.number().int().nonnegative().optional(),
+	created_at: z.string(),
+	updated_at: z.string(),
+	expires_at: z.string(),
+	decided_at: z.string().nullable().optional(),
+});
+export type CrossingRequest = z.infer<typeof crossingRequestSchema>;
+
+/** `GET /v1/messaging/crossing/requests`. */
+export const crossingRequestsResponseSchema = z.looseObject({
+	requests: z
+		.array(crossingRequestSchema)
+		.nullish()
+		.transform((rows) => rows ?? []),
+	candidate_tenants: z
+		.array(crossingCandidateTenantSchema)
+		.nullish()
+		.transform((rows) => rows ?? []),
+});
+export type CrossingRequestsResponse = z.infer<
+	typeof crossingRequestsResponseSchema
+>;
+
+/** `POST /v1/messaging/crossing/requests/:requestid/accept`. */
+export const crossingAcceptResponseSchema = z.looseObject({
+	request: crossingRequestSchema,
+	conversation: conversationSchema,
+});
+export type CrossingAcceptResponse = z.infer<
+	typeof crossingAcceptResponseSchema
+>;
+
+/** One staged outbound agent/MCP message waiting for owner approval. */
+export const crossingOutboundApprovalSchema = z.looseObject({
+	id,
+	tenant_id: id,
+	conversation_id: id,
+	channel_name: z.string().max(256).optional(),
+	owner_account_id: z.string(),
+	sender_kind: z.string().max(32),
+	actor_endpoint_id: z.string().optional(),
+	agent_name: z.string().max(128).optional(),
+	via_mcp_client: z.string().max(128).optional(),
+	via_mcp_client_kind: z.string().max(64).optional(),
+	body: z.string(),
+	body_hash: z.string(),
+	thread_root_id: z.string().optional(),
+	attachment_ids: nullableStringArray.optional(),
+	file_ids: nullableStringArray.optional(),
+	status: z.string().max(32),
+	committed_message_id: z.string().optional(),
+	created_at: z.string(),
+	expires_at: z.string(),
+	decided_at: z.string().nullable().optional(),
+});
+export type CrossingOutboundApproval = z.infer<
+	typeof crossingOutboundApprovalSchema
+>;
+
+/** `GET /v1/messaging/crossing/outbound-approvals`. */
+export const crossingOutboundApprovalsResponseSchema = z.looseObject({
+	approvals: z
+		.array(crossingOutboundApprovalSchema)
+		.nullish()
+		.transform((rows) => rows ?? []),
+});
+export type CrossingOutboundApprovalsResponse = z.infer<
+	typeof crossingOutboundApprovalsResponseSchema
+>;
+
+/** `POST /v1/messaging/crossing/outbound-approvals/:approvalid/approve`. */
+export const crossingOutboundApproveResponseSchema = z.looseObject({
+	approval: crossingOutboundApprovalSchema,
+	message: messageSchema,
+});
+export type CrossingOutboundApproveResponse = z.infer<
+	typeof crossingOutboundApproveResponseSchema
+>;
+
+/** One held external message waiting for manual release to local agents. */
+export const crossingInboundApprovalSchema = z.looseObject({
+	id,
+	tenant_id: id,
+	conversation_id: id,
+	channel_name: z.string().max(256).optional(),
+	message_id: id,
+	seq: z.number().int().nonnegative(),
+	owner_account_id: z.string(),
+	endpoint_ids: nullableStringArray.optional(),
+	sender: messageSenderSchema.nullable().optional().catch(undefined),
+	body_preview: z.string().optional(),
+	body: z.string().optional(),
+	status: z.string().max(32),
+	created_at: z.string(),
+	expires_at: z.string(),
+	decided_at: z.string().nullable().optional(),
+});
+export type CrossingInboundApproval = z.infer<
+	typeof crossingInboundApprovalSchema
+>;
+
+/** `GET /v1/messaging/crossing/inbound-approvals`. */
+export const crossingInboundApprovalsResponseSchema = z.looseObject({
+	approvals: z
+		.array(crossingInboundApprovalSchema)
+		.nullish()
+		.transform((rows) => rows ?? []),
+});
+export type CrossingInboundApprovalsResponse = z.infer<
+	typeof crossingInboundApprovalsResponseSchema
+>;
 
 /**
  * `GET`/`PUT /v1/messaging/settings` (`responses.BridgeSettingsResponse`).

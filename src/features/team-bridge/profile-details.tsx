@@ -71,7 +71,20 @@ export function ProfileDetails({
 					{!card.detailsLabel && card.title && (
 						<Text className="text-body text-ink">{card.title}</Text>
 					)}
-					<Badge label={card.badge} />
+					<View className="flex-row flex-wrap items-center gap-1.5">
+						<Badge label={card.badge} />
+						{card.organization ? (
+							<Badge
+								label={card.organization}
+								tone="info"
+								testID={SURFACE.teamBridgeProfileOrg}
+								accessibilityLabel={t(
+									"mobile.team_bridge.crossing.external_org_label",
+									{ org: card.organization },
+								)}
+							/>
+						) : null}
+					</View>
 					{card.owner && (
 						<Text className="text-meta text-ink-muted">{card.owner}</Text>
 					)}

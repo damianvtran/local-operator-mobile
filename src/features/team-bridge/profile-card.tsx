@@ -573,6 +573,7 @@ export function ProfileSheet({
 	const person =
 		subject &&
 		!subject.agent &&
+		!subject.external &&
 		Platform.OS === "android" &&
 		selfAccountId &&
 		subject.person.account_id !== selfAccountId

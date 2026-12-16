@@ -45,6 +45,7 @@ export const NESTED_ROUTE_NAMES = [
 	"session/[id]/agent/[jobId]",
 	"session/[id]/video",
 	"team-bridge/[tenantId]/[conversationId]/thread/[rootId]",
+	"team-bridge/approvals",
 	"theme",
 ] as const;
 

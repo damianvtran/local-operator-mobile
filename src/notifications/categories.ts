@@ -19,7 +19,8 @@
  *   - `lo.completion` — a visible baseline agent completion, including a held
  *     completion re-flushed later;
  *   - `lo.digest`     — a visible digest;
- *   - `tb.message`    — a visible Team Bridge message alert.
+ *   - `tb.message`    — a visible Team Bridge message alert;
+ *   - `tb.approval`   — a visible Team Bridge Crossing approval alert.
  * Background `content-available` pushes (attention, acknowledgement, badge
  * sync) carry NO category and are untouched; there is no mention category.
  * Renaming an id is therefore a compatibility event on both sides: a push that
@@ -62,6 +63,7 @@ export const NOTIFICATION_CATEGORY_IDS = [
 	"lo.completion",
 	"lo.digest",
 	"tb.message",
+	"tb.approval",
 ] as const;
 
 export type NotificationCategoryId = (typeof NOTIFICATION_CATEGORY_IDS)[number];
@@ -84,6 +86,10 @@ const CATEGORY_COPY = {
 	"tb.message": {
 		summary: "mobile.notifications.category.message_summary",
 		placeholder: "mobile.notifications.category.message_placeholder",
+	},
+	"tb.approval": {
+		summary: "mobile.notifications.category.approval_summary",
+		placeholder: "mobile.notifications.category.approval_placeholder",
 	},
 } as const satisfies Record<
 	NotificationCategoryId,

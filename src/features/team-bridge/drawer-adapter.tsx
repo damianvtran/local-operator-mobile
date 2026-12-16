@@ -47,7 +47,9 @@ import { bridgeRouteDisposition } from "./profile-card";
 type BadgeInputs = Pick<
 	TeamBridgeState,
 	"gate" | "unreadKnown" | "unreadFailed" | "totalUnread"
->;
+> & {
+	crossingPendingCount?: number;
+};
 
 /** The drawer's Bridge badge from live hub state. Pure, so every state is
  *  testable without a renderer. */
@@ -56,7 +58,16 @@ export function bridgeDrawerBadge({
 	unreadKnown,
 	unreadFailed,
 	totalUnread,
+	crossingPendingCount = 0,
 }: BadgeInputs): WorkspaceDrawerBridgeAdapter["bridgeBadge"] {
+	const crossing = Math.max(0, crossingPendingCount);
+	if (gate === "plan_required" && crossing > 0) {
+		return {
+			count: crossing,
+			state: "ready",
+			a11yLabel: t("mobile.team_bridge.navigation.entry", { count: crossing }),
+		};
+	}
 	if (gate === "checking" || (gate === "open" && !unreadKnown && !unreadFailed))
 		return {
 			count: null,
@@ -71,11 +82,12 @@ export function bridgeDrawerBadge({
 			state: "unavailable",
 			a11yLabel: t("mobile.team_bridge.navigation.entry_unavailable"),
 		};
+	const total = totalUnread + crossing;
 	return {
-		count: totalUnread,
+		count: total,
 		state: "ready",
 		a11yLabel: t("mobile.team_bridge.navigation.entry", {
-			count: totalUnread,
+			count: total,
 		}),
 	};
 }
@@ -152,6 +164,9 @@ export function useTeamBridgeDrawerAdapter(): WorkspaceDrawerBridgeAdapter {
 	const unreadKnown = useTeamBridgeState((s) => s.unreadKnown);
 	const unreadFailed = useTeamBridgeState((s) => s.unreadFailed);
 	const totalUnread = useTeamBridgeState((s) => s.totalUnread);
+	const crossingPendingCount = useTeamBridgeState(
+		(s) => s.crossingPendingCount,
+	);
 	// The badge label is catalogue copy, so a language change must recompute
 	// it: the locale is a memo dependency for that reason alone.
 	const locale = useLocaleFrame();
@@ -166,9 +181,17 @@ export function useTeamBridgeDrawerAdapter(): WorkspaceDrawerBridgeAdapter {
 				unreadKnown,
 				unreadFailed,
 				totalUnread,
+				crossingPendingCount,
 			}),
 		}),
-		[gate, unreadKnown, unreadFailed, totalUnread, locale],
+		[
+			gate,
+			unreadKnown,
+			unreadFailed,
+			totalUnread,
+			crossingPendingCount,
+			locale,
+		],
 	);
 }
 

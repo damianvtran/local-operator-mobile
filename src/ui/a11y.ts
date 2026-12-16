@@ -86,6 +86,8 @@ export const SCREEN = {
 	teamBridgeThread: "team-bridge-thread",
 	/** One message's reply thread (root + replies), not a conversation. */
 	teamBridgeReplyThread: "team-bridge-reply-thread",
+	/** Nested Team Bridge Crossing approvals screen (`/team-bridge/approvals`). */
+	teamBridgeApprovals: "team-bridge-approvals",
 
 	welcome: "welcome-screen",
 	signIn: "sign-in-screen",
@@ -162,6 +164,8 @@ export const EMPTY = {
 	notificationsAll: "notifications-empty-all",
 	/** The not-found route's blank. */
 	notFound: "not-found-empty",
+	/** Team Bridge Crossing Approvals with zero pending items across all three queues. */
+	teamBridgeApprovals: "team-bridge-approvals-empty",
 } as const;
 
 /**
@@ -238,7 +242,11 @@ export const CONTROL = {
 	transcriptJumpToLatest: "transcript-jump-to-latest",
 	/** Team Bridge is hub-owned: these selectors remain stable without a relay connection. */
 	teamBridgeAttach: "team-bridge-attach",
+	teamBridgeApprovalsBanner: "team-bridge-approvals-banner",
+	teamBridgeApprovalsRetry: "team-bridge-approvals-retry",
+	teamBridgeApprovalsTrialConsole: "team-bridge-approvals-trial-console",
 	teamBridgeBack: "team-bridge-back",
+	teamBridgeGateApprovals: "team-bridge-gate-approvals",
 	teamBridgeReplyThreadRetry: "team-bridge-reply-thread-retry",
 	/** Continues a reply thread past one load's page cap. */
 	teamBridgeReplyThreadMore: "team-bridge-reply-thread-more",
@@ -1109,11 +1117,20 @@ export const SURFACE = {
 	teamBridgeDrawerPane: "team-bridge-drawer-pane",
 	teamBridgeProfile: "team-bridge-profile",
 	teamBridgeProfileName: "team-bridge-profile-name",
+	teamBridgeProfileOrg: "team-bridge-profile-org",
 	teamBridgePlanConsole: "team-bridge-plan-console",
 	teamBridgeSections: "team-bridge-sections",
 	teamBridgeSendError: "team-bridge-send-error",
 	teamBridgeThreadEmpty: "team-bridge-thread-empty",
 	teamBridgeThreadLoading: "team-bridge-thread-loading",
+	/** Team Bridge Crossing surfaces: external channel cues and approvals screen sections. */
+	teamBridgeExternalBanner: "team-bridge-external-banner",
+	teamBridgeInactiveNotice: "team-bridge-inactive-notice",
+	teamBridgeApprovalsLoading: "team-bridge-approvals-loading",
+	teamBridgeApprovalsError: "team-bridge-approvals-error",
+	teamBridgeApprovalsRequests: "team-bridge-approvals-requests",
+	teamBridgeApprovalsOutbound: "team-bridge-approvals-outbound",
+	teamBridgeApprovalsInbound: "team-bridge-approvals-inbound",
 	/** The anchored landing's highlight layer (fill + accent edge). */
 	teamBridgeAnchorHighlight: "team-bridge-anchor-highlight",
 	/** The loading block shown while an anchored open locates its message. */
@@ -1623,6 +1640,10 @@ export const IDENTIFIER_FAMILIES: readonly string[] = [
 	// One "view profile" control per row or message author, keyed by the row's
 	// own hub id (account, endpoint or message) so it is stable across refreshes.
 	"team-bridge-profile-open-",
+	/* Team Bridge Crossing approvals cards and controls, keyed by server id. */
+	"team-bridge-crossing-request-",
+	"team-bridge-crossing-outbound-",
+	"team-bridge-crossing-inbound-",
 	/* The wave-2 slice's parameterised identifiers: one row per session or
 	 * computer, one copy action per command block. Declared in the same change as
 	 * the controls that carry them, which is what this list's own note asks for. */
@@ -2926,6 +2947,27 @@ export const teamBridgeViewerId = (value: string): string =>
 	`team-bridge-viewer-${value}`;
 export const teamBridgeProfileOpenId = (value: string): string =>
 	`team-bridge-profile-open-${value}`;
+export const teamBridgeCrossingRequestId = (
+	requestId: string,
+	part?: string,
+): string =>
+	part
+		? `team-bridge-crossing-request-${requestId}-${part}`
+		: `team-bridge-crossing-request-${requestId}`;
+export const teamBridgeCrossingOutboundId = (
+	approvalId: string,
+	part?: string,
+): string =>
+	part
+		? `team-bridge-crossing-outbound-${approvalId}-${part}`
+		: `team-bridge-crossing-outbound-${approvalId}`;
+export const teamBridgeCrossingInboundId = (
+	approvalId: string,
+	part?: string,
+): string =>
+	part
+		? `team-bridge-crossing-inbound-${approvalId}-${part}`
+		: `team-bridge-crossing-inbound-${approvalId}`;
 
 /* The community client's id-keyed rows (families above). Server ids only:
  * never a display name, so a selector survives a rename. */

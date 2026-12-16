@@ -1,10 +1,13 @@
-import { useGlobalSearchParams, usePathname } from "expo-router";
+import { useGlobalSearchParams, usePathname, useRouter } from "expo-router";
 import {
 	AtSign,
 	BellOff,
+	ChevronRight,
 	ChevronsUpDown,
+	Globe,
 	Hash,
 	Lock,
+	ShieldAlert,
 	Users,
 } from "lucide-react-native";
 import {
@@ -58,6 +61,7 @@ import {
 } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
 import { initialsOf } from "@/ui/components/avatar";
+import { Badge } from "@/ui/components/badge";
 import { Button } from "@/ui/components/button";
 import { Screen } from "@/ui/components/screen";
 import { SectionHeader } from "@/ui/components/section-header";
@@ -102,9 +106,11 @@ function ConversationKindGlyph({
 			? Users
 			: conversation.kind === "dm"
 				? AtSign
-				: conversation.visibility === "private"
-					? Lock
-					: Hash;
+				: model.isExternalConversation(conversation)
+					? Globe
+					: conversation.visibility === "private"
+						? Lock
+						: Hash;
 	return (
 		<View
 			className="w-8 items-center justify-center"
@@ -148,6 +154,7 @@ const ROW_SELECTED_INK = "text-accent-active dark:text-accent-hover";
 export function BridgeRow({
 	label,
 	detail,
+	badge,
 	conversation,
 	selected = false,
 	current = selected,
@@ -158,6 +165,7 @@ export function BridgeRow({
 }: {
 	label: string;
 	detail?: string | null;
+	badge?: string | null;
 	conversation?: Conversation | null;
 	selected?: boolean;
 	/** Announce `aria-current="page"` / `selected`: the row IS the open page.
@@ -229,6 +237,7 @@ export function BridgeRow({
 		<BridgeRowLink
 			label={label}
 			detail={detail}
+			badge={badge}
 			unread={unread}
 			muted={!!muted}
 			mutedColor={mutedColor}
@@ -258,6 +267,7 @@ export function BridgeRow({
 function BridgeRowLink({
 	label,
 	detail,
+	badge,
 	unread,
 	muted,
 	mutedColor,
@@ -273,6 +283,7 @@ function BridgeRowLink({
 }: {
 	label: string;
 	detail?: string | null;
+	badge?: string | null;
 	unread: ReturnType<typeof model.rowUnread> | null;
 	muted: boolean;
 	mutedColor: string;
@@ -297,6 +308,7 @@ function BridgeRowLink({
 			accessibilityRole="link"
 			accessibilityLabel={[
 				label,
+				badge,
 				detail,
 				unread?.count
 					? t("mobile.team_bridge.unread", { count: unread.count })
@@ -333,20 +345,25 @@ function BridgeRowLink({
 				>
 					{leading}
 					<View className="min-w-0 flex-1 justify-center">
-						<Text
-							className={cx(
-								"text-body-sm",
-								disabled
-									? CONTROL_DISABLED_INK
-									: selected
-										? ROW_SELECTED_INK
-										: "text-ink",
-								bold ? "font-semibold" : "font-normal",
-							)}
-							numberOfLines={1}
-						>
-							{label}
-						</Text>
+						<View className="flex-row items-center gap-1.5">
+							<Text
+								className={cx(
+									"min-w-0 shrink text-body-sm",
+									disabled
+										? CONTROL_DISABLED_INK
+										: selected
+											? ROW_SELECTED_INK
+											: "text-ink",
+									bold ? "font-semibold" : "font-normal",
+								)}
+								numberOfLines={1}
+							>
+								{label}
+							</Text>
+							{badge ? (
+								<Badge label={badge} tone="info" align="center" />
+							) : null}
+						</View>
 						{detail ? (
 							<Text
 								className={cx(
@@ -436,6 +453,7 @@ export function BridgeDirectory({
 } = {}) {
 	const { actions } = useTeamBridge();
 	const state = useTeamBridgeState((s) => s);
+	const router = useRouter();
 	const pathname = usePathname();
 	const embedded = useEmbeddedBridge();
 	const searchParams = useGlobalSearchParams<{
@@ -458,6 +476,7 @@ export function BridgeDirectory({
 	const activeRoute: ReturnType<typeof activeBridgeRoute> =
 		openRoute ?? mark.route;
 	const chevronColor = useTokenColor("ink-dim");
+	const accentInk = useTokenColor("accent-active");
 	const openTarget = useOpenTarget();
 	const open = (target: Parameters<typeof openTarget>[0]) => {
 		onBeforeOpen?.();
@@ -513,6 +532,20 @@ export function BridgeDirectory({
 				const rowSelected =
 					activeRoute?.tenantId === c.tenant_id &&
 					activeRoute.conversationId === c.id;
+				const isExternal = model.isExternalConversation(c);
+				const isInactive = model.isInactiveExternalConversation(c);
+				const partners = isExternal
+					? model.partnerTenantNames(c, c.tenant_id)
+					: [];
+				const rowDetail = isInactive
+					? t("mobile.team_bridge.crossing.inactive_badge")
+					: model.isPreview(c)
+						? t("mobile.team_bridge.list.preview")
+						: partners.length > 0
+							? t("mobile.team_bridge.crossing.external_orgs", {
+									orgs: partners.join(", "),
+								})
+							: null;
 				return (
 					<BridgeRow
 						key={c.id}
@@ -520,12 +553,15 @@ export function BridgeDirectory({
 							model.conversationTitle(c, state.selfAccountId) ??
 							t("mobile.team_bridge.conversation")
 						}
+						badge={
+							isExternal
+								? t("mobile.team_bridge.crossing.external_badge")
+								: null
+						}
 						conversation={c}
 						selected={rowSelected}
 						current={rowSelected && markCurrent}
-						detail={
-							model.isPreview(c) ? t("mobile.team_bridge.list.preview") : null
-						}
+						detail={rowDetail}
 						onPress={() => existing(c)}
 						testID={teamBridgeConversationId(c.id)}
 						profile={
@@ -662,6 +698,50 @@ export function BridgeDirectory({
 					<RefreshControl refreshing={pulling} onRefresh={pull} />
 				}
 			>
+				{!embedded && state.crossingPendingCount > 0 ? (
+					<View className="px-3 pt-2 pb-1">
+						<Pressable
+							accessibilityRole={ROLE.button}
+							accessibilityLabel={t("mobile.team_bridge.crossing.banner_open")}
+							testID={CONTROL.teamBridgeApprovalsBanner}
+							onPress={() => {
+								onBeforeOpen?.();
+								router.push("/team-bridge/approvals" as never);
+							}}
+							style={{ minHeight: TOUCH_FLOOR }}
+						>
+							{({ pressed }) => (
+								<View
+									className={cx(
+										"flex-row items-center gap-2.5 rounded-md border border-border-control px-3 py-2.5",
+										pressed ? "bg-row-hover" : "bg-accent-wash",
+									)}
+								>
+									<ShieldAlert size={18} color={accentInk} aria-hidden />
+									<View className="min-w-0 flex-1 gap-0.5">
+										<Text
+											className="text-body-sm font-semibold text-ink"
+											numberOfLines={2}
+										>
+											{t("mobile.team_bridge.crossing.banner_label", {
+												count: state.crossingPendingCount,
+											})}
+										</Text>
+										<Text className="text-meta text-accent-active dark:text-accent-hover">
+											{t("mobile.team_bridge.crossing.banner_action")}
+										</Text>
+									</View>
+									<Badge
+										label={countLabel(state.crossingPendingCount)}
+										emphasis
+										mono
+									/>
+									<ChevronRight size={16} color={chevronColor} aria-hidden />
+								</View>
+							)}
+						</Pressable>
+					</View>
+				) : null}
 				<DefaultOnNoticeBanner tenantId={tenantId} />
 				{!tenantId && (
 					<Text className="px-4 py-4 text-body-sm text-ink-dim">

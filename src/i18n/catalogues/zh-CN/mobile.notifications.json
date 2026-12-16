@@ -85,5 +85,7 @@
 	"mobile.notifications.detail.title": "通知",
 	"mobile.notifications.detail.section_notification": "通知内容",
 	"mobile.notifications.detail.section_links": "链接",
-	"mobile.notifications.detail.section_message": "消息"
+	"mobile.notifications.detail.section_message": "消息",
+	"mobile.notifications.category.approval_placeholder": "Team Bridge 审批",
+	"mobile.notifications.category.approval_summary": "另有 %u 条等待审批"
 }

@@ -946,5 +946,197 @@
 	"mobile.team_bridge.reactions.sample_none": {
 		"role": "meta",
 		"note": "The summary includes a total count but no sample labels. Do not imply missing actors or a full roster endpoint."
+	},
+	"mobile.team_bridge.crossing.accept": {
+		"role": "button",
+		"note": "Primary action on a pending incoming Team Bridge Crossing shared channel request. One word, imperative."
+	},
+	"mobile.team_bridge.crossing.action_error": {
+		"role": "status",
+		"note": "Inline error alert when an accept, decline, approve, reject, release, or discard decision failed to save."
+	},
+	"mobile.team_bridge.crossing.already_decided": {
+		"role": "status",
+		"note": "Inline status when a Crossing request or approval returned 409/404 because another admin decided it or it expired."
+	},
+	"mobile.team_bridge.crossing.approve_send": {
+		"role": "button",
+		"note": "Primary button on a pending outbound shared channel approval card: approves the agent's draft and posts it to the shared channel."
+	},
+	"mobile.team_bridge.crossing.banner_action": {
+		"role": "button",
+		"note": "Action label inside the pending Crossing approvals banner at the top of the Team Bridge list screen."
+	},
+	"mobile.team_bridge.crossing.banner_label": {
+		"role": "status",
+		"note": "Heading line inside the pending Crossing approvals banner at the top of the Team Bridge list screen. {count} is total pending Crossing items."
+	},
+	"mobile.team_bridge.crossing.banner_open": {
+		"role": "button",
+		"note": "Accessibility label for tapping the pending Crossing approvals banner."
+	},
+	"mobile.team_bridge.crossing.cancel_edit": {
+		"role": "button",
+		"note": "Button that cancels inline editing of a pending outbound agent message draft."
+	},
+	"mobile.team_bridge.crossing.composer_placeholder": {
+		"role": "meta",
+		"note": "Composer placeholder inside an external shared channel when partner organization names ({orgs}) are known."
+	},
+	"mobile.team_bridge.crossing.composer_placeholder_generic": {
+		"role": "meta",
+		"note": "Composer placeholder inside an external shared channel when partner organization names are absent."
+	},
+	"mobile.team_bridge.crossing.decline": {
+		"role": "button",
+		"note": "Secondary button on a pending incoming shared channel request to decline it."
+	},
+	"mobile.team_bridge.crossing.discard": {
+		"role": "button",
+		"note": "Secondary button on an inbound held external message to discard it without delivering to local agents."
+	},
+	"mobile.team_bridge.crossing.disconnected_notice": {
+		"role": "status",
+		"note": "Read-only composer replacement when a shared channel has been disconnected for this organization."
+	},
+	"mobile.team_bridge.crossing.edit_label": {
+		"role": "meta",
+		"note": "Accessible label for the multiline text field when editing a pending outbound agent message before approving."
+	},
+	"mobile.team_bridge.crossing.edit_message": {
+		"role": "button",
+		"note": "Button that opens inline editing of a pending outbound agent draft before approving and sending."
+	},
+	"mobile.team_bridge.crossing.empty_body": {
+		"role": "help",
+		"note": "Body copy for the empty state on the Team Bridge Approvals screen when there are zero pending requests or approvals."
+	},
+	"mobile.team_bridge.crossing.empty_title": {
+		"role": "heading",
+		"note": "Heading for the empty state on the Team Bridge Approvals screen."
+	},
+	"mobile.team_bridge.crossing.existing_orgs": {
+		"role": "meta",
+		"note": "Disclosure on a shared channel request inviting the org into an existing multi-org channel, naming already-connected organizations ({orgs})."
+	},
+	"mobile.team_bridge.crossing.expires": {
+		"role": "meta",
+		"note": "Expiry timestamp metadata on a pending outbound approval card. {time} is a localized date/time string."
+	},
+	"mobile.team_bridge.crossing.external_badge": {
+		"role": "status",
+		"note": "Short badge shown on external shared channel rows and headers. One word."
+	},
+	"mobile.team_bridge.crossing.external_banner": {
+		"role": "status",
+		"note": "Top banner inside an external shared channel naming the connected partner organizations ({orgs})."
+	},
+	"mobile.team_bridge.crossing.external_banner_generic": {
+		"role": "status",
+		"note": "Top banner inside an external shared channel when no partner org names are listed yet."
+	},
+	"mobile.team_bridge.crossing.external_org_label": {
+		"role": "meta",
+		"note": "Accessibility label for an external participant's organization pill ({org})."
+	},
+	"mobile.team_bridge.crossing.external_orgs": {
+		"role": "meta",
+		"note": "Secondary detail line on an external shared channel row in the channel list naming partner organizations ({orgs})."
+	},
+	"mobile.team_bridge.crossing.from_org": {
+		"role": "meta",
+		"note": "Line naming the inviting organization ({org}) on a shared channel request when initiator label is empty."
+	},
+	"mobile.team_bridge.crossing.gate_action": {
+		"role": "button",
+		"note": "Button on the Team Bridge no-plan gate allowing a signed-in user with pending shared channel requests to open the Approvals screen."
+	},
+	"mobile.team_bridge.crossing.inactive_badge": {
+		"role": "status",
+		"note": "Status line on an external shared channel whose organization is under Strict Lock (inactive). Keep Radient Console verbatim."
+	},
+	"mobile.team_bridge.crossing.inactive_notice": {
+		"role": "status",
+		"note": "Read-only composer replacement on an external shared channel under Strict Lock (inactive). Keep Radient Console verbatim."
+	},
+	"mobile.team_bridge.crossing.invited_by": {
+		"role": "meta",
+		"note": "Metadata line on an incoming shared channel request naming the inviting person ({initiator}) and organization ({org})."
+	},
+	"mobile.team_bridge.crossing.load_error": {
+		"role": "status",
+		"note": "Error alert on the Team Bridge Approvals screen when loading pending requests or approvals failed."
+	},
+	"mobile.team_bridge.crossing.loading": {
+		"role": "status",
+		"note": "Loading text beneath the skeleton on the Team Bridge Approvals screen."
+	},
+	"mobile.team_bridge.crossing.local_name_label": {
+		"role": "meta",
+		"note": "Label for the optional local channel name input when accepting an incoming shared channel request."
+	},
+	"mobile.team_bridge.crossing.local_name_placeholder": {
+		"role": "meta",
+		"note": "Placeholder in the optional local channel name input showing the proposed channel name ({name})."
+	},
+	"mobile.team_bridge.crossing.member_with_org": {
+		"role": "meta",
+		"note": "External participant display label combining name ({name}) and organization ({org}), separated by a middle dot."
+	},
+	"mobile.team_bridge.crossing.reject": {
+		"role": "button",
+		"note": "Secondary button on a pending outbound shared channel approval card to reject the draft."
+	},
+	"mobile.team_bridge.crossing.release": {
+		"role": "button",
+		"note": "Primary button on a held inbound external message card to release it to local agents."
+	},
+	"mobile.team_bridge.crossing.section_inbound": {
+		"role": "heading",
+		"note": "Section header on the Approvals screen for incoming external messages held under manual release."
+	},
+	"mobile.team_bridge.crossing.section_inbound_empty": {
+		"role": "status",
+		"note": "Empty line inside the Inbound held messages section when none are pending."
+	},
+	"mobile.team_bridge.crossing.section_outbound": {
+		"role": "heading",
+		"note": "Section header on the Approvals screen for pending outbound agent/MCP drafts awaiting human approval."
+	},
+	"mobile.team_bridge.crossing.section_outbound_empty": {
+		"role": "status",
+		"note": "Empty line inside the Outbound shared channel approvals section when none are pending."
+	},
+	"mobile.team_bridge.crossing.section_requests": {
+		"role": "heading",
+		"note": "Section header on the Approvals screen for incoming Team Bridge Crossing shared channel requests."
+	},
+	"mobile.team_bridge.crossing.section_requests_empty": {
+		"role": "status",
+		"note": "Empty line inside the Shared channel requests section when none are pending."
+	},
+	"mobile.team_bridge.crossing.target_org_label": {
+		"role": "meta",
+		"note": "Label above the target organization selector when an admin belongs to multiple entitled organizations and can choose where to accept a shared channel request."
+	},
+	"mobile.team_bridge.crossing.title": {
+		"role": "heading",
+		"note": "Navigation header title for the Team Bridge Crossing Approvals screen (/team-bridge/approvals)."
+	},
+	"mobile.team_bridge.crossing.trial_console_cta": {
+		"role": "button",
+		"note": "Button opening Radient Console so an unentitled account can start the 30-day no-card Team trial and accept Team Bridge Crossing legal terms. Keep Radient Console verbatim."
+	},
+	"mobile.team_bridge.crossing.trial_required_body": {
+		"role": "help",
+		"note": "Explanation shown on a pending shared channel request when the account has no paid or trial Team organization yet. Keep Team Bridge Crossing and Radient Console verbatim."
+	},
+	"mobile.team_bridge.crossing.trial_required_title": {
+		"role": "heading",
+		"note": "Short heading on a pending shared channel request when the account must activate a Radient Team plan or free trial before accepting. Keep Radient and Team verbatim."
+	},
+	"mobile.team_bridge.crossing.unknown_channel": {
+		"role": "meta",
+		"note": "Fallback channel name when an outbound or inbound approval does not carry a local channel name."
 	}
 }
