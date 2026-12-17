@@ -25,15 +25,19 @@ Because the review account has no live desktop computer paired, signing in lands
 - Settings controls: inspect Appearance (light, dark, and palette themes), Text size scaling, Notifications, Diagnostics, and "Delete my Radient account" (which opens https://console.radienthq.com/dashboard/account in the browser to complete account deletion per Guideline 5.1.1(v)).
 - Localization: the app ships localized UI catalogues in eight languages (English, French, Spanish, Simplified Chinese, Russian, Vietnamese, Hindi, and Urdu) that follow the connected computer's Local Operator language setting rather than a separate in-app language picker.
 
-NEW: TEAM BRIDGE SHARED CHANNELS, OFF SERVER-SIDE (GUIDELINE 2.3.1(a))
+TEAM BRIDGE EXTERNAL CHANNELS (GUIDELINES 2.3.1(a) & 3.1.1)
 
-This version adds support for Team Bridge channels shared between two Radient organizations. Radient enables it from its servers; the app cannot. It is currently off for every account, including the review account (the API answers "503 bridge_crossing_unavailable"), so none of the screens below appear and Team Bridge is unchanged.
+Team Bridge supports external channels shared between Radient organizations when enabled server-side for eligible organizations. Because the review account has no active external channels or pending external channel requests, the "External channels" section remains hidden by default and Team Bridge shows only its standard workspace views.
 
-When enabled for an organization, Team Bridge adds:
-- An Approvals screen, from a "Review in Approvals" banner or an approval notification: accept (with a local name) or decline incoming channel requests; "Approve & Send" (optionally edited) or "Reject" agent drafts; "Release to agents" or "Discard" held incoming messages.
-- "External" labels, with participants shown as "Name · Organization".
-- A read-only "Inactive" state: "This shared channel is inactive. Manage your organization in the Radient Console to resume messaging."
+When an organization has active external channels or pending requests, Team Bridge adds:
+- A dedicated "External channels" section directly below "Channels", with "External" badges and participants shown as "Name · Organization".
+- An Approvals screen, from a "Review in Approvals" banner or an approval notification: accept (with a local name) or decline incoming external channel requests (including "Admin review" requests escalated from teammates); "Approve & Send" (optionally edited) or "Reject" agent drafts; "Release to agents" or "Discard" held incoming messages.
+- A read-only "Inactive" state: "This external channel is inactive. Manage your organization in the Radient Console to resume messaging."
 
 On iOS the app does not sell, price, link to, or describe buying a plan or trial. An account without an eligible organization sees only "Eligible organization required to accept" and "Manage your organization in the Radient Console, then return here to accept this request.", with no button or link.
+
+VOICE LOCK PHONE-MIC CALIBRATION
+
+When paired with a computer that supports Voice Lock, Settings displays Voice Lock status and lets the user record a short microphone sample on the phone to improve cross-device speaker recognition. Without a paired computer, Settings remains unchanged.
 
 For full documentation of the computer-side Local Operator runtime and mobile relay, see https://docs.local-operator.com.
