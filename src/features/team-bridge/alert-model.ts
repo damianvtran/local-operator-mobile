@@ -1,42 +1,54 @@
 import type { AlertMeta, Message } from "@/team-bridge/contract";
 import type { SemanticTone } from "@/ui/variants";
+import {
+	type AlertContextData,
+	type AlertLabel,
+	type AlertTextRun,
+	parseAlertRoot,
+	sanitizeSingleLine,
+	shortFingerprint,
+	sortAlertLabels,
+	sortAlertLinks,
+} from "./alert-parser";
 
-const VENDOR_NAMES: Readonly<Record<string, string>> = {
-	grafana: "Grafana",
-	alertmanager: "Alertmanager",
-	datadog: "Datadog",
-	incidentio: "incident.io",
-	generic: "Generic",
-};
+export type { AlertContextData, AlertLabel, AlertTextRun };
+export { shortFingerprint };
 
-const DISPLAY_CONTROLS = /[\p{Cc}\p{Bidi_Control}]/gu;
 const URL_UNSAFE = /[\s\\\p{Cc}\p{Cf}]/u;
 const HTTPS_AUTHORITY =
 	/^https:\/\/([a-z0-9.-]+)(?::([0-9]{1,5}))?(?=[/?#]|$)/i;
 const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const NUMERIC_END = /^(?:\d+|0x[\da-f]*)$/;
 const IPV4_OCTET = /^(?:0|[1-9]\d{0,2})$/;
-const HUB_ESCAPES = /\\([\\`*_[\]()<>#!|~{}&+=.-])/g;
-const SUMMARY_STYLE = /`([^`\n]+)`|\*\*([^*\n]+)\*\*/g;
-const DATADOG_HOST_NOTE =
-	/\[\[([^[\]\n]+)\]\(((?:[a-z0-9-]+\.)+[a-z0-9-]+)\)\]/gi;
-const DATADOG_RULE = /^[\t ]*- - -[\t ]*$/gm;
-const ROOT_HEADER =
-	/^\[(?:SEV[1-4]|ALERT)\] (?:FIRING|RESOLVED) · (.+?)(?: · [1-9]\d* alerts)?$/;
 const SEVERITY = /^sev([1-4])$/;
 
-type AlertLink = { label: string | undefined; host: string; url: string };
+export type BridgeAlertLink = {
+	label: string | undefined;
+	host: string;
+	url: string;
+};
 
-function displayText(value: string | undefined): string | undefined {
-	return value?.replace(DISPLAY_CONTROLS, "").trim() || undefined;
-}
+export type BridgeAlertRailTone =
+	| "danger"
+	| "warning"
+	| "info"
+	| "dim"
+	| "success";
+
+export type BridgeAlertClaim =
+	| { kind: "unclaimed" }
+	| {
+			kind: "claimed" | "waiting" | "escalated";
+			holder: string | undefined;
+			owner: string | undefined;
+	  };
 
 /** RN's URL shim does not implement the WHATWG authority parser. Accept only
  * unambiguous ASCII DNS (the hub verifies and exposes its punycode form) or
  * canonical IPv4, HTTPS, and no credentials on every runtime. */
 function verifiedLink(
 	link: NonNullable<NonNullable<AlertMeta["links"]>[number]>,
-): AlertLink | null {
+): BridgeAlertLink | null {
 	if (URL_UNSAFE.test(link.url)) return null;
 	const [, authorityHost, port] = HTTPS_AUTHORITY.exec(link.url) ?? [];
 	const host = authorityHost?.toLowerCase();
@@ -54,100 +66,44 @@ function verifiedLink(
 	)
 		return null;
 	return {
-		label: displayText(link.label),
+		label: sanitizeSingleLine(link.label),
 		host: port && Number(port) !== 443 ? `${host}:${Number(port)}` : host,
 		url: link.url,
 	};
 }
 
-/** Reverse RenderRoot's punctuation escapes for DISPLAY ONLY. Nothing in this
- * body, including recognized vendor formatting, is passed to Markdown, link
- * handling, or a mention parser. Keep the hub's invisible @/www joiners. */
-function canonicalText(text: string): string {
-	return text.replace(HUB_ESCAPES, "$1");
+function hasAlertMetaData(meta: AlertMeta): boolean {
+	return Object.entries(meta).some(([key, value]) => {
+		if (value === undefined) return false;
+		if (key === "context" && typeof value === "object" && value !== null) {
+			return Object.values(value).some((leaf) => leaf !== undefined);
+		}
+		return true;
+	});
 }
 
-export type AlertTextRun = { text: string; style?: "strong" | "code" };
-
-/** Two non-interactive text styles are enough for Datadog's metric and no-data
- * prose. Unknown formatting (links, mentions, images, HTML, etc.) stays text. */
-function summaryRuns(text: string): AlertTextRun[] {
-	const runs: AlertTextRun[] = [];
-	let end = 0;
-	for (const match of text.matchAll(SUMMARY_STYLE)) {
-		const marker = match[0][0];
-		const before = text[match.index - 1];
-		const after = text[match.index + match[0].length];
-		if (before === "\\" || before === marker || after === marker) continue;
-		if (match.index > end) runs.push({ text: text.slice(end, match.index) });
-		runs.push(
-			match[1] === undefined
-				? { text: match[2] ?? "", style: "strong" }
-				: { text: match[1], style: "code" },
-		);
-		end = match.index + match[0].length;
-	}
-	if (end < text.length) runs.push({ text: text.slice(end) });
-	return runs;
-}
-
-function readBody(
-	body: string,
-	meta: AlertMeta,
-): { title: string | undefined; summary: AlertTextRun[] } {
-	const [header = "", title, ...rest] = body.split("\n");
-	const source =
-		meta.source && Object.hasOwn(VENDOR_NAMES, meta.source)
-			? VENDOR_NAMES[meta.source]
-			: undefined;
-	const canonicalHeader = ROOT_HEADER.exec(header);
-	// Don't infer a status from the text. A recognized RenderRoot envelope for
-	// this vendor only describes how to split the immutable body for display.
-	if (!title?.trim() || !source || canonicalHeader?.[1] !== source) {
-		// RenderStormRoot is prose, not a two-line RenderRoot envelope.
-		const storm =
-			meta.storm && body.startsWith("[STORM] Alert burst in this channel. ");
+function projectClaim(
+	claim: AlertMeta["claim_summary"],
+): BridgeAlertClaim | null {
+	if (!claim) return null;
+	if (claim.state === "held") {
 		return {
-			title: undefined,
-			summary: [
-				{ text: storm ? canonicalText(body.slice("[STORM] ".length)) : body },
-			],
+			kind: claim.waiting_approval === true ? "waiting" : "claimed",
+			holder: sanitizeSingleLine(claim.holder_name),
+			owner: sanitizeSingleLine(claim.owner_name),
 		};
 	}
-	// Strip only an exact trailing mirror of metadata we can still show. In
-	// particular, a vendor summary line beginning with "Links:" is not a footer.
-	const hosts = meta.links?.map((link) =>
-		link && verifiedLink(link) ? link.host : null,
-	);
-	if (
-		hosts?.length &&
-		hosts.every(Boolean) &&
-		canonicalText(rest.at(-1) ?? "").replaceAll("\u2060", "") ===
-			`Links: ${hosts.join(", ")}`
-	) {
-		rest.pop();
+	if (claim.state === "escalated") {
+		return {
+			kind: "escalated",
+			holder: sanitizeSingleLine(claim.holder_name),
+			owner: sanitizeSingleLine(claim.owner_name),
+		};
 	}
-	const labels = meta.labels?.map(
-		(label) => label && `${label.key}=${label.value}`,
-	);
-	if (
-		labels?.length &&
-		labels.every(Boolean) &&
-		canonicalText(rest.at(-1) ?? "").replaceAll("\u2060", "") ===
-			labels.join(" · ").normalize("NFC")
-	) {
-		rest.pop();
+	if (claim.state === "released" || claim.state === "expired") {
+		return { kind: "unclaimed" };
 	}
-	let summary = canonicalText(rest.join("\n").trim());
-	if (meta.source === "datadog") {
-		// Datadog's template emits a bracketed label/host note and an ASCII
-		// divider. Retain the note as text and the divider as paragraph space;
-		// neither obtains the link authority of the separate metadata action.
-		summary = summary
-			.replace(DATADOG_HOST_NOTE, "$1 ($2)")
-			.replace(DATADOG_RULE, "");
-	}
-	return { title: canonicalText(title), summary: summaryRuns(summary) };
+	return null;
 }
 
 export function bridgeAlertCard(
@@ -159,9 +115,10 @@ export function bridgeAlertCard(
 		message.thread_root_id ||
 		!message.body?.trim() ||
 		!meta ||
-		!Object.values(meta).some((value) => value !== undefined)
-	)
+		!hasAlertMetaData(meta)
+	) {
 		return null;
+	}
 	const rawSeverity = meta.severity?.trim().toLowerCase();
 	const level = SEVERITY.exec(rawSeverity ?? "")?.[1];
 	const rawStatus = meta.status?.trim().toLowerCase();
@@ -181,23 +138,44 @@ export function bridgeAlertCard(
 					: level === "3"
 						? "info"
 						: "neutral";
+	const railTone: BridgeAlertRailTone = tone === "neutral" ? "dim" : tone;
+
 	const total = meta.grouped_count;
 	const group =
 		meta.storm && total
 			? { total, resolved: Math.min(meta.group_resolved_count ?? 0, total) }
 			: null;
-	const claim = meta.claim_summary;
-	const links = new Map<string, AlertLink>();
+	const batchCount =
+		meta.storm !== true && (total ?? 1) > 1 ? total : undefined;
+
+	const verifiedLinks = new Map<string, BridgeAlertLink>();
 	for (const link of meta.links ?? []) {
 		const verified = link && verifiedLink(link);
-		if (verified && !links.has(verified.url)) links.set(verified.url, verified);
+		if (verified && !verifiedLinks.has(verified.url)) {
+			verifiedLinks.set(verified.url, verified);
+		}
 	}
+
+	const parsed = parseAlertRoot(message.body, meta);
+
 	return {
-		...readBody(message.body, meta),
+		context: parsed.context,
+		headline: parsed.headline,
+		// Alias kept for existing callers/tests reading `card.title`.
+		title: parsed.headline,
+		ruleSubtitle: parsed.ruleSubtitle,
+		conciseSummary: parsed.conciseSummaryRuns,
+		fullSummary: parsed.fullSummaryRuns,
+		conciseSummaryText: parsed.conciseSummary,
+		fullSummaryText: parsed.fullSummary,
+		hasHiddenBody: parsed.hasHiddenBody,
+		isProd: parsed.isProd,
 		level,
 		status,
 		tone,
+		railTone,
 		group,
+		batchCount,
 		fireCount:
 			!meta.storm && (meta.fire_count ?? 0) > 1 ? meta.fire_count : undefined,
 		clock:
@@ -205,25 +183,10 @@ export function bridgeAlertCard(
 				? meta.resolved_at
 				: (meta.last_fired_at ?? meta.first_fired_at),
 		isTest: meta.is_test === true,
-		labels:
-			meta.labels?.flatMap((label) => {
-				const key = displayText(label?.key);
-				return key ? [`${key}=${displayText(label?.value) ?? ""}`] : [];
-			}) ?? [],
-		links: [...links.values()],
-		claim:
-			claim?.state === "held"
-				? {
-						kind:
-							claim.waiting_approval === true
-								? ("waiting" as const)
-								: ("claimed" as const),
-						holder: displayText(claim.holder_name),
-						owner: displayText(claim.owner_name),
-					}
-				: claim?.state === "released" || claim?.state === "expired"
-					? { kind: "unclaimed" as const }
-					: null,
+		labels: sortAlertLabels(meta.labels),
+		links: sortAlertLinks([...verifiedLinks.values()]),
+		fingerprint: sanitizeSingleLine(meta.incident_key),
+		claim: projectClaim(meta.claim_summary),
 	};
 }
 

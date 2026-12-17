@@ -69,6 +69,12 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": ["src/features/team-bridge/alert-parser-vectors.json"],
+			"formatter": {
+				"enabled": false
+			}
 		}
 	]
 }

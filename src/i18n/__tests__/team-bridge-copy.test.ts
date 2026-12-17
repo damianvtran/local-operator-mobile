@@ -17,10 +17,17 @@ describe("Team Bridge copy", () => {
 				.filter((key) => key.startsWith("mobile.team_bridge.alert."))
 				.sort(),
 		).toEqual([
+			"mobile.team_bridge.alert.batch_count",
+			"mobile.team_bridge.alert.details_hide",
+			"mobile.team_bridge.alert.details_show",
+			"mobile.team_bridge.alert.details_show_all",
+			"mobile.team_bridge.alert.details_show_body",
+			"mobile.team_bridge.alert.details_show_labels",
 			"mobile.team_bridge.alert.fire_count",
 			"mobile.team_bridge.alert.group_count",
 			"mobile.team_bridge.alert.holder_for_owner",
 			"mobile.team_bridge.alert.holder_unknown",
+			"mobile.team_bridge.alert.incident_id_label",
 			"mobile.team_bridge.alert.last_fired",
 			"mobile.team_bridge.alert.open_labelled",
 			"mobile.team_bridge.alert.open_on",
@@ -158,8 +165,9 @@ describe("Team Bridge copy", () => {
 		// feat/bridge-crossing: +55 crossing.* keys, for a total of 292.
 		// feat/crossing-admin-escalation: +5 crossing.* keys, for a total of 297.
 		// feat/external-channels-naming: +1 crossing.section_external, for a total of 298.
+		// feat/team-bridge-alert-card-ux: +7 alert.* keys, for a total of 305.
 		// Keep the literal count so unrelated additions still fail.
-		expect(keys).toHaveLength(298);
+		expect(keys).toHaveLength(305);
 		expect(keys).toContain("mobile.team_bridge.profile.unknown_sender");
 		expect(keys).toContain("mobile.team_bridge.crossing.section_external");
 		expect(keys.sort()).toEqual(

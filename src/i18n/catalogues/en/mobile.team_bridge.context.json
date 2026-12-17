@@ -23,6 +23,30 @@
 		"role": "heading",
 		"note": "Accessible name and title of the sheet that rises when a Team Bridge message is long-pressed (Slack-style message menu). Names the menu, not an action."
 	},
+	"mobile.team_bridge.alert.batch_count": {
+		"note": "Count of alerts batched into one non-storm root (grouped_count > 1). {count} is the number of grouped alerts. Preserve the ICU plural.",
+		"role": "meta"
+	},
+	"mobile.team_bridge.alert.details_hide": {
+		"note": "Toggle button on an alert card once its full alert body, labels, or incident ID are expanded; collapses the inline details well.",
+		"role": "button"
+	},
+	"mobile.team_bridge.alert.details_show": {
+		"note": "Toggle button on an alert card that reveals extra details (such as the full incident ID) when there are no labels and no collapsed alert body.",
+		"role": "button"
+	},
+	"mobile.team_bridge.alert.details_show_all": {
+		"note": "Toggle button on an alert card when both collapsed alert prose and structured key-value labels are hidden. {count} is the number of labels. Preserve the ICU plural.",
+		"role": "button"
+	},
+	"mobile.team_bridge.alert.details_show_body": {
+		"note": "Toggle button on an alert card when additional alert prose is collapsed and there are no key-value labels to display.",
+		"role": "button"
+	},
+	"mobile.team_bridge.alert.details_show_labels": {
+		"note": "Toggle button on an alert card when structured key-value labels are collapsed and the full alert prose is already visible. {count} is the number of labels. Preserve the ICU plural.",
+		"role": "button"
+	},
 	"mobile.team_bridge.alert.fire_count": {
 		"note": "{count} is the total number of times this alert fired; shown when greater than one.",
 		"role": "meta"
@@ -37,6 +61,10 @@
 	},
 	"mobile.team_bridge.alert.holder_unknown": {
 		"note": "Substitute for the responder name in a held claim when the hub did not report a display name.",
+		"role": "meta"
+	},
+	"mobile.team_bridge.alert.incident_id_label": {
+		"note": "Heading above the full machine incident fingerprint inside an alert card's expanded details well so on-call readers can inspect and copy it.",
 		"role": "meta"
 	},
 	"mobile.team_bridge.alert.last_fired": {
