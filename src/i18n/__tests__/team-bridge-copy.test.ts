@@ -157,9 +157,11 @@ describe("Team Bridge copy", () => {
 		// #458: +15 alert.* keys, for a total of 237.
 		// feat/bridge-crossing: +55 crossing.* keys, for a total of 292.
 		// feat/crossing-admin-escalation: +5 crossing.* keys, for a total of 297.
+		// feat/external-channels-naming: +1 crossing.section_external, for a total of 298.
 		// Keep the literal count so unrelated additions still fail.
-		expect(keys).toHaveLength(297);
+		expect(keys).toHaveLength(298);
 		expect(keys).toContain("mobile.team_bridge.profile.unknown_sender");
+		expect(keys).toContain("mobile.team_bridge.crossing.section_external");
 		expect(keys.sort()).toEqual(
 			Object.keys(CATALOGUES.en)
 				.filter((key) => key.startsWith("mobile.team_bridge."))
@@ -340,7 +342,12 @@ describe("Team Bridge copy", () => {
 			["org-switcher-sheet", ["list.organization_label", "list.organization"]],
 			[
 				"list-screen",
-				["list.organization_selected", "unread", "list.person_unavailable"],
+				[
+					"list.organization_selected",
+					"unread",
+					"list.person_unavailable",
+					"crossing.section_external",
+				],
 			],
 			[
 				"thread-screen",
@@ -367,5 +374,44 @@ describe("Team Bridge copy", () => {
 					),
 				);
 		}
+	});
+	it("uses External channels copy in English without Team Bridge Crossing or shared channel naming", () => {
+		const crossingKeys = Object.keys(CATALOGUES.en).filter((key) =>
+			key.startsWith("mobile.team_bridge.crossing."),
+		);
+		expect(crossingKeys.length).toBeGreaterThan(0);
+		for (const key of crossingKeys) {
+			const value = CATALOGUES.en[key as keyof (typeof CATALOGUES)["en"]];
+			expect(value).not.toMatch(/team bridge crossing/i);
+			expect(value).not.toMatch(/shared channel/i);
+		}
+		expect(
+			renderFor("mobile.team_bridge.crossing.section_external", {}, "en"),
+		).toBe("External channels");
+		expect(
+			renderFor("mobile.team_bridge.crossing.banner_label", { count: 1 }, "en"),
+		).toBe("1 pending external channel approval");
+		expect(
+			renderFor("mobile.team_bridge.crossing.banner_label", { count: 3 }, "en"),
+		).toBe("3 pending external channel approvals");
+		expect(
+			renderFor(
+				"mobile.team_bridge.crossing.external_orgs",
+				{ orgs: "Partner Co" },
+				"en",
+			),
+		).toBe("Connected with Partner Co");
+		expect(
+			renderFor(
+				"mobile.team_bridge.crossing.external_banner",
+				{ orgs: "Partner Co" },
+				"en",
+			),
+		).toBe("External channel · Partner Co");
+		expect(
+			renderFor("mobile.team_bridge.crossing.trial_required_body", {}, "en"),
+		).toBe(
+			"Start your 30-day free trial (no card required) and accept the external channel terms in Radient Console, then return here to accept this request.",
+		);
 	});
 });

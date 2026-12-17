@@ -211,8 +211,27 @@ describe("sections", () => {
 			"c-agents",
 			"c-design",
 		]);
+		expect(s.externalChannels).toEqual([]);
 		expect(s.groups.map((c) => c.id)).toEqual(["g-1"]);
 		expect(s.directs.map((c) => c.id)).toEqual(["bcv_dm_acct_ada_0002"]);
+	});
+
+	it("separates active external channels from internal channels and drops archived external channels", () => {
+		const rows = [
+			conversation({ id: "c-ext-1", name: "partner-launch", external: true }),
+			conversation({ id: "c-design", name: "design" }),
+			conversation({ id: "c-humans", name: "humans", builtin: "humans" }),
+			conversation({
+				id: "c-ext-archived",
+				name: "old-partner",
+				external: true,
+				status: "archived",
+			}),
+			conversation({ id: "c-ext-2", name: "vendor-ops", external: true }),
+		];
+		const s = sections(rows);
+		expect(s.channels.map((c) => c.id)).toEqual(["c-humans", "c-design"]);
+		expect(s.externalChannels.map((c) => c.id)).toEqual(["c-ext-1", "c-ext-2"]);
 	});
 });
 
