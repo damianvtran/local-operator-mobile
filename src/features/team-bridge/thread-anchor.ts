@@ -87,12 +87,24 @@ export function anchorStep(
 				olderError: unknown;
 		  }
 		| undefined,
+	options: { freshTail?: boolean; replies?: boolean } = {},
 ): AnchorStep {
 	if (!thread) return { kind: "wait" };
 	const held = thread.messages.find((m) => anchorMatches(anchor, m));
 	if (held) return { kind: "found", messageId: held.id };
+	// An open screen's ready page can predate the tap. Neither an empty
+	// projection nor a cached tail proves absence; wait for the post-tap GET.
+	if (options.freshTail === false) return { kind: "wait" };
 	if (thread.state === "error" && !thread.messages.length)
 		return { kind: "missing", reason: "unloaded" };
+	if (options.replies) {
+		// Replies page FORWARDS. A capped page has a continuation, not a
+		// missing reply; a failed continuation must never spin.
+		if (thread.state === "error")
+			return { kind: "missing", reason: "unloaded" };
+		if (thread.hasMore) return { kind: "older" };
+		return { kind: "missing", reason: "unloaded" };
+	}
 	// All rows can be filtered, including across several consecutive pages.
 	// Neither an empty projection nor a gap in it proves history has ended.
 	if (!thread.messages.length && thread.state !== "ready")

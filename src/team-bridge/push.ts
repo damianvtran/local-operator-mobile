@@ -405,8 +405,8 @@ export async function installTeamBridgeNotifications(): Promise<void> {
 }
 
 /**
- * Team Bridge pushes delivered while JS runs (not taps). Used only to re-read
- * unread for the icon badge; other push types are left alone. Never throws.
+ * Deliveries (not taps) invalidate unread and any visible message surface.
+ * Other push types are left alone. Never throws.
  */
 export async function subscribeTeamBridgeReceived(
 	onPush: (push: TeamBridgePush) => void,
@@ -438,30 +438,53 @@ export async function subscribeTeamBridgeReceived(
 	}
 }
 
-/**
- * Route Team Bridge notification taps, cold and warm. A response that is not a
- * Team Bridge push is left alone: the relay's tap router owns it.
- */
+// Expo retains the last response across listener remounts. Remember its
+// native identity, not a read/handled flag in the shared relay notification
+// module: clearing the OS response could erase a newer, unrelated tap.
+let lastTap: string | undefined;
+
 export async function subscribeTeamBridgeTaps(
-	onPush: (push: TeamBridgePush) => void,
+	onPush: (push: TeamBridgePush, cold: boolean) => void,
+	current: () => boolean = () => true,
+	onOtherTap?: () => void,
 ): Promise<() => void> {
 	const module = await loadNotifications();
-	if (module === null) return () => {};
-	const deliver = (response: unknown): void => {
+	if (module === null || !current()) return () => {};
+	type Response = NonNullable<
+		Awaited<ReturnType<typeof module.getLastNotificationResponseAsync>>
+	>;
+	let liveResponse = false;
+	const deliver = (response: Response): void => {
+		if (!current()) return;
 		const push = teamBridgePushFromResponse(response);
-		if (push !== null) onPush(push);
+		if (!push) {
+			onOtherTap?.();
+			return;
+		}
+		const { request, date } = response.notification;
+		const id = JSON.stringify([request.identifier, date, push]);
+		if (id === lastTap) return;
+		lastTap = id;
+		onPush(push, !liveResponse);
 	};
+	let subscription: { remove(): void } | undefined;
+	try {
+		// Install FIRST: a tap (even a relay tap) during the cold lookup
+		// supersedes its snapshot. Arrival order, not message seq, wins.
+		subscription = module.addNotificationResponseReceivedListener(
+			(response) => {
+				liveResponse = true;
+				deliver(response);
+			},
+		);
+	} catch {
+		// The last response can still be available without a live listener.
+	}
 	try {
 		const cold = await module.getLastNotificationResponseAsync();
-		if (cold !== null && cold !== undefined) deliver(cold);
+		if (cold && !liveResponse) deliver(cold);
 	} catch {
-		/* No last response is a normal cold start. */
+		// No last response is a normal cold start.
 	}
-	try {
-		const subscription =
-			module.addNotificationResponseReceivedListener(deliver);
-		return () => subscription.remove();
-	} catch {
-		return () => {};
-	}
+	return () => subscription?.remove();
 }

@@ -8,7 +8,19 @@ vi.mock("@/notifications/install-id", () => ({
 	ensureInstallRecord: async () => ({ v: 1, install_id: "inst-1" }),
 }));
 
-import { foregroundBehaviour, quietWhileWatching } from "@/team-bridge/push";
+const native = vi.hoisted(() => ({
+	getLastNotificationResponseAsync: vi.fn(),
+	addNotificationResponseReceivedListener: vi.fn(),
+}));
+vi.mock("@/notifications/native", () => ({
+	loadNotifications: async () => native,
+}));
+
+import {
+	foregroundBehaviour,
+	quietWhileWatching,
+	subscribeTeamBridgeTaps,
+} from "@/team-bridge/push";
 import {
 	TEAM_BRIDGE_APPROVAL_PUSH_TYPE,
 	TEAM_BRIDGE_PUSH_TYPE,
@@ -29,6 +41,73 @@ const wire = {
 };
 
 describe("team bridge push payload", () => {
+	it("observes a warm tap while the cold read is pending and never overwrites it with the stale response", async () => {
+		const response = (seq: number) => ({
+			notification: {
+				request: {
+					identifier: `id-${seq}`,
+					content: { data: { ...wire, seq, message_id: `bcm_${seq}` } },
+				},
+			},
+		});
+		const onTap = vi.fn();
+		const remove = vi.fn();
+		native.addNotificationResponseReceivedListener.mockReturnValue({ remove });
+		native.getLastNotificationResponseAsync.mockImplementation(async () => {
+			native.addNotificationResponseReceivedListener.mock.calls.at(-1)?.[0](
+				response(9),
+			);
+			return response(7);
+		});
+		const stop = await subscribeTeamBridgeTaps(onTap);
+		expect(onTap.mock.calls.map(([tap]) => tap.seq)).toEqual([9]);
+		stop();
+		expect(remove).toHaveBeenCalledOnce();
+	});
+
+	it("consumes a cold response once across a duplicate listener event and remount; a distinct tap still routes", async () => {
+		const response = (identifier: string) => ({
+			notification: { request: { identifier, content: { data: wire } } },
+		});
+		const onTap = vi.fn();
+		native.addNotificationResponseReceivedListener.mockReturnValue({
+			remove: vi.fn(),
+		});
+		native.getLastNotificationResponseAsync.mockResolvedValue(response("one"));
+		const stop = await subscribeTeamBridgeTaps(onTap);
+		native.addNotificationResponseReceivedListener.mock.calls.at(-1)?.[0](
+			response("one"),
+		);
+		stop();
+		const teardown = await subscribeTeamBridgeTaps(onTap);
+		expect(onTap).toHaveBeenCalledOnce();
+		native.addNotificationResponseReceivedListener.mock.calls.at(-1)?.[0](
+			response("two"),
+		);
+		expect(onTap).toHaveBeenCalledTimes(2);
+		teardown();
+	});
+
+	it("accepts unmapped Expo/APNs/FCM data envelopes but never banner text or typed relay/invalid payloads", () => {
+		const body = JSON.stringify(wire);
+		for (const request of [
+			{ content: { dataString: body } },
+			{ content: { data: { body } } },
+			{ content: {}, trigger: { payload: { body: wire } } },
+			{ content: {}, trigger: { remoteMessage: { data: { body } } } },
+		])
+			expect(
+				teamBridgePushFromResponse({ notification: { request } })?.messageId,
+			).toBe("bcm_7");
+		for (const content of [
+			{ body },
+			{ data: { type: "completion", body } },
+			{ data: { ...wire, v: 2, body } },
+			{ data: { ...wire, read_binding: "bad" } },
+		])
+			expect(teamBridgePushFromResponse({ request: { content } })).toBeNull();
+	});
+
 	it("parses the hub's data object into a destination", () => {
 		expect(teamBridgePushFromData(wire)).toEqual({
 			tenantId: wire.tenant_id,

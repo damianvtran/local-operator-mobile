@@ -28,19 +28,28 @@ const host = vi.hoisted(() => ({
 	presses: new Map<string, () => void>(),
 	openTarget: vi.fn(),
 	routerPush: vi.fn(),
-	loadOrganization: vi.fn(async () => undefined),
+	actions: {
+		loadOrganization: vi.fn(async () => undefined),
+		watchMessages: () => () => undefined,
+	},
 }));
 
-vi.mock("expo-router", () => ({
-	useGlobalSearchParams: () => ({}),
-	usePathname: () => host.pathname,
-	useRouter: () => ({
-		push: host.routerPush,
-		replace: vi.fn(),
-		back: vi.fn(),
-		canGoBack: () => false,
-	}),
-}));
+vi.mock("expo-router", async () => {
+	const { useEffect } = await import("react");
+	return {
+		useFocusEffect: (effect: () => () => void) => {
+			useEffect(effect, [effect]);
+		},
+		useGlobalSearchParams: () => ({}),
+		usePathname: () => host.pathname,
+		useRouter: () => ({
+			push: host.routerPush,
+			replace: vi.fn(),
+			back: vi.fn(),
+			canGoBack: () => false,
+		}),
+	};
+});
 
 vi.mock("lucide-react-native", () => ({
 	AtSign: () => null,
@@ -55,6 +64,10 @@ vi.mock("lucide-react-native", () => ({
 }));
 
 vi.mock("react-native", () => ({
+	AppState: {
+		currentState: "active",
+		addEventListener: () => ({ remove: () => undefined }),
+	},
 	Platform: {
 		get OS() {
 			return host.platformOs;
@@ -118,7 +131,7 @@ vi.mock("@/team-bridge/last-target", () => ({
 vi.mock("@/team-bridge/provider", () => ({
 	useTeamBridge: () => ({
 		hub: {},
-		actions: { loadOrganization: host.loadOrganization },
+		actions: host.actions,
 	}),
 	useTeamBridgeState: <T,>(selector: (state: Record<string, unknown>) => T) =>
 		selector({

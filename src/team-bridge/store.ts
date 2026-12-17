@@ -57,6 +57,7 @@ import {
 	type StatusRead,
 	sameValue,
 } from "@/team-bridge/model";
+import type { TeamBridgePush } from "@/team-bridge/push-payload";
 import { reactionAdds, toggleReaction } from "@/team-bridge/reactions";
 import {
 	isReplyThreadPageFor,
@@ -100,6 +101,10 @@ export interface OrgData {
 	conversationsCatchingUp: boolean;
 	peopleCatchingUp: boolean;
 }
+
+/** A visibility edge or delivery needs a read STARTED after the event, not
+ * the existing snapshot. A queued wake expires when its reader leaves. */
+export type CatchUp = boolean | (() => boolean);
 
 export interface ThreadData {
 	/** The real before_seq cursor when local blocks filter out the oldest row. */
@@ -640,6 +645,8 @@ export function createTeamBridgeStore(deps: {
 		const client = deps.hub();
 		if (!client) return;
 		const key = replyThreadKey(target);
+		const rateKey = `replies:${key}`;
+		if (backedOff(rateKey, clock())) return;
 		const readRevision = reactionRevision;
 		if (store.getState().replyThreads[key]?.state !== "ready")
 			patchReplyThread(key, { state: "loading", error: null });
@@ -678,6 +685,7 @@ export function createTeamBridgeStore(deps: {
 				more = next;
 			}
 			if (!root) return;
+			backoff.delete(rateKey);
 			const held = store.getState().replyThreads[key];
 			const merged = mergeMessages(
 				held?.replies ?? [],
@@ -721,6 +729,10 @@ export function createTeamBridgeStore(deps: {
 		} catch (error) {
 			if (!owned()) return;
 			if (gateFailure(error)) return;
+			if (isRateLimited(error)) {
+				noteTransient(rateKey, error, clock());
+				return;
+			}
 			patchReplyThread(key, {
 				state: "error",
 				error: isHubError(error)
@@ -874,7 +886,10 @@ export function createTeamBridgeStore(deps: {
 		 * ago describes a refusal the hub has long forgotten. (Org records are
 		 * settled by every org load, so they need no prune.) */
 		for (const [other, record] of backoff) {
-			if (other.startsWith("thread:") && at - record.until > RATE_LIMIT_MAX_MS)
+			if (
+				(other.startsWith("thread:") || other.startsWith("replies:")) &&
+				at - record.until > RATE_LIMIT_MAX_MS
+			)
 				backoff.delete(other);
 		}
 		const prev = backoff.get(key);
@@ -942,11 +957,21 @@ export function createTeamBridgeStore(deps: {
 	function once(
 		key: string,
 		run: (owned: () => boolean) => Promise<void>,
+		catchUp?: CatchUp,
 	): Promise<void> {
 		if (closed) return Promise.resolve();
 		const existing = inFlight.get(key);
-		if (existing) return existing;
 		const epoch = generation;
+		if (existing) {
+			if (!catchUp) return existing;
+			// Every waiter on the same stale read rejoins single-flight after
+			// its finally. Thus a burst needs just one trailing read; a later
+			// delivery during THAT request still gets a fresh snapshot.
+			return existing.then(() => {
+				if (epoch === generation && (catchUp === true || catchUp()))
+					return once(key, run);
+			});
+		}
 		const next = run(() => !closed && epoch === generation).finally(() => {
 			// A retired request must not remove its successor after account change.
 			if (inFlight.get(key) === next) inFlight.delete(key);
@@ -1096,7 +1121,31 @@ export function createTeamBridgeStore(deps: {
 		inFlight.delete("unread");
 	}
 
+	// Signals stay private to this account: no global push bus, no replay of
+	// another login's notification when a screen comes into focus.
+	const readers = new Set<(push: TeamBridgePush, tapped: boolean) => void>();
+	const orgInvalidations = new Map<string, number>();
 	const actions = {
+		watchMessages(reader: (push: TeamBridgePush, tapped: boolean) => void) {
+			readers.add(reader);
+			return () => readers.delete(reader);
+		},
+		messageArrived(push: TeamBridgePush, tapped = false) {
+			const { tenantId } = push;
+			const state = store.getState();
+			if (
+				closed ||
+				push.approval ||
+				state.gate !== "open" ||
+				!state.organizations.some((org) => org.tenantId === tenantId)
+			)
+				return;
+			// Even a muted channel (no badge delta) may have a newer preview.
+			// An older list request must not restore its freshness window.
+			orgInvalidations.set(tenantId, (orgInvalidations.get(tenantId) ?? 0) + 1);
+			if (state.orgs[tenantId]) patchOrg(tenantId, { refreshedAt: null });
+			for (const reader of readers) reader(push, tapped);
+		},
 		async setBlocked(
 			viewer: string,
 			tenant: string,
@@ -1403,10 +1452,10 @@ export function createTeamBridgeStore(deps: {
 		},
 
 		/** The account-wide badge and the switcher's per-org counts. Best effort. */
-		refreshUnread(current?: () => boolean): Promise<void> {
+		refreshUnread(current?: () => boolean, catchUp?: CatchUp): Promise<void> {
 			// A bounded background wake must not join a pre-wake foreground read.
 			if (current) invalidateUnread();
-			return once("unread", async (live) => {
+			const read = async (live: () => boolean) => {
 				const revision = unreadRevision;
 				const owned = () =>
 					live() && revision === unreadRevision && (!current || current());
@@ -1484,7 +1533,8 @@ export function createTeamBridgeStore(deps: {
 					if (!store.getState().unreadKnown)
 						store.setState({ unreadFailed: true });
 				}
-			});
+			};
+			return once("unread", read, catchUp);
 		},
 
 		/**
@@ -1558,13 +1608,15 @@ export function createTeamBridgeStore(deps: {
 				ifStale?: boolean;
 				force?: boolean;
 				retryDue?: boolean;
+				catchUp?: CatchUp;
 			} = {},
 		): Promise<void> {
-			return once(`org:${tenantId}`, async (owned) => {
+			const read = async (owned: () => boolean) => {
 				const client = deps.hub();
 				if (!client) return;
 				const held = store.getState().orgs[tenantId];
 				const at = clock();
+				const revision = orgInvalidations.get(tenantId);
 				const convKey = `conv:${tenantId}`;
 				const peopleKey = `people:${tenantId}`;
 				const convFresh =
@@ -1670,7 +1722,8 @@ export function createTeamBridgeStore(deps: {
 							conversationsState: "ready",
 							conversationsError: null,
 							conversationsCatchingUp: false,
-							refreshedAt: clock(),
+							refreshedAt:
+								revision === orgInvalidations.get(tenantId) ? clock() : null,
 						});
 						backoff.delete(convKey);
 					} catch (error) {
@@ -1762,7 +1815,8 @@ export function createTeamBridgeStore(deps: {
 				})();
 				await Promise.all([conversations, people]);
 				if (owned()) scheduleOrgRetry(tenantId);
-			});
+			};
+			return once(`org:${tenantId}`, read, options.catchUp);
 		},
 
 		/**
@@ -1770,9 +1824,13 @@ export function createTeamBridgeStore(deps: {
 		 * MERGES into what is held, so a refresh never drops older pages the
 		 * reader already scrolled to.
 		 */
-		loadThread(tenantId: string, conversationId: string): Promise<void> {
+		loadThread(
+			tenantId: string,
+			conversationId: string,
+			options: { catchUp?: CatchUp; onFresh?: () => void } = {},
+		): Promise<void> {
 			const key = threadKey(tenantId, conversationId);
-			return once(`thread:${key}`, async (owned) => {
+			const read = async (owned: () => boolean) => {
 				const client = deps.hub();
 				if (!client) return;
 				// The screen's 20 s poll must not re-ask inside the hub's Retry-After.
@@ -1805,12 +1863,7 @@ export function createTeamBridgeStore(deps: {
 							more;
 							bridge += 1
 						) {
-							if (bridge === 10)
-								throw new HubError({
-									kind: "unavailable",
-									message:
-										"More messages arrived than could be refreshed. Please retry.",
-								});
+							if (bridge === 10) break;
 							const previous = await client.listMessages(
 								tenantId,
 								conversationId,
@@ -1830,23 +1883,25 @@ export function createTeamBridgeStore(deps: {
 							oldestIncoming = nextOldest;
 							more = previous.has_more;
 						}
-						if (
+						// A long sleep can exceed the bridge budget, or retention
+						// can expire the old window entirely. Publish ONE contiguous
+						// interval with its own before_seq cursor, never a hole or
+						// the same permanently unbridgeable snapshot on every poll.
+						const resetWindow =
 							heldTail !== undefined &&
 							Number.isFinite(oldestIncoming) &&
-							oldestIncoming > heldTail
-						)
-							throw new HubError({
-								kind: "unavailable",
-								message:
-									"Message history could not be connected. Please retry.",
-							});
+							oldestIncoming > heldTail;
 						const current = store.getState().threads[key];
-						const first = !current || current.messages.length === 0;
+						const first =
+							resetWindow || !current || current.messages.length === 0;
+						const retained = resetWindow
+							? current?.messages.filter((m) => m.seq >= oldestIncoming)
+							: current?.messages;
 						/* `current`, not the `held` snapshot from before the GET: a thread
 						 *  read that landed while this page was in flight moved the root's
 						 *  cursor, and a page from before it must not move it back. */
 						const messages = mergeMessages(
-							current?.messages ?? [],
+							retained ?? [],
 							protectHeldThreadCursors(
 								current?.messages ?? [],
 								protectReactions(
@@ -1871,13 +1926,16 @@ export function createTeamBridgeStore(deps: {
 							(!first || current.hasMore === (page.has_more === true))
 						)
 							return;
+						// A new anchor must not join a walk on the retired window.
+						if (resetWindow) inFlight.delete(`older:${key}`);
 						patchThread(key, {
 							messages,
 							state: "ready",
 							error: null,
 							/* Only the FIRST page decides whether older history exists; a
 							 *  refresh of the tail says nothing about the head. */
-							...(first ? { hasMore: page.has_more === true } : {}),
+							...(first ? { hasMore: more === true } : {}),
+							...(resetWindow ? { loadingOlder: false, olderError: null } : {}),
 						});
 						return;
 					} catch (error) {
@@ -1915,6 +1973,13 @@ export function createTeamBridgeStore(deps: {
 						return;
 					}
 				}
+			};
+			return once(`thread:${key}`, read, options.catchUp).then(() => {
+				if (
+					!backoff.has(`thread:${key}`) &&
+					store.getState().threads[key]?.state === "ready"
+				)
+					options.onFresh?.();
 			});
 		},
 
@@ -1924,7 +1989,13 @@ export function createTeamBridgeStore(deps: {
 			return once(`older:${key}`, async (owned) => {
 				const client = deps.hub();
 				const held = store.getState().threads[key];
-				if (!client || !held?.hasMore || held.messages.length === 0) return;
+				if (
+					!client ||
+					!held?.hasMore ||
+					held.messages.length === 0 ||
+					backedOff(`thread:${key}`, clock())
+				)
+					return;
 				const oldest = held.messages[0];
 				if (!oldest) return;
 				const readRevision = reactionRevision;
@@ -1936,6 +2007,8 @@ export function createTeamBridgeStore(deps: {
 					});
 					if (!owned()) return;
 					const current = store.getState().threads[key] ?? emptyThread();
+					// A long-gap reset retired this page's before_seq cursor.
+					if (!current.messages.some((m) => m.id === oldest.id)) return;
 					patchThread(key, {
 						// An older page can restate a held root (an edit, a rollup) with
 						// the cursor from before a read that landed meanwhile.
@@ -1957,6 +2030,14 @@ export function createTeamBridgeStore(deps: {
 				} catch (error) {
 					if (!owned()) return;
 					if (gateFailure(error)) return;
+					if (
+						!store
+							.getState()
+							.threads[key]?.messages.some((m) => m.id === oldest.id)
+					)
+						return;
+					if (isRateLimited(error))
+						noteTransient(`thread:${key}`, error, clock());
 					store.setState((s) => ({
 						threads: {
 							...s.threads,
@@ -2197,11 +2278,38 @@ export function createTeamBridgeStore(deps: {
 		 * timeline's copy, which is how the root row's count and unread move
 		 * without the phone counting anything itself.
 		 */
-		loadReplyThread(target: ReplyThreadTarget): Promise<void> {
+		loadReplyThread(
+			target: ReplyThreadTarget,
+			options: {
+				catchUp?: CatchUp;
+				onFresh?: () => void;
+				followTail?: boolean;
+			} = {},
+		): Promise<void> {
 			const key = replyThreadKey(target);
-			return once(`replies:${key}`, (owned) =>
-				readReplyPages(target, undefined, owned),
-			);
+			return once(
+				`replies:${key}`,
+				(owned) => {
+					const held = store.getState().replyThreads[key];
+					// A refresh from the top of a long thread would keep reading the
+					// same capped pages. Continue from the last contiguous reply.
+					const start =
+						options.followTail &&
+						held &&
+						(held.moreAfterSeq !== null ||
+							held.replies.length >= PAGE_SIZE * REPLY_PAGE_LIMIT)
+							? (held.moreAfterSeq ?? held.replies.at(-1)?.seq)
+							: undefined;
+					return readReplyPages(target, start, owned);
+				},
+				options.catchUp,
+			).then(() => {
+				if (
+					!backoff.has(`replies:${key}`) &&
+					store.getState().replyThreads[key]?.state === "ready"
+				)
+					options.onFresh?.();
+			});
 		},
 
 		/**

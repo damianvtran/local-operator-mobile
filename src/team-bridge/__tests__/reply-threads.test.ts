@@ -361,7 +361,7 @@ describe("reply-thread push", () => {
 		const push = teamBridgePushFromData({ ...data, thread_root_id: ROOT });
 		expect(push?.threadRootId).toBe(ROOT);
 		expect(push && teamBridgeThreadPath(push)).toBe(
-			`/team-bridge/${TENANT}/${CONV}/thread/${ROOT}`,
+			`/team-bridge/${TENANT}/${CONV}/thread/${ROOT}?messageId=bcm_6&seq=6`,
 		);
 	});
 
@@ -495,6 +495,25 @@ function storeWith(overrides: Partial<HubClient>) {
 }
 
 describe("reply-thread store", () => {
+	it("does not replay a burst of reply deliveries inside Retry-After", async () => {
+		const listReplies = vi.fn().mockRejectedValue(
+			new HubError({
+				kind: "rate_limited",
+				status: 429,
+				retryAfterMs: 60000,
+				message: "wait",
+			}),
+		);
+		const { actions } = storeWith({ listReplies });
+		await actions.checkStatus();
+		await Promise.all([
+			actions.loadReplyThread(target),
+			actions.loadReplyThread(target, { catchUp: true }),
+		]);
+		await actions.loadReplyThread(target, { catchUp: true });
+		expect(listReplies).toHaveBeenCalledOnce();
+	});
+
 	it("loads every page, publishes the served root to the timeline, and keeps replies out of it", async () => {
 		const listReplies = vi
 			.fn()
@@ -971,6 +990,12 @@ describe("reply-thread store", () => {
 		expect(held?.moreAfterSeq).toBe(502);
 		// Nothing to load past it: the continuation ends on the hub's own "no more".
 		await actions.loadMoreReplies(target);
+		expect(store.getState().replyThreads[key]?.moreAfterSeq).toBeNull();
+
+		// Visible catch-up must not keep polling just the first 500 replies.
+		all.push(reply(503));
+		await actions.loadReplyThread(target, { catchUp: true, followTail: true });
+		expect(store.getState().replyThreads[key]?.replies.at(-1)?.seq).toBe(503);
 		expect(store.getState().replyThreads[key]?.moreAfterSeq).toBeNull();
 	});
 

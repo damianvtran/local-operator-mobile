@@ -4,7 +4,6 @@
  * with every computer asleep. All hub requests use the connection provider's
  * single-flight OAuth accessor; no second token store exists here.
  */
-import { useRouter } from "expo-router";
 import {
 	createContext,
 	type ReactNode,
@@ -36,7 +35,10 @@ import {
 	TEAM_BRIDGE_BADGE,
 } from "@/team-bridge/badge";
 import { createHubClient, type HubClient } from "@/team-bridge/client";
-import { deliveredBridgeMessages } from "@/team-bridge/delivered-reads";
+import {
+	deliveredBridgeMessages,
+	matchesBridgeAccount,
+} from "@/team-bridge/delivered-reads";
 import { deviceBlocks } from "@/team-bridge/device-blocks";
 import { deviceNoticeDismissals } from "@/team-bridge/notice-dismissals";
 import {
@@ -45,12 +47,10 @@ import {
 	installTeamBridgeNotifications,
 	registerTeamBridgeDevice,
 	subscribeTeamBridgeReceived,
-	subscribeTeamBridgeTaps,
 	unregisterTeamBridgeDevice,
 } from "@/team-bridge/push";
 import { retirementAccessForAccount } from "@/team-bridge/push-account";
 import { createPushLifecycle } from "@/team-bridge/push-lifecycle";
-import { teamBridgeThreadPath } from "@/team-bridge/push-payload";
 import {
 	registerTeamBridgeRetirement,
 	retireTeamBridgeScope,
@@ -92,13 +92,6 @@ const Context = createContext<
  */
 export function TeamBridgeProvider({ children }: { children: ReactNode }) {
 	const connection = useConnection();
-	const router = useRouter();
-	const unreadRefresh = useRef<() => Promise<void>>(() => Promise.resolve());
-	const crossingRefresh = useRef<
-		(
-			event: "crossing_request_changed" | "crossing_approval_changed",
-		) => Promise<void>
-	>(() => Promise.resolve());
 	const access = useRef(connection.radientAccessToken);
 	access.current = connection.radientAccessToken;
 	const retirementAccess = useRef(connection.radientRetirementAccessToken);
@@ -342,51 +335,36 @@ export function TeamBridgeProvider({ children }: { children: ReactNode }) {
 	}, [connection.coldStartSettled, connection.radientSignedIn, fixture, value]);
 
 	useEffect(() => {
-		let disposed = false;
-		let teardown: (() => void) | undefined;
 		void installTeamBridgeNotifications();
-		void subscribeTeamBridgeTaps((push) => {
-			// The route owns admission. A cold tap can arrive before OAuth restore;
-			// routing now retains its destination while the gate waits for restore.
-			router.push(teamBridgeThreadPath(push) as never);
-			// The tap says the account's unread or Crossing queue moved; re-read it for the badge.
-			if (push.approval) {
-				void crossingRefresh.current("crossing_approval_changed");
-			} else {
-				void unreadRefresh.current();
-			}
-		}).then((stop) => {
-			if (disposed) stop();
-			else teardown = stop;
-		});
-		return () => {
-			disposed = true;
-			teardown?.();
-		};
-	}, [router]);
+	}, []);
 	useEffect(() => {
-		// The ref, not `value`, so the once-per-process tap effect above reaches
-		// the CURRENT account's store after an account switch.
 		if (
 			!fixture &&
 			(!connection.coldStartSettled || !connection.radientSignedIn)
 		)
 			return;
 		let disposed = false;
-		unreadRefresh.current = () => value.actions.refreshUnread();
-		crossingRefresh.current = (event) =>
-			value.actions.handleCrossingEvent(event);
 		let teardown: (() => void) | undefined;
 		// A Team Bridge push arriving while the app runs (foreground, or a
 		// background delivery the OS hands to JS) means unread moved: re-read the
 		// authoritative total rather than counting pushes (ADR 0006 §1.4).
 		void subscribeTeamBridgeReceived(
-			(push) => {
+			async (push) => {
 				if (disposed) return;
 				if (push.approval) {
 					void value.actions.handleCrossingEvent("crossing_approval_changed");
 				} else {
-					void value.actions.refreshUnread();
+					if (
+						push.readBinding &&
+						!(await matchesBridgeAccount(
+							push,
+							value.store.getState().selfAccountId,
+						))
+					)
+						return;
+					if (disposed || !value.isActive()) return;
+					value.actions.messageArrived(push);
+					void value.actions.refreshUnread(undefined, () => !disposed);
 				}
 			},
 			() => {
@@ -402,8 +380,6 @@ export function TeamBridgeProvider({ children }: { children: ReactNode }) {
 		});
 		return () => {
 			disposed = true;
-			unreadRefresh.current = () => Promise.resolve();
-			crossingRefresh.current = () => Promise.resolve();
 			teardown?.();
 		};
 	}, [value, fixture, connection.coldStartSettled, connection.radientSignedIn]);

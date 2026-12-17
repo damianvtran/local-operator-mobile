@@ -20,7 +20,6 @@ import {
 	useState,
 } from "react";
 import type { Message } from "@/team-bridge/contract";
-import type { ThreadItem } from "@/team-bridge/model";
 import { DURATIONS } from "@/ui/tokens.gen";
 import {
 	ANCHOR_HIGHLIGHT_MS,
@@ -73,7 +72,11 @@ export function useThreadAnchor(input: {
 				olderError: unknown;
 		  }
 		| undefined;
-	items: readonly ThreadItem[];
+	items: readonly { key: string; type: string }[];
+	visit?: string;
+	visible?: boolean;
+	freshTail?: boolean;
+	replies?: boolean;
 	list: RefObject<AnchorList | null>;
 	viewport: RefObject<ThreadViewport | null>;
 	loadOlder: () => void;
@@ -98,9 +101,27 @@ export function useThreadAnchor(input: {
 	} | null>(null);
 	const [following, setFollowing] = useState(true);
 	const [jumpRetired, setJumpRetired] = useState(false);
+	const [walkStarted, setWalkStarted] = useState(false);
+	const identity = JSON.stringify([
+		conversationId,
+		anchor?.messageId,
+		anchor?.seq,
+		input.visit,
+	]);
+	const [visit, setVisit] = useState(identity);
+	if (visit !== identity) {
+		// Reset only landing state, not the keyed conversation, composer or
+		// list. A second explicit tap can target even the same message again.
+		setVisit(identity);
+		setPhase(anchor ? "pending" : "none");
+		setHighlight(null);
+		setJumpRetired(false);
+		setWalkStarted(false);
+	}
+	const visible = input.visible !== false;
 	const step =
-		anchor && phaseState === "pending" && conversationId
-			? anchorStep(anchor, thread)
+		visible && anchor && phaseState === "pending" && conversationId
+			? anchorStep(anchor, thread, input)
 			: null;
 	/* A "missing" step ends the hold in the SAME render that brought the data
 	 *  deciding it, not one effect later. The viewport reads `pending` through
@@ -112,7 +133,7 @@ export function useThreadAnchor(input: {
 	// visible rows must still advance the walk when before_seq changes.
 	const cursor = thread?.historyStartSeq ?? thread?.messages[0]?.seq;
 	const stepKey = step
-		? `${step.kind}:${step.kind === "found" ? step.messageId : ""}:${cursor}`
+		? `${visit}:${step.kind}:${step.kind === "found" ? step.messageId : ""}:${cursor}`
 		: null;
 	const itemsRef = useRef(items);
 	itemsRef.current = items;
@@ -189,7 +210,15 @@ export function useThreadAnchor(input: {
 	const onGone = useRef(input.onGone);
 	onGone.current = input.onGone;
 	const pages = useRef(0);
-	const [walkStarted, setWalkStarted] = useState(false);
+	const attempts = useRef(0);
+	const cancelRetry = useRef<() => void>(undefined);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: each visit owns its retries, including same-message taps
+	useEffect(() => {
+		pages.current = 0;
+		attempts.current = 0;
+		refining.current = null;
+		return () => cancelRetry.current?.();
+	}, [visit, visible]);
 	const fallBack = useCallback((reason: MissingReason) => {
 		setPhase("none");
 		if (reason === "gone") onGone.current?.();
@@ -219,11 +248,27 @@ export function useThreadAnchor(input: {
 			return schedule(() => land(step.messageId));
 		}
 	}, [stepKey]);
+	// Until a first page exists there is nothing to obscure. In particular,
+	// don't spend the walk budget during a cold Retry-After.
+	const waitingOnCache =
+		input.freshTail === false &&
+		!!thread &&
+		(thread.state === "ready" ||
+			thread.state === "error" ||
+			!!thread.messages.length);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a replacement tap starts its own budget
 	useEffect(() => {
-		if (!walkStarted || phaseState !== "pending") return;
+		// Include waiting for a post-tap tail under the existing walk budget:
+		// an offline or throttled cached open cannot obscure history forever.
+		if (
+			!visible ||
+			(!walkStarted && !waitingOnCache) ||
+			phaseState !== "pending"
+		)
+			return;
 		const timer = setTimeout(() => fallBack("unloaded"), ANCHOR_WALK_BUDGET_MS);
 		return () => clearTimeout(timer);
-	}, [walkStarted, phaseState, fallBack]);
+	}, [visible, waitingOnCache, walkStarted, phaseState, fallBack, visit]);
 	/* Resolved to "not here": hand back to open-at-newest. Nothing re-measures
 	 *  on a state change alone, so the viewport is told explicitly. */
 	useEffect(() => {
@@ -244,7 +289,6 @@ export function useThreadAnchor(input: {
 	/* A row beyond the rendered window has no frame yet: scroll to the
 	 *  estimate (which renders that region) and retry. Each retry moves the
 	 *  window toward the row, so the attempts are bounded by the row count. */
-	const attempts = useRef(0);
 	const onScrollToIndexFailed = useCallback(
 		(info: { index: number; averageItemLength: number }) => {
 			list.current?.scrollToOffset({
@@ -253,10 +297,11 @@ export function useThreadAnchor(input: {
 			});
 			if (attempts.current >= itemsRef.current.length) return;
 			attempts.current += 1;
-			schedule(() => {
-				const item = itemsRef.current[info.index];
-				if (item?.type === "message") land(item.key);
-			});
+			// A prepend between frames changes indices. Retry the same ID.
+			const item = itemsRef.current[info.index];
+			cancelRetry.current?.();
+			if (item?.type === "message")
+				cancelRetry.current = schedule(() => land(item.key));
 		},
 		[list, land, schedule],
 	);

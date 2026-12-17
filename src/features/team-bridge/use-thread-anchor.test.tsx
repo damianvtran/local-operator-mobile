@@ -82,6 +82,9 @@ const itemsKey = { current: "" };
 function Probe(props: {
 	anchor: ReturnType<typeof parseThreadAnchor>;
 	thread: Thread;
+	freshTail?: boolean;
+	visit?: string;
+	replies?: boolean;
 	fadeMs?: number;
 }) {
 	const items = model.threadItems(
@@ -90,6 +93,9 @@ function Probe(props: {
 	);
 	result = useThreadAnchor({
 		anchor: props.anchor,
+		freshTail: props.freshTail,
+		visit: props.visit,
+		replies: props.replies,
 		conversationId: "bcv_channel_general",
 		thread: props.thread,
 		items,
@@ -155,6 +161,92 @@ describe("parseThreadAnchor (deep link / push route params)", () => {
 });
 
 describe("useThreadAnchor", () => {
+	it.each([[], page(1, 8)])(
+		"does not decide a tapped row is absent from stale cache %#",
+		async (...cached) => {
+			const anchor = { messageId: "bcm_9", seq: 9 };
+			await act(async () =>
+				root.render(
+					<Probe
+						anchor={anchor}
+						thread={thread(cached)}
+						freshTail={false}
+						visit="first"
+					/>,
+				),
+			);
+			expect(result.pending).toBe(true);
+			expect(onGone).not.toHaveBeenCalled();
+			expect(loadOlder).not.toHaveBeenCalled();
+			const loaded = thread(page(1, 25));
+			await act(async () =>
+				root.render(
+					<Probe anchor={anchor} thread={loaded} freshTail visit="first" />,
+				),
+			);
+			expect(result.highlightId).toBe("bcm_9");
+			await act(async () =>
+				root.render(
+					<Probe anchor={anchor} thread={loaded} freshTail visit="second" />,
+				),
+			);
+			expect(scrollToIndex).toHaveBeenCalledTimes(2);
+		},
+	);
+
+	it("follows a reply continuation forward to the target without claiming the newest row", async () => {
+		const anchor = { messageId: null, seq: 52 };
+		await act(async () =>
+			root.render(
+				<Probe
+					replies
+					anchor={anchor}
+					thread={thread(page(2, 51), { hasMore: true, historyStartSeq: 52 })}
+				/>,
+			),
+		);
+		expect(loadOlder).toHaveBeenCalledOnce();
+		await act(async () =>
+			root.render(
+				<Probe replies anchor={anchor} thread={thread(page(2, 100))} />,
+			),
+		);
+		expect(result.highlightId).toBe("bcm_52");
+		expect(onGone).not.toHaveBeenCalled();
+	});
+
+	it("does not spend the anchor walk while a cold load is throttled", async () => {
+		const anchor = { messageId: "bcm_12", seq: 12 };
+		await act(async () =>
+			root.render(
+				<Probe
+					anchor={anchor}
+					thread={thread([], { state: "loading" })}
+					freshTail={false}
+				/>,
+			),
+		);
+		await act(async () => vi.advanceTimersByTime(ANCHOR_WALK_BUDGET_MS * 2));
+		expect(result.pending).toBe(true);
+		await act(async () =>
+			root.render(
+				<Probe anchor={anchor} thread={thread(page(1, 28))} freshTail />,
+			),
+		);
+		expect(result.highlightId).toBe("bcm_12");
+		expect(onGone).not.toHaveBeenCalled();
+	});
+
+	it("re-targets a mounted conversation without remounting its list or composer", async () => {
+		const data = thread(page(1, 30));
+		await render(null, data);
+		await render({ messageId: "bcm_18", seq: 18 }, data);
+		expect(result.highlightId).toBe("bcm_18");
+		await render({ messageId: "bcm_20", seq: 20 }, data);
+		expect(result.highlightId).toBe("bcm_20");
+		expect(scrollToIndex).toHaveBeenCalledTimes(2);
+	});
+
 	it("lands on the anchored message in the first page, highlighted, newest not claimed", async () => {
 		const messages = page(1, 30);
 		await render({ messageId: "bcm_12", seq: 12 }, thread(messages));

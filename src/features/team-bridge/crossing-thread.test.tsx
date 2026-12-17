@@ -24,6 +24,7 @@ const host = vi.hoisted(() => ({
 	composerPlaceholder: undefined as string | undefined,
 	openBrowserAsync: vi.fn(async () => ({ type: "opened" })),
 	actions: {
+		watchMessages: () => () => undefined,
 		loadOrganization: vi.fn(async () => undefined),
 		loadThread: vi.fn(async () => undefined),
 		loadOlder: vi.fn(async () => undefined),
