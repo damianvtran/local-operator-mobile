@@ -96,6 +96,7 @@
 	"mobile.settings.voice_lock.recorder_unavailable": "在手机上打开Local Operator以添加此设备的麦克风。",
 	"mobile.settings.voice_lock.sheet_title": "添加此手机的麦克风",
 	"mobile.settings.voice_lock.sheet_intro": "用正常音量朗读下方句子，让Voice Lock识别此手机的麦克风。",
+	"mobile.settings.voice_lock.sheet_disclosure": "录音会经由你的电脑传至Radient，由Radient将加密声纹添加到你的Voice Lock配置文件。录音本身不会保留。",
 	"mobile.settings.voice_lock.phrase_label": "朗读",
 	"mobile.settings.voice_lock.calibration_phrase": "“显示这个工作区最近的更新，并标出所有仍需要做决定的事项。”",
 	"mobile.settings.voice_lock.start_recording": "开始录音",

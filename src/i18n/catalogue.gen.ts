@@ -1397,6 +1397,7 @@ export type CatalogueKey =
 	| "mobile.settings.voice_lock.sample_limit_note"
 	| "mobile.settings.voice_lock.section_title"
 	| "mobile.settings.voice_lock.setup_desktop_first"
+	| "mobile.settings.voice_lock.sheet_disclosure"
 	| "mobile.settings.voice_lock.sheet_intro"
 	| "mobile.settings.voice_lock.sheet_title"
 	| "mobile.settings.voice_lock.start_recording"
@@ -3037,6 +3038,7 @@ export type NoParamKey =
 	| "mobile.settings.voice_lock.sample_added"
 	| "mobile.settings.voice_lock.section_title"
 	| "mobile.settings.voice_lock.setup_desktop_first"
+	| "mobile.settings.voice_lock.sheet_disclosure"
 	| "mobile.settings.voice_lock.sheet_intro"
 	| "mobile.settings.voice_lock.sheet_title"
 	| "mobile.settings.voice_lock.start_recording"
@@ -4809,6 +4811,7 @@ export type MessageParams = {
 	"mobile.settings.voice_lock.sample_limit_note": { maxSamples: string | number };
 	"mobile.settings.voice_lock.section_title": NoParams;
 	"mobile.settings.voice_lock.setup_desktop_first": NoParams;
+	"mobile.settings.voice_lock.sheet_disclosure": NoParams;
 	"mobile.settings.voice_lock.sheet_intro": NoParams;
 	"mobile.settings.voice_lock.sheet_title": NoParams;
 	"mobile.settings.voice_lock.start_recording": NoParams;
@@ -6708,6 +6711,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.settings.voice_lock.sample_limit_note": "This voice profile already has all {maxSamples} device samples. Manage samples on Local Operator Desktop.",
 	"mobile.settings.voice_lock.section_title": "Voice Lock",
 	"mobile.settings.voice_lock.setup_desktop_first": "Set up Voice Lock on Local Operator Desktop first, then add this phone's microphone here so it recognizes you on mobile.",
+	"mobile.settings.voice_lock.sheet_disclosure": "Your recording goes through your computer to Radient, which adds an encrypted voiceprint to your Voice Lock profile. The recording itself is not kept.",
 	"mobile.settings.voice_lock.sheet_intro": "Read the sentence below aloud in your normal voice so Voice Lock recognizes this phone’s microphone.",
 	"mobile.settings.voice_lock.sheet_title": "Add this phone’s mic",
 	"mobile.settings.voice_lock.start_recording": "Start recording",
@@ -8592,6 +8596,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.settings.voice_lock.sample_limit_note": { role: "help", note: "Calm note shown instead of the add-mic button when the active profile has already reached its sample limit. Keep {maxSamples} and 'Local Operator Desktop' intact." },
 	"mobile.settings.voice_lock.section_title": { role: "heading", note: "Section heading on Settings for Voice Lock phone-microphone calibration. 'Voice Lock' is a proper product feature name; keep it verbatim in Latin script across locales." },
 	"mobile.settings.voice_lock.setup_desktop_first": { role: "help", note: "Guidance shown when Voice Lock is supported on the computer but no voice profile is enrolled yet. Keep 'Voice Lock' and 'Local Operator Desktop' verbatim." },
+	"mobile.settings.voice_lock.sheet_disclosure": { role: "help", note: "Privacy disclosure shown directly under the intro on the phone-mic calibration sheet, before the user starts recording and for as long as the sheet is open. It says where the voice sample goes: from the phone, through the user's own computer, to Radient, which stores an encrypted voiceprint (a mathematical signature of the voice, not audio) in the user's Voice Lock profile; the audio recording itself is not stored. Tone: plain, factual and calm, neither a warning nor marketing. Length: two short sentences with final full stops, kept close to the English length because the sheet is read at up to 200% text size. 'Radient' is a service name and stays in Latin script; render 'Voice Lock' the way this locale's mobile.settings.voice_lock.section_title does. Do not soften 'is not kept' into 'may not be kept'. No placeholders." },
 	"mobile.settings.voice_lock.sheet_intro": { role: "help", note: "Short instruction at the top of the phone-mic calibration sheet telling the user to read the sample phrase aloud in their normal voice." },
 	"mobile.settings.voice_lock.sheet_title": { role: "heading", note: "Title of the modal sheet that guides the user through recording a phone-microphone calibration sample for Voice Lock." },
 	"mobile.settings.voice_lock.start_recording": { role: "button", note: "Primary button inside the calibration sheet that begins recording the phone microphone sample." },
@@ -10490,6 +10495,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.settings.voice_lock.sample_limit_note": "Este perfil de voz ya tiene las {maxSamples} muestras de dispositivos. Administra las muestras en Local Operator Desktop.",
 		"mobile.settings.voice_lock.section_title": "Voice Lock",
 		"mobile.settings.voice_lock.setup_desktop_first": "Configura Voice Lock primero en Local Operator Desktop y luego añade aquí el micrófono de este teléfono para que te reconozca en tu teléfono.",
+		"mobile.settings.voice_lock.sheet_disclosure": "Tu grabación pasa por tu máquina y llega a Radient, que añade una huella vocal cifrada a tu perfil de Voice Lock. La grabación en sí no se conserva.",
 		"mobile.settings.voice_lock.sheet_intro": "Lee en voz alta la frase siguiente con tu voz normal para que Voice Lock reconozca el micrófono de este teléfono.",
 		"mobile.settings.voice_lock.sheet_title": "Añadir el micrófono de este teléfono",
 		"mobile.settings.voice_lock.start_recording": "Iniciar grabación",
@@ -12372,6 +12378,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.settings.voice_lock.sample_limit_note": "Ce profil vocal contient déjà les {maxSamples} échantillons d’appareils. Gérez les échantillons sur Local Operator Desktop.",
 		"mobile.settings.voice_lock.section_title": "Voice Lock",
 		"mobile.settings.voice_lock.setup_desktop_first": "Configurez d’abord Voice Lock sur Local Operator Desktop, puis ajoutez ici le micro de ce téléphone pour qu’il vous reconnaisse sur mobile.",
+		"mobile.settings.voice_lock.sheet_disclosure": "Votre enregistrement transite par votre ordinateur jusqu’à Radient, qui ajoute une empreinte vocale chiffrée à votre profil Voice Lock. L’enregistrement lui-même n’est pas conservé.",
 		"mobile.settings.voice_lock.sheet_intro": "Lisez la phrase ci-dessous à voix haute normalement afin que Voice Lock reconnaisse le micro de ce téléphone.",
 		"mobile.settings.voice_lock.sheet_title": "Ajouter le micro de ce téléphone",
 		"mobile.settings.voice_lock.start_recording": "Démarrer l’enregistrement",
@@ -14254,6 +14261,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.settings.voice_lock.sample_limit_note": "इस वॉइस प्रोफ़ाइल में पहले से सभी {maxSamples} डिवाइस नमूने हैं। Local Operator Desktop पर नमूने प्रबंधित करें।",
 		"mobile.settings.voice_lock.section_title": "Voice Lock",
 		"mobile.settings.voice_lock.setup_desktop_first": "पहले Local Operator Desktop पर Voice Lock सेट करें, फिर यहाँ इस फ़ोन का माइक्रोफ़ोन जोड़ें ताकि वह मोबाइल पर आपको पहचान सके।",
+		"mobile.settings.voice_lock.sheet_disclosure": "आपकी रिकॉर्डिंग आपके कंप्यूटर से होकर Radient तक जाती है, और Radient आपकी Voice Lock प्रोफ़ाइल में एक एन्क्रिप्टेड वॉइसप्रिंट जोड़ता है। खुद रिकॉर्डिंग सहेजकर नहीं रखी जाती।",
 		"mobile.settings.voice_lock.sheet_intro": "नीचे दिए गए वाक्य को अपनी सामान्य आवाज़ में बोलकर पढ़ें ताकि Voice Lock इस फ़ोन के माइक्रोफ़ोन को पहचान सके।",
 		"mobile.settings.voice_lock.sheet_title": "इस फ़ोन का माइक जोड़ें",
 		"mobile.settings.voice_lock.start_recording": "रिकॉर्डिंग शुरू करें",
@@ -16136,6 +16144,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.settings.voice_lock.sample_limit_note": "В этом голосовом профиле уже достигнут лимит образцов устройств ({maxSamples}). Управляйте образцами в Local Operator Desktop.",
 		"mobile.settings.voice_lock.section_title": "Voice Lock",
 		"mobile.settings.voice_lock.setup_desktop_first": "Сначала настройте Voice Lock в Local Operator Desktop, а затем добавьте здесь микрофон этого телефона, чтобы он узнавал вас на мобильном.",
+		"mobile.settings.voice_lock.sheet_disclosure": "Запись передаётся через ваш компьютер в Radient, который добавляет зашифрованный голосовой слепок в ваш профиль Voice Lock. Сама запись не сохраняется.",
 		"mobile.settings.voice_lock.sheet_intro": "Прочитайте вслух фразу ниже обычным голосом, чтобы Voice Lock запомнил микрофон этого телефона.",
 		"mobile.settings.voice_lock.sheet_title": "Добавить микрофон этого телефона",
 		"mobile.settings.voice_lock.start_recording": "Начать запись",
@@ -18018,6 +18027,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.settings.voice_lock.sample_limit_note": "اس وائس پروفائل میں پہلے سے تمام {maxSamples} ڈیوائس نمونے موجود ہیں۔ Local Operator Desktop پر نمونوں کا نظم کریں۔",
 		"mobile.settings.voice_lock.section_title": "Voice Lock",
 		"mobile.settings.voice_lock.setup_desktop_first": "پہلے Local Operator Desktop پر Voice Lock سیٹ اپ کریں، پھر یہاں اس فون کا مائیکروفون شامل کریں تاکہ یہ موبائل پر آپ کو پہچان سکے۔",
+		"mobile.settings.voice_lock.sheet_disclosure": "آپ کی ریکارڈنگ آپ کے کمپیوٹر سے ہو کر Radient تک جاتی ہے، اور Radient آپ کے Voice Lock پروفائل میں ایک خفیہ شدہ وائس پرنٹ شامل کرتا ہے۔ خود ریکارڈنگ محفوظ نہیں رکھی جاتی۔",
 		"mobile.settings.voice_lock.sheet_intro": "نیچے دیا گیا جملہ اپنی معمول کی آواز میں بول کر پڑھیں تاکہ Voice Lock اس فون کے مائیکروفون کو پہچان سکے۔",
 		"mobile.settings.voice_lock.sheet_title": "اس فون کا مائیک شامل کریں",
 		"mobile.settings.voice_lock.start_recording": "ریکارڈنگ شروع کریں",
@@ -19900,6 +19910,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.settings.voice_lock.sample_limit_note": "Hồ sơ giọng nói này đã đủ tất cả {maxSamples} mẫu thiết bị. Hãy quản lý mẫu trên Local Operator Desktop.",
 		"mobile.settings.voice_lock.section_title": "Voice Lock",
 		"mobile.settings.voice_lock.setup_desktop_first": "Thiết lập Voice Lock trên Local Operator Desktop trước, sau đó thêm mic của điện thoại này tại đây để nhận diện bạn trên di động.",
+		"mobile.settings.voice_lock.sheet_disclosure": "Bản ghi âm được gửi qua máy tính của bạn đến Radient, và Radient thêm một vân giọng nói được mã hóa vào hồ sơ Voice Lock của bạn. Bản thân bản ghi âm không được lưu giữ.",
 		"mobile.settings.voice_lock.sheet_intro": "Đọc to câu bên dưới bằng giọng bình thường của bạn để Voice Lock nhận diện mic của điện thoại này.",
 		"mobile.settings.voice_lock.sheet_title": "Thêm mic của điện thoại này",
 		"mobile.settings.voice_lock.start_recording": "Bắt đầu ghi âm",
@@ -21782,6 +21793,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.settings.voice_lock.sample_limit_note": "此声音配置文件已满{maxSamples}个设备样本。请在Local Operator Desktop上管理样本。",
 		"mobile.settings.voice_lock.section_title": "Voice Lock",
 		"mobile.settings.voice_lock.setup_desktop_first": "先在Local Operator Desktop上设置Voice Lock，再在此处添加此手机的麦克风，以便在移动端识别你的声音。",
+		"mobile.settings.voice_lock.sheet_disclosure": "录音会经由你的电脑传至Radient，由Radient将加密声纹添加到你的Voice Lock配置文件。录音本身不会保留。",
 		"mobile.settings.voice_lock.sheet_intro": "用正常音量朗读下方句子，让Voice Lock识别此手机的麦克风。",
 		"mobile.settings.voice_lock.sheet_title": "添加此手机的麦克风",
 		"mobile.settings.voice_lock.start_recording": "开始录音",

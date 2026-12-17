@@ -96,6 +96,7 @@
 	"mobile.settings.voice_lock.recorder_unavailable": "اس ڈیوائس کا مائیکروفون شامل کرنے کے لیے اپنے فون پر Local Operator کھولیں۔",
 	"mobile.settings.voice_lock.sheet_title": "اس فون کا مائیک شامل کریں",
 	"mobile.settings.voice_lock.sheet_intro": "نیچے دیا گیا جملہ اپنی معمول کی آواز میں بول کر پڑھیں تاکہ Voice Lock اس فون کے مائیکروفون کو پہچان سکے۔",
+	"mobile.settings.voice_lock.sheet_disclosure": "آپ کی ریکارڈنگ آپ کے کمپیوٹر سے ہو کر Radient تک جاتی ہے، اور Radient آپ کے Voice Lock پروفائل میں ایک خفیہ شدہ وائس پرنٹ شامل کرتا ہے۔ خود ریکارڈنگ محفوظ نہیں رکھی جاتی۔",
 	"mobile.settings.voice_lock.phrase_label": "بلند آواز سے پڑھیں",
 	"mobile.settings.voice_lock.calibration_phrase": "“اس ورک اسپیس کی حالیہ اپ ڈیٹس دکھائیں اور ہر اس بات کو نمایاں کریں جس پر ابھی فیصلہ باقی ہے۔”",
 	"mobile.settings.voice_lock.start_recording": "ریکارڈنگ شروع کریں",
