@@ -24,6 +24,7 @@ import { ROLE, SURFACE } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
 import { useComposedDir } from "@/ui/direction";
 import { TOUCH_FLOOR } from "@/ui/layout";
+import { LARGE_TEXT_SCALE } from "@/ui/text-scale";
 import { useTextScale } from "@/ui/text-scale-provider";
 import {
 	badgeClasses,
@@ -68,8 +69,31 @@ const CLAIM_DOT = {
 	escalated: "bg-danger",
 } as const;
 
+// Phone-width single-paragraph thresholds for offering a "Show full alert"
+// clamp: short alerts stay unclamped so nothing is silently truncated behind
+// an ellipsis with no button, while multi-line walls fold cleanly behind Zone 4.
+const RESOLVED_SUMMARY_CLAMP_CHARS = 110;
+const FIRING_SUMMARY_CLAMP_CHARS = 160;
+
 function isolateLtr(value: string): string {
 	return `\u2066${value}\u2069`;
+}
+
+function isLongSummary(text: string, resolved: boolean): boolean {
+	if (!text) return false;
+	const charLimit = resolved
+		? RESOLVED_SUMMARY_CLAMP_CHARS
+		: FIRING_SUMMARY_CLAMP_CHARS;
+	if (text.length > charLimit) return true;
+	const maxNewlines = resolved ? 1 : 2;
+	let newlines = 0;
+	for (let i = 0; i < text.length; i += 1) {
+		if (text.charCodeAt(i) === 10) {
+			newlines += 1;
+			if (newlines > maxNewlines) return true;
+		}
+	}
+	return false;
 }
 
 function AlertBadge({
@@ -155,47 +179,193 @@ function AlertRunsText({
 	);
 }
 
-function AlertProse({
+function AlertSelectableBody({
 	card,
 	expanded,
 	resolved,
+	rtl,
+	hasDetails,
+	hasExpandableBody,
+	showExpandedProseInWell,
+	hasWellContent,
+	hasWellContentAboveId,
+	chevronColor,
+	directionProps,
+	directionStyle,
+	host,
+	onToggleExpanded,
 }: {
 	card: BridgeAlertView;
 	expanded: boolean;
 	resolved: boolean;
+	rtl: boolean;
+	hasDetails: boolean;
+	hasExpandableBody: boolean;
+	showExpandedProseInWell: boolean;
+	hasWellContent: boolean;
+	hasWellContentAboveId: boolean;
+	chevronColor: string;
+	directionProps: { dir?: "rtl" | "ltr" };
+	directionStyle: TextStyle | undefined;
+	host?: HostSelection;
+	onToggleExpanded: () => void;
 }) {
 	const { accessibility, leafSelectable, selectionColor } = useTextSelection();
+	// When expanded with distinct multi-paragraph/full prose in Zone 4's well,
+	// omit the concise preview in Zone 3 so paragraph 1 never appears twice.
+	// Single-paragraph long alerts expand in place in Zone 3 with no well prose.
+	const showConciseSummary =
+		card.conciseSummary.length > 0 && !(expanded && showExpandedProseInWell);
+	// Never clamp with numberOfLines unless an expand button that reveals the
+	// full alert is actually rendered.
+	const conciseNumberOfLines =
+		!expanded && hasExpandableBody ? (resolved ? 2 : 3) : undefined;
+	const showZone3 = Boolean(
+		card.headline || card.ruleSubtitle || showConciseSummary,
+	);
+
 	return (
-		<View className="min-w-0 gap-1">
-			{card.headline ? (
-				<Text
-					{...accessibility}
-					accessibilityRole={ROLE.header}
-					selectable={leafSelectable}
-					selectionColor={selectionColor}
-					className={cx(BODY, "font-semibold")}
-					style={WRAP}
-				>
-					{card.headline}
-				</Text>
+		<View className="min-w-0 gap-2">
+			{/* Zone 3: Clean Headline & Concise Symptom */}
+			{showZone3 ? (
+				<View className="min-w-0 gap-1">
+					{card.headline ? (
+						<Text
+							{...accessibility}
+							accessibilityRole={ROLE.header}
+							selectable={leafSelectable}
+							selectionColor={selectionColor}
+							className={cx(BODY, "font-semibold")}
+							style={WRAP}
+						>
+							{card.headline}
+						</Text>
+					) : null}
+					{card.ruleSubtitle ? (
+						<Text
+							{...accessibility}
+							selectable={leafSelectable}
+							selectionColor={selectionColor}
+							className="font-mono text-mono-sm text-ink-dim"
+							style={WRAP}
+						>
+							{card.ruleSubtitle}
+						</Text>
+					) : null}
+					{showConciseSummary ? (
+						<AlertRunsText
+							runs={card.conciseSummary}
+							className={BODY_MUTED}
+							numberOfLines={conciseNumberOfLines}
+						/>
+					) : null}
+				</View>
 			) : null}
-			{card.ruleSubtitle ? (
-				<Text
-					{...accessibility}
-					selectable={leafSelectable}
-					selectionColor={selectionColor}
-					className="font-mono text-mono-sm text-ink-dim"
-					style={WRAP}
-				>
-					{card.ruleSubtitle}
-				</Text>
-			) : null}
-			{card.conciseSummary.length > 0 ? (
-				<AlertRunsText
-					runs={card.conciseSummary}
-					className={BODY_MUTED}
-					numberOfLines={expanded ? undefined : resolved ? 2 : 3}
-				/>
+
+			{/* Zone 4: Progressive Disclosure Bar + Expanded Inline Well */}
+			{hasDetails ? (
+				<View className={cx("min-w-0 gap-0", showZone3 && "-mt-1.5")}>
+					<View className="relative z-10 min-w-0 flex-row flex-wrap items-center gap-x-3 gap-y-1">
+						<Pressable
+							accessibilityRole={ROLE.button}
+							accessibilityState={{ expanded }}
+							aria-expanded={expanded}
+							onPress={onToggleExpanded}
+							onLongPress={host?.onLongPress}
+							className="-mx-1.5 max-w-full min-w-0 shrink flex-row items-center gap-1.5 rounded-sm px-1.5 py-2 focus-visible:outline-2 focus-visible:outline-accent"
+							style={{ minHeight: TOUCH_FLOOR }}
+						>
+							<View className="shrink-0">
+								{expanded ? (
+									<ChevronDown size={14} color={chevronColor} aria-hidden />
+								) : rtl ? (
+									<ChevronLeft size={14} color={chevronColor} aria-hidden />
+								) : (
+									<ChevronRight size={14} color={chevronColor} aria-hidden />
+								)}
+							</View>
+							<Text
+								className="min-w-0 shrink text-meta font-medium text-ink-muted"
+								{...directionProps}
+								style={[WRAP, directionStyle]}
+							>
+								{disclosureLabel(card, expanded, hasExpandableBody)}
+							</Text>
+						</Pressable>
+						{card.fingerprint ? (
+							<Text
+								className="ms-auto font-mono text-mono-sm text-ink-dim"
+								{...directionProps}
+								style={[WRAP, directionStyle]}
+							>
+								{rtl
+									? isolateLtr(shortFingerprint(card.fingerprint))
+									: shortFingerprint(card.fingerprint)}
+							</Text>
+						) : null}
+					</View>
+					{expanded && hasWellContent ? (
+						<View className="-mt-1 min-w-0 gap-2.5 rounded-sm border border-hairline bg-sunken p-2.5">
+							{showExpandedProseInWell ? (
+								<AlertRunsText runs={card.fullSummary} className={BODY} />
+							) : null}
+							{card.labels.length > 0 ? (
+								<View className="min-w-0 gap-1.5">
+									{card.labels.map((label) => (
+										<View
+											key={`${label.key}\0${label.value}`}
+											className="min-w-0 gap-0.5"
+										>
+											<Text
+												className="font-mono text-mono-sm text-ink-dim"
+												{...directionProps}
+												style={[WRAP, directionStyle]}
+											>
+												{rtl ? isolateLtr(label.key) : label.key}
+											</Text>
+											<Text
+												{...accessibility}
+												selectable={leafSelectable}
+												selectionColor={selectionColor}
+												className="font-mono text-mono-sm text-ink"
+												{...directionProps}
+												style={[WRAP, directionStyle]}
+											>
+												{rtl ? isolateLtr(label.value) : label.value}
+											</Text>
+										</View>
+									))}
+								</View>
+							) : null}
+							{card.fingerprint ? (
+								<View
+									className={cx(
+										"min-w-0 gap-0.5",
+										hasWellContentAboveId && "border-t border-hairline pt-2",
+									)}
+								>
+									<Text
+										className="text-meta text-ink-dim"
+										{...directionProps}
+										style={directionStyle}
+									>
+										{t("mobile.team_bridge.alert.incident_id_label")}
+									</Text>
+									<Text
+										{...accessibility}
+										selectable={leafSelectable}
+										selectionColor={selectionColor}
+										className="font-mono text-mono-sm text-ink"
+										{...directionProps}
+										style={[WRAP, directionStyle]}
+									>
+										{rtl ? isolateLtr(card.fingerprint) : card.fingerprint}
+									</Text>
+								</View>
+							) : null}
+						</View>
+					) : null}
+				</View>
 			) : null}
 		</View>
 	);
@@ -234,9 +404,13 @@ function alertLinkLabel(
 	return t("mobile.team_bridge.alert.open_labelled", { label, host });
 }
 
-function disclosureLabel(card: BridgeAlertView, expanded: boolean): string {
+function disclosureLabel(
+	card: BridgeAlertView,
+	expanded: boolean,
+	hasExpandableBody: boolean,
+): string {
 	if (expanded) return t("mobile.team_bridge.alert.details_hide");
-	if (card.hasHiddenBody && card.labels.length > 0) {
+	if (hasExpandableBody && card.labels.length > 0) {
 		return t("mobile.team_bridge.alert.details_show_all", {
 			count: card.labels.length,
 		});
@@ -246,7 +420,7 @@ function disclosureLabel(card: BridgeAlertView, expanded: boolean): string {
 			count: card.labels.length,
 		});
 	}
-	if (card.hasHiddenBody) {
+	if (hasExpandableBody) {
 		return t("mobile.team_bridge.alert.details_show_body");
 	}
 	return t("mobile.team_bridge.alert.details_show");
@@ -282,7 +456,7 @@ export function AlertCard({
 	locale: string;
 }) {
 	const [expanded, setExpanded] = useState(false);
-	const { scale } = useTextScale();
+	const { effectiveScale } = useTextScale();
 	const chevronColor = useTokenColor("ink-muted");
 	const accentColor = useTokenColor("accent");
 	const { style: directionStyle, ...directionProps } = useComposedDir();
@@ -295,11 +469,18 @@ export function AlertCard({
 				total: card.group.total,
 				resolved: new Intl.NumberFormat(locale).format(card.group.resolved),
 			})
-		: card.batchCount
-			? t("mobile.team_bridge.alert.batch_count", { count: card.batchCount })
-			: card.fireCount
-				? t("mobile.team_bridge.alert.fire_count", { count: card.fireCount })
-				: null;
+		: [
+				card.batchCount
+					? t("mobile.team_bridge.alert.batch_count", {
+							count: card.batchCount,
+						})
+					: null,
+				card.fireCount
+					? t("mobile.team_bridge.alert.fire_count", { count: card.fireCount })
+					: null,
+			]
+				.filter(Boolean)
+				.join(" · ") || null;
 	const time = card.clock ? messageTime(card.clock, locale) : "";
 	const clock =
 		time &&
@@ -313,11 +494,31 @@ export function AlertCard({
 			card.context.environment ||
 			secondaryScope.length > 0,
 	);
-	const hasDetails = Boolean(
-		card.hasHiddenBody || card.labels.length > 0 || card.fingerprint,
+	const hasExpandableBody = Boolean(
+		card.hasHiddenBody || isLongSummary(card.conciseSummaryText, resolved),
 	);
-	const showExpandedProse = card.hasHiddenBody && card.fullSummary.length > 0;
-	const hasWellContentAboveId = showExpandedProse || card.labels.length > 0;
+	const hasDetails = Boolean(
+		hasExpandableBody || card.labels.length > 0 || card.fingerprint,
+	);
+	const showExpandedProseInWell =
+		card.hasDistinctFullSummary && card.fullSummary.length > 0;
+	const hasWellContentAboveId =
+		showExpandedProseInWell || card.labels.length > 0;
+	const hasWellContent = hasWellContentAboveId || Boolean(card.fingerprint);
+	const hasSelectableBody = Boolean(
+		card.headline ||
+			card.ruleSubtitle ||
+			card.conciseSummary.length > 0 ||
+			card.fullSummary.length > 0 ||
+			hasDetails,
+	);
+	// `text-mono-sm` is not in CHROME_STEPS, so at 200% Dynamic Type it reaches
+	// 24px — drop fixed 16px `leading-4` once `effectiveScale >= LARGE_TEXT_SCALE`
+	// so ascenders/descenders never collide with the environment pill borders.
+	const envPillLineClass =
+		effectiveScale >= LARGE_TEXT_SCALE
+			? undefined
+			: badgeLineClass(effectiveScale);
 	const claim = claimText(card.claim, card.status);
 
 	return (
@@ -342,20 +543,20 @@ export function AlertCard({
 								: t("mobile.team_bridge.alert.severity_unknown")
 						}
 						tone={resolved ? "neutral" : card.tone}
-						scale={scale}
+						scale={effectiveScale}
 					/>
 					<AlertBadge
 						label={t("mobile.team_bridge.alert.status", {
 							status: card.status,
 						})}
 						tone={resolved ? "success" : "neutral"}
-						scale={scale}
+						scale={effectiveScale}
 						status
 					/>
 					{card.isTest ? (
 						<AlertBadge
 							label={t("mobile.team_bridge.alert.test_badge")}
-							scale={scale}
+							scale={effectiveScale}
 						/>
 					) : null}
 					{count ? (
@@ -401,7 +602,7 @@ export function AlertCard({
 							>
 								<Text
 									className={cx(
-										badgeLineClass(scale),
+										envPillLineClass,
 										"font-mono text-mono-sm",
 										card.isProd ? "font-medium text-ink" : "text-ink-muted",
 									)}
@@ -414,145 +615,59 @@ export function AlertCard({
 								</Text>
 							</View>
 						) : null}
-						{secondaryScope.length > 0 ? (
+						{secondaryScope.map((segment, index) => (
 							<Text
+								// Ordered machine-scope segments; index disambiguates identical feature/team values.
+								// biome-ignore lint/suspicious/noArrayIndexKey: see above
+								key={`${index}\0${segment}`}
 								className="font-mono text-mono-sm text-ink-muted"
 								{...directionProps}
 								style={[WRAP, directionStyle]}
 							>
-								{secondaryScope
-									.map((segment) => (rtl ? isolateLtr(segment) : segment))
-									.join(" · ")}
+								{rtl ? isolateLtr(segment) : segment}
 							</Text>
-						) : null}
+						))}
 					</View>
 				) : null}
 
-				{/* Zone 3: Clean Headline & Concise Symptom */}
-				{card.headline ||
-				card.ruleSubtitle ||
-				card.conciseSummary.length > 0 ? (
+				{/* Zones 3 & 4 share ONE SelectableMessage so hostEntries never
+				    clobbers or unregisters host.id across expand/collapse. */}
+				{hasSelectableBody ? (
 					<SelectableMessage
 						text={() =>
 							[
 								card.headline,
 								card.ruleSubtitle,
-								(expanded ? card.fullSummaryText : card.conciseSummaryText) ||
-									card.fullSummaryText,
+								card.fullSummaryText || card.conciseSummaryText,
 							]
 								.filter(Boolean)
-								.join("\n")
+								.join("\n") ||
+							card.labels
+								.map((label) => `${label.key}=${label.value}`)
+								.join("\n") ||
+							card.fingerprint ||
+							""
 						}
 						textClassName={BODY}
 						host={host}
 					>
-						<AlertProse card={card} expanded={expanded} resolved={resolved} />
+						<AlertSelectableBody
+							card={card}
+							expanded={expanded}
+							resolved={resolved}
+							rtl={rtl}
+							hasDetails={hasDetails}
+							hasExpandableBody={hasExpandableBody}
+							showExpandedProseInWell={showExpandedProseInWell}
+							hasWellContent={hasWellContent}
+							hasWellContentAboveId={hasWellContentAboveId}
+							chevronColor={chevronColor}
+							directionProps={directionProps}
+							directionStyle={directionStyle}
+							host={host}
+							onToggleExpanded={() => setExpanded((prev) => !prev)}
+						/>
 					</SelectableMessage>
-				) : null}
-
-				{/* Zone 4: Progressive Disclosure Bar + Expanded Inline Well */}
-				{hasDetails ? (
-					<View className="min-w-0 gap-1.5">
-						<View className="min-w-0 flex-row flex-wrap items-center gap-x-2 gap-y-1">
-							<Pressable
-								accessibilityRole={ROLE.button}
-								accessibilityState={{ expanded }}
-								aria-expanded={expanded}
-								onPress={() => setExpanded((prev) => !prev)}
-								onLongPress={host?.onLongPress}
-								className="min-w-0 flex-row items-center gap-1.5 rounded-sm py-2 focus-visible:outline-2 focus-visible:outline-accent"
-								style={{ minHeight: TOUCH_FLOOR }}
-							>
-								{expanded ? (
-									<ChevronDown size={14} color={chevronColor} aria-hidden />
-								) : rtl ? (
-									<ChevronLeft size={14} color={chevronColor} aria-hidden />
-								) : (
-									<ChevronRight size={14} color={chevronColor} aria-hidden />
-								)}
-								<Text
-									className="min-w-0 shrink text-meta font-medium text-ink-muted"
-									style={WRAP}
-								>
-									{disclosureLabel(card, expanded)}
-								</Text>
-							</Pressable>
-							{card.fingerprint ? (
-								<Text
-									className="ms-auto font-mono text-mono-sm text-ink-dim"
-									{...directionProps}
-									style={[WRAP, directionStyle]}
-								>
-									{rtl
-										? isolateLtr(shortFingerprint(card.fingerprint))
-										: shortFingerprint(card.fingerprint)}
-								</Text>
-							) : null}
-						</View>
-						{expanded ? (
-							<View className="min-w-0 gap-2.5 rounded-sm border border-hairline bg-sunken p-2.5">
-								{showExpandedProse ? (
-									<SelectableMessage
-										text={() => card.fullSummaryText}
-										textClassName={BODY}
-										host={host}
-									>
-										<AlertRunsText runs={card.fullSummary} className={BODY} />
-									</SelectableMessage>
-								) : null}
-								{card.labels.length > 0 ? (
-									<View className="min-w-0 gap-1">
-										{card.labels.map((label) => (
-											<View
-												key={`${label.key}=${label.value}`}
-												className="min-w-0 flex-row flex-wrap items-baseline gap-x-2"
-											>
-												<Text
-													className="font-mono text-mono-sm text-ink-dim"
-													{...directionProps}
-													style={[WRAP, directionStyle]}
-												>
-													{rtl ? isolateLtr(label.key) : label.key}
-												</Text>
-												<Text
-													selectable
-													className="min-w-0 flex-1 font-mono text-mono-sm text-ink"
-													{...directionProps}
-													style={[WRAP, directionStyle]}
-												>
-													{rtl ? isolateLtr(label.value) : label.value}
-												</Text>
-											</View>
-										))}
-									</View>
-								) : null}
-								{card.fingerprint ? (
-									<View
-										className={cx(
-											"min-w-0 gap-0.5",
-											hasWellContentAboveId && "border-t border-hairline pt-2",
-										)}
-									>
-										<Text
-											className="text-meta text-ink-dim"
-											{...directionProps}
-											style={directionStyle}
-										>
-											{t("mobile.team_bridge.alert.incident_id_label")}
-										</Text>
-										<Text
-											selectable
-											className="font-mono text-mono-sm text-ink"
-											{...directionProps}
-											style={[WRAP, directionStyle]}
-										>
-											{rtl ? isolateLtr(card.fingerprint) : card.fingerprint}
-										</Text>
-									</View>
-								) : null}
-							</View>
-						) : null}
-					</View>
 				) : null}
 
 				{/* Zone 5: Claim / Responder Strip */}
@@ -582,13 +697,13 @@ export function AlertCard({
 
 				{/* Zone 6: Verified Action Footer */}
 				{card.links.length > 0 ? (
-					<View className="min-w-0 flex-row flex-wrap items-center gap-x-3 gap-y-1 border-t border-hairline pt-1">
+					<View className="min-w-0 flex-row flex-wrap items-center gap-x-4 gap-y-0 border-t border-hairline pt-1">
 						{card.links.map((link) => {
 							const label = alertLinkLabel(link);
 							return (
 								<Pressable
 									key={link.url}
-									className="max-w-full flex-row items-center gap-1 rounded-sm py-2 focus-visible:outline-2 focus-visible:outline-accent"
+									className="-mx-1.5 max-w-full flex-row items-center gap-1 rounded-sm px-1.5 py-2 focus-visible:outline-2 focus-visible:outline-accent"
 									style={{ minHeight: TOUCH_FLOOR }}
 									accessibilityRole={ROLE.link}
 									accessibilityLabel={label}

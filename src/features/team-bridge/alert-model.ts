@@ -9,24 +9,16 @@ import {
 	shortFingerprint,
 	sortAlertLabels,
 	sortAlertLinks,
+	type VerifiedAlertLink,
+	verifyAlertLink,
 } from "./alert-parser";
 
 export type { AlertContextData, AlertLabel, AlertTextRun };
 export { shortFingerprint };
 
-const URL_UNSAFE = /[\s\\\p{Cc}\p{Cf}]/u;
-const HTTPS_AUTHORITY =
-	/^https:\/\/([a-z0-9.-]+)(?::([0-9]{1,5}))?(?=[/?#]|$)/i;
-const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const NUMERIC_END = /^(?:\d+|0x[\da-f]*)$/;
-const IPV4_OCTET = /^(?:0|[1-9]\d{0,2})$/;
 const SEVERITY = /^sev([1-4])$/;
 
-export type BridgeAlertLink = {
-	label: string | undefined;
-	host: string;
-	url: string;
-};
+export type BridgeAlertLink = VerifiedAlertLink;
 
 export type BridgeAlertRailTone =
 	| "danger"
@@ -42,35 +34,6 @@ export type BridgeAlertClaim =
 			holder: string | undefined;
 			owner: string | undefined;
 	  };
-
-/** RN's URL shim does not implement the WHATWG authority parser. Accept only
- * unambiguous ASCII DNS (the hub verifies and exposes its punycode form) or
- * canonical IPv4, HTTPS, and no credentials on every runtime. */
-function verifiedLink(
-	link: NonNullable<NonNullable<AlertMeta["links"]>[number]>,
-): BridgeAlertLink | null {
-	if (URL_UNSAFE.test(link.url)) return null;
-	const [, authorityHost, port] = HTTPS_AUTHORITY.exec(link.url) ?? [];
-	const host = authorityHost?.toLowerCase();
-	if (!host || host !== link.host.toLowerCase()) return null;
-	if (port && (Number(port) < 1 || Number(port) > 65535)) return null;
-	const parts = (host.endsWith(".") ? host.slice(0, -1) : host).split(".");
-	if (!parts.every((part) => DNS_LABEL.test(part))) return null;
-	// Some URL parsers reinterpret numeric names/aliases as a different IPv4
-	// host. Only accept an explicitly written, canonical dotted IPv4 name.
-	if (
-		NUMERIC_END.test(parts.at(-1) ?? "") &&
-		(host !== parts.join(".") ||
-			parts.length !== 4 ||
-			!parts.every((part) => IPV4_OCTET.test(part) && Number(part) <= 255))
-	)
-		return null;
-	return {
-		label: sanitizeSingleLine(link.label),
-		host: port && Number(port) !== 443 ? `${host}:${Number(port)}` : host,
-		url: link.url,
-	};
-}
 
 function hasAlertMetaData(meta: AlertMeta): boolean {
 	return Object.entries(meta).some(([key, value]) => {
@@ -150,7 +113,7 @@ export function bridgeAlertCard(
 
 	const verifiedLinks = new Map<string, BridgeAlertLink>();
 	for (const link of meta.links ?? []) {
-		const verified = link && verifiedLink(link);
+		const verified = link && verifyAlertLink(link);
 		if (verified && !verifiedLinks.has(verified.url)) {
 			verifiedLinks.set(verified.url, verified);
 		}
@@ -169,6 +132,7 @@ export function bridgeAlertCard(
 		conciseSummaryText: parsed.conciseSummary,
 		fullSummaryText: parsed.fullSummary,
 		hasHiddenBody: parsed.hasHiddenBody,
+		hasDistinctFullSummary: parsed.hasDistinctFullSummary,
 		isProd: parsed.isProd,
 		level,
 		status,

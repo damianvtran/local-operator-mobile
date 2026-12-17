@@ -5,9 +5,9 @@
  * SECURITY INVARIANTS (S-28, S-30, S-35):
  * - Zero dependency on Markdown, HTML, or mention linkifiers. Only plain text
  *   plus non-interactive inline `strong` and `code` runs are produced.
- * - All vendor-derived strings strip C0/C1 control characters and Unicode
- *   bidi controls (`\p{Bidi_Control}`), preserving `\n` and `\t` in multi-line
- *   summaries and preserving the hub's invisible `\u2060` defang joiners.
+ * - All vendor-derived strings strip C0/C1 control characters, Unicode bidi
+ *   controls, and invisible format characters (`\p{Cf}`), preserving `\n`,
+ *   `\t`, and the hub's `\u2060` defang joiners in multi-line summaries.
  * - Clickable link authority belongs exclusively to verified `alert_meta.links`,
  *   never to anything parsed out of titles, summaries, or labels.
  */
@@ -18,6 +18,12 @@ export type AlertLabel = { key: string; value: string };
 
 export type AlertLinkCandidate = {
 	label?: string | null;
+	host: string;
+	url: string;
+};
+
+export type VerifiedAlertLink = {
+	label: string | undefined;
 	host: string;
 	url: string;
 };
@@ -69,6 +75,7 @@ export type ParsedAlertRoot = {
 	conciseSummaryRuns: AlertTextRun[];
 	fullSummaryRuns: AlertTextRun[];
 	hasHiddenBody: boolean;
+	hasDistinctFullSummary: boolean;
 	isProd: boolean;
 };
 
@@ -82,8 +89,9 @@ const VENDOR_NAMES: Readonly<Record<string, string>> = {
 
 const NEWLINES = /\r\n?/g;
 const SINGLE_LINE_BREAKS = /[\r\n]+/g;
-const DISPLAY_CONTROLS = /[\p{Cc}\p{Bidi_Control}]/gu;
-const MULTILINE_CONTROLS = /(?![\n\t])\p{Cc}|\p{Bidi_Control}/gu;
+const DISPLAY_CONTROLS = /[\p{Cc}\p{Cf}\p{Bidi_Control}]/gu;
+const MULTILINE_CONTROLS =
+	/(?![\n\t])\p{Cc}|(?!\u2060)[\p{Cf}\p{Bidi_Control}]/gu;
 const WHITESPACE = /\s+/g;
 const HAS_WHITESPACE = /\s/;
 const BLANK_LINE_SPLIT = /\n{2,}/;
@@ -204,8 +212,10 @@ const DATADOG_HOST_NOTE =
 	/\[\[([^[\]\n]+)\]\(((?:[a-z0-9-]+\.)+[a-z0-9-]+)\)\]/gi;
 const DATADOG_DIVIDER_RE = /^[\t ]*- - -[\t ]*$/;
 const DATADOG_DIVIDER_GLOBAL = /^[\t ]*- - -[\t ]*$/gm;
+// Match one or more whitespace-separated Datadog notification handles on a line;
+// `@` and `[\t ]` are disjoint from handle characters so matching stays linear-time.
 const DD_HANDLE_LINE =
-	/^\s*@\u2060?(?:webhook|slack|pagerduty|opsgenie|msteams|teams|email|jira|servicenow|case|incident|team|handle)-[A-Za-z0-9._:/-]+\s*$/i;
+	/^[\t ]*@\u2060?(?:webhook|slack|pagerduty|opsgenie|msteams|teams|email|jira|servicenow|case|incident|team|handle)-[A-Za-z0-9._:/-]+(?:[\t ]+@\u2060?(?:webhook|slack|pagerduty|opsgenie|msteams|teams|email|jira|servicenow|case|incident|team|handle)-[A-Za-z0-9._:/-]+)*[\t ]*$/i;
 const DD_IMAGE_STUB_LINE = /^\s*\[!\[[^\]]*\]\([^)]+\)\]\([^)]+\)\s*$/;
 const DD_FOOTER_LINK_LINE =
 	/^\s*(?:\[\[[^\]]+\]\([^)]+\)\](?:\s*[·•|]\s*)?)+\s*$/;
@@ -303,23 +313,35 @@ function canonicalText(text: string): string {
 	return text.replace(HUB_ESCAPES, "$1");
 }
 
-function isVerifiedHostLink(link: AlertLinkCandidate): boolean {
-	if (URL_UNSAFE.test(link.url)) return false;
+/** RN's URL shim does not implement the WHATWG authority parser. Accept only
+ * unambiguous ASCII DNS (the hub verifies and exposes its punycode form) or
+ * canonical IPv4, HTTPS, and no credentials on every runtime. Shared by both
+ * envelope stripping and card link projection so S-28 checks cannot drift. */
+export function verifyAlertLink(
+	link: AlertLinkCandidate,
+): VerifiedAlertLink | null {
+	if (URL_UNSAFE.test(link.url)) return null;
 	const [, authorityHost, port] = HTTPS_AUTHORITY.exec(link.url) ?? [];
 	const host = authorityHost?.toLowerCase();
-	if (!host || host !== link.host.toLowerCase()) return false;
-	if (port && (Number(port) < 1 || Number(port) > 65535)) return false;
+	if (!host || host !== link.host.toLowerCase()) return null;
+	if (port && (Number(port) < 1 || Number(port) > 65535)) return null;
 	const parts = (host.endsWith(".") ? host.slice(0, -1) : host).split(".");
-	if (!parts.every((part) => DNS_LABEL.test(part))) return false;
+	if (!parts.every((part) => DNS_LABEL.test(part))) return null;
+	// Some URL parsers reinterpret numeric names/aliases as a different IPv4
+	// host. Only accept an explicitly written, canonical dotted IPv4 name.
 	if (
 		NUMERIC_END.test(parts.at(-1) ?? "") &&
 		(host !== parts.join(".") ||
 			parts.length !== 4 ||
 			!parts.every((part) => IPV4_OCTET.test(part) && Number(part) <= 255))
 	) {
-		return false;
+		return null;
 	}
-	return true;
+	return {
+		label: sanitizeSingleLine(link.label),
+		host: port && Number(port) !== 443 ? `${host}:${Number(port)}` : host,
+		url: link.url,
+	};
 }
 
 function labelMap(
@@ -882,7 +904,7 @@ function stripRenderRootEnvelope(
 	}
 
 	const verifiedHosts = meta.links?.map((link) =>
-		link && isVerifiedHostLink(link) ? link.host : null,
+		link && verifyAlertLink(link) ? link.host : null,
 	);
 	if (
 		verifiedHosts?.length &&
@@ -912,6 +934,23 @@ function stripRenderRootEnvelope(
 	};
 }
 
+/** When an upgraded backend promotes line 1 of an Alertmanager summary into
+ * `alert_meta.title` while leaving `RenderRoot` unchanged for S-25, strip that
+ * promoted line from `envelope.summary` before fallback or extra-detail checks
+ * so 1-line alerts never duplicate the headline and 2-line alerts never set a
+ * bogus `hasHiddenBody`. */
+function stripPromotedLeadingLine(text: string, title: string): string {
+	if (!text || !title) return text;
+	const normalizedTitle = title.replace(LEADING_ALERT_EMOJI, "").trim();
+	if (!normalizedTitle) return text;
+	const lines = text.split("\n");
+	const firstLine = (lines[0] ?? "").replace(LEADING_ALERT_EMOJI, "").trim();
+	if (firstLine === normalizedTitle) {
+		return lines.slice(1).join("\n").trim();
+	}
+	return text;
+}
+
 export function parseAlertRoot(
 	body: string,
 	meta: AlertParserMetaInput = {},
@@ -925,6 +964,7 @@ export function parseAlertRoot(
 
 	let headline: string | undefined;
 	let ruleSubtitle: string | undefined;
+	let promoteFromGrafanaStub = false;
 
 	if (structuredTitle) {
 		headline = structuredTitle;
@@ -952,10 +992,15 @@ export function parseAlertRoot(
 			context.rule
 		) {
 			headline = context.rule;
+			promoteFromGrafanaStub = true;
 		}
 	}
 
-	const bodySummary = cleanAlertSummary(envelope.summary, {
+	const rawEnvelopeSummary =
+		structuredTitle && envelope.recognized
+			? stripPromotedLeadingLine(envelope.summary, structuredTitle)
+			: envelope.summary;
+	const bodySummary = cleanAlertSummary(rawEnvelopeSummary, {
 		source: envelope.recognized ? meta.source : undefined,
 	});
 	let conciseSummary: string;
@@ -986,9 +1031,14 @@ export function parseAlertRoot(
 		hasHiddenBody = bodySummary.hasHiddenBody;
 	}
 
-	// Alertmanager / Prometheus machine-identifier promotion: lift a concise
-	// first human summary line into the headline and keep the rule grep-able.
-	if (headline && MACHINE_ID_RE.test(headline) && conciseSummary) {
+	// Alertmanager / Prometheus machine-identifier (or Grafana parenthesized
+	// stub) promotion: lift a concise first human summary line into the headline
+	// and keep the rule grep-able as `ruleSubtitle`.
+	if (
+		headline &&
+		(MACHINE_ID_RE.test(headline) || promoteFromGrafanaStub) &&
+		conciseSummary
+	) {
 		const conciseLines = conciseSummary.split("\n");
 		const firstLine = conciseLines[0]?.trim() ?? "";
 		if (firstLine.length >= 1 && firstLine.length <= PROMOTED_SUMMARY_MAX) {
@@ -1015,6 +1065,10 @@ export function parseAlertRoot(
 		}
 	}
 
+	const fullComparable = fullSummary.replace(LEADING_ALERT_EMOJI, "").trim();
+	const hasDistinctFullSummary =
+		fullSummary.length > 0 && fullComparable !== conciseSummary;
+
 	return {
 		context,
 		headline,
@@ -1024,6 +1078,7 @@ export function parseAlertRoot(
 		conciseSummaryRuns: parseAlertTextRuns(conciseSummary),
 		fullSummaryRuns: parseAlertTextRuns(fullSummary),
 		hasHiddenBody,
+		hasDistinctFullSummary,
 		isProd: isProdEnvironment(context.environment),
 	};
 }

@@ -12,6 +12,7 @@ import {
 	shortFingerprint,
 	sortAlertLabels,
 	sortAlertLinks,
+	verifyAlertLink,
 } from "./alert-parser";
 import vectors from "./alert-parser-vectors.json";
 
@@ -262,6 +263,183 @@ describe("Alert parser helpers", () => {
 			{ text: "svc", style: "code" },
 			{ text: " [click](https://evil.example) <b>x</b>" },
 		]);
+	});
+
+	it("strips multiple whitespace-separated Datadog notification handles on one line while preserving prose", () => {
+		const multi = cleanAlertSummary(
+			"Queue backlog growing.\n\n@webhook-alerts @slack-oncall @\u2060pagerduty-sev1\n\nNext check in 5m.",
+			{ source: "datadog" },
+		);
+		expect(multi.concise).toBe("Queue backlog growing.");
+		expect(multi.hasHiddenBody).toBe(true);
+
+		const mixed = cleanAlertSummary(
+			"@webhook-alerts please investigate backlog.",
+			{ source: "datadog" },
+		);
+		expect(mixed.concise).toBe("@webhook-alerts please investigate backlog.");
+	});
+
+	it("strips zero-width format characters in labels/context while preserving hub defang joiners in summaries", () => {
+		const ctx = extractAlertContext([
+			{ key: "env", value: "prod\u200B" },
+			{ key: "container", value: "permit-\u200Brenewer" },
+			{ key: "pod", value: "checkout-worker-7c8d9f0a1b-kx9m2\uFEFF" },
+		]);
+		expect(ctx).toEqual({
+			service: "checkout-worker",
+			environment: "prod",
+			resource: "checkout-worker-7c8d9f0a1b-kx9m2",
+			resourceKind: "pod",
+		});
+		expect(isProdEnvironment(ctx.environment)).toBe(true);
+
+		const summary = cleanAlertSummary(
+			"Notify @\u2060channel about\u200B latency\uFEFF.",
+		);
+		expect(summary.concise).toBe("Notify @\u2060channel about latency.");
+	});
+
+	it("promotes Grafana parenthesized stub summaries even when the rule name contains spaces", () => {
+		const parsed = parseAlertRoot(
+			"[SEV2] FIRING · Grafana\n\\(blue\\)\nDisk usage crossed 90% on db-01\nalertname=High Disk Usage · env=prod · service=db-proxy",
+			{
+				source: "grafana",
+				severity: "sev2",
+				status: "firing",
+				labels: [
+					{ key: "alertname", value: "High Disk Usage" },
+					{ key: "env", value: "prod" },
+					{ key: "service", value: "db-proxy" },
+				],
+			},
+		);
+		expect(parsed.headline).toBe("Disk usage crossed 90% on db-01");
+		expect(parsed.ruleSubtitle).toBe("High Disk Usage");
+		expect(parsed.conciseSummary).toBe("");
+		expect(parsed.hasHiddenBody).toBe(false);
+	});
+
+	it("deduplicates promoted structured Alertmanager headlines for 1-line, 2-line, emoji-prefixed, and multi-paragraph bodies", () => {
+		const oneLineBody = [
+			"[SEV1] FIRING · Alertmanager",
+			"Prod2SqsDlqCritical",
+			"Critical SQS DLQ depth or expiry risk on vector-x1a-dlq",
+			"alertname=Prod2SqsDlqCritical · environment=prod-2 · service=vector-x1a-dlq",
+		].join("\n");
+		const oneLine = parseAlertRoot(oneLineBody, {
+			source: "alertmanager",
+			severity: "sev1",
+			status: "firing",
+			title: "Critical SQS DLQ depth or expiry risk on vector-x1a-dlq",
+			context: {
+				rule: "Prod2SqsDlqCritical",
+				environment: "prod-2",
+				service: "vector-x1a-dlq",
+			},
+			labels: [
+				{ key: "alertname", value: "Prod2SqsDlqCritical" },
+				{ key: "environment", value: "prod-2" },
+				{ key: "service", value: "vector-x1a-dlq" },
+			],
+		});
+		expect(oneLine.headline).toBe(
+			"Critical SQS DLQ depth or expiry risk on vector-x1a-dlq",
+		);
+		expect(oneLine.ruleSubtitle).toBe("Prod2SqsDlqCritical");
+		expect(oneLine.conciseSummary).toBe("");
+		expect(oneLine.fullSummary).toBe("");
+		expect(oneLine.hasHiddenBody).toBe(false);
+		expect(oneLine.hasDistinctFullSummary).toBe(false);
+
+		const twoLineBody = [
+			"[SEV1] FIRING · Alertmanager",
+			"Prod2SqsDlqCritical",
+			"🔴 Critical SQS DLQ depth or expiry risk on vector-x1a-dlq",
+			"Oldest message age exceeded 10 days on queue vector-x1a-dlq.",
+			"alertname=Prod2SqsDlqCritical · environment=prod-2 · service=vector-x1a-dlq",
+		].join("\n");
+		const twoLine = parseAlertRoot(twoLineBody, {
+			source: "alertmanager",
+			severity: "sev1",
+			status: "firing",
+			title: "Critical SQS DLQ depth or expiry risk on vector-x1a-dlq",
+			summary: "Oldest message age exceeded 10 days on queue vector-x1a-dlq.",
+			context: {
+				rule: "Prod2SqsDlqCritical",
+				environment: "prod-2",
+				service: "vector-x1a-dlq",
+			},
+			labels: [
+				{ key: "alertname", value: "Prod2SqsDlqCritical" },
+				{ key: "environment", value: "prod-2" },
+				{ key: "service", value: "vector-x1a-dlq" },
+			],
+		});
+		expect(twoLine.headline).toBe(
+			"Critical SQS DLQ depth or expiry risk on vector-x1a-dlq",
+		);
+		expect(twoLine.ruleSubtitle).toBe("Prod2SqsDlqCritical");
+		expect(twoLine.conciseSummary).toBe(
+			"Oldest message age exceeded 10 days on queue vector-x1a-dlq.",
+		);
+		expect(twoLine.fullSummary).toBe(
+			"Oldest message age exceeded 10 days on queue vector-x1a-dlq.",
+		);
+		expect(twoLine.hasHiddenBody).toBe(false);
+		expect(twoLine.hasDistinctFullSummary).toBe(false);
+
+		const multiParaBody = [
+			"[SEV1] FIRING · Alertmanager",
+			"Prod2SqsDlqCritical",
+			"Critical SQS DLQ depth or expiry risk on vector-x1a-dlq",
+			"Oldest message age exceeded 10 days on queue vector-x1a-dlq.",
+			"",
+			"Drain messages after confirming downstream consumer health.",
+			"alertname=Prod2SqsDlqCritical · environment=prod-2 · service=vector-x1a-dlq",
+		].join("\n");
+		const multiPara = parseAlertRoot(multiParaBody, {
+			source: "alertmanager",
+			severity: "sev1",
+			status: "firing",
+			title: "Critical SQS DLQ depth or expiry risk on vector-x1a-dlq",
+			summary: "Oldest message age exceeded 10 days on queue vector-x1a-dlq.",
+			context: {
+				rule: "Prod2SqsDlqCritical",
+				environment: "prod-2",
+				service: "vector-x1a-dlq",
+			},
+			labels: [
+				{ key: "alertname", value: "Prod2SqsDlqCritical" },
+				{ key: "environment", value: "prod-2" },
+				{ key: "service", value: "vector-x1a-dlq" },
+			],
+		});
+		expect(multiPara.hasHiddenBody).toBe(true);
+		expect(multiPara.hasDistinctFullSummary).toBe(true);
+		expect(multiPara.fullSummary).toBe(
+			"Oldest message age exceeded 10 days on queue vector-x1a-dlq.\n\nDrain messages after confirming downstream consumer health.",
+		);
+	});
+
+	it("shares one verifyAlertLink authority verifier across envelope stripping and projection", () => {
+		expect(
+			verifyAlertLink({
+				label: "Runbook\u202e",
+				host: "alerts.example.com",
+				url: "https://alerts.example.com:8443/runbook",
+			}),
+		).toEqual({
+			label: "Runbook",
+			host: "alerts.example.com:8443",
+			url: "https://alerts.example.com:8443/runbook",
+		});
+		expect(
+			verifyAlertLink({
+				host: "alerts.example.com",
+				url: "https://alerts.example.com@evil.example/runbook",
+			}),
+		).toBeNull();
 	});
 });
 
