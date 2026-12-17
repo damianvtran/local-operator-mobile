@@ -2,6 +2,19 @@ import { describe, expect, it } from "vitest";
 import { ADA, message } from "@/team-bridge/__tests__/fixtures";
 import { messagePageSchema, messageSchema } from "@/team-bridge/contract";
 import { bridgeAlertCard } from "./alert-model";
+import {
+	cleanAlertSummary,
+	cleanAlertTitle,
+	extractAlertContext,
+	isProdEnvironment,
+	parseAlertRoot,
+	parseAlertTextRuns,
+	shortFingerprint,
+	sortAlertLabels,
+	sortAlertLinks,
+	verifyAlertLink,
+} from "./alert-parser";
+import vectors from "./alert-parser-vectors.json";
 
 const base = message(3, ADA, "2026-12-08T14:00:00Z", {
 	origin: "integration",
@@ -21,14 +34,434 @@ const verified = {
 	url: "https://alerts.example.com/event",
 };
 
+type GoldenVector = {
+	name: string;
+	description: string;
+	input: {
+		body: string;
+		meta: Record<string, unknown>;
+	};
+	expected: {
+		context: Record<string, string>;
+		headline?: string;
+		ruleSubtitle?: string;
+		conciseSummary?: string;
+		conciseSummaryContains?: string;
+		conciseSummaryExcludes?: string[];
+		hasHiddenBody?: boolean;
+		isProd: boolean;
+	};
+};
+
+describe("Golden alert parser vectors (alert-parser-vectors.json)", () => {
+	it.each(vectors as unknown as GoldenVector[])(
+		"$name: $description",
+		({ input, expected }) => {
+			const direct = parseAlertRoot(input.body, input.meta);
+			const card = projection(input.meta, input.body);
+			expect(card).not.toBeNull();
+
+			for (const actual of [
+				{
+					context: direct.context,
+					headline: direct.headline,
+					ruleSubtitle: direct.ruleSubtitle,
+					conciseSummary: direct.conciseSummary,
+					hasHiddenBody: direct.hasHiddenBody,
+					isProd: direct.isProd,
+				},
+				{
+					context: card?.context,
+					headline: card?.headline,
+					ruleSubtitle: card?.ruleSubtitle,
+					conciseSummary: card?.conciseSummaryText,
+					hasHiddenBody: card?.hasHiddenBody,
+					isProd: card?.isProd,
+				},
+			]) {
+				expect(actual.context).toEqual(expected.context);
+				if (expected.headline !== undefined) {
+					expect(actual.headline).toBe(expected.headline);
+				}
+				if (expected.ruleSubtitle !== undefined) {
+					expect(actual.ruleSubtitle).toBe(expected.ruleSubtitle);
+				}
+				if (expected.conciseSummary !== undefined) {
+					expect(actual.conciseSummary).toBe(expected.conciseSummary);
+				}
+				if (expected.conciseSummaryContains !== undefined) {
+					expect(actual.conciseSummary).toContain(
+						expected.conciseSummaryContains,
+					);
+				}
+				for (const excluded of expected.conciseSummaryExcludes ?? []) {
+					expect(actual.conciseSummary).not.toContain(excluded);
+				}
+				if (expected.hasHiddenBody !== undefined) {
+					expect(actual.hasHiddenBody).toBe(expected.hasHiddenBody);
+				}
+				expect(actual.isProd).toBe(expected.isProd);
+			}
+		},
+	);
+});
+
+describe("Alert parser helpers", () => {
+	it("prioritizes triage labels first, unknown labels alphabetically, and demoted plumbing last", () => {
+		const sorted = sortAlertLabels([
+			{ key: "managed_by", value: "gitlab" },
+			{ key: "z_custom", value: "1" },
+			{ key: "infra", value: "aws" },
+			{ key: "rollout", value: "prod-2" },
+			{ key: "a_custom", value: "2" },
+			{ key: "service", value: "clm-svc" },
+			{ key: "severity", value: "p2" },
+			{ key: "env", value: "prod" },
+			{ key: "team", value: "backend" },
+			{ key: "change", value: "eng-3064" },
+		]);
+		expect(sorted.map((label) => label.key)).toEqual([
+			"service",
+			"env",
+			"rollout",
+			"team",
+			"a_custom",
+			"z_custom",
+			"change",
+			"infra",
+			"managed_by",
+			"severity",
+		]);
+	});
+
+	it("orders verified links for triage: Runbook -> Dashboard -> Panel -> Vendor -> Silence -> Call -> other", () => {
+		const ordered = sortAlertLinks([
+			{
+				label: undefined,
+				host: "other.example.com",
+				url: "https://other.example.com",
+			},
+			{
+				label: "Call",
+				host: "meet.example.com",
+				url: "https://meet.example.com",
+			},
+			{
+				label: "Silence",
+				host: "am.example.com",
+				url: "https://am.example.com/s",
+			},
+			{
+				label: "Datadog",
+				host: "us3.datadoghq.com",
+				url: "https://us3.datadoghq.com",
+			},
+			{
+				label: "Panel",
+				host: "grafana.example.com",
+				url: "https://grafana.example.com/p",
+			},
+			{
+				label: "Dashboard",
+				host: "grafana.example.com",
+				url: "https://grafana.example.com/d",
+			},
+			{
+				label: "Runbook",
+				host: "runbooks.example.com",
+				url: "https://runbooks.example.com/r",
+			},
+		]);
+		expect(ordered.map((l) => l.label)).toEqual([
+			"Runbook",
+			"Dashboard",
+			"Panel",
+			"Datadog",
+			"Silence",
+			"Call",
+			undefined,
+		]);
+	});
+
+	it("detects production environments without misclassifying preprod or qa", () => {
+		for (const env of [
+			"prod",
+			"prod-2",
+			"prod-eu",
+			"production",
+			"prd",
+			"PRD_US",
+		]) {
+			expect(isProdEnvironment(env)).toBe(true);
+		}
+		for (const env of [
+			"qa",
+			"staging",
+			"preprod",
+			"dev",
+			"sandbox",
+			"",
+			undefined,
+		]) {
+			expect(isProdEnvironment(env)).toBe(false);
+		}
+	});
+
+	it("formats short fingerprints and leaves short IDs intact", () => {
+		expect(shortFingerprint("abc123456789")).toBe("abc123456789");
+		expect(shortFingerprint("d49bf3001122334455d478")).toBe("d49bf3…d478");
+	});
+
+	it("keeps Datadog evaluation lines when no human prose precedes them", () => {
+		const result = cleanAlertSummary(
+			"**cpu.usage** over **service:api** was **> 95%** during **last 5m**.",
+			{ source: "datadog" },
+		);
+		expect(result.concise).toBe(
+			"**cpu.usage** over **service:api** was **> 95%** during **last 5m**.",
+		);
+	});
+
+	it("captures fallback service/env from Datadog leading brackets when labels are absent", () => {
+		const cleaned = cleanAlertTitle(
+			"[Triggered] [clm-svc][prod-2][P2] Queue backlog growing",
+			{},
+			[],
+			"datadog",
+		);
+		expect(cleaned.title).toBe("Queue backlog growing");
+		expect(cleaned.context).toEqual({
+			service: "clm-svc",
+			environment: "prod-2",
+		});
+	});
+
+	it("keeps orthogonal rollout qualifiers out of environment and guards stage", () => {
+		expect(
+			extractAlertContext([
+				{ key: "env", value: "prod" },
+				{ key: "rollout", value: "canary" },
+			]),
+		).toEqual({ environment: "prod" });
+		expect(extractAlertContext([{ key: "stage", value: "ingest" }])).toEqual(
+			{},
+		);
+		expect(extractAlertContext([{ key: "stage", value: "staging" }])).toEqual({
+			environment: "staging",
+		});
+	});
+
+	it("keeps Markdown links and HTML as inert plain text runs", () => {
+		expect(
+			parseAlertTextRuns(
+				"See **alert** for `svc` [click](https://evil.example) <b>x</b>",
+			),
+		).toEqual([
+			{ text: "See " },
+			{ text: "alert", style: "strong" },
+			{ text: " for " },
+			{ text: "svc", style: "code" },
+			{ text: " [click](https://evil.example) <b>x</b>" },
+		]);
+	});
+
+	it("strips multiple whitespace-separated Datadog notification handles on one line while preserving prose", () => {
+		const multi = cleanAlertSummary(
+			"Queue backlog growing.\n\n@webhook-alerts @slack-oncall @\u2060pagerduty-sev1\n\nNext check in 5m.",
+			{ source: "datadog" },
+		);
+		expect(multi.concise).toBe("Queue backlog growing.");
+		expect(multi.hasHiddenBody).toBe(true);
+
+		const mixed = cleanAlertSummary(
+			"@webhook-alerts please investigate backlog.",
+			{ source: "datadog" },
+		);
+		expect(mixed.concise).toBe("@webhook-alerts please investigate backlog.");
+	});
+
+	it("strips zero-width format characters in labels/context while preserving hub defang joiners in summaries", () => {
+		const ctx = extractAlertContext([
+			{ key: "env", value: "prod\u200B" },
+			{ key: "container", value: "permit-\u200Brenewer" },
+			{ key: "pod", value: "checkout-worker-7c8d9f0a1b-kx9m2\uFEFF" },
+		]);
+		expect(ctx).toEqual({
+			service: "checkout-worker",
+			environment: "prod",
+			resource: "checkout-worker-7c8d9f0a1b-kx9m2",
+			resourceKind: "pod",
+		});
+		expect(isProdEnvironment(ctx.environment)).toBe(true);
+
+		const summary = cleanAlertSummary(
+			"Notify @\u2060channel about\u200B latency\uFEFF.",
+		);
+		expect(summary.concise).toBe("Notify @\u2060channel about latency.");
+	});
+
+	it("promotes Grafana parenthesized stub summaries even when the rule name contains spaces", () => {
+		const parsed = parseAlertRoot(
+			"[SEV2] FIRING · Grafana\n\\(blue\\)\nDisk usage crossed 90% on db-01\nalertname=High Disk Usage · env=prod · service=db-proxy",
+			{
+				source: "grafana",
+				severity: "sev2",
+				status: "firing",
+				labels: [
+					{ key: "alertname", value: "High Disk Usage" },
+					{ key: "env", value: "prod" },
+					{ key: "service", value: "db-proxy" },
+				],
+			},
+		);
+		expect(parsed.headline).toBe("Disk usage crossed 90% on db-01");
+		expect(parsed.ruleSubtitle).toBe("High Disk Usage");
+		expect(parsed.conciseSummary).toBe("");
+		expect(parsed.hasHiddenBody).toBe(false);
+	});
+
+	it("deduplicates promoted structured Alertmanager headlines for 1-line, 2-line, emoji-prefixed, and multi-paragraph bodies", () => {
+		const oneLineBody = [
+			"[SEV1] FIRING · Alertmanager",
+			"Prod2SqsDlqCritical",
+			"Critical SQS DLQ depth or expiry risk on vector-x1a-dlq",
+			"alertname=Prod2SqsDlqCritical · environment=prod-2 · service=vector-x1a-dlq",
+		].join("\n");
+		const oneLine = parseAlertRoot(oneLineBody, {
+			source: "alertmanager",
+			severity: "sev1",
+			status: "firing",
+			title: "Critical SQS DLQ depth or expiry risk on vector-x1a-dlq",
+			context: {
+				rule: "Prod2SqsDlqCritical",
+				environment: "prod-2",
+				service: "vector-x1a-dlq",
+			},
+			labels: [
+				{ key: "alertname", value: "Prod2SqsDlqCritical" },
+				{ key: "environment", value: "prod-2" },
+				{ key: "service", value: "vector-x1a-dlq" },
+			],
+		});
+		expect(oneLine.headline).toBe(
+			"Critical SQS DLQ depth or expiry risk on vector-x1a-dlq",
+		);
+		expect(oneLine.ruleSubtitle).toBe("Prod2SqsDlqCritical");
+		expect(oneLine.conciseSummary).toBe("");
+		expect(oneLine.fullSummary).toBe("");
+		expect(oneLine.hasHiddenBody).toBe(false);
+		expect(oneLine.hasDistinctFullSummary).toBe(false);
+
+		const twoLineBody = [
+			"[SEV1] FIRING · Alertmanager",
+			"Prod2SqsDlqCritical",
+			"🔴 Critical SQS DLQ depth or expiry risk on vector-x1a-dlq",
+			"Oldest message age exceeded 10 days on queue vector-x1a-dlq.",
+			"alertname=Prod2SqsDlqCritical · environment=prod-2 · service=vector-x1a-dlq",
+		].join("\n");
+		const twoLine = parseAlertRoot(twoLineBody, {
+			source: "alertmanager",
+			severity: "sev1",
+			status: "firing",
+			title: "Critical SQS DLQ depth or expiry risk on vector-x1a-dlq",
+			summary: "Oldest message age exceeded 10 days on queue vector-x1a-dlq.",
+			context: {
+				rule: "Prod2SqsDlqCritical",
+				environment: "prod-2",
+				service: "vector-x1a-dlq",
+			},
+			labels: [
+				{ key: "alertname", value: "Prod2SqsDlqCritical" },
+				{ key: "environment", value: "prod-2" },
+				{ key: "service", value: "vector-x1a-dlq" },
+			],
+		});
+		expect(twoLine.headline).toBe(
+			"Critical SQS DLQ depth or expiry risk on vector-x1a-dlq",
+		);
+		expect(twoLine.ruleSubtitle).toBe("Prod2SqsDlqCritical");
+		expect(twoLine.conciseSummary).toBe(
+			"Oldest message age exceeded 10 days on queue vector-x1a-dlq.",
+		);
+		expect(twoLine.fullSummary).toBe(
+			"Oldest message age exceeded 10 days on queue vector-x1a-dlq.",
+		);
+		expect(twoLine.hasHiddenBody).toBe(false);
+		expect(twoLine.hasDistinctFullSummary).toBe(false);
+
+		const multiParaBody = [
+			"[SEV1] FIRING · Alertmanager",
+			"Prod2SqsDlqCritical",
+			"Critical SQS DLQ depth or expiry risk on vector-x1a-dlq",
+			"Oldest message age exceeded 10 days on queue vector-x1a-dlq.",
+			"",
+			"Drain messages after confirming downstream consumer health.",
+			"alertname=Prod2SqsDlqCritical · environment=prod-2 · service=vector-x1a-dlq",
+		].join("\n");
+		const multiPara = parseAlertRoot(multiParaBody, {
+			source: "alertmanager",
+			severity: "sev1",
+			status: "firing",
+			title: "Critical SQS DLQ depth or expiry risk on vector-x1a-dlq",
+			summary: "Oldest message age exceeded 10 days on queue vector-x1a-dlq.",
+			context: {
+				rule: "Prod2SqsDlqCritical",
+				environment: "prod-2",
+				service: "vector-x1a-dlq",
+			},
+			labels: [
+				{ key: "alertname", value: "Prod2SqsDlqCritical" },
+				{ key: "environment", value: "prod-2" },
+				{ key: "service", value: "vector-x1a-dlq" },
+			],
+		});
+		expect(multiPara.hasHiddenBody).toBe(true);
+		expect(multiPara.hasDistinctFullSummary).toBe(true);
+		expect(multiPara.fullSummary).toBe(
+			"Oldest message age exceeded 10 days on queue vector-x1a-dlq.\n\nDrain messages after confirming downstream consumer health.",
+		);
+	});
+
+	it("shares one verifyAlertLink authority verifier across envelope stripping and projection", () => {
+		expect(
+			verifyAlertLink({
+				label: "Runbook\u202e",
+				host: "alerts.example.com",
+				url: "https://alerts.example.com:8443/runbook",
+			}),
+		).toEqual({
+			label: "Runbook",
+			host: "alerts.example.com:8443",
+			url: "https://alerts.example.com:8443/runbook",
+		});
+		expect(
+			verifyAlertLink({
+				host: "alerts.example.com",
+				url: "https://alerts.example.com@evil.example/runbook",
+			}),
+		).toBeNull();
+	});
+});
+
 describe("Team Bridge alert projection", () => {
-	it("fails soft at additive field, row and claim leaf boundaries, without relaxing the core message", () => {
+	it("fails soft at additive field, context leaf, row and claim boundaries without relaxing core message", () => {
 		const page = {
 			messages: [
 				{
 					...base,
 					alert_meta: {
 						...metadata,
+						incident_key: "d49bf3001122334455d478",
+						vendor_priority: "P2",
+						title: "x".repeat(600),
+						summary: "y".repeat(2000),
+						context: {
+							service: "scraper",
+							environment: "z".repeat(200),
+							cluster: 42,
+							region: "ca-central-1",
+							resource_kind: "k".repeat(80),
+						},
 						fire_count: -1,
 						resolved_at: "5",
 						labels: [null, "bad", { key: "service", value: "scraper" }],
@@ -50,7 +483,10 @@ describe("Team Bridge alert projection", () => {
 		expect(first && bridgeAlertCard(first)).toMatchObject({
 			level: "2",
 			status: "firing",
-			labels: ["service=scraper"],
+			headline: "Queue is empty",
+			context: { service: "scraper", region: "ca-central-1" },
+			fingerprint: "d49bf3001122334455d478",
+			labels: [{ key: "service", value: "scraper" }],
 			links: [{ ...verified, label: undefined }],
 			claim: { kind: "waiting", holder: undefined },
 			fireCount: undefined,
@@ -64,7 +500,7 @@ describe("Team Bridge alert projection", () => {
 		).toBe(false);
 	});
 
-	it("requires integration-origin root metadata and leaves legacy, withheld and blank rows alone", () => {
+	it("requires integration-origin root metadata and leaves legacy, withheld, empty-context and blank rows alone", () => {
 		for (const fields of [
 			{ origin: "human" },
 			{ origin: "unknown_future" },
@@ -80,6 +516,7 @@ describe("Team Bridge alert projection", () => {
 		}
 		expect(bridgeAlertCard(messageSchema.parse(base))).toBeNull();
 		expect(projection({ status: {} })).toBeNull();
+		expect(projection({ context: { service: 123 } })).toBeNull();
 		expect(projection(metadata, null)).toBeNull();
 		expect(projection(metadata, "  ")).toBeNull();
 	});
@@ -111,10 +548,20 @@ describe("Team Bridge alert projection", () => {
 			status: "resolved",
 			level: "1",
 			tone: "success",
+			railTone: "success",
+			headline: "Queue is empty",
 			title: "Queue is empty",
 			clock: "2026-12-08T14:30:00.456789Z",
 			fireCount: 3,
-			summary: [
+			hasHiddenBody: true,
+			isProd: true,
+			conciseSummary: [
+				{ text: "No data", style: "strong" },
+				{ text: " for " },
+				{ text: "scraper.queue.depth", style: "code" },
+				{ text: "." },
+			],
+			fullSummary: [
 				{ text: "No data", style: "strong" },
 				{ text: " for " },
 				{ text: "scraper.queue.depth", style: "code" },
@@ -133,8 +580,8 @@ describe("Team Bridge alert projection", () => {
 			),
 		).toMatchObject({
 			status: "unknown",
-			title: undefined,
-			summary: [{ text: freeform }],
+			headline: undefined,
+			conciseSummary: [{ text: freeform }],
 		});
 	});
 
@@ -156,7 +603,7 @@ describe("Team Bridge alert projection", () => {
 				body,
 			),
 		).toMatchObject({
-			summary: [{ text: "[Do not open](https://outside.example.com/)" }],
+			conciseSummary: [{ text: "[Do not open](https://outside.example.com/)" }],
 			links: [verified],
 		});
 		expect(
@@ -179,7 +626,7 @@ describe("Team Bridge alert projection", () => {
 		]);
 	});
 
-	it("shows group counts only for an explicit storm and never invents a claim", () => {
+	it("distinguishes storm group counts from non-storm batch counts and never invents a claim", () => {
 		const meta = {
 			...metadata,
 			grouped_count: 4,
@@ -189,16 +636,35 @@ describe("Team Bridge alert projection", () => {
 		};
 		expect(projection(meta)).toMatchObject({
 			group: null,
+			batchCount: 4,
 			fireCount: 3,
 			claim: null,
+		});
+		expect(projection({ ...meta, grouped_count: 1 })).toMatchObject({
+			group: null,
+			batchCount: undefined,
+			fireCount: 3,
 		});
 		expect(
 			projection({ ...meta, storm: true, claim_summary: { state: "expired" } }),
 		).toMatchObject({
 			group: { total: 4, resolved: 4 },
+			batchCount: undefined,
 			fireCount: undefined,
 			isTest: true,
 			claim: { kind: "unclaimed" },
+		});
+		expect(
+			projection({
+				...metadata,
+				claim_summary: {
+					state: "escalated",
+					holder_name: "Ops Bot",
+					owner_name: "Ada",
+				},
+			}),
+		).toMatchObject({
+			claim: { kind: "escalated", holder: "Ops Bot", owner: "Ada" },
 		});
 	});
 });

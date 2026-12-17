@@ -341,14 +341,36 @@ const messageOrigin = z
 
 // The hub owns the alert state. Optional leaves fail independently so an
 // older or newer hub can never make an otherwise valid message unreadable.
+// Client string caps are >= 2x the server's Go rune bounds to allow UTF-16
+// surrogate pairs without truncating valid multi-byte vendor strings.
 const alertText = z.string().max(512).optional().catch(undefined);
+const alertShortText = z.string().max(64).optional().catch(undefined);
+const alertSummaryText = z.string().max(1500).optional().catch(undefined);
 const alertCount = z.number().int().nonnegative().optional().catch(undefined);
 const alertFlag = z.boolean().optional().catch(undefined);
 const alertTime = z.iso.datetime({ offset: true }).optional().catch(undefined);
+export const alertContextSchema = z.object({
+	service: z.string().max(256).optional().catch(undefined),
+	environment: z.string().max(128).optional().catch(undefined),
+	cluster: z.string().max(256).optional().catch(undefined),
+	region: z.string().max(128).optional().catch(undefined),
+	namespace: z.string().max(256).optional().catch(undefined),
+	resource: z.string().max(320).optional().catch(undefined),
+	resource_kind: z.string().max(64).optional().catch(undefined),
+	rule: z.string().max(320).optional().catch(undefined),
+	team: z.string().max(128).optional().catch(undefined),
+	feature: z.string().max(256).optional().catch(undefined),
+});
+export type AlertContext = z.infer<typeof alertContextSchema>;
 const alertMetaSchema = z.object({
 	source: alertText,
 	severity: alertText,
 	status: alertText,
+	incident_key: alertText,
+	vendor_priority: alertShortText,
+	title: alertText,
+	summary: alertSummaryText,
+	context: alertContextSchema.optional().catch(undefined),
 	fire_count: alertCount,
 	first_fired_at: alertTime,
 	last_fired_at: alertTime,
