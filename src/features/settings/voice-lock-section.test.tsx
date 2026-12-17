@@ -582,7 +582,26 @@ describe("phone-mic capture sheet", () => {
 		});
 	});
 
-	it("discloses where the sample goes before recording starts and keeps it in the scrolling body through every phase", async () => {
+	/* Asserts the disclosure is inside the scroll region and absent from the
+	 * pinned footer, so the footer's 320x568 @ 200% height budget cannot grow. */
+	const expectDisclosedInBody = () => {
+		const disclosure = t("mobile.settings.voice_lock.sheet_disclosure");
+		const s = snapshot();
+		expect(s.ids).toContain(SURFACE.voiceLockSheet);
+		const body = s.raw.slice(
+			s.raw.indexOf("⟦sheet-body⟧") + 1,
+			s.raw.indexOf("⟦/sheet-body⟧"),
+		);
+		const footer = s.raw.slice(
+			s.raw.indexOf("⟦sheet-footer⟧") + 1,
+			s.raw.indexOf("⟦/sheet-footer⟧"),
+		);
+		expect(body).toContain(disclosure);
+		expect(footer).not.toContain(disclosure);
+		return { s, body };
+	};
+
+	it("discloses where the sample goes before recording starts and keeps it in the scrolling body while idle, starting, recording, uploading and after a retryable refusal", async () => {
 		const permDeferred = Promise.withResolvers<
 			"granted" | "denied" | "undetermined" | "unsupported"
 		>();
@@ -605,24 +624,6 @@ describe("phone-mic capture sheet", () => {
 			"Your recording goes through your computer to Radient, which adds an encrypted voiceprint to your Voice Lock profile. The recording itself is not kept.",
 		);
 		const intro = t("mobile.settings.voice_lock.sheet_intro");
-
-		/* Asserts the line is inside the scroll region and absent from the pinned
-		 * footer, so the footer's 320x568 @ 200% height budget cannot grow. */
-		const expectDisclosedInBody = () => {
-			const s = snapshot();
-			expect(s.ids).toContain(SURFACE.voiceLockSheet);
-			const body = s.raw.slice(
-				s.raw.indexOf("⟦sheet-body⟧") + 1,
-				s.raw.indexOf("⟦/sheet-body⟧"),
-			);
-			const footer = s.raw.slice(
-				s.raw.indexOf("⟦sheet-footer⟧") + 1,
-				s.raw.indexOf("⟦/sheet-footer⟧"),
-			);
-			expect(body).toContain(disclosure);
-			expect(footer).not.toContain(disclosure);
-			return { s, body };
-		};
 
 		await mount();
 		/* Not on the settings row: it belongs to the sheet that records. */
@@ -690,6 +691,68 @@ describe("phone-mic capture sheet", () => {
 		const refused = expectDisclosedInBody();
 		expect(refused.s.ids).toContain(SURFACE.voiceLockSheetError);
 	});
+
+	/* The three sheet states the walk above cannot reach in one run. Each leaves
+	 * the sheet open on an error (the terminal refusal offers Close only), so the
+	 * disclosure has to stay in the scrolling body there too. */
+	it.each([
+		{
+			state: "the microphone permission is denied",
+			permission: "denied",
+			recorderStarts: true,
+			save: false,
+			errorKey: "mobile.settings.voice_lock.err_mic_denied",
+		},
+		{
+			state: "the recorder fails to start",
+			permission: "granted",
+			recorderStarts: false,
+			save: false,
+			errorKey: "mobile.settings.voice_lock.err_mic_failed",
+		},
+		{
+			state: "the computer refuses the sample terminally",
+			permission: "granted",
+			recorderStarts: true,
+			save: true,
+			errorKey: "mobile.settings.voice_lock.err_sample_limit",
+		},
+	] as const)(
+		"keeps the disclosure in the scrolling body when $state",
+		async ({ permission, recorderStarts, save, errorKey }) => {
+			host.permission = permission;
+			/* `startRecording` answers null when the native recorder cannot start. */
+			if (!recorderStarts) host.activeRecording = null;
+			installClient({
+				voiceProfiles: async () => ({
+					ok: true,
+					status: 200,
+					data: baseListing(),
+				}),
+				addVoiceProfileSample: async () => ({
+					ok: false,
+					status: 409,
+					error: "refused",
+					code: "sample_limit_reached",
+					text: JSON.stringify({
+						error: "refused",
+						code: "sample_limit_reached",
+					}),
+				}),
+			});
+
+			await mount();
+			await press(CONTROL.voiceLockAddMic);
+			await press(CONTROL.voiceLockStartRecording);
+			if (save) await press(CONTROL.voiceLockStopAndSave);
+
+			const { s } = expectDisclosedInBody();
+			expect(s.alerts).toContainEqual({
+				severity: "warning",
+				text: t(errorKey),
+			});
+		},
+	);
 
 	it("auto-stops safely at 10 seconds, uploads, and discards local file", async () => {
 		vi.useFakeTimers();

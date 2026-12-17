@@ -151,7 +151,7 @@ const BUNDLE_ID = "com.localoperator.mobile";
  * keep the plugin from writing anything — would delete the key from the plist
  * AND block `RECORD_AUDIO` on Android, which the STT feature needs. */
 const MICROPHONE_USAGE =
-	"Record voice messages to transcribe on your own computer. If you add this phone to Voice Lock, a short voice sample is sent through your computer to Radient to update your stored voiceprint.";
+	"Record voice messages, which your computer sends to its speech service to transcribe. If you add this phone to Voice Lock, a short voice sample goes through your computer to Radient to update your stored voiceprint.";
 
 /* The camera usage string — the sentence iOS shows in its consent prompt the
  * first time the reader presses Camera in the composer's add-image sheet (never
@@ -264,12 +264,13 @@ const config: ExpoConfig = {
 			tinted: "./design/app-icon/ios/icon-tinted-1024.png",
 		},
 		// The microphone CAPABILITY DECLARATION. Two features record through it, and
-		// the usage string names both because they send the audio to different
-		// places. Dictation relays it to the reader's own computer for one
-		// transcription and does not retain it (mobile-stt design §1). The optional
-		// Voice Lock phone sample goes through that computer on to Radient, which
-		// keeps only an encrypted voiceprint; that opt-in path is why the store
-		// privacy answers declare audio data (docs/publishing/apple-app-store.md
+		// the usage string names both. The app uploads either recording only to the
+		// reader's own computer, and neither stops there. A dictation clip goes on to
+		// the speech-to-text service that computer uses, which is Radient when it is
+		// signed in to Radient and otherwise ElevenLabs or OpenAI under the reader's
+		// own key (mobile-stt design §1). The optional Voice Lock phone sample goes
+		// on to Radient, which keeps only an encrypted voiceprint. The store privacy
+		// answers declare audio data for both (docs/publishing/apple-app-store.md
 		// § 4.1, google-play.md § 5.1). The string is the prompt iOS shows the first
 		// time the reader presses the mic or starts a Voice Lock sample — never at
 		// first launch.
