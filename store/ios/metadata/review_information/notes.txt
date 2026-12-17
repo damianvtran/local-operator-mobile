@@ -1,29 +1,22 @@
 COMPANION APP & ARCHITECTURE (GUIDELINES 2.5.2 & 4.2.7)
 
-Local Operator is the mobile companion for the open-source local-operator agent runtime running on the user's own macOS, Windows, or Linux computer.
+Local Operator is the mobile companion for the open-source local-operator agent runtime on the user's own computer (https://docs.local-operator.com).
+- 2.5.2: No executable code is downloaded to or executed on iOS. Agent reasoning, file edits, and shell commands run only on that computer; the app only renders JSON transcripts and sends user decisions over HTTPS and SSE.
+- 4.2.7: The app is a JSON HTTP/SSE API client for the mobile relay, not a remote-desktop screen-mirroring client.
 
-- Guideline 2.5.2: No executable code is downloaded to or executed on iOS. All agent reasoning, file edits, and shell commands execute exclusively on the user's own computer. The iOS app only renders structured JSON transcripts and sends user decisions over HTTPS and SSE.
-- Guideline 4.2.7: The app is a structured JSON HTTP/SSE API client for the Local Operator mobile relay, not a remote-desktop screen-mirroring client.
+SIGN-IN INSTRUCTIONS
 
-APP REVIEW SIGN-IN INSTRUCTIONS
+Use the App Store Connect Sign-In Required credentials:
+1. Tap "Sign in with Radient" on the Welcome screen.
+2. In the browser sheet, use the password-based review login (console.radienthq.com/api/auth/review).
+3. Accept the terms if asked, then return to the app.
 
-To sign in using the App Review credentials entered in the App Store Connect Sign-In Required fields:
-1. Open the app and tap "Sign in with Radient" on the Welcome screen.
-2. In the browser sign-in sheet, use the password-based review login (console.radienthq.com/api/auth/review) with the email address and password provided in the App Store Connect Sign-In Required fields.
-3. Accept the terms on first sign-in if requested, then return to the app.
+WHAT YOU CAN TEST (GUIDELINE 2.1(a))
 
-SECURITY OBLIGATION REGARDING LIVE COMPUTERS (GUIDELINE 2.1(a))
-
-Local Operator agents execute code, edit local files, and run shell commands directly on the connected computer. Under our security obligation, we cannot attach a live, always-on code-executing computer we control to a shared review account, because doing so would expose a shell-executing host to external access.
-
-WHAT YOU CAN TEST DIRECTLY IN THE APP
-
-Because the review account has no live desktop computer paired, signing in lands on "Set up a computer" (/tunnels). From there you can inspect the complete mobile interface and controls:
-
-- Own Tunnel flow: tap "Use my own tunnel" to inspect URL validation, cleartext-warning guards, and relay password sign-in for self-hosted relays.
-- Team Bridge, Workspace Drawer, and Settings: tap "Team Bridge" to enter the main workspace, then tap the workspace menu button (or swipe right) to open the drawer and reach Settings.
-- Settings controls: inspect Appearance (light, dark, and palette themes), Text size scaling, Notifications, Diagnostics, and "Delete my Radient account" (which opens https://console.radienthq.com/dashboard/account in the browser to complete account deletion per Guideline 5.1.1(v)).
-- Localization: the app ships localized UI catalogues in eight languages (English, French, Spanish, Simplified Chinese, Russian, Vietnamese, Hindi, and Urdu) that follow the connected computer's Local Operator language setting rather than a separate in-app language picker.
+Agents run code and shell commands on the connected computer, so under our security obligation we cannot attach a live computer we control to a shared review account: it would expose a shell-executing host to external access. Sign-in therefore lands on "Set up a computer". From there:
+- "Use my own tunnel": URL validation, cleartext warnings, and self-hosted relay password sign-in.
+- "Team Bridge": enters the workspace; the menu button opens the drawer and Settings.
+- Settings: Appearance, Text size, Notifications, Diagnostics, and "Delete my Radient account" (opens https://console.radienthq.com/dashboard/account, per Guideline 5.1.1(v)).
 
 TEAM BRIDGE EXTERNAL CHANNELS (GUIDELINES 2.3.1(a) & 3.1.1)
 
@@ -36,8 +29,10 @@ When an organization has active external channels or pending requests, Team Brid
 
 On iOS the app does not sell, price, link to, or describe buying a plan or trial. An account without an eligible organization sees only "Eligible organization required to accept" and "Manage your organization in the Radient Console, then return here to accept this request.", with no button or link.
 
-VOICE LOCK PHONE-MIC CALIBRATION
+VOICE LOCK PHONE-MIC CALIBRATION (GUIDELINE 2.3.1(a))
 
-When paired with a computer that supports Voice Lock, Settings displays Voice Lock status and lets the user record a short microphone sample on the phone to improve cross-device speaker recognition. Without a paired computer, Settings remains unchanged.
+Optional (opt-in). Settings shows a Voice Lock section only when the paired computer supports Voice Lock; the review account has no paired computer, so it does not see the section and the app sends no Voice Lock request. A voice profile must already have been created with consent in the Local Operator desktop app; this app cannot create one.
 
-For full documentation of the computer-side Local Operator runtime and mobile relay, see https://docs.local-operator.com.
+When the user chooses "Add this phone's mic" and taps "Start recording", the app records one sample of at most 10 seconds under its existing microphone permission and uploads it to the user's own computer, which forwards it under the user's Radient sign-in to Radient to add an encrypted voiceprint to that profile. The recording is not kept: the app deletes its copy and Radient keeps no recording.
+
+The sheet shows this before recording: "Your recording goes through your computer to Radient, which adds an encrypted voiceprint to your Voice Lock profile. The recording itself is not kept." The App Privacy answers declare Audio Data for this optional flow.
