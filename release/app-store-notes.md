@@ -1,9 +1,9 @@
 ---
-version: 0.2.4
+version: 0.2.5
 ---
 
-Answer suggested replies and questionnaires directly in the main composer without losing the message you were already writing.
+Team Bridge now separates channels shared with other organizations into their own External channels section, adds admin review for incoming requests, and lets you calibrate Voice Lock from your phone microphone.
 
-- Composer replies: With an updated Mobile Relay, tapping a suggested reply or questionnaire opens it in the main composer so you can edit or dictate your answer before tapping Send.
-- Keep your draft safe: Your in-progress message and attached images stay parked while you reply to a card, and return as soon as you dismiss or send.
-- Track unanswered cards: A compact Replies bar lets you step through unanswered cards, resume edits you set aside, and keep the remaining count accurate after a failed send is put back and resent.
+- Dedicated External channels section: External channels appear in their own section directly below Channels in Team Bridge, with consistent External channels labels throughout the app.
+- Admin review for channel requests: Organization owners and admins can review and accept or decline external channel requests escalated from teammates directly from Approvals.
+- Voice Lock phone-mic calibration: Settings now shows Voice Lock status and lets you record a short phone microphone sample to improve speaker recognition across devices.
