@@ -1520,10 +1520,17 @@ export type CatalogueKey =
 	| "mobile.team_bridge.actions.reply_in_thread"
 	| "mobile.team_bridge.actions.select_text"
 	| "mobile.team_bridge.actions.title"
+	| "mobile.team_bridge.alert.batch_count"
+	| "mobile.team_bridge.alert.details_hide"
+	| "mobile.team_bridge.alert.details_show"
+	| "mobile.team_bridge.alert.details_show_all"
+	| "mobile.team_bridge.alert.details_show_body"
+	| "mobile.team_bridge.alert.details_show_labels"
 	| "mobile.team_bridge.alert.fire_count"
 	| "mobile.team_bridge.alert.group_count"
 	| "mobile.team_bridge.alert.holder_for_owner"
 	| "mobile.team_bridge.alert.holder_unknown"
+	| "mobile.team_bridge.alert.incident_id_label"
 	| "mobile.team_bridge.alert.last_fired"
 	| "mobile.team_bridge.alert.open_labelled"
 	| "mobile.team_bridge.alert.open_on"
@@ -3147,7 +3154,11 @@ export type NoParamKey =
 	| "mobile.team_bridge.actions.reply_in_thread"
 	| "mobile.team_bridge.actions.select_text"
 	| "mobile.team_bridge.actions.title"
+	| "mobile.team_bridge.alert.details_hide"
+	| "mobile.team_bridge.alert.details_show"
+	| "mobile.team_bridge.alert.details_show_body"
 	| "mobile.team_bridge.alert.holder_unknown"
+	| "mobile.team_bridge.alert.incident_id_label"
 	| "mobile.team_bridge.alert.resolved_unclaimed"
 	| "mobile.team_bridge.alert.severity_unknown"
 	| "mobile.team_bridge.alert.test_badge"
@@ -4934,10 +4945,17 @@ export type MessageParams = {
 	"mobile.team_bridge.actions.reply_in_thread": NoParams;
 	"mobile.team_bridge.actions.select_text": NoParams;
 	"mobile.team_bridge.actions.title": NoParams;
+	"mobile.team_bridge.alert.batch_count": { count: number };
+	"mobile.team_bridge.alert.details_hide": NoParams;
+	"mobile.team_bridge.alert.details_show": NoParams;
+	"mobile.team_bridge.alert.details_show_all": { count: number };
+	"mobile.team_bridge.alert.details_show_body": NoParams;
+	"mobile.team_bridge.alert.details_show_labels": { count: number };
 	"mobile.team_bridge.alert.fire_count": { count: number };
 	"mobile.team_bridge.alert.group_count": { resolved: string | number; total: number };
 	"mobile.team_bridge.alert.holder_for_owner": { holder: string | number; owner: string | number };
 	"mobile.team_bridge.alert.holder_unknown": NoParams;
+	"mobile.team_bridge.alert.incident_id_label": NoParams;
 	"mobile.team_bridge.alert.last_fired": { time: string | number };
 	"mobile.team_bridge.alert.open_labelled": { host: string | number; label: string | number };
 	"mobile.team_bridge.alert.open_on": { host: string | number };
@@ -6834,10 +6852,17 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.team_bridge.actions.reply_in_thread": "Reply in thread",
 	"mobile.team_bridge.actions.select_text": "Select text",
 	"mobile.team_bridge.actions.title": "Message actions",
+	"mobile.team_bridge.alert.batch_count": "{count, plural, one {# alert} other {# alerts}}",
+	"mobile.team_bridge.alert.details_hide": "Hide details",
+	"mobile.team_bridge.alert.details_show": "Show details",
+	"mobile.team_bridge.alert.details_show_all": "{count, plural, one {Show full alert & # label} other {Show full alert & # labels}}",
+	"mobile.team_bridge.alert.details_show_body": "Show full alert",
+	"mobile.team_bridge.alert.details_show_labels": "{count, plural, one {Show # label} other {Show # labels}}",
 	"mobile.team_bridge.alert.fire_count": "{count, plural, one {Fired # time} other {Fired # times}}",
 	"mobile.team_bridge.alert.group_count": "{total, plural, one {# alert} other {# alerts}}, {resolved} resolved",
 	"mobile.team_bridge.alert.holder_for_owner": "{holder} for {owner}",
 	"mobile.team_bridge.alert.holder_unknown": "A responder",
+	"mobile.team_bridge.alert.incident_id_label": "Incident ID",
 	"mobile.team_bridge.alert.last_fired": "last {time}",
 	"mobile.team_bridge.alert.open_labelled": "{label} on {host}",
 	"mobile.team_bridge.alert.open_on": "Open on {host}",
@@ -8719,10 +8744,17 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.team_bridge.actions.reply_in_thread": { role: "button", note: "Row in the message-actions sheet that opens this message's reply thread (starting one if it has no replies yet) with the reply box focused. Same wording as mobile.team_bridge.reply_thread.reply; keep them identical." },
 	"mobile.team_bridge.actions.select_text": { role: "button", note: "Row in the message-actions sheet that lets the reader select part of the message with drag handles, then copy or share it. Slack's label for the same action. Also a screen-reader action on the message." },
 	"mobile.team_bridge.actions.title": { role: "heading", note: "Accessible name and title of the sheet that rises when a Team Bridge message is long-pressed (Slack-style message menu). Names the menu, not an action." },
+	"mobile.team_bridge.alert.batch_count": { role: "meta", note: "Count of alerts batched into one non-storm root (grouped_count > 1). {count} is the number of grouped alerts. Preserve the ICU plural." },
+	"mobile.team_bridge.alert.details_hide": { role: "button", note: "Toggle button on an alert card once its full alert body, labels, or incident ID are expanded; collapses the inline details well." },
+	"mobile.team_bridge.alert.details_show": { role: "button", note: "Toggle button on an alert card that reveals extra details (such as the full incident ID) when there are no labels and no collapsed alert body." },
+	"mobile.team_bridge.alert.details_show_all": { role: "button", note: "Toggle button on an alert card when both collapsed alert prose and structured key-value labels are hidden. {count} is the number of labels. Preserve the ICU plural." },
+	"mobile.team_bridge.alert.details_show_body": { role: "button", note: "Toggle button on an alert card when additional alert prose is collapsed and there are no key-value labels to display." },
+	"mobile.team_bridge.alert.details_show_labels": { role: "button", note: "Toggle button on an alert card when structured key-value labels are collapsed and the full alert prose is already visible. {count} is the number of labels. Preserve the ICU plural." },
 	"mobile.team_bridge.alert.fire_count": { role: "meta", note: "{count} is the total number of times this alert fired; shown when greater than one." },
 	"mobile.team_bridge.alert.group_count": { role: "meta", note: "{total} counts alerts in the group; {resolved} counts those that have recovered." },
 	"mobile.team_bridge.alert.holder_for_owner": { role: "meta", note: "A responder agent named {holder} working for the account of {owner}; their display names are not translated." },
 	"mobile.team_bridge.alert.holder_unknown": { role: "meta", note: "Substitute for the responder name in a held claim when the hub did not report a display name." },
+	"mobile.team_bridge.alert.incident_id_label": { role: "meta", note: "Heading above the full machine incident fingerprint inside an alert card's expanded details well so on-call readers can inspect and copy it." },
 	"mobile.team_bridge.alert.last_fired": { role: "meta", note: "{time} is the locally formatted clock time when the alert last fired. Can follow a separator after the fire count." },
 	"mobile.team_bridge.alert.open_labelled": { role: "button", note: "Monitoring-tool link. {label} is vendor text; {host} is the verified destination hostname, which must always remain visible." },
 	"mobile.team_bridge.alert.open_on": { role: "button", note: "Monitoring-tool link without a vendor label. {host} is the verified destination hostname, which must always remain visible." },
@@ -10618,10 +10650,17 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.actions.reply_in_thread": "Responder en el hilo",
 		"mobile.team_bridge.actions.select_text": "Seleccionar texto",
 		"mobile.team_bridge.actions.title": "Acciones del mensaje",
+		"mobile.team_bridge.alert.batch_count": "{count, plural, one {# alerta} many {# de alertas} other {# alertas}}",
+		"mobile.team_bridge.alert.details_hide": "Ocultar detalles",
+		"mobile.team_bridge.alert.details_show": "Mostrar detalles",
+		"mobile.team_bridge.alert.details_show_all": "{count, plural, one {Mostrar alerta completa y # etiqueta} many {Mostrar alerta completa y # de etiquetas} other {Mostrar alerta completa y # etiquetas}}",
+		"mobile.team_bridge.alert.details_show_body": "Mostrar alerta completa",
+		"mobile.team_bridge.alert.details_show_labels": "{count, plural, one {Mostrar # etiqueta} many {Mostrar # de etiquetas} other {Mostrar # etiquetas}}",
 		"mobile.team_bridge.alert.fire_count": "{count, plural, one {Se activó # vez} many {Se activó # veces} other {Se activó # veces}}",
 		"mobile.team_bridge.alert.group_count": "{total, plural, one {# alerta} many {# alertas} other {# alertas}}, resueltas: {resolved}",
 		"mobile.team_bridge.alert.holder_for_owner": "{holder} para {owner}",
 		"mobile.team_bridge.alert.holder_unknown": "Un respondedor",
+		"mobile.team_bridge.alert.incident_id_label": "ID del incidente",
 		"mobile.team_bridge.alert.last_fired": "última a las {time}",
 		"mobile.team_bridge.alert.open_labelled": "{label} en {host}",
 		"mobile.team_bridge.alert.open_on": "Abrir en {host}",
@@ -12501,10 +12540,17 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.actions.reply_in_thread": "Répondre dans le fil",
 		"mobile.team_bridge.actions.select_text": "Sélectionner le texte",
 		"mobile.team_bridge.actions.title": "Actions sur le message",
+		"mobile.team_bridge.alert.batch_count": "{count, plural, one {# alerte} many {# d’alertes} other {# alertes}}",
+		"mobile.team_bridge.alert.details_hide": "Masquer les détails",
+		"mobile.team_bridge.alert.details_show": "Afficher les détails",
+		"mobile.team_bridge.alert.details_show_all": "{count, plural, one {Afficher l’alerte complète et # étiquette} many {Afficher l’alerte complète et # d’étiquettes} other {Afficher l’alerte complète et # étiquettes}}",
+		"mobile.team_bridge.alert.details_show_body": "Afficher l’alerte complète",
+		"mobile.team_bridge.alert.details_show_labels": "{count, plural, one {Afficher # étiquette} many {Afficher # d’étiquettes} other {Afficher # étiquettes}}",
 		"mobile.team_bridge.alert.fire_count": "{count, plural, one {Déclenchée # fois} many {Déclenchée # fois} other {Déclenchée # fois}}",
 		"mobile.team_bridge.alert.group_count": "{total, plural, one {# alerte} many {# d’alertes} other {# alertes}}, résolues : {resolved}",
 		"mobile.team_bridge.alert.holder_for_owner": "{holder} pour {owner}",
 		"mobile.team_bridge.alert.holder_unknown": "Un intervenant",
+		"mobile.team_bridge.alert.incident_id_label": "ID de l’incident",
 		"mobile.team_bridge.alert.last_fired": "dernière à {time}",
 		"mobile.team_bridge.alert.open_labelled": "{label} sur {host}",
 		"mobile.team_bridge.alert.open_on": "Ouvrir sur {host}",
@@ -14384,10 +14430,17 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.actions.reply_in_thread": "थ्रेड में जवाब दें",
 		"mobile.team_bridge.actions.select_text": "टेक्स्ट चुनें",
 		"mobile.team_bridge.actions.title": "संदेश की कार्रवाइयाँ",
+		"mobile.team_bridge.alert.batch_count": "{count, plural, one {# अलर्ट} other {# अलर्ट}}",
+		"mobile.team_bridge.alert.details_hide": "विवरण छिपाएँ",
+		"mobile.team_bridge.alert.details_show": "विवरण दिखाएँ",
+		"mobile.team_bridge.alert.details_show_all": "{count, plural, one {पूरा अलर्ट और # लेबल दिखाएँ} other {पूरा अलर्ट और # लेबल दिखाएँ}}",
+		"mobile.team_bridge.alert.details_show_body": "पूरा अलर्ट दिखाएँ",
+		"mobile.team_bridge.alert.details_show_labels": "{count, plural, one {# लेबल दिखाएँ} other {# लेबल दिखाएँ}}",
 		"mobile.team_bridge.alert.fire_count": "{count, plural, one {# बार सक्रिय हुआ} other {# बार सक्रिय हुआ}}",
 		"mobile.team_bridge.alert.group_count": "{total, plural, one {# अलर्ट} other {# अलर्ट}}, हल: {resolved}",
 		"mobile.team_bridge.alert.holder_for_owner": "{owner} की ओर से {holder}",
 		"mobile.team_bridge.alert.holder_unknown": "एक रिस्पॉन्डर",
+		"mobile.team_bridge.alert.incident_id_label": "घटना आईडी",
 		"mobile.team_bridge.alert.last_fired": "आख़िरी बार {time}",
 		"mobile.team_bridge.alert.open_labelled": "{host} पर {label}",
 		"mobile.team_bridge.alert.open_on": "{host} पर खोलें",
@@ -16267,10 +16320,17 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.actions.reply_in_thread": "Ответить в ветке",
 		"mobile.team_bridge.actions.select_text": "Выделить текст",
 		"mobile.team_bridge.actions.title": "Действия с сообщением",
+		"mobile.team_bridge.alert.batch_count": "{count, plural, one {# оповещение} few {# оповещения} many {# оповещений} other {# оповещения}}",
+		"mobile.team_bridge.alert.details_hide": "Скрыть подробности",
+		"mobile.team_bridge.alert.details_show": "Показать подробности",
+		"mobile.team_bridge.alert.details_show_all": "{count, plural, one {Показать всё оповещение и # метку} few {Показать всё оповещение и # метки} many {Показать всё оповещение и # меток} other {Показать всё оповещение и # метки}}",
+		"mobile.team_bridge.alert.details_show_body": "Показать всё оповещение",
+		"mobile.team_bridge.alert.details_show_labels": "{count, plural, one {Показать # метку} few {Показать # метки} many {Показать # меток} other {Показать # метки}}",
 		"mobile.team_bridge.alert.fire_count": "{count, plural, one {Сработало # раз} few {Сработало # раза} many {Сработало # раз} other {Сработало # раза}}",
 		"mobile.team_bridge.alert.group_count": "{total, plural, one {# оповещение} few {# оповещения} many {# оповещений} other {# оповещения}}, устранено: {resolved}",
 		"mobile.team_bridge.alert.holder_for_owner": "{holder} от имени {owner}",
 		"mobile.team_bridge.alert.holder_unknown": "Ответственный агент",
+		"mobile.team_bridge.alert.incident_id_label": "ID инцидента",
 		"mobile.team_bridge.alert.last_fired": "последнее в {time}",
 		"mobile.team_bridge.alert.open_labelled": "{label} на {host}",
 		"mobile.team_bridge.alert.open_on": "Открыть на {host}",
@@ -18150,10 +18210,17 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.actions.reply_in_thread": "تھریڈ میں جواب دیں",
 		"mobile.team_bridge.actions.select_text": "متن منتخب کریں",
 		"mobile.team_bridge.actions.title": "پیغام کی کارروائیاں",
+		"mobile.team_bridge.alert.batch_count": "{count, plural, one {# الرٹ} other {# الرٹس}}",
+		"mobile.team_bridge.alert.details_hide": "تفصیلات چھپائیں",
+		"mobile.team_bridge.alert.details_show": "تفصیلات دکھائیں",
+		"mobile.team_bridge.alert.details_show_all": "{count, plural, one {مکمل الرٹ اور # لیبل دکھائیں} other {مکمل الرٹ اور # لیبلز دکھائیں}}",
+		"mobile.team_bridge.alert.details_show_body": "مکمل الرٹ دکھائیں",
+		"mobile.team_bridge.alert.details_show_labels": "{count, plural, one {# لیبل دکھائیں} other {# لیبلز دکھائیں}}",
 		"mobile.team_bridge.alert.fire_count": "{count, plural, one {# بار فعال ہوا} other {# بار فعال ہوا}}",
 		"mobile.team_bridge.alert.group_count": "{total, plural, one {# الرٹ} other {# الرٹس}}، حل شدہ: {resolved}",
 		"mobile.team_bridge.alert.holder_for_owner": "{owner} کی طرف سے {holder}",
 		"mobile.team_bridge.alert.holder_unknown": "ایک جواب دہندہ",
+		"mobile.team_bridge.alert.incident_id_label": "واقعے کی آئی ڈی",
 		"mobile.team_bridge.alert.last_fired": "آخری بار {time}",
 		"mobile.team_bridge.alert.open_labelled": "{host} پر {label}",
 		"mobile.team_bridge.alert.open_on": "{host} پر کھولیں",
@@ -20033,10 +20100,17 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.actions.reply_in_thread": "Trả lời trong chuỗi",
 		"mobile.team_bridge.actions.select_text": "Chọn văn bản",
 		"mobile.team_bridge.actions.title": "Thao tác với tin nhắn",
+		"mobile.team_bridge.alert.batch_count": "{count, plural, other {# cảnh báo}}",
+		"mobile.team_bridge.alert.details_hide": "Ẩn chi tiết",
+		"mobile.team_bridge.alert.details_show": "Hiện chi tiết",
+		"mobile.team_bridge.alert.details_show_all": "{count, plural, other {Hiện toàn bộ cảnh báo và # nhãn}}",
+		"mobile.team_bridge.alert.details_show_body": "Hiện toàn bộ cảnh báo",
+		"mobile.team_bridge.alert.details_show_labels": "{count, plural, other {Hiện # nhãn}}",
 		"mobile.team_bridge.alert.fire_count": "{count, plural, other {Đã kích hoạt # lần}}",
 		"mobile.team_bridge.alert.group_count": "{total, plural, other {# cảnh báo}}, {resolved} đã khắc phục",
 		"mobile.team_bridge.alert.holder_for_owner": "{holder} thay cho {owner}",
 		"mobile.team_bridge.alert.holder_unknown": "Một tác nhân",
+		"mobile.team_bridge.alert.incident_id_label": "ID sự cố",
 		"mobile.team_bridge.alert.last_fired": "lần cuối {time}",
 		"mobile.team_bridge.alert.open_labelled": "{label} trên {host}",
 		"mobile.team_bridge.alert.open_on": "Mở trên {host}",
@@ -21916,10 +21990,17 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.actions.reply_in_thread": "在话题中回复",
 		"mobile.team_bridge.actions.select_text": "选择文本",
 		"mobile.team_bridge.actions.title": "消息操作",
+		"mobile.team_bridge.alert.batch_count": "{count, plural, other {#条告警}}",
+		"mobile.team_bridge.alert.details_hide": "收起详情",
+		"mobile.team_bridge.alert.details_show": "显示详情",
+		"mobile.team_bridge.alert.details_show_all": "{count, plural, other {显示完整告警及#个标签}}",
+		"mobile.team_bridge.alert.details_show_body": "显示完整告警",
+		"mobile.team_bridge.alert.details_show_labels": "{count, plural, other {显示#个标签}}",
 		"mobile.team_bridge.alert.fire_count": "{count, plural, other {已触发#次}}",
 		"mobile.team_bridge.alert.group_count": "{total, plural, other {#条告警}}，已恢复{resolved}条",
 		"mobile.team_bridge.alert.holder_for_owner": "{holder}（代表{owner}）",
 		"mobile.team_bridge.alert.holder_unknown": "某位响应者",
+		"mobile.team_bridge.alert.incident_id_label": "事件ID",
 		"mobile.team_bridge.alert.last_fired": "最近一次{time}",
 		"mobile.team_bridge.alert.open_labelled": "{host}上的{label}",
 		"mobile.team_bridge.alert.open_on": "在{host}中打开",
