@@ -477,6 +477,16 @@ export const VoiceLockCalibrationSheet = ({
 				<Text {...composedDir} className="text-body-sm text-ink-muted">
 					{t("mobile.settings.voice_lock.sheet_intro")}
 				</Text>
+				{/* Where the sample goes, said BEFORE the reader can press Start
+				 * recording and kept mounted in every phase. The clip leaves the
+				 * phone for the reader's computer and then Radient; the intro only
+				 * says what to read, and the OS microphone prompt appears once, so
+				 * this line is the one place the destination is always on screen.
+				 * It lives in the scrolling body, never the pinned footer, so the
+				 * footer's height at 320×568 @ 200% text scale is unchanged. */}
+				<Text {...composedDir} className="text-body-sm text-ink-muted">
+					{t("mobile.settings.voice_lock.sheet_disclosure")}
+				</Text>
 
 				<View
 					className="gap-2 rounded-lg border border-hairline bg-sunken p-4"

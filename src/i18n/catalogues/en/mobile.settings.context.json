@@ -387,6 +387,10 @@
 		"role": "help",
 		"note": "Short instruction at the top of the phone-mic calibration sheet telling the user to read the sample phrase aloud in their normal voice."
 	},
+	"mobile.settings.voice_lock.sheet_disclosure": {
+		"role": "help",
+		"note": "Privacy disclosure shown directly under the intro on the phone-mic calibration sheet, before the user starts recording and for as long as the sheet is open. It says where the voice sample goes: from the phone, through the user's own computer, to Radient, which stores an encrypted voiceprint (a mathematical signature of the voice, not audio) in the user's Voice Lock profile; the audio recording itself is not stored. Tone: plain, factual and calm, neither a warning nor marketing. Length: two short sentences with final full stops, kept close to the English length because the sheet is read at up to 200% text size. 'Radient' is a service name and stays in Latin script; render 'Voice Lock' the way this locale's mobile.settings.voice_lock.section_title does. Do not soften 'is not kept' into 'may not be kept'. No placeholders."
+	},
 	"mobile.settings.voice_lock.phrase_label": {
 		"role": "meta",
 		"note": "Small label above the calibration sentence card indicating the user should read the displayed sentence aloud."

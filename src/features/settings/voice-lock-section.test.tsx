@@ -582,6 +582,115 @@ describe("phone-mic capture sheet", () => {
 		});
 	});
 
+	it("discloses where the sample goes before recording starts and keeps it in the scrolling body through every phase", async () => {
+		const permDeferred = Promise.withResolvers<
+			"granted" | "denied" | "undetermined" | "unsupported"
+		>();
+		host.permissionGate = permDeferred.promise;
+		const uploadDeferred = Promise.withResolvers<VoiceProfileSampleResult>();
+		installClient({
+			voiceProfiles: async () => ({
+				ok: true,
+				status: 200,
+				data: baseListing(),
+			}),
+			addVoiceProfileSample: () => uploadDeferred.promise,
+		});
+
+		/* The sentence is pinned verbatim on purpose: it is a privacy statement
+		 * (phone -> the reader's computer -> Radient, voiceprint kept, audio not),
+		 * so a reworded catalogue value must be a reviewed change here too. */
+		const disclosure = t("mobile.settings.voice_lock.sheet_disclosure");
+		expect(disclosure).toBe(
+			"Your recording goes through your computer to Radient, which adds an encrypted voiceprint to your Voice Lock profile. The recording itself is not kept.",
+		);
+		const intro = t("mobile.settings.voice_lock.sheet_intro");
+
+		/* Asserts the line is inside the scroll region and absent from the pinned
+		 * footer, so the footer's 320x568 @ 200% height budget cannot grow. */
+		const expectDisclosedInBody = () => {
+			const s = snapshot();
+			expect(s.ids).toContain(SURFACE.voiceLockSheet);
+			const body = s.raw.slice(
+				s.raw.indexOf("⟦sheet-body⟧") + 1,
+				s.raw.indexOf("⟦/sheet-body⟧"),
+			);
+			const footer = s.raw.slice(
+				s.raw.indexOf("⟦sheet-footer⟧") + 1,
+				s.raw.indexOf("⟦/sheet-footer⟧"),
+			);
+			expect(body).toContain(disclosure);
+			expect(footer).not.toContain(disclosure);
+			return { s, body };
+		};
+
+		await mount();
+		/* Not on the settings row: it belongs to the sheet that records. */
+		expect(snapshot().texts).not.toContain(disclosure);
+		await press(CONTROL.voiceLockAddMic);
+
+		/* Idle: Start recording is offered, nothing has touched the microphone,
+		 * and the disclosure is already on screen. */
+		const idle = expectDisclosedInBody();
+		expect(idle.s.buttons).toContainEqual({
+			testID: CONTROL.voiceLockStartRecording,
+			label: t("mobile.settings.voice_lock.start_recording"),
+		});
+		expect(host.startCalls).toHaveLength(0);
+
+		/* Directly under the intro, above the phrase card, as its own Text with
+		 * the intro's muted body tokens and composed direction (no card, no new
+		 * colour): the opening token of the two rows is identical. */
+		const introIdx = idle.body.indexOf(intro);
+		const disclosureIdx = idle.body.indexOf(disclosure);
+		expect(introIdx).toBeGreaterThan(-1);
+		expect(idle.body.slice(introIdx + 1, disclosureIdx)).toEqual([
+			"⟦/text⟧",
+			idle.body[introIdx - 1],
+		]);
+		expect(idle.body[disclosureIdx - 1]).toContain(
+			"⟦text:text-body-sm text-ink-muted:",
+		);
+		expect(disclosureIdx).toBeLessThan(
+			idle.body.indexOf(`⟦id:${SURFACE.voiceLockPhrase}⟧`),
+		);
+
+		/* Starting (OS permission prompt pending). */
+		await press(CONTROL.voiceLockStartRecording);
+		expect(host.buttonMeta[CONTROL.voiceLockStopAndSave]).toMatchObject({
+			loading: true,
+		});
+		expectDisclosedInBody();
+
+		/* Recording. */
+		permDeferred.resolve("granted");
+		await settle();
+		const recording = expectDisclosedInBody();
+		expect(recording.s.ids).toContain(SURFACE.voiceLockMeter);
+		expect(recording.s.texts).toContain(
+			t("mobile.settings.voice_lock.recording_status"),
+		);
+
+		/* Uploading. */
+		await press(CONTROL.voiceLockStopAndSave);
+		const uploading = expectDisclosedInBody();
+		expect(uploading.s.texts).toContain(
+			t("mobile.settings.voice_lock.uploading_status"),
+		);
+
+		/* Refused: the sheet stays open for a retry, so the line stays too. */
+		uploadDeferred.resolve({
+			ok: false,
+			status: 400,
+			error: "refused",
+			code: "enrollment_too_short",
+			text: JSON.stringify({ error: "refused", code: "enrollment_too_short" }),
+		});
+		await settle();
+		const refused = expectDisclosedInBody();
+		expect(refused.s.ids).toContain(SURFACE.voiceLockSheetError);
+	});
+
 	it("auto-stops safely at 10 seconds, uploads, and discards local file", async () => {
 		vi.useFakeTimers();
 		const calls = installClient({
@@ -917,6 +1026,15 @@ describe("phone-mic capture sheet", () => {
 		/* Profile summary carries composed RTL direction (`writingDirection: rtl`). */
 		const profileIdIdx = s.raw.indexOf(`⟦id:${SURFACE.voiceLockProfile}⟧`);
 		expect(s.raw[profileIdIdx - 1]).toContain(":rtl⟧");
+
+		/* The sample disclosure spreads the same composed direction, and at 200%
+		 * it is still in the scrolling body rather than the pinned footer. */
+		const disclosureIdx = s.raw.indexOf(
+			t("mobile.settings.voice_lock.sheet_disclosure"),
+		);
+		expect(disclosureIdx).toBeGreaterThan(s.raw.indexOf("⟦sheet-body⟧"));
+		expect(disclosureIdx).toBeLessThan(s.raw.indexOf("⟦/sheet-body⟧"));
+		expect(s.raw[disclosureIdx - 1]).toContain(":rtl⟧");
 	});
 
 	it("awaits pending native cancel before starting a rapid retry", async () => {

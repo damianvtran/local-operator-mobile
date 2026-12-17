@@ -96,6 +96,7 @@
 	"mobile.settings.voice_lock.recorder_unavailable": "Open Local Operator on your phone to add this device’s microphone.",
 	"mobile.settings.voice_lock.sheet_title": "Add this phone’s mic",
 	"mobile.settings.voice_lock.sheet_intro": "Read the sentence below aloud in your normal voice so Voice Lock recognizes this phone’s microphone.",
+	"mobile.settings.voice_lock.sheet_disclosure": "Your recording goes through your computer to Radient, which adds an encrypted voiceprint to your Voice Lock profile. The recording itself is not kept.",
 	"mobile.settings.voice_lock.phrase_label": "Read aloud",
 	"mobile.settings.voice_lock.calibration_phrase": "“Show the recent updates for this workspace and highlight anything that still needs a decision.”",
 	"mobile.settings.voice_lock.start_recording": "Start recording",

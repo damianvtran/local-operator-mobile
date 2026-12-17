@@ -453,14 +453,26 @@ unusually good answer:
 | --- | --- | --- |
 | Transcript text, tool output, file paths, code the agent writes | **No** | It travels from the user's own computer, through the user's own relay/tunnel, to the user's own device. It is not transmitted *to us* and we cannot access it. |
 | Voice input (speech-to-text clip) | **No** | Recorded on the device at the mic press, sent to the user's own computer for one transcription, then discarded and not retained. It is not transmitted *to us* and we cannot access it. |
+| Voice Lock phone sample (optional) | **Yes — linked to the user**, and only if the user adds this phone to Voice Lock | Recorded only when the user chooses "Add this phone's mic" for a Voice Lock profile they already created on desktop. One sample of at most 10 seconds goes through the user's own computer to Radient. Radient processes it in memory and keeps no recording; only an encrypted voiceprint is stored in the user's Voice Lock profile, and it is removed after 18 months of inactivity or when the user deletes the profile or the account. Disclose as Audio Data (under User Content), linked to the user, purpose App Functionality, not used for tracking. |
 | Relay password / tunnel credentials | **No** | Stored in the device keychain; used to authenticate to the user's endpoint. |
 | Radient account identifier (name, email) | **Yes — linked to the user** | Obtained from the Radient token endpoint at sign-in, used to list the user's tunnels. Disclose as Identifiers / Contact Info, purpose App Functionality. |
 | Crash logs, diagnostics | **Only if we add a crash reporter** | Do not add one. Apple's own collection does not fall on us. |
 | Usage analytics / product interaction | **Only if we add analytics** | Do not add analytics in v1. It converts a clean label into three disclosures and buys little at this scale. |
 
+**Sensitive Info is deliberately not declared for the Voice Lock sample**
+(operator decision, 2026-12-16): Voice Lock is an opt-in speech-filtering aid and
+is never used to authenticate. Apple's form has no "optional" field for a data
+type (Play's has one, `google-play.md` § 5.1), so the opt-in nature is carried by
+the in-app disclosure on the calibration sheet and the microphone purpose string,
+and it belongs in the App Review notes too —
+`store/ios/metadata/review_information/notes.txt` does not mention Voice Lock
+yet. (Type names "Audio Data" and "Sensitive Info" as listed on the page above,
+re-read 2026-12-16.)
+
 **Recommendation: ship with the smallest label that is true** — contact info and
-user ID for the Radient sign-in path, App Functionality purpose, no tracking, no
-advertising, no analytics. Re-read the "optional disclosure" criteria before
+user ID for the Radient sign-in path, and Audio Data for the optional Voice Lock
+phone sample; App Functionality purpose, no tracking, no advertising, no
+analytics. Re-read the "optional disclosure" criteria before
 deciding a data type is optional: the list is conjunctive ("Data types must meet
 all criteria in order to be considered optional for disclosure"), and
 "Collection of the data occurs only in infrequent cases that are not part of your
@@ -481,7 +493,8 @@ their status.
 - `NSPrivacyTracking` — Boolean. Ours: `false`.
 - `NSPrivacyTrackingDomains` — only when tracking is `true`. Ours: empty/absent.
 - `NSPrivacyCollectedDataTypes` — must agree with the nutrition labels above.
-  Ours: the Radient account identity only.
+  Ours: the Radient account identity, and Audio Data for the optional Voice Lock
+  phone sample.
 - `NSPrivacyAccessedAPITypes` — the required-reason API declarations. This is the
   one that fails uploads when it is wrong.
 
