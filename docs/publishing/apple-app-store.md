@@ -422,10 +422,11 @@ connection, not at launch. `NSBonjourServices` remains deliberately absent: it
 attaches to Bonjour browsing or advertising, the app has no discovery, and a
 discovery feature is a different review conversation.
 
-The microphone path (STT) ships `NSMicrophoneUsageDescription` in the same
-block; the string is shared with `expo-image-picker`'s `microphonePermission`
-option so the plugin cannot replace it, and the alert appears at the mic press,
-never at launch. § 4.1 carries the label treatment.
+The microphone path ships `NSMicrophoneUsageDescription` in the same block; the
+one string covers dictation (STT) and the optional Voice Lock phone sample, and
+is shared with `expo-image-picker`'s `microphonePermission` option so the plugin
+cannot replace it. The alert appears the first time the user presses the mic or
+starts a Voice Lock sample, never at launch. § 4.1 carries the label treatment.
 
 (Source: TN3179,
 <https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy>
@@ -464,10 +465,11 @@ unusually good answer:
 is never used to authenticate. Apple's form has no "optional" field for a data
 type (Play's has one, `google-play.md` § 5.1), so the opt-in nature is carried by
 the in-app disclosure on the calibration sheet and the microphone purpose string,
-and it belongs in the App Review notes too —
-`store/ios/metadata/review_information/notes.txt` does not mention Voice Lock
-yet. (Type names "Audio Data" and "Sensitive Info" as listed on the page above,
-re-read 2026-12-16.)
+and it belongs in the App Review notes too:
+`store/ios/metadata/review_information/notes.txt` carries a Voice Lock section
+from the release that ships this flow (it is added by the v0.2.5
+release-preparation change). (Type names "Audio Data" and "Sensitive Info" as
+listed on the page above, re-read 2026-12-16.)
 
 **Recommendation: ship with the smallest label that is true** — contact info and
 user ID for the Radient sign-in path, and Audio Data for the optional Voice Lock
