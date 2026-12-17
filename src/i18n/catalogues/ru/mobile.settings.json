@@ -96,6 +96,7 @@
 	"mobile.settings.voice_lock.recorder_unavailable": "Откройте Local Operator на телефоне, чтобы добавить микрофон этого устройства.",
 	"mobile.settings.voice_lock.sheet_title": "Добавить микрофон этого телефона",
 	"mobile.settings.voice_lock.sheet_intro": "Прочитайте вслух фразу ниже обычным голосом, чтобы Voice Lock запомнил микрофон этого телефона.",
+	"mobile.settings.voice_lock.sheet_disclosure": "Запись передаётся через ваш компьютер в Radient, который добавляет зашифрованный голосовой слепок в ваш профиль Voice Lock. Сама запись не сохраняется.",
 	"mobile.settings.voice_lock.phrase_label": "Прочитайте вслух",
 	"mobile.settings.voice_lock.calibration_phrase": "«Покажи последние обновления в этом рабочем пространстве и выдели всё, что ещё требует решения.»",
 	"mobile.settings.voice_lock.start_recording": "Начать запись",

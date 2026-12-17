@@ -541,4 +541,24 @@ describe("hosted iOS native preflight boundaries", () => {
 			],
 		).toBe(true);
 	});
+	it("names both recording paths in the microphone prompt, from one string", async () => {
+		/* The usage string is the privacy statement iOS shows in its consent
+		 * prompt. Neither recording stops at the reader's own computer: it sends a
+		 * dictation clip on to the speech-to-text service it uses, and the Voice
+		 * Lock phone sample on to Radient. The sentence is pinned verbatim so a
+		 * reworded one is a reviewed change, and wording that says the audio is
+		 * transcribed on the computer or goes no further cannot return unnoticed. */
+		const config = (await import("../app.config")).default;
+		const usage = config.ios?.infoPlist?.NSMicrophoneUsageDescription;
+		expect(usage).toBe(
+			"Record voice messages, which your computer sends to its speech service to transcribe. If you add this phone to Voice Lock, a short voice sample goes through your computer to Radient to update your stored voiceprint.",
+		);
+		/* expo-image-picker must be handed the SAME sentence: its plugin writes
+		 * the plist key too, and a second wording would replace this one. */
+		const picker = config.plugins?.find(
+			(entry) => Array.isArray(entry) && entry[0] === "expo-image-picker",
+		);
+		const options = Array.isArray(picker) ? picker[1] : undefined;
+		expect(options?.microphonePermission).toBe(usage);
+	});
 });

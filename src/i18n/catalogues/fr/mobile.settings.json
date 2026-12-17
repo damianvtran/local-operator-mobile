@@ -96,6 +96,7 @@
 	"mobile.settings.voice_lock.recorder_unavailable": "Ouvrez Local Operator sur votre téléphone pour ajouter le micro de cet appareil.",
 	"mobile.settings.voice_lock.sheet_title": "Ajouter le micro de ce téléphone",
 	"mobile.settings.voice_lock.sheet_intro": "Lisez la phrase ci-dessous à voix haute normalement afin que Voice Lock reconnaisse le micro de ce téléphone.",
+	"mobile.settings.voice_lock.sheet_disclosure": "Votre enregistrement transite par votre ordinateur jusqu’à Radient, qui ajoute une empreinte vocale chiffrée à votre profil Voice Lock. L’enregistrement lui-même n’est pas conservé.",
 	"mobile.settings.voice_lock.phrase_label": "À lire à voix haute",
 	"mobile.settings.voice_lock.calibration_phrase": "« Affiche les mises à jour récentes de cet espace de travail et souligne tout ce qui attend encore une décision. »",
 	"mobile.settings.voice_lock.start_recording": "Démarrer l’enregistrement",

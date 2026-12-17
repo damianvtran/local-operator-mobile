@@ -96,6 +96,7 @@
 	"mobile.settings.voice_lock.recorder_unavailable": "Mở Local Operator trên điện thoại để thêm mic của thiết bị này.",
 	"mobile.settings.voice_lock.sheet_title": "Thêm mic của điện thoại này",
 	"mobile.settings.voice_lock.sheet_intro": "Đọc to câu bên dưới bằng giọng bình thường của bạn để Voice Lock nhận diện mic của điện thoại này.",
+	"mobile.settings.voice_lock.sheet_disclosure": "Bản ghi âm được gửi qua máy tính của bạn đến Radient, và Radient thêm một vân giọng nói được mã hóa vào hồ sơ Voice Lock của bạn. Bản thân bản ghi âm không được lưu giữ.",
 	"mobile.settings.voice_lock.phrase_label": "Đọc to",
 	"mobile.settings.voice_lock.calibration_phrase": "“Hiển thị các cập nhật gần đây cho không gian làm việc này và làm nổi bật mọi mục vẫn cần quyết định.”",
 	"mobile.settings.voice_lock.start_recording": "Bắt đầu ghi âm",

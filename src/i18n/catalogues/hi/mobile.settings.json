@@ -96,6 +96,7 @@
 	"mobile.settings.voice_lock.recorder_unavailable": "इस डिवाइस का माइक्रोफ़ोन जोड़ने के लिए अपने फ़ोन पर Local Operator खोलें।",
 	"mobile.settings.voice_lock.sheet_title": "इस फ़ोन का माइक जोड़ें",
 	"mobile.settings.voice_lock.sheet_intro": "नीचे दिए गए वाक्य को अपनी सामान्य आवाज़ में बोलकर पढ़ें ताकि Voice Lock इस फ़ोन के माइक्रोफ़ोन को पहचान सके।",
+	"mobile.settings.voice_lock.sheet_disclosure": "आपकी रिकॉर्डिंग आपके कंप्यूटर से होकर Radient तक जाती है, और Radient आपकी Voice Lock प्रोफ़ाइल में एक एन्क्रिप्टेड वॉइसप्रिंट जोड़ता है। खुद रिकॉर्डिंग सहेजकर नहीं रखी जाती।",
 	"mobile.settings.voice_lock.phrase_label": "बोलकर पढ़ें",
 	"mobile.settings.voice_lock.calibration_phrase": "“इस कार्यक्षेत्र के हाल के अपडेट दिखाएँ और उन सभी बातों को चिह्नित करें जिन पर अभी निर्णय बाकी है।”",
 	"mobile.settings.voice_lock.start_recording": "रिकॉर्डिंग शुरू करें",

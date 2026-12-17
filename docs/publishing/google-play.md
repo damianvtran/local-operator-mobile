@@ -175,6 +175,33 @@ in `docs/publishing/other-channels.md`, not just Play.
 - Required disclosures include whether data is **encrypted in transit** and
   whether users can **request deletion**.
 
+**For this app, audio:** declare one data type, **Audio files › Voice or sound
+recordings**: collected, **optional** ("Users can choose whether this data is
+collected"), purpose **App functionality** (type and answer names from the help
+page above, re-read 2026-12-16). The one entry covers both microphone uses,
+dictation and the optional Voice Lock phone sample. The app itself uploads
+either recording only to the user's own computer, and that computer sends it on.
+
+- **Dictation.** A clip is recorded at the mic press and uploaded to the user's
+  own computer, which sends it to the cloud speech-to-text service it is set up
+  with: Radient when it is signed in to Radient (always when Voice Lock is set to
+  "My voice only"), otherwise ElevenLabs or OpenAI with the user's own stored
+  key. The text comes back and the app deletes its clip.
+- **Voice Lock phone sample.** Only when the user chooses "Add this phone's mic"
+  for a Voice Lock profile they already created on desktop. Each take is one
+  recording of at most 10 seconds, and a profile holds up to 8 samples. Each
+  recording goes through the user's own computer to Radient. Radient processes
+  it in memory and keeps no recording; only an encrypted voiceprint is stored in
+  the user's Voice Lock profile, and it is removed after 18 months of inactivity
+  or when the user deletes the profile or the account.
+
+The "shared" answer is left open here: the transfer of dictation audio from
+Radient to its transcription processor (ElevenLabs) must be checked against
+Play's service-provider exemption before the Play form is filled in. Nothing
+beyond this audio entry is declared for Voice Lock (operator decision,
+2026-12-16; `apple-app-store.md` § 4.1 records the matching label). These are the
+intended answers; no Play Console submission was made with this change.
+
 ### 5.2 Account deletion (the requirement that needs another repository)
 
 > "If your app allows users to create an account from within your app, our User
@@ -233,9 +260,13 @@ stop it mid-capture. The pinned `expo-image-picker` patch requires Android's
 `buildFromSource` override in `package.json` so Expo does not substitute its
 unpatched precompiled module. The composer's
 voice input (STT) uses the microphone: the manifest declares `RECORD_AUDIO`,
-requested at the mic press and never at launch, and each recording is sent to
-the reader's own computer for one transcription and not kept — the same
-string the iOS usage string carries (`app.config.ts`). On local network:
+requested at the mic press and never at launch, and each dictation recording is
+uploaded to the reader's own computer, which sends it to the speech-to-text
+service that computer uses (Radient when it is signed in to Radient). The
+optional Voice Lock phone sample uses the same permission, requested when the
+reader starts the sample, and goes through that computer to Radient; § 5.1
+carries the Data safety entry for both. The iOS usage string names both uses
+(`app.config.ts`). On local network:
 the Radient route reaches a tunnel over the internet, so it needs no LAN
 permission; the same-Wi-Fi path (a literal private address, no tunnel — ADR 0002
 § 5) is where the project lands, and the app is configured for it — the manifest
