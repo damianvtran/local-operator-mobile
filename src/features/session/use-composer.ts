@@ -649,17 +649,24 @@ export const useComposer = (input: {
 			commitDraft(joined);
 			if (intent === "send") pendingSend.current = joined;
 		},
-		onError: (sentence) => {
+		onError: (sentence, options) => {
 			setError(sentence);
+			if (errorTimer.current !== null) clearTimeout(errorTimer.current);
+			/* A take held for Retry keeps its line: the line ends WITH the hold
+			 * (`onRetryEnded`), not on a clock that would take the button away. */
+			if (options?.retryable === true) return;
 			/* A failed transcription says its one line and takes it away: cleared
 			 * only if it is still THIS sentence, so a later error or notice the
 			 * reader has not read is never wiped by an old timer. */
-			if (errorTimer.current !== null) clearTimeout(errorTimer.current);
 			errorTimer.current = setTimeout(
 				() => setError((current) => (current === sentence ? null : current)),
 				TRANSCRIBE_ERROR_TTL_MS,
 			);
 		},
+		/* Retry pressed, or the hold released: the transcription line goes, unless
+		 * a different error has already replaced it. */
+		onRetryEnded: (sentence) =>
+			setError((current) => (current === sentence ? null : current)),
 		onUnauthorized: (cause) => {
 			if (isRelayError(cause)) setError(receiptForError(cause).message);
 		},
@@ -1661,6 +1668,9 @@ export const useComposer = (input: {
 			/* The × is the reader's own deletion, so a resting dictation line ends
 			 * with the draft it sat under (issue #323; round 1, D1/Q1). */
 			clearDictationOutcome();
+			/* The same × also clears the failure line (`setError(null)` above), so
+			 * the take held for that line's Retry goes with it. */
+			voice.releaseTake();
 		},
 		restoreDraft: (text, restored) => {
 			if (reply) {
@@ -1670,7 +1680,11 @@ export const useComposer = (input: {
 			setDraft(text);
 			setImages(restored);
 		},
-		dismissError: () => setError(null),
+		dismissError: () => {
+			/* Dismissing the failure line lets its held take go (RFC §1). */
+			voice.releaseTake();
+			setError(null);
+		},
 		dismissAttachNotice: () => setAttachNotice(null),
 		attach,
 		pasteFile,

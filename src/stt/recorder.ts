@@ -470,8 +470,10 @@ export async function startRecording(options?: {
  *
  * This is a hard requirement, not a nicety: the web composer replaces the blob
  * with the transcript, and the phone must too, or the phone becomes the
- * retention point the daemon is not. Called exactly once per upload by
- * `stt/dictate.ts`; a delete that fails is swallowed (the file is in the OS cache
+ * retention point the daemon is not (RFC `docs/design/mobile-stt.md` §1). The
+ * dictation flow calls it as soon as the file's bytes are read, BEFORE the upload
+ * (`readTake` in `stt/dictate.ts`); the only copy that can outlive the request is
+ * the in-memory one a retryable failure holds, never a file. A delete that fails is swallowed (the file is in the OS cache
  * directory and the system reclaims it), because failing the transcription over a
  * cleanup error would trade a real result for a tidiness rule.
  */
@@ -516,6 +518,21 @@ export async function recordingUploadPart(
 		type: recording.mimeType,
 		bytes: () => file.bytes(),
 	};
+}
+
+/**
+ * The recording file's bytes, for `readTake` (`stt/dictate.ts`).
+ *
+ * Lazy for the reasons `recordingUploadPart` is (the SDK import costs nothing
+ * until a take is read, and a Node test never loads it). A read failure
+ * PROPAGATES: the caller treats an unreadable file as a take that cannot be
+ * sent, and deletes it regardless.
+ */
+export async function readRecordingBytes(
+	recording: MicrophoneRecording,
+): Promise<Uint8Array> {
+	const { File } = await import("expo-file-system");
+	return new File(recording.uri).bytes();
 }
 
 /** The extension, with its dot, of a file URI path. */

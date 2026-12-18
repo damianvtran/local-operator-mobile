@@ -1045,6 +1045,10 @@ export default function Home({
 		draft,
 		setDraft,
 		onError: setComposerError,
+		/* Retry pressed, or the hold released: the transcription line goes, unless
+		 *  a different error has replaced it. */
+		onRetryEnded: (sentence) =>
+			setComposerError((current) => (current === sentence ? null : current)),
 	});
 	/* The reader's OWN draft writes — typing and a suggestion pick — end a resting
 	 *  mic line (#323). A pick fills exactly the empty draft a failed start leaves,
@@ -1383,7 +1387,11 @@ export default function Home({
 					onDismissError={
 						(unconfirmed || startup.snapshot.error == null) &&
 						composerError !== null
-							? () => setComposerError(null)
+							? () => {
+									/* Dismissing the failure line lets its held take go. */
+									voice.releaseTake();
+									setComposerError(null);
+								}
 							: undefined
 					}
 					queuedCount={startup.snapshot.queue.length}
