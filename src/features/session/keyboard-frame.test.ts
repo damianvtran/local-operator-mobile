@@ -93,13 +93,77 @@ describe("subscribeKeyboardFrame", () => {
 			expect(a).toEqual([300, 336, 0]);
 			expect(b).toEqual(a);
 			offA();
-			expect(native.listeners.size).toBe(2);
+			expect(native.listeners.size).toBe(os === "ios" ? 3 : 2);
 			offB();
 			/* The last reader removes the one native subscription and the frame. */
 			expect(native.listeners.size).toBe(0);
 			expect(keyboardFrameNow()).toBe(KEYBOARD_HIDDEN);
 		},
 	);
+
+	it("iOS: an orphan resize after didHide cannot revive the closed keyboard", () => {
+		native.os = "ios";
+		native.window = 844;
+		const seen: number[] = [];
+		const off = subscribeKeyboardFrame((f) => seen.push(f.overlap));
+		const send = (name: string, from: number, to: number) => {
+			native.listeners.get(name)?.({
+				...frame(to, 316),
+				startCoordinates: frame(from, 316).endCoordinates,
+				isEventFromThisApp: true,
+			});
+		};
+		try {
+			send("keyboardWillChangeFrame", 844, 528);
+			native.listeners.get("keyboardDidHide")?.({});
+			// The offset must not come back from a pre-dismissal frame or one
+			// that ends off-screen but still reports the keyboard view's height.
+			send("keyboardWillChangeFrame", 528, 508);
+			send("keyboardWillChangeFrame", 528, 844);
+			expect(keyboardFrameNow()).toBe(KEYBOARD_HIDDEN);
+			expect(seen).toEqual([316, 0]);
+
+			// A real reopen can arrive without any controller motion.
+			send("keyboardWillChangeFrame", 844, 528);
+			expect(seen).toEqual([316, 0, 316]);
+			native.listeners.get("keyboardDidHide")?.({});
+			// Explicit iOS WillShow also covers a fresh show from an interrupted
+			// position rather than a transition whose start is off-screen.
+			send("keyboardWillShow", 660, 508);
+			expect(seen).toEqual([316, 0, 316, 0, 336]);
+		} finally {
+			off();
+		}
+	});
+
+	it("iOS: accepts an opening with explicitly undefined begin coordinates", () => {
+		native.os = "ios";
+		native.window = 844;
+		const seen: number[] = [];
+		const off = subscribeKeyboardFrame((f) => seen.push(f.overlap));
+		try {
+			native.listeners.get("keyboardWillChangeFrame")?.({
+				...frame(528, 316),
+				startCoordinates: undefined,
+				isEventFromThisApp: true,
+			});
+			expect(seen).toEqual([316]);
+		} finally {
+			off();
+		}
+	});
+
+	it("iOS: does not seed an inset from cached metrics sitting off-screen", () => {
+		native.os = "ios";
+		native.window = 844;
+		native.metrics = frame(844, 316).endCoordinates;
+		const off = subscribeKeyboardFrame(() => {});
+		try {
+			expect(keyboardFrameNow()).toBe(KEYBOARD_HIDDEN);
+		} finally {
+			off();
+		}
+	});
 
 	/* The device-only half (A4): the composer must measure again when its lift
 	 *  LANDS, tag the box with the offset it had reached, and re-measure on a
@@ -114,7 +178,7 @@ describe("subscribeKeyboardFrame", () => {
 			"const unsubscribe = subscribeKeyboardFrame((frame) => {",
 		);
 		expect(composer).toContain(
-			"(finished) => { if (finished) runOnJS(remeasure)(); },",
+			"if (motionState.value.revision === revision) publishBoxRef.current();",
 		);
 		expect(composer).toContain(
 			"const keyboardOverlap = Math.round(keyboardOffset.value);",
@@ -163,7 +227,7 @@ describe("subscribeKeyboardFrame", () => {
 		expect(subscribe).toBeGreaterThan(0);
 		expect(seed).toBeGreaterThan(subscribe);
 		expect(composer).toContain(
-			"liftTarget.current = present.visible ? present.overlap : 0; keyboardOffset.value = liftTarget.current;",
+			"liftTarget.current = present.visible ? present.overlap : 0; keyboardDuration.current = present.duration; if (present.visible) applyFrame(present, true);",
 		);
 		/* Mid-lift boxes are not published, so the screen keeps a settled one. */
 		expect(composer).toContain(
