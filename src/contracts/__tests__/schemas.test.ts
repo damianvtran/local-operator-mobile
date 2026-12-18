@@ -354,6 +354,14 @@ function classifyFixture(rel: string, value: unknown): Classification {
 		return { kind: "schema", schema: "asks", value };
 	}
 
+	if (rel === "synthetic/ask-rules.vectors.json") {
+		return {
+			kind: "skip",
+			reason:
+				"behaviour vectors for the ask rules (arrival cue, count, order, advance, state vocabulary, stall), not a relay payload; run by features/session/ask-rules.vectors.test.ts",
+		};
+	}
+
 	if (rel === "gateway/gateway-refusal-constants.json") {
 		return {
 			kind: "skip",

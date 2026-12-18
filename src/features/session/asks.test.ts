@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AskQuestion, PendingAsk, SessionSummary } from "@/contracts";
 import {
+	advanceAfterSettle,
 	answeredBySurface,
 	answeredPairs,
 	askActions,
@@ -10,6 +11,7 @@ import {
 	askBarRows,
 	askProgress,
 	askResponseBody,
+	askSheetTitle,
 	askStateLine,
 	asksPopulationSignature,
 	asksReadFailureLine,
@@ -42,6 +44,8 @@ import {
 	refusalText,
 	remainingMs,
 	unansweredQuestions,
+	waitingAsks,
+	waitingCount,
 } from "@/features/session/asks";
 import { type RelayResponseFacts, relayErrorFromResponse } from "@/relay";
 
@@ -344,8 +348,72 @@ describe("nextActionableAsk (the walk after a settle, U1)", () => {
 	});
 });
 
+describe("queue order: urgent, then nearest deadline, then oldest (operator ruling 2026-12-17)", () => {
+	const ids = (rows: PendingAsk[]) => rows.map((row) => row.ask_id);
+
+	it("puts an urgent ask first even when it is newer and expires later", () => {
+		const calm = ask({ ask_id: "calm", created_at: 100, expires_at: 5_000 });
+		const urgent = ask({
+			ask_id: "urgent",
+			created_at: 900,
+			expires_at: 90_000,
+			urgent: true,
+		});
+		expect(ids(waitingAsks([calm, urgent]))).toEqual(["urgent", "calm"]);
+		expect(headAsk([calm, urgent])?.ask_id).toBe("urgent");
+	});
+
+	it("puts the nearest deadline before an older ask (a-44e0 before a-1bec)", () => {
+		const later = ask({ ask_id: "late", created_at: 100, expires_at: 9_000 });
+		const sooner = ask({ ask_id: "soon", created_at: 900, expires_at: 3_000 });
+		expect(ids(orderedForDisplay([later, sooner]))).toEqual(["soon", "late"]);
+	});
+
+	it("sorts an undated ask (expires_at 0) after every dated one", () => {
+		const undated = ask({ ask_id: "u", created_at: 1, expires_at: 0 });
+		const dated = ask({ ask_id: "d", created_at: 900, expires_at: 3_000 });
+		expect(ids(waitingAsks([undated, dated]))).toEqual(["d", "u"]);
+	});
+
+	it("keeps settled and timed-out rows after the waiting ones, in wire order", () => {
+		const rows = [
+			ask({ ask_id: "x", status: "answered" }),
+			ask({ ask_id: "w2", expires_at: 9_000 }),
+			ask({ ask_id: "w1", expires_at: 3_000 }),
+			ask({ ask_id: "t", status: "timed_out" }),
+		];
+		expect(ids(orderedForDisplay(rows))).toEqual(["w1", "w2", "x", "t"]);
+	});
+});
+
+describe("advanceAfterSettle", () => {
+	it("steps to the following ask, wraps to the first waiting, and ends at caught up", () => {
+		const rows = [
+			ask({ ask_id: "a", expires_at: 1_000 }),
+			ask({ ask_id: "b", expires_at: 2_000 }),
+			ask({ ask_id: "c", expires_at: 3_000 }),
+		];
+		expect(advanceAfterSettle(rows, "a")).toEqual({
+			kind: "next",
+			askId: "b",
+			remaining: 2,
+		});
+		// The last one wraps to the first still waiting; a settled `b` is skipped.
+		const afterB = rows.map((row) =>
+			row.ask_id === "b" ? { ...row, status: "answered" } : row,
+		);
+		expect(advanceAfterSettle(afterB, "c")).toEqual({
+			kind: "next",
+			askId: "a",
+			remaining: 1,
+		});
+		const allSettled = rows.map((row) => ({ ...row, status: "answered" }));
+		expect(advanceAfterSettle(allSettled, "a")).toEqual({ kind: "caught_up" });
+	});
+});
+
 describe("headAsk / dockAsk", () => {
-	it("is the OLDEST open ask, not the wire list's first row", () => {
+	it("is the OLDEST open ask when urgency and deadline tie, not the wire list's first row", () => {
 		const newer = ask({ ask_id: "new", created_at: 900 });
 		const older = ask({ ask_id: "old", created_at: 100 });
 		expect(headAsk([newer, older])?.ask_id).toBe("old");
@@ -477,20 +545,20 @@ describe("the bar's question count (the unit split)", () => {
 		});
 	});
 
-	it("says a lapsed-only queue TIMED OUT, quietly — never waiting (the Aida repro; the sheet title and More row, not a bar)", () => {
-		/* The reported state: one day-old timed-out ask, nothing open. The
-		   desktop shows nothing pending; the bar used to say "1 question
-		   waiting" in accent. */
+	it("has no sentence for a lapsed-only queue: timed out does not count, the title says all caught up (mobile #326)", () => {
+		/* The reported state: timed-out asks over answered rows. The sheet title
+		   used to read "8 timed out"; the operator ruled (2026-12-17) that a
+		   timed-out ask is not waiting, so nothing is counted. The dock still names
+		   the lapsed row so its Dismiss stays reachable. */
 		const rows = [
 			ask({ ask_id: "t", status: "timed_out" }),
 			ask({ ask_id: "w", status: "withdrawn" }),
 			ask({ ask_id: "x", status: "answered" }),
 		];
 		expect(outstandingQuestions(rows)).toBe(0);
-		expect(askBarLabel(rows)).toEqual({
-			text: "1 question timed out",
-			quiet: true,
-		});
+		expect(askBarLabel(rows)).toBeNull();
+		expect(waitingCount(rows)).toBe(0);
+		expect(askSheetTitle(rows)).toEqual({ key: "caught_up" });
 		expect(dockAsk(rows)?.ask_id).toBe("t");
 	});
 

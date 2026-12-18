@@ -104,10 +104,17 @@ const QUIET: Engagement = {
 	approvalOpen: false,
 };
 
-/** One screen mount's view of a conversation, against a ledger the test owns. */
-function mount(ledger = createAsksOpenLedger()) {
+/** One screen mount's view of a conversation, against a ledger the test owns.
+ *
+ *  `openOnEntry` is ON here: the operator's 2026-12-17 ruling made rule 2 default
+ *  OFF, and the tests below exercise the machinery that survives behind the
+ *  switch (latch, ledger, window, origin) until the screen stops building a
+ *  controller. The one describe that pins the default builds its own. */
+function mount(ledger = createAsksOpenLedger(), openOnEntry = true) {
 	let clock = T0;
-	const controller: AsksAutoOpen = createAsksAutoOpen(ledger, () => clock);
+	const controller: AsksAutoOpen = createAsksAutoOpen(ledger, () => clock, {
+		openOnEntry,
+	});
 	/** One render's observation. */
 	const see = (
 		entry: QueueEntry,
@@ -175,6 +182,62 @@ describe("state 1 — no asks on open: closed (unchanged)", () => {
 	it("stays closed for an older relay that publishes no ask field at all", () => {
 		const view = mount();
 		expect(view.see(fresh({}))).toBe(false);
+	});
+});
+
+describe("operator ruling 2026-12-17 — the sheet never opens by itself", () => {
+	/* "auto-open: No, show a banner and a count." This is rule 2 (open ONCE on
+	 * entry) switched off by default; rule 4's arrival half (an ask that arrives
+	 * never forces it open) was already the rule. The arrival cue is
+	 * `ask-foreground.ts`. */
+	const never = () => mount(createAsksOpenLedger(), false);
+
+	it("does not open for a conversation opened with an open ask", () => {
+		const view = never();
+		expect(view.see(fresh(PENDING))).toBe(false);
+		expect(view.controller.isOpenFor(SESSION)).toBe(false);
+		expect(view.controller.openOrigin()).toBeNull();
+	});
+
+	it("does not open for an ask that arrives later either, and spends the view's decision", () => {
+		const view = never();
+		expect(view.see(fresh(ADDRESSED))).toBe(false);
+		expect(view.see(fresh(PENDING))).toBe(false);
+		expect(view.see(fresh(PENDING))).toBe(false);
+	});
+
+	it("still lets the reader open it: the bar's press is untouched", () => {
+		const view = never();
+		view.see(fresh(PENDING));
+		view.controller.opened({ sessionId: SESSION });
+		expect(view.controller.isOpenFor(SESSION)).toBe(true);
+		expect(view.controller.openOrigin()).toBe("reader");
+	});
+
+	it("defaults OFF when the controller is built the way the screen builds it", () => {
+		const view = createAsksAutoOpen(createAsksOpenLedger(), () => T0);
+		const frame = (entry: QueueEntry) =>
+			view.observe({
+				sessionId: SESSION,
+				entry,
+				draftKnown: true,
+				screenFocused: true,
+				engagement: QUIET,
+			});
+		expect(frame(fresh(PENDING))).toBe(false);
+	});
+
+	it("decideAutoOpen settles the view closed on a pending queue when the switch is off", () => {
+		expect(
+			decideAutoOpen({
+				decided: false,
+				expired: false,
+				reading: "pending",
+				dismissed: false,
+				engaged: false,
+				openOnEntry: false,
+			}),
+		).toEqual({ open: false, decided: true });
 	});
 });
 
@@ -774,6 +837,7 @@ describe("decideAutoOpen", () => {
 		reading: "pending",
 		dismissed: false,
 		engaged: false,
+		openOnEntry: true,
 	} as const;
 
 	it("opens exactly when resolved, pending, not dismissed and not engaged", () => {

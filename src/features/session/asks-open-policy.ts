@@ -15,6 +15,13 @@
  * already here still must not displace what they are doing (rule 4's last
  * sentence). What changes is the moment a conversation is OPENED.
  *
+ * SUPERSEDED IN PART (operator ruling 2026-12-17, "auto-open: No, show a banner
+ * and a count"): rule 2 below no longer opens anything by default
+ * (`createAsksAutoOpen`'s `openOnEntry`, off). Rule 4's last sentence - an ask
+ * that ARRIVES never forces the sheet open - was already the rule and is now
+ * the only one: the arrival cue (`ask-arrival.ts`) announces it. The ledger, the
+ * window and the origin bookkeeping stay until the screen's wiring is removed.
+ *
  * THE CONTRACT (six rules; the numbers are the contract's own, so a reviewer can
  * check each against the code that enforces it):
  *
@@ -464,6 +471,11 @@ export function decideAutoOpen(input: {
 	reading: QueueReading;
 	dismissed: boolean;
 	engaged: boolean;
+	/** The operator's 2026-12-17 ruling turned open-on-entry OFF: a queue is
+	 *  announced by the arrival cue (`ask-arrival.ts`) and the count, never by a
+	 *  sheet that raises itself. Required rather than defaulted so a caller must
+	 *  say which world it is in. */
+	openOnEntry: boolean;
 }): AutoOpenVerdict {
 	if (input.decided) return { open: false, decided: true };
 	if (input.dismissed || input.expired) return { open: false, decided: true };
@@ -474,7 +486,9 @@ export function decideAutoOpen(input: {
 		return { open: false, decided: true };
 	}
 	if (input.engaged) return { open: false, decided: true };
-	return { open: true, decided: true };
+	// Rule 2 is the only door that ever opened by itself, and it is shut by
+	// default. The view still spends its one decision: nothing later re-asks.
+	return { open: input.openOnEntry, decided: true };
 }
 
 /* ------------------------------------------------------------------ the controller */
@@ -814,7 +828,12 @@ export const drawnRows = ({
 export const createAsksAutoOpen = (
 	ledger: AsksOpenLedger = asksOpenLedger,
 	now: () => number = Date.now,
+	options: { openOnEntry?: boolean } = {},
 ): AsksAutoOpen => {
+	/** Rule 2's switch. Default OFF (operator ruling 2026-12-17: "show a banner and
+	 *  a count", never an unasked sheet); only tests of the retained machinery turn
+	 *  it on, until the screen stops constructing a controller at all. */
+	const openOnEntry = options.openOnEntry === true;
 	/** The conversation this view is of, when it began, and whether it has made
 	 *  its decision. */
 	let viewOf: string | null = null;
@@ -917,6 +936,7 @@ export const createAsksAutoOpen = (
 				// decision unspent and the fresh one makes it.
 				dismissed: meaningful && ledger.isDismissed(sessionId),
 				engaged: readerEngaged(engagement),
+				openOnEntry,
 			});
 			decided = verdict.decided;
 			if (verdict.open) setOpenFor(sessionId, "policy");
