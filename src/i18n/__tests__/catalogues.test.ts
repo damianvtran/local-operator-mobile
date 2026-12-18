@@ -158,12 +158,13 @@ const NAMESPACES = [
 		// Close, the announcement) and the bar's `bar.may_be_out_of_date` (50 + 9 = 59).
 		// +14 the queue (`queue.*`: stepper, Step | List, the green "Sent" lines,
 		// All caught up, the new-arrivals strip, the Timed out heading) (59 + 14 = 73).
-		// +36 the answer card (PR 2c: `state.*` the one state vocabulary, Send late /
+		// +35 the answer card (PR 2c: `state.*` the one state vocabulary, Send late /
 		// Answer N more to send, Copy my answer, the kept-draft and late notes, the
 		// `⋯` label, the folded-question chip, the secret eye and lock note, the
-		// Recommended tag, the declined / dismissed move-on cue, the refused lines)
-		// (73 + 36 = 109).
-		expected: 109,
+		// Recommended tag, the declined / dismissed move-on cue, the refused line)
+		// (73 + 35 = 108; the `refused` wrapper line was dropped in review: the
+		// state line already names the surface).
+		expected: 108,
 	},
 	{
 		name: "mobile.oauth",

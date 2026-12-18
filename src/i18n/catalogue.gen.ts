@@ -118,7 +118,6 @@ export type CatalogueKey =
 	| "mobile.asks.queue.view_step"
 	| "mobile.asks.recommended"
 	| "mobile.asks.recommended_tag"
-	| "mobile.asks.refused"
 	| "mobile.asks.refused_open"
 	| "mobile.asks.secret_hide"
 	| "mobile.asks.secret_note"
@@ -3666,7 +3665,6 @@ export type MessageParams = {
 	"mobile.asks.queue.view_step": NoParams;
 	"mobile.asks.recommended": NoParams;
 	"mobile.asks.recommended_tag": NoParams;
-	"mobile.asks.refused": { reason: string | number };
 	"mobile.asks.refused_open": NoParams;
 	"mobile.asks.secret_hide": NoParams;
 	"mobile.asks.secret_note": NoParams;
@@ -5651,7 +5649,6 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.asks.queue.view_step": "Step",
 	"mobile.asks.recommended": "· Recommended",
 	"mobile.asks.recommended_tag": "Recommended",
-	"mobile.asks.refused": "Not sent. {reason}",
 	"mobile.asks.refused_open": "Not sent. Your computer did not take this answer. Try again.",
 	"mobile.asks.secret_hide": "Hide answer",
 	"mobile.asks.secret_note": "Sent straight to the agent. Not shown in the conversation.",
@@ -7621,7 +7618,6 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.asks.queue.view_step": { role: "button", note: "Toggle segment: show the questions one at a time, with arrows. One word, sentence case. Pair with the List segment." },
 	"mobile.asks.recommended": { role: "meta", note: "Suffix after an option label marking the agent's recommended option. Keep the leading middle dot. Capitalised after the dot (sentence-case rule); the relay web page's lowercase wording is a follow-up. No final full stop." },
 	"mobile.asks.recommended_tag": { role: "meta", note: "Small tag on the option the agent recommends in a single- or multiple-choice question. One word, no dot, no final full stop." },
-	"mobile.asks.refused": { role: "status", note: "Plain-words line when the computer refused the reader's answer. {reason} is one of the ask state sentences (for example 'Answered on your desktop' or 'Withdrawn — the agent no longer needs an answer'), so the sentence names why and where. Keep the full stop after 'Not sent'." },
 	"mobile.asks.refused_open": { role: "status", note: "Plain-words line when the computer refused an answer for a reason the app cannot name while the ask is still open. Three short sentences; keep all three." },
 	"mobile.asks.secret_hide": { role: "button", note: "Accessible label of the eye button beside a secret answer field while the text is shown. Pressing it hides the typed secret again. Screen-reader text; sentence case." },
 	"mobile.asks.secret_note": { role: "help", note: "Note with a lock icon under a secret answer field (a password, a token). It promises two things: the value goes directly to the agent, and it is not written into the visible conversation. Two short sentences; keep both." },
@@ -9605,7 +9601,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.queue.view_step": "Paso",
 		"mobile.asks.recommended": "· Recomendado",
 		"mobile.asks.recommended_tag": "Recomendada",
-		"mobile.asks.refused": "No enviada. {reason}",
 		"mobile.asks.refused_open": "No enviada. Tu ordenador no aceptó esta respuesta. Inténtalo de nuevo.",
 		"mobile.asks.secret_hide": "Ocultar respuesta",
 		"mobile.asks.secret_note": "Se envía directamente al agente. No aparece en la conversación.",
@@ -11573,7 +11568,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.queue.view_step": "Étape",
 		"mobile.asks.recommended": "· Recommandé",
 		"mobile.asks.recommended_tag": "Recommandée",
-		"mobile.asks.refused": "Non envoyée. {reason}",
 		"mobile.asks.refused_open": "Non envoyée. Votre ordinateur n’a pas accepté cette réponse. Réessayez.",
 		"mobile.asks.secret_hide": "Masquer la réponse",
 		"mobile.asks.secret_note": "Envoyé directement à l’agent. Non affiché dans la conversation.",
@@ -13541,7 +13535,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.queue.view_step": "चरण",
 		"mobile.asks.recommended": "· अनुशंसित",
 		"mobile.asks.recommended_tag": "सुझाया गया",
-		"mobile.asks.refused": "भेजा नहीं गया। {reason}",
 		"mobile.asks.refused_open": "भेजा नहीं गया। आपके कंप्यूटर ने यह जवाब नहीं लिया। फिर से कोशिश करें।",
 		"mobile.asks.secret_hide": "जवाब छिपाएँ",
 		"mobile.asks.secret_note": "सीधे एजेंट को भेजा जाता है। बातचीत में नहीं दिखाया जाता।",
@@ -15509,7 +15502,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.queue.view_step": "Шаги",
 		"mobile.asks.recommended": "· Рекомендовано",
 		"mobile.asks.recommended_tag": "Рекомендуется",
-		"mobile.asks.refused": "Не отправлено. {reason}",
 		"mobile.asks.refused_open": "Не отправлено. Ваш компьютер не принял этот ответ. Попробуйте ещё раз.",
 		"mobile.asks.secret_hide": "Скрыть ответ",
 		"mobile.asks.secret_note": "Отправляется напрямую агенту. В беседе не отображается.",
@@ -17477,7 +17469,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.queue.view_step": "مرحلہ",
 		"mobile.asks.recommended": "· تجویز کردہ",
 		"mobile.asks.recommended_tag": "تجویز کردہ",
-		"mobile.asks.refused": "بھیجا نہیں گیا۔ {reason}",
 		"mobile.asks.refused_open": "بھیجا نہیں گیا۔ آپ کے کمپیوٹر نے یہ جواب قبول نہیں کیا۔ دوبارہ کوشش کریں۔",
 		"mobile.asks.secret_hide": "جواب چھپائیں",
 		"mobile.asks.secret_note": "براہ راست ایجنٹ کو بھیجا جاتا ہے۔ گفتگو میں نہیں دکھایا جاتا۔",
@@ -19445,7 +19436,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.queue.view_step": "Từng câu",
 		"mobile.asks.recommended": "· Được đề xuất",
 		"mobile.asks.recommended_tag": "Đề xuất",
-		"mobile.asks.refused": "Chưa gửi. {reason}",
 		"mobile.asks.refused_open": "Chưa gửi. Máy tính của bạn không nhận câu trả lời này. Hãy thử lại.",
 		"mobile.asks.secret_hide": "Ẩn câu trả lời",
 		"mobile.asks.secret_note": "Gửi thẳng đến tác nhân. Không hiển thị trong cuộc trò chuyện.",
@@ -21413,7 +21403,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.queue.view_step": "逐个",
 		"mobile.asks.recommended": "· 推荐",
 		"mobile.asks.recommended_tag": "推荐",
-		"mobile.asks.refused": "未发送。{reason}",
 		"mobile.asks.refused_open": "未发送。你的电脑没有接收这个回答。请重试。",
 		"mobile.asks.secret_hide": "隐藏回答",
 		"mobile.asks.secret_note": "直接发送给智能体。不显示在对话中。",

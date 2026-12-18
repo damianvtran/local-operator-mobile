@@ -100,6 +100,20 @@ export const askToneClass = (tone: AskStateTone): string => {
 	}
 };
 
+/** The tinted container of a card's state strip: the tone's wash and border. */
+export const askStripClass = (tone: AskStateTone): string => {
+	switch (tone) {
+		case "green":
+			return "border-success-border bg-success-wash";
+		case "amber":
+			return "border-warning-border bg-warning-wash";
+		case "red":
+			return "border-danger-border bg-danger-wash";
+		default:
+			return "border-hairline bg-elevated";
+	}
+};
+
 /** One state, said ONE way everywhere in the sheet: icon, ink and words from the
  *  same reading. Inline (a `Text`), so a row can put it beside an id and the card
  *  can wrap it in a status region. The icon is decorative: the words carry it. */
@@ -132,6 +146,9 @@ export const useCopyText = () => {
 	const showToast = useUiStore((store) => store.showToast);
 	return useCallback(
 		(text: string) => {
+			/* Never an empty write: it would wipe what the reader had on the
+			 *  clipboard and still say "Answer copied". */
+			if (text === "") return;
 			haptic("light");
 			void import("expo-clipboard").then((Clipboard) =>
 				Clipboard.setStringAsync(text),
@@ -294,8 +311,8 @@ const MenuItem = ({
 	hint?: string;
 }) => (
 	<Pressable
-		accessibilityRole={ROLE.button}
-		accessibilityLabel={label}
+		accessibilityRole="menuitem"
+		accessibilityLabel={note === undefined ? label : `${label}. ${note}`}
 		accessibilityHint={hint}
 		accessibilityState={state({ disabled })}
 		disabled={disabled}
@@ -344,7 +361,9 @@ export const SendBar = ({
 		onToggle: () => void;
 		decline: { onPress: () => void } | null;
 		dismiss: { onPress: () => void } | null;
-		skip: { onPress: () => void } | null;
+		/** `note` names the question it skips (`Question 2 of 3`) so a skip is
+		 *  never silent about which one goes. */
+		skip: { onPress: () => void; note?: string } | null;
 	};
 }) => {
 	const items =
@@ -379,6 +398,7 @@ export const SendBar = ({
 					{menu.skip === null ? null : (
 						<MenuItem
 							label={t("mobile.asks.skip")}
+							note={menu.skip.note}
 							disabled={disabled || busy !== null}
 							onPress={menu.skip.onPress}
 							testID={CONTROL.askMenuSkip}
@@ -400,6 +420,7 @@ export const SendBar = ({
 				{menu === undefined || items === 0 ? null : (
 					<IconButton
 						accessibilityLabel={t("mobile.asks.more_actions")}
+						expanded={menu.open}
 						outlined
 						disabled={busy !== null}
 						onPress={menu.onToggle}

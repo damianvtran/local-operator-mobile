@@ -47,6 +47,12 @@ const host = vi.hoisted(() => ({
 	scale: 1,
 	keyboardVisible: false,
 	toasts: [] as string[],
+	/** What reached the clipboard (`expo-clipboard`), in order. */
+	clipboard: [] as string[],
+	/** `expanded` of each `IconButton`, by testID. */
+	expanded: new Map<string, boolean | undefined>(),
+	/** The `onClose` the sheet was last drawn with (back / Escape / scrim). */
+	onClose: null as null | (() => void),
 	/** Props of each `TextInput`, by testID, as last drawn. */
 	inputs: new Map<string, Record<string, unknown>>(),
 	/** `accessibilityLabel` of each `Pressable`, by testID. */
@@ -80,7 +86,12 @@ vi.mock("@/state/ui-store", () => ({
 }));
 /* The ask id's copy door now imports the clipboard, which has no Node entry
  *  (expo-modules-core reads `__DEV__`). */
-vi.mock("expo-clipboard", () => ({ setStringAsync: async () => true }));
+vi.mock("expo-clipboard", () => ({
+	setStringAsync: async (text: string) => {
+		host.clipboard.push(text);
+		return true;
+	},
+}));
 vi.mock("react-native", () => ({
 	AccessibilityInfo: {
 		setAccessibilityFocus: vi.fn(),
@@ -223,13 +234,16 @@ vi.mock("@/ui/components/icon-button", () => ({
 		onPress,
 		testID,
 		accessibilityLabel,
+		expanded,
 	}: {
 		onPress: () => void;
 		testID: string;
 		accessibilityLabel: string;
+		expanded?: boolean;
 	}) => {
 		host.presses.set(testID, onPress);
 		host.labels.set(testID, accessibilityLabel);
+		host.expanded.set(testID, expanded);
 		return null;
 	},
 }));
@@ -240,7 +254,9 @@ vi.mock("@/ui/components/sheet", () => ({
 		footer,
 		pinned,
 		title,
+		onClose,
 	}: {
+		onClose?: () => void;
 		title?: string;
 		children?: ReactNode;
 		footer?: ReactNode;
@@ -250,6 +266,7 @@ vi.mock("@/ui/components/sheet", () => ({
 		 * (the sheet re-renders as the read lands and the clock ticks). Its
 		 * children render after this function returns. */
 		host.title = title ?? "";
+		host.onClose = onClose ?? null;
 		host.texts = [];
 		host.classes = [];
 		host.presses.clear();
@@ -365,6 +382,8 @@ beforeEach(() => {
 	host.scale = 1;
 	host.keyboardVisible = false;
 	host.toasts = [];
+	host.clipboard = [];
+	host.expanded.clear();
 	host.screenReader = false;
 	host.reduceMotion = false;
 	forgetAskDrafts();
@@ -615,7 +634,9 @@ describe("the queue (ask revamp PR 2b)", () => {
 			ask({ ask_id: "D", status: "answered" }),
 		];
 		await render(rows);
-		expect(host.title).toBe(t("mobile.asks.queue.caught_up"));
+		/* A timed-out ask can still be sent late: not "All caught up" (D1), and
+		 *  still no count of timed-out asks. */
+		expect(host.title).toBe(t("mobile.asks.title_fallback"));
 		expect(host.title.toLowerCase()).not.toContain("timed out");
 	});
 
@@ -710,7 +731,7 @@ describe("the queue (ask revamp PR 2b)", () => {
 
 	it("opens a timed-out-only queue on the list", async () => {
 		await render([ask({ ask_id: "T", status: "timed_out" })]);
-		expect(host.title).toBe(t("mobile.asks.queue.caught_up"));
+		expect(host.title).toBe(t("mobile.asks.title_fallback"));
 		expect(host.texts).toContain(t("mobile.asks.queue.timed_out"));
 		expect(host.texts).toContain("Question of T?");
 		expect(host.presses.has(CONTROL.askStepNext)).toBe(false);
@@ -730,6 +751,22 @@ describe("the queue (ask revamp PR 2b)", () => {
 				return { ok: true };
 			}) as never);
 		};
+
+		it("never calls the answer just sent a kept draft while the hold stands", async () => {
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+			const rows = [
+				ask({ ask_id: "ONLY", expires_at: Date.now() + 12 * 60_000 }),
+			];
+			live(rows);
+			draftFor("ONLY");
+			await render(rows);
+			await press(CONTROL.askRespond);
+			/* The re-read now says answered, and the draft state still holds the
+			 *  answer that went: only the sheet's own `settled` memory tells the card
+			 *  it is the receipt (status alone would read `kept`). */
+			expect(host.texts).not.toContain(t("mobile.asks.kept_note"));
+			expect(host.presses.has(CONTROL.askCopyAnswer)).toBe(false);
+		});
 
 		it("holds the card under a green line, then moves to the next ask and names it", async () => {
 			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -1435,13 +1472,12 @@ describe("the answer card and its states (ask revamp PR 2c)", () => {
 			} as PendingAsk;
 			await press(CONTROL.askRespond);
 			await act(async () => undefined);
-			const line = t("mobile.asks.refused", {
-				reason: t("mobile.asks.state.answered_desktop"),
-			});
-			expect(host.texts).toContain(line);
+			/* The strip names the surface; no second red line repeats it (D5). */
+			expect(host.texts).toContain(t("mobile.asks.state.answered_desktop"));
 			expect(host.texts.join("\n")).not.toContain(
 				"already answered by desktop.",
 			);
+			expect(host.texts.join("\n")).not.toContain("Not sent.");
 			/* The reader's own words stay, now under the kept note. */
 			expect(host.texts).toContain(t("mobile.asks.kept_note"));
 		});
@@ -1459,11 +1495,37 @@ describe("the answer card and its states (ask revamp PR 2c)", () => {
 			current[0] = { ...current[0], status: "withdrawn" } as PendingAsk;
 			await press(CONTROL.askRespond);
 			await act(async () => undefined);
-			expect(host.texts).toContain(
-				t("mobile.asks.refused", {
-					reason: t("mobile.asks.state.withdrawn"),
-				}),
-			);
+			expect(host.texts).toContain(t("mobile.asks.state.withdrawn"));
+			expect(host.texts.join("\n")).not.toContain("withdrew this question");
+		});
+
+		it("reads a refused Decline and a refused Dismiss the same way, never the raw sentence", async () => {
+			const raw = "raw server sentence 4091";
+			const current = [open()];
+			refuse(raw);
+			await render([], {
+				initialOpenAsk: "a-3f07",
+				read: async () => ({ asks: [...current] }),
+			});
+			current[0] = { ...current[0], status: "withdrawn" } as PendingAsk;
+			await pressDecline();
+			await act(async () => undefined);
+			expect(host.texts).toContain(t("mobile.asks.state.withdrawn"));
+			expect(host.texts.join("\n")).not.toContain(raw);
+		});
+
+		it("reads a refused Dismiss of a lapsed ask in plain words too", async () => {
+			const raw = "raw server sentence 4091";
+			refuse(raw);
+			const lapsed = [ask({ ask_id: "a-9a2c", status: "timed_out" })];
+			await render([], {
+				initialOpenAsk: "a-9a2c",
+				read: async () => ({ asks: [...lapsed] }),
+			});
+			await press(CONTROL.askDismiss);
+			await act(async () => undefined);
+			expect(host.texts.join("\n")).not.toContain(raw);
+			expect(host.texts).toContain(t("mobile.asks.refused_open"));
 		});
 
 		it("says it was not sent, offline, when nothing reached the computer, and allows a retry", async () => {
@@ -1487,6 +1549,170 @@ describe("the answer card and its states (ask revamp PR 2c)", () => {
 			await act(async () => undefined);
 			expect(host.texts).toContain(t("mobile.asks.refused_open"));
 			expect(host.texts.join("\n")).not.toContain("cannot name");
+		});
+	});
+
+	describe("a secret is never kept, copied or shown again (review M1)", () => {
+		const SECRET_Q = {
+			id: "k",
+			question: "API key?",
+			options: [],
+			multi: false,
+			secret: true,
+		};
+		const secretAsk = (status: string) =>
+			ask({ ask_id: "a-3f07", status, questions: [SECRET_Q] } as never);
+		const typeSecret = async () => {
+			await render([secretAsk("open")], { initialOpenAsk: "a-3f07" });
+			await act(async () =>
+				call(
+					host.inputs.get(askAnswerFieldId("k")),
+					"onChangeText",
+					"swordfish-1",
+				),
+			);
+		};
+
+		it("says nothing is kept and offers no Copy when a secret ask times out", async () => {
+			await typeSecret();
+			await render([secretAsk("timed_out")], { initialOpenAsk: "a-3f07" });
+			await act(async () => undefined);
+			expect(host.texts).not.toContain(t("mobile.asks.kept_note"));
+			expect(host.presses.has(CONTROL.askCopyAnswer)).toBe(false);
+			/* Still sendable late, with what the sheet holds in memory. */
+			expect(host.texts).toContain(t("mobile.asks.send_late"));
+			expect(host.texts).toContain(t("mobile.asks.late_note"));
+			expect(host.clipboard).toEqual([]);
+			expect(host.texts.join("\n")).not.toContain("swordfish-1");
+		});
+
+		it("draws only the state when a secret ask is withdrawn, and never touches the clipboard", async () => {
+			await typeSecret();
+			await render([secretAsk("withdrawn")], { initialOpenAsk: "a-3f07" });
+			await act(async () => undefined);
+			expect(host.texts).toContain(t("mobile.asks.state.withdrawn"));
+			expect(host.texts).not.toContain(t("mobile.asks.kept_note"));
+			expect(host.presses.has(CONTROL.askCopyAnswer)).toBe(false);
+			expect(host.inputs.has(askAnswerFieldId("k"))).toBe(false);
+			expect(host.clipboard).toEqual([]);
+			expect(host.texts.join("\n")).not.toContain("swordfish-1");
+		});
+
+		it("copies only the typed, non-secret answers of a mixed ask, and draws no secret field", async () => {
+			keep("a-3f07", { answers: { q3: ["ship it on Friday"] } });
+			await render(
+				[
+					ask({
+						ask_id: "a-3f07",
+						status: "withdrawn",
+						questions: [SECRET_Q, QUESTIONS_3[2]],
+					} as never),
+				],
+				{ initialOpenAsk: "a-3f07" },
+			);
+			expect(host.texts).toContain(t("mobile.asks.kept_note"));
+			expect(host.inputs.has(askAnswerFieldId("k"))).toBe(false);
+			await press(CONTROL.askCopyAnswer);
+			/* The clipboard module loads on use: let that import settle. */
+			await act(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			});
+			expect(host.clipboard).toHaveLength(1);
+			expect(host.clipboard[0]).toContain("ship it on Friday");
+			expect(host.clipboard[0]).not.toContain("API key");
+		});
+	});
+
+	describe("the ⋯ menu (review minors)", () => {
+		const three = () =>
+			ask({ ask_id: "a-3f07", questions: QUESTIONS_3 } as never);
+
+		it("is announced as expanded or collapsed, and its rows are menu items", async () => {
+			await render([OPEN], { initialOpenAsk: "A" });
+			expect(host.expanded.get(CONTROL.askMore)).toBe(false);
+			await pressMore();
+			expect(host.expanded.get(CONTROL.askMore)).toBe(true);
+			expect(host.roles.get(CONTROL.askDecline)).toBe("menuitem");
+		});
+
+		it("closes on back / Escape before the sheet does, and on a touch outside it", async () => {
+			const onClose = vi.fn();
+			await render([OPEN], { initialOpenAsk: "A", onClose });
+			await pressMore();
+			expect(host.presses.has(CONTROL.askDecline)).toBe(true);
+			await act(async () => host.onClose?.());
+			expect(onClose).not.toHaveBeenCalled();
+			expect(host.presses.has(CONTROL.askDecline)).toBe(false);
+			await act(async () => host.onClose?.());
+			expect(onClose).toHaveBeenCalledTimes(1);
+		});
+
+		it("is not open again on an ask the reader stepped away from and came back to", async () => {
+			const rows = [
+				ask({ ask_id: "a-3f07", expires_at: Date.now() + 10 * 60_000 }),
+				ask({ ask_id: "a-9a2c", expires_at: Date.now() + 41 * 60_000 }),
+			];
+			await render(rows, { initialOpenAsk: "a-3f07" });
+			await pressMore();
+			await press(CONTROL.askStepNext);
+			await press(CONTROL.askStepPrev);
+			expect(host.presses.has(CONTROL.askDecline)).toBe(false);
+			expect(host.expanded.get(CONTROL.askMore)).toBe(false);
+		});
+
+		it("names the question its Skip skips, and skips the one being edited", async () => {
+			host.keyboardVisible = true;
+			await render([three()], { initialOpenAsk: "a-3f07" });
+			await act(async () =>
+				call(host.inputs.get(askAnswerFieldId("q3")), "onFocus"),
+			);
+			await pressMore();
+			expect(host.texts).toContain(
+				t("mobile.asks.question_of", { number: 3, total: 3 }),
+			);
+			await press(CONTROL.askMenuSkip);
+			await act(async () => undefined);
+			/* Three unanswered became two, and the one that went is the third (the one
+			 *  being edited), not the first: its in-card link now offers to undo. */
+			expect(host.texts).toContain(t("mobile.asks.send_more", { count: 2 }));
+			expect(host.texts).toContain(t("mobile.asks.unskip"));
+		});
+	});
+
+	describe("a late card, in order (designer D2, N3)", () => {
+		const lapsed = () => ask({ ask_id: "a-3f07", status: "timed_out" });
+
+		it("tints the state strip, and says it can still be sent beside the kept note", async () => {
+			keep("a-3f07", { answers: { q1: ["Option of a-3f07"] } });
+			await render([lapsed()], { initialOpenAsk: "a-3f07" });
+			expect(host.classes.join(" ")).toContain("bg-warning-wash");
+			expect(host.texts).toContain(t("mobile.asks.kept_note"));
+			expect(host.texts).toContain(t("mobile.asks.late_note"));
+		});
+
+		it("gives a late card with nothing chosen the reason Send late is grey", async () => {
+			await render([lapsed()], { initialOpenAsk: "a-3f07" });
+			expect(host.disabled.get(CONTROL.askRespond)).toBe(true);
+			expect(host.texts).toContain(t("mobile.asks.progress.pick_or_type"));
+		});
+	});
+
+	describe("the pinned question title (caret fix 420e5725)", () => {
+		it("rides in the footer, after the body's own copy of the title", async () => {
+			host.keyboardVisible = true;
+			await render(
+				[ask({ ask_id: "a-3f07", questions: QUESTIONS_3 } as never)],
+				{ initialOpenAsk: "a-3f07" },
+			);
+			await act(async () =>
+				call(host.inputs.get(askAnswerFieldId("q3")), "onFocus"),
+			);
+			const body = host.texts.indexOf("Anything else?");
+			const pinned = host.texts.indexOf(
+				t("mobile.asks.question_of", { number: 3, total: 3 }),
+			);
+			expect(pinned).toBeGreaterThan(body);
+			expect(host.texts.lastIndexOf("Anything else?")).toBeGreaterThan(pinned);
 		});
 	});
 

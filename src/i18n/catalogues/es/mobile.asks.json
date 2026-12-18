@@ -106,6 +106,5 @@
 	"mobile.asks.recommended_tag": "Recomendada",
 	"mobile.asks.queue.declined_next": "Rechazada · Siguiente: {id}",
 	"mobile.asks.queue.dismissed_next": "Descartada · Siguiente: {id}",
-	"mobile.asks.refused": "No enviada. {reason}",
 	"mobile.asks.refused_open": "No enviada. Tu ordenador no aceptó esta respuesta. Inténtalo de nuevo."
 }

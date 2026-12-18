@@ -106,6 +106,5 @@
 	"mobile.asks.recommended_tag": "推荐",
 	"mobile.asks.queue.declined_next": "已拒绝 · 下一个：{id}",
 	"mobile.asks.queue.dismissed_next": "已忽略 · 下一个：{id}",
-	"mobile.asks.refused": "未发送。{reason}",
 	"mobile.asks.refused_open": "未发送。你的电脑没有接收这个回答。请重试。"
 }

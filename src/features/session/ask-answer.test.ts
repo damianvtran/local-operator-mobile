@@ -10,6 +10,7 @@ import {
 	refusalFor,
 	sendLabel,
 	skippableQuestion,
+	titleScrolledOff,
 } from "@/features/session/ask-answer";
 import { RelayError } from "@/relay";
 
@@ -324,5 +325,36 @@ describe("refusalFor: a refused answer in the shared words", () => {
 				reading: { state: "not_sent", tone: "red" },
 			});
 		}
+	});
+});
+
+describe("draftHasContent: a secret is not kept", () => {
+	const secret = new Set(["k"]);
+	it("ignores a secret's value and skip, counts everything else", () => {
+		expect(
+			draftHasContent(
+				{ answers: { k: ["swordfish-1"] }, others: {}, skipped: [] },
+				secret,
+			),
+		).toBe(false);
+		expect(
+			draftHasContent({ answers: {}, others: {}, skipped: ["k"] }, secret),
+		).toBe(false);
+		expect(
+			draftHasContent(
+				{ answers: { k: ["x"], q1: ["a"] }, others: {}, skipped: [] },
+				secret,
+			),
+		).toBe(true);
+	});
+});
+
+describe("titleScrolledOff: the pinned title shows only once the body's is gone", () => {
+	it("is false while the question's own title is still in view", () => {
+		expect(titleScrolledOff({ scrollY: 0, blockTop: 300 })).toBe(false);
+		expect(titleScrolledOff({ scrollY: 320, blockTop: 300 })).toBe(false);
+	});
+	it("is true once the block has scrolled past its title line", () => {
+		expect(titleScrolledOff({ scrollY: 400, blockTop: 300 })).toBe(true);
 	});
 });

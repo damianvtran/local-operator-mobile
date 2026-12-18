@@ -106,6 +106,5 @@
 	"mobile.asks.recommended_tag": "सुझाया गया",
 	"mobile.asks.queue.declined_next": "अस्वीकार किया गया · अगला: {id}",
 	"mobile.asks.queue.dismissed_next": "हटाया गया · अगला: {id}",
-	"mobile.asks.refused": "भेजा नहीं गया। {reason}",
 	"mobile.asks.refused_open": "भेजा नहीं गया। आपके कंप्यूटर ने यह जवाब नहीं लिया। फिर से कोशिश करें।"
 }

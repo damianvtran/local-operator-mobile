@@ -32,6 +32,8 @@ export type IconButtonProps = {
 	/** A quiet fill for a control whose subject is not at its default (the
 	 *  drawer's customised View options); never a selection or pressed state. */
 	active?: boolean;
+	/** A button that opens a menu or panel says whether it is open. */
+	expanded?: boolean;
 	accessibilityHint?: string;
 	testID: string;
 };
@@ -44,6 +46,7 @@ export const IconButton = ({
 	disabled = false,
 	outlined = false,
 	active = false,
+	expanded,
 	accessibilityHint,
 	testID,
 }: IconButtonProps) => {
@@ -68,7 +71,7 @@ export const IconButton = ({
 			accessibilityRole={ROLE.button}
 			accessibilityLabel={accessibilityLabel}
 			accessibilityHint={accessibilityHint}
-			accessibilityState={state({ disabled })}
+			accessibilityState={state({ disabled, expanded })}
 			disabled={disabled}
 			testID={testID}
 			onPress={onPress}

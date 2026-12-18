@@ -427,10 +427,6 @@
 		"role": "status",
 		"note": "Neutral line at the top of the sheet after the reader dismissed an ask and the sheet moved on. {id} is the next ask's id. Keep the middle dot. No final full stop."
 	},
-	"mobile.asks.refused": {
-		"role": "status",
-		"note": "Plain-words line when the computer refused the reader's answer. {reason} is one of the ask state sentences (for example 'Answered on your desktop' or 'Withdrawn — the agent no longer needs an answer'), so the sentence names why and where. Keep the full stop after 'Not sent'."
-	},
 	"mobile.asks.refused_open": {
 		"role": "status",
 		"note": "Plain-words line when the computer refused an answer for a reason the app cannot name while the ask is still open. Three short sentences; keep all three."

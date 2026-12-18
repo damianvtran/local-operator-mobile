@@ -59,15 +59,44 @@ export function cardMode(input: {
 }
 
 /** Whether a draft says anything: a tick, typed text, or a skip. An open `Other`
- *  with no text is a door the reader opened, not an answer worth keeping. */
+ *  with no text is a door the reader opened, not an answer worth keeping.
+ *
+ *  `secretIds`: a secret's value lives in the sheet's memory but is NEVER part of
+ *  what is "kept" (the draft store drops it), so it does not count here: a card
+ *  that held only a secret must not say "Your answer ... is kept below" or offer
+ *  to copy what is not there. */
 export function draftHasContent(
 	draft: Pick<AskDraftRecord, "answers" | "others" | "skipped"> | null,
+	secretIds: ReadonlySet<string> = new Set(),
 ): boolean {
 	if (draft === null) return false;
-	if (draft.skipped.length > 0) return true;
-	if (Object.values(draft.answers).some((cell) => cell.length > 0)) return true;
-	return Object.values(draft.others).some((other) => other.text.trim() !== "");
+	if (draft.skipped.some((id) => !secretIds.has(id))) return true;
+	if (
+		Object.entries(draft.answers).some(
+			([id, cell]) => !secretIds.has(id) && cell.length > 0,
+		)
+	) {
+		return true;
+	}
+	return Object.entries(draft.others).some(
+		([id, other]) => !secretIds.has(id) && other.text.trim() !== "",
+	);
 }
+
+/** Whether a question's own title has scrolled up out of the body's view, which
+ *  is when the pinned copy of it is worth showing (spec §4: the sticky title is
+ *  for a question whose title is no longer on screen). `blockTop` is the
+ *  question block's top in the body's content space. */
+export function titleScrolledOff(input: {
+	scrollY: number;
+	blockTop: number;
+}): boolean {
+	return input.scrollY > input.blockTop + TITLE_LINE_ALLOWANCE;
+}
+
+/** The part of a question block the title itself occupies (its number and one
+ *  line), in pt: scrolled past this, the title is gone from the top. */
+const TITLE_LINE_ALLOWANCE = 40;
 
 /* ------------------------------------------------------------ the Send bar */
 

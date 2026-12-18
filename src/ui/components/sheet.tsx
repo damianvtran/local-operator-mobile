@@ -973,9 +973,29 @@ export const Sheet = ({
 		},
 		[reduceMotion],
 	);
+	const scrollListeners = useRef(new Set<(y: number) => void>());
+	const subscribeScroll = useCallback((listener: (y: number) => void) => {
+		scrollListeners.current.add(listener);
+		listener(scrollFacts.current.y);
+		return () => {
+			scrollListeners.current.delete(listener);
+		};
+	}, []);
+	const blockTop = useCallback(
+		(block: View | null, then: (y: number) => void) => {
+			const scroll = bodyRef.current;
+			if (block === null || scroll === null) return;
+			block.measureLayout(
+				scroll as unknown as number,
+				(_x, y) => then(y),
+				() => undefined,
+			);
+		},
+		[],
+	);
 	const bodyScroll = useMemo(
-		() => ({ revealField, scrollToBlock }),
-		[revealField, scrollToBlock],
+		() => ({ revealField, scrollToBlock, subscribeScroll, blockTop }),
+		[revealField, scrollToBlock, subscribeScroll, blockTop],
 	);
 	/* A KEYBOARD THAT GOES AWAY CANCELS THE PENDING RE-REVEAL: the second pass
 	 *  exists for the keyboard's own move, and a field the reader has left must
@@ -1588,6 +1608,9 @@ export const Sheet = ({
 									}}
 									onScroll={(event) => {
 										scrollFacts.current.y = event.nativeEvent.contentOffset.y;
+										for (const listener of scrollListeners.current) {
+											listener(scrollFacts.current.y);
+										}
 										syncBodyCue();
 									}}
 									scrollEventThrottle={16}
