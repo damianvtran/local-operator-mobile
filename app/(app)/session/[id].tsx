@@ -2128,6 +2128,8 @@ function Session() {
 								: null
 						}
 						notice={composer.notice}
+						attachNotice={composer.attachNotice}
+						onDismissAttachNotice={composer.dismissAttachNotice}
 						onRetry={composer.retry}
 						interruptedRetry={
 							!reply && interruptedRetry.visible
