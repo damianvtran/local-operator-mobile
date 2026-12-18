@@ -385,7 +385,7 @@ export const visualBreachedLevelSchema = z.enum(["ok", "warning", "critical"]);
 export const visualThresholdSchema = z.looseObject({
 	level: visualThresholdLevelSchema,
 	value: visualFiniteNumber,
-	operator: visualThresholdOperatorSchema.optional().catch(undefined),
+	operator: visualThresholdOperatorSchema.optional(),
 	label: z.string().max(64).optional().catch(undefined),
 });
 export type TeamBridgeVisualThresholdRule = z.infer<
@@ -417,7 +417,7 @@ export const visualStatItemSchema = z.looseObject({
 	label: z.string().min(1).max(96),
 	value: visualFiniteNumber,
 	unit: z.string().max(48).optional().catch(undefined),
-	delta: visualFiniteNumber.optional().catch(undefined),
+	delta: visualFiniteNumber.optional(),
 	delta_label: z.string().max(64).optional().catch(undefined),
 	tone: visualToneSchema.optional().catch(undefined),
 });
@@ -438,21 +438,21 @@ const visualTimeseriesSchema = z.looseObject({
 	labels: z.array(z.string().min(1).max(48)).min(2).max(64).optional(),
 	series: z.array(visualSeriesSchema).min(1).max(6),
 	sparse: z.boolean().optional().catch(undefined),
-	thresholds: z.array(visualThresholdSchema).max(6).optional().catch(undefined),
-	current_value: visualFiniteNumber.optional().catch(undefined),
+	thresholds: z.array(visualThresholdSchema).max(6).optional(),
+	current_value: visualFiniteNumber.optional(),
 	breached_level: visualBreachedLevelSchema.optional().catch(undefined),
-	min: visualFiniteNumber.optional().catch(undefined),
-	max: visualFiniteNumber.optional().catch(undefined),
+	min: visualFiniteNumber.optional(),
+	max: visualFiniteNumber.optional(),
 });
 
 const visualThresholdKindSchema = z.looseObject({
 	kind: z.literal("threshold"),
 	...visualCommonFields,
 	thresholds: z.array(visualThresholdSchema).min(1).max(6),
-	current_value: visualFiniteNumber.optional().catch(undefined),
+	current_value: visualFiniteNumber.optional(),
 	breached_level: visualBreachedLevelSchema.optional().catch(undefined),
-	min: visualFiniteNumber.optional().catch(undefined),
-	max: visualFiniteNumber.optional().catch(undefined),
+	min: visualFiniteNumber.optional(),
+	max: visualFiniteNumber.optional(),
 });
 
 const visualBarSchema = z.looseObject({
@@ -461,9 +461,9 @@ const visualBarSchema = z.looseObject({
 	items: z.array(visualBarItemSchema).min(1).max(24),
 	orientation: z.enum(["horizontal", "vertical"]).optional().catch(undefined),
 	palette: z.enum(["semantic", "categorical"]).optional().catch(undefined),
-	thresholds: z.array(visualThresholdSchema).max(6).optional().catch(undefined),
-	min: visualFiniteNumber.optional().catch(undefined),
-	max: visualFiniteNumber.optional().catch(undefined),
+	thresholds: z.array(visualThresholdSchema).max(6).optional(),
+	min: visualFiniteNumber.optional(),
+	max: visualFiniteNumber.optional(),
 });
 
 const visualMetricsSchema = z.looseObject({

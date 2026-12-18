@@ -64,9 +64,18 @@ export function timeseriesPlotHeight(width: number, compact = false): number {
 	return compact ? Math.min(base, 132) : base;
 }
 
+function thresholdDirection(
+	operator: TeamBridgeVisualThresholdRule["operator"],
+): "high" | "low" | null {
+	if (operator === "<" || operator === "<=") return "low";
+	if (operator === ">" || operator === ">=") return "high";
+	return null;
+}
+
 /**
  * Defensive threshold sanitization (§2.2): drop non-finite rules and drop
- * contradictory warning/critical pairs so inverted wash bands can never render.
+ * contradictory warning/critical pairs (inverted values OR opposite upper/lower
+ * operators) so inverted wash bands can never render.
  */
 export function sanitizeVisualThresholds(
 	thresholds: readonly TeamBridgeVisualThresholdRule[] | undefined,
@@ -76,13 +85,16 @@ export function sanitizeVisualThresholds(
 	const warn = finite.find((rule) => rule.level === "warning");
 	const crit = finite.find((rule) => rule.level === "critical");
 	if (warn && crit) {
-		const op = crit.operator ?? warn.operator ?? ">";
+		const warnDir = thresholdDirection(warn.operator);
+		const critDir = thresholdDirection(crit.operator);
+		const oppositeDirs =
+			warnDir !== null && critDir !== null && warnDir !== critDir;
+		const effectiveDir = critDir ?? warnDir ?? "high";
 		const valid =
-			op === "<" || op === "<="
+			!oppositeDirs &&
+			(effectiveDir === "low"
 				? warn.value > crit.value
-				: op === ">" || op === ">="
-					? warn.value < crit.value
-					: true;
+				: warn.value < crit.value);
 		if (!valid) {
 			return finite.filter(
 				(rule) => rule.level !== "warning" && rule.level !== "critical",
@@ -282,32 +294,42 @@ export function planTimeseriesDomain(visual: TeamBridgeVisualTimeseries): {
 	}
 
 	const domainVals = [...dataPoints, ...inScale.map((rule) => rule.value)];
+	const unboundedMin = domainVals.length > 0 ? Math.min(...domainVals) : 0;
+	const unboundedMax = domainVals.length > 0 ? Math.max(...domainVals) : 1;
+	// Guard single explicit min/max against data range so lo < hi holds
+	// unconditionally even when only one bound is supplied.
 	const rawMin =
 		visual.min !== undefined
-			? visual.min
-			: domainVals.length > 0
-				? Math.min(...domainVals)
-				: 0;
+			? Math.min(visual.min, unboundedMin)
+			: unboundedMin;
 	const rawMax =
 		visual.max !== undefined
-			? visual.max
-			: domainVals.length > 0
-				? Math.max(...domainVals)
-				: 1;
+			? Math.max(visual.max, unboundedMax)
+			: unboundedMax;
 
 	// Include zero when close (within 1/3 of span), matching inline-chart-model.
-	const span = rawMax - rawMin;
+	const span = Math.max(0, rawMax - rawMin);
 	const minWithZero =
 		visual.min === undefined && rawMin > 0 && rawMin <= span / 3 ? 0 : rawMin;
 	const maxWithZero =
 		visual.max === undefined && rawMax < 0 && -rawMax <= span / 3 ? 0 : rawMax;
 
-	const ticks = niceTicks(minWithZero, maxWithZero, 4);
-	const lo =
-		visual.min !== undefined ? Math.min(visual.min, ticks.lo) : ticks.lo;
-	const hi =
-		visual.max !== undefined ? Math.max(visual.max, ticks.hi) : ticks.hi;
-	const range = hi - lo || 1;
+	let tickMin = minWithZero;
+	let tickMax = maxWithZero;
+	if (tickMin === tickMax) {
+		const pad = tickMin === 0 ? 1 : Math.abs(tickMin) * 0.1;
+		if (visual.min !== undefined && tickMin <= visual.min) {
+			tickMax = tickMin + pad;
+		} else if (visual.max !== undefined && tickMax >= visual.max) {
+			tickMin = tickMax - pad;
+		}
+	}
+
+	const ticks = niceTicks(tickMin, tickMax, 4);
+	const lo = Math.min(ticks.lo, rawMin);
+	let hi = Math.max(ticks.hi, rawMax);
+	if (!(lo < hi)) hi = lo + 1;
+	const range = hi - lo;
 	const yNorm = (value: number) =>
 		Math.max(0, Math.min(1, (value - lo) / range));
 	return { ticks, lo, hi, yNorm, inScale, offScale };
@@ -396,17 +418,19 @@ export function planThresholdGaugeDomain(visual: TeamBridgeVisualThreshold): {
 	const rawMax = Math.max(...vals);
 	const lo =
 		visual.min !== undefined
-			? visual.min
+			? Math.min(visual.min, rawMin)
 			: rawMin >= 0
 				? 0
 				: rawMin - Math.max(Math.abs(rawMin) * 0.1, 1);
+	const boundedMax =
+		visual.max !== undefined ? Math.max(visual.max, rawMax) : rawMax;
 	const headroom =
 		visual.max !== undefined
 			? 0
-			: Math.max((rawMax - lo) * 0.15, Math.abs(rawMax) * 0.1, 1);
-	const hi =
-		visual.max !== undefined ? Math.max(visual.max, rawMax) : rawMax + headroom;
-	const range = hi - lo || 1;
+			: Math.max((boundedMax - lo) * 0.15, Math.abs(boundedMax) * 0.1, 1);
+	let hi = visual.max !== undefined ? boundedMax : boundedMax + headroom;
+	if (!(lo < hi)) hi = lo + 1;
+	const range = hi - lo;
 	const xNorm = (value: number) =>
 		Math.max(0, Math.min(1, (value - lo) / range));
 	return { lo, hi, xNorm, inScale, offScale };
@@ -414,7 +438,7 @@ export function planThresholdGaugeDomain(visual: TeamBridgeVisualThreshold): {
 
 /**
  * Plan the horizontal scale for a `bar` chart (Mode C-Stacked) with `> 3x`
- * off-scale threshold protection.
+ * off-scale threshold protection and explicit min/max off-scale partitioning.
  */
 export function planBarDomain(visual: TeamBridgeVisualBar): {
 	lo: number;
@@ -433,7 +457,25 @@ export function planBarDomain(visual: TeamBridgeVisualBar): {
 	const inScale: TeamBridgeVisualThresholdRule[] = [];
 	const offScale: OffScaleThreshold[] = [];
 
+	const hasExplicitBounds =
+		visual.min !== undefined &&
+		visual.max !== undefined &&
+		visual.min < visual.max;
+
 	for (const rule of thresholds) {
+		if (hasExplicitBounds) {
+			const min = visual.min as number;
+			const max = visual.max as number;
+			if (rule.value < min || rule.value > max) {
+				offScale.push({
+					rule,
+					direction: rule.value > max ? "up" : "down",
+				});
+			} else {
+				inScale.push(rule);
+			}
+			continue;
+		}
 		const dist =
 			rule.value > dataMax
 				? rule.value - dataMax
@@ -451,11 +493,16 @@ export function planBarDomain(visual: TeamBridgeVisualBar): {
 	}
 
 	const allVals = [...vals, ...inScale.map((rule) => rule.value)];
-	const lo = visual.min !== undefined ? visual.min : Math.min(0, ...allVals);
-	const rawMax =
-		visual.max !== undefined ? visual.max : Math.max(0, ...allVals);
-	const hi = rawMax === lo ? lo + 1 : rawMax;
-	const range = hi - lo || 1;
+	const lo =
+		visual.min !== undefined
+			? Math.min(visual.min, ...allVals)
+			: Math.min(0, ...allVals);
+	let hi =
+		visual.max !== undefined
+			? Math.max(visual.max, ...allVals)
+			: Math.max(0, ...allVals);
+	if (!(lo < hi)) hi = lo + 1;
+	const range = hi - lo;
 	const xNorm = (value: number) =>
 		Math.max(0, Math.min(1, (value - lo) / range));
 	return { lo, hi, xNorm, inScale, offScale };

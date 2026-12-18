@@ -13,6 +13,7 @@ import {
 	type HostSelection,
 	requestTextSelection,
 } from "@/features/session/components/selectable-message";
+import { inlineChartsContainerTouch } from "@/features/session/inline-chart-touch";
 import { exitTextSelection } from "@/features/session/text-selection";
 import { resetLocaleSource, setLocaleSource } from "@/i18n/locale";
 import type { AlertMeta } from "@/team-bridge/contract";
@@ -21,6 +22,7 @@ import { DirectionProvider } from "@/ui/direction";
 import { AlertCard } from "./alert-card";
 import { bridgeAlertCard } from "./alert-model";
 import vectors from "./alert-parser-vectors.json";
+import { BridgeVisualList } from "./bridge-visual";
 
 const state = vi.hoisted(() => ({
 	os: "web" as "web" | "ios" | "android",
@@ -29,6 +31,21 @@ const state = vi.hoisted(() => ({
 	togglePress: null as (() => void) | null,
 	toggleExpanded: undefined as boolean | undefined,
 	toggleMinHeight: undefined as number | undefined,
+	pressables: [] as Array<{
+		label?: string;
+		onPress?: () => void;
+		onLongPress?: () => void;
+		onTouchStart?: () => void;
+		minHeight?: number;
+	}>,
+	adjustables: [] as Array<{
+		label?: string;
+		onAccessibilityAction?: (event: {
+			nativeEvent: { actionName: string };
+		}) => void;
+		onTouchStart?: () => void;
+		ariaValueText?: string;
+	}>,
 	mountedInputs: new Map<
 		string,
 		{ value: string; editable?: boolean; multiline?: boolean }
@@ -83,20 +100,65 @@ vi.mock("react-native", async (importOriginal) => {
 					numberOfLines === undefined ? "none" : String(numberOfLines),
 			},
 		});
-	const ViewWithClasses = ({ className, ...props }: { className?: string }) =>
-		h(rn.View as ElementType, { ...props, dataSet: { classes: className } });
+	const ViewWithClasses = ({
+		className,
+		accessibilityRole,
+		accessibilityLabel,
+		onAccessibilityAction,
+		onTouchStart,
+		...props
+	}: {
+		className?: string;
+		accessibilityRole?: string;
+		accessibilityLabel?: string;
+		onAccessibilityAction?: (event: {
+			nativeEvent: { actionName: string };
+		}) => void;
+		onTouchStart?: () => void;
+		"aria-valuetext"?: string;
+	}) => {
+		if (accessibilityRole === "adjustable") {
+			state.adjustables.push({
+				label: accessibilityLabel,
+				onAccessibilityAction,
+				onTouchStart,
+				ariaValueText: props["aria-valuetext"],
+			});
+		}
+		return h(rn.View as ElementType, {
+			...props,
+			accessibilityRole,
+			accessibilityLabel,
+			onAccessibilityAction,
+			onTouchStart,
+			dataSet: { classes: className },
+		});
+	};
 	const PressableWithCapture = ({
 		className,
 		onPress,
+		onLongPress,
+		onTouchStart,
+		accessibilityLabel,
 		accessibilityState,
 		style,
 		...props
 	}: {
 		className?: string;
 		onPress?: () => void;
+		onLongPress?: () => void;
+		onTouchStart?: () => void;
+		accessibilityLabel?: string;
 		accessibilityState?: { expanded?: boolean };
 		style?: { minHeight?: number };
 	}) => {
+		state.pressables.push({
+			label: accessibilityLabel,
+			onPress,
+			onLongPress,
+			onTouchStart,
+			minHeight: style?.minHeight,
+		});
 		if (accessibilityState && "expanded" in accessibilityState) {
 			state.togglePress = onPress ?? null;
 			state.toggleExpanded = accessibilityState.expanded;
@@ -105,6 +167,9 @@ vi.mock("react-native", async (importOriginal) => {
 		return h(rn.Pressable as ElementType, {
 			...props,
 			onPress,
+			onLongPress,
+			onTouchStart,
+			accessibilityLabel,
 			accessibilityState,
 			style,
 			dataSet: { classes: className },
@@ -180,6 +245,9 @@ const BADGE =
 	/<div[^>]+data-classes="([^"]+)"[^>]*><(?:div|span)[^>]+data-classes="([^"]+)"[^>]*>([^<]+)<\/(?:div|span)><\/div>/g;
 const ANCHOR = /<a\b[^>]*>[\s\S]*?<\/a>/g;
 const NUMERIC_CLAMP_ATTR = /data-number-of-lines="[0-9]+"/;
+const PIECEWISE_GAP_PATH = /<path[^>]+d="M[^"]+ M[^"]+"/;
+const CURVE_PATH_COMMANDS = /<path[^>]+d="[^"]*[CcQqSs]/;
+const Y_TICK_TOP_PX = /top:(-?\d+(?:\.\d+)?)px/g;
 
 const hasSemanticFill = (classes: string) =>
 	classes
@@ -206,6 +274,8 @@ afterEach(() => {
 	state.togglePress = null;
 	state.toggleExpanded = undefined;
 	state.toggleMinHeight = undefined;
+	state.pressables.length = 0;
+	state.adjustables.length = 0;
 	state.mountedInputs.clear();
 	activeShim?.dispose();
 	activeShim = null;
@@ -485,6 +555,12 @@ describe("Zone 4 progressive disclosure toggle, single SelectableMessage, and ex
 	it("keeps a single SelectableMessage host registration on iOS across collapsed -> expand -> select -> collapse -> select", () => {
 		state.os = "ios";
 		activeShim = installDomShim();
+		// React 19 calls createElementNS when mounting <svg> inside createRoot.
+		const shimDoc = globalThis.document as unknown as {
+			createElement: (tag: string) => unknown;
+			createElementNS?: (ns: string, tag: string) => unknown;
+		};
+		shimDoc.createElementNS = (_ns, tag) => shimDoc.createElement(tag);
 		setLocaleSource(() => "en");
 
 		const sample4 = vectors.find(
@@ -867,8 +943,8 @@ describe("Zone 3.5 alert visuals (all 4 kinds, AX3, RTL, resolved de-escalation,
 		expect(html).toContain('stroke-dasharray="2 3"');
 		expect(html).toContain('fill-opacity="0.65"');
 		// Null gap creates two M commands (piecewise-linear, no cubic spline).
-		expect(html).toMatch(/<path[^>]+d="M[^"]+ M[^"]+"/);
-		expect(html).not.toMatch(/<path[^>]+d="[^"]*[CcQqSs]/);
+		expect(html).toMatch(PIECEWISE_GAP_PATH);
+		expect(html).not.toMatch(CURVE_PATH_COMMANDS);
 
 		// Sparse M-of-N series shows point markers without dense area fill, and
 		// off-scale threshold (> 3x span) renders an explicit off-scale note.
@@ -1076,6 +1152,12 @@ describe("Zone 3.5 alert visuals (all 4 kinds, AX3, RTL, resolved de-escalation,
 	it("renders visuals 0..1 inline, folds visuals 2..3 into Zone 4 well on surface, and keeps ONE SelectableMessage with copy-all visual summaries", () => {
 		state.os = "ios";
 		activeShim = installDomShim();
+		// React 19 calls createElementNS when mounting <svg> inside createRoot.
+		const shimDoc = globalThis.document as unknown as {
+			createElement: (tag: string) => unknown;
+			createElementNS?: (ns: string, tag: string) => unknown;
+		};
+		shimDoc.createElementNS = (_ns, tag) => shimDoc.createElement(tag);
 		setLocaleSource(() => "en");
 
 		const card = bridgeAlertCard({
@@ -1155,6 +1237,316 @@ describe("Zone 3.5 alert visuals (all 4 kinds, AX3, RTL, resolved de-escalation,
 
 		act(() => {
 			exitTextSelection(host.id);
+			root.unmount();
+		});
+	});
+
+	it("isolates ONLY numeric/operator values in Urdu RTL (D1), stacks B2 cleanly at AX3 (D2), keeps AX3 Y-tick clearance (D6), omits sunken bar tracks (D8), and drops inner border in Zone 4 well (D9)", () => {
+		// D1: Urdu RTL isolates ONLY the value inside localized threshold tags (never wraps Arabic words in \u2066...\u2069).
+		const urduThresholdHtml = renderHtml(
+			{
+				source: "alertmanager",
+				severity: "sev1",
+				status: "firing",
+				title: "Latency",
+				visuals: [
+					{
+						kind: "threshold",
+						title: "HTTP p99 latency",
+						unit: "s",
+						window: "15m",
+						current_value: 12.4,
+						breached_level: "critical",
+						thresholds: [
+							{ level: "warning", value: 6, operator: ">" },
+							{ level: "critical", value: 8, operator: ">" },
+						],
+					},
+					{
+						kind: "threshold",
+						title: "Two-stage rule",
+						unit: "s",
+						breached_level: "critical",
+						thresholds: [
+							{ level: "warning", value: 6, operator: ">" },
+							{ level: "critical", value: 8, operator: ">" },
+						],
+					},
+					{
+						kind: "threshold",
+						title: "Single-stage rule",
+						unit: "s",
+						breached_level: "critical",
+						thresholds: [{ level: "critical", value: 8, operator: ">" }],
+					},
+				],
+			},
+			{ locale: "ur" },
+		);
+		// Operator expression is isolated inside Urdu threshold label, while outer Urdu label is NOT wrapped in \u2066...\u2069.
+		expect(urduThresholdHtml).toContain("شدید \u2066&gt;8s\u2069");
+		expect(urduThresholdHtml).not.toContain("\u2066شدید");
+		expect(urduThresholdHtml).toContain("\u2066&gt;8s\u2069");
+
+		// D2: B2 Rule-Only stacks vertically at AX3 with max-w-full shrink on chips so nothing overflows.
+		const b2Ax3Html = renderHtml(
+			{
+				source: "alertmanager",
+				severity: "sev1",
+				status: "firing",
+				title: "Core latency",
+				visuals: [
+					{
+						kind: "threshold",
+						title: "HTTP p99 latency",
+						metric: "http_request_duration_seconds_p99",
+						unit: "s",
+						window: "15m",
+						breached_level: "critical",
+						thresholds: [{ level: "critical", value: 8, operator: ">" }],
+					},
+				],
+			},
+			{ effectiveScale: 2.0 },
+		);
+		expect(b2Ax3Html).toContain("flex-col items-stretch");
+		expect(b2Ax3Html).toContain("max-w-full shrink flex-row flex-wrap");
+
+		// D6: At AX3 (2.0x), Timeseries top Y-axis tick never gets a negative top offset.
+		const tsAx3Html = renderHtml(
+			{
+				source: "generic",
+				severity: "sev1",
+				status: "firing",
+				title: "Latency",
+				visuals: [
+					{
+						kind: "timeseries",
+						title: "p99 latency",
+						metric: "http_request_duration_seconds_p99",
+						unit: "s",
+						window: "15m",
+						timestamps: ["2026-12-13T15:25:00Z", "2026-12-13T15:30:00Z"],
+						series: [{ label: "p99", values: [4.2, 11.8] }],
+						thresholds: [{ level: "critical", value: 8, operator: ">" }],
+						current_value: 11.8,
+					},
+				],
+			},
+			{ effectiveScale: 2.0 },
+		);
+		const yTickMatches = [...tsAx3Html.matchAll(Y_TICK_TOP_PX)].map((m) =>
+			Number(m[1]),
+		);
+		expect(yTickMatches.length).toBeGreaterThan(0);
+		for (const top of yTickMatches) {
+			expect(top).toBeGreaterThanOrEqual(0);
+		}
+
+		// D8: BarVisual draws directly on surface with hairline baseline (never a solid sunken track rect).
+		const barHtml = renderHtml({
+			source: "grafana",
+			severity: "sev2",
+			status: "firing",
+			title: "Zone errors",
+			visuals: [
+				{
+					kind: "bar",
+					title: "5xx by zone",
+					unit: "%",
+					palette: "categorical",
+					items: [
+						{ label: "zone-a", value: 12 },
+						{ label: "zone-b", value: 45 },
+					],
+				},
+			],
+		});
+		expect(barHtml).not.toContain('fill="#ebe5d8"');
+		expect(barHtml).toContain("<line");
+
+		// D9: Folded Zone 4 visuals keep bg-surface without a redundant inner border.
+		setLocaleSource(() => "en");
+		const wellHtml = renderToStaticMarkup(
+			<DirectionProvider direction="ltr" locale="en">
+				<BridgeVisualList
+					visuals={[
+						{
+							kind: "metrics",
+							title: "Folded KPI",
+							stats: [{ label: "CPU", value: 88, unit: "%" }],
+						},
+					]}
+					locale="en"
+					inSunkenWell
+				/>
+			</DirectionProvider>,
+		);
+		expect(wellHtml).toContain(
+			'data-classes="min-w-0 rounded-xs bg-surface p-2.5"',
+		);
+		expect(wellHtml).not.toContain("border border-hairline bg-surface");
+	});
+
+	it("enforces 44pt touch targets (D4), non-duplicated B1/bar in-flow readouts (D3), null-point No data readout (D7), outside-tap dismissal (M1), and long-press forwarding (m3)", () => {
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+		state.os = "ios";
+		activeShim = installDomShim();
+		// React 19 calls createElementNS when mounting <svg> inside createRoot.
+		const shimDoc = globalThis.document as unknown as {
+			createElement: (tag: string) => unknown;
+			createElementNS?: (ns: string, tag: string) => unknown;
+		};
+		shimDoc.createElementNS = (_ns, tag) => shimDoc.createElement(tag);
+		setLocaleSource(() => "en");
+
+		const card = bridgeAlertCard({
+			origin: "integration",
+			thread_root_id: undefined,
+			body: "[SEV1] FIRING · Generic\nInteractive visuals",
+			alert_meta: {
+				source: "generic",
+				severity: "sev1",
+				status: "firing",
+				title: "Interactive visuals",
+				visuals: [
+					{
+						kind: "timeseries",
+						title: "Latency with gap",
+						unit: "s",
+						labels: ["10:00", "10:05", "10:10"],
+						series: [{ label: "p99", values: [4.2, null, 9.8] }],
+						thresholds: [{ level: "critical", value: 8, operator: ">" }],
+					},
+					{
+						kind: "threshold",
+						title: "API p99",
+						unit: "s",
+						current_value: 9.2,
+						breached_level: "critical",
+						thresholds: [
+							{ level: "warning", value: 6, operator: ">" },
+							{ level: "critical", value: 8, operator: ">" },
+						],
+					},
+					{
+						kind: "bar",
+						title: "Zone load",
+						unit: "%",
+						items: [
+							{ label: "zone-a", value: 40 },
+							{ label: "zone-b", value: 88 },
+						],
+						thresholds: [{ level: "critical", value: 80, operator: ">" }],
+					},
+				],
+			},
+		});
+		if (!card) throw new Error("interactive alert must project");
+
+		const onLongPress = vi.fn();
+		const host: HostSelection = {
+			id: "team-bridge:timeline:bcm_interactive",
+			onLongPress,
+			accessibility: {},
+		};
+		const root = createRoot(
+			activeShim.container as Parameters<typeof createRoot>[0],
+		);
+		act(() => {
+			root.render(<AlertCard card={card} host={host} locale="en" />);
+		});
+
+		// Expand Zone 4 so the 3rd visual (BarVisual) mounts as well.
+		act(() => {
+			state.togglePress?.();
+		});
+
+		// D10: zero pointerEvents deprecation warnings.
+		const pointerEventsWarnings = warnSpy.mock.calls.filter((call) =>
+			String(call[0]).includes("pointerEvents"),
+		);
+		expect(pointerEventsWarnings).toHaveLength(0);
+		warnSpy.mockRestore();
+
+		// D7: Stepping onto index 1 (null gap) announces and renders "No data" (never reverts to resting summary).
+		const tsAdjustable = state.adjustables.at(-1);
+		expect(tsAdjustable).toBeDefined();
+		act(() => {
+			tsAdjustable?.onAccessibilityAction?.({
+				nativeEvent: { actionName: "increment" },
+			});
+		});
+		act(() => {
+			state.adjustables.at(-1)?.onAccessibilityAction?.({
+				nativeEvent: { actionName: "increment" },
+			});
+		});
+		const afterNullStep = stubTreeText(activeShim.container);
+		expect(afterNullStep).toContain("No data");
+		expect(state.adjustables.at(-1)?.ariaValueText).toContain("10:05, No data");
+
+		// Outside tap via inlineChartsContainerTouch() clears pinned timeseries readout.
+		act(() => {
+			inlineChartsContainerTouch();
+		});
+		expect(state.adjustables.at(-1)?.ariaValueText).toBe(
+			"Latency with gap: 3 points",
+		);
+
+		// D3 + D4 + M1 + m3: B1 bullet gauge meets 44pt floor, forwards onLongPress,
+		// opens non-duplicated in-flow readout, and dismisses on outside container touch.
+		const gaugePressable = state.pressables.find((p) =>
+			p.label?.startsWith("API p99:"),
+		);
+		expect(gaugePressable?.minHeight).toBeGreaterThanOrEqual(44);
+		gaugePressable?.onLongPress?.();
+		expect(onLongPress).toHaveBeenCalledTimes(1);
+		act(() => {
+			gaugePressable?.onTouchStart?.();
+			gaugePressable?.onPress?.();
+		});
+		const gaugeOpenText = stubTreeText(activeShim.container);
+		expect(gaugeOpenText).toContain("Current");
+		expect(gaugeOpenText).toContain("Warning");
+		expect(gaugeOpenText).toContain(">6s");
+		expect(gaugeOpenText).toContain("Critical");
+		expect(gaugeOpenText).toContain(">8s");
+		expect(gaugeOpenText).not.toContain("Warn >6s6s");
+		// First container touch consumes the same-touch flag set by onTouchStart;
+		// the next outside touch dismisses the pinned readout.
+		act(() => {
+			inlineChartsContainerTouch();
+		});
+		expect(stubTreeText(activeShim.container)).toContain("Current");
+		act(() => {
+			inlineChartsContainerTouch();
+		});
+		expect(stubTreeText(activeShim.container)).not.toContain("Current");
+
+		// D4 + M1 + m3: BarVisual rows meet 44pt floor, forward onLongPress,
+		// open in-flow readout on the last row, and dismiss on outside touch.
+		const lastBarRow = state.pressables.find((p) => p.label === "zone-b, 88%");
+		expect(lastBarRow?.minHeight).toBeGreaterThanOrEqual(44);
+		lastBarRow?.onLongPress?.();
+		expect(onLongPress).toHaveBeenCalledTimes(2);
+		act(() => {
+			lastBarRow?.onTouchStart?.();
+			lastBarRow?.onPress?.();
+		});
+		const barOpenText = stubTreeText(activeShim.container);
+		expect(barOpenText).toContain("Current");
+		expect(barOpenText).toContain("88%");
+		expect(barOpenText).toContain(">80%");
+		act(() => {
+			inlineChartsContainerTouch();
+		});
+		act(() => {
+			inlineChartsContainerTouch();
+		});
+		expect(stubTreeText(activeShim.container)).not.toContain("Current");
+
+		act(() => {
 			root.unmount();
 		});
 	});

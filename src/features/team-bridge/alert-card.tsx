@@ -281,6 +281,7 @@ function AlertSelectableBody({
 					visuals={inlineVisuals}
 					locale={locale}
 					resolved={resolved}
+					onLongPress={host?.onLongPress}
 				/>
 			) : null}
 
@@ -342,6 +343,7 @@ function AlertSelectableBody({
 									locale={locale}
 									resolved={resolved}
 									inSunkenWell
+									onLongPress={host?.onLongPress}
 								/>
 							) : null}
 							{card.labels.length > 0 ? (

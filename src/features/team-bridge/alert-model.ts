@@ -18,6 +18,7 @@ import {
 	verifyAlertLink,
 } from "./alert-parser";
 import { extractFallbackAlertVisuals } from "./alert-visuals-extractor";
+import { sanitizeVisualThresholds } from "./bridge-visual-model";
 
 export type { AlertContextData, AlertLabel, AlertTextRun, TeamBridgeVisual };
 export { shortFingerprint };
@@ -137,8 +138,17 @@ function sanitizeVisual(visual: TeamBridgeVisual): TeamBridgeVisual | null {
 				?.map((l) => sanitizeSingleLine(l) ?? "")
 				.filter((l) => l.length > 0);
 			if (visual.labels && labels?.length !== visual.labels.length) return null;
-			const timestamps = visual.timestamps?.map(
-				(ts) => sanitizeSingleLine(ts) ?? ts,
+			const timestamps = visual.timestamps
+				?.map((ts) => sanitizeSingleLine(ts) ?? "")
+				.filter((ts) => ts.length > 0);
+			if (
+				visual.timestamps &&
+				timestamps?.length !== visual.timestamps.length
+			) {
+				return null;
+			}
+			const thresholds = sanitizeVisualThresholds(
+				visual.thresholds?.map(sanitizeThresholdRule),
 			);
 			return {
 				kind: "timeseries",
@@ -147,9 +157,7 @@ function sanitizeVisual(visual: TeamBridgeVisual): TeamBridgeVisual | null {
 				...(labels ? { labels } : {}),
 				series,
 				...(visual.sparse ? { sparse: true } : {}),
-				...(visual.thresholds?.length
-					? { thresholds: visual.thresholds.map(sanitizeThresholdRule) }
-					: {}),
+				...(thresholds.length > 0 ? { thresholds } : {}),
 				...(visual.current_value !== undefined
 					? { current_value: visual.current_value }
 					: {}),
@@ -161,7 +169,9 @@ function sanitizeVisual(visual: TeamBridgeVisual): TeamBridgeVisual | null {
 			};
 		}
 		case "threshold": {
-			const thresholds = visual.thresholds.map(sanitizeThresholdRule);
+			const thresholds = sanitizeVisualThresholds(
+				visual.thresholds.map(sanitizeThresholdRule),
+			);
 			if (thresholds.length === 0) return null;
 			return {
 				kind: "threshold",
@@ -190,15 +200,16 @@ function sanitizeVisual(visual: TeamBridgeVisual): TeamBridgeVisual | null {
 				})
 				.filter((item): item is NonNullable<typeof item> => item !== null);
 			if (items.length === 0) return null;
+			const thresholds = sanitizeVisualThresholds(
+				visual.thresholds?.map(sanitizeThresholdRule),
+			);
 			return {
 				kind: "bar",
 				...common,
 				items,
 				...(visual.orientation ? { orientation: visual.orientation } : {}),
 				...(visual.palette ? { palette: visual.palette } : {}),
-				...(visual.thresholds?.length
-					? { thresholds: visual.thresholds.map(sanitizeThresholdRule) }
-					: {}),
+				...(thresholds.length > 0 ? { thresholds } : {}),
 				...(visual.min !== undefined ? { min: visual.min } : {}),
 				...(visual.max !== undefined ? { max: visual.max } : {}),
 			};
@@ -306,7 +317,7 @@ export function formatAlertVisualPlainSummary(
 					const val = formatPlainValue(stat.value, stat.unit ?? visual.unit);
 					const delta =
 						stat.delta !== undefined
-							? ` (${stat.delta >= 0 ? "+" : ""}${formatPlainValue(stat.delta, stat.unit ?? visual.unit)}${stat.delta_label ? ` ${stat.delta_label}` : ""})`
+							? ` (${stat.delta > 0 ? "+" : ""}${formatPlainValue(stat.delta, stat.unit ?? visual.unit)}${stat.delta_label ? ` ${stat.delta_label}` : ""})`
 							: stat.delta_label
 								? ` (${stat.delta_label})`
 								: "";

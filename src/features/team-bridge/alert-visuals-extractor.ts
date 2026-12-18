@@ -483,6 +483,16 @@ function extractDatadog(
 	const currentVal = parseFiniteNumber(currentDeltaMatch?.[1]);
 	const currentUnit = normalizeCanonicalUnit(currentDeltaMatch?.[2]);
 
+	const alignValueToUnit = (
+		value: number | undefined,
+		fromUnit: string,
+		targetUnit: string,
+	): number | undefined => {
+		if (value === undefined) return undefined;
+		if (!fromUnit || !targetUnit || fromUnit === targetUnit) return value;
+		return convertCompatibleUnit(value, fromUnit, targetUnit);
+	};
+
 	// 1. Datadog change monitor
 	const changeMatch = DD_CHANGE_RE.exec(summary);
 	if (changeMatch) {
@@ -490,7 +500,9 @@ function extractDatadog(
 		const window = normalizeWindowToken(changeMatch[2]);
 		const operator = phraseToOperator(changeMatch[3] ?? ">");
 		const thresholdValue = parseFiniteNumber(changeMatch[4]);
-		const unit = normalizeCanonicalUnit(changeMatch[5]) || currentUnit;
+		const evalUnit = normalizeCanonicalUnit(changeMatch[5]);
+		const unit = evalUnit || currentUnit;
+		const alignedCurrent = alignValueToUnit(currentVal, currentUnit, unit);
 		if (metric && thresholdValue !== undefined) {
 			const thresholds: TeamBridgeVisualThresholdRule[] = [
 				{ level: "critical", value: thresholdValue, operator },
@@ -500,8 +512,8 @@ function extractDatadog(
 				metric,
 				window,
 				unit: unit || undefined,
-				current_value: currentVal,
-				breached_level: inferBreachedLevel(input, thresholds, currentVal),
+				current_value: alignedCurrent,
+				breached_level: inferBreachedLevel(input, thresholds, alignedCurrent),
 				thresholds,
 				...(unit === "%" ? { min: 0, max: 100 } : {}),
 			});
@@ -514,16 +526,20 @@ function extractDatadog(
 		const metric = sanitizeSingleLine(evalMatch[1]);
 		const operator = phraseToOperator(evalMatch[2] ?? ">");
 		const thresholdValue = parseFiniteNumber(evalMatch[3]);
-		const unit = normalizeCanonicalUnit(evalMatch[4]) || currentUnit;
+		const evalUnit = normalizeCanonicalUnit(evalMatch[4]);
+		const unit = evalUnit || currentUnit;
+		const alignedCurrent = alignValueToUnit(currentVal, currentUnit, unit);
 		const window = normalizeWindowToken(evalMatch[5]);
 		if (metric && thresholdValue !== undefined) {
 			const thresholds: TeamBridgeVisualThresholdRule[] = [];
 			const warnKv = DD_WARN_KV_LINE_RE.exec(summary);
-			const warnVal = parseFiniteNumber(warnKv?.[2]);
-			if (warnVal !== undefined) {
+			const warnRawVal = parseFiniteNumber(warnKv?.[2]);
+			const warnUnit = normalizeCanonicalUnit(warnKv?.[3]);
+			const alignedWarn = alignValueToUnit(warnRawVal, warnUnit, unit);
+			if (alignedWarn !== undefined) {
 				thresholds.push({
 					level: "warning",
-					value: warnVal,
+					value: alignedWarn,
 					operator: warnKv?.[1] ? phraseToOperator(warnKv[1]) : operator,
 				});
 			}
@@ -536,8 +552,12 @@ function extractDatadog(
 				metric,
 				window,
 				unit: unit || undefined,
-				current_value: currentVal,
-				breached_level: inferBreachedLevel(input, validThresholds, currentVal),
+				current_value: alignedCurrent,
+				breached_level: inferBreachedLevel(
+					input,
+					validThresholds,
+					alignedCurrent,
+				),
 				thresholds: validThresholds,
 				...(unit === "%" ? { min: 0, max: 100 } : {}),
 			});
@@ -548,25 +568,26 @@ function extractDatadog(
 	const critKv = DD_CRIT_KV_LINE_RE.exec(summary);
 	const warnKv = DD_WARN_KV_LINE_RE.exec(summary);
 	if (critKv || warnKv) {
+		const critRawVal = parseFiniteNumber(critKv?.[2]);
+		const critUnit = normalizeCanonicalUnit(critKv?.[3]);
+		const warnRawVal = parseFiniteNumber(warnKv?.[2]);
+		const warnUnit = normalizeCanonicalUnit(warnKv?.[3]);
+		const unit = critUnit || warnUnit || currentUnit;
+		const alignedCurrent = alignValueToUnit(currentVal, currentUnit, unit);
 		const thresholds: TeamBridgeVisualThresholdRule[] = [];
-		let unit = currentUnit;
-		const warnVal = parseFiniteNumber(warnKv?.[2]);
-		if (warnVal !== undefined) {
-			const wUnit = normalizeCanonicalUnit(warnKv?.[3]);
-			if (!unit && wUnit) unit = wUnit;
+		const alignedWarn = alignValueToUnit(warnRawVal, warnUnit, unit);
+		if (alignedWarn !== undefined) {
 			thresholds.push({
 				level: "warning",
-				value: warnVal,
+				value: alignedWarn,
 				operator: warnKv?.[1] ? phraseToOperator(warnKv[1]) : ">",
 			});
 		}
-		const critVal = parseFiniteNumber(critKv?.[2]);
-		if (critVal !== undefined) {
-			const cUnit = normalizeCanonicalUnit(critKv?.[3]);
-			if (!unit && cUnit) unit = cUnit;
+		const alignedCrit = alignValueToUnit(critRawVal, critUnit, unit);
+		if (alignedCrit !== undefined) {
 			thresholds.push({
 				level: "critical",
-				value: critVal,
+				value: alignedCrit,
 				operator: critKv?.[1] ? phraseToOperator(critKv[1]) : ">",
 			});
 		}
@@ -574,8 +595,8 @@ function extractDatadog(
 			return buildThresholdVisual({
 				title: cleanTitle || "Alert threshold",
 				unit: unit || undefined,
-				current_value: currentVal,
-				breached_level: inferBreachedLevel(input, thresholds, currentVal),
+				current_value: alignedCurrent,
+				breached_level: inferBreachedLevel(input, thresholds, alignedCurrent),
 				thresholds,
 				...(unit === "%" ? { min: 0, max: 100 } : {}),
 			});
@@ -623,12 +644,17 @@ function extractDatadog(
 		stageThresholds.length > 0 &&
 		hasConsistentThresholdDirection(stageThresholds)
 	) {
+		const alignedCurrent = alignValueToUnit(currentVal, currentUnit, stageUnit);
 		return buildThresholdVisual({
 			title: cleanTitle || "Alert threshold",
 			unit: stageUnit || undefined,
 			window: stageWindow,
-			current_value: currentVal,
-			breached_level: inferBreachedLevel(input, stageThresholds, currentVal),
+			current_value: alignedCurrent,
+			breached_level: inferBreachedLevel(
+				input,
+				stageThresholds,
+				alignedCurrent,
+			),
 			thresholds: stageThresholds,
 			...(stageUnit === "%" ? { min: 0, max: 100 } : {}),
 		});
@@ -709,11 +735,13 @@ function extractLineZeroSummary(
 		const window = normalizeWindowToken(verbMatch[5]);
 		// Reject bare unpunctuated 7+ digit IDs (e.g. account/monitor IDs) and
 		// ISO-date fragments when no explicit unit is present.
+		const numSearchStart =
+			(verbMatch[1]?.length ?? 0) + (verbMatch[2]?.length ?? 0);
+		const numOffset = line0.indexOf(rawNum, numSearchStart);
 		const looksLikeBareId =
 			!explicitUnit && BARE_LONG_ID_RE.test(rawNum) && !rawNum.includes(",");
-		const looksLikeDate = ISO_DATE_PREFIX_RE.test(
-			line0.slice(line0.indexOf(rawNum)),
-		);
+		const looksLikeDate =
+			numOffset >= 0 && ISO_DATE_PREFIX_RE.test(line0.slice(numOffset));
 		if (metric && thrVal !== undefined && !looksLikeBareId && !looksLikeDate) {
 			const thresholds: TeamBridgeVisualThresholdRule[] = [
 				{ level: "critical", value: thrVal, operator },

@@ -818,9 +818,13 @@ describe("Team Bridge alert projection", () => {
 		);
 		expect(active?.visuals).toHaveLength(1);
 		expect(active?.suppressDuplicateConciseSummary).toBe(true);
-		expect(formatAlertVisualPlainSummary(active!.visuals[0]!)).toBe(
-			"HTTP p99 latency: Crit >8s (15m)",
-		);
+		const firstVisual = active?.visuals[0];
+		expect(firstVisual).toBeDefined();
+		if (firstVisual) {
+			expect(formatAlertVisualPlainSummary(firstVisual)).toBe(
+				"HTTP p99 latency: Crit >8s (15m)",
+			);
+		}
 
 		const withheld = bridgeAlertCard(
 			messageSchema.parse({
@@ -835,5 +839,101 @@ describe("Team Bridge alert projection", () => {
 			{ bodyWithheld: true },
 		);
 		expect(withheld?.visuals).toEqual([]);
+	});
+
+	it("rejects malformed numeric bounds/operators per-element via Zod fail-soft without corrupting valid siblings", () => {
+		const parsed = messageSchema.parse({
+			...base,
+			body: "[SEV2] FIRING · Generic\nMalformed visual elements",
+			alert_meta: {
+				source: "generic",
+				severity: "sev2",
+				status: "firing",
+				visuals: [
+					// NaN current_value must reject this element (not silently downgrade to B2)
+					{
+						kind: "threshold",
+						title: "Bad current",
+						current_value: Number.NaN,
+						thresholds: [{ level: "critical", value: 10, operator: ">" }],
+					},
+					// Out-of-safe-range min bound must reject this element
+					{
+						kind: "bar",
+						title: "Huge min",
+						min: 1e20,
+						items: [{ label: "a", value: 5 }],
+					},
+					// Invalid operator must reject this element
+					{
+						kind: "threshold",
+						title: "Bad op",
+						thresholds: [{ level: "critical", value: 10, operator: "~=" }],
+					},
+					// Out-of-safe-range delta must reject this element
+					{
+						kind: "metrics",
+						title: "Bad delta",
+						stats: [{ label: "Err", value: 5, delta: 1e20 }],
+					},
+					// Valid sibling survives cleanly
+					{
+						kind: "metrics",
+						title: "Valid KPI",
+						stats: [{ label: "Error rate", value: 2.5, unit: "%", delta: 0 }],
+					},
+				],
+			},
+		});
+		expect(parsed.alert_meta?.visuals).toHaveLength(1);
+		expect(parsed.alert_meta?.visuals?.[0]?.title).toBe("Valid KPI");
+		const card = bridgeAlertCard(parsed);
+		expect(card?.visuals).toHaveLength(1);
+		const kpi = card?.visuals[0];
+		expect(kpi).toBeDefined();
+		// Zero delta formats as "0%" without a leading "+".
+		if (kpi) {
+			expect(formatAlertVisualPlainSummary(kpi)).toBe(
+				"Valid KPI: Error rate 2.5% (0%)",
+			);
+		}
+	});
+
+	it("drops contradictory threshold-only visuals and blank-axis timeseries in alert-model so Zone 3 is never suppressed", () => {
+		const contradictory = projection(
+			{
+				source: "generic",
+				severity: "sev2",
+				status: "firing",
+				visuals: [
+					{
+						kind: "threshold",
+						title: "Broken rule",
+						thresholds: [
+							{ level: "warning", value: 90, operator: ">" },
+							{ level: "critical", value: 50, operator: ">" },
+						],
+					},
+					{
+						kind: "threshold",
+						title: "Opposite ops",
+						thresholds: [
+							{ level: "warning", value: 10, operator: "<" },
+							{ level: "critical", value: 20, operator: ">" },
+						],
+					},
+					{
+						kind: "timeseries",
+						title: "Blank axis",
+						labels: ["\u0000\u0001", "   "],
+						series: [{ label: "s", values: [1, 2] }],
+					},
+				],
+			},
+			"[SEV2] FIRING · Generic\nBroken rule\nKeep this summary visible",
+		);
+		expect(contradictory?.visuals).toEqual([]);
+		expect(contradictory?.suppressDuplicateConciseSummary).toBe(false);
+		expect(contradictory?.conciseSummaryText).toBe("Keep this summary visible");
 	});
 });

@@ -127,4 +127,104 @@ describe("Shared golden alert visuals vectors (alert-visuals-vectors.json)", () 
 			},
 		]);
 	});
+
+	it("converts compatible Datadog units (ms/s), drops cross-family mixes, and handles non-BMP prefixes safely", () => {
+		// Compatible units in Datadog eval clause: 1500ms current vs 1s threshold -> 1.5s vs 1s
+		const ddEval = extractFallbackAlertVisuals({
+			source: "datadog",
+			severity: "sev2",
+			status: "firing",
+			title: "API latency",
+			summary:
+				"**http.latency** over **env:prod** was **> 1s** during the **last 5m**\nCurrent value: 1500ms",
+		});
+		expect(ddEval).toEqual([
+			{
+				kind: "threshold",
+				title: "http.latency",
+				metric: "http.latency",
+				unit: "s",
+				window: "5m",
+				current_value: 1.5,
+				breached_level: "critical",
+				thresholds: [{ level: "critical", value: 1, operator: ">" }],
+			},
+		]);
+
+		// Compatible units in Datadog KV + two-stage: current 1500ms, warn 800ms, crit 1s
+		const ddKv = extractFallbackAlertVisuals({
+			source: "datadog",
+			severity: "sev1",
+			status: "firing",
+			title: "DB query latency",
+			summary:
+				"Current value: 1500ms\nWarning threshold: > 800ms\nCritical threshold: > 1s",
+		});
+		expect(ddKv).toEqual([
+			{
+				kind: "threshold",
+				title: "DB query latency",
+				unit: "s",
+				current_value: 1.5,
+				breached_level: "critical",
+				thresholds: [
+					{ level: "warning", value: 0.8, operator: ">" },
+					{ level: "critical", value: 1, operator: ">" },
+				],
+			},
+		]);
+
+		// Cross-family unit mix (ms vs %) drops incompatible current_value rather than mixing scales.
+		const ddCross = extractFallbackAlertVisuals({
+			source: "datadog",
+			severity: "sev2",
+			status: "firing",
+			title: "Mixed monitor",
+			summary:
+				"**http.errors** over **env:prod** was **> 5%** during the **last 5m**\nCurrent value: 250ms",
+		});
+		expect(ddCross).toEqual([
+			{
+				kind: "threshold",
+				title: "http.errors",
+				metric: "http.errors",
+				unit: "%",
+				window: "5m",
+				min: 0,
+				max: 100,
+				breached_level: "critical",
+				thresholds: [{ level: "critical", value: 5, operator: ">" }],
+			},
+		]);
+
+		// Non-BMP surrogate pair before a P4b breach verb clause keeps UTF-16 index alignment.
+		const surrogatePrefix = extractFallbackAlertVisuals({
+			source: "generic",
+			severity: "sev2",
+			status: "firing",
+			title: "Error rate",
+			summary: "\u{1D400} checkout error rate exceeded 5%",
+		});
+		expect(surrogatePrefix).toEqual([
+			{
+				kind: "threshold",
+				title: "\u{1D400} checkout error rate",
+				unit: "%",
+				min: 0,
+				max: 100,
+				breached_level: "critical",
+				thresholds: [{ level: "critical", value: 5, operator: ">" }],
+			},
+		]);
+
+		// Surrogate pair before an ISO date still ignores the date year as a threshold.
+		const surrogateIsoDate = extractFallbackAlertVisuals({
+			source: "generic",
+			severity: "sev2",
+			status: "firing",
+			title: "Release notice",
+			summary: "\u{1D400} incident exceeded 2026-12-13 window",
+		});
+		expect(surrogateIsoDate).toEqual([]);
+	});
 });

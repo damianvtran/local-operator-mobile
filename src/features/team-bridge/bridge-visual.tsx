@@ -19,6 +19,7 @@
 
 import {
 	Fragment,
+	type RefObject,
 	useCallback,
 	useEffect,
 	useId,
@@ -107,7 +108,13 @@ type VisualPaint = {
 	resolved: boolean;
 };
 
-type TooltipRow = { color?: string; label?: string; value: string };
+type TooltipRow = {
+	color?: string;
+	label?: string;
+	value: string;
+	/** Set true for localized prose (e.g. "No data") that should not be LTR-isolated. */
+	localized?: boolean;
+};
 type TooltipContent = { title?: string; rows: TooltipRow[]; notes?: string[] };
 
 const WRAP: TextStyle | undefined =
@@ -118,9 +125,58 @@ const DEFAULT_PLOT_WIDTH = 300;
 const SCRUB_SLOP = 8;
 const BAR_INLINE_LIMIT = 6;
 const DIM_OPACITY = 0.45;
+const TOUCH_TARGET_MIN = 44;
 
 const snap = (n: number) => Math.round(n) + 0.5;
 const metaLine = (fontScale: number) => lineBoxPt("meta", fontScale);
+
+/** Web outside-click dismiss shared by every interactive visual (X7). */
+function useWebOutsideDismiss(
+	ref: RefObject<View | null>,
+	active: boolean,
+	onDismiss: () => void,
+) {
+	useEffect(() => {
+		if (Platform.OS !== "web" || !active) return;
+		const node = ref.current as unknown as {
+			contains?: (target: unknown) => boolean;
+			ownerDocument?: {
+				addEventListener: (
+					name: string,
+					fn: (event: { target: unknown }) => void,
+				) => void;
+				removeEventListener: (
+					name: string,
+					fn: (event: { target: unknown }) => void,
+				) => void;
+			};
+		} | null;
+		const doc = node?.ownerDocument;
+		if (!node?.contains || !doc) return;
+		const onDown = (event: { target: unknown }) => {
+			if (!node.contains?.(event.target)) onDismiss();
+		};
+		doc.addEventListener("pointerdown", onDown);
+		return () => doc.removeEventListener("pointerdown", onDown);
+	}, [ref, active, onDismiss]);
+}
+
+function useNotifyActive(
+	active: boolean,
+	onActiveChange?: (active: boolean) => void,
+) {
+	const cbRef = useRef(onActiveChange);
+	cbRef.current = onActiveChange;
+	useEffect(() => {
+		cbRef.current?.(active);
+	}, [active]);
+	useEffect(
+		() => () => {
+			cbRef.current?.(false);
+		},
+		[],
+	);
+}
 
 function isolateLtr(value: string): string {
 	return `\u2066${value}\u2069`;
@@ -219,16 +275,24 @@ function toneBarColor(
 	}
 }
 
+/**
+ * Format a localized threshold tag, isolating ONLY the numeric/operator
+ * expression in an LTR isolate (`\u2066...\u2069`) before interpolating into
+ * translated copy so Arabic-script RTL locales (Urdu) never mirror `>` ↔ `<`
+ * or detach `%` from the number (UAX#9 W2/N1).
+ */
 function formatThresholdTag(
 	rule: TeamBridgeVisualThresholdRule,
 	unit: string | undefined,
 	locale: string,
 	includeOperator = false,
+	rtl = false,
 ): string {
-	const value = formatThresholdExpression(rule, unit, locale, {
+	const rawValue = formatThresholdExpression(rule, unit, locale, {
 		compact: true,
 		includeOperator,
 	});
+	const value = maybeLtr(rawValue, rtl);
 	if (rule.label) return `${rule.label} ${value}`;
 	switch (rule.level) {
 		case "critical":
@@ -240,13 +304,30 @@ function formatThresholdTag(
 	}
 }
 
+/** Localized tier/rule name alone (without the numeric threshold value) for
+ * two-column tooltip/readout rows so values are never duplicated. */
+function thresholdTierLabel(rule: TeamBridgeVisualThresholdRule): string {
+	if (rule.label) return rule.label;
+	switch (rule.level) {
+		case "critical":
+			return t("mobile.team_bridge.alert.visual_breach_critical");
+		case "warning":
+			return t("mobile.team_bridge.alert.visual_breach_warning");
+		default:
+			return t("mobile.team_bridge.alert.visual_threshold_target", {
+				value: "",
+			}).trim();
+	}
+}
+
 function formatOffScaleTag(
 	entry: OffScaleThreshold,
 	unit: string | undefined,
 	locale: string,
+	rtl = false,
 ): string {
 	const arrow = entry.direction === "up" ? "↑" : "↓";
-	const base = formatThresholdTag(entry.rule, unit, locale, false);
+	const base = formatThresholdTag(entry.rule, unit, locale, false, rtl);
 	return `${arrow} ${t("mobile.team_bridge.alert.visual_off_scale", { label: base })}`;
 }
 
@@ -288,7 +369,13 @@ function ThresholdKeyRow({
 		<View className="min-w-0 flex-row flex-wrap items-center gap-x-3 gap-y-1">
 			{inScale.map((rule, index) => {
 				const color = thresholdColor(rule.level, paint.colors, paint.resolved);
-				const label = formatThresholdTag(rule, unit, paint.locale, true);
+				const label = formatThresholdTag(
+					rule,
+					unit,
+					paint.locale,
+					true,
+					paint.rtl,
+				);
 				return (
 					<View
 						key={`in-${index}`}
@@ -303,7 +390,7 @@ function ThresholdKeyRow({
 							{...paint.directionProps}
 							style={[WRAP, paint.directionStyle]}
 						>
-							{maybeLtr(label, paint.rtl)}
+							{label}
 						</Text>
 					</View>
 				);
@@ -314,7 +401,7 @@ function ThresholdKeyRow({
 					paint.colors,
 					paint.resolved,
 				);
-				const label = formatOffScaleTag(entry, unit, paint.locale);
+				const label = formatOffScaleTag(entry, unit, paint.locale, paint.rtl);
 				return (
 					<View
 						key={`off-${index}`}
@@ -329,7 +416,7 @@ function ThresholdKeyRow({
 							{...paint.directionProps}
 							style={[WRAP, paint.directionStyle]}
 						>
-							{maybeLtr(label, paint.rtl)}
+							{label}
 						</Text>
 					</View>
 				);
@@ -338,6 +425,77 @@ function ThresholdKeyRow({
 	);
 }
 
+function VisualTooltipRows({
+	content,
+	paint,
+}: {
+	content: TooltipContent;
+	paint: VisualPaint;
+}) {
+	return (
+		<>
+			{content.title ? (
+				<Text
+					className="text-meta text-ink-muted"
+					numberOfLines={2}
+					{...paint.directionProps}
+					style={[WRAP, paint.directionStyle]}
+				>
+					{content.title}
+				</Text>
+			) : null}
+			{content.rows.map((row, index) => (
+				<View key={index} className="min-w-0 flex-row items-center gap-2">
+					{row.color ? (
+						<View
+							style={{
+								width: 8,
+								height: 8,
+								borderRadius: 2,
+								backgroundColor: row.color,
+							}}
+						/>
+					) : null}
+					{row.label ? (
+						<Text
+							className="min-w-0 shrink text-meta text-ink-muted"
+							numberOfLines={1}
+							{...paint.directionProps}
+							style={paint.directionStyle}
+						>
+							{row.label}
+						</Text>
+					) : null}
+					<Text
+						className={cx(
+							"ms-auto shrink-0 text-meta tabular-nums",
+							row.localized
+								? "font-medium text-ink-muted"
+								: "font-semibold text-ink",
+						)}
+						{...paint.directionProps}
+						style={paint.directionStyle}
+					>
+						{row.localized ? row.value : maybeLtr(row.value, paint.rtl)}
+					</Text>
+				</View>
+			))}
+			{content.notes?.map((note, index) => (
+				<Text
+					key={index}
+					className="text-meta text-ink-muted"
+					numberOfLines={2}
+					{...paint.directionProps}
+					style={[WRAP, paint.directionStyle]}
+				>
+					{note}
+				</Text>
+			))}
+		</>
+	);
+}
+
+/** Floating plot-bounded tooltip used inside `TimeseriesVisual`. */
 function VisualTooltip({
 	content,
 	anchor,
@@ -364,7 +522,6 @@ function VisualTooltip({
 	});
 	return (
 		<View
-			pointerEvents="none"
 			onLayout={({ nativeEvent: { layout } }: LayoutChangeEvent) =>
 				setSize((current) =>
 					current?.width === layout.width && current.height === layout.height
@@ -377,6 +534,8 @@ function VisualTooltip({
 					position: "absolute",
 					left: place.left,
 					top: place.top,
+					zIndex: 20,
+					pointerEvents: "none",
 					maxWidth: Math.min(248, Math.max(120, boxWidth - 8)),
 					backgroundColor: paint.colors.elevated,
 					borderRadius: 6,
@@ -387,58 +546,30 @@ function VisualTooltip({
 				shadow ?? undefined,
 			]}
 		>
-			{content.title ? (
-				<Text
-					className="text-meta text-ink-muted"
-					numberOfLines={2}
-					{...paint.directionProps}
-					style={[WRAP, paint.directionStyle]}
-				>
-					{content.title}
-				</Text>
-			) : null}
-			{content.rows.map((row, index) => (
-				<View key={index} className="flex-row items-center gap-2">
-					{row.color ? (
-						<View
-							style={{
-								width: 8,
-								height: 8,
-								borderRadius: 2,
-								backgroundColor: row.color,
-							}}
-						/>
-					) : null}
-					{row.label ? (
-						<Text
-							className="shrink text-meta text-ink-muted"
-							numberOfLines={1}
-							{...paint.directionProps}
-							style={paint.directionStyle}
-						>
-							{row.label}
-						</Text>
-					) : null}
-					<Text
-						className="ms-auto text-meta font-semibold tabular-nums text-ink"
-						{...paint.directionProps}
-						style={paint.directionStyle}
-					>
-						{maybeLtr(row.value, paint.rtl)}
-					</Text>
-				</View>
-			))}
-			{content.notes?.map((note, index) => (
-				<Text
-					key={index}
-					className="text-meta text-ink-muted"
-					numberOfLines={2}
-					{...paint.directionProps}
-					style={[WRAP, paint.directionStyle]}
-				>
-					{note}
-				</Text>
-			))}
+			<VisualTooltipRows content={content} paint={paint} />
+		</View>
+	);
+}
+
+/**
+ * In-flow elevated readout card used by `ThresholdBulletGaugeVisual` and
+ * `BarVisual` on tap: guarantees zero occlusion by sibling visuals/Zone 4 and
+ * zero bottom-edge clipping inside `AlertCard`'s `overflow-hidden`.
+ */
+function VisualInFlowReadout({
+	content,
+	paint,
+}: {
+	content: TooltipContent;
+	paint: VisualPaint;
+}) {
+	const shadow = useShadow("overlay");
+	return (
+		<View
+			className="min-w-0 gap-0.5 rounded-sm border border-hairline bg-elevated px-2.5 py-1.5"
+			style={shadow ?? undefined}
+		>
+			<VisualTooltipRows content={content} paint={paint} />
 		</View>
 	);
 }
@@ -494,60 +625,68 @@ function VisualHeader({
 			: heroLevel === "warning"
 				? "text-warning"
 				: "text-ink";
+	const showSecondary = Boolean(subtitle || showMetric || window);
 	return (
-		<View className="min-w-0 flex-row flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-			<View className="min-w-0 shrink flex-1 gap-0.5">
+		<View className="min-w-0 gap-0.5">
+			<View className="min-w-0 flex-row flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
 				<Text
-					className="text-meta font-semibold text-ink"
+					className="min-w-0 shrink flex-1 text-meta font-semibold text-ink"
 					{...paint.directionProps}
 					style={[WRAP, paint.directionStyle]}
 				>
 					{title}
 				</Text>
-				{subtitle ? (
-					<Text
-						className="text-meta text-ink-muted"
-						{...paint.directionProps}
-						style={[WRAP, paint.directionStyle]}
-					>
-						{subtitle}
-					</Text>
-				) : null}
-				{showMetric || window ? (
-					<View className="min-w-0 flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
-						{showMetric && metric ? (
-							<Text
-								className="font-mono text-mono-sm text-ink-dim"
-								{...paint.directionProps}
-								style={[WRAP, paint.directionStyle]}
-							>
-								{maybeLtr(metric, paint.rtl)}
-							</Text>
-						) : null}
-						{window ? (
-							<Text
-								className="text-meta text-ink-muted"
-								{...paint.directionProps}
-								style={[WRAP, paint.directionStyle]}
-							>
-								{t("mobile.team_bridge.alert.visual_window", {
-									window: maybeLtr(window, paint.rtl),
-								})}
-							</Text>
-						) : null}
+				{heroValue ? (
+					<View className="shrink-0 flex-row items-baseline gap-1.5">
+						<Text
+							className={cx(
+								"text-heading font-semibold tabular-nums",
+								heroClass,
+							)}
+							{...paint.directionProps}
+							style={paint.directionStyle}
+						>
+							{maybeLtr(heroValue, paint.rtl)}
+						</Text>
+						<BreachStatusCaption level={heroLevel} paint={paint} />
 					</View>
 				) : null}
 			</View>
-			{heroValue ? (
-				<View className="shrink-0 flex-row items-baseline gap-1.5">
-					<Text
-						className={cx("text-heading font-semibold tabular-nums", heroClass)}
-						{...paint.directionProps}
-						style={paint.directionStyle}
-					>
-						{maybeLtr(heroValue, paint.rtl)}
-					</Text>
-					<BreachStatusCaption level={heroLevel} paint={paint} />
+			{showSecondary ? (
+				<View className="min-w-0 gap-0.5">
+					{subtitle ? (
+						<Text
+							className="text-meta text-ink-muted"
+							{...paint.directionProps}
+							style={[WRAP, paint.directionStyle]}
+						>
+							{subtitle}
+						</Text>
+					) : null}
+					{showMetric || window ? (
+						<View className="min-w-0 flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
+							{showMetric && metric ? (
+								<Text
+									className="font-mono text-mono-sm text-ink-dim"
+									{...paint.directionProps}
+									style={[WRAP, paint.directionStyle]}
+								>
+									{maybeLtr(metric, paint.rtl)}
+								</Text>
+							) : null}
+							{window ? (
+								<Text
+									className="text-meta text-ink-muted"
+									{...paint.directionProps}
+									style={[WRAP, paint.directionStyle]}
+								>
+									{t("mobile.team_bridge.alert.visual_window", {
+										window: maybeLtr(window, paint.rtl),
+									})}
+								</Text>
+							) : null}
+						</View>
+					) : null}
 				</View>
 			) : null}
 		</View>
@@ -562,10 +701,12 @@ function TimeseriesVisual({
 	visual,
 	paint,
 	compact,
+	onActiveChange,
 }: {
 	visual: TeamBridgeVisualTimeseries;
 	paint: VisualPaint;
 	compact: boolean;
+	onActiveChange?: (active: boolean) => void;
 }) {
 	const gradientId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
 	const [measuredWidth, setMeasuredWidth] = useState(0);
@@ -573,6 +714,8 @@ function TimeseriesVisual({
 	const rootRef = useRef<View>(null);
 
 	const clear = useCallback(() => setActiveIndex(null), []);
+	useNotifyActive(activeIndex !== null, onActiveChange);
+	useWebOutsideDismiss(rootRef, activeIndex !== null, clear);
 	useEffect(() => {
 		if (activeIndex !== null) touchOwner.clear = clear;
 		else if (touchOwner.clear === clear) touchOwner.clear = null;
@@ -608,12 +751,14 @@ function TimeseriesVisual({
 		0,
 		...yTickStrings.map((label) => labelWidth(label, paint.fontScale)),
 	);
+	const labelBox = metaLine(paint.fontScale);
 	const x0 = Math.max(PLOT_MARGIN.minLeft, Math.ceil(widestTick + 8));
 	const x1 = Math.max(x0 + 1, width - PLOT_MARGIN.right);
-	const y0 = 10;
+	// Reserve half the top Y-axis tick line height plus clearance so AX3 Dynamic
+	// Type never rises above the plot box into ThresholdKeyRow.
+	const y0 = Math.max(10, Math.ceil(labelBox / 2) + 2);
 	const y1 = y0 + plotHeight;
 	const plotWidth = x1 - x0;
-	const labelBox = metaLine(paint.fontScale);
 	const bottomPad = Math.max(22, Math.ceil(labelBox) + 6);
 	const svgHeight = y1 + bottomPad;
 
@@ -638,18 +783,20 @@ function TimeseriesVisual({
 				largeText: paint.largeText,
 				hasOffScale: domain.offScale.length > 0,
 				formatTag: (rule) =>
-					formatThresholdTag(rule, visual.unit, paint.locale, false),
+					formatThresholdTag(rule, visual.unit, paint.locale, false, paint.rtl),
 			}),
 		[
 			domain.inScale,
 			domain.offScale.length,
 			yAt,
 			plotWidth,
+			y0,
 			y1,
 			paint.fontScale,
 			paint.largeText,
 			visual.unit,
 			paint.locale,
+			paint.rtl,
 		],
 	);
 
@@ -773,30 +920,6 @@ function TimeseriesVisual({
 		return () => node.removeEventListener?.("keydown", onKey);
 	}, [count]);
 
-	useEffect(() => {
-		if (Platform.OS !== "web" || activeIndex === null) return;
-		const node = rootRef.current as unknown as {
-			contains?: (target: unknown) => boolean;
-			ownerDocument?: {
-				addEventListener: (
-					name: string,
-					fn: (event: { target: unknown }) => void,
-				) => void;
-				removeEventListener: (
-					name: string,
-					fn: (event: { target: unknown }) => void,
-				) => void;
-			};
-		} | null;
-		const doc = node?.ownerDocument;
-		if (!node?.contains || !doc) return;
-		const onDown = (event: { target: unknown }) => {
-			if (!node.contains?.(event.target)) setActiveIndex(null);
-		};
-		doc.addEventListener("pointerdown", onDown);
-		return () => doc.removeEventListener("pointerdown", onDown);
-	}, [activeIndex]);
-
 	// Critical breach zone wash (breach side only, omitted when resolved).
 	const critRule = domain.inScale.find((rule) => rule.level === "critical");
 	const critWash = useMemo(() => {
@@ -809,12 +932,14 @@ function TimeseriesVisual({
 		}
 		const h = Math.max(0, cy - y0);
 		return h > 0 ? { y: y0, height: h } : null;
-	}, [critRule, paint.resolved, yAt, y1]);
+	}, [critRule, paint.resolved, yAt, y0, y1]);
 
 	const multiSeries = visual.series.length > 1;
 	const showAreaFill = !multiSeries && visual.sparse !== true;
+	const noDataLabel = t("mobile.session.inline_chart.no_data");
 
-	// Build tooltip and spoken readout for the scrubbed/focused point.
+	// Build tooltip and spoken readout for the scrubbed/focused point, including
+	// explicit "No data" feedback when landing on a null gap.
 	const activeTooltip = useMemo(() => {
 		if (activeIndex === null || activeIndex < 0 || activeIndex >= count) {
 			return null;
@@ -822,11 +947,23 @@ function TimeseriesVisual({
 		const xLabel = xLabels[activeIndex] ?? "";
 		const rows: TooltipRow[] = [];
 		const ys: number[] = [];
+		let hasFinite = false;
 		visual.series.forEach((series, sIndex) => {
 			const val = series.values[activeIndex];
-			if (val === null || val === undefined) return;
 			const color =
 				paint.chart[sIndex % paint.chart.length] ?? paint.colors.accent;
+			if (val === null || val === undefined) {
+				if (multiSeries) {
+					rows.push({
+						color,
+						label: series.label,
+						value: noDataLabel,
+						localized: true,
+					});
+				}
+				return;
+			}
+			hasFinite = true;
 			rows.push({
 				color,
 				label: multiSeries ? series.label : undefined,
@@ -836,7 +973,9 @@ function TimeseriesVisual({
 			});
 			ys.push(yAt(val));
 		});
-		if (rows.length === 0) return null;
+		if (!hasFinite && rows.length === 0) {
+			rows.push({ value: noDataLabel, localized: true });
+		}
 		const position = t("mobile.team_bridge.alert.visual_point_position", {
 			index: activeIndex + 1,
 			count,
@@ -848,12 +987,13 @@ function TimeseriesVisual({
 		]
 			.filter(Boolean)
 			.join(", ");
+		const midY = (y0 + y1) / 2;
 		return {
 			content: { title: xLabel, rows },
 			anchor: {
 				x: xAt(activeIndex),
-				top: Math.min(...ys) - 6,
-				bottom: Math.max(...ys) + 6,
+				top: ys.length > 0 ? Math.min(...ys) - 6 : midY - 6,
+				bottom: ys.length > 0 ? Math.max(...ys) + 6 : midY + 6,
 			},
 			spoken,
 		};
@@ -864,9 +1004,12 @@ function TimeseriesVisual({
 		visual.series,
 		visual.unit,
 		multiSeries,
+		noDataLabel,
 		paint.chart,
 		paint.colors.accent,
 		paint.locale,
+		y0,
+		y1,
 		yAt,
 		xAt,
 	]);
@@ -1168,11 +1311,11 @@ function TimeseriesVisual({
 								return (
 									<View
 										key={`tag-${index}`}
-										pointerEvents="none"
 										style={{
 											position: "absolute",
 											left: tagLeft,
 											top: tag.y - labelBox / 2 - 2,
+											pointerEvents: "none",
 											backgroundColor: paint.colors.surface,
 											borderRadius: 4,
 											paddingHorizontal: 4,
@@ -1185,6 +1328,8 @@ function TimeseriesVisual({
 												"text-meta font-medium tabular-nums",
 												thresholdTextClass(tag.rule.level, paint.resolved),
 											)}
+											{...paint.directionProps}
+											style={paint.directionStyle}
 										>
 											{tag.text}
 										</Text>
@@ -1254,15 +1399,22 @@ function TimeseriesVisual({
 function ThresholdBulletGaugeVisual({
 	visual,
 	paint,
+	onLongPress,
+	onActiveChange,
 }: {
 	visual: TeamBridgeVisualThreshold;
 	paint: VisualPaint;
+	onLongPress?: () => void;
+	onActiveChange?: (active: boolean) => void;
 }) {
 	const clipId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+	const containerRef = useRef<View>(null);
 	const [measuredWidth, setMeasuredWidth] = useState(0);
 	const [tooltipOpen, setTooltipOpen] = useState(false);
 
 	const clear = useCallback(() => setTooltipOpen(false), []);
+	useNotifyActive(tooltipOpen, onActiveChange);
+	useWebOutsideDismiss(containerRef, tooltipOpen, clear);
 	useEffect(() => {
 		if (tooltipOpen) touchOwner.clear = clear;
 		else if (touchOwner.clear === clear) touchOwner.clear = null;
@@ -1326,7 +1478,13 @@ function ThresholdBulletGaugeVisual({
 			planUnderTrackLabels({
 				items: domain.inScale.map((rule, index) => ({
 					key: `thr-${index}`,
-					text: formatThresholdTag(rule, visual.unit, paint.locale, true),
+					text: formatThresholdTag(
+						rule,
+						visual.unit,
+						paint.locale,
+						true,
+						paint.rtl,
+					),
 					level: rule.level,
 					x: domain.xNorm(rule.value) * width,
 				})),
@@ -1339,6 +1497,7 @@ function ThresholdBulletGaugeVisual({
 			domain,
 			visual.unit,
 			paint.locale,
+			paint.rtl,
 			paint.fontScale,
 			paint.largeText,
 			width,
@@ -1368,9 +1527,10 @@ function ThresholdBulletGaugeVisual({
 			},
 			...allThresholds.map((rule) => ({
 				color: thresholdColor(rule.level, paint.colors, paint.resolved),
-				label: formatThresholdTag(rule, visual.unit, paint.locale, true),
-				value: formatVisualValue(rule.value, visual.unit, paint.locale, {
-					exact: true,
+				label: thresholdTierLabel(rule),
+				value: formatThresholdExpression(rule, visual.unit, paint.locale, {
+					compact: false,
+					includeOperator: true,
 				}),
 			})),
 		],
@@ -1379,7 +1539,7 @@ function ThresholdBulletGaugeVisual({
 	const labelBox = metaLine(paint.fontScale);
 
 	return (
-		<View className="min-w-0 gap-2">
+		<View ref={containerRef} className="min-w-0 gap-2">
 			<VisualHeader
 				title={visual.title}
 				subtitle={visual.subtitle}
@@ -1394,16 +1554,19 @@ function ThresholdBulletGaugeVisual({
 				accessible
 				accessibilityRole="button"
 				accessibilityLabel={a11yLabel}
-				onPress={() => {
-					noteChartTouch(clear);
-					setTooltipOpen((open) => !open);
-				}}
+				onTouchStart={() => noteChartTouch(clear)}
+				onLongPress={onLongPress}
+				onPress={() => setTooltipOpen((open) => !open)}
 				onLayout={({ nativeEvent }: LayoutChangeEvent) => {
 					const next = Math.round(nativeEvent.layout.width);
 					if (next > 0 && next !== measuredWidth) setMeasuredWidth(next);
 				}}
-				// X8: bullet gauge axis is physical left-to-right.
-				style={{ direction: "ltr" }}
+				// X8: bullet gauge axis is physical left-to-right; minHeight meets 44pt floor.
+				style={{
+					direction: "ltr",
+					minHeight: TOUCH_TARGET_MIN,
+					justifyContent: "center",
+				}}
 				className="relative min-w-0 rounded-sm web:focus-visible:outline web:focus-visible:outline-2 web:focus-visible:outline-accent"
 			>
 				<Svg aria-hidden width={width} height={svgH}>
@@ -1548,22 +1711,16 @@ function ThresholdBulletGaugeVisual({
 									"absolute text-meta tabular-nums",
 									thresholdTextClass(box.level, paint.resolved),
 								)}
-								style={{ left: box.left, width: box.width, top: 0 }}
+								{...paint.directionProps}
+								style={[
+									{ left: box.left, width: box.width, top: 0 },
+									paint.directionStyle,
+								]}
 							>
 								{box.text}
 							</Text>
 						))}
 					</View>
-				) : null}
-
-				{tooltipOpen ? (
-					<VisualTooltip
-						content={tooltipContent}
-						anchor={{ x: pinX, top: trackY, bottom: trackY + trackH }}
-						boxWidth={width}
-						maxBottom={svgH + labelBox + 60}
-						paint={paint}
-					/>
 				) : null}
 			</Pressable>
 
@@ -1574,6 +1731,10 @@ function ThresholdBulletGaugeVisual({
 					unit={visual.unit}
 					paint={paint}
 				/>
+			) : null}
+
+			{tooltipOpen ? (
+				<VisualInFlowReadout content={tooltipContent} paint={paint} />
 			) : null}
 		</View>
 	);
@@ -1636,6 +1797,8 @@ function ThresholdRuleOnlyVisual({
 		)
 		.join(" · ");
 
+	const stacked = multiStage || paint.largeText;
+
 	return (
 		<View
 			accessible
@@ -1648,9 +1811,19 @@ function ThresholdRuleOnlyVisual({
 						: summaryText,
 				},
 			)}
-			className="min-w-0 flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1.5"
+			className={cx(
+				"min-w-0 gap-y-1.5",
+				stacked
+					? "flex-col items-stretch"
+					: "flex-row flex-wrap items-center justify-between gap-x-2",
+			)}
 		>
-			<View className="min-w-0 shrink flex-1 gap-0.5">
+			<View
+				className={cx(
+					"min-w-0 gap-0.5",
+					!stacked && "min-w-[140px] shrink flex-1",
+				)}
+			>
 				<Text
 					className="text-meta font-medium text-ink"
 					{...paint.directionProps}
@@ -1669,20 +1842,29 @@ function ThresholdRuleOnlyVisual({
 				) : null}
 			</View>
 
-			<View className="min-w-0 flex-row flex-wrap items-center gap-1.5">
+			<View className="min-w-0 max-w-full shrink flex-row flex-wrap items-center gap-1.5">
 				{thresholds.map((rule, index) => {
 					const spec = chipSpec(rule);
 					const label = multiStage
-						? formatThresholdTag(rule, visual.unit, paint.locale, true)
-						: formatThresholdExpression(rule, visual.unit, paint.locale, {
-								compact: true,
-								includeOperator: true,
-							});
+						? formatThresholdTag(
+								rule,
+								visual.unit,
+								paint.locale,
+								true,
+								paint.rtl,
+							)
+						: maybeLtr(
+								formatThresholdExpression(rule, visual.unit, paint.locale, {
+									compact: true,
+									includeOperator: true,
+								}),
+								paint.rtl,
+							);
 					return (
 						<View
 							key={index}
 							className={cx(
-								"min-h-6 self-start rounded-sm border px-2 py-0.5",
+								"max-w-full min-h-6 self-start rounded-sm border px-2 py-0.5",
 								spec.shell,
 							)}
 						>
@@ -1695,7 +1877,7 @@ function ThresholdRuleOnlyVisual({
 								{...paint.directionProps}
 								style={[WRAP, paint.directionStyle]}
 							>
-								{maybeLtr(label, paint.rtl)}
+								{label}
 							</Text>
 						</View>
 					);
@@ -1723,14 +1905,21 @@ function ThresholdRuleOnlyVisual({
 function BarVisual({
 	visual,
 	paint,
+	onLongPress,
+	onActiveChange,
 }: {
 	visual: TeamBridgeVisualBar;
 	paint: VisualPaint;
+	onLongPress?: () => void;
+	onActiveChange?: (active: boolean) => void;
 }) {
+	const containerRef = useRef<View>(null);
 	const [measuredWidth, setMeasuredWidth] = useState(0);
 	const [activeRow, setActiveRow] = useState<number | null>(null);
 
 	const clear = useCallback(() => setActiveRow(null), []);
+	useNotifyActive(activeRow !== null, onActiveChange);
+	useWebOutsideDismiss(containerRef, activeRow !== null, clear);
 	useEffect(() => {
 		if (activeRow !== null) touchOwner.clear = clear;
 		else if (touchOwner.clear === clear) touchOwner.clear = null;
@@ -1757,6 +1946,7 @@ function BarVisual({
 
 	return (
 		<View
+			ref={containerRef}
 			className="min-w-0 gap-2"
 			accessibilityLabel={a11ySummary}
 			onLayout={({ nativeEvent }: LayoutChangeEvent) => {
@@ -1779,7 +1969,7 @@ function BarVisual({
 				paint={paint}
 			/>
 
-			<View className="min-w-0 gap-2">
+			<View className="min-w-0 gap-1">
 				{visible.map((item, index) => {
 					const breach = breachedLevelForValue(item.value, allThresholds);
 					const baseColor = categorical
@@ -1805,97 +1995,112 @@ function BarVisual({
 					);
 
 					return (
-						<Pressable
+						<View
 							key={index}
-							accessibilityRole="button"
-							accessibilityLabel={`${item.label}, ${valueText}`}
-							onPress={() => {
-								noteChartTouch(clear);
-								setActiveRow((cur) => (cur === index ? null : index));
-							}}
-							className="relative min-w-0 gap-1 rounded-sm py-0.5"
-							style={{ opacity: isDimmed ? DIM_OPACITY : 1 }}
+							className="relative min-w-0 gap-1"
+							style={{ zIndex: isActive ? 20 : 0 }}
 						>
-							<View className="min-w-0 flex-row flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-								<Text
-									className="min-w-0 shrink text-meta text-ink"
-									{...paint.directionProps}
-									style={[WRAP, paint.directionStyle]}
-								>
-									{item.label}
-								</Text>
-								<View className="shrink-0 flex-row items-baseline gap-1.5">
+							<Pressable
+								accessibilityRole="button"
+								accessibilityLabel={`${item.label}, ${valueText}`}
+								onTouchStart={() => noteChartTouch(clear)}
+								onLongPress={onLongPress}
+								onPress={() =>
+									setActiveRow((cur) => (cur === index ? null : index))
+								}
+								className="min-w-0 gap-1 rounded-sm py-1 web:focus-visible:outline web:focus-visible:outline-2 web:focus-visible:outline-accent"
+								style={{
+									opacity: isDimmed ? DIM_OPACITY : 1,
+									minHeight: TOUCH_TARGET_MIN,
+									justifyContent: "center",
+								}}
+							>
+								<View className="min-w-0 flex-row flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
 									<Text
-										className={cx(
-											"text-meta font-semibold tabular-nums",
-											!paint.resolved && breach === "critical"
-												? "text-danger"
-												: !paint.resolved && breach === "warning"
-													? "text-warning"
-													: "text-ink",
-										)}
+										className="min-w-0 shrink text-meta text-ink"
 										{...paint.directionProps}
-										style={paint.directionStyle}
+										style={[WRAP, paint.directionStyle]}
 									>
-										{maybeLtr(valueText, paint.rtl)}
+										{item.label}
 									</Text>
-									<BreachStatusCaption level={breach} paint={paint} />
+									<View className="shrink-0 flex-row items-baseline gap-1.5">
+										<Text
+											className={cx(
+												"text-meta font-semibold tabular-nums",
+												!paint.resolved && breach === "critical"
+													? "text-danger"
+													: !paint.resolved && breach === "warning"
+														? "text-warning"
+														: "text-ink",
+											)}
+											{...paint.directionProps}
+											style={paint.directionStyle}
+										>
+											{maybeLtr(valueText, paint.rtl)}
+										</Text>
+										<BreachStatusCaption level={breach} paint={paint} />
+									</View>
 								</View>
-							</View>
 
-							{/* Full-width 10px bar track pinned LTR (X8) */}
-							<View style={{ direction: "ltr", height: 14 }}>
-								<Svg aria-hidden width={width} height={14}>
-									<Rect
-										x={0}
-										y={2}
-										width={width}
-										height={10}
-										rx={3}
-										fill={paint.colors.sunken}
-									/>
-									<Rect
-										x={0}
-										y={2}
-										width={barW}
-										height={10}
-										rx={3}
-										fill={fillColor}
-									/>
-									{domain.inScale.map((rule, rIndex) => {
-										const tx = snap(
-											Math.max(
-												1,
-												Math.min(width - 1, domain.xNorm(rule.value) * width),
-											),
-										);
-										return (
-											<Line
-												key={`bt-${rIndex}`}
-												x1={tx}
-												x2={tx}
-												y1={0}
-												y2={14}
-												stroke={thresholdColor(
-													rule.level,
-													paint.colors,
-													paint.resolved,
-												)}
-												strokeWidth={thresholdStrokeWidth(rule.level)}
-												strokeDasharray={thresholdDashArray(rule.level)}
-											/>
-										);
-									})}
-								</Svg>
-							</View>
+								{/* Full-width 10px bar directly on surface with 1px hairline
+								 * guide (omits solid sunken fill so all 59 palettes pass >= 3.05:1). */}
+								<View style={{ direction: "ltr", height: 14 }}>
+									<Svg aria-hidden width={width} height={14}>
+										<Line
+											x1={0}
+											x2={width}
+											y1={snap(12)}
+											y2={snap(12)}
+											stroke={paint.colors.hairline}
+											strokeWidth={1}
+										/>
+										<Rect
+											x={0}
+											y={2}
+											width={barW}
+											height={10}
+											rx={3}
+											fill={fillColor}
+										/>
+										{domain.inScale.map((rule, rIndex) => {
+											const tx = snap(
+												Math.max(
+													1,
+													Math.min(width - 1, domain.xNorm(rule.value) * width),
+												),
+											);
+											return (
+												<Line
+													key={`bt-${rIndex}`}
+													x1={tx}
+													x2={tx}
+													y1={0}
+													y2={14}
+													stroke={thresholdColor(
+														rule.level,
+														paint.colors,
+														paint.resolved,
+													)}
+													strokeWidth={thresholdStrokeWidth(rule.level)}
+													strokeDasharray={thresholdDashArray(rule.level)}
+												/>
+											);
+										})}
+									</Svg>
+								</View>
+							</Pressable>
 
 							{isActive ? (
-								<VisualTooltip
+								<VisualInFlowReadout
 									content={{
 										title: item.label,
 										rows: [
 											{
 												color: fillColor,
+												label:
+													allThresholds.length > 0
+														? t("mobile.team_bridge.alert.visual_current_label")
+														: undefined,
 												value: formatVisualValue(
 													item.value,
 													visual.unit,
@@ -1903,15 +2108,26 @@ function BarVisual({
 													{ exact: true },
 												),
 											},
+											...allThresholds.map((rule) => ({
+												color: thresholdColor(
+													rule.level,
+													paint.colors,
+													paint.resolved,
+												),
+												label: thresholdTierLabel(rule),
+												value: formatThresholdExpression(
+													rule,
+													visual.unit,
+													paint.locale,
+													{ compact: false, includeOperator: true },
+												),
+											})),
 										],
 									}}
-									anchor={{ x: barW, top: 2, bottom: 24 }}
-									boxWidth={width}
-									maxBottom={56}
 									paint={paint}
 								/>
 							) : null}
-						</Pressable>
+						</View>
 					);
 				})}
 			</View>
@@ -2104,11 +2320,15 @@ export function BridgeVisual({
 	locale,
 	resolved = false,
 	compact = false,
+	onLongPress,
+	onActiveChange,
 }: {
 	visual: TeamBridgeVisual;
 	locale: string;
 	resolved?: boolean;
 	compact?: boolean;
+	onLongPress?: () => void;
+	onActiveChange?: (active: boolean) => void;
 }) {
 	const theme = useTheme();
 	const { effectiveScale } = useTextScale();
@@ -2132,16 +2352,33 @@ export function BridgeVisual({
 	switch (visual.kind) {
 		case "timeseries":
 			return (
-				<TimeseriesVisual visual={visual} paint={paint} compact={compact} />
+				<TimeseriesVisual
+					visual={visual}
+					paint={paint}
+					compact={compact}
+					onActiveChange={onActiveChange}
+				/>
 			);
 		case "threshold":
 			return visual.current_value !== undefined ? (
-				<ThresholdBulletGaugeVisual visual={visual} paint={paint} />
+				<ThresholdBulletGaugeVisual
+					visual={visual}
+					paint={paint}
+					onLongPress={onLongPress}
+					onActiveChange={onActiveChange}
+				/>
 			) : (
 				<ThresholdRuleOnlyVisual visual={visual} paint={paint} />
 			);
 		case "bar":
-			return <BarVisual visual={visual} paint={paint} />;
+			return (
+				<BarVisual
+					visual={visual}
+					paint={paint}
+					onLongPress={onLongPress}
+					onActiveChange={onActiveChange}
+				/>
+			);
 		case "metrics":
 			return <MetricsVisual visual={visual} paint={paint} />;
 	}
@@ -2152,6 +2389,7 @@ export function BridgeVisualList({
 	locale,
 	resolved = false,
 	inSunkenWell = false,
+	onLongPress,
 }: {
 	visuals: readonly TeamBridgeVisual[];
 	locale: string;
@@ -2159,35 +2397,46 @@ export function BridgeVisualList({
 	/** Set true when rendering folded visuals inside Zone 4's `bg-sunken` well so
 	 * every visual still draws directly on `surface` (contrast floor >= 3.05:1). */
 	inSunkenWell?: boolean;
+	/** Forwarded to nested interactive `<Pressable>` visuals so long-press opens
+	 * the message-actions sheet consistently across the card. */
+	onLongPress?: () => void;
 }) {
+	const [activeIndex, setActiveIndex] = useState<number | null>(null);
 	if (visuals.length === 0) return null;
-	const list = (
+	return (
 		<View
-			className={
+			className={cx(
 				inSunkenWell
-					? "min-w-0 rounded-sm border border-hairline bg-surface p-2.5"
-					: "mt-1 min-w-0 border-t border-hairline pt-3 pb-1"
-			}
+					? "min-w-0 rounded-xs bg-surface p-2.5"
+					: "mt-1 min-w-0 border-t border-hairline pt-3 pb-1",
+				activeIndex !== null && "relative z-20",
+			)}
 		>
 			{visuals.map((visual, index) => (
 				<View
 					key={`${visual.kind}-${visual.title}-${index}`}
 					className={cx(
-						"min-w-0",
+						"relative min-w-0",
 						index > 0 && "mt-3 border-t border-hairline pt-3",
 					)}
+					style={{ zIndex: activeIndex === index ? 20 : 0 }}
 				>
 					<BridgeVisual
 						visual={visual}
 						locale={locale}
 						resolved={resolved}
 						compact={index > 0 || inSunkenWell}
+						onLongPress={onLongPress}
+						onActiveChange={(active) =>
+							setActiveIndex((cur) =>
+								active ? index : cur === index ? null : cur,
+							)
+						}
 					/>
 				</View>
 			))}
 		</View>
 	);
-	return list;
 }
 
 export { formatVisualNumber };
