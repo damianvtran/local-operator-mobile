@@ -9,6 +9,8 @@ const JOB_GUARD = /^ {4}if: (.*)$/m;
 const FOLDED_GUARD = /^ {4}if: >-\n((?: {6}.+\n)+)/m;
 const MANUAL_DISPATCH = /^ {2}workflow_dispatch:$/m;
 const SECRET_OR_UPLOAD = /secrets\.|environment:|fastlane|gh release/;
+const SIGNING_OVERRIDE =
+	/CODE_SIGNING_ALLOWED=NO|DEVELOPMENT_TEAM=|CODE_SIGN_IDENTITY=|PROVISIONING_PROFILE/;
 const UPLOAD_GUARD = /^ {8}if: >-\n((?: {10}.+\n)+)/m;
 const SHARED_ACTION = "uses: ./.github/actions/ios-signed-ipa";
 const EXPR_OPEN = /^\$\{\{\s*/;
@@ -208,7 +210,19 @@ describe("hosted iOS native preflight boundaries", () => {
 		expect(source).toMatch(MANUAL_DISPATCH);
 		expect(source).toContain("permissions:\n  contents: read");
 		const simulator = job(source, "ios");
-		expect(simulator).toContain("CODE_SIGNING_ALLOWED=NO");
+		// Unsigned by any CREDENTIAL, yet still signed ad hoc: skipping signing
+		// also skipped linking the entitlements, and the Keychain then refused
+		// every write (-34018). No override may pin a team, profile or identity.
+		expect(simulator).not.toMatch(SIGNING_OVERRIDE);
+		const entitlementGate = simulator.indexOf(
+			"node scripts/ci/ios-simulator-entitlements.ts --app",
+		);
+		expect(entitlementGate).toBeGreaterThan(
+			simulator.indexOf("-derivedDataPath"),
+		);
+		expect(entitlementGate).toBeLessThan(
+			simulator.indexOf("name: ios-simulator"),
+		);
 		expect(simulator).toContain("xcrun simctl launch");
 		expect(simulator).not.toMatch(SECRET_OR_UPLOAD);
 		for (const name of ["credentials", "internal"]) {

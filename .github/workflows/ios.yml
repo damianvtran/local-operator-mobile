@@ -262,10 +262,20 @@ jobs:
         # never ran) or when the project declares more than one scheme.
         run: node scripts/ci/ios-project.ts --root ios
 
-      - name: Build for the simulator (no signing at all)
-        # `CODE_SIGNING_ALLOWED=NO` is what lets this run with ZERO secrets. It
-        # is not a way of ignoring a signing problem: a simulator build genuinely
-        # has no signing step, and the signed path is the `internal` job.
+      - name: Build for the simulator (ad-hoc "Sign to Run Locally", no credential)
+        # NO SIGNING OVERRIDE, deliberately. `CODE_SIGNING_ALLOWED=NO` skipped
+        # the step that links the app's entitlements into the executable, so the
+        # simulator app had none and every Keychain write failed with -34018
+        # (run 47396304966; "Save and connect" refused in theme proof runs
+        # 47406669101/47406687753). Left at the project's defaults — automatic
+        # style, no DEVELOPMENT_TEAM (this job has no APPLE_TEAM_ID), and
+        # `CODE_SIGN_IDENTITY` set only for `sdk=iphoneos*` — Xcode signs the
+        # simulator build ad hoc and links the entitlements into
+        # `__TEXT,__entitlements`. That is the same invocation `expo run:ios`
+        # makes for a simulator (@expo/cli `run/ios/XcodeBuild.js` adds signing
+        # arguments only for a device, or for associated-domains/Sign in with
+        # Apple). It still needs ZERO secrets, and the signed path stays the
+        # `internal` job and release.yml. The next step proves the outcome.
         run: |
           set -euo pipefail
           xcodebuild \
@@ -274,8 +284,18 @@ jobs:
             -configuration Release \
             -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.udid }}' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            CODE_SIGNING_ALLOWED=NO \
             build
+
+      - name: Assert the simulator app carries a Keychain access group
+        # Every proof that downloads `ios-simulator` saves a connection to the
+        # Keychain first; without an access-group entitlement linked in
+        # (`application-identifier`, the app's default group, or
+        # `keychain-access-groups`), that write fails on the simulator and the
+        # proof stops at "Save and connect". Logs entitlement KEYS only.
+        run: |
+          set -euo pipefail
+          app=$(find "$RUNNER_TEMP/DerivedData/Build/Products" -maxdepth 2 -name "*.app" -type d | head -1)
+          node scripts/ci/ios-simulator-entitlements.ts --app "$app"
 
       - name: Assert the built Info.plist carries the local-network configuration
         # THE BUILT PRODUCT, NOT THE SOURCE PLIST. `plutil` reads the plist INSIDE
