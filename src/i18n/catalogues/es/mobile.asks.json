@@ -57,5 +57,19 @@
 	"mobile.asks.arrival.answer": "Responder",
 	"mobile.asks.arrival.close": "Cerrar",
 	"mobile.asks.arrival.announce": "{title}. {question}",
-	"mobile.asks.bar.may_be_out_of_date": "puede no estar al día"
+	"mobile.asks.bar.may_be_out_of_date": "puede no estar al día",
+	"mobile.asks.queue.previous": "Previous question",
+	"mobile.asks.queue.next": "Next question",
+	"mobile.asks.queue.position": "{current} of {total}",
+	"mobile.asks.queue.position_short": "{current}/{total}",
+	"mobile.asks.queue.position_label": "Question {current} of {total}",
+	"mobile.asks.queue.view_label": "View",
+	"mobile.asks.queue.view_step": "Step",
+	"mobile.asks.queue.view_list": "List",
+	"mobile.asks.queue.sent": "Sent · {done} of {total} done",
+	"mobile.asks.queue.sent_next": "Sent · {done} of {total} done · Next: {id}",
+	"mobile.asks.queue.caught_up": "All caught up",
+	"mobile.asks.queue.arrived": "{count, plural, one {# new question arrived} other {# new questions arrived}}",
+	"mobile.asks.queue.show": "Show",
+	"mobile.asks.queue.timed_out": "Timed out"
 }

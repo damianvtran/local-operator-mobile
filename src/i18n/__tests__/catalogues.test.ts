@@ -156,7 +156,9 @@ const NAMESPACES = [
 		// not-found sentence, the copy label and the copied toast (37 + 13 = 50).
 		// +9 the arrival banner (`arrival.*`: three titles + unnamed, Urgent, Answer,
 		// Close, the announcement) and the bar's `bar.may_be_out_of_date` (50 + 9 = 59).
-		expected: 59,
+		// +14 the queue (`queue.*`: stepper, Step | List, the green "Sent" lines,
+		// All caught up, the new-arrivals strip, the Timed out heading) (59 + 14 = 73).
+		expected: 73,
 	},
 	{
 		name: "mobile.oauth",
