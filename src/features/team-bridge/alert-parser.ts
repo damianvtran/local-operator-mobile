@@ -64,10 +64,13 @@ export type AlertParserMetaInput = {
 	context?: AlertContextWire;
 	labels?: readonly (AlertLabel | null | undefined)[];
 	links?: readonly (AlertLinkCandidate | null | undefined)[];
+	visuals?: readonly ({ title?: string } | null | undefined)[];
 };
 
 export type ParsedAlertRoot = {
 	context: AlertContextData;
+	rawTitle: string | undefined;
+	rawSummary: string;
 	headline: string | undefined;
 	ruleSubtitle: string | undefined;
 	conciseSummary: string;
@@ -927,6 +930,37 @@ function stripRenderRootEnvelope(
 		rest.pop();
 	}
 
+	const visualTitles = (meta.visuals ?? [])
+		.map((visual) => sanitizeSingleLine(visual?.title))
+		.filter((title): title is string => Boolean(title));
+	if (visualTitles.length > 0) {
+		// RenderRoot emits one neutralized `Visual: <title>...` line per
+		// non-body-derived visual strictly between Summary and Labels. Pop at most
+		// `meta.visuals.length` matching trailing mirror lines so unrelated summary
+		// prose that starts with `Visual: ` stays intact.
+		const remaining = [...visualTitles];
+		let popped = 0;
+		while (popped < visualTitles.length && rest.length > 0) {
+			const candidate = canonicalText(rest.at(-1) ?? "")
+				.replaceAll("\u2060", "")
+				.trim();
+			if (!candidate.startsWith("Visual: ")) break;
+			const payload = candidate.slice("Visual: ".length);
+			const matchIndex = remaining.findIndex(
+				(title) =>
+					payload === title ||
+					payload.startsWith(`${title} `) ||
+					payload.startsWith(`${title}:`) ||
+					payload.startsWith(`${title} ·`) ||
+					payload.startsWith(`${title} (`),
+			);
+			if (matchIndex === -1) break;
+			remaining.splice(matchIndex, 1);
+			rest.pop();
+			popped += 1;
+		}
+	}
+
 	return {
 		recognized: true,
 		title: sanitizeSingleLine(canonicalText(rawTitleLine)),
@@ -1071,6 +1105,8 @@ export function parseAlertRoot(
 
 	return {
 		context,
+		rawTitle: structuredTitle ?? envelope.title,
+		rawSummary: structuredSummary || envelope.summary,
 		headline,
 		ruleSubtitle,
 		conciseSummary,

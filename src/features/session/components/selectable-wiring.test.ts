@@ -230,11 +230,16 @@ describe("the lists end the mode on a tap outside, never on a scroll", () => {
 		expect(begin).toContain("viewport.current?.handlers.onScrollBeginDrag()");
 		expect(thread).not.toContain("exitTextSelection");
 		for (const prop of [
-			"onTouchStart={textSelectionContainerTouch}",
+			"onTouchStart={onListTouchStart}",
 			"onTouchEnd={textSelectionContainerTouchEnd}",
 			"onTouchCancel={textSelectionContainerTouchCancel}",
 		]) {
 			expect(thread).toContain(prop);
 		}
+		// PR #526: Team Bridge alert visuals share the list's tap-outside touch
+		// wrapper with Select text, mirroring the transcript list above.
+		const wrapper = thread.match(ON_LIST_TOUCH_START)?.[0] ?? "";
+		expect(wrapper).toContain("textSelectionContainerTouch()");
+		expect(wrapper).toContain("inlineChartsContainerTouch()");
 	});
 });

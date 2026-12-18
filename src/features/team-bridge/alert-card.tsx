@@ -37,8 +37,11 @@ import {
 	type AlertTextRun,
 	type BridgeAlertRailTone,
 	type BridgeAlertView,
+	formatAlertVisualPlainSummary,
 	shortFingerprint,
+	type TeamBridgeVisual,
 } from "./alert-model";
+import { BridgeVisualList } from "./bridge-visual";
 
 const BODY = "text-body-read text-ink";
 const BODY_MUTED = "text-body-read text-ink-muted";
@@ -181,6 +184,9 @@ function AlertRunsText({
 
 function AlertSelectableBody({
 	card,
+	inlineVisuals,
+	foldedVisuals,
+	locale,
 	expanded,
 	resolved,
 	rtl,
@@ -196,6 +202,9 @@ function AlertSelectableBody({
 	onToggleExpanded,
 }: {
 	card: BridgeAlertView;
+	inlineVisuals: readonly TeamBridgeVisual[];
+	foldedVisuals: readonly TeamBridgeVisual[];
+	locale: string;
 	expanded: boolean;
 	resolved: boolean;
 	rtl: boolean;
@@ -213,9 +222,12 @@ function AlertSelectableBody({
 	const { accessibility, leafSelectable, selectionColor } = useTextSelection();
 	// When expanded with distinct multi-paragraph/full prose in Zone 4's well,
 	// omit the concise preview in Zone 3 so paragraph 1 never appears twice.
-	// Single-paragraph long alerts expand in place in Zone 3 with no well prose.
+	// Also omit Zone 3's concise preview when it merely restates a rule-only B2
+	// threshold strip shown immediately below in Zone 3.5.
 	const showConciseSummary =
-		card.conciseSummary.length > 0 && !(expanded && showExpandedProseInWell);
+		card.conciseSummary.length > 0 &&
+		!card.suppressDuplicateConciseSummary &&
+		!(expanded && showExpandedProseInWell);
 	// Never clamp with numberOfLines unless an expand button that reveals the
 	// full alert is actually rendered.
 	const conciseNumberOfLines =
@@ -223,6 +235,7 @@ function AlertSelectableBody({
 	const showZone3 = Boolean(
 		card.headline || card.ruleSubtitle || showConciseSummary,
 	);
+	const showAboveZone4 = showZone3 || inlineVisuals.length > 0;
 
 	return (
 		<View className="min-w-0 gap-2">
@@ -262,9 +275,19 @@ function AlertSelectableBody({
 				</View>
 			) : null}
 
+			{/* Zone 3.5: Structured Metric & Threshold Visuals (up to 2 inline on surface) */}
+			{inlineVisuals.length > 0 ? (
+				<BridgeVisualList
+					visuals={inlineVisuals}
+					locale={locale}
+					resolved={resolved}
+					onLongPress={host?.onLongPress}
+				/>
+			) : null}
+
 			{/* Zone 4: Progressive Disclosure Bar + Expanded Inline Well */}
 			{hasDetails ? (
-				<View className={cx("min-w-0 gap-0", showZone3 && "-mt-1.5")}>
+				<View className={cx("min-w-0 gap-0", showAboveZone4 && "-mt-1.5")}>
 					<View className="relative z-10 min-w-0 flex-row flex-wrap items-center gap-x-3 gap-y-1">
 						<Pressable
 							accessibilityRole={ROLE.button}
@@ -289,7 +312,12 @@ function AlertSelectableBody({
 								{...directionProps}
 								style={[WRAP, directionStyle]}
 							>
-								{disclosureLabel(card, expanded, hasExpandableBody)}
+								{disclosureLabel(
+									card,
+									expanded,
+									hasExpandableBody,
+									foldedVisuals.length,
+								)}
 							</Text>
 						</Pressable>
 						{card.fingerprint ? (
@@ -308,6 +336,15 @@ function AlertSelectableBody({
 						<View className="-mt-1 min-w-0 gap-2.5 rounded-sm border border-hairline bg-sunken p-2.5">
 							{showExpandedProseInWell ? (
 								<AlertRunsText runs={card.fullSummary} className={BODY} />
+							) : null}
+							{foldedVisuals.length > 0 ? (
+								<BridgeVisualList
+									visuals={foldedVisuals}
+									locale={locale}
+									resolved={resolved}
+									inSunkenWell
+									onLongPress={host?.onLongPress}
+								/>
 							) : null}
 							{card.labels.length > 0 ? (
 								<View className="min-w-0 gap-1.5">
@@ -408,8 +445,30 @@ function disclosureLabel(
 	card: BridgeAlertView,
 	expanded: boolean,
 	hasExpandableBody: boolean,
+	foldedVisualCount: number,
 ): string {
 	if (expanded) return t("mobile.team_bridge.alert.details_hide");
+	if (foldedVisualCount > 0) {
+		const combined = card.labels.length + foldedVisualCount;
+		if (hasExpandableBody && card.labels.length > 0) {
+			return t("mobile.team_bridge.alert.details_show_all_details", {
+				count: combined,
+			});
+		}
+		if (card.labels.length > 0) {
+			return t("mobile.team_bridge.alert.details_show_details", {
+				count: combined,
+			});
+		}
+		if (hasExpandableBody) {
+			return t("mobile.team_bridge.alert.details_show_body_and_visuals", {
+				count: foldedVisualCount,
+			});
+		}
+		return t("mobile.team_bridge.alert.details_show_visuals", {
+			count: foldedVisualCount,
+		});
+	}
 	if (hasExpandableBody && card.labels.length > 0) {
 		return t("mobile.team_bridge.alert.details_show_all", {
 			count: card.labels.length,
@@ -494,22 +553,30 @@ export function AlertCard({
 			card.context.environment ||
 			secondaryScope.length > 0,
 	);
+	const inlineVisuals = card.visuals.slice(0, 2);
+	const foldedVisuals = card.visuals.slice(2);
 	const hasExpandableBody = Boolean(
 		card.hasHiddenBody || isLongSummary(card.conciseSummaryText, resolved),
 	);
 	const hasDetails = Boolean(
-		hasExpandableBody || card.labels.length > 0 || card.fingerprint,
+		hasExpandableBody ||
+			card.labels.length > 0 ||
+			foldedVisuals.length > 0 ||
+			card.fingerprint,
 	);
 	const showExpandedProseInWell =
 		card.hasDistinctFullSummary && card.fullSummary.length > 0;
 	const hasWellContentAboveId =
-		showExpandedProseInWell || card.labels.length > 0;
+		showExpandedProseInWell ||
+		foldedVisuals.length > 0 ||
+		card.labels.length > 0;
 	const hasWellContent = hasWellContentAboveId || Boolean(card.fingerprint);
 	const hasSelectableBody = Boolean(
 		card.headline ||
 			card.ruleSubtitle ||
 			card.conciseSummary.length > 0 ||
 			card.fullSummary.length > 0 ||
+			inlineVisuals.length > 0 ||
 			hasDetails,
 	);
 	// `text-mono-sm` is not in CHROME_STEPS, so at 200% Dynamic Type it reaches
@@ -630,7 +697,7 @@ export function AlertCard({
 					</View>
 				) : null}
 
-				{/* Zones 3 & 4 share ONE SelectableMessage so hostEntries never
+				{/* Zones 3, 3.5 & 4 share ONE SelectableMessage so hostEntries never
 				    clobbers or unregisters host.id across expand/collapse. */}
 				{hasSelectableBody ? (
 					<SelectableMessage
@@ -639,6 +706,7 @@ export function AlertCard({
 								card.headline,
 								card.ruleSubtitle,
 								card.fullSummaryText || card.conciseSummaryText,
+								...card.visuals.map(formatAlertVisualPlainSummary),
 							]
 								.filter(Boolean)
 								.join("\n") ||
@@ -653,6 +721,9 @@ export function AlertCard({
 					>
 						<AlertSelectableBody
 							card={card}
+							inlineVisuals={inlineVisuals}
+							foldedVisuals={foldedVisuals}
+							locale={locale}
 							expanded={expanded}
 							resolved={resolved}
 							rtl={rtl}

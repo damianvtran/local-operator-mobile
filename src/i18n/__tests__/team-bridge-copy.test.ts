@@ -21,8 +21,12 @@ describe("Team Bridge copy", () => {
 			"mobile.team_bridge.alert.details_hide",
 			"mobile.team_bridge.alert.details_show",
 			"mobile.team_bridge.alert.details_show_all",
+			"mobile.team_bridge.alert.details_show_all_details",
 			"mobile.team_bridge.alert.details_show_body",
+			"mobile.team_bridge.alert.details_show_body_and_visuals",
+			"mobile.team_bridge.alert.details_show_details",
 			"mobile.team_bridge.alert.details_show_labels",
+			"mobile.team_bridge.alert.details_show_visuals",
 			"mobile.team_bridge.alert.fire_count",
 			"mobile.team_bridge.alert.group_count",
 			"mobile.team_bridge.alert.holder_for_owner",
@@ -39,6 +43,19 @@ describe("Team Bridge copy", () => {
 			"mobile.team_bridge.alert.taken_by",
 			"mobile.team_bridge.alert.test_badge",
 			"mobile.team_bridge.alert.unclaimed",
+			"mobile.team_bridge.alert.visual_bar_showing_top",
+			"mobile.team_bridge.alert.visual_bar_summary",
+			"mobile.team_bridge.alert.visual_breach_critical",
+			"mobile.team_bridge.alert.visual_breach_warning",
+			"mobile.team_bridge.alert.visual_current_label",
+			"mobile.team_bridge.alert.visual_off_scale",
+			"mobile.team_bridge.alert.visual_point_position",
+			"mobile.team_bridge.alert.visual_series_summary",
+			"mobile.team_bridge.alert.visual_threshold_crit",
+			"mobile.team_bridge.alert.visual_threshold_summary",
+			"mobile.team_bridge.alert.visual_threshold_target",
+			"mobile.team_bridge.alert.visual_threshold_warn",
+			"mobile.team_bridge.alert.visual_window",
 		]);
 	});
 	it.each(SHIPPED_LOCALES)(
@@ -166,8 +183,9 @@ describe("Team Bridge copy", () => {
 		// feat/crossing-admin-escalation: +5 crossing.* keys, for a total of 297.
 		// feat/external-channels-naming: +1 crossing.section_external, for a total of 298.
 		// feat/team-bridge-alert-card-ux: +7 alert.* keys, for a total of 305.
+		// feat/alert-visuals: +17 alert.* visual & disclosure keys, for a total of 322.
 		// Keep the literal count so unrelated additions still fail.
-		expect(keys).toHaveLength(305);
+		expect(keys).toHaveLength(322);
 		expect(keys).toContain("mobile.team_bridge.profile.unknown_sender");
 		expect(keys).toContain("mobile.team_bridge.crossing.section_external");
 		expect(keys.sort()).toEqual(
