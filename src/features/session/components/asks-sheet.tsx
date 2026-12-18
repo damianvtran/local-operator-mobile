@@ -1409,7 +1409,10 @@ export const AsksSheet = ({
 	};
 	const openStatus = openRow ? effectiveStatus(openRow) : "";
 	const openHasDraft =
-		openRow !== null && draft.ask === expansion && draftNotEmpty(draft);
+		openRow !== null &&
+		draft.ask === expansion &&
+		!settled.has(openRow.ask_id) &&
+		draftNotEmpty(draft);
 	const openMode: CardMode | null = openRow
 		? cardMode({ status: openStatus, hasDraft: openHasDraft })
 		: null;
@@ -2532,7 +2535,13 @@ export const AsksSheet = ({
 			 *  memory only — the same rule the draft below follows. */
 			resizable
 			resizeKey="asks"
-			keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+			keyboardDismissMode={
+				Platform.OS === "web"
+					? "none"
+					: Platform.OS === "ios"
+						? "interactive"
+						: "on-drag"
+			}
 			dismissKeyboardOnScrimTap
 			dismissKeyboardOnBodyTap
 			/* THE ANSWERING CONTROLS ARE PINNED, and so is the refusal line — the

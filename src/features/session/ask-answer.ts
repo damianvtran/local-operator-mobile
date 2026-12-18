@@ -52,7 +52,9 @@ export function cardMode(input: {
 }): CardMode {
 	if (input.status === "open") return "answer";
 	if (isLateAnswerable(input.status)) return "late";
-	if (input.hasDraft) return "kept";
+	/* A late answer WAS sent: whatever is still in the draft store went to the
+	 *  agent, so it is the receipt, not "kept". */
+	if (input.hasDraft && input.status !== "late") return "kept";
 	return input.status === "expired" ? "expired" : "receipt";
 }
 

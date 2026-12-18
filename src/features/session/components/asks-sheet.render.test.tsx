@@ -1337,6 +1337,9 @@ describe("the answer card and its states (ask revamp PR 2c)", () => {
 			);
 			/* And nothing left to press twice. */
 			expect(host.presses.has(CONTROL.askRespond)).toBe(false);
+			/* The draft WENT to the agent: the card is the receipt, never "kept". */
+			expect(host.texts).not.toContain(t("mobile.asks.kept_note"));
+			expect(host.presses.has(CONTROL.askCopyAnswer)).toBe(false);
 		});
 
 		it("keeps what was typed on a card that timed out under the reader, with Copy my answer", async () => {

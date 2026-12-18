@@ -43,11 +43,14 @@ describe("cardMode: what a card is, by status and by a typed draft", () => {
 			"answered",
 			"declined",
 			"dismissed",
-			"late",
 			"expired",
 		]) {
 			expect(cardMode({ status, hasDraft: true })).toBe("kept");
 		}
+	});
+
+	it("never calls a draft kept once the late answer went: that is the receipt", () => {
+		expect(cardMode({ status: "late", hasDraft: true })).toBe("receipt");
 	});
 
 	it("is a receipt, or the disabled questions when too old, with nothing typed", () => {
