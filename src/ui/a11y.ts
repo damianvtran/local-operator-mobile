@@ -389,6 +389,9 @@ export const CONTROL = {
 	 *  sheet. The panel's one switcher is its footer row, `sidebarComputers`:
 	 *  separate controls, separate ids. */
 	computersButton: "computers-button",
+	/** The adopted session's live title, opening that conversation rather than
+	 * the computer switcher. The drawer/footer keeps the switcher path. */
+	homeSessionTitle: "home-session-title",
 	settingsButton: "settings-button",
 	/** Set on the chosen computer row, so "which one is active" is asserted as a
 	 *  state rather than inferred from a colour. */

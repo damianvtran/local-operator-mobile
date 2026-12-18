@@ -15,7 +15,10 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { ModelEntry, SessionSummary } from "@/contracts";
-import { HeaderComputerChip } from "@/features/auth/computer-entry-points";
+import {
+	HeaderComputerChip,
+	HeaderSessionTitle,
+} from "@/features/auth/computer-entry-points";
 import {
 	listStore,
 	useConnection,
@@ -74,6 +77,11 @@ import {
 import { useHomeDrawer } from "@/features/home/use-home-drawer";
 import { useStartTarget } from "@/features/home/use-start-target";
 import { workListSlot } from "@/features/home/work-list";
+import {
+	type AdoptedTitleFrame,
+	acceptAdoptedTitle,
+	adoptedTitleFor,
+} from "@/features/new-session/adopted-title";
 import { startupEchoes } from "@/features/new-session/startup-echoes";
 import {
 	StartupPreview,
@@ -105,7 +113,10 @@ import { useHomeDictation } from "@/features/session/use-dictation";
 import { ConversationsPane } from "@/features/sessions/conversations-pane";
 import { sessionTargetOf } from "@/features/sessions/session-navigation";
 import { inboxBadgeCount } from "@/features/sessions/session-projection";
-import { useOpenTopLevel } from "@/features/sessions/top-level-navigation";
+import {
+	sessionTarget,
+	useOpenTopLevel,
+} from "@/features/sessions/top-level-navigation";
 import { useSidebarView } from "@/features/sessions/use-sidebar-view";
 import { WorkspaceDrawerButton } from "@/features/sessions/workspace-drawer";
 import { useWorkspaceDrawer } from "@/features/sessions/workspace-drawer-context";
@@ -370,7 +381,38 @@ export default function Home({
 	const startup = useStartup(selection);
 	/* The start record still owns the startup/echo copy. The adopted More row
 	 * reads the live owner's team instead; neither path edits the other. */
-	const adopted = startup.snapshot.sessionId !== null;
+	const adoptedSessionId = startup.snapshot.sessionId;
+	const adopted = adoptedSessionId !== null;
+	/* Fence the title by route as well as session id. The callback belongs to
+	 * the StartupTranscript that owns the projection; a late frame or cleanup
+	 * from the previous route therefore cannot paint on the next computer or
+	 * conversation, even when both happen to reuse a session id. */
+	const adoptedScope = JSON.stringify([tunnelId, generation, adoptedSessionId]);
+	const adoptedScopeRef = useRef({
+		scope: adoptedScope,
+		sessionId: adoptedSessionId,
+	});
+	adoptedScopeRef.current = {
+		scope: adoptedScope,
+		sessionId: adoptedSessionId,
+	};
+	const [titleFrame, setTitleFrame] = useState<AdoptedTitleFrame | null>(null);
+	const reportAdoptedTitle = useCallback(
+		(sessionId: string, title: string) => {
+			setTitleFrame((current) =>
+				acceptAdoptedTitle(
+					current,
+					{ scope: adoptedScope, sessionId, title },
+					adoptedScopeRef.current,
+				),
+			);
+		},
+		[adoptedScope],
+	);
+	const adoptedTitle = adoptedTitleFor(titleFrame, {
+		scope: adoptedScope,
+		sessionId: adoptedSessionId,
+	});
 	const [teamOwner, setTeamOwner] = useState<LiveTeamOwner | null>(null);
 	const liveTeamPicker = useLiveTeamPicker(
 		teamOwner?.scope.sessionId === startup.snapshot.sessionId
@@ -1115,6 +1157,7 @@ export default function Home({
 						sessionId={startup.snapshot.sessionId}
 						onStreaming={setRunning}
 						onLiveTeam={setTeamOwner}
+						onTitle={reportAdoptedTitle}
 						echoes={echoes}
 						onWitness={witnessStartup}
 						onPutBack={putBackStartup}
@@ -1435,19 +1478,32 @@ export default function Home({
 							split && "justify-end",
 						)}
 					>
-						{/* The computer this will run on, and the switcher's primary entry
-						 *  point. It takes ALL the width the ☰ and the bell leave — about
-						 *  281 pt on a 393 pt phone — so "Mac – Local Operator" reads whole
-						 *  (record §2.4: it read "M… Operator" beside the mark, the badge
-						 *  and the gear). The bell still yields its pill at large text
-						 *  (D24), so nothing overflows the 320 pt row. */}
+						{/* Before a name arrives, the existing computer chip remains the
+						 *  switcher's primary entry. Once the adopted projection has a
+						 *  non-empty name, a separate title control opens
+						 *  that conversation; it never pretends to open the switcher. The
+						 *  drawer/footer remains the device-switching path. The slot keeps
+						 *  the old width and large-text yield rules in both states. */}
 						{/* ONE SWITCHER PER SCREEN (visual audit D12). In the split
 						 *  layout the conversations pane is always on screen and its
 						 *  footer already carries the computer switcher, so this chip
 						 *  was the same control a second time, stretched across both
-						 *  panes. The phone keeps it: there the pane is behind the ☰
-						 *  and this is the only switcher in view. */}
-						{split ? null : (
+						 *  panes. The phone keeps the conditional header control. */}
+						{split ? null : adoptedSessionId !== null &&
+							adoptedTitle.length > 0 ? (
+							<HeaderSessionTitle
+								title={adoptedTitle}
+								testID={CONTROL.homeSessionTitle}
+								brandMark={viewport.width >= 360 && effectiveScale < 1.5}
+								onPress={() => {
+									const row = rawSessions.find(
+										(candidate) => candidate.session_id === adoptedSessionId,
+									);
+									if (row) openWorkListSession(row);
+									else openTopLevel(sessionTarget(adoptedSessionId));
+								}}
+							/>
+						) : (
 							<HeaderComputerChip
 								testID={CONTROL.computersButton}
 								/* THE BRAND MARK rides INSIDE the chip as its leading glyph
