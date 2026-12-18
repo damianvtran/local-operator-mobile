@@ -50,6 +50,7 @@ import {
 	IDLE_DICTATION,
 	mayStartDictation,
 	OUTCOME_LINE,
+	outcomeLineVisible,
 	pressRoute,
 	reduceDictation,
 } from "@/stt/dictation-machine";
@@ -110,6 +111,9 @@ export interface DictationState {
 	/** Whether this owner sends the words it is handed (the session composer
 	 *  does; the home's draft has no send of its own). Drives ↑'s enabled state. */
 	canFinishAndSend: boolean;
+	/** The resting line is one the dock draws and that pins the card
+	 *  (`OUTCOME_LINE`); a landing line is only announced. */
+	outcomeVisible: boolean;
 	/** Whether the live take will send when its words land. */
 	intent: DictationIntent;
 	/** How many takes have put words into the draft: a change is the cue for the
@@ -565,6 +569,7 @@ export const useDictation = (
 		finishAndSend,
 		canFinishAndSend: sendsOnTranscript,
 		intent: activeSnapshot.intent,
+		outcomeVisible: outcomeLineVisible(activeSnapshot),
 		landedCount,
 		cancel,
 		cancelForSend,

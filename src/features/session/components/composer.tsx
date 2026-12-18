@@ -113,16 +113,19 @@ import {
 	composerRestRow,
 	composerShellPadding,
 	composerShellRadius,
+	composerSlots,
+	type DockSize,
+	dictationPinsCard,
 	dictationSlots,
 	dockMotionStyle,
 	fieldSelectionOverride,
+	heldDockSize,
 	morphHeight,
-	openOnlyForDictation,
 	PILL_ELLIPSIS_CUE_PT,
 	pillShowsEllipsis,
 	pillShowsPlaceholder,
-	pillShowsSend,
 	seedFor,
+	shrunkWhileHeld,
 } from "@/features/session/composer-presentation";
 import { isSendKey } from "@/features/session/keyboard";
 import {
@@ -962,6 +965,75 @@ export const Composer = ({
 				{voice.status}
 			</Text>
 		);
+	/* The same polite live region with no drawn word: a take that records in place
+	 *  (the waveform and clock say it) and a landing line ("Transcript added") are
+	 *  announced to a screen reader and never painted. Clipped to 1 x 1 rather than
+	 *  removed, so it stays in the accessibility tree. */
+	const dictationStatusHidden =
+		voice === null || voice.status === "" ? null : (
+			<Text
+				role={ROLE.status}
+				accessibilityLiveRegion={LIVE_REGION.polite}
+				style={VISUALLY_HIDDEN}
+				testID={SURFACE.composerDictationStatus}
+			>
+				{voice.status}
+			</Text>
+		);
+	/* ✕ and ✓ are pieces of their own because a take happens IN PLACE: they are
+	 * rendered in the paperclip's and the mic's slots (`composerSlots`) rather
+	 * than only in the row above the controls, which is what moved the finish
+	 * control away from the thumb that pressed the mic. */
+	const dictationDiscard =
+		voice === null ? null : rowIsLive(voice.phase) ? (
+			<IconButton
+				accessibilityLabel={t("mobile.composer_input.voice.discard")}
+				onPress={voice.cancel}
+				icon={({ color, size }) => <X color={color} size={size} />}
+				testID={CONTROL.composerDictationCancel}
+			/>
+		) : null;
+	const dictationFinish =
+		voice === null ? null : voice.phase === "recording" ? (
+			<IconButton
+				accessibilityLabel={t("mobile.composer_input.voice.finish")}
+				onPress={voice.press}
+				icon={({ size }) => <Check color={dictationInk} size={size} />}
+				testID={CONTROL.composerDictationFinish}
+			/>
+		) : voice.phase === "transcribing" || voice.phase === "starting" ? (
+			/* Keep ✕ out from under a second ✓ tap. The live status already
+			 * announces the wait, so the replacement is purely visual. */
+			<View
+				className="shrink-0 items-center justify-center"
+				style={{ width: TOUCH_FLOOR, height: TOUCH_FLOOR }}
+				pointerEvents="none"
+				aria-hidden
+				accessibilityElementsHidden
+				importantForAccessibility="no-hide-descendants"
+				testID={SURFACE.composerDictationMeter}
+			>
+				<ActivityIndicator size="small" color={dictationInk} />
+			</View>
+		) : null;
+	const dictationClock =
+		voice === null ? null : voice.phase === "recording" ? (
+			<Text
+				className="text-mono-sm text-ink-muted"
+				// A stable width so the row does not reflow as the clock advances — and
+				// SCALED, because an unscaled 34 pt slot is narrower than `0:00` at 200 %
+				// and the timer wraps `0:0` over `0`, growing the row to 71.6 pt against 50
+				// (design round 1, D1). `numberOfLines={1}` stops the wrap outright.
+				numberOfLines={1}
+				style={{
+					minWidth: Math.round(34 * effectiveScale),
+					textAlign: Platform.OS === "web" && rtl ? "left" : "right",
+				}}
+				testID={SURFACE.composerDictationTimer}
+			>
+				{formatDuration(voice.seconds)}
+			</Text>
+		) : null;
 	/* Keep the waveform, clock and decisions together. Moving ✓ to the mic
 	 * slot on an empty draft made it jump rows on focus or attachment. */
 	const dictationControls =
@@ -976,23 +1048,7 @@ export const Composer = ({
 					/* At large text the flexible status is on its own line. */
 					<View className="flex-1" aria-hidden />
 				) : null}
-				{voice.phase === "recording" ? (
-					<Text
-						className="text-mono-sm text-ink-muted"
-						// A stable width so the row does not reflow as the clock advances — and
-						// SCALED, because an unscaled 34 pt slot is narrower than `0:00` at 200 %
-						// and the timer wraps `0:0` over `0`, growing the row to 71.6 pt against 50
-						// (design round 1, D1). `numberOfLines={1}` stops the wrap outright.
-						numberOfLines={1}
-						style={{
-							minWidth: Math.round(34 * effectiveScale),
-							textAlign: Platform.OS === "web" && rtl ? "left" : "right",
-						}}
-						testID={SURFACE.composerDictationTimer}
-					>
-						{formatDuration(voice.seconds)}
-					</Text>
-				) : null}
+				{dictationClock}
 				{/* The reader's own DISCARD (✕) and FINISH (✓), the pair the operator asked
 				    for (TestFlight 578: "clear cancel and stop/confirm controls"). ✕ stops
 				    the take and sends NO request; ✓ stops AND transcribes — the same
@@ -1004,37 +1060,46 @@ export const Composer = ({
 				    conventional opposites, and each control's accessible name still says
 				    exactly what it does. Both are 44 pt targets inside the row's fixed
 				    box, so the composer's geometry does not change. */}
-				{rowIsLive(voice.phase) ? (
-					<IconButton
-						accessibilityLabel={t("mobile.composer_input.voice.discard")}
-						onPress={voice.cancel}
-						icon={({ color, size }) => <X color={color} size={size} />}
-						testID={CONTROL.composerDictationCancel}
-					/>
-				) : null}
-				{voice.phase === "recording" ? (
-					<IconButton
-						accessibilityLabel={t("mobile.composer_input.voice.finish")}
-						onPress={voice.press}
-						icon={({ size }) => <Check color={dictationInk} size={size} />}
-						testID={CONTROL.composerDictationFinish}
-					/>
-				) : voice.phase === "transcribing" ? (
-					/* Keep ✕ out from under a second ✓ tap. The live status already
-					 * announces the wait, so the replacement is purely visual. */
-					<View
-						className="shrink-0 items-center justify-center"
-						style={{ width: TOUCH_FLOOR, height: TOUCH_FLOOR }}
-						pointerEvents="none"
-						aria-hidden
-						accessibilityElementsHidden
-						importantForAccessibility="no-hide-descendants"
-						testID={SURFACE.composerDictationMeter}
-					>
-						<ActivityIndicator size="small" color={dictationInk} />
-					</View>
-				) : null}
+				{dictationDiscard}
+				{dictationFinish}
 			</>
+		);
+
+	/* What fills the room between ✕ and ✓ while a take runs in place. At large
+	 *  text the waveform drops (the status word and the clock keep the room), as
+	 *  the old row did for its single line. */
+	const dictationMiddle =
+		voice === null ? null : (
+			<View
+				className="min-w-0 flex-1 flex-row items-center gap-2"
+				style={{ minHeight: TOUCH_FLOOR }}
+				/* The word is not painted ("Recording" beside a red dot and a clock
+				 *  says nothing they do not): a screen reader gets it from this label
+				 *  and from the hidden live region below. */
+				accessible
+				accessibilityLabel={
+					voice.phase === "recording"
+						? t("mobile.composer_input.voice.recording")
+						: t("mobile.composer_input.voice.transcribing")
+				}
+				testID={SURFACE.composerDictationBar}
+			>
+				{dictationDot}
+				{dictationStatusHidden}
+				{voice.phase === "recording" ? (
+					dictationLargeText ? (
+						<View className="flex-1" aria-hidden />
+					) : (
+						<DictationMeter
+							meter={voice.meter}
+							testID={SURFACE.composerDictationMeter}
+						/>
+					)
+				) : voice.phase === "transcribing" && dictationLargeText ? (
+					<View className="flex-1" aria-hidden />
+				) : null}
+				{dictationClock}
+			</View>
 		);
 
 	/* The compact budget, spent in order of what must never leave the screen: the receipt
@@ -1129,21 +1194,39 @@ export const Composer = ({
 	const lifting = useRef(false);
 	const onLiftRef = useRef(onLift);
 	onLiftRef.current = onLift;
+	/* The size a take holds the dock at: the one it had at the mic press, until
+	 *  the take is over (`heldDockSize`). A take from the pill keeps the pill (it
+	 *  neither grows under the thumb nor flips with the scroll); one from the card
+	 *  keeps the card, as dictation always pinned it. */
+	const [dictationStartedAs, setDictationStartedAs] = useState<DockSize | null>(
+		null,
+	);
+	const dictationHeld = heldDockSize({
+		startedAs: dictationStartedAs,
+		phase: voice?.phase ?? "idle",
+	});
 	const presentationFacts = {
 		focused,
 		draft,
 		attachments: images.length,
+		/* A take in portrait pins nothing (it records in place, at the size it began
+		 *  at); a line the reader must read does (`dictationPinsCard`). */
 		dictation:
 			!!voice &&
 			dictationWarning === null &&
-			(rowIsLive(voice.phase) || voice.status !== ""),
+			dictationPinsCard({
+				live: rowIsLive(voice.phase),
+				hasLine: voice.status !== "",
+				outcomeVisible: voice.outcomeVisible,
+				shortLandscape: compact !== null,
+			}),
 		stop: controls.stopVisible,
 		error:
 			!!error || !!retainedMessage || !!notice || dictationWarning !== null,
 		keyboard: keyboardVisible,
 		/* Pins only: `composerPinsCard` keeps a card under the tray it owns. */
 		skillTray: !!skills && skills.rows.length > 0,
-		shrunk: compactionOk && shrunkSignal,
+		shrunk: shrunkWhileHeld(dictationHeld, compactionOk && shrunkSignal),
 		inset: bottomInset ?? 0,
 		scale: effectiveScale,
 		/* The composer paints on the platform's touch floor, so its presentation
@@ -1183,32 +1266,11 @@ export const Composer = ({
 	 *  rule below read this one: the host's "is the reader editing" must not turn
 	 *  true just because the dock now rests as a card. */
 	const activePresentation = composerPresentation(presentationFacts);
-	/* Open ONLY because of dictation: without the take (or its outcome line) this
-	 *  card would be the collapsed pill, whose trailing slot is the mic. The
-	 *  controls row then keeps the mic in that trailing slot, so the press that
-	 *  expands the card does not slide Send under the finger that just pressed the
-	 *  mic (UX review round 1, U2). Send is disabled in this state anyway: a card
-	 *  with a draft, an attachment or focus is open for its own reasons.
-	 *
-	 *  A whitespace-only draft counts as no draft here (`blankIsEmpty`), which is
-	 *  what the pill's Send already does (`pillShowsSend`): a take that began on
-	 *  the pill beside a blank draft opens a card with no dead Send either, and
-	 *  the mic does not slide (review R2-2). Stop, focus, an attachment and an
-	 *  error still keep the actions. */
-	const openForDictationOnly = openOnlyForDictation(presentationFacts, {
-		blankIsEmpty: true,
-	});
-	/* Whether the take that holds the card open began on the scroll-made pill
-	 *  (`dictationDropsSend`). Set at the mic press, the one moment the pill is
-	 *  still what the finger is on; kept while a failed start leaves the card open
-	 *  for dictation only, so pressing the mic again does not slide it. State, not
-	 *  a ref: the draw reads it, and a ref read during render depends on the voice
-	 *  state change that follows the press to re-render at all (review R2-4). */
-	const [dictationFromPill, setDictationFromPill] = useState(false);
 	const pressMic = () => {
-		setDictationFromPill(
-			shrunkPill || (dictationFromPill && openForDictationOnly),
-		);
+		/* Read at the press, the one moment the dock is still what the finger is
+		 *  on. A press while a take runs is the finish, not a new start. */
+		if (voice?.phase === "idle")
+			setDictationStartedAs(shrunkPill ? "pill" : "card");
 		voice?.press();
 	};
 	/* Physical orientation is supplied by the caller, not the keyboard-shortened
@@ -1234,14 +1296,20 @@ export const Composer = ({
 	const presentation = restsAsCard
 		? composerPresentation({ ...presentationFacts, card: true })
 		: activePresentation;
-	/* The trailing slot and the dead-Send drop come from ONE decision
-	 *  (`dictationSlots`): on the card a blank draft is no draft for both; short
-	 *  landscape keeps its Send, so ' ' stays a draft there. They cannot disagree,
-	 *  or the toolbar can lose both actions on an empty draft. */
-	const { trailing, dropSend: dropSendForDictation } = dictationSlots({
+	/* Where a take is drawn: IN PLACE (✕ in the paperclip's slot, ✓ in the mic's,
+	 *  waveform and clock between), on the pill and on the card, so the bar does not
+	 *  grow and the finish control stays under the thumb that pressed the mic. Short
+	 *  landscape's strip and a take's resting outcome line keep the row. */
+	const dictationInPlace =
+		voice !== null &&
+		micShown &&
+		dictationWarning === null &&
+		rowIsLive(voice.phase) &&
+		(shrunkPill || restsAsCard);
+	/* Short landscape's trailing slot for a take; the portrait pill and card keep
+	 *  the mic in the fixed slot `composerSlots` gives it. */
+	const { trailing } = dictationSlots({
 		facts: presentationFacts,
-		restsAsCard,
-		startedFromPill: dictationFromPill,
 		recording: voice?.phase === "recording",
 		micShown,
 	});
@@ -1523,6 +1591,8 @@ export const Composer = ({
 
 	const dangerInk = useTokenColor("danger");
 	const attachInk = useTokenColor("ink-muted");
+	const sendInkOn = useTokenColor("on-accent");
+	const sendInkDim = useTokenColor("ink-dim");
 	const sendInk = useTokenColor(
 		controls.primary.disabled ? "ink-dim" : "on-accent",
 	);
@@ -1536,7 +1606,8 @@ export const Composer = ({
 		voice !== null &&
 		micShown &&
 		dictationWarning === null &&
-		(rowIsLive(voice.phase) || voice.status !== "");
+		!dictationInPlace &&
+		(rowIsLive(voice.phase) || voice.outcomeVisible);
 	const DICTATION_ROW_MARGIN_PX = 4;
 	/* The vertical padding the root actually paints: `pt-1 pb-1` in the short-landscape
 	 *  form, and `pt-2` plus the inset-paying bottom padding everywhere else. The
@@ -2495,20 +2566,97 @@ export const Composer = ({
 			{sendButton}
 		</View>
 	);
-	/* The scroll-made pill's trailing action: Stop while a turn runs, Send only
-	 *  once there is something in the draft — never a dead Send disc beside an
-	 *  empty or whitespace-only field (the card's cluster keeps it for layout
-	 *  stability). A draft keeps Send at every text size: the reader typed it to
-	 *  send it. Attachments, dictation and
-	 *  notices pin the card, so this is never the pill's content for those. */
-	const pillSend = pillShowsSend(draft);
-	const pillAction =
-		stopButton !== null || pillSend ? (
-			<View className={COMPOSER_ACTION_CLUSTER}>
-				{stopButton}
-				{pillSend ? sendButton : null}
-			</View>
-		) : null;
+	/* ↑ (send now): the primary's own disc, in the primary's own slot, while a take
+	 *  records. It is dim until the dock could send (`controls.sendReady`) and for
+	 *  an owner that sends nothing on its own (`canFinishAndSend`). */
+	const sendNowEnabled =
+		voice !== null &&
+		voice.canFinishAndSend &&
+		controls.sendReady &&
+		voice.phase !== "starting";
+	const sendNowButton =
+		voice === null ? null : (
+			<Pressable
+				accessibilityRole={ROLE.button}
+				accessibilityLabel={t("mobile.composer_input.voice.send_now")}
+				accessibilityState={state({ disabled: !sendNowEnabled })}
+				disabled={!sendNowEnabled}
+				style={{ minWidth: TOUCH_FLOOR, minHeight: TOUCH_FLOOR }}
+				onPress={voice.finishAndSend}
+				testID={CONTROL.composerDictationSendNow}
+			>
+				<View
+					className={cx(
+						COMPOSER_DISC,
+						sendNowEnabled ? "bg-accent" : "bg-sunken",
+					)}
+				>
+					<ArrowUp
+						size={ATTACH_GLYPH_PT}
+						color={sendNowEnabled ? sendInkOn : sendInkDim}
+						aria-hidden
+					/>
+				</View>
+			</Pressable>
+		);
+	/* After ↑: the same disc, accent and not pressable, while the words are turned
+	 *  into text; the message leaves the moment they land. */
+	const sendingNowButton = (
+		<View
+			className={cx(COMPOSER_DISC, "bg-accent")}
+			style={{ minWidth: TOUCH_FLOOR, minHeight: TOUCH_FLOOR }}
+			accessible
+			accessibilityRole={ROLE.button}
+			accessibilityLabel={t("mobile.composer_input.voice.sending")}
+			accessibilityState={state({ disabled: true, busy: true })}
+			testID={CONTROL.composerDictationSendNow}
+		>
+			<ActivityIndicator size="small" color={sendInkOn} />
+		</View>
+	);
+	/* Where every control sits, from ONE rule for both sizes (`composerSlots`):
+	 *  counted from the far edge, Send/Stop/↑ is slot 0, the mic (✓ while a take
+	 *  records) slot 1, and the agent's Stop slot 2 beside a draft that steers. */
+	const slots = composerSlots({
+		size: shrunkPill ? "pill" : "card",
+		phase: dictationInPlace && voice !== null ? voice.phase : "idle",
+		intent: voice?.intent ?? "edit",
+		micShown,
+		running: controls.stopVisible,
+		hasContent: draft.trim() !== "" || images.length > 0,
+	});
+	const attachSlot = slots.start === "discard" ? dictationDiscard : attach;
+	const farNode =
+		slots.far === "stop"
+			? stopButton
+			: slots.far === "sendNow"
+				? sendNowButton
+				: slots.far === "busy"
+					? sendingNowButton
+					: sendButton;
+	const micNode =
+		slots.mic === "finish" || slots.mic === "wait"
+			? dictationFinish
+			: slots.mic === "mic"
+				? mic
+				: null;
+	/* ONE cluster in both sizes: the same children, the same gap, and (with the
+	 *  pill's 8 pt side padding against the card's 12) the same distance from the
+	 *  dock's edge, so the mic does not move when the dock changes size. */
+	const endCluster = (
+		<View className={COMPOSER_ACTION_CLUSTER}>
+			{slots.stop === "stop" ? stopButton : null}
+			{micNode}
+			{farNode}
+		</View>
+	);
+	const hiddenLine =
+		voice !== null &&
+		!dictationInPlace &&
+		!(rowIsLive(voice.phase) || voice.outcomeVisible) &&
+		dictationWarning === null
+			? dictationStatusHidden
+			: null;
 
 	/* In flow between field and toolbar, never covering the draft. Only the
 	 * live status moves above the controls at large text, leaving all the
@@ -2517,7 +2665,8 @@ export const Composer = ({
 		voice !== null &&
 		micShown &&
 		dictationWarning === null &&
-		(rowIsLive(voice.phase) || voice.status !== "") ? (
+		!dictationInPlace &&
+		(rowIsLive(voice.phase) || voice.outcomeVisible) ? (
 			<View
 				className={
 					dictationLargeText
@@ -2594,7 +2743,7 @@ export const Composer = ({
 							: composerRestRow(TOUCH_FLOOR),
 				}}
 			>
-				{presentation.expanded ? null : attach}
+				{presentation.expanded ? null : attachSlot}
 				<View
 					className="min-w-0 flex-1"
 					/* While the pill stands the wrapper takes the row's full height (the
@@ -2604,6 +2753,9 @@ export const Composer = ({
 					style={
 						shrunkPill
 							? {
+									/* A take in place draws its own middle; the field stays
+									 *  mounted, only out of the layout. */
+									...(dictationInPlace ? { display: "none" as const } : null),
 									alignSelf: "stretch",
 									justifyContent: "center",
 									/* The room the "…" cue takes, so the first line wraps short of
@@ -2763,28 +2915,23 @@ export const Composer = ({
 						/>
 					) : null}
 				</View>
+				{shrunkPill && dictationInPlace ? dictationMiddle : null}
 				{clearDraft}
-				{presentation.expanded ? null : (
-					<View className="flex-row items-center">
-						{shrunkPill ? (
-							<>
-								{mic}
-								{pillAction}
-							</>
-						) : (
-							(mic ?? actionCluster)
-						)}
-					</View>
+				{presentation.expanded ? null : shrunkPill ? (
+					endCluster
+				) : (
+					<View className="flex-row items-center">{mic ?? actionCluster}</View>
 				)}
 			</View>
 			{dictationRow}
+			{hiddenLine}
 			{presentation.expanded ? (
 				<View
 					className={COMPOSER_CONTROLS_ROW}
 					style={{ marginTop: COMPOSER_CONTROLS_GAP }}
 					testID={SURFACE.composerControls}
 				>
-					{attach}
+					{attachSlot}
 					{restsAsCard ? (
 						<>
 							{/* The paste offer leads the zone while it is up (it only exists
@@ -2792,10 +2939,9 @@ export const Composer = ({
 							 *  it, so the keyboard-dismiss in its trailing slot is never
 							 *  the thing the offer pushes off the row; the chips yield by
 							 *  plan, as they do for any narrow zone. */}
-							{pasteChip}
-							{controlZone}
-							{mic}
-							{dropSendForDictation ? null : actionCluster}
+							{dictationInPlace ? null : pasteChip}
+							{dictationInPlace ? dictationMiddle : controlZone}
+							{endCluster}
 						</>
 					) : (
 						<>
@@ -2867,7 +3013,11 @@ export const Composer = ({
 						 *  there is the card's own edge; spilling painted controls
 						 *  outside the card, which is what the design round saw. */
 						overflow: "hidden",
-						paddingHorizontal: 12,
+						/* The pill sits 16 pt in from the screen and the card 12, so the pill
+						 * takes 4 pt less padding: the mic, and ✕ and ✓ with it, are then the
+						 * same 24 pt from the edge in both sizes and never shift when the
+						 * dock changes size. */
+						paddingHorizontal: shrunkPill ? 8 : 12,
 						/* The 4 pt above the shell separated it from the chip strip;
 						 *  with no strip above the card there is nothing to separate. */
 						marginTop: 0,

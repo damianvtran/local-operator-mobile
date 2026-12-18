@@ -24,5 +24,9 @@
 	"mobile.composer_input.attach.camera_refused": "Không được phép truy cập máy ảnh. Nhấn Chụp ảnh để được hỏi lại.",
 	"mobile.composer_input.attach.open_settings": "Mở Cài đặt",
 	"mobile.composer_input.attach.camera_unavailable": "Thiết bị này không có máy ảnh khả dụng.",
-	"mobile.composer_input.attach.camera_error": "Không mở được máy ảnh. Hãy thử lại."
+	"mobile.composer_input.attach.camera_error": "Không mở được máy ảnh. Hãy thử lại.",
+	"mobile.composer_input.voice.send_now": "Finish and send",
+	"mobile.composer_input.voice.sending": "Transcribing, then sending",
+	"mobile.composer_input.voice.recording": "Recording",
+	"mobile.composer_input.voice.transcribing": "Transcribing"
 }

@@ -234,6 +234,10 @@ export interface ComposerControls {
 	stopVisible: boolean;
 	/** A send is in flight: the primary reads `…` and is disabled. */
 	sending: boolean;
+	/** Whether a send could go out if there were something to send: the primary's
+	 *  disabled test WITHOUT the empty-draft check. ↑ (send now) is offered on this,
+	 *  because the words it sends do not exist yet when it is pressed. */
+	sendReady: boolean;
 	/** True while the × clear must stay disabled: an attachment read or a durable
 	 *  prompt/retry in flight. A slash command in flight does not block it. */
 	clearBlocked: boolean;
@@ -313,13 +317,13 @@ export const composerControls = (
 	 *  by the placeholder, not by a dead control. */
 	const cached = input.cached === true;
 	const awaitingVisit = input.awaitingVisit === true;
-	const disabled =
-		input.connected === false ||
-		cached ||
-		awaitingVisit ||
-		input.sending ||
-		blocked ||
-		!hasContent;
+	const sendReady =
+		input.connected !== false &&
+		!cached &&
+		!awaitingVisit &&
+		!input.sending &&
+		!blocked;
+	const disabled = !sendReady || !hasContent;
 	return {
 		primary: {
 			kind: input.streaming ? "steer" : "send",
@@ -338,6 +342,7 @@ export const composerControls = (
 		},
 		stopVisible: input.streaming && input.connected !== false && !cached,
 		sending: input.sending,
+		sendReady,
 		/* A durable send owns its draft snapshot; a slash command does not, so
 		 * the reader's clear stays available while one is in flight. */
 		clearBlocked: input.clearBlocked ?? input.sending,

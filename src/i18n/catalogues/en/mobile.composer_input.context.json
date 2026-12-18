@@ -102,5 +102,21 @@
 	"mobile.composer_input.attach.camera_error": {
 		"role": "status",
 		"note": "Error line under the composer when the camera could not be opened or the photo could not be read after the reader chose to take one. Full sentences with final full stops."
+	},
+	"mobile.composer_input.voice.send_now": {
+		"role": "button",
+		"note": "Accessible name of the ↑ shown while recording: stops the recording, transcribes it and sends the draft with the words as one message. No final full stop."
+	},
+	"mobile.composer_input.voice.sending": {
+		"role": "status",
+		"note": "Accessible name of the ↑ after it was pressed, while the words are transcribed before the message is sent. Not pressable. No final full stop."
+	},
+	"mobile.composer_input.voice.recording": {
+		"role": "status",
+		"note": "Accessible label of the waveform and clock group while a voice take is recording. Read by screen readers; not drawn as a word. No final full stop."
+	},
+	"mobile.composer_input.voice.transcribing": {
+		"role": "status",
+		"note": "Accessible label of the group shown while a voice take is being turned into text. Read by screen readers; not drawn as a word. No final full stop."
 	}
 }

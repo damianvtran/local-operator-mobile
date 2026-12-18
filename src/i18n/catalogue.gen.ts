@@ -391,7 +391,11 @@ export type CatalogueKey =
 	| "mobile.composer_input.voice.finish"
 	| "mobile.composer_input.voice.mic_setup"
 	| "mobile.composer_input.voice.mic_setup_hint"
+	| "mobile.composer_input.voice.recording"
+	| "mobile.composer_input.voice.send_now"
+	| "mobile.composer_input.voice.sending"
 	| "mobile.composer_input.voice.setup_needed"
+	| "mobile.composer_input.voice.transcribing"
 	| "mobile.computers.account_help"
 	| "mobile.computers.account_mismatch"
 	| "mobile.computers.add"
@@ -2302,7 +2306,11 @@ export type NoParamKey =
 	| "mobile.composer_input.voice.finish"
 	| "mobile.composer_input.voice.mic_setup"
 	| "mobile.composer_input.voice.mic_setup_hint"
+	| "mobile.composer_input.voice.recording"
+	| "mobile.composer_input.voice.send_now"
+	| "mobile.composer_input.voice.sending"
 	| "mobile.composer_input.voice.setup_needed"
+	| "mobile.composer_input.voice.transcribing"
 	| "mobile.computers.account_help"
 	| "mobile.computers.account_mismatch"
 	| "mobile.computers.add"
@@ -3946,7 +3954,11 @@ export type MessageParams = {
 	"mobile.composer_input.voice.finish": NoParams;
 	"mobile.composer_input.voice.mic_setup": NoParams;
 	"mobile.composer_input.voice.mic_setup_hint": NoParams;
+	"mobile.composer_input.voice.recording": NoParams;
+	"mobile.composer_input.voice.send_now": NoParams;
+	"mobile.composer_input.voice.sending": NoParams;
 	"mobile.composer_input.voice.setup_needed": NoParams;
+	"mobile.composer_input.voice.transcribing": NoParams;
 	"mobile.computers.account_help": NoParams;
 	"mobile.computers.account_mismatch": NoParams;
 	"mobile.computers.add": NoParams;
@@ -5935,7 +5947,11 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.composer_input.voice.finish": "Finish and transcribe",
 	"mobile.composer_input.voice.mic_setup": "Voice input isn’t set up",
 	"mobile.composer_input.voice.mic_setup_hint": "Explains how to turn on voice input",
+	"mobile.composer_input.voice.recording": "Recording",
+	"mobile.composer_input.voice.send_now": "Finish and send",
+	"mobile.composer_input.voice.sending": "Transcribing, then sending",
 	"mobile.composer_input.voice.setup_needed": "Set up speech-to-text on your computer.",
+	"mobile.composer_input.voice.transcribing": "Transcribing",
 	"mobile.computers.account_help": "Sign in with the account that owns it. If it was removed, choose another computer.",
 	"mobile.computers.account_mismatch": "This computer belongs to another Radient account, or was removed.",
 	"mobile.computers.add": "Add a computer",
@@ -7909,7 +7925,11 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.composer_input.voice.finish": { role: "button", note: "Accessible name of the ✓ in the recording row: stops recording and transcribes it into the draft. No final full stop." },
 	"mobile.composer_input.voice.mic_setup": { role: "button", note: "Accessible name of the composer's mic when the computer has no speech-to-text configured. Screen readers only; no final full stop." },
 	"mobile.composer_input.voice.mic_setup_hint": { role: "button", note: "Accessibility hint for the mic in its not-set-up state: what a tap does (shows how to turn voice input on). No final full stop." },
+	"mobile.composer_input.voice.recording": { role: "status", note: "Accessible label of the waveform and clock group while a voice take is recording. Read by screen readers; not drawn as a word. No final full stop." },
+	"mobile.composer_input.voice.send_now": { role: "button", note: "Accessible name of the ↑ shown while recording: stops the recording, transcribes it and sends the draft with the words as one message. No final full stop." },
+	"mobile.composer_input.voice.sending": { role: "status", note: "Accessible name of the ↑ after it was pressed, while the words are transcribed before the message is sent. Not pressable. No final full stop." },
 	"mobile.composer_input.voice.setup_needed": { role: "status", note: "Status line under the composer after the reader taps the mic on a computer with no speech-to-text configured. Transcription runs on the computer, so the fix is there, not on the phone. Keep it short: it must fit two lines beside nothing at 320 pt and 200 % text. Full sentence with final full stop." },
+	"mobile.composer_input.voice.transcribing": { role: "status", note: "Accessible label of the group shown while a voice take is being turned into text. Read by screen readers; not drawn as a word. No final full stop." },
 	"mobile.computers.account_help": { role: "help", note: "Tunnel connection failure or protected reachability. App response-contract failures stay in-app; only explicit billing/disabled/harness server refusals direct the reader to a concrete console setting. Account404 cannot distinguish another owner from a deleted record; never invent device approval. Technical class names are redacted support data, not translated." },
 	"mobile.computers.account_mismatch": { role: "heading", note: "Tunnel connection failure or protected reachability. App response-contract failures stay in-app; only explicit billing/disabled/harness server refusals direct the reader to a concrete console setting. Account404 cannot distinguish another owner from a deleted record; never invent device approval. Technical class names are redacted support data, not translated." },
 	"mobile.computers.add": { role: "button", note: "Button that starts setting up another computer. Sentence case, no final full stop." },
@@ -9897,7 +9917,11 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.finish": "Terminar y transcribir",
 		"mobile.composer_input.voice.mic_setup": "La entrada de voz no está configurada",
 		"mobile.composer_input.voice.mic_setup_hint": "Explica cómo activar la entrada de voz",
+		"mobile.composer_input.voice.recording": "Recording",
+		"mobile.composer_input.voice.send_now": "Finish and send",
+		"mobile.composer_input.voice.sending": "Transcribing, then sending",
 		"mobile.composer_input.voice.setup_needed": "Configura la conversión de voz a texto en tu máquina.",
+		"mobile.composer_input.voice.transcribing": "Transcribing",
 		"mobile.computers.account_help": "Inicia sesión con la cuenta propietaria. Si se eliminó, elige otra máquina.",
 		"mobile.computers.account_mismatch": "Esta máquina pertenece a otra cuenta de Radient o se ha eliminado.",
 		"mobile.computers.add": "Añadir una máquina",
@@ -11869,7 +11893,11 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.finish": "Terminer et transcrire",
 		"mobile.composer_input.voice.mic_setup": "La saisie vocale n’est pas configurée",
 		"mobile.composer_input.voice.mic_setup_hint": "Explique comment activer la saisie vocale",
+		"mobile.composer_input.voice.recording": "Recording",
+		"mobile.composer_input.voice.send_now": "Finish and send",
+		"mobile.composer_input.voice.sending": "Transcribing, then sending",
 		"mobile.composer_input.voice.setup_needed": "Configurez la reconnaissance vocale sur votre ordinateur.",
+		"mobile.composer_input.voice.transcribing": "Transcribing",
 		"mobile.computers.account_help": "Connectez-vous avec le compte propriétaire. S’il a été supprimé, choisissez un autre ordinateur.",
 		"mobile.computers.account_mismatch": "Cet ordinateur appartient à un autre compte Radient ou a été supprimé.",
 		"mobile.computers.add": "Ajouter un ordinateur",
@@ -13841,7 +13869,11 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.finish": "पूरा करें और लिखें",
 		"mobile.composer_input.voice.mic_setup": "वॉइस इनपुट सेट नहीं है",
 		"mobile.composer_input.voice.mic_setup_hint": "वॉइस इनपुट चालू करने का तरीका बताता है",
+		"mobile.composer_input.voice.recording": "Recording",
+		"mobile.composer_input.voice.send_now": "Finish and send",
+		"mobile.composer_input.voice.sending": "Transcribing, then sending",
 		"mobile.composer_input.voice.setup_needed": "अपने कंप्यूटर पर स्पीच-टू-टेक्स्ट सेट करें।",
+		"mobile.composer_input.voice.transcribing": "Transcribing",
 		"mobile.computers.account_help": "इसके मालिक के खाते से साइन इन करें। अगर इसे हटा दिया गया है, तो दूसरा कंप्यूटर चुनें।",
 		"mobile.computers.account_mismatch": "यह कंप्यूटर किसी दूसरे Radient खाते का है या हटा दिया गया है।",
 		"mobile.computers.add": "कंप्यूटर जोड़ें",
@@ -15813,7 +15845,11 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.finish": "Завершить и расшифровать",
 		"mobile.composer_input.voice.mic_setup": "Голосовой ввод не настроен",
 		"mobile.composer_input.voice.mic_setup_hint": "Объясняет, как включить голосовой ввод",
+		"mobile.composer_input.voice.recording": "Recording",
+		"mobile.composer_input.voice.send_now": "Finish and send",
+		"mobile.composer_input.voice.sending": "Transcribing, then sending",
 		"mobile.composer_input.voice.setup_needed": "Настройте распознавание речи на компьютере.",
+		"mobile.composer_input.voice.transcribing": "Transcribing",
 		"mobile.computers.account_help": "Войдите в аккаунт владельца. Если компьютер удалён, выберите другой.",
 		"mobile.computers.account_mismatch": "Этот компьютер принадлежит другому аккаунту Radient или был удалён.",
 		"mobile.computers.add": "Добавить компьютер",
@@ -17785,7 +17821,11 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.finish": "ختم کریں اور تحریر کریں",
 		"mobile.composer_input.voice.mic_setup": "آواز سے ان پٹ سیٹ اپ نہیں ہے",
 		"mobile.composer_input.voice.mic_setup_hint": "آواز سے ان پٹ آن کرنے کا طریقہ بتاتا ہے",
+		"mobile.composer_input.voice.recording": "Recording",
+		"mobile.composer_input.voice.send_now": "Finish and send",
+		"mobile.composer_input.voice.sending": "Transcribing, then sending",
 		"mobile.composer_input.voice.setup_needed": "اپنے کمپیوٹر پر اسپیچ ٹو ٹیکسٹ سیٹ اپ کریں۔",
+		"mobile.composer_input.voice.transcribing": "Transcribing",
 		"mobile.computers.account_help": "مالک کے اکاؤنٹ سے سائن ان کریں۔ اگر اسے ہٹا دیا گیا ہے تو دوسرا کمپیوٹر منتخب کریں۔",
 		"mobile.computers.account_mismatch": "یہ کمپیوٹر کسی دوسرے Radient اکاؤنٹ کا ہے یا ہٹا دیا گیا ہے۔",
 		"mobile.computers.add": "کمپیوٹر شامل کریں",
@@ -19757,7 +19797,11 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.finish": "Hoàn tất và chép lời",
 		"mobile.composer_input.voice.mic_setup": "Chưa thiết lập nhập bằng giọng nói",
 		"mobile.composer_input.voice.mic_setup_hint": "Giải thích cách bật nhập bằng giọng nói",
+		"mobile.composer_input.voice.recording": "Recording",
+		"mobile.composer_input.voice.send_now": "Finish and send",
+		"mobile.composer_input.voice.sending": "Transcribing, then sending",
 		"mobile.composer_input.voice.setup_needed": "Hãy thiết lập chuyển giọng nói thành văn bản trên máy tính.",
+		"mobile.composer_input.voice.transcribing": "Transcribing",
 		"mobile.computers.account_help": "Đăng nhập bằng tài khoản chủ sở hữu. Nếu máy tính đã bị xóa, hãy chọn máy khác.",
 		"mobile.computers.account_mismatch": "Máy tính này thuộc tài khoản Radient khác hoặc đã bị xóa.",
 		"mobile.computers.add": "Thêm máy tính",
@@ -21729,7 +21773,11 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.finish": "完成并转写",
 		"mobile.composer_input.voice.mic_setup": "语音输入尚未设置",
 		"mobile.composer_input.voice.mic_setup_hint": "说明如何开启语音输入",
+		"mobile.composer_input.voice.recording": "Recording",
+		"mobile.composer_input.voice.send_now": "Finish and send",
+		"mobile.composer_input.voice.sending": "Transcribing, then sending",
 		"mobile.composer_input.voice.setup_needed": "请在电脑上设置语音转文字。",
+		"mobile.composer_input.voice.transcribing": "Transcribing",
 		"mobile.computers.account_help": "请使用电脑所有者的账户登录。如果电脑已被移除，请选择其他电脑。",
 		"mobile.computers.account_mismatch": "这台电脑属于另一个 Radient 账户，或已被移除。",
 		"mobile.computers.add": "添加电脑",

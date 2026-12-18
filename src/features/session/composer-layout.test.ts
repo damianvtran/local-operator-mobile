@@ -68,12 +68,13 @@ describe("build389 persistent field and context", () => {
 		expect(stop).toContain("disabled: stopInert");
 		expect(stop).toContain("onPress={() => { if (!stopInert) onStop(); }}");
 		expect(stop).toContain("minWidth: TOUCH_FLOOR, minHeight: TOUCH_FLOOR");
-		// The card and the pill use the same Stop node in the same cluster.
+		// Landscape keeps the old cluster; the card and the pill share ONE
+		// `endCluster` whose slots `composerSlots` fills with the same Stop node.
 		expect(composer).toContain(
 			"className={COMPOSER_ACTION_CLUSTER}> {stopButton} {sendButton}",
 		);
 		expect(composer).toContain(
-			"className={COMPOSER_ACTION_CLUSTER}> {stopButton} {pillSend ? sendButton : null}",
+			'className={COMPOSER_ACTION_CLUSTER}> {slots.stop === "stop" ? stopButton : null} {micNode} {farNode}',
 		);
 	});
 	it("mounts one Textarea independently of idle, focus and keyboard", () => {
@@ -264,7 +265,9 @@ describe("round 5 — regressions that fail if the fix is reverted", () => {
 		);
 		expect(
 			row.replace(/\{\/\*[\s\S]*?\*\/\}/g, "").replace(/\s+/g, " "),
-		).toContain("{restsAsCard ? ( <> {pasteChip} {controlZone}");
+		).toContain(
+			"{restsAsCard ? ( <> {dictationInPlace ? null : pasteChip} {dictationInPlace ? dictationMiddle : controlZone} {endCluster}",
+		);
 	});
 	it("bounds the queue chip so large text cannot push a control off the card", () => {
 		/* The strip's chip keeps the 160 pt cap; the card's takes the width the

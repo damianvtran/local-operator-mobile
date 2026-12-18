@@ -24,5 +24,9 @@
 	"mobile.composer_input.attach.camera_refused": "Доступ к камере не разрешён. Нажмите «Сделать фото», чтобы запрос появился снова.",
 	"mobile.composer_input.attach.open_settings": "Открыть Настройки",
 	"mobile.composer_input.attach.camera_unavailable": "На этом устройстве нет доступной камеры.",
-	"mobile.composer_input.attach.camera_error": "Не удалось открыть камеру. Попробуйте ещё раз."
+	"mobile.composer_input.attach.camera_error": "Не удалось открыть камеру. Попробуйте ещё раз.",
+	"mobile.composer_input.voice.send_now": "Finish and send",
+	"mobile.composer_input.voice.sending": "Transcribing, then sending",
+	"mobile.composer_input.voice.recording": "Recording",
+	"mobile.composer_input.voice.transcribing": "Transcribing"
 }

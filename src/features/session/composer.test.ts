@@ -87,6 +87,31 @@ describe("the send/steer morph", () => {
 		expect(live.stopVisible).toBe(true);
 	});
 
+	it("is send-ready with an empty draft (↑ sends words that do not exist yet), but not when a send could not go", () => {
+		const base = {
+			streaming: false,
+			hasDraft: false,
+			hasImages: false,
+			sending: false,
+			envelopePending: false,
+			ended: false,
+		};
+		const empty = composerControls(base);
+		expect(empty.primary.disabled).toBe(true);
+		expect(empty.sendReady).toBe(true);
+		for (const delta of [
+			{ sending: true },
+			{ envelopePending: true },
+			{ connected: false },
+			{ cached: true },
+			{ awaitingVisit: true },
+		])
+			expect(
+				composerControls({ ...base, ...delta }).sendReady,
+				JSON.stringify(delta),
+			).toBe(false);
+	});
+
 	it("disables an empty draft and says nothing about it, because nothing is wrong", () => {
 		const empty = composerControls({
 			streaming: false,

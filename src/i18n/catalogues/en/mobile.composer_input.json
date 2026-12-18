@@ -24,5 +24,9 @@
 	"mobile.composer_input.attach.camera_refused": "Camera access wasn’t allowed. Tap Take Photo to ask again.",
 	"mobile.composer_input.attach.open_settings": "Open Settings",
 	"mobile.composer_input.attach.camera_unavailable": "No camera is available on this device.",
-	"mobile.composer_input.attach.camera_error": "Couldn’t open the camera. Try again."
+	"mobile.composer_input.attach.camera_error": "Couldn’t open the camera. Try again.",
+	"mobile.composer_input.voice.send_now": "Finish and send",
+	"mobile.composer_input.voice.sending": "Transcribing, then sending",
+	"mobile.composer_input.voice.recording": "Recording",
+	"mobile.composer_input.voice.transcribing": "Transcribing"
 }

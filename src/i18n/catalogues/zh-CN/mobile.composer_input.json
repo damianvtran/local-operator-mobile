@@ -24,5 +24,9 @@
 	"mobile.composer_input.attach.camera_refused": "未允许访问相机。轻点“拍照”可再次请求。",
 	"mobile.composer_input.attach.open_settings": "打开设置",
 	"mobile.composer_input.attach.camera_unavailable": "此设备上没有可用的相机。",
-	"mobile.composer_input.attach.camera_error": "无法打开相机。请重试。"
+	"mobile.composer_input.attach.camera_error": "无法打开相机。请重试。",
+	"mobile.composer_input.voice.send_now": "Finish and send",
+	"mobile.composer_input.voice.sending": "Transcribing, then sending",
+	"mobile.composer_input.voice.recording": "Recording",
+	"mobile.composer_input.voice.transcribing": "Transcribing"
 }

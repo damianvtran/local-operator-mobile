@@ -24,5 +24,9 @@
 	"mobile.composer_input.attach.camera_refused": "कैमरा एक्सेस की अनुमति नहीं मिली। फिर से पूछे जाने के लिए फ़ोटो लें पर टैप करें।",
 	"mobile.composer_input.attach.open_settings": "सेटिंग्स खोलें",
 	"mobile.composer_input.attach.camera_unavailable": "इस डिवाइस पर कोई कैमरा उपलब्ध नहीं है।",
-	"mobile.composer_input.attach.camera_error": "कैमरा नहीं खुल सका। फिर से कोशिश करें।"
+	"mobile.composer_input.attach.camera_error": "कैमरा नहीं खुल सका। फिर से कोशिश करें।",
+	"mobile.composer_input.voice.send_now": "Finish and send",
+	"mobile.composer_input.voice.sending": "Transcribing, then sending",
+	"mobile.composer_input.voice.recording": "Recording",
+	"mobile.composer_input.voice.transcribing": "Transcribing"
 }
