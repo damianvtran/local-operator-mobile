@@ -940,6 +940,76 @@ describe("reply-thread store", () => {
 		);
 	});
 
+	const pagedReplies = () =>
+		vi.fn<HubClient["listReplies"]>(async (_t, _c, _r, options) => {
+			const start = options?.afterSeq ?? 3;
+			return {
+				root: root(),
+				replies: Array.from({ length: 50 }, (_, i) => reply(start + i)),
+				has_more: start < 1053,
+				next_after_seq: start + 50,
+			};
+		});
+	it("does not join a settling continuation after publication advances the cursor", async () => {
+		const listReplies = pagedReplies();
+		const { store, actions } = storeWith({ listReplies });
+		await actions.loadReplyThread(target);
+		const key = replyThreadKey(target);
+		let next: Promise<void> | undefined;
+		const stop = store.subscribe(({ replyThreads }) => {
+			if (replyThreads[key]?.moreAfterSeq === 1003)
+				next = actions.loadMoreReplies(target);
+		});
+		const first = actions.loadMoreReplies(target);
+		expect(actions.loadMoreReplies(target)).toBe(first);
+		await first;
+		await next;
+		stop();
+		expect(listReplies.mock.calls[20]?.[3]?.afterSeq).toBe(1003);
+		expect(
+			store.getState().replyThreads[key]?.replies.some((m) => m.seq === 1054),
+		).toBe(true);
+	});
+	it.each([true, false])(
+		"a concurrent reply 429 survives an older successful GET (has_more=%s)",
+		async (has_more) => {
+			const listReplies = pagedReplies();
+			const { actions } = storeWith({ listReplies });
+			await actions.loadReplyThread(target);
+			let release!: () => void;
+			const pause = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			listReplies
+				.mockImplementationOnce(async () => {
+					await pause;
+					return {
+						root: root(),
+						replies: [reply(3)],
+						has_more,
+						next_after_seq: 4,
+					};
+				})
+				.mockRejectedValueOnce(
+					new HubError({
+						kind: "rate_limited",
+						status: 429,
+						retryAfterMs: 60_000,
+						message: "wait",
+					}),
+				);
+			const onFresh = vi.fn();
+			const refresh = actions.loadReplyThread(target, { onFresh });
+			await actions.loadMoreReplies(target);
+			release();
+			await refresh;
+			await actions.loadReplyThread(target, { catchUp: true, onFresh });
+			await actions.loadMoreReplies(target);
+			expect(listReplies).toHaveBeenCalledTimes(REPLY_PAGE_LIMIT + 2);
+			expect(onFresh).not.toHaveBeenCalled();
+		},
+	);
+
 	it("reply 501 is reachable: the capped cursor is kept and continued (review R2)", async () => {
 		// 501 replies at seq 2..502; the hub pages 50 at a time with the
 		// inclusive cursor pointing at the next unread seq.

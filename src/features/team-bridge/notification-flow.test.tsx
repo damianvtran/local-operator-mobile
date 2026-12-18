@@ -32,6 +32,8 @@ const host = vi.hoisted(() => ({
 	onReady: vi.fn(),
 	taps: vi.fn(),
 	received: vi.fn(),
+	presentation: vi.fn(),
+	supported: false,
 	cold: vi.fn(),
 	current: vi.fn(),
 	router: { push: vi.fn(), replace: vi.fn(), setParams: vi.fn() },
@@ -83,8 +85,9 @@ vi.mock("@/features/auth/connection-provider", () => ({
 	}),
 }));
 vi.mock("@/notifications/native", () => ({
-	notificationsSupported: () => false,
+	notificationsSupported: () => host.supported,
 	loadNotifications: async () => ({
+		setNotificationHandler: host.presentation,
 		addNotificationResponseReceivedListener: host.taps,
 		addNotificationReceivedListener: host.received,
 		getLastNotificationResponseAsync: host.cold,
@@ -162,6 +165,7 @@ const render = (kind = "") =>
 beforeEach(() => {
 	vi.useFakeTimers();
 	vi.clearAllMocks();
+	host.supported = false;
 	host.account = SELF;
 	host.settled = true;
 	host.ready = true;
@@ -300,6 +304,56 @@ describe("Team Bridge notification to visible reader", () => {
 			.digest("hex")
 			.slice(0, 32);
 		await act(async () => tap(21, { read_binding }));
+		expect(host.router.push).toHaveBeenCalledOnce();
+	});
+	it("recovers unmapped envelopes only for verified receipts and taps, never foreground presentation", async () => {
+		host.supported = true;
+		await render("timeline");
+		expect(host.presentation).toHaveBeenCalledOnce();
+		const handleNotification =
+			host.presentation.mock.calls.at(-1)?.[0].handleNotification;
+		const bound = (account: string) =>
+			wire(9, {
+				read_binding: createHash("sha256")
+					.update(`tb-read-v1\ninst-1\n${account}\nbcm_9`)
+					.digest("hex")
+					.slice(0, 32),
+			});
+		const prior = bound(SELF);
+		host.account = ADA;
+		await render("timeline");
+		const reads = count("/messages");
+		const body = JSON.stringify(prior.request.content.data);
+		for (const request of [
+			{ content: { data: { body } } },
+			{ content: { data: {} }, trigger: { remoteMessage: { data: { body } } } },
+		]) {
+			await act(async () => {
+				host.received.mock.calls.at(-1)?.[0]({ request });
+				host.taps.mock.calls.at(-1)?.[0]({ notification: { request } });
+			});
+			expect(await handleNotification({ request })).toMatchObject({
+				shouldShowBanner: false,
+				shouldShowList: false,
+				shouldPlaySound: false,
+			});
+		}
+		expect(host.router.push).not.toHaveBeenCalled();
+		expect(count("/messages")).toBe(reads);
+		const current = bound(ADA);
+		expect(await handleNotification(current)).toMatchObject({
+			shouldShowBanner: true,
+			shouldShowList: true,
+			shouldPlaySound: true,
+		});
+		const recovered = {
+			request: { content: { data: { body: current.request.content.data } } },
+		};
+		await act(async () => host.received.mock.calls.at(-1)?.[0](recovered));
+		expect(count("/messages")).toBe(reads + 1);
+		await act(async () =>
+			host.taps.mock.calls.at(-1)?.[0]({ notification: recovered }),
+		);
 		expect(host.router.push).toHaveBeenCalledOnce();
 	});
 	it("re-reads only matching visible messages, even across batched lock/unlock and blur/refocus; poll is bounded", async () => {

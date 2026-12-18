@@ -100,7 +100,6 @@ export default function RootLayout() {
 											 *  connection, the text scale) and below the router's context. */}
 											<ComputerSwitcherProvider>
 												<BridgeWorkspaceDrawer>
-													<TeamBridgeTapRouting />
 													<Stack screenOptions={STACK_SCREEN_OPTIONS} />
 												</BridgeWorkspaceDrawer>
 											</ComputerSwitcherProvider>
@@ -133,6 +132,7 @@ export default function RootLayout() {
 function BridgeWorkspaceDrawer({ children }: { children: ReactNode }) {
 	return (
 		<WorkspaceDrawerProvider bridgeAdapter={useTeamBridgeDrawerAdapter()}>
+			<TeamBridgeTapRouting />
 			{children}
 		</WorkspaceDrawerProvider>
 	);

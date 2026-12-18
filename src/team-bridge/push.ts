@@ -54,6 +54,7 @@ import { ensureAndroidTeamBridgePresentation } from "@/team-bridge/android-prese
 import { type HubClient, isHubError } from "@/team-bridge/client";
 import {
 	type TeamBridgePush,
+	teamBridgePushFromData,
 	teamBridgePushFromResponse,
 } from "@/team-bridge/push-payload";
 
@@ -392,7 +393,9 @@ export async function installTeamBridgeNotifications(): Promise<void> {
 		module.setNotificationHandler({
 			handleNotification: async (notification) =>
 				foregroundBehaviour(
-					teamBridgePushFromResponse({ notification }),
+					// Only Expo-mapped data is eligible here. Envelope recovery
+					// belongs to account-checked tap/receipt paths, not OS alerts.
+					teamBridgePushFromData(notification?.request?.content?.data),
 					watched,
 				),
 		});

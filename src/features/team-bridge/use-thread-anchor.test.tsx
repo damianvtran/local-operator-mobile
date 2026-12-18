@@ -84,6 +84,7 @@ function Probe(props: {
 	thread: Thread;
 	freshTail?: boolean;
 	visit?: string;
+	schedule?: typeof sync;
 	replies?: boolean;
 	fadeMs?: number;
 }) {
@@ -104,7 +105,7 @@ function Probe(props: {
 		loadOlder,
 		onGone,
 		fadeMs: props.fadeMs,
-		schedule: sync,
+		schedule: props.schedule ?? sync,
 	});
 	anchorPending.current = result.pending;
 	itemsKey.current = items.map((item) => item.key).join("\n");
@@ -121,6 +122,7 @@ const render = (
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	loadOlder.mockReset();
 	// Module-level like `anchorPending`: no test may inherit the last one's rows.
 	itemsKey.current = "";
 	vi.useFakeTimers();
@@ -130,6 +132,7 @@ beforeEach(() => {
 		positioned: vi.fn(),
 		read: vi.fn(),
 		newestSeq: () => 0,
+		readerIntent: () => result.readerIntent(),
 		dataReady: () => true,
 		web: true,
 	});
@@ -234,6 +237,152 @@ describe("useThreadAnchor", () => {
 			),
 		);
 		expect(result.highlightId).toBe("bcm_12");
+		expect(onGone).not.toHaveBeenCalled();
+	});
+
+	it.each([false, true])(
+		"re-resolves a cached tap evicted by a long wake gap unless the reader moved (moved=%s)",
+		async (moved) => {
+			const channel = conversation();
+			const cursors: (string | null)[] = [];
+			let tail = 55;
+			const accessToken = async () =>
+				`h.${Buffer.from(JSON.stringify({ sub: SELF })).toString("base64url")}.s`;
+			const hub = createHubClient({
+				accessToken,
+				fetchImpl: async (url) => {
+					const before = new URL(String(url)).searchParams.get("before_seq");
+					cursors.push(before);
+					const end = before ? Number(before) - 1 : tail;
+					return Response.json({
+						result: { messages: page(end - 49, end).reverse(), has_more: true },
+					});
+				},
+			});
+			const { store, actions } = createTeamBridgeStore({
+				hub: () => hub,
+				accessToken,
+			});
+			const snapshot = () =>
+				store.getState().threads[threadKey(TENANT, channel.id)];
+			const target = { messageId: "bcm_12", seq: 12 };
+			const visit = (freshTail: boolean) =>
+				act(async () =>
+					root.render(
+						<Probe anchor={target} thread={snapshot()} freshTail={freshTail} />,
+					),
+				);
+			await actions.loadThread(TENANT, channel.id);
+			await visit(false);
+			expect(result.highlightId).toBe("bcm_12");
+			if (moved)
+				await act(async () => viewport.current?.handlers.onScrollBeginDrag());
+			tail = 610;
+			await actions.loadThread(TENANT, channel.id);
+			expect(snapshot()?.messages[0]?.seq).toBe(61);
+			loadOlder.mockImplementationOnce(() =>
+				actions.loadOlder(TENANT, channel.id),
+			);
+			await visit(true);
+			if (moved) {
+				expect(loadOlder).not.toHaveBeenCalled();
+				expect(scrollToIndex).toHaveBeenCalledOnce();
+				return;
+			}
+			expect(loadOlder).toHaveBeenCalledOnce();
+			await loadOlder.mock.results[0]?.value;
+			await visit(true);
+			expect(cursors.at(-1)).toBe("61");
+			expect(snapshot()?.messages[0]?.seq).toBe(11);
+			expect(result.highlightId).toBe("bcm_12");
+			expect(scrollToIndex).toHaveBeenCalledTimes(2);
+		},
+	);
+
+	it("a stale scroll-to-index retry cannot retire the walk on a reset window", async () => {
+		const target = { messageId: "bcm_12", seq: 12 };
+		const schedule = (fn: () => void) => {
+			const frame = setTimeout(fn, 0);
+			return () => clearTimeout(frame);
+		};
+		const visit = (from: number, to: number, freshTail: boolean) =>
+			act(async () =>
+				root.render(
+					<Probe
+						anchor={target}
+						thread={thread(page(from, to), { hasMore: true })}
+						freshTail={freshTail}
+						schedule={schedule}
+					/>,
+				),
+			);
+		await visit(6, 55, false);
+		await act(async () => vi.advanceTimersByTime(0));
+		expect(result.highlightId).toBe("bcm_12");
+		result.onScrollToIndexFailed({
+			index: scrollToIndex.mock.calls.at(-1)?.[0].index,
+			averageItemLength: 60,
+		});
+		await visit(61, 610, true);
+		await act(async () => vi.advanceTimersByTime(0));
+		expect(result.pending).toBe(true);
+		await visit(11, 610, true);
+		await act(async () => vi.advanceTimersByTime(0));
+		expect(result.highlightId).toBe("bcm_12");
+	});
+
+	it("releases cached history during Retry-After without consuming the first eligible landing", async () => {
+		const accessToken = async () =>
+			`h.${Buffer.from(JSON.stringify({ sub: SELF })).toString("base64url")}.s`;
+		const response = (tail: number) =>
+			Response.json({
+				result: { messages: page(tail - 49, tail).reverse(), has_more: true },
+			});
+		const fetchImpl = vi
+			.fn()
+			.mockResolvedValueOnce(response(55))
+			.mockResolvedValueOnce(
+				Response.json({}, { status: 429, headers: { "Retry-After": "60" } }),
+			)
+			.mockResolvedValueOnce(response(98));
+		const hub = createHubClient({ accessToken, fetchImpl });
+		const { store, actions } = createTeamBridgeStore({
+			hub: () => hub,
+			accessToken,
+		});
+		const channel = conversation();
+		const snapshot = () =>
+			store.getState().threads[threadKey(TENANT, channel.id)];
+		const target = { messageId: "bcm_57", seq: 57 };
+		let fresh = false;
+		const visit = () =>
+			act(async () =>
+				root.render(
+					<Probe anchor={target} thread={snapshot()} freshTail={fresh} />,
+				),
+			);
+		const poll = () =>
+			actions.loadThread(TENANT, channel.id, {
+				onFresh: () => {
+					fresh = true;
+				},
+			});
+		await actions.loadThread(TENANT, channel.id);
+		await visit();
+		await poll();
+		await act(async () => vi.advanceTimersByTime(ANCHOR_WALK_BUDGET_MS));
+		expect(result.pending).toBe(false);
+		await poll();
+		expect(fetchImpl).toHaveBeenCalledTimes(2);
+		expect(fresh).toBe(false);
+		await act(async () =>
+			vi.advanceTimersByTime(60_000 - ANCHOR_WALK_BUDGET_MS),
+		);
+		await poll();
+		await visit();
+		expect(fresh).toBe(true);
+		expect(result.highlightId).toBe("bcm_57");
+		expect(scrollToIndex).toHaveBeenCalledOnce();
 		expect(onGone).not.toHaveBeenCalled();
 	});
 
@@ -386,6 +535,102 @@ describe("useThreadAnchor", () => {
 		expect(result.pending).toBe(false);
 		expect(scrollToIndex).not.toHaveBeenCalled();
 	});
+});
+
+describe("replacement notification visits", () => {
+	const tap = (seq: number) => ({ messageId: `bcm_${seq}`, seq });
+	function mountReader(tail: number, content: number) {
+		let below = false;
+		let newest = tail;
+		const v = createThreadViewport({
+			scrollTo,
+			positioned: vi.fn(),
+			read: vi.fn(),
+			newestSeq: () => newest,
+			dataReady: () => !anchorPending.current,
+			web: true,
+			followChanged: (flag) => result.followChanged(flag),
+			readerIntent: () => result.readerIntent(),
+			newBelow: (flag) => {
+				below = flag;
+			},
+		});
+		viewport.current = v;
+		anchorPending.current = true;
+		v.handlers.onLayout({ nativeEvent: { layout: { height: 600 } } });
+		v.handlers.onContentSizeChange(0, content);
+		return {
+			v,
+			jump: () => below || result.showJump,
+			append: () => {
+				newest++;
+				v.dataChanged();
+			},
+		};
+	}
+	it.each([
+		[7, 400],
+		[27, 3000],
+	])(
+		"keeps the newest row readable with %i messages, even without a scroll event",
+		async (tail, content) => {
+			const { v, jump, append } = mountReader(tail, content);
+			await render(tap(3), thread(page(1, tail)));
+			expect(jump()).toBe(true);
+			append();
+			await render(tap(tail + 1), thread(page(1, tail + 1)));
+			v.dataChanged();
+			expect(result.highlightId).toBe(`bcm_${tail + 1}`);
+			expect(jump()).toBe(false);
+			expect(v.following).toBe(false);
+			expect(v.readSeq).toBe(0);
+			await act(async () => vi.advanceTimersByTime(ANCHOR_HIGHLIGHT_MS));
+			await act(async () => vi.advanceTimersByTime(DURATIONS.draw));
+			expect(result.highlightId).toBeNull();
+			expect(jump()).toBe(false);
+			append();
+			await render(tap(tail + 1), thread(page(1, tail + 2)));
+			expect(jump()).toBe(true);
+			await act(async () => v.jumpToNewest());
+			expect(jump()).toBe(false);
+			expect(v.following).toBe(true);
+		},
+	);
+	it.each(["arrives", "drag", "newer tap", "expiry", "scope change"])(
+		"falls back from 12 to newest and only honors a still-current late 30: %s",
+		async (event) => {
+			const { v } = mountReader(29, 3000);
+			const held = thread(page(1, 29));
+			await render(tap(12), held);
+			await render(tap(30), held);
+			expect(result.pending).toBe(false);
+			expect(scrollTo).toHaveBeenLastCalledWith(2400);
+			expect(onGone).not.toHaveBeenCalled();
+			if (event === "drag")
+				await act(async () => v.handlers.onScrollBeginDrag());
+			if (event === "expiry")
+				await act(async () => vi.advanceTimersByTime(ANCHOR_WALK_BUDGET_MS));
+			if (event === "newer tap") await render(tap(16), held);
+			const incoming = thread(page(1, 35));
+			if (event === "scope change")
+				await act(async () =>
+					root.render(
+						<Probe key="other-account" anchor={null} thread={incoming} />,
+					),
+				);
+			else await render(tap(event === "newer tap" ? 16 : 30), incoming);
+			expect(result.highlightId).toBe(
+				event === "arrives"
+					? "bcm_30"
+					: event === "newer tap"
+						? "bcm_16"
+						: null,
+			);
+			expect(scrollToIndex).toHaveBeenCalledTimes(
+				event === "arrives" || event === "newer tap" ? 2 : 1,
+			);
+		},
+	);
 });
 
 describe("viewport after an anchored open", () => {

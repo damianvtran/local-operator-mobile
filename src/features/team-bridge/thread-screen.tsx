@@ -948,6 +948,7 @@ function ThreadContent({
 			trace: threadViewportTrace,
 			web: Platform.OS === "web",
 			followChanged: (following) => followChanged.current(following),
+			readerIntent: anchorState.readerIntent,
 			newBelow: setNewBelow,
 		});
 	// Admission need not change content height. Web can remeasure the committed
@@ -971,6 +972,7 @@ function ThreadContent({
 	useEffect(() => () => viewport.current?.dispose(), []);
 	const {
 		showJump,
+		readerIntent,
 		highlightId,
 		highlightFading,
 		fadeMs,
@@ -1256,9 +1258,10 @@ function ThreadContent({
 	);
 	const validDraft = routeId === "new" && !!target;
 	const jumpToNewest = useCallback(() => {
+		readerIntent();
 		clearHighlight();
 		viewport.current?.jumpToNewest();
-	}, [clearHighlight]);
+	}, [readerIntent, clearHighlight]);
 	return (
 		<Screen
 			title={title}
@@ -1600,6 +1603,7 @@ function ThreadContent({
 																onPress={() => {
 																	if (!conversationId) return;
 																	// A prepend must not pull a history reader down.
+																	readerIntent();
 																	viewport.current?.releaseFollow();
 																	void actions.loadOlder(
 																		tenantId,
@@ -1619,6 +1623,7 @@ function ThreadContent({
 																testID: CONTROL.teamBridgeOlderRetry,
 																onPress: () => {
 																	if (!conversationId) return;
+																	readerIntent();
 																	viewport.current?.releaseFollow();
 																	void actions.loadOlder(
 																		tenantId,

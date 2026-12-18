@@ -647,6 +647,7 @@ export function createTeamBridgeStore(deps: {
 		const key = replyThreadKey(target);
 		const rateKey = `replies:${key}`;
 		if (backedOff(rateKey, clock())) return;
+		const priorBackoff = backoff.get(rateKey);
 		const readRevision = reactionRevision;
 		if (store.getState().replyThreads[key]?.state !== "ready")
 			patchReplyThread(key, { state: "loading", error: null });
@@ -656,6 +657,8 @@ export function createTeamBridgeStore(deps: {
 			let afterSeq = start;
 			let more: number | null = null;
 			for (let page = 0; page < REPLY_PAGE_LIMIT; page += 1) {
+				// A concurrent continuation or refresh can impose Retry-After.
+				if (backedOff(rateKey, clock())) return;
 				const answer = await client.listReplies(
 					target.tenantId,
 					target.conversationId,
@@ -685,7 +688,7 @@ export function createTeamBridgeStore(deps: {
 				more = next;
 			}
 			if (!root) return;
-			backoff.delete(rateKey);
+			if (backoff.get(rateKey) === priorBackoff) backoff.delete(rateKey);
 			const held = store.getState().replyThreads[key];
 			const merged = mergeMessages(
 				held?.replies ?? [],
@@ -1834,18 +1837,21 @@ export function createTeamBridgeStore(deps: {
 				const client = deps.hub();
 				if (!client) return;
 				// The screen's 20 s poll must not re-ask inside the hub's Retry-After.
-				if (backedOff(`thread:${key}`, clock())) return;
+				const rateKey = `thread:${key}`;
+				if (backedOff(rateKey, clock())) return;
+				const priorBackoff = backoff.get(rateKey);
 				const readRevision = reactionRevision;
 				const held = store.getState().threads[key];
 				if (held?.state !== "ready")
 					patchThread(key, { state: "loading", error: null });
 				for (let attempt = 0; ; attempt += 1) {
 					try {
+						// An older-page read may have imposed a wait during a retry.
+						if (backedOff(rateKey, clock())) return;
 						const page = await client.listMessages(tenantId, conversationId, {
 							limit: PAGE_SIZE,
 						});
 						if (!owned()) return;
-						backoff.delete(`thread:${key}`);
 						let incoming = page.messages;
 						const heldTail = held?.messages.at(-1)?.seq;
 						let oldestIncoming = incoming.reduce(
@@ -1864,6 +1870,7 @@ export function createTeamBridgeStore(deps: {
 							bridge += 1
 						) {
 							if (bridge === 10) break;
+							if (backedOff(rateKey, clock())) return;
 							const previous = await client.listMessages(
 								tenantId,
 								conversationId,
@@ -1883,6 +1890,8 @@ export function createTeamBridgeStore(deps: {
 							oldestIncoming = nextOldest;
 							more = previous.has_more;
 						}
+						// Never let an older success lift a newer paging refusal.
+						if (backoff.get(rateKey) === priorBackoff) backoff.delete(rateKey);
 						// A long sleep can exceed the bridge budget, or retention
 						// can expire the old window entirely. Publish ONE contiguous
 						// interval with its own before_seq cursor, never a hole or
@@ -1926,8 +1935,6 @@ export function createTeamBridgeStore(deps: {
 							(!first || current.hasMore === (page.has_more === true))
 						)
 							return;
-						// A new anchor must not join a walk on the retired window.
-						if (resetWindow) inFlight.delete(`older:${key}`);
 						patchThread(key, {
 							messages,
 							state: "ready",
@@ -1986,18 +1993,14 @@ export function createTeamBridgeStore(deps: {
 		/** The page before the oldest held message (`before_seq` is exclusive). */
 		loadOlder(tenantId: string, conversationId: string): Promise<void> {
 			const key = threadKey(tenantId, conversationId);
-			return once(`older:${key}`, async (owned) => {
+			// Subscribers can request the next cursor synchronously, before
+			// the publishing request leaves inFlight. Only join identical pages.
+			const held = store.getState().threads[key];
+			const oldest = held?.messages[0];
+			if (!oldest || !held.hasMore) return Promise.resolve();
+			return once(`older:${key}:${oldest.seq}`, async (owned) => {
 				const client = deps.hub();
-				const held = store.getState().threads[key];
-				if (
-					!client ||
-					!held?.hasMore ||
-					held.messages.length === 0 ||
-					backedOff(`thread:${key}`, clock())
-				)
-					return;
-				const oldest = held.messages[0];
-				if (!oldest) return;
+				if (!client || backedOff(`thread:${key}`, clock())) return;
 				const readRevision = reactionRevision;
 				patchThread(key, { loadingOlder: true, olderError: null });
 				try {
@@ -2030,14 +2033,15 @@ export function createTeamBridgeStore(deps: {
 				} catch (error) {
 					if (!owned()) return;
 					if (gateFailure(error)) return;
+					// Even a retired cursor shares the live thread’s rate limit.
+					if (isRateLimited(error))
+						noteTransient(`thread:${key}`, error, clock());
 					if (
 						!store
 							.getState()
 							.threads[key]?.messages.some((m) => m.id === oldest.id)
 					)
 						return;
-					if (isRateLimited(error))
-						noteTransient(`thread:${key}`, error, clock());
 					store.setState((s) => ({
 						threads: {
 							...s.threads,
@@ -2321,7 +2325,7 @@ export function createTeamBridgeStore(deps: {
 			const key = replyThreadKey(target);
 			const from = store.getState().replyThreads[key]?.moreAfterSeq;
 			if (from === null || from === undefined) return Promise.resolve();
-			return once(`replies-more:${key}`, (owned) =>
+			return once(`replies-more:${key}:${from}`, (owned) =>
 				readReplyPages(target, from, owned),
 			);
 		},

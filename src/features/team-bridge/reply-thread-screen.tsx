@@ -32,6 +32,10 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocaleFrame } from "@/features/auth/connection-provider";
 import {
+	isScrollKey,
+	type KeyIntentEvent,
+} from "@/features/session/reader-scroll-hold";
+import {
 	textSelectionContainerScroll,
 	textSelectionContainerTouch,
 	textSelectionContainerTouchCancel,
@@ -242,6 +246,7 @@ function ReplyThreadContent({
 		highlightFading,
 		fadeMs,
 		measureRow,
+		readerIntent,
 		onScrollToIndexFailed,
 	} = useThreadAnchor({
 		anchor,
@@ -507,6 +512,16 @@ function ReplyThreadContent({
 						onTouchEnd={textSelectionContainerTouchEnd}
 						onTouchCancel={textSelectionContainerTouchCancel}
 						onScrollBeginDrag={textSelectionContainerScroll}
+						onTouchMove={readerIntent}
+						{...(Platform.OS === "web"
+							? {
+									onWheel: readerIntent,
+									onPointerDown: readerIntent,
+									onKeyDown: (event: KeyIntentEvent) => {
+										if (isScrollKey(event)) readerIntent();
+									},
+								}
+							: {})}
 						refreshControl={
 							<RefreshControl refreshing={refreshing} onRefresh={refresh} />
 						}
@@ -523,6 +538,7 @@ function ReplyThreadContent({
 										label={t("mobile.team_bridge.reply_thread.more")}
 										testID={CONTROL.teamBridgeReplyThreadMore}
 										onPress={() => {
+											readerIntent();
 											void actions.loadMoreReplies(target);
 										}}
 									/>

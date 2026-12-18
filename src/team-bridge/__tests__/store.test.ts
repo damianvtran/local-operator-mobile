@@ -1035,6 +1035,78 @@ describe("tail refresh interval recovery", () => {
 		Array.from({ length: end - start + 1 }, (_, offset) =>
 			message(start + offset, ADA, "x"),
 		);
+	it("continues a synchronous anchor walk on the published before_seq, not the settling request", async () => {
+		const listMessages = vi.fn<HubClient["listMessages"]>(
+			async (_t, _c, options) => {
+				const end = (options?.beforeSeq ?? 211) - 1;
+				return {
+					messages: range(Math.max(1, end - 49), end),
+					has_more: end > 50,
+				};
+			},
+		);
+		const { store, actions } = setup(fakeHub({ listMessages }));
+		await actions.loadThread(TENANT, "c1");
+		const key = threadKey(TENANT, "c1");
+		let next: Promise<void> | undefined;
+		const stop = store.subscribe(({ threads }) => {
+			const held = threads[key];
+			if (held && !held.loadingOlder && held.messages[0]?.seq === 111)
+				next = actions.loadOlder(TENANT, "c1");
+		});
+		await actions.loadOlder(TENANT, "c1");
+		await next;
+		stop();
+		expect(listMessages.mock.calls.map((call) => call[2]?.beforeSeq)).toEqual([
+			undefined,
+			161,
+			111,
+		]);
+		expect(store.getState().threads[key]?.messages[0]?.seq).toBe(61);
+	});
+
+	it.each([55, 155])(
+		"a tail at %i cannot erase an overlapping older 429 or request a gap page during its wait",
+		async (end) => {
+			const pending =
+				deferred<Awaited<ReturnType<HubClient["listMessages"]>>>();
+			const listMessages = vi
+				.fn<HubClient["listMessages"]>()
+				.mockResolvedValueOnce({ messages: range(6, 55), has_more: true })
+				.mockReturnValueOnce(pending.promise)
+				.mockRejectedValueOnce(
+					new HubError({
+						kind: "rate_limited",
+						status: 429,
+						retryAfterMs: 60_000,
+						message: "wait",
+					}),
+				)
+				.mockResolvedValue({ messages: range(6, 55), has_more: true });
+			let now = 0;
+			const hub = fakeHub({ listMessages });
+			const { actions } = createTeamBridgeStore({
+				hub: () => hub,
+				accessToken: async () => token(SELF),
+				now: () => now,
+			});
+			const onFresh = vi.fn();
+			await actions.loadThread(TENANT, "c1");
+			const tail = actions.loadThread(TENANT, "c1", { onFresh });
+			await actions.loadOlder(TENANT, "c1");
+			pending.resolve({ messages: range(end - 49, end), has_more: true });
+			await tail;
+			await actions.loadThread(TENANT, "c1", { catchUp: true, onFresh });
+			await actions.loadOlder(TENANT, "c1");
+			expect(listMessages).toHaveBeenCalledTimes(3);
+			expect(onFresh).not.toHaveBeenCalled();
+			now = 60_000;
+			await actions.loadThread(TENANT, "c1", { onFresh });
+			expect(listMessages).toHaveBeenCalledTimes(4);
+			expect(onFresh).toHaveBeenCalledOnce();
+		},
+	);
+
 	it("reopens a contiguous pageable window after >10 missing pages and ignores a retired older cursor", async () => {
 		const older = deferred<Awaited<ReturnType<HubClient["listMessages"]>>>();
 		const listMessages = vi

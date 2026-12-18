@@ -148,12 +148,12 @@ export function TeamBridgeTapRouting() {
 			return;
 		}
 		const path = teamBridgeThreadPath(push);
-		// A different top-level channel replaces the Bridge page (A7). A
-		// nested thread or approval keeps its parent as a Back destination.
+		// Only replace another top-level Bridge page (A7). A nested reply
+		// owns an unsent draft and retry key until the reader leaves it.
 		if (
 			!push.approval &&
 			!push.threadRootId &&
-			current?.name.startsWith("team-bridge")
+			(current?.name === "team-bridge" || current?.name === channel)
 		)
 			router.replace(path as never);
 		else router.push(path as never);

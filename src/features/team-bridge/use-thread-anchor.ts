@@ -24,6 +24,7 @@ import { DURATIONS } from "@/ui/tokens.gen";
 import {
 	ANCHOR_HIGHLIGHT_MS,
 	ANCHOR_VIEW_POSITION,
+	anchorMatches,
 	anchorPlacement,
 	anchorStep,
 	type MissingReason,
@@ -92,7 +93,9 @@ export function useThreadAnchor(input: {
 	const { anchor, conversationId, thread, items, list, viewport } = input;
 	const schedule = input.schedule ?? nextFrame;
 	const fadeMs = input.fadeMs ?? DURATIONS.draw;
-	const [phaseState, setPhase] = useState<AnchorPhase>(
+	// A cached hit is usable immediately but provisional until the post-tap
+	// refresh confirms that its window survived a long sleep.
+	const [phaseState, setPhase] = useState<AnchorPhase | "cached">(
 		anchor ? "pending" : "none",
 	);
 	const [highlight, setHighlight] = useState<{
@@ -102,6 +105,11 @@ export function useThreadAnchor(input: {
 	const [following, setFollowing] = useState(true);
 	const [jumpRetired, setJumpRetired] = useState(false);
 	const [walkStarted, setWalkStarted] = useState(false);
+	const [released, setReleased] = useState(false);
+	const visible = input.visible !== false;
+	const readerOwns = useRef(false);
+	const freshTail = useRef(input.freshTail);
+	freshTail.current = input.freshTail;
 	const identity = JSON.stringify([
 		conversationId,
 		anchor?.messageId,
@@ -117,8 +125,15 @@ export function useThreadAnchor(input: {
 		setHighlight(null);
 		setJumpRetired(false);
 		setWalkStarted(false);
+		setReleased(false);
+	} else if (phaseState === "cached" && visible && anchor && thread) {
+		if (!thread.messages.some((m) => anchorMatches(anchor, m))) {
+			// A reset exchanged the cached window for a contiguous new one.
+			// Re-enter the bounded walk from that window's own cursor.
+			setPhase("pending");
+			setHighlight(null);
+		} else if (input.freshTail !== false) setPhase("landed");
 	}
-	const visible = input.visible !== false;
 	const step =
 		visible && anchor && phaseState === "pending" && conversationId
 			? anchorStep(anchor, thread, input)
@@ -128,7 +143,14 @@ export function useThreadAnchor(input: {
 	 *  the screen's `dataReady`, so the layout event those rows raise is then
 	 *  measured as admitted data and lands them at the newest edge (Q1-1). */
 	const phase: AnchorPhase =
-		phaseState === "pending" && step?.kind === "missing" ? "none" : phaseState;
+		phaseState === "cached"
+			? "landed"
+			: phaseState === "pending" &&
+					(step?.kind === "missing" ||
+						step?.kind === "ahead" ||
+						(released && step?.kind !== "found"))
+				? "none"
+				: phaseState;
 	// React may batch away the in-flight render. Two pages with the same
 	// visible rows must still advance the walk when before_seq changes.
 	const cursor = thread?.historyStartSeq ?? thread?.messages[0]?.seq;
@@ -159,6 +181,7 @@ export function useThreadAnchor(input: {
 	);
 	const land = useCallback(
 		(messageId: string) => {
+			if (readerOwns.current) return;
 			const index = itemsRef.current.findIndex(
 				(item) => item.key === messageId,
 			);
@@ -169,7 +192,7 @@ export function useThreadAnchor(input: {
 			scrollTo(index, messageId);
 			refining.current = messageId;
 			viewport.current?.anchored();
-			setPhase("landed");
+			setPhase(freshTail.current === false ? "cached" : "landed");
 			setHighlight({ id: messageId, fading: false });
 		},
 		[scrollTo, viewport],
@@ -212,8 +235,33 @@ export function useThreadAnchor(input: {
 	const pages = useRef(0);
 	const attempts = useRef(0);
 	const cancelRetry = useRef<() => void>(undefined);
+	// A gesture cancels pending work, not the Jump affordance for a reader
+	// who already landed in history. A later explicit visit gets a fresh turn.
+	const readerIntent = useCallback(() => {
+		if (readerOwns.current) return;
+		readerOwns.current = true;
+		cancelRetry.current?.();
+		refining.current = null;
+		setPhase((state) =>
+			state === "cached" ? "landed" : state === "pending" ? "none" : state,
+		);
+	}, []);
+	const activeVisit = useRef(visit);
+	useEffect(() => {
+		// A reset can evict a provisional landing while its off-window
+		// position retry is queued. That retry no longer owns the walk.
+		if (phaseState === "pending") {
+			cancelRetry.current?.();
+			refining.current = null;
+			attempts.current = 0;
+		}
+	}, [phaseState]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: each visit owns its retries, including same-message taps
 	useEffect(() => {
+		if (activeVisit.current !== visit) {
+			activeVisit.current = visit;
+			readerOwns.current = false;
+		}
 		pages.current = 0;
 		attempts.current = 0;
 		refining.current = null;
@@ -225,7 +273,7 @@ export function useThreadAnchor(input: {
 	}, []);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `stepKey` is the step's identity; `step` is rebuilt every render.
 	useEffect(() => {
-		if (!step) return;
+		if (!step || readerOwns.current) return;
 		if (step.kind === "older") {
 			if (pages.current >= ANCHOR_WALK_MAX_PAGES) {
 				fallBack("unloaded");
@@ -242,6 +290,11 @@ export function useThreadAnchor(input: {
 			if (viewport.current && !viewport.current.pending)
 				viewport.current.releaseFollow();
 			loadOlder.current();
+		} else if (step.kind === "ahead") {
+			// No older page can help. Give a delayed delivery the existing
+			// resolution budget without holding the list or issuing extra reads.
+			setReleased(true);
+			setWalkStarted(true);
 		} else if (step.kind === "missing") {
 			fallBack(step.reason);
 		} else if (step.kind === "found") {
@@ -251,6 +304,7 @@ export function useThreadAnchor(input: {
 	// Until a first page exists there is nothing to obscure. In particular,
 	// don't spend the walk budget during a cold Retry-After.
 	const waitingOnCache =
+		!released &&
 		input.freshTail === false &&
 		!!thread &&
 		(thread.state === "ready" ||
@@ -258,22 +312,29 @@ export function useThreadAnchor(input: {
 			!!thread.messages.length);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a replacement tap starts its own budget
 	useEffect(() => {
-		// Include waiting for a post-tap tail under the existing walk budget:
-		// an offline or throttled cached open cannot obscure history forever.
+		// Waiting for the first eligible tail is not a page walk. Reveal
+		// cached history on time, but don't spend the tap during Retry-After.
 		if (
 			!visible ||
 			(!walkStarted && !waitingOnCache) ||
 			phaseState !== "pending"
 		)
 			return;
-		const timer = setTimeout(() => fallBack("unloaded"), ANCHOR_WALK_BUDGET_MS);
+		const timer = setTimeout(() => {
+			if (walkStarted) fallBack("unloaded");
+			else setReleased(true);
+		}, ANCHOR_WALK_BUDGET_MS);
 		return () => clearTimeout(timer);
 	}, [visible, waitingOnCache, walkStarted, phaseState, fallBack, visit]);
-	/* Resolved to "not here": hand back to open-at-newest. Nothing re-measures
-	 *  on a state change alone, so the viewport is told explicitly. */
+	// Reusing a list also reuses its old non-following offset. Hand back
+	// once per explicit visit, not on every render or unsolicited receipt.
+	const fallbackVisit = phase === "none" && anchor ? visit : null;
 	useEffect(() => {
-		if (phase === "none" && anchor) viewport.current?.dataChanged();
-	}, [phase, anchor, viewport]);
+		const v = viewport.current;
+		if (!fallbackVisit || !v || readerOwns.current) return;
+		if (!v.pending && !v.following) v.jumpToNewest();
+		v.dataChanged();
+	}, [fallbackVisit, viewport]);
 	/* Hold, then fade (round-1 D2): the band eases out over `fadeMs` instead
 	 *  of vanishing in one frame. The row animates; this owns the timing. */
 	useEffect(() => {
@@ -291,6 +352,7 @@ export function useThreadAnchor(input: {
 	 *  window toward the row, so the attempts are bounded by the row count. */
 	const onScrollToIndexFailed = useCallback(
 		(info: { index: number; averageItemLength: number }) => {
+			if (readerOwns.current) return;
 			list.current?.scrollToOffset({
 				offset: info.averageItemLength * info.index,
 				animated: false,
@@ -317,6 +379,9 @@ export function useThreadAnchor(input: {
 		setFollowing(next);
 		if (next && phaseRef.current === "landed") setJumpRetired(true);
 	}, []);
+	// The landing itself never resumes follow or marks anything read. The
+	// tail's identity, not an intermediate layout, decides whether Jump helps.
+	const newest = thread?.messages.at(-1);
 	return {
 		phase,
 		/** Hold open-at-newest while this is true. */
@@ -325,7 +390,12 @@ export function useThreadAnchor(input: {
 		/** The hold is over; the highlighted row fades out over `fadeMs`. */
 		highlightFading: highlight?.fading ?? false,
 		fadeMs,
-		showJump: phase === "landed" && !following && !jumpRetired,
+		showJump:
+			phase === "landed" &&
+			!following &&
+			!jumpRetired &&
+			!(anchor && newest && anchorMatches(anchor, newest)),
+		readerIntent,
 		followChanged,
 		clearHighlight,
 		measureRow,
