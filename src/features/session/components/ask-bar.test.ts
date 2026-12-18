@@ -107,6 +107,9 @@ vi.mock("react-native", async () => {
 	};
 });
 vi.mock("@/ui/layout", () => ({ TOUCH_FLOOR: 44 }));
+vi.mock("@/ui/direction", () => ({
+	TEXT_END_CLASS: "web:text-end native:text-right",
+}));
 vi.mock("@/ui/appearance", () => ({
 	useReducedMotion: () => probe.reduceMotion,
 }));

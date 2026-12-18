@@ -11,6 +11,7 @@ import {
 import { t } from "@/i18n";
 import { SURFACE } from "@/ui/a11y";
 import { useReducedMotion } from "@/ui/appearance";
+import { TEXT_END_CLASS } from "@/ui/direction";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { LARGE_TEXT_SCALE } from "@/ui/text-scale";
 import { useTextScale } from "@/ui/text-scale-provider";
@@ -165,7 +166,7 @@ export const AskBar = ({
 							className={
 								showPreview
 									? "shrink-0 text-body-sm text-ink-dim"
-									: "min-w-0 flex-1 text-end text-body-sm text-ink-dim"
+									: `min-w-0 flex-1 ${TEXT_END_CLASS} text-body-sm text-ink-dim`
 							}
 						>
 							{t("mobile.asks.bar.may_be_out_of_date")}
