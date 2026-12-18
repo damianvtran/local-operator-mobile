@@ -6,6 +6,8 @@ import { t } from "@/i18n";
 import { SURFACE } from "@/ui/a11y";
 import { useReducedMotion } from "@/ui/appearance";
 import { TOUCH_FLOOR } from "@/ui/layout";
+import { LARGE_TEXT_SCALE } from "@/ui/text-scale";
+import { useTextScale } from "@/ui/text-scale-provider";
 
 /**
  * The arrival banner: one card at the top of the screen that says a question
@@ -31,10 +33,34 @@ export const bannerTitle = (cue: ArrivalCue): string => {
 			name: cue.sessionName,
 		});
 	}
-	return cue.sessionName === null
+	/* A question raised in the conversation already on screen needs no name: "New
+	 *  question from <this conversation>" tells the reader where they already are.
+	 *  (A merged cue keeps `many_same`: the catalogue has no unnamed form of it, and
+	 *  `many_mixed` is written for different conversations.) */
+	return cue.sessionName === null || cue.sameConversation
 		? t("mobile.asks.arrival.one_unnamed")
 		: t("mobile.asks.arrival.one", { name: cue.sessionName });
 };
+
+/**
+ * How the card lays out at the reader's text size (spec §8, large text). Past
+ * `LARGE_TEXT_SCALE` the one-row card (title, question and Answer side by side)
+ * leaves the words a sliver - measured at 200 %: "New questio…" - so the card
+ * stacks: the title wraps in full, the question gets two lines, and Answer drops
+ * below on its own full-width row. The Urgent tag stays beside the title and wraps
+ * under it rather than shrinking it. The threshold is the ask bar's own, so the
+ * two surfaces change shape at the same size.
+ */
+export const bannerLayout = (
+	scale: number,
+): {
+	stacked: boolean;
+	titleLines: number | undefined;
+	questionLines: number;
+} =>
+	scale > LARGE_TEXT_SCALE
+		? { stacked: true, titleLines: undefined, questionLines: 2 }
+		: { stacked: false, titleLines: 2, questionLines: 1 };
 
 /** A swipe up of at least this far closes the banner. Half the card's minimum
  *  height (64 pt, spec §1): a flick, not a graze. */
@@ -53,6 +79,8 @@ export const AskArrivalBanner = ({
 	onClose: () => void;
 }) => {
 	const reduceMotion = useReducedMotion();
+	const { effectiveScale } = useTextScale();
+	const layout = bannerLayout(effectiveScale);
 	const slide = useRef(new Animated.Value(reduceMotion ? 0 : -80)).current;
 	useEffect(() => {
 		if (reduceMotion) return;
@@ -77,6 +105,24 @@ export const AskArrivalBanner = ({
 	).current;
 
 	const title = bannerTitle(cue);
+	const answerButton = (
+		<Pressable
+			accessibilityRole="button"
+			accessibilityLabel={t("mobile.asks.arrival.answer")}
+			testID={SURFACE.askArrivalAnswer}
+			onPress={onAnswer}
+			className={
+				layout.stacked
+					? "items-center justify-center self-stretch rounded-md bg-accent px-4"
+					: "items-center justify-center rounded-md bg-accent px-4"
+			}
+			style={{ minHeight: TOUCH_FLOOR }}
+		>
+			<Text className="text-body-sm font-semibold text-on-accent">
+				{t("mobile.asks.arrival.answer")}
+			</Text>
+		</Pressable>
+	);
 	return (
 		<View
 			pointerEvents="box-none"
@@ -106,15 +152,31 @@ export const AskArrivalBanner = ({
 					shadowOffset: { width: 0, height: 4 },
 					elevation: 6,
 				}}
-				className="flex-row items-center gap-3 overflow-hidden border border-hairline bg-elevated py-2 pe-3"
+				className={
+					layout.stacked
+						? "flex-row overflow-hidden border border-hairline bg-elevated py-2 pe-3"
+						: "flex-row items-center gap-3 overflow-hidden border border-hairline bg-elevated py-2 pe-3"
+				}
 			>
 				{/* The 3 pt leading bar: the accent, and the only colour the card owns. */}
 				<View className="self-stretch bg-accent" style={{ width: 3 }} />
-				<View className="min-w-0 flex-1 gap-0.5">
-					<View className="flex-row items-center gap-2">
+				<View
+					className={
+						layout.stacked
+							? "min-w-0 flex-1 gap-2 ps-3"
+							: "min-w-0 flex-1 gap-0.5"
+					}
+				>
+					<View
+						className={
+							layout.stacked
+								? "flex-row flex-wrap items-center gap-x-2 gap-y-1"
+								: "flex-row items-center gap-2"
+						}
+					>
 						<Text
 							className="min-w-0 shrink text-body-sm font-semibold text-ink"
-							numberOfLines={2}
+							numberOfLines={layout.titleLines}
 						>
 							{title}
 						</Text>
@@ -127,25 +189,15 @@ export const AskArrivalBanner = ({
 					{cue.question.length > 0 ? (
 						<Text
 							className="text-body-sm text-ink-muted"
-							numberOfLines={1}
+							numberOfLines={layout.questionLines}
 							ellipsizeMode="tail"
 						>
 							{cue.question}
 						</Text>
 					) : null}
+					{layout.stacked ? answerButton : null}
 				</View>
-				<Pressable
-					accessibilityRole="button"
-					accessibilityLabel={t("mobile.asks.arrival.answer")}
-					testID={SURFACE.askArrivalAnswer}
-					onPress={onAnswer}
-					className="items-center justify-center rounded-md bg-accent px-4"
-					style={{ minHeight: TOUCH_FLOOR }}
-				>
-					<Text className="text-body-sm font-semibold text-on-accent">
-						{t("mobile.asks.arrival.answer")}
-					</Text>
-				</Pressable>
+				{layout.stacked ? null : answerButton}
 			</Animated.View>
 		</View>
 	);

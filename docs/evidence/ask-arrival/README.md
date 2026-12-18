@@ -8,7 +8,7 @@ REAL components; what a web render cannot show is listed under "Not verified".
 The simulator frames were deliberately skipped for now.
 
 BEFORE is `origin/main` `61eb30c9` (what ships today; `git archive` export, no
-worktree). AFTER is this PR's head `4b63350c` (`feat/ask-app-arrival`). The PR's own
+worktree). AFTER is `feat/ask-app-arrival`: `4b63350c` plus the banner fix committed with this evidence (large-text layout, same-conversation wording). Frames `01`, `03` and `09` were re-captured from that build (`03` is byte-identical: its banner is for another conversation). The other AFTER frames are from `4b63350c`; `07` and `08` (urgent banner, raised in the open conversation) would now read "New question" instead of naming the conversation, and `02`/`04` are unaffected at default size. The PR's own
 base (#528, `feat/ask-shared-rules`) was not rendered separately: it changes the
 sheet's More-Questions door and the counts, which no frame here depends on.
 
@@ -68,7 +68,7 @@ walk on AFTER (`after/05-…`) behaves identically. The reported bug is in what
 ## pairs/ — BEFORE | AFTER
 
 - `01-…`: a question arrives in the conversation that is open. BEFORE: only the quiet
-  bar ("1 question · …"). AFTER: banner "New question from Refactor the relay client" +
+  bar ("1 question · …"). AFTER: banner "New question" (the open conversation is not named) +
   **Answer**, bar unchanged.
 - `02-…`: an **urgent** question arrives in a *different* conversation. BEFORE: the
   screen does not change at all (byte-identical to the frame before it, and to the third).
@@ -83,8 +83,9 @@ walk on AFTER (`after/05-…`) behaves identically. The reported bug is in what
   completely** — the waiting question is invisible. AFTER: the bar stays with
   "may be out of date" (dimmed, not pressable); the app's own "this computer isn't
   answering" band shows in both.
-- `09-…`: in-app Text size 200 %. BEFORE: bar only. AFTER: banner at 200 % (see the
-  defect note below).
+- `09-…`: in-app Text size 200 %. BEFORE: bar only. AFTER: the banner stacks — title
+  wraps in full, Urgent tag kept, question on two lines, **Answer** full-width below it
+  (48 px tall on web, `TOUCH_FLOOR`).
 - `10-…`: after answering the first of two asks: same advance in both.
 
 ## after/ and before/ only
@@ -100,5 +101,6 @@ VoiceOver announcement / roles; the iOS simulator and Android; light-mode stale 
 landscape and tablets; text sizes other than 200 %; auto-hide timing; the 30 s silent
 refresh; foreground/background transitions; a real relay. `03` BEFORE and AFTER are
 not the same run (see above). The in-app 200 % setting was set by clicking it in Settings and then
-navigating inside the app; in one run a full page reload showed 100 % again (not
-investigated; may be the web target's persistence, may be the click not landing).
+navigating inside the app; a full page reload returns to 100 % because the text-size
+preference is a runtime value that is not persisted (`src/ui/text-scale-provider.tsx`
+comments, ~l.174: "persisting it is a separate decision"). Not changed here.
