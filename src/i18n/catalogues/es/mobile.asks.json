@@ -106,5 +106,9 @@
 	"mobile.asks.recommended_tag": "Recomendada",
 	"mobile.asks.queue.declined_next": "Rechazada · Siguiente: {id}",
 	"mobile.asks.queue.dismissed_next": "Descartada · Siguiente: {id}",
-	"mobile.asks.refused_open": "No enviada. Tu ordenador no aceptó esta respuesta. Inténtalo de nuevo."
+	"mobile.asks.refused_open": "No enviada. Tu ordenador no aceptó esta respuesta. Inténtalo de nuevo.",
+	"mobile.asks.pill.not_live": "Sin conexión en vivo — actualizado {ago} · Toca para actualizar",
+	"mobile.asks.pill.not_live_unknown": "Sin conexión en vivo · Toca para actualizar",
+	"mobile.asks.pill.reconnecting": "Reconectando…",
+	"mobile.asks.pill.not_live_label": "Sin conexión en vivo. Toca para actualizar."
 }

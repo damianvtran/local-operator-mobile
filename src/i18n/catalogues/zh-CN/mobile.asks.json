@@ -106,5 +106,9 @@
 	"mobile.asks.recommended_tag": "推荐",
 	"mobile.asks.queue.declined_next": "已拒绝 · 下一个：{id}",
 	"mobile.asks.queue.dismissed_next": "已忽略 · 下一个：{id}",
-	"mobile.asks.refused_open": "未发送。你的电脑没有接收这个回答。请重试。"
+	"mobile.asks.refused_open": "未发送。你的电脑没有接收这个回答。请重试。",
+	"mobile.asks.pill.not_live": "非实时 — 更新于{ago} · 点按刷新",
+	"mobile.asks.pill.not_live_unknown": "非实时 · 点按刷新",
+	"mobile.asks.pill.reconnecting": "正在重新连接…",
+	"mobile.asks.pill.not_live_label": "非实时。点按以刷新。"
 }

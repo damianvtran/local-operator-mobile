@@ -106,5 +106,9 @@
 	"mobile.asks.recommended_tag": "Đề xuất",
 	"mobile.asks.queue.declined_next": "Đã từ chối · Tiếp theo: {id}",
 	"mobile.asks.queue.dismissed_next": "Đã đóng · Tiếp theo: {id}",
-	"mobile.asks.refused_open": "Chưa gửi. Máy tính của bạn không nhận câu trả lời này. Hãy thử lại."
+	"mobile.asks.refused_open": "Chưa gửi. Máy tính của bạn không nhận câu trả lời này. Hãy thử lại.",
+	"mobile.asks.pill.not_live": "Không trực tiếp — cập nhật {ago} · Chạm để làm mới",
+	"mobile.asks.pill.not_live_unknown": "Không trực tiếp · Chạm để làm mới",
+	"mobile.asks.pill.reconnecting": "Đang kết nối lại…",
+	"mobile.asks.pill.not_live_label": "Không trực tiếp. Chạm để làm mới."
 }

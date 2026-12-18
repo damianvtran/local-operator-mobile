@@ -106,5 +106,9 @@
 	"mobile.asks.recommended_tag": "सुझाया गया",
 	"mobile.asks.queue.declined_next": "अस्वीकार किया गया · अगला: {id}",
 	"mobile.asks.queue.dismissed_next": "हटाया गया · अगला: {id}",
-	"mobile.asks.refused_open": "भेजा नहीं गया। आपके कंप्यूटर ने यह जवाब नहीं लिया। फिर से कोशिश करें।"
+	"mobile.asks.refused_open": "भेजा नहीं गया। आपके कंप्यूटर ने यह जवाब नहीं लिया। फिर से कोशिश करें।",
+	"mobile.asks.pill.not_live": "लाइव नहीं — {ago} अपडेट किया गया · रीफ़्रेश करने के लिए टैप करें",
+	"mobile.asks.pill.not_live_unknown": "लाइव नहीं · रीफ़्रेश करने के लिए टैप करें",
+	"mobile.asks.pill.reconnecting": "फिर से कनेक्ट हो रहा है…",
+	"mobile.asks.pill.not_live_label": "लाइव नहीं। रीफ़्रेश करने के लिए टैप करें।"
 }

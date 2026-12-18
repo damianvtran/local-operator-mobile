@@ -96,6 +96,10 @@ export type CatalogueKey =
 	| "mobile.asks.other_hint"
 	| "mobile.asks.other_kept"
 	| "mobile.asks.other_label"
+	| "mobile.asks.pill.not_live"
+	| "mobile.asks.pill.not_live_label"
+	| "mobile.asks.pill.not_live_unknown"
+	| "mobile.asks.pill.reconnecting"
 	| "mobile.asks.progress.pick_or_type"
 	| "mobile.asks.progress.tally"
 	| "mobile.asks.progress.type"
@@ -174,6 +178,7 @@ export type CatalogueKey =
 	| "mobile.chrome.composer.run_settings"
 	| "mobile.chrome.composer.run_settings_hint"
 	| "mobile.chrome.composer.run_settings_title"
+	| "mobile.chrome.destination.bell_count"
 	| "mobile.chrome.destination.inbox"
 	| "mobile.chrome.destination.inbox_count"
 	| "mobile.chrome.destination.past"
@@ -2052,6 +2057,9 @@ export type NoParamKey =
 	| "mobile.asks.other_hint"
 	| "mobile.asks.other_kept"
 	| "mobile.asks.other_label"
+	| "mobile.asks.pill.not_live_label"
+	| "mobile.asks.pill.not_live_unknown"
+	| "mobile.asks.pill.reconnecting"
 	| "mobile.asks.progress.pick_or_type"
 	| "mobile.asks.progress.type"
 	| "mobile.asks.queue.caught_up"
@@ -3643,6 +3651,10 @@ export type MessageParams = {
 	"mobile.asks.other_hint": NoParams;
 	"mobile.asks.other_kept": NoParams;
 	"mobile.asks.other_label": NoParams;
+	"mobile.asks.pill.not_live": { ago: string | number };
+	"mobile.asks.pill.not_live_label": NoParams;
+	"mobile.asks.pill.not_live_unknown": NoParams;
+	"mobile.asks.pill.reconnecting": NoParams;
 	"mobile.asks.progress.pick_or_type": NoParams;
 	"mobile.asks.progress.tally": { answered: string | number; total: string | number };
 	"mobile.asks.progress.type": NoParams;
@@ -3721,6 +3733,7 @@ export type MessageParams = {
 	"mobile.chrome.composer.run_settings": { effort: string | number; model: string | number };
 	"mobile.chrome.composer.run_settings_hint": NoParams;
 	"mobile.chrome.composer.run_settings_title": NoParams;
+	"mobile.chrome.destination.bell_count": { count: number };
 	"mobile.chrome.destination.inbox": NoParams;
 	"mobile.chrome.destination.inbox_count": { count: number };
 	"mobile.chrome.destination.past": NoParams;
@@ -5627,6 +5640,10 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.asks.other_hint": "Type your answer",
 	"mobile.asks.other_kept": "Your text is kept, not sent",
 	"mobile.asks.other_label": "Other",
+	"mobile.asks.pill.not_live": "Not live — updated {ago} · Tap to refresh",
+	"mobile.asks.pill.not_live_label": "Not live. Tap to refresh.",
+	"mobile.asks.pill.not_live_unknown": "Not live · Tap to refresh",
+	"mobile.asks.pill.reconnecting": "Reconnecting…",
 	"mobile.asks.progress.pick_or_type": "Pick an option or type your own answer to send.",
 	"mobile.asks.progress.tally": "{answered} of {total} questions answered or skipped",
 	"mobile.asks.progress.type": "Type an answer or skip the question to send.",
@@ -5705,6 +5722,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.chrome.composer.run_settings": "{model}, {effort}",
 	"mobile.chrome.composer.run_settings_hint": "Choose the model and effort",
 	"mobile.chrome.composer.run_settings_title": "Model and effort",
+	"mobile.chrome.destination.bell_count": "Notifications, {count, plural, one {# item waiting} other {# items waiting}}",
 	"mobile.chrome.destination.inbox": "Inbox",
 	"mobile.chrome.destination.inbox_count": "Inbox, {count, plural, one {# unread} other {# unread}}",
 	"mobile.chrome.destination.past": "Past",
@@ -7596,6 +7614,10 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.asks.other_hint": { role: "help", note: "Quiet text beside the Other label and the field's accessibility hint: tells the reader they can type their own answer. No final full stop." },
 	"mobile.asks.other_kept": { role: "help", note: "Replaces the Other hint when the free-text row is closed but still holds what the reader typed. States that the text is kept in the app and has NOT been sent. No final full stop." },
 	"mobile.asks.other_label": { role: "button", note: "Label of the free-text answer row at the end of every option list. One word, no final full stop." },
+	"mobile.asks.pill.not_live": { role: "button", note: "Connection pill under the conversation header while the live stream is down. It is a button: tapping it reads the questions again. {ago} is a short relative age from the time catalogue, for example 'just now' or '3 min ago', already in the reader's language. Keep the em dash and the middle dot as separators. No final full stop." },
+	"mobile.asks.pill.not_live_label": { role: "button", note: "Screen-reader name of the 'Not live' connection pill. It deliberately has no age so it is not read out again every minute. Two short sentences." },
+	"mobile.asks.pill.not_live_unknown": { role: "button", note: "The same connection pill when the app has never heard from the computer in this run, so there is no age to give. Keep the middle dot. No final full stop." },
+	"mobile.asks.pill.reconnecting": { role: "status", note: "Connection pill under the conversation header while the app is trying to reconnect to the computer. Keep the ellipsis character." },
 	"mobile.asks.progress.pick_or_type": { role: "status", note: "Quiet line above the send button while it is disabled, for ONE question that offers options: pick an offered option or type your own answer. Full sentence with a final full stop." },
 	"mobile.asks.progress.tally": { role: "status", note: "Quiet line above the send button while it is disabled, for an ask with several questions. {answered} is how many questions have been answered or skipped; {total} how many there are. Both are non-negative integers and must survive translation; {answered} never exceeds {total}. A label before the numbers avoids participle agreement. No final full stop." },
 	"mobile.asks.progress.type": { role: "status", note: "Quiet line above the send button while it is disabled, for ONE question that offers no options: type an answer, or skip the question. Full sentence with a final full stop." },
@@ -7674,6 +7696,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.chrome.composer.run_settings": { role: "button", note: "Spoken name of the composer's icon-only model-and-effort button (screen readers; never painted). {model} and {effort} are two already-translated phrases, for example 'Model, Opus 5, chosen for this conversation' and 'Effort, High'. Only the joining punctuation and order are translatable: keep model first, use the list separator natural in your language." },
 	"mobile.chrome.composer.run_settings_hint": { role: "help", note: "Screen-reader hint on the composer's model-and-effort button: it opens one sheet listing the models and the reasoning-effort levels. 'Effort' is the same term as mobile.home.picker.effort_title. Imperative, no final full stop." },
 	"mobile.chrome.composer.run_settings_title": { role: "heading", note: "Title of the sheet that holds both the model list and the reasoning-effort levels for a conversation. Use the same words as mobile.home.picker.model_title and mobile.home.picker.effort_title. Short: it is one line on a 320 pt phone." },
+	"mobile.chrome.destination.bell_count": { role: "button", note: "Accessible name of the bell button in the home header when something is waiting: unread updates plus questions the agent is waiting on. {count} is a positive integer; the bell shows a dot, not the number. No final full stop." },
 	"mobile.chrome.destination.inbox": { role: "button", note: "Label under the inbox icon in the sidebar's destinations strip (five equal slots, ~52 pt each, label at 11-12 pt). One short word; the slot truncates anything longer. Opens the notifications inbox." },
 	"mobile.chrome.destination.inbox_count": { role: "button", note: "Accessible name of the Inbox destination when it has unread items. {count} is a positive integer; the visible badge shows only the number. No final full stop." },
 	"mobile.chrome.destination.past": { role: "button", note: "Label under the history icon in the sidebar's destinations strip (~52 pt slot). One short word meaning past/finished sessions; opens the resumable history list." },
@@ -9579,6 +9602,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.other_hint": "Escribe tu respuesta",
 		"mobile.asks.other_kept": "Tu texto se conserva, no se envía",
 		"mobile.asks.other_label": "Otro",
+		"mobile.asks.pill.not_live": "Sin conexión en vivo — actualizado {ago} · Toca para actualizar",
+		"mobile.asks.pill.not_live_label": "Sin conexión en vivo. Toca para actualizar.",
+		"mobile.asks.pill.not_live_unknown": "Sin conexión en vivo · Toca para actualizar",
+		"mobile.asks.pill.reconnecting": "Reconectando…",
 		"mobile.asks.progress.pick_or_type": "Elige una opción o escribe tu propia respuesta para enviar.",
 		"mobile.asks.progress.tally": "{answered} de {total} preguntas respondidas u omitidas",
 		"mobile.asks.progress.type": "Escribe una respuesta u omite la pregunta para enviar.",
@@ -9657,6 +9684,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.run_settings": "{model}, {effort}",
 		"mobile.chrome.composer.run_settings_hint": "Elige el modelo y el esfuerzo",
 		"mobile.chrome.composer.run_settings_title": "Modelo y esfuerzo",
+		"mobile.chrome.destination.bell_count": "Notificaciones, {count, plural, one {# elemento en espera} other {# elementos en espera}}",
 		"mobile.chrome.destination.inbox": "Bandeja",
 		"mobile.chrome.destination.inbox_count": "Bandeja, {count, plural, one {# sin leer} other {# sin leer}}",
 		"mobile.chrome.destination.past": "Anteriores",
@@ -11546,6 +11574,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.other_hint": "Saisissez votre réponse",
 		"mobile.asks.other_kept": "Votre texte est conservé, non envoyé",
 		"mobile.asks.other_label": "Autre",
+		"mobile.asks.pill.not_live": "Pas en direct — mis à jour {ago} · Touchez pour actualiser",
+		"mobile.asks.pill.not_live_label": "Pas en direct. Touchez pour actualiser.",
+		"mobile.asks.pill.not_live_unknown": "Pas en direct · Touchez pour actualiser",
+		"mobile.asks.pill.reconnecting": "Reconnexion…",
 		"mobile.asks.progress.pick_or_type": "Choisissez une option ou saisissez votre propre réponse pour envoyer.",
 		"mobile.asks.progress.tally": "{answered} sur {total} questions répondues ou passées",
 		"mobile.asks.progress.type": "Saisissez une réponse ou passez la question pour envoyer.",
@@ -11624,6 +11656,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.run_settings": "{model}, {effort}",
 		"mobile.chrome.composer.run_settings_hint": "Choisir le modèle et l’effort",
 		"mobile.chrome.composer.run_settings_title": "Modèle et effort",
+		"mobile.chrome.destination.bell_count": "Notifications, {count, plural, one {# élément en attente} many {# d’éléments en attente} other {# éléments en attente}}",
 		"mobile.chrome.destination.inbox": "Boîte",
 		"mobile.chrome.destination.inbox_count": "Boîte, {count, plural, one {# non lue} other {# non lues}}",
 		"mobile.chrome.destination.past": "Passées",
@@ -13513,6 +13546,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.other_hint": "अपना उत्तर लिखें",
 		"mobile.asks.other_kept": "आपका टेक्स्ट सहेजा गया है, भेजा नहीं गया",
 		"mobile.asks.other_label": "अन्य",
+		"mobile.asks.pill.not_live": "लाइव नहीं — {ago} अपडेट किया गया · रीफ़्रेश करने के लिए टैप करें",
+		"mobile.asks.pill.not_live_label": "लाइव नहीं। रीफ़्रेश करने के लिए टैप करें।",
+		"mobile.asks.pill.not_live_unknown": "लाइव नहीं · रीफ़्रेश करने के लिए टैप करें",
+		"mobile.asks.pill.reconnecting": "फिर से कनेक्ट हो रहा है…",
 		"mobile.asks.progress.pick_or_type": "भेजने के लिए कोई विकल्प चुनें या अपना जवाब लिखें।",
 		"mobile.asks.progress.tally": "{total} में से {answered} सवालों के जवाब दिए गए या छोड़े गए",
 		"mobile.asks.progress.type": "भेजने के लिए जवाब लिखें या सवाल छोड़ दें।",
@@ -13591,6 +13628,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.run_settings": "{model}, {effort}",
 		"mobile.chrome.composer.run_settings_hint": "मॉडल और प्रयास चुनें",
 		"mobile.chrome.composer.run_settings_title": "मॉडल और प्रयास",
+		"mobile.chrome.destination.bell_count": "सूचनाएँ, {count, plural, one {# आइटम प्रतीक्षा में} other {# आइटम प्रतीक्षा में}}",
 		"mobile.chrome.destination.inbox": "इनबॉक्स",
 		"mobile.chrome.destination.inbox_count": "इनबॉक्स, {count, plural, one {# अपठित} other {# अपठित}}",
 		"mobile.chrome.destination.past": "पिछले",
@@ -15480,6 +15518,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.other_hint": "Введите ваш ответ",
 		"mobile.asks.other_kept": "Ваш текст сохранён, но не отправлен",
 		"mobile.asks.other_label": "Другое",
+		"mobile.asks.pill.not_live": "Не в реальном времени — обновлено {ago} · Нажмите, чтобы обновить",
+		"mobile.asks.pill.not_live_label": "Не в реальном времени. Нажмите, чтобы обновить.",
+		"mobile.asks.pill.not_live_unknown": "Не в реальном времени · Нажмите, чтобы обновить",
+		"mobile.asks.pill.reconnecting": "Повторное подключение…",
 		"mobile.asks.progress.pick_or_type": "Выберите вариант или напишите свой ответ, чтобы отправить.",
 		"mobile.asks.progress.tally": "Отвечено или пропущено вопросов: {answered} из {total}",
 		"mobile.asks.progress.type": "Введите ответ или пропустите вопрос, чтобы отправить.",
@@ -15558,6 +15600,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.run_settings": "{model}, {effort}",
 		"mobile.chrome.composer.run_settings_hint": "Выберите модель и усилие",
 		"mobile.chrome.composer.run_settings_title": "Модель и усилие",
+		"mobile.chrome.destination.bell_count": "Уведомления, {count, plural, one {# элемент ожидает} few {# элемента ожидают} many {# элементов ожидают} other {# элемента ожидают}}",
 		"mobile.chrome.destination.inbox": "Входящие",
 		"mobile.chrome.destination.inbox_count": "Входящие, {count, plural, one {# непрочитанное} few {# непрочитанных} many {# непрочитанных} other {# непрочитанного}}",
 		"mobile.chrome.destination.past": "Прошлые",
@@ -17447,6 +17490,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.other_hint": "اپنا جواب لکھیں",
 		"mobile.asks.other_kept": "آپ کا متن محفوظ ہے، بھیجا نہیں گیا",
 		"mobile.asks.other_label": "دیگر",
+		"mobile.asks.pill.not_live": "لائیو نہیں — {ago} اپ ڈیٹ ہوا · تازہ کرنے کے لیے ٹیپ کریں",
+		"mobile.asks.pill.not_live_label": "لائیو نہیں۔ تازہ کرنے کے لیے ٹیپ کریں۔",
+		"mobile.asks.pill.not_live_unknown": "لائیو نہیں · تازہ کرنے کے لیے ٹیپ کریں",
+		"mobile.asks.pill.reconnecting": "دوبارہ رابطہ ہو رہا ہے…",
 		"mobile.asks.progress.pick_or_type": "بھیجنے کے لیے کوئی آپشن چنیں یا اپنا جواب لکھیں۔",
 		"mobile.asks.progress.tally": "{total} میں سے {answered} سوالات کے جواب دیے گئے یا چھوڑے گئے",
 		"mobile.asks.progress.type": "بھیجنے کے لیے جواب لکھیں یا سوال چھوڑ دیں۔",
@@ -17525,6 +17572,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.run_settings": "{model}، {effort}",
 		"mobile.chrome.composer.run_settings_hint": "ماڈل اور استدلال کی شدت منتخب کریں",
 		"mobile.chrome.composer.run_settings_title": "ماڈل اور استدلال کی شدت",
+		"mobile.chrome.destination.bell_count": "اطلاعات، {count, plural, one {# آئٹم انتظار میں} other {# آئٹم انتظار میں}}",
 		"mobile.chrome.destination.inbox": "ان باکس",
 		"mobile.chrome.destination.inbox_count": "ان باکس، {count, plural, one {# غیر پڑھا} other {# غیر پڑھے}}",
 		"mobile.chrome.destination.past": "گزشتہ",
@@ -19414,6 +19462,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.other_hint": "Nhập câu trả lời của bạn",
 		"mobile.asks.other_kept": "Văn bản của bạn được giữ lại, chưa gửi",
 		"mobile.asks.other_label": "Khác",
+		"mobile.asks.pill.not_live": "Không trực tiếp — cập nhật {ago} · Chạm để làm mới",
+		"mobile.asks.pill.not_live_label": "Không trực tiếp. Chạm để làm mới.",
+		"mobile.asks.pill.not_live_unknown": "Không trực tiếp · Chạm để làm mới",
+		"mobile.asks.pill.reconnecting": "Đang kết nối lại…",
 		"mobile.asks.progress.pick_or_type": "Chọn một lựa chọn hoặc tự nhập câu trả lời để gửi.",
 		"mobile.asks.progress.tally": "Đã trả lời hoặc bỏ qua {answered} trên {total} câu hỏi",
 		"mobile.asks.progress.type": "Nhập câu trả lời hoặc bỏ qua câu hỏi để gửi.",
@@ -19492,6 +19544,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.run_settings": "{model}, {effort}",
 		"mobile.chrome.composer.run_settings_hint": "Chọn mô hình và mức suy luận",
 		"mobile.chrome.composer.run_settings_title": "Mô hình và mức suy luận",
+		"mobile.chrome.destination.bell_count": "Thông báo, {count, plural, other {# mục đang chờ}}",
 		"mobile.chrome.destination.inbox": "Hộp thư",
 		"mobile.chrome.destination.inbox_count": "Hộp thư, {count, plural, other {# chưa đọc}}",
 		"mobile.chrome.destination.past": "Trước",
@@ -21381,6 +21434,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.other_hint": "输入你的回答",
 		"mobile.asks.other_kept": "你的文字已保留，尚未发送",
 		"mobile.asks.other_label": "其他",
+		"mobile.asks.pill.not_live": "非实时 — 更新于{ago} · 点按刷新",
+		"mobile.asks.pill.not_live_label": "非实时。点按以刷新。",
+		"mobile.asks.pill.not_live_unknown": "非实时 · 点按刷新",
+		"mobile.asks.pill.reconnecting": "正在重新连接…",
 		"mobile.asks.progress.pick_or_type": "选择一个选项，或输入你自己的回答后发送。",
 		"mobile.asks.progress.tally": "已回答或跳过 {answered}/{total} 个问题",
 		"mobile.asks.progress.type": "输入回答，或跳过该问题后发送。",
@@ -21459,6 +21516,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.chrome.composer.run_settings": "{model}，{effort}",
 		"mobile.chrome.composer.run_settings_hint": "选择模型和推理强度",
 		"mobile.chrome.composer.run_settings_title": "模型和推理强度",
+		"mobile.chrome.destination.bell_count": "通知，{count, plural, other {# 项待处理}}",
 		"mobile.chrome.destination.inbox": "收件箱",
 		"mobile.chrome.destination.inbox_count": "收件箱，{count, plural, other {# 条未读}}",
 		"mobile.chrome.destination.past": "历史",

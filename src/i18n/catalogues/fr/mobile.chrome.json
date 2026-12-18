@@ -32,5 +32,6 @@
 	"mobile.chrome.composer.run_settings_hint": "Choisir le modèle et l’effort",
 	"mobile.chrome.composer.run_settings_title": "Modèle et effort",
 	"mobile.chrome.composer.row_folder": "Dossier",
-	"mobile.chrome.composer.row_identity": "Agent ou équipe"
+	"mobile.chrome.composer.row_identity": "Agent ou équipe",
+	"mobile.chrome.destination.bell_count": "Notifications, {count, plural, one {# élément en attente} many {# d’éléments en attente} other {# éléments en attente}}"
 }
