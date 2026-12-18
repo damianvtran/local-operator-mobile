@@ -29,6 +29,7 @@
 	"mobile.composer_input.voice.sending": "Transcription puis envoi",
 	"mobile.composer_input.voice.recording": "Enregistrement",
 	"mobile.composer_input.voice.transcribing": "Transcription",
+	"mobile.composer_input.voice.retry": "Réessayer",
 	"mobile.composer_input.draft_cleared": "Brouillon effacé",
 	"mobile.composer_input.undo_clear": "Annuler",
 	"mobile.composer_input.draft_restored": "Brouillon restauré"

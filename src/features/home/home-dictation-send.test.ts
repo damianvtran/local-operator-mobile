@@ -54,6 +54,7 @@ const failed: DictationSnapshot = {
 	phase: "idle",
 	outcome: "mic-failed",
 	intent: "edit",
+	held: false,
 };
 
 describe("the home send and a resting mic line", () => {
@@ -81,6 +82,7 @@ describe("the home send and a resting mic line", () => {
 			phase: "recording",
 			outcome: null,
 			intent: "edit",
+			held: false,
 		});
 		const start = coordinator();
 		sendFromHome(voice, start.send);

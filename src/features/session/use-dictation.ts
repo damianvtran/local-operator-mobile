@@ -24,6 +24,15 @@
  * - **A send in flight does NOT gate the mic** (defect 4). `press` consults
  *   `mayStartDictation`, which reads `sending` and ignores it by design.
  *
+ * - **A failed take can be sent again, from memory.** The recording file is read
+ *   and deleted as soon as it is stopped (`readTake`); only the BYTES of a take
+ *   whose failure a re-send can fix (`TranscribeOutcome.retryable`) stay, in a
+ *   ref, never React state and never disk. RFC `docs/design/mobile-stt.md` §1
+ *   ("no audio kept after the request") is narrowed to exactly that, and
+ *   the machine says when the bytes go (`reduceDictation`'s `release-take`, which
+ *   `dispatch` obeys): a success, a cancel, a send, a new take, a dismissal, a 401,
+ *   unmount and `HELD_TAKE_TTL_MS`. One take at most.
+ *
  * Two behaviours it leaves to its caller: joining the transcript into the draft and
  * recording the provenance — both need the draft's current bytes, which only the
  * composer has. `onTranscript` is handed the text and the returned `path`; the caller
@@ -36,7 +45,7 @@ import type { Capabilities } from "@/contracts";
 import { haptic } from "@/lib/haptics";
 import type { RelayEndpoints } from "@/relay";
 import { micVisible as micGate, micSetupNeeded } from "@/stt/capability";
-import { dictate } from "@/stt/dictate";
+import { dictate, readTake, type Take, takeUploadPart } from "@/stt/dictate";
 import { joinDraft, MAX_RECORDING_MS } from "@/stt/dictation";
 import { forcedDictation, forcedLevels } from "@/stt/dictation-hook";
 import {
@@ -47,6 +56,7 @@ import {
 	type DictationSnapshot,
 	dictationStatusLine,
 	dictationWarningLine,
+	HELD_TAKE_TTL_MS,
 	IDLE_DICTATION,
 	mayStartDictation,
 	OUTCOME_LINE,
@@ -63,7 +73,7 @@ import {
 	type ActiveRecording,
 	discardRecording,
 	readMicPermission,
-	recordingUploadPart,
+	readRecordingBytes,
 	requestMicPermission,
 	startRecording,
 	warmRecorder,
@@ -120,6 +130,18 @@ export interface DictationState {
 	 *  composer's flash and haptic, and only a landing in the draft counts (a
 	 *  send-now take never lands as an edit). */
 	landedCount: number;
+	/** The last take failed in a way a re-send can fix and its audio is held in
+	 *  memory: the error line may offer Retry. False the moment the hold ends. */
+	retryAvailable: boolean;
+	/** The failure sentence the held take left on the error line, or `null`. A
+	 *  host shows Retry only while that line is still on screen, so a different
+	 *  error that replaced it never grows a Retry for a take it is not about. */
+	retrySentence: string | null;
+	/** Send the SAME held take again (no new recording, no file read). The words
+	 *  land as an edit, never an auto-send. Does nothing unless `retryAvailable`. */
+	retry: () => void;
+	/** The reader dismissed the failure line: let the held take go. */
+	releaseTake: () => void;
 	/** The reader's own discard: stop and delete, send NO request, say nothing. */
 	cancel: () => void;
 	/** A send/steer took the composer: abort, discard, and SAY SO (U2). */
@@ -143,8 +165,13 @@ export interface DictationInput {
 	/** The owner acts on `intent: "send"`. Absent, ↑ is not offered. */
 	sendsOnTranscript?: boolean;
 	/** A sentence to show on the composer's error line. Empty and Voice Lock
-	 *  filtered-empty transcripts are the machine's own outcome line, not errors. */
-	onError: (sentence: string) => void;
+	 *  filtered-empty transcripts are the machine's own outcome line, not errors.
+	 *  `retryable` is a take held for Retry: the line must then stay until
+	 *  `onRetryEnded`, not clear itself on a timer. */
+	onError: (sentence: string, options?: { retryable: boolean }) => void;
+	/** The held take's line is over (Retry pressed, or the hold released): clear
+	 *  it if it still reads `sentence`. */
+	onRetryEnded?: (sentence: string) => void;
 	/** Invoked BEFORE `onTranscript` when Voice Lock returns attended
 	 *  `degraded_passthrough` so callers can observe/announce the warning before
 	 *  unfiltered text lands in the draft (RFC §10.1). */
@@ -163,6 +190,7 @@ export const useDictation = (
 		onTranscript,
 		sendsOnTranscript = false,
 		onError,
+		onRetryEnded,
 		onDegradedWarning,
 		onUnauthorized,
 	} = input;
@@ -243,10 +271,17 @@ export const useDictation = (
 	onTranscriptRef.current = onTranscript;
 	const onErrorRef = useRef(onError);
 	onErrorRef.current = onError;
+	const onRetryEndedRef = useRef(onRetryEnded);
+	onRetryEndedRef.current = onRetryEnded;
 	const onDegradedWarningRef = useRef(onDegradedWarning);
 	onDegradedWarningRef.current = onDegradedWarning;
 	const onUnauthorizedRef = useRef(onUnauthorized);
 	onUnauthorizedRef.current = onUnauthorized;
+
+	/* The ONE held take (RFC §1 narrowing; see the header): the bytes in a ref so
+	 * they are never React state, and the sentence it left on the error line. */
+	const heldRef = useRef<{ take: Take; sentence: string } | null>(null);
+	const [heldSentence, setHeldSentence] = useState<string | null>(null);
 
 	/** Feed one event to the machine and publish the result. Returns the transition
 	 *  so a caller can read the effects it still has to perform. */
@@ -254,8 +289,28 @@ export const useDictation = (
 		const transition = reduceDictation(snapshotRef.current, event);
 		snapshotRef.current = transition.state;
 		setSnapshot(transition.state);
+		/* The machine, not each call site, says when a hold ends: the bytes are
+		 * dropped here, so no release point can forget to. */
+		if (transition.effects.includes("release-take")) {
+			const released = heldRef.current;
+			heldRef.current = null;
+			setHeldSentence(null);
+			if (released !== null) onRetryEndedRef.current?.(released.sentence);
+		}
 		return transition;
 	}, []);
+
+	/* The hold's clock: `HELD_TAKE_TTL_MS`, from the failure settling. It runs only
+	 * while resting, so a retry on the wire is never cut off and a second failure
+	 * restarts it (the phase leaves and re-enters `idle`). */
+	useEffect(() => {
+		if (!snapshot.held || snapshot.phase !== "idle") return;
+		const timer = setTimeout(
+			() => dispatch({ type: "hold-expired" }),
+			HELD_TAKE_TTL_MS,
+		);
+		return () => clearTimeout(timer);
+	}, [snapshot.held, snapshot.phase, dispatch]);
 
 	/* The mic became usable (speech-to-text was set up on the computer): drop a
 	 * resting "Set up speech-to-text…" line so it does not sit beside a working mic
@@ -282,54 +337,26 @@ export const useDictation = (
 		return () => clearTimeout(timer);
 	}, [snapshot, dispatch]);
 
-	const stopAndTranscribe = useCallback(
-		async (send = false) => {
-			const active = activeRef.current;
-			if (active === null) return;
-			const run = ++runIdRef.current;
-			clearTimers();
-			dispatch({ type: "stop", send });
-			activeRef.current = null;
-			let recording = null;
-			try {
-				const stopping = active.stop();
-				// Keep only the release barrier, never the file descriptor it resolves to.
-				pendingMic.current = stopping.then(
-					() => undefined,
-					() => undefined,
-				);
-				recording = await stopping;
-			} catch {
-				recording = null;
-			}
-			if (run !== runIdRef.current) {
-				if (recording !== null) await discardRecording(recording);
-				return;
-			}
-			if (recording === null) {
-				/* Nothing was captured — a stop that produced no file is the same reader
-				 * outcome as an empty transcript (D2's sentence). */
-				dispatch({ type: "settle", outcome: "empty" });
-				return;
-			}
+	/** Upload one in-memory take and settle the machine. Shared by the first send
+	 *  and by Retry: the take is the SAME bytes in both, and neither reads a file. */
+	const uploadTake = useCallback(
+		async (run: number, take: Take) => {
 			const controller = new AbortController();
 			abortRef.current = controller;
 			try {
 				const outcome = await dictate(
-					recording,
+					take,
 					{
-						transcribe: async (rec, options) => {
+						transcribe: async (held, options) => {
 							if (endpoints === null) throw new Error("no relay route");
-							/* The recording goes up as bytes: SDK 57's global `fetch` is `expo/fetch`,
+							/* The take goes up as bytes: SDK 57's global `fetch` is `expo/fetch`,
 							 * which cannot encode React Native's `{ uri }` descriptor (see
-							 * `transcribeForm` and `recordingUploadPart`). The file is read inside
-							 * this call, not when the part is built. */
+							 * `transcribeForm` and `takeUploadPart`). */
 							return endpoints.transcribe(
-								{ audio: await recordingUploadPart(rec) },
+								{ audio: takeUploadPart(held) },
 								options,
 							);
 						},
-						discard: discardRecording,
 					},
 					{ signal: controller.signal },
 				);
@@ -382,11 +409,26 @@ export const useDictation = (
 				} else if (outcome.kind === "empty") {
 					dispatch({ type: "settle", outcome: "empty" });
 				} else {
-					dispatch({ type: "settle", outcome: null });
-					onErrorRef.current(outcome.sentence);
+					/* Keep the take for a Retry only when a re-send can fix this. It is
+					 * stored BEFORE the settle: the machine's `held` and this ref must
+					 * never disagree for a render. */
+					if (outcome.retryable) {
+						heldRef.current = { take, sentence: outcome.sentence };
+						setHeldSentence(outcome.sentence);
+					}
+					dispatch({
+						type: "settle",
+						outcome: null,
+						hold: outcome.retryable,
+					});
+					onErrorRef.current(outcome.sentence, {
+						retryable: outcome.retryable,
+					});
 				}
 			} catch (cause) {
 				if (run !== runIdRef.current) return;
+				/* A 401 releases any held take (the machine's `release-take`) and
+				 * offers no retry: the identity that owned this take is gone. */
 				dispatch({ type: "settle", outcome: null });
 				/* Only the `clear-all` (401) arm reaches here; `dictate` turns every other
 				 * failure into a sentence. The caller's own handler owns the reload rule. */
@@ -395,7 +437,59 @@ export const useDictation = (
 				if (abortRef.current === controller) abortRef.current = null;
 			}
 		},
-		[clearTimers, dispatch, endpoints],
+		[dispatch, endpoints],
+	);
+
+	const stopAndTranscribe = useCallback(
+		async (send = false) => {
+			const active = activeRef.current;
+			if (active === null) return;
+			const run = ++runIdRef.current;
+			clearTimers();
+			dispatch({ type: "stop", send });
+			activeRef.current = null;
+			let recording = null;
+			try {
+				const stopping = active.stop();
+				// Keep only the release barrier, never the file descriptor it resolves to.
+				pendingMic.current = stopping.then(
+					() => undefined,
+					() => undefined,
+				);
+				recording = await stopping;
+			} catch {
+				recording = null;
+			}
+			if (run !== runIdRef.current) {
+				if (recording !== null) await discardRecording(recording);
+				return;
+			}
+			if (recording === null) {
+				/* Nothing was captured — a stop that produced no file is the same reader
+				 * outcome as an empty transcript (D2's sentence). */
+				dispatch({ type: "settle", outcome: "empty" });
+				return;
+			}
+			/* The file is read into memory and DELETED here, before any upload: from
+			 * this line on the only copy of the take is in memory (RFC §1; see
+			 * `readTake`). */
+			const take = await readTake(recording, {
+				read: readRecordingBytes,
+				discard: discardRecording,
+			});
+			/* Superseded while reading: the file is already gone and the bytes are
+			 * dropped, never held. */
+			if (run !== runIdRef.current) return;
+			if (take === null) {
+				/* An unreadable file: nothing to upload and nothing to retry. Said as
+				 * the retry sentence, as a failed upload always was. */
+				dispatch({ type: "settle", outcome: null });
+				onErrorRef.current(STT_COPY.retry, { retryable: false });
+				return;
+			}
+			await uploadTake(run, take);
+		},
+		[clearTimers, dispatch, uploadTake],
 	);
 
 	const openMic = useCallback(async () => {
@@ -524,6 +618,23 @@ export const useDictation = (
 		discardLive();
 	}, [discardLive, dispatch]);
 
+	/** Send the held take again. The same bytes, the same upload path; no recorder
+	 *  and no file are involved, which is what lets the file be gone already. */
+	const retry = useCallback(() => {
+		const held = heldRef.current;
+		if (held === null) return;
+		const { effects } = dispatch({ type: "retry" });
+		if (!effects.includes("retry-transcribe")) return;
+		const run = ++runIdRef.current;
+		/* The failure line gives way to "Transcribing". */
+		onRetryEndedRef.current?.(held.sentence);
+		void uploadTake(run, held.take);
+	}, [dispatch, uploadTake]);
+
+	const releaseTake = useCallback(() => {
+		dispatch({ type: "release" });
+	}, [dispatch]);
+
 	/* No effects to perform: `edit` never touches a live take. */
 	const clearOutcome = useCallback(() => {
 		dispatch({ type: "edit" });
@@ -543,6 +654,8 @@ export const useDictation = (
 			clearTimers();
 			abortRef.current?.abort();
 			abortRef.current = null;
+			/* A held take does not outlive the screen that offered its Retry. */
+			heldRef.current = null;
 			const active = activeRef.current;
 			activeRef.current = null;
 			if (active !== null) void active.cancel();
@@ -572,6 +685,10 @@ export const useDictation = (
 		intent: activeSnapshot.intent,
 		outcomeVisible: outcomeLineVisible(activeSnapshot),
 		landedCount,
+		retryAvailable: activeSnapshot.held && activeSnapshot.phase === "idle",
+		retrySentence: heldSentence,
+		retry,
+		releaseTake,
 		cancel,
 		cancelForSend,
 		clearOutcome,
@@ -601,7 +718,8 @@ export const useHomeDictation = (input: {
 	capabilities: Capabilities | null | undefined;
 	draft: string;
 	setDraft: (text: string) => void;
-	onError: (sentence: string) => void;
+	onError: (sentence: string, options?: { retryable: boolean }) => void;
+	onRetryEnded?: (sentence: string) => void;
 	onDegradedWarning?: (sentence: string) => void;
 }): DictationState => {
 	const draftRef = useRef(input.draft);
@@ -621,8 +739,27 @@ export const useHomeDictation = (input: {
 			setDraftRef.current(joined);
 		},
 		onError: input.onError,
+		onRetryEnded: input.onRetryEnded,
 		onDegradedWarning: input.onDegradedWarning,
 	});
+};
+
+/**
+ * A held take lives only as long as the Retry that offers it. Any path that hides
+ * the failure line (attach, paste, a send, a new draft) would otherwise leave
+ * bytes in memory with no button, until the TTL; so a host passes the error it
+ * SHOWS and the hold goes the moment that is no longer the take's own sentence.
+ * `releaseTake` is the machine's `release`, which ignores a retry on the wire (the
+ * line is cleared on purpose then and the take is still needed if it fails again).
+ */
+export const useReleaseOrphanedTake = (
+	voice: Pick<DictationState, "retrySentence" | "releaseTake">,
+	shownError: string | null,
+): void => {
+	const { retrySentence, releaseTake } = voice;
+	useEffect(() => {
+		if (retrySentence !== null && shownError !== retrySentence) releaseTake();
+	}, [retrySentence, shownError, releaseTake]);
 };
 
 /** Re-exported so a caller (or a test) can read the seed state without the live

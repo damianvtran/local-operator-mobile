@@ -29,6 +29,7 @@
 	"mobile.composer_input.voice.sending": "Расшифровка и отправка",
 	"mobile.composer_input.voice.recording": "Запись",
 	"mobile.composer_input.voice.transcribing": "Расшифровка",
+	"mobile.composer_input.voice.retry": "Повторить",
 	"mobile.composer_input.draft_cleared": "Черновик очищен",
 	"mobile.composer_input.undo_clear": "Отменить",
 	"mobile.composer_input.draft_restored": "Черновик восстановлен"

@@ -679,6 +679,9 @@ export const CONTROL = {
 	composerDismissKeyboard: "composer-dismiss-keyboard",
 	composerCompactDismiss: "composer-compact-dismiss",
 	composerRetry: "composer-retry",
+	/** Retry on the failed-transcription line: sends the held take again. Not
+	 *  `composerRetry`, which re-sends an undelivered instruction. */
+	composerRetryTranscription: "composer-retry-transcription",
 	/** Keep existing automation selectors stable when clearing only draft/presentation. */
 	composerContextClear: "composer-context-clear",
 	composerClearUndo: "composer-clear-undo",

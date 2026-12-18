@@ -26,7 +26,7 @@ const BRIDGE_DIRECT_LAUNCH =
 const HOME_PICK_ERROR =
 	/error=\{\s*unconfirmed\s*\? composerError\s*: \(startup\.snapshot\.error \?\? composerError\)/;
 const HOME_DISMISS_SHOWN_LINE =
-	/onDismissError=\{\s*\(unconfirmed \|\| startup\.snapshot\.error == null\) &&\s*composerError !== null\s*\? \(\) => setComposerError\(null\)\s*: undefined\s*\}/;
+	/onDismissError=\{\s*\(unconfirmed \|\| startup\.snapshot\.error == null\) &&\s*composerError !== null\s*\? \(\) => \{(?:\s*\/\*[\s\S]*?\*\/)?(?:\s*voice\.releaseTake\(\);)?\s*setComposerError\(null\);?\s*\}\s*: undefined\s*\}/;
 const TRAIL_TAIL = /onDismiss 14ms, fallback 1000ms, late onDismiss 1180ms$/;
 const TRAIL_BOUNDED = /^(onDismiss 0ms, ){19}onDismiss 0ms$/;
 const source = readFileSync(

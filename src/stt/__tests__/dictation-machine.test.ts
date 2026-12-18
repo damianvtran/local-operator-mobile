@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-
+import { MAX_RECORDING_MS } from "@/stt/dictation";
 import {
 	DICTATION_OUTCOME_COPY,
 	type DictationEvent,
 	type DictationSnapshot,
 	dictationStatusLine,
 	dictationWarningLine,
+	HELD_TAKE_TTL_MS,
 	IDLE_DICTATION,
 	MIC_HINT,
 	mayStartDictation,
@@ -25,16 +26,19 @@ const recording: DictationSnapshot = {
 	phase: "recording",
 	outcome: null,
 	intent: "edit",
+	held: false,
 };
 const transcribing: DictationSnapshot = {
 	phase: "transcribing",
 	outcome: null,
 	intent: "edit",
+	held: false,
 };
 const starting: DictationSnapshot = {
 	phase: "starting",
 	outcome: null,
 	intent: "edit",
+	held: false,
 };
 
 describe("the dictation machine's phases", () => {
@@ -73,7 +77,7 @@ describe("the dictation machine's phases", () => {
 	it("only settles a running transcription", () => {
 		expect(
 			step(transcribing, { type: "settle", outcome: "added" }).state,
-		).toEqual({ phase: "idle", outcome: "added", intent: "edit" });
+		).toEqual({ phase: "idle", outcome: "added", intent: "edit", held: false });
 		// A settle that arrives after a cancel has nothing to say: the machine is
 		// already resting and must not resurrect the outcome.
 		expect(
@@ -121,6 +125,7 @@ describe("send cancels an in-flight dictation, and says so (design §2.5/U2)", (
 			phase: "idle",
 			outcome: "discarded",
 			intent: "edit",
+			held: false,
 		});
 		expect(effects).toEqual(["discard-recording"]);
 	});
@@ -131,6 +136,7 @@ describe("send cancels an in-flight dictation, and says so (design §2.5/U2)", (
 			phase: "idle",
 			outcome: "discarded",
 			intent: "edit",
+			held: false,
 		});
 		expect(effects).toEqual(["abort-request"]);
 	});
@@ -185,16 +191,27 @@ describe("the polite status row's line (design §2.5)", () => {
 
 	it("carries the three outcome lines verbatim", () => {
 		expect(
-			dictationStatusLine({ phase: "idle", outcome: "added", intent: "edit" }),
+			dictationStatusLine({
+				phase: "idle",
+				outcome: "added",
+				intent: "edit",
+				held: false,
+			}),
 		).toBe(DICTATION_OUTCOME_COPY.added);
 		expect(
-			dictationStatusLine({ phase: "idle", outcome: "empty", intent: "edit" }),
+			dictationStatusLine({
+				phase: "idle",
+				outcome: "empty",
+				intent: "edit",
+				held: false,
+			}),
 		).toBe(DICTATION_OUTCOME_COPY.empty);
 		expect(
 			dictationStatusLine({
 				phase: "idle",
 				outcome: "discarded",
 				intent: "edit",
+				held: false,
 			}),
 		).toBe(DICTATION_OUTCOME_COPY.discarded);
 	});
@@ -235,6 +252,7 @@ describe("a press on a computer with no speech-to-text (TestFlight 578)", () => 
 			phase: "idle",
 			outcome: "unavailable",
 			intent: "edit",
+			held: false,
 		});
 		expect(dictationStatusLine(state)).toBe(
 			"Set up speech-to-text on your computer.",
@@ -286,6 +304,7 @@ describe("a press while speech-to-text is not set up (agent review round 1, M1/M
 			phase: "idle",
 			outcome: "added",
 			intent: "edit",
+			held: false,
 		};
 		expect(step(added, { type: "available" }).state).toBe(added);
 		expect(step(recording, { type: "available" }).state).toBe(recording);
@@ -306,6 +325,7 @@ describe("a start that fails rests on the dictation row (design D6 / UX U6 / QA 
 			phase: "idle",
 			outcome: "blocked",
 			intent: "edit",
+			held: false,
 		});
 		expect(dictationStatusLine(state)).toBe(
 			"Microphone access is blocked. Allow it in Settings and try again.",
@@ -318,6 +338,7 @@ describe("a start that fails rests on the dictation row (design D6 / UX U6 / QA 
 			phase: "idle",
 			outcome: "mic-failed",
 			intent: "edit",
+			held: false,
 		});
 		expect(dictationStatusLine(state)).toBe(
 			"Couldn’t start recording. Check your microphone and try again.",
@@ -328,7 +349,7 @@ describe("a start that fails rests on the dictation row (design D6 / UX U6 / QA 
 		const failed = step(starting, { type: "mic-refused", blocked: true }).state;
 		expect(step(failed, { type: "available" }).state).toBe(failed);
 		expect(step(failed, { type: "press", sending: false })).toEqual({
-			state: { phase: "starting", outcome: null, intent: "edit" },
+			state: { phase: "starting", outcome: null, intent: "edit", held: false },
 			effects: ["open-mic"],
 		});
 	});
@@ -357,7 +378,12 @@ const RESTING: DictationSnapshot[] = (
 		"blocked",
 		"mic-failed",
 	] as const
-).map((outcome) => ({ phase: "idle", outcome, intent: "edit" }));
+).map((outcome) => ({
+	phase: "idle",
+	outcome,
+	intent: "edit",
+	held: false,
+}));
 
 describe("a resting line ends when the reader moves on (issue #323)", () => {
 	// The defect: "Couldn’t start recording…" stayed on the dictation row after
@@ -408,6 +434,7 @@ describe("Voice Lock resting outcomes and degraded warning line (RFC §10.1)", (
 				phase: "idle",
 				outcome: "no-target-speech",
 				intent: "edit",
+				held: false,
 			}),
 		).toBe("Only background speech detected");
 		expect(
@@ -415,6 +442,7 @@ describe("Voice Lock resting outcomes and degraded warning line (RFC §10.1)", (
 				phase: "idle",
 				outcome: "insufficient-audio",
 				intent: "edit",
+				held: false,
 			}),
 		).toBe("Speech too short to verify voice");
 		expect(
@@ -422,6 +450,7 @@ describe("Voice Lock resting outcomes and degraded warning line (RFC §10.1)", (
 				phase: "idle",
 				outcome: "added-filtered",
 				intent: "edit",
+				held: false,
 			}),
 		).toBe("Transcript added · Ignored background speech");
 		expect(
@@ -429,6 +458,7 @@ describe("Voice Lock resting outcomes and degraded warning line (RFC §10.1)", (
 				phase: "idle",
 				outcome: "added-degraded",
 				intent: "edit",
+				held: false,
 			}),
 		).toBe("Voice Lock unavailable — unfiltered dictation");
 	});
@@ -439,6 +469,7 @@ describe("Voice Lock resting outcomes and degraded warning line (RFC §10.1)", (
 				phase: "idle",
 				outcome: "added-degraded",
 				intent: "edit",
+				held: false,
 			}),
 		).toBe("Voice Lock unavailable — unfiltered dictation");
 		for (const state of [
@@ -446,21 +477,29 @@ describe("Voice Lock resting outcomes and degraded warning line (RFC §10.1)", (
 			starting,
 			recording,
 			transcribing,
-			{ phase: "idle", outcome: "added", intent: "edit" } as DictationSnapshot,
+			{
+				phase: "idle",
+				outcome: "added",
+				intent: "edit",
+				held: false,
+			} as DictationSnapshot,
 			{
 				phase: "idle",
 				outcome: "added-filtered",
 				intent: "edit",
+				held: false,
 			} as DictationSnapshot,
 			{
 				phase: "idle",
 				outcome: "no-target-speech",
 				intent: "edit",
+				held: false,
 			} as DictationSnapshot,
 			{
 				phase: "idle",
 				outcome: "insufficient-audio",
 				intent: "edit",
+				held: false,
 			} as DictationSnapshot,
 		]) {
 			expect(dictationWarningLine(state)).toBeNull();
@@ -483,6 +522,7 @@ describe("send-now intent (↑ = ✓ then Send)", () => {
 			phase: "transcribing",
 			outcome: null,
 			intent: "send",
+			held: false,
 		});
 		expect(out.effects).toEqual(["stop-and-transcribe"]);
 	});
@@ -560,5 +600,139 @@ describe("how long each resting line lives (nothing lingers)", () => {
 			false,
 		);
 		expect(outcomeLineVisible(recording)).toBe(false);
+	});
+});
+
+/* ---- Retry from the held take (RFC `docs/design/mobile-stt.md` §1, narrowed) ---- */
+
+/** The machine as a failed, retryable take leaves it. */
+const held: DictationSnapshot = {
+	phase: "idle",
+	outcome: null,
+	intent: "edit",
+	held: true,
+};
+const retrying: DictationSnapshot = { ...held, phase: "transcribing" };
+
+describe("a failed take is held for a retry", () => {
+	it("holds only when the settle says the failure is retryable", () => {
+		expect(
+			step(transcribing, { type: "settle", outcome: null, hold: true }).state,
+		).toEqual(held);
+		expect(step(transcribing, { type: "settle", outcome: null }).state).toEqual(
+			{
+				...held,
+				held: false,
+			},
+		);
+		expect(
+			step(transcribing, { type: "settle", outcome: "added" }).state.held,
+		).toBe(false);
+	});
+
+	it("keeps the HELD_TAKE_TTL_MS at the longest take the app can record", () => {
+		expect(HELD_TAKE_TTL_MS).toBe(MAX_RECORDING_MS);
+	});
+
+	it("retry re-sends from memory: transcribing again, intent edit, one effect, no mic", () => {
+		const out = step({ ...held, intent: "send" }, { type: "retry" });
+		expect(out.state).toEqual(retrying);
+		expect(out.state.intent).toBe("edit");
+		expect(out.effects).toEqual(["retry-transcribe"]);
+		expect(out.effects).not.toContain("open-mic");
+		expect(out.effects).not.toContain("stop-and-transcribe");
+	});
+
+	it("retry is ignored with nothing held, and while anything is live", () => {
+		for (const state of [
+			IDLE_DICTATION,
+			starting,
+			recording,
+			transcribing,
+			retrying,
+		]) {
+			const out = step(state, { type: "retry" });
+			expect(out.state).toBe(state);
+			expect(out.effects).toEqual([]);
+		}
+	});
+
+	it("a retry that fails again holds again (no release), and its settle clears when not retryable", () => {
+		const again = step(retrying, { type: "settle", outcome: null, hold: true });
+		expect(again.state).toEqual(held);
+		expect(again.effects).toEqual([]);
+		const refused = step(retrying, { type: "settle", outcome: null });
+		expect(refused.state.held).toBe(false);
+		expect(refused.effects).toEqual(["release-take"]);
+	});
+});
+
+describe("every end of a hold releases the take", () => {
+	const releases = (state: DictationSnapshot, event: DictationEvent) => {
+		const out = step(state, event);
+		expect(out.state.held).toBe(false);
+		expect(out.effects).toContain("release-take");
+		return out;
+	};
+
+	it("success of the retry", () => {
+		releases(retrying, { type: "settle", outcome: "added" });
+		releases(retrying, { type: "settle", outcome: "empty" });
+		releases(retrying, { type: "settle", outcome: "no-target-speech" });
+	});
+	it("an explicit cancel, at rest and during the retry (which also aborts)", () => {
+		expect(releases(held, { type: "cancel" }).effects).toEqual([
+			"release-take",
+		]);
+		expect(releases(retrying, { type: "cancel" }).effects).toEqual([
+			"abort-request",
+			"release-take",
+		]);
+	});
+	it("a send, at rest and during the retry", () => {
+		releases(held, { type: "send" });
+		expect(releases(retrying, { type: "send" }).effects).toEqual([
+			"abort-request",
+			"release-take",
+		]);
+	});
+	it("a new take (press) — so only one take is ever held", () => {
+		const out = releases(held, { type: "press", sending: false });
+		expect(out.state.phase).toBe("starting");
+		expect(out.effects).toEqual(["open-mic", "release-take"]);
+	});
+	it("the reader dismissing the line", () => {
+		releases(held, { type: "release" });
+	});
+	it("the TTL", () => {
+		releases(held, { type: "hold-expired" });
+	});
+	it("the set-up press (`unavailable`)", () => {
+		releases(held, { type: "unavailable" });
+	});
+
+	it("neither a dismissal nor the TTL touches a retry on the wire", () => {
+		for (const type of ["release", "hold-expired"] as const) {
+			const out = step(retrying, { type });
+			expect(out.state).toBe(retrying);
+			expect(out.effects).toEqual([]);
+		}
+	});
+
+	it("typing and the outcome timer leave the hold alone", () => {
+		const typed = step(held, { type: "edit" });
+		expect(typed.state).toEqual(held);
+		expect(typed.effects).toEqual([]);
+		expect(step(held, { type: "expire" }).state).toBe(held);
+		expect(step(held, { type: "available" }).state).toBe(held);
+	});
+
+	it("no effect list releases a take that was not held", () => {
+		for (const event of [
+			{ type: "cancel" },
+			{ type: "send" },
+			{ type: "press", sending: false },
+		] as const)
+			expect(step(IDLE_DICTATION, event).effects).not.toContain("release-take");
 	});
 });

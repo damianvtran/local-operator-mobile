@@ -29,6 +29,7 @@
 	"mobile.composer_input.voice.sending": "Transcribiendo y enviando",
 	"mobile.composer_input.voice.recording": "Grabando",
 	"mobile.composer_input.voice.transcribing": "Transcribiendo",
+	"mobile.composer_input.voice.retry": "Reintentar",
 	"mobile.composer_input.draft_cleared": "Borrador borrado",
 	"mobile.composer_input.undo_clear": "Deshacer",
 	"mobile.composer_input.draft_restored": "Borrador restaurado"
