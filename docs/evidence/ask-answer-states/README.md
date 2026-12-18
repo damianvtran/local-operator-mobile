@@ -14,21 +14,26 @@ becomes `late`, as the daemon's `AskQueue.respond` allows). All ids are syntheti
 - Every pair is BEFORE (left) | AFTER (right). Light theme only.
 - The "keyboard" is a grey 336 pt block the harness draws while a text field has focus
   (the web has no software keyboard). The app's keyboard store is fed from the same
-  focus signal in BOTH builds by a build-time patch that is not part of this PR; the
-  AFTER build also sets the sheet's `keyboardDismissMode` to `none` on web, because
-  react-native-web would otherwise blur the field when the sheet scrolls to reveal it
-  (a web-only artifact: on iOS and Android `on-drag` fires on a finger drag only).
+  focus signal in BOTH builds by a build-time patch that is not part of this PR. The
+  sheet's `keyboardDismissMode` is `none` on web in this PR's code (and so in the AFTER
+  build only): react-native-web otherwise blurs the field when the sheet scrolls to
+  reveal it, which dropped the caret in the web build; on iOS and Android the value is
+  unchanged (`interactive` / `on-drag` fire on a finger drag only).
+- Round 2 (review remediation, head after `ec531259`): frames 02, 04-08 were re-captured
+  from a fresh AFTER build; 01, 03 and 09 are from the first build and those surfaces did
+  not change in the remediation.
 
 | Pair | What it shows |
 | --- | --- |
 | `01-keyboard-other` | Keyboard up on `Other`: BEFORE has only Send and Decline, Dismiss... is gone. AFTER: a Send bar with `...` (More), a "Recommended" tag, the field grown. `after-only/01b` is the `...` menu open: Decline, Dismiss..., and the progress line. |
-| `02-multi-questions` | Three questions, keyboard up on the third: BEFORE hides Send and Decline entirely. AFTER: finished questions fold to chips (`Q2 · unit, then integration ✓`), the question being edited stays titled above the bar, "Send answers". |
+| `02-multi-questions` | Three questions, keyboard up on the third: BEFORE hides Send and Decline entirely. AFTER: finished questions fold to chips (`Q2 · unit, then integration ✓`) and "Send answers" stays on screen. The pinned question title appears only once the body's own title has scrolled off (so it is absent here, where the title is in view); that appearance is READ (pure rule `titleScrolledOff`, unit-tested), not framed. |
 | `03-secret-masked` | Secret: the eye (Show answer / Hide answer), the lock note. `after-only/03b` is revealed. |
-| `04-timed-out-kept-draft` | Timed out with a typed draft: "Your answer was not sent. It is kept below.", Send late, Copy my answer, Dismiss. |
+| `04-timed-out-kept-draft` | Timed out with a typed draft: a tinted amber state strip, "Your answer was not sent. It is kept below." with "You can still send your answer. It will be marked late." on the same card, Send late, Copy my answer, Dismiss. The sheet title is the neutral "Questions" (a late answer is still possible), not "All caught up". |
 | `05-withdrawn-kept-draft` | Withdrawn: the draft stays read-only with Copy my answer, no Send. |
 | `06-answered-on-desktop` | Answered on your desktop: the same, with the state line saying where. |
 | `07-late-answer-sent` | Send late pressed: "Answered late". BEFORE has no late path (it equals frame 04). |
-| `08-refused-answer` | The relay refused a send (frozen view, the ask was already answered on the desktop): BEFORE shows the server's raw sentence; AFTER says "Not sent. Answered on your desktop." and keeps the draft. |
+| `08-refused-answer` | The relay refused a send (frozen view, the ask was already answered on the desktop): BEFORE shows the server's raw sentence in red; AFTER says it once, in the tinted state strip ("Answered on your desktop"), keeps the draft under "Your answer was not sent. It is kept below." and drops the red line. |
+| `after-only/10`, `10b` | A secret ask timed out / withdrawn: the secret is never "kept" and never copied, so there is no kept note and no Copy my answer; a timed-out one can still be sent late with the value still in memory, and a withdrawn one shows only its state. |
 | `09-declined-cue` | After Decline: "Declined · Next: a-9a2c" (BEFORE: moves on silently). |
 
 ## DRIVEN vs READ
@@ -44,6 +49,9 @@ non-iOS keyboard toolbar.
 
 - No iOS simulator or device frame; the iOS keyboard Done toolbar (`InputAccessoryView`) and
   a real software keyboard's behaviour are not shown. Native build was not run.
+- Not framed: dark theme and 200 % text; the Other field growing to 5 lines; the "N more to
+  send" tally; the collapsed one-line arrival pill with the keyboard up (now `minHeight`
+  44); the pinned question title appearing after the body's title scrolls off.
 - Dark theme and 200 % text were not captured for this PR (the render harness has no text-size
   control); the layout classes are the ones PR #532 already verified at 200 %.
 - Screen-reader announcements are asserted in render tests only, not heard.
