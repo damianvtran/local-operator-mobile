@@ -57,6 +57,7 @@ import {
 	notificationsEnabled,
 } from "@/features/notifications/notifications-model";
 import { NotificationsOffRow } from "@/features/notifications/notifications-off-row";
+import { useLiveInboxBadge } from "@/features/session/ask-watch-live";
 import { listRefreshing } from "@/features/sessions/list-refreshing";
 import { SessionMoveSheet } from "@/features/sessions/move-sheet";
 import {
@@ -83,7 +84,6 @@ import { sessionTargetOf } from "@/features/sessions/session-navigation";
 import {
 	degradedNote,
 	degradedShortNote,
-	inboxBadgeCount,
 	isRemoteRow,
 	staleNote,
 	staleShortNote,
@@ -257,7 +257,7 @@ export const WorkspaceSidebarFooter = ({
 	const openTopLevel = useOpenTopLevel();
 	const capabilities = useListState((state) => state.capabilities);
 	const inboxBlock = useListState((state) => state.notifications);
-	const inboxCount = inboxBadgeCount(inboxBlock);
+	const inboxCount = useLiveInboxBadge(inboxBlock);
 	const go = (target: TopLevelTarget) => {
 		onNavigate?.();
 		openTopLevel(target);

@@ -31,6 +31,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocaleFrame } from "@/features/auth/connection-provider";
+import { inlineChartsContainerTouch } from "@/features/session/inline-chart-touch";
 import {
 	isScrollKey,
 	type KeyIntentEvent,
@@ -76,6 +77,15 @@ import { BridgeComposerField, BridgeThreadTitle } from "./thread-chrome";
 import { ThreadMessageRow } from "./thread-screen";
 import { useBridgeRefresh } from "./use-bridge-refresh";
 import { useThreadAnchor } from "./use-thread-anchor";
+
+/* One list-level touch start serves both tap-outside rules: ending Select text
+ * on lift and dismissing any pinned alert visual/chart tooltip when the touch
+ * began outside every chart (inline-chart.tsx / bridge-visual.tsx, X7). Module
+ * scope keeps the FlatList prop stable. */
+const onListTouchStart = () => {
+	textSelectionContainerTouch();
+	inlineChartsContainerTouch();
+};
 
 const single = (value: string | string[] | undefined): string =>
 	typeof value === "string" ? value : "";
@@ -508,7 +518,7 @@ function ReplyThreadContent({
 						 *  see a tap outside the message, so without them it never
 						 *  ended here and that row's hold started native selection
 						 *  instead of opening the sheet (PR #339 round 1, m2). */
-						onTouchStart={textSelectionContainerTouch}
+						onTouchStart={onListTouchStart}
 						onTouchEnd={textSelectionContainerTouchEnd}
 						onTouchCancel={textSelectionContainerTouchCancel}
 						onScrollBeginDrag={textSelectionContainerScroll}

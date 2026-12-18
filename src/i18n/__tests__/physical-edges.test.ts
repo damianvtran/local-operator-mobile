@@ -412,6 +412,23 @@ const ALLOWLIST: {
 		reason:
 			"the spec's plot margin on the physical right of an LTR-pinned plot (12 px, or the dual right-axis gutter)",
 	},
+	/* Team Bridge alert visuals (Phase 2): SVG timeseries plot geometry is pinned
+	 * `direction: "ltr"` (X8), matching inline-chart.tsx. Headers, B2 strips,
+	 * Mode C-Stacked headers, metrics grids and tooltips mirror naturally. */
+	{
+		file: "src/features/team-bridge/bridge-visual.tsx",
+		token: "text-right",
+		count: 1,
+		reason:
+			"plot geometry in an LTR-pinned timeseries visual: y-axis tick labels right-align against the left gutter",
+	},
+	{
+		file: "src/features/team-bridge/bridge-visual.tsx",
+		token: "left",
+		count: 2,
+		reason:
+			"plot geometry in an LTR-pinned timeseries visual: y-axis tick boxes and the scrub gesture overlay anchor at physical pixel x = 0",
+	},
 ];
 
 const isTest = (path: string) =>

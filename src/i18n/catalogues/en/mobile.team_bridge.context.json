@@ -39,12 +39,28 @@
 		"note": "Toggle button on an alert card when both collapsed alert prose and structured key-value labels are hidden. {count} is the number of labels. Preserve the ICU plural.",
 		"role": "button"
 	},
+	"mobile.team_bridge.alert.details_show_all_details": {
+		"note": "Toggle button on an alert card when collapsed alert prose, structured labels, and additional folded visuals are all hidden behind the details well. {count} is the combined count of labels plus folded visuals. Preserve the ICU plural.",
+		"role": "button"
+	},
 	"mobile.team_bridge.alert.details_show_body": {
 		"note": "Toggle button on an alert card when additional alert prose is collapsed and there are no key-value labels to display.",
 		"role": "button"
 	},
+	"mobile.team_bridge.alert.details_show_body_and_visuals": {
+		"note": "Toggle button on an alert card when both collapsed alert prose and additional folded visuals (beyond the 2 shown inline) are hidden, with zero labels. {count} is the number of folded visuals. Preserve the ICU plural.",
+		"role": "button"
+	},
+	"mobile.team_bridge.alert.details_show_details": {
+		"note": "Toggle button on an alert card when both structured labels and additional folded visuals are hidden inside the details well, without collapsed alert prose. {count} is the combined count of labels plus folded visuals. Preserve the ICU plural.",
+		"role": "button"
+	},
 	"mobile.team_bridge.alert.details_show_labels": {
 		"note": "Toggle button on an alert card when structured key-value labels are collapsed and the full alert prose is already visible. {count} is the number of labels. Preserve the ICU plural.",
+		"role": "button"
+	},
+	"mobile.team_bridge.alert.details_show_visuals": {
+		"note": "Toggle button on an alert card when additional folded visuals (beyond the 2 shown inline) are hidden in the details well with no collapsed prose or labels. {count} is the number of folded visuals. Preserve the ICU plural.",
 		"role": "button"
 	},
 	"mobile.team_bridge.alert.fire_count": {
@@ -110,6 +126,58 @@
 	"mobile.team_bridge.alert.unclaimed": {
 		"note": "Read-only state when the hub says a claim was released or expired. Not shown if the hub did not report a claim.",
 		"role": "status"
+	},
+	"mobile.team_bridge.alert.visual_bar_showing_top": {
+		"note": "Quiet caption beneath an alert comparison bar chart when more than 6 rows were sent and only the top {shown} of {total} items are displayed inline.",
+		"role": "meta"
+	},
+	"mobile.team_bridge.alert.visual_bar_summary": {
+		"note": "Single-breath screen-reader summary for a ranked bar chart visual on an alert card. {title} is the vendor metric title and {count} is the number of bars. Preserve the ICU plural.",
+		"role": "status"
+	},
+	"mobile.team_bridge.alert.visual_breach_critical": {
+		"note": "Short non-color status word paired with a critical breached metric value or bar on an active alert visual.",
+		"role": "status"
+	},
+	"mobile.team_bridge.alert.visual_breach_warning": {
+		"note": "Short non-color status word paired with a warning breached metric value or bar on an active alert visual.",
+		"role": "status"
+	},
+	"mobile.team_bridge.alert.visual_current_label": {
+		"note": "Short row label for the observed current value inside a threshold gauge tooltip or screen-reader readout.",
+		"role": "meta"
+	},
+	"mobile.team_bridge.alert.visual_off_scale": {
+		"note": "Note in a chart's threshold key row when a threshold lies far outside the active plotted range (> 3x span) so the curve stays legible. {label} is an already-formatted threshold label such as 'Crit 250K'.",
+		"role": "meta"
+	},
+	"mobile.team_bridge.alert.visual_point_position": {
+		"note": "1-based index announced by a screen reader while scrubbing or stepping through points on an alert chart ({index} of {count}).",
+		"role": "meta"
+	},
+	"mobile.team_bridge.alert.visual_series_summary": {
+		"note": "Single-breath screen-reader summary for a time-series alert chart before a specific point is selected. {title} is the metric title and {points} is the point count. Preserve the ICU plural.",
+		"role": "status"
+	},
+	"mobile.team_bridge.alert.visual_threshold_crit": {
+		"note": "Compact marker label for a critical threshold line or chip on an alert visual. {value} is a formatted numeric threshold (with optional operator and unit).",
+		"role": "meta"
+	},
+	"mobile.team_bridge.alert.visual_threshold_summary": {
+		"note": "Single-breath screen-reader summary for an alert threshold gauge or rule-only condition strip. {title} is the metric title and {summary} is the formatted current value and threshold rules.",
+		"role": "status"
+	},
+	"mobile.team_bridge.alert.visual_threshold_target": {
+		"note": "Compact marker label for an informational or target reference line on an alert visual. {value} is a formatted numeric value (with optional operator and unit).",
+		"role": "meta"
+	},
+	"mobile.team_bridge.alert.visual_threshold_warn": {
+		"note": "Compact marker label for a warning threshold line or chip on an alert visual. {value} is a formatted numeric threshold (with optional operator and unit).",
+		"role": "meta"
+	},
+	"mobile.team_bridge.alert.visual_window": {
+		"note": "Quiet evaluation window caption on an alert visual (for example 'Window 15m' or 'Window 1h'). {window} is a compact duration token.",
+		"role": "meta"
 	},
 	"mobile.team_bridge.attachment.add": {
 		"role": "button",

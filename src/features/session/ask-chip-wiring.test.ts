@@ -79,17 +79,12 @@ describe("the session screen", () => {
 });
 
 describe("the sheet hook", () => {
-	it("derives the expanded ask through the pure policy, so a pin only outlives a reader open", () => {
-		/* The behaviour — a leftover pin ignored by a policy open — is asserted in
-		 *  `asks-open-policy.test.ts`; this only checks the hook calls it (round 1,
-		 *  m5: the derivation moved out of string-greppable inline JS). */
-		expect(HOOK).toContain("initialOpenAskFor({");
-		expect(HOOK).toContain("origin: controller.openOrigin(),");
+	it("expands only the ask a chip, the banner or a push named, and only while open", () => {
+		expect(HOOK).toContain("initialOpenAsk: visible ? pinned : null,");
 	});
 
-	it("forgets the pin on every way out the hook itself drives", () => {
-		// open, close, readFailed, leave. Exits the controller runs alone are the
-		//  origin gate's job (m4b).
-		expect(HOOK.match(/setPinned\(null\);/g) ?? []).toHaveLength(4);
+	it("forgets the pin on every way out: a bar press and a close", () => {
+		// open and close; `leave` is `close`. There is no policy to leave a pin behind.
+		expect(HOOK.match(/setPinned\(null\);/g) ?? []).toHaveLength(2);
 	});
 });

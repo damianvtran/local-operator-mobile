@@ -64,6 +64,11 @@ export type NotificationPreferences = {
 	previews: boolean;
 	/** "Team Bridge messages" — app-only, never sent to the daemon. */
 	teamBridge: boolean;
+	/** "Haptic on new question" — app-only, never sent to the daemon: the buzz
+	 *  is the arrival banner's, played on this phone while the app is open (ask
+	 *  revamp, operator ruling 2026-12-17: "a buzz you can turn off, never a
+	 *  sound"). Default ON. */
+	askHaptic: boolean;
 };
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: Readonly<NotificationPreferences> =
@@ -73,6 +78,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: Readonly<NotificationPreferences>
 		errors: true,
 		previews: true,
 		teamBridge: true,
+		askHaptic: true,
 	});
 
 export const PREFERENCES_RECORD_KEY = "lo-mobile-notification-preferences";
@@ -100,6 +106,10 @@ export const parsePreferences = (
 				 * to all-on. Absent is the default, ON. */
 				previews: typeof value.previews === "boolean" ? value.previews : true,
 				teamBridge: value.teamBridge as boolean,
+				/* Optional like `previews`: a record written before this switch
+				 * existed reads as the default, ON, not as an unreadable record. */
+				askHaptic:
+					typeof value.askHaptic === "boolean" ? value.askHaptic : true,
 			};
 		}
 	} catch {

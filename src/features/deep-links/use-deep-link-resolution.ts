@@ -52,6 +52,7 @@ import {
 	unreachableComputerNote,
 } from "@/features/deep-links/sentences";
 import { sessionLinkOutcome } from "@/features/deep-links/session-link";
+import { requestAskOpen } from "@/features/session/ask-open-request";
 import {
 	sessionTarget,
 	useOpenTopLevel,
@@ -174,6 +175,11 @@ export const useDeepLinkResolution = (): void => {
 				// Navigation remains the one route owner. A prior receipt shares this
 				// seed; mounting the screen supersedes it before its live stream opens.
 				void warmSync.prefetch(answer.session_id);
+				// An ask push names its ask: the screen opens its sheet on it once it
+				// is in front (`ask-open-request.ts`).
+				if (destination.askId !== null) {
+					requestAskOpen(answer.session_id, destination.askId);
+				}
 				openTopLevel(sessionTarget(answer.session_id));
 			} catch (error) {
 				if (connectionStore.getState().revision !== askedOn) return;

@@ -349,6 +349,180 @@ const alertSummaryText = z.string().max(1500).optional().catch(undefined);
 const alertCount = z.number().int().nonnegative().optional().catch(undefined);
 const alertFlag = z.boolean().optional().catch(undefined);
 const alertTime = z.iso.datetime({ offset: true }).optional().catch(undefined);
+
+// Phase 2 structured alert/integration visuals. Client UTF-16 string caps are
+// >= 2x the server's Go rune bounds; numbers are finite within JS safe integer
+// range; unknown future kinds fail-soft per-element so one newer visual never
+// makes an alert or timeline page unreadable.
+const visualFiniteNumber = z
+	.number()
+	.finite()
+	.min(-Number.MAX_SAFE_INTEGER)
+	.max(Number.MAX_SAFE_INTEGER);
+export const visualToneSchema = z.enum([
+	"default",
+	"danger",
+	"warning",
+	"info",
+	"success",
+]);
+export type TeamBridgeVisualTone = z.infer<typeof visualToneSchema>;
+export const visualThresholdLevelSchema = z.enum([
+	"info",
+	"warning",
+	"critical",
+]);
+export const visualThresholdOperatorSchema = z.enum([
+	">",
+	">=",
+	"<",
+	"<=",
+	"==",
+	"!=",
+]);
+export const visualBreachedLevelSchema = z.enum(["ok", "warning", "critical"]);
+
+export const visualThresholdSchema = z.looseObject({
+	level: visualThresholdLevelSchema,
+	value: visualFiniteNumber,
+	operator: visualThresholdOperatorSchema.optional(),
+	label: z.string().max(64).optional().catch(undefined),
+});
+export type TeamBridgeVisualThresholdRule = z.infer<
+	typeof visualThresholdSchema
+>;
+
+export const visualSeriesSchema = z.looseObject({
+	label: z.string().min(1).max(96),
+	values: z
+		.array(visualFiniteNumber.nullable())
+		.min(2)
+		.max(120)
+		.refine(
+			(values) => values.filter((value) => value !== null).length >= 2,
+			"timeseries series must contain at least 2 non-null finite points",
+		),
+	tone: visualToneSchema.optional().catch(undefined),
+});
+export type TeamBridgeVisualSeries = z.infer<typeof visualSeriesSchema>;
+
+export const visualBarItemSchema = z.looseObject({
+	label: z.string().min(1).max(96),
+	value: visualFiniteNumber,
+	tone: visualToneSchema.optional().catch(undefined),
+});
+export type TeamBridgeVisualBarItem = z.infer<typeof visualBarItemSchema>;
+
+export const visualStatItemSchema = z.looseObject({
+	label: z.string().min(1).max(96),
+	value: visualFiniteNumber,
+	unit: z.string().max(48).optional().catch(undefined),
+	delta: visualFiniteNumber.optional(),
+	delta_label: z.string().max(64).optional().catch(undefined),
+	tone: visualToneSchema.optional().catch(undefined),
+});
+export type TeamBridgeVisualStatItem = z.infer<typeof visualStatItemSchema>;
+
+const visualCommonFields = {
+	title: z.string().min(1).max(240),
+	subtitle: z.string().max(240).optional().catch(undefined),
+	unit: z.string().max(48).optional().catch(undefined),
+	window: z.string().max(64).optional().catch(undefined),
+	metric: z.string().max(192).optional().catch(undefined),
+};
+
+const visualTimeseriesSchema = z.looseObject({
+	kind: z.literal("timeseries"),
+	...visualCommonFields,
+	timestamps: z.array(z.string().min(1).max(40)).min(2).max(120).optional(),
+	labels: z.array(z.string().min(1).max(48)).min(2).max(64).optional(),
+	series: z.array(visualSeriesSchema).min(1).max(6),
+	sparse: z.boolean().optional().catch(undefined),
+	thresholds: z.array(visualThresholdSchema).max(6).optional(),
+	current_value: visualFiniteNumber.optional(),
+	breached_level: visualBreachedLevelSchema.optional().catch(undefined),
+	min: visualFiniteNumber.optional(),
+	max: visualFiniteNumber.optional(),
+});
+
+const visualThresholdKindSchema = z.looseObject({
+	kind: z.literal("threshold"),
+	...visualCommonFields,
+	thresholds: z.array(visualThresholdSchema).min(1).max(6),
+	current_value: visualFiniteNumber.optional(),
+	breached_level: visualBreachedLevelSchema.optional().catch(undefined),
+	min: visualFiniteNumber.optional(),
+	max: visualFiniteNumber.optional(),
+});
+
+const visualBarSchema = z.looseObject({
+	kind: z.literal("bar"),
+	...visualCommonFields,
+	items: z.array(visualBarItemSchema).min(1).max(24),
+	orientation: z.enum(["horizontal", "vertical"]).optional().catch(undefined),
+	palette: z.enum(["semantic", "categorical"]).optional().catch(undefined),
+	thresholds: z.array(visualThresholdSchema).max(6).optional(),
+	min: visualFiniteNumber.optional(),
+	max: visualFiniteNumber.optional(),
+});
+
+const visualMetricsSchema = z.looseObject({
+	kind: z.literal("metrics"),
+	...visualCommonFields,
+	stats: z.array(visualStatItemSchema).min(1).max(8),
+});
+
+export const visualSchema = z
+	.discriminatedUnion("kind", [
+		visualTimeseriesSchema,
+		visualThresholdKindSchema,
+		visualBarSchema,
+		visualMetricsSchema,
+	])
+	.refine((visual) => {
+		if (
+			visual.kind !== "metrics" &&
+			visual.min !== undefined &&
+			visual.max !== undefined &&
+			!(visual.min < visual.max)
+		) {
+			return false;
+		}
+		if (visual.kind === "timeseries") {
+			const hasTimestamps = visual.timestamps !== undefined;
+			const hasLabels = visual.labels !== undefined;
+			if (hasTimestamps === hasLabels) return false;
+			const xAxis = visual.timestamps ?? visual.labels ?? [];
+			if (visual.series.some((s) => s.values.length !== xAxis.length)) {
+				return false;
+			}
+			if (visual.timestamps) {
+				let prev = Number.NEGATIVE_INFINITY;
+				for (const raw of visual.timestamps) {
+					const parsed = Date.parse(raw);
+					if (!Number.isFinite(parsed) || parsed < prev) return false;
+					prev = parsed;
+				}
+			}
+		}
+		return true;
+	}, "visual failed cross-field domain or axis invariants");
+
+export type TeamBridgeVisual = z.infer<typeof visualSchema>;
+export type TeamBridgeVisualTimeseries = Extract<
+	TeamBridgeVisual,
+	{ kind: "timeseries" }
+>;
+export type TeamBridgeVisualThreshold = Extract<
+	TeamBridgeVisual,
+	{ kind: "threshold" }
+>;
+export type TeamBridgeVisualBar = Extract<TeamBridgeVisual, { kind: "bar" }>;
+export type TeamBridgeVisualMetrics = Extract<
+	TeamBridgeVisual,
+	{ kind: "metrics" }
+>;
+
 export const alertContextSchema = z.object({
 	service: z.string().max(256).optional().catch(undefined),
 	environment: z.string().max(128).optional().catch(undefined),
@@ -410,6 +584,14 @@ const alertMetaSchema = z.object({
 			owner_name: z.string().max(64).optional().catch(undefined),
 			waiting_approval: alertFlag,
 		})
+		.optional()
+		.catch(undefined),
+	visuals: z
+		.array(visualSchema.nullable().catch(null))
+		.max(16)
+		.transform((rows) =>
+			rows.filter((row): row is TeamBridgeVisual => row !== null).slice(0, 4),
+		)
 		.optional()
 		.catch(undefined),
 });

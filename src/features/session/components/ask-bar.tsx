@@ -1,14 +1,17 @@
-import type { Ref } from "react";
-import { Pressable, Text, View } from "react-native";
+import { useEffect, useRef } from "react";
+import { Animated, Pressable, Text, View } from "react-native";
 
 import type { PendingAsk } from "@/contracts";
 import {
 	askBarLabel,
 	dockAsk,
 	questionsCountLabel,
-	questionTally,
+	waitingCount,
 } from "@/features/session/asks";
+import { t } from "@/i18n";
 import { SURFACE } from "@/ui/a11y";
+import { useReducedMotion } from "@/ui/appearance";
+import { TEXT_END_CLASS } from "@/ui/direction";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { LARGE_TEXT_SCALE } from "@/ui/text-scale";
 import { useTextScale } from "@/ui/text-scale-provider";
@@ -22,13 +25,14 @@ import { useTextScale } from "@/ui/text-scale-provider";
  * bordered card, which the operator called ugly between the activity line and
  * the composer (TestFlight build 753); the relay's ask dock is borderless too.
  * It is not a banner, a toast or a modal, and its accent is a PERSISTENT colour
- * on the glyph, never animated: a pulse would be the focus steal this design
+ * on the glyph and does not animate at rest (the one exception is the arrival
+ * pulse below): a pulse that kept going would be the focus steal this design
  * exists to avoid, in colour instead of keys.
  *
- * WHAT IT SAYS. The count is QUESTIONS across this session's outstanding asks —
- * how much is owed on the thing the bar names (the manager of this round fixed
- * the unit: the bar counts questions, the row chip counts asks, and both say
- * which). The preview is the HEAD ask's own question — the OLDEST open ask, or
+ * WHAT IT SAYS. The count is the number of ASKS waiting (`waitingCount`; timed-out
+ * asks are not waiting) - the same number as the session row chip and the bell
+ * (operator ruling 2026-12-17; design spec §2), not the questions inside them.
+ * The preview is the HEAD ask's own question — the OLDEST open ask, or
  * the first still-answerable timeout when nothing is open (`dockAsk`) — never
  * the wire list's first row, because the published list leads with the NEWEST
  * and a bar that jumped to each new arrival would move under a thumb mid-tap.
@@ -46,31 +50,65 @@ import { useTextScale } from "@/ui/text-scale-provider";
  * whole chip is the target (the chevron is decoration, not a second control):
  * two hit targets on one line is how a bar becomes a toolbar. The screen wraps
  * it in the pending card's own `px-3 pb-1` slot.
+ *
+ * TWO MARKS FROM THE ARRIVAL LAYER (ask revamp, PR 2). A NEW question in THIS
+ * conversation washes the bar once for `PULSE_MS` (`pulse` changes; skipped under
+ * Reduce Motion) - the only motion the bar ever makes, and a fade of the press
+ * wash it already owns, not a colour that stays animated. And while the stream is
+ * not trusted (`stale`) the bar stays - hiding a waiting question because the
+ * phone lost signal is the bug - marked "may be out of date". It STAYS pressable: the sheet it opens needs a
+ * live conversation to answer through, so a press while the conversation is not
+ * live is held and honoured when it is (the screen queues it; the bar never
+ * becomes a control that looks alive and does nothing).
  */
+/** One highlight pulse, spec §1 case (a). */
+export const PULSE_MS = 300;
+
 export type AskBarProps = {
 	/** The session's queued asks (`SessionProjection.asks`). `undefined` — the
 	 *  field absent — renders nothing: absence is the capability proxy. */
 	asks: PendingAsk[] | undefined | null;
 	/** Expand the asks sheet — the answer surface. */
 	onOpen: () => void;
-	/** The bar's own handle, so the screen can return focus here when a sheet it
-	 *  opened on the reader's behalf closes (an auto-open has no opener for the
-	 *  platform to return focus to - UX round 1, U3). */
-	barRef?: Ref<View>;
+	/** Bumps once per arrival cue that landed in this conversation. */
+	pulse?: number;
+	/** The conversation stream is not live: keep the bar, say it may be old. */
+	stale?: boolean;
 };
 
-export const AskBar = ({ asks, onOpen, barRef }: AskBarProps) => {
+export const AskBar = ({
+	asks,
+	onOpen,
+	pulse = 0,
+	stale = false,
+}: AskBarProps) => {
 	const { effectiveScale } = useTextScale();
+	const reduceMotion = useReducedMotion();
+	const wash = useRef(new Animated.Value(0)).current;
+	const seenPulse = useRef(pulse);
+	useEffect(() => {
+		if (pulse === seenPulse.current) return;
+		seenPulse.current = pulse;
+		if (reduceMotion) return;
+		wash.setValue(1);
+		Animated.timing(wash, {
+			toValue: 0,
+			duration: PULSE_MS,
+			useNativeDriver: true,
+		}).start();
+	}, [pulse, reduceMotion, wash]);
 	/* WAITING vs LAPSED (local-operator #2388): only an `open` ask is waiting,
-	 *  and only a waiting question earns the bar. A `quiet` label is a
-	 *  lapsed-only queue, which renders nothing here (see ABSENT above). */
+	 *  and only a waiting ask earns the bar; a lapsed-only queue has no label and
+	 *  renders nothing here (see ABSENT above). */
 	const bar = askBarLabel(asks);
-	if (bar === null || bar.quiet) return null;
+	if (bar === null) return null;
 	const head = dockAsk(asks);
 	/* The accessible name keeps the full sentence ("1 question waiting"); the
 	 *  visible count is the short form so the question gets the width. */
-	const label = bar.text;
-	const count = questionsCountLabel(questionTally(asks).waiting);
+	const label = stale
+		? `${bar.text}. ${t("mobile.asks.bar.may_be_out_of_date")}`
+		: bar.text;
+	const count = questionsCountLabel(waitingCount(asks));
 	const preview = String(head?.questions?.[0]?.question ?? "").trim();
 	/* At large text the preview would collapse to a fragment — measured at
 	 *  200 %: `· C…` beside the count. A one-character stub is not a name, so
@@ -79,7 +117,6 @@ export const AskBar = ({ asks, onOpen, barRef }: AskBarProps) => {
 
 	return (
 		<Pressable
-			ref={barRef}
 			accessibilityRole="button"
 			accessibilityLabel={label}
 			accessibilityHint="Show the questions"
@@ -97,6 +134,12 @@ export const AskBar = ({ asks, onOpen, barRef }: AskBarProps) => {
 				<View
 					className={`flex-row items-center gap-2 rounded-md px-2 py-1.5 ${pressed ? "bg-accent-wash" : ""}`}
 				>
+					<Animated.View
+						pointerEvents="none"
+						className="absolute inset-0 rounded-md border-2 border-accent bg-accent-wash"
+						style={{ opacity: wash }}
+						testID={SURFACE.askBarPulse}
+					/>
 					<Text
 						aria-hidden
 						className="shrink-0 font-mono text-body-sm text-accent"
@@ -112,12 +155,27 @@ export const AskBar = ({ asks, onOpen, barRef }: AskBarProps) => {
 						>
 							· {preview}
 						</Text>
-					) : (
+					) : stale ? null : (
 						<View className="min-w-0 flex-1" />
 					)}
-					<Text aria-hidden className="shrink-0 text-body-sm text-accent">
-						▸
-					</Text>
+					{stale ? (
+						/* With the preview dropped (large text) the mark takes the row and
+						 * WRAPS: "may be out…" says nothing, the whole sentence does. With the
+						 * preview shown the PREVIEW is what ellipsizes, never the mark. */
+						<Text
+							className={
+								showPreview
+									? "shrink-0 text-body-sm text-ink-dim"
+									: `min-w-0 flex-1 ${TEXT_END_CLASS} text-body-sm text-ink-dim`
+							}
+						>
+							{t("mobile.asks.bar.may_be_out_of_date")}
+						</Text>
+					) : (
+						<Text aria-hidden className="shrink-0 text-body-sm text-accent">
+							▸
+						</Text>
+					)}
 				</View>
 			)}
 		</Pressable>

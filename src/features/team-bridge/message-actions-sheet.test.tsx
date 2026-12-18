@@ -1306,11 +1306,13 @@ describe("the Reply in thread icon mirrors in RTL", () => {
 });
 
 const SELECTION_CONTAINER_WIRING = [
-	/onTouchStart=\{textSelectionContainerTouch\}/,
+	/const onListTouchStart = \(\) => \{\s*textSelectionContainerTouch\(\);\s*inlineChartsContainerTouch\(\);\s*\};/,
+	/onTouchStart=\{onListTouchStart\}/,
 	/onTouchEnd=\{textSelectionContainerTouchEnd\}/,
 	/onTouchCancel=\{textSelectionContainerTouchCancel\}/,
 	/onScrollBeginDrag=\{textSelectionContainerScroll\}/,
 ];
+const TIMELINE_TOUCH_START_WIRING = SELECTION_CONTAINER_WIRING.slice(0, 2);
 const NO_DIVIDER_AT_ZERO =
 	/count === 0 && thread\.replies\.length === 0\s*\?\s*\[\]/;
 /* The reply screen is pinned in source (see above). */
@@ -1339,9 +1341,15 @@ describe("served last-reply chip", () => {
 describe("the reply thread screen", () => {
 	const screen = () =>
 		readFileSync(new URL("./reply-thread-screen.tsx", import.meta.url), "utf8");
-	it("wires the selection container handlers, so an outside tap ends Select text (round 1, m2)", () => {
+	it("wires the selection and chart tap-outside container handlers, so an outside tap ends Select text and dismisses pinned visual tooltips (round 1, m2)", () => {
 		for (const wiring of SELECTION_CONTAINER_WIRING)
 			expect(screen()).toMatch(wiring);
+		const timeline = readFileSync(
+			new URL("./thread-screen.tsx", import.meta.url),
+			"utf8",
+		);
+		for (const wiring of TIMELINE_TOUCH_START_WIRING)
+			expect(timeline).toMatch(wiring);
 	});
 	it("omits the divider at zero replies (design round 1, D5)", () => {
 		expect(screen()).toMatch(NO_DIVIDER_AT_ZERO);

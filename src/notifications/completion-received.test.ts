@@ -39,8 +39,20 @@ describe("completion receipt subscription", () => {
 		send({ v: 1, type: "digest", computer: "opaque-computer" });
 		send("not JSON");
 		expect(onPush.mock.calls).toEqual([
-			[{ computer: "opaque-computer", conversation: "opaque-conversation" }],
-			[{ computer: "opaque-computer", conversation: "opaque-conversation" }],
+			[
+				{
+					computer: "opaque-computer",
+					conversation: "opaque-conversation",
+					askId: null,
+				},
+			],
+			[
+				{
+					computer: "opaque-computer",
+					conversation: "opaque-conversation",
+					askId: null,
+				},
+			],
 		]);
 		stop();
 		expect(seam.remove).toHaveBeenCalledTimes(1);

@@ -523,9 +523,26 @@ export const CONTROL = {
 	askDismiss: "ask-dismiss",
 	/** Back out of the reasons a waiting ask's dismissal asks for. */
 	askDismissCancel: "ask-dismiss-cancel",
+	/** The `⋯` beside Send: opens Decline, Dismiss… and Skip (PR 2c). */
+	askMore: "ask-more",
+	/** "Skip" in that menu: sends no answer to the question being edited. */
+	askMenuSkip: "ask-menu-skip",
+	/** "Copy my answer" on a card whose draft was not sent. */
+	askCopyAnswer: "ask-copy-answer",
+	/** The eye beside a secret answer: show or hide what was typed. */
+	askSecretToggle: "ask-secret-toggle",
 	/** Re-run the asks sheet's failed read. */
 	asksReadRetry: "asks-read-retry",
 	askOpenConversation: "ask-open-conversation",
+	/** The queue stepper's two arrows and its Step | List toggle (ask revamp). */
+	askStepPrev: "ask-step-prev",
+	askStepNext: "ask-step-next",
+	askViewStep: "ask-view-step",
+	askViewList: "ask-view-list",
+	/** The track of that two-way toggle. */
+	askViewToggle: "ask-view-toggle",
+	/** "Show" on the strip that says new questions arrived under the open sheet. */
+	askNewShow: "ask-new-show",
 	settingsTunnelCancel: "settings-tunnel-cancel",
 	settingsBack: "settings-back",
 	settingsUseComputer: "settings-use-computer",
@@ -560,6 +577,7 @@ export const CONTROL = {
 	notificationsOffDismiss: "notifications-off-dismiss",
 	/** Settings → Notifications' "Show conversation name and preview". */
 	settingsNotificationsPreviews: "settings-notifications-previews",
+	settingsNotificationsAskHaptic: "settings-notifications-ask-haptic",
 	/** Settings → Notifications, denied: "Turn on notifications" opens this
 	 *  app's page in the OS settings (PR #264 UX R1 U6). */
 	settingsNotificationsOpenSettings: "settings-notifications-open-settings",
@@ -1406,11 +1424,30 @@ export const SURFACE = {
 	/* --- the queued-ask surfaces: the minimized bar, the sheet's states, and the
 	 *  two transcript cards a settled ask leaves behind. --- */
 	askBar: "ask-bar",
+	askArrivalBanner: "ask-arrival-banner",
+	askArrivalClose: "ask-arrival-close",
+	askBarPulse: "ask-bar-pulse",
+	askConnectionPill: "ask-connection-pill",
+	askArrivalAnswer: "ask-arrival-answer",
 	asksSheet: "asks-sheet",
 	asksSheetBody: "asks-sheet-body",
 	asksSheetLoading: "asks-sheet-loading",
 	asksSheetEmpty: "asks-sheet-empty",
 	asksSheetError: "asks-sheet-error",
+	/** The sheet's green line after a send ("Sent · 1 of 2 done", then "Next: ..."). */
+	asksSheetAfter: "asks-sheet-after",
+	/** "N new questions arrived": a question raised while the sheet is open. */
+	asksSheetArrived: "asks-sheet-arrived",
+	/** "Your answer was not sent. It is kept below." on a card the ask left. */
+	asksSheetKept: "asks-sheet-kept",
+	/** "You can still send your answer" on a timed-out card. */
+	asksSheetLate: "asks-sheet-late",
+	/** The question being edited, pinned under the header while the keyboard is up. */
+	asksSheetSticky: "asks-sheet-sticky",
+	/** The refused-answer line above the Send bar. */
+	asksSheetRefusal: "asks-sheet-refusal",
+	/** "1 of 2" between the stepper's arrows. */
+	asksSheetPosition: "asks-sheet-position",
 	askResponseCard: "ask-response-card",
 	askTimeoutCard: "ask-timeout-card",
 	transcriptStreaming: "transcript-streaming",
@@ -2847,6 +2884,11 @@ export const askFieldId = (questionId: string): string =>
  *  reaches the door of a named question rather than counting rows. */
 export const askOtherId = (questionId: string): string =>
 	`ask-other-${questionId}`;
+
+/** The one-line chip that stands for an answered question while the keyboard is
+ *  up on a multi-question ask; pressing it reopens that question. */
+export const askSummaryChipId = (questionId: string): string =>
+	`ask-summary-chip-${questionId}`;
 
 /** The input the `Other` row opens. `ask-other-field-<qid>` sits inside the
  *  `ask-other-` family by construction, so a flow that addresses the door

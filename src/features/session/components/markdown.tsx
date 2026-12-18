@@ -523,7 +523,11 @@ const Inline = memo(function Inline({
 								// A link tap must not also trigger the transcript row's actions.
 								event.stopPropagation();
 								event.preventDefault();
-								void openMarkdownLink(span.href ?? "", Linking.openURL);
+								// React Native's openURL is an instance method; keep Linking as its
+								// receiver rather than passing a detached function to the wrapper.
+								void openMarkdownLink(span.href ?? "", (url) =>
+									Linking.openURL(url),
+								);
 							}
 						: undefined
 				}

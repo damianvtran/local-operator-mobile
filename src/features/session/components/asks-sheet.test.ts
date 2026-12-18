@@ -131,13 +131,18 @@ describe("the asks sheet's Other door", () => {
 	});
 });
 
-describe("the asks sheet's walk after a settle (UX r1 U1)", () => {
-	it("advances through the tested predicate, which counts a lapsed ask's Dismiss", () => {
-		/* Keyed on `isAnswerable`, a lapsed-only sheet collapsed after the first
-		 * Dismiss; `nextActionableAsk` (tested in `asks.test.ts`) keys on verbs. */
-		expect(SOURCE).toMatch(
-			/const next = nextActionableAsk\(shownRows, row\.ask_id\)/,
-		);
+describe("the asks sheet's walk after a settle (spec §3; UX r1 U1)", () => {
+	it("walks the waiting asks through PR 1's advanceAfterSettle, not a second rule", () => {
+		/* `afterSent` / `afterAdvance` (ask-queue.ts) wrap `advanceAfterSettle`, whose
+		 * order and wrap-around are pinned by `ask-rules.vectors.test.ts`. */
+		expect(SOURCE).toContain("afterSent({");
+		expect(SOURCE).toContain("afterAdvance({");
+		expect(SOURCE).not.toContain("nextActionableAsk(");
+	});
+	it("sends a lapsed ask's Dismiss back to the list instead of walking on", () => {
+		/* UX r1 U1: a lapsed-only queue must not collapse after the first Dismiss. In
+		 * the list the rest of the lapsed asks are all one tap away. */
+		expect(SOURCE).toContain('setView("list");');
 	});
 });
 
@@ -152,8 +157,8 @@ describe("the asks sheet's card layout (ask-panel parity N1/N2/N4)", () => {
 	it("draws the open card first, then the waiting rows, then Earlier, then the honesty line", () => {
 		/* The honesty line was "ALWAYS first (§5)"; Ben moved it to the bottom
 		 * (2026-11-23), under everything the reader came to read. */
-		const card = at("openCard(openInBand)");
-		const waiting = at("waitingBand.map(");
+		const card = at("openCard(openRow)");
+		const waiting = at("waitingRows.map(");
 		const earlier = at('t("mobile.asks.settled")');
 		const honesty = at('t("mobile.asks.honesty")');
 		expect(card).toBeLessThan(waiting);
@@ -177,7 +182,7 @@ describe("the asks sheet's card layout (ask-panel parity N1/N2/N4)", () => {
 	});
 
 	it("puts the state line first in the card, as a status region", () => {
-		const card = SOURCE.slice(at("const openCard = "), at("const waitingBand"));
+		const card = SOURCE.slice(at("const openCard = "), at("const waitingRows"));
 		expect(card.indexOf("role={ROLE.status}")).toBeGreaterThan(-1);
 		expect(card.indexOf("role={ROLE.status}")).toBeLessThan(
 			card.indexOf("detailOf(row)"),
@@ -185,7 +190,7 @@ describe("the asks sheet's card layout (ask-panel parity N1/N2/N4)", () => {
 	});
 
 	it("moves the reader's place to the next ask's question after a send", () => {
-		expect(SOURCE).toContain("setFocusAsk(next ? next.ask_id : null)");
+		expect(SOURCE).toContain("setFocusAsk(verdict.next)");
 		expect(SOURCE).toContain("moveReadingPlace(node)");
 	});
 
@@ -196,17 +201,22 @@ describe("the asks sheet's card layout (ask-panel parity N1/N2/N4)", () => {
 	});
 
 	it("takes the pinned verbs' words from the catalogue, in the card's order", () => {
-		expect(SOURCE).toContain('t("mobile.asks.send_answers")');
-		expect(SOURCE).toContain('t("mobile.asks.send_answer")');
-		expect(SOURCE).toContain('t("mobile.asks.decline")');
-		expect(SOURCE).toContain('t("mobile.asks.dismiss_open")');
+		/* The Send bar's words live with the bar (`ask-answer-parts.tsx`); the sheet
+		 *  hands it a label PLAN and the menu's Decline / Dismiss… / Skip. */
+		const PARTS = readFileSync(
+			fileURLToPath(new URL("./ask-answer-parts.tsx", import.meta.url)),
+			"utf8",
+		);
+		expect(PARTS).toContain('send_answers: "mobile.asks.send_answers"');
+		expect(PARTS).toContain('send_answer: "mobile.asks.send_answer"');
+		expect(PARTS).toContain('t("mobile.asks.decline")');
+		expect(PARTS).toContain('t("mobile.asks.dismiss_open")');
 		expect(SOURCE).not.toContain('label="Answer"');
+		const send = at("<SendBar");
 		const progress = at("{progressLine}");
-		const send = at('t("mobile.asks.send_answer")');
-		const dismiss = at('t("mobile.asks.dismiss_open")');
-		/* The pair, then ONE row holding why Send is grey and the quiet way out. */
+		/* The bar (Send and ⋯), then why Send is grey, under it. */
+		expect(send).toBeGreaterThan(-1);
 		expect(send).toBeLessThan(progress);
-		expect(progress).toBeLessThan(dismiss);
 	});
 
 	it("dismisses a waiting ask only WITH a reason, and a lapsed one without", () => {

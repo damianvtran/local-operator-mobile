@@ -198,5 +198,253 @@
 	"mobile.asks.chip.copied": {
 		"role": "status",
 		"note": "Toast confirming an ask id was copied to the clipboard. {id} is the ask id such as a-745e, never translated. No final full stop."
+	},
+	"mobile.asks.arrival.one": {
+		"role": "heading",
+		"note": "First line of the banner that drops in at the top of the screen when ONE new question arrives from a named conversation. {name} is the conversation's name (user text; do not translate). Sentence case, no final full stop."
+	},
+	"mobile.asks.arrival.one_unnamed": {
+		"role": "heading",
+		"note": "First line of the arrival banner when one new question arrives and its conversation has no name yet. Sentence case, no final full stop."
+	},
+	"mobile.asks.arrival.many_same": {
+		"role": "heading",
+		"note": "First line of the arrival banner when several questions arrive within a few seconds from the SAME conversation. {count} is 2 or more; {name} is the conversation's name (user text). Plural arms per language."
+	},
+	"mobile.asks.arrival.many_mixed": {
+		"role": "heading",
+		"note": "First line of the arrival banner when several questions arrive within a few seconds from DIFFERENT conversations. {count} is 2 or more. Plural arms per language."
+	},
+	"mobile.asks.arrival.urgent": {
+		"role": "meta",
+		"note": "Small tag beside the arrival banner's first line when the new question is marked urgent. One word, sentence case."
+	},
+	"mobile.asks.arrival.answer": {
+		"role": "button",
+		"note": "The banner's one button: opens the conversation with the questions sheet on the new question. Imperative verb, sentence case, no final full stop. Also its accessibility label."
+	},
+	"mobile.asks.arrival.close": {
+		"role": "button",
+		"note": "Screen-reader action name that closes the arrival banner (sighted readers swipe it up). The question stays waiting. One word."
+	},
+	"mobile.asks.arrival.announce": {
+		"role": "status",
+		"note": "What a screen reader says when the arrival banner appears: the banner's first line, then the question's text. {title} already ends without a full stop; {question} is the agent's text (do not translate). Keep the two as separate sentences."
+	},
+	"mobile.asks.bar.may_be_out_of_date": {
+		"role": "status",
+		"note": "Small lowercase note on the one-line questions bar above the composer while the connection to the computer is down: the count shown may not be current. Also appended to the bar's accessibility label after the count sentence."
+	},
+	"mobile.asks.queue.previous": {
+		"role": "button",
+		"note": "Accessibility label of the left arrow in the asks sheet's header: steps to the previous waiting question. Also the sheet's swipe action. Sentence case, no final full stop."
+	},
+	"mobile.asks.queue.next": {
+		"role": "button",
+		"note": "Accessibility label of the right arrow in the asks sheet's header: steps to the next waiting question. Sentence case, no final full stop."
+	},
+	"mobile.asks.queue.position": {
+		"role": "meta",
+		"note": "Between the stepper's arrows: which waiting question is shown and how many wait, e.g. '1 of 2'. {current} and {total} are numbers; keep both placeholders."
+	},
+	"mobile.asks.queue.position_short": {
+		"role": "meta",
+		"note": "The same position at large text sizes, where the words do not fit: '1/2'. Numbers and a separator only; keep both placeholders."
+	},
+	"mobile.asks.queue.position_label": {
+		"role": "help",
+		"note": "Screen-reader reading of the stepper's position, e.g. 'Question 1 of 2'. Replaces the visible '1 of 2' / '1/2'. Keep both placeholders."
+	},
+	"mobile.asks.queue.view_label": {
+		"role": "help",
+		"note": "Accessibility name of the two-button toggle that switches the asks sheet between showing one question at a time (Step) and all of them (List). One word."
+	},
+	"mobile.asks.queue.view_step": {
+		"role": "button",
+		"note": "Toggle segment: show the questions one at a time, with arrows. One word, sentence case. Pair with the List segment."
+	},
+	"mobile.asks.queue.view_list": {
+		"role": "button",
+		"note": "Toggle segment: show every question as one row, plus the settled and timed-out ones. One word, sentence case."
+	},
+	"mobile.asks.queue.sent": {
+		"role": "status",
+		"note": "Green line at the top of the asks sheet right after an answer was sent. The tick is drawn separately. {done} is how many questions this sitting has finished, {total} that plus how many still wait. No final full stop."
+	},
+	"mobile.asks.queue.sent_next": {
+		"role": "status",
+		"note": "The same green line about a second later, once the sheet has moved to the next question. {id} is the next question's id (e.g. a-1bec, never translate it). Keep the ' · ' separators. No final full stop."
+	},
+	"mobile.asks.queue.caught_up": {
+		"role": "status",
+		"note": "No question is waiting any more. Used as the asks sheet's title and as the green line shown before the sheet closes itself. Short, friendly, no final full stop."
+	},
+	"mobile.asks.queue.arrived": {
+		"role": "status",
+		"note": "Blue line inside the open asks sheet: questions were raised while the sheet was open. Plural form by {count}; a Show button follows it. No final full stop."
+	},
+	"mobile.asks.queue.show": {
+		"role": "button",
+		"note": "Button on the 'new questions arrived' line: jumps to the new question. One word, imperative, sentence case."
+	},
+	"mobile.asks.queue.timed_out": {
+		"role": "meta",
+		"note": "Heading above the questions whose deadline passed (the agent went ahead), in the asks sheet's list view; also the small label where a timed-out question is opened. Sentence case, no final full stop."
+	},
+	"mobile.asks.state.open": {
+		"role": "status",
+		"note": "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. An ask that is waiting for the reader and has no deadline. One word, no final full stop."
+	},
+	"mobile.asks.state.open_in": {
+		"role": "status",
+		"note": "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. A waiting ask WITH a deadline. {duration} is a short span such as '41 m', '3 h' or '<1 m' (units supplied by the app, not translated here). Keep the middle dot as a separator. No final full stop."
+	},
+	"mobile.asks.state.open_overdue": {
+		"role": "status",
+		"note": "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. A waiting ask whose deadline has passed on the phone's clock but the computer has not yet recorded the timeout. Amber warning. Keep the middle dot. No final full stop."
+	},
+	"mobile.asks.state.delivering": {
+		"role": "status",
+		"note": "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The reader's answer was recorded; the agent has not received it yet. Keep the em dash (or the language's equivalent dash). No final full stop."
+	},
+	"mobile.asks.state.answered": {
+		"role": "status",
+		"note": "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The ask was answered and the agent was told. One word. No final full stop."
+	},
+	"mobile.asks.state.answered_desktop": {
+		"role": "status",
+		"note": "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The ask was answered by the reader on the Local Operator desktop app. No final full stop."
+	},
+	"mobile.asks.state.answered_terminal": {
+		"role": "status",
+		"note": "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The ask was answered by the reader in the Local Operator terminal (TUI). No final full stop."
+	},
+	"mobile.asks.state.answered_remote": {
+		"role": "status",
+		"note": "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The ask was answered from a phone or the relay web page that is not this one. The computer cannot tell phone and web apart, so both are named. No final full stop."
+	},
+	"mobile.asks.state.late": {
+		"role": "status",
+		"note": "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The ask had already timed out when it was answered; the agent was still told. Amber. Keep the dash. No final full stop."
+	},
+	"mobile.asks.state.timed_out": {
+		"role": "status",
+		"note": "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The deadline passed; the agent carried on without an answer. Amber. Keep the dash. No final full stop."
+	},
+	"mobile.asks.state.declined": {
+		"role": "status",
+		"note": "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The reader declined to answer. The agent was told to decide for itself. Grey. Keep the dash. No final full stop."
+	},
+	"mobile.asks.state.dismissed": {
+		"role": "status",
+		"note": "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The reader put the ask away without sending the agent anything. Grey. One word. No final full stop."
+	},
+	"mobile.asks.state.withdrawn": {
+		"role": "status",
+		"note": "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The AGENT took the question back, not the reader. Grey. Keep the dash. No final full stop."
+	},
+	"mobile.asks.state.expired": {
+		"role": "status",
+		"note": "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The ask is more than 7 days past its deadline and can no longer be answered. Grey. No final full stop."
+	},
+	"mobile.asks.state.not_sent": {
+		"role": "status",
+		"note": "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The reader's answer did not leave the phone because the computer could not be reached. Red. 'Retry' is an instruction to try again. Keep the dash."
+	},
+	"mobile.asks.state.unknown": {
+		"role": "status",
+		"note": "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. A status a newer computer sent that this app version does not know. {status} is the raw word, shown as received (English, underscores replaced by spaces). Grey."
+	},
+	"mobile.asks.send_late": {
+		"role": "button",
+		"note": "Primary button of an ask card whose deadline has passed. Sends the reader's answer anyway; the agent is told it came late. Verb phrase, sentence case, no final full stop."
+	},
+	"mobile.asks.send_more": {
+		"role": "button",
+		"note": "The disabled primary button of a MULTI-question ask, naming what is missing before Send works. {count} is how many questions still lack an answer or a skip. Sentence case, no final full stop."
+	},
+	"mobile.asks.copy_answer": {
+		"role": "button",
+		"note": "Button on an ask that can no longer be answered, offered when the reader had typed an answer: copies it to the clipboard so it can be pasted in the conversation. Sentence case, no final full stop."
+	},
+	"mobile.asks.answer_copied": {
+		"role": "status",
+		"note": "Brief confirmation after Copy my answer. No final full stop."
+	},
+	"mobile.asks.kept_note": {
+		"role": "status",
+		"note": "Shown on an ask that closed (timed out, withdrawn, answered elsewhere) while the reader had typed an answer. The typed answer is shown under this line, read-only. Two short sentences; keep both."
+	},
+	"mobile.asks.late_note": {
+		"role": "help",
+		"note": "Shown on a card whose deadline has passed: the phone still accepts an answer and the agent is told it is late. Two short sentences; keep both."
+	},
+	"mobile.asks.more_actions": {
+		"role": "button",
+		"note": "Accessible label of the three-dot button beside Send. It opens a menu with Decline, Dismiss and Skip. Screen-reader text only; no visible text."
+	},
+	"mobile.asks.summary.chip": {
+		"role": "meta",
+		"note": "One-line chip standing for an answered question while the keyboard is up on a multi-question ask. {number} is the question's position (1, 2, ...); {answer} is the option label or the typed text, cut short. Keep 'Q' as the abbreviation for 'question' in the target language and keep the middle dot."
+	},
+	"mobile.asks.summary.chip_label": {
+		"role": "button",
+		"note": "Accessible label of the chip above: it reopens that question for editing. {number}, {answer} as above. Screen-reader text only."
+	},
+	"mobile.asks.summary.skipped": {
+		"role": "meta",
+		"note": "Stands where the answer would be in the chip above, for a question the reader chose to skip. Lowercase, one word."
+	},
+	"mobile.asks.question_of": {
+		"role": "heading",
+		"note": "Small heading above the question being edited while the keyboard is up on a multi-question ask: {number} is its position, {total} how many questions the ask has. No final full stop."
+	},
+	"mobile.asks.secret_show": {
+		"role": "button",
+		"note": "Accessible label of the eye button beside a secret answer field while the text is hidden. Pressing it shows the typed secret. Screen-reader text; sentence case."
+	},
+	"mobile.asks.secret_hide": {
+		"role": "button",
+		"note": "Accessible label of the eye button beside a secret answer field while the text is shown. Pressing it hides the typed secret again. Screen-reader text; sentence case."
+	},
+	"mobile.asks.secret_note": {
+		"role": "help",
+		"note": "Note with a lock icon under a secret answer field (a password, a token). It promises two things: the value goes directly to the agent, and it is not written into the visible conversation. Two short sentences; keep both."
+	},
+	"mobile.asks.secret_note_saved": {
+		"role": "help",
+		"note": "Same note as the secret note, for a secret the agent asked to be saved on the computer so it need not be asked again. Three short sentences; keep all three."
+	},
+	"mobile.asks.recommended_tag": {
+		"role": "meta",
+		"note": "Small tag on the option the agent recommends in a single- or multiple-choice question. One word, no dot, no final full stop."
+	},
+	"mobile.asks.queue.declined_next": {
+		"role": "status",
+		"note": "Neutral line at the top of the sheet after the reader declined an ask and the sheet moved on. {id} is the next ask's id (for example a-3f07), shown as given. Keep the middle dot. No final full stop."
+	},
+	"mobile.asks.queue.dismissed_next": {
+		"role": "status",
+		"note": "Neutral line at the top of the sheet after the reader dismissed an ask and the sheet moved on. {id} is the next ask's id. Keep the middle dot. No final full stop."
+	},
+	"mobile.asks.refused_open": {
+		"role": "status",
+		"note": "Plain-words line when the computer refused an answer for a reason the app cannot name while the ask is still open. Three short sentences; keep all three."
+	},
+	"mobile.asks.pill.not_live": {
+		"role": "button",
+		"note": "Connection pill under the conversation header while the live stream is down. It is a button: tapping it reads the questions again. {ago} is a short relative age from the time catalogue, for example 'just now' or '3 min ago', already in the reader's language. Keep the em dash and the middle dot as separators. No final full stop."
+	},
+	"mobile.asks.pill.not_live_unknown": {
+		"role": "button",
+		"note": "The same connection pill when the app has never heard from the computer in this run, so there is no age to give. Keep the middle dot. No final full stop."
+	},
+	"mobile.asks.pill.reconnecting": {
+		"role": "status",
+		"note": "Connection pill under the conversation header while the app is trying to reconnect to the computer. Keep the ellipsis character."
+	},
+	"mobile.asks.pill.not_live_label": {
+		"role": "button",
+		"note": "Screen-reader name of the 'Not live' connection pill. It deliberately has no age so it is not read out again every minute. Two short sentences."
 	}
 }

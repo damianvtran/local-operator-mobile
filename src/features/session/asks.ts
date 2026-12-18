@@ -76,36 +76,36 @@ export const askToneInk = (tone: AskTone): string => {
 	}
 };
 
-/** Whether an ask still offers answer controls — `open`, and nothing else.
+/** Whether an ask still offers the ORDINARY answer controls (Send, Decline) -
+ *  `open`, and nothing else.
  *
- *  ONE LATE-ANSWER RULE ON EVERY SURFACE (decision D10). The daemon would still
- *  take an answer to a `timed_out` ask: `AskQueue.respond` records it and the
- *  fold (`asks/store.py`) reads it as `late` inside the 7 d window. But the
- *  agent was already told the deadline passed and went ahead, so no surface
- *  OFFERS one: the desktop's `presentAsk` sets `canAnswer`/`canDecline` to
- *  `status === "open"` (`ask-queue.ts`) and the relay SPA's card draws a lapsed
- *  ask read-only with Dismiss as its only op (`ask-card.tsx`). This predicate
- *  used to include `timed_out`, which made the phone the one surface inviting an
- *  answer the others had stopped offering.
+ *  THE LATE ANSWER IS ITS OWN DOOR (the operator, 2026-12-17: "a timed-out ask can
+ *  still be answered from the phone, marked late"; this supersedes decision D10 for
+ *  the phone). The daemon already takes an answer to a `timed_out` ask:
+ *  `AskQueue.respond` records it and the fold (`asks/store.py`) reads it as `late`
+ *  inside the 7 d window. So `askActions` lets a timed-out ask `respond` (the card
+ *  says "Send late"), while this predicate stays `open`-only because everything
+ *  that means "still waiting on you" - the count, the stepper, Decline, the
+ *  urgent mark - must not include an ask the agent already walked past.
  *
  *  Everything already settled (answered/late/declined/dismissed/withdrawn) and
- *  everything too old to carry (expired) is not answerable either. This is the
- *  ONLY answerability predicate: no caller may add an "elapsed time" second
- *  opinion (design §6.5 of the E2 spec). */
+ *  everything too old to carry (expired) is not answerable either. No caller may
+ *  add an "elapsed time" second opinion (design §6.5 of the E2 spec). */
 export function isAnswerable(status: string): boolean {
 	return status === "open";
 }
 
-/** The settle ops a status admits — the sheet's footer draws exactly these and
+/** The settle ops a status admits - the sheet's footer draws exactly these and
  *  its `settle` refuses anything else, so a control and a request cannot
- *  disagree (a timed-out ask has no submit path, not merely a hidden button).
+ *  disagree.
  *
- *  Mirrors the desktop's `canAnswer`/`canDecline` (`open` only) and the relay
- *  card's two doors: a LAPSED ask goes at once (Dismiss only, no reason — the
- *  agent already walked past it), and an OPEN ask can be dismissed too, but only
- *  with a reason (`DISMISS_REASONS`), because it is still owed an answer and the
- *  agent has to be told why none is coming. Dismissing answers nobody, so it is
- *  a third, quiet action and never a second button beside Decline. */
+ *  An OPEN ask can be answered, declined, or dismissed - the last only with a
+ *  reason (`DISMISS_REASONS`), because it is still owed an answer and the agent
+ *  has to be told why none is coming. A LAPSED (timed-out) ask can be answered
+ *  LATE (the card says so) and dismissed at once with no reason, the agent already
+ *  having walked past it; it cannot be declined, since nobody is waiting to be
+ *  told. Dismissing answers nobody, so it is a quiet action and never a second
+ *  button beside Send. */
 export function askActions(status: string): {
 	respond: boolean;
 	decline: boolean;
@@ -113,7 +113,7 @@ export function askActions(status: string): {
 } {
 	const answerable = isAnswerable(status);
 	return {
-		respond: answerable,
+		respond: answerable || isLapsed(status),
 		decline: answerable,
 		dismiss: answerable || isLapsed(status),
 	};
@@ -314,34 +314,125 @@ export function askBarRows(
 	});
 }
 
-/** The HEAD ask: the OLDEST still-open ask.
+/** What the queue order reads. Narrower than `PendingAsk` so the shared vectors
+ *  (and the relay page's own rows) can run the same function. */
+export type AskOrderFacts = Pick<
+	PendingAsk,
+	"ask_id" | "created_at" | "expires_at" | "urgent" | "status"
+>;
+
+/** The queue order: urgent first, then the nearest deadline, then the oldest.
+ *
+ *  Operator ruling 2026-12-17 ("urgent first, then nearest deadline, then
+ *  oldest"), replacing the oldest-first head this module used to pin. An ask with
+ *  no deadline (`expires_at` 0 or absent - see `askStateLine`) sorts AFTER every
+ *  dated one: it cannot expire, so it is never the one running out of time.
+ *  Remaining ties break by `ask_id`, the same tie-break the web dock applies, so
+ *  every surface leads with the same ask for the same queue. A deadline already
+ *  past on the open row still sorts by its date (earliest first): the runtime,
+ *  not this clock, decides when it stops being waiting. */
+export function compareWaiting(a: AskOrderFacts, b: AskOrderFacts): number {
+	if (Boolean(a.urgent) !== Boolean(b.urgent)) return a.urgent ? -1 : 1;
+	const aDeadline = Number(a.expires_at) > 0 ? Number(a.expires_at) : Infinity;
+	const bDeadline = Number(b.expires_at) > 0 ? Number(b.expires_at) : Infinity;
+	if (aDeadline !== bDeadline) return aDeadline < bDeadline ? -1 : 1;
+	const aCreated = Number(a.created_at) || 0;
+	const bCreated = Number(b.created_at) || 0;
+	if (aCreated !== bCreated) return aCreated < bCreated ? -1 : 1;
+	return String(a.ask_id) < String(b.ask_id)
+		? -1
+		: String(a.ask_id) > String(b.ask_id)
+			? 1
+			: 0;
+}
+
+/** The asks still WAITING (open and answerable), in queue order
+ *  (`compareWaiting`). Nothing else is in it: a timed-out ask is settled by its
+ *  deadline and does not wait on anyone (operator ruling 2026-12-17). */
+export function waitingAsks<T extends AskOrderFacts>(
+	rows: readonly T[] | undefined | null,
+): T[] {
+	if (!Array.isArray(rows)) return [];
+	return rows
+		.filter((row) => isOutstanding(String(row?.status || "open")))
+		.sort(compareWaiting);
+}
+
+/** THE count: how many asks are waiting. One number for the bar, the session row
+ *  chip, the bell badge and the sheet title (design spec §2), so the surfaces
+ *  cannot disagree. Counts ASKS - the unit `asks_open` carries and the "1 of N"
+ *  stepper walks - not the questions inside them. */
+export function waitingCount(
+	rows: readonly AskOrderFacts[] | undefined | null,
+): number {
+	return waitingAsks(rows).length;
+}
+
+/** The sheet title, as a catalogue KEY plus its number (no English here). It is
+ *  derived from the waiting asks only, so a queue of answered or timed-out rows
+ *  reads `caught_up` instead of "8 timed out" over answered rows (mobile #326). */
+export type AskSheetTitle =
+	| { key: "waiting"; count: number }
+	| { key: "caught_up" };
+
+export function askSheetTitle(
+	rows: readonly AskOrderFacts[] | undefined | null,
+): AskSheetTitle {
+	const count = waitingCount(rows);
+	return count > 0 ? { key: "waiting", count } : { key: "caught_up" };
+}
+
+/** What the sheet does after an ask is settled: step to `askId`, or - nothing
+ *  left waiting - say all caught up. `remaining` is how many asks still wait
+ *  (the settled one excluded), for the "Next: ..." line. */
+export type AdvanceAfterSettle =
+	| { kind: "next"; askId: string; remaining: number }
+	| { kind: "caught_up" };
+
+/** Which ask follows `settledId` once it is settled: the next WAITING ask after
+ *  it in queue order, wrapping to the first still-waiting one; none ->
+ *  `caught_up`.
+ *
+ *  The settled ask keeps its place by its own facts (urgent / deadline / age
+ *  never change when it settles), so the caller may pass the list before or after
+ *  the settle landed. A `settledId` that is not in the list steps to the head. */
+export function advanceAfterSettle(
+	rows: readonly AskOrderFacts[] | undefined | null,
+	settledId: string,
+): AdvanceAfterSettle {
+	const list = Array.isArray(rows) ? rows : [];
+	const ring = list
+		.filter(
+			(row) =>
+				row.ask_id === settledId ||
+				isOutstanding(String(row?.status || "open")),
+		)
+		.sort(compareWaiting);
+	const at = ring.findIndex((row) => row.ask_id === settledId);
+	const waiting = ring.filter((row) => row.ask_id !== settledId);
+	if (waiting.length === 0) return { kind: "caught_up" };
+	const following = ring.slice(at + 1).find((row) => row.ask_id !== settledId);
+	const next = following ?? waiting[0];
+	return {
+		kind: "next",
+		askId: next.ask_id,
+		remaining: waiting.length,
+	};
+}
+
+/** The HEAD ask: the first WAITING ask in queue order (`compareWaiting`: urgent,
+ *  then nearest deadline, then oldest).
  *
  *  Deliberately NOT the wire's `rows[0]`. The published list leads with the
  *  NEWEST open ask, while a bar that jumped to each new arrival would move
  *  under the reader's finger mid-tap; the design names this divergence (§4's A2
- *  addendum), and the relay's own dock picks the same head. A `timed_out` ask
- *  is not a head: it is read-only and no longer the thing the agent is waiting
- *  on, so a count built from it must keep it out of the name.
- *  Equal `created_at` values break by `ask_id` — the same tie-break the web
- *  dock applies (`lib/asks.ts`), so the two surfaces name the same ask for
- *  the same queue instead of each following its own scan order. */
+ *  addendum). A `timed_out` ask is not a head: it is read-only and no longer the
+ *  thing the agent is waiting on, so a count built from it must keep it out of
+ *  the name. */
 export function headAsk(
 	rows: PendingAsk[] | undefined | null,
 ): PendingAsk | null {
-	const list = Array.isArray(rows) ? rows : [];
-	let head: PendingAsk | null = null;
-	for (const row of list) {
-		if (String(row?.status || "") !== "open") continue;
-		if (
-			head === null ||
-			Number(row.created_at) < Number(head.created_at) ||
-			(Number(row.created_at) === Number(head.created_at) &&
-				String(row.ask_id) < String(head.ask_id))
-		) {
-			head = row;
-		}
-	}
-	return head;
+	return waitingAsks(rows)[0] ?? null;
 }
 
 /** The ask the bar should NAME: the oldest open ask, or — when nothing is open
@@ -361,8 +452,9 @@ export function dockAsk(
 	return askBarRows(rows)[0] ?? null;
 }
 
-/** The rows in the order every ask surface should show them: the ask the BAR
- *  NAMES first, then the wire's own order.
+/** The rows in the order every ask surface should show them: the waiting asks in
+ *  queue order (`compareWaiting`; the first is the ask the BAR NAMES), then the
+ *  wire's own order for the rest.
  *
  *  WHY THE ORDER IS THE CLIENT'S TO DECIDE. The bar names the dock ask, and
  *  the published list leads with the NEWEST — so tapping a bar that says
@@ -399,9 +491,14 @@ export function orderedForDisplay(
 	rows: PendingAsk[] | undefined | null,
 ): PendingAsk[] {
 	const list = Array.isArray(rows) ? rows : [];
-	const first = dockAsk(list);
-	if (first === null) return [...list];
-	return [first, ...list.filter((row) => row.ask_id !== first.ask_id)];
+	const waiting = waitingAsks(list);
+	// Nothing waiting: the bar's lapsed fallback still leads, as before.
+	const lead = waiting.length > 0 ? waiting : [dockAsk(list)].filter(Boolean);
+	const led = new Set(lead.map((row) => row?.ask_id));
+	return [
+		...(lead as PendingAsk[]),
+		...list.filter((row) => !led.has(row.ask_id)),
+	];
 }
 
 /** The sheet's two bands, in display order: the asks that still show a card
@@ -737,13 +834,9 @@ export function blockingPending<T extends { kind: string }>(
 	return pending;
 }
 
-/** The bar's count label — QUESTIONS, of the outstanding set.
- *
- *  The manager of this round fixed the unit: the bar counts questions (how much
- *  is owed on the thing it names, the relay's own line) while the row chip and
- *  the header badge count ASKS (`asks_open`). Both surfaces label their unit in
- *  as many words, so the two counts cannot be read as one number said twice.
- *  Never rendered at zero — the bar's presence IS the statement. */
+/** The bar's count label, of the WAITING asks (`waitingCount`): the same number
+ *  as the row chip and the bell badge, in the same unit. Never rendered at zero
+ *  - the bar's presence IS the statement. */
 export function questionsWaitingLabel(questions: number): string {
 	return questions === 1
 		? "1 question waiting"
@@ -758,50 +851,35 @@ export function questionsCountLabel(questions: number): string {
 	return questions === 1 ? "1 question" : `${questions} questions`;
 }
 
-/** The sheet title's and the More row's sentence for a queue with nothing
- *  waiting and only lapsed asks —
- *  the desktop chip's own words (`askChipCountClause`), in the quiet register. */
-export function questionsTimedOutLabel(questions: number): string {
-	return questions === 1
-		? "1 question timed out"
-		: `${questions} questions timed out`;
-}
-
-/** How many QUESTIONS the bar's rows hold, split the way every surface splits
- *  them: `waiting` (open asks — the only ones owed) and `lapsed` (timed out,
- *  shown read-only). Counting a lapsed question as waiting was the bug: the
- *  phone said "1 question waiting" where the desktop said nothing was pending. */
-export function questionTally(rows: PendingAsk[] | undefined | null): {
-	waiting: number;
-	lapsed: number;
-} {
-	let waiting = 0;
-	let lapsed = 0;
-	for (const row of askBarRows(rows)) {
-		const count = Array.isArray(row.questions) ? row.questions.length : 0;
-		if (isOutstanding(String(row.status || "open"))) waiting += count;
-		else lapsed += count;
-	}
-	return { waiting, lapsed };
-}
-
-/** The bar's (and the sheet title's) count sentence, or `null` when the queue
- *  holds nothing to show: waiting outranks lapsed, as on the desktop chip. */
+/** The bar's (and the sheet title's) count sentence, or `null` when nothing is
+ *  waiting.
+ *
+ *  THE UNIT IS THE ASK (operator ruling 2026-12-17 on the review of PR 1): the
+ *  bar, the session row chip and the bell badge all say the number `asks_open`
+ *  carries, so a 3-question ask reads "1 question waiting" - the label's own
+ *  plural form, no new string. Timed-out asks do not count (mobile #326, where
+ *  the sheet title said "8 timed out" over answered rows). */
 export function askBarLabel(
 	rows: PendingAsk[] | undefined | null,
-): { text: string; quiet: boolean } | null {
-	const { waiting, lapsed } = questionTally(rows);
-	if (waiting > 0)
-		return { text: questionsWaitingLabel(waiting), quiet: false };
-	if (lapsed > 0) return { text: questionsTimedOutLabel(lapsed), quiet: true };
-	return null;
+): { text: string } | null {
+	const waiting = waitingCount(rows);
+	return waiting > 0 ? { text: questionsWaitingLabel(waiting) } : null;
 }
 
-/** How many questions are still WAITING — open asks only (`isOutstanding`). */
-export function outstandingQuestions(
+/** The composer More sheet's Questions row: `null` when the session has no ask
+ *  the sheet could show, else the waiting sentence - or `fallback` (a caller's
+ *  non-count word) when only timed-out asks remain.
+ *
+ *  THE DOOR IS NOT THE COUNT. A queue of only timed-out asks paints no bar, yet
+ *  the sheet still holds its Dismiss (build 753), so this row must outlive the
+ *  count reaching zero. Keying it on `askBarLabel` closed that door the moment
+ *  the last waiting ask timed out. */
+export function askMoreRowLabel(
 	rows: PendingAsk[] | undefined | null,
-): number {
-	return questionTally(rows).waiting;
+	fallback: string,
+): string | null {
+	if (askBarRows(rows).length === 0) return null;
+	return askBarLabel(rows)?.text ?? fallback;
 }
 
 /* ---------------------------------------------- the sheet's failure lines */

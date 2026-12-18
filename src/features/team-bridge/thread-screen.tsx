@@ -28,6 +28,7 @@ import type { AttachSource } from "@/features/session/attach-rule";
 import { AttachSheet } from "@/features/session/components/attach-sheet";
 import { Markdown } from "@/features/session/components/markdown";
 import type { HostSelection } from "@/features/session/components/selectable-message";
+import { inlineChartsContainerTouch } from "@/features/session/inline-chart-touch";
 import {
 	activeTextSelection,
 	subscribeTextSelection,
@@ -150,6 +151,15 @@ import {
 } from "./thread-viewport";
 import { useBridgeRefresh } from "./use-bridge-refresh";
 import { useThreadAnchor } from "./use-thread-anchor";
+
+/* One list-level touch start serves both tap-outside rules: ending Select text
+ * on lift and dismissing any pinned alert visual/chart tooltip when the touch
+ * began outside every chart (inline-chart.tsx / bridge-visual.tsx, X7). Module
+ * scope keeps the FlatList prop stable. */
+const onListTouchStart = () => {
+	textSelectionContainerTouch();
+	inlineChartsContainerTouch();
+};
 
 const single = (value: string | string[] | undefined): string =>
 	typeof value === "string" ? value : "";
@@ -1569,7 +1579,7 @@ function ThreadContent({
 											/* Web touch scrolls hold the list through POINTER events
 											 *  (the viewport's handlers, PR #289), so these stay the
 											 *  text-selection wiring alone. */
-											onTouchStart={textSelectionContainerTouch}
+											onTouchStart={onListTouchStart}
 											onTouchEnd={textSelectionContainerTouchEnd}
 											onTouchCancel={textSelectionContainerTouchCancel}
 											onScrollBeginDrag={() => {

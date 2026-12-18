@@ -24,6 +24,7 @@ import {
 import { useSavedComputersHydration } from "@/features/auth/use-saved-computers-hydration";
 import { useDeepLinkResolution } from "@/features/deep-links/use-deep-link-resolution";
 import { NotificationPermissionPrimer } from "@/features/notifications/permission-primer-sheet";
+import { AskArrivalHost } from "@/features/session/ask-arrival-host";
 import { OutboxHost } from "@/features/session/outbox-host";
 import { useSidebarViewHydration } from "@/features/sessions/use-sidebar-view";
 import { WorkspaceDrawerProvider } from "@/features/sessions/workspace-drawer";
@@ -108,6 +109,10 @@ export default function RootLayout() {
 											 *  Root-mounted like the switcher so it reads the route and list
 											 *  without touching a screen; it offers itself on Home only. */}
 											<NotificationPermissionPrimer />
+											{/* The arrival banner and the ask watcher behind it: above the
+											 *  router so a question shows on every screen, not only the
+											 *  conversation it belongs to. */}
+											<AskArrivalHost />
 											<ToastHost />
 										</CommunityProvider>
 									</TeamBridgeProvider>

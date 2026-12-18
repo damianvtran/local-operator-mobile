@@ -87,5 +87,7 @@
 	"mobile.notifications.detail.section_links": "链接",
 	"mobile.notifications.detail.section_message": "消息",
 	"mobile.notifications.category.approval_placeholder": "Team Bridge 审批",
-	"mobile.notifications.category.approval_summary": "另有 %u 条等待审批"
+	"mobile.notifications.category.approval_summary": "另有 %u 条等待审批",
+	"mobile.notifications.preferences.ask_haptic": "新问题时震动",
+	"mobile.notifications.preferences.ask_haptic_note": "应用打开时，有新问题到达会短震一下。不会发出声音。"
 }

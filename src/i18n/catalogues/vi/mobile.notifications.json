@@ -87,5 +87,7 @@
 	"mobile.notifications.detail.section_links": "Liên kết",
 	"mobile.notifications.detail.section_message": "Tin nhắn",
 	"mobile.notifications.category.approval_placeholder": "Phê duyệt Team Bridge",
-	"mobile.notifications.category.approval_summary": "Thêm %u đang chờ phê duyệt"
+	"mobile.notifications.category.approval_summary": "Thêm %u đang chờ phê duyệt",
+	"mobile.notifications.preferences.ask_haptic": "Rung khi có câu hỏi mới",
+	"mobile.notifications.preferences.ask_haptic_note": "Rung ngắn khi có câu hỏi đến lúc ứng dụng đang mở. Không bao giờ phát âm thanh."
 }

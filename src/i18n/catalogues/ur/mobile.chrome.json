@@ -32,5 +32,6 @@
 	"mobile.chrome.composer.run_settings_hint": "ماڈل اور استدلال کی شدت منتخب کریں",
 	"mobile.chrome.composer.run_settings_title": "ماڈل اور استدلال کی شدت",
 	"mobile.chrome.composer.row_folder": "فولڈر",
-	"mobile.chrome.composer.row_identity": "ایجنٹ یا ٹیم"
+	"mobile.chrome.composer.row_identity": "ایجنٹ یا ٹیم",
+	"mobile.chrome.destination.bell_count": "اطلاعات، {count, plural, one {# آئٹم انتظار میں} other {# آئٹم انتظار میں}}"
 }

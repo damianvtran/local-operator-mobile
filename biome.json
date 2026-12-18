@@ -71,7 +71,10 @@
 			}
 		},
 		{
-			"includes": ["src/features/team-bridge/alert-parser-vectors.json"],
+			"includes": [
+				"src/features/team-bridge/alert-parser-vectors.json",
+				"src/features/team-bridge/alert-visuals-vectors.json"
+			],
 			"formatter": {
 				"enabled": false
 			}

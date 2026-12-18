@@ -2,14 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import type { AskQuestion, PendingAsk, SessionSummary } from "@/contracts";
 import {
+	advanceAfterSettle,
 	answeredBySurface,
 	answeredPairs,
 	askActions,
 	askBands,
 	askBarLabel,
 	askBarRows,
+	askMoreRowLabel,
 	askProgress,
 	askResponseBody,
+	askSheetTitle,
 	askStateLine,
 	asksPopulationSignature,
 	asksReadFailureLine,
@@ -29,12 +32,10 @@ import {
 	nextActionableAsk,
 	orderedForDisplay,
 	outstandingAsks,
-	outstandingQuestions,
 	questionIsAnswered,
 	questionProgress,
 	questionsCountLabel,
 	questionsWaitingLabel,
-	questionTally,
 	READ_FAILED,
 	REFRESH_FAILED_ROWS_DRAWN,
 	RUNTIME_PREDATES_ASKS,
@@ -42,6 +43,8 @@ import {
 	refusalText,
 	remainingMs,
 	unansweredQuestions,
+	waitingAsks,
+	waitingCount,
 } from "@/features/session/asks";
 import { type RelayResponseFacts, relayErrorFromResponse } from "@/relay";
 
@@ -323,6 +326,18 @@ describe("nextActionableAsk (the walk after a settle, U1)", () => {
 		expect(nextActionableAsk(rows, "t2")?.ask_id).toBe("t1");
 	});
 
+	it("steps from the first of two waiting asks to the second, whichever order they are listed in", () => {
+		// The operator's inferred report (a-44e0 stayed unseen after a-1bec was
+		// answered) is NOT what this walk does: with two waiting asks the one not
+		// just settled is next. Synthetic ids a-1bec / a-44e0.
+		const rows = [ask({ ask_id: "a-1bec" }), ask({ ask_id: "a-44e0" })];
+		expect(nextActionableAsk(rows, "a-1bec")?.ask_id).toBe("a-44e0");
+		expect(nextActionableAsk([...rows].reverse(), "a-1bec")?.ask_id).toBe(
+			"a-44e0",
+		);
+		expect(nextActionableAsk(rows, "a-44e0")?.ask_id).toBe("a-1bec");
+	});
+
 	it("walks to the next OPEN ask before any lapsed one", () => {
 		const rows = [
 			ask({ ask_id: "t1", status: "timed_out" }),
@@ -344,8 +359,72 @@ describe("nextActionableAsk (the walk after a settle, U1)", () => {
 	});
 });
 
+describe("queue order: urgent, then nearest deadline, then oldest (operator ruling 2026-12-17)", () => {
+	const ids = (rows: PendingAsk[]) => rows.map((row) => row.ask_id);
+
+	it("puts an urgent ask first even when it is newer and expires later", () => {
+		const calm = ask({ ask_id: "calm", created_at: 100, expires_at: 5_000 });
+		const urgent = ask({
+			ask_id: "urgent",
+			created_at: 900,
+			expires_at: 90_000,
+			urgent: true,
+		});
+		expect(ids(waitingAsks([calm, urgent]))).toEqual(["urgent", "calm"]);
+		expect(headAsk([calm, urgent])?.ask_id).toBe("urgent");
+	});
+
+	it("puts the nearest deadline before an older ask (a-44e0 before a-1bec)", () => {
+		const later = ask({ ask_id: "late", created_at: 100, expires_at: 9_000 });
+		const sooner = ask({ ask_id: "soon", created_at: 900, expires_at: 3_000 });
+		expect(ids(orderedForDisplay([later, sooner]))).toEqual(["soon", "late"]);
+	});
+
+	it("sorts an undated ask (expires_at 0) after every dated one", () => {
+		const undated = ask({ ask_id: "u", created_at: 1, expires_at: 0 });
+		const dated = ask({ ask_id: "d", created_at: 900, expires_at: 3_000 });
+		expect(ids(waitingAsks([undated, dated]))).toEqual(["d", "u"]);
+	});
+
+	it("keeps settled and timed-out rows after the waiting ones, in wire order", () => {
+		const rows = [
+			ask({ ask_id: "x", status: "answered" }),
+			ask({ ask_id: "w2", expires_at: 9_000 }),
+			ask({ ask_id: "w1", expires_at: 3_000 }),
+			ask({ ask_id: "t", status: "timed_out" }),
+		];
+		expect(ids(orderedForDisplay(rows))).toEqual(["w1", "w2", "x", "t"]);
+	});
+});
+
+describe("advanceAfterSettle", () => {
+	it("steps to the following ask, wraps to the first waiting, and ends at caught up", () => {
+		const rows = [
+			ask({ ask_id: "a", expires_at: 1_000 }),
+			ask({ ask_id: "b", expires_at: 2_000 }),
+			ask({ ask_id: "c", expires_at: 3_000 }),
+		];
+		expect(advanceAfterSettle(rows, "a")).toEqual({
+			kind: "next",
+			askId: "b",
+			remaining: 2,
+		});
+		// The last one wraps to the first still waiting; a settled `b` is skipped.
+		const afterB = rows.map((row) =>
+			row.ask_id === "b" ? { ...row, status: "answered" } : row,
+		);
+		expect(advanceAfterSettle(afterB, "c")).toEqual({
+			kind: "next",
+			askId: "a",
+			remaining: 1,
+		});
+		const allSettled = rows.map((row) => ({ ...row, status: "answered" }));
+		expect(advanceAfterSettle(allSettled, "a")).toEqual({ kind: "caught_up" });
+	});
+});
+
 describe("headAsk / dockAsk", () => {
-	it("is the OLDEST open ask, not the wire list's first row", () => {
+	it("is the OLDEST open ask when urgency and deadline tie, not the wire list's first row", () => {
 		const newer = ask({ ask_id: "new", created_at: 900 });
 		const older = ask({ ask_id: "old", created_at: 100 });
 		expect(headAsk([newer, older])?.ask_id).toBe("old");
@@ -360,6 +439,21 @@ describe("headAsk / dockAsk", () => {
 		const b = ask({ ask_id: "b", created_at: 500 });
 		expect(headAsk([a, b])?.ask_id).toBe("a");
 		expect(headAsk([b, a])?.ask_id).toBe("a");
+	});
+
+	it("reads a row with a missing or empty status as OPEN, like every other predicate here", () => {
+		/* `outstandingAsks`, `askBarRows` and `askStateReading` all default a
+		   missing status to `open`; the old `headAsk` alone skipped such a row, so
+		   the bar could count an ask it could not name. Pinned the way the rest
+		   read it. */
+		const bare = { ...ask({ ask_id: "bare" }), status: "" };
+		const absent = {
+			...ask({ ask_id: "absent", created_at: 2 }),
+		} as Partial<PendingAsk>;
+		delete absent.status;
+		expect(headAsk([bare])?.ask_id).toBe("bare");
+		expect(headAsk([absent as PendingAsk])?.ask_id).toBe("absent");
+		expect(waitingCount([bare, absent as PendingAsk])).toBe(2);
 	});
 
 	it("ignores a timed-out ask for the HEAD but offers it as the dock fallback", () => {
@@ -394,7 +488,7 @@ describe("outstanding / answerable", () => {
 		   the same predicate (`isAnswerable`), so they hide with it. */
 		const rows = [ask({ ask_id: "w", status: "withdrawn" })];
 		expect(outstandingAsks(rows)).toEqual([]);
-		expect(outstandingQuestions(rows)).toBe(0);
+		expect(waitingCount(rows)).toBe(0);
 		expect(dockAsk(rows)).toBeNull();
 	});
 
@@ -411,11 +505,15 @@ describe("outstanding / answerable", () => {
 		expect(isOutstanding("withdrawn")).toBe(false);
 	});
 
-	it("gives a timed-out ask no submit path — Dismiss is its only op", () => {
-		/* The sheet's footer draws exactly these AND its `settle` refuses
-		   anything else, so this is the request gate, not just the button's. */
+	it("lets a timed-out ask be answered LATE and dismissed, never declined", () => {
+		/* The operator's ruling (2026-12-17): the computer takes a late answer
+		   (`AskQueue.respond` -> `late`), so the phone offers it. The sheet's footer
+		   draws exactly these AND its `settle` refuses anything else, so this is the
+		   request gate, not just the button's. Decline stays out: nobody waits to be
+		   told. Waiting asks keep their own definition of "answerable". */
+		expect(isAnswerable("timed_out")).toBe(false);
 		expect(askActions("timed_out")).toEqual({
-			respond: false,
+			respond: true,
 			decline: false,
 			dismiss: true,
 		});
@@ -458,45 +556,67 @@ describe("outstanding / answerable", () => {
 	});
 });
 
-describe("the bar's question count (the unit split)", () => {
-	it("counts WAITING questions of open asks only; a timed-out ask is lapsed", () => {
+describe("the waiting count (the unit is the ASK)", () => {
+	it("counts WAITING asks, not their questions; a timed-out ask is not waiting", () => {
 		const single = ask();
 		const rows = [
 			ask({
 				ask_id: "a",
-				questions: [...single.questions, ...single.questions],
+				questions: [
+					...single.questions,
+					...single.questions,
+					...single.questions,
+				],
 			}),
 			ask({ ask_id: "b", status: "timed_out" }),
 			ask({ ask_id: "c", status: "answered" }),
 		];
-		expect(outstandingQuestions(rows)).toBe(2);
-		expect(questionTally(rows)).toEqual({ waiting: 2, lapsed: 1 });
-		expect(askBarLabel(rows)).toEqual({
-			text: "2 questions waiting",
-			quiet: false,
-		});
+		/* A 3-question ask is ONE waiting ask: the bar, the row chip and the bell
+		   badge say the number `asks_open` carries. */
+		expect(waitingCount(rows)).toBe(1);
+		expect(askBarLabel(rows)).toEqual({ text: "1 question waiting" });
+		expect(askSheetTitle(rows)).toEqual({ key: "waiting", count: 1 });
 	});
 
-	it("says a lapsed-only queue TIMED OUT, quietly — never waiting (the Aida repro; the sheet title and More row, not a bar)", () => {
-		/* The reported state: one day-old timed-out ask, nothing open. The
-		   desktop shows nothing pending; the bar used to say "1 question
-		   waiting" in accent. */
+	it("has no sentence for a lapsed-only queue: timed out does not count, the title says all caught up (mobile #326)", () => {
+		/* The reported state: timed-out asks over answered rows. The sheet title
+		   used to read "8 timed out"; the operator ruled (2026-12-17) that a
+		   timed-out ask is not waiting, so nothing is counted. The dock still names
+		   the lapsed row so its Dismiss stays reachable. */
 		const rows = [
 			ask({ ask_id: "t", status: "timed_out" }),
 			ask({ ask_id: "w", status: "withdrawn" }),
 			ask({ ask_id: "x", status: "answered" }),
 		];
-		expect(outstandingQuestions(rows)).toBe(0);
-		expect(askBarLabel(rows)).toEqual({
-			text: "1 question timed out",
-			quiet: true,
-		});
+		expect(askBarLabel(rows)).toBeNull();
+		expect(waitingCount(rows)).toBe(0);
+		expect(askSheetTitle(rows)).toEqual({ key: "caught_up" });
 		expect(dockAsk(rows)?.ask_id).toBe("t");
 	});
 
 	it("has no bar at all when nothing is waiting or lapsed", () => {
 		expect(askBarLabel([ask({ status: "answered" })])).toBeNull();
 		expect(askBarLabel(undefined)).toBeNull();
+	});
+
+	it("keeps the More row's door open for a timed-out-only queue, with a non-count label", () => {
+		/* Review of PR 1 (M1): the row was keyed on `askBarLabel`, so the count
+		   reaching zero - the last waiting ask timing out - closed the only door to
+		   its Dismiss. The door is any bar row; the label is the count only while
+		   something waits. */
+		const timedOut = [ask({ ask_id: "t", status: "timed_out" })];
+		expect(askMoreRowLabel(timedOut, "Questions")).toBe("Questions");
+		expect(askMoreRowLabel([ask()], "Questions")).toBe("1 question waiting");
+		expect(
+			askMoreRowLabel(
+				[ask(), ask({ ask_id: "b", created_at: 2 })],
+				"Questions",
+			),
+		).toBe("2 questions waiting");
+		expect(
+			askMoreRowLabel([ask({ status: "answered" })], "Questions"),
+		).toBeNull();
+		expect(askMoreRowLabel(undefined, "Questions")).toBeNull();
 	});
 
 	it("labels its unit, singular and plural, so it cannot be read as asks", () => {

@@ -135,7 +135,8 @@ const NAMESPACES = [
 		// feat/crossing-admin-escalation adds 5 crossing.* keys (292 + 5 = 297).
 		// feat/external-channels-naming adds 1 crossing.section_external key (297 + 1 = 298).
 		// feat/team-bridge-alert-card-ux adds 7 alert.* keys (298 + 7 = 305).
-		expected: 305, // +1 profile.unknown_sender; +1 card_body.thread_reply (inline received-card context); +9 #348: eight reaction-inspection keys + reply_thread.last_reply (211 + 9), counted in merged JSON. 159 existing + list.catching_up (#297) + ten reply_thread keys (#303: nine, + reply_thread.more for the continuation, R2) + nine mentions.* (#305): 170 + 9 = 179, + five actions.* (#339: title, reply_in_thread, copy_text, select_text, copied) = 184, counted over the merged en JSON. Merged with #344: + sixteen card_body.* (inbound card body states, framing, show more/less, more count): 184 + 16 = 200, counted over the merged en JSON + eleven reaction keys (reactions slice PR b: actions.a11y_react + ten reactions.*) = 211.
+		// feat/alert-visuals adds 17 alert.* visual & disclosure keys (305 + 17 = 322).
+		expected: 322, // +1 profile.unknown_sender; +1 card_body.thread_reply (inline received-card context); +9 #348: eight reaction-inspection keys + reply_thread.last_reply (211 + 9), counted in merged JSON. 159 existing + list.catching_up (#297) + ten reply_thread keys (#303: nine, + reply_thread.more for the continuation, R2) + nine mentions.* (#305): 170 + 9 = 179, + five actions.* (#339: title, reply_in_thread, copy_text, select_text, copied) = 184, counted over the merged en JSON. Merged with #344: + sixteen card_body.* (inbound card body states, framing, show more/less, more count): 184 + 16 = 200, counted over the merged en JSON + eleven reaction keys (reactions slice PR b: actions.a11y_react + ten reactions.*) = 211.
 	},
 	{
 		name: "mobile.signin",
@@ -153,7 +154,19 @@ const NAMESPACES = [
 		// review remediation = 37), counted over the en JSON.
 		// +13 ask-id chips: the eight state words, the two chip labels, the
 		// not-found sentence, the copy label and the copied toast (37 + 13 = 50).
-		expected: 50,
+		// +9 the arrival banner (`arrival.*`: three titles + unnamed, Urgent, Answer,
+		// Close, the announcement) and the bar's `bar.may_be_out_of_date` (50 + 9 = 59).
+		// +14 the queue (`queue.*`: stepper, Step | List, the green "Sent" lines,
+		// All caught up, the new-arrivals strip, the Timed out heading) (59 + 14 = 73).
+		// +35 the answer card (PR 2c: `state.*` the one state vocabulary, Send late /
+		// Answer N more to send, Copy my answer, the kept-draft and late notes, the
+		// `⋯` label, the folded-question chip, the secret eye and lock note, the
+		// Recommended tag, the declined / dismissed move-on cue, the refused line)
+		// (73 + 35 = 108; the `refused` wrapper line was dropped in review: the
+		// state line already names the surface).
+		// +4 the connection pill (PR 2d: Not live with an age, without one,
+		// Reconnecting, and the age-free screen-reader name) (108 + 4 = 112).
+		expected: 112,
 	},
 	{
 		name: "mobile.oauth",
@@ -320,7 +333,8 @@ const NAMESPACES = [
 		// feat/needs-you-section: +4 Needs-you iOS category summary/placeholder
 		// and Android high-importance channel name/description (83 + 4 = 87).
 		// feat/bridge-crossing: +2 tb.approval iOS category placeholder and summary (87 + 2 = 89).
-		expected: 89,
+		// +2 the arrival buzz switch and its note (`preferences.ask_haptic*`): 89 + 2 = 91.
+		expected: 91,
 	},
 	{
 		name: "mobile.session",
@@ -430,7 +444,8 @@ const NAMESPACES = [
 		// Issue #325: +7 the folder and run-settings icon controls (two spoken
 		// names, two hints, the run-settings sheet title, More's Folder row and
 		// the folder's read-only hint) = 35; -1 More's retired Effort row = 34.
-		expected: 34,
+		// +1 the bell's count name (ask revamp PR 2d) = 35.
+		expected: 35,
 	},
 	{
 		/* The shared date/time words (O3-a): inbox and Team Bridge day buckets,
@@ -666,6 +681,14 @@ const ISO_DATE_MASK = (locale: string, bundle: string) => ({
 	"mobile.projects.milestone.target_date_placeholder": `ISO 8601 input-mask hint the date field enforces (year-month-day, hyphens); the ${locale} O3-b audit passed it unchanged (i18n/audits/evidence/${locale}/mobile.projects/${bundle}/).`,
 });
 
+/* The asks sheet's large-text stepper position, `{current}/{total}`: numbers and
+ * a slash only, so every locale spells it as English does (the en context asks
+ * for exactly that). Listed per locale so a later translation is still caught. */
+const QUEUE_POSITION_SHORT = {
+	"mobile.asks.queue.position_short":
+		"Placeholder-only `{current}/{total}` (numbers and a slash, kept to fit large text); there is no prose to translate, and the en context asks for it unchanged.",
+};
+
 /** The judged exceptions, per locale (no pending-translation ledger remains). */
 const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 	Record<ShippedLocale, Readonly<Record<string, string>>>
@@ -714,6 +737,12 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Screen-reader row name `{name}, agent`: the name is a display name (never translated) and « agent » is the French noun for a software agent (as mobile.team_bridge.profile.badge_agent), so the French line is spelled as the English one.",
 		"mobile.home.identity.row_agent_described":
 			"`{name}, agent. {description}`: both arguments are relay-supplied display text (never translated) and « agent » is the French noun, as in mobile.home.identity.row_agent; the template carries no other prose.",
+		"mobile.asks.arrival.urgent":
+			"« Urgent » is the French word for the arrival banner's priority tag, spelled as in English, matching mobile.asks.urgent; identical spelling is a genuine cognate, not an English fallback.",
+		"mobile.asks.arrival.announce":
+			"Placeholder-only template `{title}. {question}`: both arguments are already-localized banner text and the agent's own words, and the separating full stop is the same in French; there is no prose to translate.",
+		"mobile.asks.summary.chip":
+			"« Q » is the French abbreviation of « question » (Q1, Q2), spelled as in English; the template is `Q{number} · {answer}` with a number and the reader's own answer, so identical spelling is the correct French abbreviation, not an English fallback.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
 		"mobile.team_bridge.crossing.member_with_org":
@@ -750,6 +779,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Placeholder-only list separator, `{first}, {second}` — this locale enumerates with the Latin comma; there is no prose to translate.",
 		...PROJECT_TAG_EXAMPLE,
 		...SAMPLE_PLAN_NAME,
+		...QUEUE_POSITION_SHORT,
 		"mobile.projects.create.description":
 			"Description is the same French word for the project description field, not English fallback.",
 		"mobile.projects.status.validation":
@@ -834,6 +864,10 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"`prompt` is the Spanish glossary-kept term for the model input (audited in the m1 translator wave); it is intentional, not an English fallback.",
 		"mobile.session.hub_label.surface_tui":
 			"terminal is the Spanish noun for the terminal (the TUI surface word inside «Operador (terminal)»); identical spelling is idiomatic, not an English fallback.",
+		"mobile.team_bridge.alert.visual_threshold_summary":
+			"Placeholder-only screen-reader template `{title}: {summary}`: both arguments are already-localized or vendor display text separated by a colon; there is no English prose to translate.",
+		"mobile.asks.arrival.announce":
+			"Placeholder-only template `{title}. {question}`: both arguments are already-localized banner text and the agent's own words, and the separating full stop is the same in Spanish; there is no prose to translate.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
 		"mobile.team_bridge.crossing.member_with_org":
@@ -859,6 +893,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
 		...SAMPLE_PLAN_NAME,
+		...QUEUE_POSITION_SHORT,
 		"mobile.schedules.head.overdue":
 			"Placeholder-only template, `{head} · {label}` — the separator is the same in Spanish; there is no prose to translate.",
 		/* M3 S2b-2b (set-up-a-computer screen): command-block labels kept as audited. */
@@ -892,6 +927,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
 		...SAMPLE_PLAN_NAME,
+		...QUEUE_POSITION_SHORT,
 		/* ASCII example, not an untranslated value */
 		"mobile.library.editor.new_tag_placeholder":
 			"The server accepts only ASCII slug tags (`^[a-z0-9][a-z0-9_-]{0,23}$`), so the placeholder example stays ASCII here; a localised example is refused when used as a tag.",
@@ -909,6 +945,10 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Voice Lock is the product feature name, kept in Latin script in every locale; surrounding Settings copy is localized.",
 		"mobile.settings.account.app_name":
 			"Local Operator is the product name, kept in Latin script in every locale (glossary: never translated); audited as required in the M2 expression-literal wave.",
+		"mobile.team_bridge.alert.visual_threshold_summary":
+			"Placeholder-only screen-reader template `{title}: {summary}`: both arguments are already-localized or vendor display text separated by a colon; there is no English prose to translate.",
+		"mobile.asks.arrival.announce":
+			"Placeholder-only template `{title}. {question}`: both arguments are already-localized banner text and the agent's own words, and the separating full stop is the same in Russian; there is no prose to translate.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
 		"mobile.team_bridge.crossing.member_with_org":
@@ -934,6 +974,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
 		...SAMPLE_PLAN_NAME,
+		...QUEUE_POSITION_SHORT,
 		/* ASCII example, not an untranslated value */
 		"mobile.library.editor.new_tag_placeholder":
 			"The server accepts only ASCII slug tags (`^[a-z0-9][a-z0-9_-]{0,23}$`), so the placeholder example stays ASCII here; a localised example is refused when used as a tag.",
@@ -956,6 +997,10 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"`prompt` is the Vietnamese binding glossary-kept term for the model input (audited in the m1 translator wave); it is intentional, not an English fallback.",
 		"mobile.session.hub_label.surface_tui":
 			"terminal is the loanword Vietnamese UIs use for the command-line terminal (the TUI surface word inside “Người điều hành (terminal)”); identical spelling is idiomatic, not an English fallback.",
+		"mobile.team_bridge.alert.visual_threshold_summary":
+			"Placeholder-only screen-reader template `{title}: {summary}`: both arguments are already-localized or vendor display text separated by a colon; there is no English prose to translate.",
+		"mobile.asks.arrival.announce":
+			"Placeholder-only template `{title}. {question}`: both arguments are already-localized banner text and the agent's own words, and the separating full stop is the same in Vietnamese; there is no prose to translate.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
 		"mobile.team_bridge.crossing.member_with_org":
@@ -981,6 +1026,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
 		...SAMPLE_PLAN_NAME,
+		...QUEUE_POSITION_SHORT,
 		/* ASCII example, not an untranslated value */
 		"mobile.library.editor.new_tag_placeholder":
 			"The server accepts only ASCII slug tags (`^[a-z0-9][a-z0-9_-]{0,23}$`), so the placeholder example stays ASCII here; a localised example is refused when used as a tag.",
@@ -1003,6 +1049,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Voice Lock is the product feature name, kept in Latin script in every locale; surrounding Settings copy is localized.",
 		"mobile.settings.account.app_name":
 			"Local Operator is the product name, kept in Latin script in every locale (glossary: never translated); audited as required in the M2 expression-literal wave.",
+		"mobile.team_bridge.alert.visual_threshold_summary":
+			"Placeholder-only screen-reader template `{title}: {summary}`: both arguments are already-localized or vendor display text separated by a colon; there is no English prose to translate.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
 		"mobile.team_bridge.crossing.member_with_org":
@@ -1026,6 +1074,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
 		...SAMPLE_PLAN_NAME,
+		...QUEUE_POSITION_SHORT,
 		/* ASCII example, not an untranslated value */
 		"mobile.library.editor.new_tag_placeholder":
 			"The server accepts only ASCII slug tags (`^[a-z0-9][a-z0-9_-]{0,23}$`), so the placeholder example stays ASCII here; a localised example is refused when used as a tag.",
@@ -1046,6 +1095,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Voice Lock is the product feature name, kept in Latin script in every locale; surrounding Settings copy is localized.",
 		"mobile.settings.account.app_name":
 			"Local Operator is the product name, kept in Latin script in every locale (glossary: never translated); audited as required in the M2 expression-literal wave.",
+		"mobile.team_bridge.alert.visual_threshold_summary":
+			"Placeholder-only screen-reader template `{title}: {summary}`: both arguments are already-localized or vendor display text separated by a colon; there is no English prose to translate.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
 		"mobile.team_bridge.crossing.member_with_org":
@@ -1061,6 +1112,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
 		...SAMPLE_PLAN_NAME,
+		...QUEUE_POSITION_SHORT,
 		/* ASCII example, not an untranslated value */
 		"mobile.library.editor.new_tag_placeholder":
 			"The server accepts only ASCII slug tags (`^[a-z0-9][a-z0-9_-]{0,23}$`), so the placeholder example stays ASCII here; a localised example is refused when used as a tag.",

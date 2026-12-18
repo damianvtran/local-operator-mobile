@@ -52,7 +52,8 @@ describe("the theme fleet", () => {
 			// 587 + 4: the two `diagram` rows in palette-rules.mjs, two assertions each.
 			// + 12: the two Team Bridge reaction-pill rows (#345), three grounds ×
 			// (ink + boundary) each.
-			expect(entry?.checks, id).toBe(603);
+			// + 7: the four Team Bridge alert-visual rows (#526).
+			expect(entry?.checks, id).toBe(610);
 		}
 	});
 

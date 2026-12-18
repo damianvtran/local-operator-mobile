@@ -23,12 +23,13 @@ wrong wire.
 Read [`../../docs/relay/contract.md`](../../docs/relay/contract.md) for what each
 sample means; this file is only about provenance and reproduction.
 
-The tree is currently **166 fixtures — 149 live, 17 synthetic** — plus this
+The tree is currently **167 fixtures — 149 live, 18 synthetic** — plus this
 README. The split is counted from `provenance.kind` in the files themselves
 rather than typed here, so it cannot drift from them. (The previous line said
 154/141/13; the committed tree had drifted to 158/141/17 unremarked, and the
-eight live child-op samples added by PR #417 make 166/149/17 — counted, not
-assumed.)
+eight live child-op samples added by PR #417 make 166/149/17, and the ask-rules
+vectors make 167/149/18 — counted with `find fixtures/relay -name '*.json'` and
+`provenance.kind`, not assumed.)
 
 The child-op samples (`command-child-*`, PR #417 agent review round 1 B1/M1/m4)
 are a sixth recipe: the REAL relay route (`MobileDaemon` + `build_app` on an
@@ -286,7 +287,27 @@ test fixtures (`local_operator/mobile/web/src/*.test.tsx`) for shape.
 | `sse-projection-pending-ask.json` | a secret ask with options, a recommended index, and `question_index: 0` of `question_total: 2` |
 | `sse-projection-pending-approval-example.json` | an approval whose detail is a destructive command, with the tool row still `composing` |
 | `sse-projection-rich-rows.json` | the transcript's RICH rows: a fenced code block (the row that owns the copy control), a fenced diff, and two tables. Built on a captured envelope with the markdown content invented, which is why it is synthetic — no live capture of these rows exists |
+| `ask-rules.vectors.json` | not a wire sample: the **behaviour vectors** for the ask experience (arrival cue and merge window, waiting count and sheet title, queue order, advance after send, state vocabulary, stall check). Cases are `{name, inputs, expect}` and cover the real two-asks-in-a-row scenario (`a-3f07` then `a-9a2c`), an ask from another conversation, one while typing, one timing out while open, one withdrawn while open and one answered on the desktop. Run by `src/features/session/ask-rules.vectors.test.ts`; see "How the relay page vendors this" below |
 | `models.ranked.json` | a realistic ranked `/api/models` payload, wrapped as `{"provenance": …, "models": [...]}` (the array order **is** the ranking — a client must not re-sort it) |
+
+### How the relay page vendors this
+
+`synthetic/ask-rules.vectors.json` is shared with the Local Operator relay web page
+(`local_operator/mobile/web`), which draws the same ask experience. **This copy is
+canonical.** The relay page copies the file byte-for-byte into its own test
+fixtures, notes the commit it was copied from beside it, and runs every case
+against its own port of the functions named in the file's `conventions.functions`
+(a framework-free runner: read JSON, call the function, compare). Rules:
+
+- A behaviour change is made **here first**: edit the vectors and the functions in
+  one PR, then re-vendor. Never edit the vendored copy.
+- The functions take plain JSON in and return plain JSON out, with times as epoch
+  milliseconds on the caller's clock, so the port needs no adapter.
+- Results are catalogue **keys** (`titleKey`, `state`, `icon`, `tone`), never
+  English; each surface translates them with its own catalogue.
+- Arrival cases are sequences: thread the returned state from one step to the
+  next, starting from `{cue: null, since: 0}`. A cue `expect` lists only the keys
+  it pins (partial match); `noKeys` lists keys that must be absent.
 
 ## Using these in tests
 
