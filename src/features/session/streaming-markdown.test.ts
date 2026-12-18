@@ -50,4 +50,18 @@ describe("streaming Markdown checkpoints", () => {
 		expect(correction.blocks[0]).not.toBe(final.blocks[0]);
 		expect(correction.blocks).toEqual(parseMarkdown(correction.text));
 	});
+
+	it("reparses identical text when the row image resolver changes", () => {
+		const text = "Before\n\n![Guide](/workspace/artifacts/guide.png)\n\nAfter";
+		const allow = () => true;
+		const deny = () => false;
+		const allowed = parseMarkdownFrame(text, false, null, allow);
+		expect(allowed.blocks.some((block) => block.kind === "image")).toBe(true);
+		const denied = parseMarkdownFrame(text, false, allowed, deny);
+		expect(denied.blocks).toEqual(
+			parseMarkdown(text, undefined, undefined, undefined, false),
+		);
+		expect(denied.blocks.some((block) => block.kind === "image")).toBe(false);
+		expect(parseMarkdownFrame(text, false, denied, deny)).toBe(denied);
+	});
 });

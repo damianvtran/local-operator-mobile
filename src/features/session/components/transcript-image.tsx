@@ -55,8 +55,8 @@ export type TranscriptImageProps = {
 	entryId: string;
 	/** The image-block index within that entry. */
 	index: number;
-	/** The MIME type the wire reported. */
-	mimeType: string;
+	/** The MIME type the wire reported, when the host already knows it. */
+	mimeType?: string;
 	/** Resolves the image as a source the view opens (a cache file on native, a
 	 *  Blob object URL on web), or `null` when the relay no longer has it.
 	 *  Injected so this component never holds a client. Its IDENTITY is the
@@ -65,7 +65,7 @@ export type TranscriptImageProps = {
 	load: ImageLoader;
 	/** The other images in this message or visible condensed strip, in draw
 	 * order. A sibling without an entryId shares this frame's entry. */
-	group?: readonly { entryId?: string; index: number }[];
+	group?: readonly { entryId?: string; index: number; alt?: string }[];
 	/** REQUIRED, like every other primitive's: the frame is one image of one entry,
 	 *  and a generic default (`"transcript-image"`) was a second spelling of an id
 	 *  the contract does not carry — the identifier check in `a11y.e2e.test.ts`
@@ -82,6 +82,10 @@ export type TranscriptImageProps = {
 	/** Compact 56 pt height for collapsed tool-group read-image preview strips;
 	 *  defaults to the full 160 pt inline transcript frame. */
 	compact?: boolean;
+	/** Optional Markdown alt text, exposed on the open control and failure state. */
+	alt?: string;
+	/** Host-specific honest failure copy; defaults to the shared unavailable sentence. */
+	missingText?: string;
 };
 
 /** The frame's edge class for where it sits (see `onBubble`). Exported so a
@@ -104,8 +108,11 @@ export const TranscriptImage = ({
 	testID,
 	onBubble = false,
 	compact = false,
+	alt,
+	missingText,
 }: TranscriptImageProps) => {
 	const missingIconColor = useTokenColor("ink-dim");
+	const unavailable = missingText ?? t("mobile.session.image_gallery.missing");
 	const { image, uri, missing, onError, onAspectRatio } = useTranscriptImage(
 		load,
 		entryId,
@@ -117,10 +124,16 @@ export const TranscriptImage = ({
 		initialIndex: number;
 	} | null>(null);
 	const openGallery = () => {
-		const siblings = group?.map((item) => ({
-			entryId: item.entryId ?? entryId,
-			index: item.index,
-		}));
+		const siblings = group?.map((item) => {
+			const owner = item.entryId ?? entryId;
+			return {
+				entryId: owner,
+				index: item.index,
+				alt:
+					item.alt ??
+					(owner === entryId && item.index === index ? alt : undefined),
+			};
+		});
 		const initialIndex =
 			siblings?.findIndex(
 				(item) => item.entryId === entryId && item.index === index,
@@ -128,7 +141,7 @@ export const TranscriptImage = ({
 		setGallery(
 			initialIndex >= 0 && siblings
 				? { images: siblings, load, initialIndex }
-				: { images: [{ entryId, index }], load, initialIndex: 0 },
+				: { images: [{ entryId, index, alt }], load, initialIndex: 0 },
 		);
 	};
 	// Never retain a viewer from a recycled row or a previous resolver scope.
@@ -167,7 +180,11 @@ export const TranscriptImage = ({
 			{uri !== null ? (
 				<Pressable
 					accessibilityRole={ROLE.button}
-					accessibilityLabel={t("mobile.session.image_gallery.open")}
+					accessibilityLabel={
+						alt
+							? `${alt} — ${t("mobile.session.image_gallery.open")}`
+							: t("mobile.session.image_gallery.open")
+					}
 					onPress={openGallery}
 					className="flex-1 web:focus-visible:outline web:focus-visible:outline-2 web:focus-visible:-outline-offset-2 web:focus-visible:outline-accent"
 				>
@@ -196,17 +213,16 @@ export const TranscriptImage = ({
 					<View
 						className="flex-1 items-center justify-center bg-sunken"
 						accessible
-						accessibilityLabel={t("mobile.session.image_gallery.missing")}
+						accessibilityLabel={unavailable}
 					>
 						<ImageOff size={18} strokeWidth={1.75} color={missingIconColor} />
 					</View>
 				) : (
 					<View className="flex-1 items-center justify-center px-2">
-						<Text
-							className="text-center text-meta text-ink-dim"
-							numberOfLines={3}
-						>
-							{t("mobile.session.image_gallery.missing")}
+						{/* Alt prefixes and 200% text need four lines in the reserved frame;
+						 * truncating to three hid the explanation rather than fitting it. */}
+						<Text className="text-center text-meta text-ink-dim">
+							{unavailable}
 						</Text>
 					</View>
 				)

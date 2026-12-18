@@ -1424,6 +1424,7 @@ function Session() {
 									<TranscriptList
 										testID={SURFACE.sessionTranscript}
 										sessionId={sessionId}
+										cwd={projection?.cwd || listRow?.cwd || ""}
 										entries={runtime.entries}
 										loadOlder={runtime.loadOlder}
 										healHistory={runtime.healHistory}

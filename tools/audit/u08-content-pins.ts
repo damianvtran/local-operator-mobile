@@ -322,8 +322,11 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 	/* Re-pinned with `--print`: only `live-team-switch` sets the flag and
 	 *  declares no audit cells. Existing worlds, including U-08's
 	 *  `long-transcript`, are unchanged. */
+	/* Re-pinned 2026-12-18 for PR #530 with `--print`: the branch adds the
+	 *  `supplement-inline-image` world for inline-photo QA. Source identity only;
+	 *  no admission assertion or capture threshold changed. */
 	"tools/mock-relay/scenarios.ts":
-		"74cebb00443ff0f083d8abfe2e203a154ebe72ce80c710e2ebf676137e5c95ef",
+		"1405c77c6f3baae0fc03f4c7784e56d895647d5a5deef360eeaad3aa47fcd335",
 	"tools/mock-relay/shape.ts":
 		"0ef0c342578ffaf4a7067d4427f10a999740152d6a56ec2da63d75697f08fb5b",
 	/* The startup evidence helper the fixture's relay imports. It has been loaded by

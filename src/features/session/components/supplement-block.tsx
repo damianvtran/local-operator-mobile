@@ -478,11 +478,11 @@ export const SupplementBlock = ({
 		} else {
 			filesSection = (
 				<View className="flex-col" testID={SURFACE.supplementFiles}>
-					{files.map((file, index) => (
+					{files.map((file) => (
 						<CalloutRow
-							key={`${file.path}:${file.name}`}
+							key={`${file.wireIndex}:${file.path}:${file.name}`}
 							file={file}
-							index={index}
+							index={file.wireIndex}
 							job={beat.job}
 							client={client}
 						/>

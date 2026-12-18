@@ -12,6 +12,7 @@ const { host, viewportWidth, tilePitch } = vi.hoisted(() => ({
 	tilePitch: 64, // 48pt web touch floor + 8pt tile + 8pt gap
 	host: {
 		platform: { OS: "web" },
+		fontScale: 1,
 		zoom: vi.fn(({ children }: ScrollViewProps) => children),
 		presses: new Map<string, () => void>(),
 		skeletonPaints: 0,
@@ -123,7 +124,7 @@ vi.mock("react-native", async (importOriginal) => {
 			onAccessibilityEscape: _escape,
 			accessibilityViewIsModal: _isModal,
 			accessibilityLiveRegion: _live,
-			numberOfLines: _lines,
+			numberOfLines,
 			...rest
 		}: Record<string, unknown>) =>
 			React.createElement(
@@ -131,6 +132,8 @@ vi.mock("react-native", async (importOriginal) => {
 				{
 					"data-testid": testID,
 					"aria-label": accessibilityLabel,
+					"data-number-of-lines":
+						numberOfLines === undefined ? undefined : String(numberOfLines),
 					style: Array.isArray(style)
 						? Object.assign({}, ...style.filter(Boolean))
 						: style,
@@ -146,10 +149,11 @@ vi.mock("react-native", async (importOriginal) => {
 			width: 390,
 			height: 844,
 			scale: 1,
-			fontScale: 1,
+			fontScale: host.fontScale,
 		}),
 		View: makeEl("div"),
-		Text: makeEl("span"),
+		Text: (props: Record<string, unknown>) =>
+			makeEl("span")({ ...props, "data-font-scale": String(host.fontScale) }),
 		ActivityIndicator: () =>
 			React.createElement("span", { role: "progressbar" }),
 		Modal: ({
@@ -251,6 +255,7 @@ let root: ReturnType<typeof createRoot> | null = null;
 
 beforeEach(() => {
 	host.platform.OS = "web";
+	host.fontScale = 1;
 	host.zoom.mockClear();
 	host.presses.clear();
 	host.skeletonPaints = 0;
@@ -368,6 +373,34 @@ describe("TranscriptImage gallery", () => {
 		await press(CONTROL.transcriptImageGalleryClose);
 		expect(modal()).toBeUndefined();
 		expect(labelled("Open image")).toHaveLength(1);
+	});
+
+	it("uses Markdown alt for one image and retains positions for a group", async () => {
+		const load = vi.fn(async () => "blob:alt-image");
+		await draw({ ...base, load, alt: "Guide" });
+		await press("Guide — Open image");
+		expect(
+			findAll(modal(), (node) => node.getAttribute?.("alt") === "Guide"),
+		).toHaveLength(1);
+		expect(
+			findAll(modal(), (node) => node.getAttribute?.("alt") === "Image"),
+		).toHaveLength(0);
+		await press(CONTROL.transcriptImageGalleryClose);
+
+		await draw({
+			...base,
+			load,
+			alt: "Guide",
+			group: [
+				{ index: 4, alt: "Guide" },
+				{ index: 8, alt: "Other" },
+			],
+		});
+		await press("Guide — Open image");
+		expect(
+			findAll(modal(), (node) => node.getAttribute?.("alt") === "Image 1 of 2"),
+		).toHaveLength(1);
+		expect(textOf(modal())).toContain("Image 1 of 2");
 	});
 
 	it.each([1, 2])(
@@ -608,6 +641,42 @@ describe("TranscriptImage missing-image fallback (D2)", () => {
 			"Image no longer available.",
 		);
 		expect(byTestId("transcript-image-m1:c2-0")?.style?.height).toBe("160px");
+		expect(labelled("Open image")).toHaveLength(0);
+	});
+
+	it("keeps alt-prefixed copy uncapped at 200% without moving the 160pt frame", async () => {
+		host.fontScale = 2;
+		let finish!: (uri: string | null) => void;
+		const pending = new Promise<string | null>((resolve) => {
+			finish = resolve;
+		});
+		const copy = "Guide — Image no longer available.";
+		await draw({
+			...base,
+			load: () => pending,
+			alt: "Guide",
+			missingText: copy,
+		});
+		expect(byTestId(base.testID)?.style?.height).toBe("160px");
+		expect(
+			findAll(
+				dom?.container as NodeLike,
+				(node) => node.getAttribute?.("data-skeleton") === "h-40",
+			),
+		).toHaveLength(1);
+
+		await act(async () => {
+			finish(null);
+			await pending;
+		});
+		expect(byTestId(base.testID)?.style?.height).toBe("160px");
+		const text = findAll(
+			dom?.container as NodeLike,
+			(node) =>
+				node.getAttribute?.("data-font-scale") === "2" && textOf(node) === copy,
+		);
+		expect(text).toHaveLength(1);
+		expect(text[0]?.getAttribute?.("data-number-of-lines")).toBeNull();
 		expect(labelled("Open image")).toHaveLength(0);
 	});
 });

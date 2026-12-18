@@ -36,7 +36,7 @@ import { DirectionView, useIsRTL } from "@/ui/direction";
 import { HORIZONTAL_SCROLL_PROPS } from "@/ui/horizontal-scroll";
 import { TOUCH_FLOOR } from "@/ui/layout";
 
-export type GalleryImage = { entryId: string; index: number };
+export type GalleryImage = { entryId: string; index: number; alt?: string };
 const imageKey = ({ entryId, index }: GalleryImage) => `${entryId}:${index}`;
 const TILE_SIZE = TOUCH_FLOOR + 8;
 const TILE_PITCH = TILE_SIZE + 8;
@@ -263,7 +263,7 @@ export function TranscriptImageGallery({
 						label={
 							many
 								? position(selected)
-								: t("mobile.session.image_gallery.image")
+								: (image.alt ?? t("mobile.session.image_gallery.image"))
 						}
 					/>
 					{many ? (
