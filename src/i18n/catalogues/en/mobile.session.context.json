@@ -191,6 +191,22 @@
 		"role": "status",
 		"note": "The composer stopped the send locally before dispatch because the selected photos exceed the size limit for this connection. Nothing was sent and the photos stay attached. Suggest fewer or smaller photos. Do not imply a network or phone failure, uncertain delivery or an automatic retry."
 	},
+	"mobile.session.composer.photos_trimmed": {
+		"role": "status",
+		"note": "Status line above the message box after the reader picked several photos and only the first few fit under the per-message photo count. Those first photos ARE attached, in the order picked; nothing failed. {kept} = photos added, {picked} = photos chosen, {max} = the per-message limit. Always plural counts (at least 2 chosen, 10 max). Keep all three placeholders. Say plainly that they can send this message and add the rest in the next. Not an error: no apology, no 'failed'."
+	},
+	"mobile.session.composer.photos_trimmed_size": {
+		"role": "status",
+		"note": "Status line above the message box after the reader picked several photos and only the first few fit in one message because the rest are too big to send together. Those first photos ARE attached, in the order picked; nothing failed. {kept} = photos added, {picked} = photos chosen. Always plural counts (at least 2 chosen). Keep both placeholders. Say plainly that the rest are too big for one message and that they can send this message, then add them. Not an error: no apology, no 'failed', no 'full size', no technical numbers."
+	},
+	"mobile.session.composer.photos_full": {
+		"role": "status",
+		"note": "Status line above the message box when the reader presses Photo Library but the message already holds the most photos it can (the picker is not opened). {max} = that limit, always 10 today, so plural. Keep the placeholder. Tell them to send the message first, then add more. Not an error: no apology."
+	},
+	"mobile.session.composer.photos_full_size": {
+		"role": "status",
+		"note": "Status line above the message box when the photos already in the message leave no room, so more cannot be added (also shown when none of the newly picked photos fit). Tell them to send the message first, then add more. No placeholders. Not an error: no apology, no 'full size', no technical numbers."
+	},
 	"mobile.session.composer.not_sent_storage": {
 		"role": "status",
 		"note": "Composer error before any HTTP dispatch: local safe-retry preparation failed. The text and image draft has not been consumed. Do not imply uncertain delivery or assert that disk space is the cause; checking free space is one actionable remedy. Never include storage exception text or private paths."

@@ -83,7 +83,7 @@ import { useStartup } from "@/features/new-session/use-startup";
 import { notificationsEnabled } from "@/features/notifications/notifications-model";
 import { useLiveInboxBadge } from "@/features/session/ask-watch-live";
 import {
-	readImageFrom,
+	readImagesFrom,
 	readPastedImages,
 	readWebImageFile,
 } from "@/features/session/attach";
@@ -268,6 +268,9 @@ export default function Home({
 	const attachLatch = useRef(createAttachLatch(setAttaching)).current;
 	const [editing, setEditing] = useState(false);
 	const [composerError, setComposerError] = useState<string | null>(null);
+	/* A trimmed or refused library pick is not a failure (the photos that fit are
+	 *  attached), so it stays off `composerError`'s danger-ink, assertive line. */
+	const [attachNotice, setAttachNotice] = useState<string | null>(null);
 	/** The folder the next start names: the reader's pick in the sheet, else the
 	 *  computer's OWN default. `null` until a read resolves one — nothing here
 	 *  invents a directory to start in. */
@@ -430,6 +433,10 @@ export default function Home({
 	const images = startup.snapshot.draft.images;
 	const setDraft = startup.setText;
 	const setImages = startup.setImages;
+	/* Latest draft images for `readImagesFrom`, which reads them again after the
+	 * picker closes. */
+	const imagesRef = useRef(images);
+	imagesRef.current = images;
 	const starting = startup.snapshot.phase === "starting";
 	/* D-S18: the NEXT draft starts at the default — reset when the home leaves
 	 *  an adopted conversation for a fresh draft, by whichever path. Not on
@@ -806,13 +813,22 @@ export default function Home({
 			void (async () => {
 				const endAttach = attachLatch.begin();
 				setComposerError(null);
+				setAttachNotice(null);
 				try {
-					const image = await readImageFrom(source);
+					/* The latest images, by ref: a closure over this render could miss a
+					 * photo added since, and the library's limit is "what is in the draft". */
+					const { images: added, notice } = await readImagesFrom(
+						source,
+						() => imagesRef.current,
+					);
 					/* Abandoned by an Attach press, or superseded by a newer pick
 					 *  (`attach-latch.ts`, R1): the reader has moved on. */
 					if (!endAttach.current() || stale()) return;
-					if (image !== null) {
-						setImages((current) => [...current, image]);
+					if (added.length > 0) {
+						setImages((current) => [...current, ...added]);
+						if (notice !== null) setAttachNotice(notice);
+					} else if (notice !== null) {
+						setAttachNotice(notice);
 					} else if (source === "paste") {
 						/* A press with no outcome reads as a broken control — the same rule
 						 *  `attachError` follows in the other direction. */
@@ -1003,6 +1019,11 @@ export default function Home({
 			!startup.snapshot.saving?.length;
 		startup.send(() => {
 			onAccepted?.();
+			// A photo-limit notice describes the draft that just left; the session
+			// composer clears it at its own send (`use-composer.ts`). Admission is
+			// where the draft is emptied, so a refused tap keeps notice and draft.
+			setComposerError(null);
+			setAttachNotice(null);
 			if (!firstSend) return;
 			// Only durable admission yields the keyboard. Rejected taps retain the
 			// focused draft; no timer or animation await delays dispatch. The same
@@ -1317,9 +1338,12 @@ export default function Home({
 					draft={draft}
 					onDraftChange={editDraft}
 					images={images}
-					onRemoveImage={(index) =>
-						setImages((current) => current.filter((_, at) => at !== index))
-					}
+					onRemoveImage={(index) => {
+						setImages((current) => current.filter((_, at) => at !== index));
+						setAttachNotice(null);
+					}}
+					attachNotice={attachNotice}
+					onDismissAttachNotice={() => setAttachNotice(null)}
 					onAttach={attach}
 					onPasteFile={pasteFile}
 					onPasteImages={pasteImages}

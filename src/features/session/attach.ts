@@ -11,6 +11,8 @@ import {
 	readClipboardImage,
 	sniffImageMime,
 } from "@/features/session/attach-rule";
+import { t } from "@/i18n";
+import { PHOTO_RECORD_CHARS } from "@/relay/image-limits";
 import { removePastedCopy, removePickedCacheCopy } from "./picker-cache";
 import { consumePickerAsset, pickerPrivacy } from "./picker-privacy";
 
@@ -44,17 +46,114 @@ import { consumePickerAsset, pickerPrivacy } from "./picker-privacy";
  * than dropping it.
  */
 
+/**
+ * The most photos one message takes from the photo library.
+ *
+ * **Why 10 (the invariant, and what it was measured against).** The binding limit
+ * is not a count but the sealed draft record (`PHOTO_RECORD_CHARS`,
+ * `draft-recovery-vault.ts` throws over it): its photo share is
+ * `PHOTO_BASE64_BUDGET_CHARS` = 4·⌈32 MiB/3⌉ = 44,739,244 base64 chars. That
+ * budget bounds the DRAFT's own photos and nothing else. The Home record
+ * (`startup-runtime.ts`'s `save`) also carries `queue: ContinuationEnvelope[]`,
+ * whose envelopes hold their own images, so a queued message with photos plus a
+ * draft near the budget can still pass `PHOTO_RECORD_CHARS` and hit
+ * `startup storage capacity reached` (`startup-device-store.ts`); that sharing
+ * predates this picker and is not accounted for here. Sources:
+ * the six stock photos Xcode's simulators ship (n = 6, `DCIM/100APPLE`) are
+ * 1,268,382 – 2,808,983 bytes, median 2,200,833, max 2,808,983 = 3,745,312
+ * base64 chars, so 10 of the LARGEST measured library photo is 37.5 M chars —
+ * under the budget — and a library pick never needs trimming at 10. #477 cites
+ * 6,783,677-byte camera photos (9,044,904 base64 chars each); only 4 of those fit and
+ * the budget trim (`fitPhotos`) keeps them, so the count never outruns bytes.
+ * 10 also bounds what crosses the native bridge in one result: with
+ * `base64: true` every selected asset arrives as one JS string at once, so the
+ * count is the peak-memory bound (10 × 9.05 M chars ≈ 90 MB worst case, before
+ * the trim drops the overflow).
+ */
+export const MAX_LIBRARY_PHOTOS = 10;
+
+/** The base64 characters of photo a draft may hold: the sealed record minus the
+ *  4 MiB of text/metadata headroom `PHOTO_RECORD_CHARS` reserves. */
+export const PHOTO_BASE64_BUDGET_CHARS = PHOTO_RECORD_CHARS - 4 * 1024 * 1024;
+
+const draftChars = (draft: readonly PromptImage[]): number =>
+	draft.reduce((total, image) => total + image.data_b64.length, 0);
+
+export interface FittedPhotos {
+	images: PromptImage[];
+	/** What stopped the rest: the count cap, or the byte budget; `null` = all fit. */
+	limitedBy: "count" | "size" | null;
+}
+
+/**
+ * Which of the `picked` photos fit onto a draft that already holds `draft`.
+ *
+ * In picker order, keep photos while the draft stays within `maxCount` photos and
+ * `budgetChars` of base64, and stop at the first that does not (the reader chose
+ * an order; keeping a later small photo over an earlier large one would reorder
+ * their intent). The FIRST photo of an EMPTY draft is always kept, even over the
+ * budget: that is today's one-photo behaviour, and the send path, not the
+ * picker, is what refuses a photo too large for the connection.
+ */
+export const fitPhotos = (
+	picked: readonly PromptImage[],
+	draft: readonly PromptImage[],
+	limits: { maxCount: number; budgetChars: number } = {
+		maxCount: MAX_LIBRARY_PHOTOS,
+		budgetChars: PHOTO_BASE64_BUDGET_CHARS,
+	},
+): FittedPhotos => {
+	const images: PromptImage[] = [];
+	let used = draftChars(draft);
+	for (const photo of picked) {
+		if (draft.length + images.length >= limits.maxCount)
+			return { images, limitedBy: "count" };
+		const first = draft.length === 0 && images.length === 0;
+		if (!first && used + photo.data_b64.length > limits.budgetChars)
+			return { images, limitedBy: "size" };
+		used += photo.data_b64.length;
+		images.push(photo);
+	}
+	return { images, limitedBy: null };
+};
+
+/** What a library pick may still ask for: the photos left to choose, or why the
+ *  draft is already full (so the picker is not opened for nothing). */
+const libraryRoom = (
+	draft: readonly PromptImage[],
+): { remaining: number } | { full: "count" | "size" } => {
+	if (draft.length >= MAX_LIBRARY_PHOTOS) return { full: "count" };
+	if (draft.length > 0 && draftChars(draft) >= PHOTO_BASE64_BUDGET_CHARS)
+		return { full: "size" };
+	return { remaining: MAX_LIBRARY_PHOTOS - draft.length };
+};
+
 /** The system photo picker: iOS 14+ PHPicker, Android 13+ Photo Picker. The web
  *  target's build has no photo library, and its sheet offers the file input
  *  instead (`attachActions`), so this resolves to that same chooser. */
 export const pickImageFromLibrary = async (): Promise<PromptImage | null> =>
-	Platform.OS === "web"
-		? pickOnWeb()
-		: pickerPrivacy.run(pickFromLibraryNative);
+	(await pickImagesFromLibrary(1))[0] ?? null;
+
+/** The photos of one open of the system picker, in picker order, asking it for
+ *  `limit`; `[]` when the reader backed out. A picker that returns more than
+ *  asked is not cut here (`fitPhotos` cuts and says so). The web target's file
+ *  input is single-select. */
+export const pickImagesFromLibrary = async (
+	limit: number,
+): Promise<PromptImage[]> => {
+	if (Platform.OS === "web") {
+		const image = await pickOnWeb();
+		return image === null ? [] : [image];
+	}
+	return pickerPrivacy.run((isCurrent) =>
+		pickFromLibraryNative(isCurrent, Math.max(1, limit)),
+	);
+};
 
 const pickFromLibraryNative = async (
 	isCurrent: () => boolean,
-): Promise<PromptImage | null> => {
+	limit: number,
+): Promise<PromptImage[]> => {
 	// Imported on call: the module is only evaluated on the platform that uses it.
 	const { launchImageLibraryAsync } = await import("expo-image-picker");
 	if (!isCurrent()) throw new Error("the image could not be read");
@@ -62,18 +161,49 @@ const pickFromLibraryNative = async (
 		mediaTypes: ["images"],
 		// The wire needs the bytes, and the picker can hand them over already
 		// base64-encoded — one read instead of a second file-system round trip.
+		// Kept over reading each cache copy with `File.base64()` (one asset at a
+		// time, lower peak) on purpose: iOS exports `base64` as a JPEG re-encode
+		// whatever the source (`MediaHandler.swift`: "consistent format regardless
+		// of the source file (e.g. HEIC)"), while the cache copy keeps its own
+		// format, which `sniffImageMime` and the runtime are not promised to read.
+		// `MAX_LIBRARY_PHOTOS` is what bounds the peak instead.
 		base64: true,
-		allowsMultipleSelection: false,
+		// `limit > 1`, the same pair `pickTeamBridgeImages` sends: Android's Photo
+		// Picker treats a limit of 1 as a single pick, and PHPicker enforces
+		// `selectionLimit` in its own UI on iOS.
+		allowsMultipleSelection: limit > 1,
+		selectionLimit: limit,
+		// Number badges on iOS 15+ and the Android Photo Picker's ordered mode, so
+		// "picker order" (what `fitPhotos` keeps when it trims) is the order the
+		// reader tapped, not a guess the platform documents as not guaranteed.
+		orderedSelection: true,
 	});
-	if (result.canceled) return null;
+	if (result.canceled) return [];
 	// Narrowed on the discriminant the API carries, never cast: the cancelled arm
 	// has no `assets` at all, and asserting otherwise turns a cancel into a crash.
-	const asset = result.assets[0];
-	// `base64` is genuinely optional (`string | null`), and an empty payload is
-	// the same fact: there are no bytes to attach. Thrown rather than returned as
-	// `null`, because "the reader chose nothing" and "the bytes are missing" are
-	// different outcomes and only one of them is silent.
-	return consumePickerAsset(asset, removePickedCacheCopy);
+	const images: PromptImage[] = [];
+	// Every returned asset is consumed, even one past `limit` (a picker that hands
+	// back more than asked): its cache copy is removed either way
+	// (`consumePickerAsset`'s `finally`), and `fitPhotos` then cuts to what the
+	// draft can take and says so, instead of the extras vanishing unannounced.
+	// All-or-nothing, like `readPastedImages`: one unreadable photo fails the
+	// whole pick and the reader is told, rather than a photo vanishing from a
+	// strip they have already seen fill.
+	let failure: unknown;
+	for (const asset of result.assets) {
+		try {
+			// `base64` is genuinely optional (`string | null`), and an empty payload
+			// is the same fact: there are no bytes to attach. Thrown rather than
+			// skipped, because "the reader chose nothing" and "the bytes are
+			// missing" are different outcomes and only one of them is silent.
+			images.push(await consumePickerAsset(asset, removePickedCacheCopy));
+		} catch (error) {
+			// Keep going: the rest still hold cache copies to remove.
+			failure ??= error;
+		}
+	}
+	if (failure !== undefined) throw failure;
+	return images;
 };
 
 /**
@@ -208,6 +338,63 @@ export const readImageFrom = (
 			return pickImageFromFiles();
 	}
 };
+
+export interface AttachRead {
+	/** In picker order; empty when the reader backed out or nothing fit. */
+	images: PromptImage[];
+	/** A plain sentence for the composer's own line when the draft could not take
+	 *  everything the reader chose (or the picker was not opened); else `null`. */
+	notice: string | null;
+}
+
+/**
+ * Read the photos the reader chose on the attach sheet, for a draft that
+ * already holds `draft()`: the multi-photo form of `readImageFrom`, shared by
+ * the session and home composers so neither carries its own copy of the rule.
+ *
+ * The library opens ONE picker for as many photos as the draft still has room
+ * for, and returns what fit (`fitPhotos`). Every other source is one image
+ * through `readImageFrom`, unchanged. `draft` is a getter, read twice: before
+ * the picker (how many may be asked for) and after it (what is actually in the
+ * draft now), so a closure over an old render cannot over-fill.
+ */
+export const readImagesFrom = async (
+	source: AttachSource,
+	draft: () => readonly PromptImage[],
+): Promise<AttachRead> => {
+	if (source !== "library") {
+		const image = await readImageFrom(source);
+		return { images: image === null ? [] : [image], notice: null };
+	}
+	const room = libraryRoom(draft());
+	if ("full" in room) return { images: [], notice: fullNotice(room.full) };
+	const picked = await pickImagesFromLibrary(room.remaining);
+	if (picked.length === 0) return { images: [], notice: null };
+	const fitted = fitPhotos(picked, draft());
+	return {
+		images: fitted.images,
+		notice:
+			fitted.limitedBy === null
+				? null
+				: fitted.images.length === 0
+					? fullNotice(fitted.limitedBy)
+					: fitted.limitedBy === "count"
+						? t("mobile.session.composer.photos_trimmed", {
+								kept: fitted.images.length,
+								picked: picked.length,
+								max: MAX_LIBRARY_PHOTOS,
+							})
+						: t("mobile.session.composer.photos_trimmed_size", {
+								kept: fitted.images.length,
+								picked: picked.length,
+							}),
+	};
+};
+
+const fullNotice = (by: "count" | "size"): string =>
+	by === "count"
+		? t("mobile.session.composer.photos_full", { max: MAX_LIBRARY_PHOTOS })
+		: t("mobile.session.composer.photos_full_size");
 
 /** The document picker path (native) / the browser's file input (web) — the
  *  chooser this control has had since the session view landed, unchanged. */
