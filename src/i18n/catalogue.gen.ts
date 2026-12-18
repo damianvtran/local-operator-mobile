@@ -49,6 +49,15 @@ export type CatalogueKey =
 	| "mobile.agent_avatar.label"
 	| "mobile.asks.answer_label"
 	| "mobile.asks.answer_placeholder"
+	| "mobile.asks.arrival.announce"
+	| "mobile.asks.arrival.answer"
+	| "mobile.asks.arrival.close"
+	| "mobile.asks.arrival.many_mixed"
+	| "mobile.asks.arrival.many_same"
+	| "mobile.asks.arrival.one"
+	| "mobile.asks.arrival.one_unnamed"
+	| "mobile.asks.arrival.urgent"
+	| "mobile.asks.bar.may_be_out_of_date"
 	| "mobile.asks.chip.answered"
 	| "mobile.asks.chip.copied"
 	| "mobile.asks.chip.copy_label"
@@ -830,6 +839,8 @@ export type CatalogueKey =
 	| "mobile.notifications.permission.unsupported"
 	| "mobile.notifications.preferences.agent_heading"
 	| "mobile.notifications.preferences.agent_note"
+	| "mobile.notifications.preferences.ask_haptic"
+	| "mobile.notifications.preferences.ask_haptic_note"
 	| "mobile.notifications.preferences.bridge_heading"
 	| "mobile.notifications.preferences.bridge_note"
 	| "mobile.notifications.preferences.bridge_system_off"
@@ -1956,6 +1967,11 @@ export type NoParamKey =
 	| "mobile.agent_avatar.edit_hint"
 	| "mobile.agent_avatar.label"
 	| "mobile.asks.answer_placeholder"
+	| "mobile.asks.arrival.answer"
+	| "mobile.asks.arrival.close"
+	| "mobile.asks.arrival.one_unnamed"
+	| "mobile.asks.arrival.urgent"
+	| "mobile.asks.bar.may_be_out_of_date"
 	| "mobile.asks.chip.answered"
 	| "mobile.asks.chip.declined"
 	| "mobile.asks.chip.dismissed"
@@ -2601,6 +2617,8 @@ export type NoParamKey =
 	| "mobile.notifications.permission.unsupported"
 	| "mobile.notifications.preferences.agent_heading"
 	| "mobile.notifications.preferences.agent_note"
+	| "mobile.notifications.preferences.ask_haptic"
+	| "mobile.notifications.preferences.ask_haptic_note"
 	| "mobile.notifications.preferences.bridge_heading"
 	| "mobile.notifications.preferences.bridge_system_off"
 	| "mobile.notifications.preferences.bridge_system_open"
@@ -3494,6 +3512,15 @@ export type MessageParams = {
 	"mobile.agent_avatar.label": NoParams;
 	"mobile.asks.answer_label": { question: string | number };
 	"mobile.asks.answer_placeholder": NoParams;
+	"mobile.asks.arrival.announce": { question: string | number; title: string | number };
+	"mobile.asks.arrival.answer": NoParams;
+	"mobile.asks.arrival.close": NoParams;
+	"mobile.asks.arrival.many_mixed": { count: number };
+	"mobile.asks.arrival.many_same": { name: string | number; count: number };
+	"mobile.asks.arrival.one": { name: string | number };
+	"mobile.asks.arrival.one_unnamed": NoParams;
+	"mobile.asks.arrival.urgent": NoParams;
+	"mobile.asks.bar.may_be_out_of_date": NoParams;
 	"mobile.asks.chip.answered": NoParams;
 	"mobile.asks.chip.copied": { id: string | number };
 	"mobile.asks.chip.copy_label": { id: string | number };
@@ -4275,6 +4302,8 @@ export type MessageParams = {
 	"mobile.notifications.permission.unsupported": NoParams;
 	"mobile.notifications.preferences.agent_heading": NoParams;
 	"mobile.notifications.preferences.agent_note": NoParams;
+	"mobile.notifications.preferences.ask_haptic": NoParams;
+	"mobile.notifications.preferences.ask_haptic_note": NoParams;
 	"mobile.notifications.preferences.bridge_heading": NoParams;
 	"mobile.notifications.preferences.bridge_note": { all: string | number; mentions: string | number; muted: string | number };
 	"mobile.notifications.preferences.bridge_system_off": NoParams;
@@ -5418,6 +5447,15 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.agent_avatar.label": "Agent picture",
 	"mobile.asks.answer_label": "Your answer to: {question}",
 	"mobile.asks.answer_placeholder": "Your answer",
+	"mobile.asks.arrival.announce": "{title}. {question}",
+	"mobile.asks.arrival.answer": "Answer",
+	"mobile.asks.arrival.close": "Close",
+	"mobile.asks.arrival.many_mixed": "{count, plural, one {# new question} other {# new questions}}",
+	"mobile.asks.arrival.many_same": "{count, plural, one {# new question from {name}} other {# new questions from {name}}}",
+	"mobile.asks.arrival.one": "New question from {name}",
+	"mobile.asks.arrival.one_unnamed": "New question",
+	"mobile.asks.arrival.urgent": "Urgent",
+	"mobile.asks.bar.may_be_out_of_date": "may be out of date",
 	"mobile.asks.chip.answered": "answered",
 	"mobile.asks.chip.copied": "Copied {id}",
 	"mobile.asks.chip.copy_label": "Copy ask id {id}",
@@ -6199,6 +6237,8 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.notifications.permission.unsupported": "This build does not include notifications.",
 	"mobile.notifications.preferences.agent_heading": "Agent notifications",
 	"mobile.notifications.preferences.agent_note": "Turn off both agent types to keep only Team Bridge notifications.",
+	"mobile.notifications.preferences.ask_haptic": "Haptic on new question",
+	"mobile.notifications.preferences.ask_haptic_note": "A short buzz when a question arrives while the app is open. Never a sound.",
 	"mobile.notifications.preferences.bridge_heading": "Team Bridge",
 	"mobile.notifications.preferences.bridge_note": "For each DM, group or channel, open its bell menu and choose {all}, {mentions} or {muted}.",
 	"mobile.notifications.preferences.bridge_system_off": "Team Bridge notifications are turned off in Android settings, so none will appear on this phone.",
@@ -7327,6 +7367,15 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.agent_avatar.label": { role: "button", note: "Accessible name of the agent's profile picture in a conversation header (a decorative picture that is also a button explaining where to change it). A noun phrase, not an action. \"Agent\" is the product term for the AI assistant the conversation runs. No final full stop." },
 	"mobile.asks.answer_label": { role: "help", note: "Accessibility name of the free-text field. {question} is the question text, supplied by the agent and never translated." },
 	"mobile.asks.answer_placeholder": { role: "help", note: "Placeholder of the free-text answer field. No final full stop." },
+	"mobile.asks.arrival.announce": { role: "status", note: "What a screen reader says when the arrival banner appears: the banner's first line, then the question's text. {title} already ends without a full stop; {question} is the agent's text (do not translate). Keep the two as separate sentences." },
+	"mobile.asks.arrival.answer": { role: "button", note: "The banner's one button: opens the conversation with the questions sheet on the new question. Imperative verb, sentence case, no final full stop. Also its accessibility label." },
+	"mobile.asks.arrival.close": { role: "button", note: "Screen-reader action name that closes the arrival banner (sighted readers swipe it up). The question stays waiting. One word." },
+	"mobile.asks.arrival.many_mixed": { role: "heading", note: "First line of the arrival banner when several questions arrive within a few seconds from DIFFERENT conversations. {count} is 2 or more. Plural arms per language." },
+	"mobile.asks.arrival.many_same": { role: "heading", note: "First line of the arrival banner when several questions arrive within a few seconds from the SAME conversation. {count} is 2 or more; {name} is the conversation's name (user text). Plural arms per language." },
+	"mobile.asks.arrival.one": { role: "heading", note: "First line of the banner that drops in at the top of the screen when ONE new question arrives from a named conversation. {name} is the conversation's name (user text; do not translate). Sentence case, no final full stop." },
+	"mobile.asks.arrival.one_unnamed": { role: "heading", note: "First line of the arrival banner when one new question arrives and its conversation has no name yet. Sentence case, no final full stop." },
+	"mobile.asks.arrival.urgent": { role: "meta", note: "Small tag beside the arrival banner's first line when the new question is marked urgent. One word, sentence case." },
+	"mobile.asks.bar.may_be_out_of_date": { role: "status", note: "Small lowercase note on the one-line questions bar above the composer while the connection to the computer is down: the count shown may not be current. Also appended to the bar's accessibility label after the count sentence." },
 	"mobile.asks.chip.answered": { role: "status", note: "One-word state of an ask, shown after its id in a chip inside the agent's prose (states: open, answered, declined, timed out, late, dismissed, withdrawn, expired). Lower case, no final full stop; it labels a status, not a sentence. {id} is the ask's id such as a-745e and is never translated. This one is the word for \"answered\"." },
 	"mobile.asks.chip.copied": { role: "status", note: "Toast confirming an ask id was copied to the clipboard. {id} is the ask id such as a-745e, never translated. No final full stop." },
 	"mobile.asks.chip.copy_label": { role: "button", note: "Accessible name of the copy control beside an ask id, and the hint on long-pressing an ask-id chip. {id} is the ask id such as a-745e, never translated. No final full stop." },
@@ -8108,6 +8157,8 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.notifications.permission.unsupported": { role: "status", note: "Settings › Notifications, the state sentence when this app build or platform has no notification support (e.g. web). States a fact; offers no action." },
 	"mobile.notifications.preferences.agent_heading": { role: "heading", note: "Settings notification subsection, separate from the global master and Team Bridge." },
 	"mobile.notifications.preferences.agent_note": { role: "help", note: "Both refers to Agent finished and Agent hit an error. The global master must remain enabled to keep Team Bridge." },
+	"mobile.notifications.preferences.ask_haptic": { role: "button", note: "Settings › Notifications, a switch row (on by default): the phone gives one short buzz when a new question arrives while the app is open. Short; sentence case; no final full stop." },
+	"mobile.notifications.preferences.ask_haptic_note": { role: "help", note: "Dim help line under the 'Haptic on new question' switch. Plain and honest: the buzz happens only while the app is in front, and it never plays a sound." },
 	"mobile.notifications.preferences.bridge_heading": { role: "heading", note: "Product name, subsection heading." },
 	"mobile.notifications.preferences.bridge_note": { role: "help", note: "Directions to existing per-conversation notification controls for DMs, groups and channels; use the same option names as the Team Bridge bell menu." },
 	"mobile.notifications.preferences.bridge_system_off": { role: "help", note: "Shown under the Team Bridge switch in Settings when the reader has switched off the Team Bridge channel in Android's system settings. States the consequence; the app cannot turn it back on itself." },
@@ -9250,6 +9301,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.agent_avatar.label": "Imagen del agente",
 		"mobile.asks.answer_label": "Tu respuesta a: {question}",
 		"mobile.asks.answer_placeholder": "Tu respuesta",
+		"mobile.asks.arrival.announce": "{title}. {question}",
+		"mobile.asks.arrival.answer": "Responder",
+		"mobile.asks.arrival.close": "Cerrar",
+		"mobile.asks.arrival.many_mixed": "{count, plural, one {# nueva pregunta} many {# nuevas preguntas} other {# nuevas preguntas}}",
+		"mobile.asks.arrival.many_same": "{count, plural, one {# nueva pregunta de {name}} many {# nuevas preguntas de {name}} other {# nuevas preguntas de {name}}}",
+		"mobile.asks.arrival.one": "Nueva pregunta de {name}",
+		"mobile.asks.arrival.one_unnamed": "Nueva pregunta",
+		"mobile.asks.arrival.urgent": "Urgente",
+		"mobile.asks.bar.may_be_out_of_date": "puede no estar al día",
 		"mobile.asks.chip.answered": "respondida",
 		"mobile.asks.chip.copied": "Copiado {id}",
 		"mobile.asks.chip.copy_label": "Copiar el id de la pregunta {id}",
@@ -10031,6 +10091,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.notifications.permission.unsupported": "Esta compilación no incluye notificaciones.",
 		"mobile.notifications.preferences.agent_heading": "Notificaciones del agente",
 		"mobile.notifications.preferences.agent_note": "Desactiva ambos tipos del agente para recibir solo notificaciones de Team Bridge.",
+		"mobile.notifications.preferences.ask_haptic": "Vibración con una pregunta nueva",
+		"mobile.notifications.preferences.ask_haptic_note": "Una vibración breve cuando llega una pregunta con la app abierta. Nunca suena.",
 		"mobile.notifications.preferences.bridge_heading": "Team Bridge",
 		"mobile.notifications.preferences.bridge_note": "Para cada mensaje directo, grupo o canal, abre el menú de la campana y elige {all}, {mentions} o {muted}.",
 		"mobile.notifications.preferences.bridge_system_off": "Las notificaciones de Team Bridge están desactivadas en los ajustes de Android, así que no aparecerá ninguna en este teléfono.",
@@ -11157,6 +11219,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.agent_avatar.label": "Photo de l’agent",
 		"mobile.asks.answer_label": "Votre réponse à : {question}",
 		"mobile.asks.answer_placeholder": "Votre réponse",
+		"mobile.asks.arrival.announce": "{title}. {question}",
+		"mobile.asks.arrival.answer": "Répondre",
+		"mobile.asks.arrival.close": "Fermer",
+		"mobile.asks.arrival.many_mixed": "{count, plural, one {# nouvelle question} many {# nouvelles questions} other {# nouvelles questions}}",
+		"mobile.asks.arrival.many_same": "{count, plural, one {# nouvelle question de {name}} many {# nouvelles questions de {name}} other {# nouvelles questions de {name}}}",
+		"mobile.asks.arrival.one": "Nouvelle question de {name}",
+		"mobile.asks.arrival.one_unnamed": "Nouvelle question",
+		"mobile.asks.arrival.urgent": "Urgent",
+		"mobile.asks.bar.may_be_out_of_date": "peut ne pas être à jour",
 		"mobile.asks.chip.answered": "répondue",
 		"mobile.asks.chip.copied": "Copié {id}",
 		"mobile.asks.chip.copy_label": "Copier l'identifiant de la question {id}",
@@ -11938,6 +12009,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.notifications.permission.unsupported": "Cette version n'inclut pas les notifications.",
 		"mobile.notifications.preferences.agent_heading": "Notifications des agents",
 		"mobile.notifications.preferences.agent_note": "Désactivez les deux types de notifications des agents pour ne garder que celles de Team Bridge.",
+		"mobile.notifications.preferences.ask_haptic": "Retour haptique pour une nouvelle question",
+		"mobile.notifications.preferences.ask_haptic_note": "Une courte vibration à l’arrivée d’une question quand l’app est ouverte. Jamais de son.",
 		"mobile.notifications.preferences.bridge_heading": "Team Bridge",
 		"mobile.notifications.preferences.bridge_note": "Pour chaque message privé, groupe ou canal, ouvrez le menu de la cloche et choisissez {all}, {mentions} ou {muted}.",
 		"mobile.notifications.preferences.bridge_system_off": "Les notifications Team Bridge sont désactivées dans les paramètres Android : aucune n’apparaîtra sur ce téléphone.",
@@ -13064,6 +13137,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.agent_avatar.label": "एजेंट की तस्वीर",
 		"mobile.asks.answer_label": "इस सवाल पर आपका उत्तर: {question}",
 		"mobile.asks.answer_placeholder": "आपका उत्तर",
+		"mobile.asks.arrival.announce": "{title}। {question}",
+		"mobile.asks.arrival.answer": "उत्तर दें",
+		"mobile.asks.arrival.close": "बंद करें",
+		"mobile.asks.arrival.many_mixed": "{count, plural, one {# नया सवाल} other {# नए सवाल}}",
+		"mobile.asks.arrival.many_same": "{count, plural, one {{name} से # नया सवाल} other {{name} से # नए सवाल}}",
+		"mobile.asks.arrival.one": "{name} से नया सवाल",
+		"mobile.asks.arrival.one_unnamed": "नया सवाल",
+		"mobile.asks.arrival.urgent": "अत्यावश्यक",
+		"mobile.asks.bar.may_be_out_of_date": "पुराना हो सकता है",
 		"mobile.asks.chip.answered": "उत्तर दिया गया",
 		"mobile.asks.chip.copied": "कॉपी किया गया {id}",
 		"mobile.asks.chip.copy_label": "प्रश्न आईडी {id} कॉपी करें",
@@ -13845,6 +13927,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.notifications.permission.unsupported": "इस बिल्ड में सूचनाएँ शामिल नहीं हैं।",
 		"mobile.notifications.preferences.agent_heading": "एजेंट की सूचनाएँ",
 		"mobile.notifications.preferences.agent_note": "केवल Team Bridge की सूचनाएँ पाने के लिए एजेंट की दोनों तरह की सूचनाएँ बंद करें।",
+		"mobile.notifications.preferences.ask_haptic": "नए सवाल पर कंपन",
+		"mobile.notifications.preferences.ask_haptic_note": "ऐप खुला होने पर सवाल आते ही एक छोटा-सा कंपन। कोई आवाज़ नहीं बजती।",
 		"mobile.notifications.preferences.bridge_heading": "Team Bridge",
 		"mobile.notifications.preferences.bridge_note": "हर सीधे संदेश, समूह या चैनल में घंटी का मेन्यू खोलें और {all}, {mentions} या {muted} चुनें।",
 		"mobile.notifications.preferences.bridge_system_off": "Android सेटिंग्स में Team Bridge सूचनाएँ बंद हैं, इसलिए इस फ़ोन पर कोई सूचना नहीं दिखेगी।",
@@ -14971,6 +15055,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.agent_avatar.label": "Изображение агента",
 		"mobile.asks.answer_label": "Ваш ответ на вопрос: {question}",
 		"mobile.asks.answer_placeholder": "Ваш ответ",
+		"mobile.asks.arrival.announce": "{title}. {question}",
+		"mobile.asks.arrival.answer": "Ответить",
+		"mobile.asks.arrival.close": "Закрыть",
+		"mobile.asks.arrival.many_mixed": "{count, plural, one {# новый вопрос} few {# новых вопроса} many {# новых вопросов} other {# нового вопроса}}",
+		"mobile.asks.arrival.many_same": "{count, plural, one {# новый вопрос от {name}} few {# новых вопроса от {name}} many {# новых вопросов от {name}} other {# нового вопроса от {name}}}",
+		"mobile.asks.arrival.one": "Новый вопрос от {name}",
+		"mobile.asks.arrival.one_unnamed": "Новый вопрос",
+		"mobile.asks.arrival.urgent": "Срочно",
+		"mobile.asks.bar.may_be_out_of_date": "может быть неактуально",
 		"mobile.asks.chip.answered": "отвечен",
 		"mobile.asks.chip.copied": "Скопировано {id}",
 		"mobile.asks.chip.copy_label": "Скопировать id вопроса {id}",
@@ -15752,6 +15845,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.notifications.permission.unsupported": "Эта сборка не поддерживает уведомления.",
 		"mobile.notifications.preferences.agent_heading": "Уведомления агентов",
 		"mobile.notifications.preferences.agent_note": "Отключите оба типа уведомлений агентов, чтобы получать только уведомления Team Bridge.",
+		"mobile.notifications.preferences.ask_haptic": "Вибрация при новом вопросе",
+		"mobile.notifications.preferences.ask_haptic_note": "Короткая вибрация, когда приходит вопрос и приложение открыто. Без звука.",
 		"mobile.notifications.preferences.bridge_heading": "Team Bridge",
 		"mobile.notifications.preferences.bridge_note": "В каждом личном чате, группе или канале откройте меню колокольчика и выберите «{all}», «{mentions}» или «{muted}».",
 		"mobile.notifications.preferences.bridge_system_off": "Уведомления Team Bridge отключены в настройках Android, поэтому на этом телефоне они не появятся.",
@@ -16878,6 +16973,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.agent_avatar.label": "ایجنٹ کی تصویر",
 		"mobile.asks.answer_label": "اس سوال پر آپ کا جواب: {question}",
 		"mobile.asks.answer_placeholder": "آپ کا جواب",
+		"mobile.asks.arrival.announce": "{title}۔ {question}",
+		"mobile.asks.arrival.answer": "جواب دیں",
+		"mobile.asks.arrival.close": "بند کریں",
+		"mobile.asks.arrival.many_mixed": "{count, plural, one {# نیا سوال} other {# نئے سوالات}}",
+		"mobile.asks.arrival.many_same": "{count, plural, one {{name} کی طرف سے # نیا سوال} other {{name} کی طرف سے # نئے سوالات}}",
+		"mobile.asks.arrival.one": "{name} کی طرف سے نیا سوال",
+		"mobile.asks.arrival.one_unnamed": "نیا سوال",
+		"mobile.asks.arrival.urgent": "فوری",
+		"mobile.asks.bar.may_be_out_of_date": "پرانا ہو سکتا ہے",
 		"mobile.asks.chip.answered": "جواب دیا گیا",
 		"mobile.asks.chip.copied": "نقل ہو گیا {id}",
 		"mobile.asks.chip.copy_label": "سوال کی شناخت {id} نقل کریں",
@@ -17659,6 +17763,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.notifications.permission.unsupported": "اس بلڈ میں اطلاعات شامل نہیں ہیں۔",
 		"mobile.notifications.preferences.agent_heading": "ایجنٹ کی اطلاعات",
 		"mobile.notifications.preferences.agent_note": "صرف Team Bridge کی اطلاعات حاصل کرنے کے لیے ایجنٹ کی دونوں قسم کی اطلاعات بند کریں۔",
+		"mobile.notifications.preferences.ask_haptic": "نئے سوال پر تھرتھراہٹ",
+		"mobile.notifications.preferences.ask_haptic_note": "ایپ کھلی ہو اور سوال آئے تو ایک مختصر تھرتھراہٹ۔ کبھی آواز نہیں بجتی۔",
 		"mobile.notifications.preferences.bridge_heading": "Team Bridge",
 		"mobile.notifications.preferences.bridge_note": "ہر نجی پیغام، گروپ یا چینل میں گھنٹی کا مینو کھولیں اور {all}، {mentions} یا {muted} منتخب کریں۔",
 		"mobile.notifications.preferences.bridge_system_off": "Android کی ترتیبات میں Team Bridge کی اطلاعات بند ہیں، اس لیے اس فون پر کوئی اطلاع نظر نہیں آئے گی۔",
@@ -18785,6 +18891,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.agent_avatar.label": "Ảnh của tác nhân",
 		"mobile.asks.answer_label": "Câu trả lời của bạn cho: {question}",
 		"mobile.asks.answer_placeholder": "Câu trả lời của bạn",
+		"mobile.asks.arrival.announce": "{title}. {question}",
+		"mobile.asks.arrival.answer": "Trả lời",
+		"mobile.asks.arrival.close": "Đóng",
+		"mobile.asks.arrival.many_mixed": "{count, plural, other {# câu hỏi mới}}",
+		"mobile.asks.arrival.many_same": "{count, plural, other {# câu hỏi mới từ {name}}}",
+		"mobile.asks.arrival.one": "Câu hỏi mới từ {name}",
+		"mobile.asks.arrival.one_unnamed": "Câu hỏi mới",
+		"mobile.asks.arrival.urgent": "Khẩn cấp",
+		"mobile.asks.bar.may_be_out_of_date": "có thể đã cũ",
 		"mobile.asks.chip.answered": "đã trả lời",
 		"mobile.asks.chip.copied": "Đã sao chép {id}",
 		"mobile.asks.chip.copy_label": "Sao chép id câu hỏi {id}",
@@ -19566,6 +19681,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.notifications.permission.unsupported": "Bản dựng này không có thông báo.",
 		"mobile.notifications.preferences.agent_heading": "Thông báo tác nhân",
 		"mobile.notifications.preferences.agent_note": "Tắt cả hai loại thông báo tác nhân để chỉ giữ thông báo Team Bridge.",
+		"mobile.notifications.preferences.ask_haptic": "Rung khi có câu hỏi mới",
+		"mobile.notifications.preferences.ask_haptic_note": "Rung ngắn khi có câu hỏi đến lúc ứng dụng đang mở. Không bao giờ phát âm thanh.",
 		"mobile.notifications.preferences.bridge_heading": "Team Bridge",
 		"mobile.notifications.preferences.bridge_note": "Với mỗi tin nhắn riêng, nhóm hoặc kênh, mở menu chuông và chọn {all}, {mentions} hoặc {muted}.",
 		"mobile.notifications.preferences.bridge_system_off": "Thông báo Team Bridge đang tắt trong cài đặt Android, nên sẽ không có thông báo nào hiện trên điện thoại này.",
@@ -20692,6 +20809,15 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.agent_avatar.label": "智能体头像",
 		"mobile.asks.answer_label": "你对此问题的回答：{question}",
 		"mobile.asks.answer_placeholder": "你的回答",
+		"mobile.asks.arrival.announce": "{title}。{question}",
+		"mobile.asks.arrival.answer": "回答",
+		"mobile.asks.arrival.close": "关闭",
+		"mobile.asks.arrival.many_mixed": "{count, plural, other {# 个新问题}}",
+		"mobile.asks.arrival.many_same": "{count, plural, other {来自 {name} 的 # 个新问题}}",
+		"mobile.asks.arrival.one": "来自 {name} 的新问题",
+		"mobile.asks.arrival.one_unnamed": "新问题",
+		"mobile.asks.arrival.urgent": "紧急",
+		"mobile.asks.bar.may_be_out_of_date": "可能不是最新的",
 		"mobile.asks.chip.answered": "已回答",
 		"mobile.asks.chip.copied": "已复制 {id}",
 		"mobile.asks.chip.copy_label": "复制问题 ID {id}",
@@ -21473,6 +21599,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.notifications.permission.unsupported": "此版本不包含通知功能。",
 		"mobile.notifications.preferences.agent_heading": "智能体通知",
 		"mobile.notifications.preferences.agent_note": "关闭两种智能体通知，即可仅保留 Team Bridge 通知。",
+		"mobile.notifications.preferences.ask_haptic": "新问题时震动",
+		"mobile.notifications.preferences.ask_haptic_note": "应用打开时，有新问题到达会短震一下。不会发出声音。",
 		"mobile.notifications.preferences.bridge_heading": "Team Bridge",
 		"mobile.notifications.preferences.bridge_note": "在各私聊、群组或频道中，打开铃铛菜单，选择{all}、{mentions}或{muted}。",
 		"mobile.notifications.preferences.bridge_system_off": "Team Bridge 通知已在 Android 设置中关闭，因此此手机上不会显示任何通知。",

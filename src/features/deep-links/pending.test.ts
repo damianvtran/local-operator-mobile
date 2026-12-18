@@ -53,6 +53,21 @@ describe("pending destinations", () => {
 		expect(peekPendingDestination()?.kind).toBe("conversation");
 	});
 
+	it("carries the ask an ask push names, and none for any other push", () => {
+		noteConversationPush({
+			conversation: "handle-1",
+			computer: null,
+			askId: "a-3f07",
+		});
+		const held = peekPendingDestination();
+		if (held?.kind !== "conversation") throw new Error("unreachable");
+		expect(held.askId).toBe("a-3f07");
+		noteConversationPush({ conversation: "handle-1", computer: null });
+		const next = peekPendingDestination();
+		if (next?.kind !== "conversation") throw new Error("unreachable");
+		expect(next.askId).toBeNull();
+	});
+
 	it("replaces the latest of an equal rank", () => {
 		noteSessionLink("first");
 		noteSessionLink("second");

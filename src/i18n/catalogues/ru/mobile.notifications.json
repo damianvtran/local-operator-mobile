@@ -87,5 +87,7 @@
 	"mobile.notifications.detail.section_links": "Ссылки",
 	"mobile.notifications.detail.section_message": "Сообщение",
 	"mobile.notifications.category.approval_placeholder": "Одобрение Team Bridge",
-	"mobile.notifications.category.approval_summary": "Ещё %u — требуется одобрение"
+	"mobile.notifications.category.approval_summary": "Ещё %u — требуется одобрение",
+	"mobile.notifications.preferences.ask_haptic": "Вибрация при новом вопросе",
+	"mobile.notifications.preferences.ask_haptic_note": "Короткая вибрация, когда приходит вопрос и приложение открыто. Без звука."
 }

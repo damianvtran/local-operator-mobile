@@ -326,6 +326,18 @@ describe("nextActionableAsk (the walk after a settle, U1)", () => {
 		expect(nextActionableAsk(rows, "t2")?.ask_id).toBe("t1");
 	});
 
+	it("steps from the first of two waiting asks to the second, whichever order they are listed in", () => {
+		// The operator's inferred report (a-44e0 stayed unseen after a-1bec was
+		// answered) is NOT what this walk does: with two waiting asks the one not
+		// just settled is next. Synthetic ids a-1bec / a-44e0.
+		const rows = [ask({ ask_id: "a-1bec" }), ask({ ask_id: "a-44e0" })];
+		expect(nextActionableAsk(rows, "a-1bec")?.ask_id).toBe("a-44e0");
+		expect(nextActionableAsk([...rows].reverse(), "a-1bec")?.ask_id).toBe(
+			"a-44e0",
+		);
+		expect(nextActionableAsk(rows, "a-44e0")?.ask_id).toBe("a-1bec");
+	});
+
 	it("walks to the next OPEN ask before any lapsed one", () => {
 		const rows = [
 			ask({ ask_id: "t1", status: "timed_out" }),

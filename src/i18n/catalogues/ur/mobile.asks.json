@@ -48,5 +48,14 @@
 	"mobile.asks.chip.label_bare": "سوال {id}، {state}۔ دکھانے کے لیے فعال کریں۔",
 	"mobile.asks.chip.unknown_label": "سوال {id} اس سیشن کی فہرست میں نہیں ہے۔ یہ کسی دوسرے سیشن کا ہو سکتا ہے یا پرانا ہو چکا ہے۔",
 	"mobile.asks.chip.copy_label": "سوال کی شناخت {id} نقل کریں",
-	"mobile.asks.chip.copied": "نقل ہو گیا {id}"
+	"mobile.asks.chip.copied": "نقل ہو گیا {id}",
+	"mobile.asks.arrival.one": "{name} کی طرف سے نیا سوال",
+	"mobile.asks.arrival.one_unnamed": "نیا سوال",
+	"mobile.asks.arrival.many_same": "{count, plural, one {{name} کی طرف سے # نیا سوال} other {{name} کی طرف سے # نئے سوالات}}",
+	"mobile.asks.arrival.many_mixed": "{count, plural, one {# نیا سوال} other {# نئے سوالات}}",
+	"mobile.asks.arrival.urgent": "فوری",
+	"mobile.asks.arrival.answer": "جواب دیں",
+	"mobile.asks.arrival.close": "بند کریں",
+	"mobile.asks.arrival.announce": "{title}۔ {question}",
+	"mobile.asks.bar.may_be_out_of_date": "پرانا ہو سکتا ہے"
 }

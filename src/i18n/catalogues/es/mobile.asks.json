@@ -48,5 +48,14 @@
 	"mobile.asks.chip.label_bare": "Pregunta {id}, {state}. Activa para mostrarla.",
 	"mobile.asks.chip.unknown_label": "La pregunta {id} no está en la lista de esta sesión. Puede pertenecer a otra sesión o haber caducado.",
 	"mobile.asks.chip.copy_label": "Copiar el id de la pregunta {id}",
-	"mobile.asks.chip.copied": "Copiado {id}"
+	"mobile.asks.chip.copied": "Copiado {id}",
+	"mobile.asks.arrival.one": "Nueva pregunta de {name}",
+	"mobile.asks.arrival.one_unnamed": "Nueva pregunta",
+	"mobile.asks.arrival.many_same": "{count, plural, one {# nueva pregunta de {name}} many {# nuevas preguntas de {name}} other {# nuevas preguntas de {name}}}",
+	"mobile.asks.arrival.many_mixed": "{count, plural, one {# nueva pregunta} many {# nuevas preguntas} other {# nuevas preguntas}}",
+	"mobile.asks.arrival.urgent": "Urgente",
+	"mobile.asks.arrival.answer": "Responder",
+	"mobile.asks.arrival.close": "Cerrar",
+	"mobile.asks.arrival.announce": "{title}. {question}",
+	"mobile.asks.bar.may_be_out_of_date": "puede no estar al día"
 }

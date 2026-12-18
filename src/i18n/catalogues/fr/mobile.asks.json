@@ -48,5 +48,14 @@
 	"mobile.asks.chip.label_bare": "Question {id}, {state}. Activez pour l'afficher.",
 	"mobile.asks.chip.unknown_label": "La question {id} n'est pas dans la liste de cette session. Elle appartient peut-être à une autre session ou a été purgée.",
 	"mobile.asks.chip.copy_label": "Copier l'identifiant de la question {id}",
-	"mobile.asks.chip.copied": "Copié {id}"
+	"mobile.asks.chip.copied": "Copié {id}",
+	"mobile.asks.arrival.one": "Nouvelle question de {name}",
+	"mobile.asks.arrival.one_unnamed": "Nouvelle question",
+	"mobile.asks.arrival.many_same": "{count, plural, one {# nouvelle question de {name}} many {# nouvelles questions de {name}} other {# nouvelles questions de {name}}}",
+	"mobile.asks.arrival.many_mixed": "{count, plural, one {# nouvelle question} many {# nouvelles questions} other {# nouvelles questions}}",
+	"mobile.asks.arrival.urgent": "Urgent",
+	"mobile.asks.arrival.answer": "Répondre",
+	"mobile.asks.arrival.close": "Fermer",
+	"mobile.asks.arrival.announce": "{title}. {question}",
+	"mobile.asks.bar.may_be_out_of_date": "peut ne pas être à jour"
 }

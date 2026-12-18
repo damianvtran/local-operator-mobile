@@ -198,5 +198,41 @@
 	"mobile.asks.chip.copied": {
 		"role": "status",
 		"note": "Toast confirming an ask id was copied to the clipboard. {id} is the ask id such as a-745e, never translated. No final full stop."
+	},
+	"mobile.asks.arrival.one": {
+		"role": "heading",
+		"note": "First line of the banner that drops in at the top of the screen when ONE new question arrives from a named conversation. {name} is the conversation's name (user text; do not translate). Sentence case, no final full stop."
+	},
+	"mobile.asks.arrival.one_unnamed": {
+		"role": "heading",
+		"note": "First line of the arrival banner when one new question arrives and its conversation has no name yet. Sentence case, no final full stop."
+	},
+	"mobile.asks.arrival.many_same": {
+		"role": "heading",
+		"note": "First line of the arrival banner when several questions arrive within a few seconds from the SAME conversation. {count} is 2 or more; {name} is the conversation's name (user text). Plural arms per language."
+	},
+	"mobile.asks.arrival.many_mixed": {
+		"role": "heading",
+		"note": "First line of the arrival banner when several questions arrive within a few seconds from DIFFERENT conversations. {count} is 2 or more. Plural arms per language."
+	},
+	"mobile.asks.arrival.urgent": {
+		"role": "meta",
+		"note": "Small tag beside the arrival banner's first line when the new question is marked urgent. One word, sentence case."
+	},
+	"mobile.asks.arrival.answer": {
+		"role": "button",
+		"note": "The banner's one button: opens the conversation with the questions sheet on the new question. Imperative verb, sentence case, no final full stop. Also its accessibility label."
+	},
+	"mobile.asks.arrival.close": {
+		"role": "button",
+		"note": "Screen-reader action name that closes the arrival banner (sighted readers swipe it up). The question stays waiting. One word."
+	},
+	"mobile.asks.arrival.announce": {
+		"role": "status",
+		"note": "What a screen reader says when the arrival banner appears: the banner's first line, then the question's text. {title} already ends without a full stop; {question} is the agent's text (do not translate). Keep the two as separate sentences."
+	},
+	"mobile.asks.bar.may_be_out_of_date": {
+		"role": "status",
+		"note": "Small lowercase note on the one-line questions bar above the composer while the connection to the computer is down: the count shown may not be current. Also appended to the bar's accessibility label after the count sentence."
 	}
 }

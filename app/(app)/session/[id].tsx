@@ -31,12 +31,18 @@ import {
 } from "@/features/home/picker-model";
 import { useStartup } from "@/features/new-session/use-startup";
 import { activityCounts } from "@/features/session/activity-counts";
+import { useAskBarStale } from "@/features/session/ask-bar-stale";
 import { askChipFacts } from "@/features/session/ask-chip";
 import {
 	AskChipDrawnContext,
 	AskChipHostContext,
 	useAskChipHostValue,
 } from "@/features/session/ask-chip-host";
+import {
+	ASK_OPEN_PRESS_WAIT_MS,
+	requestAskOpen,
+} from "@/features/session/ask-open-request";
+import { askWatch, useAskPulse } from "@/features/session/ask-watch-live";
 import {
 	askMoreRowLabel,
 	blockingPending,
@@ -539,25 +545,28 @@ function Session() {
 			: storedModel.settingsError === "effort"
 				? t("mobile.session.chip.effort_change_failed")
 				: null;
-	/** The composer's field, so the asks sheet's auto-open can READ focus at the
-	 *  moment it decides (focus is not React state). */
+	/** The composer's field, handed to the More sheet. */
 	const composerFieldRef = useRef<TextInput | null>(null);
-	/** The asks sheet's visibility. Opened by the reader from the bar, and ALSO by
-	 *  default when the conversation is opened with questions already waiting
-	 *  (`asks-open-policy.ts` — §5.0 narrowed: an ask ARRIVING still never forces
-	 *  it, a conversation being OPENED does). */
-	const asksSheet = useAsksSheet({
-		sessionId,
-		fieldRef: composerFieldRef,
-		draft: composer.draft,
-		draftReady: composer.draftReady,
-		attachments: composer.images.length,
-		dictating: composer.voice.phase !== "idle",
-		otherSheetOpen: runSettingsOpen || folderOpen,
-	});
-	/* The asks sheet auto-opens on a conversation opened with questions waiting;
-	 *  a remote relay that forwards no ask op must not open a sheet of answer
-	 *  controls (R1-1/U2). */
+	/** The asks sheet's visibility. Opened only by the reader: the bar, a chip, the
+	 *  More sheet's Questions row, or the arrival banner's Answer / a tapped ask
+	 *  push (`ask-open-request.ts`). It never opens because a conversation was
+	 *  entered or a question arrived (operator ruling 2026-12-17). A remote relay
+	 *  that forwards no ask op must not open a sheet of answer controls (R1-1/U2). */
+	const asksSheet = useAsksSheet({ sessionId, answerable: asksAnswerable });
+	const askPulse = useAskPulse(sessionId);
+	/* "May be out of date" only after a real not-live grace (not on every cold
+	 *  mount / hydrated frame), and the bar is pressable either way: a press while
+	 *  the conversation is not live refreshes the asks and HOLDS the open until it
+	 *  is (`ask-open-request`, 30 s), instead of doing nothing. */
+	const askBarStale = useAskBarStale(focused && !runtime.turnActionsReady);
+	const openAsksFromBar = useCallback(() => {
+		if (asksAnswerable) {
+			asksSheet.open();
+			return;
+		}
+		void askWatch.refresh();
+		requestAskOpen(sessionId, null, Date.now(), ASK_OPEN_PRESS_WAIT_MS);
+	}, [asksAnswerable, asksSheet.open, sessionId]);
 	const asksOpen = asksSheet.visible && asksAnswerable;
 
 	/** The asks the sheet last READ (`GET /api/asks`). Kept for the ask-id chips
@@ -2010,9 +2019,14 @@ function Session() {
 					<AskBar
 						/* Withheld when the relay forwards no ask op: the bar's only
 						 *  act is opening a sheet of answer controls (R1-1/U2). */
-						asks={asksAnswerable ? projection?.asks : undefined}
-						onOpen={asksSheet.open}
-						barRef={asksSheet.barRef}
+						asks={
+							controlPolicy.allows("ask_respond") ? projection?.asks : undefined
+						}
+						onOpen={openAsksFromBar}
+						pulse={askPulse}
+						/* Kept, not hidden, while the conversation is not live: a waiting
+						 *  question must not vanish because the phone lost signal. */
+						stale={askBarStale}
 					/>
 					{!find.barVisible || reply ? (
 						<InlineReplyBar replies={replies} busy={replyBusy} />
@@ -2496,15 +2510,14 @@ function Session() {
 				canSettle={runtime.canActOnVisit}
 				initialOpenAsk={asksSheet.initialOpenAsk}
 				frameRows={asksAnswerable ? asksSheet.frameRows : null}
-				onReadFailed={asksSheet.readFailed}
 				/* The queue's own read, back to the screen: the ask-id chips in the
 				   prose resolve an id against what this sheet can show — the one
 				   place a WITHDRAWN ask is named at all. */
 				onRows={setSheetAskRows}
 				client={runtime.source.endpoints}
 				currentSessionId={sessionId}
-				onOpenConversation={(target, askIds) => {
-					asksSheet.leave(target, askIds);
+				onOpenConversation={(target) => {
+					asksSheet.leave();
 					openTopLevel(sessionTarget(target));
 				}}
 			/>

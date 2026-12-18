@@ -219,7 +219,7 @@ describe("the session screen reads the one control policy", () => {
 		expect(screen).not.toContain("<SlashSheet");
 		expect(SESSION).toContain("slashRefusal:");
 		expect(SESSION).toContain(
-			"asks={asksAnswerable ? projection?.asks : undefined}",
+			'controlPolicy.allows("ask_respond") ? projection?.asks : undefined',
 		);
 		expect(SESSION).toContain(
 			"const asksOpen = asksSheet.visible && asksAnswerable;",

@@ -154,7 +154,9 @@ const NAMESPACES = [
 		// review remediation = 37), counted over the en JSON.
 		// +13 ask-id chips: the eight state words, the two chip labels, the
 		// not-found sentence, the copy label and the copied toast (37 + 13 = 50).
-		expected: 50,
+		// +9 the arrival banner (`arrival.*`: three titles + unnamed, Urgent, Answer,
+		// Close, the announcement) and the bar's `bar.may_be_out_of_date` (50 + 9 = 59).
+		expected: 59,
 	},
 	{
 		name: "mobile.oauth",
@@ -321,7 +323,8 @@ const NAMESPACES = [
 		// feat/needs-you-section: +4 Needs-you iOS category summary/placeholder
 		// and Android high-importance channel name/description (83 + 4 = 87).
 		// feat/bridge-crossing: +2 tb.approval iOS category placeholder and summary (87 + 2 = 89).
-		expected: 89,
+		// +2 the arrival buzz switch and its note (`preferences.ask_haptic*`): 89 + 2 = 91.
+		expected: 91,
 	},
 	{
 		name: "mobile.session",
@@ -715,6 +718,10 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Screen-reader row name `{name}, agent`: the name is a display name (never translated) and « agent » is the French noun for a software agent (as mobile.team_bridge.profile.badge_agent), so the French line is spelled as the English one.",
 		"mobile.home.identity.row_agent_described":
 			"`{name}, agent. {description}`: both arguments are relay-supplied display text (never translated) and « agent » is the French noun, as in mobile.home.identity.row_agent; the template carries no other prose.",
+		"mobile.asks.arrival.urgent":
+			"« Urgent » is the French word for the arrival banner's priority tag, spelled as in English, matching mobile.asks.urgent; identical spelling is a genuine cognate, not an English fallback.",
+		"mobile.asks.arrival.announce":
+			"Placeholder-only template `{title}. {question}`: both arguments are already-localized banner text and the agent's own words, and the separating full stop is the same in French; there is no prose to translate.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
 		"mobile.team_bridge.crossing.member_with_org":
@@ -837,6 +844,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"terminal is the Spanish noun for the terminal (the TUI surface word inside «Operador (terminal)»); identical spelling is idiomatic, not an English fallback.",
 		"mobile.team_bridge.alert.visual_threshold_summary":
 			"Placeholder-only screen-reader template `{title}: {summary}`: both arguments are already-localized or vendor display text separated by a colon; there is no English prose to translate.",
+		"mobile.asks.arrival.announce":
+			"Placeholder-only template `{title}. {question}`: both arguments are already-localized banner text and the agent's own words, and the separating full stop is the same in Spanish; there is no prose to translate.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
 		"mobile.team_bridge.crossing.member_with_org":
@@ -914,6 +923,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Local Operator is the product name, kept in Latin script in every locale (glossary: never translated); audited as required in the M2 expression-literal wave.",
 		"mobile.team_bridge.alert.visual_threshold_summary":
 			"Placeholder-only screen-reader template `{title}: {summary}`: both arguments are already-localized or vendor display text separated by a colon; there is no English prose to translate.",
+		"mobile.asks.arrival.announce":
+			"Placeholder-only template `{title}. {question}`: both arguments are already-localized banner text and the agent's own words, and the separating full stop is the same in Russian; there is no prose to translate.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
 		"mobile.team_bridge.crossing.member_with_org":
@@ -963,6 +974,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"terminal is the loanword Vietnamese UIs use for the command-line terminal (the TUI surface word inside “Người điều hành (terminal)”); identical spelling is idiomatic, not an English fallback.",
 		"mobile.team_bridge.alert.visual_threshold_summary":
 			"Placeholder-only screen-reader template `{title}: {summary}`: both arguments are already-localized or vendor display text separated by a colon; there is no English prose to translate.",
+		"mobile.asks.arrival.announce":
+			"Placeholder-only template `{title}. {question}`: both arguments are already-localized banner text and the agent's own words, and the separating full stop is the same in Vietnamese; there is no prose to translate.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
 		"mobile.team_bridge.crossing.member_with_org":

@@ -354,5 +354,13 @@
 	"mobile.notifications.category.approval_summary": {
 		"role": "meta",
 		"note": "Summary line iOS writes under a stack of grouped Team Bridge Crossing approval notifications on the lock screen and in Notification Centre. Keep the literal %u exactly once: iOS replaces it with the number of OTHER notifications in the stack (1 or more). Phrase it so it reads correctly for any number, e.g. \"3 more waiting for approval\". No other % sequences, no final full stop."
+	},
+	"mobile.notifications.preferences.ask_haptic": {
+		"role": "button",
+		"note": "Settings › Notifications, a switch row (on by default): the phone gives one short buzz when a new question arrives while the app is open. Short; sentence case; no final full stop."
+	},
+	"mobile.notifications.preferences.ask_haptic_note": {
+		"role": "help",
+		"note": "Dim help line under the 'Haptic on new question' switch. Plain and honest: the buzz happens only while the app is in front, and it never plays a sound."
 	}
 }

@@ -34,6 +34,7 @@ export function useSampleAccess() {
 	const [preferences, setPreferences] = useState<NotificationPreferences>({
 		enabled: true,
 		completions: true,
+		askHaptic: true,
 		errors: true,
 		previews: true,
 		teamBridge: true,

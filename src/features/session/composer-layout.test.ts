@@ -161,7 +161,10 @@ describe("More's Questions row (build 753: no bar for timed-out asks)", () => {
 		expect(flat).toContain(
 			"? null : { value: label, onOpen: asksSheet.open };",
 		);
-		expect(flat).toContain("onOpen={asksSheet.open}");
+		/* The bar's press is the same sheet when the conversation is live; when it
+		 * is not, it holds the open request instead of being a dead control. */
+		expect(flat).toContain("onOpen={openAsksFromBar}");
+		expect(flat).toContain("if (asksAnswerable) { asksSheet.open(); return; }");
 	});
 });
 describe("the above-composer stack (relay above-composer.spacing)", () => {

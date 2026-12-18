@@ -467,6 +467,22 @@ export const NotificationsSection = () => {
 					) : null}
 				</View>
 			) : null}
+			{/* The arrival buzz is this phone's own, so it does not wait on the OS
+			 *  permission above: a reader who muted every push can still keep or
+			 *  drop the one tap on the shoulder a new question gives. */}
+			{preferencesHydrated ? (
+				<View className="gap-1">
+					<SwitchRow
+						label={t("mobile.notifications.preferences.ask_haptic")}
+						value={preferences.askHaptic}
+						onChange={(askHaptic) => void onPreference({ askHaptic })}
+						testID={CONTROL.settingsNotificationsAskHaptic}
+					/>
+					<Text className="text-body-sm text-ink-dim">
+						{t("mobile.notifications.preferences.ask_haptic_note")}
+					</Text>
+				</View>
+			) : null}
 			{registrationCopy !== null ? (
 				<Text
 					className="text-body-sm text-ink-muted"
