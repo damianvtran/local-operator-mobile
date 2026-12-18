@@ -88,7 +88,7 @@ describe("build389 persistent field and context", () => {
 		 *  between attach and the mic/send cluster — now as icon controls. */
 		const zone = COMPOSER.slice(
 			COMPOSER.indexOf("const controlZone = ("),
-			COMPOSER.indexOf("const clearDraft ="),
+			COMPOSER.indexOf("const clearDraftNow ="),
 		);
 		expect(zone).toContain("className={COMPOSER_CHIP_ZONE}");
 		expect(zone).toContain("testID={folder.testID}");
@@ -116,9 +116,9 @@ describe("build389 persistent field and context", () => {
 			folderRow,
 		);
 		expect(COMPOSER).not.toContain("CONTROL.composerContextEffort");
-		/* Seven: the new-chat target or live-team row leads More, rendered
-		 *  only when the host passes `identityRow`. */
-		expect(sheet.match(/<ContextRow\b/g) ?? []).toHaveLength(7);
+		/* Eight: the new-chat target or live-team row leads More, rendered
+		 *  only when the host passes `identityRow`, and Clear closes it. */
+		expect(sheet.match(/<ContextRow\b/g) ?? []).toHaveLength(8);
 		expect(sheet.indexOf("CONTROL.composerContextIdentity")).toBeLessThan(
 			folderRow,
 		);
@@ -574,7 +574,7 @@ describe("the card's icon controls (issue #325)", () => {
 	);
 	const zone = code.slice(
 		code.indexOf("const controlZone = ("),
-		code.indexOf("const clearDraft ="),
+		code.indexOf("const clearDraftNow ="),
 	);
 
 	it("feeds the plan the zone's own width and the trailing slot's occupant", () => {
@@ -590,7 +590,7 @@ describe("the card's icon controls (issue #325)", () => {
 		expect(plan).toContain("moreRows,");
 		/* More is shown for its own rows or a displaced control, never empty. */
 		expect(code).toContain(
-			"const moreRows = !!onOpenQueue || moreHasRows({ context: !!contextLabel, cost: !!costLabel, queued: queuedCount, questions: questions !== null, identity: identityRow !== null, });",
+			"const moreRows = !!onOpenQueue || moreHasRows({ context: !!contextLabel, cost: !!costLabel, queued: queuedCount, questions: questions !== null, identity: identityRow !== null, clear: canClear, });",
 		);
 		expect(code).toContain(
 			"const queuedChip = onOpenQueue ? null : queuedChipFor(dictationLargeText, null);",
@@ -914,35 +914,59 @@ describe("the interrupted-turn retry prompt", () => {
 	});
 });
 
-describe("Clear draft is a trailing icon on the field row (visual audit D7)", () => {
+describe("Clear draft lives in More, with a 5 s Undo inside the empty field (operator, 2026-12-18)", () => {
 	const code = stripComments(COMPOSER).replace(/\s+/g, " ");
 
-	it("is an icon button with the accessible name kept, shown only with a draft", () => {
-		const clear = code.slice(
-			code.indexOf("const clearDraft ="),
-			code.indexOf("const compactReceipt = ("),
+	it("is a row in the More sheet, shown only with something to clear, with the accessible name kept", () => {
+		const sheet = code.slice(
+			code.indexOf("<Sheet visible={contextOpen}"),
+			code.indexOf("</Sheet>", code.indexOf("<Sheet visible={contextOpen}")),
 		);
-		expect(clear).toContain(
-			"onClearDraft && (draft.length > 0 || images.length > 0) ? ( <IconButton",
+		expect(sheet).toContain("{canClear ? ( <ContextRow");
+		expect(sheet).toContain('label={t("mobile.composer_input.clear_draft")}');
+		expect(sheet).toContain("testID={CONTROL.composerContextClear}");
+		expect(code).toContain(
+			"const canClear = !!onClearDraft && (draft.length > 0 || images.length > 0);",
 		);
-		expect(clear).toContain(
-			'accessibilityLabel={t("mobile.composer_input.clear_draft")}',
-		);
-		expect(clear).toContain("testID={CONTROL.composerClearDraft}");
-		expect(clear).toContain("<X ");
 	});
 
-	it("sits after the field in the field row, not in the extras above it", () => {
-		const extras = code.slice(
-			code.indexOf("const extras = ("),
-			code.indexOf("const queuedChip ="),
+	it("no longer paints a ✕ beside the field", () => {
+		expect(code).not.toContain("composerClearDraft");
+		expect(code).not.toContain("{clearDraft}");
+		expect(code).not.toContain("const clearDraft =");
+	});
+
+	it("keeps the keyboard-down behaviour of the old ✕ and snapshots text and images for Undo", () => {
+		const clear = code.slice(
+			code.indexOf("const clearDraftNow ="),
+			code.indexOf("const undoClearNow ="),
 		);
-		expect(extras).not.toContain("composerClearDraft");
-		const row = code.slice(
-			code.indexOf("testID={CONTROL.composerInput}"),
-			code.indexOf("{dictationRow}"),
+		expect(clear).toContain(
+			"setUndoClear(onRestoreDraft ? { text: draft, images } : null)",
 		);
-		expect(row).toContain("{clearDraft}");
-		expect(code.match(/\{clearDraft\}/g) ?? []).toHaveLength(1);
+		expect(clear).toContain("onClearDraft();");
+		expect(clear).toContain("Keyboard.dismiss();");
+	});
+
+	it("draws Undo inside the field's own box, for 5 s, and ends it on focus, typing or an attachment", () => {
+		expect(code).toContain("const CLEAR_UNDO_MS = 5000;");
+		expect(code).toContain(
+			"undoClear !== null && draft.length === 0 && images.length === 0 && !focused",
+		);
+		/* One mount, inside the field wrapper (before the pill's tap catcher). */
+		expect(code.match(/\{clearUndo\}/g) ?? []).toHaveLength(1);
+		expect(code.indexOf("{clearUndo}")).toBeLessThan(
+			code.indexOf("testID={CONTROL.composerPillField}"),
+		);
+		expect(code).toContain("onRestoreDraft(undoClear.text, undoClear.images)");
+	});
+
+	it("is wired by every host that clears", () => {
+		for (const path of [
+			"app/(app)/session/[id].tsx",
+			"src/features/session/components/subagent-pane.tsx",
+			"src/features/sample/session.tsx",
+		])
+			expect(read(path), path).toContain("onRestoreDraft=");
 	});
 });

@@ -28,5 +28,8 @@
 	"mobile.composer_input.voice.send_now": "Finish and send",
 	"mobile.composer_input.voice.sending": "Transcribing, then sending",
 	"mobile.composer_input.voice.recording": "Recording",
-	"mobile.composer_input.voice.transcribing": "Transcribing"
+	"mobile.composer_input.voice.transcribing": "Transcribing",
+	"mobile.composer_input.draft_cleared": "Draft cleared",
+	"mobile.composer_input.undo_clear": "Undo",
+	"mobile.composer_input.draft_restored": "Draft restored"
 }

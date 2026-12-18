@@ -714,6 +714,7 @@ export const SubagentPane = ({
 								composer.clearUnsentDraft();
 								child.clearError();
 							}}
+							onRestoreDraft={composer.restoreDraft}
 							onDismissError={() => {
 								composer.dismissError();
 								child.clearError();

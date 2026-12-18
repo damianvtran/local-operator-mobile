@@ -547,6 +547,24 @@ describe("a failed transcription's error line clears itself", () => {
 	});
 });
 
+describe("Undo after Clear puts back the text and the photos", () => {
+	it("restoreDraft returns exactly what clearUnsentDraft took", async () => {
+		const { client } = fakeClient();
+		await mount(client, "keep this thought");
+		const photo = { mime_type: "image/png", data_b64: "Yg==" };
+		await act(async () => c().addImage(photo));
+		const text = c().draft;
+		const taken = c().images;
+		expect(taken).toEqual([photo]);
+		await act(async () => c().clearUnsentDraft());
+		expect(c().draft).toBe("");
+		expect(c().images).toEqual([]);
+		await act(async () => c().restoreDraft(text, taken));
+		expect(c().draft).toBe("keep this thought");
+		expect(c().images).toEqual([photo]);
+	});
+});
+
 describe("inline replies in the primary composer", () => {
 	const photo = { mime_type: "image/png", data_b64: "Yg==" };
 	const prompt = "/compact $report";

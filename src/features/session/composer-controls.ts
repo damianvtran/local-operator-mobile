@@ -49,7 +49,11 @@ export const moreHasRows = (input: {
 	queued: number;
 	questions: boolean;
 	identity: boolean;
+	/** There is a draft or an attachment to clear: Clear lives in More, not on
+	 *  the field row (it was a ✕ beside the field, a mis-tap away from Send). */
+	clear: boolean;
 }): boolean =>
+	input.clear ||
 	input.context ||
 	input.cost ||
 	input.queued > 0 ||

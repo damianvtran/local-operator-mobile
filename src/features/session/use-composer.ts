@@ -128,6 +128,8 @@ export interface ComposerState {
 	clearImages: () => void;
 	/** Explicit editor-only actions: never discard a retained instruction or queue. */
 	clearUnsentDraft: () => void;
+	/** Puts back a draft and its attachments that Clear just took (the Undo). */
+	restoreDraft: (text: string, images: PromptImage[]) => void;
 	dismissError: () => void;
 	/** Opens the chosen attach source and adds the picked image. A cancel adds
 	 *  nothing and says nothing; a failed read says so on the composer's error
@@ -1622,6 +1624,14 @@ export const useComposer = (input: {
 			/* The × is the reader's own deletion, so a resting dictation line ends
 			 * with the draft it sat under (issue #323; round 1, D1/Q1). */
 			clearDictationOutcome();
+		},
+		restoreDraft: (text, restored) => {
+			if (reply) {
+				editDraft(text);
+				return;
+			}
+			setDraft(text);
+			setImages(restored);
 		},
 		dismissError: () => setError(null),
 		attach,

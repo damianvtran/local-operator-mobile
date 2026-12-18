@@ -191,7 +191,7 @@ describe("the composer's glass wiring", () => {
 		expect(COMPOSER).not.toContain("<ChromeGroup");
 		const zone = COMPOSER.slice(
 			COMPOSER.indexOf("const controlZone = ("),
-			COMPOSER.indexOf("const clearDraft ="),
+			COMPOSER.indexOf("const compactReceipt = ("),
 		);
 		expect(zone).not.toMatch(/glass=\{glass\}/);
 		expect(zone).not.toContain("<ChromeSurface");

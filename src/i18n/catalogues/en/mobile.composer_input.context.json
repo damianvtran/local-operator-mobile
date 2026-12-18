@@ -118,5 +118,17 @@
 	"mobile.composer_input.voice.transcribing": {
 		"role": "status",
 		"note": "Accessible label of the group shown while a voice take is being turned into text. Read by screen readers; not drawn as a word. No final full stop."
+	},
+	"mobile.composer_input.draft_cleared": {
+		"role": "status",
+		"note": "Short line shown inside the empty message field for 5 seconds after the reader cleared their draft, beside the Undo action. No final full stop."
+	},
+	"mobile.composer_input.undo_clear": {
+		"role": "button",
+		"note": "Action beside the 'Draft cleared' line: puts back the cleared text and attachments. One word. No final full stop."
+	},
+	"mobile.composer_input.draft_restored": {
+		"role": "status",
+		"note": "Announced to screen readers after Undo has put the cleared draft back. No final full stop."
 	}
 }

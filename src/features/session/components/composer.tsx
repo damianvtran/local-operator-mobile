@@ -24,6 +24,7 @@ import {
 	useState,
 } from "react";
 import {
+	AccessibilityInfo,
 	ActivityIndicator,
 	Image,
 	Keyboard,
@@ -206,6 +207,9 @@ const AttachmentThumbnail = memo(function AttachmentThumbnail({
 /** The outcome lines the status row can rest on, and whether the row is showing a
  *  LIVE dictation (a phase) rather than a settled outcome. Both are read from the
  *  machine's own snapshot; the row is one height either way (design §2.5 D3). */
+/** How long the Undo that follows Clear stays in the empty field. */
+const CLEAR_UNDO_MS = 5000;
+
 const rowIsLive = (phase: DictationState["phase"]): boolean => phase !== "idle";
 
 /** Out of the layout and out of sight, still in the accessibility tree: the
@@ -368,6 +372,9 @@ export type ComposerProps = ComposerMode & {
 	replyMode?: "field" | "review";
 	/** Clears only the unsent editor, never retained/queued instructions. */
 	onClearDraft?: () => void;
+	/** Puts back what Clear took (text and attachments) for the 5 s Undo. Absent,
+	 *  Clear offers no Undo. */
+	onRestoreDraft?: (text: string, images: PromptImage[]) => void;
 	/** Presentation only; the host must not discard any delivery record. */
 	onDismissError?: () => void;
 	onStop: () => void;
@@ -755,6 +762,7 @@ export const Composer = ({
 	voice = null,
 	onSend,
 	onClearDraft,
+	onRestoreDraft,
 	onDismissError,
 	onStop,
 	stopInert = false,
@@ -1133,6 +1141,11 @@ export const Composer = ({
 	const keyboard = useKeyboardFrame();
 	const keyboardVisible = keyboard.visible;
 	const [contextOpen, setContextOpen] = useState(false);
+	/* What Clear just took, for its Undo. */
+	const [undoClear, setUndoClear] = useState<{
+		text: string;
+		images: PromptImage[];
+	} | null>(null);
 	const ownField = useRef<TextInput>(null);
 	const inputRef = fieldRef ?? ownField;
 	const reducedMotion = useReducedMotion();
@@ -2171,6 +2184,7 @@ export const Composer = ({
 	 *  row) has no shape to take. `composerControlsPlan` decides who fits from
 	 *  the zone's width, which is `flex-1` between fixed siblings and so cannot
 	 *  feed itself; what does not fit becomes a row in More. */
+	const canClear = !!onClearDraft && (draft.length > 0 || images.length > 0);
 	// The queue sheet's host always has a count row, including at zero.
 	// This keeps More (and its neighbouring controls) in place across ACKs.
 	const moreRows =
@@ -2181,6 +2195,7 @@ export const Composer = ({
 			queued: queuedCount,
 			questions: questions !== null,
 			identity: identityRow !== null,
+			clear: canClear,
 		});
 	const queuedOnCard = queueOnCard && queuedCount > 0;
 	const controlsPlan = composerControlsPlan({
@@ -2320,32 +2335,79 @@ export const Composer = ({
 		</View>
 	);
 
-	/* D7: Clear is a small trailing ✕ at the end of the field row, shown only
-	 *  while there is something to clear. It was a centred text button at the
-	 *  top of the card, above the attachments, where it read as the card's
-	 *  title. Clearing also puts the keyboard down, so the card is back at its
-	 *  resting height in one press (the operator: "shrinks back once cleared").
-	 *  The host's `onClearDraft` clears the unsent editor only — never a
-	 *  retained instruction, an uncertainty row or the queue (#206). */
-	/* Not in the scroll-made pill, whose field row is attach · text · mic · action:
-	 *  the ✕ returns with the card. */
-	const clearDraft =
-		!shrunkPill && onClearDraft && (draft.length > 0 || images.length > 0) ? (
-			<IconButton
-				accessibilityLabel={t("mobile.composer_input.clear_draft")}
-				accessibilityHint={t("mobile.composer_input.clear_draft_hint")}
-				disabled={attaching || controls.clearBlocked}
-				onPress={() => {
-					onClearDraft();
-					inputRef.current?.blur();
-					Keyboard.dismiss();
-					setFocused(false);
-				}}
-				icon={({ color, size }) => <X color={color} size={size} />}
-				size={16}
-				testID={CONTROL.composerClearDraft}
-			/>
-		) : null;
+	/* Clear lives in More (the operator, 2026-12-18): a ✕ beside the field sat a
+	 *  mis-tap from Send and cost a draft. The host's `onClearDraft` clears the
+	 *  unsent editor only — never a retained instruction, an uncertainty row or
+	 *  the queue (#206). Clearing puts the keyboard down, so the card is back at
+	 *  its resting height in one press, and leaves a 5 s Undo INSIDE the now-empty
+	 *  field (a global toast cannot carry an action, and an overlay outside the
+	 *  dock gets no touches on Android), so nothing about the layout changes. */
+	const clearDraftNow = () => {
+		if (!onClearDraft) return;
+		setUndoClear(onRestoreDraft ? { text: draft, images } : null);
+		onClearDraft();
+		inputRef.current?.blur();
+		Keyboard.dismiss();
+		setFocused(false);
+	};
+	const undoClearNow = () => {
+		if (!undoClear || !onRestoreDraft) return;
+		onRestoreDraft(undoClear.text, undoClear.images);
+		setUndoClear(null);
+		AccessibilityInfo.announceForAccessibility(
+			t("mobile.composer_input.draft_restored"),
+		);
+	};
+	/* The Undo ends with anything that moves on: typing or an attachment (the
+	 *  draft is no longer the empty field it sat in), focus, or its 5 s. */
+	const undoShowing =
+		undoClear !== null && draft.length === 0 && images.length === 0 && !focused;
+	useEffect(() => {
+		if (undoClear === null) return;
+		if (!undoShowing) {
+			setUndoClear(null);
+			return;
+		}
+		const timer = setTimeout(() => setUndoClear(null), CLEAR_UNDO_MS);
+		return () => clearTimeout(timer);
+	}, [undoClear, undoShowing]);
+	useEffect(() => {
+		if (undoShowing)
+			AccessibilityInfo.announceForAccessibility(
+				t("mobile.composer_input.draft_cleared"),
+			);
+	}, [undoShowing]);
+	const clearUndo = undoShowing ? (
+		<View
+			pointerEvents="box-none"
+			style={{
+				position: "absolute",
+				top: 0,
+				bottom: 0,
+				start: 0,
+				end: 0,
+				flexDirection: "row",
+				alignItems: "center",
+				gap: 8,
+			}}
+		>
+			<Text className="text-body text-ink-muted" numberOfLines={1}>
+				{t("mobile.composer_input.draft_cleared")}
+			</Text>
+			<Pressable
+				accessibilityRole={ROLE.button}
+				accessibilityLabel={t("mobile.composer_input.undo_clear")}
+				hitSlop={8}
+				style={{ minHeight: TOUCH_FLOOR, justifyContent: "center" }}
+				onPress={undoClearNow}
+				testID={CONTROL.composerClearUndo}
+			>
+				<Text className="text-body font-medium text-accent">
+					{t("mobile.composer_input.undo_clear")}
+				</Text>
+			</Pressable>
+		</View>
+	) : null;
 
 	/* U3: short landscape used to collapse the strip to zero height, which took
 	 *  the queued count and the only context route with it. The compact row keeps
@@ -2887,6 +2949,7 @@ export const Composer = ({
 							</Text>
 						</View>
 					) : null}
+					{clearUndo}
 					{/* THE PILL'S TAP TARGET. The field is clipped to one line (24 pt at
 					 *  100 %), which is under the 44 pt floor, so a catcher covers the
 					 *  whole field row while the pill stands: a tap focuses the field
@@ -2916,7 +2979,6 @@ export const Composer = ({
 					) : null}
 				</View>
 				{shrunkPill && dictationInPlace ? dictationMiddle : null}
-				{clearDraft}
 				{presentation.expanded ? null : shrunkPill ? (
 					endCluster
 				) : (
@@ -3241,6 +3303,19 @@ export const Composer = ({
 							questions.onOpen();
 						}}
 						testID={CONTROL.composerContextQuestions}
+					/>
+				) : null}
+				{canClear ? (
+					<ContextRow
+						label={t("mobile.composer_input.clear_draft")}
+						value=""
+						accessibilityHint={t("mobile.composer_input.clear_draft_hint")}
+						disabled={attaching || controls.clearBlocked}
+						onPress={() => {
+							setContextOpen(false);
+							clearDraftNow();
+						}}
+						testID={CONTROL.composerContextClear}
 					/>
 				) : null}
 			</Sheet>

@@ -87,6 +87,7 @@ describe("composerControlsPlan (issue #325)", () => {
 			queued: 0,
 			questions: false,
 			identity: false,
+			clear: false,
 		};
 		expect(moreHasRows(none)).toBe(false);
 		const home = moreHasRows({ ...none, identity: true });
@@ -102,6 +103,8 @@ describe("composerControlsPlan (issue #325)", () => {
 			{ cost: true },
 			{ queued: 2 },
 			{ questions: true },
+			/* Clear lives in More now, so a draft alone is a reason for it. */
+			{ clear: true },
 		])
 			expect(moreHasRows({ ...none, ...own })).toBe(true);
 	});

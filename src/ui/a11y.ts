@@ -680,7 +680,8 @@ export const CONTROL = {
 	composerCompactDismiss: "composer-compact-dismiss",
 	composerRetry: "composer-retry",
 	/** Keep existing automation selectors stable when clearing only draft/presentation. */
-	composerClearDraft: "composer-clear-draft",
+	composerContextClear: "composer-context-clear",
+	composerClearUndo: "composer-clear-undo",
 	composerDismissError: "composer-dismiss-error",
 	/** The run-settings (model and effort) icon control. The id the model chip
 	 *  had, so a flow that pressed the model lever still finds it (issue #325). */
