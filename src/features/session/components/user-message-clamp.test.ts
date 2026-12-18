@@ -47,10 +47,9 @@ type HostProps = {
 		width?: number;
 		alignItems?: string;
 		justifyContent?: string;
-		borderRightWidth?: number;
-		borderBottomWidth?: number;
-		borderColor?: string;
-		transform?: { rotate: string }[];
+		color?: string;
+		size?: number;
+		strokeWidth?: number;
 	};
 	onLayout?: (event: { nativeEvent: { layout: { height: number } } }) => void;
 	onPress?: () => void;
@@ -110,6 +109,11 @@ vi.mock("react-native", () => ({
 	Pressable: host("Pressable"),
 	ScrollView: host("ScrollView"),
 	StyleSheet: { create: (v: unknown) => v, flatten: (v: unknown) => v },
+}));
+
+vi.mock("lucide-react-native", () => ({
+	ChevronDown: host("ChevronDown"),
+	ChevronUp: host("ChevronUp"),
 }));
 
 vi.mock("react-native-svg", () => ({
@@ -502,17 +506,33 @@ describe("the wrapper", () => {
 		expect(control()?.accessibilityLabel).toBe("Show less");
 	});
 
-	it("draws a subtle direction cue only while the message overflows", async () => {
-		const cue = () =>
-			rig.hosts.find((h) => h.host === "View" && h.props.style?.transform)
-				?.props.style;
+	it("draws quiet vertical artwork only while the message overflows", async () => {
 		await render();
 		await layOut(3);
-		expect(cue()).toBeUndefined();
+		expect(last("ChevronDown")).toHaveLength(0);
+		expect(last("ChevronUp")).toHaveLength(0);
+
 		await layOut(20);
-		expect(cue()?.transform).toEqual([{ rotate: "45deg" }]);
+		expect(last("ChevronDown")).toHaveLength(1);
+		expect(last("ChevronUp")).toHaveLength(0);
+		expect(last("ChevronDown")[0]?.props).toMatchObject({
+			size: 12,
+			strokeWidth: 1.5,
+			color: THEMES[0].colors["ink-muted"],
+			pointerEvents: "none",
+			"aria-hidden": true,
+		});
+
 		await press();
-		expect(cue()?.transform).toEqual([{ rotate: "225deg" }]);
+		expect(last("ChevronDown")).toHaveLength(0);
+		expect(last("ChevronUp")).toHaveLength(1);
+		expect(last("ChevronUp")[0]?.props).toMatchObject({
+			size: 12,
+			strokeWidth: 1.5,
+			color: THEMES[0].colors["ink-muted"],
+			pointerEvents: "none",
+			"aria-hidden": true,
+		});
 	});
 });
 

@@ -1494,7 +1494,6 @@ export default function Home({
 							<HeaderSessionTitle
 								title={adoptedTitle}
 								testID={CONTROL.homeSessionTitle}
-								accessibilityHint={t("mobile.sidebar.menu.open")}
 								brandMark={viewport.width >= 360 && effectiveScale < 1.5}
 								onPress={() => {
 									const row = rawSessions.find(

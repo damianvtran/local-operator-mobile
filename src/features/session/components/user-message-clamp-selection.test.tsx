@@ -38,6 +38,10 @@ vi.mock("react-native", async () => {
 		},
 	};
 });
+vi.mock("lucide-react-native", () => ({
+	ChevronDown: () => null,
+	ChevronUp: () => null,
+}));
 vi.mock("react-native-svg", () => ({
 	default: () => null,
 	Defs: () => null,

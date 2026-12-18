@@ -259,13 +259,11 @@ export function HeaderSessionTitle({
 	onPress,
 	testID,
 	brandMark = false,
-	accessibilityHint,
 }: {
 	title: string;
 	onPress: () => void;
 	testID: string;
 	brandMark?: boolean;
-	accessibilityHint?: string;
 }) {
 	const { effectiveScale } = useTextScale();
 	const [nameWidth, setNameWidth] = useState(0);
@@ -273,7 +271,6 @@ export function HeaderSessionTitle({
 		<Pressable
 			accessibilityRole={ROLE.button}
 			accessibilityLabel={title}
-			accessibilityHint={accessibilityHint}
 			onPress={onPress}
 			testID={testID}
 			className="min-w-0 flex-1 flex-row items-center gap-2 rounded-md border border-border-control px-3"

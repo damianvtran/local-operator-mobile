@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronUp } from "lucide-react-native";
 import {
 	type RefObject,
 	useCallback,
@@ -245,34 +246,22 @@ export const UserMessageClamp = ({
 	);
 };
 
-/** A small, decorative direction cue at the clamp's bottom edge. It is drawn
- * with the kit's Views rather than another icon dependency, and stays out of
- * the accessibility tree: the adjacent Show more / Show less button owns the
- * accessible name and keyboard action. */
+/** A small, decorative direction cue at the clamp's bottom edge. The kit's
+ * existing vertical glyphs avoid physical CSS borders, so the artwork has no
+ * reading-direction edge to flip in RTL. It stays out of the accessibility
+ * tree: the adjacent Show more / Show less button owns the accessible name and
+ * keyboard action. */
 const OverflowChevron = ({ expanded }: { expanded: boolean }) => {
 	const { active } = useTheme();
+	const Icon = expanded ? ChevronUp : ChevronDown;
 	return (
-		<View
+		<Icon
+			size={12}
+			strokeWidth={1.5}
+			color={active.colors["ink-muted"]}
 			pointerEvents="none"
 			aria-hidden
-			style={{
-				width: 12,
-				height: 12,
-				alignItems: "center",
-				justifyContent: "center",
-			}}
-		>
-			<View
-				style={{
-					width: 7,
-					height: 7,
-					borderRightWidth: 1.5,
-					borderBottomWidth: 1.5,
-					borderColor: active.colors["ink-muted"],
-					transform: [{ rotate: expanded ? "225deg" : "45deg" }],
-				}}
-			/>
-		</View>
+		/>
 	);
 };
 

@@ -26,6 +26,8 @@ const tsxUnder = (dir: string): string[] =>
 
 const BACK_TEXT_BUTTON =
 	/<Button[^>]*testID=\{CONTROL\.\w*Back\}|<Button[^>]*label="Back"/;
+const HOME_HEADER_IDENTITY =
+	/\{split \? null : (adoptedSessionId !== null && adoptedTitle\.length > 0) \? \( (<HeaderSessionTitle\b.*?\/>) \) : \( (<HeaderComputerChip\b.*?\/>) \)\}/;
 
 describe("D16: one back control", () => {
 	it("no screen draws Back as a text button", () => {
@@ -255,15 +257,26 @@ describe("D17: the Library has one scrolling type row", () => {
 
 describe("D12: one computer switcher on tablet", () => {
 	const home = flat(read("home/home.tsx"));
+	/* Match the WHOLE outer conditional, not just the presence of both controls:
+	 * either one escaping the `split ? null : …` arm must fail this guard. */
+	const headerIdentity = home.match(HOME_HEADER_IDENTITY);
 
-	it("hides the header chip in the split layout, where the pane has the switcher", () => {
-		expect(home).toContain(
-			"{split ? null : ( <HeaderComputerChip testID={CONTROL.computersButton}",
-		);
+	it("hides both header identity controls in split, where the pane has the switcher", () => {
+		expect(headerIdentity).not.toBeNull();
 		// The pane (always mounted in split) still carries the one switcher.
 		expect(read("sessions/conversations-pane.tsx")).toContain(
 			"<DrawerComputerRow",
 		);
+	});
+
+	it("keeps the phone's non-empty title and blank-title computer branches", () => {
+		expect(headerIdentity?.[1]).toBe(
+			"adoptedSessionId !== null && adoptedTitle.length > 0",
+		);
+		expect(headerIdentity?.[2]).toContain("title={adoptedTitle}");
+		expect(headerIdentity?.[2]).toContain("testID={CONTROL.homeSessionTitle}");
+		expect(headerIdentity?.[2]).not.toContain("accessibilityHint");
+		expect(headerIdentity?.[3]).toContain("testID={CONTROL.computersButton}");
 	});
 
 	it("keeps the bell on the trailing edge once the chip is gone", () => {

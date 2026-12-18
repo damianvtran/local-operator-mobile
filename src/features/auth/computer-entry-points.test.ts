@@ -354,7 +354,6 @@ describe("the Home header chip", () => {
 				title: "Late title",
 				onPress,
 				testID: titleId,
-				accessibilityHint: "Open",
 			}),
 		);
 		expect(host.texts).toContain("Late title");
@@ -368,7 +367,6 @@ describe("the Home header chip", () => {
 				title: "Renamed title",
 				onPress,
 				testID: titleId,
-				accessibilityHint: "Open",
 			}),
 		);
 		expect(host.texts).toContain("Renamed title");
