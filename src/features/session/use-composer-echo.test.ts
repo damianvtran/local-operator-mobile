@@ -1251,17 +1251,17 @@ it("keeps paste retry available after a null read, adds a second image, and reta
 	await mount(client, "image instructions");
 	const first = { mime_type: "image/png", data_b64: "iVBORw0KGgo=" };
 	const second = { mime_type: "image/jpeg", data_b64: "/9j/" };
-	/* Spied at `readImageFrom`, the hook's one entry into the attach sources since
-	 * the attach menu (PR #278) moved the source dispatch there (shared with the
-	 * home composer). `readImageFrom` reaches `pasteImage` through attach.ts's own
-	 * binding, which an export spy cannot see; the guarantee is unchanged: every
-	 * retry after a null read asks the clipboard again, as a paste. */
+	/* Spied at `readImagesFrom`, the hook's one entry into the attach sources
+	 * (shared with the home composer; it dispatches to `readImageFrom` for every
+	 * source but the library). The spy replaces the whole read, so it answers in
+	 * the read's own shape. The guarantee is unchanged: every retry after a null
+	 * read asks the clipboard again, as a paste. */
 	const read = vi
-		.spyOn(attachmentSources, "readImageFrom")
-		.mockResolvedValueOnce(null)
-		.mockResolvedValueOnce(first)
-		.mockResolvedValueOnce(second)
-		.mockResolvedValueOnce(second);
+		.spyOn(attachmentSources, "readImagesFrom")
+		.mockResolvedValueOnce({ images: [], notice: null })
+		.mockResolvedValueOnce({ images: [first], notice: null })
+		.mockResolvedValueOnce({ images: [second], notice: null })
+		.mockResolvedValueOnce({ images: [second], notice: null });
 	await act(async () => c().attach("paste", "offer"));
 	await settle();
 	expect(c().images).toEqual([]);
@@ -1271,13 +1271,148 @@ it("keeps paste retry available after a null read, adds a second image, and reta
 		await settle();
 	}
 	expect(read).toHaveBeenCalledTimes(4);
-	expect(read.mock.calls).toEqual([["paste"], ["paste"], ["paste"], ["paste"]]);
+	expect(read.mock.calls.map(([source]) => source)).toEqual([
+		"paste",
+		"paste",
+		"paste",
+		"paste",
+	]);
 	// Existing policy: an intentional repeat is a separate removable thumbnail,
 	// never silently deduplicated. The encoded envelope size is the admission bound.
 	expect(c().images).toEqual([first, second, second]);
 	expect(c().error).toBeNull();
 	expect(c().draft).toBe("image instructions");
 	expect(open).toHaveLength(0);
+});
+
+it("appends every photo of a multi-select library pick and shows the trim notice off the error line", async () => {
+	const { client } = handClient();
+	await mount(client, "photos");
+	const picked = [1, 2, 3].map((n) => ({
+		mime_type: "image/jpeg",
+		data_b64: `/9j/${n}`,
+	}));
+	const notice =
+		"Added 3 of 4 photos. A message holds up to 10; send these, then add the rest.";
+	const read = vi
+		.spyOn(attachmentSources, "readImagesFrom")
+		.mockResolvedValueOnce({ images: picked, notice });
+	await act(async () => c().attach("library"));
+	await settle();
+	expect(c().images).toEqual(picked);
+	expect(c().attachNotice).toBe(notice);
+	// Not a failure: the error channel (danger ink, assertive) stays empty.
+	expect(c().error).toBeNull();
+	// The hook hands the read a getter for the LATEST draft images, not a snapshot.
+	const [source, draft] = read.mock.calls[0] ?? [];
+	expect(source).toBe("library");
+	expect((draft as () => unknown[])()).toEqual(picked);
+});
+
+it("a library pick that adds nothing shows only the notice and leaves the draft's photos alone", async () => {
+	const { client } = handClient();
+	await mount(client, "photos");
+	const held = { mime_type: "image/jpeg", data_b64: "/9j/held" };
+	const notice = "A message holds up to 10 photos. Send this one first.";
+	vi.spyOn(attachmentSources, "readImagesFrom")
+		.mockResolvedValueOnce({ images: [held], notice: null })
+		.mockResolvedValueOnce({ images: [], notice });
+	await act(async () => c().attach("library"));
+	await settle();
+	expect(c().images).toEqual([held]);
+	expect(c().attachNotice).toBeNull();
+	await act(async () => c().attach("library"));
+	await settle();
+	expect(c().images).toEqual([held]);
+	expect(c().attachNotice).toBe(notice);
+	expect(c().error).toBeNull();
+});
+
+it("the photo-limit line ends with the photos it counted, a dismiss or a fresh attach press", async () => {
+	const { client } = handClient();
+	await mount(client, "photos");
+	const picked = [1, 2].map((n) => ({
+		mime_type: "image/jpeg",
+		data_b64: `/9j/${n}`,
+	}));
+	const notice = "Added 2 of 4 photos. The rest are too big for one message.";
+	vi.spyOn(attachmentSources, "readImagesFrom")
+		.mockResolvedValueOnce({ images: picked, notice })
+		.mockResolvedValueOnce({ images: [], notice })
+		.mockResolvedValueOnce({ images: [], notice: null })
+		.mockResolvedValueOnce({ images: [], notice });
+	await act(async () => c().attach("library"));
+	await settle();
+	expect(c().attachNotice).toBe(notice);
+	// D3: removing a photo retires a line that described the old count.
+	await act(async () => c().removeImage(0));
+	expect(c().attachNotice).toBeNull();
+	await act(async () => c().attach("library"));
+	await settle();
+	expect(c().attachNotice).toBe(notice);
+	await act(async () => c().dismissAttachNotice());
+	expect(c().attachNotice).toBeNull();
+	// The next attach press clears the line before its own read settles.
+	await act(async () => c().attach("library"));
+	await settle();
+	expect(c().attachNotice).toBeNull();
+	await act(async () => c().attach("library"));
+	await settle();
+	expect(c().attachNotice).toBe(notice);
+	await act(async () => c().clearImages());
+	expect(c().attachNotice).toBeNull();
+});
+
+/* One test per place that retires the photo-limit line, each with a notice still
+ * VISIBLE when it acts: the combined test above dismisses first in places, so
+ * deleting any single clear below must turn exactly its own test red. */
+describe("the photo-limit line is retired by each of its owners", () => {
+	const trimmed = {
+		images: [{ mime_type: "image/jpeg", data_b64: "/9j/1" }],
+		notice: "Added 1 of 3 photos. The rest are too big for one message.",
+	};
+	const showNotice = async () => {
+		const { client } = handClient();
+		await mount(client, "photos");
+		vi.spyOn(attachmentSources, "readImagesFrom").mockResolvedValueOnce(
+			trimmed,
+		);
+		await act(async () => c().attach("library"));
+		await settle();
+		expect(c().attachNotice).toBe(trimmed.notice);
+	};
+
+	it("a send clears it", async () => {
+		await showNotice();
+		await act(async () => c().send());
+		await settle();
+		expect(c().attachNotice).toBeNull();
+	});
+
+	it("switching to another session clears it", async () => {
+		await showNotice();
+		SID = `${SID}-other`;
+		await mount(handClient().client, "photos");
+		await settle();
+		expect(c().attachNotice).toBeNull();
+	});
+
+	it("a new attach press clears a notice still on screen", async () => {
+		await showNotice();
+		vi.spyOn(attachmentSources, "readImagesFrom").mockResolvedValueOnce({
+			images: [],
+			notice: null,
+		});
+		await act(async () => c().attach("library"));
+		await settle();
+		expect(c().attachNotice).toBeNull();
+	});
+
+	it("clearUnsentDraft clears it", async () => {
+		await showNotice();
+		await act(async () => c().clearUnsentDraft());
+		expect(c().attachNotice).toBeNull();
+	});
 });
 
 it("paints one HD photo immediately, well before storage, and sends the original once", async () => {

@@ -5,6 +5,7 @@ import {
 	Check,
 	ClipboardPaste,
 	Folder,
+	Info,
 	Keyboard as KeyboardIcon,
 	Mic,
 	MoreHorizontal,
@@ -380,6 +381,12 @@ export type ComposerProps = ComposerMode & {
 	onRestoreDraft?: (text: string, images: PromptImage[]) => void;
 	/** Presentation only; the host must not discard any delivery record. */
 	onDismissError?: () => void;
+	/** A photo-limit line (a trimmed or refused library pick). Not a failure: it
+	 *  has its own quiet, polite row, and an error or retained instruction
+	 *  outranks it (the line waits, and shows again once they are gone). */
+	attachNotice?: string | null;
+	/** Presentation only: hides `attachNotice`. */
+	onDismissAttachNotice?: () => void;
 	onStop: () => void;
 	/** Preserve the toolbar's hitboxes while waiting for turn authority. */
 	stopInert?: boolean;
@@ -767,6 +774,8 @@ export const Composer = ({
 	onClearDraft,
 	onRestoreDraft,
 	onDismissError,
+	attachNotice = null,
+	onDismissAttachNotice,
 	onStop,
 	stopInert = false,
 	stopping = false,
@@ -809,6 +818,12 @@ export const Composer = ({
 	const textOnly = mediaUnavailable || replyMode !== undefined;
 	const restingPlaceholder = placeholder ?? composerCopy().placeholder;
 	const feedback = composerFeedback({ ended, error, retainedMessage });
+	/* The info line shows only when nothing failed: the real error outranks it,
+	 * and one dismiss action per notice keeps `noticeActionPlan` honest. */
+	const infoText =
+		feedback.retainedText === null && feedback.errorText === null
+			? attachNotice
+			: null;
 	const attachmentSummary = useMemo(
 		() => images.map(attachmentLabel).join(" · "),
 		[images],
@@ -1701,6 +1716,7 @@ export const Composer = ({
 		actions: [
 			...(feedback.retainedText !== null ? [retryWidth] : []),
 			...(feedback.errorText !== null && onDismissError ? [dismissWidth] : []),
+			...(infoText !== null && onDismissAttachNotice ? [dismissWidth] : []),
 		],
 	});
 	const budget =
@@ -1866,7 +1882,15 @@ export const Composer = ({
 			/>
 		) : null;
 	const noticeDismiss =
-		feedback.errorText !== null && onDismissError ? (
+		infoText !== null && onDismissAttachNotice ? (
+			<NoticeAction
+				label={t("mobile.composer_input.notice_dismiss")}
+				accessibilityLabel={t("mobile.composer_input.notice_dismiss")}
+				onPress={onDismissAttachNotice}
+				onWidth={setDismissWidth}
+				testID={CONTROL.composerDismissAttachNotice}
+			/>
+		) : feedback.errorText !== null && onDismissError ? (
 			<NoticeAction
 				label={
 					feedback.retainedText !== null
@@ -1886,10 +1910,10 @@ export const Composer = ({
 	 *  fold of what was left. New or removed sentences are new content; where
 	 *  the reader had scrolled the old one says nothing about it. */
 	const extrasScrollRef = useRef<ScrollView | null>(null);
-	const noticeKey = `${feedback.retainedText ?? ""}|${feedback.errorText ?? ""}`;
+	const noticeKey = `${feedback.retainedText ?? ""}|${feedback.errorText ?? ""}|${infoText ?? ""}`;
 	useEffect(() => {
 		/* Read, as `measurementKey` is below: the key IS the dependency. */
-		if (noticeKey === "|") return;
+		if (noticeKey === "||") return;
 		extrasScrollRef.current?.scrollTo({ y: 0, animated: false });
 	}, [noticeKey]);
 	/* The `$skill` tray is the extras' LAST child, so in the capped (compact)
@@ -1911,7 +1935,9 @@ export const Composer = ({
 		if (reveal) extrasScrollRef.current?.scrollToEnd({ animated: false });
 	}, [trayRows, trayCapped]);
 	const failureNotice =
-		feedback.retainedText !== null || feedback.errorText !== null ? (
+		feedback.retainedText !== null ||
+		feedback.errorText !== null ||
+		infoText !== null ? (
 			<View
 				className="mb-1 flex-row items-start gap-2"
 				testID={SURFACE.composerFailureNotice}
@@ -1925,7 +1951,11 @@ export const Composer = ({
 					style={{ marginTop: NOTICE_LINE_INSET }}
 					aria-hidden
 				>
-					<TriangleAlert size={14} color={dangerInk} />
+					{infoText !== null ? (
+						<Info size={14} color={attachInk} />
+					) : (
+						<TriangleAlert size={14} color={dangerInk} />
+					)}
 				</View>
 				<View className="min-w-0 flex-1">
 					{noticePlan.lead ? (
@@ -1973,6 +2003,25 @@ export const Composer = ({
 								testID={SURFACE.composerError}
 							>
 								{feedback.errorText}
+							</Text>
+							{noticePlan.lead ? null : noticeDismiss}
+						</View>
+					) : null}
+					{infoText !== null ? (
+						<View
+							className="flex-row flex-wrap items-start justify-end gap-x-3"
+							style={{ minHeight: NOTICE_ROW_FLOOR }}
+						>
+							<Text
+								className="flex-1 text-body-sm text-ink"
+								style={{
+									paddingVertical: NOTICE_LINE_INSET,
+									minWidth: noticeSentenceMin,
+								}}
+								accessibilityLiveRegion="polite"
+								testID={SURFACE.composerAttachNotice}
+							>
+								{infoText}
 							</Text>
 							{noticePlan.lead ? null : noticeDismiss}
 						</View>

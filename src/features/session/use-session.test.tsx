@@ -470,8 +470,10 @@ it.each([
 		const photo = { mime_type: "image/jpeg", data_b64: "/9j/AQ==" };
 		const pending = Promise.withResolvers<PromptImage>();
 		const read = vi
-			.spyOn(attachments, "readImageFrom")
-			.mockReturnValueOnce(pending.promise);
+			.spyOn(attachments, "readImagesFrom")
+			.mockReturnValueOnce(
+				pending.promise.then((image) => ({ images: [image], notice: null })),
+			);
 		try {
 			await probe.show("camera-a");
 			await act(async () =>
@@ -479,7 +481,10 @@ it.each([
 			);
 			expect(probe.read("camera-a")?.streaming).toBe(true);
 			await act(async () => probe.composer().attach("camera"));
-			expect(read).toHaveBeenCalledExactlyOnceWith("camera");
+			expect(read).toHaveBeenCalledExactlyOnceWith(
+				"camera",
+				expect.any(Function),
+			);
 			await changeAppState("background");
 			if (outcome === "navigate" || outcome === "revisit") {
 				await probe.show("camera-a", "camera-b");

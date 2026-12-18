@@ -683,6 +683,8 @@ export const CONTROL = {
 	composerContextClear: "composer-context-clear",
 	composerClearUndo: "composer-clear-undo",
 	composerDismissError: "composer-dismiss-error",
+	/** Hides the photo-limit line only. */
+	composerDismissAttachNotice: "composer-dismiss-attach-notice",
 	/** The run-settings (model and effort) icon control. The id the model chip
 	 *  had, so a flow that pressed the model lever still finds it (issue #325). */
 	composerModelChip: "composer-model-chip",
@@ -1368,6 +1370,9 @@ export const SURFACE = {
 	composerDictationBar: "composer-dictation-bar",
 	composerDictationMeter: "composer-dictation-meter",
 	composerError: "composer-error",
+	/** The photo-limit line of a trimmed or refused library pick: information,
+	 *  not a failure, so it is not `composerError`. */
+	composerAttachNotice: "composer-attach-notice",
 	composerRetained: "composer-retained",
 	/** The composer's single failure notice (visual audit D6): the block that
 	 *  holds the retained-instruction sentence, the error line and their text

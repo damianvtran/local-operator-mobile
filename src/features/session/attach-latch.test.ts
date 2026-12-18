@@ -29,7 +29,7 @@ const OWNER_LATCH =
 	/const endAttach = attachLatch\.begin\(\);[\s\S]*?finally \{\s*endAttach\(\);\s*\}/;
 
 const CURRENT_RESULT =
-	/await readImageFrom\(source\);[\s\S]{0,200}?if \(!endAttach\.current\(\) \|\| stale\(\)\) return;[\s\S]*?setImages/;
+	/await readImagesFrom\(\s*source,[\s\S]{0,120}?\);[\s\S]{0,200}?if \(!endAttach\.current\(\) \|\| stale\(\)\) return;[\s\S]*?setImages/;
 const CURRENT_ERROR =
 	/\} catch \(failure\) \{\s*if \(!endAttach\.current\(\) \|\| stale\(\)\) return;/;
 

@@ -674,11 +674,33 @@ describe("the composer's failure notice is one borderless block (visual audit D6
 		expect(notice).toContain("<TriangleAlert");
 	});
 
+	it("draws the photo-limit line as information: Info glyph, ink text, polite, no alert role", () => {
+		const start = notice.indexOf("{infoText !== null ? ( <View");
+		expect(start).toBeGreaterThan(-1);
+		const row = notice.slice(start);
+		expect(row).toContain("testID={SURFACE.composerAttachNotice}");
+		expect(row).toContain('accessibilityLiveRegion="polite"');
+		expect(row).toContain("text-body-sm text-ink");
+		expect(row).not.toMatch(/text-danger|ROLE\.alert|assertive/);
+		expect(notice).toContain("<Info size={14}");
+		/* Its dismiss never says "error". */
+		const dismiss = notice.slice(
+			notice.indexOf("const noticeDismiss ="),
+			notice.indexOf("feedback.errorText !== null && onDismissError ? ("),
+		);
+		expect(dismiss).toContain("onPress={onDismissAttachNotice}");
+		expect(dismiss).not.toContain("dismiss_error");
+		/* An error or retained instruction outranks it. */
+		expect(code).toContain(
+			"const infoText = feedback.retainedText === null && feedback.errorText === null ? attachNotice : null;",
+		);
+	});
+
 	it("draws no box, no wash and no outlined button", () => {
 		expect(notice).not.toMatch(/border-danger-border|bg-danger-wash/);
 		expect(notice).not.toContain("<Button");
 		expect(notice).not.toContain('variant="outline"');
-		expect(notice.match(/<NoticeAction\b/g) ?? []).toHaveLength(2);
+		expect(notice.match(/<NoticeAction\b/g) ?? []).toHaveLength(3);
 		/* Nowhere else in the extras either: the two red boxes are gone. */
 		expect(code).not.toContain(
 			"rounded-sm border border-danger-border bg-danger-wash px-3 py-2",
@@ -708,12 +730,12 @@ describe("the composer's failure notice is one borderless block (visual audit D6
 			notice.match(
 				/className="flex-row flex-wrap items-start justify-end gap-x-3"/g,
 			) ?? [],
-		).toHaveLength(2);
+		).toHaveLength(3);
 		expect(
 			notice.match(
 				/style=\{\{ paddingVertical: NOTICE_LINE_INSET, minWidth: noticeSentenceMin, \}\}/g,
 			) ?? [],
-		).toHaveLength(2);
+		).toHaveLength(3);
 		expect(code).toContain(
 			"const noticeSentenceMin = Math.round(NOTICE_SENTENCE_MIN * effectiveScale);",
 		);
@@ -729,7 +751,7 @@ describe("the composer's failure notice is one borderless block (visual audit D6
 			"extrasScrollRef.current?.scrollTo({ y: 0, animated: false });",
 		);
 		expect(code).toMatch(
-			/const noticeKey = `\$\{feedback\.retainedText \?\? ""\}\|\$\{feedback\.errorText \?\? ""\}`;/,
+			/const noticeKey = `\$\{feedback\.retainedText \?\? ""\}\|\$\{feedback\.errorText \?\? ""\}\|\$\{infoText \?\? ""\}`;/,
 		);
 	});
 
@@ -860,7 +882,7 @@ describe("the composer's failure notice is one borderless block (visual audit D6
 			notice.match(
 				/<View className="flex-row flex-wrap items-start justify-end gap-x-3" style=\{\{ minHeight: NOTICE_ROW_FLOOR \}\} >/g,
 			) ?? [],
-		).toHaveLength(2);
+		).toHaveLength(3);
 		/* The wrap floor must not move the actions that fit off that first
 		 *  row at 320 pt / 200 %: column 250, gap 12, floor 64 x 2. "Retry"
 		 *  (69) and the lone "Dismiss" (96), as QA round 3 measured them,
