@@ -1363,6 +1363,58 @@ it("the photo-limit line ends with the photos it counted, a dismiss or a fresh a
 	expect(c().attachNotice).toBeNull();
 });
 
+/* One test per place that retires the photo-limit line, each with a notice still
+ * VISIBLE when it acts: the combined test above dismisses first in places, so
+ * deleting any single clear below must turn exactly its own test red. */
+describe("the photo-limit line is retired by each of its owners", () => {
+	const trimmed = {
+		images: [{ mime_type: "image/jpeg", data_b64: "/9j/1" }],
+		notice: "Added 1 of 3 photos. The rest are too big for one message.",
+	};
+	const showNotice = async () => {
+		const { client } = handClient();
+		await mount(client, "photos");
+		vi.spyOn(attachmentSources, "readImagesFrom").mockResolvedValueOnce(
+			trimmed,
+		);
+		await act(async () => c().attach("library"));
+		await settle();
+		expect(c().attachNotice).toBe(trimmed.notice);
+	};
+
+	it("a send clears it", async () => {
+		await showNotice();
+		await act(async () => c().send());
+		await settle();
+		expect(c().attachNotice).toBeNull();
+	});
+
+	it("switching to another session clears it", async () => {
+		await showNotice();
+		SID = `${SID}-other`;
+		await mount(handClient().client, "photos");
+		await settle();
+		expect(c().attachNotice).toBeNull();
+	});
+
+	it("a new attach press clears a notice still on screen", async () => {
+		await showNotice();
+		vi.spyOn(attachmentSources, "readImagesFrom").mockResolvedValueOnce({
+			images: [],
+			notice: null,
+		});
+		await act(async () => c().attach("library"));
+		await settle();
+		expect(c().attachNotice).toBeNull();
+	});
+
+	it("clearUnsentDraft clears it", async () => {
+		await showNotice();
+		await act(async () => c().clearUnsentDraft());
+		expect(c().attachNotice).toBeNull();
+	});
+});
+
 it("paints one HD photo immediately, well before storage, and sends the original once", async () => {
 	const { client, open } = handClient();
 	await mount(client, "photo", false);
