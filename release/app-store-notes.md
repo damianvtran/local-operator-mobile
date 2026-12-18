@@ -1,9 +1,10 @@
 ---
-version: 0.2.8
+version: 0.2.9
 ---
 
-Conversation links now open through your phone’s normal browser or app choices. Team Bridge alerts gain clearer visuals, and new questions can appear with an arrival banner and optional haptic feedback.
+Photos that Local Operator shows in its answers now appear right in the conversation on your phone. Answering questions is also smoother, with a step-through queue and a live connection indicator.
 
-- External links: Tap Markdown or bare web links, including YouTube links, to open them with your preferred browser or app.
-- Alert visuals: View timeseries, threshold, bar, and metrics charts on Team Bridge alert cards.
-- Questions: Urgent questions and nearest deadlines appear first, with arrival banners and optional haptic feedback for new questions.
+- Inline photos: Images that an answer saved on your computer now show in the conversation instead of appearing as text.
+- Question queue: Step through waiting questions one at a time, see new arrivals in a strip, and get a clear confirmation after each answer is sent.
+- Answering: A Send bar stays in reach above the keyboard, timed-out questions can still be answered late, and your typed answer is kept if a question times out or is answered elsewhere.
+- Connection: A connection pill and one waiting count on the bell keep your question list live.
