@@ -1194,6 +1194,10 @@ export type CatalogueKey =
 	| "mobile.session.chip.model_unrecorded_hint"
 	| "mobile.session.composer.images_too_large"
 	| "mobile.session.composer.not_sent_storage"
+	| "mobile.session.composer.photos_full"
+	| "mobile.session.composer.photos_full_size"
+	| "mobile.session.composer.photos_trimmed"
+	| "mobile.session.composer.photos_trimmed_size"
 	| "mobile.session.composer.retained_instruction"
 	| "mobile.session.composer.retry_not_sent_storage"
 	| "mobile.session.composer.settings_not_applied"
@@ -2950,6 +2954,7 @@ export type NoParamKey =
 	| "mobile.session.chip.model_unrecorded_hint"
 	| "mobile.session.composer.images_too_large"
 	| "mobile.session.composer.not_sent_storage"
+	| "mobile.session.composer.photos_full_size"
 	| "mobile.session.composer.retained_instruction"
 	| "mobile.session.composer.retry_not_sent_storage"
 	| "mobile.session.composer.settings_not_applied"
@@ -4749,6 +4754,10 @@ export type MessageParams = {
 	"mobile.session.chip.model_unrecorded_hint": NoParams;
 	"mobile.session.composer.images_too_large": NoParams;
 	"mobile.session.composer.not_sent_storage": NoParams;
+	"mobile.session.composer.photos_full": { max: string | number };
+	"mobile.session.composer.photos_full_size": NoParams;
+	"mobile.session.composer.photos_trimmed": { kept: string | number; max: string | number; picked: string | number };
+	"mobile.session.composer.photos_trimmed_size": { kept: string | number; picked: string | number };
 	"mobile.session.composer.retained_instruction": NoParams;
 	"mobile.session.composer.retry_not_sent_storage": NoParams;
 	"mobile.session.composer.settings_not_applied": NoParams;
@@ -6738,6 +6747,10 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.chip.model_unrecorded_hint": "This session has not recorded a model",
 	"mobile.session.composer.images_too_large": "Not sent. These photos are too large for this connection. Try fewer or smaller photos.",
 	"mobile.session.composer.not_sent_storage": "Not sent. Couldn’t save this message safely for retry. Your text and images are still here. Try again.",
+	"mobile.session.composer.photos_full": "This message already has {max} photos. Send it first, then add more.",
+	"mobile.session.composer.photos_full_size": "This message can’t hold any more photos at full size. Send it first, then add more.",
+	"mobile.session.composer.photos_trimmed": "Added {kept} of {picked} photos. A message holds up to {max}; send these, then add the rest.",
+	"mobile.session.composer.photos_trimmed_size": "Added {kept} of {picked} photos. A message can’t hold more at full size; send these, then add the rest.",
 	"mobile.session.composer.retained_instruction": "An earlier instruction may have been delivered. Retry that earlier instruction before sending your current draft.",
 	"mobile.session.composer.retry_not_sent_storage": "This retry attempt wasn’t sent. Couldn’t prepare the earlier instruction safely for retry. Try the earlier instruction again. Your current draft hasn’t been sent.",
 	"mobile.session.composer.settings_not_applied": "The session reopened, but your model or effort choice couldn’t be applied, so nothing was sent. Try again, or choose a different model or effort.",
@@ -8712,6 +8725,10 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.chip.model_unrecorded_hint": { role: "help", note: "Accessibility hint on the model chip of an ended session when no model was ever recorded; the chip itself shows a dash. A statement, no final full stop." },
 	"mobile.session.composer.images_too_large": { role: "status", note: "The composer stopped the send locally before dispatch because the selected photos exceed the size limit for this connection. Nothing was sent and the photos stay attached. Suggest fewer or smaller photos. Do not imply a network or phone failure, uncertain delivery or an automatic retry." },
 	"mobile.session.composer.not_sent_storage": { role: "status", note: "Composer error before any HTTP dispatch: local safe-retry preparation failed. The text and image draft has not been consumed. Do not imply uncertain delivery or assert that disk space is the cause; checking free space is one actionable remedy. Never include storage exception text or private paths." },
+	"mobile.session.composer.photos_full": { role: "status", note: "Status line above the message box when the reader presses Photo Library but the message already holds the most photos it can (the picker is not opened). {max} = that limit, always 10 today, so plural. Keep the placeholder. Tell them to send the message first, then add more. Not an error: no apology." },
+	"mobile.session.composer.photos_full_size": { role: "status", note: "Status line above the message box when the photos already in the message use up the total size one message can carry, so more cannot be added (also shown when none of the newly picked photos fit). Tell them to send the message first, then add more. No placeholders. Not an error: no apology, no technical numbers." },
+	"mobile.session.composer.photos_trimmed": { role: "status", note: "Status line above the message box after the reader picked several photos and only the first few fit under the per-message photo count. Those first photos ARE attached, in the order picked; nothing failed. {kept} = photos added, {picked} = photos chosen, {max} = the per-message limit. Always plural counts (at least 2 chosen, 10 max). Keep all three placeholders. Say plainly that they can send this message and add the rest in the next. Not an error: no apology, no 'failed'." },
+	"mobile.session.composer.photos_trimmed_size": { role: "status", note: "Status line above the message box after the reader picked several photos and only the first few fit within the total photo size one message can carry. Those first photos ARE attached, in the order picked; nothing failed. {kept} = photos added, {picked} = photos chosen. Always plural counts (at least 2 chosen). Keep both placeholders. Say plainly that they can send this message and add the rest in the next. Not an error: no apology, no 'failed', no technical numbers." },
 	"mobile.session.composer.retained_instruction": { role: "confirm", note: "Notice above the composer when an earlier instruction is retained and may already have been delivered, so the user must retry it before sending the current draft. Two sentences." },
 	"mobile.session.composer.retry_not_sent_storage": { role: "status", note: "Only the current RETRY ATTEMPT was not dispatched because local safe-retry preparation failed. The original instruction may already have arrived: its separate retained-envelope warning and Retry earlier instruction action stay visible. Never imply the current draft was retried or disk space is the known cause. Never include raw storage errors." },
 	"mobile.session.composer.settings_not_applied": { role: "status", note: "Composer error when the session DID reopen (its header now reads Live or Idle) but the model or effort the reader picked for it was refused, so nothing was sent. It shows on two paths: after Send (the message is still in the composer and Send is enabled) and after Retry of a held earlier instruction (that instruction stays held and Send is disabled until it is resolved; the card's Retry is the working control). The remedy must therefore name no specific button: say 'try again' generically, never 'send again', and offer picking a different model or effort as the way out of a repeated refusal. Must not say the session failed to reopen, and must not point at the header's Ended control, which is no longer shown. 'Effort' is the product's word for how hard the model works; reuse the term from the effort-change error." },
@@ -10700,6 +10717,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_unrecorded_hint": "Esta sesión no ha registrado ningún modelo",
 		"mobile.session.composer.images_too_large": "No enviado. Estas fotos son demasiado grandes para esta conexión. Prueba con menos fotos o con fotos más pequeñas.",
 		"mobile.session.composer.not_sent_storage": "No enviado. No se pudo guardar este mensaje de forma segura para reintentarlo. El texto y las imágenes siguen aquí. Vuelve a intentarlo.",
+		"mobile.session.composer.photos_full": "This message already has {max} photos. Send it first, then add more.",
+		"mobile.session.composer.photos_full_size": "This message can’t hold any more photos at full size. Send it first, then add more.",
+		"mobile.session.composer.photos_trimmed": "Added {kept} of {picked} photos. A message holds up to {max}; send these, then add the rest.",
+		"mobile.session.composer.photos_trimmed_size": "Added {kept} of {picked} photos. A message can’t hold more at full size; send these, then add the rest.",
 		"mobile.session.composer.retained_instruction": "Puede que ya se haya entregado una instrucción anterior. Reintenta enviarla antes de enviar tu borrador actual.",
 		"mobile.session.composer.retry_not_sent_storage": "Este intento de reenvío no se envió. No se pudo preparar de forma segura la instrucción anterior para volver a intentarlo. Vuelve a intentar enviar la instrucción anterior. Tu borrador actual no se ha enviado.",
 		"mobile.session.composer.settings_not_applied": "La sesión se reabrió, pero no se pudo aplicar el modelo o el esfuerzo que elegiste, así que no se envió nada. Vuelve a intentarlo o elige otro modelo u otro esfuerzo.",
@@ -12672,6 +12693,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_unrecorded_hint": "Cette session n’a enregistré aucun modèle",
 		"mobile.session.composer.images_too_large": "Non envoyé. Ces photos sont trop volumineuses pour cette connexion. Essayez avec moins de photos ou des photos plus légères.",
 		"mobile.session.composer.not_sent_storage": "Non envoyé. Impossible d’enregistrer ce message de façon sûre pour réessayer. Votre texte et vos images sont toujours là. Réessayez.",
+		"mobile.session.composer.photos_full": "This message already has {max} photos. Send it first, then add more.",
+		"mobile.session.composer.photos_full_size": "This message can’t hold any more photos at full size. Send it first, then add more.",
+		"mobile.session.composer.photos_trimmed": "Added {kept} of {picked} photos. A message holds up to {max}; send these, then add the rest.",
+		"mobile.session.composer.photos_trimmed_size": "Added {kept} of {picked} photos. A message can’t hold more at full size; send these, then add the rest.",
 		"mobile.session.composer.retained_instruction": "Une instruction précédente a peut-être été transmise. Réessayez d’envoyer cette instruction avant de transmettre votre brouillon actuel.",
 		"mobile.session.composer.retry_not_sent_storage": "Cette tentative de renvoi n’a pas été envoyée. Impossible de préparer en toute sécurité le renvoi de l’instruction précédente. Réessayez d’envoyer l’instruction précédente. Votre brouillon actuel n’a pas été envoyé.",
 		"mobile.session.composer.settings_not_applied": "La session a été rouverte, mais le modèle ou le niveau d’effort choisi n’a pas pu être appliqué : rien n’a donc été envoyé. Réessayez, ou choisissez un autre modèle ou niveau d’effort.",
@@ -14644,6 +14669,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_unrecorded_hint": "इस सत्र ने कोई मॉडल दर्ज नहीं किया है",
 		"mobile.session.composer.images_too_large": "नहीं भेजा गया। इस कनेक्शन के लिए इन फ़ोटो का साइज़ बहुत बड़ा है। कम फ़ोटो या छोटे साइज़ की फ़ोटो भेजकर देखें।",
 		"mobile.session.composer.not_sent_storage": "नहीं भेजा गया। दोबारा भेजने के लिए यह संदेश सुरक्षित रूप से सहेजा नहीं जा सका। आपका टेक्स्ट और चित्र यहीं हैं। दोबारा कोशिश करें।",
+		"mobile.session.composer.photos_full": "This message already has {max} photos. Send it first, then add more.",
+		"mobile.session.composer.photos_full_size": "This message can’t hold any more photos at full size. Send it first, then add more.",
+		"mobile.session.composer.photos_trimmed": "Added {kept} of {picked} photos. A message holds up to {max}; send these, then add the rest.",
+		"mobile.session.composer.photos_trimmed_size": "Added {kept} of {picked} photos. A message can’t hold more at full size; send these, then add the rest.",
 		"mobile.session.composer.retained_instruction": "हो सकता है कि पहले भेजा गया कोई निर्देश पहुँच चुका हो। अपना मौजूदा ड्राफ़्ट भेजने से पहले उस निर्देश को दोबारा भेजने की कोशिश करें।",
 		"mobile.session.composer.retry_not_sent_storage": "दोबारा भेजने का यह प्रयास नहीं भेजा गया। पिछले निर्देश को सुरक्षित रूप से दोबारा भेजने की तैयारी नहीं हो सकी। पिछले निर्देश को दोबारा भेजने की कोशिश करें। आपका मौजूदा ड्राफ़्ट नहीं भेजा गया है।",
 		"mobile.session.composer.settings_not_applied": "सत्र दोबारा खुल गया, लेकिन आपका चुना हुआ मॉडल या प्रयास लागू नहीं हो सका, इसलिए कुछ भी नहीं भेजा गया। फिर से कोशिश करें, या कोई दूसरा मॉडल या प्रयास चुनें।",
@@ -16616,6 +16645,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_unrecorded_hint": "Этот сеанс не сохранил модель",
 		"mobile.session.composer.images_too_large": "Не отправлено. Эти фото слишком велики для текущего подключения. Попробуйте отправить меньше фото или выбрать фото поменьше.",
 		"mobile.session.composer.not_sent_storage": "Не отправлено. Не удалось надёжно сохранить сообщение для повторной отправки. Текст и изображения остались здесь. Попробуйте ещё раз.",
+		"mobile.session.composer.photos_full": "This message already has {max} photos. Send it first, then add more.",
+		"mobile.session.composer.photos_full_size": "This message can’t hold any more photos at full size. Send it first, then add more.",
+		"mobile.session.composer.photos_trimmed": "Added {kept} of {picked} photos. A message holds up to {max}; send these, then add the rest.",
+		"mobile.session.composer.photos_trimmed_size": "Added {kept} of {picked} photos. A message can’t hold more at full size; send these, then add the rest.",
 		"mobile.session.composer.retained_instruction": "Предыдущее указание, возможно, уже доставлено. Отправьте это указание ещё раз, прежде чем отправлять текущий черновик.",
 		"mobile.session.composer.retry_not_sent_storage": "Эта попытка повторной отправки не была отправлена. Не удалось безопасно подготовить предыдущее указание к повторной отправке. Повторите отправку предыдущего указания. Текущий черновик не отправлен.",
 		"mobile.session.composer.settings_not_applied": "Сессия снова открыта, но выбранную модель или усилие применить не удалось, поэтому ничего не отправлено. Повторите попытку или выберите другую модель или усилие.",
@@ -18588,6 +18621,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_unrecorded_hint": "اس سیشن نے کوئی ماڈل درج نہیں کیا",
 		"mobile.session.composer.images_too_large": "نہیں بھیجا گیا۔ اس کنکشن کے لیے ان تصاویر کا سائز بہت بڑا ہے۔ کم تصاویر یا چھوٹے سائز کی تصاویر بھیج کر دیکھیں۔",
 		"mobile.session.composer.not_sent_storage": "نہیں بھیجا گیا۔ دوبارہ کوشش کے لیے یہ پیغام محفوظ طریقے سے محفوظ نہیں ہو سکا۔ آپ کا متن اور تصاویر یہیں ہیں۔ دوبارہ کوشش کریں۔",
+		"mobile.session.composer.photos_full": "This message already has {max} photos. Send it first, then add more.",
+		"mobile.session.composer.photos_full_size": "This message can’t hold any more photos at full size. Send it first, then add more.",
+		"mobile.session.composer.photos_trimmed": "Added {kept} of {picked} photos. A message holds up to {max}; send these, then add the rest.",
+		"mobile.session.composer.photos_trimmed_size": "Added {kept} of {picked} photos. A message can’t hold more at full size; send these, then add the rest.",
 		"mobile.session.composer.retained_instruction": "ممکن ہے پچھلی ہدایت پہنچ چکی ہو۔ موجودہ مسودہ بھیجنے سے پہلے پچھلی ہدایت دوبارہ بھیجنے کی کوشش کریں۔",
 		"mobile.session.composer.retry_not_sent_storage": "دوبارہ بھیجنے کی یہ کوشش نہیں بھیجی گئی۔ پچھلی ہدایت کو محفوظ طریقے سے دوبارہ بھیجنے کی تیاری نہیں ہو سکی۔ پچھلی ہدایت دوبارہ بھیجنے کی کوشش کریں۔ آپ کا موجودہ مسودہ نہیں بھیجا گیا۔",
 		"mobile.session.composer.settings_not_applied": "سیشن دوبارہ کھل گیا، لیکن آپ کا منتخب کردہ ماڈل یا استدلال کی شدت لاگو نہیں ہو سکی، اس لیے کچھ بھی نہیں بھیجا گیا۔ دوبارہ کوشش کریں، یا کوئی دوسرا ماڈل یا استدلال کی شدت منتخب کریں۔",
@@ -20560,6 +20597,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_unrecorded_hint": "Phiên này chưa ghi lại mô hình nào",
 		"mobile.session.composer.images_too_large": "Chưa gửi. Dung lượng ảnh đã chọn vượt quá giới hạn của kết nối này. Thử gửi ít ảnh hơn hoặc chọn ảnh có dung lượng nhỏ hơn.",
 		"mobile.session.composer.not_sent_storage": "Chưa gửi. Không thể lưu tin nhắn này an toàn để thử lại. Văn bản và hình ảnh của bạn vẫn còn ở đây. Hãy thử lại.",
+		"mobile.session.composer.photos_full": "This message already has {max} photos. Send it first, then add more.",
+		"mobile.session.composer.photos_full_size": "This message can’t hold any more photos at full size. Send it first, then add more.",
+		"mobile.session.composer.photos_trimmed": "Added {kept} of {picked} photos. A message holds up to {max}; send these, then add the rest.",
+		"mobile.session.composer.photos_trimmed_size": "Added {kept} of {picked} photos. A message can’t hold more at full size; send these, then add the rest.",
 		"mobile.session.composer.retained_instruction": "Chỉ dẫn trước đó có thể đã được chuyển đến. Hãy thử gửi lại chỉ dẫn đó trước khi gửi bản nháp hiện tại.",
 		"mobile.session.composer.retry_not_sent_storage": "Lần thử gửi lại này chưa được gửi đi. Không thể chuẩn bị an toàn để gửi lại chỉ dẫn trước đó. Hãy thử gửi lại chỉ dẫn trước đó. Bản nháp hiện tại của bạn chưa được gửi.",
 		"mobile.session.composer.settings_not_applied": "Phiên đã được mở lại, nhưng không thể áp dụng mô hình hoặc mức suy luận bạn đã chọn, nên chưa có gì được gửi. Hãy thử lại, hoặc chọn mô hình hay mức suy luận khác.",
@@ -22532,6 +22573,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.chip.model_unrecorded_hint": "此会话未记录模型",
 		"mobile.session.composer.images_too_large": "未发送。这些照片太大，无法通过当前连接发送。试试少选几张，或选择更小的照片。",
 		"mobile.session.composer.not_sent_storage": "未发送。无法安全保存此消息以便重试。文字和图片仍保留在这里。请重试。",
+		"mobile.session.composer.photos_full": "This message already has {max} photos. Send it first, then add more.",
+		"mobile.session.composer.photos_full_size": "This message can’t hold any more photos at full size. Send it first, then add more.",
+		"mobile.session.composer.photos_trimmed": "Added {kept} of {picked} photos. A message holds up to {max}; send these, then add the rest.",
+		"mobile.session.composer.photos_trimmed_size": "Added {kept} of {picked} photos. A message can’t hold more at full size; send these, then add the rest.",
 		"mobile.session.composer.retained_instruction": "之前的指令可能已送达。先重试之前的指令，再发送当前草稿。",
 		"mobile.session.composer.retry_not_sent_storage": "本次重试未发送。无法安全地准备重试之前的指令。请重试之前的指令。你当前的草稿尚未发送。",
 		"mobile.session.composer.settings_not_applied": "会话已重新打开，但未能应用你选择的模型或推理强度，因此未发送任何内容。请重试，或选择其他模型或推理强度。",

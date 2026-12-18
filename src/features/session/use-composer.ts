@@ -15,7 +15,7 @@ import {
 
 import type { Capabilities, PromptImage, SlashCommand } from "@/contracts";
 import {
-	readImageFrom,
+	readImagesFrom,
 	readPastedImages,
 	readWebImageFile,
 } from "@/features/session/attach";
@@ -1446,12 +1446,20 @@ export const useComposer = (input: {
 				 * R3). */
 				setError(null);
 				try {
-					const image = await readImageFrom(source);
+					/* The latest images, by ref: a closure over this render could miss a
+					 * photo added since, and the library's limit is "what is in the draft". */
+					const { images: added, notice } = await readImagesFrom(
+						source,
+						() => imagesRef.current,
+					);
 					/* Abandoned by an Attach press, or superseded by a newer pick
 					 *  (`attach-latch.ts`, R1): the reader has moved on. */
 					if (!endAttach.current() || stale()) return;
-					if (image !== null) {
-						setImages((current) => [...current, image]);
+					if (added.length > 0) {
+						setImages((current) => [...current, ...added]);
+						if (notice !== null) setError(notice);
+					} else if (notice !== null) {
+						setError(notice);
 					} else if (source === "paste") {
 						/* The one arm that is not a cancel: the reader pressed Paste and no
 						 *  image came back. Told, because a press with no outcome reads as a

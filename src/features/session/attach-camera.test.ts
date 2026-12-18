@@ -244,6 +244,9 @@ describe("the attach sheet's sources at the module boundary (readImageFrom)", ()
 	});
 
 	it("opens the photo library with NO permission request — PHPicker needs none and the plist has no library string", async () => {
+		/* `readImageFrom` is the one-image read (the test workspace uses it): a
+		 * limit of 1, so the picker is single-select. The composers' multi-select
+		 * open is `readImagesFrom` (`attach-multi-photo.test.ts`). */
 		/* The design `app.config.ts` records: `photosPermission: false` keeps
 		 * NSPhotoLibraryUsageDescription out of the plist, so a library-permission
 		 * request here would be answered without a prompt, or crash the app. The
@@ -254,7 +257,7 @@ describe("the attach sheet's sources at the module boundary (readImageFrom)", ()
 			mime_type: "image/jpeg",
 		});
 		expect(native.calls).toEqual([
-			'launchImageLibraryAsync {"mediaTypes":["images"],"base64":true,"allowsMultipleSelection":false}',
+			'launchImageLibraryAsync {"mediaTypes":["images"],"base64":true,"allowsMultipleSelection":false,"selectionLimit":1}',
 		]);
 	});
 

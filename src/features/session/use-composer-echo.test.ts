@@ -1251,17 +1251,17 @@ it("keeps paste retry available after a null read, adds a second image, and reta
 	await mount(client, "image instructions");
 	const first = { mime_type: "image/png", data_b64: "iVBORw0KGgo=" };
 	const second = { mime_type: "image/jpeg", data_b64: "/9j/" };
-	/* Spied at `readImageFrom`, the hook's one entry into the attach sources since
-	 * the attach menu (PR #278) moved the source dispatch there (shared with the
-	 * home composer). `readImageFrom` reaches `pasteImage` through attach.ts's own
-	 * binding, which an export spy cannot see; the guarantee is unchanged: every
-	 * retry after a null read asks the clipboard again, as a paste. */
+	/* Spied at `readImagesFrom`, the hook's one entry into the attach sources
+	 * (shared with the home composer; it dispatches to `readImageFrom` for every
+	 * source but the library). The spy replaces the whole read, so it answers in
+	 * the read's own shape. The guarantee is unchanged: every retry after a null
+	 * read asks the clipboard again, as a paste. */
 	const read = vi
-		.spyOn(attachmentSources, "readImageFrom")
-		.mockResolvedValueOnce(null)
-		.mockResolvedValueOnce(first)
-		.mockResolvedValueOnce(second)
-		.mockResolvedValueOnce(second);
+		.spyOn(attachmentSources, "readImagesFrom")
+		.mockResolvedValueOnce({ images: [], notice: null })
+		.mockResolvedValueOnce({ images: [first], notice: null })
+		.mockResolvedValueOnce({ images: [second], notice: null })
+		.mockResolvedValueOnce({ images: [second], notice: null });
 	await act(async () => c().attach("paste", "offer"));
 	await settle();
 	expect(c().images).toEqual([]);
@@ -1271,13 +1271,40 @@ it("keeps paste retry available after a null read, adds a second image, and reta
 		await settle();
 	}
 	expect(read).toHaveBeenCalledTimes(4);
-	expect(read.mock.calls).toEqual([["paste"], ["paste"], ["paste"], ["paste"]]);
+	expect(read.mock.calls.map(([source]) => source)).toEqual([
+		"paste",
+		"paste",
+		"paste",
+		"paste",
+	]);
 	// Existing policy: an intentional repeat is a separate removable thumbnail,
 	// never silently deduplicated. The encoded envelope size is the admission bound.
 	expect(c().images).toEqual([first, second, second]);
 	expect(c().error).toBeNull();
 	expect(c().draft).toBe("image instructions");
 	expect(open).toHaveLength(0);
+});
+
+it("appends every photo of a multi-select library pick and shows the trim notice on the error line", async () => {
+	const { client } = handClient();
+	await mount(client, "photos");
+	const picked = [1, 2, 3].map((n) => ({
+		mime_type: "image/jpeg",
+		data_b64: `/9j/${n}`,
+	}));
+	const notice =
+		"Added 3 of 4 photos. A message holds up to 10; send these, then add the rest.";
+	const read = vi
+		.spyOn(attachmentSources, "readImagesFrom")
+		.mockResolvedValueOnce({ images: picked, notice });
+	await act(async () => c().attach("library"));
+	await settle();
+	expect(c().images).toEqual(picked);
+	expect(c().error).toBe(notice);
+	// The hook hands the read a getter for the LATEST draft images, not a snapshot.
+	const [source, draft] = read.mock.calls[0] ?? [];
+	expect(source).toBe("library");
+	expect((draft as () => unknown[])()).toEqual(picked);
 });
 
 it("paints one HD photo immediately, well before storage, and sends the original once", async () => {

@@ -83,7 +83,7 @@ import { useStartup } from "@/features/new-session/use-startup";
 import { notificationsEnabled } from "@/features/notifications/notifications-model";
 import { useLiveInboxBadge } from "@/features/session/ask-watch-live";
 import {
-	readImageFrom,
+	readImagesFrom,
 	readPastedImages,
 	readWebImageFile,
 } from "@/features/session/attach";
@@ -430,6 +430,10 @@ export default function Home({
 	const images = startup.snapshot.draft.images;
 	const setDraft = startup.setText;
 	const setImages = startup.setImages;
+	/* Latest draft images for `readImagesFrom`, which reads them again after the
+	 * picker closes. */
+	const imagesRef = useRef(images);
+	imagesRef.current = images;
 	const starting = startup.snapshot.phase === "starting";
 	/* D-S18: the NEXT draft starts at the default — reset when the home leaves
 	 *  an adopted conversation for a fresh draft, by whichever path. Not on
@@ -807,12 +811,20 @@ export default function Home({
 				const endAttach = attachLatch.begin();
 				setComposerError(null);
 				try {
-					const image = await readImageFrom(source);
+					/* The latest images, by ref: a closure over this render could miss a
+					 * photo added since, and the library's limit is "what is in the draft". */
+					const { images: added, notice } = await readImagesFrom(
+						source,
+						() => imagesRef.current,
+					);
 					/* Abandoned by an Attach press, or superseded by a newer pick
 					 *  (`attach-latch.ts`, R1): the reader has moved on. */
 					if (!endAttach.current() || stale()) return;
-					if (image !== null) {
-						setImages((current) => [...current, image]);
+					if (added.length > 0) {
+						setImages((current) => [...current, ...added]);
+						if (notice !== null) setComposerError(notice);
+					} else if (notice !== null) {
+						setComposerError(notice);
 					} else if (source === "paste") {
 						/* A press with no outcome reads as a broken control — the same rule
 						 *  `attachError` follows in the other direction. */
