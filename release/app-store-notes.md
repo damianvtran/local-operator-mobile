@@ -1,10 +1,8 @@
 ---
-version: 0.2.6
+version: 0.2.7
 ---
 
-Voice Lock now tells you where your phone voice sample goes before you record. Team Bridge also gains a dedicated External channels section and admin review for channel requests.
+Tap a Team Bridge notification to go straight to the message or reply it’s about, even if you already have that channel open.
 
-- Voice Lock recording notice: Before you record, "Add this phone's mic" now tells you that your sample goes through your computer to Radient and is stored only as an encrypted voiceprint. The microphone permission prompt now says where it goes too.
-- Voice Lock phone-mic calibration: Settings now shows Voice Lock status and lets you record a short phone microphone sample to improve speaker recognition across devices.
-- Dedicated External channels section: External channels appear in their own section directly below Channels in Team Bridge, with consistent External channels labels throughout the app.
-- Admin review for channel requests: Organization owners and admins can review and accept or decline external channel requests escalated from teammates directly from Approvals.
+- Channels catch up automatically when you return and keep checking for new messages while they’re open.
+- Alert cards make it easier to see how serious an alert is and which service and environment it affects. Expand a card for more details.
