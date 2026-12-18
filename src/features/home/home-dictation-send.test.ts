@@ -50,7 +50,11 @@ const coordinator = () => {
 	};
 };
 
-const failed: DictationSnapshot = { phase: "idle", outcome: "mic-failed" };
+const failed: DictationSnapshot = {
+	phase: "idle",
+	outcome: "mic-failed",
+	intent: "edit",
+};
 
 describe("the home send and a resting mic line", () => {
 	it("keeps the line while the coordinator has not admitted the message", () => {
@@ -73,7 +77,11 @@ describe("the home send and a resting mic line", () => {
 	});
 
 	it("still drops a live take at the tap and keeps saying so after admission", () => {
-		const voice = voiceAt({ phase: "recording", outcome: null });
+		const voice = voiceAt({
+			phase: "recording",
+			outcome: null,
+			intent: "edit",
+		});
 		const start = coordinator();
 		sendFromHome(voice, start.send);
 		expect(voice.calls).toEqual(["cancelForSend"]);

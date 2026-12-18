@@ -91,6 +91,7 @@ import {
 	resetOnEmptyDraft,
 	resetOnSessionSwitch,
 } from "@/stt/dictation";
+import { TRANSCRIBE_ERROR_TTL_MS } from "@/stt/dictation-machine";
 
 /* Stable empty fallback: a new array per render would invalidate `runSend`. */
 const EMPTY_COMMANDS: readonly SlashCommand[] = [];
@@ -600,11 +601,17 @@ export const useComposer = (input: {
 	 * the wire is a normal flow, not a blocked one). The three outcome lines the
 	 * design names (U2/U3/D2) are the machine's, not this hook's — see
 	 * `stt/dictation-machine.ts`. */
+	/* ↑ (send now): the joined draft the effect below sends once the render that
+	 * carries it has landed. `runSend` reads `draftRef`, which is written during
+	 * render, so calling it right after `commitDraft` would send the OLD draft. */
+	const pendingSend = useRef<string | null>(null);
 	const voice = useDictation({
 		endpoints,
 		capabilities,
 		sending,
-		onTranscript: (text, path) => {
+		/* A staged reply card has its own review step; ↑ is not offered there. */
+		sendsOnTranscript: !reply,
+		onTranscript: (text, path, intent) => {
 			const previous = reply?.draft ?? draftRef.current;
 			const joined = joinDraft(previous, text);
 			const cleaned = text.trim();
@@ -620,8 +627,18 @@ export const useComposer = (input: {
 				path,
 			});
 			commitDraft(joined);
+			if (intent === "send") pendingSend.current = joined;
 		},
-		onError: (sentence) => setError(sentence),
+		onError: (sentence) => {
+			setError(sentence);
+			/* A failed transcription says its one line and takes it away: cleared
+			 * only if it is still THIS sentence, so a later error or notice the
+			 * reader has not read is never wiped by an old timer. */
+			setTimeout(
+				() => setError((current) => (current === sentence ? null : current)),
+				TRANSCRIBE_ERROR_TTL_MS,
+			);
+		},
 		onUnauthorized: (cause) => {
 			if (isRelayError(cause)) setError(receiptForError(cause).message);
 		},
@@ -683,6 +700,8 @@ export const useComposer = (input: {
 	 *  `commitDraft`, the transcript append that `added` announces. */
 	const editDraft = useCallback(
 		(text: string) => {
+			/* The reader's own edit withdraws a send-now still waiting for its render. */
+			pendingSend.current = null;
 			clearDictationOutcome();
 			if (skipNotice.current) {
 				skipNotice.current = false;
@@ -1092,6 +1111,16 @@ export const useComposer = (input: {
 					: "prompt",
 		);
 	}, [runSend, streaming, cached, awaitingVisit, canActOnVisit]);
+
+	/* Send-now (↑): fires once, on the render whose draft IS the joined text the
+	 * take produced. If the send is refused (offline, held visit, a reply card) the
+	 * words are already in the draft, which is the contract: nothing is lost. */
+	useEffect(() => {
+		const joined = pendingSend.current;
+		if (joined === null || draft !== joined) return;
+		pendingSend.current = null;
+		send();
+	}, [draft, send]);
 
 	const retry = useCallback(() => {
 		void (async () => {

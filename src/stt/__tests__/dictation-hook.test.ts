@@ -8,44 +8,54 @@ describe("the lo-dictation capture hook", () => {
 		expect(dictationFromHook("starting")).toEqual({
 			phase: "starting",
 			outcome: null,
+			intent: "edit",
 		});
 		expect(dictationFromHook("recording")).toEqual({
 			phase: "recording",
 			outcome: null,
+			intent: "edit",
 		});
 		expect(dictationFromHook("transcribing")).toEqual({
 			phase: "transcribing",
 			outcome: null,
+			intent: "edit",
 		});
 		// The three outcome lines are a RESTING machine with something to say —
 		// forcing them as their own phase would render a state the machine has.
 		expect(dictationFromHook("added")).toEqual({
 			phase: "idle",
 			outcome: "added",
+			intent: "edit",
 		});
 		expect(dictationFromHook("empty")).toEqual({
 			phase: "idle",
 			outcome: "empty",
+			intent: "edit",
 		});
 		expect(dictationFromHook("discarded")).toEqual({
 			phase: "idle",
 			outcome: "discarded",
+			intent: "edit",
 		});
 		expect(dictationFromHook("added-filtered")).toEqual({
 			phase: "idle",
 			outcome: "added-filtered",
+			intent: "edit",
 		});
 		expect(dictationFromHook("added-degraded")).toEqual({
 			phase: "idle",
 			outcome: "added-degraded",
+			intent: "edit",
 		});
 		expect(dictationFromHook("no-target-speech")).toEqual({
 			phase: "idle",
 			outcome: "no-target-speech",
+			intent: "edit",
 		});
 		expect(dictationFromHook("insufficient-audio")).toEqual({
 			phase: "idle",
 			outcome: "insufficient-audio",
+			intent: "edit",
 		});
 	});
 
