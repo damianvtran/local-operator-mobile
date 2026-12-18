@@ -9,6 +9,8 @@ import {
 describe("untrusted markdown URL activation", () => {
 	it.each([
 		"https://www.reuters.com/world/",
+		"https://www.youtube.com/watch?v=abc123",
+		"https://youtu.be/abc123",
 		"http://example.com/a_(b)",
 		"HTTPS://example.com/path?q=a%20b",
 	])("opens the exact safe destination %s", async (href) => {
