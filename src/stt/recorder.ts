@@ -473,9 +473,10 @@ export async function startRecording(options?: {
  * retention point the daemon is not (RFC `docs/design/mobile-stt.md` §1). The
  * dictation flow calls it as soon as the file's bytes are read, BEFORE the upload
  * (`readTake` in `stt/dictate.ts`); the only copy that can outlive the request is
- * the in-memory one a retryable failure holds, never a file. A delete that fails is swallowed (the file is in the OS cache
- * directory and the system reclaims it), because failing the transcription over a
- * cleanup error would trade a real result for a tidiness rule.
+ * the in-memory one a retryable failure holds, never a file. A delete that fails
+ * is swallowed (the file is in the OS cache directory and the system reclaims
+ * it), because failing the transcription over a cleanup error would trade a real
+ * result for a tidiness rule.
  */
 export async function discardRecording(
 	recording: MicrophoneRecording,

@@ -43,6 +43,7 @@ import {
 	type DictationState,
 	useDictation,
 	useHomeDictation,
+	useReleaseOrphanedTake,
 } from "@/features/session/use-dictation";
 import { malformedFrameError, type RelayEndpoints, RelayError } from "@/relay";
 import { MAX_RECORDING_MS } from "@/stt/dictation";
@@ -1680,6 +1681,12 @@ describe("Retry a failed transcription from the held take", () => {
 			expect(c().voice.retryAvailable).toBe(false);
 		});
 
+		it("when a paste hides the line: no invisible hold waits out the clock", async () => {
+			const { calls } = await held();
+			await act(async () => c().pasteImages([]));
+			await gone(calls);
+		});
+
 		it("on an explicit cancel", async () => {
 			const { calls } = await held();
 			await act(async () => c().voice.cancel());
@@ -1866,6 +1873,46 @@ describe("Retry on the home composer", () => {
 		await settle();
 		expect(home().retryAvailable).toBe(true);
 		await act(async () => home().releaseTake());
+		expect(home().retryAvailable).toBe(false);
+	});
+
+	it("releases when the host hides the line (attach, paste, a send), and keeps it while it shows", async () => {
+		const { client, transcribe } = fakeClient();
+		let voice: DictationState | null = null;
+		let hide: () => void = () => undefined;
+		function Home() {
+			const [composerError, setComposerError] = useState<string | null>(null);
+			hide = () => setComposerError(null);
+			voice = useHomeDictation({
+				endpoints: client,
+				capabilities: VOICE,
+				draft: "",
+				setDraft: () => undefined,
+				onError: setComposerError,
+			});
+			useReleaseOrphanedTake(voice, composerError);
+			return null;
+		}
+		const home = () => voice as unknown as DictationState;
+		mic.start = () => ({
+			stop: async () => ({
+				uri: "file:///synthetic/home.m4a",
+				name: "home.m4a",
+				mimeType: "audio/mp4",
+				durationMs: 1000,
+			}),
+			cancel: async () => undefined,
+			level: () => null,
+		});
+		await act(async () => root?.render(createElement(Home)));
+		transcribe.status = 500;
+		await act(async () => home().press());
+		await settle();
+		await act(async () => home().press());
+		await settle();
+		// The failure line is on screen: its take is held.
+		expect(home().retryAvailable).toBe(true);
+		await act(async () => hide());
 		expect(home().retryAvailable).toBe(false);
 	});
 });

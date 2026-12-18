@@ -744,6 +744,24 @@ export const useHomeDictation = (input: {
 	});
 };
 
+/**
+ * A held take lives only as long as the Retry that offers it. Any path that hides
+ * the failure line (attach, paste, a send, a new draft) would otherwise leave
+ * bytes in memory with no button, until the TTL; so a host passes the error it
+ * SHOWS and the hold goes the moment that is no longer the take's own sentence.
+ * `releaseTake` is the machine's `release`, which ignores a retry on the wire (the
+ * line is cleared on purpose then and the take is still needed if it fails again).
+ */
+export const useReleaseOrphanedTake = (
+	voice: Pick<DictationState, "retrySentence" | "releaseTake">,
+	shownError: string | null,
+): void => {
+	const { retrySentence, releaseTake } = voice;
+	useEffect(() => {
+		if (retrySentence !== null && shownError !== retrySentence) releaseTake();
+	}, [retrySentence, shownError, releaseTake]);
+};
+
 /** Re-exported so a caller (or a test) can read the seed state without the live
  *  recorder: the permission this build would report before any prompt. */
 export const initialMicPermission = readMicPermission;

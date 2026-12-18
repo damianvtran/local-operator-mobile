@@ -87,8 +87,9 @@ export const NOTICE_ACTION_GAP_PT = 12;
  * wrap UNDER it, which is right for the sentence and wrong for the action: in
  * French "Réessayer" (129 px) landed 210 px below the fold, and in English
  * "Dismiss error" was cut by 14 px on its second row. So the decision is made
- * for the whole notice, from widths that do not depend on it: if ANY action
- * would leave its sentence less than the minimum, every action moves to one
+ * for the whole notice, from widths that do not depend on it: if the actions
+ * TOGETHER would leave their sentence less than the minimum (an alone-fit action
+ * is not enough: the others wrap), every action moves to one
  * trailing-aligned row at the top (the first action — Retry when an
  * instruction is retained, else the dismissal — leading it) and the sentences
  * take the full column below.
@@ -116,9 +117,14 @@ export const noticeActionPlan = (input: {
 	if (actions.length === 0) return { lead: false, rows: 0 };
 	if (!(column > 0) || actions.some((width) => !(width > 0)))
 		return { lead: false, rows: 1 };
-	const lead = actions.some(
-		(width) => column - NOTICE_ACTION_GAP_PT - width < sentenceMin,
+	/* The actions share the sentence's row, so what is left for it is the column
+	 *  less ALL of them: each tested alone let Retry sit beside a sentence
+	 *  already squeezed by the dismissal that then wrapped 190 pt lower. */
+	const inline = actions.reduce(
+		(sum, width) => sum + NOTICE_ACTION_GAP_PT + width,
+		0,
 	);
+	const lead = column - inline < sentenceMin;
 	if (!lead) return { lead: false, rows: 1 };
 	/* Greedy line breaking, as flex-wrap does it: an action joins the row while
 	 *  it and its gap still fit, and an action wider than the column is a row. */

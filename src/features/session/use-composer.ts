@@ -66,6 +66,7 @@ import { useCameraVisit } from "@/features/session/use-camera-visit";
 import {
 	type DictationState,
 	useDictation,
+	useReleaseOrphanedTake,
 } from "@/features/session/use-dictation";
 import { isStoredSettingsRefusal } from "@/features/session/use-stored-model";
 import { haptic } from "@/lib/haptics";
@@ -671,6 +672,8 @@ export const useComposer = (input: {
 			if (isRelayError(cause)) setError(receiptForError(cause).message);
 		},
 	});
+	/* An attach, paste or new error that hides the failure line ends its take. */
+	useReleaseOrphanedTake(voice, error);
 	const isDictating = voice.isLive;
 	const restoreReply = input.restoreReply;
 	const putBack = useCallback(

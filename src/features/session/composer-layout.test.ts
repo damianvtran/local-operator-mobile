@@ -842,6 +842,14 @@ describe("the composer's failure notice is one borderless block (visual audit D6
 				noticeActionPlan({ column: 320, sentenceMin: 64, actions: [35, 82] }),
 			).toEqual({ lead: false, rows: 1 });
 		});
+		/* Designer round 1, D1: Retry (68.69) and Dismiss (95.92) at column 250.
+		 *  Each alone leaves the sentence 169 / 142 (> 128), but both inline leave
+		 *  250 - 12 - 68.69 - 12 - 95.92 = 61.4 < 128, so the actions lead. */
+		it("two actions that each fit beside the sentence but not together lead", () => {
+			expect(250 - 12 - 68.69).toBeGreaterThanOrEqual(128);
+			expect(250 - 12 - 95.92).toBeGreaterThanOrEqual(128);
+			expect(at320([68.69, 95.92])).toEqual({ lead: true, rows: 1 });
+		});
 		it("does not flip before it has measured, and reports no rows with no action", () => {
 			expect(at320([])).toEqual({ lead: false, rows: 0 });
 			expect(at320([0, 164])).toEqual({ lead: false, rows: 1 });
