@@ -1307,6 +1307,24 @@ it("appends every photo of a multi-select library pick and shows the trim notice
 	expect((draft as () => unknown[])()).toEqual(picked);
 });
 
+it("a library pick that adds nothing shows only the notice and leaves the draft's photos alone", async () => {
+	const { client } = handClient();
+	await mount(client, "photos");
+	const held = { mime_type: "image/jpeg", data_b64: "/9j/held" };
+	const notice = "A message holds up to 10 photos. Send this one first.";
+	vi.spyOn(attachmentSources, "readImagesFrom")
+		.mockResolvedValueOnce({ images: [held], notice: null })
+		.mockResolvedValueOnce({ images: [], notice });
+	await act(async () => c().attach("library"));
+	await settle();
+	expect(c().images).toEqual([held]);
+	expect(c().error).toBeNull();
+	await act(async () => c().attach("library"));
+	await settle();
+	expect(c().images).toEqual([held]);
+	expect(c().error).toBe(notice);
+});
+
 it("paints one HD photo immediately, well before storage, and sends the original once", async () => {
 	const { client, open } = handClient();
 	await mount(client, "photo", false);

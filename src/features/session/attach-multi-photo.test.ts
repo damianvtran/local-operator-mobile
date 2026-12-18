@@ -105,6 +105,7 @@ describe("the library opens as a multi-select picker", () => {
 				base64: true,
 				allowsMultipleSelection: true,
 				selectionLimit: MAX_LIBRARY_PHOTOS,
+				orderedSelection: true,
 			},
 		]);
 	});

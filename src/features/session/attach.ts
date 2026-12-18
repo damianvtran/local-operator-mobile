@@ -52,7 +52,13 @@ import { consumePickerAsset, pickerPrivacy } from "./picker-privacy";
  * **Why 10 (the invariant, and what it was measured against).** The binding limit
  * is not a count but the sealed draft record (`PHOTO_RECORD_CHARS`,
  * `draft-recovery-vault.ts` throws over it): its photo share is
- * `PHOTO_BASE64_BUDGET_CHARS` = 4·⌈32 MiB/3⌉ = 44,739,244 base64 chars. Sources:
+ * `PHOTO_BASE64_BUDGET_CHARS` = 4·⌈32 MiB/3⌉ = 44,739,244 base64 chars. That
+ * budget bounds the DRAFT's own photos and nothing else. The Home record
+ * (`startup-runtime.ts`'s `save`) also carries `queue: ContinuationEnvelope[]`,
+ * whose envelopes hold their own images, so a queued message with photos plus a
+ * draft near the budget can still pass `PHOTO_RECORD_CHARS` and hit
+ * `startup storage capacity reached` (`startup-device-store.ts`); that sharing
+ * predates this picker and is not accounted for here. Sources:
  * the six stock photos Xcode's simulators ship (n = 6, `DCIM/100APPLE`) are
  * 1,268,382 – 2,808,983 bytes, median 2,200,833, max 2,808,983 = 3,745,312
  * base64 chars, so 10 of the LARGEST measured library photo is 37.5 M chars —
@@ -167,6 +173,10 @@ const pickFromLibraryNative = async (
 		// `selectionLimit` in its own UI on iOS.
 		allowsMultipleSelection: limit > 1,
 		selectionLimit: limit,
+		// Number badges on iOS 15+ and the Android Photo Picker's ordered mode, so
+		// "picker order" (what `fitPhotos` keeps when it trims) is the order the
+		// reader tapped, not a guess the platform documents as not guaranteed.
+		orderedSelection: true,
 	});
 	if (result.canceled) return [];
 	// Narrowed on the discriminant the API carries, never cast: the cancelled arm

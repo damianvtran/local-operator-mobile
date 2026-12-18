@@ -1015,6 +1015,10 @@ export default function Home({
 			!startup.snapshot.saving?.length;
 		startup.send(() => {
 			onAccepted?.();
+			// A photo-limit notice describes the draft that just left; the session
+			// composer clears it at its own send (`use-composer.ts`). Admission is
+			// where the draft is emptied, so a refused tap keeps notice and draft.
+			setComposerError(null);
 			if (!firstSend) return;
 			// Only durable admission yields the keyboard. Rejected taps retain the
 			// focused draft; no timer or animation await delays dispatch. The same

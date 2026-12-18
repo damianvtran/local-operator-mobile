@@ -257,7 +257,7 @@ describe("the attach sheet's sources at the module boundary (readImageFrom)", ()
 			mime_type: "image/jpeg",
 		});
 		expect(native.calls).toEqual([
-			'launchImageLibraryAsync {"mediaTypes":["images"],"base64":true,"allowsMultipleSelection":false,"selectionLimit":1}',
+			'launchImageLibraryAsync {"mediaTypes":["images"],"base64":true,"allowsMultipleSelection":false,"selectionLimit":1,"orderedSelection":true}',
 		]);
 	});
 
