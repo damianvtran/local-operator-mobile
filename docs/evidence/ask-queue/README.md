@@ -29,27 +29,25 @@ listed under "Not verified".
 | File | What it shows |
 |---|---|
 | `01-two-asks-stepped-light` / `-dark-200` | Two asks. BEFORE: a collapsed list (a card only after a tap). AFTER: the head ask as a card with `‹ 1 of 2 ›` (`1/2` at 200 % text), Step \| List. Dark frames are in-app Dark + Text size 200 % together. |
-| `02-advance-after-send-light` | Answer the first of two. BEFORE: the sheet jumps to the next ask with no sign. AFTER: green `✓ Sent · 1 of 2 done · Next: a-3f07`, title `1 question waiting`. The frame is taken after the 1.2 s hold (the harness screenshot takes longer than that), so it shows the "Next" state. |
-| `03-last-ask-sent-light` | Answer the last ask. AFTER, inside the 1.2 s hold: `✓ Sent · 2 of 2 done`, title `All caught up`, the answered card as its receipt, label `Settled`. BEFORE: title `Questions` over the settled rows, sheet stays. |
-| `03-all-caught-up-light` | A second later AFTER: `✓ All caught up` with the settled rows (List). The sheet then closed by itself (`after/03c-closed-light.png`, about 2 s later). BEFORE never closes. |
+| `02-advance-after-send-light` | Answer the first of two. BEFORE: the sheet jumps to the next ask with no sign. AFTER: green `✓ Sent · 1 of 2 done · Next: a-3f07`, title `1 question waiting`; with one ask left there is no counter or arrows (nothing to step). The frame is taken after the 1.2 s hold (the harness screenshot takes longer than that), so it shows the "Next" state; the line clears itself after about 4 s. |
+| `03-last-ask-sent-light` | Answer the last ask. AFTER: strip `✓ Sent · 2 of 2 done` (it does not repeat the title), title `All caught up`, the settled rows, no Step \| List toggle (nothing waits). BEFORE: title `Questions` over the settled rows, sheet stays. After a Decline the strip says `Done` instead of `Sent`. |
+| `03-all-caught-up-light` | A second later AFTER, the same frame still open; the sheet then closes by itself about 2 s after the hold (`after/03c-closed-light.png`). BEFORE never closes. |
 | `06-list-with-settled-light` / `-dark-200` | Four asks (two waiting, one timed out, one answered). BEFORE: the same rows in one list (the dark-200 BEFORE is the same state as `01`). AFTER: the List view — waiting rows in queue order, a `Timed out` heading, a `Settled` heading, the id at the end of each row. |
-| `07-new-question-while-sheet-open-light` | A question arrives (other conversation) while the sheet is open. BEFORE: the banner is drawn behind the sheet's scrim, unreachable. AFTER: `● 1 new question arrived` strip with **Show** inside the sheet, title already `3 questions waiting`. |
-| `07-banner-after-10s-light` | The same, 10 s later. BEFORE: the banner is gone (its 8 s timer ran out unseen). AFTER: still held behind the sheet and the strip is still in the sheet. |
-| `08-timed-out-only-light` / `-list-light` | Both asks timed out while the sheet was open. BEFORE: title `Questions`, rows. AFTER: title `All caught up`, no arrows, `Timed out` label and the existing lapsed card with **Dismiss** (Step), or the `Timed out` heading with both rows (List). |
+| `07-new-question-while-sheet-open-light` | A question arrives (other conversation) while the sheet is open. BEFORE: the banner is drawn behind the sheet's scrim, unreachable. AFTER: a strip naming the source (`New question from Index the vendor catalogue`, or a count when several arrive: `after/07a-two-arrived-light.png`) with a **Show** button, title already `3 questions waiting`. The strip rides above the Send / Decline footer, so the open card does not move. |
+| `07-banner-after-10s-light` | The same, 10 s later. BEFORE: the banner is gone (its 8 s timer ran out unseen). AFTER: still held behind the sheet and the strip is still in the sheet (re-captured after the review fixes). |
+| `08-timed-out-only-light` / `-list-light` | Both asks timed out while the sheet was open. BEFORE: title `Questions`, rows. AFTER: title `All caught up`, no arrows, `Timed out` label and the existing lapsed card with **Dismiss** (Step), or the `Timed out` heading with both rows (List, no toggle because nothing waits). |
 
 ## after/ only
 
 - `04-step-2of2-light`: stepping with the arrow (`2 of 2`, **Next** disabled).
 - `05-draft-kept-light`: picked `release` on 2 of 2, stepped to 1 of 2 and back: the pick and
   the enabled **Send answer** came back as typed (the draft is per ask, `ask-drafts`).
-- `07c-after-show`: **Show** jumped to the new ask (`2 of 3`; it names its other conversation).
+- `07c-after-show`: **Show** jumped to the first new ask (`2 of 4`); the other new ask is still counted by the strip (it names its conversation).
 - `03b`/`03c`: caught-up line, then closed.
 
 ## Observations in the AFTER frames (reported, not changed here)
 
-1. After an answer the stepper restarts at `1 of 1` beside `Sent · 1 of 2 done`: `1 of N` counts
-   only the asks still waiting, `done` counts this sitting. Both are right by the rules; together they
-   read oddly for a second.
+1. Decline and Dismiss move on at once with no cue (known follow-up).
 2. A queue that holds only timed-out asks says `All caught up` in the title over a card whose
    state line says `Timed out` (that is `askSheetTitle`: nothing is waiting).
 3. At 200 % text the title still truncates (`2 questions wa…`); BEFORE does the same.
