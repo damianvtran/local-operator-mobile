@@ -48,5 +48,14 @@
 	"mobile.asks.chip.label_bare": "Вопрос {id}, {state}. Активируйте, чтобы показать.",
 	"mobile.asks.chip.unknown_label": "Вопроса {id} нет в списке этой сессии. Возможно, он относится к другой сессии или устарел.",
 	"mobile.asks.chip.copy_label": "Скопировать id вопроса {id}",
-	"mobile.asks.chip.copied": "Скопировано {id}"
+	"mobile.asks.chip.copied": "Скопировано {id}",
+	"mobile.asks.arrival.one": "New question from {name}",
+	"mobile.asks.arrival.one_unnamed": "New question",
+	"mobile.asks.arrival.many_same": "{count, plural, one {# new question from {name}} other {# new questions from {name}}}",
+	"mobile.asks.arrival.many_mixed": "{count, plural, one {# new question} other {# new questions}}",
+	"mobile.asks.arrival.urgent": "Urgent",
+	"mobile.asks.arrival.answer": "Answer",
+	"mobile.asks.arrival.close": "Close",
+	"mobile.asks.arrival.announce": "{title}. {question}",
+	"mobile.asks.bar.may_be_out_of_date": "may be out of date"
 }

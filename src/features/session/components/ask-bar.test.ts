@@ -29,6 +29,16 @@ const probe = vi.hoisted(() => ({
 vi.mock("react-native", async () => {
 	const React = await import("react");
 	return {
+		/* The pulse's wash: this suite never changes `pulse`, so the animation is
+		 *  never started; the shapes only have to construct. */
+		Animated: {
+			Value: class {
+				setValue() {}
+			},
+			View: ({ children }: { children?: React.ReactNode }) =>
+				React.createElement("div", null, children ?? null),
+			timing: () => ({ start() {} }),
+		},
 		View: ({
 			children,
 			className,
@@ -68,6 +78,7 @@ vi.mock("react-native", async () => {
 	};
 });
 vi.mock("@/ui/layout", () => ({ TOUCH_FLOOR: 44 }));
+vi.mock("@/ui/appearance", () => ({ useReducedMotion: () => false }));
 vi.mock("@/ui/text-scale-provider", () => ({
 	useTextScale: () => ({ effectiveScale: 1 }),
 }));

@@ -13,9 +13,13 @@
  * empty handle), and every one of them must land on `null` rather than a
  * half-built destination.
  *
- * Nothing here reads `completion_token` or `kind`: they are the payload's own
- * business (the ack flow reads them off the wire, not off a notification), and
- * parsing fields nobody consumes would be inventing a second reader for them.
+ * ONE exception: an ask push (`kind: "ask"`, sent the moment a queued ask is
+ * raised) carries `completion_token = "ask:<ask_id>"`, and the tap opens that ask
+ * (`askIdFromToken`). The token is opaque to the ack flow, which never reads it off
+ * a notification - the app's `/seen` write uses the session row's own token, and the
+ * relay refuses an `ask:` one (409 "unknown completion token") - so this is the only
+ * reader of the prefix. An older sender's payload has no prefix and keeps today's
+ * behaviour: open the conversation.
  * A field this app does not know is ignored, deliberately — the payload is
  * versioned (`v`), and a newer sender adding a field must not break the tap.
  */
@@ -74,6 +78,14 @@ export function pushDataObject(raw: unknown): Record<string, unknown> | null {
 	return raw;
 }
 
+/** The ask a push names: `ask:<ask_id>` -> `<ask_id>`; any other token (a
+ *  completion's UUID, an absent one, a bare `ask:`) names none. */
+export function askIdFromToken(token: unknown): string | null {
+	if (typeof token !== "string" || !token.startsWith("ask:")) return null;
+	const id = token.slice(4);
+	return id.length > 0 ? id : null;
+}
+
 /** The payload half the app reads, from either shape an OS response can carry:
  *  expo-notifications' `notification.request.content.data`, or a bare `data`
  *  object (what the web/test hook and a directly-driven payload look like). */
@@ -91,6 +103,7 @@ export function conversationPushFromData(
 		conversation,
 		computer:
 			typeof computer === "string" && computer.length > 0 ? computer : null,
+		askId: askIdFromToken(record.completion_token),
 	};
 }
 

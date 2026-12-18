@@ -154,7 +154,9 @@ const NAMESPACES = [
 		// review remediation = 37), counted over the en JSON.
 		// +13 ask-id chips: the eight state words, the two chip labels, the
 		// not-found sentence, the copy label and the copied toast (37 + 13 = 50).
-		expected: 50,
+		// +9 the arrival banner (`arrival.*`: three titles + unnamed, Urgent, Answer,
+		// Close, the announcement) and the bar's `bar.may_be_out_of_date` (50 + 9 = 59).
+		expected: 59,
 	},
 	{
 		name: "mobile.oauth",
@@ -321,7 +323,8 @@ const NAMESPACES = [
 		// feat/needs-you-section: +4 Needs-you iOS category summary/placeholder
 		// and Android high-importance channel name/description (83 + 4 = 87).
 		// feat/bridge-crossing: +2 tb.approval iOS category placeholder and summary (87 + 2 = 89).
-		expected: 89,
+		// +2 the arrival buzz switch and its note (`preferences.ask_haptic*`): 89 + 2 = 91.
+		expected: 91,
 	},
 	{
 		name: "mobile.session",

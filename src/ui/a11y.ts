@@ -560,6 +560,7 @@ export const CONTROL = {
 	notificationsOffDismiss: "notifications-off-dismiss",
 	/** Settings → Notifications' "Show conversation name and preview". */
 	settingsNotificationsPreviews: "settings-notifications-previews",
+	settingsNotificationsAskHaptic: "settings-notifications-ask-haptic",
 	/** Settings → Notifications, denied: "Turn on notifications" opens this
 	 *  app's page in the OS settings (PR #264 UX R1 U6). */
 	settingsNotificationsOpenSettings: "settings-notifications-open-settings",
@@ -1406,6 +1407,8 @@ export const SURFACE = {
 	/* --- the queued-ask surfaces: the minimized bar, the sheet's states, and the
 	 *  two transcript cards a settled ask leaves behind. --- */
 	askBar: "ask-bar",
+	askArrivalBanner: "ask-arrival-banner",
+	askArrivalAnswer: "ask-arrival-answer",
 	asksSheet: "asks-sheet",
 	asksSheetBody: "asks-sheet-body",
 	asksSheetLoading: "asks-sheet-loading",

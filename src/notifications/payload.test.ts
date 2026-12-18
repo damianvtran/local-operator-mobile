@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	askIdFromToken,
 	attentionPushFromData,
 	conversationPushFromData,
 	conversationPushFromResponse,
@@ -30,20 +31,25 @@ describe("conversationPushFromData", () => {
 				emit_id: 4,
 				count: 1,
 			}),
-		).toEqual({ conversation: "cv-71aa", computer: "cmp-3f9a" });
+		).toEqual({
+			conversation: "cv-71aa",
+			computer: "cmp-3f9a",
+			askId: null,
+		});
 	});
 
 	it("carries a missing computer as null, never a guess", () => {
 		expect(conversationPushFromData({ conversation: "cv-1" })).toEqual({
 			conversation: "cv-1",
 			computer: null,
+			askId: null,
 		});
 		expect(
 			conversationPushFromData({ conversation: "cv-1", computer: "" }),
-		).toEqual({ conversation: "cv-1", computer: null });
+		).toEqual({ conversation: "cv-1", computer: null, askId: null });
 		expect(
 			conversationPushFromData({ conversation: "cv-1", computer: 42 }),
-		).toEqual({ conversation: "cv-1", computer: null });
+		).toEqual({ conversation: "cv-1", computer: null, askId: null });
 	});
 
 	it.each([
@@ -63,7 +69,7 @@ describe("conversationPushFromData", () => {
 				conversation: "cv-1",
 				something_new: { nested: true },
 			}),
-		).toEqual({ conversation: "cv-1", computer: null });
+		).toEqual({ conversation: "cv-1", computer: null, askId: null });
 	});
 });
 
@@ -80,7 +86,11 @@ describe("conversationPushFromResponse", () => {
 					},
 				},
 			}),
-		).toEqual({ conversation: "cv-9", computer: "cmp-2" });
+		).toEqual({
+			conversation: "cv-9",
+			computer: "cmp-2",
+			askId: null,
+		});
 	});
 
 	it.each([
@@ -139,6 +149,7 @@ describe("pushDataObject", () => {
 		expect(conversationPushFromData({ body: object })).toEqual({
 			conversation: "cv-1",
 			computer: "cmp-1",
+			askId: null,
 		});
 	});
 });
@@ -186,5 +197,45 @@ describe("attentionPushFromData", () => {
 		expect(
 			attentionPushFromData({ v: 1, type: "attention", computer: "" }),
 		).toBeNull();
+	});
+});
+
+describe("an ask push (completion_token = ask:<ask_id>)", () => {
+	const push = (completion_token: unknown) =>
+		conversationPushFromData({
+			v: 1,
+			conversation: "cv-1",
+			completion_token,
+			kind: "ask",
+		});
+
+	it("names the ask, bare", () => {
+		expect(push("ask:a-3f07")).toEqual({
+			conversation: "cv-1",
+			computer: null,
+			askId: "a-3f07",
+		});
+	});
+
+	it("names none for a completion's token, an absent one, or a bare prefix", () => {
+		expect(push("3f2a9c1b-7d44-4c0e-9a51-0b6e1d2f8a77")?.askId).toBeNull();
+		expect(push(undefined)?.askId).toBeNull();
+		expect(push("ask:")?.askId).toBeNull();
+		expect(push(42)?.askId).toBeNull();
+	});
+
+	it("reads through the FCM/APNs envelope the same way", () => {
+		expect(
+			conversationPushFromData({
+				body: JSON.stringify({
+					conversation: "cv-1",
+					completion_token: "ask:a-9a2c",
+				}),
+			})?.askId,
+		).toBe("a-9a2c");
+	});
+
+	it("askIdFromToken keeps everything after the first four characters verbatim", () => {
+		expect(askIdFromToken("ask:ask:x")).toBe("ask:x");
 	});
 });

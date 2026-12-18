@@ -87,5 +87,7 @@
 	"mobile.notifications.detail.section_links": "Ссылки",
 	"mobile.notifications.detail.section_message": "Сообщение",
 	"mobile.notifications.category.approval_placeholder": "Одобрение Team Bridge",
-	"mobile.notifications.category.approval_summary": "Ещё %u — требуется одобрение"
+	"mobile.notifications.category.approval_summary": "Ещё %u — требуется одобрение",
+	"mobile.notifications.preferences.ask_haptic": "Haptic on new question",
+	"mobile.notifications.preferences.ask_haptic_note": "A short buzz when a question arrives while the app is open. Never a sound."
 }

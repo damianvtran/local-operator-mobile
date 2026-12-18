@@ -65,6 +65,7 @@ describe("the capability gate", () => {
 				errors: true,
 				previews: true,
 				teamBridge: false,
+				askHaptic: false,
 			},
 			PREFS_ONLY,
 		);
@@ -139,6 +140,7 @@ describe("persistence", () => {
 			errors: true,
 			previews: true,
 			teamBridge: true,
+			askHaptic: true,
 		});
 	});
 
@@ -156,11 +158,18 @@ describe("persistence", () => {
 			// Absent reads as the default, ON — the daemon's own reading too.
 			previews: true,
 			teamBridge: false,
+			// Same for the arrival buzz: a record that predates it reads ON.
+			askHaptic: true,
 		});
 		expect(
 			parsePreferences(
 				'{"v":1,"enabled":true,"completions":true,"errors":true,"previews":false,"teamBridge":true}',
 			).previews,
+		).toBe(false);
+		expect(
+			parsePreferences(
+				'{"v":1,"enabled":true,"completions":true,"errors":true,"teamBridge":true,"askHaptic":false}',
+			).askHaptic,
 		).toBe(false);
 	});
 
@@ -236,6 +245,7 @@ describe("persistence", () => {
 			errors: true,
 			previews: true,
 			teamBridge: true,
+			askHaptic: true,
 		});
 		expect(
 			await createPreferenceRecords(async () => adapter).get(),

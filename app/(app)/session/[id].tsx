@@ -37,6 +37,7 @@ import {
 	AskChipHostContext,
 	useAskChipHostValue,
 } from "@/features/session/ask-chip-host";
+import { useAskPulse } from "@/features/session/ask-watch-live";
 import {
 	askMoreRowLabel,
 	blockingPending,
@@ -539,25 +540,15 @@ function Session() {
 			: storedModel.settingsError === "effort"
 				? t("mobile.session.chip.effort_change_failed")
 				: null;
-	/** The composer's field, so the asks sheet's auto-open can READ focus at the
-	 *  moment it decides (focus is not React state). */
+	/** The composer's field, handed to the More sheet. */
 	const composerFieldRef = useRef<TextInput | null>(null);
-	/** The asks sheet's visibility. Opened by the reader from the bar, and ALSO by
-	 *  default when the conversation is opened with questions already waiting
-	 *  (`asks-open-policy.ts` — §5.0 narrowed: an ask ARRIVING still never forces
-	 *  it, a conversation being OPENED does). */
-	const asksSheet = useAsksSheet({
-		sessionId,
-		fieldRef: composerFieldRef,
-		draft: composer.draft,
-		draftReady: composer.draftReady,
-		attachments: composer.images.length,
-		dictating: composer.voice.phase !== "idle",
-		otherSheetOpen: runSettingsOpen || folderOpen,
-	});
-	/* The asks sheet auto-opens on a conversation opened with questions waiting;
-	 *  a remote relay that forwards no ask op must not open a sheet of answer
-	 *  controls (R1-1/U2). */
+	/** The asks sheet's visibility. Opened only by the reader: the bar, a chip, the
+	 *  More sheet's Questions row, or the arrival banner's Answer / a tapped ask
+	 *  push (`ask-open-request.ts`). It never opens because a conversation was
+	 *  entered or a question arrived (operator ruling 2026-12-17). A remote relay
+	 *  that forwards no ask op must not open a sheet of answer controls (R1-1/U2). */
+	const asksSheet = useAsksSheet({ sessionId, answerable: asksAnswerable });
+	const askPulse = useAskPulse(sessionId);
 	const asksOpen = asksSheet.visible && asksAnswerable;
 
 	/** The asks the sheet last READ (`GET /api/asks`). Kept for the ask-id chips
@@ -2010,9 +2001,14 @@ function Session() {
 					<AskBar
 						/* Withheld when the relay forwards no ask op: the bar's only
 						 *  act is opening a sheet of answer controls (R1-1/U2). */
-						asks={asksAnswerable ? projection?.asks : undefined}
+						asks={
+							controlPolicy.allows("ask_respond") ? projection?.asks : undefined
+						}
 						onOpen={asksSheet.open}
-						barRef={asksSheet.barRef}
+						pulse={askPulse}
+						/* Kept, not hidden, while the conversation is not live: a waiting
+						 *  question must not vanish because the phone lost signal. */
+						stale={!runtime.turnActionsReady}
 					/>
 					{!find.barVisible || reply ? (
 						<InlineReplyBar replies={replies} busy={replyBusy} />
@@ -2496,15 +2492,14 @@ function Session() {
 				canSettle={runtime.canActOnVisit}
 				initialOpenAsk={asksSheet.initialOpenAsk}
 				frameRows={asksAnswerable ? asksSheet.frameRows : null}
-				onReadFailed={asksSheet.readFailed}
 				/* The queue's own read, back to the screen: the ask-id chips in the
 				   prose resolve an id against what this sheet can show — the one
 				   place a WITHDRAWN ask is named at all. */
 				onRows={setSheetAskRows}
 				client={runtime.source.endpoints}
 				currentSessionId={sessionId}
-				onOpenConversation={(target, askIds) => {
-					asksSheet.leave(target, askIds);
+				onOpenConversation={(target) => {
+					asksSheet.leave();
 					openTopLevel(sessionTarget(target));
 				}}
 			/>

@@ -36,6 +36,10 @@ export interface ConversationPush {
 	 *  :753-760), so it is carried for the resolver's future decision and
 	 *  otherwise unread. */
 	computer: string | null;
+	/** `data.completion_token` of an ask push (`ask:<ask_id>`), the bare ask id:
+	 *  the tap opens the conversation with the sheet on that ask. `null` for every
+	 *  other push, which keeps opening just the conversation. */
+	askId?: string | null;
 }
 
 export type PendingDestination =
@@ -55,6 +59,7 @@ export type PendingDestination =
 			kind: "conversation";
 			handle: string;
 			computer: string | null;
+			askId: string | null;
 			rank: 2;
 	  };
 
@@ -100,6 +105,7 @@ export const noteConversationPush = (push: ConversationPush): void => {
 		kind: "conversation",
 		handle: push.conversation,
 		computer: push.computer,
+		askId: push.askId ?? null,
 		rank: RANK.push,
 	});
 };
