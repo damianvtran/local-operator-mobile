@@ -12,8 +12,17 @@ import {
 	resetAskSheetPresence,
 } from "@/features/session/ask-sheet-presence";
 import { t } from "@/i18n";
+import { RelayError } from "@/relay";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
-import { askDismissReasonId, CONTROL } from "@/ui/a11y";
+import {
+	askAnswerFieldId,
+	askDismissReasonId,
+	askOtherFieldId,
+	askOtherId,
+	askSummaryChipId,
+	CONTROL,
+	SURFACE,
+} from "@/ui/a11y";
 
 /**
  * The asks sheet, MOUNTED (ask-panel parity review: the first layout tests
@@ -37,6 +46,21 @@ const host = vi.hoisted(() => ({
 	styles: new Map<string, unknown>(),
 	scale: 1,
 	keyboardVisible: false,
+	toasts: [] as string[],
+	/** What reached the clipboard (`expo-clipboard`), in order. */
+	clipboard: [] as string[],
+	/** `expanded` of each `IconButton`, by testID. */
+	expanded: new Map<string, boolean | undefined>(),
+	/** The `onClose` the sheet was last drawn with (back / Escape / scrim). */
+	onClose: null as null | (() => void),
+	/** Props of each `TextInput`, by testID, as last drawn. */
+	inputs: new Map<string, Record<string, unknown>>(),
+	/** `accessibilityLabel` of each `Pressable`, by testID. */
+	pressLabels: new Map<string, string | undefined>(),
+	/** `disabled` of each `Button`, by testID, as last drawn. */
+	disabled: new Map<string, boolean>(),
+	/** Accessible label of each `IconButton`, by testID. */
+	labels: new Map<string, string>(),
 	screenReader: false,
 	reduceMotion: false,
 	title: "",
@@ -49,10 +73,25 @@ const host = vi.hoisted(() => ({
 vi.mock("lucide-react-native", () => ({
 	ArrowUpRight: () => null,
 	Check: () => null,
+	Ellipsis: () => null,
+	Eye: () => null,
+	EyeOff: () => null,
+	Lock: () => null,
+}));
+/* The ui store the copy toast reads: a recorder, not the app's store. */
+vi.mock("@/state/ui-store", () => ({
+	useUiStore: (
+		select: (store: { showToast: (m: string) => void }) => unknown,
+	) => select({ showToast: (message: string) => host.toasts.push(message) }),
 }));
 /* The ask id's copy door now imports the clipboard, which has no Node entry
  *  (expo-modules-core reads `__DEV__`). */
-vi.mock("expo-clipboard", () => ({ setStringAsync: async () => true }));
+vi.mock("expo-clipboard", () => ({
+	setStringAsync: async (text: string) => {
+		host.clipboard.push(text);
+		return true;
+	},
+}));
 vi.mock("react-native", () => ({
 	AccessibilityInfo: {
 		setAccessibilityFocus: vi.fn(),
@@ -90,19 +129,27 @@ vi.mock("react-native", () => ({
 			if (typeof child === "string") host.texts.push(child);
 		return children ?? null;
 	},
-	TextInput: Object.assign(() => null, {
-		State: { currentlyFocusedInput: () => null },
-	}),
+	/* Records each field's props by testID, so a test can type into it and read
+	 *  how it was configured (multiline, Return, the keyboard toolbar). */
+	TextInput: Object.assign(
+		(props: { testID?: string }) => {
+			if (props.testID) host.inputs.set(props.testID, props);
+			return null;
+		},
+		{ State: { currentlyFocusedInput: () => null } },
+	),
 	Pressable: ({
 		children,
 		testID,
 		onPress,
 		accessibilityRole,
 		accessibilityState,
+		accessibilityLabel,
 		disabled,
 		style,
 	}: {
 		children?: ReactNode | ((state: { pressed: boolean }) => ReactNode);
+		accessibilityLabel?: string;
 		testID?: string;
 		onPress?: () => void;
 		accessibilityRole?: string;
@@ -116,6 +163,7 @@ vi.mock("react-native", () => ({
 			host.presses.set(testID, disabled === true ? () => undefined : onPress);
 		if (testID) {
 			host.roles.set(testID, accessibilityRole);
+			host.pressLabels.set(testID, accessibilityLabel);
 			host.states.set(testID, accessibilityState);
 			host.styles.set(testID, style);
 		}
@@ -168,17 +216,37 @@ vi.mock("@/ui/components/button", () => ({
 		label,
 		onPress,
 		testID,
+		disabled,
 	}: {
 		label: string;
 		onPress: () => void;
 		testID: string;
+		disabled?: boolean;
 	}) => {
 		host.texts.push(label);
 		host.presses.set(testID, onPress);
+		host.disabled.set(testID, disabled === true);
 		return null;
 	},
 }));
-vi.mock("@/ui/components/icon-button", () => ({ IconButton: () => null }));
+vi.mock("@/ui/components/icon-button", () => ({
+	IconButton: ({
+		onPress,
+		testID,
+		accessibilityLabel,
+		expanded,
+	}: {
+		onPress: () => void;
+		testID: string;
+		accessibilityLabel: string;
+		expanded?: boolean;
+	}) => {
+		host.presses.set(testID, onPress);
+		host.labels.set(testID, accessibilityLabel);
+		host.expanded.set(testID, expanded);
+		return null;
+	},
+}));
 /* The body is drawn before the footer, as on screen. */
 vi.mock("@/ui/components/sheet", () => ({
 	Sheet: ({
@@ -186,7 +254,9 @@ vi.mock("@/ui/components/sheet", () => ({
 		footer,
 		pinned,
 		title,
+		onClose,
 	}: {
+		onClose?: () => void;
 		title?: string;
 		children?: ReactNode;
 		footer?: ReactNode;
@@ -196,12 +266,17 @@ vi.mock("@/ui/components/sheet", () => ({
 		 * (the sheet re-renders as the read lands and the clock ticks). Its
 		 * children render after this function returns. */
 		host.title = title ?? "";
+		host.onClose = onClose ?? null;
 		host.texts = [];
 		host.classes = [];
 		host.presses.clear();
 		host.roles.clear();
 		host.states.clear();
 		host.styles.clear();
+		host.disabled.clear();
+		host.labels.clear();
+		host.inputs.clear();
+		host.pressLabels.clear();
 		return (
 			<>
 				{pinned}
@@ -279,13 +354,36 @@ const render = async (
 	/* The read resolves after the first commit. */
 	await act(async () => undefined);
 };
+/** Call a recorded `TextInput` prop, failing loudly when the field was not drawn. */
+const call = (
+	field: Record<string, unknown> | undefined,
+	prop: string,
+	...args: unknown[]
+): void => {
+	const handler = field?.[prop];
+	if (typeof handler !== "function")
+		throw new Error(`field has no ${prop} handler`);
+	handler(...args);
+};
 const press = (id: string) => act(async () => host.presses.get(id)?.());
 const at = (text: string): number => host.texts.indexOf(text);
+/** Decline and Dismiss… live behind the Send bar's `⋯` (spec §4). */
+const pressMore = () => press(CONTROL.askMore);
+const pressDecline = async () => {
+	await pressMore();
+	await press(CONTROL.askDecline);
+};
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	/* A test that scripted the relay's answer must not leak it into the next. */
+	command.mockReset();
+	command.mockImplementation(async () => ({ ok: true }));
 	host.scale = 1;
 	host.keyboardVisible = false;
+	host.toasts = [];
+	host.clipboard = [];
+	host.expanded.clear();
 	host.screenReader = false;
 	host.reduceMotion = false;
 	forgetAskDrafts();
@@ -386,55 +484,43 @@ describe("the card layout", () => {
 	});
 });
 
-describe("the footer", () => {
-	it("stacks Send and Decline at large text, side by side otherwise", async () => {
+describe("the footer (the Send bar, PR 2c)", () => {
+	it("is ONE row: Send and a ⋯ beside it, whatever the text size", async () => {
 		await render([OPEN], { initialOpenAsk: "A" });
-		expect(host.classes).toContain("flex-row gap-2");
+		expect(host.texts).toContain(t("mobile.asks.send_answer"));
+		expect(host.presses.has(CONTROL.askMore)).toBe(true);
+		expect(host.labels.get(CONTROL.askMore)).toBe(
+			t("mobile.asks.more_actions"),
+		);
+		/* Closed: nothing of Decline / Dismiss… is drawn yet. */
+		expect(host.presses.has(CONTROL.askDecline)).toBe(false);
 		host.scale = 2;
 		await render([OPEN], { initialOpenAsk: "A" });
-		expect(host.classes).not.toContain("flex-row gap-2");
-		expect(host.texts).toContain(t("mobile.asks.send_answer"));
-		expect(host.texts).toContain(t("mobile.asks.decline"));
+		expect(host.presses.has(CONTROL.askMore)).toBe(true);
 	});
 
-	it("says why Send is grey, and offers Dismiss… on a waiting ask", async () => {
+	it("says why Send is grey, and keeps Dismiss… behind the ⋯", async () => {
 		await render([OPEN], { initialOpenAsk: "A" });
+		expect(host.disabled.get(CONTROL.askRespond)).toBe(true);
 		expect(host.texts).toContain(t("mobile.asks.progress.pick_or_type"));
+		await pressMore();
+		expect(host.texts).toContain(t("mobile.asks.decline"));
 		expect(host.texts).toContain(t("mobile.asks.dismiss_open"));
 		expect(host.presses.has(CONTROL.askDismiss)).toBe(true);
 	});
 
-	it("keeps Dismiss… on the progress row at normal text, on its own row at large text", async () => {
-		await render([OPEN], { initialOpenAsk: "A" });
-		expect(host.classes).toContain("flex-row items-center gap-x-3");
-		/* Never narrower than the touch floor, whatever the language. */
-		expect(host.styles.get(CONTROL.askDismiss)).toEqual({
-			minHeight: 44,
-			minWidth: 44,
-		});
-		host.scale = 2;
-		await render([OPEN], { initialOpenAsk: "A" });
-		expect(host.classes).not.toContain("flex-row items-center gap-x-3");
-		expect(host.classes).toContain("gap-1");
-		/* QA r3 Q1: flex-1 on the sentence is the ROW's rule; in the stacked column
-		 *  it collapsed the sentence to nothing at accessibility sizes. */
-		expect(host.classes).toContain("text-start text-meta text-ink-dim");
-		expect(host.classes).not.toContain(
-			"min-w-0 flex-1 text-start text-meta text-ink-dim",
-		);
-		expect(host.texts).toContain(t("mobile.asks.dismiss_open"));
-		expect(host.texts).toContain(t("mobile.asks.progress.pick_or_type"));
-	});
-
-	it("steps Dismiss… aside while the keyboard is up", async () => {
+	it("keeps Decline and Dismiss… reachable while the keyboard is up (frames 27a/27b)", async () => {
 		host.keyboardVisible = true;
 		await render([OPEN], { initialOpenAsk: "A" });
-		expect(host.texts).not.toContain(t("mobile.asks.dismiss_open"));
-		expect(host.presses.has(CONTROL.askDismiss)).toBe(false);
+		expect(host.presses.has(CONTROL.askMore)).toBe(true);
+		await pressMore();
+		expect(host.texts).toContain(t("mobile.asks.dismiss_open"));
+		expect(host.presses.has(CONTROL.askDismiss)).toBe(true);
 	});
 
 	it("asks why before a waiting ask is dismissed, and sends the reason", async () => {
 		await render([OPEN], { initialOpenAsk: "A" });
+		await pressMore();
 		await press(CONTROL.askDismiss);
 		expect(host.texts).toContain(t("mobile.asks.dismiss_title", { count: 1 }));
 		/* Nothing has left yet. */
@@ -450,6 +536,7 @@ describe("the footer", () => {
 	it("does not settle an ask through a footer captured before the session blurred", async () => {
 		let active = true;
 		await render([OPEN], { initialOpenAsk: "A", canSettle: () => active });
+		await pressMore();
 		await press(CONTROL.askDismiss);
 		const confirmDismiss = host.presses.get(askDismissReasonId("moot"));
 		expect(confirmDismiss).toEqual(expect.any(Function));
@@ -458,10 +545,12 @@ describe("the footer", () => {
 		expect(command).not.toHaveBeenCalled();
 	});
 
-	it("dismisses a lapsed ask at once, with no reason", async () => {
+	it("lets a lapsed ask be answered late and dismissed at once, with no reason and no Decline", async () => {
 		const lapsed = ask({ ask_id: "T", status: "timed_out" });
 		await render([lapsed], { initialOpenAsk: "T" });
+		expect(host.texts).toContain(t("mobile.asks.send_late"));
 		expect(host.texts).toContain(t("mobile.asks.dismiss"));
+		expect(host.presses.has(CONTROL.askMore)).toBe(false);
 		await press(CONTROL.askDismiss);
 		expect(command).toHaveBeenCalledWith("s1", {
 			op: "ask_dismiss",
@@ -545,7 +634,9 @@ describe("the queue (ask revamp PR 2b)", () => {
 			ask({ ask_id: "D", status: "answered" }),
 		];
 		await render(rows);
-		expect(host.title).toBe(t("mobile.asks.queue.caught_up"));
+		/* A timed-out ask can still be sent late: not "All caught up" (D1), and
+		 *  still no count of timed-out asks. */
+		expect(host.title).toBe(t("mobile.asks.title_fallback"));
 		expect(host.title.toLowerCase()).not.toContain("timed out");
 	});
 
@@ -630,16 +721,17 @@ describe("the queue (ask revamp PR 2b)", () => {
 		await press(CONTROL.askViewList);
 		expect(host.texts).toContain(t("mobile.asks.queue.timed_out"));
 		await press("ask-row-T");
-		/* The existing lapsed card: read-only, Dismiss alone, no arrows. */
+		/* The lapsed card: Send late and Dismiss, no arrows, no Decline. */
 		expect(host.texts).toContain(t("mobile.asks.dismiss"));
-		expect(host.presses.has(CONTROL.askRespond)).toBe(false);
+		expect(host.texts).toContain(t("mobile.asks.send_late"));
+		expect(host.presses.has(CONTROL.askDecline)).toBe(false);
 		expect(host.presses.has(CONTROL.askStepNext)).toBe(false);
 		expect(host.texts).toContain(t("mobile.asks.queue.timed_out"));
 	});
 
 	it("opens a timed-out-only queue on the list", async () => {
 		await render([ask({ ask_id: "T", status: "timed_out" })]);
-		expect(host.title).toBe(t("mobile.asks.queue.caught_up"));
+		expect(host.title).toBe(t("mobile.asks.title_fallback"));
 		expect(host.texts).toContain(t("mobile.asks.queue.timed_out"));
 		expect(host.texts).toContain("Question of T?");
 		expect(host.presses.has(CONTROL.askStepNext)).toBe(false);
@@ -659,6 +751,22 @@ describe("the queue (ask revamp PR 2b)", () => {
 				return { ok: true };
 			}) as never);
 		};
+
+		it("never calls the answer just sent a kept draft while the hold stands", async () => {
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+			const rows = [
+				ask({ ask_id: "ONLY", expires_at: Date.now() + 12 * 60_000 }),
+			];
+			live(rows);
+			draftFor("ONLY");
+			await render(rows);
+			await press(CONTROL.askRespond);
+			/* The re-read now says answered, and the draft state still holds the
+			 *  answer that went: only the sheet's own `settled` memory tells the card
+			 *  it is the receipt (status alone would read `kept`). */
+			expect(host.texts).not.toContain(t("mobile.asks.kept_note"));
+			expect(host.presses.has(CONTROL.askCopyAnswer)).toBe(false);
+		});
 
 		it("holds the card under a green line, then moves to the next ask and names it", async () => {
 			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -764,10 +872,14 @@ describe("the queue (ask revamp PR 2b)", () => {
 			];
 			live(rows);
 			await render(rows);
-			await press(CONTROL.askDecline);
+			await pressDecline();
 			expect(host.texts).toContain("Question of SECOND?");
 			expect(host.texts).not.toContain(
 				t("mobile.asks.queue.sent", { done: 1, total: 2 }),
+			);
+			/* The move-on cue (PR 2b's follow-up): neutral, and it names where. */
+			expect(host.texts).toContain(
+				t("mobile.asks.queue.declined_next", { id: "SECOND" }),
 			);
 		});
 	});
@@ -1068,7 +1180,7 @@ describe("the queue, review remediation (wave 1)", () => {
 		const read = relay(current);
 		draftOf("B");
 		await render([], { read, initialOpenAsk: "A" });
-		await press(CONTROL.askDecline);
+		await pressDecline();
 		await act(async () => undefined);
 		expect(host.texts).toContain("Question of B?");
 		await press(CONTROL.askRespond);
@@ -1090,5 +1202,781 @@ describe("the queue, review remediation (wave 1)", () => {
 		expect(host.texts).not.toContain("Option of B");
 		await advance(2_800);
 		expect(host.texts).toContain("Option of B");
+	});
+});
+
+/* ------------------------------------------------------------------------
+ * PR 2c: the answer card and its states (spec §4 and §5; the operator's rulings
+ * of 2026-12-17: late answers, one vocabulary, a kept draft).
+ * ---------------------------------------------------------------------- */
+describe("the answer card and its states (ask revamp PR 2c)", () => {
+	const QUESTIONS_3 = [
+		{
+			id: "q1",
+			question: "Which branch?",
+			options: [{ label: "main" }, { label: "next" }],
+			multi: false,
+			secret: false,
+		},
+		{
+			id: "q2",
+			question: "Which tests?",
+			options: [{ label: "unit" }, { label: "all" }],
+			multi: true,
+			secret: false,
+		},
+		{
+			id: "q3",
+			question: "Anything else?",
+			options: [],
+			multi: false,
+			secret: false,
+		},
+	];
+	const keep = (
+		id: string,
+		record: {
+			answers?: Record<string, string[]>;
+			others?: Record<string, { open: boolean; text: string }>;
+			skipped?: string[];
+		},
+	) =>
+		writeAskDraft(
+			askDraftKey("s1", id),
+			{
+				answers: record.answers ?? {},
+				others: record.others ?? {},
+				skipped: record.skipped ?? [],
+			},
+			new Set(),
+		);
+	const typed = { open: true, text: "ship it on Friday" };
+
+	describe("one state vocabulary", () => {
+		it("says every state in the same words, icon and ink everywhere in the sheet", async () => {
+			const now = Date.now();
+			const rows = [
+				ask({ ask_id: "a-0001", expires_at: now + 41 * 60_000 + 5_000 }),
+				ask({ ask_id: "a-0002", status: "timed_out" }),
+				ask({ ask_id: "a-0003", status: "answered", delivered: true }),
+				ask({ ask_id: "a-0004", status: "answered", delivered: false }),
+				ask({
+					ask_id: "a-0005",
+					status: "answered",
+					delivered: true,
+					answered_by: { surface: "desktop" },
+				} as never),
+				ask({
+					ask_id: "a-0006",
+					status: "answered",
+					delivered: true,
+					answered_by: { surface: "tui" },
+				} as never),
+				ask({
+					ask_id: "a-0007",
+					status: "answered",
+					delivered: true,
+					answered_by: { surface: "remote" },
+				} as never),
+				ask({ ask_id: "a-0008", status: "late", delivered: true }),
+				ask({ ask_id: "a-0009", status: "declined" }),
+				ask({ ask_id: "a-0010", status: "dismissed" }),
+				ask({ ask_id: "a-0011", status: "withdrawn" }),
+				ask({ ask_id: "a-0012", status: "expired" }),
+				ask({ ask_id: "a-0013", status: "from_the_future" as never }),
+			];
+			await render(rows);
+			await press(CONTROL.askViewList);
+			for (const words of [
+				t("mobile.asks.state.open_in", { duration: "41 m" }),
+				t("mobile.asks.state.timed_out"),
+				t("mobile.asks.state.answered"),
+				t("mobile.asks.state.delivering"),
+				t("mobile.asks.state.answered_desktop"),
+				t("mobile.asks.state.answered_terminal"),
+				t("mobile.asks.state.answered_remote"),
+				t("mobile.asks.state.late"),
+				t("mobile.asks.state.declined"),
+				t("mobile.asks.state.dismissed"),
+				t("mobile.asks.state.withdrawn"),
+				t("mobile.asks.state.expired"),
+				t("mobile.asks.state.unknown", { status: "from the future" }),
+			]) {
+				expect(host.texts).toContain(words);
+			}
+		});
+
+		it("draws the open card's line with the same words as its row, in a polite status region", async () => {
+			await render(
+				[
+					ask({
+						ask_id: "a-3f07",
+						expires_at: Date.now() + 41 * 60_000 + 5_000,
+					}),
+				],
+				{
+					initialOpenAsk: "a-3f07",
+				},
+			);
+			expect(host.texts).toContain(
+				t("mobile.asks.state.open_in", { duration: "41 m" }),
+			);
+			expect(host.roles.get("ask-row-a-3f07")).toBeUndefined();
+		});
+	});
+
+	describe("a timed-out ask can still be answered, and is then LATE", () => {
+		const lapsed = () =>
+			ask({
+				ask_id: "a-9a2c",
+				status: "timed_out",
+				questions: [QUESTIONS_3[0]],
+			} as never);
+
+		it("offers Send late, disabled until answered, and says the agent has gone ahead", async () => {
+			await render([lapsed()], { initialOpenAsk: "a-9a2c" });
+			expect(host.texts).toContain(t("mobile.asks.send_late"));
+			expect(host.texts).toContain(t("mobile.asks.late_note"));
+			expect(host.disabled.get(CONTROL.askRespond)).toBe(true);
+			expect(host.presses.has(CONTROL.askDecline)).toBe(false);
+		});
+
+		it("sends the answer through ask_respond, stays on the card and reads LATE", async () => {
+			const current = [lapsed()];
+			command.mockImplementation((async (
+				_session: string,
+				body: { ask_id: string },
+			) => {
+				current[0] = {
+					...current[0],
+					status: "late",
+					delivered: true,
+				} as PendingAsk;
+				return { ok: true, ...body };
+			}) as never);
+			keep("a-9a2c", { answers: { q1: ["main"] } });
+			await render([], {
+				initialOpenAsk: "a-9a2c",
+				read: async () => ({ asks: [...current] }),
+			});
+			expect(host.disabled.get(CONTROL.askRespond)).toBe(false);
+			await press(CONTROL.askRespond);
+			expect(command).toHaveBeenCalledWith("s1", {
+				op: "ask_respond",
+				ask_id: "a-9a2c",
+				answers: { q1: ["main"] },
+			});
+			await act(async () => undefined);
+			expect(host.texts).toContain(t("mobile.asks.state.late"));
+			/* Not a send in the walk: no green "Sent" line, no move on. */
+			expect(host.texts).not.toContain(
+				t("mobile.asks.queue.sent", { done: 1, total: 1 }),
+			);
+			/* And nothing left to press twice. */
+			expect(host.presses.has(CONTROL.askRespond)).toBe(false);
+			/* The draft WENT to the agent: the card is the receipt, never "kept". */
+			expect(host.texts).not.toContain(t("mobile.asks.kept_note"));
+			expect(host.presses.has(CONTROL.askCopyAnswer)).toBe(false);
+		});
+
+		it("keeps what was typed on a card that timed out under the reader, with Copy my answer", async () => {
+			keep("a-9a2c", { answers: { q1: ["next"] } });
+			await render([lapsed()], { initialOpenAsk: "a-9a2c" });
+			expect(host.texts).toContain(t("mobile.asks.kept_note"));
+			expect(host.texts).toContain(t("mobile.asks.send_late"));
+			expect(host.texts).toContain(t("mobile.asks.copy_answer"));
+			expect(host.texts).toContain(t("mobile.asks.dismiss"));
+			await press(CONTROL.askCopyAnswer);
+			expect(host.toasts).toContain(t("mobile.asks.answer_copied"));
+		});
+	});
+
+	describe("a draft is kept when the ask is over", () => {
+		it("keeps it on a withdrawn ask, read-only, with Copy my answer and no Send", async () => {
+			keep("a-3f07", { answers: { q1: ["Option of a-3f07"] } });
+			await render([ask({ ask_id: "a-3f07", status: "withdrawn" })], {
+				initialOpenAsk: "a-3f07",
+			});
+			expect(host.texts).toContain(t("mobile.asks.state.withdrawn"));
+			expect(host.texts).toContain(t("mobile.asks.kept_note"));
+			expect(host.texts).toContain("Option of a-3f07");
+			expect(host.presses.has(CONTROL.askRespond)).toBe(false);
+			expect(host.presses.has(CONTROL.askDecline)).toBe(false);
+			expect(host.presses.has(CONTROL.askCopyAnswer)).toBe(true);
+			await press(CONTROL.askCopyAnswer);
+			expect(host.toasts).toEqual([t("mobile.asks.answer_copied")]);
+		});
+
+		it("keeps it on an ask answered on the desktop, and says where", async () => {
+			keep("a-3f07", { others: { q1: typed } });
+			await render(
+				[
+					ask({
+						ask_id: "a-3f07",
+						status: "answered",
+						delivered: true,
+						answered_by: { surface: "desktop" },
+					} as never),
+				],
+				{ initialOpenAsk: "a-3f07" },
+			);
+			expect(host.texts).toContain(t("mobile.asks.state.answered_desktop"));
+			expect(host.texts).toContain(t("mobile.asks.kept_note"));
+			expect(host.presses.has(CONTROL.askRespond)).toBe(false);
+		});
+
+		it("draws no kept note when nothing was typed", async () => {
+			await render([ask({ ask_id: "a-3f07", status: "withdrawn" })], {
+				initialOpenAsk: "a-3f07",
+			});
+			expect(host.texts).not.toContain(t("mobile.asks.kept_note"));
+			expect(host.presses.has(CONTROL.askCopyAnswer)).toBe(false);
+		});
+
+		it("keeps the draft in the store while the row is listed, and not after it leaves", async () => {
+			const { readAskDraft } = await import("@/features/session/ask-drafts");
+			keep("a-3f07", { answers: { q1: ["Option of a-3f07"] } });
+			const rows = [ask({ ask_id: "a-3f07", status: "withdrawn" })];
+			await render(rows, { initialOpenAsk: "a-3f07" });
+			expect(readAskDraft(askDraftKey("s1", "a-3f07"))).not.toBeNull();
+			rows.length = 0;
+			await render(rows);
+			await act(async () => undefined);
+			expect(readAskDraft(askDraftKey("s1", "a-3f07"))).toBeNull();
+		});
+	});
+
+	describe("a refused answer says it in plain words and names the surface", () => {
+		const open = () => ask({ ask_id: "a-3f07" });
+		const refuse = (message: string) =>
+			command.mockRejectedValue(
+				new RelayError("rejected", message, {
+					status: 409,
+					serverError: message,
+				}),
+			);
+
+		it("names the desktop when it answered first, never the computer's sentence", async () => {
+			const current = [open()];
+			refuse("already answered by desktop.");
+			keep("a-3f07", { answers: { q1: ["Option of a-3f07"] } });
+			await render([], {
+				initialOpenAsk: "a-3f07",
+				read: async () => ({ asks: [...current] }),
+			});
+			current[0] = {
+				...current[0],
+				status: "answered",
+				delivered: true,
+				answered_by: { surface: "desktop" },
+			} as PendingAsk;
+			await press(CONTROL.askRespond);
+			await act(async () => undefined);
+			/* The strip names the surface; no second red line repeats it (D5). */
+			expect(host.texts).toContain(t("mobile.asks.state.answered_desktop"));
+			expect(host.texts.join("\n")).not.toContain(
+				"already answered by desktop.",
+			);
+			expect(host.texts.join("\n")).not.toContain("Not sent.");
+			/* The reader's own words stay, now under the kept note. */
+			expect(host.texts).toContain(t("mobile.asks.kept_note"));
+		});
+
+		it("says the agent no longer needs an answer when it was withdrawn", async () => {
+			const current = [open()];
+			refuse(
+				"the agent withdrew this question — if you have an answer, send it as a chat message.",
+			);
+			keep("a-3f07", { answers: { q1: ["Option of a-3f07"] } });
+			await render([], {
+				initialOpenAsk: "a-3f07",
+				read: async () => ({ asks: [...current] }),
+			});
+			current[0] = { ...current[0], status: "withdrawn" } as PendingAsk;
+			await press(CONTROL.askRespond);
+			await act(async () => undefined);
+			expect(host.texts).toContain(t("mobile.asks.state.withdrawn"));
+			expect(host.texts.join("\n")).not.toContain("withdrew this question");
+		});
+
+		it("reads a refused Decline and a refused Dismiss the same way, never the raw sentence", async () => {
+			const raw = "raw server sentence 4091";
+			const current = [open()];
+			refuse(raw);
+			await render([], {
+				initialOpenAsk: "a-3f07",
+				read: async () => ({ asks: [...current] }),
+			});
+			current[0] = { ...current[0], status: "withdrawn" } as PendingAsk;
+			await pressDecline();
+			await act(async () => undefined);
+			expect(host.texts).toContain(t("mobile.asks.state.withdrawn"));
+			expect(host.texts.join("\n")).not.toContain(raw);
+		});
+
+		it("reads a refused Dismiss of a lapsed ask in plain words too", async () => {
+			const raw = "raw server sentence 4091";
+			refuse(raw);
+			const lapsed = [ask({ ask_id: "a-9a2c", status: "timed_out" })];
+			await render([], {
+				initialOpenAsk: "a-9a2c",
+				read: async () => ({ asks: [...lapsed] }),
+			});
+			await press(CONTROL.askDismiss);
+			await act(async () => undefined);
+			expect(host.texts.join("\n")).not.toContain(raw);
+			expect(host.texts).toContain(t("mobile.asks.refused_open"));
+		});
+
+		it("says it was not sent, offline, when nothing reached the computer, and allows a retry", async () => {
+			command.mockRejectedValueOnce(new Error("Network request failed"));
+			keep("a-3f07", { answers: { q1: ["Option of a-3f07"] } });
+			await render([open()], { initialOpenAsk: "a-3f07" });
+			await press(CONTROL.askRespond);
+			await act(async () => undefined);
+			expect(host.texts).toContain(t("mobile.asks.state.not_sent"));
+			expect(host.texts.join("\n")).not.toContain("Network request failed");
+			command.mockResolvedValue({ ok: true } as never);
+			await press(CONTROL.askRespond);
+			expect(command).toHaveBeenCalledTimes(2);
+		});
+
+		it("says it plainly when the ask still reads open and the computer said no", async () => {
+			refuse("something the app cannot name");
+			keep("a-3f07", { answers: { q1: ["Option of a-3f07"] } });
+			await render([open()], { initialOpenAsk: "a-3f07" });
+			await press(CONTROL.askRespond);
+			await act(async () => undefined);
+			expect(host.texts).toContain(t("mobile.asks.refused_open"));
+			expect(host.texts.join("\n")).not.toContain("cannot name");
+		});
+	});
+
+	describe("a secret is never kept, copied or shown again (review M1)", () => {
+		const SECRET_Q = {
+			id: "k",
+			question: "API key?",
+			options: [],
+			multi: false,
+			secret: true,
+		};
+		const secretAsk = (status: string) =>
+			ask({ ask_id: "a-3f07", status, questions: [SECRET_Q] } as never);
+		const typeSecret = async () => {
+			await render([secretAsk("open")], { initialOpenAsk: "a-3f07" });
+			await act(async () =>
+				call(
+					host.inputs.get(askAnswerFieldId("k")),
+					"onChangeText",
+					"swordfish-1",
+				),
+			);
+		};
+
+		it("says nothing is kept and offers no Copy when a secret ask times out", async () => {
+			await typeSecret();
+			await render([secretAsk("timed_out")], { initialOpenAsk: "a-3f07" });
+			await act(async () => undefined);
+			expect(host.texts).not.toContain(t("mobile.asks.kept_note"));
+			expect(host.presses.has(CONTROL.askCopyAnswer)).toBe(false);
+			/* Still sendable late, with what the sheet holds in memory. */
+			expect(host.texts).toContain(t("mobile.asks.send_late"));
+			expect(host.texts).toContain(t("mobile.asks.late_note"));
+			expect(host.clipboard).toEqual([]);
+			expect(host.texts.join("\n")).not.toContain("swordfish-1");
+		});
+
+		it("draws only the state when a secret ask is withdrawn, and never touches the clipboard", async () => {
+			await typeSecret();
+			await render([secretAsk("withdrawn")], { initialOpenAsk: "a-3f07" });
+			await act(async () => undefined);
+			expect(host.texts).toContain(t("mobile.asks.state.withdrawn"));
+			expect(host.texts).not.toContain(t("mobile.asks.kept_note"));
+			expect(host.presses.has(CONTROL.askCopyAnswer)).toBe(false);
+			expect(host.inputs.has(askAnswerFieldId("k"))).toBe(false);
+			expect(host.clipboard).toEqual([]);
+			expect(host.texts.join("\n")).not.toContain("swordfish-1");
+		});
+
+		it("copies only the typed, non-secret answers of a mixed ask, and draws no secret field", async () => {
+			keep("a-3f07", { answers: { q3: ["ship it on Friday"] } });
+			await render(
+				[
+					ask({
+						ask_id: "a-3f07",
+						status: "withdrawn",
+						questions: [SECRET_Q, QUESTIONS_3[2]],
+					} as never),
+				],
+				{ initialOpenAsk: "a-3f07" },
+			);
+			expect(host.texts).toContain(t("mobile.asks.kept_note"));
+			expect(host.inputs.has(askAnswerFieldId("k"))).toBe(false);
+			await press(CONTROL.askCopyAnswer);
+			/* The clipboard module loads on use: let that import settle. */
+			await act(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			});
+			expect(host.clipboard).toHaveLength(1);
+			expect(host.clipboard[0]).toContain("ship it on Friday");
+			expect(host.clipboard[0]).not.toContain("API key");
+		});
+	});
+
+	describe("the ⋯ menu (review minors)", () => {
+		const three = () =>
+			ask({ ask_id: "a-3f07", questions: QUESTIONS_3 } as never);
+
+		it("is announced as expanded or collapsed, and its rows are menu items", async () => {
+			await render([OPEN], { initialOpenAsk: "A" });
+			expect(host.expanded.get(CONTROL.askMore)).toBe(false);
+			await pressMore();
+			expect(host.expanded.get(CONTROL.askMore)).toBe(true);
+			expect(host.roles.get(CONTROL.askDecline)).toBe("menuitem");
+		});
+
+		it("closes on back / Escape before the sheet does, and on a touch outside it", async () => {
+			const onClose = vi.fn();
+			await render([OPEN], { initialOpenAsk: "A", onClose });
+			await pressMore();
+			expect(host.presses.has(CONTROL.askDecline)).toBe(true);
+			await act(async () => host.onClose?.());
+			expect(onClose).not.toHaveBeenCalled();
+			expect(host.presses.has(CONTROL.askDecline)).toBe(false);
+			await act(async () => host.onClose?.());
+			expect(onClose).toHaveBeenCalledTimes(1);
+		});
+
+		it("is not open again on an ask the reader stepped away from and came back to", async () => {
+			const rows = [
+				ask({ ask_id: "a-3f07", expires_at: Date.now() + 10 * 60_000 }),
+				ask({ ask_id: "a-9a2c", expires_at: Date.now() + 41 * 60_000 }),
+			];
+			await render(rows, { initialOpenAsk: "a-3f07" });
+			await pressMore();
+			await press(CONTROL.askStepNext);
+			await press(CONTROL.askStepPrev);
+			expect(host.presses.has(CONTROL.askDecline)).toBe(false);
+			expect(host.expanded.get(CONTROL.askMore)).toBe(false);
+		});
+
+		it("names the question its Skip skips, and skips the one being edited", async () => {
+			host.keyboardVisible = true;
+			await render([three()], { initialOpenAsk: "a-3f07" });
+			await act(async () =>
+				call(host.inputs.get(askAnswerFieldId("q3")), "onFocus"),
+			);
+			await pressMore();
+			expect(host.texts).toContain(
+				t("mobile.asks.question_of", { number: 3, total: 3 }),
+			);
+			await press(CONTROL.askMenuSkip);
+			await act(async () => undefined);
+			/* Three unanswered became two, and the one that went is the third (the one
+			 *  being edited), not the first: its in-card link now offers to undo. */
+			expect(host.texts).toContain(t("mobile.asks.send_more", { count: 2 }));
+			expect(host.texts).toContain(t("mobile.asks.unskip"));
+		});
+	});
+
+	describe("a late card, in order (designer D2, N3)", () => {
+		const lapsed = () => ask({ ask_id: "a-3f07", status: "timed_out" });
+
+		it("tints the state strip, and says it can still be sent beside the kept note", async () => {
+			keep("a-3f07", { answers: { q1: ["Option of a-3f07"] } });
+			await render([lapsed()], { initialOpenAsk: "a-3f07" });
+			expect(host.classes.join(" ")).toContain("bg-warning-wash");
+			expect(host.texts).toContain(t("mobile.asks.kept_note"));
+			expect(host.texts).toContain(t("mobile.asks.late_note"));
+		});
+
+		it("gives a late card with nothing chosen the reason Send late is grey", async () => {
+			await render([lapsed()], { initialOpenAsk: "a-3f07" });
+			expect(host.disabled.get(CONTROL.askRespond)).toBe(true);
+			expect(host.texts).toContain(t("mobile.asks.progress.pick_or_type"));
+		});
+	});
+
+	describe("the pinned question title (caret fix 420e5725)", () => {
+		it("rides in the footer, after the body's own copy of the title", async () => {
+			host.keyboardVisible = true;
+			await render(
+				[ask({ ask_id: "a-3f07", questions: QUESTIONS_3 } as never)],
+				{ initialOpenAsk: "a-3f07" },
+			);
+			await act(async () =>
+				call(host.inputs.get(askAnswerFieldId("q3")), "onFocus"),
+			);
+			const body = host.texts.indexOf("Anything else?");
+			const pinned = host.texts.indexOf(
+				t("mobile.asks.question_of", { number: 3, total: 3 }),
+			);
+			expect(pinned).toBeGreaterThan(body);
+			expect(host.texts.lastIndexOf("Anything else?")).toBeGreaterThan(pinned);
+		});
+	});
+
+	describe("the Send bar", () => {
+		const three = () =>
+			ask({ ask_id: "a-3f07", questions: QUESTIONS_3 } as never);
+
+		it("says why Send is grey: Answer N more to send, then Send answers", async () => {
+			keep("a-3f07", { answers: { q1: ["main"] } });
+			await render([three()], { initialOpenAsk: "a-3f07" });
+			expect(host.texts).toContain(t("mobile.asks.send_more", { count: 2 }));
+			expect(host.disabled.get(CONTROL.askRespond)).toBe(true);
+		});
+
+		it("reads Send answers, enabled, once every question is answered", async () => {
+			keep("a-3f07", {
+				answers: { q1: ["main"], q2: ["unit"], q3: ["fine"] },
+			});
+			await render([three()], { initialOpenAsk: "a-3f07" });
+			expect(host.texts).toContain(t("mobile.asks.send_answers"));
+			expect(host.disabled.get(CONTROL.askRespond)).toBe(false);
+		});
+
+		it("shows N of M answered under the bar for several questions", async () => {
+			keep("a-3f07", { answers: { q1: ["main"], q2: ["unit"] } });
+			await render([three()], { initialOpenAsk: "a-3f07" });
+			expect(host.texts).toContain(
+				t("mobile.asks.progress.tally", { answered: 2, total: 3 }),
+			);
+		});
+
+		it("puts Skip in the ⋯ menu for the question that is not answered, and skipping counts", async () => {
+			keep("a-3f07", { answers: { q1: ["main"], q2: ["unit"] } });
+			await render([three()], { initialOpenAsk: "a-3f07" });
+			await pressMore();
+			expect(host.texts).toContain(t("mobile.asks.skip"));
+			await press(CONTROL.askMenuSkip);
+			expect(host.texts).toContain(t("mobile.asks.send_answers"));
+			expect(host.disabled.get(CONTROL.askRespond)).toBe(false);
+		});
+
+		it("sends the whole map with the late flag absent for a waiting ask", async () => {
+			keep("a-3f07", { answers: { q1: ["main"], q2: ["unit"], q3: ["fine"] } });
+			await render([three()], { initialOpenAsk: "a-3f07" });
+			await press(CONTROL.askRespond);
+			expect(command).toHaveBeenCalledWith("s1", {
+				op: "ask_respond",
+				ask_id: "a-3f07",
+				answers: { q1: ["main"], q2: ["unit"], q3: ["fine"] },
+			});
+		});
+	});
+
+	describe("with the keyboard up", () => {
+		const three = () =>
+			ask({ ask_id: "a-3f07", questions: QUESTIONS_3 } as never);
+		const focus = (questionId: string) =>
+			act(async () =>
+				call(host.inputs.get(askAnswerFieldId(questionId)), "onFocus"),
+			);
+
+		it("folds the finished questions to chips, keeps the one being edited, and pins its title", async () => {
+			host.keyboardVisible = true;
+			keep("a-3f07", { answers: { q1: ["main"], q2: ["unit", "all"] } });
+			await render([three()], { initialOpenAsk: "a-3f07" });
+			await focus("q3");
+			expect(host.presses.has(askSummaryChipId("q1"))).toBe(true);
+			expect(host.presses.has(askSummaryChipId("q2"))).toBe(true);
+			expect(host.texts).toContain(
+				t("mobile.asks.summary.chip", { number: 1, answer: "main" }),
+			);
+			expect(host.texts).toContain(
+				t("mobile.asks.summary.chip", { number: 2, answer: "unit, all" }),
+			);
+			/* The sticky title, and the field itself. */
+			expect(host.texts).toContain(
+				t("mobile.asks.question_of", { number: 3, total: 3 }),
+			);
+			expect(host.inputs.has(askAnswerFieldId("q3"))).toBe(true);
+			/* The Send bar is still there, Dismiss… behind its ⋯. */
+			expect(host.presses.has(CONTROL.askMore)).toBe(true);
+		});
+
+		it("opens a question again from its chip", async () => {
+			host.keyboardVisible = true;
+			keep("a-3f07", { answers: { q1: ["main"], q2: ["unit"] } });
+			await render([three()], { initialOpenAsk: "a-3f07" });
+			await focus("q3");
+			await press(askSummaryChipId("q1"));
+			expect(host.presses.has(askSummaryChipId("q1"))).toBe(false);
+			expect(host.presses.has(askSummaryChipId("q2"))).toBe(true);
+		});
+
+		it("folds nothing with the keyboard down, or for a single question", async () => {
+			keep("a-3f07", { answers: { q1: ["main"], q2: ["unit"] } });
+			await render([three()], { initialOpenAsk: "a-3f07" });
+			expect(host.presses.has(askSummaryChipId("q1"))).toBe(false);
+			host.keyboardVisible = true;
+			await render([ask({ ask_id: "a-9a2c" })], { initialOpenAsk: "a-9a2c" });
+			expect(host.presses.size).toBeGreaterThan(0);
+			expect(
+				[...host.presses.keys()].some((id) =>
+					id.startsWith("ask-summary-chip"),
+				),
+			).toBe(false);
+		});
+
+		it("never shows a secret's value in its chip", async () => {
+			host.keyboardVisible = true;
+			const rows = [
+				ask({
+					ask_id: "a-3f07",
+					questions: [
+						{
+							id: "k",
+							question: "API key?",
+							options: [],
+							multi: false,
+							secret: true,
+						},
+						QUESTIONS_3[2],
+					],
+				} as never),
+			];
+			await render(rows, { initialOpenAsk: "a-3f07" });
+			await act(async () =>
+				call(
+					host.inputs.get(askAnswerFieldId("k")),
+					"onChangeText",
+					"swordfish-1",
+				),
+			);
+			await focus("q3");
+			expect(host.texts.join("\n")).not.toContain("swordfish-1");
+			expect(host.texts).toContain(
+				t("mobile.asks.summary.chip", { number: 1, answer: "••••" }),
+			);
+		});
+
+		it("shrinks the new-question strip to one line, still one tap to Show", async () => {
+			host.keyboardVisible = true;
+			const rows = [ask({ ask_id: "a-3f07" })];
+			await render(rows, { initialOpenAsk: "a-3f07" });
+			noteAskArrivals(["a-9a2c"]);
+			rows.push(ask({ ask_id: "a-9a2c", urgent: true, created_at: 5_000 }));
+			await render(rows, { initialOpenAsk: "a-3f07" });
+			await act(async () => undefined);
+			/* The compact strip is itself the button (a pressable chip). */
+			expect(host.presses.has(SURFACE.asksSheetArrived)).toBe(true);
+			expect(host.presses.has(CONTROL.askNewShow)).toBe(false);
+		});
+	});
+
+	describe("the Other answer", () => {
+		const choice = () =>
+			ask({
+				ask_id: "a-3f07",
+				questions: [{ ...QUESTIONS_3[0], recommended: 0 }],
+			} as never);
+
+		it("draws the field before it is selected, and typing in it selects Other", async () => {
+			await render([choice()], { initialOpenAsk: "a-3f07" });
+			const field = host.inputs.get(askOtherFieldId("q1"));
+			expect(field).toBeDefined();
+			expect(host.states.get(askOtherId("q1"))).toMatchObject({
+				selected: false,
+			});
+			await act(async () => call(field, "onChangeText", "something else"));
+			expect(host.states.get(askOtherId("q1"))).toMatchObject({
+				selected: true,
+			});
+			expect(host.disabled.get(CONTROL.askRespond)).toBe(false);
+		});
+
+		it("is multiline: Return adds a line, the keyboard toolbar carries Done, five lines then it scrolls", async () => {
+			await render([choice()], { initialOpenAsk: "a-3f07" });
+			const field = host.inputs.get(askOtherFieldId("q1"));
+			expect(field?.multiline).toBe(true);
+			expect(field?.submitBehavior).toBe("newline");
+			expect(field?.inputAccessoryViewID).toBe("ask-answer-done-bar");
+			const style = field?.style as { lineHeight: number; maxHeight: number };
+			/* Five lines plus the field's own 16 pt of padding. */
+			expect(style.maxHeight).toBe(style.lineHeight * 5 + 16);
+		});
+
+		it("tags the recommended option", async () => {
+			await render([choice()], { initialOpenAsk: "a-3f07" });
+			expect(host.texts).toContain(t("mobile.asks.recommended_tag"));
+		});
+	});
+
+	describe("a secret answer", () => {
+		const secret = () =>
+			ask({
+				ask_id: "a-3f07",
+				questions: [
+					{
+						id: "k",
+						question: "API key?",
+						options: [],
+						multi: false,
+						secret: true,
+					},
+				],
+			} as never);
+
+		it("is masked until the eye is pressed, labelled for the action, with the lock note and no Other row", async () => {
+			await render([secret()], { initialOpenAsk: "a-3f07" });
+			const field = () => host.inputs.get(askAnswerFieldId("k"));
+			expect(field()?.secureTextEntry).toBe(true);
+			expect(host.pressLabels.get(CONTROL.askSecretToggle)).toBe(
+				t("mobile.asks.secret_show"),
+			);
+			expect(host.texts).toContain(t("mobile.asks.secret_note"));
+			expect(host.states.has(askOtherId("k"))).toBe(false);
+			await press(CONTROL.askSecretToggle);
+			expect(field()?.secureTextEntry).toBe(false);
+			expect(host.pressLabels.get(CONTROL.askSecretToggle)).toBe(
+				t("mobile.asks.secret_hide"),
+			);
+		});
+	});
+
+	describe("the move-on cue", () => {
+		it("says Dismissed · Next after a dismissal moves on, in the neutral register", async () => {
+			const rows = [
+				ask({ ask_id: "a-3f07", expires_at: Date.now() + 10 * 60_000 }),
+				ask({ ask_id: "a-9a2c", expires_at: Date.now() + 41 * 60_000 }),
+			];
+			await render(rows, { initialOpenAsk: "a-3f07" });
+			await pressMore();
+			await press(CONTROL.askDismiss);
+			await press(askDismissReasonId("moot"));
+			await act(async () => undefined);
+			expect(host.texts).toContain(
+				t("mobile.asks.queue.dismissed_next", { id: "a-9a2c" }),
+			);
+		});
+	});
+});
+
+describe("status changes are announced (PR 2c)", () => {
+	it("announces a card that turns timed out while it is open, once", async () => {
+		const { AccessibilityInfo } = await import("react-native");
+		vi.useFakeTimers({
+			toFake: ["setTimeout", "setInterval", "clearTimeout", "clearInterval"],
+		});
+		try {
+			const current = [ask({ ask_id: "a-3f07" })];
+			await render([], {
+				initialOpenAsk: "a-3f07",
+				read: async () => ({ asks: [...current] }),
+			});
+			expect(AccessibilityInfo.announceForAccessibility).not.toHaveBeenCalled();
+			current[0] = { ...current[0], status: "timed_out" } as PendingAsk;
+			await act(async () => {
+				vi.advanceTimersByTime(21_000);
+			});
+			await act(async () => undefined);
+			expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(
+				t("mobile.asks.state.timed_out"),
+			);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

@@ -27,6 +27,14 @@ export type SheetBodyScroll = {
 	 * next ask).
 	 */
 	scrollToBlock: (block: View | null) => void;
+	/**
+	 * Call `listener` with the body's scroll offset now and on every scroll, and
+	 * return the unsubscribe. For content that depends on whether something has
+	 * scrolled out of view (the ask sheet's pinned question title).
+	 */
+	subscribeScroll: (listener: (y: number) => void) => () => void;
+	/** The block's top in the body's content space (what `scrollTo` takes). */
+	blockTop: (block: View | null, then: (y: number) => void) => void;
 };
 
 export const SheetBodyScrollContext = createContext<SheetBodyScroll | null>(

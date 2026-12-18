@@ -25,6 +25,20 @@ import { useStore } from "zustand";
 
 import type { AskQuestion, PendingAsk, SessionSummary } from "@/contracts";
 import {
+	type CardMode,
+	cardMode,
+	chipAnswer,
+	copyableAnswer,
+	draftHasContent,
+	foldedQuestions,
+	isLateAnswerable,
+	questionDone,
+	refusalFor,
+	sendLabel,
+	skippableQuestion,
+	titleScrolledOff,
+} from "@/features/session/ask-answer";
+import {
 	askDraftKeyFor,
 	dropAskDraft,
 	readAskDraft,
@@ -52,6 +66,7 @@ import {
 	askSheetPresence,
 	registerOpenAskSheet,
 } from "@/features/session/ask-sheet-presence";
+import { askStateReading } from "@/features/session/ask-state";
 import {
 	type AskOther,
 	answeredPairs,
@@ -60,10 +75,8 @@ import {
 	askProgress,
 	askResponseBody,
 	askSheetTitle,
-	askStateLine,
 	asksPopulationSignature,
 	asksReadFailureLine,
-	askToneInk,
 	DISMISS_REASONS,
 	type DismissReason,
 	dismissNeedsReason,
@@ -79,7 +92,6 @@ import {
 	questionsWaitingLabel,
 	READ_FAILED,
 	readFailureNotice,
-	refusalText,
 	unansweredQuestions,
 	waitingAsks,
 } from "@/features/session/asks";
@@ -118,9 +130,19 @@ import { LARGE_TEXT_SCALE } from "@/ui/text-scale";
 import { useTextScale } from "@/ui/text-scale-provider";
 import { useScreenReaderEnabled } from "@/ui/use-screen-reader";
 import { choiceRowClasses, cx } from "@/ui/variants";
-
 import { AnsweredValues } from "./answered-values";
+import {
+	AnswerChip,
+	AskStateText,
+	askStateWords,
+	askStripClass,
+	SecretField,
+	SendBar,
+	useCopyText,
+} from "./ask-answer-parts";
 import { AskIdFoot, useCopyAskId } from "./ask-id";
+import { KeyboardDoneBar } from "./keyboard-done-bar";
+import { DONE_BAR_ID } from "./keyboard-done-bar-id";
 
 /**
  * The asks sheet — every queued ask, across conversations (design §5.3's
@@ -266,14 +288,26 @@ export type AsksSheetProps = {
 	onRows?: (rows: readonly PendingAsk[]) => void;
 };
 
-/** The recommendation's suffix (capitalised after the dot, like every string
- *  in the panel; the relay page's lowercase wording is a follow-up). */
-const RecommendedMark = () => (
-	<Text className="text-meta text-ink-dim">
-		{" "}
-		{t("mobile.asks.recommended")}
-	</Text>
+/** The recommendation as a small tag beside the option's label (spec §4). Its
+ *  own word, not the old "· Recommended" suffix, whose leading dot only reads
+ *  after a label on the same line. */
+const RecommendedTag = () => (
+	<View className="rounded-sm border border-accent-border bg-accent-muted px-1.5 py-0.5">
+		<Text className="text-meta font-medium text-ink">
+			{t("mobile.asks.recommended_tag")}
+		</Text>
+	</View>
 );
+
+/** An option row's floor: 56 pt (spec §4), above the 44 pt touch floor, because a
+ *  row carries a label, a description and a tag and is the main thing a thumb
+ *  chooses between. */
+const CHOICE_ROW_MIN = 56;
+
+/** The multi-line `Other` field: five lines, then it scrolls (spec §4). */
+const OTHER_LINE_HEIGHT = 22;
+const OTHER_MAX_LINES = 5;
+const OTHER_MAX_HEIGHT = OTHER_LINE_HEIGHT * OTHER_MAX_LINES + 16;
 
 /** The shared shell of an option row and the `Other` row: the tinted fill, the
  *  accent edge and a trailing indicator that is an empty ring (single choice) or
@@ -327,7 +361,7 @@ const ChoiceRow = ({
 					multi,
 				});
 				return (
-					<View className={classes.row} style={{ minHeight: TOUCH_FLOOR }}>
+					<View className={classes.row} style={{ minHeight: CHOICE_ROW_MIN }}>
 						<View className={classes.edgeSlot}>
 							<View className={classes.edge} />
 						</View>
@@ -363,6 +397,7 @@ const QuestionField = ({
 	onChange,
 	onOtherChange,
 	onFieldFocus,
+	onEditing,
 	disabled,
 }: {
 	question: AskQuestion;
@@ -377,6 +412,9 @@ const QuestionField = ({
 	onOtherChange: (next: AskOther) => void;
 	/** The field that took focus, so the sheet can scroll it above the footer. */
 	onFieldFocus?: (node: View | null) => void;
+	/** This question's field took the caret: the sheet folds the others while the
+	 *  keyboard is up. */
+	onEditing?: () => void;
 	disabled: boolean;
 }) => {
 	const options = Array.isArray(question.options) ? question.options : [];
@@ -436,31 +474,36 @@ const QuestionField = ({
 		field.focus();
 	}, [doorFocusTick]);
 	if (options.length === 0) {
+		if (question.secret) {
+			return (
+				<SecretField
+					question={question}
+					value={value[0] ?? ""}
+					onChange={(text) => onChange([text])}
+					onFocus={() => {
+						onEditing?.();
+						onFieldFocus?.(null);
+					}}
+					disabled={disabled}
+				/>
+			);
+		}
 		return (
 			<View>
-				{question.secret ? (
-					<Text className="pb-1 text-meta text-ink-dim">
-						{question.persist
-							? t("mobile.asks.secret_notice_saved")
-							: t("mobile.asks.secret_notice")}
-					</Text>
-				) : null}
 				<TextInput
 					ref={fieldRef}
-					onFocus={() => onFieldFocus?.(fieldRef.current as unknown as View)}
+					onFocus={() => {
+						onEditing?.();
+						onFieldFocus?.(fieldRef.current as unknown as View);
+					}}
 					testID={askAnswerFieldId(String(question.id))}
 					className="min-h-11 rounded-sm border border-border-control bg-elevated px-3 text-body text-ink"
 					value={value[0] ?? ""}
 					onChangeText={(text) => onChange([text])}
 					editable={!disabled}
-					placeholder={
-						question.secret
-							? t("mobile.asks.secret_placeholder")
-							: t("mobile.asks.answer_placeholder")
-					}
+					placeholder={t("mobile.asks.answer_placeholder")}
 					placeholderTextColor={placeholderColour}
-					secureTextEntry={question.secret}
-					/* Done puts the keyboard away and NEVER submits — the same rule the
+					/* Done puts the keyboard away and NEVER submits - the same rule the
 					 *  `Other` field follows (design D6 / review r1 N4): a phone Return
 					 *  must not send an irreversible answer. */
 					returnKeyType="done"
@@ -521,10 +564,14 @@ const QuestionField = ({
 					>
 						{(ink) => (
 							<>
-								<Text className={cx("text-body-sm", ink.label)}>
-									{option.label}
-									{recommended ? <RecommendedMark /> : null}
-								</Text>
+								<View className="flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
+									<Text
+										className={cx("min-w-0 shrink text-body-sm", ink.label)}
+									>
+										{option.label}
+									</Text>
+									{recommended ? <RecommendedTag /> : null}
+								</View>
 								{(option.description ?? "").length > 0 ? (
 									<Text className={cx("text-meta", ink.note)}>
 										{option.description}
@@ -595,18 +642,19 @@ const QuestionField = ({
 					)}
 				</ChoiceRow>
 			) : null}
-			{door && other.open ? (
-				/* THE TYPED ANSWER, GROWN TO FOUR LINES (spec 3.3). Multiline so a
-				 *  sentence is readable while it is written; capped at ~100 pt so the
-				 *  question above it keeps its place; 16 pt text or the OS zooms the
-				 *  page on focus, which moves every control the reader was about to
-				 *  press. Done (the Return key) puts the keyboard away and NEVER
-				 *  submits — a phone Return must not send an irreversible answer
+			{door ? (
+				/* THE TYPED ANSWER (spec §4). Drawn whether or not the row is selected:
+				 *  typing in it SELECTS `Other` (a reader types where the words go, not
+				 *  first at a radio), and the text a mis-click left behind stays in view.
+				 *  Multiline, five lines then it scrolls; 16 pt text or the OS zooms the
+				 *  page on focus. Return adds a line and the keyboard's toolbar has
+				 *  Done, because a phone Return must never send an irreversible answer
 				 *  (Ben, a-5712). */
 				<TextInput
 					ref={fieldRef}
 					onFocus={() => {
 						fieldFocused.current = true;
+						onEditing?.();
 						onFieldFocus?.(fieldRef.current as unknown as View);
 					}}
 					onBlur={() => {
@@ -618,8 +666,8 @@ const QuestionField = ({
 					onLayout={takeDoorFocus}
 					autoFocus={doorFocusWanted.current}
 					multiline
-					returnKeyType="done"
-					submitBehavior="blurAndSubmit"
+					submitBehavior="newline"
+					inputAccessoryViewID={DONE_BAR_ID}
 					className="rounded-sm border border-border-control bg-elevated px-3 py-2 text-body text-ink"
 					value={other.text}
 					onChangeText={(text) => onOtherChange({ open: true, text })}
@@ -628,8 +676,9 @@ const QuestionField = ({
 					placeholderTextColor={placeholderColour}
 					style={{
 						fontSize: 16,
+						lineHeight: OTHER_LINE_HEIGHT,
 						minHeight: 44,
-						maxHeight: 100,
+						maxHeight: OTHER_MAX_HEIGHT,
 						textAlignVertical: "top",
 					}}
 					accessibilityLabel={t("mobile.asks.answer_label", {
@@ -658,6 +707,20 @@ const emptyDraft = (ask: string | null): AnswerDraft => ({
 	skipped: [],
 	others: {},
 });
+
+/** Whether the card's own draft says anything (the same rule the store keeps by). */
+const draftNotEmpty = (
+	draft: AnswerDraft,
+	secretIds: ReadonlySet<string>,
+): boolean =>
+	draftHasContent(
+		{
+			answers: draft.answers,
+			others: draft.others,
+			skipped: [...draft.skipped],
+		},
+		secretIds,
+	);
 
 const TEXT_FIELD_TAG = /^(INPUT|TEXTAREA)$/;
 
@@ -733,8 +796,25 @@ const AskDetail = ({
 	onToggleSkip,
 	focusQuestion,
 	onFocused,
+	mode,
+	folded,
+	onEditing,
+	watchTitle,
+	onTitleOffscreen,
 }: {
 	row: PendingAsk;
+	/** The question whose pinned title is showing (or could): the card tells the
+	 *  sheet whether that question's OWN title has scrolled out of view, so the
+	 *  pinned copy appears only when it adds something. */
+	watchTitle: string | null;
+	onTitleOffscreen: (offscreen: boolean) => void;
+	/** What the card is (`cardMode`): which of the fields, notes and receipts it draws. */
+	mode: CardMode;
+	/** Question ids drawn as one-line chips (the keyboard is up on a multi-question
+	 *  ask and the question is done and not being edited). */
+	folded: ReadonlySet<string>;
+	/** The question whose field took the caret, or `null` to name none. */
+	onEditing: (id: string | null) => void;
 	questions: readonly AskQuestion[];
 	fields: readonly AskQuestion[];
 	draft: AnswerDraft;
@@ -772,29 +852,64 @@ const AskDetail = ({
 		});
 		return () => cancelAnimationFrame(frame);
 	}, [focusQuestion, onFocused]);
-	const status = String(row.status || "open");
-	const answerable = isAnswerable(status);
-	/* `expired` draws its fields (the reader still sees what was asked) but
-	 *  disables every control WITHOUT an error register: nothing went wrong, the
-	 *  window closed, and the state line names the remedy. */
-	const expired = status === "expired";
+	/* Which fields the card draws follows its MODE: the open set while a send is
+	 *  possible (waiting, or late), every question once the ask is over for
+	 *  answering - read-only, so a draft the reader typed stays visible. */
+	const editable = mode === "answer" || mode === "late";
+	const secretIds = useMemo(() => secretQuestionIds(questions), [questions]);
+	const hasDraftText =
+		mode === "kept" || (editable && draftNotEmpty(draft, secretIds));
+	useEffect(() => {
+		if (scroll === null || watchTitle === null) return;
+		return scroll.subscribeScroll((y) => {
+			scroll.blockTop(blockRefs.current.get(watchTitle) ?? null, (top) =>
+				onTitleOffscreen(titleScrolledOff({ scrollY: y, blockTop: top })),
+			);
+		});
+	}, [scroll, watchTitle, onTitleOffscreen]);
 
-	if (answerable || expired) {
+	if (editable || mode === "kept" || mode === "expired") {
 		return (
 			<View className="gap-2 pb-2 pt-1">
+				{/* The ask is over but the reader's own words are not lost: say so, once
+				 *  (spec §5). A late card that already holds a draft says it too; one
+				 *  without says what the late send will do. */}
+				{hasDraftText && mode !== "answer" ? (
+					<View
+						role={ROLE.alert}
+						testID={SURFACE.asksSheetKept}
+						className="gap-1 rounded-md border border-hairline bg-elevated px-3 py-2"
+					>
+						<Text className="text-start text-body-sm text-ink">
+							{t("mobile.asks.kept_note")}
+						</Text>
+						{/* Still sendable: say so on the same card, so "kept" is not read
+						 *  as "gone" (the late note is never suppressed by a draft). */}
+						{mode === "late" ? (
+							<Text
+								testID={SURFACE.asksSheetLate}
+								className="text-start text-body-sm text-ink-muted"
+							>
+								{t("mobile.asks.late_note")}
+							</Text>
+						) : null}
+					</View>
+				) : mode === "late" ? (
+					<Text
+						testID={SURFACE.asksSheetLate}
+						className="text-start text-body-sm text-ink-muted"
+					>
+						{t("mobile.asks.late_note")}
+					</Text>
+				) : null}
 				{/* A question taken elsewhere (the legacy incremental path's drafts)
-				 *  is not this card's to submit — say so instead of inviting a tap
+				 *  is not this card's to submit - say so instead of inviting a tap
 				 *  that cannot land (the relay card's R6 fix, same sentence). */}
-				{answerable && fields.length === 0 ? (
+				{editable && fields.length === 0 ? (
 					<Text className="text-body-sm text-ink-muted">
 						{t("mobile.asks.nothing_left")}
 					</Text>
 				) : null}
-				{/* Fields for the questions that still need one: the open set while
-				 *  answerable, every question for an expired ask (nothing can be
-				 *  submitted, but the reader still gets to see what was asked). A
-				 *  question already taken elsewhere renders no field, exactly as the
-				 *  relay card draws it. */}
 				{fields.map((question, index) => {
 					const id = String(question.id);
 					const isSkipped = draft.skipped.includes(id);
@@ -802,9 +917,25 @@ const AskDetail = ({
 					 *  never the field's ordinal in the unanswered subset: with a legacy
 					 *  draft already taken, subset numbering restarted and the second
 					 *  question rendered "1/3" (agent review round 1, m3). The testID
-					 *  keeps the FIELD's ordinal — it addresses rendered fields for the
+					 *  keeps the FIELD's ordinal - it addresses rendered fields for the
 					 *  audit, not questions. */
 					const position = questions.indexOf(question) + 1;
+					if (folded.has(id)) {
+						return (
+							<AnswerChip
+								key={id}
+								question={question}
+								number={position}
+								answer={chipAnswer({
+									question,
+									cell: draft.answers[id] ?? [],
+									other: draft.others[id] ?? EMPTY_OTHER,
+									skipped: isSkipped,
+								})}
+								onPress={() => onEditing(id)}
+							/>
+						);
+					}
 					return (
 						<View
 							key={id}
@@ -831,10 +962,15 @@ const AskDetail = ({
 							</Text>
 							<QuestionField
 								question={question}
-								value={draft.answers[id] ?? []}
+								value={
+									question.secret === true && !editable
+										? []
+										: (draft.answers[id] ?? [])
+								}
 								other={draft.others[id] ?? EMPTY_OTHER}
 								onChange={(next) => onAnswer(id, next)}
 								onOtherChange={(next) => onOtherChange(id, next)}
+								onEditing={() => onEditing(id)}
 								onFieldFocus={(node) =>
 									scroll?.revealField({
 										block: blockRefs.current.get(id) ?? null,
@@ -846,9 +982,11 @@ const AskDetail = ({
 							{/* A 44 pt target, not a link: it is the only way to say
 							 *  "no answer to this question", and the queue needs every
 							 *  id present. Offered where a question cannot be submitted
-							 *  empty — free-text ones and every question of a
+							 *  empty - free-text ones and every question of a
 							 *  multi-question ask. */}
-							{questions.length > 1 || (question.options ?? []).length === 0 ? (
+							{editable &&
+							(questions.length > 1 ||
+								(question.options ?? []).length === 0) ? (
 								<Pressable
 									accessibilityRole={ROLE.button}
 									accessibilityState={state({ disabled })}
@@ -872,36 +1010,6 @@ const AskDetail = ({
 						</View>
 					);
 				})}
-			</View>
-		);
-	}
-
-	/* A LAPSED ask is READ-ONLY (D10, the relay card's lapsed branch): the
-	 * questions the agent asked, so the reader knows what lapsed, and nothing to
-	 * answer them with. The row's state line already says the agent went ahead;
-	 * Dismiss, the only op, sits in the pinned footer. Drawn before the settled
-	 * branch, which would otherwise say "no answer was recorded" — true, but it
-	 * reads as a fault rather than a deadline. */
-	if (isLapsed(status)) {
-		const asked = Array.isArray(row.questions) ? row.questions : [];
-		return (
-			<View className="gap-1 pb-2 pt-1">
-				{asked.map((question, index) => (
-					<View key={String(question.id ?? index)} className="flex-row gap-2">
-						{asked.length > 1 ? (
-							<Text className="font-mono text-mono-sm text-ink-dim">
-								{index + 1}/{asked.length}
-							</Text>
-						) : null}
-						<Text
-							ref={index === 0 ? firstQuestionRef : undefined}
-							{...WEB_FOCUSABLE}
-							className="min-w-0 flex-1 text-start text-body-sm text-ink-muted"
-						>
-							{question.question}
-						</Text>
-					</View>
-				))}
 			</View>
 		);
 	}
@@ -969,6 +1077,17 @@ export const AsksSheet = ({
 	const [truncated, setTruncated] = useState(false);
 	const [error, setError] = useState("");
 	const copyAskId = useCopyAskId();
+	const copyText = useCopyText();
+	/** The newest aggregate read, so a refusal can say what the ask is NOW. */
+	const readRows = useRef<PendingAsk[]>([]);
+	/** The question whose field has the caret (the keyboard-up fold's "being
+	 *  edited"), and the ask whose `⋯` menu is open. */
+	const [editing, setEditing] = useState<string | null>(null);
+	const [menuAsk, setMenuAsk] = useState<string | null>(null);
+	/** Whether the question under the caret has scrolled its own title away (the
+	 *  pinned copy shows only then). Starts true: before the first measurement the
+	 *  pinned title is the safe default. */
+	const [titleOff, setTitleOff] = useState(true);
 	const [nowMs, setNowMs] = useState(() => Date.now());
 	/* `undefined` = the reader has not chosen yet, so the OPENING's pre-expanded ask
 	 *  (`initialOpenAsk`) applies from the very first render. Writing it in the
@@ -1188,7 +1307,8 @@ export const AsksSheet = ({
 				: undefined;
 		try {
 			const answer = await client.asks(signal);
-			setRows(Array.isArray(answer.asks) ? answer.asks : []);
+			readRows.current = Array.isArray(answer.asks) ? answer.asks : [];
+			setRows(readRows.current);
 			setAggregateRead(true);
 			setTruncated(answer.asks_truncated === true);
 			setError("");
@@ -1294,13 +1414,19 @@ export const AsksSheet = ({
 		 *  (#247 is the same shape of "short list while reading" the sheet already
 		 *  defends against). */
 		if (ephemeral || !loaded) return;
+		/* WHILE THE ROW IS LISTED, NOT ONLY WHILE IT WAITS: an ask that timed out,
+		 *  was withdrawn or was answered elsewhere keeps what the reader typed, so
+		 *  the card can say "Your answer was not sent. It is kept below." and offer
+		 *  Send late or Copy my answer (spec §5). An ask this sheet settled keeps
+		 *  nothing - its answer was sent - and a row that leaves the list takes its
+		 *  draft with it. */
 		const live = new Set(
-			outstandingAsks(shownRows).map((row) =>
-				askDraftKeyFor(row, currentSessionId),
-			),
+			shownRows
+				.filter((row) => !settled.has(row.ask_id))
+				.map((row) => askDraftKeyFor(row, currentSessionId)),
 		);
 		retainAskDrafts(live);
-	}, [shownRows, currentSessionId, loaded, ephemeral]);
+	}, [shownRows, currentSessionId, loaded, ephemeral, settled]);
 
 	/* The head first, then the wire's own order — the order the bar names. */
 	const listed = useMemo(() => orderedForDisplay(shownRows), [shownRows]);
@@ -1318,26 +1444,42 @@ export const AsksSheet = ({
 			listed.find((row) => row.ask_id === expansion) ?? expansionRow ?? null,
 		[listed, expansion, expansionRow],
 	);
-	const openStatus = openRow ? String(openRow.status || "open") : "";
-	const openAnswerable = openRow !== null && isAnswerable(openStatus);
-	/* `expired` keeps its fields and its disabled controls WITHOUT an error
-	 *  register: nothing went wrong, the window closed, and the state line names
-	 *  the remedy. */
-	const openExpired = openStatus === "expired";
+	/* A timed-out ask this sheet has just answered reads LATE at once: the re-read
+	 *  that says so is a beat behind, and the card must not offer Send late twice. */
+	const effectiveStatus = (row: PendingAsk): string => {
+		const status = String(row.status || "open");
+		return status === "timed_out" && settled.has(row.ask_id) ? "late" : status;
+	};
+	const openStatus = openRow ? effectiveStatus(openRow) : "";
+	const openHasDraft =
+		openRow !== null &&
+		draft.ask === expansion &&
+		!settled.has(openRow.ask_id) &&
+		draftNotEmpty(draft, secretQuestionIds(expansionQuestions));
+	const openMode: CardMode | null = openRow
+		? cardMode({ status: openStatus, hasDraft: openHasDraft })
+		: null;
+	/* A send is possible: waiting (Send) or timed out (Send late). */
+	const openEditable = openMode === "answer" || openMode === "late";
 	const openQuestions = useMemo(
-		() => (openRow && openAnswerable ? unansweredQuestions(openRow) : []),
-		[openRow, openAnswerable],
+		() => (openRow && openEditable ? unansweredQuestions(openRow) : []),
+		[openRow, openEditable],
 	);
 	const openAllQuestions = useMemo(
 		() =>
 			openRow && Array.isArray(openRow.questions) ? openRow.questions : [],
 		[openRow],
 	);
-	const openFields = openAnswerable
+	/* A kept card draws what the reader TYPED; a secret is never kept, so its
+	 *  field is not drawn at all (a masked box with nothing in it would read as
+	 *  an answer that is there). */
+	const openFields = openEditable
 		? openQuestions
-		: openExpired
-			? openAllQuestions
-			: [];
+		: openMode === "kept"
+			? openAllQuestions.filter((question) => question.secret !== true)
+			: openMode === "expired"
+				? openAllQuestions
+				: [];
 	const openBusy =
 		openRow && pendingAction?.askId === openRow.ask_id
 			? pendingAction.kind
@@ -1345,10 +1487,10 @@ export const AsksSheet = ({
 	/* While the green "Sent" line stands the ask in front is the one just
 	 *  answered: nothing on it can be pressed again. */
 	const openDisabled =
-		!openAnswerable || openBusy !== null || after?.phase === "sent";
-	/* What the footer may offer for the expanded ask — the same answer `settle`
-	 *  enforces, so a timed-out ask shows Dismiss alone and no answer request
-	 *  can leave for it. */
+		!openEditable ||
+		openBusy !== null ||
+		after?.phase === "sent" ||
+		(openRow !== null && settled.has(openRow.ask_id));
 	const openActions = askActions(openStatus);
 	const openError =
 		openRow && rowError?.askId === openRow.ask_id ? rowError.message : null;
@@ -1374,7 +1516,7 @@ export const AsksSheet = ({
 	 *  alone gives the reader no reason. Only while the form is incomplete and
 	 *  nothing is in flight — a busy button is dimmed for a different reason. */
 	const progress =
-		openAnswerable && openBusy === null
+		openEditable && openBusy === null
 			? askProgress({
 					total: openAllQuestions.length,
 					unfilled: openQuestions.filter((question) => !openFilled(question))
@@ -1394,14 +1536,62 @@ export const AsksSheet = ({
 					? t("mobile.asks.progress.pick_or_type")
 					: t("mobile.asks.progress.type");
 	const reasonsOpen = openRow !== null && dismissingAsk === openRow.ask_id;
-	/* Large text stacks the footer's pair (see the footer); the keyboard being up
-	 *  takes Dismiss… away, which is when the question needs the room. */
-	const stackPair = effectiveScale > LARGE_TEXT_SCALE;
-	const showDismissLink =
-		openRow !== null &&
-		openActions.dismiss &&
-		dismissNeedsReason(openStatus) &&
-		!keyboard.visible;
+	/* THE KEYBOARD-UP FOLD (spec §4): with several questions, the ones that are
+	 *  done and not being edited shrink to one-line chips so the question under
+	 *  the caret keeps the room. */
+	const folded = useMemo(
+		() =>
+			openEditable
+				? foldedQuestions({
+						keyboardUp: keyboard.visible,
+						editing,
+						questions: openFields.map((question) => ({
+							id: String(question.id),
+							filled: questionDone({
+								question,
+								cell: draft.answers[String(question.id)],
+								other: draft.others[String(question.id)],
+								skipped: draft.skipped.includes(String(question.id)),
+							}),
+						})),
+					})
+				: (new Set() as ReadonlySet<string>),
+		[openEditable, keyboard.visible, editing, openFields, draft],
+	);
+	const unfilledCount = openQuestions.filter(
+		(question) => !openFilled(question),
+	).length;
+	const sendWords = sendLabel({
+		mode: openMode ?? "answer",
+		total: openAllQuestions.length,
+		unfilled: unfilledCount,
+	});
+	const menuOpen = openRow !== null && menuAsk === openRow.ask_id;
+	/* A menu left open must not survive the sheet closing, nor greet the reader
+	 *  again on an ask they stepped away from and came back to. */
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `expansion` and `visible` are the triggers, not values read.
+	useEffect(() => {
+		setMenuAsk(null);
+	}, [expansion, visible]);
+	const skippable = skippableQuestion({
+		questions: openQuestions,
+		editing,
+		filled: openFilled,
+		skipped: (question) => draft.skipped.includes(String(question.id)),
+	});
+	/* What Copy my answer would put on the clipboard: empty when the card holds
+	 *  only a secret (never kept) or only skips, and then there is no button. */
+	const copyable = openHasDraft
+		? copyableAnswer({
+				questions: openAllQuestions,
+				draft: {
+					answers: draft.answers,
+					others: draft.others,
+					skipped: [...draft.skipped],
+				},
+			})
+		: "";
+	const copyMine = () => copyText(copyable);
 	/* The atomic submit: one body for EVERY question of the ask (the queue
 	 *  refuses a partial map), a skipped question riding as the empty list.
 	 *  Built by `asks.ts`'s ONE composition, so the `Other` door's typed text
@@ -1421,6 +1611,11 @@ export const AsksSheet = ({
 	 *  read has answered: while it is in flight, or when it failed with nothing
 	 *  drawn, the bare noun stays, because an empty queue is not yet known. */
 	const heading = askSheetTitle(shownRows);
+	/* A timed-out ask can still be answered here (Send late): "All caught up" over
+	 *  an unsent answer and a green button would say two opposite things. */
+	const hasLateCard = shownRows.some((row) =>
+		isLateAnswerable(effectiveStatus(row)),
+	);
 	const queueKnown = readNow && (error === "" || shownRows.length > 0);
 	/* No count of any kind until THIS opening's read has landed: the rows are the
 	 *  last opening's (`readNow`), and "2 questions waiting" over answered asks is
@@ -1429,7 +1624,7 @@ export const AsksSheet = ({
 		? t("mobile.asks.title_fallback")
 		: heading.key === "waiting"
 			? questionsWaitingLabel(heading.count)
-			: queueKnown
+			: queueKnown && !hasLateCard
 				? t("mobile.asks.queue.caught_up")
 				: t("mobile.asks.title_fallback");
 
@@ -1444,18 +1639,25 @@ export const AsksSheet = ({
 
 	/** Where the sheet goes after a settle: the next waiting ask (with the green
 	 *  "Next" line when `strip`), or "All caught up". */
-	const moveOn = useCallback((verdict: AfterState, strip: boolean) => {
-		if (verdict.phase === "next") {
-			dispatchExpansion({ type: "pick", ask: verdict.next });
-			/* The reader's place goes with it, so the next question is the next thing
-			 *  read instead of focus falling to the buttons the last card left. */
-			setFocusAsk(verdict.next);
-			setAfter(strip ? verdict : null);
-			return;
-		}
-		dispatchExpansion({ type: "pick", ask: null });
-		setAfter(verdict);
-	}, []);
+	const moveOn = useCallback(
+		(verdict: AfterState, strip: boolean, via?: "declined" | "dismissed") => {
+			if (verdict.phase === "next") {
+				dispatchExpansion({ type: "pick", ask: verdict.next });
+				/* The reader's place goes with it, so the next question is the next thing
+				 *  read instead of focus falling to the buttons the last card left. */
+				setFocusAsk(verdict.next);
+				/* A decline or a dismissal moves on with a short neutral line naming
+				 *  where it went (it was silent before). */
+				setAfter(
+					strip ? verdict : via === undefined ? null : { ...verdict, via },
+				);
+				return;
+			}
+			dispatchExpansion({ type: "pick", ask: null });
+			setAfter(verdict);
+		},
+		[],
+	);
 
 	/* The "Sent" hold: `SENT_HOLD_MS` after an answer landed the sheet moves to the
 	 *  next waiting ask - read from the queue AS IT IS NOW, so a question that
@@ -1519,29 +1721,71 @@ export const AsksSheet = ({
 	const afterLine =
 		after === null
 			? null
-			: neutral
-				? t("mobile.common.done")
-				: after.phase === "done"
-					? t("mobile.asks.queue.sent", {
-							done: after.done,
-							total: after.done,
-						})
-					: after.phase === "next"
-						? t("mobile.asks.queue.sent_next", {
+			: after.phase === "next" && after.via !== undefined
+				? t(
+						after.via === "declined"
+							? "mobile.asks.queue.declined_next"
+							: "mobile.asks.queue.dismissed_next",
+						{ id: after.next },
+					)
+				: neutral
+					? t("mobile.common.done")
+					: after.phase === "done"
+						? t("mobile.asks.queue.sent", {
 								done: after.done,
-								total: after.total,
-								id: after.next,
+								total: after.done,
 							})
-						: t("mobile.asks.queue.sent", {
-								done: after.done,
-								total: after.total,
-							});
+						: after.phase === "next"
+							? t("mobile.asks.queue.sent_next", {
+									done: after.done,
+									total: after.total,
+									id: after.next,
+								})
+							: t("mobile.asks.queue.sent", {
+									done: after.done,
+									total: after.total,
+								});
 	const announced =
 		after?.phase === "done" ? t("mobile.asks.queue.caught_up") : afterLine;
+	/* A decline's cue is neutral grey, not the green of a send. */
+	const afterNeutral = after?.phase === "next" && after.via !== undefined;
 	useEffect(() => {
 		if (announced === null || Platform.OS !== "ios") return;
 		AccessibilityInfo.announceForAccessibility?.(announced);
 	}, [announced]);
+
+	/* A card that was open changes state under the reader (timed out, withdrawn,
+	 *  answered elsewhere): say so politely. Android and the web read the card's
+	 *  live region; iOS has none for a line that changes, so it is announced. The
+	 *  first reading of an ask is not a change. */
+	const lastStatus = useRef(new Map<string, string>());
+	const openWords = openRow
+		? askStateWords(
+				askStateReading(
+					{ ...openRow, status: openStatus },
+					{ now: nowMs, answeredHere: settled.has(openRow.ask_id) },
+				),
+				openStatus,
+			)
+		: null;
+	useEffect(() => {
+		if (!visible || openRow === null || openWords === null) return;
+		const before = lastStatus.current.get(openRow.ask_id);
+		lastStatus.current.set(openRow.ask_id, openStatus);
+		if (before === undefined || before === openStatus) return;
+		if (Platform.OS === "ios") {
+			AccessibilityInfo.announceForAccessibility?.(openWords);
+		}
+	}, [visible, openRow, openStatus, openWords]);
+	useEffect(() => {
+		if (openError === null || Platform.OS !== "ios") return;
+		AccessibilityInfo.announceForAccessibility?.(openError);
+	}, [openError]);
+	/* Nothing is being edited once the keyboard is away, or the card moved. */
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `expansion` is the trigger, not a read.
+	useEffect(() => {
+		if (!keyboard.visible) setEditing(null);
+	}, [keyboard.visible, expansion]);
 
 	/* ---- questions that arrive while the sheet is open (follow-up of PR 2) ---- */
 
@@ -1676,8 +1920,16 @@ export const AsksSheet = ({
 								done: doneCount.current,
 							}),
 							false,
+							kind === "decline" ? "declined" : "dismissed",
 						);
 					}
+				} else if (kind === "respond") {
+					/* A LATE ANSWER (timed-out ask): it was never in the walk, so it does
+					 *  not count or advance. The card stays, and the re-read below turns
+					 *  its line into "Answered late - the agent was told" (the operator's
+					 *  ruling, 2026-12-17). */
+					setView("step");
+					dispatchExpansion({ type: "pick", ask: row.ask_id });
 				} else {
 					/* A LAPSED ask's Dismiss (reached from the list): back to the list,
 					 *  where the rest of the queue is; it never joined the walk. */
@@ -1686,9 +1938,30 @@ export const AsksSheet = ({
 				}
 				await load();
 			} catch (failure) {
-				/* Refused: the ask is still waiting, so it may be tried again. */
+				/* Refused: the ask may be tried again unless the re-read says it is over.
+				 *  The line says what is true NOW in the shared vocabulary (and so
+				 *  names the surface), never the computer's own sentence. */
 				sentAsks.current.delete(row.ask_id);
-				setRowError({ askId: row.ask_id, message: refusalText(failure) });
+				/* Decline and Dismiss are refused the same way a send is, so they are
+				 *  read the same way: by what is true now, not the server's sentence. */
+				await load();
+				const fresh =
+					readRows.current.find((entry) => entry.ask_id === row.ask_id) ?? null;
+				const refusal = refusalFor({ failure, row: fresh, now: Date.now() });
+				/* `state`: the card's own state line (and, with a draft, its "not sent"
+				 *  note) already says what happened and where - a third red line would
+				 *  repeat it. Only a refusal the card cannot explain gets one. */
+				setRowError(
+					refusal.kind === "state"
+						? null
+						: {
+								askId: row.ask_id,
+								message:
+									refusal.kind === "open"
+										? t("mobile.asks.refused_open")
+										: askStateWords(refusal.reading, ""),
+							},
+				);
 			} finally {
 				setPendingAction(null);
 			}
@@ -1721,13 +1994,21 @@ export const AsksSheet = ({
 	/** What a row's lines are drawn from, in one place so the card and the
 	 *  collapsed row cannot read the same ask two ways. */
 	const factsOf = (row: PendingAsk) => {
-		const status = String(row.status || "open");
+		const status = effectiveStatus(row);
 		const sessionId = String(row.session_id || currentSessionId || "");
+		/* ONE reading per ask, drawn the same in a row and on the card: the same
+		 *  icon, ink and words. This phone's own answer is "answered", not "on
+		 *  another phone". */
+		const reading = askStateReading(
+			{ ...row, status },
+			{ now: nowMs, answeredHere: settled.has(row.ask_id) },
+		);
 		return {
 			status,
 			sessionId,
 			foreign: sessionId !== "" && sessionId !== currentSessionId,
-			stateLine: askStateLine(row, nowMs),
+			reading,
+			words: askStateWords(reading, status),
 			left: Number(row.expires_at) - nowMs,
 			urgent: Boolean(row.urgent) && isAnswerable(status),
 		};
@@ -1743,6 +2024,7 @@ export const AsksSheet = ({
 
 	const toggle = (askId: string) => {
 		setDismissingAsk(null);
+		setMenuAsk(null);
 		dispatchExpansion({ type: "toggle", ask: askId });
 	};
 
@@ -1757,6 +2039,11 @@ export const AsksSheet = ({
 			disabled={openDisabled}
 			focusQuestion={focusAsk === row.ask_id}
 			onFocused={clearFocusAsk}
+			mode={openMode ?? "receipt"}
+			folded={folded}
+			onEditing={setEditing}
+			watchTitle={stickyCandidate === null ? null : String(stickyCandidate.id)}
+			onTitleOffscreen={setTitleOff}
 			onAnswer={(id, next) =>
 				setDraft((current) => ({
 					...current,
@@ -1803,7 +2090,7 @@ export const AsksSheet = ({
 							? (names.get(facts.sessionId) ?? facts.sessionId)
 							: "",
 						asked,
-						facts.stateLine.text,
+						facts.words,
 						/* The id the reader came for: an element that owns its children has
 						 *  no other way to read it aloud. */
 						row.ask_id,
@@ -1841,9 +2128,7 @@ export const AsksSheet = ({
 							)}
 							<View className="flex-row items-center gap-x-2">
 								<Text className="min-w-0 flex-1 text-start text-meta">
-									<Text className={askToneInk(facts.stateLine.tone)}>
-										{facts.stateLine.text}
-									</Text>
+									<AskStateText reading={facts.reading} status={facts.status} />
 									{facts.urgent ? (
 										<Text className="font-medium text-warning">
 											{" "}
@@ -1886,11 +2171,23 @@ export const AsksSheet = ({
 				<View
 					role={ROLE.status}
 					testID={askRowId(row.ask_id)}
-					className="flex-row flex-wrap items-baseline gap-x-2"
+					/* Polite, so a change of state (timed out, withdrawn, answered
+					 *  elsewhere) is announced where the platform has live regions; iOS
+					 *  is told by the announcement effect. */
+					accessibilityLiveRegion="polite"
+					className={cx(
+						"flex-row flex-wrap items-baseline gap-x-2",
+						/* A state that is not "waiting" is the card's headline: a tinted
+						 *  strip in the state's tone, so it is not one more grey line. */
+						facts.reading.state === "open"
+							? undefined
+							: cx(
+									"rounded-md border px-3 py-2",
+									askStripClass(facts.reading.tone),
+								),
+					)}
 				>
-					<Text className={cx("text-meta", askToneInk(facts.stateLine.tone))}>
-						{facts.stateLine.text}
-					</Text>
+					<AskStateText reading={facts.reading} status={facts.status} />
 					{facts.urgent ? (
 						<Text className="text-meta font-medium text-warning">
 							{t("mobile.asks.urgent")}
@@ -1983,6 +2280,7 @@ export const AsksSheet = ({
 	const goTo = (askId: string | null) => {
 		Keyboard.dismiss();
 		setDismissingAsk(null);
+		setMenuAsk(null);
 		setAfter(null);
 		setView("step");
 		dispatchExpansion({ type: "pick", ask: askId });
@@ -1996,6 +2294,7 @@ export const AsksSheet = ({
 	const chooseView = (next: QueueView) => {
 		Keyboard.dismiss();
 		setDismissingAsk(null);
+		setMenuAsk(null);
 		setAfter(null);
 		setView(next);
 		/* Step opens on the ask the reader was on if it waits, else the head; List
@@ -2144,9 +2443,33 @@ export const AsksSheet = ({
 	const footerShown =
 		openRow !== null &&
 		after?.phase !== "sent" &&
-		(openAnswerable || openExpired || openActions.dismiss);
+		!settled.has(openRow.ask_id) &&
+		(openMode === "answer" || openMode === "late" || openMode === "kept");
+	/* D7 (PR 2b follow-up): with the keyboard up the strip must not eat the card.
+	 *  It shrinks to ONE line - the same words, one tap - and keeps its 44 pt hit
+	 *  area without its padding. */
 	const arrivedStrip =
-		newIds.length === 0 ? null : (
+		newIds.length === 0 ? null : keyboard.visible ? (
+			<Pressable
+				accessibilityRole={ROLE.button}
+				accessibilityLabel={`${arrivedText}. ${t("mobile.asks.queue.show")}`}
+				onPress={showNew}
+				hitSlop={{ top: 6, bottom: 6 }}
+				testID={SURFACE.asksSheetArrived}
+				style={{ minHeight: TOUCH_FLOOR }}
+				className="flex-row items-center gap-x-2 self-start rounded-full border border-info-border bg-info-wash px-3"
+			>
+				<Text aria-hidden className="text-meta text-info">
+					●
+				</Text>
+				<Text numberOfLines={1} className="shrink text-meta text-ink">
+					{arrivedText}
+				</Text>
+				<Text className="text-meta font-medium text-ink">
+					{t("mobile.asks.queue.show")}
+				</Text>
+			</Pressable>
+		) : (
 			<View
 				role={ROLE.status}
 				testID={SURFACE.asksSheetArrived}
@@ -2173,6 +2496,19 @@ export const AsksSheet = ({
 				</Pressable>
 			</View>
 		);
+	/* THE STICKY QUESTION TITLE (spec §4): with the keyboard up on a
+	 *  multi-question ask the question being edited stays in view however far the
+	 *  card scrolled. It rides at the top of the pinned FOOTER, not in the sheet's
+	 *  `pinned` slot: a slot that appears when the caret enters a field re-lays the
+	 *  sheet out and took the caret away again within two seconds (measured on the
+	 *  web render; the footer already changes height as the keyboard comes and goes). */
+	const stickyCandidate =
+		keyboard.visible && openEditable && openAllQuestions.length > 1
+			? (openFields.find((question) => String(question.id) === editing) ?? null)
+			: null;
+	/* Only once the body's own copy of the title has scrolled off the top: pinned
+	 *  while the same words are on screen right above it is a duplicate. */
+	const stickyQuestion = titleOff ? stickyCandidate : null;
 	const pinned =
 		afterLine !== null || (newIds.length > 0 && !footerShown) || navVisible ? (
 			<View className="gap-2 py-2">
@@ -2180,10 +2516,21 @@ export const AsksSheet = ({
 					<View
 						role={ROLE.status}
 						testID={SURFACE.asksSheetAfter}
-						className="flex-row items-center gap-x-2 rounded-md border border-success-border bg-success-wash px-3 py-2"
+						className={cx(
+							"flex-row items-center gap-x-2 rounded-md border px-3 py-2",
+							afterNeutral
+								? "border-hairline bg-elevated"
+								: "border-success-border bg-success-wash",
+						)}
 					>
-						<Text aria-hidden className="text-body-sm font-medium text-success">
-							✓
+						<Text
+							aria-hidden
+							className={cx(
+								"text-body-sm font-medium",
+								afterNeutral ? "text-ink-dim" : "text-success",
+							)}
+						>
+							{afterNeutral ? "⊘" : "✓"}
 						</Text>
 						<Text className="min-w-0 flex-1 text-start text-body-sm text-ink">
 							{afterLine}
@@ -2246,7 +2593,12 @@ export const AsksSheet = ({
 	return (
 		<Sheet
 			visible={visible}
-			onClose={onClose}
+			/* Back / Escape / the scrim put the `⋯` menu away first, and the sheet
+			 *  only on the next press (the menu sits over the card). */
+			onClose={() => {
+				if (menuOpen) setMenuAsk(null);
+				else onClose();
+			}}
 			title={title}
 			testID={SURFACE.asksSheet}
 			/* The queue is a list, so it takes the half detent; one ask fits its
@@ -2262,7 +2614,13 @@ export const AsksSheet = ({
 			 *  memory only — the same rule the draft below follows. */
 			resizable
 			resizeKey="asks"
-			keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+			keyboardDismissMode={
+				Platform.OS === "web"
+					? "none"
+					: Platform.OS === "ios"
+						? "interactive"
+						: "on-drag"
+			}
 			dismissKeyboardOnScrimTap
 			dismissKeyboardOnBodyTap
 			/* THE ANSWERING CONTROLS ARE PINNED, and so is the refusal line — the
@@ -2275,9 +2633,34 @@ export const AsksSheet = ({
 			footer={
 				footerShown ? (
 					<View className="gap-2">
+						{stickyQuestion === null ? null : (
+							<View
+								testID={SURFACE.asksSheetSticky}
+								className="rounded-md border border-hairline bg-surface px-3 py-2"
+							>
+								<Text className="text-start text-meta text-ink-dim">
+									{t("mobile.asks.question_of", {
+										number: openAllQuestions.indexOf(stickyQuestion) + 1,
+										total: openAllQuestions.length,
+									})}
+								</Text>
+								<Text
+									numberOfLines={2}
+									className="text-start text-body-sm font-medium text-ink"
+								>
+									{stickyQuestion.question}
+								</Text>
+							</View>
+						)}
 						{arrivedStrip}
 						{openError !== null ? (
-							<Text className="text-body-sm text-danger">{openError}</Text>
+							<Text
+								role={ROLE.alert}
+								testID={SURFACE.asksSheetRefusal}
+								className="text-body-sm text-danger"
+							>
+								{openError}
+							</Text>
 						) : null}
 						{reasonsOpen ? (
 							/* WHY, BEFORE A WAITING ASK GOES (the relay card's own door): the
@@ -2337,107 +2720,94 @@ export const AsksSheet = ({
 							</View>
 						) : (
 							<>
-								{/* The pair only where answering is (or was) the question: live on
-								 *  an open ask, drawn disabled on an expired one so the window's
-								 *  close reads as a state, absent on a lapsed one (D10). At large
-								 *  text the two buttons STACK, one per row at full width: side by
-								 *  side "Send answer" wrapped to two lines beside a one-line
-								 *  Decline and the footer took a third of the sheet (QA Q1). Side
-								 *  by side they `fill`, so the two always match in height. */}
-								{openAnswerable || openExpired ? (
-									<View className={stackPair ? "gap-2" : "flex-row gap-2"}>
-										<View className={stackPair ? undefined : "flex-1"}>
-											<Button
-												label={
-													openAllQuestions.length > 1
-														? t("mobile.asks.send_answers")
-														: t("mobile.asks.send_answer")
-												}
-												fill
-												onPress={() =>
-													settleFromFooter("respond", {
-														answers: respondBody(),
-													})
-												}
-												disabled={openDisabled || !openComplete}
-												loading={openBusy === "respond"}
-												testID={CONTROL.askRespond}
-											/>
-										</View>
-										<View className={stackPair ? undefined : "flex-1"}>
-											<Button
-												label={t("mobile.asks.decline")}
-												variant="danger"
-												fill
-												accessibilityHint={t("mobile.asks.decline_hint")}
-												onPress={() => settleFromFooter("decline")}
-												disabled={openDisabled}
-												loading={openBusy === "decline"}
-												testID={CONTROL.askDecline}
-											/>
-										</View>
-									</View>
-								) : null}
-								{/* Why Send is grey and the quiet way out share ONE row, so the
-								 *  footer stays compact. Dismiss… is a text link, not a button:
-								 *  dismissing answers nobody and buys no turn, so it must not
-								 *  compete with Send and Decline (design D3). It steps aside
-								 *  while the keyboard is up, which is when the question needs
-								 *  the room. A WAITING ask's door asks why first (hence the
-								 *  ellipsis). */}
-								{progressLine !== null || showDismissLink ? (
-									<View
-										className={
-											stackPair ? "gap-1" : "flex-row items-center gap-x-3"
+								{/* THE SEND BAR (spec §4): Send and `⋯` in ONE row, always - the
+								 *  same row with the keyboard up or down, so Decline and Dismiss…
+								 *  never vanish behind it. Its words say why Send is grey. A timed-out
+								 *  ask reads Send late and keeps only Dismiss (nobody waits to be
+								 *  told a decline). */}
+								{openMode === "answer" || openMode === "late" ? (
+									<SendBar
+										label={sendWords}
+										canSend={openComplete}
+										busy={openBusy}
+										disabled={openDisabled}
+										onSend={() =>
+											settleFromFooter("respond", { answers: respondBody() })
 										}
-									>
-										{progressLine === null ? null : (
-											<Text
-												className={
-													/* flex-1 is the row's: in the stacked COLUMN (large text)
-													 *  it collapsed the sentence to nothing (QA r3 Q1). */
-													stackPair
-														? "text-start text-meta text-ink-dim"
-														: "min-w-0 flex-1 text-start text-meta text-ink-dim"
-												}
-											>
-												{progressLine}
-											</Text>
-										)}
-										{showDismissLink ? (
-											<Pressable
-												accessibilityRole={ROLE.button}
-												accessibilityState={state({
-													disabled: openBusy !== null,
-												})}
-												disabled={openBusy !== null}
-												onPress={() => setDismissingAsk(openRow.ask_id)}
-												testID={CONTROL.askDismiss}
-												/* A 44 pt box both ways: the label alone is narrower than
-												 *  the floor in most languages. At large text the link takes
-												 *  its own full-width row under the progress sentence, so it
-												 *  never squeezes that sentence into a sliver. */
-												style={{
-													minHeight: TOUCH_FLOOR,
-													minWidth: TOUCH_FLOOR,
-												}}
-												className={
-													stackPair
-														? "justify-center self-stretch px-1"
-														: "shrink-0 justify-center px-1"
-												}
-											>
-												<Text className="text-start text-meta text-ink-muted">
-													{t("mobile.asks.dismiss_open")}
-												</Text>
-											</Pressable>
-										) : null}
-									</View>
+										menu={
+											openMode === "answer"
+												? {
+														open: menuOpen,
+														onToggle: () =>
+															setMenuAsk(menuOpen ? null : openRow.ask_id),
+														decline: openActions.decline
+															? {
+																	onPress: () => {
+																		setMenuAsk(null);
+																		settleFromFooter("decline");
+																	},
+																}
+															: null,
+														dismiss: dismissNeedsReason(openStatus)
+															? {
+																	onPress: () => {
+																		setMenuAsk(null);
+																		setDismissingAsk(openRow.ask_id);
+																	},
+																}
+															: null,
+														skip:
+															skippable === null
+																? null
+																: {
+																		note:
+																			openAllQuestions.length > 1
+																				? t("mobile.asks.question_of", {
+																						number:
+																							openAllQuestions.indexOf(
+																								skippable,
+																							) + 1,
+																						total: openAllQuestions.length,
+																					})
+																				: undefined,
+																		onPress: () => {
+																			setMenuAsk(null);
+																			Keyboard.dismiss();
+																			const id = String(skippable.id);
+																			setDraft((current) => ({
+																				...current,
+																				skipped: current.skipped.includes(id)
+																					? current.skipped
+																					: [...current.skipped, id],
+																			}));
+																		},
+																	},
+													}
+												: undefined
+										}
+									/>
 								) : null}
-								{/* A LAPSED ask goes at once — the agent already walked past it —
-								 *  and it is the sheet's only verb there, so it stays a button.
-								 *  Not `openDisabled`: that is the ANSWER pair's gate and a lapsed
-								 *  ask is not answerable, so only the in-flight guard applies. */}
+								{(openMode === "answer" || openMode === "late") &&
+								progressLine !== null ? (
+									<Text className="text-start text-meta text-ink-dim">
+										{progressLine}
+									</Text>
+								) : null}
+								{/* The ask is over but the reader's words are kept (or a late card
+								 *  holds some): Copy my answer, so nothing typed is lost. */}
+								{copyable !== "" &&
+								(openMode === "kept" || openMode === "late") ? (
+									<Button
+										label={t("mobile.asks.copy_answer")}
+										variant="outline"
+										onPress={copyMine}
+										testID={CONTROL.askCopyAnswer}
+									/>
+								) : null}
+								{/* A LAPSED ask goes at once - the agent already walked past it - and
+								 *  it is a quiet button, never beside Send's weight. Not
+								 *  `openDisabled`: that is the ANSWER's gate; only the in-flight
+								 *  guard applies. */}
 								{openActions.dismiss && !dismissNeedsReason(openStatus) ? (
 									<Button
 										label={t("mobile.asks.dismiss")}
@@ -2457,6 +2827,7 @@ export const AsksSheet = ({
 			<View
 				className="gap-2"
 				testID={SURFACE.asksSheetBody}
+				onTouchStart={menuOpen ? () => setMenuAsk(null) : undefined}
 				{...(swipeable ? swipe.panHandlers : {})}
 			>
 				{/* The bounded read naming its own bound: a prefix must never sit
@@ -2571,6 +2942,7 @@ export const AsksSheet = ({
 				<Text className="text-meta text-ink-dim">
 					{t("mobile.asks.honesty")}
 				</Text>
+				<KeyboardDoneBar />
 			</View>
 		</Sheet>
 	);

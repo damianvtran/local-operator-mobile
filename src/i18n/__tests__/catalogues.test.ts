@@ -158,7 +158,13 @@ const NAMESPACES = [
 		// Close, the announcement) and the bar's `bar.may_be_out_of_date` (50 + 9 = 59).
 		// +14 the queue (`queue.*`: stepper, Step | List, the green "Sent" lines,
 		// All caught up, the new-arrivals strip, the Timed out heading) (59 + 14 = 73).
-		expected: 73,
+		// +35 the answer card (PR 2c: `state.*` the one state vocabulary, Send late /
+		// Answer N more to send, Copy my answer, the kept-draft and late notes, the
+		// `⋯` label, the folded-question chip, the secret eye and lock note, the
+		// Recommended tag, the declined / dismissed move-on cue, the refused line)
+		// (73 + 35 = 108; the `refused` wrapper line was dropped in review: the
+		// state line already names the surface).
+		expected: 108,
 	},
 	{
 		name: "mobile.oauth",
@@ -732,6 +738,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"« Urgent » is the French word for the arrival banner's priority tag, spelled as in English, matching mobile.asks.urgent; identical spelling is a genuine cognate, not an English fallback.",
 		"mobile.asks.arrival.announce":
 			"Placeholder-only template `{title}. {question}`: both arguments are already-localized banner text and the agent's own words, and the separating full stop is the same in French; there is no prose to translate.",
+		"mobile.asks.summary.chip":
+			"« Q » is the French abbreviation of « question » (Q1, Q2), spelled as in English; the template is `Q{number} · {answer}` with a number and the reader's own answer, so identical spelling is the correct French abbreviation, not an English fallback.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
 		"mobile.team_bridge.crossing.member_with_org":

@@ -47,6 +47,7 @@ export type CatalogueKey =
 	| "mobile.account_routing.unsaved"
 	| "mobile.agent_avatar.edit_hint"
 	| "mobile.agent_avatar.label"
+	| "mobile.asks.answer_copied"
 	| "mobile.asks.answer_label"
 	| "mobile.asks.answer_placeholder"
 	| "mobile.asks.arrival.announce"
@@ -72,6 +73,7 @@ export type CatalogueKey =
 	| "mobile.asks.chip.unknown_label"
 	| "mobile.asks.chip.withdrawn"
 	| "mobile.asks.choose_any"
+	| "mobile.asks.copy_answer"
 	| "mobile.asks.deadline_ago"
 	| "mobile.asks.decline"
 	| "mobile.asks.decline_hint"
@@ -84,7 +86,10 @@ export type CatalogueKey =
 	| "mobile.asks.dismiss_title"
 	| "mobile.asks.empty"
 	| "mobile.asks.honesty"
+	| "mobile.asks.kept_note"
+	| "mobile.asks.late_note"
 	| "mobile.asks.loading"
+	| "mobile.asks.more_actions"
 	| "mobile.asks.none_recorded"
 	| "mobile.asks.nothing_left"
 	| "mobile.asks.open_conversation"
@@ -94,8 +99,11 @@ export type CatalogueKey =
 	| "mobile.asks.progress.pick_or_type"
 	| "mobile.asks.progress.tally"
 	| "mobile.asks.progress.type"
+	| "mobile.asks.question_of"
 	| "mobile.asks.queue.arrived"
 	| "mobile.asks.queue.caught_up"
+	| "mobile.asks.queue.declined_next"
+	| "mobile.asks.queue.dismissed_next"
 	| "mobile.asks.queue.next"
 	| "mobile.asks.queue.position"
 	| "mobile.asks.queue.position_label"
@@ -109,13 +117,40 @@ export type CatalogueKey =
 	| "mobile.asks.queue.view_list"
 	| "mobile.asks.queue.view_step"
 	| "mobile.asks.recommended"
+	| "mobile.asks.recommended_tag"
+	| "mobile.asks.refused_open"
+	| "mobile.asks.secret_hide"
+	| "mobile.asks.secret_note"
+	| "mobile.asks.secret_note_saved"
 	| "mobile.asks.secret_notice"
 	| "mobile.asks.secret_notice_saved"
 	| "mobile.asks.secret_placeholder"
+	| "mobile.asks.secret_show"
 	| "mobile.asks.send_answer"
 	| "mobile.asks.send_answers"
+	| "mobile.asks.send_late"
+	| "mobile.asks.send_more"
 	| "mobile.asks.settled"
 	| "mobile.asks.skip"
+	| "mobile.asks.state.answered"
+	| "mobile.asks.state.answered_desktop"
+	| "mobile.asks.state.answered_remote"
+	| "mobile.asks.state.answered_terminal"
+	| "mobile.asks.state.declined"
+	| "mobile.asks.state.delivering"
+	| "mobile.asks.state.dismissed"
+	| "mobile.asks.state.expired"
+	| "mobile.asks.state.late"
+	| "mobile.asks.state.not_sent"
+	| "mobile.asks.state.open"
+	| "mobile.asks.state.open_in"
+	| "mobile.asks.state.open_overdue"
+	| "mobile.asks.state.timed_out"
+	| "mobile.asks.state.unknown"
+	| "mobile.asks.state.withdrawn"
+	| "mobile.asks.summary.chip"
+	| "mobile.asks.summary.chip_label"
+	| "mobile.asks.summary.skipped"
 	| "mobile.asks.title_fallback"
 	| "mobile.asks.truncated"
 	| "mobile.asks.unskip"
@@ -1980,6 +2015,7 @@ export type NoParamKey =
 	| "mobile.account_routing.unsaved"
 	| "mobile.agent_avatar.edit_hint"
 	| "mobile.agent_avatar.label"
+	| "mobile.asks.answer_copied"
 	| "mobile.asks.answer_placeholder"
 	| "mobile.asks.arrival.answer"
 	| "mobile.asks.arrival.close"
@@ -1995,6 +2031,7 @@ export type NoParamKey =
 	| "mobile.asks.chip.timed_out"
 	| "mobile.asks.chip.withdrawn"
 	| "mobile.asks.choose_any"
+	| "mobile.asks.copy_answer"
 	| "mobile.asks.decline"
 	| "mobile.asks.decline_hint"
 	| "mobile.asks.dismiss"
@@ -2005,7 +2042,10 @@ export type NoParamKey =
 	| "mobile.asks.dismiss_reason.moot_note"
 	| "mobile.asks.empty"
 	| "mobile.asks.honesty"
+	| "mobile.asks.kept_note"
+	| "mobile.asks.late_note"
 	| "mobile.asks.loading"
+	| "mobile.asks.more_actions"
 	| "mobile.asks.none_recorded"
 	| "mobile.asks.nothing_left"
 	| "mobile.asks.open_conversation"
@@ -2023,13 +2063,35 @@ export type NoParamKey =
 	| "mobile.asks.queue.view_list"
 	| "mobile.asks.queue.view_step"
 	| "mobile.asks.recommended"
+	| "mobile.asks.recommended_tag"
+	| "mobile.asks.refused_open"
+	| "mobile.asks.secret_hide"
+	| "mobile.asks.secret_note"
+	| "mobile.asks.secret_note_saved"
 	| "mobile.asks.secret_notice"
 	| "mobile.asks.secret_notice_saved"
 	| "mobile.asks.secret_placeholder"
+	| "mobile.asks.secret_show"
 	| "mobile.asks.send_answer"
 	| "mobile.asks.send_answers"
+	| "mobile.asks.send_late"
 	| "mobile.asks.settled"
 	| "mobile.asks.skip"
+	| "mobile.asks.state.answered"
+	| "mobile.asks.state.answered_desktop"
+	| "mobile.asks.state.answered_remote"
+	| "mobile.asks.state.answered_terminal"
+	| "mobile.asks.state.declined"
+	| "mobile.asks.state.delivering"
+	| "mobile.asks.state.dismissed"
+	| "mobile.asks.state.expired"
+	| "mobile.asks.state.late"
+	| "mobile.asks.state.not_sent"
+	| "mobile.asks.state.open"
+	| "mobile.asks.state.open_overdue"
+	| "mobile.asks.state.timed_out"
+	| "mobile.asks.state.withdrawn"
+	| "mobile.asks.summary.skipped"
 	| "mobile.asks.title_fallback"
 	| "mobile.asks.truncated"
 	| "mobile.asks.unskip"
@@ -3532,6 +3594,7 @@ export type MessageParams = {
 	"mobile.account_routing.unsaved": NoParams;
 	"mobile.agent_avatar.edit_hint": NoParams;
 	"mobile.agent_avatar.label": NoParams;
+	"mobile.asks.answer_copied": NoParams;
 	"mobile.asks.answer_label": { question: string | number };
 	"mobile.asks.answer_placeholder": NoParams;
 	"mobile.asks.arrival.announce": { question: string | number; title: string | number };
@@ -3557,6 +3620,7 @@ export type MessageParams = {
 	"mobile.asks.chip.unknown_label": { id: string | number };
 	"mobile.asks.chip.withdrawn": NoParams;
 	"mobile.asks.choose_any": NoParams;
+	"mobile.asks.copy_answer": NoParams;
 	"mobile.asks.deadline_ago": { duration: string | number };
 	"mobile.asks.decline": NoParams;
 	"mobile.asks.decline_hint": NoParams;
@@ -3569,7 +3633,10 @@ export type MessageParams = {
 	"mobile.asks.dismiss_title": { count: number };
 	"mobile.asks.empty": NoParams;
 	"mobile.asks.honesty": NoParams;
+	"mobile.asks.kept_note": NoParams;
+	"mobile.asks.late_note": NoParams;
 	"mobile.asks.loading": NoParams;
+	"mobile.asks.more_actions": NoParams;
 	"mobile.asks.none_recorded": NoParams;
 	"mobile.asks.nothing_left": NoParams;
 	"mobile.asks.open_conversation": NoParams;
@@ -3579,8 +3646,11 @@ export type MessageParams = {
 	"mobile.asks.progress.pick_or_type": NoParams;
 	"mobile.asks.progress.tally": { answered: string | number; total: string | number };
 	"mobile.asks.progress.type": NoParams;
+	"mobile.asks.question_of": { number: string | number; total: string | number };
 	"mobile.asks.queue.arrived": { count: number };
 	"mobile.asks.queue.caught_up": NoParams;
+	"mobile.asks.queue.declined_next": { id: string | number };
+	"mobile.asks.queue.dismissed_next": { id: string | number };
 	"mobile.asks.queue.next": NoParams;
 	"mobile.asks.queue.position": { current: string | number; total: string | number };
 	"mobile.asks.queue.position_label": { current: string | number; total: string | number };
@@ -3594,13 +3664,40 @@ export type MessageParams = {
 	"mobile.asks.queue.view_list": NoParams;
 	"mobile.asks.queue.view_step": NoParams;
 	"mobile.asks.recommended": NoParams;
+	"mobile.asks.recommended_tag": NoParams;
+	"mobile.asks.refused_open": NoParams;
+	"mobile.asks.secret_hide": NoParams;
+	"mobile.asks.secret_note": NoParams;
+	"mobile.asks.secret_note_saved": NoParams;
 	"mobile.asks.secret_notice": NoParams;
 	"mobile.asks.secret_notice_saved": NoParams;
 	"mobile.asks.secret_placeholder": NoParams;
+	"mobile.asks.secret_show": NoParams;
 	"mobile.asks.send_answer": NoParams;
 	"mobile.asks.send_answers": NoParams;
+	"mobile.asks.send_late": NoParams;
+	"mobile.asks.send_more": { count: number };
 	"mobile.asks.settled": NoParams;
 	"mobile.asks.skip": NoParams;
+	"mobile.asks.state.answered": NoParams;
+	"mobile.asks.state.answered_desktop": NoParams;
+	"mobile.asks.state.answered_remote": NoParams;
+	"mobile.asks.state.answered_terminal": NoParams;
+	"mobile.asks.state.declined": NoParams;
+	"mobile.asks.state.delivering": NoParams;
+	"mobile.asks.state.dismissed": NoParams;
+	"mobile.asks.state.expired": NoParams;
+	"mobile.asks.state.late": NoParams;
+	"mobile.asks.state.not_sent": NoParams;
+	"mobile.asks.state.open": NoParams;
+	"mobile.asks.state.open_in": { duration: string | number };
+	"mobile.asks.state.open_overdue": NoParams;
+	"mobile.asks.state.timed_out": NoParams;
+	"mobile.asks.state.unknown": { status: string | number };
+	"mobile.asks.state.withdrawn": NoParams;
+	"mobile.asks.summary.chip": { answer: string | number; number: string | number };
+	"mobile.asks.summary.chip_label": { answer: string | number; number: string | number };
+	"mobile.asks.summary.skipped": NoParams;
 	"mobile.asks.title_fallback": NoParams;
 	"mobile.asks.truncated": NoParams;
 	"mobile.asks.unskip": NoParams;
@@ -5481,6 +5578,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.account_routing.unsaved": "Not saved yet.",
 	"mobile.agent_avatar.edit_hint": "Change this picture in the desktop app",
 	"mobile.agent_avatar.label": "Agent picture",
+	"mobile.asks.answer_copied": "Answer copied",
 	"mobile.asks.answer_label": "Your answer to: {question}",
 	"mobile.asks.answer_placeholder": "Your answer",
 	"mobile.asks.arrival.announce": "{title}. {question}",
@@ -5506,6 +5604,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.asks.chip.unknown_label": "Ask {id} is not in this session's list. It may belong to another session or have aged out.",
 	"mobile.asks.chip.withdrawn": "withdrawn",
 	"mobile.asks.choose_any": "Choose any that apply",
+	"mobile.asks.copy_answer": "Copy my answer",
 	"mobile.asks.deadline_ago": "Deadline passed {duration} ago",
 	"mobile.asks.decline": "Decline",
 	"mobile.asks.decline_hint": "No answer is sent. The agent decides on its own.",
@@ -5518,7 +5617,10 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.asks.dismiss_title": "{count, plural, one {Dismiss this question} other {Dismiss these questions}}",
 	"mobile.asks.empty": "Nothing waiting. Questions from the agent will appear here.",
 	"mobile.asks.honesty": "This app shows queued questions while it is open. It cannot reach you while it is closed.",
+	"mobile.asks.kept_note": "Your answer was not sent. It is kept below.",
+	"mobile.asks.late_note": "You can still send your answer. It will be marked late.",
 	"mobile.asks.loading": "Reading questions…",
+	"mobile.asks.more_actions": "More: decline, dismiss, skip",
 	"mobile.asks.none_recorded": "No answer was recorded for this question.",
 	"mobile.asks.nothing_left": "Nothing left to answer here. These questions were already handled on another screen or device.",
 	"mobile.asks.open_conversation": "Open conversation",
@@ -5528,8 +5630,11 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.asks.progress.pick_or_type": "Pick an option or type your own answer to send.",
 	"mobile.asks.progress.tally": "{answered} of {total} questions answered or skipped",
 	"mobile.asks.progress.type": "Type an answer or skip the question to send.",
+	"mobile.asks.question_of": "Question {number} of {total}",
 	"mobile.asks.queue.arrived": "{count, plural, one {# new question arrived} other {# new questions arrived}}",
 	"mobile.asks.queue.caught_up": "All caught up",
+	"mobile.asks.queue.declined_next": "Declined · Next: {id}",
+	"mobile.asks.queue.dismissed_next": "Dismissed · Next: {id}",
 	"mobile.asks.queue.next": "Next question",
 	"mobile.asks.queue.position": "{current} of {total}",
 	"mobile.asks.queue.position_label": "Question {current} of {total}",
@@ -5543,13 +5648,40 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.asks.queue.view_list": "List",
 	"mobile.asks.queue.view_step": "Step",
 	"mobile.asks.recommended": "· Recommended",
+	"mobile.asks.recommended_tag": "Recommended",
+	"mobile.asks.refused_open": "Not sent. Your computer did not take this answer. Try again.",
+	"mobile.asks.secret_hide": "Hide answer",
+	"mobile.asks.secret_note": "Sent straight to the agent. Not shown in the conversation.",
+	"mobile.asks.secret_note_saved": "Sent straight to the agent. Not shown in the conversation. Saved on the computer for reuse.",
 	"mobile.asks.secret_notice": "Secret: sent directly, not shown in the transcript",
 	"mobile.asks.secret_notice_saved": "Secret: sent directly, not shown in the transcript, and saved on the computer for reuse",
 	"mobile.asks.secret_placeholder": "Secret value",
+	"mobile.asks.secret_show": "Show answer",
 	"mobile.asks.send_answer": "Send answer",
 	"mobile.asks.send_answers": "Send answers",
+	"mobile.asks.send_late": "Send late",
+	"mobile.asks.send_more": "{count, plural, one {Answer # more to send} other {Answer # more to send}}",
 	"mobile.asks.settled": "Settled",
 	"mobile.asks.skip": "Skip (send no answer)",
+	"mobile.asks.state.answered": "Answered",
+	"mobile.asks.state.answered_desktop": "Answered on your desktop",
+	"mobile.asks.state.answered_remote": "Answered on another phone or the web",
+	"mobile.asks.state.answered_terminal": "Answered in your terminal",
+	"mobile.asks.state.declined": "Declined — the agent decides on its own",
+	"mobile.asks.state.delivering": "Answered — delivering",
+	"mobile.asks.state.dismissed": "Dismissed",
+	"mobile.asks.state.expired": "Too old to answer",
+	"mobile.asks.state.late": "Answered late — the agent was told",
+	"mobile.asks.state.not_sent": "Not sent — you're offline. Retry",
+	"mobile.asks.state.open": "Waiting",
+	"mobile.asks.state.open_in": "Waiting · expires in {duration}",
+	"mobile.asks.state.open_overdue": "Waiting · deadline passed",
+	"mobile.asks.state.timed_out": "Timed out — the agent goes ahead without your answer",
+	"mobile.asks.state.unknown": "Status: {status}",
+	"mobile.asks.state.withdrawn": "Withdrawn — the agent no longer needs an answer",
+	"mobile.asks.summary.chip": "Q{number} · {answer}",
+	"mobile.asks.summary.chip_label": "Question {number}, answered: {answer}. Edit.",
+	"mobile.asks.summary.skipped": "skipped",
 	"mobile.asks.title_fallback": "Questions",
 	"mobile.asks.truncated": "Showing the newest questions. Open a conversation to see the rest.",
 	"mobile.asks.unskip": "Answer this question",
@@ -7415,6 +7547,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.account_routing.unsaved": { role: "status", note: "A selected draft differs from the backend value; changing radio alone does not persist." },
 	"mobile.agent_avatar.edit_hint": { role: "help", note: "Shown as a toast when the reader taps or long-presses the agent's picture in a conversation header, and read as that control's accessibility hint. The phone app cannot edit agent pictures; the Local Operator desktop app can. Keep \"desktop app\" generic (no product name). No final full stop." },
 	"mobile.agent_avatar.label": { role: "button", note: "Accessible name of the agent's profile picture in a conversation header (a decorative picture that is also a button explaining where to change it). A noun phrase, not an action. \"Agent\" is the product term for the AI assistant the conversation runs. No final full stop." },
+	"mobile.asks.answer_copied": { role: "status", note: "Brief confirmation after Copy my answer. No final full stop." },
 	"mobile.asks.answer_label": { role: "help", note: "Accessibility name of the free-text field. {question} is the question text, supplied by the agent and never translated." },
 	"mobile.asks.answer_placeholder": { role: "help", note: "Placeholder of the free-text answer field. No final full stop." },
 	"mobile.asks.arrival.announce": { role: "status", note: "What a screen reader says when the arrival banner appears: the banner's first line, then the question's text. {title} already ends without a full stop; {question} is the agent's text (do not translate). Keep the two as separate sentences." },
@@ -7440,6 +7573,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.asks.chip.unknown_label": { role: "help", note: "Accessible name of an ask id the agent quoted that is NOT in this conversation's ask list (it belongs to another conversation, or has been purged). It is also the sentence shown when such an id is tapped. Two short sentences, final full stops. {id} is the id such as a-745e, never translated." },
 	"mobile.asks.chip.withdrawn": { role: "status", note: "One-word state of an ask, shown after its id in a chip inside the agent's prose (states: open, answered, declined, timed out, late, dismissed, withdrawn, expired). Lower case, no final full stop; it labels a status, not a sentence. {id} is the ask's id such as a-745e and is never translated. This one is the word for \"withdrawn\"." },
 	"mobile.asks.choose_any": { role: "help", note: "Caption above the options of a multi-select question. No final full stop." },
+	"mobile.asks.copy_answer": { role: "button", note: "Button on an ask that can no longer be answered, offered when the reader had typed an answer: copies it to the clipboard so it can be pasted in the conversation. Sentence case, no final full stop." },
 	"mobile.asks.deadline_ago": { role: "meta", note: "Meta line on an ask whose deadline has passed. {duration} is a compact elapsed time such as \"5 m\" or \"2 h\", supplied by the app; it must survive translation. No final full stop." },
 	"mobile.asks.decline": { role: "button", note: "Danger button beside the send button. Tells the agent no answer is coming and it should decide itself; unlike Dismiss it answers the agent. Verb, sentence case, no final full stop." },
 	"mobile.asks.decline_hint": { role: "help", note: "Accessibility hint read after the Decline button. Two short sentences with final full stops: nothing is sent as an answer, and the agent decides on its own." },
@@ -7452,7 +7586,10 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.asks.dismiss_title": { role: "heading", note: "Heading above the two dismissal reasons. {count} is the number of questions the ask holds (always at least 1): the singular names one question, the plural all of them. Use the plural arms your language needs (ru: one/few/many/other; es and fr: one/many/other); a language without number may use one neutral form. No final full stop. vi, zh-CN: no number agreement, one neutral form." },
 	"mobile.asks.empty": { role: "status", note: "Empty state of the asks sheet when nothing is waiting. Two short sentences with final full stops. \"The agent\" is the AI agent running on the reader's computer." },
 	"mobile.asks.honesty": { role: "status", note: "Quiet closing line of the asks sheet: the app can only show queued questions while it is open and cannot alert the reader when closed. Two sentences with final full stops." },
+	"mobile.asks.kept_note": { role: "status", note: "Shown on an ask that closed (timed out, withdrawn, answered elsewhere) while the reader had typed an answer. The typed answer is shown under this line, read-only. Two short sentences; keep both." },
+	"mobile.asks.late_note": { role: "help", note: "Shown on a card whose deadline has passed: the phone still accepts an answer and the agent is told it is late. Two short sentences; keep both." },
 	"mobile.asks.loading": { role: "status", note: "Shown while the sheet reads the queued questions. Ends with the ellipsis character; keep it." },
+	"mobile.asks.more_actions": { role: "button", note: "Accessible label of the three-dot button beside Send. It opens a menu with Decline, Dismiss and Skip. Screen-reader text only; no visible text." },
 	"mobile.asks.none_recorded": { role: "status", note: "Shown in a settled ask that recorded no answer. One sentence with a final full stop." },
 	"mobile.asks.nothing_left": { role: "status", note: "Shown in an ask card whose questions were all taken by another surface (terminal, desktop) so nothing is left to answer here. Two sentences with final full stops." },
 	"mobile.asks.open_conversation": { role: "button", note: "Accessible name of the icon button that opens the conversation an ask came from. Verb phrase, no final full stop." },
@@ -7462,8 +7599,11 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.asks.progress.pick_or_type": { role: "status", note: "Quiet line above the send button while it is disabled, for ONE question that offers options: pick an offered option or type your own answer. Full sentence with a final full stop." },
 	"mobile.asks.progress.tally": { role: "status", note: "Quiet line above the send button while it is disabled, for an ask with several questions. {answered} is how many questions have been answered or skipped; {total} how many there are. Both are non-negative integers and must survive translation; {answered} never exceeds {total}. A label before the numbers avoids participle agreement. No final full stop." },
 	"mobile.asks.progress.type": { role: "status", note: "Quiet line above the send button while it is disabled, for ONE question that offers no options: type an answer, or skip the question. Full sentence with a final full stop." },
+	"mobile.asks.question_of": { role: "heading", note: "Small heading above the question being edited while the keyboard is up on a multi-question ask: {number} is its position, {total} how many questions the ask has. No final full stop." },
 	"mobile.asks.queue.arrived": { role: "status", note: "Blue line inside the open asks sheet: questions were raised while the sheet was open. Plural form by {count}; a Show button follows it. No final full stop." },
 	"mobile.asks.queue.caught_up": { role: "status", note: "No question is waiting any more. Used as the asks sheet's title and as the green line shown before the sheet closes itself. Short, friendly, no final full stop." },
+	"mobile.asks.queue.declined_next": { role: "status", note: "Neutral line at the top of the sheet after the reader declined an ask and the sheet moved on. {id} is the next ask's id (for example a-3f07), shown as given. Keep the middle dot. No final full stop." },
+	"mobile.asks.queue.dismissed_next": { role: "status", note: "Neutral line at the top of the sheet after the reader dismissed an ask and the sheet moved on. {id} is the next ask's id. Keep the middle dot. No final full stop." },
 	"mobile.asks.queue.next": { role: "button", note: "Accessibility label of the right arrow in the asks sheet's header: steps to the next waiting question. Sentence case, no final full stop." },
 	"mobile.asks.queue.position": { role: "meta", note: "Between the stepper's arrows: which waiting question is shown and how many wait, e.g. '1 of 2'. {current} and {total} are numbers; keep both placeholders." },
 	"mobile.asks.queue.position_label": { role: "help", note: "Screen-reader reading of the stepper's position, e.g. 'Question 1 of 2'. Replaces the visible '1 of 2' / '1/2'. Keep both placeholders." },
@@ -7477,13 +7617,40 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.asks.queue.view_list": { role: "button", note: "Toggle segment: show every question as one row, plus the settled and timed-out ones. One word, sentence case." },
 	"mobile.asks.queue.view_step": { role: "button", note: "Toggle segment: show the questions one at a time, with arrows. One word, sentence case. Pair with the List segment." },
 	"mobile.asks.recommended": { role: "meta", note: "Suffix after an option label marking the agent's recommended option. Keep the leading middle dot. Capitalised after the dot (sentence-case rule); the relay web page's lowercase wording is a follow-up. No final full stop." },
+	"mobile.asks.recommended_tag": { role: "meta", note: "Small tag on the option the agent recommends in a single- or multiple-choice question. One word, no dot, no final full stop." },
+	"mobile.asks.refused_open": { role: "status", note: "Plain-words line when the computer refused an answer for a reason the app cannot name while the ask is still open. Three short sentences; keep all three." },
+	"mobile.asks.secret_hide": { role: "button", note: "Accessible label of the eye button beside a secret answer field while the text is shown. Pressing it hides the typed secret again. Screen-reader text; sentence case." },
+	"mobile.asks.secret_note": { role: "help", note: "Note with a lock icon under a secret answer field (a password, a token). It promises two things: the value goes directly to the agent, and it is not written into the visible conversation. Two short sentences; keep both." },
+	"mobile.asks.secret_note_saved": { role: "help", note: "Same note as the secret note, for a secret the agent asked to be saved on the computer so it need not be asked again. Three short sentences; keep all three." },
 	"mobile.asks.secret_notice": { role: "help", note: "Caption on a question whose answer is a secret: it is sent straight to the agent and not written into the visible transcript. Keep the colon (or the locale's equivalent). No final full stop." },
 	"mobile.asks.secret_notice_saved": { role: "help", note: "Same caption as the plain secret notice, with the extra fact that the value is also saved on the computer for reuse. Keep it a superset of the plain wording. No final full stop, like the plain notice." },
 	"mobile.asks.secret_placeholder": { role: "help", note: "Placeholder of the masked field for a secret answer. No final full stop." },
+	"mobile.asks.secret_show": { role: "button", note: "Accessible label of the eye button beside a secret answer field while the text is hidden. Pressing it shows the typed secret. Screen-reader text; sentence case." },
 	"mobile.asks.send_answer": { role: "button", note: "Primary button of the open ask card, pinned in the sheet footer, when the ask has ONE question. Sends the reader's answer to the agent. Verb phrase, sentence case, capital first letter, no final full stop." },
 	"mobile.asks.send_answers": { role: "button", note: "Primary button when the ask has SEVERAL questions: one press sends every answer together. Same wording family as the singular key; a language that does not mark number may use the same words. Sentence case, no final full stop." },
+	"mobile.asks.send_late": { role: "button", note: "Primary button of an ask card whose deadline has passed. Sends the reader's answer anyway; the agent is told it came late. Verb phrase, sentence case, no final full stop." },
+	"mobile.asks.send_more": { role: "button", note: "The disabled primary button of a MULTI-question ask, naming what is missing before Send works. {count} is how many questions still lack an answer or a skip. Sentence case, no final full stop." },
 	"mobile.asks.settled": { role: "heading", note: "Heading above asks that are already settled (answered, declined or dismissed), below everything still waiting. Matches the desktop app's \"Settled\" asks heading. Mean closed/dealt with, not \"earlier\" or \"first\" in time. Sentence case, one word in English, no final full stop. RISKIEST for translators: hi/ur/vi/zh-CN/ru picked the \"settled / dealt with\" sense; the \"earlier\" sense of the old label is wrong." },
 	"mobile.asks.skip": { role: "button", note: "Link under a question that lets the reader send NO answer to it (an empty answer is accepted by the queue). The parenthesis explains the consequence. Do not reuse the Dismiss phrase. No final full stop." },
+	"mobile.asks.state.answered": { role: "status", note: "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The ask was answered and the agent was told. One word. No final full stop." },
+	"mobile.asks.state.answered_desktop": { role: "status", note: "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The ask was answered by the reader on the Local Operator desktop app. No final full stop." },
+	"mobile.asks.state.answered_remote": { role: "status", note: "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The ask was answered from a phone or the relay web page that is not this one. The computer cannot tell phone and web apart, so both are named. No final full stop." },
+	"mobile.asks.state.answered_terminal": { role: "status", note: "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The ask was answered by the reader in the Local Operator terminal (TUI). No final full stop." },
+	"mobile.asks.state.declined": { role: "status", note: "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The reader declined to answer. The agent was told to decide for itself. Grey. Keep the dash. No final full stop." },
+	"mobile.asks.state.delivering": { role: "status", note: "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The reader's answer was recorded; the agent has not received it yet. Keep the em dash (or the language's equivalent dash). No final full stop." },
+	"mobile.asks.state.dismissed": { role: "status", note: "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The reader put the ask away without sending the agent anything. Grey. One word. No final full stop." },
+	"mobile.asks.state.expired": { role: "status", note: "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The ask is more than 7 days past its deadline and can no longer be answered. Grey. No final full stop." },
+	"mobile.asks.state.late": { role: "status", note: "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The ask had already timed out when it was answered; the agent was still told. Amber. Keep the dash. No final full stop." },
+	"mobile.asks.state.not_sent": { role: "status", note: "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The reader's answer did not leave the phone because the computer could not be reached. Red. 'Retry' is an instruction to try again. Keep the dash." },
+	"mobile.asks.state.open": { role: "status", note: "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. An ask that is waiting for the reader and has no deadline. One word, no final full stop." },
+	"mobile.asks.state.open_in": { role: "status", note: "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. A waiting ask WITH a deadline. {duration} is a short span such as '41 m', '3 h' or '<1 m' (units supplied by the app, not translated here). Keep the middle dot as a separator. No final full stop." },
+	"mobile.asks.state.open_overdue": { role: "status", note: "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. A waiting ask whose deadline has passed on the phone's clock but the computer has not yet recorded the timeout. Amber warning. Keep the middle dot. No final full stop." },
+	"mobile.asks.state.timed_out": { role: "status", note: "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The deadline passed; the agent carried on without an answer. Amber. Keep the dash. No final full stop." },
+	"mobile.asks.state.unknown": { role: "status", note: "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. A status a newer computer sent that this app version does not know. {status} is the raw word, shown as received (English, underscores replaced by spaces). Grey." },
+	"mobile.asks.state.withdrawn": { role: "status", note: "One word-group of the ask STATE vocabulary: the same words, icon and colour appear on the ask bar, the sheet's rows and the card. The AGENT took the question back, not the reader. Grey. Keep the dash. No final full stop." },
+	"mobile.asks.summary.chip": { role: "meta", note: "One-line chip standing for an answered question while the keyboard is up on a multi-question ask. {number} is the question's position (1, 2, ...); {answer} is the option label or the typed text, cut short. Keep 'Q' as the abbreviation for 'question' in the target language and keep the middle dot." },
+	"mobile.asks.summary.chip_label": { role: "button", note: "Accessible label of the chip above: it reopens that question for editing. {number}, {answer} as above. Screen-reader text only." },
+	"mobile.asks.summary.skipped": { role: "meta", note: "Stands where the answer would be in the chip above, for a question the reader chose to skip. Lowercase, one word." },
 	"mobile.asks.title_fallback": { role: "heading", note: "Title of the asks sheet when it has no count sentence to show (nothing waiting or lapsed). One word, no final full stop." },
 	"mobile.asks.truncated": { role: "status", note: "Line above the list when the relay returned only the newest questions. Two sentences with final full stops." },
 	"mobile.asks.unskip": { role: "button", note: "Link shown after the reader skipped a question: takes the skip back so the question can be answered. No final full stop." },
@@ -9363,6 +9530,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.account_routing.unsaved": "Aún sin guardar.",
 		"mobile.agent_avatar.edit_hint": "Cambia esta imagen en la aplicación de escritorio",
 		"mobile.agent_avatar.label": "Imagen del agente",
+		"mobile.asks.answer_copied": "Respuesta copiada",
 		"mobile.asks.answer_label": "Tu respuesta a: {question}",
 		"mobile.asks.answer_placeholder": "Tu respuesta",
 		"mobile.asks.arrival.announce": "{title}. {question}",
@@ -9388,6 +9556,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.chip.unknown_label": "La pregunta {id} no está en la lista de esta sesión. Puede pertenecer a otra sesión o haber caducado.",
 		"mobile.asks.chip.withdrawn": "retirada",
 		"mobile.asks.choose_any": "Elige las que correspondan",
+		"mobile.asks.copy_answer": "Copiar mi respuesta",
 		"mobile.asks.deadline_ago": "Plazo vencido hace {duration}",
 		"mobile.asks.decline": "Rechazar",
 		"mobile.asks.decline_hint": "No se envía ninguna respuesta. El agente decide por su cuenta.",
@@ -9400,7 +9569,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.dismiss_title": "{count, plural, one {Descartar esta pregunta} many {Descartar estas preguntas} other {Descartar estas preguntas}}",
 		"mobile.asks.empty": "Nada en espera. Las preguntas del agente aparecerán aquí.",
 		"mobile.asks.honesty": "Esta aplicación muestra las preguntas en espera mientras está abierta. No puede avisarte cuando está cerrada.",
+		"mobile.asks.kept_note": "Tu respuesta no se envió. Se conserva debajo.",
+		"mobile.asks.late_note": "Aún puedes enviar tu respuesta. Se marcará como tardía.",
 		"mobile.asks.loading": "Leyendo preguntas…",
+		"mobile.asks.more_actions": "Más: rechazar, descartar, omitir",
 		"mobile.asks.none_recorded": "No se registró ninguna respuesta para esta pregunta.",
 		"mobile.asks.nothing_left": "No queda nada que responder aquí. Estas preguntas ya se atendieron en otra pantalla o dispositivo.",
 		"mobile.asks.open_conversation": "Abrir conversación",
@@ -9410,8 +9582,11 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.pick_or_type": "Elige una opción o escribe tu propia respuesta para enviar.",
 		"mobile.asks.progress.tally": "{answered} de {total} preguntas respondidas u omitidas",
 		"mobile.asks.progress.type": "Escribe una respuesta u omite la pregunta para enviar.",
+		"mobile.asks.question_of": "Pregunta {number} de {total}",
 		"mobile.asks.queue.arrived": "{count, plural, one {Llegó # nueva pregunta} many {Llegaron # nuevas preguntas} other {Llegaron # nuevas preguntas}}",
 		"mobile.asks.queue.caught_up": "Todo al día",
+		"mobile.asks.queue.declined_next": "Rechazada · Siguiente: {id}",
+		"mobile.asks.queue.dismissed_next": "Descartada · Siguiente: {id}",
 		"mobile.asks.queue.next": "Pregunta siguiente",
 		"mobile.asks.queue.position": "{current} de {total}",
 		"mobile.asks.queue.position_label": "Pregunta {current} de {total}",
@@ -9425,13 +9600,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.queue.view_list": "Lista",
 		"mobile.asks.queue.view_step": "Paso",
 		"mobile.asks.recommended": "· Recomendado",
+		"mobile.asks.recommended_tag": "Recomendada",
+		"mobile.asks.refused_open": "No enviada. Tu ordenador no aceptó esta respuesta. Inténtalo de nuevo.",
+		"mobile.asks.secret_hide": "Ocultar respuesta",
+		"mobile.asks.secret_note": "Se envía directamente al agente. No aparece en la conversación.",
+		"mobile.asks.secret_note_saved": "Se envía directamente al agente. No aparece en la conversación. Se guarda en el ordenador para reutilizarlo.",
 		"mobile.asks.secret_notice": "Secreto: se envía directamente y no aparece en la transcripción",
 		"mobile.asks.secret_notice_saved": "Secreto: se envía directamente, no aparece en la transcripción y se guarda en el ordenador para reutilizarlo",
 		"mobile.asks.secret_placeholder": "Valor secreto",
+		"mobile.asks.secret_show": "Mostrar respuesta",
 		"mobile.asks.send_answer": "Enviar respuesta",
 		"mobile.asks.send_answers": "Enviar respuestas",
+		"mobile.asks.send_late": "Enviar con retraso",
+		"mobile.asks.send_more": "{count, plural, one {Responde a # pregunta más para enviar} many {Responde a # preguntas más para enviar} other {Responde a # preguntas más para enviar}}",
 		"mobile.asks.settled": "Atendidas",
 		"mobile.asks.skip": "Omitir (no enviar respuesta)",
+		"mobile.asks.state.answered": "Respondida",
+		"mobile.asks.state.answered_desktop": "Respondida en la aplicación de escritorio",
+		"mobile.asks.state.answered_remote": "Respondida en otro teléfono o en la web",
+		"mobile.asks.state.answered_terminal": "Respondida en tu terminal",
+		"mobile.asks.state.declined": "Rechazada — el agente decide por su cuenta",
+		"mobile.asks.state.delivering": "Respondida — entregando",
+		"mobile.asks.state.dismissed": "Descartada",
+		"mobile.asks.state.expired": "Demasiado antigua para responder",
+		"mobile.asks.state.late": "Respondida con retraso — se informó al agente",
+		"mobile.asks.state.not_sent": "No enviada — no tienes conexión. Reintentar",
+		"mobile.asks.state.open": "Esperando",
+		"mobile.asks.state.open_in": "Esperando · caduca en {duration}",
+		"mobile.asks.state.open_overdue": "Esperando · plazo vencido",
+		"mobile.asks.state.timed_out": "Plazo agotado — el agente continúa sin tu respuesta",
+		"mobile.asks.state.unknown": "Estado: {status}",
+		"mobile.asks.state.withdrawn": "Retirada — el agente ya no necesita una respuesta",
+		"mobile.asks.summary.chip": "P{number} · {answer}",
+		"mobile.asks.summary.chip_label": "Pregunta {number}, respondida: {answer}. Editar.",
+		"mobile.asks.summary.skipped": "omitida",
 		"mobile.asks.title_fallback": "Preguntas",
 		"mobile.asks.truncated": "Se muestran las preguntas más recientes. Abre una conversación para ver el resto.",
 		"mobile.asks.unskip": "Responder esta pregunta",
@@ -11295,6 +11497,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.account_routing.unsaved": "Pas encore enregistré.",
 		"mobile.agent_avatar.edit_hint": "Modifiez cette photo dans l’application de bureau",
 		"mobile.agent_avatar.label": "Photo de l’agent",
+		"mobile.asks.answer_copied": "Réponse copiée",
 		"mobile.asks.answer_label": "Votre réponse à : {question}",
 		"mobile.asks.answer_placeholder": "Votre réponse",
 		"mobile.asks.arrival.announce": "{title}. {question}",
@@ -11320,6 +11523,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.chip.unknown_label": "La question {id} n'est pas dans la liste de cette session. Elle appartient peut-être à une autre session ou a été purgée.",
 		"mobile.asks.chip.withdrawn": "retirée",
 		"mobile.asks.choose_any": "Choisissez tout ce qui s’applique",
+		"mobile.asks.copy_answer": "Copier ma réponse",
 		"mobile.asks.deadline_ago": "Échéance dépassée depuis {duration}",
 		"mobile.asks.decline": "Refuser",
 		"mobile.asks.decline_hint": "Aucune réponse n’est envoyée. L’agent décide seul.",
@@ -11332,7 +11536,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.dismiss_title": "{count, plural, one {Ignorer cette question} many {Ignorer ces questions} other {Ignorer ces questions}}",
 		"mobile.asks.empty": "Rien en attente. Les questions de l’agent apparaîtront ici.",
 		"mobile.asks.honesty": "Cette application affiche les questions en attente tant qu’elle est ouverte. Elle ne peut pas vous joindre lorsqu’elle est fermée.",
+		"mobile.asks.kept_note": "Votre réponse n’a pas été envoyée. Elle est conservée ci-dessous.",
+		"mobile.asks.late_note": "Vous pouvez encore envoyer votre réponse. Elle sera marquée en retard.",
 		"mobile.asks.loading": "Lecture des questions…",
+		"mobile.asks.more_actions": "Plus : refuser, ignorer, passer",
 		"mobile.asks.none_recorded": "Aucune réponse n’a été enregistrée pour cette question.",
 		"mobile.asks.nothing_left": "Plus rien à répondre ici. Ces questions ont déjà été traitées sur un autre écran ou appareil.",
 		"mobile.asks.open_conversation": "Ouvrir la conversation",
@@ -11342,8 +11549,11 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.pick_or_type": "Choisissez une option ou saisissez votre propre réponse pour envoyer.",
 		"mobile.asks.progress.tally": "{answered} sur {total} questions répondues ou passées",
 		"mobile.asks.progress.type": "Saisissez une réponse ou passez la question pour envoyer.",
+		"mobile.asks.question_of": "Question {number} sur {total}",
 		"mobile.asks.queue.arrived": "{count, plural, one {# nouvelle question arrivée} many {# nouvelles questions arrivées} other {# nouvelles questions arrivées}}",
 		"mobile.asks.queue.caught_up": "Tout est à jour",
+		"mobile.asks.queue.declined_next": "Refusée · Suivante : {id}",
+		"mobile.asks.queue.dismissed_next": "Ignorée · Suivante : {id}",
 		"mobile.asks.queue.next": "Question suivante",
 		"mobile.asks.queue.position": "{current} sur {total}",
 		"mobile.asks.queue.position_label": "Question {current} sur {total}",
@@ -11357,13 +11567,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.queue.view_list": "Liste",
 		"mobile.asks.queue.view_step": "Étape",
 		"mobile.asks.recommended": "· Recommandé",
+		"mobile.asks.recommended_tag": "Recommandée",
+		"mobile.asks.refused_open": "Non envoyée. Votre ordinateur n’a pas accepté cette réponse. Réessayez.",
+		"mobile.asks.secret_hide": "Masquer la réponse",
+		"mobile.asks.secret_note": "Envoyé directement à l’agent. Non affiché dans la conversation.",
+		"mobile.asks.secret_note_saved": "Envoyé directement à l’agent. Non affiché dans la conversation. Enregistré sur l’ordinateur pour être réutilisé.",
 		"mobile.asks.secret_notice": "Secret : envoyé directement, non affiché dans la transcription",
 		"mobile.asks.secret_notice_saved": "Secret : envoyé directement, non affiché dans la transcription, et enregistré sur l’ordinateur pour être réutilisé",
 		"mobile.asks.secret_placeholder": "Valeur secrète",
+		"mobile.asks.secret_show": "Afficher la réponse",
 		"mobile.asks.send_answer": "Envoyer la réponse",
 		"mobile.asks.send_answers": "Envoyer les réponses",
+		"mobile.asks.send_late": "Envoyer en retard",
+		"mobile.asks.send_more": "{count, plural, one {Répondez à # question de plus pour envoyer} many {Répondez à # questions de plus pour envoyer} other {Répondez à # questions de plus pour envoyer}}",
 		"mobile.asks.settled": "Traitées",
 		"mobile.asks.skip": "Passer (sans réponse)",
+		"mobile.asks.state.answered": "Répondue",
+		"mobile.asks.state.answered_desktop": "Répondue dans l’application de bureau",
+		"mobile.asks.state.answered_remote": "Répondue sur un autre téléphone ou sur le web",
+		"mobile.asks.state.answered_terminal": "Répondue dans votre terminal",
+		"mobile.asks.state.declined": "Refusée — l’agent décide seul",
+		"mobile.asks.state.delivering": "Répondue — en cours d’envoi",
+		"mobile.asks.state.dismissed": "Ignorée",
+		"mobile.asks.state.expired": "Trop ancienne pour recevoir une réponse",
+		"mobile.asks.state.late": "Répondue en retard — l’agent a été prévenu",
+		"mobile.asks.state.not_sent": "Non envoyée — vous êtes hors ligne. Réessayer",
+		"mobile.asks.state.open": "En attente",
+		"mobile.asks.state.open_in": "En attente · expire dans {duration}",
+		"mobile.asks.state.open_overdue": "En attente · échéance dépassée",
+		"mobile.asks.state.timed_out": "Délai dépassé — l’agent poursuit sans votre réponse",
+		"mobile.asks.state.unknown": "Statut : {status}",
+		"mobile.asks.state.withdrawn": "Retirée — l’agent n’a plus besoin de réponse",
+		"mobile.asks.summary.chip": "Q{number} · {answer}",
+		"mobile.asks.summary.chip_label": "Question {number}, répondue : {answer}. Modifier.",
+		"mobile.asks.summary.skipped": "passée",
 		"mobile.asks.title_fallback": "Questions",
 		"mobile.asks.truncated": "Affichage des questions les plus récentes. Ouvrez une conversation pour voir le reste.",
 		"mobile.asks.unskip": "Répondre à cette question",
@@ -13227,6 +13464,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.account_routing.unsaved": "अभी सहेजा नहीं गया।",
 		"mobile.agent_avatar.edit_hint": "यह तस्वीर डेस्कटॉप ऐप में बदलें",
 		"mobile.agent_avatar.label": "एजेंट की तस्वीर",
+		"mobile.asks.answer_copied": "जवाब कॉपी हो गया",
 		"mobile.asks.answer_label": "इस सवाल पर आपका उत्तर: {question}",
 		"mobile.asks.answer_placeholder": "आपका उत्तर",
 		"mobile.asks.arrival.announce": "{title}। {question}",
@@ -13252,6 +13490,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.chip.unknown_label": "प्रश्न {id} इस सत्र की सूची में नहीं है। हो सकता है यह किसी दूसरे सत्र का हो या पुराना हो चुका हो।",
 		"mobile.asks.chip.withdrawn": "वापस लिया गया",
 		"mobile.asks.choose_any": "जो लागू हों, उन्हें चुनें",
+		"mobile.asks.copy_answer": "मेरा जवाब कॉपी करें",
 		"mobile.asks.deadline_ago": "समय-सीमा {duration} पहले बीत गई",
 		"mobile.asks.decline": "अस्वीकार करें",
 		"mobile.asks.decline_hint": "कोई उत्तर नहीं भेजा जाता। एजेंट खुद तय करता है।",
@@ -13264,7 +13503,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.dismiss_title": "{count, plural, one {इस सवाल को हटाएँ} other {इन सवालों को हटाएँ}}",
 		"mobile.asks.empty": "कुछ भी प्रतीक्षा में नहीं है। एजेंट के सवाल यहाँ दिखाई देंगे।",
 		"mobile.asks.honesty": "यह ऐप खुले रहने पर कतार में लगे सवाल दिखाता है। बंद होने पर यह आप तक नहीं पहुँच सकता।",
+		"mobile.asks.kept_note": "आपका जवाब भेजा नहीं गया। यह नीचे सहेजा हुआ है।",
+		"mobile.asks.late_note": "आप अब भी अपना जवाब भेज सकते हैं। उस पर देर से का निशान लगेगा।",
 		"mobile.asks.loading": "सवाल पढ़े जा रहे हैं…",
+		"mobile.asks.more_actions": "और विकल्प: अस्वीकार करें, हटाएँ, छोड़ें",
 		"mobile.asks.none_recorded": "इस सवाल का कोई उत्तर दर्ज नहीं हुआ।",
 		"mobile.asks.nothing_left": "यहाँ उत्तर देने के लिए कुछ नहीं बचा। किसी और जगह ने ये सवाल पहले ही ले लिए हैं।",
 		"mobile.asks.open_conversation": "बातचीत खोलें",
@@ -13274,8 +13516,11 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.pick_or_type": "भेजने के लिए कोई विकल्प चुनें या अपना जवाब लिखें।",
 		"mobile.asks.progress.tally": "{total} में से {answered} सवालों के जवाब दिए गए या छोड़े गए",
 		"mobile.asks.progress.type": "भेजने के लिए जवाब लिखें या सवाल छोड़ दें।",
+		"mobile.asks.question_of": "सवाल {total} में से {number}",
 		"mobile.asks.queue.arrived": "{count, plural, one {# नया सवाल आया} other {# नए सवाल आए}}",
 		"mobile.asks.queue.caught_up": "सब निपट गया",
+		"mobile.asks.queue.declined_next": "अस्वीकार किया गया · अगला: {id}",
+		"mobile.asks.queue.dismissed_next": "हटाया गया · अगला: {id}",
 		"mobile.asks.queue.next": "अगला सवाल",
 		"mobile.asks.queue.position": "{total} में से {current}",
 		"mobile.asks.queue.position_label": "सवाल {total} में से {current}",
@@ -13289,13 +13534,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.queue.view_list": "सूची",
 		"mobile.asks.queue.view_step": "चरण",
 		"mobile.asks.recommended": "· अनुशंसित",
+		"mobile.asks.recommended_tag": "सुझाया गया",
+		"mobile.asks.refused_open": "भेजा नहीं गया। आपके कंप्यूटर ने यह जवाब नहीं लिया। फिर से कोशिश करें।",
+		"mobile.asks.secret_hide": "जवाब छिपाएँ",
+		"mobile.asks.secret_note": "सीधे एजेंट को भेजा जाता है। बातचीत में नहीं दिखाया जाता।",
+		"mobile.asks.secret_note_saved": "सीधे एजेंट को भेजा जाता है। बातचीत में नहीं दिखाया जाता। दोबारा उपयोग के लिए कंप्यूटर पर सहेजा जाता है।",
 		"mobile.asks.secret_notice": "गुप्त: सीधे भेजा गया, ट्रांसक्रिप्ट में नहीं दिखाया गया",
 		"mobile.asks.secret_notice_saved": "गुप्त: सीधे भेजा गया, ट्रांसक्रिप्ट में नहीं दिखाया गया, और दोबारा उपयोग के लिए कंप्यूटर पर सहेजा गया",
 		"mobile.asks.secret_placeholder": "गुप्त मान",
+		"mobile.asks.secret_show": "जवाब दिखाएँ",
 		"mobile.asks.send_answer": "उत्तर भेजें",
 		"mobile.asks.send_answers": "उत्तर भेजें",
+		"mobile.asks.send_late": "देर से भेजें",
+		"mobile.asks.send_more": "{count, plural, one {भेजने के लिए # और सवाल का जवाब दें} other {भेजने के लिए # और सवालों के जवाब दें}}",
 		"mobile.asks.settled": "निपटाए गए",
 		"mobile.asks.skip": "छोड़ें (उत्तर न भेजें)",
+		"mobile.asks.state.answered": "जवाब दिया गया",
+		"mobile.asks.state.answered_desktop": "डेस्कटॉप ऐप में जवाब दिया गया",
+		"mobile.asks.state.answered_remote": "किसी दूसरे फ़ोन या वेब पर जवाब दिया गया",
+		"mobile.asks.state.answered_terminal": "टर्मिनल में जवाब दिया गया",
+		"mobile.asks.state.declined": "अस्वीकार किया गया — एजेंट खुद तय करता है",
+		"mobile.asks.state.delivering": "जवाब दिया गया — पहुँचाया जा रहा है",
+		"mobile.asks.state.dismissed": "हटाया गया",
+		"mobile.asks.state.expired": "जवाब देने के लिए बहुत पुराना",
+		"mobile.asks.state.late": "देर से जवाब दिया गया — एजेंट को बता दिया गया",
+		"mobile.asks.state.not_sent": "भेजा नहीं गया — आप ऑफ़लाइन हैं। फिर से कोशिश करें",
+		"mobile.asks.state.open": "इंतज़ार में",
+		"mobile.asks.state.open_in": "इंतज़ार में · {duration} में समाप्त",
+		"mobile.asks.state.open_overdue": "इंतज़ार में · समय सीमा बीत गई",
+		"mobile.asks.state.timed_out": "समय समाप्त — एजेंट आपके जवाब के बिना आगे बढ़ गया",
+		"mobile.asks.state.unknown": "स्थिति: {status}",
+		"mobile.asks.state.withdrawn": "वापस लिया गया — एजेंट को अब जवाब की ज़रूरत नहीं",
+		"mobile.asks.summary.chip": "प्र{number} · {answer}",
+		"mobile.asks.summary.chip_label": "सवाल {number}, जवाब दिया गया: {answer}। बदलें।",
+		"mobile.asks.summary.skipped": "छोड़ा गया",
 		"mobile.asks.title_fallback": "सवाल",
 		"mobile.asks.truncated": "सबसे नए सवाल दिखाए जा रहे हैं। बाकी देखने के लिए कोई बातचीत खोलें।",
 		"mobile.asks.unskip": "इस सवाल का उत्तर दें",
@@ -15159,6 +15431,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.account_routing.unsaved": "Ещё не сохранено.",
 		"mobile.agent_avatar.edit_hint": "Изменить это изображение можно в приложении для компьютера",
 		"mobile.agent_avatar.label": "Изображение агента",
+		"mobile.asks.answer_copied": "Ответ скопирован",
 		"mobile.asks.answer_label": "Ваш ответ на вопрос: {question}",
 		"mobile.asks.answer_placeholder": "Ваш ответ",
 		"mobile.asks.arrival.announce": "{title}. {question}",
@@ -15184,6 +15457,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.chip.unknown_label": "Вопроса {id} нет в списке этой сессии. Возможно, он относится к другой сессии или устарел.",
 		"mobile.asks.chip.withdrawn": "отозван",
 		"mobile.asks.choose_any": "Выберите все подходящие",
+		"mobile.asks.copy_answer": "Скопировать мой ответ",
 		"mobile.asks.deadline_ago": "Срок истёк {duration} назад",
 		"mobile.asks.decline": "Отклонить",
 		"mobile.asks.decline_hint": "Ответ не отправляется. Агент решает сам.",
@@ -15196,7 +15470,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.dismiss_title": "{count, plural, one {Убрать этот вопрос} few {Убрать эти вопросы} many {Убрать эти вопросы} other {Убрать эти вопросы}}",
 		"mobile.asks.empty": "Ничего не ждёт. Вопросы агента появятся здесь.",
 		"mobile.asks.honesty": "Это приложение показывает вопросы в очереди, пока оно открыто. Когда оно закрыто, оно не может вас уведомить.",
+		"mobile.asks.kept_note": "Ваш ответ не отправлен. Он сохранён ниже.",
+		"mobile.asks.late_note": "Вы всё ещё можете отправить ответ. Он будет помечен как запоздалый.",
 		"mobile.asks.loading": "Чтение вопросов…",
+		"mobile.asks.more_actions": "Ещё: отклонить, убрать, пропустить",
 		"mobile.asks.none_recorded": "Для этого вопроса ответ не записан.",
 		"mobile.asks.nothing_left": "Здесь больше нечего отвечать. Эти вопросы уже обработаны на другом экране или устройстве.",
 		"mobile.asks.open_conversation": "Открыть беседу",
@@ -15206,8 +15483,11 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.pick_or_type": "Выберите вариант или напишите свой ответ, чтобы отправить.",
 		"mobile.asks.progress.tally": "Отвечено или пропущено вопросов: {answered} из {total}",
 		"mobile.asks.progress.type": "Введите ответ или пропустите вопрос, чтобы отправить.",
+		"mobile.asks.question_of": "Вопрос {number} из {total}",
 		"mobile.asks.queue.arrived": "{count, plural, one {Пришёл # новый вопрос} few {Пришли # новых вопроса} many {Пришло # новых вопросов} other {Пришло # нового вопроса}}",
 		"mobile.asks.queue.caught_up": "Всё обработано",
+		"mobile.asks.queue.declined_next": "Отклонён · Далее: {id}",
+		"mobile.asks.queue.dismissed_next": "Убран · Далее: {id}",
 		"mobile.asks.queue.next": "Следующий вопрос",
 		"mobile.asks.queue.position": "{current} из {total}",
 		"mobile.asks.queue.position_label": "Вопрос {current} из {total}",
@@ -15221,13 +15501,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.queue.view_list": "Список",
 		"mobile.asks.queue.view_step": "Шаги",
 		"mobile.asks.recommended": "· Рекомендовано",
+		"mobile.asks.recommended_tag": "Рекомендуется",
+		"mobile.asks.refused_open": "Не отправлено. Ваш компьютер не принял этот ответ. Попробуйте ещё раз.",
+		"mobile.asks.secret_hide": "Скрыть ответ",
+		"mobile.asks.secret_note": "Отправляется напрямую агенту. В беседе не отображается.",
+		"mobile.asks.secret_note_saved": "Отправляется напрямую агенту. В беседе не отображается. Сохраняется на компьютере для повторного использования.",
 		"mobile.asks.secret_notice": "Секрет: отправлен напрямую, в транскрипте не отображается",
 		"mobile.asks.secret_notice_saved": "Секрет: отправлен напрямую, в транскрипте не отображается и сохранён на компьютере для повторного использования",
 		"mobile.asks.secret_placeholder": "Секретное значение",
+		"mobile.asks.secret_show": "Показать ответ",
 		"mobile.asks.send_answer": "Отправить ответ",
 		"mobile.asks.send_answers": "Отправить ответы",
+		"mobile.asks.send_late": "Отправить с опозданием",
+		"mobile.asks.send_more": "{count, plural, one {Ответьте ещё на # вопрос, чтобы отправить} few {Ответьте ещё на # вопроса, чтобы отправить} many {Ответьте ещё на # вопросов, чтобы отправить} other {Ответьте ещё на # вопроса, чтобы отправить}}",
 		"mobile.asks.settled": "Закрытые",
 		"mobile.asks.skip": "Пропустить (без ответа)",
+		"mobile.asks.state.answered": "Отвечен",
+		"mobile.asks.state.answered_desktop": "Отвечен в настольном приложении",
+		"mobile.asks.state.answered_remote": "Отвечен на другом телефоне или в вебе",
+		"mobile.asks.state.answered_terminal": "Отвечен в терминале",
+		"mobile.asks.state.declined": "Отклонён — агент решает сам",
+		"mobile.asks.state.delivering": "Отвечен — доставляется",
+		"mobile.asks.state.dismissed": "Убран",
+		"mobile.asks.state.expired": "Слишком старый для ответа",
+		"mobile.asks.state.late": "Отвечен с опозданием — агент уведомлён",
+		"mobile.asks.state.not_sent": "Не отправлено — вы не в сети. Повторить",
+		"mobile.asks.state.open": "Ожидает",
+		"mobile.asks.state.open_in": "Ожидает · истекает через {duration}",
+		"mobile.asks.state.open_overdue": "Ожидает · срок истёк",
+		"mobile.asks.state.timed_out": "Время истекло — агент продолжает без вашего ответа",
+		"mobile.asks.state.unknown": "Статус: {status}",
+		"mobile.asks.state.withdrawn": "Отозван — агенту ответ больше не нужен",
+		"mobile.asks.summary.chip": "В{number} · {answer}",
+		"mobile.asks.summary.chip_label": "Вопрос {number}, есть ответ: {answer}. Изменить.",
+		"mobile.asks.summary.skipped": "пропущен",
 		"mobile.asks.title_fallback": "Вопросы",
 		"mobile.asks.truncated": "Показаны самые новые вопросы. Откройте беседу, чтобы увидеть остальные.",
 		"mobile.asks.unskip": "Ответить на этот вопрос",
@@ -17091,6 +17398,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.account_routing.unsaved": "ابھی محفوظ نہیں کیا گیا۔",
 		"mobile.agent_avatar.edit_hint": "یہ تصویر ڈیسک ٹاپ ایپ میں بدلیں",
 		"mobile.agent_avatar.label": "ایجنٹ کی تصویر",
+		"mobile.asks.answer_copied": "جواب کاپی ہو گیا",
 		"mobile.asks.answer_label": "اس سوال پر آپ کا جواب: {question}",
 		"mobile.asks.answer_placeholder": "آپ کا جواب",
 		"mobile.asks.arrival.announce": "{title}۔ {question}",
@@ -17116,6 +17424,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.chip.unknown_label": "سوال {id} اس سیشن کی فہرست میں نہیں ہے۔ یہ کسی دوسرے سیشن کا ہو سکتا ہے یا پرانا ہو چکا ہے۔",
 		"mobile.asks.chip.withdrawn": "واپس لیا گیا",
 		"mobile.asks.choose_any": "جو بھی لاگو ہوں، منتخب کریں",
+		"mobile.asks.copy_answer": "میرا جواب کاپی کریں",
 		"mobile.asks.deadline_ago": "مقررہ وقت کو گزرے {duration} ہو گئے",
 		"mobile.asks.decline": "انکار کریں",
 		"mobile.asks.decline_hint": "کوئی جواب نہیں بھیجتا۔ ایجنٹ خود فیصلہ کرتا ہے۔",
@@ -17128,7 +17437,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.dismiss_title": "{count, plural, one {یہ سوال خارج کریں} other {یہ سوالات خارج کریں}}",
 		"mobile.asks.empty": "کچھ انتظار میں نہیں۔ ایجنٹ کے سوالات یہاں دکھائی دیں گے۔",
 		"mobile.asks.honesty": "یہ ایپ کھلی ہونے پر قطار میں موجود سوالات دکھاتی ہے۔ بند ہونے پر یہ آپ تک نہیں پہنچ سکتی۔",
+		"mobile.asks.kept_note": "آپ کا جواب نہیں بھیجا گیا۔ یہ نیچے محفوظ ہے۔",
+		"mobile.asks.late_note": "آپ اب بھی اپنا جواب بھیج سکتے ہیں۔ اس پر دیر سے کا نشان لگے گا۔",
 		"mobile.asks.loading": "سوالات پڑھے جا رہے ہیں…",
+		"mobile.asks.more_actions": "مزید: انکار، خارج، چھوڑیں",
 		"mobile.asks.none_recorded": "اس سوال کا کوئی جواب درج نہیں ہوا۔",
 		"mobile.asks.nothing_left": "یہاں جواب دینے کو کچھ نہیں بچا۔ کسی اور جگہ نے یہ سوالات پہلے ہی لے لیے ہیں۔",
 		"mobile.asks.open_conversation": "گفتگو کھولیں",
@@ -17138,8 +17450,11 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.pick_or_type": "بھیجنے کے لیے کوئی آپشن چنیں یا اپنا جواب لکھیں۔",
 		"mobile.asks.progress.tally": "{total} میں سے {answered} سوالات کے جواب دیے گئے یا چھوڑے گئے",
 		"mobile.asks.progress.type": "بھیجنے کے لیے جواب لکھیں یا سوال چھوڑ دیں۔",
+		"mobile.asks.question_of": "سوال {total} میں سے {number}",
 		"mobile.asks.queue.arrived": "{count, plural, one {# نیا سوال آیا} other {# نئے سوالات آئے}}",
 		"mobile.asks.queue.caught_up": "سب نمٹ گیا",
+		"mobile.asks.queue.declined_next": "انکار کیا گیا · اگلا: {id}",
+		"mobile.asks.queue.dismissed_next": "خارج کر دیا گیا · اگلا: {id}",
 		"mobile.asks.queue.next": "اگلا سوال",
 		"mobile.asks.queue.position": "{total} میں سے {current}",
 		"mobile.asks.queue.position_label": "سوال {total} میں سے {current}",
@@ -17153,13 +17468,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.queue.view_list": "فہرست",
 		"mobile.asks.queue.view_step": "مرحلہ",
 		"mobile.asks.recommended": "· تجویز کردہ",
+		"mobile.asks.recommended_tag": "تجویز کردہ",
+		"mobile.asks.refused_open": "بھیجا نہیں گیا۔ آپ کے کمپیوٹر نے یہ جواب قبول نہیں کیا۔ دوبارہ کوشش کریں۔",
+		"mobile.asks.secret_hide": "جواب چھپائیں",
+		"mobile.asks.secret_note": "براہ راست ایجنٹ کو بھیجا جاتا ہے۔ گفتگو میں نہیں دکھایا جاتا۔",
+		"mobile.asks.secret_note_saved": "براہ راست ایجنٹ کو بھیجا جاتا ہے۔ گفتگو میں نہیں دکھایا جاتا۔ دوبارہ استعمال کے لیے کمپیوٹر پر محفوظ کیا جاتا ہے۔",
 		"mobile.asks.secret_notice": "خفیہ: براہ راست بھیجا گیا، ٹرانسکرپٹ میں نہیں دکھایا گیا",
 		"mobile.asks.secret_notice_saved": "خفیہ: براہ راست بھیجا گیا، ٹرانسکرپٹ میں نہیں دکھایا گیا، اور دوبارہ استعمال کے لیے کمپیوٹر پر محفوظ کر دیا گیا",
 		"mobile.asks.secret_placeholder": "خفیہ قدر",
+		"mobile.asks.secret_show": "جواب دکھائیں",
 		"mobile.asks.send_answer": "جواب بھیجیں",
 		"mobile.asks.send_answers": "جوابات بھیجیں",
+		"mobile.asks.send_late": "دیر سے بھیجیں",
+		"mobile.asks.send_more": "{count, plural, one {بھیجنے کے لیے مزید # سوال کا جواب دیں} other {بھیجنے کے لیے مزید # سوالات کے جواب دیں}}",
 		"mobile.asks.settled": "نمٹائے گئے",
 		"mobile.asks.skip": "چھوڑ دیں (جواب نہ بھیجیں)",
+		"mobile.asks.state.answered": "جواب دیا گیا",
+		"mobile.asks.state.answered_desktop": "ڈیسک ٹاپ ایپ میں جواب دیا گیا",
+		"mobile.asks.state.answered_remote": "کسی اور فون یا ویب پر جواب دیا گیا",
+		"mobile.asks.state.answered_terminal": "ٹرمینل میں جواب دیا گیا",
+		"mobile.asks.state.declined": "انکار کیا گیا — ایجنٹ خود فیصلہ کرتا ہے",
+		"mobile.asks.state.delivering": "جواب دیا گیا — پہنچایا جا رہا ہے",
+		"mobile.asks.state.dismissed": "خارج کر دیا گیا",
+		"mobile.asks.state.expired": "جواب دینے کے لیے بہت پرانا",
+		"mobile.asks.state.late": "دیر سے جواب دیا گیا — ایجنٹ کو بتا دیا گیا",
+		"mobile.asks.state.not_sent": "بھیجا نہیں گیا — آپ آف لائن ہیں۔ دوبارہ کوشش کریں",
+		"mobile.asks.state.open": "انتظار میں",
+		"mobile.asks.state.open_in": "انتظار میں · {duration} میں ختم",
+		"mobile.asks.state.open_overdue": "انتظار میں · مدت گزر گئی",
+		"mobile.asks.state.timed_out": "وقت ختم — ایجنٹ آپ کے جواب کے بغیر آگے بڑھ گیا",
+		"mobile.asks.state.unknown": "حالت: {status}",
+		"mobile.asks.state.withdrawn": "واپس لے لیا گیا — ایجنٹ کو اب جواب کی ضرورت نہیں",
+		"mobile.asks.summary.chip": "س{number} · {answer}",
+		"mobile.asks.summary.chip_label": "سوال {number}، جواب دیا گیا: {answer}۔ ترمیم کریں۔",
+		"mobile.asks.summary.skipped": "چھوڑا گیا",
 		"mobile.asks.title_fallback": "سوالات",
 		"mobile.asks.truncated": "تازہ ترین سوالات دکھائے جا رہے ہیں۔ باقی دیکھنے کے لیے کوئی گفتگو کھولیں۔",
 		"mobile.asks.unskip": "اس سوال کا جواب دیں",
@@ -19023,6 +19365,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.account_routing.unsaved": "Chưa lưu.",
 		"mobile.agent_avatar.edit_hint": "Hãy đổi ảnh này trong ứng dụng máy tính",
 		"mobile.agent_avatar.label": "Ảnh của tác nhân",
+		"mobile.asks.answer_copied": "Đã sao chép câu trả lời",
 		"mobile.asks.answer_label": "Câu trả lời của bạn cho: {question}",
 		"mobile.asks.answer_placeholder": "Câu trả lời của bạn",
 		"mobile.asks.arrival.announce": "{title}. {question}",
@@ -19048,6 +19391,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.chip.unknown_label": "Câu hỏi {id} không có trong danh sách của phiên này. Có thể nó thuộc phiên khác hoặc đã bị loại bỏ.",
 		"mobile.asks.chip.withdrawn": "đã rút lại",
 		"mobile.asks.choose_any": "Chọn tất cả mục phù hợp",
+		"mobile.asks.copy_answer": "Sao chép câu trả lời của tôi",
 		"mobile.asks.deadline_ago": "Đã quá hạn cách đây {duration}",
 		"mobile.asks.decline": "Từ chối",
 		"mobile.asks.decline_hint": "Không gửi câu trả lời nào. Tác nhân tự quyết định.",
@@ -19060,7 +19404,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.dismiss_title": "{count, plural, other {Đóng câu hỏi}}",
 		"mobile.asks.empty": "Không có gì đang chờ. Câu hỏi của tác nhân sẽ hiện ở đây.",
 		"mobile.asks.honesty": "Ứng dụng này hiển thị các câu hỏi đang chờ khi đang mở. Khi đã đóng, ứng dụng không thể báo cho bạn.",
+		"mobile.asks.kept_note": "Câu trả lời của bạn chưa được gửi. Nội dung được giữ bên dưới.",
+		"mobile.asks.late_note": "Bạn vẫn có thể gửi câu trả lời. Nó sẽ được đánh dấu là muộn.",
 		"mobile.asks.loading": "Đang đọc câu hỏi…",
+		"mobile.asks.more_actions": "Thêm: từ chối, đóng, bỏ qua",
 		"mobile.asks.none_recorded": "Chưa ghi nhận câu trả lời nào cho câu hỏi này.",
 		"mobile.asks.nothing_left": "Không còn gì để trả lời ở đây. Một giao diện khác đã nhận những câu hỏi này.",
 		"mobile.asks.open_conversation": "Mở cuộc trò chuyện",
@@ -19070,8 +19417,11 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.pick_or_type": "Chọn một lựa chọn hoặc tự nhập câu trả lời để gửi.",
 		"mobile.asks.progress.tally": "Đã trả lời hoặc bỏ qua {answered} trên {total} câu hỏi",
 		"mobile.asks.progress.type": "Nhập câu trả lời hoặc bỏ qua câu hỏi để gửi.",
+		"mobile.asks.question_of": "Câu hỏi {number} trên {total}",
 		"mobile.asks.queue.arrived": "{count, plural, other {Có # câu hỏi mới}}",
 		"mobile.asks.queue.caught_up": "Đã xử lý hết",
+		"mobile.asks.queue.declined_next": "Đã từ chối · Tiếp theo: {id}",
+		"mobile.asks.queue.dismissed_next": "Đã đóng · Tiếp theo: {id}",
 		"mobile.asks.queue.next": "Câu hỏi tiếp theo",
 		"mobile.asks.queue.position": "{current} trên {total}",
 		"mobile.asks.queue.position_label": "Câu hỏi {current} trên {total}",
@@ -19085,13 +19435,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.queue.view_list": "Danh sách",
 		"mobile.asks.queue.view_step": "Từng câu",
 		"mobile.asks.recommended": "· Được đề xuất",
+		"mobile.asks.recommended_tag": "Đề xuất",
+		"mobile.asks.refused_open": "Chưa gửi. Máy tính của bạn không nhận câu trả lời này. Hãy thử lại.",
+		"mobile.asks.secret_hide": "Ẩn câu trả lời",
+		"mobile.asks.secret_note": "Gửi thẳng đến tác nhân. Không hiển thị trong cuộc trò chuyện.",
+		"mobile.asks.secret_note_saved": "Gửi thẳng đến tác nhân. Không hiển thị trong cuộc trò chuyện. Được lưu trên máy tính để dùng lại.",
 		"mobile.asks.secret_notice": "Bí mật: gửi trực tiếp, không hiển thị trong bản ghi",
 		"mobile.asks.secret_notice_saved": "Bí mật: gửi trực tiếp, không hiển thị trong bản ghi và được lưu trên máy tính để dùng lại",
 		"mobile.asks.secret_placeholder": "Giá trị bí mật",
+		"mobile.asks.secret_show": "Hiện câu trả lời",
 		"mobile.asks.send_answer": "Gửi câu trả lời",
 		"mobile.asks.send_answers": "Gửi các câu trả lời",
+		"mobile.asks.send_late": "Gửi muộn",
+		"mobile.asks.send_more": "{count, plural, other {Hãy trả lời thêm # câu hỏi để gửi}}",
 		"mobile.asks.settled": "Đã xử lý",
 		"mobile.asks.skip": "Bỏ qua (không gửi câu trả lời)",
+		"mobile.asks.state.answered": "Đã trả lời",
+		"mobile.asks.state.answered_desktop": "Đã trả lời trong ứng dụng máy tính",
+		"mobile.asks.state.answered_remote": "Đã trả lời trên điện thoại khác hoặc trên web",
+		"mobile.asks.state.answered_terminal": "Đã trả lời trong terminal của bạn",
+		"mobile.asks.state.declined": "Đã từ chối — tác nhân tự quyết định",
+		"mobile.asks.state.delivering": "Đã trả lời — đang chuyển đi",
+		"mobile.asks.state.dismissed": "Đã đóng",
+		"mobile.asks.state.expired": "Quá cũ để trả lời",
+		"mobile.asks.state.late": "Đã trả lời muộn — tác nhân đã được báo",
+		"mobile.asks.state.not_sent": "Chưa gửi — bạn đang ngoại tuyến. Thử lại",
+		"mobile.asks.state.open": "Đang chờ",
+		"mobile.asks.state.open_in": "Đang chờ · hết hạn sau {duration}",
+		"mobile.asks.state.open_overdue": "Đang chờ · đã quá hạn",
+		"mobile.asks.state.timed_out": "Quá hạn — tác nhân tiếp tục mà không có câu trả lời của bạn",
+		"mobile.asks.state.unknown": "Trạng thái: {status}",
+		"mobile.asks.state.withdrawn": "Đã rút lại — tác nhân không cần câu trả lời nữa",
+		"mobile.asks.summary.chip": "C{number} · {answer}",
+		"mobile.asks.summary.chip_label": "Câu hỏi {number}, đã trả lời: {answer}. Sửa.",
+		"mobile.asks.summary.skipped": "bỏ qua",
 		"mobile.asks.title_fallback": "Câu hỏi",
 		"mobile.asks.truncated": "Đang hiển thị các câu hỏi mới nhất. Mở một cuộc trò chuyện để xem phần còn lại.",
 		"mobile.asks.unskip": "Trả lời câu hỏi này",
@@ -20955,6 +21332,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.account_routing.unsaved": "尚未保存。",
 		"mobile.agent_avatar.edit_hint": "请在桌面应用中更改此头像",
 		"mobile.agent_avatar.label": "智能体头像",
+		"mobile.asks.answer_copied": "已复制回答",
 		"mobile.asks.answer_label": "你对此问题的回答：{question}",
 		"mobile.asks.answer_placeholder": "你的回答",
 		"mobile.asks.arrival.announce": "{title}。{question}",
@@ -20980,6 +21358,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.chip.unknown_label": "问题 {id} 不在本次会话的列表中。它可能属于另一个会话，或已被清理。",
 		"mobile.asks.chip.withdrawn": "已撤回",
 		"mobile.asks.choose_any": "可多选",
+		"mobile.asks.copy_answer": "复制我的回答",
 		"mobile.asks.deadline_ago": "已超过截止时间 {duration}",
 		"mobile.asks.decline": "拒绝",
 		"mobile.asks.decline_hint": "不发送回答。由智能体自行决定。",
@@ -20992,7 +21371,10 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.dismiss_title": "{count, plural, other {忽略问题}}",
 		"mobile.asks.empty": "暂无待答问题。智能体提出的问题会显示在这里。",
 		"mobile.asks.honesty": "此应用在打开时显示排队的问题，关闭后无法通知你。",
+		"mobile.asks.kept_note": "你的回答尚未发送，已保留在下方。",
+		"mobile.asks.late_note": "你仍可发送回答，它会被标记为延迟。",
 		"mobile.asks.loading": "正在读取问题……",
+		"mobile.asks.more_actions": "更多：拒绝、忽略、跳过",
 		"mobile.asks.none_recorded": "此问题没有记录到回答。",
 		"mobile.asks.nothing_left": "这里没有需要回答的问题了。另一个界面已经接手了这些问题。",
 		"mobile.asks.open_conversation": "打开对话",
@@ -21002,8 +21384,11 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.pick_or_type": "选择一个选项，或输入你自己的回答后发送。",
 		"mobile.asks.progress.tally": "已回答或跳过 {answered}/{total} 个问题",
 		"mobile.asks.progress.type": "输入回答，或跳过该问题后发送。",
+		"mobile.asks.question_of": "第 {number} 个问题，共 {total} 个",
 		"mobile.asks.queue.arrived": "{count, plural, other {有 # 个新问题}}",
 		"mobile.asks.queue.caught_up": "已全部处理",
+		"mobile.asks.queue.declined_next": "已拒绝 · 下一个：{id}",
+		"mobile.asks.queue.dismissed_next": "已忽略 · 下一个：{id}",
 		"mobile.asks.queue.next": "下一个问题",
 		"mobile.asks.queue.position": "第 {current} 个，共 {total} 个",
 		"mobile.asks.queue.position_label": "第 {current} 个问题，共 {total} 个",
@@ -21017,13 +21402,40 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.queue.view_list": "列表",
 		"mobile.asks.queue.view_step": "逐个",
 		"mobile.asks.recommended": "· 推荐",
+		"mobile.asks.recommended_tag": "推荐",
+		"mobile.asks.refused_open": "未发送。你的电脑没有接收这个回答。请重试。",
+		"mobile.asks.secret_hide": "隐藏回答",
+		"mobile.asks.secret_note": "直接发送给智能体。不显示在对话中。",
+		"mobile.asks.secret_note_saved": "直接发送给智能体。不显示在对话中。已保存在电脑上，可重复使用。",
 		"mobile.asks.secret_notice": "机密：直接发送，不显示在记录中",
 		"mobile.asks.secret_notice_saved": "机密：直接发送，不显示在记录中，并保存在电脑上以便重复使用",
 		"mobile.asks.secret_placeholder": "机密值",
+		"mobile.asks.secret_show": "显示回答",
 		"mobile.asks.send_answer": "发送回答",
 		"mobile.asks.send_answers": "发送回答",
+		"mobile.asks.send_late": "延迟发送",
+		"mobile.asks.send_more": "{count, plural, other {还需回答 # 个问题才能发送}}",
 		"mobile.asks.settled": "已处理",
 		"mobile.asks.skip": "跳过（不回答）",
+		"mobile.asks.state.answered": "已回答",
+		"mobile.asks.state.answered_desktop": "已在桌面应用中回答",
+		"mobile.asks.state.answered_remote": "已在其他手机或网页上回答",
+		"mobile.asks.state.answered_terminal": "已在终端中回答",
+		"mobile.asks.state.declined": "已拒绝——由智能体自行决定",
+		"mobile.asks.state.delivering": "已回答——正在送达",
+		"mobile.asks.state.dismissed": "已忽略",
+		"mobile.asks.state.expired": "已过期太久，无法回答",
+		"mobile.asks.state.late": "已延迟回答——智能体已收到通知",
+		"mobile.asks.state.not_sent": "未发送——你已离线。重试",
+		"mobile.asks.state.open": "等待中",
+		"mobile.asks.state.open_in": "等待中 · {duration}后到期",
+		"mobile.asks.state.open_overdue": "等待中 · 已过截止时间",
+		"mobile.asks.state.timed_out": "已超时——智能体将在没有你的回答的情况下继续",
+		"mobile.asks.state.unknown": "状态：{status}",
+		"mobile.asks.state.withdrawn": "已撤回——智能体不再需要回答",
+		"mobile.asks.summary.chip": "问{number} · {answer}",
+		"mobile.asks.summary.chip_label": "第 {number} 个问题，已回答：{answer}。编辑。",
+		"mobile.asks.summary.skipped": "已跳过",
 		"mobile.asks.title_fallback": "问题",
 		"mobile.asks.truncated": "正在显示最新的问题。打开一个对话可查看其余问题。",
 		"mobile.asks.unskip": "回答这个问题",
