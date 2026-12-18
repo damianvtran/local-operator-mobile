@@ -65,7 +65,7 @@ export type TranscriptImageProps = {
 	load: ImageLoader;
 	/** The other images in this message or visible condensed strip, in draw
 	 * order. A sibling without an entryId shares this frame's entry. */
-	group?: readonly { entryId?: string; index: number }[];
+	group?: readonly { entryId?: string; index: number; alt?: string }[];
 	/** REQUIRED, like every other primitive's: the frame is one image of one entry,
 	 *  and a generic default (`"transcript-image"`) was a second spelling of an id
 	 *  the contract does not carry — the identifier check in `a11y.e2e.test.ts`
@@ -124,10 +124,16 @@ export const TranscriptImage = ({
 		initialIndex: number;
 	} | null>(null);
 	const openGallery = () => {
-		const siblings = group?.map((item) => ({
-			entryId: item.entryId ?? entryId,
-			index: item.index,
-		}));
+		const siblings = group?.map((item) => {
+			const owner = item.entryId ?? entryId;
+			return {
+				entryId: owner,
+				index: item.index,
+				alt:
+					item.alt ??
+					(owner === entryId && item.index === index ? alt : undefined),
+			};
+		});
 		const initialIndex =
 			siblings?.findIndex(
 				(item) => item.entryId === entryId && item.index === index,
@@ -135,7 +141,7 @@ export const TranscriptImage = ({
 		setGallery(
 			initialIndex >= 0 && siblings
 				? { images: siblings, load, initialIndex }
-				: { images: [{ entryId, index }], load, initialIndex: 0 },
+				: { images: [{ entryId, index, alt }], load, initialIndex: 0 },
 		);
 	};
 	// Never retain a viewer from a recycled row or a previous resolver scope.
@@ -213,10 +219,9 @@ export const TranscriptImage = ({
 					</View>
 				) : (
 					<View className="flex-1 items-center justify-center px-2">
-						<Text
-							className="text-center text-meta text-ink-dim"
-							numberOfLines={3}
-						>
+						{/* Alt prefixes and 200% text need four lines in the reserved frame;
+						 * truncating to three hid the explanation rather than fitting it. */}
+						<Text className="text-center text-meta text-ink-dim">
 							{unavailable}
 						</Text>
 					</View>

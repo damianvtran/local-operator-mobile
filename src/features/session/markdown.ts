@@ -31,6 +31,8 @@ export const hasFencedBlock = (text: string): boolean =>
 
 /* ----------------------------------------------------------------- the parser */
 
+export type ImageBlockAdmission = boolean | ((src: string) => boolean);
+
 export type Block =
 	| {
 			kind: "code";
@@ -199,18 +201,22 @@ export const parseMarkdown = (
 	taskAt?: (line: number) => ChecklistMarker | undefined,
 	// Renderer hosts without a recorded-image resolver retain the legacy inline
 	// reading; the pure parser defaults to the complete standalone-image grammar.
-	imageBlocks = true,
+	// A function admits each destination against one row's recorded authority.
+	imageBlocks: ImageBlockAdmission = true,
 ): Block[] => {
-	const cacheKey = `${imageBlocks ? "image" : "legacy"}\n${text}`;
-	const cacheable =
+	// Row-specific resolver results must never poison the text-keyed shared LRU.
+	const cacheKey =
+		typeof imageBlocks !== "function" &&
 		taskAt === undefined &&
 		checkpoint === undefined &&
 		blockStart === undefined &&
-		text.length <= MARKDOWN_CACHE_MAX_LEN;
-	if (cacheable) {
+		text.length <= MARKDOWN_CACHE_MAX_LEN
+			? `${imageBlocks ? "image" : "legacy"}\n${text}`
+			: null;
+	if (cacheKey !== null) {
 		const hit = markdownCache.get(cacheKey);
 		if (hit !== undefined) {
-			markdownCache.delete(text);
+			markdownCache.delete(cacheKey);
 			markdownCache.set(cacheKey, hit);
 			return hit;
 		}
@@ -225,6 +231,16 @@ export const parseMarkdown = (
 	let index = 0;
 	let sourceLine = 0;
 	let sourceOffset = 0;
+	const standaloneImage = (line: string) => {
+		if (!imageBlocks) return null;
+		const image = parseStandaloneImage(line);
+		if (
+			image === null ||
+			(typeof imageBlocks === "function" && !imageBlocks(image.src))
+		)
+			return null;
+		return image;
+	};
 	while (index < lines.length) {
 		const line = lines[index] ?? "";
 		if (line.trim().length === 0) {
@@ -268,13 +284,11 @@ export const parseMarkdown = (
 			);
 			continue;
 		}
-		if (imageBlocks) {
-			const image = parseStandaloneImage(line);
-			if (image !== null) {
-				blocks.push({ kind: "image", ...image });
-				index += 1;
-				continue;
-			}
+		const image = standaloneImage(line);
+		if (image !== null) {
+			blocks.push({ kind: "image", ...image });
+			index += 1;
+			continue;
 		}
 		const heading = HEADING.exec(line);
 		if (heading) {
@@ -375,7 +389,7 @@ export const parseMarkdown = (
 				BULLET.test(next) ||
 				ORDERED.test(next) ||
 				QUOTE.test(next) ||
-				(imageBlocks && parseStandaloneImage(next) !== null) ||
+				standaloneImage(next) !== null ||
 				// A table opening mid-paragraph ends the paragraph. Without this the pipe
 				// lines below a sentence would be eaten into it and the table would never
 				// reach the branch above — the exact "renders as its own source" defect.
@@ -394,7 +408,7 @@ export const parseMarkdown = (
 		}
 		checkpoint(offset, stableBlocks);
 	}
-	if (cacheable) {
+	if (cacheKey !== null) {
 		if (markdownCache.size >= MARKDOWN_CACHE_MAX) {
 			const oldest = markdownCache.keys().next().value;
 			if (oldest !== undefined) markdownCache.delete(oldest);

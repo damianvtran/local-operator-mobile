@@ -8,19 +8,11 @@ type PathIdentity = {
 	segments: string[];
 };
 
-const decodePath = (value: string): string | null => {
+// Only the Markdown destination is URI-encoded. Recorded file.path and cwd are
+// raw host filesystem strings, so decoding them would change their identity.
+const decodeDestination = (value: string): string | null => {
 	try {
-		const decoded = decodeURIComponent(value);
-		// A scheme is a URL, not authority to read a host path. In particular, do
-		// not turn file:, data:, or a relay credential-bearing URL into a fetch.
-		if (
-			decoded.length === 0 ||
-			decoded.includes("\0") ||
-			decoded.startsWith("//") ||
-			URI_SCHEME.test(decoded)
-		)
-			return null;
-		return decoded;
+		return decodeURIComponent(value);
 	} catch {
 		return null;
 	}
@@ -28,19 +20,26 @@ const decodePath = (value: string): string | null => {
 
 /** Lexical normalization only: the phone never asks the host OS to resolve a path. */
 const pathIdentity = (value: string): PathIdentity | null => {
-	const decoded = decodePath(value);
-	if (decoded === null) return null;
-	const root = decoded.startsWith("/")
+	// A scheme is a URL, not authority to read a host path. In particular, do
+	// not turn file:, data:, or a relay credential-bearing URL into a fetch.
+	if (
+		value.length === 0 ||
+		value.includes("\0") ||
+		value.startsWith("//") ||
+		URI_SCHEME.test(value)
+	)
+		return null;
+	const root = value.startsWith("/")
 		? "absolute"
-		: decoded === "~" || decoded.startsWith("~/")
+		: value === "~" || value.startsWith("~/")
 			? "home"
 			: "relative";
 	const rest =
 		root === "absolute"
-			? decoded.slice(1)
+			? value.slice(1)
 			: root === "home"
-				? decoded.slice(1).replace(HOME_SLASH, "")
-				: decoded;
+				? value.slice(1).replace(HOME_SLASH, "")
+				: value;
 	const segments: string[] = [];
 	for (const segment of rest.split("/")) {
 		if (segment === "" || segment === ".") continue;
@@ -99,7 +98,9 @@ export function resolveMarkdownImage(
 	anchor: string,
 ): SupplementFile | null {
 	if (beat === undefined || beat.anchor !== anchor || !beat.job) return null;
-	const destination = pathIdentity(src);
+	const decodedDestination = decodeDestination(src);
+	if (decodedDestination === null) return null;
+	const destination = pathIdentity(decodedDestination);
 	if (destination === null) return null;
 	const matches = beat.files.filter((file) => {
 		if (file.kind.toLowerCase() !== "image") return false;
@@ -107,7 +108,7 @@ export function resolveMarkdownImage(
 		if (recorded === null || recorded.root === "absolute") return false;
 		if (recorded.root === "home" && destination.root === "home")
 			return samePath(destination, recorded);
-		const left = againstCwd(src, cwd);
+		const left = againstCwd(decodedDestination, cwd);
 		const right = againstCwd(file.path, cwd);
 		return left !== null && right !== null && samePath(left, right);
 	});

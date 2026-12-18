@@ -55,6 +55,103 @@ describe("standalone Markdown image regression", () => {
 	});
 });
 
+describe("recorded Markdown image parser admission", () => {
+	const recorded = () => {
+		const parsed = beatFromWire({
+			anchor: "answer-1",
+			job: "job-1",
+			version: 3,
+			state: "done",
+			files: [{ path: "artifacts/guide.png", kind: "image" }],
+		});
+		if (parsed === null) throw new Error("synthetic beat did not parse");
+		return parsed;
+	};
+
+	it("admits an exact same-anchor recorded destination", () => {
+		const beat = recorded();
+		const resolve = (src: string) =>
+			resolveMarkdownImage(src, beat, "/workspace", "answer-1") !== null;
+		expect(
+			parseMarkdown(
+				"![Guide](/workspace/artifacts/guide.png)",
+				undefined,
+				undefined,
+				undefined,
+				resolve,
+			),
+		).toEqual([
+			{
+				kind: "image",
+				alt: "Guide",
+				src: "/workspace/artifacts/guide.png",
+			},
+		]);
+	});
+
+	it.each([
+		["remote", "https://example.invalid/guide.png"],
+		["unmatched local", "/workspace/artifacts/missing.png"],
+	])(
+		"preserves the raw legacy inline spans for %s destinations",
+		(_kind, src) => {
+			const source = `![Guide](${src})`;
+			const beat = recorded();
+			const resolve = (destination: string) =>
+				resolveMarkdownImage(destination, beat, "/workspace", "answer-1") !==
+				null;
+			const legacy = parseMarkdown(
+				source,
+				undefined,
+				undefined,
+				undefined,
+				false,
+			);
+			const blocks = parseMarkdown(
+				source,
+				undefined,
+				undefined,
+				undefined,
+				resolve,
+			);
+			expect(blocks).toEqual(legacy);
+			expect(blocks).toEqual([{ kind: "paragraph", text: source }]);
+			const paragraph = blocks[0];
+			if (paragraph?.kind !== "paragraph")
+				throw new Error("legacy image source did not remain a paragraph");
+			expect(parseInline(paragraph.text)).toMatchObject([
+				{ text: "!" },
+				{ text: "Guide", href: src },
+			]);
+		},
+	);
+
+	it("never shares row-specific resolver results through the markdown LRU", () => {
+		const source = "![Guide](/workspace/artifacts/guide.png)";
+		const allow = () => true;
+		const deny = () => false;
+		const allowed = parseMarkdown(
+			source,
+			undefined,
+			undefined,
+			undefined,
+			allow,
+		);
+		const denied = parseMarkdown(source, undefined, undefined, undefined, deny);
+		expect(allowed[0]?.kind).toBe("image");
+		expect(denied).toEqual([{ kind: "paragraph", text: source }]);
+		const allowedAgain = parseMarkdown(
+			source,
+			undefined,
+			undefined,
+			undefined,
+			allow,
+		);
+		expect(allowedAgain[0]?.kind).toBe("image");
+		expect(Object.is(allowed, allowedAgain)).toBe(false);
+	});
+});
+
 describe("recorded Markdown image resolution", () => {
 	const beat = (files: unknown[], anchor = "answer-1") => {
 		const parsed = beatFromWire({
@@ -94,6 +191,72 @@ describe("recorded Markdown image resolution", () => {
 				recorded,
 				"/workspace",
 				"another-answer",
+			),
+		).toBeNull();
+	});
+
+	it("decodes only the Markdown destination, never raw recorded paths or cwd", () => {
+		const literal = beat([
+			{ path: "artifacts/literal%2Fname.png", kind: "image" },
+		]);
+		expect(
+			resolveMarkdownImage(
+				"/workspace/artifacts/literal/name.png",
+				literal,
+				"/workspace",
+				"answer-1",
+			),
+		).toBeNull();
+		expect(
+			resolveMarkdownImage(
+				"/workspace/artifacts/literal%2Fname.png",
+				literal,
+				"/workspace",
+				"answer-1",
+			),
+		).toBeNull();
+		expect(
+			resolveMarkdownImage(
+				"/workspace/artifacts/literal%252Fname.png",
+				literal,
+				"/workspace",
+				"answer-1",
+			)?.wireIndex,
+		).toBe(0);
+
+		const percent = beat([{ path: "artifacts/100%.png", kind: "image" }]);
+		expect(
+			resolveMarkdownImage(
+				"/workspace/artifacts/100%25.png",
+				percent,
+				"/workspace",
+				"answer-1",
+			)?.wireIndex,
+		).toBe(0);
+		expect(
+			resolveMarkdownImage(
+				"/workspace/artifacts/100%.png",
+				percent,
+				"/workspace",
+				"answer-1",
+			),
+		).toBeNull();
+
+		const guide = beat([{ path: "artifacts/guide.png", kind: "image" }]);
+		expect(
+			resolveMarkdownImage(
+				"/workspace/literal%252Froot/artifacts/guide.png",
+				guide,
+				"/workspace/literal%2Froot",
+				"answer-1",
+			)?.wireIndex,
+		).toBe(0);
+		expect(
+			resolveMarkdownImage(
+				"/workspace/literal/root/artifacts/guide.png",
+				guide,
+				"/workspace/literal%2Froot",
+				"answer-1",
 			),
 		).toBeNull();
 	});

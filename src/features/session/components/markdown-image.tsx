@@ -46,8 +46,10 @@ export function MarkdownImage({
 			const mime = rasterMime(mimeType);
 			if (mime === null || !rasterBytes(bytes, mime)) return null;
 			// Only ids and indexes name the local cache object. Neither the Markdown
-			// destination nor a relay credential ever reaches expo-image.
-			const key = [
+			// destination nor a relay credential ever reaches expo-image. Length
+			// prefixes make the canonical identity unambiguous; SHA-256 then keeps
+			// playableSource's filename sanitization from aliasing distinct raw ids.
+			const identity = [
 				sessionId,
 				messageId,
 				beat.job,
@@ -57,6 +59,13 @@ export function MarkdownImage({
 			]
 				.map((part) => `${part.length}:${part}`)
 				.join("|");
+			const { digestStringAsync, CryptoDigestAlgorithm } = await import(
+				"expo-crypto"
+			);
+			const key = await digestStringAsync(
+				CryptoDigestAlgorithm.SHA256,
+				identity,
+			);
 			const { imageExtension, playableSource } = await import(
 				"@/features/session/runtime"
 			);
@@ -64,6 +73,9 @@ export function MarkdownImage({
 		},
 		[beat, client, file, index, messageId, sessionId],
 	);
+	// Parser admission and this guard together ensure unresolved destinations
+	// retain their legacy inline Markdown instead of mounting a false placeholder.
+	if (file === null || beat === undefined || client === undefined) return null;
 	const cacheEntryId = JSON.stringify([
 		sessionId,
 		messageId,

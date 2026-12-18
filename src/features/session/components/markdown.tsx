@@ -60,6 +60,7 @@ import type { AssistantPart } from "@/features/session/inline-ui-parts";
 import {
 	type Block,
 	blocksPlainText,
+	type ImageBlockAdmission,
 	type InlineSpan,
 	parseInline,
 	parseMarkdown,
@@ -68,6 +69,7 @@ import {
 	tableFadeGeometry,
 	tablePricing,
 } from "@/features/session/markdown";
+import { resolveMarkdownImage } from "@/features/session/markdown-images";
 import {
 	isSessionScheme,
 	openMarkdownLink,
@@ -1104,7 +1106,14 @@ export const Markdown = memo(function Markdown({
 	 *  the legacy inline reading of standalone image syntax. */
 	imageContext?: MarkdownImageContext;
 }) {
-	const imageBlocks = imageContext !== undefined;
+	const imageBlocks = useMemo<ImageBlockAdmission>(() => {
+		if (imageContext === undefined) return false;
+		const { beat, client, cwd, messageId } = imageContext;
+		if (beat === undefined || client === undefined) return false;
+		// The row memo replaces this function whenever its anchor, files, version,
+		// or capability changes; streaming frame reuse therefore shares that identity.
+		return (src) => resolveMarkdownImage(src, beat, cwd, messageId) !== null;
+	}, [imageContext]);
 	// The sidecar's prose and widget positions belong to a different source
 	// from the legacy `text` that arrival tracks. Never use its offsets or
 	// opacity wrappers for widgets: a stream settle must leave the figure,

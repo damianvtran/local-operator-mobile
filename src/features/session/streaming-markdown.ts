@@ -1,10 +1,14 @@
-import { type Block, parseMarkdown } from "@/features/session/markdown";
+import {
+	type Block,
+	type ImageBlockAdmission,
+	parseMarkdown,
+} from "@/features/session/markdown";
 
 type Checkpoint = { offset: number; count: number };
 
 export type MarkdownFrame = {
 	text: string;
-	imageBlocks: boolean;
+	imageBlocks: ImageBlockAdmission;
 	blocks: Block[];
 	starts: number[];
 	checkpoint: Checkpoint | null;
@@ -14,8 +18,10 @@ export function parseMarkdownFrame(
 	text: string,
 	streaming: boolean,
 	previous: MarkdownFrame | null,
-	imageBlocks = true,
+	imageBlocks: ImageBlockAdmission = true,
 ): MarkdownFrame {
+	// Function identity is the resolver generation: new row authority must not
+	// reuse checkpoints whose image admission was decided by the previous resolver.
 	if (previous?.text === text && previous.imageBlocks === imageBlocks)
 		return previous;
 	const reusable = previous?.imageBlocks === imageBlocks ? previous : null;
