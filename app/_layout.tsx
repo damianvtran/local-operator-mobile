@@ -28,6 +28,7 @@ import { OutboxHost } from "@/features/session/outbox-host";
 import { useSidebarViewHydration } from "@/features/sessions/use-sidebar-view";
 import { WorkspaceDrawerProvider } from "@/features/sessions/workspace-drawer";
 import { useTeamBridgeDrawerAdapter } from "@/features/team-bridge/drawer-adapter";
+import { TeamBridgeTapRouting } from "@/features/team-bridge/tap-routing";
 import { activeDirection, activeLocale } from "@/i18n";
 import { useNotificationTapRouting } from "@/notifications/use-notification-taps";
 import { TeamBridgeProvider } from "@/team-bridge/provider";
@@ -131,6 +132,7 @@ export default function RootLayout() {
 function BridgeWorkspaceDrawer({ children }: { children: ReactNode }) {
 	return (
 		<WorkspaceDrawerProvider bridgeAdapter={useTeamBridgeDrawerAdapter()}>
+			<TeamBridgeTapRouting />
 			{children}
 		</WorkspaceDrawerProvider>
 	);

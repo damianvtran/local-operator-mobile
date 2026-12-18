@@ -121,6 +121,8 @@ export type ThreadViewportOptions = {
 	/** Follow mode flipped (optional): the anchored open's "Jump to newest"
 	 *  shows only while the reader is away from the newest edge. */
 	followChanged?: (following: boolean) => void;
+	/** A real gesture, never a layout or a programmatic landing scroll. */
+	readerIntent?: () => void;
 	/**
 	 * The scroll host's geometry right now, when the platform can read it
 	 * synchronously (web: the DOM node), else null. Only `dataChanged` uses it:
@@ -478,6 +480,7 @@ export function createThreadViewport(options: ThreadViewportOptions) {
 	};
 
 	const intent = () => {
+		options.readerIntent?.();
 		// Genuine user intent ends initial authority so a reader is never held
 		// on hidden rows; it does not prove the newest row is in view.
 		if (initial) finish(false);
@@ -679,6 +682,10 @@ export function createThreadViewport(options: ThreadViewportOptions) {
 		anchored() {
 			if (initial) finish(false);
 			setFollowing(false);
+			// A fresh visit can start from another non-follower, even when
+			// everything fits and no scroll event will clear the previous cue.
+			seenNewest = options.newestSeq();
+			setBelow(false);
 			gesture = false;
 			landing = true;
 		},
@@ -704,14 +711,13 @@ export function createThreadViewport(options: ThreadViewportOptions) {
 		 * the measured tail (exact offset, as `position` uses).
 		 */
 		jumpToNewest() {
-			if (content === null || height <= 0) return;
 			// An explicit request: it ends any hold and is never deduplicated.
 			hold.dispose();
 			landing = false;
 			setFollowing(true);
 			setBelow(false);
 			gesture = false;
-			write(Math.max(0, content - height));
+			if (content !== null && height > 0) write(Math.max(0, content - height));
 		},
 	};
 }

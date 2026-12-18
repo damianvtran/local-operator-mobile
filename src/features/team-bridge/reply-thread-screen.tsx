@@ -12,17 +12,16 @@
  *
  * WHAT IT DELIBERATELY IS NOT. A second conversation screen. It reuses the
  * timeline's message row (`ThreadMessageRow`) so a reply looks exactly like a
- * message, but it has no anchored landing, no history walk and no images in
+ * message. A tap can target a reply beyond the first page; no images in
  * the composer: threads are short, and the desktop pane is text-first too.
  * Threads are one level deep, so its rows never offer a nested thread.
  */
 
-import { useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { Globe } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-	AppState,
 	FlatList,
 	Platform,
 	RefreshControl,
@@ -32,6 +31,10 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocaleFrame } from "@/features/auth/connection-provider";
+import {
+	isScrollKey,
+	type KeyIntentEvent,
+} from "@/features/session/reader-scroll-hold";
 import {
 	textSelectionContainerScroll,
 	textSelectionContainerTouch,
@@ -51,7 +54,7 @@ import {
 	replyThreadKey,
 } from "@/team-bridge/reply-threads";
 import { CONTROL, SCREEN, SURFACE } from "@/ui/a11y";
-import { useTokenColor } from "@/ui/appearance";
+import { useReducedMotion, useTokenColor } from "@/ui/appearance";
 import { Alert } from "@/ui/components/alert";
 import { Badge } from "@/ui/components/badge";
 import { Button } from "@/ui/components/button";
@@ -60,23 +63,24 @@ import { Screen } from "@/ui/components/screen";
 import { Sheet } from "@/ui/components/sheet";
 import { Skeleton } from "@/ui/components/skeleton";
 import { useCompactChrome } from "@/ui/layout";
+import { effectiveDuration } from "@/ui/motion";
+import { DURATIONS } from "@/ui/tokens.gen";
 import { BlockBoundary } from "./block-boundary";
 import { BridgeComposerDock } from "./composer-dock";
 import { useEmbeddedBridge } from "./embedded";
 import { BridgeBack, BridgeGate, RADIENT_CONSOLE_TEAM_URL } from "./gate";
 import { useMessageActions } from "./message-actions-sheet";
 import { ProfileSheet } from "./profile-card";
+import { parseThreadAnchor, type ThreadAnchor } from "./thread-anchor";
 import { BridgeComposerField, BridgeThreadTitle } from "./thread-chrome";
 import { ThreadMessageRow } from "./thread-screen";
+import { useBridgeRefresh } from "./use-bridge-refresh";
+import { useThreadAnchor } from "./use-thread-anchor";
 
 const single = (value: string | string[] | undefined): string =>
 	typeof value === "string" ? value : "";
 
 const NO_PEOPLE: readonly DirectoryMember[] = [];
-
-/** The conversation's 20 s poll (`thread-screen.tsx`): hub messages do not ride
- *  the relay stream, so a visible thread re-reads itself on the same cadence. */
-const POLL_MS = 20_000;
 
 /** The conversation a thread belongs to: where Back goes when a cold push or
  *  deep link left no history to pop (UX review U1). */
@@ -91,9 +95,13 @@ type Row =
 
 function ReplyThreadContent({
 	target,
+	visit,
+	anchor,
 	compose = false,
 }: {
 	target: ReplyThreadTarget;
+	visit: string;
+	anchor: ThreadAnchor | null;
 	/** Opened from the actions sheet's "Reply in thread": focus the
 	 *  composer on arrival (`replyThreadPath(…, { compose: true })`). */
 	compose?: boolean;
@@ -160,38 +168,11 @@ function ReplyThreadContent({
 	);
 	const readOnly = !canCompose;
 
-	/* Focus and foreground gate both the poll and the read cursor. Refs, because
-	 *  the viewability callback FlatList holds is fixed at mount. */
-	const [focused, setFocused] = useState(false);
-	const [active, setActive] = useState(AppState.currentState === "active");
-	const focusNow = useRef(false);
-	const activeNow = useRef(AppState.currentState === "active");
-	useEffect(() => {
-		const subscription = AppState.addEventListener("change", (next) => {
-			activeNow.current = next === "active";
-			setActive(activeNow.current);
-		});
-		return () => subscription.remove();
-	}, []);
-	useFocusEffect(
-		useCallback(() => {
-			focusNow.current = true;
-			setFocused(true);
-			return () => {
-				focusNow.current = false;
-				setFocused(false);
-			};
-		}, []),
-	);
-	useEffect(() => {
-		if (!focused || !active || historyBlocked) return;
-		void actions.loadReplyThread(target);
-		const timer = setInterval(() => {
-			if (focusNow.current && activeNow.current)
-				void actions.loadReplyThread(target);
-		}, POLL_MS);
-		return () => clearInterval(timer);
-	}, [focused, active, historyBlocked, actions, target]);
+	const { focused, active, focusNow, activeNow, freshTail } = useBridgeRefresh({
+		...target,
+		tenantId: organization && !historyBlocked ? target.tenantId : null,
+		visit,
+	});
 
 	/*
 	 * THE READ RULE. Replies the list reports visible (20 % of the row on
@@ -213,7 +194,7 @@ function ReplyThreadContent({
 			// A failed write may be retried by the next visibility change.
 			if (!ok && acked.current === newest) acked.current = -1;
 		});
-	}, [actions, target]);
+	}, [actions, target, focusNow, activeNow]);
 	const acknowledgeRef = useRef(acknowledge);
 	acknowledgeRef.current = acknowledge;
 	const onViewableItemsChanged = useRef(
@@ -258,6 +239,39 @@ function ReplyThreadContent({
 		];
 	}, [thread?.root, thread?.replies]);
 
+	const list = useRef<FlatList<Row>>(null);
+	const viewport = useRef(null);
+	const {
+		highlightId,
+		highlightFading,
+		fadeMs,
+		measureRow,
+		readerIntent,
+		onScrollToIndexFailed,
+	} = useThreadAnchor({
+		anchor,
+		visit,
+		freshTail,
+		replies: true,
+		visible: focused && active && !!organization && !historyBlocked,
+		conversationId: target.conversationId,
+		thread: thread && {
+			messages: thread.replies,
+			state: thread.state,
+			hasMore: thread.moreAfterSeq !== null,
+			historyStartSeq: thread.moreAfterSeq ?? undefined,
+			loadingOlder: false,
+			olderError: null,
+		},
+		items: rows,
+		list,
+		viewport,
+		loadOlder: () => {
+			void actions.loadMoreReplies(target);
+		},
+		fadeMs: effectiveDuration(DURATIONS.draw, useReducedMotion()),
+	});
+
 	const [profile, setProfile] = useState<ProfileSubject | null>(null);
 	const [deliveryHelp, setDeliveryHelp] = useState<string | null>(null);
 	/* The timeline's actions sheet, minus "Reply in thread": threads are one
@@ -284,6 +298,15 @@ function ReplyThreadContent({
 			) : (
 				<ThreadMessageRow
 					message={item.message}
+					highlight={
+						item.key === highlightId
+							? highlightFading
+								? "fade"
+								: "hold"
+							: null
+					}
+					fadeMs={fadeMs}
+					onAnchorLayout={item.key === highlightId ? measureRow : undefined}
 					continuation={false}
 					people={people}
 					hub={hub}
@@ -295,7 +318,18 @@ function ReplyThreadContent({
 					actionsOpen={item.message.id === actionsOpenId}
 				/>
 			),
-		[people, hub, target.tenantId, locale, actionsController, actionsOpenId],
+		[
+			people,
+			hub,
+			target.tenantId,
+			locale,
+			actionsController,
+			actionsOpenId,
+			highlightId,
+			highlightFading,
+			fadeMs,
+			measureRow,
+		],
 	);
 
 	/* The composer: one pending reply, idempotent on retry. The same text keeps
@@ -459,6 +493,8 @@ function ReplyThreadContent({
 					</View>
 				) : (
 					<FlatList
+						ref={list}
+						onScrollToIndexFailed={onScrollToIndexFailed}
 						testID={SURFACE.teamBridgeReplyThreadList}
 						className="flex-1"
 						contentContainerClassName="pb-2"
@@ -476,6 +512,16 @@ function ReplyThreadContent({
 						onTouchEnd={textSelectionContainerTouchEnd}
 						onTouchCancel={textSelectionContainerTouchCancel}
 						onScrollBeginDrag={textSelectionContainerScroll}
+						onTouchMove={readerIntent}
+						{...(Platform.OS === "web"
+							? {
+									onWheel: readerIntent,
+									onPointerDown: readerIntent,
+									onKeyDown: (event: KeyIntentEvent) => {
+										if (isScrollKey(event)) readerIntent();
+									},
+								}
+							: {})}
 						refreshControl={
 							<RefreshControl refreshing={refreshing} onRefresh={refresh} />
 						}
@@ -492,6 +538,7 @@ function ReplyThreadContent({
 										label={t("mobile.team_bridge.reply_thread.more")}
 										testID={CONTROL.teamBridgeReplyThreadMore}
 										onPress={() => {
+											readerIntent();
 											void actions.loadMoreReplies(target);
 										}}
 									/>
@@ -585,6 +632,9 @@ export default function TeamBridgeReplyThreadScreen() {
 		conversationId?: string;
 		rootId?: string;
 		compose?: string;
+		messageId?: string;
+		seq?: string;
+		tap?: string;
 	}>();
 	const params = useEmbeddedBridge()?.params ?? routeParams;
 	const tenantId = single(params.tenantId);
@@ -613,6 +663,12 @@ export default function TeamBridgeReplyThreadScreen() {
 					 *  visibility evidence survives into another one. */
 					key={`${selfAccountId}/${tenantId}/${conversationId}/${rootId}`}
 					target={target}
+					anchor={parseThreadAnchor(params)}
+					visit={JSON.stringify([
+						single(params.messageId),
+						single(params.seq),
+						single(params.tap),
+					])}
 					compose={single(params[REPLY_THREAD_COMPOSE_PARAM]) === "1"}
 				/>
 			</BlockBoundary>

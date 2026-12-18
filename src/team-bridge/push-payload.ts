@@ -41,6 +41,8 @@ export interface TeamBridgePush {
 	conversationId: string;
 	messageId: string | null;
 	seq: number | null;
+	/** Hub hint for matching a delivered message to this installation/account. */
+	readBinding?: string;
 	/**
 	 * Present only when the message is a REPLY: the root of its thread. The
 	 * hub's push data gains `thread_root_id` in a companion agent-server
@@ -58,6 +60,7 @@ export interface TeamBridgePush {
 
 const ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 const DOTS = /^\.+$/;
+const BINDING = /^[0-9a-f]{32}$/;
 
 const idOf = (value: unknown): string | null =>
 	typeof value === "string" && ID.test(value) && !DOTS.test(value)
@@ -97,7 +100,7 @@ export function teamBridgePushFromData(data: unknown): TeamBridgePush | null {
 	const seqRaw =
 		typeof record.seq === "string" ? Number(record.seq) : record.seq;
 	const seq =
-		typeof seqRaw === "number" && Number.isInteger(seqRaw) && seqRaw >= 0
+		typeof seqRaw === "number" && Number.isSafeInteger(seqRaw) && seqRaw >= 0
 			? seqRaw
 			: null;
 	if (isApproval) {
@@ -116,7 +119,16 @@ export function teamBridgePushFromData(data: unknown): TeamBridgePush | null {
 		};
 	}
 	const threadRootId = idOf(record.thread_root_id);
+	if (
+		record.read_binding !== undefined &&
+		(typeof record.read_binding !== "string" ||
+			!BINDING.test(record.read_binding))
+	)
+		return null;
 	return {
+		...(record.read_binding === undefined
+			? {}
+			: { readBinding: record.read_binding }),
 		...(threadRootId === null ? {} : { threadRootId }),
 		tenantId,
 		conversationId,
@@ -138,11 +150,22 @@ export function teamBridgePushFromResponse(
 			? ((response as Record<string, unknown>).notification ?? response)
 			: null;
 	if (notification === null || typeof notification !== "object") return null;
-	const request = (notification as Record<string, unknown>).request;
-	if (request === null || typeof request !== "object") return null;
-	const content = (request as Record<string, unknown>).content;
-	if (content === null || typeof content !== "object") return null;
-	return teamBridgePushFromData((content as Record<string, unknown>).data);
+	const request = dataObject((notification as Record<string, unknown>).request);
+	const content = dataObject(request?.content);
+	if (!content) return null;
+	// Expo normally maps Android's dataString and APNs userInfo.body to
+	// content.data. A direct FCM envelope or an unmapped cold response may
+	// still carry the JSON under body. Never parse the human banner text,
+	// or fall through a typed (including unsupported/relay) payload.
+	const data = dataObject(content.data ?? content.dataString);
+	if (data && ("type" in data || "v" in data))
+		return teamBridgePushFromData(data);
+	if (data && "body" in data) return teamBridgePushFromData(data.body);
+	const trigger = dataObject(request?.trigger);
+	const remote = dataObject(trigger?.remoteMessage);
+	return teamBridgePushFromData(
+		dataObject(trigger?.payload)?.body ?? dataObject(remote?.data)?.body,
+	);
 }
 
 /** Route to the nested Team Bridge Crossing Approvals screen. */
@@ -185,16 +208,14 @@ export const teamBridgeThreadPath = (push: {
 			approvalKind: push.approval.kind,
 		});
 	}
-	/* A reply opens its THREAD, where the reply is (the thread lists every
-	 * reply, so no anchor rides along); the conversation's timeline never
-	 * carries replies, so anchoring there would always miss. */
-	if (push.threadRootId)
-		return replyThreadPath({
-			tenantId: push.tenantId,
-			conversationId: push.conversationId,
-			rootId: push.threadRootId,
-		});
-	const base = `/team-bridge/${encodeURIComponent(push.tenantId)}/${encodeURIComponent(push.conversationId)}`;
+	// Replies live only in their thread, which can be many pages long.
+	const base = push.threadRootId
+		? replyThreadPath({
+				tenantId: push.tenantId,
+				conversationId: push.conversationId,
+				rootId: push.threadRootId,
+			})
+		: `/team-bridge/${encodeURIComponent(push.tenantId)}/${encodeURIComponent(push.conversationId)}`;
 	const query = [
 		push.messageId ? `messageId=${encodeURIComponent(push.messageId)}` : null,
 		typeof push.seq === "number" ? `seq=${push.seq}` : null,

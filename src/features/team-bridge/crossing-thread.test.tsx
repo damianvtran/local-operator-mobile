@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,8 +23,17 @@ const host = vi.hoisted(() => ({
 	texts: [] as string[],
 	presses: new Map<string, () => void>(),
 	composerPlaceholder: undefined as string | undefined,
+	input: { value: "", onChangeText: (_value: string) => {} },
+	subscribe: vi.fn(async (_receive: unknown) => () => {}),
+	current: vi.fn(),
+	push: vi.fn(),
+	replace: vi.fn(),
+	setParams: vi.fn(),
 	openBrowserAsync: vi.fn(async () => ({ type: "opened" })),
 	actions: {
+		watchMessages: () => () => undefined,
+		messageArrived: vi.fn(),
+		refreshUnread: vi.fn(),
 		loadOrganization: vi.fn(async () => undefined),
 		loadThread: vi.fn(async () => undefined),
 		loadOlder: vi.fn(async () => undefined),
@@ -47,14 +57,20 @@ vi.mock("expo-router", async () => {
 	const { useEffect } = await import("react");
 	return {
 		useLocalSearchParams: () => host.params,
+		useNavigationContainerRef: () => ({
+			isReady: () => true,
+			getCurrentRoute: host.current,
+			addListener: () => () => {},
+		}),
 		useFocusEffect: (effect: () => undefined | (() => void)) => {
 			useEffect(effect, [effect]);
 		},
 		useRouter: () => ({
 			canGoBack: () => true,
 			back: vi.fn(),
-			replace: vi.fn(),
-			push: vi.fn(),
+			replace: host.replace,
+			push: host.push,
+			setParams: host.setParams,
 		}),
 	};
 });
@@ -123,10 +139,15 @@ vi.mock("lucide-react-native", () => ({
 	BellOff: () => null,
 	Check: () => null,
 	Globe: () => null,
+	ArrowUp: () => null,
+	Paperclip: () => null,
 }));
 vi.mock("@/features/auth/connection-provider", () => ({
 	useLocaleFrame: () => "en",
-	useConnection: () => ({}),
+	useConnection: () => ({
+		radientAccountId: "acct_me",
+		coldStartSettled: true,
+	}),
 }));
 vi.mock("@/features/session/components/attach-sheet", () => ({
 	AttachSheet: () => null,
@@ -156,8 +177,30 @@ vi.mock("@/team-bridge/drafts", () => ({
 	teamBridgeDraftKey: () => "draft_key",
 	writeTeamBridgeDraft: () => undefined,
 }));
+vi.mock("@/features/sessions/workspace-drawer-context", () => ({
+	useWorkspaceDrawer: () => ({ visible: false }),
+}));
+vi.mock("@/team-bridge/push", () => ({
+	subscribeTeamBridgeTaps: host.subscribe,
+	setWatchedThread: vi.fn(),
+}));
+vi.mock("@/team-bridge/delivered-reads", () => ({
+	matchesBridgeAccount: vi.fn(),
+}));
+const bridge = {
+	hub: {},
+	actions: host.actions,
+	isActive: () => true,
+	store: {
+		getState: () => ({
+			selfAccountId: "acct_me",
+			selectedTenantId: "tnt_a",
+			organizations: [{ tenantId: "tnt_a" }],
+		}),
+	},
+};
 vi.mock("@/team-bridge/provider", () => ({
-	useTeamBridge: () => ({ hub: {}, actions: host.actions }),
+	useTeamBridge: () => bridge,
 	useTeamBridgeState: <T,>(selector: (state: Record<string, unknown>) => T) =>
 		selector({
 			gate: "open",
@@ -180,9 +223,6 @@ vi.mock("@/team-bridge/provider", () => ({
 			attachments: null,
 			blocked: new Map(),
 		}),
-}));
-vi.mock("@/team-bridge/watch", () => ({
-	setWatchedThread: () => undefined,
 }));
 vi.mock("@/ui/appearance", () => ({
 	useReducedMotion: () => true,
@@ -319,12 +359,15 @@ vi.mock("./profile-card", () => ({
 }));
 vi.mock("./reaction-pills", () => ({ ReactionPills: () => null }));
 vi.mock("./reply-thread-chip", () => ({ ReplyThreadChip: () => null }));
-vi.mock("./thread-chrome", () => ({
-	BridgeComposerField: ({ placeholder }: { placeholder?: string }) => {
-		host.composerPlaceholder = placeholder;
+vi.mock("@/ui/text-scale-provider", () => ({
+	useTextScale: () => ({ effectiveScale: 1 }),
+}));
+vi.mock("@/ui/components/textarea", () => ({
+	Textarea: (props: typeof host.input & { placeholder?: string }) => {
+		host.input = props;
+		host.composerPlaceholder = props.placeholder;
 		return null;
 	},
-	BridgeThreadTitle: () => null,
 }));
 vi.mock("./use-thread-anchor", () => ({
 	useThreadAnchor: () => ({
@@ -335,6 +378,7 @@ vi.mock("./use-thread-anchor", () => ({
 	}),
 }));
 
+const { TeamBridgeTapRouting } = await import("./tap-routing");
 const { default: TeamBridgeThreadScreen } = await import("./thread-screen");
 const { default: TeamBridgeReplyThreadScreen } = await import(
 	"./reply-thread-screen"
@@ -454,6 +498,76 @@ describe("Crossing thread & reply-thread regressions (MAJOR-3, D2, D3, D4)", () 
 		await mount(<TeamBridgeThreadScreen />);
 		expect(host.texts).toContain("External channel · Partner Co");
 		expect(host.composerPlaceholder).toBe("Message external channel");
+	});
+
+	it("keeps an edited reply and its retry identity through a channel notification and Back", async () => {
+		// Expo stack keys drive the mounted reply screen and composer. Simulate
+		// the OS event and edit via the native field's onChangeText boundary.
+		const { StackRouter } = createRequire(import.meta.url)(
+			"expo-router/build/react-navigation/routers/index.js",
+		);
+		const channel = "team-bridge/[tenantId]/[conversationId]";
+		const reply = `${channel}/thread/[rootId]`;
+		const config = {
+			routeNames: [channel, reply],
+			routeParamList: { [reply]: host.params },
+			routeGetIdList: {},
+		};
+		const router = StackRouter({ initialRouteName: reply });
+		let stack = router.getInitialState(config);
+		const original = stack.routes[0].key;
+		const dispatch = (type: string, params?: object) => {
+			stack = router.getStateForAction(
+				stack,
+				{ type, payload: { name: channel, params } },
+				config,
+			);
+		};
+		host.current.mockImplementation(() => stack.routes[stack.index]);
+		host.setParams.mockImplementation((params) =>
+			dispatch("SET_PARAMS", params),
+		);
+		host.push.mockImplementation(() => dispatch("PUSH"));
+		host.replace.mockImplementation(() => dispatch("REPLACE"));
+		host.conversations = [activeExternalConversation];
+		const render = () =>
+			mount(
+				<>
+					<TeamBridgeTapRouting />
+					{stack.routes.map((route: { name: string; key: string }) =>
+						route.name === reply ? (
+							<TeamBridgeReplyThreadScreen key={route.key} />
+						) : null,
+					)}
+				</>,
+			);
+		await render();
+		const receive = host.subscribe.mock.calls[0]?.[0] as (push: object) => void;
+		const push = {
+			tenantId: "tnt_a",
+			conversationId: "bcv_ext",
+			messageId: "bcm_6",
+			seq: 6,
+		};
+		await act(async () => host.input.onChangeText("Hold for review"));
+		host.actions.sendReply.mockRejectedValueOnce(new Error("lost response"));
+		await act(async () => host.presses.get(CONTROL.teamBridgeSend)?.());
+		expect(host.input.value).toBe("Hold for review");
+		await act(async () => receive({ ...push, threadRootId: "bcm_1" }));
+		expect(stack.routes[stack.index].key).toBe(original);
+		await act(async () => receive(push));
+		await render();
+		expect(stack.routes[stack.index].name).toBe(channel);
+		expect(stack.routes[0].key).toBe(original);
+		dispatch("GO_BACK");
+		await render();
+		expect(host.input.value).toBe("Hold for review");
+		await act(async () => host.presses.get(CONTROL.teamBridgeSend)?.());
+		expect(host.actions.sendReply).toHaveBeenCalledTimes(2);
+		expect(host.actions.sendReply.mock.calls[1]).toEqual(
+			host.actions.sendReply.mock.calls[0],
+		);
+		expect(host.input.value).toBe("");
 	});
 
 	it("holds back reply composer on cold open and blocks reply polling with Strict Lock cues (D3)", async () => {

@@ -12,7 +12,6 @@ import {
 } from "react";
 import {
 	Animated,
-	AppState,
 	Easing,
 	FlatList,
 	Platform,
@@ -149,6 +148,7 @@ import {
 	type ThreadViewport,
 	threadEmptyComponent,
 } from "./thread-viewport";
+import { useBridgeRefresh } from "./use-bridge-refresh";
 import { useThreadAnchor } from "./use-thread-anchor";
 
 const single = (value: string | string[] | undefined): string =>
@@ -517,6 +517,7 @@ function ThreadContent({
 	target,
 	label,
 	anchor = null,
+	visit,
 	restored = false,
 }: {
 	tenantId: string;
@@ -525,6 +526,7 @@ function ThreadContent({
 	label: string;
 	/** An explicit push/deep-link message to land on (`thread-anchor.ts`). */
 	anchor?: ThreadAnchor | null;
+	visit?: string;
 	/** Opened from the remembered last target, not by the reader's choice:
 	 *  a gone conversation then falls back to the list (`last-target.ts`). */
 	restored?: boolean;
@@ -608,10 +610,11 @@ function ThreadContent({
 	const [notifyBusy, setNotifyBusy] = useState(false);
 	const [joining, setJoining] = useState(false);
 	const [joinError, setJoinError] = useState<string | null>(null);
-	const [focused, setFocused] = useState(false);
-	const [active, setActive] = useState(AppState.currentState === "active");
-	const focusNow = useRef(false);
-	const activeNow = useRef(AppState.currentState === "active");
+	const { focused, active, focusNow, activeNow, freshTail } = useBridgeRefresh({
+		tenantId: admitted && conversationId && !historyBlocked ? tenantId : null,
+		conversationId,
+		visit,
+	});
 	const mounted = useRef(true);
 	const checkColor = useTokenColor("accent");
 	const externalInk = useTokenColor("ink-muted");
@@ -854,42 +857,20 @@ function ThreadContent({
 	useEffect(() => {
 		if (conversationId && organization && !conversation) void loadMetadata();
 	}, [conversationId, organization, conversation, loadMetadata]);
-	useEffect(() => {
-		const subscription = AppState.addEventListener("change", (next) => {
-			activeNow.current = next === "active";
-			setActive(activeNow.current);
-		});
-		return () => subscription.remove();
-	}, []);
 	const suspendMentions = mentions.suspend;
-	useFocusEffect(
-		useCallback(() => {
-			focusNow.current = true;
-			setFocused(true);
-			return () => {
-				focusNow.current = false;
-				setFocused(false);
-				suspendMentions();
-				if (!embedded) setWatchedThread(null);
-			};
-		}, [suspendMentions, embedded]),
-	);
+	useFocusEffect(useCallback(() => () => suspendMentions(), [suspendMentions]));
 	useEffect(() => {
-		if (!focused || !active || !admitted || !conversationId || historyBlocked)
+		if (
+			embedded ||
+			!focused ||
+			!active ||
+			!admitted ||
+			!conversationId ||
+			historyBlocked
+		)
 			return;
-		// The notification watch belongs to the ordinary account, even on blur.
-		if (!embedded) setWatchedThread({ tenantId, conversationId });
-		void actions.loadThread(tenantId, conversationId);
-		// Hub messages do not ride the computer's relay stream. Poll only the visible,
-		// active thread, so another sender appears even with the laptop closed.
-		const timer = setInterval(() => {
-			if (focusNow.current && activeNow.current)
-				void actions.loadThread(tenantId, conversationId);
-		}, 20_000);
-		return () => {
-			clearInterval(timer);
-			if (!embedded) setWatchedThread(null);
-		};
+		setWatchedThread({ tenantId, conversationId });
+		return () => setWatchedThread(null);
 	}, [
 		focused,
 		active,
@@ -897,7 +878,6 @@ function ThreadContent({
 		conversationId,
 		historyBlocked,
 		tenantId,
-		actions,
 		embedded,
 	]);
 	const list = useRef<FlatList<model.ThreadItem>>(null);
@@ -920,6 +900,9 @@ function ThreadContent({
 	// Message-anchored opens (`use-thread-anchor.ts`): hold open-at-newest until landed.
 	const anchorState = useThreadAnchor({
 		anchor,
+		visit,
+		freshTail,
+		visible: focused && active && admitted && !historyBlocked,
 		conversationId,
 		thread,
 		items,
@@ -965,6 +948,7 @@ function ThreadContent({
 			trace: threadViewportTrace,
 			web: Platform.OS === "web",
 			followChanged: (following) => followChanged.current(following),
+			readerIntent: anchorState.readerIntent,
 			newBelow: setNewBelow,
 		});
 	// Admission need not change content height. Web can remeasure the committed
@@ -988,6 +972,7 @@ function ThreadContent({
 	useEffect(() => () => viewport.current?.dispose(), []);
 	const {
 		showJump,
+		readerIntent,
 		highlightId,
 		highlightFading,
 		fadeMs,
@@ -1029,7 +1014,16 @@ function ThreadContent({
 			seq > 0
 		)
 			void actions.markRead(tenantId, conversationId, seq);
-	}, [focused, active, admitted, conversationId, tenantId, actions]);
+	}, [
+		focused,
+		active,
+		focusNow,
+		activeNow,
+		admitted,
+		conversationId,
+		tenantId,
+		actions,
+	]);
 	const rendered = useRef(markRendered);
 	rendered.current = markRendered;
 	const onViewableItemsChanged = useRef(
@@ -1264,9 +1258,10 @@ function ThreadContent({
 	);
 	const validDraft = routeId === "new" && !!target;
 	const jumpToNewest = useCallback(() => {
+		readerIntent();
 		clearHighlight();
 		viewport.current?.jumpToNewest();
-	}, [clearHighlight]);
+	}, [readerIntent, clearHighlight]);
 	return (
 		<Screen
 			title={title}
@@ -1505,7 +1500,7 @@ function ThreadContent({
 								) : (
 									<>
 										{anchorState.pending &&
-										items.length > 0 &&
+										initialRowsHidden &&
 										!metadataLoading ? (
 											/* The rows are held back (`initialRowsHidden`) while an
 											 *  anchored open fetches older pages to find its message;
@@ -1608,6 +1603,7 @@ function ThreadContent({
 																onPress={() => {
 																	if (!conversationId) return;
 																	// A prepend must not pull a history reader down.
+																	readerIntent();
 																	viewport.current?.releaseFollow();
 																	void actions.loadOlder(
 																		tenantId,
@@ -1627,6 +1623,7 @@ function ThreadContent({
 																testID: CONTROL.teamBridgeOlderRetry,
 																onPress: () => {
 																	if (!conversationId) return;
+																	readerIntent();
 																	viewport.current?.releaseFollow();
 																	void actions.loadOlder(
 																		tenantId,
@@ -1974,6 +1971,7 @@ export default function TeamBridgeThreadScreen() {
 		label?: string;
 		messageId?: string;
 		seq?: string;
+		tap?: string;
 		restored?: string;
 	}>();
 	const params = useEmbeddedBridge()?.params ?? routeParams;
@@ -2016,12 +2014,13 @@ export default function TeamBridgeThreadScreen() {
 				}
 			>
 				<ThreadContent
-					key={`${selfAccountId}/${tenantId}/${routeId}/${kind}/${accountId}/${ownerAccountId}/${endpointId}/${messageId}/${seq}`}
+					key={`${selfAccountId}/${tenantId}/${routeId}/${kind}/${accountId}/${ownerAccountId}/${endpointId}`}
 					tenantId={tenantId}
 					routeId={routeId}
 					target={target}
 					label={label}
 					anchor={anchor}
+					visit={JSON.stringify([messageId, seq, single(params.tap)])}
 					restored={restored}
 				/>
 			</BlockBoundary>

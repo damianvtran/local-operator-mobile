@@ -15,7 +15,6 @@ import {
 	type ReactNode,
 	type RefObject,
 	useContext,
-	useEffect,
 	useRef,
 	useState,
 } from "react";
@@ -83,6 +82,7 @@ import {
 	useOpenTarget,
 } from "./profile-card";
 import { BridgeThreadTitle } from "./thread-chrome";
+import { useBridgeRefresh } from "./use-bridge-refresh";
 
 /**
  * Leading glyph for a non-person conversation row, matching Desktop's
@@ -494,13 +494,9 @@ export function BridgeDirectory({
 		selectProfile(subject && { scope, subject });
 	const org = tenantId ? state.orgs[tenantId] : undefined;
 	const selected = state.organizations.find((o) => o.tenantId === tenantId);
-	useEffect(() => {
-		// Every drawer open (and the docked pane) mounts this list. `ifStale` reuses
-		// a list read in the last 30 s and the directory's 5 min TTL, because the
-		// hub's read buckets are per ACCOUNT and shared with the desktop and every
-		// agent (TestFlight 1157's 429; see store.ts RATE LIMITS).
-		if (tenantId) void actions.loadOrganization(tenantId, { ifStale: true });
-	}, [actions, tenantId]);
+	useBridgeRefresh({
+		tenantId: state.gate === "open" && selected ? tenantId : null,
+	});
 	const conversations = org?.conversations ?? [];
 	const people = org?.people ?? [];
 	const sections = model.sections(conversations);

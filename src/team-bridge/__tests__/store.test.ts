@@ -716,6 +716,51 @@ describe("account ownership and concurrent reconciliation", () => {
 		});
 	});
 
+	it("coalesces a burst of wakes behind a stale in-flight tail without losing the new message", async () => {
+		const old = deferred<Awaited<ReturnType<HubClient["listMessages"]>>>();
+		const hub = fakeHub();
+		const { actions, store } = setup(hub);
+		vi.mocked(hub.listMessages).mockReturnValueOnce(old.promise);
+		const poll = actions.loadThread(TENANT, "c1");
+		const wakes = Array.from({ length: 5 }, () =>
+			actions.loadThread(TENANT, "c1", { catchUp: true }),
+		);
+		expect(hub.listMessages).toHaveBeenCalledTimes(1);
+		old.resolve({ messages: [message(3, ADA, "x")], has_more: true });
+		await Promise.all([poll, ...wakes]);
+		expect(hub.listMessages).toHaveBeenCalledTimes(2);
+		expect(
+			store.getState().threads[threadKey(TENANT, "c1")]?.messages.at(-1)?.seq,
+		).toBe(4);
+	});
+
+	it.each(["blur", "retire", "retry-after"])(
+		"suppresses trailing reads on %s",
+		async (why) => {
+			const old = deferred<Awaited<ReturnType<HubClient["listMessages"]>>>();
+			const hub = fakeHub();
+			const { actions } = setup(hub);
+			vi.mocked(hub.listMessages).mockReturnValueOnce(old.promise);
+			const poll = actions.loadThread(TENANT, "c1");
+			let visible = true;
+			const wake = actions.loadThread(TENANT, "c1", { catchUp: () => visible });
+			if (why === "blur") visible = false;
+			if (why === "retire") actions.retire();
+			if (why === "retry-after")
+				old.reject(
+					new HubError({
+						kind: "rate_limited",
+						status: 429,
+						retryAfterMs: 60000,
+						message: "wait",
+					}),
+				);
+			else old.resolve({ messages: [], has_more: false });
+			await Promise.all([poll, wake]);
+			expect(hub.listMessages).toHaveBeenCalledOnce();
+		},
+	);
+
 	it("merges a tail response against concurrent send and older-page commits", async () => {
 		const tail = deferred<Awaited<ReturnType<HubClient["listMessages"]>>>();
 		const older = deferred<Awaited<ReturnType<HubClient["listMessages"]>>>();
@@ -990,6 +1035,121 @@ describe("tail refresh interval recovery", () => {
 		Array.from({ length: end - start + 1 }, (_, offset) =>
 			message(start + offset, ADA, "x"),
 		);
+	it("continues a synchronous anchor walk on the published before_seq, not the settling request", async () => {
+		const listMessages = vi.fn<HubClient["listMessages"]>(
+			async (_t, _c, options) => {
+				const end = (options?.beforeSeq ?? 211) - 1;
+				return {
+					messages: range(Math.max(1, end - 49), end),
+					has_more: end > 50,
+				};
+			},
+		);
+		const { store, actions } = setup(fakeHub({ listMessages }));
+		await actions.loadThread(TENANT, "c1");
+		const key = threadKey(TENANT, "c1");
+		let next: Promise<void> | undefined;
+		const stop = store.subscribe(({ threads }) => {
+			const held = threads[key];
+			if (held && !held.loadingOlder && held.messages[0]?.seq === 111)
+				next = actions.loadOlder(TENANT, "c1");
+		});
+		await actions.loadOlder(TENANT, "c1");
+		await next;
+		stop();
+		expect(listMessages.mock.calls.map((call) => call[2]?.beforeSeq)).toEqual([
+			undefined,
+			161,
+			111,
+		]);
+		expect(store.getState().threads[key]?.messages[0]?.seq).toBe(61);
+	});
+
+	it.each([55, 155])(
+		"a tail at %i cannot erase an overlapping older 429 or request a gap page during its wait",
+		async (end) => {
+			const pending =
+				deferred<Awaited<ReturnType<HubClient["listMessages"]>>>();
+			const listMessages = vi
+				.fn<HubClient["listMessages"]>()
+				.mockResolvedValueOnce({ messages: range(6, 55), has_more: true })
+				.mockReturnValueOnce(pending.promise)
+				.mockRejectedValueOnce(
+					new HubError({
+						kind: "rate_limited",
+						status: 429,
+						retryAfterMs: 60_000,
+						message: "wait",
+					}),
+				)
+				.mockResolvedValue({ messages: range(6, 55), has_more: true });
+			let now = 0;
+			const hub = fakeHub({ listMessages });
+			const { actions } = createTeamBridgeStore({
+				hub: () => hub,
+				accessToken: async () => token(SELF),
+				now: () => now,
+			});
+			const onFresh = vi.fn();
+			await actions.loadThread(TENANT, "c1");
+			const tail = actions.loadThread(TENANT, "c1", { onFresh });
+			await actions.loadOlder(TENANT, "c1");
+			pending.resolve({ messages: range(end - 49, end), has_more: true });
+			await tail;
+			await actions.loadThread(TENANT, "c1", { catchUp: true, onFresh });
+			await actions.loadOlder(TENANT, "c1");
+			expect(listMessages).toHaveBeenCalledTimes(3);
+			expect(onFresh).not.toHaveBeenCalled();
+			now = 60_000;
+			await actions.loadThread(TENANT, "c1", { onFresh });
+			expect(listMessages).toHaveBeenCalledTimes(4);
+			expect(onFresh).toHaveBeenCalledOnce();
+		},
+	);
+
+	it("reopens a contiguous pageable window after >10 missing pages and ignores a retired older cursor", async () => {
+		const older = deferred<Awaited<ReturnType<HubClient["listMessages"]>>>();
+		const listMessages = vi
+			.fn<HubClient["listMessages"]>(async (_t, _c, options) => {
+				const oldest = (options?.beforeSeq ?? 1001) - 50;
+				return { messages: range(oldest, oldest + 49), has_more: true };
+			})
+			.mockResolvedValueOnce({ messages: range(51, 100), has_more: true })
+			.mockReturnValueOnce(older.promise);
+		const { store, actions } = setup(fakeHub({ listMessages }));
+		const held = () => store.getState().threads[threadKey(TENANT, "c1")];
+		await actions.loadThread(TENANT, "c1");
+		const page = actions.loadOlder(TENANT, "c1");
+		await actions.loadThread(TENANT, "c1", { catchUp: true });
+		expect(held()).toMatchObject({
+			state: "ready",
+			loadingOlder: false,
+			hasMore: true,
+		});
+		expect(held()?.messages[0]?.seq).toBe(451);
+		older.resolve({ messages: range(1, 50), has_more: false });
+		await page;
+		await actions.loadOlder(TENANT, "c1");
+		expect(held()?.messages.map((m) => m.seq)).toEqual(
+			range(401, 1000).map((m) => m.seq),
+		);
+	});
+
+	it("uses the server's new window when retention has removed every retained row", async () => {
+		const listMessages = vi
+			.fn<HubClient["listMessages"]>()
+			.mockResolvedValueOnce({ messages: range(1, 5), has_more: false })
+			.mockResolvedValueOnce({ messages: range(9, 15), has_more: false });
+		const { store, actions } = setup(fakeHub({ listMessages }));
+		await actions.loadThread(TENANT, "c1");
+		await actions.loadThread(TENANT, "c1", { catchUp: true });
+		const thread = store.getState().threads[threadKey(TENANT, "c1")];
+		expect(thread).toMatchObject({ state: "ready", hasMore: false });
+		expect(thread?.messages.map((m) => m.seq)).toEqual([
+			9, 10, 11, 12, 13, 14, 15,
+		]);
+	});
+
 	it("bridges a deferred tail jump backwards to overlap without losing concurrently held pages", async () => {
 		const bridge = deferred<Awaited<ReturnType<HubClient["listMessages"]>>>();
 		const listMessages = vi

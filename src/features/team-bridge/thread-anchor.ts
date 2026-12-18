@@ -59,6 +59,8 @@ export const anchorMatches = (
 export type AnchorStep =
 	/** Messages are still arriving (first page or an older page in flight). */
 	| { kind: "wait" }
+	/** A notification can outrun the hub read. Reveal newest but keep listening. */
+	| { kind: "ahead" }
 	/** The message is held: scroll to the row with this item key. */
 	| { kind: "found"; messageId: string }
 	/** Not held yet, more history exists and could contain it. */
@@ -87,12 +89,24 @@ export function anchorStep(
 				olderError: unknown;
 		  }
 		| undefined,
+	options: { freshTail?: boolean; replies?: boolean } = {},
 ): AnchorStep {
 	if (!thread) return { kind: "wait" };
 	const held = thread.messages.find((m) => anchorMatches(anchor, m));
 	if (held) return { kind: "found", messageId: held.id };
+	// An open screen's ready page can predate the tap. Neither an empty
+	// projection nor a cached tail proves absence; wait for the post-tap GET.
+	if (options.freshTail === false) return { kind: "wait" };
 	if (thread.state === "error" && !thread.messages.length)
 		return { kind: "missing", reason: "unloaded" };
+	if (options.replies) {
+		// Replies page FORWARDS. A capped page has a continuation, not a
+		// missing reply; a failed continuation must never spin.
+		if (thread.state === "error")
+			return { kind: "missing", reason: "unloaded" };
+		if (thread.hasMore) return { kind: "older" };
+		return { kind: "ahead" };
+	}
 	// All rows can be filtered, including across several consecutive pages.
 	// Neither an empty projection nor a gap in it proves history has ended.
 	if (!thread.messages.length && thread.state !== "ready")
@@ -101,11 +115,12 @@ export function anchorStep(
 	// newer than the page just read (a push outrunning the read) or a bad link.
 	// Open at newest, silently — the pre-remediation `seq=999` landing.
 	if (
-		anchor.seq !== null &&
-		thread.messages.length > 0 &&
-		anchor.seq > Math.max(...thread.messages.map((m) => m.seq))
+		(!thread.messages.length && !thread.hasMore) ||
+		(anchor.seq !== null &&
+			thread.messages.length > 0 &&
+			anchor.seq > Math.max(...thread.messages.map((m) => m.seq)))
 	)
-		return { kind: "missing", reason: "unloaded" };
+		return { kind: "ahead" };
 	if (thread.loadingOlder) return { kind: "wait" };
 	// A failed older page is not proof of absence, but retrying it in a loop
 	// would spin; the reader gets the newest edge and the existing retry row.
