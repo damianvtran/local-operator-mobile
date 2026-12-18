@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ADA, message } from "@/team-bridge/__tests__/fixtures";
 import { messagePageSchema, messageSchema } from "@/team-bridge/contract";
-import { bridgeAlertCard } from "./alert-model";
+import { bridgeAlertCard, formatAlertVisualPlainSummary } from "./alert-model";
 import {
 	cleanAlertSummary,
 	cleanAlertTitle,
@@ -666,5 +666,174 @@ describe("Team Bridge alert projection", () => {
 		).toMatchObject({
 			claim: { kind: "escalated", holder: "Ops Bot", owner: "Ada" },
 		});
+	});
+
+	it("parses all 4 alert visual kinds fail-soft, drops unknown future kinds, and enforces bounds and cross-field invariants", () => {
+		const validVisuals = [
+			{
+				kind: "timeseries",
+				title: "p99 latency",
+				unit: "s",
+				timestamps: ["2026-12-13T15:29:00Z", "2026-12-13T15:30:00Z"],
+				series: [{ label: "p99", values: [7.2, 12.4] }],
+				thresholds: [{ level: "critical", value: 8, operator: ">" }],
+				current_value: 12.4,
+				breached_level: "critical",
+				future_field: "tolerated",
+			},
+			{
+				kind: "unknown_future_heatmap",
+				title: "Future kind dropped per-element",
+			},
+			{
+				kind: "threshold",
+				title: "CPU throttling",
+				unit: "%",
+				min: 0,
+				max: 100,
+				thresholds: [{ level: "critical", value: 50, operator: ">" }],
+			},
+			{
+				kind: "bar",
+				title: "Error rate by zone",
+				unit: "%",
+				palette: "semantic",
+				items: [
+					{ label: "us-east-1a", value: 12.5 },
+					{ label: "us-east-1b", value: 2.1 },
+				],
+			},
+			{
+				kind: "metrics",
+				title: "Rollout stats",
+				stats: [
+					{
+						label: "5xx rate",
+						value: 4.2,
+						unit: "%",
+						delta: 3.1,
+						tone: "danger",
+					},
+				],
+			},
+			{
+				// 5th valid visual is trimmed by `.slice(0, 4)`
+				kind: "metrics",
+				title: "Trimmed fifth visual",
+				stats: [{ label: "Extra", value: 1 }],
+			},
+		];
+		const card = projection({ ...metadata, visuals: validVisuals });
+		expect(card?.visuals.map((v) => v.kind)).toEqual([
+			"timeseries",
+			"threshold",
+			"bar",
+			"metrics",
+		]);
+
+		// Cross-field invariant failures fail-soft per visual (never fail the message).
+		const badVisuals = [
+			{
+				// Both timestamps and labels (violates XOR)
+				kind: "timeseries",
+				title: "Bad XOR",
+				timestamps: ["2026-12-13T15:29:00Z", "2026-12-13T15:30:00Z"],
+				labels: ["a", "b"],
+				series: [{ label: "s", values: [1, 2] }],
+			},
+			{
+				// Non-monotonic timestamps
+				kind: "timeseries",
+				title: "Backwards time",
+				timestamps: ["2026-12-13T15:31:00Z", "2026-12-13T15:30:00Z"],
+				series: [{ label: "s", values: [1, 2] }],
+			},
+			{
+				// min >= max
+				kind: "threshold",
+				title: "Bad bounds",
+				min: 100,
+				max: 50,
+				thresholds: [{ level: "critical", value: 80, operator: ">" }],
+			},
+			{
+				// Exceeds MAX_SAFE_INTEGER
+				kind: "metrics",
+				title: "Huge float",
+				stats: [{ label: "x", value: 1e20 }],
+			},
+		];
+		const badCard = projection({ ...metadata, visuals: badVisuals });
+		expect(badCard).not.toBeNull();
+		expect(badCard?.visuals).toEqual([]);
+	});
+
+	it("strips matching trailing Visual: mirror lines without touching unrelated prose or setting spurious hasHiddenBody", () => {
+		const body = [
+			"[SEV2] FIRING · Grafana",
+			"Elevated error rate",
+			"Visual: keep this user summary line untouched",
+			"Visual: Error rate by zone · us-east-1a 12.5%",
+			"env=prod-2",
+			"Links: alerts.example.com",
+		].join("\n");
+		const card = projection(
+			{
+				source: "grafana",
+				severity: "sev2",
+				status: "firing",
+				labels: [{ key: "env", value: "prod-2" }],
+				links: [verified],
+				visuals: [
+					{
+						kind: "bar",
+						title: "Error rate by zone",
+						unit: "%",
+						items: [{ label: "us-east-1a", value: 12.5 }],
+					},
+				],
+			},
+			body,
+		);
+		expect(card?.conciseSummaryText).toBe(
+			"Visual: keep this user summary line untouched",
+		);
+		expect(card?.hasHiddenBody).toBe(false);
+		expect(card?.visuals).toHaveLength(1);
+	});
+
+	it("omits visuals when bodyWithheld is true, detects B2 anti-duplication, and formats 1-line plain visual summaries", () => {
+		const body =
+			"[SEV2] FIRING · Alertmanager\nHigh latency\nHTTP p99 latency >8s for 15m";
+		const active = bridgeAlertCard(
+			messageSchema.parse({
+				...base,
+				body,
+				alert_meta: {
+					source: "alertmanager",
+					severity: "sev2",
+					status: "firing",
+				},
+			}),
+		);
+		expect(active?.visuals).toHaveLength(1);
+		expect(active?.suppressDuplicateConciseSummary).toBe(true);
+		expect(formatAlertVisualPlainSummary(active!.visuals[0]!)).toBe(
+			"HTTP p99 latency: Crit >8s (15m)",
+		);
+
+		const withheld = bridgeAlertCard(
+			messageSchema.parse({
+				...base,
+				body,
+				alert_meta: {
+					source: "alertmanager",
+					severity: "sev2",
+					status: "firing",
+				},
+			}),
+			{ bodyWithheld: true },
+		);
+		expect(withheld?.visuals).toEqual([]);
 	});
 });

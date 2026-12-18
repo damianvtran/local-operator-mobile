@@ -35,6 +35,30 @@ const state = vi.hoisted(() => ({
 	>(),
 }));
 
+vi.mock("react-native-gesture-handler", async () => {
+	const { gestureHandlerModuleMock } = await import(
+		"@/testing/native-gesture-mocks"
+	);
+	return gestureHandlerModuleMock();
+});
+vi.mock("react-native-svg", () => {
+	const svgEl =
+		(tag: string) =>
+		({ children, ...props }: Record<string, unknown>) =>
+			h(tag, props, children as never);
+	return {
+		__esModule: true,
+		default: svgEl("svg"),
+		Circle: svgEl("circle"),
+		ClipPath: svgEl("clipPath"),
+		Defs: svgEl("defs"),
+		Line: svgEl("line"),
+		LinearGradient: svgEl("linearGradient"),
+		Path: svgEl("path"),
+		Rect: svgEl("rect"),
+		Stop: svgEl("stop"),
+	};
+});
 vi.mock("react-native", async (importOriginal) => {
 	const rn = await importOriginal<typeof import("react-native")>();
 	// Node has RN Web but not Uniwind's transform. Carry the exact classes and
@@ -131,9 +155,18 @@ vi.mock("lucide-react-native", () => ({
 }));
 vi.mock("@/ui/appearance", async () => {
 	const { themeEntry } = await import("@/ui/tokens.gen");
-	const colors = themeEntry(null, "light").colors as Record<string, string>;
+	const { chartColorsFor } = await import("@/ui/chart-palette");
+	const entry = themeEntry(null, "light");
+	const colors = entry.colors as Record<string, string>;
+	const chart = chartColorsFor(entry);
 	return {
 		useTokenColor: (token: string) => colors[token] ?? token,
+		useTheme: () => ({
+			active: entry,
+			chart,
+			theme: "light" as const,
+			isDark: false,
+		}),
 	};
 });
 vi.mock("@/ui/text-scale-provider", () => ({
@@ -185,18 +218,22 @@ const renderHtml = (
 		locale?: "en" | "ur";
 		scale?: number;
 		effectiveScale?: number;
+		bodyWithheld?: boolean;
 	} = {},
 ) => {
 	const locale = options.locale ?? "en";
 	state.scale = options.scale ?? 1;
 	state.effectiveScale = options.effectiveScale ?? options.scale ?? 1;
 	setLocaleSource(() => locale);
-	const card = bridgeAlertCard({
-		origin: "integration",
-		thread_root_id: undefined,
-		body: options.body ?? "Queue alert",
-		alert_meta,
-	});
+	const card = bridgeAlertCard(
+		{
+			origin: "integration",
+			thread_root_id: undefined,
+			body: options.body ?? "Queue alert",
+			alert_meta,
+		},
+		{ bodyWithheld: options.bodyWithheld },
+	);
 	if (!card) throw new Error("fixture must project as an alert card");
 	return renderToStaticMarkup(
 		<DirectionProvider
@@ -407,7 +444,14 @@ describe("Zone 4 progressive disclosure toggle, single SelectableMessage, and ex
 		expect(collapsedText).toContain("d49bf3…d478");
 		expect(countOccurrences(collapsedText, leadSentence)).toBe(1);
 		expect(collapsedText).not.toContain("Incident ID");
-		expect(collapsedText).not.toContain("kubernetes_state.cronjob");
+		// Raw Datadog boilerplate prose stays collapsed in Zone 4 while Zone 3.5
+		// promotes the structured metric threshold visual inline.
+		expect(collapsedText).not.toContain("at all times during");
+		expect(collapsedText).not.toContain("The monitor was last triggered at");
+		expect(collapsedText).toContain(
+			"kubernetes_state.cronjob.duration_since_last_successful",
+		);
+		expect(collapsedText).toContain(">14.4K");
 
 		// Expand: paragraph 1 must appear ONCE (inside the well, not repeated in Zone 3).
 		act(() => {
@@ -780,5 +824,338 @@ describe("AX3 Dynamic Type scale, RTL isolates, and S-28 zero-link safety", () =
 			"https://grafana.example.com/d/1",
 			"https://us3.datadoghq.com/monitors/1",
 		]);
+	});
+});
+
+describe("Zone 3.5 alert visuals (all 4 kinds, AX3, RTL, resolved de-escalation, H3, single SelectableMessage)", () => {
+	it("renders timeseries with piecewise-linear null breaks, dual-encoded threshold dashes, critical wash, off-scale note, and sparse markers", () => {
+		const html = renderHtml({
+			source: "generic",
+			severity: "sev1",
+			status: "firing",
+			title: "ALB latency",
+			visuals: [
+				{
+					kind: "timeseries",
+					title: "p99 latency",
+					unit: "s",
+					window: "15m",
+					timestamps: [
+						"2026-12-13T15:25:00Z",
+						"2026-12-13T15:27:00Z",
+						"2026-12-13T15:29:00Z",
+						"2026-12-13T15:31:00Z",
+					],
+					series: [{ label: "p99", values: [6.2, null, 9.1, 12.4] }],
+					thresholds: [
+						{ level: "warning", value: 8, operator: ">" },
+						{ level: "critical", value: 10, operator: ">" },
+						{ level: "info", value: 5, operator: ">" },
+					],
+					current_value: 12.4,
+					breached_level: "critical",
+				},
+			],
+		});
+		expect(html).toContain("p99 latency");
+		expect(html).toContain("12.4s");
+		expect(html).toContain("Critical");
+		expect(html).toContain("Window 15m");
+		expect(html).toContain('role="slider"');
+		expect(html).toContain('stroke-dasharray="4 3"');
+		expect(html).toContain('stroke-dasharray="7 3"');
+		expect(html).toContain('stroke-dasharray="2 3"');
+		expect(html).toContain('fill-opacity="0.65"');
+		// Null gap creates two M commands (piecewise-linear, no cubic spline).
+		expect(html).toMatch(/<path[^>]+d="M[^"]+ M[^"]+"/);
+		expect(html).not.toMatch(/<path[^>]+d="[^"]*[CcQqSs]/);
+
+		// Sparse M-of-N series shows point markers without dense area fill, and
+		// off-scale threshold (> 3x span) renders an explicit off-scale note.
+		const sparseOffScale = renderHtml({
+			source: "generic",
+			severity: "sev2",
+			status: "firing",
+			title: "Removals",
+			visuals: [
+				{
+					kind: "timeseries",
+					title: "Row removals",
+					unit: "count",
+					sparse: true,
+					timestamps: ["2026-12-13T15:31:00Z", "2026-12-13T15:35:00Z"],
+					series: [{ label: "Row removals", values: [22, 31] }],
+					thresholds: [
+						{ level: "warning", value: 25, operator: ">" },
+						{ level: "critical", value: 250_000, operator: ">" },
+					],
+					current_value: 31,
+					breached_level: "warning",
+				},
+			],
+		});
+		expect(sparseOffScale).toContain("↑ Crit 250K (off scale)");
+		expect(sparseOffScale).not.toContain("<linearGradient");
+	});
+
+	it("renders threshold B1 bullet gauge with mandatory border-control stroke and B2 two-stage strip with anti-duplication", () => {
+		const b1Html = renderHtml({
+			source: "alertmanager",
+			severity: "sev1",
+			status: "firing",
+			title: "High latency",
+			visuals: [
+				{
+					kind: "threshold",
+					title: "HTTP p99 latency",
+					unit: "s",
+					window: "15m",
+					current_value: 12.4,
+					breached_level: "critical",
+					thresholds: [
+						{ level: "warning", value: 6, operator: ">" },
+						{ level: "critical", value: 8, operator: ">" },
+					],
+				},
+			],
+		});
+		expect(b1Html).toContain("12.4s");
+		// Mandatory border-control light token (#857f70) outlines the 12px sunken track.
+		expect(b1Html).toContain('stroke="#857f70"');
+		expect(b1Html).toContain("Crit &gt;8s");
+
+		// B2 rule-only two-stage + anti-duplication on single-line threshold summary
+		const b2Html = renderHtml(
+			{
+				source: "alertmanager",
+				severity: "sev2",
+				status: "firing",
+				title: "Core service latency",
+			},
+			{
+				body: "[SEV2] FIRING · Alertmanager\nCore service latency\nHTTP p99 latency >8s for 15m",
+			},
+		);
+		expect(b2Html).toContain("HTTP p99 latency");
+		expect(b2Html).toContain("&gt;8s");
+		expect(b2Html).toContain("Window 15m");
+		// Zone 3's duplicate single-line summary is suppressed (appears once via Zone 3.5).
+		expect(countOccurrences(b2Html, "HTTP p99 latency")).toBe(2); // title + a11y label, not Zone 3 prose
+		expect(b2Html).not.toContain("HTTP p99 latency &gt;8s for 15m");
+	});
+
+	it("renders bar Mode C-Stacked capped at 6 inline rows and metrics 2-col collapsing to 1-col at AX3", () => {
+		const items = Array.from({ length: 8 }, (_, i) => ({
+			label: `zone-${i + 1}`,
+			value: 100 - i * 10,
+		}));
+		const barHtml = renderHtml({
+			source: "grafana",
+			severity: "sev2",
+			status: "firing",
+			title: "Zone error rates",
+			visuals: [
+				{
+					kind: "bar",
+					title: "5xx rate by zone",
+					unit: "%",
+					items,
+					thresholds: [{ level: "critical", value: 80, operator: ">" }],
+				},
+			],
+		});
+		expect(barHtml).toContain("zone-1");
+		expect(barHtml).toContain("zone-6");
+		expect(barHtml).not.toContain("zone-7");
+		expect(barHtml).toContain("Showing top 6 of 8");
+		expect(barHtml).toContain("Critical");
+
+		const metricsMeta: AlertMeta = {
+			source: "generic",
+			severity: "sev2",
+			status: "firing",
+			title: "Deploy metrics",
+			visuals: [
+				{
+					kind: "metrics",
+					title: "Canary KPIs",
+					stats: [
+						{
+							label: "Error rate",
+							value: 4.2,
+							unit: "%",
+							delta: 3.1,
+							tone: "danger",
+						},
+						{ label: "Throughput", value: 1240, unit: "req/s" },
+					],
+				},
+			],
+		};
+		const standardMetrics = renderHtml(metricsMeta, {
+			scale: 1,
+			effectiveScale: 1,
+		});
+		// 2-col hairline divider at 100%
+		expect(standardMetrics).toContain("border-s border-hairline ps-3");
+		expect(standardMetrics).toContain("+3.1%");
+
+		// AX3 (`effectiveScale >= LARGE_TEXT_SCALE`) collapses metrics to 1-col list
+		// without border-s column dividers, and drops fixed leading-4 on B2 chips.
+		const ax3Metrics = renderHtml(metricsMeta, {
+			scale: 1,
+			effectiveScale: 2.0,
+		});
+		expect(ax3Metrics).not.toContain("border-s border-hairline ps-3");
+		expect(ax3Metrics).toContain("border-t border-hairline");
+	});
+
+	it("de-escalates visuals on resolved alerts, omits visuals when bodyWithheld is true, and pins SVG LTR in Urdu RTL", () => {
+		const resolvedHtml = renderHtml({
+			source: "alertmanager",
+			severity: "sev1",
+			status: "resolved",
+			title: "High latency",
+			visuals: [
+				{
+					kind: "threshold",
+					title: "HTTP p99 latency",
+					unit: "s",
+					breached_level: "critical",
+					thresholds: [{ level: "critical", value: 8, operator: ">" }],
+				},
+			],
+		});
+		expect(resolvedHtml).toContain("border-hairline bg-sunken");
+		expect(resolvedHtml).not.toContain("bg-danger-wash");
+
+		const withheldHtml = renderHtml(
+			{
+				source: "generic",
+				severity: "sev1",
+				status: "firing",
+				title: "Withheld",
+				visuals: [
+					{
+						kind: "metrics",
+						title: "Secret KPI",
+						stats: [{ label: "Value", value: 99 }],
+					},
+				],
+			},
+			{ bodyWithheld: true },
+		);
+		expect(withheldHtml).not.toContain("Secret KPI");
+
+		const urduHtml = renderHtml(
+			{
+				source: "generic",
+				severity: "sev1",
+				status: "firing",
+				title: "Latency spike",
+				visuals: [
+					{
+						kind: "timeseries",
+						title: "HTTP p99",
+						unit: "s",
+						timestamps: ["2026-12-13T15:29:00Z", "2026-12-13T15:30:00Z"],
+						series: [{ label: "p99", values: [7.5, 12.4] }],
+						thresholds: [{ level: "critical", value: 8, operator: ">" }],
+						current_value: 12.4,
+						breached_level: "critical",
+					},
+				],
+			},
+			{ locale: "ur" },
+		);
+		// Plot root stays pinned LTR while hero numbers carry LTR isolates.
+		expect(urduHtml).toContain("direction:ltr");
+		expect(urduHtml).toContain("\u206612.4s\u2069");
+	});
+
+	it("renders visuals 0..1 inline, folds visuals 2..3 into Zone 4 well on surface, and keeps ONE SelectableMessage with copy-all visual summaries", () => {
+		state.os = "ios";
+		activeShim = installDomShim();
+		setLocaleSource(() => "en");
+
+		const card = bridgeAlertCard({
+			origin: "integration",
+			thread_root_id: undefined,
+			body: "[SEV1] FIRING · Generic\nMulti-signal alert",
+			alert_meta: {
+				source: "generic",
+				severity: "sev1",
+				status: "firing",
+				title: "Multi-signal alert",
+				labels: [{ key: "service", value: "checkout" }],
+				visuals: [
+					{
+						kind: "metrics",
+						title: "Visual One",
+						stats: [{ label: "Error rate", value: 5.5, unit: "%" }],
+					},
+					{
+						kind: "metrics",
+						title: "Visual Two",
+						stats: [{ label: "Queue depth", value: 420 }],
+					},
+					{
+						kind: "metrics",
+						title: "Visual Three Folded",
+						stats: [{ label: "CPU", value: 88, unit: "%" }],
+					},
+					{
+						kind: "metrics",
+						title: "Visual Four Folded",
+						stats: [{ label: "Memory", value: 91, unit: "%" }],
+					},
+				],
+			},
+		});
+		if (!card) throw new Error("multi-visual alert must project");
+
+		const host: HostSelection = {
+			id: "team-bridge:timeline:bcm_multi_visual",
+			onLongPress: vi.fn(),
+			accessibility: {},
+		};
+		const root = createRoot(
+			activeShim.container as Parameters<typeof createRoot>[0],
+		);
+		act(() => {
+			root.render(<AlertCard card={card} host={host} locale="en" />);
+		});
+
+		const collapsedText = stubTreeText(activeShim.container);
+		expect(collapsedText).toContain("Visual One");
+		expect(collapsedText).toContain("Visual Two");
+		expect(collapsedText).not.toContain("Visual Three Folded");
+		expect(collapsedText).not.toContain("Visual Four Folded");
+		// 1 label + 2 folded visuals = 3 details
+		expect(collapsedText).toContain("Show 3 details");
+
+		// Expand Zone 4 to reveal folded visuals 2..3
+		act(() => {
+			state.togglePress?.();
+		});
+		const expandedText = stubTreeText(activeShim.container);
+		expect(expandedText).toContain("Visual Three Folded");
+		expect(expandedText).toContain("Visual Four Folded");
+
+		// Single SelectableMessage registers ONE TextInput with concise 1-line visual summaries.
+		let entered = false;
+		act(() => {
+			entered = requestTextSelection(host.id);
+		});
+		expect(entered).toBe(true);
+		expect([...state.mountedInputs.values()]).toHaveLength(1);
+		const copyText = [...state.mountedInputs.values()][0]?.value ?? "";
+		expect(copyText).toContain("Visual One: Error rate 5.5%");
+		expect(copyText).toContain("Visual Four Folded: Memory 91%");
+
+		act(() => {
+			exitTextSelection(host.id);
+			root.unmount();
+		});
 	});
 });

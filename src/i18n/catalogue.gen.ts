@@ -1524,8 +1524,12 @@ export type CatalogueKey =
 	| "mobile.team_bridge.alert.details_hide"
 	| "mobile.team_bridge.alert.details_show"
 	| "mobile.team_bridge.alert.details_show_all"
+	| "mobile.team_bridge.alert.details_show_all_details"
 	| "mobile.team_bridge.alert.details_show_body"
+	| "mobile.team_bridge.alert.details_show_body_and_visuals"
+	| "mobile.team_bridge.alert.details_show_details"
 	| "mobile.team_bridge.alert.details_show_labels"
+	| "mobile.team_bridge.alert.details_show_visuals"
 	| "mobile.team_bridge.alert.fire_count"
 	| "mobile.team_bridge.alert.group_count"
 	| "mobile.team_bridge.alert.holder_for_owner"
@@ -1542,6 +1546,19 @@ export type CatalogueKey =
 	| "mobile.team_bridge.alert.taken_by"
 	| "mobile.team_bridge.alert.test_badge"
 	| "mobile.team_bridge.alert.unclaimed"
+	| "mobile.team_bridge.alert.visual_bar_showing_top"
+	| "mobile.team_bridge.alert.visual_bar_summary"
+	| "mobile.team_bridge.alert.visual_breach_critical"
+	| "mobile.team_bridge.alert.visual_breach_warning"
+	| "mobile.team_bridge.alert.visual_current_label"
+	| "mobile.team_bridge.alert.visual_off_scale"
+	| "mobile.team_bridge.alert.visual_point_position"
+	| "mobile.team_bridge.alert.visual_series_summary"
+	| "mobile.team_bridge.alert.visual_threshold_crit"
+	| "mobile.team_bridge.alert.visual_threshold_summary"
+	| "mobile.team_bridge.alert.visual_threshold_target"
+	| "mobile.team_bridge.alert.visual_threshold_warn"
+	| "mobile.team_bridge.alert.visual_window"
 	| "mobile.team_bridge.attachment.add"
 	| "mobile.team_bridge.attachment.attached_summary"
 	| "mobile.team_bridge.attachment.cannot_send"
@@ -3163,6 +3180,9 @@ export type NoParamKey =
 	| "mobile.team_bridge.alert.severity_unknown"
 	| "mobile.team_bridge.alert.test_badge"
 	| "mobile.team_bridge.alert.unclaimed"
+	| "mobile.team_bridge.alert.visual_breach_critical"
+	| "mobile.team_bridge.alert.visual_breach_warning"
+	| "mobile.team_bridge.alert.visual_current_label"
 	| "mobile.team_bridge.attachment.add"
 	| "mobile.team_bridge.attachment.cannot_send"
 	| "mobile.team_bridge.attachment.close"
@@ -4949,8 +4969,12 @@ export type MessageParams = {
 	"mobile.team_bridge.alert.details_hide": NoParams;
 	"mobile.team_bridge.alert.details_show": NoParams;
 	"mobile.team_bridge.alert.details_show_all": { count: number };
+	"mobile.team_bridge.alert.details_show_all_details": { count: number };
 	"mobile.team_bridge.alert.details_show_body": NoParams;
+	"mobile.team_bridge.alert.details_show_body_and_visuals": { count: number };
+	"mobile.team_bridge.alert.details_show_details": { count: number };
 	"mobile.team_bridge.alert.details_show_labels": { count: number };
+	"mobile.team_bridge.alert.details_show_visuals": { count: number };
 	"mobile.team_bridge.alert.fire_count": { count: number };
 	"mobile.team_bridge.alert.group_count": { resolved: string | number; total: number };
 	"mobile.team_bridge.alert.holder_for_owner": { holder: string | number; owner: string | number };
@@ -4967,6 +4991,19 @@ export type MessageParams = {
 	"mobile.team_bridge.alert.taken_by": { who: string | number; state: string };
 	"mobile.team_bridge.alert.test_badge": NoParams;
 	"mobile.team_bridge.alert.unclaimed": NoParams;
+	"mobile.team_bridge.alert.visual_bar_showing_top": { shown: string | number; total: string | number };
+	"mobile.team_bridge.alert.visual_bar_summary": { title: string | number; count: number };
+	"mobile.team_bridge.alert.visual_breach_critical": NoParams;
+	"mobile.team_bridge.alert.visual_breach_warning": NoParams;
+	"mobile.team_bridge.alert.visual_current_label": NoParams;
+	"mobile.team_bridge.alert.visual_off_scale": { label: string | number };
+	"mobile.team_bridge.alert.visual_point_position": { count: string | number; index: string | number };
+	"mobile.team_bridge.alert.visual_series_summary": { title: string | number; points: number };
+	"mobile.team_bridge.alert.visual_threshold_crit": { value: string | number };
+	"mobile.team_bridge.alert.visual_threshold_summary": { summary: string | number; title: string | number };
+	"mobile.team_bridge.alert.visual_threshold_target": { value: string | number };
+	"mobile.team_bridge.alert.visual_threshold_warn": { value: string | number };
+	"mobile.team_bridge.alert.visual_window": { window: string | number };
 	"mobile.team_bridge.attachment.add": NoParams;
 	"mobile.team_bridge.attachment.attached_summary": { count: number };
 	"mobile.team_bridge.attachment.cannot_send": NoParams;
@@ -6856,8 +6893,12 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.team_bridge.alert.details_hide": "Hide details",
 	"mobile.team_bridge.alert.details_show": "Show details",
 	"mobile.team_bridge.alert.details_show_all": "{count, plural, one {Show full alert & # label} other {Show full alert & # labels}}",
+	"mobile.team_bridge.alert.details_show_all_details": "{count, plural, one {Show full alert & # detail} other {Show full alert & # details}}",
 	"mobile.team_bridge.alert.details_show_body": "Show full alert",
+	"mobile.team_bridge.alert.details_show_body_and_visuals": "{count, plural, one {Show full alert & # visual} other {Show full alert & # visuals}}",
+	"mobile.team_bridge.alert.details_show_details": "{count, plural, one {Show # detail} other {Show # details}}",
 	"mobile.team_bridge.alert.details_show_labels": "{count, plural, one {Show # label} other {Show # labels}}",
+	"mobile.team_bridge.alert.details_show_visuals": "{count, plural, one {Show # more visual} other {Show # more visuals}}",
 	"mobile.team_bridge.alert.fire_count": "{count, plural, one {Fired # time} other {Fired # times}}",
 	"mobile.team_bridge.alert.group_count": "{total, plural, one {# alert} other {# alerts}}, {resolved} resolved",
 	"mobile.team_bridge.alert.holder_for_owner": "{holder} for {owner}",
@@ -6874,6 +6915,19 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.team_bridge.alert.taken_by": "{state, select, waiting {{who} is waiting for approval} escalated {Escalated: {who} did not finish in time} other {Claimed: {who}}}",
 	"mobile.team_bridge.alert.test_badge": "Test",
 	"mobile.team_bridge.alert.unclaimed": "No responder has taken this alert",
+	"mobile.team_bridge.alert.visual_bar_showing_top": "Showing top {shown} of {total}",
+	"mobile.team_bridge.alert.visual_bar_summary": "{title}: {count, plural, one {# item} other {# items}}",
+	"mobile.team_bridge.alert.visual_breach_critical": "Critical",
+	"mobile.team_bridge.alert.visual_breach_warning": "Warning",
+	"mobile.team_bridge.alert.visual_current_label": "Current",
+	"mobile.team_bridge.alert.visual_off_scale": "{label} (off scale)",
+	"mobile.team_bridge.alert.visual_point_position": "{index} of {count}",
+	"mobile.team_bridge.alert.visual_series_summary": "{title}: {points, plural, one {# point} other {# points}}",
+	"mobile.team_bridge.alert.visual_threshold_crit": "Crit {value}",
+	"mobile.team_bridge.alert.visual_threshold_summary": "{title}: {summary}",
+	"mobile.team_bridge.alert.visual_threshold_target": "Target {value}",
+	"mobile.team_bridge.alert.visual_threshold_warn": "Warn {value}",
+	"mobile.team_bridge.alert.visual_window": "Window {window}",
 	"mobile.team_bridge.attachment.add": "Add image",
 	"mobile.team_bridge.attachment.attached_summary": "{count, plural, one {# image attached} other {# images attached}}",
 	"mobile.team_bridge.attachment.cannot_send": "Can't send",
@@ -8748,8 +8802,12 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.team_bridge.alert.details_hide": { role: "button", note: "Toggle button on an alert card once its full alert body, labels, or incident ID are expanded; collapses the inline details well." },
 	"mobile.team_bridge.alert.details_show": { role: "button", note: "Toggle button on an alert card that reveals extra details (such as the full incident ID) when there are no labels and no collapsed alert body." },
 	"mobile.team_bridge.alert.details_show_all": { role: "button", note: "Toggle button on an alert card when both collapsed alert prose and structured key-value labels are hidden. {count} is the number of labels. Preserve the ICU plural." },
+	"mobile.team_bridge.alert.details_show_all_details": { role: "button", note: "Toggle button on an alert card when collapsed alert prose, structured labels, and additional folded visuals are all hidden behind the details well. {count} is the combined count of labels plus folded visuals. Preserve the ICU plural." },
 	"mobile.team_bridge.alert.details_show_body": { role: "button", note: "Toggle button on an alert card when additional alert prose is collapsed and there are no key-value labels to display." },
+	"mobile.team_bridge.alert.details_show_body_and_visuals": { role: "button", note: "Toggle button on an alert card when both collapsed alert prose and additional folded visuals (beyond the 2 shown inline) are hidden, with zero labels. {count} is the number of folded visuals. Preserve the ICU plural." },
+	"mobile.team_bridge.alert.details_show_details": { role: "button", note: "Toggle button on an alert card when both structured labels and additional folded visuals are hidden inside the details well, without collapsed alert prose. {count} is the combined count of labels plus folded visuals. Preserve the ICU plural." },
 	"mobile.team_bridge.alert.details_show_labels": { role: "button", note: "Toggle button on an alert card when structured key-value labels are collapsed and the full alert prose is already visible. {count} is the number of labels. Preserve the ICU plural." },
+	"mobile.team_bridge.alert.details_show_visuals": { role: "button", note: "Toggle button on an alert card when additional folded visuals (beyond the 2 shown inline) are hidden in the details well with no collapsed prose or labels. {count} is the number of folded visuals. Preserve the ICU plural." },
 	"mobile.team_bridge.alert.fire_count": { role: "meta", note: "{count} is the total number of times this alert fired; shown when greater than one." },
 	"mobile.team_bridge.alert.group_count": { role: "meta", note: "{total} counts alerts in the group; {resolved} counts those that have recovered." },
 	"mobile.team_bridge.alert.holder_for_owner": { role: "meta", note: "A responder agent named {holder} working for the account of {owner}; their display names are not translated." },
@@ -8766,6 +8824,19 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.team_bridge.alert.taken_by": { role: "status", note: "Read-only claim state. {who} is the responder; {state} selects the arm. Waiting means approval is pending; this label opens no approval or claim controls." },
 	"mobile.team_bridge.alert.test_badge": { role: "status", note: "Short label on a synthetic test alert; it wakes nobody." },
 	"mobile.team_bridge.alert.unclaimed": { role: "status", note: "Read-only state when the hub says a claim was released or expired. Not shown if the hub did not report a claim." },
+	"mobile.team_bridge.alert.visual_bar_showing_top": { role: "meta", note: "Quiet caption beneath an alert comparison bar chart when more than 6 rows were sent and only the top {shown} of {total} items are displayed inline." },
+	"mobile.team_bridge.alert.visual_bar_summary": { role: "status", note: "Single-breath screen-reader summary for a ranked bar chart visual on an alert card. {title} is the vendor metric title and {count} is the number of bars. Preserve the ICU plural." },
+	"mobile.team_bridge.alert.visual_breach_critical": { role: "status", note: "Short non-color status word paired with a critical breached metric value or bar on an active alert visual." },
+	"mobile.team_bridge.alert.visual_breach_warning": { role: "status", note: "Short non-color status word paired with a warning breached metric value or bar on an active alert visual." },
+	"mobile.team_bridge.alert.visual_current_label": { role: "meta", note: "Short row label for the observed current value inside a threshold gauge tooltip or screen-reader readout." },
+	"mobile.team_bridge.alert.visual_off_scale": { role: "meta", note: "Note in a chart's threshold key row when a threshold lies far outside the active plotted range (> 3x span) so the curve stays legible. {label} is an already-formatted threshold label such as 'Crit 250K'." },
+	"mobile.team_bridge.alert.visual_point_position": { role: "meta", note: "1-based index announced by a screen reader while scrubbing or stepping through points on an alert chart ({index} of {count})." },
+	"mobile.team_bridge.alert.visual_series_summary": { role: "status", note: "Single-breath screen-reader summary for a time-series alert chart before a specific point is selected. {title} is the metric title and {points} is the point count. Preserve the ICU plural." },
+	"mobile.team_bridge.alert.visual_threshold_crit": { role: "meta", note: "Compact marker label for a critical threshold line or chip on an alert visual. {value} is a formatted numeric threshold (with optional operator and unit)." },
+	"mobile.team_bridge.alert.visual_threshold_summary": { role: "status", note: "Single-breath screen-reader summary for an alert threshold gauge or rule-only condition strip. {title} is the metric title and {summary} is the formatted current value and threshold rules." },
+	"mobile.team_bridge.alert.visual_threshold_target": { role: "meta", note: "Compact marker label for an informational or target reference line on an alert visual. {value} is a formatted numeric value (with optional operator and unit)." },
+	"mobile.team_bridge.alert.visual_threshold_warn": { role: "meta", note: "Compact marker label for a warning threshold line or chip on an alert visual. {value} is a formatted numeric threshold (with optional operator and unit)." },
+	"mobile.team_bridge.alert.visual_window": { role: "meta", note: "Quiet evaluation window caption on an alert visual (for example 'Window 15m' or 'Window 1h'). {window} is a compact duration token." },
 	"mobile.team_bridge.attachment.add": { role: "button", note: "Team Bridge image attachments: add. Preserve all ICU arguments. Counts refer to images, never messages. No public URL, automatic resend, enrollment or guaranteed upload is implied. " },
 	"mobile.team_bridge.attachment.attached_summary": { role: "status", note: "Team Bridge image attachments: attached_summary. Preserve all ICU arguments. Counts refer to images, never messages. No public URL, automatic resend, enrollment or guaranteed upload is implied. " },
 	"mobile.team_bridge.attachment.cannot_send": { role: "status", note: "Team Bridge image attachments: cannot_send. Preserve all ICU arguments. Counts refer to images, never messages. No public URL, automatic resend, enrollment or guaranteed upload is implied. Remove only the failing chip; retry is not available for final refusals." },
@@ -10654,8 +10725,12 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.alert.details_hide": "Ocultar detalles",
 		"mobile.team_bridge.alert.details_show": "Mostrar detalles",
 		"mobile.team_bridge.alert.details_show_all": "{count, plural, one {Mostrar alerta completa y # etiqueta} many {Mostrar alerta completa y # de etiquetas} other {Mostrar alerta completa y # etiquetas}}",
+		"mobile.team_bridge.alert.details_show_all_details": "{count, plural, one {Show full alert & # detail} other {Show full alert & # details}}",
 		"mobile.team_bridge.alert.details_show_body": "Mostrar alerta completa",
+		"mobile.team_bridge.alert.details_show_body_and_visuals": "{count, plural, one {Show full alert & # visual} other {Show full alert & # visuals}}",
+		"mobile.team_bridge.alert.details_show_details": "{count, plural, one {Show # detail} other {Show # details}}",
 		"mobile.team_bridge.alert.details_show_labels": "{count, plural, one {Mostrar # etiqueta} many {Mostrar # de etiquetas} other {Mostrar # etiquetas}}",
+		"mobile.team_bridge.alert.details_show_visuals": "{count, plural, one {Show # more visual} other {Show # more visuals}}",
 		"mobile.team_bridge.alert.fire_count": "{count, plural, one {Se activó # vez} many {Se activó # veces} other {Se activó # veces}}",
 		"mobile.team_bridge.alert.group_count": "{total, plural, one {# alerta} many {# alertas} other {# alertas}}, resueltas: {resolved}",
 		"mobile.team_bridge.alert.holder_for_owner": "{holder} para {owner}",
@@ -10672,6 +10747,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.alert.taken_by": "{state, select, waiting {{who} espera aprobación} escalated {Escalada: {who} no terminó a tiempo} other {Atendida: {who}}}",
 		"mobile.team_bridge.alert.test_badge": "Prueba",
 		"mobile.team_bridge.alert.unclaimed": "Ningún respondedor ha tomado esta alerta",
+		"mobile.team_bridge.alert.visual_bar_showing_top": "Showing top {shown} of {total}",
+		"mobile.team_bridge.alert.visual_bar_summary": "{title}: {count, plural, one {# item} other {# items}}",
+		"mobile.team_bridge.alert.visual_breach_critical": "Critical",
+		"mobile.team_bridge.alert.visual_breach_warning": "Warning",
+		"mobile.team_bridge.alert.visual_current_label": "Current",
+		"mobile.team_bridge.alert.visual_off_scale": "{label} (off scale)",
+		"mobile.team_bridge.alert.visual_point_position": "{index} of {count}",
+		"mobile.team_bridge.alert.visual_series_summary": "{title}: {points, plural, one {# point} other {# points}}",
+		"mobile.team_bridge.alert.visual_threshold_crit": "Crit {value}",
+		"mobile.team_bridge.alert.visual_threshold_summary": "{title}: {summary}",
+		"mobile.team_bridge.alert.visual_threshold_target": "Target {value}",
+		"mobile.team_bridge.alert.visual_threshold_warn": "Warn {value}",
+		"mobile.team_bridge.alert.visual_window": "Window {window}",
 		"mobile.team_bridge.attachment.add": "Añadir imagen",
 		"mobile.team_bridge.attachment.attached_summary": "{count, plural, one {# imagen adjunta} other {# imágenes adjuntas}}",
 		"mobile.team_bridge.attachment.cannot_send": "No se puede enviar",
@@ -12544,8 +12632,12 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.alert.details_hide": "Masquer les détails",
 		"mobile.team_bridge.alert.details_show": "Afficher les détails",
 		"mobile.team_bridge.alert.details_show_all": "{count, plural, one {Afficher l’alerte complète et # étiquette} many {Afficher l’alerte complète et # d’étiquettes} other {Afficher l’alerte complète et # étiquettes}}",
+		"mobile.team_bridge.alert.details_show_all_details": "{count, plural, one {Show full alert & # detail} other {Show full alert & # details}}",
 		"mobile.team_bridge.alert.details_show_body": "Afficher l’alerte complète",
+		"mobile.team_bridge.alert.details_show_body_and_visuals": "{count, plural, one {Show full alert & # visual} other {Show full alert & # visuals}}",
+		"mobile.team_bridge.alert.details_show_details": "{count, plural, one {Show # detail} other {Show # details}}",
 		"mobile.team_bridge.alert.details_show_labels": "{count, plural, one {Afficher # étiquette} many {Afficher # d’étiquettes} other {Afficher # étiquettes}}",
+		"mobile.team_bridge.alert.details_show_visuals": "{count, plural, one {Show # more visual} other {Show # more visuals}}",
 		"mobile.team_bridge.alert.fire_count": "{count, plural, one {Déclenchée # fois} many {Déclenchée # fois} other {Déclenchée # fois}}",
 		"mobile.team_bridge.alert.group_count": "{total, plural, one {# alerte} many {# d’alertes} other {# alertes}}, résolues : {resolved}",
 		"mobile.team_bridge.alert.holder_for_owner": "{holder} pour {owner}",
@@ -12562,6 +12654,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.alert.taken_by": "{state, select, waiting {{who} attend une approbation} escalated {Escaladée : {who} n’a pas terminé à temps} other {Prise en charge : {who}}}",
 		"mobile.team_bridge.alert.test_badge": "Test",
 		"mobile.team_bridge.alert.unclaimed": "Aucun intervenant n’a pris cette alerte",
+		"mobile.team_bridge.alert.visual_bar_showing_top": "Showing top {shown} of {total}",
+		"mobile.team_bridge.alert.visual_bar_summary": "{title}: {count, plural, one {# item} other {# items}}",
+		"mobile.team_bridge.alert.visual_breach_critical": "Critical",
+		"mobile.team_bridge.alert.visual_breach_warning": "Warning",
+		"mobile.team_bridge.alert.visual_current_label": "Current",
+		"mobile.team_bridge.alert.visual_off_scale": "{label} (off scale)",
+		"mobile.team_bridge.alert.visual_point_position": "{index} of {count}",
+		"mobile.team_bridge.alert.visual_series_summary": "{title}: {points, plural, one {# point} other {# points}}",
+		"mobile.team_bridge.alert.visual_threshold_crit": "Crit {value}",
+		"mobile.team_bridge.alert.visual_threshold_summary": "{title}: {summary}",
+		"mobile.team_bridge.alert.visual_threshold_target": "Target {value}",
+		"mobile.team_bridge.alert.visual_threshold_warn": "Warn {value}",
+		"mobile.team_bridge.alert.visual_window": "Window {window}",
 		"mobile.team_bridge.attachment.add": "Ajouter une image",
 		"mobile.team_bridge.attachment.attached_summary": "{count, plural, one {# image jointe} other {# images jointes}}",
 		"mobile.team_bridge.attachment.cannot_send": "Envoi impossible",
@@ -14434,8 +14539,12 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.alert.details_hide": "विवरण छिपाएँ",
 		"mobile.team_bridge.alert.details_show": "विवरण दिखाएँ",
 		"mobile.team_bridge.alert.details_show_all": "{count, plural, one {पूरा अलर्ट और # लेबल दिखाएँ} other {पूरा अलर्ट और # लेबल दिखाएँ}}",
+		"mobile.team_bridge.alert.details_show_all_details": "{count, plural, one {Show full alert & # detail} other {Show full alert & # details}}",
 		"mobile.team_bridge.alert.details_show_body": "पूरा अलर्ट दिखाएँ",
+		"mobile.team_bridge.alert.details_show_body_and_visuals": "{count, plural, one {Show full alert & # visual} other {Show full alert & # visuals}}",
+		"mobile.team_bridge.alert.details_show_details": "{count, plural, one {Show # detail} other {Show # details}}",
 		"mobile.team_bridge.alert.details_show_labels": "{count, plural, one {# लेबल दिखाएँ} other {# लेबल दिखाएँ}}",
+		"mobile.team_bridge.alert.details_show_visuals": "{count, plural, one {Show # more visual} other {Show # more visuals}}",
 		"mobile.team_bridge.alert.fire_count": "{count, plural, one {# बार सक्रिय हुआ} other {# बार सक्रिय हुआ}}",
 		"mobile.team_bridge.alert.group_count": "{total, plural, one {# अलर्ट} other {# अलर्ट}}, हल: {resolved}",
 		"mobile.team_bridge.alert.holder_for_owner": "{owner} की ओर से {holder}",
@@ -14452,6 +14561,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.alert.taken_by": "{state, select, waiting {{who} स्वीकृति का इंतज़ार कर रहा है} escalated {आगे बढ़ाया गया: {who} समय पर पूरा नहीं कर सका} other {लिया गया: {who}}}",
 		"mobile.team_bridge.alert.test_badge": "परीक्षण",
 		"mobile.team_bridge.alert.unclaimed": "किसी रिस्पॉन्डर ने यह अलर्ट नहीं लिया",
+		"mobile.team_bridge.alert.visual_bar_showing_top": "Showing top {shown} of {total}",
+		"mobile.team_bridge.alert.visual_bar_summary": "{title}: {count, plural, one {# item} other {# items}}",
+		"mobile.team_bridge.alert.visual_breach_critical": "Critical",
+		"mobile.team_bridge.alert.visual_breach_warning": "Warning",
+		"mobile.team_bridge.alert.visual_current_label": "Current",
+		"mobile.team_bridge.alert.visual_off_scale": "{label} (off scale)",
+		"mobile.team_bridge.alert.visual_point_position": "{index} of {count}",
+		"mobile.team_bridge.alert.visual_series_summary": "{title}: {points, plural, one {# point} other {# points}}",
+		"mobile.team_bridge.alert.visual_threshold_crit": "Crit {value}",
+		"mobile.team_bridge.alert.visual_threshold_summary": "{title}: {summary}",
+		"mobile.team_bridge.alert.visual_threshold_target": "Target {value}",
+		"mobile.team_bridge.alert.visual_threshold_warn": "Warn {value}",
+		"mobile.team_bridge.alert.visual_window": "Window {window}",
 		"mobile.team_bridge.attachment.add": "चित्र जोड़ें",
 		"mobile.team_bridge.attachment.attached_summary": "{count, plural, one {# चित्र जोड़ा गया} other {# चित्र जोड़े गए}}",
 		"mobile.team_bridge.attachment.cannot_send": "भेज नहीं सकते",
@@ -16324,8 +16446,12 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.alert.details_hide": "Скрыть подробности",
 		"mobile.team_bridge.alert.details_show": "Показать подробности",
 		"mobile.team_bridge.alert.details_show_all": "{count, plural, one {Показать всё оповещение и # метку} few {Показать всё оповещение и # метки} many {Показать всё оповещение и # меток} other {Показать всё оповещение и # метки}}",
+		"mobile.team_bridge.alert.details_show_all_details": "{count, plural, one {Show full alert & # detail} other {Show full alert & # details}}",
 		"mobile.team_bridge.alert.details_show_body": "Показать всё оповещение",
+		"mobile.team_bridge.alert.details_show_body_and_visuals": "{count, plural, one {Show full alert & # visual} other {Show full alert & # visuals}}",
+		"mobile.team_bridge.alert.details_show_details": "{count, plural, one {Show # detail} other {Show # details}}",
 		"mobile.team_bridge.alert.details_show_labels": "{count, plural, one {Показать # метку} few {Показать # метки} many {Показать # меток} other {Показать # метки}}",
+		"mobile.team_bridge.alert.details_show_visuals": "{count, plural, one {Show # more visual} other {Show # more visuals}}",
 		"mobile.team_bridge.alert.fire_count": "{count, plural, one {Сработало # раз} few {Сработало # раза} many {Сработало # раз} other {Сработало # раза}}",
 		"mobile.team_bridge.alert.group_count": "{total, plural, one {# оповещение} few {# оповещения} many {# оповещений} other {# оповещения}}, устранено: {resolved}",
 		"mobile.team_bridge.alert.holder_for_owner": "{holder} от имени {owner}",
@@ -16342,6 +16468,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.alert.taken_by": "{state, select, waiting {{who} ждёт одобрения} escalated {Эскалировано: {who} не успел вовремя} other {Взял: {who}}}",
 		"mobile.team_bridge.alert.test_badge": "Тест",
 		"mobile.team_bridge.alert.unclaimed": "Никто ещё не взял это оповещение",
+		"mobile.team_bridge.alert.visual_bar_showing_top": "Showing top {shown} of {total}",
+		"mobile.team_bridge.alert.visual_bar_summary": "{title}: {count, plural, one {# item} other {# items}}",
+		"mobile.team_bridge.alert.visual_breach_critical": "Critical",
+		"mobile.team_bridge.alert.visual_breach_warning": "Warning",
+		"mobile.team_bridge.alert.visual_current_label": "Current",
+		"mobile.team_bridge.alert.visual_off_scale": "{label} (off scale)",
+		"mobile.team_bridge.alert.visual_point_position": "{index} of {count}",
+		"mobile.team_bridge.alert.visual_series_summary": "{title}: {points, plural, one {# point} other {# points}}",
+		"mobile.team_bridge.alert.visual_threshold_crit": "Crit {value}",
+		"mobile.team_bridge.alert.visual_threshold_summary": "{title}: {summary}",
+		"mobile.team_bridge.alert.visual_threshold_target": "Target {value}",
+		"mobile.team_bridge.alert.visual_threshold_warn": "Warn {value}",
+		"mobile.team_bridge.alert.visual_window": "Window {window}",
 		"mobile.team_bridge.attachment.add": "Добавить изображение",
 		"mobile.team_bridge.attachment.attached_summary": "{count, plural, one {Прикреплено # изображение} few {Прикреплено # изображения} many {Прикреплено # изображений} other {Прикреплено # изображения}}",
 		"mobile.team_bridge.attachment.cannot_send": "Нельзя отправить",
@@ -18214,8 +18353,12 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.alert.details_hide": "تفصیلات چھپائیں",
 		"mobile.team_bridge.alert.details_show": "تفصیلات دکھائیں",
 		"mobile.team_bridge.alert.details_show_all": "{count, plural, one {مکمل الرٹ اور # لیبل دکھائیں} other {مکمل الرٹ اور # لیبلز دکھائیں}}",
+		"mobile.team_bridge.alert.details_show_all_details": "{count, plural, one {Show full alert & # detail} other {Show full alert & # details}}",
 		"mobile.team_bridge.alert.details_show_body": "مکمل الرٹ دکھائیں",
+		"mobile.team_bridge.alert.details_show_body_and_visuals": "{count, plural, one {Show full alert & # visual} other {Show full alert & # visuals}}",
+		"mobile.team_bridge.alert.details_show_details": "{count, plural, one {Show # detail} other {Show # details}}",
 		"mobile.team_bridge.alert.details_show_labels": "{count, plural, one {# لیبل دکھائیں} other {# لیبلز دکھائیں}}",
+		"mobile.team_bridge.alert.details_show_visuals": "{count, plural, one {Show # more visual} other {Show # more visuals}}",
 		"mobile.team_bridge.alert.fire_count": "{count, plural, one {# بار فعال ہوا} other {# بار فعال ہوا}}",
 		"mobile.team_bridge.alert.group_count": "{total, plural, one {# الرٹ} other {# الرٹس}}، حل شدہ: {resolved}",
 		"mobile.team_bridge.alert.holder_for_owner": "{owner} کی طرف سے {holder}",
@@ -18232,6 +18375,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.alert.taken_by": "{state, select, waiting {{who} منظوری کا انتظار کر رہا ہے} escalated {آگے بڑھایا گیا: {who} وقت پر مکمل نہیں کر سکا} other {لیا گیا: {who}}}",
 		"mobile.team_bridge.alert.test_badge": "ٹیسٹ",
 		"mobile.team_bridge.alert.unclaimed": "کسی جواب دہندہ نے یہ الرٹ نہیں لیا",
+		"mobile.team_bridge.alert.visual_bar_showing_top": "Showing top {shown} of {total}",
+		"mobile.team_bridge.alert.visual_bar_summary": "{title}: {count, plural, one {# item} other {# items}}",
+		"mobile.team_bridge.alert.visual_breach_critical": "Critical",
+		"mobile.team_bridge.alert.visual_breach_warning": "Warning",
+		"mobile.team_bridge.alert.visual_current_label": "Current",
+		"mobile.team_bridge.alert.visual_off_scale": "{label} (off scale)",
+		"mobile.team_bridge.alert.visual_point_position": "{index} of {count}",
+		"mobile.team_bridge.alert.visual_series_summary": "{title}: {points, plural, one {# point} other {# points}}",
+		"mobile.team_bridge.alert.visual_threshold_crit": "Crit {value}",
+		"mobile.team_bridge.alert.visual_threshold_summary": "{title}: {summary}",
+		"mobile.team_bridge.alert.visual_threshold_target": "Target {value}",
+		"mobile.team_bridge.alert.visual_threshold_warn": "Warn {value}",
+		"mobile.team_bridge.alert.visual_window": "Window {window}",
 		"mobile.team_bridge.attachment.add": "تصویر شامل کریں",
 		"mobile.team_bridge.attachment.attached_summary": "{count, plural, one {# تصویر شامل کی گئی} other {# تصاویر شامل کی گئیں}}",
 		"mobile.team_bridge.attachment.cannot_send": "بھیج نہیں سکتے",
@@ -20104,8 +20260,12 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.alert.details_hide": "Ẩn chi tiết",
 		"mobile.team_bridge.alert.details_show": "Hiện chi tiết",
 		"mobile.team_bridge.alert.details_show_all": "{count, plural, other {Hiện toàn bộ cảnh báo và # nhãn}}",
+		"mobile.team_bridge.alert.details_show_all_details": "{count, plural, one {Show full alert & # detail} other {Show full alert & # details}}",
 		"mobile.team_bridge.alert.details_show_body": "Hiện toàn bộ cảnh báo",
+		"mobile.team_bridge.alert.details_show_body_and_visuals": "{count, plural, one {Show full alert & # visual} other {Show full alert & # visuals}}",
+		"mobile.team_bridge.alert.details_show_details": "{count, plural, one {Show # detail} other {Show # details}}",
 		"mobile.team_bridge.alert.details_show_labels": "{count, plural, other {Hiện # nhãn}}",
+		"mobile.team_bridge.alert.details_show_visuals": "{count, plural, one {Show # more visual} other {Show # more visuals}}",
 		"mobile.team_bridge.alert.fire_count": "{count, plural, other {Đã kích hoạt # lần}}",
 		"mobile.team_bridge.alert.group_count": "{total, plural, other {# cảnh báo}}, {resolved} đã khắc phục",
 		"mobile.team_bridge.alert.holder_for_owner": "{holder} thay cho {owner}",
@@ -20122,6 +20282,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.alert.taken_by": "{state, select, waiting {{who} đang chờ phê duyệt} escalated {Đã chuyển cấp: {who} không hoàn thành kịp} other {Đã nhận: {who}}}",
 		"mobile.team_bridge.alert.test_badge": "Thử nghiệm",
 		"mobile.team_bridge.alert.unclaimed": "Chưa có ai nhận cảnh báo này",
+		"mobile.team_bridge.alert.visual_bar_showing_top": "Showing top {shown} of {total}",
+		"mobile.team_bridge.alert.visual_bar_summary": "{title}: {count, plural, one {# item} other {# items}}",
+		"mobile.team_bridge.alert.visual_breach_critical": "Critical",
+		"mobile.team_bridge.alert.visual_breach_warning": "Warning",
+		"mobile.team_bridge.alert.visual_current_label": "Current",
+		"mobile.team_bridge.alert.visual_off_scale": "{label} (off scale)",
+		"mobile.team_bridge.alert.visual_point_position": "{index} of {count}",
+		"mobile.team_bridge.alert.visual_series_summary": "{title}: {points, plural, one {# point} other {# points}}",
+		"mobile.team_bridge.alert.visual_threshold_crit": "Crit {value}",
+		"mobile.team_bridge.alert.visual_threshold_summary": "{title}: {summary}",
+		"mobile.team_bridge.alert.visual_threshold_target": "Target {value}",
+		"mobile.team_bridge.alert.visual_threshold_warn": "Warn {value}",
+		"mobile.team_bridge.alert.visual_window": "Window {window}",
 		"mobile.team_bridge.attachment.add": "Thêm hình ảnh",
 		"mobile.team_bridge.attachment.attached_summary": "{count, plural, other {Đã đính kèm # hình ảnh}}",
 		"mobile.team_bridge.attachment.cannot_send": "Không thể gửi",
@@ -21994,8 +22167,12 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.alert.details_hide": "收起详情",
 		"mobile.team_bridge.alert.details_show": "显示详情",
 		"mobile.team_bridge.alert.details_show_all": "{count, plural, other {显示完整告警及#个标签}}",
+		"mobile.team_bridge.alert.details_show_all_details": "{count, plural, one {Show full alert & # detail} other {Show full alert & # details}}",
 		"mobile.team_bridge.alert.details_show_body": "显示完整告警",
+		"mobile.team_bridge.alert.details_show_body_and_visuals": "{count, plural, one {Show full alert & # visual} other {Show full alert & # visuals}}",
+		"mobile.team_bridge.alert.details_show_details": "{count, plural, one {Show # detail} other {Show # details}}",
 		"mobile.team_bridge.alert.details_show_labels": "{count, plural, other {显示#个标签}}",
+		"mobile.team_bridge.alert.details_show_visuals": "{count, plural, one {Show # more visual} other {Show # more visuals}}",
 		"mobile.team_bridge.alert.fire_count": "{count, plural, other {已触发#次}}",
 		"mobile.team_bridge.alert.group_count": "{total, plural, other {#条告警}}，已恢复{resolved}条",
 		"mobile.team_bridge.alert.holder_for_owner": "{holder}（代表{owner}）",
@@ -22012,6 +22189,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.alert.taken_by": "{state, select, waiting {{who}正在等待批准} escalated {已升级：{who}未能及时完成} other {已认领：{who}}}",
 		"mobile.team_bridge.alert.test_badge": "测试",
 		"mobile.team_bridge.alert.unclaimed": "尚无响应者认领此告警",
+		"mobile.team_bridge.alert.visual_bar_showing_top": "Showing top {shown} of {total}",
+		"mobile.team_bridge.alert.visual_bar_summary": "{title}: {count, plural, one {# item} other {# items}}",
+		"mobile.team_bridge.alert.visual_breach_critical": "Critical",
+		"mobile.team_bridge.alert.visual_breach_warning": "Warning",
+		"mobile.team_bridge.alert.visual_current_label": "Current",
+		"mobile.team_bridge.alert.visual_off_scale": "{label} (off scale)",
+		"mobile.team_bridge.alert.visual_point_position": "{index} of {count}",
+		"mobile.team_bridge.alert.visual_series_summary": "{title}: {points, plural, one {# point} other {# points}}",
+		"mobile.team_bridge.alert.visual_threshold_crit": "Crit {value}",
+		"mobile.team_bridge.alert.visual_threshold_summary": "{title}: {summary}",
+		"mobile.team_bridge.alert.visual_threshold_target": "Target {value}",
+		"mobile.team_bridge.alert.visual_threshold_warn": "Warn {value}",
+		"mobile.team_bridge.alert.visual_window": "Window {window}",
 		"mobile.team_bridge.attachment.add": "添加图片",
 		"mobile.team_bridge.attachment.attached_summary": "{count, plural, other {已附加 # 张图片}}",
 		"mobile.team_bridge.attachment.cannot_send": "无法发送",

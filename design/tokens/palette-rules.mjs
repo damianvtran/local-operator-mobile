@@ -250,6 +250,17 @@ export const CONTROLS = [
 	{ id: "alert/warning", fill: "warning-wash", border: "warning-border", ink: "ink" },
 	{ id: "alert/notice", fill: "surface", border: "hairline-strong", ink: "ink", boundary: false },
 
+	/* Team Bridge alert visuals (Phase 2) drawn directly on the alert card's
+	   `surface` ground (never nested inside `sunken`). The horizontal bullet
+	   gauge track uses a `sunken` fill whose edge against `surface` is 1.14:1,
+	   so its 1px `border-control` outline is mandatory to clear SC 1.4.11 (3:1).
+	   Active rule-only condition chips carry semantic borders; resolved/neutral
+	   rule chips are static indicators (exempt boundary, ink asserted). */
+	{ id: "alert-visual/gauge-track", fill: "sunken", border: "border-control", ink: "ink", grounds: ["surface"] },
+	{ id: "alert-visual/condition-danger", fill: "danger-wash", border: "danger-border", ink: "danger", grounds: ["surface"] },
+	{ id: "alert-visual/condition-warning", fill: "warning-wash", border: "warning-border", ink: "warning", grounds: ["surface"] },
+	{ id: "alert-visual/condition-neutral", fill: "sunken", border: "hairline", ink: "ink", boundary: false, grounds: ["surface"] },
+
 	/* Toast, segmented control, skeleton. */
 	{ id: "toast", fill: "elevated", border: "hairline", ink: "ink", boundary: false },
 	{ id: "segmented/track", fill: "sunken", border: null, ink: "ink-muted", boundary: false },
