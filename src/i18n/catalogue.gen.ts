@@ -395,7 +395,6 @@ export type CatalogueKey =
 	| "mobile.composer_input.voice.mic_setup"
 	| "mobile.composer_input.voice.mic_setup_hint"
 	| "mobile.composer_input.voice.recording"
-	| "mobile.composer_input.voice.retry"
 	| "mobile.composer_input.voice.send_now"
 	| "mobile.composer_input.voice.sending"
 	| "mobile.composer_input.voice.setup_needed"
@@ -2318,7 +2317,6 @@ export type NoParamKey =
 	| "mobile.composer_input.voice.mic_setup"
 	| "mobile.composer_input.voice.mic_setup_hint"
 	| "mobile.composer_input.voice.recording"
-	| "mobile.composer_input.voice.retry"
 	| "mobile.composer_input.voice.send_now"
 	| "mobile.composer_input.voice.sending"
 	| "mobile.composer_input.voice.setup_needed"
@@ -3971,7 +3969,6 @@ export type MessageParams = {
 	"mobile.composer_input.voice.mic_setup": NoParams;
 	"mobile.composer_input.voice.mic_setup_hint": NoParams;
 	"mobile.composer_input.voice.recording": NoParams;
-	"mobile.composer_input.voice.retry": NoParams;
 	"mobile.composer_input.voice.send_now": NoParams;
 	"mobile.composer_input.voice.sending": NoParams;
 	"mobile.composer_input.voice.setup_needed": NoParams;
@@ -5972,7 +5969,6 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.composer_input.voice.mic_setup": "Voice input isn’t set up",
 	"mobile.composer_input.voice.mic_setup_hint": "Explains how to turn on voice input",
 	"mobile.composer_input.voice.recording": "Recording",
-	"mobile.composer_input.voice.retry": "Retry",
 	"mobile.composer_input.voice.send_now": "Finish and send",
 	"mobile.composer_input.voice.sending": "Transcribing, then sending",
 	"mobile.composer_input.voice.setup_needed": "Set up speech-to-text on your computer.",
@@ -7958,7 +7954,6 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.composer_input.voice.mic_setup": { role: "button", note: "Accessible name of the composer's mic when the computer has no speech-to-text configured. Screen readers only; no final full stop." },
 	"mobile.composer_input.voice.mic_setup_hint": { role: "button", note: "Accessibility hint for the mic in its not-set-up state: what a tap does (shows how to turn voice input on). No final full stop." },
 	"mobile.composer_input.voice.recording": { role: "status", note: "Accessible label of the waveform and clock group while a voice take is recording. Read by screen readers; not drawn as a word. No final full stop." },
-	"mobile.composer_input.voice.retry": { role: "button", note: "Short text action trailing the composer's red line \"Couldn’t transcribe that. Try again.\" after a voice take failed to transcribe. Sends the SAME recording to be transcribed again; it does not start a new recording. One word where the language allows; no final full stop." },
 	"mobile.composer_input.voice.send_now": { role: "button", note: "Accessible name of the ↑ shown while recording: stops the recording, transcribes it and sends the draft with the words as one message. No final full stop." },
 	"mobile.composer_input.voice.sending": { role: "status", note: "Accessible name of the ↑ after it was pressed, while the words are transcribed before the message is sent. Not pressable. No final full stop." },
 	"mobile.composer_input.voice.setup_needed": { role: "status", note: "Status line under the composer after the reader taps the mic on a computer with no speech-to-text configured. Transcription runs on the computer, so the fix is there, not on the phone. Keep it short: it must fit two lines beside nothing at 320 pt and 200 % text. Full sentence with final full stop." },
@@ -9958,7 +9953,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.mic_setup": "La entrada de voz no está configurada",
 		"mobile.composer_input.voice.mic_setup_hint": "Explica cómo activar la entrada de voz",
 		"mobile.composer_input.voice.recording": "Grabando",
-		"mobile.composer_input.voice.retry": "Reintentar",
 		"mobile.composer_input.voice.send_now": "Terminar y enviar",
 		"mobile.composer_input.voice.sending": "Transcribiendo y enviando",
 		"mobile.composer_input.voice.setup_needed": "Configura la conversión de voz a texto en tu máquina.",
@@ -11942,7 +11936,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.mic_setup": "La saisie vocale n’est pas configurée",
 		"mobile.composer_input.voice.mic_setup_hint": "Explique comment activer la saisie vocale",
 		"mobile.composer_input.voice.recording": "Enregistrement",
-		"mobile.composer_input.voice.retry": "Réessayer",
 		"mobile.composer_input.voice.send_now": "Terminer et envoyer",
 		"mobile.composer_input.voice.sending": "Transcription puis envoi",
 		"mobile.composer_input.voice.setup_needed": "Configurez la reconnaissance vocale sur votre ordinateur.",
@@ -13926,7 +13919,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.mic_setup": "वॉइस इनपुट सेट नहीं है",
 		"mobile.composer_input.voice.mic_setup_hint": "वॉइस इनपुट चालू करने का तरीका बताता है",
 		"mobile.composer_input.voice.recording": "रिकॉर्डिंग हो रही है",
-		"mobile.composer_input.voice.retry": "फिर से कोशिश करें",
 		"mobile.composer_input.voice.send_now": "पूरा करें और भेजें",
 		"mobile.composer_input.voice.sending": "लिखकर भेजा जा रहा है",
 		"mobile.composer_input.voice.setup_needed": "अपने कंप्यूटर पर स्पीच-टू-टेक्स्ट सेट करें।",
@@ -15910,7 +15902,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.mic_setup": "Голосовой ввод не настроен",
 		"mobile.composer_input.voice.mic_setup_hint": "Объясняет, как включить голосовой ввод",
 		"mobile.composer_input.voice.recording": "Запись",
-		"mobile.composer_input.voice.retry": "Повторить",
 		"mobile.composer_input.voice.send_now": "Завершить и отправить",
 		"mobile.composer_input.voice.sending": "Расшифровка и отправка",
 		"mobile.composer_input.voice.setup_needed": "Настройте распознавание речи на компьютере.",
@@ -17894,7 +17885,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.mic_setup": "آواز سے ان پٹ سیٹ اپ نہیں ہے",
 		"mobile.composer_input.voice.mic_setup_hint": "آواز سے ان پٹ آن کرنے کا طریقہ بتاتا ہے",
 		"mobile.composer_input.voice.recording": "ریکارڈنگ جاری ہے",
-		"mobile.composer_input.voice.retry": "دوبارہ کوشش کریں",
 		"mobile.composer_input.voice.send_now": "ختم کریں اور بھیجیں",
 		"mobile.composer_input.voice.sending": "تحریر کر کے بھیجا جا رہا ہے",
 		"mobile.composer_input.voice.setup_needed": "اپنے کمپیوٹر پر اسپیچ ٹو ٹیکسٹ سیٹ اپ کریں۔",
@@ -19878,7 +19868,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.mic_setup": "Chưa thiết lập nhập bằng giọng nói",
 		"mobile.composer_input.voice.mic_setup_hint": "Giải thích cách bật nhập bằng giọng nói",
 		"mobile.composer_input.voice.recording": "Đang ghi âm",
-		"mobile.composer_input.voice.retry": "Thử lại",
 		"mobile.composer_input.voice.send_now": "Hoàn tất và gửi",
 		"mobile.composer_input.voice.sending": "Đang chép lời rồi gửi",
 		"mobile.composer_input.voice.setup_needed": "Hãy thiết lập chuyển giọng nói thành văn bản trên máy tính.",
@@ -21862,7 +21851,6 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.mic_setup": "语音输入尚未设置",
 		"mobile.composer_input.voice.mic_setup_hint": "说明如何开启语音输入",
 		"mobile.composer_input.voice.recording": "正在录音",
-		"mobile.composer_input.voice.retry": "重试",
 		"mobile.composer_input.voice.send_now": "完成并发送",
 		"mobile.composer_input.voice.sending": "正在转写并发送",
 		"mobile.composer_input.voice.setup_needed": "请在电脑上设置语音转文字。",

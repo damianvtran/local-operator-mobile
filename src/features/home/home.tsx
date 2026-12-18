@@ -102,10 +102,7 @@ import type { LiveTeamOwner } from "@/features/session/live-team";
 import { heldTimer } from "@/features/session/resume-hold";
 import { deviceOnline } from "@/features/session/runtime";
 import { useCameraVisit } from "@/features/session/use-camera-visit";
-import {
-	useHomeDictation,
-	useReleaseOrphanedTake,
-} from "@/features/session/use-dictation";
+import { useHomeDictation } from "@/features/session/use-dictation";
 import { ConversationsPane } from "@/features/sessions/conversations-pane";
 import { sessionTargetOf } from "@/features/sessions/session-navigation";
 import { useOpenTopLevel } from "@/features/sessions/top-level-navigation";
@@ -1024,9 +1021,6 @@ export default function Home({
 			!startup.snapshot.saving?.length;
 		startup.send(() => {
 			onAccepted?.();
-			/* The failure line leaves with the draft it sat under, so its held take
-			 * goes too (the effect below would catch it a render later). */
-			voice.releaseTake();
 			// A photo-limit notice describes the draft that just left; the session
 			// composer clears it at its own send (`use-composer.ts`). Admission is
 			// where the draft is emptied, so a refused tap keeps notice and draft.
@@ -1051,14 +1045,7 @@ export default function Home({
 		draft,
 		setDraft,
 		onError: setComposerError,
-		/* Retry pressed, or the hold released: the transcription line goes, unless
-		 *  a different error has replaced it. */
-		onRetryEnded: (sentence) =>
-			setComposerError((current) => (current === sentence ? null : current)),
 	});
-	/* Attach, paste and a new draft all hide the failure line with
-	 *  `setComposerError`; a take held for its Retry goes with the line. */
-	useReleaseOrphanedTake(voice, composerError);
 	/* The reader's OWN draft writes — typing and a suggestion pick — end a resting
 	 *  mic line (#323). A pick fills exactly the empty draft a failed start leaves,
 	 *  so it must not keep the line under the text (round 3). The transcript
@@ -1396,11 +1383,7 @@ export default function Home({
 					onDismissError={
 						(unconfirmed || startup.snapshot.error == null) &&
 						composerError !== null
-							? () => {
-									/* Dismissing the failure line lets its held take go. */
-									voice.releaseTake();
-									setComposerError(null);
-								}
+							? () => setComposerError(null)
 							: undefined
 					}
 					queuedCount={startup.snapshot.queue.length}

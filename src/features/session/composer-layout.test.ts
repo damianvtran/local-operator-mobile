@@ -700,8 +700,7 @@ describe("the composer's failure notice is one borderless block (visual audit D6
 		expect(notice).not.toMatch(/border-danger-border|bg-danger-wash/);
 		expect(notice).not.toContain("<Button");
 		expect(notice).not.toContain('variant="outline"');
-		/* Retry, Dismiss, the attach Dismiss, and the held take's Retry. */
-		expect(notice.match(/<NoticeAction\b/g) ?? []).toHaveLength(4);
+		expect(notice.match(/<NoticeAction\b/g) ?? []).toHaveLength(3);
 		/* Nowhere else in the extras either: the two red boxes are gone. */
 		expect(code).not.toContain(
 			"rounded-sm border border-danger-border bg-danger-wash px-3 py-2",
@@ -783,30 +782,6 @@ describe("the composer's failure notice is one borderless block (visual audit D6
 		);
 	});
 
-	/* A failed transcription holds its take for a Retry (`use-dictation.ts`): the
-	 *  button lives on THAT error line, in the notice's own action style, and only
-	 *  while that exact line is the one shown. */
-	it("offers Retry on the failed-transcription line only while its held take is that line", () => {
-		const shown = code.slice(code.indexOf("const voiceRetryShown ="));
-		expect(shown.slice(0, shown.indexOf(";"))).toMatch(
-			/voice\.retryAvailable && feedback\.errorText !== null && feedback\.errorText === voice\.retrySentence/,
-		);
-		const action = notice.slice(notice.indexOf("const voiceRetry ="));
-		expect(action).toContain("<NoticeAction");
-		expect(action).toContain('t("mobile.composer_input.voice.retry")');
-		expect(action).toContain("onPress={voice.retry}");
-		expect(action).toContain("testID={CONTROL.composerRetryTranscription}");
-		const errorRow = notice.slice(
-			notice.indexOf("{feedback.errorText !== null ? ("),
-		);
-		expect(errorRow).toContain("{noticePlan.lead ? null : voiceRetry}");
-		expect(errorRow.indexOf("voiceRetry}")).toBeLessThan(
-			errorRow.indexOf("noticeDismiss}"),
-		);
-		/* Its width joins the action plan, so the sentence keeps its minimum. */
-		expect(code).toContain("...(voiceRetryShown ? [voiceRetryWidth] : [])");
-	});
-
 	/* QA #211 round 4 Q7 and its English twin. Wrapping an action UNDER its
 	 *  sentence kept the sentence readable and lost the action: at 320x568 /
 	 *  200 % the extras scroller is 143 px tall, the French Retry landed at
@@ -842,14 +817,6 @@ describe("the composer's failure notice is one borderless block (visual audit D6
 				noticeActionPlan({ column: 320, sentenceMin: 64, actions: [35, 82] }),
 			).toEqual({ lead: false, rows: 1 });
 		});
-		/* Designer round 1, D1: Retry (68.69) and Dismiss (95.92) at column 250.
-		 *  Each alone leaves the sentence 169 / 142 (> 128), but both inline leave
-		 *  250 - 12 - 68.69 - 12 - 95.92 = 61.4 < 128, so the actions lead. */
-		it("two actions that each fit beside the sentence but not together lead", () => {
-			expect(250 - 12 - 68.69).toBeGreaterThanOrEqual(128);
-			expect(250 - 12 - 95.92).toBeGreaterThanOrEqual(128);
-			expect(at320([68.69, 95.92])).toEqual({ lead: true, rows: 1 });
-		});
 		it("does not flip before it has measured, and reports no rows with no action", () => {
 			expect(at320([])).toEqual({ lead: false, rows: 0 });
 			expect(at320([0, 164])).toEqual({ lead: false, rows: 1 });
@@ -859,7 +826,7 @@ describe("the composer's failure notice is one borderless block (visual audit D6
 		});
 		it("is one decision for the whole notice, from widths the layout cannot change", () => {
 			expect(notice).toContain(
-				'{noticePlan.lead ? ( <View className="flex-row flex-wrap justify-end gap-x-3"> {noticeRetry} {voiceRetry} {noticeDismiss} </View> ) : null}',
+				'{noticePlan.lead ? ( <View className="flex-row flex-wrap justify-end gap-x-3"> {noticeRetry} {noticeDismiss} </View> ) : null}',
 			);
 			/* The leading row is the first thing in the sentence column. */
 			expect(notice.indexOf("{noticePlan.lead ? ( <View")).toBeLessThan(

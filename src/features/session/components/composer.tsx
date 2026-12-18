@@ -1710,22 +1710,11 @@ export const Composer = ({
 	const noticeSentenceMin = Math.round(NOTICE_SENTENCE_MIN * effectiveScale);
 	const [retryWidth, setRetryWidth] = useState(0);
 	const [dismissWidth, setDismissWidth] = useState(0);
-	const [voiceRetryWidth, setVoiceRetryWidth] = useState(0);
-	/* Retry on the failed-transcription line. Offered only while that exact line
-	 * is the error shown: the take is held for it (`use-dictation.ts`), and a
-	 * different error that replaced it must not sprout a button for a take it is
-	 * not about. */
-	const voiceRetryShown =
-		voice !== null &&
-		voice.retryAvailable &&
-		feedback.errorText !== null &&
-		feedback.errorText === voice.retrySentence;
 	const noticePlan = noticeActionPlan({
 		column: contentWidth > 0 ? contentWidth - NOTICE_GLYPH_COLUMN_PT : 0,
 		sentenceMin: noticeSentenceMin,
 		actions: [
 			...(feedback.retainedText !== null ? [retryWidth] : []),
-			...(voiceRetryShown ? [voiceRetryWidth] : []),
 			...(feedback.errorText !== null && onDismissError ? [dismissWidth] : []),
 			...(infoText !== null && onDismissAttachNotice ? [dismissWidth] : []),
 		],
@@ -1920,16 +1909,6 @@ export const Composer = ({
 	 *  the scroller kept its offset and Retry, on the first row, sat above the
 	 *  fold of what was left. New or removed sentences are new content; where
 	 *  the reader had scrolled the old one says nothing about it. */
-	const voiceRetry =
-		voiceRetryShown && voice !== null ? (
-			<NoticeAction
-				label={t("mobile.composer_input.voice.retry")}
-				accessibilityLabel={t("mobile.composer_input.voice.retry")}
-				onPress={voice.retry}
-				onWidth={setVoiceRetryWidth}
-				testID={CONTROL.composerRetryTranscription}
-			/>
-		) : null;
 	const extrasScrollRef = useRef<ScrollView | null>(null);
 	const noticeKey = `${feedback.retainedText ?? ""}|${feedback.errorText ?? ""}|${infoText ?? ""}`;
 	useEffect(() => {
@@ -1982,7 +1961,6 @@ export const Composer = ({
 					{noticePlan.lead ? (
 						<View className="flex-row flex-wrap justify-end gap-x-3">
 							{noticeRetry}
-							{voiceRetry}
 							{noticeDismiss}
 						</View>
 					) : null}
@@ -2026,7 +2004,6 @@ export const Composer = ({
 							>
 								{feedback.errorText}
 							</Text>
-							{noticePlan.lead ? null : voiceRetry}
 							{noticePlan.lead ? null : noticeDismiss}
 						</View>
 					) : null}

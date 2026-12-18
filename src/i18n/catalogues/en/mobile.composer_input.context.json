@@ -119,10 +119,6 @@
 		"role": "status",
 		"note": "Accessible label of the group shown while a voice take is being turned into text. Read by screen readers; not drawn as a word. No final full stop."
 	},
-	"mobile.composer_input.voice.retry": {
-		"role": "button",
-		"note": "Short text action trailing the composer's red line \"Couldn’t transcribe that. Try again.\" after a voice take failed to transcribe. Sends the SAME recording to be transcribed again; it does not start a new recording. One word where the language allows; no final full stop."
-	},
 	"mobile.composer_input.draft_cleared": {
 		"role": "status",
 		"note": "Short line shown inside the empty message field for 5 seconds after the reader cleared their draft, beside the Undo action. No final full stop."

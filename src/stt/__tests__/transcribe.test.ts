@@ -51,38 +51,29 @@ describe("transcribeOutcome", () => {
 	it("refuses a malformed success instead of coercing it to ''", () => {
 		expect(transcribeOutcome(200, "not json")).toEqual({
 			kind: "failed",
-			retryable: true,
 			sentence: STT_COPY.malformed,
 		});
 		expect(transcribeOutcome(200, JSON.stringify({ path: "p" }))).toEqual({
 			kind: "failed",
-			retryable: true,
 			sentence: STT_COPY.malformed,
 		});
 		expect(
 			transcribeOutcome(200, JSON.stringify({ text: 42, path: "p" })),
-		).toEqual({
-			kind: "failed",
-			sentence: STT_COPY.malformed,
-			retryable: true,
-		});
+		).toEqual({ kind: "failed", sentence: STT_COPY.malformed });
 	});
 
 	it("prefers the daemon's own sentence for 413/422/402/503/500", () => {
 		const body = (sentence: string) => JSON.stringify({ error: sentence });
 		expect(transcribeOutcome(413, body("too big"))).toEqual({
 			kind: "failed",
-			retryable: false,
 			sentence: "too big",
 		});
 		expect(transcribeOutcome(422, body("bad mime"))).toEqual({
 			kind: "failed",
-			retryable: false,
 			sentence: "bad mime",
 		});
 		expect(transcribeOutcome(402, body("out of credit"))).toEqual({
 			kind: "failed",
-			retryable: false,
 			sentence: "out of credit",
 		});
 		expect(
@@ -95,12 +86,10 @@ describe("transcribeOutcome", () => {
 			),
 		).toEqual({
 			kind: "failed",
-			retryable: false,
 			sentence: "Voice input isn't available on this machine.",
 		});
 		expect(transcribeOutcome(500, body("boom"))).toEqual({
 			kind: "failed",
-			retryable: true,
 			sentence: "boom",
 		});
 	});
@@ -108,22 +97,18 @@ describe("transcribeOutcome", () => {
 	it("falls back to app copy when a refusal body carries no sentence", () => {
 		expect(transcribeOutcome(413, "")).toEqual({
 			kind: "failed",
-			retryable: false,
 			sentence: STT_COPY.tooLarge,
 		});
 		expect(transcribeOutcome(422, "<html>")).toEqual({
 			kind: "failed",
-			retryable: false,
 			sentence: STT_COPY.badAudio,
 		});
 		expect(transcribeOutcome(503, "{}")).toEqual({
 			kind: "failed",
-			retryable: false,
 			sentence: STT_COPY.unavailable,
 		});
 		expect(transcribeOutcome(500, "")).toEqual({
 			kind: "failed",
-			retryable: true,
 			sentence: STT_COPY.failed,
 		});
 	});
@@ -133,10 +118,9 @@ describe("transcribeOutcome", () => {
 		 * 502 to the retry sentence because the body is upstream text. */
 		expect(
 			transcribeOutcome(502, JSON.stringify({ error: "upstream said: 429" })),
-		).toEqual({ kind: "failed", sentence: STT_COPY.retry, retryable: true });
+		).toEqual({ kind: "failed", sentence: STT_COPY.retry });
 		expect(transcribeOutcome(502, "gateway timeout")).toEqual({
 			kind: "failed",
-			retryable: true,
 			sentence: STT_COPY.retry,
 		});
 	});
@@ -366,7 +350,6 @@ describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
 				),
 			).toEqual({
 				kind: "failed",
-				retryable: false,
 				code: "isolation_unacknowledged",
 				sentence: STT_COPY.isolationUnacknowledged,
 			});
@@ -384,7 +367,6 @@ describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
 			),
 		).toEqual({
 			kind: "failed",
-			retryable: true,
 			code: "isolation_unavailable",
 			sentence: STT_COPY.isolationUnavailable,
 		});
@@ -401,7 +383,6 @@ describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
 			),
 		).toEqual({
 			kind: "failed",
-			retryable: false,
 			code: "personal_auth_required",
 			sentence: STT_COPY.personalAuthRequired,
 		});
@@ -429,7 +410,6 @@ describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
 				transcribeOutcome(status, JSON.stringify({ code, error: "raw" })),
 			).toEqual({
 				kind: "failed",
-				retryable: false,
 				code,
 				sentence,
 			});
@@ -446,51 +426,8 @@ describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
 			),
 		).toEqual({
 			kind: "failed",
-			retryable: false,
 			code: "personal_auth_required",
 			sentence: STT_COPY.personalAuthRequired,
 		});
-	});
-});
-
-describe("which failures can be retried from the held take", () => {
-	const retryable = (status: number, body: string): boolean | undefined => {
-		const outcome = transcribeOutcome(status, body);
-		return outcome.kind === "failed" ? outcome.retryable : undefined;
-	};
-	const code = (c: string) => JSON.stringify({ code: c });
-
-	it("retries a transient fault: 500, 502, an unknown status, a malformed 200, isolation_unavailable", () => {
-		expect(retryable(500, "")).toBe(true);
-		expect(retryable(500, JSON.stringify({ error: "boom" }))).toBe(true);
-		expect(retryable(502, "gateway timeout")).toBe(true);
-		expect(retryable(504, "")).toBe(true);
-		expect(retryable(418, "{}")).toBe(true);
-		expect(retryable(200, "not json")).toBe(true);
-		expect(retryable(200, JSON.stringify({ text: 42 }))).toBe(true);
-		expect(retryable(503, code("isolation_unavailable"))).toBe(true);
-	});
-
-	it("never retries a refusal a re-send would repeat: 413, 422, 402, 403, plain 503", () => {
-		expect(retryable(413, "")).toBe(false);
-		expect(retryable(422, "")).toBe(false);
-		expect(retryable(402, "")).toBe(false);
-		expect(retryable(403, "")).toBe(false);
-		expect(retryable(403, code("personal_auth_required"))).toBe(false);
-		expect(retryable(503, "{}")).toBe(false);
-		expect(retryable(503, JSON.stringify({ error: "not set up" }))).toBe(false);
-	});
-
-	it("never retries a set-up or consent state: every other Voice Lock code", () => {
-		for (const c of [
-			"isolation_unacknowledged",
-			"voice_profile_not_found",
-			"voice_profile_recalibration_required",
-			"audio_duration_exceeded",
-			"speaker_isolation_unsupported_provider",
-			"speaker_isolation_unsupported_model",
-		])
-			expect(retryable(400, code(c)), c).toBe(false);
-		expect(retryable(502, code("isolation_unacknowledged"))).toBe(false);
 	});
 });
