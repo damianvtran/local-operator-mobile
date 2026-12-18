@@ -737,6 +737,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"« Urgent » is the French word for the arrival banner's priority tag, spelled as in English, matching mobile.asks.urgent; identical spelling is a genuine cognate, not an English fallback.",
 		"mobile.asks.arrival.announce":
 			"Placeholder-only template `{title}. {question}`: both arguments are already-localized banner text and the agent's own words, and the separating full stop is the same in French; there is no prose to translate.",
+		"mobile.asks.summary.chip":
+			"« Q » is the French abbreviation of « question » (Q1, Q2), spelled as in English; the template is `Q{number} · {answer}` with a number and the reader's own answer, so identical spelling is the correct French abbreviation, not an English fallback.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
 		"mobile.team_bridge.crossing.member_with_org":
