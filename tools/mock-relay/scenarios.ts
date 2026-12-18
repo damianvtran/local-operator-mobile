@@ -5128,6 +5128,50 @@ export function buildScenarios(fix: FixtureCorpus): ScenarioRegistry {
 			]),
 	);
 
+	add(
+		"supplement-inline-image",
+		"A recorded Markdown image between headings, served by the authenticated supplement file route (no capture cell yet).",
+		[],
+		() => {
+			const world = supplementWorld([
+				{
+					...supplementBeat("done_empty"),
+					job: "inline-image-job",
+					version: 1,
+					files: [
+						{
+							path: "artifacts/guide.png",
+							name: "guide.png",
+							kind: "image",
+							size_bytes: 68,
+							mtime: 0,
+							why: "linked_in_answer",
+							linked_in_answer: true,
+							pinned: true,
+						},
+					],
+					files_more: 0,
+					more: [],
+					components: [],
+					sounds: [],
+					withheld: [],
+				},
+			]);
+			const projection = Object.values(world.projections ?? {})[0];
+			if (projection === undefined)
+				throw new Error("supplement-inline-image needs a projection");
+			projection.cwd = "/workspace";
+			const answer = projection.transcript.find(
+				(row) => row.id === SUPPLEMENT_ANCHOR,
+			);
+			if (answer === undefined)
+				throw new Error("supplement-inline-image needs its anchored answer");
+			answer.text =
+				"## Before\n\n![Guide](/workspace/artifacts/guide.png)\n\n### After";
+			return world;
+		},
+	);
+
 	/* Highlights deliverables (the highlights contract's row shape, ADDITIVE to
 	   the vendored C0 rows, which predate it and stay byte-exact): two written
 	   sounds in the two-column grid, a written video tile beside the callouts,

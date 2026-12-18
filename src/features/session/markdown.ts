@@ -42,6 +42,7 @@ export type Block =
 			unterminated?: true;
 	  }
 	| { kind: "heading"; level: number; text: string }
+	| { kind: "image"; alt: string; src: string }
 	| {
 			kind: "list";
 			ordered: boolean;
@@ -196,17 +197,21 @@ export const parseMarkdown = (
 	// Only settled assistant prose gets a binding. Never cache a row id by
 	// text: a revision with identical Markdown owns an independent list.
 	taskAt?: (line: number) => ChecklistMarker | undefined,
+	// Renderer hosts without a recorded-image resolver retain the legacy inline
+	// reading; the pure parser defaults to the complete standalone-image grammar.
+	imageBlocks = true,
 ): Block[] => {
+	const cacheKey = `${imageBlocks ? "image" : "legacy"}\n${text}`;
 	const cacheable =
 		taskAt === undefined &&
 		checkpoint === undefined &&
 		blockStart === undefined &&
 		text.length <= MARKDOWN_CACHE_MAX_LEN;
 	if (cacheable) {
-		const hit = markdownCache.get(text);
+		const hit = markdownCache.get(cacheKey);
 		if (hit !== undefined) {
 			markdownCache.delete(text);
-			markdownCache.set(text, hit);
+			markdownCache.set(cacheKey, hit);
 			return hit;
 		}
 	}
@@ -262,6 +267,14 @@ export const parseMarkdown = (
 					: { kind: "code", language, lines: body, unterminated: true },
 			);
 			continue;
+		}
+		if (imageBlocks) {
+			const image = parseStandaloneImage(line);
+			if (image !== null) {
+				blocks.push({ kind: "image", ...image });
+				index += 1;
+				continue;
+			}
 		}
 		const heading = HEADING.exec(line);
 		if (heading) {
@@ -362,6 +375,7 @@ export const parseMarkdown = (
 				BULLET.test(next) ||
 				ORDERED.test(next) ||
 				QUOTE.test(next) ||
+				(imageBlocks && parseStandaloneImage(next) !== null) ||
 				// A table opening mid-paragraph ends the paragraph. Without this the pipe
 				// lines below a sentence would be eaten into it and the table would never
 				// reach the branch above — the exact "renders as its own source" defect.
@@ -385,7 +399,7 @@ export const parseMarkdown = (
 			const oldest = markdownCache.keys().next().value;
 			if (oldest !== undefined) markdownCache.delete(oldest);
 		}
-		markdownCache.set(text, blocks);
+		markdownCache.set(cacheKey, blocks);
 	}
 	return blocks;
 };
@@ -796,6 +810,29 @@ export const parseInline = (text: string): InlineSpan[] => {
 	return spans;
 };
 
+/**
+ * A complete image occupying one source line. The balanced delimiter indexes are
+ * the same ones used by links, so parentheses, angle destinations and escapes do
+ * not get a second, subtly different grammar. Partial streaming source stays a
+ * paragraph and can become an image on a later frame.
+ */
+export function parseStandaloneImage(
+	line: string,
+): { alt: string; src: string } | null {
+	if (!line.startsWith("![")) return null;
+	const pairs = inlinePairs(line);
+	const labelEnd = pairs.brackets.get(1);
+	if (labelEnd === undefined || line[labelEnd + 1] !== "(") return null;
+	const end = pairs.parentheses.get(labelEnd + 1);
+	if (end !== line.length - 1) return null;
+	const src = pairs.destination(labelEnd + 2, end);
+	if (src === undefined) return null;
+	const alt = parseInline(line.slice(2, labelEnd))
+		.map((span) => span.text)
+		.join("");
+	return { alt, src };
+}
+
 /* ------------------------------------------------------------------- pricing */
 
 /**
@@ -1098,6 +1135,8 @@ export const blocksPlainText = (blocks: readonly Block[]): string => {
 							return `${indent}${marker} ${inline(item)}`;
 						})
 						.join("\n");
+				case "image":
+					return block.alt;
 				case "table":
 					return [block.header, ...block.rows]
 						.map((row) => row.map(inline).join("\t"))

@@ -55,8 +55,8 @@ export type TranscriptImageProps = {
 	entryId: string;
 	/** The image-block index within that entry. */
 	index: number;
-	/** The MIME type the wire reported. */
-	mimeType: string;
+	/** The MIME type the wire reported, when the host already knows it. */
+	mimeType?: string;
 	/** Resolves the image as a source the view opens (a cache file on native, a
 	 *  Blob object URL on web), or `null` when the relay no longer has it.
 	 *  Injected so this component never holds a client. Its IDENTITY is the
@@ -82,6 +82,10 @@ export type TranscriptImageProps = {
 	/** Compact 56 pt height for collapsed tool-group read-image preview strips;
 	 *  defaults to the full 160 pt inline transcript frame. */
 	compact?: boolean;
+	/** Optional Markdown alt text, exposed on the open control and failure state. */
+	alt?: string;
+	/** Host-specific honest failure copy; defaults to the shared unavailable sentence. */
+	missingText?: string;
 };
 
 /** The frame's edge class for where it sits (see `onBubble`). Exported so a
@@ -104,8 +108,11 @@ export const TranscriptImage = ({
 	testID,
 	onBubble = false,
 	compact = false,
+	alt,
+	missingText,
 }: TranscriptImageProps) => {
 	const missingIconColor = useTokenColor("ink-dim");
+	const unavailable = missingText ?? t("mobile.session.image_gallery.missing");
 	const { image, uri, missing, onError, onAspectRatio } = useTranscriptImage(
 		load,
 		entryId,
@@ -167,7 +174,11 @@ export const TranscriptImage = ({
 			{uri !== null ? (
 				<Pressable
 					accessibilityRole={ROLE.button}
-					accessibilityLabel={t("mobile.session.image_gallery.open")}
+					accessibilityLabel={
+						alt
+							? `${alt} — ${t("mobile.session.image_gallery.open")}`
+							: t("mobile.session.image_gallery.open")
+					}
 					onPress={openGallery}
 					className="flex-1 web:focus-visible:outline web:focus-visible:outline-2 web:focus-visible:-outline-offset-2 web:focus-visible:outline-accent"
 				>
@@ -196,7 +207,7 @@ export const TranscriptImage = ({
 					<View
 						className="flex-1 items-center justify-center bg-sunken"
 						accessible
-						accessibilityLabel={t("mobile.session.image_gallery.missing")}
+						accessibilityLabel={unavailable}
 					>
 						<ImageOff size={18} strokeWidth={1.75} color={missingIconColor} />
 					</View>
@@ -206,7 +217,7 @@ export const TranscriptImage = ({
 							className="text-center text-meta text-ink-dim"
 							numberOfLines={3}
 						>
-							{t("mobile.session.image_gallery.missing")}
+							{unavailable}
 						</Text>
 					</View>
 				)

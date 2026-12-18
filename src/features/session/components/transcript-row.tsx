@@ -3,6 +3,7 @@ import {
 	memo,
 	type RefObject,
 	useContext,
+	useMemo,
 	useRef,
 	useSyncExternalStore,
 } from "react";
@@ -21,10 +22,12 @@ import {
 } from "@/features/session/components/collapsed-row";
 import { ImageGenCard } from "@/features/session/components/imagegen-card";
 import { Markdown } from "@/features/session/components/markdown";
+import type { MarkdownImageContext } from "@/features/session/components/markdown-image";
 import {
 	SelectableLeafText,
 	SelectableMessage,
 } from "@/features/session/components/selectable-message";
+import type { SupplementClient } from "@/features/session/components/supplement-block";
 import {
 	type EntryDetailsLoader,
 	ToolRow,
@@ -71,6 +74,7 @@ import {
 import type { ReplyQuoteOpen } from "@/features/session/reply-quote-open";
 import { SessionChipDrawnContext } from "@/features/session/session-chip-host";
 import { StreamArrivalContext } from "@/features/session/stream-arrival";
+import type { SupplementBeat } from "@/features/session/supplements";
 import {
 	USER_BUBBLE_FRAME_CLASS,
 	userBubbleFill,
@@ -138,6 +142,11 @@ export type TranscriptRowProps = {
 		entryId: string,
 		index: number,
 	) => Promise<import("@/relay").ImageBytes>;
+	/** Recorded-image authority for the session assistant row only. */
+	sessionId?: string;
+	cwd?: string;
+	beat?: SupplementBeat;
+	supplementClient?: SupplementClient;
 	/** Opens a subagent's own view, for a `subagent_message` row. */
 	onOpenAgent?: (jobId: string) => void;
 	/** Opens the full-screen player for a video artifact a generation row
@@ -279,11 +288,13 @@ function AssistantMarkdown({
 	text,
 	assistantParts,
 	streaming,
+	imageContext,
 }: {
 	messageId?: string;
 	text: string;
 	assistantParts: React.ComponentProps<typeof Markdown>["assistantParts"];
 	streaming: boolean;
+	imageContext?: MarkdownImageContext;
 }) {
 	const slot = useContext(StreamArrivalContext);
 	const motion = () => (streaming ? (slot?.read().motion ?? null) : null);
@@ -302,6 +313,7 @@ function AssistantMarkdown({
 				streaming={streaming}
 				arrival={live?.arrival ?? null}
 				motion={live?.motion ?? null}
+				imageContext={imageContext}
 			/>
 		</SessionChipDrawnContext.Provider>
 	);
@@ -313,6 +325,10 @@ const TranscriptRowBody = ({
 	streaming = false,
 	reportable = false,
 	loadImage,
+	sessionId,
+	cwd,
+	beat,
+	supplementClient,
 	onOpenAgent,
 	onOpenVideo,
 	loadBridgeBody,
@@ -325,6 +341,17 @@ const TranscriptRowBody = ({
 	condensed = false,
 }: TranscriptRowProps) => {
 	const kind = classifyEntry(entry);
+	const imageContext = useMemo<MarkdownImageContext | undefined>(() => {
+		if (kind !== "assistant" || sessionId === undefined || cwd === undefined)
+			return undefined;
+		return {
+			sessionId,
+			messageId: entry.id,
+			cwd,
+			beat,
+			client: supplementClient,
+		};
+	}, [beat, cwd, entry.id, kind, sessionId, supplementClient]);
 	const testID = transcriptRowTestID(entry);
 	/* `GroupInsetContext` is `0` for top-level standalone rows and `> 0` when
 	 *  expanded inside a `TurnBar` or `QuietGroupBar`: standalone peer, hub,
@@ -623,6 +650,7 @@ const TranscriptRowBody = ({
 					text={entry.text}
 					assistantParts={entry[LIVE_INLINE_UI]}
 					streaming={streaming}
+					imageContext={imageContext}
 				/>
 				{/* An answer can carry inline images (a pasted chart, a returned
 				 *  screenshot) exactly as a prompt can; without this strip they were

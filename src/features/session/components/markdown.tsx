@@ -1,9 +1,11 @@
 // biome-ignore-all lint/suspicious/noArrayIndexKey: every list in this file is regenerated from the same source on each render (a parsed string, a diff, a todo phase), so position IS the identity — the case React's own key docs exempt. A content-derived key would be recomputed every frame to produce the same value.
 import * as Clipboard from "expo-clipboard";
 import {
+	lazy,
 	memo,
 	type ReactNode,
 	type RefObject,
+	Suspense,
 	useCallback,
 	useContext,
 	useEffect,
@@ -39,6 +41,7 @@ import {
 	inlineUiData,
 	inlineUiPlainText,
 } from "@/features/session/components/inline-ui-preview";
+import type { MarkdownImageContext } from "@/features/session/components/markdown-image";
 import {
 	type HostSelection,
 	SelectableMessage,
@@ -129,6 +132,14 @@ import { cx } from "@/ui/variants";
  *  traces" — is that ratio; with the trace on `trace` 13 (`tool-row.tsx`) it is
  *  now the relay's 1.08x (review round 1, m1). */
 const MESSAGE_BODY_CLASS = "text-body-read text-ink";
+// Keep the native image adapter out of Markdown hosts that never opt into
+// recorded images; the leaf loads only when an image block actually renders.
+const MarkdownImage = lazy(async () => {
+	const { MarkdownImage: Component } = await import(
+		"@/features/session/components/markdown-image"
+	);
+	return { default: Component };
+});
 const CARRIAGE_RETURN = /\r\n?/g;
 /* Leaf selectability comes from `useTextSelection().leafSelectable`: the
  *  platform policy (`text-selection.ts` has the why), except a host-driven
@@ -1078,6 +1089,7 @@ export const Markdown = memo(function Markdown({
 	streaming = false,
 	arrival = null,
 	motion = null,
+	imageContext,
 }: {
 	messageId?: string;
 	text: string;
@@ -1088,7 +1100,11 @@ export const Markdown = memo(function Markdown({
 	streaming?: boolean;
 	arrival?: StreamArrival | null;
 	motion?: object | null;
+	/** Only the session assistant row supplies this; other Markdown hosts keep
+	 *  the legacy inline reading of standalone image syntax. */
+	imageContext?: MarkdownImageContext;
 }) {
+	const imageBlocks = imageContext !== undefined;
 	// The sidecar's prose and widget positions belong to a different source
 	// from the legacy `text` that arrival tracks. Never use its offsets or
 	// opacity wrappers for widgets: a stream settle must leave the figure,
@@ -1105,14 +1121,25 @@ export const Markdown = memo(function Markdown({
 		// against all prose in the authenticated envelope, not the fallback.
 		let nextLine = 0;
 		const parse = (source: string) => {
-			if (!markers?.size) return parseMarkdown(source);
+			if (!markers?.size)
+				return parseMarkdown(
+					source,
+					undefined,
+					undefined,
+					undefined,
+					imageBlocks,
+				);
 			// Normalize only after slicing the wire projection at its UTF-16
 			// widget offsets. The parser and marker index count the same lines.
 			const normalized = source.replace(CARRIAGE_RETURN, "\n");
 			const first = nextLine;
 			nextLine += normalized.split("\n").length - 1;
-			return parseMarkdown(normalized, undefined, undefined, (i) =>
-				markers.get(first + i),
+			return parseMarkdown(
+				normalized,
+				undefined,
+				undefined,
+				(i) => markers.get(first + i),
+				imageBlocks,
 			);
 		};
 		return (
@@ -1122,7 +1149,7 @@ export const Markdown = memo(function Markdown({
 					: [{ kind: "inline-ui", data: inlineUiData(part.value), partIndex }],
 			) ?? parse(text)
 		);
-	}, [assistantParts, messageId, streaming, text]);
+	}, [assistantParts, imageBlocks, messageId, streaming, text]);
 	/* PACED REVEAL (native, legacy `text` only). The answer is held back and
 	 * released a word at a time (`use-paced-text.ts`), here, inside the one
 	 * message that is streaming. Off for the sidecar's rich parts (their blocks
@@ -1145,8 +1172,10 @@ export const Markdown = memo(function Markdown({
 	const previous = useRef<MarkdownFrame | null>(null);
 	const old = previous.current;
 	const source = useMemo(
-		() => rich ?? parseMarkdownFrame(shownText, streaming, previous.current),
-		[rich, streaming, shownText],
+		() =>
+			rich ??
+			parseMarkdownFrame(shownText, streaming, previous.current, imageBlocks),
+		[imageBlocks, rich, streaming, shownText],
 	);
 	const frame = Array.isArray(source) ? null : source;
 	useLayoutEffect(() => {
@@ -1182,7 +1211,15 @@ export const Markdown = memo(function Markdown({
 				? // Copy and select-all read what the stream DELIVERED, not the
 					// ≤300 ms of it still being paced in.
 					blocksPlainText(
-						shownText === text ? source.blocks : parseMarkdown(text),
+						shownText === text
+							? source.blocks
+							: parseMarkdown(
+									text,
+									undefined,
+									undefined,
+									undefined,
+									imageBlocks,
+								),
 					)
 				: source
 						.map((block) =>
@@ -1191,7 +1228,7 @@ export const Markdown = memo(function Markdown({
 								: blocksPlainText([block]),
 						)
 						.join("\n\n"),
-		[source, shownText, text],
+		[imageBlocks, source, shownText, text],
 	);
 	return (
 		/* The whole answer is ONE selection surface, so a drag can run across
@@ -1243,6 +1280,8 @@ export const Markdown = memo(function Markdown({
 							motion={frame ? motion : null}
 							// Only the LAST block can hold the newest words.
 							fade={index === blocks.length - 1 ? pace.fade : null}
+							imageContext={imageContext}
+							blockIndex={index}
 						/>
 					);
 				})}
@@ -1257,12 +1296,16 @@ const MarkdownBlock = memo(function MarkdownBlock({
 	birth,
 	motion,
 	fade,
+	imageContext,
+	blockIndex,
 }: {
 	block: Block;
 	appendFrom: string | undefined;
 	birth: object | null;
 	motion: object | null;
 	fade: readonly FadeRun[] | null;
+	imageContext: MarkdownImageContext | undefined;
+	blockIndex: number;
 }) {
 	return (
 		<StreamBlock
@@ -1272,7 +1315,13 @@ const MarkdownBlock = memo(function MarkdownBlock({
 				block.kind === "code" ? CODE_CARD_INITIAL_OPACITY : undefined
 			}
 		>
-			<BlockBody block={block} appendFrom={appendFrom} fade={fade} />
+			<BlockBody
+				block={block}
+				appendFrom={appendFrom}
+				fade={fade}
+				imageContext={imageContext}
+				blockIndex={blockIndex}
+			/>
 		</StreamBlock>
 	);
 });
@@ -1401,10 +1450,14 @@ const BlockBody = memo(function BlockBody({
 	block,
 	appendFrom,
 	fade,
+	imageContext,
+	blockIndex,
 }: {
 	block: Block;
 	appendFrom: string | undefined;
 	fade: readonly FadeRun[] | null;
+	imageContext: MarkdownImageContext | undefined;
+	blockIndex: number;
 }) {
 	switch (block.kind) {
 		case "code": {
@@ -1493,6 +1546,22 @@ const BlockBody = memo(function BlockBody({
 			);
 		case "table":
 			return <Table header={block.header} rows={block.rows} />;
+		case "image":
+			return imageContext ? (
+				<Suspense
+					fallback={
+						<Inline text={block.alt} appendFrom={appendFrom} fade={fade} />
+					}
+				>
+					<MarkdownImage
+						block={block}
+						context={imageContext}
+						index={blockIndex}
+					/>
+				</Suspense>
+			) : (
+				<Inline text={block.alt} appendFrom={appendFrom} fade={fade} />
+			);
 		default:
 			return <Inline text={block.text} appendFrom={appendFrom} fade={fade} />;
 	}
