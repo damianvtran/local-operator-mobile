@@ -207,6 +207,8 @@ import { cx } from "@/ui/variants";
  */
 export type TranscriptListProps = {
 	sessionId: string;
+	/** Host cwd used only to match recorded Markdown image identities. */
+	cwd?: string;
 	/** Never restore or publish a hosted session's position in the account map. */
 	ephemeral?: boolean;
 	entries: TranscriptEntry[];
@@ -456,6 +458,8 @@ const mountedReference = (
 const HISTORY_ANCHOR = { minIndexForVisible: 1 };
 
 interface MeasuredTranscriptItemProps {
+	sessionId: string;
+	cwd: string | undefined;
 	item: TranscriptItem;
 	todo?: InlinePlan;
 	depth: number;
@@ -497,6 +501,8 @@ interface MeasuredTranscriptItemProps {
  * tail row only reconciles the affected row instead of every visible cell.
  */
 const MeasuredTranscriptItem = memo(function MeasuredTranscriptItem({
+	sessionId,
+	cwd,
 	item,
 	todo,
 	depth,
@@ -627,6 +633,10 @@ const MeasuredTranscriptItem = memo(function MeasuredTranscriptItem({
 			<GroupInsetContext.Provider value={depth * GROUP_STEP_PT}>
 				<ChartDataResizeContext.Provider value={markChartResize}>
 					<TranscriptRow
+						sessionId={sessionId}
+						cwd={cwd}
+						beat={beat}
+						supplementClient={supplementClient}
 						todo={todo ? <InlineTodos key={todo.owner} plan={todo} /> : null}
 						entry={item.entry}
 						condensed={item.condensed === true}
@@ -721,6 +731,7 @@ function GapNotice({
 
 export const TranscriptList = ({
 	sessionId,
+	cwd,
 	ephemeral = false,
 	entries,
 	todos,
@@ -2392,6 +2403,8 @@ export const TranscriptList = ({
 				item.kind === "bar" ? segmentAnchors.get(item.turnKey) : undefined;
 			return (
 				<MeasuredTranscriptItem
+					sessionId={sessionId}
+					cwd={cwd}
 					todo={receipts.get(item.id)}
 					item={item}
 					depth={depth}
@@ -2423,6 +2436,8 @@ export const TranscriptList = ({
 			);
 		},
 		[
+			sessionId,
+			cwd,
 			toggleExpansion,
 			rowOpen,
 			toggleRowOpen,

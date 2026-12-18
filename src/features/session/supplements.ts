@@ -99,6 +99,8 @@ export const STEER_TEXT_MAX_CHARS = 500;
  * ------------------------------------------------------------------------- */
 
 export type SupplementFile = {
+	/** Original files[] position; filtering malformed rows must not readdress bytes. */
+	wireIndex: number;
 	/** Session-relative or `~/`-relative, NEVER absolute (memo S-R14). */
 	path: string;
 	name: string;
@@ -178,12 +180,13 @@ function finiteNumber(value: unknown): number | null {
 }
 
 /** One file callout, read field-by-field; a malformed entry is dropped, never guessed. */
-function fileFrom(value: unknown): SupplementFile | null {
+function fileFrom(value: unknown, wireIndex: number): SupplementFile | null {
 	if (!value || typeof value !== "object") return null;
 	const file = value as Record<string, unknown>;
 	const path = typeof file.path === "string" ? file.path : "";
 	if (!path) return null;
 	return {
+		wireIndex,
 		path,
 		name: typeof file.name === "string" ? file.name : "",
 		kind: typeof file.kind === "string" ? file.kind : "",
@@ -197,7 +200,7 @@ function fileFrom(value: unknown): SupplementFile | null {
 export function filesFrom(value: unknown): SupplementFile[] {
 	if (!Array.isArray(value)) return [];
 	return value
-		.map(fileFrom)
+		.map((file, wireIndex) => fileFrom(file, wireIndex))
 		.filter((file): file is SupplementFile => file !== null);
 }
 
@@ -672,9 +675,10 @@ export type FilesSummaryEntry = {
  */
 export function filesSummaryEntries(beat: SupplementBeat): FilesSummaryEntry[] {
 	const entries: FilesSummaryEntry[] = [];
-	beat.files.forEach((file, index) => {
+	beat.files.forEach((file) => {
 		const { name, path } = fileRowParts(file);
-		if (name || path) entries.push({ name: name || path, file, index });
+		if (name || path)
+			entries.push({ name: name || path, file, index: file.wireIndex });
 	});
 	if (beat.filesMore > 0) {
 		for (const item of beat.more.slice(0, beat.filesMore)) {

@@ -1,4 +1,10 @@
-import { act, createElement, type ReactNode, type Ref } from "react";
+import {
+	act,
+	type ComponentProps,
+	createElement,
+	type ReactNode,
+	type Ref,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +29,7 @@ import {
 } from "@/features/session/live-inline-ui";
 import { reuseRows } from "@/features/session/row-identity";
 import { useStreamArrival } from "@/features/session/stream-arrival";
+import { beatFromWire } from "@/features/session/supplements";
 import { t } from "@/i18n";
 import { installDomShim } from "@/testing/dom-shim";
 import { TYPE_STEPS, type TypeStepName } from "@/ui/tokens.gen";
@@ -69,6 +76,7 @@ const host = vi.hoisted(() => ({
 	/* The reader's text-scale preference (`useTextScale().scale`). */
 	scale: 1,
 	platformScale: 1,
+	markdownImageLoads: [] as unknown[],
 }));
 /* The chart's plot is wrapped in `DrawerSwipeClaim`, which imports
  *  gesture-handler at module scope; its Node reduction is the shared one. */
@@ -284,6 +292,15 @@ vi.mock("lucide-react-native", () => ({
 vi.mock("expo-clipboard", () => ({
 	setStringAsync: vi.fn(async () => undefined),
 }));
+vi.mock("@/features/session/components/markdown-image", async () => {
+	const React = await import("react");
+	return {
+		MarkdownImage: (props: { load: unknown }) => {
+			host.markdownImageLoads.push(props.load);
+			return React.createElement("span", null, "synthetic-image-placeholder");
+		},
+	};
+});
 vi.mock("@/ui/appearance", () => ({
 	useTokenColor: () => "#ffffff",
 	useTheme: () => ({ active: { colors: {} }, chart: [], theme: "light" }),
@@ -1791,4 +1808,92 @@ describe("inline code keeps its paragraph's line box (operator report: tight spa
 		expect(chip).not.toBeNull();
 		expect(chip?.[2] ?? "").not.toContain("lineHeight");
 	});
+});
+
+describe("recorded image fallback preserves legacy Markdown", () => {
+	type ImageContext = NonNullable<
+		ComponentProps<typeof Markdown>["imageContext"]
+	>;
+	const context = (
+		loadFile: ReturnType<typeof vi.fn>,
+		capability = true,
+	): ImageContext => {
+		const beat = beatFromWire({
+			anchor: "answer-1",
+			job: "job-1",
+			version: 1,
+			state: "done",
+			files: [{ path: "artifacts/guide.png", kind: "image" }],
+		});
+		if (beat === null) throw new Error("synthetic beat did not parse");
+		return {
+			sessionId: "session-1",
+			messageId: "answer-1",
+			cwd: "/workspace",
+			beat,
+			client: capability
+				? ({ loadFile } as unknown as ImageContext["client"])
+				: undefined,
+		};
+	};
+
+	beforeEach(() => {
+		host.os = "web";
+		host.scale = 1;
+		host.platformScale = 1;
+		host.links = [];
+		host.markdownImageLoads.length = 0;
+	});
+
+	it.each([
+		{
+			kind: "remote",
+			source: "![Guide](https://example.invalid/guide.png)",
+			capability: true,
+		},
+		{
+			kind: "unmatched local",
+			source: "![Guide](/workspace/artifacts/missing.png)",
+			capability: true,
+		},
+		{
+			kind: "missing supplement capability",
+			source: "![Guide](/workspace/artifacts/guide.png)",
+			capability: false,
+		},
+	])(
+		"keeps the base inline rendering for $kind destinations",
+		async ({ source, capability }) => {
+			const loadFile = vi.fn();
+			const imageContext = context(loadFile, capability);
+			host.links = [];
+			const legacy = renderToStaticMarkup(
+				createElement(Markdown, { text: source }),
+			);
+			const legacyLinks = host.links.map((link) => link.label);
+			host.links = [];
+			const head = renderToStaticMarkup(
+				createElement(Markdown, { text: source, imageContext }),
+			);
+			expect(head).toBe(legacy);
+			expect(host.links.map((link) => link.label)).toEqual(legacyLinks);
+			expect(host.markdownImageLoads).toHaveLength(0);
+			expect(loadFile).not.toHaveBeenCalled();
+
+			host.links = [];
+			await withWebMount(async ({ root, container }) => {
+				await act(async () =>
+					root.render(createElement(Markdown, { text: source, imageContext })),
+				);
+				expect(nodeText(container)).toBe("!Guide");
+				expect(host.links.map((link) => link.label)).toEqual(legacyLinks);
+				expect(nodeText(container)).not.toContain("Image no longer available");
+				expect(nodeText(container)).not.toContain(
+					"synthetic-image-placeholder",
+				);
+				expect(host.markdownImageLoads).toHaveLength(0);
+				expect(loadFile).not.toHaveBeenCalled();
+			});
+		},
+	);
 });
