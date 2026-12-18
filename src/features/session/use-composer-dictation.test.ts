@@ -76,6 +76,9 @@ vi.mock("@/stt/recorder", async (importOriginal) => ({
 	}),
 }));
 
+const haptics = vi.hoisted(() => ({ haptic: vi.fn() }));
+vi.mock("@/lib/haptics", () => haptics);
+
 // Native UUID generation belongs to Expo; this Node hook host has no bridge.
 vi.mock("expo-crypto", async () => ({
 	randomUUID: (await import("node:crypto")).randomUUID,
@@ -141,9 +144,11 @@ let composer: ComposerState | null = null;
 function Host({
 	client,
 	initial,
+	streaming = false,
 }: {
 	client: RelayEndpoints;
 	initial: string;
+	streaming?: boolean;
 }) {
 	const [draft, setDraft] = useState(initial);
 	const [images, setImages] = useState<PromptImage[]>([]);
@@ -155,7 +160,7 @@ function Host({
 			fromOrigin: false,
 			reason: "ok",
 		},
-		streaming: false,
+		streaming,
 		ended: false,
 		capabilities: VOICE,
 		editor: { draft, images, setDraft, setImages },
@@ -165,8 +170,14 @@ function Host({
 
 const c = () => composer as ComposerState;
 
-const mount = async (client: RelayEndpoints, initial = "") => {
-	await act(async () => root?.render(createElement(Host, { client, initial })));
+const mount = async (
+	client: RelayEndpoints,
+	initial = "",
+	streaming = false,
+) => {
+	await act(async () =>
+		root?.render(createElement(Host, { client, initial, streaming })),
+	);
 };
 
 /** Lets the hook's awaits (permission, start, upload) run, then flushes renders. */
@@ -185,6 +196,7 @@ const refusedPress = async (permission: MicPermission) => {
 };
 
 beforeEach(() => {
+	haptics.haptic.mockClear();
 	sessions += 1;
 	SID = `s-composer-dictation-${sessions}`;
 	mic.permission = "granted";
@@ -336,6 +348,274 @@ describe("a resting mic line in the session composer (issue #323)", () => {
 		expect(c().voice.status).toBe(DICTATION_OUTCOME_COPY.added);
 		await act(async () => c().setDraft("run the tests twice"));
 		expect(c().voice.status).toBe("");
+	});
+});
+
+describe("send now (↑): stop, transcribe and send as one message", () => {
+	const stub = () => {
+		mic.start = () => ({
+			stop: async () => ({
+				uri: "file:///synthetic/send-now.m4a",
+				name: "send-now.m4a",
+				mimeType: "audio/mp4",
+				durationMs: 1500,
+			}),
+			cancel: async () => undefined,
+			level: () => null,
+		});
+	};
+	const record = async () => {
+		await act(async () => c().voice.press());
+		await settle();
+		expect(c().voice.phase).toBe("recording");
+	};
+
+	it("sends the draft and the words as ONE prompt, and leaves no line", async () => {
+		const { client, commands, transcribe } = fakeClient();
+		transcribe.body = JSON.stringify({ text: "and run it", path: "x" });
+		stub();
+		await mount(client, "build the app");
+		await record();
+		await act(async () => c().voice.finishAndSend());
+		await settle();
+		expect(commands).toHaveLength(1);
+		expect(JSON.stringify(commands[0])).toContain("build the app and run it");
+		expect(c().voice.phase).toBe("idle");
+		expect(c().voice.status).toBe("");
+		/* The take was a send, not a landing in the draft: no flash cue. */
+		expect(c().voice.landedCount).toBe(0);
+	});
+
+	it("is a steer while a turn is running (the relay's own rule)", async () => {
+		const { client, commands, transcribe } = fakeClient();
+		transcribe.body = JSON.stringify({ text: "also stop early", path: "x" });
+		stub();
+		await mount(client, "", true);
+		await record();
+		await act(async () => c().voice.finishAndSend());
+		await settle();
+		expect(commands).toHaveLength(1);
+		expect(commands[0]?.op).toBe("steer");
+	});
+
+	it("upgrades a take that is already transcribing", async () => {
+		const { client, commands, transcribe } = fakeClient();
+		const response = Promise.withResolvers<void>();
+		transcribe.wait = response.promise;
+		transcribe.body = JSON.stringify({ text: "late words", path: "x" });
+		stub();
+		await mount(client);
+		await record();
+		await act(async () => c().voice.press());
+		await settle();
+		expect(c().voice.phase).toBe("transcribing");
+		await act(async () => c().voice.finishAndSend());
+		expect(c().voice.intent).toBe("send");
+		await act(async () => response.resolve());
+		await settle();
+		expect(commands).toHaveLength(1);
+		expect(JSON.stringify(commands[0])).toContain("late words");
+	});
+
+	it("sends nothing, and lands nothing, for an empty transcript", async () => {
+		const { client, commands, transcribe } = fakeClient();
+		transcribe.body = JSON.stringify({ text: "", path: "" });
+		stub();
+		await mount(client, "keep me");
+		await record();
+		await act(async () => c().voice.finishAndSend());
+		await settle();
+		expect(commands).toHaveLength(0);
+		expect(c().draft).toBe("keep me");
+		expect(c().voice.status).toBe(DICTATION_OUTCOME_COPY.empty);
+	});
+
+	it("sends nothing when the transcription fails", async () => {
+		const { client, commands, transcribe } = fakeClient();
+		transcribe.status = 503;
+		transcribe.body = JSON.stringify({ code: "isolation_unavailable" });
+		stub();
+		await mount(client, "keep me");
+		await record();
+		await act(async () => c().voice.finishAndSend());
+		await settle();
+		expect(commands).toHaveLength(0);
+		expect(c().draft).toBe("keep me");
+		expect(c().error).toBe(STT_COPY.isolationUnavailable);
+	});
+
+	it("sends nothing when ✕ discards the take while it is transcribing", async () => {
+		const { client, commands, transcribe } = fakeClient();
+		const response = Promise.withResolvers<void>();
+		transcribe.wait = response.promise;
+		transcribe.body = JSON.stringify({ text: "never", path: "x" });
+		stub();
+		await mount(client, "keep me");
+		await record();
+		await act(async () => c().voice.finishAndSend());
+		await act(async () => c().voice.cancel());
+		await act(async () => response.resolve());
+		await settle();
+		expect(commands).toHaveLength(0);
+		expect(c().draft).toBe("keep me");
+	});
+
+	it("never auto-sends Voice Lock's unfiltered passthrough: it lands as an edit", async () => {
+		const { client, commands, transcribe } = fakeClient();
+		transcribe.body = JSON.stringify({
+			text: "unfiltered note",
+			path: "x",
+			speaker_isolation: {
+				applied: false,
+				mode: "voiceprint",
+				outcome: "degraded_passthrough",
+				degraded: true,
+				background_words_filtered: 0,
+			},
+		});
+		stub();
+		await mount(client);
+		await record();
+		await act(async () => c().voice.finishAndSend());
+		await settle();
+		expect(commands).toHaveLength(0);
+		expect(c().draft).toBe("unfiltered note");
+		expect(c().voice.warning).not.toBeNull();
+		/* Words did land in the draft (for review), so they flash and tick. */
+		expect(c().voice.landedCount).toBe(1);
+		expect(haptics.haptic).toHaveBeenCalledExactlyOnceWith("light");
+	});
+
+	it("ticks once for words that land with ✓", async () => {
+		const { client, transcribe } = fakeClient();
+		transcribe.body = JSON.stringify({ text: "just words", path: "x" });
+		stub();
+		await mount(client);
+		await record();
+		await act(async () => c().voice.press());
+		await settle();
+		expect(c().voice.landedCount).toBe(1);
+		expect(haptics.haptic).toHaveBeenCalledExactlyOnceWith("light");
+	});
+
+	it("a plain ✓ still only lands the words, shows no visible line later, and counts one landing", async () => {
+		const { client, commands, transcribe } = fakeClient();
+		transcribe.body = JSON.stringify({ text: "just words", path: "x" });
+		stub();
+		await mount(client);
+		await record();
+		await act(async () => c().voice.press());
+		await settle();
+		expect(commands).toHaveLength(0);
+		expect(c().draft).toBe("just words");
+		expect(c().voice.landedCount).toBe(1);
+		expect(c().voice.intent).toBe("edit");
+	});
+
+	it("clears a resting line by itself after its time (8 s for a blocked mic)", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			const { client } = fakeClient();
+			await mount(client);
+			await refusedPress("denied");
+			expect(c().voice.status).toBe(DICTATION_OUTCOME_COPY.blocked);
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(8001);
+			});
+			expect(c().voice.status).toBe("");
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});
+
+describe("a failed transcription's error line clears itself", () => {
+	it("after 8 s, and only if it is still the same sentence", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			const { client, transcribe } = fakeClient();
+			transcribe.status = 503;
+			transcribe.body = JSON.stringify({ code: "isolation_unavailable" });
+			mic.start = () => ({
+				stop: async () => ({
+					uri: "file:///synthetic/fail.m4a",
+					name: "fail.m4a",
+					mimeType: "audio/mp4",
+					durationMs: 900,
+				}),
+				cancel: async () => undefined,
+				level: () => null,
+			});
+			await mount(client);
+			await act(async () => c().voice.press());
+			await settle();
+			await act(async () => c().voice.press());
+			await settle();
+			expect(c().error).toBe(STT_COPY.isolationUnavailable);
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(7000);
+			});
+			expect(c().error).toBe(STT_COPY.isolationUnavailable);
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(1500);
+			});
+			expect(c().error).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});
+
+describe("a failed transcription's clearing timer", () => {
+	it("is cancelled when the composer unmounts, not left to fire on a gone hook", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			const { client, transcribe } = fakeClient();
+			transcribe.status = 503;
+			transcribe.body = JSON.stringify({ code: "isolation_unavailable" });
+			mic.start = () => ({
+				stop: async () => ({
+					uri: "file:///synthetic/fail.m4a",
+					name: "fail.m4a",
+					mimeType: "audio/mp4",
+					durationMs: 900,
+				}),
+				cancel: async () => undefined,
+				level: () => null,
+			});
+			await mount(client);
+			await act(async () => c().voice.press());
+			await settle();
+			await act(async () => c().voice.press());
+			await settle();
+			expect(c().error).toBe(STT_COPY.isolationUnavailable);
+			/* Only the error line's own timer is armed at this point (the take is
+			 * over and the outcome line's timers are for settled outcomes). */
+			const before = vi.getTimerCount();
+			await act(async () => root?.render(null));
+			expect(vi.getTimerCount()).toBeLessThan(before);
+			expect(vi.getTimerCount()).toBe(0);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});
+
+describe("Undo after Clear puts back the text and the photos", () => {
+	it("restoreDraft returns exactly what clearUnsentDraft took", async () => {
+		const { client } = fakeClient();
+		await mount(client, "keep this thought");
+		const photo = { mime_type: "image/png", data_b64: "Yg==" };
+		await act(async () => c().addImage(photo));
+		const text = c().draft;
+		const taken = c().images;
+		expect(taken).toEqual([photo]);
+		await act(async () => c().clearUnsentDraft());
+		expect(c().draft).toBe("");
+		expect(c().images).toEqual([]);
+		await act(async () => c().restoreDraft(text, taken));
+		expect(c().draft).toBe("keep this thought");
+		expect(c().images).toEqual([photo]);
 	});
 });
 

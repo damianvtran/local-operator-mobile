@@ -24,5 +24,12 @@
 	"mobile.composer_input.attach.camera_refused": "کیمرے تک رسائی کی اجازت نہیں ملی۔ دوبارہ پوچھے جانے کے لیے تصویر کھینچیں پر ٹیپ کریں۔",
 	"mobile.composer_input.attach.open_settings": "ترتیبات کھولیں",
 	"mobile.composer_input.attach.camera_unavailable": "اس ڈیوائس پر کوئی کیمرا دستیاب نہیں ہے۔",
-	"mobile.composer_input.attach.camera_error": "کیمرا نہیں کھل سکا۔ دوبارہ کوشش کریں۔"
+	"mobile.composer_input.attach.camera_error": "کیمرا نہیں کھل سکا۔ دوبارہ کوشش کریں۔",
+	"mobile.composer_input.voice.send_now": "ختم کریں اور بھیجیں",
+	"mobile.composer_input.voice.sending": "تحریر کر کے بھیجا جا رہا ہے",
+	"mobile.composer_input.voice.recording": "ریکارڈنگ جاری ہے",
+	"mobile.composer_input.voice.transcribing": "تحریر کی جا رہی ہے",
+	"mobile.composer_input.draft_cleared": "مسودہ صاف کر دیا گیا",
+	"mobile.composer_input.undo_clear": "کالعدم کریں",
+	"mobile.composer_input.draft_restored": "مسودہ بحال کر دیا گیا"
 }

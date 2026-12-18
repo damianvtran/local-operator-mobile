@@ -59,15 +59,23 @@ export type DictationOutcome =
 	| "blocked"
 	| "mic-failed";
 
+/** What happens to the words once they land: `edit` appends them to the draft
+ *  (✓), `send` appends them and sends the draft as ONE message (↑). Only a take
+ *  that is recording or transcribing can be `send`; every other state is `edit`,
+ *  so a stale intent never outlives the take that chose it. */
+export type DictationIntent = "edit" | "send";
+
 export interface DictationSnapshot {
 	phase: DictationPhase;
 	/** The resting sentence, once the machine is idle again. */
 	outcome: DictationOutcome | null;
+	intent: DictationIntent;
 }
 
 export const IDLE_DICTATION: DictationSnapshot = {
 	phase: "idle",
 	outcome: null,
+	intent: "edit",
 };
 
 /**
@@ -95,8 +103,17 @@ export type DictationEvent =
 	 *  otherwise the permission could not be asked or the recorder did not start —
 	 *  a different sentence, because only the first is fixed in Settings. */
 	| { type: "mic-refused"; blocked: boolean }
-	/** Stop the recording and transcribe it — the button, or the 120 s cap. */
-	| { type: "stop" }
+	/** Stop the recording and transcribe it — the button, or the 120 s cap. `send`
+	 *  is ↑: transcribe, then send the draft with the words as one message. */
+	| { type: "stop"; send?: boolean }
+	/** ↑ pressed while the take is already being transcribed (or, for a caller that
+	 *  stops by another route, recording): the words will be sent when they land.
+	 *  Ignored in every other phase. */
+	| { type: "send-intent" }
+	/** A resting outcome line has been up for its time (`OUTCOME_LINE`): clear it.
+	 *  The degraded-passthrough banner is the one outcome that stays until an edit
+	 *  or a send. Ignored while a take is live. */
+	| { type: "expire" }
 	/** A transcription ended. `outcome` is what the status row should rest on;
 	 *  `null` for a failure, which the error line states in its own words. */
 	| { type: "settle"; outcome: DictationOutcome | null }
@@ -182,12 +199,18 @@ export function reduceDictation(
 			 * second press must not open a second microphone; while `recording` the
 			 * control morphs to stop and does not come through here at all. */
 			return phase === "idle"
-				? { state: { phase: "starting", outcome: null }, effects: ["open-mic"] }
+				? {
+						state: { phase: "starting", outcome: null, intent: "edit" },
+						effects: ["open-mic"],
+					}
 				: { state, effects: [] };
 
 		case "mic-opened":
 			return phase === "starting"
-				? { state: { phase: "recording", outcome: null }, effects: [] }
+				? {
+						state: { phase: "recording", outcome: null, intent: "edit" },
+						effects: [],
+					}
 				: { state, effects: [] };
 
 		case "mic-refused":
@@ -196,6 +219,7 @@ export function reduceDictation(
 						state: {
 							phase: "idle",
 							outcome: event.blocked ? "blocked" : "mic-failed",
+							intent: "edit",
 						},
 						effects: [],
 					}
@@ -204,14 +228,35 @@ export function reduceDictation(
 		case "stop":
 			return phase === "recording"
 				? {
-						state: { phase: "transcribing", outcome: null },
+						state: {
+							phase: "transcribing",
+							outcome: null,
+							intent: event.send === true ? "send" : "edit",
+						},
 						effects: ["stop-and-transcribe"],
 					}
 				: { state, effects: [] };
 
+		case "send-intent":
+			return phase === "recording" || phase === "transcribing"
+				? { state: { ...state, intent: "send" }, effects: [] }
+				: { state, effects: [] };
+
+		case "expire":
+			/* `added-degraded` is a warning the reader must see until they edit or
+			 * send; every other line is information that times out. */
+			return phase === "idle" &&
+				state.outcome !== null &&
+				state.outcome !== "added-degraded"
+				? { state: IDLE_DICTATION, effects: [] }
+				: { state, effects: [] };
+
 		case "settle":
 			return phase === "transcribing"
-				? { state: { phase: "idle", outcome: event.outcome }, effects: [] }
+				? {
+						state: { phase: "idle", outcome: event.outcome, intent: "edit" },
+						effects: [],
+					}
 				: { state, effects: [] };
 
 		case "cancel": {
@@ -229,7 +274,10 @@ export function reduceDictation(
 
 		case "unavailable":
 			return phase === "idle"
-				? { state: { phase: "idle", outcome: "unavailable" }, effects: [] }
+				? {
+						state: { phase: "idle", outcome: "unavailable", intent: "edit" },
+						effects: [],
+					}
 				: { state, effects: [] };
 
 		case "available":
@@ -253,7 +301,7 @@ export function reduceDictation(
 			if (!live(phase)) return { state: IDLE_DICTATION, effects: [] };
 			/* U2: the send is not a deliberate cancel, so the drop is SAID. */
 			return {
-				state: { phase: "idle", outcome: "discarded" },
+				state: { phase: "idle", outcome: "discarded", intent: "edit" },
 				effects:
 					phase === "transcribing" ? ["abort-request"] : ["discard-recording"],
 			};
@@ -287,6 +335,41 @@ export const DICTATION_OUTCOME_COPY = {
 	"mic-failed":
 		"Couldn’t start recording. Check your microphone and try again.",
 } as const;
+
+/**
+ * How each resting outcome is shown and for how long (design: "nothing
+ * lingering"). `visible` is whether the dock draws the sentence at all (and pins
+ * the card for it); an invisible outcome is still announced, through the hidden
+ * polite live region, so a screen reader hears the same words. `ttlMs` is how
+ * long it rests before the hook sends `expire`; `null` rests until an edit or a
+ * send (the degraded banner, which has a banner of its own).
+ */
+export const OUTCOME_LINE: Record<
+	DictationOutcome,
+	{ visible: boolean; ttlMs: number | null }
+> = {
+	added: { visible: false, ttlMs: 5000 },
+	"added-filtered": { visible: false, ttlMs: 5000 },
+	"added-degraded": { visible: false, ttlMs: null },
+	empty: { visible: true, ttlMs: 5000 },
+	"no-target-speech": { visible: true, ttlMs: 5000 },
+	"insufficient-audio": { visible: true, ttlMs: 5000 },
+	discarded: { visible: true, ttlMs: 5000 },
+	/* Problems the reader has to act on get longer to be read. */
+	unavailable: { visible: true, ttlMs: 8000 },
+	blocked: { visible: true, ttlMs: 8000 },
+	"mic-failed": { visible: true, ttlMs: 8000 },
+};
+
+/** The composer's own error line for a failed transcription clears itself after
+ *  this long, if nothing else has replaced it. */
+export const TRANSCRIBE_ERROR_TTL_MS = 8000;
+
+/** Whether the resting outcome is drawn as a visible line. */
+export const outcomeLineVisible = (state: DictationSnapshot): boolean =>
+	state.phase === "idle" &&
+	state.outcome !== null &&
+	OUTCOME_LINE[state.outcome].visible;
 
 /**
  * The visible warning banner line for a degraded Voice Lock passthrough, or

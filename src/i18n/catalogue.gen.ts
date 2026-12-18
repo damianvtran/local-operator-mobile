@@ -381,17 +381,24 @@ export type CatalogueKey =
 	| "mobile.composer_input.dismiss_error"
 	| "mobile.composer_input.dismiss_error_hint"
 	| "mobile.composer_input.dismiss_retry_prompt"
+	| "mobile.composer_input.draft_cleared"
+	| "mobile.composer_input.draft_restored"
 	| "mobile.composer_input.notice_dismiss"
 	| "mobile.composer_input.notice_retry"
 	| "mobile.composer_input.paste.denied"
 	| "mobile.composer_input.paste.empty_ios"
 	| "mobile.composer_input.paste.image"
 	| "mobile.composer_input.paste.image_hint"
+	| "mobile.composer_input.undo_clear"
 	| "mobile.composer_input.voice.discard"
 	| "mobile.composer_input.voice.finish"
 	| "mobile.composer_input.voice.mic_setup"
 	| "mobile.composer_input.voice.mic_setup_hint"
+	| "mobile.composer_input.voice.recording"
+	| "mobile.composer_input.voice.send_now"
+	| "mobile.composer_input.voice.sending"
 	| "mobile.composer_input.voice.setup_needed"
+	| "mobile.composer_input.voice.transcribing"
 	| "mobile.computers.account_help"
 	| "mobile.computers.account_mismatch"
 	| "mobile.computers.add"
@@ -2296,17 +2303,24 @@ export type NoParamKey =
 	| "mobile.composer_input.dismiss_error"
 	| "mobile.composer_input.dismiss_error_hint"
 	| "mobile.composer_input.dismiss_retry_prompt"
+	| "mobile.composer_input.draft_cleared"
+	| "mobile.composer_input.draft_restored"
 	| "mobile.composer_input.notice_dismiss"
 	| "mobile.composer_input.notice_retry"
 	| "mobile.composer_input.paste.denied"
 	| "mobile.composer_input.paste.empty_ios"
 	| "mobile.composer_input.paste.image"
 	| "mobile.composer_input.paste.image_hint"
+	| "mobile.composer_input.undo_clear"
 	| "mobile.composer_input.voice.discard"
 	| "mobile.composer_input.voice.finish"
 	| "mobile.composer_input.voice.mic_setup"
 	| "mobile.composer_input.voice.mic_setup_hint"
+	| "mobile.composer_input.voice.recording"
+	| "mobile.composer_input.voice.send_now"
+	| "mobile.composer_input.voice.sending"
 	| "mobile.composer_input.voice.setup_needed"
+	| "mobile.composer_input.voice.transcribing"
 	| "mobile.computers.account_help"
 	| "mobile.computers.account_mismatch"
 	| "mobile.computers.add"
@@ -3941,17 +3955,24 @@ export type MessageParams = {
 	"mobile.composer_input.dismiss_error": NoParams;
 	"mobile.composer_input.dismiss_error_hint": NoParams;
 	"mobile.composer_input.dismiss_retry_prompt": NoParams;
+	"mobile.composer_input.draft_cleared": NoParams;
+	"mobile.composer_input.draft_restored": NoParams;
 	"mobile.composer_input.notice_dismiss": NoParams;
 	"mobile.composer_input.notice_retry": NoParams;
 	"mobile.composer_input.paste.denied": NoParams;
 	"mobile.composer_input.paste.empty_ios": NoParams;
 	"mobile.composer_input.paste.image": NoParams;
 	"mobile.composer_input.paste.image_hint": NoParams;
+	"mobile.composer_input.undo_clear": NoParams;
 	"mobile.composer_input.voice.discard": NoParams;
 	"mobile.composer_input.voice.finish": NoParams;
 	"mobile.composer_input.voice.mic_setup": NoParams;
 	"mobile.composer_input.voice.mic_setup_hint": NoParams;
+	"mobile.composer_input.voice.recording": NoParams;
+	"mobile.composer_input.voice.send_now": NoParams;
+	"mobile.composer_input.voice.sending": NoParams;
 	"mobile.composer_input.voice.setup_needed": NoParams;
+	"mobile.composer_input.voice.transcribing": NoParams;
 	"mobile.computers.account_help": NoParams;
 	"mobile.computers.account_mismatch": NoParams;
 	"mobile.computers.add": NoParams;
@@ -5934,17 +5955,24 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.composer_input.dismiss_error": "Dismiss error",
 	"mobile.composer_input.dismiss_error_hint": "Hides this error without changing the draft or delivery status",
 	"mobile.composer_input.dismiss_retry_prompt": "Dismiss retry prompt",
+	"mobile.composer_input.draft_cleared": "Draft cleared",
+	"mobile.composer_input.draft_restored": "Draft restored",
 	"mobile.composer_input.notice_dismiss": "Dismiss",
 	"mobile.composer_input.notice_retry": "Retry",
 	"mobile.composer_input.paste.denied": "Paste wasn’t allowed. Tap the paste button again and choose “Allow Paste”.",
 	"mobile.composer_input.paste.empty_ios": "No image was pasted. Copy an image, then choose “Allow Paste” if asked.",
 	"mobile.composer_input.paste.image": "Paste image",
 	"mobile.composer_input.paste.image_hint": "Attaches the image you copied",
+	"mobile.composer_input.undo_clear": "Undo",
 	"mobile.composer_input.voice.discard": "Discard voice input",
 	"mobile.composer_input.voice.finish": "Finish and transcribe",
 	"mobile.composer_input.voice.mic_setup": "Voice input isn’t set up",
 	"mobile.composer_input.voice.mic_setup_hint": "Explains how to turn on voice input",
+	"mobile.composer_input.voice.recording": "Recording",
+	"mobile.composer_input.voice.send_now": "Finish and send",
+	"mobile.composer_input.voice.sending": "Transcribing, then sending",
 	"mobile.composer_input.voice.setup_needed": "Set up speech-to-text on your computer.",
+	"mobile.composer_input.voice.transcribing": "Transcribing",
 	"mobile.computers.account_help": "Sign in with the account that owns it. If it was removed, choose another computer.",
 	"mobile.computers.account_mismatch": "This computer belongs to another Radient account, or was removed.",
 	"mobile.computers.add": "Add a computer",
@@ -7912,17 +7940,24 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.composer_input.dismiss_error": { role: "button", note: "Presentation-only error dismissal. Does not retry, delete or acknowledge delivery. The accessible name of the dismissal, and also its VISIBLE text action when the error line sits under a retained-instruction sentence, where a bare Dismiss would read as dismissing that sentence. Keep it short; no final full stop." },
 	"mobile.composer_input.dismiss_error_hint": { role: "button", note: "Screen-reader hint for dismissing only an error message. Draft and delivery records are unchanged." },
 	"mobile.composer_input.dismiss_retry_prompt": { role: "button", note: "Accessible name of the X beside Retry earlier instruction after a session turn was interrupted. Hides only the retry button and its dismissal, not the transcript error or any retained delivery warning. Does not retry, cancel a turn, or alter a draft or queue. Use a short imperative; no final full stop." },
+	"mobile.composer_input.draft_cleared": { role: "status", note: "Short line shown inside the empty message field for 5 seconds after the reader cleared their draft, beside the Undo action. No final full stop." },
+	"mobile.composer_input.draft_restored": { role: "status", note: "Announced to screen readers after Undo has put the cleared draft back. No final full stop." },
 	"mobile.composer_input.notice_dismiss": { role: "button", note: "Short text action trailing the error line of the composer's failure notice, shown when that error is the only sentence there. Hides the error line only; it does not retry, delete or acknowledge anything. One word where the language allows; no final full stop." },
 	"mobile.composer_input.notice_retry": { role: "button", note: "Short text action inside the composer's failure notice, trailing the sentence saying an earlier instruction may not have been delivered. Sends that instruction again. One word where the language allows; no final full stop." },
 	"mobile.composer_input.paste.denied": { role: "status", note: "Error line under the composer (iOS only) after the reader pressed the Paste image chip and the system paste prompt was declined (Don't Allow). Says paste was not allowed and that pressing the same paste button again shows the system prompt again, then names the system's Allow Paste button. The quoted button name MUST match the label iOS itself shows on its paste prompt in this locale, verbatim — the reader looks for that exact word on the system dialog, so a paraphrase or a fresh translation sends them looking for a button that does not exist. Full sentences with final full stop." },
 	"mobile.composer_input.paste.empty_ios": { role: "status", note: "Error line under the composer (iOS only) after the reader chose the Paste image ROW in the add-image sheet and no image came back. On iOS an empty clipboard and a declined system paste prompt look the same to the app, so this names both: copy an image first, and choose the system's Allow Paste button if it asks. The quoted button name MUST match the label iOS itself shows on its paste prompt in this locale, verbatim. Full sentences with final full stops." },
 	"mobile.composer_input.paste.image": { role: "button", note: "Visible label of a small chip in the composer that appears when the clipboard holds an image; tapping attaches it. Keep short (two words). No final full stop." },
 	"mobile.composer_input.paste.image_hint": { role: "button", note: "Accessibility hint for the Paste image chip. No final full stop." },
+	"mobile.composer_input.undo_clear": { role: "button", note: "Action beside the 'Draft cleared' line: puts back the cleared text and attachments. One word. No final full stop." },
 	"mobile.composer_input.voice.discard": { role: "button", note: "Accessible name of the ✕ in the recording row: throws the recording away and sends nothing. Distinct from finishing. No final full stop." },
 	"mobile.composer_input.voice.finish": { role: "button", note: "Accessible name of the ✓ in the recording row: stops recording and transcribes it into the draft. No final full stop." },
 	"mobile.composer_input.voice.mic_setup": { role: "button", note: "Accessible name of the composer's mic when the computer has no speech-to-text configured. Screen readers only; no final full stop." },
 	"mobile.composer_input.voice.mic_setup_hint": { role: "button", note: "Accessibility hint for the mic in its not-set-up state: what a tap does (shows how to turn voice input on). No final full stop." },
+	"mobile.composer_input.voice.recording": { role: "status", note: "Accessible label of the waveform and clock group while a voice take is recording. Read by screen readers; not drawn as a word. No final full stop." },
+	"mobile.composer_input.voice.send_now": { role: "button", note: "Accessible name of the ↑ shown while recording: stops the recording, transcribes it and sends the draft with the words as one message. No final full stop." },
+	"mobile.composer_input.voice.sending": { role: "status", note: "Accessible name of the ↑ after it was pressed, while the words are transcribed before the message is sent. Not pressable. No final full stop." },
 	"mobile.composer_input.voice.setup_needed": { role: "status", note: "Status line under the composer after the reader taps the mic on a computer with no speech-to-text configured. Transcription runs on the computer, so the fix is there, not on the phone. Keep it short: it must fit two lines beside nothing at 320 pt and 200 % text. Full sentence with final full stop." },
+	"mobile.composer_input.voice.transcribing": { role: "status", note: "Accessible label of the group shown while a voice take is being turned into text. Read by screen readers; not drawn as a word. No final full stop." },
 	"mobile.computers.account_help": { role: "help", note: "Tunnel connection failure or protected reachability. App response-contract failures stay in-app; only explicit billing/disabled/harness server refusals direct the reader to a concrete console setting. Account404 cannot distinguish another owner from a deleted record; never invent device approval. Technical class names are redacted support data, not translated." },
 	"mobile.computers.account_mismatch": { role: "heading", note: "Tunnel connection failure or protected reachability. App response-contract failures stay in-app; only explicit billing/disabled/harness server refusals direct the reader to a concrete console setting. Account404 cannot distinguish another owner from a deleted record; never invent device approval. Technical class names are redacted support data, not translated." },
 	"mobile.computers.add": { role: "button", note: "Button that starts setting up another computer. Sentence case, no final full stop." },
@@ -9904,17 +9939,24 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.dismiss_error": "Ocultar error",
 		"mobile.composer_input.dismiss_error_hint": "Oculta este error sin cambiar el borrador ni el estado de entrega",
 		"mobile.composer_input.dismiss_retry_prompt": "Ocultar el aviso para reintentar",
+		"mobile.composer_input.draft_cleared": "Borrador borrado",
+		"mobile.composer_input.draft_restored": "Borrador restaurado",
 		"mobile.composer_input.notice_dismiss": "Ocultar",
 		"mobile.composer_input.notice_retry": "Reintentar",
 		"mobile.composer_input.paste.denied": "No se permitió pegar. Toca el botón de pegar otra vez y elige «Permitir pegar».",
 		"mobile.composer_input.paste.empty_ios": "No se pegó ninguna imagen. Copia una imagen y elige «Permitir pegar» si se te pide.",
 		"mobile.composer_input.paste.image": "Pegar imagen",
 		"mobile.composer_input.paste.image_hint": "Adjunta la imagen que copiaste",
+		"mobile.composer_input.undo_clear": "Deshacer",
 		"mobile.composer_input.voice.discard": "Descartar la entrada de voz",
 		"mobile.composer_input.voice.finish": "Terminar y transcribir",
 		"mobile.composer_input.voice.mic_setup": "La entrada de voz no está configurada",
 		"mobile.composer_input.voice.mic_setup_hint": "Explica cómo activar la entrada de voz",
+		"mobile.composer_input.voice.recording": "Grabando",
+		"mobile.composer_input.voice.send_now": "Terminar y enviar",
+		"mobile.composer_input.voice.sending": "Transcribiendo y enviando",
 		"mobile.composer_input.voice.setup_needed": "Configura la conversión de voz a texto en tu máquina.",
+		"mobile.composer_input.voice.transcribing": "Transcribiendo",
 		"mobile.computers.account_help": "Inicia sesión con la cuenta propietaria. Si se eliminó, elige otra máquina.",
 		"mobile.computers.account_mismatch": "Esta máquina pertenece a otra cuenta de Radient o se ha eliminado.",
 		"mobile.computers.add": "Añadir una máquina",
@@ -11880,17 +11922,24 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.dismiss_error": "Masquer l’erreur",
 		"mobile.composer_input.dismiss_error_hint": "Masque cette erreur sans modifier le brouillon ni l’état de livraison",
 		"mobile.composer_input.dismiss_retry_prompt": "Masquer l’invite à réessayer",
+		"mobile.composer_input.draft_cleared": "Brouillon effacé",
+		"mobile.composer_input.draft_restored": "Brouillon restauré",
 		"mobile.composer_input.notice_dismiss": "Masquer",
 		"mobile.composer_input.notice_retry": "Réessayer",
 		"mobile.composer_input.paste.denied": "Le collage n’a pas été autorisé. Touchez de nouveau le bouton Coller et choisissez « Autoriser le collage ».",
 		"mobile.composer_input.paste.empty_ios": "Aucune image n’a été collée. Copiez une image, puis choisissez « Autoriser le collage » si on vous le demande.",
 		"mobile.composer_input.paste.image": "Coller l’image",
 		"mobile.composer_input.paste.image_hint": "Joint l’image que vous avez copiée",
+		"mobile.composer_input.undo_clear": "Annuler",
 		"mobile.composer_input.voice.discard": "Supprimer la saisie vocale",
 		"mobile.composer_input.voice.finish": "Terminer et transcrire",
 		"mobile.composer_input.voice.mic_setup": "La saisie vocale n’est pas configurée",
 		"mobile.composer_input.voice.mic_setup_hint": "Explique comment activer la saisie vocale",
+		"mobile.composer_input.voice.recording": "Enregistrement",
+		"mobile.composer_input.voice.send_now": "Terminer et envoyer",
+		"mobile.composer_input.voice.sending": "Transcription puis envoi",
 		"mobile.composer_input.voice.setup_needed": "Configurez la reconnaissance vocale sur votre ordinateur.",
+		"mobile.composer_input.voice.transcribing": "Transcription",
 		"mobile.computers.account_help": "Connectez-vous avec le compte propriétaire. S’il a été supprimé, choisissez un autre ordinateur.",
 		"mobile.computers.account_mismatch": "Cet ordinateur appartient à un autre compte Radient ou a été supprimé.",
 		"mobile.computers.add": "Ajouter un ordinateur",
@@ -13856,17 +13905,24 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.dismiss_error": "त्रुटि छिपाएँ",
 		"mobile.composer_input.dismiss_error_hint": "ड्राफ़्ट या डिलीवरी की स्थिति बदले बिना यह त्रुटि छिपाता है",
 		"mobile.composer_input.dismiss_retry_prompt": "फिर से प्रयास करने का संकेत छिपाएँ",
+		"mobile.composer_input.draft_cleared": "ड्राफ़्ट मिटाया गया",
+		"mobile.composer_input.draft_restored": "ड्राफ़्ट वापस लाया गया",
 		"mobile.composer_input.notice_dismiss": "छिपाएँ",
 		"mobile.composer_input.notice_retry": "फिर से प्रयास करें",
 		"mobile.composer_input.paste.denied": "पेस्ट करने की अनुमति नहीं मिली। पेस्ट बटन पर फिर से टैप करें और अनुमति दें चुनें।",
 		"mobile.composer_input.paste.empty_ios": "कोई छवि पेस्ट नहीं हुई। एक छवि कॉपी करें, और पूछे जाने पर अनुमति दें चुनें।",
 		"mobile.composer_input.paste.image": "छवि चिपकाएँ",
 		"mobile.composer_input.paste.image_hint": "आपकी कॉपी की गई छवि संलग्न करता है",
+		"mobile.composer_input.undo_clear": "पहले जैसा करें",
 		"mobile.composer_input.voice.discard": "वॉइस इनपुट हटाएँ",
 		"mobile.composer_input.voice.finish": "पूरा करें और लिखें",
 		"mobile.composer_input.voice.mic_setup": "वॉइस इनपुट सेट नहीं है",
 		"mobile.composer_input.voice.mic_setup_hint": "वॉइस इनपुट चालू करने का तरीका बताता है",
+		"mobile.composer_input.voice.recording": "रिकॉर्डिंग हो रही है",
+		"mobile.composer_input.voice.send_now": "पूरा करें और भेजें",
+		"mobile.composer_input.voice.sending": "लिखकर भेजा जा रहा है",
 		"mobile.composer_input.voice.setup_needed": "अपने कंप्यूटर पर स्पीच-टू-टेक्स्ट सेट करें।",
+		"mobile.composer_input.voice.transcribing": "लिखा जा रहा है",
 		"mobile.computers.account_help": "इसके मालिक के खाते से साइन इन करें। अगर इसे हटा दिया गया है, तो दूसरा कंप्यूटर चुनें।",
 		"mobile.computers.account_mismatch": "यह कंप्यूटर किसी दूसरे Radient खाते का है या हटा दिया गया है।",
 		"mobile.computers.add": "कंप्यूटर जोड़ें",
@@ -15832,17 +15888,24 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.dismiss_error": "Скрыть ошибку",
 		"mobile.composer_input.dismiss_error_hint": "Скрывает ошибку, не изменяя черновик или статус доставки",
 		"mobile.composer_input.dismiss_retry_prompt": "Скрыть предложение повторить попытку",
+		"mobile.composer_input.draft_cleared": "Черновик очищен",
+		"mobile.composer_input.draft_restored": "Черновик восстановлен",
 		"mobile.composer_input.notice_dismiss": "Скрыть",
 		"mobile.composer_input.notice_retry": "Повторить",
 		"mobile.composer_input.paste.denied": "Вставка не разрешена. Нажмите кнопку вставки ещё раз и выберите «Разрешить вставку».",
 		"mobile.composer_input.paste.empty_ios": "Изображение не вставлено. Скопируйте изображение и при запросе выберите «Разрешить вставку».",
 		"mobile.composer_input.paste.image": "Вставить изображение",
 		"mobile.composer_input.paste.image_hint": "Прикрепляет скопированное вами изображение",
+		"mobile.composer_input.undo_clear": "Отменить",
 		"mobile.composer_input.voice.discard": "Отменить голосовой ввод",
 		"mobile.composer_input.voice.finish": "Завершить и расшифровать",
 		"mobile.composer_input.voice.mic_setup": "Голосовой ввод не настроен",
 		"mobile.composer_input.voice.mic_setup_hint": "Объясняет, как включить голосовой ввод",
+		"mobile.composer_input.voice.recording": "Запись",
+		"mobile.composer_input.voice.send_now": "Завершить и отправить",
+		"mobile.composer_input.voice.sending": "Расшифровка и отправка",
 		"mobile.composer_input.voice.setup_needed": "Настройте распознавание речи на компьютере.",
+		"mobile.composer_input.voice.transcribing": "Расшифровка",
 		"mobile.computers.account_help": "Войдите в аккаунт владельца. Если компьютер удалён, выберите другой.",
 		"mobile.computers.account_mismatch": "Этот компьютер принадлежит другому аккаунту Radient или был удалён.",
 		"mobile.computers.add": "Добавить компьютер",
@@ -17808,17 +17871,24 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.dismiss_error": "خرابی چھپائیں",
 		"mobile.composer_input.dismiss_error_hint": "مسودہ یا ترسیل کی حیثیت بدلے بغیر یہ خرابی چھپاتا ہے",
 		"mobile.composer_input.dismiss_retry_prompt": "دوبارہ کوشش کی پیشکش چھپائیں",
+		"mobile.composer_input.draft_cleared": "مسودہ صاف کر دیا گیا",
+		"mobile.composer_input.draft_restored": "مسودہ بحال کر دیا گیا",
 		"mobile.composer_input.notice_dismiss": "چھپائیں",
 		"mobile.composer_input.notice_retry": "دوبارہ کوشش کریں",
 		"mobile.composer_input.paste.denied": "پیسٹ کرنے کی اجازت نہیں ملی۔ پیسٹ بٹن پر دوبارہ ٹیپ کریں اور اجازت دیں منتخب کریں۔",
 		"mobile.composer_input.paste.empty_ios": "کوئی تصویر پیسٹ نہیں ہوئی۔ ایک تصویر کاپی کریں، اور پوچھنے پر اجازت دیں منتخب کریں۔",
 		"mobile.composer_input.paste.image": "تصویر پیسٹ کریں",
 		"mobile.composer_input.paste.image_hint": "آپ کی کاپی کی ہوئی تصویر منسلک کرتا ہے",
+		"mobile.composer_input.undo_clear": "کالعدم کریں",
 		"mobile.composer_input.voice.discard": "آواز کا ان پٹ مسترد کریں",
 		"mobile.composer_input.voice.finish": "ختم کریں اور تحریر کریں",
 		"mobile.composer_input.voice.mic_setup": "آواز سے ان پٹ سیٹ اپ نہیں ہے",
 		"mobile.composer_input.voice.mic_setup_hint": "آواز سے ان پٹ آن کرنے کا طریقہ بتاتا ہے",
+		"mobile.composer_input.voice.recording": "ریکارڈنگ جاری ہے",
+		"mobile.composer_input.voice.send_now": "ختم کریں اور بھیجیں",
+		"mobile.composer_input.voice.sending": "تحریر کر کے بھیجا جا رہا ہے",
 		"mobile.composer_input.voice.setup_needed": "اپنے کمپیوٹر پر اسپیچ ٹو ٹیکسٹ سیٹ اپ کریں۔",
+		"mobile.composer_input.voice.transcribing": "تحریر کی جا رہی ہے",
 		"mobile.computers.account_help": "مالک کے اکاؤنٹ سے سائن ان کریں۔ اگر اسے ہٹا دیا گیا ہے تو دوسرا کمپیوٹر منتخب کریں۔",
 		"mobile.computers.account_mismatch": "یہ کمپیوٹر کسی دوسرے Radient اکاؤنٹ کا ہے یا ہٹا دیا گیا ہے۔",
 		"mobile.computers.add": "کمپیوٹر شامل کریں",
@@ -19784,17 +19854,24 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.dismiss_error": "Ẩn lỗi",
 		"mobile.composer_input.dismiss_error_hint": "Ẩn lỗi này mà không thay đổi bản nháp hay trạng thái gửi",
 		"mobile.composer_input.dismiss_retry_prompt": "Ẩn lời nhắc thử lại",
+		"mobile.composer_input.draft_cleared": "Đã xóa bản nháp",
+		"mobile.composer_input.draft_restored": "Đã khôi phục bản nháp",
 		"mobile.composer_input.notice_dismiss": "Ẩn",
 		"mobile.composer_input.notice_retry": "Thử lại",
 		"mobile.composer_input.paste.denied": "Không được phép dán. Chạm lại vào nút dán và chọn “Cho phép dán”.",
 		"mobile.composer_input.paste.empty_ios": "Chưa dán được hình ảnh nào. Hãy sao chép một hình ảnh, rồi chọn “Cho phép dán” nếu được hỏi.",
 		"mobile.composer_input.paste.image": "Dán hình ảnh",
 		"mobile.composer_input.paste.image_hint": "Đính kèm hình ảnh bạn đã sao chép",
+		"mobile.composer_input.undo_clear": "Hoàn tác",
 		"mobile.composer_input.voice.discard": "Hủy nhập bằng giọng nói",
 		"mobile.composer_input.voice.finish": "Hoàn tất và chép lời",
 		"mobile.composer_input.voice.mic_setup": "Chưa thiết lập nhập bằng giọng nói",
 		"mobile.composer_input.voice.mic_setup_hint": "Giải thích cách bật nhập bằng giọng nói",
+		"mobile.composer_input.voice.recording": "Đang ghi âm",
+		"mobile.composer_input.voice.send_now": "Hoàn tất và gửi",
+		"mobile.composer_input.voice.sending": "Đang chép lời rồi gửi",
 		"mobile.composer_input.voice.setup_needed": "Hãy thiết lập chuyển giọng nói thành văn bản trên máy tính.",
+		"mobile.composer_input.voice.transcribing": "Đang chép lời",
 		"mobile.computers.account_help": "Đăng nhập bằng tài khoản chủ sở hữu. Nếu máy tính đã bị xóa, hãy chọn máy khác.",
 		"mobile.computers.account_mismatch": "Máy tính này thuộc tài khoản Radient khác hoặc đã bị xóa.",
 		"mobile.computers.add": "Thêm máy tính",
@@ -21760,17 +21837,24 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.dismiss_error": "关闭错误提示",
 		"mobile.composer_input.dismiss_error_hint": "隐藏此错误，不改变草稿或发送状态",
 		"mobile.composer_input.dismiss_retry_prompt": "关闭重试提示",
+		"mobile.composer_input.draft_cleared": "草稿已清空",
+		"mobile.composer_input.draft_restored": "草稿已恢复",
 		"mobile.composer_input.notice_dismiss": "关闭",
 		"mobile.composer_input.notice_retry": "重试",
 		"mobile.composer_input.paste.denied": "未允许粘贴。请再次点按粘贴按钮，然后选择“允许粘贴”。",
 		"mobile.composer_input.paste.empty_ios": "没有粘贴任何图片。请先复制一张图片，若出现提示，请选择“允许粘贴”。",
 		"mobile.composer_input.paste.image": "粘贴图片",
 		"mobile.composer_input.paste.image_hint": "附加你复制的图片",
+		"mobile.composer_input.undo_clear": "撤销",
 		"mobile.composer_input.voice.discard": "放弃语音输入",
 		"mobile.composer_input.voice.finish": "完成并转写",
 		"mobile.composer_input.voice.mic_setup": "语音输入尚未设置",
 		"mobile.composer_input.voice.mic_setup_hint": "说明如何开启语音输入",
+		"mobile.composer_input.voice.recording": "正在录音",
+		"mobile.composer_input.voice.send_now": "完成并发送",
+		"mobile.composer_input.voice.sending": "正在转写并发送",
 		"mobile.composer_input.voice.setup_needed": "请在电脑上设置语音转文字。",
+		"mobile.composer_input.voice.transcribing": "正在转写",
 		"mobile.computers.account_help": "请使用电脑所有者的账户登录。如果电脑已被移除，请选择其他电脑。",
 		"mobile.computers.account_mismatch": "这台电脑属于另一个 Radient 账户，或已被移除。",
 		"mobile.computers.add": "添加电脑",

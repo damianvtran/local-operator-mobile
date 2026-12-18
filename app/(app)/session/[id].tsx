@@ -2116,6 +2116,7 @@ function Session() {
 							composer.clearUnsentDraft();
 							storedModel.clearSettingsError();
 						}}
+						onRestoreDraft={composer.restoreDraft}
 						onDismissError={() => {
 							composer.dismissError();
 							storedModel.clearSettingsError();

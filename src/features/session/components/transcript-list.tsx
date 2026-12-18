@@ -1992,10 +1992,7 @@ export const TranscriptList = ({
 			offset: TAIL_CLAMP_OFFSET_PT,
 			animated: false,
 		});
-		/* Jump-to-latest and a send both land here, and both are the reader asking
-		 *  for the composer back: it does not wait for the dwell at the tail. */
-		compaction?.grow();
-	}, [markAtTail, releaseWebAnchor, compaction, cancelReveal]);
+	}, [markAtTail, releaseWebAnchor, cancelReveal]);
 	/* SENDING IS A SNAP (operator, 2026-11-21): the reader who just pressed send
 	 *  is done reading where they were. Typing never moves the list. The mark
 	 *  changes only when the composer admits a message (a prompt, or a typed slash
@@ -2007,7 +2004,11 @@ export const TranscriptList = ({
 		if (sendMark === sentMark.current) return;
 		sentMark.current = sendMark;
 		snapToTail();
-	}, [sendMark, snapToTail]);
+		/* Only a send hands the composer back. Jump-to-latest shares the snap and
+		 *  must not: the dock grows on a tap on it, never on the scroll's account
+		 *  (operator, 2026-12-18). */
+		compaction?.grow();
+	}, [sendMark, snapToTail, compaction]);
 	restRef.current = () => {
 		const facts = factsRef.current;
 		const atEnd = restsAtTail({

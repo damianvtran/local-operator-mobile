@@ -24,5 +24,12 @@
 	"mobile.composer_input.attach.camera_refused": "L’accès à l’appareil photo n’a pas été autorisé. Touchez Prendre une photo pour qu’il soit redemandé.",
 	"mobile.composer_input.attach.open_settings": "Ouvrir Réglages",
 	"mobile.composer_input.attach.camera_unavailable": "Aucun appareil photo n’est disponible sur cet appareil.",
-	"mobile.composer_input.attach.camera_error": "Impossible d’ouvrir l’appareil photo. Réessayez."
+	"mobile.composer_input.attach.camera_error": "Impossible d’ouvrir l’appareil photo. Réessayez.",
+	"mobile.composer_input.voice.send_now": "Terminer et envoyer",
+	"mobile.composer_input.voice.sending": "Transcription puis envoi",
+	"mobile.composer_input.voice.recording": "Enregistrement",
+	"mobile.composer_input.voice.transcribing": "Transcription",
+	"mobile.composer_input.draft_cleared": "Brouillon effacé",
+	"mobile.composer_input.undo_clear": "Annuler",
+	"mobile.composer_input.draft_restored": "Brouillon restauré"
 }

@@ -920,6 +920,8 @@ export default function Home({
 			},
 			stopVisible: running,
 			sending: false,
+			/* The home's start is not a send ↑ could finish. */
+			sendReady: false,
 			clearBlocked: false,
 			/* The one sentence the composer says when it cannot send: with nothing
 			 * connected there is nothing to send to. An empty draft is disabled for

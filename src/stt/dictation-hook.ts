@@ -39,17 +39,33 @@ import { LEVEL_BARS } from "@/stt/levels";
 
 /** The values the hook accepts, and the state each one forces. */
 const FORCED: Record<string, DictationSnapshot> = {
-	starting: { phase: "starting", outcome: null },
-	recording: { phase: "recording", outcome: null },
-	transcribing: { phase: "transcribing", outcome: null },
-	added: { phase: "idle", outcome: "added" },
-	"added-filtered": { phase: "idle", outcome: "added-filtered" },
-	"added-degraded": { phase: "idle", outcome: "added-degraded" },
-	empty: { phase: "idle", outcome: "empty" },
-	"no-target-speech": { phase: "idle", outcome: "no-target-speech" },
-	"insufficient-audio": { phase: "idle", outcome: "insufficient-audio" },
-	discarded: { phase: "idle", outcome: "discarded" },
-	unavailable: { phase: "idle", outcome: "unavailable" },
+	starting: { phase: "starting", outcome: null, intent: "edit" },
+	recording: { phase: "recording", outcome: null, intent: "edit" },
+	transcribing: { phase: "transcribing", outcome: null, intent: "edit" },
+	added: { phase: "idle", outcome: "added", intent: "edit" },
+	"added-filtered": {
+		phase: "idle",
+		outcome: "added-filtered",
+		intent: "edit",
+	},
+	"added-degraded": {
+		phase: "idle",
+		outcome: "added-degraded",
+		intent: "edit",
+	},
+	empty: { phase: "idle", outcome: "empty", intent: "edit" },
+	"no-target-speech": {
+		phase: "idle",
+		outcome: "no-target-speech",
+		intent: "edit",
+	},
+	"insufficient-audio": {
+		phase: "idle",
+		outcome: "insufficient-audio",
+		intent: "edit",
+	},
+	discarded: { phase: "idle", outcome: "discarded", intent: "edit" },
+	unavailable: { phase: "idle", outcome: "unavailable", intent: "edit" },
 };
 
 /**

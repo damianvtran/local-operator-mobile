@@ -318,6 +318,7 @@ export function SampleConversation({
 					draft={draft}
 					onDraftChange={(draft) => update((s) => ({ ...s, draft }))}
 					onClearDraft={() => update((s) => ({ ...s, draft: "" }))}
+					onRestoreDraft={(draft) => update((s) => ({ ...s, draft }))}
 					onSend={sendDraft}
 					onStop={() => update((s) => finish(s, entries.length, true))}
 					retainedMessage={null}

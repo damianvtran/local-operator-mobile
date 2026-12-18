@@ -91,6 +91,7 @@ import {
 	resetOnEmptyDraft,
 	resetOnSessionSwitch,
 } from "@/stt/dictation";
+import { TRANSCRIBE_ERROR_TTL_MS } from "@/stt/dictation-machine";
 
 /* Stable empty fallback: a new array per render would invalidate `runSend`. */
 const EMPTY_COMMANDS: readonly SlashCommand[] = [];
@@ -127,6 +128,8 @@ export interface ComposerState {
 	clearImages: () => void;
 	/** Explicit editor-only actions: never discard a retained instruction or queue. */
 	clearUnsentDraft: () => void;
+	/** Puts back a draft and its attachments that Clear just took (the Undo). */
+	restoreDraft: (text: string, images: PromptImage[]) => void;
 	dismissError: () => void;
 	/** Hides the photo-limit line only (`attachNotice`); never an error. */
 	dismissAttachNotice: () => void;
@@ -598,6 +601,16 @@ export const useComposer = (input: {
 		[setDraft, setImages],
 	);
 
+	/* The failed-transcription line's clearing timer, held so an unmount (or the
+	 * next error) cancels it instead of setting state on a gone composer. */
+	const errorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	useEffect(
+		() => () => {
+			if (errorTimer.current !== null) clearTimeout(errorTimer.current);
+		},
+		[],
+	);
+
 	/* The voice mic. The transcript is APPENDED (never a clobber), the returned
 	 * `path` is recorded as the dictated span's provenance, and the field is
 	 * deliberately NOT focused — a programmatic focus pops the iOS keyboard over
@@ -608,11 +621,17 @@ export const useComposer = (input: {
 	 * the wire is a normal flow, not a blocked one). The three outcome lines the
 	 * design names (U2/U3/D2) are the machine's, not this hook's — see
 	 * `stt/dictation-machine.ts`. */
+	/* ↑ (send now): the joined draft the effect below sends once the render that
+	 * carries it has landed. `runSend` reads `draftRef`, which is written during
+	 * render, so calling it right after `commitDraft` would send the OLD draft. */
+	const pendingSend = useRef<string | null>(null);
 	const voice = useDictation({
 		endpoints,
 		capabilities,
 		sending,
-		onTranscript: (text, path) => {
+		/* A staged reply card has its own review step; ↑ is not offered there. */
+		sendsOnTranscript: !reply,
+		onTranscript: (text, path, intent) => {
 			const previous = reply?.draft ?? draftRef.current;
 			const joined = joinDraft(previous, text);
 			const cleaned = text.trim();
@@ -628,8 +647,19 @@ export const useComposer = (input: {
 				path,
 			});
 			commitDraft(joined);
+			if (intent === "send") pendingSend.current = joined;
 		},
-		onError: (sentence) => setError(sentence),
+		onError: (sentence) => {
+			setError(sentence);
+			/* A failed transcription says its one line and takes it away: cleared
+			 * only if it is still THIS sentence, so a later error or notice the
+			 * reader has not read is never wiped by an old timer. */
+			if (errorTimer.current !== null) clearTimeout(errorTimer.current);
+			errorTimer.current = setTimeout(
+				() => setError((current) => (current === sentence ? null : current)),
+				TRANSCRIBE_ERROR_TTL_MS,
+			);
+		},
 		onUnauthorized: (cause) => {
 			if (isRelayError(cause)) setError(receiptForError(cause).message);
 		},
@@ -691,6 +721,8 @@ export const useComposer = (input: {
 	 *  `commitDraft`, the transcript append that `added` announces. */
 	const editDraft = useCallback(
 		(text: string) => {
+			/* The reader's own edit withdraws a send-now still waiting for its render. */
+			pendingSend.current = null;
 			clearDictationOutcome();
 			if (skipNotice.current) {
 				skipNotice.current = false;
@@ -1102,6 +1134,16 @@ export const useComposer = (input: {
 					: "prompt",
 		);
 	}, [runSend, streaming, cached, awaitingVisit, canActOnVisit]);
+
+	/* Send-now (↑): fires once, on the render whose draft IS the joined text the
+	 * take produced. If the send is refused (offline, held visit, a reply card) the
+	 * words are already in the draft, which is the contract: nothing is lost. */
+	useEffect(() => {
+		const joined = pendingSend.current;
+		if (joined === null || draft !== joined) return;
+		pendingSend.current = null;
+		send();
+	}, [draft, send]);
 
 	const retry = useCallback(() => {
 		void (async () => {
@@ -1619,6 +1661,14 @@ export const useComposer = (input: {
 			/* The × is the reader's own deletion, so a resting dictation line ends
 			 * with the draft it sat under (issue #323; round 1, D1/Q1). */
 			clearDictationOutcome();
+		},
+		restoreDraft: (text, restored) => {
+			if (reply) {
+				editDraft(text);
+				return;
+			}
+			setDraft(text);
+			setImages(restored);
 		},
 		dismissError: () => setError(null),
 		dismissAttachNotice: () => setAttachNotice(null),

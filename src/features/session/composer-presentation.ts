@@ -1,3 +1,4 @@
+import type { DictationIntent, DictationPhase } from "@/stt/dictation-machine";
 import { composerOuterGap } from "@/ui/device-corner";
 
 /** The field's painted box on iOS at 100 % text: the 44 pt touch floor. The
@@ -123,9 +124,9 @@ export type ComposerPresentationFacts = {
 	/** The reader is moving the transcript and the dock has yielded its room
 	 *  (`composer-compaction.ts`). Honoured only while nothing pins the card
 	 *  (`composerPinsCard`); absent means `false`, so Home and every earlier
-	 *  caller are unchanged. A shrunk dock is the pill even with a draft, a live
-	 *  turn (Stop) or `card: true`: those force the card only when the dock is
-	 *  not shrunk. */
+	 *  caller are unchanged. A shrunk dock is the pill even with a live turn
+	 *  (Stop) or `card: true`: those force the card only when the dock is not
+	 *  shrunk. (A draft with words is a pin.) */
 	shrunk?: boolean;
 	/** The autocomplete tray (`$skill` or leading `/command`) is showing. A pin:
 	 *  the list under the field is the thing the reader is choosing from. */
@@ -135,16 +136,26 @@ export type ComposerPresentationFacts = {
  *  the reader is editing or must be able to read. Scrolling never shrinks a
  *  dock holding any of them, and one appearing grows a shrunk dock back.
  *
- *  Deliberately NOT here, per the operator (2026-11-23): a typed draft of any
- *  length (the pill shows its first line; the text is never touched) and a
- *  running turn (the pill keeps the Stop disc). Focus and a visible keyboard ARE
- *  here: shrinking is only for the unfocused, keyboard-down dock. */
+ *  A draft with words in it IS a pin since 2026-12-18: the operator reversed the
+ *  2026-11-23 rule ("recording prototype looks good, can we ship it?") because the
+ *  pill grows only on a tap, so a dock holding text is the card the reader opened.
+ *  A blank draft is not (the text is never touched, and the pill still shows its
+ *  placeholder over it). A running turn is deliberately NOT here (the pill keeps
+ *  the Stop disc). Focus and a visible keyboard are pins: shrinking is only for
+ *  the unfocused, keyboard-down dock. */
 export const composerPinsCard = (
 	facts: Pick<
 		ComposerPresentationFacts,
-		"focused" | "keyboard" | "attachments" | "dictation" | "error" | "skillTray"
+		| "focused"
+		| "keyboard"
+		| "attachments"
+		| "dictation"
+		| "error"
+		| "skillTray"
+		| "draft"
 	>,
 ) =>
+	facts.draft.trim() !== "" ||
 	facts.focused ||
 	facts.keyboard ||
 	facts.attachments > 0 ||
@@ -343,15 +354,6 @@ export const composerPillRow = (
 ) => Math.max(composerRestRow(floor), Math.ceil(24 * scale + 16));
 
 /**
- * Whether the pill shows its Send disc for this draft (review R6). A draft that is
- * only whitespace has nothing to send, so the pill hides the dead disc the card
- * keeps for layout stability. A DECISION about the control only: the draft itself
- * is still a draft, `composerPresentation` still treats whitespace as content, and
- * nothing here normalises what the reader typed.
- */
-export const pillShowsSend = (draft: string) => draft.trim().length > 0;
-
-/**
  * Whether the pill's field shows a trailing "…" (design D1, UX U1; spec §4.1 "first
  * line with an ellipsis"). The pill shows the draft's FIRST line only, so a draft
  * with more lines after a non-blank one needs a cue that there is more.
@@ -379,6 +381,32 @@ export const pillShowsEllipsis = (draft: string) =>
 export const pillShowsPlaceholder = (draft: string) =>
 	draft.length > 0 && draft.trim().length === 0;
 
+/** How long the accent wash over the field lasts after words land in the draft. */
+export const LANDED_WASH_MS = 1400;
+
+/**
+ * Whether a landing washes the field. One `TextInput` cannot style the span that
+ * just arrived, so the whole field box takes the wash. Only a rise in the landing
+ * count counts (a landing in the DRAFT; send-now never raises it), and a reader
+ * who asked for reduced motion gets no wash at all: the haptic and the polite
+ * announcement already say the words arrived.
+ */
+export const landedWashPlays = (
+	previous: number,
+	next: number,
+	reducedMotion: boolean,
+): boolean => next > previous && !reducedMotion;
+
+/**
+ * The placeholder the field passes to its input. While the Undo that follows Clear
+ * stands in the empty field, the field is blank: the Undo is painted over the same
+ * box and the two would print over each other.
+ */
+export const composerFieldPlaceholder = (
+	resting: string,
+	undoShowing: boolean,
+): string => (undoShowing ? "" : resting);
+
 /** The room the "…" cue takes at the right end of the pill's field, in points, at
  *  text scale 1. The glyph's advance is about one em (16 pt); the field keeps this
  *  much clear so the cue never sits over the last glyph of the line. */
@@ -386,83 +414,169 @@ export const PILL_ELLIPSIS_CUE_PT = 16;
 
 /**
  * Whether the dock is open ONLY because of dictation: with no take it would be the
- * collapsed pill (UX round 1, U2).
+ * collapsed pill (UX round 1, U2). Only short landscape reads this now (its mic
+ * rides the trailing cluster while a take is set up); the portrait pill and card
+ * keep the mic in one fixed slot (`composerSlots`) and need no such rule.
  *
- * `blankIsEmpty` reads a whitespace-only draft as no draft. The pill hides Send for
- * one (`pillShowsSend`), so a take that began there, with nothing else holding the
- * card open, must drop the dead Send too, or the mic slides one disc left under the
- * finger that pressed it (review R2-2). Stop, focus, an attachment or an error still
- * open the card for their own reasons, and the Stop disc must stay.
+ * Stop, focus, an attachment or an error open the card for their own reasons.
  */
-export const openOnlyForDictation = (
-	facts: ComposerPresentationFacts,
-	{ blankIsEmpty = false }: { blankIsEmpty?: boolean } = {},
-) => {
-	const draft = blankIsEmpty && !pillShowsSend(facts.draft) ? "" : facts.draft;
-	return (
-		/* A take (or its outcome line) is what this asks about. Without the fact a
-		 *  blank draft alone would read as "dictation-only" and a card left open by
-		 *  nothing but whitespace would drop its Send after the take ended. */
-		facts.dictation &&
-		composerPresentation(facts).expanded &&
-		/* `shrunk: false`: "open only because of dictation" asks what the dock would
-		 *  be with no take, and a draft or Stop opens it for its own reasons — a
-		 *  scroll-made pill must not make those read as dictation-only. */
-		!composerPresentation({
-			...facts,
-			draft,
-			dictation: false,
-			shrunk: false,
-		}).expanded
-	);
-};
+export const openOnlyForDictation = (facts: ComposerPresentationFacts) =>
+	/* A take (or its outcome line) is what this asks about. */
+	facts.dictation &&
+	composerPresentation(facts).expanded &&
+	/* `shrunk: false`: "open only because of dictation" asks what the dock would
+	 *  be with no take, and a draft or Stop opens it for its own reasons — a
+	 *  scroll-made pill must not make those read as dictation-only. */
+	!composerPresentation({
+		...facts,
+		dictation: false,
+		shrunk: false,
+	}).expanded;
 
 /**
- * Whether the card that dictation opened drops its dead Send disc (review R2).
- *
- * The scroll-made pill has no Send beside an empty field. When its mic
- * opens the card, keep the mic at the same edge for setup and retries.
- */
-export const dictationDropsSend = (input: {
-	openForDictationOnly: boolean;
-	startedFromPill: boolean;
-}) => input.openForDictationOnly && input.startedFromPill;
-
-/**
- * Only drop a disabled Send when a visible mic will occupy its slot.
- * During recording the mic is absent and the toolbar keeps Stop/Send.
- *
- * `restsAsCard` picks the rule. The card reads a whitespace-only draft as no draft
- * (the pill's Send is already dead there, `pillShowsSend`). Short landscape keeps
- * its one row and its Send, so ' ' stays a draft there and the slot stays
- * `actions` through a take (R3-2), and nothing is dropped.
+ * Short landscape's trailing slot for the take in flight. It keeps its one row
+ * and its cluster, so a take set up or retried keeps the mic in the cluster.
  */
 export const dictationSlots = (input: {
 	facts: ComposerPresentationFacts;
-	restsAsCard: boolean;
-	startedFromPill: boolean;
 	recording: boolean;
 	micShown: boolean;
-}): { trailing: ControlsTrailing; dropSend: boolean } => {
-	const openForDictationOnly = openOnlyForDictation(input.facts, {
-		blankIsEmpty: input.restsAsCard,
-	});
-	const trailing = controlsTrailing({
-		openForDictationOnly,
+}): { trailing: ControlsTrailing } => ({
+	trailing: controlsTrailing({
+		openForDictationOnly: openOnlyForDictation(input.facts),
 		recording: input.recording,
 		micShown: input.micShown,
-	});
+	}),
+});
+
+/** The two sizes the dock rests in. */
+export type DockSize = "pill" | "card";
+
+/** What sits in the far-edge slot. `send` is dim when there is nothing to send
+ *  (the pill shows it too); `sendNow` is ↑ and `busy` its wait. */
+export type FarSlot = "send" | "stop" | "sendNow" | "busy";
+/** What sits one slot in from the far edge: the mic's own slot, always. */
+export type MicSlot = "mic" | "finish" | "wait" | "none";
+
+export type ComposerSlots = {
+	/** The leading slot: the paperclip, which a take turns into ✕ (discard). */
+	start: "attach" | "discard";
+	/** What fills the room between the leading slot and the end slots. Only the
+	 *  resting `field`/`chips` read the dock's size. */
+	middle: "field" | "chips" | "take";
+	/** Slot 0, the far edge. Never empty. */
+	far: FarSlot;
+	/** Slot 1, the mic's slot; `null` when no mic is shown. */
+	mic: MicSlot | null;
+	/** Slot 2, left of the mic: the agent's Stop beside a draft that Steers.
+	 *  `null` unless a turn runs, there is something to steer with and no take. */
+	stop: "stop" | null;
+};
+
+/**
+ * Where every control of the dock's one control row sits, for BOTH sizes.
+ *
+ * Ben's complaint (2026-12-17): the mic "jumps and changes because it shifts" as
+ * the dock flips between pill and card, and vanishes under the finger when a take
+ * begins. The fix is one rule, here, that the pill and the card cannot drift from:
+ *
+ * - Counted from the far edge: slot 0 is Send (dim when the draft is empty, in
+ *   the pill too), or Stop when a turn runs and there is nothing to steer with;
+ *   slot 1 is the mic; slot 2 is Stop, only beside a draft that Steers. So the
+ *   mic is slot 1 in every state and either size.
+ * - A take happens IN PLACE. ✓ takes the mic's slot, ✕ the paperclip's, ↑ (send
+ *   now) slot 0, and the waveform and clock fill the middle. Nothing is added
+ *   above, so the dock does not grow under the thumb, and the agent's Stop is
+ *   parked for the take (it would sit under the ↑ the reader is about to press).
+ * - ↑ is the same control as Send, so it takes the same slot. Once ↑ has been
+ *   pressed the take is a send: slot 0 waits (`busy`) and slot 1 is empty.
+ *
+ * `size` decides only what the middle shows at rest.
+ */
+export const composerSlots = (input: {
+	size: DockSize;
+	phase: DictationPhase;
+	intent: DictationIntent;
+	micShown: boolean;
+	/** A turn is running (`controls.stopVisible`). */
+	running: boolean;
+	/** The draft has words or an attachment to steer or send. */
+	hasContent: boolean;
+}): ComposerSlots => {
+	const live = input.micShown && input.phase !== "idle";
+	if (live) {
+		const sendNow = input.phase === "transcribing" && input.intent === "send";
+		return {
+			start: "discard",
+			middle: "take",
+			far: sendNow ? "busy" : "sendNow",
+			mic: sendNow ? "none" : input.phase === "recording" ? "finish" : "wait",
+			stop: null,
+		};
+	}
 	return {
-		trailing,
-		dropSend:
-			input.restsAsCard &&
-			trailing !== "actions" &&
-			dictationDropsSend({
-				openForDictationOnly,
-				startedFromPill: input.startedFromPill,
-			}),
+		start: "attach",
+		middle: input.size === "pill" ? "field" : "chips",
+		far: input.running && !input.hasContent ? "stop" : "send",
+		mic: input.micShown ? "mic" : null,
+		stop: input.running && input.hasContent ? "stop" : null,
 	};
 };
+
+/** How many slots a control sits from the far edge: 0 is the far-edge slot. */
+export const slotFromEnd = (
+	slots: ComposerSlots,
+	control: FarSlot | MicSlot | "stop",
+): number | null => {
+	if (slots.far === control) return 0;
+	if (slots.mic === control && slots.mic !== null) return 1;
+	/* The Stop beside a draft sits left of the mic's slot, or of the far slot
+	 *  when no mic is shown. */
+	if (slots.stop === control) return slots.mic === null ? 1 : 2;
+	return null;
+};
+
+/**
+ * Whether the dictation's state pins the dock as a card (`composerPinsCard`'s
+ * `dictation` fact).
+ *
+ * A take in portrait pins NOTHING: the pill has to record in place and must not
+ * grow under the thumb that pressed the mic (`heldDockSize` keeps the size a take
+ * began at). Only a line the reader has to read does: a visible outcome
+ * (`OUTCOME_LINE`), whose room the pill does not have. A landing line (`added`)
+ * is announced and flashed, not drawn, so it pins nothing. Short landscape's strip
+ * has no in-place row, so it keeps its old pin for any take or line.
+ */
+export const dictationPinsCard = (input: {
+	/** A take is running (starting, recording or transcribing). */
+	live: boolean;
+	/** The resting machine has a line to show at all (even a hidden one). */
+	hasLine: boolean;
+	/** That line is one the dock draws (`outcomeLineVisible`). */
+	outcomeVisible: boolean;
+	shortLandscape: boolean;
+}) =>
+	input.shortLandscape ? input.live || input.hasLine : input.outcomeVisible;
+
+/**
+ * The size a take holds the dock at, or `null` when none is held.
+ *
+ * A take that began on the pill must not turn the bar into a card under the
+ * finger that pressed the mic, and scrolling during the take must not flip it
+ * either. The size is whatever it was at the press, until the take is over
+ * (`idle`); then normal compaction resumes. `startedAs` is read at the press and
+ * kept as state.
+ */
+export const heldDockSize = (input: {
+	startedAs: DockSize | null;
+	phase: DictationPhase;
+}): DockSize | null => (input.phase === "idle" ? null : input.startedAs);
+
+/** The scroll fact `composerPresentation` reads, with the held size applied. */
+export const shrunkWhileHeld = (
+	held: DockSize | null,
+	scrollShrunk: boolean,
+) => (held === null ? scrollShrunk : held === "pill");
 
 /**
  * The `selection` the composer forces on its field, or `null` for none (review R3).

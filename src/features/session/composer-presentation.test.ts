@@ -11,6 +11,7 @@ import {
 	COMPOSER_PILL_MARGIN,
 	COMPOSER_REST_PAD,
 	COMPOSER_REST_ROW,
+	composerFieldPlaceholder,
 	composerFieldRowAlign,
 	composerPaintedHeight,
 	composerPillRow,
@@ -19,20 +20,25 @@ import {
 	composerRestInsets,
 	composerShellPadding,
 	composerShellRadius,
+	composerSlots,
 	controlsTrailing,
-	dictationDropsSend,
+	dictationPinsCard,
 	dictationSlots,
 	dockLift,
 	dockMotionStyle,
 	fieldSelectionOverride,
+	heldDockSize,
 	keyboardOverlap,
+	LANDED_WASH_MS,
+	landedWashPlays,
 	morphPillRadius,
 	openOnlyForDictation,
 	PILL_ELLIPSIS_CUE_PT,
 	pillShowsEllipsis,
 	pillShowsPlaceholder,
-	pillShowsSend,
 	seedFor,
+	shrunkWhileHeld,
+	slotFromEnd,
 } from "./composer-presentation";
 
 const read = (path: string) =>
@@ -285,7 +291,7 @@ describe("the controls row's trailing slot (UX U2 / U7, design D2)", () => {
 	it("keeps a single cancel/finish pair in the waveform row at both text sizes", () => {
 		const component = read("src/features/session/components/composer.tsx");
 		const pair = component.slice(
-			component.indexOf("const dictationControls ="),
+			component.indexOf("const dictationDiscard ="),
 			component.indexOf("const [receiptHeight"),
 		);
 		expect(pair).toContain("composerDictationMeter");
@@ -317,16 +323,16 @@ describe("scroll-compacted pill", () => {
 	const shrunk = { ...empty, shrunk: true };
 
 	it("is the 56 pt pill with the card's content facts that do NOT pin", () => {
-		/* A draft of any length (whitespace included), a running turn and the
-		 *  portrait `card: true` all force the card today; shrunk, they do not. */
+		/* A blank draft, a running turn and the portrait `card: true` force the
+		 *  card today; shrunk, they do not. A draft with words DOES pin
+		 *  (operator, 2026-12-18), so it is not here. */
 		for (const delta of [
 			{},
 			{ card: true },
-			{ draft: "a" },
 			{ draft: " " },
-			{ draft: "line one\nline two\nline three" },
+			{ draft: "\n \t" },
 			{ stop: true },
-			{ draft: "x", stop: true, card: true },
+			{ draft: " ", stop: true, card: true },
 		]) {
 			expect(composerPresentation({ ...shrunk, ...delta })).toMatchObject({
 				expanded: false,
@@ -344,6 +350,7 @@ describe("scroll-compacted pill", () => {
 			{ dictation: true },
 			{ error: true },
 			{ skillTray: true },
+			{ draft: "hi" },
 		]) {
 			expect(composerPinsCard({ ...empty, ...delta })).toBe(true);
 			/* A pin only withdraws the shrink; the rest is today's rule. Portrait
@@ -357,11 +364,19 @@ describe("scroll-compacted pill", () => {
 		}
 	});
 
-	it("names a draft and Stop as NOT pins (operator, 2026-11-23)", () => {
+	it("a draft with words pins; blank, empty and Stop do not (operator, 2026-12-18)", () => {
 		expect(composerPinsCard(empty)).toBe(false);
+		expect(composerPinsCard({ ...empty, draft: "hello" })).toBe(true);
+		for (const draft of ["", " ", "\n\t "])
+			expect(composerPinsCard({ ...empty, draft }), JSON.stringify(draft)).toBe(
+				false,
+			);
+		const running = { ...empty, stop: true };
+		expect(composerPinsCard(running)).toBe(false);
+		/* The dock a scroll shrank grows the moment words are typed into it. */
 		expect(
-			composerPinsCard({ ...empty, draft: "hello", stop: true } as never),
-		).toBe(false);
+			composerPresentation({ ...empty, shrunk: true, draft: "hi" }).expanded,
+		).toBe(true);
 	});
 
 	it("is a no-op when not shrunk: the card forcing facts still expand it", () => {
@@ -520,250 +535,290 @@ describe("the pill's row holds the line at large text (W3)", () => {
 	});
 });
 
-describe("the pill shows Send only for a draft with something in it (R6)", () => {
-	it("hides the dead disc for empty and whitespace-only drafts", () => {
-		for (const draft of ["", " ", "     ", "\n\t \n"])
-			expect(pillShowsSend(draft), JSON.stringify(draft)).toBe(false);
-	});
+describe("the mic stays in one slot across pill, card and a take (composer mic fix)", () => {
+	const phases = ["idle", "starting", "recording", "transcribing"] as const;
+	const intents = ["edit", "send"] as const;
+	const sizes = ["pill", "card"] as const;
+	const bools = [false, true] as const;
+	type Case = {
+		size: (typeof sizes)[number];
+		phase: (typeof phases)[number];
+		intent: (typeof intents)[number];
+		running: boolean;
+		hasContent: boolean;
+	};
+	const cases: Case[] = sizes.flatMap((size) =>
+		phases.flatMap((phase) =>
+			intents.flatMap((intent) =>
+				bools.flatMap((running) =>
+					bools.map((hasContent) => ({
+						size,
+						phase,
+						intent,
+						running,
+						hasContent,
+					})),
+				),
+			),
+		),
+	);
+	const slotsOf = (c: Case, micShown = true) =>
+		composerSlots({ ...c, micShown });
+	const label = (c: Case) => JSON.stringify(c);
 
-	it("shows it for any other draft", () => {
-		for (const draft of ["a", " a ", "line one\nline two"])
-			expect(pillShowsSend(draft)).toBe(true);
-	});
-
-	it("leaves whitespace a draft for the presentation: nothing is normalised", () => {
-		expect(composerPresentation({ ...empty, draft: "   " }).expanded).toBe(
-			true,
-		);
-		expect(
-			composerPresentation({ ...empty, draft: "   ", shrunk: true }).expanded,
-		).toBe(false);
-	});
-});
-
-describe("a take that starts from the pill drops the dead Send (R2)", () => {
-	it("drops it only for a dictation-only card that began on the pill", () => {
-		expect(
-			dictationDropsSend({ openForDictationOnly: true, startedFromPill: true }),
-		).toBe(true);
-	});
-
-	it("keeps the card's own layout when the take began on the card (U2/U7 stay true)", () => {
-		expect(
-			dictationDropsSend({
-				openForDictationOnly: true,
-				startedFromPill: false,
-			}),
-		).toBe(false);
-	});
-
-	it("never drops it for a card open for its own reasons", () => {
-		for (const startedFromPill of [true, false])
+	it("puts the mic (or ✓, or the wait) one slot in from the far edge in EVERY state and both sizes", () => {
+		for (const c of cases) {
+			const slots = slotsOf(c);
+			expect(slots.mic, label(c)).not.toBeNull();
+			/* "none" is ↑ pressed: the slot is empty but still the mic's. */
 			expect(
-				dictationDropsSend({ openForDictationOnly: false, startedFromPill }),
-			).toBe(false);
-	});
-
-	it("is wired: the mic press records where it began and the card arm honours it", () => {
-		const component = read("src/features/session/components/composer.tsx");
-		expect(component).toContain("onPress={pressMic}");
-		expect(component).toContain("dropSendForDictation ? null : actionCluster");
-	});
-});
-
-describe("a blank draft and the dictation card (R2-2)", () => {
-	/* The facts of a shrunk dock whose mic was just pressed, so a take is live. */
-	const taking = { ...empty, dictation: true, shrunk: true };
-
-	it("reads a whitespace-only draft as no draft when asked, and only then", () => {
-		for (const draft of [" ", "\n\t \n"]) {
-			expect(openOnlyForDictation({ ...taking, draft })).toBe(false);
-			expect(
-				openOnlyForDictation({ ...taking, draft }, { blankIsEmpty: true }),
-			).toBe(true);
+				slotFromEnd(slots, slots.mic as NonNullable<typeof slots.mic>),
+				label(c),
+			).toBe(1);
 		}
 	});
 
-	it("an empty draft is dictation-only either way", () => {
-		expect(openOnlyForDictation(taking)).toBe(true);
-		expect(openOnlyForDictation(taking, { blankIsEmpty: true })).toBe(true);
+	it("never depends on the dock's size for any end slot", () => {
+		for (const c of cases.filter((x) => x.size === "pill")) {
+			const pill = slotsOf(c);
+			const card = slotsOf({ ...c, size: "card" });
+			expect({ ...pill, middle: null }, label(c)).toEqual({
+				...card,
+				middle: null,
+			});
+		}
 	});
 
-	it("a real draft, Stop, an attachment, focus and an error keep the card their own", () => {
+	it("shows Send at the far edge when idle, in the pill too, dim or live", () => {
+		for (const size of sizes)
+			for (const hasContent of bools) {
+				const slots = slotsOf({
+					size,
+					phase: "idle",
+					intent: "edit",
+					running: false,
+					hasContent,
+				});
+				expect(slots.far, `${size} ${hasContent}`).toBe("send");
+				expect(slots.stop).toBeNull();
+			}
+	});
+
+	it("follows the relay: empty + running puts Stop far right; a draft + running Steers far right with Stop left of the mic", () => {
+		const idle = { size: "pill", phase: "idle", intent: "edit" } as const;
+		const empty = slotsOf({ ...idle, running: true, hasContent: false });
+		expect([empty.far, empty.mic, empty.stop]).toEqual(["stop", "mic", null]);
+		expect(slotFromEnd(empty, "stop")).toBe(0);
+		const steer = slotsOf({ ...idle, running: true, hasContent: true });
+		expect([steer.far, steer.mic, steer.stop]).toEqual(["send", "mic", "stop"]);
+		expect(slotFromEnd(steer, "stop")).toBe(2);
+		expect(slotFromEnd(steer, "mic")).toBe(1);
+	});
+
+	it("parks the agent's Stop for the whole take", () => {
+		for (const c of cases.filter((x) => x.phase !== "idle")) {
+			const slots = slotsOf(c);
+			expect(slots.stop, label(c)).toBeNull();
+			expect(slots.far, label(c)).not.toBe("stop");
+		}
+	});
+
+	it("puts ✓ in the mic's slot, ✕ in the paperclip's and ↑ in Send's, in the pill and the card", () => {
+		for (const size of sizes)
+			for (const running of bools)
+				for (const hasContent of bools) {
+					const base = { size, intent: "edit", running, hasContent } as const;
+					const idle = slotsOf({ ...base, phase: "idle" });
+					const rec = slotsOf({ ...base, phase: "recording" });
+					expect(rec.mic).toBe("finish");
+					expect(slotFromEnd(rec, "finish")).toBe(slotFromEnd(idle, "mic"));
+					expect(rec.start).toBe("discard");
+					expect(idle.start).toBe("attach");
+					expect(rec.far).toBe("sendNow");
+					expect(rec.middle).toBe("take");
+				}
+	});
+
+	it("keeps the slots through the whole take: start, record, wait; ↑ turns Send's slot into a wait and empties the mic's", () => {
+		const base = {
+			size: "pill",
+			running: false,
+			hasContent: false,
+		} as const;
+		expect(slotsOf({ ...base, phase: "starting", intent: "edit" }).mic).toBe(
+			"wait",
+		);
+		expect(
+			slotsOf({ ...base, phase: "transcribing", intent: "edit" }),
+		).toMatchObject({ mic: "wait", far: "sendNow" });
+		expect(
+			slotsOf({ ...base, phase: "transcribing", intent: "send" }),
+		).toMatchObject({ mic: "none", far: "busy" });
+	});
+
+	it("only the middle reads the size, and only at rest", () => {
+		for (const c of cases) {
+			const { middle } = slotsOf(c);
+			if (c.phase !== "idle") expect(middle, label(c)).toBe("take");
+			else expect(middle, label(c)).toBe(c.size === "pill" ? "field" : "chips");
+		}
+	});
+
+	it("without a mic: Send at the far edge, no mic slot, no take", () => {
+		const slots = composerSlots({
+			size: "pill",
+			phase: "idle",
+			intent: "edit",
+			micShown: false,
+			running: false,
+			hasContent: true,
+		});
+		expect(slots).toMatchObject({ far: "send", mic: null, stop: null });
+	});
+
+	describe("the dock keeps its size while a take runs, whatever the scroll says", () => {
+		const live = ["starting", "recording", "transcribing"] as const;
+		const sizeOf = (
+			startedAs: "pill" | "card",
+			phase: (typeof phases)[number],
+			scrollShrunk: boolean,
+		) => {
+			const held = heldDockSize({ startedAs, phase });
+			/* The component's facts: a take in portrait pins nothing. */
+			const facts = {
+				...empty,
+				dictation: dictationPinsCard({
+					live: phase !== "idle",
+					hasLine: phase !== "idle",
+					outcomeVisible: false,
+					shortLandscape: false,
+				}),
+				card: true,
+				shrunk: shrunkWhileHeld(held, scrollShrunk),
+			};
+			return composerPresentation(facts).expanded ? "card" : "pill";
+		};
+
+		it("a take that began on the pill stays the pill, scrolled or not", () => {
+			for (const phase of live)
+				for (const scrollShrunk of bools)
+					expect(
+						sizeOf("pill", phase, scrollShrunk),
+						`${phase} ${scrollShrunk}`,
+					).toBe("pill");
+		});
+
+		it("a take that began on the card stays the card, scrolled or not", () => {
+			for (const phase of live)
+				for (const scrollShrunk of bools)
+					expect(
+						sizeOf("card", phase, scrollShrunk),
+						`${phase} ${scrollShrunk}`,
+					).toBe("card");
+		});
+
+		it("is only held for the take: when it ends the scroll decides again", () => {
+			expect(heldDockSize({ startedAs: "pill", phase: "idle" })).toBeNull();
+			expect(sizeOf("pill", "idle", true)).toBe("pill");
+			expect(sizeOf("pill", "idle", false)).toBe("card");
+		});
+	});
+
+	describe("what pins the card for dictation (`dictationPinsCard`)", () => {
+		const idle = { live: false, hasLine: false, outcomeVisible: false };
+		it("a running take pins nothing in portrait, so the pill never grows under the thumb", () => {
+			expect(
+				dictationPinsCard({
+					...idle,
+					live: true,
+					hasLine: true,
+					shortLandscape: false,
+				}),
+			).toBe(false);
+		});
+		it("a landing line (added) is announced, not drawn, and pins nothing", () => {
+			expect(
+				dictationPinsCard({ ...idle, hasLine: true, shortLandscape: false }),
+			).toBe(false);
+		});
+		it("a visible problem line pins the card", () => {
+			expect(
+				dictationPinsCard({
+					...idle,
+					hasLine: true,
+					outcomeVisible: true,
+					shortLandscape: false,
+				}),
+			).toBe(true);
+		});
+		it("short landscape keeps its old pin for any take or line", () => {
+			for (const delta of [{ live: true }, { hasLine: true }])
+				expect(
+					dictationPinsCard({ ...idle, ...delta, shortLandscape: true }),
+				).toBe(true);
+			expect(dictationPinsCard({ ...idle, shortLandscape: true })).toBe(false);
+		});
+	});
+
+	it("is wired: both sizes render the one cluster from composerSlots, and no dictation row grows the take", () => {
+		const component = read("src/features/session/components/composer.tsx");
+		expect(component).toContain("composerSlots({");
+		expect(component).toContain("{endCluster}");
+		expect(component).toContain("{attachSlot}");
+		expect(component).toContain(
+			"dictationInPlace ? dictationMiddle : controlZone",
+		);
+		/* The pill always carries Send (dim when empty), never a draft-gated one. */
+		expect(component).not.toContain("pillAction");
+		expect(component).not.toContain("pillShowsSend");
+		expect(component).toContain("!dictationInPlace &&");
+		expect(component).toContain("setDictationStartedAs(");
+		/* The pill's 8 pt side padding makes up its larger dock margin. */
+		expect(component).toContain("paddingHorizontal: shrunkPill ? 8 : 12");
+		expect(component).not.toContain("dropSendForDictation");
+	});
+});
+
+describe("short landscape keeps its trailing slot rule for a take", () => {
+	const taking = { ...empty, dictation: true, shrunk: true };
+
+	it("an empty draft is open only for the take", () => {
+		expect(openOnlyForDictation(taking)).toBe(true);
+	});
+
+	it("a real or blank draft, Stop, an attachment, focus and an error keep the card their own", () => {
 		for (const delta of [
 			{ draft: "hi" },
-			{ draft: " hi " },
+			{ draft: " " },
 			{ stop: true },
 			{ attachments: 1 },
 			{ focused: true },
 			{ error: true },
 		])
 			expect(
-				openOnlyForDictation({ ...taking, ...delta }, { blankIsEmpty: true }),
+				openOnlyForDictation({ ...taking, ...delta }),
 				JSON.stringify(delta),
 			).toBe(false);
 	});
 
-	it("Stop beside a blank draft keeps the action cluster: the Stop disc must not vanish", () => {
-		const facts = { ...taking, draft: " ", stop: true };
+	it("ends with the take: a card left open by a blank draft alone is not dictation's", () => {
 		expect(
-			dictationDropsSend({
-				openForDictationOnly: openOnlyForDictation(facts, {
-					blankIsEmpty: true,
-				}),
-				startedFromPill: true,
-			}),
+			openOnlyForDictation({ ...empty, draft: " ", dictation: false }),
 		).toBe(false);
 	});
 
-	it("a take that began on the pill beside a blank draft drops the dead Send, so the mic does not slide", () => {
-		const open = openOnlyForDictation(
-			{ ...taking, draft: " " },
-			{ blankIsEmpty: true },
-		);
-		expect(
-			dictationDropsSend({ openForDictationOnly: open, startedFromPill: true }),
-		).toBe(true);
-		expect(
-			dictationDropsSend({
-				openForDictationOnly: open,
-				startedFromPill: false,
-			}),
-		).toBe(false);
+	it("never moves recording controls to the toolbar, and only keeps the mic for a visible one", () => {
+		const slots = (recording: boolean, micShown: boolean) =>
+			dictationSlots({ facts: taking, recording, micShown }).trailing;
+		expect(slots(true, true)).toBe("actions");
+		expect(slots(false, true)).toBe("mic");
+		expect(slots(false, false)).toBe("actions");
 	});
 
-	it("a blank draft changes the dead-Send question only, never the trailing slot (R3-2)", () => {
-		const blank = { ...taking, draft: " " };
-		/* The strict rule: ' ' is a draft, so the card is open for its own reasons
-		 *  and short landscape keeps its Send. */
-		const strict = openOnlyForDictation(blank);
-		expect(strict).toBe(false);
-		for (const recording of [false, true])
-			expect(
-				controlsTrailing({
-					openForDictationOnly: strict,
-					recording,
-					micShown: true,
-				}),
-				`recording ${recording}`,
-			).toBe("actions");
-		/* ...while the blank-aware rule still drops the pill's dead Send. */
-		expect(
-			dictationDropsSend({
-				openForDictationOnly: openOnlyForDictation(blank, {
-					blankIsEmpty: true,
-				}),
-				startedFromPill: true,
-			}),
-		).toBe(true);
-	});
-
-	it("is wired: one decision (dictationSlots) feeds the trailing slot and the dead Send", () => {
+	it("is wired: the toolbar reads dictationSlots, not controlsTrailing directly", () => {
 		const component = read("src/features/session/components/composer.tsx");
-		expect(component).toMatch(
-			/const \{ trailing, dropSend: dropSendForDictation \} = dictationSlots\(\{/,
-		);
+		expect(component).toMatch(/const \{ trailing \} = dictationSlots\(\{/);
 		expect(component).not.toContain("controlsTrailing(");
-	});
-
-	/* R4-1: the slot and the Send read two rules for ' ' and left an empty slot. */
-	describe("the trailing slot and the dead Send never disagree (R4-1)", () => {
-		const drafts = ["", " ", "x"];
-		const phases = ["recording", "idle", "transcribing"] as const;
-		const cases = drafts.flatMap((draft) =>
-			[true, false].flatMap((startedFromPill) =>
-				phases.flatMap((phase) =>
-					[true, false].map((restsAsCard) => ({
-						draft,
-						startedFromPill,
-						phase,
-						restsAsCard,
-					})),
-				),
-			),
-		);
-		const slots = (c: (typeof cases)[number]) =>
-			dictationSlots({
-				facts: {
-					...empty,
-					draft: c.draft,
-					shrunk: true,
-					dictation: c.phase !== "idle",
-				},
-				restsAsCard: c.restsAsCard,
-				startedFromPill: c.startedFromPill,
-				recording: c.phase === "recording",
-				micShown: true,
-			});
-
-		it("drops Send only for a visible mic and never moves recording controls to the toolbar", () => {
-			let dropped = 0;
-			for (const c of cases) {
-				const { trailing, dropSend } = slots(c);
-				if (c.phase === "recording")
-					expect(trailing, JSON.stringify(c)).toBe("actions");
-				if (dropSend) {
-					dropped++;
-					expect(trailing, JSON.stringify(c)).toBe("mic");
-				}
-			}
-			/* The matrix must actually reach the case, or this proves nothing. */
-			expect(dropped).toBeGreaterThan(0);
-		});
-
-		it("a blank draft recording begun on the pill keeps the same toolbar as a photo", () => {
-			expect(
-				dictationSlots({
-					facts: { ...empty, draft: " ", shrunk: true, dictation: true },
-					restsAsCard: true,
-					startedFromPill: true,
-					recording: true,
-					micShown: true,
-				}),
-			).toEqual({ trailing: "actions", dropSend: false });
-		});
-
-		it("short landscape keeps its Send and `actions` for ' ' through a take", () => {
-			for (const c of cases.filter(
-				(x) => !x.restsAsCard && x.draft === " " && x.phase !== "idle",
-			))
-				expect(slots(c), JSON.stringify(c)).toEqual({
-					trailing: "actions",
-					dropSend: false,
-				});
-		});
-
-		it("short landscape never reports a dropped Send: its one row keeps the cluster", () => {
-			for (const c of cases.filter((x) => !x.restsAsCard))
-				expect(slots(c).dropSend, JSON.stringify(c)).toBe(false);
-		});
-
-		it("never drops Send without a mic to put in its place", () => {
-			expect(
-				dictationSlots({
-					facts: { ...empty, shrunk: true, dictation: true },
-					restsAsCard: true,
-					startedFromPill: true,
-					recording: false,
-					micShown: false,
-				}).dropSend,
-			).toBe(false);
-		});
-	});
-
-	it("ends with the take: a card left open by a blank draft alone keeps its layout", () => {
-		expect(
-			openOnlyForDictation(
-				{ ...empty, draft: " ", dictation: false },
-				{ blankIsEmpty: true },
-			),
-		).toBe(false);
-	});
-
-	it("does not read a ref during render (R2-4)", () => {
-		const component = read("src/features/session/components/composer.tsx");
-		expect(component).not.toContain("dictationFromPill.current");
-		expect(component).toContain("setDictationFromPill(");
 	});
 });
 
@@ -819,7 +874,7 @@ describe("the pill's first-line cue (D1/U1)", () => {
 		const component = read("src/features/session/components/composer.tsx");
 		const cue = component.slice(
 			component.indexOf("{pillCue ? ("),
-			component.indexOf("{pillBlank ? ("),
+			component.indexOf("{pillBlank && !undoShowing ? ("),
 		);
 		expect(cue).toContain("aria-hidden");
 		expect(cue).toContain('pointerEvents: "none"');
@@ -834,7 +889,7 @@ describe("the cue sits beside the line it cuts, not beside Send (D2-1)", () => {
 	const component = read("src/features/session/components/composer.tsx");
 	const cue = component.slice(
 		component.indexOf("{pillCue ? ("),
-		component.indexOf("{pillBlank ? ("),
+		component.indexOf("{pillBlank && !undoShowing ? ("),
 	);
 
 	it("anchors the glyph at the leading edge of a box as wide as the reserve", () => {
@@ -871,7 +926,7 @@ describe("a blank draft in the pill shows the placeholder (D5)", () => {
 	it("is wired over the field with the field's own value untouched", () => {
 		const component = read("src/features/session/components/composer.tsx");
 		const blank = component.slice(
-			component.indexOf("{pillBlank ? ("),
+			component.indexOf("{pillBlank && !undoShowing ? ("),
 			component.indexOf("THE PILL'S TAP TARGET"),
 		);
 		expect(blank).toContain("aria-hidden");
@@ -925,5 +980,22 @@ describe("the field's selection while the pill stands (R3)", () => {
 		expect(component).toContain("selection: selectionOverride");
 		expect(component).toContain("CONTROL.composerPillField");
 		expect(component).toContain("value={draft}");
+	});
+});
+
+describe("the landing wash and the Undo's blank field", () => {
+	it("washes for 1.4 s, only when the landing count rises, and never under reduced motion", () => {
+		expect(LANDED_WASH_MS).toBe(1400);
+		expect(landedWashPlays(0, 1, false)).toBe(true);
+		expect(landedWashPlays(3, 4, false)).toBe(true);
+		/* A re-render or a send-now (neither raises the count) never washes. */
+		expect(landedWashPlays(1, 1, false)).toBe(false);
+		expect(landedWashPlays(2, 1, false)).toBe(false);
+		expect(landedWashPlays(0, 1, true)).toBe(false);
+	});
+
+	it("passes no placeholder while the Undo stands in the empty field", () => {
+		expect(composerFieldPlaceholder("Message", false)).toBe("Message");
+		expect(composerFieldPlaceholder("Message", true)).toBe("");
 	});
 });

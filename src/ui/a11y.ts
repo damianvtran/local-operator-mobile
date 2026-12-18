@@ -649,6 +649,7 @@ export const CONTROL = {
 	 *  unlike the mic, which stops and transcribes. Two outcomes, two controls. */
 	composerDictationCancel: "composer-dictation-cancel",
 	composerDictationFinish: "composer-dictation-finish",
+	composerDictationSendNow: "composer-dictation-send-now",
 	composerPasteImage: "composer-paste-image",
 	composerResume: "composer-resume",
 	composerResumeDismiss: "composer-resume-dismiss",
@@ -679,7 +680,8 @@ export const CONTROL = {
 	composerCompactDismiss: "composer-compact-dismiss",
 	composerRetry: "composer-retry",
 	/** Keep existing automation selectors stable when clearing only draft/presentation. */
-	composerClearDraft: "composer-clear-draft",
+	composerContextClear: "composer-context-clear",
+	composerClearUndo: "composer-clear-undo",
 	composerDismissError: "composer-dismiss-error",
 	/** Hides the photo-limit line only. */
 	composerDismissAttachNotice: "composer-dismiss-attach-notice",

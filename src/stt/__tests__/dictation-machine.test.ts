@@ -10,6 +10,8 @@ import {
 	MIC_HINT,
 	mayStartDictation,
 	micLabel,
+	OUTCOME_LINE,
+	outcomeLineVisible,
 	pressRoute,
 	reduceDictation,
 } from "@/stt/dictation-machine";
@@ -19,12 +21,21 @@ import {
 const step = (state: DictationSnapshot, event: DictationEvent) =>
 	reduceDictation(state, event);
 
-const recording: DictationSnapshot = { phase: "recording", outcome: null };
+const recording: DictationSnapshot = {
+	phase: "recording",
+	outcome: null,
+	intent: "edit",
+};
 const transcribing: DictationSnapshot = {
 	phase: "transcribing",
 	outcome: null,
+	intent: "edit",
 };
-const starting: DictationSnapshot = { phase: "starting", outcome: null };
+const starting: DictationSnapshot = {
+	phase: "starting",
+	outcome: null,
+	intent: "edit",
+};
 
 describe("the dictation machine's phases", () => {
 	it("acknowledges a press in the same transition that asks for the microphone", () => {
@@ -62,7 +73,7 @@ describe("the dictation machine's phases", () => {
 	it("only settles a running transcription", () => {
 		expect(
 			step(transcribing, { type: "settle", outcome: "added" }).state,
-		).toEqual({ phase: "idle", outcome: "added" });
+		).toEqual({ phase: "idle", outcome: "added", intent: "edit" });
 		// A settle that arrives after a cancel has nothing to say: the machine is
 		// already resting and must not resurrect the outcome.
 		expect(
@@ -106,13 +117,21 @@ describe("recording while a message is sending (defect 4)", () => {
 describe("send cancels an in-flight dictation, and says so (design §2.5/U2)", () => {
 	it("discards a live recording and announces the loss", () => {
 		const { state, effects } = step(recording, { type: "send" });
-		expect(state).toEqual({ phase: "idle", outcome: "discarded" });
+		expect(state).toEqual({
+			phase: "idle",
+			outcome: "discarded",
+			intent: "edit",
+		});
 		expect(effects).toEqual(["discard-recording"]);
 	});
 
 	it("aborts a transcription already on the wire", () => {
 		const { state, effects } = step(transcribing, { type: "send" });
-		expect(state).toEqual({ phase: "idle", outcome: "discarded" });
+		expect(state).toEqual({
+			phase: "idle",
+			outcome: "discarded",
+			intent: "edit",
+		});
 		expect(effects).toEqual(["abort-request"]);
 	});
 
@@ -165,15 +184,19 @@ describe("the polite status row's line (design §2.5)", () => {
 	});
 
 	it("carries the three outcome lines verbatim", () => {
-		expect(dictationStatusLine({ phase: "idle", outcome: "added" })).toBe(
-			DICTATION_OUTCOME_COPY.added,
-		);
-		expect(dictationStatusLine({ phase: "idle", outcome: "empty" })).toBe(
-			DICTATION_OUTCOME_COPY.empty,
-		);
-		expect(dictationStatusLine({ phase: "idle", outcome: "discarded" })).toBe(
-			DICTATION_OUTCOME_COPY.discarded,
-		);
+		expect(
+			dictationStatusLine({ phase: "idle", outcome: "added", intent: "edit" }),
+		).toBe(DICTATION_OUTCOME_COPY.added);
+		expect(
+			dictationStatusLine({ phase: "idle", outcome: "empty", intent: "edit" }),
+		).toBe(DICTATION_OUTCOME_COPY.empty);
+		expect(
+			dictationStatusLine({
+				phase: "idle",
+				outcome: "discarded",
+				intent: "edit",
+			}),
+		).toBe(DICTATION_OUTCOME_COPY.discarded);
 	});
 
 	it("spells the sentences the design names, exactly", () => {
@@ -208,7 +231,11 @@ describe("a press on a computer with no speech-to-text (TestFlight 578)", () => 
 	it("records nothing and rests on the set-up line", () => {
 		const { state, effects } = step(IDLE_DICTATION, { type: "unavailable" });
 		expect(effects).toEqual([]);
-		expect(state).toEqual({ phase: "idle", outcome: "unavailable" });
+		expect(state).toEqual({
+			phase: "idle",
+			outcome: "unavailable",
+			intent: "edit",
+		});
 		expect(dictationStatusLine(state)).toBe(
 			"Set up speech-to-text on your computer.",
 		);
@@ -255,7 +282,11 @@ describe("a press while speech-to-text is not set up (agent review round 1, M1/M
 	});
 
 	it("leaves every other outcome and any live take alone", () => {
-		const added: DictationSnapshot = { phase: "idle", outcome: "added" };
+		const added: DictationSnapshot = {
+			phase: "idle",
+			outcome: "added",
+			intent: "edit",
+		};
 		expect(step(added, { type: "available" }).state).toBe(added);
 		expect(step(recording, { type: "available" }).state).toBe(recording);
 		expect(step(transcribing, { type: "available" }).state).toBe(transcribing);
@@ -271,7 +302,11 @@ describe("a start that fails rests on the dictation row (design D6 / UX U6 / QA 
 			blocked: true,
 		});
 		expect(effects).toEqual([]);
-		expect(state).toEqual({ phase: "idle", outcome: "blocked" });
+		expect(state).toEqual({
+			phase: "idle",
+			outcome: "blocked",
+			intent: "edit",
+		});
 		expect(dictationStatusLine(state)).toBe(
 			"Microphone access is blocked. Allow it in Settings and try again.",
 		);
@@ -279,7 +314,11 @@ describe("a start that fails rests on the dictation row (design D6 / UX U6 / QA 
 
 	it("says a recorder that did not start in its own sentence", () => {
 		const { state } = step(starting, { type: "mic-refused", blocked: false });
-		expect(state).toEqual({ phase: "idle", outcome: "mic-failed" });
+		expect(state).toEqual({
+			phase: "idle",
+			outcome: "mic-failed",
+			intent: "edit",
+		});
 		expect(dictationStatusLine(state)).toBe(
 			"Couldn’t start recording. Check your microphone and try again.",
 		);
@@ -289,7 +328,7 @@ describe("a start that fails rests on the dictation row (design D6 / UX U6 / QA 
 		const failed = step(starting, { type: "mic-refused", blocked: true }).state;
 		expect(step(failed, { type: "available" }).state).toBe(failed);
 		expect(step(failed, { type: "press", sending: false })).toEqual({
-			state: { phase: "starting", outcome: null },
+			state: { phase: "starting", outcome: null, intent: "edit" },
 			effects: ["open-mic"],
 		});
 	});
@@ -318,7 +357,7 @@ const RESTING: DictationSnapshot[] = (
 		"blocked",
 		"mic-failed",
 	] as const
-).map((outcome) => ({ phase: "idle", outcome }));
+).map((outcome) => ({ phase: "idle", outcome, intent: "edit" }));
 
 describe("a resting line ends when the reader moves on (issue #323)", () => {
 	// The defect: "Couldn’t start recording…" stayed on the dictation row after
@@ -365,34 +404,161 @@ describe("a resting line ends when the reader moves on (issue #323)", () => {
 describe("Voice Lock resting outcomes and degraded warning line (RFC §10.1)", () => {
 	it("announces each Voice Lock resting outcome with exact RFC copy", () => {
 		expect(
-			dictationStatusLine({ phase: "idle", outcome: "no-target-speech" }),
+			dictationStatusLine({
+				phase: "idle",
+				outcome: "no-target-speech",
+				intent: "edit",
+			}),
 		).toBe("Only background speech detected");
 		expect(
-			dictationStatusLine({ phase: "idle", outcome: "insufficient-audio" }),
+			dictationStatusLine({
+				phase: "idle",
+				outcome: "insufficient-audio",
+				intent: "edit",
+			}),
 		).toBe("Speech too short to verify voice");
 		expect(
-			dictationStatusLine({ phase: "idle", outcome: "added-filtered" }),
+			dictationStatusLine({
+				phase: "idle",
+				outcome: "added-filtered",
+				intent: "edit",
+			}),
 		).toBe("Transcript added · Ignored background speech");
 		expect(
-			dictationStatusLine({ phase: "idle", outcome: "added-degraded" }),
+			dictationStatusLine({
+				phase: "idle",
+				outcome: "added-degraded",
+				intent: "edit",
+			}),
 		).toBe("Voice Lock unavailable — unfiltered dictation");
 	});
 
 	it("surfaces dictationWarningLine ONLY on idle added-degraded", () => {
 		expect(
-			dictationWarningLine({ phase: "idle", outcome: "added-degraded" }),
+			dictationWarningLine({
+				phase: "idle",
+				outcome: "added-degraded",
+				intent: "edit",
+			}),
 		).toBe("Voice Lock unavailable — unfiltered dictation");
 		for (const state of [
 			IDLE_DICTATION,
 			starting,
 			recording,
 			transcribing,
-			{ phase: "idle", outcome: "added" } as DictationSnapshot,
-			{ phase: "idle", outcome: "added-filtered" } as DictationSnapshot,
-			{ phase: "idle", outcome: "no-target-speech" } as DictationSnapshot,
-			{ phase: "idle", outcome: "insufficient-audio" } as DictationSnapshot,
+			{ phase: "idle", outcome: "added", intent: "edit" } as DictationSnapshot,
+			{
+				phase: "idle",
+				outcome: "added-filtered",
+				intent: "edit",
+			} as DictationSnapshot,
+			{
+				phase: "idle",
+				outcome: "no-target-speech",
+				intent: "edit",
+			} as DictationSnapshot,
+			{
+				phase: "idle",
+				outcome: "insufficient-audio",
+				intent: "edit",
+			} as DictationSnapshot,
 		]) {
 			expect(dictationWarningLine(state)).toBeNull();
 		}
+	});
+});
+
+describe("send-now intent (↑ = ✓ then Send)", () => {
+	it("starts every take as edit, and a plain stop stays edit", () => {
+		expect(IDLE_DICTATION.intent).toBe("edit");
+		expect(
+			step(IDLE_DICTATION, { type: "press", sending: false }).state.intent,
+		).toBe("edit");
+		expect(step(recording, { type: "stop" }).state.intent).toBe("edit");
+	});
+
+	it("`stop {send: true}` transcribes with intent send", () => {
+		const out = step(recording, { type: "stop", send: true });
+		expect(out.state).toEqual({
+			phase: "transcribing",
+			outcome: null,
+			intent: "send",
+		});
+		expect(out.effects).toEqual(["stop-and-transcribe"]);
+	});
+
+	it("`send-intent` upgrades a take that is recording or transcribing, and nothing else", () => {
+		expect(step(transcribing, { type: "send-intent" }).state.intent).toBe(
+			"send",
+		);
+		expect(step(recording, { type: "send-intent" }).state.intent).toBe("send");
+		expect(step(recording, { type: "send-intent" }).effects).toEqual([]);
+		for (const state of [IDLE_DICTATION, starting, ...RESTING])
+			expect(step(state, { type: "send-intent" }).state).toBe(state);
+	});
+
+	it("every other transition resets the intent to edit", () => {
+		const sending = { ...transcribing, intent: "send" as const };
+		for (const event of [
+			{ type: "settle", outcome: null },
+			{ type: "settle", outcome: "empty" },
+			{ type: "cancel" },
+			{ type: "send" },
+		] as const)
+			expect(step(sending, event).state.intent, event.type).toBe("edit");
+	});
+});
+
+describe("how long each resting line lives (nothing lingers)", () => {
+	it("hides the landing lines and shows the problems", () => {
+		for (const outcome of [
+			"added",
+			"added-filtered",
+			"added-degraded",
+		] as const)
+			expect(OUTCOME_LINE[outcome].visible, outcome).toBe(false);
+		for (const outcome of [
+			"empty",
+			"no-target-speech",
+			"insufficient-audio",
+			"discarded",
+			"unavailable",
+			"blocked",
+			"mic-failed",
+		] as const)
+			expect(OUTCOME_LINE[outcome].visible, outcome).toBe(true);
+	});
+
+	it("gives information 5 s, things to fix 8 s, and the degraded banner no timer", () => {
+		for (const outcome of [
+			"empty",
+			"no-target-speech",
+			"insufficient-audio",
+			"discarded",
+		] as const)
+			expect(OUTCOME_LINE[outcome].ttlMs, outcome).toBe(5000);
+		for (const outcome of ["unavailable", "blocked", "mic-failed"] as const)
+			expect(OUTCOME_LINE[outcome].ttlMs, outcome).toBe(8000);
+		expect(OUTCOME_LINE["added-degraded"].ttlMs).toBeNull();
+	});
+
+	it("`expire` clears every outcome but the degraded banner, and never a live take", () => {
+		for (const resting of RESTING) {
+			const { state } = step(resting, { type: "expire" });
+			if (resting.outcome === "added-degraded") expect(state).toBe(resting);
+			else expect(state).toEqual(IDLE_DICTATION);
+		}
+		for (const live of [starting, recording, transcribing])
+			expect(step(live, { type: "expire" }).state).toBe(live);
+	});
+
+	it("reports a line as visible only at rest", () => {
+		expect(outcomeLineVisible({ ...IDLE_DICTATION, outcome: "empty" })).toBe(
+			true,
+		);
+		expect(outcomeLineVisible({ ...IDLE_DICTATION, outcome: "added" })).toBe(
+			false,
+		);
+		expect(outcomeLineVisible(recording)).toBe(false);
 	});
 });

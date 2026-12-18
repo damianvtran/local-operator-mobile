@@ -33,6 +33,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Capabilities } from "@/contracts";
+import { haptic } from "@/lib/haptics";
 import type { RelayEndpoints } from "@/relay";
 import { micVisible as micGate, micSetupNeeded } from "@/stt/capability";
 import { dictate } from "@/stt/dictate";
@@ -40,6 +41,7 @@ import { joinDraft, MAX_RECORDING_MS } from "@/stt/dictation";
 import { forcedDictation, forcedLevels } from "@/stt/dictation-hook";
 import {
 	type DictationEvent,
+	type DictationIntent,
 	type DictationOutcome,
 	type DictationPhase,
 	type DictationSnapshot,
@@ -47,6 +49,8 @@ import {
 	dictationWarningLine,
 	IDLE_DICTATION,
 	mayStartDictation,
+	OUTCOME_LINE,
+	outcomeLineVisible,
 	pressRoute,
 	reduceDictation,
 } from "@/stt/dictation-machine";
@@ -99,6 +103,23 @@ export interface DictationState {
 	meter: MeterStore;
 	/** The one control: start when idle, stop-and-transcribe when recording. */
 	press: () => void;
+	/** ↑: stop, transcribe, and send the draft with the words as ONE message. A take
+	 *  that is already being transcribed is upgraded to send. Does nothing unless
+	 *  `canFinishAndSend`, and sends nothing when no words land (empty, filtered,
+	 *  failed, ✕, or Voice Lock's degraded passthrough, which is never auto-sent). */
+	finishAndSend: () => void;
+	/** Whether this owner sends the words it is handed (the session composer
+	 *  does; the home's draft has no send of its own). Drives ↑'s enabled state. */
+	canFinishAndSend: boolean;
+	/** The resting line is one the dock draws and that pins the card
+	 *  (`OUTCOME_LINE`); a landing line is only announced. */
+	outcomeVisible: boolean;
+	/** Whether the live take will send when its words land. */
+	intent: DictationIntent;
+	/** How many takes have put words into the draft: a change is the cue for the
+	 *  composer's flash and haptic, and only a landing in the draft counts (a
+	 *  send-now take never lands as an edit). */
+	landedCount: number;
 	/** The reader's own discard: stop and delete, send NO request, say nothing. */
 	cancel: () => void;
 	/** A send/steer took the composer: abort, discard, and SAY SO (U2). */
@@ -115,8 +136,12 @@ export interface DictationInput {
 	/** A message is on the wire. Read by `mayStartDictation` and deliberately not
 	 *  allowed to gate the mic (defect 4). */
 	sending: boolean;
-	/** The transcript landed: append it (never focus) and note the span. */
-	onTranscript: (text: string, path: string) => void;
+	/** The transcript landed: append it (never focus) and note the span. `intent`
+	 *  is `send` only when the reader pressed ↑ and `sendsOnTranscript` is set:
+	 *  the owner then sends the joined draft as one message. */
+	onTranscript: (text: string, path: string, intent: DictationIntent) => void;
+	/** The owner acts on `intent: "send"`. Absent, ↑ is not offered. */
+	sendsOnTranscript?: boolean;
 	/** A sentence to show on the composer's error line. Empty and Voice Lock
 	 *  filtered-empty transcripts are the machine's own outcome line, not errors. */
 	onError: (sentence: string) => void;
@@ -136,6 +161,7 @@ export const useDictation = (
 		capabilities,
 		sending,
 		onTranscript,
+		sendsOnTranscript = false,
 		onError,
 		onDegradedWarning,
 		onUnauthorized,
@@ -239,103 +265,138 @@ export const useDictation = (
 		if (micVisible) dispatch({ type: "available" });
 	}, [micVisible, dispatch]);
 
-	const stopAndTranscribe = useCallback(async () => {
-		const active = activeRef.current;
-		if (active === null) return;
-		const run = ++runIdRef.current;
-		clearTimers();
-		dispatch({ type: "stop" });
-		activeRef.current = null;
-		let recording = null;
-		try {
-			const stopping = active.stop();
-			// Keep only the release barrier, never the file descriptor it resolves to.
-			pendingMic.current = stopping.then(
-				() => undefined,
-				() => undefined,
-			);
-			recording = await stopping;
-		} catch {
-			recording = null;
-		}
-		if (run !== runIdRef.current) {
-			if (recording !== null) await discardRecording(recording);
-			return;
-		}
-		if (recording === null) {
-			/* Nothing was captured — a stop that produced no file is the same reader
-			 * outcome as an empty transcript (D2's sentence). */
-			dispatch({ type: "settle", outcome: "empty" });
-			return;
-		}
-		const controller = new AbortController();
-		abortRef.current = controller;
-		try {
-			const outcome = await dictate(
-				recording,
-				{
-					transcribe: async (rec, options) => {
-						if (endpoints === null) throw new Error("no relay route");
-						/* The recording goes up as bytes: SDK 57's global `fetch` is `expo/fetch`,
-						 * which cannot encode React Native's `{ uri }` descriptor (see
-						 * `transcribeForm` and `recordingUploadPart`). The file is read inside
-						 * this call, not when the part is built. */
-						return endpoints.transcribe(
-							{ audio: await recordingUploadPart(rec) },
-							options,
-						);
-					},
-					discard: discardRecording,
-				},
-				{ signal: controller.signal },
-			);
-			/* A cancel or a send superseded this run: the result is dropped, and its
-			 * own line (if any) has already been set. */
-			if (run !== runIdRef.current) return;
-			if (outcome.kind === "transcript") {
-				if (outcome.degradedWarning !== undefined) {
-					/* RFC §10.1: surface the visible warning banner BEFORE inserting
-					 * unfiltered degraded text into the composer draft. */
-					dispatch({ type: "settle", outcome: "added-degraded" });
-					onDegradedWarningRef.current?.(outcome.degradedWarning);
-					onTranscriptRef.current(outcome.text, outcome.path);
-				} else {
-					onTranscriptRef.current(outcome.text, outcome.path);
-					/* U3: the completion announcement. When Voice Lock filtered out
-					 * background speaker words, note that subtly on the same polite
-					 * row. */
-					const settled: DictationOutcome =
-						(outcome.speakerIsolation?.backgroundWordsFiltered ?? 0) > 0
-							? "added-filtered"
-							: "added";
-					dispatch({ type: "settle", outcome: settled });
-				}
-			} else if (outcome.kind === "filtered_empty") {
-				/* Verified Voice Lock terminal empty (`no_target_speech` or
-				 * `insufficient_audio`): never an error, never inserts text. */
-				dispatch({
-					type: "settle",
-					outcome:
-						outcome.reason === "insufficient_audio"
-							? "insufficient-audio"
-							: "no-target-speech",
-				});
-			} else if (outcome.kind === "empty") {
-				dispatch({ type: "settle", outcome: "empty" });
-			} else {
-				dispatch({ type: "settle", outcome: null });
-				onErrorRef.current(outcome.sentence);
+	const [landedCount, setLanded] = useState(0);
+	const sendsRef = useRef(sendsOnTranscript);
+	sendsRef.current = sendsOnTranscript;
+
+	/* A resting line rests for its time and goes (`OUTCOME_LINE`): nothing lingers
+	 * under the field. Keyed on the snapshot, so a new take or an edit, which
+	 * replace it, also cancel the timer. */
+	useEffect(() => {
+		const ttl =
+			snapshot.phase === "idle" && snapshot.outcome !== null
+				? OUTCOME_LINE[snapshot.outcome].ttlMs
+				: null;
+		if (ttl === null) return;
+		const timer = setTimeout(() => dispatch({ type: "expire" }), ttl);
+		return () => clearTimeout(timer);
+	}, [snapshot, dispatch]);
+
+	const stopAndTranscribe = useCallback(
+		async (send = false) => {
+			const active = activeRef.current;
+			if (active === null) return;
+			const run = ++runIdRef.current;
+			clearTimers();
+			dispatch({ type: "stop", send });
+			activeRef.current = null;
+			let recording = null;
+			try {
+				const stopping = active.stop();
+				// Keep only the release barrier, never the file descriptor it resolves to.
+				pendingMic.current = stopping.then(
+					() => undefined,
+					() => undefined,
+				);
+				recording = await stopping;
+			} catch {
+				recording = null;
 			}
-		} catch (cause) {
-			if (run !== runIdRef.current) return;
-			dispatch({ type: "settle", outcome: null });
-			/* Only the `clear-all` (401) arm reaches here; `dictate` turns every other
-			 * failure into a sentence. The caller's own handler owns the reload rule. */
-			onUnauthorizedRef.current?.(cause);
-		} finally {
-			if (abortRef.current === controller) abortRef.current = null;
-		}
-	}, [clearTimers, dispatch, endpoints]);
+			if (run !== runIdRef.current) {
+				if (recording !== null) await discardRecording(recording);
+				return;
+			}
+			if (recording === null) {
+				/* Nothing was captured — a stop that produced no file is the same reader
+				 * outcome as an empty transcript (D2's sentence). */
+				dispatch({ type: "settle", outcome: "empty" });
+				return;
+			}
+			const controller = new AbortController();
+			abortRef.current = controller;
+			try {
+				const outcome = await dictate(
+					recording,
+					{
+						transcribe: async (rec, options) => {
+							if (endpoints === null) throw new Error("no relay route");
+							/* The recording goes up as bytes: SDK 57's global `fetch` is `expo/fetch`,
+							 * which cannot encode React Native's `{ uri }` descriptor (see
+							 * `transcribeForm` and `recordingUploadPart`). The file is read inside
+							 * this call, not when the part is built. */
+							return endpoints.transcribe(
+								{ audio: await recordingUploadPart(rec) },
+								options,
+							);
+						},
+						discard: discardRecording,
+					},
+					{ signal: controller.signal },
+				);
+				/* A cancel or a send superseded this run: the result is dropped, and its
+				 * own line (if any) has already been set. */
+				if (run !== runIdRef.current) return;
+				/* Read AFTER the await: ↑ may have been pressed while it was in flight. */
+				const wantsSend =
+					snapshotRef.current.intent === "send" && sendsRef.current;
+				if (outcome.kind === "transcript") {
+					if (outcome.degradedWarning !== undefined) {
+						/* RFC §10.1: surface the visible warning banner BEFORE inserting
+						 * unfiltered degraded text into the composer draft. Never sent
+						 * unseen: the reader reviews it, whatever button they pressed. */
+						dispatch({ type: "settle", outcome: "added-degraded" });
+						onDegradedWarningRef.current?.(outcome.degradedWarning);
+						onTranscriptRef.current(outcome.text, outcome.path, "edit");
+						setLanded((n) => n + 1);
+						haptic("light");
+					} else if (wantsSend) {
+						/* Settled to idle BEFORE the handler: the owner's send discards a
+						 * live take (`cancelForSend`), and a take still `transcribing`
+						 * here would be thrown away by the very send it asked for. No
+						 * line either: the message leaving is the answer. */
+						dispatch({ type: "settle", outcome: null });
+						onTranscriptRef.current(outcome.text, outcome.path, "send");
+					} else {
+						onTranscriptRef.current(outcome.text, outcome.path, "edit");
+						setLanded((n) => n + 1);
+						haptic("light");
+						/* U3: the completion announcement. When Voice Lock filtered out
+						 * background speaker words, note that subtly on the same polite
+						 * row. */
+						const settled: DictationOutcome =
+							(outcome.speakerIsolation?.backgroundWordsFiltered ?? 0) > 0
+								? "added-filtered"
+								: "added";
+						dispatch({ type: "settle", outcome: settled });
+					}
+				} else if (outcome.kind === "filtered_empty") {
+					/* Verified Voice Lock terminal empty (`no_target_speech` or
+					 * `insufficient_audio`): never an error, never inserts text. */
+					dispatch({
+						type: "settle",
+						outcome:
+							outcome.reason === "insufficient_audio"
+								? "insufficient-audio"
+								: "no-target-speech",
+					});
+				} else if (outcome.kind === "empty") {
+					dispatch({ type: "settle", outcome: "empty" });
+				} else {
+					dispatch({ type: "settle", outcome: null });
+					onErrorRef.current(outcome.sentence);
+				}
+			} catch (cause) {
+				if (run !== runIdRef.current) return;
+				dispatch({ type: "settle", outcome: null });
+				/* Only the `clear-all` (401) arm reaches here; `dictate` turns every other
+				 * failure into a sentence. The caller's own handler owns the reload rule. */
+				onUnauthorizedRef.current?.(cause);
+			} finally {
+				if (abortRef.current === controller) abortRef.current = null;
+			}
+		},
+		[clearTimers, dispatch, endpoints],
+	);
 
 	const openMic = useCallback(async () => {
 		// Phase alone is ambiguous: cancel then retry returns to `starting`.
@@ -434,6 +495,13 @@ export const useDictation = (
 		stopAndTranscribe,
 	]);
 
+	const finishAndSend = useCallback(() => {
+		if (!sendsRef.current) return;
+		const phase = snapshotRef.current.phase;
+		if (phase === "recording") void stopAndTranscribe(true);
+		else if (phase === "transcribing") dispatch({ type: "send-intent" });
+	}, [dispatch, stopAndTranscribe]);
+
 	const cancel = useCallback(() => {
 		const { effects } = dispatch({ type: "cancel" });
 		if (
@@ -499,6 +567,11 @@ export const useDictation = (
 		warning: dictationWarningLine(activeSnapshot),
 		meter,
 		press,
+		finishAndSend,
+		canFinishAndSend: sendsOnTranscript,
+		intent: activeSnapshot.intent,
+		outcomeVisible: outcomeLineVisible(activeSnapshot),
+		landedCount,
 		cancel,
 		cancelForSend,
 		clearOutcome,
