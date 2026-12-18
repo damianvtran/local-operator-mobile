@@ -505,11 +505,15 @@ describe("outstanding / answerable", () => {
 		expect(isOutstanding("withdrawn")).toBe(false);
 	});
 
-	it("gives a timed-out ask no submit path — Dismiss is its only op", () => {
-		/* The sheet's footer draws exactly these AND its `settle` refuses
-		   anything else, so this is the request gate, not just the button's. */
+	it("lets a timed-out ask be answered LATE and dismissed, never declined", () => {
+		/* The operator's ruling (2026-12-17): the computer takes a late answer
+		   (`AskQueue.respond` -> `late`), so the phone offers it. The sheet's footer
+		   draws exactly these AND its `settle` refuses anything else, so this is the
+		   request gate, not just the button's. Decline stays out: nobody waits to be
+		   told. Waiting asks keep their own definition of "answerable". */
+		expect(isAnswerable("timed_out")).toBe(false);
 		expect(askActions("timed_out")).toEqual({
-			respond: false,
+			respond: true,
 			decline: false,
 			dismiss: true,
 		});

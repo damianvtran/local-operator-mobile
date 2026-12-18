@@ -201,17 +201,22 @@ describe("the asks sheet's card layout (ask-panel parity N1/N2/N4)", () => {
 	});
 
 	it("takes the pinned verbs' words from the catalogue, in the card's order", () => {
-		expect(SOURCE).toContain('t("mobile.asks.send_answers")');
-		expect(SOURCE).toContain('t("mobile.asks.send_answer")');
-		expect(SOURCE).toContain('t("mobile.asks.decline")');
-		expect(SOURCE).toContain('t("mobile.asks.dismiss_open")');
+		/* The Send bar's words live with the bar (`ask-answer-parts.tsx`); the sheet
+		 *  hands it a label PLAN and the menu's Decline / Dismiss… / Skip. */
+		const PARTS = readFileSync(
+			fileURLToPath(new URL("./ask-answer-parts.tsx", import.meta.url)),
+			"utf8",
+		);
+		expect(PARTS).toContain('send_answers: "mobile.asks.send_answers"');
+		expect(PARTS).toContain('send_answer: "mobile.asks.send_answer"');
+		expect(PARTS).toContain('t("mobile.asks.decline")');
+		expect(PARTS).toContain('t("mobile.asks.dismiss_open")');
 		expect(SOURCE).not.toContain('label="Answer"');
+		const send = at("<SendBar");
 		const progress = at("{progressLine}");
-		const send = at('t("mobile.asks.send_answer")');
-		const dismiss = at('t("mobile.asks.dismiss_open")');
-		/* The pair, then ONE row holding why Send is grey and the quiet way out. */
+		/* The bar (Send and ⋯), then why Send is grey, under it. */
+		expect(send).toBeGreaterThan(-1);
 		expect(send).toBeLessThan(progress);
-		expect(progress).toBeLessThan(dismiss);
 	});
 
 	it("dismisses a waiting ask only WITH a reason, and a lapsed one without", () => {

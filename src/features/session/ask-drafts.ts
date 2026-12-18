@@ -83,9 +83,14 @@ export const dropAskDraft = (key: string): void => {
 };
 
 /**
- * Forget every draft whose ask is no longer OUTSTANDING — settled, withdrawn, or
- * gone from the queue. Called with the live set on every read, so an ask answered
- * on another surface never leaves text behind for a row that no longer exists.
+ * Forget every draft whose ask is no longer LISTED. Called with the set of rows
+ * the sheet still draws (minus the ones it settled itself) on every read.
+ *
+ * LISTED, NOT OUTSTANDING (PR 2c, spec §5): an ask that timed out, was withdrawn
+ * or was answered on another surface keeps what the reader typed while its row is
+ * on screen, so the card can say "Your answer was not sent. It is kept below." and
+ * offer Send late or Copy my answer. The text still dies with the row, with the
+ * app, and never reaches the disk.
  */
 export const retainAskDrafts = (keys: ReadonlySet<string>): void => {
 	for (const key of [...drafts.keys()]) {

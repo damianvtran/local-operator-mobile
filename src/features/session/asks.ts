@@ -76,36 +76,36 @@ export const askToneInk = (tone: AskTone): string => {
 	}
 };
 
-/** Whether an ask still offers answer controls — `open`, and nothing else.
+/** Whether an ask still offers the ORDINARY answer controls (Send, Decline) -
+ *  `open`, and nothing else.
  *
- *  ONE LATE-ANSWER RULE ON EVERY SURFACE (decision D10). The daemon would still
- *  take an answer to a `timed_out` ask: `AskQueue.respond` records it and the
- *  fold (`asks/store.py`) reads it as `late` inside the 7 d window. But the
- *  agent was already told the deadline passed and went ahead, so no surface
- *  OFFERS one: the desktop's `presentAsk` sets `canAnswer`/`canDecline` to
- *  `status === "open"` (`ask-queue.ts`) and the relay SPA's card draws a lapsed
- *  ask read-only with Dismiss as its only op (`ask-card.tsx`). This predicate
- *  used to include `timed_out`, which made the phone the one surface inviting an
- *  answer the others had stopped offering.
+ *  THE LATE ANSWER IS ITS OWN DOOR (the operator, 2026-12-17: "a timed-out ask can
+ *  still be answered from the phone, marked late"; this supersedes decision D10 for
+ *  the phone). The daemon already takes an answer to a `timed_out` ask:
+ *  `AskQueue.respond` records it and the fold (`asks/store.py`) reads it as `late`
+ *  inside the 7 d window. So `askActions` lets a timed-out ask `respond` (the card
+ *  says "Send late"), while this predicate stays `open`-only because everything
+ *  that means "still waiting on you" - the count, the stepper, Decline, the
+ *  urgent mark - must not include an ask the agent already walked past.
  *
  *  Everything already settled (answered/late/declined/dismissed/withdrawn) and
- *  everything too old to carry (expired) is not answerable either. This is the
- *  ONLY answerability predicate: no caller may add an "elapsed time" second
- *  opinion (design §6.5 of the E2 spec). */
+ *  everything too old to carry (expired) is not answerable either. No caller may
+ *  add an "elapsed time" second opinion (design §6.5 of the E2 spec). */
 export function isAnswerable(status: string): boolean {
 	return status === "open";
 }
 
-/** The settle ops a status admits — the sheet's footer draws exactly these and
+/** The settle ops a status admits - the sheet's footer draws exactly these and
  *  its `settle` refuses anything else, so a control and a request cannot
- *  disagree (a timed-out ask has no submit path, not merely a hidden button).
+ *  disagree.
  *
- *  Mirrors the desktop's `canAnswer`/`canDecline` (`open` only) and the relay
- *  card's two doors: a LAPSED ask goes at once (Dismiss only, no reason — the
- *  agent already walked past it), and an OPEN ask can be dismissed too, but only
- *  with a reason (`DISMISS_REASONS`), because it is still owed an answer and the
- *  agent has to be told why none is coming. Dismissing answers nobody, so it is
- *  a third, quiet action and never a second button beside Decline. */
+ *  An OPEN ask can be answered, declined, or dismissed - the last only with a
+ *  reason (`DISMISS_REASONS`), because it is still owed an answer and the agent
+ *  has to be told why none is coming. A LAPSED (timed-out) ask can be answered
+ *  LATE (the card says so) and dismissed at once with no reason, the agent already
+ *  having walked past it; it cannot be declined, since nobody is waiting to be
+ *  told. Dismissing answers nobody, so it is a quiet action and never a second
+ *  button beside Send. */
 export function askActions(status: string): {
 	respond: boolean;
 	decline: boolean;
@@ -113,7 +113,7 @@ export function askActions(status: string): {
 } {
 	const answerable = isAnswerable(status);
 	return {
-		respond: answerable,
+		respond: answerable || isLapsed(status),
 		decline: answerable,
 		dismiss: answerable || isLapsed(status),
 	};

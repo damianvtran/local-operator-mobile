@@ -83,7 +83,17 @@ export function stepperState(
  *  settled; `total` is that plus what still waits. */
 export type AfterState =
 	| { phase: "sent"; askId: string; done: number; total: number }
-	| { phase: "next"; askId: string; done: number; total: number; next: string }
+	| {
+			phase: "next";
+			askId: string;
+			done: number;
+			total: number;
+			next: string;
+			/** Set when the sheet moved on after a decline or a dismissal rather than a
+			 *  send: the line then names that ("Declined · Next: a-xxxx") instead of
+			 *  claiming a send (spec §3; the PR 2b follow-up "no cue"). */
+			via?: "declined" | "dismissed";
+	  }
 	| { phase: "done"; askId: string; done: number };
 
 /** Right after a send: how far along the sitting is. `rows` is the list as it
