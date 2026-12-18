@@ -106,6 +106,7 @@ import {
 	COMPOSER_MORPH_EASING,
 	COMPOSER_MORPH_MS,
 	COMPOSER_PILL_MARGIN,
+	composerFieldPlaceholder,
 	composerFieldRowAlign,
 	composerPaintedHeight,
 	composerPillRow,
@@ -121,6 +122,8 @@ import {
 	dockMotionStyle,
 	fieldSelectionOverride,
 	heldDockSize,
+	LANDED_WASH_MS,
+	landedWashPlays,
 	morphHeight,
 	PILL_ELLIPSIS_CUE_PT,
 	pillShowsEllipsis,
@@ -204,12 +207,12 @@ const AttachmentThumbnail = memo(function AttachmentThumbnail({
 	);
 });
 
-/** The outcome lines the status row can rest on, and whether the row is showing a
- *  LIVE dictation (a phase) rather than a settled outcome. Both are read from the
- *  machine's own snapshot; the row is one height either way (design §2.5 D3). */
 /** How long the Undo that follows Clear stays in the empty field. */
 const CLEAR_UNDO_MS = 5000;
 
+/** The outcome lines the status row can rest on, and whether the row is showing a
+ *  LIVE dictation (a phase) rather than a settled outcome. Both are read from the
+ *  machine's own snapshot; the row is one height either way (design §2.5 D3). */
 const rowIsLive = (phase: DictationState["phase"]): boolean => phase !== "idle";
 
 /** Out of the layout and out of sight, still in the accessibility tree: the
@@ -1175,6 +1178,32 @@ export const Composer = ({
 	/* Seeded at the resting form's own end: a dock that rests as the card must
 	 *  not morph in from a pill on every mount. */
 	const progress = useSharedValue(compact === null ? 1 : 0);
+	/* THE LANDING WASH. Words landing in the draft (`landedCount` rises; send-now
+	 *  never raises it) wash the field box in `accent-wash` for 1.4 s. A TextInput
+	 *  cannot style one span, so the box takes it; the counter is compared with what
+	 *  this mount last saw, so a remount or a re-render never replays an old landing.
+	 *  Reduced motion gets none (`landedWashPlays`): the haptic and the polite
+	 *  announcement carry it. */
+	const landedCount = voice?.landedCount ?? 0;
+	const seenLanded = useRef(landedCount);
+	const washOpacity = useSharedValue(0);
+	const washFill = useTokenColor("accent-wash");
+	const landedWash = useAnimatedStyle(() => ({ opacity: washOpacity.value }));
+	useEffect(() => {
+		const plays = landedWashPlays(
+			seenLanded.current,
+			landedCount,
+			reducedMotion,
+		);
+		seenLanded.current = landedCount;
+		if (!plays) return;
+		washOpacity.value = 1;
+		washOpacity.value = withTiming(0, {
+			duration: LANDED_WASH_MS,
+			easing: Easing.out(Easing.quad),
+		});
+		return () => cancelAnimation(washOpacity);
+	}, [landedCount, reducedMotion, washOpacity]);
 	const keyboardOffset = useSharedValue(0);
 	/* True from the library's `onStart` to its `onEnd`: the keyboard's own frames
 	 *  are writing `keyboardOffset`, so the store's timed lift must not start a
@@ -2834,6 +2863,23 @@ export const Composer = ({
 							: undefined
 					}
 				>
+					{/* Behind the field, never in front of a tap. */}
+					<Animated.View
+						aria-hidden
+						style={[
+							{
+								pointerEvents: "none",
+								position: "absolute",
+								top: 0,
+								bottom: 0,
+								start: 0,
+								end: 0,
+								borderRadius: 8,
+								backgroundColor: washFill,
+							},
+							landedWash,
+						]}
+					/>
 					<Textarea
 						label="Message"
 						hideLabel
@@ -2845,7 +2891,10 @@ export const Composer = ({
 						 * for the standard one (TestFlight feedback, 2026-11-11). The ended
 						 * state is the header's status word and its sheet's job, and a
 						 * send still reopens the session. */
-						placeholder={restingPlaceholder}
+						placeholder={composerFieldPlaceholder(
+							restingPlaceholder,
+							undoShowing,
+						)}
 						/* Eight body lines when the screen has them (TestFlight 836: the
 						 * old six-on-a-22-pt-ruler showed ~4); `maxHeightPx` below holds
 						 * it under the header/keyboard budget. */
@@ -2929,7 +2978,7 @@ export const Composer = ({
 							</Text>
 						</View>
 					) : null}
-					{pillBlank ? (
+					{pillBlank && !undoShowing ? (
 						<View
 							aria-hidden
 							style={{
@@ -2949,7 +2998,6 @@ export const Composer = ({
 							</Text>
 						</View>
 					) : null}
-					{clearUndo}
 					{/* THE PILL'S TAP TARGET. The field is clipped to one line (24 pt at
 					 *  100 %), which is under the 44 pt floor, so a catcher covers the
 					 *  whole field row while the pill stands: a tap focuses the field
@@ -2977,6 +3025,9 @@ export const Composer = ({
 							testID={CONTROL.composerPillField}
 						/>
 					) : null}
+					{/* AFTER the catcher, so in the pill the Undo is the frontmost thing
+					 *  and a tap on it is Undo, not "focus the field" (which would end it). */}
+					{clearUndo}
 				</View>
 				{shrunkPill && dictationInPlace ? dictationMiddle : null}
 				{presentation.expanded ? null : shrunkPill ? (

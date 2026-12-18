@@ -72,7 +72,7 @@ export const TAIL_BAND_PT = 16;
  *  nothing grew it back (review R4-2 / QA Q1). A step at or under this costs the
  *  run only what it moved back; a larger one, or one that comes with the dock's own resize, ends the run.
  *  A DESIGN VALUE like the rest, not a measurement: it sits under
- *  `TOWARD_TAIL_MIN_PT`, so one wobble cannot undo a run that counted. Tune it on
+ *  small enough that one wobble cannot undo a run that counted. Tune it on
  *  TestFlight. */
 export const TOWARD_RESET_PT = 2;
 /** The least time between two scroll-driven flips. A tap, a send, a jump or a pin

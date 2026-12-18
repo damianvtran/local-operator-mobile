@@ -381,6 +381,32 @@ export const pillShowsEllipsis = (draft: string) =>
 export const pillShowsPlaceholder = (draft: string) =>
 	draft.length > 0 && draft.trim().length === 0;
 
+/** How long the accent wash over the field lasts after words land in the draft. */
+export const LANDED_WASH_MS = 1400;
+
+/**
+ * Whether a landing washes the field. One `TextInput` cannot style the span that
+ * just arrived, so the whole field box takes the wash. Only a rise in the landing
+ * count counts (a landing in the DRAFT; send-now never raises it), and a reader
+ * who asked for reduced motion gets no wash at all: the haptic and the polite
+ * announcement already say the words arrived.
+ */
+export const landedWashPlays = (
+	previous: number,
+	next: number,
+	reducedMotion: boolean,
+): boolean => next > previous && !reducedMotion;
+
+/**
+ * The placeholder the field passes to its input. While the Undo that follows Clear
+ * stands in the empty field, the field is blank: the Undo is painted over the same
+ * box and the two would print over each other.
+ */
+export const composerFieldPlaceholder = (
+	resting: string,
+	undoShowing: boolean,
+): string => (undoShowing ? "" : resting);
+
 /** The room the "…" cue takes at the right end of the pill's field, in points, at
  *  text scale 1. The glyph's advance is about one em (16 pt); the field keeps this
  *  much clear so the cue never sits over the last glyph of the line. */

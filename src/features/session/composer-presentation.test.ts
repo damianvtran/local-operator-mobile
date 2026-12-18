@@ -11,6 +11,7 @@ import {
 	COMPOSER_PILL_MARGIN,
 	COMPOSER_REST_PAD,
 	COMPOSER_REST_ROW,
+	composerFieldPlaceholder,
 	composerFieldRowAlign,
 	composerPaintedHeight,
 	composerPillRow,
@@ -28,6 +29,8 @@ import {
 	fieldSelectionOverride,
 	heldDockSize,
 	keyboardOverlap,
+	LANDED_WASH_MS,
+	landedWashPlays,
 	morphPillRadius,
 	openOnlyForDictation,
 	PILL_ELLIPSIS_CUE_PT,
@@ -871,7 +874,7 @@ describe("the pill's first-line cue (D1/U1)", () => {
 		const component = read("src/features/session/components/composer.tsx");
 		const cue = component.slice(
 			component.indexOf("{pillCue ? ("),
-			component.indexOf("{pillBlank ? ("),
+			component.indexOf("{pillBlank && !undoShowing ? ("),
 		);
 		expect(cue).toContain("aria-hidden");
 		expect(cue).toContain('pointerEvents: "none"');
@@ -886,7 +889,7 @@ describe("the cue sits beside the line it cuts, not beside Send (D2-1)", () => {
 	const component = read("src/features/session/components/composer.tsx");
 	const cue = component.slice(
 		component.indexOf("{pillCue ? ("),
-		component.indexOf("{pillBlank ? ("),
+		component.indexOf("{pillBlank && !undoShowing ? ("),
 	);
 
 	it("anchors the glyph at the leading edge of a box as wide as the reserve", () => {
@@ -923,7 +926,7 @@ describe("a blank draft in the pill shows the placeholder (D5)", () => {
 	it("is wired over the field with the field's own value untouched", () => {
 		const component = read("src/features/session/components/composer.tsx");
 		const blank = component.slice(
-			component.indexOf("{pillBlank ? ("),
+			component.indexOf("{pillBlank && !undoShowing ? ("),
 			component.indexOf("THE PILL'S TAP TARGET"),
 		);
 		expect(blank).toContain("aria-hidden");
@@ -977,5 +980,22 @@ describe("the field's selection while the pill stands (R3)", () => {
 		expect(component).toContain("selection: selectionOverride");
 		expect(component).toContain("CONTROL.composerPillField");
 		expect(component).toContain("value={draft}");
+	});
+});
+
+describe("the landing wash and the Undo's blank field", () => {
+	it("washes for 1.4 s, only when the landing count rises, and never under reduced motion", () => {
+		expect(LANDED_WASH_MS).toBe(1400);
+		expect(landedWashPlays(0, 1, false)).toBe(true);
+		expect(landedWashPlays(3, 4, false)).toBe(true);
+		/* A re-render or a send-now (neither raises the count) never washes. */
+		expect(landedWashPlays(1, 1, false)).toBe(false);
+		expect(landedWashPlays(2, 1, false)).toBe(false);
+		expect(landedWashPlays(0, 1, true)).toBe(false);
+	});
+
+	it("passes no placeholder while the Undo stands in the empty field", () => {
+		expect(composerFieldPlaceholder("Message", false)).toBe("Message");
+		expect(composerFieldPlaceholder("Message", true)).toBe("");
 	});
 });

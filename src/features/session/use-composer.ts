@@ -593,6 +593,16 @@ export const useComposer = (input: {
 		[setDraft, setImages],
 	);
 
+	/* The failed-transcription line's clearing timer, held so an unmount (or the
+	 * next error) cancels it instead of setting state on a gone composer. */
+	const errorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	useEffect(
+		() => () => {
+			if (errorTimer.current !== null) clearTimeout(errorTimer.current);
+		},
+		[],
+	);
+
 	/* The voice mic. The transcript is APPENDED (never a clobber), the returned
 	 * `path` is recorded as the dictated span's provenance, and the field is
 	 * deliberately NOT focused — a programmatic focus pops the iOS keyboard over
@@ -636,7 +646,8 @@ export const useComposer = (input: {
 			/* A failed transcription says its one line and takes it away: cleared
 			 * only if it is still THIS sentence, so a later error or notice the
 			 * reader has not read is never wiped by an old timer. */
-			setTimeout(
+			if (errorTimer.current !== null) clearTimeout(errorTimer.current);
+			errorTimer.current = setTimeout(
 				() => setError((current) => (current === sentence ? null : current)),
 				TRANSCRIBE_ERROR_TTL_MS,
 			);

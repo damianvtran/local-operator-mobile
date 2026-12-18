@@ -76,6 +76,9 @@ vi.mock("@/stt/recorder", async (importOriginal) => ({
 	}),
 }));
 
+const haptics = vi.hoisted(() => ({ haptic: vi.fn() }));
+vi.mock("@/lib/haptics", () => haptics);
+
 // Native UUID generation belongs to Expo; this Node hook host has no bridge.
 vi.mock("expo-crypto", async () => ({
 	randomUUID: (await import("node:crypto")).randomUUID,
@@ -193,6 +196,7 @@ const refusedPress = async (permission: MicPermission) => {
 };
 
 beforeEach(() => {
+	haptics.haptic.mockClear();
 	sessions += 1;
 	SID = `s-composer-dictation-${sessions}`;
 	mic.permission = "granted";
@@ -477,6 +481,21 @@ describe("send now (↑): stop, transcribe and send as one message", () => {
 		expect(commands).toHaveLength(0);
 		expect(c().draft).toBe("unfiltered note");
 		expect(c().voice.warning).not.toBeNull();
+		/* Words did land in the draft (for review), so they flash and tick. */
+		expect(c().voice.landedCount).toBe(1);
+		expect(haptics.haptic).toHaveBeenCalledExactlyOnceWith("light");
+	});
+
+	it("ticks once for words that land with ✓", async () => {
+		const { client, transcribe } = fakeClient();
+		transcribe.body = JSON.stringify({ text: "just words", path: "x" });
+		stub();
+		await mount(client);
+		await record();
+		await act(async () => c().voice.press());
+		await settle();
+		expect(c().voice.landedCount).toBe(1);
+		expect(haptics.haptic).toHaveBeenCalledExactlyOnceWith("light");
 	});
 
 	it("a plain ✓ still only lands the words, shows no visible line later, and counts one landing", async () => {
@@ -541,6 +560,41 @@ describe("a failed transcription's error line clears itself", () => {
 				await vi.advanceTimersByTimeAsync(1500);
 			});
 			expect(c().error).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});
+
+describe("a failed transcription's clearing timer", () => {
+	it("is cancelled when the composer unmounts, not left to fire on a gone hook", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			const { client, transcribe } = fakeClient();
+			transcribe.status = 503;
+			transcribe.body = JSON.stringify({ code: "isolation_unavailable" });
+			mic.start = () => ({
+				stop: async () => ({
+					uri: "file:///synthetic/fail.m4a",
+					name: "fail.m4a",
+					mimeType: "audio/mp4",
+					durationMs: 900,
+				}),
+				cancel: async () => undefined,
+				level: () => null,
+			});
+			await mount(client);
+			await act(async () => c().voice.press());
+			await settle();
+			await act(async () => c().voice.press());
+			await settle();
+			expect(c().error).toBe(STT_COPY.isolationUnavailable);
+			/* Only the error line's own timer is armed at this point (the take is
+			 * over and the outcome line's timers are for settled outcomes). */
+			const before = vi.getTimerCount();
+			await act(async () => root?.render(null));
+			expect(vi.getTimerCount()).toBeLessThan(before);
+			expect(vi.getTimerCount()).toBe(0);
 		} finally {
 			vi.useRealTimers();
 		}

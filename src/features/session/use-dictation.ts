@@ -348,6 +348,7 @@ export const useDictation = (
 						onDegradedWarningRef.current?.(outcome.degradedWarning);
 						onTranscriptRef.current(outcome.text, outcome.path, "edit");
 						setLanded((n) => n + 1);
+						haptic("light");
 					} else if (wantsSend) {
 						/* Settled to idle BEFORE the handler: the owner's send discards a
 						 * live take (`cancelForSend`), and a take still `transcribing`

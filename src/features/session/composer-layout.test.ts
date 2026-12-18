@@ -953,12 +953,22 @@ describe("Clear draft lives in More, with a 5 s Undo inside the empty field (ope
 		expect(code).toContain(
 			"undoClear !== null && draft.length === 0 && images.length === 0 && !focused",
 		);
-		/* One mount, inside the field wrapper (before the pill's tap catcher). */
+		/* One mount, inside the field wrapper and AFTER the pill's tap catcher: the
+		 * later sibling is the frontmost, so in the pill a tap on Undo is Undo and
+		 * not the catcher's "focus the field", which would end the Undo. */
 		expect(code.match(/\{clearUndo\}/g) ?? []).toHaveLength(1);
-		expect(code.indexOf("{clearUndo}")).toBeLessThan(
+		expect(code.indexOf("{clearUndo}")).toBeGreaterThan(
 			code.indexOf("testID={CONTROL.composerPillField}"),
 		);
 		expect(code).toContain("onRestoreDraft(undoClear.text, undoClear.images)");
+	});
+
+	it("blanks the field's own placeholder while the Undo stands in it, so the two never print over each other", () => {
+		expect(code).toMatch(
+			/placeholder=\{composerFieldPlaceholder\(\s*restingPlaceholder,\s*undoShowing,?\s*\)\}/,
+		);
+		expect(code).toContain("{pillBlank && !undoShowing ? (");
+		expect(code).not.toContain("placeholder={restingPlaceholder}");
 	});
 
 	it("is wired by every host that clears", () => {
@@ -968,5 +978,24 @@ describe("Clear draft lives in More, with a 5 s Undo inside the empty field (ope
 			"src/features/sample/session.tsx",
 		])
 			expect(read(path), path).toContain("onRestoreDraft=");
+	});
+});
+
+describe("the landing wash", () => {
+	it("is driven by the dictation's landing count, behind the field, and never takes a tap", () => {
+		expect(COMPOSER).toContain("voice?.landedCount ?? 0");
+		expect(COMPOSER).toContain(
+			"landedWashPlays(\n\t\t\tseenLanded.current,\n\t\t\tlandedCount,\n\t\t\treducedMotion,\n\t\t)",
+		);
+		expect(COMPOSER).toContain("duration: LANDED_WASH_MS");
+		const wash = COMPOSER.slice(COMPOSER.indexOf("{/* Behind the field"));
+		expect(wash.indexOf("backgroundColor: washFill")).toBeGreaterThan(0);
+		expect(wash.indexOf('pointerEvents: "none"')).toBeLessThan(
+			wash.indexOf("backgroundColor: washFill"),
+		);
+		/* Painted before the field, so it sits behind the text. */
+		expect(COMPOSER.indexOf("backgroundColor: washFill")).toBeLessThan(
+			COMPOSER.indexOf('<Textarea\n\t\t\t\t\t\tlabel="Message"'),
+		);
 	});
 });
