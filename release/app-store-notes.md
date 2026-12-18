@@ -1,8 +1,9 @@
 ---
-version: 0.2.7
+version: 0.2.8
 ---
 
-Tap a Team Bridge notification to go straight to the message or reply it’s about, even if you already have that channel open.
+Conversation links now open through your phone’s normal browser or app choices. Team Bridge alerts gain clearer visuals, and new questions can appear with an arrival banner and optional haptic feedback.
 
-- Channels catch up automatically when you return and keep checking for new messages while they’re open.
-- Alert cards make it easier to see how serious an alert is and which service and environment it affects. Expand a card for more details.
+- External links: Tap Markdown or bare web links, including YouTube links, to open them with your preferred browser or app.
+- Alert visuals: View timeseries, threshold, bar, and metrics charts on Team Bridge alert cards.
+- Questions: Urgent questions and nearest deadlines appear first, with arrival banners and optional haptic feedback for new questions.
