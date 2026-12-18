@@ -21,14 +21,14 @@ import { TOUCH_FLOOR } from "@/ui/layout";
  *  ages (`mobile.time.relative.*`), so the pill's age is in the reader's
  *  language and the sentence around it is too. */
 export const pillAge = (updatedAt: number, now: number): string => {
-	const seconds = Math.max(0, Math.round((now - updatedAt) / 1000));
+	const seconds = Math.max(0, Math.floor((now - updatedAt) / 1000));
 	if (seconds < 60) return t("mobile.time.relative.just_now");
-	const minutes = Math.round(seconds / 60);
+	const minutes = Math.floor(seconds / 60);
 	if (minutes < 60)
 		return t("mobile.time.relative.minutes_ago", { count: minutes });
-	const hours = Math.round(minutes / 60);
+	const hours = Math.floor(minutes / 60);
 	if (hours < 24) return t("mobile.time.relative.hours_ago", { count: hours });
-	return t("mobile.time.relative.days_ago", { count: Math.round(hours / 24) });
+	return t("mobile.time.relative.days_ago", { count: Math.floor(hours / 24) });
 };
 
 /** The pill's sentence, and the screen-reader name that does NOT carry the age:
@@ -65,7 +65,11 @@ export const pillText = (
  * polite live region that is always mounted: Android reads the stable label when
  * the pill appears, iOS gets one announcement per kind (never per tick).
  */
-export const AskConnectionPill = ({ onRefresh }: { onRefresh: () => void }) => {
+export const AskConnectionPill = ({
+	onRefresh,
+}: {
+	onRefresh: () => Promise<void> | void;
+}) => {
 	const reading = useAskPillReading();
 	const shown = useAskBarStale(reading.kind !== "none", ASK_BAR_STALE_GRACE_MS);
 	const kind = reading.kind === "none" || !shown ? null : reading.kind;
@@ -76,6 +80,14 @@ export const AskConnectionPill = ({ onRefresh }: { onRefresh: () => void }) => {
 		const timer = setInterval(() => setNow(Date.now()), 30_000);
 		return () => clearInterval(timer);
 	}, [kind]);
+	const [busy, setBusy] = useState(false);
+	const refresh = () => {
+		if (busy) return;
+		/* A tap that seems to do nothing gets tapped again: say the read is under
+		 * way until it settles (the pill itself clears only when a read LANDS). */
+		setBusy(true);
+		void Promise.resolve(onRefresh()).finally(() => setBusy(false));
+	};
 	const view = kind === null ? null : pillText(kind, reading.updatedAt, now);
 	const label = view?.label ?? null;
 	useEffect(() => {
@@ -91,11 +103,20 @@ export const AskConnectionPill = ({ onRefresh }: { onRefresh: () => void }) => {
 				<Pressable
 					accessibilityRole="button"
 					accessibilityLabel={view.label}
-					onPress={onRefresh}
-					className="mx-3 mt-1 justify-center rounded-md border border-warning-border bg-warning-wash px-3 py-1.5"
+					accessibilityState={{ busy }}
+					onPress={refresh}
+					className="justify-center"
 					style={{ minHeight: TOUCH_FLOOR }}
 				>
-					<Text className="text-body-sm text-ink">{view.text}</Text>
+					{({ pressed }) => (
+						<View
+							className={`mx-3 mt-1 justify-center rounded-md border border-warning-border px-3 py-1.5 ${pressed ? "bg-warning-border" : "bg-warning-wash"}`}
+						>
+							<Text className="text-body-sm text-ink">
+								{busy ? t("mobile.asks.loading") : view.text}
+							</Text>
+						</View>
+					)}
 				</Pressable>
 			)}
 		</View>

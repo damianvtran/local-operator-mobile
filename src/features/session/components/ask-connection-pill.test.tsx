@@ -12,12 +12,15 @@ const probe = vi.hoisted(() => ({
 	},
 	pressables: [] as Array<{
 		accessibilityLabel?: string;
+		accessibilityState?: { busy?: boolean };
 		onPress?: () => void;
 		style?: { minHeight?: number };
 	}>,
 	live: [] as Array<string | undefined>,
 	texts: [] as string[],
 	announced: [] as string[],
+	pressed: false,
+	classes: [] as string[],
 	os: "ios",
 }));
 
@@ -37,21 +40,31 @@ vi.mock("react-native", async () => {
 		View: ({
 			children,
 			accessibilityLiveRegion,
+			className,
 		}: {
 			children?: React.ReactNode;
 			accessibilityLiveRegion?: string;
+			className?: string;
 		}) => {
 			probe.live.push(accessibilityLiveRegion);
+			if (className) probe.classes.push(className);
 			return React.createElement("div", null, children ?? null);
 		},
 		Pressable: (props: {
-			children?: React.ReactNode;
+			children?:
+				| React.ReactNode
+				| ((state: { pressed: boolean }) => React.ReactNode);
+			accessibilityState?: { busy?: boolean };
 			accessibilityLabel?: string;
 			onPress?: () => void;
 			style?: { minHeight?: number };
 		}) => {
 			probe.pressables.push(props);
-			return React.createElement("div", null, props.children ?? null);
+			const body =
+				typeof props.children === "function"
+					? props.children({ pressed: probe.pressed })
+					: props.children;
+			return React.createElement("div", null, body ?? null);
 		},
 		Text: ({ children }: { children?: React.ReactNode }) => {
 			probe.texts.push(String(children));
@@ -82,6 +95,8 @@ beforeEach(() => {
 	probe.live = [];
 	probe.texts = [];
 	probe.announced = [];
+	probe.pressed = false;
+	probe.classes = [];
 	probe.os = "ios";
 	onRefresh.mockClear();
 });
@@ -124,9 +139,47 @@ describe("the connection pill (spec §6)", () => {
 		grace();
 		const pill = probe.pressables.at(-1);
 		expect(pill?.style?.minHeight).toBeGreaterThanOrEqual(44);
-		pill?.onPress?.();
+		act(() => pill?.onPress?.());
 		expect(onRefresh).toHaveBeenCalledTimes(1);
-		expect(probe.texts.at(-1)).toBe("Not live · Tap to refresh");
+	});
+
+	it("says the read is under way until it settles, and ignores a second tap meanwhile", async () => {
+		let settle: () => void = () => undefined;
+		onRefresh.mockImplementationOnce(
+			() => new Promise<void>((resolve) => (settle = resolve)),
+		);
+		probe.reading = { kind: "not_live", updatedAt: NOW - 60_000 };
+		draw();
+		grace();
+		act(() => probe.pressables.at(-1)?.onPress?.());
+		expect(probe.texts.at(-1)).toBe("Reading questions…");
+		expect(probe.pressables.at(-1)?.accessibilityState?.busy).toBe(true);
+		act(() => probe.pressables.at(-1)?.onPress?.());
+		expect(onRefresh).toHaveBeenCalledTimes(1);
+		await act(async () => settle());
+		expect(probe.texts.at(-1)).toBe(
+			"Not live — updated 1 min ago · Tap to refresh",
+		);
+		expect(probe.pressables.at(-1)?.accessibilityState?.busy).toBe(false);
+	});
+
+	it("paints a pressed state", () => {
+		probe.reading = { kind: "not_live", updatedAt: null };
+		probe.pressed = true;
+		draw();
+		grace();
+		expect(probe.classes.at(-1)).toContain("bg-warning-border");
+		probe.classes = [];
+		probe.pressed = false;
+		draw();
+		expect(probe.classes.at(-1)).toContain("bg-warning-wash");
+	});
+
+	it("reads an age down, never up: 90 s is 1 min ago, not 2", () => {
+		probe.reading = { kind: "not_live", updatedAt: NOW - 90_000 };
+		draw();
+		grace();
+		expect(probe.texts.at(-1)).toContain("1 min ago");
 	});
 
 	it("its screen-reader name carries no age, and ticking never re-announces it", () => {

@@ -1472,7 +1472,7 @@ export default function Home({
 							<Pressable
 								accessibilityRole={ROLE.button}
 								accessibilityLabel={
-									inboxCount === null
+									inboxCount === null || inboxCount === 0
 										? "Notifications"
 										: t("mobile.chrome.destination.bell_count", {
 												count: inboxCount,

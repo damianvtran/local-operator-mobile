@@ -47,7 +47,7 @@ import {
 	askWatch,
 	useAskPillReading,
 	useAskPulse,
-	useWatchedAsks,
+	useWatchedSessionAsks,
 } from "@/features/session/ask-watch-live";
 import {
 	askMoreRowLabel,
@@ -570,10 +570,11 @@ function Session() {
 	 *  has stalled and not been refreshed, is the bar's "may be out of date". */
 	const askPill = useAskPillReading();
 	const askPillStale = useAskBarStale(askPill.kind !== "none");
-	const watchedAsks = useWatchedAsks();
-	const refreshAsks = useCallback(() => {
-		void askWatch.refresh();
-	}, []);
+	/* A cold mount (no projection yet) is not "old": the same grace as the others,
+	 *  so the bar says nothing until the missing frame has lasted. */
+	const askBarNoFrame = useAskBarStale(runtime.projection === null);
+	const watchedAsks = useWatchedSessionAsks(sessionId);
+	const refreshAsks = useCallback(() => askWatch.refresh(), []);
 	const openAsksFromBar = useCallback(() => {
 		if (asksAnswerable) {
 			asksSheet.open();
@@ -2045,7 +2046,7 @@ function Session() {
 						pulse={askPulse}
 						/* Kept, not hidden, while the conversation is not live: a waiting
 						 *  question must not vanish because the phone lost signal. */
-						stale={askBarStale || askPillStale || projection === null}
+						stale={askBarStale || askPillStale || askBarNoFrame}
 					/>
 					{!find.barVisible || reply ? (
 						<InlineReplyBar replies={replies} busy={replyBusy} />

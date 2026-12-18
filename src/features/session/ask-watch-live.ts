@@ -9,7 +9,7 @@
  * host, so this file imports no provider (and stays out of the provider's import
  * cycle).
  */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AppState, Keyboard } from "react-native";
 import { createStore, useStore } from "zustand";
 
@@ -84,6 +84,31 @@ export const useLiveInboxBadge = (
 	block: Parameters<typeof liveInboxBadge>[0],
 ): number | null => liveInboxBadge(block, useWaitingAskCount());
 
-/** The asks the watcher last read, or `null` before its first success. */
-export const useWatchedAsks = () =>
-	useStore(askWatch.store, (state) => state.asks);
+/** This conversation's asks from the watcher's last read, or `null` before its
+ *  first success.
+ *
+ *  WHY A SIGNATURE. The watcher replaces its list on every read, and a read lands
+ *  on every stall check and every list change; a plain selector would re-render
+ *  the whole session screen each time. What the bar draws from these rows (the
+ *  count, the head ask's question, urgency, status) is all in the signature, so
+ *  an unchanged conversation keeps the same rows. */
+export const useWatchedSessionAsks = (sessionId: string) => {
+	const signature = useStore(askWatch.store, (state) =>
+		state.asks === null
+			? null
+			: state.asks
+					.filter((row) => row.session_id === sessionId)
+					.map(
+						(row) =>
+							`${row.ask_id}\u0001${row.status}\u0001${row.urgent ? 1 : 0}\u0001${row.created_at}\u0001${row.questions?.[0]?.question ?? ""}`,
+					)
+					.join("\u0002"),
+	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `signature` is the trigger; the rows are read at that moment.
+	return useMemo(() => {
+		const all = askWatch.store.getState().asks;
+		return all === null
+			? null
+			: all.filter((row) => row.session_id === sessionId);
+	}, [signature, sessionId]);
+};

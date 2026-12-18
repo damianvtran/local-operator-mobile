@@ -48,8 +48,11 @@ describe("the conversation screen", () => {
 		expect(SCREEN).toContain("asks={askBarAsks({");
 		expect(SCREEN).toContain("projectionPresent: projection !== null");
 		expect(SCREEN).toContain(
-			"stale={askBarStale || askPillStale || projection === null}",
+			"stale={askBarStale || askPillStale || askBarNoFrame}",
 		);
+		// a cold mount (no frame yet) goes through the same 6 s grace, never straight to the mark
+		expect(SCREEN).toContain("useAskBarStale(runtime.projection === null)");
+		expect(SCREEN).not.toContain("|| projection === null}");
 	});
 });
 
@@ -63,6 +66,8 @@ describe("one number on every count surface", () => {
 
 	it("the bell's accessible name says the count through the catalogue", () => {
 		expect(HOME).toContain('t("mobile.chrome.destination.bell_count"');
+		// zero is not a count: the name is the plain "Notifications"
+		expect(HOME).toContain("inboxCount === null || inboxCount === 0");
 		expect(HOME).not.toContain("unread`");
 	});
 

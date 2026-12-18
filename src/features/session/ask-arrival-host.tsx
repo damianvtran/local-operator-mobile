@@ -15,10 +15,7 @@ import {
 	answerNavigation,
 	sessionIdOfPath,
 } from "@/features/session/ask-arrival-route";
-import {
-	STALL_REFRESH_MS,
-	streamLiveness,
-} from "@/features/session/ask-foreground";
+import { STALL_REFRESH_MS } from "@/features/session/ask-foreground";
 import { judgePill, PILL_HIDDEN, samePill } from "@/features/session/ask-live";
 import { requestAskOpen } from "@/features/session/ask-open-request";
 import {
