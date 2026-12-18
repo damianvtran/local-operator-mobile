@@ -39,9 +39,11 @@ import {
 	autoCloseAllowed,
 	CAUGHT_UP_CLOSE_MS,
 	currentAskId,
+	NEXT_LINE_MS,
 	newArrivals,
 	type QueueView,
 	SENT_HOLD_MS,
+	SENT_HOLD_SCREEN_READER_MS,
 	stepperState,
 	swipeStep,
 } from "@/features/session/ask-queue";
@@ -953,6 +955,10 @@ export const AsksSheet = ({
 		onRows?.(rows);
 	}, [rows, onRows]);
 	const [loaded, setLoaded] = useState(false);
+	/** Whether THIS opening's own read has landed. `loaded` and the rows outlive a
+	 *  close (the component stays mounted), so on a reopen the first passes draw the
+	 *  last opening's rows: nothing that states a count or pins an ask may trust them. */
+	const [readNow, setReadNow] = useState(false);
 	/** Whether the AGGREGATE has been read successfully at least once. Not
 	 *  `loaded` (which a failed read also sets): before this the aggregate is
 	 *  empty and the frame rows are drawn whole; after it the two are merged, and
@@ -986,6 +992,16 @@ export const AsksSheet = ({
 	/** The row each settled ask had when it was settled, so the advance can place
 	 *  it in the queue even when the frame side no longer lists it. */
 	const settledRows = useRef(new Map<string, PendingAsk>());
+	/** Asks a settle has been started for. A ref, not state: a footer press captured
+	 *  before the last render still reads it, so one ask is sent at most once. */
+	const sentAsks = useRef(new Set<string>());
+	/** Whether this opening has declined or dismissed an ask: then "Sent" is not the
+	 *  word for the count (it is neutral "Done"). */
+	const declinedInSitting = useRef(false);
+	/** The latest close handler, so the caught-up countdown is not restarted by a
+	 *  parent that re-renders with a new function. */
+	const onCloseRef = useRef(onClose);
+	onCloseRef.current = onClose;
 	/** Ask ids this sheet has settled (answered, declined or dismissed) since it
 	 *  mounted, whatever source drew the row. The aggregate re-read after a settle
 	 *  reports the truth, but the frame is one SSE beat behind, so `drawnRows`
@@ -1040,18 +1056,23 @@ export const AsksSheet = ({
 					view,
 					picked: openAsk ?? null,
 					rows: shownRows,
-					loaded,
+					loaded: readNow,
 				});
 	/* THE HEAD IS PINNED once the read has answered. Until then the ask in front
 	 *  follows the queue (so the first frame is the head, not a blank), but a
 	 *  question that arrives LATER and outranks it (an urgent one) must not swap the
 	 *  card under a reader who is already answering: it is announced by the "new
 	 *  question" strip instead, and Show takes the reader to it. */
+	/* RE-PINNED WHEN THE PIN GOES: a pick whose ask has left the rows (answered on
+	 *  the desktop, withdrawn) no longer holds the card, the queue head does, and
+	 *  without a new pin the next urgent arrival would replace it unannounced. */
 	useEffect(() => {
-		if (!visible || view !== "step" || openAsk != null) return;
-		if (!loaded || expansion === null) return;
+		if (!visible || view !== "step") return;
+		if (!readNow || expansion === null) return;
+		if (openAsk != null && shownRows.some((row) => row.ask_id === openAsk))
+			return;
 		dispatchExpansion({ type: "pick", ask: expansion });
-	}, [visible, view, openAsk, loaded, expansion]);
+	}, [visible, view, openAsk, readNow, expansion, shownRows]);
 	/* The ROW of the ask in front, whatever list drew it: the draft's key is the
 	 *  ask's OWN conversation (`askDraftKeyFor`), so a foreign row's answer is
 	 *  written, read and pruned under one key. */
@@ -1155,6 +1176,7 @@ export const AsksSheet = ({
 			setRows([]);
 			setError(READ_FAILED);
 			setLoaded(true);
+			setReadNow(true);
 			return false;
 		}
 		/* THE READ IS BOUNDED: `AbortSignal.timeout` is the platform's own
@@ -1183,6 +1205,7 @@ export const AsksSheet = ({
 			return false;
 		} finally {
 			setLoaded(true);
+			setReadNow(true);
 		}
 	}, [client]);
 
@@ -1204,6 +1227,11 @@ export const AsksSheet = ({
 			 *  before the opening effect collapsed it (Q5: 292 -> 86 px). The next
 			 *  opening then starts from `initialOpenAsk` alone, on its first render. */
 			dispatchExpansion({ type: "closed" });
+			/* A closed sheet says nothing and holds no timers (the caught-up close, the
+			 *  Sent hold): they would otherwise fire into a hidden sheet. */
+			setAfter(null);
+			/* The next opening's first pass must not draw this one's rows under a count. */
+			setReadNow(false);
 			return;
 		}
 		const opening = !wasVisible.current;
@@ -1215,7 +1243,9 @@ export const AsksSheet = ({
 			/* A new sitting: Step, from the head, with nothing said yet. */
 			setView("step");
 			setAfter(null);
+			setReadNow(false);
 			doneCount.current = 0;
+			declinedInSitting.current = false;
 			settledRows.current.clear();
 		}
 		void load().then((ok) => {
@@ -1391,9 +1421,13 @@ export const AsksSheet = ({
 	 *  read has answered: while it is in flight, or when it failed with nothing
 	 *  drawn, the bare noun stays, because an empty queue is not yet known. */
 	const heading = askSheetTitle(shownRows);
-	const queueKnown = loaded && (error === "" || shownRows.length > 0);
-	const title =
-		heading.key === "waiting"
+	const queueKnown = readNow && (error === "" || shownRows.length > 0);
+	/* No count of any kind until THIS opening's read has landed: the rows are the
+	 *  last opening's (`readNow`), and "2 questions waiting" over answered asks is
+	 *  the stale-title defect this title exists to avoid. */
+	const title = !readNow
+		? t("mobile.asks.title_fallback")
+		: heading.key === "waiting"
 			? questionsWaitingLabel(heading.count)
 			: queueKnown
 				? t("mobile.asks.queue.caught_up")
@@ -1428,25 +1462,41 @@ export const AsksSheet = ({
 	 *  arrived in the meantime is not walked past. Any press that takes the reader
 	 *  elsewhere replaces `after`, which cancels this. */
 	useEffect(() => {
-		if (after?.phase !== "sent") return;
+		if (!visible || after?.phase !== "sent") return;
 		const { askId, done } = after;
-		const timer = setTimeout(() => {
-			const now = shownRowsRef.current;
-			const held = settledRows.current.get(askId);
-			/* The settled row stays in the ring by its own facts even when the frame
-			 *  side no longer lists it. */
-			const ring =
-				held === undefined || now.some((row) => row.ask_id === askId)
-					? now
-					: [...now, held];
-			moveOn(afterAdvance({ rows: ring, settledId: askId, done }), true);
-		}, SENT_HOLD_MS);
+		const timer = setTimeout(
+			() => {
+				const now = shownRowsRef.current;
+				const held = settledRows.current.get(askId);
+				/* The settled row stays in the ring by its own facts even when the frame
+				 *  side no longer lists it. */
+				const ring =
+					held === undefined || now.some((row) => row.ask_id === askId)
+						? now
+						: [...now, held];
+				moveOn(afterAdvance({ rows: ring, settledId: askId, done }), true);
+			},
+			/* A screen reader is still speaking the line: the reader's place must
+			 *  not move to the next ask underneath it. */
+			screenReader ? SENT_HOLD_SCREEN_READER_MS : SENT_HOLD_MS,
+		);
 		return () => clearTimeout(timer);
-	}, [after, moveOn]);
+	}, [after, visible, screenReader, moveOn]);
+
+	/* The "Next: a-xxxx" line is a pointer, not a status to keep: it goes after
+	 *  `NEXT_LINE_MS` (it was already announced when it appeared), or at the
+	 *  reader's first move, which replaces `after`. */
+	useEffect(() => {
+		if (!visible || after?.phase !== "next") return;
+		const timer = setTimeout(() => setAfter(null), NEXT_LINE_MS);
+		return () => clearTimeout(timer);
+	}, [after, visible]);
 
 	/* "All caught up": the sheet closes itself `CAUGHT_UP_CLOSE_MS` later - unless a
 	 *  screen reader or Reduce Motion is on (then it stays, announced), and unless a
-	 *  question arrived meanwhile (then the line goes and the queue is shown). */
+	 *  question arrived meanwhile (then the line goes and the queue is shown). The
+	 *  close handler is read through a ref so a parent re-render does not restart
+	 *  the countdown. */
 	const waitingNow = waitingAsks(shownRows).length;
 	useEffect(() => {
 		if (after?.phase !== "done" || !visible) return;
@@ -1455,32 +1505,43 @@ export const AsksSheet = ({
 			return;
 		}
 		if (!closeAllowed) return;
-		const timer = setTimeout(onClose, CAUGHT_UP_CLOSE_MS);
+		const timer = setTimeout(() => onCloseRef.current(), CAUGHT_UP_CLOSE_MS);
 		return () => clearTimeout(timer);
-	}, [after, visible, waitingNow, closeAllowed, onClose]);
+	}, [after, visible, waitingNow, closeAllowed]);
 
 	/* Each line the sheet shows after a settle is also SAID: a strip is a live
 	 *  region where the platform has one (web, Android); iOS has no such thing for
-	 *  a view that appears, so it is announced. */
+	 *  a view that appears, so it is announced. The title already says "All caught
+	 *  up", so the strip does not repeat it: it carries the count, and the
+	 *  announcement carries the sentence. "Sent" is only the word for a count of
+	 *  answers: once the sitting has declined or dismissed anything it is "Done". */
+	const neutral = declinedInSitting.current;
 	const afterLine =
 		after === null
 			? null
-			: after.phase === "done"
-				? t("mobile.asks.queue.caught_up")
-				: after.phase === "next"
-					? t("mobile.asks.queue.sent_next", {
+			: neutral
+				? t("mobile.common.done")
+				: after.phase === "done"
+					? t("mobile.asks.queue.sent", {
 							done: after.done,
-							total: after.total,
-							id: after.next,
+							total: after.done,
 						})
-					: t("mobile.asks.queue.sent", {
-							done: after.done,
-							total: after.total,
-						});
+					: after.phase === "next"
+						? t("mobile.asks.queue.sent_next", {
+								done: after.done,
+								total: after.total,
+								id: after.next,
+							})
+						: t("mobile.asks.queue.sent", {
+								done: after.done,
+								total: after.total,
+							});
+	const announced =
+		after?.phase === "done" ? t("mobile.asks.queue.caught_up") : afterLine;
 	useEffect(() => {
-		if (afterLine === null || Platform.OS !== "ios") return;
-		AccessibilityInfo.announceForAccessibility?.(afterLine);
-	}, [afterLine]);
+		if (announced === null || Platform.OS !== "ios") return;
+		AccessibilityInfo.announceForAccessibility?.(announced);
+	}, [announced]);
 
 	/* ---- questions that arrive while the sheet is open (follow-up of PR 2) ---- */
 
@@ -1547,7 +1608,7 @@ export const AsksSheet = ({
 			if (!askActions(String(row.status || "open"))[kind]) return;
 			/* Once per ask: the "Sent" hold keeps the answered card in front for a
 			 *  moment, and a second press there must not send it again. */
-			if (settled.has(row.ask_id)) return;
+			if (sentAsks.current.has(row.ask_id)) return;
 			/* A waiting ask is dismissed WITH a reason or not at all: the agent is
 			 *  still owed an answer, and it is told why none is coming. A lapsed one
 			 *  carries none (`dismissNeedsReason`). */
@@ -1561,6 +1622,7 @@ export const AsksSheet = ({
 			 *  is in flight, and whether this ask was waiting is a fact about the
 			 *  moment it was answered. */
 			const wasWaiting = isOutstanding(String(row.status || "open"));
+			sentAsks.current.add(row.ask_id);
 			setPendingAction({ askId: row.ask_id, kind });
 			setRowError(null);
 			try {
@@ -1592,6 +1654,7 @@ export const AsksSheet = ({
 				if (!ephemeral) dropAskDraft(askDraftKeyFor(row, currentSessionId));
 				setDismissingAsk(null);
 				if (wasWaiting) {
+					if (kind !== "respond") declinedInSitting.current = true;
 					/* A WAITING ask is done: count it, then say so (spec §3). An answer
 					 *  holds the card under a green "Sent" line and the sheet moves on
 					 *  `SENT_HOLD_MS` later (the effect below); a decline or a dismissal
@@ -1623,6 +1686,8 @@ export const AsksSheet = ({
 				}
 				await load();
 			} catch (failure) {
+				/* Refused: the ask is still waiting, so it may be tried again. */
+				sentAsks.current.delete(row.ask_id);
 				setRowError({ askId: row.ask_id, message: refusalText(failure) });
 			} finally {
 				setPendingAction(null);
@@ -1633,7 +1698,6 @@ export const AsksSheet = ({
 			canSettle,
 			currentSessionId,
 			load,
-			settled,
 			pendingAction,
 			shownRows,
 			ephemeral,
@@ -1947,11 +2011,15 @@ export const AsksSheet = ({
 	 *  rather than left as a strip that points nowhere. */
 	const showNew = () => {
 		const target = waitingRows.find((row) => newIds.includes(row.ask_id));
-		acknowledgeAskArrivals(newIds);
 		if (target === undefined) {
+			/* Nothing new still waits: drop the strip and re-read. */
+			acknowledgeAskArrivals(newIds);
 			void load();
 			return;
 		}
+		/* Only the ask the reader is taken to is marked seen: the others keep the
+		 *  strip counting until they are shown too. */
+		acknowledgeAskArrivals([target.ask_id]);
 		goTo(target.ask_id);
 	};
 	/* A horizontal swipe on the card steps the same way the arrows do. The handlers
@@ -1992,8 +2060,11 @@ export const AsksSheet = ({
 						? t("mobile.asks.queue.previous")
 						: t("mobile.asks.queue.next")
 				}
-				accessibilityState={state({ disabled: target === null })}
-				disabled={target === null}
+				accessibilityState={state({
+					disabled: target === null || pendingAction !== null,
+				})}
+				/* Not while a send is in flight: its own advance would override the step. */
+				disabled={target === null || pendingAction !== null}
 				onPress={() => stepBy(delta)}
 				testID={delta < 0 ? CONTROL.askStepPrev : CONTROL.askStepNext}
 				style={{ minHeight: TOUCH_FLOOR, minWidth: TOUCH_FLOOR }}
@@ -2003,7 +2074,9 @@ export const AsksSheet = ({
 					aria-hidden
 					className={cx(
 						"text-title",
-						target === null ? "text-ink-disabled" : "text-ink",
+						target === null || pendingAction !== null
+							? "text-ink-disabled"
+							: "text-ink",
 					)}
 				>
 					{glyph}
@@ -2031,8 +2104,73 @@ export const AsksSheet = ({
 					: t("mobile.asks.settled")
 			: null;
 	const navVisible = loaded && (shownRows.length >= 2 || after !== null);
+	/* The toggle has nothing to toggle once no ask waits: the list is then the only
+	 *  view. It stays where a card is open (a timed-out or settled ask reached from
+	 *  the list), as the way back to it. */
+	const showToggle =
+		waitingRows.length > 0 || (shownView === "step" && after === null);
+	/* Stepping needs somewhere to step to. */
+	const showStepper =
+		shownView === "step" && stepper.position !== null && stepper.total > 1;
+	/* WHAT ARRIVED, said as specifically as the rows allow: one new ask from another
+	 *  conversation names it (the banner's own wording); anything else is a count. */
+	const onlyNew =
+		newIds.length === 1
+			? shownRows.find((row) => row.ask_id === newIds[0])
+			: undefined;
+	const onlyNewSession = onlyNew ? String(onlyNew.session_id || "") : "";
+	const onlyNewName =
+		onlyNewSession !== "" && onlyNewSession !== currentSessionId
+			? (names.get(onlyNewSession) ?? onlyNewSession)
+			: null;
+	const arrivedText =
+		onlyNewName !== null
+			? t("mobile.asks.arrival.one", { name: onlyNewName })
+			: t("mobile.asks.queue.arrived", { count: newIds.length });
+	const showHint =
+		newIds.length > 1
+			? t("mobile.asks.arrival.many_mixed", { count: newIds.length })
+			: onlyNewName !== null
+				? t("mobile.asks.arrival.one", { name: onlyNewName })
+				: t("mobile.asks.arrival.one_unnamed");
+	/* Where the answer's controls are pinned the strip rides ABOVE them in the
+	 *  footer: the footer is bottom-anchored, so the card the reader is answering
+	 *  keeps its place (a strip above the body pushed it down by the strip's
+	 *  height, mid-answer). With no footer (a list, caught up) it is pinned up top. */
+	const footerShown =
+		openRow !== null &&
+		after?.phase !== "sent" &&
+		(openAnswerable || openExpired || openActions.dismiss);
+	const arrivedStrip =
+		newIds.length === 0 ? null : (
+			<View
+				role={ROLE.status}
+				testID={SURFACE.asksSheetArrived}
+				className="flex-row items-center gap-x-2 rounded-md border border-info-border bg-info-wash ps-3 pe-1"
+			>
+				<Text aria-hidden className="text-meta text-info">
+					●
+				</Text>
+				<Text className="min-w-0 flex-1 py-2 text-start text-body-sm text-ink">
+					{arrivedText}
+				</Text>
+				<Pressable
+					accessibilityRole={ROLE.button}
+					accessibilityLabel={t("mobile.asks.queue.show")}
+					accessibilityHint={showHint}
+					onPress={showNew}
+					testID={CONTROL.askNewShow}
+					style={{ minHeight: TOUCH_FLOOR, minWidth: TOUCH_FLOOR }}
+					className="items-center justify-center rounded-sm border border-accent-border bg-accent-muted px-3"
+				>
+					<Text className="text-body-sm font-medium text-ink">
+						{t("mobile.asks.queue.show")}
+					</Text>
+				</Pressable>
+			</View>
+		);
 	const pinned =
-		afterLine !== null || newIds.length > 0 || navVisible ? (
+		afterLine !== null || (newIds.length > 0 && !footerShown) || navVisible ? (
 			<View className="gap-2 py-2">
 				{afterLine === null ? null : (
 					<View
@@ -2048,40 +2186,16 @@ export const AsksSheet = ({
 						</Text>
 					</View>
 				)}
-				{newIds.length === 0 ? null : (
-					<View
-						role={ROLE.status}
-						testID={SURFACE.asksSheetArrived}
-						className="flex-row items-center gap-x-2 rounded-md border border-info-border bg-info-wash ps-3"
-					>
-						<Text aria-hidden className="text-meta text-info">
-							●
-						</Text>
-						<Text className="min-w-0 flex-1 py-2 text-start text-body-sm text-ink">
-							{t("mobile.asks.queue.arrived", { count: newIds.length })}
-						</Text>
-						<Pressable
-							accessibilityRole={ROLE.button}
-							onPress={showNew}
-							testID={CONTROL.askNewShow}
-							style={{ minHeight: TOUCH_FLOOR, minWidth: TOUCH_FLOOR }}
-							className="items-center justify-center px-3"
-						>
-							<Text className="text-body-sm font-medium text-accent-active dark:text-accent-hover">
-								{t("mobile.asks.queue.show")}
-							</Text>
-						</Pressable>
-					</View>
-				)}
+				{footerShown ? null : arrivedStrip}
 				{navVisible ? (
 					<View className="flex-row items-center gap-x-1">
-						{shownView === "step" && stepper.position !== null ? (
+						{showStepper ? (
 							<>
 								{arrow(-1)}
 								<Text
 									role={ROLE.status}
 									accessibilityLabel={t("mobile.asks.queue.position_label", {
-										current: stepper.position,
+										current: stepper.position ?? 0,
 										total: stepper.total,
 									})}
 									testID={SURFACE.asksSheetPosition}
@@ -2097,26 +2211,29 @@ export const AsksSheet = ({
 								{sideLabel ?? ""}
 							</Text>
 						)}
-						<View className="shrink-0">
-							<Segmented
-								label={t("mobile.asks.queue.view_label")}
-								options={[
-									{
-										value: "step",
-										label: t("mobile.asks.queue.view_step"),
-										testID: CONTROL.askViewStep,
-									},
-									{
-										value: "list",
-										label: t("mobile.asks.queue.view_list"),
-										testID: CONTROL.askViewList,
-									},
-								]}
-								value={shownView}
-								onChange={chooseView}
-								testID={CONTROL.askViewToggle}
-							/>
-						</View>
+						{showToggle ? (
+							<View className="shrink-0">
+								<Segmented
+									label={t("mobile.asks.queue.view_label")}
+									options={[
+										{
+											value: "step",
+											label: t("mobile.asks.queue.view_step"),
+											testID: CONTROL.askViewStep,
+										},
+										{
+											value: "list",
+											label: t("mobile.asks.queue.view_list"),
+											testID: CONTROL.askViewList,
+										},
+									]}
+									value={shownView}
+									onChange={chooseView}
+									disabled={pendingAction !== null}
+									testID={CONTROL.askViewToggle}
+								/>
+							</View>
+						) : null}
 					</View>
 				) : null}
 			</View>
@@ -2152,10 +2269,9 @@ export const AsksSheet = ({
 			 *  scrolling body keeps the questions; the footer holds the verbs for
 			 *  whichever ask is expanded. */
 			footer={
-				openRow !== null &&
-				after?.phase !== "sent" &&
-				(openAnswerable || openExpired || openActions.dismiss) ? (
+				footerShown ? (
 					<View className="gap-2">
+						{arrivedStrip}
 						{openError !== null ? (
 							<Text className="text-body-sm text-danger">{openError}</Text>
 						) : null}

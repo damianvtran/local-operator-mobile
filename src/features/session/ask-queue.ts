@@ -20,6 +20,11 @@ import {
 
 /** How long the green "Sent" line stands before the sheet moves on (spec §3). */
 export const SENT_HOLD_MS = 1200;
+/** With a screen reader on, the hold is longer: the sheet must not take the
+ *  reader's place to the next ask while "Sent ... Next: ..." is still being spoken. */
+export const SENT_HOLD_SCREEN_READER_MS = 4000;
+/** How long the "Next: a-xxxx" line stays once the sheet has moved on. */
+export const NEXT_LINE_MS = 4000;
 /** How long "All caught up" stands before the sheet closes itself (spec §3). */
 export const CAUGHT_UP_CLOSE_MS = 2000;
 

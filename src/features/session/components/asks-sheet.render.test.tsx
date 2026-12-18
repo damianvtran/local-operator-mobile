@@ -40,6 +40,7 @@ const host = vi.hoisted(() => ({
 	screenReader: false,
 	reduceMotion: false,
 	title: "",
+	toggleDisabled: false,
 }));
 
 vi.mock("lucide-react-native", () => ({
@@ -125,11 +126,14 @@ vi.mock("@/ui/components/segmented", () => ({
 		options,
 		value,
 		onChange,
+		disabled,
 	}: {
 		options: { value: string; label: string; testID: string }[];
 		value: string;
 		onChange: (value: string) => void;
+		disabled?: boolean;
 	}) => {
+		host.toggleDisabled = disabled === true;
 		for (const option of options) {
 			host.texts.push(option.label);
 			host.presses.set(option.testID, () => onChange(option.value));
@@ -233,6 +237,9 @@ const render = async (
 		sessions?: { session_id: string; conversation_name: string }[];
 		canSettle?: () => boolean;
 		onClose?: () => void;
+		visible?: boolean;
+		/** Replaces the relay's read, to hold it open or change what it answers. */
+		read?: () => Promise<{ asks: PendingAsk[] }>;
 	} = {},
 ) => {
 	host.texts = [];
@@ -240,13 +247,13 @@ const render = async (
 	host.presses.clear();
 	host.roles.clear();
 	const client = {
-		asks: async () => ({ asks: [...rows] }),
+		asks: props.read ?? (async () => ({ asks: [...rows] })),
 		command,
 	};
 	await act(async () =>
 		root.render(
 			<AsksSheet
-				visible
+				visible={props.visible ?? true}
 				onClose={props.onClose ?? (() => undefined)}
 				client={client as never}
 				canSettle={props.canSettle}
@@ -602,9 +609,11 @@ describe("the queue (ask revamp PR 2b)", () => {
 	it("keeps a timed-out ask out of the stepper and reachable in the list under its own heading", async () => {
 		const lapsed = ask({ ask_id: "T", status: "timed_out" });
 		await render([lapsed, FIRST]);
-		expect(host.texts).toContain(
+		/* One waiting ask: nothing to step, so no counter and no arrows (D4). */
+		expect(host.texts).not.toContain(
 			t("mobile.asks.queue.position", { current: 1, total: 1 }),
 		);
+		expect(host.presses.has(CONTROL.askStepNext)).toBe(false);
 		await press(CONTROL.askViewList);
 		expect(host.texts).toContain(t("mobile.asks.queue.timed_out"));
 		await press("ask-row-T");
@@ -698,8 +707,12 @@ describe("the queue (ask revamp PR 2b)", () => {
 			await act(async () => {
 				vi.advanceTimersByTime(1_300);
 			});
-			expect(host.texts).toContain(t("mobile.asks.queue.caught_up"));
+			/* The title says it; the strip carries the count and does not repeat it. */
 			expect(host.title).toBe(t("mobile.asks.queue.caught_up"));
+			expect(host.texts).not.toContain(t("mobile.asks.queue.caught_up"));
+			expect(host.texts).toContain(
+				t("mobile.asks.queue.sent", { done: 1, total: 1 }),
+			);
 			expect(onClose).not.toHaveBeenCalled();
 			await act(async () => {
 				vi.advanceTimersByTime(1_999);
@@ -727,7 +740,7 @@ describe("the queue (ask revamp PR 2b)", () => {
 			await act(async () => {
 				vi.advanceTimersByTime(10_000);
 			});
-			expect(host.texts).toContain(t("mobile.asks.queue.caught_up"));
+			expect(host.title).toBe(t("mobile.asks.queue.caught_up"));
 			expect(onClose).not.toHaveBeenCalled();
 		});
 
@@ -777,5 +790,259 @@ describe("the queue (ask revamp PR 2b)", () => {
 				t("mobile.asks.queue.arrived", { count: 1 }),
 			);
 		});
+	});
+});
+
+describe("the queue, review remediation (wave 1)", () => {
+	const A = ask({ ask_id: "A", expires_at: Date.now() + 10 * 60_000 });
+	const B = ask({ ask_id: "B", expires_at: Date.now() + 20 * 60_000 });
+	const draftOf = (id: string) =>
+		writeAskDraft(
+			askDraftKey("s1", id),
+			{ answers: { q1: [`Option of ${id}`] }, others: {}, skipped: [] },
+			new Set(),
+		);
+	/** A relay that answers `asks` from `current`, and marks an answered ask in it. */
+	const relay = (current: PendingAsk[]) => {
+		command.mockImplementation((async (
+			_session: string,
+			body: { ask_id: string },
+		) => {
+			const at = current.findIndex((row) => row.ask_id === body.ask_id);
+			if (at >= 0)
+				current[at] = { ...current[at], status: "answered" } as PendingAsk;
+			return { ok: true };
+		}) as never);
+		return async () => ({ asks: [...current] });
+	};
+	const timers = () =>
+		vi.useFakeTimers({
+			toFake: ["setTimeout", "setInterval", "clearTimeout", "clearInterval"],
+		});
+	const advance = (ms: number) =>
+		act(async () => {
+			vi.advanceTimersByTime(ms);
+		});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("keeps the card the reader is on when the pinned ask vanishes and an urgent one then arrives (M1)", async () => {
+		timers();
+		const current = [A, B];
+		await render([], {
+			read: async () => ({ asks: [...current] }),
+			initialOpenAsk: "A",
+		});
+		expect(host.texts).toContain("Question of A?");
+		/* A is answered on the desktop: the next re-read no longer has it. */
+		current.splice(0, 1);
+		await advance(20_000);
+		await act(async () => undefined);
+		expect(host.texts).toContain("Question of B?");
+		/* An urgent question outranks B, but B stays under the reader. */
+		current.push(ask({ ask_id: "U", urgent: true, created_at: 5_000 }));
+		await act(async () => noteAskArrivals(["U"]));
+		await act(async () => undefined);
+		expect(host.texts).toContain("Question of B?");
+		expect(host.texts).not.toContain("Question of U?");
+		expect(host.presses.has(CONTROL.askNewShow)).toBe(true);
+	});
+
+	it("does not close when a question arrives during the caught-up countdown (m1)", async () => {
+		timers();
+		const current = [ask({ ask_id: "ONLY" })];
+		const read = relay(current);
+		draftOf("ONLY");
+		const onClose = vi.fn();
+		await render([], { read, onClose });
+		await press(CONTROL.askRespond);
+		await advance(1_300);
+		expect(host.title).toBe(t("mobile.asks.queue.caught_up"));
+		current.push(ask({ ask_id: "LATE" }));
+		await act(async () => noteAskArrivals(["LATE"]));
+		await act(async () => undefined);
+		await advance(5_000);
+		expect(onClose).not.toHaveBeenCalled();
+		expect(host.title).toBe("1 question waiting");
+	});
+
+	it("sends an ask at most once, even from a footer press captured before the render (m2)", async () => {
+		draftOf("A");
+		await render([A, B], { initialOpenAsk: "A" });
+		const stale = host.presses.get(CONTROL.askRespond);
+		await act(async () => {
+			void stale?.();
+			void stale?.();
+		});
+		expect(command).toHaveBeenCalledTimes(1);
+		/* ...and once the re-read has landed as well. */
+		await act(async () => {
+			void stale?.();
+		});
+		expect(command).toHaveBeenCalledTimes(1);
+	});
+
+	it("allows a retry after a refused send (m2)", async () => {
+		draftOf("A");
+		command.mockRejectedValueOnce(new Error("refused"));
+		await render([A, B], { initialOpenAsk: "A" });
+		await press(CONTROL.askRespond);
+		await press(CONTROL.askRespond);
+		expect(command).toHaveBeenCalledTimes(2);
+	});
+
+	it("shows the neutral title until THIS opening's read lands (m3)", async () => {
+		await render([A, B]);
+		expect(host.title).toBe("2 questions waiting");
+		await render([A, B], { visible: false });
+		let release: () => void = () => undefined;
+		const held = new Promise<{ asks: PendingAsk[] }>((resolve) => {
+			release = () => resolve({ asks: [A] });
+		});
+		await render([A, B], { read: () => held });
+		expect(host.title).toBe(t("mobile.asks.title_fallback"));
+		await act(async () => release());
+		await act(async () => undefined);
+		expect(host.title).toBe("1 question waiting");
+	});
+
+	it("locks the arrows and the toggle while a send is in flight (m4)", async () => {
+		draftOf("A");
+		let finish: () => void = () => undefined;
+		command.mockImplementation(
+			(() =>
+				new Promise((resolve) => {
+					finish = () => resolve({ ok: true });
+				})) as never,
+		);
+		await render([A, B], { initialOpenAsk: "A" });
+		expect(host.states.get(CONTROL.askStepNext)).toEqual({ disabled: false });
+		expect(host.toggleDisabled).toBe(false);
+		await act(async () => {
+			void host.presses.get(CONTROL.askRespond)?.();
+		});
+		expect(host.states.get(CONTROL.askStepNext)).toEqual({ disabled: true });
+		expect(host.toggleDisabled).toBe(true);
+		await act(async () => finish());
+	});
+
+	it("keeps the caught-up countdown when the parent re-renders with a new onClose (m6)", async () => {
+		timers();
+		const current = [ask({ ask_id: "ONLY" })];
+		const read = relay(current);
+		draftOf("ONLY");
+		const first = vi.fn();
+		const second = vi.fn();
+		await render([], { read, onClose: first });
+		await press(CONTROL.askRespond);
+		await advance(1_300);
+		await advance(1_000);
+		await render([], { read, onClose: second });
+		await advance(1_001);
+		expect(first).not.toHaveBeenCalled();
+		expect(second).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not close a sheet that was closed during the countdown (m7)", async () => {
+		timers();
+		const current = [ask({ ask_id: "ONLY" })];
+		const read = relay(current);
+		draftOf("ONLY");
+		const onClose = vi.fn();
+		await render([], { read, onClose });
+		await press(CONTROL.askRespond);
+		await advance(1_300);
+		await render([], { read, onClose, visible: false });
+		await advance(5_000);
+		expect(onClose).not.toHaveBeenCalled();
+	});
+
+	it("drops the Next line after a few seconds (D1)", async () => {
+		timers();
+		const current = [A, B];
+		const read = relay(current);
+		draftOf("A");
+		await render([], { read, initialOpenAsk: "A" });
+		await press(CONTROL.askRespond);
+		await advance(1_300);
+		const next = t("mobile.asks.queue.sent_next", {
+			done: 1,
+			total: 2,
+			id: "B",
+		});
+		expect(host.texts).toContain(next);
+		await advance(4_100);
+		expect(host.texts).not.toContain(next);
+	});
+
+	it("has no Step | List toggle once nothing waits, except to leave an open card (D2)", async () => {
+		await render([ask({ ask_id: "T", status: "timed_out" })]);
+		expect(host.presses.has(CONTROL.askViewList)).toBe(false);
+		await render([A, B]);
+		expect(host.presses.has(CONTROL.askViewList)).toBe(true);
+	});
+
+	it("names the source of a single arrival and keeps counting the rest after Show (D3)", async () => {
+		const current = [A];
+		const f1 = ask({ ask_id: "F1", session_id: "s2" });
+		const f2 = ask({ ask_id: "F2", session_id: "s2" });
+		await render([], {
+			read: async () => ({ asks: [...current] }),
+			sessions: [{ session_id: "s2", conversation_name: "Other chat" }],
+		});
+		current.push(f1);
+		await act(async () => noteAskArrivals(["F1"]));
+		await act(async () => undefined);
+		expect(host.texts).toContain(
+			t("mobile.asks.arrival.one", { name: "Other chat" }),
+		);
+		current.push(f2);
+		await act(async () => noteAskArrivals(["F2"]));
+		await act(async () => undefined);
+		expect(host.texts).toContain(t("mobile.asks.queue.arrived", { count: 2 }));
+		await press(CONTROL.askNewShow);
+		/* Show took the reader to the first new ask only; the other is still new. */
+		expect(host.texts).toContain("Question of F1?");
+		expect(host.presses.has(CONTROL.askNewShow)).toBe(true);
+		expect(host.texts).toContain(
+			t("mobile.asks.arrival.one", { name: "Other chat" }),
+		);
+	});
+
+	it("offers no counter or arrows when a single ask waits (D4)", async () => {
+		await render([A]);
+		expect(host.presses.has(CONTROL.askStepNext)).toBe(false);
+	});
+
+	it("says Done, not Sent, once the sitting has declined an ask (D4)", async () => {
+		timers();
+		const current = [A, B];
+		const read = relay(current);
+		draftOf("B");
+		await render([], { read, initialOpenAsk: "A" });
+		await press(CONTROL.askDecline);
+		await act(async () => undefined);
+		expect(host.texts).toContain("Question of B?");
+		await press(CONTROL.askRespond);
+		expect(host.texts).toContain(t("mobile.common.done"));
+		expect(host.texts).not.toContain(
+			t("mobile.asks.queue.sent", { done: 2, total: 2 }),
+		);
+	});
+
+	it("holds the Sent line longer under a screen reader before moving on (D5)", async () => {
+		timers();
+		host.screenReader = true;
+		const current = [A, B];
+		const read = relay(current);
+		draftOf("A");
+		await render([], { read, initialOpenAsk: "A" });
+		await press(CONTROL.askRespond);
+		await advance(1_300);
+		expect(host.texts).not.toContain("Option of B");
+		await advance(2_800);
+		expect(host.texts).toContain("Option of B");
 	});
 });
