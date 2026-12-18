@@ -128,6 +128,8 @@ export interface ComposerState {
 	/** Explicit editor-only actions: never discard a retained instruction or queue. */
 	clearUnsentDraft: () => void;
 	dismissError: () => void;
+	/** Hides the photo-limit line only (`attachNotice`); never an error. */
+	dismissAttachNotice: () => void;
 	/** Opens the chosen attach source and adds the picked image. A cancel adds
 	 *  nothing and says nothing; a failed read says so on the composer's error
 	 *  line; a paste that found no image reports the outcome there too. */
@@ -156,6 +158,10 @@ export interface ComposerState {
 	sendMark: number;
 	/** `null` when nothing is wrong; a sentence otherwise. */
 	error: string | null;
+	/** A photo-limit line from a library pick that was trimmed or refused. Not a
+	 *  failure: the photos that fit ARE attached, so it never shares `error`'s
+	 *  channel (danger ink, assertive live region). */
+	attachNotice: string | null;
 	/** A definitive acknowledgement of an EDITED draft: a success, not an error. */
 	notice: string | null;
 	controls: ReturnType<typeof composerControls>;
@@ -461,6 +467,7 @@ export const useComposer = (input: {
 	const [slashSending, setSlashSending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [notice, setNotice] = useState<string | null>(null);
+	const [attachNotice, setAttachNotice] = useState<string | null>(null);
 	/* Whether the notice painted is the skipped-skill receipt. It describes the
 	 * message just SENT, so the first keystroke of the next draft clears it —
 	 * left up, it would read as a statement about the new draft. A ref: it gates a
@@ -495,6 +502,7 @@ export const useComposer = (input: {
 		setPrivateImages([]);
 		setError(null);
 		setNotice(null);
+		setAttachNotice(null);
 		/* The draft window RESTARTS here too. The route carries no `getId`/`key` on
 		 * `id`, so this hook instance can see a new `sessionId` — a deep-link from A to
 		 * B — and provenance is per conversation, not per hook. Left uncleared, A's
@@ -735,6 +743,8 @@ export const useComposer = (input: {
 			 * leaves the composer — after the guard, so a refused or duplicate
 			 * press stays silent. */
 			haptic("light");
+			// A photo-limit line describes the draft that is leaving.
+			setAttachNotice(null);
 			/* U2/defect 4: a send takes the composer, so any dictation still in flight
 			 * is aborted and discarded — a transcript landing after the message left
 			 * belongs to the NEXT message, and appending it here would be a clobber by
@@ -1445,6 +1455,7 @@ export const useComposer = (input: {
 				 * described a state the composer was no longer in (agent review round 1,
 				 * R3). */
 				setError(null);
+				setAttachNotice(null);
 				try {
 					/* The latest images, by ref: a closure over this render could miss a
 					 * photo added since, and the library's limit is "what is in the draft". */
@@ -1457,9 +1468,9 @@ export const useComposer = (input: {
 					if (!endAttach.current() || stale()) return;
 					if (added.length > 0) {
 						setImages((current) => [...current, ...added]);
-						if (notice !== null) setError(notice);
+						if (notice !== null) setAttachNotice(notice);
 					} else if (notice !== null) {
-						setError(notice);
+						setAttachNotice(notice);
 					} else if (source === "paste") {
 						/* The one arm that is not a cancel: the reader pressed Paste and no
 						 *  image came back. Told, because a press with no outcome reads as a
@@ -1570,9 +1581,15 @@ export const useComposer = (input: {
 				? images
 				: [],
 		addImage: (image) => setImages((current) => [...current, image]),
-		removeImage: (index) =>
-			setImages((current) => current.filter((_, at) => at !== index)),
-		clearImages: () => setImages([]),
+		removeImage: (index) => {
+			setImages((current) => current.filter((_, at) => at !== index));
+			// The line counted photos the reader has just changed.
+			setAttachNotice(null);
+		},
+		clearImages: () => {
+			setImages([]);
+			setAttachNotice(null);
+		},
 		clearUnsentDraft: () => {
 			// A prompt/retry owns a snapshot while in flight: never race its completion
 			// or turn a presentation reset into retirement of an uncertain instruction.
@@ -1598,11 +1615,13 @@ export const useComposer = (input: {
 			setImages([]);
 			setError(null);
 			setNotice(null);
+			setAttachNotice(null);
 			/* The × is the reader's own deletion, so a resting dictation line ends
 			 * with the draft it sat under (issue #323; round 1, D1/Q1). */
 			clearDictationOutcome();
 		},
 		dismissError: () => setError(null),
+		dismissAttachNotice: () => setAttachNotice(null),
 		attach,
 		pasteFile,
 		pasteImages,
@@ -1615,6 +1634,7 @@ export const useComposer = (input: {
 		clearBlocked: attaching || (sending && !slashSending),
 		sendMark,
 		error,
+		attachNotice,
 		notice,
 		controls,
 		send,

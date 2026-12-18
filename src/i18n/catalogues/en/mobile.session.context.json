@@ -197,7 +197,7 @@
 	},
 	"mobile.session.composer.photos_trimmed_size": {
 		"role": "status",
-		"note": "Status line above the message box after the reader picked several photos and only the first few fit within the total photo size one message can carry. Those first photos ARE attached, in the order picked; nothing failed. {kept} = photos added, {picked} = photos chosen. Always plural counts (at least 2 chosen). Keep both placeholders. Say plainly that they can send this message and add the rest in the next. Not an error: no apology, no 'failed', no technical numbers."
+		"note": "Status line above the message box after the reader picked several photos and only the first few fit in one message because the rest are too big to send together. Those first photos ARE attached, in the order picked; nothing failed. {kept} = photos added, {picked} = photos chosen. Always plural counts (at least 2 chosen). Keep both placeholders. Say plainly that the rest are too big for one message and that they can send this message, then add them. Not an error: no apology, no 'failed', no 'full size', no technical numbers."
 	},
 	"mobile.session.composer.photos_full": {
 		"role": "status",
@@ -205,7 +205,7 @@
 	},
 	"mobile.session.composer.photos_full_size": {
 		"role": "status",
-		"note": "Status line above the message box when the photos already in the message use up the total size one message can carry, so more cannot be added (also shown when none of the newly picked photos fit). Tell them to send the message first, then add more. No placeholders. Not an error: no apology, no technical numbers."
+		"note": "Status line above the message box when the photos already in the message leave no room, so more cannot be added (also shown when none of the newly picked photos fit). Tell them to send the message first, then add more. No placeholders. Not an error: no apology, no 'full size', no technical numbers."
 	},
 	"mobile.session.composer.not_sent_storage": {
 		"role": "status",

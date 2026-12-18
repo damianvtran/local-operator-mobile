@@ -268,6 +268,9 @@ export default function Home({
 	const attachLatch = useRef(createAttachLatch(setAttaching)).current;
 	const [editing, setEditing] = useState(false);
 	const [composerError, setComposerError] = useState<string | null>(null);
+	/* A trimmed or refused library pick is not a failure (the photos that fit are
+	 *  attached), so it stays off `composerError`'s danger-ink, assertive line. */
+	const [attachNotice, setAttachNotice] = useState<string | null>(null);
 	/** The folder the next start names: the reader's pick in the sheet, else the
 	 *  computer's OWN default. `null` until a read resolves one — nothing here
 	 *  invents a directory to start in. */
@@ -810,6 +813,7 @@ export default function Home({
 			void (async () => {
 				const endAttach = attachLatch.begin();
 				setComposerError(null);
+				setAttachNotice(null);
 				try {
 					/* The latest images, by ref: a closure over this render could miss a
 					 * photo added since, and the library's limit is "what is in the draft". */
@@ -822,9 +826,9 @@ export default function Home({
 					if (!endAttach.current() || stale()) return;
 					if (added.length > 0) {
 						setImages((current) => [...current, ...added]);
-						if (notice !== null) setComposerError(notice);
+						if (notice !== null) setAttachNotice(notice);
 					} else if (notice !== null) {
-						setComposerError(notice);
+						setAttachNotice(notice);
 					} else if (source === "paste") {
 						/* A press with no outcome reads as a broken control — the same rule
 						 *  `attachError` follows in the other direction. */
@@ -1019,6 +1023,7 @@ export default function Home({
 			// composer clears it at its own send (`use-composer.ts`). Admission is
 			// where the draft is emptied, so a refused tap keeps notice and draft.
 			setComposerError(null);
+			setAttachNotice(null);
 			if (!firstSend) return;
 			// Only durable admission yields the keyboard. Rejected taps retain the
 			// focused draft; no timer or animation await delays dispatch. The same
@@ -1333,9 +1338,12 @@ export default function Home({
 					draft={draft}
 					onDraftChange={editDraft}
 					images={images}
-					onRemoveImage={(index) =>
-						setImages((current) => current.filter((_, at) => at !== index))
-					}
+					onRemoveImage={(index) => {
+						setImages((current) => current.filter((_, at) => at !== index));
+						setAttachNotice(null);
+					}}
+					attachNotice={attachNotice}
+					onDismissAttachNotice={() => setAttachNotice(null)}
 					onAttach={attach}
 					onPasteFile={pasteFile}
 					onPasteImages={pasteImages}

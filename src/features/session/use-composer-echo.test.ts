@@ -1285,7 +1285,7 @@ it("keeps paste retry available after a null read, adds a second image, and reta
 	expect(open).toHaveLength(0);
 });
 
-it("appends every photo of a multi-select library pick and shows the trim notice on the error line", async () => {
+it("appends every photo of a multi-select library pick and shows the trim notice off the error line", async () => {
 	const { client } = handClient();
 	await mount(client, "photos");
 	const picked = [1, 2, 3].map((n) => ({
@@ -1300,7 +1300,9 @@ it("appends every photo of a multi-select library pick and shows the trim notice
 	await act(async () => c().attach("library"));
 	await settle();
 	expect(c().images).toEqual(picked);
-	expect(c().error).toBe(notice);
+	expect(c().attachNotice).toBe(notice);
+	// Not a failure: the error channel (danger ink, assertive) stays empty.
+	expect(c().error).toBeNull();
 	// The hook hands the read a getter for the LATEST draft images, not a snapshot.
 	const [source, draft] = read.mock.calls[0] ?? [];
 	expect(source).toBe("library");
@@ -1318,11 +1320,47 @@ it("a library pick that adds nothing shows only the notice and leaves the draft'
 	await act(async () => c().attach("library"));
 	await settle();
 	expect(c().images).toEqual([held]);
-	expect(c().error).toBeNull();
+	expect(c().attachNotice).toBeNull();
 	await act(async () => c().attach("library"));
 	await settle();
 	expect(c().images).toEqual([held]);
-	expect(c().error).toBe(notice);
+	expect(c().attachNotice).toBe(notice);
+	expect(c().error).toBeNull();
+});
+
+it("the photo-limit line ends with the photos it counted, a dismiss or a fresh attach press", async () => {
+	const { client } = handClient();
+	await mount(client, "photos");
+	const picked = [1, 2].map((n) => ({
+		mime_type: "image/jpeg",
+		data_b64: `/9j/${n}`,
+	}));
+	const notice = "Added 2 of 4 photos. The rest are too big for one message.";
+	vi.spyOn(attachmentSources, "readImagesFrom")
+		.mockResolvedValueOnce({ images: picked, notice })
+		.mockResolvedValueOnce({ images: [], notice })
+		.mockResolvedValueOnce({ images: [], notice: null })
+		.mockResolvedValueOnce({ images: [], notice });
+	await act(async () => c().attach("library"));
+	await settle();
+	expect(c().attachNotice).toBe(notice);
+	// D3: removing a photo retires a line that described the old count.
+	await act(async () => c().removeImage(0));
+	expect(c().attachNotice).toBeNull();
+	await act(async () => c().attach("library"));
+	await settle();
+	expect(c().attachNotice).toBe(notice);
+	await act(async () => c().dismissAttachNotice());
+	expect(c().attachNotice).toBeNull();
+	// The next attach press clears the line before its own read settles.
+	await act(async () => c().attach("library"));
+	await settle();
+	expect(c().attachNotice).toBeNull();
+	await act(async () => c().attach("library"));
+	await settle();
+	expect(c().attachNotice).toBe(notice);
+	await act(async () => c().clearImages());
+	expect(c().attachNotice).toBeNull();
 });
 
 it("paints one HD photo immediately, well before storage, and sends the original once", async () => {

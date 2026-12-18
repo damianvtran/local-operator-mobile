@@ -35,13 +35,31 @@ describe("the home's attach handler lands a library read", () => {
 
 	it("adds the photos AND shows the notice when a pick was trimmed", () => {
 		expect(attach).toMatch(
-			/if \(added\.length > 0\) \{\s*setImages\(\(current\) => \[\.\.\.current, \.\.\.added\]\);\s*if \(notice !== null\) setComposerError\(notice\);\s*\}/,
+			/if \(added\.length > 0\) \{\s*setImages\(\(current\) => \[\.\.\.current, \.\.\.added\]\);\s*if \(notice !== null\) setAttachNotice\(notice\);\s*\}/,
 		);
 	});
 
 	it("shows only the notice when nothing was added", () => {
 		expect(attach).toMatch(
-			/\} else if \(notice !== null\) \{\s*setComposerError\(notice\);\s*\} else if \(source === "paste"\)/,
+			/\} else if \(notice !== null\) \{\s*setAttachNotice\(notice\);\s*\} else if \(source === "paste"\)/,
+		);
+	});
+});
+
+describe("the home's photo notice is its own line, not the error", () => {
+	it("keeps the notice off composerError and hands it to the composer with a dismiss", () => {
+		expect(attach).not.toMatch(/setComposerError\(notice\)/);
+		expect(HOME).toMatch(
+			/attachNotice=\{attachNotice\}\s*onDismissAttachNotice=\{\(\) => setAttachNotice\(null\)\}/,
+		);
+	});
+
+	it("clears it on the next attach press and when a photo is removed", () => {
+		expect(attach).toMatch(
+			/setComposerError\(null\);\s*setAttachNotice\(null\);/,
+		);
+		expect(HOME).toMatch(
+			/onRemoveImage=\{\(index\) => \{\s*setImages\(\(current\) => current\.filter\(\(_, at\) => at !== index\)\);\s*setAttachNotice\(null\);/,
 		);
 	});
 });
@@ -54,7 +72,7 @@ describe("the home's send retires the photo notice", () => {
 
 	it("clears it on admission, before the first-send keyboard hand-off returns", () => {
 		expect(send).toMatch(
-			/startup\.send\(\(\) => \{\s*onAccepted\?\.\(\);[\s\S]*?setComposerError\(null\);\s*if \(!firstSend\) return;/,
+			/startup\.send\(\(\) => \{\s*onAccepted\?\.\(\);[\s\S]*?setComposerError\(null\);\s*setAttachNotice\(null\);\s*if \(!firstSend\) return;/,
 		);
 	});
 });
