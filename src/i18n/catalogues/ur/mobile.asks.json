@@ -106,5 +106,9 @@
 	"mobile.asks.recommended_tag": "تجویز کردہ",
 	"mobile.asks.queue.declined_next": "انکار کیا گیا · اگلا: {id}",
 	"mobile.asks.queue.dismissed_next": "خارج کر دیا گیا · اگلا: {id}",
-	"mobile.asks.refused_open": "بھیجا نہیں گیا۔ آپ کے کمپیوٹر نے یہ جواب قبول نہیں کیا۔ دوبارہ کوشش کریں۔"
+	"mobile.asks.refused_open": "بھیجا نہیں گیا۔ آپ کے کمپیوٹر نے یہ جواب قبول نہیں کیا۔ دوبارہ کوشش کریں۔",
+	"mobile.asks.pill.not_live": "لائیو نہیں — {ago} اپ ڈیٹ ہوا · تازہ کرنے کے لیے ٹیپ کریں",
+	"mobile.asks.pill.not_live_unknown": "لائیو نہیں · تازہ کرنے کے لیے ٹیپ کریں",
+	"mobile.asks.pill.reconnecting": "دوبارہ رابطہ ہو رہا ہے…",
+	"mobile.asks.pill.not_live_label": "لائیو نہیں۔ تازہ کرنے کے لیے ٹیپ کریں۔"
 }

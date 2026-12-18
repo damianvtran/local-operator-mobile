@@ -9,11 +9,17 @@
  * host, so this file imports no provider (and stays out of the provider's import
  * cycle).
  */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AppState, Keyboard } from "react-native";
-import { useStore } from "zustand";
+import { createStore, useStore } from "zustand";
 
-import { listStore } from "@/features/auth/connection-provider";
+import { listStore, useListState } from "@/features/auth/connection-provider";
+import {
+	liveInboxBadge,
+	PILL_HIDDEN,
+	type PillReading,
+	waitingTotal,
+} from "@/features/session/ask-live";
 import { createAskWatch } from "@/features/session/ask-watch";
 import { haptic } from "@/lib/haptics";
 import { notificationPreferencesStore } from "@/notifications/notification-preferences";
@@ -59,4 +65,50 @@ export const useAskPulse = (sessionId: string): number => {
 		}
 	}, [seq]);
 	return pulses;
+};
+
+/** The connection pill's reading, published by the arrival host (which owns the
+ *  clock and the stream's health) and read by the pill and the bar. A store of
+ *  its own, not the watcher's: the watcher knows reads, the host knows streams. */
+export const askLiveness = createStore<PillReading>(() => PILL_HIDDEN);
+
+export const useAskPillReading = (): PillReading => useStore(askLiveness);
+
+/** How many asks wait, live: the number the row chips show, summed. */
+export const useWaitingAskCount = (): number =>
+	useListState((state) => waitingTotal(state.sessions));
+
+/** The inbox entry point's number (the home bell, the rail's Inbox row): the
+ *  relay's unread updates plus the asks waiting now, `liveInboxBadge`. */
+export const useLiveInboxBadge = (
+	block: Parameters<typeof liveInboxBadge>[0],
+): number | null => liveInboxBadge(block, useWaitingAskCount());
+
+/** This conversation's asks from the watcher's last read, or `null` before its
+ *  first success.
+ *
+ *  WHY A SIGNATURE. The watcher replaces its list on every read, and a read lands
+ *  on every stall check and every list change; a plain selector would re-render
+ *  the whole session screen each time. What the bar draws from these rows (the
+ *  count, the head ask's question, urgency, status) is all in the signature, so
+ *  an unchanged conversation keeps the same rows. */
+export const useWatchedSessionAsks = (sessionId: string) => {
+	const signature = useStore(askWatch.store, (state) =>
+		state.asks === null
+			? null
+			: state.asks
+					.filter((row) => row.session_id === sessionId)
+					.map(
+						(row) =>
+							`${row.ask_id}\u0001${row.status}\u0001${row.urgent ? 1 : 0}\u0001${row.created_at}\u0001${row.questions?.[0]?.question ?? ""}`,
+					)
+					.join("\u0002"),
+	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `signature` is the trigger; the rows are read at that moment.
+	return useMemo(() => {
+		const all = askWatch.store.getState().asks;
+		return all === null
+			? null
+			: all.filter((row) => row.session_id === sessionId);
+	}, [signature, sessionId]);
 };

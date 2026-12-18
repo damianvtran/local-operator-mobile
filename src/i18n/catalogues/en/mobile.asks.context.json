@@ -430,5 +430,21 @@
 	"mobile.asks.refused_open": {
 		"role": "status",
 		"note": "Plain-words line when the computer refused an answer for a reason the app cannot name while the ask is still open. Three short sentences; keep all three."
+	},
+	"mobile.asks.pill.not_live": {
+		"role": "button",
+		"note": "Connection pill under the conversation header while the live stream is down. It is a button: tapping it reads the questions again. {ago} is a short relative age from the time catalogue, for example 'just now' or '3 min ago', already in the reader's language. Keep the em dash and the middle dot as separators. No final full stop."
+	},
+	"mobile.asks.pill.not_live_unknown": {
+		"role": "button",
+		"note": "The same connection pill when the app has never heard from the computer in this run, so there is no age to give. Keep the middle dot. No final full stop."
+	},
+	"mobile.asks.pill.reconnecting": {
+		"role": "status",
+		"note": "Connection pill under the conversation header while the app is trying to reconnect to the computer. Keep the ellipsis character."
+	},
+	"mobile.asks.pill.not_live_label": {
+		"role": "button",
+		"note": "Screen-reader name of the 'Not live' connection pill. It deliberately has no age so it is not read out again every minute. Two short sentences."
 	}
 }

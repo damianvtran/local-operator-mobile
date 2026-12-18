@@ -106,5 +106,9 @@
 	"mobile.asks.recommended_tag": "Рекомендуется",
 	"mobile.asks.queue.declined_next": "Отклонён · Далее: {id}",
 	"mobile.asks.queue.dismissed_next": "Убран · Далее: {id}",
-	"mobile.asks.refused_open": "Не отправлено. Ваш компьютер не принял этот ответ. Попробуйте ещё раз."
+	"mobile.asks.refused_open": "Не отправлено. Ваш компьютер не принял этот ответ. Попробуйте ещё раз.",
+	"mobile.asks.pill.not_live": "Не в реальном времени — обновлено {ago} · Нажмите, чтобы обновить",
+	"mobile.asks.pill.not_live_unknown": "Не в реальном времени · Нажмите, чтобы обновить",
+	"mobile.asks.pill.reconnecting": "Повторное подключение…",
+	"mobile.asks.pill.not_live_label": "Не в реальном времени. Нажмите, чтобы обновить."
 }

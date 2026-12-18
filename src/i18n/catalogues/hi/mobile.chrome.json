@@ -32,5 +32,6 @@
 	"mobile.chrome.composer.run_settings_hint": "मॉडल और प्रयास चुनें",
 	"mobile.chrome.composer.run_settings_title": "मॉडल और प्रयास",
 	"mobile.chrome.composer.row_folder": "फ़ोल्डर",
-	"mobile.chrome.composer.row_identity": "एजेंट या टीम"
+	"mobile.chrome.composer.row_identity": "एजेंट या टीम",
+	"mobile.chrome.destination.bell_count": "सूचनाएँ, {count, plural, one {# आइटम प्रतीक्षा में} other {# आइटम प्रतीक्षा में}}"
 }

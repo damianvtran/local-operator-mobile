@@ -106,5 +106,9 @@
 	"mobile.asks.recommended_tag": "Recommended",
 	"mobile.asks.queue.declined_next": "Declined · Next: {id}",
 	"mobile.asks.queue.dismissed_next": "Dismissed · Next: {id}",
-	"mobile.asks.refused_open": "Not sent. Your computer did not take this answer. Try again."
+	"mobile.asks.refused_open": "Not sent. Your computer did not take this answer. Try again.",
+	"mobile.asks.pill.not_live": "Not live — updated {ago} · Tap to refresh",
+	"mobile.asks.pill.not_live_unknown": "Not live · Tap to refresh",
+	"mobile.asks.pill.reconnecting": "Reconnecting…",
+	"mobile.asks.pill.not_live_label": "Not live. Tap to refresh."
 }

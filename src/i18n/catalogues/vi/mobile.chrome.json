@@ -32,5 +32,6 @@
 	"mobile.chrome.composer.run_settings_hint": "Chọn mô hình và mức suy luận",
 	"mobile.chrome.composer.run_settings_title": "Mô hình và mức suy luận",
 	"mobile.chrome.composer.row_folder": "Thư mục",
-	"mobile.chrome.composer.row_identity": "Tác nhân hoặc nhóm"
+	"mobile.chrome.composer.row_identity": "Tác nhân hoặc nhóm",
+	"mobile.chrome.destination.bell_count": "Thông báo, {count, plural, other {# mục đang chờ}}"
 }

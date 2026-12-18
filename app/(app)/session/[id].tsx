@@ -38,11 +38,17 @@ import {
 	AskChipHostContext,
 	useAskChipHostValue,
 } from "@/features/session/ask-chip-host";
+import { askBarAsks } from "@/features/session/ask-live";
 import {
 	ASK_OPEN_PRESS_WAIT_MS,
 	requestAskOpen,
 } from "@/features/session/ask-open-request";
-import { askWatch, useAskPulse } from "@/features/session/ask-watch-live";
+import {
+	askWatch,
+	useAskPillReading,
+	useAskPulse,
+	useWatchedSessionAsks,
+} from "@/features/session/ask-watch-live";
 import {
 	askMoreRowLabel,
 	blockingPending,
@@ -61,6 +67,7 @@ import {
 } from "@/features/session/completion-ack";
 import { ActivityCounts } from "@/features/session/components/activity-counts";
 import { AskBar } from "@/features/session/components/ask-bar";
+import { AskConnectionPill } from "@/features/session/components/ask-connection-pill";
 import {
 	AsksSheet,
 	type AsksSheetProps,
@@ -559,6 +566,15 @@ function Session() {
 	 *  the conversation is not live refreshes the asks and HOLDS the open until it
 	 *  is (`ask-open-request`, 30 s), instead of doing nothing. */
 	const askBarStale = useAskBarStale(focused && !runtime.turnActionsReady);
+	/* The list stream's pill (spec §6) marks the bar too: a stream that is down, or
+	 *  has stalled and not been refreshed, is the bar's "may be out of date". */
+	const askPill = useAskPillReading();
+	const askPillStale = useAskBarStale(askPill.kind !== "none");
+	/* A cold mount (no projection yet) is not "old": the same grace as the others,
+	 *  so the bar says nothing until the missing frame has lasted. */
+	const askBarNoFrame = useAskBarStale(runtime.projection === null);
+	const watchedAsks = useWatchedSessionAsks(sessionId);
+	const refreshAsks = useCallback(() => askWatch.refresh(), []);
 	const openAsksFromBar = useCallback(() => {
 		if (asksAnswerable) {
 			asksSheet.open();
@@ -2019,14 +2035,18 @@ function Session() {
 					<AskBar
 						/* Withheld when the relay forwards no ask op: the bar's only
 						 *  act is opening a sheet of answer controls (R1-1/U2). */
-						asks={
-							controlPolicy.allows("ask_respond") ? projection?.asks : undefined
-						}
+						asks={askBarAsks({
+							allowed: controlPolicy.allows("ask_respond"),
+							projectionPresent: projection !== null,
+							frameAsks: projection?.asks,
+							watched: watchedAsks,
+							sessionId,
+						})}
 						onOpen={openAsksFromBar}
 						pulse={askPulse}
 						/* Kept, not hidden, while the conversation is not live: a waiting
 						 *  question must not vanish because the phone lost signal. */
-						stale={askBarStale}
+						stale={askBarStale || askPillStale || askBarNoFrame}
 					/>
 					{!find.barVisible || reply ? (
 						<InlineReplyBar replies={replies} busy={replyBusy} />
@@ -2303,6 +2323,9 @@ function Session() {
 			    context % into the composer's More
 			    sheet. Short landscape keeps the
 			    one-line tray — its own budgeted layout, outside this pass. */}
+			{/* The connection pill (spec §6): the list stream is down or stalled. It is
+			    a row under the header, so it never covers the transcript. */}
+			<AskConnectionPill onRefresh={refreshAsks} />
 			{tray ? (
 				/* Short landscape: a pending decision owns the column, so the tray's 48 pt
 				 *  row yields (`statusTrayVisible`) — otherwise the pinned Approve/Deny sit

@@ -29,10 +29,10 @@ import { useTextScale } from "@/ui/text-scale-provider";
  * pulse below): a pulse that kept going would be the focus steal this design
  * exists to avoid, in colour instead of keys.
  *
- * WHAT IT SAYS. The count is QUESTIONS across this session's outstanding asks —
- * how much is owed on the thing the bar names (the manager of this round fixed
- * the unit: the bar counts questions, the row chip counts asks, and both say
- * which). The preview is the HEAD ask's own question — the OLDEST open ask, or
+ * WHAT IT SAYS. The count is the number of ASKS waiting (`waitingCount`; timed-out
+ * asks are not waiting) - the same number as the session row chip and the bell
+ * (operator ruling 2026-12-17; design spec §2), not the questions inside them.
+ * The preview is the HEAD ask's own question — the OLDEST open ask, or
  * the first still-answerable timeout when nothing is open (`dockAsk`) — never
  * the wire list's first row, because the published list leads with the NEWEST
  * and a bar that jumped to each new arrival would move under a thumb mid-tap.

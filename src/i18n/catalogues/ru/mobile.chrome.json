@@ -32,5 +32,6 @@
 	"mobile.chrome.composer.run_settings_hint": "Выберите модель и усилие",
 	"mobile.chrome.composer.run_settings_title": "Модель и усилие",
 	"mobile.chrome.composer.row_folder": "Папка",
-	"mobile.chrome.composer.row_identity": "Агент или команда"
+	"mobile.chrome.composer.row_identity": "Агент или команда",
+	"mobile.chrome.destination.bell_count": "Уведомления, {count, plural, one {# элемент ожидает} few {# элемента ожидают} many {# элементов ожидают} other {# элемента ожидают}}"
 }

@@ -1427,6 +1427,7 @@ export const SURFACE = {
 	askArrivalBanner: "ask-arrival-banner",
 	askArrivalClose: "ask-arrival-close",
 	askBarPulse: "ask-bar-pulse",
+	askConnectionPill: "ask-connection-pill",
 	askArrivalAnswer: "ask-arrival-answer",
 	asksSheet: "asks-sheet",
 	asksSheetBody: "asks-sheet-body",
