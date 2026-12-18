@@ -834,13 +834,9 @@ export function blockingPending<T extends { kind: string }>(
 	return pending;
 }
 
-/** The bar's count label — QUESTIONS, of the outstanding set.
- *
- *  The manager of this round fixed the unit: the bar counts questions (how much
- *  is owed on the thing it names, the relay's own line) while the row chip and
- *  the header badge count ASKS (`asks_open`). Both surfaces label their unit in
- *  as many words, so the two counts cannot be read as one number said twice.
- *  Never rendered at zero — the bar's presence IS the statement. */
+/** The bar's count label, of the WAITING asks (`waitingCount`): the same number
+ *  as the row chip and the bell badge, in the same unit. Never rendered at zero
+ *  - the bar's presence IS the statement. */
 export function questionsWaitingLabel(questions: number): string {
 	return questions === 1
 		? "1 question waiting"
@@ -855,43 +851,35 @@ export function questionsCountLabel(questions: number): string {
 	return questions === 1 ? "1 question" : `${questions} questions`;
 }
 
-/** How many QUESTIONS the bar's rows hold, split the way every surface splits
- *  them: `waiting` (open asks — the only ones owed) and `lapsed` (timed out,
- *  shown read-only). Counting a lapsed question as waiting was the bug: the
- *  phone said "1 question waiting" where the desktop said nothing was pending. */
-export function questionTally(rows: PendingAsk[] | undefined | null): {
-	waiting: number;
-	lapsed: number;
-} {
-	let waiting = 0;
-	let lapsed = 0;
-	for (const row of askBarRows(rows)) {
-		const count = Array.isArray(row.questions) ? row.questions.length : 0;
-		if (isOutstanding(String(row.status || "open"))) waiting += count;
-		else lapsed += count;
-	}
-	return { waiting, lapsed };
-}
-
-/** The bar's (and the sheet title's) count sentence, or `null` when the queue
- *  holds nothing to show: waiting outranks lapsed, as on the desktop chip. */
+/** The bar's (and the sheet title's) count sentence, or `null` when nothing is
+ *  waiting.
+ *
+ *  THE UNIT IS THE ASK (operator ruling 2026-12-17 on the review of PR 1): the
+ *  bar, the session row chip and the bell badge all say the number `asks_open`
+ *  carries, so a 3-question ask reads "1 question waiting" - the label's own
+ *  plural form, no new string. Timed-out asks do not count (mobile #326, where
+ *  the sheet title said "8 timed out" over answered rows). */
 export function askBarLabel(
 	rows: PendingAsk[] | undefined | null,
-): { text: string; quiet: boolean } | null {
-	/* Timed-out asks do not count (operator ruling 2026-12-17; mobile #326, where
-	 * the sheet title said "8 timed out" over answered rows). A queue with nothing
-	 * waiting has no sentence: the caller says "All caught up" (`askSheetTitle`). */
-	const { waiting } = questionTally(rows);
-	if (waiting > 0)
-		return { text: questionsWaitingLabel(waiting), quiet: false };
-	return null;
+): { text: string } | null {
+	const waiting = waitingCount(rows);
+	return waiting > 0 ? { text: questionsWaitingLabel(waiting) } : null;
 }
 
-/** How many questions are still WAITING — open asks only (`isOutstanding`). */
-export function outstandingQuestions(
+/** The composer More sheet's Questions row: `null` when the session has no ask
+ *  the sheet could show, else the waiting sentence - or `fallback` (a caller's
+ *  non-count word) when only timed-out asks remain.
+ *
+ *  THE DOOR IS NOT THE COUNT. A queue of only timed-out asks paints no bar, yet
+ *  the sheet still holds its Dismiss (build 753), so this row must outlive the
+ *  count reaching zero. Keying it on `askBarLabel` closed that door the moment
+ *  the last waiting ask timed out. */
+export function askMoreRowLabel(
 	rows: PendingAsk[] | undefined | null,
-): number {
-	return questionTally(rows).waiting;
+	fallback: string,
+): string | null {
+	if (askBarRows(rows).length === 0) return null;
+	return askBarLabel(rows)?.text ?? fallback;
 }
 
 /* ---------------------------------------------- the sheet's failure lines */

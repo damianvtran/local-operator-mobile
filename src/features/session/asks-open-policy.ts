@@ -19,7 +19,7 @@
  * and a count"): rule 2 below no longer opens anything by default
  * (`createAsksAutoOpen`'s `openOnEntry`, off). Rule 4's last sentence - an ask
  * that ARRIVES never forces the sheet open - was already the rule and is now
- * the only one: the arrival cue (`ask-arrival.ts`) announces it. The ledger, the
+ * the only one: the arrival cue (`ask-foreground.ts`) announces it. The ledger, the
  * window and the origin bookkeeping stay until the screen's wiring is removed.
  *
  * THE CONTRACT (six rules; the numbers are the contract's own, so a reviewer can
@@ -472,7 +472,7 @@ export function decideAutoOpen(input: {
 	dismissed: boolean;
 	engaged: boolean;
 	/** The operator's 2026-12-17 ruling turned open-on-entry OFF: a queue is
-	 *  announced by the arrival cue (`ask-arrival.ts`) and the count, never by a
+	 *  announced by the arrival cue (`ask-foreground.ts`) and the count, never by a
 	 *  sheet that raises itself. Required rather than defaulted so a caller must
 	 *  say which world it is in. */
 	openOnEntry: boolean;

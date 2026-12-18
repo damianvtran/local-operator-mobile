@@ -9,6 +9,7 @@ import {
 	askBands,
 	askBarLabel,
 	askBarRows,
+	askMoreRowLabel,
 	askProgress,
 	askResponseBody,
 	askSheetTitle,
@@ -31,12 +32,10 @@ import {
 	nextActionableAsk,
 	orderedForDisplay,
 	outstandingAsks,
-	outstandingQuestions,
 	questionIsAnswered,
 	questionProgress,
 	questionsCountLabel,
 	questionsWaitingLabel,
-	questionTally,
 	READ_FAILED,
 	REFRESH_FAILED_ROWS_DRAWN,
 	RUNTIME_PREDATES_ASKS,
@@ -430,6 +429,21 @@ describe("headAsk / dockAsk", () => {
 		expect(headAsk([b, a])?.ask_id).toBe("a");
 	});
 
+	it("reads a row with a missing or empty status as OPEN, like every other predicate here", () => {
+		/* `outstandingAsks`, `askBarRows` and `askStateReading` all default a
+		   missing status to `open`; the old `headAsk` alone skipped such a row, so
+		   the bar could count an ask it could not name. Pinned the way the rest
+		   read it. */
+		const bare = { ...ask({ ask_id: "bare" }), status: "" };
+		const absent = {
+			...ask({ ask_id: "absent", created_at: 2 }),
+		} as Partial<PendingAsk>;
+		delete absent.status;
+		expect(headAsk([bare])?.ask_id).toBe("bare");
+		expect(headAsk([absent as PendingAsk])?.ask_id).toBe("absent");
+		expect(waitingCount([bare, absent as PendingAsk])).toBe(2);
+	});
+
 	it("ignores a timed-out ask for the HEAD but offers it as the dock fallback", () => {
 		const timeout = ask({ ask_id: "t", status: "timed_out" });
 		expect(headAsk([timeout])).toBeNull();
@@ -462,7 +476,7 @@ describe("outstanding / answerable", () => {
 		   the same predicate (`isAnswerable`), so they hide with it. */
 		const rows = [ask({ ask_id: "w", status: "withdrawn" })];
 		expect(outstandingAsks(rows)).toEqual([]);
-		expect(outstandingQuestions(rows)).toBe(0);
+		expect(waitingCount(rows)).toBe(0);
 		expect(dockAsk(rows)).toBeNull();
 	});
 
@@ -526,23 +540,26 @@ describe("outstanding / answerable", () => {
 	});
 });
 
-describe("the bar's question count (the unit split)", () => {
-	it("counts WAITING questions of open asks only; a timed-out ask is lapsed", () => {
+describe("the waiting count (the unit is the ASK)", () => {
+	it("counts WAITING asks, not their questions; a timed-out ask is not waiting", () => {
 		const single = ask();
 		const rows = [
 			ask({
 				ask_id: "a",
-				questions: [...single.questions, ...single.questions],
+				questions: [
+					...single.questions,
+					...single.questions,
+					...single.questions,
+				],
 			}),
 			ask({ ask_id: "b", status: "timed_out" }),
 			ask({ ask_id: "c", status: "answered" }),
 		];
-		expect(outstandingQuestions(rows)).toBe(2);
-		expect(questionTally(rows)).toEqual({ waiting: 2, lapsed: 1 });
-		expect(askBarLabel(rows)).toEqual({
-			text: "2 questions waiting",
-			quiet: false,
-		});
+		/* A 3-question ask is ONE waiting ask: the bar, the row chip and the bell
+		   badge say the number `asks_open` carries. */
+		expect(waitingCount(rows)).toBe(1);
+		expect(askBarLabel(rows)).toEqual({ text: "1 question waiting" });
+		expect(askSheetTitle(rows)).toEqual({ key: "waiting", count: 1 });
 	});
 
 	it("has no sentence for a lapsed-only queue: timed out does not count, the title says all caught up (mobile #326)", () => {
@@ -555,7 +572,6 @@ describe("the bar's question count (the unit split)", () => {
 			ask({ ask_id: "w", status: "withdrawn" }),
 			ask({ ask_id: "x", status: "answered" }),
 		];
-		expect(outstandingQuestions(rows)).toBe(0);
 		expect(askBarLabel(rows)).toBeNull();
 		expect(waitingCount(rows)).toBe(0);
 		expect(askSheetTitle(rows)).toEqual({ key: "caught_up" });
@@ -565,6 +581,26 @@ describe("the bar's question count (the unit split)", () => {
 	it("has no bar at all when nothing is waiting or lapsed", () => {
 		expect(askBarLabel([ask({ status: "answered" })])).toBeNull();
 		expect(askBarLabel(undefined)).toBeNull();
+	});
+
+	it("keeps the More row's door open for a timed-out-only queue, with a non-count label", () => {
+		/* Review of PR 1 (M1): the row was keyed on `askBarLabel`, so the count
+		   reaching zero - the last waiting ask timing out - closed the only door to
+		   its Dismiss. The door is any bar row; the label is the count only while
+		   something waits. */
+		const timedOut = [ask({ ask_id: "t", status: "timed_out" })];
+		expect(askMoreRowLabel(timedOut, "Questions")).toBe("Questions");
+		expect(askMoreRowLabel([ask()], "Questions")).toBe("1 question waiting");
+		expect(
+			askMoreRowLabel(
+				[ask(), ask({ ask_id: "b", created_at: 2 })],
+				"Questions",
+			),
+		).toBe("2 questions waiting");
+		expect(
+			askMoreRowLabel([ask({ status: "answered" })], "Questions"),
+		).toBeNull();
+		expect(askMoreRowLabel(undefined, "Questions")).toBeNull();
 	});
 
 	it("labels its unit, singular and plural, so it cannot be read as asks", () => {

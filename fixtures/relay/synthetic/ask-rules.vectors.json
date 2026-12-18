@@ -19,7 +19,9 @@
       "advance": "advanceAfterSettle(asks, settled)",
       "state": "askStateReading(row, {now, answeredHere, notSent})",
       "stall": "streamLiveness({now, lastFrameAt, connection, lastRefreshAt})"
-    }
+    },
+    "arrival_keying": "the cue is keyed on NEW ASK IDS in the open list, not on the bare count rising: an ask answered in the same read as another arrives still cues for the arrival, and an ask already in `prev` never cues twice. This is intentional; a port that compares counts is wrong",
+    "count_unit": "the waiting count is ASKS (the number `asks_open` carries), never the questions inside them; extra row fields such as `question_count` are ignored by every function"
   },
   "arrival": [
     {
@@ -89,7 +91,8 @@
               "sessionIds": ["s-71c4"],
               "haptic": "none",
               "merged": true,
-              "sameConversation": true
+              "sameConversation": true,
+              "question": "Which sequencing do you want?"
             }
           }
         }
@@ -524,6 +527,51 @@
           }
         }
       ]
+    },
+    {
+      "name": "urgent first, calm second inside 3 s: the merged banner stays urgent and sticky, with the FIRST ask's question and the conversation's name",
+      "steps": [
+        {
+          "prev": [],
+          "next": [
+            {"ask_id": "a-3f07", "session_id": "s-71c4", "session_name": "Release notes", "created_at": 700000, "expires_at": 3460000, "urgent": true, "status": "open", "question": "Which sequencing do you want?"}
+          ],
+          "foreground": true,
+          "typing": false,
+          "now": 1000000,
+          "currentSessionId": "s-71c4",
+          "expect": {
+            "cue": {"urgent": true, "haptic": "warning", "autoHideMs": null}
+          }
+        },
+        {
+          "prev": [
+            {"ask_id": "a-3f07", "session_id": "s-71c4", "session_name": "Release notes", "created_at": 700000, "expires_at": 3460000, "urgent": true, "status": "open", "question": "Which sequencing do you want?"}
+          ],
+          "next": [
+            {"ask_id": "a-3f07", "session_id": "s-71c4", "session_name": "Release notes", "created_at": 700000, "expires_at": 3460000, "urgent": true, "status": "open", "question": "Which sequencing do you want?"},
+            {"ask_id": "a-9a2c", "session_id": "s-71c4", "session_name": "Release notes", "created_at": 700000, "expires_at": 3460000, "urgent": false, "status": "open", "question": "Ship it now or wait?", "created": 1002000}
+          ],
+          "foreground": true,
+          "typing": false,
+          "now": 1002000,
+          "currentSessionId": "s-71c4",
+          "expect": {
+            "cue": {
+              "titleKey": "many_same",
+              "count": 2,
+              "urgent": true,
+              "announce": "assertive",
+              "autoHideMs": null,
+              "haptic": "none",
+              "merged": true,
+              "question": "Which sequencing do you want?",
+              "sessionName": "Release notes",
+              "askIds": ["a-3f07", "a-9a2c"]
+            }
+          }
+        }
+      ]
     }
   ],
   "waiting_count": [
@@ -600,6 +648,17 @@
         "count": 0,
         "title": {"key": "caught_up"}
       }
+    },
+    {
+      "name": "the unit is the ASK: one waiting ask holding three questions counts 1, and a timed-out ask beside it counts 0",
+      "asks": [
+        {"ask_id": "a-3f07", "created_at": 700000, "expires_at": 3460000, "urgent": false, "status": "open", "question_count": 3},
+        {"ask_id": "a-9a2c", "created_at": 700000, "expires_at": 3460000, "urgent": false, "status": "timed_out", "question_count": 2}
+      ],
+      "expect": {
+        "count": 1,
+        "title": {"key": "waiting", "count": 1}
+      }
     }
   ],
   "order": [
@@ -669,6 +728,22 @@
         {"ask_id": "a-over", "created_at": 400000, "expires_at": 940000, "urgent": false, "status": "open"}
       ],
       "expect": ["a-over", "a-3f07"]
+    },
+    {
+      "name": "no deadline sorts after a dated ask whichever way round the rows arrive (dated first)",
+      "asks": [
+        {"ask_id": "a-3f07", "created_at": 700000, "expires_at": 1720000, "urgent": false, "status": "open"},
+        {"ask_id": "a-9a2c", "created_at": 700000, "expires_at": 0, "urgent": false, "status": "open"}
+      ],
+      "expect": ["a-3f07", "a-9a2c"]
+    },
+    {
+      "name": "no deadline sorts after a dated ask whichever way round the rows arrive (undated first)",
+      "asks": [
+        {"ask_id": "a-9a2c", "created_at": 700000, "expires_at": 0, "urgent": false, "status": "open"},
+        {"ask_id": "a-3f07", "created_at": 700000, "expires_at": 1720000, "urgent": false, "status": "open"}
+      ],
+      "expect": ["a-3f07", "a-9a2c"]
     }
   ],
   "advance": [
@@ -746,6 +821,36 @@
       ],
       "settled": "a-3f07",
       "expect": {"kind": "next", "askId": "a-9a2c", "remaining": 2}
+    },
+    {
+      "name": "three waiting: settling the middle goes to the one after it",
+      "asks": [
+        {"ask_id": "a-5d10", "created_at": 700000, "expires_at": 1600000, "urgent": false, "status": "open"},
+        {"ask_id": "a-6e21", "created_at": 700000, "expires_at": 2200000, "urgent": false, "status": "open"},
+        {"ask_id": "a-7f32", "created_at": 700000, "expires_at": 2800000, "urgent": false, "status": "open"}
+      ],
+      "settled": "a-6e21",
+      "expect": {"kind": "next", "askId": "a-7f32", "remaining": 2}
+    },
+    {
+      "name": "three waiting: settling the last wraps to the FIRST waiting, not the second",
+      "asks": [
+        {"ask_id": "a-5d10", "created_at": 700000, "expires_at": 1600000, "urgent": false, "status": "open"},
+        {"ask_id": "a-6e21", "created_at": 700000, "expires_at": 2200000, "urgent": false, "status": "open"},
+        {"ask_id": "a-7f32", "created_at": 700000, "expires_at": 2800000, "urgent": false, "status": "open"}
+      ],
+      "settled": "a-7f32",
+      "expect": {"kind": "next", "askId": "a-5d10", "remaining": 2}
+    },
+    {
+      "name": "the first in order is already answered: settling the last wraps to the first STILL WAITING",
+      "asks": [
+        {"ask_id": "a-5d10", "created_at": 700000, "expires_at": 1600000, "urgent": false, "status": "answered"},
+        {"ask_id": "a-6e21", "created_at": 700000, "expires_at": 2200000, "urgent": false, "status": "open"},
+        {"ask_id": "a-7f32", "created_at": 700000, "expires_at": 2800000, "urgent": false, "status": "open"}
+      ],
+      "settled": "a-7f32",
+      "expect": {"kind": "next", "askId": "a-6e21", "remaining": 1}
     }
   ],
   "state": [
@@ -898,6 +1003,18 @@
       "row": {"expires_at": 1060000},
       "now": 1000000,
       "expect": {"icon": "dot", "tone": "green", "state": "open", "remainingMs": 60000}
+    },
+    {
+      "name": "open with the deadline at exactly now: overdue (the boundary is the deadline, remaining 0)",
+      "row": {"status": "open", "expires_at": 1000000},
+      "now": 1000000,
+      "expect": {"icon": "timer", "tone": "amber", "state": "open_overdue", "remainingMs": 0}
+    },
+    {
+      "name": "open one millisecond before the deadline: still open, 1 ms left",
+      "row": {"status": "open", "expires_at": 1000001},
+      "now": 1000000,
+      "expect": {"icon": "dot", "tone": "green", "state": "open", "remainingMs": 1}
     }
   ],
   "stall": [

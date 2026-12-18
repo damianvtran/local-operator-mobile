@@ -399,7 +399,8 @@ export type ComposerProps = ComposerMode & {
 	queueOnCard?: boolean;
 	onOpenQueue?: () => void;
 	/** The More sheet's Questions row, or `null` while the session has no ask
-	 *  at all. `value` is the asks sheet's own count sentence (`askBarLabel`).
+	 *  at all. `value` is the waiting sentence, or a non-count word when only timed-out
+	 *  asks remain (`askMoreRowLabel`).
 	 *  It exists because a queue of only TIMED-OUT asks paints no ask bar
 	 *  (operator feedback, TestFlight build 753), yet its Dismiss lives in the
 	 *  asks sheet; the status sheet cannot be that door, since with no counts
