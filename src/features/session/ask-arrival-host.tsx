@@ -1,5 +1,5 @@
 import { usePathname, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { AccessibilityInfo, AppState, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "zustand";
@@ -10,6 +10,10 @@ import {
 	useConnection,
 	useListState,
 } from "@/features/auth/connection-provider";
+import {
+	answerNavigation,
+	sessionIdOfPath,
+} from "@/features/session/ask-arrival-route";
 import { STALL_REFRESH_MS } from "@/features/session/ask-foreground";
 import { requestAskOpen } from "@/features/session/ask-open-request";
 import { askWatch, askWatchBridge } from "@/features/session/ask-watch-live";
@@ -34,19 +38,6 @@ const connectionOf = (health: StreamHealth) =>
 			? "reconnecting"
 			: "disconnected";
 
-const SESSION_PATH = /^\/session\/([^/?#]+)/;
-
-/** `/session/<id>` -> `<id>`; any other route is `null`. */
-export const sessionIdOfPath = (path: string): string | null => {
-	const match = SESSION_PATH.exec(path);
-	if (match === null) return null;
-	try {
-		return decodeURIComponent(match[1] ?? "");
-	} catch {
-		return null;
-	}
-};
-
 /**
  * Mounted once above the navigator: feeds the ask watcher what only a screen
  * knows, decides WHEN to read the asks, and draws the arrival banner over every
@@ -69,11 +60,15 @@ export const AskArrivalHost = () => {
 	const cue = useStore(askWatch.store, (state) => state.cue);
 	const cueSeq = useStore(askWatch.store, (state) => state.cueSeq);
 
-	/* The bridge: what the watcher reads off the route. Assigned during render
-	 * (not an effect) so a read triggered by the very frame that rendered this
-	 * sees the route it belongs to. */
-	askWatchBridge.relay = connection.relay;
-	askWatchBridge.currentSessionId = () => sessionIdOfPath(pathname);
+	/* The bridge: what the watcher reads off the route. A LAYOUT effect, not a
+	 * render-phase write (a render can be abandoned and must not publish), yet
+	 * still before any passive effect below that triggers a read, so a read
+	 * started by the very frame that rendered this sees the route it belongs
+	 * to. */
+	useLayoutEffect(() => {
+		askWatchBridge.relay = connection.relay;
+		askWatchBridge.currentSessionId = () => sessionIdOfPath(pathname);
+	}, [connection.relay, pathname]);
 
 	useEffect(() => {
 		void loadNotificationPreferences().catch(() => undefined);
@@ -165,7 +160,14 @@ export const AskArrivalHost = () => {
 		 * conversation already open nothing navigates; elsewhere the screen is
 		 * PUSHED, so Back returns to where the reader was (spec §1 case b). */
 		requestAskOpen(sessionId, askId);
-		if (sessionIdOfPath(pathname) === sessionId) return;
+		const move = answerNavigation(pathname, sessionId);
+		if (move === "stay") return;
+		if (move === "back") {
+			/* Pop to the conversation already in the stack instead of stacking a second
+			 * copy of it over the sub-screen. */
+			router.dismissTo(`/session/${encodeURIComponent(sessionId)}` as never);
+			return;
+		}
 		const row = listStore.getState().sessionsById.get(sessionId);
 		router.push(
 			(row === undefined

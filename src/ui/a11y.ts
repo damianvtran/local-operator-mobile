@@ -1408,6 +1408,8 @@ export const SURFACE = {
 	 *  two transcript cards a settled ask leaves behind. --- */
 	askBar: "ask-bar",
 	askArrivalBanner: "ask-arrival-banner",
+	askArrivalClose: "ask-arrival-close",
+	askBarPulse: "ask-bar-pulse",
 	askArrivalAnswer: "ask-arrival-answer",
 	asksSheet: "asks-sheet",
 	asksSheetBody: "asks-sheet-body",

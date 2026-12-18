@@ -42,6 +42,17 @@ export const bannerTitle = (cue: ArrivalCue): string => {
 		: t("mobile.asks.arrival.one", { name: cue.sessionName });
 };
 
+/** The screen reader's one reading of the card: Urgent first (it changes how
+ *  fast the reader should act), then the title, then the question. */
+export const bannerLabel = (cue: ArrivalCue): string =>
+	[
+		cue.urgent ? t("mobile.asks.arrival.urgent") : "",
+		bannerTitle(cue),
+		cue.question,
+	]
+		.filter((part) => part.length > 0)
+		.join(". ");
+
 /**
  * How the card lays out at the reader's text size (spec §8, large text). Past
  * `LARGE_TEXT_SCALE` the one-row card (title, question and Answer side by side)
@@ -123,6 +134,26 @@ export const AskArrivalBanner = ({
 			</Text>
 		</Pressable>
 	);
+	/* A visible way out for a banner that does not time out (urgent), 44 pt at any
+	 * text size. Its label is the existing `close` string. */
+	const closeButton = (
+		<Pressable
+			accessibilityRole="button"
+			accessibilityLabel={t("mobile.asks.arrival.close")}
+			testID={SURFACE.askArrivalClose}
+			onPress={onClose}
+			className={
+				layout.stacked
+					? "items-center justify-center self-start rounded-md"
+					: "items-center justify-center rounded-md"
+			}
+			style={{ minHeight: TOUCH_FLOOR, minWidth: TOUCH_FLOOR }}
+		>
+			<Text aria-hidden className="text-body-sm text-ink-muted">
+				✕
+			</Text>
+		</Pressable>
+	);
 	return (
 		<View
 			pointerEvents="box-none"
@@ -135,13 +166,6 @@ export const AskArrivalBanner = ({
 				/* The live region is the Android half of the announcement; iOS is
 				 *  announced by the host (`announceForAccessibility`). */
 				accessibilityLiveRegion={cue.announce}
-				accessibilityLabel={`${title}. ${cue.question}`}
-				accessibilityActions={[
-					{ name: "dismiss", label: t("mobile.asks.arrival.close") },
-				]}
-				onAccessibilityAction={(event) => {
-					if (event.nativeEvent.actionName === "dismiss") onClose();
-				}}
 				style={{
 					transform: [{ translateY: slide }],
 					minHeight: 64,
@@ -167,37 +191,54 @@ export const AskArrivalBanner = ({
 							: "min-w-0 flex-1 gap-0.5"
 					}
 				>
+					{/* The words are ONE accessible element (a parent that is `accessible`
+					 *  would swallow the buttons, so it is only this block), read as
+					 *  "Urgent, title, question", with the dismiss action on it. Answer
+					 *  and Close stay their own buttons. */}
 					<View
-						className={
-							layout.stacked
-								? "flex-row flex-wrap items-center gap-x-2 gap-y-1"
-								: "flex-row items-center gap-2"
-						}
+						accessible
+						accessibilityLabel={bannerLabel(cue)}
+						accessibilityActions={[
+							{ name: "dismiss", label: t("mobile.asks.arrival.close") },
+						]}
+						onAccessibilityAction={(event) => {
+							if (event.nativeEvent.actionName === "dismiss") onClose();
+						}}
+						className="gap-0.5"
 					>
-						<Text
-							className="min-w-0 shrink text-body-sm font-semibold text-ink"
-							numberOfLines={layout.titleLines}
+						<View
+							className={
+								layout.stacked
+									? "flex-row flex-wrap items-start gap-x-2 gap-y-1"
+									: "flex-row items-start gap-2"
+							}
 						>
-							{title}
-						</Text>
-						{cue.urgent ? (
-							<Text className="shrink-0 rounded-sm bg-accent-wash px-1.5 text-meta text-accent">
-								{t("mobile.asks.arrival.urgent")}
+							<Text
+								className="min-w-0 shrink text-body-sm font-semibold text-ink"
+								numberOfLines={layout.titleLines}
+							>
+								{title}
+							</Text>
+							{cue.urgent ? (
+								<Text className="shrink-0 rounded-sm bg-accent-wash px-1.5 text-meta text-accent">
+									{t("mobile.asks.arrival.urgent")}
+								</Text>
+							) : null}
+						</View>
+						{cue.question.length > 0 ? (
+							<Text
+								className="text-body-sm text-ink-muted"
+								numberOfLines={layout.questionLines}
+								ellipsizeMode="tail"
+							>
+								{cue.question}
 							</Text>
 						) : null}
 					</View>
-					{cue.question.length > 0 ? (
-						<Text
-							className="text-body-sm text-ink-muted"
-							numberOfLines={layout.questionLines}
-							ellipsizeMode="tail"
-						>
-							{cue.question}
-						</Text>
-					) : null}
 					{layout.stacked ? answerButton : null}
 				</View>
 				{layout.stacked ? null : answerButton}
+				{closeButton}
 			</Animated.View>
 		</View>
 	);

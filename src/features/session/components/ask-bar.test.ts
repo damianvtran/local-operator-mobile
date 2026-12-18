@@ -22,8 +22,18 @@ const probe = vi.hoisted(() => ({
 		accessibilityHint?: string;
 		onPress?: () => void;
 		className?: string;
+		disabled?: boolean;
+		accessibilityState?: unknown;
 	}>,
 	classes: [] as string[],
+	/** The pulse's wash: every `setValue` and every timing it started. */
+	washSets: [] as number[],
+	washClasses: [] as string[],
+	timings: [] as number[],
+	reduceMotion: false,
+	scale: 1,
+	/** `numberOfLines` of each `Text`, in draw order, keyed by its words. */
+	lines: new Map<string, number | undefined>(),
 }));
 
 vi.mock("react-native", async () => {
@@ -33,11 +43,25 @@ vi.mock("react-native", async () => {
 		 *  never started; the shapes only have to construct. */
 		Animated: {
 			Value: class {
-				setValue() {}
+				setValue(value: number) {
+					probe.washSets.push(value);
+				}
 			},
-			View: ({ children }: { children?: React.ReactNode }) =>
-				React.createElement("div", null, children ?? null),
-			timing: () => ({ start() {} }),
+			View: ({
+				children,
+				className,
+			}: {
+				children?: React.ReactNode;
+				className?: string;
+			}) => {
+				if (className) probe.washClasses.push(className);
+				return React.createElement("div", null, children ?? null);
+			},
+			timing: (_value: unknown, config: { duration: number }) => ({
+				start() {
+					probe.timings.push(config.duration);
+				},
+			}),
 		},
 		View: ({
 			children,
@@ -52,11 +76,15 @@ vi.mock("react-native", async () => {
 		Text: ({
 			children,
 			className,
+			numberOfLines,
 		}: {
 			children?: React.ReactNode;
 			className?: string;
+			numberOfLines?: number;
 		}) => {
 			if (className) probe.classes.push(className);
+			if (typeof children === "string")
+				probe.lines.set(children, numberOfLines);
 			return React.createElement("span", null, children ?? null);
 		},
 		Pressable: (props: {
@@ -66,6 +94,7 @@ vi.mock("react-native", async () => {
 			accessibilityHint?: string;
 			onPress?: () => void;
 			className?: string;
+			disabled?: boolean;
 		}) => {
 			probe.pressables.push(props);
 			if (props.className) probe.classes.push(props.className);
@@ -78,15 +107,19 @@ vi.mock("react-native", async () => {
 	};
 });
 vi.mock("@/ui/layout", () => ({ TOUCH_FLOOR: 44 }));
-vi.mock("@/ui/appearance", () => ({ useReducedMotion: () => false }));
+vi.mock("@/ui/appearance", () => ({
+	useReducedMotion: () => probe.reduceMotion,
+}));
 vi.mock("@/ui/text-scale-provider", () => ({
-	useTextScale: () => ({ effectiveScale: 1 }),
+	useTextScale: () => ({ effectiveScale: probe.scale }),
 }));
 
 /** Any of the old card's border classes. */
 const CARD_BORDER = /\bborder\b|border-accent-border|border-hairline/;
 
-const { AskBar } = await import("@/features/session/components/ask-bar");
+const { AskBar, PULSE_MS } = await import(
+	"@/features/session/components/ask-bar"
+);
 const { SURFACE } = await import("@/ui/a11y");
 
 const ask = (
@@ -109,6 +142,12 @@ beforeEach(() => {
 	root = createRoot(shim.container as Element);
 	probe.pressables = [];
 	probe.classes = [];
+	probe.washSets = [];
+	probe.washClasses = [];
+	probe.timings = [];
+	probe.reduceMotion = false;
+	probe.scale = 1;
+	probe.lines = new Map();
 });
 afterEach(() => {
 	act(() => root.unmount());
@@ -178,5 +217,98 @@ describe("AskBar (build 753)", () => {
 		draw([]);
 		draw(undefined);
 		expect(probe.pressables).toHaveLength(0);
+	});
+
+	it("stale: marked, but still pressable and not announced as disabled", () => {
+		let opened = 0;
+		act(() =>
+			root.render(
+				createElement(AskBar, {
+					asks: [ask("o1", "open", "Ship it today?")],
+					onOpen: () => {
+						opened += 1;
+					},
+					stale: true,
+				}),
+			),
+		);
+		const text = textOf(shim.container as unknown as Node);
+		expect(text).toContain("may be out of date");
+		const bar = probe.pressables[0];
+		if (bar === undefined) throw new Error("no bar drawn");
+		expect(bar.disabled).toBeUndefined();
+		expect(bar.accessibilityState).toBeUndefined();
+		expect(bar.accessibilityLabel).toBe(
+			"1 question waiting. may be out of date",
+		);
+		bar.onPress?.();
+		expect(opened).toBe(1);
+	});
+
+	it("stale at 200 %: the mark is the whole sentence and wraps instead of truncating", () => {
+		probe.scale = 2;
+		act(() =>
+			root.render(
+				createElement(AskBar, {
+					asks: [ask("o1", "open", "Ship it today?")],
+					onOpen: () => {},
+					stale: true,
+				}),
+			),
+		);
+		const text = textOf(shim.container as unknown as Node);
+		expect(text).toContain("may be out of date");
+		/* The preview is dropped at large text; the mark takes its row. */
+		expect(text).not.toContain("Ship it today?");
+		expect(probe.lines.has("may be out of date")).toBe(true);
+		expect(probe.lines.get("may be out of date")).toBeUndefined();
+	});
+
+	it("pulses once per change of `pulse`, with a ring, and not at all under Reduce Motion", () => {
+		const bar = (pulse: number) =>
+			act(() =>
+				root.render(
+					createElement(AskBar, {
+						asks: [ask("o1", "open", "Ship it today?")],
+						onOpen: () => {},
+						pulse,
+					}),
+				),
+			);
+		bar(0);
+		bar(0);
+		expect(probe.timings).toEqual([]);
+		bar(1);
+		expect(probe.washSets).toEqual([1]);
+		expect(probe.timings).toEqual([PULSE_MS]);
+		bar(1);
+		expect(probe.timings).toEqual([PULSE_MS]);
+		/* The ring: an accent border on the wash, so the pulse is seen against the
+		 * canvas rather than a 1.01:1 tint. */
+		expect(probe.washClasses.join(" ")).toContain("border-accent");
+	});
+
+	it("does not pulse under Reduce Motion", () => {
+		probe.reduceMotion = true;
+		act(() =>
+			root.render(
+				createElement(AskBar, {
+					asks: [ask("o1", "open", "Ship it today?")],
+					onOpen: () => {},
+					pulse: 0,
+				}),
+			),
+		);
+		act(() =>
+			root.render(
+				createElement(AskBar, {
+					asks: [ask("o1", "open", "Ship it today?")],
+					onOpen: () => {},
+					pulse: 1,
+				}),
+			),
+		);
+		expect(probe.timings).toEqual([]);
+		expect(probe.washSets).toEqual([]);
 	});
 });

@@ -20,10 +20,21 @@
  *  two equal). */
 export const ASK_OPEN_REQUEST_TTL_MS = 15_000;
 
+/** How long a reader's own press may wait for the conversation to go live before
+ *  it is dropped. A press on the ask bar while the conversation is not live (the
+ *  bar stays tappable, so it is never a dead control) is held this long, so a
+ *  reconnect that takes a moment still opens the sheet; past it the reader has
+ *  moved on and a sheet rising on its own would be the surprise. */
+export const ASK_OPEN_PRESS_WAIT_MS = 30_000;
+
 export interface AskOpenRequest {
 	sessionId: string;
-	askId: string;
+	/** The ask to open the sheet ON, or `null` for the collapsed list a bar press
+	 *  starts from. */
+	askId: string | null;
 	at: number;
+	/** How long the request stays valid; the default is the deep link's wait. */
+	ttlMs: number;
 }
 
 let held: AskOpenRequest | null = null;
@@ -35,10 +46,11 @@ const emit = (): void => {
 
 export const requestAskOpen = (
 	sessionId: string,
-	askId: string,
+	askId: string | null,
 	now: number = Date.now(),
+	ttlMs: number = ASK_OPEN_REQUEST_TTL_MS,
 ): void => {
-	held = { sessionId, askId, at: now };
+	held = { sessionId, askId, at: now, ttlMs };
 	emit();
 };
 
@@ -53,14 +65,15 @@ export const subscribeAskOpenRequest = (listener: () => void): (() => void) => {
 export const peekAskOpenRequest = (): AskOpenRequest | null => held;
 
 /** Consume the request if it is for `sessionId` and still fresh; either way a
- *  stale one is dropped. Returns the ask id, or `null`. */
+ *  stale one is dropped. Returns `{ askId }` (`null` askId: open the list), or
+ *  `null` when there is nothing to open. */
 export const takeAskOpenRequest = (
 	sessionId: string,
 	now: number = Date.now(),
-): string | null => {
+): { askId: string | null } | null => {
 	const request = held;
 	if (request === null) return null;
-	if (now - request.at > ASK_OPEN_REQUEST_TTL_MS) {
+	if (now - request.at > request.ttlMs) {
 		held = null;
 		emit();
 		return null;
@@ -68,7 +81,7 @@ export const takeAskOpenRequest = (
 	if (request.sessionId !== sessionId) return null;
 	held = null;
 	emit();
-	return request.askId;
+	return { askId: request.askId };
 };
 
 export const resetAskOpenRequest = (): void => {

@@ -18,8 +18,15 @@ const probe = vi.hoisted(() => ({
 	texts: [] as Array<{ text: string; lines: number | undefined }>,
 	pressables: [] as Array<{
 		testID?: string;
-		style?: { minHeight?: number };
+		style?: { minHeight?: number; minWidth?: number };
 		className?: string;
+		onPress?: () => void;
+	}>,
+	/** Each `accessible` element: what a screen reader reads and can do. */
+	accessibles: [] as Array<{
+		label?: string;
+		actions?: Array<{ name: string; label: string }>;
+		onAction?: (event: { nativeEvent: { actionName: string } }) => void;
 	}>,
 	/** Every prop name any primitive received: focus would show up here. */
 	props: new Set<string>(),
@@ -46,6 +53,13 @@ vi.mock("react-native", async () => {
 		PanResponder: { create: () => ({ panHandlers: {} }) },
 		View: (props: Record<string, unknown>) => {
 			note(props);
+			if (props.accessible === true) {
+				probe.accessibles.push({
+					label: props.accessibilityLabel as string | undefined,
+					actions: props.accessibilityActions as never,
+					onAction: props.onAccessibilityAction as never,
+				});
+			}
 			return React.createElement(
 				"div",
 				null,
@@ -63,8 +77,9 @@ vi.mock("react-native", async () => {
 		Pressable: (props: {
 			children?: React.ReactNode;
 			testID?: string;
-			style?: { minHeight?: number };
+			style?: { minHeight?: number; minWidth?: number };
 			className?: string;
+			onPress?: () => void;
 		}) => {
 			note(props);
 			probe.pressables.push(props);
@@ -78,9 +93,8 @@ vi.mock("@/ui/text-scale-provider", () => ({
 	useTextScale: () => ({ effectiveScale: probe.scale }),
 }));
 
-const { AskArrivalBanner, bannerLayout, bannerTitle } = await import(
-	"@/features/session/components/ask-arrival-banner"
-);
+const { AskArrivalBanner, bannerLabel, bannerLayout, bannerTitle } =
+	await import("@/features/session/components/ask-arrival-banner");
 const { SURFACE } = await import("@/ui/a11y");
 
 const cue = (over: Partial<ArrivalCue> = {}): ArrivalCue => ({
@@ -149,6 +163,7 @@ beforeEach(() => {
 	probe.scale = 1;
 	probe.texts = [];
 	probe.pressables = [];
+	probe.accessibles = [];
 	probe.props = new Set();
 });
 afterEach(() => {
@@ -156,14 +171,17 @@ afterEach(() => {
 	shim.dispose();
 });
 
-const draw = (over: Partial<ArrivalCue> = {}) =>
+const draw = (
+	over: Partial<ArrivalCue> = {},
+	handlers: { onAnswer?: () => void; onClose?: () => void } = {},
+) =>
 	act(() =>
 		root.render(
 			createElement(AskArrivalBanner, {
 				cue: cue(over),
 				top: 0,
-				onAnswer: () => {},
-				onClose: () => {},
+				onAnswer: handlers.onAnswer ?? (() => {}),
+				onClose: handlers.onClose ?? (() => {}),
 			}),
 		),
 	);
@@ -178,6 +196,7 @@ describe("AskArrivalBanner rendered", () => {
 			"Urgent",
 			"Which branch should I deploy the relay client fix from?",
 			"Answer",
+			"✕",
 		]);
 		expect(probe.texts[0]?.lines).toBeUndefined();
 		expect(probe.texts[2]?.lines).toBe(2);
@@ -208,5 +227,49 @@ describe("AskArrivalBanner rendered", () => {
 			expect(probe.props.has("onFocus")).toBe(false);
 			expect(probe.props.has("showSoftInputOnFocus")).toBe(false);
 		}
+	});
+
+	it("has a visible 44 pt Close button, at default and large text, wired to onClose", () => {
+		for (const scale of [1, 2]) {
+			probe.scale = scale;
+			probe.pressables = [];
+			let closed = 0;
+			draw({}, { onClose: () => (closed += 1) });
+			const close = probe.pressables.find(
+				(entry) => entry.testID === SURFACE.askArrivalClose,
+			);
+			expect(close?.style?.minHeight).toBe(44);
+			expect(close?.style?.minWidth).toBe(44);
+			close?.onPress?.();
+			expect(closed).toBe(1);
+		}
+	});
+
+	it("reads as one element, Urgent first, with a working dismiss action; Answer stays its own button", () => {
+		let closed = 0;
+		draw({ urgent: true }, { onClose: () => (closed += 1) });
+		expect(probe.accessibles).toHaveLength(1);
+		const words = probe.accessibles[0];
+		expect(words?.label).toBe(
+			"Urgent. New question from Refactor the relay client. Which branch should I deploy the relay client fix from?",
+		);
+		expect(words?.actions?.map((action) => action.name)).toEqual(["dismiss"]);
+		words?.onAction?.({ nativeEvent: { actionName: "dismiss" } });
+		expect(closed).toBe(1);
+		words?.onAction?.({ nativeEvent: { actionName: "activate" } });
+		expect(closed).toBe(1);
+		expect(
+			probe.pressables.some(
+				(entry) => entry.testID === SURFACE.askArrivalAnswer,
+			),
+		).toBe(true);
+	});
+});
+
+describe("bannerLabel", () => {
+	it("leaves Urgent out for an ordinary question", () => {
+		expect(bannerLabel(cue())).toBe(
+			"New question from Refactor the relay client. Which branch should I deploy the relay client fix from?",
+		);
 	});
 });

@@ -8,11 +8,11 @@ REAL components; what a web render cannot show is listed under "Not verified".
 The simulator frames were deliberately skipped for now.
 
 BEFORE is `origin/main` `61eb30c9` (what ships today; `git archive` export, no
-worktree). AFTER is `feat/ask-app-arrival`: `4b63350c` plus the banner fix committed with this evidence (large-text layout, same-conversation wording). Frames `01`, `03` and `09` were re-captured from that build (`03` is byte-identical: its banner is for another conversation). The other AFTER frames are from `4b63350c`; `07` and `08` (urgent banner, raised in the open conversation) would now read "New question" instead of naming the conversation, and `02`/`04` are unaffected at default size. The PR's own
+worktree). AFTER is `feat/ask-app-arrival` at the commit that carries this evidence (round-1 remediation on top of `f4485a35`). Frames `01`, `02`, `03`, `04`, `05` and `06` come from `f4485a35`'s build; every frame named below as new or re-captured comes from this commit's build (`07`, `08*`, `09`, `10`, `11`, `12`). The earlier AFTER dark/urgent (`07`) and dark/stale (`08`) frames were replaced. The PR's own
 base (#528, `feat/ask-shared-rules`) was not rendered separately: it changes the
 sheet's More-Questions door and the counts, which no frame here depends on.
 
-The relay is a **fake**, kept out of the repo: a ~300-line Node shim that serves the
+The relay is a **fake**, kept out of the repo: a ~320-line Node shim that serves the
 export, forwards everything it does not model to the repo's own mock relay
 (`node tools/mock-relay/relay.ts --scenario many`) and models the ask queue itself —
 `GET /api/asks`, the list SSE with per-row `asks_open`, the per-conversation
@@ -78,29 +78,44 @@ walk on AFTER (`after/05-…`) behaves identically. The reported bug is in what
   Index the vendor catalogue" (a separate run: two non-urgent raised 0.5 s apart).
 - `06-…`: Settings → Notifications. BEFORE has no switch; AFTER has "Haptic on new
   question" (on) with its note.
-- `07-…`: dark mode, urgent question in the open conversation.
-- `08-…`: the conversation's stream refused (stale). BEFORE: the ask bar **vanishes
-  completely** — the waiting question is invisible. AFTER: the bar stays with
-  "may be out of date" (dimmed, not pressable); the app's own "this computer isn't
-  answering" band shows in both.
-- `09-…`: in-app Text size 200 %. BEFORE: bar only. AFTER: the banner stacks — title
-  wraps in full, Urgent tag kept, question on two lines, **Answer** full-width below it
-  (48 px tall on web, `TOUCH_FLOOR`).
+- `07-…`: an **urgent** question arrives in another conversation (light). BEFORE: nothing
+  changes. AFTER: banner with the Urgent tag aligned to the first title line, **Answer**,
+  and a visible 44 pt **✕** (label: the existing "Close").
+- `08-…` (dark): the conversation's stream refused. BEFORE: the ask bar **vanishes
+  completely**. AFTER: the bar stays, "may be out of date", still pressable.
+- `09-…`: in-app Text size 200 %. BEFORE: bar only. AFTER: the banner stacks - title
+  wraps in full, Urgent tag kept, question on two lines, **Answer** full-width below,
+  **✕** at the top end (48 px tall on web, `TOUCH_FLOOR`).
 - `10-…`: after answering the first of two asks: same advance in both.
 
 ## after/ and before/ only
 
 - `after/04-banner-answer-opens-sheet.png`: tapping the merged banner's **Answer**
   navigates to the conversation it names and opens the sheet there.
+- `after/08-entry-no-stale-mark.png`: re-entering a conversation that has a waiting ask
+  (a cold mount): the bar shows **no** stale mark. `08-grace-3s-after-stream-loss-no-mark.png`:
+  the stream refused 3 s earlier: still none (grace 6 s). `08-stale-light.png`: ~11 s
+  after the refusal: "may be out of date". `08-stale-dark.png`: dark. `08-stale-light-200.png`
+  and `08-stale-dark-200.png`: at 200 % the preview is dropped and the whole sentence
+  "may be out of date" wraps instead of truncating to "may be out…".
+- `after/10-stale-tap-held-then-opens.png` (**DRIVEN**): with the bar stale, a tap did
+  nothing visible; after the stream was restored ("Check again") the held press opened
+  the sheet by itself (about 25 s after the tap, inside the 30 s wait).
+- `after/11-answer-from-agent-subscreen.png` (**DRIVEN**): Answer pressed on the banner
+  while on `/session/<id>/agent/job-run` (the "Tasks and agents" sheet was still open
+  over the agent page): the route went to `/session/<id>` and the sheet opened on the
+  asked question. The route change is read from the page URL.
+- `after/12-ask-bar-pulse-ring.png`: the arrival pulse mid-fade (a 2 px accent ring on
+  the bar); a screenshot caught it about 0.2 s after the arrival.
 - `before/drive-01…03`: the DRIVEN walk above.
 
 ## Not verified
 
 Haptic (a web render cannot buzz; the Settings switch is shown, the buzz is not) and
-VoiceOver announcement / roles; the iOS simulator and Android; light-mode stale frame;
+VoiceOver announcement / roles (the banner's reading order and dismiss action are pinned by `ask-arrival-banner.test.ts`, not heard); the iOS simulator and Android;
 landscape and tablets; text sizes other than 200 %; auto-hide timing; the 30 s silent
 refresh; foreground/background transitions; a real relay. `03` BEFORE and AFTER are
-not the same run (see above). The in-app 200 % setting was set by clicking it in Settings and then
+not the same run (see above). The banner is dimmed behind a native sheet's scrim when a sheet is open (`11`'s source frame): a known follow-up, not drawn over the sheet. The in-app 200 % setting was set by clicking it in Settings and then
 navigating inside the app; a full page reload returns to 100 % because the text-size
 preference is a runtime value that is not persisted (`src/ui/text-scale-provider.tsx`
 comments, ~l.174: "persisting it is a separate decision"). Not changed here.

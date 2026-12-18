@@ -31,13 +31,18 @@ import {
 } from "@/features/home/picker-model";
 import { useStartup } from "@/features/new-session/use-startup";
 import { activityCounts } from "@/features/session/activity-counts";
+import { useAskBarStale } from "@/features/session/ask-bar-stale";
 import { askChipFacts } from "@/features/session/ask-chip";
 import {
 	AskChipDrawnContext,
 	AskChipHostContext,
 	useAskChipHostValue,
 } from "@/features/session/ask-chip-host";
-import { useAskPulse } from "@/features/session/ask-watch-live";
+import {
+	ASK_OPEN_PRESS_WAIT_MS,
+	requestAskOpen,
+} from "@/features/session/ask-open-request";
+import { askWatch, useAskPulse } from "@/features/session/ask-watch-live";
 import {
 	askMoreRowLabel,
 	blockingPending,
@@ -549,6 +554,19 @@ function Session() {
 	 *  that forwards no ask op must not open a sheet of answer controls (R1-1/U2). */
 	const asksSheet = useAsksSheet({ sessionId, answerable: asksAnswerable });
 	const askPulse = useAskPulse(sessionId);
+	/* "May be out of date" only after a real not-live grace (not on every cold
+	 *  mount / hydrated frame), and the bar is pressable either way: a press while
+	 *  the conversation is not live refreshes the asks and HOLDS the open until it
+	 *  is (`ask-open-request`, 30 s), instead of doing nothing. */
+	const askBarStale = useAskBarStale(focused && !runtime.turnActionsReady);
+	const openAsksFromBar = useCallback(() => {
+		if (asksAnswerable) {
+			asksSheet.open();
+			return;
+		}
+		void askWatch.refresh();
+		requestAskOpen(sessionId, null, Date.now(), ASK_OPEN_PRESS_WAIT_MS);
+	}, [asksAnswerable, asksSheet.open, sessionId]);
 	const asksOpen = asksSheet.visible && asksAnswerable;
 
 	/** The asks the sheet last READ (`GET /api/asks`). Kept for the ask-id chips
@@ -2004,11 +2022,11 @@ function Session() {
 						asks={
 							controlPolicy.allows("ask_respond") ? projection?.asks : undefined
 						}
-						onOpen={asksSheet.open}
+						onOpen={openAsksFromBar}
 						pulse={askPulse}
 						/* Kept, not hidden, while the conversation is not live: a waiting
 						 *  question must not vanish because the phone lost signal. */
-						stale={!runtime.turnActionsReady}
+						stale={askBarStale}
 					/>
 					{!find.barVisible || reply ? (
 						<InlineReplyBar replies={replies} busy={replyBusy} />

@@ -33,7 +33,6 @@ import {
 	stepArrival,
 	streamLiveness,
 } from "@/features/session/ask-foreground";
-import { waitingAsks } from "@/features/session/asks";
 
 export interface AskWatchSnapshot {
 	/** Every ask the last read returned (all conversations, every status), or
@@ -141,7 +140,11 @@ export function createAskWatch(deps: AskWatchDeps) {
 			} catch {
 				/* Silence is the honest state: the stall pill says "not live". */
 			} finally {
-				inflight = null;
+				/* Only the read of the CURRENT epoch may clear the slot: a `reset()` while
+				 * this one was in flight starts a new epoch whose own read may already
+				 * hold `inflight`, and clearing it here would let a third read start
+				 * beside it. */
+				if (mine === epoch) inflight = null;
 				if (again && mine === epoch) {
 					again = false;
 					void refresh();
@@ -184,8 +187,3 @@ export function createAskWatch(deps: AskWatchDeps) {
 }
 
 export type AskWatch = ReturnType<typeof createAskWatch>;
-
-/** The waiting asks the last read returned, queue order. `[]` before a read. */
-export const waitingFromWatch = (
-	snapshot: Pick<AskWatchSnapshot, "asks">,
-): PendingAsk[] => waitingAsks(snapshot.asks ?? []);

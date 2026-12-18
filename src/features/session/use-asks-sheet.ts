@@ -101,9 +101,11 @@ export const useAsksSheet = ({
 	useEffect(() => {
 		if (request === null || request.sessionId !== sessionId) return;
 		if (!screenFocused || !answerable) return;
-		const askId = takeAskOpenRequest(sessionId);
-		if (askId !== null) openAt(askId);
-	}, [request, sessionId, screenFocused, answerable, openAt]);
+		const taken = takeAskOpenRequest(sessionId);
+		if (taken === null) return;
+		if (taken.askId === null) open();
+		else openAt(taken.askId);
+	}, [request, sessionId, screenFocused, answerable, open, openAt]);
 
 	return {
 		visible,

@@ -55,8 +55,10 @@ import { useTextScale } from "@/ui/text-scale-provider";
  * Reduce Motion) - the only motion the bar ever makes, and a fade of the press
  * wash it already owns, not a colour that stays animated. And while the stream is
  * not trusted (`stale`) the bar stays - hiding a waiting question because the
- * phone lost signal is the bug - marked "may be out of date" and not pressable,
- * since the sheet it opens needs a live conversation to answer through.
+ * phone lost signal is the bug - marked "may be out of date". It STAYS pressable: the sheet it opens needs a
+ * live conversation to answer through, so a press while the conversation is not
+ * live is held and honoured when it is (the screen queues it; the bar never
+ * becomes a control that looks alive and does nothing).
  */
 /** One highlight pulse, spec §1 case (a). */
 export const PULSE_MS = 300;
@@ -119,8 +121,6 @@ export const AskBar = ({
 			accessibilityHint="Show the questions"
 			testID={SURFACE.askBar}
 			onPress={onOpen}
-			disabled={stale}
-			accessibilityState={{ disabled: stale }}
 			className="justify-center"
 			/* The floor is REAL geometry, never `hitSlop`: `react-native-web`
 			 *  drops `Pressable` hitSlop, and the audit measures the box. No fixed
@@ -135,8 +135,9 @@ export const AskBar = ({
 				>
 					<Animated.View
 						pointerEvents="none"
-						className="absolute inset-0 rounded-md bg-accent-wash"
+						className="absolute inset-0 rounded-md border-2 border-accent bg-accent-wash"
 						style={{ opacity: wash }}
+						testID={SURFACE.askBarPulse}
 					/>
 					<Text
 						aria-hidden
@@ -153,13 +154,19 @@ export const AskBar = ({
 						>
 							· {preview}
 						</Text>
-					) : (
+					) : stale ? null : (
 						<View className="min-w-0 flex-1" />
 					)}
 					{stale ? (
+						/* With the preview dropped (large text) the mark takes the row and
+						 * WRAPS: "may be out…" says nothing, the whole sentence does. With the
+						 * preview shown the PREVIEW is what ellipsizes, never the mark. */
 						<Text
-							className="shrink text-body-sm text-ink-dim"
-							numberOfLines={1}
+							className={
+								showPreview
+									? "shrink-0 text-body-sm text-ink-dim"
+									: "min-w-0 flex-1 text-end text-body-sm text-ink-dim"
+							}
 						>
 							{t("mobile.asks.bar.may_be_out_of_date")}
 						</Text>

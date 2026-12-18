@@ -13,7 +13,6 @@ import { useEffect, useState } from "react";
 import { AppState, Keyboard } from "react-native";
 import { useStore } from "zustand";
 
-import type { PendingAsk } from "@/contracts";
 import { listStore } from "@/features/auth/connection-provider";
 import { createAskWatch } from "@/features/session/ask-watch";
 import { haptic } from "@/lib/haptics";
@@ -44,10 +43,6 @@ export const askWatch = createAskWatch({
 		notificationPreferencesStore.getState().preferences.askHaptic,
 	haptic,
 });
-
-/** Every ask the last read returned, or `null` before one. */
-export const useWatchedAsks = (): readonly PendingAsk[] | null =>
-	useStore(askWatch.store, (state) => state.asks);
 
 /** A counter that goes up once per NEW arrival cue that landed in this
  *  conversation (the bar pulses on each change). A merged cue is the same

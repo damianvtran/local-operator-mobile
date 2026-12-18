@@ -189,4 +189,31 @@ describe("the ask watcher", () => {
 		await h.watch.refresh();
 		expect(h.watch.store.getState().cue).toBeNull();
 	});
+
+	it("a read that outlives a reset does not free the slot of the read after it", async () => {
+		const pending: Array<(rows: PendingAsk[]) => void> = [];
+		const h = harness({
+			read: vi.fn(
+				() =>
+					new Promise<PendingAsk[]>((resolve) => {
+						pending.push(resolve);
+					}),
+			),
+		});
+		void h.watch.refresh(); // read 1, epoch 0
+		h.watch.reset();
+		void h.watch.refresh(); // read 2, epoch 1: holds the slot
+		expect(h.deps.read).toHaveBeenCalledTimes(2);
+		pending[0]?.([]); // read 1 settles late
+		await Promise.resolve();
+		await Promise.resolve();
+		/* The slot still belongs to read 2, so this coalesces instead of starting a
+		 * third read beside it. */
+		void h.watch.refresh();
+		expect(h.deps.read).toHaveBeenCalledTimes(2);
+		pending[1]?.([]);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		/* The one coalesced follow-up runs once read 2 is done. */
+		expect(h.deps.read).toHaveBeenCalledTimes(3);
+	});
 });
