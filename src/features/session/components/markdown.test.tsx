@@ -153,6 +153,16 @@ vi.mock("react-native", async () => {
 		}
 		return createElement("div", { ...hostProps(rest), ref }, children);
 	};
+	// React Native's Linking.openURL immediately dereferences its instance receiver;
+	// keep that constraint so passing an unbound method cannot silently pass tests.
+	class LinkingMock {
+		_validateURL(_url: string): void {}
+
+		openURL(url: string): Promise<unknown> {
+			this._validateURL(url);
+			return host.open(url);
+		}
+	}
 	return {
 		Text: text,
 		View: view,
@@ -233,7 +243,7 @@ vi.mock("react-native", async () => {
 			select: (options: Record<string, unknown>) =>
 				host.os in options ? options[host.os] : options.default,
 		},
-		Linking: { openURL: host.open },
+		Linking: new LinkingMock(),
 		useWindowDimensions: () => host.window,
 		// Inline charts: an inert entrance fade and gesture responder.
 		Animated: {
@@ -1235,6 +1245,47 @@ describe("rendered assistant markdown dispatch", () => {
 			"https://www.reuters.com/world/",
 		);
 	});
+	it.each([
+		{
+			name: "Markdown youtube.com/watch link",
+			source: "[YouTube](https://www.youtube.com/watch?v=abc123)",
+			label: "YouTube",
+			href: "https://www.youtube.com/watch?v=abc123",
+		},
+		{
+			name: "Markdown youtu.be link",
+			source: "[YouTube](https://youtu.be/abc123)",
+			label: "YouTube",
+			href: "https://youtu.be/abc123",
+		},
+		{
+			name: "bare youtube.com/watch URL",
+			source: "https://www.youtube.com/watch?v=abc123",
+			label: "https://www.youtube.com/watch?v=abc123",
+			href: "https://www.youtube.com/watch?v=abc123",
+		},
+		{
+			name: "bare youtu.be URL",
+			source: "https://youtu.be/abc123",
+			label: "https://youtu.be/abc123",
+			href: "https://youtu.be/abc123",
+		},
+	])(
+		"dispatches $name through the native receiver",
+		async ({ source, label, href }) => {
+			const markup = renderToStaticMarkup(
+				createElement(Markdown, { text: source }),
+			);
+			expect(markup).toContain('role="link"');
+			expect(host.links.map((link) => link.label)).toEqual([label]);
+			host.links[0]?.press({
+				stopPropagation: vi.fn(),
+				preventDefault: vi.fn(),
+			});
+			await Promise.resolve();
+			expect(host.open).toHaveBeenCalledExactlyOnceWith(href);
+		},
+	);
 	it.each(["]", "["])(
 		"dispatches a linked code-span label containing %s",
 		async (bracket) => {
