@@ -11,6 +11,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { t } from "@/i18n";
 import { RelayError } from "@/relay";
 import { dictate, type TranscribeWireResult } from "@/stt/dictate";
 import type { MicrophoneRecording } from "@/stt/recorder";
@@ -281,7 +282,7 @@ describe("dictate", () => {
 				backgroundWordsFiltered: 3,
 				degradedReason: "insufficient_audio",
 			},
-			degradedWarning: STT_COPY.degradedShortClip,
+			degradedWarning: t("mobile.composer_input.voice.degraded_short_clip"),
 		});
 		expect(h.discarded).toBe(1);
 		expect(h.order).toEqual(["transcribe", "discard"]);

@@ -130,5 +130,17 @@
 	"mobile.composer_input.draft_restored": {
 		"role": "status",
 		"note": "Announced to screen readers after Undo has put the cleared draft back. No final full stop."
+	},
+	"mobile.composer_input.voice.degraded_short_clip": {
+		"role": "status",
+		"note": "Calm pre-insertion warning banner above the message draft when a short voice clip was transcribed and inserted into the draft without Voice Lock speaker verification. Keep 'Voice Lock' verbatim in Latin script as the product feature name. Concise fragment, calm and factual (never alarming); no final full stop."
+	},
+	"mobile.composer_input.voice.degraded_not_ready": {
+		"role": "status",
+		"note": "Calm pre-insertion warning banner above the message draft when Voice Lock cannot run yet (for example profile, sign-in, or consent is not ready) and dictated text was inserted into the draft without speaker filtering. Keep 'Voice Lock' verbatim in Latin script as the product feature name. Concise fragment, calm and factual; no final full stop."
+	},
+	"mobile.composer_input.voice.degraded_unverified": {
+		"role": "status",
+		"note": "Calm pre-insertion warning banner above the message draft when Voice Lock could not complete speaker verification (or for an unknown reason) and dictated text was inserted into the draft without speaker filtering. Keep 'Voice Lock' verbatim in Latin script as the product feature name. Concise fragment, calm and factual; no final full stop."
 	}
 }

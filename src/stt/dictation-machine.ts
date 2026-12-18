@@ -33,7 +33,6 @@
  *  and the native recorder are awaited, so a hold that has not yet opened the
  *  microphone is not silent (see `use-dictation.ts`'s note on the press path). */
 import { t } from "@/i18n";
-import { STT_COPY } from "@/stt/transcribe";
 
 export type DictationPhase = "idle" | "starting" | "recording" | "transcribing";
 
@@ -335,8 +334,6 @@ export const DICTATION_OUTCOME_COPY = {
 	added: "Transcript added",
 	/** Voice Lock matched transcript where background speaker words were stripped. */
 	"added-filtered": "Transcript added · Ignored background speech",
-	/** Voice Lock attended degraded passthrough default warning (RFC §10.1). */
-	"added-degraded": STT_COPY.degradedWarning,
 	/** D2: a landed but blank transcript (or a stop that captured nothing). */
 	empty: "Didn't catch that — try again.",
 	/** Voice Lock verified empty clip: bystander speech only (never an error). */
@@ -398,7 +395,9 @@ export const dictationWarningLine = (
 	state: DictationSnapshot,
 ): string | null =>
 	state.phase === "idle" && state.outcome === "added-degraded"
-		? (state.degradedWarning ?? DICTATION_OUTCOME_COPY["added-degraded"])
+		? state.degradedWarning !== undefined && state.degradedWarning.trim() !== ""
+			? state.degradedWarning
+			: t("mobile.composer_input.voice.degraded_unverified")
 		: null;
 
 /**
@@ -421,9 +420,10 @@ export const dictationStatusLine = (state: DictationSnapshot): string => {
 		case "idle":
 			if (state.outcome === null) return "";
 			if (state.outcome === "added-degraded") {
-				return (
-					state.degradedWarning ?? DICTATION_OUTCOME_COPY["added-degraded"]
-				);
+				return state.degradedWarning !== undefined &&
+					state.degradedWarning.trim() !== ""
+					? state.degradedWarning
+					: t("mobile.composer_input.voice.degraded_unverified");
 			}
 			/* The set-up line is catalogue copy (it is new, and new copy ships in
 			 * every locale); the three design §2.5 lines above predate the runtime

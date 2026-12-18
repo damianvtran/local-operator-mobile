@@ -31,5 +31,8 @@
 	"mobile.composer_input.voice.transcribing": "Transcribiendo",
 	"mobile.composer_input.draft_cleared": "Borrador borrado",
 	"mobile.composer_input.undo_clear": "Deshacer",
-	"mobile.composer_input.draft_restored": "Borrador restaurado"
+	"mobile.composer_input.draft_restored": "Borrador restaurado",
+	"mobile.composer_input.voice.degraded_short_clip": "Clip corto — insertado sin Voice Lock",
+	"mobile.composer_input.voice.degraded_not_ready": "Voice Lock no está listo — insertado sin filtrar",
+	"mobile.composer_input.voice.degraded_unverified": "Voice Lock no pudo verificar — insertado sin filtrar"
 }

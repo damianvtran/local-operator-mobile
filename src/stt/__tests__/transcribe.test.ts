@@ -11,6 +11,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { resetLocaleSource, setLocaleSource, t } from "@/i18n";
 import { STT_COPY, transcribeOutcome } from "@/stt/transcribe";
 
 describe("transcribeOutcome", () => {
@@ -296,14 +297,35 @@ describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
 
 	it("maps validated degraded_reason tokens to calm non-empty degradedWarning copy (S-4, S-5)", () => {
 		const cases: Array<[string, string]> = [
-			["insufficient_audio", STT_COPY.degradedShortClip],
-			["low_confidence_short_audio", STT_COPY.degradedShortClip],
-			["profile_not_found", STT_COPY.degradedNotReady],
-			["profile_recalibration_required", STT_COPY.degradedNotReady],
-			["personal_auth_required", STT_COPY.degradedNotReady],
-			["consent_required", STT_COPY.degradedNotReady],
-			["verifier_unavailable", STT_COPY.degradedWarning],
-			["future_reason_42", STT_COPY.degradedWarning],
+			[
+				"insufficient_audio",
+				t("mobile.composer_input.voice.degraded_short_clip"),
+			],
+			[
+				"low_confidence_short_audio",
+				t("mobile.composer_input.voice.degraded_short_clip"),
+			],
+			[
+				"profile_not_found",
+				t("mobile.composer_input.voice.degraded_not_ready"),
+			],
+			[
+				"profile_recalibration_required",
+				t("mobile.composer_input.voice.degraded_not_ready"),
+			],
+			[
+				"personal_auth_required",
+				t("mobile.composer_input.voice.degraded_not_ready"),
+			],
+			["consent_required", t("mobile.composer_input.voice.degraded_not_ready")],
+			[
+				"verifier_unavailable",
+				t("mobile.composer_input.voice.degraded_unverified"),
+			],
+			[
+				"future_reason_42",
+				t("mobile.composer_input.voice.degraded_unverified"),
+			],
 		];
 		for (const [degradedReason, expectedWarning] of cases) {
 			const outcome = transcribeOutcome(
@@ -377,7 +399,7 @@ describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
 				backgroundWordsFiltered: 0,
 				degradedReason: maxValid,
 			},
-			degradedWarning: STT_COPY.degradedWarning,
+			degradedWarning: t("mobile.composer_input.voice.degraded_unverified"),
 		});
 
 		const malformedReasons: unknown[] = [
@@ -420,7 +442,7 @@ describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
 					degraded: true,
 					backgroundWordsFiltered: 0,
 				},
-				degradedWarning: STT_COPY.degradedWarning,
+				degradedWarning: t("mobile.composer_input.voice.degraded_unverified"),
 			});
 			expect(
 				outcome.kind === "transcript" &&
@@ -494,7 +516,7 @@ describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
 				backgroundWordsFiltered: 6,
 				degradedReason: "low_confidence_short_audio",
 			},
-			degradedWarning: STT_COPY.degradedShortClip,
+			degradedWarning: t("mobile.composer_input.voice.degraded_short_clip"),
 		});
 	});
 
@@ -524,6 +546,20 @@ describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
 				mode: "voiceprint",
 				outcome: "matched",
 				degraded: false,
+			},
+			{
+				applied: false,
+				mode: "voiceprint",
+				outcome: "degraded_passthrough",
+				degraded: "true",
+				degraded_reason: "audio_too_short",
+			},
+			{
+				applied: false,
+				mode: "voiceprint",
+				outcome: "degraded_passthrough",
+				degraded: 1,
+				degraded_reason: "audio_too_short",
 			},
 			// Contradictory applied + degraded
 			{ applied: true, mode: "voiceprint", outcome: "matched", degraded: true },
@@ -563,6 +599,53 @@ describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
 				code: "isolation_unacknowledged",
 				sentence: STT_COPY.isolationUnacknowledged,
 			});
+		}
+	});
+
+	it("resolves degradedWarning from the active locale at call time", () => {
+		setLocaleSource(() => "fr");
+		try {
+			const cases: Array<[string | undefined, string]> = [
+				[
+					"low_confidence_short_audio",
+					t("mobile.composer_input.voice.degraded_short_clip"),
+				],
+				[
+					"profile_not_found",
+					t("mobile.composer_input.voice.degraded_not_ready"),
+				],
+				[
+					"verifier_unavailable",
+					t("mobile.composer_input.voice.degraded_unverified"),
+				],
+				[undefined, t("mobile.composer_input.voice.degraded_unverified")],
+			];
+			for (const [degradedReason, expected] of cases) {
+				const outcome = transcribeOutcome(
+					200,
+					JSON.stringify({
+						text: "bonjour",
+						path: "provider_stt_radient",
+						speaker_isolation: {
+							applied: false,
+							mode: "voiceprint",
+							outcome: "degraded_passthrough",
+							degraded: true,
+							...(degradedReason !== undefined
+								? { degraded_reason: degradedReason }
+								: {}),
+							background_words_filtered: 0,
+						},
+					}),
+				);
+				expect(
+					outcome.kind === "transcript" ? outcome.degradedWarning : undefined,
+					degradedReason ?? "absent",
+				).toBe(expected);
+				expect(expected).toContain("inséré sans");
+			}
+		} finally {
+			resetLocaleSource();
 		}
 	});
 

@@ -31,5 +31,8 @@
 	"mobile.composer_input.voice.transcribing": "تحریر کی جا رہی ہے",
 	"mobile.composer_input.draft_cleared": "مسودہ صاف کر دیا گیا",
 	"mobile.composer_input.undo_clear": "کالعدم کریں",
-	"mobile.composer_input.draft_restored": "مسودہ بحال کر دیا گیا"
+	"mobile.composer_input.draft_restored": "مسودہ بحال کر دیا گیا",
+	"mobile.composer_input.voice.degraded_short_clip": "مختصر کلپ — Voice Lock کے بغیر درج کیا گیا",
+	"mobile.composer_input.voice.degraded_not_ready": "Voice Lock تیار نہیں — فلٹر کیے بغیر درج کیا گیا",
+	"mobile.composer_input.voice.degraded_unverified": "Voice Lock تصدیق نہیں کر سکا — فلٹر کیے بغیر درج کیا گیا"
 }

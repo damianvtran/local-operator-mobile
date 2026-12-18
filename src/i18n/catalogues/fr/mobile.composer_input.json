@@ -31,5 +31,8 @@
 	"mobile.composer_input.voice.transcribing": "Transcription",
 	"mobile.composer_input.draft_cleared": "Brouillon effacé",
 	"mobile.composer_input.undo_clear": "Annuler",
-	"mobile.composer_input.draft_restored": "Brouillon restauré"
+	"mobile.composer_input.draft_restored": "Brouillon restauré",
+	"mobile.composer_input.voice.degraded_short_clip": "Extrait court — inséré sans Voice Lock",
+	"mobile.composer_input.voice.degraded_not_ready": "Voice Lock n’est pas prêt — inséré sans filtrage",
+	"mobile.composer_input.voice.degraded_unverified": "Voice Lock n’a pas pu vérifier — inséré sans filtrage"
 }

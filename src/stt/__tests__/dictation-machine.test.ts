@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { resetLocaleSource, setLocaleSource, t } from "@/i18n";
 import {
 	DICTATION_OUTCOME_COPY,
 	type DictationEvent,
@@ -464,6 +465,42 @@ describe("Voice Lock resting outcomes and degraded warning line (RFC §10.1)", (
 		expect(dictationWarningLine(blankWarning)).toBe(
 			"Voice Lock couldn’t verify — inserted without filtering",
 		);
+		expect(dictationStatusLine(blankWarning)).toBe(
+			"Voice Lock couldn’t verify — inserted without filtering",
+		);
+		// Even a directly constructed snapshot with a blank warning falls back.
+		for (const blank of ["", "   \t\n  "]) {
+			const direct: DictationSnapshot = {
+				phase: "idle",
+				outcome: "added-degraded",
+				intent: "edit",
+				degradedWarning: blank,
+			};
+			expect(dictationWarningLine(direct)).toBe(
+				"Voice Lock couldn’t verify — inserted without filtering",
+			);
+			expect(dictationStatusLine(direct)).toBe(
+				"Voice Lock couldn’t verify — inserted without filtering",
+			);
+		}
+		// Fallback notice resolves from the active locale at call time.
+		setLocaleSource(() => "fr");
+		try {
+			const unverified: DictationSnapshot = {
+				phase: "idle",
+				outcome: "added-degraded",
+				intent: "edit",
+			};
+			expect(dictationWarningLine(unverified)).toBe(
+				t("mobile.composer_input.voice.degraded_unverified"),
+			);
+			expect(dictationStatusLine(unverified)).toBe(
+				t("mobile.composer_input.voice.degraded_unverified"),
+			);
+			expect(dictationWarningLine(unverified)).toContain("inséré sans");
+		} finally {
+			resetLocaleSource();
+		}
 		const nonDegraded = step(transcribing, {
 			type: "settle",
 			outcome: "added",

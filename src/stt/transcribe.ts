@@ -25,6 +25,8 @@
  * No React, no network.
  */
 
+import { t } from "@/i18n";
+
 /** The copy this module owns. The daemon's own sentences arrive in the body and
  *  are preferred; these are only the fallbacks for a body that carries none,
  *  plus the canonical Voice Lock client-side outcome and fail-closed copy
@@ -48,13 +50,6 @@ export const STT_COPY = {
 	insufficientAudio: "Speech too short to verify voice",
 	/** Voice Lock subtle hint when background words were filtered out. */
 	ignoredBackground: "Ignored background speech",
-	/** Voice Lock calm notice when a short clip was inserted without verification. */
-	degradedShortClip: "Short clip — inserted without Voice Lock",
-	/** Voice Lock calm notice when profile/auth/consent isn’t ready and text was inserted unfiltered. */
-	degradedNotReady: "Voice Lock isn’t ready — inserted without filtering",
-	/** Voice Lock visible warning banner shown BEFORE inserting degraded text
-	 *  when verification couldn’t complete or the reason is unknown. */
-	degradedWarning: "Voice Lock couldn’t verify — inserted without filtering",
 	/** 503 `isolation_unavailable`: strict fail-closed refusal (RFC §10.1). */
 	isolationUnavailable:
 		"Voice Lock is temporarily unavailable, so no unfiltered dictation was inserted. Try again, or check Voice Lock settings on your computer.",
@@ -220,14 +215,14 @@ function degradedWarningForReason(reason: string | undefined): string {
 	switch (reason) {
 		case "insufficient_audio":
 		case "low_confidence_short_audio":
-			return STT_COPY.degradedShortClip;
+			return t("mobile.composer_input.voice.degraded_short_clip");
 		case "profile_not_found":
 		case "profile_recalibration_required":
 		case "personal_auth_required":
 		case "consent_required":
-			return STT_COPY.degradedNotReady;
+			return t("mobile.composer_input.voice.degraded_not_ready");
 		default:
-			return STT_COPY.degradedWarning;
+			return t("mobile.composer_input.voice.degraded_unverified");
 	}
 }
 
