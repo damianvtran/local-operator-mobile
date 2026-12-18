@@ -2423,37 +2423,18 @@ export const AsksSheet = ({
 			</View>
 		);
 	/* THE STICKY QUESTION TITLE (spec §4): with the keyboard up on a
-	 *  multi-question ask the question being edited stays in view under the
-	 *  header, however far the folded card scrolled. */
+	 *  multi-question ask the question being edited stays in view however far the
+	 *  card scrolled. It rides at the top of the pinned FOOTER, not in the sheet's
+	 *  `pinned` slot: a slot that appears when the caret enters a field re-lays the
+	 *  sheet out and took the caret away again within two seconds (measured on the
+	 *  web render; the footer already changes height as the keyboard comes and goes). */
 	const stickyQuestion =
 		keyboard.visible && openEditable && openAllQuestions.length > 1
 			? (openFields.find((question) => String(question.id) === editing) ?? null)
 			: null;
 	const pinned =
-		afterLine !== null ||
-		(newIds.length > 0 && !footerShown) ||
-		navVisible ||
-		stickyQuestion !== null ? (
+		afterLine !== null || (newIds.length > 0 && !footerShown) || navVisible ? (
 			<View className="gap-2 py-2">
-				{stickyQuestion === null ? null : (
-					<View
-						testID={SURFACE.asksSheetSticky}
-						className="rounded-md border border-hairline bg-surface px-3 py-2"
-					>
-						<Text className="text-start text-meta text-ink-dim">
-							{t("mobile.asks.question_of", {
-								number: openAllQuestions.indexOf(stickyQuestion) + 1,
-								total: openAllQuestions.length,
-							})}
-						</Text>
-						<Text
-							numberOfLines={2}
-							className="text-start text-body-sm font-medium text-ink"
-						>
-							{stickyQuestion.question}
-						</Text>
-					</View>
-				)}
 				{afterLine === null ? null : (
 					<View
 						role={ROLE.status}
@@ -2564,6 +2545,25 @@ export const AsksSheet = ({
 			footer={
 				footerShown ? (
 					<View className="gap-2">
+						{stickyQuestion === null ? null : (
+							<View
+								testID={SURFACE.asksSheetSticky}
+								className="rounded-md border border-hairline bg-surface px-3 py-2"
+							>
+								<Text className="text-start text-meta text-ink-dim">
+									{t("mobile.asks.question_of", {
+										number: openAllQuestions.indexOf(stickyQuestion) + 1,
+										total: openAllQuestions.length,
+									})}
+								</Text>
+								<Text
+									numberOfLines={2}
+									className="text-start text-body-sm font-medium text-ink"
+								>
+									{stickyQuestion.question}
+								</Text>
+							</View>
+						)}
 						{arrivedStrip}
 						{openError !== null ? (
 							<Text
