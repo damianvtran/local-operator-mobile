@@ -134,5 +134,9 @@
 	"mobile.chrome.composer.row_identity": {
 		"role": "meta",
 		"note": "Row label in the composer's More sheet for which agent or team the new chat starts as; its value is that name or \"Default agent\". Short. New in the new-chat identity picker; the non-English text awaits the translation audit."
+	},
+	"mobile.chrome.destination.bell_count": {
+		"role": "button",
+		"note": "Accessible name of the bell button in the home header when something is waiting: unread updates plus questions the agent is waiting on. {count} is a positive integer; the bell shows a dot, not the number. No final full stop."
 	}
 }

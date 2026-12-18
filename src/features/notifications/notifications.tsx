@@ -64,6 +64,7 @@ import {
 	waitingSummary,
 } from "@/features/notifications/notifications-model";
 import { useConversationDismiss } from "@/features/notifications/use-conversation-dismiss";
+import { useReloadOnWaitingChange } from "@/features/notifications/use-live-waiting";
 import {
 	type InboxFilter,
 	skippedSentence,
@@ -199,6 +200,9 @@ export default function Notifications() {
 	 * announces every settled write (`inbox-writes.ts`), and the re-read it earns
 	 * takes a newer ticket, so the post-write answer is the one that paints. */
 	useEffect(() => onInboxWrite(() => reload({ silent: true })), [reload]);
+	/* A QUESTION RAISED OR SETTLED WHILE THIS SCREEN IS OPEN moves the list
+	 * without a pull (spec §1(c)); see `useReloadOnWaitingChange`. */
+	useReloadOnWaitingChange(reload);
 
 	/** Multi-select mode. Off by default: the list is for reading, and a screen
 	 *  that opened in selection mode would make the first tap mean the wrong

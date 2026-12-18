@@ -164,7 +164,9 @@ const NAMESPACES = [
 		// Recommended tag, the declined / dismissed move-on cue, the refused line)
 		// (73 + 35 = 108; the `refused` wrapper line was dropped in review: the
 		// state line already names the surface).
-		expected: 108,
+		// +4 the connection pill (PR 2d: Not live with an age, without one,
+		// Reconnecting, and the age-free screen-reader name) (108 + 4 = 112).
+		expected: 112,
 	},
 	{
 		name: "mobile.oauth",
@@ -442,7 +444,8 @@ const NAMESPACES = [
 		// Issue #325: +7 the folder and run-settings icon controls (two spoken
 		// names, two hints, the run-settings sheet title, More's Folder row and
 		// the folder's read-only hint) = 35; -1 More's retired Effort row = 34.
-		expected: 34,
+		// +1 the bell's count name (ask revamp PR 2d) = 35.
+		expected: 35,
 	},
 	{
 		/* The shared date/time words (O3-a): inbox and Team Bridge day buckets,

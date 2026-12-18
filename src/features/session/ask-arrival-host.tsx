@@ -15,14 +15,22 @@ import {
 	answerNavigation,
 	sessionIdOfPath,
 } from "@/features/session/ask-arrival-route";
-import { STALL_REFRESH_MS } from "@/features/session/ask-foreground";
+import {
+	STALL_REFRESH_MS,
+	streamLiveness,
+} from "@/features/session/ask-foreground";
+import { judgePill, PILL_HIDDEN, samePill } from "@/features/session/ask-live";
 import { requestAskOpen } from "@/features/session/ask-open-request";
 import {
 	askSheetPresence,
 	bannerStillOwed,
 	noteAskArrivals,
 } from "@/features/session/ask-sheet-presence";
-import { askWatch, askWatchBridge } from "@/features/session/ask-watch-live";
+import {
+	askLiveness,
+	askWatch,
+	askWatchBridge,
+} from "@/features/session/ask-watch-live";
 import {
 	AskArrivalBanner,
 	bannerTitle,
@@ -117,9 +125,45 @@ export const AskArrivalHost = () => {
 	const health = connection.streamHealth;
 	const healthRef = useRef(health);
 	healthRef.current = health;
+
+	/* The pill's reading, judged by the SAME rule as the stall refresh below
+	 * (`streamLiveness`) but from the last SUCCESSFUL read: the refresh rule counts
+	 * an attempt, so a refresh that fails restarts its own 30 s clock (no loop),
+	 * yet must not clear the pill - only a read that landed does (spec §6). */
+	const judge = useCallback(() => {
+		if (AppState.currentState !== "active") return;
+		const connectionNow = connectionOf(healthRef.current);
+		const lastFrameAt = listStore.getState().lastFrameAt;
+		const lastReadAt = askWatch.store.getState().readAt;
+		const next = judgePill({
+			now: Date.now(),
+			connection: connectionNow,
+			lastFrameAt,
+			lastReadAt,
+		});
+		if (!samePill(askLiveness.getState(), next)) askLiveness.setState(next);
+	}, []);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `health` is the trigger; `judge` reads it through the ref.
+	useEffect(judge, [health, judge]);
+	useEffect(() => {
+		/* A read that landed is what clears the pill: judge when one does. */
+		let seen = askWatch.store.getState().readAt;
+		const stop = askWatch.store.subscribe((state) => {
+			if (state.readAt === seen) return;
+			seen = state.readAt;
+			judge();
+		});
+		/* No pill for a conversation or a connection that is gone. */
+		return () => {
+			stop();
+			askLiveness.setState(PILL_HIDDEN);
+		};
+	}, [judge]);
 	useEffect(() => {
 		const timer = setInterval(() => {
 			if (AppState.currentState !== "active") return;
+			judge();
 			const verdict = askWatch.liveness({
 				lastFrameAt: listStore.getState().lastFrameAt,
 				connection: connectionOf(healthRef.current),
@@ -127,7 +171,7 @@ export const AskArrivalHost = () => {
 			if (verdict === "refresh-now") void askWatch.refresh();
 		}, STALL_CHECK_MS);
 		return () => clearInterval(timer);
-	}, []);
+	}, [judge]);
 
 	/* A cue that lands while an asks sheet is open: the sheet is a native Modal and
 	 * covers this banner, so the sheet draws its own "N new questions arrived" strip

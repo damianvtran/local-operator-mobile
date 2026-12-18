@@ -81,6 +81,7 @@ import {
 } from "@/features/new-session/startup-transcript";
 import { useStartup } from "@/features/new-session/use-startup";
 import { notificationsEnabled } from "@/features/notifications/notifications-model";
+import { useLiveInboxBadge } from "@/features/session/ask-watch-live";
 import {
 	readImageFrom,
 	readPastedImages,
@@ -104,7 +105,6 @@ import { useCameraVisit } from "@/features/session/use-camera-visit";
 import { useHomeDictation } from "@/features/session/use-dictation";
 import { ConversationsPane } from "@/features/sessions/conversations-pane";
 import { sessionTargetOf } from "@/features/sessions/session-navigation";
-import { inboxBadgeCount } from "@/features/sessions/session-projection";
 import { useOpenTopLevel } from "@/features/sessions/top-level-navigation";
 import { useSidebarView } from "@/features/sessions/use-sidebar-view";
 import { WorkspaceDrawerButton } from "@/features/sessions/workspace-drawer";
@@ -795,7 +795,7 @@ export default function Home({
 
 	/* The inbox's own number, from the same frame (contract §5.4). Same absence
 	 * rule: `null` draws no numeral, never a 0 the machine did not send. */
-	const inboxCount = inboxBadgeCount(inbox);
+	const inboxCount = useLiveInboxBadge(inbox);
 
 	// Home can start a new conversation or switch computers without unmounting.
 	const ownsCamera = useCameraVisit(focused, startup.coordinator, tunnelId);
@@ -1474,7 +1474,9 @@ export default function Home({
 								accessibilityLabel={
 									inboxCount === null
 										? "Notifications"
-										: `Notifications, ${inboxCount} unread`
+										: t("mobile.chrome.destination.bell_count", {
+												count: inboxCount,
+											})
 								}
 								onPress={() => router.push("/notifications")}
 								testID={CONTROL.homeNotifications}
