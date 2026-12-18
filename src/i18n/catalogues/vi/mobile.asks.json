@@ -49,13 +49,13 @@
 	"mobile.asks.chip.unknown_label": "Câu hỏi {id} không có trong danh sách của phiên này. Có thể nó thuộc phiên khác hoặc đã bị loại bỏ.",
 	"mobile.asks.chip.copy_label": "Sao chép id câu hỏi {id}",
 	"mobile.asks.chip.copied": "Đã sao chép {id}",
-	"mobile.asks.arrival.one": "New question from {name}",
-	"mobile.asks.arrival.one_unnamed": "New question",
-	"mobile.asks.arrival.many_same": "{count, plural, one {# new question from {name}} other {# new questions from {name}}}",
-	"mobile.asks.arrival.many_mixed": "{count, plural, one {# new question} other {# new questions}}",
-	"mobile.asks.arrival.urgent": "Urgent",
-	"mobile.asks.arrival.answer": "Answer",
-	"mobile.asks.arrival.close": "Close",
+	"mobile.asks.arrival.one": "Câu hỏi mới từ {name}",
+	"mobile.asks.arrival.one_unnamed": "Câu hỏi mới",
+	"mobile.asks.arrival.many_same": "{count, plural, other {# câu hỏi mới từ {name}}}",
+	"mobile.asks.arrival.many_mixed": "{count, plural, other {# câu hỏi mới}}",
+	"mobile.asks.arrival.urgent": "Khẩn cấp",
+	"mobile.asks.arrival.answer": "Trả lời",
+	"mobile.asks.arrival.close": "Đóng",
 	"mobile.asks.arrival.announce": "{title}. {question}",
-	"mobile.asks.bar.may_be_out_of_date": "may be out of date"
+	"mobile.asks.bar.may_be_out_of_date": "có thể đã cũ"
 }

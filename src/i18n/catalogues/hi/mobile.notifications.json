@@ -88,6 +88,6 @@
 	"mobile.notifications.detail.section_message": "संदेश",
 	"mobile.notifications.category.approval_placeholder": "Team Bridge स्वीकृति",
 	"mobile.notifications.category.approval_summary": "%u और स्वीकृति की प्रतीक्षा में",
-	"mobile.notifications.preferences.ask_haptic": "Haptic on new question",
-	"mobile.notifications.preferences.ask_haptic_note": "A short buzz when a question arrives while the app is open. Never a sound."
+	"mobile.notifications.preferences.ask_haptic": "नए सवाल पर कंपन",
+	"mobile.notifications.preferences.ask_haptic_note": "ऐप खुला होने पर सवाल आते ही एक छोटा-सा कंपन। कोई आवाज़ नहीं बजती।"
 }

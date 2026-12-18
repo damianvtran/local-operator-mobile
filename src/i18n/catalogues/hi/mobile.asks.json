@@ -49,13 +49,13 @@
 	"mobile.asks.chip.unknown_label": "प्रश्न {id} इस सत्र की सूची में नहीं है। हो सकता है यह किसी दूसरे सत्र का हो या पुराना हो चुका हो।",
 	"mobile.asks.chip.copy_label": "प्रश्न आईडी {id} कॉपी करें",
 	"mobile.asks.chip.copied": "कॉपी किया गया {id}",
-	"mobile.asks.arrival.one": "New question from {name}",
-	"mobile.asks.arrival.one_unnamed": "New question",
-	"mobile.asks.arrival.many_same": "{count, plural, one {# new question from {name}} other {# new questions from {name}}}",
-	"mobile.asks.arrival.many_mixed": "{count, plural, one {# new question} other {# new questions}}",
-	"mobile.asks.arrival.urgent": "Urgent",
-	"mobile.asks.arrival.answer": "Answer",
-	"mobile.asks.arrival.close": "Close",
-	"mobile.asks.arrival.announce": "{title}. {question}",
-	"mobile.asks.bar.may_be_out_of_date": "may be out of date"
+	"mobile.asks.arrival.one": "{name} से नया सवाल",
+	"mobile.asks.arrival.one_unnamed": "नया सवाल",
+	"mobile.asks.arrival.many_same": "{count, plural, one {{name} से # नया सवाल} other {{name} से # नए सवाल}}",
+	"mobile.asks.arrival.many_mixed": "{count, plural, one {# नया सवाल} other {# नए सवाल}}",
+	"mobile.asks.arrival.urgent": "अत्यावश्यक",
+	"mobile.asks.arrival.answer": "उत्तर दें",
+	"mobile.asks.arrival.close": "बंद करें",
+	"mobile.asks.arrival.announce": "{title}। {question}",
+	"mobile.asks.bar.may_be_out_of_date": "पुराना हो सकता है"
 }

@@ -88,6 +88,6 @@
 	"mobile.notifications.detail.section_message": "پیغام",
 	"mobile.notifications.category.approval_placeholder": "Team Bridge منظوری",
 	"mobile.notifications.category.approval_summary": "منظوری کے انتظار میں مزید %u",
-	"mobile.notifications.preferences.ask_haptic": "Haptic on new question",
-	"mobile.notifications.preferences.ask_haptic_note": "A short buzz when a question arrives while the app is open. Never a sound."
+	"mobile.notifications.preferences.ask_haptic": "نئے سوال پر تھرتھراہٹ",
+	"mobile.notifications.preferences.ask_haptic_note": "ایپ کھلی ہو اور سوال آئے تو ایک مختصر تھرتھراہٹ۔ کبھی آواز نہیں بجتی۔"
 }

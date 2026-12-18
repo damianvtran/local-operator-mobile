@@ -49,13 +49,13 @@
 	"mobile.asks.chip.unknown_label": "问题 {id} 不在本次会话的列表中。它可能属于另一个会话，或已被清理。",
 	"mobile.asks.chip.copy_label": "复制问题 ID {id}",
 	"mobile.asks.chip.copied": "已复制 {id}",
-	"mobile.asks.arrival.one": "New question from {name}",
-	"mobile.asks.arrival.one_unnamed": "New question",
-	"mobile.asks.arrival.many_same": "{count, plural, one {# new question from {name}} other {# new questions from {name}}}",
-	"mobile.asks.arrival.many_mixed": "{count, plural, one {# new question} other {# new questions}}",
-	"mobile.asks.arrival.urgent": "Urgent",
-	"mobile.asks.arrival.answer": "Answer",
-	"mobile.asks.arrival.close": "Close",
-	"mobile.asks.arrival.announce": "{title}. {question}",
-	"mobile.asks.bar.may_be_out_of_date": "may be out of date"
+	"mobile.asks.arrival.one": "来自 {name} 的新问题",
+	"mobile.asks.arrival.one_unnamed": "新问题",
+	"mobile.asks.arrival.many_same": "{count, plural, other {来自 {name} 的 # 个新问题}}",
+	"mobile.asks.arrival.many_mixed": "{count, plural, other {# 个新问题}}",
+	"mobile.asks.arrival.urgent": "紧急",
+	"mobile.asks.arrival.answer": "回答",
+	"mobile.asks.arrival.close": "关闭",
+	"mobile.asks.arrival.announce": "{title}。{question}",
+	"mobile.asks.bar.may_be_out_of_date": "可能不是最新的"
 }

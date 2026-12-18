@@ -88,6 +88,6 @@
 	"mobile.notifications.detail.section_message": "Message",
 	"mobile.notifications.category.approval_placeholder": "Approbation Team Bridge",
 	"mobile.notifications.category.approval_summary": "%u de plus en attente d’approbation",
-	"mobile.notifications.preferences.ask_haptic": "Haptic on new question",
-	"mobile.notifications.preferences.ask_haptic_note": "A short buzz when a question arrives while the app is open. Never a sound."
+	"mobile.notifications.preferences.ask_haptic": "Retour haptique pour une nouvelle question",
+	"mobile.notifications.preferences.ask_haptic_note": "Une courte vibration à l’arrivée d’une question quand l’app est ouverte. Jamais de son."
 }
