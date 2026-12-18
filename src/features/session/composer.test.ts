@@ -394,7 +394,11 @@ describe("an ended session's composer shows the standard placeholder", () => {
 		expect(component).toContain(
 			"const restingPlaceholder = placeholder ?? composerCopy().placeholder;",
 		);
-		expect(component).toContain("placeholder={restingPlaceholder}");
+		/* The field's placeholder is the resting one, blanked only while the Undo
+		 * after Clear draft is drawn in its place (`composerFieldPlaceholder`). */
+		expect(component).toMatch(
+			/placeholder=\{composerFieldPlaceholder\(\s*restingPlaceholder,\s*undoShowing,?\s*\)\}/,
+		);
 		expect(component).not.toContain("endedPlaceholder");
 		expect(composerCopy()).not.toHaveProperty("endedPlaceholder");
 	});
