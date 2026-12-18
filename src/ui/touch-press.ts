@@ -16,8 +16,8 @@
  * gesture and RN sends `touchCancel` to the observer when a scroll takes over.
  * That cancel, plus the movement slop, is what ends a pending long-press.
  */
-import { useEffect, useMemo, useRef } from "react";
-import type { GestureResponderEvent } from "react-native";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import type { GestureResponderEvent, PointerEvent } from "react-native";
 
 /** `Pressable`'s own default `delayLongPress`, so a hold feels the same. */
 export const LONG_PRESS_DELAY_MS = 500;
@@ -145,4 +145,164 @@ export function useTouchPress(options: TouchPressOptions): TouchPressHandlers {
 		}),
 		[machine],
 	);
+}
+
+export type BodyPressHandlers = {
+	onTouchStartCapture?: (event: GestureResponderEvent) => void;
+	onTouchStart?: (event: GestureResponderEvent) => void;
+	onTouchMove?: (event: GestureResponderEvent) => void;
+	onTouchEnd?: () => void;
+	onTouchCancel?: () => void;
+	onPointerDownCapture?: (event: PointerEvent) => void;
+	onPointerDown?: (event: PointerEvent) => void;
+	onPointerMove?: (event: PointerEvent) => void;
+	onPointerUp?: () => void;
+	onPointerCancel?: () => void;
+	onResponderGrantCapture?: () => void;
+};
+
+const NO_BODY_PRESS: BodyPressHandlers = {};
+const IGNORE_LONG_PRESS = () => {};
+
+/** React Native Web can deliver a synthesized mouse pointer with an empty
+ * `pointerType` and `isPrimary: false` (the desktop browser path does this).
+ * Only a typed, explicitly non-primary pointer is a second touch; treating the
+ * synthesized mouse as a pinch made every ordinary web body tap a no-op. */
+const pointerCount = (native: {
+	isPrimary: boolean;
+	pointerType: string;
+}): number => (native.pointerType !== "" && native.isPrimary === false ? 2 : 1);
+
+/* RNW does not forward pointer-capture or responder-grant-capture props on a
+ * View. Read the DOM target on the ordinary pointer path as well, so a link,
+ * button, or other nested control never also toggles the surrounding message. */
+const WEB_INTERACTIVE =
+	'button,a,input,textarea,select,[role="button"],[role="link"],[role="checkbox"],[role="switch"],[contenteditable="true"]';
+type WebClosest = { closest?: (selector: string) => unknown };
+type WebContainer = { contains?: (node: unknown) => boolean };
+const nestedWebControl = (event: PointerEvent): boolean => {
+	const target = (event as unknown as { target?: unknown }).target as
+		| WebClosest
+		| null
+		| undefined;
+	const current = (event as unknown as { currentTarget?: unknown })
+		.currentTarget;
+	const control = target?.closest?.(WEB_INTERACTIVE);
+	if (!control || control === current) return false;
+	const container = current as WebContainer | null | undefined;
+	return container?.contains ? container.contains(control) : true;
+};
+
+/**
+ * A body tap observed without claiming the responder, for a clamp around a
+ * selectable message. Native uses the same raw-touch path as `useTouchPress`;
+ * web uses pointer events so a mouse drag or a long hold cannot turn into a
+ * click-toggle. The capture-phase reset and responder marker keep a nested
+ * button/link/scroller's gesture from also toggling the body.
+ *
+ * The long-press callback is deliberately a no-op: the body may contain its
+ * own selection handler, but this observer must still enter the HELD phase so
+ * releasing that hold never fires `onPress`.
+ */
+export function useBodyPress(
+	onPress: (() => void) | undefined,
+	pointer = false,
+): BodyPressHandlers {
+	const latest = useRef(onPress);
+	latest.current = onPress;
+	const nestedResponder = useRef(false);
+	const resetNested = useCallback(() => {
+		nestedResponder.current = false;
+	}, []);
+	const noteNested = useCallback(() => {
+		nestedResponder.current = true;
+	}, []);
+	const machine = useMemo(
+		() =>
+			createTouchPress(() => ({
+				onPress:
+					latest.current === undefined
+						? undefined
+						: () => {
+								if (!nestedResponder.current) latest.current?.();
+							},
+				onLongPress:
+					latest.current === undefined ? undefined : IGNORE_LONG_PRESS,
+			})),
+		[],
+	);
+	useEffect(() => machine.cancel, [machine]);
+	/* Reset after the release as well as in the capture phase. React Native Web
+	 * does not forward every pointer-capture prop, and a nested control must not
+	 * leave the next ordinary body tap suppressed. The machine reads the marker
+	 * synchronously during `end`, before this reset. */
+	const finish = useCallback(() => {
+		machine.end();
+		nestedResponder.current = false;
+	}, [machine]);
+	const cancel = useCallback(() => {
+		machine.cancel();
+		nestedResponder.current = false;
+	}, [machine]);
+
+	const touch = useMemo<BodyPressHandlers>(
+		() => ({
+			onTouchStartCapture: resetNested,
+			onTouchStart: (event) =>
+				machine.start(
+					event.nativeEvent.pageX,
+					event.nativeEvent.pageY,
+					event.nativeEvent.touches.length,
+				),
+			onTouchMove: (event) =>
+				machine.move(
+					event.nativeEvent.pageX,
+					event.nativeEvent.pageY,
+					event.nativeEvent.touches.length,
+				),
+			onTouchEnd: finish,
+			onTouchCancel: cancel,
+			onResponderGrantCapture: noteNested,
+		}),
+		[cancel, finish, machine, noteNested, resetNested],
+	);
+	const pointerHandlers = useMemo<BodyPressHandlers>(
+		() => ({
+			onPointerDownCapture: resetNested,
+			onPointerDown: (event) => {
+				const native = event.nativeEvent;
+				if (nestedWebControl(event)) {
+					nestedResponder.current = true;
+					machine.cancel();
+					return;
+				}
+				// A new ordinary pointer always starts with a clean nested marker;
+				// RNW may not deliver the capture-phase reset after a lost up.
+				nestedResponder.current = false;
+				// Right/middle clicks are not message toggles. A secondary pointer
+				// is a pinch/scroll and is rejected by the shared state machine.
+				if (native.button !== 0 && native.pointerType !== "touch") {
+					machine.cancel();
+					return;
+				}
+				machine.start(native.pageX, native.pageY, pointerCount(native));
+			},
+			onPointerMove: (event) =>
+				machine.move(
+					event.nativeEvent.pageX,
+					event.nativeEvent.pageY,
+					pointerCount(event.nativeEvent),
+				),
+			onPointerUp: finish,
+			onPointerCancel: cancel,
+			onResponderGrantCapture: noteNested,
+		}),
+		[cancel, finish, machine, noteNested, resetNested],
+	);
+
+	return onPress === undefined
+		? NO_BODY_PRESS
+		: pointer
+			? pointerHandlers
+			: touch;
 }

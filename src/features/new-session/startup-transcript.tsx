@@ -3,6 +3,7 @@ import { memo, useEffect, useMemo } from "react";
 import { ScrollView, Text, View, type ViewStyle } from "react-native";
 import type { TranscriptEntry } from "@/contracts";
 import { startupLiveBarLabel } from "@/features/home/start-targets";
+import { useReportAdoptedTitle } from "@/features/new-session/adopted-title";
 import {
 	ChecklistContext,
 	useSessionChecklist,
@@ -162,6 +163,7 @@ export function StartupTranscript({
 	sessionId,
 	onStreaming,
 	onLiveTeam,
+	onTitle,
 	echoes = NO_ECHOES,
 	onWitness,
 	onPutBack,
@@ -170,6 +172,8 @@ export function StartupTranscript({
 	sessionId: string;
 	onStreaming: (running: boolean) => void;
 	onLiveTeam?: (owner: LiveTeamOwner | null) => void;
+	/** The live projection's name, tagged with its session for Home's header. */
+	onTitle?: (sessionId: string, title: string) => void;
 	/** The optimistic rows (`startupEchoes`); filtered here against the
 	 *  transcript so a row and its real entry are never both on screen. */
 	echoes?: readonly PendingEcho[];
@@ -182,6 +186,11 @@ export function StartupTranscript({
 }) {
 	const focused = useIsFocused();
 	const runtime = useSessionRuntime(sessionId, focused);
+	useReportAdoptedTitle(
+		sessionId,
+		(runtime.projection?.conversation_name ?? "").trim(),
+		onTitle,
+	);
 	const checklist = useSessionChecklist(sessionId, runtime.source, focused);
 	const liveTeam = useLiveTeamOwner(sessionId, runtime, "adopted");
 	useEffect(() => {

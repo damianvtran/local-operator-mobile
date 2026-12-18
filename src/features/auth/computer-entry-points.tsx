@@ -254,6 +254,50 @@ export const headerChipFit = (
 	return `${head.trimEnd()}…`;
 };
 
+export function HeaderSessionTitle({
+	title,
+	onPress,
+	testID,
+	brandMark = false,
+	accessibilityHint,
+}: {
+	title: string;
+	onPress: () => void;
+	testID: string;
+	brandMark?: boolean;
+	accessibilityHint?: string;
+}) {
+	const { effectiveScale } = useTextScale();
+	const [nameWidth, setNameWidth] = useState(0);
+	return (
+		<Pressable
+			accessibilityRole={ROLE.button}
+			accessibilityLabel={title}
+			accessibilityHint={accessibilityHint}
+			onPress={onPress}
+			testID={testID}
+			className="min-w-0 flex-1 flex-row items-center gap-2 rounded-md border border-border-control px-3"
+			style={{ minHeight: TOUCH_FLOOR, minWidth: TOUCH_FLOOR }}
+		>
+			{brandMark ? (
+				<View testID={SURFACE.homeBrandMark}>
+					<NavigationMark size={CONTROL_HEIGHTS.icon.icon} />
+				</View>
+			) : null}
+			<View
+				className="min-w-0 flex-1"
+				onLayout={(event) => setNameWidth(event.nativeEvent.layout.width)}
+			>
+				<Text className="text-mono-sm text-ink" numberOfLines={1}>
+					{nameWidth > 0
+						? headerChipFit(title, nameWidth, effectiveScale)
+						: title}
+				</Text>
+			</View>
+		</Pressable>
+	);
+}
+
 export function HeaderComputerChip({
 	testID,
 	brandMark = false,

@@ -8,6 +8,7 @@ import {
 } from "react";
 import {
 	type LayoutChangeEvent,
+	Platform,
 	Pressable,
 	ScrollView,
 	Text,
@@ -29,6 +30,7 @@ import { ROLE } from "@/ui/a11y";
 import { useTheme } from "@/ui/appearance";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { useTextScale } from "@/ui/text-scale-provider";
+import { useBodyPress } from "@/ui/touch-press";
 
 /**
  * The clamp-and-release wrapper around the reader's own message text: the
@@ -150,10 +152,21 @@ export const UserMessageClamp = ({
 	const expand = useCallback(() => {
 		if (clamped && !expanded) setExpanded(true);
 	}, [clamped, expanded, setExpanded]);
+	/* Observe a body tap without making the clamp a Pressable. The raw gesture
+	 * path leaves text selection, nested controls and both scroll axes alone;
+	 * only a measured overflow gets handlers, so a short message never gains a
+	 * hidden toggle. The same `toggle` as the explicit control preserves the
+	 * caller's controlled state and collapse anchoring. */
+	const bodyPress = useBodyPress(
+		clamped ? toggle : undefined,
+		Platform.OS === "web",
+	);
 
 	const body = (
 		<View
 			ref={ownRef}
+			{...bodyPress}
+			accessible={false}
 			style={
 				expanded ? undefined : { maxHeight: clipHeight, overflow: "hidden" }
 			}
@@ -216,16 +229,50 @@ export const UserMessageClamp = ({
 					}}
 					className="w-full items-center justify-center"
 				>
-					<Text className="text-meta text-ink-muted">
-						{t(
-							expanded
-								? "mobile.session.user_message.show_less"
-								: "mobile.session.user_message.show_more",
-						)}
-					</Text>
+					<View className="flex-row items-center justify-center gap-1.5">
+						<OverflowChevron expanded={expanded} />
+						<Text className="text-meta text-ink-muted">
+							{t(
+								expanded
+									? "mobile.session.user_message.show_less"
+									: "mobile.session.user_message.show_more",
+							)}
+						</Text>
+					</View>
 				</Pressable>
 			) : null}
 		</>
+	);
+};
+
+/** A small, decorative direction cue at the clamp's bottom edge. It is drawn
+ * with the kit's Views rather than another icon dependency, and stays out of
+ * the accessibility tree: the adjacent Show more / Show less button owns the
+ * accessible name and keyboard action. */
+const OverflowChevron = ({ expanded }: { expanded: boolean }) => {
+	const { active } = useTheme();
+	return (
+		<View
+			pointerEvents="none"
+			aria-hidden
+			style={{
+				width: 12,
+				height: 12,
+				alignItems: "center",
+				justifyContent: "center",
+			}}
+		>
+			<View
+				style={{
+					width: 7,
+					height: 7,
+					borderRightWidth: 1.5,
+					borderBottomWidth: 1.5,
+					borderColor: active.colors["ink-muted"],
+					transform: [{ rotate: expanded ? "225deg" : "45deg" }],
+				}}
+			/>
+		</View>
 	);
 };
 

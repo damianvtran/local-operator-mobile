@@ -20,6 +20,20 @@ import { type DomShim, installDomShim } from "@/testing/dom-shim";
  *    message behind the same clamp, never the old one-line `numberOfLines`.
  */
 
+type TouchEvent = {
+	nativeEvent: { pageX: number; pageY: number; touches: unknown[] };
+};
+type PointerEvent = {
+	nativeEvent: {
+		pageX: number;
+		pageY: number;
+		pointerType: string;
+		button: number;
+		isPrimary: boolean;
+	};
+	target?: unknown;
+	currentTarget?: unknown;
+};
 type HostProps = {
 	children?: unknown;
 	className?: string;
@@ -30,9 +44,30 @@ type HostProps = {
 		flexGrow?: number;
 		position?: string;
 		height?: number;
+		width?: number;
+		alignItems?: string;
+		justifyContent?: string;
+		borderRightWidth?: number;
+		borderBottomWidth?: number;
+		borderColor?: string;
+		transform?: { rotate: string }[];
 	};
 	onLayout?: (event: { nativeEvent: { layout: { height: number } } }) => void;
 	onPress?: () => void;
+	onTouchStartCapture?: (event: TouchEvent) => void;
+	onTouchStart?: (event: TouchEvent) => void;
+	onTouchMove?: (event: TouchEvent) => void;
+	onTouchEnd?: () => void;
+	onTouchCancel?: () => void;
+	onPointerDownCapture?: (event: PointerEvent) => void;
+	onPointerDown?: (event: PointerEvent) => void;
+	onPointerMove?: (event: PointerEvent) => void;
+	onPointerUp?: () => void;
+	onPointerCancel?: () => void;
+	onResponderGrantCapture?: () => void;
+	accessible?: boolean;
+	pointerEvents?: string;
+	"aria-hidden"?: boolean;
 	accessibilityRole?: string;
 	accessibilityLabel?: string;
 	accessibilityState?: { expanded?: boolean };
@@ -46,6 +81,7 @@ const rig = vi.hoisted(() => ({
 	scale: 1,
 	/** Index into `THEMES` the mocked `useTheme` reports as active. */
 	theme: 0,
+	os: "ios" as "ios" | "web",
 }));
 
 vi.mock("@/ui/text-scale-provider", () => ({
@@ -64,7 +100,11 @@ const host =
 	};
 
 vi.mock("react-native", () => ({
-	Platform: { OS: "ios" },
+	Platform: {
+		get OS() {
+			return rig.os;
+		},
+	},
 	View: host("View"),
 	Text: host("Text"),
 	Pressable: host("Pressable"),
@@ -158,6 +198,31 @@ const press = async () => {
 };
 const control = () =>
 	rig.hosts.filter((h) => h.host === "Pressable").at(-1)?.props;
+/** The clipped body's raw gesture props, only present for a measured overflow. */
+const body = () =>
+	rig.hosts.find(
+		(h) =>
+			h.host === "View" &&
+			(h.props.onTouchStart !== undefined ||
+				h.props.onPointerDown !== undefined),
+	)?.props;
+const touch = (x = 10, y = 10): TouchEvent => ({
+	nativeEvent: { pageX: x, pageY: y, touches: [{}] },
+});
+const pointer = (
+	x = 10,
+	y = 10,
+	overrides: Partial<PointerEvent["nativeEvent"]> = {},
+): PointerEvent => ({
+	nativeEvent: {
+		pageX: x,
+		pageY: y,
+		pointerType: "mouse",
+		button: 0,
+		isPrimary: true,
+		...overrides,
+	},
+});
 /** Lays the content out `lines` lines tall and lets React settle. */
 const layOut = async (lines: number) => {
 	const content = rig.hosts.find((h) => h.props.onLayout)?.props;
@@ -174,6 +239,7 @@ const layOut = async (lines: number) => {
 beforeEach(() => {
 	rig.scale = 1;
 	rig.theme = 0;
+	rig.os = "ios";
 	dom = installDomShim();
 	root = createRoot(dom.container as Element);
 });
@@ -300,6 +366,153 @@ describe("the wrapper", () => {
 		expect(control()).toBeUndefined();
 		await layOut(9);
 		expect(control()?.accessibilityLabel).toBe("Show more");
+	});
+
+	it("toggles a measured overflow from a body tap, but never a short message", async () => {
+		await render();
+		await layOut(3);
+		expect(body()).toBeUndefined();
+		await layOut(20);
+		const props = body();
+		expect(props?.accessible).toBe(false);
+		expect(props?.onTouchStart).toBeTypeOf("function");
+		await act(async () => {
+			props?.onTouchStartCapture?.(touch());
+			props?.onTouchStart?.(touch());
+			props?.onTouchEnd?.();
+		});
+		expect(control()?.accessibilityLabel).toBe("Show less");
+		const open = body();
+		await act(async () => {
+			open?.onTouchStartCapture?.(touch());
+			open?.onTouchStart?.(touch());
+			open?.onTouchEnd?.();
+		});
+		expect(control()?.accessibilityLabel).toBe("Show more");
+	});
+
+	it("does not toggle after a long press, drag, cancel, or nested responder", async () => {
+		vi.useFakeTimers();
+		try {
+			await render();
+			await layOut(20);
+			const held = body();
+			await act(async () => {
+				held?.onTouchStartCapture?.(touch());
+				held?.onTouchStart?.(touch());
+				vi.advanceTimersByTime(500);
+				held?.onTouchEnd?.();
+			});
+			expect(control()?.accessibilityLabel).toBe("Show more");
+
+			const dragged = body();
+			await act(async () => {
+				dragged?.onTouchStartCapture?.(touch());
+				dragged?.onTouchStart?.(touch());
+				dragged?.onTouchMove?.(touch(30, 10));
+				dragged?.onTouchEnd?.();
+			});
+			expect(control()?.accessibilityLabel).toBe("Show more");
+
+			const cancelled = body();
+			await act(async () => {
+				cancelled?.onTouchStartCapture?.(touch());
+				cancelled?.onTouchStart?.(touch());
+				cancelled?.onTouchCancel?.();
+				cancelled?.onTouchEnd?.();
+			});
+			expect(control()?.accessibilityLabel).toBe("Show more");
+
+			const nested = body();
+			await act(async () => {
+				nested?.onTouchStartCapture?.(touch());
+				nested?.onTouchStart?.(touch());
+				nested?.onResponderGrantCapture?.();
+				nested?.onTouchEnd?.();
+			});
+			expect(control()?.accessibilityLabel).toBe("Show more");
+
+			// The next ordinary body tap is still accepted after a nested gesture.
+			const ordinary = body();
+			await act(async () => {
+				ordinary?.onTouchStartCapture?.(touch());
+				ordinary?.onTouchStart?.(touch());
+				ordinary?.onTouchEnd?.();
+			});
+			expect(control()?.accessibilityLabel).toBe("Show less");
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("uses pointer gestures on web without turning a drag into a toggle", async () => {
+		rig.os = "web";
+		await render();
+		await layOut(20);
+		const props = body();
+		expect(props?.onPointerDown).toBeTypeOf("function");
+		expect(props?.onTouchStart).toBeUndefined();
+		await act(async () => {
+			props?.onPointerDownCapture?.(pointer());
+			props?.onPointerDown?.(pointer());
+			props?.onPointerMove?.(pointer(30, 10));
+			props?.onPointerUp?.();
+		});
+		expect(control()?.accessibilityLabel).toBe("Show more");
+		/* RNW does not forward responder-grant capture. A nested button's DOM
+		 * target must suppress the body toggle without that native signal. */
+		const nestedControl = {};
+		const nestedEvent = {
+			...pointer(),
+			target: { closest: () => nestedControl },
+			currentTarget: {
+				contains: (node: unknown) => node === nestedControl,
+			},
+		};
+		const nested = body();
+		await act(async () => {
+			nested?.onPointerDown?.(nestedEvent);
+			nested?.onPointerUp?.();
+		});
+		expect(control()?.accessibilityLabel).toBe("Show more");
+		/* A typed non-primary touch is a pinch, not a body tap. */
+		const secondary = body();
+		const secondTouch = pointer(10, 10, {
+			pointerType: "touch",
+			isPrimary: false,
+		});
+		await act(async () => {
+			secondary?.onPointerDownCapture?.(secondTouch);
+			secondary?.onPointerDown?.(secondTouch);
+			secondary?.onPointerUp?.();
+		});
+		expect(control()?.accessibilityLabel).toBe("Show more");
+		/* RNW's synthesized desktop mouse has an empty type and false primary;
+		 * it is still one ordinary button-0 pointer and must toggle. */
+		const tap = body();
+		const normalizedMouse = pointer(10, 10, {
+			pointerType: "",
+			isPrimary: false,
+		});
+		await act(async () => {
+			tap?.onPointerDownCapture?.(normalizedMouse);
+			tap?.onPointerDown?.(normalizedMouse);
+			tap?.onPointerUp?.();
+		});
+		expect(control()?.accessibilityLabel).toBe("Show less");
+	});
+
+	it("draws a subtle direction cue only while the message overflows", async () => {
+		const cue = () =>
+			rig.hosts.find((h) => h.host === "View" && h.props.style?.transform)
+				?.props.style;
+		await render();
+		await layOut(3);
+		expect(cue()).toBeUndefined();
+		await layOut(20);
+		expect(cue()?.transform).toEqual([{ rotate: "45deg" }]);
+		await press();
+		expect(cue()?.transform).toEqual([{ rotate: "225deg" }]);
 	});
 });
 

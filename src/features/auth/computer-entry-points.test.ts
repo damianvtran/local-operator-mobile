@@ -195,6 +195,7 @@ const {
 	drawerRowFit,
 	drawerRowName,
 	HeaderComputerChip,
+	HeaderSessionTitle,
 	headerChipFit,
 	switcherFocusReturn,
 } = await import("./computer-entry-points");
@@ -343,6 +344,35 @@ describe("the Home header chip", () => {
 		await mount(createElement(HeaderComputerChip, { testID: CHIP }));
 		await live("Mac mini 2");
 		expect(host.chevrons).toBe(0);
+	});
+
+	it("updates a late session title and opens the session, not the switcher", async () => {
+		const titleId = "home-session-title";
+		const onPress = vi.fn();
+		await mount(
+			createElement(HeaderSessionTitle, {
+				title: "Late title",
+				onPress,
+				testID: titleId,
+				accessibilityHint: "Open",
+			}),
+		);
+		expect(host.texts).toContain("Late title");
+		expect(host.labels.get(titleId)).toBe("Late title");
+		await press(titleId);
+		expect(onPress).toHaveBeenCalledTimes(1);
+		expect(sheetUp()).toBe(false);
+		host.texts.length = 0;
+		await mount(
+			createElement(HeaderSessionTitle, {
+				title: "Renamed title",
+				onPress,
+				testID: titleId,
+				accessibilityHint: "Open",
+			}),
+		);
+		expect(host.texts).toContain("Renamed title");
+		expect(host.labels.get(titleId)).toBe("Renamed title");
 	});
 });
 
