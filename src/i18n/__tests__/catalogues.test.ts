@@ -835,6 +835,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"`prompt` is the Spanish glossary-kept term for the model input (audited in the m1 translator wave); it is intentional, not an English fallback.",
 		"mobile.session.hub_label.surface_tui":
 			"terminal is the Spanish noun for the terminal (the TUI surface word inside «Operador (terminal)»); identical spelling is idiomatic, not an English fallback.",
+		"mobile.team_bridge.alert.visual_threshold_summary":
+			"Placeholder-only screen-reader template `{title}: {summary}`: both arguments are already-localized or vendor display text separated by a colon; there is no English prose to translate.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
 		"mobile.team_bridge.crossing.member_with_org":
@@ -910,6 +912,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Voice Lock is the product feature name, kept in Latin script in every locale; surrounding Settings copy is localized.",
 		"mobile.settings.account.app_name":
 			"Local Operator is the product name, kept in Latin script in every locale (glossary: never translated); audited as required in the M2 expression-literal wave.",
+		"mobile.team_bridge.alert.visual_threshold_summary":
+			"Placeholder-only screen-reader template `{title}: {summary}`: both arguments are already-localized or vendor display text separated by a colon; there is no English prose to translate.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
 		"mobile.team_bridge.crossing.member_with_org":
@@ -957,6 +961,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"`prompt` is the Vietnamese binding glossary-kept term for the model input (audited in the m1 translator wave); it is intentional, not an English fallback.",
 		"mobile.session.hub_label.surface_tui":
 			"terminal is the loanword Vietnamese UIs use for the command-line terminal (the TUI surface word inside “Người điều hành (terminal)”); identical spelling is idiomatic, not an English fallback.",
+		"mobile.team_bridge.alert.visual_threshold_summary":
+			"Placeholder-only screen-reader template `{title}: {summary}`: both arguments are already-localized or vendor display text separated by a colon; there is no English prose to translate.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
 		"mobile.team_bridge.crossing.member_with_org":
@@ -1004,6 +1010,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Voice Lock is the product feature name, kept in Latin script in every locale; surrounding Settings copy is localized.",
 		"mobile.settings.account.app_name":
 			"Local Operator is the product name, kept in Latin script in every locale (glossary: never translated); audited as required in the M2 expression-literal wave.",
+		"mobile.team_bridge.alert.visual_threshold_summary":
+			"Placeholder-only screen-reader template `{title}: {summary}`: both arguments are already-localized or vendor display text separated by a colon; there is no English prose to translate.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
 		"mobile.team_bridge.crossing.member_with_org":
@@ -1047,6 +1055,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Voice Lock is the product feature name, kept in Latin script in every locale; surrounding Settings copy is localized.",
 		"mobile.settings.account.app_name":
 			"Local Operator is the product name, kept in Latin script in every locale (glossary: never translated); audited as required in the M2 expression-literal wave.",
+		"mobile.team_bridge.alert.visual_threshold_summary":
+			"Placeholder-only screen-reader template `{title}: {summary}`: both arguments are already-localized or vendor display text separated by a colon; there is no English prose to translate.",
 		"mobile.team_bridge.profile.name_with_owner":
 			"Placeholder-only identity template `{agent} ({owner})`: both arguments are current display names, which are never translated; the parentheses contain no prose.",
 		"mobile.team_bridge.crossing.member_with_org":
