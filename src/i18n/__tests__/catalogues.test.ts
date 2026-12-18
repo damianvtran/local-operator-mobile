@@ -156,7 +156,9 @@ const NAMESPACES = [
 		// not-found sentence, the copy label and the copied toast (37 + 13 = 50).
 		// +9 the arrival banner (`arrival.*`: three titles + unnamed, Urgent, Answer,
 		// Close, the announcement) and the bar's `bar.may_be_out_of_date` (50 + 9 = 59).
-		expected: 59,
+		// +14 the queue (`queue.*`: stepper, Step | List, the green "Sent" lines,
+		// All caught up, the new-arrivals strip, the Timed out heading) (59 + 14 = 73).
+		expected: 73,
 	},
 	{
 		name: "mobile.oauth",
@@ -670,6 +672,14 @@ const ISO_DATE_MASK = (locale: string, bundle: string) => ({
 	"mobile.projects.milestone.target_date_placeholder": `ISO 8601 input-mask hint the date field enforces (year-month-day, hyphens); the ${locale} O3-b audit passed it unchanged (i18n/audits/evidence/${locale}/mobile.projects/${bundle}/).`,
 });
 
+/* The asks sheet's large-text stepper position, `{current}/{total}`: numbers and
+ * a slash only, so every locale spells it as English does (the en context asks
+ * for exactly that). Listed per locale so a later translation is still caught. */
+const QUEUE_POSITION_SHORT = {
+	"mobile.asks.queue.position_short":
+		"Placeholder-only `{current}/{total}` (numbers and a slash, kept to fit large text); there is no prose to translate, and the en context asks for it unchanged.",
+};
+
 /** The judged exceptions, per locale (no pending-translation ledger remains). */
 const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 	Record<ShippedLocale, Readonly<Record<string, string>>>
@@ -758,6 +768,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Placeholder-only list separator, `{first}, {second}` — this locale enumerates with the Latin comma; there is no prose to translate.",
 		...PROJECT_TAG_EXAMPLE,
 		...SAMPLE_PLAN_NAME,
+		...QUEUE_POSITION_SHORT,
 		"mobile.projects.create.description":
 			"Description is the same French word for the project description field, not English fallback.",
 		"mobile.projects.status.validation":
@@ -871,6 +882,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
 		...SAMPLE_PLAN_NAME,
+		...QUEUE_POSITION_SHORT,
 		"mobile.schedules.head.overdue":
 			"Placeholder-only template, `{head} · {label}` — the separator is the same in Spanish; there is no prose to translate.",
 		/* M3 S2b-2b (set-up-a-computer screen): command-block labels kept as audited. */
@@ -904,6 +916,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
 		...SAMPLE_PLAN_NAME,
+		...QUEUE_POSITION_SHORT,
 		/* ASCII example, not an untranslated value */
 		"mobile.library.editor.new_tag_placeholder":
 			"The server accepts only ASCII slug tags (`^[a-z0-9][a-z0-9_-]{0,23}$`), so the placeholder example stays ASCII here; a localised example is refused when used as a tag.",
@@ -950,6 +963,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
 		...SAMPLE_PLAN_NAME,
+		...QUEUE_POSITION_SHORT,
 		/* ASCII example, not an untranslated value */
 		"mobile.library.editor.new_tag_placeholder":
 			"The server accepts only ASCII slug tags (`^[a-z0-9][a-z0-9_-]{0,23}$`), so the placeholder example stays ASCII here; a localised example is refused when used as a tag.",
@@ -1001,6 +1015,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
 		...SAMPLE_PLAN_NAME,
+		...QUEUE_POSITION_SHORT,
 		/* ASCII example, not an untranslated value */
 		"mobile.library.editor.new_tag_placeholder":
 			"The server accepts only ASCII slug tags (`^[a-z0-9][a-z0-9_-]{0,23}$`), so the placeholder example stays ASCII here; a localised example is refused when used as a tag.",
@@ -1048,6 +1063,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
 		...SAMPLE_PLAN_NAME,
+		...QUEUE_POSITION_SHORT,
 		/* ASCII example, not an untranslated value */
 		"mobile.library.editor.new_tag_placeholder":
 			"The server accepts only ASCII slug tags (`^[a-z0-9][a-z0-9_-]{0,23}$`), so the placeholder example stays ASCII here; a localised example is refused when used as a tag.",
@@ -1085,6 +1101,7 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		...PROJECT_NAME_EXAMPLE,
 		...PROJECT_TAG_EXAMPLE,
 		...SAMPLE_PLAN_NAME,
+		...QUEUE_POSITION_SHORT,
 		/* ASCII example, not an untranslated value */
 		"mobile.library.editor.new_tag_placeholder":
 			"The server accepts only ASCII slug tags (`^[a-z0-9][a-z0-9_-]{0,23}$`), so the placeholder example stays ASCII here; a localised example is refused when used as a tag.",

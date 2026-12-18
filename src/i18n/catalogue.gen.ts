@@ -94,6 +94,20 @@ export type CatalogueKey =
 	| "mobile.asks.progress.pick_or_type"
 	| "mobile.asks.progress.tally"
 	| "mobile.asks.progress.type"
+	| "mobile.asks.queue.arrived"
+	| "mobile.asks.queue.caught_up"
+	| "mobile.asks.queue.next"
+	| "mobile.asks.queue.position"
+	| "mobile.asks.queue.position_label"
+	| "mobile.asks.queue.position_short"
+	| "mobile.asks.queue.previous"
+	| "mobile.asks.queue.sent"
+	| "mobile.asks.queue.sent_next"
+	| "mobile.asks.queue.show"
+	| "mobile.asks.queue.timed_out"
+	| "mobile.asks.queue.view_label"
+	| "mobile.asks.queue.view_list"
+	| "mobile.asks.queue.view_step"
 	| "mobile.asks.recommended"
 	| "mobile.asks.secret_notice"
 	| "mobile.asks.secret_notice_saved"
@@ -2000,6 +2014,14 @@ export type NoParamKey =
 	| "mobile.asks.other_label"
 	| "mobile.asks.progress.pick_or_type"
 	| "mobile.asks.progress.type"
+	| "mobile.asks.queue.caught_up"
+	| "mobile.asks.queue.next"
+	| "mobile.asks.queue.previous"
+	| "mobile.asks.queue.show"
+	| "mobile.asks.queue.timed_out"
+	| "mobile.asks.queue.view_label"
+	| "mobile.asks.queue.view_list"
+	| "mobile.asks.queue.view_step"
 	| "mobile.asks.recommended"
 	| "mobile.asks.secret_notice"
 	| "mobile.asks.secret_notice_saved"
@@ -3557,6 +3579,20 @@ export type MessageParams = {
 	"mobile.asks.progress.pick_or_type": NoParams;
 	"mobile.asks.progress.tally": { answered: string | number; total: string | number };
 	"mobile.asks.progress.type": NoParams;
+	"mobile.asks.queue.arrived": { count: number };
+	"mobile.asks.queue.caught_up": NoParams;
+	"mobile.asks.queue.next": NoParams;
+	"mobile.asks.queue.position": { current: string | number; total: string | number };
+	"mobile.asks.queue.position_label": { current: string | number; total: string | number };
+	"mobile.asks.queue.position_short": { current: string | number; total: string | number };
+	"mobile.asks.queue.previous": NoParams;
+	"mobile.asks.queue.sent": { done: string | number; total: string | number };
+	"mobile.asks.queue.sent_next": { done: string | number; id: string | number; total: string | number };
+	"mobile.asks.queue.show": NoParams;
+	"mobile.asks.queue.timed_out": NoParams;
+	"mobile.asks.queue.view_label": NoParams;
+	"mobile.asks.queue.view_list": NoParams;
+	"mobile.asks.queue.view_step": NoParams;
 	"mobile.asks.recommended": NoParams;
 	"mobile.asks.secret_notice": NoParams;
 	"mobile.asks.secret_notice_saved": NoParams;
@@ -5492,6 +5528,20 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.asks.progress.pick_or_type": "Pick an option or type your own answer to send.",
 	"mobile.asks.progress.tally": "{answered} of {total} questions answered or skipped",
 	"mobile.asks.progress.type": "Type an answer or skip the question to send.",
+	"mobile.asks.queue.arrived": "{count, plural, one {# new question arrived} other {# new questions arrived}}",
+	"mobile.asks.queue.caught_up": "All caught up",
+	"mobile.asks.queue.next": "Next question",
+	"mobile.asks.queue.position": "{current} of {total}",
+	"mobile.asks.queue.position_label": "Question {current} of {total}",
+	"mobile.asks.queue.position_short": "{current}/{total}",
+	"mobile.asks.queue.previous": "Previous question",
+	"mobile.asks.queue.sent": "Sent · {done} of {total} done",
+	"mobile.asks.queue.sent_next": "Sent · {done} of {total} done · Next: {id}",
+	"mobile.asks.queue.show": "Show",
+	"mobile.asks.queue.timed_out": "Timed out",
+	"mobile.asks.queue.view_label": "View",
+	"mobile.asks.queue.view_list": "List",
+	"mobile.asks.queue.view_step": "Step",
 	"mobile.asks.recommended": "· Recommended",
 	"mobile.asks.secret_notice": "Secret: sent directly, not shown in the transcript",
 	"mobile.asks.secret_notice_saved": "Secret: sent directly, not shown in the transcript, and saved on the computer for reuse",
@@ -7412,6 +7462,20 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.asks.progress.pick_or_type": { role: "status", note: "Quiet line above the send button while it is disabled, for ONE question that offers options: pick an offered option or type your own answer. Full sentence with a final full stop." },
 	"mobile.asks.progress.tally": { role: "status", note: "Quiet line above the send button while it is disabled, for an ask with several questions. {answered} is how many questions have been answered or skipped; {total} how many there are. Both are non-negative integers and must survive translation; {answered} never exceeds {total}. A label before the numbers avoids participle agreement. No final full stop." },
 	"mobile.asks.progress.type": { role: "status", note: "Quiet line above the send button while it is disabled, for ONE question that offers no options: type an answer, or skip the question. Full sentence with a final full stop." },
+	"mobile.asks.queue.arrived": { role: "status", note: "Blue line inside the open asks sheet: questions were raised while the sheet was open. Plural form by {count}; a Show button follows it. No final full stop." },
+	"mobile.asks.queue.caught_up": { role: "status", note: "No question is waiting any more. Used as the asks sheet's title and as the green line shown before the sheet closes itself. Short, friendly, no final full stop." },
+	"mobile.asks.queue.next": { role: "button", note: "Accessibility label of the right arrow in the asks sheet's header: steps to the next waiting question. Sentence case, no final full stop." },
+	"mobile.asks.queue.position": { role: "meta", note: "Between the stepper's arrows: which waiting question is shown and how many wait, e.g. '1 of 2'. {current} and {total} are numbers; keep both placeholders." },
+	"mobile.asks.queue.position_label": { role: "help", note: "Screen-reader reading of the stepper's position, e.g. 'Question 1 of 2'. Replaces the visible '1 of 2' / '1/2'. Keep both placeholders." },
+	"mobile.asks.queue.position_short": { role: "meta", note: "The same position at large text sizes, where the words do not fit: '1/2'. Numbers and a separator only; keep both placeholders." },
+	"mobile.asks.queue.previous": { role: "button", note: "Accessibility label of the left arrow in the asks sheet's header: steps to the previous waiting question. Also the sheet's swipe action. Sentence case, no final full stop." },
+	"mobile.asks.queue.sent": { role: "status", note: "Green line at the top of the asks sheet right after an answer was sent. The tick is drawn separately. {done} is how many questions this sitting has finished, {total} that plus how many still wait. No final full stop." },
+	"mobile.asks.queue.sent_next": { role: "status", note: "The same green line about a second later, once the sheet has moved to the next question. {id} is the next question's id (e.g. a-1bec, never translate it). Keep the ' · ' separators. No final full stop." },
+	"mobile.asks.queue.show": { role: "button", note: "Button on the 'new questions arrived' line: jumps to the new question. One word, imperative, sentence case." },
+	"mobile.asks.queue.timed_out": { role: "meta", note: "Heading above the questions whose deadline passed (the agent went ahead), in the asks sheet's list view; also the small label where a timed-out question is opened. Sentence case, no final full stop." },
+	"mobile.asks.queue.view_label": { role: "help", note: "Accessibility name of the two-button toggle that switches the asks sheet between showing one question at a time (Step) and all of them (List). One word." },
+	"mobile.asks.queue.view_list": { role: "button", note: "Toggle segment: show every question as one row, plus the settled and timed-out ones. One word, sentence case." },
+	"mobile.asks.queue.view_step": { role: "button", note: "Toggle segment: show the questions one at a time, with arrows. One word, sentence case. Pair with the List segment." },
 	"mobile.asks.recommended": { role: "meta", note: "Suffix after an option label marking the agent's recommended option. Keep the leading middle dot. Capitalised after the dot (sentence-case rule); the relay web page's lowercase wording is a follow-up. No final full stop." },
 	"mobile.asks.secret_notice": { role: "help", note: "Caption on a question whose answer is a secret: it is sent straight to the agent and not written into the visible transcript. Keep the colon (or the locale's equivalent). No final full stop." },
 	"mobile.asks.secret_notice_saved": { role: "help", note: "Same caption as the plain secret notice, with the extra fact that the value is also saved on the computer for reuse. Keep it a superset of the plain wording. No final full stop, like the plain notice." },
@@ -9346,6 +9410,20 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.pick_or_type": "Elige una opción o escribe tu propia respuesta para enviar.",
 		"mobile.asks.progress.tally": "{answered} de {total} preguntas respondidas u omitidas",
 		"mobile.asks.progress.type": "Escribe una respuesta u omite la pregunta para enviar.",
+		"mobile.asks.queue.arrived": "{count, plural, one {Llegó # nueva pregunta} many {Llegaron # nuevas preguntas} other {Llegaron # nuevas preguntas}}",
+		"mobile.asks.queue.caught_up": "Todo al día",
+		"mobile.asks.queue.next": "Pregunta siguiente",
+		"mobile.asks.queue.position": "{current} de {total}",
+		"mobile.asks.queue.position_label": "Pregunta {current} de {total}",
+		"mobile.asks.queue.position_short": "{current}/{total}",
+		"mobile.asks.queue.previous": "Pregunta anterior",
+		"mobile.asks.queue.sent": "Enviado · {done} de {total} listas",
+		"mobile.asks.queue.sent_next": "Enviado · {done} de {total} listas · Siguiente: {id}",
+		"mobile.asks.queue.show": "Mostrar",
+		"mobile.asks.queue.timed_out": "Plazo agotado",
+		"mobile.asks.queue.view_label": "Vista",
+		"mobile.asks.queue.view_list": "Lista",
+		"mobile.asks.queue.view_step": "Paso",
 		"mobile.asks.recommended": "· Recomendado",
 		"mobile.asks.secret_notice": "Secreto: se envía directamente y no aparece en la transcripción",
 		"mobile.asks.secret_notice_saved": "Secreto: se envía directamente, no aparece en la transcripción y se guarda en el ordenador para reutilizarlo",
@@ -11264,6 +11342,20 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.pick_or_type": "Choisissez une option ou saisissez votre propre réponse pour envoyer.",
 		"mobile.asks.progress.tally": "{answered} sur {total} questions répondues ou passées",
 		"mobile.asks.progress.type": "Saisissez une réponse ou passez la question pour envoyer.",
+		"mobile.asks.queue.arrived": "{count, plural, one {# nouvelle question arrivée} many {# nouvelles questions arrivées} other {# nouvelles questions arrivées}}",
+		"mobile.asks.queue.caught_up": "Tout est à jour",
+		"mobile.asks.queue.next": "Question suivante",
+		"mobile.asks.queue.position": "{current} sur {total}",
+		"mobile.asks.queue.position_label": "Question {current} sur {total}",
+		"mobile.asks.queue.position_short": "{current}/{total}",
+		"mobile.asks.queue.previous": "Question précédente",
+		"mobile.asks.queue.sent": "Envoyé · {done} sur {total} traitées",
+		"mobile.asks.queue.sent_next": "Envoyé · {done} sur {total} traitées · Suivante : {id}",
+		"mobile.asks.queue.show": "Afficher",
+		"mobile.asks.queue.timed_out": "Délai dépassé",
+		"mobile.asks.queue.view_label": "Vue",
+		"mobile.asks.queue.view_list": "Liste",
+		"mobile.asks.queue.view_step": "Étape",
 		"mobile.asks.recommended": "· Recommandé",
 		"mobile.asks.secret_notice": "Secret : envoyé directement, non affiché dans la transcription",
 		"mobile.asks.secret_notice_saved": "Secret : envoyé directement, non affiché dans la transcription, et enregistré sur l’ordinateur pour être réutilisé",
@@ -13182,6 +13274,20 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.pick_or_type": "भेजने के लिए कोई विकल्प चुनें या अपना जवाब लिखें।",
 		"mobile.asks.progress.tally": "{total} में से {answered} सवालों के जवाब दिए गए या छोड़े गए",
 		"mobile.asks.progress.type": "भेजने के लिए जवाब लिखें या सवाल छोड़ दें।",
+		"mobile.asks.queue.arrived": "{count, plural, one {# नया सवाल आया} other {# नए सवाल आए}}",
+		"mobile.asks.queue.caught_up": "सब निपट गया",
+		"mobile.asks.queue.next": "अगला सवाल",
+		"mobile.asks.queue.position": "{total} में से {current}",
+		"mobile.asks.queue.position_label": "सवाल {total} में से {current}",
+		"mobile.asks.queue.position_short": "{current}/{total}",
+		"mobile.asks.queue.previous": "पिछला सवाल",
+		"mobile.asks.queue.sent": "भेजा गया · {total} में से {done} पूरे",
+		"mobile.asks.queue.sent_next": "भेजा गया · {total} में से {done} पूरे · अगला: {id}",
+		"mobile.asks.queue.show": "दिखाएँ",
+		"mobile.asks.queue.timed_out": "समय समाप्त",
+		"mobile.asks.queue.view_label": "दृश्य",
+		"mobile.asks.queue.view_list": "सूची",
+		"mobile.asks.queue.view_step": "चरण",
 		"mobile.asks.recommended": "· अनुशंसित",
 		"mobile.asks.secret_notice": "गुप्त: सीधे भेजा गया, ट्रांसक्रिप्ट में नहीं दिखाया गया",
 		"mobile.asks.secret_notice_saved": "गुप्त: सीधे भेजा गया, ट्रांसक्रिप्ट में नहीं दिखाया गया, और दोबारा उपयोग के लिए कंप्यूटर पर सहेजा गया",
@@ -15100,6 +15206,20 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.pick_or_type": "Выберите вариант или напишите свой ответ, чтобы отправить.",
 		"mobile.asks.progress.tally": "Отвечено или пропущено вопросов: {answered} из {total}",
 		"mobile.asks.progress.type": "Введите ответ или пропустите вопрос, чтобы отправить.",
+		"mobile.asks.queue.arrived": "{count, plural, one {Пришёл # новый вопрос} few {Пришли # новых вопроса} many {Пришло # новых вопросов} other {Пришло # нового вопроса}}",
+		"mobile.asks.queue.caught_up": "Всё обработано",
+		"mobile.asks.queue.next": "Следующий вопрос",
+		"mobile.asks.queue.position": "{current} из {total}",
+		"mobile.asks.queue.position_label": "Вопрос {current} из {total}",
+		"mobile.asks.queue.position_short": "{current}/{total}",
+		"mobile.asks.queue.previous": "Предыдущий вопрос",
+		"mobile.asks.queue.sent": "Отправлено · {done} из {total} готово",
+		"mobile.asks.queue.sent_next": "Отправлено · {done} из {total} готово · Далее: {id}",
+		"mobile.asks.queue.show": "Показать",
+		"mobile.asks.queue.timed_out": "Время истекло",
+		"mobile.asks.queue.view_label": "Вид",
+		"mobile.asks.queue.view_list": "Список",
+		"mobile.asks.queue.view_step": "Шаги",
 		"mobile.asks.recommended": "· Рекомендовано",
 		"mobile.asks.secret_notice": "Секрет: отправлен напрямую, в транскрипте не отображается",
 		"mobile.asks.secret_notice_saved": "Секрет: отправлен напрямую, в транскрипте не отображается и сохранён на компьютере для повторного использования",
@@ -17018,6 +17138,20 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.pick_or_type": "بھیجنے کے لیے کوئی آپشن چنیں یا اپنا جواب لکھیں۔",
 		"mobile.asks.progress.tally": "{total} میں سے {answered} سوالات کے جواب دیے گئے یا چھوڑے گئے",
 		"mobile.asks.progress.type": "بھیجنے کے لیے جواب لکھیں یا سوال چھوڑ دیں۔",
+		"mobile.asks.queue.arrived": "{count, plural, one {# نیا سوال آیا} other {# نئے سوالات آئے}}",
+		"mobile.asks.queue.caught_up": "سب نمٹ گیا",
+		"mobile.asks.queue.next": "اگلا سوال",
+		"mobile.asks.queue.position": "{total} میں سے {current}",
+		"mobile.asks.queue.position_label": "سوال {total} میں سے {current}",
+		"mobile.asks.queue.position_short": "{current}/{total}",
+		"mobile.asks.queue.previous": "پچھلا سوال",
+		"mobile.asks.queue.sent": "بھیج دیا گیا · {total} میں سے {done} مکمل",
+		"mobile.asks.queue.sent_next": "بھیج دیا گیا · {total} میں سے {done} مکمل · اگلا: {id}",
+		"mobile.asks.queue.show": "دکھائیں",
+		"mobile.asks.queue.timed_out": "وقت ختم",
+		"mobile.asks.queue.view_label": "منظر",
+		"mobile.asks.queue.view_list": "فہرست",
+		"mobile.asks.queue.view_step": "مرحلہ",
 		"mobile.asks.recommended": "· تجویز کردہ",
 		"mobile.asks.secret_notice": "خفیہ: براہ راست بھیجا گیا، ٹرانسکرپٹ میں نہیں دکھایا گیا",
 		"mobile.asks.secret_notice_saved": "خفیہ: براہ راست بھیجا گیا، ٹرانسکرپٹ میں نہیں دکھایا گیا، اور دوبارہ استعمال کے لیے کمپیوٹر پر محفوظ کر دیا گیا",
@@ -18936,6 +19070,20 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.pick_or_type": "Chọn một lựa chọn hoặc tự nhập câu trả lời để gửi.",
 		"mobile.asks.progress.tally": "Đã trả lời hoặc bỏ qua {answered} trên {total} câu hỏi",
 		"mobile.asks.progress.type": "Nhập câu trả lời hoặc bỏ qua câu hỏi để gửi.",
+		"mobile.asks.queue.arrived": "{count, plural, other {Có # câu hỏi mới}}",
+		"mobile.asks.queue.caught_up": "Đã xử lý hết",
+		"mobile.asks.queue.next": "Câu hỏi tiếp theo",
+		"mobile.asks.queue.position": "{current} trên {total}",
+		"mobile.asks.queue.position_label": "Câu hỏi {current} trên {total}",
+		"mobile.asks.queue.position_short": "{current}/{total}",
+		"mobile.asks.queue.previous": "Câu hỏi trước",
+		"mobile.asks.queue.sent": "Đã gửi · đã xử lý {done} trên {total}",
+		"mobile.asks.queue.sent_next": "Đã gửi · đã xử lý {done} trên {total} · Tiếp theo: {id}",
+		"mobile.asks.queue.show": "Hiển thị",
+		"mobile.asks.queue.timed_out": "Quá hạn",
+		"mobile.asks.queue.view_label": "Chế độ xem",
+		"mobile.asks.queue.view_list": "Danh sách",
+		"mobile.asks.queue.view_step": "Từng câu",
 		"mobile.asks.recommended": "· Được đề xuất",
 		"mobile.asks.secret_notice": "Bí mật: gửi trực tiếp, không hiển thị trong bản ghi",
 		"mobile.asks.secret_notice_saved": "Bí mật: gửi trực tiếp, không hiển thị trong bản ghi và được lưu trên máy tính để dùng lại",
@@ -20854,6 +21002,20 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.progress.pick_or_type": "选择一个选项，或输入你自己的回答后发送。",
 		"mobile.asks.progress.tally": "已回答或跳过 {answered}/{total} 个问题",
 		"mobile.asks.progress.type": "输入回答，或跳过该问题后发送。",
+		"mobile.asks.queue.arrived": "{count, plural, other {有 # 个新问题}}",
+		"mobile.asks.queue.caught_up": "已全部处理",
+		"mobile.asks.queue.next": "下一个问题",
+		"mobile.asks.queue.position": "第 {current} 个，共 {total} 个",
+		"mobile.asks.queue.position_label": "第 {current} 个问题，共 {total} 个",
+		"mobile.asks.queue.position_short": "{current}/{total}",
+		"mobile.asks.queue.previous": "上一个问题",
+		"mobile.asks.queue.sent": "已发送 · 已完成 {done}/{total}",
+		"mobile.asks.queue.sent_next": "已发送 · 已完成 {done}/{total} · 下一个：{id}",
+		"mobile.asks.queue.show": "查看",
+		"mobile.asks.queue.timed_out": "已超时",
+		"mobile.asks.queue.view_label": "视图",
+		"mobile.asks.queue.view_list": "列表",
+		"mobile.asks.queue.view_step": "逐个",
 		"mobile.asks.recommended": "· 推荐",
 		"mobile.asks.secret_notice": "机密：直接发送，不显示在记录中",
 		"mobile.asks.secret_notice_saved": "机密：直接发送，不显示在记录中，并保存在电脑上以便重复使用",

@@ -17,6 +17,11 @@ import {
 } from "@/features/session/ask-arrival-route";
 import { STALL_REFRESH_MS } from "@/features/session/ask-foreground";
 import { requestAskOpen } from "@/features/session/ask-open-request";
+import {
+	askSheetPresence,
+	bannerStillOwed,
+	noteAskArrivals,
+} from "@/features/session/ask-sheet-presence";
 import { askWatch, askWatchBridge } from "@/features/session/ask-watch-live";
 import {
 	AskArrivalBanner,
@@ -59,6 +64,10 @@ export const AskArrivalHost = () => {
 	const connection = useConnection();
 	const cue = useStore(askWatch.store, (state) => state.cue);
 	const cueSeq = useStore(askWatch.store, (state) => state.cueSeq);
+	const sheetOpen = useStore(
+		askSheetPresence,
+		(state) => state.openTokens.length > 0,
+	);
 
 	/* The bridge: what the watcher reads off the route. A LAYOUT effect, not a
 	 * render-phase write (a render can be abandoned and must not publish), yet
@@ -120,14 +129,40 @@ export const AskArrivalHost = () => {
 		return () => clearInterval(timer);
 	}, []);
 
-	/* Auto-hide per the cue. A merged cue replaces the banner, so the timer
-	 * restarts with it (`cueSeq`). An urgent cue has no timer. */
+	/* A cue that lands while an asks sheet is open: the sheet is a native Modal and
+	 * covers this banner, so the sheet draws its own "N new questions arrived" strip
+	 * from what is reported here (ask-sheet-presence.ts). */
 	useEffect(() => {
-		if (cue === null || cue.autoHideMs === null) return;
+		if (cue !== null) noteAskArrivals(cue.askIds);
+	}, [cue]);
+
+	/* The sheet just closed over a banner the reader has already been shown inside
+	 * it (Show, or the sheet drawing that ask): drop it instead of repeating it. A
+	 * banner for anything the sheet did not show stays, with a fresh timer below. */
+	const wasSheetOpen = useRef(false);
+	useEffect(() => {
+		const closed = wasSheetOpen.current && !sheetOpen;
+		wasSheetOpen.current = sheetOpen;
+		if (!closed) return;
+		const shown = askWatch.store.getState().cue;
+		if (
+			shown !== null &&
+			!bannerStillOwed(shown.askIds, askSheetPresence.getState().acknowledged)
+		) {
+			askWatch.dismissCue();
+		}
+	}, [sheetOpen]);
+
+	/* Auto-hide per the cue. A merged cue replaces the banner, so the timer
+	 * restarts with it (`cueSeq`). An urgent cue has no timer. It does not run
+	 * while a sheet covers the banner: a timer that expires unseen is a banner
+	 * silently lost, so it starts (afresh) when the sheet closes. */
+	useEffect(() => {
+		if (cue === null || cue.autoHideMs === null || sheetOpen) return;
 		void cueSeq;
 		const timer = setTimeout(askWatch.dismissCue, cue.autoHideMs);
 		return () => clearTimeout(timer);
-	}, [cue, cueSeq]);
+	}, [cue, cueSeq, sheetOpen]);
 
 	/* The announcement. iOS has an imperative API (an assertive cue interrupts, a
 	 * polite one queues); Android's is the banner's live region. */

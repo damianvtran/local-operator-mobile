@@ -57,5 +57,19 @@
 	"mobile.asks.arrival.answer": "Trả lời",
 	"mobile.asks.arrival.close": "Đóng",
 	"mobile.asks.arrival.announce": "{title}. {question}",
-	"mobile.asks.bar.may_be_out_of_date": "có thể đã cũ"
+	"mobile.asks.bar.may_be_out_of_date": "có thể đã cũ",
+	"mobile.asks.queue.previous": "Câu hỏi trước",
+	"mobile.asks.queue.next": "Câu hỏi tiếp theo",
+	"mobile.asks.queue.position": "{current} trên {total}",
+	"mobile.asks.queue.position_short": "{current}/{total}",
+	"mobile.asks.queue.position_label": "Câu hỏi {current} trên {total}",
+	"mobile.asks.queue.view_label": "Chế độ xem",
+	"mobile.asks.queue.view_step": "Từng câu",
+	"mobile.asks.queue.view_list": "Danh sách",
+	"mobile.asks.queue.sent": "Đã gửi · đã xử lý {done} trên {total}",
+	"mobile.asks.queue.sent_next": "Đã gửi · đã xử lý {done} trên {total} · Tiếp theo: {id}",
+	"mobile.asks.queue.caught_up": "Đã xử lý hết",
+	"mobile.asks.queue.arrived": "{count, plural, other {Có # câu hỏi mới}}",
+	"mobile.asks.queue.show": "Hiển thị",
+	"mobile.asks.queue.timed_out": "Quá hạn"
 }

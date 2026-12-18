@@ -57,5 +57,19 @@
 	"mobile.asks.arrival.answer": "Ответить",
 	"mobile.asks.arrival.close": "Закрыть",
 	"mobile.asks.arrival.announce": "{title}. {question}",
-	"mobile.asks.bar.may_be_out_of_date": "может быть неактуально"
+	"mobile.asks.bar.may_be_out_of_date": "может быть неактуально",
+	"mobile.asks.queue.previous": "Предыдущий вопрос",
+	"mobile.asks.queue.next": "Следующий вопрос",
+	"mobile.asks.queue.position": "{current} из {total}",
+	"mobile.asks.queue.position_short": "{current}/{total}",
+	"mobile.asks.queue.position_label": "Вопрос {current} из {total}",
+	"mobile.asks.queue.view_label": "Вид",
+	"mobile.asks.queue.view_step": "Шаги",
+	"mobile.asks.queue.view_list": "Список",
+	"mobile.asks.queue.sent": "Отправлено · {done} из {total} готово",
+	"mobile.asks.queue.sent_next": "Отправлено · {done} из {total} готово · Далее: {id}",
+	"mobile.asks.queue.caught_up": "Всё обработано",
+	"mobile.asks.queue.arrived": "{count, plural, one {Пришёл # новый вопрос} few {Пришли # новых вопроса} many {Пришло # новых вопросов} other {Пришло # нового вопроса}}",
+	"mobile.asks.queue.show": "Показать",
+	"mobile.asks.queue.timed_out": "Время истекло"
 }

@@ -526,6 +526,15 @@ export const CONTROL = {
 	/** Re-run the asks sheet's failed read. */
 	asksReadRetry: "asks-read-retry",
 	askOpenConversation: "ask-open-conversation",
+	/** The queue stepper's two arrows and its Step | List toggle (ask revamp). */
+	askStepPrev: "ask-step-prev",
+	askStepNext: "ask-step-next",
+	askViewStep: "ask-view-step",
+	askViewList: "ask-view-list",
+	/** The track of that two-way toggle. */
+	askViewToggle: "ask-view-toggle",
+	/** "Show" on the strip that says new questions arrived under the open sheet. */
+	askNewShow: "ask-new-show",
 	settingsTunnelCancel: "settings-tunnel-cancel",
 	settingsBack: "settings-back",
 	settingsUseComputer: "settings-use-computer",
@@ -1416,6 +1425,12 @@ export const SURFACE = {
 	asksSheetLoading: "asks-sheet-loading",
 	asksSheetEmpty: "asks-sheet-empty",
 	asksSheetError: "asks-sheet-error",
+	/** The sheet's green line after a send ("Sent · 1 of 2 done", then "Next: ..."). */
+	asksSheetAfter: "asks-sheet-after",
+	/** "N new questions arrived": a question raised while the sheet is open. */
+	asksSheetArrived: "asks-sheet-arrived",
+	/** "1 of 2" between the stepper's arrows. */
+	asksSheetPosition: "asks-sheet-position",
 	askResponseCard: "ask-response-card",
 	askTimeoutCard: "ask-timeout-card",
 	transcriptStreaming: "transcript-streaming",
