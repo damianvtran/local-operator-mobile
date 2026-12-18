@@ -123,9 +123,9 @@ export type ComposerPresentationFacts = {
 	/** The reader is moving the transcript and the dock has yielded its room
 	 *  (`composer-compaction.ts`). Honoured only while nothing pins the card
 	 *  (`composerPinsCard`); absent means `false`, so Home and every earlier
-	 *  caller are unchanged. A shrunk dock is the pill even with a draft, a live
-	 *  turn (Stop) or `card: true`: those force the card only when the dock is
-	 *  not shrunk. */
+	 *  caller are unchanged. A shrunk dock is the pill even with a live turn
+	 *  (Stop) or `card: true`: those force the card only when the dock is not
+	 *  shrunk. (A draft with words is a pin.) */
 	shrunk?: boolean;
 	/** The autocomplete tray (`$skill` or leading `/command`) is showing. A pin:
 	 *  the list under the field is the thing the reader is choosing from. */
@@ -135,16 +135,26 @@ export type ComposerPresentationFacts = {
  *  the reader is editing or must be able to read. Scrolling never shrinks a
  *  dock holding any of them, and one appearing grows a shrunk dock back.
  *
- *  Deliberately NOT here, per the operator (2026-11-23): a typed draft of any
- *  length (the pill shows its first line; the text is never touched) and a
- *  running turn (the pill keeps the Stop disc). Focus and a visible keyboard ARE
- *  here: shrinking is only for the unfocused, keyboard-down dock. */
+ *  A draft with words in it IS a pin since 2026-12-18: the operator reversed the
+ *  2026-11-23 rule ("recording prototype looks good, can we ship it?") because the
+ *  pill grows only on a tap, so a dock holding text is the card the reader opened.
+ *  A blank draft is not (the text is never touched, and the pill still shows its
+ *  placeholder over it). A running turn is deliberately NOT here (the pill keeps
+ *  the Stop disc). Focus and a visible keyboard are pins: shrinking is only for
+ *  the unfocused, keyboard-down dock. */
 export const composerPinsCard = (
 	facts: Pick<
 		ComposerPresentationFacts,
-		"focused" | "keyboard" | "attachments" | "dictation" | "error" | "skillTray"
+		| "focused"
+		| "keyboard"
+		| "attachments"
+		| "dictation"
+		| "error"
+		| "skillTray"
+		| "draft"
 	>,
 ) =>
+	facts.draft.trim() !== "" ||
 	facts.focused ||
 	facts.keyboard ||
 	facts.attachments > 0 ||

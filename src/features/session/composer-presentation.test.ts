@@ -317,16 +317,16 @@ describe("scroll-compacted pill", () => {
 	const shrunk = { ...empty, shrunk: true };
 
 	it("is the 56 pt pill with the card's content facts that do NOT pin", () => {
-		/* A draft of any length (whitespace included), a running turn and the
-		 *  portrait `card: true` all force the card today; shrunk, they do not. */
+		/* A blank draft, a running turn and the portrait `card: true` force the
+		 *  card today; shrunk, they do not. A draft with words DOES pin
+		 *  (operator, 2026-12-18), so it is not here. */
 		for (const delta of [
 			{},
 			{ card: true },
-			{ draft: "a" },
 			{ draft: " " },
-			{ draft: "line one\nline two\nline three" },
+			{ draft: "\n \t" },
 			{ stop: true },
-			{ draft: "x", stop: true, card: true },
+			{ draft: " ", stop: true, card: true },
 		]) {
 			expect(composerPresentation({ ...shrunk, ...delta })).toMatchObject({
 				expanded: false,
@@ -344,6 +344,7 @@ describe("scroll-compacted pill", () => {
 			{ dictation: true },
 			{ error: true },
 			{ skillTray: true },
+			{ draft: "hi" },
 		]) {
 			expect(composerPinsCard({ ...empty, ...delta })).toBe(true);
 			/* A pin only withdraws the shrink; the rest is today's rule. Portrait
@@ -357,11 +358,19 @@ describe("scroll-compacted pill", () => {
 		}
 	});
 
-	it("names a draft and Stop as NOT pins (operator, 2026-11-23)", () => {
+	it("a draft with words pins; blank, empty and Stop do not (operator, 2026-12-18)", () => {
 		expect(composerPinsCard(empty)).toBe(false);
+		expect(composerPinsCard({ ...empty, draft: "hello" })).toBe(true);
+		for (const draft of ["", " ", "\n\t "])
+			expect(composerPinsCard({ ...empty, draft }), JSON.stringify(draft)).toBe(
+				false,
+			);
+		const running = { ...empty, stop: true };
+		expect(composerPinsCard(running)).toBe(false);
+		/* The dock a scroll shrank grows the moment words are typed into it. */
 		expect(
-			composerPinsCard({ ...empty, draft: "hello", stop: true } as never),
-		).toBe(false);
+			composerPresentation({ ...empty, shrunk: true, draft: "hi" }).expanded,
+		).toBe(true);
 	});
 
 	it("is a no-op when not shrunk: the card forcing facts still expand it", () => {

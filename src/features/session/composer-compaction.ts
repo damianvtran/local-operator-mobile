@@ -31,19 +31,13 @@
  * reports into it, the Composer subscribes, and the only thing that ever reaches
  * React is the boolean flip.
  *
- * THE TAIL TEST IS MADE IN THE CARD'S FRAME. Shrinking resizes the list, and a
- * resize alone moves the reading the dwell rule judges (see `atTail`); the viewport
- * rides along with every offset so that the dock's own height change can never
- * satisfy the rule that grows it back.
- *
- * GROWING BACK NEEDS A RETURN. Settling in the tail band for the dwell is not
- * enough on its own, or the resize that shrank the dock would grow it again. The
- * reader has returned when EITHER they travelled `SHRINK_DISTANCE_PT` away and back
- * in the card's frame, OR their last finger run moved at least `TOWARD_TAIL_MIN_PT`
- * toward the tail (UX U2: a reader who drags up 30–80 pt and comes back must not be
- * left in a pill). The run is read off the raw offset and only inside a drag, so
- * neither the dock's resize nor the tail pin can feed it, and a nudge up and idle
- * stays a pill: the reader is reading.
+ * GROWING IS THE READER'S TAP, NEVER THE SCROLL (operator, 2026-12-18: "we could
+ * just have it expand only when the user taps on the bar to input"; this reverses
+ * the 2026-11-23 rule that grew the pill back on settling at the tail, which moved
+ * the mic out from under a finger that was about to press it). A pill becomes the
+ * card only through a pin (`setPinned`: focus, keyboard, a draft, an attachment, an
+ * error), `grow()` (a send) or `setEnabled(false)`. Reaching the tail, or
+ * jump-to-latest, changes nothing.
  *
  * NOTHING TO SCROLL, NOTHING TO SHRINK. A transcript that fits its viewport has no
  * distance to travel, so a bounce or a fling on it never shrinks the dock (QA Q1).
@@ -72,17 +66,6 @@ export const FLING_PT_PER_S = 1000;
  *  Deliberately under `SHRINK_DISTANCE_PT` so one drag cannot satisfy shrink and
  *  grow-back at once and flicker at the boundary. */
 export const TAIL_BAND_PT = 16;
-/** The reader must stay inside the tail band this long, with no finger down and no
- *  glide, before the dock grows back. Long enough to ignore a pass-through. */
-export const TAIL_DWELL_MS = 150;
-/** A settle inside the tail band also grows the dock when the reader's LAST finger
- *  run moved at least this far TOWARD the tail (offset increasing, overscroll
- *  counted): they went to the end on purpose, however shallow the peek away was.
- *  A nudge away and no return leaves the run at 0, so a reader who stops to read
- *  stays a pill. A DESIGN VALUE like the rest, not a measurement: in the UX
- *  review's simulated drag-away-and-return traces (2026-11-23) 12 and 8 left some
- *  returning drags a pill and 6 did not. Tune it on TestFlight. */
-export const TOWARD_TAIL_MIN_PT = 6;
 /** The largest single step AWAY from the tail that is still jitter, in points. A
  *  finger that has stopped (or lifts) still reports a sub-point wobble, and one
  *  such step used to zero the run, so a fling TOWARD the tail shrank the dock and
@@ -145,8 +128,7 @@ const FAR_PT = Number.POSITIVE_INFINITY;
 
 /** An offset with the elastic overscroll taken off: past the top reads as the top
  *  and past the end as the end. Bounce at the tail would otherwise net 24 pt on a
- *  reader who never left it, and shrink a dock the dwell rule grows back 300 ms
- *  later. */
+ *  reader who never left it, and shrink a dock the reader never left. */
 const withoutOverscroll = (offsetY: number, distanceToTail: number): number =>
 	Math.max(0, offsetY) +
 	Math.min(0, Number.isFinite(distanceToTail) ? distanceToTail : 0);
@@ -159,32 +141,19 @@ export function createComposerCompaction(
 	let enabled = true;
 	let pinned = false;
 	let dragging = false;
-	let coasting = false;
 	/* Where the current drag began, overscroll removed. */
 	let dragStart: number | null = null;
 	let distance = FAR_PT;
-	/* THE TAIL TEST IN THE CARD'S FRAME (review R1). Shrinking makes the list's
-	 *  viewport taller by the dock's own height delta, so the same finger position
-	 *  reads that much closer to the tail on the next offset event: a 24–72 pt drag
-	 *  shrank the dock, the resize pulled the reading into the band, and the dock
-	 *  grew back 450 ms after release. `adjusted` is the distance the card's
-	 *  viewport would show — the raw one plus the viewport growth since the flip —
-	 *  and `peakAway` its farthest value since the flip. Settling at the tail only
-	 *  grows the dock once the reader has come back from that peak by a shrink
-	 *  distance in that frame, so the resize alone can never satisfy it. */
+	/* The list's viewport, only to tell the dock's own resize (which the list
+	 *  answers with a clamped offset) from the finger, so a clamp never reads as a
+	 *  run toward the tail. */
 	let viewport: number | null = null;
-	let flipViewport: number | null = null;
-	let adjusted = FAR_PT;
-	let peakAway = FAR_PT;
-	/* THE READER'S LAST RUN TOWARD THE TAIL (UX U2). The excursion rule above asks a
-	 *  reader who peeked 30–80 pt up to travel 24 pt away AND back before the dock
-	 *  returns, which left a reader who dragged up a little and came back in a pill.
-	 *  `towardRun` is how far the finger's current run has carried the RAW offset
+	/* THE READER'S LAST RUN TOWARD THE TAIL. `towardRun` is how far the finger's current run has carried the RAW offset
 	 *  toward the tail since the last reversal (a step away over `TOWARD_RESET_PT`) or
 	 *  touch; it is judged on the raw
-	 *  offset, so the dock's own resize (which moves the viewport, not the offset)
-	 *  cannot feed it, and it only counts inside a drag, so the tail pin cannot
-	 *  either. */
+	 *  offset, so the dock's own resize cannot feed it, and it only counts inside
+	 *  a drag, so the tail pin cannot either. A fling that ends toward the tail
+	 *  goes nowhere and must not shrink the dock (`endDrag`). */
 	let lastRawOffset: number | null = null;
 	let towardRun = 0;
 	/* Whether the list has anything to scroll: content taller than its viewport.
@@ -192,76 +161,30 @@ export function createComposerCompaction(
 	let scrollable = true;
 	/* `-Infinity`: nothing held until the first flip. */
 	let lastFlipAt = Number.NEGATIVE_INFINITY;
-	let dwellTimer: ReturnType<typeof setTimeout> | null = null;
 	const listeners = new Set<(shrunk: boolean) => void>();
 
 	const emit = (): void => {
 		for (const listener of listeners) listener(shrunk);
-	};
-	const clearDwell = (): void => {
-		if (dwellTimer === null) return;
-		clearTimeout(dwellTimer);
-		dwellTimer = null;
 	};
 	const set = (next: boolean, held: boolean): void => {
 		if (shrunk === next) return;
 		/* A scroll-driven flip waits out the hold; the reader's own intent does not. */
 		if (held && now() - lastFlipAt < HOLD_MS) return;
 		shrunk = next;
-		/* A new flip starts a new excursion, measured from here. */
-		flipViewport = next ? viewport : null;
-		peakAway = next ? distance : FAR_PT;
-		adjusted = distance;
 		/* Intent also resets the hold, so the next scroll-driven flip is free. */
 		lastFlipAt = held ? now() : Number.NEGATIVE_INFINITY;
-		clearDwell();
 		emit();
 	};
 	const requestShrink = (): void => {
 		if (!enabled || pinned) return;
 		set(true, true);
 	};
-	/* Settled at the tail: in the band AND the reader came back to it, either by
-	 *  travelling away and back in the card's frame, or by a finger run toward it. */
-	const atTail = (): boolean =>
-		distance <= TAIL_BAND_PT &&
-		(!shrunk ||
-			peakAway - adjusted >= SHRINK_DISTANCE_PT ||
-			towardRun >= TOWARD_TAIL_MIN_PT);
-	/** Arm or drop the dwell: shrunk, inside the band, finger up, no glide. */
-	const evaluateDwell = (): void => {
-		if (!shrunk || dragging || coasting || !atTail()) {
-			clearDwell();
-			return;
-		}
-		if (dwellTimer !== null) return;
-		const arm = (ms: number): void => {
-			dwellTimer = setTimeout(() => {
-				dwellTimer = null;
-				if (!shrunk || dragging || coasting || !atTail()) return;
-				const wait = HOLD_MS - (now() - lastFlipAt);
-				/* Inside the hold of the shrink that just happened: try again when
-				 *  it ends, rather than dropping the grow-back for good. */
-				if (wait > 0) {
-					arm(wait);
-					return;
-				}
-				set(false, true);
-			}, ms);
-		};
-		arm(TAIL_DWELL_MS);
-	};
-
 	return {
 		beginDrag(offsetY) {
 			dragging = true;
-			/* A new touch ends any glide it caught; `onMomentumScrollEnd` is not
-			 *  reliably delivered first. */
-			coasting = false;
 			dragStart = withoutOverscroll(offsetY, distance);
 			lastRawOffset = offsetY;
 			towardRun = 0;
-			clearDwell();
 		},
 		noteOffset(offsetY, distanceToTail, viewportHeight) {
 			distance = distanceToTail;
@@ -276,12 +199,6 @@ export function createComposerCompaction(
 				viewport !== null &&
 				viewportHeight !== viewport;
 			if (viewportHeight !== undefined) viewport = viewportHeight;
-			const growth =
-				shrunk && flipViewport !== null && viewport !== null
-					? Math.max(0, viewport - flipViewport)
-					: 0;
-			adjusted = distanceToTail + growth;
-			if (shrunk) peakAway = Math.max(peakAway, adjusted);
 			if (dragging && dragStart !== null) {
 				const net = Math.abs(
 					withoutOverscroll(offsetY, distanceToTail) - dragStart,
@@ -301,14 +218,12 @@ export function createComposerCompaction(
 				if (net >= SHRINK_DISTANCE_PT && scrollable) requestShrink();
 			}
 			lastRawOffset = offsetY;
-			evaluateDwell();
 		},
 		endDrag(velocityPtPerS) {
 			dragging = false;
 			dragStart = null;
 			/* A fling TOWARD the tail from inside the band goes nowhere: shrinking
-			 *  there is a shape the dwell would undo (the hold, `HOLD_MS` 300 ms from the
-			 *  last flip, then `TAIL_DWELL_MS` 150 ms). A fling AWAY from
+			 *  there goes nowhere. A fling AWAY from
 			 *  it that starts inside the band carries the reader off (QA Q3), so
 			 *  only a toward-tail drag is exempt. "Toward" comes from the finger's own
 			 *  offset motion (`towardRun`), never from the velocity's sign: iOS
@@ -322,11 +237,10 @@ export function createComposerCompaction(
 				!towardTail
 			)
 				requestShrink();
-			evaluateDwell();
 		},
-		setCoasting(next) {
-			coasting = next;
-			evaluateDwell();
+		setCoasting() {
+			/* Kept for the list's wiring: nothing waits on a glide now that the
+			 *  scroll never grows the dock. */
 		},
 		setPinned(next) {
 			pinned = next;
@@ -353,7 +267,6 @@ export function createComposerCompaction(
 			return shrunk;
 		},
 		dispose() {
-			clearDwell();
 			listeners.clear();
 		},
 	};
