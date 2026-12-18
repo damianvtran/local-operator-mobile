@@ -134,13 +134,13 @@ import {
 	AnswerChip,
 	AskStateText,
 	askStateWords,
-	DONE_BAR_ID,
-	KeyboardDoneBar,
 	SecretField,
 	SendBar,
 	useCopyText,
 } from "./ask-answer-parts";
 import { AskIdFoot, useCopyAskId } from "./ask-id";
+import { KeyboardDoneBar } from "./keyboard-done-bar";
+import { DONE_BAR_ID } from "./keyboard-done-bar-id";
 
 /**
  * The asks sheet — every queued ask, across conversations (design §5.3's

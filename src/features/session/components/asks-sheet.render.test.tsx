@@ -94,7 +94,6 @@ vi.mock("react-native", () => ({
 	},
 	findNodeHandle: () => 1,
 	Keyboard: { dismiss: vi.fn() },
-	InputAccessoryView: () => null,
 	Platform: { OS: "ios" },
 	View: ({
 		children,

@@ -1,14 +1,6 @@
 import { Ellipsis, Eye, EyeOff, Lock } from "lucide-react-native";
 import { useCallback, useState } from "react";
-import {
-	InputAccessoryView,
-	Keyboard,
-	Platform,
-	Pressable,
-	Text,
-	TextInput,
-	View,
-} from "react-native";
+import { Pressable, Text, TextInput, View } from "react-native";
 
 import type { AskQuestion } from "@/contracts";
 import type { SendLabel } from "@/features/session/ask-answer";
@@ -267,36 +259,6 @@ export const AnswerChip = ({
 				✓
 			</Text>
 		</Pressable>
-	);
-};
-
-/* ------------------------------------------------------- the keyboard bar */
-
-/** The native id the multi-line `Other` field points its keyboard toolbar at. */
-export const DONE_BAR_ID = "ask-answer-done-bar";
-
-/** A toolbar above the iOS keyboard with Done, because the Return key of the
- *  multi-line `Other` field adds a new line (spec §4) and the keyboard needs another
- *  way away. Android and the web have none: there the Send bar stays above the
- *  keyboard and the system's back gesture puts it away. */
-export const KeyboardDoneBar = () => {
-	if (Platform.OS !== "ios") return null;
-	return (
-		<InputAccessoryView nativeID={DONE_BAR_ID}>
-			<View className="flex-row justify-end border-t border-hairline bg-surface px-2">
-				<Pressable
-					accessibilityRole={ROLE.button}
-					accessibilityLabel={t("mobile.common.done")}
-					onPress={() => Keyboard.dismiss()}
-					style={{ minHeight: TOUCH_FLOOR, minWidth: TOUCH_FLOOR }}
-					className="items-center justify-center px-3"
-				>
-					<Text className="text-body font-medium text-accent">
-						{t("mobile.common.done")}
-					</Text>
-				</Pressable>
-			</View>
-		</InputAccessoryView>
 	);
 };
 
