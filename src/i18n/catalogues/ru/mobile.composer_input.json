@@ -25,11 +25,11 @@
 	"mobile.composer_input.attach.open_settings": "Открыть Настройки",
 	"mobile.composer_input.attach.camera_unavailable": "На этом устройстве нет доступной камеры.",
 	"mobile.composer_input.attach.camera_error": "Не удалось открыть камеру. Попробуйте ещё раз.",
-	"mobile.composer_input.voice.send_now": "Finish and send",
-	"mobile.composer_input.voice.sending": "Transcribing, then sending",
-	"mobile.composer_input.voice.recording": "Recording",
-	"mobile.composer_input.voice.transcribing": "Transcribing",
-	"mobile.composer_input.draft_cleared": "Draft cleared",
-	"mobile.composer_input.undo_clear": "Undo",
-	"mobile.composer_input.draft_restored": "Draft restored"
+	"mobile.composer_input.voice.send_now": "Завершить и отправить",
+	"mobile.composer_input.voice.sending": "Расшифровка и отправка",
+	"mobile.composer_input.voice.recording": "Запись",
+	"mobile.composer_input.voice.transcribing": "Расшифровка",
+	"mobile.composer_input.draft_cleared": "Черновик очищен",
+	"mobile.composer_input.undo_clear": "Отменить",
+	"mobile.composer_input.draft_restored": "Черновик восстановлен"
 }

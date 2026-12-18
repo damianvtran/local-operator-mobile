@@ -25,11 +25,11 @@
 	"mobile.composer_input.attach.open_settings": "打开设置",
 	"mobile.composer_input.attach.camera_unavailable": "此设备上没有可用的相机。",
 	"mobile.composer_input.attach.camera_error": "无法打开相机。请重试。",
-	"mobile.composer_input.voice.send_now": "Finish and send",
-	"mobile.composer_input.voice.sending": "Transcribing, then sending",
-	"mobile.composer_input.voice.recording": "Recording",
-	"mobile.composer_input.voice.transcribing": "Transcribing",
-	"mobile.composer_input.draft_cleared": "Draft cleared",
-	"mobile.composer_input.undo_clear": "Undo",
-	"mobile.composer_input.draft_restored": "Draft restored"
+	"mobile.composer_input.voice.send_now": "完成并发送",
+	"mobile.composer_input.voice.sending": "正在转写并发送",
+	"mobile.composer_input.voice.recording": "正在录音",
+	"mobile.composer_input.voice.transcribing": "正在转写",
+	"mobile.composer_input.draft_cleared": "草稿已清空",
+	"mobile.composer_input.undo_clear": "撤销",
+	"mobile.composer_input.draft_restored": "草稿已恢复"
 }
