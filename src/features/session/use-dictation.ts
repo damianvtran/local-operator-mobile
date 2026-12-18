@@ -344,7 +344,11 @@ export const useDictation = (
 						/* RFC §10.1: surface the visible warning banner BEFORE inserting
 						 * unfiltered degraded text into the composer draft. Never sent
 						 * unseen: the reader reviews it, whatever button they pressed. */
-						dispatch({ type: "settle", outcome: "added-degraded" });
+						dispatch({
+							type: "settle",
+							outcome: "added-degraded",
+							degradedWarning: outcome.degradedWarning,
+						});
 						onDegradedWarningRef.current?.(outcome.degradedWarning);
 						onTranscriptRef.current(outcome.text, outcome.path, "edit");
 						setLanded((n) => n + 1);

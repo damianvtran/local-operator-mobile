@@ -430,17 +430,47 @@ describe("Voice Lock resting outcomes and degraded warning line (RFC §10.1)", (
 				outcome: "added-degraded",
 				intent: "edit",
 			}),
-		).toBe("Voice Lock unavailable — unfiltered dictation");
+		).toBe("Voice Lock couldn’t verify — inserted without filtering");
 	});
 
-	it("surfaces dictationWarningLine ONLY on idle added-degraded", () => {
+	it("surfaces dictationWarningLine ONLY on idle added-degraded and respects reason-specific copy", () => {
 		expect(
 			dictationWarningLine({
 				phase: "idle",
 				outcome: "added-degraded",
 				intent: "edit",
 			}),
-		).toBe("Voice Lock unavailable — unfiltered dictation");
+		).toBe("Voice Lock couldn’t verify — inserted without filtering");
+		const shortClip = step(transcribing, {
+			type: "settle",
+			outcome: "added-degraded",
+			degradedWarning: "Short clip — inserted without Voice Lock",
+		}).state;
+		expect(dictationWarningLine(shortClip)).toBe(
+			"Short clip — inserted without Voice Lock",
+		);
+		expect(dictationStatusLine(shortClip)).toBe(
+			"Short clip — inserted without Voice Lock",
+		);
+		expect(step(shortClip, { type: "expire" }).state).toBe(shortClip);
+		expect(step(shortClip, { type: "edit" }).state).toEqual(IDLE_DICTATION);
+		expect(step(shortClip, { type: "send" }).state).toEqual(IDLE_DICTATION);
+		// Blank or non-degraded warning strings never override or leak.
+		const blankWarning = step(transcribing, {
+			type: "settle",
+			outcome: "added-degraded",
+			degradedWarning: "   ",
+		}).state;
+		expect(dictationWarningLine(blankWarning)).toBe(
+			"Voice Lock couldn’t verify — inserted without filtering",
+		);
+		const nonDegraded = step(transcribing, {
+			type: "settle",
+			outcome: "added",
+			degradedWarning: "should not attach",
+		}).state;
+		expect(dictationWarningLine(nonDegraded)).toBeNull();
+		expect("degradedWarning" in nonDegraded).toBe(false);
 		for (const state of [
 			IDLE_DICTATION,
 			starting,

@@ -1322,6 +1322,86 @@ describe("Voice Lock dictation outcomes in composer and hook (RFC §10.1)", () =
 		expect(voice.warning).toBeNull();
 	});
 
+	it("inserts text and announces onDegradedWarning BEFORE onTranscript on short-clip degraded_passthrough", async () => {
+		for (const degradedReason of [
+			"insufficient_audio",
+			"low_confidence_short_audio",
+		] as const) {
+			const { client, transcribe } = fakeClient();
+			transcribe.body = JSON.stringify({
+				text: "yes ship it",
+				path: "provider_stt_radient",
+				speaker_isolation: {
+					applied: false,
+					mode: "voiceprint",
+					outcome: "degraded_passthrough",
+					degraded: true,
+					degraded_reason: degradedReason,
+					background_words_filtered: 0,
+				},
+			});
+			stubRecorder();
+			const events: string[] = [];
+			let voice!: DictationState;
+			let draftText = "";
+			function ShortClipHookHost() {
+				voice = useDictation({
+					endpoints: client,
+					capabilities: VOICE,
+					sending: false,
+					onDegradedWarning: (warning) => {
+						events.push(`warning:${warning}`);
+					},
+					onTranscript: (text) => {
+						events.push(`transcript:${text}`);
+						draftText = text;
+					},
+					onError: (sentence) => {
+						events.push(`error:${sentence}`);
+					},
+				});
+				return null;
+			}
+			await act(async () => root?.render(createElement(ShortClipHookHost)));
+			await act(async () => voice.press());
+			await settle();
+			await act(async () => voice.press());
+			await settle();
+			expect(events, degradedReason).toEqual([
+				`warning:${STT_COPY.degradedShortClip}`,
+				"transcript:yes ship it",
+			]);
+			expect(draftText, degradedReason).toBe("yes ship it");
+			expect(voice.warning, degradedReason).toBe(STT_COPY.degradedShortClip);
+			expect(voice.status, degradedReason).toBe(STT_COPY.degradedShortClip);
+			await act(async () => voice.clearOutcome());
+			expect(voice.warning, degradedReason).toBeNull();
+		}
+	});
+
+	it("surfaces the reason-specific notice in useComposer voice.warning while inserting short-clip text", async () => {
+		const { client, transcribe } = fakeClient();
+		transcribe.body = JSON.stringify({
+			text: "ok",
+			path: "provider_stt_radient",
+			speaker_isolation: {
+				applied: false,
+				mode: "voiceprint",
+				outcome: "degraded_passthrough",
+				degraded: true,
+				degraded_reason: "profile_not_found",
+				background_words_filtered: 0,
+			},
+		});
+		stubRecorder();
+		await mount(client);
+		await recordAndStop();
+		expect(c().draft).toBe("ok");
+		expect(c().error).toBeNull();
+		expect(c().voice.warning).toBe(STT_COPY.degradedNotReady);
+		expect(c().voice.status).toBe(STT_COPY.degradedNotReady);
+	});
+
 	it("fails closed on 503 isolation_unavailable and 403 personal_auth_required without inserting text", async () => {
 		for (const [status, code, expected] of [
 			[503, "isolation_unavailable", STT_COPY.isolationUnavailable],

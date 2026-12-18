@@ -258,7 +258,7 @@ describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
 		});
 	});
 
-	it("attaches a visible pre-insertion degradedWarning on degraded_passthrough", () => {
+	it("attaches a visible pre-insertion degradedWarning on degraded_passthrough when degraded_reason is absent", () => {
 		const outcome = transcribeOutcome(
 			200,
 			JSON.stringify({
@@ -284,7 +284,217 @@ describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
 				degraded: true,
 				backgroundWordsFiltered: 0,
 			},
-			degradedWarning: "Voice Lock unavailable — unfiltered dictation",
+			degradedWarning:
+				"Voice Lock couldn’t verify — inserted without filtering",
+		});
+		expect(
+			outcome.kind === "transcript" &&
+				outcome.speakerIsolation !== undefined &&
+				"degradedReason" in outcome.speakerIsolation,
+		).toBe(false);
+	});
+
+	it("maps validated degraded_reason tokens to calm non-empty degradedWarning copy (S-4, S-5)", () => {
+		const cases: Array<[string, string]> = [
+			["insufficient_audio", STT_COPY.degradedShortClip],
+			["low_confidence_short_audio", STT_COPY.degradedShortClip],
+			["profile_not_found", STT_COPY.degradedNotReady],
+			["profile_recalibration_required", STT_COPY.degradedNotReady],
+			["personal_auth_required", STT_COPY.degradedNotReady],
+			["consent_required", STT_COPY.degradedNotReady],
+			["verifier_unavailable", STT_COPY.degradedWarning],
+			["future_reason_42", STT_COPY.degradedWarning],
+		];
+		for (const [degradedReason, expectedWarning] of cases) {
+			const outcome = transcribeOutcome(
+				200,
+				JSON.stringify({
+					text: "ship it",
+					path: "provider_stt_radient",
+					speaker_isolation: {
+						applied: false,
+						mode: "voiceprint",
+						outcome: "degraded_passthrough",
+						degraded: true,
+						degraded_reason: degradedReason,
+						background_words_filtered: 0,
+					},
+				}),
+			);
+			expect(outcome, degradedReason).toEqual({
+				kind: "transcript",
+				text: "ship it",
+				path: "provider_stt_radient",
+				speakerIsolation: {
+					applied: false,
+					mode: "voiceprint",
+					outcome: "degraded_passthrough",
+					degraded: true,
+					backgroundWordsFiltered: 0,
+					degradedReason,
+				},
+				degradedWarning: expectedWarning,
+			});
+			expect(
+				outcome.kind === "transcript" &&
+					outcome.degradedWarning !== undefined &&
+					outcome.degradedWarning.length > 0,
+				degradedReason,
+			).toBe(true);
+			expect(
+				outcome.kind === "transcript" ? outcome.degradedWarning : undefined,
+				degradedReason,
+			).not.toContain(degradedReason);
+		}
+	});
+
+	it("accepts a 64-char snake_case degraded_reason and drops malformed tokens without reflecting them (S-5)", () => {
+		const maxValid = "a".repeat(64);
+		const validOutcome = transcribeOutcome(
+			200,
+			JSON.stringify({
+				text: "boundary",
+				path: "provider_stt_radient",
+				speaker_isolation: {
+					applied: false,
+					mode: "voiceprint",
+					outcome: "degraded_passthrough",
+					degraded: true,
+					degraded_reason: maxValid,
+					background_words_filtered: 0,
+				},
+			}),
+		);
+		expect(validOutcome).toEqual({
+			kind: "transcript",
+			text: "boundary",
+			path: "provider_stt_radient",
+			speakerIsolation: {
+				applied: false,
+				mode: "voiceprint",
+				outcome: "degraded_passthrough",
+				degraded: true,
+				backgroundWordsFiltered: 0,
+				degradedReason: maxValid,
+			},
+			degradedWarning: STT_COPY.degradedWarning,
+		});
+
+		const malformedReasons: unknown[] = [
+			"",
+			"a".repeat(65),
+			"Insufficient_Audio",
+			"insufficient-audio",
+			"insufficient audio",
+			"<script>alert(1)</script>",
+			"verifier_unavailable\nignored",
+			42,
+			null,
+			{ token: "insufficient_audio" },
+			["insufficient_audio"],
+		];
+		for (const badReason of malformedReasons) {
+			const outcome = transcribeOutcome(
+				200,
+				JSON.stringify({
+					text: "still inserted with default notice",
+					path: "provider_stt_radient",
+					speaker_isolation: {
+						applied: false,
+						mode: "voiceprint",
+						outcome: "degraded_passthrough",
+						degraded: true,
+						degraded_reason: badReason,
+						background_words_filtered: 0,
+					},
+				}),
+			);
+			expect(outcome, JSON.stringify(badReason)).toEqual({
+				kind: "transcript",
+				text: "still inserted with default notice",
+				path: "provider_stt_radient",
+				speakerIsolation: {
+					applied: false,
+					mode: "voiceprint",
+					outcome: "degraded_passthrough",
+					degraded: true,
+					backgroundWordsFiltered: 0,
+				},
+				degradedWarning: STT_COPY.degradedWarning,
+			});
+			expect(
+				outcome.kind === "transcript" &&
+					outcome.speakerIsolation !== undefined &&
+					"degradedReason" in outcome.speakerIsolation,
+				JSON.stringify(badReason),
+			).toBe(false);
+		}
+	});
+
+	it("ignores degraded_reason when degraded is false", () => {
+		const outcome = transcribeOutcome(
+			200,
+			JSON.stringify({
+				text: "verified clip",
+				path: "provider_stt_radient",
+				speaker_isolation: {
+					applied: true,
+					mode: "voiceprint",
+					outcome: "matched",
+					degraded: false,
+					degraded_reason: "insufficient_audio",
+					background_words_filtered: 2,
+				},
+			}),
+		);
+		expect(outcome).toEqual({
+			kind: "transcript",
+			text: "verified clip",
+			path: "provider_stt_radient",
+			speakerIsolation: {
+				applied: true,
+				mode: "voiceprint",
+				outcome: "matched",
+				degraded: false,
+				backgroundWordsFiltered: 2,
+			},
+		});
+		expect(
+			outcome.kind === "transcript" &&
+				outcome.speakerIsolation !== undefined &&
+				"degradedReason" in outcome.speakerIsolation,
+		).toBe(false);
+	});
+
+	it("preserves backgroundWordsFiltered > 0 on degraded_passthrough", () => {
+		const outcome = transcribeOutcome(
+			200,
+			JSON.stringify({
+				text: "short command",
+				path: "provider_stt_radient",
+				speaker_isolation: {
+					applied: false,
+					mode: "voiceprint",
+					outcome: "degraded_passthrough",
+					degraded: true,
+					degraded_reason: "low_confidence_short_audio",
+					background_words_filtered: 6,
+				},
+			}),
+		);
+		expect(outcome).toEqual({
+			kind: "transcript",
+			text: "short command",
+			path: "provider_stt_radient",
+			speakerIsolation: {
+				applied: false,
+				mode: "voiceprint",
+				outcome: "degraded_passthrough",
+				degraded: true,
+				backgroundWordsFiltered: 6,
+				degradedReason: "low_confidence_short_audio",
+			},
+			degradedWarning: STT_COPY.degradedShortClip,
 		});
 	});
 

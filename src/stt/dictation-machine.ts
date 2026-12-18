@@ -33,6 +33,7 @@
  *  and the native recorder are awaited, so a hold that has not yet opened the
  *  microphone is not silent (see `use-dictation.ts`'s note on the press path). */
 import { t } from "@/i18n";
+import { STT_COPY } from "@/stt/transcribe";
 
 export type DictationPhase = "idle" | "starting" | "recording" | "transcribing";
 
@@ -70,6 +71,10 @@ export interface DictationSnapshot {
 	/** The resting sentence, once the machine is idle again. */
 	outcome: DictationOutcome | null;
 	intent: DictationIntent;
+	/** Reason-specific notice copy for `added-degraded` (e.g. short clip vs.
+	 *  profile not ready vs. verifier unavailable). Omitted for every other
+	 *  state; falls back to the localized `degraded_unverified` notice. */
+	degradedWarning?: string;
 }
 
 export const IDLE_DICTATION: DictationSnapshot = {
@@ -115,8 +120,13 @@ export type DictationEvent =
 	 *  or a send. Ignored while a take is live. */
 	| { type: "expire" }
 	/** A transcription ended. `outcome` is what the status row should rest on;
-	 *  `null` for a failure, which the error line states in its own words. */
-	| { type: "settle"; outcome: DictationOutcome | null }
+	 *  `null` for a failure, which the error line states in its own words.
+	 *  `degradedWarning` carries the reason-specific notice for `added-degraded`. */
+	| {
+			type: "settle";
+			outcome: DictationOutcome | null;
+			degradedWarning?: string;
+	  }
 	/** The reader's own discard: no request, and no line (their action, not a loss). */
 	| { type: "cancel" }
 	/** A send/steer took the composer: abort, discard, and SAY SO. At rest it ends
@@ -252,12 +262,20 @@ export function reduceDictation(
 				: { state, effects: [] };
 
 		case "settle":
-			return phase === "transcribing"
-				? {
-						state: { phase: "idle", outcome: event.outcome, intent: "edit" },
-						effects: [],
-					}
-				: { state, effects: [] };
+			if (phase !== "transcribing") return { state, effects: [] };
+			return {
+				state: {
+					phase: "idle",
+					outcome: event.outcome,
+					intent: "edit",
+					...(event.outcome === "added-degraded" &&
+					event.degradedWarning !== undefined &&
+					event.degradedWarning.trim() !== ""
+						? { degradedWarning: event.degradedWarning }
+						: {}),
+				},
+				effects: [],
+			};
 
 		case "cancel": {
 			if (!live(phase)) return { state: IDLE_DICTATION, effects: [] };
@@ -317,13 +335,13 @@ export const DICTATION_OUTCOME_COPY = {
 	added: "Transcript added",
 	/** Voice Lock matched transcript where background speaker words were stripped. */
 	"added-filtered": "Transcript added · Ignored background speech",
-	/** Voice Lock attended degraded passthrough warning (RFC §10.1). */
-	"added-degraded": "Voice Lock unavailable — unfiltered dictation",
+	/** Voice Lock attended degraded passthrough default warning (RFC §10.1). */
+	"added-degraded": STT_COPY.degradedWarning,
 	/** D2: a landed but blank transcript (or a stop that captured nothing). */
 	empty: "Didn't catch that — try again.",
 	/** Voice Lock verified empty clip: bystander speech only (never an error). */
 	"no-target-speech": "Only background speech detected",
-	/** Voice Lock verified abstention: clip too short (< 0.8s) to verify voice. */
+	/** Voice Lock verified abstention: clip too short (< 0.4s) to verify voice. */
 	"insufficient-audio": "Speech too short to verify voice",
 	/** U2: speech dropped because a send took the composer. */
 	discarded: "Voice input discarded.",
@@ -380,7 +398,7 @@ export const dictationWarningLine = (
 	state: DictationSnapshot,
 ): string | null =>
 	state.phase === "idle" && state.outcome === "added-degraded"
-		? DICTATION_OUTCOME_COPY["added-degraded"]
+		? (state.degradedWarning ?? DICTATION_OUTCOME_COPY["added-degraded"])
 		: null;
 
 /**
@@ -402,6 +420,11 @@ export const dictationStatusLine = (state: DictationSnapshot): string => {
 			return "Transcribing";
 		case "idle":
 			if (state.outcome === null) return "";
+			if (state.outcome === "added-degraded") {
+				return (
+					state.degradedWarning ?? DICTATION_OUTCOME_COPY["added-degraded"]
+				);
+			}
 			/* The set-up line is catalogue copy (it is new, and new copy ships in
 			 * every locale); the three design §2.5 lines above predate the runtime
 			 * and are pinned verbatim by their own test. */
