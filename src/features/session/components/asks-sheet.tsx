@@ -1988,6 +1988,8 @@ export const AsksSheet = ({
 		dispatchExpansion({ type: "pick", ask: askId });
 	};
 	const stepBy = (delta: -1 | 1) => {
+		/* Like the arrows: a send in flight owns the card (a swipe comes this way). */
+		if (pendingAction !== null) return;
 		const target = delta < 0 ? stepper.prev : stepper.next;
 		if (target !== null) goTo(target);
 	};
@@ -2010,6 +2012,8 @@ export const AsksSheet = ({
 	 *  A new ask the read never returned (answered in the meantime) is dropped
 	 *  rather than left as a strip that points nowhere. */
 	const showNew = () => {
+		/* Moving the card mid-send would mark the ask seen without showing it. */
+		if (pendingAction !== null) return;
 		const target = waitingRows.find((row) => newIds.includes(row.ask_id));
 		if (target === undefined) {
 			/* Nothing new still waits: drop the strip and re-read. */

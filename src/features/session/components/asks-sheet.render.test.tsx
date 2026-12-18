@@ -41,6 +41,9 @@ const host = vi.hoisted(() => ({
 	reduceMotion: false,
 	title: "",
 	toggleDisabled: false,
+	pan: null as null | {
+		onPanResponderRelease: (e: unknown, g: { dx: number; dy: number }) => void;
+	},
 }));
 
 vi.mock("lucide-react-native", () => ({
@@ -55,7 +58,12 @@ vi.mock("react-native", () => ({
 		setAccessibilityFocus: vi.fn(),
 		announceForAccessibility: vi.fn(),
 	},
-	PanResponder: { create: () => ({ panHandlers: {} }) },
+	PanResponder: {
+		create: (config: NonNullable<typeof host.pan>) => {
+			host.pan = config;
+			return { panHandlers: {} };
+		},
+	},
 	findNodeHandle: () => 1,
 	Keyboard: { dismiss: vi.fn() },
 	Platform: { OS: "ios" },
@@ -91,6 +99,7 @@ vi.mock("react-native", () => ({
 		onPress,
 		accessibilityRole,
 		accessibilityState,
+		disabled,
 		style,
 	}: {
 		children?: ReactNode | ((state: { pressed: boolean }) => ReactNode);
@@ -98,9 +107,13 @@ vi.mock("react-native", () => ({
 		onPress?: () => void;
 		accessibilityRole?: string;
 		accessibilityState?: Record<string, boolean>;
+		disabled?: boolean;
 		style?: unknown;
 	}) => {
-		if (testID && onPress) host.presses.set(testID, onPress);
+		/* A disabled Pressable does not call onPress: the mock honours it, so a
+		 *  control that loses its `disabled` prop fails the test that presses it. */
+		if (testID && onPress)
+			host.presses.set(testID, disabled === true ? () => undefined : onPress);
 		if (testID) {
 			host.roles.set(testID, accessibilityRole);
 			host.states.set(testID, accessibilityState);
@@ -925,6 +938,39 @@ describe("the queue, review remediation (wave 1)", () => {
 		});
 		expect(host.states.get(CONTROL.askStepNext)).toEqual({ disabled: true });
 		expect(host.toggleDisabled).toBe(true);
+		/* The arrow's own prop is what stops the press, not just its state. */
+		await press(CONTROL.askStepNext);
+		expect(host.texts).toContain("Question of A?");
+		await act(async () => finish());
+	});
+
+	it("ignores Show and a swipe while a send is in flight, and keeps the new ask counted (P10)", async () => {
+		const current = [A, B];
+		draftOf("A");
+		let finish: () => void = () => undefined;
+		command.mockImplementation(
+			(() =>
+				new Promise((resolve) => {
+					finish = () => resolve({ ok: true });
+				})) as never,
+		);
+		await render([], {
+			read: async () => ({ asks: [...current] }),
+			initialOpenAsk: "A",
+		});
+		current.push(ask({ ask_id: "F", expires_at: Date.now() + 30 * 60_000 }));
+		await act(async () => noteAskArrivals(["F"]));
+		await act(async () => undefined);
+		await act(async () => {
+			void host.presses.get(CONTROL.askRespond)?.();
+		});
+		await press(CONTROL.askNewShow);
+		await act(async () =>
+			host.pan?.onPanResponderRelease({}, { dx: -120, dy: 0 }),
+		);
+		expect(host.texts).toContain("Question of A?");
+		/* F was not marked seen: the strip still offers it. */
+		expect(host.presses.has(CONTROL.askNewShow)).toBe(true);
 		await act(async () => finish());
 	});
 
