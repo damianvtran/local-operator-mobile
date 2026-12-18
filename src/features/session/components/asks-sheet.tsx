@@ -34,9 +34,9 @@ import {
 	answeredPairs,
 	askActions,
 	askBands,
-	askBarLabel,
 	askProgress,
 	askResponseBody,
+	askSheetTitle,
 	askStateLine,
 	asksPopulationSignature,
 	asksReadFailureLine,
@@ -53,6 +53,7 @@ import {
 	orderedForDisplay,
 	outstandingAsks,
 	questionIsAnswered,
+	questionsWaitingLabel,
 	READ_FAILED,
 	readFailureNotice,
 	refusalText,
@@ -1313,12 +1314,16 @@ export const AsksSheet = ({
 					skipped: draft.skipped,
 				})
 			: {};
-	/* The bar's own sentence (`askBarLabel`), so the sheet names what the reader
-	 *  met in the bar's words ("1 question waiting", or "1 question timed out" for
-	 *  a lapsed-only queue), in QUESTIONS, the unit the bar counts (E2 spec §1.3),
-	 *  not the queue's internal noun (design D5). Bare `asks` stays for a queue
-	 *  with nothing waiting or lapsed - answered rows can still be listed. */
-	const title = askBarLabel(shownRows)?.text ?? t("mobile.asks.title_fallback");
+	/* The title is derived from the WAITING asks only (`askSheetTitle`), in the
+	 *  bar's words ("1 question waiting"): a queue of timed-out or answered rows
+	 *  must not claim a count (mobile #326). With nothing waiting the bare noun
+	 *  stays; the "All caught up" wording arrives with the UI revamp's catalogue
+	 *  keys, which this logic-only change does not add. */
+	const heading = askSheetTitle(shownRows);
+	const title =
+		heading.key === "waiting"
+			? questionsWaitingLabel(heading.count)
+			: t("mobile.asks.title_fallback");
 
 	/** Settle one ask, then advance the walk and re-read. On success the
 	 *  expansion moves to the next outstanding ask; on refusal the sentence

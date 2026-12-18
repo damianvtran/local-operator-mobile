@@ -152,9 +152,14 @@ describe("More's Questions row (build 753: no bar for timed-out asks)", () => {
 	});
 	it("is fed by ANY ask, waiting or timed out, and opens the same sheet as the bar", () => {
 		const flat = SCREEN.replace(/\s+/g, " ");
-		expect(flat).toContain("const label = askBarLabel(projection?.asks);");
+		/* The door is `askMoreRowLabel`, not `askBarLabel`: the count reaching zero
+		 * (the last waiting ask timing out) must not close it. */
 		expect(flat).toContain(
-			"? null : { value: label.text, onOpen: asksSheet.open };",
+			'const label = askMoreRowLabel( projection?.asks, t("mobile.asks.title_fallback"), );',
+		);
+		expect(flat).not.toContain("askBarLabel");
+		expect(flat).toContain(
+			"? null : { value: label, onOpen: asksSheet.open };",
 		);
 		expect(flat).toContain("onOpen={asksSheet.open}");
 	});

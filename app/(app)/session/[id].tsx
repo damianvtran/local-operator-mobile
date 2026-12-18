@@ -38,7 +38,7 @@ import {
 	useAskChipHostValue,
 } from "@/features/session/ask-chip-host";
 import {
-	askBarLabel,
+	askMoreRowLabel,
 	blockingPending,
 	outstandingAsks,
 } from "@/features/session/asks";
@@ -2136,10 +2136,13 @@ function Session() {
 						 *  ask bar (build 753), so this row is its door to Dismiss. */
 						questions={(() => {
 							if (!asksAnswerable) return null;
-							const label = askBarLabel(projection?.asks);
+							const label = askMoreRowLabel(
+								projection?.asks,
+								t("mobile.asks.title_fallback"),
+							);
 							return label === null
 								? null
-								: { value: label.text, onOpen: asksSheet.open };
+								: { value: label, onOpen: asksSheet.open };
 						})()}
 						fieldRef={composerFieldRef}
 					/>

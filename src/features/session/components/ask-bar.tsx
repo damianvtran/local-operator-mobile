@@ -6,7 +6,7 @@ import {
 	askBarLabel,
 	dockAsk,
 	questionsCountLabel,
-	questionTally,
+	waitingCount,
 } from "@/features/session/asks";
 import { SURFACE } from "@/ui/a11y";
 import { TOUCH_FLOOR } from "@/ui/layout";
@@ -62,15 +62,15 @@ export type AskBarProps = {
 export const AskBar = ({ asks, onOpen, barRef }: AskBarProps) => {
 	const { effectiveScale } = useTextScale();
 	/* WAITING vs LAPSED (local-operator #2388): only an `open` ask is waiting,
-	 *  and only a waiting question earns the bar. A `quiet` label is a
-	 *  lapsed-only queue, which renders nothing here (see ABSENT above). */
+	 *  and only a waiting ask earns the bar; a lapsed-only queue has no label and
+	 *  renders nothing here (see ABSENT above). */
 	const bar = askBarLabel(asks);
-	if (bar === null || bar.quiet) return null;
+	if (bar === null) return null;
 	const head = dockAsk(asks);
 	/* The accessible name keeps the full sentence ("1 question waiting"); the
 	 *  visible count is the short form so the question gets the width. */
 	const label = bar.text;
-	const count = questionsCountLabel(questionTally(asks).waiting);
+	const count = questionsCountLabel(waitingCount(asks));
 	const preview = String(head?.questions?.[0]?.question ?? "").trim();
 	/* At large text the preview would collapse to a fragment — measured at
 	 *  200 %: `· C…` beside the count. A one-character stub is not a name, so
