@@ -33,7 +33,6 @@
  *  and the native recorder are awaited, so a hold that has not yet opened the
  *  microphone is not silent (see `use-dictation.ts`'s note on the press path). */
 import { t } from "@/i18n";
-import { MAX_RECORDING_MS } from "@/stt/dictation";
 
 export type DictationPhase = "idle" | "starting" | "recording" | "transcribing";
 
@@ -71,32 +70,13 @@ export interface DictationSnapshot {
 	/** The resting sentence, once the machine is idle again. */
 	outcome: DictationOutcome | null;
 	intent: DictationIntent;
-	/** The last take failed in a way a re-send can fix, and its audio is still in
-	 *  memory for it (the caller owns the bytes; this is the rule that says when
-	 *  they must go — see `HELD_TAKE_TTL_MS`). At most ONE take is ever held:
-	 *  there is no list, and a new take releases the old one. Stays true while the
-	 *  retry is on the wire, because the bytes are still needed if it fails again. */
-	held: boolean;
 }
 
 export const IDLE_DICTATION: DictationSnapshot = {
 	phase: "idle",
 	outcome: null,
 	intent: "edit",
-	held: false,
 };
-
-/**
- * The longest a failed take's audio stays in memory for a retry.
- *
- * It is `MAX_RECORDING_MS` on purpose and not a new number: **no audio is held
- * longer than the longest take the app can record.** RFC `docs/design/mobile-stt.md`
- * §1 says "no audio kept after the request"; keeping the take in MEMORY (never on
- * disk) after a retryable failed request is the one narrowing of it, and this
- * bounds it by the same ceiling the recorder already lives under. The clock runs
- * from the failure settling to idle, and not while a retry is on the wire.
- */
-export const HELD_TAKE_TTL_MS = MAX_RECORDING_MS;
 
 /**
  * What the machine asks its caller to do. The caller owns the microphone, the
@@ -112,12 +92,7 @@ export type DictationEffect =
 	/** Stop the recorder and delete the file, sending nothing. */
 	| "discard-recording"
 	/** Abort a transcription already on the wire; its result is dropped. */
-	| "abort-request"
-	/** Send the held take again (the same bytes; no recording, no file read). */
-	| "retry-transcribe"
-	/** Drop the held take's bytes now. Emitted by EVERY transition that ends a
-	 *  hold, so a release point cannot be forgotten at a call site. */
-	| "release-take";
+	| "abort-request";
 
 export type DictationEvent =
 	/** The reader pressed the mic. `sending` is read and ignored (see the header). */
@@ -140,17 +115,8 @@ export type DictationEvent =
 	 *  or a send. Ignored while a take is live. */
 	| { type: "expire" }
 	/** A transcription ended. `outcome` is what the status row should rest on;
-	 *  `null` for a failure, which the error line states in its own words. `hold`
-	 *  is a RETRYABLE failure (`TranscribeOutcome.retryable`): the take stays in
-	 *  memory and a Retry is offered. Absent, nothing is held (and a take held for
-	 *  the retry that just settled is released). */
-	| { type: "settle"; outcome: DictationOutcome | null; hold?: boolean }
-	/** Retry the held take. Ignored unless a take is held and the machine rests. */
-	| { type: "retry" }
-	/** The reader let the held take go (dismissed the error line). */
-	| { type: "release" }
-	/** `HELD_TAKE_TTL_MS` passed with the take still held. */
-	| { type: "hold-expired" }
+	 *  `null` for a failure, which the error line states in its own words. */
+	| { type: "settle"; outcome: DictationOutcome | null }
 	/** The reader's own discard: no request, and no line (their action, not a loss). */
 	| { type: "cancel" }
 	/** A send/steer took the composer: abort, discard, and SAY SO. At rest it ends
@@ -221,23 +187,8 @@ export const pressRoute = (input: {
  * settles it, so no transition can strand either: `cancel` and `send` both discard
  * the recording, and `send` (or a cancel during `transcribing`) aborts a request
  * already on the wire.
- *
- * A held take is settled the same way, once, here: any transition that takes
- * `held` from true to false adds `release-take`. That is every release point the
- * design lists — success, cancel, send, a new take, the 401, a dismissal, the TTL —
- * so none of them is a call site's to remember.
  */
 export function reduceDictation(
-	state: DictationSnapshot,
-	event: DictationEvent,
-): DictationTransition {
-	const next = step(state, event);
-	return state.held && !next.state.held
-		? { state: next.state, effects: [...next.effects, "release-take"] }
-		: next;
-}
-
-function step(
 	state: DictationSnapshot,
 	event: DictationEvent,
 ): DictationTransition {
@@ -249,12 +200,7 @@ function step(
 			 * control morphs to stop and does not come through here at all. */
 			return phase === "idle"
 				? {
-						state: {
-							phase: "starting",
-							outcome: null,
-							intent: "edit",
-							held: false,
-						},
+						state: { phase: "starting", outcome: null, intent: "edit" },
 						effects: ["open-mic"],
 					}
 				: { state, effects: [] };
@@ -262,12 +208,7 @@ function step(
 		case "mic-opened":
 			return phase === "starting"
 				? {
-						state: {
-							phase: "recording",
-							outcome: null,
-							intent: "edit",
-							held: false,
-						},
+						state: { phase: "recording", outcome: null, intent: "edit" },
 						effects: [],
 					}
 				: { state, effects: [] };
@@ -279,7 +220,6 @@ function step(
 							phase: "idle",
 							outcome: event.blocked ? "blocked" : "mic-failed",
 							intent: "edit",
-							held: false,
 						},
 						effects: [],
 					}
@@ -292,7 +232,6 @@ function step(
 							phase: "transcribing",
 							outcome: null,
 							intent: event.send === true ? "send" : "edit",
-							held: false,
 						},
 						effects: ["stop-and-transcribe"],
 					}
@@ -315,44 +254,9 @@ function step(
 		case "settle":
 			return phase === "transcribing"
 				? {
-						state: {
-							phase: "idle",
-							outcome: event.outcome,
-							intent: "edit",
-							held: event.hold === true,
-						},
+						state: { phase: "idle", outcome: event.outcome, intent: "edit" },
 						effects: [],
 					}
-				: { state, effects: [] };
-
-		case "retry":
-			/* Intent is `edit`, whatever the failed take's was: the reader is
-			 * looking at a failure, and wants to see the words before anything is
-			 * sent on their behalf. */
-			return phase === "idle" && state.held
-				? {
-						state: {
-							phase: "transcribing",
-							outcome: null,
-							intent: "edit",
-							held: true,
-						},
-						effects: ["retry-transcribe"],
-					}
-				: { state, effects: [] };
-
-		case "release":
-			/* Only a resting hold: a retry on the wire releases itself when it
-			 * settles, and a cancel is its own event. */
-			return phase === "idle" && state.held
-				? { state: IDLE_DICTATION, effects: [] }
-				: { state, effects: [] };
-
-		case "hold-expired":
-			/* Not during a retry: its settle either releases the take or starts a new
-			 * hold with a fresh clock. */
-			return phase === "idle" && state.held
-				? { state: IDLE_DICTATION, effects: [] }
 				: { state, effects: [] };
 
 		case "cancel": {
@@ -371,12 +275,7 @@ function step(
 		case "unavailable":
 			return phase === "idle"
 				? {
-						state: {
-							phase: "idle",
-							outcome: "unavailable",
-							intent: "edit",
-							held: false,
-						},
+						state: { phase: "idle", outcome: "unavailable", intent: "edit" },
 						effects: [],
 					}
 				: { state, effects: [] };
@@ -391,11 +290,9 @@ function step(
 			 * stayed until the next press, holding the dictation row open under a
 			 * reader who had moved on to typing. Every outcome clears, `added`
 			 * included: it was announced when the append landed, and the reader's
-			 * next keystroke is them working on the result. A HELD take survives it:
-			 * typing is not dismissing the failure line, which has its own control
-			 * (`release`) and its own clock. */
+			 * next keystroke is them working on the result. */
 			return phase === "idle"
-				? { state: { ...IDLE_DICTATION, held: state.held }, effects: [] }
+				? { state: IDLE_DICTATION, effects: [] }
 				: { state, effects: [] };
 
 		case "send": {
@@ -404,12 +301,7 @@ function step(
 			if (!live(phase)) return { state: IDLE_DICTATION, effects: [] };
 			/* U2: the send is not a deliberate cancel, so the drop is SAID. */
 			return {
-				state: {
-					phase: "idle",
-					outcome: "discarded",
-					intent: "edit",
-					held: false,
-				},
+				state: { phase: "idle", outcome: "discarded", intent: "edit" },
 				effects:
 					phase === "transcribing" ? ["abort-request"] : ["discard-recording"],
 			};

@@ -128,28 +128,7 @@ export type TranscribeOutcome =
 	/** Any refusal, already carrying the sentence to show. `code` is set for
 	 *  recognized Voice Lock fail-closed errors so callers can distinguish them
 	 *  without silently falling back. */
-	| {
-			kind: "failed";
-			sentence: string;
-			code?: VoiceLockErrorCode;
-			/** Whether sending the SAME take again can plausibly succeed: a transient
-			 *  fault (the transport, a 5xx, a malformed answer, Voice Lock's
-			 *  `isolation_unavailable`). A refusal about the take itself (too large,
-			 *  bad audio), the account (quota, auth, consent) or a missing set-up
-			 *  would answer the same again, so it is `false` and the app holds no
-			 *  audio for it (`stt/dictate.ts`, `HELD_TAKE_TTL_MS`). */
-			retryable: boolean;
-	  };
-
-/** A refusal. One constructor so every `failed` states its retryability. */
-export const failure = (
-	sentence: string,
-	retryable: boolean,
-	code?: VoiceLockErrorCode,
-): TranscribeOutcome =>
-	code === undefined
-		? { kind: "failed", sentence, retryable }
-		: { kind: "failed", sentence, code, retryable };
+	| { kind: "failed"; sentence: string; code?: VoiceLockErrorCode };
 
 const VOICE_LOCK_ERROR_COPY: Record<VoiceLockErrorCode, string> = {
 	isolation_unavailable: STT_COPY.isolationUnavailable,
@@ -247,11 +226,11 @@ function parseRawSpeakerIsolation(raw: unknown): RawSpeakerIsolation | null {
 }
 
 function unacknowledgedFailure(): TranscribeOutcome {
-	return failure(
-		STT_COPY.isolationUnacknowledged,
-		false,
-		"isolation_unacknowledged",
-	);
+	return {
+		kind: "failed",
+		code: "isolation_unacknowledged",
+		sentence: STT_COPY.isolationUnacknowledged,
+	};
 }
 
 /** A successful body, in the shape contract §4.10 + RFC §5.3/§10.1 name.
@@ -261,15 +240,15 @@ function successOutcome(bodyText: string): TranscribeOutcome {
 	try {
 		parsed = JSON.parse(bodyText);
 	} catch {
-		return failure(STT_COPY.malformed, true);
+		return { kind: "failed", sentence: STT_COPY.malformed };
 	}
 	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-		return failure(STT_COPY.malformed, true);
+		return { kind: "failed", sentence: STT_COPY.malformed };
 	}
 	const record = parsed as Record<string, unknown>;
 	const text = record.text;
 	if (typeof text !== "string") {
-		return failure(STT_COPY.malformed, true);
+		return { kind: "failed", sentence: STT_COPY.malformed };
 	}
 	const rawPath = record.path;
 	/* The token that ACTUALLY ran, stored as returned — never re-derived from the
@@ -392,39 +371,34 @@ export function transcribeOutcome(
 	/* Recognized Voice Lock machine codes ALWAYS resolve to clear, actionable,
 	 * fail-closed copy (never raw upstream text, never silent fallback). */
 	if (isVoiceLockErrorCode(code)) {
-		/* Only the isolation service being briefly down is transient; every other
-		 * code is a set-up, consent or profile state that a re-send repeats. */
-		return failure(
-			VOICE_LOCK_ERROR_COPY[code],
-			code === "isolation_unavailable",
+		return {
+			kind: "failed",
 			code,
-		);
+			sentence: VOICE_LOCK_ERROR_COPY[code],
+		};
 	}
 
 	switch (status) {
 		case 413:
-			return failure(sentence ?? STT_COPY.tooLarge, false);
+			return { kind: "failed", sentence: sentence ?? STT_COPY.tooLarge };
 		case 422:
-			return failure(sentence ?? STT_COPY.badAudio, false);
+			return { kind: "failed", sentence: sentence ?? STT_COPY.badAudio };
 		case 402:
 			/* A quota refusal — a real sentence the reader must see, so a body
-			 * without one falls back to the generic retry rather than a guess. Not
-			 * retryable: the quota is the same on a re-send. */
-			return failure(sentence ?? STT_COPY.retry, false);
+			 * without one falls back to the generic retry rather than a guess. */
+			return { kind: "failed", sentence: sentence ?? STT_COPY.retry };
 		case 403:
-			return failure(sentence ?? STT_COPY.failed, false);
+			return { kind: "failed", sentence: sentence ?? STT_COPY.failed };
 		case 503:
-			/* No speech-to-text set up (a Voice Lock `isolation_unavailable` was
-			 * already answered, as retryable, above): a re-send repeats it. */
-			return failure(sentence ?? STT_COPY.unavailable, false);
+			return { kind: "failed", sentence: sentence ?? STT_COPY.unavailable };
 		case 500:
-			return failure(sentence ?? STT_COPY.failed, true);
+			return { kind: "failed", sentence: sentence ?? STT_COPY.failed };
 		case 502:
 			/* Never the body: a 502 is upstream by definition and the design routes
 			 * it to our retry sentence. (Structured `isolation_unacknowledged` 502s
 			 * from our own daemon are handled above before reaching here.) */
-			return failure(STT_COPY.retry, true);
+			return { kind: "failed", sentence: STT_COPY.retry };
 		default:
-			return failure(sentence ?? STT_COPY.retry, true);
+			return { kind: "failed", sentence: sentence ?? STT_COPY.retry };
 	}
 }

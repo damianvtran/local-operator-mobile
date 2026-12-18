@@ -29,7 +29,6 @@
 	"mobile.composer_input.voice.sending": "正在转写并发送",
 	"mobile.composer_input.voice.recording": "正在录音",
 	"mobile.composer_input.voice.transcribing": "正在转写",
-	"mobile.composer_input.voice.retry": "重试",
 	"mobile.composer_input.draft_cleared": "草稿已清空",
 	"mobile.composer_input.undo_clear": "撤销",
 	"mobile.composer_input.draft_restored": "草稿已恢复"
