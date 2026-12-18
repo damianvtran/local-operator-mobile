@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import { answerNavigation, sessionIdOfPath } from "./ask-arrival-route";
+import { sessionSummarySchema } from "@/contracts";
+import {
+	answerLocation,
+	answerNavigation,
+	sessionIdOfPath,
+} from "./ask-arrival-route";
+
+const row = (locality: "remote" | "local") =>
+	sessionSummarySchema.parse({
+		session_id: "s1",
+		conversation_name: "Synthetic",
+		section: "active",
+		mtime: 0,
+		owner_device: "synthetic-owner",
+		locality,
+	});
 
 describe("sessionIdOfPath", () => {
 	it("names the conversation for its screen and for what sits under it", () => {
@@ -34,5 +49,18 @@ describe("answerNavigation (the banner's Answer)", () => {
 		expect(answerNavigation("/notifications", "s1")).toBe("push");
 		expect(answerNavigation("/session/s2", "s1")).toBe("push");
 		expect(answerNavigation("/session/s2/agent/job-7", "s1")).toBe("push");
+	});
+});
+
+describe("answerLocation (shared by the push and the pop)", () => {
+	it("keeps a remote conversation's owner hints, so the back branch does not drop them", () => {
+		expect(answerLocation("s1", row("remote"))).toBe(
+			"/session/s1?remote=1&owner=synthetic-owner",
+		);
+	});
+
+	it("is the bare route for a local conversation or an unlisted one", () => {
+		expect(answerLocation("s1", row("local"))).toBe("/session/s1");
+		expect(answerLocation("a b", undefined)).toBe("/session/a%20b");
 	});
 });

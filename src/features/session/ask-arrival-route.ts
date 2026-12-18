@@ -3,6 +3,9 @@
  * about it. Pure, so the sub-route cases are tested without the router.
  */
 
+import type { SessionSummary } from "@/contracts";
+import { sessionLocation } from "@/features/sessions/session-navigation";
+
 const SESSION_PATH = /^\/session\/([^/?#]+)/;
 /** The conversation's own screen, and nothing under it. */
 const SESSION_ROUTE = /^\/session\/[^/?#]+\/?$/;
@@ -32,3 +35,15 @@ export const answerNavigation = (
 	if (sessionIdOfPath(pathname) !== sessionId) return "push";
 	return SESSION_ROUTE.test(pathname) ? "stay" : "back";
 };
+
+/** Where Answer goes, for the push AND the pop: the list row's own location, so a
+ *  remote conversation keeps its `remote=1` / `owner` hints (`RemoteSessionGate`
+ *  keys on them; a bare `/session/<id>` would remount it as a local one). Without
+ *  a row (a peer that dropped out of the listing) the bare route is all there is. */
+export const answerLocation = (
+	sessionId: string,
+	row: SessionSummary | undefined,
+): string =>
+	row === undefined
+		? `/session/${encodeURIComponent(sessionId)}`
+		: sessionLocation(row);

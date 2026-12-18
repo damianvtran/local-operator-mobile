@@ -11,6 +11,7 @@ import {
 	useListState,
 } from "@/features/auth/connection-provider";
 import {
+	answerLocation,
 	answerNavigation,
 	sessionIdOfPath,
 } from "@/features/session/ask-arrival-route";
@@ -21,7 +22,6 @@ import {
 	AskArrivalBanner,
 	bannerTitle,
 } from "@/features/session/components/ask-arrival-banner";
-import { sessionLocation } from "@/features/sessions/session-navigation";
 import { t } from "@/i18n";
 import { loadNotificationPreferences } from "@/notifications/notification-preferences";
 
@@ -162,18 +162,18 @@ export const AskArrivalHost = () => {
 		requestAskOpen(sessionId, askId);
 		const move = answerNavigation(pathname, sessionId);
 		if (move === "stay") return;
+		const location = answerLocation(
+			sessionId,
+			listStore.getState().sessionsById.get(sessionId),
+		);
 		if (move === "back") {
 			/* Pop to the conversation already in the stack instead of stacking a second
-			 * copy of it over the sub-screen. */
-			router.dismissTo(`/session/${encodeURIComponent(sessionId)}` as never);
+			 * copy of it over the sub-screen. The pop REPLACES the route's params, so it
+			 * carries the same owner hints the push does. */
+			router.dismissTo(location as never);
 			return;
 		}
-		const row = listStore.getState().sessionsById.get(sessionId);
-		router.push(
-			(row === undefined
-				? `/session/${encodeURIComponent(sessionId)}`
-				: sessionLocation(row)) as never,
-		);
+		router.push(location as never);
 	}, [pathname, router]);
 
 	if (cue === null) return null;
