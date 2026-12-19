@@ -3087,7 +3087,7 @@ export const Composer = ({
 						) : null}
 					</>
 				) : dictationLive ? (
-					<View className="flex-row items-center gap-2">
+					<View className="min-w-0 flex-1 flex-row items-center gap-2">
 						{dictationControls}
 					</View>
 				) : (
