@@ -178,6 +178,32 @@ describe("Crossing admin-escalation lines state the page's base", () => {
 	});
 });
 
+/* Voice Lock degraded-passthrough dictation notice (copy-reviewer C1, PR
+ * #540): the Urdu `degraded_not_ready` and `degraded_unverified` strings start
+ * with the Latin product name "Voice Lock", while the banner Text at
+ * composer.tsx:2140 rendered with only dir="auto" on web. Spreading
+ * useComposedDir() states the page's base so the Urdu line stays RTL. */
+describe("Voice Lock degraded dictation notice states the page's base", () => {
+	it("the Urdu not-ready and unverified notices really start with a Latin token (the premise)", () => {
+		for (const key of [
+			"mobile.composer_input.voice.degraded_not_ready",
+			"mobile.composer_input.voice.degraded_unverified",
+		] as const) {
+			const line = renderFor(key, {}, "ur");
+			expect(line).toMatch(STARTS_LATIN);
+			expect(line).toMatch(HAS_ARABIC_SCRIPT);
+		}
+	});
+
+	it("Composer: the dictation warning Text spreads useComposedDir()", () => {
+		const source = read("../../features/session/components/composer.tsx");
+		expect(source).toContain("const composedDir = useComposedDir();");
+		expect(textOpeningBefore(source, "{dictationWarning}")).toContain(
+			"{...composedDir}",
+		);
+	});
+});
+
 describe("a composedDir spread never shares its element with a style prop", () => {
 	/* #257 design round 1, D1: on native the helper's answer is a `style`
 	 * (`writingDirection`), because iOS takes the paragraph base only from that

@@ -31,5 +31,8 @@
 	"mobile.composer_input.voice.transcribing": "लिखा जा रहा है",
 	"mobile.composer_input.draft_cleared": "ड्राफ़्ट मिटाया गया",
 	"mobile.composer_input.undo_clear": "पहले जैसा करें",
-	"mobile.composer_input.draft_restored": "ड्राफ़्ट वापस लाया गया"
+	"mobile.composer_input.draft_restored": "ड्राफ़्ट वापस लाया गया",
+	"mobile.composer_input.voice.degraded_short_clip": "छोटी क्लिप — Voice Lock के बिना जोड़ा गया",
+	"mobile.composer_input.voice.degraded_not_ready": "Voice Lock तैयार नहीं है — फ़िल्टरिंग के बिना जोड़ा गया",
+	"mobile.composer_input.voice.degraded_unverified": "Voice Lock सत्यापित नहीं कर सका — फ़िल्टरिंग के बिना जोड़ा गया"
 }

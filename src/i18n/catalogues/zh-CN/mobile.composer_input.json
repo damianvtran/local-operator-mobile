@@ -31,5 +31,8 @@
 	"mobile.composer_input.voice.transcribing": "正在转写",
 	"mobile.composer_input.draft_cleared": "草稿已清空",
 	"mobile.composer_input.undo_clear": "撤销",
-	"mobile.composer_input.draft_restored": "草稿已恢复"
+	"mobile.composer_input.draft_restored": "草稿已恢复",
+	"mobile.composer_input.voice.degraded_short_clip": "片段较短——已插入，未经Voice Lock",
+	"mobile.composer_input.voice.degraded_not_ready": "Voice Lock尚未就绪——已插入，未经过滤",
+	"mobile.composer_input.voice.degraded_unverified": "Voice Lock未能验证——已插入，未经过滤"
 }

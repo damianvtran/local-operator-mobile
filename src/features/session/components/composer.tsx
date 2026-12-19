@@ -173,7 +173,7 @@ import {
 } from "@/ui/components";
 import { ChromeSurface } from "@/ui/components/chrome-surface";
 import type { TextareaProps } from "@/ui/components/textarea";
-import { TEXT_END_CLASS, useIsRTL } from "@/ui/direction";
+import { TEXT_END_CLASS, useComposedDir, useIsRTL } from "@/ui/direction";
 import { TOUCH_FLOOR, useLayout } from "@/ui/layout";
 import { parseCubicBezier } from "@/ui/motion";
 import {
@@ -849,6 +849,11 @@ export const Composer = ({
 	 *  `RCTAttributedTextUtils.mm`; Android `TextAttributeProps.getTextAlignment`),
 	 *  so flipping it here too would put the clock back on the leading edge. */
 	const rtl = useIsRTL();
+	/* The degraded-passthrough notice can begin with the Latin product name
+	 * ("Voice Lock …") in the Urdu catalogue; without stating the page base,
+	 * react-native-web's dir="auto" resolves the banner LTR.
+	 */
+	const composedDir = useComposedDir();
 	const dictationLargeText = effectiveScale > LARGE_TEXT_SCALE;
 	/* Whether the mic renders at all: a working mic, or the set-up mic for a
 	 *  computer with no speech-to-text. The width budget, the row reserve and the
@@ -2138,6 +2143,7 @@ export const Composer = ({
 						<TriangleAlert size={14} color={warningInk} />
 					</View>
 					<Text
+						{...composedDir}
 						className="flex-1 text-body-sm text-warning"
 						accessibilityRole={ROLE.alert}
 						accessibilityLiveRegion="assertive"

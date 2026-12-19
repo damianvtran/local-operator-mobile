@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { resetLocaleSource, setLocaleSource, t } from "@/i18n";
 import {
 	DICTATION_OUTCOME_COPY,
 	type DictationEvent,
@@ -430,17 +431,83 @@ describe("Voice Lock resting outcomes and degraded warning line (RFC §10.1)", (
 				outcome: "added-degraded",
 				intent: "edit",
 			}),
-		).toBe("Voice Lock unavailable — unfiltered dictation");
+		).toBe("Voice Lock couldn’t verify — inserted without filtering");
 	});
 
-	it("surfaces dictationWarningLine ONLY on idle added-degraded", () => {
+	it("surfaces dictationWarningLine ONLY on idle added-degraded and respects reason-specific copy", () => {
 		expect(
 			dictationWarningLine({
 				phase: "idle",
 				outcome: "added-degraded",
 				intent: "edit",
 			}),
-		).toBe("Voice Lock unavailable — unfiltered dictation");
+		).toBe("Voice Lock couldn’t verify — inserted without filtering");
+		const shortClip = step(transcribing, {
+			type: "settle",
+			outcome: "added-degraded",
+			degradedWarning: "Short clip — inserted without Voice Lock",
+		}).state;
+		expect(dictationWarningLine(shortClip)).toBe(
+			"Short clip — inserted without Voice Lock",
+		);
+		expect(dictationStatusLine(shortClip)).toBe(
+			"Short clip — inserted without Voice Lock",
+		);
+		expect(step(shortClip, { type: "expire" }).state).toBe(shortClip);
+		expect(step(shortClip, { type: "edit" }).state).toEqual(IDLE_DICTATION);
+		expect(step(shortClip, { type: "send" }).state).toEqual(IDLE_DICTATION);
+		// Blank or non-degraded warning strings never override or leak.
+		const blankWarning = step(transcribing, {
+			type: "settle",
+			outcome: "added-degraded",
+			degradedWarning: "   ",
+		}).state;
+		expect(dictationWarningLine(blankWarning)).toBe(
+			"Voice Lock couldn’t verify — inserted without filtering",
+		);
+		expect(dictationStatusLine(blankWarning)).toBe(
+			"Voice Lock couldn’t verify — inserted without filtering",
+		);
+		// Even a directly constructed snapshot with a blank warning falls back.
+		for (const blank of ["", "   \t\n  "]) {
+			const direct: DictationSnapshot = {
+				phase: "idle",
+				outcome: "added-degraded",
+				intent: "edit",
+				degradedWarning: blank,
+			};
+			expect(dictationWarningLine(direct)).toBe(
+				"Voice Lock couldn’t verify — inserted without filtering",
+			);
+			expect(dictationStatusLine(direct)).toBe(
+				"Voice Lock couldn’t verify — inserted without filtering",
+			);
+		}
+		// Fallback notice resolves from the active locale at call time.
+		setLocaleSource(() => "fr");
+		try {
+			const unverified: DictationSnapshot = {
+				phase: "idle",
+				outcome: "added-degraded",
+				intent: "edit",
+			};
+			expect(dictationWarningLine(unverified)).toBe(
+				t("mobile.composer_input.voice.degraded_unverified"),
+			);
+			expect(dictationStatusLine(unverified)).toBe(
+				t("mobile.composer_input.voice.degraded_unverified"),
+			);
+			expect(dictationWarningLine(unverified)).toContain("inséré sans");
+		} finally {
+			resetLocaleSource();
+		}
+		const nonDegraded = step(transcribing, {
+			type: "settle",
+			outcome: "added",
+			degradedWarning: "should not attach",
+		}).state;
+		expect(dictationWarningLine(nonDegraded)).toBeNull();
+		expect("degradedWarning" in nonDegraded).toBe(false);
 		for (const state of [
 			IDLE_DICTATION,
 			starting,

@@ -31,5 +31,8 @@
 	"mobile.composer_input.voice.transcribing": "Transcribing",
 	"mobile.composer_input.draft_cleared": "Draft cleared",
 	"mobile.composer_input.undo_clear": "Undo",
-	"mobile.composer_input.draft_restored": "Draft restored"
+	"mobile.composer_input.draft_restored": "Draft restored",
+	"mobile.composer_input.voice.degraded_short_clip": "Short clip — inserted without Voice Lock",
+	"mobile.composer_input.voice.degraded_not_ready": "Voice Lock isn’t ready — inserted without filtering",
+	"mobile.composer_input.voice.degraded_unverified": "Voice Lock couldn’t verify — inserted without filtering"
 }

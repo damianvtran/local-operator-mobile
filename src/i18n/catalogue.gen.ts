@@ -390,6 +390,9 @@ export type CatalogueKey =
 	| "mobile.composer_input.paste.image"
 	| "mobile.composer_input.paste.image_hint"
 	| "mobile.composer_input.undo_clear"
+	| "mobile.composer_input.voice.degraded_not_ready"
+	| "mobile.composer_input.voice.degraded_short_clip"
+	| "mobile.composer_input.voice.degraded_unverified"
 	| "mobile.composer_input.voice.discard"
 	| "mobile.composer_input.voice.finish"
 	| "mobile.composer_input.voice.mic_setup"
@@ -2312,6 +2315,9 @@ export type NoParamKey =
 	| "mobile.composer_input.paste.image"
 	| "mobile.composer_input.paste.image_hint"
 	| "mobile.composer_input.undo_clear"
+	| "mobile.composer_input.voice.degraded_not_ready"
+	| "mobile.composer_input.voice.degraded_short_clip"
+	| "mobile.composer_input.voice.degraded_unverified"
 	| "mobile.composer_input.voice.discard"
 	| "mobile.composer_input.voice.finish"
 	| "mobile.composer_input.voice.mic_setup"
@@ -3964,6 +3970,9 @@ export type MessageParams = {
 	"mobile.composer_input.paste.image": NoParams;
 	"mobile.composer_input.paste.image_hint": NoParams;
 	"mobile.composer_input.undo_clear": NoParams;
+	"mobile.composer_input.voice.degraded_not_ready": NoParams;
+	"mobile.composer_input.voice.degraded_short_clip": NoParams;
+	"mobile.composer_input.voice.degraded_unverified": NoParams;
 	"mobile.composer_input.voice.discard": NoParams;
 	"mobile.composer_input.voice.finish": NoParams;
 	"mobile.composer_input.voice.mic_setup": NoParams;
@@ -5964,6 +5973,9 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.composer_input.paste.image": "Paste image",
 	"mobile.composer_input.paste.image_hint": "Attaches the image you copied",
 	"mobile.composer_input.undo_clear": "Undo",
+	"mobile.composer_input.voice.degraded_not_ready": "Voice Lock isn’t ready — inserted without filtering",
+	"mobile.composer_input.voice.degraded_short_clip": "Short clip — inserted without Voice Lock",
+	"mobile.composer_input.voice.degraded_unverified": "Voice Lock couldn’t verify — inserted without filtering",
 	"mobile.composer_input.voice.discard": "Discard voice input",
 	"mobile.composer_input.voice.finish": "Finish and transcribe",
 	"mobile.composer_input.voice.mic_setup": "Voice input isn’t set up",
@@ -7949,6 +7961,9 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.composer_input.paste.image": { role: "button", note: "Visible label of a small chip in the composer that appears when the clipboard holds an image; tapping attaches it. Keep short (two words). No final full stop." },
 	"mobile.composer_input.paste.image_hint": { role: "button", note: "Accessibility hint for the Paste image chip. No final full stop." },
 	"mobile.composer_input.undo_clear": { role: "button", note: "Action beside the 'Draft cleared' line: puts back the cleared text and attachments. One word. No final full stop." },
+	"mobile.composer_input.voice.degraded_not_ready": { role: "status", note: "Calm pre-insertion warning banner above the message draft when Voice Lock cannot run yet (for example profile, sign-in, or consent is not ready) and dictated text was inserted into the draft without speaker filtering. Keep 'Voice Lock' verbatim in Latin script as the product feature name. Concise fragment, calm and factual; no final full stop." },
+	"mobile.composer_input.voice.degraded_short_clip": { role: "status", note: "Calm pre-insertion warning banner above the message draft when a short voice clip was transcribed and inserted into the draft without Voice Lock speaker verification. Keep 'Voice Lock' verbatim in Latin script as the product feature name. Concise fragment, calm and factual (never alarming); no final full stop." },
+	"mobile.composer_input.voice.degraded_unverified": { role: "status", note: "Calm pre-insertion warning banner above the message draft when Voice Lock could not complete speaker verification (or for an unknown reason) and dictated text was inserted into the draft without speaker filtering. Keep 'Voice Lock' verbatim in Latin script as the product feature name. Concise fragment, calm and factual; no final full stop." },
 	"mobile.composer_input.voice.discard": { role: "button", note: "Accessible name of the ✕ in the recording row: throws the recording away and sends nothing. Distinct from finishing. No final full stop." },
 	"mobile.composer_input.voice.finish": { role: "button", note: "Accessible name of the ✓ in the recording row: stops recording and transcribes it into the draft. No final full stop." },
 	"mobile.composer_input.voice.mic_setup": { role: "button", note: "Accessible name of the composer's mic when the computer has no speech-to-text configured. Screen readers only; no final full stop." },
@@ -9948,6 +9963,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.paste.image": "Pegar imagen",
 		"mobile.composer_input.paste.image_hint": "Adjunta la imagen que copiaste",
 		"mobile.composer_input.undo_clear": "Deshacer",
+		"mobile.composer_input.voice.degraded_not_ready": "Voice Lock no está listo — insertado sin filtrar",
+		"mobile.composer_input.voice.degraded_short_clip": "Clip corto — insertado sin Voice Lock",
+		"mobile.composer_input.voice.degraded_unverified": "Voice Lock no pudo verificar — insertado sin filtrar",
 		"mobile.composer_input.voice.discard": "Descartar la entrada de voz",
 		"mobile.composer_input.voice.finish": "Terminar y transcribir",
 		"mobile.composer_input.voice.mic_setup": "La entrada de voz no está configurada",
@@ -11931,6 +11949,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.paste.image": "Coller l’image",
 		"mobile.composer_input.paste.image_hint": "Joint l’image que vous avez copiée",
 		"mobile.composer_input.undo_clear": "Annuler",
+		"mobile.composer_input.voice.degraded_not_ready": "Voice Lock n’est pas prêt — inséré sans filtrage",
+		"mobile.composer_input.voice.degraded_short_clip": "Extrait court — inséré sans Voice Lock",
+		"mobile.composer_input.voice.degraded_unverified": "Voice Lock n’a pas pu vérifier — inséré sans filtrage",
 		"mobile.composer_input.voice.discard": "Supprimer la saisie vocale",
 		"mobile.composer_input.voice.finish": "Terminer et transcrire",
 		"mobile.composer_input.voice.mic_setup": "La saisie vocale n’est pas configurée",
@@ -13914,6 +13935,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.paste.image": "छवि चिपकाएँ",
 		"mobile.composer_input.paste.image_hint": "आपकी कॉपी की गई छवि संलग्न करता है",
 		"mobile.composer_input.undo_clear": "पहले जैसा करें",
+		"mobile.composer_input.voice.degraded_not_ready": "Voice Lock तैयार नहीं है — फ़िल्टरिंग के बिना जोड़ा गया",
+		"mobile.composer_input.voice.degraded_short_clip": "छोटी क्लिप — Voice Lock के बिना जोड़ा गया",
+		"mobile.composer_input.voice.degraded_unverified": "Voice Lock सत्यापित नहीं कर सका — फ़िल्टरिंग के बिना जोड़ा गया",
 		"mobile.composer_input.voice.discard": "वॉइस इनपुट हटाएँ",
 		"mobile.composer_input.voice.finish": "पूरा करें और लिखें",
 		"mobile.composer_input.voice.mic_setup": "वॉइस इनपुट सेट नहीं है",
@@ -15897,6 +15921,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.paste.image": "Вставить изображение",
 		"mobile.composer_input.paste.image_hint": "Прикрепляет скопированное вами изображение",
 		"mobile.composer_input.undo_clear": "Отменить",
+		"mobile.composer_input.voice.degraded_not_ready": "Voice Lock не готов — вставлено без фильтрации",
+		"mobile.composer_input.voice.degraded_short_clip": "Короткий фрагмент — вставлено без Voice Lock",
+		"mobile.composer_input.voice.degraded_unverified": "Voice Lock не смог проверить — вставлено без фильтрации",
 		"mobile.composer_input.voice.discard": "Отменить голосовой ввод",
 		"mobile.composer_input.voice.finish": "Завершить и расшифровать",
 		"mobile.composer_input.voice.mic_setup": "Голосовой ввод не настроен",
@@ -17880,6 +17907,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.paste.image": "تصویر پیسٹ کریں",
 		"mobile.composer_input.paste.image_hint": "آپ کی کاپی کی ہوئی تصویر منسلک کرتا ہے",
 		"mobile.composer_input.undo_clear": "کالعدم کریں",
+		"mobile.composer_input.voice.degraded_not_ready": "Voice Lock تیار نہیں — فلٹر کیے بغیر درج کیا گیا",
+		"mobile.composer_input.voice.degraded_short_clip": "مختصر کلپ — Voice Lock کے بغیر درج کیا گیا",
+		"mobile.composer_input.voice.degraded_unverified": "Voice Lock تصدیق نہیں کر سکا — فلٹر کیے بغیر درج کیا گیا",
 		"mobile.composer_input.voice.discard": "آواز کا ان پٹ مسترد کریں",
 		"mobile.composer_input.voice.finish": "ختم کریں اور تحریر کریں",
 		"mobile.composer_input.voice.mic_setup": "آواز سے ان پٹ سیٹ اپ نہیں ہے",
@@ -19863,6 +19893,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.paste.image": "Dán hình ảnh",
 		"mobile.composer_input.paste.image_hint": "Đính kèm hình ảnh bạn đã sao chép",
 		"mobile.composer_input.undo_clear": "Hoàn tác",
+		"mobile.composer_input.voice.degraded_not_ready": "Voice Lock chưa sẵn sàng — đã chèn không lọc",
+		"mobile.composer_input.voice.degraded_short_clip": "Đoạn ngắn — đã chèn không qua Voice Lock",
+		"mobile.composer_input.voice.degraded_unverified": "Voice Lock không thể xác minh — đã chèn không lọc",
 		"mobile.composer_input.voice.discard": "Hủy nhập bằng giọng nói",
 		"mobile.composer_input.voice.finish": "Hoàn tất và chép lời",
 		"mobile.composer_input.voice.mic_setup": "Chưa thiết lập nhập bằng giọng nói",
@@ -21846,6 +21879,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.paste.image": "粘贴图片",
 		"mobile.composer_input.paste.image_hint": "附加你复制的图片",
 		"mobile.composer_input.undo_clear": "撤销",
+		"mobile.composer_input.voice.degraded_not_ready": "Voice Lock尚未就绪——已插入，未经过滤",
+		"mobile.composer_input.voice.degraded_short_clip": "片段较短——已插入，未经Voice Lock",
+		"mobile.composer_input.voice.degraded_unverified": "Voice Lock未能验证——已插入，未经过滤",
 		"mobile.composer_input.voice.discard": "放弃语音输入",
 		"mobile.composer_input.voice.finish": "完成并转写",
 		"mobile.composer_input.voice.mic_setup": "语音输入尚未设置",

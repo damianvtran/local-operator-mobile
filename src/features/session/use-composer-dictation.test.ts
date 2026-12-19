@@ -44,6 +44,7 @@ import {
 	useDictation,
 	useHomeDictation,
 } from "@/features/session/use-dictation";
+import { t } from "@/i18n";
 import { malformedFrameError, type RelayEndpoints, RelayError } from "@/relay";
 import { DICTATION_OUTCOME_COPY } from "@/stt/dictation-machine";
 import type {
@@ -470,6 +471,7 @@ describe("send now (↑): stop, transcribe and send as one message", () => {
 				mode: "voiceprint",
 				outcome: "degraded_passthrough",
 				degraded: true,
+				degraded_reason: "low_confidence_short_audio",
 				background_words_filtered: 0,
 			},
 		});
@@ -480,7 +482,9 @@ describe("send now (↑): stop, transcribe and send as one message", () => {
 		await settle();
 		expect(commands).toHaveLength(0);
 		expect(c().draft).toBe("unfiltered note");
-		expect(c().voice.warning).not.toBeNull();
+		expect(c().voice.warning).toBe(
+			t("mobile.composer_input.voice.degraded_short_clip"),
+		);
 		/* Words did land in the draft (for review), so they flash and tick. */
 		expect(c().voice.landedCount).toBe(1);
 		expect(haptics.haptic).toHaveBeenCalledExactlyOnceWith("light");
@@ -1313,13 +1317,103 @@ describe("Voice Lock dictation outcomes in composer and hook (RFC §10.1)", () =
 		await act(async () => voice.press());
 		await settle();
 		expect(events).toEqual([
-			`warning:${STT_COPY.degradedWarning}`,
+			`warning:${t("mobile.composer_input.voice.degraded_unverified")}`,
 			"transcript:unfiltered note",
 		]);
 		expect(draftText).toBe("unfiltered note");
-		expect(voice.warning).toBe(STT_COPY.degradedWarning);
+		expect(voice.warning).toBe(
+			t("mobile.composer_input.voice.degraded_unverified"),
+		);
 		await act(async () => voice.clearOutcome());
 		expect(voice.warning).toBeNull();
+	});
+
+	it("inserts text and announces onDegradedWarning BEFORE onTranscript on short-clip degraded_passthrough", async () => {
+		for (const degradedReason of [
+			"insufficient_audio",
+			"low_confidence_short_audio",
+		] as const) {
+			const { client, transcribe } = fakeClient();
+			transcribe.body = JSON.stringify({
+				text: "yes ship it",
+				path: "provider_stt_radient",
+				speaker_isolation: {
+					applied: false,
+					mode: "voiceprint",
+					outcome: "degraded_passthrough",
+					degraded: true,
+					degraded_reason: degradedReason,
+					background_words_filtered: 0,
+				},
+			});
+			stubRecorder();
+			const events: string[] = [];
+			let voice!: DictationState;
+			let draftText = "";
+			function ShortClipHookHost() {
+				voice = useDictation({
+					endpoints: client,
+					capabilities: VOICE,
+					sending: false,
+					onDegradedWarning: (warning) => {
+						events.push(`warning:${warning}`);
+					},
+					onTranscript: (text) => {
+						events.push(`transcript:${text}`);
+						draftText = text;
+					},
+					onError: (sentence) => {
+						events.push(`error:${sentence}`);
+					},
+				});
+				return null;
+			}
+			await act(async () => root?.render(createElement(ShortClipHookHost)));
+			await act(async () => voice.press());
+			await settle();
+			await act(async () => voice.press());
+			await settle();
+			expect(events, degradedReason).toEqual([
+				`warning:${t("mobile.composer_input.voice.degraded_short_clip")}`,
+				"transcript:yes ship it",
+			]);
+			expect(draftText, degradedReason).toBe("yes ship it");
+			expect(voice.warning, degradedReason).toBe(
+				t("mobile.composer_input.voice.degraded_short_clip"),
+			);
+			expect(voice.status, degradedReason).toBe(
+				t("mobile.composer_input.voice.degraded_short_clip"),
+			);
+			await act(async () => voice.clearOutcome());
+			expect(voice.warning, degradedReason).toBeNull();
+		}
+	});
+
+	it("surfaces the reason-specific not-ready notice in useComposer voice.warning on profile_not_found degraded_passthrough", async () => {
+		const { client, transcribe } = fakeClient();
+		transcribe.body = JSON.stringify({
+			text: "ok",
+			path: "provider_stt_radient",
+			speaker_isolation: {
+				applied: false,
+				mode: "voiceprint",
+				outcome: "degraded_passthrough",
+				degraded: true,
+				degraded_reason: "profile_not_found",
+				background_words_filtered: 0,
+			},
+		});
+		stubRecorder();
+		await mount(client);
+		await recordAndStop();
+		expect(c().draft).toBe("ok");
+		expect(c().error).toBeNull();
+		expect(c().voice.warning).toBe(
+			t("mobile.composer_input.voice.degraded_not_ready"),
+		);
+		expect(c().voice.status).toBe(
+			t("mobile.composer_input.voice.degraded_not_ready"),
+		);
 	});
 
 	it("fails closed on 503 isolation_unavailable and 403 personal_auth_required without inserting text", async () => {

@@ -25,6 +25,8 @@
  * No React, no network.
  */
 
+import { t } from "@/i18n";
+
 /** The copy this module owns. The daemon's own sentences arrive in the body and
  *  are preferred; these are only the fallbacks for a body that carries none,
  *  plus the canonical Voice Lock client-side outcome and fail-closed copy
@@ -44,12 +46,10 @@ export const STT_COPY = {
 	malformed: "Voice input returned an answer this app could not read.",
 	/** Voice Lock verified empty outcome: only bystander speech was heard. */
 	noTargetSpeech: "Only background speech detected",
-	/** Voice Lock verified abstention: speech too short (< 0.8s) to verify. */
+	/** Voice Lock verified abstention: speech too short (< 0.4s) to verify. */
 	insufficientAudio: "Speech too short to verify voice",
 	/** Voice Lock subtle hint when background words were filtered out. */
 	ignoredBackground: "Ignored background speech",
-	/** Voice Lock visible warning banner shown BEFORE inserting degraded text. */
-	degradedWarning: "Voice Lock unavailable — unfiltered dictation",
 	/** 503 `isolation_unavailable`: strict fail-closed refusal (RFC §10.1). */
 	isolationUnavailable:
 		"Voice Lock is temporarily unavailable, so no unfiltered dictation was inserted. Try again, or check Voice Lock settings on your computer.",
@@ -89,6 +89,10 @@ export interface SpeakerIsolationMetadata {
 	outcome: SpeakerIsolationOutcome;
 	degraded: boolean;
 	backgroundWordsFiltered: number;
+	/** Validated snake_case machine token explaining why `degraded` is true
+	 *  (e.g. `insufficient_audio`, `verifier_unavailable`). Omitted when not
+	 *  degraded or when the wire token fails strict validation (S-5). */
+	degradedReason?: string;
 }
 
 export type FilteredEmptyReason = "no_target_speech" | "insufficient_audio";
@@ -195,6 +199,31 @@ interface RawSpeakerIsolation {
 	outcome: string;
 	degraded: boolean;
 	backgroundWordsFiltered: number;
+	degradedReason?: string;
+}
+
+/** Strict allowlist for wire `degraded_reason` tokens (S-5): snake_case machine
+ *  identifiers up to 64 chars only so arbitrary upstream strings are never
+ *  stored or reflected into UI copy. */
+const DEGRADED_REASON_PATTERN = /^[a-z0-9_]{1,64}$/;
+
+/** Map a validated `degraded_reason` token to calm, user-facing notice copy.
+ *  Never reflects raw upstream tokens (S-5) and ALWAYS returns a non-empty
+ *  string so every `degraded_passthrough` enters the pre-insertion warning
+ *  path before transcript insertion (S-4). */
+function degradedWarningForReason(reason: string | undefined): string {
+	switch (reason) {
+		case "insufficient_audio":
+		case "low_confidence_short_audio":
+			return t("mobile.composer_input.voice.degraded_short_clip");
+		case "profile_not_found":
+		case "profile_recalibration_required":
+		case "personal_auth_required":
+		case "consent_required":
+			return t("mobile.composer_input.voice.degraded_not_ready");
+		default:
+			return t("mobile.composer_input.voice.degraded_unverified");
+	}
 }
 
 /** Strict parser for `speaker_isolation` metadata (mirrors `voice_lock.py`).
@@ -216,12 +245,20 @@ function parseRawSpeakerIsolation(raw: unknown): RawSpeakerIsolation | null {
 		filteredRaw >= 0
 			? filteredRaw
 			: 0;
+	const rawReason = record.degraded_reason;
+	const degradedReason =
+		record.degraded === true &&
+		typeof rawReason === "string" &&
+		DEGRADED_REASON_PATTERN.test(rawReason)
+			? rawReason
+			: undefined;
 	return {
 		applied: record.applied,
 		mode,
 		outcome,
 		degraded: record.degraded,
 		backgroundWordsFiltered,
+		...(degradedReason !== undefined ? { degradedReason } : {}),
 	};
 }
 
@@ -347,8 +384,11 @@ function successOutcome(bodyText: string): TranscribeOutcome {
 				outcome: "degraded_passthrough",
 				degraded: true,
 				backgroundWordsFiltered: isolation.backgroundWordsFiltered,
+				...(isolation.degradedReason !== undefined
+					? { degradedReason: isolation.degradedReason }
+					: {}),
 			},
-			degradedWarning: STT_COPY.degradedWarning,
+			degradedWarning: degradedWarningForReason(isolation.degradedReason),
 		};
 	}
 

@@ -31,5 +31,8 @@
 	"mobile.composer_input.voice.transcribing": "Đang chép lời",
 	"mobile.composer_input.draft_cleared": "Đã xóa bản nháp",
 	"mobile.composer_input.undo_clear": "Hoàn tác",
-	"mobile.composer_input.draft_restored": "Đã khôi phục bản nháp"
+	"mobile.composer_input.draft_restored": "Đã khôi phục bản nháp",
+	"mobile.composer_input.voice.degraded_short_clip": "Đoạn ngắn — đã chèn không qua Voice Lock",
+	"mobile.composer_input.voice.degraded_not_ready": "Voice Lock chưa sẵn sàng — đã chèn không lọc",
+	"mobile.composer_input.voice.degraded_unverified": "Voice Lock không thể xác minh — đã chèn không lọc"
 }

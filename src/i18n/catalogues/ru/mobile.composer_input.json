@@ -31,5 +31,8 @@
 	"mobile.composer_input.voice.transcribing": "Расшифровка",
 	"mobile.composer_input.draft_cleared": "Черновик очищен",
 	"mobile.composer_input.undo_clear": "Отменить",
-	"mobile.composer_input.draft_restored": "Черновик восстановлен"
+	"mobile.composer_input.draft_restored": "Черновик восстановлен",
+	"mobile.composer_input.voice.degraded_short_clip": "Короткий фрагмент — вставлено без Voice Lock",
+	"mobile.composer_input.voice.degraded_not_ready": "Voice Lock не готов — вставлено без фильтрации",
+	"mobile.composer_input.voice.degraded_unverified": "Voice Lock не смог проверить — вставлено без фильтрации"
 }

@@ -11,6 +11,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { t } from "@/i18n";
 import { RelayError } from "@/relay";
 import { dictate, type TranscribeWireResult } from "@/stt/dictate";
 import type { MicrophoneRecording } from "@/stt/recorder";
@@ -207,6 +208,25 @@ describe("dictate", () => {
 				expectedKind: "transcript",
 			},
 			{
+				name: "degraded_passthrough short clip",
+				response: {
+					status: 200,
+					text: JSON.stringify({
+						text: "yes",
+						path: "provider_stt_radient",
+						speaker_isolation: {
+							applied: false,
+							mode: "voiceprint",
+							outcome: "degraded_passthrough",
+							degraded: true,
+							degraded_reason: "insufficient_audio",
+							background_words_filtered: 0,
+						},
+					}),
+				},
+				expectedKind: "transcript",
+			},
+			{
 				name: "503 isolation_unavailable",
 				response: {
 					status: 503,
@@ -231,5 +251,40 @@ describe("dictate", () => {
 			expect(h.discarded, scenario.name).toBe(1);
 			expect(h.order, scenario.name).toEqual(["transcribe", "discard"]);
 		}
+	});
+
+	it("preserves degradedReason and short-clip degradedWarning while discarding the recording", async () => {
+		const h = harness(async () => ({
+			status: 200,
+			text: JSON.stringify({
+				text: "looks good",
+				path: "provider_stt_radient",
+				speaker_isolation: {
+					applied: false,
+					mode: "voiceprint",
+					outcome: "degraded_passthrough",
+					degraded: true,
+					degraded_reason: "insufficient_audio",
+					background_words_filtered: 3,
+				},
+			}),
+		}));
+		const outcome = await dictate(RECORDING, h.deps);
+		expect(outcome).toEqual({
+			kind: "transcript",
+			text: "looks good",
+			path: "provider_stt_radient",
+			speakerIsolation: {
+				applied: false,
+				mode: "voiceprint",
+				outcome: "degraded_passthrough",
+				degraded: true,
+				backgroundWordsFiltered: 3,
+				degradedReason: "insufficient_audio",
+			},
+			degradedWarning: t("mobile.composer_input.voice.degraded_short_clip"),
+		});
+		expect(h.discarded).toBe(1);
+		expect(h.order).toEqual(["transcribe", "discard"]);
 	});
 });
