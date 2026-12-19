@@ -131,6 +131,10 @@ export type ComposerPresentationFacts = {
 	/** The autocomplete tray (`$skill` or leading `/command`) is showing. A pin:
 	 *  the list under the field is the thing the reader is choosing from. */
 	skillTray?: boolean;
+	/** The size a live dictation take holds the dock at (`heldDockSize`). When
+	 *  `"pill"`, progressive chunk appends to `draft` during the live take must
+	 *  not flip the pill into a card under the reader's thumb mid-recording. */
+	dictationHeld?: DockSize | null;
 };
 /** Facts that keep the dock a CARD whatever the reader's scrolling does: what
  *  the reader is editing or must be able to read. Scrolling never shrinks a
@@ -150,12 +154,13 @@ export const composerPinsCard = (
 		| "keyboard"
 		| "attachments"
 		| "dictation"
+		| "dictationHeld"
 		| "error"
 		| "skillTray"
 		| "draft"
 	>,
 ) =>
-	facts.draft.trim() !== "" ||
+	(facts.dictationHeld !== "pill" && facts.draft.trim() !== "") ||
 	facts.focused ||
 	facts.keyboard ||
 	facts.attachments > 0 ||
@@ -510,7 +515,11 @@ export const composerSlots = (input: {
 			start: "discard",
 			middle: "take",
 			far: sendNow ? "busy" : "sendNow",
-			mic: sendNow ? "none" : input.phase === "recording" ? "finish" : "wait",
+			mic: sendNow
+				? "none"
+				: input.phase === "recording" || input.phase === "paused"
+					? "finish"
+					: "wait",
 			stop: null,
 		};
 	}

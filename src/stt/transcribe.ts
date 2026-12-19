@@ -40,6 +40,9 @@ export const STT_COPY = {
 	badAudio: "That recording could not be read. Try again.",
 	/** 503 fallback; the mic is hidden in that state, so this is the race answer. */
 	unavailable: "Voice input isn’t available on this machine.",
+	/** 410 fallback when a long transcription session expired on the server. */
+	sessionExpired:
+		"Voice dictation session expired. Start a new recording to continue.",
 	/** 500 fallback. */
 	failed: "Voice input failed unexpectedly.",
 	/** A 200 the client refuses to believe (not JSON, or no `text`). */
@@ -419,6 +422,8 @@ export function transcribeOutcome(
 	}
 
 	switch (status) {
+		case 410:
+			return { kind: "failed", sentence: sentence ?? STT_COPY.sessionExpired };
 		case 413:
 			return { kind: "failed", sentence: sentence ?? STT_COPY.tooLarge };
 		case 422:

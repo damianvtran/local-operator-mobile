@@ -2111,6 +2111,7 @@ function Session() {
 						attaching={composer.attaching}
 						onAttachOpen={composer.abandonAttach}
 						voice={composer.voice}
+						hasDictatedText={composer.hasDictatedText}
 						onSend={composer.send}
 						onClearDraft={() => {
 							composer.clearUnsentDraft();

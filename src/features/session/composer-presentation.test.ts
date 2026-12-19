@@ -536,7 +536,13 @@ describe("the pill's row holds the line at large text (W3)", () => {
 });
 
 describe("the mic stays in one slot across pill, card and a take (composer mic fix)", () => {
-	const phases = ["idle", "starting", "recording", "transcribing"] as const;
+	const phases = [
+		"idle",
+		"starting",
+		"recording",
+		"paused",
+		"transcribing",
+	] as const;
 	const intents = ["edit", "send"] as const;
 	const sizes = ["pill", "card"] as const;
 	const bools = [false, true] as const;
@@ -677,7 +683,7 @@ describe("the mic stays in one slot across pill, card and a take (composer mic f
 	});
 
 	describe("the dock keeps its size while a take runs, whatever the scroll says", () => {
-		const live = ["starting", "recording", "transcribing"] as const;
+		const live = ["starting", "recording", "paused", "transcribing"] as const;
 		const sizeOf = (
 			startedAs: "pill" | "card",
 			phase: (typeof phases)[number],
@@ -721,6 +727,24 @@ describe("the mic stays in one slot across pill, card and a take (composer mic f
 			expect(heldDockSize({ startedAs: "pill", phase: "idle" })).toBeNull();
 			expect(sizeOf("pill", "idle", true)).toBe("pill");
 			expect(sizeOf("pill", "idle", false)).toBe("card");
+		});
+
+		it("keeps composerPinsCard stable across progressive chunk appends while a take is held on the pill (D6)", () => {
+			const pillTake = {
+				...empty,
+				card: true,
+				shrunk: true,
+				dictationHeld: "pill" as const,
+				draft: "Chunk 0 landed progressively while still recording.",
+			};
+			expect(composerPinsCard(pillTake)).toBe(false);
+			expect(composerPresentation(pillTake).expanded).toBe(false);
+
+			// Once the take ends (`dictationHeld: null`), the non-empty draft pins the card.
+			expect(composerPinsCard({ ...pillTake, dictationHeld: null })).toBe(true);
+			expect(
+				composerPresentation({ ...pillTake, dictationHeld: null }).expanded,
+			).toBe(true);
 		});
 	});
 

@@ -205,6 +205,53 @@ const TRANSCRIBE_READ_STATUSES = [
 	400, 402, 403, 404, 409, 413, 422, 429, 500, 502, 503,
 ] as const;
 
+/** Wire format of a server-issued transcription session id (`tsess_<hex/uuid>`).
+ *  Validated before interpolating into `/api/transcribe/sessions/{sessionId}*`
+ *  so a malformed or hostile id can never alter the path. */
+export const TRANSCRIPTION_SESSION_ID_PATTERN = /^tsess_[0-9a-fA-F-]+$/;
+
+export function isValidTranscriptionSessionId(sessionId: string): boolean {
+	return TRANSCRIPTION_SESSION_ID_PATTERN.test(sessionId);
+}
+
+function assertTranscriptionSessionId(sessionId: string): string {
+	if (!isValidTranscriptionSessionId(sessionId)) {
+		throw new Error(
+			`Invalid transcription session id: expected ${TRANSCRIPTION_SESSION_ID_PATTERN.source}`,
+		);
+	}
+	return sessionId;
+}
+
+/** Refusal statuses `/api/transcribe/sessions*` returns as data (including `410`
+ *  `session_expired`, `500`, `501` `transcription_sessions_disabled`, and `404`
+ *  for seamless fallback to single-shot `/api/transcribe`). `401` is deliberately
+ *  excluded so the shared `clear-all` reload rule runs once at the transport
+ *  boundary. */
+const TRANSCRIBE_SESSION_READ_STATUSES = [
+	400, 402, 403, 404, 409, 410, 413, 422, 429, 500, 501, 502, 503,
+] as const;
+
+/** Request body for `POST /api/transcribe/sessions`. */
+export interface CreateTranscriptionSessionRequest {
+	provider?: string;
+	model?: string;
+	language?: string;
+	vad_mode?: string;
+	idempotency_key?: string;
+	session_id?: string;
+}
+
+/** One rotated audio chunk upload for `POST /api/transcribe/sessions/{id}/chunks`. */
+export interface TranscriptionSessionChunkUpload extends TranscribeUpload {
+	/** 0-based monotone chunk sequence index (`0, 1, 2, ...`). */
+	chunkIndex: number;
+	/** Deterministic per-chunk idempotency key (`"${takeId}-${chunkIndex}"`). */
+	idempotencyKey: string;
+	/** Optional Local Operator conversation session id associated with this take. */
+	session_id?: string;
+}
+
 /** Multipart audio upload for `POST /api/voice-profiles/{profile_id}/samples`.
  *  Uses the exact same `audio` file-part union as `/api/transcribe` so Web,
  *  React Native, and Expo SDK 57 (`TranscribeAudioBytesPart`) share one path. */
@@ -322,6 +369,28 @@ export function transcribeForm(upload: TranscribeUpload): FormData {
 	if (upload.language !== undefined) form.append("language", upload.language);
 	if (upload.prompt !== undefined) form.append("prompt", upload.prompt);
 	if (upload.model !== undefined) form.append("model", upload.model);
+	return form;
+}
+
+/** Builds the multipart body for `POST /api/transcribe/sessions/{id}/chunks`.
+ *  Uses the exact same `audio` file-part union as `transcribeForm` so Web,
+ *  React Native, and Expo SDK 57 (`TranscribeAudioBytesPart`) share one encoder,
+ *  and tags every chunk with `chunk_index`, `idempotency_key`, and `client="mobile"`. */
+export function transcribeSessionChunkForm(
+	upload: TranscriptionSessionChunkUpload,
+): FormData {
+	if (!Number.isInteger(upload.chunkIndex) || upload.chunkIndex < 0) {
+		throw new Error(
+			`Invalid transcription chunk index: ${String(upload.chunkIndex)}`,
+		);
+	}
+	const form = transcribeForm(upload);
+	form.append("chunk_index", String(upload.chunkIndex));
+	form.append("idempotency_key", upload.idempotencyKey);
+	form.append("client", "mobile");
+	if (upload.session_id !== undefined) {
+		form.append("session_id", upload.session_id);
+	}
 	return form;
 }
 
@@ -1553,6 +1622,106 @@ export class RelayEndpoints {
 			path: "/api/transcribe",
 			multipart: transcribeForm(upload),
 			accept: TRANSCRIBE_READ_STATUSES,
+			signal: options?.signal,
+		});
+		return { status, text };
+	}
+
+	/**
+	 * `POST /api/transcribe/sessions` — open a server-side chunked transcription
+	 * session on the paired mobile relay (backed by Radient's session API +
+	 * server-side Silero VAD; the phone never receives Radient credentials).
+	 *
+	 * Refusals including `501` (`transcription_sessions_disabled`) and `404` return
+	 * as data so callers fall back seamlessly to single-shot `POST /api/transcribe`;
+	 * `401` stays excluded so the shared `clear-all` reload rule runs once.
+	 */
+	async createTranscriptionSession(
+		body?: CreateTranscriptionSessionRequest,
+		options?: { signal?: AbortSignal },
+	): Promise<TranscribeResponse> {
+		const { status, text } = await this.http.raw({
+			method: "POST",
+			path: "/api/transcribe/sessions",
+			body: body ?? {},
+			accept: TRANSCRIBE_SESSION_READ_STATUSES,
+			signal: options?.signal,
+		});
+		return { status, text };
+	}
+
+	/**
+	 * `POST /api/transcribe/sessions/{sessionId}/chunks` — upload one rotated
+	 * `.m4a` audio chunk with deterministic `chunk_index` and `idempotency_key`.
+	 */
+	async appendTranscriptionSessionChunk(
+		sessionId: string,
+		upload: TranscriptionSessionChunkUpload,
+		options?: { signal?: AbortSignal },
+	): Promise<TranscribeResponse> {
+		const validatedId = assertTranscriptionSessionId(sessionId);
+		const { status, text } = await this.http.raw({
+			method: "POST",
+			path: `/api/transcribe/sessions/${validatedId}/chunks`,
+			multipart: transcribeSessionChunkForm(upload),
+			accept: TRANSCRIBE_SESSION_READ_STATUSES,
+			signal: options?.signal,
+		});
+		return { status, text };
+	}
+
+	/**
+	 * `POST /api/transcribe/sessions/{sessionId}/complete` — flush any remaining
+	 * VAD/decoder tail and close the transcription session.
+	 */
+	async completeTranscriptionSession(
+		sessionId: string,
+		options?: { signal?: AbortSignal },
+	): Promise<TranscribeResponse> {
+		const validatedId = assertTranscriptionSessionId(sessionId);
+		const { status, text } = await this.http.raw({
+			method: "POST",
+			path: `/api/transcribe/sessions/${validatedId}/complete`,
+			body: {},
+			accept: TRANSCRIBE_SESSION_READ_STATUSES,
+			signal: options?.signal,
+		});
+		return { status, text };
+	}
+
+	/**
+	 * `GET /api/transcribe/sessions/{sessionId}` — inspect a live transcription
+	 * session's status/metrics without ETag caching or coalescing.
+	 */
+	async getTranscriptionSession(
+		sessionId: string,
+		options?: { signal?: AbortSignal },
+	): Promise<TranscribeResponse> {
+		const validatedId = assertTranscriptionSessionId(sessionId);
+		const { status, text } = await this.http.raw({
+			method: "GET",
+			path: `/api/transcribe/sessions/${validatedId}`,
+			etag: false,
+			coalesce: false,
+			accept: TRANSCRIBE_SESSION_READ_STATUSES,
+			signal: options?.signal,
+		});
+		return { status, text };
+	}
+
+	/**
+	 * `DELETE /api/transcribe/sessions/{sessionId}` — abort and discard a server
+	 * transcription session on explicit cancel or send-override.
+	 */
+	async cancelTranscriptionSession(
+		sessionId: string,
+		options?: { signal?: AbortSignal },
+	): Promise<TranscribeResponse> {
+		const validatedId = assertTranscriptionSessionId(sessionId);
+		const { status, text } = await this.http.raw({
+			method: "DELETE",
+			path: `/api/transcribe/sessions/${validatedId}`,
+			accept: TRANSCRIBE_SESSION_READ_STATUSES,
 			signal: options?.signal,
 		});
 		return { status, text };

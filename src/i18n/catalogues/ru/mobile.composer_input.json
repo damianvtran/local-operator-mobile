@@ -34,5 +34,12 @@
 	"mobile.composer_input.draft_restored": "Черновик восстановлен",
 	"mobile.composer_input.voice.degraded_short_clip": "Короткий фрагмент — вставлено без Voice Lock",
 	"mobile.composer_input.voice.degraded_not_ready": "Voice Lock не готов — вставлено без фильтрации",
-	"mobile.composer_input.voice.degraded_unverified": "Voice Lock не смог проверить — вставлено без фильтрации"
+	"mobile.composer_input.voice.degraded_unverified": "Voice Lock не смог проверить — вставлено без фильтрации",
+	"mobile.composer_input.voice.pause": "Приостановить запись",
+	"mobile.composer_input.voice.resume": "Возобновить запись",
+	"mobile.composer_input.voice.paused": "Пауза",
+	"mobile.composer_input.voice.silence_saved": "Пропущено {duration} тишины",
+	"mobile.composer_input.voice.long_transcript_summary": "{count, plural, one {Голосовой транскрипт · # слово} few {Голосовой транскрипт · # слова} many {Голосовой транскрипт · # слов} other {Голосовой транскрипт · # слова}}",
+	"mobile.composer_input.voice.long_transcript_expand": "Развернуть",
+	"mobile.composer_input.voice.long_transcript_collapse": "Свернуть"
 }

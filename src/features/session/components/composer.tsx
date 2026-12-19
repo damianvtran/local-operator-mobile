@@ -3,13 +3,18 @@
 import {
 	ArrowUp,
 	Check,
+	ChevronDown,
+	ChevronUp,
 	ClipboardPaste,
+	FileText,
 	Folder,
 	Info,
 	Keyboard as KeyboardIcon,
 	Mic,
 	MoreHorizontal,
 	Paperclip,
+	Pause,
+	Play,
 	SlidersHorizontal,
 	Square,
 	TriangleAlert,
@@ -144,6 +149,7 @@ import {
 	SETTLE_SNAP_LIMIT,
 	settleDecision,
 } from "@/features/session/keyboard-motion";
+import { longTranscriptSummary } from "@/features/session/long-transcript";
 import {
 	type SkillTrayFrame,
 	shouldRevealSkillTray,
@@ -153,7 +159,11 @@ import { useComposerShrunk } from "@/features/session/use-composer-shrunk";
 import type { DictationState } from "@/features/session/use-dictation";
 import { t } from "@/i18n";
 import { formatDuration } from "@/stt/dictation";
-import { MIC_HINT, micLabel } from "@/stt/dictation-machine";
+import {
+	dictationSilenceSavedLine,
+	MIC_HINT,
+	micLabel,
+} from "@/stt/dictation-machine";
 import {
 	CONTROL,
 	composerAttachmentId,
@@ -554,6 +564,9 @@ export type ComposerProps = ComposerMode & {
 	 *  subagent's composer says what a send will DO in the child's state
 	 *  ("Sending will resume this subagent", `docs/SUBAGENT_COMPOSER.md` §3.1). */
 	placeholder?: string;
+	/** Optional explicit override indicating the current draft contains dictated
+	 *  text (defaults to tracking `voice.landedCount` while the draft stays non-empty). */
+	hasDictatedText?: boolean;
 };
 
 /** The non-default mark's diameter, pt: the list row's 6 pt dot (components.md
@@ -814,6 +827,7 @@ export const Composer = ({
 	controlTestIDs,
 	stopAccessibilityLabel,
 	placeholder,
+	hasDictatedText,
 }: ComposerProps) => {
 	const textOnly = mediaUnavailable || replyMode !== undefined;
 	const restingPlaceholder = placeholder ?? composerCopy().placeholder;
@@ -863,6 +877,7 @@ export const Composer = ({
 	 *  the strongest thing on the recording row. */
 	const dictationInk = useTokenColor("ink");
 	const warningInk = useTokenColor("warning");
+	const accentInk = useTokenColor("accent");
 	const dictationWarning = voice !== null && micShown ? voice.warning : null;
 
 	/* The handler the listener calls, kept in a ref: re-attaching the listener on
@@ -944,7 +959,13 @@ export const Composer = ({
 	 * `LARGE_TEXT_SCALE` — from drifting apart: both render the same nodes. */
 	const dictationLive = voice !== null && rowIsLive(voice.phase);
 	const dictationDot = dictationLive ? (
-		<View className="h-2 w-2 rounded-full bg-danger" aria-hidden />
+		<View
+			className={cx(
+				"h-2 w-2 rounded-full",
+				voice.phase === "paused" ? "bg-ink-dim" : "bg-danger",
+			)}
+			aria-hidden
+		/>
 	) : null;
 	const dictationStatus =
 		voice === null ? null : (
@@ -981,10 +1002,14 @@ export const Composer = ({
 				}
 				className={cx(
 					"text-body-sm",
-					voice.phase === "transcribing" &&
+					(voice.phase === "transcribing" ||
+						voice.phase === "paused" ||
+						voice.phase === "starting") &&
 						!dictationLargeText &&
 						"min-w-0 flex-1",
-					rowIsLive(voice.phase) ? "text-danger" : "text-ink-muted",
+					rowIsLive(voice.phase) && voice.phase !== "paused"
+						? "text-danger"
+						: "text-ink-muted",
 				)}
 				style={
 					voice.phase === "recording" && !dictationLargeText
@@ -1024,8 +1049,25 @@ export const Composer = ({
 				testID={CONTROL.composerDictationCancel}
 			/>
 		) : null;
+	const dictationPauseResume =
+		voice === null ? null : voice.phase === "recording" && voice.chunkedMode ? (
+			<IconButton
+				accessibilityLabel={t("mobile.composer_input.voice.pause")}
+				onPress={voice.pause}
+				icon={({ color, size }) => <Pause color={color} size={size} />}
+				testID={CONTROL.composerDictationPause}
+			/>
+		) : voice.phase === "paused" ? (
+			<IconButton
+				accessibilityLabel={t("mobile.composer_input.voice.resume")}
+				onPress={voice.resume}
+				icon={({ size }) => <Play color={dictationInk} size={size} />}
+				testID={CONTROL.composerDictationResume}
+			/>
+		) : null;
 	const dictationFinish =
-		voice === null ? null : voice.phase === "recording" ? (
+		voice === null ? null : voice.phase === "recording" ||
+			voice.phase === "paused" ? (
 			<IconButton
 				accessibilityLabel={t("mobile.composer_input.voice.finish")}
 				onPress={voice.press}
@@ -1048,16 +1090,20 @@ export const Composer = ({
 			</View>
 		) : null;
 	const dictationClock =
-		voice === null ? null : voice.phase === "recording" ? (
+		voice === null ? null : voice.phase === "recording" ||
+			voice.phase === "paused" ? (
 			<Text
 				className="text-mono-sm text-ink-muted"
-				// A stable width so the row does not reflow as the clock advances — and
-				// SCALED, because an unscaled 34 pt slot is narrower than `0:00` at 200 %
-				// and the timer wraps `0:0` over `0`, growing the row to 71.6 pt against 50
-				// (design round 1, D1). `numberOfLines={1}` stops the wrap outright.
+				// A stable 3-bucket width (`m:ss` < 10m -> 34, `mm:ss` 10..59m -> 40,
+				// `h:mm:ss` >= 1h -> 54) with tabular figures so the row does not
+				// reflow or wrap as the clock advances at any text scale (D1).
 				numberOfLines={1}
 				style={{
-					minWidth: Math.round(34 * effectiveScale),
+					minWidth: Math.round(
+						(voice.seconds >= 3600 ? 54 : voice.seconds >= 600 ? 40 : 34) *
+							effectiveScale,
+					),
+					fontVariant: ["tabular-nums"],
 					textAlign: Platform.OS === "web" && rtl ? "left" : "right",
 				}}
 				testID={SURFACE.composerDictationTimer}
@@ -1065,72 +1111,33 @@ export const Composer = ({
 				{formatDuration(voice.seconds)}
 			</Text>
 		) : null;
-	/* Keep the waveform, clock and decisions together. Moving ✓ to the mic
-	 * slot on an empty draft made it jump rows on focus or attachment. */
+	/* Keep the waveform, clock and decisions together. ✕ leads on the far start
+	 * edge and ⏸/▶ + ✓ trail on the far end edge — matching portrait's separation
+	 * so discard is never adjacent to pause/resume in any orientation (D3).
+	 * `dictationStatus` already renders `"Paused"`, so no duplicate paused text
+	 * is painted here. */
 	const dictationControls =
 		voice === null ? null : (
 			<>
+				{dictationDiscard}
+				{dictationDot}
+				{!dictationLargeText && rowIsLive(voice.phase) ? dictationStatus : null}
 				{voice.phase === "recording" ? (
 					<DictationMeter
 						meter={voice.meter}
 						testID={SURFACE.composerDictationMeter}
 					/>
-				) : voice.phase === "transcribing" && dictationLargeText ? (
-					/* At large text the flexible status is on its own line. */
+				) : (voice.phase === "paused" ||
+						voice.phase === "transcribing" ||
+						voice.phase === "starting") &&
+					dictationLargeText ? (
+					/* At large text the flexible status is on its own line above. */
 					<View className="flex-1" aria-hidden />
 				) : null}
 				{dictationClock}
-				{/* The reader's own DISCARD (✕) and FINISH (✓), the pair the operator asked
-				    for (TestFlight 578: "clear cancel and stop/confirm controls"). ✕ stops
-				    the take and sends NO request; ✓ stops AND transcribes — the same
-				    `press` the mic runs while recording, placed where the eye already is.
-
-				    Glyphs, not the earlier `Discard` word: design round 1 (D6) chose the
-				    word because the only neighbour was the mic's Square, and "Cancel" read
-				    as "stop". With ✕ and ✓ side by side the two outcomes are the
-				    conventional opposites, and each control's accessible name still says
-				    exactly what it does. Both are 44 pt targets inside the row's fixed
-				    box, so the composer's geometry does not change. */}
-				{dictationDiscard}
+				{dictationPauseResume}
 				{dictationFinish}
 			</>
-		);
-
-	/* What fills the room between ✕ and ✓ while a take runs in place. At large
-	 *  text the waveform drops (the status word and the clock keep the room), as
-	 *  the old row did for its single line. */
-	const dictationMiddle =
-		voice === null ? null : (
-			<View
-				className="min-w-0 flex-1 flex-row items-center gap-2"
-				style={{ minHeight: TOUCH_FLOOR }}
-				/* The word is not painted ("Recording" beside a red dot and a clock
-				 *  says nothing they do not): a screen reader gets it from this label
-				 *  and from the hidden live region below. */
-				accessible
-				accessibilityLabel={
-					voice.phase === "recording"
-						? t("mobile.composer_input.voice.recording")
-						: t("mobile.composer_input.voice.transcribing")
-				}
-				testID={SURFACE.composerDictationBar}
-			>
-				{dictationDot}
-				{dictationStatusHidden}
-				{voice.phase === "recording" ? (
-					dictationLargeText ? (
-						<View className="flex-1" aria-hidden />
-					) : (
-						<DictationMeter
-							meter={voice.meter}
-							testID={SURFACE.composerDictationMeter}
-						/>
-					)
-				) : voice.phase === "transcribing" && dictationLargeText ? (
-					<View className="flex-1" aria-hidden />
-				) : null}
-				{dictationClock}
-			</View>
 		);
 
 	/* The compact budget, spent in order of what must never leave the screen: the receipt
@@ -1143,7 +1150,7 @@ export const Composer = ({
 	/* The card's control zone, measured: what `composerControlsPlan` fits the
 	 *  folder and run-settings icons into (issue #325). */
 	const [zoneWidth, setZoneWidth] = useState(0);
-	const _window = useWindowDimensions();
+	const windowDims = useWindowDimensions();
 	const [focused, setFocused] = useState(false);
 	/* Where the caret goes when a tap on the scroll-made pill opens the card
 	 *  (`fieldSelection`, review R3): the end of the draft, for the one render
@@ -1169,6 +1176,7 @@ export const Composer = ({
 		text: string;
 		images: PromptImage[];
 	} | null>(null);
+	const undoClearedDictatedRef = useRef(false);
 	const ownField = useRef<TextInput>(null);
 	const inputRef = fieldRef ?? ownField;
 	const reducedMotion = useReducedMotion();
@@ -1206,6 +1214,42 @@ export const Composer = ({
 	 *  announcement carry it. */
 	const landedCount = voice?.landedCount ?? 0;
 	const seenLanded = useRef(landedCount);
+	const [dictatedInDraft, setDictatedInDraft] = useState(false);
+	const seenDictationLanded = useRef(landedCount);
+	useEffect(() => {
+		if (draft.trim() === "") {
+			setDictatedInDraft(false);
+			seenDictationLanded.current = landedCount;
+			return;
+		}
+		if (landedCount > seenDictationLanded.current) {
+			setDictatedInDraft(true);
+		}
+		seenDictationLanded.current = landedCount;
+	}, [draft, landedCount]);
+	const effectiveHasDictatedText = hasDictatedText ?? dictatedInDraft;
+	const longTranscript = useMemo(
+		() =>
+			longTranscriptSummary({
+				draft,
+				hasDictatedText: effectiveHasDictatedText,
+			}),
+		[draft, effectiveHasDictatedText],
+	);
+	const [transcriptExpanded, setTranscriptExpanded] = useState(false);
+	useEffect(() => {
+		if (!longTranscript.visible) {
+			setTranscriptExpanded(false);
+		} else if (focused) {
+			/* Never yank the editor away while the reader is actively focused in
+			 * the textarea and crosses the 2,000-character threshold (D4). */
+			setTranscriptExpanded(true);
+		}
+	}, [longTranscript.visible, focused]);
+	const silenceSavedLine =
+		voice !== null && rowIsLive(voice.phase)
+			? dictationSilenceSavedLine(voice.silenceSkippedSecs)
+			: null;
 	const washOpacity = useSharedValue(0);
 	const washFill = useTokenColor("accent-wash");
 	const landedWash = useAnimatedStyle(() => ({ opacity: washOpacity.value }));
@@ -1275,13 +1319,14 @@ export const Composer = ({
 		 *  at); a line the reader must read does (`dictationPinsCard`). */
 		dictation:
 			!!voice &&
-			dictationWarning === null &&
+			(rowIsLive(voice.phase) || dictationWarning === null) &&
 			dictationPinsCard({
 				live: rowIsLive(voice.phase),
 				hasLine: voice.status !== "",
 				outcomeVisible: voice.outcomeVisible,
 				shortLandscape: compact !== null,
 			}),
+		dictationHeld,
 		stop: controls.stopVisible,
 		error:
 			!!error || !!retainedMessage || !!notice || dictationWarning !== null,
@@ -1365,16 +1410,152 @@ export const Composer = ({
 	const dictationInPlace =
 		voice !== null &&
 		micShown &&
-		dictationWarning === null &&
 		rowIsLive(voice.phase) &&
 		(shrunkPill || restsAsCard);
 	/* Short landscape's trailing slot for a take; the portrait pill and card keep
 	 *  the mic in the fixed slot `composerSlots` gives it. */
 	const { trailing } = dictationSlots({
 		facts: presentationFacts,
-		recording: voice?.phase === "recording",
+		recording: voice?.phase === "recording" || voice?.phase === "paused",
 		micShown,
 	});
+	const dictationHasPauseResume =
+		voice !== null &&
+		((voice.phase === "recording" && voice.chunkedMode) ||
+			voice.phase === "paused");
+	const dockNarrow = (metaWidth > 0 ? metaWidth : windowDims.width) < 360;
+	/* Stack a compact full-width live status strip above the controls row when
+	 * chunked Pause/Resume is active, text is scaled up, silence-saved feedback
+	 * is visible, or the dock is narrow (<360 pt), so zero controls collide or
+	 * collapse even at 320 px × 200% with an h:mm:ss timer (D1/D2/D6). */
+	const dictationStacked =
+		dictationInPlace &&
+		(dictationHasPauseResume ||
+			dictationLargeText ||
+			silenceSavedLine !== null ||
+			dockNarrow);
+	const dictationLiveStrip =
+		voice === null || !dictationStacked ? null : (
+			<View
+				className={cx("gap-1 pb-1", shrunkPill && "px-4")}
+				/* Non-interactive status/meter/timer group ONLY — interactive buttons
+				 * live outside in the controls row below (D2/M3). */
+				accessible
+				accessibilityLabel={
+					voice.phase === "recording"
+						? t("mobile.composer_input.voice.recording")
+						: voice.phase === "paused"
+							? t("mobile.composer_input.voice.paused")
+							: t("mobile.composer_input.voice.transcribing")
+				}
+				testID={SURFACE.composerDictationBar}
+			>
+				{dictationStatusHidden}
+				<View className="flex-row items-center gap-2" style={{ minHeight: 24 }}>
+					{dictationDot}
+					{voice.phase === "recording" ? (
+						dictationLargeText ? (
+							<Text
+								className="min-w-0 flex-1 text-body-sm text-danger"
+								numberOfLines={1}
+							>
+								{t("mobile.composer_input.voice.recording")}
+							</Text>
+						) : (
+							<DictationMeter
+								meter={voice.meter}
+								testID={SURFACE.composerDictationMeter}
+							/>
+						)
+					) : voice.phase === "paused" ? (
+						<Text
+							className="min-w-0 flex-1 text-body-sm text-ink-muted"
+							numberOfLines={1}
+						>
+							{t("mobile.composer_input.voice.paused")}
+						</Text>
+					) : (
+						<Text
+							className="min-w-0 flex-1 text-body-sm text-ink-muted"
+							numberOfLines={1}
+						>
+							{voice.phase === "starting"
+								? voice.status
+								: t("mobile.composer_input.voice.transcribing")}
+						</Text>
+					)}
+					{dictationClock}
+				</View>
+				{silenceSavedLine !== null ? (
+					<Text
+						className="text-meta text-ink-dim"
+						testID={SURFACE.composerDictationSilenceSaved}
+					>
+						{silenceSavedLine}
+					</Text>
+				) : null}
+			</View>
+		);
+	/* What fills the room between ✕ and ✓/↑ while a take runs in place.
+	 * When stacked, `dictationPauseResume` sits OUTSIDE any `accessible` wrapper
+	 * so iOS VoiceOver, Android TalkBack, and Maestro focus it directly (D2/M3),
+	 * trailing beside ✓/↑ so ✕ stays isolated on the leading edge (D3). */
+	const dictationMiddle =
+		voice === null ? null : dictationStacked ? (
+			<View
+				className="min-w-0 flex-1 flex-row items-center justify-end gap-1"
+				style={{ minHeight: TOUCH_FLOOR }}
+			>
+				{dictationPauseResume}
+			</View>
+		) : (
+			<View
+				className="min-w-0 flex-1 flex-row items-center gap-2"
+				style={{ minHeight: TOUCH_FLOOR }}
+				/* Non-interactive status/meter/timer group ONLY — never wraps buttons. */
+				accessible
+				accessibilityLabel={
+					voice.phase === "recording"
+						? t("mobile.composer_input.voice.recording")
+						: voice.phase === "paused"
+							? t("mobile.composer_input.voice.paused")
+							: t("mobile.composer_input.voice.transcribing")
+				}
+				testID={SURFACE.composerDictationBar}
+			>
+				{dictationDot}
+				{dictationStatusHidden}
+				{voice.phase === "recording" ? (
+					<DictationMeter
+						meter={voice.meter}
+						testID={SURFACE.composerDictationMeter}
+					/>
+				) : (
+					<View className="flex-1" aria-hidden />
+				)}
+				{dictationClock}
+			</View>
+		);
+	const transcriptCollapsed =
+		longTranscript.visible &&
+		!transcriptExpanded &&
+		!focused &&
+		presentation.expanded &&
+		!shrunkPill;
+	const toggleLongTranscript = () => {
+		if (transcriptCollapsed) {
+			setTranscriptExpanded(true);
+			return;
+		}
+		setTranscriptExpanded(false);
+		/* Blur the hidden TextInput on collapse (`m3`) so keyboard focus never
+		 * stays trapped in an invisible field. */
+		if (focused) {
+			inputRef.current?.blur();
+			Keyboard.dismiss();
+			setFocused(false);
+		}
+	};
 	/* The lift. One keyboard source (`keyboard-frame.ts`); this subscription runs
 	 * in the native event itself, so the lift starts with the keyboard. iOS follows
 	 * the native frame/duration; safe-area clearance belongs OUTSIDE the shell.
@@ -1667,10 +1848,15 @@ export const Composer = ({
 	const dictationShowing =
 		voice !== null &&
 		micShown &&
-		dictationWarning === null &&
 		!dictationInPlace &&
-		(rowIsLive(voice.phase) || voice.outcomeVisible);
+		(rowIsLive(voice.phase) ||
+			(voice.outcomeVisible && dictationWarning === null));
 	const DICTATION_ROW_MARGIN_PX = 4;
+	const dictationLiveStripReserve = dictationStacked
+		? Math.round(
+				(silenceSavedLine !== null ? 48 : 28) * Math.max(1, effectiveScale),
+			)
+		: 0;
 	/* The vertical padding the root actually paints: `pt-1 pb-1` in the short-landscape
 	 *  form, and `pt-2` plus the inset-paying bottom padding everywhere else. The
 	 *  budget spends what the box paints. */
@@ -1735,7 +1921,7 @@ export const Composer = ({
 					composerPad,
 					dictationShowing
 						? dictationRowBox(effectiveScale) + DICTATION_ROW_MARGIN_PX
-						: 0,
+						: dictationLiveStripReserve,
 					noticePlan.rows * NOTICE_ROW_FLOOR,
 				);
 	const fieldMaxHeight = budget?.field;
@@ -1813,7 +1999,7 @@ export const Composer = ({
 	 *  key that missed it left the host reading a stale `composerBox.top`. Its
 	 *  HEIGHT is in the key too: a predictive bar or emoji keyboard changes the
 	 *  overlap while it stays visible (TestFlight 753). */
-	const measurementKey = `${measureKey}|${stripHeight}|${extrasHeight}|${effectiveScale}|${compact === null ? "tall" : "compact"}|${dictationShowing ? "dictation" : ""}|${keyboardVisible ? `keyboard:${keyboard.overlap}` : ""}`;
+	const measurementKey = `${measureKey}|${stripHeight}|${extrasHeight}|${effectiveScale}|${compact === null ? "tall" : "compact"}|${dictationShowing ? "dictation" : dictationStacked ? `stacked:${silenceSavedLine !== null ? "silence" : "live"}` : ""}|${transcriptCollapsed ? "collapsed" : "expanded"}|${keyboardVisible ? `keyboard:${keyboard.overlap}` : ""}`;
 	useEffect(() => {
 		/* `measurementKey` is READ here only to make it the dependency it is: the
 		 *  effect's whole purpose is to re-measure when the key changes (find bar,
@@ -2153,6 +2339,67 @@ export const Composer = ({
 				</View>
 			) : null}
 
+			{longTranscript.visible && presentation.expanded ? (
+				<View
+					className="mb-1 rounded-sm border border-hairline bg-surface"
+					testID={SURFACE.composerLongTranscriptCard}
+				>
+					<Pressable
+						accessibilityRole={ROLE.button}
+						accessibilityState={state({ expanded: !transcriptCollapsed })}
+						accessibilityLabel={`${t(
+							"mobile.composer_input.voice.long_transcript_summary",
+							{ count: longTranscript.wordCount },
+						)}, ${
+							transcriptCollapsed
+								? t("mobile.composer_input.voice.long_transcript_expand")
+								: t("mobile.composer_input.voice.long_transcript_collapse")
+						}`}
+						onPress={toggleLongTranscript}
+						className="px-3 py-2"
+						style={{ minHeight: TOUCH_FLOOR, minWidth: TOUCH_FLOOR }}
+						testID={CONTROL.composerLongTranscriptToggle}
+					>
+						<View className="flex-row flex-wrap items-center justify-between gap-2">
+							<View
+								className="min-w-0 flex-row items-center gap-2"
+								style={{ flexGrow: 1, flexShrink: 1, flexBasis: 140 }}
+							>
+								<FileText size={14} color={attachInk} aria-hidden />
+								<Text className="min-w-0 flex-1 text-meta font-medium text-ink">
+									{t("mobile.composer_input.voice.long_transcript_summary", {
+										count: longTranscript.wordCount,
+									})}
+								</Text>
+							</View>
+							<View
+								className="shrink-0 flex-row items-center justify-end gap-1 px-2"
+								style={{ minWidth: TOUCH_FLOOR }}
+							>
+								<Text className="text-meta font-medium text-accent">
+									{transcriptCollapsed
+										? t("mobile.composer_input.voice.long_transcript_expand")
+										: t("mobile.composer_input.voice.long_transcript_collapse")}
+								</Text>
+								{transcriptCollapsed ? (
+									<ChevronDown size={14} color={accentInk} aria-hidden />
+								) : (
+									<ChevronUp size={14} color={accentInk} aria-hidden />
+								)}
+							</View>
+						</View>
+						{transcriptCollapsed ? (
+							<Text
+								className="mt-1 text-body-sm text-ink-muted"
+								numberOfLines={1}
+							>
+								{longTranscript.preview}
+							</Text>
+						) : null}
+					</Pressable>
+				</View>
+			) : null}
+
 			{notice !== null ? (
 				<View className="pb-2 rounded-sm border border-success-border bg-success-wash px-3 py-2">
 					<Text
@@ -2428,6 +2675,7 @@ export const Composer = ({
 	 *  dock gets no touches on Android), so nothing about the layout changes. */
 	const clearDraftNow = () => {
 		if (!onClearDraft) return;
+		undoClearedDictatedRef.current = effectiveHasDictatedText;
 		setUndoClear(onRestoreDraft ? { text: draft, images } : null);
 		onClearDraft();
 		inputRef.current?.blur();
@@ -2436,6 +2684,8 @@ export const Composer = ({
 	};
 	const undoClearNow = () => {
 		if (!undoClear || !onRestoreDraft) return;
+		if (undoClearedDictatedRef.current) setDictatedInDraft(true);
+		undoClearedDictatedRef.current = false;
 		onRestoreDraft(undoClear.text, undoClear.images);
 		setUndoClear(null);
 		AccessibilityInfo.announceForAccessibility(
@@ -2527,7 +2777,9 @@ export const Composer = ({
 	 *  exactly what ✓ does read as a different action (design D2 / UX U4). It
 	 *  returns, dimmed, while transcribing so the slot does not blink twice. */
 	const mic =
-		voice === null || voice.phase === "recording" ? null : voice.micVisible ? (
+		voice === null ||
+		voice.phase === "recording" ||
+		voice.phase === "paused" ? null : voice.micVisible ? (
 			/* The voice mic: the relay says voice input can run here AND this build
 			 * can record (`voice.micVisible`). */
 			<IconButton
@@ -2810,13 +3062,13 @@ export const Composer = ({
 	const dictationRow =
 		voice !== null &&
 		micShown &&
-		dictationWarning === null &&
 		!dictationInPlace &&
-		(rowIsLive(voice.phase) || voice.outcomeVisible) ? (
+		(rowIsLive(voice.phase) ||
+			(voice.outcomeVisible && dictationWarning === null)) ? (
 			<View
 				className={
-					dictationLargeText
-						? "flex-col items-stretch justify-center gap-2"
+					dictationLargeText || silenceSavedLine !== null
+						? "flex-col items-stretch justify-center gap-1"
 						: "flex-row items-center gap-2"
 				}
 				style={{
@@ -2828,18 +3080,27 @@ export const Composer = ({
 				{dictationLargeText ? (
 					<>
 						{dictationStatus}
-						<View className="flex-row items-center gap-2">
-							{dictationDot}
-							{dictationControls}
-						</View>
+						{dictationLive ? (
+							<View className="flex-row items-center gap-2">
+								{dictationControls}
+							</View>
+						) : null}
 					</>
-				) : (
-					<>
-						{dictationDot}
-						{dictationStatus}
+				) : dictationLive ? (
+					<View className="flex-row items-center gap-2">
 						{dictationControls}
-					</>
+					</View>
+				) : (
+					dictationStatus
 				)}
+				{silenceSavedLine !== null ? (
+					<Text
+						className="text-meta text-ink-dim"
+						testID={SURFACE.composerDictationSilenceSaved}
+					>
+						{silenceSavedLine}
+					</Text>
+				) : null}
 			</View>
 		) : null;
 
@@ -2867,6 +3128,7 @@ export const Composer = ({
 
 	const main = (
 		<>
+			{dictationStacked && shrunkPill ? dictationLiveStrip : null}
 			{/* TWO ROWS IN FLOW, never pinned over each other (round 4, U1/U2/U3).
 			 *  A collapsed dock is ONE row — attach · field · trailing — and an
 			 *  expanded dock is the field's row plus the controls row, as normal
@@ -2880,13 +3142,17 @@ export const Composer = ({
 				/* At rest the row is `composerRestRow` (48, H5): the on-scale 4 pt
 				 *  padding is balanced against it, so the pill stays 56, and the
 				 *  row is CENTRED so iOS's 44 pt children split the slack 2/2
-				 *  (R1). Open, the field's row is the 44 pt ruler of the 112 sum. */
+				 *  (R1). Open, the field's row is the 44 pt ruler of the 112 sum,
+				 *  except when the Long Transcript Card collapses the field row
+				 *  to 0 so no 44 pt blank void sits under the card (D4). */
 				style={{
-					minHeight: presentation.expanded
-						? COMPOSER_FIELD_BOX
-						: shrunkPill
-							? composerPillRow(TOUCH_FLOOR, effectiveScale)
-							: composerRestRow(TOUCH_FLOOR),
+					minHeight: transcriptCollapsed
+						? 0
+						: presentation.expanded
+							? COMPOSER_FIELD_BOX
+							: shrunkPill
+								? composerPillRow(TOUCH_FLOOR, effectiveScale)
+								: composerRestRow(TOUCH_FLOOR),
 				}}
 			>
 				{presentation.expanded ? null : attachSlot}
@@ -2915,7 +3181,9 @@ export const Composer = ({
 											}
 										: null),
 								}
-							: undefined
+							: transcriptCollapsed
+								? { display: "none" as const }
+								: undefined
 					}
 				>
 					{/* Behind the field, never in front of a tap. */}
@@ -3093,6 +3361,9 @@ export const Composer = ({
 			</View>
 			{dictationRow}
 			{hiddenLine}
+			{dictationStacked && !shrunkPill && presentation.expanded
+				? dictationLiveStrip
+				: null}
 			{presentation.expanded ? (
 				<View
 					className={COMPOSER_CONTROLS_ROW}

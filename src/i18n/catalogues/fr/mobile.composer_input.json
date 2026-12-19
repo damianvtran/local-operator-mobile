@@ -34,5 +34,12 @@
 	"mobile.composer_input.draft_restored": "Brouillon restauré",
 	"mobile.composer_input.voice.degraded_short_clip": "Extrait court — inséré sans Voice Lock",
 	"mobile.composer_input.voice.degraded_not_ready": "Voice Lock n’est pas prêt — inséré sans filtrage",
-	"mobile.composer_input.voice.degraded_unverified": "Voice Lock n’a pas pu vérifier — inséré sans filtrage"
+	"mobile.composer_input.voice.degraded_unverified": "Voice Lock n’a pas pu vérifier — inséré sans filtrage",
+	"mobile.composer_input.voice.pause": "Mettre l’enregistrement en pause",
+	"mobile.composer_input.voice.resume": "Reprendre l’enregistrement",
+	"mobile.composer_input.voice.paused": "En pause",
+	"mobile.composer_input.voice.silence_saved": "{duration} de silence ignoré",
+	"mobile.composer_input.voice.long_transcript_summary": "{count, plural, one {Transcription vocale · # mot} many {Transcription vocale · # de mots} other {Transcription vocale · # mots}}",
+	"mobile.composer_input.voice.long_transcript_expand": "Développer",
+	"mobile.composer_input.voice.long_transcript_collapse": "Réduire"
 }

@@ -34,5 +34,12 @@
 	"mobile.composer_input.draft_restored": "Đã khôi phục bản nháp",
 	"mobile.composer_input.voice.degraded_short_clip": "Đoạn ngắn — đã chèn không qua Voice Lock",
 	"mobile.composer_input.voice.degraded_not_ready": "Voice Lock chưa sẵn sàng — đã chèn không lọc",
-	"mobile.composer_input.voice.degraded_unverified": "Voice Lock không thể xác minh — đã chèn không lọc"
+	"mobile.composer_input.voice.degraded_unverified": "Voice Lock không thể xác minh — đã chèn không lọc",
+	"mobile.composer_input.voice.pause": "Tạm dừng ghi âm",
+	"mobile.composer_input.voice.resume": "Tiếp tục ghi âm",
+	"mobile.composer_input.voice.paused": "Tạm dừng",
+	"mobile.composer_input.voice.silence_saved": "Đã bỏ qua {duration} im lặng",
+	"mobile.composer_input.voice.long_transcript_summary": "{count, plural, other {Bản ghi giọng nói · # từ}}",
+	"mobile.composer_input.voice.long_transcript_expand": "Mở rộng",
+	"mobile.composer_input.voice.long_transcript_collapse": "Thu gọn"
 }

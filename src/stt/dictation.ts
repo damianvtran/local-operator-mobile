@@ -25,15 +25,77 @@ export const MAX_RECORDING_MS = 120_000;
 
 /** Hoisted: matched once per append, but a literal in the body is recompiled. */
 const TRAILING_WHITESPACE = /\s$/;
+const WHITESPACE_RUN = /\s+/;
 
 /** The same bound in the unit expo-audio's `record({ forDuration })` takes. */
 export const MAX_RECORDING_SECONDS = MAX_RECORDING_MS / 1000;
 
-/** `m:ss` for the recording status row. */
+/** Segment rotation cadence for session-backed long dictation (30 s). */
+export const CHUNK_ROTATION_MS = 30_000;
+
+/** Segment rotation cadence in seconds for native recorder bounds. */
+export const CHUNK_ROTATION_SECONDS = CHUNK_ROTATION_MS / 1000;
+
+/** Hard safety cap for session-backed long dictation (4 hours). */
+export const MAX_SESSION_RECORDING_MS = 4 * 60 * 60 * 1000;
+
+/** Character threshold above which a dictated composer draft collapses into a
+ *  compact expandable summary card above the composer input. */
+export const LONG_TRANSCRIPT_COLLAPSE_CHARS = 2_000;
+
+/** `m:ss` under 1 hour, `h:mm:ss` at >= 1 hour. */
 export function formatDuration(seconds: number): string {
-	const safe = Math.max(0, Math.floor(seconds));
-	const minutes = Math.floor(safe / 60);
-	return `${minutes}:${String(safe % 60).padStart(2, "0")}`;
+	const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+	const hours = Math.floor(safe / 3600);
+	const minutes = Math.floor((safe % 3600) / 60);
+	const secs = safe % 60;
+	if (hours > 0) {
+		return `${hours}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+	}
+	return `${minutes}:${String(secs).padStart(2, "0")}`;
+}
+
+/** Alias of `formatDuration` for explicit long-recording duration call sites. */
+export const formatLongDuration = formatDuration;
+
+let cachedWordSegmenter: Intl.Segmenter | null | undefined;
+
+function getWordSegmenter(): Intl.Segmenter | null {
+	if (cachedWordSegmenter !== undefined) return cachedWordSegmenter;
+	if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+		cachedWordSegmenter = new Intl.Segmenter(undefined, {
+			granularity: "word",
+		});
+	} else {
+		cachedWordSegmenter = null;
+	}
+	return cachedWordSegmenter;
+}
+
+/** Word count for a transcript draft. Uses `Intl.Segmenter` (`granularity: "word"`,
+ *  counting `isWordLike` segments) when available so non-whitespace scripts such
+ *  as Chinese and Japanese report accurate word counts instead of 1, falling back
+ *  to whitespace splitting on runtimes without `Intl.Segmenter`. */
+export function countTranscriptWords(text: string): number {
+	const trimmed = text.trim();
+	if (trimmed === "") return 0;
+	const segmenter = getWordSegmenter();
+	if (segmenter !== null) {
+		let count = 0;
+		for (const segment of segmenter.segment(trimmed)) {
+			if (segment.isWordLike) count += 1;
+		}
+		return count;
+	}
+	return trimmed.split(WHITESPACE_RUN).length;
+}
+
+/** Whether a draft with dictated text exceeds the collapsible summary threshold. */
+export function isLongDictatedDraft(
+	draft: string,
+	hasDictatedText: boolean,
+): boolean {
+	return hasDictatedText && draft.length > LONG_TRANSCRIPT_COLLAPSE_CHARS;
 }
 
 /**

@@ -815,6 +815,14 @@ export interface SttCapability {
 	reason?: string;
 }
 
+/** Long voice transcription session capability (`POST /api/transcribe/sessions*`).
+ *  Optional and absent on older relays; absence reads as single-shot only. */
+export interface SttSessionsCapability {
+	available?: boolean;
+	max_chunk_bytes?: number;
+	chunk_rotation_s?: number;
+}
+
 export interface Capabilities {
 	human_unread?: number;
 	/** Original image bytes can be staged before a local prompt/steer. */
@@ -843,6 +851,9 @@ export interface Capabilities {
 	};
 	/** An older relay omits this whole object; absence reads as `available:false`. */
 	stt?: SttCapability;
+	/** Long voice transcription session routes (`/api/transcribe/sessions*`).
+	 *  Optional and never defaulted; absence means older relay (single-shot only). */
+	stt_sessions?: SttSessionsCapability;
 	/**
 	 * The tag routes' RELAY capability (`local-operator` PR #2625, v0.82.3),
 	 * deliberately not `features.session_tags`: that entry is core's build fact and

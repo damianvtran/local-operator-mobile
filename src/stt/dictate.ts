@@ -77,3 +77,15 @@ export async function dictate(
 	if (wire === null) return { kind: "failed", sentence: STT_COPY.retry };
 	return transcribeOutcome(wire.status, wire.text);
 }
+
+export {
+	CHUNK_MAX_TRANSIENT_RETRIES,
+	type ChunkedDictationCallbacks,
+	ChunkedDictationCoordinator,
+	type ChunkedDictationDeps,
+	type ChunkedDictationOptions,
+	type ChunkedFallbackInfo,
+	type ChunkedFinishResult,
+	type ChunkedSessionStats,
+	type ChunkedStartResult,
+} from "@/stt/session-dictate";

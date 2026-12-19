@@ -41,6 +41,35 @@ import { LEVEL_BARS } from "@/stt/levels";
 const FORCED: Record<string, DictationSnapshot> = {
 	starting: { phase: "starting", outcome: null, intent: "edit" },
 	recording: { phase: "recording", outcome: null, intent: "edit" },
+	"recording-chunked": {
+		phase: "recording",
+		outcome: null,
+		intent: "edit",
+		chunksCompleted: 2,
+		silenceSkippedSecs: 18,
+	},
+	"recording-chunked-hour": {
+		phase: "recording",
+		outcome: null,
+		intent: "edit",
+		chunksCompleted: 120,
+		silenceSkippedSecs: 84,
+	},
+	"recording-degraded": {
+		phase: "recording",
+		outcome: null,
+		intent: "edit",
+		chunksCompleted: 1,
+		degraded: true,
+	},
+	paused: { phase: "paused", outcome: null, intent: "edit" },
+	"paused-silence": {
+		phase: "paused",
+		outcome: null,
+		intent: "edit",
+		chunksCompleted: 4,
+		silenceSkippedSecs: 18,
+	},
 	transcribing: { phase: "transcribing", outcome: null, intent: "edit" },
 	added: { phase: "idle", outcome: "added", intent: "edit" },
 	"added-filtered": {
@@ -68,6 +97,23 @@ const FORCED: Record<string, DictationSnapshot> = {
 	unavailable: { phase: "idle", outcome: "unavailable", intent: "edit" },
 };
 
+const CHUNKED_HOOK_STATES = new Set([
+	"recording-chunked",
+	"recording-chunked-hour",
+	"recording-degraded",
+	"paused",
+	"paused-silence",
+]);
+
+const DEFAULT_HOOK_SECONDS: Record<string, number> = {
+	"recording-chunked": 142,
+	"recording-chunked-hour": 3734,
+	"recording-degraded": 75,
+	"paused-silence": 642,
+};
+
+const NON_NEGATIVE_INT = /^\d+$/;
+
 /**
  * The state a `lo-dictation` value names, or `null` for an absent/unknown value.
  *
@@ -82,15 +128,55 @@ export function dictationFromHook(
 	return FORCED[value] ?? null;
 }
 
+/** Whether a `lo-dictation` hook value forces session-backed chunked controls. */
+export function dictationChunkedFromHook(
+	value: string | null | undefined,
+): boolean {
+	return (
+		value !== null && value !== undefined && CHUNKED_HOOK_STATES.has(value)
+	);
+}
+
+/** Deterministic elapsed seconds for a forced capture state (or explicit
+ *  `lo-dictation-seconds=<int>` override so 3-bucket clocks like `1:02:14` can
+ *  be captured directly in web frames). */
+export function dictationSecondsFromHook(
+	value: string | null | undefined,
+	secondsOverride?: string | null,
+): number | null {
+	if (secondsOverride !== null && secondsOverride !== undefined) {
+		const trimmed = secondsOverride.trim();
+		if (NON_NEGATIVE_INT.test(trimmed)) {
+			const parsed = Number.parseInt(trimmed, 10);
+			if (Number.isSafeInteger(parsed) && parsed >= 0) return parsed;
+		}
+	}
+	if (value === null || value === undefined) return null;
+	return DEFAULT_HOOK_SECONDS[value] ?? null;
+}
+
 /** The `lo-dictation` value this page carries, or `null` when it is not a web page. */
 const hookValue = (): string | null => {
 	if (Platform.OS !== "web" || typeof location === "undefined") return null;
 	return new URLSearchParams(location.search).get("lo-dictation");
 };
 
+const hookSecondsValue = (): string | null => {
+	if (Platform.OS !== "web" || typeof location === "undefined") return null;
+	return new URLSearchParams(location.search).get("lo-dictation-seconds");
+};
+
 /** The state this page forces, or `null` when it forces none. */
 export const forcedDictation = (): DictationSnapshot | null =>
 	dictationFromHook(hookValue());
+
+/** Whether the forced capture state enables chunked Pause/Resume controls. */
+export const forcedDictationChunked = (): boolean =>
+	dictationChunkedFromHook(hookValue());
+
+/** Forced elapsed seconds for web captures, or `null` when live timer governs. */
+export const forcedDictationSeconds = (): number | null =>
+	dictationSecondsFromHook(hookValue(), hookSecondsValue());
 
 /**
  * A deterministic level history for the meter, so a `recording` frame shows PEAKS

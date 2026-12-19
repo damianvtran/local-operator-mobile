@@ -33,8 +33,14 @@
  *  and the native recorder are awaited, so a hold that has not yet opened the
  *  microphone is not silent (see `use-dictation.ts`'s note on the press path). */
 import { t } from "@/i18n";
+import { formatDuration } from "@/stt/dictation";
 
-export type DictationPhase = "idle" | "starting" | "recording" | "transcribing";
+export type DictationPhase =
+	| "idle"
+	| "starting"
+	| "recording"
+	| "paused"
+	| "transcribing";
 
 /** The one-line outcome the polite status row announces once a dictation has
  *  ended. `null` is "nothing to say" — a TRANSCRIPTION failure carries its own
@@ -70,10 +76,21 @@ export interface DictationSnapshot {
 	/** The resting sentence, once the machine is idle again. */
 	outcome: DictationOutcome | null;
 	intent: DictationIntent;
-	/** Reason-specific notice copy for `added-degraded` (e.g. short clip vs.
-	 *  profile not ready vs. verifier unavailable). Omitted for every other
-	 *  state; falls back to the localized `degraded_unverified` notice. */
+	/** Reason-specific notice copy for `added-degraded` (or live degraded
+	 *  chunked sessions, e.g. short clip vs. profile not ready vs. verifier
+	 *  unavailable). Omitted for every other state; falls back to the localized
+	 *  `degraded_unverified` notice. */
 	degradedWarning?: string;
+	/** Optional cumulative seconds of silence skipped by server-side VAD during a
+	 *  chunked session. Absent on single-shot takes and resting snapshots. */
+	silenceSkippedSecs?: number;
+	/** Optional count of chunk uploads settled during a chunked session. */
+	chunksCompleted?: number;
+	/** True once any settled chunk in a live take triggered Voice Lock attended
+	 *  `degraded_passthrough`, so the visible warning banner surfaces immediately
+	 *  while still live (`recording`/`paused`) and survives cancel/failure after
+	 *  unfiltered text already landed in the draft (RFC §10.1). */
+	degraded?: boolean;
 }
 
 export const IDLE_DICTATION: DictationSnapshot = {
@@ -91,6 +108,10 @@ export const IDLE_DICTATION: DictationSnapshot = {
 export type DictationEffect =
 	/** Ask for the microphone and start a native recording. */
 	| "open-mic"
+	/** Pause an active chunked recording (flushing the current segment). */
+	| "pause-recording"
+	/** Resume a paused chunked recording with a fresh native segment. */
+	| "resume-recording"
 	/** Stop the recorder and upload it. */
 	| "stop-and-transcribe"
 	/** Stop the recorder and delete the file, sending nothing. */
@@ -107,6 +128,18 @@ export type DictationEvent =
 	 *  otherwise the permission could not be asked or the recorder did not start —
 	 *  a different sentence, because only the first is fixed in Settings. */
 	| { type: "mic-refused"; blocked: boolean }
+	/** Pause a live chunked recording without finishing the session. */
+	| { type: "pause" }
+	/** Resume a paused chunked recording. */
+	| { type: "resume" }
+	/** Update live session metrics (silence skipped, chunks completed, degraded warning). */
+	| {
+			type: "session-metrics";
+			silenceSkippedSecs?: number;
+			chunksCompleted?: number;
+			degraded?: boolean;
+			degradedWarning?: string;
+	  }
 	/** Stop the recording and transcribe it — the button, or the 120 s cap. `send`
 	 *  is ↑: transcribe, then send the draft with the words as one message. */
 	| { type: "stop"; send?: boolean }
@@ -150,8 +183,12 @@ export interface DictationTransition {
 	effects: DictationEffect[];
 }
 
-/** The states in which a dictation is live and can therefore be cancelled. */
-const live = (phase: DictationPhase): boolean => phase !== "idle";
+/** The states in which a dictation is live and can therefore be cancelled.
+ *  `paused` IS live: a send cancels a paused dictation and announces the loss,
+ *  and the dock stays pinned in its dictation slots while paused. */
+export const isLivePhase = (phase: DictationPhase): boolean => phase !== "idle";
+
+const live = isLivePhase;
 
 /**
  * Whether a mic press may START a recording.
@@ -183,7 +220,7 @@ export const pressRoute = (input: {
 	phase: DictationPhase;
 	micSetup: boolean;
 }): "finish" | "setup" | "start" =>
-	input.phase === "recording"
+	input.phase === "recording" || input.phase === "paused"
 		? "finish"
 		: input.phase === "idle" && input.micSetup
 			? "setup"
@@ -234,10 +271,48 @@ export function reduceDictation(
 					}
 				: { state, effects: [] };
 
-		case "stop":
+		case "pause":
 			return phase === "recording"
 				? {
+						state: { ...state, phase: "paused" },
+						effects: ["pause-recording"],
+					}
+				: { state, effects: [] };
+
+		case "resume":
+			return phase === "paused"
+				? {
+						state: { ...state, phase: "recording" },
+						effects: ["resume-recording"],
+					}
+				: { state, effects: [] };
+
+		case "session-metrics": {
+			if (!live(phase)) return { state, effects: [] };
+			const next: DictationSnapshot = { ...state };
+			if (event.silenceSkippedSecs !== undefined) {
+				next.silenceSkippedSecs = event.silenceSkippedSecs;
+			}
+			if (event.chunksCompleted !== undefined) {
+				next.chunksCompleted = event.chunksCompleted;
+			}
+			if (event.degraded === true) {
+				next.degraded = true;
+				if (
+					event.degradedWarning !== undefined &&
+					event.degradedWarning.trim() !== ""
+				) {
+					next.degradedWarning = event.degradedWarning;
+				}
+			}
+			return { state: next, effects: [] };
+		}
+
+		case "stop":
+			return phase === "recording" || phase === "paused"
+				? {
 						state: {
+							...state,
 							phase: "transcribing",
 							outcome: null,
 							intent: event.send === true ? "send" : "edit",
@@ -247,7 +322,9 @@ export function reduceDictation(
 				: { state, effects: [] };
 
 		case "send-intent":
-			return phase === "recording" || phase === "transcribing"
+			return phase === "recording" ||
+				phase === "paused" ||
+				phase === "transcribing"
 				? { state: { ...state, intent: "send" }, effects: [] }
 				: { state, effects: [] };
 
@@ -260,30 +337,56 @@ export function reduceDictation(
 				? { state: IDLE_DICTATION, effects: [] }
 				: { state, effects: [] };
 
-		case "settle":
+		case "settle": {
 			if (phase !== "transcribing") return { state, effects: [] };
+			const outcome =
+				event.outcome === null && state.degraded
+					? "added-degraded"
+					: event.outcome;
+			const warning =
+				outcome === "added-degraded"
+					? event.degradedWarning !== undefined &&
+						event.degradedWarning.trim() !== ""
+						? event.degradedWarning
+						: state.degradedWarning !== undefined &&
+								state.degradedWarning.trim() !== ""
+							? state.degradedWarning
+							: undefined
+					: undefined;
 			return {
 				state: {
 					phase: "idle",
-					outcome: event.outcome,
+					outcome,
 					intent: "edit",
-					...(event.outcome === "added-degraded" &&
-					event.degradedWarning !== undefined &&
-					event.degradedWarning.trim() !== ""
-						? { degradedWarning: event.degradedWarning }
-						: {}),
+					...(warning !== undefined ? { degradedWarning: warning } : {}),
 				},
 				effects: [],
 			};
+		}
 
 		case "cancel": {
 			if (!live(phase)) return { state: IDLE_DICTATION, effects: [] };
 			/* No request on this path, ever: a recording is discarded, and a
 			 * transcription already on the wire is aborted rather than awaited. The
-			 * cancelled outcome is deliberately `null` — the reader's own discard
-			 * needs no announcement. */
+			 * cancelled outcome is normally `null` (the reader's own discard needs
+			 * no announcement), EXCEPT when unfiltered `degraded_passthrough` text
+			 * already landed in the draft during an earlier chunk — the warning
+			 * banner must stay visible until the reader edits or sends (RFC §10.1). */
+			const warning =
+				state.degraded &&
+				state.degradedWarning !== undefined &&
+				state.degradedWarning.trim() !== ""
+					? state.degradedWarning
+					: undefined;
 			return {
-				state: IDLE_DICTATION,
+				state: state.degraded
+					? {
+							phase: "idle",
+							outcome: "added-degraded",
+							intent: "edit",
+							...(warning !== undefined ? { degradedWarning: warning } : {}),
+						}
+					: IDLE_DICTATION,
 				effects:
 					phase === "transcribing" ? ["abort-request"] : ["discard-recording"],
 			};
@@ -386,6 +489,11 @@ export const outcomeLineVisible = (state: DictationSnapshot): boolean =>
 	state.outcome !== null &&
 	OUTCOME_LINE[state.outcome].visible;
 
+const resolvedDegradedWarning = (state: DictationSnapshot): string =>
+	state.degradedWarning !== undefined && state.degradedWarning.trim() !== ""
+		? state.degradedWarning
+		: t("mobile.composer_input.voice.degraded_unverified");
+
 /**
  * The visible warning banner line for a degraded Voice Lock passthrough, or
  * `null` for every other state. Rendered above the composer draft field so an
@@ -394,10 +502,9 @@ export const outcomeLineVisible = (state: DictationSnapshot): boolean =>
 export const dictationWarningLine = (
 	state: DictationSnapshot,
 ): string | null =>
-	state.phase === "idle" && state.outcome === "added-degraded"
-		? state.degradedWarning !== undefined && state.degradedWarning.trim() !== ""
-			? state.degradedWarning
-			: t("mobile.composer_input.voice.degraded_unverified")
+	(state.phase === "idle" && state.outcome === "added-degraded") ||
+	(live(state.phase) && state.degraded === true)
+		? resolvedDegradedWarning(state)
 		: null;
 
 /**
@@ -409,21 +516,44 @@ export const dictationWarningLine = (
  * perceive. The empty string is the only "nothing" and it is reserved for a resting
  * machine with no outcome.
  */
+/** Subtle silence-skipped status copy when server-side VAD has skipped at least
+ *  5 seconds of silence, else `null`. */
+export const SILENCE_SAVED_THRESHOLD_SECS = 5;
+
+export const dictationSilenceSavedLine = (
+	silenceSkippedSecs: number | undefined,
+): string | null => {
+	if (
+		silenceSkippedSecs === undefined ||
+		!Number.isFinite(silenceSkippedSecs) ||
+		silenceSkippedSecs < SILENCE_SAVED_THRESHOLD_SECS
+	) {
+		return null;
+	}
+	return t("mobile.composer_input.voice.silence_saved", {
+		duration: formatDuration(silenceSkippedSecs),
+	});
+};
+
+/** Discrete phase and outcome announcements for the polite `role="status"`
+ *  live region. Incremental `silenceSkippedSecs` ticks are deliberately excluded
+ *  so screen readers are never interrupted every 30 s while the microphone is
+ *  live; visible silence-saved feedback renders separately via
+ *  `dictationSilenceSavedLine`. */
 export const dictationStatusLine = (state: DictationSnapshot): string => {
 	switch (state.phase) {
 		case "starting":
 			return "Starting voice input";
 		case "recording":
-			return "Recording";
+			return t("mobile.composer_input.voice.recording");
+		case "paused":
+			return t("mobile.composer_input.voice.paused");
 		case "transcribing":
 			return "Transcribing";
 		case "idle":
 			if (state.outcome === null) return "";
 			if (state.outcome === "added-degraded") {
-				return state.degradedWarning !== undefined &&
-					state.degradedWarning.trim() !== ""
-					? state.degradedWarning
-					: t("mobile.composer_input.voice.degraded_unverified");
+				return resolvedDegradedWarning(state);
 			}
 			/* The set-up line is catalogue copy (it is new, and new copy ships in
 			 * every locale); the three design §2.5 lines above predate the runtime
@@ -437,7 +567,7 @@ export const dictationStatusLine = (state: DictationSnapshot): string => {
 /** The mic's accessible name per state. The control MORPHS, so a label that named
  *  only "record" would lie once it is the control that stops. */
 export const micLabel = (phase: DictationPhase): string =>
-	phase === "recording"
+	phase === "recording" || phase === "paused"
 		? "Finish and transcribe"
 		: phase === "transcribing"
 			? "Transcribing"
@@ -450,5 +580,8 @@ export const MIC_HINT: Record<DictationPhase, string | undefined> = {
 	idle: "Record a voice message to append to the draft",
 	starting: "Waiting for the microphone",
 	recording: "Stops the recording and transcribes it",
+	get paused() {
+		return t("mobile.composer_input.voice.finish");
+	},
 	transcribing: undefined,
 };

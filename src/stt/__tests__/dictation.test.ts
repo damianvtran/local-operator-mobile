@@ -15,11 +15,18 @@ import { describe, expect, it } from "vitest";
 import {
 	annotationForSend,
 	applyEdit,
+	CHUNK_ROTATION_MS,
 	computeEdit,
+	countTranscriptWords,
 	type DictationProvenance,
 	emptyProvenance,
 	formatDuration,
+	formatLongDuration,
+	isLongDictatedDraft,
 	joinDraft,
+	LONG_TRANSCRIPT_COLLAPSE_CHARS,
+	MAX_RECORDING_MS,
+	MAX_SESSION_RECORDING_MS,
 	noteDictation,
 	resetOnEmptyDraft,
 	resetOnSessionSwitch,
@@ -170,5 +177,43 @@ describe("formatDuration", () => {
 		expect(formatDuration(9)).toBe("0:09");
 		expect(formatDuration(120)).toBe("2:00");
 		expect(formatDuration(-3)).toBe("0:00");
+	});
+
+	it("switches cleanly from m:ss under 1h to h:mm:ss at >= 1h", () => {
+		expect(formatDuration(3599)).toBe("59:59");
+		expect(formatDuration(3600)).toBe("1:00:00");
+		expect(formatDuration(3661)).toBe("1:01:01");
+		expect(formatLongDuration(7325)).toBe("2:02:05");
+	});
+});
+
+describe("long dictation bounds and word helpers", () => {
+	it("keeps legacy 120s single-shot bound alongside 30s rotation, 4h session cap, and 2,000-char collapse threshold", () => {
+		expect(MAX_RECORDING_MS).toBe(120_000);
+		expect(CHUNK_ROTATION_MS).toBe(30_000);
+		expect(MAX_SESSION_RECORDING_MS).toBe(4 * 60 * 60 * 1000);
+		expect(LONG_TRANSCRIPT_COLLAPSE_CHARS).toBe(2_000);
+	});
+
+	it("counts words (including CJK scripts without spaces) and gates long-transcript collapse on >2,000 chars with dictated text", () => {
+		expect(countTranscriptWords("")).toBe(0);
+		expect(countTranscriptWords("   \n\t ")).toBe(0);
+		expect(countTranscriptWords("one  two\nthree")).toBe(3);
+		// CJK transcripts without whitespace must report accurate word counts, never 1 (D9).
+		expect(
+			countTranscriptWords("你好世界，今天我们开会讨论路线图。"),
+		).toBeGreaterThan(3);
+		expect(
+			countTranscriptWords("今日はロードマップについて話し合います。"),
+		).toBeGreaterThan(3);
+		expect(
+			countTranscriptWords("Roadmap 路线图 Q4 讨论"),
+		).toBeGreaterThanOrEqual(4);
+
+		const atLimit = "a".repeat(LONG_TRANSCRIPT_COLLAPSE_CHARS);
+		const overLimit = "a".repeat(LONG_TRANSCRIPT_COLLAPSE_CHARS + 1);
+		expect(isLongDictatedDraft(atLimit, true)).toBe(false);
+		expect(isLongDictatedDraft(overLimit, false)).toBe(false);
+		expect(isLongDictatedDraft(overLimit, true)).toBe(true);
 	});
 });

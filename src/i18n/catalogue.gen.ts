@@ -395,12 +395,19 @@ export type CatalogueKey =
 	| "mobile.composer_input.voice.degraded_unverified"
 	| "mobile.composer_input.voice.discard"
 	| "mobile.composer_input.voice.finish"
+	| "mobile.composer_input.voice.long_transcript_collapse"
+	| "mobile.composer_input.voice.long_transcript_expand"
+	| "mobile.composer_input.voice.long_transcript_summary"
 	| "mobile.composer_input.voice.mic_setup"
 	| "mobile.composer_input.voice.mic_setup_hint"
+	| "mobile.composer_input.voice.pause"
+	| "mobile.composer_input.voice.paused"
 	| "mobile.composer_input.voice.recording"
+	| "mobile.composer_input.voice.resume"
 	| "mobile.composer_input.voice.send_now"
 	| "mobile.composer_input.voice.sending"
 	| "mobile.composer_input.voice.setup_needed"
+	| "mobile.composer_input.voice.silence_saved"
 	| "mobile.composer_input.voice.transcribing"
 	| "mobile.computers.account_help"
 	| "mobile.computers.account_mismatch"
@@ -2320,9 +2327,14 @@ export type NoParamKey =
 	| "mobile.composer_input.voice.degraded_unverified"
 	| "mobile.composer_input.voice.discard"
 	| "mobile.composer_input.voice.finish"
+	| "mobile.composer_input.voice.long_transcript_collapse"
+	| "mobile.composer_input.voice.long_transcript_expand"
 	| "mobile.composer_input.voice.mic_setup"
 	| "mobile.composer_input.voice.mic_setup_hint"
+	| "mobile.composer_input.voice.pause"
+	| "mobile.composer_input.voice.paused"
 	| "mobile.composer_input.voice.recording"
+	| "mobile.composer_input.voice.resume"
 	| "mobile.composer_input.voice.send_now"
 	| "mobile.composer_input.voice.sending"
 	| "mobile.composer_input.voice.setup_needed"
@@ -3975,12 +3987,19 @@ export type MessageParams = {
 	"mobile.composer_input.voice.degraded_unverified": NoParams;
 	"mobile.composer_input.voice.discard": NoParams;
 	"mobile.composer_input.voice.finish": NoParams;
+	"mobile.composer_input.voice.long_transcript_collapse": NoParams;
+	"mobile.composer_input.voice.long_transcript_expand": NoParams;
+	"mobile.composer_input.voice.long_transcript_summary": { count: number };
 	"mobile.composer_input.voice.mic_setup": NoParams;
 	"mobile.composer_input.voice.mic_setup_hint": NoParams;
+	"mobile.composer_input.voice.pause": NoParams;
+	"mobile.composer_input.voice.paused": NoParams;
 	"mobile.composer_input.voice.recording": NoParams;
+	"mobile.composer_input.voice.resume": NoParams;
 	"mobile.composer_input.voice.send_now": NoParams;
 	"mobile.composer_input.voice.sending": NoParams;
 	"mobile.composer_input.voice.setup_needed": NoParams;
+	"mobile.composer_input.voice.silence_saved": { duration: string | number };
 	"mobile.composer_input.voice.transcribing": NoParams;
 	"mobile.computers.account_help": NoParams;
 	"mobile.computers.account_mismatch": NoParams;
@@ -5978,12 +5997,19 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.composer_input.voice.degraded_unverified": "Voice Lock couldn’t verify — inserted without filtering",
 	"mobile.composer_input.voice.discard": "Discard voice input",
 	"mobile.composer_input.voice.finish": "Finish and transcribe",
+	"mobile.composer_input.voice.long_transcript_collapse": "Collapse",
+	"mobile.composer_input.voice.long_transcript_expand": "Expand",
+	"mobile.composer_input.voice.long_transcript_summary": "{count, plural, one {Voice transcript · # word} other {Voice transcript · # words}}",
 	"mobile.composer_input.voice.mic_setup": "Voice input isn’t set up",
 	"mobile.composer_input.voice.mic_setup_hint": "Explains how to turn on voice input",
+	"mobile.composer_input.voice.pause": "Pause recording",
+	"mobile.composer_input.voice.paused": "Paused",
 	"mobile.composer_input.voice.recording": "Recording",
+	"mobile.composer_input.voice.resume": "Resume recording",
 	"mobile.composer_input.voice.send_now": "Finish and send",
 	"mobile.composer_input.voice.sending": "Transcribing, then sending",
 	"mobile.composer_input.voice.setup_needed": "Set up speech-to-text on your computer.",
+	"mobile.composer_input.voice.silence_saved": "{duration} silence skipped",
 	"mobile.composer_input.voice.transcribing": "Transcribing",
 	"mobile.computers.account_help": "Sign in with the account that owns it. If it was removed, choose another computer.",
 	"mobile.computers.account_mismatch": "This computer belongs to another Radient account, or was removed.",
@@ -7966,12 +7992,19 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.composer_input.voice.degraded_unverified": { role: "status", note: "Calm pre-insertion warning banner above the message draft when Voice Lock could not complete speaker verification (or for an unknown reason) and dictated text was inserted into the draft without speaker filtering. Keep 'Voice Lock' verbatim in Latin script as the product feature name. Concise fragment, calm and factual; no final full stop." },
 	"mobile.composer_input.voice.discard": { role: "button", note: "Accessible name of the ✕ in the recording row: throws the recording away and sends nothing. Distinct from finishing. No final full stop." },
 	"mobile.composer_input.voice.finish": { role: "button", note: "Accessible name of the ✓ in the recording row: stops recording and transcribes it into the draft. No final full stop." },
+	"mobile.composer_input.voice.long_transcript_collapse": { role: "button", note: "Button label on the expanded long-transcript card above the composer input: folds the long transcript back into a compact summary card. One word where the language allows; no final full stop." },
+	"mobile.composer_input.voice.long_transcript_expand": { role: "button", note: "Button label on the collapsed long-transcript card above the composer input: expands the full editable transcript text. One word where the language allows; no final full stop." },
+	"mobile.composer_input.voice.long_transcript_summary": { role: "meta", note: "Header label on the collapsible card shown above the composer input when a dictated draft exceeds 2,000 characters. Shows the word count so long meeting transcripts stay readable on a phone. Keep concise; no final full stop." },
 	"mobile.composer_input.voice.mic_setup": { role: "button", note: "Accessible name of the composer's mic when the computer has no speech-to-text configured. Screen readers only; no final full stop." },
 	"mobile.composer_input.voice.mic_setup_hint": { role: "button", note: "Accessibility hint for the mic in its not-set-up state: what a tap does (shows how to turn voice input on). No final full stop." },
+	"mobile.composer_input.voice.pause": { role: "button", note: "Accessible name of the pause button in the live dictation bar: pauses recording without losing already-captured speech so the reader can resume later. No final full stop." },
+	"mobile.composer_input.voice.paused": { role: "status", note: "Short status label in the dictation bar while a long voice recording is paused. Announced to screen readers and shown beside the timer. Keep to one word where the language allows; no final full stop." },
 	"mobile.composer_input.voice.recording": { role: "status", note: "Accessible label of the waveform and clock group while a voice take is recording. Read by screen readers; not drawn as a word. No final full stop." },
+	"mobile.composer_input.voice.resume": { role: "button", note: "Accessible name of the resume button in the paused dictation bar: resumes recording into the same voice dictation session. No final full stop." },
 	"mobile.composer_input.voice.send_now": { role: "button", note: "Accessible name of the ↑ shown while recording: stops the recording, transcribes it and sends the draft with the words as one message. No final full stop." },
 	"mobile.composer_input.voice.sending": { role: "status", note: "Accessible name of the ↑ after it was pressed, while the words are transcribed before the message is sent. Not pressable. No final full stop." },
 	"mobile.composer_input.voice.setup_needed": { role: "status", note: "Status line under the composer after the reader taps the mic on a computer with no speech-to-text configured. Transcription runs on the computer, so the fix is there, not on the phone. Keep it short: it must fit two lines beside nothing at 320 pt and 200 % text. Full sentence with final full stop." },
+	"mobile.composer_input.voice.silence_saved": { role: "status", note: "Subtle status hint during a long voice dictation when server-side voice activity detection has skipped at least 5 seconds of silence. {duration} is a formatted duration such as 0:12 or 1:05. Keep concise; no final full stop." },
 	"mobile.composer_input.voice.transcribing": { role: "status", note: "Accessible label of the group shown while a voice take is being turned into text. Read by screen readers; not drawn as a word. No final full stop." },
 	"mobile.computers.account_help": { role: "help", note: "Tunnel connection failure or protected reachability. App response-contract failures stay in-app; only explicit billing/disabled/harness server refusals direct the reader to a concrete console setting. Account404 cannot distinguish another owner from a deleted record; never invent device approval. Technical class names are redacted support data, not translated." },
 	"mobile.computers.account_mismatch": { role: "heading", note: "Tunnel connection failure or protected reachability. App response-contract failures stay in-app; only explicit billing/disabled/harness server refusals direct the reader to a concrete console setting. Account404 cannot distinguish another owner from a deleted record; never invent device approval. Technical class names are redacted support data, not translated." },
@@ -9968,12 +10001,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.degraded_unverified": "Voice Lock no pudo verificar — insertado sin filtrar",
 		"mobile.composer_input.voice.discard": "Descartar la entrada de voz",
 		"mobile.composer_input.voice.finish": "Terminar y transcribir",
+		"mobile.composer_input.voice.long_transcript_collapse": "Contraer",
+		"mobile.composer_input.voice.long_transcript_expand": "Expandir",
+		"mobile.composer_input.voice.long_transcript_summary": "{count, plural, one {Transcripción de voz · # palabra} many {Transcripción de voz · # de palabras} other {Transcripción de voz · # palabras}}",
 		"mobile.composer_input.voice.mic_setup": "La entrada de voz no está configurada",
 		"mobile.composer_input.voice.mic_setup_hint": "Explica cómo activar la entrada de voz",
+		"mobile.composer_input.voice.pause": "Pausar grabación",
+		"mobile.composer_input.voice.paused": "En pausa",
 		"mobile.composer_input.voice.recording": "Grabando",
+		"mobile.composer_input.voice.resume": "Reanudar grabación",
 		"mobile.composer_input.voice.send_now": "Terminar y enviar",
 		"mobile.composer_input.voice.sending": "Transcribiendo y enviando",
 		"mobile.composer_input.voice.setup_needed": "Configura la conversión de voz a texto en tu máquina.",
+		"mobile.composer_input.voice.silence_saved": "{duration} de silencio omitido",
 		"mobile.composer_input.voice.transcribing": "Transcribiendo",
 		"mobile.computers.account_help": "Inicia sesión con la cuenta propietaria. Si se eliminó, elige otra máquina.",
 		"mobile.computers.account_mismatch": "Esta máquina pertenece a otra cuenta de Radient o se ha eliminado.",
@@ -11954,12 +11994,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.degraded_unverified": "Voice Lock n’a pas pu vérifier — inséré sans filtrage",
 		"mobile.composer_input.voice.discard": "Supprimer la saisie vocale",
 		"mobile.composer_input.voice.finish": "Terminer et transcrire",
+		"mobile.composer_input.voice.long_transcript_collapse": "Réduire",
+		"mobile.composer_input.voice.long_transcript_expand": "Développer",
+		"mobile.composer_input.voice.long_transcript_summary": "{count, plural, one {Transcription vocale · # mot} many {Transcription vocale · # de mots} other {Transcription vocale · # mots}}",
 		"mobile.composer_input.voice.mic_setup": "La saisie vocale n’est pas configurée",
 		"mobile.composer_input.voice.mic_setup_hint": "Explique comment activer la saisie vocale",
+		"mobile.composer_input.voice.pause": "Mettre l’enregistrement en pause",
+		"mobile.composer_input.voice.paused": "En pause",
 		"mobile.composer_input.voice.recording": "Enregistrement",
+		"mobile.composer_input.voice.resume": "Reprendre l’enregistrement",
 		"mobile.composer_input.voice.send_now": "Terminer et envoyer",
 		"mobile.composer_input.voice.sending": "Transcription puis envoi",
 		"mobile.composer_input.voice.setup_needed": "Configurez la reconnaissance vocale sur votre ordinateur.",
+		"mobile.composer_input.voice.silence_saved": "{duration} de silence ignoré",
 		"mobile.composer_input.voice.transcribing": "Transcription",
 		"mobile.computers.account_help": "Connectez-vous avec le compte propriétaire. S’il a été supprimé, choisissez un autre ordinateur.",
 		"mobile.computers.account_mismatch": "Cet ordinateur appartient à un autre compte Radient ou a été supprimé.",
@@ -13940,12 +13987,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.degraded_unverified": "Voice Lock सत्यापित नहीं कर सका — फ़िल्टरिंग के बिना जोड़ा गया",
 		"mobile.composer_input.voice.discard": "वॉइस इनपुट हटाएँ",
 		"mobile.composer_input.voice.finish": "पूरा करें और लिखें",
+		"mobile.composer_input.voice.long_transcript_collapse": "समेटें",
+		"mobile.composer_input.voice.long_transcript_expand": "फैलाएँ",
+		"mobile.composer_input.voice.long_transcript_summary": "{count, plural, one {वॉइस ट्रांसक्रिप्ट · # शब्द} other {वॉइस ट्रांसक्रिप्ट · # शब्द}}",
 		"mobile.composer_input.voice.mic_setup": "वॉइस इनपुट सेट नहीं है",
 		"mobile.composer_input.voice.mic_setup_hint": "वॉइस इनपुट चालू करने का तरीका बताता है",
+		"mobile.composer_input.voice.pause": "रिकॉर्डिंग पॉज़ करें",
+		"mobile.composer_input.voice.paused": "रुका हुआ",
 		"mobile.composer_input.voice.recording": "रिकॉर्डिंग हो रही है",
+		"mobile.composer_input.voice.resume": "रिकॉर्डिंग जारी रखें",
 		"mobile.composer_input.voice.send_now": "पूरा करें और भेजें",
 		"mobile.composer_input.voice.sending": "लिखकर भेजा जा रहा है",
 		"mobile.composer_input.voice.setup_needed": "अपने कंप्यूटर पर स्पीच-टू-टेक्स्ट सेट करें।",
+		"mobile.composer_input.voice.silence_saved": "{duration} का शांत हिस्सा छोड़ा गया",
 		"mobile.composer_input.voice.transcribing": "लिखा जा रहा है",
 		"mobile.computers.account_help": "इसके मालिक के खाते से साइन इन करें। अगर इसे हटा दिया गया है, तो दूसरा कंप्यूटर चुनें।",
 		"mobile.computers.account_mismatch": "यह कंप्यूटर किसी दूसरे Radient खाते का है या हटा दिया गया है।",
@@ -15926,12 +15980,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.degraded_unverified": "Voice Lock не смог проверить — вставлено без фильтрации",
 		"mobile.composer_input.voice.discard": "Отменить голосовой ввод",
 		"mobile.composer_input.voice.finish": "Завершить и расшифровать",
+		"mobile.composer_input.voice.long_transcript_collapse": "Свернуть",
+		"mobile.composer_input.voice.long_transcript_expand": "Развернуть",
+		"mobile.composer_input.voice.long_transcript_summary": "{count, plural, one {Голосовой транскрипт · # слово} few {Голосовой транскрипт · # слова} many {Голосовой транскрипт · # слов} other {Голосовой транскрипт · # слова}}",
 		"mobile.composer_input.voice.mic_setup": "Голосовой ввод не настроен",
 		"mobile.composer_input.voice.mic_setup_hint": "Объясняет, как включить голосовой ввод",
+		"mobile.composer_input.voice.pause": "Приостановить запись",
+		"mobile.composer_input.voice.paused": "Пауза",
 		"mobile.composer_input.voice.recording": "Запись",
+		"mobile.composer_input.voice.resume": "Возобновить запись",
 		"mobile.composer_input.voice.send_now": "Завершить и отправить",
 		"mobile.composer_input.voice.sending": "Расшифровка и отправка",
 		"mobile.composer_input.voice.setup_needed": "Настройте распознавание речи на компьютере.",
+		"mobile.composer_input.voice.silence_saved": "Пропущено {duration} тишины",
 		"mobile.composer_input.voice.transcribing": "Расшифровка",
 		"mobile.computers.account_help": "Войдите в аккаунт владельца. Если компьютер удалён, выберите другой.",
 		"mobile.computers.account_mismatch": "Этот компьютер принадлежит другому аккаунту Radient или был удалён.",
@@ -17912,12 +17973,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.degraded_unverified": "Voice Lock تصدیق نہیں کر سکا — فلٹر کیے بغیر درج کیا گیا",
 		"mobile.composer_input.voice.discard": "آواز کا ان پٹ مسترد کریں",
 		"mobile.composer_input.voice.finish": "ختم کریں اور تحریر کریں",
+		"mobile.composer_input.voice.long_transcript_collapse": "سمیٹیں",
+		"mobile.composer_input.voice.long_transcript_expand": "پھیلائیں",
+		"mobile.composer_input.voice.long_transcript_summary": "{count, plural, one {وائس ٹرانسکرپٹ · # لفظ} other {وائس ٹرانسکرپٹ · # الفاظ}}",
 		"mobile.composer_input.voice.mic_setup": "آواز سے ان پٹ سیٹ اپ نہیں ہے",
 		"mobile.composer_input.voice.mic_setup_hint": "آواز سے ان پٹ آن کرنے کا طریقہ بتاتا ہے",
+		"mobile.composer_input.voice.pause": "ریکارڈنگ موقوف کریں",
+		"mobile.composer_input.voice.paused": "موقوف",
 		"mobile.composer_input.voice.recording": "ریکارڈنگ جاری ہے",
+		"mobile.composer_input.voice.resume": "ریکارڈنگ جاری رکھیں",
 		"mobile.composer_input.voice.send_now": "ختم کریں اور بھیجیں",
 		"mobile.composer_input.voice.sending": "تحریر کر کے بھیجا جا رہا ہے",
 		"mobile.composer_input.voice.setup_needed": "اپنے کمپیوٹر پر اسپیچ ٹو ٹیکسٹ سیٹ اپ کریں۔",
+		"mobile.composer_input.voice.silence_saved": "{duration} کی خاموشی چھوڑ دی گئی",
 		"mobile.composer_input.voice.transcribing": "تحریر کی جا رہی ہے",
 		"mobile.computers.account_help": "مالک کے اکاؤنٹ سے سائن ان کریں۔ اگر اسے ہٹا دیا گیا ہے تو دوسرا کمپیوٹر منتخب کریں۔",
 		"mobile.computers.account_mismatch": "یہ کمپیوٹر کسی دوسرے Radient اکاؤنٹ کا ہے یا ہٹا دیا گیا ہے۔",
@@ -19898,12 +19966,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.degraded_unverified": "Voice Lock không thể xác minh — đã chèn không lọc",
 		"mobile.composer_input.voice.discard": "Hủy nhập bằng giọng nói",
 		"mobile.composer_input.voice.finish": "Hoàn tất và chép lời",
+		"mobile.composer_input.voice.long_transcript_collapse": "Thu gọn",
+		"mobile.composer_input.voice.long_transcript_expand": "Mở rộng",
+		"mobile.composer_input.voice.long_transcript_summary": "{count, plural, other {Bản ghi giọng nói · # từ}}",
 		"mobile.composer_input.voice.mic_setup": "Chưa thiết lập nhập bằng giọng nói",
 		"mobile.composer_input.voice.mic_setup_hint": "Giải thích cách bật nhập bằng giọng nói",
+		"mobile.composer_input.voice.pause": "Tạm dừng ghi âm",
+		"mobile.composer_input.voice.paused": "Tạm dừng",
 		"mobile.composer_input.voice.recording": "Đang ghi âm",
+		"mobile.composer_input.voice.resume": "Tiếp tục ghi âm",
 		"mobile.composer_input.voice.send_now": "Hoàn tất và gửi",
 		"mobile.composer_input.voice.sending": "Đang chép lời rồi gửi",
 		"mobile.composer_input.voice.setup_needed": "Hãy thiết lập chuyển giọng nói thành văn bản trên máy tính.",
+		"mobile.composer_input.voice.silence_saved": "Đã bỏ qua {duration} im lặng",
 		"mobile.composer_input.voice.transcribing": "Đang chép lời",
 		"mobile.computers.account_help": "Đăng nhập bằng tài khoản chủ sở hữu. Nếu máy tính đã bị xóa, hãy chọn máy khác.",
 		"mobile.computers.account_mismatch": "Máy tính này thuộc tài khoản Radient khác hoặc đã bị xóa.",
@@ -21884,12 +21959,19 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.composer_input.voice.degraded_unverified": "Voice Lock未能验证——已插入，未经过滤",
 		"mobile.composer_input.voice.discard": "放弃语音输入",
 		"mobile.composer_input.voice.finish": "完成并转写",
+		"mobile.composer_input.voice.long_transcript_collapse": "收起",
+		"mobile.composer_input.voice.long_transcript_expand": "展开",
+		"mobile.composer_input.voice.long_transcript_summary": "{count, plural, other {语音转写记录 · #个词}}",
 		"mobile.composer_input.voice.mic_setup": "语音输入尚未设置",
 		"mobile.composer_input.voice.mic_setup_hint": "说明如何开启语音输入",
+		"mobile.composer_input.voice.pause": "暂停录音",
+		"mobile.composer_input.voice.paused": "已暂停",
 		"mobile.composer_input.voice.recording": "正在录音",
+		"mobile.composer_input.voice.resume": "继续录音",
 		"mobile.composer_input.voice.send_now": "完成并发送",
 		"mobile.composer_input.voice.sending": "正在转写并发送",
 		"mobile.composer_input.voice.setup_needed": "请在电脑上设置语音转文字。",
+		"mobile.composer_input.voice.silence_saved": "已跳过{duration}静音",
 		"mobile.composer_input.voice.transcribing": "正在转写",
 		"mobile.computers.account_help": "请使用电脑所有者的账户登录。如果电脑已被移除，请选择其他电脑。",
 		"mobile.computers.account_mismatch": "这台电脑属于另一个 Radient 账户，或已被移除。",

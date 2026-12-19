@@ -34,5 +34,12 @@
 	"mobile.composer_input.draft_restored": "ड्राफ़्ट वापस लाया गया",
 	"mobile.composer_input.voice.degraded_short_clip": "छोटी क्लिप — Voice Lock के बिना जोड़ा गया",
 	"mobile.composer_input.voice.degraded_not_ready": "Voice Lock तैयार नहीं है — फ़िल्टरिंग के बिना जोड़ा गया",
-	"mobile.composer_input.voice.degraded_unverified": "Voice Lock सत्यापित नहीं कर सका — फ़िल्टरिंग के बिना जोड़ा गया"
+	"mobile.composer_input.voice.degraded_unverified": "Voice Lock सत्यापित नहीं कर सका — फ़िल्टरिंग के बिना जोड़ा गया",
+	"mobile.composer_input.voice.pause": "रिकॉर्डिंग पॉज़ करें",
+	"mobile.composer_input.voice.resume": "रिकॉर्डिंग जारी रखें",
+	"mobile.composer_input.voice.paused": "रुका हुआ",
+	"mobile.composer_input.voice.silence_saved": "{duration} का शांत हिस्सा छोड़ा गया",
+	"mobile.composer_input.voice.long_transcript_summary": "{count, plural, one {वॉइस ट्रांसक्रिप्ट · # शब्द} other {वॉइस ट्रांसक्रिप्ट · # शब्द}}",
+	"mobile.composer_input.voice.long_transcript_expand": "फैलाएँ",
+	"mobile.composer_input.voice.long_transcript_collapse": "समेटें"
 }

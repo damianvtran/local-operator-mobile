@@ -89,6 +89,16 @@ describe("transcribeOutcome", () => {
 			kind: "failed",
 			sentence: "Voice input isn't available on this machine.",
 		});
+		expect(transcribeOutcome(410, body("Session expired"))).toEqual({
+			kind: "failed",
+			sentence: "Session expired",
+		});
+		expect(
+			transcribeOutcome(410, JSON.stringify({ code: "session_expired" })),
+		).toEqual({
+			kind: "failed",
+			sentence: STT_COPY.sessionExpired,
+		});
 		expect(transcribeOutcome(500, body("boom"))).toEqual({
 			kind: "failed",
 			sentence: "boom",

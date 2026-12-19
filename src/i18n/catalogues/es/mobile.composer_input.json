@@ -34,5 +34,12 @@
 	"mobile.composer_input.draft_restored": "Borrador restaurado",
 	"mobile.composer_input.voice.degraded_short_clip": "Clip corto — insertado sin Voice Lock",
 	"mobile.composer_input.voice.degraded_not_ready": "Voice Lock no está listo — insertado sin filtrar",
-	"mobile.composer_input.voice.degraded_unverified": "Voice Lock no pudo verificar — insertado sin filtrar"
+	"mobile.composer_input.voice.degraded_unverified": "Voice Lock no pudo verificar — insertado sin filtrar",
+	"mobile.composer_input.voice.pause": "Pausar grabación",
+	"mobile.composer_input.voice.resume": "Reanudar grabación",
+	"mobile.composer_input.voice.paused": "En pausa",
+	"mobile.composer_input.voice.silence_saved": "{duration} de silencio omitido",
+	"mobile.composer_input.voice.long_transcript_summary": "{count, plural, one {Transcripción de voz · # palabra} many {Transcripción de voz · # de palabras} other {Transcripción de voz · # palabras}}",
+	"mobile.composer_input.voice.long_transcript_expand": "Expandir",
+	"mobile.composer_input.voice.long_transcript_collapse": "Contraer"
 }
