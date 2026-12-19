@@ -35,11 +35,26 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Capabilities } from "@/contracts";
 import { haptic } from "@/lib/haptics";
 import type { RelayEndpoints } from "@/relay";
-import { micVisible as micGate, micSetupNeeded } from "@/stt/capability";
-import { dictate } from "@/stt/dictate";
-import { joinDraft, MAX_RECORDING_MS } from "@/stt/dictation";
-import { forcedDictation, forcedLevels } from "@/stt/dictation-hook";
 import {
+	micVisible as micGate,
+	micSetupNeeded,
+	sttSessionChunkRotationMs,
+	sttSessionsAvailable,
+} from "@/stt/capability";
+import { ChunkedDictationCoordinator, dictate } from "@/stt/dictate";
+import {
+	joinDraft,
+	MAX_RECORDING_MS,
+	MAX_SESSION_RECORDING_MS,
+} from "@/stt/dictation";
+import {
+	forcedDictation,
+	forcedDictationChunked,
+	forcedDictationSeconds,
+	forcedLevels,
+} from "@/stt/dictation-hook";
+import {
+	DICTATION_OUTCOME_COPY,
 	type DictationEvent,
 	type DictationIntent,
 	type DictationOutcome,
@@ -48,6 +63,7 @@ import {
 	dictationStatusLine,
 	dictationWarningLine,
 	IDLE_DICTATION,
+	isLivePhase,
 	mayStartDictation,
 	OUTCOME_LINE,
 	outcomeLineVisible,
@@ -128,11 +144,23 @@ export interface DictationState {
 	 *  (issue #323). Called from the FIELD's change handler only — never from the
 	 *  transcript append, whose `added` line it would hide. */
 	clearOutcome: () => void;
+	/** Pause an active chunked long-dictation recording without finishing the session. */
+	pause: () => void;
+	/** Resume a paused chunked long-dictation recording into the same session. */
+	resume: () => void;
+	/** Cumulative seconds of silence skipped by server-side VAD during the active take. */
+	silenceSkippedSecs: number;
+	/** Count of rotated chunks settled during the active session take. */
+	chunksCompleted: number;
+	/** True when session-backed chunked long dictation is active (or available at rest). */
+	chunkedMode: boolean;
 }
 
 export interface DictationInput {
 	endpoints: RelayEndpoints | null;
 	capabilities: Capabilities | null | undefined;
+	/** Optional conversation session id tagged on chunked transcription requests. */
+	sessionId?: string;
 	/** A message is on the wire. Read by `mayStartDictation` and deliberately not
 	 *  allowed to gate the mic (defect 4). */
 	sending: boolean;
@@ -159,6 +187,7 @@ export const useDictation = (
 	const {
 		endpoints,
 		capabilities,
+		sessionId,
 		sending,
 		onTranscript,
 		sendsOnTranscript = false,
@@ -166,6 +195,21 @@ export const useDictation = (
 		onDegradedWarning,
 		onUnauthorized,
 	} = input;
+
+	const sessionCapable = useMemo(
+		() => sttSessionsAvailable(capabilities),
+		[capabilities],
+	);
+	const rotationMs = useMemo(
+		() => sttSessionChunkRotationMs(capabilities),
+		[capabilities],
+	);
+	const capabilitiesRef = useRef(capabilities);
+	capabilitiesRef.current = capabilities;
+	const rotationMsRef = useRef(rotationMs);
+	rotationMsRef.current = rotationMs;
+	const sessionIdRef = useRef(sessionId);
+	sessionIdRef.current = sessionId;
 
 	const micVisible = useMemo(
 		/* The gate's own default is `stt/recorder.ts`'s `canRecord()` — the
@@ -193,6 +237,10 @@ export const useDictation = (
 	 * state does not update within the tick. */
 	const snapshotRef = useRef<DictationSnapshot>(IDLE_DICTATION);
 	const [seconds, setSeconds] = useState(0);
+	const secondsRef = useRef(0);
+	const [silenceSkippedSecs, setSilenceSkippedSecs] = useState(0);
+	const [chunksCompleted, setChunksCompleted] = useState(0);
+	const [chunkedActive, setChunkedActive] = useState(false);
 	const meter = useMemo(() => createMeterStore(), []);
 
 	/* The harness page may FORCE a dictation state so the design round can review a
@@ -200,6 +248,8 @@ export const useDictation = (
 	 * states have no other rendering). A forced snapshot is what this hook REPORTS;
 	 * the machine underneath stays idle, so a capture cannot open a microphone. */
 	const forced = useMemo(() => forcedDictation(), []);
+	const forcedChunked = useMemo(() => forcedDictationChunked(), []);
+	const forcedSeconds = useMemo(() => forcedDictationSeconds(), []);
 	useEffect(() => {
 		if (forced?.phase === "recording") meter.set(forcedLevels());
 	}, [forced, meter]);
@@ -214,9 +264,18 @@ export const useDictation = (
 	const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
 	const meterTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 	const capRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const rotateRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	/* The in-flight transcription, so a cancel (or a send) aborts the request for
 	 * REAL rather than only hiding the wait (design §2.5/U5). */
 	const abortRef = useRef<AbortController | null>(null);
+	/* Active chunked long-dictation coordinator, when session mode is running. */
+	const coordinatorRef = useRef<ChunkedDictationCoordinator | null>(null);
+	const chunkedActiveRef = useRef(false);
+	const takeStartedAtRef = useRef(0);
+	const takeEpochRef = useRef(0);
+	const takeSeqRef = useRef(0);
+	const takeSawDegradedRef = useRef(false);
+	const takeUnauthorizedHandledRef = useRef(false);
 	/* Bumped by every cancel/send and by every new attempt. An async continuation
 	 * that finds its run superseded drops its result — the guard that makes "the
 	 * result is discarded" true rather than hoped for. */
@@ -234,6 +293,10 @@ export const useDictation = (
 		if (capRef.current !== null) {
 			clearTimeout(capRef.current);
 			capRef.current = null;
+		}
+		if (rotateRef.current !== null) {
+			clearTimeout(rotateRef.current);
+			rotateRef.current = null;
 		}
 	}, []);
 
@@ -282,8 +345,240 @@ export const useDictation = (
 		return () => clearTimeout(timer);
 	}, [snapshot, dispatch]);
 
+	const stopAndTranscribeRef = useRef<(send?: boolean) => Promise<void>>(
+		async () => undefined,
+	);
+
+	const startLiveIntervals = useCallback(
+		(active: ActiveRecording, epoch: number) => {
+			if (tickRef.current !== null) clearInterval(tickRef.current);
+			if (meterTimerRef.current !== null) clearInterval(meterTimerRef.current);
+			tickRef.current = setInterval(() => {
+				if (
+					epoch !== takeEpochRef.current ||
+					snapshotRef.current.phase !== "recording"
+				) {
+					return;
+				}
+				secondsRef.current += 1;
+				setSeconds(secondsRef.current);
+			}, 1000);
+			meterTimerRef.current = setInterval(() => {
+				if (epoch !== takeEpochRef.current) return;
+				const level = active.level();
+				if (level !== null) meter.push(level);
+			}, METER_INTERVAL_MS);
+		},
+		[meter],
+	);
+
+	const scheduleRotationRef = useRef<(epoch: number) => void>(() => {});
+
+	const rotateSegment = useCallback(
+		async (epoch: number) => {
+			if (
+				epoch !== takeEpochRef.current ||
+				snapshotRef.current.phase !== "recording" ||
+				!chunkedActiveRef.current
+			) {
+				return;
+			}
+			const current = activeRef.current;
+			if (current === null) return;
+			/* Capture coordinator BEFORE awaiting `stop()`: if `501`/`404` fallback
+			 * races `stop()`, chunk 0 still reaches the coordinator's single-shot
+			 * fallback queue (or is explicitly discarded) with zero `.m4a` leak. */
+			const coordinator = coordinatorRef.current;
+			activeRef.current = null;
+			let recording = null;
+			try {
+				recording = await current.stop();
+			} catch {
+				recording = null;
+			}
+			if (epoch !== takeEpochRef.current) {
+				if (recording !== null) await discardRecording(recording);
+				return;
+			}
+			if (recording !== null) {
+				if (coordinator !== null) {
+					coordinator.enqueueChunk(recording);
+				} else {
+					await discardRecording(recording);
+				}
+			}
+			/* A Pause, Stop, or fallback may have changed state while `stop()` settled:
+			 * keep the flushed chunk, but do NOT open another native recorder. */
+			if (
+				snapshotRef.current.phase !== "recording" ||
+				!chunkedActiveRef.current
+			) {
+				return;
+			}
+			const segmentMaxDurationSeconds =
+				Math.ceil(rotationMsRef.current / 1000) + 15;
+			const next = await startRecording({
+				permission: "granted",
+				isCurrent: () =>
+					epoch === takeEpochRef.current &&
+					snapshotRef.current.phase === "recording" &&
+					chunkedActiveRef.current,
+				maxDurationSeconds: segmentMaxDurationSeconds,
+			});
+			if (
+				epoch !== takeEpochRef.current ||
+				snapshotRef.current.phase !== "recording" ||
+				!chunkedActiveRef.current
+			) {
+				if (next !== null) await next.cancel();
+				return;
+			}
+			if (next === null) {
+				void stopAndTranscribeRef.current(false);
+				return;
+			}
+			activeRef.current = next;
+			startLiveIntervals(next, epoch);
+			scheduleRotationRef.current(epoch);
+		},
+		[startLiveIntervals],
+	);
+
+	const scheduleRotation = useCallback(
+		(epoch: number) => {
+			if (rotateRef.current !== null) {
+				clearTimeout(rotateRef.current);
+				rotateRef.current = null;
+			}
+			if (!chunkedActiveRef.current) return;
+			rotateRef.current = setTimeout(() => {
+				rotateRef.current = null;
+				if (
+					epoch !== takeEpochRef.current ||
+					snapshotRef.current.phase !== "recording" ||
+					!chunkedActiveRef.current
+				) {
+					return;
+				}
+				const prev = pendingMic.current ?? Promise.resolve();
+				const nextOp = prev
+					.catch(() => undefined)
+					.then(() => rotateSegment(epoch));
+				pendingMic.current = nextOp.then(
+					() => undefined,
+					() => undefined,
+				);
+			}, rotationMsRef.current);
+		},
+		[rotateSegment],
+	);
+	scheduleRotationRef.current = scheduleRotation;
+
 	const stopAndTranscribe = useCallback(
 		async (send = false) => {
+			const phase = snapshotRef.current.phase;
+			if (phase !== "recording" && phase !== "paused") return;
+
+			/* Session-backed chunked long-dictation path. */
+			if (chunkedActiveRef.current && coordinatorRef.current !== null) {
+				const coordinator = coordinatorRef.current;
+				const epoch = takeEpochRef.current;
+				clearTimers();
+				dispatch({ type: "stop", send });
+				if (pendingMic.current !== null) {
+					await pendingMic.current.catch(() => undefined);
+					if (epoch !== takeEpochRef.current) return;
+				}
+				const active = activeRef.current;
+				activeRef.current = null;
+				if (active !== null) {
+					let recording = null;
+					try {
+						const stopping = active.stop();
+						pendingMic.current = stopping.then(
+							() => undefined,
+							() => undefined,
+						);
+						recording = await stopping;
+					} catch {
+						recording = null;
+					}
+					if (epoch !== takeEpochRef.current) {
+						if (recording !== null) await discardRecording(recording);
+						return;
+					}
+					if (recording !== null) {
+						coordinator.enqueueChunk(recording);
+					}
+				}
+				try {
+					const result = await coordinator.finish();
+					if (epoch !== takeEpochRef.current) return;
+					coordinatorRef.current = null;
+					chunkedActiveRef.current = false;
+					setChunkedActive(false);
+					const wantsSend =
+						snapshotRef.current.intent === "send" && sendsRef.current;
+					if (result.kind === "completed") {
+						setSilenceSkippedSecs(result.silenceSkippedSecs);
+						setChunksCompleted(result.chunksCompleted);
+						if (
+							result.degradedWarning !== undefined ||
+							takeSawDegradedRef.current
+						) {
+							/* RFC §10.1: unfiltered degraded text is NEVER auto-sent. */
+							dispatch({
+								type: "settle",
+								outcome: "added-degraded",
+								degradedWarning: result.degradedWarning,
+							});
+							if (
+								result.degradedWarning !== undefined &&
+								!takeSawDegradedRef.current
+							) {
+								onDegradedWarningRef.current?.(result.degradedWarning);
+							}
+							haptic("light");
+						} else if (wantsSend) {
+							dispatch({ type: "settle", outcome: null });
+							onTranscriptRef.current("", result.lastPath, "send");
+						} else {
+							haptic("light");
+							const settled: DictationOutcome =
+								result.backgroundWordsFiltered > 0 ? "added-filtered" : "added";
+							dispatch({ type: "settle", outcome: settled });
+						}
+					} else if (result.kind === "filtered_empty") {
+						dispatch({
+							type: "settle",
+							outcome:
+								result.reason === "insufficient_audio"
+									? "insufficient-audio"
+									: "no-target-speech",
+						});
+					} else if (result.kind === "empty") {
+						dispatch({ type: "settle", outcome: "empty" });
+					} else if (result.kind === "failed") {
+						dispatch({ type: "settle", outcome: null });
+						onErrorRef.current(result.sentence);
+					} else if (result.kind === "fallback") {
+						dispatch({ type: "settle", outcome: "empty" });
+					}
+				} catch (cause) {
+					if (epoch !== takeEpochRef.current) return;
+					coordinatorRef.current = null;
+					chunkedActiveRef.current = false;
+					setChunkedActive(false);
+					dispatch({ type: "settle", outcome: null });
+					if (!takeUnauthorizedHandledRef.current) {
+						takeUnauthorizedHandledRef.current = true;
+						onUnauthorizedRef.current?.(cause);
+					}
+				}
+				return;
+			}
+
+			/* Single-shot legacy / fallback path (`POST /api/transcribe`). */
 			const active = activeRef.current;
 			if (active === null) return;
 			const run = ++runIdRef.current;
@@ -401,11 +696,14 @@ export const useDictation = (
 		},
 		[clearTimers, dispatch, endpoints],
 	);
+	stopAndTranscribeRef.current = stopAndTranscribe;
 
 	const openMic = useCallback(async () => {
 		// Phase alone is ambiguous: cancel then retry returns to `starting`.
 		const run = ++runIdRef.current;
-		const isCurrent = () => run === runIdRef.current;
+		const epoch = ++takeEpochRef.current;
+		const isCurrent = () =>
+			run === runIdRef.current && epoch === takeEpochRef.current;
 		if (pendingMic.current) {
 			await pendingMic.current.catch(() => undefined);
 			if (!isCurrent()) return;
@@ -419,6 +717,11 @@ export const useDictation = (
 			dispatch({ type: "mic-refused", blocked: permission === "denied" });
 			return;
 		}
+		const useSession =
+			sttSessionsAvailable(capabilitiesRef.current) && endpoints !== null;
+		/* Keep the default 120 s native bound on segment 0: if `createSession`
+		 * answers `501`/`404` and downgrades to single-shot, the native recorder
+		 * still holds the full 120 s single-shot safety cap with zero lost audio. */
 		/* `permission` is passed so the recorder does not read it from the OS a second
 		 * time — one of the awaited round-trips between the press and `record()`. */
 		const active = await startRecording({ permission, isCurrent });
@@ -431,22 +734,321 @@ export const useDictation = (
 			return;
 		}
 		activeRef.current = active;
-		dispatch({ type: "mic-opened" });
+		takeStartedAtRef.current = Date.now();
+		takeSawDegradedRef.current = false;
+		takeUnauthorizedHandledRef.current = false;
+		secondsRef.current = 0;
 		setSeconds(0);
+		setSilenceSkippedSecs(0);
+		setChunksCompleted(0);
 		meter.set([]);
-		tickRef.current = setInterval(() => setSeconds((s) => s + 1), 1000);
-		meterTimerRef.current = setInterval(() => {
-			if (run !== runIdRef.current) return;
-			const level = active.level();
-			if (level !== null) meter.push(level);
-		}, METER_INTERVAL_MS);
+		dispatch({ type: "mic-opened" });
+		startLiveIntervals(active, epoch);
+
+		if (useSession && endpoints !== null) {
+			const takeId = `take-${Date.now().toString(36)}-${(++takeSeqRef.current).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+			const coordinator = new ChunkedDictationCoordinator({
+				takeId,
+				createBody:
+					sessionIdRef.current !== undefined
+						? { session_id: sessionIdRef.current }
+						: undefined,
+				deps: {
+					createSession: (body, options) =>
+						endpoints.createTranscriptionSession(body, options),
+					appendChunk: async (remoteSessionId, chunk, options) =>
+						endpoints.appendTranscriptionSessionChunk(
+							remoteSessionId,
+							{
+								audio: await recordingUploadPart(chunk.recording),
+								chunkIndex: chunk.chunkIndex,
+								idempotencyKey: chunk.idempotencyKey,
+								...(sessionIdRef.current !== undefined
+									? { session_id: sessionIdRef.current }
+									: null),
+							},
+							options,
+						),
+					completeSession: (remoteSessionId, options) =>
+						endpoints.completeTranscriptionSession(remoteSessionId, options),
+					cancelSession: (remoteSessionId, options) =>
+						endpoints.cancelTranscriptionSession(remoteSessionId, options),
+					fallbackTranscribe: async (rec, options) =>
+						endpoints.transcribe(
+							{ audio: await recordingUploadPart(rec) },
+							options,
+						),
+					discard: discardRecording,
+				},
+				callbacks: {
+					onChunkText: (text, path, stats) => {
+						if (epoch !== takeEpochRef.current) return;
+						setSilenceSkippedSecs(stats.silenceSkippedSecs);
+						setChunksCompleted(stats.chunksCompleted);
+						const isDegraded = stats.degradedWarning !== undefined;
+						/* Dispatch degraded state AND notify observers BEFORE appending
+						 * unfiltered text to the draft so the live warning banner appears
+						 * immediately and survives cancel/failure (RFC §10.1, M2). */
+						dispatch({
+							type: "session-metrics",
+							silenceSkippedSecs: stats.silenceSkippedSecs,
+							chunksCompleted: stats.chunksCompleted,
+							...(isDegraded
+								? { degraded: true, degradedWarning: stats.degradedWarning }
+								: null),
+						});
+						if (stats.degradedWarning !== undefined) {
+							if (!takeSawDegradedRef.current) {
+								takeSawDegradedRef.current = true;
+								onDegradedWarningRef.current?.(stats.degradedWarning);
+							}
+						}
+						/* Intermediate chunks NEVER auto-send — always land as edit! */
+						onTranscriptRef.current(text, path, "edit");
+						setLanded((n) => n + 1);
+					},
+					onMetrics: (stats) => {
+						if (epoch !== takeEpochRef.current) return;
+						setSilenceSkippedSecs(stats.silenceSkippedSecs);
+						setChunksCompleted(stats.chunksCompleted);
+						dispatch({
+							type: "session-metrics",
+							silenceSkippedSecs: stats.silenceSkippedSecs,
+							chunksCompleted: stats.chunksCompleted,
+						});
+					},
+					onFallback: () => {
+						if (epoch !== takeEpochRef.current) return;
+						if (rotateRef.current !== null) {
+							clearTimeout(rotateRef.current);
+							rotateRef.current = null;
+						}
+						const phase = snapshotRef.current.phase;
+						if (
+							phase === "paused" ||
+							(phase === "recording" && activeRef.current === null)
+						) {
+							/* Segment 0 was already stopped/handed off (rotation or pause),
+							 * so settle immediately via the coordinator's single-shot
+							 * fallback queue instead of clearing `coordinatorRef` and
+							 * wedging in `recording`/`paused` (B1/M1). */
+							void stopAndTranscribeRef.current(false);
+							return;
+						}
+						/* Seamless downgrade to single-shot `POST /api/transcribe` with the
+						 * 120 s safety cap, without disturbing the active recording! */
+						if (phase === "recording") {
+							chunkedActiveRef.current = false;
+							setChunkedActive(false);
+							coordinatorRef.current = null;
+							if (capRef.current !== null) {
+								clearTimeout(capRef.current);
+								capRef.current = null;
+							}
+							const elapsedMs = Date.now() - takeStartedAtRef.current;
+							const remainingMs = Math.max(0, MAX_RECORDING_MS - elapsedMs);
+							if (remainingMs <= 0) {
+								void stopAndTranscribeRef.current(false);
+							} else {
+								capRef.current = setTimeout(() => {
+									if (epoch !== takeEpochRef.current) return;
+									void stopAndTranscribeRef.current(false);
+								}, remainingMs);
+							}
+						}
+					},
+					onError: (sentence) => {
+						if (epoch !== takeEpochRef.current) return;
+						const wasPhase = snapshotRef.current.phase;
+						clearTimers();
+						runIdRef.current += 1;
+						takeEpochRef.current += 1;
+						const liveActive = activeRef.current;
+						activeRef.current = null;
+						if (liveActive !== null) pendingMic.current = liveActive.cancel();
+						const liveCoordinator = coordinatorRef.current;
+						coordinatorRef.current = null;
+						chunkedActiveRef.current = false;
+						setChunkedActive(false);
+						setSilenceSkippedSecs(0);
+						setChunksCompleted(0);
+						meter.set([]);
+						secondsRef.current = 0;
+						setSeconds(0);
+						if (wasPhase !== "transcribing" && liveCoordinator !== null) {
+							void liveCoordinator.cancel();
+						}
+						/* Settles any live phase to `idle` (`outcome: null`, preserving
+						 * `added-degraded` if unfiltered text already landed) while
+						 * keeping already-appended draft text intact (B2). */
+						dispatch({ type: "cancel" });
+						onErrorRef.current(sentence);
+					},
+					onUnauthorized: (cause) => {
+						if (epoch !== takeEpochRef.current) return;
+						if (takeUnauthorizedHandledRef.current) return;
+						takeUnauthorizedHandledRef.current = true;
+						clearTimers();
+						runIdRef.current += 1;
+						takeEpochRef.current += 1;
+						const liveActive = activeRef.current;
+						activeRef.current = null;
+						if (liveActive !== null) pendingMic.current = liveActive.cancel();
+						coordinatorRef.current = null;
+						chunkedActiveRef.current = false;
+						setChunkedActive(false);
+						setSilenceSkippedSecs(0);
+						setChunksCompleted(0);
+						meter.set([]);
+						secondsRef.current = 0;
+						setSeconds(0);
+						dispatch({ type: "cancel" });
+						onUnauthorizedRef.current?.(cause);
+					},
+				},
+			});
+			coordinatorRef.current = coordinator;
+			chunkedActiveRef.current = true;
+			setChunkedActive(true);
+			/* Kick off session creation immediately; unhandled rejection prevented because
+			 * `onUnauthorized` handles live 401 and `finish()` re-throws if awaited. */
+			void coordinator.start().catch(() => undefined);
+			scheduleRotation(epoch);
+			if (capRef.current !== null) clearTimeout(capRef.current);
+			capRef.current = setTimeout(() => {
+				if (epoch !== takeEpochRef.current) return;
+				void stopAndTranscribeRef.current(false);
+			}, MAX_SESSION_RECORDING_MS);
+			return;
+		}
+
+		chunkedActiveRef.current = false;
+		setChunkedActive(false);
+		coordinatorRef.current = null;
 		/* The cap STOPS and TRANSCRIBES; it is a bound on the recording, not a
 		 * discard. The recorder is also given the same bound natively
 		 * (`startRecording`), which is what holds while the app is backgrounded. */
+		if (capRef.current !== null) clearTimeout(capRef.current);
 		capRef.current = setTimeout(() => {
-			void stopAndTranscribe();
+			if (epoch !== takeEpochRef.current) return;
+			void stopAndTranscribeRef.current(false);
 		}, MAX_RECORDING_MS);
-	}, [dispatch, meter, stopAndTranscribe]);
+	}, [
+		clearTimers,
+		dispatch,
+		endpoints,
+		meter,
+		scheduleRotation,
+		startLiveIntervals,
+	]);
+
+	const pause = useCallback(() => {
+		if (
+			snapshotRef.current.phase !== "recording" ||
+			!chunkedActiveRef.current
+		) {
+			return;
+		}
+		const epoch = takeEpochRef.current;
+		const { effects } = dispatch({ type: "pause" });
+		if (!effects.includes("pause-recording")) return;
+		clearTimers();
+		meter.set([]);
+		const prev = pendingMic.current ?? Promise.resolve();
+		const pauseOp = prev
+			.catch(() => undefined)
+			.then(async () => {
+				if (epoch !== takeEpochRef.current) return;
+				const active = activeRef.current;
+				activeRef.current = null;
+				if (active === null) return;
+				let recording = null;
+				try {
+					recording = await active.stop();
+				} catch {
+					recording = null;
+				}
+				if (epoch !== takeEpochRef.current) {
+					if (recording !== null) await discardRecording(recording);
+					return;
+				}
+				if (recording !== null) {
+					if (coordinatorRef.current !== null) {
+						coordinatorRef.current.enqueueChunk(recording);
+					} else {
+						await discardRecording(recording);
+					}
+				}
+			});
+		pendingMic.current = pauseOp.then(
+			() => undefined,
+			() => undefined,
+		);
+	}, [clearTimers, dispatch, meter]);
+
+	const resume = useCallback(() => {
+		if (snapshotRef.current.phase !== "paused" || !chunkedActiveRef.current) {
+			return;
+		}
+		const epoch = takeEpochRef.current;
+		const { effects } = dispatch({ type: "resume" });
+		if (!effects.includes("resume-recording")) return;
+		const prev = pendingMic.current ?? Promise.resolve();
+		const resumeOp = prev
+			.catch(() => undefined)
+			.then(async () => {
+				if (
+					epoch !== takeEpochRef.current ||
+					snapshotRef.current.phase !== "recording" ||
+					!chunkedActiveRef.current
+				) {
+					return;
+				}
+				const segmentMaxDurationSeconds =
+					Math.ceil(rotationMsRef.current / 1000) + 15;
+				const next = await startRecording({
+					permission: "granted",
+					isCurrent: () =>
+						epoch === takeEpochRef.current &&
+						snapshotRef.current.phase === "recording" &&
+						chunkedActiveRef.current,
+					maxDurationSeconds: segmentMaxDurationSeconds,
+				});
+				if (
+					epoch !== takeEpochRef.current ||
+					snapshotRef.current.phase !== "recording" ||
+					!chunkedActiveRef.current
+				) {
+					if (next !== null) await next.cancel();
+					return;
+				}
+				if (next === null) {
+					/* Return cleanly to paused so already-captured chunks stay intact. */
+					dispatch({ type: "pause" });
+					onErrorRef.current(DICTATION_OUTCOME_COPY["mic-failed"]);
+					return;
+				}
+				activeRef.current = next;
+				startLiveIntervals(next, epoch);
+				scheduleRotation(epoch);
+				const remainingMs = Math.max(
+					1000,
+					MAX_SESSION_RECORDING_MS - secondsRef.current * 1000,
+				);
+				if (capRef.current !== null) {
+					clearTimeout(capRef.current);
+					capRef.current = null;
+				}
+				capRef.current = setTimeout(() => {
+					if (epoch !== takeEpochRef.current) return;
+					void stopAndTranscribeRef.current(false);
+				}, remainingMs);
+			});
+		pendingMic.current = resumeOp.then(
+			() => undefined,
+			() => undefined,
+		);
+	}, [dispatch, scheduleRotation, startLiveIntervals]);
 
 	/** Tear down whatever is live. Shared by the two ways a dictation ends without
 	 *  a transcript: the reader's own cancel, and a send taking the composer. */
@@ -455,12 +1057,21 @@ export const useDictation = (
 		/* Supersede any in-flight run BEFORE aborting, so its continuation sees the
 		 * bump and drops its result even if the abort itself races. */
 		runIdRef.current += 1;
+		takeEpochRef.current += 1;
 		abortRef.current?.abort();
 		abortRef.current = null;
+		const coordinator = coordinatorRef.current;
+		coordinatorRef.current = null;
+		chunkedActiveRef.current = false;
+		setChunkedActive(false);
+		setSilenceSkippedSecs(0);
+		setChunksCompleted(0);
+		if (coordinator !== null) void coordinator.cancel();
 		const active = activeRef.current;
 		activeRef.current = null;
 		if (active !== null) pendingMic.current = active.cancel();
 		meter.set([]);
+		secondsRef.current = 0;
 		setSeconds(0);
 	}, [clearTimers, meter]);
 
@@ -502,7 +1113,8 @@ export const useDictation = (
 	const finishAndSend = useCallback(() => {
 		if (!sendsRef.current) return;
 		const phase = snapshotRef.current.phase;
-		if (phase === "recording") void stopAndTranscribe(true);
+		if (phase === "recording" || phase === "paused")
+			void stopAndTranscribe(true);
 		else if (phase === "transcribing") dispatch({ type: "send-intent" });
 	}, [dispatch, stopAndTranscribe]);
 
@@ -544,9 +1156,14 @@ export const useDictation = (
 			 * through the parent's handler — against an unmounted tree. With it, the
 			 * continuation sees the bump and drops its result (agent review round 1). */
 			runIdRef.current += 1;
+			takeEpochRef.current += 1;
 			clearTimers();
 			abortRef.current?.abort();
 			abortRef.current = null;
+			const coordinator = coordinatorRef.current;
+			coordinatorRef.current = null;
+			chunkedActiveRef.current = false;
+			if (coordinator !== null) void coordinator.cancel();
 			const active = activeRef.current;
 			activeRef.current = null;
 			if (active !== null) void active.cancel();
@@ -557,16 +1174,20 @@ export const useDictation = (
 	// Send and an earlier acknowledgement can race a mic press before React
 	// paints its first recording frame. Consult the machine, not that frame.
 	const isLive = useCallback(
-		() => (forced ?? snapshotRef.current).phase !== "idle",
+		() => isLivePhase((forced ?? snapshotRef.current).phase),
 		[forced],
 	);
 	const activeSnapshot = forced ?? snapshot;
+	const effectiveChunkedMode = isLivePhase(activeSnapshot.phase)
+		? chunkedActive || forcedChunked || activeSnapshot.phase === "paused"
+		: sessionCapable;
 	return {
 		isLive,
 		micVisible,
 		micSetup,
 		phase: activeSnapshot.phase,
-		seconds,
+		seconds:
+			forced !== null && forcedSeconds !== null ? forcedSeconds : seconds,
 		status: dictationStatusLine(activeSnapshot),
 		warning: dictationWarningLine(activeSnapshot),
 		meter,
@@ -579,6 +1200,11 @@ export const useDictation = (
 		cancel,
 		cancelForSend,
 		clearOutcome,
+		pause,
+		resume,
+		silenceSkippedSecs: activeSnapshot.silenceSkippedSecs ?? silenceSkippedSecs,
+		chunksCompleted: activeSnapshot.chunksCompleted ?? chunksCompleted,
+		chunkedMode: effectiveChunkedMode,
 	};
 };
 
@@ -622,6 +1248,7 @@ export const useHomeDictation = (input: {
 			const previous = draftRef.current;
 			const joined = joinDraft(previous, text);
 			if (text.trim() === "" || joined === previous) return;
+			draftRef.current = joined;
 			setDraftRef.current(joined);
 		},
 		onError: input.onError,

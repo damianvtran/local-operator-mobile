@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { dictationFromHook, forcedLevels } from "@/stt/dictation-hook";
+import {
+	dictationChunkedFromHook,
+	dictationFromHook,
+	dictationSecondsFromHook,
+	forcedLevels,
+} from "@/stt/dictation-hook";
 import { LEVEL_BARS } from "@/stt/levels";
 
 describe("the lo-dictation capture hook", () => {
@@ -15,6 +20,49 @@ describe("the lo-dictation capture hook", () => {
 			outcome: null,
 			intent: "edit",
 		});
+		expect(dictationFromHook("recording-chunked")).toEqual({
+			phase: "recording",
+			outcome: null,
+			intent: "edit",
+			chunksCompleted: 2,
+			silenceSkippedSecs: 18,
+		});
+		expect(dictationFromHook("recording-chunked-hour")).toEqual({
+			phase: "recording",
+			outcome: null,
+			intent: "edit",
+			chunksCompleted: 120,
+			silenceSkippedSecs: 84,
+		});
+		expect(dictationFromHook("recording-degraded")).toEqual({
+			phase: "recording",
+			outcome: null,
+			intent: "edit",
+			chunksCompleted: 1,
+			degraded: true,
+		});
+		expect(dictationFromHook("paused")).toEqual({
+			phase: "paused",
+			outcome: null,
+			intent: "edit",
+		});
+		expect(dictationFromHook("paused-silence")).toEqual({
+			phase: "paused",
+			outcome: null,
+			intent: "edit",
+			chunksCompleted: 4,
+			silenceSkippedSecs: 18,
+		});
+		expect(dictationChunkedFromHook("recording")).toBe(false);
+		expect(dictationChunkedFromHook("recording-chunked")).toBe(true);
+		expect(dictationChunkedFromHook("recording-chunked-hour")).toBe(true);
+		expect(dictationChunkedFromHook("paused")).toBe(true);
+		expect(dictationChunkedFromHook("paused-silence")).toBe(true);
+		expect(dictationSecondsFromHook("recording")).toBeNull();
+		expect(dictationSecondsFromHook("recording-chunked")).toBe(142);
+		expect(dictationSecondsFromHook("recording-chunked-hour")).toBe(3734);
+		expect(dictationSecondsFromHook("recording", "3665")).toBe(3665);
+		expect(dictationSecondsFromHook("recording", "-5")).toBeNull();
 		expect(dictationFromHook("transcribing")).toEqual({
 			phase: "transcribing",
 			outcome: null,

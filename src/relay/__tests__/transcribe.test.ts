@@ -15,6 +15,7 @@
 import { convertFormDataAsync } from "expo/src/winter/fetch/convertFormData";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { capabilitiesSchema } from "@/contracts/schemas";
 import {
 	RelayEndpoints,
 	RelayError,
@@ -22,9 +23,15 @@ import {
 	type RelayRequest,
 	type RequestAuth,
 } from "@/relay";
-import { transcribeForm } from "@/relay/endpoints";
+import {
+	isValidTranscriptionSessionId,
+	transcribeForm,
+	transcribeSessionChunkForm,
+} from "@/relay/endpoints";
 
 const BASE = "https://tunnel.example.invalid";
+const INVALID_SESSION_ID_ERROR = /Invalid transcription session id/;
+const INVALID_CHUNK_INDEX_ERROR = /Invalid transcription chunk index/;
 const auth: RequestAuth = { cookie: null, origin: BASE, credentials: "omit" };
 
 /** A fake `RelayHttpClient` that records the one request `transcribe` builds and
@@ -232,5 +239,256 @@ describe("the native upload's bytes part", () => {
 			filename: "take.m4a",
 		});
 		expect(form.get("audio")).toBeInstanceOf(Blob);
+	});
+});
+
+describe("capabilitiesSchema.stt_sessions", () => {
+	it("preserves optional stt_sessions fields when advertised and leaves them absent on older relays", () => {
+		const older = capabilitiesSchema.parse({});
+		expect(older.stt_sessions).toBeUndefined();
+
+		const advertised = capabilitiesSchema.parse({
+			stt: { available: true, path: "provider_stt_radient" },
+			stt_sessions: {
+				available: true,
+				max_chunk_bytes: 10_485_760,
+				chunk_rotation_s: 30,
+			},
+		});
+		expect(advertised.stt_sessions).toEqual({
+			available: true,
+			max_chunk_bytes: 10_485_760,
+			chunk_rotation_s: 30,
+		});
+	});
+});
+
+describe("transcription session endpoints (/api/transcribe/sessions*)", () => {
+	const SESSION_ID = "tsess_0192abcd-ef34-5678-90ab-cdef12345678";
+	const EXPECTED_ACCEPT = [
+		400, 402, 403, 404, 409, 410, 413, 422, 429, 500, 501, 502, 503,
+	].sort();
+
+	it("validates tsess_ session ids and rejects malformed or path-traversal ids before any request", async () => {
+		expect(isValidTranscriptionSessionId(SESSION_ID)).toBe(true);
+		expect(isValidTranscriptionSessionId("tsess_a0F-9")).toBe(true);
+
+		const badIds = [
+			"",
+			"sess_1234",
+			"tsess_",
+			"tsess_../other",
+			"tsess_1234/chunks",
+			"tsess_xyz",
+			"tsess_1234?foo=bar",
+			"../tsess_1234",
+		];
+		for (const bad of badIds) {
+			expect(isValidTranscriptionSessionId(bad), bad).toBe(false);
+		}
+
+		const http = new CapturingHttp({ status: 200, text: "{}" });
+		const endpoints = new RelayEndpoints(http as unknown as RelayHttpClient);
+
+		for (const bad of badIds) {
+			await expect(
+				endpoints.appendTranscriptionSessionChunk(bad, {
+					audio: new Blob(["x"]),
+					chunkIndex: 0,
+					idempotencyKey: "take-0",
+				}),
+			).rejects.toThrow(INVALID_SESSION_ID_ERROR);
+			await expect(endpoints.completeTranscriptionSession(bad)).rejects.toThrow(
+				INVALID_SESSION_ID_ERROR,
+			);
+			await expect(endpoints.getTranscriptionSession(bad)).rejects.toThrow(
+				INVALID_SESSION_ID_ERROR,
+			);
+			await expect(endpoints.cancelTranscriptionSession(bad)).rejects.toThrow(
+				INVALID_SESSION_ID_ERROR,
+			);
+			expect(http.request).toBeNull();
+		}
+	});
+
+	it("builds chunk multipart form with audio, chunk_index, idempotency_key, client='mobile', and optional session_id", () => {
+		const form = transcribeSessionChunkForm({
+			audio: new Blob(["chunk-bytes"], { type: "audio/mp4" }),
+			filename: "seg-0.m4a",
+			chunkIndex: 3,
+			idempotencyKey: "take-1-3",
+			session_id: "lop-sess-42",
+			language: "en",
+		});
+		expect(form.get("audio")).toBeInstanceOf(Blob);
+		expect(form.get("chunk_index")).toBe("3");
+		expect(form.get("idempotency_key")).toBe("take-1-3");
+		expect(form.get("client")).toBe("mobile");
+		expect(form.get("session_id")).toBe("lop-sess-42");
+		expect(form.get("language")).toBe("en");
+
+		const minimal = transcribeSessionChunkForm({
+			audio: new Blob(["x"]),
+			chunkIndex: 0,
+			idempotencyKey: "take-0-0",
+		});
+		expect(minimal.get("chunk_index")).toBe("0");
+		expect(minimal.get("idempotency_key")).toBe("take-0-0");
+		expect(minimal.get("client")).toBe("mobile");
+		expect(minimal.get("session_id") ?? null).toBeNull();
+
+		expect(() =>
+			transcribeSessionChunkForm({
+				audio: new Blob(["x"]),
+				chunkIndex: -1,
+				idempotencyKey: "take-bad",
+			}),
+		).toThrow(INVALID_CHUNK_INDEX_ERROR);
+	});
+
+	it("createTranscriptionSession posts JSON to /api/transcribe/sessions with exact accepted statuses", async () => {
+		const http = new CapturingHttp({
+			status: 201,
+			text: JSON.stringify({ session_id: SESSION_ID }),
+		});
+		const endpoints = new RelayEndpoints(http as unknown as RelayHttpClient);
+		const body = {
+			provider: "radient",
+			model: "scribe_v1",
+			language: "en",
+			vad_mode: "silero",
+			idempotency_key: "take-create-1",
+			session_id: "conv-9",
+		};
+		const res = await endpoints.createTranscriptionSession(body);
+		expect(res.status).toBe(201);
+		const req = http.request!;
+		expect(req.method).toBe("POST");
+		expect(req.path).toBe("/api/transcribe/sessions");
+		expect(req.body).toEqual(body);
+		expect([...(req.accept ?? [])].sort()).toEqual(EXPECTED_ACCEPT);
+		expect(req.accept ?? []).not.toContain(401);
+	});
+
+	it("appendTranscriptionSessionChunk posts multipart to /api/transcribe/sessions/{id}/chunks", async () => {
+		const http = new CapturingHttp({
+			status: 200,
+			text: JSON.stringify({ text: "hello", chunk_index: 0 }),
+		});
+		const endpoints = new RelayEndpoints(http as unknown as RelayHttpClient);
+		const res = await endpoints.appendTranscriptionSessionChunk(SESSION_ID, {
+			audio: new Blob(["m4a"], { type: "audio/mp4" }),
+			filename: "chunk-0.m4a",
+			chunkIndex: 0,
+			idempotencyKey: "take-1-0",
+		});
+		expect(res.status).toBe(200);
+		const req = http.request!;
+		expect(req.method).toBe("POST");
+		expect(req.path).toBe(`/api/transcribe/sessions/${SESSION_ID}/chunks`);
+		expect(req.multipart).toBeInstanceOf(FormData);
+		expect(req.multipart?.get("chunk_index")).toBe("0");
+		expect(req.multipart?.get("idempotency_key")).toBe("take-1-0");
+		expect(req.multipart?.get("client")).toBe("mobile");
+		expect([...(req.accept ?? [])].sort()).toEqual(EXPECTED_ACCEPT);
+	});
+
+	it("completeTranscriptionSession, getTranscriptionSession, and cancelTranscriptionSession hit the exact routes", async () => {
+		const http = new CapturingHttp({ status: 200, text: '{"status":"ok"}' });
+		const endpoints = new RelayEndpoints(http as unknown as RelayHttpClient);
+
+		await endpoints.completeTranscriptionSession(SESSION_ID);
+		expect(http.request!.method).toBe("POST");
+		expect(http.request!.path).toBe(
+			`/api/transcribe/sessions/${SESSION_ID}/complete`,
+		);
+		expect([...(http.request!.accept ?? [])].sort()).toEqual(EXPECTED_ACCEPT);
+
+		await endpoints.getTranscriptionSession(SESSION_ID);
+		expect(http.request!.method).toBe("GET");
+		expect(http.request!.path).toBe(`/api/transcribe/sessions/${SESSION_ID}`);
+		expect(http.request!.etag).toBe(false);
+		expect(http.request!.coalesce).toBe(false);
+		expect([...(http.request!.accept ?? [])].sort()).toEqual(EXPECTED_ACCEPT);
+
+		await endpoints.cancelTranscriptionSession(SESSION_ID);
+		expect(http.request!.method).toBe("DELETE");
+		expect(http.request!.path).toBe(`/api/transcribe/sessions/${SESSION_ID}`);
+		expect([...(http.request!.accept ?? [])].sort()).toEqual(EXPECTED_ACCEPT);
+	});
+
+	it("returns 410, 500, 501, 409, and 413 refusals as data without throwing", async () => {
+		for (const [status, payload] of [
+			[
+				410,
+				JSON.stringify({
+					code: "session_expired",
+					error: "Transcription session expired",
+				}),
+			],
+			[500, JSON.stringify({ error: "Internal transcription error" })],
+			[
+				501,
+				JSON.stringify({
+					code: "transcription_sessions_disabled",
+					error: "Sessions disabled",
+				}),
+			],
+			[409, JSON.stringify({ code: "chunk_out_of_order", error: "Conflict" })],
+			[413, JSON.stringify({ error: "Chunk exceeds limit" })],
+		] as const) {
+			const fetchImpl = (async () =>
+				new Response(payload, {
+					status,
+					headers: { "content-type": "application/json" },
+				})) as unknown as typeof globalThis.fetch;
+			const endpoints = new RelayEndpoints(
+				new RelayHttpClient({ baseUrl: BASE, auth: () => auth, fetchImpl }),
+			);
+			const res =
+				status === 501
+					? await endpoints.createTranscriptionSession()
+					: await endpoints.appendTranscriptionSessionChunk(SESSION_ID, {
+							audio: new Blob(["x"]),
+							chunkIndex: 0,
+							idempotencyKey: "k-0",
+						});
+			expect(res).toEqual({ status, text: payload });
+		}
+	});
+
+	it("re-throws 401 as RelayError clear-all on all 5 session endpoints", async () => {
+		const fetchImpl = (async () =>
+			new Response(JSON.stringify({ error: "auth required" }), {
+				status: 401,
+				headers: { "content-type": "application/json" },
+			})) as unknown as typeof globalThis.fetch;
+		const endpoints = new RelayEndpoints(
+			new RelayHttpClient({ baseUrl: BASE, auth: () => auth, fetchImpl }),
+		);
+
+		const calls = [
+			() => endpoints.createTranscriptionSession(),
+			() =>
+				endpoints.appendTranscriptionSessionChunk(SESSION_ID, {
+					audio: new Blob(["x"]),
+					chunkIndex: 0,
+					idempotencyKey: "k-0",
+				}),
+			() => endpoints.completeTranscriptionSession(SESSION_ID),
+			() => endpoints.getTranscriptionSession(SESSION_ID),
+			() => endpoints.cancelTranscriptionSession(SESSION_ID),
+		];
+		for (const call of calls) {
+			let thrown: unknown = null;
+			try {
+				await call();
+			} catch (cause) {
+				thrown = cause;
+			}
+			expect(thrown).toBeInstanceOf(RelayError);
+			expect((thrown as RelayError).kind).toBe("relay-unauthorized");
+			expect((thrown as RelayError).envelope).toBe("clear-all");
+		}
 	});
 });

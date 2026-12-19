@@ -142,5 +142,33 @@
 	"mobile.composer_input.voice.degraded_unverified": {
 		"role": "status",
 		"note": "Calm pre-insertion warning banner above the message draft when Voice Lock could not complete speaker verification (or for an unknown reason) and dictated text was inserted into the draft without speaker filtering. Keep 'Voice Lock' verbatim in Latin script as the product feature name. Concise fragment, calm and factual; no final full stop."
+	},
+	"mobile.composer_input.voice.pause": {
+		"role": "button",
+		"note": "Accessible name of the pause button in the live dictation bar: pauses recording without losing already-captured speech so the reader can resume later. No final full stop."
+	},
+	"mobile.composer_input.voice.resume": {
+		"role": "button",
+		"note": "Accessible name of the resume button in the paused dictation bar: resumes recording into the same voice dictation session. No final full stop."
+	},
+	"mobile.composer_input.voice.paused": {
+		"role": "status",
+		"note": "Short status label in the dictation bar while a long voice recording is paused. Announced to screen readers and shown beside the timer. Keep to one word where the language allows; no final full stop."
+	},
+	"mobile.composer_input.voice.silence_saved": {
+		"role": "status",
+		"note": "Subtle status hint during a long voice dictation when server-side voice activity detection has skipped at least 5 seconds of silence. {duration} is a formatted duration such as 0:12 or 1:05. Keep concise; no final full stop."
+	},
+	"mobile.composer_input.voice.long_transcript_summary": {
+		"role": "meta",
+		"note": "Header label on the collapsible card shown above the composer input when a dictated draft exceeds 2,000 characters. Shows the word count so long meeting transcripts stay readable on a phone. Keep concise; no final full stop."
+	},
+	"mobile.composer_input.voice.long_transcript_expand": {
+		"role": "button",
+		"note": "Button label on the collapsed long-transcript card above the composer input: expands the full editable transcript text. One word where the language allows; no final full stop."
+	},
+	"mobile.composer_input.voice.long_transcript_collapse": {
+		"role": "button",
+		"note": "Button label on the expanded long-transcript card above the composer input: folds the long transcript back into a compact summary card. One word where the language allows; no final full stop."
 	}
 }

@@ -18,6 +18,7 @@
  */
 
 import type { Capabilities, SttCapability } from "@/contracts";
+import { CHUNK_ROTATION_MS } from "@/stt/dictation";
 import { canRecord as buildCanRecord } from "@/stt/recorder";
 
 /** What an absent `capabilities.stt` block reads as. The same value the relay
@@ -40,6 +41,29 @@ export const sttCapability = (
 export const sttAvailable = (
 	capabilities: Capabilities | null | undefined,
 ): boolean => sttCapability(capabilities).available === true;
+
+/** Whether the paired relay advertises chunked long-dictation sessions
+ *  (`/api/transcribe/sessions*`). Absent on older relays -> single-shot only. */
+export const sttSessionsAvailable = (
+	capabilities: Capabilities | null | undefined,
+): boolean => capabilities?.stt_sessions?.available === true;
+
+/** Segment rotation cadence for chunked sessions, honoring the relay's optional
+ *  `chunk_rotation_s` hint within safe bounds [5s, 120s] and defaulting to 30s. */
+export const sttSessionChunkRotationMs = (
+	capabilities: Capabilities | null | undefined,
+): number => {
+	const hintedSeconds = capabilities?.stt_sessions?.chunk_rotation_s;
+	if (
+		typeof hintedSeconds === "number" &&
+		Number.isFinite(hintedSeconds) &&
+		hintedSeconds >= 5 &&
+		hintedSeconds <= 120
+	) {
+		return Math.round(hintedSeconds * 1000);
+	}
+	return CHUNK_ROTATION_MS;
+};
 
 /**
  * Whether to render the mic. `canRecord` is injectable so a test can assert the

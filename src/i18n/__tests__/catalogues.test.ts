@@ -185,7 +185,7 @@ const NAMESPACES = [
 		name: "mobile.composer_input",
 		messages: composerInput,
 		context: composerInputContext,
-		expected: 36, // +1: interrupted-turn retry dismissal; +2: failure notice actions (D6); +10: attach sheet and camera copy; +4: in-place recording (send now, sending, recording, transcribing); +3: clear draft undo; +3: Voice Lock degraded passthrough notices (short clip, not ready, unverified)
+		expected: 43, // +1: interrupted-turn retry dismissal; +2: failure notice actions (D6); +10: attach sheet and camera copy; +4: in-place recording (send now, sending, recording, transcribing); +3: clear draft undo; +3: Voice Lock degraded passthrough notices (short clip, not ready, unverified); +7: long voice transcription (pause, resume, paused, silence_saved, long_transcript_summary/expand/collapse)
 	},
 	{
 		name: "mobile.inline_reply",

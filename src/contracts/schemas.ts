@@ -119,6 +119,7 @@ import type {
 	SlashCommand,
 	StartTargetsResponse,
 	SttCapability,
+	SttSessionsCapability,
 	SubagentDetail,
 	SubagentRow,
 	/** One supplement component's assembled document, `{html}`. */
@@ -1433,6 +1434,15 @@ export const sttCapabilitySchema = z.looseObject({
 	reason: z.string().optional(),
 });
 
+/** Long voice transcription session capability (`/api/transcribe/sessions*`).
+ *  Optional and never defaulted: absence is an older relay, so callers fall
+ *  back seamlessly to single-shot `POST /api/transcribe` (120 s cap). */
+export const sttSessionsCapabilitySchema = z.looseObject({
+	available: z.boolean().optional(),
+	max_chunk_bytes: z.number().int().positive().optional(),
+	chunk_rotation_s: z.number().positive().optional(),
+});
+
 /** Every field optional: the app reads `effort` alone today, and a relay that
  *  publishes the object without one of the receipt fields must not fail the
  *  whole session list frame. */
@@ -1487,6 +1497,9 @@ export const capabilitiesSchema = z.looseObject({
 	stt: sttCapabilitySchema.default(() =>
 		sttCapabilitySchema.parse({ available: false, path: null }),
 	),
+	/** Long voice transcription sessions (`/api/transcribe/sessions*`). Strictly
+	 *  optional and never defaulted: older relays omit it and run single-shot. */
+	stt_sessions: sttSessionsCapabilitySchema.optional(),
 	/** The tag routes' relay capability, DELIBERATELY optional and never
 	 *  defaulted: absence is an older relay whose routes do not exist, while a
 	 *  default `{available: true}` would advertise controls that 404. */
@@ -3326,6 +3339,7 @@ export type {
 	SlashCommand,
 	StartTargetsResponse,
 	SttCapability,
+	SttSessionsCapability,
 	SubagentDetail,
 	SubagentRow,
 	SupplementDocument,

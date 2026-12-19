@@ -5,9 +5,11 @@ import {
 	DICTATION_OUTCOME_COPY,
 	type DictationEvent,
 	type DictationSnapshot,
+	dictationSilenceSavedLine,
 	dictationStatusLine,
 	dictationWarningLine,
 	IDLE_DICTATION,
+	isLivePhase,
 	MIC_HINT,
 	mayStartDictation,
 	micLabel,
@@ -434,7 +436,7 @@ describe("Voice Lock resting outcomes and degraded warning line (RFC §10.1)", (
 		).toBe("Voice Lock couldn’t verify — inserted without filtering");
 	});
 
-	it("surfaces dictationWarningLine ONLY on idle added-degraded and respects reason-specific copy", () => {
+	it("surfaces dictationWarningLine on idle added-degraded AND live degraded takes and respects reason-specific copy (M2)", () => {
 		expect(
 			dictationWarningLine({
 				phase: "idle",
@@ -508,6 +510,26 @@ describe("Voice Lock resting outcomes and degraded warning line (RFC §10.1)", (
 		}).state;
 		expect(dictationWarningLine(nonDegraded)).toBeNull();
 		expect("degradedWarning" in nonDegraded).toBe(false);
+		// M2: live degraded passthrough surfaces immediately while recording/paused/transcribing.
+		for (const phase of ["recording", "paused", "transcribing"] as const) {
+			expect(
+				dictationWarningLine({
+					phase,
+					outcome: null,
+					intent: "edit",
+					degraded: true,
+				}),
+			).toBe("Voice Lock couldn’t verify — inserted without filtering");
+			expect(
+				dictationWarningLine({
+					phase,
+					outcome: null,
+					intent: "edit",
+					degraded: true,
+					degradedWarning: "Short clip — inserted without Voice Lock",
+				}),
+			).toBe("Short clip — inserted without Voice Lock");
+		}
 		for (const state of [
 			IDLE_DICTATION,
 			starting,
@@ -532,6 +554,78 @@ describe("Voice Lock resting outcomes and degraded warning line (RFC §10.1)", (
 		]) {
 			expect(dictationWarningLine(state)).toBeNull();
 		}
+	});
+
+	it("preserves degraded warning through pause/resume and settles to added-degraded on cancel or failure (M2)", () => {
+		const liveDegraded = step(recording, {
+			type: "session-metrics",
+			chunksCompleted: 1,
+			degraded: true,
+		}).state;
+		expect(liveDegraded.degraded).toBe(true);
+		expect(dictationWarningLine(liveDegraded)).toBe(
+			"Voice Lock couldn’t verify — inserted without filtering",
+		);
+
+		const pausedDegraded = step(liveDegraded, { type: "pause" }).state;
+		expect(pausedDegraded.degraded).toBe(true);
+		expect(dictationWarningLine(pausedDegraded)).toBe(
+			"Voice Lock couldn’t verify — inserted without filtering",
+		);
+
+		// Cancelling after degraded text already landed settles to added-degraded.
+		const cancelled = step(pausedDegraded, { type: "cancel" });
+		expect(cancelled.effects).toEqual(["discard-recording"]);
+		expect(cancelled.state).toEqual({
+			phase: "idle",
+			outcome: "added-degraded",
+			intent: "edit",
+		});
+		expect(dictationWarningLine(cancelled.state)).toBe(
+			"Voice Lock couldn’t verify — inserted without filtering",
+		);
+
+		// Settling with null (e.g. failure on /complete) also preserves added-degraded.
+		const transcribingDegraded = step(liveDegraded, { type: "stop" }).state;
+		const failedAfterDegraded = step(transcribingDegraded, {
+			type: "settle",
+			outcome: null,
+		}).state;
+		expect(failedAfterDegraded).toEqual({
+			phase: "idle",
+			outcome: "added-degraded",
+			intent: "edit",
+		});
+
+		// Reason-specific live degradedWarning survives pause, cancel, and null-settle.
+		const liveReason = step(recording, {
+			type: "session-metrics",
+			chunksCompleted: 1,
+			degraded: true,
+			degradedWarning: "Voice Lock isn’t ready — inserted without filtering",
+		}).state;
+		expect(dictationWarningLine(liveReason)).toBe(
+			"Voice Lock isn’t ready — inserted without filtering",
+		);
+		const cancelledReason = step(step(liveReason, { type: "pause" }).state, {
+			type: "cancel",
+		}).state;
+		expect(cancelledReason).toEqual({
+			phase: "idle",
+			outcome: "added-degraded",
+			intent: "edit",
+			degradedWarning: "Voice Lock isn’t ready — inserted without filtering",
+		});
+		const failedReason = step(step(liveReason, { type: "stop" }).state, {
+			type: "settle",
+			outcome: null,
+		}).state;
+		expect(failedReason).toEqual({
+			phase: "idle",
+			outcome: "added-degraded",
+			intent: "edit",
+			degradedWarning: "Voice Lock isn’t ready — inserted without filtering",
+		});
 	});
 });
 
@@ -627,5 +721,92 @@ describe("how long each resting line lives (nothing lingers)", () => {
 			false,
 		);
 		expect(outcomeLineVisible(recording)).toBe(false);
+	});
+});
+
+describe("paused phase and live session metrics for long dictation", () => {
+	const paused: DictationSnapshot = {
+		phase: "paused",
+		outcome: null,
+		intent: "edit",
+	};
+
+	it("treats paused as a live phase", () => {
+		expect(isLivePhase("idle")).toBe(false);
+		expect(isLivePhase("starting")).toBe(true);
+		expect(isLivePhase("recording")).toBe(true);
+		expect(isLivePhase("paused")).toBe(true);
+		expect(isLivePhase("transcribing")).toBe(true);
+	});
+
+	it("transitions cleanly between recording and paused, ignoring invalid pause/resume events", () => {
+		const p = step(recording, { type: "pause" });
+		expect(p).toEqual({ state: paused, effects: ["pause-recording"] });
+
+		const r = step(paused, { type: "resume" });
+		expect(r).toEqual({ state: recording, effects: ["resume-recording"] });
+
+		// Invalid phases are no-ops.
+		expect(step(IDLE_DICTATION, { type: "pause" }).effects).toEqual([]);
+		expect(step(paused, { type: "pause" }).effects).toEqual([]);
+		expect(step(recording, { type: "resume" }).effects).toEqual([]);
+		expect(step(transcribing, { type: "resume" }).effects).toEqual([]);
+	});
+
+	it("accepts stop (edit or send), cancel, and send-override cleanly while paused", () => {
+		expect(step(paused, { type: "stop" })).toEqual({
+			state: { phase: "transcribing", outcome: null, intent: "edit" },
+			effects: ["stop-and-transcribe"],
+		});
+		expect(step(paused, { type: "stop", send: true })).toEqual({
+			state: { phase: "transcribing", outcome: null, intent: "send" },
+			effects: ["stop-and-transcribe"],
+		});
+		expect(step(paused, { type: "cancel" })).toEqual({
+			state: IDLE_DICTATION,
+			effects: ["discard-recording"],
+		});
+		expect(step(paused, { type: "send" })).toEqual({
+			state: { phase: "idle", outcome: "discarded", intent: "edit" },
+			effects: ["discard-recording"],
+		});
+		expect(pressRoute({ phase: "paused", micSetup: true })).toBe("finish");
+		expect(micLabel("paused")).toBe("Finish and transcribe");
+		expect(MIC_HINT.paused).toBeTruthy();
+	});
+
+	it("tracks optional session metrics on live states and formats silence-saved feedback at >= 5s", () => {
+		const updated = step(recording, {
+			type: "session-metrics",
+			silenceSkippedSecs: 14,
+			chunksCompleted: 3,
+		}).state;
+		expect(updated.silenceSkippedSecs).toBe(14);
+		expect(updated.chunksCompleted).toBe(3);
+
+		// Preserved across pause/resume, dropped cleanly when returning to idle.
+		// Live-region announcements (`dictationStatusLine`) stay strictly scoped
+		// to discrete phase transitions and NEVER re-announce incremental
+		// `silenceSkippedSecs` ticks while the mic is live (D6).
+		const pausedWithMetrics = step(updated, { type: "pause" }).state;
+		expect(pausedWithMetrics.silenceSkippedSecs).toBe(14);
+		expect(dictationStatusLine(pausedWithMetrics)).toBe("Paused");
+		expect(dictationStatusLine(updated)).toBe("Recording");
+		expect(dictationStatusLine(paused)).toBe("Paused");
+		expect(dictationSilenceSavedLine(4.9)).toBeNull();
+		expect(dictationSilenceSavedLine(5)).toBe("0:05 silence skipped");
+		expect(dictationSilenceSavedLine(65)).toBe("1:05 silence skipped");
+		expect(MIC_HINT.paused).toBe("Finish and transcribe");
+
+		// Settling to idle clears live metrics and keeps exact resting shape.
+		const settled = step(step(updated, { type: "stop" }).state, {
+			type: "settle",
+			outcome: "added",
+		}).state;
+		expect(settled).toEqual({
+			phase: "idle",
+			outcome: "added",
+			intent: "edit",
+		});
 	});
 });

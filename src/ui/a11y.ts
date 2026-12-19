@@ -650,6 +650,9 @@ export const CONTROL = {
 	composerDictationCancel: "composer-dictation-cancel",
 	composerDictationFinish: "composer-dictation-finish",
 	composerDictationSendNow: "composer-dictation-send-now",
+	composerDictationPause: "composer-dictation-pause",
+	composerDictationResume: "composer-dictation-resume",
+	composerLongTranscriptToggle: "composer-long-transcript-toggle",
 	composerPasteImage: "composer-paste-image",
 	composerResume: "composer-resume",
 	composerResumeDismiss: "composer-resume-dismiss",
@@ -1369,6 +1372,10 @@ export const SURFACE = {
 	/** The composer-spanning recording bar, and the level meter inside it. */
 	composerDictationBar: "composer-dictation-bar",
 	composerDictationMeter: "composer-dictation-meter",
+	/** Subtle silence-skipped status line during session-backed long dictation. */
+	composerDictationSilenceSaved: "composer-dictation-silence-saved",
+	/** Collapsible summary card shown above the composer input for >2,000 char dictated drafts. */
+	composerLongTranscriptCard: "composer-long-transcript-card",
 	composerError: "composer-error",
 	/** The photo-limit line of a trimmed or refused library pick: information,
 	 *  not a failure, so it is not `composerError`. */

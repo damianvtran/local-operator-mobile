@@ -34,5 +34,12 @@
 	"mobile.composer_input.draft_restored": "Draft restored",
 	"mobile.composer_input.voice.degraded_short_clip": "Short clip — inserted without Voice Lock",
 	"mobile.composer_input.voice.degraded_not_ready": "Voice Lock isn’t ready — inserted without filtering",
-	"mobile.composer_input.voice.degraded_unverified": "Voice Lock couldn’t verify — inserted without filtering"
+	"mobile.composer_input.voice.degraded_unverified": "Voice Lock couldn’t verify — inserted without filtering",
+	"mobile.composer_input.voice.pause": "Pause recording",
+	"mobile.composer_input.voice.resume": "Resume recording",
+	"mobile.composer_input.voice.paused": "Paused",
+	"mobile.composer_input.voice.silence_saved": "{duration} silence skipped",
+	"mobile.composer_input.voice.long_transcript_summary": "{count, plural, one {Voice transcript · # word} other {Voice transcript · # words}}",
+	"mobile.composer_input.voice.long_transcript_expand": "Expand",
+	"mobile.composer_input.voice.long_transcript_collapse": "Collapse"
 }

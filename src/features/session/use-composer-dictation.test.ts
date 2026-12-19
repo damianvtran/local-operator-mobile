@@ -59,6 +59,7 @@ import { type DomShim, installDomShim } from "@/testing/dom-shim";
 const mic = vi.hoisted(() => ({
 	permission: "granted" as MicPermission,
 	start: (): ActiveRecording | null => null,
+	discarded: [] as string[],
 }));
 
 vi.mock("@/stt/recorder", async (importOriginal) => ({
@@ -67,7 +68,9 @@ vi.mock("@/stt/recorder", async (importOriginal) => ({
 	warmRecorder: () => undefined,
 	requestMicPermission: async () => mic.permission,
 	startRecording: async () => mic.start(),
-	discardRecording: async () => undefined,
+	discardRecording: async (rec: MicrophoneRecording) => {
+		mic.discarded.push(rec.uri);
+	},
 	/* The upload reads the file through `expo-file-system` (#337), which has no
 	 * Node host; the stand-in keeps the real part's shape. */
 	recordingUploadPart: async (rec: MicrophoneRecording) => ({
@@ -146,10 +149,12 @@ function Host({
 	client,
 	initial,
 	streaming = false,
+	capabilities = VOICE,
 }: {
 	client: RelayEndpoints;
 	initial: string;
 	streaming?: boolean;
+	capabilities?: Capabilities;
 }) {
 	const [draft, setDraft] = useState(initial);
 	const [images, setImages] = useState<PromptImage[]>([]);
@@ -163,7 +168,7 @@ function Host({
 		},
 		streaming,
 		ended: false,
-		capabilities: VOICE,
+		capabilities,
 		editor: { draft, images, setDraft, setImages },
 	});
 	return null;
@@ -175,9 +180,12 @@ const mount = async (
 	client: RelayEndpoints,
 	initial = "",
 	streaming = false,
+	capabilities: Capabilities = VOICE,
 ) => {
 	await act(async () =>
-		root?.render(createElement(Host, { client, initial, streaming })),
+		root?.render(
+			createElement(Host, { client, initial, streaming, capabilities }),
+		),
 	);
 };
 
@@ -202,6 +210,7 @@ beforeEach(() => {
 	SID = `s-composer-dictation-${sessions}`;
 	mic.permission = "granted";
 	mic.start = () => null;
+	mic.discarded = [];
 	clearPendingEchoes();
 	composer = null;
 	dom = installDomShim();
@@ -1431,6 +1440,575 @@ describe("Voice Lock dictation outcomes in composer and hook (RFC §10.1)", () =
 			expect(c().error).toBe(expected);
 			expect(c().voice.warning).toBeNull();
 			expect(c().voice.status).toBe("");
+		}
+	});
+});
+
+describe("session-backed long voice dictation through useComposer + useDictation", () => {
+	const LONG_VOICE = {
+		stt: { available: true, path: "provider_stt_radient" },
+		stt_sessions: {
+			available: true,
+			max_chunk_bytes: 10_485_760,
+			chunk_rotation_s: 30,
+		},
+	} as unknown as Capabilities;
+
+	const REMOTE_SESSION_ID = "tsess_0192abcd-ef34-5678-90ab-cdef12345678";
+
+	function makeSessionClient() {
+		const commands: Record<string, unknown>[] = [];
+		const createdBodies: unknown[] = [];
+		const chunks: Array<{
+			sessionId: string;
+			chunkIndex: number;
+			idempotencyKey: string;
+		}> = [];
+		const cancelled: string[] = [];
+		let completed = 0;
+		let singleShotCalls = 0;
+
+		const config = {
+			createStatus: 201,
+			createBody: JSON.stringify({
+				session_id: REMOTE_SESSION_ID,
+				path: "provider_stt_radient",
+			}),
+			chunkResponses: [] as Array<{ status: number; text: string }>,
+			completeBody: JSON.stringify({
+				tail_text: "",
+				path: "provider_stt_radient",
+			}),
+			singleShotBody: JSON.stringify({
+				text: "fallback transcript",
+				path: "provider_stt_radient",
+			}),
+		};
+
+		const client = {
+			async command(_sessionId: string, body: Record<string, unknown>) {
+				commands.push(body);
+				return { ok: true, detail: "queued" };
+			},
+			async transcribe() {
+				singleShotCalls += 1;
+				return { status: 200, text: config.singleShotBody };
+			},
+			async createTranscriptionSession(body?: unknown) {
+				createdBodies.push(body);
+				return { status: config.createStatus, text: config.createBody };
+			},
+			async appendTranscriptionSessionChunk(
+				sessionId: string,
+				upload: { chunkIndex: number; idempotencyKey: string },
+			) {
+				chunks.push({
+					sessionId,
+					chunkIndex: upload.chunkIndex,
+					idempotencyKey: upload.idempotencyKey,
+				});
+				const next = config.chunkResponses.shift();
+				return (
+					next ?? {
+						status: 200,
+						text: JSON.stringify({
+							text: `chunk ${upload.chunkIndex}`,
+							path: "provider_stt_radient",
+						}),
+					}
+				);
+			},
+			async completeTranscriptionSession() {
+				completed += 1;
+				return { status: 200, text: config.completeBody };
+			},
+			async cancelTranscriptionSession(sessionId: string) {
+				cancelled.push(sessionId);
+				return { status: 200, text: "{}" };
+			},
+		} as unknown as RelayEndpoints;
+
+		return {
+			client,
+			commands,
+			createdBodies,
+			chunks,
+			cancelled,
+			config,
+			get completed() {
+				return completed;
+			},
+			get singleShotCalls() {
+				return singleShotCalls;
+			},
+		};
+	}
+
+	it("rotates segments on pause/resume, appends progressively without auto-sending, surfaces silence skipped, and completes cleanly", async () => {
+		const h = makeSessionClient();
+		h.config.chunkResponses.push(
+			{
+				status: 200,
+				text: JSON.stringify({
+					text: "first half of meeting",
+					path: "provider_stt_radient",
+					silence_skipped_s: 8,
+				}),
+			},
+			{
+				status: 200,
+				text: JSON.stringify({
+					text: "second half of meeting",
+					path: "provider_stt_radient",
+					silence_skipped_s: 4,
+				}),
+			},
+		);
+		h.config.completeBody = JSON.stringify({
+			tail_text: "action items.",
+			path: "provider_stt_radient",
+		});
+
+		let seg = 0;
+		mic.start = () => {
+			const idx = seg++;
+			return {
+				stop: async () => ({
+					uri: `file:///cache/seg-${idx}.m4a`,
+					mimeType: "audio/mp4",
+					name: `seg-${idx}.m4a`,
+					durationMs: 30_000,
+				}),
+				cancel: async () => undefined,
+				level: () => 0.4,
+			};
+		};
+
+		await mount(h.client, "", false, LONG_VOICE);
+		expect(c().voice.chunkedMode).toBe(true);
+
+		// Start recording
+		await act(async () => c().voice.press());
+		await settle();
+		expect(c().voice.phase).toBe("recording");
+
+		// Pause flushes segment 0 progressively without auto-sending!
+		await act(async () => c().voice.pause());
+		await settle();
+		expect(c().voice.phase).toBe("paused");
+		expect(c().draft).toBe("first half of meeting");
+		expect(c().voice.silenceSkippedSecs).toBe(8);
+		expect(c().voice.status).toBe("Paused");
+		expect(h.commands).toHaveLength(0);
+
+		// Resume starts segment 1
+		await act(async () => c().voice.resume());
+		await settle();
+		expect(c().voice.phase).toBe("recording");
+
+		// Finish flushes segment 1 + calls /complete for tail flush
+		await act(async () => c().voice.press());
+		await settle();
+		expect(c().voice.phase).toBe("idle");
+		expect(c().draft).toBe(
+			"first half of meeting second half of meeting action items.",
+		);
+		expect(c().voice.silenceSkippedSecs).toBe(12);
+		expect(h.chunks.map((ch) => ch.chunkIndex)).toEqual([0, 1]);
+		expect(h.completed).toBe(1);
+		expect(h.commands).toHaveLength(0);
+	});
+
+	it("cancels a paused dictation on send and announces the discard", async () => {
+		const h = makeSessionClient();
+		h.config.chunkResponses.push({
+			status: 200,
+			text: JSON.stringify({
+				text: "kept draft",
+				path: "provider_stt_radient",
+			}),
+		});
+		mic.start = () => ({
+			stop: async () => ({
+				uri: "file:///cache/pause-send.m4a",
+				mimeType: "audio/mp4",
+				name: "pause-send.m4a",
+				durationMs: 5_000,
+			}),
+			cancel: async () => undefined,
+			level: () => 0.2,
+		});
+
+		await mount(h.client, "existing message", false, LONG_VOICE);
+		await act(async () => c().voice.press());
+		await settle();
+		await act(async () => c().voice.pause());
+		await settle();
+		expect(c().voice.phase).toBe("paused");
+
+		await act(async () => c().send());
+		await settle();
+		expect(c().voice.phase).toBe("idle");
+		expect(c().voice.status).toBe(DICTATION_OUTCOME_COPY.discarded);
+		expect(h.cancelled).toEqual([REMOTE_SESSION_ID]);
+	});
+
+	it("falls back seamlessly to single-shot POST /api/transcribe on 501 transcription_sessions_disabled with zero lost audio", async () => {
+		const h = makeSessionClient();
+		h.config.createStatus = 501;
+		h.config.createBody = JSON.stringify({
+			code: "transcription_sessions_disabled",
+			error: "Sessions disabled",
+		});
+		mic.start = () => ({
+			stop: async () => ({
+				uri: "file:///cache/fallback.m4a",
+				mimeType: "audio/mp4",
+				name: "fallback.m4a",
+				durationMs: 8_000,
+			}),
+			cancel: async () => undefined,
+			level: () => 0.3,
+		});
+
+		await mount(h.client, "", false, LONG_VOICE);
+		await act(async () => c().voice.press());
+		await settle();
+		// After 501, the hook downgraded smoothly to single-shot while still recording!
+		expect(c().voice.phase).toBe("recording");
+		expect(c().voice.chunkedMode).toBe(false);
+
+		// Stopping uploads the uninterrupted recording via single-shot POST /api/transcribe!
+		await act(async () => c().voice.press());
+		await settle();
+		expect(c().voice.phase).toBe("idle");
+		expect(c().draft).toBe("fallback transcript");
+		expect(h.singleShotCalls).toBe(1);
+		expect(h.chunks).toHaveLength(0);
+	});
+
+	it("recovers cleanly via single-shot fallback without wedging or leaking .m4a when pause races 501 createSession (B1/M1/m4)", async () => {
+		let resolveCreate: ((v: { status: number; text: string }) => void) | null =
+			null;
+		const h = makeSessionClient();
+		h.client.createTranscriptionSession = () =>
+			new Promise((resolve) => {
+				resolveCreate = resolve;
+			});
+		h.config.singleShotBody = JSON.stringify({
+			text: "rescued paused audio",
+			path: "provider_stt_radient",
+		});
+		mic.start = () => ({
+			stop: async () => ({
+				uri: "file:///cache/pause-race-501.m4a",
+				mimeType: "audio/mp4",
+				name: "pause-race-501.m4a",
+				durationMs: 9_000,
+			}),
+			cancel: async () => undefined,
+			level: () => 0.3,
+		});
+
+		await mount(h.client, "", false, LONG_VOICE);
+		await act(async () => c().voice.press());
+		await settle();
+		expect(c().voice.phase).toBe("recording");
+
+		// User pauses BEFORE createSession resolves 501.
+		await act(async () => c().voice.pause());
+		await settle();
+		expect(c().voice.phase).toBe("paused");
+
+		// Now createSession answers 501: hook must settle immediately via single-shot
+		// fallback (never wedge in paused, zero dropped audio, zero leaked .m4a).
+		await act(async () => {
+			resolveCreate?.({
+				status: 501,
+				text: JSON.stringify({ code: "transcription_sessions_disabled" }),
+			});
+		});
+		await settle();
+		expect(c().voice.phase).toBe("idle");
+		expect(c().draft).toBe("rescued paused audio");
+		expect(h.singleShotCalls).toBe(1);
+		expect(mic.discarded).toContain("file:///cache/pause-race-501.m4a");
+	});
+
+	it("recovers cleanly via single-shot fallback without wedging or leaking .m4a when segment rotation races 501 createSession (B1)", async () => {
+		vi.useFakeTimers();
+		try {
+			let resolveCreate:
+				| ((v: { status: number; text: string }) => void)
+				| null = null;
+			let resolveStop: ((rec: MicrophoneRecording) => void) | null = null;
+			const h = makeSessionClient();
+			h.client.createTranscriptionSession = () =>
+				new Promise((resolve) => {
+					resolveCreate = resolve;
+				});
+			h.config.singleShotBody = JSON.stringify({
+				text: "rescued rotated segment",
+				path: "provider_stt_radient",
+			});
+			mic.start = () => ({
+				stop: () =>
+					new Promise((resolve) => {
+						resolveStop = resolve;
+					}),
+				cancel: async () => undefined,
+				level: () => 0.5,
+			});
+
+			await mount(h.client, "", false, LONG_VOICE);
+			await act(async () => c().voice.press());
+			await act(async () => {
+				await Promise.resolve();
+				await Promise.resolve();
+			});
+			expect(c().voice.phase).toBe("recording");
+
+			// Trigger 30s segment rotation so activeRef.current becomes null while stop() is pending.
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(30_000);
+			});
+
+			// 501 arrives WHILE current.stop() is still awaiting!
+			await act(async () => {
+				resolveCreate?.({
+					status: 501,
+					text: JSON.stringify({ code: "transcription_sessions_disabled" }),
+				});
+				await Promise.resolve();
+			});
+
+			// Now segment 0's stop() settles: must hand off to captured coordinator -> single-shot fallback!
+			await act(async () => {
+				resolveStop?.({
+					uri: "file:///cache/rotate-race-501.m4a",
+					mimeType: "audio/mp4",
+					name: "rotate-race-501.m4a",
+					durationMs: 30_000,
+				});
+				await vi.runAllTimersAsync();
+			});
+
+			expect(c().voice.phase).toBe("idle");
+			expect(c().draft).toBe("rescued rotated segment");
+			expect(h.singleShotCalls).toBe(1);
+			expect(mic.discarded).toContain("file:///cache/rotate-race-501.m4a");
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("immediately stops recording and alerts user on background chunk terminal failure without losing prior draft text (B2)", async () => {
+		const h = makeSessionClient();
+		h.config.chunkResponses.push(
+			{
+				status: 200,
+				text: JSON.stringify({
+					text: "saved earlier chunk",
+					path: "provider_stt_radient",
+				}),
+			},
+			{
+				status: 410,
+				text: JSON.stringify({
+					code: "session_expired",
+					error: "Transcription session expired.",
+				}),
+			},
+		);
+		let seg = 0;
+		let cancelledActive = 0;
+		mic.start = () => {
+			const idx = seg++;
+			return {
+				stop: async () => ({
+					uri: `file:///cache/b2-seg-${idx}.m4a`,
+					mimeType: "audio/mp4",
+					name: `b2-seg-${idx}.m4a`,
+					durationMs: 30_000,
+				}),
+				cancel: async () => {
+					cancelledActive += 1;
+				},
+				level: () => 0.4,
+			};
+		};
+
+		await mount(h.client, "", false, LONG_VOICE);
+		await act(async () => c().voice.press());
+		await settle();
+
+		// Pause flushes chunk 0 -> lands in draft.
+		await act(async () => c().voice.pause());
+		await settle();
+		expect(c().draft).toBe("saved earlier chunk");
+		expect(c().voice.phase).toBe("paused");
+
+		// Resume starts seg 1, pause flushes seg 1 -> 410 session_expired fires onError immediately!
+		await act(async () => c().voice.resume());
+		await settle();
+		await act(async () => c().voice.pause());
+		await settle();
+
+		expect(c().voice.phase).toBe("idle");
+		expect(c().error).toBe("Transcription session expired.");
+		expect(c().draft).toBe("saved earlier chunk");
+		expect(cancelledActive).toBe(0); // already paused, no leaked active recorder
+		expect(mic.discarded).toEqual([
+			"file:///cache/b2-seg-0.m4a",
+			"file:///cache/b2-seg-1.m4a",
+		]);
+	});
+
+	it("surfaces Voice Lock degraded_passthrough warning immediately while live and preserves it if cancelled after degraded text landed (M2)", async () => {
+		const h = makeSessionClient();
+		h.config.chunkResponses.push({
+			status: 200,
+			text: JSON.stringify({
+				text: "unfiltered chunk zero",
+				path: "provider_stt_radient",
+				speaker_isolation: {
+					applied: false,
+					mode: "voiceprint",
+					outcome: "degraded_passthrough",
+					degraded: true,
+					background_words_filtered: 0,
+				},
+			}),
+		});
+		mic.start = () => ({
+			stop: async () => ({
+				uri: "file:///cache/degraded-live.m4a",
+				mimeType: "audio/mp4",
+				name: "degraded-live.m4a",
+				durationMs: 12_000,
+			}),
+			cancel: async () => undefined,
+			level: () => 0.4,
+		});
+
+		await mount(h.client, "", false, LONG_VOICE);
+		await act(async () => c().voice.press());
+		await settle();
+
+		// Pause flushes degraded chunk 0 while the take is still live!
+		await act(async () => c().voice.pause());
+		await settle();
+		expect(c().voice.phase).toBe("paused");
+		expect(c().draft).toBe("unfiltered chunk zero");
+		// Warning banner MUST appear immediately while live!
+		expect(c().voice.warning).toBe(
+			t("mobile.composer_input.voice.degraded_unverified"),
+		);
+
+		// Cancelling the rest of the take must STILL preserve the warning banner
+		// because unfiltered text already landed in the draft!
+		await act(async () => c().voice.cancel());
+		await settle();
+		expect(c().voice.phase).toBe("idle");
+		expect(c().voice.warning).toBe(
+			t("mobile.composer_input.voice.degraded_unverified"),
+		);
+
+		// Editing the draft clears the resting warning banner.
+		await act(async () => c().voice.clearOutcome());
+		expect(c().voice.warning).toBeNull();
+	});
+
+	it("exposes provenance-backed hasDictatedText and preserves it across Clear -> Undo (D4)", async () => {
+		const h = makeSessionClient();
+		h.config.chunkResponses.push({
+			status: 200,
+			text: JSON.stringify({
+				text: "dictated long transcript content",
+				path: "provider_stt_radient",
+			}),
+		});
+		mic.start = () => ({
+			stop: async () => ({
+				uri: "file:///cache/provenance-undo.m4a",
+				mimeType: "audio/mp4",
+				name: "provenance-undo.m4a",
+				durationMs: 5_000,
+			}),
+			cancel: async () => undefined,
+			level: () => 0.3,
+		});
+
+		await mount(h.client, "", false, LONG_VOICE);
+		expect(c().hasDictatedText).toBe(false);
+
+		await act(async () => c().voice.press());
+		await settle();
+		await act(async () => c().voice.press());
+		await settle();
+		expect(c().draft).toBe("dictated long transcript content");
+		expect(c().hasDictatedText).toBe(true);
+
+		const savedText = c().draft;
+		await act(async () => c().clearUnsentDraft());
+		expect(c().draft).toBe("");
+		expect(c().hasDictatedText).toBe(false);
+
+		// Undo restores BOTH the draft text AND dictation provenance!
+		await act(async () => c().restoreDraft(savedText, []));
+		expect(c().draft).toBe(savedText);
+		expect(c().hasDictatedText).toBe(true);
+	});
+
+	it("cancels live active recorder immediately when a background chunk fails mid-recording (B2)", async () => {
+		vi.useFakeTimers();
+		try {
+			const h = makeSessionClient();
+			h.config.chunkResponses.push({
+				status: 410,
+				text: JSON.stringify({
+					code: "session_expired",
+					error: "Session expired while recording.",
+				}),
+			});
+			let seg = 0;
+			let activeCancelled = 0;
+			mic.start = () => {
+				const idx = seg++;
+				return {
+					stop: async () => ({
+						uri: `file:///cache/live-fail-${idx}.m4a`,
+						mimeType: "audio/mp4",
+						name: `live-fail-${idx}.m4a`,
+						durationMs: 30_000,
+					}),
+					cancel: async () => {
+						activeCancelled += 1;
+					},
+					level: () => 0.4,
+				};
+			};
+
+			await mount(h.client, "existing notes", false, LONG_VOICE);
+			await act(async () => c().voice.press());
+			await act(async () => {
+				await Promise.resolve();
+				await Promise.resolve();
+			});
+			expect(c().voice.phase).toBe("recording");
+
+			// 30s rotation stops seg 0, starts seg 1, and uploads seg 0 -> 410 fires onError!
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(30_000);
+			});
+
+			expect(c().voice.phase).toBe("idle");
+			expect(c().error).toBe("Session expired while recording.");
+			expect(c().draft).toBe("existing notes");
+			expect(activeCancelled).toBe(1);
+			expect(mic.discarded).toContain("file:///cache/live-fail-0.m4a");
+		} finally {
+			vi.useRealTimers();
 		}
 	});
 });

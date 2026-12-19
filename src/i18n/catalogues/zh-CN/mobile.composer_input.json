@@ -34,5 +34,12 @@
 	"mobile.composer_input.draft_restored": "草稿已恢复",
 	"mobile.composer_input.voice.degraded_short_clip": "片段较短——已插入，未经Voice Lock",
 	"mobile.composer_input.voice.degraded_not_ready": "Voice Lock尚未就绪——已插入，未经过滤",
-	"mobile.composer_input.voice.degraded_unverified": "Voice Lock未能验证——已插入，未经过滤"
+	"mobile.composer_input.voice.degraded_unverified": "Voice Lock未能验证——已插入，未经过滤",
+	"mobile.composer_input.voice.pause": "暂停录音",
+	"mobile.composer_input.voice.resume": "继续录音",
+	"mobile.composer_input.voice.paused": "已暂停",
+	"mobile.composer_input.voice.silence_saved": "已跳过{duration}静音",
+	"mobile.composer_input.voice.long_transcript_summary": "{count, plural, other {语音转写记录 · #个词}}",
+	"mobile.composer_input.voice.long_transcript_expand": "展开",
+	"mobile.composer_input.voice.long_transcript_collapse": "收起"
 }

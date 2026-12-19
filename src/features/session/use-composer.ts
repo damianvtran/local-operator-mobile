@@ -191,12 +191,13 @@ export interface ComposerState {
 		approved: boolean,
 		remember: boolean,
 	) => void;
-	answerAsk: (
-		requestId: string,
-		value: string,
-		questionIndex: number,
-	) => void /** The voice mic, if this relay and build can record (see `stt/capability.ts`). */;
+	answerAsk: (requestId: string, value: string, questionIndex: number) => void;
+	/** The voice mic, if this relay and build can record (see `stt/capability.ts`). */
 	voice: DictationState;
+	/** Whether the current unsent draft window contains dictated speech
+	 *  (derived from sticky dictation provenance, preserved across Clear → Undo
+	 *  and composer remounts). */
+	hasDictatedText: boolean;
 }
 
 /**
@@ -482,9 +483,11 @@ export const useComposer = (input: {
 	const attachLatch = useRef(createAttachLatch(setAttaching)).current;
 
 	/* The draft window's provenance (design §2.1): sticky per window, reset by an
-	 * empty draft. A ref, not state — nothing renders differently from it, and the
-	 * send path reads it synchronously. */
+	 * empty draft. `hasDictatedText` mirrors `sawDictation` for the Long Transcript
+	 * Card so composer remounts and Clear → Undo preserve dictation provenance. */
 	const provenanceRef = useRef<DictationProvenance>(emptyProvenance());
+	const clearedProvenanceRef = useRef<DictationProvenance | null>(null);
+	const [hasDictatedText, setHasDictatedText] = useState(false);
 
 	/* Mirrors of the two values an in-flight send has to compare AFTER it returns:
 	 * the reader may have edited the draft while the request was out, and the
@@ -513,6 +516,8 @@ export const useComposer = (input: {
 		 * with A's `input_path`: immutable identity written onto a durable row (agent
 		 * review round 1, M1). It resets with the rest of the per-session state. */
 		provenanceRef.current = resetOnSessionSwitch();
+		clearedProvenanceRef.current = null;
+		setHasDictatedText(false);
 		replyAttempt.current = null;
 		readDraft(slot, scope).then((stored) => {
 			if (cancelled) return;
@@ -560,7 +565,9 @@ export const useComposer = (input: {
 			const previous = draftRef.current;
 			if (text.trim() === "") {
 				provenanceRef.current = resetOnEmptyDraft(provenanceRef.current, text);
+				setHasDictatedText(false);
 			} else {
+				clearedProvenanceRef.current = null;
 				const edit = computeEdit(previous, text);
 				if (edit !== null)
 					provenanceRef.current = applyEdit(provenanceRef.current, edit);
@@ -625,9 +632,11 @@ export const useComposer = (input: {
 	 * carries it has landed. `runSend` reads `draftRef`, which is written during
 	 * render, so calling it right after `commitDraft` would send the OLD draft. */
 	const pendingSend = useRef<string | null>(null);
+	const [pendingSendTick, setPendingSendTick] = useState(0);
 	const voice = useDictation({
 		endpoints,
 		capabilities,
+		sessionId,
 		sending,
 		/* A staged reply card has its own review step; ↑ is not offered there. */
 		sendsOnTranscript: !reply,
@@ -635,7 +644,15 @@ export const useComposer = (input: {
 			const previous = reply?.draft ?? draftRef.current;
 			const joined = joinDraft(previous, text);
 			const cleaned = text.trim();
-			if (cleaned === "" || joined === previous) return;
+			if (cleaned === "" || joined === previous) {
+				/* Chunked session finish-and-send: prior chunks already landed the words
+				 * in the draft and `/complete` had no trailing delta. Send the draft now. */
+				if (intent === "send" && !reply && previous.trim() !== "") {
+					pendingSend.current = previous;
+					setPendingSendTick((n) => n + 1);
+				}
+				return;
+			}
 			if (reply) {
 				replyRef.current.revision = undefined;
 				reply.edit(joined, path);
@@ -646,6 +663,9 @@ export const useComposer = (input: {
 				end: joined.length,
 				path,
 			});
+			clearedProvenanceRef.current = null;
+			setHasDictatedText(true);
+			draftRef.current = joined;
 			commitDraft(joined);
 			if (intent === "send") pendingSend.current = joined;
 		},
@@ -906,6 +926,8 @@ export const useComposer = (input: {
 									maskRef.current = true;
 									setPreparing(storageIdentity);
 									provenanceRef.current = emptyProvenance();
+									clearedProvenanceRef.current = null;
+									setHasDictatedText(false);
 								},
 							},
 				);
@@ -1018,6 +1040,7 @@ export const useComposer = (input: {
 					maskRef.current = false;
 					setPreparing(null);
 					provenanceRef.current = provenance;
+					setHasDictatedText(provenance.sawDictation);
 				}
 				const echoed = unpaintPendingEcho(
 					slot,
@@ -1139,11 +1162,12 @@ export const useComposer = (input: {
 	 * take produced. If the send is refused (offline, held visit, a reply card) the
 	 * words are already in the draft, which is the contract: nothing is lost. */
 	useEffect(() => {
+		if (pendingSendTick < 0) return;
 		const joined = pendingSend.current;
 		if (joined === null || draft !== joined) return;
 		pendingSend.current = null;
 		send();
-	}, [draft, send]);
+	}, [draft, pendingSendTick, send]);
 
 	const retry = useCallback(() => {
 		void (async () => {
@@ -1653,6 +1677,7 @@ export const useComposer = (input: {
 				setSlashSending(false);
 				setSending(false);
 			}
+			clearedProvenanceRef.current = provenanceRef.current;
 			setDraft("");
 			setImages([]);
 			setError(null);
@@ -1667,7 +1692,15 @@ export const useComposer = (input: {
 				editDraft(text);
 				return;
 			}
-			setDraft(text);
+			const savedProvenance = clearedProvenanceRef.current;
+			clearedProvenanceRef.current = null;
+			if (savedProvenance !== null && text.trim() !== "") {
+				provenanceRef.current = savedProvenance;
+				setHasDictatedText(savedProvenance.sawDictation);
+				commitDraft(text);
+			} else {
+				setDraft(text);
+			}
 			setImages(restored);
 		},
 		dismissError: () => setError(null),
@@ -1696,6 +1729,7 @@ export const useComposer = (input: {
 		answerApproval,
 		answerAsk,
 		voice,
+		hasDictatedText: reply ? Boolean(reply.path) : hasDictatedText,
 	};
 };
 
