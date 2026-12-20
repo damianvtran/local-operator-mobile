@@ -597,13 +597,28 @@ export const shrunkWhileHeld = (
  * puts the caret at the end of the draft for the one render that focuses it, which
  * is where a reader returning to a draft expects it. `null` leaves the field the
  * skills tray's, exactly as before (its one-shot selection, or uncontrolled).
+ *
+ * The restore is honoured only while `restoreCaretAt` still equals `draftLength`,
+ * and never for an empty draft (issue #544). The composer clears it in an effect
+ * AFTER a render, but the field's `onChange` and its selection report can reach
+ * the same render: that render holds the first typed letter and a restore still
+ * armed for 0, and React Native sends a controlled `selection` to the native view
+ * whenever it differs from the last report. The caret went back to the start and
+ * "Open" was typed as "penO". Comparing the draft in the render itself leaves no
+ * render in which a stale restore can win. An empty draft needs none: its caret
+ * is already at its end.
  */
 export const fieldSelectionOverride = (input: {
 	shrunkPill: boolean;
 	restoreCaretAt: number | null;
+	draftLength: number;
 }): { start: number; end: number } | null => {
 	if (input.shrunkPill) return { start: 0, end: 0 };
-	if (input.restoreCaretAt !== null)
+	if (
+		input.restoreCaretAt !== null &&
+		input.draftLength > 0 &&
+		input.restoreCaretAt === input.draftLength
+	)
 		return { start: input.restoreCaretAt, end: input.restoreCaretAt };
 	return null;
 };

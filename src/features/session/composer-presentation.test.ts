@@ -969,27 +969,79 @@ describe("a blank draft in the pill shows the placeholder (D5)", () => {
 describe("the field's selection while the pill stands (R3)", () => {
 	it("holds the caret at the start so the first line is the one in view", () => {
 		expect(
-			fieldSelectionOverride({ shrunkPill: true, restoreCaretAt: null }),
+			fieldSelectionOverride({
+				shrunkPill: true,
+				restoreCaretAt: null,
+				draftLength: 0,
+			}),
 		).toEqual({ start: 0, end: 0 });
 		/* The pill wins over a pending restore: the restore is for the render that
 		 *  focuses the field, by which time the pill is gone. */
 		expect(
-			fieldSelectionOverride({ shrunkPill: true, restoreCaretAt: 9 }),
+			fieldSelectionOverride({
+				shrunkPill: true,
+				restoreCaretAt: 9,
+				draftLength: 9,
+			}),
 		).toEqual({ start: 0, end: 0 });
 	});
 
 	it("puts the caret at the end of the draft for the tap that opens the card", () => {
 		expect(
-			fieldSelectionOverride({ shrunkPill: false, restoreCaretAt: 42 }),
+			fieldSelectionOverride({
+				shrunkPill: false,
+				restoreCaretAt: 42,
+				draftLength: 42,
+			}),
 		).toEqual({ start: 42, end: 42 });
+		/* A whitespace-only draft is the only draft a pill can hold. */
 		expect(
-			fieldSelectionOverride({ shrunkPill: false, restoreCaretAt: 0 }),
-		).toEqual({ start: 0, end: 0 });
+			fieldSelectionOverride({
+				shrunkPill: false,
+				restoreCaretAt: 2,
+				draftLength: 2,
+			}),
+		).toEqual({ start: 2, end: 2 });
+	});
+
+	it("forces nothing for an empty draft: the caret is already at its end (issue #544)", () => {
+		expect(
+			fieldSelectionOverride({
+				shrunkPill: false,
+				restoreCaretAt: 0,
+				draftLength: 0,
+			}),
+		).toBeNull();
+	});
+
+	it("stops forcing in the SAME render the draft changes, not one effect later (issue #544)", () => {
+		/* `onChange("O")` and the selection report can land in one render, before the
+		 *  effect that clears `restoreCaretAt` has run. That render has a one-letter
+		 *  draft and a restore still armed for 0: forcing {0, 0} then moves the caret
+		 *  to the start, and "Open" is typed as "penO". */
+		expect(
+			fieldSelectionOverride({
+				shrunkPill: false,
+				restoreCaretAt: 0,
+				draftLength: 1,
+			}),
+		).toBeNull();
+		expect(
+			fieldSelectionOverride({
+				shrunkPill: false,
+				restoreCaretAt: 2,
+				draftLength: 3,
+			}),
+		).toBeNull();
 	});
 
 	it("forces nothing otherwise: the skills tray's one-shot is untouched", () => {
 		expect(
-			fieldSelectionOverride({ shrunkPill: false, restoreCaretAt: null }),
+			fieldSelectionOverride({
+				shrunkPill: false,
+				restoreCaretAt: null,
+				draftLength: 5,
+			}),
 		).toBeNull();
 	});
 
