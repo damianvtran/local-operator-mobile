@@ -2,7 +2,9 @@ import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { type ReactNode, useState } from "react";
 import { Platform, Text, View } from "react-native";
+import { radientMfaCopy } from "@/connection/radient-mfa-copy";
 import { useConnection } from "@/features/auth/connection-provider";
+import { SignInPanel } from "@/features/auth/sign-in-panel";
 import { CommunityNoPlanCard } from "@/features/community/no-plan-card";
 import { t } from "@/i18n";
 import { useTeamBridge, useTeamBridgeState } from "@/team-bridge/provider";
@@ -12,6 +14,7 @@ import { BackButton } from "@/ui/components/back-button";
 import { Button } from "@/ui/components/button";
 import { Screen } from "@/ui/components/screen";
 import { Skeleton } from "@/ui/components/skeleton";
+import { useComposedDir } from "@/ui/direction";
 import { useEmbeddedBridge } from "./embedded";
 import { BridgeThreadTitle } from "./thread-chrome";
 
@@ -107,11 +110,27 @@ export function BridgeGate({
 	);
 	const { actions } = useTeamBridge();
 	const connection = useConnection();
+	const mfaRequirement = connection.mfaRequirement ?? null;
+	const signInState = connection.signInState ?? { kind: "idle" as const };
+	const signInDiagnostics = connection.signInDiagnostics ?? [];
+	const busy = Boolean(connection.busy);
+	const signInPending = signInState.kind !== "idle";
+	const startSignIn = () => {
+		setError(null);
+		void connection
+			.signInWithRadient()
+			.catch(() => setError(t("mobile.team_bridge.gate.sign_in_error")));
+	};
+	const composedDir = useComposedDir();
 	const [error, setError] = useState<string | null>(null);
 	const embedded = useEmbeddedBridge();
 	if (gate === "open") return children;
 	if (embedded) return null; // The owner retires a lost gate, never starts OAuth.
-	const title = gateTitle(gate);
+	const mfaCopy =
+		gate === "signed_out" && mfaRequirement
+			? radientMfaCopy(mfaRequirement)
+			: null;
+	const title = mfaCopy ? mfaCopy.title : gateTitle(gate);
 	return (
 		<Screen
 			title={t("mobile.team_bridge.title")}
@@ -120,7 +139,11 @@ export function BridgeGate({
 			testID={teamBridgeGateId(gate)}
 		>
 			<View className="gap-4 px-4 py-6">
-				<Text className="text-title text-ink" accessibilityRole="header">
+				<Text
+					{...composedDir}
+					className="text-title text-ink"
+					accessibilityRole="header"
+				>
 					{title}
 				</Text>
 				{gate === "checking" && (
@@ -183,20 +206,30 @@ export function BridgeGate({
 				)}
 				{gate === "signed_out" && (
 					<>
-						<Text className="text-body text-ink-muted">
-							{t("mobile.team_bridge.gate.signed_out_help")}
+						<Text {...composedDir} className="text-body text-ink-muted">
+							{mfaCopy
+								? mfaCopy.body
+								: t("mobile.team_bridge.gate.signed_out_help")}
 						</Text>
-						<Button
-							label={t("mobile.team_bridge.gate.sign_in")}
-							testID={CONTROL.teamBridgeSignIn}
-							onPress={() => {
-								void connection
-									.signInWithRadient()
-									.catch(() =>
-										setError(t("mobile.team_bridge.gate.sign_in_error")),
-									);
-							}}
+						<SignInPanel
+							state={signInState}
+							diagnostics={signInDiagnostics}
+							onStart={startSignIn}
+							onUseAddress={() => undefined}
 						/>
+						{!signInPending ? (
+							<Button
+								label={
+									mfaCopy
+										? t("mobile.signin.start")
+										: t("mobile.team_bridge.gate.sign_in")
+								}
+								labelDir={composedDir}
+								loading={busy}
+								testID={CONTROL.teamBridgeSignIn}
+								onPress={startSignIn}
+							/>
+						) : null}
 					</>
 				)}
 				{gate === "update_required" && (

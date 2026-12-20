@@ -27,6 +27,7 @@ import {
 	View,
 } from "react-native";
 import { communityEnabled } from "@/community/flag";
+import { radientMfaCopy } from "@/connection/radient-mfa-copy";
 import { CommunityOpening } from "@/features/community/opening";
 import { countLabel } from "@/features/notifications/notifications-model";
 import {
@@ -51,6 +52,7 @@ import { useTeamBridge, useTeamBridgeState } from "@/team-bridge/provider";
 import {
 	state as a11yState,
 	CONTROL,
+	LIVE_REGION,
 	ROLE,
 	SCREEN,
 	SURFACE,
@@ -66,7 +68,7 @@ import { Button } from "@/ui/components/button";
 import { Screen } from "@/ui/components/screen";
 import { SectionHeader } from "@/ui/components/section-header";
 import { Skeleton } from "@/ui/components/skeleton";
-import { TEXT_END_CLASS } from "@/ui/direction";
+import { TEXT_END_CLASS, useComposedDir } from "@/ui/direction";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { CONTROL_DISABLED_INK, cx } from "@/ui/variants";
 import { ManageBlocks } from "./block-controls";
@@ -452,7 +454,8 @@ export function BridgeDirectory({
 	 *  skeleton pair and the row fills, which are both measured against it. */
 	ground?: DirectoryGround;
 } = {}) {
-	const { actions } = useTeamBridge();
+	const { actions, signInWithRadient, recordMfaRequirement } = useTeamBridge();
+	const composedDir = useComposedDir();
 	const state = useTeamBridgeState((s) => s);
 	const router = useRouter();
 	const pathname = usePathname();
@@ -635,6 +638,15 @@ export function BridgeDirectory({
 	const peopleSection = peopleStatus(org);
 	const conversationsLoading = conversationsSection.skeleton;
 	const peopleLoading = peopleSection.skeleton;
+	const orgMfa = org?.conversationsError?.mfa ?? org?.peopleError?.mfa ?? null;
+	const orgMfaCopy = orgMfa ? radientMfaCopy(orgMfa) : null;
+	/* While an org-MFA refusal blocks an uncached directory, suppress empty
+	 * Channels / Groups / People / Chiefs headers below the MFA card so the
+	 * gate stays calm and focused; keep cached rows and the org switcher. */
+	const hideConversationsSections = Boolean(
+		orgMfaCopy && conversations.length === 0,
+	);
+	const hidePeopleSections = Boolean(orgMfaCopy && people.length === 0);
 	const multiOrg = state.organizations.length > 1;
 	return (
 		<DirectoryProviders ground={ground} viewport={viewport} clip={clip}>
@@ -756,75 +768,125 @@ export function BridgeDirectory({
 				)}
 				{tenantId && (
 					<>
-						{conversationsSection.alert && org && (
-							<View className="gap-2 px-4 py-2">
+						{orgMfaCopy && (
+							<View
+								className="gap-3 px-4 py-4"
+								accessibilityRole={ROLE.alert}
+								accessibilityLiveRegion={LIVE_REGION.polite}
+							>
 								<Text
-									accessibilityRole="alert"
-									className="text-body-sm text-danger"
+									{...composedDir}
+									accessibilityRole={ROLE.header}
+									className="text-heading text-ink"
 								>
-									{org.conversationsError?.message ??
-										t("mobile.team_bridge.list.conversations_error")}
+									{orgMfaCopy.title}
+								</Text>
+								<Text
+									{...composedDir}
+									accessibilityRole={ROLE.text}
+									className="text-body-sm text-ink-muted"
+								>
+									{orgMfaCopy.body}
 								</Text>
 								<View className="self-start">
 									<Button
-										label={t("mobile.team_bridge.list.conversations_retry")}
-										variant="outline"
+										label={t("mobile.signin.start")}
+										labelDir={composedDir}
 										size="sm"
-										testID={CONTROL.teamBridgeConversationsRetry}
-										onPress={retry}
+										testID={CONTROL.teamBridgeSignIn}
+										onPress={() => {
+											onBeforeOpen?.();
+											if (orgMfa && !embedded) {
+												recordMfaRequirement?.(orgMfa);
+												router.push("/sign-in" as never);
+											} else if (signInWithRadient) {
+												void signInWithRadient();
+											} else {
+												retry();
+											}
+										}}
 									/>
 								</View>
 							</View>
 						)}
-						{heading(t("mobile.team_bridge.list.channels"), {
-							show: conversationsSection.catchingUp,
-							testID: SURFACE.teamBridgeConversationsCatchingUp,
-						})}
-						{/* The loading placeholder sits UNDER the first section it
-						 *  stands in for, and the Groups header waits for data: a
-						 *  skeleton floating above two empty headers read as content
-						 *  belonging to neither (UX U1-5). `accessible` makes the
-						 *  wrapper one element so its label is what a screen reader
-						 *  hears, not three unlabeled bars (R1-6). */}
-						{conversationsLoading ? (
-							<View
-								accessible
-								className="px-4 py-3"
-								testID={SURFACE.teamBridgeConversationsLoading}
-								accessibilityLabel={t(
-									"mobile.team_bridge.list.conversations_loading",
-								)}
-							>
-								<Skeleton lines={3} ground={ground} />
-							</View>
-						) : (
+						{conversationsSection.alert &&
+							org &&
+							!org.conversationsError?.mfa && (
+								<View className="gap-2 px-4 py-2">
+									<Text
+										accessibilityRole="alert"
+										className="text-body-sm text-danger"
+									>
+										{org.conversationsError?.message ??
+											t("mobile.team_bridge.list.conversations_error")}
+									</Text>
+									<View className="self-start">
+										<Button
+											label={t("mobile.team_bridge.list.conversations_retry")}
+											variant="outline"
+											size="sm"
+											testID={CONTROL.teamBridgeConversationsRetry}
+											onPress={retry}
+										/>
+									</View>
+								</View>
+							)}
+						{!hideConversationsSections && (
 							<>
-								{conversationRows(
-									sections.channels,
-									org?.conversationsState === "ready"
-										? t("mobile.team_bridge.list.channels_empty")
-										: "",
-								)}
-								{sections.externalChannels.length > 0 && (
+								{heading(t("mobile.team_bridge.list.channels"), {
+									show: conversationsSection.catchingUp,
+									testID: SURFACE.teamBridgeConversationsCatchingUp,
+								})}
+								{/* The loading placeholder sits UNDER the first section it
+								 *  stands in for, and the Groups header waits for data: a
+								 *  skeleton floating above two empty headers read as content
+								 *  belonging to neither (UX U1-5). `accessible` makes the
+								 *  wrapper one element so its label is what a screen reader
+								 *  hears, not three unlabeled bars (R1-6). */}
+								{conversationsLoading ? (
+									<View
+										accessible
+										className="px-4 py-3"
+										testID={SURFACE.teamBridgeConversationsLoading}
+										accessibilityLabel={t(
+											"mobile.team_bridge.list.conversations_loading",
+										)}
+									>
+										<Skeleton lines={3} ground={ground} />
+									</View>
+								) : (
 									<>
-										{heading(t("mobile.team_bridge.crossing.section_external"))}
-										{conversationRows(sections.externalChannels, "")}
+										{conversationRows(
+											sections.channels,
+											org?.conversationsState === "ready"
+												? t("mobile.team_bridge.list.channels_empty")
+												: "",
+										)}
+										{sections.externalChannels.length > 0 && (
+											<>
+												{heading(
+													t("mobile.team_bridge.crossing.section_external"),
+												)}
+												{conversationRows(sections.externalChannels, "")}
+											</>
+										)}
+										{heading(t("mobile.team_bridge.list.groups"))}
+										{conversationRows(
+											sections.groups,
+											org?.conversationsState === "ready"
+												? t("mobile.team_bridge.list.groups_empty")
+												: "",
+										)}
 									</>
-								)}
-								{heading(t("mobile.team_bridge.list.groups"))}
-								{conversationRows(
-									sections.groups,
-									org?.conversationsState === "ready"
-										? t("mobile.team_bridge.list.groups_empty")
-										: "",
 								)}
 							</>
 						)}
-						{heading(t("mobile.team_bridge.list.people"), {
-							show: peopleSection.catchingUp,
-							testID: SURFACE.teamBridgePeopleCatchingUp,
-						})}
-						{peopleLoading && (
+						{!hidePeopleSections &&
+							heading(t("mobile.team_bridge.list.people"), {
+								show: peopleSection.catchingUp,
+								testID: SURFACE.teamBridgePeopleCatchingUp,
+							})}
+						{!hidePeopleSections && peopleLoading && (
 							<View
 								accessible
 								className="px-4 py-2"
@@ -833,7 +895,7 @@ export function BridgeDirectory({
 								<Skeleton lines={2} ground={ground} />
 							</View>
 						)}
-						{peopleSection.alert && (
+						{peopleSection.alert && !org?.peopleError?.mfa && (
 							<View className="gap-2 px-4 py-2">
 								<Text
 									accessibilityRole="alert"
@@ -852,120 +914,126 @@ export function BridgeDirectory({
 								</View>
 							</View>
 						)}
-						{!people.length && org?.peopleState === "ready" && (
-							<Text className="px-4 py-1.5 text-body-sm text-ink-dim">
-								{t("mobile.team_bridge.list.people_empty")}
-							</Text>
-						)}
-						{people.map((person) => {
-							const rowState = model.personRowState(
-								person,
-								state.selfAccountId,
-							);
-							const dm = model.dmWithPerson(
-								conversations,
-								person.account_id,
-								state.selfAccountId,
-							);
-							const label = model.personLabel(person);
-							const personSelected = Boolean(
-								activeRoute?.tenantId === tenantId &&
-									((dm && activeRoute.conversationId === dm.id) ||
-										(activeRoute.conversationId === "new" &&
-											activeRoute.kind === "person" &&
-											activeRoute.accountId === person.account_id)),
-							);
-							return (
-								<BridgeRow
-									key={person.account_id}
-									label={label}
-									detail={
-										rowState === "self"
-											? t("mobile.team_bridge.list.self")
-											: rowState === "unavailable"
-												? t("mobile.team_bridge.list.person_unavailable")
-												: rowState === "paused"
+						{!hidePeopleSections && (
+							<>
+								{!people.length && org?.peopleState === "ready" && (
+									<Text className="px-4 py-1.5 text-body-sm text-ink-dim">
+										{t("mobile.team_bridge.list.people_empty")}
+									</Text>
+								)}
+								{people.map((person) => {
+									const rowState = model.personRowState(
+										person,
+										state.selfAccountId,
+									);
+									const dm = model.dmWithPerson(
+										conversations,
+										person.account_id,
+										state.selfAccountId,
+									);
+									const label = model.personLabel(person);
+									const personSelected = Boolean(
+										activeRoute?.tenantId === tenantId &&
+											((dm && activeRoute.conversationId === dm.id) ||
+												(activeRoute.conversationId === "new" &&
+													activeRoute.kind === "person" &&
+													activeRoute.accountId === person.account_id)),
+									);
+									return (
+										<BridgeRow
+											key={person.account_id}
+											label={label}
+											detail={
+												rowState === "self"
+													? t("mobile.team_bridge.list.self")
+													: rowState === "unavailable"
+														? t("mobile.team_bridge.list.person_unavailable")
+														: rowState === "paused"
+															? t("mobile.team_bridge.list.paused")
+															: null
+											}
+											conversation={dm}
+											selected={personSelected}
+											current={personSelected && markCurrent}
+											disabled={
+												rowState === "unavailable" || rowState === "self"
+											}
+											testID={teamBridgePersonId(person.account_id)}
+											profile={{
+												subject: { person, agent: false },
+												onOpen: setProfile,
+												testID: teamBridgeProfileOpenId(person.account_id),
+											}}
+											onPress={() =>
+												dm
+													? existing(dm)
+													: open({
+															kind: "person",
+															tenantId,
+															accountId: person.account_id,
+															label,
+														})
+											}
+										/>
+									);
+								})}
+								{org?.peopleIncomplete && (
+									<Text className="px-4 py-1.5 text-body-sm text-ink-dim">
+										{t("mobile.team_bridge.list.directory_incomplete")}
+									</Text>
+								)}
+								{heading(t("mobile.team_bridge.list.chiefs"))}
+								{!chiefs.length && org?.peopleState === "ready" && (
+									<Text className="px-4 py-1.5 text-body-sm text-ink-dim">
+										{t("mobile.team_bridge.list.chiefs_empty")}
+									</Text>
+								)}
+								{chiefs.map((chief) => {
+									const dm = model.dmWithAgent(
+										conversations,
+										chief.person.account_id,
+									);
+									const chiefSelected = Boolean(
+										activeRoute?.tenantId === tenantId &&
+											((dm && activeRoute.conversationId === dm.id) ||
+												(activeRoute.conversationId === "new" &&
+													activeRoute.kind === "agent" &&
+													activeRoute.endpointId === chief.endpointId)),
+									);
+									return (
+										<BridgeRow
+											key={chief.endpointId}
+											label={chief.label}
+											detail={
+												chief.paused
 													? t("mobile.team_bridge.list.paused")
-													: null
-									}
-									conversation={dm}
-									selected={personSelected}
-									current={personSelected && markCurrent}
-									disabled={rowState === "unavailable" || rowState === "self"}
-									testID={teamBridgePersonId(person.account_id)}
-									profile={{
-										subject: { person, agent: false },
-										onOpen: setProfile,
-										testID: teamBridgeProfileOpenId(person.account_id),
-									}}
-									onPress={() =>
-										dm
-											? existing(dm)
-											: open({
-													kind: "person",
-													tenantId,
-													accountId: person.account_id,
-													label,
-												})
-									}
-								/>
-							);
-						})}
-						{org?.peopleIncomplete && (
-							<Text className="px-4 py-1.5 text-body-sm text-ink-dim">
-								{t("mobile.team_bridge.list.directory_incomplete")}
-							</Text>
+													: t("mobile.team_bridge.list.chief_role")
+											}
+											conversation={dm}
+											selected={chiefSelected}
+											current={chiefSelected && markCurrent}
+											testID={teamBridgeChiefId(chief.endpointId)}
+											profile={{
+												subject: { person: chief.person, agent: true },
+												onOpen: setProfile,
+												testID: teamBridgeProfileOpenId(chief.endpointId),
+											}}
+											onPress={() =>
+												dm
+													? existing(dm)
+													: open({
+															kind: "agent",
+															tenantId,
+															ownerAccountId: chief.person.account_id,
+															endpointId: chief.endpointId,
+															label: chief.label,
+														})
+											}
+										/>
+									);
+								})}
+							</>
 						)}
-						{heading(t("mobile.team_bridge.list.chiefs"))}
-						{!chiefs.length && org?.peopleState === "ready" && (
-							<Text className="px-4 py-1.5 text-body-sm text-ink-dim">
-								{t("mobile.team_bridge.list.chiefs_empty")}
-							</Text>
-						)}
-						{chiefs.map((chief) => {
-							const dm = model.dmWithAgent(
-								conversations,
-								chief.person.account_id,
-							);
-							const chiefSelected = Boolean(
-								activeRoute?.tenantId === tenantId &&
-									((dm && activeRoute.conversationId === dm.id) ||
-										(activeRoute.conversationId === "new" &&
-											activeRoute.kind === "agent" &&
-											activeRoute.endpointId === chief.endpointId)),
-							);
-							return (
-								<BridgeRow
-									key={chief.endpointId}
-									label={chief.label}
-									detail={
-										chief.paused
-											? t("mobile.team_bridge.list.paused")
-											: t("mobile.team_bridge.list.chief_role")
-									}
-									conversation={dm}
-									selected={chiefSelected}
-									current={chiefSelected && markCurrent}
-									testID={teamBridgeChiefId(chief.endpointId)}
-									profile={{
-										subject: { person: chief.person, agent: true },
-										onOpen: setProfile,
-										testID: teamBridgeProfileOpenId(chief.endpointId),
-									}}
-									onPress={() =>
-										dm
-											? existing(dm)
-											: open({
-													kind: "agent",
-													tenantId,
-													ownerAccountId: chief.person.account_id,
-													endpointId: chief.endpointId,
-													label: chief.label,
-												})
-									}
-								/>
-							);
-						})}
 						{sections.directs.some((c) => !represented.has(c.id)) && (
 							<>
 								{heading(t("mobile.team_bridge.list.other_direct"))}

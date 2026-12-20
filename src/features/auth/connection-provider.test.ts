@@ -69,13 +69,23 @@ const handoff = vi.hoisted(() => ({
 	block: null as Promise<void> | null,
 	started: false,
 	signals: [] as AbortSignal[],
+	result: null as
+		| { ok: true; tokens: RadientTokens }
+		| {
+				ok: false;
+				state:
+					| { kind: "cancelled"; reason?: "access_denied" }
+					| { kind: "failed"; detail: string; errorClass?: string };
+				retryable: boolean;
+		  }
+		| null,
 }));
 vi.mock("./radient-sign-in", () => ({
 	beginRadientSignIn: async (options?: { signal?: AbortSignal }) => {
 		if (options?.signal) handoff.signals.push(options.signal);
 		handoff.started = true;
 		await handoff.block;
-		return { ok: true, tokens: oauth };
+		return handoff.result ?? { ok: true, tokens: oauth };
 	},
 }));
 vi.mock("@/features/session/device-storage", async (importOriginal) => ({
@@ -365,6 +375,11 @@ async function relay(
 		/** The branch's own token-endpoint controls: a rotation that succeeds, and one
 		 *  the server refuses, so the accessor's `invalidGrant` arm is reachable. */
 		rejectOauthRefresh?: boolean;
+		/** Refuses OAuth refresh with HTTP 401 `invalid_grant` + org MFA subtype. */
+		rejectOauthRefreshMfa?: {
+			subtype: "mfa_enrollment_required" | "mfa_reauth_required";
+			orgName?: string;
+		};
 		refreshOauth?: boolean;
 		/**389: stale account access is recoverable through its durable refresh. */
 		expiringOauth?: boolean;
@@ -521,6 +536,19 @@ async function relay(
 				token_type: "Bearer",
 				scope: "openid",
 			});
+			return;
+		}
+		if (path === "/v1/auth/oauth/token" && options.rejectOauthRefreshMfa) {
+			json(
+				{
+					error: "invalid_grant",
+					error_subtype: options.rejectOauthRefreshMfa.subtype,
+					...(options.rejectOauthRefreshMfa.orgName !== undefined
+						? { org_name: options.rejectOauthRefreshMfa.orgName }
+						: {}),
+				},
+				401,
+			);
 			return;
 		}
 		if (path === "/v1/auth/oauth/token" && options.rejectOauthRefresh) {
@@ -1029,6 +1057,7 @@ beforeEach(async () => {
 	handoff.block = null;
 	handoff.started = false;
 	handoff.signals.length = 0;
+	handoff.result = null;
 	durable.saved = null;
 	durable.computers = [];
 	const storage = new SecureStorage(memorySecureStore());
@@ -5775,4 +5804,96 @@ describe("PR #261 round-2 remediation: the provider's side", () => {
 		});
 		expect(latest.diagnosticError).toEqual(recorded);
 	}, 20_000);
+
+	it("preserves a live custom own-tunnel route when radientAccess retires on 401 invalid_grant MFA subtype", async () => {
+		const mock = await relay({
+			rejectOauthRefreshMfa: {
+				subtype: "mfa_reauth_required",
+				orgName: "Acme Corp",
+			},
+		});
+		transport(mock.origin);
+		durable.oauth = { ...oauth, refresh: "rolling" };
+		await mount();
+		await act(async () => {
+			await latest.connectCustom({
+				url: mock.origin,
+				password: "old",
+				allowInsecure: true,
+			});
+		});
+		await until(() => connectionStore.getState().phase === "live");
+		expect(connectionStore.getState().route?.mode).toBe("custom");
+		expect(latest.radientSignedIn).toBe(true);
+
+		let token: string | null = "stale";
+		await act(async () => {
+			token = await latest.radientAccessToken({ force: true });
+		});
+		expect(token).toBeNull();
+		expect(latest.radientSignedIn).toBe(false);
+		expect(durable.oauth).toBeNull();
+		/* Custom own-tunnel stays live and usable; no sign-in refusal clobbers Home. */
+		expect(connectionStore.getState().route?.mode).toBe("custom");
+		expect(connectionStore.getState().phase).toBe("live");
+		expect(connectionStore.getState().surface).toBeNull();
+		expect(latest.refusal).toBeNull();
+		expect(latest.relay()).not.toBeNull();
+		/* Account-level MFA metadata is recorded for BridgeGate, drawer, and SignIn. */
+		expect(connectionStore.getState().mfaRequirement).toEqual({
+			subtype: "mfa_reauth_required",
+			orgName: "Acme Corp",
+		});
+		expect(latest.mfaRequirement).toEqual({
+			subtype: "mfa_reauth_required",
+			orgName: "Acme Corp",
+		});
+
+		/* Explicit sign-out clears the recorded MFA requirement cleanly. */
+		await act(async () => {
+			await latest.signOut();
+		});
+		expect(connectionStore.getState().mfaRequirement).toBeNull();
+		expect(latest.mfaRequirement).toBeNull();
+	});
+
+	it("preserves mfaRequirement across ?error=access_denied cancel in signInWithRadient and clears it once sign-in succeeds (D1/D3)", async () => {
+		const mock = await relay({});
+		transport(mock.origin);
+		await mount();
+		const mfa = {
+			subtype: "mfa_enrollment_required" as const,
+			orgName: "Acme Corp",
+		};
+		await act(async () => {
+			latest.setMfaRequirement(mfa);
+		});
+		expect(latest.mfaRequirement).toEqual(mfa);
+
+		/* Cancelled browser handoff (`?error=access_denied`) keeps mfaRequirement
+		 * intact so Home, BridgeGate, and /sign-in never lose org MFA context. */
+		handoff.result = {
+			ok: false,
+			state: { kind: "cancelled", reason: "access_denied" },
+			retryable: true,
+		};
+		await act(async () => {
+			await latest.signInWithRadient();
+		});
+		expect(latest.signInState).toEqual({
+			kind: "cancelled",
+			reason: "access_denied",
+		});
+		expect(connectionStore.getState().mfaRequirement).toEqual(mfa);
+		expect(latest.mfaRequirement).toEqual(mfa);
+
+		/* Successful re-authentication clears mfaRequirement and resets signInState. */
+		handoff.result = null;
+		await act(async () => {
+			await latest.signInWithRadient();
+		});
+		expect(latest.signInState).toEqual({ kind: "idle" });
+		expect(connectionStore.getState().mfaRequirement).toBeNull();
+		expect(latest.mfaRequirement).toBeNull();
+	});
 });

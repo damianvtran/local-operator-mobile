@@ -54,6 +54,13 @@ export interface AuthBrowserSession {
 
 export class LoopbackUnavailableError extends Error {
 	override readonly name = "LoopbackUnavailableError";
+	/** OAuth `error` query parameter when the authorization server redirected
+	 *  with one (e.g. `"access_denied"` on browser consent/enrollment cancel). */
+	readonly oauthError?: string;
+	constructor(message: string, oauthError?: string) {
+		super(message);
+		if (oauthError !== undefined) this.oauthError = oauthError;
+	}
 }
 
 /** The callback path every registered redirect uses. */
@@ -128,9 +135,12 @@ export function parseCallbackUrl(
 	const error = parsed.searchParams.get("error");
 	if (error) {
 		/* The console reports a refusal (a cancelled consent, a bad client) in the
-		 * query string rather than as an HTTP status. */
+		 * query string rather than as an HTTP status. Carry the raw OAuth error
+		 * token separately so callers can classify `access_denied` as a calm
+		 * browser cancellation instead of a generic failure. */
 		throw new LoopbackUnavailableError(
 			`the authorization server refused: ${error}`,
+			error,
 		);
 	}
 	if (!code)
@@ -154,8 +164,14 @@ export async function createSystemBrowserSession(): Promise<AuthBrowserSession> 
 	// listener, not callbackURLScheme="http", is required for registered redirects.
 	const { Platform } = await import("react-native");
 	if (Platform.OS === "ios" || Platform.OS === "android") {
-		const { requireNativeModule } = await import("expo");
+		/* Dynamic import avoids a static require cycle with `./radient-oauth`
+		 * while sharing its single `browserTimeoutMs` constant (`600 s`, RFC D-11). */
+		const [{ requireNativeModule }, { RADIENT_OAUTH }] = await Promise.all([
+			import("expo"),
+			import("./radient-oauth"),
+		]);
 		const native = requireNativeModule("RadientLoopback");
+		const timeoutSeconds = Math.ceil(RADIENT_OAUTH.browserTimeoutMs / 1000);
 		const invoke = async (operation: () => Promise<string | null>) => {
 			try {
 				return await operation();
@@ -169,14 +185,17 @@ export async function createSystemBrowserSession(): Promise<AuthBrowserSession> 
 			returnsCallback: true,
 			prepareRedirect: async () => {
 				const redirect = await invoke(async () => {
-					if (Platform.OS !== "android") return native.prepare();
+					if (Platform.OS !== "android") return native.prepare(timeoutSeconds);
 					const { t, activeDirection } = await import("../i18n");
-					return native.prepare({
-						received: t("mobile.oauth.received"),
-						returnLabel: t("mobile.oauth.return"),
-						invalid: t("mobile.oauth.invalid"),
-						direction: activeDirection(),
-					});
+					return native.prepare(
+						{
+							received: t("mobile.oauth.received"),
+							returnLabel: t("mobile.oauth.return"),
+							invalid: t("mobile.oauth.invalid"),
+							direction: activeDirection(),
+						},
+						timeoutSeconds,
+					);
 				});
 				if (!redirect) throw new LoopbackUnavailableError("ERR_AUTH_NOT_READY");
 				return redirect;

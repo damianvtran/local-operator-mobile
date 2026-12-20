@@ -27,6 +27,11 @@
  */
 
 import { RADIENT_API_BASE } from "@/connection/discovery";
+import { radientMfaCopy } from "@/connection/radient-mfa-copy";
+import {
+	parseOrgMfaForbidden,
+	type RadientMfaRequirement,
+} from "@/connection/radient-oauth";
 import { t } from "@/i18n/runtime";
 import { resolveFetch } from "@/relay/platform-fetch";
 import {
@@ -142,6 +147,10 @@ export class HubError extends Error {
 	readonly field: string | null;
 	readonly rule: string | null;
 	readonly retryAfterMs: number | null;
+	/** Classified per-org MFA requirement when the hub answered `403 org_mfa_*`.
+	 *  Kept under `kind: "refused"` rather than `sign_in` so a hybrid user's
+	 *  unaffected organizations stay accessible (RFC `INV-01`). */
+	readonly mfa: RadientMfaRequirement | null;
 	constructor(input: {
 		kind: HubErrorKind;
 		message: string;
@@ -150,6 +159,7 @@ export class HubError extends Error {
 		field?: string | null;
 		rule?: string | null;
 		retryAfterMs?: number | null;
+		mfa?: RadientMfaRequirement | null;
 	}) {
 		super(input.message);
 		this.kind = input.kind;
@@ -158,6 +168,7 @@ export class HubError extends Error {
 		this.field = input.field ?? null;
 		this.rule = input.rule ?? null;
 		this.retryAfterMs = input.retryAfterMs ?? null;
+		this.mfa = input.mfa ?? null;
 	}
 }
 
@@ -280,6 +291,7 @@ async function errorFrom(response: Response): Promise<HubError> {
 	});
 	let field: string | null = null;
 	let rule: string | null = null;
+	let mfa: RadientMfaRequirement | null = null;
 	let waitMs = retryAfterMs(response);
 	try {
 		const body: unknown = await response.json();
@@ -299,6 +311,14 @@ async function errorFrom(response: Response): Promise<HubError> {
 				field = typeof details.field === "string" ? details.field : null;
 				rule = typeof details.rule === "string" ? details.rule : null;
 			}
+			if (response.status === 403) {
+				mfa = parseOrgMfaForbidden(body);
+				if (mfa) {
+					// Surface the localized RFC §8.4 mobile copy rather than raw
+					// English server text on every Team Bridge error consumer.
+					message = radientMfaCopy(mfa).body;
+				}
+			}
 		}
 	} catch {
 		/* A non-JSON refusal (an edge page, an empty body) keeps the HTTP sentence. */
@@ -311,6 +331,7 @@ async function errorFrom(response: Response): Promise<HubError> {
 		field,
 		rule,
 		retryAfterMs: waitMs,
+		mfa,
 	});
 }
 

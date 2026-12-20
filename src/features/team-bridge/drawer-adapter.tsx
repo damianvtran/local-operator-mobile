@@ -31,7 +31,11 @@
 import { usePathname, useRouter } from "expo-router";
 import { useMemo } from "react";
 import { Text, View } from "react-native";
-import { useLocaleFrame } from "@/features/auth/connection-provider";
+import { radientMfaCopy } from "@/connection/radient-mfa-copy";
+import {
+	useConnection,
+	useLocaleFrame,
+} from "@/features/auth/connection-provider";
 import { WorkspaceDrawerButton } from "@/features/sessions/workspace-drawer";
 import type { WorkspaceDrawerBridgeAdapter } from "@/features/sessions/workspace-drawer.contract";
 import { t } from "@/i18n";
@@ -39,6 +43,7 @@ import { useTeamBridgeState } from "@/team-bridge/provider";
 import type { TeamBridgeState } from "@/team-bridge/store";
 import { CONTROL, SURFACE } from "@/ui/a11y";
 import { Button } from "@/ui/components/button";
+import { useComposedDir } from "@/ui/direction";
 import { useEmbeddedBridge } from "./embedded";
 import { BridgeBack, gateHelp, gateTitle } from "./gate";
 import { BridgeDirectory } from "./list-screen";
@@ -107,6 +112,12 @@ export function TeamBridgeDrawerPane({
 	const pathname = usePathname();
 	const gate = useTeamBridgeState((s) => s.gate);
 	const blockLoadFailed = useTeamBridgeState((s) => s.blockLoadFailed);
+	const { mfaRequirement = null } = useConnection();
+	const composedDir = useComposedDir();
+	const mfaCopy =
+		gate === "signed_out" && mfaRequirement
+			? radientMfaCopy(mfaRequirement)
+			: null;
 	return (
 		<View className="min-h-0 flex-1" testID={SURFACE.teamBridgeDrawerPane}>
 			{gate === "open" ? (
@@ -125,15 +136,15 @@ export function TeamBridgeDrawerPane({
 				 * screen, which owns sign-in, plan and retry. Never a dead end, and
 				 * never a relay requirement. */
 				<View className="gap-3 px-4 py-4">
-					<Text className="text-label font-semibold text-ink">
-						{gateTitle(gate)}
+					<Text {...composedDir} className="text-label font-semibold text-ink">
+						{mfaCopy ? mfaCopy.title : gateTitle(gate)}
 					</Text>
 					{/* The full screen's own explanation of this state, so the pane
 					 *  says why before offering the way out — a signed-out heading
 					 *  alone read as a mismatch with "Open" (UX U2/U3). Existing
 					 *  copy, shared with `BridgeGate`. */}
-					<Text className="text-body-sm text-ink-muted">
-						{gateHelp(gate, blockLoadFailed)}
+					<Text {...composedDir} className="text-body-sm text-ink-muted">
+						{mfaCopy ? mfaCopy.body : gateHelp(gate, blockLoadFailed)}
 					</Text>
 					<View className="self-start">
 						<Button

@@ -83,14 +83,20 @@ export const SignInPanel = ({
 					</Shimmer>
 				) : null}
 				{state.kind === "cancelled" ? (
-					<>
+					state.reason === "access_denied" ? (
 						<Text className="text-body text-ink">
-							{t("mobile.signin.panel.cancelled")}
+							{t("mobile.signin.panel.browser_cancelled")}
 						</Text>
-						<Text className="text-body-sm text-ink-muted">
-							{t("mobile.signin.panel.cancelled_help")}
-						</Text>
-					</>
+					) : (
+						<>
+							<Text className="text-body text-ink">
+								{t("mobile.signin.panel.cancelled")}
+							</Text>
+							<Text className="text-body-sm text-ink-muted">
+								{t("mobile.signin.panel.cancelled_help")}
+							</Text>
+						</>
+					)
 				) : null}
 				{state.kind === "unavailable" ? (
 					<>

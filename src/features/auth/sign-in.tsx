@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
+import { radientMfaCopy } from "@/connection/radient-mfa-copy";
 import {
 	useConnection,
 	useConnectionState,
@@ -8,7 +9,7 @@ import {
 import { leaveScreen } from "@/features/auth/leave-screen";
 import { SignInPanel } from "@/features/auth/sign-in-panel";
 import { t } from "@/i18n";
-import { CONTROL, ROLE, SCREEN } from "@/ui/a11y";
+import { CONTROL, LIVE_REGION, ROLE, SCREEN } from "@/ui/a11y";
 import { BackButton } from "@/ui/components/back-button";
 import { Button } from "@/ui/components/button";
 import { Screen } from "@/ui/components/screen";
@@ -43,6 +44,8 @@ export default function SignIn() {
 		busy,
 	} = useConnection();
 	const routed = useConnectionState((state) => state.route !== null);
+	const mfaRequirement = useConnectionState((state) => state.mfaRequirement);
+	const mfaCopy = mfaRequirement ? radientMfaCopy(mfaRequirement) : null;
 	const [initiated, setInitiated] = useState(false);
 	const start = () => {
 		setInitiated(true);
@@ -53,6 +56,7 @@ export default function SignIn() {
 		restoredAccount,
 		busy,
 		routed,
+		mfaRequired: mfaRequirement !== null,
 		state: signInState,
 	});
 	/* Home when the sign-in opened the reader's computer, else Computers. */
@@ -72,6 +76,28 @@ export default function SignIn() {
 			}
 		>
 			<View className="gap-4 pt-2">
+				{mfaCopy ? (
+					<View
+						className="gap-1.5 rounded-md border border-hairline bg-surface p-4"
+						accessibilityRole={ROLE.alert}
+						accessibilityLiveRegion={LIVE_REGION.polite}
+					>
+						<Text
+							{...composedDir}
+							className="text-heading text-ink"
+							accessibilityRole={ROLE.header}
+						>
+							{mfaCopy.title}
+						</Text>
+						<Text
+							{...composedDir}
+							className="text-body-sm text-ink-muted"
+							accessibilityRole={ROLE.text}
+						>
+							{mfaCopy.body}
+						</Text>
+					</View>
+				) : null}
 				<Text
 					className="text-body text-ink-muted"
 					accessibilityRole={ROLE.text}

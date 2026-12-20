@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { radientMfaCopy } from "@/connection/radient-mfa-copy";
 import type { ModelEntry, SessionSummary } from "@/contracts";
 import { HeaderComputerChip } from "@/features/auth/computer-entry-points";
 import {
@@ -24,6 +25,7 @@ import {
 	useLocaleFrame,
 } from "@/features/auth/connection-provider";
 import { homeNamedRefusal } from "@/features/auth/refusal";
+import { SignInPanel } from "@/features/auth/sign-in-panel";
 import { TransientNotice } from "@/features/auth/transient-notice";
 import { NOTICE_STACK_STYLE } from "@/features/home/composer-stack";
 import { NO_PRESS, pressAnswered } from "@/features/home/hero-focus";
@@ -115,7 +117,7 @@ import type { RelayError } from "@/relay/errors";
 import { catalogueStore } from "@/state/catalogue-store";
 import { drawerRows } from "@/state/drawer-reads";
 import { useUiStore } from "@/state/ui-store";
-import { CONTROL, ROLE, SCREEN, SURFACE } from "@/ui/a11y";
+import { CONTROL, LIVE_REGION, ROLE, SCREEN, SURFACE } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
 import { ReadableColumn, SplitView } from "@/ui/components/adaptive";
 import { Alert } from "@/ui/components/alert";
@@ -124,6 +126,7 @@ import { useChromeGlass } from "@/ui/components/chrome-surface";
 import { RefusalSurface } from "@/ui/components/refusal-surface";
 import { Screen } from "@/ui/components/screen";
 import { Sheet } from "@/ui/components/sheet";
+import { useComposedDir } from "@/ui/direction";
 import { DrawerSwipeClaim } from "@/ui/drawer-swipe-claim";
 import { TOUCH_FLOOR, useLayout } from "@/ui/layout";
 import { useTextScale } from "@/ui/text-scale-provider";
@@ -196,12 +199,16 @@ export default function Home({
 	const focused = useIsFocused();
 	const layout = useLayout();
 	const split = layout.split;
+	const composedDir = useComposedDir();
 
 	const {
 		relay,
 		refusal,
 		refreshComputers,
 		signInWithRadient,
+		signInState,
+		signInDiagnostics,
+		mfaRequirement,
 		transient,
 		retry,
 		busy,
@@ -572,6 +579,8 @@ export default function Home({
 		refusal,
 	});
 	const namedRefusal = homeNamedRefusal(homeRecovery, refusal);
+	const signInPending = signInState.kind !== "idle";
+	const homeMfaCopy = mfaRequirement ? radientMfaCopy(mfaRequirement) : null;
 	/* The work list above the composer. `recovery` is the refusal and recovery
 	 *  states together: they render INSTEAD of the splash below, and the decision
 	 *  refuses them again by itself so the list can never be drawn behind one
@@ -786,6 +795,7 @@ export default function Home({
 			savedTunnel,
 			phase,
 			restoredAccount,
+			signInPending,
 		});
 		if (landing !== null) router.replace(landing);
 	}, [
@@ -798,6 +808,7 @@ export default function Home({
 		router,
 		routed,
 		savedTunnel,
+		signInPending,
 	]);
 
 	/* The inbox's own number, from the same frame (contract §5.4). Same absence
@@ -1103,7 +1114,44 @@ export default function Home({
 			{/* One exclusive recovery story; a cached transcript is not an empty home.
 			 * Restoring is not evidence of expiry. No token/provider decisions here. */}
 			<View className="flex-1">
-				{namedRefusal ? (
+				{signInPending && !connected ? (
+					/* Keep in-flight handoff, `?error=access_denied` cancel, and failure
+					 * feedback visible on Home beside preserved org-MFA context instead of
+					 * dropping into generic `"restoring"` or `"no-host"` (D1). */
+					<View className="gap-3 px-4" testID={SURFACE.homeRecovery}>
+						{homeMfaCopy ? (
+							<View
+								className="gap-1.5 rounded-md border border-hairline bg-surface p-4"
+								accessibilityRole={ROLE.alert}
+								accessibilityLiveRegion={LIVE_REGION.polite}
+							>
+								<Text
+									{...composedDir}
+									className="text-heading text-ink"
+									accessibilityRole={ROLE.header}
+								>
+									{homeMfaCopy.title}
+								</Text>
+								<Text
+									{...composedDir}
+									className="text-body-sm text-ink-muted"
+									accessibilityRole={ROLE.text}
+								>
+									{homeMfaCopy.body}
+								</Text>
+							</View>
+						) : null}
+						<SignInPanel
+							state={signInState}
+							diagnostics={signInDiagnostics}
+							onStart={() => void signInWithRadient()}
+							onUseAddress={() => undefined}
+						/>
+						<Text className="text-body-sm text-ink-muted">
+							{t("mobile.chrome.home.saved_draft")}
+						</Text>
+					</View>
+				) : namedRefusal ? (
 					/* A cause the taxonomy named gets its own words and buttons here
 					 *  too, not "couldn't connect" + Retry (PR #261 Q2,
 					 *  `homeNamedRefusal`). The draft line stays: it is Home's. */

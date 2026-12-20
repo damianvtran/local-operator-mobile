@@ -19,6 +19,9 @@ export function createRadientAccess(deps: {
 	write: (tokens: RadientTokens) => Promise<unknown>;
 	clear: () => Promise<void>;
 	invalidGrant: (error: unknown) => boolean;
+	/** Optional observer invoked before retiring on a confirmed `invalid_grant`,
+	 *  so callers can surface structured refusal metadata (e.g. org MFA subtype). */
+	onInvalidGrant?: (error: unknown) => void;
 	/** Shared with native credential retirement, including across provider mounts. */
 	serialize: (operation: () => Promise<void>) => Promise<void>;
 	now?: () => number;
@@ -130,6 +133,7 @@ export function createRadientAccess(deps: {
 			} catch (error) {
 				if (!owned()) return null;
 				if (deps.invalidGrant(error)) {
+					deps.onInvalidGrant?.(error);
 					await retire();
 					return null;
 				}

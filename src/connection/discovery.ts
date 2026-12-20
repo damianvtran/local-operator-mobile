@@ -28,6 +28,10 @@ import { readWithDeadline, resolveFetch } from "../relay/platform-fetch";
 
 /* Hoisted: discovery runs on every cold start and after every re-auth. */
 import { debugOAuthProofOrigin } from "./oauth-proof-override";
+import {
+	parseOrgMfaForbidden,
+	type RadientMfaRequirement,
+} from "./radient-oauth";
 
 const TRAILING_SLASHES = /\/+$/;
 
@@ -136,7 +140,16 @@ export type DiscoveryResult =
 	/** The account exists and has no tunnels at all — a different screen from a
 	 *  failure, and the one that offers "create here". */
 	| { kind: "none" }
-	| { kind: "unauthorized" }
+	| {
+			kind: "unauthorized";
+			/** Org-enforced two-step verification metadata from `401 invalid_grant`
+			 *  refresh refusal or `403 org_mfa_*` response, when present. */
+			mfa?: RadientMfaRequirement;
+			/** True when the refusal was a per-org `403` rather than a revoked OAuth
+			 *  grant (`401`), so callers keep the stored grant for unaffected orgs
+			 *  (RFC `INV-01`). */
+			preserveGrant?: boolean;
+	  }
 	| { kind: "unreachable"; message: string }
 	| { kind: "rejected"; message: string; status: number };
 
@@ -285,7 +298,7 @@ export async function discoverComputers(
 			},
 			deps.timeoutMs ?? DISCOVERY_TIMEOUT_MS,
 			async (answer) => {
-				if (answer.status === 401 || answer.status === 403) return unreadable;
+				if (answer.status === 401) return unreadable;
 				try {
 					return (await answer.json()) as unknown;
 				} catch {
@@ -300,8 +313,15 @@ export async function discoverComputers(
 		};
 	}
 
-	if (response.status === 401 || response.status === 403)
-		return { kind: "unauthorized" };
+	if (response.status === 401) return { kind: "unauthorized" };
+	if (response.status === 403) {
+		const mfa = body === unreadable ? null : parseOrgMfaForbidden(body);
+		/* Per-org MFA 403 preserves the stored OAuth grant for unaffected orgs and
+		 * carries the subtype + sanitized org_name to the sign-in refusal surface. */
+		return mfa
+			? { kind: "unauthorized", mfa, preserveGrant: true }
+			: { kind: "unauthorized" };
+	}
 
 	if (body === unreadable) {
 		return {

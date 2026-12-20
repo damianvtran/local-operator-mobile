@@ -30,5 +30,12 @@
 	"mobile.signin.try_anyway": "Try again anyway",
 	"mobile.signin.welcome.headline": "Your agent runs on your computer.",
 	"mobile.signin.welcome.body": "This app drives the sessions on your own machine and shows what it did. Your code never leaves it.",
-	"mobile.signin.panel.unavailable_detail": "Signing in with Radient needs a loopback listener this build does not include ({module})."
+	"mobile.signin.panel.unavailable_detail": "Signing in with Radient needs a loopback listener this build does not include ({module}).",
+	"mobile.signin.panel.browser_cancelled": "Sign-in was canceled in your browser. Start again when you are ready.",
+	"mobile.signin.mfa.enrollment_title": "Set up two-step verification",
+	"mobile.signin.mfa.enrollment_body": "{org_name} requires two-step verification. Sign in to Radient to set up an authenticator app and reconnect.",
+	"mobile.signin.mfa.enrollment_body_generic": "Your organization requires two-step verification. Sign in to Radient to set up an authenticator app and reconnect.",
+	"mobile.signin.mfa.reauth_title": "Sign in with two-step verification",
+	"mobile.signin.mfa.reauth_body": "{org_name} requires a sign-in verified with two-step verification. Sign in again with your authenticator code to reconnect.",
+	"mobile.signin.mfa.reauth_body_generic": "Your organization requires a sign-in verified with two-step verification. Sign in again with your authenticator code to reconnect."
 }

@@ -1,7 +1,12 @@
-import type { RadientTokens, TunnelSession } from "@/connection";
+import type {
+	RadientMfaRequirement,
+	RadientTokens,
+	TunnelSession,
+} from "@/connection";
 import {
 	accessTokenNeedsRefresh,
 	handleExpired,
+	mfaRequirementFromError,
 	RadientAuthError,
 	SecureStoreUnavailableError,
 } from "@/connection";
@@ -88,6 +93,9 @@ export type RestoreRefusal = {
 	 *  `retry`: nothing was learned about the grant, so it must NOT be thrown away. */
 	surface: "sign-in" | "retry";
 	message: string;
+	/** Classified org-enforced MFA subtype and sanitized `org_name` from a
+	 *  `401 invalid_grant` refresh refusal, when present. */
+	mfa?: RadientMfaRequirement;
 };
 
 /** The reader is TOLD their session lapsed, rather than quietly treated as a
@@ -167,12 +175,17 @@ export async function carryOutRestore(
 		return { tokens: null, restored: false, refusal: null };
 	}
 
-	const expired = async (): Promise<RestoreOutcome> => {
+	const expired = async (error?: unknown): Promise<RestoreOutcome> => {
 		await deps.clearOauth();
+		const mfa = mfaRequirementFromError(error);
 		return {
 			tokens: null,
 			restored: false,
-			refusal: { surface: "sign-in", message: RESTORE_EXPIRED_MESSAGE },
+			refusal: {
+				surface: "sign-in",
+				message: RESTORE_EXPIRED_MESSAGE,
+				...(mfa ? { mfa } : {}),
+			},
 		};
 	};
 
@@ -211,7 +224,7 @@ export async function carryOutRestore(
 					},
 				};
 			}
-			return expired();
+			return expired(error);
 		}
 		/* Persisting the rotation is BEST-EFFORT, and for the same reason the `try`
 		 *  above exists at all: a write that fails says this DEVICE could not record the

@@ -204,6 +204,56 @@ describe("Voice Lock degraded dictation notice states the page's base", () => {
 	});
 });
 
+/* Org-enforced MFA mobile copy (RFC S4c): the Urdu org-scoped bodies start
+ * with `{org_name}`, usually a Latin organization name (`Acme کو دو مرحلوں…`).
+ * Without `useComposedDir()`, first-strong detection sets them LTR on an RTL
+ * screen across SignIn, Team Bridge list/gate, and RefusalSurface. */
+describe("Org MFA mobile prompts state the page's base", () => {
+	it("the Urdu org-scoped MFA lines really start with the Latin org name (the premise)", () => {
+		for (const key of [
+			"mobile.signin.mfa.enrollment_body",
+			"mobile.signin.mfa.reauth_body",
+		] as const) {
+			const line = renderFor(key, { org_name: "Acme Corp" }, "ur");
+			expect(line).toMatch(STARTS_LATIN);
+			expect(line).toMatch(HAS_ARABIC_SCRIPT);
+		}
+	});
+
+	it("SignIn, Team Bridge list, BridgeGate, and TeamBridgeDrawerPane spread useComposedDir() on MFA text", () => {
+		const signIn = read("../../features/auth/sign-in.tsx");
+		expect(textOpeningBefore(signIn, "{mfaCopy.title}")).toContain(
+			"{...composedDir}",
+		);
+		expect(textOpeningBefore(signIn, "{mfaCopy.body}")).toContain(
+			"{...composedDir}",
+		);
+
+		const list = read("../../features/team-bridge/list-screen.tsx");
+		expect(textOpeningBefore(list, "{orgMfaCopy.title}")).toContain(
+			"{...composedDir}",
+		);
+		expect(textOpeningBefore(list, "{orgMfaCopy.body}")).toContain(
+			"{...composedDir}",
+		);
+
+		const gate = read("../../features/team-bridge/gate.tsx");
+		expect(textOpeningBefore(gate, "{title}")).toContain("{...composedDir}");
+		expect(textOpeningBefore(gate, "{mfaCopy")).toContain("{...composedDir}");
+
+		const drawer = read("../../features/team-bridge/drawer-adapter.tsx");
+		expect(
+			textOpeningBefore(drawer, "{mfaCopy ? mfaCopy.title : gateTitle(gate)}"),
+		).toContain("{...composedDir}");
+		expect(
+			textOpeningBefore(
+				drawer,
+				"{mfaCopy ? mfaCopy.body : gateHelp(gate, blockLoadFailed)}",
+			),
+		).toContain("{...composedDir}");
+	});
+});
+
 describe("a composedDir spread never shares its element with a style prop", () => {
 	/* #257 design round 1, D1: on native the helper's answer is a `style`
 	 * (`writingDirection`), because iOS takes the paragraph base only from that

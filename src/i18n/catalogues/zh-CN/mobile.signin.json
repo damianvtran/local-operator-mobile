@@ -30,5 +30,12 @@
 	"mobile.signin.try_anyway": "仍要重试",
 	"mobile.signin.welcome.headline": "智能体运行在你的电脑上。",
 	"mobile.signin.welcome.body": "此应用在你的电脑上运行会话，并展示它做了什么。你的代码绝不会离开这台电脑。",
-	"mobile.signin.panel.unavailable_detail": "此版本缺少使用Radient登录所需的本机回环监听器（{module}）。"
+	"mobile.signin.panel.unavailable_detail": "此版本缺少使用Radient登录所需的本机回环监听器（{module}）。",
+	"mobile.signin.panel.browser_cancelled": "登录已在浏览器中取消。准备好后请重新开始。",
+	"mobile.signin.mfa.enrollment_title": "设置两步验证",
+	"mobile.signin.mfa.enrollment_body": "{org_name}要求使用两步验证。请登录Radient以设置身份验证器应用并重新连接。",
+	"mobile.signin.mfa.enrollment_body_generic": "你的组织要求使用两步验证。请登录Radient以设置身份验证器应用并重新连接。",
+	"mobile.signin.mfa.reauth_title": "使用两步验证登录",
+	"mobile.signin.mfa.reauth_body": "{org_name}要求通过两步验证完成登录。请使用身份验证器的验证码重新登录以恢复连接。",
+	"mobile.signin.mfa.reauth_body_generic": "你的组织要求通过两步验证完成登录。请使用身份验证器的验证码重新登录以恢复连接。"
 }

@@ -32,6 +32,10 @@ import { readWithDeadline, resolveFetch } from "../relay/platform-fetch";
 import { envelopeSchema, RADIENT_API_BASE } from "./discovery";
 import { type CryptoDeps, createPkcePair, randomState } from "./pkce";
 import { RADIENT_COOKIES } from "./profile";
+import {
+	parseOrgMfaForbidden,
+	type RadientMfaRequirement,
+} from "./radient-oauth";
 
 /* Hoisted: a session request is built on every call to the control plane. */
 const TRAILING_SLASHES = /\/+$/;
@@ -106,16 +110,21 @@ export class TunnelSessionError extends Error {
 	readonly status?: number;
 	/** Set from `Retry-After` when the server sent one. */
 	readonly retryAfterMs?: number;
+	/** Classified org-enforced MFA requirement from `403 org_mfa_*` or refresh
+	 *  `401 invalid_grant` subtype, when present. */
+	readonly mfa?: RadientMfaRequirement;
 	constructor(
 		failure: TunnelSessionFailure,
 		message: string,
 		status?: number,
 		retryAfterMs?: number,
+		mfa?: RadientMfaRequirement,
 	) {
 		super(message);
 		this.failure = failure;
 		if (status !== undefined) this.status = status;
 		if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
+		if (mfa !== undefined) this.mfa = mfa;
 	}
 }
 
@@ -221,6 +230,19 @@ async function postSession(
 		);
 	}
 	if (response.status === 403) {
+		/* Direct org credit/MFA gate (`OrgMFAGuard` on `/v1/tunnels/*`, RFC §3.1):
+		 * a `403 org_mfa_*` requires interactive Radient sign-in with two-step
+		 * verification, not a "tunnel disabled" console check. */
+		const mfa = parseOrgMfaForbidden(parsed);
+		if (mfa) {
+			throw new TunnelSessionError(
+				"oauth",
+				`${what} requires two-step verification`,
+				403,
+				undefined,
+				mfa,
+			);
+		}
 		throw new TunnelSessionError("disabled", "tunnel is unavailable", 403);
 	}
 	if (response.status === 404) {
@@ -645,12 +667,14 @@ export class TunnelSessionManager {
 			if (!(error instanceof TunnelSessionError)) throw error;
 			/* `invalid_grant` (which the control plane answers for an empty, unknown,
 			 * expired or hostname-mismatched handle) is the one refresh failure a
-			 * re-mint can fix. Anything else is reported as-is so the UI can say what
-			 * actually happened. */
+			 * re-mint can fix. A `403 org_mfa_*` refusal carries `error.mfa` and
+			 * cannot be solved by re-minting — rethrow immediately so callers keep
+			 * the structured MFA metadata without a redundant `/session/code` call. */
 			if (
-				error.failure === "oauth" ||
-				error.status === 400 ||
-				error.status === 401
+				!error.mfa &&
+				(error.failure === "oauth" ||
+					error.status === 400 ||
+					error.status === 401)
 			) {
 				return await this.remint();
 			}

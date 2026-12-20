@@ -134,6 +134,46 @@ describe("hub client", () => {
 		expect(hubErrorKind(500, null)).toBe("server");
 	});
 
+	it("classifies 403 org_mfa_* with sanitized org_name and localized RFC §8.4 copy while keeping kind refused", async () => {
+		const { impl } = fakeFetch([
+			() =>
+				json(403, {
+					error: "Two-step verification required",
+					code: "org_mfa_enrollment_required",
+					details: {
+						tenant_id: TENANT,
+						org_name: "\u001b[31mAcme\u202E Corp",
+					},
+				}),
+			() =>
+				json(403, {
+					error: "Two-step verification reauth required",
+					code: "org_mfa_reauth_required",
+					details: { tenant_id: TENANT },
+				}),
+		]);
+		const client = createHubClient({
+			accessToken: async () => "t",
+			fetchImpl: impl,
+		});
+		await expect(client.listConversations(TENANT)).rejects.toMatchObject({
+			kind: "refused",
+			status: 403,
+			code: "org_mfa_enrollment_required",
+			mfa: { subtype: "mfa_enrollment_required", orgName: "Acme Corp" },
+			message:
+				"Acme Corp requires two-step verification. Sign in to Radient to set up an authenticator app and reconnect.",
+		});
+		await expect(client.listConversations(TENANT)).rejects.toMatchObject({
+			kind: "refused",
+			status: 403,
+			code: "org_mfa_reauth_required",
+			mfa: { subtype: "mfa_reauth_required", orgName: null },
+			message:
+				"Your organization requires a sign-in verified with two-step verification. Sign in again with your authenticator code to reconnect.",
+		});
+	});
+
 	it("carries the hub's field/rule and Retry-After on a refusal", async () => {
 		const { impl } = fakeFetch([
 			() =>

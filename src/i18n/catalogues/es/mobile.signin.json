@@ -30,5 +30,12 @@
 	"mobile.signin.try_anyway": "Reintentar de todos modos",
 	"mobile.signin.welcome.headline": "Tu agente se ejecuta en tu máquina.",
 	"mobile.signin.welcome.body": "Esta app dirige las sesiones de tu propia máquina y muestra lo que hizo. Tu código nunca sale de ella.",
-	"mobile.signin.panel.unavailable_detail": "Iniciar sesión con Radient requiere un receptor loopback que esta compilación no incluye ({module})."
+	"mobile.signin.panel.unavailable_detail": "Iniciar sesión con Radient requiere un receptor loopback que esta compilación no incluye ({module}).",
+	"mobile.signin.panel.browser_cancelled": "Se canceló el inicio de sesión en tu navegador. Vuelve a empezar cuando quieras.",
+	"mobile.signin.mfa.enrollment_title": "Configura la verificación en dos pasos",
+	"mobile.signin.mfa.enrollment_body": "{org_name} requiere verificación en dos pasos. Inicia sesión en Radient para configurar una app de autenticación y volver a conectarte.",
+	"mobile.signin.mfa.enrollment_body_generic": "Tu organización requiere verificación en dos pasos. Inicia sesión en Radient para configurar una app de autenticación y volver a conectarte.",
+	"mobile.signin.mfa.reauth_title": "Inicia sesión con verificación en dos pasos",
+	"mobile.signin.mfa.reauth_body": "{org_name} requiere un inicio de sesión verificado en dos pasos. Vuelve a iniciar sesión con el código de tu app de autenticación para reconectarte.",
+	"mobile.signin.mfa.reauth_body_generic": "Tu organización requiere un inicio de sesión verificado en dos pasos. Vuelve a iniciar sesión con el código de tu app de autenticación para reconectarte."
 }

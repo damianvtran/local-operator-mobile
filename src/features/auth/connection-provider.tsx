@@ -66,7 +66,9 @@ import {
 } from "@/connection";
 import {
 	accessTokenNeedsRefresh,
+	mfaRequirementFromError,
 	RadientAuthError,
+	type RadientMfaRequirement,
 } from "@/connection/radient-oauth";
 import { createRadientRefresher } from "@/connection/radient-refresh";
 import {
@@ -173,6 +175,7 @@ import {
 import { beginRadientSignIn, type SignInState } from "./radient-sign-in";
 import {
 	failureSubject,
+	mfaRequirementFromRelayError,
 	type RefusalCopy,
 	type RefusalView,
 	radientUnauthorizedSurface,
@@ -483,6 +486,14 @@ export type Connection = {
 	retryTransient: () => void;
 	/** The refusal to render, or null. Decided from the store's surface. */
 	refusal: RefusalView | null;
+	/** Account-level org-enforced MFA requirement (RFC §8.4), exposed so Team
+	 *  Bridge surfaces (`BridgeGate`, `TeamBridgeDrawerPane`) can read it
+	 *  alongside `signInWithRadient` even while a `custom` route stays live. */
+	mfaRequirement: RadientMfaRequirement | null;
+	/** Records or clears account-level org-MFA context without disturbing a live
+	 *  route or grant (used when handing off from per-org Team Bridge MFA cards
+	 *  to `/sign-in`). */
+	setMfaRequirement: (mfa: RadientMfaRequirement | null) => void;
 };
 
 const ConnectionContext = createContext<Connection | null>(null);
@@ -614,7 +625,10 @@ const storageRefusalOf = (error: RelayError): SecureStorageRefusal | null =>
  * condition as a transport failure (review round 1, Q2/R1-M5). */
 function grantFailureOutcome(error: unknown): DiscoveryResult {
 	if (error instanceof RadientAuthError) {
-		if (error.failure === "invalid_grant") return { kind: "unauthorized" };
+		if (error.failure === "invalid_grant") {
+			const mfa = mfaRequirementFromError(error);
+			return mfa ? { kind: "unauthorized", mfa } : { kind: "unauthorized" };
+		}
 		// The copy is `discovery.ts`'s own, not a new sentence: the same refusal one
 		// layer earlier must read the same way.
 		if (error.failure === "rejected" && error.status !== undefined)
@@ -734,6 +748,12 @@ export const ConnectionProvider = ({
 			current: () => tokensRef.current,
 			publish: (tokens) => {
 				tokensRef.current = tokens;
+				if (
+					tokens !== null &&
+					connectionStore.getState().mfaRequirement !== null
+				) {
+					connectionStore.getState().setMfaRequirement(null);
+				}
 				if (mountedRef.current) {
 					setRadientSignedIn(tokens !== null);
 					setRadientAccountId(accountIdFromToken(tokens?.access ?? null));
@@ -749,6 +769,24 @@ export const ConnectionProvider = ({
 			clear: clearStoredOauth,
 			invalidGrant: (error) =>
 				error instanceof RadientAuthError && error.failure === "invalid_grant",
+			onInvalidGrant: (error) => {
+				const mfa = mfaRequirementFromError(error);
+				if (!mfa) return;
+				const store = connectionStore.getState();
+				/* A live `custom` own-tunnel route does not depend on the Radient
+				 * grant: record only the account-level MFA metadata so Team Bridge
+				 * and SignIn show the org-MFA prompt without flipping Home from
+				 * `live` to `signed-out`. */
+				if (store.route?.mode === "custom") {
+					store.setMfaRequirement(mfa);
+					return;
+				}
+				store.noteFailure({
+					surface: "sign-in",
+					displayableMessage: RADIENT_SESSION_EXPIRED_MESSAGE,
+					mfaRequirement: mfa,
+				});
+			},
 			serialize: (operation) =>
 				nativeCredentialRetirement.retire(null, operation),
 		});
@@ -967,6 +1005,7 @@ export const ConnectionProvider = ({
 				displayableMessage: error.displayableMessage,
 				retryAfterMs: error.retryAfterMs ?? null,
 				storageRefusal: storageRefusalOf(error),
+				mfaRequirement: mfaRequirementFromRelayError(error),
 			});
 			// Clear any lingering session SSE streams as soon as the route stops
 			// being usable (e.g. 401 session expiry / gateway refusal).
@@ -2238,8 +2277,15 @@ export const ConnectionProvider = ({
 				});
 				// A resource 401 is not a revocation verdict: the server's clock or a
 				// server-side invalidation can outrun our own expiry. Judge it by a
-				// refresh before deleting anything.
-				if (result.kind === "unauthorized" && tokens?.refresh && isCurrent()) {
+				// refresh before deleting anything — unless a `403 org_mfa_*` already
+				// proved an interactive MFA sign-in is required (a refresh cannot
+				// satisfy org MFA, RFC INV-09).
+				if (
+					result.kind === "unauthorized" &&
+					!result.mfa &&
+					tokens?.refresh &&
+					isCurrent()
+				) {
 					const renewed = await usableOauth(true, tokens.access);
 					if (!isCurrent()) return;
 					result = await discoverComputers({
@@ -2266,38 +2312,27 @@ export const ConnectionProvider = ({
 					 *  again" is a state the reader passes through once and not a loop. The other
 					 *  failure arms deliberately KEEP the credential: an unreachable API, an
 					 *  unreadable answer or a refused refresh says nothing about whether the
-					 *  grant is still good. */
-					/* ORDERING (merge of the Team Bridge accessor with the startup lifecycle).
-					 *  Synchronously (`revokeRadientGrant`, which is main's `revokeAuthorization`
-					 *  with the clear wrapped): the in-memory grant goes (a hub read now answers
-					 *  "sign in" instead of presenting a refused token) and the lifecycle gate
-					 *  closes (`revoke` suspends first). Then, as ONE step on the lifecycle tail,
-					 *  the revoked record is written beside a stored-OAuth clear that is itself
-					 *  serialized on the native credential queue — the queue the accessor's
-					 *  `persist` uses, so a credential write already in platform storage finishes
-					 *  before the clear, and a later sign-in's write (which waits on this
-					 *  lifecycle step) can only land after it. Nothing private is deleted: a 401
-					 *  is an auth blip (§ C5), not sign-out. */
-					void revokeRadientGrant();
+					 *  grant is still good. A per-org `403 org_mfa_*` (`preserveGrant`) also
+					 *  keeps the stored grant intact for unaffected orgs/workspaces (RFC INV-01). */
+					if (!result.preserveGrant) {
+						void revokeRadientGrant();
+					}
 					setDiscovering(false);
 					/* The rows go with the grant. A revoked account's list left in the store
 					 *  stayed rendered in Settings beside "Not signed in with Radient" (PR #121
 					 *  review round 1, R1-m1), now that the list outlives a route start. */
 					connectionStore.getState().setComputers([]);
-					/* Not awaited (main's shape): the expiry message lands in this same tick,
-					 *  so no replacement sign-in can start in between and inherit it — the
-					 *  ownership re-check #105 needed after its await is therefore moot. An
-					 *  unverified clear later replaces it with `revokeAuthorization`'s
-					 *  diagnostic, as on main. */
 					/* The landing latch goes with the credential (review round 5, r5-n1). This
 					 *  is the SECOND place a session ends — `signOut` is the other — and a latch
 					 *  left set here would route a signed-out reader to `/tunnels` the moment
 					 *  this refusal cleared, which is exactly the M2 defect from the other
 					 *  direction. */
-					if (mountedRef.current) setRestoredAccount(false);
+					if (!result.preserveGrant && mountedRef.current)
+						setRestoredAccount(false);
 					connectionStore.getState().noteFailure({
 						surface: "sign-in",
 						displayableMessage: RADIENT_SESSION_EXPIRED_MESSAGE,
+						mfaRequirement: result.mfa ?? null,
 					});
 					return;
 				}
@@ -2360,10 +2395,17 @@ export const ConnectionProvider = ({
 		clientRef.current = null;
 		/* Through the accessor, not the ref: the epoch must end with the grant so an
 		 *  in-flight hub refresh cannot republish it, and `radientSignedIn` re-renders. */
+		const priorMfa = connectionStore.getState().mfaRequirement;
 		holdRadientTokens(null);
 		const retired = nativeCredentialRetirement.retire(managerRef.current);
 		managerRef.current = null;
 		connectionStore.getState().endRoute();
+		/* Keep org-MFA context visible through browser handoff, `?error=access_denied`,
+		 * and transient sign-in failures; cleared once a fresh Radient grant is
+		 * published (`publish(tokens)`) or on explicit `signOut()`. */
+		if (priorMfa !== null) {
+			connectionStore.getState().setMfaRequirement(priorMfa);
+		}
 		setBusy(true);
 		setSignInState({ kind: "starting" });
 		try {
@@ -2487,6 +2529,7 @@ export const ConnectionProvider = ({
 			refusal: {
 				surface: "sign-in" | "retry";
 				displayableMessage: string;
+				mfaRequirement?: RadientMfaRequirement | null;
 			} | null;
 		}> => {
 			const outcome = await carryOutRestore({
@@ -2525,6 +2568,7 @@ export const ConnectionProvider = ({
 					? {
 							surface: outcome.refusal.surface,
 							displayableMessage: outcome.refusal.message,
+							mfaRequirement: outcome.refusal.mfa ?? null,
 						}
 					: null,
 			};
@@ -2611,12 +2655,16 @@ export const ConnectionProvider = ({
 							// first keeps the credential, the second is what sends the reader
 							// to sign-in. Anything else is reported as a transport fault, not
 							// silently labelled a rejected grant (review round 1, R1-n1).
+							const mfa = mfaRequirementFromError(error);
 							throw new TunnelSessionError(
 								error instanceof RadientAuthError &&
 									error.failure === "invalid_grant"
 									? "oauth"
 									: "network",
 								"Radient credentials could not be renewed",
+								error instanceof RadientAuthError ? error.status : undefined,
+								undefined,
+								mfa ?? undefined,
 							);
 						}
 					},
@@ -2926,6 +2974,7 @@ export const ConnectionProvider = ({
 			),
 		);
 		if (pendingSignOutRef.current) {
+			connectionStore.getState().setMfaRequirement(null);
 			const owner = revocationOwnerRef.current;
 			// The retained operation may originate from forgetting one custom route,
 			// which deliberately preserves OAuth. Ordinary Sign out still wipes all
@@ -3175,6 +3224,7 @@ export const ConnectionProvider = ({
 						// Immediately tear down the optimistic route if it was not superseded.
 						if (tokensRef.current === null) {
 							if (stillOnOptimistic) {
+								const priorMfa = connectionStore.getState().mfaRequirement;
 								teardownOptimisticRoute({
 									suspendAuth: false,
 									revokeManager: true,
@@ -3183,6 +3233,7 @@ export const ConnectionProvider = ({
 								connectionStore.getState().noteFailure({
 									surface: "sign-in",
 									displayableMessage: RADIENT_SESSION_EXPIRED_MESSAGE,
+									mfaRequirement: priorMfa,
 								});
 							}
 							return;
@@ -3244,6 +3295,7 @@ export const ConnectionProvider = ({
 			connectionStore.getState().noteFailure({
 				surface: outcome.refusal.surface,
 				displayableMessage: outcome.refusal.message,
+				mfaRequirement: outcome.refusal.mfa ?? null,
 			});
 			/* The retry a network failure offers re-runs the restore it interrupted —
 			 *  `restoreRef` holds the latest revision of this function, because the
@@ -3564,6 +3616,7 @@ export const ConnectionProvider = ({
 	const detail = useConnectionState((state) => state.detail);
 	const retryAfterMs = useConnectionState((state) => state.retryAfterMs);
 	const storageRefusal = useConnectionState((state) => state.storageRefusal);
+	const mfaRequirement = useConnectionState((state) => state.mfaRequirement);
 	const computers = useConnectionState((state) => state.computers);
 	const route = useConnectionState((state) => state.route);
 	const tunnelId = useConnectionState((state) => state.tunnelId);
@@ -3607,11 +3660,13 @@ export const ConnectionProvider = ({
 			 *  reader can fix (`tunnelRefusalCopy`); a custom route has no row. */
 			computer: chosen ?? null,
 			radientRoute: route?.mode === "radient",
+			mfaRequirement,
 		});
 	}, [
 		computers,
 		detail,
 		lastError,
+		mfaRequirement,
 		retryAfterMs,
 		route,
 		storageRefusal,
@@ -3678,6 +3733,10 @@ export const ConnectionProvider = ({
 		return isUsable(connectionStore.getState()) ? clientRef.current : null;
 	}, [routeReady]);
 
+	const setMfaRequirement = useCallback((mfa: RadientMfaRequirement | null) => {
+		connectionStore.getState().setMfaRequirement(mfa);
+	}, []);
+
 	const value = useMemo<Connection>(
 		() => ({
 			connectCustom: connectCustomQuiet,
@@ -3712,6 +3771,8 @@ export const ConnectionProvider = ({
 			transient,
 			retryTransient,
 			refusal,
+			mfaRequirement,
+			setMfaRequirement,
 		}),
 		[
 			connectCustomQuiet,
@@ -3745,6 +3806,8 @@ export const ConnectionProvider = ({
 			transient,
 			retryTransient,
 			refusal,
+			mfaRequirement,
+			setMfaRequirement,
 		],
 	);
 
