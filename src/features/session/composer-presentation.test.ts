@@ -994,7 +994,8 @@ describe("the field's selection while the pill stands (R3)", () => {
 				draftLength: 42,
 			}),
 		).toEqual({ start: 42, end: 42 });
-		/* A whitespace-only draft is the only draft a pill can hold. */
+		/* A pill usually holds a blank draft (whitespace); it can hold words too when
+		 *  a held take keeps the dock a pill (`dictationHeld`). */
 		expect(
 			fieldSelectionOverride({
 				shrunkPill: false,

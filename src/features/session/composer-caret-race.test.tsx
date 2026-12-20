@@ -153,4 +153,16 @@ describe("the first keystroke after tapping the pill (issue #544)", () => {
 		expect(view.commands).toEqual([]);
 		await view.close();
 	});
+
+	it("opens a pill that holds words with the caret at the end, and lets go on the first edit", async () => {
+		const view = await mount("hello");
+		await act(async () => view.field().tapPill());
+		expect(view.commands).toEqual([
+			{ selection: { start: 5, end: 5 }, draft: "hello" },
+		]);
+		view.commands.length = 0;
+		await together(view, "hello!");
+		expect(view.commands).toEqual([]);
+		await view.close();
+	});
 });
