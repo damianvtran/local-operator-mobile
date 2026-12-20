@@ -29,6 +29,8 @@ import { Platform } from "react-native";
 import type { DiscoveredComputer } from "@/connection/discovery";
 import { RADIENT_CONSOLE_TUNNELS_URL } from "@/connection/discovery";
 import type { RouteProfile } from "@/connection/profile";
+import { radientMfaCopy } from "@/connection/radient-mfa-copy";
+import type { RadientMfaRequirement } from "@/connection/radient-oauth";
 import type { SecureStorageRefusal } from "@/connection/secure-storage-refusal";
 import type { TunnelSessionError } from "@/connection/tunnel-session";
 import { t } from "@/i18n";
@@ -48,6 +50,9 @@ class TunnelConnectionError extends RelayError {
 	/** The mint's own classification, kept so the copy can split a 403/402 by the
 	 *  discovery row's live billing and status (`tunnelRefusalCopy`). */
 	readonly failure: TunnelSessionError["failure"];
+	/** Classified org-enforced MFA requirement from `403 org_mfa_*` or refresh
+	 *  `401 invalid_grant` subtype, when present. */
+	readonly mfa: RadientMfaRequirement | null;
 	constructor(error: TunnelSessionError) {
 		const kind: RefusalKind =
 			error.failure === "oauth"
@@ -92,7 +97,15 @@ class TunnelConnectionError extends RelayError {
 		});
 		this.refusalKind = kind;
 		this.failure = error.failure;
+		this.mfa = error.mfa ?? null;
 	}
+}
+
+/** Extracts an org-MFA requirement carried by a wrapped tunnel error, if any. */
+export function mfaRequirementFromRelayError(
+	error: RelayError | null | undefined,
+): RadientMfaRequirement | null {
+	return error instanceof TunnelConnectionError ? error.mfa : null;
 }
 /**
  * Which surface a 401 on the RADIENT route belongs to. The edge's 401 carries
@@ -171,7 +184,11 @@ export type RefusalCause =
 	/* A Radient-route 401 WITHOUT `X-Radient-Login`: the relay behind the tunnel
 	 *  refused this phone. A Radient reader never set or saw a relay password, so
 	 *  the password surface's "check the relay password" was a dead end (U4). */
-	| "relay-refused";
+	| "relay-refused"
+	/* Org-enforced two-step verification refusals (`401 invalid_grant` MFA
+	 *  subtype on token refresh, or `403 org_mfa_*` on Radient APIs; RFC §8.4). */
+	| "mfa-enrollment-required"
+	| "mfa-reauth-required";
 
 export type RefusalCopy = RefusalSurfaceCopy & { cause: RefusalCause };
 
@@ -227,7 +244,29 @@ const action = {
 		label: t("mobile.refusal.action.open_console"),
 		url: RADIENT_CONSOLE_TUNNELS_URL,
 	}),
+	signIn: (): RefusalAction => ({
+		id: "sign-in",
+		label: t("mobile.signin.start"),
+	}),
 };
+
+/** RFC §8.4 mobile copy for an org-enforced two-step verification refusal,
+ *  paired with the primary Radient sign-in button so the reader enters the
+ *  1-pass inline browser flow directly from the refusal surface. */
+function mfaRefusalCopy(mfa: RadientMfaRequirement): RefusalCopy {
+	const { title, body } = radientMfaCopy(mfa);
+	return {
+		cause:
+			mfa.subtype === "mfa_enrollment_required"
+				? "mfa-enrollment-required"
+				: "mfa-reauth-required",
+		title,
+		body,
+		actions: [action.signIn()],
+		help: null,
+		accountCause: false,
+	};
+}
 
 /** The fields of the CHOSEN computer's discovery row that decide a refusal. */
 export type RefusalComputer = Pick<DiscoveredComputer, "billing" | "rawStatus">;
@@ -422,6 +461,16 @@ function copyFor(cause: RefusalCause, subject: string): RefusalCopy {
 				null,
 				[action.openConsole(), action.retry()],
 			);
+		case "mfa-enrollment-required":
+			return mfaRefusalCopy({
+				subtype: "mfa_enrollment_required",
+				orgName: null,
+			});
+		case "mfa-reauth-required":
+			return mfaRefusalCopy({
+				subtype: "mfa_reauth_required",
+				orgName: null,
+			});
 	}
 }
 
@@ -570,12 +619,23 @@ export function refusalCopy(input: {
 	/** True on a Radient route: the password surface there is the relay behind
 	 *  the tunnel refusing this phone, not a password the reader ever typed. */
 	radientRoute?: boolean;
+	/** Classified org-enforced two-step verification requirement, when present. */
+	mfaRequirement?: RadientMfaRequirement | null;
 }): RefusalCopy | null {
 	const { surface, subject, computer } = input;
 	if (OWN_COPY_SURFACES.has(surface)) {
+		if (surface === "sign-in") {
+			const mfa =
+				input.mfaRequirement ??
+				(input.error instanceof TunnelConnectionError &&
+				input.error.surface === "sign-in"
+					? input.error.mfa
+					: null);
+			return mfa ? mfaRefusalCopy(mfa) : null;
+		}
 		/* Surface-only copy, never the error's reason/kind/row: the Radient-route
-		 *  401 without `X-Radient-Login` (U4). Sign-in and account-mismatch keep
-		 *  the surface's own copy and its \"Sign in again\". */
+		 *  401 without `X-Radient-Login` (U4). Ordinary sign-in and account-mismatch
+		 *  keep the surface's own copy and its "Sign in again". */
 		return surface === "password" && input.radientRoute
 			? copyFor("relay-refused", subject)
 			: null;
@@ -768,6 +828,8 @@ export function refusalFromError(input: {
 	computer?: RefusalComputer | null;
 	/** The route is a Radient tunnel (see `refusalCopy`). */
 	radientRoute?: boolean;
+	/** Classified org-enforced two-step verification requirement, when present. */
+	mfaRequirement?: RadientMfaRequirement | null;
 }): RefusalView | null {
 	if (input.surface === "none") return null;
 	const copy = refusalCopy(input);
@@ -845,5 +907,12 @@ export function homeNamedRefusal(
 	recovery: "restoring" | "no-host" | "auth" | "offline" | "error" | null,
 	refusal: RefusalView | null,
 ): RefusalView | null {
-	return recovery === "error" && refusal?.copy ? refusal : null;
+	if (!refusal?.copy) return null;
+	if (recovery === "error") return refusal;
+	/* An org-MFA sign-in refusal carries exact RFC §8.4 two-step verification
+	 * copy and a primary sign-in button; surface it on Home instead of the
+	 * generic "Sign in" fallback, while never letting a stale non-auth cause
+	 * override `"auth"`. */
+	if (recovery === "auth" && refusal.kind === "sign-in") return refusal;
+	return null;
 }

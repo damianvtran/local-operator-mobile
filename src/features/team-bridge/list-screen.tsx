@@ -27,6 +27,7 @@ import {
 	View,
 } from "react-native";
 import { communityEnabled } from "@/community/flag";
+import { radientMfaCopy } from "@/connection/radient-mfa-copy";
 import { CommunityOpening } from "@/features/community/opening";
 import { countLabel } from "@/features/notifications/notifications-model";
 import {
@@ -66,7 +67,7 @@ import { Button } from "@/ui/components/button";
 import { Screen } from "@/ui/components/screen";
 import { SectionHeader } from "@/ui/components/section-header";
 import { Skeleton } from "@/ui/components/skeleton";
-import { TEXT_END_CLASS } from "@/ui/direction";
+import { TEXT_END_CLASS, useComposedDir } from "@/ui/direction";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { CONTROL_DISABLED_INK, cx } from "@/ui/variants";
 import { ManageBlocks } from "./block-controls";
@@ -452,7 +453,8 @@ export function BridgeDirectory({
 	 *  skeleton pair and the row fills, which are both measured against it. */
 	ground?: DirectoryGround;
 } = {}) {
-	const { actions } = useTeamBridge();
+	const { actions, signInWithRadient } = useTeamBridge();
+	const composedDir = useComposedDir();
 	const state = useTeamBridgeState((s) => s);
 	const router = useRouter();
 	const pathname = usePathname();
@@ -758,22 +760,55 @@ export function BridgeDirectory({
 					<>
 						{conversationsSection.alert && org && (
 							<View className="gap-2 px-4 py-2">
-								<Text
-									accessibilityRole="alert"
-									className="text-body-sm text-danger"
-								>
-									{org.conversationsError?.message ??
-										t("mobile.team_bridge.list.conversations_error")}
-								</Text>
-								<View className="self-start">
-									<Button
-										label={t("mobile.team_bridge.list.conversations_retry")}
-										variant="outline"
-										size="sm"
-										testID={CONTROL.teamBridgeConversationsRetry}
-										onPress={retry}
-									/>
-								</View>
+								{org.conversationsError?.mfa ? (
+									<>
+										<Text
+											{...composedDir}
+											accessibilityRole={ROLE.header}
+											className="text-heading text-ink"
+										>
+											{radientMfaCopy(org.conversationsError.mfa).title}
+										</Text>
+										<Text
+											{...composedDir}
+											accessibilityRole="alert"
+											className="text-body-sm text-ink-muted"
+										>
+											{radientMfaCopy(org.conversationsError.mfa).body}
+										</Text>
+										<View className="self-start">
+											<Button
+												label={t("mobile.signin.start")}
+												labelDir={composedDir}
+												size="sm"
+												testID={CONTROL.teamBridgeSignIn}
+												onPress={() => {
+													if (signInWithRadient) void signInWithRadient();
+													else retry();
+												}}
+											/>
+										</View>
+									</>
+								) : (
+									<>
+										<Text
+											accessibilityRole="alert"
+											className="text-body-sm text-danger"
+										>
+											{org.conversationsError?.message ??
+												t("mobile.team_bridge.list.conversations_error")}
+										</Text>
+										<View className="self-start">
+											<Button
+												label={t("mobile.team_bridge.list.conversations_retry")}
+												variant="outline"
+												size="sm"
+												testID={CONTROL.teamBridgeConversationsRetry}
+												onPress={retry}
+											/>
+										</View>
+									</>
+								)}
 							</View>
 						)}
 						{heading(t("mobile.team_bridge.list.channels"), {

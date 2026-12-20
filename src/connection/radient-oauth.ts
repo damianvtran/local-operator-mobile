@@ -30,6 +30,7 @@ import {
 import {
 	type AuthBrowserSession,
 	type CallbackListener,
+	LoopbackUnavailableError,
 	loopbackRedirectUri,
 	parseCallbackUrl,
 } from "./loopback";
@@ -44,10 +45,16 @@ export const RADIENT_OAUTH = {
 	authorizeUrl: "https://console.radienthq.com/oauth/authorize",
 	tokenUrl: "https://api.radienthq.com/v1/auth/oauth/token",
 	scopes: "openid profile email offline_access",
-	/** Applied to `expires_in` when deciding whether an access token is usable. */
+	/** Upper bound on the refresh skew applied to `expires_in`. Bounded
+	 *  proportionally to `Math.floor(expiresInMs / 4)` so short-lived tokens near
+	 *  dynamic or absolute org-MFA session caps never expire at birth and trigger
+	 *  a tight refresh loop (RFC §2 GAP-3, §5.3). */
 	expirySkewMs: 5 * 60 * 1000,
-	/** How long the browser sheet may stay open before the attempt is abandoned. */
-	browserTimeoutMs: 5 * 60 * 1000,
+	/** How long the browser sheet may stay open before the attempt is abandoned.
+	 *  Raised to 10 minutes (600 s) so first-time users installing an
+	 *  authenticator app and saving recovery codes during 1-pass inline OAuth
+	 *  MFA enrollment do not time out mid-setup (RFC §2 GAP-5, §5.3, D-11). */
+	browserTimeoutMs: 10 * 60 * 1000,
 	/** Total budget for one token/refresh request, headers and body. The relay
 	 *  client's default (`relay/http.ts`), so a slow link fails the same way on
 	 *  either host, and short enough that a stalled sign-in ends in Try again. */
@@ -199,23 +206,202 @@ export function accountLabelFromIdToken(token: unknown): string | null {
 	);
 }
 
+/** Maximum display length for an organization name carried on MFA auth errors
+ *  (RFC §5.1, §5.3): long enough for real org names while preventing forged
+ *  multi-sentence prompts. Counted in code points so a cut never splits a
+ *  surrogate pair. */
+export const ORG_NAME_MAX_CODE_POINTS = 80;
+
+/* ANSI CSI/OSC escape sequences (e.g. `\x1b[31m`, `\x1b]0;...\x07`) stripped
+ * before generic C0/C1 control removal so leftover escape parameters like `[31m`
+ * never appear in user-facing re-auth copy. */
+const ANSI_ESCAPE_SEQUENCE =
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: intentional sanitization of hostile ANSI escape sequences from server/header strings
+	/\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\))/gu;
+/* Every C0/C1 control (`Cc`, including ESC U+001B and DEL U+007F) and invisible
+ * format character (`Cf`, including BiDi marks/embeddings/overrides/isolates
+ * U+061C, U+200E–U+200F, U+202A–U+202E, U+2066–U+2069, zero-width space, BOM)
+ * — preserving ZWNJ/ZWJ for Urdu/Hindi orthography and emoji sequences, matching
+ * `src/contracts/display-name.ts`. */
+const ORG_NAME_UNSAFE = /(?![\u200c\u200d])[\p{Cc}\p{Cf}]/gu;
+const JOINERS_ONLY = /[\u200c\u200d]/gu;
+
+/**
+ * Sanitizes an organization name carried on MFA refresh/API refusals: strips
+ * ANSI escape sequences, C0/C1 controls (including ESC/DEL), and BiDi/invisible
+ * format characters, collapses whitespace, trims, and caps to
+ * {@link ORG_NAME_MAX_CODE_POINTS} code points, returning `null` when nothing
+ * visible remains so callers fall back to generic copy.
+ */
+export function sanitizeOrgName(value: unknown): string | null {
+	if (typeof value !== "string") return null;
+	const cleaned = value
+		.replace(ANSI_ESCAPE_SEQUENCE, "")
+		.replace(LABEL_WHITESPACE, " ")
+		.replace(ORG_NAME_UNSAFE, "")
+		.trim();
+	if (cleaned.replace(JOINERS_ONLY, "").trim().length === 0) return null;
+	const points = Array.from(cleaned);
+	if (points.length <= ORG_NAME_MAX_CODE_POINTS) return cleaned;
+	return `${points
+		.slice(0, ORG_NAME_MAX_CODE_POINTS - 1)
+		.join("")
+		.trimEnd()}…`;
+}
+
+/**
+ * Closed set of org-enforced two-step verification subtypes emitted on OAuth
+ * refresh refusals (`401 invalid_grant`) and per-org API refusals (`403`).
+ */
+export type RadientMfaSubtype =
+	| "mfa_enrollment_required"
+	| "mfa_reauth_required";
+
+export interface RadientMfaRequirement {
+	readonly subtype: RadientMfaSubtype;
+	/** Sanitized organization name (`<= 80` code points), or `null` when absent. */
+	readonly orgName: string | null;
+}
+
+const OAUTH_MFA_SUBTYPES: ReadonlySet<string> = new Set<RadientMfaSubtype>([
+	"mfa_enrollment_required",
+	"mfa_reauth_required",
+]);
+
+const FORBIDDEN_MFA_CODES: Readonly<Record<string, RadientMfaSubtype>> = {
+	org_mfa_enrollment_required: "mfa_enrollment_required",
+	org_mfa_reauth_required: "mfa_reauth_required",
+};
+
+/**
+ * Classifies an OAuth token-endpoint refusal body (`401 invalid_grant` with
+ * `error_subtype: "mfa_enrollment_required" | "mfa_reauth_required"` and
+ * optional `org_name`). Unknown subtypes return `null`, degrading safely to
+ * ordinary `invalid_grant` tombstoning.
+ */
+export function parseOAuthMfaSubtype(
+	body: unknown,
+): RadientMfaRequirement | null {
+	if (body === null || typeof body !== "object") return null;
+	const record = body as {
+		error?: unknown;
+		error_subtype?: unknown;
+		org_name?: unknown;
+	};
+	if (record.error !== "invalid_grant") return null;
+	if (
+		typeof record.error_subtype !== "string" ||
+		!OAUTH_MFA_SUBTYPES.has(record.error_subtype)
+	) {
+		return null;
+	}
+	return {
+		subtype: record.error_subtype as RadientMfaSubtype,
+		orgName: sanitizeOrgName(record.org_name),
+	};
+}
+
+/**
+ * Classifies a `403` org-API refusal body (`{ code: "org_mfa_enrollment_required"
+ * | "org_mfa_reauth_required", details?: { org_name?: "..." } }`) from Radient
+ * endpoints (`/v1/tunnels/*`, `/v1/messaging/*`). Unknown codes return `null`.
+ */
+export function parseOrgMfaForbidden(
+	body: unknown,
+): RadientMfaRequirement | null {
+	if (body === null || typeof body !== "object") return null;
+	const record = body as {
+		code?: unknown;
+		details?: unknown;
+		org_name?: unknown;
+	};
+	if (
+		typeof record.code !== "string" ||
+		!Object.hasOwn(FORBIDDEN_MFA_CODES, record.code)
+	) {
+		return null;
+	}
+	const subtype = FORBIDDEN_MFA_CODES[record.code];
+	if (!subtype) return null;
+	const details =
+		record.details !== null && typeof record.details === "object"
+			? (record.details as { org_name?: unknown })
+			: null;
+	return {
+		subtype,
+		orgName: sanitizeOrgName(details?.org_name ?? record.org_name),
+	};
+}
+
+/**
+ * Proportional refresh skew bound (RFC §2 GAP-3, §5.3): caps the client's
+ * proactive refresh lead time at one quarter of the token's lifetime so
+ * dynamically clamped tokens near a grace/session cap remain usable instead of
+ * triggering a tight refresh storm.
+ */
+export function effectiveExpirySkewMs(
+	expiresInMs: number,
+	expirySkewMs: number = RADIENT_OAUTH.expirySkewMs,
+): number {
+	return Math.min(expirySkewMs, Math.floor(Math.max(0, expiresInMs) / 4));
+}
+
+/** Truthful generic message shown when the browser redirects back with
+ *  `?error=access_denied` (covers both ordinary consent cancel and canceled
+ *  inline MFA setup without falsely claiming which occurred; RFC §5.3, §8.4). */
+export const OAUTH_ACCESS_DENIED_MESSAGE =
+	"Sign-in was canceled in your browser. Start again when you are ready.";
+
 export type RadientAuthFailure =
 	/** The refresh token is gone, expired or revoked: the user must sign in again. */
 	| "invalid_grant"
+	/** The user dismissed the browser sheet, aborted, or returned `access_denied`. */
+	| "cancelled"
 	/** The server answered with an error we should not retry blindly. */
 	| "rejected"
 	/** No answer at all. */
 	| "network";
 
+export interface RadientAuthErrorOptions {
+	readonly mfaSubtype?: RadientMfaSubtype;
+	readonly orgName?: string | null;
+	readonly oauthError?: string;
+}
+
 export class RadientAuthError extends Error {
 	override readonly name = "RadientAuthError";
 	readonly failure: RadientAuthFailure;
 	readonly status?: number;
-	constructor(failure: RadientAuthFailure, message: string, status?: number) {
+	/** Classified org-enforced MFA reason from `error_subtype`, when present. */
+	readonly mfaSubtype?: RadientMfaSubtype;
+	/** Sanitized organization name (`<= 80` code points), or `null` when absent. */
+	readonly orgName?: string | null;
+	/** OAuth callback `error` token (e.g. `"access_denied"`), when present. */
+	readonly oauthError?: string;
+	constructor(
+		failure: RadientAuthFailure,
+		message: string,
+		status?: number,
+		options?: RadientAuthErrorOptions,
+	) {
 		super(message);
 		this.failure = failure;
 		if (status !== undefined) this.status = status;
+		if (options?.mfaSubtype !== undefined) this.mfaSubtype = options.mfaSubtype;
+		if (options?.orgName !== undefined) this.orgName = options.orgName;
+		if (options?.oauthError !== undefined) this.oauthError = options.oauthError;
 	}
+}
+
+/** Extracts an org-MFA requirement carried by a `RadientAuthError`, if any. */
+export function mfaRequirementFromError(
+	error: unknown,
+): RadientMfaRequirement | null {
+	if (!(error instanceof RadientAuthError) || !error.mfaSubtype) return null;
+	return {
+		subtype: error.mfaSubtype,
+		orgName: error.orgName ?? null,
+	};
 }
 
 export interface RadientOAuthDeps {
@@ -261,7 +447,9 @@ interface TokenResponse {
 	name?: unknown;
 	id_token?: unknown;
 	error?: unknown;
+	error_subtype?: unknown;
 	error_description?: unknown;
+	org_name?: unknown;
 }
 
 function tokensFromResponse(
@@ -294,12 +482,14 @@ function tokensFromResponse(
 		accountDisplayLabel(body.name) ??
 		accountLabelFromIdToken(body.id_token) ??
 		previousLabel;
+	const expiresInMs = expiresIn * 1000;
+	const skewMs = effectiveExpirySkewMs(expiresInMs);
 	return {
 		access,
 		refresh,
-		/* The skew is applied at write time, so every later read is a plain
-		 * comparison and there is no second place to get the arithmetic wrong. */
-		expires_at: now() + expiresIn * 1000 - RADIENT_OAUTH.expirySkewMs,
+		/* The proportional skew is applied at write time, so every later read is a
+		 * plain comparison and short capped tokens never trigger a refresh loop. */
+		expires_at: now() + expiresInMs - skewMs,
 		scope: typeof body.scope === "string" ? body.scope : RADIENT_OAUTH.scopes,
 		token_type:
 			typeof body.token_type === "string" ? body.token_type : "Bearer",
@@ -363,11 +553,17 @@ async function postJson(
 			errorCode === "invalid_grant" || response.status === 401
 				? "invalid_grant"
 				: "rejected";
+		const mfa = failure === "invalid_grant" ? parseOAuthMfaSubtype(body) : null;
 		const detail =
 			typeof body.error_description === "string"
 				? body.error_description
 				: errorCode || `${what} failed`;
-		throw new RadientAuthError(failure, detail, response.status);
+		throw new RadientAuthError(
+			failure,
+			detail,
+			response.status,
+			mfa ? { mfaSubtype: mfa.subtype, orgName: mfa.orgName } : undefined,
+		);
 	}
 	return body;
 }
@@ -404,7 +600,7 @@ export async function signInWithRadient(deps: {
 	deps.signal?.addEventListener("abort", cancel);
 	try {
 		if (deps.signal?.aborted)
-			throw new RadientAuthError("rejected", "sign-in was cancelled");
+			throw new RadientAuthError("cancelled", "sign-in was cancelled");
 		const now = deps.now ?? (() => Date.now());
 		const cryptoDeps = deps.crypto ?? {};
 		const state = await randomState(cryptoDeps);
@@ -425,7 +621,7 @@ export async function signInWithRadient(deps: {
 		}
 
 		if (deps.signal?.aborted)
-			throw new RadientAuthError("rejected", "sign-in was cancelled");
+			throw new RadientAuthError("cancelled", "sign-in was cancelled");
 		const authorizeUrl = authorizationUrl({
 			redirectUri,
 			state,
@@ -439,10 +635,29 @@ export async function signInWithRadient(deps: {
 		const fromListener = deps.listener ? deps.listener.waitForCode() : null;
 		const fromBrowser = await deps.browser.open(authorizeUrl, redirectUri);
 		if (deps.signal?.aborted)
-			throw new RadientAuthError("rejected", "sign-in was cancelled");
+			throw new RadientAuthError("cancelled", "sign-in was cancelled");
 		if (fromBrowser) {
 			/* iOS: the device-local listener completed the system browser session. */
-			const result = parseCallbackUrl(fromBrowser, state, redirectUri);
+			let result: ReturnType<typeof parseCallbackUrl>;
+			try {
+				result = parseCallbackUrl(fromBrowser, state, redirectUri);
+			} catch (error) {
+				if (
+					error instanceof LoopbackUnavailableError &&
+					error.oauthError === "access_denied"
+				) {
+					/* `?error=access_denied` is a deliberate cancel in the browser
+					 * (either consent cancel or backing out of inline MFA setup), never
+					 * an unexpected failure. */
+					throw new RadientAuthError(
+						"cancelled",
+						OAUTH_ACCESS_DENIED_MESSAGE,
+						undefined,
+						{ oauthError: "access_denied" },
+					);
+				}
+				throw error;
+			}
 			deps.onCallbackReceived?.();
 			return await exchangeCode(result.code, redirectUri, pkce.verifier, {
 				now,
@@ -455,11 +670,27 @@ export async function signInWithRadient(deps: {
 		if (!fromListener) {
 			/* The browser closed without a URL and there is nothing listening: the user
 			 * dismissed the sheet. This is a cancellation, not an error to retry. */
-			throw new RadientAuthError("rejected", "sign-in was cancelled");
+			throw new RadientAuthError("cancelled", "sign-in was cancelled");
 		}
 		/* Android: the listener collected the code while the tab stayed open, and the
 		 * promise settles once the user returns (or the state check fails). */
-		const result = await fromListener;
+		let result: Awaited<typeof fromListener>;
+		try {
+			result = await fromListener;
+		} catch (error) {
+			if (
+				error instanceof LoopbackUnavailableError &&
+				error.oauthError === "access_denied"
+			) {
+				throw new RadientAuthError(
+					"cancelled",
+					OAUTH_ACCESS_DENIED_MESSAGE,
+					undefined,
+					{ oauthError: "access_denied" },
+				);
+			}
+			throw error;
+		}
 		deps.onCallbackReceived?.();
 		return await exchangeCode(result.code, redirectUri, pkce.verifier, {
 			now,

@@ -25,6 +25,7 @@
 import { createStore } from "zustand/vanilla";
 import type { DiscoveredComputer } from "../connection/discovery";
 import type { RouteProfile } from "../connection/profile";
+import type { RadientMfaRequirement } from "../connection/radient-oauth";
 import type { SecureStorageRefusal } from "../connection/secure-storage-refusal";
 import type { ErrorSurface } from "../relay";
 
@@ -102,6 +103,10 @@ export interface ConnectionSnapshot {
 	 *  is one the reader can act on (retry, or reinstall) and support needs the code.
 	 *  Plain data: never the platform's message, never a stored value. */
 	storageRefusal: SecureStorageRefusal | null;
+	/** Classified org-enforced two-step verification requirement when a `sign-in`
+	 *  refusal came from `401 invalid_grant` MFA subtype or `403 org_mfa_*`.
+	 *  Cleared on every new route, live connection, or non-MFA failure. */
+	mfaRequirement: RadientMfaRequirement | null;
 	/** Bumped on every route change. Consumers use it to drop work that belongs to
 	 *  a route that is no longer active. */
 	revision: number;
@@ -155,6 +160,8 @@ export interface ConnectionActions {
 		retryAfterMs?: number | null;
 		/** Only a keystore refusal passes this; every other failure clears it. */
 		storageRefusal?: SecureStorageRefusal | null;
+		/** Only an org-MFA refusal passes this; every other failure clears it. */
+		mfaRequirement?: RadientMfaRequirement | null;
 	}) => void;
 	/** Ends the route: the only other action that touches `route`. */
 	endRoute: () => void;
@@ -176,6 +183,7 @@ const INITIAL: ConnectionSnapshot = {
 	surface: null,
 	retryAfterMs: null,
 	storageRefusal: null,
+	mfaRequirement: null,
 	revision: 0,
 };
 
@@ -283,6 +291,7 @@ export function createConnectionStore() {
 				detail: null,
 				surface: null,
 				storageRefusal: null,
+				mfaRequirement: null,
 			});
 		},
 
@@ -294,6 +303,7 @@ export function createConnectionStore() {
 				surface: null,
 				retryAfterMs: null,
 				storageRefusal: null,
+				mfaRequirement: null,
 				...(input?.accountLabel !== undefined
 					? { accountLabel: input.accountLabel }
 					: {}),
@@ -327,6 +337,7 @@ export function createConnectionStore() {
 				surface,
 				retryAfterMs: error.retryAfterMs ?? null,
 				storageRefusal: error.storageRefusal ?? null,
+				mfaRequirement: error.mfaRequirement ?? null,
 				phase: surface === "sign-in" ? "signed-out" : "refused",
 				/* A sign-in failure removes the route's identity but keeps the route: the
 				 * user is re-authenticating the same computer, not choosing a new one. */

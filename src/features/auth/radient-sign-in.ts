@@ -22,6 +22,7 @@ import {
 	createSystemBrowserSession,
 	DEVICE_LOOPBACK_MODULE_REQUEST,
 	LoopbackUnavailableError,
+	RadientAuthError,
 	type RadientTokens,
 	signInWithRadient,
 } from "@/connection";
@@ -40,8 +41,8 @@ export type SignInState =
 	| { kind: "waiting-for-browser" }
 	/** The code came back and is being exchanged. */
 	| { kind: "exchanging" }
-	/** The user closed the sheet without finishing. Not an error; never scolded. */
-	| { kind: "cancelled" }
+	/** The user closed the sheet or canceled in the browser (`?error=access_denied`). Not an error; never scolded. */
+	| { kind: "cancelled"; reason?: "access_denied" }
 	/** This platform cannot receive the callback at all. Actionable: the screen
 	 *  offers the relay-password route instead. */
 	| { kind: "unavailable"; detail: string }
@@ -142,10 +143,27 @@ export async function beginRadientSignIn(
 		return { ok: true, tokens };
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
+		/* `?error=access_denied` is a deliberate cancellation in the browser
+		 * (either ordinary consent cancel or backing out of inline MFA setup):
+		 * classify explicitly so the panel shows truthful generic cancel copy
+		 * rather than "We could not finish signing in." (RFC §5.3, §8.4). */
+		const browserDenied =
+			(error instanceof RadientAuthError &&
+				error.oauthError === "access_denied") ||
+			(error instanceof LoopbackUnavailableError &&
+				error.oauthError === "access_denied");
+		if (browserDenied) {
+			const state: SignInState = { kind: "cancelled", reason: "access_denied" };
+			report(state);
+			return { ok: false, state, retryable: true };
+		}
 		/* A dismissal is not a failure. `sign-in was cancelled` is the connection
 		 * layer's own sentence for the sheet closing with no URL, and the screen
 		 * shows "Sign-in was cancelled." with a way to try again — never a scold. */
-		if (CANCELLED.test(message)) {
+		if (
+			(error instanceof RadientAuthError && error.failure === "cancelled") ||
+			CANCELLED.test(message)
+		) {
 			const state: SignInState = { kind: "cancelled" };
 			report(state);
 			return { ok: false, state, retryable: true };

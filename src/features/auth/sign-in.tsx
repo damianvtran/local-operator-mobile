@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
+import { radientMfaCopy } from "@/connection/radient-mfa-copy";
 import {
 	useConnection,
 	useConnectionState,
@@ -43,6 +44,8 @@ export default function SignIn() {
 		busy,
 	} = useConnection();
 	const routed = useConnectionState((state) => state.route !== null);
+	const mfaRequirement = useConnectionState((state) => state.mfaRequirement);
+	const mfaCopy = mfaRequirement ? radientMfaCopy(mfaRequirement) : null;
 	const [initiated, setInitiated] = useState(false);
 	const start = () => {
 		setInitiated(true);
@@ -72,6 +75,27 @@ export default function SignIn() {
 			}
 		>
 			<View className="gap-4 pt-2">
+				{mfaCopy ? (
+					<View
+						className="gap-1.5 rounded-sm border border-hairline bg-surface p-4"
+						accessibilityRole={ROLE.alert}
+					>
+						<Text
+							{...composedDir}
+							className="text-heading text-ink"
+							accessibilityRole={ROLE.header}
+						>
+							{mfaCopy.title}
+						</Text>
+						<Text
+							{...composedDir}
+							className="text-body-sm text-ink-muted"
+							accessibilityRole={ROLE.text}
+						>
+							{mfaCopy.body}
+						</Text>
+					</View>
+				) : null}
 				<Text
 					className="text-body text-ink-muted"
 					accessibilityRole={ROLE.text}

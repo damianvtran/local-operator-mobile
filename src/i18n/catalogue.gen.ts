@@ -1571,6 +1571,13 @@ export type CatalogueKey =
 	| "mobile.signin.failed"
 	| "mobile.signin.hide_diagnostics"
 	| "mobile.signin.intro"
+	| "mobile.signin.mfa.enrollment_body"
+	| "mobile.signin.mfa.enrollment_body_generic"
+	| "mobile.signin.mfa.enrollment_title"
+	| "mobile.signin.mfa.reauth_body"
+	| "mobile.signin.mfa.reauth_body_generic"
+	| "mobile.signin.mfa.reauth_title"
+	| "mobile.signin.panel.browser_cancelled"
 	| "mobile.signin.panel.cancelled"
 	| "mobile.signin.panel.cancelled_help"
 	| "mobile.signin.panel.opening"
@@ -3284,6 +3291,11 @@ export type NoParamKey =
 	| "mobile.signin.failed"
 	| "mobile.signin.hide_diagnostics"
 	| "mobile.signin.intro"
+	| "mobile.signin.mfa.enrollment_body_generic"
+	| "mobile.signin.mfa.enrollment_title"
+	| "mobile.signin.mfa.reauth_body_generic"
+	| "mobile.signin.mfa.reauth_title"
+	| "mobile.signin.panel.browser_cancelled"
 	| "mobile.signin.panel.cancelled"
 	| "mobile.signin.panel.cancelled_help"
 	| "mobile.signin.panel.opening"
@@ -5163,6 +5175,13 @@ export type MessageParams = {
 	"mobile.signin.failed": NoParams;
 	"mobile.signin.hide_diagnostics": NoParams;
 	"mobile.signin.intro": NoParams;
+	"mobile.signin.mfa.enrollment_body": { org_name: string | number };
+	"mobile.signin.mfa.enrollment_body_generic": NoParams;
+	"mobile.signin.mfa.enrollment_title": NoParams;
+	"mobile.signin.mfa.reauth_body": { org_name: string | number };
+	"mobile.signin.mfa.reauth_body_generic": NoParams;
+	"mobile.signin.mfa.reauth_title": NoParams;
+	"mobile.signin.panel.browser_cancelled": NoParams;
 	"mobile.signin.panel.cancelled": NoParams;
 	"mobile.signin.panel.cancelled_help": NoParams;
 	"mobile.signin.panel.opening": NoParams;
@@ -7173,6 +7192,13 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.signin.failed": "We could not finish signing in.",
 	"mobile.signin.hide_diagnostics": "Hide sign-in details",
 	"mobile.signin.intro": "Your browser finishes the sign-in, so the app never sees your password.",
+	"mobile.signin.mfa.enrollment_body": "{org_name} requires two-step verification. Sign in to Radient to set up an authenticator app and reconnect.",
+	"mobile.signin.mfa.enrollment_body_generic": "Your organization requires two-step verification. Sign in to Radient to set up an authenticator app and reconnect.",
+	"mobile.signin.mfa.enrollment_title": "Set up two-step verification",
+	"mobile.signin.mfa.reauth_body": "{org_name} requires a sign-in verified with two-step verification. Sign in again with your authenticator code to reconnect.",
+	"mobile.signin.mfa.reauth_body_generic": "Your organization requires a sign-in verified with two-step verification. Sign in again with your authenticator code to reconnect.",
+	"mobile.signin.mfa.reauth_title": "Sign in with two-step verification",
+	"mobile.signin.panel.browser_cancelled": "Sign-in was canceled in your browser. Start again when you are ready.",
 	"mobile.signin.panel.cancelled": "Sign-in was cancelled.",
 	"mobile.signin.panel.cancelled_help": "Nothing was changed on your account.",
 	"mobile.signin.panel.opening": "Opening your browser…",
@@ -9168,6 +9194,13 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.signin.failed": { role: "status", note: "Unexpected sign-in or credential persistence failure; never show runtime messages or credentials." },
 	"mobile.signin.hide_diagnostics": { role: "button", note: "Sign-in support disclosure. Human-readable stage or show/hide control; no credential, URL, token, code or state value." },
 	"mobile.signin.intro": { role: "help", note: "Reassurance line at the top of the sign-in screen: the sign-in happens in the system browser, so the app never receives the password. Keep that guarantee exactly; full stop at the end." },
+	"mobile.signin.mfa.enrollment_body": { role: "help", note: "Body under \"Set up two-step verification\" when the organization name is known. {org_name} is the organization's display name (untranslated, keep the placeholder exact). Keep \"Radient\" verbatim in Latin script. Explains that signing in again will guide the reader through setting up an authenticator app and reconnecting." },
+	"mobile.signin.mfa.enrollment_body_generic": { role: "help", note: "Fallback body under \"Set up two-step verification\" when no organization name was supplied. Keep \"Radient\" verbatim in Latin script. Matches mobile.signin.mfa.enrollment_body with \"Your organization\" in place of {org_name}." },
+	"mobile.signin.mfa.enrollment_title": { role: "heading", note: "Headline shown when the reader's organization requires two-step verification and they have not enrolled an authenticator app yet. Keep plain language (\"two-step verification\", never raw \"MFA\" or \"TOTP\"). Imperative heading, no final full stop." },
+	"mobile.signin.mfa.reauth_body": { role: "help", note: "Body under \"Sign in with two-step verification\" when the organization name is known. {org_name} is the organization's display name (untranslated, keep the placeholder exact). Explains that the reader must sign in again using their authenticator code to reconnect." },
+	"mobile.signin.mfa.reauth_body_generic": { role: "help", note: "Fallback body under \"Sign in with two-step verification\" when no organization name was supplied. Matches mobile.signin.mfa.reauth_body with \"Your organization\" in place of {org_name}." },
+	"mobile.signin.mfa.reauth_title": { role: "heading", note: "Headline shown when the reader's organization requires a session verified with two-step verification (the reader already has an authenticator app, or must verify a fresh session). Keep plain language (\"two-step verification\", never raw \"MFA\" or \"TOTP\"). Imperative heading, no final full stop." },
+	"mobile.signin.panel.browser_cancelled": { role: "status", note: "Shown in the sign-in hand-off panel when the browser returned ?error=access_denied (for example, the reader canceled consent or backed out of inline two-step verification setup). Must stay truthful and generic: never claim two-step verification was not set up, because ordinary consent cancellation uses the same callback error. Two short sentences with full stops." },
 	"mobile.signin.panel.cancelled": { role: "status", note: "Headline of the hand-off region after the reader dismissed the browser sheet. Full sentence with a full stop. Different from the diagnostic stage word 'Sign-in cancelled' (mobile.signin.stage_cancelled)." },
 	"mobile.signin.panel.cancelled_help": { role: "help", note: "Reassurance under 'Sign-in was cancelled.': the cancellation altered nothing. Full stop at the end." },
 	"mobile.signin.panel.opening": { role: "status", note: "Shimmering status line while the system browser is being opened for Radient sign-in. Ends with an ellipsis, no full stop." },
@@ -11177,6 +11210,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.failed": "No pudimos iniciar sesión.",
 		"mobile.signin.hide_diagnostics": "Ocultar detalles del inicio de sesión",
 		"mobile.signin.intro": "Tu navegador completa el inicio de sesión, así que la app nunca ve tu contraseña.",
+		"mobile.signin.mfa.enrollment_body": "{org_name} requiere verificación en dos pasos. Inicia sesión en Radient para configurar una app de autenticación y volver a conectarte.",
+		"mobile.signin.mfa.enrollment_body_generic": "Tu organización requiere verificación en dos pasos. Inicia sesión en Radient para configurar una app de autenticación y volver a conectarte.",
+		"mobile.signin.mfa.enrollment_title": "Configura la verificación en dos pasos",
+		"mobile.signin.mfa.reauth_body": "{org_name} requiere un inicio de sesión verificado en dos pasos. Vuelve a iniciar sesión con el código de tu app de autenticación para reconectarte.",
+		"mobile.signin.mfa.reauth_body_generic": "Tu organización requiere un inicio de sesión verificado en dos pasos. Vuelve a iniciar sesión con el código de tu app de autenticación para reconectarte.",
+		"mobile.signin.mfa.reauth_title": "Inicia sesión con verificación en dos pasos",
+		"mobile.signin.panel.browser_cancelled": "Se canceló el inicio de sesión en tu navegador. Vuelve a empezar cuando quieras.",
 		"mobile.signin.panel.cancelled": "Se canceló el inicio de sesión.",
 		"mobile.signin.panel.cancelled_help": "No se cambió nada en tu cuenta.",
 		"mobile.signin.panel.opening": "Abriendo tu navegador…",
@@ -13170,6 +13210,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.failed": "Nous n’avons pas pu terminer la connexion.",
 		"mobile.signin.hide_diagnostics": "Masquer les détails de connexion",
 		"mobile.signin.intro": "La connexion se termine dans votre navigateur : l’app ne voit jamais votre mot de passe.",
+		"mobile.signin.mfa.enrollment_body": "{org_name} exige la validation en deux étapes. Connectez-vous à Radient pour configurer une application d’authentification et vous reconnecter.",
+		"mobile.signin.mfa.enrollment_body_generic": "Votre organisation exige la validation en deux étapes. Connectez-vous à Radient pour configurer une application d’authentification et vous reconnecter.",
+		"mobile.signin.mfa.enrollment_title": "Configurer la validation en deux étapes",
+		"mobile.signin.mfa.reauth_body": "{org_name} exige une connexion validée en deux étapes. Reconnectez-vous avec le code de votre application d’authentification.",
+		"mobile.signin.mfa.reauth_body_generic": "Votre organisation exige une connexion validée en deux étapes. Reconnectez-vous avec le code de votre application d’authentification.",
+		"mobile.signin.mfa.reauth_title": "Se connecter avec la validation en deux étapes",
+		"mobile.signin.panel.browser_cancelled": "La connexion a été annulée dans votre navigateur. Recommencez quand vous le souhaitez.",
 		"mobile.signin.panel.cancelled": "La connexion a été annulée.",
 		"mobile.signin.panel.cancelled_help": "Rien n’a été modifié sur votre compte.",
 		"mobile.signin.panel.opening": "Ouverture de votre navigateur…",
@@ -15163,6 +15210,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.failed": "हम साइन-इन पूरा नहीं कर सके।",
 		"mobile.signin.hide_diagnostics": "साइन-इन का विवरण छिपाएँ",
 		"mobile.signin.intro": "आपका ब्राउज़र साइन-इन पूरा करता है, इसलिए ऐप को आपका पासवर्ड कभी दिखता ही नहीं।",
+		"mobile.signin.mfa.enrollment_body": "{org_name} के लिए दो-चरणीय सत्यापन ज़रूरी है। ऑथेंटिकेटर ऐप सेट अप करने और फिर से कनेक्ट करने के लिए Radient में साइन इन करें।",
+		"mobile.signin.mfa.enrollment_body_generic": "आपके संगठन के लिए दो-चरणीय सत्यापन ज़रूरी है। ऑथेंटिकेटर ऐप सेट अप करने और फिर से कनेक्ट करने के लिए Radient में साइन इन करें।",
+		"mobile.signin.mfa.enrollment_title": "दो-चरणीय सत्यापन सेट अप करें",
+		"mobile.signin.mfa.reauth_body": "{org_name} के लिए दो-चरणीय सत्यापन से प्रमाणित साइन-इन ज़रूरी है। फिर से कनेक्ट करने के लिए अपने ऑथेंटिकेटर कोड के साथ दोबारा साइन इन करें।",
+		"mobile.signin.mfa.reauth_body_generic": "आपके संगठन के लिए दो-चरणीय सत्यापन से प्रमाणित साइन-इन ज़रूरी है। फिर से कनेक्ट करने के लिए अपने ऑथेंटिकेटर कोड के साथ दोबारा साइन इन करें।",
+		"mobile.signin.mfa.reauth_title": "दो-चरणीय सत्यापन के साथ साइन इन करें",
+		"mobile.signin.panel.browser_cancelled": "आपके ब्राउज़र में साइन-इन रद्द कर दिया गया। तैयार होने पर फिर से शुरू करें।",
 		"mobile.signin.panel.cancelled": "साइन-इन रद्द हो गया।",
 		"mobile.signin.panel.cancelled_help": "आपके खाते में कोई बदलाव नहीं हुआ।",
 		"mobile.signin.panel.opening": "आपका ब्राउज़र खुल रहा है…",
@@ -17156,6 +17210,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.failed": "Не удалось завершить вход.",
 		"mobile.signin.hide_diagnostics": "Скрыть сведения о входе",
 		"mobile.signin.intro": "Вход завершается в вашем браузере, поэтому приложение не видит ваш пароль.",
+		"mobile.signin.mfa.enrollment_body": "{org_name} требует двухэтапной проверки. Войдите в Radient, чтобы настроить приложение-аутентификатор и снова подключиться.",
+		"mobile.signin.mfa.enrollment_body_generic": "Ваша организация требует двухэтапной проверки. Войдите в Radient, чтобы настроить приложение-аутентификатор и снова подключиться.",
+		"mobile.signin.mfa.enrollment_title": "Настройте двухэтапную проверку",
+		"mobile.signin.mfa.reauth_body": "{org_name} требует входа, подтверждённого двухэтапной проверкой. Войдите снова с кодом из приложения-аутентификатора, чтобы восстановить подключение.",
+		"mobile.signin.mfa.reauth_body_generic": "Ваша организация требует входа, подтверждённого двухэтапной проверкой. Войдите снова с кодом из приложения-аутентификатора, чтобы восстановить подключение.",
+		"mobile.signin.mfa.reauth_title": "Войдите с двухэтапной проверкой",
+		"mobile.signin.panel.browser_cancelled": "Вход отменён в браузере. Начните заново, когда будете готовы.",
 		"mobile.signin.panel.cancelled": "Вход отменён.",
 		"mobile.signin.panel.cancelled_help": "В вашем аккаунте ничего не изменилось.",
 		"mobile.signin.panel.opening": "Открытие браузера…",
@@ -19149,6 +19210,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.failed": "ہم سائن ان مکمل نہیں کر سکے۔",
 		"mobile.signin.hide_diagnostics": "سائن ان کی تفصیلات چھپائیں",
 		"mobile.signin.intro": "سائن ان آپ کا براؤزر مکمل کرتا ہے، اس لیے ایپ کو آپ کا پاس ورڈ کبھی نظر نہیں آتا۔",
+		"mobile.signin.mfa.enrollment_body": "{org_name} کو دو مرحلوں کی تصدیق درکار ہے۔ آتھنٹیکیٹر ایپ سیٹ اپ کرنے اور دوبارہ منسلک ہونے کے لیے Radient میں سائن ان کریں۔",
+		"mobile.signin.mfa.enrollment_body_generic": "آپ کی تنظیم کو دو مرحلوں کی تصدیق درکار ہے۔ آتھنٹیکیٹر ایپ سیٹ اپ کرنے اور دوبارہ منسلک ہونے کے لیے Radient میں سائن ان کریں۔",
+		"mobile.signin.mfa.enrollment_title": "دو مرحلوں کی تصدیق سیٹ اپ کریں",
+		"mobile.signin.mfa.reauth_body": "{org_name} کو ایسا سائن ان درکار ہے جو دو مرحلوں کی تصدیق کے ساتھ مکمل ہوا ہو۔ دوبارہ منسلک ہونے کے لیے اپنے آتھنٹیکیٹر کوڈ کے ساتھ پھر سے سائن ان کریں۔",
+		"mobile.signin.mfa.reauth_body_generic": "آپ کی تنظیم کو ایسا سائن ان درکار ہے جو دو مرحلوں کی تصدیق کے ساتھ مکمل ہوا ہو۔ دوبارہ منسلک ہونے کے لیے اپنے آتھنٹیکیٹر کوڈ کے ساتھ پھر سے سائن ان کریں۔",
+		"mobile.signin.mfa.reauth_title": "دو مرحلوں کی تصدیق کے ساتھ سائن ان کریں",
+		"mobile.signin.panel.browser_cancelled": "آپ کے براؤزر میں سائن ان منسوخ کر دیا گیا۔ جب آپ تیار ہوں تو دوبارہ شروع کریں۔",
 		"mobile.signin.panel.cancelled": "سائن ان منسوخ ہو گیا تھا۔",
 		"mobile.signin.panel.cancelled_help": "آپ کے اکاؤنٹ میں کچھ نہیں بدلا۔",
 		"mobile.signin.panel.opening": "آپ کا براؤزر کھل رہا ہے…",
@@ -21142,6 +21210,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.failed": "Không thể hoàn tất đăng nhập.",
 		"mobile.signin.hide_diagnostics": "Ẩn chi tiết đăng nhập",
 		"mobile.signin.intro": "Trình duyệt của bạn hoàn tất bước đăng nhập, nên ứng dụng không bao giờ thấy mật khẩu của bạn.",
+		"mobile.signin.mfa.enrollment_body": "{org_name} yêu cầu xác minh hai bước. Đăng nhập vào Radient để thiết lập ứng dụng xác thực và kết nối lại.",
+		"mobile.signin.mfa.enrollment_body_generic": "Tổ chức của bạn yêu cầu xác minh hai bước. Đăng nhập vào Radient để thiết lập ứng dụng xác thực và kết nối lại.",
+		"mobile.signin.mfa.enrollment_title": "Thiết lập xác minh hai bước",
+		"mobile.signin.mfa.reauth_body": "{org_name} yêu cầu lần đăng nhập được xác minh hai bước. Đăng nhập lại bằng mã từ ứng dụng xác thực để kết nối lại.",
+		"mobile.signin.mfa.reauth_body_generic": "Tổ chức của bạn yêu cầu lần đăng nhập được xác minh hai bước. Đăng nhập lại bằng mã từ ứng dụng xác thực để kết nối lại.",
+		"mobile.signin.mfa.reauth_title": "Đăng nhập bằng xác minh hai bước",
+		"mobile.signin.panel.browser_cancelled": "Đã hủy đăng nhập trong trình duyệt. Hãy bắt đầu lại khi bạn sẵn sàng.",
 		"mobile.signin.panel.cancelled": "Đã hủy đăng nhập.",
 		"mobile.signin.panel.cancelled_help": "Không có gì thay đổi trên tài khoản của bạn.",
 		"mobile.signin.panel.opening": "Đang mở trình duyệt…",
@@ -23135,6 +23210,13 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.signin.failed": "无法完成登录。",
 		"mobile.signin.hide_diagnostics": "隐藏登录详情",
 		"mobile.signin.intro": "登录由你的浏览器完成，应用绝不会看到你的密码。",
+		"mobile.signin.mfa.enrollment_body": "{org_name}要求使用两步验证。请登录Radient以设置身份验证器应用并重新连接。",
+		"mobile.signin.mfa.enrollment_body_generic": "你的组织要求使用两步验证。请登录Radient以设置身份验证器应用并重新连接。",
+		"mobile.signin.mfa.enrollment_title": "设置两步验证",
+		"mobile.signin.mfa.reauth_body": "{org_name}要求通过两步验证完成登录。请使用身份验证器的验证码重新登录以恢复连接。",
+		"mobile.signin.mfa.reauth_body_generic": "你的组织要求通过两步验证完成登录。请使用身份验证器的验证码重新登录以恢复连接。",
+		"mobile.signin.mfa.reauth_title": "使用两步验证登录",
+		"mobile.signin.panel.browser_cancelled": "登录已在浏览器中取消。准备好后请重新开始。",
 		"mobile.signin.panel.cancelled": "本次登录已取消。",
 		"mobile.signin.panel.cancelled_help": "你的账户没有任何改动。",
 		"mobile.signin.panel.opening": "正在打开浏览器……",

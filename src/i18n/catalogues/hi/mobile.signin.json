@@ -30,5 +30,12 @@
 	"mobile.signin.try_anyway": "फिर भी कोशिश करें",
 	"mobile.signin.welcome.headline": "आपका एजेंट आपके कंप्यूटर पर चलता है।",
 	"mobile.signin.welcome.body": "यह ऐप आपकी अपनी मशीन पर सत्र चलाता है और दिखाता है कि क्या हुआ। आपका कोड उस मशीन से कभी बाहर नहीं जाता।",
-	"mobile.signin.panel.unavailable_detail": "Radient से साइन इन करने के लिए एक लूपबैक लिसनर ({module}) चाहिए, जो इस बिल्ड में शामिल नहीं है।"
+	"mobile.signin.panel.unavailable_detail": "Radient से साइन इन करने के लिए एक लूपबैक लिसनर ({module}) चाहिए, जो इस बिल्ड में शामिल नहीं है।",
+	"mobile.signin.panel.browser_cancelled": "आपके ब्राउज़र में साइन-इन रद्द कर दिया गया। तैयार होने पर फिर से शुरू करें।",
+	"mobile.signin.mfa.enrollment_title": "दो-चरणीय सत्यापन सेट अप करें",
+	"mobile.signin.mfa.enrollment_body": "{org_name} के लिए दो-चरणीय सत्यापन ज़रूरी है। ऑथेंटिकेटर ऐप सेट अप करने और फिर से कनेक्ट करने के लिए Radient में साइन इन करें।",
+	"mobile.signin.mfa.enrollment_body_generic": "आपके संगठन के लिए दो-चरणीय सत्यापन ज़रूरी है। ऑथेंटिकेटर ऐप सेट अप करने और फिर से कनेक्ट करने के लिए Radient में साइन इन करें।",
+	"mobile.signin.mfa.reauth_title": "दो-चरणीय सत्यापन के साथ साइन इन करें",
+	"mobile.signin.mfa.reauth_body": "{org_name} के लिए दो-चरणीय सत्यापन से प्रमाणित साइन-इन ज़रूरी है। फिर से कनेक्ट करने के लिए अपने ऑथेंटिकेटर कोड के साथ दोबारा साइन इन करें।",
+	"mobile.signin.mfa.reauth_body_generic": "आपके संगठन के लिए दो-चरणीय सत्यापन से प्रमाणित साइन-इन ज़रूरी है। फिर से कनेक्ट करने के लिए अपने ऑथेंटिकेटर कोड के साथ दोबारा साइन इन करें।"
 }

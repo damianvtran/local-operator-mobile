@@ -2,6 +2,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { conversation as makeConversation } from "@/team-bridge/__tests__/fixtures";
+import { HubError } from "@/team-bridge/client";
 import type { Conversation } from "@/team-bridge/contract";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 import { CONTROL, teamBridgeConversationId } from "@/ui/a11y";
@@ -21,6 +22,7 @@ const host = vi.hoisted(() => ({
 	pathname: "/team-bridge",
 	conversations: [] as Conversation[],
 	conversationsState: "ready" as "idle" | "loading" | "ready" | "error",
+	conversationsError: null as HubError | null,
 	crossingPendingCount: 0,
 	order: [] as OrderedEvent[],
 	texts: [] as string[],
@@ -28,6 +30,7 @@ const host = vi.hoisted(() => ({
 	presses: new Map<string, () => void>(),
 	openTarget: vi.fn(),
 	routerPush: vi.fn(),
+	signInWithRadient: vi.fn(async () => undefined),
 	actions: {
 		loadOrganization: vi.fn(async () => undefined),
 		watchMessages: () => () => undefined,
@@ -132,6 +135,7 @@ vi.mock("@/team-bridge/provider", () => ({
 	useTeamBridge: () => ({
 		hub: {},
 		actions: host.actions,
+		signInWithRadient: host.signInWithRadient,
 	}),
 	useTeamBridgeState: <T,>(selector: (state: Record<string, unknown>) => T) =>
 		selector({
@@ -146,6 +150,7 @@ vi.mock("@/team-bridge/provider", () => ({
 				tnt_a: {
 					conversations: host.conversations,
 					conversationsState: host.conversationsState,
+					conversationsError: host.conversationsError,
 					people: [],
 					peopleState: "ready",
 				},
@@ -167,8 +172,17 @@ vi.mock("@/ui/components/badge", () => ({
 	},
 }));
 vi.mock("@/ui/components/button", () => ({
-	Button: ({ label }: { label: string }) => {
+	Button: ({
+		label,
+		testID,
+		onPress,
+	}: {
+		label: string;
+		testID?: string;
+		onPress?: () => void;
+	}) => {
 		host.texts.push(label);
+		if (testID && onPress) host.presses.set(testID, onPress);
 		return null;
 	},
 }));
@@ -187,6 +201,7 @@ vi.mock("@/ui/components/skeleton", () => ({
 }));
 vi.mock("@/ui/direction", () => ({
 	TEXT_END_CLASS: "text-right",
+	useComposedDir: () => ({}),
 }));
 vi.mock("@/ui/layout", () => ({
 	TOUCH_FLOOR: 44,
@@ -431,5 +446,34 @@ describe("BridgeDirectory External channels section", () => {
 			"SECTION:Groups",
 		]);
 		expect(host.texts).toContain("No channels yet.");
+	});
+
+	it("renders RFC §8.4 two-step verification copy and Sign in button on 403 org_mfa_*", async () => {
+		host.conversations = [];
+		host.conversationsState = "error";
+		host.conversationsError = new HubError({
+			kind: "refused",
+			status: 403,
+			code: "org_mfa_enrollment_required",
+			message:
+				"Acme requires two-step verification. Sign in to Radient to set up an authenticator app and reconnect.",
+			mfa: { subtype: "mfa_enrollment_required", orgName: "Acme" },
+		});
+		try {
+			await mountDirectory();
+			expect(host.texts).toContain("Set up two-step verification");
+			expect(host.texts).toContain(
+				"Acme requires two-step verification. Sign in to Radient to set up an authenticator app and reconnect.",
+			);
+			expect(host.texts).toContain("Sign in with Radient");
+			await act(async () => {
+				host.presses.get(CONTROL.teamBridgeSignIn)?.();
+			});
+			expect(host.signInWithRadient).toHaveBeenCalledTimes(1);
+		} finally {
+			host.conversationsState = "ready";
+			host.conversationsError = null;
+			host.signInWithRadient.mockClear();
+		}
 	});
 });

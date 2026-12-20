@@ -70,6 +70,8 @@ const Context = createContext<
 			avatars: AvatarCache;
 			registerPush: () => Promise<void>;
 			withdrawPush: () => Promise<void>;
+			/** Interactive Radient OAuth sign-in, exposed for per-org MFA prompts. */
+			signInWithRadient?: () => Promise<void>;
 	  })
 	| null
 >(null);
@@ -96,6 +98,8 @@ export function TeamBridgeProvider({ children }: { children: ReactNode }) {
 	access.current = connection.radientAccessToken;
 	const retirementAccess = useRef(connection.radientRetirementAccessToken);
 	retirementAccess.current = connection.radientRetirementAccessToken;
+	const signInRef = useRef(connection.signInWithRadient);
+	signInRef.current = connection.signInWithRadient;
 	const fixture = useMemo(() => teamBridgeFixture(), []);
 	const value = useMemo(() => {
 		// The connection's accessor is refreshable across account replacements.
@@ -209,6 +213,7 @@ export function TeamBridgeProvider({ children }: { children: ReactNode }) {
 			/** The Team Bridge switch turned off: DELETE this phone's hub
 			 *  registration, ordered after any PUT already in flight. */
 			withdrawPush: () => pushes.withdraw(),
+			signInWithRadient: () => signInRef.current(),
 		};
 	}, [fixture, connection.radientAccountId]);
 	useEffect(() => {

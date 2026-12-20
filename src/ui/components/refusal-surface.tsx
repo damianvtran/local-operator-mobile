@@ -69,7 +69,7 @@ export type RefusalKind =
  *  structurally, so the design system still does not import the protocol layer;
  *  `src/features/auth/refusal.ts` builds values of this shape. */
 export type RefusalSurfaceAction =
-	| { id: "retry" | "refresh-list" | "how-to"; label: string }
+	| { id: "retry" | "refresh-list" | "how-to" | "sign-in"; label: string }
 	| {
 			id: "open-billing" | "add-credit" | "open-console";
 			label: string;
@@ -110,6 +110,8 @@ const ACTION_ID: Record<RefusalSurfaceAction["id"], string> = {
 	"add-credit": CONTROL.refusalAddCredit,
 	/* The id the sign-in proof and S13 flow already assert for "the console". */
 	"open-console": REGION.connectionErrorConsoleLink,
+	/* Same control id as the default sign-in refusal button. */
+	"sign-in": CONTROL.refusalRetry,
 };
 
 export type RefusalSurfaceProps = {
@@ -283,6 +285,9 @@ export const RefusalSurface = ({
 			case "how-to":
 				setShowHowTo(true);
 				return;
+			case "sign-in":
+				onSignIn?.();
+				return;
 			default:
 				if (Platform.OS !== "android") onOpenUrl(item.url);
 		}
@@ -404,7 +409,7 @@ export const RefusalSurface = ({
 					 *  UR-C1 defect #257 fixed on the kind's console button (it emits
 					 *  nothing in an LTR catalogue). */}
 					{copy.actions.map((item, index) =>
-						item.id === "retry" ? (
+						item.id === "sign-in" && !onSignIn ? null : item.id === "retry" ? (
 							<View key={item.id} testID={REGION.connectionErrorRetryProminent}>
 								<Button
 									testID={ACTION_ID[item.id]}

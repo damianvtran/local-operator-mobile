@@ -126,5 +126,33 @@
 	"mobile.signin.panel.unavailable_detail": {
 		"role": "help",
 		"note": "Detail under \"This build cannot finish a Radient sign-in.\" on the sign-in screen. Radient is a brand name: keep it. {module} is a software module id for developers: keep it unchanged, left-to-right, inside the parentheses. A \"loopback listener\" receives the browser's sign-in reply on this device."
+	},
+	"mobile.signin.panel.browser_cancelled": {
+		"role": "status",
+		"note": "Shown in the sign-in hand-off panel when the browser returned ?error=access_denied (for example, the reader canceled consent or backed out of inline two-step verification setup). Must stay truthful and generic: never claim two-step verification was not set up, because ordinary consent cancellation uses the same callback error. Two short sentences with full stops."
+	},
+	"mobile.signin.mfa.enrollment_title": {
+		"role": "heading",
+		"note": "Headline shown when the reader's organization requires two-step verification and they have not enrolled an authenticator app yet. Keep plain language (\"two-step verification\", never raw \"MFA\" or \"TOTP\"). Imperative heading, no final full stop."
+	},
+	"mobile.signin.mfa.enrollment_body": {
+		"role": "help",
+		"note": "Body under \"Set up two-step verification\" when the organization name is known. {org_name} is the organization's display name (untranslated, keep the placeholder exact). Keep \"Radient\" verbatim in Latin script. Explains that signing in again will guide the reader through setting up an authenticator app and reconnecting."
+	},
+	"mobile.signin.mfa.enrollment_body_generic": {
+		"role": "help",
+		"note": "Fallback body under \"Set up two-step verification\" when no organization name was supplied. Keep \"Radient\" verbatim in Latin script. Matches mobile.signin.mfa.enrollment_body with \"Your organization\" in place of {org_name}."
+	},
+	"mobile.signin.mfa.reauth_title": {
+		"role": "heading",
+		"note": "Headline shown when the reader's organization requires a session verified with two-step verification (the reader already has an authenticator app, or must verify a fresh session). Keep plain language (\"two-step verification\", never raw \"MFA\" or \"TOTP\"). Imperative heading, no final full stop."
+	},
+	"mobile.signin.mfa.reauth_body": {
+		"role": "help",
+		"note": "Body under \"Sign in with two-step verification\" when the organization name is known. {org_name} is the organization's display name (untranslated, keep the placeholder exact). Explains that the reader must sign in again using their authenticator code to reconnect."
+	},
+	"mobile.signin.mfa.reauth_body_generic": {
+		"role": "help",
+		"note": "Fallback body under \"Sign in with two-step verification\" when no organization name was supplied. Matches mobile.signin.mfa.reauth_body with \"Your organization\" in place of {org_name}."
 	}
 }

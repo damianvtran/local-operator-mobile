@@ -54,6 +54,13 @@ export interface AuthBrowserSession {
 
 export class LoopbackUnavailableError extends Error {
 	override readonly name = "LoopbackUnavailableError";
+	/** OAuth `error` query parameter when the authorization server redirected
+	 *  with one (e.g. `"access_denied"` on browser consent/enrollment cancel). */
+	readonly oauthError?: string;
+	constructor(message: string, oauthError?: string) {
+		super(message);
+		if (oauthError !== undefined) this.oauthError = oauthError;
+	}
 }
 
 /** The callback path every registered redirect uses. */
@@ -128,9 +135,12 @@ export function parseCallbackUrl(
 	const error = parsed.searchParams.get("error");
 	if (error) {
 		/* The console reports a refusal (a cancelled consent, a bad client) in the
-		 * query string rather than as an HTTP status. */
+		 * query string rather than as an HTTP status. Carry the raw OAuth error
+		 * token separately so callers can classify `access_denied` as a calm
+		 * browser cancellation instead of a generic failure. */
 		throw new LoopbackUnavailableError(
 			`the authorization server refused: ${error}`,
+			error,
 		);
 	}
 	if (!code)

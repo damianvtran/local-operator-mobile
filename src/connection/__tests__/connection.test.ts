@@ -30,6 +30,7 @@ import {
 	type CallbackListener,
 	createPkcePair,
 	discoverComputers,
+	effectiveExpirySkewMs,
 	exchangeCode,
 	grantNeedsRefresh,
 	handleExpired,
@@ -40,8 +41,13 @@ import {
 	loopbackRedirectUri,
 	mapStatus,
 	memorySecureStore,
+	mintTunnelSession,
 	needsRemint,
+	OAUTH_ACCESS_DENIED_MESSAGE,
+	ORG_NAME_MAX_CODE_POINTS,
 	parseCallbackUrl,
+	parseOAuthMfaSubtype,
+	parseOrgMfaForbidden,
 	RADIENT_OAUTH,
 	RadientAuthError,
 	type RadientTokens,
@@ -49,8 +55,10 @@ import {
 	refreshTunnelSession,
 	SecureStorage,
 	SecureStorageError,
+	sanitizeOrgName,
 	signInWithRadient,
 	type TunnelSession,
+	TunnelSessionError,
 	TunnelSessionManager,
 	toComputer,
 	validateCustomBaseUrl,
@@ -567,6 +575,208 @@ describe("token refresh keeps a rotated refresh token", () => {
 		expect(accessTokenNeedsRefresh(tokens, 500)).toBe(true);
 		expect(isSignedOut(tokens)).toBe(false);
 		expect(isSignedOut({ ...tokens, refresh: null })).toBe(true);
+	});
+});
+
+describe("org-enforced two-step verification (MFA) OAuth contract (RFC S4c)", () => {
+	it("sets browserTimeoutMs to 10 minutes (600 s) for 1-pass inline MFA enrollment", () => {
+		expect(RADIENT_OAUTH.browserTimeoutMs).toBe(600_000);
+	});
+
+	it("bounds client refresh skew proportionally to expires_in / 4", async () => {
+		expect(effectiveExpirySkewMs(3_600_000)).toBe(300_000);
+		expect(effectiveExpirySkewMs(600_000)).toBe(150_000);
+		expect(effectiveExpirySkewMs(240_000)).toBe(60_000);
+		expect(effectiveExpirySkewMs(60_000)).toBe(15_000);
+		expect(effectiveExpirySkewMs(0)).toBe(0);
+		expect(effectiveExpirySkewMs(-30_000)).toBe(0);
+
+		/* A dynamically capped 240s token must stay usable for 180s instead of
+		 * being born expired (`240s - 300s = -60s`), preventing a refresh storm. */
+		const { fetchImpl } = recordingFetch(() =>
+			jsonResponse({ access_token: "at_short", expires_in: 240 }),
+		);
+		const tokens = await refreshRadientTokens(
+			{ ...TOKENS, refresh: "rt1" },
+			{ fetchImpl, now: () => 10_000 },
+		);
+		expect(tokens.expires_at).toBe(10_000 + 240_000 - 60_000);
+		expect(accessTokenNeedsRefresh(tokens, 10_000)).toBe(false);
+		expect(accessTokenNeedsRefresh(tokens, 10_000 + 180_000)).toBe(true);
+
+		/* Normal 1-hour tokens still apply the full 5-minute skew. */
+		const longFetch = recordingFetch(() =>
+			jsonResponse({ access_token: "at_long", expires_in: 3600 }),
+		).fetchImpl;
+		const longTokens = await exchangeCode(
+			"code1",
+			"http://127.0.0.1:54549/callback",
+			"verifier",
+			{ fetchImpl: longFetch, now: () => 1_000 },
+		);
+		expect(longTokens.expires_at).toBe(1_000 + 3_600_000 - 300_000);
+	});
+
+	it("sanitizes org_name: strips ANSI/C0/C1/ESC/BiDi controls and caps at 80 code points", () => {
+		expect(
+			sanitizeOrgName(
+				"\u001b[31mAcme\u001b[0m\t\n\u202ECorp\u0007\u009B\u2066",
+			),
+		).toBe("Acme Corp");
+		expect(sanitizeOrgName("\u001b]0;spoof\u0007Globex\u200E\u061C")).toBe(
+			"Globex",
+		);
+		expect(sanitizeOrgName("   \u202E\u200F\u001b[31m\u200C  ")).toBeNull();
+		expect(sanitizeOrgName(null)).toBeNull();
+		expect(sanitizeOrgName(42)).toBeNull();
+
+		const long = "A".repeat(120);
+		const capped = sanitizeOrgName(long);
+		expect(capped).not.toBeNull();
+		expect(Array.from(capped!).length).toBe(ORG_NAME_MAX_CODE_POINTS);
+		expect(capped?.endsWith("…")).toBe(true);
+
+		/* Code-point truncation must never split surrogate pairs. */
+		const emojiOrg = "🏢".repeat(90);
+		const cappedEmoji = sanitizeOrgName(emojiOrg);
+		expect(Array.from(cappedEmoji!).length).toBe(ORG_NAME_MAX_CODE_POINTS);
+	});
+
+	it("classifies 401 invalid_grant MFA subtypes and sanitizes org_name on refresh", async () => {
+		for (const subtype of [
+			"mfa_enrollment_required",
+			"mfa_reauth_required",
+		] as const) {
+			const { fetchImpl } = recordingFetch(() =>
+				jsonResponse(
+					{
+						error: "invalid_grant",
+						error_subtype: subtype,
+						error_description: "MFA required by organization",
+						org_name: "\u001b[31mAcme\u202E Labs",
+					},
+					401,
+				),
+			);
+			await expect(
+				refreshRadientTokens({ ...TOKENS, refresh: "rt1" }, { fetchImpl }),
+			).rejects.toMatchObject({
+				failure: "invalid_grant",
+				status: 401,
+				mfaSubtype: subtype,
+				orgName: "Acme Labs",
+			});
+		}
+
+		/* Missing org_name stays null so callers render the _generic copy. */
+		const missingOrg = recordingFetch(() =>
+			jsonResponse(
+				{
+					error: "invalid_grant",
+					error_subtype: "mfa_enrollment_required",
+				},
+				401,
+			),
+		).fetchImpl;
+		await expect(
+			refreshRadientTokens(
+				{ ...TOKENS, refresh: "rt1" },
+				{ fetchImpl: missingOrg },
+			),
+		).rejects.toMatchObject({
+			failure: "invalid_grant",
+			mfaSubtype: "mfa_enrollment_required",
+			orgName: null,
+		});
+
+		/* Unknown subtypes degrade safely to ordinary invalid_grant. */
+		expect(
+			parseOAuthMfaSubtype({
+				error: "invalid_grant",
+				error_subtype: "future_unknown_subtype",
+				org_name: "Acme",
+			}),
+		).toBeNull();
+	});
+
+	it("classifies 403 org_mfa_* on discovery and tunnel session mint without collapsing to disabled", async () => {
+		expect(
+			parseOrgMfaForbidden({
+				code: "org_mfa_enrollment_required",
+				details: { org_name: "\u202EContoso\nInc" },
+			}),
+		).toEqual({ subtype: "mfa_enrollment_required", orgName: "Contoso Inc" });
+		expect(
+			parseOrgMfaForbidden({
+				code: "org_mfa_reauth_required",
+				details: {},
+			}),
+		).toEqual({ subtype: "mfa_reauth_required", orgName: null });
+		expect(
+			parseOrgMfaForbidden({ code: "tunnel_disabled", details: {} }),
+		).toBeNull();
+
+		const discoveryResult = await discoverComputers({
+			accessToken: () => "at",
+			fetchImpl: recordingFetch(() =>
+				jsonResponse(
+					{
+						code: "org_mfa_reauth_required",
+						details: { org_name: "Acme Corp" },
+					},
+					403,
+				),
+			).fetchImpl,
+		});
+		expect(discoveryResult).toEqual({
+			kind: "unauthorized",
+			mfa: { subtype: "mfa_reauth_required", orgName: "Acme Corp" },
+			preserveGrant: true,
+		});
+
+		await expect(
+			mintTunnelSession(
+				{ tunnelId: "t-1", hostname: HOST, oauthAccessToken: "at" },
+				{
+					fetchImpl: recordingFetch(() =>
+						jsonResponse(
+							{
+								code: "org_mfa_enrollment_required",
+								details: { org_name: "Acme Corp" },
+							},
+							403,
+						),
+					).fetchImpl,
+					crypto: fakeCrypto(),
+				},
+			),
+		).rejects.toMatchObject({
+			name: TunnelSessionError.name,
+			failure: "oauth",
+			status: 403,
+			mfa: { subtype: "mfa_enrollment_required", orgName: "Acme Corp" },
+		});
+	});
+
+	it("treats ?error=access_denied as a calm browser cancellation with truthful generic copy", async () => {
+		await expect(
+			signInWithRadient({
+				browser: {
+					returnsCallback: true,
+					open: async (authorizeUrl) => {
+						const state = new URL(authorizeUrl).searchParams.get("state") ?? "";
+						return `http://127.0.0.1:54549/callback?error=access_denied&state=${state}`;
+					},
+					dismiss: async () => undefined,
+				},
+				crypto: fakeCrypto(),
+			}),
+		).rejects.toMatchObject({
+			name: RadientAuthError.name,
+			failure: "cancelled",
+			oauthError: "access_denied",
+			message: OAUTH_ACCESS_DENIED_MESSAGE,
+		});
 	});
 });
 
