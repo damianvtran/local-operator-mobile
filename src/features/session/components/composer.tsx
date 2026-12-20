@@ -1353,6 +1353,7 @@ export const Composer = ({
 	const selectionOverride = fieldSelectionOverride({
 		shrunkPill,
 		restoreCaretAt,
+		draftLength: draft.length,
 	});
 	const releaseRestoredCaret = (
 		event: Parameters<NonNullable<TextInputProps["onSelectionChange"]>>[0],
