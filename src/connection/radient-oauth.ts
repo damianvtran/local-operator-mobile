@@ -212,12 +212,12 @@ export function accountLabelFromIdToken(token: unknown): string | null {
  *  surrogate pair. */
 export const ORG_NAME_MAX_CODE_POINTS = 80;
 
-/* ANSI CSI/OSC escape sequences (e.g. `\x1b[31m`, `\x1b]0;...\x07`) stripped
- * before generic C0/C1 control removal so leftover escape parameters like `[31m`
- * never appear in user-facing re-auth copy. */
+/* ANSI CSI (7-bit `\x1b[` and 8-bit C1 `\x9b`) and OSC (`\x1b]...\x07`) escape
+ * sequences stripped before generic C0/C1 control removal so leftover escape
+ * parameters like `[31m` or `31m` never appear in user-facing re-auth copy. */
 const ANSI_ESCAPE_SEQUENCE =
 	// biome-ignore lint/suspicious/noControlCharactersInRegex: intentional sanitization of hostile ANSI escape sequences from server/header strings
-	/\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\))/gu;
+	/(?:(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\))/gu;
 /* Every C0/C1 control (`Cc`, including ESC U+001B and DEL U+007F) and invisible
  * format character (`Cf`, including BiDi marks/embeddings/overrides/isolates
  * U+061C, U+200E–U+200F, U+202A–U+202E, U+2066–U+2069, zero-width space, BOM)
@@ -225,13 +225,16 @@ const ANSI_ESCAPE_SEQUENCE =
  * `src/contracts/display-name.ts`. */
 const ORG_NAME_UNSAFE = /(?![\u200c\u200d])[\p{Cc}\p{Cf}]/gu;
 const JOINERS_ONLY = /[\u200c\u200d]/gu;
+const EDGE_WHITESPACE_OR_JOINERS = /^[\s\u200c\u200d]+|[\s\u200c\u200d]+$/gu;
+const TRAILING_WHITESPACE_OR_JOINERS = /[\s\u200c\u200d]+$/u;
 
 /**
  * Sanitizes an organization name carried on MFA refresh/API refusals: strips
  * ANSI escape sequences, C0/C1 controls (including ESC/DEL), and BiDi/invisible
- * format characters, collapses whitespace, trims, and caps to
- * {@link ORG_NAME_MAX_CODE_POINTS} code points, returning `null` when nothing
- * visible remains so callers fall back to generic copy.
+ * format characters, collapses whitespace, trims leading/trailing whitespace
+ * and invisible joiners, and caps to {@link ORG_NAME_MAX_CODE_POINTS} code
+ * points, returning `null` when nothing visible remains so callers fall back
+ * to generic copy.
  */
 export function sanitizeOrgName(value: unknown): string | null {
 	if (typeof value !== "string") return null;
@@ -239,14 +242,18 @@ export function sanitizeOrgName(value: unknown): string | null {
 		.replace(ANSI_ESCAPE_SEQUENCE, "")
 		.replace(LABEL_WHITESPACE, " ")
 		.replace(ORG_NAME_UNSAFE, "")
-		.trim();
+		.replace(LABEL_WHITESPACE, " ")
+		.replace(EDGE_WHITESPACE_OR_JOINERS, "");
 	if (cleaned.replace(JOINERS_ONLY, "").trim().length === 0) return null;
 	const points = Array.from(cleaned);
 	if (points.length <= ORG_NAME_MAX_CODE_POINTS) return cleaned;
-	return `${points
+	const prefix = points
 		.slice(0, ORG_NAME_MAX_CODE_POINTS - 1)
 		.join("")
-		.trimEnd()}…`;
+		.replace(TRAILING_WHITESPACE_OR_JOINERS, "");
+	return prefix.replace(JOINERS_ONLY, "").trim().length === 0
+		? null
+		: `${prefix}…`;
 }
 
 /**
@@ -329,7 +336,8 @@ export function parseOrgMfaForbidden(
 			: null;
 	return {
 		subtype,
-		orgName: sanitizeOrgName(details?.org_name ?? record.org_name),
+		orgName:
+			sanitizeOrgName(details?.org_name) ?? sanitizeOrgName(record.org_name),
 	};
 }
 

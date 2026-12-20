@@ -365,6 +365,11 @@ async function relay(
 		/** The branch's own token-endpoint controls: a rotation that succeeds, and one
 		 *  the server refuses, so the accessor's `invalidGrant` arm is reachable. */
 		rejectOauthRefresh?: boolean;
+		/** Refuses OAuth refresh with HTTP 401 `invalid_grant` + org MFA subtype. */
+		rejectOauthRefreshMfa?: {
+			subtype: "mfa_enrollment_required" | "mfa_reauth_required";
+			orgName?: string;
+		};
 		refreshOauth?: boolean;
 		/**389: stale account access is recoverable through its durable refresh. */
 		expiringOauth?: boolean;
@@ -521,6 +526,19 @@ async function relay(
 				token_type: "Bearer",
 				scope: "openid",
 			});
+			return;
+		}
+		if (path === "/v1/auth/oauth/token" && options.rejectOauthRefreshMfa) {
+			json(
+				{
+					error: "invalid_grant",
+					error_subtype: options.rejectOauthRefreshMfa.subtype,
+					...(options.rejectOauthRefreshMfa.orgName !== undefined
+						? { org_name: options.rejectOauthRefreshMfa.orgName }
+						: {}),
+				},
+				401,
+			);
 			return;
 		}
 		if (path === "/v1/auth/oauth/token" && options.rejectOauthRefresh) {
@@ -5775,4 +5793,56 @@ describe("PR #261 round-2 remediation: the provider's side", () => {
 		});
 		expect(latest.diagnosticError).toEqual(recorded);
 	}, 20_000);
+
+	it("preserves a live custom own-tunnel route when radientAccess retires on 401 invalid_grant MFA subtype", async () => {
+		const mock = await relay({
+			rejectOauthRefreshMfa: {
+				subtype: "mfa_reauth_required",
+				orgName: "Acme Corp",
+			},
+		});
+		transport(mock.origin);
+		durable.oauth = { ...oauth, refresh: "rolling" };
+		await mount();
+		await act(async () => {
+			await latest.connectCustom({
+				url: mock.origin,
+				password: "old",
+				allowInsecure: true,
+			});
+		});
+		await until(() => connectionStore.getState().phase === "live");
+		expect(connectionStore.getState().route?.mode).toBe("custom");
+		expect(latest.radientSignedIn).toBe(true);
+
+		let token: string | null = "stale";
+		await act(async () => {
+			token = await latest.radientAccessToken({ force: true });
+		});
+		expect(token).toBeNull();
+		expect(latest.radientSignedIn).toBe(false);
+		expect(durable.oauth).toBeNull();
+		/* Custom own-tunnel stays live and usable; no sign-in refusal clobbers Home. */
+		expect(connectionStore.getState().route?.mode).toBe("custom");
+		expect(connectionStore.getState().phase).toBe("live");
+		expect(connectionStore.getState().surface).toBeNull();
+		expect(latest.refusal).toBeNull();
+		expect(latest.relay()).not.toBeNull();
+		/* Account-level MFA metadata is recorded for BridgeGate, drawer, and SignIn. */
+		expect(connectionStore.getState().mfaRequirement).toEqual({
+			subtype: "mfa_reauth_required",
+			orgName: "Acme Corp",
+		});
+		expect(latest.mfaRequirement).toEqual({
+			subtype: "mfa_reauth_required",
+			orgName: "Acme Corp",
+		});
+
+		/* Explicit sign-out clears the recorded MFA requirement cleanly. */
+		await act(async () => {
+			await latest.signOut();
+		});
+		expect(connectionStore.getState().mfaRequirement).toBeNull();
+		expect(latest.mfaRequirement).toBeNull();
+	});
 });

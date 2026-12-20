@@ -637,6 +637,8 @@ export function BridgeDirectory({
 	const peopleSection = peopleStatus(org);
 	const conversationsLoading = conversationsSection.skeleton;
 	const peopleLoading = peopleSection.skeleton;
+	const orgMfa = org?.conversationsError?.mfa ?? org?.peopleError?.mfa ?? null;
+	const orgMfaCopy = orgMfa ? radientMfaCopy(orgMfa) : null;
 	const multiOrg = state.organizations.length > 1;
 	return (
 		<DirectoryProviders ground={ground} viewport={viewport} clip={clip}>
@@ -758,59 +760,58 @@ export function BridgeDirectory({
 				)}
 				{tenantId && (
 					<>
-						{conversationsSection.alert && org && (
+						{orgMfaCopy && (
 							<View className="gap-2 px-4 py-2">
-								{org.conversationsError?.mfa ? (
-									<>
-										<Text
-											{...composedDir}
-											accessibilityRole={ROLE.header}
-											className="text-heading text-ink"
-										>
-											{radientMfaCopy(org.conversationsError.mfa).title}
-										</Text>
-										<Text
-											{...composedDir}
-											accessibilityRole="alert"
-											className="text-body-sm text-ink-muted"
-										>
-											{radientMfaCopy(org.conversationsError.mfa).body}
-										</Text>
-										<View className="self-start">
-											<Button
-												label={t("mobile.signin.start")}
-												labelDir={composedDir}
-												size="sm"
-												testID={CONTROL.teamBridgeSignIn}
-												onPress={() => {
-													if (signInWithRadient) void signInWithRadient();
-													else retry();
-												}}
-											/>
-										</View>
-									</>
-								) : (
-									<>
-										<Text
-											accessibilityRole="alert"
-											className="text-body-sm text-danger"
-										>
-											{org.conversationsError?.message ??
-												t("mobile.team_bridge.list.conversations_error")}
-										</Text>
-										<View className="self-start">
-											<Button
-												label={t("mobile.team_bridge.list.conversations_retry")}
-												variant="outline"
-												size="sm"
-												testID={CONTROL.teamBridgeConversationsRetry}
-												onPress={retry}
-											/>
-										</View>
-									</>
-								)}
+								<Text
+									{...composedDir}
+									accessibilityRole={ROLE.header}
+									className="text-heading text-ink"
+								>
+									{orgMfaCopy.title}
+								</Text>
+								<Text
+									{...composedDir}
+									accessibilityRole="alert"
+									className="text-body-sm text-ink-muted"
+								>
+									{orgMfaCopy.body}
+								</Text>
+								<View className="self-start">
+									<Button
+										label={t("mobile.signin.start")}
+										labelDir={composedDir}
+										size="sm"
+										testID={CONTROL.teamBridgeSignIn}
+										onPress={() => {
+											if (signInWithRadient) void signInWithRadient();
+											else retry();
+										}}
+									/>
+								</View>
 							</View>
 						)}
+						{conversationsSection.alert &&
+							org &&
+							!org.conversationsError?.mfa && (
+								<View className="gap-2 px-4 py-2">
+									<Text
+										accessibilityRole="alert"
+										className="text-body-sm text-danger"
+									>
+										{org.conversationsError?.message ??
+											t("mobile.team_bridge.list.conversations_error")}
+									</Text>
+									<View className="self-start">
+										<Button
+											label={t("mobile.team_bridge.list.conversations_retry")}
+											variant="outline"
+											size="sm"
+											testID={CONTROL.teamBridgeConversationsRetry}
+											onPress={retry}
+										/>
+									</View>
+								</View>
+							)}
 						{heading(t("mobile.team_bridge.list.channels"), {
 							show: conversationsSection.catchingUp,
 							testID: SURFACE.teamBridgeConversationsCatchingUp,
@@ -868,7 +869,7 @@ export function BridgeDirectory({
 								<Skeleton lines={2} ground={ground} />
 							</View>
 						)}
-						{peopleSection.alert && (
+						{peopleSection.alert && !org?.peopleError?.mfa && (
 							<View className="gap-2 px-4 py-2">
 								<Text
 									accessibilityRole="alert"

@@ -626,6 +626,14 @@ describe("org-enforced two-step verification (MFA) OAuth contract (RFC S4c)", ()
 		expect(sanitizeOrgName("\u001b]0;spoof\u0007Globex\u200E\u061C")).toBe(
 			"Globex",
 		);
+		/* Whitespace re-collapses after BiDi/control removal between spaces. */
+		expect(sanitizeOrgName("Acme \u202E Corp")).toBe("Acme Corp");
+		/* 8-bit C1 CSI (`\u009b...m`) is stripped completely, leaving no `31m`. */
+		expect(sanitizeOrgName("\u009b31mAcme\u009b0m")).toBe("Acme");
+		/* Leading/trailing invisible joiners are trimmed so joiner-padded prefixes
+		 * never truncate to an ellipsis-only string. */
+		expect(sanitizeOrgName(`${"\u200d".repeat(90)}Acme`)).toBe("Acme");
+		expect(sanitizeOrgName("\u200c\u200dAcme\u200d\u200c")).toBe("Acme");
 		expect(sanitizeOrgName("   \u202E\u200F\u001b[31m\u200C  ")).toBeNull();
 		expect(sanitizeOrgName(null)).toBeNull();
 		expect(sanitizeOrgName(42)).toBeNull();
@@ -712,6 +720,14 @@ describe("org-enforced two-step verification (MFA) OAuth contract (RFC S4c)", ()
 				details: {},
 			}),
 		).toEqual({ subtype: "mfa_reauth_required", orgName: null });
+		/* Empty/unsanitizable details.org_name falls back to top-level org_name. */
+		expect(
+			parseOrgMfaForbidden({
+				code: "org_mfa_reauth_required",
+				details: { org_name: "  \u202E  " },
+				org_name: "Acme Corp",
+			}),
+		).toEqual({ subtype: "mfa_reauth_required", orgName: "Acme Corp" });
 		expect(
 			parseOrgMfaForbidden({ code: "tunnel_disabled", details: {} }),
 		).toBeNull();
@@ -1432,6 +1448,42 @@ describe("the tunnel session lifecycle", () => {
 		const refreshed = await manager.refresh();
 		expect(refreshed.grant).toBe("fresh");
 		expect(seen.some((url) => url.includes("/session/code"))).toBe(true);
+	});
+
+	it("does not re-mint on 403 org_mfa_* during refresh, preserving mfa metadata with or without an OAuth token", async () => {
+		for (const token of [null, "oat"] as const) {
+			const seen: string[] = [];
+			const { fetchImpl } = recordingFetch((url) => {
+				seen.push(url);
+				if (url.includes("/session/refresh")) {
+					return jsonResponse(
+						{
+							code: "org_mfa_reauth_required",
+							details: { org_name: "Acme Corp" },
+						},
+						403,
+					);
+				}
+				return jsonResponse({ error: "unexpected remint" }, 500);
+			});
+			const manager = new TunnelSessionManager({
+				fetchImpl,
+				now: () => 0,
+				crypto: fakeCrypto(),
+				oauthAccessToken: async () => token,
+				initial: session(),
+			});
+			await expect(manager.refresh()).rejects.toMatchObject({
+				name: TunnelSessionError.name,
+				failure: "oauth",
+				status: 403,
+				mfa: { subtype: "mfa_reauth_required", orgName: "Acme Corp" },
+			});
+			expect(seen.filter((url) => url.includes("/session/code"))).toHaveLength(
+				0,
+			);
+			expect(seen).toHaveLength(1);
+		}
 	});
 
 	it("revokes through the tunnel first, and falls back to the control plane when the hostname is gone", async () => {

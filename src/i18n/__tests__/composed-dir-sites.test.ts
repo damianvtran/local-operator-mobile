@@ -220,7 +220,7 @@ describe("Org MFA mobile prompts state the page's base", () => {
 		}
 	});
 
-	it("SignIn, Team Bridge list, and BridgeGate spread useComposedDir() on MFA text", () => {
+	it("SignIn, Team Bridge list, BridgeGate, and TeamBridgeDrawerPane spread useComposedDir() on MFA text", () => {
 		const signIn = read("../../features/auth/sign-in.tsx");
 		expect(textOpeningBefore(signIn, "{mfaCopy.title}")).toContain(
 			"{...composedDir}",
@@ -230,22 +230,27 @@ describe("Org MFA mobile prompts state the page's base", () => {
 		);
 
 		const list = read("../../features/team-bridge/list-screen.tsx");
-		expect(
-			textOpeningBefore(
-				list,
-				"{radientMfaCopy(org.conversationsError.mfa).title}",
-			),
-		).toContain("{...composedDir}");
-		expect(
-			textOpeningBefore(
-				list,
-				"{radientMfaCopy(org.conversationsError.mfa).body}",
-			),
-		).toContain("{...composedDir}");
+		expect(textOpeningBefore(list, "{orgMfaCopy.title}")).toContain(
+			"{...composedDir}",
+		);
+		expect(textOpeningBefore(list, "{orgMfaCopy.body}")).toContain(
+			"{...composedDir}",
+		);
 
 		const gate = read("../../features/team-bridge/gate.tsx");
 		expect(textOpeningBefore(gate, "{title}")).toContain("{...composedDir}");
 		expect(textOpeningBefore(gate, "{mfaCopy")).toContain("{...composedDir}");
+
+		const drawer = read("../../features/team-bridge/drawer-adapter.tsx");
+		expect(
+			textOpeningBefore(drawer, "{mfaCopy ? mfaCopy.title : gateTitle(gate)}"),
+		).toContain("{...composedDir}");
+		expect(
+			textOpeningBefore(
+				drawer,
+				"{mfaCopy ? mfaCopy.body : gateHelp(gate, blockLoadFailed)}",
+			),
+		).toContain("{...composedDir}");
 	});
 });
 

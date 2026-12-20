@@ -486,6 +486,10 @@ export type Connection = {
 	retryTransient: () => void;
 	/** The refusal to render, or null. Decided from the store's surface. */
 	refusal: RefusalView | null;
+	/** Account-level org-enforced MFA requirement (RFC §8.4), exposed so Team
+	 *  Bridge surfaces (`BridgeGate`, `TeamBridgeDrawerPane`) can read it
+	 *  alongside `signInWithRadient` even while a `custom` route stays live. */
+	mfaRequirement: RadientMfaRequirement | null;
 };
 
 const ConnectionContext = createContext<Connection | null>(null);
@@ -740,6 +744,12 @@ export const ConnectionProvider = ({
 			current: () => tokensRef.current,
 			publish: (tokens) => {
 				tokensRef.current = tokens;
+				if (
+					tokens !== null &&
+					connectionStore.getState().mfaRequirement !== null
+				) {
+					connectionStore.getState().setMfaRequirement(null);
+				}
 				if (mountedRef.current) {
 					setRadientSignedIn(tokens !== null);
 					setRadientAccountId(accountIdFromToken(tokens?.access ?? null));
@@ -758,7 +768,16 @@ export const ConnectionProvider = ({
 			onInvalidGrant: (error) => {
 				const mfa = mfaRequirementFromError(error);
 				if (!mfa) return;
-				connectionStore.getState().noteFailure({
+				const store = connectionStore.getState();
+				/* A live `custom` own-tunnel route does not depend on the Radient
+				 * grant: record only the account-level MFA metadata so Team Bridge
+				 * and SignIn show the org-MFA prompt without flipping Home from
+				 * `live` to `signed-out`. */
+				if (store.route?.mode === "custom") {
+					store.setMfaRequirement(mfa);
+					return;
+				}
+				store.noteFailure({
 					surface: "sign-in",
 					displayableMessage: RADIENT_SESSION_EXPIRED_MESSAGE,
 					mfaRequirement: mfa,
@@ -2944,6 +2963,7 @@ export const ConnectionProvider = ({
 			),
 		);
 		if (pendingSignOutRef.current) {
+			connectionStore.getState().setMfaRequirement(null);
 			const owner = revocationOwnerRef.current;
 			// The retained operation may originate from forgetting one custom route,
 			// which deliberately preserves OAuth. Ordinary Sign out still wipes all
@@ -3736,6 +3756,7 @@ export const ConnectionProvider = ({
 			transient,
 			retryTransient,
 			refusal,
+			mfaRequirement,
 		}),
 		[
 			connectCustomQuiet,
@@ -3769,6 +3790,7 @@ export const ConnectionProvider = ({
 			transient,
 			retryTransient,
 			refusal,
+			mfaRequirement,
 		],
 	);
 

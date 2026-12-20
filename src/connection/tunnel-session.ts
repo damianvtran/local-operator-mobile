@@ -667,12 +667,14 @@ export class TunnelSessionManager {
 			if (!(error instanceof TunnelSessionError)) throw error;
 			/* `invalid_grant` (which the control plane answers for an empty, unknown,
 			 * expired or hostname-mismatched handle) is the one refresh failure a
-			 * re-mint can fix. Anything else is reported as-is so the UI can say what
-			 * actually happened. */
+			 * re-mint can fix. A `403 org_mfa_*` refusal carries `error.mfa` and
+			 * cannot be solved by re-minting — rethrow immediately so callers keep
+			 * the structured MFA metadata without a redundant `/session/code` call. */
 			if (
-				error.failure === "oauth" ||
-				error.status === 400 ||
-				error.status === 401
+				!error.mfa &&
+				(error.failure === "oauth" ||
+					error.status === 400 ||
+					error.status === 401)
 			) {
 				return await this.remint();
 			}

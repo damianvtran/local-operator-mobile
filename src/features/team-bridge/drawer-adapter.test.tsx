@@ -1,6 +1,7 @@
 import { act, type ReactNode, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RadientMfaRequirement } from "@/connection/radient-oauth";
 import type { ConversationsDrawerProps } from "@/features/sessions/conversations-drawer";
 import { t } from "@/i18n";
 import type { TeamBridgeState } from "@/team-bridge/store";
@@ -48,6 +49,7 @@ const host = vi.hoisted(() => ({
 	badges: [] as string[],
 	directory: null as { onBeforeOpen?: () => void; ground?: string } | null,
 	scale: 1,
+	mfaRequirement: null as RadientMfaRequirement | null,
 	bridge: {
 		state: {
 			gate: "checking",
@@ -141,7 +143,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 	useLocaleFrame: () => "en",
 	useListState: (select: (state: unknown) => unknown) =>
 		select({ unread: { count: null, state: "loading" } }),
-	useConnection: () => ({}),
+	useConnection: () => ({ mfaRequirement: host.mfaRequirement }),
 }));
 vi.mock("@/team-bridge/provider", () => ({
 	useTeamBridge: () => ({ actions: {} }),
@@ -291,6 +293,7 @@ beforeEach(() => {
 	host.badges = [];
 	host.directory = null;
 	host.scale = 1;
+	host.mfaRequirement = null;
 	host.drawer = null;
 	host.bridge.state = {
 		gate: "checking",
@@ -793,6 +796,35 @@ describe("the Bridge pane omits a duplicate close row and shows gate help (D3, U
 		const line = t(help);
 		expect(line).not.toMatch(RAW_KEY_OR_PLACEHOLDER);
 		expect(host.texts).toContain(line);
+	});
+	it("surfaces localized RFC §8.4 MFA copy when gate is signed_out and mfaRequirement is present", async () => {
+		host.mfaRequirement = {
+			subtype: "mfa_enrollment_required",
+			orgName: "Acme Corp",
+		};
+		setBridge({ gate: "signed_out" });
+		await act(async () =>
+			root.render(
+				<TeamBridgeDrawerPane onNavigate={vi.fn()} onClose={vi.fn()} />,
+			),
+		);
+		expect(host.texts).toContain("Set up two-step verification");
+		expect(host.texts).toContain(
+			"Acme Corp requires two-step verification. Sign in to Radient to set up an authenticator app and reconnect.",
+		);
+		expect(host.texts).not.toContain(t("mobile.team_bridge.gate.signed_out"));
+		expect(host.texts).not.toContain(
+			t("mobile.team_bridge.gate.signed_out_help"),
+		);
+
+		/* Non-signed-out gates keep their own gate copy even if mfaRequirement is set. */
+		host.texts = [];
+		await act(async () => {
+			setBridge({ gate: "unavailable" });
+		});
+		expect(host.texts).toContain(t("mobile.team_bridge.gate.unavailable"));
+		expect(host.texts).toContain(t("mobile.team_bridge.gate.unavailable_help"));
+		expect(host.texts).not.toContain("Set up two-step verification");
 	});
 });
 

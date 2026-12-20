@@ -163,6 +163,11 @@ export interface ConnectionActions {
 		/** Only an org-MFA refusal passes this; every other failure clears it. */
 		mfaRequirement?: RadientMfaRequirement | null;
 	}) => void;
+	/** Records or clears account-level org-MFA metadata without altering the
+	 *  active route's `phase` or `surface` — used when a live `custom`
+	 *  own-tunnel route must stay usable while the Radient grant behind Team
+	 *  Bridge retires on an MFA refusal. */
+	setMfaRequirement: (mfaRequirement: RadientMfaRequirement | null) => void;
 	/** Ends the route: the only other action that touches `route`. */
 	endRoute: () => void;
 }
@@ -343,6 +348,10 @@ export function createConnectionStore() {
 				 * user is re-authenticating the same computer, not choosing a new one. */
 				...(surface === "sign-in" ? { accountLabel: null } : {}),
 			});
+		},
+
+		setMfaRequirement(mfaRequirement) {
+			set({ mfaRequirement });
 		},
 
 		endRoute() {

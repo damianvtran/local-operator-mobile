@@ -69,11 +69,17 @@ class RadientLoopbackModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("RadientLoopback")
 
-    AsyncFunction("prepare") { copy: Map<String, String> ->
+    AsyncFunction("prepare") { copy: Map<String, String>, timeoutSeconds: Double? ->
       check(prepared == null && OAuthCoordinator.active == null) { "ERR_AUTH_BUSY" }
       check(listOf("received", "returnLabel", "invalid", "direction").all { !copy[it].isNullOrEmpty() }) { "ERR_AUTH_COPY" }
       val context = appContext.reactContext ?: error("ERR_AUTH_CONTEXT")
       val packageName = context.packageName
+      // Allow JS to raise the listener deadline for 1-pass inline MFA setup
+      // (600 s, RFC D-11) while keeping LoopbackAuthSession's 300 s default.
+      val boundedTimeout = timeoutSeconds
+        ?.takeIf { it.isFinite() }
+        ?.let { Math.ceil(it.coerceIn(60.0, 900.0)).toLong() }
+        ?: 300L
       OAuthCoordinator.keepAliveObserved = false
       lateinit var flow: LoopbackAuthSession
       flow = LoopbackAuthSession(copy,
@@ -88,7 +94,8 @@ class RadientLoopbackModule : Module() {
             if (error == null) promise?.resolve(callback)
             else promise?.reject(error, error, null)
           }
-        })
+        },
+        timeoutSeconds = boundedTimeout)
       try {
         val redirect = flow.prepare()
         prepared = flow

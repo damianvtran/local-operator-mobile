@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
+const prepare = vi.fn(async () => "http://127.0.0.1:49152/callback");
 const open = vi.fn();
 const dismiss = vi.fn();
 vi.mock("expo", () => ({
 	requireNativeModule: () => ({
 		open,
 		dismiss,
-		prepare: async () => "http://127.0.0.1:49152/callback",
+		prepare,
 	}),
 }));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
@@ -27,6 +28,7 @@ describe("iOS loopback browser boundary", () => {
 		expect(await browser.prepareRedirect?.()).toBe(
 			"http://127.0.0.1:49152/callback",
 		);
+		expect(prepare).toHaveBeenCalledWith(600);
 		expect(
 			await browser.open(
 				"https://provider.example/authorize",

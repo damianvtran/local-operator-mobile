@@ -23,6 +23,8 @@ const host = vi.hoisted(() => ({
 	conversations: [] as Conversation[],
 	conversationsState: "ready" as "idle" | "loading" | "ready" | "error",
 	conversationsError: null as HubError | null,
+	peopleState: "ready" as "idle" | "loading" | "ready" | "error",
+	peopleError: null as HubError | null,
 	crossingPendingCount: 0,
 	order: [] as OrderedEvent[],
 	texts: [] as string[],
@@ -152,7 +154,8 @@ vi.mock("@/team-bridge/provider", () => ({
 					conversationsState: host.conversationsState,
 					conversationsError: host.conversationsError,
 					people: [],
-					peopleState: "ready",
+					peopleState: host.peopleState,
+					peopleError: host.peopleError,
 				},
 			},
 			blocked: new Map(),
@@ -323,6 +326,9 @@ beforeEach(() => {
 	host.pathname = "/team-bridge";
 	host.conversations = [];
 	host.conversationsState = "ready";
+	host.conversationsError = null;
+	host.peopleState = "ready";
+	host.peopleError = null;
 	host.crossingPendingCount = 0;
 	dom = installDomShim();
 	root = createRoot(dom.container as Element);
@@ -448,10 +454,8 @@ describe("BridgeDirectory External channels section", () => {
 		expect(host.texts).toContain("No channels yet.");
 	});
 
-	it("renders RFC §8.4 two-step verification copy and Sign in button on 403 org_mfa_*", async () => {
-		host.conversations = [];
-		host.conversationsState = "error";
-		host.conversationsError = new HubError({
+	it("renders a single RFC §8.4 two-step verification card and suppresses duplicate people alert on simultaneous MFA refusals", async () => {
+		const mfaError = new HubError({
 			kind: "refused",
 			status: 403,
 			code: "org_mfa_enrollment_required",
@@ -459,21 +463,50 @@ describe("BridgeDirectory External channels section", () => {
 				"Acme requires two-step verification. Sign in to Radient to set up an authenticator app and reconnect.",
 			mfa: { subtype: "mfa_enrollment_required", orgName: "Acme" },
 		});
-		try {
-			await mountDirectory();
-			expect(host.texts).toContain("Set up two-step verification");
-			expect(host.texts).toContain(
-				"Acme requires two-step verification. Sign in to Radient to set up an authenticator app and reconnect.",
-			);
-			expect(host.texts).toContain("Sign in with Radient");
-			await act(async () => {
-				host.presses.get(CONTROL.teamBridgeSignIn)?.();
-			});
-			expect(host.signInWithRadient).toHaveBeenCalledTimes(1);
-		} finally {
-			host.conversationsState = "ready";
-			host.conversationsError = null;
-			host.signInWithRadient.mockClear();
-		}
+		host.conversations = [];
+		host.conversationsState = "error";
+		host.conversationsError = mfaError;
+		host.peopleState = "error";
+		host.peopleError = mfaError;
+		await mountDirectory();
+		expect(host.texts).toContain("Set up two-step verification");
+		expect(host.texts).toContain(
+			"Acme requires two-step verification. Sign in to Radient to set up an authenticator app and reconnect.",
+		);
+		expect(host.texts).toContain("Sign in with Radient");
+		expect(host.texts).not.toContain("Could not load people.");
+		expect(host.presses.has(CONTROL.teamBridgePeopleRetry)).toBe(false);
+		expect(host.presses.has(CONTROL.teamBridgeConversationsRetry)).toBe(false);
+		await act(async () => {
+			host.presses.get(CONTROL.teamBridgeSignIn)?.();
+		});
+		expect(host.signInWithRadient).toHaveBeenCalledTimes(1);
+	});
+
+	it("renders the RFC §8.4 MFA prompt and Sign in CTA on peopleError-only MFA refusal", async () => {
+		host.conversations = [];
+		host.conversationsState = "ready";
+		host.conversationsError = null;
+		host.peopleState = "error";
+		host.peopleError = new HubError({
+			kind: "refused",
+			status: 403,
+			code: "org_mfa_reauth_required",
+			message:
+				"Acme requires a sign-in verified with two-step verification. Sign in again with your authenticator code to reconnect.",
+			mfa: { subtype: "mfa_reauth_required", orgName: "Acme" },
+		});
+		await mountDirectory();
+		expect(host.texts).toContain("Sign in with two-step verification");
+		expect(host.texts).toContain(
+			"Acme requires a sign-in verified with two-step verification. Sign in again with your authenticator code to reconnect.",
+		);
+		expect(host.texts).toContain("Sign in with Radient");
+		expect(host.texts).not.toContain("Could not load people.");
+		expect(host.presses.has(CONTROL.teamBridgePeopleRetry)).toBe(false);
+		await act(async () => {
+			host.presses.get(CONTROL.teamBridgeSignIn)?.();
+		});
+		expect(host.signInWithRadient).toHaveBeenCalledTimes(1);
 	});
 });

@@ -41,12 +41,15 @@ describe("Android native callback adapter", () => {
 			expect(await browser.prepareRedirect?.()).toBe(
 				"http://127.0.0.1:49152/callback",
 			);
-			expect(native.prepare).toHaveBeenCalledWith({
-				received: t("mobile.oauth.received"),
-				returnLabel: t("mobile.oauth.return"),
-				invalid: t("mobile.oauth.invalid"),
-				direction: locale === "ur" ? "rtl" : "ltr",
-			});
+			expect(native.prepare).toHaveBeenCalledWith(
+				{
+					received: t("mobile.oauth.received"),
+					returnLabel: t("mobile.oauth.return"),
+					invalid: t("mobile.oauth.invalid"),
+					direction: locale === "ur" ? "rtl" : "ltr",
+				},
+				600,
+			);
 			expect(browser.returnsCallback).toBe(true);
 			expect(
 				await browser.open(

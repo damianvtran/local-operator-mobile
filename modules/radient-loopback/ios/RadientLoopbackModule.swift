@@ -5,12 +5,17 @@ public final class RadientLoopbackModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("RadientLoopback")
-    AsyncFunction("prepare") { (promise: Promise) in
+    AsyncFunction("prepare") { (timeoutSeconds: Double?, promise: Promise) in
       guard self.flow == nil else {
         promise.reject("ERR_AUTH_BUSY", "Sign-in is already running")
         return
       }
       let flow = LoopbackAuthSession()
+      // Allow JS to raise the listener deadline for 1-pass inline MFA setup
+      // (600 s, RFC D-11) while keeping LoopbackAuthSession's 300 s default.
+      if let timeoutSeconds, timeoutSeconds.isFinite {
+        flow.timeoutSeconds = min(max(timeoutSeconds, 60), 900)
+      }
       self.flow = flow
       flow.prepare { result in
         switch result {

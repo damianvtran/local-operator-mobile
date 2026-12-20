@@ -3,10 +3,7 @@ import * as WebBrowser from "expo-web-browser";
 import { type ReactNode, useState } from "react";
 import { Platform, Text, View } from "react-native";
 import { radientMfaCopy } from "@/connection/radient-mfa-copy";
-import {
-	useConnection,
-	useConnectionState,
-} from "@/features/auth/connection-provider";
+import { useConnection } from "@/features/auth/connection-provider";
 import { CommunityNoPlanCard } from "@/features/community/no-plan-card";
 import { t } from "@/i18n";
 import { useTeamBridge, useTeamBridgeState } from "@/team-bridge/provider";
@@ -112,7 +109,7 @@ export function BridgeGate({
 	);
 	const { actions } = useTeamBridge();
 	const connection = useConnection();
-	const mfaRequirement = useConnectionState((s) => s.mfaRequirement);
+	const mfaRequirement = connection.mfaRequirement ?? null;
 	const composedDir = useComposedDir();
 	const [error, setError] = useState<string | null>(null);
 	const embedded = useEmbeddedBridge();
