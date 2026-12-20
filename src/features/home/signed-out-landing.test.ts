@@ -54,5 +54,17 @@ describe("signedOutLanding", () => {
 			signedOutLanding({ ...settledSignedOut, savedTunnel: {} }),
 		).toBeNull();
 		expect(signedOutLanding({ ...settledSignedOut, phase: "live" })).toBeNull();
+		/* D1: keep Home mounted while an inline Radient sign-in handoff is active
+		 * or holding a `?error=access_denied` / failure panel. */
+		expect(
+			signedOutLanding({ ...settledSignedOut, signInPending: true }),
+		).toBeNull();
+		expect(
+			signedOutLanding({
+				...settledSignedOut,
+				restoredAccount: true,
+				signInPending: true,
+			}),
+		).toBeNull();
 	});
 });

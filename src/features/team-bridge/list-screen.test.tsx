@@ -5,7 +5,12 @@ import { conversation as makeConversation } from "@/team-bridge/__tests__/fixtur
 import { HubError } from "@/team-bridge/client";
 import type { Conversation } from "@/team-bridge/contract";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
-import { CONTROL, teamBridgeConversationId } from "@/ui/a11y";
+import {
+	CONTROL,
+	LIVE_REGION,
+	ROLE,
+	teamBridgeConversationId,
+} from "@/ui/a11y";
 
 type OrderedEvent =
 	| { kind: "section"; label: string }
@@ -29,10 +34,16 @@ const host = vi.hoisted(() => ({
 	order: [] as OrderedEvent[],
 	texts: [] as string[],
 	badges: [] as string[],
+	views: [] as Array<{
+		className?: string;
+		accessibilityRole?: string;
+		accessibilityLiveRegion?: string;
+	}>,
 	presses: new Map<string, () => void>(),
 	openTarget: vi.fn(),
 	routerPush: vi.fn(),
 	signInWithRadient: vi.fn(async () => undefined),
+	recordMfaRequirement: vi.fn(),
 	actions: {
 		loadOrganization: vi.fn(async () => undefined),
 		watchMessages: () => () => undefined,
@@ -80,7 +91,26 @@ vi.mock("react-native", () => ({
 	},
 	RefreshControl: () => null,
 	ScrollView: ({ children }: { children?: ReactNode }) => children ?? null,
-	View: ({ children }: { children?: ReactNode }) => children ?? null,
+	View: ({
+		children,
+		className,
+		accessibilityRole,
+		accessibilityLiveRegion,
+	}: {
+		children?: ReactNode;
+		className?: string;
+		accessibilityRole?: string;
+		accessibilityLiveRegion?: string;
+	}) => {
+		if (accessibilityRole || accessibilityLiveRegion) {
+			host.views.push({
+				className,
+				accessibilityRole,
+				accessibilityLiveRegion,
+			});
+		}
+		return children ?? null;
+	},
 	Text: ({ children }: { children?: ReactNode }) => {
 		if (typeof children === "string") host.texts.push(children);
 		return children ?? null;
@@ -138,6 +168,7 @@ vi.mock("@/team-bridge/provider", () => ({
 		hub: {},
 		actions: host.actions,
 		signInWithRadient: host.signInWithRadient,
+		recordMfaRequirement: host.recordMfaRequirement,
 	}),
 	useTeamBridgeState: <T,>(selector: (state: Record<string, unknown>) => T) =>
 		selector({
@@ -314,6 +345,7 @@ async function mountDirectory(onBeforeOpen?: () => void) {
 	host.order.length = 0;
 	host.texts.length = 0;
 	host.badges.length = 0;
+	host.views.length = 0;
 	host.presses.clear();
 	await act(async () => {
 		root.render(<BridgeDirectory onBeforeOpen={onBeforeOpen} />);
@@ -454,21 +486,31 @@ describe("BridgeDirectory External channels section", () => {
 		expect(host.texts).toContain("No channels yet.");
 	});
 
-	it("renders a single RFC §8.4 two-step verification card and suppresses duplicate people alert on simultaneous MFA refusals", async () => {
+	it("renders a single RFC §8.4 two-step verification card, suppresses empty section headers and duplicate people alert, and dismisses drawer before /sign-in handoff (D2/D3/D4/D5)", async () => {
+		const mfa = {
+			subtype: "mfa_enrollment_required" as const,
+			orgName: "Acme",
+		};
 		const mfaError = new HubError({
 			kind: "refused",
 			status: 403,
 			code: "org_mfa_enrollment_required",
 			message:
 				"Acme requires two-step verification. Sign in to Radient to set up an authenticator app and reconnect.",
-			mfa: { subtype: "mfa_enrollment_required", orgName: "Acme" },
+			mfa,
 		});
+		const events: string[] = [];
+		const onBeforeOpen = vi.fn(() => events.push("dismiss"));
+		host.recordMfaRequirement.mockImplementation(() => events.push("record"));
+		host.routerPush.mockImplementation((path: string) =>
+			events.push(`push:${path}`),
+		);
 		host.conversations = [];
 		host.conversationsState = "error";
 		host.conversationsError = mfaError;
 		host.peopleState = "error";
 		host.peopleError = mfaError;
-		await mountDirectory();
+		await mountDirectory(onBeforeOpen);
 		expect(host.texts).toContain("Set up two-step verification");
 		expect(host.texts).toContain(
 			"Acme requires two-step verification. Sign in to Radient to set up an authenticator app and reconnect.",
@@ -477,13 +519,27 @@ describe("BridgeDirectory External channels section", () => {
 		expect(host.texts).not.toContain("Could not load people.");
 		expect(host.presses.has(CONTROL.teamBridgePeopleRetry)).toBe(false);
 		expect(host.presses.has(CONTROL.teamBridgeConversationsRetry)).toBe(false);
+		/* D2: 0 empty Channels / Groups / People / Chiefs section headers on cold org-MFA load;
+		 * org switcher stays interactive so hybrid users can switch orgs. */
+		expect(host.order).toEqual([]);
+		expect(host.presses.has(CONTROL.teamBridgeOrgSwitcher)).toBe(true);
+		/* D4 + D5: MFA wrapper carries alert role, polite live region, and gap-3 px-4 py-4. */
+		expect(host.views).toContainEqual({
+			className: "gap-3 px-4 py-4",
+			accessibilityRole: ROLE.alert,
+			accessibilityLiveRegion: LIVE_REGION.polite,
+		});
+		/* D3: dismiss drawer -> record MFA context -> push /sign-in without wiping a live grant. */
 		await act(async () => {
 			host.presses.get(CONTROL.teamBridgeSignIn)?.();
 		});
-		expect(host.signInWithRadient).toHaveBeenCalledTimes(1);
+		expect(events).toEqual(["dismiss", "record", "push:/sign-in"]);
+		expect(host.recordMfaRequirement).toHaveBeenCalledWith(mfa);
+		expect(host.signInWithRadient).not.toHaveBeenCalled();
 	});
 
-	it("renders the RFC §8.4 MFA prompt and Sign in CTA on peopleError-only MFA refusal", async () => {
+	it("renders the RFC §8.4 MFA prompt with 0 empty section headers on peopleError-only MFA refusal and keeps cached conversations when present (D2/D3)", async () => {
+		const mfa = { subtype: "mfa_reauth_required" as const, orgName: "Acme" };
 		host.conversations = [];
 		host.conversationsState = "ready";
 		host.conversationsError = null;
@@ -494,7 +550,7 @@ describe("BridgeDirectory External channels section", () => {
 			code: "org_mfa_reauth_required",
 			message:
 				"Acme requires a sign-in verified with two-step verification. Sign in again with your authenticator code to reconnect.",
-			mfa: { subtype: "mfa_reauth_required", orgName: "Acme" },
+			mfa,
 		});
 		await mountDirectory();
 		expect(host.texts).toContain("Sign in with two-step verification");
@@ -504,9 +560,21 @@ describe("BridgeDirectory External channels section", () => {
 		expect(host.texts).toContain("Sign in with Radient");
 		expect(host.texts).not.toContain("Could not load people.");
 		expect(host.presses.has(CONTROL.teamBridgePeopleRetry)).toBe(false);
+		expect(host.order).toEqual([]);
 		await act(async () => {
 			host.presses.get(CONTROL.teamBridgeSignIn)?.();
 		});
-		expect(host.signInWithRadient).toHaveBeenCalledTimes(1);
+		expect(host.recordMfaRequirement).toHaveBeenCalledWith(mfa);
+		expect(host.routerPush).toHaveBeenCalledWith("/sign-in");
+
+		/* Warm cache: cached conversations remain visible below the org-MFA card,
+		 * while empty people/chiefs sections stay suppressed. */
+		host.conversations = [internalHumans];
+		await mountDirectory();
+		expect(
+			host.order
+				.filter((entry) => entry.kind === "section")
+				.map((entry) => entry.label),
+		).toEqual(["Channels", "Groups"]);
 	});
 });

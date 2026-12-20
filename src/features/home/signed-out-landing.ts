@@ -31,6 +31,10 @@ export type SignedOutLandingInput = {
 	savedTunnel: unknown;
 	phase: string;
 	restoredAccount: boolean;
+	/** True while a Radient sign-in handoff is active or holding a terminal
+	 *  cancel/failure panel (`signInState.kind !== "idle"`), so Home keeps
+	 *  progress and `?error=access_denied` copy instead of bouncing to `/welcome`. */
+	signInPending?: boolean;
 };
 
 /** The landing to `replace` to, or `null` to stay. Every term but `focused`
@@ -38,7 +42,7 @@ export type SignedOutLandingInput = {
 export function signedOutLanding(
 	input: SignedOutLandingInput,
 ): "/tunnels" | "/welcome" | null {
-	if (!input.focused) return null;
+	if (!input.focused || input.signInPending) return null;
 	if (
 		input.coldStartSettled &&
 		!input.busy &&

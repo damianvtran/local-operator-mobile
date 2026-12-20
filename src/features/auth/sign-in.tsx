@@ -9,7 +9,7 @@ import {
 import { leaveScreen } from "@/features/auth/leave-screen";
 import { SignInPanel } from "@/features/auth/sign-in-panel";
 import { t } from "@/i18n";
-import { CONTROL, ROLE, SCREEN } from "@/ui/a11y";
+import { CONTROL, LIVE_REGION, ROLE, SCREEN } from "@/ui/a11y";
 import { BackButton } from "@/ui/components/back-button";
 import { Button } from "@/ui/components/button";
 import { Screen } from "@/ui/components/screen";
@@ -56,6 +56,7 @@ export default function SignIn() {
 		restoredAccount,
 		busy,
 		routed,
+		mfaRequired: mfaRequirement !== null,
 		state: signInState,
 	});
 	/* Home when the sign-in opened the reader's computer, else Computers. */
@@ -77,8 +78,9 @@ export default function SignIn() {
 			<View className="gap-4 pt-2">
 				{mfaCopy ? (
 					<View
-						className="gap-1.5 rounded-sm border border-hairline bg-surface p-4"
+						className="gap-1.5 rounded-md border border-hairline bg-surface p-4"
 						accessibilityRole={ROLE.alert}
+						accessibilityLiveRegion={LIVE_REGION.polite}
 					>
 						<Text
 							{...composedDir}

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -135,5 +136,29 @@ describe("rendered mobile MFA refusal and access_denied cancel surfaces", () => 
 		);
 		expect(html).toContain(`data-testid="${CONTROL.signInTryAgain}"`);
 		expect(html).not.toContain("We could not finish signing in.");
+	});
+
+	it("wires Home inline SignInPanel recovery (D1) and SignIn polite rounded-md alert semantics (D4/D5)", () => {
+		const home = readFileSync(
+			new URL("../home/home.tsx", import.meta.url),
+			"utf8",
+		);
+		expect(home).toContain(
+			'const signInPending = signInState.kind !== "idle";',
+		);
+		expect(home).toContain("{signInPending && !connected ? (");
+		expect(home).toContain("<SignInPanel");
+		expect(home).toContain("signInPending,");
+
+		const signIn = readFileSync(
+			new URL("./sign-in.tsx", import.meta.url),
+			"utf8",
+		);
+		expect(signIn).toContain(
+			'className="gap-1.5 rounded-md border border-hairline bg-surface p-4"',
+		);
+		expect(signIn).toContain("accessibilityRole={ROLE.alert}");
+		expect(signIn).toContain("accessibilityLiveRegion={LIVE_REGION.polite}");
+		expect(signIn).toContain("mfaRequired: mfaRequirement !== null,");
 	});
 });

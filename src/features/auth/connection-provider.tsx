@@ -490,6 +490,10 @@ export type Connection = {
 	 *  Bridge surfaces (`BridgeGate`, `TeamBridgeDrawerPane`) can read it
 	 *  alongside `signInWithRadient` even while a `custom` route stays live. */
 	mfaRequirement: RadientMfaRequirement | null;
+	/** Records or clears account-level org-MFA context without disturbing a live
+	 *  route or grant (used when handing off from per-org Team Bridge MFA cards
+	 *  to `/sign-in`). */
+	setMfaRequirement: (mfa: RadientMfaRequirement | null) => void;
 };
 
 const ConnectionContext = createContext<Connection | null>(null);
@@ -2391,10 +2395,17 @@ export const ConnectionProvider = ({
 		clientRef.current = null;
 		/* Through the accessor, not the ref: the epoch must end with the grant so an
 		 *  in-flight hub refresh cannot republish it, and `radientSignedIn` re-renders. */
+		const priorMfa = connectionStore.getState().mfaRequirement;
 		holdRadientTokens(null);
 		const retired = nativeCredentialRetirement.retire(managerRef.current);
 		managerRef.current = null;
 		connectionStore.getState().endRoute();
+		/* Keep org-MFA context visible through browser handoff, `?error=access_denied`,
+		 * and transient sign-in failures; cleared once a fresh Radient grant is
+		 * published (`publish(tokens)`) or on explicit `signOut()`. */
+		if (priorMfa !== null) {
+			connectionStore.getState().setMfaRequirement(priorMfa);
+		}
 		setBusy(true);
 		setSignInState({ kind: "starting" });
 		try {
@@ -3722,6 +3733,10 @@ export const ConnectionProvider = ({
 		return isUsable(connectionStore.getState()) ? clientRef.current : null;
 	}, [routeReady]);
 
+	const setMfaRequirement = useCallback((mfa: RadientMfaRequirement | null) => {
+		connectionStore.getState().setMfaRequirement(mfa);
+	}, []);
+
 	const value = useMemo<Connection>(
 		() => ({
 			connectCustom: connectCustomQuiet,
@@ -3757,6 +3772,7 @@ export const ConnectionProvider = ({
 			retryTransient,
 			refusal,
 			mfaRequirement,
+			setMfaRequirement,
 		}),
 		[
 			connectCustomQuiet,
@@ -3791,6 +3807,7 @@ export const ConnectionProvider = ({
 			retryTransient,
 			refusal,
 			mfaRequirement,
+			setMfaRequirement,
 		],
 	);
 

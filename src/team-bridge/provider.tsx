@@ -14,6 +14,7 @@ import {
 } from "react";
 import { AppState, Platform } from "react-native";
 import { useStore } from "zustand";
+import type { RadientMfaRequirement } from "@/connection/radient-oauth";
 import { useConnection } from "@/features/auth/connection-provider";
 import { clearBadgeSource, reassertBadge } from "@/notifications/app-badge";
 import { registerBackgroundUnreadScope } from "@/notifications/background-clear";
@@ -72,6 +73,9 @@ const Context = createContext<
 			withdrawPush: () => Promise<void>;
 			/** Interactive Radient OAuth sign-in, exposed for per-org MFA prompts. */
 			signInWithRadient?: () => Promise<void>;
+			/** Records per-org MFA context before handing off to `/sign-in` without
+			 *  wiping a hybrid multi-org user's live Radient grant prematurely. */
+			recordMfaRequirement?: (mfa: RadientMfaRequirement) => void;
 	  })
 	| null
 >(null);
@@ -100,6 +104,8 @@ export function TeamBridgeProvider({ children }: { children: ReactNode }) {
 	retirementAccess.current = connection.radientRetirementAccessToken;
 	const signInRef = useRef(connection.signInWithRadient);
 	signInRef.current = connection.signInWithRadient;
+	const setMfaRef = useRef(connection.setMfaRequirement);
+	setMfaRef.current = connection.setMfaRequirement;
 	const fixture = useMemo(() => teamBridgeFixture(), []);
 	const value = useMemo(() => {
 		// The connection's accessor is refreshable across account replacements.
@@ -214,6 +220,8 @@ export function TeamBridgeProvider({ children }: { children: ReactNode }) {
 			 *  registration, ordered after any PUT already in flight. */
 			withdrawPush: () => pushes.withdraw(),
 			signInWithRadient: () => signInRef.current(),
+			recordMfaRequirement: (mfa: RadientMfaRequirement) =>
+				setMfaRef.current?.(mfa),
 		};
 	}, [fixture, connection.radientAccountId]);
 	useEffect(() => {

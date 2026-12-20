@@ -63,4 +63,26 @@ describe("screen-owned sign-in handoff", () => {
 			destination: "/tunnels",
 		});
 	});
+	it("never auto-navigates away from /sign-in while an org MFA requirement is unresolved (D3)", () => {
+		expect(
+			signInPresentation({
+				initiated: true,
+				restoredAccount: true,
+				busy: false,
+				routed: false,
+				mfaRequired: true,
+				state: { kind: "idle" },
+			}),
+		).toMatchObject({ navigate: false, state: { kind: "idle" } });
+		expect(
+			signInPresentation({
+				initiated: true,
+				restoredAccount: true,
+				busy: false,
+				routed: true,
+				mfaRequired: false,
+				state: { kind: "idle" },
+			}),
+		).toMatchObject({ navigate: true, destination: "/" });
+	});
 });

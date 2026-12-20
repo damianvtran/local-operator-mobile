@@ -69,13 +69,23 @@ const handoff = vi.hoisted(() => ({
 	block: null as Promise<void> | null,
 	started: false,
 	signals: [] as AbortSignal[],
+	result: null as
+		| { ok: true; tokens: RadientTokens }
+		| {
+				ok: false;
+				state:
+					| { kind: "cancelled"; reason?: "access_denied" }
+					| { kind: "failed"; detail: string; errorClass?: string };
+				retryable: boolean;
+		  }
+		| null,
 }));
 vi.mock("./radient-sign-in", () => ({
 	beginRadientSignIn: async (options?: { signal?: AbortSignal }) => {
 		if (options?.signal) handoff.signals.push(options.signal);
 		handoff.started = true;
 		await handoff.block;
-		return { ok: true, tokens: oauth };
+		return handoff.result ?? { ok: true, tokens: oauth };
 	},
 }));
 vi.mock("@/features/session/device-storage", async (importOriginal) => ({
@@ -1047,6 +1057,7 @@ beforeEach(async () => {
 	handoff.block = null;
 	handoff.started = false;
 	handoff.signals.length = 0;
+	handoff.result = null;
 	durable.saved = null;
 	durable.computers = [];
 	const storage = new SecureStorage(memorySecureStore());
@@ -5842,6 +5853,46 @@ describe("PR #261 round-2 remediation: the provider's side", () => {
 		await act(async () => {
 			await latest.signOut();
 		});
+		expect(connectionStore.getState().mfaRequirement).toBeNull();
+		expect(latest.mfaRequirement).toBeNull();
+	});
+
+	it("preserves mfaRequirement across ?error=access_denied cancel in signInWithRadient and clears it once sign-in succeeds (D1/D3)", async () => {
+		const mock = await relay({});
+		transport(mock.origin);
+		await mount();
+		const mfa = {
+			subtype: "mfa_enrollment_required" as const,
+			orgName: "Acme Corp",
+		};
+		await act(async () => {
+			latest.setMfaRequirement(mfa);
+		});
+		expect(latest.mfaRequirement).toEqual(mfa);
+
+		/* Cancelled browser handoff (`?error=access_denied`) keeps mfaRequirement
+		 * intact so Home, BridgeGate, and /sign-in never lose org MFA context. */
+		handoff.result = {
+			ok: false,
+			state: { kind: "cancelled", reason: "access_denied" },
+			retryable: true,
+		};
+		await act(async () => {
+			await latest.signInWithRadient();
+		});
+		expect(latest.signInState).toEqual({
+			kind: "cancelled",
+			reason: "access_denied",
+		});
+		expect(connectionStore.getState().mfaRequirement).toEqual(mfa);
+		expect(latest.mfaRequirement).toEqual(mfa);
+
+		/* Successful re-authentication clears mfaRequirement and resets signInState. */
+		handoff.result = null;
+		await act(async () => {
+			await latest.signInWithRadient();
+		});
+		expect(latest.signInState).toEqual({ kind: "idle" });
 		expect(connectionStore.getState().mfaRequirement).toBeNull();
 		expect(latest.mfaRequirement).toBeNull();
 	});
