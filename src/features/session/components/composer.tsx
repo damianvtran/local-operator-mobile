@@ -2919,7 +2919,6 @@ export const Composer = ({
 			accessibilityState={state({
 				disabled: controls.primary.disabled,
 				busy: controls.sending && !controls.arm,
-				...(controls.arm ? { selected: controls.armed } : {}),
 			})}
 			disabled={controls.primary.disabled}
 			onPress={onSend}
@@ -2928,8 +2927,10 @@ export const Composer = ({
 			<View
 				className={cx(
 					COMPOSER_DISC,
+					/* The ring is a second, non-colour cue against the sunken disabled
+					 * disc; a border is inside the 44 pt box, so the disc does not grow. */
 					controls.armed
-						? "bg-accent-wash"
+						? "border-[1.5px] border-accent bg-accent-wash"
 						: controls.primary.disabled
 							? "bg-sunken"
 							: "bg-accent",

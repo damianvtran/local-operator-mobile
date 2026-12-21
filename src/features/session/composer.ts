@@ -286,6 +286,11 @@ export interface ComposerControlInput {
 	 *  session's own editor only (a child's composer and a reply editor send
 	 *  nothing a queue could safely hold). */
 	queueable?: boolean;
+	/** The in-flight send's command id is known (the outbox entry carries it).
+	 *  Arming remembers that id so the drain can tell an acknowledged first send
+	 *  from a refused one; until `onHeld` publishes it there is nothing to bind
+	 *  the armed draft to, so the arrow is not offered. Omitted = known. */
+	inflightKnown?: boolean;
 	/** The draft in front of the reader is armed to go out once the earlier
 	 *  message is acknowledged (`use-composer.ts`). */
 	armed?: boolean;
@@ -318,8 +323,8 @@ export type VisitMode = boolean | "ended-prompt";
  * If a live "ended" is itself stale, the relay answers `422 already streaming`
  * and `reconciledOp` replays it as a steer under the same id, so the worst case
  * is a reconciled op, not a lost or duplicated message.
- * Pinned by `composer-controls.test.ts` (cached+ended fenced, live ended sends,
- * streaming never).
+ * Pinned by `composer.test.ts` and `use-composer-queue.test.ts` (cached+ended
+ * fenced, live ended sends, streaming never).
  */
 export const endedPromptSendable = (input: {
 	ended: boolean;
@@ -374,6 +379,7 @@ export const composerControls = (
 	 * draft stays armed through `waiting`. */
 	const arm =
 		input.queueable === true &&
+		input.inflightKnown !== false &&
 		outboxPhase === "sending" &&
 		hasContent &&
 		input.connected !== false &&
@@ -415,19 +421,27 @@ export const composerControls = (
 		 *  "Reconnecting" the header dot already reads, so the two never disagree
 		 *  and no new copy is minted. Only with a draft — an empty field is the
 		 *  self-evident case, and the hint would sit under every cold open. */
-		/* Invariant: a primary that is disabled while the reader has content always
-		 *  says why, except while its own send is in flight (face `…`, one round
-		 *  trip). Outbox lines need content too (an empty box shows none: the
-		 *  pending row already carries the caption), and only `waiting` / `failed` /
-		 *  `discarding` — a healthy first attempt (`sending`) is silent. */
+		/* Invariant: a primary that is disabled while the reader has content says
+		 *  why, with two exemptions. (1) The hook's own `sending` (face `…`, one
+		 *  round trip): the control is busy, not blocked. (2) An ENDED session with
+		 *  a retained envelope and nothing in the outbox: the retained card already
+		 *  carries the one sentence (see the `blocked && !input.ended` arm below).
+		 *  Outbox lines need content too (an empty box shows none: the pending row
+		 *  already carries the caption). A queueable composer's healthy first
+		 *  attempt (`sending`) is the armable state and is enabled, so it needs no
+		 *  line; a NON-queueable one (child composer, reply editor) cannot arm, so
+		 *  it says to wait. An armed draft keeps its own line through every phase
+		 *  except `failed` / `discarding`, which keep theirs. */
 		disabledReason:
-			armed && (outboxPhase === "sending" || outboxPhase === null)
+			armed && outboxPhase !== "failed" && outboxPhase !== "discarding"
 				? t("mobile.session.outbox.composer_armed")
 				: hasContent && outboxPhase === "failed"
 					? t("mobile.session.outbox.composer_stopped")
 					: hasContent && outboxPhase === "discarding"
 						? t("mobile.session.outbox.composer_discarding")
-						: hasContent && outboxPhase === "waiting"
+						: hasContent &&
+								(outboxPhase === "waiting" ||
+									(outboxPhase === "sending" && input.queueable === false))
 							? t("mobile.session.outbox.composer_wait")
 							: outboxPhase === null && blocked && !input.ended
 								? composerCopy().retryDisabledHint

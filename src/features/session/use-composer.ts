@@ -461,6 +461,9 @@ export const useComposer = (input: {
 		slot: string;
 		text: string;
 		images: PromptImage[];
+		/* The in-flight send's command id, captured when the reader armed: the
+		 * drain reads THIS send's echo, never an earlier message's. */
+		firstId: string;
 	} | null>(null);
 	/* Derived, so editing, switching or discarding disarms in the same render the
 	 * words change: no stale armed state can ever send different text. */
@@ -469,10 +472,6 @@ export const useComposer = (input: {
 		armedDraft !== null &&
 		armedDraft.slot === slot &&
 		acknowledgedCurrentDraft(armedDraft, { text: draft, images });
-	/* The command id of the first send, remembered while it is in flight so the
-	 * drain can tell "acknowledged" from "refused / discarded" once the outbox
-	 * entry is gone. */
-	const inflightId = useRef<string | null>(null);
 	/* Bumped where a send is ADMITTED and nowhere else — see the prop's doc. */
 	const [sendMark, setSendMark] = useState(0);
 	// A captured Send is spent at admission, including the gap before React
@@ -1197,10 +1196,21 @@ export const useComposer = (input: {
 			endpoints !== null &&
 			(draftRef.current.trim().length > 0 || imagesRef.current.length > 0)
 		) {
+			/* Until `onHeld` publishes the first send's id there is nothing to bind
+			 * the armed draft to, and a refusal in that window would be
+			 * indistinguishable from an earlier acknowledgement: do nothing (the
+			 * arrow is not offered either, `inflightKnown`). */
+			const firstId = outboxEntry.commandId;
+			if (firstId === null) return;
 			setArmedDraft(
 				armed
 					? null
-					: { slot, text: draftRef.current, images: imagesRef.current },
+					: {
+							slot,
+							text: draftRef.current,
+							images: imagesRef.current,
+							firstId,
+						},
 			);
 			return;
 		}
@@ -1237,15 +1247,13 @@ export const useComposer = (input: {
 	 * refusal would repeat the failure. Fresh command id, op re-chosen from the
 	 * current streaming state — it is a normal send. */
 	useEffect(() => {
-		if (outboxEntry?.commandId) inflightId.current = outboxEntry.commandId;
 		if (armedDraft === null) return;
 		if (!armed) {
 			setArmedDraft(null);
 			return;
 		}
 		if (outboxEntry !== null || sending || retained !== null) return;
-		const id = inflightId.current;
-		const echo = id === null ? undefined : pendingEchoFor(slot, id);
+		const echo = pendingEchoFor(slot, armedDraft.firstId);
 		setArmedDraft(null);
 		if (echo?.accepted === true && echo.failure === undefined) send();
 	}, [armedDraft, armed, outboxEntry, sending, retained, slot, send]);
@@ -1709,6 +1717,7 @@ export const useComposer = (input: {
 				envelopePending: retained !== null,
 				outboxPhase: outboxEntry?.phase ?? null,
 				queueable,
+				inflightKnown: (outboxEntry?.commandId ?? null) !== null,
 				armed,
 				ended,
 			}),

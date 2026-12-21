@@ -46,6 +46,14 @@ describe("build389 persistent field and context", () => {
 		expect(send).toContain("onPress={onSend}");
 		expect(send).toContain("minWidth: TOUCH_FLOOR, minHeight: TOUCH_FLOOR");
 	});
+	it("marks the armed arrow with a ring (a second, non-colour cue) and a label swap, not `selected`", () => {
+		const send = COMPOSER.slice(
+			COMPOSER.indexOf("const sendButton ="),
+			COMPOSER.indexOf("const actionCluster ="),
+		).replace(SPACE, " ");
+		expect(send).toContain('"border-[1.5px] border-accent bg-accent-wash"');
+		expect(send).not.toContain("selected:");
+	});
 	it("uses the same primary for field review and Send, without sending on review", () => {
 		expect(SCREEN).toContain(
 			'replyMode={reply ? (reply.review ? "field" : "review") : undefined}',

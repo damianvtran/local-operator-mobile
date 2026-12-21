@@ -18,7 +18,7 @@ import {
 	useComposer,
 } from "@/features/session/use-composer";
 import { t } from "@/i18n";
-import { type RelayEndpoints, RelayError } from "@/relay";
+import { type RelayEndpoints, RelayError, RetryEnvelopeStore } from "@/relay";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 
 // Native UUID generation belongs to Expo; this Node hook host has no bridge.
@@ -244,6 +244,32 @@ describe("an ended session sends its waking prompt without the snapshot (#549)",
 describe("a second message is armed while the first is in flight (#549)", () => {
 	const ACK = { ok: true, detail: "prompt admitted" };
 
+	/** Holds the NEXT send before its envelope is held: the outbox entry exists
+	 *  (phase `sending`) but `onHeld` has not published its command id, so the
+	 *  entry's id is null. The composer normally hands the outbox a pre-minted
+	 *  envelope (id known at once), so the spy drops it to reach the window the
+	 *  outbox itself can have; rejects with `failure` when given. Restored by
+	 *  `vi.restoreAllMocks` in `afterEach`. */
+	const holdTheFirstEnvelope = (failure?: Error) => {
+		const deliver = outbox.deliver.bind(outbox);
+		vi.spyOn(outbox, "deliver").mockImplementation((input) =>
+			deliver({ ...input, envelope: undefined }),
+		);
+		let release = () => {};
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const original = RetryEnvelopeStore.prototype.holdNew;
+		vi.spyOn(RetryEnvelopeStore.prototype, "holdNew").mockImplementation(
+			async function (this: RetryEnvelopeStore, ...args) {
+				await gate;
+				if (failure) throw failure;
+				return original.apply(this, args);
+			},
+		);
+		return release;
+	};
+
 	/** Sends "first" and leaves its request open, then types the second. */
 	const firstInFlight = async (props: Partial<HostProps> = {}) => {
 		const hand = handClient();
@@ -256,7 +282,7 @@ describe("a second message is armed while the first is in flight (#549)", () => 
 	};
 
 	it("offers the arrow with content, arms on press without a request or an id, and keeps the words", async () => {
-		const { all } = await firstInFlight();
+		const { open, all } = await firstInFlight();
 		expect(c().controls.arm).toBe(true);
 		expect(c().controls.primary.disabled).toBe(false);
 		expect(c().controls.disabledReason).toBeNull();
@@ -268,6 +294,9 @@ describe("a second message is armed while the first is in flight (#549)", () => 
 			t("mobile.session.outbox.composer_armed"),
 		);
 		expect(c().draft).toBe("second");
+		await act(async () => open[0]?.resolve(ACK));
+		await act(async () => open[1]?.resolve(ACK));
+		await settle();
 	});
 
 	it("sends it as a NORMAL send after the first is acknowledged: a distinct id, never overlapping", async () => {
@@ -336,6 +365,8 @@ describe("a second message is armed while the first is in flight (#549)", () => 
 			["prompt", "first"],
 			["prompt", "second"],
 		]);
+		await act(async () => open[1]?.resolve(ACK));
+		await settle();
 	});
 
 	it("an empty box is not offered the arrow while the first is in flight", async () => {
@@ -346,5 +377,49 @@ describe("a second message is armed while the first is in flight (#549)", () => 
 		expect(open).toHaveLength(1);
 		expect(c().controls.arm).toBe(false);
 		expect(c().controls.primary.disabled).toBe(true);
+		// Land the request inside act, so teardown does not repaint outside it.
+		await act(async () => open[0]?.resolve(ACK));
+		await settle();
+	});
+
+	it("is not offered while the first send's id is not yet published (before onHeld): pressing does nothing", async () => {
+		const { client, open, all } = handClient();
+		await mount({ client, initial: "first" });
+		const release = holdTheFirstEnvelope();
+		await act(async () => c().send());
+		await settle();
+		await act(async () => c().setDraft("second"));
+		expect(c().controls.arm).toBe(false);
+		await act(async () => c().send());
+		await settle();
+		expect(c().controls.armed).toBe(false);
+		expect(all).toHaveLength(0);
+		await act(async () => release());
+		await settle();
+		expect(all.map((body) => body.text)).toEqual(["first"]);
+		expect(c().draft).toBe("second");
+		await act(async () => open[0]?.resolve(ACK));
+		await settle();
+	});
+
+	it("a first send refused before onHeld never releases the armed draft on an EARLIER message's acknowledgement", async () => {
+		const { client, open, all } = handClient();
+		await mount({ client, initial: "zero" });
+		await act(async () => c().send());
+		await settle();
+		await act(async () => open[0]?.resolve(ACK));
+		await settle();
+		await act(async () => c().setDraft("first"));
+		const release = holdTheFirstEnvelope(new Error("storage unavailable"));
+		await act(async () => c().send());
+		await settle();
+		await act(async () => c().setDraft("second"));
+		await act(async () => c().send());
+		await settle();
+		await act(async () => release());
+		await settle();
+		expect(all.map((body) => body.text)).toEqual(["zero"]);
+		expect(c().controls.armed).toBe(false);
+		expect(c().draft).toBe("second");
 	});
 });

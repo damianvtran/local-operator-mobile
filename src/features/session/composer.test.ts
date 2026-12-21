@@ -476,10 +476,10 @@ describe("a disabled arrow with content always says why (#549)", () => {
 
 	/* Every combination of the inputs that can disable the primary. The invariant:
 	 * content + disabled => a reason line, except while the control's own send is
-	 * in flight (face `…`, one round trip) and the healthy first attempt
-	 * (`sending`, which shows no "still sending" line by design), and except the
-	 * documented ended-with-retained-instruction case whose card carries the
-	 * sentence (D5). */
+	 * in flight (face `…`, one round trip), and except the documented
+	 * ended-with-retained-instruction case whose card carries the sentence (D5).
+	 * A queueable composer's healthy first attempt is enabled (armable), and a
+	 * non-queueable one says to wait: neither is exempt. */
 	const matrix = () => {
 		const rows: Array<Parameters<typeof composerControls>[0]> = [];
 		for (const connected of [true, false])
@@ -489,19 +489,23 @@ describe("a disabled arrow with content always says why (#549)", () => {
 						for (const ended of bools)
 							for (const envelopePending of bools)
 								for (const sending of bools)
-									for (const outboxPhase of phases)
-										rows.push({
-											connected,
-											cached,
-											awaitingVisit,
-											streaming,
-											ended,
-											envelopePending,
-											sending,
-											outboxPhase,
-											hasDraft: true,
-											hasImages: false,
-										});
+									for (const queueable of bools)
+										for (const armed of bools)
+											for (const outboxPhase of phases)
+												rows.push({
+													connected,
+													cached,
+													awaitingVisit,
+													streaming,
+													ended,
+													envelopePending,
+													sending,
+													queueable,
+													armed,
+													outboxPhase,
+													hasDraft: true,
+													hasImages: false,
+												});
 		return rows;
 	};
 
@@ -510,7 +514,7 @@ describe("a disabled arrow with content always says why (#549)", () => {
 		for (const input of matrix()) {
 			const controls = composerControls(input);
 			if (!controls.primary.disabled) continue;
-			if (input.sending || input.outboxPhase === "sending") continue;
+			if (input.sending) continue;
 			if (
 				input.ended &&
 				input.envelopePending &&
@@ -523,6 +527,56 @@ describe("a disabled arrow with content always says why (#549)", () => {
 			expect(controls.disabledReason, JSON.stringify(input)).not.toBeNull();
 		}
 		expect(checked).toBeGreaterThan(100);
+	});
+
+	it("an armed draft keeps its own line in every phase but `failed` / `discarding`, including `waiting`", () => {
+		let checked = 0;
+		for (const input of matrix()) {
+			if (!input.armed) continue;
+			const reason = composerControls(input).disabledReason;
+			checked++;
+			expect(reason, JSON.stringify(input)).toBe(
+				input.outboxPhase === "failed"
+					? t("mobile.session.outbox.composer_stopped")
+					: input.outboxPhase === "discarding"
+						? t("mobile.session.outbox.composer_discarding")
+						: t("mobile.session.outbox.composer_armed"),
+			);
+		}
+		expect(checked).toBeGreaterThan(100);
+	});
+
+	it("a non-queueable composer (child, reply editor) in a healthy first attempt says to wait instead of going silent", () => {
+		const at = (queueable: boolean | undefined) =>
+			composerControls({
+				streaming: false,
+				hasDraft: true,
+				hasImages: false,
+				sending: false,
+				envelopePending: false,
+				ended: false,
+				outboxPhase: "sending",
+				queueable,
+			});
+		const child = at(false);
+		expect(child.primary.disabled).toBe(true);
+		expect(child.disabledReason).toBe(t("mobile.session.outbox.composer_wait"));
+		// Armable, so enabled and silent.
+		expect(at(true).primary.disabled).toBe(false);
+		expect(at(true).disabledReason).toBeNull();
+		// An empty box says nothing (the pending row carries the caption).
+		expect(
+			composerControls({
+				streaming: false,
+				hasDraft: false,
+				hasImages: false,
+				sending: false,
+				envelopePending: false,
+				ended: false,
+				outboxPhase: "sending",
+				queueable: false,
+			}).disabledReason,
+		).toBeNull();
 	});
 
 	it("an empty box shows no outbox line, whatever the phase", () => {
@@ -680,7 +734,12 @@ describe("a second message may be armed behind a healthy in-flight send (#549)",
 		expect(controls.armed).toBe(false);
 	});
 
-	it("an armed draft shows its quiet line, and stays armed through `waiting` under that line's own", () => {
+	it("is not offered until the in-flight send's id is known (`onHeld` has not published it)", () => {
+		expect(composerControls({ ...base, inflightKnown: false }).arm).toBe(false);
+		expect(composerControls({ ...base, inflightKnown: true }).arm).toBe(true);
+	});
+
+	it("an armed draft shows its quiet line, and stays armed through `waiting` under the same line", () => {
 		const armed = composerControls({ ...base, armed: true });
 		expect(armed.armed).toBe(true);
 		expect(armed.disabledReason).toBe(
@@ -693,8 +752,10 @@ describe("a second message may be armed behind a healthy in-flight send (#549)",
 		});
 		expect(waiting.armed).toBe(true);
 		expect(waiting.primary.disabled).toBe(true);
+		// The app, not the reader, sends it once delivered: the line must not
+		// tell the reader to act (design D4).
 		expect(waiting.disabledReason).toBe(
-			t("mobile.session.outbox.composer_wait"),
+			t("mobile.session.outbox.composer_armed"),
 		);
 	});
 

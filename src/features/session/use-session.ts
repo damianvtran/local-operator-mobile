@@ -1633,7 +1633,12 @@ export const useSessionRuntime = (
 				/* An ended conversation's waking prompt needs a LIVE frame on a usable
 				 * route for this screen's own projection, not the snapshot: `hydrated`
 				 * (the warm cache) never qualifies, so a stale cached "ended" cannot
-				 * misroute a send (`endedPromptSendable`). */
+				 * misroute a send (`endedPromptSendable`). This deliberately drops
+				 * `entry.connected` / `!awaitingSnapshot` (what `turnActionsReady`
+				 * demands): a live-but-retained "ended" may be stale, and that is safe
+				 * because the relay answers a prompt to a resumed turn with 422
+				 * "already streaming", which `reconciledOp` replays as a steer under
+				 * the SAME command id. */
 				(mode === "ended-prompt" &&
 					focused &&
 					routeLive &&
