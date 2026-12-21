@@ -52,7 +52,6 @@ import {
 	markPendingEchoAccepted,
 	type PaintedEcho,
 	paintPendingEcho,
-	pendingEchoFor,
 	putBackPendingEcho,
 	unpaintPendingEcho,
 	withdrawPendingEcho,
@@ -457,6 +456,12 @@ export const useComposer = (input: {
 	 * its ONE-send-per-conversation rule; there is no queue here. A child's
 	 * composer and a reply editor never arm. */
 	const queueable = child === null && !reply;
+	/* The id of the first send the RELAY acknowledged, recorded where the outbox
+	 * says so (`delivered`, or `onBackgroundAccepted` for a send that waited and
+	 * then landed) and nowhere else. The pending row is NOT evidence of it: the
+	 * transcript projects the command's own row at admission, seconds before the
+	 * acknowledgement reaches the phone, and that withdraws the row. */
+	const [ackedFirstId, setAckedFirstId] = useState<string | null>(null);
 	const [armedDraft, setArmedDraft] = useState<{
 		slot: string;
 		text: string;
@@ -982,7 +987,10 @@ export const useComposer = (input: {
 					sessionId: slot,
 					...envelope,
 					envelope,
-					onBackgroundAccepted: reply ? acceptReply : undefined,
+					onBackgroundAccepted: (commandId) => {
+						setAckedFirstId(commandId);
+						if (reply) acceptReply(commandId);
+					},
 					// Check again after the durable write and transport auth. Only this
 					// fresh UUID can be withdrawn; a dispatched retry is immutable.
 					beforeFirstDispatch: reply
@@ -1019,6 +1027,7 @@ export const useComposer = (input: {
 					return;
 				}
 				const result = outcome.result;
+				setAckedFirstId(result.commandId);
 				if (reply) acceptReply(result.commandId);
 				/* The receipt is the session's admission: the row stops saying it is
 				 * still going out. A no-op when the transcript already answered it.
@@ -1251,7 +1260,8 @@ export const useComposer = (input: {
 	/* The drain is keyed on STATE, not on a promise: the outbox's entry is gone,
 	 * no envelope is retained, the first send is not mid-flight in this hook, and
 	 * the draft is still exactly what was armed. Only an ACKNOWLEDGED first send
-	 * releases it (its pending row is `accepted`); a refused, failed or discarded
+	 * releases it (`ackedFirstId`, set by the outbox's own acknowledgement, never
+	 * read off the withdrawable pending row); a refused, failed or discarded
 	 * one disarms and leaves the text in the field, because sending after a
 	 * refusal would repeat the failure. Fresh command id, op re-chosen from the
 	 * current streaming state — it is a normal send. */
@@ -1262,10 +1272,10 @@ export const useComposer = (input: {
 			return;
 		}
 		if (outboxEntry !== null || sending || retained !== null) return;
-		const echo = pendingEchoFor(slot, armedDraft.firstId);
+		const acknowledged = ackedFirstId === armedDraft.firstId;
 		setArmedDraft(null);
-		if (echo?.accepted === true && echo.failure === undefined) send();
-	}, [armedDraft, armed, outboxEntry, sending, retained, slot, send]);
+		if (acknowledged) send();
+	}, [armedDraft, armed, ackedFirstId, outboxEntry, sending, retained, send]);
 
 	/* Send-now (↑): fires once, on the render whose draft IS the joined text the
 	 * take produced. If the send is refused (offline, held visit, a reply card) the
@@ -1329,7 +1339,10 @@ export const useComposer = (input: {
 					expand_skills: held.expand_skills,
 					child: held.child,
 					envelope: held,
-					onBackgroundAccepted: retryReply ? acceptReply : undefined,
+					onBackgroundAccepted: (commandId) => {
+						setAckedFirstId(commandId);
+						if (retryReply) acceptReply(commandId);
+					},
 					/* A retry paints its row too, under the SAME id — the replayed
 					 * envelope's — and moves the draft only when the visible draft is
 					 * that envelope's body (the failed send handed it back untouched). */
@@ -1346,6 +1359,7 @@ export const useComposer = (input: {
 				/* The outbox owns the replay now; its row carries the state. */
 				if (outcome.kind === "background") return;
 				const result = outcome.result;
+				setAckedFirstId(result.commandId);
 				// Same echo rule as the send path (m2): a relaunch's echo is withdrawn.
 				if (resumedToNewChild(result, held.child?.job_id)) {
 					withdrawPendingEcho(slot, result.commandId);

@@ -12,7 +12,10 @@ import type { PromptImage } from "@/contracts";
 import type { VisitMode } from "@/features/session/composer";
 import { healthCopy } from "@/features/session/health-copy";
 import { outbox } from "@/features/session/outbox";
-import { clearPendingEchoes } from "@/features/session/pending-echo";
+import {
+	clearPendingEchoes,
+	withdrawPendingEcho,
+} from "@/features/session/pending-echo";
 import {
 	type ComposerState,
 	useComposer,
@@ -344,6 +347,120 @@ describe("a second message is armed while the first is in flight (#549)", () => 
 		expect(all).toHaveLength(1);
 		expect(c().controls.armed).toBe(false);
 		expect(c().controls.disabledReason).toBeNull();
+		expect(c().draft).toBe("second");
+	});
+
+	/** What the session screen's `useEchoes` does once the stream carries the
+	 *  command's own user row: the relay journals it at ADMISSION, seconds before
+	 *  the acknowledgement reaches the phone, and the pending row is withdrawn. */
+	const projectTheFirstRow = async (all: Array<Record<string, unknown>>) => {
+		const firstId = all[0]?.command_id;
+		expect(typeof firstId).toBe("string");
+		await act(async () => withdrawPendingEcho(SID, firstId as string));
+	};
+
+	it("sends the second even when the stream projected the first row BEFORE its acknowledgement", async () => {
+		const { open, all, gauge } = await firstInFlight();
+		await act(async () => c().send());
+		expect(c().controls.armed).toBe(true);
+		await projectTheFirstRow(all);
+		// Withdrawing the row is not an acknowledgement and is not a disarm.
+		expect(c().controls.armed).toBe(true);
+		expect(all).toHaveLength(1);
+		await act(async () => open[0]?.resolve(ACK));
+		await settle();
+		expect(all.map((body) => body.text)).toEqual(["first", "second"]);
+		expect(all[1]?.command_id).not.toBe(all[0]?.command_id);
+		expect(gauge.max).toBe(1);
+		await act(async () => open[1]?.resolve(ACK));
+		await settle();
+		expect(all).toHaveLength(2);
+		expect(c().controls.armed).toBe(false);
+	});
+
+	it("does not send the second when the first is REFUSED after its row was projected", async () => {
+		const { open, all } = await firstInFlight();
+		await act(async () => c().send());
+		await projectTheFirstRow(all);
+		await act(async () =>
+			open[0]?.reject(
+				new RelayError("rejected", "prompt text is empty", {
+					status: 422,
+					serverError: "prompt text is empty",
+				}),
+			),
+		);
+		await settle();
+		expect(all).toHaveLength(1);
+		expect(c().controls.armed).toBe(false);
+		expect(c().draft).toBe("second");
+	});
+
+	it("sends the second when the first went to the background with its row projected and then LANDED", async () => {
+		const { open, all, gauge } = await firstInFlight();
+		await act(async () => c().send());
+		await projectTheFirstRow(all);
+		await act(async () =>
+			open[0]?.reject(new RelayError("transport", "lost ack")),
+		);
+		await settle();
+		expect(outbox.entryFor(SID)?.phase).toBe("waiting");
+		// Still held: the second is not released by a first that has not landed.
+		expect(all).toHaveLength(1);
+		expect(c().controls.armed).toBe(true);
+		await act(async () => outbox.retryNow(SID));
+		await settle();
+		expect(all).toHaveLength(2);
+		expect(all[1]?.command_id).toBe(all[0]?.command_id);
+		await act(async () => open[1]?.resolve(ACK));
+		await settle();
+		expect(all.map((body) => body.text)).toEqual(["first", "first", "second"]);
+		expect(all[2]?.command_id).not.toBe(all[0]?.command_id);
+		expect(gauge.max).toBe(1);
+		await act(async () => open[2]?.resolve(ACK));
+		await settle();
+		expect(c().controls.armed).toBe(false);
+	});
+
+	it("does not send the second when the backgrounded first is REFUSED on its retry", async () => {
+		const { open, all } = await firstInFlight();
+		await act(async () => c().send());
+		await projectTheFirstRow(all);
+		await act(async () =>
+			open[0]?.reject(new RelayError("transport", "lost ack")),
+		);
+		await settle();
+		await act(async () => outbox.retryNow(SID));
+		await settle();
+		await act(async () =>
+			open[1]?.reject(
+				new RelayError("rejected", "prompt text is empty", {
+					status: 422,
+					serverError: "prompt text is empty",
+				}),
+			),
+		);
+		await settle();
+		expect(all).toHaveLength(2);
+		expect(c().controls.armed).toBe(false);
+		expect(c().draft).toBe("second");
+	});
+
+	it("does not send the second when the backgrounded first is DISCARDED", async () => {
+		const { open, all } = await firstInFlight();
+		await act(async () => c().send());
+		await projectTheFirstRow(all);
+		await act(async () =>
+			open[0]?.reject(new RelayError("transport", "lost ack")),
+		);
+		await settle();
+		await act(async () => {
+			await outbox.discard(SID);
+		});
+		await settle();
+		expect(all).toHaveLength(1);
+		expect(outbox.entryFor(SID)).toBeNull();
+		expect(c().controls.armed).toBe(false);
 		expect(c().draft).toBe("second");
 	});
 
