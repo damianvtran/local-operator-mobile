@@ -435,6 +435,45 @@ it.each(noticeTypes)("hides %s metadata in all reader paths", async (type) => {
 	}
 });
 
+it("canActOnVisit('ended-prompt') is false on a warm-cache frame and true once a live frame arrives (#549)", async () => {
+	/* The invariant behind an ended session sending without its snapshot: a
+	 * hydrated (cached) frame's "ended" can be minutes old, so it never unlocks a
+	 * send; only a live frame does. */
+	const sid = "ended-prompt-gate";
+	sessions
+		.getState()
+		.hydrate(
+			sid,
+			{ ...BASE_PROJECTION, session_id: sid, digest: "warm-ended-digest" },
+			{ revision: 1, tunnelId: null, sessionId: sid },
+		);
+	listCapabilities.current = { seed_digest: { available: true } };
+	listCapabilities.liveFrameAt = Date.now();
+	const { streams } = createMockTransport();
+	const dom = installDomShim();
+	const root = createRoot(dom.container as Element);
+	let runtime!: ReturnType<typeof useSessionRuntime>;
+	function Screen() {
+		runtime = useSessionRuntime(sid, true);
+		return null;
+	}
+	try {
+		await act(async () => root.render(createElement(Screen)));
+		expect(runtime.hydrated).toBe(true);
+		expect(runtime.awaitingVisit).toBe(true);
+		expect(runtime.canActOnVisit("ended-prompt")).toBe(false);
+		expect(runtime.canActOnVisit(true)).toBe(false);
+		await act(async () =>
+			streams[0]?.send(projectionEvent(sid, { version: 1 })),
+		);
+		expect(runtime.hydrated).toBe(false);
+		expect(runtime.canActOnVisit("ended-prompt")).toBe(true);
+	} finally {
+		await act(async () => root.unmount());
+		dom.dispose();
+	}
+});
+
 describe("Slice 3A — owner-tagged ProjectionStore & instant remount", () => {
 	it("renders cached live rows on frame 0 on same-owner remount and hides them on cross-account/computer switch", async () => {
 		vi.useFakeTimers();

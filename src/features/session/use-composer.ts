@@ -28,8 +28,10 @@ import {
 	chooseOp,
 	composerControls,
 	composerCopy,
+	endedPromptSendable,
 	pasteNothingLine,
 	receiptForError,
+	type VisitMode,
 } from "@/features/session/composer";
 import {
 	clearDraft,
@@ -37,6 +39,7 @@ import {
 	writeDraft,
 } from "@/features/session/device-storage";
 import { envelopeStoreFor } from "@/features/session/envelope-store";
+import { healthCopy } from "@/features/session/health-copy";
 import type {
 	InlineReplies,
 	ReplyEditor,
@@ -262,7 +265,7 @@ export const useComposer = (input: {
 	attachmentVisit?: object | null;
 	/** A captured press must still belong to this visit. Cold prompt/slash may
 	 *  run without a projection; a steer or turn control cannot. */
-	canActOnVisit?: (requireProjection?: boolean) => boolean;
+	canActOnVisit?: (mode?: VisitMode) => boolean;
 	/** Apply a stored conversation's model intent before admitting any message.
 	 * A failure leaves the editor and envelope untouched; this runs inside the
 	 * existing in-flight guard, so double taps cannot duplicate the reopen. */
@@ -445,6 +448,35 @@ export const useComposer = (input: {
 		);
 	}, [outboxOwns]);
 	const [sending, setSending] = useState(false);
+	/* ONE armed draft (#549): a second message the reader pressed send on while
+	 * the first was still in its healthy first attempt. It writes nothing and
+	 * mints no id — the text simply stays in the field (so it is also the
+	 * persisted draft: an app kill or a session switch loses nothing) and goes
+	 * out as an ordinary send once the first is acknowledged. The outbox keeps
+	 * its ONE-send-per-conversation rule; there is no queue here. A child's
+	 * composer and a reply editor never arm. */
+	const queueable = child === null && !reply;
+	/* The id of the first send the RELAY acknowledged, recorded where the outbox
+	 * says so (`delivered`, or `onBackgroundAccepted` for a send that waited and
+	 * then landed) and nowhere else. The pending row is NOT evidence of it: the
+	 * transcript projects the command's own row at admission, seconds before the
+	 * acknowledgement reaches the phone, and that withdraws the row. */
+	const [ackedFirstId, setAckedFirstId] = useState<string | null>(null);
+	const [armedDraft, setArmedDraft] = useState<{
+		slot: string;
+		text: string;
+		images: PromptImage[];
+		/* The in-flight send's command id, captured when the reader armed: the
+		 * drain reads THIS send's echo, never an earlier message's. */
+		firstId: string;
+	} | null>(null);
+	/* Derived, so editing, switching or discarding disarms in the same render the
+	 * words change: no stale armed state can ever send different text. */
+	const armed =
+		queueable &&
+		armedDraft !== null &&
+		armedDraft.slot === slot &&
+		acknowledgedCurrentDraft(armedDraft, { text: draft, images });
 	/* Bumped where a send is ADMITTED and nowhere else — see the prop's doc. */
 	const [sendMark, setSendMark] = useState(0);
 	// A captured Send is spent at admission, including the gap before React
@@ -494,6 +526,9 @@ export const useComposer = (input: {
 	 * comparison decides whether the acknowledgement clears it. */
 	const draftRef = useRef(draft);
 	draftRef.current = draft;
+	/* The line under the field as last painted (`controls` is computed below
+	 * `send`, so the press reads it through a ref). */
+	const disabledReasonRef = useRef<string | null>(null);
 	const imagesRef = useRef(images);
 	imagesRef.current = images;
 
@@ -952,7 +987,10 @@ export const useComposer = (input: {
 					sessionId: slot,
 					...envelope,
 					envelope,
-					onBackgroundAccepted: reply ? acceptReply : undefined,
+					onBackgroundAccepted: (commandId) => {
+						setAckedFirstId(commandId);
+						if (reply) acceptReply(commandId);
+					},
 					// Check again after the durable write and transport auth. Only this
 					// fresh UUID can be withdrawn; a dispatched retry is immutable.
 					beforeFirstDispatch: reply
@@ -989,6 +1027,7 @@ export const useComposer = (input: {
 					return;
 				}
 				const result = outcome.result;
+				setAckedFirstId(result.commandId);
 				if (reply) acceptReply(result.commandId);
 				/* The receipt is the session's admission: the row stops saying it is
 				 * still going out. A no-op when the transcript already answered it.
@@ -1144,7 +1183,55 @@ export const useComposer = (input: {
 	const send = useCallback(() => {
 		/* A keyboard submit must honor the same gate as the primary. In particular
 		 * an old steer handler cannot choose the op for a different focus visit. */
-		if (cached || awaitingVisit || canActOnVisit?.(streaming) === false) return;
+		/* The press-time twin of `composerControls`' `visitFenced`: an ended, live
+		 * (not cached), non-streaming screen sends a waking `prompt` without the
+		 * snapshot (`endedPromptSendable`); every other held visit still refuses.
+		 * A refused press must not read as a success: `notice` renders in the
+		 * success roles. When the controls already show why (the line under the
+		 * field) it says nothing more; only a press the fence refused while the
+		 * controls were still enabled (a race) gets a line, on the neutral info
+		 * channel (`attachNotice`: Info icon, its own dismiss). */
+		const endedPrompt = endedPromptSendable({ ended, streaming, cached });
+		if (
+			cached ||
+			(awaitingVisit && !endedPrompt) ||
+			canActOnVisit?.(
+				awaitingVisit && endedPrompt ? "ended-prompt" : streaming,
+			) === false
+		) {
+			if (disabledReasonRef.current === null) {
+				setAttachNotice(healthCopy()["relay.health.reconnecting"]);
+			}
+			return;
+		}
+		/* The first send is in its healthy in-flight attempt: this press arms (or
+		 * disarms) the draft rather than starting a second, differently keyed send
+		 * (outbox.ts: one send per conversation). `composerControls.arm` is the
+		 * same condition. */
+		if (
+			queueable &&
+			outboxEntry?.phase === "sending" &&
+			endpoints !== null &&
+			(draftRef.current.trim().length > 0 || imagesRef.current.length > 0)
+		) {
+			/* Until `onHeld` publishes the first send's id there is nothing to bind
+			 * the armed draft to, and a refusal in that window would be
+			 * indistinguishable from an earlier acknowledgement: do nothing (the
+			 * arrow is not offered either, `inflightKnown`). */
+			const firstId = outboxEntry.commandId;
+			if (firstId === null) return;
+			setArmedDraft(
+				armed
+					? null
+					: {
+							slot,
+							text: draftRef.current,
+							images: imagesRef.current,
+							firstId,
+						},
+			);
+			return;
+		}
 		/* A child's op never reaches the wire (`child_input` does); it picks the
 		 * pending row's box and caption: a live child is always mid-turn, so the
 		 * message is a steer; a settled one is being resumed, which is a prompt. */
@@ -1156,7 +1243,39 @@ export const useComposer = (input: {
 					? "steer"
 					: "prompt",
 		);
-	}, [runSend, streaming, cached, awaitingVisit, canActOnVisit]);
+	}, [
+		runSend,
+		streaming,
+		ended,
+		cached,
+		awaitingVisit,
+		canActOnVisit,
+		queueable,
+		outboxEntry,
+		endpoints,
+		armed,
+		slot,
+	]);
+
+	/* The drain is keyed on STATE, not on a promise: the outbox's entry is gone,
+	 * no envelope is retained, the first send is not mid-flight in this hook, and
+	 * the draft is still exactly what was armed. Only an ACKNOWLEDGED first send
+	 * releases it (`ackedFirstId`, set by the outbox's own acknowledgement, never
+	 * read off the withdrawable pending row); a refused, failed or discarded
+	 * one disarms and leaves the text in the field, because sending after a
+	 * refusal would repeat the failure. Fresh command id, op re-chosen from the
+	 * current streaming state — it is a normal send. */
+	useEffect(() => {
+		if (armedDraft === null) return;
+		if (!armed) {
+			setArmedDraft(null);
+			return;
+		}
+		if (outboxEntry !== null || sending || retained !== null) return;
+		const acknowledged = ackedFirstId === armedDraft.firstId;
+		setArmedDraft(null);
+		if (acknowledged) send();
+	}, [armedDraft, armed, ackedFirstId, outboxEntry, sending, retained, send]);
 
 	/* Send-now (↑): fires once, on the render whose draft IS the joined text the
 	 * take produced. If the send is refused (offline, held visit, a reply card) the
@@ -1220,7 +1339,10 @@ export const useComposer = (input: {
 					expand_skills: held.expand_skills,
 					child: held.child,
 					envelope: held,
-					onBackgroundAccepted: retryReply ? acceptReply : undefined,
+					onBackgroundAccepted: (commandId) => {
+						setAckedFirstId(commandId);
+						if (retryReply) acceptReply(commandId);
+					},
 					/* A retry paints its row too, under the SAME id — the replayed
 					 * envelope's — and moves the draft only when the visible draft is
 					 * that envelope's body (the failed send handed it back untouched). */
@@ -1237,6 +1359,7 @@ export const useComposer = (input: {
 				/* The outbox owns the replay now; its row carries the state. */
 				if (outcome.kind === "background") return;
 				const result = outcome.result;
+				setAckedFirstId(result.commandId);
 				// Same echo rule as the send path (m2): a relaunch's echo is withdrawn.
 				if (resumedToNewChild(result, held.child?.job_id)) {
 					withdrawPendingEcho(slot, result.commandId);
@@ -1616,6 +1739,9 @@ export const useComposer = (input: {
 				clearBlocked: attaching || (sending && !slashSending),
 				envelopePending: retained !== null,
 				outboxPhase: outboxEntry?.phase ?? null,
+				queueable,
+				inflightKnown: (outboxEntry?.commandId ?? null) !== null,
+				armed,
 				ended,
 			}),
 		[
@@ -1629,12 +1755,16 @@ export const useComposer = (input: {
 			attaching,
 			retained,
 			outboxEntry,
+			queueable,
+			armed,
 			ended,
 			endpoints,
 			cached,
 			awaitingVisit,
 		],
 	);
+
+	disabledReasonRef.current = controls.disabledReason;
 
 	return {
 		draft:

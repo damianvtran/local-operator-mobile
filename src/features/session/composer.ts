@@ -244,6 +244,12 @@ export interface ComposerControls {
 	/** Why the primary is disabled, when the reason is one the reader must be
 	 *  told. `null` when it is disabled for the self-evident reason (no draft). */
 	disabledReason: string | null;
+	/** Pressing the primary ARMS (or disarms) the draft instead of sending it:
+	 *  the outbox's healthy first attempt is in flight and this composer may
+	 *  queue one second message behind it. No id is minted, nothing is written. */
+	arm: boolean;
+	/** The draft is armed; the primary shows it. */
+	armed: boolean;
 	/** The session's health verdict is ENDED. Carried explicitly because the
 	 *  primary stays ENABLED (a send reopens the session), so a reader of these
 	 *  controls cannot infer it from `disabledReason` any more — the composer's
@@ -276,6 +282,18 @@ export interface ComposerControlInput {
 	 *  discarded → a moment. Typed inline so this module stays free of the
 	 *  outbox import. */
 	outboxPhase?: "sending" | "waiting" | "failed" | "discarding" | null;
+	/** This composer may ARM a second message while its first is in flight: the
+	 *  session's own editor only (a child's composer and a reply editor send
+	 *  nothing a queue could safely hold). */
+	queueable?: boolean;
+	/** The in-flight send's command id is known (the outbox entry carries it).
+	 *  Arming remembers that id so the drain can tell an acknowledged first send
+	 *  from a refused one; until `onHeld` publishes it there is nothing to bind
+	 *  the armed draft to, so the arrow is not offered. Omitted = known. */
+	inflightKnown?: boolean;
+	/** The draft in front of the reader is armed to go out once the earlier
+	 *  message is acknowledged (`use-composer.ts`). */
+	armed?: boolean;
 	/** The session's health verdict is ENDED (from the dot, not just
 	 *  `projection.ended`): a send REOPENS it, so the primary is NOT disabled
 	 *  for this. Retained in the input because the placeholder and the send-
@@ -286,6 +304,33 @@ export interface ComposerControlInput {
 	 *  prompt/retry in flight. Omitted, falls back to `sending`. */
 	clearBlocked?: boolean;
 }
+
+/** What a press-time visit check is asked: `true` a turn action that needs the
+ *  projection (steer), `false` an ordinary send that may precede any frame, and
+ *  `"ended-prompt"` the waking prompt of an ended, live, non-streaming session
+ *  (`endedPromptSendable`), which needs no snapshot. */
+export type VisitMode = boolean | "ended-prompt";
+
+/**
+ * Whether an ENDED conversation may send without waiting for its snapshot.
+ *
+ * Invariant: a send to an ended session is a `prompt` that the relay wakes
+ * (the daemon's prompt-wake path), so what it needs from the screen is only
+ * that the "ended" verdict is LIVE. `cached` is the warm-cache frame
+ * (`runtime.hydrated`), whose verdict can be minutes old: a cached "ended" must
+ * never unlock a send, because the desktop may have resumed the turn since. A
+ * streaming screen is never in this mode (a steer needs the turn's authority).
+ * If a live "ended" is itself stale, the relay answers `422 already streaming`
+ * and `reconciledOp` replays it as a steer under the same id, so the worst case
+ * is a reconciled op, not a lost or duplicated message.
+ * Pinned by `composer.test.ts` and `use-composer-queue.test.ts` (cached+ended
+ * fenced, live ended sends, streaming never).
+ */
+export const endedPromptSendable = (input: {
+	ended: boolean;
+	streaming: boolean;
+	cached?: boolean;
+}): boolean => input.ended && !input.streaming && input.cached !== true;
 
 /**
  * The send / steer / stop morph (`components.md` § 12), in one function.
@@ -317,13 +362,31 @@ export const composerControls = (
 	 *  by the placeholder, not by a dead control. */
 	const cached = input.cached === true;
 	const awaitingVisit = input.awaitingVisit === true;
+	/* `awaitingVisit` fences a send until the snapshot confirms which turn is
+	 * current; an ended, non-streaming, live frame has no turn to confirm. */
+	const visitFenced = awaitingVisit && !endedPromptSendable(input);
 	const sendReady =
 		input.connected !== false &&
 		!cached &&
-		!awaitingVisit &&
+		!visitFenced &&
 		!input.sending &&
 		!blocked;
-	const disabled = !sendReady || !hasContent;
+	/* A second message while the first is in its healthy in-flight attempt
+	 * (`outboxPhase === "sending"`) may be ARMED: outbox.ts keeps ONE send per
+	 * conversation, so arming writes nothing and mints no id; the hook sends it
+	 * as a normal send after the first is acknowledged. Not offered for `waiting`
+	 * / `failed` / `discarding` (those keep their lines), though an already-armed
+	 * draft stays armed through `waiting`. */
+	const arm =
+		input.queueable === true &&
+		input.inflightKnown !== false &&
+		outboxPhase === "sending" &&
+		hasContent &&
+		input.connected !== false &&
+		!cached &&
+		!visitFenced;
+	const armed = input.armed === true && hasContent;
+	const disabled = arm ? false : !sendReady || !hasContent;
 	return {
 		primary: {
 			kind: input.streaming ? "steer" : "send",
@@ -331,14 +394,18 @@ export const composerControls = (
 			// different command". The word lives in the accessible label, not on the
 			// face, because a 96 pt "Steer" pill squeezed the field at 320 pt until its
 			// placeholder broke mid-word (captured frame, iphone-se).
-			label: input.sending ? "…" : "↑",
+			label: input.sending && !arm ? "…" : "↑",
 			op,
 			disabled,
-			accessibilityLabel: input.sending
-				? "Sending"
-				: input.streaming
-					? "Steer the running turn"
-					: "Send message",
+			accessibilityLabel: arm
+				? armed
+					? t("mobile.session.outbox.composer_disarm")
+					: t("mobile.session.outbox.composer_arm")
+				: input.sending
+					? "Sending"
+					: input.streaming
+						? "Steer the running turn"
+						: "Send message",
 		},
 		stopVisible: input.streaming && input.connected !== false && !cached,
 		sending: input.sending,
@@ -354,18 +421,36 @@ export const composerControls = (
 		 *  "Reconnecting" the header dot already reads, so the two never disagree
 		 *  and no new copy is minted. Only with a draft — an empty field is the
 		 *  self-evident case, and the hint would sit under every cold open. */
+		/* Invariant: a primary that is disabled while the reader has content says
+		 *  why, with two exemptions. (1) The hook's own `sending` (face `…`, one
+		 *  round trip): the control is busy, not blocked. (2) An ENDED session with
+		 *  a retained envelope and nothing in the outbox: the retained card already
+		 *  carries the one sentence (see the `blocked && !input.ended` arm below).
+		 *  Outbox lines need content too (an empty box shows none: the pending row
+		 *  already carries the caption). A queueable composer's healthy first
+		 *  attempt (`sending`) is the armable state and is enabled, so it needs no
+		 *  line; a NON-queueable one (child composer, reply editor) cannot arm, so
+		 *  it says to wait. An armed draft keeps its own line through every phase
+		 *  except `failed` / `discarding`, which keep theirs. */
 		disabledReason:
-			outboxPhase === "failed"
-				? t("mobile.session.outbox.composer_stopped")
-				: outboxPhase === "discarding"
-					? t("mobile.session.outbox.composer_discarding")
-					: outboxPhase !== null
-						? t("mobile.session.outbox.composer_wait")
-						: blocked && !input.ended
-							? composerCopy().retryDisabledHint
-							: cached && hasContent
-								? healthCopy()["relay.health.reconnecting"]
-								: null,
+			armed && outboxPhase !== "failed" && outboxPhase !== "discarding"
+				? t("mobile.session.outbox.composer_armed")
+				: hasContent && outboxPhase === "failed"
+					? t("mobile.session.outbox.composer_stopped")
+					: hasContent && outboxPhase === "discarding"
+						? t("mobile.session.outbox.composer_discarding")
+						: hasContent &&
+								(outboxPhase === "waiting" ||
+									(outboxPhase === "sending" && input.queueable === false))
+							? t("mobile.session.outbox.composer_wait")
+							: outboxPhase === null && blocked && !input.ended
+								? composerCopy().retryDisabledHint
+								: hasContent &&
+										(cached || visitFenced || input.connected === false)
+									? healthCopy()["relay.health.reconnecting"]
+									: null,
+		arm,
+		armed,
 		ended: input.ended,
 	};
 };

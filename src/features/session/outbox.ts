@@ -41,8 +41,10 @@
  *    same envelope (a de-duplicated replay is free if it did land meanwhile).
  * 4. It stops on: an acknowledgement (delivered), a definitive refusal (the row
  *    becomes the existing `refused` row — tap to put back), a failure only the
- *    reader can resolve, the keep-trying window running out (the row offers
- *    Retry and Discard; the envelope is KEPT), or the reader's Discard.
+ *    reader can resolve, the keep-trying window running out (15 min; the row
+ *    offers Retry and Discard; the envelope is KEPT), a bare 409 `session not
+ *    connected` outlasting its three short retries (~20 s; the same Retry /
+ *    Discard row, see `OUTBOX_POLICY`), or the reader's Discard.
  *
  * ONE SEND PER CONVERSATION AT A TIME, on purpose. The envelope store has one
  * slot per session, and a second, different instruction minted while the first
@@ -92,6 +94,7 @@ import {
 	type ChildTarget,
 	type ContinuationEnvelope,
 	isRelayError,
+	isWriterlessConflict,
 	payloadKeyOf,
 	type RelayEndpoints,
 	RelayError,
@@ -129,12 +132,27 @@ import {
  *   asks the reader (Retry / Discard) instead of retrying silently. The
  *   envelope is kept (its own TTL is 24 h), and the window restarts on Retry,
  *   on the next foreground, and on the next launch.
+ * - `writerlessRetryMs` 3 s, 6 s, 10 s: the schedule, and so the CAP (three
+ *   retries), for ONE cause only — the relay's bare `409 session not connected`
+ *   (`isWriterlessConflict`). The relay answers it for its own link to the
+ *   runtime having just been replaced: the session has no writer until the
+ *   redial lands, REDIAL_BACKOFF_S 5 s + a scan of at most 2 s + the dial, so
+ *   7-8 s at worst (one measurement, n=1: 5.3 s, 2026-12-18 19:43:01 EST). The
+ *   third retry therefore lands well after it (each delay is jittered in
+ *   [d/2, d], so the total from the first failure is 9.5-19 s, ~19 s at the
+ *   ceiling). The SAME sentence is also returned for a session that never
+ *   existed or was deleted, which the relay cannot tell apart, so waiting the
+ *   `keepTryingMs` 15 min on it would show "waiting for your computer" for a
+ *   conversation that will never come back. When the three are spent the send
+ *   stops in `failed` (Retry / Discard, envelope kept), and Retry earns a fresh
+ *   budget. Every other failure keeps the 2 s doubling schedule and the 15 min.
  */
 export const OUTBOX_POLICY = Object.freeze({
 	attemptTimeoutMs: 60_000,
 	firstRetryMs: 2_000,
 	maxRetryMs: 30_000,
 	keepTryingMs: 15 * 60_000,
+	writerlessRetryMs: Object.freeze([3_000, 6_000, 10_000]) as readonly number[],
 });
 
 export interface OutboxPolicy {
@@ -142,12 +160,20 @@ export interface OutboxPolicy {
 	firstRetryMs: number;
 	maxRetryMs: number;
 	keepTryingMs: number;
+	/** The delay ceiling of each retry of a bare 409 `session not connected`;
+	 *  its length is how many retries that cause gets before the send stops. */
+	writerlessRetryMs: readonly number[];
 }
 
 /** How long a silent-push wake may spend on the outbox. iOS gives a
  *  `content-available` handler about 30 s before it is suspended; 25 s leaves
  *  the badge clear that shares the wake its own margin. */
 export const OUTBOX_WAKE_BUDGET_MS = 25_000;
+
+/** A delay in [d/2, d], so retries that started together do not land together. */
+function equalJitter(ceiling: number, random: () => number): number {
+	return ceiling / 2 + random() * (ceiling / 2);
+}
 
 /**
  * The delay before retry number `failures` (1-based), in ms.
@@ -166,7 +192,7 @@ export function retryDelayMs(
 		policy.maxRetryMs,
 		policy.firstRetryMs * 2 ** exponent,
 	);
-	const jittered = ceiling / 2 + random() * (ceiling / 2);
+	const jittered = equalJitter(ceiling, random);
 	const floor = Math.min(retryAfterMs ?? 0, policy.keepTryingMs);
 	return Math.round(Math.max(jittered, floor));
 }
@@ -352,6 +378,9 @@ interface Job {
 	onBackgroundAccepted?: (commandId: string) => void;
 	since: number;
 	failures: number;
+	/** Consecutive bare-409 `session not connected` failures; reset by any other
+	 *  outcome and wherever `failures` is, so Retry / foreground start afresh. */
+	writerlessFailures: number;
 	timer: unknown;
 	running: boolean;
 	cancelled: boolean;
@@ -544,6 +573,7 @@ export class Outbox {
 		if (job.entry.phase === "failed") {
 			job.since = this.now();
 			job.failures = 0;
+			job.writerlessFailures = 0;
 			job.entry = { ...job.entry, phase: "waiting", attempts: 0 };
 			if (job.entry.commandId)
 				setPendingEchoOutbox(sessionId, job.entry.commandId, "waiting");
@@ -562,6 +592,7 @@ export class Outbox {
 			if (job.entry.phase !== "waiting") continue;
 			job.since = this.now();
 			job.failures = 0;
+			job.writerlessFailures = 0;
 			this.retryNow(sessionId);
 		}
 	}
@@ -667,6 +698,7 @@ export class Outbox {
 			attached: null,
 			since: this.now(),
 			failures: 0,
+			writerlessFailures: 0,
 			timer: null,
 			running: false,
 			cancelled: false,
@@ -871,12 +903,25 @@ export class Outbox {
 			this.stop(job);
 			return;
 		}
-		const delay = retryDelayMs(
-			job.failures,
-			this.random,
-			this.policy,
-			error?.retryAfterMs,
-		);
+		let delay: number;
+		if (error !== null && isWriterlessConflict(error)) {
+			job.writerlessFailures += 1;
+			const ceiling = this.policy.writerlessRetryMs[job.writerlessFailures - 1];
+			/* Spent: a session that is really gone gets the same answer forever. */
+			if (ceiling === undefined) {
+				this.stop(job);
+				return;
+			}
+			delay = Math.round(equalJitter(ceiling, this.random));
+		} else {
+			job.writerlessFailures = 0;
+			delay = retryDelayMs(
+				job.failures,
+				this.random,
+				this.policy,
+				error?.retryAfterMs,
+			);
+		}
 		job.entry = {
 			...job.entry,
 			phase: "waiting",

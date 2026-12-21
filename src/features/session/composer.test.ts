@@ -7,11 +7,12 @@ import {
 	composerControls,
 	composerCopy,
 	composerFeedback,
+	endedPromptSendable,
 	noticeActionName,
 	receiptForError,
 } from "@/features/session/composer";
 import { healthCopy, healthResumeCopy } from "@/features/session/health-copy";
-import { ENGLISH_CATALOGUE } from "@/i18n";
+import { ENGLISH_CATALOGUE, t } from "@/i18n";
 import { RelayError } from "@/relay";
 
 /**
@@ -468,6 +469,303 @@ describe("a warm-cache frame is never sendable (PR #246 R1/Q1-1, D2)", () => {
 	});
 });
 
+describe("a disabled arrow with content always says why (#549)", () => {
+	const reconnecting = healthCopy()["relay.health.reconnecting"];
+	const phases = [null, "sending", "waiting", "failed", "discarding"] as const;
+	const bools = [false, true];
+
+	/* Every combination of the inputs that can disable the primary. The invariant:
+	 * content + disabled => a reason line, except while the control's own send is
+	 * in flight (face `…`, one round trip), and except the documented
+	 * ended-with-retained-instruction case whose card carries the sentence (D5).
+	 * A queueable composer's healthy first attempt is enabled (armable), and a
+	 * non-queueable one says to wait: neither is exempt. */
+	const matrix = () => {
+		const rows: Array<Parameters<typeof composerControls>[0]> = [];
+		for (const connected of [true, false])
+			for (const cached of bools)
+				for (const awaitingVisit of bools)
+					for (const streaming of bools)
+						for (const ended of bools)
+							for (const envelopePending of bools)
+								for (const sending of bools)
+									for (const queueable of bools)
+										for (const armed of bools)
+											for (const outboxPhase of phases)
+												rows.push({
+													connected,
+													cached,
+													awaitingVisit,
+													streaming,
+													ended,
+													envelopePending,
+													sending,
+													queueable,
+													armed,
+													outboxPhase,
+													hasDraft: true,
+													hasImages: false,
+												});
+		return rows;
+	};
+
+	it("holds across the whole input matrix", () => {
+		let checked = 0;
+		for (const input of matrix()) {
+			const controls = composerControls(input);
+			if (!controls.primary.disabled) continue;
+			if (input.sending) continue;
+			if (
+				input.ended &&
+				input.envelopePending &&
+				input.outboxPhase === null &&
+				input.connected !== false &&
+				!input.cached
+			)
+				continue;
+			checked++;
+			expect(controls.disabledReason, JSON.stringify(input)).not.toBeNull();
+		}
+		expect(checked).toBeGreaterThan(100);
+	});
+
+	it("an armed draft keeps its own line in every phase but `failed` / `discarding`, including `waiting`", () => {
+		let checked = 0;
+		for (const input of matrix()) {
+			if (!input.armed) continue;
+			const reason = composerControls(input).disabledReason;
+			checked++;
+			expect(reason, JSON.stringify(input)).toBe(
+				input.outboxPhase === "failed"
+					? t("mobile.session.outbox.composer_stopped")
+					: input.outboxPhase === "discarding"
+						? t("mobile.session.outbox.composer_discarding")
+						: t("mobile.session.outbox.composer_armed"),
+			);
+		}
+		expect(checked).toBeGreaterThan(100);
+	});
+
+	it("a non-queueable composer (child, reply editor) in a healthy first attempt says to wait instead of going silent", () => {
+		const at = (queueable: boolean | undefined) =>
+			composerControls({
+				streaming: false,
+				hasDraft: true,
+				hasImages: false,
+				sending: false,
+				envelopePending: false,
+				ended: false,
+				outboxPhase: "sending",
+				queueable,
+			});
+		const child = at(false);
+		expect(child.primary.disabled).toBe(true);
+		expect(child.disabledReason).toBe(t("mobile.session.outbox.composer_wait"));
+		// Armable, so enabled and silent.
+		expect(at(true).primary.disabled).toBe(false);
+		expect(at(true).disabledReason).toBeNull();
+		// An empty box says nothing (the pending row carries the caption).
+		expect(
+			composerControls({
+				streaming: false,
+				hasDraft: false,
+				hasImages: false,
+				sending: false,
+				envelopePending: false,
+				ended: false,
+				outboxPhase: "sending",
+				queueable: false,
+			}).disabledReason,
+		).toBeNull();
+	});
+
+	it("an empty box shows no outbox line, whatever the phase", () => {
+		for (const outboxPhase of phases)
+			expect(
+				composerControls({
+					streaming: false,
+					hasDraft: false,
+					hasImages: false,
+					sending: false,
+					envelopePending: false,
+					ended: false,
+					outboxPhase,
+				}).disabledReason,
+			).toBeNull();
+	});
+
+	it("a healthy first attempt shows no 'still sending' line; a stalled or failed one does", () => {
+		const at = (outboxPhase: (typeof phases)[number]) =>
+			composerControls({
+				streaming: false,
+				hasDraft: true,
+				hasImages: false,
+				sending: false,
+				envelopePending: false,
+				ended: false,
+				outboxPhase,
+			}).disabledReason;
+		expect(at("sending")).toBeNull();
+		expect(at("waiting")).toBe(t("mobile.session.outbox.composer_wait"));
+		expect(at("failed")).toBe(t("mobile.session.outbox.composer_stopped"));
+		expect(at("discarding")).toBe(
+			t("mobile.session.outbox.composer_discarding"),
+		);
+	});
+
+	it("names the wait for the snapshot or a missing route with the header's own word", () => {
+		const base = {
+			streaming: false,
+			hasDraft: true,
+			hasImages: false,
+			sending: false,
+			envelopePending: false,
+			ended: false,
+		};
+		expect(
+			composerControls({ ...base, awaitingVisit: true }).disabledReason,
+		).toBe(reconnecting);
+		expect(composerControls({ ...base, connected: false }).disabledReason).toBe(
+			reconnecting,
+		);
+		// An empty box stays quiet: the dead arrow is self-evident.
+		expect(
+			composerControls({ ...base, hasDraft: false, awaitingVisit: true })
+				.disabledReason,
+		).toBeNull();
+	});
+});
+
+describe("an ended conversation sends without its snapshot, only when the frame is live (#549)", () => {
+	const base = {
+		connected: true,
+		streaming: false,
+		hasDraft: true,
+		hasImages: false,
+		sending: false,
+		envelopePending: false,
+		awaitingVisit: true,
+		ended: true,
+	};
+
+	it("ended + awaitingVisit sends a waking prompt", () => {
+		const controls = composerControls(base);
+		expect(controls.primary.disabled).toBe(false);
+		expect(controls.primary.op).toBe("prompt");
+		expect(controls.disabledReason).toBeNull();
+	});
+
+	it("ended + CACHED stays fenced: a stale cached 'ended' can never misroute", () => {
+		const controls = composerControls({ ...base, cached: true });
+		expect(controls.primary.disabled).toBe(true);
+		expect(controls.disabledReason).toBe(
+			healthCopy()["relay.health.reconnecting"],
+		);
+		expect(
+			endedPromptSendable({ ended: true, streaming: false, cached: true }),
+		).toBe(false);
+	});
+
+	it("streaming + awaitingVisit is still blocked, with the reason line", () => {
+		const controls = composerControls({ ...base, streaming: true });
+		expect(controls.primary.disabled).toBe(true);
+		expect(controls.disabledReason).toBe(
+			healthCopy()["relay.health.reconnecting"],
+		);
+	});
+
+	it("NOT ended + awaitingVisit is still blocked, with the reason line", () => {
+		const controls = composerControls({ ...base, ended: false });
+		expect(controls.primary.disabled).toBe(true);
+		expect(controls.disabledReason).toBe(
+			healthCopy()["relay.health.reconnecting"],
+		);
+	});
+
+	it("an ended session with no route is still dead and says so", () => {
+		const controls = composerControls({ ...base, connected: false });
+		expect(controls.primary.disabled).toBe(true);
+		expect(controls.disabledReason).toBe(
+			healthCopy()["relay.health.reconnecting"],
+		);
+	});
+});
+
+describe("a second message may be armed behind a healthy in-flight send (#549)", () => {
+	const base = {
+		connected: true,
+		streaming: false,
+		hasDraft: true,
+		hasImages: false,
+		sending: true,
+		envelopePending: false,
+		ended: false,
+		queueable: true,
+		outboxPhase: "sending" as const,
+	};
+
+	it("is enabled and armable only for a queueable composer in outbox phase `sending`", () => {
+		const controls = composerControls(base);
+		expect(controls.arm).toBe(true);
+		expect(controls.primary.disabled).toBe(false);
+		expect(controls.primary.label).toBe("↑");
+		expect(controls.primary.accessibilityLabel).toBe(
+			t("mobile.session.outbox.composer_arm"),
+		);
+		expect(controls.disabledReason).toBeNull();
+		expect(
+			composerControls({ ...base, armed: true }).primary.accessibilityLabel,
+		).toBe(t("mobile.session.outbox.composer_disarm"));
+	});
+
+	it.each([
+		["a child composer or reply editor (not queueable)", { queueable: false }],
+		["an empty box", { hasDraft: false }],
+		["a cached frame", { cached: true }],
+		["a held visit on a live session", { awaitingVisit: true }],
+		["no route", { connected: false }],
+		["a waiting outbox", { outboxPhase: "waiting" as const }],
+		["a failed outbox", { outboxPhase: "failed" as const }],
+		["a discarding outbox", { outboxPhase: "discarding" as const }],
+		["no outbox send", { outboxPhase: null, sending: false }],
+	])("does not offer arming for %s", (_name, over) => {
+		const controls = composerControls({ ...base, ...over });
+		expect(controls.arm).toBe(false);
+		expect(controls.armed).toBe(false);
+	});
+
+	it("is not offered until the in-flight send's id is known (`onHeld` has not published it)", () => {
+		expect(composerControls({ ...base, inflightKnown: false }).arm).toBe(false);
+		expect(composerControls({ ...base, inflightKnown: true }).arm).toBe(true);
+	});
+
+	it("an armed draft shows its quiet line, and stays armed through `waiting` under the same line", () => {
+		const armed = composerControls({ ...base, armed: true });
+		expect(armed.armed).toBe(true);
+		expect(armed.disabledReason).toBe(
+			t("mobile.session.outbox.composer_armed"),
+		);
+		const waiting = composerControls({
+			...base,
+			armed: true,
+			outboxPhase: "waiting",
+		});
+		expect(waiting.armed).toBe(true);
+		expect(waiting.primary.disabled).toBe(true);
+		// The app, not the reader, sends it once delivered: the line must not
+		// tell the reader to act (design D4).
+		expect(waiting.disabledReason).toBe(
+			t("mobile.session.outbox.composer_armed"),
+		);
+	});
+
+	it("an armed flag over an emptied box is not armed", () => {
+		expect(
+			composerControls({ ...base, hasDraft: false, armed: true }).armed,
+		).toBe(false);
+	});
+});
+
 const WHITESPACE = /\s+/g;
 
 describe("the cached-frame gate is wired end to end (PR #246 R1)", () => {
@@ -514,7 +812,7 @@ describe("the cached-frame gate is wired end to end (PR #246 R1)", () => {
 		 * SUBAGENT_COMPOSER.md` §6), so the pin is the gate then the call, not
 		 * the two adjacent. */
 		expect(code).toMatch(
-			/if \(cached \|\| awaitingVisit \|\| canActOnVisit\?\.\(streaming\) === false\) return;(?:(?!useCallback).)*?void runSend\(/,
+			/const endedPrompt = endedPromptSendable\(\{ ended, streaming, cached \}\); if \( cached \|\| \(awaitingVisit && !endedPrompt\) \|\| canActOnVisit\?\.\( awaitingVisit && endedPrompt \? "ended-prompt" : streaming,? \) === false \) \{ if \(disabledReasonRef.current === null\) \{ setAttachNotice\(healthCopy\(\)\["relay.health.reconnecting"\]\); \} return; \}(?:(?!useCallback).)*?void runSend\(/,
 		);
 		expect(code).toContain("held === null || endpoints === null || cached");
 	});

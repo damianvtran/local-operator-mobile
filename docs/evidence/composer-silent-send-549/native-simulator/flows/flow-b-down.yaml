@@ -1,0 +1,61 @@
+appId: ${APP_ID}
+name: "549 B2: send arrow with a cached frame and no route (relay gone)"
+---
+# Credentials were saved by connect.yaml (same relay URL and password every case).
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "(?i)not now"
+    timeout: 12000
+    optional: true
+- tapOn:
+    text: "(?i)not now"
+    optional: true
+- extendedWaitUntil:
+    visible: "(?i)not now"
+    timeout: 6000
+    optional: true
+- tapOn:
+    text: "(?i)not now"
+    optional: true
+- tapOn:
+    point: "92%,93%"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "session-row-6714def86197"
+    timeout: 40000
+- tapOn:
+    id: "session-row-6714def86197"
+- extendedWaitUntil:
+    visible:
+      id: "composer-input"
+    timeout: 40000
+# The conversation loaded normally (seed received); now the relay goes away: a cached frame, no route.
+- runScript:
+    file: shutdown.js
+    env:
+      MOCK: ${RELAY_URL}
+- extendedWaitUntil:
+    visible: "(?i).*reconnecting.*"
+    timeout: 40000
+    optional: true
+- tapOn:
+    id: "composer-input"
+- eraseText: 200
+- inputText: "Draft QA message"
+- runFlow:
+    when:
+      visible:
+        id: "composer-send"
+        enabled: true
+    commands:
+      - evalScript: ${console.log('SEND_ARROW=ENABLED')}
+- runFlow:
+    when:
+      notVisible:
+        id: "composer-send"
+        enabled: true
+    commands:
+      - evalScript: ${console.log('SEND_ARROW=DISABLED')}
+- takeScreenshot: ${TAG}-B-${SCEN}-typed

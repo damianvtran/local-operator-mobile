@@ -152,9 +152,25 @@ describe("what happens to a stored command for each answer the client can get", 
 			() => answer(404, { body: '{"error":"unknown session"}' }),
 			CLEARED,
 		],
+		// The relay's runtime link was just replaced: pre-admission and temporary,
+		// so the instruction stays held for the same-id replay (#549).
 		[
-			"409 not connected",
+			"409 not connected (no code)",
 			() => answer(409, { body: '{"error":"session not connected"}' }),
+			KEPT,
+		],
+		// A coded 409 is a different refusal the reader must see.
+		[
+			"409 not connected WITH a code",
+			() =>
+				answer(409, {
+					body: '{"error":"session not connected","code":"child_not_live"}',
+				}),
+			CLEARED,
+		],
+		[
+			"409 other refusal",
+			() => answer(409, { body: '{"error":"turn already finished"}' }),
 			CLEARED,
 		],
 		[

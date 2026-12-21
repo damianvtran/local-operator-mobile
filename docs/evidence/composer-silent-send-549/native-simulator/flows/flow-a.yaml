@@ -1,0 +1,83 @@
+appId: ${APP_ID}
+name: "549 A: second message while the first is in flight"
+---
+# Credentials were saved by connect.yaml (same relay URL and password every case).
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "(?i)not now"
+    timeout: 12000
+    optional: true
+- tapOn:
+    text: "(?i)not now"
+    optional: true
+- extendedWaitUntil:
+    visible: "(?i)not now"
+    timeout: 6000
+    optional: true
+- tapOn:
+    text: "(?i)not now"
+    optional: true
+- tapOn:
+    point: "92%,93%"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "session-row-6714def86197"
+    timeout: 40000
+- tapOn:
+    id: "session-row-6714def86197"
+- extendedWaitUntil:
+    visible:
+      id: "composer-input"
+    timeout: 40000
+- tapOn:
+    id: "composer-input"
+# a draft from an earlier run persists in the app; start from an empty box
+- eraseText: 200
+- inputText: "First QA message"
+- takeScreenshot: ${TAG}-A0-first-typed
+- runScript:
+    file: arm.js
+    env:
+      MOCK: ${RELAY_URL}
+- tapOn:
+    id: "composer-send"
+- runScript:
+    file: wait-entered.js
+    env:
+      MOCK: ${RELAY_URL}
+# (a) the first send is held at the relay; the box is empty
+- takeScreenshot: ${TAG}-A1-inflight-empty-box
+- tapOn:
+    id: "composer-input"
+- inputText: "Second QA message"
+# (b) second message typed while the first is in flight
+- runFlow:
+    when:
+      visible:
+        id: "composer-send"
+        enabled: true
+    commands:
+      - evalScript: ${console.log('SEND_ARROW_AFTER_TYPING=ENABLED')}
+- runFlow:
+    when:
+      notVisible:
+        id: "composer-send"
+        enabled: true
+    commands:
+      - evalScript: ${console.log('SEND_ARROW_AFTER_TYPING=DISABLED')}
+- takeScreenshot: ${TAG}-A2-second-typed
+# (c) one press
+- tapOn:
+    id: "composer-send"
+- takeScreenshot: ${TAG}-A3-after-one-press
+- runScript:
+    file: release.js
+    env:
+      MOCK: ${RELAY_URL}
+- extendedWaitUntil:
+    visible: "Second QA message"
+    timeout: 15000
+    optional: true
+- takeScreenshot: ${TAG}-A4-after-release

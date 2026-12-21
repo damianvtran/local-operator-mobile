@@ -938,6 +938,9 @@ export default function Home({
 			 * connected there is nothing to send to. An empty draft is disabled for
 			 * the self-evident reason and says nothing. */
 			disabledReason: connected ? null : connectDisabledReason(),
+			/* Home starts a session; there is no earlier send to queue behind. */
+			arm: false,
+			armed: false,
 			/* The home has no session and no health dot, so it can never be ended:
 			 *  the placeholder never switches to the reopen hint here. */
 			ended: false,

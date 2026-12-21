@@ -944,6 +944,46 @@ export function relayErrorFromResponse(
 				common,
 			);
 		}
+		case 409: {
+			/* The relay's own link to the runtime was just replaced: the session entry
+			 * has no writer until the redial lands (~5-7 s), and `prompt` and `steer`
+			 * alike answer `409 {"error": "session not connected"}` BEFORE any frame is
+			 * written, so the command id was never admitted and a same-id replay is
+			 * safe. Temporary, so the envelope is kept and the outbox retries on its
+			 * own SHORT schedule (`outbox.ts` `writerlessRetryMs`, ~20 s, then the row
+			 * offers Retry / Discard); a red refusal here made the reader retype a
+			 * message that would have delivered seconds later.
+			 *
+			 * The relay sends the SAME sentence for a session that never existed or
+			 * was deleted (it cannot tell them apart), so the outbox must not wait
+			 * its 15 min window on it: `isWriterlessConflict` names this cause for
+			 * `outbox.ts` so the bound is keyed on the cause, not re-derived there.
+			 *
+			 * Invariant this relies on: the relay's 409 for THIS sentence is pre-
+			 * admission (`daemon.py` `api_command`, `raise KeyError`). Keyed on the
+			 * exact sentence AND the absence of a `code`: a coded 409 (`child_not_live`,
+			 * an operator challenge, `ask_session_gone`) is a different refusal that
+			 * the reader must see and stays on the default path below. Kind stays
+			 * `rejected` (not `relay-down`) so no connection banner reads it as the
+			 * relay being stopped. */
+			if (isWriterlessBody(code, serverError)) {
+				return new RelayError(
+					"rejected",
+					serverError ?? "session not connected",
+					{
+						...common,
+						envelope: "keep",
+						retry: "after-backoff",
+						surface: "none",
+					},
+				);
+			}
+			return new RelayError(
+				"rejected",
+				serverError ?? readableBodyText(text) ?? `unexpected status ${status}`,
+				common,
+			);
+		}
 		case 408:
 		case 504:
 			return new RelayError(
@@ -958,6 +998,28 @@ export function relayErrorFromResponse(
 				common,
 			);
 	}
+}
+
+/** The relay's answer for a session whose runtime link has no writer right now. */
+const SESSION_NOT_CONNECTED = /session not connected/i;
+
+/** A bare (code-less) `session not connected` body: the one sentence the relay
+ *  answers both for its writerless window and for a session that is gone. */
+function isWriterlessBody(
+	code: string | undefined,
+	serverError: string | undefined,
+): boolean {
+	return code === undefined && SESSION_NOT_CONNECTED.test(serverError ?? "");
+}
+
+/** Whether `error` is the bare 409 `session not connected` this file keeps and
+ *  retries quietly. The outbox bounds retries of exactly this cause (~20 s). */
+export function isWriterlessConflict(error: RelayError): boolean {
+	return (
+		error.status === 409 &&
+		error.envelope === "keep" &&
+		isWriterlessBody(error.code, error.serverError)
+	);
 }
 
 /** The longest wait a WAF body may ask for and still be believed (1 h). Its

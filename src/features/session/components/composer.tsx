@@ -1837,8 +1837,14 @@ export const Composer = ({
 	const attachInk = useTokenColor("ink-muted");
 	const sendInkOn = useTokenColor("on-accent");
 	const sendInkDim = useTokenColor("ink-dim");
+	/* An armed draft (a second message waiting behind the first) wears the quiet
+	 *  accent wash with accent ink, so it reads as "held", not as sent. */
 	const sendInk = useTokenColor(
-		controls.primary.disabled ? "ink-dim" : "on-accent",
+		controls.armed
+			? "accent"
+			: controls.primary.disabled
+				? "ink-dim"
+				: "on-accent",
 	);
 	/* The extras' natural height, from the scroller's own content size, so the budget can
 	 *  give them what they need and no more. */
@@ -2912,7 +2918,7 @@ export const Composer = ({
 			style={{ minWidth: TOUCH_FLOOR, minHeight: TOUCH_FLOOR }}
 			accessibilityState={state({
 				disabled: controls.primary.disabled,
-				busy: controls.sending,
+				busy: controls.sending && !controls.arm,
 			})}
 			disabled={controls.primary.disabled}
 			onPress={onSend}
@@ -2921,7 +2927,13 @@ export const Composer = ({
 			<View
 				className={cx(
 					COMPOSER_DISC,
-					controls.primary.disabled ? "bg-sunken" : "bg-accent",
+					/* The ring is a second, non-colour cue against the sunken disabled
+					 * disc; a border is inside the 44 pt box, so the disc does not grow. */
+					controls.armed
+						? "border-[1.5px] border-accent bg-accent-wash"
+						: controls.primary.disabled
+							? "bg-sunken"
+							: "bg-accent",
 				)}
 			>
 				{/* The disabled ink is the kit's own constant, not a local choice: this
@@ -2948,9 +2960,11 @@ export const Composer = ({
 					<Text
 						className={cx(
 							"text-body-sm font-medium",
-							controls.primary.disabled
-								? CONTROL_DISABLED_INK
-								: "text-on-accent",
+							controls.armed
+								? "text-accent"
+								: controls.primary.disabled
+									? CONTROL_DISABLED_INK
+									: "text-on-accent",
 						)}
 					>
 						{controls.primary.label}

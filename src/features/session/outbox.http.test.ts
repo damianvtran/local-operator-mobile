@@ -36,6 +36,7 @@ import {
 import { hdPhoto } from "@/testing/hd-photo";
 import { composerControls } from "./composer";
 import {
+	OUTBOX_POLICY,
 	Outbox,
 	type OutboxPolicy,
 	outboxVerdict,
@@ -63,6 +64,13 @@ const POLICY: OutboxPolicy = {
 	firstRetryMs: 20,
 	maxRetryMs: 80,
 	keepTryingMs: 10_000,
+	/* Scaled like the rest: real-timer tests must not wait the production 3/6/10 s.
+	 * The tests that pin the production schedule use `PRODUCTION_WRITERLESS`. */
+	writerlessRetryMs: [20, 40, 60],
+};
+const PRODUCTION_WRITERLESS: OutboxPolicy = {
+	...POLICY,
+	writerlessRetryMs: OUTBOX_POLICY.writerlessRetryMs,
 };
 
 type Behaviour =
@@ -75,7 +83,11 @@ type Behaviour =
 	/** Admit and answer at once. */
 	| "ok"
 	/** A definitive pre-admission refusal. */
-	| "refuse-422";
+	| "refuse-422"
+	/** The relay's runtime link was just replaced: no writer, nothing admitted. */
+	| "not-connected-409"
+	/** A 409 that carries a typed code: a refusal the reader must see. */
+	| "coded-409";
 
 interface Relay {
 	baseUrl: string;
@@ -210,6 +222,15 @@ async function relay(
 					case "refuse-422":
 						json(response, 422, { error: "prompt text is empty" });
 						return;
+					case "not-connected-409":
+						json(response, 409, { error: "session not connected" });
+						return;
+					case "coded-409":
+						json(response, 409, {
+							error: "session not connected",
+							code: "child_not_live",
+						});
+						return;
 				}
 			});
 		},
@@ -297,6 +318,28 @@ async function until(check: () => boolean, ms = 5_000): Promise<void> {
 		if (Date.now() > deadline) throw new Error("condition not met in time");
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	}
+}
+
+/** A timer queue the test fires by hand: the schedule is read, never slept. */
+function manualTimers() {
+	const pending: Array<{ run: () => void; ms: number }> = [];
+	return {
+		pending,
+		fireNext() {
+			pending.shift()?.run();
+		},
+		deps: {
+			setTimer: (run: () => void, ms: number) => {
+				const timer = { run, ms };
+				pending.push(timer);
+				return timer;
+			},
+			clearTimer: (handle: unknown) => {
+				const index = pending.indexOf(handle as (typeof pending)[number]);
+				if (index >= 0) pending.splice(index, 1);
+			},
+		},
+	};
 }
 
 const outboxes: Outbox[] = [];
@@ -508,6 +551,251 @@ describe("a definitive refusal stops", () => {
 		const id = server.posts[0] ?? "";
 		expect(pendingEchoFor(SESSION, id)?.failure).toBe("refused");
 		expect(await envelopes.peek(SESSION)).toBeNull();
+	});
+});
+
+describe("409 `session not connected` is retried quietly under the same id (#549)", () => {
+	it("two 409s then a 200: delivered, one command id, no refusal, no second envelope", async () => {
+		const server = await relay((n) => (n <= 2 ? "not-connected-409" : "ok"));
+		const envelopes = envelopesOn();
+		const box = makeOutbox();
+		const outcome = await box.deliver({
+			client: clientFor(server.baseUrl),
+			envelopes,
+			sessionId: SESSION,
+			op: "prompt",
+			text: "hello",
+			onHeld: paint("hello"),
+		});
+		// The composer is released with no error to word: the outbox owns it.
+		expect(outcome.kind).toBe("background");
+		const id = outcome.kind === "background" ? outcome.commandId : "";
+		expect(pendingEchoFor(SESSION, id)?.outbox).toBe("waiting");
+		expect(pendingEchoFor(SESSION, id)?.failure).toBeUndefined();
+		await until(() => box.entryFor(SESSION) === null);
+		expect(server.posts).toEqual([id, id, id]);
+		expect(server.admissions).toBe(1);
+		const echo = pendingEchoFor(SESSION, id);
+		expect(echo?.accepted).toBe(true);
+		expect(echo?.failure).toBeUndefined();
+		expect(await envelopes.peek(SESSION)).toBeNull();
+	});
+
+	it("a steer refused twice still reconciles to a prompt under its id, then retries quietly", async () => {
+		const server = await relay((n) => (n <= 2 ? "not-connected-409" : "ok"));
+		const envelopes = envelopesOn();
+		const box = makeOutbox();
+		const outcome = await box.deliver({
+			client: clientFor(server.baseUrl),
+			envelopes,
+			sessionId: SESSION,
+			op: "steer",
+			text: "hello",
+			onHeld: paint("hello"),
+		});
+		expect(outcome.kind).toBe("background");
+		await until(() => box.entryFor(SESSION) === null);
+		expect(new Set(server.posts).size).toBe(1);
+		expect(server.admissions).toBe(1);
+		expect(await envelopes.peek(SESSION)).toBeNull();
+	});
+
+	it("a 409 that never clears: 1 + 3 retries (3/6/10 s) under one id, then the stopped state, words kept", async () => {
+		const server = await relay(() => "not-connected-409");
+		const envelopes = envelopesOn();
+		const timers = manualTimers();
+		const box = makeOutbox({
+			policy: PRODUCTION_WRITERLESS,
+			random: () => 1,
+			...timers.deps,
+		});
+		const outcome = await box.deliver({
+			client: clientFor(server.baseUrl),
+			envelopes,
+			sessionId: SESSION,
+			op: "prompt",
+			text: "hello",
+			onHeld: paint("hello"),
+		});
+		expect(outcome.kind).toBe("background");
+		const id = server.posts[0] ?? "";
+		const scheduled: number[] = [];
+		for (let post = 1; post <= 3; post++) {
+			await until(() => timers.pending.length === 1);
+			scheduled.push(timers.pending[0]?.ms ?? -1);
+			timers.fireNext();
+			await until(() => server.posts.length === post + 1);
+		}
+		await until(() => box.entryFor(SESSION)?.phase === "failed");
+		expect(scheduled).toEqual([3_000, 6_000, 10_000]);
+		expect(server.posts).toEqual([id, id, id, id]);
+		expect(server.admissions).toBe(0);
+		expect(timers.pending).toHaveLength(0);
+		expect(pendingEchoFor(SESSION, id)?.outbox).toBe("exhausted");
+		expect(await envelopes.peek(SESSION)).not.toBeNull();
+		// Nothing more is sent after the budget: no timer is armed to send it.
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(server.posts).toHaveLength(4);
+	});
+
+	it("each of those delays is jittered within [d/2, d], so the whole run is 9.5-19 s", async () => {
+		const server = await relay(() => "not-connected-409");
+		const timers = manualTimers();
+		const box = makeOutbox({
+			policy: PRODUCTION_WRITERLESS,
+			random: () => 0,
+			...timers.deps,
+		});
+		await box.deliver({
+			client: clientFor(server.baseUrl),
+			envelopes: envelopesOn(),
+			sessionId: SESSION,
+			op: "prompt",
+			text: "hello",
+			onHeld: paint("hello"),
+		});
+		const scheduled: number[] = [];
+		for (let post = 1; post <= 3; post++) {
+			await until(() => timers.pending.length === 1);
+			scheduled.push(timers.pending[0]?.ms ?? -1);
+			timers.fireNext();
+			await until(() => server.posts.length === post + 1);
+		}
+		expect(scheduled).toEqual([1_500, 3_000, 5_000]);
+	});
+
+	it("Retry after that stop gets a fresh budget of 3 more retries", async () => {
+		const server = await relay(() => "not-connected-409");
+		const timers = manualTimers();
+		const box = makeOutbox({
+			policy: PRODUCTION_WRITERLESS,
+			random: () => 1,
+			...timers.deps,
+		});
+		await box.deliver({
+			client: clientFor(server.baseUrl),
+			envelopes: envelopesOn(),
+			sessionId: SESSION,
+			op: "prompt",
+			text: "hello",
+			onHeld: paint("hello"),
+		});
+		for (let post = 1; post <= 3; post++) {
+			await until(() => timers.pending.length === 1);
+			timers.fireNext();
+			await until(() => server.posts.length === post + 1);
+		}
+		await until(() => box.entryFor(SESSION)?.phase === "failed");
+
+		box.retryNow(SESSION);
+		await until(() => server.posts.length === 5);
+		for (let post = 5; post <= 7; post++) {
+			await until(() => timers.pending.length === 1);
+			timers.fireNext();
+			await until(() => server.posts.length === post + 1);
+		}
+		await until(() => box.entryFor(SESSION)?.phase === "failed");
+		expect(server.posts).toHaveLength(8);
+		expect(new Set(server.posts).size).toBe(1);
+		expect(timers.pending).toHaveLength(0);
+	});
+
+	it("any other outcome resets the 409 count: 409, 409, timeout, then 3 more 409 retries", async () => {
+		const server = await relay((n) => (n === 3 ? "drop" : "not-connected-409"));
+		const timers = manualTimers();
+		const box = makeOutbox({
+			policy: PRODUCTION_WRITERLESS,
+			random: () => 1,
+			...timers.deps,
+		});
+		await box.deliver({
+			client: clientFor(server.baseUrl),
+			envelopes: envelopesOn(),
+			sessionId: SESSION,
+			op: "prompt",
+			text: "hello",
+			onHeld: paint("hello"),
+		});
+		// 409 → 3 s, 409 → 6 s, then the drop (plain wait: doubling schedule).
+		for (let post = 1; post <= 6; post++) {
+			await until(() => timers.pending.length === 1);
+			timers.fireNext();
+			await until(() => server.posts.length === post + 1);
+		}
+		await until(() => box.entryFor(SESSION)?.phase === "failed");
+		// 1 (409) + 2 (409) + 3 (drop) + 4,5,6 (409, three retries) + 7 (spent).
+		expect(server.posts).toHaveLength(7);
+	});
+
+	it("plain timeouts keep the 15 min window: they retry well past 4 attempts", async () => {
+		const server = await relay((n) => (n <= 6 ? "drop" : "ok"));
+		const box = makeOutbox();
+		const outcome = await box.deliver({
+			client: clientFor(server.baseUrl),
+			envelopes: envelopesOn(),
+			sessionId: SESSION,
+			op: "prompt",
+			text: "hello",
+			onHeld: paint("hello"),
+		});
+		expect(outcome.kind).toBe("background");
+		await until(() => box.entryFor(SESSION) === null);
+		expect(server.posts).toHaveLength(7);
+		expect(server.admissions).toBe(1);
+	});
+
+	it("a 409 WITH a code is still a refusal the composer words, never retried", async () => {
+		const server = await relay(() => "coded-409");
+		const box = makeOutbox();
+		const failure = await box
+			.deliver({
+				client: clientFor(server.baseUrl),
+				envelopes: envelopesOn(),
+				sessionId: SESSION,
+				op: "prompt",
+				text: "hello",
+			})
+			.catch((error: unknown) => error);
+		expect(isRelayError(failure) && failure.status).toBe(409);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(server.posts).toHaveLength(1);
+		expect(box.entryFor(SESSION)).toBeNull();
+	});
+});
+
+describe("the armed second message's drain is keyed on state, not on a callback (#549)", () => {
+	it("inside onBackgroundAccepted the outbox no longer owns the send and its row is already accepted", async () => {
+		const server = await relay((n) => (n === 1 ? "drop" : "ok"));
+		const envelopes = envelopesOn();
+		const box = makeOutbox();
+		const seen: Array<{
+			owns: boolean;
+			entry: unknown;
+			accepted: boolean | undefined;
+		}> = [];
+		let id = "";
+		const outcome = await box.deliver({
+			client: clientFor(server.baseUrl),
+			envelopes,
+			sessionId: SESSION,
+			op: "prompt",
+			text: "hello",
+			onHeld: paint("hello"),
+			onBackgroundAccepted: (commandId) => {
+				seen.push({
+					owns: box.owns(SESSION),
+					entry: box.entryFor(SESSION),
+					accepted: pendingEchoFor(SESSION, commandId)?.accepted,
+				});
+			},
+		});
+		expect(outcome.kind).toBe("background");
+		id = outcome.kind === "background" ? outcome.commandId : "";
+		await until(() => seen.length === 1);
+		// So a drain that waited for `owns()` to be true here, or read the entry,
+		// would never fire: the effect must read the settled state instead.
+		expect(seen[0]).toEqual({ owns: false, entry: null, accepted: true });
+		expect(server.posts).toEqual([id, id]);
 	});
 });
 
