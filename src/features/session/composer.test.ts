@@ -637,6 +637,74 @@ describe("an ended conversation sends without its snapshot, only when the frame 
 	});
 });
 
+describe("a second message may be armed behind a healthy in-flight send (#549)", () => {
+	const base = {
+		connected: true,
+		streaming: false,
+		hasDraft: true,
+		hasImages: false,
+		sending: true,
+		envelopePending: false,
+		ended: false,
+		queueable: true,
+		outboxPhase: "sending" as const,
+	};
+
+	it("is enabled and armable only for a queueable composer in outbox phase `sending`", () => {
+		const controls = composerControls(base);
+		expect(controls.arm).toBe(true);
+		expect(controls.primary.disabled).toBe(false);
+		expect(controls.primary.label).toBe("↑");
+		expect(controls.primary.accessibilityLabel).toBe(
+			t("mobile.session.outbox.composer_arm"),
+		);
+		expect(controls.disabledReason).toBeNull();
+		expect(
+			composerControls({ ...base, armed: true }).primary.accessibilityLabel,
+		).toBe(t("mobile.session.outbox.composer_disarm"));
+	});
+
+	it.each([
+		["a child composer or reply editor (not queueable)", { queueable: false }],
+		["an empty box", { hasDraft: false }],
+		["a cached frame", { cached: true }],
+		["a held visit on a live session", { awaitingVisit: true }],
+		["no route", { connected: false }],
+		["a waiting outbox", { outboxPhase: "waiting" as const }],
+		["a failed outbox", { outboxPhase: "failed" as const }],
+		["a discarding outbox", { outboxPhase: "discarding" as const }],
+		["no outbox send", { outboxPhase: null, sending: false }],
+	])("does not offer arming for %s", (_name, over) => {
+		const controls = composerControls({ ...base, ...over });
+		expect(controls.arm).toBe(false);
+		expect(controls.armed).toBe(false);
+	});
+
+	it("an armed draft shows its quiet line, and stays armed through `waiting` under that line's own", () => {
+		const armed = composerControls({ ...base, armed: true });
+		expect(armed.armed).toBe(true);
+		expect(armed.disabledReason).toBe(
+			t("mobile.session.outbox.composer_armed"),
+		);
+		const waiting = composerControls({
+			...base,
+			armed: true,
+			outboxPhase: "waiting",
+		});
+		expect(waiting.armed).toBe(true);
+		expect(waiting.primary.disabled).toBe(true);
+		expect(waiting.disabledReason).toBe(
+			t("mobile.session.outbox.composer_wait"),
+		);
+	});
+
+	it("an armed flag over an emptied box is not armed", () => {
+		expect(
+			composerControls({ ...base, hasDraft: false, armed: true }).armed,
+		).toBe(false);
+	});
+});
+
 const WHITESPACE = /\s+/g;
 
 describe("the cached-frame gate is wired end to end (PR #246 R1)", () => {

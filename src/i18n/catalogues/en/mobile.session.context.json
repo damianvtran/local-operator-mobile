@@ -539,6 +539,18 @@
 		"role": "help",
 		"note": "Shown under the disabled send button for the few seconds after the user discarded an earlier message while the app finishes the attempt that was already under way. Nothing for the user to do; sending unlocks by itself."
 	},
+	"mobile.session.outbox.composer_armed": {
+		"role": "help",
+		"note": "Quiet line under the text box after the user pressed send while an earlier message in the SAME conversation was still being delivered. The text stays in the box and goes out by itself, as a normal message, once the earlier one is delivered. Editing the text or pressing the button again cancels it. Calm, no urgency; does not promise a time."
+	},
+	"mobile.session.outbox.composer_arm": {
+		"role": "button",
+		"note": "Screen-reader name of the round send button while an earlier message is still being delivered: pressing it queues the text in the box to go out after that one. Not shown visually. Short verb phrase."
+	},
+	"mobile.session.outbox.composer_disarm": {
+		"role": "button",
+		"note": "Screen-reader name of the round send button once the text in the box is queued to go out after an earlier message: pressing it cancels the queued send and keeps the text in the box. Not shown visually. Short verb phrase."
+	},
 	"mobile.session.sheet_title.attach": {
 		"role": "heading",
 		"note": "Title of the bottom sheet that lists image sources in the composer (Photo Library, Take Photo, Image from Files and Paste Image on iOS and Android; Choose Image and Paste Image on web). It says what the sheet adds — an image — because the relay accepts images only, so 'Attach' promised files it cannot take. Title case like the Model and Effort sheet titles; scripts without letter case need no change. ~16 characters. No placeholders."

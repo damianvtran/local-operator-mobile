@@ -611,6 +611,42 @@ describe("409 `session not connected` is retried quietly under the same id (#549
 	});
 });
 
+describe("the armed second message's drain is keyed on state, not on a callback (#549)", () => {
+	it("inside onBackgroundAccepted the outbox no longer owns the send and its row is already accepted", async () => {
+		const server = await relay((n) => (n === 1 ? "drop" : "ok"));
+		const envelopes = envelopesOn();
+		const box = makeOutbox();
+		const seen: Array<{
+			owns: boolean;
+			entry: unknown;
+			accepted: boolean | undefined;
+		}> = [];
+		let id = "";
+		const outcome = await box.deliver({
+			client: clientFor(server.baseUrl),
+			envelopes,
+			sessionId: SESSION,
+			op: "prompt",
+			text: "hello",
+			onHeld: paint("hello"),
+			onBackgroundAccepted: (commandId) => {
+				seen.push({
+					owns: box.owns(SESSION),
+					entry: box.entryFor(SESSION),
+					accepted: pendingEchoFor(SESSION, commandId)?.accepted,
+				});
+			},
+		});
+		expect(outcome.kind).toBe("background");
+		id = outcome.kind === "background" ? outcome.commandId : "";
+		await until(() => seen.length === 1);
+		// So a drain that waited for `owns()` to be true here, or read the entry,
+		// would never fire: the effect must read the settled state instead.
+		expect(seen[0]).toEqual({ owns: false, entry: null, accepted: true });
+		expect(server.posts).toEqual([id, id]);
+	});
+});
+
 describe("background → foreground", () => {
 	it("frozen timers (iOS suspension) do not strand the send: foreground attempts at once", async () => {
 		const server = await relay((n) => (n === 1 ? "drop" : "ok"));

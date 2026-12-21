@@ -17,7 +17,8 @@ import {
 	type ComposerState,
 	useComposer,
 } from "@/features/session/use-composer";
-import type { RelayEndpoints } from "@/relay";
+import { t } from "@/i18n";
+import { type RelayEndpoints, RelayError } from "@/relay";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 
 // Native UUID generation belongs to Expo; this Node hook host has no bridge.
@@ -60,15 +61,28 @@ type Pending = {
 function handClient() {
 	const open: Pending[] = [];
 	const all: Array<Record<string, unknown>> = [];
+	const gauge = { live: 0, max: 0 };
 	const client = {
 		command(_sessionId: string, body: Record<string, unknown>) {
 			all.push(body);
+			gauge.live += 1;
+			gauge.max = Math.max(gauge.max, gauge.live);
 			return new Promise((resolve, reject) => {
-				open.push({ body, resolve, reject });
+				open.push({
+					body,
+					resolve: (value) => {
+						gauge.live -= 1;
+						resolve(value);
+					},
+					reject: (error) => {
+						gauge.live -= 1;
+						reject(error);
+					},
+				});
 			});
 		},
 	} as unknown as RelayEndpoints;
-	return { client, open, all };
+	return { client, open, all, gauge };
 }
 
 interface HostProps {
@@ -224,5 +238,113 @@ describe("an ended session sends its waking prompt without the snapshot (#549)",
 		await settle();
 		expect(all).toEqual([]);
 		expect(c().notice).toBe(RECONNECTING());
+	});
+});
+
+describe("a second message is armed while the first is in flight (#549)", () => {
+	const ACK = { ok: true, detail: "prompt admitted" };
+
+	/** Sends "first" and leaves its request open, then types the second. */
+	const firstInFlight = async (props: Partial<HostProps> = {}) => {
+		const hand = handClient();
+		await mount({ client: hand.client, initial: "first", ...props });
+		await act(async () => c().send());
+		await settle();
+		expect(hand.open).toHaveLength(1);
+		await act(async () => c().setDraft("second"));
+		return hand;
+	};
+
+	it("offers the arrow with content, arms on press without a request or an id, and keeps the words", async () => {
+		const { all } = await firstInFlight();
+		expect(c().controls.arm).toBe(true);
+		expect(c().controls.primary.disabled).toBe(false);
+		expect(c().controls.disabledReason).toBeNull();
+		await act(async () => c().send());
+		await settle();
+		expect(all).toHaveLength(1);
+		expect(c().controls.armed).toBe(true);
+		expect(c().controls.disabledReason).toBe(
+			t("mobile.session.outbox.composer_armed"),
+		);
+		expect(c().draft).toBe("second");
+	});
+
+	it("sends it as a NORMAL send after the first is acknowledged: a distinct id, never overlapping", async () => {
+		const { open, all, gauge } = await firstInFlight();
+		await act(async () => c().send());
+		await act(async () => open[0]?.resolve(ACK));
+		await settle();
+		expect(all.map((body) => body.text)).toEqual(["first", "second"]);
+		expect(all[1]?.command_id).not.toBe(all[0]?.command_id);
+		expect(all[1]?.op).toBe("prompt");
+		expect(gauge.max).toBe(1);
+		await act(async () => open[1]?.resolve(ACK));
+		await settle();
+		expect(c().controls.armed).toBe(false);
+		expect(all).toHaveLength(2);
+	});
+
+	it("never sends the second after the first is REFUSED; the text stays, no line", async () => {
+		const { open, all } = await firstInFlight();
+		await act(async () => c().send());
+		await act(async () =>
+			open[0]?.reject(
+				new RelayError("rejected", "prompt text is empty", {
+					status: 422,
+					serverError: "prompt text is empty",
+				}),
+			),
+		);
+		await settle();
+		expect(all).toHaveLength(1);
+		expect(c().controls.armed).toBe(false);
+		expect(c().controls.disabledReason).toBeNull();
+		expect(c().draft).toBe("second");
+	});
+
+	it("pressing again disarms: nothing is sent when the first lands", async () => {
+		const { open, all } = await firstInFlight();
+		await act(async () => c().send());
+		expect(c().controls.armed).toBe(true);
+		await act(async () => c().send());
+		expect(c().controls.armed).toBe(false);
+		await act(async () => open[0]?.resolve(ACK));
+		await settle();
+		expect(all).toHaveLength(1);
+		expect(c().draft).toBe("second");
+	});
+
+	it("editing the text disarms: the edited words are not sent behind the reader's back", async () => {
+		const { open, all } = await firstInFlight();
+		await act(async () => c().send());
+		await act(async () => c().setDraft("second, edited"));
+		expect(c().controls.armed).toBe(false);
+		await act(async () => open[0]?.resolve(ACK));
+		await settle();
+		expect(all).toHaveLength(1);
+		expect(c().draft).toBe("second, edited");
+	});
+
+	it("an ENDED session arms and drains the same way (a waking prompt)", async () => {
+		const { open, all } = await firstInFlight({ ended: true });
+		await act(async () => c().send());
+		expect(c().controls.armed).toBe(true);
+		await act(async () => open[0]?.resolve(ACK));
+		await settle();
+		expect(all.map((body) => [body.op, body.text])).toEqual([
+			["prompt", "first"],
+			["prompt", "second"],
+		]);
+	});
+
+	it("an empty box is not offered the arrow while the first is in flight", async () => {
+		const { client, open } = handClient();
+		await mount({ client, initial: "first" });
+		await act(async () => c().send());
+		await settle();
+		expect(open).toHaveLength(1);
+		expect(c().controls.arm).toBe(false);
+		expect(c().controls.primary.disabled).toBe(true);
 	});
 });

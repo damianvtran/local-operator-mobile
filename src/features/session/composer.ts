@@ -244,6 +244,12 @@ export interface ComposerControls {
 	/** Why the primary is disabled, when the reason is one the reader must be
 	 *  told. `null` when it is disabled for the self-evident reason (no draft). */
 	disabledReason: string | null;
+	/** Pressing the primary ARMS (or disarms) the draft instead of sending it:
+	 *  the outbox's healthy first attempt is in flight and this composer may
+	 *  queue one second message behind it. No id is minted, nothing is written. */
+	arm: boolean;
+	/** The draft is armed; the primary shows it. */
+	armed: boolean;
 	/** The session's health verdict is ENDED. Carried explicitly because the
 	 *  primary stays ENABLED (a send reopens the session), so a reader of these
 	 *  controls cannot infer it from `disabledReason` any more — the composer's
@@ -276,6 +282,13 @@ export interface ComposerControlInput {
 	 *  discarded → a moment. Typed inline so this module stays free of the
 	 *  outbox import. */
 	outboxPhase?: "sending" | "waiting" | "failed" | "discarding" | null;
+	/** This composer may ARM a second message while its first is in flight: the
+	 *  session's own editor only (a child's composer and a reply editor send
+	 *  nothing a queue could safely hold). */
+	queueable?: boolean;
+	/** The draft in front of the reader is armed to go out once the earlier
+	 *  message is acknowledged (`use-composer.ts`). */
+	armed?: boolean;
 	/** The session's health verdict is ENDED (from the dot, not just
 	 *  `projection.ended`): a send REOPENS it, so the primary is NOT disabled
 	 *  for this. Retained in the input because the placeholder and the send-
@@ -353,7 +366,21 @@ export const composerControls = (
 		!visitFenced &&
 		!input.sending &&
 		!blocked;
-	const disabled = !sendReady || !hasContent;
+	/* A second message while the first is in its healthy in-flight attempt
+	 * (`outboxPhase === "sending"`) may be ARMED: outbox.ts keeps ONE send per
+	 * conversation, so arming writes nothing and mints no id; the hook sends it
+	 * as a normal send after the first is acknowledged. Not offered for `waiting`
+	 * / `failed` / `discarding` (those keep their lines), though an already-armed
+	 * draft stays armed through `waiting`. */
+	const arm =
+		input.queueable === true &&
+		outboxPhase === "sending" &&
+		hasContent &&
+		input.connected !== false &&
+		!cached &&
+		!visitFenced;
+	const armed = input.armed === true && hasContent;
+	const disabled = arm ? false : !sendReady || !hasContent;
 	return {
 		primary: {
 			kind: input.streaming ? "steer" : "send",
@@ -361,14 +388,18 @@ export const composerControls = (
 			// different command". The word lives in the accessible label, not on the
 			// face, because a 96 pt "Steer" pill squeezed the field at 320 pt until its
 			// placeholder broke mid-word (captured frame, iphone-se).
-			label: input.sending ? "…" : "↑",
+			label: input.sending && !arm ? "…" : "↑",
 			op,
 			disabled,
-			accessibilityLabel: input.sending
-				? "Sending"
-				: input.streaming
-					? "Steer the running turn"
-					: "Send message",
+			accessibilityLabel: arm
+				? armed
+					? t("mobile.session.outbox.composer_disarm")
+					: t("mobile.session.outbox.composer_arm")
+				: input.sending
+					? "Sending"
+					: input.streaming
+						? "Steer the running turn"
+						: "Send message",
 		},
 		stopVisible: input.streaming && input.connected !== false && !cached,
 		sending: input.sending,
@@ -390,18 +421,22 @@ export const composerControls = (
 		 *  pending row already carries the caption), and only `waiting` / `failed` /
 		 *  `discarding` — a healthy first attempt (`sending`) is silent. */
 		disabledReason:
-			hasContent && outboxPhase === "failed"
-				? t("mobile.session.outbox.composer_stopped")
-				: hasContent && outboxPhase === "discarding"
-					? t("mobile.session.outbox.composer_discarding")
-					: hasContent && outboxPhase === "waiting"
-						? t("mobile.session.outbox.composer_wait")
-						: outboxPhase === null && blocked && !input.ended
-							? composerCopy().retryDisabledHint
-							: hasContent &&
-									(cached || visitFenced || input.connected === false)
-								? healthCopy()["relay.health.reconnecting"]
-								: null,
+			armed && (outboxPhase === "sending" || outboxPhase === null)
+				? t("mobile.session.outbox.composer_armed")
+				: hasContent && outboxPhase === "failed"
+					? t("mobile.session.outbox.composer_stopped")
+					: hasContent && outboxPhase === "discarding"
+						? t("mobile.session.outbox.composer_discarding")
+						: hasContent && outboxPhase === "waiting"
+							? t("mobile.session.outbox.composer_wait")
+							: outboxPhase === null && blocked && !input.ended
+								? composerCopy().retryDisabledHint
+								: hasContent &&
+										(cached || visitFenced || input.connected === false)
+									? healthCopy()["relay.health.reconnecting"]
+									: null,
+		arm,
+		armed,
 		ended: input.ended,
 	};
 };

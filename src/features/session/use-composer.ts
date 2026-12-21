@@ -52,6 +52,7 @@ import {
 	markPendingEchoAccepted,
 	type PaintedEcho,
 	paintPendingEcho,
+	pendingEchoFor,
 	putBackPendingEcho,
 	unpaintPendingEcho,
 	withdrawPendingEcho,
@@ -448,6 +449,30 @@ export const useComposer = (input: {
 		);
 	}, [outboxOwns]);
 	const [sending, setSending] = useState(false);
+	/* ONE armed draft (#549): a second message the reader pressed send on while
+	 * the first was still in its healthy first attempt. It writes nothing and
+	 * mints no id — the text simply stays in the field (so it is also the
+	 * persisted draft: an app kill or a session switch loses nothing) and goes
+	 * out as an ordinary send once the first is acknowledged. The outbox keeps
+	 * its ONE-send-per-conversation rule; there is no queue here. A child's
+	 * composer and a reply editor never arm. */
+	const queueable = child === null && !reply;
+	const [armedDraft, setArmedDraft] = useState<{
+		slot: string;
+		text: string;
+		images: PromptImage[];
+	} | null>(null);
+	/* Derived, so editing, switching or discarding disarms in the same render the
+	 * words change: no stale armed state can ever send different text. */
+	const armed =
+		queueable &&
+		armedDraft !== null &&
+		armedDraft.slot === slot &&
+		acknowledgedCurrentDraft(armedDraft, { text: draft, images });
+	/* The command id of the first send, remembered while it is in flight so the
+	 * drain can tell "acknowledged" from "refused / discarded" once the outbox
+	 * entry is gone. */
+	const inflightId = useRef<string | null>(null);
 	/* Bumped where a send is ADMITTED and nowhere else — see the prop's doc. */
 	const [sendMark, setSendMark] = useState(0);
 	// A captured Send is spent at admission, including the gap before React
@@ -1162,6 +1187,23 @@ export const useComposer = (input: {
 			setNotice(healthCopy()["relay.health.reconnecting"]);
 			return;
 		}
+		/* The first send is in its healthy in-flight attempt: this press arms (or
+		 * disarms) the draft rather than starting a second, differently keyed send
+		 * (outbox.ts: one send per conversation). `composerControls.arm` is the
+		 * same condition. */
+		if (
+			queueable &&
+			outboxEntry?.phase === "sending" &&
+			endpoints !== null &&
+			(draftRef.current.trim().length > 0 || imagesRef.current.length > 0)
+		) {
+			setArmedDraft(
+				armed
+					? null
+					: { slot, text: draftRef.current, images: imagesRef.current },
+			);
+			return;
+		}
 		/* A child's op never reaches the wire (`child_input` does); it picks the
 		 * pending row's box and caption: a live child is always mid-turn, so the
 		 * message is a steer; a settled one is being resumed, which is a prompt. */
@@ -1173,7 +1215,40 @@ export const useComposer = (input: {
 					? "steer"
 					: "prompt",
 		);
-	}, [runSend, streaming, ended, cached, awaitingVisit, canActOnVisit]);
+	}, [
+		runSend,
+		streaming,
+		ended,
+		cached,
+		awaitingVisit,
+		canActOnVisit,
+		queueable,
+		outboxEntry,
+		endpoints,
+		armed,
+		slot,
+	]);
+
+	/* The drain is keyed on STATE, not on a promise: the outbox's entry is gone,
+	 * no envelope is retained, the first send is not mid-flight in this hook, and
+	 * the draft is still exactly what was armed. Only an ACKNOWLEDGED first send
+	 * releases it (its pending row is `accepted`); a refused, failed or discarded
+	 * one disarms and leaves the text in the field, because sending after a
+	 * refusal would repeat the failure. Fresh command id, op re-chosen from the
+	 * current streaming state — it is a normal send. */
+	useEffect(() => {
+		if (outboxEntry?.commandId) inflightId.current = outboxEntry.commandId;
+		if (armedDraft === null) return;
+		if (!armed) {
+			setArmedDraft(null);
+			return;
+		}
+		if (outboxEntry !== null || sending || retained !== null) return;
+		const id = inflightId.current;
+		const echo = id === null ? undefined : pendingEchoFor(slot, id);
+		setArmedDraft(null);
+		if (echo?.accepted === true && echo.failure === undefined) send();
+	}, [armedDraft, armed, outboxEntry, sending, retained, slot, send]);
 
 	/* Send-now (↑): fires once, on the render whose draft IS the joined text the
 	 * take produced. If the send is refused (offline, held visit, a reply card) the
@@ -1633,6 +1708,8 @@ export const useComposer = (input: {
 				clearBlocked: attaching || (sending && !slashSending),
 				envelopePending: retained !== null,
 				outboxPhase: outboxEntry?.phase ?? null,
+				queueable,
+				armed,
 				ended,
 			}),
 		[
@@ -1646,6 +1723,8 @@ export const useComposer = (input: {
 			attaching,
 			retained,
 			outboxEntry,
+			queueable,
+			armed,
 			ended,
 			endpoints,
 			cached,

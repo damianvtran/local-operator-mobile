@@ -1296,6 +1296,9 @@ export type CatalogueKey =
 	| "mobile.session.live_team.waiting"
 	| "mobile.session.not_connected.headline"
 	| "mobile.session.not_connected.next"
+	| "mobile.session.outbox.composer_arm"
+	| "mobile.session.outbox.composer_armed"
+	| "mobile.session.outbox.composer_disarm"
 	| "mobile.session.outbox.composer_discarding"
 	| "mobile.session.outbox.composer_stopped"
 	| "mobile.session.outbox.composer_wait"
@@ -3056,6 +3059,9 @@ export type NoParamKey =
 	| "mobile.session.live_team.waiting"
 	| "mobile.session.not_connected.headline"
 	| "mobile.session.not_connected.next"
+	| "mobile.session.outbox.composer_arm"
+	| "mobile.session.outbox.composer_armed"
+	| "mobile.session.outbox.composer_disarm"
 	| "mobile.session.outbox.composer_discarding"
 	| "mobile.session.outbox.composer_stopped"
 	| "mobile.session.outbox.composer_wait"
@@ -4900,6 +4906,9 @@ export type MessageParams = {
 	"mobile.session.live_team.waiting": NoParams;
 	"mobile.session.not_connected.headline": NoParams;
 	"mobile.session.not_connected.next": NoParams;
+	"mobile.session.outbox.composer_arm": NoParams;
+	"mobile.session.outbox.composer_armed": NoParams;
+	"mobile.session.outbox.composer_disarm": NoParams;
 	"mobile.session.outbox.composer_discarding": NoParams;
 	"mobile.session.outbox.composer_stopped": NoParams;
 	"mobile.session.outbox.composer_wait": NoParams;
@@ -6917,6 +6926,9 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.session.live_team.waiting": "Waiting for the conversation to report the new team…",
 	"mobile.session.not_connected.headline": "This session is not connected yet.",
 	"mobile.session.not_connected.next": "Open it from the session list once a computer is connected.",
+	"mobile.session.outbox.composer_arm": "Send when the earlier message is delivered",
+	"mobile.session.outbox.composer_armed": "Will send when your earlier message is delivered.",
+	"mobile.session.outbox.composer_disarm": "Cancel the queued send",
 	"mobile.session.outbox.composer_discarding": "Discarding your earlier message. You can send this one in a moment.",
 	"mobile.session.outbox.composer_stopped": "Your earlier message stopped sending. Retry or discard it above to send this one.",
 	"mobile.session.outbox.composer_wait": "Your earlier message is still sending. You can send this one once it’s delivered.",
@@ -8919,6 +8931,9 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.session.live_team.waiting": { role: "meta", note: "The owner replied, but its live stream has yet to report the selected team." },
 	"mobile.session.not_connected.headline": { role: "status", note: "Empty-state headline on a session screen opened with no computer connected. Sentence with a final full stop." },
 	"mobile.session.not_connected.next": { role: "help", note: "Empty-state follow-up telling the user how to reach the session once a computer is connected. One sentence." },
+	"mobile.session.outbox.composer_arm": { role: "button", note: "Screen-reader name of the round send button while an earlier message is still being delivered: pressing it queues the text in the box to go out after that one. Not shown visually. Short verb phrase." },
+	"mobile.session.outbox.composer_armed": { role: "help", note: "Quiet line under the text box after the user pressed send while an earlier message in the SAME conversation was still being delivered. The text stays in the box and goes out by itself, as a normal message, once the earlier one is delivered. Editing the text or pressing the button again cancels it. Calm, no urgency; does not promise a time." },
+	"mobile.session.outbox.composer_disarm": { role: "button", note: "Screen-reader name of the round send button once the text in the box is queued to go out after an earlier message: pressing it cancels the queued send and keeps the text in the box. Not shown visually. Short verb phrase." },
 	"mobile.session.outbox.composer_discarding": { role: "help", note: "Shown under the disabled send button for the few seconds after the user discarded an earlier message while the app finishes the attempt that was already under way. Nothing for the user to do; sending unlocks by itself." },
 	"mobile.session.outbox.composer_stopped": { role: "help", note: "Shown under the disabled send button while an earlier message in the SAME conversation has stopped sending and waits for the user (Retry or Discard buttons on that message, above the text box). Must not say the earlier message was definitely not received." },
 	"mobile.session.outbox.composer_wait": { role: "help", note: "Shown under the disabled send button while an earlier message in the SAME conversation is still being delivered in the background. One message per conversation is delivered at a time so they never arrive twice or out of order. Other conversations are unaffected." },
@@ -10935,6 +10950,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.live_team.waiting": "Esperando a que la conversación confirme el nuevo equipo…",
 		"mobile.session.not_connected.headline": "Esta sesión aún no está conectada.",
 		"mobile.session.not_connected.next": "Ábrela desde la lista de sesiones cuando haya una máquina conectada.",
+		"mobile.session.outbox.composer_arm": "Enviar cuando se entregue el mensaje anterior",
+		"mobile.session.outbox.composer_armed": "Se enviará cuando se entregue tu mensaje anterior.",
+		"mobile.session.outbox.composer_disarm": "Cancelar el envío en cola",
 		"mobile.session.outbox.composer_discarding": "Descartando tu mensaje anterior. Podrás enviar este en un momento.",
 		"mobile.session.outbox.composer_stopped": "Tu mensaje anterior dejó de enviarse. Reinténtalo o descártalo arriba para enviar este.",
 		"mobile.session.outbox.composer_wait": "Tu mensaje anterior todavía se está enviando. Podrás enviar este cuando se entregue.",
@@ -12935,6 +12953,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.live_team.waiting": "En attente de la confirmation de la nouvelle équipe…",
 		"mobile.session.not_connected.headline": "Cette session n’est pas encore connectée.",
 		"mobile.session.not_connected.next": "Ouvrez-la depuis la liste des sessions une fois qu’un ordinateur est connecté.",
+		"mobile.session.outbox.composer_arm": "Envoyer une fois le message précédent remis",
+		"mobile.session.outbox.composer_armed": "Sera envoyé une fois votre message précédent remis.",
+		"mobile.session.outbox.composer_disarm": "Annuler l’envoi en attente",
 		"mobile.session.outbox.composer_discarding": "Abandon de votre message précédent. Vous pourrez envoyer celui-ci dans un instant.",
 		"mobile.session.outbox.composer_stopped": "L’envoi de votre message précédent s’est arrêté. Réessayez-le ou abandonnez-le ci-dessus pour envoyer celui-ci.",
 		"mobile.session.outbox.composer_wait": "Votre message précédent est encore en cours d’envoi. Vous pourrez envoyer celui-ci une fois qu’il sera remis.",
@@ -14935,6 +14956,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.live_team.waiting": "बातचीत से नई टीम की पुष्टि का इंतज़ार है…",
 		"mobile.session.not_connected.headline": "यह सत्र अभी कनेक्ट नहीं है।",
 		"mobile.session.not_connected.next": "कंप्यूटर कनेक्ट होने पर इसे सत्रों की सूची से खोलें।",
+		"mobile.session.outbox.composer_arm": "पिछला संदेश पहुंचने पर भेजें",
+		"mobile.session.outbox.composer_armed": "आपका पिछला संदेश पहुंचने पर यह भेजा जाएगा।",
+		"mobile.session.outbox.composer_disarm": "कतार में लगा भेजना रद्द करें",
 		"mobile.session.outbox.composer_discarding": "आपका पिछला संदेश छोड़ा जा रहा है। आप यह संदेश कुछ ही पल में भेज सकेंगे।",
 		"mobile.session.outbox.composer_stopped": "आपका पिछला संदेश भेजना रुक गया है। यह संदेश भेजने के लिए ऊपर उसे दोबारा भेजें या छोड़ें।",
 		"mobile.session.outbox.composer_wait": "आपका पिछला संदेश अभी भेजा जा रहा है। उसके पहुँचने के बाद आप यह संदेश भेज सकेंगे।",
@@ -16935,6 +16959,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.live_team.waiting": "Ожидаем, пока беседа подтвердит новую команду…",
 		"mobile.session.not_connected.headline": "Эта сессия пока не подключена.",
 		"mobile.session.not_connected.next": "После подключения компьютера откройте её в списке сессий.",
+		"mobile.session.outbox.composer_arm": "Отправить после доставки предыдущего сообщения",
+		"mobile.session.outbox.composer_armed": "Будет отправлено, когда предыдущее сообщение будет доставлено.",
+		"mobile.session.outbox.composer_disarm": "Отменить отправку в очереди",
 		"mobile.session.outbox.composer_discarding": "Предыдущее сообщение отбрасывается. Это можно будет отправить через мгновение.",
 		"mobile.session.outbox.composer_stopped": "Предыдущее сообщение перестало отправляться. Повторите или отбросьте его выше, чтобы отправить это.",
 		"mobile.session.outbox.composer_wait": "Предыдущее сообщение ещё отправляется. Это можно будет отправить, когда оно будет доставлено.",
@@ -18935,6 +18962,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.live_team.waiting": "گفتگو سے نئی ٹیم کی تصدیق کا انتظار ہے…",
 		"mobile.session.not_connected.headline": "یہ سیشن ابھی منسلک نہیں ہے۔",
 		"mobile.session.not_connected.next": "کمپیوٹر منسلک ہونے کے بعد اسے سیشن کی فہرست سے کھولیں۔",
+		"mobile.session.outbox.composer_arm": "پچھلا پیغام پہنچنے پر بھیجیں",
+		"mobile.session.outbox.composer_armed": "آپ کا پچھلا پیغام پہنچنے پر یہ بھیجا جائے گا۔",
+		"mobile.session.outbox.composer_disarm": "قطار میں لگا ہوا بھیجنا منسوخ کریں",
 		"mobile.session.outbox.composer_discarding": "آپ کا پچھلا پیغام چھوڑا جا رہا ہے۔ آپ یہ پیغام کچھ ہی لمحے میں بھیج سکیں گے۔",
 		"mobile.session.outbox.composer_stopped": "آپ کا پچھلا پیغام بھیجنا رک گیا ہے۔ یہ پیغام بھیجنے کے لیے اوپر اسے دوبارہ بھیجیں یا چھوڑ دیں۔",
 		"mobile.session.outbox.composer_wait": "آپ کا پچھلا پیغام ابھی بھیجا جا رہا ہے۔ اس کے پہنچنے کے بعد آپ یہ پیغام بھیج سکیں گے۔",
@@ -20935,6 +20965,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.live_team.waiting": "Đang chờ cuộc trò chuyện xác nhận nhóm mới…",
 		"mobile.session.not_connected.headline": "Phiên này chưa được kết nối.",
 		"mobile.session.not_connected.next": "Sau khi kết nối máy tính, mở lại từ danh sách phiên.",
+		"mobile.session.outbox.composer_arm": "Gửi khi tin nhắn trước được chuyển đi",
+		"mobile.session.outbox.composer_armed": "Sẽ gửi khi tin nhắn trước của bạn được chuyển đi.",
+		"mobile.session.outbox.composer_disarm": "Hủy lượt gửi đang chờ",
 		"mobile.session.outbox.composer_discarding": "Đang bỏ tin nhắn trước của bạn. Bạn có thể gửi tin này trong giây lát.",
 		"mobile.session.outbox.composer_stopped": "Tin nhắn trước của bạn đã ngừng gửi. Hãy thử lại hoặc bỏ tin đó ở trên để gửi tin này.",
 		"mobile.session.outbox.composer_wait": "Tin nhắn trước của bạn vẫn đang được gửi. Bạn có thể gửi tin này sau khi tin trước đến nơi.",
@@ -22935,6 +22968,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.session.live_team.waiting": "正在等待会话确认新团队…",
 		"mobile.session.not_connected.headline": "此会话尚未连接。",
 		"mobile.session.not_connected.next": "连接电脑后，从会话列表中打开此会话。",
+		"mobile.session.outbox.composer_arm": "上一条消息送达后发送",
+		"mobile.session.outbox.composer_armed": "上一条消息送达后将自动发送。",
+		"mobile.session.outbox.composer_disarm": "取消排队发送",
 		"mobile.session.outbox.composer_discarding": "正在放弃上一条消息。稍后即可发送这一条。",
 		"mobile.session.outbox.composer_stopped": "上一条消息已停止发送。请在上方重试或放弃它，再发送这一条。",
 		"mobile.session.outbox.composer_wait": "上一条消息仍在发送。送达后即可发送这一条。",
