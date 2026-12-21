@@ -78,8 +78,15 @@ const send = () => act(async () => composer.onSend());
 const lost = async () => {
 	throw new Error("ack lost");
 };
+/* A definitive refusal: a bare `409 session not connected` is the relay's
+ * writerless window and is retried quietly (#549), so the fixture carries the
+ * `code` a real refusal does (`errors.ts` keeps a coded 409 on the default
+ * clear path). */
 const conflict = () =>
-	Response.json({ error: "session not connected" }, { status: 409 });
+	Response.json(
+		{ error: "session not connected", code: "child_not_live" },
+		{ status: 409 },
+	);
 const accepted = async () => Response.json({ ok: true, detail: "accepted" });
 
 beforeEach(async () => {
