@@ -17,7 +17,7 @@
 import { describe, expect, it } from "vitest";
 
 import { fixtureText, loadFixture } from "../../testing/fixtures";
-import { wafRetryAfterMs } from "../errors";
+import { isWriterlessConflict, wafRetryAfterMs } from "../errors";
 import {
 	GATEWAY_REASONS,
 	isRelayMissing,
@@ -338,6 +338,23 @@ describe("409 `session not connected` is the relay's writerless window, not a re
 		const error = relayErrorFromResponse(facts(409, {}, body));
 		expect(error.envelope).toBe("clear");
 		expect(error.retry).toBe("never");
+	});
+
+	it("names exactly that cause for the outbox's short retry bound", () => {
+		const bare = relayErrorFromResponse(
+			facts(409, {}, '{"error":"session not connected"}'),
+		);
+		const coded = relayErrorFromResponse(
+			facts(
+				409,
+				{},
+				'{"error":"session not connected","code":"child_not_live"}',
+			),
+		);
+		const timeout = relayErrorFromResponse(facts(504, {}, ""));
+		expect(isWriterlessConflict(bare)).toBe(true);
+		expect(isWriterlessConflict(coded)).toBe(false);
+		expect(isWriterlessConflict(timeout)).toBe(false);
 	});
 
 	it("does not reclassify the same sentence on another status", () => {
