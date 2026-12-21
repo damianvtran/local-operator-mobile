@@ -136,7 +136,7 @@
 	"mobile.session.outbox.composer_discarding": "Abandon de votre message précédent. Vous pourrez envoyer celui-ci dans un instant.",
 	"mobile.session.outbox.composer_armed": "Sera envoyé une fois votre message précédent remis.",
 	"mobile.session.outbox.composer_arm": "Envoyer une fois le message précédent remis",
-	"mobile.session.outbox.composer_disarm": "Annuler l’envoi en attente",
+	"mobile.session.outbox.composer_disarm": "Annuler l’envoi en file d’attente",
 	"mobile.session.sheet_title.attach": "Ajouter une image",
 	"mobile.session.image_gallery.open": "Ouvrir l’image",
 	"mobile.session.image_gallery.viewer": "Visionneuse d’images",
