@@ -444,20 +444,17 @@ describe("Voice Lock resting outcomes and degraded warning line (RFC §10.1)", (
 				intent: "edit",
 			}),
 		).toBe("Voice Lock couldn’t verify — inserted without filtering");
-		const shortClip = step(transcribing, {
+		const notice = t("mobile.composer_input.voice.degraded_not_ready");
+		const notReady = step(transcribing, {
 			type: "settle",
 			outcome: "added-degraded",
-			degradedWarning: "Short clip — inserted without Voice Lock",
+			degradedWarning: notice,
 		}).state;
-		expect(dictationWarningLine(shortClip)).toBe(
-			"Short clip — inserted without Voice Lock",
-		);
-		expect(dictationStatusLine(shortClip)).toBe(
-			"Short clip — inserted without Voice Lock",
-		);
-		expect(step(shortClip, { type: "expire" }).state).toBe(shortClip);
-		expect(step(shortClip, { type: "edit" }).state).toEqual(IDLE_DICTATION);
-		expect(step(shortClip, { type: "send" }).state).toEqual(IDLE_DICTATION);
+		expect(dictationWarningLine(notReady)).toBe(notice);
+		expect(dictationStatusLine(notReady)).toBe(notice);
+		expect(step(notReady, { type: "expire" }).state).toBe(notReady);
+		expect(step(notReady, { type: "edit" }).state).toEqual(IDLE_DICTATION);
+		expect(step(notReady, { type: "send" }).state).toEqual(IDLE_DICTATION);
 		// Blank or non-degraded warning strings never override or leak.
 		const blankWarning = step(transcribing, {
 			type: "settle",
@@ -526,9 +523,9 @@ describe("Voice Lock resting outcomes and degraded warning line (RFC §10.1)", (
 					outcome: null,
 					intent: "edit",
 					degraded: true,
-					degradedWarning: "Short clip — inserted without Voice Lock",
+					degradedWarning: notice,
 				}),
-			).toBe("Short clip — inserted without Voice Lock");
+			).toBe(notice);
 		}
 		for (const state of [
 			IDLE_DICTATION,

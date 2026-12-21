@@ -109,9 +109,8 @@ export interface DictationState {
 	 *  the only "nothing to say" and is reserved for a resting machine with no
 	 *  outcome. */
 	status: string;
-	/** Visible warning banner copy for Voice Lock `degraded_passthrough`, or `null`
-	 *  for every verified/non-degraded state (RFC §10.1). Rendered above the draft
-	 *  field and cleared on the next edit, send, or press. */
+	/** Voice Lock notice above the draft, cleared on the next edit, send or
+	 *  press. Short-clip passthrough is quiet but still draft-only. */
 	warning: string | null;
 	/** The recording meter's live history, oldest first, each a `[0, 1]` bar height.
 	 *  Read by the meter component alone (through `useSyncExternalStore`), never by
@@ -173,9 +172,8 @@ export interface DictationInput {
 	/** A sentence to show on the composer's error line. Empty and Voice Lock
 	 *  filtered-empty transcripts are the machine's own outcome line, not errors. */
 	onError: (sentence: string) => void;
-	/** Invoked BEFORE `onTranscript` when Voice Lock returns attended
-	 *  `degraded_passthrough` so callers can observe/announce the warning before
-	 *  unfiltered text lands in the draft (RFC §10.1). */
+	/** Invoked BEFORE `onTranscript` when a Voice Lock warning needs to be
+	 *  announced. Routine short-clip passthrough has no warning. */
 	onDegradedWarning?: (sentence: string) => void;
 	/** A `401` was raised by the transport: the shared reload rule is the caller's. */
 	onUnauthorized?: (error: unknown) => void;
@@ -274,7 +272,8 @@ export const useDictation = (
 	const takeStartedAtRef = useRef(0);
 	const takeEpochRef = useRef(0);
 	const takeSeqRef = useRef(0);
-	const takeSawDegradedRef = useRef(false);
+	// De-duplicate visible notices only; the coordinator owns Send eligibility.
+	const takeWarnedRef = useRef(false);
 	const takeUnauthorizedHandledRef = useRef(false);
 	/* Bumped by every cancel/send and by every new attempt. An async continuation
 	 * that finds its run superseded drops its result — the guard that makes "the
@@ -522,30 +521,25 @@ export const useDictation = (
 					if (result.kind === "completed") {
 						setSilenceSkippedSecs(result.silenceSkippedSecs);
 						setChunksCompleted(result.chunksCompleted);
-						if (
-							result.degradedWarning !== undefined ||
-							takeSawDegradedRef.current
-						) {
-							/* RFC §10.1: unfiltered degraded text is NEVER auto-sent. */
+						if (result.degradedWarning !== undefined) {
 							dispatch({
 								type: "settle",
 								outcome: "added-degraded",
 								degradedWarning: result.degradedWarning,
 							});
-							if (
-								result.degradedWarning !== undefined &&
-								!takeSawDegradedRef.current
-							) {
+							if (!takeWarnedRef.current) {
 								onDegradedWarningRef.current?.(result.degradedWarning);
 							}
 							haptic("light");
-						} else if (wantsSend) {
+						} else if (wantsSend && !result.draftOnly) {
 							dispatch({ type: "settle", outcome: null });
 							onTranscriptRef.current("", result.lastPath, "send");
 						} else {
 							haptic("light");
 							const settled: DictationOutcome =
-								result.backgroundWordsFiltered > 0 ? "added-filtered" : "added";
+								!result.draftOnly && result.backgroundWordsFiltered > 0
+									? "added-filtered"
+									: "added";
 							dispatch({ type: "settle", outcome: settled });
 						}
 					} else if (result.kind === "filtered_empty") {
@@ -635,10 +629,9 @@ export const useDictation = (
 				const wantsSend =
 					snapshotRef.current.intent === "send" && sendsRef.current;
 				if (outcome.kind === "transcript") {
+					const isolation = outcome.speakerIsolation;
 					if (outcome.degradedWarning !== undefined) {
-						/* RFC §10.1: surface the visible warning banner BEFORE inserting
-						 * unfiltered degraded text into the composer draft. Never sent
-						 * unseen: the reader reviews it, whatever button they pressed. */
+						/* Announce a real warning BEFORE inserting unfiltered text. */
 						dispatch({
 							type: "settle",
 							outcome: "added-degraded",
@@ -648,7 +641,7 @@ export const useDictation = (
 						onTranscriptRef.current(outcome.text, outcome.path, "edit");
 						setLanded((n) => n + 1);
 						haptic("light");
-					} else if (wantsSend) {
+					} else if (wantsSend && !isolation?.degraded) {
 						/* Settled to idle BEFORE the handler: the owner's send discards a
 						 * live take (`cancelForSend`), and a take still `transcribing`
 						 * here would be thrown away by the very send it asked for. No
@@ -659,11 +652,11 @@ export const useDictation = (
 						onTranscriptRef.current(outcome.text, outcome.path, "edit");
 						setLanded((n) => n + 1);
 						haptic("light");
-						/* U3: the completion announcement. When Voice Lock filtered out
-						 * background speaker words, note that subtly on the same polite
-						 * row. */
+						/* Even an armed or late Send must land a short passthrough as
+						 * an ordinary edit, without claiming it was filtered. */
 						const settled: DictationOutcome =
-							(outcome.speakerIsolation?.backgroundWordsFiltered ?? 0) > 0
+							!isolation?.degraded &&
+							(isolation?.backgroundWordsFiltered ?? 0) > 0
 								? "added-filtered"
 								: "added";
 						dispatch({ type: "settle", outcome: settled });
@@ -735,7 +728,7 @@ export const useDictation = (
 		}
 		activeRef.current = active;
 		takeStartedAtRef.current = Date.now();
-		takeSawDegradedRef.current = false;
+		takeWarnedRef.current = false;
 		takeUnauthorizedHandledRef.current = false;
 		secondsRef.current = 0;
 		setSeconds(0);
@@ -785,23 +778,20 @@ export const useDictation = (
 						if (epoch !== takeEpochRef.current) return;
 						setSilenceSkippedSecs(stats.silenceSkippedSecs);
 						setChunksCompleted(stats.chunksCompleted);
-						const isDegraded = stats.degradedWarning !== undefined;
-						/* Dispatch degraded state AND notify observers BEFORE appending
-						 * unfiltered text to the draft so the live warning banner appears
-						 * immediately and survives cancel/failure (RFC §10.1, M2). */
+						/* Only visible warnings enter the machine: its degraded state
+						 * announces a generic warning even when no copy was provided. */
+						const warning = stats.degradedWarning;
 						dispatch({
 							type: "session-metrics",
 							silenceSkippedSecs: stats.silenceSkippedSecs,
 							chunksCompleted: stats.chunksCompleted,
-							...(isDegraded
-								? { degraded: true, degradedWarning: stats.degradedWarning }
+							...(warning !== undefined
+								? { degraded: true, degradedWarning: warning }
 								: null),
 						});
-						if (stats.degradedWarning !== undefined) {
-							if (!takeSawDegradedRef.current) {
-								takeSawDegradedRef.current = true;
-								onDegradedWarningRef.current?.(stats.degradedWarning);
-							}
+						if (warning !== undefined && !takeWarnedRef.current) {
+							takeWarnedRef.current = true;
+							onDegradedWarningRef.current?.(warning);
 						}
 						/* Intermediate chunks NEVER auto-send — always land as edit! */
 						onTranscriptRef.current(text, path, "edit");
@@ -878,9 +868,7 @@ export const useDictation = (
 						if (wasPhase !== "transcribing" && liveCoordinator !== null) {
 							void liveCoordinator.cancel();
 						}
-						/* Settles any live phase to `idle` (`outcome: null`, preserving
-						 * `added-degraded` if unfiltered text already landed) while
-						 * keeping already-appended draft text intact (B2). */
+						/* Keep any visible warning and already-appended draft text. */
 						dispatch({ type: "cancel" });
 						onErrorRef.current(sentence);
 					},

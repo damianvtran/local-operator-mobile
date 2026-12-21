@@ -117,8 +117,8 @@ export type TranscribeOutcome =
 			path: string;
 			/** Present only when the response carried `speaker_isolation` metadata. */
 			speakerIsolation?: SpeakerIsolationMetadata;
-			/** Present ONLY on attended `degraded_passthrough`; the composer MUST
-			 *  surface this visible warning banner before inserting `text` (RFC §10.1). */
+			/** Optional notice before insertion. Send eligibility comes from
+			 *  `speakerIsolation.degraded`, never from the presence of copy. */
 			degradedWarning?: string;
 	  }
 	/** A landed but blank transcript: the design's one non-alarming sentence. */
@@ -210,15 +210,15 @@ interface RawSpeakerIsolation {
  *  stored or reflected into UI copy. */
 const DEGRADED_REASON_PATTERN = /^[a-z0-9_]{1,64}$/;
 
-/** Map a validated `degraded_reason` token to calm, user-facing notice copy.
- *  Never reflects raw upstream tokens (S-5) and ALWAYS returns a non-empty
- *  string so every `degraded_passthrough` enters the pre-insertion warning
- *  path before transcript insertion (S-4). */
-function degradedWarningForReason(reason: string | undefined): string {
+/** Only the two known short-clip fallbacks are routine. Missing, malformed
+ *  and future reasons still warn without reflecting upstream text (S-5). */
+function degradedWarningForReason(
+	reason: string | undefined,
+): string | undefined {
 	switch (reason) {
 		case "insufficient_audio":
 		case "low_confidence_short_audio":
-			return t("mobile.composer_input.voice.degraded_short_clip");
+			return undefined;
 		case "profile_not_found":
 		case "profile_recalibration_required":
 		case "personal_auth_required":
@@ -377,6 +377,7 @@ function successOutcome(bodyText: string): TranscribeOutcome {
 		isolation.outcome === "degraded_passthrough"
 	) {
 		if (text.trim() === "") return { kind: "empty" };
+		const degradedWarning = degradedWarningForReason(isolation.degradedReason);
 		return {
 			kind: "transcript",
 			text,
@@ -391,7 +392,7 @@ function successOutcome(bodyText: string): TranscribeOutcome {
 					? { degradedReason: isolation.degradedReason }
 					: {}),
 			},
-			degradedWarning: degradedWarningForReason(isolation.degradedReason),
+			...(degradedWarning !== undefined ? { degradedWarning } : {}),
 		};
 	}
 

@@ -76,20 +76,17 @@ export interface DictationSnapshot {
 	/** The resting sentence, once the machine is idle again. */
 	outcome: DictationOutcome | null;
 	intent: DictationIntent;
-	/** Reason-specific notice copy for `added-degraded` (or live degraded
-	 *  chunked sessions, e.g. short clip vs. profile not ready vs. verifier
-	 *  unavailable). Omitted for every other state; falls back to the localized
-	 *  `degraded_unverified` notice. */
+	/** Reason-specific notice copy for `added-degraded` or a live warning.
+	 *  Missing copy here falls back to the localized `degraded_unverified`
+	 *  notice; routine short clips use the ordinary `added` outcome instead. */
 	degradedWarning?: string;
 	/** Optional cumulative seconds of silence skipped by server-side VAD during a
 	 *  chunked session. Absent on single-shot takes and resting snapshots. */
 	silenceSkippedSecs?: number;
 	/** Optional count of chunk uploads settled during a chunked session. */
 	chunksCompleted?: number;
-	/** True once any settled chunk in a live take triggered Voice Lock attended
-	 *  `degraded_passthrough`, so the visible warning banner surfaces immediately
-	 *  while still live (`recording`/`paused`) and survives cancel/failure after
-	 *  unfiltered text already landed in the draft (RFC §10.1). */
+	/** A live chunk triggered a visible warning that survives cancel/failure.
+	 *  Presentation only: the coordinator tracks draft-only text separately. */
 	degraded?: boolean;
 }
 
@@ -369,9 +366,8 @@ export function reduceDictation(
 			/* No request on this path, ever: a recording is discarded, and a
 			 * transcription already on the wire is aborted rather than awaited. The
 			 * cancelled outcome is normally `null` (the reader's own discard needs
-			 * no announcement), EXCEPT when unfiltered `degraded_passthrough` text
-			 * already landed in the draft during an earlier chunk — the warning
-			 * banner must stay visible until the reader edits or sends (RFC §10.1). */
+			 * no announcement), EXCEPT when an earlier chunk already showed a
+			 * warning that must stay visible until the reader edits or sends. */
 			const warning =
 				state.degraded &&
 				state.degradedWarning !== undefined &&
@@ -495,9 +491,8 @@ const resolvedDegradedWarning = (state: DictationSnapshot): string =>
 		: t("mobile.composer_input.voice.degraded_unverified");
 
 /**
- * The visible warning banner line for a degraded Voice Lock passthrough, or
- * `null` for every other state. Rendered above the composer draft field so an
- * unfiltered dictation never blends in with verified transcripts (RFC §10.1).
+ * Visible Voice Lock notice above the composer draft, or `null` when the
+ * response needs no warning (including short-clip passthrough).
  */
 export const dictationWarningLine = (
 	state: DictationSnapshot,
