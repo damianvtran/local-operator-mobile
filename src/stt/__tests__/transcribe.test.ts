@@ -305,16 +305,8 @@ describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
 		).toBe(false);
 	});
 
-	it("maps validated degraded_reason tokens to calm non-empty degradedWarning copy (S-4, S-5)", () => {
+	it("warns for profile, unavailable and unknown degraded_reason tokens without reflecting them (S-5)", () => {
 		const cases: Array<[string, string]> = [
-			[
-				"insufficient_audio",
-				t("mobile.composer_input.voice.degraded_short_clip"),
-			],
-			[
-				"low_confidence_short_audio",
-				t("mobile.composer_input.voice.degraded_short_clip"),
-			],
 			[
 				"profile_not_found",
 				t("mobile.composer_input.voice.degraded_not_ready"),
@@ -498,37 +490,40 @@ describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
 		).toBe(false);
 	});
 
-	it("preserves backgroundWordsFiltered > 0 on degraded_passthrough", () => {
-		const outcome = transcribeOutcome(
-			200,
-			JSON.stringify({
+	it.each(["insufficient_audio", "low_confidence_short_audio"])(
+		"keeps the degradation metadata but omits the warning for %s",
+		(reason) => {
+			const outcome = transcribeOutcome(
+				200,
+				JSON.stringify({
+					text: "short command",
+					path: "provider_stt_radient",
+					speaker_isolation: {
+						applied: false,
+						mode: "voiceprint",
+						outcome: "degraded_passthrough",
+						degraded: true,
+						degraded_reason: reason,
+						background_words_filtered: 6,
+					},
+				}),
+			);
+			expect(outcome).toEqual({
+				kind: "transcript",
 				text: "short command",
 				path: "provider_stt_radient",
-				speaker_isolation: {
+				speakerIsolation: {
 					applied: false,
 					mode: "voiceprint",
 					outcome: "degraded_passthrough",
 					degraded: true,
-					degraded_reason: "low_confidence_short_audio",
-					background_words_filtered: 6,
+					backgroundWordsFiltered: 6,
+					degradedReason: reason,
 				},
-			}),
-		);
-		expect(outcome).toEqual({
-			kind: "transcript",
-			text: "short command",
-			path: "provider_stt_radient",
-			speakerIsolation: {
-				applied: false,
-				mode: "voiceprint",
-				outcome: "degraded_passthrough",
-				degraded: true,
-				backgroundWordsFiltered: 6,
-				degradedReason: "low_confidence_short_audio",
-			},
-			degradedWarning: t("mobile.composer_input.voice.degraded_short_clip"),
-		});
-	});
+			});
+			expect(outcome).not.toHaveProperty("degradedWarning");
+		},
+	);
 
 	it("returns empty on degraded_passthrough when text is blank", () => {
 		expect(
@@ -615,11 +610,9 @@ describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
 	it("resolves degradedWarning from the active locale at call time", () => {
 		setLocaleSource(() => "fr");
 		try {
-			const cases: Array<[string | undefined, string]> = [
-				[
-					"low_confidence_short_audio",
-					t("mobile.composer_input.voice.degraded_short_clip"),
-				],
+			const cases: Array<[string | undefined, string | undefined]> = [
+				["insufficient_audio", undefined],
+				["low_confidence_short_audio", undefined],
 				[
 					"profile_not_found",
 					t("mobile.composer_input.voice.degraded_not_ready"),
@@ -652,7 +645,7 @@ describe("Voice Lock speaker_isolation parsing and fail-closed errors", () => {
 					outcome.kind === "transcript" ? outcome.degradedWarning : undefined,
 					degradedReason ?? "absent",
 				).toBe(expected);
-				expect(expected).toContain("inséré sans");
+				if (expected !== undefined) expect(expected).toContain("inséré sans");
 			}
 		} finally {
 			resetLocaleSource();

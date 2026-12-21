@@ -412,7 +412,16 @@ describe("send now (↑): stop, transcribe and send as one message", () => {
 		const { client, commands, transcribe } = fakeClient();
 		const response = Promise.withResolvers<void>();
 		transcribe.wait = response.promise;
-		transcribe.body = JSON.stringify({ text: "late words", path: "x" });
+		transcribe.body = JSON.stringify({
+			text: "late words",
+			path: "x",
+			speaker_isolation: {
+				applied: true,
+				mode: "voiceprint",
+				outcome: "matched",
+				degraded: false,
+			},
+		});
 		stub();
 		await mount(client);
 		await record();
@@ -470,34 +479,46 @@ describe("send now (↑): stop, transcribe and send as one message", () => {
 		expect(c().draft).toBe("keep me");
 	});
 
-	it("never auto-sends Voice Lock's unfiltered passthrough: it lands as an edit", async () => {
-		const { client, commands, transcribe } = fakeClient();
-		transcribe.body = JSON.stringify({
-			text: "unfiltered note",
-			path: "x",
-			speaker_isolation: {
-				applied: false,
-				mode: "voiceprint",
-				outcome: "degraded_passthrough",
-				degraded: true,
-				degraded_reason: "low_confidence_short_audio",
-				background_words_filtered: 0,
-			},
-		});
-		stub();
-		await mount(client);
-		await record();
-		await act(async () => c().voice.finishAndSend());
-		await settle();
-		expect(commands).toHaveLength(0);
-		expect(c().draft).toBe("unfiltered note");
-		expect(c().voice.warning).toBe(
-			t("mobile.composer_input.voice.degraded_short_clip"),
-		);
-		/* Words did land in the draft (for review), so they flash and tick. */
-		expect(c().voice.landedCount).toBe(1);
-		expect(haptics.haptic).toHaveBeenCalledExactlyOnceWith("light");
-	});
+	it.each([false, true])(
+		"quiet short passthrough stays draft-only (late Send: %s)",
+		async (late) => {
+			const { client, commands, transcribe } = fakeClient();
+			const response = Promise.withResolvers<void>();
+			transcribe.wait = response.promise;
+			transcribe.body = JSON.stringify({
+				text: "unfiltered note",
+				path: "x",
+				speaker_isolation: {
+					applied: false,
+					mode: "voiceprint",
+					outcome: "degraded_passthrough",
+					degraded: true,
+					degraded_reason: "low_confidence_short_audio",
+					background_words_filtered: 2,
+				},
+			});
+			stub();
+			await mount(client);
+			await record();
+			if (late) {
+				await act(async () => c().voice.press());
+				expect(c().voice.phase).toBe("transcribing");
+			}
+			await act(async () => c().voice.finishAndSend());
+			expect(c().voice.intent).toBe("send");
+			await act(async () => response.resolve());
+			await settle();
+			expect(commands).toHaveLength(0);
+			expect(c().draft).toBe("unfiltered note");
+			expect(c().hasDictatedText).toBe(true);
+			expect(c().voice.warning).toBeNull();
+			expect(c().voice.outcomeVisible).toBe(false);
+			expect(c().voice.status).toBe(DICTATION_OUTCOME_COPY.added);
+			/* Words did land in the draft (for review), so they flash and tick. */
+			expect(c().voice.landedCount).toBe(1);
+			expect(haptics.haptic).toHaveBeenCalledExactlyOnceWith("light");
+		},
+	);
 
 	it("ticks once for words that land with ✓", async () => {
 		const { client, transcribe } = fakeClient();
@@ -1240,7 +1261,7 @@ describe("Voice Lock dictation outcomes in composer and hook (RFC §10.1)", () =
 	});
 
 	it("handles insufficient_audio as a clean resting status, never an error", async () => {
-		const { client, transcribe } = fakeClient();
+		const { client, commands, transcribe } = fakeClient();
 		transcribe.body = JSON.stringify({
 			text: "",
 			path: "provider_stt_radient",
@@ -1253,11 +1274,15 @@ describe("Voice Lock dictation outcomes in composer and hook (RFC §10.1)", () =
 			},
 		});
 		stubRecorder();
-		await mount(client);
-		await recordAndStop();
-		expect(c().draft).toBe("");
+		await mount(client, "keep me");
+		await act(async () => c().voice.press());
+		await act(async () => c().voice.finishAndSend());
+		await settle();
+		expect(commands).toHaveLength(0);
+		expect(c().draft).toBe("keep me");
 		expect(c().error).toBeNull();
 		expect(c().voice.warning).toBeNull();
+		expect(c().voice.outcomeVisible).toBe(true);
 		expect(c().voice.status).toBe("Speech too short to verify voice");
 	});
 
@@ -1337,7 +1362,7 @@ describe("Voice Lock dictation outcomes in composer and hook (RFC §10.1)", () =
 		expect(voice.warning).toBeNull();
 	});
 
-	it("inserts text and announces onDegradedWarning BEFORE onTranscript on short-clip degraded_passthrough", async () => {
+	it("lands short-clip degraded_passthrough without a warning callback, banner or warning announcement", async () => {
 		for (const degradedReason of [
 			"insufficient_audio",
 			"low_confidence_short_audio",
@@ -1375,6 +1400,9 @@ describe("Voice Lock dictation outcomes in composer and hook (RFC §10.1)", () =
 						events.push(`error:${sentence}`);
 					},
 				});
+				// Catch a transient banner or resting line, not just the settled render.
+				if (voice.warning !== null || voice.outcomeVisible)
+					events.push("visible");
 				return null;
 			}
 			await act(async () => root?.render(createElement(ShortClipHookHost)));
@@ -1382,17 +1410,10 @@ describe("Voice Lock dictation outcomes in composer and hook (RFC §10.1)", () =
 			await settle();
 			await act(async () => voice.press());
 			await settle();
-			expect(events, degradedReason).toEqual([
-				`warning:${t("mobile.composer_input.voice.degraded_short_clip")}`,
-				"transcript:yes ship it",
-			]);
+			expect(events, degradedReason).toEqual(["transcript:yes ship it"]);
 			expect(draftText, degradedReason).toBe("yes ship it");
-			expect(voice.warning, degradedReason).toBe(
-				t("mobile.composer_input.voice.degraded_short_clip"),
-			);
-			expect(voice.status, degradedReason).toBe(
-				t("mobile.composer_input.voice.degraded_short_clip"),
-			);
+			expect(voice.warning, degradedReason).toBeNull();
+			expect(voice.status, degradedReason).toBe(DICTATION_OUTCOME_COPY.added);
 			await act(async () => voice.clearOutcome());
 			expect(voice.warning, degradedReason).toBeNull();
 		}
@@ -1864,22 +1885,22 @@ describe("session-backed long voice dictation through useComposer + useDictation
 		]);
 	});
 
-	it("surfaces Voice Lock degraded_passthrough warning immediately while live and preserves it if cancelled after degraded text landed (M2)", async () => {
-		const h = makeSessionClient();
-		h.config.chunkResponses.push({
-			status: 200,
-			text: JSON.stringify({
-				text: "unfiltered chunk zero",
-				path: "provider_stt_radient",
-				speaker_isolation: {
-					applied: false,
-					mode: "voiceprint",
-					outcome: "degraded_passthrough",
-					degraded: true,
-					background_words_filtered: 0,
-				},
-			}),
-		});
+	const short = {
+		applied: false,
+		mode: "voiceprint",
+		outcome: "degraded_passthrough",
+		degraded: true,
+		degraded_reason: "low_confidence_short_audio",
+	};
+	const verified = {
+		applied: true,
+		mode: "voiceprint",
+		outcome: "matched",
+		degraded: false,
+	};
+	const outage = { ...short, degraded_reason: "verifier_unavailable" };
+
+	function stubChunkRecorder() {
 		mic.start = () => ({
 			stop: async () => ({
 				uri: "file:///cache/degraded-live.m4a",
@@ -1890,34 +1911,144 @@ describe("session-backed long voice dictation through useComposer + useDictation
 			cancel: async () => undefined,
 			level: () => 0.4,
 		});
+	}
 
-		await mount(h.client, "", false, LONG_VOICE);
-		await act(async () => c().voice.press());
-		await settle();
+	it.each([
+		{ live: short, final: verified, late: false, sends: false },
+		{ live: verified, final: short, late: true, sends: false },
+		{ live: verified, final: verified, late: false, sends: true },
+	])(
+		"Send with live $live.outcome and final $final.outcome (late: $late)",
+		async ({ live, final, late, sends }) => {
+			const h = makeSessionClient();
+			h.config.chunkResponses.push({
+				status: 200,
+				text: JSON.stringify({ text: "Do it.", speaker_isolation: live }),
+			});
+			const complete = Promise.withResolvers<void>();
+			h.client.completeTranscriptionSession = async () => {
+				await complete.promise;
+				return {
+					status: 200,
+					text: JSON.stringify({ text: "Do it.", speaker_isolation: final }),
+				};
+			};
+			stubChunkRecorder();
+			await mount(h.client, "", false, LONG_VOICE);
+			await act(async () => c().voice.press());
+			await act(async () => c().voice.pause());
+			await settle();
+			expect(c().voice.phase).toBe("paused");
+			expect(c().draft).toBe("Do it.");
+			expect(c().voice.warning).toBeNull();
+			if (late) {
+				await act(async () => c().voice.press());
+				expect(c().voice.phase).toBe("transcribing");
+			}
+			await act(async () => c().voice.finishAndSend());
+			expect(c().voice.intent).toBe("send");
+			expect(h.commands).toHaveLength(0);
+			await act(async () => complete.resolve());
+			await settle();
+			expect(c().voice.phase).toBe("idle");
+			expect(c().voice.warning).toBeNull();
+			expect(c().voice.outcomeVisible).toBe(false);
+			expect(c().voice.status).toBe(sends ? "" : DICTATION_OUTCOME_COPY.added);
+			expect(c().draft).toBe(sends ? "" : "Do it.");
+			expect(h.commands).toHaveLength(sends ? 1 : 0);
+			if (sends) expect(JSON.stringify(h.commands[0])).toContain("Do it.");
+		},
+	);
 
-		// Pause flushes degraded chunk 0 while the take is still live!
-		await act(async () => c().voice.pause());
-		await settle();
-		expect(c().voice.phase).toBe("paused");
-		expect(c().draft).toBe("unfiltered chunk zero");
-		// Warning banner MUST appear immediately while live!
-		expect(c().voice.warning).toBe(
-			t("mobile.composer_input.voice.degraded_unverified"),
-		);
+	it.each([false, true])(
+		"warns once for an outage mixed with a quiet chunk (outage first: %s)",
+		async (first) => {
+			const h = makeSessionClient();
+			h.config.chunkResponses.push(
+				...(first ? [outage, short] : [short, outage]).map(
+					(speaker_isolation, index) => ({
+						status: 200,
+						text: JSON.stringify({ text: `part ${index}`, speaker_isolation }),
+					}),
+				),
+			);
+			const events: string[] = [];
+			let voice!: DictationState;
+			function MixedHost() {
+				voice = useDictation({
+					endpoints: h.client,
+					capabilities: LONG_VOICE,
+					sending: false,
+					sendsOnTranscript: true,
+					onDegradedWarning: (notice) => events.push(notice),
+					onTranscript: (text, _path, intent) =>
+						events.push(`${intent}:${text}`),
+					onError: (message) => events.push(message),
+				});
+				return null;
+			}
+			stubChunkRecorder();
+			await act(async () => root?.render(createElement(MixedHost)));
+			await act(async () => voice.press());
+			await act(async () => voice.pause());
+			await settle();
+			const warning = t("mobile.composer_input.voice.degraded_unverified");
+			expect(voice.warning).toBe(first ? warning : null);
+			await act(async () => voice.resume());
+			await act(async () => voice.finishAndSend());
+			await settle();
+			expect(events).toEqual(
+				first
+					? [warning, "edit:part 0", "edit:part 1"]
+					: ["edit:part 0", warning, "edit:part 1"],
+			);
+			expect(voice.warning).toBe(warning);
+			expect(voice.status).toBe(warning);
+		},
+	);
 
-		// Cancelling the rest of the take must STILL preserve the warning banner
-		// because unfiltered text already landed in the draft!
-		await act(async () => c().voice.cancel());
-		await settle();
-		expect(c().voice.phase).toBe("idle");
-		expect(c().voice.warning).toBe(
-			t("mobile.composer_input.voice.degraded_unverified"),
-		);
+	it.each([undefined, "low_confidence_short_audio"])(
+		"keeps live and cancelled warning policy for a landed chunk (%s)",
+		async (reason) => {
+			const h = makeSessionClient();
+			h.config.chunkResponses.push({
+				status: 200,
+				text: JSON.stringify({
+					text: "unfiltered chunk zero",
+					speaker_isolation: { ...short, degraded_reason: reason },
+				}),
+			});
+			const warning =
+				reason === undefined
+					? t("mobile.composer_input.voice.degraded_unverified")
+					: null;
+			stubChunkRecorder();
 
-		// Editing the draft clears the resting warning banner.
-		await act(async () => c().voice.clearOutcome());
-		expect(c().voice.warning).toBeNull();
-	});
+			await mount(h.client, "", false, LONG_VOICE);
+			await act(async () => c().voice.press());
+			await settle();
+
+			// Pause flushes degraded chunk 0 while the take is still live!
+			await act(async () => c().voice.pause());
+			await settle();
+			expect(c().voice.phase).toBe("paused");
+			expect(c().draft).toBe("unfiltered chunk zero");
+			expect(c().voice.warning).toBe(warning);
+
+			// Cancel retains an existing warning but must never manufacture one.
+			await act(async () => c().voice.cancel());
+			await settle();
+			expect(c().voice.phase).toBe("idle");
+			expect(c().draft).toBe("unfiltered chunk zero");
+			expect(c().voice.warning).toBe(warning);
+			expect(c().voice.status).toBe(warning ?? "");
+			expect(h.commands).toHaveLength(0);
+
+			// Editing the draft clears the resting warning banner.
+			await act(async () => c().voice.clearOutcome());
+			expect(c().voice.warning).toBeNull();
+		},
+	);
 
 	it("exposes provenance-backed hasDictatedText and preserves it across Clear -> Undo (D4)", async () => {
 		const h = makeSessionClient();

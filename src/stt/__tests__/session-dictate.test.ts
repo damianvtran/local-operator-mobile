@@ -154,6 +154,7 @@ describe("ChunkedDictationCoordinator", () => {
 			chunksCompleted: 5,
 			silenceSkippedSecs: 6.5,
 			backgroundWordsFiltered: 0,
+			draftOnly: false,
 		});
 
 		// Strictly sequential: each chunk finishes before the next starts.
@@ -287,6 +288,7 @@ describe("ChunkedDictationCoordinator", () => {
 			chunksCompleted: 3,
 			silenceSkippedSecs: 50, // 30 + 15 (from durationMs on voiced:false) + 5
 			backgroundWordsFiltered: 0,
+			draftOnly: false,
 		});
 		expect(metrics.length).toBeGreaterThanOrEqual(2);
 		expect(h.discarded).toEqual([c0.uri, c1.uri, c2.uri]);
@@ -515,6 +517,80 @@ describe("ChunkedDictationCoordinator", () => {
 		expect(hNoFallback.discarded).toEqual([c0.uri]);
 	});
 
+	const short = {
+		applied: false,
+		mode: "voiceprint",
+		outcome: "degraded_passthrough",
+		degraded: true,
+		degraded_reason: "insufficient_audio",
+		background_words_filtered: 2,
+	};
+
+	it.each([
+		"fallback",
+		"retry",
+		"recovered",
+		"flush",
+		"aggregate",
+		"repeated",
+		"explicit tail",
+	])("keeps a quiet short transcript draft-only through %s", async (source) => {
+		const clip = { text: "Do it.", speaker_isolation: short };
+		const wire = (body: unknown) => ({
+			status: 200,
+			text: JSON.stringify(body),
+		});
+		const h = makeHarness();
+		let attempts = 0;
+		if (source === "fallback") {
+			h.deps.createSession = async () => ({ status: 404, text: "{}" });
+			h.deps.fallbackTranscribe = async () => wire(clip);
+		} else if (source === "retry") {
+			h.deps.appendChunk = async () =>
+				++attempts === 1 ? { status: 502, text: "{}" } : wire(clip);
+		} else if (source === "aggregate" || source === "repeated") {
+			// /complete can supply the first isolation verdict for text already delivered.
+			h.deps.appendChunk = async () => wire({ text: clip.text });
+			h.deps.completeSession = async () =>
+				wire(
+					source === "aggregate"
+						? clip
+						: { chunks: [{ ...clip, chunk_index: 0 }] },
+				);
+		} else {
+			h.deps.appendChunk = async () => wire({ text: "" });
+			h.deps.completeSession = async () =>
+				wire({
+					tail_text: source === "explicit tail" ? clip.text : undefined,
+					chunks: [
+						{ ...clip, chunk_index: 1, is_flush: source !== "recovered" },
+					],
+				});
+		}
+		const emitted: ChunkedSessionStats[] = [];
+		const coordinator = new ChunkedDictationCoordinator({
+			takeId: `short-${source}`,
+			deps: h.deps,
+			retryDelayMs: () => 0,
+			callbacks: { onChunkText: (_, _path, stats) => emitted.push(stats) },
+		});
+		coordinator.enqueueChunk(makeChunk(0));
+		const result = await coordinator.finish();
+		expect(result).toMatchObject({
+			kind: "completed",
+			totalText: clip.text,
+			draftOnly: true,
+			backgroundWordsFiltered: 2,
+		});
+		expect(result).not.toHaveProperty("degradedWarning");
+		expect(emitted.map((stats) => stats.draftOnly)).toEqual([
+			source !== "aggregate" && source !== "repeated",
+		]);
+		expect(emitted[0]?.degradedWarning).toBeUndefined();
+		if (source === "retry") expect(attempts).toBe(2);
+		expect(h.discarded).toEqual([makeChunk(0).uri]);
+	});
+
 	it("propagates Voice Lock degraded_passthrough warning across chunked completion", async () => {
 		const emittedStats: ChunkedSessionStats[] = [];
 		const h = makeHarness({
@@ -545,11 +621,13 @@ describe("ChunkedDictationCoordinator", () => {
 		coordinator.enqueueChunk(makeChunk(0));
 		const result = await coordinator.finish();
 
+		expect(emittedStats[0]?.draftOnly).toBe(true);
 		expect(emittedStats[0]?.degradedWarning).toBe(
 			t("mobile.composer_input.voice.degraded_unverified"),
 		);
 		expect(result.kind).toBe("completed");
 		if (result.kind === "completed") {
+			expect(result.draftOnly).toBe(true);
 			expect(result.degradedWarning).toBe(
 				t("mobile.composer_input.voice.degraded_unverified"),
 			);
@@ -602,6 +680,7 @@ describe("ChunkedDictationCoordinator", () => {
 			chunksCompleted: 2,
 			silenceSkippedSecs: 22.5,
 			backgroundWordsFiltered: 0,
+			draftOnly: false,
 		});
 	});
 
@@ -732,6 +811,7 @@ describe("ChunkedDictationCoordinator", () => {
 			chunksCompleted: 3,
 			silenceSkippedSecs: 30, // 20s + 10s inferred from durationMs
 			backgroundWordsFiltered: 0,
+			draftOnly: false,
 		});
 		expect(h.discarded).toEqual([c0.uri, c1.uri, c2.uri]);
 	});

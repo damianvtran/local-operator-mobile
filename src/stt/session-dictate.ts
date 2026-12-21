@@ -38,6 +38,7 @@ import type { MicrophoneRecording } from "@/stt/recorder";
 import {
 	type FilteredEmptyReason,
 	STT_COPY,
+	type TranscribeOutcome,
 	transcribeOutcome,
 	type VoiceLockErrorCode,
 } from "@/stt/transcribe";
@@ -51,6 +52,8 @@ export interface ChunkedSessionStats {
 	chunksCompleted: number;
 	silenceSkippedSecs: number;
 	backgroundWordsFiltered: number;
+	/** Sticky for the whole take, including short clips with no visible warning. */
+	draftOnly: boolean;
 	degradedWarning?: string;
 }
 
@@ -66,15 +69,11 @@ export type ChunkedStartResult =
 	| { kind: "failed"; sentence: string; code?: VoiceLockErrorCode };
 
 export type ChunkedFinishResult =
-	| {
+	| ({
 			kind: "completed";
 			totalText: string;
 			lastPath: string;
-			chunksCompleted: number;
-			silenceSkippedSecs: number;
-			backgroundWordsFiltered: number;
-			degradedWarning?: string;
-	  }
+	  } & ChunkedSessionStats)
 	| {
 			kind: "empty";
 			chunksCompleted: number;
@@ -381,6 +380,7 @@ export class ChunkedDictationCoordinator {
 	private chunksCompleted = 0;
 	private silenceSkippedSecs = 0;
 	private backgroundWordsFiltered = 0;
+	private draftOnly = false;
 	private degradedWarning: string | undefined = undefined;
 	private filteredEmpty: {
 		reason: FilteredEmptyReason;
@@ -410,6 +410,7 @@ export class ChunkedDictationCoordinator {
 			chunksCompleted: this.chunksCompleted,
 			silenceSkippedSecs: this.silenceSkippedSecs,
 			backgroundWordsFiltered: this.backgroundWordsFiltered,
+			draftOnly: this.draftOnly,
 			...(this.degradedWarning !== undefined
 				? { degradedWarning: this.degradedWarning }
 				: null),
@@ -639,13 +640,7 @@ export class ChunkedDictationCoordinator {
 			this.chunksCompleted += 1;
 			if (outcome.kind === "transcript") {
 				if (outcome.path) this.lastPath = outcome.path;
-				if (outcome.speakerIsolation !== undefined) {
-					this.backgroundWordsFiltered +=
-						outcome.speakerIsolation.backgroundWordsFiltered;
-				}
-				if (outcome.degradedWarning !== undefined) {
-					this.degradedWarning = outcome.degradedWarning;
-				}
+				this.recordIsolation(outcome, "chunk");
 				this.emitTextChunk(outcome.text, outcome.path || this.lastPath);
 			} else if (outcome.kind === "filtered_empty") {
 				this.backgroundWordsFiltered += outcome.backgroundWordsFiltered;
@@ -776,6 +771,29 @@ export class ChunkedDictationCoordinator {
 		return silence;
 	}
 
+	/** Live uploads, rescued chunks and /complete all contribute to the same
+	 *  draft. A later verified or quiet result cannot clear an earlier warning
+	 *  or make unverified words eligible for Send. Summaries and repeated
+	 *  chunks may overlap prior counts, so don't add their counts twice. */
+	private recordIsolation(
+		outcome: Extract<TranscribeOutcome, { kind: "transcript" }>,
+		scope: "chunk" | "summary",
+	): void {
+		const isolation = outcome.speakerIsolation;
+		if (isolation === undefined) return;
+		this.backgroundWordsFiltered =
+			scope === "summary"
+				? Math.max(
+						this.backgroundWordsFiltered,
+						isolation.backgroundWordsFiltered,
+					)
+				: this.backgroundWordsFiltered + isolation.backgroundWordsFiltered;
+		if (isolation.degraded) this.draftOnly = true;
+		if (outcome.degradedWarning !== undefined) {
+			this.degradedWarning = outcome.degradedWarning;
+		}
+	}
+
 	private emitTextChunk(rawText: string, path: string): void {
 		const cleaned = rawText.trim();
 		if (cleaned === "") {
@@ -850,13 +868,7 @@ export class ChunkedDictationCoordinator {
 				return;
 			}
 			if (outcome.kind === "transcript") {
-				if (outcome.speakerIsolation !== undefined) {
-					this.backgroundWordsFiltered +=
-						outcome.speakerIsolation.backgroundWordsFiltered;
-				}
-				if (outcome.degradedWarning !== undefined) {
-					this.degradedWarning = outcome.degradedWarning;
-				}
+				this.recordIsolation(outcome, "chunk");
 				this.emitTextChunk(outcome.text, outcome.path || this.lastPath);
 				return;
 			}
@@ -1057,14 +1069,11 @@ export class ChunkedDictationCoordinator {
 						: null;
 
 		const rawChunks = Array.isArray(record.chunks) ? record.chunks : null;
-		let tailToEmit = "";
+		let tailToEmit = explicitTail?.trim() ?? "";
 
-		if (explicitTail !== null) {
-			tailToEmit = explicitTail.trim();
-		} else if (rawChunks !== null && rawChunks.length > 0) {
-			/* Extract ONLY flush chunks (`is_flush === true`) or chunks whose
-			 * `chunk_index` has not yet been appended during live chunk uploads. */
-			let assembledDelta = "";
+		if (rawChunks !== null && rawChunks.length > 0) {
+			/* An explicit tail or a previously delivered chunk wins for TEXT only.
+			 * /complete may be the first place its isolation verdict appears. */
 			for (const rawEntry of rawChunks) {
 				if (
 					typeof rawEntry !== "object" ||
@@ -1083,7 +1092,7 @@ export class ChunkedDictationCoordinator {
 				const isFlush = entry.is_flush === true;
 				const isUnseen =
 					chunkIdx !== null && !this.appendedChunkIndices.has(chunkIdx);
-				if (!isFlush && !isUnseen) continue;
+				const includeText = explicitTail === null && (isFlush || isUnseen);
 				if (chunkIdx !== null) this.appendedChunkIndices.add(chunkIdx);
 				if (entry.skipped_silence === true || entry.skipped === true) continue;
 
@@ -1104,10 +1113,10 @@ export class ChunkedDictationCoordinator {
 						);
 						return;
 					}
-					if (chunkOutcome.kind === "filtered_empty") {
+					if (includeText && chunkOutcome.kind === "filtered_empty") {
 						this.backgroundWordsFiltered +=
 							chunkOutcome.backgroundWordsFiltered;
-						if (this.emittedText === "" && assembledDelta === "") {
+						if (this.emittedText === "" && tailToEmit === "") {
 							this.filteredEmpty = {
 								reason: chunkOutcome.reason,
 								sentence: chunkOutcome.sentence,
@@ -1116,23 +1125,20 @@ export class ChunkedDictationCoordinator {
 						continue;
 					}
 					if (chunkOutcome.kind === "transcript") {
-						if (chunkOutcome.speakerIsolation !== undefined) {
-							this.backgroundWordsFiltered +=
-								chunkOutcome.speakerIsolation.backgroundWordsFiltered;
-						}
-						if (chunkOutcome.degradedWarning !== undefined) {
-							this.degradedWarning = chunkOutcome.degradedWarning;
-						}
-						assembledDelta = joinDraft(assembledDelta, chunkOutcome.text);
+						this.recordIsolation(
+							chunkOutcome,
+							includeText ? "chunk" : "summary",
+						);
+						if (includeText)
+							tailToEmit = joinDraft(tailToEmit, chunkOutcome.text);
 					}
 					continue;
 				}
-				if (entryText !== "") {
-					assembledDelta = joinDraft(assembledDelta, entryText);
+				if (includeText && entryText !== "") {
+					tailToEmit = joinDraft(tailToEmit, entryText);
 				}
 			}
-			tailToEmit = assembledDelta;
-		} else if (typeof record.text === "string") {
+		} else if (explicitTail === null && typeof record.text === "string") {
 			/* Fallback ONLY when `chunks` is absent/empty: emit full text if zero
 			 * prior chunk text was emitted, or strictly the non-overlapping suffix
 			 * when `record.text` starts with `this.emittedText`. NEVER blindly
@@ -1171,15 +1177,7 @@ export class ChunkedDictationCoordinator {
 				return;
 			}
 			if (outcome.kind === "transcript") {
-				if (outcome.speakerIsolation !== undefined) {
-					this.backgroundWordsFiltered = Math.max(
-						this.backgroundWordsFiltered,
-						outcome.speakerIsolation.backgroundWordsFiltered,
-					);
-				}
-				if (outcome.degradedWarning !== undefined) {
-					this.degradedWarning = outcome.degradedWarning;
-				}
+				this.recordIsolation(outcome, "summary");
 			}
 		}
 
@@ -1196,12 +1194,7 @@ export class ChunkedDictationCoordinator {
 				kind: "completed",
 				totalText: this.emittedText,
 				lastPath: this.lastPath,
-				chunksCompleted: this.chunksCompleted,
-				silenceSkippedSecs: this.silenceSkippedSecs,
-				backgroundWordsFiltered: this.backgroundWordsFiltered,
-				...(this.degradedWarning !== undefined
-					? { degradedWarning: this.degradedWarning }
-					: null),
+				...this.getStats(),
 			};
 		}
 		if (this.filteredEmpty !== null) {

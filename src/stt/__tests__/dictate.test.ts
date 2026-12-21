@@ -11,7 +11,6 @@
 
 import { describe, expect, it } from "vitest";
 
-import { t } from "@/i18n";
 import { RelayError } from "@/relay";
 import { dictate, type TranscribeWireResult } from "@/stt/dictate";
 import type { MicrophoneRecording } from "@/stt/recorder";
@@ -253,7 +252,7 @@ describe("dictate", () => {
 		}
 	});
 
-	it("preserves degradedReason and short-clip degradedWarning while discarding the recording", async () => {
+	it("keeps short-clip degradation metadata without a warning and discards the recording", async () => {
 		const h = harness(async () => ({
 			status: 200,
 			text: JSON.stringify({
@@ -282,8 +281,8 @@ describe("dictate", () => {
 				backgroundWordsFiltered: 3,
 				degradedReason: "insufficient_audio",
 			},
-			degradedWarning: t("mobile.composer_input.voice.degraded_short_clip"),
 		});
+		expect(outcome).not.toHaveProperty("degradedWarning");
 		expect(h.discarded).toBe(1);
 		expect(h.order).toEqual(["transcribe", "discard"]);
 	});
