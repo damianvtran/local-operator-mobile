@@ -7,6 +7,7 @@ import {
 	RECONNECT_BACKOFF_MIN_MS,
 	RECONNECT_DEADLINE_MS,
 } from "@/features/session/connection-view";
+import { healthCopy } from "@/features/session/health-copy";
 import {
 	type DisplayTranscriptEntry,
 	LIVE_INLINE_UI,
@@ -732,7 +733,15 @@ it("retains the editor but cannot abort a different desktop turn before Back see
 		expect(probe.composer().controls.stopVisible).toBe(true);
 		expect(probe.composer().controls.primary.kind).toBe("steer");
 		expect(probe.composer().controls.primary.disabled).toBe(true);
-		expect(probe.composer().controls.disabledReason).toBeNull();
+		// A retained LIVE frame still has no turn authority, but it may carry an
+		// ended session's waking prompt (#549); a steer stays fenced.
+		expect(probe.read(a)?.canActOnVisit(true)).toBe(false);
+		expect(probe.read(a)?.canActOnVisit("ended-prompt")).toBe(true);
+		// A disabled arrow with a draft always says why (#549): same words as the
+		// header dot, never a silent grey.
+		expect(probe.composer().controls.disabledReason).toBe(
+			healthCopy()["relay.health.reconnecting"],
+		);
 		await act(async () => {
 			expect(await probe.composer().stop()).toBe(false);
 			expect(await previousStop()).toBe(false);

@@ -944,6 +944,40 @@ export function relayErrorFromResponse(
 				common,
 			);
 		}
+		case 409: {
+			/* The relay's own link to the runtime was just replaced: the session entry
+			 * has no writer until the redial lands (~5-7 s), and `prompt` and `steer`
+			 * alike answer `409 {"error": "session not connected"}` BEFORE any frame is
+			 * written, so the command id was never admitted and a same-id replay is
+			 * safe. Temporary, so the envelope is kept and the outbox retries on its
+			 * own schedule (`outbox.ts` `retryDelayMs`); a red refusal here made the
+			 * reader retype a message that would have delivered seconds later.
+			 *
+			 * Invariant this relies on: the relay's 409 for THIS sentence is pre-
+			 * admission (`daemon.py` `api_command`, `raise KeyError`). Keyed on the
+			 * exact sentence AND the absence of a `code`: a coded 409 (`child_not_live`,
+			 * an operator challenge, `ask_session_gone`) is a different refusal that
+			 * the reader must see and stays on the default path below. Kind stays
+			 * `rejected` (not `relay-down`) so no connection banner reads it as the
+			 * relay being stopped. */
+			if (code === undefined && SESSION_NOT_CONNECTED.test(serverError ?? "")) {
+				return new RelayError(
+					"rejected",
+					serverError ?? "session not connected",
+					{
+						...common,
+						envelope: "keep",
+						retry: "after-backoff",
+						surface: "none",
+					},
+				);
+			}
+			return new RelayError(
+				"rejected",
+				serverError ?? readableBodyText(text) ?? `unexpected status ${status}`,
+				common,
+			);
+		}
 		case 408:
 		case 504:
 			return new RelayError(
@@ -959,6 +993,9 @@ export function relayErrorFromResponse(
 			);
 	}
 }
+
+/** The relay's answer for a session whose runtime link has no writer right now. */
+const SESSION_NOT_CONNECTED = /session not connected/i;
 
 /** The longest wait a WAF body may ask for and still be believed (1 h). Its
  *  honest values are 300 s and 60 s; anything past this is garbled or hostile,

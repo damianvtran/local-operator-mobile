@@ -287,6 +287,33 @@ export interface ComposerControlInput {
 	clearBlocked?: boolean;
 }
 
+/** What a press-time visit check is asked: `true` a turn action that needs the
+ *  projection (steer), `false` an ordinary send that may precede any frame, and
+ *  `"ended-prompt"` the waking prompt of an ended, live, non-streaming session
+ *  (`endedPromptSendable`), which needs no snapshot. */
+export type VisitMode = boolean | "ended-prompt";
+
+/**
+ * Whether an ENDED conversation may send without waiting for its snapshot.
+ *
+ * Invariant: a send to an ended session is a `prompt` that the relay wakes
+ * (the daemon's prompt-wake path), so what it needs from the screen is only
+ * that the "ended" verdict is LIVE. `cached` is the warm-cache frame
+ * (`runtime.hydrated`), whose verdict can be minutes old: a cached "ended" must
+ * never unlock a send, because the desktop may have resumed the turn since. A
+ * streaming screen is never in this mode (a steer needs the turn's authority).
+ * If a live "ended" is itself stale, the relay answers `422 already streaming`
+ * and `reconciledOp` replays it as a steer under the same id, so the worst case
+ * is a reconciled op, not a lost or duplicated message.
+ * Pinned by `composer-controls.test.ts` (cached+ended fenced, live ended sends,
+ * streaming never).
+ */
+export const endedPromptSendable = (input: {
+	ended: boolean;
+	streaming: boolean;
+	cached?: boolean;
+}): boolean => input.ended && !input.streaming && input.cached !== true;
+
 /**
  * The send / steer / stop morph (`components.md` § 12), in one function.
  *
@@ -317,10 +344,13 @@ export const composerControls = (
 	 *  by the placeholder, not by a dead control. */
 	const cached = input.cached === true;
 	const awaitingVisit = input.awaitingVisit === true;
+	/* `awaitingVisit` fences a send until the snapshot confirms which turn is
+	 * current; an ended, non-streaming, live frame has no turn to confirm. */
+	const visitFenced = awaitingVisit && !endedPromptSendable(input);
 	const sendReady =
 		input.connected !== false &&
 		!cached &&
-		!awaitingVisit &&
+		!visitFenced &&
 		!input.sending &&
 		!blocked;
 	const disabled = !sendReady || !hasContent;
@@ -354,16 +384,22 @@ export const composerControls = (
 		 *  "Reconnecting" the header dot already reads, so the two never disagree
 		 *  and no new copy is minted. Only with a draft — an empty field is the
 		 *  self-evident case, and the hint would sit under every cold open. */
+		/* Invariant: a primary that is disabled while the reader has content always
+		 *  says why, except while its own send is in flight (face `…`, one round
+		 *  trip). Outbox lines need content too (an empty box shows none: the
+		 *  pending row already carries the caption), and only `waiting` / `failed` /
+		 *  `discarding` — a healthy first attempt (`sending`) is silent. */
 		disabledReason:
-			outboxPhase === "failed"
+			hasContent && outboxPhase === "failed"
 				? t("mobile.session.outbox.composer_stopped")
-				: outboxPhase === "discarding"
+				: hasContent && outboxPhase === "discarding"
 					? t("mobile.session.outbox.composer_discarding")
-					: outboxPhase !== null
+					: hasContent && outboxPhase === "waiting"
 						? t("mobile.session.outbox.composer_wait")
-						: blocked && !input.ended
+						: outboxPhase === null && blocked && !input.ended
 							? composerCopy().retryDisabledHint
-							: cached && hasContent
+							: hasContent &&
+									(cached || visitFenced || input.connected === false)
 								? healthCopy()["relay.health.reconnecting"]
 								: null,
 		ended: input.ended,

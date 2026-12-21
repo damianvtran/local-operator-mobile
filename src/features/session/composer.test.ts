@@ -7,11 +7,12 @@ import {
 	composerControls,
 	composerCopy,
 	composerFeedback,
+	endedPromptSendable,
 	noticeActionName,
 	receiptForError,
 } from "@/features/session/composer";
 import { healthCopy, healthResumeCopy } from "@/features/session/health-copy";
-import { ENGLISH_CATALOGUE } from "@/i18n";
+import { ENGLISH_CATALOGUE, t } from "@/i18n";
 import { RelayError } from "@/relay";
 
 /**
@@ -468,6 +469,174 @@ describe("a warm-cache frame is never sendable (PR #246 R1/Q1-1, D2)", () => {
 	});
 });
 
+describe("a disabled arrow with content always says why (#549)", () => {
+	const reconnecting = healthCopy()["relay.health.reconnecting"];
+	const phases = [null, "sending", "waiting", "failed", "discarding"] as const;
+	const bools = [false, true];
+
+	/* Every combination of the inputs that can disable the primary. The invariant:
+	 * content + disabled => a reason line, except while the control's own send is
+	 * in flight (face `…`, one round trip) and the healthy first attempt
+	 * (`sending`, which shows no "still sending" line by design), and except the
+	 * documented ended-with-retained-instruction case whose card carries the
+	 * sentence (D5). */
+	const matrix = () => {
+		const rows: Array<Parameters<typeof composerControls>[0]> = [];
+		for (const connected of [true, false])
+			for (const cached of bools)
+				for (const awaitingVisit of bools)
+					for (const streaming of bools)
+						for (const ended of bools)
+							for (const envelopePending of bools)
+								for (const sending of bools)
+									for (const outboxPhase of phases)
+										rows.push({
+											connected,
+											cached,
+											awaitingVisit,
+											streaming,
+											ended,
+											envelopePending,
+											sending,
+											outboxPhase,
+											hasDraft: true,
+											hasImages: false,
+										});
+		return rows;
+	};
+
+	it("holds across the whole input matrix", () => {
+		let checked = 0;
+		for (const input of matrix()) {
+			const controls = composerControls(input);
+			if (!controls.primary.disabled) continue;
+			if (input.sending || input.outboxPhase === "sending") continue;
+			if (
+				input.ended &&
+				input.envelopePending &&
+				input.outboxPhase === null &&
+				input.connected !== false &&
+				!input.cached
+			)
+				continue;
+			checked++;
+			expect(controls.disabledReason, JSON.stringify(input)).not.toBeNull();
+		}
+		expect(checked).toBeGreaterThan(100);
+	});
+
+	it("an empty box shows no outbox line, whatever the phase", () => {
+		for (const outboxPhase of phases)
+			expect(
+				composerControls({
+					streaming: false,
+					hasDraft: false,
+					hasImages: false,
+					sending: false,
+					envelopePending: false,
+					ended: false,
+					outboxPhase,
+				}).disabledReason,
+			).toBeNull();
+	});
+
+	it("a healthy first attempt shows no 'still sending' line; a stalled or failed one does", () => {
+		const at = (outboxPhase: (typeof phases)[number]) =>
+			composerControls({
+				streaming: false,
+				hasDraft: true,
+				hasImages: false,
+				sending: false,
+				envelopePending: false,
+				ended: false,
+				outboxPhase,
+			}).disabledReason;
+		expect(at("sending")).toBeNull();
+		expect(at("waiting")).toBe(t("mobile.session.outbox.composer_wait"));
+		expect(at("failed")).toBe(t("mobile.session.outbox.composer_stopped"));
+		expect(at("discarding")).toBe(
+			t("mobile.session.outbox.composer_discarding"),
+		);
+	});
+
+	it("names the wait for the snapshot or a missing route with the header's own word", () => {
+		const base = {
+			streaming: false,
+			hasDraft: true,
+			hasImages: false,
+			sending: false,
+			envelopePending: false,
+			ended: false,
+		};
+		expect(
+			composerControls({ ...base, awaitingVisit: true }).disabledReason,
+		).toBe(reconnecting);
+		expect(composerControls({ ...base, connected: false }).disabledReason).toBe(
+			reconnecting,
+		);
+		// An empty box stays quiet: the dead arrow is self-evident.
+		expect(
+			composerControls({ ...base, hasDraft: false, awaitingVisit: true })
+				.disabledReason,
+		).toBeNull();
+	});
+});
+
+describe("an ended conversation sends without its snapshot, only when the frame is live (#549)", () => {
+	const base = {
+		connected: true,
+		streaming: false,
+		hasDraft: true,
+		hasImages: false,
+		sending: false,
+		envelopePending: false,
+		awaitingVisit: true,
+		ended: true,
+	};
+
+	it("ended + awaitingVisit sends a waking prompt", () => {
+		const controls = composerControls(base);
+		expect(controls.primary.disabled).toBe(false);
+		expect(controls.primary.op).toBe("prompt");
+		expect(controls.disabledReason).toBeNull();
+	});
+
+	it("ended + CACHED stays fenced: a stale cached 'ended' can never misroute", () => {
+		const controls = composerControls({ ...base, cached: true });
+		expect(controls.primary.disabled).toBe(true);
+		expect(controls.disabledReason).toBe(
+			healthCopy()["relay.health.reconnecting"],
+		);
+		expect(
+			endedPromptSendable({ ended: true, streaming: false, cached: true }),
+		).toBe(false);
+	});
+
+	it("streaming + awaitingVisit is still blocked, with the reason line", () => {
+		const controls = composerControls({ ...base, streaming: true });
+		expect(controls.primary.disabled).toBe(true);
+		expect(controls.disabledReason).toBe(
+			healthCopy()["relay.health.reconnecting"],
+		);
+	});
+
+	it("NOT ended + awaitingVisit is still blocked, with the reason line", () => {
+		const controls = composerControls({ ...base, ended: false });
+		expect(controls.primary.disabled).toBe(true);
+		expect(controls.disabledReason).toBe(
+			healthCopy()["relay.health.reconnecting"],
+		);
+	});
+
+	it("an ended session with no route is still dead and says so", () => {
+		const controls = composerControls({ ...base, connected: false });
+		expect(controls.primary.disabled).toBe(true);
+		expect(controls.disabledReason).toBe(
+			healthCopy()["relay.health.reconnecting"],
+		);
+	});
+});
+
 const WHITESPACE = /\s+/g;
 
 describe("the cached-frame gate is wired end to end (PR #246 R1)", () => {
@@ -514,7 +683,7 @@ describe("the cached-frame gate is wired end to end (PR #246 R1)", () => {
 		 * SUBAGENT_COMPOSER.md` §6), so the pin is the gate then the call, not
 		 * the two adjacent. */
 		expect(code).toMatch(
-			/if \(cached \|\| awaitingVisit \|\| canActOnVisit\?\.\(streaming\) === false\) return;(?:(?!useCallback).)*?void runSend\(/,
+			/const endedPrompt = endedPromptSendable\(\{ ended, streaming, cached \}\); if \( cached \|\| \(awaitingVisit && !endedPrompt\) \|\| canActOnVisit\?\.\( awaitingVisit && endedPrompt \? "ended-prompt" : streaming,? \) === false \) \{ setNotice\(healthCopy\(\)\["relay.health.reconnecting"\]\); return; \}(?:(?!useCallback).)*?void runSend\(/,
 		);
 		expect(code).toContain("held === null || endpoints === null || cached");
 	});

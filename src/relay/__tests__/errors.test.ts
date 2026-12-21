@@ -310,6 +310,44 @@ describe("502, 504 and 408 leave delivery unknown; 4xx does not", () => {
 	});
 });
 
+describe("409 `session not connected` is the relay's writerless window, not a refusal (#549)", () => {
+	it("keeps the envelope and asks for a backed-off, quiet retry", () => {
+		const error = relayErrorFromResponse(
+			facts(409, {}, '{"error":"session not connected"}'),
+		);
+		expect(error.status).toBe(409);
+		expect(error.envelope).toBe("keep");
+		expect(error.retry).toBe("after-backoff");
+		expect(error.surface).toBe("none");
+		// Not `relay-down`: no connection banner may read this as a stopped relay.
+		expect(error.kind).toBe("rejected");
+	});
+
+	it.each([
+		["a different sentence", '{"error":"turn already finished"}'],
+		[
+			"a typed code",
+			'{"error":"session not connected","code":"child_not_live"}',
+		],
+		[
+			"an ask refusal",
+			'{"error":"session not connected","code":"ask_session_gone"}',
+		],
+		["no body", ""],
+	])("leaves a 409 with %s a definitive refusal", (_name, body) => {
+		const error = relayErrorFromResponse(facts(409, {}, body));
+		expect(error.envelope).toBe("clear");
+		expect(error.retry).toBe("never");
+	});
+
+	it("does not reclassify the same sentence on another status", () => {
+		const error = relayErrorFromResponse(
+			facts(422, {}, '{"error":"session not connected"}'),
+		);
+		expect(error.envelope).toBe("clear");
+	});
+});
+
 describe("a tunnel that is gone is terminal, not a retry", () => {
 	it("reads both gates' unknown-host 404 as tunnel-gone", () => {
 		const gateway = relayErrorFromResponse(

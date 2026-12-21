@@ -18,6 +18,7 @@ import {
 	RelayError,
 	RetryEnvelopeStore,
 	reconciledOp,
+	relayErrorFromResponse,
 	sendPersistedCommand,
 } from "@/relay";
 
@@ -37,6 +38,13 @@ const cold = () =>
 		status: 409,
 		serverError: "session not connected",
 		envelope: "clear",
+	});
+/** The relay's real answer while its runtime link has no writer (#549). */
+const writerless = () =>
+	relayErrorFromResponse({
+		status: 409,
+		text: '{"error":"session not connected"}',
+		header: () => null,
 	});
 const timedOut = () =>
 	new RelayError("ambiguous-delivery", "session did not answer", {
@@ -122,6 +130,27 @@ describe("a send racing the turn boundary", () => {
 		expect(bodies.map((body) => body.op)).toEqual(["steer", "prompt"]);
 		expect(bodies[1]?.command_id).toBe(bodies[0]?.command_id);
 		expect(result.op).toBe("prompt");
+	});
+
+	it("the writerless 409 still reconciles a steer to a prompt, and keeps the prompt envelope when the replay is refused too", async () => {
+		expect(reconciledOp("steer", writerless())).toBe("prompt");
+		expect(reconciledOp("prompt", writerless())).toBeNull();
+		const { client, bodies } = scripted([writerless(), writerless()]);
+		const envelopes = store();
+		await expect(
+			sendPersistedCommand({
+				client,
+				envelopes,
+				sessionId: "s1",
+				op: "steer",
+				text: "x",
+			}),
+		).rejects.toMatchObject({ status: 409, envelope: "keep" });
+		expect(bodies.map((body) => body.op)).toEqual(["steer", "prompt"]);
+		// Held for the outbox's same-id replay as the op that can land.
+		const held = await envelopes.peek("s1");
+		expect(held?.op).toBe("prompt");
+		expect(held?.command_id).toBe(bodies[0]?.command_id);
 	});
 
 	it("replays only once: a second refusal surfaces and the draft's envelope is not invented", async () => {

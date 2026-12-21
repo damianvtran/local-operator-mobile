@@ -75,7 +75,11 @@ type Behaviour =
 	/** Admit and answer at once. */
 	| "ok"
 	/** A definitive pre-admission refusal. */
-	| "refuse-422";
+	| "refuse-422"
+	/** The relay's runtime link was just replaced: no writer, nothing admitted. */
+	| "not-connected-409"
+	/** A 409 that carries a typed code: a refusal the reader must see. */
+	| "coded-409";
 
 interface Relay {
 	baseUrl: string;
@@ -209,6 +213,15 @@ async function relay(
 						return;
 					case "refuse-422":
 						json(response, 422, { error: "prompt text is empty" });
+						return;
+					case "not-connected-409":
+						json(response, 409, { error: "session not connected" });
+						return;
+					case "coded-409":
+						json(response, 409, {
+							error: "session not connected",
+							code: "child_not_live",
+						});
 						return;
 				}
 			});
@@ -508,6 +521,93 @@ describe("a definitive refusal stops", () => {
 		const id = server.posts[0] ?? "";
 		expect(pendingEchoFor(SESSION, id)?.failure).toBe("refused");
 		expect(await envelopes.peek(SESSION)).toBeNull();
+	});
+});
+
+describe("409 `session not connected` is retried quietly under the same id (#549)", () => {
+	it("two 409s then a 200: delivered, one command id, no refusal, no second envelope", async () => {
+		const server = await relay((n) => (n <= 2 ? "not-connected-409" : "ok"));
+		const envelopes = envelopesOn();
+		const box = makeOutbox();
+		const outcome = await box.deliver({
+			client: clientFor(server.baseUrl),
+			envelopes,
+			sessionId: SESSION,
+			op: "prompt",
+			text: "hello",
+			onHeld: paint("hello"),
+		});
+		// The composer is released with no error to word: the outbox owns it.
+		expect(outcome.kind).toBe("background");
+		const id = outcome.kind === "background" ? outcome.commandId : "";
+		expect(pendingEchoFor(SESSION, id)?.outbox).toBe("waiting");
+		expect(pendingEchoFor(SESSION, id)?.failure).toBeUndefined();
+		await until(() => box.entryFor(SESSION) === null);
+		expect(server.posts).toEqual([id, id, id]);
+		expect(server.admissions).toBe(1);
+		const echo = pendingEchoFor(SESSION, id);
+		expect(echo?.accepted).toBe(true);
+		expect(echo?.failure).toBeUndefined();
+		expect(await envelopes.peek(SESSION)).toBeNull();
+	});
+
+	it("a steer refused twice still reconciles to a prompt under its id, then retries quietly", async () => {
+		const server = await relay((n) => (n <= 2 ? "not-connected-409" : "ok"));
+		const envelopes = envelopesOn();
+		const box = makeOutbox();
+		const outcome = await box.deliver({
+			client: clientFor(server.baseUrl),
+			envelopes,
+			sessionId: SESSION,
+			op: "steer",
+			text: "hello",
+			onHeld: paint("hello"),
+		});
+		expect(outcome.kind).toBe("background");
+		await until(() => box.entryFor(SESSION) === null);
+		expect(new Set(server.posts).size).toBe(1);
+		expect(server.admissions).toBe(1);
+		expect(await envelopes.peek(SESSION)).toBeNull();
+	});
+
+	it("a 409 that never clears ends in the existing stopped state, with the words kept for Retry", async () => {
+		const server = await relay(() => "not-connected-409");
+		const envelopes = envelopesOn();
+		const box = makeOutbox({ policy: { ...POLICY, keepTryingMs: 300 } });
+		const outcome = await box.deliver({
+			client: clientFor(server.baseUrl),
+			envelopes,
+			sessionId: SESSION,
+			op: "prompt",
+			text: "hello",
+			onHeld: paint("hello"),
+		});
+		expect(outcome.kind).toBe("background");
+		await until(() => box.entryFor(SESSION)?.phase === "failed");
+		const id = server.posts[0] ?? "";
+		expect(server.posts.length).toBeGreaterThan(2);
+		expect(new Set(server.posts)).toEqual(new Set([id]));
+		expect(server.admissions).toBe(0);
+		expect(pendingEchoFor(SESSION, id)?.outbox).toBe("exhausted");
+		expect(await envelopes.peek(SESSION)).not.toBeNull();
+	});
+
+	it("a 409 WITH a code is still a refusal the composer words, never retried", async () => {
+		const server = await relay(() => "coded-409");
+		const box = makeOutbox();
+		const failure = await box
+			.deliver({
+				client: clientFor(server.baseUrl),
+				envelopes: envelopesOn(),
+				sessionId: SESSION,
+				op: "prompt",
+				text: "hello",
+			})
+			.catch((error: unknown) => error);
+		expect(isRelayError(failure) && failure.status).toBe(409);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(server.posts).toHaveLength(1);
+		expect(box.entryFor(SESSION)).toBeNull();
 	});
 });
 

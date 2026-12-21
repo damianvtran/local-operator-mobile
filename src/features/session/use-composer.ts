@@ -28,8 +28,10 @@ import {
 	chooseOp,
 	composerControls,
 	composerCopy,
+	endedPromptSendable,
 	pasteNothingLine,
 	receiptForError,
+	type VisitMode,
 } from "@/features/session/composer";
 import {
 	clearDraft,
@@ -37,6 +39,7 @@ import {
 	writeDraft,
 } from "@/features/session/device-storage";
 import { envelopeStoreFor } from "@/features/session/envelope-store";
+import { healthCopy } from "@/features/session/health-copy";
 import type {
 	InlineReplies,
 	ReplyEditor,
@@ -262,7 +265,7 @@ export const useComposer = (input: {
 	attachmentVisit?: object | null;
 	/** A captured press must still belong to this visit. Cold prompt/slash may
 	 *  run without a projection; a steer or turn control cannot. */
-	canActOnVisit?: (requireProjection?: boolean) => boolean;
+	canActOnVisit?: (mode?: VisitMode) => boolean;
 	/** Apply a stored conversation's model intent before admitting any message.
 	 * A failure leaves the editor and envelope untouched; this runs inside the
 	 * existing in-flight guard, so double taps cannot duplicate the reopen. */
@@ -1144,7 +1147,21 @@ export const useComposer = (input: {
 	const send = useCallback(() => {
 		/* A keyboard submit must honor the same gate as the primary. In particular
 		 * an old steer handler cannot choose the op for a different focus visit. */
-		if (cached || awaitingVisit || canActOnVisit?.(streaming) === false) return;
+		/* The press-time twin of `composerControls`' `visitFenced`: an ended, live
+		 * (not cached), non-streaming screen sends a waking `prompt` without the
+		 * snapshot (`endedPromptSendable`); every other held visit still refuses,
+		 * and says so rather than returning silently. */
+		const endedPrompt = endedPromptSendable({ ended, streaming, cached });
+		if (
+			cached ||
+			(awaitingVisit && !endedPrompt) ||
+			canActOnVisit?.(
+				awaitingVisit && endedPrompt ? "ended-prompt" : streaming,
+			) === false
+		) {
+			setNotice(healthCopy()["relay.health.reconnecting"]);
+			return;
+		}
 		/* A child's op never reaches the wire (`child_input` does); it picks the
 		 * pending row's box and caption: a live child is always mid-turn, so the
 		 * message is a steer; a settled one is being resumed, which is a prompt. */
@@ -1156,7 +1173,7 @@ export const useComposer = (input: {
 					? "steer"
 					: "prompt",
 		);
-	}, [runSend, streaming, cached, awaitingVisit, canActOnVisit]);
+	}, [runSend, streaming, ended, cached, awaitingVisit, canActOnVisit]);
 
 	/* Send-now (↑): fires once, on the render whose draft IS the joined text the
 	 * take produced. If the send is refused (offline, held visit, a reply card) the
