@@ -1,0 +1,50 @@
+appId: ${APP_ID}
+name: "549 B: send arrow while the stream's first snapshot never arrives"
+---
+# Credentials were saved by connect.yaml (same relay URL and password every case).
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "(?i)not now"
+    timeout: 12000
+    optional: true
+- tapOn:
+    text: "(?i)not now"
+    optional: true
+- extendedWaitUntil:
+    visible: "(?i)not now"
+    timeout: 6000
+    optional: true
+- tapOn:
+    text: "(?i)not now"
+    optional: true
+- tapOn:
+    point: "92%,93%"
+    optional: true
+- openLink: localoperator://s/6714def86197
+- tapOn:
+    text: "Open"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "composer-input"
+    timeout: 40000
+- tapOn:
+    id: "composer-input"
+- eraseText: 200
+- inputText: "Draft QA message"
+- runFlow:
+    when:
+      visible:
+        id: "composer-send"
+        enabled: true
+    commands:
+      - evalScript: ${console.log('SEND_ARROW=ENABLED')}
+- runFlow:
+    when:
+      notVisible:
+        id: "composer-send"
+        enabled: true
+    commands:
+      - evalScript: ${console.log('SEND_ARROW=DISABLED')}
+- takeScreenshot: ${TAG}-B-${SCEN}-typed
