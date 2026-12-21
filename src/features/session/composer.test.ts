@@ -812,7 +812,7 @@ describe("the cached-frame gate is wired end to end (PR #246 R1)", () => {
 		 * SUBAGENT_COMPOSER.md` §6), so the pin is the gate then the call, not
 		 * the two adjacent. */
 		expect(code).toMatch(
-			/const endedPrompt = endedPromptSendable\(\{ ended, streaming, cached \}\); if \( cached \|\| \(awaitingVisit && !endedPrompt\) \|\| canActOnVisit\?\.\( awaitingVisit && endedPrompt \? "ended-prompt" : streaming,? \) === false \) \{ setNotice\(healthCopy\(\)\["relay.health.reconnecting"\]\); return; \}(?:(?!useCallback).)*?void runSend\(/,
+			/const endedPrompt = endedPromptSendable\(\{ ended, streaming, cached \}\); if \( cached \|\| \(awaitingVisit && !endedPrompt\) \|\| canActOnVisit\?\.\( awaitingVisit && endedPrompt \? "ended-prompt" : streaming,? \) === false \) \{ if \(disabledReasonRef.current === null\) \{ setAttachNotice\(healthCopy\(\)\["relay.health.reconnecting"\]\); \} return; \}(?:(?!useCallback).)*?void runSend\(/,
 		);
 		expect(code).toContain("held === null || endpoints === null || cached");
 	});

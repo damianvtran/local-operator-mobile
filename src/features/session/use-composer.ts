@@ -521,6 +521,9 @@ export const useComposer = (input: {
 	 * comparison decides whether the acknowledgement clears it. */
 	const draftRef = useRef(draft);
 	draftRef.current = draft;
+	/* The line under the field as last painted (`controls` is computed below
+	 * `send`, so the press reads it through a ref). */
+	const disabledReasonRef = useRef<string | null>(null);
 	const imagesRef = useRef(images);
 	imagesRef.current = images;
 
@@ -1173,8 +1176,12 @@ export const useComposer = (input: {
 		 * an old steer handler cannot choose the op for a different focus visit. */
 		/* The press-time twin of `composerControls`' `visitFenced`: an ended, live
 		 * (not cached), non-streaming screen sends a waking `prompt` without the
-		 * snapshot (`endedPromptSendable`); every other held visit still refuses,
-		 * and says so rather than returning silently. */
+		 * snapshot (`endedPromptSendable`); every other held visit still refuses.
+		 * A refused press must not read as a success: `notice` renders in the
+		 * success roles. When the controls already show why (the line under the
+		 * field) it says nothing more; only a press the fence refused while the
+		 * controls were still enabled (a race) gets a line, on the neutral info
+		 * channel (`attachNotice`: Info icon, its own dismiss). */
 		const endedPrompt = endedPromptSendable({ ended, streaming, cached });
 		if (
 			cached ||
@@ -1183,7 +1190,9 @@ export const useComposer = (input: {
 				awaitingVisit && endedPrompt ? "ended-prompt" : streaming,
 			) === false
 		) {
-			setNotice(healthCopy()["relay.health.reconnecting"]);
+			if (disabledReasonRef.current === null) {
+				setAttachNotice(healthCopy()["relay.health.reconnecting"]);
+			}
 			return;
 		}
 		/* The first send is in its healthy in-flight attempt: this press arms (or
@@ -1740,6 +1749,8 @@ export const useComposer = (input: {
 			awaitingVisit,
 		],
 	);
+
+	disabledReasonRef.current = controls.disabledReason;
 
 	return {
 		draft:

@@ -154,6 +154,14 @@ afterEach(async () => {
 
 const RECONNECTING = () => healthCopy()["relay.health.reconnecting"];
 
+/** A refused press whose controls already say why adds nothing: the success-
+ *  styled `notice` would read as a win and repeat the reason line. */
+const expectOnlyTheReasonLine = () => {
+	expect(c().notice).toBeNull();
+	expect(c().attachNotice).toBeNull();
+	expect(c().error).toBeNull();
+};
+
 describe("an ended session sends its waking prompt without the snapshot (#549)", () => {
 	// What `use-session` answers: the visit is held, but an ended LIVE frame may
 	// send a prompt. Everything else a held visit asks for is refused.
@@ -187,10 +195,11 @@ describe("an ended session sends its waking prompt without the snapshot (#549)",
 			canActOnVisit: heldVisit,
 		});
 		expect(c().controls.primary.disabled).toBe(true);
+		expect(c().controls.disabledReason).toBe(RECONNECTING());
 		await act(async () => c().send());
 		await settle();
 		expect(all).toEqual([]);
-		expect(c().notice).toBe(RECONNECTING());
+		expectOnlyTheReasonLine();
 		expect(c().draft).toBe("hello again");
 	});
 
@@ -204,10 +213,11 @@ describe("an ended session sends its waking prompt without the snapshot (#549)",
 			awaitingVisit: true,
 			canActOnVisit: heldVisit,
 		});
+		expect(c().controls.disabledReason).toBe(RECONNECTING());
 		await act(async () => c().send());
 		await settle();
 		expect(all).toEqual([]);
-		expect(c().notice).toBe(RECONNECTING());
+		expectOnlyTheReasonLine();
 	});
 
 	it("not ended + awaitingVisit: refused with the line, not silently", async () => {
@@ -222,10 +232,10 @@ describe("an ended session sends its waking prompt without the snapshot (#549)",
 		await act(async () => c().send());
 		await settle();
 		expect(all).toEqual([]);
-		expect(c().notice).toBe(RECONNECTING());
+		expectOnlyTheReasonLine();
 	});
 
-	it("a screen that denies the ended-prompt visit (blurred, owner changed) still refuses", async () => {
+	it("a screen that denies the ended-prompt visit (blurred, owner changed) still refuses, on the neutral line", async () => {
 		const { client, all } = handClient();
 		await mount({
 			client,
@@ -234,10 +244,15 @@ describe("an ended session sends its waking prompt without the snapshot (#549)",
 			awaitingVisit: true,
 			canActOnVisit: () => false,
 		});
+		// The controls were enabled (a race the fence caught): no reason line.
+		expect(c().controls.disabledReason).toBeNull();
 		await act(async () => c().send());
 		await settle();
 		expect(all).toEqual([]);
-		expect(c().notice).toBe(RECONNECTING());
+		// The info line, never the success-styled `notice`.
+		expect(c().notice).toBeNull();
+		expect(c().attachNotice).toBe(RECONNECTING());
+		expect(c().error).toBeNull();
 	});
 });
 
