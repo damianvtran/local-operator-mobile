@@ -1,38 +1,32 @@
-COMPANION APP & ARCHITECTURE (GUIDELINES 2.5.2 & 4.2.7)
+COMPANION APP (2.5.2, 4.2.7)
+Local Operator connects to the open-source agent on the user's own computer (https://docs.local-operator.com). Agent reasoning, file edits and shell commands run there. No executable code is downloaded to or run on iOS. The app renders JSON transcripts and sends decisions via the relay's HTTPS/SSE API, not screen mirroring.
 
-Local Operator is the mobile companion for the open-source local-operator agent runtime on the user's own computer (https://docs.local-operator.com).
-- 2.5.2: No executable code is downloaded to or executed on iOS. Agent reasoning, file edits, and shell commands run only on that computer; the app only renders JSON transcripts and sends user decisions over HTTPS and SSE.
-- 4.2.7: The app is a JSON HTTP/SSE API client for the mobile relay, not a remote-desktop screen-mirroring client.
+SIGN-IN AND REVIEW ACCESS (2.1(a))
+1. On Welcome, tap "Sign in with Radient".
+2. In the browser sheet, use the App Store Connect Sign-In Required credentials for the password-based review login (console.radienthq.com/api/auth/review).
+3. Accept terms if prompted and return to the app.
 
-SIGN-IN INSTRUCTIONS
+Agents can run shell commands, so we cannot expose a live computer we control to a shared review account. Sign-in lands on "Set up a computer". Try:
+- "Use my own tunnel": URL validation, cleartext warnings and self-hosted relay password sign-in.
+- "Team Bridge": enter the workspace; open the menu for the drawer and Settings.
+- Settings: Appearance, Text size, Notifications, Diagnostics and "Delete my Radient account" (https://console.radienthq.com/dashboard/account, 5.1.1(v)).
 
-Use the App Store Connect Sign-In Required credentials:
-1. Tap "Sign in with Radient" on the Welcome screen.
-2. In the browser sheet, use the password-based review login (console.radienthq.com/api/auth/review).
-3. Accept the terms if asked, then return to the app.
+CHANGES IN THIS VERSION (2.3.1(a))
+- For organizations requiring two-step verification, sign-in and Team Bridge prompts direct users to Radient to set up an authenticator app or reconnect with a code. Browser sign-in allows 10 minutes.
+- With a paired computer, tap the compact message field to expand it. The mic stays in place, the cursor no longer jumps after the first letter, and Clear draft offers Undo. Tap the paperclip, then Photo Library to select multiple photos (up to 10 per message, subject to size). A notice explains any limit.
+- Tap the mic to dictate. With long dictation enabled, audio goes in segments via the computer to Radient. Pause and resume, see skipped silence, tap the checkmark to finish, then expand long transcripts to review. Older relays use short recordings.
+- If Voice Lock returns unfiltered text because a clip is too short, it goes quietly into the draft even after "Finish and send". It is never sent automatically. Other Voice Lock warnings remain.
 
-WHAT YOU CAN TEST (GUIDELINE 2.1(a))
+TEAM BRIDGE EXTERNAL CHANNELS (2.3.1(a), 3.1.1)
+Cross-organization channels are enabled server-side for eligible organizations. The review account has no active external channels or pending requests, so this section is hidden.
+- With active channels or pending requests, "External channels" appears below "Channels", with "External" badges and participants shown as "Name · Organization".
+- Open "Review in Approvals" or an approval notification. Accept (with a local name) or decline requests, including "Admin review" escalations; edit and "Approve & Send" or "Reject" agent drafts; "Release to agents" or "Discard" held messages.
+- "Inactive" (read-only): "This external channel is inactive. Manage your organization in the Radient Console to resume messaging."
+- "Eligible organization required to accept": "Manage your organization in the Radient Console, then return here to accept this request." No button or link. iOS offers no plan or trial sales, prices, purchase instructions or links.
 
-Agents run code and shell commands on the connected computer, so under our security obligation we cannot attach a live computer we control to a shared review account: it would expose a shell-executing host to external access. Sign-in therefore lands on "Set up a computer". From there:
-- "Use my own tunnel": URL validation, cleartext warnings, and self-hosted relay password sign-in.
-- "Team Bridge": enters the workspace; the menu button opens the drawer and Settings.
-- Settings: Appearance, Text size, Notifications, Diagnostics, and "Delete my Radient account" (opens https://console.radienthq.com/dashboard/account, per Guideline 5.1.1(v)).
+OPTIONAL VOICE LOCK CALIBRATION (2.3.1(a))
+Voice Lock filters speech; it does not authenticate users. Settings shows it only with a supported paired computer. With no computer paired, the review account sees no section and sends no Voice Lock request. A profile must first be created with consent on desktop; iOS cannot create one.
 
-TEAM BRIDGE EXTERNAL CHANNELS (GUIDELINES 2.3.1(a) & 3.1.1)
+Choose "Add this phone's mic". Before recording, the sheet says: "Your recording goes through your computer to Radient, which adds an encrypted voiceprint to your Voice Lock profile. The recording itself is not kept."
 
-Team Bridge supports external channels shared between Radient organizations when enabled server-side for eligible organizations. Because the review account has no active external channels or pending external channel requests, the "External channels" section remains hidden by default and Team Bridge shows only its standard workspace views.
-
-When an organization has active external channels or pending requests, Team Bridge adds:
-- A dedicated "External channels" section directly below "Channels", with "External" badges and participants shown as "Name · Organization".
-- An Approvals screen, from a "Review in Approvals" banner or an approval notification: accept (with a local name) or decline incoming external channel requests (including "Admin review" requests escalated from teammates); "Approve & Send" (optionally edited) or "Reject" agent drafts; "Release to agents" or "Discard" held incoming messages.
-- A read-only "Inactive" state: "This external channel is inactive. Manage your organization in the Radient Console to resume messaging."
-
-On iOS the app does not sell, price, link to, or describe buying a plan or trial. An account without an eligible organization sees only "Eligible organization required to accept" and "Manage your organization in the Radient Console, then return here to accept this request.", with no button or link.
-
-VOICE LOCK PHONE-MIC CALIBRATION (GUIDELINE 2.3.1(a))
-
-Optional (opt-in). Settings shows a Voice Lock section only when the paired computer supports Voice Lock; the review account has no paired computer, so it does not see the section and the app sends no Voice Lock request. A voice profile must already have been created with consent in the Local Operator desktop app; this app cannot create one.
-
-When the user chooses "Add this phone's mic" and taps "Start recording", the app records one sample of at most 10 seconds under its existing microphone permission and uploads it to the user's own computer, which forwards it under the user's Radient sign-in to Radient to add an encrypted voiceprint to that profile. The recording is not kept: the app deletes its copy and Radient keeps no recording.
-
-The sheet shows this before recording: "Your recording goes through your computer to Radient, which adds an encrypted voiceprint to your Voice Lock profile. The recording itself is not kept." The App Privacy answers declare Audio Data for this optional flow.
+"Start recording" uses microphone permission for one sample of up to 10 seconds. The computer forwards it under the user's Radient sign-in. The app deletes its copy and Radient retains no recording. App Privacy declares Audio Data for dictation and this opt-in sample.
