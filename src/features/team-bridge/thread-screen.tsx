@@ -48,7 +48,12 @@ import {
 } from "@/team-bridge/attachments";
 import { isBlocked } from "@/team-bridge/blocks";
 import { type HubClient, isHubError } from "@/team-bridge/client";
-import type { DirectoryMember, Message, Notify } from "@/team-bridge/contract";
+import type {
+	DirectoryMember,
+	Message,
+	Notify,
+	VaultItemRef,
+} from "@/team-bridge/contract";
 import { isGoneStatus } from "@/team-bridge/last-target";
 import * as model from "@/team-bridge/model";
 import { type ProfileSubject, senderSubject } from "@/team-bridge/profile";
@@ -65,7 +70,6 @@ import {
 	teamBridgeDraftKey,
 	writeTeamBridgeDraft,
 } from "@/team-bridge/thread-drafts";
-import type { VaultItemRef } from "@/team-bridge/vault";
 import { teamBridgeViewerFixture } from "@/testing/team-bridge-fixture";
 import { threadViewportTrace } from "@/testing/thread-viewport-trace";
 import {

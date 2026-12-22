@@ -1,14 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetLocaleSource, setLocaleSource } from "@/i18n/locale";
 import { createHubClient } from "@/team-bridge/client";
-import { messageSchema } from "@/team-bridge/contract";
+import { messageSchema, vaultItemStatusSchema } from "@/team-bridge/contract";
 import { vaultScope } from "@/team-bridge/model";
 import {
 	vaultChipLabel,
 	vaultChipView,
 	vaultExpiryLabel,
 	vaultItemConsoleUrl,
-	vaultItemStatusSchema,
 } from "@/team-bridge/vault";
 import {
 	conversation,

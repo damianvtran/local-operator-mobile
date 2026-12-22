@@ -14,7 +14,8 @@
  */
 import { useCallback, useEffect, useReducer } from "react";
 import { type HubClient, isHubError } from "@/team-bridge/client";
-import type { VaultItemOutcome, VaultItemRef } from "@/team-bridge/vault";
+import type { VaultItemRef } from "@/team-bridge/contract";
+import type { VaultItemOutcome } from "@/team-bridge/vault";
 
 type Reader = Pick<HubClient, "vaultItemStatus">;
 type Entry = { outcome?: VaultItemOutcome; pending?: Promise<void> };

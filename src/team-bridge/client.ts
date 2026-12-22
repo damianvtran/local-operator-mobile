@@ -90,13 +90,11 @@ import {
 	tenantUnreadSchema,
 	type UploadedAttachment,
 	uploadedAttachmentSchema,
-} from "@/team-bridge/contract";
-import {
 	VAULT_ID_RE,
 	VAULT_ITEM_ID_RE,
 	type VaultItemStatus,
 	vaultItemStatusSchema,
-} from "@/team-bridge/vault";
+} from "@/team-bridge/contract";
 
 const TRAILING_SLASHES = /\/+$/;
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];

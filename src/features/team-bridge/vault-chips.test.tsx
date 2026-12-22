@@ -53,6 +53,7 @@ vi.mock("expo-web-browser", () => ({
 }));
 vi.mock("@/ui/appearance", () => ({ useTokenColor: () => "#137742" }));
 vi.mock("@/ui/layout", () => ({ TOUCH_FLOOR: 44 }));
+vi.mock("@/ui/direction", () => ({ useComposedDir: () => ({}) }));
 vi.mock("@/ui/components/button", () => ({
 	Button: (props: { testID: string }) => {
 		rec.presses.set(props.testID, props);
@@ -210,6 +211,14 @@ describe("VaultChips", () => {
 		await render({ hub });
 		expect(rec.texts).toContain("You don't have access to this item");
 		expect(rec.texts).not.toContain("Staging login");
+	});
+
+	it("does not say the generic name twice for an item without one", async () => {
+		const { hub } = hubWith(async () => ({ ...AVAILABLE, name: null }));
+		await render({ hub });
+		expect(rec.presses.get(CHIP)).toMatchObject({
+			accessibilityLabel: "Vault credential",
+		});
 	});
 
 	it("starts a different viewer with nothing", async () => {

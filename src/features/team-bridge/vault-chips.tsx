@@ -27,11 +27,11 @@ import { Platform, Pressable, Text, View } from "react-native";
 import type { SelectTextAccessibility } from "@/features/session/components/selectable-message";
 import { t } from "@/i18n";
 import type { HubClient } from "@/team-bridge/client";
+import type { VaultItemRef } from "@/team-bridge/contract";
 import type { VaultScope } from "@/team-bridge/model";
 import {
 	type VaultChipState,
 	type VaultChipView,
-	type VaultItemRef,
 	vaultChipLabel,
 	vaultChipView,
 	vaultExpiryLabel,
@@ -41,6 +41,7 @@ import { CONTROL, ROLE, SURFACE, teamBridgeVaultChipId } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
 import { Button } from "@/ui/components/button";
 import { Sheet } from "@/ui/components/sheet";
+import { useComposedDir } from "@/ui/direction";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { useVaultItemStatus } from "./vault-status";
 
@@ -66,23 +67,33 @@ function ChipFace({
 	label,
 	usable,
 	oneLine,
+	inert = false,
 }: {
 	Icon: LucideIcon;
 	label: string;
 	usable: boolean;
+	/** The label is only the item's name: one line, in its own direction. */
 	oneLine: boolean;
+	/** Nothing to open: no fill and a quieter edge, so it does not read as a
+	 *  control beside chips that are. */
+	inert?: boolean;
 }) {
 	const accent = useTokenColor("accent");
 	const muted = useTokenColor("ink-muted");
+	const composedDir = useComposedDir();
 	return (
 		<View
-			className="max-w-full flex-row items-center gap-1.5 rounded-md border border-border-control bg-elevated px-2.5 py-1"
+			className={`max-w-full flex-row items-center gap-1.5 rounded-md border px-2.5 py-1 ${inert ? "border-hairline" : "border-border-control bg-elevated"}`}
 			style={{ minHeight: 28 }}
 		>
-			<Icon size={14} color={usable ? accent : muted} aria-hidden />
+			{/* Its own box: the web SVG shrinks before a long label wraps. */}
+			<View className="shrink-0">
+				<Icon size={14} color={usable ? accent : muted} aria-hidden />
+			</View>
 			<Text
 				className={`shrink text-body-sm ${usable ? "text-ink" : "text-ink-muted"}`}
 				numberOfLines={oneLine ? 1 : undefined}
+				{...(oneLine ? undefined : composedDir)}
 			>
 				{label}
 			</Text>
@@ -118,6 +129,8 @@ function ScopedVaultChip({
 }) {
 	const { outcome, refresh } = useVaultItemStatus(hub, viewerId, item);
 	const [open, setOpen] = useState(false);
+	// Urdu sentences here can open with a Latin name or "Radient Console".
+	const composedDir = useComposedDir();
 	const [consoleError, setConsoleError] = useState(false);
 	const view = vaultChipView(item, outcome);
 	const label = vaultChipLabel(view, item.item_id, disambiguate);
@@ -129,6 +142,7 @@ function ScopedVaultChip({
 			label={label}
 			usable={view.state === "available"}
 			oneLine={disclosed && view.state !== "expired"}
+			inert={!view.href}
 		/>
 	);
 	const expiry = vaultExpiryLabel(view.expiresAt);
@@ -142,7 +156,7 @@ function ScopedVaultChip({
 				<Pressable
 					accessibilityRole={ROLE.button}
 					accessibilityLabel={
-						disclosed && view.state !== "expired"
+						disclosed && view.state !== "expired" && view.name
 							? t("mobile.team_bridge.vault.chip_label", { name: label })
 							: label
 					}
@@ -155,7 +169,7 @@ function ScopedVaultChip({
 						refresh();
 					}}
 					onLongPress={onLongPress}
-					className="max-w-full justify-center"
+					className="max-w-full justify-center py-1"
 					style={{ minHeight: TOUCH_FLOOR, minWidth: TOUCH_FLOOR }}
 					{...accessibility}
 				>
@@ -206,15 +220,17 @@ function ScopedVaultChip({
 							/>
 						</>
 					) : (
-						<Text className="text-body text-ink">{label}</Text>
+						<Text className="text-body text-ink" {...composedDir}>
+							{label}
+						</Text>
 					)}
 					{view.state === "unreadable" || view.state === "no_access" ? (
-						<Text className="text-body-sm text-ink-muted">
+						<Text className="text-body-sm text-ink-muted" {...composedDir}>
 							{t(`mobile.team_bridge.vault.${view.state}_hint`)}
 						</Text>
 					) : null}
 					{view.state === "available" ? (
-						<Text className="text-body-sm text-ink-muted">
+						<Text className="text-body-sm text-ink-muted" {...composedDir}>
 							{t("mobile.team_bridge.vault.reveal_hint")}
 						</Text>
 					) : null}
@@ -229,6 +245,7 @@ function ScopedVaultChip({
 					{href ? (
 						<Button
 							label={t("mobile.team_bridge.vault.open_console")}
+							labelDir={composedDir}
 							testID={CONTROL.teamBridgeVaultConsole}
 							onPress={() => {
 								setConsoleError(false);
@@ -299,6 +316,7 @@ export function VaultChips({
 								label={t("mobile.team_bridge.vault.fallback_name")}
 								usable={false}
 								oneLine
+								inert
 							/>
 						</View>
 					)}

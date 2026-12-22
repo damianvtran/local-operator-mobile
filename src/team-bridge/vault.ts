@@ -15,61 +15,18 @@
  * drops everything else at the parse boundary, so a value or a username could
  * not reach app state even if a server sent one by mistake.
  */
-import { z } from "zod";
 import { t } from "@/i18n/runtime";
-
-export const VAULT_ID_RE = /^vlt_[0-9a-f]{24}$/;
-export const VAULT_ITEM_ID_RE = /^vit_[0-9a-f]{24}$/;
-/** The hub's own per-message ceiling. */
-export const VAULT_ITEMS_MAX_PER_MESSAGE = 10;
+import {
+	VAULT_ID_RE,
+	VAULT_ITEM_ID_RE,
+	type VaultItemRef,
+	type VaultItemStatus,
+} from "@/team-bridge/contract";
 
 export const RADIENT_CONSOLE_VAULTS_URL =
 	"https://console.radienthq.com/dashboard/vaults";
 const RADIENT_CONSOLE_VAULT_CARDS_URL =
 	"https://console.radienthq.com/dashboard/vault-cards";
-
-const vaultItemRefSchema = z.object({
-	kind: z.literal("vault_item"),
-	vault_id: z.string().regex(VAULT_ID_RE),
-	item_id: z.string().regex(VAULT_ITEM_ID_RE),
-});
-export type VaultItemRef = z.infer<typeof vaultItemRefSchema>;
-
-/**
- * Tolerant per ROW, strict per ID: a reference that does not match the closed
- * shapes is dropped and its siblings keep their chips. Repeats are collapsed,
- * because the pair is also the React key.
- */
-export const vaultItemRefsSchema = z
-	.array(vaultItemRefSchema.nullable().catch(null))
-	.transform((rows) => {
-		const seen = new Set<string>();
-		return rows
-			.filter((row): row is VaultItemRef => {
-				if (!row) return false;
-				const key = `${row.vault_id}:${row.item_id}`;
-				if (seen.has(key)) return false;
-				seen.add(key);
-				return true;
-			})
-			.slice(0, VAULT_ITEMS_MAX_PER_MESSAGE);
-	});
-
-/** `GET /v1/vaults/:vaultid/items/:itemid/status` (agent-server docs/VAULT.md
- *  §6.3). Deliberately NOT a loose object; see METADATA ONLY above. */
-export const vaultItemStatusSchema = z.object({
-	state: z.string().min(1).max(64),
-	name: z.string().max(1024).nullable().optional().catch(undefined),
-	kind: z.string().max(64).nullable().optional().catch(undefined),
-	expires_at: z.string().max(64).nullable().optional().catch(undefined),
-	/** Only whether the card can be used. Its digits and limits stay in Console. */
-	payment_card: z
-		.object({ card_status: z.string().max(64) })
-		.nullable()
-		.optional()
-		.catch(undefined),
-});
-export type VaultItemStatus = z.infer<typeof vaultItemStatusSchema>;
 
 /** One settled read: what the server said, or its stable refusal code. */
 export type VaultItemOutcome =
