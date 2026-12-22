@@ -102,10 +102,14 @@ function ChipFace({
 }
 
 function Fact({ label, value }: { label: string; value: string }) {
+	// A Latin item name still lines up under its label on an Urdu page.
+	const composedDir = useComposedDir();
 	return (
 		<View className="gap-0.5">
 			<Text className="text-meta text-ink-muted">{label}</Text>
-			<Text className="text-body text-ink">{value}</Text>
+			<Text className="text-body text-ink" {...composedDir}>
+				{value}
+			</Text>
 		</View>
 	);
 }
@@ -190,6 +194,7 @@ function ScopedVaultChip({
 				onClose={() => setOpen(false)}
 				title={t("mobile.team_bridge.vault.fallback_name")}
 				titleLines={2}
+				titleDir={composedDir}
 				returnFocusTestID={testID}
 				testID={SURFACE.teamBridgeVaultSheet}
 			>

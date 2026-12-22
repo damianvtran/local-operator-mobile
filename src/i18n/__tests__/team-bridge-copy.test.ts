@@ -184,8 +184,9 @@ describe("Team Bridge copy", () => {
 		// feat/external-channels-naming: +1 crossing.section_external, for a total of 298.
 		// feat/team-bridge-alert-card-ux: +7 alert.* keys, for a total of 305.
 		// feat/alert-visuals: +17 alert.* visual & disclosure keys, for a total of 322.
+		// Vault references: +28 vault.* keys, for a total of 350.
 		// Keep the literal count so unrelated additions still fail.
-		expect(keys).toHaveLength(322);
+		expect(keys).toHaveLength(350);
 		expect(keys).toContain("mobile.team_bridge.profile.unknown_sender");
 		expect(keys).toContain("mobile.team_bridge.crossing.section_external");
 		expect(keys.sort()).toEqual(
