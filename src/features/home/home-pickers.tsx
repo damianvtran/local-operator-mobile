@@ -373,6 +373,8 @@ export type ModelChoicesProps = {
 	rows: readonly HomeModelRow[];
 	/** The reader picked a model in this conversation (vs the computer's default). */
 	chosen: boolean;
+	/** A live chat must select the default row's concrete model, not clear start intent. */
+	pickDefaultAsModel?: boolean;
 	loading: boolean;
 	failure: string | null;
 	onRetry: () => void;
@@ -398,6 +400,7 @@ const ModelChoices = ({
 	models,
 	rows,
 	chosen,
+	pickDefaultAsModel = false,
 	loading,
 	failure,
 	onRetry,
@@ -493,7 +496,9 @@ const ModelChoices = ({
 								disabled={!editable}
 								/* The default's own row means "use the default", so the start
 								 *  keeps naming no model (see `homeModelRows`). */
-								onPress={() => pick(row.isDefault ? null : model)}
+								onPress={() =>
+									pick(row.isDefault && !pickDefaultAsModel ? null : model)
+								}
 							/>
 						);
 					})}
@@ -626,6 +631,7 @@ export const RunSettingsPicker = ({
 	visible,
 	onClose,
 	editable,
+	effortEditable = editable,
 	summary,
 	model,
 	effort,
@@ -633,6 +639,7 @@ export const RunSettingsPicker = ({
 	visible: boolean;
 	onClose: () => void;
 	editable: boolean;
+	effortEditable?: boolean;
 	/** The current model and effort, as the chips name them
 	 *  (`runSettingsSummary`), so both are visible when the sheet opens. */
 	summary: string | null;
@@ -671,7 +678,7 @@ export const RunSettingsPicker = ({
 					</View>
 				) : null
 			}
-			effort={<EffortChoices {...effort} editable={editable} />}
+			effort={<EffortChoices {...effort} editable={effortEditable} />}
 		/>
 	);
 };

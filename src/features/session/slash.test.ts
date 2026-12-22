@@ -9,6 +9,7 @@ import {
 	parseKnownSlashDraft,
 	parseSlashDraft,
 	slashQuery,
+	withModelCommand,
 } from "@/features/session/slash";
 
 /**
@@ -76,6 +77,22 @@ describe("the held-catalogue check", () => {
 		command("rename", { aliases: ["title"] }),
 		command("help"),
 	];
+	it("recognizes model while the catalogue is loading without treating unknown commands as known", () => {
+		expect(parseKnownSlashDraft("/model", [])).toEqual({
+			command: "model",
+			args: "",
+		});
+		expect(parseKnownSlashDraft("/model openai/example", [])).toEqual({
+			command: "model",
+			args: "openai/example",
+		});
+		expect(parseKnownSlashDraft("/unknown", [])).toBeNull();
+	});
+	it("offers model autocomplete while loading without duplicating a catalogue entry", () => {
+		expect(withModelCommand([]).map((entry) => entry.name)).toEqual(["model"]);
+		const original = [command("model")];
+		expect(withModelCommand(original)).toBe(original);
+	});
 	it("matches a command name case-insensitively", () => {
 		expect(isKnownCommand("help", held)).toBe(true);
 		expect(isKnownCommand("HELP", held)).toBe(true);

@@ -31,6 +31,7 @@ export type SlashSendInput = {
 		setSending: (sending: boolean) => void;
 		setError: (message: string | null) => void;
 		setDraft: (draft: string) => void;
+		setNotice?: (message: string) => void;
 		/** True while the draft the request was built from is still the one on
 		 *  screen. A clear or edit during the request means its reply must not
 		 *  repaint or clear the next draft (the composer's × stays live in flight). */
@@ -65,7 +66,11 @@ export const sendSlashCommand = async (
 		 * A refused immediate pick keeps the draft and the row the reader can try
 		 * again. For typed sends the reader may already have dismissed the token
 		 * to write its arguments; a refusal leaves that draft editable. */
-		if (effects.stillOwnsDraft?.() ?? true) effects.setDraft("");
+		if (effects.stillOwnsDraft?.() ?? true) {
+			effects.setDraft("");
+			if (input.request.command === "model" && ack.detail)
+				effects.setNotice?.(ack.detail);
+		}
 		return true;
 	} catch (failure) {
 		if (effects.stillOwnsDraft?.() ?? true)

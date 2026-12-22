@@ -110,10 +110,12 @@ function Host({
 	client,
 	initial = "",
 	commands = [],
+	onOpenModel,
 }: {
 	client: RelayEndpoints | null;
 	initial?: string;
 	commands?: Cmd[];
+	onOpenModel?: () => void;
 }) {
 	const [draft, setDraft] = useState(initial);
 	const [images, setImages] = useState<PromptImage[]>([]);
@@ -129,6 +131,7 @@ function Host({
 		ended: false,
 		capabilities: null,
 		commands,
+		onOpenModel,
 		...(initial === ""
 			? {}
 			: { editor: { draft, images, setDraft, setImages } }),
@@ -159,6 +162,68 @@ afterEach(async () => {
 	root = null;
 	dom?.dispose();
 	dom = null;
+});
+
+describe("model commands without a catalogue", () => {
+	it("opens the existing picker without a request", async () => {
+		const { client, open } = handClient();
+		const onOpenModel = vi.fn();
+		await act(async () =>
+			root?.render(
+				createElement(Host, { client, initial: "/model", onOpenModel }),
+			),
+		);
+		await settle();
+		await act(async () => c().send());
+		expect(onOpenModel).toHaveBeenCalledOnce();
+		expect(open).toHaveLength(0);
+		expect(c().draft).toBe("");
+	});
+	it("sends an explicit model as a slash request and shows the result", async () => {
+		const { client, open } = handClient();
+		await act(async () =>
+			root?.render(
+				createElement(Host, { client, initial: "/model test/example" }),
+			),
+		);
+		await settle();
+		await act(async () => c().send());
+		expect(open[0]?.body).toEqual({
+			op: "slash_result",
+			command: "model",
+			args: "test/example",
+		});
+		await act(async () =>
+			open[0]?.resolve({ ok: true, detail: "model: test/example" }),
+		);
+		expect(c().notice).toBe("model: test/example");
+	});
+});
+
+describe("model ownership across chat switches", () => {
+	it("abandons an old slash request and does not let its reply paint the new chat", async () => {
+		const { client, open } = handClient();
+		await act(async () =>
+			root?.render(
+				createElement(Host, { client, initial: "/model test/first" }),
+			),
+		);
+		await settle();
+		await act(async () => c().send());
+		expect(open).toHaveLength(1);
+		SID = `${SID}-next`;
+		await act(async () =>
+			root?.render(
+				createElement(Host, { client, initial: "/model test/first" }),
+			),
+		);
+		await settle();
+		await act(async () => c().setDraft("new chat draft"));
+		await act(async () => open[0]?.resolve({ ok: true, detail: "old result" }));
+		expect(c().draft).toBe("new chat draft");
+		expect(c().notice).not.toBe("old result");
+		expect(c().sending).toBe(false);
+	});
 });
 
 describe("a stored draft on cold launch", () => {

@@ -4,10 +4,9 @@
  * 1. **The trigger is a leading `/` on a single line.** `slashQuery` returns
  *    `null` for anything else. A `/` in the middle of a sentence is prose, and
  *    a multi-line draft is never a command.
- * 2. **A leading `/word` is a command only when the held catalogue names it**
- *    (or an alias). Everything else — a lone `/language`, a path, a headline — is
- *    ordinary prose and sends as a prompt. Before the catalogue loads, nothing is
- *    recognised and the draft is never held back on a guess.
+ * 2. **A leading `/word` is a command when the held catalogue names it**
+ *    (or an alias), except `/model`, whose picker is local and remains available
+ *    while the catalogue loads. Unknown words, paths and headlines remain prose.
  * 3. **Filtering the tray is a case-insensitive prefix** of the name or alias,
  *    matching `$skill`; the sheet's ranked subsequence search is gone with the
  *    Commands sheet.
@@ -68,9 +67,8 @@ export const parseSlashDraft = (
  *
  * A leading `/word` is a command only when the relay's own list says it is:
  * anything else — `/language` against a catalogue that lacks it, a path, a
- * headline — is ordinary prose and must send as a prompt. Before the catalogue
- * loads nothing is known, and "plain text" is the safe answer (a draft is never
- * held back on a guess).
+ * headline — is ordinary prose and must send as a prompt. `/model` is handled
+ * separately by `parseKnownSlashDraft` because its picker is local.
  */
 export const isKnownCommand = (
 	query: string,
@@ -84,12 +82,27 @@ export const isKnownCommand = (
 	);
 };
 
-/** `parseSlashDraft`, but only when the held catalogue knows the command. */
+/** The model picker is local, so it remains available while the relay list loads. */
+export const withModelCommand = (
+	commands: readonly SlashCommand[],
+): readonly SlashCommand[] =>
+	isKnownCommand("model", commands)
+		? commands
+		: [
+				...commands,
+				{ name: "model", aliases: [], arguments: "optional", description: "" },
+			];
+
+/** Parse known relay commands and the local model command. */
 export const parseKnownSlashDraft = (
 	text: string,
 	commands: readonly SlashCommand[],
 ): { command: string; args: string } | null => {
 	const parsed = parseSlashDraft(text);
-	if (parsed === null || !isKnownCommand(parsed.command, commands)) return null;
+	if (
+		parsed === null ||
+		(parsed.command !== "model" && !isKnownCommand(parsed.command, commands))
+	)
+		return null;
 	return parsed;
 };

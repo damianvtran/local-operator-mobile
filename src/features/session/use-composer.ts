@@ -294,6 +294,8 @@ export const useComposer = (input: {
 	 *  command; anything else is ordinary prose. Empty until the read lands, so
 	 *  an unloaded `/word` sends as text rather than being held. */
 	commands?: readonly SlashCommand[];
+	/** Open this conversation's existing model picker. */
+	onOpenModel?: () => void;
 	/** Optional overlay; never replaces or persists over the ordinary editor. */
 	reply?: ReplyEditor | null;
 	/** A refused or discarded reply stays literal, even after a relaunch. */
@@ -330,6 +332,7 @@ export const useComposer = (input: {
 	const slashRefusal = jobId !== null ? null : (input.slashRefusal ?? null);
 	const expandSkills = input.expandSkills === true;
 	const commands = input.commands ?? EMPTY_COMMANDS;
+	const onOpenModel = input.onOpenModel;
 	const cached = input.cached === true;
 	const awaitingVisit = input.awaitingVisit === true;
 	const canActOnVisit = input.canActOnVisit;
@@ -345,6 +348,10 @@ export const useComposer = (input: {
 	const storageIdentity = JSON.stringify([scope, slot]);
 	const currentStorage = useRef(storageIdentity);
 	currentStorage.current = storageIdentity;
+	const slashVisit = useRef({ identity: storageIdentity, token: {} });
+	if (slashVisit.current.identity !== storageIdentity)
+		slashVisit.current = { identity: storageIdentity, token: {} };
+	const slashVisitToken = slashVisit.current.token;
 	const editor = input.editor;
 	const reply = input.reply ?? null;
 	const replyRef = useRef({
@@ -501,6 +508,18 @@ export const useComposer = (input: {
 	 * release or repaint the next message's state. */
 	const sendToken = useRef(0);
 	const [slashSending, setSlashSending] = useState(false);
+	const priorSlashVisit = useRef(slashVisit.current.token);
+	useLayoutEffect(() => {
+		if (priorSlashVisit.current === slashVisitToken) return;
+		priorSlashVisit.current = slashVisitToken;
+		if (slashInFlight.current) {
+			sendToken.current += 1;
+			slashInFlight.current = false;
+			inFlight.current = false;
+			setSlashSending(false);
+			setSending(false);
+		}
+	}, [slashVisitToken]);
 	const [error, setError] = useState<string | null>(null);
 	const [notice, setNotice] = useState<string | null>(null);
 	const [attachNotice, setAttachNotice] = useState<string | null>(null);
@@ -814,6 +833,30 @@ export const useComposer = (input: {
 			const trimmed = original.trim();
 			const draftImages = reply ? [] : imagesRef.current;
 			if (endpoints === null || (!trimmed && draftImages.length === 0)) return;
+			if (
+				!reply &&
+				jobId === null &&
+				draftImages.length > 0 &&
+				parseKnownSlashDraft(trimmed, commands)?.command === "model"
+			) {
+				setError(composerCopy().continuationError);
+				return;
+			}
+			const localModel =
+				!reply && jobId === null && draftImages.length === 0
+					? parseKnownSlashDraft(trimmed, commands)
+					: null;
+			if (
+				localModel?.command === "model" &&
+				localModel.args.trim() === "" &&
+				onOpenModel
+			) {
+				setDraft("");
+				setError(null);
+				setNotice(null);
+				onOpenModel();
+				return;
+			}
 			/* Refused BEFORE the haptic and the dictation discard: nothing leaves,
 			 * so nothing is felt or dropped (same parse as the slash branch below). */
 			if (
@@ -898,10 +941,14 @@ export const useComposer = (input: {
 				getStartupAuthorization() === authorization;
 			try {
 				if (parsed !== null) {
+					const visit = slashVisit.current.token;
+					const ownsSlashVisit = () =>
+						slashVisit.current.token === visit && current();
 					slashInFlight.current = true;
 					setSlashSending(true);
 					try {
 						await beforeSend?.();
+						if (!ownsSlashVisit() || !owns()) return;
 						/* No envelope: a slash command carries no durable identity to replay,
 						 * so there is nothing whose outcome could be ambiguous. The send itself
 						 * is `sendSlashCommand` — the SAME call the tap path makes, so typing
@@ -913,14 +960,19 @@ export const useComposer = (input: {
 							request: parsed,
 							effects: {
 								setSending: (sending) => {
-									if (owns()) setSending(sending);
+									if (owns() && ownsSlashVisit()) setSending(sending);
 								},
 								setError: (message) => {
-									if (owns()) setError(message);
+									if (owns() && ownsSlashVisit()) setError(message);
 								},
 								setDraft,
+								setNotice: (message) => {
+									if (owns() && ownsSlashVisit()) setNotice(message);
+								},
 								stillOwnsDraft: () =>
-									owns() && draftRef.current.trim() === trimmed,
+									owns() &&
+									ownsSlashVisit() &&
+									draftRef.current.trim() === trimmed,
 							},
 						});
 					} finally {
@@ -1175,6 +1227,7 @@ export const useComposer = (input: {
 			onSendFailed,
 			expandSkills,
 			commands,
+			onOpenModel,
 			jobId,
 			sessionId,
 		],

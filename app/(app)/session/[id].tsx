@@ -150,6 +150,7 @@ import { RemoteSessionGate } from "@/features/session/remote-session-gate";
 import { sessionSupplementsAvailable } from "@/features/session/remote-supplements";
 import { sessionChipLabels } from "@/features/session/session-chips";
 import { useSkills } from "@/features/session/skills/use-skills";
+import { parseSlashDraft, withModelCommand } from "@/features/session/slash";
 import { sessionFactsFrom } from "@/features/session/state-marker";
 import {
 	openAgentTarget,
@@ -417,7 +418,18 @@ function Session() {
 			null || outstandingAsks(runtime.projection?.asks).length > 0,
 	);
 	const reply = replies.editor;
+	const runSettingsVisit = useRef({ sessionId, token: {} });
+	if (runSettingsVisit.current.sessionId !== sessionId)
+		runSettingsVisit.current = { sessionId, token: {} };
+	const runSettingsToken = runSettingsVisit.current.token;
+	const [runSettingsOwner, setRunSettingsOwner] = useState<object | null>(null);
+	const openRunSettings = () => {
+		if (runSettingsVisit.current.token === runSettingsToken)
+			setRunSettingsOwner(runSettingsToken);
+	};
+	const runSettingsOpen = runSettingsOwner === runSettingsToken;
 	const composer = useComposer({
+		onOpenModel: openRunSettings,
 		reply,
 		restoreReply: replies.restore,
 		expandSkills: skillsAvailable,
@@ -474,7 +486,7 @@ function Session() {
 		 * `/word` caption with an image sends as a prompt, not a command. */
 		commands:
 			!reply && controlPolicy.allows("slash") && composer.images.length === 0
-				? runtime.commands
+				? withModelCommand(runtime.commands)
 				: [],
 	});
 	/* Retain the busy layout, not its authority: replacing the Stop branch
@@ -538,7 +550,6 @@ function Session() {
 
 	/** The run-settings sheet (model and effort, one sheet since issue #325)
 	 *  and the read-only folder sheet behind the composer's two icons. */
-	const [runSettingsOpen, setRunSettingsOpen] = useState(false);
 	const [folderOpen, setFolderOpen] = useState(false);
 	/* A refused `set_model`/`set_effort` (409 on a session that ended under the
 	 *  sheet, a dropped route) was a silent `void` (review round 1, m1): the
@@ -2095,7 +2106,17 @@ function Session() {
 						onDraftChange={reply ? composer.setDraft : skills.onChangeText}
 						skills={{
 							rows: skills.rows,
-							onPick: skills.pick,
+							onPick: (name) => {
+								if (runSettingsVisit.current.token !== runSettingsToken) return;
+								if (
+									skills.kind === "slash" &&
+									name.toLowerCase() === "model" &&
+									parseSlashDraft(composer.draft)?.args.trim() === ""
+								) {
+									composer.setDraft("");
+									openRunSettings();
+								} else skills.pick(name);
+							},
 							onHold: skills.hold,
 							onRelease: skills.release,
 							onSelectionChange: skills.onSelectionChange,
@@ -2157,7 +2178,7 @@ function Session() {
 						bottomInset={insets.bottom}
 						modelChip={chipLabels.model}
 						effortChip={chipLabels.effort}
-						onOpenRunSettings={() => setRunSettingsOpen(true)}
+						onOpenRunSettings={openRunSettings}
 						identityRow={liveTeamPicker.row}
 						/* The folder a running conversation is in, read-only: the
 						 *  relay takes a folder only at start (issue #325). The
@@ -2448,7 +2469,7 @@ function Session() {
 			{liveTeamPicker.sheet}
 			<SessionRunSettingsSheet
 				visible={runSettingsOpen}
-				onClose={() => setRunSettingsOpen(false)}
+				onClose={() => setRunSettingsOwner(null)}
 				/* Main's stored-model lane (PR #350/#353): an ended local chat
 				 *  chooses from the stored catalogue before it reopens, and a pending
 				 *  choice leads the projection until Resume/Send applies it. */
