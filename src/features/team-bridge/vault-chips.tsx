@@ -53,6 +53,11 @@ const DISCLOSED: ReadonlySet<VaultChipState> = new Set([
 	"card_canceled",
 ]);
 
+/** An ended trial and a lapsed plan. The Console page for either offers to buy
+ *  or restore a plan, and the store builds never link to one
+ *  (docs/team-bridge.md, "Plan guidance and store policy"). */
+const PLAN_STATES: ReadonlySet<VaultChipState> = new Set(["paused", "frozen"]);
+
 function iconFor(view: VaultChipView): LucideIcon {
 	if (!DISCLOSED.has(view.state)) return view.state === "loading" ? Lock : Ban;
 	if (view.kind === "payment_card") return CreditCard;
@@ -67,13 +72,17 @@ function ChipFace({
 	label,
 	usable,
 	oneLine,
+	ownName = false,
 	inert = false,
 }: {
 	Icon: LucideIcon;
 	label: string;
 	usable: boolean;
-	/** The label is only the item's name: one line, in its own direction. */
 	oneLine: boolean;
+	/** The label is a name a person typed, which keeps its own direction. Every
+	 *  other label is catalogue text and follows the page: the Urdu ones can open
+	 *  with a Latin word ("Vault"), which would otherwise turn the line around. */
+	ownName?: boolean;
 	/** Nothing to open: no fill and a quieter edge, so it does not read as a
 	 *  control beside chips that are. */
 	inert?: boolean;
@@ -93,7 +102,7 @@ function ChipFace({
 			<Text
 				className={`shrink text-body-sm ${usable ? "text-ink" : "text-ink-muted"}`}
 				numberOfLines={oneLine ? 1 : undefined}
-				{...(oneLine ? undefined : composedDir)}
+				{...(ownName ? undefined : composedDir)}
 			>
 				{label}
 			</Text>
@@ -146,14 +155,13 @@ function ScopedVaultChip({
 			label={label}
 			usable={view.state === "available"}
 			oneLine={disclosed && view.state !== "expired"}
+			ownName={view.name !== null && view.state !== "expired"}
 			inert={!view.href}
 		/>
 	);
 	const expiry = vaultExpiryLabel(view.expiresAt);
-	/* An ended trial's Console page sells a plan, and the store builds never link
-	 *  to one (docs/team-bridge.md, "Plan guidance and store policy"). */
 	const href =
-		view.state === "paused" && Platform.OS !== "web" ? null : view.href;
+		PLAN_STATES.has(view.state) && Platform.OS !== "web" ? null : view.href;
 	return (
 		<>
 			{view.href ? (
@@ -243,6 +251,7 @@ function ScopedVaultChip({
 						<Text
 							accessibilityRole="alert"
 							className="text-body-sm text-danger"
+							{...composedDir}
 						>
 							{t("mobile.team_bridge.gate.console_error")}
 						</Text>

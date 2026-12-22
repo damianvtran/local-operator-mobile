@@ -14,6 +14,9 @@ const rec = vi.hoisted(() => ({
 	sheetOpen: false,
 	opened: [] as string[],
 	browserFails: false,
+	direction: {} as { dir?: "rtl" },
+	/** The last `dir` each drawn text was given. */
+	dirs: new Map<string, string | undefined>(),
 }));
 vi.mock("react-native", async () => {
 	const { createElement } = await import("react");
@@ -25,8 +28,9 @@ vi.mock("react-native", async () => {
 		},
 		View: ({ children }: { children?: ReactNode }) =>
 			createElement("div", null, children),
-		Text: ({ children }: { children?: ReactNode }) => {
+		Text: ({ children, dir }: { children?: ReactNode; dir?: string }) => {
 			rec.texts.push(String(children));
+			rec.dirs.set(String(children), dir);
 			return createElement("span", null, children);
 		},
 		Pressable: (props: { testID: string; children?: ReactNode }) => {
@@ -53,7 +57,7 @@ vi.mock("expo-web-browser", () => ({
 }));
 vi.mock("@/ui/appearance", () => ({ useTokenColor: () => "#137742" }));
 vi.mock("@/ui/layout", () => ({ TOUCH_FLOOR: 44 }));
-vi.mock("@/ui/direction", () => ({ useComposedDir: () => ({}) }));
+vi.mock("@/ui/direction", () => ({ useComposedDir: () => rec.direction }));
 vi.mock("@/ui/components/button", () => ({
 	Button: (props: { testID: string }) => {
 		rec.presses.set(props.testID, props);
@@ -94,6 +98,8 @@ beforeEach(() => {
 	rec.os = "ios";
 	rec.opened.length = 0;
 	rec.browserFails = false;
+	rec.direction = {};
+	rec.dirs.clear();
 	setLocaleSource(() => "en");
 	dom = installDomShim();
 	root = createRoot(dom.container as Element);
@@ -230,11 +236,41 @@ describe("VaultChips", () => {
 		expect(rec.texts).not.toContain("Staging login");
 	});
 
-	it("offers no Console link to a plan page in the store builds", async () => {
-		const { hub } = hubWith(async () => ({ state: "paused" }));
-		await render({ hub });
+	it.each([
+		["paused", "ios", false],
+		["paused", "android", false],
+		["paused", "web", true],
+		["frozen", "ios", false],
+		["frozen", "android", false],
+		["frozen", "web", true],
+	] as const)(
+		"offers no Console link to a plan page in the store builds: %s on %s",
+		async (state, os, linked) => {
+			rec.os = os;
+			const { hub } = hubWith(async () => ({ state }));
+			await render({ hub });
+			await press(CHIP);
+			expect(rec.sheetOpen).toBe(true);
+			expect(rec.presses.has(CONTROL.teamBridgeVaultConsole)).toBe(linked);
+		},
+	);
+
+	it("lays catalogue text out with the page, and a person's own item name by itself", async () => {
+		rec.direction = { dir: "rtl" };
+		rec.browserFails = true;
+		const named = hubWith(async () => AVAILABLE);
+		await render({ hub: named.hub });
+		expect(rec.dirs.get("Staging login")).toBeUndefined();
 		await press(CHIP);
-		expect(rec.presses.has(CONTROL.teamBridgeVaultConsole)).toBe(false);
+		await press(CONTROL.teamBridgeVaultConsole);
+		expect(rec.dirs.get("Could not open the Radient Console.")).toBe("rtl");
+
+		const unnamed = hubWith(async () => ({ ...AVAILABLE, name: null }));
+		await render({ hub: unnamed.hub }, "unnamed");
+		expect(rec.dirs.get("Vault credential")).toBe("rtl");
+		rec.dirs.clear();
+		await render({ hub: unnamed.hub, scope: "unknown" }, "loading");
+		expect(rec.dirs.get("Vault credential")).toBe("rtl");
 	});
 
 	it("says so when the browser cannot open", async () => {

@@ -20,6 +20,7 @@ const host = vi.hoisted(() => ({
 		  }
 		| undefined,
 	testIDs: new Set<string>(),
+	renderItem: undefined as ((row: { item: unknown }) => unknown) | undefined,
 	texts: [] as string[],
 	presses: new Map<string, () => void>(),
 	composerPlaceholder: undefined as string | undefined,
@@ -98,10 +99,13 @@ vi.mock("react-native", () => ({
 	FlatList: ({
 		testID,
 		ListEmptyComponent,
+		renderItem,
 	}: {
 		testID?: string;
 		ListEmptyComponent?: ReactNode;
+		renderItem?: (row: { item: unknown }) => unknown;
 	}) => {
+		host.renderItem = renderItem;
 		if (testID) host.testIDs.add(testID);
 		return ListEmptyComponent ?? null;
 	},
@@ -433,6 +437,7 @@ async function mount(node: ReactNode) {
 	host.testIDs.clear();
 	host.texts.length = 0;
 	host.presses.clear();
+	host.renderItem = undefined;
 	host.composerPlaceholder = undefined;
 	await act(async () => {
 		root.render(node);
@@ -462,6 +467,55 @@ beforeEach(() => {
 afterEach(async () => {
 	await act(async () => root.unmount());
 	dom.dispose();
+});
+
+/* `VaultChips` looks nothing up outside an `internal` scope, and the row passes
+ *  on what its screen decided. This pins that decision: a screen that sent a
+ *  constant would put credential metadata in an external channel. */
+describe("the Vault scope each screen gives its rows", () => {
+	const internal = makeConversation({ id: "bcv_ext", tenant_id: "tnt_a" });
+	const screens = {
+		conversation: TeamBridgeThreadScreen,
+		"reply thread": TeamBridgeReplyThreadScreen,
+	};
+	const cases = [
+		["internal", "internal", [internal]],
+		["external", "flagged external", [activeExternalConversation]],
+		[
+			"external",
+			"connected to another organization without the flag",
+			[{ ...activeExternalConversation, external: undefined }],
+		],
+	] as const;
+	it.each(
+		(Object.keys(screens) as (keyof typeof screens)[]).flatMap((screen) =>
+			cases.map(([scope, room, rows]) => [screen, scope, room, rows] as const),
+		),
+	)("%s: %s when the room is %s", async (screen, scope, _room, rows) => {
+		host.conversations = [...rows];
+		const Screen = screens[screen];
+		await mount(<Screen />);
+		const row = host.renderItem?.({
+			item: { type: "message", key: sampleRoot.id, message: sampleRoot },
+		}) as { props: Record<string, unknown> } | undefined;
+		expect(row?.props).toMatchObject({
+			vaultScope: scope,
+			viewerId: "acct_me",
+		});
+	});
+
+	it("treats a room that has not loaded as unknown, or draws no rows at all", async () => {
+		host.conversations = [];
+		// A push can open a thread before its conversation is known.
+		await mount(<TeamBridgeReplyThreadScreen />);
+		const row = host.renderItem?.({
+			item: { type: "message", key: sampleRoot.id, message: sampleRoot },
+		}) as { props: Record<string, unknown> } | undefined;
+		expect(row?.props.vaultScope).toBe("unknown");
+		// The conversation screen holds its list back until then.
+		await mount(<TeamBridgeThreadScreen />);
+		expect(host.renderItem).toBeUndefined();
+	});
 });
 
 describe("Crossing thread & reply-thread regressions (MAJOR-3, D2, D3, D4)", () => {

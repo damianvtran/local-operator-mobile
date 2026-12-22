@@ -154,8 +154,9 @@ match the closed `vlt_`/`vit_` shapes is dropped; its message is kept.
   another organization, nothing is looked up and the row says the item is no
   longer available (the desktop's rule). Until the conversation has loaded the
   chip is generic and inert.
-- **Store policy.** An ended trial is stated without a link on iOS and Android,
-  because that Console page sells a plan (see above).
+- **Store policy.** An ended trial (`paused`) and a lapsed plan (`frozen`) are
+  stated without a link on iOS and Android, because the Console page for either
+  offers to buy or restore a plan (see above).
 
 ## People: photos and profile cards
 
