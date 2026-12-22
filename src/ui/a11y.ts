@@ -245,6 +245,7 @@ export const CONTROL = {
 	teamBridgeApprovalsBanner: "team-bridge-approvals-banner",
 	teamBridgeApprovalsRetry: "team-bridge-approvals-retry",
 	teamBridgeInactiveConsole: "team-bridge-inactive-console",
+	teamBridgeVaultConsole: "team-bridge-vault-console",
 	teamBridgeBack: "team-bridge-back",
 	teamBridgeGateApprovals: "team-bridge-gate-approvals",
 	teamBridgeReplyThreadRetry: "team-bridge-reply-thread-retry",
@@ -1105,6 +1106,8 @@ export const SURFACE = {
 	teamBridgeReactionWrap: "team-bridge-reaction-wrap",
 	teamBridgeReactionsExpand: "team-bridge-reactions-expand",
 	teamBridgeReactionDetails: "team-bridge-reaction-details",
+	teamBridgeVaultItems: "team-bridge-vault-items",
+	teamBridgeVaultSheet: "team-bridge-vault-sheet",
 	teamBridgeReactionAdd: "team-bridge-reaction-add",
 	/** The "Reaction couldn't be saved" line under a refused toggle. */
 	teamBridgeReactionError: "team-bridge-reaction-error",
@@ -2997,6 +3000,12 @@ export const teamBridgeUnblockId = (index: number): string =>
 /** One row of the message-actions sheet, keyed by its action name. */
 export const teamBridgeMessageActionId = (value: string): string =>
 	`team-bridge-message-action-${value}`;
+/** One Vault reference under a message. Keyed by message as well as item: the
+ *  same item can be shared twice, and closing its sheet returns focus here. */
+export const teamBridgeVaultChipId = (
+	messageId: string,
+	itemId: string,
+): string => `team-bridge-vault-${messageId}-${itemId}`;
 /* Emoji are keyed by their code points, so the id is plain ASCII that any
  *  test driver can type ("1f44d" for 👍). */
 const emojiKey = (emoji: string): string =>

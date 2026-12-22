@@ -136,7 +136,8 @@ const NAMESPACES = [
 		// feat/external-channels-naming adds 1 crossing.section_external key (297 + 1 = 298).
 		// feat/team-bridge-alert-card-ux adds 7 alert.* keys (298 + 7 = 305).
 		// feat/alert-visuals adds 17 alert.* visual & disclosure keys (305 + 17 = 322).
-		expected: 322, // +1 profile.unknown_sender; +1 card_body.thread_reply (inline received-card context); +9 #348: eight reaction-inspection keys + reply_thread.last_reply (211 + 9), counted in merged JSON. 159 existing + list.catching_up (#297) + ten reply_thread keys (#303: nine, + reply_thread.more for the continuation, R2) + nine mentions.* (#305): 170 + 9 = 179, + five actions.* (#339: title, reply_in_thread, copy_text, select_text, copied) = 184, counted over the merged en JSON. Merged with #344: + sixteen card_body.* (inbound card body states, framing, show more/less, more count): 184 + 16 = 200, counted over the merged en JSON + eleven reaction keys (reactions slice PR b: actions.a11y_react + ten reactions.*) = 211.
+		// Vault references add 28 vault.* keys (322 + 28 = 350).
+		expected: 350, // +1 profile.unknown_sender; +1 card_body.thread_reply (inline received-card context); +9 #348: eight reaction-inspection keys + reply_thread.last_reply (211 + 9), counted in merged JSON. 159 existing + list.catching_up (#297) + ten reply_thread keys (#303: nine, + reply_thread.more for the continuation, R2) + nine mentions.* (#305): 170 + 9 = 179, + five actions.* (#339: title, reply_in_thread, copy_text, select_text, copied) = 184, counted over the merged en JSON. Merged with #344: + sixteen card_body.* (inbound card body states, framing, show more/less, more count): 184 + 16 = 200, counted over the merged en JSON + eleven reaction keys (reactions slice PR b: actions.a11y_react + ten reactions.*) = 211.
 	},
 	{
 		name: "mobile.signin",
@@ -700,6 +701,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 > = {
 	en: {},
 	fr: {
+		"mobile.team_bridge.vault.type_label":
+			"« Type » is the French word for the kind of item, spelled as in English; identical spelling is idiomatic, not an English fallback.",
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
 		"mobile.settings.voice_lock.section_title":

@@ -610,6 +610,56 @@ export const messageSenderSchema = z.looseObject({
 });
 export type MessageSender = z.infer<typeof messageSenderSchema>;
 
+/* Radient Vault references. The schemas live here, not in `vault.ts`: the tools
+ * project compiles this file without the `@/` alias, so it imports only zod. */
+export const VAULT_ID_RE = /^vlt_[0-9a-f]{24}$/;
+export const VAULT_ITEM_ID_RE = /^vit_[0-9a-f]{24}$/;
+/** The hub's own per-message ceiling. */
+export const VAULT_ITEMS_MAX_PER_MESSAGE = 10;
+
+const vaultItemRefSchema = z.object({
+	kind: z.literal("vault_item"),
+	vault_id: z.string().regex(VAULT_ID_RE),
+	item_id: z.string().regex(VAULT_ITEM_ID_RE),
+});
+export type VaultItemRef = z.infer<typeof vaultItemRefSchema>;
+
+/**
+ * Tolerant per ROW, strict per ID: a reference that does not match the closed
+ * shapes is dropped and its siblings keep their chips. Repeats are collapsed,
+ * because the pair is also the React key.
+ */
+export const vaultItemRefsSchema = z
+	.array(vaultItemRefSchema.nullable().catch(null))
+	.transform((rows) => {
+		const seen = new Set<string>();
+		return rows
+			.filter((row): row is VaultItemRef => {
+				if (!row) return false;
+				const key = `${row.vault_id}:${row.item_id}`;
+				if (seen.has(key)) return false;
+				seen.add(key);
+				return true;
+			})
+			.slice(0, VAULT_ITEMS_MAX_PER_MESSAGE);
+	});
+
+/** `GET /v1/vaults/:vaultid/items/:itemid/status` (agent-server docs/VAULT.md
+ *  §6.3). Deliberately NOT a loose object; see METADATA ONLY in `vault.ts`. */
+export const vaultItemStatusSchema = z.object({
+	state: z.string().min(1).max(64),
+	name: z.string().max(1024).nullable().optional().catch(undefined),
+	kind: z.string().max(64).nullable().optional().catch(undefined),
+	expires_at: z.string().max(64).nullable().optional().catch(undefined),
+	/** Only whether the card can be used. Its digits and limits stay in Console. */
+	payment_card: z
+		.object({ card_status: z.string().max(64) })
+		.nullable()
+		.optional()
+		.catch(undefined),
+});
+export type VaultItemStatus = z.infer<typeof vaultItemStatusSchema>;
+
 const messageWireSchema = z
 	.looseObject({
 		id,
@@ -637,6 +687,9 @@ const messageWireSchema = z
 			.array(attachmentDescriptorSchema.nullable().catch(null))
 			.optional()
 			.catch(undefined),
+		/* Radient Vault references: two opaque ids per item, never a name or a
+		 * value (`vault.ts`). Absent on older hubs and on ordinary messages. */
+		vault_items: vaultItemRefsSchema.optional().catch(undefined),
 		delivery_states: deliveryStatesSchema,
 		/*
 		 * REPLY THREADS (agent-server #164 threads, TR1 thread reads). Mirrors the

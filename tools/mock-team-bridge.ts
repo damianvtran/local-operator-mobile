@@ -36,6 +36,8 @@ import {
 	settings,
 	status,
 	TENANT,
+	vaultFixtureHistory,
+	vaultFixtureStatus,
 } from "../src/team-bridge/__tests__/fixtures.ts";
 
 import { fixtureWorld } from "../src/testing/team-bridge-options.ts";
@@ -44,6 +46,10 @@ import { TEAM_BRIDGE_FIXTURE_TOKEN } from "../src/testing/team-bridge-token.ts";
 import { DEVICES } from "./visual/matrix.ts";
 
 const MOCK_ROUTE = /^\/mock-hub\/([a-z0-9_~-]+)\/v1\/messaging(.*)$/;
+/* Vault item metadata sits beside messaging too, and answers WITHOUT the
+ * `{msg, result}` envelope, like the real controller. */
+const VAULT_STATUS_ROUTE =
+	/^\/mock-hub\/[a-z0-9_~-]+\/v1\/vaults\/vlt_[0-9a-f]{24}\/items\/(vit_[0-9a-f]{24})\/status$/;
 /* The hub's reaction write route (reactions spec §2.1), inside a mock world. */
 const REACTION_ROUTE =
 	/^\/conversations\/([^/]+)\/messages\/([^/]+)\/reactions\/([^/]+)$/;
@@ -833,6 +839,22 @@ setInterval(()=>{try{
 				res.end(syntheticPng(size));
 				return;
 			}
+			const vaultItem = VAULT_STATUS_ROUTE.exec(url.pathname)?.[1];
+			if (vaultItem) {
+				requests.push({ method: req.method ?? "GET", path: url.pathname });
+				if (!req.headers.authorization?.startsWith("Bearer ")) {
+					send(401, { error: "invalid or expired token" });
+					return;
+				}
+				const answer = vaultFixtureStatus(vaultItem);
+				if (typeof answer === "number")
+					send(answer, {
+						error: "Synthetic Vault outage.",
+						code: "vault_unavailable",
+					});
+				else send(200, answer);
+				return;
+			}
 			const match = MOCK_ROUTE.exec(url.pathname);
 			if (match) {
 				const world = fixtureWorld(match[1] ?? "");
@@ -914,7 +936,11 @@ setInterval(()=>{try{
 										? { ...row, builtin: undefined, name: "alerts-scrapers" }
 										: row,
 								)
-							: conversations;
+							: qaCase === "vault_external"
+								? conversations.map((row) =>
+										row.id === "bcv_humans" ? { ...row, external: true } : row,
+									)
+								: conversations;
 				if (
 					withImages &&
 					req.headers.authorization !==
@@ -1389,6 +1415,7 @@ setInterval(()=>{try{
 							qaCase === "empty" || qaCase === "thread_empty"
 								? []
 								: (deliveryFixtureHistory(qaCase ?? "", id ?? "") ??
+									vaultFixtureHistory(qaCase ?? "", id ?? "") ??
 									(withImages && id === "bcv_humans"
 										? [...history, ...showcase()]
 										: history)),

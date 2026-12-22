@@ -187,6 +187,87 @@ export const settings = (
 		},
 	},
 });
+/** Synthetic Vault ids: the shape is real, the items are not. */
+export const VAULT = "vlt_0123456789abcdef01234567";
+export const vaultItemId = (n: number): string =>
+	`vit_${n.toString(16).padStart(24, "0")}`;
+
+/** What the fixture hub answers for each synthetic item, in the server's own
+ *  shape (agent-server docs/VAULT.md §6.3). A number is a failed read. */
+export function vaultFixtureStatus(
+	itemId: string,
+	now = Date.now(),
+): Record<string, unknown> | number {
+	const later = new Date(now + 3 * 86_400_000).toISOString();
+	const earlier = new Date(now - 86_400_000).toISOString();
+	const answers: Record<string, Record<string, unknown> | number> = {
+		[vaultItemId(1)]: {
+			state: "available",
+			name: "Staging database password",
+			kind: "login",
+			expires_at: later,
+			scope: "manual",
+		},
+		[vaultItemId(2)]: {
+			state: "available",
+			name: null,
+			kind: "api_key",
+			expires_at: null,
+		},
+		[vaultItemId(3)]: {
+			state: "available",
+			name: "A very long credential name that has to end in an ellipsis on a phone",
+			kind: "note",
+			expires_at: null,
+		},
+		[vaultItemId(4)]: {
+			state: "expired",
+			name: "Old deploy token",
+			kind: "token",
+			expires_at: earlier,
+		},
+		[vaultItemId(5)]: { state: "no_access" },
+		[vaultItemId(6)]: 503,
+	};
+	return answers[itemId] ?? { state: "not_found" };
+}
+
+export function vaultFixtureHistory(
+	variant: string,
+	conversationId: string,
+): Message[] | undefined {
+	if (variant !== "vault" && variant !== "vault_external") return undefined;
+	const at = (minute: number) => `2026-12-02T09:0${minute}:00Z`;
+	const refs = (...ns: number[]): Message["vault_items"] =>
+		ns.map((n) => ({
+			kind: "vault_item",
+			vault_id: VAULT,
+			item_id: vaultItemId(n),
+		}));
+	const row = (
+		seq: number,
+		sender: string,
+		body: string,
+		vault_items: Message["vault_items"],
+	) =>
+		message(seq, sender, at(seq), {
+			conversation_id: conversationId,
+			sender: {
+				account_id: sender,
+				kind: "human",
+				display_label: sender === SELF ? "Sam" : "Ada",
+			},
+			body,
+			vault_items,
+		});
+	return [
+		row(1, ADA, "Here is the staging login for the migration.", refs(1)),
+		row(2, SELF, "", refs(2, 3)),
+		row(3, ADA, "The old one, for reference:", refs(4)),
+		row(4, SELF, "And the finance items.", refs(5, 6, 7)),
+	];
+}
+
 /** Known HUMAN projections, not a local authorization engine. The hub already
  * chose disclosure; agent origin must not select a different client-side ACL. */
 export function deliveryFixtureHistory(
