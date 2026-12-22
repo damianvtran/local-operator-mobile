@@ -614,6 +614,37 @@ describe("the action list (pure)", () => {
 	});
 });
 
+describe("a message that is only a Vault reference", () => {
+	const vaultOnly = (overrides: Partial<Message> = {}) => ({
+		...IMAGE_ONLY,
+		vault_items: [
+			{
+				kind: "vault_item" as const,
+				vault_id: "vlt_0123456789abcdef01234567",
+				item_id: "vit_0123456789abcdef01234567",
+			},
+		],
+		...overrides,
+	});
+	const texts = () => rec.texts.map((props) => props.children);
+	it("is not called unsupported, and a caller that names no scope looks nothing up", async () => {
+		await render({ message: vaultOnly() });
+		expect(texts()).toContain("Vault credential");
+		expect(texts()).not.toContain(
+			t("mobile.team_bridge.attachment.unsupported_content"),
+		);
+	});
+	it("shows no reference from another organization's sender", async () => {
+		await render({
+			message: vaultOnly({
+				sender: { ...IMAGE_ONLY.sender, tenant_id: "ten_other" },
+			}),
+		});
+		expect(texts()).toContain("This item is no longer available");
+		expect(texts()).not.toContain("Vault credential");
+	});
+});
+
 describe("Android safety actions", () => {
 	const other = fixture(7, "other", ROOT.created_at, {
 		body: "Private message",

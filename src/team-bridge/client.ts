@@ -91,6 +91,12 @@ import {
 	type UploadedAttachment,
 	uploadedAttachmentSchema,
 } from "@/team-bridge/contract";
+import {
+	VAULT_ID_RE,
+	VAULT_ITEM_ID_RE,
+	type VaultItemStatus,
+	vaultItemStatusSchema,
+} from "@/team-bridge/vault";
 
 const TRAILING_SLASHES = /\/+$/;
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -1182,6 +1188,39 @@ export function createHubClient(deps: HubClientDeps) {
 				query: { tenant_id: tenantId },
 				signal,
 			});
+		},
+
+		/**
+		 * What the signed-in person may know about one Vault item
+		 * (`GET /v1/vaults/:vaultid/items/:itemid/status`): metadata only, and the
+		 * server decides how much. This client has no reveal route on purpose.
+		 *
+		 * Not `request`: the Vault routes answer the bare object, without the
+		 * messaging `{msg, result}` envelope (agent-server
+		 * `internal/controllers/vault.go` `readJSON`).
+		 */
+		async vaultItemStatus(
+			vaultId: string,
+			itemId: string,
+		): Promise<VaultItemStatus> {
+			const malformed = (status: number | null) =>
+				new HubError({
+					kind: "malformed",
+					message: "Radient returned a response this app could not read.",
+					status,
+				});
+			if (!VAULT_ID_RE.test(vaultId) || !VAULT_ITEM_ID_RE.test(itemId))
+				throw malformed(null);
+			const response = await authorized(
+				"GET",
+				`/vaults/${vaultId}/items/${itemId}/status`,
+				{ raw: { root: "/v1" } },
+			);
+			try {
+				return vaultItemStatusSchema.parse(await response.json());
+			} catch {
+				throw malformed(response.status);
+			}
 		},
 
 		/** The account-wide unread aggregate (one authorized read, never a client sum). */

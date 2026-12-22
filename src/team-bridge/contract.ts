@@ -25,6 +25,7 @@
  */
 
 import { z } from "zod";
+import { vaultItemRefsSchema } from "@/team-bridge/vault";
 
 const id = z.string().min(1).max(128);
 
@@ -637,6 +638,9 @@ const messageWireSchema = z
 			.array(attachmentDescriptorSchema.nullable().catch(null))
 			.optional()
 			.catch(undefined),
+		/* Radient Vault references: two opaque ids per item, never a name or a
+		 * value (`vault.ts`). Absent on older hubs and on ordinary messages. */
+		vault_items: vaultItemRefsSchema.optional().catch(undefined),
 		delivery_states: deliveryStatesSchema,
 		/*
 		 * REPLY THREADS (agent-server #164 threads, TR1 thread reads). Mirrors the

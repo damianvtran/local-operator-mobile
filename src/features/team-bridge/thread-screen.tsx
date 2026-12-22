@@ -65,6 +65,7 @@ import {
 	teamBridgeDraftKey,
 	writeTeamBridgeDraft,
 } from "@/team-bridge/thread-drafts";
+import type { VaultItemRef } from "@/team-bridge/vault";
 import { teamBridgeViewerFixture } from "@/testing/team-bridge-fixture";
 import { threadViewportTrace } from "@/testing/thread-viewport-trace";
 import {
@@ -151,6 +152,7 @@ import {
 } from "./thread-viewport";
 import { useBridgeRefresh } from "./use-bridge-refresh";
 import { useThreadAnchor } from "./use-thread-anchor";
+import { VaultChips } from "./vault-chips";
 
 /* One list-level touch start serves both tap-outside rules: ending Select text
  * on lift and dismissing any pinned alert visual/chart tooltip when the touch
@@ -239,6 +241,7 @@ function AnchorHighlight({
 /** One empty directory for every render: a fresh `[]` per render was a new
  *  `people` prop on every memoised row (Bridge thread flicker). */
 const NO_PEOPLE: readonly DirectoryMember[] = [];
+const NO_VAULT_ITEMS: readonly VaultItemRef[] = [];
 
 /** Team Bridge's rows in the shared add-image sheet: every source its upload
  *  pipeline can bound (no Files — see AttachSheet's `sources`). */
@@ -264,6 +267,8 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({
 	locale,
 	actions,
 	actionsOpen = false,
+	vaultScope = "unknown",
+	viewerId = null,
 }: {
 	message: Message;
 	continuation: boolean;
@@ -296,12 +301,18 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({
 	/** Opens this ROOT's reply thread. Absent where a row must not offer it
 	 *  (the reply thread's own rows: threads are one level deep). */
 	onOpenReplyThread?: (rootId: string) => void;
+	/** Whether Vault references here may be looked up (`model.vaultScope`), and
+	 *  for whom. Both default to "no lookup", so a caller that forgets them
+	 *  cannot leak metadata into an external room. */
+	vaultScope?: model.VaultScope;
+	viewerId?: string | null;
 }) {
 	const origin = useRef<View>(null);
 	const kind = model.messageAuthorKind(message);
 	const author = { ...message.sender, kind };
 	const sender = model.senderLabel(author, people, tenantId);
 	const externalOrg = model.senderExternalOrg(author, tenantId);
+	const vaultItems = message.vault_items ?? NO_VAULT_ITEMS;
 	const replies = onOpenReplyThread ? replyThreadSummary(message) : null;
 	const subject = senderSubject(author, people, tenantId);
 	const attachments = messageAttachments(message);
@@ -471,7 +482,7 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({
 					 * below, the images ARE the message. With none (a kind of content
 					 * this build does not render), say so instead of an empty bubble.
 					 */
-					attachments.length === 0 ? (
+					attachments.length === 0 && vaultItems.length === 0 ? (
 						<Text
 							className="text-body-read italic text-ink-dim"
 							{...bodylessAccessibility}
@@ -492,6 +503,21 @@ export const ThreadMessageRow = memo(function ThreadMessageRow({
 					onLongPress={host?.onLongPress}
 					accessibility={bodylessAccessibility}
 				/>
+				{vaultItems.length > 0 ? (
+					<VaultChips
+						messageId={message.id}
+						items={vaultItems}
+						hub={hub}
+						scope={
+							message.sender.tenant_id && message.sender.tenant_id !== tenantId
+								? "external"
+								: vaultScope
+						}
+						viewerId={viewerId}
+						onLongPress={host?.onLongPress}
+						accessibility={bodylessAccessibility}
+					/>
+				) : null}
 				<MessageDelivery message={message} onHelp={onDeliveryHelp} />
 				{/* Under the body and delivery line, above the reply chip (spec
 				 *  §4.3). Renders nothing for a message without reactions. */}
@@ -563,6 +589,7 @@ function ThreadContent({
 	const preview = !!conversation && model.isPreview(conversation);
 	const admitted = !!organization && !!conversation && !preview;
 	const isExternal = model.isExternalConversation(conversation);
+	const vaultScope = model.vaultScope(conversation, tenantId);
 	const isInactiveExternal = model.isInactiveExternalConversation(conversation);
 	const isDisconnectedExternal =
 		model.isDisconnectedExternalConversation(conversation);
@@ -1247,6 +1274,8 @@ function ThreadContent({
 					locale={locale}
 					actions={actionsController}
 					actionsOpen={item.message.id === actionsOpenId}
+					vaultScope={vaultScope}
+					viewerId={accountId}
 				/>
 			);
 		},
@@ -1264,6 +1293,8 @@ function ThreadContent({
 			openReplyThread,
 			actionsController,
 			actionsOpenId,
+			vaultScope,
+			accountId,
 		],
 	);
 	const validDraft = routeId === "new" && !!target;

@@ -133,6 +133,30 @@ mode is image. Capability appears only when the deployment wires the service
 for an eligible scope. Merged code does not prove deployed/enabled status; local
 evidence here uses the supported fixture, never a production enrollment.
 
+## Radient Vault references
+
+A message can carry `vault_items`: up to ten `{kind: "vault_item", vault_id,
+item_id}` rows, projected by the hub on every human read (agent-server
+`internal/responses/bridge_conversation.go`, read 2026-12-22). The phone draws a
+chip per row and never looks for ids in a message's text. An id that does not
+match the closed `vlt_`/`vit_` shapes is dropped; its message is kept.
+
+- **Metadata** comes from `GET /v1/vaults/{vault}/items/{item}/status` with the
+  same Radient bearer. The server decides what this person may know. The Vault
+  routes answer the bare object, without messaging's `{msg, result}` envelope.
+  Name, type, expiry and card status survive the parse; anything else is dropped.
+  There is no reveal route in this app: "Open in Radient Console" is the way to a
+  value.
+- **One read, no polling.** A chip reads once and keeps the answer, or the
+  failure, in memory for that signed-in account; scrolling never repeats it.
+  Opening the details sheet reads once more.
+- **One organization only.** In an external channel, or beside a sender from
+  another organization, nothing is looked up and the row says the item is no
+  longer available (the desktop's rule). Until the conversation has loaded the
+  chip is generic and inert.
+- **Store policy.** An ended trial is stated without a link on iOS and Android,
+  because that Console page sells a plan (see above).
+
 ## People: photos and profile cards
 
 Display only. The directory (`GET /v1/messaging/directory`) carries each

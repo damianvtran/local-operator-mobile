@@ -1286,5 +1286,117 @@
 	"mobile.team_bridge.crossing.waiting_admin_title": {
 		"role": "status",
 		"note": "Status heading on an incoming external channel request viewed by a non-admin member whose request was escalated to organization admins. {orgs} is a comma-separated list of pending organization names; preserve the placeholder."
+	},
+	"mobile.team_bridge.vault.list_label": {
+		"role": "help",
+		"note": "Radient Vault reference under a Team Bridge message. Names the group of Vault references shown under one message. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.loading": {
+		"role": "status",
+		"note": "Radient Vault reference under a Team Bridge message. Chip text while the item is being looked up. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.fallback_name": {
+		"role": "meta",
+		"note": "Radient Vault reference under a Team Bridge message. Generic name for an item without a name, and the title of the details sheet. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.kind": {
+		"role": "meta",
+		"note": "Radient Vault reference under a Team Bridge message. The kind of item. API key and Token are technical terms. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.does_not_expire": {
+		"role": "meta",
+		"note": "Radient Vault reference under a Team Bridge message. Expiry value for an item with no end date. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.expires_soon": {
+		"role": "meta",
+		"note": "Radient Vault reference under a Team Bridge message. Expiry value when less than a minute is left. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.expires_minutes": {
+		"role": "meta",
+		"note": "Radient Vault reference under a Team Bridge message. Expiry value; {count} is whole minutes left. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.expires_hours": {
+		"role": "meta",
+		"note": "Radient Vault reference under a Team Bridge message. Expiry value; {count} is whole hours left. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.expires_days": {
+		"role": "meta",
+		"note": "Radient Vault reference under a Team Bridge message. Expiry value; {count} is whole days left. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.no_access": {
+		"role": "status",
+		"note": "Radient Vault reference under a Team Bridge message. The signed-in person is not a member of the vault holding this item. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.expired": {
+		"role": "status",
+		"note": "Radient Vault reference under a Team Bridge message. {name} is the item name a person chose; never translate it. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.expired_unnamed": {
+		"role": "status",
+		"note": "Radient Vault reference under a Team Bridge message. Same as expired, for an item without a name. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.paused": {
+		"role": "status",
+		"note": "Radient Vault reference under a Team Bridge message. Team is the plan name. Neutral wording: never tell the reader to buy or subscribe. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.frozen": {
+		"role": "status",
+		"note": "Radient Vault reference under a Team Bridge message. The organization has locked all of its vaults. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.not_found": {
+		"role": "status",
+		"note": "Radient Vault reference under a Team Bridge message. Also shown in external channels, where Vault items are never looked up. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.conversation_disabled": {
+		"role": "status",
+		"note": "Radient Vault reference under a Team Bridge message. The feature is not switched on for this organization. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.open_console": {
+		"role": "button",
+		"note": "Radient Vault reference under a Team Bridge message. Opens the item page in the browser. \"Radient Console\" is a product name: keep it verbatim. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.no_access_hint": {
+		"role": "help",
+		"note": "Radient Vault reference under a Team Bridge message. Shown under no_access. \"Radient Console\" is a product name: keep it verbatim. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.unreadable": {
+		"role": "status",
+		"note": "Radient Vault reference under a Team Bridge message. The lookup failed (offline or a server error). It must not suggest that the item is gone. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.unreadable_hint": {
+		"role": "help",
+		"note": "Radient Vault reference under a Team Bridge message. Shown under unreadable. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.reveal_hint": {
+		"role": "help",
+		"note": "Radient Vault reference under a Team Bridge message. The value is the secret itself, which this app never shows. \"Radient Console\" is a product name. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.chip_label": {
+		"role": "button",
+		"note": "Radient Vault reference under a Team Bridge message. {name} is the item name a person chose; never translate it. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.chip_hint": {
+		"role": "help",
+		"note": "Radient Vault reference under a Team Bridge message. Spoken after the chip name: what tapping does. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.name_label": {
+		"role": "meta",
+		"note": "Radient Vault reference under a Team Bridge message. Row label in the details sheet. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.type_label": {
+		"role": "meta",
+		"note": "Radient Vault reference under a Team Bridge message. Row label in the details sheet: the kind of item. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.expiry_label": {
+		"role": "meta",
+		"note": "Radient Vault reference under a Team Bridge message. Row label in the details sheet: when the item expires. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.availability_label": {
+		"role": "meta",
+		"note": "Radient Vault reference under a Team Bridge message. Row label in the details sheet: whether the item can be used now. \"Vault\" is a product name."
+	},
+	"mobile.team_bridge.vault.availability": {
+		"role": "meta",
+		"note": "Radient Vault reference under a Team Bridge message. Whether the item can be used now. The card arms are about a virtual payment card. \"Vault\" is a product name."
 	}
 }

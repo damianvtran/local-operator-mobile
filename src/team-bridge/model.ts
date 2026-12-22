@@ -495,6 +495,34 @@ export const isExternalConversation = (
 	conversation: Pick<Conversation, "external"> | null | undefined,
 ): boolean => conversation?.external === true;
 
+/** Where a Vault reference sits, for the rule that credential metadata is never
+ *  looked up or shown outside one organization. */
+export type VaultScope = "internal" | "external" | "unknown";
+
+/**
+ * FAILS CLOSED. The hub refuses Vault references in external channels, so one
+ * found there is a stale or malformed projection and must not cause even a
+ * metadata lookup (desktop: local-operator-ui #2549). Any other organization on
+ * the row counts, not only the `external` flag, and a conversation that has not
+ * loaded is `unknown`, never assumed internal.
+ */
+export function vaultScope(
+	conversation:
+		| Pick<Conversation, "external" | "connected_tenants" | "members">
+		| null
+		| undefined,
+	tenantId: string,
+): VaultScope {
+	if (!conversation || !tenantId) return "unknown";
+	const foreign = (row: { tenant_id?: string }) =>
+		row.tenant_id !== undefined && row.tenant_id !== tenantId;
+	return isExternalConversation(conversation) ||
+		conversation.connected_tenants?.some(foreign) ||
+		conversation.members.some(foreign)
+		? "external"
+		: "internal";
+}
+
 /**
  * `agent-server` emits `"inactive_plan_required"` for this org's own Strict Lock
  * view (`applyExternalViewProjection`) and `"inactive"` on counterparty entries;

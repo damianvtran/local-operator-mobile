@@ -160,6 +160,7 @@ function ReplyThreadContent({
 				: `# ${conversationName}`
 			: (conversationName ?? undefined);
 	const isExternal = model.isExternalConversation(conversation);
+	const vaultScope = model.vaultScope(conversation, target.tenantId);
 	const isInactiveExternal = model.isInactiveExternalConversation(conversation);
 	const isDisconnectedExternal =
 		model.isDisconnectedExternalConversation(conversation);
@@ -326,6 +327,8 @@ function ReplyThreadContent({
 					locale={locale}
 					actions={actionsController}
 					actionsOpen={item.message.id === actionsOpenId}
+					vaultScope={vaultScope}
+					viewerId={selfAccountId}
 				/>
 			),
 		[
@@ -335,6 +338,8 @@ function ReplyThreadContent({
 			locale,
 			actionsController,
 			actionsOpenId,
+			vaultScope,
+			selfAccountId,
 			highlightId,
 			highlightFading,
 			fadeMs,

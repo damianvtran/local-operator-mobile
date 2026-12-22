@@ -1932,6 +1932,34 @@ export type CatalogueKey =
 	| "mobile.team_bridge.thread.send_retry"
 	| "mobile.team_bridge.title"
 	| "mobile.team_bridge.unread"
+	| "mobile.team_bridge.vault.availability"
+	| "mobile.team_bridge.vault.availability_label"
+	| "mobile.team_bridge.vault.chip_hint"
+	| "mobile.team_bridge.vault.chip_label"
+	| "mobile.team_bridge.vault.conversation_disabled"
+	| "mobile.team_bridge.vault.does_not_expire"
+	| "mobile.team_bridge.vault.expired"
+	| "mobile.team_bridge.vault.expired_unnamed"
+	| "mobile.team_bridge.vault.expires_days"
+	| "mobile.team_bridge.vault.expires_hours"
+	| "mobile.team_bridge.vault.expires_minutes"
+	| "mobile.team_bridge.vault.expires_soon"
+	| "mobile.team_bridge.vault.expiry_label"
+	| "mobile.team_bridge.vault.fallback_name"
+	| "mobile.team_bridge.vault.frozen"
+	| "mobile.team_bridge.vault.kind"
+	| "mobile.team_bridge.vault.list_label"
+	| "mobile.team_bridge.vault.loading"
+	| "mobile.team_bridge.vault.name_label"
+	| "mobile.team_bridge.vault.no_access"
+	| "mobile.team_bridge.vault.no_access_hint"
+	| "mobile.team_bridge.vault.not_found"
+	| "mobile.team_bridge.vault.open_console"
+	| "mobile.team_bridge.vault.paused"
+	| "mobile.team_bridge.vault.reveal_hint"
+	| "mobile.team_bridge.vault.type_label"
+	| "mobile.team_bridge.vault.unreadable"
+	| "mobile.team_bridge.vault.unreadable_hint"
 	| "mobile.test_workspace.bridge_password"
 	| "mobile.test_workspace.companion_password"
 	| "mobile.test_workspace.connect"
@@ -3573,6 +3601,27 @@ export type NoParamKey =
 	| "mobile.team_bridge.thread.send_error"
 	| "mobile.team_bridge.thread.send_retry"
 	| "mobile.team_bridge.title"
+	| "mobile.team_bridge.vault.availability_label"
+	| "mobile.team_bridge.vault.chip_hint"
+	| "mobile.team_bridge.vault.conversation_disabled"
+	| "mobile.team_bridge.vault.does_not_expire"
+	| "mobile.team_bridge.vault.expired_unnamed"
+	| "mobile.team_bridge.vault.expires_soon"
+	| "mobile.team_bridge.vault.expiry_label"
+	| "mobile.team_bridge.vault.fallback_name"
+	| "mobile.team_bridge.vault.frozen"
+	| "mobile.team_bridge.vault.list_label"
+	| "mobile.team_bridge.vault.loading"
+	| "mobile.team_bridge.vault.name_label"
+	| "mobile.team_bridge.vault.no_access"
+	| "mobile.team_bridge.vault.no_access_hint"
+	| "mobile.team_bridge.vault.not_found"
+	| "mobile.team_bridge.vault.open_console"
+	| "mobile.team_bridge.vault.paused"
+	| "mobile.team_bridge.vault.reveal_hint"
+	| "mobile.team_bridge.vault.type_label"
+	| "mobile.team_bridge.vault.unreadable"
+	| "mobile.team_bridge.vault.unreadable_hint"
 	| "mobile.test_workspace.bridge_password"
 	| "mobile.test_workspace.companion_password"
 	| "mobile.test_workspace.connect"
@@ -5542,6 +5591,34 @@ export type MessageParams = {
 	"mobile.team_bridge.thread.send_retry": NoParams;
 	"mobile.team_bridge.title": NoParams;
 	"mobile.team_bridge.unread": { count: number };
+	"mobile.team_bridge.vault.availability": { state: string };
+	"mobile.team_bridge.vault.availability_label": NoParams;
+	"mobile.team_bridge.vault.chip_hint": NoParams;
+	"mobile.team_bridge.vault.chip_label": { name: string | number };
+	"mobile.team_bridge.vault.conversation_disabled": NoParams;
+	"mobile.team_bridge.vault.does_not_expire": NoParams;
+	"mobile.team_bridge.vault.expired": { name: string | number };
+	"mobile.team_bridge.vault.expired_unnamed": NoParams;
+	"mobile.team_bridge.vault.expires_days": { count: number };
+	"mobile.team_bridge.vault.expires_hours": { count: number };
+	"mobile.team_bridge.vault.expires_minutes": { count: number };
+	"mobile.team_bridge.vault.expires_soon": NoParams;
+	"mobile.team_bridge.vault.expiry_label": NoParams;
+	"mobile.team_bridge.vault.fallback_name": NoParams;
+	"mobile.team_bridge.vault.frozen": NoParams;
+	"mobile.team_bridge.vault.kind": { kind: string };
+	"mobile.team_bridge.vault.list_label": NoParams;
+	"mobile.team_bridge.vault.loading": NoParams;
+	"mobile.team_bridge.vault.name_label": NoParams;
+	"mobile.team_bridge.vault.no_access": NoParams;
+	"mobile.team_bridge.vault.no_access_hint": NoParams;
+	"mobile.team_bridge.vault.not_found": NoParams;
+	"mobile.team_bridge.vault.open_console": NoParams;
+	"mobile.team_bridge.vault.paused": NoParams;
+	"mobile.team_bridge.vault.reveal_hint": NoParams;
+	"mobile.team_bridge.vault.type_label": NoParams;
+	"mobile.team_bridge.vault.unreadable": NoParams;
+	"mobile.team_bridge.vault.unreadable_hint": NoParams;
 	"mobile.test_workspace.bridge_password": NoParams;
 	"mobile.test_workspace.companion_password": NoParams;
 	"mobile.test_workspace.connect": NoParams;
@@ -7562,6 +7639,34 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.team_bridge.thread.send_retry": "Retry send",
 	"mobile.team_bridge.title": "Team Bridge",
 	"mobile.team_bridge.unread": "{count, plural, one {# unread} other {# unread}}",
+	"mobile.team_bridge.vault.availability": "{state, select, expired {Expired} card_frozen {Card frozen} card_canceled {Card canceled} other {Available}}",
+	"mobile.team_bridge.vault.availability_label": "Availability",
+	"mobile.team_bridge.vault.chip_hint": "Shows details",
+	"mobile.team_bridge.vault.chip_label": "Vault credential: {name}",
+	"mobile.team_bridge.vault.conversation_disabled": "Credential sharing in conversations isn't available yet",
+	"mobile.team_bridge.vault.does_not_expire": "Does not expire",
+	"mobile.team_bridge.vault.expired": "{name} has expired",
+	"mobile.team_bridge.vault.expired_unnamed": "This item has expired",
+	"mobile.team_bridge.vault.expires_days": "{count, plural, one {Expires in # day} other {Expires in # days}}",
+	"mobile.team_bridge.vault.expires_hours": "{count, plural, one {Expires in # hour} other {Expires in # hours}}",
+	"mobile.team_bridge.vault.expires_minutes": "{count, plural, one {Expires in # minute} other {Expires in # minutes}}",
+	"mobile.team_bridge.vault.expires_soon": "Expires in under a minute",
+	"mobile.team_bridge.vault.expiry_label": "Expiry",
+	"mobile.team_bridge.vault.fallback_name": "Vault credential",
+	"mobile.team_bridge.vault.frozen": "Your organization's vaults are frozen",
+	"mobile.team_bridge.vault.kind": "{kind, select, login {Login} api_key {API key} token {Token} note {Note} payment_card {Virtual card} other {Credential}}",
+	"mobile.team_bridge.vault.list_label": "Shared vault items",
+	"mobile.team_bridge.vault.loading": "Checking vault item…",
+	"mobile.team_bridge.vault.name_label": "Name",
+	"mobile.team_bridge.vault.no_access": "You don't have access to this item",
+	"mobile.team_bridge.vault.no_access_hint": "Open in Radient Console to request access",
+	"mobile.team_bridge.vault.not_found": "This item is no longer available",
+	"mobile.team_bridge.vault.open_console": "Open in Radient Console",
+	"mobile.team_bridge.vault.paused": "Your organization's Team trial has ended",
+	"mobile.team_bridge.vault.reveal_hint": "The value is shown only in Radient Console.",
+	"mobile.team_bridge.vault.type_label": "Type",
+	"mobile.team_bridge.vault.unreadable": "Couldn't check this vault item",
+	"mobile.team_bridge.vault.unreadable_hint": "Check your connection, then open this again.",
 	"mobile.test_workspace.bridge_password": "Team Bridge test password",
 	"mobile.test_workspace.companion_password": "Companion test password",
 	"mobile.test_workspace.connect": "Connect to test computer",
@@ -9567,6 +9672,34 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.team_bridge.thread.send_retry": { role: "button", note: "Team Bridge mobile UI: thread / send retry. Preserve the distinction between a temporary failure, unavailable access and a deliberate read-only state." },
 	"mobile.team_bridge.title": { role: "heading", note: "Team Bridge mobile UI: title. Preserve the distinction between a temporary failure, unavailable access and a deliberate read-only state." },
 	"mobile.team_bridge.unread": { role: "status", note: "Team Bridge mobile UI: unread. Preserve the distinction between a temporary failure, unavailable access and a deliberate read-only state. Parameters are caller-supplied names/counts or protocol selects; do not translate their identifiers. Preserve ICU plural/select syntax and all variants; names are not translated." },
+	"mobile.team_bridge.vault.availability": { role: "meta", note: "Radient Vault reference under a Team Bridge message. Whether the item can be used now. The card arms are about a virtual payment card. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.availability_label": { role: "meta", note: "Radient Vault reference under a Team Bridge message. Row label in the details sheet: whether the item can be used now. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.chip_hint": { role: "help", note: "Radient Vault reference under a Team Bridge message. Spoken after the chip name: what tapping does. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.chip_label": { role: "button", note: "Radient Vault reference under a Team Bridge message. {name} is the item name a person chose; never translate it. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.conversation_disabled": { role: "status", note: "Radient Vault reference under a Team Bridge message. The feature is not switched on for this organization. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.does_not_expire": { role: "meta", note: "Radient Vault reference under a Team Bridge message. Expiry value for an item with no end date. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.expired": { role: "status", note: "Radient Vault reference under a Team Bridge message. {name} is the item name a person chose; never translate it. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.expired_unnamed": { role: "status", note: "Radient Vault reference under a Team Bridge message. Same as expired, for an item without a name. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.expires_days": { role: "meta", note: "Radient Vault reference under a Team Bridge message. Expiry value; {count} is whole days left. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.expires_hours": { role: "meta", note: "Radient Vault reference under a Team Bridge message. Expiry value; {count} is whole hours left. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.expires_minutes": { role: "meta", note: "Radient Vault reference under a Team Bridge message. Expiry value; {count} is whole minutes left. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.expires_soon": { role: "meta", note: "Radient Vault reference under a Team Bridge message. Expiry value when less than a minute is left. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.expiry_label": { role: "meta", note: "Radient Vault reference under a Team Bridge message. Row label in the details sheet: when the item expires. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.fallback_name": { role: "meta", note: "Radient Vault reference under a Team Bridge message. Generic name for an item without a name, and the title of the details sheet. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.frozen": { role: "status", note: "Radient Vault reference under a Team Bridge message. The organization has locked all of its vaults. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.kind": { role: "meta", note: "Radient Vault reference under a Team Bridge message. The kind of item. API key and Token are technical terms. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.list_label": { role: "help", note: "Radient Vault reference under a Team Bridge message. Names the group of Vault references shown under one message. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.loading": { role: "status", note: "Radient Vault reference under a Team Bridge message. Chip text while the item is being looked up. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.name_label": { role: "meta", note: "Radient Vault reference under a Team Bridge message. Row label in the details sheet. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.no_access": { role: "status", note: "Radient Vault reference under a Team Bridge message. The signed-in person is not a member of the vault holding this item. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.no_access_hint": { role: "help", note: "Radient Vault reference under a Team Bridge message. Shown under no_access. \"Radient Console\" is a product name: keep it verbatim. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.not_found": { role: "status", note: "Radient Vault reference under a Team Bridge message. Also shown in external channels, where Vault items are never looked up. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.open_console": { role: "button", note: "Radient Vault reference under a Team Bridge message. Opens the item page in the browser. \"Radient Console\" is a product name: keep it verbatim. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.paused": { role: "status", note: "Radient Vault reference under a Team Bridge message. Team is the plan name. Neutral wording: never tell the reader to buy or subscribe. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.reveal_hint": { role: "help", note: "Radient Vault reference under a Team Bridge message. The value is the secret itself, which this app never shows. \"Radient Console\" is a product name. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.type_label": { role: "meta", note: "Radient Vault reference under a Team Bridge message. Row label in the details sheet: the kind of item. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.unreadable": { role: "status", note: "Radient Vault reference under a Team Bridge message. The lookup failed (offline or a server error). It must not suggest that the item is gone. \"Vault\" is a product name." },
+	"mobile.team_bridge.vault.unreadable_hint": { role: "help", note: "Radient Vault reference under a Team Bridge message. Shown under unreadable. \"Vault\" is a product name." },
 	"mobile.test_workspace.bridge_password": { role: "heading", note: "Label for the second secure field. Keep the Team Bridge product name." },
 	"mobile.test_workspace.companion_password": { role: "heading", note: "Label for the first secure field. Companion refers to the computer relay, not Team Bridge." },
 	"mobile.test_workspace.connect": { role: "button", note: "Submits only the companion password and verifies access before the second sign-in." },
@@ -11586,6 +11719,34 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.thread.send_retry": "Reintentar envío",
 		"mobile.team_bridge.title": "Team Bridge",
 		"mobile.team_bridge.unread": "{count, plural, one {# sin leer} other {# sin leer}}",
+		"mobile.team_bridge.vault.availability": "{state, select, expired {Caducado} card_frozen {Tarjeta congelada} card_canceled {Tarjeta cancelada} other {Disponible}}",
+		"mobile.team_bridge.vault.availability_label": "Disponibilidad",
+		"mobile.team_bridge.vault.chip_hint": "Muestra los detalles",
+		"mobile.team_bridge.vault.chip_label": "Credencial de Vault: {name}",
+		"mobile.team_bridge.vault.conversation_disabled": "Compartir credenciales en conversaciones aún no está disponible",
+		"mobile.team_bridge.vault.does_not_expire": "No caduca",
+		"mobile.team_bridge.vault.expired": "{name} ha caducado",
+		"mobile.team_bridge.vault.expired_unnamed": "Este elemento ha caducado",
+		"mobile.team_bridge.vault.expires_days": "{count, plural, one {Caduca en # día} many {Caduca en # de días} other {Caduca en # días}}",
+		"mobile.team_bridge.vault.expires_hours": "{count, plural, one {Caduca en # hora} many {Caduca en # de horas} other {Caduca en # horas}}",
+		"mobile.team_bridge.vault.expires_minutes": "{count, plural, one {Caduca en # minuto} many {Caduca en # de minutos} other {Caduca en # minutos}}",
+		"mobile.team_bridge.vault.expires_soon": "Caduca en menos de un minuto",
+		"mobile.team_bridge.vault.expiry_label": "Caducidad",
+		"mobile.team_bridge.vault.fallback_name": "Credencial de Vault",
+		"mobile.team_bridge.vault.frozen": "Las bóvedas de tu organización están congeladas",
+		"mobile.team_bridge.vault.kind": "{kind, select, login {Inicio de sesión} api_key {Clave de API} token {Token} note {Nota} payment_card {Tarjeta virtual} other {Credencial}}",
+		"mobile.team_bridge.vault.list_label": "Elementos compartidos de Vault",
+		"mobile.team_bridge.vault.loading": "Comprobando elemento de Vault…",
+		"mobile.team_bridge.vault.name_label": "Nombre",
+		"mobile.team_bridge.vault.no_access": "No tienes acceso a este elemento",
+		"mobile.team_bridge.vault.no_access_hint": "Ábrelo en Radient Console para solicitar acceso",
+		"mobile.team_bridge.vault.not_found": "Este elemento ya no está disponible",
+		"mobile.team_bridge.vault.open_console": "Abrir en Radient Console",
+		"mobile.team_bridge.vault.paused": "La prueba de Team de tu organización ha finalizado",
+		"mobile.team_bridge.vault.reveal_hint": "El valor solo se muestra en Radient Console.",
+		"mobile.team_bridge.vault.type_label": "Tipo",
+		"mobile.team_bridge.vault.unreadable": "No se pudo comprobar este elemento de Vault",
+		"mobile.team_bridge.vault.unreadable_hint": "Comprueba tu conexión y vuelve a abrir estos detalles.",
 		"mobile.test_workspace.bridge_password": "Contraseña de prueba de Team Bridge",
 		"mobile.test_workspace.companion_password": "Contraseña de prueba del relé",
 		"mobile.test_workspace.connect": "Conectarse a la máquina de prueba",
@@ -13589,6 +13750,34 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.thread.send_retry": "Réessayer l’envoi",
 		"mobile.team_bridge.title": "Team Bridge",
 		"mobile.team_bridge.unread": "{count, plural, one {# non lu} other {# non lus}}",
+		"mobile.team_bridge.vault.availability": "{state, select, expired {Expiré} card_frozen {Carte gelée} card_canceled {Carte annulée} other {Disponible}}",
+		"mobile.team_bridge.vault.availability_label": "Disponibilité",
+		"mobile.team_bridge.vault.chip_hint": "Affiche les détails",
+		"mobile.team_bridge.vault.chip_label": "Identifiant Vault : {name}",
+		"mobile.team_bridge.vault.conversation_disabled": "Le partage d’identifiants dans les conversations n’est pas encore disponible",
+		"mobile.team_bridge.vault.does_not_expire": "N’expire pas",
+		"mobile.team_bridge.vault.expired": "{name} a expiré",
+		"mobile.team_bridge.vault.expired_unnamed": "Cet élément a expiré",
+		"mobile.team_bridge.vault.expires_days": "{count, plural, one {Expire dans # jour} many {Expire dans # de jours} other {Expire dans # jours}}",
+		"mobile.team_bridge.vault.expires_hours": "{count, plural, one {Expire dans # heure} many {Expire dans # d’heures} other {Expire dans # heures}}",
+		"mobile.team_bridge.vault.expires_minutes": "{count, plural, one {Expire dans # minute} many {Expire dans # de minutes} other {Expire dans # minutes}}",
+		"mobile.team_bridge.vault.expires_soon": "Expire dans moins d’une minute",
+		"mobile.team_bridge.vault.expiry_label": "Expiration",
+		"mobile.team_bridge.vault.fallback_name": "Identifiant Vault",
+		"mobile.team_bridge.vault.frozen": "Les coffres de votre organisation sont gelés",
+		"mobile.team_bridge.vault.kind": "{kind, select, login {Connexion} api_key {Clé API} token {Token} note {Note} payment_card {Carte virtuelle} other {Identifiant}}",
+		"mobile.team_bridge.vault.list_label": "Éléments Vault partagés",
+		"mobile.team_bridge.vault.loading": "Vérification de l’élément Vault…",
+		"mobile.team_bridge.vault.name_label": "Nom",
+		"mobile.team_bridge.vault.no_access": "Vous n’avez pas accès à cet élément",
+		"mobile.team_bridge.vault.no_access_hint": "Ouvrez-le dans Radient Console pour demander l’accès",
+		"mobile.team_bridge.vault.not_found": "Cet élément n’est plus disponible",
+		"mobile.team_bridge.vault.open_console": "Ouvrir dans Radient Console",
+		"mobile.team_bridge.vault.paused": "L’essai Team de votre organisation est terminé",
+		"mobile.team_bridge.vault.reveal_hint": "La valeur ne s’affiche que dans Radient Console.",
+		"mobile.team_bridge.vault.type_label": "Type",
+		"mobile.team_bridge.vault.unreadable": "Impossible de vérifier cet élément Vault",
+		"mobile.team_bridge.vault.unreadable_hint": "Vérifiez votre connexion, puis rouvrez ces détails.",
 		"mobile.test_workspace.bridge_password": "Mot de passe de test de Team Bridge",
 		"mobile.test_workspace.companion_password": "Mot de passe de test du relais",
 		"mobile.test_workspace.connect": "Se connecter à l’ordinateur de test",
@@ -15592,6 +15781,34 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.thread.send_retry": "भेजने की फिर कोशिश करें",
 		"mobile.team_bridge.title": "Team Bridge",
 		"mobile.team_bridge.unread": "{count, plural, one {# अपठित} other {# अपठित}}",
+		"mobile.team_bridge.vault.availability": "{state, select, expired {समाप्त} card_frozen {कार्ड फ़्रीज़} card_canceled {कार्ड रद्द} other {उपलब्ध}}",
+		"mobile.team_bridge.vault.availability_label": "उपलब्धता",
+		"mobile.team_bridge.vault.chip_hint": "विवरण दिखाता है",
+		"mobile.team_bridge.vault.chip_label": "Vault क्रेडेंशियल: {name}",
+		"mobile.team_bridge.vault.conversation_disabled": "बातचीत में क्रेडेंशियल साझा करना अभी उपलब्ध नहीं है",
+		"mobile.team_bridge.vault.does_not_expire": "समाप्त नहीं होता",
+		"mobile.team_bridge.vault.expired": "{name} की अवधि समाप्त हो गई है",
+		"mobile.team_bridge.vault.expired_unnamed": "इस आइटम की अवधि समाप्त हो गई है",
+		"mobile.team_bridge.vault.expires_days": "{count, plural, one {# दिन में समाप्त होगा} other {# दिनों में समाप्त होगा}}",
+		"mobile.team_bridge.vault.expires_hours": "{count, plural, one {# घंटे में समाप्त होगा} other {# घंटे में समाप्त होगा}}",
+		"mobile.team_bridge.vault.expires_minutes": "{count, plural, one {# मिनट में समाप्त होगा} other {# मिनट में समाप्त होगा}}",
+		"mobile.team_bridge.vault.expires_soon": "एक मिनट से कम में समाप्त होगा",
+		"mobile.team_bridge.vault.expiry_label": "समाप्ति",
+		"mobile.team_bridge.vault.fallback_name": "Vault क्रेडेंशियल",
+		"mobile.team_bridge.vault.frozen": "आपके संगठन के Vault फ़्रीज़ हैं",
+		"mobile.team_bridge.vault.kind": "{kind, select, login {लॉगिन} api_key {API कुंजी} token {टोकन} note {नोट} payment_card {वर्चुअल कार्ड} other {क्रेडेंशियल}}",
+		"mobile.team_bridge.vault.list_label": "साझा किए गए Vault आइटम",
+		"mobile.team_bridge.vault.loading": "Vault आइटम की जाँच हो रही है…",
+		"mobile.team_bridge.vault.name_label": "नाम",
+		"mobile.team_bridge.vault.no_access": "आपके पास इस आइटम का एक्सेस नहीं है",
+		"mobile.team_bridge.vault.no_access_hint": "एक्सेस का अनुरोध करने के लिए Radient Console में खोलें",
+		"mobile.team_bridge.vault.not_found": "यह आइटम अब उपलब्ध नहीं है",
+		"mobile.team_bridge.vault.open_console": "Radient Console में खोलें",
+		"mobile.team_bridge.vault.paused": "आपके संगठन का Team ट्रायल समाप्त हो गया है",
+		"mobile.team_bridge.vault.reveal_hint": "मान केवल Radient Console में दिखाया जाता है।",
+		"mobile.team_bridge.vault.type_label": "प्रकार",
+		"mobile.team_bridge.vault.unreadable": "इस Vault आइटम की जाँच नहीं हो सकी",
+		"mobile.team_bridge.vault.unreadable_hint": "अपना कनेक्शन जाँचें, फिर ये विवरण दोबारा खोलें।",
 		"mobile.test_workspace.bridge_password": "Team Bridge का टेस्ट पासवर्ड",
 		"mobile.test_workspace.companion_password": "रिले का टेस्ट पासवर्ड",
 		"mobile.test_workspace.connect": "टेस्ट कंप्यूटर से कनेक्ट करें",
@@ -17595,6 +17812,34 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.thread.send_retry": "Повторить отправку",
 		"mobile.team_bridge.title": "Team Bridge",
 		"mobile.team_bridge.unread": "{count, plural, one {# непрочитанное} few {# непрочитанных} many {# непрочитанных} other {# непрочитанных}}",
+		"mobile.team_bridge.vault.availability": "{state, select, expired {Истёк} card_frozen {Карта заморожена} card_canceled {Карта отменена} other {Доступно}}",
+		"mobile.team_bridge.vault.availability_label": "Доступность",
+		"mobile.team_bridge.vault.chip_hint": "Показывает сведения",
+		"mobile.team_bridge.vault.chip_label": "Учётные данные Vault: {name}",
+		"mobile.team_bridge.vault.conversation_disabled": "Обмен учётными данными в разговорах пока недоступен",
+		"mobile.team_bridge.vault.does_not_expire": "Без срока действия",
+		"mobile.team_bridge.vault.expired": "Срок действия «{name}» истёк",
+		"mobile.team_bridge.vault.expired_unnamed": "Срок действия этого элемента истёк",
+		"mobile.team_bridge.vault.expires_days": "{count, plural, one {Истекает через # день} few {Истекает через # дня} many {Истекает через # дней} other {Истекает через # дня}}",
+		"mobile.team_bridge.vault.expires_hours": "{count, plural, one {Истекает через # час} few {Истекает через # часа} many {Истекает через # часов} other {Истекает через # часа}}",
+		"mobile.team_bridge.vault.expires_minutes": "{count, plural, one {Истекает через # минуту} few {Истекает через # минуты} many {Истекает через # минут} other {Истекает через # минуты}}",
+		"mobile.team_bridge.vault.expires_soon": "Истекает менее чем через минуту",
+		"mobile.team_bridge.vault.expiry_label": "Срок действия",
+		"mobile.team_bridge.vault.fallback_name": "Учётные данные Vault",
+		"mobile.team_bridge.vault.frozen": "Хранилища вашей организации заморожены",
+		"mobile.team_bridge.vault.kind": "{kind, select, login {Логин} api_key {Ключ API} token {Токен} note {Заметка} payment_card {Виртуальная карта} other {Учётные данные}}",
+		"mobile.team_bridge.vault.list_label": "Общие элементы Vault",
+		"mobile.team_bridge.vault.loading": "Проверка элемента Vault…",
+		"mobile.team_bridge.vault.name_label": "Название",
+		"mobile.team_bridge.vault.no_access": "У вас нет доступа к этому элементу",
+		"mobile.team_bridge.vault.no_access_hint": "Откройте в Radient Console, чтобы запросить доступ",
+		"mobile.team_bridge.vault.not_found": "Этот элемент больше недоступен",
+		"mobile.team_bridge.vault.open_console": "Открыть в Radient Console",
+		"mobile.team_bridge.vault.paused": "Пробный период тарифа Team вашей организации завершился",
+		"mobile.team_bridge.vault.reveal_hint": "Значение показывается только в Radient Console.",
+		"mobile.team_bridge.vault.type_label": "Тип",
+		"mobile.team_bridge.vault.unreadable": "Не удалось проверить этот элемент Vault",
+		"mobile.team_bridge.vault.unreadable_hint": "Проверьте подключение и откройте сведения ещё раз.",
 		"mobile.test_workspace.bridge_password": "Тестовый пароль Team Bridge",
 		"mobile.test_workspace.companion_password": "Тестовый пароль ретранслятора",
 		"mobile.test_workspace.connect": "Подключиться к тестовому компьютеру",
@@ -19598,6 +19843,34 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.thread.send_retry": "دوبارہ بھیجیں",
 		"mobile.team_bridge.title": "Team Bridge",
 		"mobile.team_bridge.unread": "{count, plural, one {# نا پڑھا گیا پیغام} other {# نا پڑھے گئے پیغامات}}",
+		"mobile.team_bridge.vault.availability": "{state, select, expired {میعاد ختم} card_frozen {کارڈ منجمد} card_canceled {کارڈ منسوخ} other {دستیاب}}",
+		"mobile.team_bridge.vault.availability_label": "دستیابی",
+		"mobile.team_bridge.vault.chip_hint": "تفصیلات دکھاتا ہے",
+		"mobile.team_bridge.vault.chip_label": "Vault سند: {name}",
+		"mobile.team_bridge.vault.conversation_disabled": "گفتگو میں اسناد شیئر کرنا ابھی دستیاب نہیں ہے",
+		"mobile.team_bridge.vault.does_not_expire": "میعاد ختم نہیں ہوتی",
+		"mobile.team_bridge.vault.expired": "{name} کی میعاد ختم ہو گئی ہے",
+		"mobile.team_bridge.vault.expired_unnamed": "اس آئٹم کی میعاد ختم ہو گئی ہے",
+		"mobile.team_bridge.vault.expires_days": "{count, plural, one {# دن میں میعاد ختم ہو جائے گی} other {# دنوں میں میعاد ختم ہو جائے گی}}",
+		"mobile.team_bridge.vault.expires_hours": "{count, plural, one {# گھنٹے میں میعاد ختم ہو جائے گی} other {# گھنٹوں میں میعاد ختم ہو جائے گی}}",
+		"mobile.team_bridge.vault.expires_minutes": "{count, plural, one {# منٹ میں میعاد ختم ہو جائے گی} other {# منٹ میں میعاد ختم ہو جائے گی}}",
+		"mobile.team_bridge.vault.expires_soon": "ایک منٹ سے کم میں میعاد ختم ہو جائے گی",
+		"mobile.team_bridge.vault.expiry_label": "میعاد",
+		"mobile.team_bridge.vault.fallback_name": "Vault سند",
+		"mobile.team_bridge.vault.frozen": "آپ کی تنظیم کے Vault منجمد ہیں",
+		"mobile.team_bridge.vault.kind": "{kind, select, login {لاگ ان} api_key {API کلید} token {ٹوکن} note {نوٹ} payment_card {ورچوئل کارڈ} other {سند}}",
+		"mobile.team_bridge.vault.list_label": "مشترکہ Vault آئٹمز",
+		"mobile.team_bridge.vault.loading": "Vault آئٹم کی جانچ ہو رہی ہے…",
+		"mobile.team_bridge.vault.name_label": "نام",
+		"mobile.team_bridge.vault.no_access": "آپ کو اس آئٹم تک رسائی حاصل نہیں ہے",
+		"mobile.team_bridge.vault.no_access_hint": "رسائی کی درخواست کے لیے Radient Console میں کھولیں",
+		"mobile.team_bridge.vault.not_found": "یہ آئٹم اب دستیاب نہیں ہے",
+		"mobile.team_bridge.vault.open_console": "Radient Console میں کھولیں",
+		"mobile.team_bridge.vault.paused": "آپ کی تنظیم کا Team ٹرائل ختم ہو گیا ہے",
+		"mobile.team_bridge.vault.reveal_hint": "اصل قدر صرف Radient Console میں دکھائی جاتی ہے۔",
+		"mobile.team_bridge.vault.type_label": "قسم",
+		"mobile.team_bridge.vault.unreadable": "اس Vault آئٹم کی جانچ نہیں ہو سکی",
+		"mobile.team_bridge.vault.unreadable_hint": "اپنا کنکشن چیک کریں، پھر یہ تفصیلات دوبارہ کھولیں۔",
 		"mobile.test_workspace.bridge_password": "Team Bridge کا ٹیسٹ پاس ورڈ",
 		"mobile.test_workspace.companion_password": "ریلے کا ٹیسٹ پاس ورڈ",
 		"mobile.test_workspace.connect": "ٹیسٹ کمپیوٹر سے جڑیں",
@@ -21601,6 +21874,34 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.thread.send_retry": "Thử gửi lại",
 		"mobile.team_bridge.title": "Team Bridge",
 		"mobile.team_bridge.unread": "{count, plural, other {# chưa đọc}}",
+		"mobile.team_bridge.vault.availability": "{state, select, expired {Đã hết hạn} card_frozen {Thẻ đã đóng băng} card_canceled {Thẻ đã hủy} other {Khả dụng}}",
+		"mobile.team_bridge.vault.availability_label": "Tình trạng",
+		"mobile.team_bridge.vault.chip_hint": "Hiển thị chi tiết",
+		"mobile.team_bridge.vault.chip_label": "Thông tin xác thực Vault: {name}",
+		"mobile.team_bridge.vault.conversation_disabled": "Chia sẻ thông tin xác thực trong cuộc trò chuyện hiện chưa khả dụng",
+		"mobile.team_bridge.vault.does_not_expire": "Không hết hạn",
+		"mobile.team_bridge.vault.expired": "{name} đã hết hạn",
+		"mobile.team_bridge.vault.expired_unnamed": "Mục này đã hết hạn",
+		"mobile.team_bridge.vault.expires_days": "{count, plural, other {Hết hạn sau # ngày}}",
+		"mobile.team_bridge.vault.expires_hours": "{count, plural, other {Hết hạn sau # giờ}}",
+		"mobile.team_bridge.vault.expires_minutes": "{count, plural, other {Hết hạn sau # phút}}",
+		"mobile.team_bridge.vault.expires_soon": "Hết hạn trong chưa đầy một phút",
+		"mobile.team_bridge.vault.expiry_label": "Thời hạn",
+		"mobile.team_bridge.vault.fallback_name": "Thông tin xác thực Vault",
+		"mobile.team_bridge.vault.frozen": "Các kho Vault của tổ chức bạn đang bị đóng băng",
+		"mobile.team_bridge.vault.kind": "{kind, select, login {Đăng nhập} api_key {Khóa API} token {Token} note {Ghi chú} payment_card {Thẻ ảo} other {Thông tin xác thực}}",
+		"mobile.team_bridge.vault.list_label": "Các mục Vault được chia sẻ",
+		"mobile.team_bridge.vault.loading": "Đang kiểm tra mục Vault…",
+		"mobile.team_bridge.vault.name_label": "Tên",
+		"mobile.team_bridge.vault.no_access": "Bạn không có quyền truy cập vào mục này",
+		"mobile.team_bridge.vault.no_access_hint": "Mở trong Radient Console để yêu cầu quyền truy cập",
+		"mobile.team_bridge.vault.not_found": "Mục này không còn khả dụng",
+		"mobile.team_bridge.vault.open_console": "Mở trong Radient Console",
+		"mobile.team_bridge.vault.paused": "Bản dùng thử gói Team của tổ chức bạn đã kết thúc",
+		"mobile.team_bridge.vault.reveal_hint": "Giá trị chỉ hiển thị trong Radient Console.",
+		"mobile.team_bridge.vault.type_label": "Loại",
+		"mobile.team_bridge.vault.unreadable": "Không thể kiểm tra mục Vault này",
+		"mobile.team_bridge.vault.unreadable_hint": "Hãy kiểm tra kết nối rồi mở lại phần chi tiết này.",
 		"mobile.test_workspace.bridge_password": "Mật khẩu thử nghiệm cho Team Bridge",
 		"mobile.test_workspace.companion_password": "Mật khẩu thử nghiệm cho máy chủ chuyển tiếp",
 		"mobile.test_workspace.connect": "Kết nối với máy tính thử nghiệm",
@@ -23604,6 +23905,34 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.team_bridge.thread.send_retry": "重试发送",
 		"mobile.team_bridge.title": "Team Bridge",
 		"mobile.team_bridge.unread": "{count, plural, other {# 条未读}}",
+		"mobile.team_bridge.vault.availability": "{state, select, expired {已过期} card_frozen {卡片已冻结} card_canceled {卡片已注销} other {可用}}",
+		"mobile.team_bridge.vault.availability_label": "可用状态",
+		"mobile.team_bridge.vault.chip_hint": "显示详情",
+		"mobile.team_bridge.vault.chip_label": "Vault凭据：{name}",
+		"mobile.team_bridge.vault.conversation_disabled": "对话中的凭据共享功能暂不可用",
+		"mobile.team_bridge.vault.does_not_expire": "永不过期",
+		"mobile.team_bridge.vault.expired": "{name}已过期",
+		"mobile.team_bridge.vault.expired_unnamed": "此条目已过期",
+		"mobile.team_bridge.vault.expires_days": "{count, plural, other {将在#天后过期}}",
+		"mobile.team_bridge.vault.expires_hours": "{count, plural, other {将在#小时后过期}}",
+		"mobile.team_bridge.vault.expires_minutes": "{count, plural, other {将在#分钟后过期}}",
+		"mobile.team_bridge.vault.expires_soon": "将在1分钟内过期",
+		"mobile.team_bridge.vault.expiry_label": "有效期",
+		"mobile.team_bridge.vault.fallback_name": "Vault凭据",
+		"mobile.team_bridge.vault.frozen": "你所在组织的保险库已冻结",
+		"mobile.team_bridge.vault.kind": "{kind, select, login {登录信息} api_key {API密钥} token {令牌} note {备注} payment_card {虚拟卡} other {凭据}}",
+		"mobile.team_bridge.vault.list_label": "共享的Vault条目",
+		"mobile.team_bridge.vault.loading": "正在检查Vault条目……",
+		"mobile.team_bridge.vault.name_label": "名称",
+		"mobile.team_bridge.vault.no_access": "你无权访问此条目",
+		"mobile.team_bridge.vault.no_access_hint": "在Radient Console中打开以申请访问权限",
+		"mobile.team_bridge.vault.not_found": "此条目已不可用",
+		"mobile.team_bridge.vault.open_console": "在Radient Console中打开",
+		"mobile.team_bridge.vault.paused": "你所在组织的Team试用已结束",
+		"mobile.team_bridge.vault.reveal_hint": "具体内容仅在Radient Console中显示。",
+		"mobile.team_bridge.vault.type_label": "类型",
+		"mobile.team_bridge.vault.unreadable": "无法检查此Vault条目",
+		"mobile.team_bridge.vault.unreadable_hint": "请检查网络连接，然后重新打开此详情。",
 		"mobile.test_workspace.bridge_password": "Team Bridge测试密码",
 		"mobile.test_workspace.companion_password": "中继测试密码",
 		"mobile.test_workspace.connect": "连接测试电脑",
