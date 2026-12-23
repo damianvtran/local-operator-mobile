@@ -373,7 +373,9 @@ export type ModelChoicesProps = {
 	rows: readonly HomeModelRow[];
 	/** The reader picked a model in this conversation (vs the computer's default). */
 	chosen: boolean;
-	/** A live chat must select the default row's concrete model, not clear start intent. */
+	/** The rows switch a live chat: the default's row picks its concrete model
+	 *  rather than clearing start intent, and nothing says where the model came
+	 *  from, which the chat does not report. */
 	pickDefaultAsModel?: boolean;
 	loading: boolean;
 	failure: string | null;
@@ -431,7 +433,7 @@ const ModelChoices = ({
 	const pick = (model: ModelEntry | null) => onPick(model);
 	return (
 		<>
-			{editable ? <SourceLine chosen={chosen} /> : null}
+			{editable && !pickDefaultAsModel ? <SourceLine chosen={chosen} /> : null}
 			{failure !== null ? (
 				<View className="px-3 pb-2">
 					<Alert
@@ -647,7 +649,8 @@ export const RunSettingsPicker = ({
 	/** A refused switch of the running chat's model. */
 	error?: string | null;
 	model: ModelChoicesProps;
-	effort: EffortChoicesProps;
+	/** `null` leaves the section out: a running chat that reported no effort. */
+	effort: EffortChoicesProps | null;
 }) => {
 	const [query, setQuery] = useState("");
 	return (
@@ -682,7 +685,7 @@ export const RunSettingsPicker = ({
 					</View>
 				) : null
 			}
-			effort={<EffortChoices {...effort} editable={effortEditable} />}
+			effort={effort && <EffortChoices {...effort} editable={effortEditable} />}
 		/>
 	);
 };

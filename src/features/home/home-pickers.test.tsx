@@ -276,6 +276,36 @@ describe("the home's run-settings sheet (issue #325)", () => {
 		expect(runSettings({ error: "no such model" })).toContain("no such model");
 	});
 
+	it("claims no source for a running chat's model, whichever one is ticked", () => {
+		const model = {
+			models: [opus],
+			rows: [
+				{
+					model: opus,
+					selected: true,
+					isDefault: false,
+					kind: "model" as const,
+				},
+			],
+			chosen: false,
+			loading: false,
+			failure: null,
+			onRetry: () => undefined,
+			retrying: false,
+			onPick: () => undefined,
+		};
+		const line = "Default from this computer";
+		expect(runSettings({ model, effort: null })).toContain(line);
+		const switching = runSettings({
+			model: { ...model, pickDefaultAsModel: true },
+			effort: null,
+		});
+		expect(switching).not.toContain(line);
+		expect(switching).toContain(modelOptionId(opus.model_id));
+		// No effort reported: the section is left out, not described.
+		expect(switching).not.toContain(CONTROL.homeEffortPicker);
+	});
+
 	it("says once, not per section, that a started conversation's options are fixed", () => {
 		const html = runSettings({ editable: false });
 		const fixed =

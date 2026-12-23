@@ -32,6 +32,8 @@ export function useHomeModel(input: {
 	draft: string;
 	setDraft: (text: string) => void;
 	unavailable: string;
+	/** Speak a pick's outcome: the line it is drawn on does not take focus. */
+	announce: (text: string) => void;
 }) {
 	const { coordinator, route, sessionId, client, unavailable } = input;
 	const live = useRef(input);
@@ -65,6 +67,12 @@ export function useHomeModel(input: {
 		setFeedback(text === null ? null : { owner, kind, text });
 	};
 
+	/** Only what the computer answered, and only to the reader of this chat. */
+	const announce = (text: string) => {
+		if (text !== "" && isCurrent() && live.current.focused)
+			live.current.announce(text);
+	};
+
 	/** Home's client, one command at a time per chat (see the queue). */
 	const authorization = getStartupAuthorization();
 	const queued: Pick<RelayEndpoints, "command"> | null =
@@ -90,6 +98,9 @@ export function useHomeModel(input: {
 		clear: () => setFeedback(null),
 		pickerOpen,
 		switching,
+		openPicker: () => {
+			if (isCurrent()) setPicker({ owner });
+		},
 		closePicker: () => setPicker(null),
 		/** `true` when the draft was `/model` and must not become a prompt. */
 		send: (hasImages: boolean): boolean => {
@@ -129,19 +140,24 @@ export function useHomeModel(input: {
 				.then((ack) => {
 					if (ack.refused === true) {
 						report("error", ack.detail || unavailable);
+						announce(ack.detail || unavailable);
 						return;
 					}
 					report("notice", ack.detail || null);
+					announce(ack.detail);
 					/* Only this visit's sheet, and only when no later pick waits in it. */
 					if (latestPick.current === pick)
 						setPicker((open) => (open === picker ? null : open));
 				})
-				.catch((failure: unknown) =>
-					report(
-						"error",
-						isRelayError(failure) ? failure.displayableMessage : unavailable,
-					),
-				);
+				.catch((failure: unknown) => {
+					const text = isRelayError(failure)
+						? failure.displayableMessage
+						: unavailable;
+					report("error", text);
+					// A lost request is not a refusal: the switch may have landed.
+					if (isRelayError(failure) && failure.kind === "rejected")
+						announce(text);
+				});
 		},
 	};
 }

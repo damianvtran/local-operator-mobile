@@ -15,4 +15,4 @@ Backend: a throwaway `lop mobile` daemon (0.130.4) with its own home folder, a f
 | 05-refused-and-dark | A refused pick, in the sheet and after closing it; picker, result and refusal in dark mode |
 | 06-other-commands | An unknown `/command` still sends as text; a slow `/context` does not lock the input (#510) |
 
-Not covered: Android, iPad, large text, a physical phone, a real model provider.
+Not covered: Android, iPad, large text, a physical phone, a real model provider, a refused typed `/model <provider>/<id>` on Home, a typed switch on Home, dark "before" frames.

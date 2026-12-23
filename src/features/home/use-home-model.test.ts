@@ -23,6 +23,7 @@ let root: ReturnType<typeof createRoot>;
 let props: Props;
 let open: Pending[];
 let model: ReturnType<typeof useHomeModel>;
+let spoken: string[];
 
 function Host(input: Props) {
 	model = useHomeModel(input);
@@ -50,6 +51,7 @@ const openSheet = async () => {
 
 beforeEach(() => {
 	open = [];
+	spoken = [];
 	dom = installDomShim();
 	root = createRoot(dom.container as Element);
 	props = {
@@ -68,6 +70,7 @@ beforeEach(() => {
 			void render({ draft });
 		},
 		unavailable: "unavailable",
+		announce: (text) => spoken.push(text),
 	};
 });
 
@@ -200,5 +203,73 @@ describe("the sheet follows its chat", () => {
 		expect(model.pickerOpen).toBe(true);
 		await render({ coordinator: {} });
 		expect(model.pickerOpen).toBe(false);
+	});
+});
+
+describe("the run-settings control opens the same sheet", () => {
+	it("switches the running chat, and edits the start before there is one", async () => {
+		await render();
+		await act(async () => model.openPicker());
+		expect(model.switching).toBe(true);
+		await finish(() => model.pick(model1));
+		expect(open[0]?.body).toMatchObject({ op: "set_model", model_id: "one" });
+		await render({ coordinator: {}, sessionId: null });
+		expect(model.pickerOpen).toBe(false);
+		await act(async () => model.openPicker());
+		expect(model.pickerOpen).toBe(true);
+		expect(model.switching).toBe(false);
+	});
+	it("ignores a press made in the previous chat", async () => {
+		await render();
+		const stale = model;
+		await render({ coordinator: {}, sessionId: "synthetic-b" });
+		await act(async () => model.openPicker());
+		await act(async () => stale.openPicker());
+		expect(model.pickerOpen).toBe(true);
+	});
+});
+
+describe("a pick's outcome is spoken", () => {
+	const rejected = new RelayError("rejected", "not connected", {
+		status: 422,
+		serverError: "not connected",
+	});
+	const pick = async () => {
+		await openSheet();
+		await finish(() => model.pick(model1));
+		expect(spoken).toEqual([]);
+	};
+	it.each<[string, (sent: Pending | undefined) => void, string[]]>([
+		[
+			"a confirmed switch",
+			(sent) => sent?.resolve({ ok: true, detail: "model: one" }),
+			["model: one"],
+		],
+		[
+			"a refusal",
+			(sent) => sent?.resolve({ ok: true, refused: true, detail: "no" }),
+			["no"],
+		],
+		["an HTTP refusal", (sent) => sent?.reject(rejected), ["not connected"]],
+		[
+			"nothing for a lost request, whose result is unknown",
+			(sent) => sent?.reject(new RelayError("transport", "lost")),
+			[],
+		],
+	])("says %s", async (_name, settle, expected) => {
+		await pick();
+		await finish(() => settle(open[0]));
+		expect(spoken).toEqual(expected);
+	});
+	it("says nothing once another chat, or another screen, is in front", async () => {
+		await pick();
+		await render({ focused: false });
+		await finish(() => open[0]?.resolve({ ok: true, detail: "model: one" }));
+		expect(spoken).toEqual([]);
+		await render({ focused: true });
+		await finish(() => model.pick(model2));
+		await render({ coordinator: {}, sessionId: "synthetic-b" });
+		await finish(() => open[1]?.reject(rejected));
+		expect(spoken).toEqual([]);
 	});
 });

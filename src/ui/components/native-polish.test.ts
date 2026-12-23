@@ -7,10 +7,6 @@ import { fieldClasses } from "../variants";
  *  session sheet's group opens (round 2 F2). */
 const COMPACT_SESSION_RUNG =
 	/<EffortRungGroup>[\s\S]*?<EffortRungRow[^>]*?^\s*compact$/m;
-/** A start's own choices are summarised; a sheet switching a running chat has
- *  no start to summarise. */
-const HOME_START_SUMMARY =
-	/summary=\{\s*modelSwitch\.switching\s*\? null\s*: runSettingsSummary\(chips\.model, chips\.effort \?\? null\)\s*\}/;
 const COMPACT_PROP = /^\s*compact$/gm;
 
 const source = (path: string) =>
@@ -153,7 +149,9 @@ describe("final design audit wiring", () => {
 		// An ended local chat chooses before reopening, so it is never "resume".
 		expect(wiring).toContain("stored: storedPicker");
 		const home = read("../../features/home/home.tsx");
-		expect(home).toMatch(HOME_START_SUMMARY);
+		expect(home).toContain(
+			"summary={runSettingsSummary(chips.model, chips.effort ?? null)}",
+		);
 		const sheet = read("../../features/session/components/model-sheet.tsx");
 		const sessionSheet = sheet.slice(
 			sheet.indexOf("export const SessionRunSettingsSheet"),

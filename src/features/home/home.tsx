@@ -45,7 +45,6 @@ import {
 	type HomeFolders,
 	heldOn,
 	holdReadFailure,
-	homeModelRows,
 	homeStartSelection,
 	isAuthFailure,
 	restoredSupersede,
@@ -59,15 +58,14 @@ import {
 	RunSettingsPicker,
 } from "@/features/home/home-pickers";
 import { homeRecoveryKind } from "@/features/home/home-recovery";
+import { homeRunSettings } from "@/features/home/home-run-settings";
 import { HomeRecovery, HomeSplash } from "@/features/home/home-splash";
 import {
 	type CatalogueDefault,
 	defaultEffortFor,
 	effortAfterModelChange,
 	effortOffer,
-	homeChips,
 	homeFolderControl,
-	homeRunSettingsCustom,
 } from "@/features/home/picker-model";
 import { signedOutLanding } from "@/features/home/signed-out-landing";
 import {
@@ -257,12 +255,11 @@ export default function Home({
 	const workspaceDrawer = useWorkspaceDrawer();
 	const { close: closeDrawer, newChatRequest } = workspaceDrawer;
 	useHomeDrawer(forcePanelOpen, split);
-	/** Which picker is open — the folder sheet, the one run-settings sheet
-	 *  (model and effort, issue #325) or the "Start this chat with" sheet
-	 *  (agent or team) — one at a time. */
-	const [picker, setPicker] = useState<"folder" | "run" | "identity" | null>(
-		null,
-	);
+	/** Which picker is open — the folder sheet or the "Start this chat with"
+	 *  sheet (agent or team) — one at a time. The run-settings sheet (model and
+	 *  effort, issue #325) is `modelSwitch`'s, so its icon and `/model` open the
+	 *  same one and it stays with its chat. */
+	const [picker, setPicker] = useState<"folder" | "identity" | null>(null);
 	const [queueOpen, setQueueOpen] = useState(false);
 	const [running, setRunning] = useState(false);
 	const [models, setModels] = useState<ModelEntry[]>([]);
@@ -359,13 +356,6 @@ export default function Home({
 			}),
 		[homeDirectory, chosenModel, chosenEffort, effortSupported, target.picked],
 	);
-	/* The model picker's rows, derived rather than inline so the "a tap never
-	 *  reflows the list" guarantee is asserted in a test (design D1). */
-	const modelRows = homeModelRows({
-		models,
-		optionModel: chosenModel,
-		defaultSelector: catalogueDefault?.selector ?? null,
-	});
 	/** What the effort picker may offer, for the model that will run. Memoised
 	 *  because it is a dependency of the chips' memo below. */
 	const offer = useMemo(
@@ -451,6 +441,7 @@ export default function Home({
 		draft,
 		setDraft,
 		unavailable: t("mobile.session.chip.model_change_failed"),
+		announce: (text) => AccessibilityInfo.announceForAccessibility(text),
 	});
 	/* Latest draft images for `readImagesFrom`, which reads them again after the
 	 * picker closes. */
@@ -982,9 +973,11 @@ export default function Home({
 	 * catalogue could not be read" cannot collapse into the one `n/a` that reported a
 	 * silent failure as a connected session. */
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a TRIGGER: `t()` reads the locale live, so the memo must re-run (see above)
-	const chips = useMemo(
+	const runSettings = useMemo(
 		() =>
-			homeChips({
+			homeRunSettings({
+				sessionId: startup.snapshot.sessionId,
+				sessions: rawSessions,
 				connected,
 				modelsRead,
 				chosenModel,
@@ -1003,9 +996,12 @@ export default function Home({
 			catalogueDefault,
 			offer,
 			defaultEffort,
+			startup.snapshot.sessionId,
+			rawSessions,
 			language,
 		],
 	);
+	const { chips } = runSettings;
 
 	/* One commit path for all three pickers: the picker's own state moves, and the
 	 *  coordinator's record is rewritten through `homeStartSelection` — the SAME
@@ -1476,15 +1472,8 @@ export default function Home({
 					bottomInset={insets.bottom}
 					modelChip={chips.model}
 					effortChip={chips.effort}
-					onOpenRunSettings={() => {
-						modelSwitch.closePicker();
-						setPicker("run");
-					}}
-					runSettingsCustom={homeRunSettingsCustom({
-						chosenModel,
-						chosenEffort,
-						offer,
-					})}
+					onOpenRunSettings={modelSwitch.openPicker}
+					runSettingsCustom={runSettings.custom}
 					identityRow={
 						adopted
 							? liveTeamPicker.row
@@ -1626,48 +1615,23 @@ export default function Home({
 				onPick={(cwd) => commit({ cwd })}
 			/>
 			<RunSettingsPicker
-				visible={picker === "run" || modelSwitch.pickerOpen}
-				onClose={() => {
-					setPicker(null);
-					modelSwitch.closePicker();
-				}}
-				editable={selectionEditable || modelSwitch.switching}
+				visible={modelSwitch.pickerOpen}
+				onClose={modelSwitch.closePicker}
+				editable={selectionEditable || adopted}
 				error={modelSwitch.error}
 				effortEditable={selectionEditable}
-				summary={
-					modelSwitch.switching
-						? null
-						: runSettingsSummary(chips.model, chips.effort ?? null)
-				}
+				summary={runSettingsSummary(chips.model, chips.effort ?? null)}
 				model={{
 					models,
-					rows: modelSwitch.switching
-						? modelRows
-								.filter((row) => row.kind === "model")
-								.map((row) => ({
-									...row,
-									selected:
-										row.kind === "model" &&
-										(row.model.selector ===
-											rawSessions.find(
-												(session) =>
-													session.session_id === startup.snapshot.sessionId,
-											)?.model_label ||
-											row.model.model_id ===
-												rawSessions.find(
-													(session) =>
-														session.session_id === startup.snapshot.sessionId,
-												)?.model_label),
-								}))
-						: modelRows,
-					chosen: modelSwitch.switching ? false : chosenModel !== null,
-					pickDefaultAsModel: modelSwitch.switching,
+					rows: runSettings.rows,
+					chosen: !adopted && chosenModel !== null,
+					pickDefaultAsModel: adopted,
 					loading: modelsRead === "loading",
 					failure: modelsRead === "failed" ? modelsReadFailed() : null,
 					onRetry: retryModels,
 					retrying: modelsSettled !== modelsAttempt,
 					onPick: (model) => {
-						if (modelSwitch.switching) {
+						if (adopted) {
 							if (model !== null) modelSwitch.pick(model);
 							return;
 						}
@@ -1688,12 +1652,12 @@ export default function Home({
 						});
 					},
 				}}
-				effort={{
-					offer,
-					chosen: chosenEffort,
-					defaultEffort,
-					onPick: (effort) => commit({ effort }),
-				}}
+				effort={
+					runSettings.effort && {
+						...runSettings.effort,
+						onPick: (effort) => commit({ effort }),
+					}
+				}
 			/>
 			{liveTeamPicker.sheet}
 			<IdentityPicker
