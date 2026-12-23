@@ -58,6 +58,65 @@ export function cardMode(input: {
 	return input.status === "expired" ? "expired" : "receipt";
 }
 
+/** Whether an answer sent from this phone can count as the reader's APPROVAL to
+ *  delete or move files. Always no today: the computer records a phone's answer
+ *  as `remote`, and its delete safeguard takes consent only from an answer given
+ *  at the computer itself. The agent still receives the words.
+ *
+ *  This is the ONE place that decides it. When a phone can prove who answered,
+ *  this function changes and the card's layout does not. */
+export const phoneAnswerCanApprove = (): boolean => false;
+
+/** Whether the card says, before anything is picked, that the answer will not
+ *  count as approval: wherever something can be sent (`answer`, `late`).
+ *
+ *  NOT narrowed to questions that look like deletions: no wording rule catches
+ *  them all, and the missed one is the harmful case (the reader approves, the
+ *  phone says nothing, and the computer still refuses). An ask with only secret
+ *  fields hands over a value, so there is nothing in it to approve. */
+export const approvalNoticeShown = (input: {
+	mode: CardMode | null;
+	questions: readonly Pick<AskQuestion, "secret">[];
+}): boolean =>
+	(input.mode === "answer" || input.mode === "late") &&
+	input.questions.some((question) => question.secret !== true) &&
+	!phoneAnswerCanApprove();
+
+/** What the open `⋯` menu takes from the footer, per unit of text scale (216 pt
+ *  measured at 200 %, its Decline and Dismiss… rows). */
+const MENU_ROOM = 108;
+
+/** What the pinned footer has room for: how many words the notice takes, and
+ *  whether the line under Send that explains a grey button is drawn.
+ *
+ *  Room is the window above the keyboard in the reader's own text size, and the
+ *  steps sit between states measured on the web render: 320x568 with the keyboard
+ *  up at 100 % (315) holds the full words, 320x568 at 200 % (284) the short ones,
+ *  and with the keyboard up as well (157) only the shortest, without the lower
+ *  line, or the field being typed in keeps 4 pt.
+ *
+ *  THE MENU NEVER CHANGES `hint`. The footer is anchored at the bottom, so a line
+ *  that goes when `⋯` opens drops Send and `⋯`, and a quick second tap lands on
+ *  Decline. The menu costs the notice words instead, and at the tightest step the
+ *  notice itself (`null`): with both, the title and its close button leave the top.
+ *  Only while Send is grey, so no answer can be sent without the notice in view; a
+ *  live Send has no line under it, and the notice takes that room. */
+export function footerFit(input: {
+	windowHeight: number;
+	keyboardOverlap: number;
+	textScale: number;
+	menuOpen: boolean;
+	canSend: boolean;
+}): { notice: "full" | "short" | "brief" | null; hint: boolean } {
+	const room = (input.windowHeight - input.keyboardOverlap) / input.textScale;
+	const hint = room >= 230;
+	const left = room - (input.menuOpen ? MENU_ROOM : 0);
+	if (left >= 300) return { notice: "full", hint };
+	if (left >= 230) return { notice: "short", hint };
+	const yields = left < 200 && hint && !input.canSend;
+	return { notice: yields ? null : "brief", hint };
+}
+
 /** Whether a draft says anything: a tick, typed text, or a skip. An open `Other`
  *  with no text is a door the reader opened, not an answer worth keeping.
  *

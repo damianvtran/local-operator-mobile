@@ -1,6 +1,6 @@
 import { Ellipsis, Eye, EyeOff, Lock } from "lucide-react-native";
-import { useCallback, useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { useCallback, useId, useState } from "react";
+import { Platform, Pressable, Text, TextInput, View } from "react-native";
 
 import type { AskQuestion } from "@/contracts";
 import type { SendLabel } from "@/features/session/ask-answer";
@@ -18,6 +18,7 @@ import {
 	askSummaryChipId,
 	CONTROL,
 	ROLE,
+	SURFACE,
 	state,
 } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
@@ -347,6 +348,7 @@ export const SendBar = ({
 	busy,
 	disabled,
 	onSend,
+	notice,
 	menu,
 }: {
 	label: SendLabel;
@@ -355,6 +357,11 @@ export const SendBar = ({
 	/** The whole card is locked (a settle in flight, the "Sent" hold). */
 	disabled: boolean;
 	onSend: () => void;
+	/** The line directly above Send, under the open menu: it is about the answer,
+	 *  not about Decline or Dismiss…. `shown` is what fits (`null`: nothing does
+	 *  while the menu is open); `text` is the whole sentence, which a screen reader
+	 *  hears with Send at every size. */
+	notice?: { text: string; shown: string | null };
 	/** The `⋯` and what it holds; absent where the card has nothing to put in it. */
 	menu?: {
 		open: boolean;
@@ -370,8 +377,10 @@ export const SendBar = ({
 		menu === undefined
 			? 0
 			: [menu.decline, menu.dismiss, menu.skip].filter(Boolean).length;
+	const noticeId = useId();
+	const drawn = notice?.shown ?? null;
 	return (
-		<View className="gap-1">
+		<View className={drawn === null ? "gap-1" : "gap-2"}>
 			{menu?.open && items > 0 ? (
 				<View
 					accessibilityRole="menu"
@@ -406,6 +415,36 @@ export const SendBar = ({
 					)}
 				</View>
 			) : null}
+			{notice === undefined || drawn === null ? null : (
+				<Text
+					testID={SURFACE.asksSheetApprovalNotice}
+					className="text-start text-meta text-ink-dim"
+					/* Read whole however few words are drawn. On the web the hidden
+					 *  sentence below is what is read, so this one is not read twice. */
+					{...(Platform.OS === "web"
+						? { "aria-hidden": true }
+						: { accessibilityLabel: notice.text })}
+				>
+					{drawn}
+				</Text>
+			)}
+			{notice !== undefined && Platform.OS === "web" ? (
+				/* Send's description on the web, where `accessibilityHint` reaches
+				 *  nothing: always the whole sentence, so it cannot point at the drawn
+				 *  line (`agent-avatar-view.tsx` hides its hint the same way). */
+				<Text
+					nativeID={noticeId}
+					style={{
+						position: "absolute",
+						width: 1,
+						height: 1,
+						overflow: "hidden",
+						opacity: 0,
+					}}
+				>
+					{notice.text}
+				</Text>
+			) : null}
 			<View className="flex-row items-center gap-x-2">
 				<View className="min-w-0 flex-1">
 					<Button
@@ -414,6 +453,8 @@ export const SendBar = ({
 						onPress={onSend}
 						disabled={disabled || !canSend}
 						loading={busy === "respond"}
+						accessibilityHint={notice?.text}
+						describedBy={notice === undefined ? undefined : noticeId}
 						testID={CONTROL.askRespond}
 					/>
 				</View>

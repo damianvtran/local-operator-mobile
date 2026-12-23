@@ -19,18 +19,21 @@ import {
 	Pressable,
 	Text,
 	TextInput,
+	useWindowDimensions,
 	View,
 } from "react-native";
 import { useStore } from "zustand";
 
 import type { AskQuestion, PendingAsk, SessionSummary } from "@/contracts";
 import {
+	approvalNoticeShown,
 	type CardMode,
 	cardMode,
 	chipAnswer,
 	copyableAnswer,
 	draftHasContent,
 	foldedQuestions,
+	footerFit,
 	isLateAnswerable,
 	questionDone,
 	refusalFor,
@@ -1039,6 +1042,13 @@ const AskDetail = ({
 	);
 };
 
+/** The approval notice's words at each size `footerFit` answers. */
+const NOTICE_WORDS = {
+	full: "mobile.asks.approval_notice",
+	short: "mobile.asks.approval_notice_short",
+	brief: "mobile.asks.approval_notice_brief",
+} as const satisfies Record<string, NoParamKey>;
+
 export const AsksSheet = ({
 	ephemeral = false,
 	visible,
@@ -1265,6 +1275,7 @@ export const AsksSheet = ({
 	/* Stable, so `AskDetail`'s focus effect does not re-arm on every render. */
 	const clearFocusAsk = useCallback(() => setFocusAsk(null), []);
 	const { effectiveScale } = useTextScale();
+	const { height: windowHeight } = useWindowDimensions();
 	const keyboard = useKeyboardFrame();
 	const rtl = useIsRTL();
 	const [rowError, setRowError] = useState<{
@@ -1535,6 +1546,14 @@ export const AsksSheet = ({
 				: progress.kind === "pick_or_type"
 					? t("mobile.asks.progress.pick_or_type")
 					: t("mobile.asks.progress.type");
+	/* SAID BEFORE THE READER ANSWERS, on every ask that can be sent from here: an
+	 *  answer from this phone is not consent to delete or move files, and approving
+	 *  one here would otherwise look like it worked. Every question of the ask
+	 *  counts, not only the unfilled ones: Send carries the whole map. */
+	const noticeShown = approvalNoticeShown({
+		mode: openMode,
+		questions: openAllQuestions,
+	});
 	const reasonsOpen = openRow !== null && dismissingAsk === openRow.ask_id;
 	/* THE KEYBOARD-UP FOLD (spec §4): with several questions, the ones that are
 	 *  done and not being edited shrink to one-line chips so the question under
@@ -1567,6 +1586,21 @@ export const AsksSheet = ({
 		unfilled: unfilledCount,
 	});
 	const menuOpen = openRow !== null && menuAsk === openRow.ask_id;
+	/* Fewer words where the footer is short of room (`footerFit`). */
+	const fit = footerFit({
+		windowHeight,
+		keyboardOverlap: keyboard.visible ? keyboard.overlap : 0,
+		textScale: effectiveScale,
+		menuOpen,
+		canSend: openComplete,
+	});
+	const approvalNotice = noticeShown
+		? {
+				text: t("mobile.asks.approval_notice"),
+				shown: fit.notice === null ? null : t(NOTICE_WORDS[fit.notice]),
+			}
+		: undefined;
+
 	/* A menu left open must not survive the sheet closing, nor greet the reader
 	 *  again on an ask they stepped away from and came back to. */
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `expansion` and `visible` are the triggers, not values read.
@@ -2734,6 +2768,7 @@ export const AsksSheet = ({
 										onSend={() =>
 											settleFromFooter("respond", { answers: respondBody() })
 										}
+										notice={approvalNotice}
 										menu={
 											openMode === "answer"
 												? {
@@ -2788,7 +2823,8 @@ export const AsksSheet = ({
 									/>
 								) : null}
 								{(openMode === "answer" || openMode === "late") &&
-								progressLine !== null ? (
+								progressLine !== null &&
+								(approvalNotice === undefined || fit.hint) ? (
 									<Text className="text-start text-meta text-ink-dim">
 										{progressLine}
 									</Text>

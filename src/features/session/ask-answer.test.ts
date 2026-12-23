@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { AskQuestion } from "@/contracts";
 import {
+	approvalNoticeShown,
 	cardMode,
 	chipAnswer,
 	copyableAnswer,
 	draftHasContent,
 	foldedQuestions,
+	footerFit,
+	phoneAnswerCanApprove,
 	questionDone,
 	refusalFor,
 	sendLabel,
@@ -356,5 +359,95 @@ describe("titleScrolledOff: the pinned title shows only once the body's is gone"
 	});
 	it("is true once the block has scrolled past its title line", () => {
 		expect(titleScrolledOff({ scrollY: 400, blockTop: 300 })).toBe(true);
+	});
+});
+
+describe("what an answer from this phone can approve", () => {
+	const QUESTION = { secret: false };
+	const SECRET = { secret: true };
+
+	it("never counts as approval today", () => {
+		expect(phoneAnswerCanApprove()).toBe(false);
+	});
+
+	it("is said wherever an answer can be sent, whatever the question asks", () => {
+		for (const mode of ["answer", "late"] as const) {
+			expect(approvalNoticeShown({ mode, questions: [QUESTION] })).toBe(true);
+			expect(approvalNoticeShown({ mode, questions: [SECRET, QUESTION] })).toBe(
+				true,
+			);
+		}
+	});
+
+	it("is not said where nothing can be sent, or where only a secret is handed over", () => {
+		for (const mode of ["kept", "expired", "receipt", null] as const)
+			expect(approvalNoticeShown({ mode, questions: [QUESTION] })).toBe(false);
+		expect(approvalNoticeShown({ mode: "answer", questions: [SECRET] })).toBe(
+			false,
+		);
+		expect(approvalNoticeShown({ mode: "answer", questions: [] })).toBe(false);
+	});
+});
+
+describe("footerFit: fewer words only where the footer is short of room", () => {
+	const at = (
+		windowHeight: number,
+		keyboardOverlap: number,
+		textScale: number,
+		open: { menuOpen?: boolean; canSend?: boolean } = {},
+	) =>
+		footerFit({
+			windowHeight,
+			keyboardOverlap,
+			textScale,
+			menuOpen: false,
+			canSend: false,
+			...open,
+		});
+	/* Every state measured on the web render: the two screens, at 100 % and 200 %,
+	 *  with the keyboard down and up. */
+	const STATES = [568, 844].flatMap((height) =>
+		[1, 2].flatMap((scale) =>
+			[0, height === 568 ? 253 : 336].map(
+				(overlap) => [height, overlap, scale] as const,
+			),
+		),
+	);
+
+	it("keeps the full words at normal text, keyboard up or down", () => {
+		expect(at(568, 0, 1).notice).toBe("full");
+		expect(at(568, 253, 1).notice).toBe("full");
+		expect(at(844, 336, 1).notice).toBe("full");
+		expect(at(844, 0, 2).notice).toBe("full");
+	});
+
+	it("shortens at 200 % on a small screen, and over the keyboard on a tall one", () => {
+		expect(at(568, 0, 2)).toEqual({ notice: "short", hint: true });
+		expect(at(844, 336, 2)).toEqual({ notice: "short", hint: true });
+	});
+
+	it("is briefest at 200 % over the keyboard on a small screen, without the line under Send", () => {
+		expect(at(568, 253, 2)).toEqual({ notice: "brief", hint: false });
+	});
+
+	it("never lets the menu change the line under Send, which would move Send and ⋯", () => {
+		for (const [height, overlap, scale] of STATES)
+			for (const canSend of [false, true])
+				expect(
+					at(height, overlap, scale, { menuOpen: true, canSend }).hint,
+				).toBe(at(height, overlap, scale, { canSend }).hint);
+	});
+
+	it("gives the open menu the notice's room, and never hides it from a live Send", () => {
+		const menuOpen = true;
+		expect(at(568, 0, 1, { menuOpen }).notice).toBe("full");
+		expect(at(568, 253, 1, { menuOpen }).notice).toBe("brief");
+		expect(at(568, 0, 2, { menuOpen }).notice).toBeNull();
+		for (const [height, overlap, scale] of STATES) {
+			expect(at(height, overlap, scale).notice).not.toBeNull();
+			expect(
+				at(height, overlap, scale, { menuOpen, canSend: true }).notice,
+			).not.toBeNull();
+		}
 	});
 });

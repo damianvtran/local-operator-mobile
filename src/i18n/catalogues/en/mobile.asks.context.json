@@ -59,6 +59,18 @@
 		"role": "status",
 		"note": "Quiet line above the send button while it is disabled, for ONE question that offers no options: type an answer, or skip the question. Full sentence with a final full stop."
 	},
+	"mobile.asks.approval_notice": {
+		"role": "help",
+		"note": "Quiet line directly above Send on every question that can be answered from this phone, shown before anything is picked. The answer is sent and the agent reads it, but the computer's delete safeguard does not take it as the reader's consent to delete or move files; that consent has to be given on the computer. Same meaning and terms as the desktop's ui.chat.ask_attest.action.remote_hint. Also read by screen readers together with Send. Two short sentences with final full stops; keep both. Say \"your computer\", never \"Mac\"."
+	},
+	"mobile.asks.approval_notice_short": {
+		"role": "help",
+		"note": "The same line as mobile.asks.approval_notice in as few words as possible, for a small screen with large text or an open keyboard. The subject (the reader's answer) is left out. Two short sentences with final full stops; keep both facts: not consent to delete or move files, and that consent is given on the computer."
+	},
+	"mobile.asks.approval_notice_brief": {
+		"role": "help",
+		"note": "The shortest form of mobile.asks.approval_notice, only on a small screen short of room (very large text with the keyboard up, or the three-dot menu open). It must fit two lines of 288 pt at 24 pt type, about 25 Latin characters a line. States the next step: approval to delete or move files is given on the computer, not here. A quiet note, not an order to go and approve now. One short sentence with a final full stop."
+	},
 	"mobile.asks.empty": {
 		"role": "status",
 		"note": "Empty state of the asks sheet when nothing is waiting. Two short sentences with final full stops. \"The agent\" is the AI agent running on the reader's computer."
