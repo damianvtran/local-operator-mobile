@@ -7,7 +7,7 @@ import {
 	copyableAnswer,
 	draftHasContent,
 	foldedQuestions,
-	noticeLength,
+	footerFit,
 	phoneAnswerCanApprove,
 	questionDone,
 	refusalFor,
@@ -389,40 +389,65 @@ describe("what an answer from this phone can approve", () => {
 	});
 });
 
-describe("noticeLength: fewer words only where the footer is short of room", () => {
+describe("footerFit: fewer words only where the footer is short of room", () => {
 	const at = (
 		windowHeight: number,
 		keyboardOverlap: number,
-		scale: number,
-		menuOpen = false,
+		textScale: number,
+		open: { menuOpen?: boolean; canSend?: boolean } = {},
 	) =>
-		noticeLength({
+		footerFit({
 			windowHeight,
 			keyboardOverlap,
-			textScale: scale,
-			menuOpen,
+			textScale,
+			menuOpen: false,
+			canSend: false,
+			...open,
 		});
+	/* Every state measured on the web render: the two screens, at 100 % and 200 %,
+	 *  with the keyboard down and up. */
+	const STATES = [568, 844].flatMap((height) =>
+		[1, 2].flatMap((scale) =>
+			[0, height === 568 ? 253 : 336].map(
+				(overlap) => [height, overlap, scale] as const,
+			),
+		),
+	);
 
 	it("keeps the full words at normal text, keyboard up or down", () => {
-		expect(at(568, 0, 1)).toBe("full");
-		expect(at(568, 253, 1)).toBe("full");
-		expect(at(844, 336, 1)).toBe("full");
-		expect(at(844, 0, 2)).toBe("full");
+		expect(at(568, 0, 1).notice).toBe("full");
+		expect(at(568, 253, 1).notice).toBe("full");
+		expect(at(844, 336, 1).notice).toBe("full");
+		expect(at(844, 0, 2).notice).toBe("full");
 	});
 
 	it("shortens at 200 % on a small screen, and over the keyboard on a tall one", () => {
-		expect(at(568, 0, 2)).toBe("short");
-		expect(at(844, 336, 2)).toBe("short");
+		expect(at(568, 0, 2)).toEqual({ notice: "short", hint: true });
+		expect(at(844, 336, 2)).toEqual({ notice: "short", hint: true });
 	});
 
-	it("is briefest at 200 % over the keyboard on a small screen", () => {
-		expect(at(568, 253, 2)).toBe("brief");
+	it("is briefest at 200 % over the keyboard on a small screen, without the line under Send", () => {
+		expect(at(568, 253, 2)).toEqual({ notice: "brief", hint: false });
 	});
 
-	it("counts the open ⋯ menu as room already taken", () => {
-		expect(at(568, 0, 1, true)).toBe("full");
-		expect(at(844, 0, 2, true)).toBe("full");
-		expect(at(568, 0, 2, true)).toBe("brief");
-		expect(at(568, 253, 1, true)).toBe("brief");
+	it("never lets the menu change the line under Send, which would move Send and ⋯", () => {
+		for (const [height, overlap, scale] of STATES)
+			for (const canSend of [false, true])
+				expect(
+					at(height, overlap, scale, { menuOpen: true, canSend }).hint,
+				).toBe(at(height, overlap, scale, { canSend }).hint);
+	});
+
+	it("gives the open menu the notice's room, and never hides it from a live Send", () => {
+		const menuOpen = true;
+		expect(at(568, 0, 1, { menuOpen }).notice).toBe("full");
+		expect(at(568, 253, 1, { menuOpen }).notice).toBe("brief");
+		expect(at(568, 0, 2, { menuOpen }).notice).toBeNull();
+		for (const [height, overlap, scale] of STATES) {
+			expect(at(height, overlap, scale).notice).not.toBeNull();
+			expect(
+				at(height, overlap, scale, { menuOpen, canSend: true }).notice,
+			).not.toBeNull();
+		}
 	});
 });

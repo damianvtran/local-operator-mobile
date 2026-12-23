@@ -86,29 +86,35 @@ export const approvalNoticeShown = (input: {
  *  measured at 200 %, its Decline and Dismiss… rows). */
 const MENU_ROOM = 108;
 
-/** How many words the pinned footer has room for. `full` is the rule; the other
- *  two exist so the line never scrolls away or truncates on a small screen.
+/** What the pinned footer has room for: how many words the notice takes, and
+ *  whether the line under Send that explains a grey button is drawn.
  *
- *  `room` is the window above the keyboard in the reader's own text size, and the
- *  two steps sit between states measured on the web render. With the full words,
- *  320x568 with the keyboard up at 100 % (room 315) still leaves the question
- *  66 pt, while 320x568 at 200 % (284) pushed the title to the top edge: `short`
- *  under 300. At 200 % with the keyboard up, 390x844 (254) holds the short words
- *  and 320x568 (157) left the field being typed in 4 pt: `brief` under 230. The
- *  open menu counts against the room: at 200 % on 320x568 it pushed the title and
- *  its close button off the top, and with the keyboard up at 100 % (207) the short
- *  words would not fit above it either. */
-export function noticeLength(input: {
+ *  Room is the window above the keyboard in the reader's own text size, and the
+ *  steps sit between states measured on the web render: 320x568 with the keyboard
+ *  up at 100 % (315) holds the full words, 320x568 at 200 % (284) the short ones,
+ *  and with the keyboard up as well (157) only the shortest, without the lower
+ *  line, or the field being typed in keeps 4 pt.
+ *
+ *  THE MENU NEVER CHANGES `hint`. The footer is anchored at the bottom, so a line
+ *  that goes when `⋯` opens drops Send and `⋯`, and a quick second tap lands on
+ *  Decline. The menu costs the notice words instead, and at the tightest step the
+ *  notice itself (`null`): with both, the title and its close button leave the top.
+ *  Only while Send is grey, so no answer can be sent without the notice in view; a
+ *  live Send has no line under it, and the notice takes that room. */
+export function footerFit(input: {
 	windowHeight: number;
 	keyboardOverlap: number;
 	textScale: number;
 	menuOpen: boolean;
-}): "full" | "short" | "brief" {
-	const room =
-		(input.windowHeight - input.keyboardOverlap) / input.textScale -
-		(input.menuOpen ? MENU_ROOM : 0);
-	if (room >= 300) return "full";
-	return room >= 230 ? "short" : "brief";
+	canSend: boolean;
+}): { notice: "full" | "short" | "brief" | null; hint: boolean } {
+	const room = (input.windowHeight - input.keyboardOverlap) / input.textScale;
+	const hint = room >= 230;
+	const left = room - (input.menuOpen ? MENU_ROOM : 0);
+	if (left >= 300) return { notice: "full", hint };
+	if (left >= 230) return { notice: "short", hint };
+	const yields = left < 200 && hint && !input.canSend;
+	return { notice: yields ? null : "brief", hint };
 }
 
 /** Whether a draft says anything: a tick, typed text, or a skip. An open `Other`

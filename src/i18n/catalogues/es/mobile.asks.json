@@ -16,7 +16,7 @@
 	"mobile.asks.progress.type": "Escribe una respuesta u omite la pregunta para enviar.",
 	"mobile.asks.approval_notice": "Tu respuesta llegará al agente, pero no contará como tu aprobación para eliminar o mover archivos. Para aprobarlo, responde en tu ordenador.",
 	"mobile.asks.approval_notice_short": "No contará como aprobación para eliminar o mover archivos. Apruébalo en tu ordenador.",
-	"mobile.asks.approval_notice_brief": "No es aprobación para eliminar o mover archivos.",
+	"mobile.asks.approval_notice_brief": "Aprueba en tu ordenador eliminar o mover archivos.",
 	"mobile.asks.empty": "Nada en espera. Las preguntas del agente aparecerán aquí.",
 	"mobile.asks.loading": "Leyendo preguntas…",
 	"mobile.asks.title_fallback": "Preguntas",

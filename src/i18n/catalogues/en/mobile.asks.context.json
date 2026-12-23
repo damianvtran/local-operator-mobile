@@ -69,7 +69,7 @@
 	},
 	"mobile.asks.approval_notice_brief": {
 		"role": "help",
-		"note": "The shortest form of mobile.asks.approval_notice, only while the keyboard is up on a small screen with very large text: it must fit two lines of about 25 characters. States one fact, that the answer is not the reader's consent to delete or move files. One short sentence with a final full stop; the subject is left out."
+		"note": "The shortest form of mobile.asks.approval_notice, only on a small screen short of room (very large text with the keyboard up, or the three-dot menu open). It must fit two lines of 288 pt at 24 pt type, about 25 Latin characters a line. States the next step: approval to delete or move files is given on the computer, not here. A quiet note, not an order to go and approve now. One short sentence with a final full stop."
 	},
 	"mobile.asks.empty": {
 		"role": "status",

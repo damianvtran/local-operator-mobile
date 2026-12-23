@@ -71,7 +71,7 @@ export type ButtonProps = {
 	/** Short visual labels may need a more descriptive screen-reader name. */
 	accessibilityLabel?: string;
 	accessibilityHint?: string;
-	/** Web only: the `nativeID` of the visible text that says the hint.
+	/** Web only: the `nativeID` of a rendered text that says the hint.
 	 *  react-native-web has no mapping for `accessibilityHint`, so without this the
 	 *  rendered button carries no description (`agent-avatar-view.tsx`). */
 	describedBy?: string;

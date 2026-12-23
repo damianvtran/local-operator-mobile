@@ -16,7 +16,7 @@
 	"mobile.asks.progress.type": "Nhập câu trả lời hoặc bỏ qua câu hỏi để gửi.",
 	"mobile.asks.approval_notice": "Câu trả lời của bạn sẽ đến được tác nhân, nhưng sẽ không được tính là sự phê duyệt để xóa hoặc di chuyển tệp. Để phê duyệt việc đó, hãy trả lời trên máy tính của bạn.",
 	"mobile.asks.approval_notice_short": "Không được tính là sự phê duyệt để xóa hoặc di chuyển tệp. Hãy phê duyệt trên máy tính.",
-	"mobile.asks.approval_notice_brief": "Không phải là phê duyệt để xóa hoặc di chuyển tệp.",
+	"mobile.asks.approval_notice_brief": "Xóa hoặc di chuyển tệp: phê duyệt trên máy tính.",
 	"mobile.asks.empty": "Không có gì đang chờ. Câu hỏi của tác nhân sẽ hiện ở đây.",
 	"mobile.asks.loading": "Đang đọc câu hỏi…",
 	"mobile.asks.title_fallback": "Câu hỏi",
