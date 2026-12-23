@@ -111,11 +111,15 @@ function Host({
 	initial = "",
 	commands = [],
 	onOpenModel,
+	cached,
+	awaitingVisit,
 }: {
 	client: RelayEndpoints | null;
 	initial?: string;
 	commands?: Cmd[];
 	onOpenModel?: () => void;
+	cached?: boolean;
+	awaitingVisit?: boolean;
 }) {
 	const [draft, setDraft] = useState(initial);
 	const [images, setImages] = useState<PromptImage[]>([]);
@@ -132,6 +136,8 @@ function Host({
 		capabilities: null,
 		commands,
 		onOpenModel,
+		cached,
+		awaitingVisit,
 		...(initial === ""
 			? {}
 			: { editor: { draft, images, setDraft, setImages } }),
@@ -197,6 +203,119 @@ describe("model commands without a catalogue", () => {
 			open[0]?.resolve({ ok: true, detail: "model: test/example" }),
 		);
 		expect(c().notice).toBe("model: test/example");
+	});
+});
+
+describe("a command's outcome is shown after the draft moved on", () => {
+	const refused422 = new RelayError("rejected", "invalid model", {
+		status: 422,
+		serverError: "invalid model",
+	});
+	const settleWith: [string, (p: Pending | undefined) => void, string][] = [
+		[
+			"a refusal",
+			(p) => p?.resolve({ ok: true, detail: "invalid model", refused: true }),
+			"invalid model",
+		],
+		["a 422", (p) => p?.reject(refused422), "invalid model"],
+		[
+			"a network error",
+			(p) => p?.reject(new RelayError("transport", "fetch failed")),
+			"The relay could not be reached.",
+		],
+	];
+	for (const [name, finish, sentence] of settleWith)
+		for (const change of ["edited", "cleared and retyped"] as const)
+			it(`shows ${name} once the draft was ${change}, and keeps the new draft`, async () => {
+				const { client, open } = handClient();
+				await act(async () =>
+					root?.render(createElement(Host, { client, initial: "/model bad" })),
+				);
+				await settle();
+				await act(async () => c().send());
+				await settle();
+				if (change === "cleared and retyped")
+					await act(async () => c().clearUnsentDraft());
+				await act(async () => c().setDraft("next message"));
+				await act(async () => finish(open[0]));
+				await settle();
+				expect(c().error).toBe(sentence);
+				expect(c().draft).toBe("next message");
+				expect(c().sending).toBe(false);
+			});
+});
+
+describe("bare /model opens the local picker before any send gate", () => {
+	const press = async (props: Partial<Parameters<typeof Host>[0]>) => {
+		const { client, open } = handClient();
+		const onOpenModel = vi.fn();
+		await act(async () =>
+			root?.render(
+				createElement(Host, {
+					client,
+					initial: "/model",
+					onOpenModel,
+					...props,
+				}),
+			),
+		);
+		await settle();
+		// The field and the button both refuse a disabled primary before `send`.
+		expect(c().controls.primary.disabled).toBe(false);
+		expect(c().controls.disabledReason).toBeNull();
+		await act(async () => c().send());
+		await settle();
+		expect(onOpenModel).toHaveBeenCalledOnce();
+		expect(open).toHaveLength(0);
+		expect(c().draft).toBe("");
+	};
+	it("while the visit is reconnecting", () => press({ awaitingVisit: true }));
+	it("over a cached frame", () => press({ cached: true }));
+	it("with no route", () => press({ client: null }));
+	it("while the first send is pending, without arming it", async () => {
+		const { client, open } = handClient();
+		const onOpenModel = vi.fn();
+		await act(async () =>
+			root?.render(
+				createElement(Host, { client, initial: "first", onOpenModel }),
+			),
+		);
+		await settle();
+		await act(async () => c().send());
+		await settle();
+		expect(outbox.entryFor(SID)?.phase).toBe("sending");
+		await act(async () => c().setDraft("/model"));
+		expect(c().controls.primary.disabled).toBe(false);
+		expect(c().controls.arm).toBe(false);
+		await act(async () => c().send());
+		await settle();
+		expect(onOpenModel).toHaveBeenCalledOnce();
+		expect(c().draft).toBe("");
+		expect(c().controls.armed).toBe(false);
+		await act(async () => open[0]?.resolve({ ok: true, detail: "admitted" }));
+		await settle();
+		expect(open).toHaveLength(1);
+	});
+	it("still gates an explicit switch and ordinary text", async () => {
+		const { client, open } = handClient();
+		const onOpenModel = vi.fn();
+		await act(async () =>
+			root?.render(
+				createElement(Host, {
+					client,
+					initial: "/model test/example",
+					onOpenModel,
+					awaitingVisit: true,
+				}),
+			),
+		);
+		await settle();
+		expect(c().controls.primary.disabled).toBe(true);
+		await act(async () => c().send());
+		await settle();
+		expect(open).toHaveLength(0);
+		expect(onOpenModel).not.toHaveBeenCalled();
+		expect(c().draft).toBe("/model test/example");
 	});
 });
 

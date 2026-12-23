@@ -2,13 +2,35 @@ import { sendSlashCommand } from "@/features/session/send-slash";
 import { parseKnownSlashDraft } from "@/features/session/slash";
 import type { RelayEndpoints } from "@/relay";
 
+const tails = new WeakMap<object, Promise<unknown>>();
+
+/**
+ * Run one chat's model commands in the order they were made.
+ *
+ * Two quick switches are two HTTP requests, and nothing on the way to the
+ * runtime promises they arrive in the order they were sent, so the second waits
+ * for the first to settle. Keyed by the chat's coordinator, so a hung request
+ * holds up no other chat and the order survives Home remounting.
+ */
+export const enqueueModelCommand = <T>(
+	chat: object,
+	run: () => Promise<T>,
+): Promise<T> => {
+	const next = (tails.get(chat) ?? Promise.resolve()).then(run, run);
+	tails.set(chat, next);
+	return next;
+};
+
 /** Intercept model before the startup queue can turn it into a prompt. */
 export function routeHomeModel(input: {
 	text: string;
 	hasImages: boolean;
 	sessionId: string | null;
 	client: Pick<RelayEndpoints, "command"> | null;
+	/** The chat this press was made in is still the one on screen. Read once, at
+	 *  the press; the caller scopes the outcome, which can land much later. */
 	owns: () => boolean;
+	/** The draft is still the one submitted, so success may clear it. */
 	ownsDraft: () => boolean;
 	openPicker: () => void;
 	setDraft: (text: string) => void;
@@ -40,16 +62,10 @@ export function routeHomeModel(input: {
 		request: parsed,
 		effects: {
 			setSending: () => {},
-			setError: (text) => {
-				if (input.owns()) input.setError(text);
-			},
-			setNotice: (text) => {
-				if (input.owns()) input.setNotice(text);
-			},
-			setDraft: (text) => {
-				if (input.owns()) input.setDraft(text);
-			},
-			stillOwnsDraft: () => input.owns() && input.ownsDraft(),
+			setError: input.setError,
+			setNotice: input.setNotice,
+			setDraft: input.setDraft,
+			stillOwnsDraft: input.ownsDraft,
 		},
 	});
 	return true;

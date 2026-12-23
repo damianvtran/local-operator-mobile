@@ -63,7 +63,10 @@ import {
 	skippedSkillsNotice,
 	wantsSkillExpansion,
 } from "@/features/session/skills/skill-send";
-import { parseKnownSlashDraft } from "@/features/session/slash";
+import {
+	isBareModelCommand,
+	parseKnownSlashDraft,
+} from "@/features/session/slash";
 import { stopTurn, useTurnStopping } from "@/features/session/turn-stop";
 import { useCameraVisit } from "@/features/session/use-camera-visit";
 import {
@@ -842,21 +845,6 @@ export const useComposer = (input: {
 				setError(composerCopy().continuationError);
 				return;
 			}
-			const localModel =
-				!reply && jobId === null && draftImages.length === 0
-					? parseKnownSlashDraft(trimmed, commands)
-					: null;
-			if (
-				localModel?.command === "model" &&
-				localModel.args.trim() === "" &&
-				onOpenModel
-			) {
-				setDraft("");
-				setError(null);
-				setNotice(null);
-				onOpenModel();
-				return;
-			}
 			/* Refused BEFORE the haptic and the dictation discard: nothing leaves,
 			 * so nothing is felt or dropped (same parse as the slash branch below). */
 			if (
@@ -963,11 +951,13 @@ export const useComposer = (input: {
 									if (owns() && ownsSlashVisit()) setSending(sending);
 								},
 								setError: (message) => {
-									if (owns() && ownsSlashVisit()) setError(message);
+									/* Not `owns()`: a clear gives up the draft, not the
+									 * answer to what was already sent. */
+									if (ownsSlashVisit()) setError(message);
 								},
 								setDraft,
 								setNotice: (message) => {
-									if (owns() && ownsSlashVisit()) setNotice(message);
+									if (ownsSlashVisit()) setNotice(message);
 								},
 								stillOwnsDraft: () =>
 									owns() &&
@@ -1227,13 +1217,28 @@ export const useComposer = (input: {
 			onSendFailed,
 			expandSkills,
 			commands,
-			onOpenModel,
 			jobId,
 			sessionId,
 		],
 	);
 
 	const send = useCallback(() => {
+		/* Before every gate below, as a tap on the `/model` row is: the picker is
+		 * local, so a held visit or a pending first send has nothing to refuse, and
+		 * arming `/model` behind that send would only delay it. */
+		if (
+			onOpenModel !== undefined &&
+			!replyRef.current.identity &&
+			jobId === null &&
+			imagesRef.current.length === 0 &&
+			isBareModelCommand(draftRef.current)
+		) {
+			setDraft("");
+			setError(null);
+			setNotice(null);
+			onOpenModel();
+			return;
+		}
 		/* A keyboard submit must honor the same gate as the primary. In particular
 		 * an old steer handler cannot choose the op for a different focus visit. */
 		/* The press-time twin of `composerControls`' `visitFenced`: an ended, live
@@ -1298,6 +1303,9 @@ export const useComposer = (input: {
 		);
 	}, [
 		runSend,
+		onOpenModel,
+		jobId,
+		setDraft,
 		streaming,
 		ended,
 		cached,
@@ -1775,9 +1783,17 @@ export const useComposer = (input: {
 		[setImages],
 	);
 
+	/** Bare `/model` in an ordinary draft: local, so it is neither sent nor gated. */
+	const localModel =
+		onOpenModel !== undefined &&
+		!reply &&
+		jobId === null &&
+		images.length === 0 &&
+		isBareModelCommand(draft);
 	const controls = useMemo(
 		() =>
 			composerControls({
+				localCommand: localModel,
 				connected: endpoints !== null,
 				cached,
 				awaitingVisit,
@@ -1798,6 +1814,7 @@ export const useComposer = (input: {
 				ended,
 			}),
 		[
+			localModel,
 			streaming,
 			draft,
 			reply,
@@ -1852,7 +1869,7 @@ export const useComposer = (input: {
 			/* A clear while a slash command is hung abandons it: the reader gets the
 			 * composer back now rather than after the transport's deadline, and the
 			 * abandoned send no longer owns the composer's state (`sendToken`), so its
-			 * late reply cannot clear or repaint the next message. */
+			 * late reply cannot clear the next message. Its result is still shown. */
 			if (slashInFlight.current) {
 				sendToken.current += 1;
 				slashInFlight.current = false;

@@ -1,13 +1,6 @@
 import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
 import { Bell, BellDot } from "lucide-react-native";
-import {
-	useCallback,
-	useEffect,
-	useLayoutEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TextInput } from "react-native";
 import {
 	AccessibilityInfo,
@@ -22,7 +15,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { radientMfaCopy } from "@/connection/radient-mfa-copy";
-import { getStartupAuthorization } from "@/connection/startup-authorization";
 import type { ModelEntry, SessionSummary } from "@/contracts";
 import { HeaderComputerChip } from "@/features/auth/computer-entry-points";
 import {
@@ -60,7 +52,6 @@ import {
 } from "@/features/home/home-defaults";
 import { sendFromHome } from "@/features/home/home-dictation-send";
 import { HomeStateMarkers } from "@/features/home/home-markers";
-import { routeHomeModel } from "@/features/home/home-model-command";
 import {
 	FolderPicker,
 	IdentityPicker,
@@ -83,6 +74,7 @@ import {
 	type StartTarget,
 } from "@/features/home/start-targets";
 import { useHomeDrawer } from "@/features/home/use-home-drawer";
+import { useHomeModel } from "@/features/home/use-home-model";
 import { useStartTarget } from "@/features/home/use-start-target";
 import { workListSlot } from "@/features/home/work-list";
 import { startupEchoes } from "@/features/new-session/startup-echoes";
@@ -284,9 +276,6 @@ export default function Home({
 	const attachLatch = useRef(createAttachLatch(setAttaching)).current;
 	const [editing, setEditing] = useState(false);
 	const [composerError, setComposerError] = useState<string | null>(null);
-	const [modelNotice, setModelNotice] = useState<string | null>(null);
-	const [modelPickerOwner, setModelPickerOwner] = useState<string | null>(null);
-	const modelAction = useRef(0);
 	/* A trimmed or refused library pick is not a failure (the photos that fit are
 	 *  attached), so it stays off `composerError`'s danger-ink, assertive line. */
 	const [attachNotice, setAttachNotice] = useState<string | null>(null);
@@ -452,23 +441,16 @@ export default function Home({
 	const images = startup.snapshot.draft.images;
 	const setDraft = startup.setText;
 	const setImages = startup.setImages;
-	const modelKey = JSON.stringify([
-		generation,
-		tunnelId,
-		startup.snapshot.sessionId,
-	]);
-	const visit = useRef({ key: modelKey, serial: 0 });
-	if (visit.current.key !== modelKey)
-		visit.current = { key: modelKey, serial: visit.current.serial + 1 };
-	const modelOwner = `${modelKey}:${visit.current.serial}`;
-	const modelCurrent = useRef({ owner: modelOwner, draft, focused });
-	modelCurrent.current = { owner: modelOwner, draft, focused };
-	const noticeOwner = useRef(modelOwner);
-	useLayoutEffect(() => {
-		if (noticeOwner.current === modelOwner) return;
-		noticeOwner.current = modelOwner;
-		setModelNotice(null);
-	}, [modelOwner]);
+	const modelSwitch = useHomeModel({
+		coordinator: startup.coordinator,
+		route: JSON.stringify([generation, tunnelId]),
+		sessionId: startup.snapshot.sessionId,
+		client: relay(),
+		focused,
+		draft,
+		setDraft,
+		unavailable: t("mobile.session.chip.model_change_failed"),
+	});
 	/* Latest draft images for `readImagesFrom`, which reads them again after the
 	 * picker closes. */
 	const imagesRef = useRef(images);
@@ -1058,37 +1040,14 @@ export default function Home({
 	// `onAccepted` runs on admission only (a resting mic line ends there; see
 	// `home-dictation-send.ts`).
 	const send = (onAccepted?: () => void) => {
-		const action = ++modelAction.current;
-		const authorization = getStartupAuthorization();
-		if (
-			routeHomeModel({
-				text: draft,
-				hasImages: images.length > 0,
-				sessionId: startup.snapshot.sessionId,
-				client: relay(),
-				owns: () =>
-					modelAction.current === action &&
-					modelCurrent.current.owner === modelOwner &&
-					modelCurrent.current.focused &&
-					getStartupAuthorization() === authorization,
-				ownsDraft: () => modelCurrent.current.draft.trim() === draft.trim(),
-				openPicker: () => {
-					setModelPickerOwner(modelOwner);
-					setPicker("run");
-				},
-				setDraft,
-				setError: setComposerError,
-				setNotice: setModelNotice,
-				unavailable: t("mobile.session.chip.model_change_failed"),
-			})
-		)
-			return;
+		if (modelSwitch.send(images.length > 0)) return;
 		const firstSend =
 			startup.snapshot.sessionId === null &&
 			startup.snapshot.queue.length === 0 &&
 			!startup.snapshot.saving?.length;
 		startup.send(() => {
 			onAccepted?.();
+			modelSwitch.clear();
 			// A photo-limit notice describes the draft that just left; the session
 			// composer clears it at its own send (`use-composer.ts`). Admission is
 			// where the draft is emptied, so a refused tap keeps notice and draft.
@@ -1474,22 +1433,27 @@ export default function Home({
 							? "Your queued message is retained."
 							: null
 					}
-					notice={modelNotice}
+					notice={modelSwitch.notice}
 					onRetry={startup.retry}
+					/* A `/model` outcome answers the reader's latest act, so it leads; its
+					 *  Dismiss uncovers whatever it stood over. */
 					error={
-						unconfirmed
+						modelSwitch.error ??
+						(unconfirmed
 							? composerError
-							: (startup.snapshot.error ?? composerError)
+							: (startup.snapshot.error ?? composerError))
 					}
 					/* The attach/paste line is the reader's to dismiss, as on the session
 					 *  view. Offered only while it is the line SHOWN: a startup error
 					 *  outranks it above, and a Dismiss that cleared the hidden line
 					 *  would be a control that visibly does nothing. */
 					onDismissError={
-						(unconfirmed || startup.snapshot.error == null) &&
-						composerError !== null
-							? () => setComposerError(null)
-							: undefined
+						modelSwitch.error !== null
+							? modelSwitch.clear
+							: (unconfirmed || startup.snapshot.error == null) &&
+									composerError !== null
+								? () => setComposerError(null)
+								: undefined
 					}
 					queuedCount={startup.snapshot.queue.length}
 					/* The folder is data, not an element: the composer's row decides
@@ -1509,7 +1473,7 @@ export default function Home({
 					modelChip={chips.model}
 					effortChip={chips.effort}
 					onOpenRunSettings={() => {
-						setModelPickerOwner(null);
+						modelSwitch.closePicker();
 						setPicker("run");
 					}}
 					runSettingsCustom={homeRunSettingsCustom({
@@ -1658,95 +1622,49 @@ export default function Home({
 				onPick={(cwd) => commit({ cwd })}
 			/>
 			<RunSettingsPicker
-				visible={
-					picker === "run" &&
-					(modelPickerOwner === null || modelPickerOwner === modelOwner)
-				}
+				visible={picker === "run" || modelSwitch.pickerOpen}
 				onClose={() => {
-					modelAction.current += 1;
 					setPicker(null);
-					setModelPickerOwner(null);
+					modelSwitch.closePicker();
 				}}
-				editable={
-					selectionEditable || (modelPickerOwner === modelOwner && adopted)
-				}
+				editable={selectionEditable || modelSwitch.switching}
+				error={modelSwitch.error}
 				effortEditable={selectionEditable}
 				summary={
-					modelPickerOwner !== null && adopted
+					modelSwitch.switching
 						? null
 						: runSettingsSummary(chips.model, chips.effort ?? null)
 				}
 				model={{
 					models,
-					rows:
-						modelPickerOwner !== null && adopted
-							? modelRows
-									.filter((row) => row.kind === "model")
-									.map((row) => ({
-										...row,
-										selected:
-											row.kind === "model" &&
-											(row.model.selector ===
+					rows: modelSwitch.switching
+						? modelRows
+								.filter((row) => row.kind === "model")
+								.map((row) => ({
+									...row,
+									selected:
+										row.kind === "model" &&
+										(row.model.selector ===
+											rawSessions.find(
+												(session) =>
+													session.session_id === startup.snapshot.sessionId,
+											)?.model_label ||
+											row.model.model_id ===
 												rawSessions.find(
 													(session) =>
 														session.session_id === startup.snapshot.sessionId,
-												)?.model_label ||
-												row.model.model_id ===
-													rawSessions.find(
-														(session) =>
-															session.session_id === startup.snapshot.sessionId,
-													)?.model_label),
-									}))
-							: modelRows,
-					chosen:
-						modelPickerOwner !== null && adopted ? false : chosenModel !== null,
-					pickDefaultAsModel: modelPickerOwner !== null && adopted,
+												)?.model_label),
+								}))
+						: modelRows,
+					chosen: modelSwitch.switching ? false : chosenModel !== null,
+					pickDefaultAsModel: modelSwitch.switching,
 					loading: modelsRead === "loading",
 					failure: modelsRead === "failed" ? modelsReadFailed() : null,
 					onRetry: retryModels,
 					retrying: modelsSettled !== modelsAttempt,
 					onPick: (model) => {
-						if (modelPickerOwner !== null && adopted) {
-							const sid = startup.snapshot.sessionId;
-							const active = relay();
-							if (
-								modelPickerOwner !== modelOwner ||
-								modelCurrent.current.owner !== modelOwner ||
-								!modelCurrent.current.focused ||
-								!sid ||
-								!active ||
-								!focused ||
-								!model
-							)
-								return;
-							const action = ++modelAction.current;
-							const authorization = getStartupAuthorization();
-							const owns = () =>
-								modelAction.current === action &&
-								modelCurrent.current.owner === modelOwner &&
-								modelCurrent.current.focused &&
-								getStartupAuthorization() === authorization;
-							void active
-								.command(sid, {
-									op: "set_model",
-									provider: model.provider,
-									model_id: model.model_id,
-								})
-								.then((ack) => {
-									if (ack.refused) throw new Error(ack.detail);
-									if (owns()) {
-										setModelNotice(ack.detail);
-										setComposerError(null);
-										setPicker(null);
-										setModelPickerOwner(null);
-									}
-								})
-								.catch(() => {
-									if (owns())
-										setComposerError(
-											t("mobile.session.chip.model_change_failed"),
-										);
-								});
+						if (modelSwitch.switching) {
+							if (model !== null) modelSwitch.pick(model);
 							return;
 						}
 						commit({

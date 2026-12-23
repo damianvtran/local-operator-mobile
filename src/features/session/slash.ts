@@ -93,6 +93,13 @@ export const withModelCommand = (
 				{ name: "model", aliases: [], arguments: "optional", description: "" },
 			];
 
+/** Bare `/model`: it opens a local sheet and sends nothing, so no send gate
+ *  applies to it. */
+export const isBareModelCommand = (text: string): boolean => {
+	const parsed = parseSlashDraft(text.trim());
+	return parsed?.command === "model" && parsed.args.trim() === "";
+};
+
 /** Parse known relay commands and the local model command. */
 export const parseKnownSlashDraft = (
 	text: string,

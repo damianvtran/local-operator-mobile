@@ -294,6 +294,9 @@ export interface ComposerControlInput {
 	/** The draft in front of the reader is armed to go out once the earlier
 	 *  message is acknowledged (`use-composer.ts`). */
 	armed?: boolean;
+	/** The draft is a command the phone runs itself (bare `/model`). Pressing the
+	 *  primary sends nothing, so nothing that blocks a send disables it. */
+	localCommand?: boolean;
 	/** The session's health verdict is ENDED (from the dot, not just
 	 *  `projection.ended`): a send REOPENS it, so the primary is NOT disabled
 	 *  for this. Retained in the input because the placeholder and the send-
@@ -371,6 +374,7 @@ export const composerControls = (
 		!visitFenced &&
 		!input.sending &&
 		!blocked;
+	const local = input.localCommand === true;
 	/* A second message while the first is in its healthy in-flight attempt
 	 * (`outboxPhase === "sending"`) may be ARMED: outbox.ts keeps ONE send per
 	 * conversation, so arming writes nothing and mints no id; the hook sends it
@@ -378,6 +382,7 @@ export const composerControls = (
 	 * / `failed` / `discarding` (those keep their lines), though an already-armed
 	 * draft stays armed through `waiting`. */
 	const arm =
+		!local &&
 		input.queueable === true &&
 		input.inflightKnown !== false &&
 		outboxPhase === "sending" &&
@@ -386,7 +391,7 @@ export const composerControls = (
 		!cached &&
 		!visitFenced;
 	const armed = input.armed === true && hasContent;
-	const disabled = arm ? false : !sendReady || !hasContent;
+	const disabled = arm || local ? false : !sendReady || !hasContent;
 	return {
 		primary: {
 			kind: input.streaming ? "steer" : "send",
@@ -432,8 +437,9 @@ export const composerControls = (
 		 *  line; a NON-queueable one (child composer, reply editor) cannot arm, so
 		 *  it says to wait. An armed draft keeps its own line through every phase
 		 *  except `failed` / `discarding`, which keep theirs. */
-		disabledReason:
-			armed && outboxPhase !== "failed" && outboxPhase !== "discarding"
+		disabledReason: local
+			? null
+			: armed && outboxPhase !== "failed" && outboxPhase !== "discarding"
 				? t("mobile.session.outbox.composer_armed")
 				: hasContent && outboxPhase === "failed"
 					? t("mobile.session.outbox.composer_stopped")

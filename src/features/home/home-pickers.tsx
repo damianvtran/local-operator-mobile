@@ -633,6 +633,7 @@ export const RunSettingsPicker = ({
 	editable,
 	effortEditable = editable,
 	summary,
+	error = null,
 	model,
 	effort,
 }: {
@@ -643,6 +644,8 @@ export const RunSettingsPicker = ({
 	/** The current model and effort, as the chips name them
 	 *  (`runSettingsSummary`), so both are visible when the sheet opens. */
 	summary: string | null;
+	/** A refused switch of the running chat's model. */
+	error?: string | null;
 	model: ModelChoicesProps;
 	effort: EffortChoicesProps;
 }) => {
@@ -659,6 +662,7 @@ export const RunSettingsPicker = ({
 				effort: t("mobile.home.picker.effort_title"),
 			}}
 			summary={summary}
+			error={error}
 			preface={editable ? null : <FixedLine />}
 			modelTestID={CONTROL.homeModelPicker}
 			effortTestID={CONTROL.homeEffortPicker}

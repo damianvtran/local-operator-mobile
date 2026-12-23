@@ -1,0 +1,204 @@
+/**
+ * `/model` on Home, through the REAL hook: who an outcome belongs to, and what a
+ * closed sheet may and may not stop. The relay client is resolved by hand.
+ */
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { useHomeModel } from "@/features/home/use-home-model";
+import { type RelayEndpoints, RelayError } from "@/relay";
+import { type DomShim, installDomShim } from "@/testing/dom-shim";
+
+type Props = Parameters<typeof useHomeModel>[0];
+type Pending = {
+	sessionId: string;
+	body: Record<string, unknown>;
+	resolve: (value: unknown) => void;
+	reject: (error: unknown) => void;
+};
+
+let dom: DomShim;
+let root: ReturnType<typeof createRoot>;
+let props: Props;
+let open: Pending[];
+let model: ReturnType<typeof useHomeModel>;
+
+function Host(input: Props) {
+	model = useHomeModel(input);
+	return null;
+}
+
+const render = (over: Partial<Props> = {}) => {
+	props = { ...props, ...over };
+	return act(async () => root.render(createElement(Host, props)));
+};
+const finish = (run: () => void) =>
+	act(async () => {
+		run();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	});
+const model1 = { provider: "test", model_id: "one" };
+const model2 = { provider: "test", model_id: "two" };
+const openSheet = async () => {
+	await render({ draft: "/model" });
+	await act(async () => {
+		expect(model.send(false)).toBe(true);
+	});
+	expect(model.pickerOpen).toBe(true);
+};
+
+beforeEach(() => {
+	open = [];
+	dom = installDomShim();
+	root = createRoot(dom.container as Element);
+	props = {
+		coordinator: {},
+		route: "computer-1",
+		sessionId: "synthetic-a",
+		client: {
+			command: (sessionId: string, body: Record<string, unknown>) =>
+				new Promise((resolve, reject) => {
+					open.push({ sessionId, body, resolve, reject });
+				}),
+		} as unknown as RelayEndpoints,
+		focused: true,
+		draft: "",
+		setDraft: (draft) => {
+			void render({ draft });
+		},
+		unavailable: "unavailable",
+	};
+});
+
+afterEach(async () => {
+	await act(async () => root.unmount());
+	dom.dispose();
+});
+
+describe("closing the sheet does not cancel a submitted pick", () => {
+	it("still reports the refusal, and says it in the sheet when that is open", async () => {
+		await openSheet();
+		await finish(() => model.pick(model1));
+		await finish(() =>
+			open[0]?.resolve({ ok: true, refused: true, detail: "no such model" }),
+		);
+		expect(model.pickerOpen).toBe(true);
+		expect(model.error).toBe("no such model");
+
+		await finish(() => model.pick(model2));
+		expect(model.error).toBeNull();
+		await act(async () => model.closePicker());
+		await finish(() =>
+			open[1]?.reject(
+				new RelayError("rejected", "not connected", {
+					status: 422,
+					serverError: "not connected",
+				}),
+			),
+		);
+		expect(model.pickerOpen).toBe(false);
+		expect(model.error).toBe("not connected");
+	});
+
+	it("still sends a pick that was waiting behind another", async () => {
+		await openSheet();
+		await finish(() => {
+			model.pick(model1);
+			model.pick(model2);
+		});
+		expect(open.map((sent) => sent.body.model_id)).toEqual(["one"]);
+		await act(async () => model.closePicker());
+		await finish(() => open[0]?.resolve({ ok: true, detail: "model: one" }));
+		expect(open.map((sent) => sent.body.model_id)).toEqual(["one", "two"]);
+		await finish(() => open[1]?.resolve({ ok: true, detail: "model: two" }));
+		expect(model.notice).toBe("model: two");
+	});
+
+	it("closes only the sheet the last pick was made in", async () => {
+		await openSheet();
+		await finish(() => {
+			model.pick(model1);
+			model.pick(model2);
+		});
+		await finish(() => open[0]?.resolve({ ok: true, detail: "model: one" }));
+		expect(model.pickerOpen).toBe(true);
+		await act(async () => model.closePicker());
+		await openSheet();
+		await finish(() => open[1]?.resolve({ ok: true, detail: "model: two" }));
+		expect(model.pickerOpen).toBe(true);
+	});
+});
+
+describe("an outcome belongs to the chat it was made in", () => {
+	const typed = async () => {
+		await render({ draft: "/model bad" });
+		await finish(() => expect(model.send(false)).toBe(true));
+		expect(open).toHaveLength(1);
+	};
+
+	it("is shown after the draft changed and Home was left, without clearing the new draft", async () => {
+		await typed();
+		await render({ draft: "next message", focused: false });
+		await finish(() =>
+			open[0]?.reject(new RelayError("transport", "fetch failed")),
+		);
+		await render({ focused: true });
+		expect(model.error).toBe("The relay could not be reached.");
+		expect(props.draft).toBe("next message");
+	});
+
+	it("survives the same chat's route reopening", async () => {
+		const { coordinator } = props;
+		await typed();
+		await render({ coordinator: null, draft: "" });
+		await finish(() =>
+			open[0]?.resolve({ ok: true, refused: true, detail: "refused" }),
+		);
+		expect(model.error).toBeNull();
+		await render({ coordinator, draft: "/model bad" });
+		expect(model.error).toBe("refused");
+	});
+
+	it("never reaches another chat, its draft or its own outcome", async () => {
+		await typed();
+		await render({
+			coordinator: {},
+			sessionId: "synthetic-b",
+			draft: "/model bad",
+		});
+		await finish(() => open[0]?.resolve({ ok: true, detail: "old result" }));
+		expect(model.notice).toBeNull();
+		expect(model.error).toBeNull();
+		expect(props.draft).toBe("/model bad");
+	});
+
+	it("sends nothing from a press made in the previous chat", async () => {
+		await render({ draft: "/model bad" });
+		const stale = model;
+		await render({ coordinator: {}, sessionId: "synthetic-b" });
+		await finish(() => expect(stale.send(false)).toBe(true));
+		expect(open).toHaveLength(0);
+	});
+});
+
+describe("the sheet follows its chat", () => {
+	it("stays open through adoption, then switches the new session", async () => {
+		await render({ sessionId: null });
+		await openSheet();
+		expect(model.switching).toBe(false);
+		await render({ sessionId: "synthetic-new" });
+		expect(model.switching).toBe(true);
+		await finish(() => model.pick(model1));
+		expect(open[0]?.sessionId).toBe("synthetic-new");
+	});
+
+	it("keeps a sheet opened before draft storage, and drops it for a new chat", async () => {
+		await render({ coordinator: null, sessionId: null });
+		await openSheet();
+		await render({ coordinator: {} });
+		expect(model.pickerOpen).toBe(true);
+		await render({ coordinator: {} });
+		expect(model.pickerOpen).toBe(false);
+	});
+});

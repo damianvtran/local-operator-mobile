@@ -272,6 +272,10 @@ describe("the home's run-settings sheet (issue #325)", () => {
 			expect(html).toContain(`data-testid="${effortRungId(rung)}"`);
 	});
 
+	it("shows a refused switch inside the sheet", () => {
+		expect(runSettings({ error: "no such model" })).toContain("no such model");
+	});
+
 	it("says once, not per section, that a started conversation's options are fixed", () => {
 		const html = runSettings({ editable: false });
 		const fixed =

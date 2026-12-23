@@ -66,16 +66,14 @@ describe("Home model dispatch", () => {
 		expect(f.events).toContain("notice:model: test/example");
 		expect(f.events).toContain("draft:");
 	});
-	it("does not clear or report into another chat or edited draft", async () => {
-		for (const action of ["leave", "edit"] as const) {
-			const f = fixture("/model test/example", "synthetic-a");
-			routeHomeModel(f.input);
-			f[action]();
-			f.resolve("old result");
-			await Promise.resolve();
-			expect(f.events).not.toContain("notice:old result");
-			expect(f.events).not.toContain("draft:");
-		}
+	it("shows the result after editing without clearing the new draft", async () => {
+		const f = fixture("/model test/example", "synthetic-a");
+		routeHomeModel(f.input);
+		f.edit();
+		f.resolve("model switched");
+		await Promise.resolve();
+		expect(f.events).toContain("notice:model switched");
+		expect(f.events).not.toContain("draft:");
 	});
 	it("uses the real relay endpoint and wire schema with a synthetic transport", async () => {
 		const f = fixture("/model test/example", "synthetic-a");
