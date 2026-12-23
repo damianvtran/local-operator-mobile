@@ -347,6 +347,7 @@ export const SendBar = ({
 	busy,
 	disabled,
 	onSend,
+	notice,
 	menu,
 }: {
 	label: SendLabel;
@@ -355,6 +356,10 @@ export const SendBar = ({
 	/** The whole card is locked (a settle in flight, the "Sent" hold). */
 	disabled: boolean;
 	onSend: () => void;
+	/** What a screen reader hears WITH Send: the line drawn above this bar and the
+	 *  `nativeID` it carries. The line can be read on its own too, but a reader who
+	 *  jumps straight to Send must not miss it. */
+	notice?: { text: string; id: string };
 	/** The `⋯` and what it holds; absent where the card has nothing to put in it. */
 	menu?: {
 		open: boolean;
@@ -414,6 +419,8 @@ export const SendBar = ({
 						onPress={onSend}
 						disabled={disabled || !canSend}
 						loading={busy === "respond"}
+						accessibilityHint={notice?.text}
+						describedBy={notice?.id}
 						testID={CONTROL.askRespond}
 					/>
 				</View>

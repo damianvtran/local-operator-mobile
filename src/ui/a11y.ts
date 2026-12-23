@@ -1463,6 +1463,8 @@ export const SURFACE = {
 	asksSheetSticky: "asks-sheet-sticky",
 	/** The refused-answer line above the Send bar. */
 	asksSheetRefusal: "asks-sheet-refusal",
+	/** "It won't count as approval to delete or move files", above the Send bar. */
+	asksSheetApprovalNotice: "asks-sheet-approval-notice",
 	/** "1 of 2" between the stepper's arrows. */
 	asksSheetPosition: "asks-sheet-position",
 	askResponseCard: "ask-response-card",

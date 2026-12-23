@@ -19,12 +19,14 @@ import {
 	Pressable,
 	Text,
 	TextInput,
+	useWindowDimensions,
 	View,
 } from "react-native";
 import { useStore } from "zustand";
 
 import type { AskQuestion, PendingAsk, SessionSummary } from "@/contracts";
 import {
+	approvalNoticeShown,
 	type CardMode,
 	cardMode,
 	chipAnswer,
@@ -32,6 +34,7 @@ import {
 	draftHasContent,
 	foldedQuestions,
 	isLateAnswerable,
+	noticeLength,
 	questionDone,
 	refusalFor,
 	sendLabel,
@@ -1265,6 +1268,7 @@ export const AsksSheet = ({
 	/* Stable, so `AskDetail`'s focus effect does not re-arm on every render. */
 	const clearFocusAsk = useCallback(() => setFocusAsk(null), []);
 	const { effectiveScale } = useTextScale();
+	const { height: windowHeight } = useWindowDimensions();
 	const keyboard = useKeyboardFrame();
 	const rtl = useIsRTL();
 	const [rowError, setRowError] = useState<{
@@ -1535,6 +1539,17 @@ export const AsksSheet = ({
 				: progress.kind === "pick_or_type"
 					? t("mobile.asks.progress.pick_or_type")
 					: t("mobile.asks.progress.type");
+	const approvalNoticeId = useId();
+	/* SAID BEFORE THE READER ANSWERS, on every ask that can be sent from here: an
+	 *  answer from this phone is not consent to delete or move files, and approving
+	 *  one here would otherwise look like it worked. Every question of the ask
+	 *  counts, not only the unfilled ones: Send carries the whole map. */
+	const approvalNotice = approvalNoticeShown({
+		mode: openMode,
+		questions: openAllQuestions,
+	})
+		? { text: t("mobile.asks.approval_notice"), id: approvalNoticeId }
+		: undefined;
 	const reasonsOpen = openRow !== null && dismissingAsk === openRow.ask_id;
 	/* THE KEYBOARD-UP FOLD (spec §4): with several questions, the ones that are
 	 *  done and not being edited shrink to one-line chips so the question under
@@ -1567,6 +1582,15 @@ export const AsksSheet = ({
 		unfilled: unfilledCount,
 	});
 	const menuOpen = openRow !== null && menuAsk === openRow.ask_id;
+	/* Fewer words where the footer is short of room. At the last step the line
+	 *  under the bar goes too: it only explains a grey Send, and together they left
+	 *  no visible line of the field being typed in. */
+	const noticeSize = noticeLength({
+		windowHeight,
+		keyboardOverlap: keyboard.visible ? keyboard.overlap : 0,
+		textScale: effectiveScale,
+		menuOpen,
+	});
 	/* A menu left open must not survive the sheet closing, nor greet the reader
 	 *  again on an ask they stepped away from and came back to. */
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `expansion` and `visible` are the triggers, not values read.
@@ -2725,6 +2749,19 @@ export const AsksSheet = ({
 								 *  never vanish behind it. Its words say why Send is grey. A timed-out
 								 *  ask reads Send late and keeps only Dismiss (nobody waits to be
 								 *  told a decline). */}
+								{approvalNotice === undefined ? null : (
+									<Text
+										nativeID={approvalNotice.id}
+										testID={SURFACE.asksSheetApprovalNotice}
+										className="text-start text-meta text-ink-dim"
+									>
+										{noticeSize === "full"
+											? approvalNotice.text
+											: noticeSize === "short"
+												? t("mobile.asks.approval_notice_short")
+												: t("mobile.asks.approval_notice_brief")}
+									</Text>
+								)}
 								{openMode === "answer" || openMode === "late" ? (
 									<SendBar
 										label={sendWords}
@@ -2734,6 +2771,7 @@ export const AsksSheet = ({
 										onSend={() =>
 											settleFromFooter("respond", { answers: respondBody() })
 										}
+										notice={approvalNotice}
 										menu={
 											openMode === "answer"
 												? {
@@ -2788,7 +2826,8 @@ export const AsksSheet = ({
 									/>
 								) : null}
 								{(openMode === "answer" || openMode === "late") &&
-								progressLine !== null ? (
+								progressLine !== null &&
+								!(approvalNotice !== undefined && noticeSize === "brief") ? (
 									<Text className="text-start text-meta text-ink-dim">
 										{progressLine}
 									</Text>

@@ -45,6 +45,7 @@ const host = vi.hoisted(() => ({
 	states: new Map<string, Record<string, boolean> | undefined>(),
 	styles: new Map<string, unknown>(),
 	scale: 1,
+	windowHeight: 844,
 	keyboardVisible: false,
 	toasts: [] as string[],
 	/** What reached the clipboard (`expo-clipboard`), in order. */
@@ -59,6 +60,10 @@ const host = vi.hoisted(() => ({
 	pressLabels: new Map<string, string | undefined>(),
 	/** `disabled` of each `Button`, by testID, as last drawn. */
 	disabled: new Map<string, boolean>(),
+	/** `accessibilityHint` of each `Button`, by testID, as last drawn. */
+	hints: new Map<string, string | undefined>(),
+	/** The words of each `Text` that carries a testID. */
+	marked: new Map<string, string>(),
 	/** Accessible label of each `IconButton`, by testID. */
 	labels: new Map<string, string>(),
 	screenReader: false,
@@ -106,6 +111,7 @@ vi.mock("react-native", () => ({
 	findNodeHandle: () => 1,
 	Keyboard: { dismiss: vi.fn() },
 	Platform: { OS: "ios" },
+	useWindowDimensions: () => ({ height: host.windowHeight, width: 390 }),
 	View: ({
 		children,
 		className,
@@ -119,11 +125,15 @@ vi.mock("react-native", () => ({
 	Text: ({
 		children,
 		className,
+		testID,
 	}: {
 		children?: ReactNode;
 		className?: string;
+		testID?: string;
 	}) => {
 		if (className) host.classes.push(className);
+		if (testID && typeof children === "string")
+			host.marked.set(testID, children);
 		/* A label followed by a suffix arrives as an array of children. */
 		for (const child of Array.isArray(children) ? children : [children])
 			if (typeof child === "string") host.texts.push(child);
@@ -209,7 +219,10 @@ vi.mock("@/ui/text-scale-provider", () => ({
 	useTextScale: () => ({ effectiveScale: host.scale }),
 }));
 vi.mock("@/features/session/keyboard-frame", () => ({
-	useKeyboardFrame: () => ({ visible: host.keyboardVisible }),
+	useKeyboardFrame: () => ({
+		visible: host.keyboardVisible,
+		overlap: host.keyboardVisible ? 253 : 0,
+	}),
 }));
 vi.mock("@/ui/components/button", () => ({
 	Button: ({
@@ -217,15 +230,18 @@ vi.mock("@/ui/components/button", () => ({
 		onPress,
 		testID,
 		disabled,
+		accessibilityHint,
 	}: {
 		label: string;
 		onPress: () => void;
 		testID: string;
 		disabled?: boolean;
+		accessibilityHint?: string;
 	}) => {
 		host.texts.push(label);
 		host.presses.set(testID, onPress);
 		host.disabled.set(testID, disabled === true);
+		host.hints.set(testID, accessibilityHint);
 		return null;
 	},
 }));
@@ -274,6 +290,8 @@ vi.mock("@/ui/components/sheet", () => ({
 		host.states.clear();
 		host.styles.clear();
 		host.disabled.clear();
+		host.hints.clear();
+		host.marked.clear();
 		host.labels.clear();
 		host.inputs.clear();
 		host.pressLabels.clear();
@@ -380,6 +398,7 @@ beforeEach(() => {
 	command.mockReset();
 	command.mockImplementation(async () => ({ ok: true }));
 	host.scale = 1;
+	host.windowHeight = 844;
 	host.keyboardVisible = false;
 	host.toasts = [];
 	host.clipboard = [];
@@ -1951,6 +1970,109 @@ describe("the answer card and its states (ask revamp PR 2c)", () => {
 				t("mobile.asks.queue.dismissed_next", { id: "a-9a2c" }),
 			);
 		});
+	});
+});
+
+describe("an answer from this phone is not approval to delete or move files", () => {
+	const FULL = t("mobile.asks.approval_notice");
+	const SHORT = t("mobile.asks.approval_notice_short");
+	const BRIEF = t("mobile.asks.approval_notice_brief");
+	const shown = () => host.marked.get(SURFACE.asksSheetApprovalNotice);
+	const question = (id: string, secret: boolean) => ({
+		id,
+		question: `Question ${id}?`,
+		options: [],
+		multi: false,
+		secret,
+	});
+
+	it("says so directly above Send before anything is picked, and with Send to a screen reader", async () => {
+		await render([OPEN], { initialOpenAsk: "A" });
+		expect(host.disabled.get(CONTROL.askRespond)).toBe(true);
+		expect(shown()).toBe(FULL);
+		/* Directly above: nothing is drawn between the line and Send. */
+		expect(at(FULL)).toBe(at(t("mobile.asks.send_answer")) - 1);
+		expect(host.hints.get(CONTROL.askRespond)).toBe(FULL);
+	});
+
+	it("stays while the answer is being changed: a kept draft, and a timed-out ask sent late", async () => {
+		writeAskDraft(askDraftKey("s1", "A"), {
+			answers: { q1: ["Option of A"] },
+			others: {},
+			skipped: [],
+		} as never);
+		await render([OPEN], { initialOpenAsk: "A" });
+		expect(host.disabled.get(CONTROL.askRespond)).toBe(false);
+		expect(shown()).toBe(FULL);
+		await render([ask({ ask_id: "L", status: "timed_out" })], {
+			initialOpenAsk: "L",
+		});
+		expect(host.texts).toContain(t("mobile.asks.send_late"));
+		expect(shown()).toBe(FULL);
+	});
+
+	it("is on an ask that mixes a secret with a question, and not on a secret-only one", async () => {
+		await render(
+			[
+				ask({
+					ask_id: "M",
+					questions: [question("k", true), question("q", false)],
+				} as never),
+			],
+			{ initialOpenAsk: "M" },
+		);
+		expect(shown()).toBe(FULL);
+		await render(
+			[ask({ ask_id: "K", questions: [question("k", true)] } as never)],
+			{ initialOpenAsk: "K" },
+		);
+		expect(host.disabled.has(CONTROL.askRespond)).toBe(true);
+		expect(shown()).toBeUndefined();
+		expect(host.hints.get(CONTROL.askRespond)).toBeUndefined();
+	});
+
+	it.each([
+		"answered",
+		"declined",
+		"dismissed",
+		"withdrawn",
+		"expired",
+		"late",
+	])("is absent on a settled or read-only ask (%s)", async (status) => {
+		await render([ask({ ask_id: "S", status })], { initialOpenAsk: "S" });
+		expect(host.texts).toContain("Question of S?");
+		expect(shown()).toBeUndefined();
+	});
+
+	it("gives way to the dismissal reasons, where there is no Send", async () => {
+		await render([OPEN], { initialOpenAsk: "A" });
+		await pressMore();
+		await press(CONTROL.askDismiss);
+		expect(host.presses.has(askDismissReasonId("moot"))).toBe(true);
+		expect(shown()).toBeUndefined();
+	});
+
+	it("keeps its full words over the keyboard at normal text on a 568 pt screen", async () => {
+		host.windowHeight = 568;
+		host.keyboardVisible = true;
+		await render([OPEN], { initialOpenAsk: "A" });
+		expect(shown()).toBe(FULL);
+		expect(host.texts).toContain(t("mobile.asks.progress.pick_or_type"));
+	});
+
+	it("says it in fewer words where large text leaves no room, and Send still speaks it whole", async () => {
+		host.windowHeight = 568;
+		host.scale = 2;
+		await render([OPEN], { initialOpenAsk: "A" });
+		expect(shown()).toBe(SHORT);
+		expect(host.hints.get(CONTROL.askRespond)).toBe(FULL);
+		expect(host.texts).toContain(t("mobile.asks.progress.pick_or_type"));
+		/* Typing there, the line that explains a grey Send makes way for the field. */
+		host.keyboardVisible = true;
+		await render([OPEN], { initialOpenAsk: "A" });
+		expect(shown()).toBe(BRIEF);
+		expect(host.hints.get(CONTROL.askRespond)).toBe(FULL);
+		expect(host.texts).not.toContain(t("mobile.asks.progress.pick_or_type"));
 	});
 });
 

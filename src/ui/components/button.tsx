@@ -71,6 +71,10 @@ export type ButtonProps = {
 	/** Short visual labels may need a more descriptive screen-reader name. */
 	accessibilityLabel?: string;
 	accessibilityHint?: string;
+	/** Web only: the `nativeID` of the visible text that says the hint.
+	 *  react-native-web has no mapping for `accessibilityHint`, so without this the
+	 *  rendered button carries no description (`agent-avatar-view.tsx`). */
+	describedBy?: string;
 	/** Disclosure state, omitted for ordinary action buttons. */
 	expanded?: boolean;
 	/** Selection state, for a button that is one row of a choice list (the home's
@@ -108,6 +112,7 @@ export const Button = ({
 	fill = false,
 	accessibilityLabel,
 	accessibilityHint,
+	describedBy,
 	expanded,
 	selected,
 	testID,
@@ -145,6 +150,9 @@ export const Button = ({
 			accessibilityRole={ROLE.button}
 			accessibilityLabel={accessibilityLabel ?? label}
 			accessibilityHint={accessibilityHint}
+			{...(Platform.OS === "web" && describedBy !== undefined
+				? { "aria-describedby": describedBy }
+				: null)}
 			accessibilityState={state({
 				disabled,
 				busy: loading,

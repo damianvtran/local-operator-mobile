@@ -50,6 +50,9 @@ export type CatalogueKey =
 	| "mobile.asks.answer_copied"
 	| "mobile.asks.answer_label"
 	| "mobile.asks.answer_placeholder"
+	| "mobile.asks.approval_notice"
+	| "mobile.asks.approval_notice_brief"
+	| "mobile.asks.approval_notice_short"
 	| "mobile.asks.arrival.announce"
 	| "mobile.asks.arrival.answer"
 	| "mobile.asks.arrival.close"
@@ -2081,6 +2084,9 @@ export type NoParamKey =
 	| "mobile.agent_avatar.label"
 	| "mobile.asks.answer_copied"
 	| "mobile.asks.answer_placeholder"
+	| "mobile.asks.approval_notice"
+	| "mobile.asks.approval_notice_brief"
+	| "mobile.asks.approval_notice_short"
 	| "mobile.asks.arrival.answer"
 	| "mobile.asks.arrival.close"
 	| "mobile.asks.arrival.one_unnamed"
@@ -3709,6 +3715,9 @@ export type MessageParams = {
 	"mobile.asks.answer_copied": NoParams;
 	"mobile.asks.answer_label": { question: string | number };
 	"mobile.asks.answer_placeholder": NoParams;
+	"mobile.asks.approval_notice": NoParams;
+	"mobile.asks.approval_notice_brief": NoParams;
+	"mobile.asks.approval_notice_short": NoParams;
 	"mobile.asks.arrival.announce": { question: string | number; title: string | number };
 	"mobile.asks.arrival.answer": NoParams;
 	"mobile.asks.arrival.close": NoParams;
@@ -5757,6 +5766,9 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.asks.answer_copied": "Answer copied",
 	"mobile.asks.answer_label": "Your answer to: {question}",
 	"mobile.asks.answer_placeholder": "Your answer",
+	"mobile.asks.approval_notice": "Your answer will reach the agent, but it won't count as approval to delete or move files. To approve that, answer on your computer.",
+	"mobile.asks.approval_notice_brief": "Not approval to delete or move files.",
+	"mobile.asks.approval_notice_short": "Won't count as approval to delete or move files. Approve on your computer.",
 	"mobile.asks.arrival.announce": "{title}. {question}",
 	"mobile.asks.arrival.answer": "Answer",
 	"mobile.asks.arrival.close": "Close",
@@ -7790,6 +7802,9 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.asks.answer_copied": { role: "status", note: "Brief confirmation after Copy my answer. No final full stop." },
 	"mobile.asks.answer_label": { role: "help", note: "Accessibility name of the free-text field. {question} is the question text, supplied by the agent and never translated." },
 	"mobile.asks.answer_placeholder": { role: "help", note: "Placeholder of the free-text answer field. No final full stop." },
+	"mobile.asks.approval_notice": { role: "help", note: "Quiet line directly above Send on every question that can be answered from this phone, shown before anything is picked. The answer is sent and the agent reads it, but the computer's delete safeguard does not take it as the reader's consent to delete or move files; that consent has to be given on the computer. Same meaning and terms as the desktop's ui.chat.ask_attest.action.remote_hint. Also read by screen readers together with Send. Two short sentences with final full stops; keep both. Say \"your computer\", never \"Mac\"." },
+	"mobile.asks.approval_notice_brief": { role: "help", note: "The shortest form of mobile.asks.approval_notice, only while the keyboard is up on a small screen with very large text: it must fit two lines of about 25 characters. States one fact, that the answer is not the reader's consent to delete or move files. One short sentence with a final full stop; the subject is left out." },
+	"mobile.asks.approval_notice_short": { role: "help", note: "The same line as mobile.asks.approval_notice in as few words as possible, for a small screen with large text or an open keyboard. The subject (the reader's answer) is left out. Two short sentences with final full stops; keep both facts: not consent to delete or move files, and that consent is given on the computer." },
 	"mobile.asks.arrival.announce": { role: "status", note: "What a screen reader says when the arrival banner appears: the banner's first line, then the question's text. {title} already ends without a full stop; {question} is the agent's text (do not translate). Keep the two as separate sentences." },
 	"mobile.asks.arrival.answer": { role: "button", note: "The banner's one button: opens the conversation with the questions sheet on the new question. Imperative verb, sentence case, no final full stop. Also its accessibility label." },
 	"mobile.asks.arrival.close": { role: "button", note: "Screen-reader action name that closes the arrival banner (sighted readers swipe it up). The question stays waiting. One word." },
@@ -9837,6 +9852,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.answer_copied": "Respuesta copiada",
 		"mobile.asks.answer_label": "Tu respuesta a: {question}",
 		"mobile.asks.answer_placeholder": "Tu respuesta",
+		"mobile.asks.approval_notice": "Tu respuesta llegará al agente, pero no contará como tu aprobación para eliminar o mover archivos. Para aprobarlo, responde en tu ordenador.",
+		"mobile.asks.approval_notice_brief": "No es aprobación para eliminar o mover archivos.",
+		"mobile.asks.approval_notice_short": "No contará como aprobación para eliminar o mover archivos. Apruébalo en tu ordenador.",
 		"mobile.asks.arrival.announce": "{title}. {question}",
 		"mobile.asks.arrival.answer": "Responder",
 		"mobile.asks.arrival.close": "Cerrar",
@@ -11868,6 +11886,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.answer_copied": "Réponse copiée",
 		"mobile.asks.answer_label": "Votre réponse à : {question}",
 		"mobile.asks.answer_placeholder": "Votre réponse",
+		"mobile.asks.approval_notice": "Votre réponse parviendra à l’agent, mais elle ne comptera pas comme votre approbation pour supprimer ou déplacer des fichiers. Pour l’approuver, répondez sur votre ordinateur.",
+		"mobile.asks.approval_notice_brief": "N’approuve ni suppression ni déplacement de fichiers.",
+		"mobile.asks.approval_notice_short": "Ne compte pas comme approbation pour supprimer ou déplacer des fichiers. Approuvez sur votre ordinateur.",
 		"mobile.asks.arrival.announce": "{title}. {question}",
 		"mobile.asks.arrival.answer": "Répondre",
 		"mobile.asks.arrival.close": "Fermer",
@@ -13899,6 +13920,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.answer_copied": "जवाब कॉपी हो गया",
 		"mobile.asks.answer_label": "इस सवाल पर आपका उत्तर: {question}",
 		"mobile.asks.answer_placeholder": "आपका उत्तर",
+		"mobile.asks.approval_notice": "आपका जवाब एजेंट तक पहुँचेगा, लेकिन वह फ़ाइलें हटाने या ले जाने के लिए आपकी स्वीकृति नहीं माना जाएगा। इसकी स्वीकृति देने के लिए अपने कंप्यूटर पर जवाब दें।",
+		"mobile.asks.approval_notice_brief": "फ़ाइलें हटाने या ले जाने की स्वीकृति नहीं।",
+		"mobile.asks.approval_notice_short": "यह फ़ाइलें हटाने या ले जाने की स्वीकृति नहीं माना जाएगा। स्वीकृति अपने कंप्यूटर पर दें।",
 		"mobile.asks.arrival.announce": "{title}। {question}",
 		"mobile.asks.arrival.answer": "उत्तर दें",
 		"mobile.asks.arrival.close": "बंद करें",
@@ -15930,6 +15954,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.answer_copied": "Ответ скопирован",
 		"mobile.asks.answer_label": "Ваш ответ на вопрос: {question}",
 		"mobile.asks.answer_placeholder": "Ваш ответ",
+		"mobile.asks.approval_notice": "Агент получит ваш ответ, но он не будет считаться вашим одобрением на удаление или перемещение файлов. Чтобы одобрить это, ответьте на компьютере.",
+		"mobile.asks.approval_notice_brief": "Это не одобрение удаления или перемещения файлов.",
+		"mobile.asks.approval_notice_short": "Не считается одобрением на удаление или перемещение файлов. Одобрите на компьютере.",
 		"mobile.asks.arrival.announce": "{title}. {question}",
 		"mobile.asks.arrival.answer": "Ответить",
 		"mobile.asks.arrival.close": "Закрыть",
@@ -17961,6 +17988,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.answer_copied": "جواب کاپی ہو گیا",
 		"mobile.asks.answer_label": "اس سوال پر آپ کا جواب: {question}",
 		"mobile.asks.answer_placeholder": "آپ کا جواب",
+		"mobile.asks.approval_notice": "آپ کا جواب ایجنٹ تک پہنچے گا، لیکن وہ فائلیں حذف کرنے یا منتقل کرنے کے لیے آپ کی منظوری نہیں مانا جائے گا۔ اس کی منظوری دینے کے لیے اپنے کمپیوٹر پر جواب دیں۔",
+		"mobile.asks.approval_notice_brief": "فائلیں حذف کرنے یا منتقل کرنے کی منظوری نہیں۔",
+		"mobile.asks.approval_notice_short": "یہ فائلیں حذف کرنے یا منتقل کرنے کی منظوری نہیں مانا جائے گا۔ منظوری اپنے کمپیوٹر پر دیں۔",
 		"mobile.asks.arrival.announce": "{title}۔ {question}",
 		"mobile.asks.arrival.answer": "جواب دیں",
 		"mobile.asks.arrival.close": "بند کریں",
@@ -19992,6 +20022,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.answer_copied": "Đã sao chép câu trả lời",
 		"mobile.asks.answer_label": "Câu trả lời của bạn cho: {question}",
 		"mobile.asks.answer_placeholder": "Câu trả lời của bạn",
+		"mobile.asks.approval_notice": "Câu trả lời của bạn sẽ đến được tác nhân, nhưng sẽ không được tính là sự phê duyệt để xóa hoặc di chuyển tệp. Để phê duyệt việc đó, hãy trả lời trên máy tính của bạn.",
+		"mobile.asks.approval_notice_brief": "Không phải là phê duyệt để xóa hoặc di chuyển tệp.",
+		"mobile.asks.approval_notice_short": "Không được tính là sự phê duyệt để xóa hoặc di chuyển tệp. Hãy phê duyệt trên máy tính.",
 		"mobile.asks.arrival.announce": "{title}. {question}",
 		"mobile.asks.arrival.answer": "Trả lời",
 		"mobile.asks.arrival.close": "Đóng",
@@ -22023,6 +22056,9 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.asks.answer_copied": "已复制回答",
 		"mobile.asks.answer_label": "你对此问题的回答：{question}",
 		"mobile.asks.answer_placeholder": "你的回答",
+		"mobile.asks.approval_notice": "你的回答会发送给智能体，但不会算作你对删除或移动文件的批准。如需批准，请在你的电脑上回答。",
+		"mobile.asks.approval_notice_brief": "不是对删除或移动文件的批准。",
+		"mobile.asks.approval_notice_short": "不算作对删除或移动文件的批准。请在电脑上批准。",
 		"mobile.asks.arrival.announce": "{title}。{question}",
 		"mobile.asks.arrival.answer": "回答",
 		"mobile.asks.arrival.close": "关闭",

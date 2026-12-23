@@ -44,4 +44,10 @@ describe("compact pending card", () => {
 		expect(body).not.toContain("CONTROL.pendingApprove");
 		expect(body).not.toContain("CONTROL.pendingAskSubmit");
 	});
+
+	it("never carries the ask sheet's approval notice: a tool approval has its own authority", () => {
+		expect(source).toContain("CONTROL.pendingApprove");
+		expect(source).not.toContain("asksSheetApprovalNotice");
+		expect(source).not.toContain("approval_notice");
+	});
 });

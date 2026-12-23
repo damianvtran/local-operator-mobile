@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { AskQuestion } from "@/contracts";
 import {
+	approvalNoticeShown,
 	cardMode,
 	chipAnswer,
 	copyableAnswer,
 	draftHasContent,
 	foldedQuestions,
+	noticeLength,
+	phoneAnswerCanApprove,
 	questionDone,
 	refusalFor,
 	sendLabel,
@@ -356,5 +359,70 @@ describe("titleScrolledOff: the pinned title shows only once the body's is gone"
 	});
 	it("is true once the block has scrolled past its title line", () => {
 		expect(titleScrolledOff({ scrollY: 400, blockTop: 300 })).toBe(true);
+	});
+});
+
+describe("what an answer from this phone can approve", () => {
+	const QUESTION = { secret: false };
+	const SECRET = { secret: true };
+
+	it("never counts as approval today", () => {
+		expect(phoneAnswerCanApprove()).toBe(false);
+	});
+
+	it("is said wherever an answer can be sent, whatever the question asks", () => {
+		for (const mode of ["answer", "late"] as const) {
+			expect(approvalNoticeShown({ mode, questions: [QUESTION] })).toBe(true);
+			expect(approvalNoticeShown({ mode, questions: [SECRET, QUESTION] })).toBe(
+				true,
+			);
+		}
+	});
+
+	it("is not said where nothing can be sent, or where only a secret is handed over", () => {
+		for (const mode of ["kept", "expired", "receipt", null] as const)
+			expect(approvalNoticeShown({ mode, questions: [QUESTION] })).toBe(false);
+		expect(approvalNoticeShown({ mode: "answer", questions: [SECRET] })).toBe(
+			false,
+		);
+		expect(approvalNoticeShown({ mode: "answer", questions: [] })).toBe(false);
+	});
+});
+
+describe("noticeLength: fewer words only where the footer is short of room", () => {
+	const at = (
+		windowHeight: number,
+		keyboardOverlap: number,
+		scale: number,
+		menuOpen = false,
+	) =>
+		noticeLength({
+			windowHeight,
+			keyboardOverlap,
+			textScale: scale,
+			menuOpen,
+		});
+
+	it("keeps the full words at normal text, keyboard up or down", () => {
+		expect(at(568, 0, 1)).toBe("full");
+		expect(at(568, 253, 1)).toBe("full");
+		expect(at(844, 336, 1)).toBe("full");
+		expect(at(844, 0, 2)).toBe("full");
+	});
+
+	it("shortens at 200 % on a small screen, and over the keyboard on a tall one", () => {
+		expect(at(568, 0, 2)).toBe("short");
+		expect(at(844, 336, 2)).toBe("short");
+	});
+
+	it("is briefest at 200 % over the keyboard on a small screen", () => {
+		expect(at(568, 253, 2)).toBe("brief");
+	});
+
+	it("counts the open ⋯ menu as room already taken", () => {
+		expect(at(568, 0, 1, true)).toBe("full");
+		expect(at(844, 0, 2, true)).toBe("full");
+		expect(at(568, 0, 2, true)).toBe("brief");
+		expect(at(568, 253, 1, true)).toBe("brief");
 	});
 });
