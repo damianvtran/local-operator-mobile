@@ -373,6 +373,10 @@ export type ModelChoicesProps = {
 	rows: readonly HomeModelRow[];
 	/** The reader picked a model in this conversation (vs the computer's default). */
 	chosen: boolean;
+	/** The rows switch a live chat: the default's row picks its concrete model
+	 *  rather than clearing start intent, and nothing says where the model came
+	 *  from, which the chat does not report. */
+	pickDefaultAsModel?: boolean;
 	loading: boolean;
 	failure: string | null;
 	onRetry: () => void;
@@ -398,6 +402,7 @@ const ModelChoices = ({
 	models,
 	rows,
 	chosen,
+	pickDefaultAsModel = false,
 	loading,
 	failure,
 	onRetry,
@@ -428,7 +433,7 @@ const ModelChoices = ({
 	const pick = (model: ModelEntry | null) => onPick(model);
 	return (
 		<>
-			{editable ? <SourceLine chosen={chosen} /> : null}
+			{editable && !pickDefaultAsModel ? <SourceLine chosen={chosen} /> : null}
 			{failure !== null ? (
 				<View className="px-3 pb-2">
 					<Alert
@@ -493,7 +498,9 @@ const ModelChoices = ({
 								disabled={!editable}
 								/* The default's own row means "use the default", so the start
 								 *  keeps naming no model (see `homeModelRows`). */
-								onPress={() => pick(row.isDefault ? null : model)}
+								onPress={() =>
+									pick(row.isDefault && !pickDefaultAsModel ? null : model)
+								}
 							/>
 						);
 					})}
@@ -626,18 +633,24 @@ export const RunSettingsPicker = ({
 	visible,
 	onClose,
 	editable,
+	effortEditable = editable,
 	summary,
+	error = null,
 	model,
 	effort,
 }: {
 	visible: boolean;
 	onClose: () => void;
 	editable: boolean;
+	effortEditable?: boolean;
 	/** The current model and effort, as the chips name them
 	 *  (`runSettingsSummary`), so both are visible when the sheet opens. */
 	summary: string | null;
+	/** A refused switch of the running chat's model. */
+	error?: string | null;
 	model: ModelChoicesProps;
-	effort: EffortChoicesProps;
+	/** `null` leaves the section out: a running chat that reported no effort. */
+	effort: EffortChoicesProps | null;
 }) => {
 	const [query, setQuery] = useState("");
 	return (
@@ -652,6 +665,7 @@ export const RunSettingsPicker = ({
 				effort: t("mobile.home.picker.effort_title"),
 			}}
 			summary={summary}
+			error={error}
 			preface={editable ? null : <FixedLine />}
 			modelTestID={CONTROL.homeModelPicker}
 			effortTestID={CONTROL.homeEffortPicker}
@@ -671,7 +685,7 @@ export const RunSettingsPicker = ({
 					</View>
 				) : null
 			}
-			effort={<EffortChoices {...effort} editable={editable} />}
+			effort={effort && <EffortChoices {...effort} editable={effortEditable} />}
 		/>
 	);
 };

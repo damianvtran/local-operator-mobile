@@ -110,10 +110,16 @@ function Host({
 	client,
 	initial = "",
 	commands = [],
+	onOpenModel,
+	cached,
+	awaitingVisit,
 }: {
 	client: RelayEndpoints | null;
 	initial?: string;
 	commands?: Cmd[];
+	onOpenModel?: () => void;
+	cached?: boolean;
+	awaitingVisit?: boolean;
 }) {
 	const [draft, setDraft] = useState(initial);
 	const [images, setImages] = useState<PromptImage[]>([]);
@@ -129,6 +135,9 @@ function Host({
 		ended: false,
 		capabilities: null,
 		commands,
+		onOpenModel,
+		cached,
+		awaitingVisit,
 		...(initial === ""
 			? {}
 			: { editor: { draft, images, setDraft, setImages } }),
@@ -159,6 +168,210 @@ afterEach(async () => {
 	root = null;
 	dom?.dispose();
 	dom = null;
+});
+
+describe("model commands without a catalogue", () => {
+	it("opens the existing picker without a request", async () => {
+		const { client, open } = handClient();
+		const onOpenModel = vi.fn();
+		await act(async () =>
+			root?.render(
+				createElement(Host, { client, initial: "/model", onOpenModel }),
+			),
+		);
+		await settle();
+		await act(async () => c().send());
+		expect(onOpenModel).toHaveBeenCalledOnce();
+		expect(open).toHaveLength(0);
+		expect(c().draft).toBe("");
+	});
+	it("sends an explicit model as a slash request and shows the result", async () => {
+		const { client, open } = handClient();
+		await act(async () =>
+			root?.render(
+				createElement(Host, { client, initial: "/model test/example" }),
+			),
+		);
+		await settle();
+		await act(async () => c().send());
+		expect(open[0]?.body).toEqual({
+			op: "slash_result",
+			command: "model",
+			args: "test/example",
+		});
+		await act(async () =>
+			open[0]?.resolve({ ok: true, detail: "model: test/example" }),
+		);
+		expect(c().notice).toBe("model: test/example");
+	});
+});
+
+describe("a model command's outcome is shown after the draft moved on", () => {
+	const refused422 = new RelayError("rejected", "invalid model", {
+		status: 422,
+		serverError: "invalid model",
+	});
+	const settleWith: [string, (p: Pending | undefined) => void, string][] = [
+		[
+			"a refusal",
+			(p) => p?.resolve({ ok: true, detail: "invalid model", refused: true }),
+			"invalid model",
+		],
+		["a 422", (p) => p?.reject(refused422), "invalid model"],
+		[
+			"a network error",
+			(p) => p?.reject(new RelayError("transport", "fetch failed")),
+			"The relay could not be reached.",
+		],
+	];
+	for (const [name, finish, sentence] of settleWith)
+		for (const change of ["edited", "cleared and retyped"] as const)
+			it(`shows ${name} once the draft was ${change}, and keeps the new draft`, async () => {
+				const { client, open } = handClient();
+				await act(async () =>
+					root?.render(createElement(Host, { client, initial: "/model bad" })),
+				);
+				await settle();
+				await act(async () => c().send());
+				await settle();
+				if (change === "cleared and retyped")
+					await act(async () => c().clearUnsentDraft());
+				await act(async () => c().setDraft("next message"));
+				await act(async () => finish(open[0]));
+				await settle();
+				expect(c().error).toBe(sentence);
+				expect(c().draft).toBe("next message");
+				expect(c().sending).toBe(false);
+			});
+
+	/* Only `/model` reports late: any other command's stale result says nothing
+	 * about the next draft (#510). */
+	for (const [name, finish] of settleWith)
+		for (const change of ["edited", "cleared and retyped"] as const)
+			it(`keeps ${name} of another command silent once the draft was ${change}`, async () => {
+				const { client, open } = handClient();
+				await act(async () =>
+					root?.render(
+						createElement(Host, {
+							client,
+							initial: "/language bad",
+							commands: COMMANDS,
+						}),
+					),
+				);
+				await settle();
+				await act(async () => c().send());
+				await settle();
+				expect(open[0]?.body).toMatchObject({ command: "language" });
+				if (change === "cleared and retyped")
+					await act(async () => c().clearUnsentDraft());
+				await act(async () => c().setDraft("next message"));
+				await act(async () => finish(open[0]));
+				await settle();
+				expect(c().error).toBeNull();
+				expect(c().draft).toBe("next message");
+				expect(c().sending).toBe(false);
+			});
+});
+
+describe("bare /model opens the local picker before any send gate", () => {
+	const press = async (props: Partial<Parameters<typeof Host>[0]>) => {
+		const { client, open } = handClient();
+		const onOpenModel = vi.fn();
+		await act(async () =>
+			root?.render(
+				createElement(Host, {
+					client,
+					initial: "/model",
+					onOpenModel,
+					...props,
+				}),
+			),
+		);
+		await settle();
+		// The field and the button both refuse a disabled primary before `send`.
+		expect(c().controls.primary.disabled).toBe(false);
+		expect(c().controls.disabledReason).toBeNull();
+		await act(async () => c().send());
+		await settle();
+		expect(onOpenModel).toHaveBeenCalledOnce();
+		expect(open).toHaveLength(0);
+		expect(c().draft).toBe("");
+	};
+	it("while the visit is reconnecting", () => press({ awaitingVisit: true }));
+	it("over a cached frame", () => press({ cached: true }));
+	it("with no route", () => press({ client: null }));
+	it("while the first send is pending, without arming it", async () => {
+		const { client, open } = handClient();
+		const onOpenModel = vi.fn();
+		await act(async () =>
+			root?.render(
+				createElement(Host, { client, initial: "first", onOpenModel }),
+			),
+		);
+		await settle();
+		await act(async () => c().send());
+		await settle();
+		expect(outbox.entryFor(SID)?.phase).toBe("sending");
+		await act(async () => c().setDraft("/model"));
+		expect(c().controls.primary.disabled).toBe(false);
+		expect(c().controls.arm).toBe(false);
+		await act(async () => c().send());
+		await settle();
+		expect(onOpenModel).toHaveBeenCalledOnce();
+		expect(c().draft).toBe("");
+		expect(c().controls.armed).toBe(false);
+		await act(async () => open[0]?.resolve({ ok: true, detail: "admitted" }));
+		await settle();
+		expect(open).toHaveLength(1);
+	});
+	it("still gates an explicit switch and ordinary text", async () => {
+		const { client, open } = handClient();
+		const onOpenModel = vi.fn();
+		await act(async () =>
+			root?.render(
+				createElement(Host, {
+					client,
+					initial: "/model test/example",
+					onOpenModel,
+					awaitingVisit: true,
+				}),
+			),
+		);
+		await settle();
+		expect(c().controls.primary.disabled).toBe(true);
+		await act(async () => c().send());
+		await settle();
+		expect(open).toHaveLength(0);
+		expect(onOpenModel).not.toHaveBeenCalled();
+		expect(c().draft).toBe("/model test/example");
+	});
+});
+
+describe("model ownership across chat switches", () => {
+	it("abandons an old slash request and does not let its reply paint the new chat", async () => {
+		const { client, open } = handClient();
+		await act(async () =>
+			root?.render(
+				createElement(Host, { client, initial: "/model test/first" }),
+			),
+		);
+		await settle();
+		await act(async () => c().send());
+		expect(open).toHaveLength(1);
+		SID = `${SID}-next`;
+		await act(async () =>
+			root?.render(
+				createElement(Host, { client, initial: "/model test/first" }),
+			),
+		);
+		await settle();
+		await act(async () => c().setDraft("new chat draft"));
+		await act(async () => open[0]?.resolve({ ok: true, detail: "old result" }));
+		expect(c().draft).toBe("new chat draft");
+		expect(c().notice).not.toBe("old result");
+		expect(c().sending).toBe(false);
+	});
 });
 
 describe("a stored draft on cold launch", () => {

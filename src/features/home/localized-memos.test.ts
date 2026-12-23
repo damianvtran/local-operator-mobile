@@ -62,7 +62,7 @@ describe("home re-resolves its copy when the language changes", () => {
 			"utf8",
 		);
 		const keyed = labels.includes("@/i18n");
-		const dependencies = memoDependencies("const chips = useMemo(");
+		const dependencies = memoDependencies("const runSettings = useMemo(");
 		if (keyed) expect(dependencies).toContain("language");
 		else expect(dependencies).not.toContain("language");
 	});

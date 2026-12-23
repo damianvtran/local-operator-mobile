@@ -21,7 +21,7 @@ describe("slash commands use the skill tray", () => {
 	it("feeds the held command catalogue to the tray and the send path", () => {
 		const screen = read("../../../app/(app)/session/[id].tsx");
 		expect(screen).toContain(
-			'commands: !reply && controlPolicy.allows("slash") && composer.images.length === 0 ? runtime.commands : []',
+			'commands: !reply && controlPolicy.allows("slash") && composer.images.length === 0 ? withModelCommand(runtime.commands) : []',
 		);
 		expect(screen).toContain("commands: runtime.commands,");
 		// A leading slash in a reply is neither a refused nor a runnable command.

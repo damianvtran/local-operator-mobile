@@ -45,28 +45,27 @@ import {
 	type HomeFolders,
 	heldOn,
 	holdReadFailure,
-	homeModelRows,
 	homeStartSelection,
 	isAuthFailure,
 	restoredSupersede,
 } from "@/features/home/home-defaults";
 import { sendFromHome } from "@/features/home/home-dictation-send";
 import { HomeStateMarkers } from "@/features/home/home-markers";
+import { homeSendDisabled } from "@/features/home/home-model-command";
 import {
 	FolderPicker,
 	IdentityPicker,
 	RunSettingsPicker,
 } from "@/features/home/home-pickers";
 import { homeRecoveryKind } from "@/features/home/home-recovery";
+import { homeRunSettings } from "@/features/home/home-run-settings";
 import { HomeRecovery, HomeSplash } from "@/features/home/home-splash";
 import {
 	type CatalogueDefault,
 	defaultEffortFor,
 	effortAfterModelChange,
 	effortOffer,
-	homeChips,
 	homeFolderControl,
-	homeRunSettingsCustom,
 } from "@/features/home/picker-model";
 import { signedOutLanding } from "@/features/home/signed-out-landing";
 import {
@@ -74,6 +73,7 @@ import {
 	type StartTarget,
 } from "@/features/home/start-targets";
 import { useHomeDrawer } from "@/features/home/use-home-drawer";
+import { useHomeModel } from "@/features/home/use-home-model";
 import { useStartTarget } from "@/features/home/use-start-target";
 import { workListSlot } from "@/features/home/work-list";
 import { startupEchoes } from "@/features/new-session/startup-echoes";
@@ -255,12 +255,11 @@ export default function Home({
 	const workspaceDrawer = useWorkspaceDrawer();
 	const { close: closeDrawer, newChatRequest } = workspaceDrawer;
 	useHomeDrawer(forcePanelOpen, split);
-	/** Which picker is open — the folder sheet, the one run-settings sheet
-	 *  (model and effort, issue #325) or the "Start this chat with" sheet
-	 *  (agent or team) — one at a time. */
-	const [picker, setPicker] = useState<"folder" | "run" | "identity" | null>(
-		null,
-	);
+	/** Which picker is open — the folder sheet or the "Start this chat with"
+	 *  sheet (agent or team) — one at a time. The run-settings sheet (model and
+	 *  effort, issue #325) is `modelSwitch`'s, so its icon and `/model` open the
+	 *  same one and it stays with its chat. */
+	const [picker, setPicker] = useState<"folder" | "identity" | null>(null);
 	const [queueOpen, setQueueOpen] = useState(false);
 	const [running, setRunning] = useState(false);
 	const [models, setModels] = useState<ModelEntry[]>([]);
@@ -357,13 +356,6 @@ export default function Home({
 			}),
 		[homeDirectory, chosenModel, chosenEffort, effortSupported, target.picked],
 	);
-	/* The model picker's rows, derived rather than inline so the "a tap never
-	 *  reflows the list" guarantee is asserted in a test (design D1). */
-	const modelRows = homeModelRows({
-		models,
-		optionModel: chosenModel,
-		defaultSelector: catalogueDefault?.selector ?? null,
-	});
 	/** What the effort picker may offer, for the model that will run. Memoised
 	 *  because it is a dependency of the chips' memo below. */
 	const offer = useMemo(
@@ -440,6 +432,17 @@ export default function Home({
 	const images = startup.snapshot.draft.images;
 	const setDraft = startup.setText;
 	const setImages = startup.setImages;
+	const modelSwitch = useHomeModel({
+		coordinator: startup.coordinator,
+		route: JSON.stringify([generation, tunnelId]),
+		sessionId: startup.snapshot.sessionId,
+		client: relay(),
+		focused,
+		draft,
+		setDraft,
+		unavailable: t("mobile.session.chip.model_change_failed"),
+		announce: (text) => AccessibilityInfo.announceForAccessibility(text),
+	});
 	/* Latest draft images for `readImagesFrom`, which reads them again after the
 	 * picker closes. */
 	const imagesRef = useRef(images);
@@ -924,9 +927,12 @@ export default function Home({
 				 * otherwise, and the word lives in the accessible label. */
 				label: "↑",
 				op: "prompt",
-				disabled:
-					(unconfirmed && heldQueue) ||
-					(draft.trim() === "" && images.length === 0),
+				disabled: homeSendDisabled({
+					unconfirmed,
+					heldQueue,
+					draft,
+					imageCount: images.length,
+				}),
 				accessibilityLabel: starting ? "Queue message" : "Send message",
 			},
 			stopVisible: running,
@@ -967,9 +973,11 @@ export default function Home({
 	 * catalogue could not be read" cannot collapse into the one `n/a` that reported a
 	 * silent failure as a connected session. */
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a TRIGGER: `t()` reads the locale live, so the memo must re-run (see above)
-	const chips = useMemo(
+	const runSettings = useMemo(
 		() =>
-			homeChips({
+			homeRunSettings({
+				sessionId: startup.snapshot.sessionId,
+				sessions: rawSessions,
 				connected,
 				modelsRead,
 				chosenModel,
@@ -988,9 +996,12 @@ export default function Home({
 			catalogueDefault,
 			offer,
 			defaultEffort,
+			startup.snapshot.sessionId,
+			rawSessions,
 			language,
 		],
 	);
+	const { chips } = runSettings;
 
 	/* One commit path for all three pickers: the picker's own state moves, and the
 	 *  coordinator's record is rewritten through `homeStartSelection` — the SAME
@@ -1029,12 +1040,14 @@ export default function Home({
 	// `onAccepted` runs on admission only (a resting mic line ends there; see
 	// `home-dictation-send.ts`).
 	const send = (onAccepted?: () => void) => {
+		if (modelSwitch.send(images.length > 0)) return;
 		const firstSend =
 			startup.snapshot.sessionId === null &&
 			startup.snapshot.queue.length === 0 &&
 			!startup.snapshot.saving?.length;
 		startup.send(() => {
 			onAccepted?.();
+			modelSwitch.clear();
 			// A photo-limit notice describes the draft that just left; the session
 			// composer clears it at its own send (`use-composer.ts`). Admission is
 			// where the draft is emptied, so a refused tap keeps notice and draft.
@@ -1420,22 +1433,27 @@ export default function Home({
 							? "Your queued message is retained."
 							: null
 					}
-					notice={null}
+					notice={modelSwitch.notice}
 					onRetry={startup.retry}
+					/* A `/model` outcome answers the reader's latest act, so it leads; its
+					 *  Dismiss uncovers whatever it stood over. */
 					error={
-						unconfirmed
+						modelSwitch.error ??
+						(unconfirmed
 							? composerError
-							: (startup.snapshot.error ?? composerError)
+							: (startup.snapshot.error ?? composerError))
 					}
 					/* The attach/paste line is the reader's to dismiss, as on the session
 					 *  view. Offered only while it is the line SHOWN: a startup error
 					 *  outranks it above, and a Dismiss that cleared the hidden line
 					 *  would be a control that visibly does nothing. */
 					onDismissError={
-						(unconfirmed || startup.snapshot.error == null) &&
-						composerError !== null
-							? () => setComposerError(null)
-							: undefined
+						modelSwitch.error !== null
+							? modelSwitch.clear
+							: (unconfirmed || startup.snapshot.error == null) &&
+									composerError !== null
+								? () => setComposerError(null)
+								: undefined
 					}
 					queuedCount={startup.snapshot.queue.length}
 					/* The folder is data, not an element: the composer's row decides
@@ -1454,12 +1472,8 @@ export default function Home({
 					bottomInset={insets.bottom}
 					modelChip={chips.model}
 					effortChip={chips.effort}
-					onOpenRunSettings={() => setPicker("run")}
-					runSettingsCustom={homeRunSettingsCustom({
-						chosenModel,
-						chosenEffort,
-						offer,
-					})}
+					onOpenRunSettings={modelSwitch.openPicker}
+					runSettingsCustom={runSettings.custom}
 					identityRow={
 						adopted
 							? liveTeamPicker.row
@@ -1601,19 +1615,26 @@ export default function Home({
 				onPick={(cwd) => commit({ cwd })}
 			/>
 			<RunSettingsPicker
-				visible={picker === "run"}
-				onClose={() => setPicker(null)}
-				editable={selectionEditable}
+				visible={modelSwitch.pickerOpen}
+				onClose={modelSwitch.closePicker}
+				editable={selectionEditable || adopted}
+				error={modelSwitch.error}
+				effortEditable={selectionEditable}
 				summary={runSettingsSummary(chips.model, chips.effort ?? null)}
 				model={{
 					models,
-					rows: modelRows,
-					chosen: chosenModel !== null,
+					rows: runSettings.rows,
+					chosen: !adopted && chosenModel !== null,
+					pickDefaultAsModel: adopted,
 					loading: modelsRead === "loading",
 					failure: modelsRead === "failed" ? modelsReadFailed() : null,
 					onRetry: retryModels,
 					retrying: modelsSettled !== modelsAttempt,
-					onPick: (model) =>
+					onPick: (model) => {
+						if (adopted) {
+							if (model !== null) modelSwitch.pick(model);
+							return;
+						}
 						commit({
 							model,
 							/* A new model keeps the reader's effort only while its ladder
@@ -1628,14 +1649,15 @@ export default function Home({
 									catalogueDefault,
 								}),
 							),
-						}),
+						});
+					},
 				}}
-				effort={{
-					offer,
-					chosen: chosenEffort,
-					defaultEffort,
-					onPick: (effort) => commit({ effort }),
-				}}
+				effort={
+					runSettings.effort && {
+						...runSettings.effort,
+						onPick: (effort) => commit({ effort }),
+					}
+				}
 			/>
 			{liveTeamPicker.sheet}
 			<IdentityPicker
