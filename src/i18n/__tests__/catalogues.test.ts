@@ -167,7 +167,9 @@ const NAMESPACES = [
 		// state line already names the surface).
 		// +4 the connection pill (PR 2d: Not live with an age, without one,
 		// Reconnecting, and the age-free screen-reader name) (108 + 4 = 112).
-		expected: 112,
+		// +3 the approval notice above Send: approval_notice and its _short and
+		// _brief forms for a small screen with large text (112 + 3 = 115).
+		expected: 115,
 	},
 	{
 		name: "mobile.oauth",
