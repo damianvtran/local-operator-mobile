@@ -1996,11 +1996,11 @@ describe("an answer from this phone is not approval to delete or move files", ()
 	});
 
 	it("stays while the answer is being changed: a kept draft, and a timed-out ask sent late", async () => {
-		writeAskDraft(askDraftKey("s1", "A"), {
-			answers: { q1: ["Option of A"] },
-			others: {},
-			skipped: [],
-		} as never);
+		writeAskDraft(
+			askDraftKey("s1", "A"),
+			{ answers: { q1: ["Option of A"] }, others: {}, skipped: [] },
+			new Set(),
+		);
 		await render([OPEN], { initialOpenAsk: "A" });
 		expect(host.disabled.get(CONTROL.askRespond)).toBe(false);
 		expect(shown()).toBe(FULL);

@@ -94,9 +94,10 @@ const MENU_ROOM = 108;
  *  320x568 with the keyboard up at 100 % (room 315) still leaves the question
  *  66 pt, while 320x568 at 200 % (284) pushed the title to the top edge: `short`
  *  under 300. At 200 % with the keyboard up, 390x844 (254) holds the short words
- *  and 320x568 (157) left the field being typed in 4 pt: `brief` under 200. The
- *  open menu counts against the room, or at 200 % on 320x568 it pushed the title
- *  and its close button off the top. */
+ *  and 320x568 (157) left the field being typed in 4 pt: `brief` under 230. The
+ *  open menu counts against the room: at 200 % on 320x568 it pushed the title and
+ *  its close button off the top, and with the keyboard up at 100 % (207) the short
+ *  words would not fit above it either. */
 export function noticeLength(input: {
 	windowHeight: number;
 	keyboardOverlap: number;
@@ -107,7 +108,7 @@ export function noticeLength(input: {
 		(input.windowHeight - input.keyboardOverlap) / input.textScale -
 		(input.menuOpen ? MENU_ROOM : 0);
 	if (room >= 300) return "full";
-	return room >= 200 ? "short" : "brief";
+	return room >= 230 ? "short" : "brief";
 }
 
 /** Whether a draft says anything: a tick, typed text, or a skip. An open `Other`
