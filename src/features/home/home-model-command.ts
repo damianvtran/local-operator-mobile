@@ -1,5 +1,8 @@
 import { sendSlashCommand } from "@/features/session/send-slash";
-import { parseKnownSlashDraft } from "@/features/session/slash";
+import {
+	isBareModelCommand,
+	parseKnownSlashDraft,
+} from "@/features/session/slash";
 import type { RelayEndpoints } from "@/relay";
 
 const tails = new WeakMap<object, Promise<unknown>>();
@@ -19,6 +22,25 @@ export const enqueueModelCommand = <T>(
 	const next = (tails.get(chat) ?? Promise.resolve()).then(run, run);
 	tails.set(chat, next);
 	return next;
+};
+
+/**
+ * Whether Home's primary refuses this draft.
+ *
+ * An unconfirmed start over a held queue can take no further send. A bare
+ * `/model` sends nothing, it only opens the sheet, so it alone is let through;
+ * with an image or an argument it is a send like any other.
+ */
+export const homeSendDisabled = (input: {
+	unconfirmed: boolean;
+	heldQueue: boolean;
+	draft: string;
+	imageCount: number;
+}): boolean => {
+	const { unconfirmed, heldQueue, draft, imageCount } = input;
+	if (draft.trim() === "" && imageCount === 0) return true;
+	if (!unconfirmed || !heldQueue) return false;
+	return imageCount > 0 || !isBareModelCommand(draft);
 };
 
 /** Intercept model before the startup queue can turn it into a prompt. */

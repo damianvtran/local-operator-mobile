@@ -206,7 +206,7 @@ describe("model commands without a catalogue", () => {
 	});
 });
 
-describe("a command's outcome is shown after the draft moved on", () => {
+describe("a model command's outcome is shown after the draft moved on", () => {
 	const refused422 = new RelayError("rejected", "invalid model", {
 		status: 422,
 		serverError: "invalid model",
@@ -240,6 +240,35 @@ describe("a command's outcome is shown after the draft moved on", () => {
 				await act(async () => finish(open[0]));
 				await settle();
 				expect(c().error).toBe(sentence);
+				expect(c().draft).toBe("next message");
+				expect(c().sending).toBe(false);
+			});
+
+	/* Only `/model` reports late: any other command's stale result says nothing
+	 * about the next draft (#510). */
+	for (const [name, finish] of settleWith)
+		for (const change of ["edited", "cleared and retyped"] as const)
+			it(`keeps ${name} of another command silent once the draft was ${change}`, async () => {
+				const { client, open } = handClient();
+				await act(async () =>
+					root?.render(
+						createElement(Host, {
+							client,
+							initial: "/language bad",
+							commands: COMMANDS,
+						}),
+					),
+				);
+				await settle();
+				await act(async () => c().send());
+				await settle();
+				expect(open[0]?.body).toMatchObject({ command: "language" });
+				if (change === "cleared and retyped")
+					await act(async () => c().clearUnsentDraft());
+				await act(async () => c().setDraft("next message"));
+				await act(async () => finish(open[0]));
+				await settle();
+				expect(c().error).toBeNull();
 				expect(c().draft).toBe("next message");
 				expect(c().sending).toBe(false);
 			});

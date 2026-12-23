@@ -951,9 +951,13 @@ export const useComposer = (input: {
 									if (owns() && ownsSlashVisit()) setSending(sending);
 								},
 								setError: (message) => {
-									/* Not `owns()`: a clear gives up the draft, not the
-									 * answer to what was already sent. */
-									if (ownsSlashVisit()) setError(message);
+									/* `/model` skips `owns()`: a clear gives up the draft,
+									 * not the answer to a switch already sent. */
+									if (
+										ownsSlashVisit() &&
+										(owns() || parsed.command === "model")
+									)
+										setError(message);
 								},
 								setDraft,
 								setNotice: (message) => {
@@ -1869,7 +1873,8 @@ export const useComposer = (input: {
 			/* A clear while a slash command is hung abandons it: the reader gets the
 			 * composer back now rather than after the transport's deadline, and the
 			 * abandoned send no longer owns the composer's state (`sendToken`), so its
-			 * late reply cannot clear the next message. Its result is still shown. */
+			 * late reply cannot clear or repaint the next message. Only a `/model`
+			 * outcome is still shown. */
 			if (slashInFlight.current) {
 				sendToken.current += 1;
 				slashInFlight.current = false;

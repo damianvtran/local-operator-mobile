@@ -1,6 +1,12 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { RelayEndpoints, RelayHttpClient } from "@/relay";
-import { routeHomeModel } from "./home-model-command";
+import { homeSendDisabled, routeHomeModel } from "./home-model-command";
+
+const HOME_PRIMARY_RULE =
+	/disabled: homeSendDisabled\(\{\s*unconfirmed,\s*heldQueue,\s*draft,\s*imageCount: images\.length,\s*\}\),/;
+const MODEL_BEFORE_START =
+	/if \(modelSwitch\.send\(images\.length > 0\)\) return;[\s\S]*?startup\.send\(/;
 
 const fixture = (text: string, sessionId: string | null = null) => {
 	const events: string[] = [];
@@ -134,5 +140,52 @@ describe("Home model dispatch", () => {
 		expect(routeHomeModel(f.input)).toBe(true);
 		expect(f.events).toContain("error:unavailable");
 		expect(f.command).not.toHaveBeenCalled();
+	});
+});
+
+describe("Home's send while a start is unconfirmed over a held queue", () => {
+	const held = { unconfirmed: true, heldQueue: true, imageCount: 0 };
+
+	it("lets a bare /model through, and that press opens the picker only", () => {
+		for (const draft of ["/model", " /model ", "/MODEL"]) {
+			expect(homeSendDisabled({ ...held, draft })).toBe(false);
+			const f = fixture(draft);
+			expect(routeHomeModel(f.input)).toBe(true);
+			expect(f.events).toContain("picker");
+			expect(f.command).not.toHaveBeenCalled();
+		}
+	});
+	it.each([
+		["an explicit switch", "/model provider/id", 0],
+		["/model with an image", "/model", 1],
+		["normal text", "hello", 0],
+		["normal text with an image", "hello", 1],
+		["an image alone", "", 1],
+		["another command", "/help", 0],
+		["a longer word", "/models", 0],
+		["a multi-line draft", "/model\nhello", 0],
+		["an empty draft", "", 0],
+	])("keeps %s blocked", (_name, draft, imageCount) => {
+		expect(homeSendDisabled({ ...held, draft, imageCount })).toBe(true);
+	});
+	it("leaves every other state to the empty-draft rule", () => {
+		for (const state of [
+			{ unconfirmed: false, heldQueue: true },
+			{ unconfirmed: true, heldQueue: false },
+			{ unconfirmed: false, heldQueue: false },
+		]) {
+			const disabled = (draft: string, imageCount: number) =>
+				homeSendDisabled({ ...state, draft, imageCount });
+			expect(disabled("hello", 0)).toBe(false);
+			expect(disabled("/model provider/id", 0)).toBe(false);
+			expect(disabled("", 1)).toBe(false);
+			expect(disabled("  ", 0)).toBe(true);
+		}
+	});
+	it("is the rule Home's primary uses, and /model is routed before the start queue", () => {
+		// `home.tsx` renders no box in Node, so its wiring is read as source.
+		const home = readFileSync(new URL("./home.tsx", import.meta.url), "utf8");
+		expect(home).toMatch(HOME_PRIMARY_RULE);
+		expect(home).toMatch(MODEL_BEFORE_START);
 	});
 });

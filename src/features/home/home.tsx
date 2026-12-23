@@ -52,6 +52,7 @@ import {
 } from "@/features/home/home-defaults";
 import { sendFromHome } from "@/features/home/home-dictation-send";
 import { HomeStateMarkers } from "@/features/home/home-markers";
+import { homeSendDisabled } from "@/features/home/home-model-command";
 import {
 	FolderPicker,
 	IdentityPicker,
@@ -935,9 +936,12 @@ export default function Home({
 				 * otherwise, and the word lives in the accessible label. */
 				label: "↑",
 				op: "prompt",
-				disabled:
-					(unconfirmed && heldQueue) ||
-					(draft.trim() === "" && images.length === 0),
+				disabled: homeSendDisabled({
+					unconfirmed,
+					heldQueue,
+					draft,
+					imageCount: images.length,
+				}),
 				accessibilityLabel: starting ? "Queue message" : "Send message",
 			},
 			stopVisible: running,

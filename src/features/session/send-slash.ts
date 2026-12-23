@@ -33,9 +33,10 @@ export type SlashSendInput = {
 		setDraft: (draft: string) => void;
 		setNotice?: (message: string) => void;
 		/** True while the draft the request was built from is still the one on
-		 *  screen. It decides ONLY whether success clears the draft: the outcome is
-		 *  always reported, because the command ran (or was refused) whatever the
-		 *  reader typed since. A caller scopes the reports to their chat. */
+		 *  screen. A clear or edit during the request means its reply must not
+		 *  repaint or clear the next draft (the composer's × stays live in flight).
+		 *  `/model` alone still reports its outcome then, because the reader must
+		 *  know which model the chat is on; a caller scopes that to their chat. */
 		stillOwnsDraft?: () => boolean;
 		/** The caller's synchronous in-flight guard, released however this ends. */
 		released?: () => void;
@@ -47,6 +48,8 @@ export const sendSlashCommand = async (
 	input: SlashSendInput,
 ): Promise<boolean> => {
 	const { effects } = input;
+	const ownsDraft = () => effects.stillOwnsDraft?.() ?? true;
+	const reportsError = () => input.request.command === "model" || ownsDraft();
 	effects.setSending(true);
 	effects.setError(null);
 	try {
@@ -59,23 +62,25 @@ export const sendSlashCommand = async (
 		 * declined (a bad argument, a command this session cannot do): the draft is
 		 * the reader's to fix, exactly as on the 422 path. */
 		if (ack.refused === true) {
-			effects.setError(ack.detail || composerCopy().continuationError);
+			if (reportsError())
+				effects.setError(ack.detail || composerCopy().continuationError);
 			return false;
 		}
 		/* Clearing the draft closes any sheet still open after an immediate pick.
 		 * A refused immediate pick keeps the draft and the row the reader can try
 		 * again. For typed sends the reader may already have dismissed the token
 		 * to write its arguments; a refusal leaves that draft editable. */
-		if (effects.stillOwnsDraft?.() ?? true) effects.setDraft("");
+		if (ownsDraft()) effects.setDraft("");
 		if (input.request.command === "model" && ack.detail)
 			effects.setNotice?.(ack.detail);
 		return true;
 	} catch (failure) {
-		effects.setError(
-			isRelayError(failure)
-				? failure.displayableMessage
-				: composerCopy().continuationError,
-		);
+		if (reportsError())
+			effects.setError(
+				isRelayError(failure)
+					? failure.displayableMessage
+					: composerCopy().continuationError,
+			);
 		return false;
 	} finally {
 		/* Always, which is the half that makes a second tap safe: the disable is on
