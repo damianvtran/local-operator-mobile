@@ -1,6 +1,7 @@
 // biome-ignore-all lint/suspicious/noArrayIndexKey: the settled record's question list is regenerated whole on every render — a parsed detail, not an editable collection — so position IS the identity, the case React's own key docs exempt. A content-derived key would be recomputed every frame to produce the same value.
 import { ArrowUpRight, Check } from "lucide-react-native";
 import {
+	memo,
 	type ReactNode,
 	useCallback,
 	useEffect,
@@ -24,7 +25,13 @@ import {
 } from "react-native";
 import { useStore } from "zustand";
 
-import type { AskQuestion, PendingAsk, SessionSummary } from "@/contracts";
+import type {
+	AskOption,
+	AskQuestion,
+	PendingAsk,
+	SessionSummary,
+} from "@/contracts";
+import { useLocaleFrame } from "@/features/auth/connection-provider";
 import {
 	approvalNoticeShown,
 	type CardMode,
@@ -104,7 +111,10 @@ import {
 	reduceExpansion,
 	shownExpansion,
 } from "@/features/session/asks-open-policy";
-import { useKeyboardFrame } from "@/features/session/keyboard-frame";
+import {
+	type KeyboardFrame,
+	useKeyboardFrameValue,
+} from "@/features/session/keyboard-frame";
 import { type NoParamKey, t } from "@/i18n";
 import type { RelayEndpoints } from "@/relay";
 import {
@@ -387,39 +397,113 @@ const ChoiceRow = ({
 	);
 };
 
+/**
+ * NO ANSWER YET is ONE shared empty array. `draft.answers[id] ?? []` allocated a
+ * fresh array on every sheet render, and that new identity alone re-rendered
+ * every question on every keystroke.
+ */
+const NO_ANSWER: readonly string[] = [];
+
+type ChoiceOptionProps = {
+	question: AskQuestion;
+	option: AskOption;
+	on: boolean;
+	disabled: boolean;
+	recommended: boolean;
+	/** The resolved language. `RecommendedTag` reads `t()` at call time and has
+	 * no subscription of its own: the value must be a compared prop or a
+	 * language switch leaves the old-language tag on this memoised row. */
+	locale: string | null;
+	onPick: (label: string) => void;
+};
+
+/**
+ * One option row, MEMOISED on the state it draws. Typing in the question's
+ * `Other` field re-renders its QuestionField but, when no tick moved, leaves
+ * every option's `on`, label and disabled exactly as they were — so the option
+ * Pressable is not reconciled. The same trick, one level down, as
+ * QuestionField's own memo.
+ */
+const ChoiceOption = memo(function ChoiceOption({
+	question,
+	option,
+	on,
+	disabled,
+	recommended,
+	onPick,
+}: ChoiceOptionProps) {
+	return (
+		<ChoiceRow
+			selected={on}
+			multi={question.multi}
+			disabled={disabled}
+			accessibilityLabel={option.label}
+			onPress={() => onPick(option.label)}
+		>
+			{(ink) => (
+				<>
+					<View className="flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
+						<Text className={cx("min-w-0 shrink text-body-sm", ink.label)}>
+							{option.label}
+						</Text>
+						{recommended ? <RecommendedTag /> : null}
+					</View>
+					{(option.description ?? "").length > 0 ? (
+						<Text className={cx("text-meta", ink.note)}>
+							{option.description}
+						</Text>
+					) : null}
+				</>
+			)}
+		</ChoiceRow>
+	);
+});
+
 /** One question's control: a picker of consequence-carrying options — ended by
  *  the explicit `Other` row, the free-text door of design §5.0 (a requirement,
  *  2026-10-05: every question accepts free text, not only the offered options)
  *  — or a free-text/secret field. Mirrors `PendingCard`'s option row (§13: every
  *  option carries its consequence line) without reusing the component — that
- *  one is bound to the single-slot `PendingView`, and this form is per-ask. */
-const QuestionField = ({
+ *  one is bound to the single-slot `PendingView`, and this form is per-ask.
+ *
+ * MEMOISED on the values it draws: typing in question 1's `Other` field
+ * changes only that question's `other`; every other question's props keep
+ * their identity (NO_ANSWER while unanswered, callbacks are stable
+ * dispatchers), so its option Pressables are not reconciled at all. */
+const QuestionField = memo(function QuestionField({
+	id,
 	question,
 	value,
 	other,
-	onChange,
+	onAnswer,
 	onOtherChange,
 	onFieldFocus,
 	onEditing,
 	disabled,
 }: {
+	id: string;
 	question: AskQuestion;
 	/** Chosen labels, or the typed string. Empty means "not answered yet"; a
 	 *  deliberate skip is a separate state, because an empty value IS an answer
 	 *  to the queue (the contract's spelling for "no answer"). */
-	value: string[];
+	value: readonly string[];
 	/** The `Other` door's own record (`AskOther` in `asks.ts`): never folded into
 	 *  `value`, so a typed string cannot read back as an option tick. */
 	other: AskOther;
-	onChange: (next: string[]) => void;
-	onOtherChange: (next: AskOther) => void;
+	onAnswer: (id: string, next: string[]) => void;
+	onOtherChange: (id: string, next: AskOther) => void;
 	/** The field that took focus, so the sheet can scroll it above the footer. */
-	onFieldFocus?: (node: View | null) => void;
+	onFieldFocus: (id: string, node: View | null) => void;
 	/** This question's field took the caret: the sheet folds the others while the
 	 *  keyboard is up. */
-	onEditing?: () => void;
+	onEditing: (id: string) => void;
 	disabled: boolean;
-}) => {
+}) {
+	/* `t()` reads the locale at call time, so this memoised field needs its own
+	 * subscription: a language switch must repaint its copy even though its
+	 * props (question, value, other) are unchanged. The value is also passed to
+	 * the memoised ChoiceOption rows (their RecommendedTag is translated too). */
+	const locale = useLocaleFrame();
 	const options = Array.isArray(question.options) ? question.options : [];
 	const chosen = new Set(value);
 	/* The placeholder ink, read exactly as `Input` reads it: a raw `TextInput`
@@ -446,7 +530,7 @@ const QuestionField = ({
 		lastFieldHeight.current = height;
 		if (!grew || !fieldFocused.current) return;
 		if (fieldRef.current !== null)
-			onFieldFocus?.(fieldRef.current as unknown as View);
+			onFieldFocus(id, fieldRef.current as unknown as View);
 	};
 	/* Set by the DOOR's own press, so the field it just revealed takes the caret —
 	 *  one tap, keyboard up, exactly as the approved prototype behaves (UX r1 U2).
@@ -476,16 +560,39 @@ const QuestionField = ({
 		doorFocusWanted.current = false;
 		field.focus();
 	}, [doorFocusTick]);
+	/* The option press reads the CURRENT chosen/other through a ref: an option row
+	 * that did not re-render still acts on the latest door state (and the latest
+	 * `onAnswer`/`onOtherChange`). */
+	const latestOption = useRef({ chosen, other });
+	latestOption.current = { chosen, other };
+	const pickOption = useCallback(
+		(label: string) => {
+			const now = latestOption.current;
+			Keyboard.dismiss();
+			if (!question.multi) {
+				onAnswer(id, [label]);
+				/* Choosing an option closes the door — the exclusion's card half —
+				 * but its text stays for a mis-click. */
+				if (now.other.open) onOtherChange(id, { ...now.other, open: false });
+				return;
+			}
+			const next = new Set(now.chosen);
+			if (next.has(label)) next.delete(label);
+			else next.add(label);
+			onAnswer(id, Array.from(next));
+		},
+		[question.multi, id, onAnswer, onOtherChange],
+	);
 	if (options.length === 0) {
 		if (question.secret) {
 			return (
 				<SecretField
 					question={question}
 					value={value[0] ?? ""}
-					onChange={(text) => onChange([text])}
+					onChange={(text) => onAnswer(id, [text])}
 					onFocus={() => {
-						onEditing?.();
-						onFieldFocus?.(null);
+						onEditing(id);
+						onFieldFocus(id, null);
 					}}
 					disabled={disabled}
 				/>
@@ -496,13 +603,13 @@ const QuestionField = ({
 				<TextInput
 					ref={fieldRef}
 					onFocus={() => {
-						onEditing?.();
-						onFieldFocus?.(fieldRef.current as unknown as View);
+						onEditing(id);
+						onFieldFocus(id, fieldRef.current as unknown as View);
 					}}
 					testID={askAnswerFieldId(String(question.id))}
 					className="min-h-11 rounded-sm border border-border-control bg-elevated px-3 text-body text-ink"
 					value={value[0] ?? ""}
-					onChangeText={(text) => onChange([text])}
+					onChangeText={(text) => onAnswer(id, [text])}
 					editable={!disabled}
 					placeholder={t("mobile.asks.answer_placeholder")}
 					placeholderTextColor={placeholderColour}
@@ -544,45 +651,16 @@ const QuestionField = ({
 				   the wrong one. */
 				const recommended = question.recommended === index;
 				return (
-					<ChoiceRow
+					<ChoiceOption
 						key={option.label}
-						selected={on}
-						multi={question.multi}
+						question={question}
+						option={option}
+						on={on}
 						disabled={disabled}
-						accessibilityLabel={option.label}
-						onPress={() => {
-							Keyboard.dismiss();
-							if (!question.multi) {
-								onChange([option.label]);
-								/* Choosing an option closes the door — the exclusion's card
-								   half — but its text stays for a mis-click. */
-								if (other.open) onOtherChange({ ...other, open: false });
-								return;
-							}
-							const next = new Set(chosen);
-							if (next.has(option.label)) next.delete(option.label);
-							else next.add(option.label);
-							onChange(Array.from(next));
-						}}
-					>
-						{(ink) => (
-							<>
-								<View className="flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
-									<Text
-										className={cx("min-w-0 shrink text-body-sm", ink.label)}
-									>
-										{option.label}
-									</Text>
-									{recommended ? <RecommendedTag /> : null}
-								</View>
-								{(option.description ?? "").length > 0 ? (
-									<Text className={cx("text-meta", ink.note)}>
-										{option.description}
-									</Text>
-								) : null}
-							</>
-						)}
-					</ChoiceRow>
+						recommended={recommended}
+						locale={locale}
+						onPick={pickOption}
+					/>
 				);
 			})}
 			{door ? (
@@ -611,7 +689,7 @@ const QuestionField = ({
 						 *  the single-select radio re-selects rather than toggling off. */
 						if (question.multi && other.open) {
 							Keyboard.dismiss();
-							onOtherChange({ ...other, open: false });
+							onOtherChange(id, { ...other, open: false });
 							return;
 						}
 						/* ONE TAP puts the caret in the field this press reveals (UX r1 U2),
@@ -620,7 +698,7 @@ const QuestionField = ({
 						 *  keyboard drop and rise again. */
 						doorFocusWanted.current = true;
 						setDoorFocusTick((tick) => tick + 1);
-						onOtherChange({ ...other, open: true });
+						onOtherChange(id, { ...other, open: true });
 					}}
 					testID={askOtherId(String(question.id))}
 				>
@@ -657,8 +735,8 @@ const QuestionField = ({
 					ref={fieldRef}
 					onFocus={() => {
 						fieldFocused.current = true;
-						onEditing?.();
-						onFieldFocus?.(fieldRef.current as unknown as View);
+						onEditing(id);
+						onFieldFocus(id, fieldRef.current as unknown as View);
 					}}
 					onBlur={() => {
 						fieldFocused.current = false;
@@ -673,7 +751,7 @@ const QuestionField = ({
 					inputAccessoryViewID={DONE_BAR_ID}
 					className="rounded-sm border border-border-control bg-elevated px-3 py-2 text-body text-ink"
 					value={other.text}
-					onChangeText={(text) => onOtherChange({ open: true, text })}
+					onChangeText={(text) => onOtherChange(id, { open: true, text })}
 					editable={!disabled}
 					placeholder={t("mobile.asks.answer_placeholder")}
 					placeholderTextColor={placeholderColour}
@@ -692,7 +770,7 @@ const QuestionField = ({
 			) : null}
 		</View>
 	);
-};
+});
 
 /** The expanded form's whole draft, keyed to the ask it belongs to. One object so
  *  the reset below is one write, and `ask` so the reset can TELL when the
@@ -860,6 +938,32 @@ const AskDetail = ({
 	 *  answering - read-only, so a draft the reader typed stays visible. */
 	const editable = mode === "answer" || mode === "late";
 	const secretIds = useMemo(() => secretQuestionIds(questions), [questions]);
+	/* Identity-stable dispatchers for the memoised QuestionField. The props
+	 * `AskDetail` receives are new closures on every sheet render (they close
+	 * over the sheet's draft state); a field that kept those would re-render on
+	 * every keystroke of another field. The latest closures live in a ref. */
+	const latest = useRef({ onAnswer, onOtherChange, onEditing });
+	latest.current = { onAnswer, onOtherChange, onEditing };
+	const scrollLatest = useRef(scroll);
+	scrollLatest.current = scroll;
+	const answerStable = useCallback(
+		(id: string, next: string[]) => latest.current.onAnswer(id, next),
+		[],
+	);
+	const otherStable = useCallback(
+		(id: string, next: AskOther) => latest.current.onOtherChange(id, next),
+		[],
+	);
+	const editingStable = useCallback(
+		(id: string) => latest.current.onEditing(id),
+		[],
+	);
+	const fieldFocusStable = useCallback((id: string, node: View | null) => {
+		scrollLatest.current?.revealField({
+			block: blockRefs.current.get(id) ?? null,
+			field: node,
+		});
+	}, []);
 	const hasDraftText =
 		mode === "kept" || (editable && draftNotEmpty(draft, secretIds));
 	useEffect(() => {
@@ -964,22 +1068,18 @@ const AskDetail = ({
 								{question.question}
 							</Text>
 							<QuestionField
+								id={id}
 								question={question}
 								value={
 									question.secret === true && !editable
-										? []
-										: (draft.answers[id] ?? [])
+										? NO_ANSWER
+										: (draft.answers[id] ?? NO_ANSWER)
 								}
 								other={draft.others[id] ?? EMPTY_OTHER}
-								onChange={(next) => onAnswer(id, next)}
-								onOtherChange={(next) => onOtherChange(id, next)}
-								onEditing={() => onEditing(id)}
-								onFieldFocus={(node) =>
-									scroll?.revealField({
-										block: blockRefs.current.get(id) ?? null,
-										field: node,
-									})
-								}
+								onAnswer={answerStable}
+								onOtherChange={otherStable}
+								onEditing={editingStable}
+								onFieldFocus={fieldFocusStable}
 								disabled={disabled || isSkipped}
 							/>
 							{/* A 44 pt target, not a link: it is the only way to say
@@ -1049,7 +1149,21 @@ const NOTICE_WORDS = {
 	brief: "mobile.asks.approval_notice_brief",
 } as const satisfies Record<string, NoParamKey>;
 
-export const AsksSheet = ({
+/**
+ * What the sheet reads off the keyboard: whether it is up (folds, the sticky
+ * title, the arrival strip) and the footer's word bucket (`footerFit`). NOT the
+ * frame itself — an interactive dismissal changes `overlap` on every native
+ * frame while `visible` stays true, and reading the frame here re-rendered the
+ * whole sheet (and its rows) for a value that only moves at a few thresholds.
+ * The selector hook compares the bucket, so those frames schedule no render.
+ */
+const keyboardShown = (frame: KeyboardFrame): boolean => frame.visible;
+const sameFooterFit = (
+	a: ReturnType<typeof footerFit>,
+	b: ReturnType<typeof footerFit>,
+): boolean => a.notice === b.notice && a.hint === b.hint;
+
+export const AsksSheet = memo(function AsksSheet({
 	ephemeral = false,
 	visible,
 	onClose,
@@ -1062,7 +1176,11 @@ export const AsksSheet = ({
 	frameRows = null,
 	onReadFailed,
 	onRows,
-}: AsksSheetProps) => {
+}: AsksSheetProps) {
+	/* `t()` reads the locale at CALL time. As a memoised boundary the sheet no
+	 * longer re-renders just because its screen did; this subscription is what
+	 * repaints every memoless label on a language switch. */
+	useLocaleFrame();
 	const [rows, setRows] = useState<PendingAsk[]>([]);
 	/* The reads handed back to the screen (see `onRows`): the chips in the prose
 	 *  resolve against the same queue this sheet draws, which is the only trace a
@@ -1276,7 +1394,7 @@ export const AsksSheet = ({
 	const clearFocusAsk = useCallback(() => setFocusAsk(null), []);
 	const { effectiveScale } = useTextScale();
 	const { height: windowHeight } = useWindowDimensions();
-	const keyboard = useKeyboardFrame();
+	const keyboardVisible = useKeyboardFrameValue(keyboardShown, []);
 	const rtl = useIsRTL();
 	const [rowError, setRowError] = useState<{
 		askId: string;
@@ -1562,7 +1680,7 @@ export const AsksSheet = ({
 		() =>
 			openEditable
 				? foldedQuestions({
-						keyboardUp: keyboard.visible,
+						keyboardUp: keyboardVisible,
 						editing,
 						questions: openFields.map((question) => ({
 							id: String(question.id),
@@ -1575,7 +1693,7 @@ export const AsksSheet = ({
 						})),
 					})
 				: (new Set() as ReadonlySet<string>),
-		[openEditable, keyboard.visible, editing, openFields, draft],
+		[openEditable, keyboardVisible, editing, openFields, draft],
 	);
 	const unfilledCount = openQuestions.filter(
 		(question) => !openFilled(question),
@@ -1586,14 +1704,21 @@ export const AsksSheet = ({
 		unfilled: unfilledCount,
 	});
 	const menuOpen = openRow !== null && menuAsk === openRow.ask_id;
-	/* Fewer words where the footer is short of room (`footerFit`). */
-	const fit = footerFit({
-		windowHeight,
-		keyboardOverlap: keyboard.visible ? keyboard.overlap : 0,
-		textScale: effectiveScale,
-		menuOpen,
-		canSend: openComplete,
-	});
+	/* Fewer words where the footer is short of room (`footerFit`). Selected
+	 * through the keyboard store so a frame changes it only when the BUCKET moves
+	 * (full → short → brief, or the hint), not on every overlap frame. */
+	const fit = useKeyboardFrameValue(
+		(frame) =>
+			footerFit({
+				windowHeight,
+				keyboardOverlap: frame.visible ? frame.overlap : 0,
+				textScale: effectiveScale,
+				menuOpen,
+				canSend: openComplete,
+			}),
+		[windowHeight, effectiveScale, menuOpen, openComplete],
+		sameFooterFit,
+	);
 	const approvalNotice = noticeShown
 		? {
 				text: t("mobile.asks.approval_notice"),
@@ -1818,8 +1943,8 @@ export const AsksSheet = ({
 	/* Nothing is being edited once the keyboard is away, or the card moved. */
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `expansion` is the trigger, not a read.
 	useEffect(() => {
-		if (!keyboard.visible) setEditing(null);
-	}, [keyboard.visible, expansion]);
+		if (!keyboardVisible) setEditing(null);
+	}, [keyboardVisible, expansion]);
 
 	/* ---- questions that arrive while the sheet is open (follow-up of PR 2) ---- */
 
@@ -2483,7 +2608,7 @@ export const AsksSheet = ({
 	 *  It shrinks to ONE line - the same words, one tap - and keeps its 44 pt hit
 	 *  area without its padding. */
 	const arrivedStrip =
-		newIds.length === 0 ? null : keyboard.visible ? (
+		newIds.length === 0 ? null : keyboardVisible ? (
 			<Pressable
 				accessibilityRole={ROLE.button}
 				accessibilityLabel={`${arrivedText}. ${t("mobile.asks.queue.show")}`}
@@ -2537,7 +2662,7 @@ export const AsksSheet = ({
 	 *  sheet out and took the caret away again within two seconds (measured on the
 	 *  web render; the footer already changes height as the keyboard comes and goes). */
 	const stickyCandidate =
-		keyboard.visible && openEditable && openAllQuestions.length > 1
+		keyboardVisible && openEditable && openAllQuestions.length > 1
 			? (openFields.find((question) => String(question.id) === editing) ?? null)
 			: null;
 	/* Only once the body's own copy of the title has scrolled off the top: pinned
@@ -2982,4 +3107,4 @@ export const AsksSheet = ({
 			</View>
 		</Sheet>
 	);
-};
+});

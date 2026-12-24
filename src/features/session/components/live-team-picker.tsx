@@ -1,11 +1,14 @@
 import {
+	memo,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useState,
 	useSyncExternalStore,
 } from "react";
 import { Pressable, Text, View } from "react-native";
+import { useLocaleFrame } from "@/features/auth/connection-provider";
 import {
 	checkLiveTeamSwitch,
 	type LiveTeamOwner,
@@ -53,35 +56,110 @@ export function useLiveTeamPicker(owner: LiveTeamOwner | null) {
 		// A reconnect to the same owner is not a new user press.
 		if (!current) setOpened(null);
 	}, [current]);
+	/* t() reads the live catalogue but does not subscribe: the locale frame is
+	 * what re-renders this hook when the copy behind the title/pill changes. */
+	const language = useLocaleFrame();
 	const title = t("mobile.session.live_team.title");
-	return {
-		visible: current && opened?.visible === true,
-		row: !owner
-			? null
-			: {
-					label: title,
-					value: owner.frame.team || t("mobile.session.live_team.none"),
-					disabled: false,
-					onPress: () => {
-						if (owner.read()) setOpened({ owner, visible: true });
+	/* These handlers are identity-stable for as long as their owner is: the row
+	 * and the sheet element below are the memo boundary that keeps a session
+	 * frame from re-rendering every team row. */
+	const open = useCallback(() => {
+		if (owner?.read()) setOpened({ owner, visible: true });
+	}, [owner]);
+	const close = useCallback(() => {
+		setOpened((held) => held && { ...held, visible: false });
+	}, []);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a TRIGGER: `t()` reads the locale live, so a language frame must re-run the memo (it is not referenced in the callback)
+	const row = useMemo(
+		() =>
+			!owner
+				? null
+				: {
+						label: title,
+						value: owner.frame.team || t("mobile.session.live_team.none"),
+						disabled: false,
+						onPress: open,
 					},
-				},
-		sheet:
+		[owner, title, open, language],
+	);
+	/* The ELEMENT is memoised, not just the component: a screen frame recreates
+	 * `<LiveTeamSheet>` every render, and React only skips the subtree when the
+	 * element it receives is the same object. */
+	const sheet = useMemo(
+		() =>
 			current && opened ? (
 				<LiveTeamSheet
 					key={key}
 					owner={owner}
 					change={change}
 					visible={opened.visible}
-					onClose={() =>
-						setOpened((held) => held && { ...held, visible: false })
-					}
+					onClose={close}
 				/>
 			) : null,
+		[current, opened, owner, key, change, close],
+	);
+	return {
+		visible: current && opened?.visible === true,
+		row,
+		sheet,
 	};
 }
 
-function LiveTeamSheet({
+type SelectTeam = (choice: string | null) => void;
+
+/**
+ * One team row. Memoised on the four facts it draws: a query keystroke that
+ * keeps a row in the list does not reconcile its Pressable/Text hosts.
+ * `onSelect` is the sheet's ONE useCallback — a per-render arrow here would
+ * defeat the boundary again.
+ */
+const LiveTeamRow = memo(function LiveTeamRow({
+	choice,
+	label,
+	checked,
+	sending,
+	waiting,
+	onSelect,
+}: {
+	choice: string | null;
+	label: string;
+	checked: boolean;
+	sending: boolean;
+	waiting: boolean;
+	onSelect: SelectTeam;
+}) {
+	/* Only this owner's own in-flight switch greys the rows — the desktop
+	 *  header's parity. A running turn does not: the owner applies a team at
+	 *  its next inference boundary (`live-team.ts`, `TeamFrame`). */
+	const disabled = sending || waiting || checked;
+	return (
+		<Pressable
+			accessibilityRole={ROLE.button}
+			accessibilityLabel={label}
+			accessibilityState={state({ selected: checked, disabled })}
+			disabled={disabled}
+			onPress={() => onSelect(choice)}
+			className="min-h-12 flex-row items-center gap-3 px-3 py-1.5"
+		>
+			<Text
+				className={
+					disabled && !checked
+						? "min-w-0 flex-1 text-body-sm text-ink-disabled"
+						: "min-w-0 flex-1 text-body-sm text-ink"
+				}
+			>
+				{label}
+			</Text>
+			{checked ? (
+				<Text className="shrink-0 text-accent" aria-hidden>
+					✓
+				</Text>
+			) : null}
+		</Pressable>
+	);
+});
+
+const LiveTeamSheet = memo(function LiveTeamSheet({
 	owner,
 	change,
 	visible,
@@ -92,6 +170,9 @@ function LiveTeamSheet({
 	visible: boolean;
 	onClose: () => void;
 }) {
+	/* t() below reads the live catalogue but does not subscribe: this is the
+	 * locale frame that must still repaint the sheet under its memo boundary. */
+	useLocaleFrame();
 	const [teams, setTeams] = useState<readonly TeamChoice[] | null>(null);
 	const [failed, setFailed] = useState(false);
 	const [attempt, setAttempt] = useState(0);
@@ -119,49 +200,40 @@ function LiveTeamSheet({
 		};
 	}, [client, attempt]);
 
-	const select = (choice: string | null) =>
-		switchLiveTeam(owner, choice, teams ?? []);
+	const select = useCallback<SelectTeam>(
+		(choice) => {
+			void switchLiveTeam(owner, choice, teams ?? []);
+		},
+		[owner, teams],
+	);
+	const checkAgain = useCallback(
+		() => checkLiveTeamSwitch(owner, true),
+		[owner],
+	);
+	const retryCatalogue = useCallback(
+		() => setAttempt((value) => value + 1),
+		[],
+	);
 	const selected = owner.frame.team;
 	const waiting = change?.kind === "waiting";
 	const sending = change?.kind === "sending";
-	const filtered = (teams ?? []).filter((team) =>
-		`${team.label ?? ""} ${team.name}`
-			.toLocaleLowerCase()
-			.includes(query.trim().toLocaleLowerCase()),
-	);
-	const row = (choice: string | null, label: string) => {
-		const checked = (choice ?? "") === selected;
-		/* Only this owner's own in-flight switch greys the rows — the desktop
-		 *  header's parity. A running turn does not: the owner applies a team at
-		 *  its next inference boundary (`live-team.ts`, `TeamFrame`). */
-		const disabled = sending || waiting || checked;
-		return (
-			<Pressable
-				key={choice ?? ""}
-				accessibilityRole={ROLE.button}
-				accessibilityLabel={label}
-				accessibilityState={state({ selected: checked, disabled })}
-				disabled={disabled}
-				onPress={() => void select(choice)}
-				className="min-h-12 flex-row items-center gap-3 px-3 py-1.5"
-			>
-				<Text
-					className={
-						disabled && !checked
-							? "min-w-0 flex-1 text-body-sm text-ink-disabled"
-							: "min-w-0 flex-1 text-body-sm text-ink"
-					}
-				>
-					{label}
-				</Text>
-				{checked ? (
-					<Text className="shrink-0 text-accent" aria-hidden>
-						✓
-					</Text>
-				) : null}
-			</Pressable>
+	const filtered = useMemo(() => {
+		const needle = query.trim().toLocaleLowerCase();
+		return (teams ?? []).filter((team) =>
+			`${team.label ?? ""} ${team.name}`.toLocaleLowerCase().includes(needle),
 		);
-	};
+	}, [teams, query]);
+	const row = (choice: string | null, label: string) => (
+		<LiveTeamRow
+			key={choice ?? ""}
+			choice={choice}
+			label={label}
+			checked={(choice ?? "") === selected}
+			sending={sending}
+			waiting={waiting}
+			onSelect={select}
+		/>
+	);
 	const retry = t("mobile.computers.retry");
 	return (
 		<Sheet
@@ -191,7 +263,7 @@ function LiveTeamSheet({
 							action={{
 								label: t("mobile.computers.setup.check_again"),
 								testID: CONTROL.liveTeamCheckAgain,
-								onPress: () => checkLiveTeamSwitch(owner, true),
+								onPress: checkAgain,
 							}}
 						>
 							{t("mobile.session.live_team.waiting")}
@@ -235,7 +307,7 @@ function LiveTeamSheet({
 							action={{
 								label: retry,
 								testID: CONTROL.liveTeamRetryCatalogue,
-								onPress: () => setAttempt((value) => value + 1),
+								onPress: retryCatalogue,
 							}}
 						>
 							{t("mobile.session.live_team.catalogue_failed")}
@@ -255,4 +327,4 @@ function LiveTeamSheet({
 			</View>
 		</Sheet>
 	);
-}
+});

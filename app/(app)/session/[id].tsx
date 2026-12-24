@@ -571,6 +571,16 @@ function Session() {
 	 *  entered or a question arrived (operator ruling 2026-12-17). A remote relay
 	 *  that forwards no ask op must not open a sheet of answer controls (R1-1/U2). */
 	const asksSheet = useAsksSheet({ sessionId, answerable: asksAnswerable });
+	/* Stable so the memoised asks sheet is not re-rendered by a screen frame
+	 * whose props did not otherwise change (the session route re-renders while
+	 * the turn streams). */
+	const openAskConversation = useCallback(
+		(target: string) => {
+			asksSheet.leave();
+			openTopLevel(sessionTarget(target));
+		},
+		[asksSheet.leave, openTopLevel],
+	);
 	const askPulse = useAskPulse(sessionId);
 	/* "May be out of date" only after a real not-live grace (not on every cold
 	 *  mount / hydrated frame), and the bar is pressable either way: a press while
@@ -2566,10 +2576,7 @@ function Session() {
 				onRows={setSheetAskRows}
 				client={runtime.source.endpoints}
 				currentSessionId={sessionId}
-				onOpenConversation={(target) => {
-					asksSheet.leave();
-					openTopLevel(sessionTarget(target));
-				}}
+				onOpenConversation={openAskConversation}
 			/>
 		</Screen>
 	);

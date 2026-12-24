@@ -35,6 +35,19 @@ import {
  * What it can NOT see: geometry, scroll, focus, the real `Sheet`. Those are the
  * simulator's.
  */
+/* This file records what a Sheet PASS rendered: its Text recorder is emptied at
+ * the top of every Sheet render. A memoised subtree that legitimately bails out
+ * is still on screen, but its Text is not re-recorded, so the recorded last pass
+ * would lose text that is actually drawn (e.g. a choice row's option label).
+ * Make memo a pass-through here so the recorder reads the same content. The
+ * render-count wins memoisation buys are pinned in asks-sheet-bench.test.tsx,
+ * and that file (which never mocks memo) also carries the real-React.memo
+ * locale-refresh regression for the memoised option row. */
+vi.mock("react", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("react")>();
+	return { ...actual, memo: <T,>(component: T): T => component };
+});
+
 const host = vi.hoisted(() => ({
 	/** Strings drawn by `Text` and `Button`, in render order (body, then footer). */
 	texts: [] as string[],
@@ -240,6 +253,15 @@ vi.mock("@/features/session/keyboard-frame", () => ({
 		visible: host.keyboardVisible,
 		overlap: host.keyboardVisible ? 253 : 0,
 	}),
+	/* The selector form the sheet reads: run the selector against the host's
+	 * frame. (No store equality here — the harness re-renders explicitly.) */
+	useKeyboardFrameValue: (
+		select: (frame: { visible: boolean; overlap: number }) => unknown,
+	) =>
+		select({
+			visible: host.keyboardVisible,
+			overlap: host.keyboardVisible ? 253 : 0,
+		}),
 }));
 vi.mock("@/ui/components/button", () => ({
 	Button: ({

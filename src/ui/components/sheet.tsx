@@ -376,6 +376,20 @@ export const Sheet = ({
 	 *  Both values run back to 0 on the native driver over `duration.fast` — a
 	 *  close should be quicker than an arrival — and the `Modal` stays mounted
 	 *  (`exiting`) until they land. A skipped exit resets them, as before. */
+	/* The keyboard frame this sheet is laid out over, and the frame last handed to
+	 * React/LayoutAnimation. Declared before `useModalExit` so its `onHidden` —
+	 * the ONE reliable "the Modal let go" moment — clears them. A close STOPS
+	 * LISTENING but FREEZES the frame (review R1-m1): a pick closes the sheet
+	 * while its focused field keeps the keyboard up, and the Modal stays mounted
+	 * through the exit — dropping the frame at `visible=false` pulled the surface
+	 * down behind the still-open keyboard. The clear must NOT be an effect on
+	 * `visible || exiting`: `exiting` is set in an effect, so that value dips to
+	 * false in the close commit and the frame would be dropped there. */
+	const [keyboard, setKeyboard] = useState<KeyboardFrame>(KEYBOARD_HIDDEN);
+	/* A keyboard stream repeats (and during an interactive drag can re-report the
+	 * same overlap), so an equal frame must not re-render the sheet or re-arm a
+	 * layout animation over whatever lays out next. */
+	const appliedKeyboard = useRef<KeyboardFrame>(KEYBOARD_HIDDEN);
 	const exitMs = effectiveDuration(DURATIONS.fast, reduceMotion);
 	const exiting = useModalExit({
 		visible,
@@ -403,7 +417,13 @@ export const Sheet = ({
 				}),
 			]).start(done);
 		},
-		onHidden,
+		onHidden: () => {
+			/* The close commit when the exit is skipped, after the exit animation
+			 * otherwise — the moment useModalExit really lets the Modal go. */
+			appliedKeyboard.current = KEYBOARD_HIDDEN;
+			setKeyboard(KEYBOARD_HIDDEN);
+			onHidden?.();
+		},
 	});
 	/* One tick when the sheet arrives and one when it leaves (P16) — on a real
 	 *  transition only, never for a sheet that mounts closed. Through the shared
@@ -482,16 +502,17 @@ export const Sheet = ({
 	 * keyboard's own duration. Subscribed directly rather than through the hook so
 	 * the animation is configured inside the native event, before the commit.
 	 */
-	const [keyboard, setKeyboard] = useState<KeyboardFrame>(KEYBOARD_HIDDEN);
-	/* Keyed on the Modal being MOUNTED, not on `visible` (review R1-m1): a pick
-	 *  closes the sheet while its focused field keeps the keyboard up, and the
-	 *  Modal stays mounted through the exit. Dropping the frame at `visible=false`
-	 *  pulled the surface down behind the still-open keyboard for the whole exit;
-	 *  holding it until the exit lands lets the sheet leave from where it was. */
-	const keyboardLive = visible || exiting;
 	useEffect(() => {
-		if (!keyboardLive) return;
-		const unsubscribe = subscribeKeyboardFrame((frame) => {
+		if (!visible) return;
+		const apply = (frame: KeyboardFrame) => {
+			const applied = appliedKeyboard.current;
+			if (
+				applied.visible === frame.visible &&
+				applied.overlap === frame.overlap &&
+				applied.duration === frame.duration
+			)
+				return;
+			appliedKeyboard.current = frame;
 			if (!reduceMotion && Platform.OS !== "web") {
 				LayoutAnimation.configureNext({
 					duration: frame.duration,
@@ -505,14 +526,12 @@ export const Sheet = ({
 				});
 			}
 			setKeyboard(frame);
-		});
-		/* A sheet opened over an already-open keyboard starts above it. */
-		setKeyboard(keyboardFrameNow());
-		return () => {
-			unsubscribe();
-			setKeyboard(KEYBOARD_HIDDEN);
 		};
-	}, [keyboardLive, reduceMotion]);
+		const unsubscribe = subscribeKeyboardFrame(apply);
+		/* A sheet opened over an already-open keyboard starts above it. */
+		apply(keyboardFrameNow());
+		return unsubscribe;
+	}, [visible, reduceMotion]);
 	const keyboardLift = keyboard.visible
 		? sheetKeyboardLift({
 				overlap: keyboard.overlap,
@@ -696,12 +715,25 @@ export const Sheet = ({
 		setResizeSize(opening);
 	}, [resizable, contentHeight, resizeKey, resizeSizes.medium]);
 	useEffect(() => {
+		/* A fixed sheet never reads this shared value. Writing it on every keyboard
+		 * frame still notifies its consumers (and wakes the UI runtime) during the
+		 * sheet's own open/close animation. */
+		if (!resizable) return;
 		keyboardUp.value = keyboard.visible;
-	}, [keyboard.visible, keyboardUp]);
+	}, [keyboard.visible, keyboardUp, resizable]);
+	/* The keyboard's own animation is the clock for this height. While it is up
+	 * (or has just gone) `restingBodyHeight` is the keyboard's body ceiling; a
+	 * spring here fought the native animation frame by frame and kept settling
+	 * after didHide — the laggy tail the reader sees after Send or a team pick.
+	 * Ride the overlap frames the store already delivers, and time the one
+	 * settle after didHide by the keyboard's own duration. */
+	const keyboardWasVisible = useRef(keyboard.visible);
 	useEffect(() => {
 		if (!resizable) return;
 		resizeMin.value = resizeSizes.medium;
 		resizeMax.value = resizeSizes.large;
+		const wasKeyboardUp = keyboardWasVisible.current;
+		keyboardWasVisible.current = keyboard.visible;
 		/* Mid-drag the finger owns the height: a measurement or a keyboard frame
 		 *  landing between begin and end would otherwise jump the sheet under it. */
 		if (resizeDragging.value) return;
@@ -714,6 +746,23 @@ export const Sheet = ({
 		if (springingTo !== null && Math.abs(springingTo - restingBodyHeight) < 0.5)
 			return;
 		if (Math.abs(resizeBody.value - restingBodyHeight) < 0.5) return;
+		if (keyboard.visible !== wasKeyboardUp) {
+			/* A keyboard SHOW/HIDE is ONE transition: time the body by the
+			 * keyboard's own duration on the same curve the layout animation
+			 * uses. The old spring re-targeted on every overlap frame and then
+			 * sprang again after didHide (a tail that outlived the keyboard). */
+			resizeBody.value = withTiming(restingBodyHeight, {
+				duration: reduceMotion ? 120 : keyboard.duration,
+			});
+			return;
+		}
+		if (keyboard.visible) {
+			/* Same visibility, overlap moved (an interactive dismissal drag): the
+			 * latest frame IS the animation. Follow it directly instead of
+			 * restarting a spring per frame. */
+			resizeBody.value = restingBodyHeight;
+			return;
+		}
 		resizeBody.value = reduceMotion
 			? withTiming(restingBodyHeight, { duration: 120 })
 			: withSpring(restingBodyHeight, { damping: 28, stiffness: 300 });
@@ -727,6 +776,8 @@ export const Sheet = ({
 		resizeMin,
 		resizeMax,
 		resizeDragging,
+		keyboard.visible,
+		keyboard.duration,
 	]);
 	const resizePan = Gesture.Pan()
 		/* 8 pt of vertical travel starts it and 20 pt sideways cancels it, so a
@@ -1661,8 +1712,10 @@ export const Sheet = ({
 										onContentSizeChange={(_width, height) => {
 											scrollFacts.current.contentH = height;
 											/* The opening size and the content hug are decided from
-											 *  this measurement (the resize block above). */
-											setContentHeight(height);
+											 *  this measurement (the resize block above) — only a
+											 *  RESIZABLE sheet consumes it, so a fixed sheet must not
+											 *  re-render on every content height it reports. */
+											if (resizable) setContentHeight(height);
 											syncBodyCue();
 										}}
 										onScroll={(event) => {

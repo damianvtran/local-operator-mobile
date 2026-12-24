@@ -1,5 +1,11 @@
 import { useIsFocused } from "expo-router";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import {
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { useStore } from "zustand";
 
 import type { PendingAsk } from "@/contracts";
@@ -107,10 +113,27 @@ export const useAsksSheet = ({
 		else openAt(taken.askId);
 	}, [request, sessionId, screenFocused, answerable, open, openAt]);
 
+	/* A session frame re-parses the projection, so the SAME asks arrive as a
+	 * fresh array every frame. This hook feeds a memoised sheet: equal content
+	 * must keep its identity or every streamed frame re-renders the whole queue.
+	 * The JSON key is the value comparison (the rows are a small wire shape);
+	 * unlike a shallow compare it still sees a changed answer inside a row. */
+	const rawFrameRows = visible ? (entry.projection?.asks ?? null) : null;
+	const frameRowsKey =
+		rawFrameRows === null ? null : JSON.stringify(rawFrameRows);
+	const frameCache = useRef<{
+		key: string | null;
+		rows: PendingAsk[] | null;
+	}>({ key: null, rows: null });
+	if (frameCache.current.key !== frameRowsKey) {
+		frameCache.current = { key: frameRowsKey, rows: rawFrameRows };
+	}
+	const frameRows = frameCache.current.rows;
+
 	return {
 		visible,
 		initialOpenAsk: visible ? pinned : null,
-		frameRows: visible ? (entry.projection?.asks ?? null) : null,
+		frameRows,
 		open,
 		openAt,
 		close,
