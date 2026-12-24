@@ -12,16 +12,19 @@
  * `[panel-bench]` JSON lines; the variant arm also gates its reductions (the
  * baseline arm runs with PANEL_BENCH_BASELINE=1 and only measures).
  */
-import { act, Profiler, type ReactNode } from "react";
+import { act, Profiler, type ReactNode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /* The baseline arm measures the old tree but must not enforce the NEW counts. */
 const baseline = process.env.PANEL_BENCH_BASELINE === "1";
 
-import type { IdentityRoster } from "@/features/home/start-targets";
+import type {
+	IdentityRoster,
+	StartTarget,
+} from "@/features/home/start-targets";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
-import { CONTROL } from "@/ui/a11y";
+import { CONTROL, homeIdentityRowId } from "@/ui/a11y";
 
 const host = vi.hoisted(() => ({
 	commits: 0,
@@ -29,6 +32,11 @@ const host = vi.hoisted(() => ({
 	pressables: 0,
 	inputs: new Map<string, Record<string, unknown>>(),
 	sheetRenders: 0,
+	/** The fake Sheet normally hides its children when `visible` is false. A
+	 *  closing Sheet's native Modal still paints through the exit, so this lets
+	 *  the close-transition test keep that surface on screen. */
+	showHidden: false,
+	sheetOnHidden: null as null | (() => void),
 }));
 
 vi.mock("react-native", async () => {
@@ -79,9 +87,11 @@ vi.mock("@/ui/components/sheet", async () => {
 			visible?: boolean;
 			children?: ReactNode;
 			pinned?: ReactNode;
+			onHidden?: () => void;
 		}) => {
 			host.sheetRenders += 1;
-			if (props.visible === false) return null;
+			host.sheetOnHidden = props.onHidden ?? null;
+			if (props.visible === false && !host.showHidden) return null;
 			return React.createElement(
 				React.Fragment,
 				null,
@@ -98,9 +108,11 @@ vi.mock("@/ui/components", async () => {
 			visible?: boolean;
 			children?: ReactNode;
 			pinned?: ReactNode;
+			onHidden?: () => void;
 		}) => {
 			host.sheetRenders += 1;
-			if (props.visible === false) return null;
+			host.sheetOnHidden = props.onHidden ?? null;
+			if (props.visible === false && !host.showHidden) return null;
 			return React.createElement(
 				React.Fragment,
 				null,
@@ -180,6 +192,8 @@ const reset = () => {
 	host.commitMs = 0;
 	host.pressables = 0;
 	host.sheetRenders = 0;
+	host.showHidden = false;
+	host.sheetOnHidden = null;
 };
 
 beforeEach(() => {
@@ -295,5 +309,70 @@ describe("identity picker bench", () => {
 			commits: host.commits,
 			pressableRenders: host.pressables,
 		});
+	});
+
+	it("bench: a team pick keeps the filtered list through the exit", async () => {
+		function ClosingHost() {
+			const [view, setView] = useState<{
+				visible: boolean;
+				chosen: StartTarget | null;
+				recents: StartTarget[];
+			}>({ visible: true, chosen: null, recents: [] });
+			return (
+				<IdentityPicker
+					visible={view.visible}
+					onClose={() => setView((held) => ({ ...held, visible: false }))}
+					supported
+					roster={ROSTER}
+					loading={false}
+					failure={null}
+					onRetry={() => {}}
+					retrying={false}
+					recents={view.recents}
+					chosen={view.chosen}
+					editable
+					onPick={(next) =>
+						setView({
+							visible: false,
+							chosen: next,
+							recents: next === null ? [] : [next],
+						})
+					}
+					returnFocusTestID={[
+						CONTROL.composerContext,
+						CONTROL.homeIdentityPill,
+					]}
+				/>
+			);
+		}
+
+		await act(async () => root.render(<ClosingHost />));
+		const search = host.inputs.get(CONTROL.homeIdentitySearch);
+		if (typeof search?.onChangeText !== "function")
+			throw new Error("no identity search field");
+		await act(async () =>
+			(search.onChangeText as (text: string) => void)("team-1"),
+		);
+		const row = host.inputs.get(homeIdentityRowId("team", "team-1", "main"));
+		if (typeof row?.onPress !== "function")
+			throw new Error("no matching team row");
+
+		reset();
+		/* Let the fake Sheet render what the native Modal paints during its exit. */
+		host.showHidden = true;
+		await act(async () => (row.onPress as () => void)());
+		report("identity.pick-exit", { pressableRenders: host.pressables });
+		/* The row pick commits a new recency/chosen state and closes the sheet.
+		 * During its exit the reader must still see the list they tapped — not the
+		 * unfiltered roster and not a moved Recent band. */
+		if (!baseline) {
+			expect(host.pressables).toBeLessThanOrEqual(1);
+			expect(host.inputs.get(CONTROL.homeIdentitySearch)?.value).toBe("team-1");
+		}
+
+		await act(async () => host.sheetOnHidden?.());
+		if (!baseline) {
+			expect(host.inputs.get(CONTROL.homeIdentitySearch)?.value).toBe("");
+		}
 	});
 });

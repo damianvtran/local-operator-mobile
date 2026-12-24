@@ -430,9 +430,20 @@ export const Sheet = ({
 	 *  gate, so a sheet handing off to another in one press is ONE tick (R4). */
 	const wasVisible = useRef(visible);
 	useEffect(() => {
-		if (wasVisible.current !== visible) sheetTransitionTick();
+		if (wasVisible.current !== visible) {
+			sheetTransitionTick();
+			/* A closing sheet is still mounted for its exit, so its focused field —
+			 * and the keyboard — would otherwise stay up until `useModalExit` lets
+			 * the Modal go. Start the platform dismissal with the close, not one
+			 * animation later: the native slide and the keyboard hide overlap.
+			 * This component's keyboard-frame subscription unsubscribes on the same
+			 * render (all effect cleanups run before effect setups), so the frames
+			 * this dismissal reports cannot re-lay-out the sheet that is leaving. */
+			if (wasVisible.current && !visible && keyboard.visible)
+				Keyboard.dismiss();
+		}
 		wasVisible.current = visible;
-	}, [visible]);
+	}, [visible, keyboard.visible]);
 
 	useEffect(() => {
 		/* Closed: `useModalExit` above owns the values (animated or reset). */
@@ -504,7 +515,12 @@ export const Sheet = ({
 	 */
 	useEffect(() => {
 		if (!visible) return;
+		/* A frame can still arrive between the close commit and this effect's
+		 * cleanup. `subscribeKeyboardFrame` is gone a moment later, but the stale
+		 * closure would otherwise lay the sheet out again while it is leaving. */
+		let listening = true;
 		const apply = (frame: KeyboardFrame) => {
+			if (!listening) return;
 			const applied = appliedKeyboard.current;
 			if (
 				applied.visible === frame.visible &&
@@ -530,7 +546,10 @@ export const Sheet = ({
 		const unsubscribe = subscribeKeyboardFrame(apply);
 		/* A sheet opened over an already-open keyboard starts above it. */
 		apply(keyboardFrameNow());
-		return unsubscribe;
+		return () => {
+			listening = false;
+			unsubscribe();
+		};
 	}, [visible, reduceMotion]);
 	const keyboardLift = keyboard.visible
 		? sheetKeyboardLift({

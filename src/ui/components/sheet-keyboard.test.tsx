@@ -154,6 +154,7 @@ vi.mock("react-native", async () => {
 			},
 			Types: { keyboard: "keyboard", easeInEaseOut: "easeInEaseOut" },
 		},
+		Keyboard: { dismiss: () => {} },
 		Modal: (p: { visible: boolean; children?: ReactNode }) =>
 			p.visible ? React.createElement(React.Fragment, null, p.children) : null,
 		Platform: {
@@ -844,6 +845,25 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, su
 		expect(bodyMinHeight()).toBe(before.min);
 		expect(bodyMaxHeight()).toBe(before.max);
 		expect(spacerHeight()).toBe(KEYBOARD);
+	});
+
+	it("keeps the search and its results through the closing exit", async () => {
+		await mountPicker(() => {});
+		const search = node(CONTROL.homeModelSearch);
+		await act(() =>
+			(search?.props.onChangeText as (q: string) => void)?.("m-1"),
+		);
+		const filtered = rowCount();
+		expect(filtered).toBeLessThan(MODELS.length);
+		expect(filtered).toBeGreaterThan(0);
+
+		/* The Sheet is mid-exit: its Modal still paints the last visit. */
+		host.exiting = true;
+		await mountPicker(() => {}, { visible: false });
+		expect(rowCount()).toBe(filtered);
+		expect(node(CONTROL.homeModelSearch)?.props.value).toBe("m-1");
+		host.exiting = false;
+		await mountPicker(() => {}, { visible: false });
 	});
 
 	it("picks a model row in one tap with the keyboard up", async () => {

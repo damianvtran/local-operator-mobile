@@ -239,7 +239,7 @@ describe("createTransitionTick", () => {
 			'const sheetTransitionTick = createTransitionTick(() => haptic("selection"));',
 		);
 		expect(SHEET).toContain(
-			"if (wasVisible.current !== visible) sheetTransitionTick();",
+			"if (wasVisible.current !== visible) { sheetTransitionTick();",
 		);
 		/* TWO, and each is named by its own call site, so a SWAP fails as well as a
 		 *  third: the transition gate above (one tick per visible change) and the

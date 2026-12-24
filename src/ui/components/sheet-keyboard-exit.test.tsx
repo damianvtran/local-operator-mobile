@@ -38,6 +38,10 @@ const host = vi.hoisted(() => ({
 	/** The pending completion of `Animated.parallel(...).start(done)` — the exit
 	 *  animation. Fired by the test to let the modal really go. */
 	exitDone: null as null | (() => void),
+	/** `Keyboard.dismiss()` calls made by the sheet's close transition. */
+	dismissed: 0,
+	/** Keyboard listeners still attached at the first dismissal (must be 0). */
+	dismissedWhileListening: -1,
 }));
 
 /** #216's keyboard store, controllable. */
@@ -123,6 +127,13 @@ vi.mock("react-native", async () => {
 			configureNext: () => {},
 			Types: { keyboard: "keyboard", easeInEaseOut: "easeInEaseOut" },
 		},
+		Keyboard: {
+			dismiss: () => {
+				if (host.dismissed === 0)
+					host.dismissedWhileListening = store.listeners.size;
+				host.dismissed += 1;
+			},
+		},
 		Modal: (p: { visible: boolean; children?: ReactNode }) =>
 			p.visible ? React.createElement(React.Fragment, null, p.children) : null,
 		Platform: {
@@ -204,6 +215,8 @@ let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
 	host.nodes.clear();
 	host.exitDone = null;
+	host.dismissed = 0;
+	host.dismissedWhileListening = -1;
 	store.current = store.hidden;
 	store.listeners.clear();
 	dom = installDomShim();
@@ -284,5 +297,25 @@ describe("Sheet: the keyboard frame through a close (real useModalExit)", () => 
 		dom.dispose();
 		dom = installDomShim();
 		root = createRoot(dom.container as Element);
+	});
+
+	it("starts the keyboard hide with the close, not after the exit", async () => {
+		await render(true);
+		await act(async () =>
+			store.emit({ visible: true, overlap: 336, duration: 250 }),
+		);
+		expect(host.dismissed).toBe(0);
+
+		await render(false);
+		/* The exit still owns the Modal for another 120 ms. The keyboard need not
+		 * wait for it: put it down with the close so both transitions overlap. */
+		expect(host.dismissed).toBe(1);
+		/* The close already stopped listening, so the hide's frames cannot animate
+		 * the sheet that is leaving. */
+		expect(host.dismissedWhileListening).toBe(0);
+		expect(host.exitDone).not.toBeNull();
+
+		await act(async () => host.exitDone?.());
+		expect(host.dismissed).toBe(1);
 	});
 });

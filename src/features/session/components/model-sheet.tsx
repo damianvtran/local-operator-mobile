@@ -590,9 +590,6 @@ export const ModelSheet = memo(function ModelSheet({
 	useEffect(() => {
 		if (visible) setBodyMounted(true);
 	}, [visible]);
-	useEffect(() => {
-		if (!visible) setQuery("");
-	}, [visible]);
 	const composedDir = useComposedDir();
 
 	const recents = useModelRecents();
@@ -630,10 +627,15 @@ export const ModelSheet = memo(function ModelSheet({
 	const onCloseRef = useRef(onClose);
 	onCloseRef.current = onClose;
 	const close = useCallback(() => {
-		setQuery("");
 		onCloseRef.current();
 	}, []);
-	const hideBody = useCallback(() => setBodyMounted(false), []);
+	/* The search clears after the exit, not in the close commit: doing it while
+	 * the virtualised list is still on screen rebuilt it unfiltered (all rows
+	 * beneath a closing surface) for the one frame the reader can still see. */
+	const hideBody = useCallback(() => {
+		setBodyMounted(false);
+		setQuery("");
+	}, []);
 
 	const keyExtractor = useCallback((item: ModelEntry) => item.selector, []);
 	const renderSectionHeader = useCallback(
