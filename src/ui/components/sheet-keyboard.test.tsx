@@ -52,10 +52,14 @@ const host = vi.hoisted(() => ({
 	/* Every ScrollView's latest props, keyed or not (the slash sheet's nested
 	 *  list has no testID). */
 	scrollViews: [] as Record<string, unknown>[],
-	/* The virtualised model list's latest props (the SectionList has no testID). */
+	/* The virtualised model list's latest props (keyed by SURFACE.modelList). */
 	sectionList: {} as Record<string, unknown>,
 	/* Selectors handed to the frecency ledger by a pick. */
 	remembered: [] as string[],
+	/* The in-memory recents ledger the picker reads (`useModelRecents`). */
+	recents: [] as { selector: string; count: number; lastUsedAt: number }[],
+	/* The window the sheet measures its detent cap against. */
+	window: { width: 390, height: 844 },
 }));
 
 /** #216's keyboard store, controllable: same exports, same contract. */
@@ -170,6 +174,7 @@ vi.mock("react-native", async () => {
 			host.sectionList = props;
 			const sections =
 				(props.sections as {
+					kind?: string;
 					title: string;
 					data: unknown[];
 				}[]) ?? [];
@@ -184,15 +189,22 @@ vi.mock("react-native", async () => {
 			const keyExtractor = props.keyExtractor as
 				| ((item: unknown, index: number) => string)
 				| undefined;
+			const slot = (value: unknown): ReactNode => {
+				if (value === null || value === undefined) return null;
+				if (typeof value === "function")
+					return React.createElement(value as () => ReactNode);
+				return value as ReactNode;
+			};
 			const Renderer = recorder("SectionList");
 			return React.createElement(
 				Renderer,
 				props,
-				...sections.flatMap((section) => [
+				slot(props.ListHeaderComponent),
+				...sections.flatMap((section, si) => [
 					renderSectionHeader
 						? React.createElement(
 								React.Fragment,
-								{ key: `h-${section.title}` },
+								{ key: `h-${si}-${section.title}` },
 								renderSectionHeader({ section }),
 							)
 						: null,
@@ -204,9 +216,10 @@ vi.mock("react-native", async () => {
 						),
 					),
 				]),
+				slot(props.ListFooterComponent),
 			);
 		},
-		useWindowDimensions: () => WINDOW,
+		useWindowDimensions: () => host.window,
 	};
 });
 vi.mock("react-native-safe-area-context", () => ({
@@ -271,27 +284,40 @@ vi.mock("@/ui/components/input", async () => {
 /* Leaves the picker draws that this contract does not read. The barrel is
  *  narrowed to `Sheet` because it re-exports every kit component (and with
  *  them reanimated's native worklets, which do not load in Node). */
-vi.mock("@/ui/components/alert", () => ({ Alert: () => null }));
+vi.mock("@/ui/components/alert", async () => {
+	const React = await import("react");
+	return {
+		Alert: (props: { children?: ReactNode }) =>
+			React.createElement("span", { "data-alert": "error" }, props.children),
+	};
+});
 vi.mock("@/ui/components/badge", () => ({ Badge: () => null }));
 vi.mock("@/ui/components/button", () => ({ Button: () => null }));
 vi.mock("@/ui/components", async () => ({
 	Sheet: (await import("./sheet")).Sheet,
 }));
 /* The recents ledger reaches device storage; its arithmetic is covered by
- *  `model-recents.test.ts`, and this harness only needs a stable empty ledger. */
-vi.mock("@/features/session/model-recents", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@/features/session/model-recents")
-	>()),
-	rememberModelSelection: async (selector: string) => {
-		host.remembered.push(selector);
-	},
-	useModelRecents: () => [],
-}));
+ *  `model-recents.test.ts`, so this harness keeps the ledger in memory and
+ *  re-ranks it with the REAL `recordModelUse` on a pick. */
+vi.mock("@/features/session/model-recents", async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import("@/features/session/model-recents")>();
+	return {
+		...actual,
+		rememberModelSelection: async (selector: string) => {
+			host.remembered.push(selector);
+			host.recents = actual.recordModelUse(host.recents, selector, Date.now());
+		},
+		useModelRecents: () => host.recents,
+	};
+});
 
 const { Sheet } = await import("./sheet");
 const { SURFACE, CONTROL } = await import("@/ui/a11y");
 const { RunSettingsPicker } = await import("@/features/home/home-pickers");
+const { SessionRunSettingsSheet } = await import(
+	"@/features/session/components/model-sheet"
+);
 const { modelOptionId } = await import("@/ui/a11y");
 const { MODEL_SEARCH_THRESHOLD } = await import(
 	"@/features/home/picker-search-threshold"
@@ -309,6 +335,12 @@ const bodyPadding = () =>
 	)?.paddingBottom ??
 	(
 		node(SURFACE.sheetBody)?.props.style as
+			| { paddingBottom?: number }
+			| undefined
+	)?.paddingBottom ??
+	/** List-mode body: the gutter moved into the SectionList's content container. */
+	(
+		host.sectionList.contentContainerStyle as
 			| { paddingBottom?: number }
 			| undefined
 	)?.paddingBottom;
@@ -367,6 +399,8 @@ beforeEach(() => {
 	host.scrollViews = [];
 	host.sectionList = {};
 	host.remembered = [];
+	host.recents = [];
+	host.window = { width: 390, height: 844 };
 	store.current = store.hidden;
 	dom = installDomShim();
 	root = createRoot(dom.container as Element);
@@ -584,13 +618,23 @@ const ROWS = MODELS.map((model) => ({
 	isDefault: false,
 })) as unknown as HomeModelRow[];
 
-/* #335's rule survives the virtualised list: effort leads, and the model search
- *  is pinned under the title (above the body) whenever the catalogue is long
- *  enough to earn one — so it stays above the keyboard for the whole visit. */
-describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, #335)", () => {
+/* Supersedes #335's scroll-reveal rule: effort leads, and the model search is
+ *  pinned under the title (above the body) from the FIRST FRAME whenever the
+ *  catalogue is long enough to earn one — so it stays above the keyboard for
+ *  the whole visit. The whole body is ONE virtualised SectionList whose header
+ *  carries the summary, error, effort rungs and model heading. */
+describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, supersedes #335)", () => {
 	const mountPicker = async (
 		onPick: (m: ModelEntry | null) => void,
-		{ visible = true, models = MODELS } = {},
+		{
+			visible = true,
+			models = MODELS,
+			error = null,
+		}: {
+			visible?: boolean;
+			models?: ModelEntry[];
+			error?: string | null;
+		} = {},
 	) =>
 		act(async () =>
 			root.render(
@@ -599,6 +643,7 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, #3
 					onClose={() => {}}
 					editable
 					summary="Model 0"
+					error={error}
 					model={{
 						models,
 						rows: ROWS.slice(0, models.length),
@@ -622,17 +667,52 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, #3
 		[...host.nodes.keys()].filter((k) =>
 			MODELS.some((m) => modelOptionId(m.model_id) === k),
 		).length;
+	const listSections = () =>
+		(host.sectionList.sections as
+			| { kind?: string; data: ModelEntry[] }[]
+			| undefined) ?? [];
+	const recentsOrder = () =>
+		(
+			listSections().find((section) => section.kind === "recents")?.data ?? []
+		).map((model) => model.selector);
+	/** The height the virtualised list can show: the capped body minus any
+	 *  outer padding (the bottom gutter now lives inside the list content). */
+	const listViewport = () => {
+		const style = node(SURFACE.sheetBody)?.props.style as
+			| { minHeight?: number; maxHeight?: number; paddingBottom?: number }
+			| undefined;
+		const height = style?.minHeight ?? style?.maxHeight ?? 0;
+		return height - (style?.paddingBottom ?? 0);
+	};
+	const pressRow = async (modelId: string) => {
+		const entry = node(modelOptionId(modelId));
+		expect(entry, `row ${modelId} is rendered`).toBeDefined();
+		const onPress = entry?.props.onPress as () => void;
+		await act(async () => {
+			onPress();
+		});
+	};
 
-	it("leads with the effort rungs and pins the search above the list", async () => {
+	it("pins the search from the first frame and keeps the header in the list (supersedes #335)", async () => {
 		await mountPicker(() => {});
 		const search = node(CONTROL.homeModelSearch);
 		expect(search).toBeDefined();
 		expect(search?.path).toContain(SURFACE.sheetPinned);
 		expect(search?.path).not.toContain(SURFACE.sheetBody);
-		// Effort, then the models: the rungs are above the list in the body.
-		expect(node(CONTROL.homeEffortPicker)?.path).toContain(SURFACE.sheetBody);
+		/* No measurement or scroll has happened: the first frame is already pinned. */
+		expect(host.scrollViews).toEqual([]);
+		/* Summary, effort and model heading are in the scrolling list header, not
+		 *  fixed siblings above it. */
+		expect(node(SURFACE.runSettingsHeader)?.path).toContain(SURFACE.modelList);
+		expect(node(SURFACE.runSettingsSummary)?.path).toContain(SURFACE.modelList);
+		expect(node(CONTROL.homeEffortPicker)?.path).toContain(SURFACE.modelList);
+		expect(node(CONTROL.homeModelPicker)?.path).toContain(SURFACE.modelList);
 		expect(node(CONTROL.homeModelPicker)?.path).toContain(SURFACE.sheetBody);
 		expect(rowCount()).toBe(MODELS.length);
+		/* A second visit starts pinned on its first frame too. */
+		await mountPicker(() => {}, { visible: false });
+		await mountPicker(() => {});
+		expect(node(CONTROL.homeModelSearch)?.path).toContain(SURFACE.sheetPinned);
 	});
 
 	it("never pins a search over a list short enough to see whole", async () => {
@@ -642,6 +722,87 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, #3
 		expect(node(CONTROL.homeModelSearch)).toBeUndefined();
 		expect(node(SURFACE.sheetPinned)).toBeUndefined();
 		expect(rowCount()).toBe(MODEL_SEARCH_THRESHOLD);
+	});
+
+	it("pads the first body block off the pinned search hairline (design D4)", async () => {
+		await mountPicker(() => {});
+		expect(node(SURFACE.runSettingsHeader)?.props.className).toContain("pt-3");
+		await mountPicker(() => {}, { visible: false });
+		await mountPicker(() => {}, {
+			models: MODELS.slice(0, MODEL_SEARCH_THRESHOLD),
+		});
+		expect(node(SURFACE.runSettingsHeader)?.props.className).toBeUndefined();
+	});
+
+	it("gives the model list at least two rows on a 320×568 and a 390×844 phone, with or without an error Alert (design D1/D2)", async () => {
+		const SIZES = [
+			{ name: "iphone-se", width: 320, height: 568 },
+			{ name: "iphone-15", width: 390, height: 844 },
+		] as const;
+		/* A conservative pinned-search height (label + 44 pt field + padding). */
+		const SEARCH_PINNED = 88;
+		/* Two 44 pt model rows (`min-h-11`). */
+		const TWO_ROWS = 88;
+		for (const size of SIZES) {
+			host.window = { width: size.width, height: size.height };
+			await mountPicker(() => {});
+			await layout("column", size.height);
+			await layout(SURFACE.sheetPinned, SEARCH_PINNED);
+			const plain = listViewport();
+			expect(plain, `${size.name} list viewport`).toBeGreaterThanOrEqual(
+				TWO_ROWS,
+			);
+			expect(
+				(host.sectionList.style as { flexGrow?: number } | undefined)?.flexGrow,
+				`${size.name} list fills the capped body`,
+			).toBe(1);
+			await mountPicker(() => {}, { error: "Could not change the model." });
+			await layout(SURFACE.sheetPinned, SEARCH_PINNED);
+			/* The error Alert lives in the scrolling header: the list viewport
+			 *  does not shrink (design D2 / review MAJOR 2). */
+			expect(
+				listViewport(),
+				`${size.name} error-Alert list viewport`,
+			).toBeGreaterThanOrEqual(TWO_ROWS);
+			expect(listViewport()).toBe(plain);
+			await mountPicker(() => {}, { visible: false });
+		}
+	});
+
+	it("gives the session sheet's model list two rows at 320×568 and 390×844 in normal and error states", async () => {
+		const mountSession = async (error: string | null) =>
+			act(async () =>
+				root.render(
+					<SessionRunSettingsSheet
+						visible
+						onClose={() => {}}
+						models={MODELS}
+						selectedModel={MODELS[0]?.selector ?? ""}
+						selectedEffort="low"
+						model={{ kind: "list" }}
+						effort={{ kind: "ladder", rungs: ["low", "high"] }}
+						summary="Model 0 · Low"
+						error={error}
+						onPickModel={() => {}}
+						onPickEffort={() => {}}
+					/>,
+				),
+			);
+		for (const size of [
+			{ width: 320, height: 568 },
+			{ width: 390, height: 844 },
+		] as const) {
+			host.window = { width: size.width, height: size.height };
+			await mountSession(null);
+			await layout("column", size.height);
+			await layout(SURFACE.sheetPinned, 88);
+			const plain = listViewport();
+			expect(plain).toBeGreaterThanOrEqual(88);
+			await mountSession("Could not change the model.");
+			await layout(SURFACE.sheetPinned, 88);
+			expect(listViewport()).toBeGreaterThanOrEqual(88);
+			expect(listViewport()).toBe(plain);
+		}
 	});
 
 	it("keeps the field and the body above the keyboard, spending the pinned region out of the cap", async () => {
@@ -702,8 +863,46 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, #3
 		expect(onPick).toHaveBeenCalledTimes(1);
 		const picked = MODELS.find((m) => modelOptionId(m.model_id) === row?.[0]);
 		expect(onPick).toHaveBeenCalledWith(picked);
-		/* The pick is recorded in the frecency ledger by its selector. */
+		/* The pick is recorded in the frecency ledger by its own selector. */
 		expect(host.remembered).toEqual([picked?.selector]);
+	});
+
+	it("freezes the recents order for the visit and applies a pick on reopen (review MINOR 7)", async () => {
+		const now = Date.now();
+		host.recents = [
+			{ selector: "openai/m-1", count: 1, lastUsedAt: now - 20_000 },
+			{ selector: "openai/m-5", count: 1, lastUsedAt: now - 10_000 },
+		];
+		await mountPicker(() => {});
+		expect(recentsOrder()).toEqual(["openai/m-5", "openai/m-1"]);
+		await pressRow("m-1");
+		expect(host.remembered).toEqual(["openai/m-1"]);
+		/* The ledger now ranks m-1 first, but the OPEN sheet keeps its order. */
+		expect(host.recents[0]?.selector).toBe("openai/m-1");
+		await mountPicker(() => {});
+		expect(recentsOrder()).toEqual(["openai/m-5", "openai/m-1"]);
+		/* Reopen: the new order applies. */
+		await mountPicker(() => {}, { visible: false });
+		await mountPicker(() => {});
+		expect(recentsOrder()).toEqual(["openai/m-1", "openai/m-5"]);
+	});
+
+	it("shows the pinned-region fade when the list scrolls under the search (design D1/D5)", async () => {
+		await mountPicker(() => {});
+		await layout(SURFACE.sheetPinned, PINNED);
+		expect(node(SURFACE.sheetPinnedFade)).toBeUndefined();
+		const onScroll = host.sectionList.onScroll as (e: unknown) => void;
+		await act(async () =>
+			onScroll({ nativeEvent: { contentOffset: { y: 40 } } }),
+		);
+		const fade = node(SURFACE.sheetPinnedFade)?.props.style as {
+			top?: number;
+		};
+		expect(fade?.top).toBe(TITLE_ROW + PINNED);
+		await act(async () =>
+			onScroll({ nativeEvent: { contentOffset: { y: 0 } } }),
+		);
+		expect(node(SURFACE.sheetPinnedFade)).toBeUndefined();
 	});
 
 	it("shows the no-match line when the query filters every model out", async () => {

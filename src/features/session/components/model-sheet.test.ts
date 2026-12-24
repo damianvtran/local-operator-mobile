@@ -129,21 +129,38 @@ describe("the shared picker rows (pickers round 1)", () => {
 });
 
 describe("picks reach the frecency ledger", () => {
-	it("records the session sheet's pick and the home/new-session picker's", () => {
+	it("records the session sheet's pick and the home/new-session picker's by model.selector", () => {
 		const sessionSheet = SOURCE.slice(
 			SOURCE.indexOf("export const SessionRunSettingsSheet"),
 		);
+		/* The ledger lookup keys on `ModelEntry.selector` (`model-picker-list`),
+		 *  so recording a re-derived `provider/model_id` could make a pick vanish
+		 *  from Recents (review round 1). Both hosts record `entry.selector`. */
 		expect(sessionSheet).toContain(
-			"void rememberModelSelection(selectorOf(entry))",
+			"void rememberModelSelection(entry.selector)",
 		);
+		expect(sessionSheet).not.toContain("rememberModelSelection(selectorOf(");
 		const home = readFileSync(
 			fileURLToPath(new URL("../../home/home-pickers.tsx", import.meta.url)),
 			"utf8",
 		);
 		const picker = home.slice(home.indexOf("export const RunSettingsPicker"));
-		expect(picker).toContain("void rememberModelSelection(selectorOf(entry))");
+		expect(picker).toContain("void rememberModelSelection(entry.selector)");
+		expect(picker).not.toContain("rememberModelSelection(selectorOf(");
 		/* Both hosts share the ONE virtualised list sheet. */
 		expect(sessionSheet).toContain("<ModelSheet");
 		expect(picker).toContain("<ModelSheet");
+	});
+});
+
+describe("the model list is the one scroller (review round 1 D1/D2)", () => {
+	it("puts the fixed siblings in the SectionList header and drops the scroll-reveal search", () => {
+		expect(SOURCE).toContain("ListHeaderComponent={header}");
+		expect(SOURCE).toContain("ListFooterComponent={footer}");
+		expect(SOURCE).toContain("flexGrow: 1, flexShrink: 1, minHeight: 0");
+		/* #335's scroll-reveal path and its Sheet callback are retired: the
+		 *  search is pinned from the first frame by the Sheet's `pinned` slot. */
+		expect(SOURCE).not.toContain("modelSearchReached");
+		expect(SOURCE).not.toContain("onBodyScroll");
 	});
 });

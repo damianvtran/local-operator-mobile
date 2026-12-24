@@ -1409,10 +1409,16 @@ export const SURFACE = {
 	 *  (issue #325). `modelSheet` and `effortSheet` now name its two sections, so
 	 *  a flow that asked for "the model sheet" still finds the model list. */
 	runSettingsSheet: "run-settings-sheet",
+	/** The virtualised model list that IS the run-settings sheet's body. */
+	modelList: "run-settings-model-list",
 	/** The sheet's current-value line ("Opus 5 · High") and the compact rung
 	 *  group: both lead the sheet, so effort is visible when it opens (design
 	 *  round 1, D1). */
 	runSettingsSummary: "run-settings-summary",
+	/** The scrolling header block inside the list body (summary, error, preface,
+	 *  effort section and model heading): padded below the pinned search hairline
+	 *  and scrolled with the rows. */
+	runSettingsHeader: "run-settings-header",
 	effortRungs: "effort-rungs",
 	modelSheet: "model-sheet",
 	effortSheet: "effort-sheet",

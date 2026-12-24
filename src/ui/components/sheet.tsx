@@ -249,17 +249,6 @@ export type SheetProps = {
 	 * (TestFlight 1295).
 	 */
 	pinned?: React.ReactNode;
-	/**
-	 * The body's three scroll facts — offset, viewport and content height — on
-	 * every change. For a sheet whose `pinned` region depends on where the reader
-	 * is: the run-settings sheet pins its model search only once the reader has
-	 * scrolled past the effort rungs to the models (#335).
-	 */
-	onBodyScroll?: (facts: {
-		y: number;
-		viewport: number;
-		content: number;
-	}) => void;
 	/** How many lines the title may wrap to. ONE by default (the app's
 	 *  truncation idiom, below); a sheet whose title IS its state — the session
 	 *  health sheet's "Not answering" — passes 2, because an ellipsis there cuts
@@ -326,8 +315,11 @@ export type SheetProps = {
 	 * IS a virtualised list (a `SectionList` of models): a VirtualizedList nested
 	 * in the sheet's ScrollView loses its windowing and warns, so list mode
 	 * renders the children in a plain View with the same height cap and leaves
-	 * scrolling to them. The default path is unchanged for every existing sheet;
-	 * the cut-edge fades and scroll-reveal belong to the scroll path only.
+	 * scrolling to them. The list IS the capped body: it must fill it (flexGrow),
+	 * not sit under fixed siblings that can squeeze it to nothing. The body
+	 * content carries its own bottom gutter (see `SheetBodyScroll`
+	 * `contentBottomPadding`) and reports scroll facts through the context's
+	 * `reportBodyScroll`, so the pinned-region fade still works over a list.
 	 */
 	scroll?: boolean;
 };
@@ -346,7 +338,6 @@ export const Sheet = ({
 	children,
 	footer,
 	pinned,
-	onBodyScroll,
 	titleLines = 1,
 	closeDisabled = false,
 	titleDir,
@@ -831,6 +822,12 @@ export const Sheet = ({
 	 *  animation after the sheet had already ridden down with the keyboard. */
 	const bottomInset =
 		keyboard.visible && keyboard.overlap > 0 ? 0 : insets.bottom;
+	/* What the body content must clear at the bottom: 24 pt plus the safe-area
+	 *  inset, or 16 pt under a pinned footer. The scrolling body spends it on its
+	 *  `contentContainerStyle`; a list-owned body reads it from the sheet body
+	 *  context and puts it in its own content container (a padding on the plain
+	 *  list-mode View would be a fixed blank band under the list). */
+	const contentBottomPadding = footer === undefined ? 24 + bottomInset : 16;
 	/* The body's scroll facts collapse to ONE boolean ("there is more below"):
 	 * the raw numbers live in a ref because a state update per scroll tick would
 	 * re-render the sheet's whole subtree to move a gradient; `syncBodyCue` is
@@ -1003,9 +1000,41 @@ export const Sheet = ({
 		},
 		[],
 	);
+	/* `syncBodyCue` is defined below with the cue state; the ref lets a
+	 *  list-owned body's scroll report call the latest closure without rebuilding
+	 *  the context value on every render. */
+	const syncBodyCueRef = useRef<() => void>(() => {});
+	const reportBodyScroll = useCallback(
+		(facts: { y?: number; viewport?: number; content?: number }) => {
+			if (facts.y !== undefined) {
+				scrollFacts.current.y = facts.y;
+				for (const listener of scrollListeners.current) listener(facts.y);
+			}
+			if (facts.viewport !== undefined)
+				scrollFacts.current.viewportH = facts.viewport;
+			if (facts.content !== undefined)
+				scrollFacts.current.contentH = facts.content;
+			syncBodyCueRef.current();
+		},
+		[],
+	);
 	const bodyScroll = useMemo(
-		() => ({ revealField, scrollToBlock, subscribeScroll, blockTop }),
-		[revealField, scrollToBlock, subscribeScroll, blockTop],
+		() => ({
+			revealField,
+			scrollToBlock,
+			subscribeScroll,
+			blockTop,
+			reportBodyScroll,
+			contentBottomPadding,
+		}),
+		[
+			revealField,
+			scrollToBlock,
+			subscribeScroll,
+			blockTop,
+			reportBodyScroll,
+			contentBottomPadding,
+		],
 	);
 	/* A KEYBOARD THAT GOES AWAY CANCELS THE PENDING RE-REVEAL: the second pass
 	 *  exists for the keyboard's own move, and a field the reader has left must
@@ -1044,8 +1073,8 @@ export const Sheet = ({
 			viewportH > 0 && contentH > viewportH + 1 && y + viewportH < contentH - 2,
 		);
 		setTopCue(y > 1);
-		onBodyScroll?.({ y, viewport: viewportH, content: contentH });
 	};
+	syncBodyCueRef.current = syncBodyCue;
 	const fadeId = useRef("");
 	if (fadeId.current === "") {
 		sheetFadeSeq += 1;
@@ -1067,9 +1096,9 @@ export const Sheet = ({
 	const shown = (visible || exiting) && !covered;
 	/* The Modal unmounts the body while hidden, so the next visit starts at
 	 *  offset 0 — and a fresh ScrollView reports its size, never a scroll. Facts
-	 *  kept from the last visit would reach `onBodyScroll` (and the bottom fade)
-	 *  with that visit's offset: the run-settings sheet pinned its search at
-	 *  open and the reveal scrolled to the old models (#335, review R6-1). */
+	 *  kept from the last visit would reach the cut-edge cue (and the bottom
+	 *  fade) with that visit's offset: the run-settings sheet pinned its search
+	 *  at open and the reveal scrolled to the old models (#335, review R6-1). */
 	useEffect(() => {
 		if (shown) return;
 		scrollFacts.current = { contentH: 0, viewportH: 0, y: 0 };
@@ -1606,8 +1635,7 @@ export const Sheet = ({
 										 *  so the body keeps only the gutters — double-spending it would leave a
 										 *  dead band between the last field and the action. */
 										contentContainerStyle={{
-											paddingBottom:
-												footer === undefined ? 24 + bottomInset : 16,
+											paddingBottom: contentBottomPadding,
 										}}
 										/* The three readings the cut-edge fade is earned from (its own
 										 *  comment on `syncBodyCue`): the viewport, the content, and the scroll
@@ -1663,11 +1691,13 @@ export const Sheet = ({
 									<View
 										testID={SURFACE.sheetBody}
 										className="px-4"
-										/* `px-4` mirrors the scroll path's contentContainerClassName and
-										 *  the bottom padding its contentContainerStyle carried (pb-6 plus
-										 *  the home-indicator inset; 16 under a pinned footer). The height
-										 *  cap is the SAME one the scrolling body gets, held at `pinned` so
-										 *  a narrowing result list does not move the pinned search field. */
+										/* `px-4` mirrors the scroll path's contentContainerClassName. The height
+										 *  cap is the SAME one the scrolling body gets, held at `pinned` so a
+										 *  narrowing result list does not move the pinned search field. No
+										 *  paddingBottom here: a list-owned body puts the bottom gutter inside
+										 *  its own content container (the scroll path's content padding), so the
+										 *  last row can scroll clear instead of a fixed blank band sitting under
+										 *  the list. */
 										style={{
 											...(maxContentHeight === undefined
 												? null
@@ -1678,8 +1708,6 @@ export const Sheet = ({
 															minHeight: maxContentHeight,
 														}),
 											flexShrink: 1,
-											paddingBottom:
-												footer === undefined ? 24 + bottomInset : 16,
 										}}
 									>
 										{bodyChildren}

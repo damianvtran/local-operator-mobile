@@ -344,40 +344,6 @@ export const sessionFolderControl = (
 };
 
 /**
- * Whether the reader has reached the run-settings sheet's model list, so its
- * search may be pinned (#335, maintainer's ruling 2026-11-24). Effort leads the
- * sheet, so a search pinned from the start would sit above the rungs; pinned
- * at all, it keeps #343's fix (the field stays above the keyboard, TestFlight
- * 1295). Reached once the reader has scrolled and the models' heading is at the
- * top of the body, or the body is at its end when it is too short to bring the
- * heading up. A body that does not scroll already shows the models, so the
- * search is there from the start (design round 4, D3). Nothing is decided
- * before the body and the section are measured: an unmeasured first frame must
- * not pin a field at the top.
- *
- * The slack is the Sheet's own for the same facts (`syncBodyCue`): a body
- * scrolls when its content exceeds the viewport by more than 1 pt, and is at
- * its end within 2 pt. The end offset is converted from device pixels and the
- * end is a difference of two measured heights, so the last scroll event can
- * land a fraction short (round 5, R5-2).
- */
-export const modelSearchReached = (input: {
-	y: number;
-	viewport: number;
-	content: number;
-	/** The model section's top in the body's content, from its layout. */
-	modelTop: number | null;
-}): boolean => {
-	if (input.modelTop === null || input.viewport <= 0 || input.content <= 0)
-		return false;
-	if (input.content <= input.viewport + 1) return true;
-	if (input.y <= 0) return false;
-	return (
-		input.y >= input.modelTop || input.y >= input.content - input.viewport - 2
-	);
-};
-
-/**
  * The non-default dot's insets from the control's top and trailing edges, pt:
  * centred on the glyph's top-end corner. `IconButton` draws its visual box
  * (`h-11 w-11`, 44 pt) at the TOP-START of a touch-floor pressable and centres

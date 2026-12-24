@@ -27,7 +27,6 @@ import {
 	EffortRungRow,
 	type ModelRowState,
 	ModelSheet,
-	selectorOf,
 } from "@/features/session/components/model-sheet";
 import { HEADER_AVATAR_PT } from "@/features/session/header";
 import { rememberModelSelection } from "@/features/session/model-recents";
@@ -561,7 +560,9 @@ export const RunSettingsPicker = ({
 		/* The default's own row means "use the default", so the start keeps
 		 *  naming no model (see `homeModelRows`); only a concrete pick is a recent. */
 		const useDefault = row?.isDefault && !(current.pickDefaultAsModel ?? false);
-		if (!useDefault) void rememberModelSelection(selectorOf(entry));
+		/* Record the model's own `selector` (the ledger lookup key), never a
+		 *  re-derived `provider/model_id` that could disagree with it. */
+		if (!useDefault) void rememberModelSelection(entry.selector);
 		current.onPick(useDefault ? null : entry);
 	}, []);
 	const pickDefault = useCallback(() => {

@@ -76,6 +76,10 @@ describe("model-recents pure arithmetic", () => {
 		const before = [entry("a/b", 2, NOW - DAY), entry("c/d", 1, NOW - DAY)];
 		const after = recordModelUse(before, "a/b", NOW);
 		expect(after).toEqual([entry("a/b", 3, NOW), entry("c/d", 1, NOW - DAY)]);
+		/* An untrimmed selector in the input coalesces on the trimmed key. */
+		expect(recordModelUse([entry(" a/b ", 2, NOW - DAY)], "a/b", NOW)).toEqual([
+			entry("a/b", 3, NOW),
+		]);
 		/* The input is not mutated. */
 		expect(before[0]).toEqual(entry("a/b", 2, NOW - DAY));
 		/* A new selector starts at count 1. */
@@ -160,6 +164,14 @@ describe("model-recents pure arithmetic", () => {
 			{ selector: "c/d", count: 1, lastUsedAt: NOW },
 		]);
 		expect(kept).toEqual([entry("a/b", 2, NOW), entry("c/d", 1, NOW)]);
+		/* Selectors are trimmed on parse and deduped on the trimmed key, so a
+		 *  stored " a/b" and "a/b" are one model (review round 1). */
+		expect(
+			parseModelRecents([
+				{ selector: "  a/b  ", count: 2, lastUsedAt: NOW },
+				{ selector: "a/b", count: 9, lastUsedAt: NOW + 1 },
+			]),
+		).toEqual([entry("a/b", 2, NOW)]);
 		const many = Array.from({ length: MODEL_RECENTS_STORED + 5 }, (_, i) =>
 			entry(`p/m-${i}`, 1, NOW + i),
 		);

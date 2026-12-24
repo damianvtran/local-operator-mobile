@@ -1,5 +1,6 @@
 import {
 	memo,
+	type ReactElement,
 	type ReactNode,
 	useCallback,
 	useEffect,
@@ -7,20 +8,24 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { Pressable, SectionList, Text, View } from "react-native";
+import {
+	Pressable,
+	SectionList,
+	type SectionListProps,
+	Text,
+	View,
+} from "react-native";
 
 import type { ModelEntry } from "@/contracts";
 import { effortLabel } from "@/features/home/picker-model";
 import { MODEL_SEARCH_THRESHOLD } from "@/features/home/picker-search-threshold";
-import {
-	modelSearchReached,
-	type RunSettingLock,
-	type RunSettingSection,
+import type {
+	RunSettingLock,
+	RunSettingSection,
 } from "@/features/session/composer-controls";
 import {
 	buildModelSections,
 	type ModelSection,
-	RECENTS_SECTION_TITLE,
 } from "@/features/session/model-picker-list";
 import {
 	rankRecentModels,
@@ -42,6 +47,7 @@ import { Badge } from "@/ui/components/badge";
 import { Button } from "@/ui/components/button";
 import { Input } from "@/ui/components/input";
 import { SectionHeader } from "@/ui/components/section-header";
+import { useSheetBodyScroll } from "@/ui/components/sheet-body-scroll";
 import { useComposedDir } from "@/ui/direction";
 import { CONTROL_DISABLED_INK, cx } from "@/ui/variants";
 
@@ -265,8 +271,11 @@ export const EffortRungGroup = ({ children }: { children: ReactNode }) => (
 );
 
 /**
- * The ONE sheet behind the composer's model-and-effort control (issue #325),
- * shared by the home and the session so the two read as one surface.
+ * The static-row run-settings sheet (issue #325). The PRODUCT hosts — the home /
+ * new-session picker and the session's `SessionRunSettingsSheet` — no longer
+ * render this: both share `ModelSheet` below (Recents, pinned search, virtualised
+ * SectionList). This remains the plain stacked form for callers that hand in
+ * ready-made rows, such as the sample gallery (`src/features/sample/session.tsx`).
  *
  * WHY ONE SHEET. The relay accepts exactly two run parameters besides the
  * folder — the model and the effort (`provider`/`model_id`/`effort` at start,
@@ -276,10 +285,9 @@ export const EffortRungGroup = ({ children }: { children: ReactNode }) => (
  *
  * WHAT IS ABOVE THE FOLD (design round 1, D1). The current values ("Opus 5 ·
  * High") lead, then the effort rungs as one compact wrapping group, then the
- * model list, which is a screen or more tall on a real catalogue. Effort first
- * because it is short and frequent; a model picked below visibly changes the
- * rungs above. A refused change shows here, above both sections, while the
- * sheet stays open (round 1 R2/D2).
+ * model list. Effort first because it is short and frequent; a model picked
+ * below visibly changes the rungs above. A refused change shows here, above
+ * both sections, while the sheet stays open (round 1 R2/D2).
  *
  * A pick COMMITS and the sheet stays open, so a model and its effort can be
  * set in one visit; the sheet's Close (or the scrim) dismisses it. Each section
@@ -295,7 +303,6 @@ export const RunSettingsSheet = ({
 	preface = null,
 	model,
 	effort,
-	modelSearch = null,
 	modelTestID,
 	effortTestID,
 }: {
@@ -312,45 +319,9 @@ export const RunSettingsSheet = ({
 	model: ReactNode;
 	/** `null` draws no effort section at all (`{ kind: "hidden" }`). */
 	effort: ReactNode;
-	/** A search over the model list (the home's long catalogue). Pinned under
-	 *  the title, but only once the reader reaches the models: see below. */
-	modelSearch?: ReactNode;
 	modelTestID: string;
 	effortTestID: string;
 }) => {
-	/* EFFORT LEADS, AND THE SEARCH STILL SURVIVES THE KEYBOARD (#335, the
-	 *  maintainer's ruling of 2026-11-24). A search in the body scrolls away
-	 *  under the keyboard (TestFlight 1295, fixed by #343's pinned slot); one
-	 *  pinned from the start sits above the rungs. So it is pinned, and appears
-	 *  once the body has scrolled to the models (`modelSearchReached`). It then
-	 *  stays for the visit — pulling it away on a scroll back up would hide the
-	 *  field that holds the reader's query — and the next visit starts clean. */
-	const [modelTop, setModelTop] = useState<number | null>(null);
-	const [searchShown, setSearchShown] = useState(false);
-	/* The body's last scroll facts this visit. The decision is asked again when
-	 *  the models section is measured: in the browser the body reports first,
-	 *  and a body that fits never scrolls, so the facts alone would never ask
-	 *  it once the section has a place (design round 5, D3). */
-	const bodyFacts = useRef<{
-		y: number;
-		viewport: number;
-		content: number;
-	} | null>(null);
-	/* Nothing from the last visit decides this one: the section is measured
-	 *  afresh, and a search pinned from its stale place reopened the sheet at
-	 *  the models (review R6-1). */
-	useEffect(() => {
-		if (visible) return;
-		setSearchShown(false);
-		setModelTop(null);
-		bodyFacts.current = null;
-	}, [visible]);
-	const searchable = modelSearch !== null;
-	useEffect(() => {
-		const facts = bodyFacts.current;
-		if (!visible || !searchable || searchShown || facts === null) return;
-		if (modelSearchReached({ ...facts, modelTop })) setSearchShown(true);
-	}, [visible, searchable, searchShown, modelTop]);
 	/* The summary leads with the model's Latin name, so on an RTL page its base
 	 *  would follow that letter and sit on the left under right-aligned
 	 *  headings (design round 4, D2). */
@@ -364,17 +335,6 @@ export const RunSettingsSheet = ({
 			 *  view sheet's rule, QA round 1 Q2). */
 			titleLines={2}
 			testID={SURFACE.runSettingsSheet}
-			pinned={searchable && searchShown ? modelSearch : undefined}
-			onBodyScroll={
-				/* Not while closing: the exit's events carry this visit's offset. */
-				visible && searchable && !searchShown
-					? (facts) => {
-							bodyFacts.current = facts;
-							if (modelSearchReached({ ...facts, modelTop }))
-								setSearchShown(true);
-						}
-					: undefined
-			}
 		>
 			{summary !== null ? (
 				<View className="px-3 pb-2" testID={SURFACE.runSettingsSummary}>
@@ -404,10 +364,7 @@ export const RunSettingsSheet = ({
 					{effort}
 				</View>
 			)}
-			<View
-				testID={modelTestID}
-				onLayout={(event) => setModelTop(event.nativeEvent.layout.y)}
-			>
+			<View testID={modelTestID}>
 				<View className="px-3">
 					<SectionHeader label={headings.model} />
 				</View>
@@ -466,13 +423,80 @@ const ModelListRow = memo(function ModelListRow({
 	);
 });
 
-/** The list's section heading: the translated Recents title, or the provider's
- *  own name. Providers are identifiers, never translated. */
-const ModelSectionHeading = ({ title }: { title: string }) => (
+/** The list's section heading: the translated Recents title (by section kind,
+ *  not by comparing titles — a provider may be named "Recents"), or the
+ *  provider's own name. Providers are identifiers, never translated. */
+const ModelSectionHeading = ({ section }: { section: ModelSection }) => (
 	<Text className="px-3 pt-2 pb-1 text-meta text-ink-dim">
-		{title === RECENTS_SECTION_TITLE ? t("mobile.home.picker.recents") : title}
+		{section.kind === "recents"
+			? t("mobile.home.picker.recents")
+			: section.title}
 	</Text>
 );
+
+/** The virtualised list that IS the list-mode sheet body. It sits INSIDE the
+ *  Sheet's body so it can read the body context: it fills the capped height
+ *  (flexGrow from a zero min-height) and reports its scroll facts to the Sheet
+ *  for the pinned-region fade, and carries the bottom gutter in its content
+ *  container so the last row can scroll clear of the home indicator. */
+type ModelListBodyProps = Pick<
+	SectionListProps<ModelEntry, ModelSection>,
+	"keyExtractor" | "renderItem" | "renderSectionHeader"
+> & {
+	sections: ModelSection[];
+	header: ReactElement;
+	footer: ReactElement | null;
+};
+
+const ModelListBody = ({
+	sections,
+	keyExtractor,
+	renderItem,
+	renderSectionHeader,
+	header,
+	footer,
+}: ModelListBodyProps) => {
+	const bodyScroll = useSheetBodyScroll();
+	return (
+		<SectionList<ModelEntry, ModelSection>
+			testID={SURFACE.modelList}
+			sections={sections}
+			keyExtractor={keyExtractor}
+			renderItem={renderItem}
+			renderSectionHeader={renderSectionHeader}
+			ListHeaderComponent={header}
+			ListFooterComponent={footer}
+			stickySectionHeadersEnabled={false}
+			keyboardShouldPersistTaps="handled"
+			initialNumToRender={12}
+			maxToRenderPerBatch={12}
+			windowSize={9}
+			scrollEventThrottle={16}
+			style={LIST_FILL}
+			contentContainerStyle={{
+				paddingBottom: bodyScroll?.contentBottomPadding ?? 24,
+			}}
+			onLayout={(event) =>
+				bodyScroll?.reportBodyScroll({
+					viewport: event.nativeEvent.layout.height,
+				})
+			}
+			onContentSizeChange={(_width, height) =>
+				bodyScroll?.reportBodyScroll({ content: height })
+			}
+			onScroll={(event) =>
+				bodyScroll?.reportBodyScroll({
+					y: event.nativeEvent.contentOffset.y,
+				})
+			}
+		/>
+	);
+};
+
+/** The list fills the sheet's capped body: flexGrow grows it inside the
+ *  definite pinned height, flexShrink clamps a long content to the maxHeight
+ *  when no pinned slot holds the cap, and minHeight: 0 lets it shrink. */
+const LIST_FILL = { flexGrow: 1, flexShrink: 1, minHeight: 0 };
 
 type ModelSheetProps = {
 	visible: boolean;
@@ -512,16 +536,30 @@ type ModelSheetProps = {
  * WHAT CHANGED AND WHY. A real catalogue is ~962 models; mounting every row in
  * a ScrollView made opening the sheet and every parent re-render while it was
  * open rebuild thousands of elements. Now:
- *   - the body is a `Sheet scroll={false}` + `SectionList`, so only the visible
- *     window is mounted (`ModelListRow` is memoised, sections are memoised);
+ *   - the WHOLE body is ONE virtualised `SectionList` inside `Sheet
+ *     scroll={false}`: the summary, error, preface, effort rungs and model
+ *     heading live in its `ListHeaderComponent`, so they scroll with the rows
+ *     while the list keeps the full capped body height (fixed siblings above a
+ *     `flexShrink: 1` list squeezed it to nothing at 320×568 — review round 1);
+ *   - only the visible window is mounted (`ModelListRow` is memoised, sections
+ *     are memoised);
  *   - a closed sheet builds NO rows and mounts only the closed shell (the list
  *     stays mounted through the exit animation via `onHidden`, so the
  *     open/close animation is unchanged);
  *   - the section list is Recents first (frecency ledger, `model-recents.ts`),
- *     then provider groups in first-seen order with the wire order kept;
- *   - a search field is pinned above the body once the catalogue is long
- *     enough to earn one (`MODEL_SEARCH_THRESHOLD`), filtering both recents and
- *     provider sections with the same case-insensitive substring.
+ *     then provider groups in first-seen catalogue order with the wire order
+ *     kept; the recents ORDER is frozen for the visit so a pick does not move
+ *     rows under the reader's finger (it applies on the next open);
+ *   - a search field is pinned ABOVE the body from the first frame once the
+ *     catalogue is long enough to earn one (`MODEL_SEARCH_THRESHOLD`), filtering
+ *     both recents and provider sections with `filterModels`' token predicate.
+ *
+ * SEARCH PINNING SUPERSEDES #335's SCROLL-REVEAL. #335 (maintainer ruling
+ * 2026-11-24) pinned the search only once the reader scrolled to the models,
+ * because the one ScrollView carried the field off screen under the keyboard.
+ * Here the list scrolls inside the capped body and the search lives in the
+ * Sheet's `pinned` slot: it can never scroll away, so it is pinned from the
+ * first frame for the whole visit and the scroll-reveal rule is retired.
  */
 export const ModelSheet = memo(function ModelSheet({
 	visible,
@@ -558,14 +596,28 @@ export const ModelSheet = memo(function ModelSheet({
 	const composedDir = useComposedDir();
 
 	const recents = useModelRecents();
-	const recentSelectors = useMemo(
+	const rankedRecents = useMemo(
 		() => rankRecentModels(recents, Date.now()).map((entry) => entry.selector),
 		[recents],
 	);
+	/* Freeze the recents rows for the visit: a pick writes the ledger and
+	 *  re-ranks it, which would move Recents under the finger (the picked row
+	 *  jumps to the front) while the sheet is still open. Snapshot on open and
+	 *  apply the new order on the next open. */
+	const [visitRecents, setVisitRecents] = useState<string[]>(rankedRecents);
+	const [visitOpen, setVisitOpen] = useState(visible);
+	if (visible !== visitOpen) {
+		setVisitOpen(visible);
+		if (visible) setVisitRecents(rankedRecents);
+	}
+	const recentSelectors = visitRecents;
 	const showBody = visible || bodyMounted;
 	const sections = useMemo(
-		() => (showBody ? buildModelSections(models, recentSelectors, query) : []),
-		[showBody, models, recentSelectors, query],
+		() =>
+			showBody && modelLocked === null
+				? buildModelSections(models, recentSelectors, query)
+				: [],
+		[showBody, modelLocked, models, recentSelectors, query],
 	);
 	const searchable =
 		modelLocked === null && models.length > MODEL_SEARCH_THRESHOLD;
@@ -586,7 +638,7 @@ export const ModelSheet = memo(function ModelSheet({
 	const keyExtractor = useCallback((item: ModelEntry) => item.selector, []);
 	const renderSectionHeader = useCallback(
 		({ section }: { section: ModelSection }) => (
-			<ModelSectionHeading title={section.title} />
+			<ModelSectionHeading section={section} />
 		),
 		[],
 	);
@@ -628,6 +680,62 @@ export const ModelSheet = memo(function ModelSheet({
 
 	const noMatches = query.trim() !== "" && sections.length === 0;
 
+	/* The scrolling header inside the list body: summary, refused change,
+	 *  preface, effort section and the model heading/lead. A 12 pt top pad when
+	 *  the pinned search sits above the body keeps it off the search hairline. */
+	const header = (
+		<View
+			testID={SURFACE.runSettingsHeader}
+			className={searchable ? "pt-3" : undefined}
+		>
+			{summary !== null ? (
+				<View className="px-3 pb-2" testID={SURFACE.runSettingsSummary}>
+					<Text {...composedDir} className="font-mono text-mono text-ink">
+						{summary}
+					</Text>
+				</View>
+			) : null}
+			{error !== null ? (
+				<View className="px-3 pb-2">
+					<Alert severity="error">{error}</Alert>
+				</View>
+			) : null}
+			{preface}
+			{effort === null ? null : (
+				<View testID={effortTestID}>
+					{/* On the rows' own 12 pt inset, so a heading and its rows share one
+					 *  leading edge. */}
+					<View className="px-3">
+						<SectionHeader label={headings.effort} />
+					</View>
+					{effort}
+				</View>
+			)}
+			<View testID={modelTestID}>
+				<View className="px-3">
+					<SectionHeader label={headings.model} />
+				</View>
+				{modelLocked !== null ? modelLocked : modelLead}
+			</View>
+		</View>
+	);
+
+	const footer = loading ? (
+		<Text className="px-3 py-2 text-body-sm text-ink-dim">
+			{t("mobile.home.picker.loading")}
+		</Text>
+	) : status !== null ? (
+		<View>{status}</View>
+	) : !failed && models.length === 0 ? (
+		<Text className="px-3 py-2 text-body-sm text-ink-dim">
+			{t("mobile.home.picker.model_empty")}
+		</Text>
+	) : noMatches ? (
+		<Text className="px-3 py-2 text-body-sm text-ink-dim">
+			{t("mobile.home.picker.model_no_match")}
+		</Text>
+	) : null;
+
 	return (
 		<Sheet
 			visible={visible}
@@ -653,70 +761,14 @@ export const ModelSheet = memo(function ModelSheet({
 				) : undefined
 			}
 		>
-			{summary !== null ? (
-				<View className="px-3 pb-2" testID={SURFACE.runSettingsSummary}>
-					<Text {...composedDir} className="font-mono text-mono text-ink">
-						{summary}
-					</Text>
-				</View>
-			) : null}
-			{error !== null ? (
-				<View className="px-3 pb-2">
-					<Alert severity="error">{error}</Alert>
-				</View>
-			) : null}
-			{preface}
-			{effort === null ? null : (
-				<View testID={effortTestID}>
-					{/* On the rows' own 12 pt inset, so a heading and its rows share one
-					 *  leading edge. */}
-					<View className="px-3">
-						<SectionHeader label={headings.effort} />
-					</View>
-					{effort}
-				</View>
-			)}
-			<View testID={modelTestID} style={{ flexShrink: 1, minHeight: 0 }}>
-				<View className="px-3">
-					<SectionHeader label={headings.model} />
-				</View>
-				{modelLocked !== null ? (
-					modelLocked
-				) : (
-					<>
-						{modelLead}
-						{sections.length > 0 ? (
-							<SectionList<ModelEntry, ModelSection>
-								sections={sections}
-								keyExtractor={keyExtractor}
-								renderItem={renderItem}
-								renderSectionHeader={renderSectionHeader}
-								stickySectionHeadersEnabled={false}
-								keyboardShouldPersistTaps="handled"
-								initialNumToRender={12}
-								maxToRenderPerBatch={12}
-								windowSize={9}
-								style={{ flexShrink: 1, minHeight: 0 }}
-							/>
-						) : null}
-						{loading ? (
-							<Text className="px-3 py-2 text-body-sm text-ink-dim">
-								{t("mobile.home.picker.loading")}
-							</Text>
-						) : status !== null ? (
-							status
-						) : !failed && models.length === 0 ? (
-							<Text className="px-3 py-2 text-body-sm text-ink-dim">
-								{t("mobile.home.picker.model_empty")}
-							</Text>
-						) : noMatches ? (
-							<Text className="px-3 py-2 text-body-sm text-ink-dim">
-								{t("mobile.home.picker.model_no_match")}
-							</Text>
-						) : null}
-					</>
-				)}
-			</View>
+			<ModelListBody
+				sections={sections}
+				keyExtractor={keyExtractor}
+				renderItem={renderItem}
+				renderSectionHeader={renderSectionHeader}
+				header={header}
+				footer={footer}
+			/>
 		</Sheet>
 	);
 });
@@ -837,8 +889,10 @@ export const SessionRunSettingsSheet = memo(function SessionRunSettingsSheet({
 	const stableRetry = useCallback(() => onRetryRef.current?.(), []);
 	const pickModel = useCallback((entry: ModelEntry) => {
 		/* The frecency ledger lives here so EVERY host of the session sheet
-		 *  (the session screen, a subagent pane) records the pick once. */
-		void rememberModelSelection(selectorOf(entry));
+		 *  (the session screen, a subagent pane) records the pick once. Record the
+		 *  model's own `selector`: the Recents lookup matches `ModelEntry.selector`,
+		 *  so re-deriving `provider/model_id` here could silently drop a row. */
+		void rememberModelSelection(entry.selector);
 		onPickModelRef.current(entry);
 	}, []);
 	const onPickEffortRef = useRef(onPickEffort);

@@ -2,9 +2,12 @@ import { useEffect, useSyncExternalStore } from "react";
 
 /**
  * Recently picked models, ranked by FRECENCY: how often a model was chosen,
- * decayed by how long ago it was last chosen (`modelRecentScore`). A model
- * picked twice last week loses to one picked once this morning, and a single
- * old pick fades out of the way instead of pinning a row forever.
+ * decayed by how long ago it was last chosen (`modelRecentScore`). With a
+ * 14-day half-life, two picks a week ago score 2 × 0.5^(7/14) ≈ 1.41 and beat
+ * one pick made today (1.0), while a single pick from 28 days ago has decayed
+ * to 0.25 and gives way to a fresh one. For timestamps at or before `now`, the
+ * shared decay factor 0.5^(now/half-life) divides out of every comparison, so
+ * `now` affects the absolute score but never the ordering.
  *
  * Pure arithmetic at the top, persistence at the bottom. The module has no
  * react-native import: persistence reaches the device store through a dynamic
@@ -16,11 +19,31 @@ export type ModelRecent = {
 	lastUsedAt: number;
 };
 
-/** How many recents the picker shows above the provider groups. */
+/**
+ * How many recents the picker shows above the provider groups.
+ *
+ * TUNABLE (not a measured distribution): the invariant it protects is that the
+ * Recents block stays shorter than one phone screen so it never pushes the
+ * provider rows off a 320×568 phone — 5 rows × 44 pt = 220 pt. Keep it small
+ * enough to read as a shortcut, not a second catalogue.
+ */
 export const MODEL_RECENTS_SHOWN = 5;
-/** Hard cap on the stored ledger so it never grows without bound. */
+/**
+ * Hard cap on the stored ledger so it never grows without bound.
+ *
+ * TUNABLE: the invariant is bounded storage and open cost — the device-store
+ * JSON and the per-open sort stay O(cap), not O(models ever picked). 24 is ~5×
+ * the shown list, so a model can fall out of sight and still return later.
+ */
 export const MODEL_RECENTS_STORED = 24;
-/** Two weeks: one half-life halves a model's weight. */
+/**
+ * Two weeks: one half-life halves a model's weight.
+ *
+ * TUNABLE: the ordering invariant is only that more frequent and more recent
+ * picks rank higher. 14 days keeps a pick from yesterday near the top while
+ * letting a month-old single pick fade; a day-scale half-life forgot a model
+ * picked last week and a month-scale kept it pinned for weeks.
+ */
 export const MODEL_RECENTS_HALF_LIFE_MS = 14 * 24 * 60 * 60 * 1000;
 
 /** The entry's weight at `now`: count decayed exponentially with an age of
@@ -52,7 +75,21 @@ export const recordModelUse = (
 ): ModelRecent[] => {
 	const key = selector.trim();
 	const next = new Map<string, ModelRecent>();
-	for (const entry of entries) next.set(entry.selector, { ...entry });
+	for (const entry of entries) {
+		const entryKey = entry.selector.trim();
+		if (entryKey === "") continue;
+		const existing = next.get(entryKey);
+		next.set(
+			entryKey,
+			existing === undefined
+				? { ...entry, selector: entryKey }
+				: {
+						selector: entryKey,
+						count: existing.count + entry.count,
+						lastUsedAt: Math.max(existing.lastUsedAt, entry.lastUsedAt),
+					},
+		);
+	}
 	if (key !== "") {
 		const existing = next.get(key);
 		next.set(key, {
@@ -75,9 +112,9 @@ export const rankRecentModels = (
 	[...entries].sort(compareRecent(now)).slice(0, Math.max(0, limit));
 
 /** Strict sanitizer for whatever was stored: keeps only entries with a
- *  non-empty string selector, a finite count >= 1 and a finite positive
- *  timestamp; dedupes by selector; caps at `MODEL_RECENTS_STORED`. Anything
- *  that is not an array yields `[]`. */
+ *  non-empty string selector (trimmed), a finite count >= 1 and a finite
+ *  positive timestamp; dedupes on the trimmed selector; caps at
+ *  `MODEL_RECENTS_STORED`. Anything that is not an array yields `[]`. */
 export const parseModelRecents = (raw: unknown): ModelRecent[] => {
 	if (!Array.isArray(raw)) return [];
 	const seen = new Set<string>();
@@ -86,7 +123,9 @@ export const parseModelRecents = (raw: unknown): ModelRecent[] => {
 		if (typeof item !== "object" || item === null) continue;
 		const record = item as Record<string, unknown>;
 		const { selector, count, lastUsedAt } = record;
-		if (typeof selector !== "string" || selector.trim() === "") continue;
+		if (typeof selector !== "string") continue;
+		const key = selector.trim();
+		if (key === "") continue;
 		if (typeof count !== "number" || !Number.isFinite(count) || count < 1)
 			continue;
 		if (
@@ -95,9 +134,9 @@ export const parseModelRecents = (raw: unknown): ModelRecent[] => {
 			lastUsedAt <= 0
 		)
 			continue;
-		if (seen.has(selector)) continue;
-		seen.add(selector);
-		entries.push({ selector, count, lastUsedAt });
+		if (seen.has(key)) continue;
+		seen.add(key);
+		entries.push({ selector: key, count, lastUsedAt });
 		if (entries.length >= MODEL_RECENTS_STORED) break;
 	}
 	return entries;

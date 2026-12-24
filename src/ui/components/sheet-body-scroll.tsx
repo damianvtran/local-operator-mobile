@@ -35,6 +35,25 @@ export type SheetBodyScroll = {
 	subscribeScroll: (listener: (y: number) => void) => () => void;
 	/** The block's top in the body's content space (what `scrollTo` takes). */
 	blockTop: (block: View | null, then: (y: number) => void) => void;
+	/**
+	 * Report scroll facts from a body-owned scroller (`Sheet scroll={false}`, e.g.
+	 * the model picker's virtualised `SectionList`): the sheet keeps the same
+	 * cut-edge cues and scroll listeners it derives from its own `ScrollView`. A
+	 * no-op while the sheet's `ScrollView` owns the body.
+	 */
+	reportBodyScroll: (facts: {
+		y?: number;
+		viewport?: number;
+		content?: number;
+	}) => void;
+	/**
+	 * The bottom gutter the body's CONTENT should clear: 24 pt plus the
+	 * home-indicator inset while the keyboard is down (the indicator is behind
+	 * the keyboard while it is up), or 16 pt under a pinned footer. The scrolling
+	 * body spends it on its `contentContainerStyle`; a list-owned body must put
+	 * it in its own content container, or a fixed blank band sits under the list.
+	 */
+	contentBottomPadding: number;
 };
 
 export const SheetBodyScrollContext = createContext<SheetBodyScroll | null>(
