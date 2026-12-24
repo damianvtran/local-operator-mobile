@@ -58,7 +58,7 @@ export function useLiveTeamPicker(owner: LiveTeamOwner | null) {
 	}, [current]);
 	/* t() reads the live catalogue but does not subscribe: the locale frame is
 	 * what re-renders this hook when the copy behind the title/pill changes. */
-	useLocaleFrame();
+	const language = useLocaleFrame();
 	const title = t("mobile.session.live_team.title");
 	/* These handlers are identity-stable for as long as their owner is: the row
 	 * and the sheet element below are the memo boundary that keeps a session
@@ -69,6 +69,7 @@ export function useLiveTeamPicker(owner: LiveTeamOwner | null) {
 	const close = useCallback(() => {
 		setOpened((held) => held && { ...held, visible: false });
 	}, []);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a TRIGGER: `t()` reads the locale live, so a language frame must re-run the memo (it is not referenced in the callback)
 	const row = useMemo(
 		() =>
 			!owner
@@ -79,7 +80,7 @@ export function useLiveTeamPicker(owner: LiveTeamOwner | null) {
 						disabled: false,
 						onPress: open,
 					},
-		[owner, title, open],
+		[owner, title, open, language],
 	);
 	/* The ELEMENT is memoised, not just the component: a screen frame recreates
 	 * `<LiveTeamSheet>` every render, and React only skips the subtree when the

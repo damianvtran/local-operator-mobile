@@ -434,7 +434,12 @@ describe("useModalExit onHidden", () => {
 			new URL("./components/sheet.tsx", import.meta.url),
 			"utf8",
 		).replace(/\s+/g, " ");
-		expect(SHEET).toContain("onHidden, });");
+		/* The hook gets a WRAPPED callback: at the real hide moment it drops the
+		 * frozen keyboard frame, then forwards the caller's own onHidden. Its
+		 * behavioural half — the caller's spy fires, and only once the exit has
+		 * landed — is in components/sheet-keyboard-exit.test.tsx. */
+		expect(SHEET).toContain("onHidden: () => {");
+		expect(SHEET).toContain("onHidden?.();");
 		expect(SHEET).toContain("visible={shown}");
 	});
 });

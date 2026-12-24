@@ -214,10 +214,16 @@ afterEach(async () => {
 	dom.dispose();
 });
 
-const render = async (visible: boolean) => {
+const render = async (visible: boolean, onHidden?: () => void) => {
 	await act(async () =>
 		root.render(
-			<Sheet visible={visible} onClose={() => {}} title="Model" detent="full">
+			<Sheet
+				visible={visible}
+				onClose={() => {}}
+				onHidden={onHidden}
+				title="Model"
+				detent="full"
+			>
 				<p>rows</p>
 			</Sheet>,
 		),
@@ -227,45 +233,54 @@ const spacer = () => host.nodes.get(SURFACE.sheetKeyboardSpacer);
 
 describe("Sheet: the keyboard frame through a close (real useModalExit)", () => {
 	it("FREEZES the last frame through the exit and clears only on hidden", async () => {
-		await render(true);
+		const onHidden = vi.fn();
+		await render(true, onHidden);
 		await act(async () =>
 			store.emit({ visible: true, overlap: 336, duration: 250 }),
 		);
 		expect(spacer()).toBeDefined();
 
-		await render(false);
+		await render(false, onHidden);
 		/* The close commit: useModalExit's effect has not set `exiting` yet. The
 		 * frame must survive it (the old `visible || exiting` clear dropped it
 		 * right here). */
 		expect(spacer()).toBeDefined();
+		expect(onHidden).not.toHaveBeenCalled();
 
 		/* The exit animation is still running: still frozen. */
 		await act(async () => undefined);
 		expect(spacer()).toBeDefined();
+		expect(onHidden).not.toHaveBeenCalled();
 
-		/* Let the modal really go: its `onHidden` is the clear. */
+		/* Let the modal really go: its `onHidden` is the clear — and the caller's
+		 * own onHidden is still called, once, at that same moment (the wrapper
+		 * must not swallow it). */
 		expect(host.exitDone).not.toBeNull();
 		await act(async () => host.exitDone?.());
 		expect(spacer()).toBeUndefined();
+		expect(onHidden).toHaveBeenCalledTimes(1);
 	});
 
-	it("does not set state after the sheet unmounts mid-exit", async () => {
-		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-		await render(true);
+	it("does not act after the sheet unmounts mid-exit", async () => {
+		/* Observable facts, not a React warning string: React 19 no longer emits
+		 * the setState-after-unmount warning this test used to grep for. */
+		const onHidden = vi.fn();
+		await render(true, onHidden);
 		await act(async () =>
 			store.emit({ visible: true, overlap: 336, duration: 250 }),
 		);
-		await render(false);
+		await render(false, onHidden);
 		const done = host.exitDone;
 		expect(done).not.toBeNull();
+		/* Closing stopped listening to the keyboard (only this sheet subscribed). */
+		expect(store.listeners.size).toBe(0);
 		await act(async () => root.unmount());
-		/* The unsubscribed exit can still call its completion; nothing may act. */
+		/* The unsubscribed exit can still call its completion; nothing may act:
+		 * the caller's onHidden is not invoked, and no listener comes back. */
 		await act(async () => done?.());
-		const warned = errors.mock.calls.some((call) =>
-			String(call[0]).includes("unmounted"),
-		);
-		expect(warned).toBe(false);
-		errors.mockRestore();
+		expect(onHidden).not.toHaveBeenCalled();
+		expect(store.listeners.size).toBe(0);
+		/* A root for afterEach's unmount; this test already unmounted its own. */
 		dom.dispose();
 		dom = installDomShim();
 		root = createRoot(dom.container as Element);

@@ -36,6 +36,9 @@ const host = vi.hoisted(() => ({
 	inputs: new Map<string, Record<string, unknown>>(),
 	sheetRenders: 0,
 	windowHeight: 844,
+	/** Text strings the Text recorder saw in the current pass (the locale test
+	 *  clears this between the two frames). */
+	texts: [] as string[],
 }));
 
 /** The native keyboard, captured: the REAL keyboard-frame store is driven
@@ -87,6 +90,14 @@ vi.mock("react-native", async () => {
 			if (kind === "TextInput" && testID !== undefined)
 				host.inputs.set(testID, props);
 			if (kind === "Pressable") host.pressables += 1;
+			if (kind === "Text") {
+				const text = props.children;
+				if (typeof text === "string") host.texts.push(text);
+				else if (Array.isArray(text))
+					for (const part of text)
+						if (typeof part === "string" || typeof part === "number")
+							host.texts.push(String(part));
+			}
 			const children =
 				typeof props.children === "function"
 					? (props.children as (s: { pressed: boolean }) => ReactNode)({
@@ -190,6 +201,7 @@ vi.mock("@/ui/components/sheet", async () => {
 });
 
 const { AsksSheet } = await import("@/features/session/components/asks-sheet");
+const { configStore } = await import("@/features/auth/connection-provider");
 
 const ask = (patch: Partial<PendingAsk> & { ask_id: string }): PendingAsk =>
 	({
@@ -207,6 +219,7 @@ const ask = (patch: Partial<PendingAsk> & { ask_id: string }): PendingAsk =>
 				question: "Which environment should this run in?",
 				options: [{ label: "Staging" }, { label: "Production" }],
 				multi: false,
+				recommended: 0,
 				secret: false,
 			},
 			{
@@ -269,6 +282,7 @@ const reset = () => {
 
 beforeEach(() => {
 	reset();
+	host.texts = [];
 	host.inputs.clear();
 	host.windowHeight = 844;
 	keyboard.listeners.clear();
@@ -280,6 +294,8 @@ beforeEach(() => {
 afterEach(async () => {
 	await act(async () => root.unmount());
 	dom.dispose();
+	/* A test that switches the language must not leak it into the next. */
+	configStore.getState().reset();
 });
 
 const report = (tag: string, metrics: Record<string, number | string>) => {
@@ -370,5 +386,27 @@ describe("asks sheet bench", () => {
 			pressableRenders: host.pressables,
 			wallMs: Math.round(performance.now() - started),
 		});
+	});
+
+	/* REAL React.memo (this harness never mocks it): a language frame while the
+	 * sheet is open must repaint the memoised ChoiceOption subtree too. Before
+	 * ChoiceOption got the locale value as a prop, the sheet's own copy went
+	 * French while the RecommendedTag in the memoised row stayed English. */
+	it("locale switch repaints the memoised option row (real React.memo)", async () => {
+		await mount();
+		if (!baseline) {
+			expect(host.texts).toContain("Recommended");
+			expect(host.texts).toContain("Staging");
+			host.texts = [];
+			await act(async () => {
+				configStore
+					.getState()
+					.applyFrame({ changed_keys: ["language"], language: "fr" });
+			});
+			expect(host.texts).toContain("Recommandée");
+			/* The sheet's other copy follows the same frame (the subscription). */
+			expect(host.texts).toContain("Autre");
+			expect(host.texts).not.toContain("Recommended");
+		}
 	});
 });

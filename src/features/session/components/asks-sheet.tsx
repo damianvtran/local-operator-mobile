@@ -410,6 +410,10 @@ type ChoiceOptionProps = {
 	on: boolean;
 	disabled: boolean;
 	recommended: boolean;
+	/** The resolved language. `RecommendedTag` reads `t()` at call time and has
+	 * no subscription of its own: the value must be a compared prop or a
+	 * language switch leaves the old-language tag on this memoised row. */
+	locale: string | null;
 	onPick: (label: string) => void;
 };
 
@@ -497,8 +501,9 @@ const QuestionField = memo(function QuestionField({
 }) {
 	/* `t()` reads the locale at call time, so this memoised field needs its own
 	 * subscription: a language switch must repaint its copy even though its
-	 * props (question, value, other) are unchanged. */
-	useLocaleFrame();
+	 * props (question, value, other) are unchanged. The value is also passed to
+	 * the memoised ChoiceOption rows (their RecommendedTag is translated too). */
+	const locale = useLocaleFrame();
 	const options = Array.isArray(question.options) ? question.options : [];
 	const chosen = new Set(value);
 	/* The placeholder ink, read exactly as `Input` reads it: a raw `TextInput`
@@ -653,6 +658,7 @@ const QuestionField = memo(function QuestionField({
 						on={on}
 						disabled={disabled}
 						recommended={recommended}
+						locale={locale}
 						onPick={pickOption}
 					/>
 				);
