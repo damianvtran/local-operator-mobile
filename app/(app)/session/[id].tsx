@@ -2470,6 +2470,7 @@ function Session() {
 			<SessionRunSettingsSheet
 				visible={runSettingsOpen}
 				onClose={() => setRunSettingsOwner(null)}
+				language={language}
 				/* Main's stored-model lane (PR #350/#353): an ended local chat
 				 *  chooses from the stored catalogue before it reopens, and a pending
 				 *  choice leads the projection until Resume/Send applies it. */

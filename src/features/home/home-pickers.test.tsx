@@ -62,6 +62,36 @@ vi.mock("react-native", () => ({
 			kids(props),
 		),
 	ScrollView: (props: Props) => createElement("div", null, kids(props)),
+	SectionList: (props: Props) => {
+		const sections =
+			(props.sections as { title: string; data: unknown[] }[]) ?? [];
+		const renderItem = props.renderItem as (info: {
+			item: unknown;
+			index: number;
+			section: unknown;
+		}) => ReactNode;
+		const renderSectionHeader = props.renderSectionHeader as
+			| ((info: { section: unknown }) => ReactNode)
+			| undefined;
+		return createElement(
+			"div",
+			null,
+			sections.map((section, si) =>
+				createElement(
+					"div",
+					{ key: `${section.title}-${si}` },
+					renderSectionHeader ? renderSectionHeader({ section }) : null,
+					section.data.map((item, index) =>
+						createElement(
+							"div",
+							{ key: index },
+							renderItem({ item, index, section }),
+						),
+					),
+				),
+			),
+		);
+	},
 	/* `@/ui/direction` (the run-settings summary's base) reads it at import. */
 	Platform: {
 		OS: "web",

@@ -218,8 +218,10 @@ const NAMESPACES = [
 		 *  from its round-1 remediation (`refused_connecting`, F2): 66 + 26.
 		 *  98 with the folder sheet's full-path header label, its spoken form and
 		 *  its read-only line (issue #325): 95 + 3.
-		 *  106 with the eight startup recovery messages and actions. */
-		expected: 106,
+		 *  106 with the eight startup recovery messages and actions.
+		 *  107 with the model picker's "Recents" section heading
+		 *  (`mobile.home.picker.recents`). */
+		expected: 107,
 	},
 	{
 		/* The Past sessions screen: its search field's label and its empty

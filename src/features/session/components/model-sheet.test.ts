@@ -127,3 +127,23 @@ describe("the shared picker rows (pickers round 1)", () => {
 		expect(rungRow()).toContain("aria-checked={selected}");
 	});
 });
+
+describe("picks reach the frecency ledger", () => {
+	it("records the session sheet's pick and the home/new-session picker's", () => {
+		const sessionSheet = SOURCE.slice(
+			SOURCE.indexOf("export const SessionRunSettingsSheet"),
+		);
+		expect(sessionSheet).toContain(
+			"void rememberModelSelection(selectorOf(entry))",
+		);
+		const home = readFileSync(
+			fileURLToPath(new URL("../../home/home-pickers.tsx", import.meta.url)),
+			"utf8",
+		);
+		const picker = home.slice(home.indexOf("export const RunSettingsPicker"));
+		expect(picker).toContain("void rememberModelSelection(selectorOf(entry))");
+		/* Both hosts share the ONE virtualised list sheet. */
+		expect(sessionSheet).toContain("<ModelSheet");
+		expect(picker).toContain("<ModelSheet");
+	});
+});

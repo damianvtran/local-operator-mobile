@@ -1,5 +1,5 @@
 import { Bot, Folder, Users } from "lucide-react-native";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import type { ModelEntry } from "@/contracts";
@@ -12,12 +12,10 @@ import {
 	type EffortOffer,
 	effortLabel,
 	type FolderRow,
-	filterModels,
 	folderName,
 	folderRows,
 	typedFolder,
 } from "@/features/home/picker-model";
-import { MODEL_SEARCH_THRESHOLD } from "@/features/home/picker-search-threshold";
 import {
 	type IdentityRoster,
 	type IdentityRow,
@@ -27,11 +25,12 @@ import {
 import {
 	EffortRungGroup,
 	EffortRungRow,
-	groupByProvider,
-	ModelOptionRow,
-	RunSettingsSheet,
+	type ModelRowState,
+	ModelSheet,
+	selectorOf,
 } from "@/features/session/components/model-sheet";
 import { HEADER_AVATAR_PT } from "@/features/session/header";
+import { rememberModelSelection } from "@/features/session/model-recents";
 import { t } from "@/i18n";
 import {
 	CONTROL,
@@ -385,142 +384,6 @@ export type ModelChoicesProps = {
 	onPick: (model: ModelEntry | null) => void;
 };
 
-/**
- * The run-settings sheet's model section: the relay's list, on the phone.
- *
- * Provider groups in first-seen order and the daemon's ranking inside each (never
- * re-sorted); the friendly label; "not connected" rows kept visible and inert,
- * because they answer "why is my model missing"; ✓ on the model that will run; a
- * "Default" badge on the computer's default and "This chat" on a model chosen here
- * — both visible at once when they differ, so the reader can see they overrode a
- * default. A long list (`MODEL_SEARCH_THRESHOLD`) is filtered by the sheet's
- * pinned search field (`RunSettingsPicker`), with the relay SPA's token filter.
- */
-const ModelChoices = ({
-	editable,
-	query,
-	models,
-	rows,
-	chosen,
-	pickDefaultAsModel = false,
-	loading,
-	failure,
-	onRetry,
-	retrying,
-	onPick,
-}: ModelChoicesProps & {
-	editable: boolean;
-	/** The search field's text, owned by the sheet so closing it clears it;
-	 *  the field itself is the sheet's pinned region (`RunSettingsSheet`). */
-	query: string;
-}) => {
-	const searchable = models.length > MODEL_SEARCH_THRESHOLD;
-	const matches = useMemo(() => {
-		const kept = new Set(filterModels(models, query).map((m) => m.selector));
-		return rows.filter(
-			(row) => row.kind === "default" || kept.has(row.model.selector),
-		);
-	}, [models, rows, query]);
-	const modelRows = matches.filter(
-		(row): row is Extract<HomeModelRow, { kind: "model" }> =>
-			row.kind === "model",
-	);
-	const byModel = new Map(modelRows.map((row) => [row.model.selector, row]));
-	const groups = groupByProvider(modelRows.map((row) => row.model));
-	const fallbackRow = matches.find((row) => row.kind === "default");
-	/* A pick commits and the sheet stays open (`RunSettingsSheet`): the ✓ moves
-	 *  and the effort section below follows the new model's ladder. */
-	const pick = (model: ModelEntry | null) => onPick(model);
-	return (
-		<>
-			{editable && !pickDefaultAsModel ? <SourceLine chosen={chosen} /> : null}
-			{failure !== null ? (
-				<View className="px-3 pb-2">
-					<Alert
-						severity="warning"
-						action={{
-							label: t("mobile.computers.retry"),
-							onPress: onRetry,
-							loading: retrying,
-							testID: CONTROL.homeModelPickerRetry,
-						}}
-					>
-						{failure}
-					</Alert>
-				</View>
-			) : null}
-			{/* No default named (an older daemon, or none resolved): the explicit
-			 *  "use this computer's default" row is the way back to sending no model
-			 *  (#174, D1). With a named default its own row carries that meaning. */}
-			{fallbackRow !== undefined ? (
-				<Pressable
-					accessibilityRole={ROLE.button}
-					accessibilityLabel={t("mobile.home.options.default_model")}
-					accessibilityState={state({
-						selected: fallbackRow.selected,
-						disabled: !editable,
-					})}
-					disabled={!editable}
-					onPress={() => pick(null)}
-					testID={CONTROL.homeDefaultModel}
-				>
-					<View className="min-h-11 flex-row items-center gap-2 px-3">
-						<Text className="min-w-0 flex-1 text-body-sm text-ink">
-							{t("mobile.home.options.default_model")}
-						</Text>
-						{fallbackRow.selected ? (
-							<Text className="shrink-0 text-accent" aria-hidden>
-								✓
-							</Text>
-						) : null}
-					</View>
-				</Pressable>
-			) : null}
-			{groups.map((group) => (
-				<View key={group.provider}>
-					<Text className="px-3 pt-2 pb-1 text-meta text-ink-dim">
-						{group.provider}
-					</Text>
-					{group.models.map((model) => {
-						const row = byModel.get(model.selector);
-						if (row === undefined) return null;
-						const badge = row.isDefault
-							? t("mobile.home.picker.badge_default")
-							: chosen && row.selected
-								? t("mobile.home.picker.badge_this_chat")
-								: null;
-						return (
-							<ModelOptionRow
-								key={model.selector}
-								model={model}
-								selected={row.selected}
-								badge={badge}
-								disabled={!editable}
-								/* The default's own row means "use the default", so the start
-								 *  keeps naming no model (see `homeModelRows`). */
-								onPress={() =>
-									pick(row.isDefault && !pickDefaultAsModel ? null : model)
-								}
-							/>
-						);
-					})}
-				</View>
-			))}
-			{loading ? (
-				<LoadingLine />
-			) : failure === null && models.length === 0 ? (
-				<Text className="px-3 py-2 text-body-sm text-ink-dim">
-					{t("mobile.home.picker.model_empty")}
-				</Text>
-			) : searchable && modelRows.length === 0 ? (
-				<Text className="px-3 py-2 text-body-sm text-ink-dim">
-					{t("mobile.home.picker.model_no_match")}
-				</Text>
-			) : null}
-		</>
-	);
-};
-
 export type EffortChoicesProps = {
 	offer: EffortOffer;
 	/** The reader's level, `null` when they chose none. */
@@ -623,11 +486,11 @@ const EffortChoices = ({
  * in ONE sheet behind the composer's model-and-effort control (issue #325).
  *
  * It replaces the separate model and effort pickers, each behind its own chip,
- * that iOS cut to `Claude` with no ellipsis. Each section keeps its picker's
- * rules (`picker-model.ts`) and its source line; a pick commits on its own tap
- * as before, but the sheet stays open so a model and its effort can be set in
- * one visit. Once the conversation has started every row is inert, and the
- * reason is said ONCE, above both sections.
+ * that iOS cut to `Claude` with no ellipsis. Both sections render through the
+ * shared virtualised `ModelSheet` (Recents + search + SectionList) that the
+ * session sheet uses, with the home's own row decoration (Default / This chat
+ * badges, read-only rows) and its "Default model" row. A pick commits and the
+ * sheet stays open so a model and its effort can be set in one visit.
  */
 export const RunSettingsPicker = ({
 	visible,
@@ -638,6 +501,7 @@ export const RunSettingsPicker = ({
 	error = null,
 	model,
 	effort,
+	language = null,
 }: {
 	visible: boolean;
 	onClose: () => void;
@@ -651,41 +515,130 @@ export const RunSettingsPicker = ({
 	model: ModelChoicesProps;
 	/** `null` leaves the section out: a running chat that reported no effort. */
 	effort: EffortChoicesProps | null;
+	/** A TRIGGER for rendered badge copy: `t()` reads the locale live, so a
+	 *  language frame must rebuild the row states' strings. */
+	language?: string | null;
 }) => {
-	const [query, setQuery] = useState("");
+	const bySelector = useMemo(() => {
+		const map = new Map<string, Extract<HomeModelRow, { kind: "model" }>>();
+		for (const row of model.rows)
+			if (row.kind === "model") map.set(row.model.selector, row);
+		return map;
+	}, [model.rows]);
+	const fallbackRow = useMemo(
+		() =>
+			model.rows.find(
+				(row): row is Extract<HomeModelRow, { kind: "default" }> =>
+					row.kind === "default",
+			) ?? null,
+		[model.rows],
+	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a TRIGGER (rendered copy follows the locale)
+	const rowStates = useMemo(() => {
+		const states = new Map<string, ModelRowState>();
+		for (const row of model.rows) {
+			if (row.kind !== "model") continue;
+			const badge = row.isDefault
+				? t("mobile.home.picker.badge_default")
+				: model.chosen && row.selected
+					? t("mobile.home.picker.badge_this_chat")
+					: null;
+			states.set(row.model.selector, {
+				selected: row.selected,
+				badge,
+				disabled: !editable,
+			});
+		}
+		return states;
+	}, [model.rows, model.chosen, editable, language]);
+	/* Callbacks go through a ref so the memoised rows keep one stable handler
+	 *  while a home re-render hands in fresh inline closures. */
+	const latest = useRef({ ...model, bySelector });
+	latest.current = { ...model, bySelector };
+	const pickModel = useCallback((entry: ModelEntry) => {
+		const current = latest.current;
+		const row = current.bySelector.get(entry.selector);
+		/* The default's own row means "use the default", so the start keeps
+		 *  naming no model (see `homeModelRows`); only a concrete pick is a recent. */
+		const useDefault = row?.isDefault && !(current.pickDefaultAsModel ?? false);
+		if (!useDefault) void rememberModelSelection(selectorOf(entry));
+		current.onPick(useDefault ? null : entry);
+	}, []);
+	const pickDefault = useCallback(() => {
+		latest.current.onPick(null);
+	}, []);
+
+	const modelLead = (
+		<>
+			{editable && !(model.pickDefaultAsModel ?? false) ? (
+				<SourceLine chosen={model.chosen} />
+			) : null}
+			{model.failure !== null ? (
+				<View className="px-3 pb-2">
+					<Alert
+						severity="warning"
+						action={{
+							label: t("mobile.computers.retry"),
+							onPress: model.onRetry,
+							loading: model.retrying,
+							testID: CONTROL.homeModelPickerRetry,
+						}}
+					>
+						{model.failure}
+					</Alert>
+				</View>
+			) : null}
+			{/* No default named (an older daemon, or none resolved): the explicit
+			 *  "use this computer's default" row is the way back to sending no model
+			 *  (#174, D1). With a named default its own row carries that meaning. */}
+			{fallbackRow !== null ? (
+				<Pressable
+					accessibilityRole={ROLE.button}
+					accessibilityLabel={t("mobile.home.options.default_model")}
+					accessibilityState={state({
+						selected: fallbackRow.selected,
+						disabled: !editable,
+					})}
+					disabled={!editable}
+					onPress={pickDefault}
+					testID={CONTROL.homeDefaultModel}
+				>
+					<View className="min-h-11 flex-row items-center gap-2 px-3">
+						<Text className="min-w-0 flex-1 text-body-sm text-ink">
+							{t("mobile.home.options.default_model")}
+						</Text>
+						{fallbackRow.selected ? (
+							<Text className="shrink-0 text-accent" aria-hidden>
+								✓
+							</Text>
+						) : null}
+					</View>
+				</Pressable>
+			) : null}
+		</>
+	);
+
 	return (
-		<RunSettingsSheet
+		<ModelSheet
 			visible={visible}
-			onClose={() => {
-				setQuery("");
-				onClose();
-			}}
+			onClose={onClose}
+			title={t("mobile.chrome.composer.run_settings_title")}
+			summary={summary}
+			error={error}
+			preface={editable ? null : <FixedLine />}
 			headings={{
 				model: t("mobile.home.picker.model_title"),
 				effort: t("mobile.home.picker.effort_title"),
 			}}
-			summary={summary}
-			error={error}
-			preface={editable ? null : <FixedLine />}
-			modelTestID={CONTROL.homeModelPicker}
-			effortTestID={CONTROL.homeEffortPicker}
-			model={<ModelChoices {...model} editable={editable} query={query} />}
-			/* Pinned once the reader reaches the models (`RunSettingsSheet`), so
-			 *  the field stays above the keyboard (TestFlight 1295). */
-			modelSearch={
-				model.models.length > MODEL_SEARCH_THRESHOLD ? (
-					<View className="px-3 pb-2">
-						<Input
-							label={t("mobile.home.picker.model_search")}
-							value={query}
-							onChangeText={setQuery}
-							autoCapitalize="none"
-							testID={CONTROL.homeModelSearch}
-						/>
-					</View>
-				) : null
-			}
 			effort={effort && <EffortChoices {...effort} editable={effortEditable} />}
+			effortTestID={CONTROL.homeEffortPicker}
+			modelTestID={CONTROL.homeModelPicker}
+			modelLead={modelLead}
+			models={model.models}
+			rowStates={rowStates}
+			onPickModel={pickModel}
+			loading={model.loading}
+			failed={model.failure !== null}
 		/>
 	);
 };

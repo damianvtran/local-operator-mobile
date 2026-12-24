@@ -321,6 +321,15 @@ export type SheetProps = {
 	 * a sheet whose body is a short form has nothing to drag.
 	 */
 	keyboardDismissMode?: "none" | "on-drag" | "interactive";
+	/**
+	 * Whether the body owns its scrolling (default). Turn it OFF for a body that
+	 * IS a virtualised list (a `SectionList` of models): a VirtualizedList nested
+	 * in the sheet's ScrollView loses its windowing and warns, so list mode
+	 * renders the children in a plain View with the same height cap and leaves
+	 * scrolling to them. The default path is unchanged for every existing sheet;
+	 * the cut-edge fades and scroll-reveal belong to the scroll path only.
+	 */
+	scroll?: boolean;
 };
 
 export const Sheet = ({
@@ -347,6 +356,7 @@ export const Sheet = ({
 	dismissKeyboardOnScrimTap = false,
 	dismissKeyboardOnBodyTap = false,
 	keyboardDismissMode,
+	scroll = true,
 }: SheetProps) => {
 	const titleRef = useRef<Text>(null);
 	/* The scrim's DOM node, read only by the web focus guard below. */
@@ -1291,6 +1301,25 @@ export const Sheet = ({
 		</View>
 	);
 
+	/* The body's inner content, shared by the scrolling body and the plain capped
+	 *  View used when a virtualised list owns the scrolling (`scroll={false}`). */
+	const bodyChildren = (
+		<SheetBodyScrollContext.Provider value={bodyScroll}>
+			{dismissKeyboardOnBodyTap ? (
+				<Pressable
+					accessible={false}
+					importantForAccessibility="no"
+					onPress={() => Keyboard.dismiss()}
+					style={{ minHeight: "100%" }}
+				>
+					{children}
+				</Pressable>
+			) : (
+				children
+			)}
+		</SheetBodyScrollContext.Provider>
+	);
+
 	return (
 		/* The scope publishes this sheet as the HOST of anything a modal is raised
 		 *  inside it — the conversations pane's menu is the app's nested case. */
@@ -1534,113 +1563,128 @@ export const Sheet = ({
 										{pinned}
 									</View>
 								)}
-								<Body
-									ref={bodyRef}
-									testID={SURFACE.sheetBody}
-									/* A row tapped while the keyboard is up is picked in ONE tap. The
-									 *  default (`never`) spends the first tap dismissing the keyboard,
-									 *  which in a search sheet reads as "the row didn't respond". A tap
-									 *  on empty body space still dismisses it (`handled`). */
-									keyboardShouldPersistTaps="handled"
-									/* Opt-in (the ask panel's Other field): the platform's own
-									 *  dismissal, so a swipe down on the body puts the keyboard away
-									 *  — iOS follows the finger, Android waits for the drag to end. */
-									keyboardDismissMode={keyboardDismissMode}
-									/* A sheet with a `pinned` slot is a search over its body, so it HOLDS
-									 *  its cap instead of hugging its content (design D2): the surface is
-									 *  bottom-anchored (to the keyboard, while it is up), so a hugging body
-									 *  moved the field the reader is typing in by every result a keystroke
-									 *  removed — 59 → ≈272 pt for one query on a 430×932 phone. Sheets
-									 *  without one keep hugging. The cap is held with the keyboard down
-									 *  too: the `content` detent (`SHEET_DETENTS.content`, 0.6) still
-									 *  yields a cap, so a narrowed query keeps the sheet at that height
-									 *  after the keyboard is dismissed — the field stays put, and the
-									 *  held height never exceeds the detent. */
-									style={
-										resizable
-											? resizeBodyStyle
-											: maxContentHeight === undefined
-												? undefined
+								{scroll ? (
+									<Body
+										ref={bodyRef}
+										testID={SURFACE.sheetBody}
+										/* A row tapped while the keyboard is up is picked in ONE tap. The
+										 *  default (`never`) spends the first tap dismissing the keyboard,
+										 *  which in a search sheet reads as "the row didn't respond". A tap
+										 *  on empty body space still dismisses it (`handled`). */
+										keyboardShouldPersistTaps="handled"
+										/* Opt-in (the ask panel's Other field): the platform's own
+										 *  dismissal, so a swipe down on the body puts the keyboard away
+										 *  — iOS follows the finger, Android waits for the drag to end. */
+										keyboardDismissMode={keyboardDismissMode}
+										/* A sheet with a `pinned` slot is a search over its body, so it HOLDS
+										 *  its cap instead of hugging its content (design D2): the surface is
+										 *  bottom-anchored (to the keyboard, while it is up), so a hugging body
+										 *  moved the field the reader is typing in by every result a keystroke
+										 *  removed — 59 → ≈272 pt for one query on a 430×932 phone. Sheets
+										 *  without one keep hugging. The cap is held with the keyboard down
+										 *  too: the `content` detent (`SHEET_DETENTS.content`, 0.6) still
+										 *  yields a cap, so a narrowed query keeps the sheet at that height
+										 *  after the keyboard is dismissed — the field stays put, and the
+										 *  held height never exceeds the detent. */
+										style={
+											resizable
+												? resizeBodyStyle
+												: maxContentHeight === undefined
+													? undefined
+													: pinned === undefined
+														? { maxHeight: maxContentHeight }
+														: {
+																maxHeight: maxContentHeight,
+																minHeight: maxContentHeight,
+															}
+										}
+										contentContainerClassName="px-4"
+										/* `pb-6` (24) plus the safe-area inset, computed rather than spelled
+										 *  as a class so the indicator's height rides the DEVICE, and the model /
+										 *  effort / slash sheets are corrected by the same line. With a pinned
+										 *  footer the inset belongs to the FOOTER (it is the last thing drawn),
+										 *  so the body keeps only the gutters — double-spending it would leave a
+										 *  dead band between the last field and the action. */
+										contentContainerStyle={{
+											paddingBottom:
+												footer === undefined ? 24 + bottomInset : 16,
+										}}
+										/* The three readings the cut-edge fade is earned from (its own
+										 *  comment on `syncBodyCue`): the viewport, the content, and the scroll
+										 *  position. A ref, not state — the state they collapse to is the one
+										 *  boolean below. */
+										onLayout={(event) => {
+											const height = event.nativeEvent.layout.height;
+											scrollFacts.current.viewportH = height;
+											/* Only a CHANGED height settles the reveal. On Fabric a body
+											 *  that only MOVED reports too (the region inserted above it
+											 *  pushes it down at its old height), and consuming the
+											 *  reveal there lost the shrink that follows (review R7-1). */
+											const reveal = pendingReveal.current;
+											if (
+												reveal !== null &&
+												Math.abs(height - reveal.viewportBefore) >= 1
+											) {
+												pendingReveal.current = null;
+												applyReveal(reveal, height);
+											}
+											syncBodyCue();
+										}}
+										onContentSizeChange={(_width, height) => {
+											scrollFacts.current.contentH = height;
+											/* The opening size and the content hug are decided from
+											 *  this measurement (the resize block above). */
+											setContentHeight(height);
+											syncBodyCue();
+										}}
+										onScroll={(event) => {
+											scrollFacts.current.y = event.nativeEvent.contentOffset.y;
+											for (const listener of scrollListeners.current) {
+												listener(scrollFacts.current.y);
+											}
+											syncBodyCue();
+										}}
+										scrollEventThrottle={16}
+									>
+										{/* The body's own space, as one press target UNDER the content:
+										 *  an option card or a field handles its own press and wins, so
+										 *  only a tap on copy or empty space reaches this and puts the
+										 *  keyboard away (opt-in, see the prop).
+										 *
+										 *  INVISIBLE TO THE ACCESSIBILITY TREE. A Pressable is an
+										 *  accessibility element by default and an accessible parent
+										 *  GROUPS its children: as shipped, it announced the whole body as
+										 *  one node and the ask sheet's Other field left the tree (QA r1
+										 *  Q1 / review F3, reproduced with `maestro hierarchy`). The same
+										 *  opt-out `selectable-message.tsx` uses for its rows. */}
+										{bodyChildren}
+									</Body>
+								) : (
+									<View
+										testID={SURFACE.sheetBody}
+										className="px-4"
+										/* `px-4` mirrors the scroll path's contentContainerClassName and
+										 *  the bottom padding its contentContainerStyle carried (pb-6 plus
+										 *  the home-indicator inset; 16 under a pinned footer). The height
+										 *  cap is the SAME one the scrolling body gets, held at `pinned` so
+										 *  a narrowing result list does not move the pinned search field. */
+										style={{
+											...(maxContentHeight === undefined
+												? null
 												: pinned === undefined
 													? { maxHeight: maxContentHeight }
 													: {
 															maxHeight: maxContentHeight,
 															minHeight: maxContentHeight,
-														}
-									}
-									contentContainerClassName="px-4"
-									/* `pb-6` (24) plus the safe-area inset, computed rather than spelled
-									 *  as a class so the indicator's height rides the DEVICE, and the model /
-									 *  effort / slash sheets are corrected by the same line. With a pinned
-									 *  footer the inset belongs to the FOOTER (it is the last thing drawn),
-									 *  so the body keeps only the gutters — double-spending it would leave a
-									 *  dead band between the last field and the action. */
-									contentContainerStyle={{
-										paddingBottom: footer === undefined ? 24 + bottomInset : 16,
-									}}
-									/* The three readings the cut-edge fade is earned from (its own
-									 *  comment on `syncBodyCue`): the viewport, the content, and the scroll
-									 *  position. A ref, not state — the state they collapse to is the one
-									 *  boolean below. */
-									onLayout={(event) => {
-										const height = event.nativeEvent.layout.height;
-										scrollFacts.current.viewportH = height;
-										/* Only a CHANGED height settles the reveal. On Fabric a body
-										 *  that only MOVED reports too (the region inserted above it
-										 *  pushes it down at its old height), and consuming the
-										 *  reveal there lost the shrink that follows (review R7-1). */
-										const reveal = pendingReveal.current;
-										if (
-											reveal !== null &&
-											Math.abs(height - reveal.viewportBefore) >= 1
-										) {
-											pendingReveal.current = null;
-											applyReveal(reveal, height);
-										}
-										syncBodyCue();
-									}}
-									onContentSizeChange={(_width, height) => {
-										scrollFacts.current.contentH = height;
-										/* The opening size and the content hug are decided from
-										 *  this measurement (the resize block above). */
-										setContentHeight(height);
-										syncBodyCue();
-									}}
-									onScroll={(event) => {
-										scrollFacts.current.y = event.nativeEvent.contentOffset.y;
-										for (const listener of scrollListeners.current) {
-											listener(scrollFacts.current.y);
-										}
-										syncBodyCue();
-									}}
-									scrollEventThrottle={16}
-								>
-									{/* The body's own space, as one press target UNDER the content:
-									 *  an option card or a field handles its own press and wins, so
-									 *  only a tap on copy or empty space reaches this and puts the
-									 *  keyboard away (opt-in, see the prop).
-									 *
-									 *  INVISIBLE TO THE ACCESSIBILITY TREE. A Pressable is an
-									 *  accessibility element by default and an accessible parent
-									 *  GROUPS its children: as shipped, it announced the whole body as
-									 *  one node and the ask sheet's Other field left the tree (QA r1
-									 *  Q1 / review F3, reproduced with `maestro hierarchy`). The same
-									 *  opt-out `selectable-message.tsx` uses for its rows. */}
-									<SheetBodyScrollContext.Provider value={bodyScroll}>
-										{dismissKeyboardOnBodyTap ? (
-											<Pressable
-												accessible={false}
-												importantForAccessibility="no"
-												onPress={() => Keyboard.dismiss()}
-												style={{ minHeight: "100%" }}
-											>
-												{children}
-											</Pressable>
-										) : (
-											children
-										)}
-									</SheetBodyScrollContext.Provider>
-								</Body>
+														}),
+											flexShrink: 1,
+											paddingBottom:
+												footer === undefined ? 24 + bottomInset : 16,
+										}}
+									>
+										{bodyChildren}
+									</View>
+								)}
 								{footer === undefined ? null : (
 									<View
 										className={cx(
