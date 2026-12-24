@@ -197,12 +197,27 @@ jobs:
           cache: pnpm
 
       - uses: actions/setup-java@v6
+        id: setup_java
         # Expo's Android config is evaluated by `expo prebuild` even for an
         # `--platform ios` run, and the Java toolchain keeps that path from
         # depending on whatever JDK the image happens to default to.
+        # A distribution metadata API can be temporarily unavailable (Adoptium
+        # was offline on 2026-12-24); in that case fall through to the JDK 17
+        # this macOS image already carries rather than fail every native job.
+        continue-on-error: true
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Use the image's JDK 17 if Temurin cannot be resolved
+        if: steps.setup_java.outcome == 'failure'
+        run: |
+          set -euo pipefail
+          jdk="$(/usr/libexec/java_home -v 17)"
+          test -x "$jdk/bin/java"
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
+          "$jdk/bin/java" -version
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -765,9 +780,22 @@ jobs:
           cache: pnpm
 
       - uses: actions/setup-java@v6
+        id: setup_java
+        # Same outage fallback as the simulator job above.
+        continue-on-error: true
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Use the image's JDK 17 if Temurin cannot be resolved
+        if: steps.setup_java.outcome == 'failure'
+        run: |
+          set -euo pipefail
+          jdk="$(/usr/libexec/java_home -v 17)"
+          test -x "$jdk/bin/java"
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
+          "$jdk/bin/java" -version
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
