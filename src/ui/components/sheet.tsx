@@ -373,18 +373,21 @@ export const Sheet = ({
 	const scrimFade = useRef(new Animated.Value(0)).current;
 
 	/* THE EXIT (perf audit P7; the rule and its limits are in `@/ui/modal-exit`).
-	 *  Both values run back to 0 on the native driver over `duration.fast` — a
-	 *  close should be quicker than an arrival — and the `Modal` stays mounted
-	 *  (`exiting`) until they land. A skipped exit resets them, as before. */
+	 *  Both values run back to 0 on the native driver over `duration.fast` — or
+	 *  the owned keyboard's own withdrawal duration, so the surface and its dim
+	 *  stay with the keys. The `Modal` stays mounted (`exiting`) until they land.
+	 *  A skipped exit resets them, as before. */
 	/* The keyboard frame this sheet is laid out over, and the frame last handed to
 	 * React/LayoutAnimation. Declared before `useModalExit` so its `onHidden` —
-	 * the ONE reliable "the Modal let go" moment — clears them. A close STOPS
-	 * LISTENING but FREEZES the frame (review R1-m1): a pick closes the sheet
-	 * while its focused field keeps the keyboard up, and the Modal stays mounted
-	 * through the exit — dropping the frame at `visible=false` pulled the surface
-	 * down behind the still-open keyboard. The clear must NOT be an effect on
-	 * `visible || exiting`: `exiting` is set in an effect, so that value dips to
-	 * false in the close commit and the frame would be dropped there. */
+	 * the ONE reliable "the Modal let go" moment — clears them. A close that
+	 * dismisses its OWN keyboard keeps the subscription through the exit: the OS
+	 * hide frame drives only `withdrawalLift`, while this `keyboard` stays the
+	 * pre-close snapshot (the cap, inset and chrome do not grow mid-exit). A
+	 * borrowed keyboard — or no keyboard — still stops listening at
+	 * `visible=false` and keeps the frozen frame through the exit. The clear must
+	 * NOT be an effect on `visible || exiting`: `exiting` is set in an effect, so
+	 * that value dips to false in the close commit and the frame would be dropped
+	 * there. */
 	const [keyboard, setKeyboard] = useState<KeyboardFrame>(KEYBOARD_HIDDEN);
 	/* A keyboard stream repeats (and during an interactive drag can re-report the
 	 * same overlap), so an equal frame must not re-render the sheet or re-arm a
@@ -395,7 +398,24 @@ export const Sheet = ({
 	 * so its presenter and first responder stay). That is not ours: only a
 	 * keyboard that ROSE while this sheet was visible is dismissed on close. */
 	const ownsKeyboard = useRef(false);
-	const exitMs = effectiveDuration(DURATIONS.fast, reduceMotion);
+	/* A close with an owned keyboard follows the keyboard's own withdrawal:
+	 * its 120 ms token exit is stretched to the OS animation's duration (the
+	 * last frame's duration; iOS reports the same one for the hide). This state
+	 * is the lift ALONE — the cap, inset and chrome stay on the frozen keyboard
+	 * frame below so the surface translates with the keyboard instead of
+	 * growing while it leaves. `null` means no withdrawal is in flight. */
+	const [withdrawalLift, setWithdrawalLift] = useState<number | null>(null);
+	/* A close that dismissed its own keyboard keeps listening for the hide
+	 * frame so the surface can ride it down. It is cleared at `onHidden`. */
+	const closingKeyboard = useRef(false);
+	const fastExitMs = effectiveDuration(DURATIONS.fast, reduceMotion);
+	const exitMs =
+		Platform.OS === "ios" &&
+		!reduceMotion &&
+		keyboard.visible &&
+		ownsKeyboard.current
+			? Math.max(fastExitMs, keyboard.duration)
+			: fastExitMs;
 	const exiting = useModalExit({
 		visible,
 		reduceMotion,
@@ -426,6 +446,8 @@ export const Sheet = ({
 			/* The close commit when the exit is skipped, after the exit animation
 			 * otherwise — the moment useModalExit really lets the Modal go. */
 			appliedKeyboard.current = KEYBOARD_HIDDEN;
+			closingKeyboard.current = false;
+			setWithdrawalLift(null);
 			setKeyboard(KEYBOARD_HIDDEN);
 			onHidden?.();
 		},
@@ -441,20 +463,41 @@ export const Sheet = ({
 			 * and an owned keyboard — would otherwise stay up until `useModalExit`
 			 * lets the Modal go. Start the platform dismissal with the close, not
 			 * one animation later: the native slide and the keyboard hide overlap.
-			 * This component's keyboard-frame subscription unsubscribes on the same
-			 * render (all effect cleanups run before effect setups), so the frames
-			 * this dismissal reports cannot re-lay-out the sheet that is leaving. */
+			 * Keep the frame subscription alive for this exit: the OS hide frame
+			 * then drives the leaving surface down its own curve. The lift-only
+			 * state below is all it may change — the keyboard snapshot owns the
+			 * cap, home-indicator inset and chrome, so the sheet translates rather
+			 * than growing while it leaves. */
 			if (wasVisible.current && !visible) {
-				if (keyboard.visible && ownsKeyboard.current) Keyboard.dismiss();
+				const owned = keyboard.visible && ownsKeyboard.current;
+				if (owned) Keyboard.dismiss();
 				ownsKeyboard.current = false;
+				closingKeyboard.current =
+					owned && Platform.OS === "ios" && !reduceMotion;
+			}
+			if (visible) {
+				closingKeyboard.current = false;
+				setWithdrawalLift(null);
 			}
 		}
 		wasVisible.current = visible;
-	}, [visible, keyboard.visible]);
+	}, [visible, keyboard.visible, reduceMotion]);
+
+	/* Stay subscribed through the exit ONLY for a sheet that dismissed its own
+	 * keyboard. The closing render is still `wasVisible` (effects run after it),
+	 * so `closingWithOwnedKeyboard` bridges the commit before `exiting` flips —
+	 * no one-frame unsubscribe gap, which would lose the hide frame. A borrowed
+	 * keyboard still stops at the close commit and keeps its frozen 120 ms exit. */
+	const closingWithOwnedKeyboard =
+		!visible && wasVisible.current && keyboard.visible && ownsKeyboard.current;
+	const keyboardLive =
+		visible || closingWithOwnedKeyboard || (exiting && closingKeyboard.current);
 
 	useEffect(() => {
 		/* Closed: `useModalExit` above owns the values (animated or reset). */
 		if (!visible) return;
+		closingKeyboard.current = false;
+		setWithdrawalLift(null);
 		// `duration.slow` / `ease-out-expo` for the rise, `duration.fast` for the
 		// scrim. Both pass through `effectiveDuration`, so reduced motion caps the
 		// durations instead of removing the feedback that a press is a press.
@@ -495,6 +538,10 @@ export const Sheet = ({
 	 */
 	const windowHeight = useWindowDimensions().height;
 	const capHeight = columnHeight > 0 ? columnHeight : windowHeight;
+	/* The frame's own geometry, read inside the subscription closure, which was
+	 * created when the sheet opened and does not re-run for an onLayout. */
+	const keyboardGeometry = useRef({ columnHeight, windowHeight });
+	keyboardGeometry.current = { columnHeight, windowHeight };
 
 	/*
 	 * THE KEYBOARD (TestFlight 1295: the model sheet's search field sat under the
@@ -521,10 +568,10 @@ export const Sheet = ({
 	 * the animation is configured inside the native event, before the commit.
 	 */
 	useEffect(() => {
-		if (!visible) return;
+		if (!keyboardLive) return;
 		/* A frame can still arrive between the close commit and this effect's
 		 * cleanup. `subscribeKeyboardFrame` is gone a moment later, but the stale
-		 * closure would otherwise lay the sheet out again while it is leaving. */
+		 * closure would otherwise act after the exit is over. */
 		let listening = true;
 		const apply = (frame: KeyboardFrame, seed = false) => {
 			if (!listening) return;
@@ -535,6 +582,35 @@ export const Sheet = ({
 				applied.duration === frame.duration
 			)
 				return;
+			if (closingKeyboard.current) {
+				/* The withdrawal of the keyboard this close dismissed: only the
+				 * lift follows it. Do NOT set `keyboard` — its pre-close snapshot
+				 * owns the cap, home-indicator inset and chrome, so the surface
+				 * translates down with the keyboard instead of growing into the
+				 * space it is vacating. A didHide would be a second, later layout
+				 * (and no longer has a valid retraction); the previous withdrawal
+				 * frame already landed the lift. */
+				if (!frame.visible) return;
+				appliedKeyboard.current = frame;
+				if (!reduceMotion && Platform.OS !== "web") {
+					LayoutAnimation.configureNext({
+						duration: frame.duration,
+						update: {
+							duration: frame.duration,
+							type: LayoutAnimation.Types.keyboard,
+						},
+					});
+				}
+				const geometry = keyboardGeometry.current;
+				setWithdrawalLift(
+					sheetKeyboardLift({
+						overlap: frame.overlap,
+						columnHeight: geometry.columnHeight,
+						windowHeight: geometry.windowHeight,
+					}),
+				);
+				return;
+			}
 			appliedKeyboard.current = frame;
 			/* A seed describes a keyboard that was already up when this sheet
 			 * arrived (the composer behind it): do not claim it. Only a show event
@@ -562,7 +638,7 @@ export const Sheet = ({
 			listening = false;
 			unsubscribe();
 		};
-	}, [visible, reduceMotion]);
+	}, [keyboardLive, reduceMotion]);
 	const keyboardLift = keyboard.visible
 		? sheetKeyboardLift({
 				overlap: keyboard.overlap,
@@ -570,6 +646,11 @@ export const Sheet = ({
 				windowHeight,
 			})
 		: 0;
+	/* The spacer is the only thing that follows the withdrawal; the snapshot
+	 * `keyboard` still keeps the cap, inset and chrome frozen above. An open
+	 * sheet always reads the live lift. */
+	const displayedLift =
+		visible || withdrawalLift === null ? keyboardLift : withdrawalLift;
 	/* The surface's own ceiling with the keyboard up; `null` while it is down. */
 	const keyboardRoom = keyboard.visible
 		? sheetKeyboardRoom({ capHeight, lift: keyboardLift, safeTop: insets.top })
@@ -1925,7 +2006,7 @@ export const Sheet = ({
 								<View
 									pointerEvents="none"
 									testID={SURFACE.sheetKeyboardSpacer}
-									style={{ height: keyboardLift }}
+									style={{ height: displayedLift }}
 								/>
 							) : null}
 						</DirectionView>

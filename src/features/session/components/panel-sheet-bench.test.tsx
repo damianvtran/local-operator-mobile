@@ -540,8 +540,9 @@ describe("panel latency bench", () => {
 		});
 		if (!baseline) {
 			expect(host.dismissed).toBe(1);
-			/* The same close had already unsubscribed from frames. */
-			expect(host.dismissedWhileListening).toBe(0);
+			/* This close keeps the frame subscription alive so the OS hide frame
+			 * can drive the surface down with the keyboard. */
+			expect(host.dismissedWhileListening).toBeGreaterThan(0);
 		}
 	});
 });

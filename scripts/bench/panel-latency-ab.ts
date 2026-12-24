@@ -3,13 +3,13 @@
  *
  *   node scripts/bench/panel-latency-ab.ts [--runs 5] [--base 4abeb039]
  *
- * WHY. The three `*-bench.test.tsx` files print one `[panel-bench]` JSON line per
- * scenario: deterministic React work counts (host reconciles per parent frame,
- * per keystroke, per keyboard frame) and a wall-clock time that is REPORTED but
- * never gated (one shared host runs these at load average 100+). A single run of
- * anything here is noise, so the claim is: BASELINE and VARIANT runs INTERLEAVED
- * (so a load spike lands on both), n >= 5, median across runs, load average
- * stated.
+ * WHY. The three `*-bench.test.tsx` files and `sheet-keyboard-exit.test.tsx`
+ * print one `[panel-bench]` JSON line per scenario: deterministic React work
+ * counts (host reconciles per parent frame, per keystroke, per keyboard frame)
+ * and a wall-clock time that is REPORTED but never gated (one shared host runs
+ * these at load average 100+). A single run of anything here is noise, so the
+ * claim is: BASELINE and VARIANT runs INTERLEAVED (so a load spike lands on
+ * both), n >= 5, median across runs, load average stated.
  *
  * HOW THE BASELINE RUNS WITHOUT A SECOND CHECKOUT. `git archive <base> src` is
  * extracted into a temp directory, its `node_modules` is a symlink to this
@@ -36,6 +36,7 @@ const BENCHES = [
 	"src/features/session/components/panel-sheet-bench.test.tsx",
 	"src/features/session/components/asks-sheet-bench.test.tsx",
 	"src/features/home/identity-picker-bench.test.tsx",
+	"src/ui/components/sheet-keyboard-exit.test.tsx",
 ];
 const repo = resolve(import.meta.dirname, "../..");
 
