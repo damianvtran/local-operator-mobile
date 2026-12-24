@@ -375,4 +375,63 @@ describe("identity picker bench", () => {
 			expect(host.inputs.get(CONTROL.homeIdentitySearch)?.value).toBe("");
 		}
 	});
+
+	it("clears the search when a close is reopened before the exit lands", async () => {
+		let reopen: () => void = () => {};
+		function ReopeningHost() {
+			const [view, setView] = useState<{
+				visible: boolean;
+				chosen: StartTarget | null;
+				recents: StartTarget[];
+			}>({ visible: true, chosen: null, recents: [] });
+			reopen = () => setView((held) => ({ ...held, visible: true }));
+			return (
+				<IdentityPicker
+					visible={view.visible}
+					onClose={() => setView((held) => ({ ...held, visible: false }))}
+					supported
+					roster={ROSTER}
+					loading={false}
+					failure={null}
+					onRetry={() => {}}
+					retrying={false}
+					recents={view.recents}
+					chosen={view.chosen}
+					editable
+					onPick={(next) =>
+						setView({
+							visible: false,
+							chosen: next,
+							recents: next === null ? [] : [next],
+						})
+					}
+					returnFocusTestID={[
+						CONTROL.composerContext,
+						CONTROL.homeIdentityPill,
+					]}
+				/>
+			);
+		}
+
+		await act(async () => root.render(<ReopeningHost />));
+		const search = host.inputs.get(CONTROL.homeIdentitySearch);
+		if (typeof search?.onChangeText !== "function")
+			throw new Error("no identity search field");
+		await act(async () =>
+			(search.onChangeText as (text: string) => void)("team-1"),
+		);
+		const row = host.inputs.get(homeIdentityRowId("team", "team-1", "main"));
+		if (typeof row?.onPress !== "function")
+			throw new Error("no matching team row");
+		host.showHidden = true;
+		await act(async () => (row.onPress as () => void)());
+		expect(host.inputs.get(CONTROL.homeIdentitySearch)?.value).toBe("team-1");
+
+		/* Cancel the exit by reopening: useModalExit does not call onHidden on this
+		 * path, so the opening edge has to clear the next visit's search. */
+		await act(async () => reopen());
+		if (!baseline) {
+			expect(host.inputs.get(CONTROL.homeIdentitySearch)?.value).toBe("");
+		}
+	});
 });

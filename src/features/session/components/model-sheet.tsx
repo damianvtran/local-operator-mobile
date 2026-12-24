@@ -587,8 +587,14 @@ export const ModelSheet = memo(function ModelSheet({
 	 *  (`onHidden`), so closing animates the list out and reopening animates it
 	 *  in — while a sheet that was never opened renders no rows at all. */
 	const [bodyMounted, setBodyMounted] = useState(visible);
+	/* Whether the last exit reached `onHidden`. A reopen before that cancels the
+	 * exit (useModalExit never calls it), so the opening edge also clears. */
+	const hiddenByExit = useRef(false);
 	useEffect(() => {
-		if (visible) setBodyMounted(true);
+		if (!visible) return;
+		setBodyMounted(true);
+		if (!hiddenByExit.current) setQuery("");
+		hiddenByExit.current = false;
 	}, [visible]);
 	const composedDir = useComposedDir();
 
@@ -635,6 +641,7 @@ export const ModelSheet = memo(function ModelSheet({
 	const hideBody = useCallback(() => {
 		setBodyMounted(false);
 		setQuery("");
+		hiddenByExit.current = true;
 	}, []);
 
 	const keyExtractor = useCallback((item: ModelEntry) => item.selector, []);

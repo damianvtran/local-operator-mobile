@@ -318,4 +318,14 @@ describe("Sheet: the keyboard frame through a close (real useModalExit)", () => 
 		await act(async () => host.exitDone?.());
 		expect(host.dismissed).toBe(1);
 	});
+
+	it("leaves a keyboard that was already up for another field alone", async () => {
+		/* The composer's field already owns it; this sheet is just on top. */
+		store.current = { visible: true, overlap: 336, duration: 250 };
+		await render(true);
+		expect(spacer()).toBeDefined();
+		await render(false);
+		expect(host.dismissed).toBe(0);
+		expect(host.exitDone).not.toBeNull();
+	});
 });

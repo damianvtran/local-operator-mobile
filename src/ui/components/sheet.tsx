@@ -390,6 +390,11 @@ export const Sheet = ({
 	 * same overlap), so an equal frame must not re-render the sheet or re-arm a
 	 * layout animation over whatever lays out next. */
 	const appliedKeyboard = useRef<KeyboardFrame>(KEYBOARD_HIDDEN);
+	/* Whether this keyboard is the sheet's to put down. A sheet can open over a
+	 * keyboard that belongs to the composer behind it (the Modal is transparent,
+	 * so its presenter and first responder stay). That is not ours: only a
+	 * keyboard that ROSE while this sheet was visible is dismissed on close. */
+	const ownsKeyboard = useRef(false);
 	const exitMs = effectiveDuration(DURATIONS.fast, reduceMotion);
 	const exiting = useModalExit({
 		visible,
@@ -433,14 +438,16 @@ export const Sheet = ({
 		if (wasVisible.current !== visible) {
 			sheetTransitionTick();
 			/* A closing sheet is still mounted for its exit, so its focused field —
-			 * and the keyboard — would otherwise stay up until `useModalExit` lets
-			 * the Modal go. Start the platform dismissal with the close, not one
-			 * animation later: the native slide and the keyboard hide overlap.
+			 * and an owned keyboard — would otherwise stay up until `useModalExit`
+			 * lets the Modal go. Start the platform dismissal with the close, not
+			 * one animation later: the native slide and the keyboard hide overlap.
 			 * This component's keyboard-frame subscription unsubscribes on the same
 			 * render (all effect cleanups run before effect setups), so the frames
 			 * this dismissal reports cannot re-lay-out the sheet that is leaving. */
-			if (wasVisible.current && !visible && keyboard.visible)
-				Keyboard.dismiss();
+			if (wasVisible.current && !visible) {
+				if (keyboard.visible && ownsKeyboard.current) Keyboard.dismiss();
+				ownsKeyboard.current = false;
+			}
 		}
 		wasVisible.current = visible;
 	}, [visible, keyboard.visible]);
@@ -519,7 +526,7 @@ export const Sheet = ({
 		 * cleanup. `subscribeKeyboardFrame` is gone a moment later, but the stale
 		 * closure would otherwise lay the sheet out again while it is leaving. */
 		let listening = true;
-		const apply = (frame: KeyboardFrame) => {
+		const apply = (frame: KeyboardFrame, seed = false) => {
 			if (!listening) return;
 			const applied = appliedKeyboard.current;
 			if (
@@ -529,6 +536,11 @@ export const Sheet = ({
 			)
 				return;
 			appliedKeyboard.current = frame;
+			/* A seed describes a keyboard that was already up when this sheet
+			 * arrived (the composer behind it): do not claim it. Only a show event
+			 * that this subscription itself receives makes the keyboard ours. */
+			if (!seed && frame.visible !== applied.visible)
+				ownsKeyboard.current = frame.visible;
 			if (!reduceMotion && Platform.OS !== "web") {
 				LayoutAnimation.configureNext({
 					duration: frame.duration,
@@ -545,7 +557,7 @@ export const Sheet = ({
 		};
 		const unsubscribe = subscribeKeyboardFrame(apply);
 		/* A sheet opened over an already-open keyboard starts above it. */
-		apply(keyboardFrameNow());
+		apply(keyboardFrameNow(), true);
 		return () => {
 			listening = false;
 			unsubscribe();

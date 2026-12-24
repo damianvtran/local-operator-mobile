@@ -1,5 +1,5 @@
 import { Bot, Folder, Users } from "lucide-react-native";
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import type { ModelEntry } from "@/contracts";
@@ -882,6 +882,11 @@ export const IdentityPicker = ({
 	 * comparator below. */
 	const locale = useLocaleFrame();
 	const [query, setQuery] = useState("");
+	/* A reopen before the exit lands cancels `onHidden` (useModalExit never calls
+	 * it), so the search would otherwise come back with the old query and view. */
+	useEffect(() => {
+		if (visible) setQuery("");
+	}, [visible]);
 	/* A pick changes `chosen` and the recents band while the closing Sheet is
 	 * still on screen for its exit. Snapshot the inputs only while visible true:
 	 * otherwise the click rebuilt the whole unfiltered roster (82 Pressables for
