@@ -1,5 +1,5 @@
 import { Bot, Folder, Users } from "lucide-react-native";
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import type { ModelEntry } from "@/contracts";
@@ -882,14 +882,29 @@ export const IdentityPicker = ({
 	 * comparator below. */
 	const locale = useLocaleFrame();
 	const [query, setQuery] = useState("");
-	const close = () => {
-		setQuery("");
-		onClose();
-	};
-	const sheet = useMemo(
-		() => identitySheet({ roster, query, recents, chosen }),
+	/* A reopen before the exit lands cancels `onHidden` (useModalExit never calls
+	 * it), so the search would otherwise come back with the old query and view. */
+	useEffect(() => {
+		if (visible) setQuery("");
+	}, [visible]);
+	/* A pick changes `chosen` and the recents band while the closing Sheet is
+	 * still on screen for its exit. Snapshot the inputs only while visible true:
+	 * otherwise the click rebuilt the whole unfiltered roster (82 Pressables for
+	 * one team pick) under the finger. The next open reads the fresh values. */
+	const liveView = useMemo(
+		() => ({ roster, query, recents, chosen }),
 		[roster, query, recents, chosen],
 	);
+	const closingView = useRef(liveView);
+	if (visible) closingView.current = liveView;
+	const shownView = closingView.current;
+	const sheet = useMemo(() => identitySheet(shownView), [shownView]);
+	/* The search is cleared once the Sheet is really hidden, not in the close
+	 * commit: clearing it then would repaint the exit with the unfiltered list. */
+	const onHidden = useCallback(() => setQuery(""), []);
+	const close = () => {
+		onClose();
+	};
 	const pick = (target: StartTarget | null) => {
 		onPick(target);
 		close();
@@ -968,6 +983,7 @@ export const IdentityPicker = ({
 		<Sheet
 			visible={visible}
 			onClose={close}
+			onHidden={onHidden}
 			title={t("mobile.home.identity.sheet_title")}
 			testID={CONTROL.homeIdentityPicker}
 			pinned={searchable ? lead : undefined}

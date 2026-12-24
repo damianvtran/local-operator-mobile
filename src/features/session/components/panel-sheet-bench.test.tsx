@@ -41,6 +41,8 @@ const host = vi.hoisted(() => ({
 	commits: 0,
 	commitMs: 0,
 	exiting: false,
+	dismissed: 0,
+	dismissedWhileListening: -1,
 }));
 
 /** The native keyboard, captured: the REAL keyboard-frame store is driven
@@ -153,7 +155,14 @@ vi.mock("react-native", async () => {
 		Keyboard: {
 			addListener: (event: string, listener: (e: unknown) => void) =>
 				keyboard.add(event, listener),
-			dismiss: () => {},
+			dismiss: () => {
+				if (host.dismissed === 0) {
+					let listening = 0;
+					for (const set of keyboard.listeners.values()) listening += set.size;
+					host.dismissedWhileListening = listening;
+				}
+				host.dismissed += 1;
+			},
 		},
 		Dimensions: { get: () => ({ width: 390, height: 844 }) },
 		Platform: {
@@ -276,6 +285,8 @@ const reset = () => {
 	host.timings = 0;
 	host.commits = 0;
 	host.commitMs = 0;
+	host.dismissed = 0;
+	host.dismissedWhileListening = -1;
 };
 
 beforeEach(() => {
@@ -503,6 +514,34 @@ describe("panel latency bench", () => {
 		if (!baseline) {
 			expect(host.commits).toBe(0);
 			expect(host.layoutAnimations).toBe(0);
+		}
+	});
+
+	it("bench: closing with the keyboard up starts the dismissal now", async () => {
+		await act(async () =>
+			root.render(
+				<Sheet visible onClose={() => {}} title="Model" detent="full">
+					<p>rows</p>
+				</Sheet>,
+			),
+		);
+		await act(async () => showKeyboard(336));
+		reset();
+		await act(async () =>
+			root.render(
+				<Sheet visible={false} onClose={() => {}} title="Model" detent="full">
+					<p>rows</p>
+				</Sheet>,
+			),
+		);
+		report("sheet.close-keyboard", {
+			dismissed: host.dismissed,
+			dismissedWhileListening: host.dismissedWhileListening,
+		});
+		if (!baseline) {
+			expect(host.dismissed).toBe(1);
+			/* The same close had already unsubscribed from frames. */
+			expect(host.dismissedWhileListening).toBe(0);
 		}
 	});
 });

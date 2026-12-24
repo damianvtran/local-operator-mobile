@@ -60,6 +60,9 @@ const host = vi.hoisted(() => ({
 	recents: [] as { selector: string; count: number; lastUsedAt: number }[],
 	/* The window the sheet measures its detent cap against. */
 	window: { width: 390, height: 844 },
+	/* The latest `onHidden` handed to the mocked `useModalExit` (the Sheet's
+	 * wrapper), so a test can land the end of the exit. */
+	onHidden: null as null | (() => void),
 }));
 
 /** #216's keyboard store, controllable: same exports, same contract. */
@@ -154,6 +157,7 @@ vi.mock("react-native", async () => {
 			},
 			Types: { keyboard: "keyboard", easeInEaseOut: "easeInEaseOut" },
 		},
+		Keyboard: { dismiss: () => {} },
 		Modal: (p: { visible: boolean; children?: ReactNode }) =>
 			p.visible ? React.createElement(React.Fragment, null, p.children) : null,
 		Platform: {
@@ -275,7 +279,10 @@ vi.mock("@/ui/modal-dismissal-ledger", () => ({
 vi.mock("@/ui/modal-exit", () => ({
 	createTransitionTick: () => () => {},
 	exitPointerEvents: () => "auto",
-	useModalExit: () => host.exiting,
+	useModalExit: (input: { onHidden?: () => void }) => {
+		host.onHidden = input.onHidden ?? null;
+		return host.exiting;
+	},
 }));
 vi.mock("@/ui/components/input", async () => {
 	const { TextInput } = await import("react-native");
@@ -396,6 +403,7 @@ beforeEach(() => {
 	host.platform = "ios";
 	host.layoutAnimations = [];
 	host.exiting = false;
+	host.onHidden = null;
 	host.scrollViews = [];
 	host.sectionList = {};
 	host.remembered = [];
@@ -844,6 +852,31 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, su
 		expect(bodyMinHeight()).toBe(before.min);
 		expect(bodyMaxHeight()).toBe(before.max);
 		expect(spacerHeight()).toBe(KEYBOARD);
+	});
+
+	it("keeps the search and its results through the closing exit", async () => {
+		await mountPicker(() => {});
+		const search = node(CONTROL.homeModelSearch);
+		await act(() =>
+			(search?.props.onChangeText as (q: string) => void)?.("m-1"),
+		);
+		const filtered = rowCount();
+		expect(filtered).toBeLessThan(MODELS.length);
+		expect(filtered).toBeGreaterThan(0);
+
+		/* The Sheet is mid-exit: its Modal still paints the last visit. */
+		host.exiting = true;
+		await mountPicker(() => {}, { visible: false });
+		expect(rowCount()).toBe(filtered);
+		expect(node(CONTROL.homeModelSearch)?.props.value).toBe("m-1");
+
+		/* The real exit lands: `onHidden` drops the body and the search. The next
+		 * open must start from the unfiltered list again. */
+		host.exiting = false;
+		await act(async () => host.onHidden?.());
+		await mountPicker(() => {});
+		expect(node(CONTROL.homeModelSearch)?.props.value).toBe("");
+		expect(rowCount()).toBe(MODELS.length);
 	});
 
 	it("picks a model row in one tap with the keyboard up", async () => {
