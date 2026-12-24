@@ -1,5 +1,5 @@
 import { Bot, Folder, Users } from "lucide-react-native";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import type { ModelEntry } from "@/contracts";
@@ -7,6 +7,7 @@ import {
 	AgentAvatarImage,
 	useAgentAvatarUri,
 } from "@/features/agent-avatar/agent-avatar-view";
+import { useLocaleFrame } from "@/features/auth/connection-provider";
 import type { HomeFolders, HomeModelRow } from "@/features/home/home-defaults";
 import {
 	type EffortOffer,
@@ -714,79 +715,112 @@ const rowSpoken = (row: IdentityRow): string =>
 				})
 			: t("mobile.home.identity.row_agent", { name: row.label });
 
-const IdentityOptionRow = ({
-	row,
-	band,
-	disabled,
-	onPress,
-}: {
+type IdentityOptionRowProps = {
 	row: IdentityRow;
 	band: "recent" | "main";
 	disabled: boolean;
-	onPress: () => void;
-}) => {
-	const subtitle =
-		row.kind === "team"
-			? teamSubtitle(row)
-			: row.description !== ""
-				? row.description
-				: null;
-	return (
-		<Pressable
-			accessibilityRole={ROLE.button}
-			accessibilityLabel={rowSpoken(row)}
-			accessibilityState={state({ selected: row.selected, disabled })}
-			disabled={disabled}
-			onPress={onPress}
-			testID={homeIdentityRowId(row.kind, row.name, band)}
-		>
-			{/* `min-h-14` with a subtitle, the kit's `min-h-11` single line without
-			 *  one (D-S14), so a row never pads out an empty second line. */}
-			<View
-				className={cx(
-					"flex-row items-center gap-3 px-3 py-1.5",
-					subtitle !== null ? "min-h-14" : "min-h-11",
-				)}
+	/** The resolved language. `t()` reads the locale at CALL time, and this row
+	 * is memoised with a custom comparator, so the value has to be one of the
+	 * compared props: without it a language switch leaves the old subtitle and
+	 * accessibility label on screen. */
+	locale: string | null;
+	/** Stable for the sheet's life: the row calls it with its own `row`. */
+	onPick: (row: IdentityRow) => void;
+};
+
+/**
+ * One identity row — memoised on the fields it DRAWS, not on the row object.
+ * `identitySheet` builds fresh row objects for every match on a query change
+ * (and the roster's own rows are rebuilt by the resolver), so an identity
+ * comparison would never hold. The comparator is what keeps a keystroke that
+ * leaves a row untouched from reconciling its Pressable, avatar hooks and Text
+ * hosts.
+ */
+const IdentityOptionRow = memo(
+	function IdentityOptionRow({
+		row,
+		band,
+		disabled,
+		locale: _locale,
+		onPick,
+	}: IdentityOptionRowProps) {
+		const subtitle =
+			row.kind === "team"
+				? teamSubtitle(row)
+				: row.description !== ""
+					? row.description
+					: null;
+		return (
+			<Pressable
+				accessibilityRole={ROLE.button}
+				accessibilityLabel={rowSpoken(row)}
+				accessibilityState={state({ selected: row.selected, disabled })}
+				disabled={disabled}
+				onPress={() => onPick(row)}
+				testID={homeIdentityRowId(row.kind, row.name, band)}
 			>
-				<IdentityMark
-					kind={row.kind}
-					agentId={row.agentId}
-					avatarSha256={row.avatarSha256}
-				/>
-				<View className="min-w-0 flex-1">
-					<Text
-						className={cx(
-							"text-body-sm",
-							disabled ? "text-ink-disabled" : "text-ink",
-						)}
-						numberOfLines={2}
-					>
-						{row.label}
-					</Text>
-					{subtitle !== null ? (
-						/* Steps down with the title when the row is inert (D10), and one
-						 *  line so rows keep one rhythm (D9); the title keeps two, which is
-						 *  what tells two long names with one prefix apart. */
+				{/* `min-h-14` with a subtitle, the kit's `min-h-11` single line without
+				 *  one (D-S14), so a row never pads out an empty second line. */}
+				<View
+					className={cx(
+						"flex-row items-center gap-3 px-3 py-1.5",
+						subtitle !== null ? "min-h-14" : "min-h-11",
+					)}
+				>
+					<IdentityMark
+						kind={row.kind}
+						agentId={row.agentId}
+						avatarSha256={row.avatarSha256}
+					/>
+					<View className="min-w-0 flex-1">
 						<Text
 							className={cx(
-								"text-meta",
-								disabled ? "text-ink-disabled" : "text-ink-muted",
+								"text-body-sm",
+								disabled ? "text-ink-disabled" : "text-ink",
 							)}
-							numberOfLines={1}
+							numberOfLines={2}
 						>
-							{subtitle}
+							{row.label}
+						</Text>
+						{subtitle !== null ? (
+							/* Steps down with the title when the row is inert (D10), and one
+							 *  line so rows keep one rhythm (D9); the title keeps two, which is
+							 *  what tells two long names with one prefix apart. */
+							<Text
+								className={cx(
+									"text-meta",
+									disabled ? "text-ink-disabled" : "text-ink-muted",
+								)}
+								numberOfLines={1}
+							>
+								{subtitle}
+							</Text>
+						) : null}
+					</View>
+					{row.selected ? (
+						<Text className="shrink-0 text-accent" aria-hidden>
+							✓
 						</Text>
 					) : null}
 				</View>
-				{row.selected ? (
-					<Text className="shrink-0 text-accent" aria-hidden>
-						✓
-					</Text>
-				) : null}
-			</View>
-		</Pressable>
-	);
-};
+			</Pressable>
+		);
+	},
+	(a, b) =>
+		a.band === b.band &&
+		a.disabled === b.disabled &&
+		a.locale === b.locale &&
+		a.onPick === b.onPick &&
+		a.row.kind === b.row.kind &&
+		a.row.name === b.row.name &&
+		a.row.label === b.row.label &&
+		a.row.description === b.row.description &&
+		a.row.manager === b.row.manager &&
+		a.row.memberCount === b.row.memberCount &&
+		a.row.agentId === b.row.agentId &&
+		a.row.avatarSha256 === b.row.avatarSha256 &&
+		a.row.selected === b.row.selected,
+);
 
 const BandHeading = ({ label }: { label: string }) => (
 	<Text
@@ -843,6 +877,10 @@ export const IdentityPicker = ({
 	onPick,
 	returnFocusTestID,
 }: IdentityPickerProps) => {
+	/* The picker is a memo boundary's parent: its own copy is read through the
+	 * call-time `t()`, so subscribe here and pass the value to the memoised row
+	 * comparator below. */
+	const locale = useLocaleFrame();
 	const [query, setQuery] = useState("");
 	const close = () => {
 		setQuery("");
@@ -856,11 +894,14 @@ export const IdentityPicker = ({
 		onPick(target);
 		close();
 	};
-	const toTarget = (row: IdentityRow): StartTarget => ({
-		kind: row.kind,
-		name: row.name,
-		label: row.label,
-	});
+	/* A row's handler has to be the SAME function for its whole life or the memo
+	 * comparator never holds. `pick` closes over fresh `onPick`/`close` closures
+	 * each render, so the row calls the latest one through a ref instead. */
+	const latestPick = useRef(pick);
+	latestPick.current = pick;
+	const pickRow = useCallback((row: IdentityRow) => {
+		latestPick.current({ kind: row.kind, name: row.name, label: row.label });
+	}, []);
 	const searchable = supported && sheet.searchable;
 	const defaultRow = (selected: boolean) => (
 		<Pressable
@@ -958,7 +999,8 @@ export const IdentityPicker = ({
 									row={row}
 									band="recent"
 									disabled={!editable}
-									onPress={() => pick(toTarget(row))}
+									locale={locale}
+									onPick={pickRow}
 								/>
 							))}
 						</View>
@@ -980,7 +1022,8 @@ export const IdentityPicker = ({
 									row={row}
 									band="main"
 									disabled={!editable}
-									onPress={() => pick(toTarget(row))}
+									locale={locale}
+									onPick={pickRow}
 								/>
 							))}
 						</View>

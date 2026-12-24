@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import {
 	Dimensions,
 	Keyboard,
@@ -139,3 +139,56 @@ export const useKeyboardFrame = (): KeyboardFrame =>
 		keyboardFrameNow,
 		() => KEYBOARD_HIDDEN,
 	);
+
+/**
+ * A derived SLICE of the keyboard frame: the caller re-renders only when the
+ * selected value changes, not on every frame event.
+ *
+ * WHY (panel latency, 2026-12-23). An interactive dismissal fires
+ * `keyboardWillChangeFrame` repeatedly while `visible` stays true and only the
+ * overlap travels. A sheet that reads the FRAME (the asks sheet's footer fit)
+ * used to re-render its whole 3k-line body on every one of those events; the
+ * one value it wanted — a footer word bucket — moves at three thresholds. This
+ * hook compares the SELECTED value: the subscription callback then sees an
+ * unchanged snapshot, so React never schedules the render at all (useSync
+ * ExternalStore's `checkIfSnapshotChanged`).
+ *
+ * `deps` are the selector's real inputs (window height, text scale, a menu
+ * flag). When one changes the cache is dropped and the value is recomputed from
+ * the present frame, so a fresh closure cannot be left reading a stale value.
+ * `equals` is the comparison over the selected value; the default is Object.is.
+ *
+ * The snapshot cache is what makes getSnapshot referentially stable between
+ * store events, which is what useSyncExternalStore requires.
+ */
+export function useKeyboardFrameValue<T>(
+	select: (frame: KeyboardFrame) => T,
+	deps: readonly unknown[],
+	equals: (a: T, b: T) => boolean = Object.is,
+): T {
+	const cache = useRef<{ frame: KeyboardFrame; value: T } | null>(null);
+	const lastDeps = useRef<readonly unknown[]>(deps);
+	const latest = useRef(select);
+	latest.current = select;
+	const sameDeps =
+		lastDeps.current.length === deps.length &&
+		lastDeps.current.every((value, index) => Object.is(value, deps[index]));
+	if (!sameDeps) {
+		lastDeps.current = deps;
+		cache.current = null;
+	}
+	const snapshot = () => {
+		const frame = keyboardFrameNow();
+		const held = cache.current;
+		if (held !== null && held.frame === frame) return held.value;
+		const selected = latest.current(frame);
+		if (held !== null && equals(held.value, selected)) {
+			// Keep the OLD reference: the store has not changed for this reader.
+			cache.current = { frame, value: held.value };
+			return held.value;
+		}
+		cache.current = { frame, value: selected };
+		return selected;
+	};
+	return useSyncExternalStore(subscribeKeyboardFrame, snapshot, snapshot);
+}

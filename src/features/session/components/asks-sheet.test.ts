@@ -88,10 +88,12 @@ describe("the asks sheet's Other door", () => {
 	});
 
 	it("closes the door when an option is pressed — the exclusion's card half", () => {
-		const at = SOURCE.indexOf("onChange([option.label])");
+		/* The press now goes through the memoised option's `pickOption`, which
+		 * reads the current door state from its ref (`now.other`). */
+		const at = SOURCE.indexOf("onAnswer(id, [label])");
 		expect(at).toBeGreaterThan(-1);
 		const press = SOURCE.slice(at, at + 420);
-		expect(press).toContain("onOtherChange({ ...other, open: false })");
+		expect(press).toContain("onOtherChange(id, { ...now.other, open: false })");
 	});
 
 	it("submits and gates through the shared composition rules", () => {
