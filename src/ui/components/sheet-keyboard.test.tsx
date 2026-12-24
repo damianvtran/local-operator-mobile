@@ -52,6 +52,14 @@ const host = vi.hoisted(() => ({
 	/* Every ScrollView's latest props, keyed or not (the slash sheet's nested
 	 *  list has no testID). */
 	scrollViews: [] as Record<string, unknown>[],
+	/* The virtualised model list's latest props (keyed by SURFACE.modelList). */
+	sectionList: {} as Record<string, unknown>,
+	/* Selectors handed to the frecency ledger by a pick. */
+	remembered: [] as string[],
+	/* The in-memory recents ledger the picker reads (`useModelRecents`). */
+	recents: [] as { selector: string; count: number; lastUsedAt: number }[],
+	/* The window the sheet measures its detent cap against. */
+	window: { width: 390, height: 844 },
 }));
 
 /** #216's keyboard store, controllable: same exports, same contract. */
@@ -162,7 +170,56 @@ vi.mock("react-native", async () => {
 		Text: recorder("Text"),
 		TextInput: recorder("TextInput"),
 		View: recorder("View"),
-		useWindowDimensions: () => WINDOW,
+		SectionList: (props: Record<string, unknown>) => {
+			host.sectionList = props;
+			const sections =
+				(props.sections as {
+					kind?: string;
+					title: string;
+					data: unknown[];
+				}[]) ?? [];
+			const renderItem = props.renderItem as (info: {
+				item: unknown;
+				index: number;
+				section: unknown;
+			}) => ReactNode;
+			const renderSectionHeader = props.renderSectionHeader as
+				| ((info: { section: unknown }) => ReactNode)
+				| undefined;
+			const keyExtractor = props.keyExtractor as
+				| ((item: unknown, index: number) => string)
+				| undefined;
+			const slot = (value: unknown): ReactNode => {
+				if (value === null || value === undefined) return null;
+				if (typeof value === "function")
+					return React.createElement(value as () => ReactNode);
+				return value as ReactNode;
+			};
+			const Renderer = recorder("SectionList");
+			return React.createElement(
+				Renderer,
+				props,
+				slot(props.ListHeaderComponent),
+				...sections.flatMap((section, si) => [
+					renderSectionHeader
+						? React.createElement(
+								React.Fragment,
+								{ key: `h-${si}-${section.title}` },
+								renderSectionHeader({ section }),
+							)
+						: null,
+					...section.data.map((item, index) =>
+						React.createElement(
+							React.Fragment,
+							{ key: keyExtractor ? keyExtractor(item, index) : index },
+							renderItem({ item, index, section }),
+						),
+					),
+				]),
+				slot(props.ListFooterComponent),
+			);
+		},
+		useWindowDimensions: () => host.window,
 	};
 });
 vi.mock("react-native-safe-area-context", () => ({
@@ -227,16 +284,40 @@ vi.mock("@/ui/components/input", async () => {
 /* Leaves the picker draws that this contract does not read. The barrel is
  *  narrowed to `Sheet` because it re-exports every kit component (and with
  *  them reanimated's native worklets, which do not load in Node). */
-vi.mock("@/ui/components/alert", () => ({ Alert: () => null }));
+vi.mock("@/ui/components/alert", async () => {
+	const React = await import("react");
+	return {
+		Alert: (props: { children?: ReactNode }) =>
+			React.createElement("span", { "data-alert": "error" }, props.children),
+	};
+});
 vi.mock("@/ui/components/badge", () => ({ Badge: () => null }));
 vi.mock("@/ui/components/button", () => ({ Button: () => null }));
 vi.mock("@/ui/components", async () => ({
 	Sheet: (await import("./sheet")).Sheet,
 }));
+/* The recents ledger reaches device storage; its arithmetic is covered by
+ *  `model-recents.test.ts`, so this harness keeps the ledger in memory and
+ *  re-ranks it with the REAL `recordModelUse` on a pick. */
+vi.mock("@/features/session/model-recents", async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import("@/features/session/model-recents")>();
+	return {
+		...actual,
+		rememberModelSelection: async (selector: string) => {
+			host.remembered.push(selector);
+			host.recents = actual.recordModelUse(host.recents, selector, Date.now());
+		},
+		useModelRecents: () => host.recents,
+	};
+});
 
 const { Sheet } = await import("./sheet");
 const { SURFACE, CONTROL } = await import("@/ui/a11y");
 const { RunSettingsPicker } = await import("@/features/home/home-pickers");
+const { SessionRunSettingsSheet } = await import(
+	"@/features/session/components/model-sheet"
+);
 const { modelOptionId } = await import("@/ui/a11y");
 const { MODEL_SEARCH_THRESHOLD } = await import(
 	"@/features/home/picker-search-threshold"
@@ -249,6 +330,17 @@ const spacerHeight = () =>
 const bodyPadding = () =>
 	(
 		node(SURFACE.sheetBody)?.props.contentContainerStyle as
+			| { paddingBottom?: number }
+			| undefined
+	)?.paddingBottom ??
+	(
+		node(SURFACE.sheetBody)?.props.style as
+			| { paddingBottom?: number }
+			| undefined
+	)?.paddingBottom ??
+	/** List-mode body: the gutter moved into the SectionList's content container. */
+	(
+		host.sectionList.contentContainerStyle as
 			| { paddingBottom?: number }
 			| undefined
 	)?.paddingBottom;
@@ -305,6 +397,10 @@ beforeEach(() => {
 	host.layoutAnimations = [];
 	host.exiting = false;
 	host.scrollViews = [];
+	host.sectionList = {};
+	host.remembered = [];
+	host.recents = [];
+	host.window = { width: 390, height: 844 };
 	store.current = store.hidden;
 	dom = installDomShim();
 	root = createRoot(dom.container as Element);
@@ -522,14 +618,23 @@ const ROWS = MODELS.map((model) => ({
 	isDefault: false,
 })) as unknown as HomeModelRow[];
 
-/* #335 (maintainer's ruling, 2026-11-24): the run-settings sheet leads with
- *  the effort rungs, and the model search is pinned — #343's keyboard fix —
- *  but only once the reader has scrolled to the model list it filters. */
-describe("RunSettingsPicker model search (TestFlight 1295, #335)", () => {
-	const MODEL_TOP = 180;
+/* Supersedes #335's scroll-reveal rule: effort leads, and the model search is
+ *  pinned under the title (above the body) from the FIRST FRAME whenever the
+ *  catalogue is long enough to earn one — so it stays above the keyboard for
+ *  the whole visit. The whole body is ONE virtualised SectionList whose header
+ *  carries the summary, error, effort rungs and model heading. */
+describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, supersedes #335)", () => {
 	const mountPicker = async (
 		onPick: (m: ModelEntry | null) => void,
-		{ visible = true, models = MODELS } = {},
+		{
+			visible = true,
+			models = MODELS,
+			error = null,
+		}: {
+			visible?: boolean;
+			models?: ModelEntry[];
+			error?: string | null;
+		} = {},
 	) =>
 		act(async () =>
 			root.render(
@@ -538,6 +643,7 @@ describe("RunSettingsPicker model search (TestFlight 1295, #335)", () => {
 					onClose={() => {}}
 					editable
 					summary="Model 0"
+					error={error}
 					model={{
 						models,
 						rows: ROWS.slice(0, models.length),
@@ -557,330 +663,170 @@ describe("RunSettingsPicker model search (TestFlight 1295, #335)", () => {
 				/>,
 			),
 		);
-	/** The model section's place in the body, as native layout reports it. */
-	const layoutModels = (y = MODEL_TOP) =>
-		act(() => {
-			(node(CONTROL.homeModelPicker)?.props.onLayout as (e: unknown) => void)?.(
-				{
-					nativeEvent: {
-						layout: { x: 0, y, width: WINDOW.width, height: 900 },
-					},
-				},
-			);
+	const rowCount = () =>
+		[...host.nodes.keys()].filter((k) =>
+			MODELS.some((m) => modelOptionId(m.model_id) === k),
+		).length;
+	const listSections = () =>
+		(host.sectionList.sections as
+			| { kind?: string; data: ModelEntry[] }[]
+			| undefined) ?? [];
+	const recentsOrder = () =>
+		(
+			listSections().find((section) => section.kind === "recents")?.data ?? []
+		).map((model) => model.selector);
+	/** The height the virtualised list can show: the capped body minus any
+	 *  outer padding (the bottom gutter now lives inside the list content). */
+	const listViewport = () => {
+		const style = node(SURFACE.sheetBody)?.props.style as
+			| { minHeight?: number; maxHeight?: number; paddingBottom?: number }
+			| undefined;
+		const height = style?.minHeight ?? style?.maxHeight ?? 0;
+		return height - (style?.paddingBottom ?? 0);
+	};
+	const pressRow = async (modelId: string) => {
+		const entry = node(modelOptionId(modelId));
+		expect(entry, `row ${modelId} is rendered`).toBeDefined();
+		const onPress = entry?.props.onPress as () => void;
+		await act(async () => {
+			onPress();
 		});
-	/** The body's viewport, content and offset — the three scroll facts. */
-	const scrollBody = (y: number, viewport = 400, content = 1200) =>
-		act(() => {
-			const body = node(SURFACE.sheetBody)?.props;
-			(body?.onLayout as (e: unknown) => void)?.({
-				nativeEvent: { layout: { height: viewport, width: WINDOW.width } },
-			});
-			(body?.onContentSizeChange as (w: number, h: number) => void)?.(
-				WINDOW.width,
-				content,
-			);
-			(body?.onScroll as (e: unknown) => void)?.({
-				nativeEvent: { contentOffset: { x: 0, y } },
-			});
-		});
-	const reachModels = async () => {
-		await layoutModels();
-		await scrollBody(MODEL_TOP);
 	};
 
-	it("leads with the effort rungs: no search field at the top of the sheet", async () => {
+	it("pins the search from the first frame and keeps the header in the list (supersedes #335)", async () => {
 		await mountPicker(() => {});
-		await layoutModels();
-		await scrollBody(0);
-		expect(node(CONTROL.homeModelSearch)).toBeUndefined();
-		expect(node(SURFACE.sheetPinned)).toBeUndefined();
-		// Effort, then the models: the rungs are above the list in the body.
-		expect(node(CONTROL.homeEffortPicker)?.path).toContain(SURFACE.sheetBody);
-	});
-
-	it("pins the search field above the scrolling results once the reader reaches the models", async () => {
-		await mountPicker(() => {});
-		await layoutModels();
-		await scrollBody(MODEL_TOP - 1);
-		expect(node(CONTROL.homeModelSearch)).toBeUndefined();
-		await scrollBody(MODEL_TOP);
 		const search = node(CONTROL.homeModelSearch);
 		expect(search).toBeDefined();
 		expect(search?.path).toContain(SURFACE.sheetPinned);
 		expect(search?.path).not.toContain(SURFACE.sheetBody);
-	});
-
-	it("keeps the search for the visit, and starts the next visit at effort again", async () => {
+		/* No measurement or scroll has happened: the first frame is already pinned. */
+		expect(host.scrollViews).toEqual([]);
+		/* Summary, effort and model heading are in the scrolling list header, not
+		 *  fixed siblings above it. */
+		expect(node(SURFACE.runSettingsHeader)?.path).toContain(SURFACE.modelList);
+		expect(node(SURFACE.runSettingsSummary)?.path).toContain(SURFACE.modelList);
+		expect(node(CONTROL.homeEffortPicker)?.path).toContain(SURFACE.modelList);
+		expect(node(CONTROL.homeModelPicker)?.path).toContain(SURFACE.modelList);
+		expect(node(CONTROL.homeModelPicker)?.path).toContain(SURFACE.sheetBody);
+		expect(rowCount()).toBe(MODELS.length);
+		/* A second visit starts pinned on its first frame too. */
+		await mountPicker(() => {}, { visible: false });
 		await mountPicker(() => {});
-		await reachModels();
-		/* Scrolling back up does not pull the field out from under a query. */
-		await scrollBody(0);
 		expect(node(CONTROL.homeModelSearch)?.path).toContain(SURFACE.sheetPinned);
-		await mountPicker(() => {}, { visible: false });
-		await mountPicker(() => {});
-		await layoutModels();
-		await scrollBody(0);
-		expect(node(CONTROL.homeModelSearch)).toBeUndefined();
-	});
-
-	it("shows the search at once when the body does not scroll: the models are already on screen (D3)", async () => {
-		await mountPicker(() => {});
-		await layoutModels();
-		await scrollBody(0, 1200, 1100);
-		expect(node(CONTROL.homeModelSearch)?.path).toContain(SURFACE.sheetPinned);
-	});
-
-	it("starts the next visit at effort even when the last one closed at the models (R6-1)", async () => {
-		await mountPicker(() => {});
-		const scrollTo = stubScrollTo();
-		await reachModels();
-		await layout(SURFACE.sheetPinned, PINNED);
-		await layoutBody(400 - PINNED);
-		scrollTo.mockClear();
-		/* Closed WITHOUT scrolling back up. */
-		await mountPicker(() => {}, { visible: false });
-		await mountPicker(() => {});
-		/* A fresh ScrollView at offset 0 reports its size, never a scroll. */
-		await layoutModels();
-		await layoutBody(400);
-		await sizeBody(1200);
-		expect(node(CONTROL.homeModelSearch)).toBeUndefined();
-		expect(node(SURFACE.sheetPinned)).toBeUndefined();
-		expect(scrollTo).not.toHaveBeenCalled();
-	});
-
-	it("shows the search when a body that fits is measured before the models section (D3, the browser's order)", async () => {
-		await mountPicker(() => {});
-		await layoutBody(1200);
-		await sizeBody(1100);
-		/* Nothing is decided before the section has a place. */
-		expect(node(CONTROL.homeModelSearch)).toBeUndefined();
-		await layoutModels();
-		expect(node(CONTROL.homeModelSearch)?.path).toContain(SURFACE.sheetPinned);
-	});
-
-	it("does not decide from an earlier visit's facts when the section is measured (D3, R6-1)", async () => {
-		await mountPicker(() => {});
-		await reachModels();
-		await mountPicker(() => {}, { visible: false });
-		await mountPicker(() => {});
-		await layoutModels();
-		expect(node(CONTROL.homeModelSearch)).toBeUndefined();
-	});
-
-	it("measures the models section afresh on each visit (R6-1)", async () => {
-		await mountPicker(() => {});
-		await layoutModels();
-		await scrollBody(0);
-		await mountPicker(() => {}, { visible: false });
-		await mountPicker(() => {});
-		await layoutBody(1200);
-		await sizeBody(1100);
-		/* The last visit's place for the section decides nothing here. */
-		expect(node(CONTROL.homeModelSearch)).toBeUndefined();
-		await layoutModels();
-		expect(node(CONTROL.homeModelSearch)?.path).toContain(SURFACE.sheetPinned);
-	});
-
-	/** The body's own scroll event, alone: what native reports after a
-	 *  programmatic scroll, with the offset it actually reached. */
-	const scrollEvent = (y: number) =>
-		act(() => {
-			(node(SURFACE.sheetBody)?.props.onScroll as (e: unknown) => void)?.({
-				nativeEvent: { contentOffset: { x: 0, y } },
-			});
-		});
-	/** Reach the models, then measure the body at the height it is held at
-	 *  under the search before the search's own height is known. */
-	const pinOver = async (y: number, content = 1200) => {
-		await scrollBody(MODEL_TOP);
-		const before = bodyMaxHeight() ?? 0;
-		expect(before).toBeGreaterThan(0);
-		await scrollBody(y, before, content);
-		return before;
-	};
-
-	it("keeps the rows still when the search appears over a scrolled body, in the commit that shrinks it (design D1, D5)", async () => {
-		await mountPicker(() => {});
-		await layoutModels();
-		const scrollTo = stubScrollTo();
-		const before = await pinOver(MODEL_TOP);
-		expect(scrollTo).not.toHaveBeenCalled();
-		await layout(SURFACE.sheetPinned, PINNED);
-		/* Asked in the commit that shrinks the body, not from the body's own
-		 *  onLayout: on the web that arrives a frame later, and the rows painted
-		 *  dropped by the shrink for one frame (design round 6, D5). */
-		expect(bodyMaxHeight()).toBe(before - PINNED);
-		expect(scrollTo).toHaveBeenCalledTimes(1);
-		expect(scrollTo).toHaveBeenCalledWith({
-			y: MODEL_TOP + PINNED,
-			animated: false,
-		});
-		/* The measured shrink agrees with the hold: nothing more to ask. */
-		await layoutBody(before - PINNED);
-		expect(scrollTo).toHaveBeenCalledTimes(1);
-		/* A later re-measure of the same region (rotation, text size) is not a
-		 *  second appearance. */
-		await layout(SURFACE.sheetPinned, PINNED + 10);
-		await layoutBody(before - PINNED - 10);
-		expect(scrollTo).toHaveBeenCalledTimes(1);
-	});
-
-	it("is not settled by a body layout that only moved (review R7-1, Fabric's order)", async () => {
-		await mountPicker(() => {});
-		await layoutModels();
-		const scrollTo = stubScrollTo();
-		const before = await pinOver(MODEL_TOP);
-		await layout(SURFACE.sheetPinned, PINNED);
-		/* Fabric reports the body pushed down at its old height first. */
-		await layoutBody(before);
-		await layoutBody(before - PINNED);
-		expect(scrollTo).toHaveBeenCalledTimes(1);
-		expect(scrollTo).toHaveBeenCalledWith({
-			y: MODEL_TOP + PINNED,
-			animated: false,
-		});
-	});
-
-	it("asks again at the measured shrink when native clamped the first scroll to the old end (review R7-1)", async () => {
-		await mountPicker(() => {});
-		await layoutModels();
-		const scrollTo = stubScrollTo();
-		/* At the old end of a tall body; the region asks for 61 pt more. */
-		const before = await pinOver(0);
-		const end = 1200 - before;
-		await scrollBody(end, before, 1200);
-		await layout(SURFACE.sheetPinned, 61);
-		expect(scrollTo).toHaveBeenLastCalledWith({ y: end + 61, animated: false });
-		/* Android runs a view command before the batch's new frames, so the
-		 *  scroll stopped at the old end; then the move, then the shrink. */
-		await scrollEvent(end);
-		await layoutBody(before);
-		expect(scrollTo).toHaveBeenCalledTimes(1);
-		await layoutBody(before - 61);
-		expect(scrollTo).toHaveBeenCalledTimes(2);
-		expect(scrollTo).toHaveBeenLastCalledWith({ y: end + 61, animated: false });
-	});
-
-	it("moves the rows by what the body lost when the sheet grows instead (D4 a: 320 pt, 200 %, ru)", async () => {
-		await mountPicker(() => {});
-		/* A column short enough that the hold under a 122 pt region is the
-		 *  body's 120 pt floor: the sheet grows 29 pt, so the body's top moves
-		 *  93 pt, not 122. */
-		await layout("column", 462);
-		await layoutModels();
-		const scrollTo = stubScrollTo();
-		const before = await pinOver(MODEL_TOP);
-		expect(before).toBe(213);
-		await layout(SURFACE.sheetPinned, 122);
-		expect(bodyMaxHeight()).toBe(120);
-		expect(scrollTo).toHaveBeenCalledTimes(1);
-		expect(scrollTo).toHaveBeenCalledWith({
-			y: MODEL_TOP + 93,
-			animated: false,
-		});
-		await layoutBody(120);
-		expect(scrollTo).toHaveBeenCalledTimes(1);
-	});
-
-	it("keeps the rows still at the end of a tall body with less than a region of room left (D4 b)", async () => {
-		await mountPicker(() => {});
-		await layoutModels();
-		const scrollTo = stubScrollTo();
-		/* At the old maximum; the region asks for 61 pt more, which exists only
-		 *  at the body's new height. */
-		const before = await pinOver(0);
-		await scrollBody(1200 - before, before, 1200);
-		await layout(SURFACE.sheetPinned, 61);
-		expect(scrollTo).toHaveBeenCalledWith({
-			y: 1200 - before + 61,
-			animated: false,
-		});
-		await layoutBody(before - 61);
-		expect(scrollTo).toHaveBeenCalledTimes(1);
-	});
-
-	it("does not carry a body layout from the close animation into the next visit (review R7-2)", async () => {
-		await mountPicker(() => {});
-		await reachModels();
-		/* Closed with the search focused: the keyboard leaving during the exit
-		 *  lays the body out again, at this visit's offset. */
-		host.exiting = true;
-		await mountPicker(() => {}, { visible: false });
-		await scrollBody(MODEL_TOP);
-		host.exiting = false;
-		await mountPicker(() => {}, { visible: false });
-		await mountPicker(() => {});
-		/* The section is measured before the fresh body reports anything. */
-		await layoutModels();
-		expect(node(CONTROL.homeModelSearch)).toBeUndefined();
-		expect(node(SURFACE.sheetPinned)).toBeUndefined();
-	});
-
-	it("drops the compensation when the body keeps its height, so a later resize is not taken for it", async () => {
-		/* Measure the height the body is held at under the region, then start a
-		 *  visit whose body is already that tall: the sheet grows by the whole
-		 *  region and the rows do not move. */
-		await mountPicker(() => {});
-		await layout("column", WINDOW.height);
-		await reachModels();
-		await layout(SURFACE.sheetPinned, PINNED);
-		const held = bodyMaxHeight() ?? 0;
-		expect(held).toBeGreaterThan(0);
-		await mountPicker(() => {}, { visible: false });
-		await mountPicker(() => {});
-		const scrollTo = stubScrollTo();
-		await layoutModels();
-		await scrollBody(MODEL_TOP, held, 1200);
-		await layout(SURFACE.sheetPinned, PINNED);
-		expect(bodyMaxHeight()).toBe(held);
-		/* The keyboard, later, shrinks the body for its own reason. */
-		await layoutBody(held - 200);
-		expect(scrollTo).not.toHaveBeenCalled();
 	});
 
 	it("never pins a search over a list short enough to see whole", async () => {
 		await mountPicker(() => {}, {
 			models: MODELS.slice(0, MODEL_SEARCH_THRESHOLD),
 		});
-		await reachModels();
 		expect(node(CONTROL.homeModelSearch)).toBeUndefined();
 		expect(node(SURFACE.sheetPinned)).toBeUndefined();
+		expect(rowCount()).toBe(MODEL_SEARCH_THRESHOLD);
 	});
 
-	it("picks a model row in one tap with the keyboard up", async () => {
-		const onPick = vi.fn();
-		await mountPicker(onPick);
-		await reachModels();
-		await showKeyboard();
-		expect(node(SURFACE.sheetBody)?.props.keyboardShouldPersistTaps).toBe(
-			"handled",
-		);
-		const row = [...host.nodes.entries()].find(
-			([key, r]) =>
-				MODELS.some((m) => modelOptionId(m.model_id) === key) &&
-				r.path.includes(SURFACE.sheetBody) &&
-				typeof r.props.onPress === "function",
-		);
-		expect(row).toBeDefined();
-		const press = row?.[1].props.onPress as () => void;
-		act(() => press());
-		expect(onPick).toHaveBeenCalledTimes(1);
-		expect(onPick).toHaveBeenCalledWith(
-			MODELS.find((m) => modelOptionId(m.model_id) === row?.[0]),
-		);
-	});
-
-	it("keeps the search field where it was while typing narrows the results (design D2)", async () => {
+	it("pads the first body block off the pinned search hairline (design D4)", async () => {
 		await mountPicker(() => {});
-		await reachModels();
+		expect(node(SURFACE.runSettingsHeader)?.props.className).toContain("pt-3");
+		await mountPicker(() => {}, { visible: false });
+		await mountPicker(() => {}, {
+			models: MODELS.slice(0, MODEL_SEARCH_THRESHOLD),
+		});
+		expect(node(SURFACE.runSettingsHeader)?.props.className).toBeUndefined();
+	});
+
+	it("gives the model list at least two rows on a 320×568 and a 390×844 phone, with or without an error Alert (design D1/D2)", async () => {
+		const SIZES = [
+			{ name: "iphone-se", width: 320, height: 568 },
+			{ name: "iphone-15", width: 390, height: 844 },
+		] as const;
+		/* A conservative pinned-search height (label + 44 pt field + padding). */
+		const SEARCH_PINNED = 88;
+		/* Two 44 pt model rows (`min-h-11`). */
+		const TWO_ROWS = 88;
+		for (const size of SIZES) {
+			host.window = { width: size.width, height: size.height };
+			await mountPicker(() => {});
+			await layout("column", size.height);
+			await layout(SURFACE.sheetPinned, SEARCH_PINNED);
+			const plain = listViewport();
+			expect(plain, `${size.name} list viewport`).toBeGreaterThanOrEqual(
+				TWO_ROWS,
+			);
+			expect(
+				(host.sectionList.style as { flexGrow?: number } | undefined)?.flexGrow,
+				`${size.name} list fills the capped body`,
+			).toBe(1);
+			await mountPicker(() => {}, { error: "Could not change the model." });
+			await layout(SURFACE.sheetPinned, SEARCH_PINNED);
+			/* The error Alert lives in the scrolling header: the list viewport
+			 *  does not shrink (design D2 / review MAJOR 2). */
+			expect(
+				listViewport(),
+				`${size.name} error-Alert list viewport`,
+			).toBeGreaterThanOrEqual(TWO_ROWS);
+			expect(listViewport()).toBe(plain);
+			await mountPicker(() => {}, { visible: false });
+		}
+	});
+
+	it("gives the session sheet's model list two rows at 320×568 and 390×844 in normal and error states", async () => {
+		const mountSession = async (error: string | null) =>
+			act(async () =>
+				root.render(
+					<SessionRunSettingsSheet
+						visible
+						onClose={() => {}}
+						models={MODELS}
+						selectedModel={MODELS[0]?.selector ?? ""}
+						selectedEffort="low"
+						model={{ kind: "list" }}
+						effort={{ kind: "ladder", rungs: ["low", "high"] }}
+						summary="Model 0 · Low"
+						error={error}
+						onPickModel={() => {}}
+						onPickEffort={() => {}}
+					/>,
+				),
+			);
+		for (const size of [
+			{ width: 320, height: 568 },
+			{ width: 390, height: 844 },
+		] as const) {
+			host.window = { width: size.width, height: size.height };
+			await mountSession(null);
+			await layout("column", size.height);
+			await layout(SURFACE.sheetPinned, 88);
+			const plain = listViewport();
+			expect(plain).toBeGreaterThanOrEqual(88);
+			await mountSession("Could not change the model.");
+			await layout(SURFACE.sheetPinned, 88);
+			expect(listViewport()).toBeGreaterThanOrEqual(88);
+			expect(listViewport()).toBe(plain);
+		}
+	});
+
+	it("keeps the field and the body above the keyboard, spending the pinned region out of the cap", async () => {
+		await mountPicker(() => {});
 		await layout("column", WINDOW.height);
 		await layout(SURFACE.sheetPinned, PINNED);
 		await showKeyboard();
-		const rowCount = () =>
-			[...host.nodes.keys()].filter((k) =>
-				MODELS.some((m) => modelOptionId(m.model_id) === k),
-			).length;
+		expect(spacerHeight()).toBe(KEYBOARD);
+		expect(bodyMaxHeight()).toBe(
+			WINDOW.height - INSETS.top - KEYBOARD - TITLE_ROW - PINNED,
+		);
+		expect(bodyMinHeight()).toBe(bodyMaxHeight());
+		/* The home-indicator inset is behind the keyboard: not spent. */
+		expect(bodyPadding()).toBe(24);
+		await hideKeyboard();
+		expect(spacerHeight()).toBe(0);
+		expect(bodyPadding()).toBe(24 + INSETS.bottom);
+	});
+
+	it("holds the body at its cap while typing narrows the results (design D2)", async () => {
+		await mountPicker(() => {});
+		await layout("column", WINDOW.height);
+		await layout(SURFACE.sheetPinned, PINNED);
+		await showKeyboard();
 		const before = {
 			rows: rowCount(),
 			min: bodyMinHeight(),
@@ -894,8 +840,90 @@ describe("RunSettingsPicker model search (TestFlight 1295, #335)", () => {
 		/* Fewer rows, the same body: the bottom-anchored surface keeps its height,
 		 *  so the field's y (keyboard top − surface height + title row) holds. */
 		expect(rowCount()).toBeLessThan(before.rows);
+		expect(rowCount()).toBeGreaterThan(0);
 		expect(bodyMinHeight()).toBe(before.min);
 		expect(bodyMaxHeight()).toBe(before.max);
 		expect(spacerHeight()).toBe(KEYBOARD);
+	});
+
+	it("picks a model row in one tap with the keyboard up", async () => {
+		const onPick = vi.fn();
+		await mountPicker(onPick);
+		await showKeyboard();
+		expect(host.sectionList.keyboardShouldPersistTaps).toBe("handled");
+		const row = [...host.nodes.entries()].find(
+			([key, r]) =>
+				MODELS.some((m) => modelOptionId(m.model_id) === key) &&
+				r.path.includes(SURFACE.sheetBody) &&
+				typeof r.props.onPress === "function",
+		);
+		expect(row).toBeDefined();
+		const press = row?.[1].props.onPress as () => void;
+		act(() => press());
+		expect(onPick).toHaveBeenCalledTimes(1);
+		const picked = MODELS.find((m) => modelOptionId(m.model_id) === row?.[0]);
+		expect(onPick).toHaveBeenCalledWith(picked);
+		/* The pick is recorded in the frecency ledger by its own selector. */
+		expect(host.remembered).toEqual([picked?.selector]);
+	});
+
+	it("freezes the recents order for the visit and applies a pick on reopen (review MINOR 7)", async () => {
+		const now = Date.now();
+		host.recents = [
+			{ selector: "openai/m-1", count: 1, lastUsedAt: now - 20_000 },
+			{ selector: "openai/m-5", count: 1, lastUsedAt: now - 10_000 },
+		];
+		await mountPicker(() => {});
+		expect(recentsOrder()).toEqual(["openai/m-5", "openai/m-1"]);
+		await pressRow("m-1");
+		expect(host.remembered).toEqual(["openai/m-1"]);
+		/* The ledger now ranks m-1 first, but the OPEN sheet keeps its order. */
+		expect(host.recents[0]?.selector).toBe("openai/m-1");
+		await mountPicker(() => {});
+		expect(recentsOrder()).toEqual(["openai/m-5", "openai/m-1"]);
+		/* Reopen: the new order applies. */
+		await mountPicker(() => {}, { visible: false });
+		await mountPicker(() => {});
+		expect(recentsOrder()).toEqual(["openai/m-1", "openai/m-5"]);
+	});
+
+	it("shows the pinned-region fade when the list scrolls under the search (design D1/D5)", async () => {
+		await mountPicker(() => {});
+		await layout(SURFACE.sheetPinned, PINNED);
+		expect(node(SURFACE.sheetPinnedFade)).toBeUndefined();
+		const onScroll = host.sectionList.onScroll as (e: unknown) => void;
+		await act(async () =>
+			onScroll({ nativeEvent: { contentOffset: { y: 40 } } }),
+		);
+		const fade = node(SURFACE.sheetPinnedFade)?.props.style as {
+			top?: number;
+		};
+		expect(fade?.top).toBe(TITLE_ROW + PINNED);
+		await act(async () =>
+			onScroll({ nativeEvent: { contentOffset: { y: 0 } } }),
+		);
+		expect(node(SURFACE.sheetPinnedFade)).toBeUndefined();
+	});
+
+	it("shows the no-match line when the query filters every model out", async () => {
+		await mountPicker(() => {});
+		const search = node(CONTROL.homeModelSearch);
+		await act(() =>
+			(search?.props.onChangeText as (q: string) => void)?.("zzz-no-such"),
+		);
+		expect(rowCount()).toBe(0);
+		const textOf = (node: unknown): string => {
+			const n = node as {
+				nodeType?: number;
+				nodeValue?: string | null;
+				textContent?: string | null;
+				childNodes?: unknown[];
+			};
+			if (typeof n.textContent === "string" && n.textContent !== "")
+				return n.textContent;
+			if (n.nodeType === 3) return n.nodeValue ?? "";
+			return (n.childNodes ?? []).map(textOf).join(" ");
+		};
+		expect(textOf(dom.container)).toContain("No models match");
 	});
 });

@@ -767,6 +767,7 @@ export type CatalogueKey =
 	| "mobile.home.picker.model_search"
 	| "mobile.home.picker.model_title"
 	| "mobile.home.picker.not_connected"
+	| "mobile.home.picker.recents"
 	| "mobile.home.picker.source_chosen"
 	| "mobile.home.picker.source_default"
 	| "mobile.home.queue.discard"
@@ -2650,6 +2651,7 @@ export type NoParamKey =
 	| "mobile.home.picker.model_search"
 	| "mobile.home.picker.model_title"
 	| "mobile.home.picker.not_connected"
+	| "mobile.home.picker.recents"
 	| "mobile.home.picker.source_chosen"
 	| "mobile.home.picker.source_default"
 	| "mobile.home.queue.discard"
@@ -4432,6 +4434,7 @@ export type MessageParams = {
 	"mobile.home.picker.model_search": NoParams;
 	"mobile.home.picker.model_title": NoParams;
 	"mobile.home.picker.not_connected": NoParams;
+	"mobile.home.picker.recents": NoParams;
 	"mobile.home.picker.source_chosen": NoParams;
 	"mobile.home.picker.source_default": NoParams;
 	"mobile.home.queue.discard": NoParams;
@@ -6483,6 +6486,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.home.picker.model_search": "Search models",
 	"mobile.home.picker.model_title": "Model",
 	"mobile.home.picker.not_connected": "not connected",
+	"mobile.home.picker.recents": "Recents",
 	"mobile.home.picker.source_chosen": "Chosen for this conversation",
 	"mobile.home.picker.source_default": "Default from this computer",
 	"mobile.home.queue.discard": "Discard queued messages",
@@ -8519,6 +8523,7 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.home.picker.model_search": { role: "meta", note: "Label of the search field in a long model list. Filters by model name and provider. New in the three-pickers change; the non-English text awaits the translation audit." },
 	"mobile.home.picker.model_title": { role: "heading", note: "Title of the model picker sheet. One word. New in the three-pickers change; the non-English text awaits the translation audit." },
 	"mobile.home.picker.not_connected": { role: "status", note: "Beside a model whose provider is not signed in on the computer, so it cannot be picked. Lower case, short. New in the three-pickers change; the non-English text awaits the translation audit." },
+	"mobile.home.picker.recents": { role: "heading", note: "Section heading above up to five models the reader picked recently, ranked by how often and how recently each was chosen." },
 	"mobile.home.picker.source_chosen": { role: "status", note: "Line under a picker's title once the reader chose a value for this conversation, overriding the computer's default. New in the three-pickers change; the non-English text awaits the translation audit." },
 	"mobile.home.picker.source_default": { role: "status", note: "Line under a picker's title when nothing has been chosen, so the computer's own configured value applies. Same words as the chip's spoken label. New in the three-pickers change; the non-English text awaits the translation audit." },
 	"mobile.home.queue.discard": { role: "button", note: "Button in the queued-messages sheet: deletes the unsent messages. Destructive; keep it clearly distinct from the move-to-draft button." },
@@ -10569,6 +10574,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.picker.model_search": "Buscar modelos",
 		"mobile.home.picker.model_title": "Modelo",
 		"mobile.home.picker.not_connected": "no conectado",
+		"mobile.home.picker.recents": "Recientes",
 		"mobile.home.picker.source_chosen": "Elegido para esta conversación",
 		"mobile.home.picker.source_default": "Predeterminado de esta máquina",
 		"mobile.home.queue.discard": "Descartar los mensajes en cola",
@@ -12603,6 +12609,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.picker.model_search": "Rechercher des modèles",
 		"mobile.home.picker.model_title": "Modèle",
 		"mobile.home.picker.not_connected": "non connecté",
+		"mobile.home.picker.recents": "Récents",
 		"mobile.home.picker.source_chosen": "Choisi pour cette conversation",
 		"mobile.home.picker.source_default": "Par défaut sur cet ordinateur",
 		"mobile.home.queue.discard": "Supprimer les messages en attente",
@@ -14637,6 +14644,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.picker.model_search": "मॉडल खोजें",
 		"mobile.home.picker.model_title": "मॉडल",
 		"mobile.home.picker.not_connected": "कनेक्ट नहीं",
+		"mobile.home.picker.recents": "हाल के",
 		"mobile.home.picker.source_chosen": "इस बातचीत के लिए चुना गया",
 		"mobile.home.picker.source_default": "इस कंप्यूटर का डिफ़ॉल्ट",
 		"mobile.home.queue.discard": "कतार के संदेश हटाएँ",
@@ -16671,6 +16679,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.picker.model_search": "Поиск моделей",
 		"mobile.home.picker.model_title": "Модель",
 		"mobile.home.picker.not_connected": "не подключено",
+		"mobile.home.picker.recents": "Недавние",
 		"mobile.home.picker.source_chosen": "Выбрано для этой беседы",
 		"mobile.home.picker.source_default": "По умолчанию на этом компьютере",
 		"mobile.home.queue.discard": "Удалить сообщения из очереди",
@@ -18705,6 +18714,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.picker.model_search": "ماڈل تلاش کریں",
 		"mobile.home.picker.model_title": "ماڈل",
 		"mobile.home.picker.not_connected": "منسلک نہیں",
+		"mobile.home.picker.recents": "حالیہ",
 		"mobile.home.picker.source_chosen": "اس گفتگو کے لیے منتخب",
 		"mobile.home.picker.source_default": "اس کمپیوٹر کا ڈیفالٹ",
 		"mobile.home.queue.discard": "قطار میں لگے پیغامات حذف کریں",
@@ -20739,6 +20749,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.picker.model_search": "Tìm mô hình",
 		"mobile.home.picker.model_title": "Mô hình",
 		"mobile.home.picker.not_connected": "chưa kết nối",
+		"mobile.home.picker.recents": "Gần đây",
 		"mobile.home.picker.source_chosen": "Đã chọn cho cuộc trò chuyện này",
 		"mobile.home.picker.source_default": "Mặc định của máy tính này",
 		"mobile.home.queue.discard": "Bỏ tin nhắn trong hàng đợi",
@@ -22773,6 +22784,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.home.picker.model_search": "搜索模型",
 		"mobile.home.picker.model_title": "模型",
 		"mobile.home.picker.not_connected": "未连接",
+		"mobile.home.picker.recents": "最近使用",
 		"mobile.home.picker.source_chosen": "已为此对话选择",
 		"mobile.home.picker.source_default": "此电脑的默认设置",
 		"mobile.home.queue.discard": "丢弃排队消息",

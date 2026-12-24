@@ -41,6 +41,7 @@
 	"mobile.home.picker.model_search": "Search models",
 	"mobile.home.picker.model_title": "Model",
 	"mobile.home.picker.not_connected": "not connected",
+	"mobile.home.picker.recents": "Recents",
 	"mobile.home.picker.source_chosen": "Chosen for this conversation",
 	"mobile.home.picker.source_default": "Default from this computer",
 	"mobile.home.queue.discard": "Discard queued messages",

@@ -1620,6 +1620,7 @@ export default function Home({
 				editable={selectionEditable || adopted}
 				error={modelSwitch.error}
 				effortEditable={selectionEditable}
+				language={language}
 				summary={runSettingsSummary(chips.model, chips.effort ?? null)}
 				model={{
 					models,

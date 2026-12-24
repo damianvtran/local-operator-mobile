@@ -23,6 +23,9 @@ const kids = (props: Props): ReactNode =>
 			})
 		: (props.children as ReactNode);
 
+const presses = vi.hoisted(() => new Map<string, () => void>());
+const ledger = vi.hoisted(() => ({ remembered: [] as string[] }));
+
 vi.mock("react-native", () => ({
 	View: (props: Props) =>
 		createElement(
@@ -36,8 +39,10 @@ vi.mock("react-native", () => ({
 			{ dir: props.dir as string | undefined },
 			kids(props),
 		),
-	Pressable: (props: Props) =>
-		createElement(
+	Pressable: (props: Props) => {
+		if (typeof props.testID === "string")
+			presses.set(props.testID, props.onPress as () => void);
+		return createElement(
 			"button",
 			{
 				type: "button",
@@ -46,8 +51,47 @@ vi.mock("react-native", () => ({
 				disabled: props.disabled as boolean | undefined,
 			},
 			kids(props),
-		),
+		);
+	},
 	ScrollView: (props: Props) => createElement("div", null, kids(props)),
+	SectionList: (props: Props) => {
+		const sections =
+			(props.sections as { title: string; data: unknown[] }[]) ?? [];
+		const renderItem = props.renderItem as (info: {
+			item: unknown;
+			index: number;
+			section: unknown;
+		}) => ReactNode;
+		const renderSectionHeader = props.renderSectionHeader as
+			| ((info: { section: unknown }) => ReactNode)
+			| undefined;
+		const slot = (value: unknown): ReactNode => {
+			if (value === null || value === undefined) return null;
+			if (typeof value === "function")
+				return createElement(value as () => ReactNode);
+			return value as ReactNode;
+		};
+		return createElement(
+			"div",
+			null,
+			slot(props.ListHeaderComponent),
+			sections.map((section, si) =>
+				createElement(
+					"div",
+					{ key: `${section.title}-${si}` },
+					renderSectionHeader ? renderSectionHeader({ section }) : null,
+					section.data.map((item, index) =>
+						createElement(
+							"div",
+							{ key: index },
+							renderItem({ item, index, section }),
+						),
+					),
+				),
+			),
+			slot(props.ListFooterComponent),
+		);
+	},
 	/* `@/ui/direction` reads it at import; the web branch emits `dir`. */
 	Platform: {
 		OS: "web",
@@ -89,6 +133,25 @@ vi.mock("@/ui/direction", async (importOriginal) => ({
 vi.mock("@/ui/components/section-header", () => ({
 	SectionHeader: (props: Props) =>
 		createElement("h3", null, props.label as string),
+}));
+vi.mock("@/ui/components/input", () => ({
+	Input: (props: Props) =>
+		createElement("input", {
+			type: "text",
+			"data-testid": props.testID as string | undefined,
+			"aria-label": props.label as string | undefined,
+			value: props.value as string | undefined,
+		}),
+}));
+
+/* The frecency ledger reaches device storage; capture the recording call so
+ *  the pick behaviour can be asserted without a native store. */
+vi.mock("@/features/session/model-recents", async (importOriginal) => ({
+	...((await importOriginal()) as typeof import("@/features/session/model-recents")),
+	rememberModelSelection: async (selector: string) => {
+		ledger.remembered.push(selector);
+	},
+	useModelRecents: () => [],
 }));
 
 const { SessionRunSettingsSheet } = await import("./model-sheet");
@@ -229,5 +292,42 @@ describe("the session's run-settings sheet (issue #325)", () => {
 		const html = draw({ models: [], failed: true, onRetry: () => undefined });
 		expect(html).toContain(`data-testid="${CONTROL.sessionModelsRetry}"`);
 		expect(html).not.toContain("No models available");
+	});
+});
+
+describe("the session sheet records picks in the frecency ledger", () => {
+	it("records a concrete pick by the model's own selector and commits it", () => {
+		ledger.remembered.length = 0;
+		presses.clear();
+		/* A selector that differs from `provider/model_id`: the ledger lookup keys
+		 *  by `ModelEntry.selector`, so the recording must name that same key or
+		 *  the recent row silently never appears (review round 1). */
+		const aliased: ModelEntry = {
+			...model("claude-opus-5", "Opus 5"),
+			selector: "anthropic/opus-alias",
+		};
+		const onPickModel = vi.fn();
+		const html = renderToStaticMarkup(
+			createElement(SessionRunSettingsSheet, {
+				visible: true,
+				onClose: () => undefined,
+				models: [aliased],
+				selectedModel: "anthropic/claude-opus-5",
+				selectedEffort: "high",
+				model: { kind: "list" },
+				effort: { kind: "ladder", rungs: ["low", "medium", "high"] },
+				summary: "Opus 5 · High",
+				error: null,
+				onPickModel,
+				onPickEffort: () => undefined,
+			}),
+		);
+		expect(html).toContain(`data-testid="${modelOptionId("claude-opus-5")}"`);
+		const press = presses.get(modelOptionId("claude-opus-5"));
+		expect(press).toBeDefined();
+		press?.();
+		expect(ledger.remembered).toEqual(["anthropic/opus-alias"]);
+		expect(onPickModel).toHaveBeenCalledTimes(1);
+		expect(onPickModel.mock.calls[0]?.[0]).toBe(aliased);
 	});
 });

@@ -6,7 +6,6 @@ import {
 	customMarkInset,
 	folderControlLabel,
 	folderSource,
-	modelSearchReached,
 	moreHasRows,
 	runSettingsControl,
 	runSettingsSummary,
@@ -583,70 +582,6 @@ describe("sessionFolderControl: the session's folder is read-only (the relay tak
 	});
 	it("offers no control without a folder", () => {
 		expect(sessionFolderControl("")).toBeNull();
-	});
-});
-
-describe("modelSearchReached: the run-settings sheet pins its model search only at the models (#335)", () => {
-	/* Effort leads the sheet (D1); the search is pinned (#343's keyboard fix)
-	 *  but only once the reader has scrolled to the model list it filters. */
-	const facts = { viewport: 400, content: 1200, modelTop: 180 };
-	it("keeps the search away while the sheet rests at the top", () => {
-		expect(modelSearchReached({ ...facts, y: 0 })).toBe(false);
-		expect(modelSearchReached({ ...facts, y: 120 })).toBe(false);
-	});
-	it("reaches the models once their heading scrolls to the top of the body", () => {
-		expect(modelSearchReached({ ...facts, y: 180 })).toBe(true);
-		expect(modelSearchReached({ ...facts, y: 600 })).toBe(true);
-	});
-	it("reaches them at the end of a body too short to bring the heading up", () => {
-		expect(
-			modelSearchReached({
-				viewport: 400,
-				content: 520,
-				modelTop: 180,
-				y: 117,
-			}),
-		).toBe(false);
-		expect(
-			modelSearchReached({
-				viewport: 400,
-				content: 520,
-				modelTop: 180,
-				y: 120,
-			}),
-		).toBe(true);
-	});
-	it("treats a fractional end offset as the end, with the Sheet's own 2 pt tolerance (R5-2)", () => {
-		/* The native end offset is converted from device pixels and the end is a
-		 *  difference of two separately measured heights, so the last scroll
-		 *  event can land a fraction short of `content - viewport`. */
-		const short = { viewport: 400, content: 520, modelTop: 180 };
-		expect(modelSearchReached({ ...short, y: 119.5 })).toBe(true);
-		expect(modelSearchReached({ ...short, y: 118 })).toBe(true);
-		expect(modelSearchReached({ ...short, y: 117.9 })).toBe(false);
-	});
-	it("shows the search at once when the body does not scroll: the models are on screen (D3)", () => {
-		expect(
-			modelSearchReached({ viewport: 900, content: 860, modelTop: 180, y: 0 }),
-		).toBe(true);
-		// Within the Sheet's 1 pt "scrollable" slack it still fits.
-		expect(
-			modelSearchReached({ viewport: 900, content: 901, modelTop: 180, y: 0 }),
-		).toBe(true);
-		expect(
-			modelSearchReached({ viewport: 900, content: 902, modelTop: 180, y: 0 }),
-		).toBe(false);
-		// Still nothing before the section is measured.
-		expect(
-			modelSearchReached({ viewport: 900, content: 860, modelTop: null, y: 0 }),
-		).toBe(false);
-	});
-	it("decides nothing before the body and the section are measured", () => {
-		expect(modelSearchReached({ ...facts, modelTop: null, y: 300 })).toBe(
-			false,
-		);
-		expect(modelSearchReached({ ...facts, viewport: 0, y: 300 })).toBe(false);
-		expect(modelSearchReached({ ...facts, content: 0, y: 300 })).toBe(false);
 	});
 });
 

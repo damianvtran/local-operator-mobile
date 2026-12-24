@@ -167,6 +167,10 @@
 		"role": "status",
 		"note": "Beside a model whose provider is not signed in on the computer, so it cannot be picked. Lower case, short. New in the three-pickers change; the non-English text awaits the translation audit."
 	},
+	"mobile.home.picker.recents": {
+		"role": "heading",
+		"note": "Section heading above up to five models the reader picked recently, ranked by how often and how recently each was chosen."
+	},
 	"mobile.home.picker.source_chosen": {
 		"role": "status",
 		"note": "Line under a picker's title once the reader chose a value for this conversation, overriding the computer's default. New in the three-pickers change; the non-English text awaits the translation audit."
