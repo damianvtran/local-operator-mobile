@@ -1,7 +1,7 @@
 ---
-version: 0.3.2
+version: 0.3.3
 ---
 
-Selecting a team after searching now closes the picker cleanly. The list stays where you tapped it and the keyboard begins to go down sooner.
+Closing a team or model picker now stays with the keyboard as it goes down, so the panel no longer lags behind it or disappears ahead of it.
 
-- Team and model pickers: Closing after a search no longer flashes the unfiltered list or makes the panel linger while it disappears.
+- Team and model pickers: Closing after a search now follows the keyboard all the way down, smoothly and at the same pace.
