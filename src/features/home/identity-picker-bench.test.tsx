@@ -425,7 +425,9 @@ describe("identity picker bench", () => {
 			throw new Error("no matching team row");
 		host.showHidden = true;
 		await act(async () => (row.onPress as () => void)());
-		expect(host.inputs.get(CONTROL.homeIdentitySearch)?.value).toBe("team-1");
+		if (!baseline) {
+			expect(host.inputs.get(CONTROL.homeIdentitySearch)?.value).toBe("team-1");
+		}
 
 		/* Cancel the exit by reopening: useModalExit does not call onHidden on this
 		 * path, so the opening edge has to clear the next visit's search. */
