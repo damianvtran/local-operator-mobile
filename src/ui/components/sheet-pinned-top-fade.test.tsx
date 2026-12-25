@@ -28,6 +28,15 @@ vi.mock("react-native-gesture-handler", async () => {
 	);
 	return gestureHandlerModuleMock();
 });
+/* `Sheet` also reads `useGenericKeyboardHandler` (merged from #562): unmocked,
+ * its externalized CJS entry `require`s raw Flow `react-native`, which Node
+ * parses natively and rejects on Flow `typeof` syntax. */
+vi.mock("react-native-keyboard-controller", async () => {
+	const { keyboardControllerModuleMock } = await import(
+		"@/testing/native-gesture-mocks"
+	);
+	return keyboardControllerModuleMock();
+});
 
 const WINDOW = { width: 390, height: 844 };
 const INSETS = { top: 47, bottom: 34, left: 0, right: 0 };
