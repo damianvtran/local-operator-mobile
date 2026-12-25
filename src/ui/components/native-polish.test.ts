@@ -132,7 +132,8 @@ describe("final design audit wiring", () => {
 		expect(wiring).toContain(
 			'ended: headerHealth(projection, runtime.link) === "ended",',
 		);
-		// A refused change shows inside the open sheet (round 1 R2).
+		/* Refusal also reaches the composer error line via `chipError` once the
+		 * sheet closes on pick; `error` still supports showing inside it too. */
 		expect(session).toContain("error={chipError}");
 		/* Picks go through main's stored-model lane (#350/#353), which records
 		 *  a refusal as `settingsError`; no second command path (#335 rework). */

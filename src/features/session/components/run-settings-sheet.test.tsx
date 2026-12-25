@@ -330,4 +330,23 @@ describe("the session sheet records picks in the frecency ledger", () => {
 		expect(onPickModel).toHaveBeenCalledTimes(1);
 		expect(onPickModel.mock.calls[0]?.[0]).toBe(aliased);
 	});
+
+	it("closes in the same press on both a model row and an effort rung", () => {
+		const onClose = vi.fn();
+		const onPickModel = vi.fn();
+		const onPickEffort = vi.fn();
+		draw({ onClose, onPickModel, onPickEffort });
+
+		presses.get(modelOptionId("claude-opus-5"))?.();
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(onPickModel).toHaveBeenCalledTimes(1);
+		expect(onPickModel).toHaveBeenCalledWith(MODELS[0]);
+		expect(onPickEffort).not.toHaveBeenCalled();
+
+		presses.get(effortRungId("low"))?.();
+		expect(onClose).toHaveBeenCalledTimes(2);
+		expect(onPickEffort).toHaveBeenCalledTimes(1);
+		expect(onPickEffort).toHaveBeenCalledWith("low");
+		expect(onPickModel).toHaveBeenCalledTimes(1);
+	});
 });

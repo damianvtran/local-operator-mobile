@@ -489,8 +489,9 @@ const EffortChoices = ({
  * that iOS cut to `Claude` with no ellipsis. Both sections render through the
  * shared virtualised `ModelSheet` (Recents + search + SectionList) that the
  * session sheet uses, with the home's own row decoration (Default / This chat
- * badges, read-only rows) and its "Default model" row. A pick commits and the
- * sheet stays open so a model and its effort can be set in one visit.
+ * badges, read-only rows) and its "Default model" row. A pick commits AND
+ * closes in the same press (model rows via `ModelSheet`, effort and Default
+ * model here); a refused switch is reported on the host's composer error line.
  */
 export const RunSettingsPicker = ({
 	visible,
@@ -566,8 +567,17 @@ export const RunSettingsPicker = ({
 		if (!useDefault) void rememberModelSelection(entry.selector);
 		current.onPick(useDefault ? null : entry);
 	}, []);
+	const onCloseRef = useRef(onClose);
+	onCloseRef.current = onClose;
 	const pickDefault = useCallback(() => {
+		onCloseRef.current();
 		latest.current.onPick(null);
+	}, []);
+	const effortPickRef = useRef(effort?.onPick);
+	effortPickRef.current = effort?.onPick;
+	const pickEffortChoice = useCallback((rung: string | null) => {
+		onCloseRef.current();
+		effortPickRef.current?.(rung);
 	}, []);
 
 	const modelLead = (
@@ -632,7 +642,15 @@ export const RunSettingsPicker = ({
 				model: t("mobile.home.picker.model_title"),
 				effort: t("mobile.home.picker.effort_title"),
 			}}
-			effort={effort && <EffortChoices {...effort} editable={effortEditable} />}
+			effort={
+				effort && (
+					<EffortChoices
+						{...effort}
+						onPick={pickEffortChoice}
+						editable={effortEditable}
+					/>
+				)
+			}
 			effortTestID={CONTROL.homeEffortPicker}
 			modelTestID={CONTROL.homeModelPicker}
 			modelLead={modelLead}

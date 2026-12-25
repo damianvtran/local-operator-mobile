@@ -11,6 +11,7 @@ import { Pressable, Text, View } from "react-native";
 import { useLocaleFrame } from "@/features/auth/connection-provider";
 import {
 	checkLiveTeamSwitch,
+	dismissLiveTeamFailure,
 	type LiveTeamOwner,
 	liveTeamOwnerKey,
 	liveTeamSwitchState,
@@ -69,6 +70,18 @@ export function useLiveTeamPicker(owner: LiveTeamOwner | null) {
 	const close = useCallback(() => {
 		setOpened((held) => held && { ...held, visible: false });
 	}, []);
+	/* Outside the closed sheet a refused switch must not be silent: surface its
+	 *  detail on the host's composer error line (suppressed while the sheet draws
+	 *  its own Alert). */
+	const error =
+		opened?.visible === true
+			? null
+			: change?.kind === "failed"
+				? change.detail
+				: null;
+	const dismissError = useCallback(() => {
+		if (owner) dismissLiveTeamFailure(owner);
+	}, [owner]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a TRIGGER: `t()` reads the locale live, so a language frame must re-run the memo (it is not referenced in the callback)
 	const row = useMemo(
 		() =>
@@ -102,6 +115,8 @@ export function useLiveTeamPicker(owner: LiveTeamOwner | null) {
 		visible: current && opened?.visible === true,
 		row,
 		sheet,
+		error,
+		dismissError,
 	};
 }
 
@@ -200,11 +215,16 @@ const LiveTeamSheet = memo(function LiveTeamSheet({
 		};
 	}, [client, attempt]);
 
+	/* Close on select without waiting for relay ACK or SSE projection. The
+	 *  module-scope `sending`/`waiting` latch in `live-team.ts` still guards
+	 *  double-submit, and `useLiveTeamPicker`'s store subscription keeps tracking
+	 *  and confirming the switch with the sheet closed. */
 	const select = useCallback<SelectTeam>(
 		(choice) => {
+			onClose();
 			void switchLiveTeam(owner, choice, teams ?? []);
 		},
-		[owner, teams],
+		[onClose, owner, teams],
 	);
 	const checkAgain = useCallback(
 		() => checkLiveTeamSwitch(owner, true),

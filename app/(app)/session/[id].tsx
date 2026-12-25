@@ -2152,6 +2152,7 @@ function Session() {
 						onDismissError={() => {
 							composer.dismissError();
 							storedModel.clearSettingsError();
+							liveTeamPicker.dismissError();
 						}}
 						onStop={composer.stop}
 						stopInert={stopInert}
@@ -2174,7 +2175,11 @@ function Session() {
 								: null
 						}
 						ended={ended}
-						error={pending === null ? (composer.error ?? chipError) : null}
+						error={
+							pending === null
+								? (composer.error ?? chipError ?? liveTeamPicker.error)
+								: null
+						}
 						queuedCount={queuedCount}
 						queueOnCard={!dockCountsHost}
 						/* The context % and spend ride the meta line on a phone (D-S3);
@@ -2503,7 +2508,8 @@ function Session() {
 				/* Locked, ladder, none or hidden — decided once in `sessionRunSettings`
 				 *  (an ended session's recorded effort is shown, round 1 R1). */
 				{...runSettings}
-				/* A refused change shows inside the open sheet (round 1 R2). */
+				/* Picks close the sheet at once; a refusal lands on the composer's
+				 *  error line via `chipError` (`error` still supported when passed). */
 				error={chipError}
 				/* No in-flight gate (operator report: "can't change the model/effort
 				 *  after I send the message"). The old `composer.sending ||

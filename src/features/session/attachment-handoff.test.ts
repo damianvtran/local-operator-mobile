@@ -24,9 +24,9 @@ const BRIDGE_CANCEL_BEFORE_REOPEN =
 const BRIDGE_DIRECT_LAUNCH =
 	/onPress=\{\(\) => \{\s*void addImages\(source\);\s*\}\}/;
 const HOME_PICK_ERROR =
-	/error=\{\s*modelSwitch\.error \?\?\s*\(unconfirmed\s*\? composerError\s*: \(startup\.snapshot\.error \?\? composerError\)\)\s*\}/;
+	/error=\{\s*modelSwitch\.error \?\?\s*liveTeamPicker\.error \?\?\s*\(unconfirmed\s*\? composerError\s*: \(startup\.snapshot\.error \?\? composerError\)\)\s*\}/;
 const HOME_DISMISS_SHOWN_LINE =
-	/onDismissError=\{\s*modelSwitch\.error !== null\s*\? modelSwitch\.clear\s*: \(unconfirmed \|\| startup\.snapshot\.error == null\) &&\s*composerError !== null\s*\? \(\) => setComposerError\(null\)\s*: undefined\s*\}/;
+	/onDismissError=\{\s*modelSwitch\.error !== null\s*\? modelSwitch\.clear\s*: liveTeamPicker\.error !== null\s*\? liveTeamPicker\.dismissError\s*: \(unconfirmed \|\| startup\.snapshot\.error == null\) &&\s*composerError !== null\s*\? \(\) => setComposerError\(null\)\s*: undefined\s*\}/;
 const TRAIL_TAIL = /onDismiss 14ms, fallback 1000ms, late onDismiss 1180ms$/;
 const TRAIL_BOUNDED = /^(onDismiss 0ms, ){19}onDismiss 0ms$/;
 const source = readFileSync(
@@ -387,7 +387,8 @@ describe("native attachment sheet handoff", () => {
 		expect(home).toContain("setComposerError(composerCopy().attachError);");
 		// The unconfirmed status is above the field, so it no longer hides
 		// the attachment error and must not suppress its dismissal. A `/model`
-		// error leads both; its own Dismiss then uncovers this line.
+		// error leads, then a refused team-switch error (shown outside its closed
+		// sheet); each Dismiss clears only the line actually shown.
 		expect(home).toMatch(HOME_PICK_ERROR);
 		expect(home).toMatch(HOME_DISMISS_SHOWN_LINE);
 	});

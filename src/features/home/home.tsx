@@ -1439,6 +1439,7 @@ export default function Home({
 					 *  Dismiss uncovers whatever it stood over. */
 					error={
 						modelSwitch.error ??
+						liveTeamPicker.error ??
 						(unconfirmed
 							? composerError
 							: (startup.snapshot.error ?? composerError))
@@ -1450,10 +1451,12 @@ export default function Home({
 					onDismissError={
 						modelSwitch.error !== null
 							? modelSwitch.clear
-							: (unconfirmed || startup.snapshot.error == null) &&
-									composerError !== null
-								? () => setComposerError(null)
-								: undefined
+							: liveTeamPicker.error !== null
+								? liveTeamPicker.dismissError
+								: (unconfirmed || startup.snapshot.error == null) &&
+										composerError !== null
+									? () => setComposerError(null)
+									: undefined
 					}
 					queuedCount={startup.snapshot.queue.length}
 					/* The folder is data, not an element: the composer's row decides

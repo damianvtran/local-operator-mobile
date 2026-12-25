@@ -31,9 +31,6 @@ import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { AppStateStatus } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SlashCommand } from "@/contracts";
-import { CONTROL } from "@/ui/a11y";
-import { dismissalsOwed } from "@/ui/modal-dismissal-ledger";
 
 /* `Sheet` imports reanimated and gesture-handler; Node has neither (see the
  * shared reduction's own note). */
@@ -48,6 +45,12 @@ vi.mock("react-native-gesture-handler", async () => {
 		"@/testing/native-gesture-mocks"
 	);
 	return gestureHandlerModuleMock();
+});
+vi.mock("react-native-keyboard-controller", async () => {
+	const { keyboardControllerModuleMock } = await import(
+		"@/testing/native-gesture-mocks"
+	);
+	return keyboardControllerModuleMock();
 });
 
 const route = vi.hoisted(() => {
@@ -83,6 +86,8 @@ const native = vi.hoisted(() => ({
 	/** Withhold every `onShow`: iOS's modal host can fail a presentation with
 	 *  no callback (`sheet.tsx` `exitInstantly`; #433). */
 	dropShow: false,
+	/** Every committed `<Modal>` `visible` value change (`true` at open, …). */
+	modalVisible: [] as boolean[],
 }));
 
 const web = vi.hoisted(() => ({
@@ -112,6 +117,12 @@ vi.mock("react-native", async (importOriginal) => {
 		useLayoutEffect(() => {
 			native.requestClose = props.onRequestClose;
 		}, [props.onRequestClose]);
+		const lastVisible = useMockRef<boolean | null>(null);
+		useLayoutEffect(() => {
+			if (lastVisible.current === props.visible) return;
+			lastVisible.current = props.visible;
+			native.modalVisible.push(props.visible);
+		}, [props.visible]);
 		useLayoutEffect(() => {
 			const shouldPresent = props.visible;
 			if (!native.isPresented && shouldPresent) {
@@ -242,10 +253,11 @@ const { Pressable } = await import("react-native");
  * pinned to this same wiring in `attachment-handoff.test.ts`.
  */
 let openSheet: () => void = () => {};
-/* The owner's wiring knobs. `instant: false` is the RED control (review R3):
- *  the same owner without #354's instant close, so the suite itself shows the
- *  emulation tells the two apart. `traces` is #328's diagnostics trail, which
- *  Copy diagnostics reads to say which path launched the picker. */
+/* The owner's wiring knobs. `instant: false` exercises an ANIMATED close (no
+ *  `exitInstantly`): since `useModalExit` holds `<Modal>` continuously `visible`
+ *  through exit, an animated close also gets ONE native dismissal — `exitInstantly`
+ *  is no longer a workaround for `useModalExit`'s blip (it is still honored when
+ *  passed, and covered above). `traces` is #328's diagnostics trail. */
 const wiring = {
 	instant: true,
 	traces: [] as Array<{ via: string; afterHiddenMs: number | null }>,
@@ -301,6 +313,7 @@ beforeEach(() => {
 	native.presses.clear();
 	native.dropDismiss = false;
 	native.dropShow = false;
+	native.modalVisible = [];
 	wiring.instant = true;
 	wiring.traces = [];
 	route.focused = true;
@@ -391,13 +404,89 @@ describe("iOS attach sheet → system picker, against the native modal host", ()
 		]);
 	});
 
-	it("RED control: without the instant close the picker launches onto the re-presented sheet", async () => {
+	it("animated close without exitInstantly: ONE native dismissal, never re-presents, launches after dismissal", async () => {
 		wiring.instant = false;
-		await pressLibrary();
-		expect(native.events).toContain("native:present(during-dismiss)");
-		expect(native.events).toContain("launch(onto-sheet)");
-		/* The device signature QA and review named: onDismiss before any hide,
-		 *  so the trail reads `onDismiss ?ms`. */
-		expect(wiring.traces[0]).toEqual({ via: "onDismiss", afterHiddenMs: null });
+		await act(async () => root.render(createElement(Owner)));
+		await act(async () => openSheet());
+		expect(native.events).toEqual(["native:present"]);
+		/* `Owner` mounts closed (`false`), then opens (`true`). */
+		expect(native.modalVisible).toEqual([false, true]);
+
+		await act(async () => native.presses.get("row-library")?.onPress?.());
+		/* Root cause fixed in `useModalExit`: `<Modal>` stays `visible=true`
+		 *  through the exit, so NO dismiss fires on the close commit and nothing
+		 *  re-presents the controller mid-exit (no new `false` on modalVisible). */
+		expect(native.events).toEqual(["native:present"]);
+		expect(native.modalVisible).toEqual([false, true]);
+		expect(native.finishExit).not.toBeNull();
+
+		for (let i = 0; i < 4; i += 1) {
+			await act(async () => native.finishExit?.());
+			await act(async () => {
+				vi.runOnlyPendingTimers();
+			});
+		}
+		await act(async () => {
+			vi.advanceTimersByTime(DISMISS_FALLBACK_MS * 3);
+		});
+
+		expect(native.events).not.toContain("native:present(during-dismiss)");
+		expect(native.events).not.toContain("launch(onto-sheet)");
+		expect(native.modalVisible).toEqual([false, true, false]);
+		expect(native.modalVisible.slice(1)).toEqual([true, false]);
+		expect(native.events).toEqual([
+			"native:present",
+			"native:dismiss",
+			"native:dismissed",
+			"launch",
+		]);
+		expect(wiring.traces).toHaveLength(1);
+		expect(wiring.traces[0]?.via).toBe("onDismiss");
+		/* `afterHiddenMs` is a number (not null) because onDismiss arrived from
+		 *  the REAL hide AFTER `onHidden`, never from an early blip dismissal. */
+		expect(typeof wiring.traces[0]?.afterHiddenMs).toBe("number");
+	});
+
+	it("plain non-handoff animated close: one true→false Modal edge and one onDismiss after exit", async () => {
+		const onDismiss = vi.fn();
+		const onHidden = vi.fn();
+		const plainProps = {
+			onClose: () => {},
+			onDismiss,
+			onHidden,
+			title: "plain",
+			children: null,
+		} satisfies Omit<Parameters<typeof Sheet>[0], "visible">;
+		const Host = ({ visible }: { visible: boolean }) =>
+			createElement(Sheet, { ...plainProps, visible });
+		await act(async () => root.render(createElement(Host, { visible: true })));
+		expect(native.modalVisible).toEqual([true]);
+		expect(native.events).toEqual(["native:present"]);
+
+		await act(async () => root.render(createElement(Host, { visible: false })));
+		/* Mid-exit: still one open presentation, nothing dismissed yet. */
+		expect(native.modalVisible).toEqual([true]);
+		expect(native.events).toEqual(["native:present"]);
+		expect(onDismiss).not.toHaveBeenCalled();
+		expect(onHidden).not.toHaveBeenCalled();
+		expect(native.finishExit).not.toBeNull();
+
+		await act(async () => native.finishExit?.());
+		expect(native.modalVisible).toEqual([true, false]);
+		expect(native.events).toEqual(["native:present", "native:dismiss"]);
+		expect(onDismiss).not.toHaveBeenCalled();
+		for (let i = 0; i < 3; i += 1) {
+			await act(async () => {
+				vi.runOnlyPendingTimers();
+			});
+		}
+		expect(native.modalVisible).toEqual([true, false]);
+		expect(native.events).toEqual([
+			"native:present",
+			"native:dismiss",
+			"native:dismissed",
+		]);
+		expect(onDismiss).toHaveBeenCalledTimes(1);
+		expect(onHidden).toHaveBeenCalledTimes(1);
 	});
 });
