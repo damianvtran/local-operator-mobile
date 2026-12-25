@@ -307,6 +307,22 @@ describe("the session's run-settings sheet (issue #325)", () => {
 		expect(draw({ models: [] })).toContain("No models available");
 	});
 
+	it("does not repeat loading/empty footer copy under a locked model section (design D3)", () => {
+		const locked = {
+			kind: "locked" as const,
+			lock: {
+				reason: "Resume this session to change the model",
+				value: "Opus 5",
+			},
+		};
+		const loading = draw({ models: [], loading: true, model: locked });
+		expect(loading).toContain("Resume this session to change the model");
+		expect(loading).not.toContain("Loading…");
+		const empty = draw({ models: [], model: locked });
+		expect(empty).toContain("Resume this session to change the model");
+		expect(empty).not.toContain("No models available");
+	});
+
 	it("renders provider-grouped browse with grounded sticky headers and no MODEL eyebrow", () => {
 		const sectionsHtml = draw({});
 		expect(sectionsHtml).toContain('data-sticky="true"');

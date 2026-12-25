@@ -449,13 +449,17 @@ const ModelListRow = memo(function ModelListRow({
  *  chrome for Recents and providers (Recents stands out by position, not by a
  *  second style). Flat search results carry `kind: "results"` and draw NO
  *  heading. The ground MUST be the sheet's opaque `bg-elevated` so rows scrolling
- *  beneath a stuck header never bleed through it, and `min-h-8` keeps it compact. */
+ *  beneath a stuck header never bleed through it, and `min-h-8` keeps it compact.
+ *  The asymmetric `pt-3 pb-0` puts the label's clear space ABOVE (16.5 dp inside
+ *  the bar) at >2× below (6 dp) so the heading binds to the group that follows it
+ *  (design review round 1 D1). No `mt-*` margin here: an iOS sticky cell includes
+ *  its margins, which opens a transparent strip above the stuck bar. */
 const ModelSectionHeading = ({ section }: { section: ModelSection }) => {
 	if (section.kind === "results") return null;
 	return (
 		<View
 			accessibilityRole={ROLE.header}
-			className="min-h-8 flex-row items-center justify-between gap-2 bg-elevated px-3 py-1.5"
+			className="min-h-8 flex-row items-center justify-between gap-2 bg-elevated px-3 pt-3 pb-0"
 		>
 			<Text
 				className="min-w-0 flex-1 text-meta font-medium text-ink-muted"
@@ -472,11 +476,27 @@ const ModelSectionHeading = ({ section }: { section: ModelSection }) => {
 	);
 };
 
+/** The opaque inter-section spacer drawn after each browse group but the last.
+ *  It goes through `renderSectionFooter`, NOT `SectionSeparatorComponent`: RN's
+ *  `VirtualizedSectionList` renders the global `SectionSeparatorComponent` as the
+ *  LEADING separator of every section's first row (`_renderItem`:
+ *  `LeadingSeparatorComponent={infoIndex === 0 ? this.props.SectionSeparatorComponent : undefined}`)
+ *  as well as the trailing one (`_getSeparatorComponent`), which would wedge a gap
+ *  between a sticky header and its own rows. A section footer is its own
+ *  non-sticky cell — only header indices are pushed into `stickyHeaderIndices` —
+ *  so it scrolls away and the stuck bar stays flush at the scroller top with no
+ *  transparent strip above it. `h-5` (20 dp) is the measured gap: with the
+ *  heading's `pt-3 pb-0` it keeps clear space above the next label at ≥2× the
+ *  space below it on both 1-line and 2-line rows (design round 1 D1). */
+const SectionGap = () => <View className="h-5 bg-elevated" />;
+
 /** The virtualised list that IS the list-mode sheet body. It sits INSIDE the
  *  Sheet's body so it can read the body context: it fills the capped height
- *  (flexGrow from a zero min-height) and reports its scroll facts to the Sheet
- *  for the pinned-region fade, and carries the bottom gutter in its content
- *  container so the last row can scroll clear of the home indicator. */
+ *  (flexGrow from a zero min-height), reports its scroll facts to the Sheet
+ *  (callers that pin their own sticky headers pass `pinnedTopFade={false}` so
+ *  the fade is not drawn; cue reporting still runs harmlessly), and carries the
+ *  bottom gutter in its content container so the last row can scroll clear of
+ *  the home indicator. */
 type ModelListBodyProps = Pick<
 	SectionListProps<ModelEntry, ModelSection>,
 	"keyExtractor" | "renderItem" | "renderSectionHeader"
@@ -484,6 +504,9 @@ type ModelListBodyProps = Pick<
 	sections: ModelSection[];
 	header: ReactElement;
 	footer: ReactElement | null;
+	/** Draw the opaque inter-section gap between browse groups (`renderSectionFooter`).
+	 *  False while searching so the flat result list keeps its prior spacing. */
+	sectionGap?: boolean;
 };
 
 const ModelListBody = ({
@@ -493,8 +516,21 @@ const ModelListBody = ({
 	renderSectionHeader,
 	header,
 	footer,
+	sectionGap = false,
 }: ModelListBodyProps) => {
 	const bodyScroll = useSheetBodyScroll();
+	/* ONE gap after each browse group but the last; never for flat results, and
+	 *  never between the rows inside a group (a section footer is a separate list
+	 *  cell, not an item separator). */
+	const renderSectionFooter = useCallback(
+		({ section }: { section: ModelSection }) =>
+			!sectionGap ||
+			section.kind === "results" ||
+			section === sections[sections.length - 1] ? null : (
+				<SectionGap />
+			),
+		[sectionGap, sections],
+	);
 	return (
 		<SectionList<ModelEntry, ModelSection>
 			testID={SURFACE.modelList}
@@ -502,6 +538,7 @@ const ModelListBody = ({
 			keyExtractor={keyExtractor}
 			renderItem={renderItem}
 			renderSectionHeader={renderSectionHeader}
+			renderSectionFooter={sectionGap ? renderSectionFooter : undefined}
 			ListHeaderComponent={header}
 			ListFooterComponent={footer}
 			stickySectionHeadersEnabled={true}
@@ -549,8 +586,10 @@ type ModelSheetProps = {
 	effort?: ReactNode;
 	effortTestID: string;
 	modelTestID: string;
-	/** Drawn between the model heading and the list (the home's source line,
-	 *  read failure and "Default model" row). */
+	/** Drawn above the model list (the home's source line, catalogue-read
+	 *  failure Alert + Retry, and "Default model" row). Hidden while searching
+	 *  UNLESS `failed` is true: Home's failure Alert and its only in-sheet Retry
+	 *  live here and must stay reachable while a stale catalogue is searched. */
 	modelLead?: ReactNode;
 	/** Drawn INSTEAD of the list (a locked / read-only model section). */
 	modelLocked?: ReactNode;
@@ -734,20 +773,28 @@ export const ModelSheet = memo(function ModelSheet({
 
 	/* The scrolling header inside the list body: summary, refused change,
 	 *  preface, effort section and the model lead. A 12 pt top pad when the
-	 *  pinned search sits above the body keeps it off the search hairline.
-	 *  While searching, everything except a refused-change Alert steps aside so
-	 *  matches appear right under the pinned field; `modelTestID` stays mounted
-	 *  because flows and tests key on it to know the model region exists.
-	 *  No `headings.model` eyebrow here: the sticky Recents/provider headings
-	 *  below name each group themselves. */
+	 *  pinned search sits above the body keeps it off the search hairline; a
+	 *  16 pt bottom pad in browse lifts the FIRST section heading off this block
+	 *  with the same ≥2:1 top-heavy binding as the gap-separated groups below
+	 *  (design review round 1 D1). While searching, everything except a
+	 *  refused-change Alert steps aside so matches appear right under the pinned
+	 *  field — except `modelLead` when `failed` is true, so Home's catalogue-read
+	 *  failure Alert and its only in-sheet Retry stay over the stale rows (code
+	 *  round 1 R1-M1). `modelTestID` stays mounted because flows and tests key
+	 *  on it to know the model region exists. No `headings.model` eyebrow here:
+	 *  the sticky Recents/provider headings below name each group themselves. */
 	const header = (
 		<View
 			testID={SURFACE.runSettingsHeader}
-			className={searchable ? "pt-3" : undefined}
+			className={!searchable ? undefined : searching ? "pt-3" : "pt-3 pb-4"}
 		>
 			{!searching && summary !== null ? (
 				<View className="px-3 pb-2" testID={SURFACE.runSettingsSummary}>
-					<Text {...composedDir} className="font-mono text-mono text-ink">
+					<Text
+						{...composedDir}
+						className="font-mono text-mono text-ink-muted"
+						numberOfLines={1}
+					>
 						{summary}
 					</Text>
 				</View>
@@ -769,26 +816,40 @@ export const ModelSheet = memo(function ModelSheet({
 				</View>
 			) : null}
 			<View testID={modelTestID}>
-				{modelLocked !== null ? modelLocked : !searching ? modelLead : null}
+				{modelLocked !== null
+					? modelLocked
+					: !searching || failed
+						? modelLead
+						: null}
 			</View>
 		</View>
 	);
 
-	const footer = loading ? (
-		<Text className="px-3 py-2 text-body-sm text-ink-dim">
-			{t("mobile.home.picker.loading")}
-		</Text>
-	) : status !== null ? (
-		<View>{status}</View>
-	) : !failed && models.length === 0 ? (
-		<Text className="px-3 py-2 text-body-sm text-ink-dim">
-			{t("mobile.home.picker.model_empty")}
-		</Text>
-	) : noMatches ? (
-		<Text className="px-3 py-2 text-body-sm text-ink-dim">
-			{t("mobile.home.picker.model_no_match")}
-		</Text>
-	) : null;
+	/* While a locked / read-only model section is shown, `modelLocked` already
+	 *  names the state; the `loading` and `model_empty` branches would repeat it
+	 *  as a second `Loading…` / `No models available` under the lock (design
+	 *  round 1 D3). The session's `status` (read-failure copy + Retry) and the
+	 *  refused-change `error` Alert keep their prior behaviour. */
+	const footer =
+		modelLocked !== null ? (
+			status !== null ? (
+				<View>{status}</View>
+			) : null
+		) : loading ? (
+			<Text className="px-3 py-2 text-body-sm text-ink-dim">
+				{t("mobile.home.picker.loading")}
+			</Text>
+		) : status !== null ? (
+			<View>{status}</View>
+		) : !failed && models.length === 0 ? (
+			<Text className="px-3 py-2 text-body-sm text-ink-dim">
+				{t("mobile.home.picker.model_empty")}
+			</Text>
+		) : noMatches ? (
+			<Text className="px-3 py-2 text-body-sm text-ink-dim">
+				{t("mobile.home.picker.model_no_match")}
+			</Text>
+		) : null;
 
 	return (
 		<Sheet
@@ -827,6 +888,7 @@ export const ModelSheet = memo(function ModelSheet({
 				renderSectionHeader={renderSectionHeader}
 				header={header}
 				footer={footer}
+				sectionGap={!searching}
 			/>
 		</Sheet>
 	);
