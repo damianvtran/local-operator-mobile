@@ -1,7 +1,7 @@
 import { act, createElement, type ReactNode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ModelEntry } from "@/contracts";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
@@ -27,7 +27,10 @@ const kids = (props: Props): ReactNode =>
 
 const presses = vi.hoisted(() => new Map<string, () => void>());
 const checkedRungs = vi.hoisted(() => new Map<string, boolean>());
-const ledger = vi.hoisted(() => ({ remembered: [] as string[] }));
+const ledger = vi.hoisted(() => ({
+	remembered: [] as string[],
+	recents: [] as { selector: string; count: number; lastUsedAt: number }[],
+}));
 
 vi.mock("react-native", () => ({
 	View: (props: Props) =>
@@ -79,7 +82,7 @@ vi.mock("react-native", () => ({
 		};
 		return createElement(
 			"div",
-			null,
+			{ "data-sticky": String(props.stickySectionHeadersEnabled) },
 			slot(props.ListHeaderComponent),
 			sections.map((section, si) =>
 				createElement(
@@ -113,8 +116,13 @@ const sheet = (props: Props) =>
 		{
 			"data-testid": props.testID as string,
 			"data-visible": props.visible === true ? "true" : "false",
+			"data-pinned-top-fade":
+				props.pinnedTopFade === undefined
+					? undefined
+					: String(props.pinnedTopFade),
 		},
 		createElement("h2", null, props.title as string),
+		props.pinned as ReactNode,
 		kids(props),
 	);
 vi.mock("@/ui/components", () => ({ Sheet: sheet }));
@@ -150,6 +158,8 @@ vi.mock("@/ui/components/input", () => ({
 			type: "text",
 			"data-testid": props.testID as string | undefined,
 			"aria-label": props.label as string | undefined,
+			"data-hide-label": props.hideLabel ? "true" : undefined,
+			placeholder: props.placeholder as string | undefined,
 			value: props.value as string | undefined,
 		}),
 }));
@@ -161,7 +171,7 @@ vi.mock("@/features/session/model-recents", async (importOriginal) => ({
 	rememberModelSelection: async (selector: string) => {
 		ledger.remembered.push(selector);
 	},
-	useModelRecents: () => [],
+	useModelRecents: () => ledger.recents,
 }));
 
 /* `installDomShim` nodes are bare stubs; rich JSX props (`dir`, `disabled`,
@@ -183,7 +193,9 @@ const withDomAttributes = (dom: DomShim) => {
 	};
 };
 
-const { SessionRunSettingsSheet } = await import("./model-sheet");
+const { ModelOptionRow, SessionRunSettingsSheet } = await import(
+	"./model-sheet"
+);
 
 const model = (id: string, label: string): ModelEntry => ({
 	selector: `anthropic/${id}`,
@@ -215,6 +227,11 @@ const draw = (over: Partial<Parameters<typeof SessionRunSettingsSheet>[0]>) =>
 			...over,
 		}),
 	);
+
+beforeEach(() => {
+	ledger.recents = [];
+	ledger.remembered.length = 0;
+});
 
 describe("the session's run-settings sheet (issue #325)", () => {
 	it("is one sheet: the current values, the effort rungs, then the model list (D1)", () => {
@@ -315,6 +332,62 @@ describe("the session's run-settings sheet (issue #325)", () => {
 	it("keys the list's loading and empty lines", () => {
 		expect(draw({ models: [], loading: true })).toContain("Loading…");
 		expect(draw({ models: [] })).toContain("No models available");
+	});
+
+	it("does not repeat loading/empty footer copy under a locked model section (design D3)", () => {
+		const locked = {
+			kind: "locked" as const,
+			lock: {
+				reason: "Resume this session to change the model",
+				value: "Opus 5",
+			},
+		};
+		const loading = draw({ models: [], loading: true, model: locked });
+		expect(loading).toContain("Resume this session to change the model");
+		expect(loading).not.toContain("Loading…");
+		const empty = draw({ models: [], model: locked });
+		expect(empty).toContain("Resume this session to change the model");
+		expect(empty).not.toContain("No models available");
+	});
+
+	it("renders provider-grouped browse with grounded sticky headers and no MODEL eyebrow", () => {
+		const sectionsHtml = draw({});
+		expect(sectionsHtml).toContain('data-sticky="true"');
+		expect(sectionsHtml).toContain('data-pinned-top-fade="false"');
+		expect(sectionsHtml).not.toContain("<h3>Model</h3>");
+		expect(sectionsHtml).toContain("<h3>Effort</h3>");
+		/* Each provider heading carries its slug and its count. */
+		expect(sectionsHtml).toContain(
+			"<div><span>anthropic</span><span>2</span></div>",
+		);
+	});
+
+	it("shows route subtitles in Recents but not under a provider heading, and paints model.name", () => {
+		ledger.recents = [
+			{ selector: "anthropic/claude-opus-5", count: 2, lastUsedAt: Date.now() },
+		];
+		const html = draw({
+			models: [
+				{
+					...model("claude-opus-5", "anthropic/claude-opus-5"),
+					name: "Opus 5",
+				},
+				{
+					...model("claude-haiku-4-5", "anthropic/claude-haiku-4-5"),
+					name: "Haiku 4.5",
+				},
+			],
+		});
+		/* `name` is the human display string; `label` (raw selector on reseller
+		 *  rows) must never be painted as primary or spoken as the name. */
+		expect(html).not.toContain('aria-label="anthropic/');
+		expect(html).toContain('aria-label="Opus 5, anthropic"');
+		expect(html).toContain("<span>Opus 5</span>");
+		expect(html).toContain("<span>anthropic</span>");
+		expect(html).toContain("<div><span>Recents</span><span>1</span></div>");
+		/* Provider-section row: no route in aria-label (header names provider). */
+		expect(html).toContain('aria-label="Haiku 4.5"');
+		expect(html).toContain("<span>Haiku 4.5</span>");
 	});
 
 	it("offers Retry when an ended chat's stored catalogue could not be read (PR #350)", () => {
@@ -430,5 +503,59 @@ describe("the session sheet records picks in the frecency ledger", () => {
 			await act(async () => root.unmount());
 			dom.dispose();
 		}
+	});
+});
+
+describe("ModelOptionRow labels and route subtitle", () => {
+	const reseller: ModelEntry = {
+		selector: "openrouter/moonshotai/kimi-k3.2-flash",
+		provider: "openrouter",
+		model_id: "moonshotai/kimi-k3.2-flash",
+		/* `name` is the human display string; `label` is the parity selector on
+		 *  reseller rows (contract.md §3.9). */
+		name: "Kimi K3.2 Flash",
+		label: "openrouter/moonshotai/kimi-k3.2-flash",
+		connected: true,
+	};
+	const drawRow = (over: Partial<Parameters<typeof ModelOptionRow>[0]> = {}) =>
+		renderToStaticMarkup(
+			createElement(ModelOptionRow, {
+				model: reseller,
+				selected: false,
+				onPress: () => undefined,
+				...over,
+			}),
+		);
+
+	it("renders model.name, never the reseller parity label, and no provider when showRoute is off", () => {
+		const html = drawRow();
+		expect(html).toContain('aria-label="Kimi K3.2 Flash"');
+		expect(html).toContain("<span>Kimi K3.2 Flash</span>");
+		expect(html).not.toContain("openrouter/moonshotai/kimi-k3.2-flash");
+		expect(html).not.toContain("<span>openrouter</span>");
+	});
+
+	it("leads with the provider route in subtitle and accessible name when showRoute is on", () => {
+		const html = drawRow({ showRoute: true });
+		expect(html).toContain('aria-label="Kimi K3.2 Flash, openrouter"');
+		expect(html).toContain("<span>openrouter</span>");
+	});
+
+	it("orders accessible context as name, route, not connected, badge", () => {
+		const html = drawRow({
+			model: { ...reseller, connected: false },
+			showRoute: true,
+			badge: "Default",
+		});
+		expect(html).toContain(
+			'aria-label="Kimi K3.2 Flash, openrouter, not connected, Default"',
+		);
+		expect(html).toContain("disabled");
+	});
+
+	it("falls back to model_id only when name is empty", () => {
+		const html = drawRow({ model: { ...reseller, name: "" } });
+		expect(html).toContain(`<span>${reseller.model_id}</span>`);
+		expect(html).toContain(`aria-label="${reseller.model_id}"`);
 	});
 });

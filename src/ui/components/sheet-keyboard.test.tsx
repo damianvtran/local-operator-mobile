@@ -15,8 +15,9 @@
  * height, the body's `maxHeight` — and where a node sits in the tree. Layout
  * itself is native and is not what these assert.
  */
-import { act, Profiler, type ReactNode } from "react";
+import { act, Profiler, type ReactElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelEntry } from "@/contracts";
 import type { HomeModelRow } from "@/features/home/home-defaults";
@@ -326,9 +327,32 @@ vi.mock("@/ui/components/input", async () => {
  *  them reanimated's native worklets, which do not load in Node). */
 vi.mock("@/ui/components/alert", async () => {
 	const React = await import("react");
+	const { Pressable, Text } = await import("react-native");
 	return {
-		Alert: (props: { children?: ReactNode }) =>
-			React.createElement("span", { "data-alert": "error" }, props.children),
+		/* The real Alert renders its one remedy through `Button`; this reduction
+		 *  must keep the action's testID and press handler visible so a rendered
+		 *  test can find the Retry button (code review round 1 R1-M1). */
+		Alert: (props: {
+			children?: ReactNode;
+			severity?: string;
+			action?: { label: string; onPress?: () => void; testID?: string };
+		}) =>
+			React.createElement(
+				"span",
+				{ "data-alert": props.severity ?? "error" },
+				props.children,
+				props.action
+					? React.createElement(
+							Pressable,
+							{
+								testID: props.action.testID,
+								accessibilityLabel: props.action.label,
+								onPress: props.action.onPress,
+							},
+							React.createElement(Text, null, props.action.label),
+						)
+					: null,
+			),
 	};
 });
 vi.mock("@/ui/components/badge", () => ({ Badge: () => null }));
@@ -364,6 +388,19 @@ const { MODEL_SEARCH_THRESHOLD } = await import(
 );
 
 const node = (key: string) => host.nodes.get(key);
+/** The rendered text under a DOM-shim node (recurses through text nodes). */
+const domText = (n: unknown): string => {
+	const entry = n as {
+		nodeType?: number;
+		nodeValue?: string | null;
+		textContent?: string | null;
+		childNodes?: unknown[];
+	};
+	if (typeof entry.textContent === "string" && entry.textContent !== "")
+		return entry.textContent;
+	if (entry.nodeType === 3) return entry.nodeValue ?? "";
+	return (entry.childNodes ?? []).map(domText).join(" ");
+};
 const spacerHeight = () =>
 	(node(SURFACE.sheetKeyboardSpacer)?.props.style as { height?: number })
 		?.height ?? 0;
@@ -883,12 +920,15 @@ const MODELS: ModelEntry[] = Array.from(
 		name: `Model ${i}`,
 	}),
 );
-const ROWS = MODELS.map((model) => ({
-	kind: "model",
-	model,
-	selected: false,
-	isDefault: false,
-})) as unknown as HomeModelRow[];
+/** Model rows for an arbitrary catalogue: one unselected row per model. */
+const rowsFor = (models: ModelEntry[]) =>
+	models.map((model) => ({
+		kind: "model",
+		model,
+		selected: false,
+		isDefault: false,
+	})) as unknown as HomeModelRow[];
+const ROWS = rowsFor(MODELS);
 
 /* Supersedes #335's scroll-reveal rule: effort leads, and the model search is
  *  pinned under the title (above the body) from the FIRST FRAME whenever the
@@ -902,14 +942,19 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, su
 			visible = true,
 			models = MODELS,
 			error = null,
+			failure = null,
+			onRetry = () => {},
 			onClose = () => {},
 			onPickEffort = (_rung: string | null) => {},
-			rows = ROWS.slice(0, models.length),
+			rows,
 		}: {
 			visible?: boolean;
 			models?: ModelEntry[];
 			rows?: HomeModelRow[];
 			error?: string | null;
+			/** Home's catalogue-read failure copy; non-null makes `failed` true. */
+			failure?: string | null;
+			onRetry?: () => void;
 			onClose?: () => void;
 			onPickEffort?: (rung: string | null) => void;
 		} = {},
@@ -924,11 +969,11 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, su
 					error={error}
 					model={{
 						models,
-						rows,
+						rows: rows ?? rowsFor(models),
 						chosen: false,
 						loading: false,
-						failure: null,
-						onRetry: () => {},
+						failure,
+						onRetry,
 						retrying: false,
 						onPick,
 					}}
@@ -949,9 +994,9 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, su
 		const done = takeFinishExit();
 		if (done) await act(async () => done());
 	};
-	const rowCount = () =>
+	const rowCount = (models: ModelEntry[] = MODELS) =>
 		[...host.nodes.keys()].filter((k) =>
-			MODELS.some((m) => modelOptionId(m.model_id) === k),
+			models.some((m) => modelOptionId(m.model_id) === k),
 		).length;
 	const listSections = () =>
 		(host.sectionList.sections as
@@ -1234,18 +1279,20 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, su
 		expect(recentsOrder()).toEqual(["openai/m-1", "openai/m-5"]);
 	});
 
-	it("shows the pinned-region fade when the list scrolls under the search (design D1/D5)", async () => {
+	it("suppresses the pinned-region fade over sticky model headers (pinnedTopFade={false})", async () => {
+		/* ModelSheet's section headers stick flush under the pinned search
+		 *  hairline, so an opaque header + hairline replace the 24 px gradient
+		 *  (design §2.3 / trade-off 7). Plain sheets keep the fade — see
+		 *  `sheet-pinned-top-fade.test.tsx`. */
 		await mountPicker(() => {});
+		expect(host.sectionList.stickySectionHeadersEnabled).toBe(true);
 		await layout(SURFACE.sheetPinned, PINNED);
 		expect(node(SURFACE.sheetPinnedFade)).toBeUndefined();
 		const onScroll = host.sectionList.onScroll as (e: unknown) => void;
 		await act(async () =>
 			onScroll({ nativeEvent: { contentOffset: { y: 40 } } }),
 		);
-		const fade = node(SURFACE.sheetPinnedFade)?.props.style as {
-			top?: number;
-		};
-		expect(fade?.top).toBe(TITLE_ROW + PINNED);
+		expect(node(SURFACE.sheetPinnedFade)).toBeUndefined();
 		await act(async () =>
 			onScroll({ nativeEvent: { contentOffset: { y: 0 } } }),
 		);
@@ -1272,5 +1319,144 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, su
 			return (n.childNodes ?? []).map(textOf).join(" ");
 		};
 		expect(textOf(dom.container)).toContain("No models match");
+	});
+
+	/* PR #563 wave 1: a catalogue long enough to earn the pinned search and spanning
+	 *  TWO providers so browse draws at least two sticky provider groups. */
+	const SECOND_MODELS: ModelEntry[] = [
+		...Array.from({ length: 8 }, (_, i) => ({
+			selector: `alpha/m-alpha-${i}`,
+			provider: "alpha",
+			model_id: `m-alpha-${i}`,
+			name: `Alpha ${i}`,
+		})),
+		...Array.from({ length: 7 }, (_, i) => ({
+			selector: `beta/m-beta-${i}`,
+			provider: "beta",
+			model_id: `m-beta-${i}`,
+			name: `Beta ${i}`,
+		})),
+	];
+	const FAILURE_TEXT = "Couldn't read this computer's models.";
+
+	it("keeps Home's catalogue-read failure Alert and Retry mounted while searching matching rows (code R1-M1)", async () => {
+		/* The regression: with `models.length > 12`, `failed` true (stale models kept
+		 *  by Home) and a matching query, `modelLead` used to unmount, leaving
+		 *  tappable stale rows with neither the warning nor its only in-sheet Retry. */
+		const onRetry = vi.fn();
+		await mountPicker(() => {}, {
+			models: SECOND_MODELS,
+			failure: FAILURE_TEXT,
+			onRetry,
+		});
+		expect(node(CONTROL.homeModelPickerRetry)).toBeDefined();
+		expect(domText(dom.container)).toContain(FAILURE_TEXT);
+
+		const search = node(CONTROL.homeModelSearch);
+		expect(
+			search,
+			"the search is pinned for a catalogue past the threshold",
+		).toBeDefined();
+		await act(() =>
+			(search?.props.onChangeText as (q: string) => void)?.("alpha"),
+		);
+		const matched = rowCount(SECOND_MODELS);
+		expect(matched).toBeGreaterThan(0);
+		expect(matched).toBeLessThan(SECOND_MODELS.length);
+		/* Matching rows AND the warning text AND the Retry button stay mounted. */
+		expect(domText(dom.container)).toContain(FAILURE_TEXT);
+		const retry = node(CONTROL.homeModelPickerRetry);
+		expect(retry).toBeDefined();
+		const pressRetry = retry?.props.onPress as (() => void) | undefined;
+		expect(pressRetry).toBeDefined();
+		await act(async () => {
+			pressRetry?.();
+		});
+		expect(onRetry).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the failure Retry on the no-match branch while failed (code R1-M1)", async () => {
+		const onRetry = vi.fn();
+		await mountPicker(() => {}, {
+			models: SECOND_MODELS,
+			failure: FAILURE_TEXT,
+			onRetry,
+		});
+		const search = node(CONTROL.homeModelSearch);
+		await act(() =>
+			(search?.props.onChangeText as (q: string) => void)?.("zzz-no-such"),
+		);
+		expect(rowCount(SECOND_MODELS)).toBe(0);
+		expect(domText(dom.container)).toContain("No models match");
+		expect(domText(dom.container)).toContain(FAILURE_TEXT);
+		const retry = node(CONTROL.homeModelPickerRetry);
+		expect(retry).toBeDefined();
+		const pressRetry = retry?.props.onPress as (() => void) | undefined;
+		expect(pressRetry).toBeDefined();
+		await act(async () => {
+			pressRetry?.();
+		});
+		expect(onRetry).toHaveBeenCalledTimes(1);
+	});
+
+	it("still hides the non-error model lead during a normal search and restores it when cleared (R1-M1 boundary)", async () => {
+		const rows: HomeModelRow[] = [
+			{ kind: "default", selected: false },
+			...rowsFor(SECOND_MODELS),
+		];
+		await mountPicker(() => {}, { models: SECOND_MODELS, rows });
+		expect(node(CONTROL.homeDefaultModel)).toBeDefined();
+		const search = node(CONTROL.homeModelSearch);
+		await act(() =>
+			(search?.props.onChangeText as (q: string) => void)?.("alpha"),
+		);
+		expect(rowCount(SECOND_MODELS)).toBeGreaterThan(0);
+		/* `!failed` search declutter holds: the non-error lead steps aside ... */
+		expect(node(CONTROL.homeDefaultModel)).toBeUndefined();
+		await act(() => (search?.props.onChangeText as (q: string) => void)?.(""));
+		/* ... and returns with the browse list. */
+		expect(node(CONTROL.homeDefaultModel)).toBeDefined();
+	});
+
+	it("puts the browse-only inter-section gap in section footers, never above a section's first row or inside search (design D1)", async () => {
+		await mountPicker(() => {}, { models: SECOND_MODELS });
+		expect(host.sectionList.stickySectionHeadersEnabled).toBe(true);
+		/* A global SectionSeparatorComponent also renders as the LEADING separator
+		 *  of each section's first row (between the sticky header and its rows);
+		 *  a section footer is a separate non-sticky cell. */
+		expect(host.sectionList.SectionSeparatorComponent).toBeUndefined();
+		expect(host.sectionList.ItemSeparatorComponent).toBeUndefined();
+		expect(node(SURFACE.runSettingsHeader)?.props.className).toBe("pt-3 pb-4");
+		const renderFooter = host.sectionList.renderSectionFooter as
+			| ((info: { section: unknown }) => ReactElement | null)
+			| undefined;
+		expect(typeof renderFooter).toBe("function");
+		const sections = listSections();
+		expect(sections.length).toBeGreaterThanOrEqual(2);
+		expect(renderFooter?.({ section: sections[0] })).not.toBeNull();
+		/* Only BETWEEN groups: no trailing gap after the last group. */
+		expect(
+			renderFooter?.({ section: sections[sections.length - 1] }),
+		).toBeNull();
+
+		/* Search: no gap prop at all, flat results draw no heading, and the
+		 *  header keeps its prior search spacing (no bottom pad). */
+		const search = node(CONTROL.homeModelSearch);
+		await act(() =>
+			(search?.props.onChangeText as (q: string) => void)?.("alpha"),
+		);
+		expect(host.sectionList.renderSectionFooter).toBeUndefined();
+		expect(host.sectionList.SectionSeparatorComponent).toBeUndefined();
+		expect(node(SURFACE.runSettingsHeader)?.props.className).toBe("pt-3");
+		const results = listSections();
+		expect(results.length).toBeGreaterThan(0);
+		const renderHeader = host.sectionList.renderSectionHeader as (info: {
+			section: unknown;
+		}) => ReactNode;
+		expect(
+			renderToStaticMarkup(
+				renderHeader({ section: results[0] }) as ReactElement,
+			),
+		).toBe("");
 	});
 });

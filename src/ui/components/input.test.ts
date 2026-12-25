@@ -102,3 +102,44 @@ describe("Input: placeholderDir applies only while the field is empty", () => {
 		expect(tag).toContain('dir="auto"');
 	});
 });
+
+const INPUT_ELEMENT_RE = /<input[^>]*>/;
+const HTML_TAG_RE = /<[^>]+>/g;
+const WHITESPACE_RE = /\s+/g;
+
+describe("Input: hideLabel keeps the accessible name without painting the label line", () => {
+	const field = (hideLabel?: boolean) =>
+		render(
+			h(Input, {
+				label: "Search models",
+				...(hideLabel === undefined ? {} : { hideLabel }),
+				value: "",
+				onChangeText: () => {},
+				placeholder: "Search models",
+				testID: "search",
+			}),
+			"ltr",
+		);
+	/** Text painted outside the `<input>` itself (the visible `<Text>` label). */
+	const paintedText = (markup: string): string =>
+		markup
+			.replace(INPUT_ELEMENT_RE, "")
+			.replace(HTML_TAG_RE, " ")
+			.replace(WHITESPACE_RE, " ")
+			.trim();
+
+	it("paints the visible label by default and with hideLabel={false}", () => {
+		for (const markup of [field(), field(false)]) {
+			expect(paintedText(markup)).toBe("Search models");
+			expect(inputTag(markup)).toContain('aria-label="Search models"');
+		}
+	});
+
+	it("with hideLabel paints NO label line while keeping aria-label and placeholder on the input", () => {
+		const markup = field(true);
+		expect(paintedText(markup)).toBe("");
+		const tag = inputTag(markup);
+		expect(tag).toContain('aria-label="Search models"');
+		expect(tag).toContain('placeholder="Search models"');
+	});
+});
