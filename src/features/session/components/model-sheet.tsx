@@ -918,6 +918,13 @@ export const SessionRunSettingsSheet = memo(function SessionRunSettingsSheet({
 		onCloseRef.current();
 		onPickEffortRef.current(rung);
 	}, []);
+	/* Freeze the drawn rung selection through exit, like `ModelSheet`'s roster
+	 * freeze: `visible` is already false on the close commit, so the ref keeps
+	 * the pre-pick rung while `selectedEffort` moves under the closing sheet;
+	 * reopening refreshes it on the `visible === true` render. */
+	const frozenEffortRef = useRef(selectedEffort);
+	if (visible) frozenEffortRef.current = selectedEffort;
+	const drawnEffort = visible ? selectedEffort : frozenEffortRef.current;
 
 	const effortNode =
 		effort.kind === "hidden" ? null : effort.kind === "locked" ? (
@@ -932,7 +939,7 @@ export const SessionRunSettingsSheet = memo(function SessionRunSettingsSheet({
 						 *  daemon's `xhigh` (design round 2, D2). */
 						label={effortLabel(rung)}
 						compact
-						selected={rung === selectedEffort}
+						selected={rung === drawnEffort}
 						onPress={() => pickEffort(rung)}
 					/>
 				))}

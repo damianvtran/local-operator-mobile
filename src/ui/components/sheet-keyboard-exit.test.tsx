@@ -3,7 +3,7 @@
  *
  * Variant: closing dismisses an owned keyboard in `useLayoutEffect` on the
  * close edge, unsubscribes the keyboard store for the exit (zero keyboard work
- * and frozen lift during exit), and `useModalExit` holds `<Modal>` `visible=true`
+ * and frozen lift during exit), and `useModalExit` holds `Modal` `visible=true`
  * continuously and flips it `false` ONCE at exit end (no `false → true` blip).
  * Lift resets at `onHidden` and the caller's `onHidden` runs once at that moment.
  * Baseline (`PANEL_BENCH_BASELINE=1`) measured the old subscription-through-exit
@@ -63,7 +63,7 @@ const host = vi.hoisted(() => ({
 		duration: number;
 		update: { duration: number; type: string };
 	}[],
-	/** Committed changes of the `<Modal>` `visible` prop (`true` at open, …). */
+	/** Committed changes of the `Modal` `visible` prop (`true` at open, …). */
 	modalEdges: [] as boolean[],
 }));
 
@@ -322,7 +322,7 @@ describe("Sheet: the keyboard frame through a close (real useModalExit)", () => 
 		}
 
 		/* Let the modal really go: `onHidden` drops the lift and forwards the
-		 *  caller's own onHidden ONCE, after `<Modal>` went `visible=false`. */
+		 *  caller's own onHidden ONCE, after `Modal` went `visible=false`. */
 		await act(async () => host.exitDone?.());
 		expect(spacer()).toBeUndefined();
 		expect(store.listeners.size).toBe(0);

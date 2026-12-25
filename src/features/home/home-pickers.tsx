@@ -579,6 +579,11 @@ export const RunSettingsPicker = ({
 		onCloseRef.current();
 		effortPickRef.current?.(rung);
 	}, []);
+	/* Freeze the drawn chosen level through exit so the dot and source line do
+	 * not jump under the closing sheet; `visible` is false on the close commit,
+	 * and reopening refreshes the ref on the open render. */
+	const frozenEffortChosen = useRef(effort?.chosen ?? null);
+	if (visible) frozenEffortChosen.current = effort?.chosen ?? null;
 
 	const modelLead = (
 		<>
@@ -646,6 +651,7 @@ export const RunSettingsPicker = ({
 				effort && (
 					<EffortChoices
 						{...effort}
+						chosen={visible ? effort.chosen : frozenEffortChosen.current}
 						onPick={pickEffortChoice}
 						editable={effortEditable}
 					/>

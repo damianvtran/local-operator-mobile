@@ -374,11 +374,6 @@ export default function Home({
 	 * reads the live owner's team instead; neither path edits the other. */
 	const adopted = startup.snapshot.sessionId !== null;
 	const [teamOwner, setTeamOwner] = useState<LiveTeamOwner | null>(null);
-	const liveTeamPicker = useLiveTeamPicker(
-		teamOwner?.scope.sessionId === startup.snapshot.sessionId
-			? teamOwner
-			: null,
-	);
 	const identity = target.resolve(startup.snapshot.selection, adopted);
 	/* Held by VALUE: `resolve` builds a fresh object each render, and this is a
 	 *  dependency of the supersede effect below — an identity that changed every
@@ -443,6 +438,19 @@ export default function Home({
 		unavailable: t("mobile.session.chip.model_change_failed"),
 		announce: (text) => AccessibilityInfo.announceForAccessibility(text),
 	});
+	const liveTeamPicker = useLiveTeamPicker(
+		teamOwner?.scope.sessionId === startup.snapshot.sessionId
+			? teamOwner
+			: null,
+		{
+			onSwitchStart: () => {
+				// Home ranks `modelSwitch.error` first on its shared line: clear a
+				// stale model refusal at team switch start so a failed team switch
+				// is shown once it lands (and Dismiss then leaves no hidden error).
+				if (modelSwitch.error !== null) modelSwitch.clear();
+			},
+		},
+	);
 	/* Latest draft images for `readImagesFrom`, which reads them again after the
 	 * picker closes. */
 	const imagesRef = useRef(images);

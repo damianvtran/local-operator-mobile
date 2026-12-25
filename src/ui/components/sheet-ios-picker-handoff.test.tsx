@@ -86,7 +86,7 @@ const native = vi.hoisted(() => ({
 	/** Withhold every `onShow`: iOS's modal host can fail a presentation with
 	 *  no callback (`sheet.tsx` `exitInstantly`; #433). */
 	dropShow: false,
-	/** Every committed `<Modal>` `visible` value change (`true` at open, …). */
+	/** Every committed `Modal` `visible` value change (`true` at open, …). */
 	modalVisible: [] as boolean[],
 }));
 
@@ -254,7 +254,7 @@ const { Pressable } = await import("react-native");
  */
 let openSheet: () => void = () => {};
 /* The owner's wiring knobs. `instant: false` exercises an ANIMATED close (no
- *  `exitInstantly`): since `useModalExit` holds `<Modal>` continuously `visible`
+ *  `exitInstantly`): since `useModalExit` holds `Modal` continuously `visible`
  *  through exit, an animated close also gets ONE native dismissal — `exitInstantly`
  *  is no longer a workaround for `useModalExit`'s blip (it is still honored when
  *  passed, and covered above). `traces` is #328's diagnostics trail. */
@@ -413,7 +413,7 @@ describe("iOS attach sheet → system picker, against the native modal host", ()
 		expect(native.modalVisible).toEqual([false, true]);
 
 		await act(async () => native.presses.get("row-library")?.onPress?.());
-		/* Root cause fixed in `useModalExit`: `<Modal>` stays `visible=true`
+		/* Root cause fixed in `useModalExit`: `Modal` stays `visible=true`
 		 *  through the exit, so NO dismiss fires on the close commit and nothing
 		 *  re-presents the controller mid-exit (no new `false` on modalVisible). */
 		expect(native.events).toEqual(["native:present"]);

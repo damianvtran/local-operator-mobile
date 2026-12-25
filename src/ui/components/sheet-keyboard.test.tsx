@@ -63,7 +63,7 @@ const host = vi.hoisted(() => ({
 	dismissedWhileListening: -1,
 	/** `Animated.timing` configs from open/exit animations. */
 	timings: [] as Record<string, unknown>[],
-	/** Committed `<Modal>` `visible` values (deduped edges). */
+	/** Committed `Modal` `visible` values (deduped edges). */
 	modalEdges: [] as boolean[],
 	/** Completion of the latest `Animated.parallel` (entry or exit). */
 	finishExit: null as null | (() => void),
@@ -316,7 +316,7 @@ vi.mock("@/ui/modal-dismissal-ledger", () => ({
 	useModalDismissal: () => () => {},
 }));
 /* REAL `useModalExit` (`@/ui/modal-exit`): these tests exercise real exit
- *  holding and its single `true → false` `<Modal>` edge. */
+ *  holding and its single `true → false` `Modal` edge. */
 vi.mock("@/ui/components/input", async () => {
 	const { TextInput } = await import("react-native");
 	return { Input: TextInput };
@@ -1143,7 +1143,7 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, su
 		expect(filtered).toBeGreaterThan(0);
 
 		/* The real close: `useModalExit` holds `exiting=true` in the close commit
-		 *  itself, so `<Modal>` stays `visible=true` (NO false→true blip) and the
+		 *  itself, so `Modal` stays `visible=true` (NO false→true blip) and the
 		 *  body keeps painting the last visit for the exit's duration. */
 		host.modalEdges = [];
 		host.finishExit = null;

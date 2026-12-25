@@ -97,7 +97,7 @@ const othersOpenCount = (scope: ModalScope | null | undefined): number =>
  * SINGLE `Modal` `visible` EDGE. Whether a close animates is decided during the
  * close RENDER (React's render-phase state adjustment), so `exiting` is already
  * `true` in the commit that turns `visible` false — for an exit that will play —
- * and already `false` in that commit when the exit is skipped. `<Modal>` given
+ * and already `false` in that commit when the exit is skipped. `Modal` given
  * `visible || exiting` therefore stays continuously `true` from open through
  * the last exit frame and flips `true → false` EXACTLY ONCE when exit finishes
  * (or immediately on a skipped exit). It never sees `false → true → false`,
@@ -124,7 +124,7 @@ const othersOpenCount = (scope: ModalScope | null | undefined): number =>
  *   that waits for the `Modal`'s iOS `onDismiss` needs a start point for a
  *   fallback that is never earlier than the native dismissal can begin. With
  *   the single-edge guarantee above, `onHidden` is always the exact commit
- *   where `<Modal>` was handed `visible=false`. Never called for a modal that
+ *   where `Modal` was handed `visible=false`. Never called for a modal that
  *   mounts closed, or one reopened mid-exit.
  */
 export const useModalExit = (input: {
