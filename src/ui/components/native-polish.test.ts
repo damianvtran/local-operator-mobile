@@ -13,6 +13,8 @@ const source = (path: string) =>
 	readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
 
 const NATIVE_MENU = /<Menu color=\{ink\} size=\{24\} \/>/;
+const HEADER_COMPUTER_CHIP =
+	/<HeaderComputerChip\s+testID=\{CONTROL\.computersButton\}/;
 
 /** Wiring checks are not visual evidence. They pin the accessible control/asset
  * choices while the rendered baseline/after round judges geometry and hierarchy. */
@@ -132,7 +134,8 @@ describe("final design audit wiring", () => {
 		expect(wiring).toContain(
 			'ended: headerHealth(projection, runtime.link) === "ended",',
 		);
-		// A refused change shows inside the open sheet (round 1 R2).
+		/* Refusal also reaches the composer error line via `chipError` once the
+		 * sheet closes on pick; `error` still supports showing inside it too. */
 		expect(session).toContain("error={chipError}");
 		/* Picks go through main's stored-model lane (#350/#353), which records
 		 *  a refusal as `settingsError`; no second command path (#335 rework). */
@@ -198,9 +201,7 @@ describe("final design audit wiring", () => {
 			new URL("../../features/home/home.tsx", import.meta.url),
 			"utf8",
 		);
-		expect(home).toMatch(
-			/<HeaderComputerChip\s+testID=\{CONTROL\.computersButton\}/,
-		);
+		expect(home).toMatch(HEADER_COMPUTER_CHIP);
 		const chip = readFileSync(
 			new URL("../../features/auth/computer-entry-points.tsx", import.meta.url),
 			"utf8",

@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
-import { modalStackDepth, subscribeToModalStack } from "@/ui/modal-stack";
+import {
+	type ModalScope,
+	modalStackDepth,
+	otherModalCount,
+	subscribeToModalStack,
+} from "@/ui/modal-stack";
 
 /**
  * Whether a closing modal may play an exit animation, or must vanish at once.
@@ -77,6 +82,9 @@ export const createTransitionTick = (
 	};
 };
 
+const othersOpenCount = (scope: ModalScope | null | undefined): number =>
+	scope ? otherModalCount(scope) : modalStackDepth();
+
 /**
  * Keeps a modal mounted for one exit animation after `visible` goes false.
  *
@@ -85,6 +93,16 @@ export const createTransitionTick = (
  * were reset and the `Modal` hidden in the same commit, so every one of them
  * blinked away. The exit runs on the same native-driven values as the entry —
  * off the JS thread — and the caller renders `visible || exiting`.
+ *
+ * SINGLE `Modal` `visible` EDGE. Whether a close animates is decided during the
+ * close RENDER (React's render-phase state adjustment), so `exiting` is already
+ * `true` in the commit that turns `visible` false — for an exit that will play —
+ * and already `false` in that commit when the exit is skipped. `Modal` given
+ * `visible || exiting` therefore stays continuously `true` from open through
+ * the last exit frame and flips `true → false` EXACTLY ONCE when exit finishes
+ * (or immediately on a skipped exit). It never sees `false → true → false`,
+ * which made iOS `RCTModalHostViewComponentView` dismiss, re-present and dismiss
+ * again on every close.
  *
  * WHAT DOES NOT MOVE. Everything else about a close is still keyed on the
  * caller's `visible`: the modal-stack registration is released immediately (so
@@ -95,17 +113,19 @@ export const createTransitionTick = (
  * @param animateOut Start the exit; call `done` when it finishes (or is
  *   interrupted). Must be safe to call while the entry is still running.
  * @param reset Put the animated values back to "closed" without animating —
- *   the pre-exit behaviour, used whenever the exit is skipped.
+ *   used when the exit lands and when the exit is skipped.
+ * @param ownScope This modal's `ModalScope` holder from `useModalStackEntry`,
+ *   when the caller registers one. On the close render self is still in the
+ *   stack (its passive cleanup runs later); passing `ownScope` excludes self
+ *   from `othersOpen` so a lone sheet still animates its exit.
  * @param onHidden Called once per close, from the effect of the commit that
  *   stops holding the `Modal` shown: the close itself when the exit is
  *   skipped, otherwise the commit after the exit ends. WHY (#248): a caller
  *   that waits for the `Modal`'s iOS `onDismiss` needs a start point for a
- *   fallback that is never earlier than the native dismissal can begin. The
- *   caller's own close is too early — the `Modal` is held for the exit after
- *   it — and so is a plain `visible || exiting` edge: in the close commit
- *   `exiting` has not been set yet, so that value dips to false for one commit
- *   before the exit holds it. Only this hook knows which commit really let go.
- *   Never called for a modal that mounts closed, or one reopened mid-exit.
+ *   fallback that is never earlier than the native dismissal can begin. With
+ *   the single-edge guarantee above, `onHidden` is always the exact commit
+ *   where `Modal` was handed `visible=false`. Never called for a modal that
+ *   mounts closed, or one reopened mid-exit.
  */
 export const useModalExit = (input: {
 	visible: boolean;
@@ -116,41 +136,62 @@ export const useModalExit = (input: {
 	/** Close in ONE commit, with no exit, even when one would be allowed: read
 	 *  at the closing commit, so it must be set in the same update as the close.
 	 *  For a close that hands off to a system picker on iOS — see `Sheet`'s
-	 *  `exitInstantly`. */
+	 *  `exitInstantly`. Still honoured; `useModalExit` itself no longer needs
+	 *  `exitInstantly` to avoid re-presenting the native `Modal`. */
 	skip?: boolean;
+	/** This modal's modal-stack scope holder, so render-phase `othersOpen`
+	 *  excludes self before its passive-effect unregistration. */
+	ownScope?: ModalScope | null;
 	onHidden?: () => void;
 }): boolean => {
-	const [exiting, setExiting] = useState(false);
-	const was = useRef(input.visible);
+	/* `exiting` and the `visible` it belongs to share ONE state object: the close
+	 *  commit must never mount with `exiting` still false when the exit animates. */
+	const [closeState, setCloseState] = useState({
+		visible: input.visible,
+		exiting: false,
+	});
+	const othersNow = othersOpenCount;
+	const decision = useRef({ closed: false, animate: false });
+	if (closeState.visible !== input.visible) {
+		const closed = closeState.visible && !input.visible;
+		const animate =
+			closed &&
+			input.skip !== true &&
+			shouldAnimateExit({
+				reduceMotion: input.reduceMotion,
+				othersOpen: othersNow(input.ownScope),
+			});
+		decision.current = { closed, animate };
+		setCloseState({ visible: input.visible, exiting: animate });
+	}
+	const exiting =
+		closeState.visible === input.visible ? closeState.exiting : false;
 	/* Bumped by `finish` below; the effect on it reports the hide from the
 	 *  commit that lets the Modal go. A COUNTER, not a flag read in an effect
 	 *  on `exiting`: when `finish` runs in the same pass as the exit's start (an
 	 *  animation that completes at once, a sibling opening a modal in the close
-	 *  commit), `exiting` goes false → true → false in one batch, React bails
-	 *  out and an effect on `exiting` never runs (review round 1, R2). A new
-	 *  count always commits. */
+	 *  commit), React could otherwise bail out and an effect on `exiting` would
+	 *  never run (review round 1, R2). A new count always commits. */
 	const [hides, setHides] = useState(0);
 	const reported = useRef(0);
+	const was = useRef(input.visible);
 	/* The callbacks are read through a ref so the effect below depends on
 	 *  `visible` alone: a caller's inline closures must not restart an exit. */
 	const latest = useRef(input);
 	latest.current = input;
 	useEffect(() => {
-		const closed = was.current && !input.visible;
-		was.current = input.visible;
 		if (input.visible) {
-			setExiting(false);
+			was.current = true;
 			return undefined;
 		}
-		const { reduceMotion, durationMs, animateOut, reset, skip } =
-			latest.current;
-		if (
-			!closed ||
-			skip === true ||
-			!shouldAnimateExit({ reduceMotion, othersOpen: modalStackDepth() })
-		) {
+		const closed = was.current && decision.current.closed;
+		was.current = false;
+		const { durationMs, animateOut, reset } = latest.current;
+		if (!closed || !decision.current.animate) {
+			/* Skipped exit: `exiting` is already false in this commit, so this
+			 *  commit is the one that hid the Modal. `reset` still runs on a closed
+			 *  mount (matching prior behaviour); `onHidden` never does. */
 			reset();
-			// Skipped: this close's own commit is the one that hid the Modal.
 			if (closed) latest.current.onHidden?.();
 			return undefined;
 		}
@@ -162,23 +203,29 @@ export const useModalExit = (input: {
 			unsubscribe();
 			latest.current.reset();
 			setHides((count) => count + 1);
-			setExiting(false);
+			setCloseState((state) =>
+				state.exiting ? { ...state, exiting: false } : state,
+			);
 		};
 		/* A modal that opens DURING the exit ends it at once — the same
 		 *  two-modals hazard `shouldAnimateExit` refuses up front, arriving a
 		 *  tick later (a sibling's effect, a deferred open). */
 		const unsubscribe = subscribeToModalStack(() => {
-			if (modalStackDepth() > 0) finish();
+			if (othersNow(latest.current.ownScope) > 0) finish();
 		});
 		const fallback = setTimeout(finish, durationMs + EXIT_FALLBACK_SLACK_MS);
-		setExiting(true);
-		animateOut(finish);
-		return () => {
+		const cleanup = () => {
 			/* Reopened (or unmounted) mid-exit: the entry owns the values now. */
 			live = false;
 			clearTimeout(fallback);
 			unsubscribe();
 		};
+		if (othersNow(latest.current.ownScope) > 0) {
+			finish();
+			return cleanup;
+		}
+		animateOut(finish);
+		return cleanup;
 	}, [input.visible]);
 	useEffect(() => {
 		if (hides === reported.current) return;

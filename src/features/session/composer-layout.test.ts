@@ -137,7 +137,7 @@ describe("build389 persistent field and context", () => {
 	it("wires the reopened session route's own owner into More and mounts its picker", () => {
 		const screen = SCREEN.replace(SPACE, " ");
 		expect(screen).toContain('useLiveTeamOwner(sessionId, runtime, "listed")');
-		expect(screen).toContain("useLiveTeamPicker(teamOwner)");
+		expect(screen).toContain("useLiveTeamPicker(teamOwner, {");
 		expect(screen).toContain("identityRow={liveTeamPicker.row}");
 		expect(screen).toContain("{liveTeamPicker.sheet}");
 		expect(screen).toContain(

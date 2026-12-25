@@ -110,6 +110,7 @@ import { TranscriptList as RawTranscriptList } from "@/features/session/componen
 import { WorkingLine } from "@/features/session/components/working-line";
 import { createComposerCompaction } from "@/features/session/composer-compaction";
 import {
+	sessionComposerErrorLine,
 	sessionFolderControl,
 	sessionRunSettings,
 } from "@/features/session/composer-controls";
@@ -355,7 +356,6 @@ function Session() {
 		focused && !remoteConversation,
 	);
 	const teamOwner = useLiveTeamOwner(sessionId, runtime, "listed");
-	const liveTeamPicker = useLiveTeamPicker(teamOwner);
 	const capabilities = useMemo(
 		() => sessionCapabilities(relayCapabilities, remoteConversation),
 		[relayCapabilities, remoteConversation],
@@ -397,6 +397,14 @@ function Session() {
 			headerHealth(runtime.projection, runtime.link) === "ended" &&
 			ownerLabel === null,
 		ended: headerHealth(runtime.projection, runtime.link) === "ended",
+	});
+	const liveTeamPicker = useLiveTeamPicker(teamOwner, {
+		onSwitchStart: () => {
+			// A new team attempt owns the composer error line: retire a stale
+			// model/effort refusal (`chipError` derives from `settingsError`)
+			// so a team failure is never hidden behind it (design D3).
+			storedModel.clearSettingsError();
+		},
 	});
 	/* The `$skill` licence for THIS conversation: the relay's top-level
 	 *  `capabilities.skill_invocation` (absent = an older relay = no `$`), already
@@ -2152,6 +2160,7 @@ function Session() {
 						onDismissError={() => {
 							composer.dismissError();
 							storedModel.clearSettingsError();
+							liveTeamPicker.dismissError();
 						}}
 						onStop={composer.stop}
 						stopInert={stopInert}
@@ -2174,7 +2183,12 @@ function Session() {
 								: null
 						}
 						ended={ended}
-						error={pending === null ? (composer.error ?? chipError) : null}
+						error={sessionComposerErrorLine({
+							pending,
+							composerError: composer.error,
+							chipError,
+							teamError: liveTeamPicker.error,
+						})}
 						queuedCount={queuedCount}
 						queueOnCard={!dockCountsHost}
 						/* The context % and spend ride the meta line on a phone (D-S3);
@@ -2503,7 +2517,8 @@ function Session() {
 				/* Locked, ladder, none or hidden — decided once in `sessionRunSettings`
 				 *  (an ended session's recorded effort is shown, round 1 R1). */
 				{...runSettings}
-				/* A refused change shows inside the open sheet (round 1 R2). */
+				/* Picks close the sheet at once; a refusal lands on the composer's
+				 *  error line via `chipError` (`error` still supported when passed). */
 				error={chipError}
 				/* No in-flight gate (operator report: "can't change the model/effort
 				 *  after I send the message"). The old `composer.sending ||
@@ -2518,11 +2533,15 @@ function Session() {
 					// The hook records the failure as `settingsError`; the rejection
 					// is only kept from going unhandled here.
 					void storedModel.selectModel(model).catch(() => {});
+					// A new model attempt retires a stale team failure that would
+					// otherwise rank ahead of `chipError` on the composer line.
+					liveTeamPicker.dismissError();
 				}}
 				onPickEffort={(effort) => {
 					// The hook records the failure as `settingsError`; the rejection
 					// is only kept from going unhandled here.
 					void storedModel.selectEffort(effort, selectedModel).catch(() => {});
+					liveTeamPicker.dismissError();
 				}}
 			/>
 

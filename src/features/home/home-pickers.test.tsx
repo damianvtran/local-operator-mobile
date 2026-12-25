@@ -1,9 +1,11 @@
-import { createElement, type ReactNode } from "react";
+import { act, createElement, type ReactNode, useState } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ModelEntry } from "@/contracts";
 import type { HomeFolders } from "@/features/home/home-defaults";
+import { type DomShim, installDomShim } from "@/testing/dom-shim";
 import {
 	CONTROL,
 	effortRungId,
@@ -33,6 +35,9 @@ const kids = (props: Props): ReactNode =>
 			})
 		: (props.children as ReactNode);
 
+const presses = new Map<string, () => void>();
+const checkedRungs = new Map<string, boolean>();
+
 vi.mock("react-native", () => ({
 	View: (props: Props) =>
 		createElement(
@@ -50,8 +55,13 @@ vi.mock("react-native", () => ({
 			{ "data-selectable": props.selectable ? "yes" : undefined },
 			kids(props),
 		),
-	Pressable: (props: Props) =>
-		createElement(
+	Pressable: (props: Props) => {
+		if (typeof props.testID === "string") {
+			presses.set(props.testID, props.onPress as () => void);
+			if (typeof props["aria-checked"] === "boolean")
+				checkedRungs.set(props.testID, props["aria-checked"]);
+		}
+		return createElement(
 			"button",
 			{
 				type: "button",
@@ -60,7 +70,8 @@ vi.mock("react-native", () => ({
 				disabled: props.disabled as boolean | undefined,
 			},
 			kids(props),
-		),
+		);
+	},
 	ScrollView: (props: Props) => createElement("div", null, kids(props)),
 	SectionList: (props: Props) => {
 		const sections =
@@ -115,14 +126,15 @@ vi.mock("@/features/agent-avatar/agent-avatar-view", () => ({
 }));
 vi.mock("@/ui/appearance", () => ({ useTokenColor: () => "#000" }));
 const sheet = (props: Props) =>
-	props.visible
-		? createElement(
-				"section",
-				{ "data-testid": props.testID as string },
-				createElement("h2", null, props.title as string),
-				kids(props),
-			)
-		: null;
+	createElement(
+		"section",
+		{
+			"data-testid": props.testID as string,
+			"data-visible": props.visible === true ? "true" : "false",
+		},
+		createElement("h2", null, props.title as string),
+		kids(props),
+	);
 vi.mock("@/ui/components/sheet", () => ({ Sheet: sheet }));
 vi.mock("@/ui/components", () => ({ Sheet: sheet }));
 vi.mock("@/ui/components/alert", () => ({
@@ -219,6 +231,25 @@ vi.mock("@/ui/components/section-header", () => ({
 	SectionHeader: (props: Props) =>
 		createElement("h3", null, props.label as string),
 }));
+
+/* `installDomShim` nodes are bare stubs; rich JSX props (`disabled`,
+ * `aria-label`) make react-dom call `removeAttribute`/`getAttribute` on them. */
+const withDomAttributes = (dom: DomShim) => {
+	const doc = (
+		dom.container as {
+			ownerDocument: { createElement: (tag: string) => unknown };
+		}
+	).ownerDocument;
+	const baseCreate = doc.createElement.bind(doc);
+	doc.createElement = (tag: string) => {
+		const node = baseCreate(tag) as Record<string, unknown>;
+		node.removeAttribute = () => undefined;
+		node.getAttribute = () => null;
+		node.hasAttribute = () => false;
+		node.setAttribute = () => undefined;
+		return node;
+	};
+};
 
 const { RunSettingsPicker } = await import("@/features/home/home-pickers");
 
@@ -367,5 +398,71 @@ describe("the home's run-settings sheet (issue #325)", () => {
 		});
 		expect(html).toContain("too old to accept an effort");
 		expect(html).not.toContain(effortRungId("high"));
+	});
+
+	it("keeps the pre-pick effort chosen through exit and refreshes on reopen (D2)", async () => {
+		const onPick = vi.fn();
+		let setVisible: (next: boolean) => void = () => undefined;
+		function Host() {
+			const [visible, setVisibleState] = useState(true);
+			const [chosen, setChosen] = useState<string | null>("high");
+			setVisible = setVisibleState;
+			return createElement(RunSettingsPicker, {
+				visible,
+				onClose: () => setVisibleState(false),
+				editable: true,
+				summary: "Opus 5 · High",
+				model: {
+					models: [opus],
+					rows: [
+						{ model: opus, selected: true, isDefault: true, kind: "model" },
+					],
+					chosen: false,
+					loading: false,
+					failure: null,
+					onRetry: () => undefined,
+					retrying: false,
+					onPick: () => undefined,
+				},
+				effort: {
+					offer: {
+						kind: "ladder",
+						rungs: ["low", "medium", "high"],
+						exact: true,
+					},
+					chosen,
+					defaultEffort: "medium",
+					onPick: (next: string | null) => {
+						onPick(next);
+						if (next !== null) setChosen(next);
+					},
+				},
+			});
+		}
+		const dom = installDomShim();
+		withDomAttributes(dom);
+		const root = createRoot(dom.container as Element);
+		try {
+			await act(async () => root.render(createElement(Host)));
+			expect(checkedRungs.get(effortRungId("high"))).toBe(true);
+			expect(checkedRungs.get(effortRungId("low"))).toBe(false);
+
+			await act(async () => {
+				presses.get(effortRungId("low"))?.();
+			});
+			expect(onPick).toHaveBeenCalledTimes(1);
+			expect(onPick).toHaveBeenCalledWith("low");
+			/* `chosen` already moved to "low" in the close commit, but the rungs
+			 * still on screen through exit draw the pre-pick "high". */
+			expect(checkedRungs.get(effortRungId("high"))).toBe(true);
+			expect(checkedRungs.get(effortRungId("low"))).toBe(false);
+
+			await act(async () => setVisible(true));
+			expect(checkedRungs.get(effortRungId("low"))).toBe(true);
+			expect(checkedRungs.get(effortRungId("high"))).toBe(false);
+		} finally {
+			await act(async () => root.unmount());
+			dom.dispose();
+		}
 	});
 });

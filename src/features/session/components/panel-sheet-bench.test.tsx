@@ -43,6 +43,9 @@ const host = vi.hoisted(() => ({
 	exiting: false,
 	dismissed: 0,
 	dismissedWhileListening: -1,
+	modalEdges: [] as boolean[],
+	finishExit: null as null | (() => void),
+	genericHandlers: [] as unknown[],
 }));
 
 /** The native keyboard, captured: the REAL keyboard-frame store is driven
@@ -103,6 +106,18 @@ vi.mock("react-native-gesture-handler", async () => {
 	);
 	return gestureHandlerModuleMock();
 });
+/* Self-contained mock (no `@/` imports): records `useGenericKeyboardHandler`
+ *  registrations into `host.genericHandlers` and leaves `useKeyboardHandler`
+ *  inert. Identical in baseline and variant arms. */
+vi.mock("react-native-keyboard-controller", () => ({
+	__esModule: true,
+	KeyboardProvider: ({ children }: { children?: ReactNode }) =>
+		children ?? null,
+	useKeyboardHandler: () => {},
+	useGenericKeyboardHandler: (handlers: unknown) => {
+		host.genericHandlers.push(handlers);
+	},
+}));
 
 vi.mock("react-native", async () => {
 	const React = await import("react");
@@ -133,14 +148,18 @@ vi.mock("react-native", async () => {
 			return 0;
 		}
 	}
-	const done = { start: (cb?: () => void) => cb?.() };
 	return {
 		AccessibilityInfo: { setAccessibilityFocus: () => {} },
 		Animated: {
 			View: recorder("View"),
 			Value,
-			timing: () => done,
-			parallel: () => done,
+			timing: () => ({ start: () => {}, stop: () => {} }),
+			parallel: () => ({
+				start: (cb?: () => void) => {
+					host.finishExit = cb ?? null;
+				},
+				stop: () => {},
+			}),
 		},
 		Easing: { bezier: () => () => 0 },
 		findNodeHandle: () => null,
@@ -150,8 +169,17 @@ vi.mock("react-native", async () => {
 			},
 			Types: { keyboard: "keyboard", easeInEaseOut: "easeInEaseOut" },
 		},
-		Modal: (p: { visible: boolean; children?: ReactNode }) =>
-			p.visible ? React.createElement(React.Fragment, null, p.children) : null,
+		Modal: (p: { visible: boolean; children?: ReactNode }) => {
+			const last = React.useRef<boolean | null>(null);
+			React.useLayoutEffect(() => {
+				if (last.current === p.visible) return;
+				last.current = p.visible;
+				host.modalEdges.push(p.visible);
+			}, [p.visible]);
+			return p.visible
+				? React.createElement(React.Fragment, null, p.children)
+				: null;
+		},
 		Keyboard: {
 			addListener: (event: string, listener: (e: unknown) => void) =>
 				keyboard.add(event, listener),
@@ -224,11 +252,9 @@ vi.mock("@/ui/components/modal-stack-entry", async () => {
 vi.mock("@/ui/modal-dismissal-ledger", () => ({
 	useModalDismissal: () => () => {},
 }));
-vi.mock("@/ui/modal-exit", () => ({
-	createTransitionTick: () => () => {},
-	exitPointerEvents: () => "auto",
-	useModalExit: () => host.exiting,
-}));
+/* REAL `useModalExit` (`@/ui/modal-exit`) in both arms: the baseline arm measures
+ *  its real exit (with `visible` blip) and the variant arm its real single-edge
+ *  exit. */
 vi.mock("@/ui/components/input", async () => {
 	const { TextInput } = await import("react-native");
 	return { Input: TextInput };
@@ -287,11 +313,14 @@ const reset = () => {
 	host.commitMs = 0;
 	host.dismissed = 0;
 	host.dismissedWhileListening = -1;
+	host.modalEdges = [];
+	host.finishExit = null;
 };
 
 beforeEach(() => {
 	reset();
 	host.inputProps.clear();
+	host.genericHandlers = [];
 	keyboard.listeners.clear();
 	dom = installDomShim();
 	root = createRoot(dom.container as Element);
@@ -345,6 +374,14 @@ describe("panel latency bench", () => {
 			timings: host.timings,
 			wallMs,
 		});
+		if (!baseline) {
+			/* Shared-value fallback: at most two coarse `keyboardShown` flips (overlap
+			 *  >0 at first frame, 0 at last), NO LayoutAnimation, NO spring/timing. */
+			expect(host.layoutAnimations).toBe(0);
+			expect(host.springs).toBe(0);
+			expect(host.timings).toBe(0);
+			expect(host.commits).toBeLessThanOrEqual(3);
+		}
 	});
 
 	it("bench: resizable sheet, keyboard hide tail", async () => {
@@ -381,10 +418,11 @@ describe("panel latency bench", () => {
 			layoutAnimations: host.layoutAnimations,
 		});
 		if (!baseline) {
-			/* The hide is ONE keyboard-duration timing, not a spring that outlives
-			 * the keyboard (the tail after Send / a team pick). */
+			/* Direct shared-value assignment on the store's `didHide` snap: NO
+			 * spring or timing tail and NO LayoutAnimation after the keyboard left. */
 			expect(host.springs).toBe(0);
-			expect(host.timings).toBe(1);
+			expect(host.timings).toBe(0);
+			expect(host.layoutAnimations).toBe(0);
 		}
 		void tree;
 	});
@@ -534,15 +572,43 @@ describe("panel latency bench", () => {
 				</Sheet>,
 			),
 		);
+		const countListeners = () => {
+			let listening = 0;
+			for (const set of keyboard.listeners.values()) listening += set.size;
+			return listening;
+		};
+		const listenersAfterClose = countListeners();
+		const edgesDuringClose = [...host.modalEdges];
+		if (host.finishExit) {
+			const done = host.finishExit;
+			host.finishExit = null;
+			await act(async () => done());
+		}
+		let blips = 0;
+		for (let i = 0; i < host.modalEdges.length; i += 1) {
+			if (
+				host.modalEdges[i] === false &&
+				host.modalEdges.slice(i + 1).includes(true)
+			)
+				blips += 1;
+		}
 		report("sheet.close-keyboard", {
 			dismissed: host.dismissed,
 			dismissedWhileListening: host.dismissedWhileListening,
+			listenersAfterClose,
+			modalFalseBlips: blips,
+			closeEdgesCommitted: edgesDuringClose.length,
 		});
 		if (!baseline) {
 			expect(host.dismissed).toBe(1);
-			/* This close keeps the frame subscription alive so the OS hide frame
-			 * can drive the surface down with the keyboard. */
+			/* Dismissed on the close edge while still listening, then unsubscribed
+			 * for the exit, ONE `true→false` Modal edge (0 edges recorded during the
+			 * close itself and 1 false blip-free edge after `finishExit`). */
 			expect(host.dismissedWhileListening).toBeGreaterThan(0);
+			expect(listenersAfterClose).toBe(0);
+			expect(edgesDuringClose).toEqual([]);
+			expect(host.modalEdges).toEqual([false]);
+			expect(blips).toBe(0);
 		}
 	});
 });

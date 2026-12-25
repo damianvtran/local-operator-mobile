@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import type { ComposerChip } from "./chip-labels";
@@ -9,6 +10,7 @@ import {
 	moreHasRows,
 	runSettingsControl,
 	runSettingsSummary,
+	sessionComposerErrorLine,
 	sessionFolderControl,
 	sessionRunSettings,
 	settingLock,
@@ -602,5 +604,90 @@ describe("customMarkInset: the non-default dot sits on the glyph's corner at eit
 			top: 9,
 			end: 13,
 		});
+	});
+});
+
+const SCREEN_ERROR_HELPER_IMPORT =
+	/from "@\/features\/session\/composer-controls"/;
+const SCREEN_ERROR_LINE_CALL =
+	/error=\{sessionComposerErrorLine\(\{\s*pending,\s*composerError:\s*composer\.error,\s*chipError,\s*teamError:\s*liveTeamPicker\.error,?\s*\}\)\}/;
+const LEGACY_SCREEN_ERROR_ORDER =
+	/composer\.error \?\? chipError \?\? liveTeamPicker\.error/;
+
+describe("sessionComposerErrorLine: latest attempt owns the session error line (D3)", () => {
+	it("shows a model refusal, yields to the team failure once it lands, and leaves nothing on dismiss", () => {
+		let chipError: string | null = "model refused";
+		let teamError: string | null = null;
+		const line = () =>
+			sessionComposerErrorLine({
+				pending: null,
+				composerError: null,
+				chipError,
+				teamError,
+			});
+		expect(line()).toBe("model refused");
+
+		/* Team switch start retires the stale model refusal at the source (the
+		 * screen's `onSwitchStart` calls `storedModel.clearSettingsError()`). */
+		chipError = null;
+		teamError = "no such team";
+		expect(line()).toBe("no such team");
+
+		/* Defence in depth: even if a caller forgot to clear `chipError`, a team
+		 * failure still leads rather than being masked behind it. */
+		chipError = "model refused";
+		expect(line()).toBe("no such team");
+
+		/* Dismiss clears the shown error and uncovers nothing stale. */
+		chipError = null;
+		teamError = null;
+		expect(line()).toBeNull();
+		expect(line()).toBeNull();
+	});
+
+	it("keeps `composer.error` precedence and the `pending === null` gate unchanged", () => {
+		expect(
+			sessionComposerErrorLine({
+				pending: null,
+				composerError: "send failed",
+				chipError: "model refused",
+				teamError: "no such team",
+			}),
+		).toBe("send failed");
+		expect(
+			sessionComposerErrorLine({
+				pending: { kind: "approval" },
+				composerError: "send failed",
+				chipError: "model refused",
+				teamError: "no such team",
+			}),
+		).toBeNull();
+		expect(
+			sessionComposerErrorLine({
+				pending: null,
+				composerError: null,
+				chipError: "model refused",
+				teamError: null,
+			}),
+		).toBe("model refused");
+	});
+
+	it("is wired on `[id].tsx` with `onSwitchStart` and model-pick team-error clearing", () => {
+		const raw = readFileSync(
+			new URL("../../../app/(app)/session/[id].tsx", import.meta.url),
+			"utf8",
+		);
+		expect(raw).toMatch(SCREEN_ERROR_HELPER_IMPORT);
+		expect(raw).toMatch(SCREEN_ERROR_LINE_CALL);
+		expect(raw).not.toMatch(LEGACY_SCREEN_ERROR_ORDER);
+		const pickerHook = raw.slice(raw.indexOf("useLiveTeamPicker(teamOwner"));
+		expect(pickerHook.slice(0, pickerHook.indexOf("});"))).toContain(
+			"storedModel.clearSettingsError()",
+		);
+		const sheet = raw.slice(
+			raw.indexOf("<SessionRunSettingsSheet"),
+			raw.indexOf("<FolderPicker"),
+		);
+		expect(sheet).toContain("liveTeamPicker.dismissError()");
 	});
 });

@@ -12,11 +12,18 @@
  * viewport shrinks), false on both native platforms. So the surface stayed
  * anchored to the screen bottom and the keyboard was drawn over its body.
  *
- * Plain module, no `react-native` import, so the arithmetic is unit-tested in
- * Node (`vitest.config.ts`); `sheet.tsx` feeds it the keyboard store's frame
- * (`@/features/session/keyboard-frame`, the ONE keyboard source the composers
- * already read) and its own measured column.
+ * Plain module, no `react-native` or React import, so the arithmetic and the
+ * keyboard handlers are unit-tested in Node (`vitest.config.ts`); `sheet.tsx`
+ * feeds it `react-native-keyboard-controller`'s per-frame events on the UI
+ * runtime and #216's keyboard store for seed/fallback on JS.
+ *
+ * EVERY function below that a worklet can reach carries `"worklet"` as its
+ * first statement, transitively (`sheet-worklets.test.ts` pins this): a plain
+ * helper called from a UI-runtime worklet throws
+ * `[Worklets] Tried to synchronously call a Remote Function` on device.
  */
+
+import { rideOffset } from "@/features/session/keyboard-motion";
 
 /**
  * How far to lift the sheet's bottom edge so it sits on the keyboard's top.
@@ -42,6 +49,7 @@ export const sheetKeyboardLift = ({
 	columnHeight: number;
 	windowHeight: number;
 }): number => {
+	"worklet";
 	if (overlap <= 0) return 0;
 	const shrink =
 		columnHeight > 0 ? Math.max(0, windowHeight - columnHeight) : 0;
@@ -63,4 +71,189 @@ export const sheetKeyboardRoom = ({
 	capHeight: number;
 	lift: number;
 	safeTop: number;
-}): number => Math.max(0, capHeight - lift - safeTop);
+}): number => {
+	"worklet";
+	return Math.max(0, capHeight - lift - safeTop);
+};
+
+/**
+ * A `resizable` sheet's body height for one keyboard frame.
+ *
+ * With the keyboard up the body fills what the keyboard leaves (spec D3), never
+ * more than its own resting size; with the keyboard down it is the reader's
+ * Medium/Large resting height. Computed from the same `overlap` that drives the
+ * spacer lift so body and lift share ONE frame on the UI thread — never a
+ * `withTiming`/`withSpring` chasing native frames.
+ */
+export const sheetResizableBodyHeight = ({
+	overlap,
+	capHeight,
+	columnHeight,
+	windowHeight,
+	safeTop,
+	chrome,
+	restingBodyHeight,
+}: {
+	overlap: number;
+	capHeight: number;
+	columnHeight: number;
+	windowHeight: number;
+	safeTop: number;
+	chrome: number;
+	restingBodyHeight: number;
+}): number => {
+	"worklet";
+	const nextOverlap = Number.isFinite(overlap) && overlap > 0 ? overlap : 0;
+	if (nextOverlap <= 0) return Math.max(0, restingBodyHeight);
+	const lift = sheetKeyboardLift({
+		overlap: nextOverlap,
+		columnHeight,
+		windowHeight,
+	});
+	const room = sheetKeyboardRoom({ capHeight, lift, safeTop });
+	return Math.min(restingBodyHeight, Math.max(0, room - chrome));
+};
+
+type SharedNumber = { value: number };
+type SharedFlag = { value: boolean };
+
+/**
+ * The four `useGenericKeyboardHandler` handlers for `Sheet`. Generic (not
+ * `useKeyboardHandler`) because `useKeyboardHandler` calls `useResizeMode()`,
+ * which flips global Android `SOFT_INPUT_ADJUST_RESIZE` on mount and back on
+ * unmount; `Sheet` only wants UI-thread frame callbacks, never a window resize
+ * mode change.
+ *
+ * Built with every shared value and reanimated call INJECTED so Node tests
+ * drive the handlers against plain `{ value }` objects. All geometry and flags
+ * are read from shared values and handlers are registered with `[]` deps, so
+ * they never close over render-scope values that go stale.
+ *
+ * - `onStart` does NOT write `overlapSV` (`event.height` is the destination on
+ *   iOS, not the current position): `onMove` frames carry the position.
+ * - Coarse React `keyboardShown` is notified through `runOnJS` ONLY when
+ *   `overlap > 0` flips boolean — at most twice per show/hide, never per frame.
+ * - `closingSV` freezes both lift and body height once closing starts, so an
+ *   exit is pure transform/opacity with zero layout changes.
+ */
+export const sheetKeyboardMotionHandlers = (deps: {
+	overlapSV: SharedNumber;
+	motionActiveSV: SharedFlag;
+	interactiveSV: SharedFlag;
+	/** Last known coarse keyboard-up flag (also read by the resize pan). */
+	keyboardUp: SharedFlag;
+	resizeBody: SharedNumber;
+	resizeDragging: SharedFlag;
+	resizableSV: SharedFlag;
+	closingSV: SharedFlag;
+	columnHeightSV: SharedNumber;
+	windowHeightSV: SharedNumber;
+	capHeightSV: SharedNumber;
+	safeTopSV: SharedNumber;
+	chromeSV: SharedNumber;
+	/** Non-keyboard resting body height for the current Medium/Large size. */
+	restingBodyHeightSV: SharedNumber;
+	cancelAnimation: (value: SharedNumber) => void;
+	runOnJS: <A extends unknown[]>(
+		fn: (...args: A) => void,
+	) => (...args: A) => void;
+	setKeyboardShown: (shown: boolean) => void;
+}) => {
+	const {
+		overlapSV,
+		motionActiveSV,
+		interactiveSV,
+		keyboardUp,
+		resizeBody,
+		resizeDragging,
+		resizableSV,
+		closingSV,
+		columnHeightSV,
+		windowHeightSV,
+		capHeightSV,
+		safeTopSV,
+		chromeSV,
+		restingBodyHeightSV,
+		cancelAnimation,
+		runOnJS,
+		setKeyboardShown,
+	} = deps;
+	return {
+		onStart: (_event: { height: number }) => {
+			"worklet";
+			interactiveSV.value = false;
+			motionActiveSV.value = true;
+			cancelAnimation(overlapSV);
+		},
+		onMove: (event: { height: number }) => {
+			"worklet";
+			if (closingSV.value) return;
+			const next = rideOffset(event.height);
+			overlapSV.value = next;
+			if (keyboardUp.value !== next > 0) {
+				keyboardUp.value = next > 0;
+				runOnJS(setKeyboardShown)(next > 0);
+			}
+			if (resizableSV.value && !resizeDragging.value) {
+				resizeBody.value = sheetResizableBodyHeight({
+					overlap: next,
+					capHeight: capHeightSV.value,
+					columnHeight: columnHeightSV.value,
+					windowHeight: windowHeightSV.value,
+					safeTop: safeTopSV.value,
+					chrome: chromeSV.value,
+					restingBodyHeight: restingBodyHeightSV.value,
+				});
+			}
+		},
+		onInteractive: (event: { height: number }) => {
+			"worklet";
+			if (!interactiveSV.value) {
+				interactiveSV.value = true;
+				motionActiveSV.value = true;
+				cancelAnimation(overlapSV);
+			}
+			if (closingSV.value) return;
+			const next = rideOffset(event.height);
+			overlapSV.value = next;
+			if (keyboardUp.value !== next > 0) {
+				keyboardUp.value = next > 0;
+				runOnJS(setKeyboardShown)(next > 0);
+			}
+			if (resizableSV.value && !resizeDragging.value) {
+				resizeBody.value = sheetResizableBodyHeight({
+					overlap: next,
+					capHeight: capHeightSV.value,
+					columnHeight: columnHeightSV.value,
+					windowHeight: windowHeightSV.value,
+					safeTop: safeTopSV.value,
+					chrome: chromeSV.value,
+					restingBodyHeight: restingBodyHeightSV.value,
+				});
+			}
+		},
+		onEnd: (event: { height: number }) => {
+			"worklet";
+			interactiveSV.value = false;
+			motionActiveSV.value = false;
+			if (closingSV.value) return;
+			const next = rideOffset(event.height);
+			overlapSV.value = next;
+			if (keyboardUp.value !== next > 0) {
+				keyboardUp.value = next > 0;
+				runOnJS(setKeyboardShown)(next > 0);
+			}
+			if (resizableSV.value && !resizeDragging.value) {
+				resizeBody.value = sheetResizableBodyHeight({
+					overlap: next,
+					capHeight: capHeightSV.value,
+					columnHeight: columnHeightSV.value,
+					windowHeight: windowHeightSV.value,
+					safeTop: safeTopSV.value,
+					chrome: chromeSV.value,
+					restingBodyHeight: restingBodyHeightSV.value,
+				});
+			}
+		},
+	};
+};

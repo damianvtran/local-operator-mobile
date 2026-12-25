@@ -15,13 +15,17 @@
  * height, the body's `maxHeight` — and where a node sits in the tree. Layout
  * itself is native and is not what these assert.
  */
-import { act, type ReactNode } from "react";
+import { act, Profiler, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelEntry } from "@/contracts";
 import type { HomeModelRow } from "@/features/home/home-defaults";
 import type { KeyboardFrame } from "@/features/session/keyboard-frame";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
+import {
+	genericKeyboardHandlers,
+	type KeyboardHandlers,
+} from "@/testing/native-gesture-mocks";
 
 /* `Sheet` imports reanimated and gesture-handler; Node has neither (see the
  * shared reduction's own note). */
@@ -37,6 +41,12 @@ vi.mock("react-native-gesture-handler", async () => {
 	);
 	return gestureHandlerModuleMock();
 });
+vi.mock("react-native-keyboard-controller", async () => {
+	const { keyboardControllerModuleMock } = await import(
+		"@/testing/native-gesture-mocks"
+	);
+	return keyboardControllerModuleMock();
+});
 
 const WINDOW = { width: 390, height: 844 };
 const INSETS = { top: 47, bottom: 34, left: 0, right: 0 };
@@ -46,9 +56,19 @@ type Rec = { props: Record<string, unknown>; path: string[] };
 const host = vi.hoisted(() => ({
 	nodes: new Map<string, Rec>(),
 	platform: "ios" as string,
+	reduceMotion: false,
 	layoutAnimations: [] as { duration: number; type: string }[],
-	/* What `useModalExit` reports: true while a closed sheet's exit runs. */
-	exiting: false,
+	/** `Keyboard.dismiss()` calls and how many store listeners were attached then. */
+	keyboardDismissals: 0,
+	dismissedWhileListening: -1,
+	/** `Animated.timing` configs from open/exit animations. */
+	timings: [] as Record<string, unknown>[],
+	/** Committed `Modal` `visible` values (deduped edges). */
+	modalEdges: [] as boolean[],
+	/** Completion of the latest `Animated.parallel` (entry or exit). */
+	finishExit: null as null | (() => void),
+	/** Commits of the `Sheet` profiler. */
+	commits: 0,
 	/* Every ScrollView's latest props, keyed or not (the slash sheet's nested
 	 *  list has no testID). */
 	scrollViews: [] as Record<string, unknown>[],
@@ -60,9 +80,6 @@ const host = vi.hoisted(() => ({
 	recents: [] as { selector: string; count: number; lastUsedAt: number }[],
 	/* The window the sheet measures its detent cap against. */
 	window: { width: 390, height: 844 },
-	/* The latest `onHidden` handed to the mocked `useModalExit` (the Sheet's
-	 * wrapper), so a test can land the end of the exit. */
-	onHidden: null as null | (() => void),
 }));
 
 /** #216's keyboard store, controllable: same exports, same contract. */
@@ -135,19 +152,26 @@ vi.mock("react-native", async () => {
 		setValue(v: number) {
 			this.v = v;
 		}
-		interpolate() {
-			return 0;
+		interpolate(config?: unknown) {
+			return { value: this.v, config };
 		}
 	}
-	const done = { start: (cb?: () => void) => cb?.() };
 	const ScrollRecorder = recorder("ScrollView");
 	return {
 		AccessibilityInfo: { setAccessibilityFocus: () => {} },
 		Animated: {
 			View: recorder("View"),
 			Value,
-			timing: () => done,
-			parallel: () => done,
+			timing: (_value: unknown, config: Record<string, unknown>) => {
+				host.timings.push(config);
+				return { start: () => {}, stop: () => {} };
+			},
+			parallel: () => ({
+				start: (cb?: () => void) => {
+					host.finishExit = cb ?? null;
+				},
+				stop: () => {},
+			}),
 		},
 		Easing: { bezier: () => () => 0 },
 		findNodeHandle: () => null,
@@ -157,9 +181,24 @@ vi.mock("react-native", async () => {
 			},
 			Types: { keyboard: "keyboard", easeInEaseOut: "easeInEaseOut" },
 		},
-		Keyboard: { dismiss: () => {} },
-		Modal: (p: { visible: boolean; children?: ReactNode }) =>
-			p.visible ? React.createElement(React.Fragment, null, p.children) : null,
+		Keyboard: {
+			dismiss: () => {
+				if (host.keyboardDismissals === 0)
+					host.dismissedWhileListening = store.listeners.size;
+				host.keyboardDismissals += 1;
+			},
+		},
+		Modal: (p: { visible: boolean; children?: ReactNode }) => {
+			const last = React.useRef<boolean | null>(null);
+			React.useLayoutEffect(() => {
+				if (last.current === p.visible) return;
+				last.current = p.visible;
+				host.modalEdges.push(p.visible);
+			}, [p.visible]);
+			return p.visible
+				? React.createElement(React.Fragment, null, p.children)
+				: null;
+		},
 		Platform: {
 			get OS() {
 				return host.platform;
@@ -245,7 +284,7 @@ vi.mock("uniwind", () => ({
 vi.mock("lucide-react-native", () => ({ X: () => null, Folder: () => null }));
 vi.mock("@/lib/haptics", () => ({ haptic: () => {} }));
 vi.mock("@/ui/appearance", () => ({
-	useReducedMotion: () => false,
+	useReducedMotion: () => host.reduceMotion,
 	useTokenColor: () => "#000000",
 	useTheme: () => ({ isDark: false }),
 }));
@@ -276,14 +315,8 @@ vi.mock("@/ui/components/modal-stack-entry", async () => {
 vi.mock("@/ui/modal-dismissal-ledger", () => ({
 	useModalDismissal: () => () => {},
 }));
-vi.mock("@/ui/modal-exit", () => ({
-	createTransitionTick: () => () => {},
-	exitPointerEvents: () => "auto",
-	useModalExit: (input: { onHidden?: () => void }) => {
-		host.onHidden = input.onHidden ?? null;
-		return host.exiting;
-	},
-}));
+/* REAL `useModalExit` (`@/ui/modal-exit`): these tests exercise real exit
+ *  holding and its single `true → false` `Modal` edge. */
 vi.mock("@/ui/components/input", async () => {
 	const { TextInput } = await import("react-native");
 	return { Input: TextInput };
@@ -325,7 +358,7 @@ const { RunSettingsPicker } = await import("@/features/home/home-pickers");
 const { SessionRunSettingsSheet } = await import(
 	"@/features/session/components/model-sheet"
 );
-const { modelOptionId } = await import("@/ui/a11y");
+const { modelOptionId, effortRungId } = await import("@/ui/a11y");
 const { MODEL_SEARCH_THRESHOLD } = await import(
 	"@/features/home/picker-search-threshold"
 );
@@ -402,8 +435,14 @@ beforeEach(() => {
 	host.nodes.clear();
 	host.platform = "ios";
 	host.layoutAnimations = [];
-	host.exiting = false;
-	host.onHidden = null;
+	host.reduceMotion = false;
+	host.keyboardDismissals = 0;
+	host.dismissedWhileListening = -1;
+	host.timings = [];
+	host.modalEdges = [];
+	host.finishExit = null;
+	host.commits = 0;
+	genericKeyboardHandlers.length = 0;
 	host.scrollViews = [];
 	host.sectionList = {};
 	host.remembered = [];
@@ -422,21 +461,91 @@ afterEach(async () => {
  *  onLayout is never fired here and the sheet spends the seed. */
 const TITLE_ROW = 64;
 const PINNED = 56;
-const mountSheet = async (pinned?: ReactNode, visible = true) => {
-	await act(async () =>
-		root.render(
-			<Sheet
-				visible={visible}
-				onClose={() => {}}
-				title="Model"
-				detent="full"
-				pinned={pinned}
-			>
-				<p>rows</p>
-			</Sheet>,
-		),
-	);
+type SheetOver = {
+	onClose?: () => void;
+	onHidden?: () => void;
+	onDismiss?: () => void;
+	exitInstantly?: boolean;
+	resizable?: boolean;
+	scroll?: boolean;
 };
+let currentSheet: { pinned?: ReactNode; visible: boolean; over: SheetOver } = {
+	visible: true,
+	over: {},
+};
+const sheetElement = (over: typeof currentSheet) => (
+	<Profiler
+		id="sheet"
+		onRender={() => {
+			host.commits += 1;
+		}}
+	>
+		<Sheet
+			visible={over.visible}
+			onClose={over.over.onClose ?? (() => {})}
+			onHidden={over.over.onHidden}
+			onDismiss={over.over.onDismiss}
+			exitInstantly={over.over.exitInstantly}
+			title="Model"
+			detent="full"
+			pinned={over.pinned}
+			resizable={over.over.resizable}
+			scroll={over.over.scroll}
+		>
+			<p>rows</p>
+		</Sheet>
+	</Profiler>
+);
+const renderCurrent = async () => {
+	await act(async () => {
+		root.render(sheetElement(currentSheet));
+	});
+};
+const mountSheet = async (
+	pinned?: ReactNode,
+	visible = true,
+	over: SheetOver = {},
+) => {
+	currentSheet = { pinned, visible, over };
+	host.finishExit = null;
+	await renderCurrent();
+	if (visible) host.finishExit = null;
+};
+/** Land an animated close's exit animation (`useModalExit` `done`). */
+const takeFinishExit = (): (() => void) | null => {
+	const done = host.finishExit;
+	host.finishExit = null;
+	return done;
+};
+const finishExit = async () => {
+	const done = takeFinishExit();
+	expect(done).not.toBeNull();
+	await act(async () => {
+		done?.();
+	});
+};
+/** Re-render with identical props so the synchronous reanimated mock re-evaluates
+ *  `useAnimatedStyle` after shared values moved without a React state change. */
+const rerenderSheet = async () => renderCurrent();
+const lastHandlers = (): KeyboardHandlers => {
+	const found = genericKeyboardHandlers.at(-1);
+	expect(found).toBeDefined();
+	return found as KeyboardHandlers;
+};
+/** Drive RNKC worklet handlers; `render: true` also re-renders to read styles,
+ *  `render: false` measures ONLY React state work triggered by the handlers. */
+const driveKeyboard = async (
+	fn: (handlers: KeyboardHandlers) => void,
+	{ render = true }: { render?: boolean } = {},
+) => {
+	await act(async () => {
+		fn(lastHandlers());
+		if (render) root.render(sheetElement(currentSheet));
+	});
+};
+const bodyHeight = () =>
+	(node(SURFACE.sheetBody)?.props.style as { height?: number } | undefined)
+		?.height;
 
 describe("Sheet over the software keyboard (TestFlight 1295)", () => {
 	it("lifts the surface onto the keyboard and caps it between the safe top and the keyboard top", async () => {
@@ -456,15 +565,15 @@ describe("Sheet over the software keyboard (TestFlight 1295)", () => {
 		);
 		/* The home-indicator inset is behind the keyboard: not spent. */
 		expect(bodyPadding()).toBe(24);
-		/* Moved on iOS's own keyboard curve, at the keyboard's duration. */
-		expect(host.layoutAnimations).toEqual([
-			{ duration: 250, type: "keyboard" },
-		]);
+		/* Store-fallback path (library motion not active): shared values move the
+		 *  lift and cap with ZERO `LayoutAnimation` and ZERO per-frame LayoutAnimation. */
+		expect(host.layoutAnimations).toEqual([]);
 
 		await hideKeyboard();
 		expect(node(SURFACE.sheetKeyboardSpacer)).toBeUndefined();
 		expect(bodyMaxHeight()).toBe(keyboardDownCap);
 		expect(bodyPadding()).toBe(24 + INSETS.bottom);
+		expect(host.layoutAnimations).toEqual([]);
 	});
 
 	it("starts above a keyboard that is already open when it mounts", async () => {
@@ -535,6 +644,7 @@ describe("Sheet over the software keyboard (TestFlight 1295)", () => {
 			}),
 		);
 		await mountSheet(undefined, false);
+		await finishExit();
 		await mountSheet(<p>search</p>);
 		await layoutBody(400);
 		await sizeBody(1200);
@@ -544,19 +654,144 @@ describe("Sheet over the software keyboard (TestFlight 1295)", () => {
 		expect(node(SURFACE.sheetPinnedFade)).toBeUndefined();
 	});
 
-	it("stays on the keyboard through the exit of a sheet closed with the keyboard up (R1-m1)", async () => {
-		await mountSheet();
+	it("dismisses an owned keyboard on the close edge, freezes lift through the pure-transform exit and hides once", async () => {
+		const onHidden = vi.fn();
+		await mountSheet(undefined, true, { onHidden });
+		await layout("column", WINDOW.height);
 		await showKeyboard();
 		expect(spacerHeight()).toBe(KEYBOARD);
-		/* A pick closes the sheet; the focused field keeps the keyboard up while
-		 *  the Modal stays mounted for the exit. */
-		host.exiting = true;
-		await mountSheet(undefined, false);
+		const frozenBody = bodyMaxHeight();
+		// Drain the open's committed `true` edge before closing.
+		host.modalEdges = [];
+
+		await mountSheet(undefined, false, { onHidden });
+		/* `Keyboard.dismiss()` ran in `useLayoutEffect` (before the exit's passive
+		 *  unsubscribe) and only ONCE. */
+		expect(host.keyboardDismissals).toBe(1);
+		expect(host.dismissedWhileListening).toBeGreaterThan(0);
+		/* `Modal` never saw a `false` commit on the close edge (single-edge exit). */
+		expect(host.modalEdges).toEqual([]);
+		expect(node(SURFACE.sheetBody)).toBeDefined();
+		/* Lift and cap are frozen during exit — pure transform/opacity slide. */
 		expect(spacerHeight()).toBe(KEYBOARD);
-		/* The exit landed: the frame is dropped with the subscription. */
-		host.exiting = false;
-		await mountSheet(undefined, false);
+		expect(bodyMaxHeight()).toBe(frozenBody);
+		expect(onHidden).not.toHaveBeenCalled();
+		/* Store frames arriving during exit do nothing (unsubscribed). */
+		await hideKeyboard();
+		expect(spacerHeight()).toBe(KEYBOARD);
+		expect(host.layoutAnimations).toEqual([]);
+
+		await finishExit();
+		expect(host.keyboardDismissals).toBe(1);
+		expect(host.modalEdges).toEqual([false]);
 		expect(node(SURFACE.sheetKeyboardSpacer)).toBeUndefined();
+		expect(onHidden).toHaveBeenCalledTimes(1);
+	});
+
+	it("leaves a borrowed keyboard alone on close and keeps its lift frozen through the exit", async () => {
+		store.current = { visible: true, overlap: KEYBOARD, duration: 250 };
+		await mountSheet();
+		await layout("column", WINDOW.height);
+		expect(spacerHeight()).toBe(KEYBOARD);
+		await mountSheet(undefined, false);
+		expect(host.keyboardDismissals).toBe(0);
+		expect(store.listeners.size).toBe(0);
+		expect(spacerHeight()).toBe(KEYBOARD);
+		await finishExit();
+		expect(host.keyboardDismissals).toBe(0);
+		expect(node(SURFACE.sheetKeyboardSpacer)).toBeUndefined();
+	});
+
+	it("claims ownership of a borrowed keyboard once a later frame raises it again while open", async () => {
+		store.current = { visible: true, overlap: KEYBOARD, duration: 250 };
+		await mountSheet();
+		await showKeyboard(0);
+		expect(host.keyboardDismissals).toBe(0);
+		await showKeyboard(KEYBOARD);
+		await mountSheet(undefined, false);
+		expect(host.keyboardDismissals).toBe(1);
+	});
+
+	it("moves on RNKC UI-thread frames with zero LayoutAnimation and zero React commits on intermediate frames", async () => {
+		await mountSheet();
+		await layout("column", WINDOW.height);
+		expect(genericKeyboardHandlers.length).toBeGreaterThan(0);
+		host.layoutAnimations = [];
+
+		/* `onStart` carries the DESTINATION height on iOS: must NOT assign it. */
+		await driveKeyboard((h) => h.onStart?.({ height: KEYBOARD, progress: 0 }));
+		expect(spacerHeight()).toBe(0);
+		expect(node(SURFACE.sheetKeyboardSpacer)).toBeUndefined();
+
+		/* First >0 frame flips coarse `keyboardShown` once; the rest are UI-only. */
+		await driveKeyboard((h) => h.onMove?.({ height: 80, progress: 0.25 }));
+		expect(spacerHeight()).toBe(80);
+		host.commits = 0;
+		await driveKeyboard(
+			(h) => {
+				h.onMove?.({ height: 160, progress: 0.5 });
+				h.onMove?.({ height: 240, progress: 0.75 });
+				h.onMove?.({ height: KEYBOARD, progress: 1 });
+			},
+			{ render: false },
+		);
+		expect(host.commits).toBe(0);
+		await rerenderSheet();
+		expect(spacerHeight()).toBe(KEYBOARD);
+		expect(bodyMaxHeight()).toBe(
+			WINDOW.height - INSETS.top - KEYBOARD - TITLE_ROW,
+		);
+		expect(bodyPadding()).toBe(24);
+
+		/* Library motion owns the keyboard: a store destination-0 frame during
+		 *  active motion must NOT pull the lift down early (`frameAction` hold). */
+		await act(() =>
+			store.emit({ visible: true, overlap: 0, duration: 250 } as KeyboardFrame),
+		);
+		await rerenderSheet();
+		expect(spacerHeight()).toBe(KEYBOARD);
+		expect(node(SURFACE.sheetKeyboardSpacer)).toBeDefined();
+
+		await driveKeyboard((h) => h.onEnd?.({ height: KEYBOARD, progress: 1 }));
+		/* Withdrawal rides `onMove`/`onInteractive` down to 0. */
+		await driveKeyboard((h) => h.onStart?.({ height: 0, progress: 1 }));
+		await driveKeyboard((h) =>
+			h.onInteractive?.({ height: KEYBOARD - 120, progress: 0.35 }),
+		);
+		expect(spacerHeight()).toBe(KEYBOARD - 120);
+		await driveKeyboard((h) =>
+			h.onInteractive?.({ height: 40, progress: 0.88 }),
+		);
+		expect(spacerHeight()).toBe(40);
+		await driveKeyboard((h) => h.onEnd?.({ height: 0, progress: 0 }));
+		expect(spacerHeight()).toBe(0);
+		expect(node(SURFACE.sheetKeyboardSpacer)).toBeUndefined();
+		expect(bodyPadding()).toBe(24 + INSETS.bottom);
+		expect(host.layoutAnimations).toEqual([]);
+	});
+
+	it("moves a resizable body height and spacer lift in lockstep from keyboard shared values", async () => {
+		const { timingCompletions } = await import(
+			"@/testing/native-gesture-mocks"
+		);
+		await mountSheet(undefined, true, { resizable: true });
+		await layout("column", WINDOW.height);
+		timingCompletions.length = 0;
+		await driveKeyboard((h) => h.onStart?.({ height: KEYBOARD, progress: 0 }));
+		await driveKeyboard((h) => h.onMove?.({ height: KEYBOARD, progress: 1 }));
+		/* Medium resting body on an 844 cap with chrome 64 is round(844*0.6)−64=442;
+		 *  room above a 336 keyboard is 844−336−47−64 = 397. */
+		expect(spacerHeight()).toBe(KEYBOARD);
+		expect(bodyHeight()).toBe(397);
+		/* Direct shared-value assignment: NO `withTiming`/`withSpring` per frame. */
+		expect(timingCompletions).toHaveLength(0);
+		expect(host.layoutAnimations).toEqual([]);
+
+		await driveKeyboard((h) => h.onMove?.({ height: 0, progress: 1 }));
+		expect(spacerHeight()).toBe(0);
+		expect(bodyHeight()).toBe(442);
+		expect(timingCompletions).toHaveLength(0);
+		expect(host.layoutAnimations).toEqual([]);
 	});
 
 	it("restores the home-indicator inset with the overlap, not at didHide (R1-n1)", async () => {
@@ -568,6 +803,35 @@ describe("Sheet over the software keyboard (TestFlight 1295)", () => {
 			store.emit({ visible: true, overlap: 0, duration: 250 } as KeyboardFrame),
 		);
 		expect(bodyPadding()).toBe(24 + INSETS.bottom);
+		expect(spacerHeight()).toBe(0);
+		host.commits = 0;
+		host.layoutAnimations = [];
+		await hideKeyboard();
+		/* `didHide` is a no-op: no bounce, no second render, no layout animation. */
+		expect(host.commits).toBe(0);
+		expect(host.layoutAnimations).toEqual([]);
+		expect(bodyPadding()).toBe(24 + INSETS.bottom);
+	});
+
+	it("skips exit in one true→false edge for exitInstantly and reduced motion", async () => {
+		const onHidden = vi.fn();
+		await mountSheet(undefined, true, { exitInstantly: true, onHidden });
+		host.modalEdges = [];
+		host.finishExit = null;
+		await mountSheet(undefined, false, { exitInstantly: true, onHidden });
+		expect(host.modalEdges).toEqual([false]);
+		expect(host.finishExit).toBeNull();
+		expect(node(SURFACE.sheetBody)).toBeUndefined();
+		expect(onHidden).toHaveBeenCalledTimes(1);
+
+		host.reduceMotion = true;
+		await mountSheet(undefined, true, { onHidden });
+		host.modalEdges = [];
+		onHidden.mockClear();
+		await mountSheet(undefined, false, { onHidden });
+		expect(host.modalEdges).toEqual([false]);
+		expect(node(SURFACE.sheetBody)).toBeUndefined();
+		expect(onHidden).toHaveBeenCalledTimes(1);
 	});
 
 	it("does not double-lift on Android when the window already resized for the keyboard", async () => {
@@ -592,12 +856,12 @@ describe("Sheet over the software keyboard (TestFlight 1295)", () => {
 		});
 		expect(frame.overlap).toBe(KEYBOARD);
 		await act(() => store.emit(frame));
-		expect(node(SURFACE.sheetKeyboardSpacer)).toBeUndefined();
+		/* Coarse `keyboardShown` is true (overlap 336 > 0) but computed lift is 0
+		 *  because the window already shrunk by 336: spacer height 0, cap = resized
+		 *  minus safe top minus header. */
+		expect(spacerHeight()).toBe(0);
 		expect(bodyMaxHeight()).toBe(resized - INSETS.top - TITLE_ROW);
-		/* Android has no keyboard curve: the generic ease, not `keyboard`. */
-		expect(host.layoutAnimations).toEqual([
-			{ duration: 200, type: "easeInEaseOut" },
-		]);
+		expect(host.layoutAnimations).toEqual([]);
 	});
 
 	it("lifts on Android edge-to-edge, where the window is not resized", async () => {
@@ -638,23 +902,29 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, su
 			visible = true,
 			models = MODELS,
 			error = null,
+			onClose = () => {},
+			onPickEffort = (_rung: string | null) => {},
+			rows = ROWS.slice(0, models.length),
 		}: {
 			visible?: boolean;
 			models?: ModelEntry[];
+			rows?: HomeModelRow[];
 			error?: string | null;
+			onClose?: () => void;
+			onPickEffort?: (rung: string | null) => void;
 		} = {},
 	) =>
 		act(async () =>
 			root.render(
 				<RunSettingsPicker
 					visible={visible}
-					onClose={() => {}}
+					onClose={onClose}
 					editable
 					summary="Model 0"
 					error={error}
 					model={{
 						models,
-						rows: ROWS.slice(0, models.length),
+						rows,
 						chosen: false,
 						loading: false,
 						failure: null,
@@ -666,11 +936,19 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, su
 						offer: { kind: "ladder", rungs: ["low", "high"], exact: true },
 						chosen: null,
 						defaultEffort: null,
-						onPick: () => {},
+						onPick: onPickEffort,
 					}}
 				/>,
 			),
 		);
+	/** End the current visit for real: close, then finish `useModalExit`'s exit
+	 *  so `onHidden` unmounts the body and resets the per-visit state. */
+	const closePickerVisit = async () => {
+		host.finishExit = null;
+		await mountPicker(() => {}, { visible: false });
+		const done = takeFinishExit();
+		if (done) await act(async () => done());
+	};
 	const rowCount = () =>
 		[...host.nodes.keys()].filter((k) =>
 			MODELS.some((m) => modelOptionId(m.model_id) === k),
@@ -718,7 +996,7 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, su
 		expect(node(CONTROL.homeModelPicker)?.path).toContain(SURFACE.sheetBody);
 		expect(rowCount()).toBe(MODELS.length);
 		/* A second visit starts pinned on its first frame too. */
-		await mountPicker(() => {}, { visible: false });
+		await closePickerVisit();
 		await mountPicker(() => {});
 		expect(node(CONTROL.homeModelSearch)?.path).toContain(SURFACE.sheetPinned);
 	});
@@ -735,7 +1013,7 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, su
 	it("pads the first body block off the pinned search hairline (design D4)", async () => {
 		await mountPicker(() => {});
 		expect(node(SURFACE.runSettingsHeader)?.props.className).toContain("pt-3");
-		await mountPicker(() => {}, { visible: false });
+		await closePickerVisit();
 		await mountPicker(() => {}, {
 			models: MODELS.slice(0, MODEL_SEARCH_THRESHOLD),
 		});
@@ -773,7 +1051,7 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, su
 				`${size.name} error-Alert list viewport`,
 			).toBeGreaterThanOrEqual(TWO_ROWS);
 			expect(listViewport()).toBe(plain);
-			await mountPicker(() => {}, { visible: false });
+			await closePickerVisit();
 		}
 	});
 
@@ -864,24 +1142,31 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, su
 		expect(filtered).toBeLessThan(MODELS.length);
 		expect(filtered).toBeGreaterThan(0);
 
-		/* The Sheet is mid-exit: its Modal still paints the last visit. */
-		host.exiting = true;
+		/* The real close: `useModalExit` holds `exiting=true` in the close commit
+		 *  itself, so `Modal` stays `visible=true` (NO false→true blip) and the
+		 *  body keeps painting the last visit for the exit's duration. */
+		host.modalEdges = [];
+		host.finishExit = null;
 		await mountPicker(() => {}, { visible: false });
+		expect(host.modalEdges).toEqual([]);
+		expect(host.finishExit).not.toBeNull();
 		expect(rowCount()).toBe(filtered);
 		expect(node(CONTROL.homeModelSearch)?.props.value).toBe("m-1");
 
 		/* The real exit lands: `onHidden` drops the body and the search. The next
 		 * open must start from the unfiltered list again. */
-		host.exiting = false;
-		await act(async () => host.onHidden?.());
+		await finishExit();
+		expect(host.modalEdges).toEqual([false]);
 		await mountPicker(() => {});
+		expect(host.modalEdges).toEqual([false, true]);
 		expect(node(CONTROL.homeModelSearch)?.props.value).toBe("");
 		expect(rowCount()).toBe(MODELS.length);
 	});
 
-	it("picks a model row in one tap with the keyboard up", async () => {
+	it("picks a model row in one tap with the keyboard up and closes in the same press", async () => {
 		const onPick = vi.fn();
-		await mountPicker(onPick);
+		const onClose = vi.fn();
+		await mountPicker(onPick, { onClose });
 		await showKeyboard();
 		expect(host.sectionList.keyboardShouldPersistTaps).toBe("handled");
 		const row = [...host.nodes.entries()].find(
@@ -894,10 +1179,39 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, su
 		const press = row?.[1].props.onPress as () => void;
 		act(() => press());
 		expect(onPick).toHaveBeenCalledTimes(1);
+		expect(onClose).toHaveBeenCalledTimes(1);
 		const picked = MODELS.find((m) => modelOptionId(m.model_id) === row?.[0]);
 		expect(onPick).toHaveBeenCalledWith(picked);
 		/* The pick is recorded in the frecency ledger by its own selector. */
 		expect(host.remembered).toEqual([picked?.selector]);
+	});
+
+	it("closes in the same press on an effort rung, Default effort and Default model", async () => {
+		const onPick = vi.fn();
+		const onPickEffort = vi.fn();
+		const onClose = vi.fn();
+		const rows: HomeModelRow[] = [
+			{ kind: "default", selected: false },
+			...ROWS.slice(0, MODELS.length),
+		];
+		await mountPicker(onPick, { onClose, onPickEffort, rows });
+
+		act(() => (node(effortRungId("high"))?.props.onPress as () => void)?.());
+		expect(onPickEffort).toHaveBeenLastCalledWith("high");
+		expect(onClose).toHaveBeenCalledTimes(1);
+
+		act(() =>
+			(node(CONTROL.homeDefaultEffort)?.props.onPress as () => void)?.(),
+		);
+		expect(onPickEffort).toHaveBeenLastCalledWith(null);
+		expect(onClose).toHaveBeenCalledTimes(2);
+
+		act(() =>
+			(node(CONTROL.homeDefaultModel)?.props.onPress as () => void)?.(),
+		);
+		expect(onPick).toHaveBeenCalledWith(null);
+		expect(onClose).toHaveBeenCalledTimes(3);
+		expect(onPickEffort).toHaveBeenCalledTimes(2);
 	});
 
 	it("freezes the recents order for the visit and applies a pick on reopen (review MINOR 7)", async () => {
@@ -915,7 +1229,7 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, su
 		await mountPicker(() => {});
 		expect(recentsOrder()).toEqual(["openai/m-5", "openai/m-1"]);
 		/* Reopen: the new order applies. */
-		await mountPicker(() => {}, { visible: false });
+		await closePickerVisit();
 		await mountPicker(() => {});
 		expect(recentsOrder()).toEqual(["openai/m-1", "openai/m-5"]);
 	});
