@@ -146,6 +146,11 @@ export type KeyboardHandlers = {
  */
 export const registeredHandlers: KeyboardHandlers[] = [];
 
+/** What `useGenericKeyboardHandler` calls registered (`Sheet`'s driver — does
+ *  NOT touch `useResizeMode` or Android `SOFT_INPUT_ADJUST_RESIZE`). Kept in its
+ *  own array so `useKeyboardHandler` consumers (`composer.tsx`) are untouched. */
+export const genericKeyboardHandlers: KeyboardHandlers[] = [];
+
 export const keyboardControllerModuleMock = () => ({
 	__esModule: true,
 	KeyboardProvider: ({ children }: { children?: ReactNode }) =>
@@ -154,6 +159,9 @@ export const keyboardControllerModuleMock = () => ({
 		children ?? null,
 	useKeyboardHandler: (handlers: KeyboardHandlers) => {
 		registeredHandlers.push(handlers);
+	},
+	useGenericKeyboardHandler: (handlers: KeyboardHandlers) => {
+		genericKeyboardHandlers.push(handlers);
 	},
 	KeyboardController: {
 		setInputMode: () => {},

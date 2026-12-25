@@ -41,6 +41,12 @@ vi.mock("react-native-gesture-handler", async () => {
 	);
 	return gestureHandlerModuleMock();
 });
+vi.mock("react-native-keyboard-controller", async () => {
+	const { keyboardControllerModuleMock } = await import(
+		"@/testing/native-gesture-mocks"
+	);
+	return keyboardControllerModuleMock();
+});
 
 type HostName = "drawer" | "sheet";
 const hosts = () => ({
@@ -233,9 +239,9 @@ const Drawer = ({
 
 let openSheet: () => void = () => {};
 let closeSheet: () => void = () => {};
-/** The instant close, as a knob: `false` is the control for a sheet opened
- *  OUTSIDE any registered modal (the split-layout pane header), where nothing
- *  else refuses the exit. */
+/** The instant close knob: `false` exercises an animated close without
+ *  `exitInstantly` on a sheet opened OUTSIDE any registered modal (where
+ *  nothing on the stack refuses the exit). */
 const wiring = { instant: true };
 
 /** The fixed wiring: `SidebarViewButton`'s hook and sheet props, verbatim. */
@@ -286,8 +292,10 @@ const BareOwner = () => {
 	return createElement(Sheet, props);
 };
 
-/** RED control: the wiring this fix replaced — close the sheet, close the
- *  drawer and push in one tick, with nothing waiting for the sheet. */
+/** Retired CALLER wiring (kept as a caller-level control): close the sheet,
+ *  close the drawer and push in one tick without waiting for `onDismiss`.
+ *  Distinct from `useModalExit`'s former `visible` blip: navigating before
+ *  `onDismiss` still overlaps a closing sheet's exit regardless of Modal edges. */
 const OldOwner = () => {
 	const [drawerOpen, setDrawerOpen] = useState(true);
 	const [open, setOpen] = useState(false);
@@ -457,8 +465,9 @@ describe("the View options sheet's hand-off to Settings, against native hosts", 
 	});
 
 	/* Outside the drawer nothing else refuses the exit (`useModalExit`'s
-	 *  `shouldAnimateExit` sees no other registration), so `exitInstantly` is
-	 *  what keeps the sheet to ONE visible edge there. */
+	 *  `shouldAnimateExit` sees no other registration). `exitInstantly` still
+	 *  shortens the handoff to the one immediate edge (and animated closes also
+	 *  hold ONE edge now — next test). */
 	it("without a drawer around it, the instant close keeps the push off a re-presented sheet", async () => {
 		await act(async () => root.render(createElement(BareOwner)));
 		await act(async () => openSheet());
@@ -475,17 +484,26 @@ describe("the View options sheet's hand-off to Settings, against native hosts", 
 		expect(native.pushes).toBe(1);
 	});
 
-	it("RED control: with the animated close, the push lands on the re-presented sheet", async () => {
+	it("animated close without exitInstantly: one native dismissal, push after onDismiss, never over sheet", async () => {
 		wiring.instant = false;
 		await act(async () => root.render(createElement(BareOwner)));
 		await act(async () => openSheet());
+		expect(native.events).toEqual(["sheet:present"]);
 		await act(async () => native.presses.get("more-settings")?.onPress?.());
+		/* `useModalExit` now keeps `<Modal>` `visible` continuously true during
+		 *  the exit, so the close commit neither dismisses nor re-presents it. */
+		expect(native.events).toEqual(["sheet:present"]);
 		await drain();
-		/* The exit's `visible=false` blip dismissed the controller while the
-		 *  sheet was presented again for the animation: `onDismiss` fired from
-		 *  that first dismissal, so the route was pushed under a sheet that was
-		 *  still on screen. */
-		expect(native.events).toContain("sheet:present(during-dismiss)");
-		expect(native.events).toContain("push(over-sheet)");
+		expect(native.events).not.toContain("sheet:present(during-dismiss)");
+		expect(native.events).not.toContain("push(over-sheet)");
+		expect(native.events).not.toContain("navigate(over-sheet)");
+		expect(native.events).toEqual([
+			"sheet:present",
+			"sheet:dismiss",
+			"sheet:dismissed",
+			"navigate",
+			"push",
+		]);
+		expect(native.pushes).toBe(1);
 	});
 });

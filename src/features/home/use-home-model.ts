@@ -40,7 +40,6 @@ export function useHomeModel(input: {
 	live.current = input;
 	const [feedback, setFeedback] = useState<Feedback | null>(null);
 	const [picker, setPicker] = useState<{ owner: Owner } | null>(null);
-	const latestPick = useRef<object | null>(null);
 	const owner: Owner = coordinator === null ? null : { coordinator, route };
 
 	const shows = (held: { owner: Owner } | null) =>
@@ -120,17 +119,19 @@ export function useHomeModel(input: {
 				unavailable,
 			});
 		},
-		/** Switch the running chat. Once submitted it is not the sheet's to cancel:
-		 *  closing the sheet changes only where the outcome is read. */
+		/** Switch the running chat. The sheet closes SYNCHRONOUSLY on pick, before
+		 *  the queued command: a switch can take 1–2 s on the relay and the sheet
+		 *  must never float waiting on HTTP. Refusals and notices land on the
+		 *  composer's error/notice line, which outlives the sheet. */
 		pick: (model: Pick<ModelEntry, "provider" | "model_id">): void => {
 			if (!switching || !isCurrent() || !live.current.focused) return;
+			/* Close only this visit's sheet; never touch a later reopen from `.then()`. */
+			setPicker((open) => (open === picker ? null : open));
+			setFeedback(null);
 			if (queued === null) {
 				report("error", unavailable);
 				return;
 			}
-			const pick = {};
-			latestPick.current = pick;
-			setFeedback(null);
 			void queued
 				.command(sessionId, {
 					op: "set_model",
@@ -145,9 +146,6 @@ export function useHomeModel(input: {
 					}
 					report("notice", ack.detail || null);
 					announce(ack.detail);
-					/* Only this visit's sheet, and only when no later pick waits in it. */
-					if (latestPick.current === pick)
-						setPicker((open) => (open === picker ? null : open));
 				})
 				.catch((failure: unknown) => {
 					const text = isRelayError(failure)

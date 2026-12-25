@@ -227,6 +227,15 @@ export function subscribeLiveTeamSwitch(
 	};
 }
 
+/** Dismiss a failed switch's detail once shown outside the sheet (composer
+ *  error line). Only `failed` is cleared: an in-flight `sending`/`waiting` latch
+ *  is never cancelled by dismissing an older message. */
+export function dismissLiveTeamFailure(owner: LiveTeamOwner) {
+	const operation = operations.get(owner.client)?.get(liveTeamOwnerKey(owner));
+	if (operation?.change?.kind !== "failed") return;
+	update(owner, operation, null);
+}
+
 export function checkLiveTeamSwitch(owner: LiveTeamOwner, retry = false) {
 	const operation = operations.get(owner.client)?.get(liveTeamOwnerKey(owner));
 	const held = operation?.change;

@@ -13,21 +13,23 @@ import {
 	Easing,
 	findNodeHandle,
 	Keyboard,
-	LayoutAnimation,
 	Modal,
 	Platform,
 	Pressable,
-	ScrollView,
+	type ScrollView,
 	type Text,
 	useWindowDimensions,
 	View,
+	type ViewStyle,
 } from "react-native";
 import {
 	Gesture,
 	GestureDetector,
 	GestureHandlerRootView,
 } from "react-native-gesture-handler";
+import { useGenericKeyboardHandler } from "react-native-keyboard-controller";
 import Animated2, {
+	cancelAnimation,
 	runOnJS,
 	useAnimatedStyle,
 	useSharedValue,
@@ -38,11 +40,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { ScopedVariables } from "uniwind";
 import {
-	KEYBOARD_HIDDEN,
 	type KeyboardFrame,
 	keyboardFrameNow,
 	subscribeKeyboardFrame,
 } from "@/features/session/keyboard-frame";
+import { frameAction } from "@/features/session/keyboard-motion";
 import { t } from "@/i18n";
 import { haptic } from "@/lib/haptics";
 import { CONTROL, ROLE, SURFACE } from "@/ui/a11y";
@@ -70,7 +72,12 @@ import {
 	scrimFocusRedirect,
 	titleRingQuiet,
 } from "@/ui/programmatic-focus";
-import { sheetKeyboardLift, sheetKeyboardRoom } from "@/ui/sheet-keyboard";
+import {
+	sheetKeyboardLift,
+	sheetKeyboardMotionHandlers,
+	sheetKeyboardRoom,
+	sheetResizableBodyHeight,
+} from "@/ui/sheet-keyboard";
 import {
 	dragMode,
 	openingResizeSize,
@@ -174,31 +181,13 @@ export type SheetProps = {
 	 * not Android (https://reactnative.dev/docs/modal#ondismiss). */
 	onDismiss?: () => void;
 	/**
-	 * Close in ONE commit, with no exit animation. Set it in the SAME update
-	 * that closes the sheet, for every hand-off close whose `onDismiss` starts
-	 * the next step — a system picker, or the Paste read, which waits on the
-	 * same dismissal (`@/features/session/attach-handoff`).
-	 *
-	 * WHY ("Photo Library / Files does nothing", TestFlight 1333). `useModalExit`
-	 * sets `exiting` in a passive effect, so an animated close hands the native
-	 * `Modal` `visible=false` for one commit and `visible=true` again on the next.
-	 * The two reach native separately: React flushes passive effects at Default
-	 * priority, not Sync (`ReactFabric-prod.js` `flushPassiveEffects`,
-	 * `currentUpdatePriority = max(32, renderPriority)`), so the `setExiting`
-	 * renders in a LATER scheduler task, and Fabric mounts once per JS task
-	 * (`RuntimeScheduler_Modern.cpp` `updateRendering`) — the `false` revision
-	 * is mounted on its own before the `true` one, never diffed away.
-	 * iOS's modal host acts on every `visible` it is given (react-native 0.86
-	 * `RCTModalHostViewComponentView.mm`, `updateProps` →
-	 * `ensurePresentedOnlyIfNeeded`): it dismisses the controller, presents it
-	 * AGAIN for the exit, and fires `onDismiss` from the FIRST dismissal's
-	 * completion. A picker launched from that `onDismiss` is presented onto the
-	 * re-presented sheet (expo-modules-core `currentViewController()` walks to
-	 * it) and the exit's final dismissal takes it down with the sheet: no picker,
-	 * no callback, no error. Without the exit there is one `visible` edge, one
-	 * native dismissal, and `onDismiss` fires only once the controller is gone
-	 * — the moment a presentation is safe. Pinned against an emulation of that
-	 * host in `sheet-ios-picker-handoff.test.tsx`.
+	 * Close in ONE commit, with no exit animation (passed through as `skip` to
+	 * `useModalExit`). Optional for hand-offs: `useModalExit` now decides its exit
+	 * synchronously in the close render, so `<Modal>`'s `visible` stays `true`
+	 * continuously through any exit and flips `true → false` exactly once —
+	 * iOS `RCTModalHostViewComponentView` never re-presents a closing sheet,
+	 * with or without `exitInstantly`. Callers that pass `exitInstantly` for a
+	 * system-picker or Paste hand-off still get an immediate close.
 	 */
 	exitInstantly?: boolean;
 	/** Once per close, after the commit that stops holding the native Modal
@@ -375,68 +364,72 @@ export const Sheet = ({
 	const [columnHeight, setColumnHeight] = useState(0);
 	const rise = useRef(new Animated.Value(0)).current;
 	const scrimFade = useRef(new Animated.Value(0)).current;
+	/* Exit slide of the WHOLE surface card off the bottom: 0 open, → 1 on exit,
+	 *  interpolated to `[0, windowHeight]` on a native-driver `translateY`. Pure
+	 *  transform — no layout changes during exit. */
+	const drop = useRef(new Animated.Value(0)).current;
 
-	/* THE EXIT (perf audit P7; the rule and its limits are in `@/ui/modal-exit`).
-	 *  Both values run back to 0 on the native driver over `duration.fast` — or
-	 *  the owned keyboard's own withdrawal duration, so the surface and its dim
-	 *  stay with the keys. The `Modal` stays mounted (`exiting`) until they land.
-	 *  A skipped exit resets them, as before. */
-	/* The keyboard frame this sheet is laid out over, and the frame last handed to
-	 * React/LayoutAnimation. Declared before `useModalExit` so its `onHidden` —
-	 * the ONE reliable "the Modal let go" moment — clears them. A close that
-	 * dismisses its OWN keyboard keeps the subscription through the exit: the OS
-	 * hide frame drives only `withdrawalLift`, while this `keyboard` stays the
-	 * pre-close snapshot (the cap, inset and chrome do not grow mid-exit). A
-	 * borrowed keyboard — or no keyboard — still stops listening at
-	 * `visible=false` and keeps the frozen frame through the exit. The clear must
-	 * NOT be an effect on `visible || exiting`: `exiting` is set in an effect, so
-	 * that value dips to false in the close commit and the frame would be dropped
-	 * there. */
-	const [keyboard, setKeyboard] = useState<KeyboardFrame>(KEYBOARD_HIDDEN);
-	/* A keyboard stream repeats (and during an interactive drag can re-report the
-	 * same overlap), so an equal frame must not re-render the sheet or re-arm a
-	 * layout animation over whatever lays out next. */
-	const appliedKeyboard = useRef<KeyboardFrame>(KEYBOARD_HIDDEN);
+	/* Registered from `visible` (released on close immediately, not held for the
+	 *  exit); declared before `useModalExit` so `ownScope` excludes this sheet's
+	 *  own still-registered entry from the close render's `othersOpen`. */
+	const { covered, dims: drawsDim, scope } = useModalStackEntry(visible);
+
 	/* Whether this keyboard is the sheet's to put down. A sheet can open over a
-	 * keyboard that belongs to the composer behind it (the Modal is transparent,
-	 * so its presenter and first responder stay). That is not ours: only a
-	 * keyboard that ROSE while this sheet was visible is dismissed on close. */
+	 *  keyboard that belongs to the composer behind it (the Modal is transparent,
+	 *  so its presenter and first responder stay). A seed never claims it; only a
+	 *  keyboard that RISES (overlap 0 → >0) while this sheet is open is owned. */
 	const ownsKeyboard = useRef(false);
-	/* A close with an owned keyboard follows the keyboard's own withdrawal:
-	 * its 120 ms token exit is stretched to the OS animation's duration (the
-	 * last frame's duration; iOS reports the same one for the hide). This state
-	 * is the lift ALONE — the cap, inset and chrome stay on the frozen keyboard
-	 * frame below so the surface translates with the keyboard instead of
-	 * growing while it leaves. `null` means no withdrawal is in flight. */
-	const [withdrawalLift, setWithdrawalLift] = useState<number | null>(null);
-	/* A close that dismissed its own keyboard keeps listening for the hide
-	 * frame so the surface can ride it down. It is cleared at `onHidden`. */
-	const closingKeyboard = useRef(false);
-	const fastExitMs = effectiveDuration(DURATIONS.fast, reduceMotion);
-	const exitMs =
-		Platform.OS === "ios" &&
-		!reduceMotion &&
-		keyboard.visible &&
-		ownsKeyboard.current
-			? Math.max(fastExitMs, keyboard.duration)
-			: fastExitMs;
+
+	/* UI-thread keyboard position and arbitration flags. `overlapSV` is the raw
+	 *  overlap/height (pt, ≥0) driven by `react-native-keyboard-controller` per
+	 *  frame; `closingSV` freezes lift/body updates for the exit so exit does
+	 *  pure transform/opacity with zero layout work. */
+	const overlapSV = useSharedValue(
+		visible ? Math.max(0, keyboardFrameNow().overlap) : 0,
+	);
+	const motionActiveSV = useSharedValue(false);
+	const interactiveSV = useSharedValue(false);
+	const closingSV = useSharedValue(!visible);
+	const keyboardUp = useSharedValue(overlapSV.value > 0);
+	const resizableSV = useSharedValue(resizable);
+
+	/* The ONLY keyboard React state: coarse "overlap > 0", updated through a ref
+	 *  mirror so an equal boolean never schedules a React render pass. Every
+	 *  intermediate keyboard frame moves shared values (`overlapSV`, `resizeBody`)
+	 *  without re-rendering `Sheet` or `bodyScroll`. */
+	const [keyboardShown, setKeyboardShownState] = useState(
+		() => visible && overlapSV.value > 0,
+	);
+	const keyboardShownRef = useRef(keyboardShown);
+	const setKeyboardShown = useCallback((next: boolean) => {
+		if (keyboardShownRef.current === next) return;
+		keyboardShownRef.current = next;
+		setKeyboardShownState(next);
+	}, []);
+
+	/* THE EXIT. Full withdrawal off the screen bottom (`drop` 0 → 1) plus scrim
+	 *  fade on the native driver over `duration.base` (180 ms token) with
+	 *  `out-expo` on `drop` (immediate departure, never floating above a
+	 *  withdrawing keyboard). `useModalExit` holds `shown` continuously true and
+	 *  flips `<Modal>` `visible` false ONCE, after `done`. */
+	const exitMs = effectiveDuration(DURATIONS.base, reduceMotion);
 	const exiting = useModalExit({
 		visible,
 		reduceMotion,
 		durationMs: exitMs,
 		skip: exitInstantly,
+		ownScope: scope,
 		reset: () => {
 			rise.setValue(0);
+			drop.setValue(0);
 			scrimFade.setValue(0);
 		},
 		animateOut: (done) => {
 			Animated.parallel([
-				Animated.timing(rise, {
-					toValue: 0,
+				Animated.timing(drop, {
+					toValue: 1,
 					duration: exitMs,
-					/* The kit's `in-out` token: there is no "in" curve in the
-					 *  token set and an exit does not earn a new one. */
-					easing: Easing.bezier(...parseCubicBezier(EASINGS["in-out"])),
+					easing: Easing.bezier(...parseCubicBezier(EASINGS["out-expo"])),
 					useNativeDriver: true,
 				}),
 				Animated.timing(scrimFade, {
@@ -447,15 +440,18 @@ export const Sheet = ({
 			]).start(done);
 		},
 		onHidden: () => {
-			/* The close commit when the exit is skipped, after the exit animation
-			 * otherwise — the moment useModalExit really lets the Modal go. */
-			appliedKeyboard.current = KEYBOARD_HIDDEN;
-			closingKeyboard.current = false;
-			setWithdrawalLift(null);
-			setKeyboard(KEYBOARD_HIDDEN);
+			/* After the commit that really hid `<Modal>`: drop the frozen keyboard
+			 *  lift so the next open starts clean before it re-seeds. */
+			overlapSV.value = 0;
+			keyboardUp.value = false;
+			motionActiveSV.value = false;
+			interactiveSV.value = false;
+			ownsKeyboard.current = false;
+			setKeyboardShown(false);
 			onHidden?.();
 		},
 	});
+
 	/* One tick when the sheet arrives and one when it leaves (P16) — on a real
 	 *  transition only, never for a sheet that mounts closed. Through the shared
 	 *  gate, so a sheet handing off to another in one press is ONE tick (R4). */
@@ -463,52 +459,56 @@ export const Sheet = ({
 	useEffect(() => {
 		if (wasVisible.current !== visible) {
 			sheetTransitionTick();
-			/* A closing sheet is still mounted for its exit, so its focused field —
-			 * and an owned keyboard — would otherwise stay up until `useModalExit`
-			 * lets the Modal go. Start the platform dismissal with the close, not
-			 * one animation later: the native slide and the keyboard hide overlap.
-			 * Keep the frame subscription alive for this exit: the OS hide frame
-			 * then drives the leaving surface down its own curve. The lift-only
-			 * state below is all it may change — the keyboard snapshot owns the
-			 * cap, home-indicator inset and chrome, so the sheet translates rather
-			 * than growing while it leaves. */
-			if (wasVisible.current && !visible) {
-				const owned = keyboard.visible && ownsKeyboard.current;
-				if (owned) Keyboard.dismiss();
-				ownsKeyboard.current = false;
-				closingKeyboard.current =
-					owned && Platform.OS === "ios" && !reduceMotion;
-			}
-			if (visible) {
-				closingKeyboard.current = false;
-				setWithdrawalLift(null);
-			}
 		}
 		wasVisible.current = visible;
-	}, [visible, keyboard.visible, reduceMotion]);
+	}, [visible]);
 
-	/* Stay subscribed through the exit ONLY for a sheet that dismissed its own
-	 * keyboard. The closing render is still `wasVisible` (effects run after it),
-	 * so `closingWithOwnedKeyboard` bridges the commit before `exiting` flips —
-	 * no one-frame unsubscribe gap, which would lose the hide frame. A borrowed
-	 * keyboard still stops at the close commit and keeps its frozen 120 ms exit. */
-	const closingWithOwnedKeyboard =
-		!visible && wasVisible.current && keyboard.visible && ownsKeyboard.current;
-	const keyboardLive =
-		visible || closingWithOwnedKeyboard || (exiting && closingKeyboard.current);
+	/* Close-side keyboard & freeze BEFORE paint/passive effects. Runs in
+	 *  `useLayoutEffect` on the true→false edge so `Keyboard.dismiss()` starts
+	 *  with the close frame rather than one passive-effect task later, and only
+	 *  for a keyboard this sheet owns (never a borrowed composer keyboard). */
+	const closeEdgeVisible = useRef(visible);
+	useLayoutEffect(() => {
+		closingSV.value = !visible;
+		if (visible) {
+			/* Seed synchronously from the store (after subscribing on passive
+			 *  effect it re-seeds too, in case first subscribe read native metrics):
+			 *  a sheet opened over an already-up keyboard starts above it at once. */
+			ownsKeyboard.current = false;
+			const present = keyboardFrameNow();
+			const seedOverlap =
+				Number.isFinite(present.overlap) && present.overlap > 0
+					? present.overlap
+					: 0;
+			overlapSV.value = seedOverlap;
+			keyboardUp.value = seedOverlap > 0;
+			setKeyboardShown(seedOverlap > 0);
+		} else if (closeEdgeVisible.current) {
+			if (
+				(overlapSV.value > 0 || keyboardShownRef.current) &&
+				ownsKeyboard.current
+			) {
+				Keyboard.dismiss();
+			}
+			ownsKeyboard.current = false;
+		}
+		closeEdgeVisible.current = visible;
+	}, [visible, closingSV, overlapSV, keyboardUp, setKeyboardShown]);
 
+	/* Entry: rise and scrim over their token durations, `drop` back to 0 (a reopen
+	 *  mid-exit glides back from wherever `drop` reached instead of snapping). */
 	useEffect(() => {
-		/* Closed: `useModalExit` above owns the values (animated or reset). */
 		if (!visible) return;
-		closingKeyboard.current = false;
-		setWithdrawalLift(null);
-		// `duration.slow` / `ease-out-expo` for the rise, `duration.fast` for the
-		// scrim. Both pass through `effectiveDuration`, so reduced motion caps the
-		// durations instead of removing the feedback that a press is a press.
 		Animated.parallel([
 			Animated.timing(rise, {
 				toValue: 1,
 				duration: effectiveDuration(DURATIONS.slow, reduceMotion),
+				easing: Easing.bezier(...parseCubicBezier(EASINGS["out-expo"])),
+				useNativeDriver: true,
+			}),
+			Animated.timing(drop, {
+				toValue: 0,
+				duration: effectiveDuration(DURATIONS.base, reduceMotion),
 				easing: Easing.bezier(...parseCubicBezier(EASINGS["out-expo"])),
 				useNativeDriver: true,
 			}),
@@ -518,7 +518,7 @@ export const Sheet = ({
 				useNativeDriver: true,
 			}),
 		]).start();
-	}, [visible, rise, scrimFade, reduceMotion]);
+	}, [visible, rise, drop, scrimFade, reduceMotion]);
 
 	const fraction = SHEET_DETENTS[detent];
 	/*
@@ -542,123 +542,6 @@ export const Sheet = ({
 	 */
 	const windowHeight = useWindowDimensions().height;
 	const capHeight = columnHeight > 0 ? columnHeight : windowHeight;
-	/* The frame's own geometry, read inside the subscription closure, which was
-	 * created when the sheet opened and does not re-run for an onLayout. */
-	const keyboardGeometry = useRef({ columnHeight, windowHeight });
-	keyboardGeometry.current = { columnHeight, windowHeight };
-
-	/*
-	 * THE KEYBOARD (TestFlight 1295: the model sheet's search field sat under the
-	 * keyboard, so the reader could see neither what they typed nor what matched).
-	 *
-	 * The frame is #216's ONE keyboard store, the source both composers already
-	 * lift from — not a `KeyboardAvoidingView`, which measures its own frame
-	 * against the keyboard and has already been taken out of the Team Bridge
-	 * thread for being fragile (`composer-dock.tsx`). The store never subscribes
-	 * on the web, where the column's `onLayout` above already shrinks with the
-	 * visual viewport, so web keeps its old behaviour.
-	 *
-	 * Two effects, both from the same lift: the surface's bottom edge moves up to
-	 * the keyboard's top (a spacer under it in the bottom-anchored column), and
-	 * the cap becomes the space between the safe top and the keyboard top, so the
-	 * header, a `pinned` field and as many rows as fit stay visible while the body
-	 * scrolls. `sheetKeyboardLift` subtracts any resize the host already did, so a
-	 * resizing Android window is not lifted twice.
-	 *
-	 * The change is committed under a `LayoutAnimation` — RN's own
-	 * `KeyboardAvoidingView` technique — because it is the one API that can run a
-	 * LAYOUT change on iOS's private keyboard curve (`Types.keyboard`) with the
-	 * keyboard's own duration. Subscribed directly rather than through the hook so
-	 * the animation is configured inside the native event, before the commit.
-	 */
-	useEffect(() => {
-		if (!keyboardLive) return;
-		/* A frame can still arrive between the close commit and this effect's
-		 * cleanup. `subscribeKeyboardFrame` is gone a moment later, but the stale
-		 * closure would otherwise act after the exit is over. */
-		let listening = true;
-		const apply = (frame: KeyboardFrame, seed = false) => {
-			if (!listening) return;
-			const applied = appliedKeyboard.current;
-			if (
-				applied.visible === frame.visible &&
-				applied.overlap === frame.overlap &&
-				applied.duration === frame.duration
-			)
-				return;
-			if (closingKeyboard.current) {
-				/* The withdrawal of the keyboard this close dismissed: only the
-				 * lift follows it. Do NOT set `keyboard` — its pre-close snapshot
-				 * owns the cap, home-indicator inset and chrome, so the surface
-				 * translates down with the keyboard instead of growing into the
-				 * space it is vacating. A didHide would be a second, later layout
-				 * (and no longer has a valid retraction); the previous withdrawal
-				 * frame already landed the lift. */
-				if (!frame.visible) return;
-				appliedKeyboard.current = frame;
-				if (!reduceMotion && Platform.OS !== "web") {
-					LayoutAnimation.configureNext({
-						duration: frame.duration,
-						update: {
-							duration: frame.duration,
-							type: LayoutAnimation.Types.keyboard,
-						},
-					});
-				}
-				const geometry = keyboardGeometry.current;
-				setWithdrawalLift(
-					sheetKeyboardLift({
-						overlap: frame.overlap,
-						columnHeight: geometry.columnHeight,
-						windowHeight: geometry.windowHeight,
-					}),
-				);
-				return;
-			}
-			appliedKeyboard.current = frame;
-			/* A seed describes a keyboard that was already up when this sheet
-			 * arrived (the composer behind it): do not claim it. Only a show event
-			 * that this subscription itself receives makes the keyboard ours. */
-			if (!seed && frame.visible !== applied.visible)
-				ownsKeyboard.current = frame.visible;
-			if (!reduceMotion && Platform.OS !== "web") {
-				LayoutAnimation.configureNext({
-					duration: frame.duration,
-					update: {
-						duration: frame.duration,
-						type:
-							Platform.OS === "ios"
-								? LayoutAnimation.Types.keyboard
-								: LayoutAnimation.Types.easeInEaseOut,
-					},
-				});
-			}
-			setKeyboard(frame);
-		};
-		const unsubscribe = subscribeKeyboardFrame(apply);
-		/* A sheet opened over an already-open keyboard starts above it. */
-		apply(keyboardFrameNow(), true);
-		return () => {
-			listening = false;
-			unsubscribe();
-		};
-	}, [keyboardLive, reduceMotion]);
-	const keyboardLift = keyboard.visible
-		? sheetKeyboardLift({
-				overlap: keyboard.overlap,
-				columnHeight,
-				windowHeight,
-			})
-		: 0;
-	/* The spacer is the only thing that follows the withdrawal; the snapshot
-	 * `keyboard` still keeps the cap, inset and chrome frozen above. An open
-	 * sheet always reads the live lift. */
-	const displayedLift =
-		visible || withdrawalLift === null ? keyboardLift : withdrawalLift;
-	/* The surface's own ceiling with the keyboard up; `null` while it is down. */
-	const keyboardRoom = keyboard.visible
-		? sheetKeyboardRoom({ capHeight, lift: keyboardLift, safeTop: insets.top })
-		: null;
 	/*
 	 * THE CAP IS SPENT ACROSS THREE REGIONS, not on the body alone.
 	 *
@@ -694,16 +577,6 @@ export const Sheet = ({
 		fraction === null
 			? undefined
 			: Math.max(MIN_CONTENT_HEIGHT, Math.round(capHeight * fraction) - chrome);
-	/* With the keyboard up the body gets what the keyboard leaves, and no floor:
-	 *  `MIN_CONTENT_HEIGHT` would push the title back above the safe top, which
-	 *  is the one thing that must stay visible. */
-	const maxContentHeight =
-		keyboardRoom === null
-			? detentContentHeight
-			: Math.min(
-					detentContentHeight ?? Number.POSITIVE_INFINITY,
-					Math.max(0, keyboardRoom - chrome),
-				);
 
 	/* ── THE OPT-IN RESIZE (`resizable`) ─────────────────────────────────────
 	 * Two sizes, Medium and Large, dragged between from the header. The body's
@@ -717,58 +590,29 @@ export const Sheet = ({
 	 * (react-native-gesture-handler's "Usage with modals"). It is mounted per
 	 * sheet and only when a sheet opts in — `app/_layout.tsx` is shared with other
 	 * lanes, and a root there would not reach these touches anyway. */
-	/* Medium hugs the content when the content is shorter than its ceiling, so a
-	 *  one-line ask does not open as a half-empty slab (spec 3.1); the measured
-	 *  content height is what decides that, and the OPENING size below. */
 	const [contentHeight, setContentHeight] = useState(0);
-	const bodyCeiling =
-		keyboardRoom === null
-			? Number.POSITIVE_INFINITY
-			: Math.max(0, keyboardRoom - chrome);
+	/* Medium and Large WITHOUT the keyboard ceiling: keyboard frames never rewrite
+	 *  the size the reader chose, they only overlay the keyboard's body room. */
 	const resizeSizes = sheetResizeSizes({
 		capHeight,
 		chrome,
-		/* Before the first measurement the content is unknown, and assuming it
-		 *  FITS keeps Medium at its ceiling rather than collapsing it to the floor
-		 *  for one frame. */
 		contentHeight: contentHeight > 0 ? contentHeight : Number.POSITIVE_INFINITY,
 		floor: MIN_CONTENT_HEIGHT,
-		ceiling: bodyCeiling,
+		ceiling: Number.POSITIVE_INFINITY,
 	});
-	/* The size chosen THIS RUN survives a close: a sheet that forgot its size
-	 *  between openings would ask the reader to drag it twice. In memory only —
-	 *  nothing about an answer is stored durably (ADR 0005 § 2). */
 	const [resizeSize, setResizeSize] = useState<SheetResizeSize>(
 		() => recallResizeSize(resizeKey) ?? "medium",
 	);
+	const nonKeyboardRestingBodyHeight =
+		resizeSize === "large" ? resizeSizes.large : resizeSizes.medium;
 	const resizeBody = useSharedValue(resizeSizes.medium);
 	const resizeDragStart = useSharedValue(0);
 	const resizeMin = useSharedValue(resizeSizes.medium);
 	const resizeMax = useSharedValue(resizeSizes.large);
-	/* A SHARED value, not a ref: the pan's worklets write it on the UI thread, and
-	 *  a React ref is not readable there. */
 	const resizeDragging = useSharedValue(false);
-	/* With the keyboard up the header drag HIDES THE KEYBOARD instead of resizing
-	 *  (spec 3.3 rule 4): the sheet already fills the room the keyboard leaves, so
-	 *  there is no size to pick and a drag that only resized would leave the
-	 *  keyboard up over the reader's answer. `keyboardUp` and the once-per-drag
-	 *  latch are shared values for the same reason as `resizeDragging`. */
-	const keyboardUp = useSharedValue(keyboard.visible);
 	const keyboardDismissedByDrag = useSharedValue(false);
-	/* What the keyboard was doing when THIS drag began. The decision is taken once,
-	 *  at the start: a drag that begins with the keyboard up hides it and does
-	 *  nothing else, even though the keyboard is gone by the second half of the
-	 *  same drag (measured: without this latch the rest of that drag resized the
-	 *  sheet, so one gesture both dismissed the keyboard and changed the size). */
 	const dragStartedWithKeyboard = useSharedValue(false);
-	/* The JS side of a snap. A worklet cannot call `haptic` or set state, so the
-	 *  release hands the settled size back here — and the tick fires only when the
-	 *  size actually changed, once per snap. */
 	const resizeSizeRef = useRef<SheetResizeSize>(resizeSize);
-	/* The height a RELEASE is already springing to, so the sync effect below does
-	 *  not start a second spring towards the same place (review r2-m1: the live
-	 *  height is mid-flight for the frames that matter, so comparing it never
-	 *  caught the echo). Consumed on the first pass that sees it. */
 	const snappedTarget = useRef<number | null>(null);
 	const remember = useCallback(
 		(next: SheetResizeSize, springTarget?: number) => {
@@ -791,16 +635,76 @@ export const Sheet = ({
 	const dismissKeyboard = useCallback(() => {
 		Keyboard.dismiss();
 	}, []);
-	/* While the keyboard is up the body is the room between the safe top and the
-	 *  keyboard's top, whatever size the reader chose with it down (spec D3). */
+
+	/* Infrequent geometry mirrored into shared values so the `[]`-dep keyboard
+	 *  handlers never close over stale render-scope numbers. Runs after every
+	 *  render in `useLayoutEffect` (before passive store seed and before paint). */
+	const columnHeightSV = useSharedValue(columnHeight);
+	const windowHeightSV = useSharedValue(windowHeight);
+	const capHeightSV = useSharedValue(capHeight);
+	const safeTopSV = useSharedValue(insets.top);
+	const chromeSV = useSharedValue(chrome);
+	const restingBodyHeightSV = useSharedValue(nonKeyboardRestingBodyHeight);
+	useLayoutEffect(() => {
+		columnHeightSV.value = columnHeight;
+		windowHeightSV.value = windowHeight;
+		capHeightSV.value = capHeight;
+		safeTopSV.value = insets.top;
+		chromeSV.value = chrome;
+		restingBodyHeightSV.value = nonKeyboardRestingBodyHeight;
+		resizableSV.value = resizable;
+	});
+
+	const resizableTarget = useCallback(
+		(overlap: number) =>
+			sheetResizableBodyHeight({
+				overlap,
+				capHeight: capHeightSV.value,
+				columnHeight: columnHeightSV.value,
+				windowHeight: windowHeightSV.value,
+				safeTop: safeTopSV.value,
+				chrome: chromeSV.value,
+				restingBodyHeight: restingBodyHeightSV.value,
+			}),
+		[
+			capHeightSV,
+			columnHeightSV,
+			windowHeightSV,
+			safeTopSV,
+			chromeSV,
+			restingBodyHeightSV,
+		],
+	);
+
+	/* Coarse JS snapshot of keyboard room (for callbacks/reveal settle only — never
+	 *  a per-frame style input). Keyed on overlap > 0, so iOS's hide
+	 *  `willChangeFrame` restores the home-indicator inset at overlap 0 rather
+	 *  than re-animating at `didHide` (review R1-n1). */
+	const jsKeyboardLift = keyboardShown
+		? sheetKeyboardLift({
+				overlap: overlapSV.value,
+				columnHeight,
+				windowHeight,
+			})
+		: 0;
+	const jsKeyboardRoom = keyboardShown
+		? sheetKeyboardRoom({
+				capHeight,
+				lift: jsKeyboardLift,
+				safeTop: insets.top,
+			})
+		: null;
 	const restingBodyHeight =
-		keyboardRoom === null
-			? resizeSize === "large"
-				? resizeSizes.large
-				: resizeSizes.medium
-			: bodyCeiling;
-	/* Put the body back on the size the sheet rests at (used when a drag was a
-	 *  keyboard dismissal, so it must not leave the sheet mid-height). */
+		jsKeyboardRoom === null
+			? nonKeyboardRestingBodyHeight
+			: Math.max(0, jsKeyboardRoom - chrome);
+	const jsMaxContentHeight =
+		jsKeyboardRoom === null
+			? detentContentHeight
+			: Math.min(
+					detentContentHeight ?? Number.POSITIVE_INFINITY,
+					Math.max(0, jsKeyboardRoom - chrome),
+				);
 	const restingHeightRef = useRef(restingBodyHeight);
 	restingHeightRef.current = restingBodyHeight;
 	const settleToResting = useCallback(() => {
@@ -808,17 +712,8 @@ export const Sheet = ({
 			? withTiming(restingHeightRef.current, { duration: 120 })
 			: withSpring(restingHeightRef.current, { damping: 28, stiffness: 300 });
 	}, [reduceMotion, resizeBody]);
-	/* The opening size: hug the content if it fits Medium, otherwise open at Large
-	 *  (spec 3.1) — a long question opened at Medium put its option cards below the
-	 *  fold, which is the report this whole change answers.
-	 *
-	 *  There is deliberately NO "decided once" latch. A content size is measured
-	 *  more than once while a sheet fills (the expanded ask lays out, a row
-	 *  arrives, the keyboard closes), and a latch closed on an early partial
-	 *  height opened this sheet at Medium although its content did not fit — the
-	 *  exact defect. So the automatic size follows the measurement until a READER
-	 *  chooses one (drag, bar tap, VoiceOver action — all of which write the
-	 *  remembered size), and a remembered choice wins from then on. */
+
+	/* Opening size follows content measurement until a reader chooses (spec 3.1). */
 	useEffect(() => {
 		if (!resizable || contentHeight <= 0) return;
 		if (recallResizeSize(resizeKey) !== null) return;
@@ -830,61 +725,38 @@ export const Sheet = ({
 		resizeSizeRef.current = opening;
 		setResizeSize(opening);
 	}, [resizable, contentHeight, resizeKey, resizeSizes.medium]);
-	useEffect(() => {
-		/* A fixed sheet never reads this shared value. Writing it on every keyboard
-		 * frame still notifies its consumers (and wakes the UI runtime) during the
-		 * sheet's own open/close animation. */
-		if (!resizable) return;
-		keyboardUp.value = keyboard.visible;
-	}, [keyboard.visible, keyboardUp, resizable]);
-	/* The keyboard's own animation is the clock for this height. While it is up
-	 * (or has just gone) `restingBodyHeight` is the keyboard's body ceiling; a
-	 * spring here fought the native animation frame by frame and kept settling
-	 * after didHide — the laggy tail the reader sees after Send or a team pick.
-	 * Ride the overlap frames the store already delivers, and time the one
-	 * settle after didHide by the keyboard's own duration. */
-	const keyboardWasVisible = useRef(keyboard.visible);
+
+	/* NON-KEYBOARD resize sync ONLY. Keyboard frames never run `withTiming` or
+	 *  `withSpring` here: the UI-thread handlers and store fallback write
+	 *  `resizeBody.value` directly in lockstep with `overlapSV`. This effect only
+	 *  settles Medium/Large size picks, content hugs and geometry changes while
+	 *  the keyboard is down. */
 	useEffect(() => {
 		if (!resizable) return;
 		resizeMin.value = resizeSizes.medium;
 		resizeMax.value = resizeSizes.large;
-		const wasKeyboardUp = keyboardWasVisible.current;
-		keyboardWasVisible.current = keyboard.visible;
-		/* Mid-drag the finger owns the height: a measurement or a keyboard frame
-		 *  landing between begin and end would otherwise jump the sheet under it. */
-		if (resizeDragging.value) return;
-		/* The release's own spring is already heading here: it ran WITH the finger's
-		 *  velocity, and a second spring would drop that and re-settle the same
-		 *  place (review r1 F7 / r2-m1). One pass consumes it, so a later change
-		 *  (the keyboard going, a new drag) still animates normally. */
+		if (resizeDragging.value || closingSV.value) return;
+		if (overlapSV.value > 0) {
+			resizeBody.value = resizableTarget(overlapSV.value);
+			return;
+		}
 		const springingTo = snappedTarget.current;
 		snappedTarget.current = null;
-		if (springingTo !== null && Math.abs(springingTo - restingBodyHeight) < 0.5)
+		if (
+			springingTo !== null &&
+			Math.abs(springingTo - nonKeyboardRestingBodyHeight) < 0.5
+		)
 			return;
-		if (Math.abs(resizeBody.value - restingBodyHeight) < 0.5) return;
-		if (keyboard.visible !== wasKeyboardUp) {
-			/* A keyboard SHOW/HIDE is ONE transition: time the body by the
-			 * keyboard's own duration on the same curve the layout animation
-			 * uses. The old spring re-targeted on every overlap frame and then
-			 * sprang again after didHide (a tail that outlived the keyboard). */
-			resizeBody.value = withTiming(restingBodyHeight, {
-				duration: reduceMotion ? 120 : keyboard.duration,
-			});
-			return;
-		}
-		if (keyboard.visible) {
-			/* Same visibility, overlap moved (an interactive dismissal drag): the
-			 * latest frame IS the animation. Follow it directly instead of
-			 * restarting a spring per frame. */
-			resizeBody.value = restingBodyHeight;
-			return;
-		}
+		if (Math.abs(resizeBody.value - nonKeyboardRestingBodyHeight) < 0.5) return;
 		resizeBody.value = reduceMotion
-			? withTiming(restingBodyHeight, { duration: 120 })
-			: withSpring(restingBodyHeight, { damping: 28, stiffness: 300 });
+			? withTiming(nonKeyboardRestingBodyHeight, { duration: 120 })
+			: withSpring(nonKeyboardRestingBodyHeight, {
+					damping: 28,
+					stiffness: 300,
+				});
 	}, [
 		resizable,
-		restingBodyHeight,
+		nonKeyboardRestingBodyHeight,
 		reduceMotion,
 		resizeSizes.medium,
 		resizeSizes.large,
@@ -892,8 +764,147 @@ export const Sheet = ({
 		resizeMin,
 		resizeMax,
 		resizeDragging,
-		keyboard.visible,
-		keyboard.duration,
+		closingSV,
+		overlapSV,
+		resizableTarget,
+	]);
+
+	/* UI-thread keyboard driver. `useGenericKeyboardHandler` (NOT
+	 *  `useKeyboardHandler`) avoids `useResizeMode()` flipping Android
+	 *  `SOFT_INPUT_ADJUST_RESIZE` globally on mount. `[]` deps: handlers close
+	 *  over only shared values and module-stable functions. */
+	useGenericKeyboardHandler(
+		sheetKeyboardMotionHandlers({
+			overlapSV,
+			motionActiveSV,
+			interactiveSV,
+			keyboardUp,
+			resizeBody,
+			resizeDragging,
+			resizableSV,
+			closingSV,
+			columnHeightSV,
+			windowHeightSV,
+			capHeightSV,
+			safeTopSV,
+			chromeSV,
+			restingBodyHeightSV,
+			cancelAnimation: (shared) => cancelAnimation(shared as never),
+			runOnJS,
+			setKeyboardShown,
+		}),
+		[],
+	);
+
+	/* Store SEED + FALLBACK while open. Unsubscribed as soon as `visible` goes
+	 *  false: zero keyboard store work during exit (lift is frozen by
+	 *  `closingSV` and the surface withdraws via `drop`). Store fallback applies
+	 *  only when library motion is not owning the frame (`frameAction`). */
+	const prevStoreOverlap = useRef(keyboardFrameNow().overlap);
+	useEffect(() => {
+		if (!visible) return;
+		let listening = true;
+		const applyFrame = (frame: KeyboardFrame, seed: boolean) => {
+			if (!listening) return;
+			const nextOverlap =
+				Number.isFinite(frame.overlap) && frame.overlap > 0 ? frame.overlap : 0;
+			const nextShown = nextOverlap > 0;
+			if (seed) {
+				/* A seed describes a keyboard already up before this sheet opened
+				 * (the composer's): never claim ownership on a seed. */
+				prevStoreOverlap.current = nextOverlap;
+				cancelAnimation(overlapSV);
+				overlapSV.value = nextOverlap;
+				keyboardUp.value = nextShown;
+				setKeyboardShown(nextShown);
+				if (resizableSV.value && !resizeDragging.value) {
+					resizeBody.value = resizableTarget(nextOverlap);
+				}
+				return;
+			}
+			if (!nextShown) ownsKeyboard.current = false;
+			else if (prevStoreOverlap.current <= 0) ownsKeyboard.current = true;
+			prevStoreOverlap.current = nextOverlap;
+			const action = frameAction(
+				frame.visible,
+				motionActiveSV.value,
+				interactiveSV.value,
+			);
+			if (action === "hold") return; // library motion owns lift and shown flag
+			if (action === "snap") {
+				/* `didHide` (or store hidden): keyboard is off the screen — snap lift
+				 * to 0 and free flags in case a motion never reported `onEnd`. At
+				 * overlap 0 `keyboardShown` is already false, so nothing re-renders. */
+				motionActiveSV.value = false;
+				interactiveSV.value = false;
+				cancelAnimation(overlapSV);
+				overlapSV.value = 0;
+				keyboardUp.value = false;
+				setKeyboardShown(false);
+				if (resizableSV.value && !resizeDragging.value) {
+					resizeBody.value = resizableTarget(0);
+				}
+				return;
+			}
+			if (interactiveSV.value) {
+				/* Interactive release reported by the store (no library `onEnd` on a
+				 * drag that springs back): one timed settle from finger position,
+				 * and `keyboardShown` flips when lift lands at 0 (never mid-tween). */
+				interactiveSV.value = false;
+				motionActiveSV.value = false;
+				keyboardUp.value = nextShown;
+				if (nextShown) {
+					cancelAnimation(overlapSV);
+					overlapSV.value = withTiming(nextOverlap, {
+						duration: frame.duration,
+					});
+					setKeyboardShown(true);
+					if (resizableSV.value && !resizeDragging.value) {
+						resizeBody.value = resizableTarget(nextOverlap);
+					}
+				} else {
+					overlapSV.value = withTiming(
+						nextOverlap,
+						{ duration: frame.duration },
+						(finished) => {
+							if (finished) runOnJS(setKeyboardShown)(false);
+						},
+					);
+					if (resizableSV.value && !resizeDragging.value) {
+						resizeBody.value = resizableTarget(0);
+					}
+				}
+				return;
+			}
+			cancelAnimation(overlapSV);
+			overlapSV.value = nextOverlap;
+			keyboardUp.value = nextShown;
+			setKeyboardShown(nextShown);
+			if (resizableSV.value && !resizeDragging.value) {
+				resizeBody.value = resizableTarget(nextOverlap);
+			}
+		};
+		const unsubscribe = subscribeKeyboardFrame((frame) =>
+			applyFrame(frame, false),
+		);
+		/* Read AFTER subscribing so a first subscriber gets the store's native
+		 * metrics seed (`subscribeKeyboardFrame` seeds itself synchronously). */
+		applyFrame(keyboardFrameNow(), true);
+		return () => {
+			listening = false;
+			unsubscribe();
+		};
+	}, [
+		visible,
+		overlapSV,
+		motionActiveSV,
+		interactiveSV,
+		resizableSV,
+		resizeDragging,
+		resizeBody,
+		keyboardUp,
+		setKeyboardShown,
+		resizableTarget,
 	]);
 	const resizePan = Gesture.Pan()
 		/* 8 pt of vertical travel starts it and 20 pt sideways cancels it, so a
@@ -981,14 +992,54 @@ export const Sheet = ({
 	const resizeBodyStyle = useAnimatedStyle(() => ({
 		height: resizeBody.value,
 	}));
+	/* Spacer lift and non-resizable body cap run as Reanimated styles on the UI
+	 *  thread off `overlapSV`: every keyboard frame moves them in lockstep with
+	 *  NO React render, NO `LayoutAnimation`, and NO JS `setKeyboard` per frame.
+	 *  Render-scope geometry (`columnHeight`, `capHeight`, `chrome`, …) is captured
+	 *  fresh by `useAnimatedStyle` on each render. */
+	const spacerStyle = useAnimatedStyle(() => ({
+		height: sheetKeyboardLift({
+			overlap: overlapSV.value,
+			columnHeight: columnHeightSV.value,
+			windowHeight: windowHeightSV.value,
+		}),
+	}));
+	const nonResizeBodyStyle = useAnimatedStyle((): ViewStyle => {
+		const overlap = overlapSV.value;
+		let maxHeight: number | undefined;
+		if (overlap > 0) {
+			const lift = sheetKeyboardLift({
+				overlap,
+				columnHeight,
+				windowHeight,
+			});
+			const room = sheetKeyboardRoom({
+				capHeight,
+				lift,
+				safeTop: insets.top,
+			});
+			maxHeight = Math.min(
+				detentContentHeight ?? Number.POSITIVE_INFINITY,
+				Math.max(0, room - chrome),
+			);
+		} else {
+			maxHeight = detentContentHeight;
+		}
+		const cap =
+			maxHeight === undefined
+				? null
+				: pinned !== undefined
+					? { maxHeight, minHeight: maxHeight }
+					: { maxHeight };
+		if (scroll) return cap ?? {};
+		return { ...cap, flexShrink: 1 };
+	});
 	/* The home indicator is behind the keyboard while it is up, so its inset is
-	 *  not spent under the last row (the composer's #219 rule, `composerOuterGap`). */
-	/*  Keyed on the OVERLAP, not `visible` (review R1-n1 / design D3): iOS's hide
-	 *  reports overlap 0 on `keyboardWillChangeFrame` but keeps `visible` until
-	 *  `didHide`, so keying on `visible` restored the inset in a second, later
-	 *  animation after the sheet had already ridden down with the keyboard. */
-	const bottomInset =
-		keyboard.visible && keyboard.overlap > 0 ? 0 : insets.bottom;
+	 *  not spent under the last row (the composer's #219 rule, `composerOuterGap`).
+	 *  Keyed on coarse overlap > 0, NOT `frame.visible` (R1-n1 / design D3): iOS's
+	 *  hide `willChangeFrame` has overlap 0 before `didHide`, and `keyboardShown`
+	 *  is already false there so `didHide` never fires a second state update. */
+	const bottomInset = keyboardShown ? 0 : insets.bottom;
 	/* What the body content must clear at the bottom: 24 pt plus the safe-area
 	 *  inset, or 16 pt under a pinned footer. The scrolling body spends it on its
 	 *  `contentContainerStyle`; a list-owned body reads it from the sheet body
@@ -1058,7 +1109,7 @@ export const Sheet = ({
 	 *  grew by the whole region — no re-layout is coming, the rows did not move,
 	 *  and a later resize (the keyboard) is not this appearance's to correct. */
 	const heldBodyHeight =
-		pinned === undefined || resizable ? undefined : maxContentHeight;
+		pinned === undefined || resizable ? undefined : jsMaxContentHeight;
 	/* BEFORE PAINT (design round 6, D5): the commit that shrinks the body is the
 	 *  one that knows its new height, so the offset is asked for here, not from
 	 *  the body's `onLayout` — that arrives a frame later on the web (a
@@ -1209,8 +1260,8 @@ export const Sheet = ({
 	 *  away or the size is changed (review r1 F4). Declared BEFORE the settle
 	 *  effect, so a dismissal's effect pass clears the target first. */
 	useEffect(() => {
-		if (!keyboard.visible) lastReveal.current = null;
-	}, [keyboard.visible]);
+		if (!keyboardShown) lastReveal.current = null;
+	}, [keyboardShown]);
 	/* THE KEYBOARD MOVES THE TARGET AFTER FOCUS. `onFocus` fires while the sheet is
 	 * still where it was with the keyboard down, and the keyboard then lifts the
 	 * surface and SHRINKS the body over ~300 ms — so a reveal computed on the focus
@@ -1251,15 +1302,11 @@ export const Sheet = ({
 	const ground = useTokenColor("elevated");
 	/* A modal that mounts while another is up stands down rather than painting a
 	 *  second full-viewport surface over it — the rule and its reasoning are in
-	 *  `@/ui/modal-stack`, and the registration lives here because this is where the
-	 *  `Modal` is rendered. */
-	const { covered, dims: drawsDim, scope } = useModalStackEntry(visible);
-	/* Owes a dismissal from the close until RNW's `onDismiss`, so a screen that
-	 *  moves the reader waits out this sheet's focus return (`@/ui/modal-dismissal-
-	 *  ledger`; PR #122 QA round 6, Q9). Keyed on what the Modal is given. */
-	/* `exiting` keeps the Modal mounted for the exit animation. It is never true
-	 *  while another modal is up (`shouldAnimateExit`), so it cannot paint over
-	 *  the modal that covers this one. */
+	 *  `@/ui/modal-stack`, and the registration (`useModalStackEntry` above)
+	 *  lives here because this is where the `Modal` is rendered. */
+	/* `exiting` holds the Modal continuously through one exit animation. It is
+	 *  never true while another modal is up (`shouldAnimateExit`), and is already
+	 *  decided in the close render so `shown` never blips false mid-close. */
 	const shown = (visible || exiting) && !covered;
 	/* The Modal unmounts the body while hidden, so the next visit starts at
 	 *  offset 0 — and a fresh ScrollView reports its size, never a scroll. Facts
@@ -1338,9 +1385,10 @@ export const Sheet = ({
 		};
 	}, [shown, focusTitle]);
 
-	/* `Animated.ScrollView` only when the height is driven per frame: a sheet that
-	 *  did not opt in keeps the plain `ScrollView` it always had. */
-	const Body = resizable ? Animated2.ScrollView : ScrollView;
+	/* Both scroll bodies run on Reanimated `ScrollView` so non-resizable caps also
+	 *  follow `overlapSV` on the UI thread; `reanimatedModuleMock` maps it to RN's
+	 *  `ScrollView` in Node, keeping tree shape and testIDs unchanged. */
+	const Body = Animated2.ScrollView;
 	const grabColour = useTokenColor("ink-muted");
 	const ModalRoot = resizable ? GestureHandlerRootView : View;
 	/* GestureDetector is a wrapper, so a non-resizable sheet renders the row alone.
@@ -1445,7 +1493,7 @@ export const Sheet = ({
 							/* The same rule as the tap below: while the keyboard pins the
 							 *  body, this control does not write a size the reader cannot
 							 *  see change — it puts the keyboard away instead (UX r2 U9). */
-							if (keyboard.visible) {
+							if (keyboardShown) {
 								Keyboard.dismiss();
 								return;
 							}
@@ -1458,7 +1506,7 @@ export const Sheet = ({
 							 *  puts the keyboard away and writes nothing, so the size the
 							 *  reader chose with the keyboard down is not overwritten by a
 							 *  stray tap while they were typing (UX r1 U5). */
-							if (keyboard.visible) {
+							if (keyboardShown) {
 								Keyboard.dismiss();
 								return;
 							}
@@ -1526,11 +1574,9 @@ export const Sheet = ({
 				animationType="none"
 				onRequestClose={onClose}
 				onShow={() => {
-					/* Only for an open the caller asked for (QA round 1, Q1). An animated
-					 *  close hands the Modal `visible` false → true → false (`exiting` is
-					 *  set in a passive effect), and RNW fires `onShow` on that `true`, as
-					 *  iOS re-presents on it (`exitInstantly`): reported, every close
-					 *  read as a second presentation and `shown` no longer proved one. */
+					/* Only for an open the caller asked for (QA round 1, Q1): `useModalExit`
+					 *  keeps `Modal` `visible` single-edged on close, and `visible` guards
+					 *  even a native re-report while closing. */
 					if (visible) onShown?.();
 					if (!focusTitle || !titleRef.current) return;
 					if (Platform.OS === "web")
@@ -1546,24 +1592,13 @@ export const Sheet = ({
 				onDismiss={
 					Platform.OS === "web"
 						? () => {
-								/* ONLY ONCE THE SURFACE IS GONE (PR #339 round 2: UX U1,
-								 *  design D1, QA Q2). `useModalExit` sets `exiting` in an effect,
-								 *  so for the one commit between the caller's close and that
-								 *  update RNW's Modal is handed `visible=false`. With
-								 *  `animationType="none"` its `ModalAnimation` drops `isRendering`
-								 *  at once and calls this, although the next commit hands it
-								 *  `visible` again and the sheet — focus trap and scrim included —
-								 *  stays in the DOM for the whole exit. Anything a caller runs
-								 *  "after dismissal" then ran ~110 ms early: a route pushed from
-								 *  here had its autofocused composer robbed by the closing sheet's
-								 *  scrim, and focus ended on `body` at the real unmount (measured
-								 *  on the hosted web export, 0/10). While `shown` is still true
-								 *  the dismissal is that blip, not a dismissal; the real one
-								 *  arrives when the exit releases the Modal (`shown` false), so
-								 *  it is skipped here rather than delayed. Keyed on `shown`, not
-								 *  `exiting`: a sheet covered mid-exit is released too and must
-								 *  still settle. Pinned by `sheet-dismiss-timing.test.tsx`
-								 *  against RNW's real `ModalAnimation`. */
+								/* ONLY ONCE THE SURFACE IS GONE. `useModalExit` is now single-edge,
+								 *  so RNW's `Modal` is never handed `visible=false` before the exit
+								 *  ends and its `onDismiss` arrives only at the real unmount. The
+								 *  `if (shown) return` guard stays belt-and-suspenders (a dismissal
+								 *  reported while still shown must settle no focus return, ledger
+								 *  or caller callback). Pinned by `sheet-dismiss-timing.test.tsx`
+								 *  and `sheet-dismissal.test.ts`. */
 								if (shown) return;
 								// Settle the fallback before publishing the ledger transition; Settings'
 								// refusal reveal must run after ALL focus-return work (#122).
@@ -1620,9 +1655,11 @@ export const Sheet = ({
 							/* Inert from the close on: the exit keeps this mounted, and a
 							 *  second tap must not land on a sheet that is leaving (R2). */
 							pointerEvents={exitPointerEvents(visible)}
-							onLayout={(event) =>
-								setColumnHeight(event.nativeEvent.layout.height)
-							}
+							onLayout={(event) => {
+								const height = event.nativeEvent.layout.height;
+								columnHeightSV.value = height;
+								setColumnHeight(height);
+							}}
 						>
 							{/*
 							 * THE SCRIM IS DRAWN ONLY WHEN THIS SHEET IS THE ONE DIM. Hosted
@@ -1675,7 +1712,7 @@ export const Sheet = ({
 									 *  Opt-in: where nothing is being typed, the first tap
 									 *  keeps meaning "close". */
 									onPress={
-										dismissKeyboardOnScrimTap && keyboard.visible
+										dismissKeyboardOnScrimTap && keyboardShown
 											? () => Keyboard.dismiss()
 											: onClose
 									}
@@ -1722,6 +1759,12 @@ export const Sheet = ({
 											translateY: rise.interpolate({
 												inputRange: [0, 1],
 												outputRange: [40, 0],
+											}),
+										},
+										{
+											translateY: drop.interpolate({
+												inputRange: [0, 1],
+												outputRange: [0, windowHeight],
 											}),
 										},
 									],
@@ -1782,18 +1825,7 @@ export const Sheet = ({
 										 *  yields a cap, so a narrowed query keeps the sheet at that height
 										 *  after the keyboard is dismissed — the field stays put, and the
 										 *  held height never exceeds the detent. */
-										style={
-											resizable
-												? resizeBodyStyle
-												: maxContentHeight === undefined
-													? undefined
-													: pinned === undefined
-														? { maxHeight: maxContentHeight }
-														: {
-																maxHeight: maxContentHeight,
-																minHeight: maxContentHeight,
-															}
-										}
+										style={resizable ? resizeBodyStyle : nonResizeBodyStyle}
 										contentContainerClassName="px-4"
 										/* `pb-6` (24) plus the safe-area inset, computed rather than spelled
 										 *  as a class so the indicator's height rides the DEVICE, and the model /
@@ -1857,7 +1889,7 @@ export const Sheet = ({
 										{bodyChildren}
 									</Body>
 								) : (
-									<View
+									<Animated2.View
 										testID={SURFACE.sheetBody}
 										className="px-4"
 										/* `px-4` mirrors the scroll path's contentContainerClassName. The height
@@ -1867,20 +1899,10 @@ export const Sheet = ({
 										 *  its own content container (the scroll path's content padding), so the
 										 *  last row can scroll clear instead of a fixed blank band sitting under
 										 *  the list. */
-										style={{
-											...(maxContentHeight === undefined
-												? null
-												: pinned === undefined
-													? { maxHeight: maxContentHeight }
-													: {
-															maxHeight: maxContentHeight,
-															minHeight: maxContentHeight,
-														}),
-											flexShrink: 1,
-										}}
+										style={resizable ? resizeBodyStyle : nonResizeBodyStyle}
 									>
 										{bodyChildren}
-									</View>
+									</Animated2.View>
 								)}
 								{footer === undefined ? null : (
 									<View
@@ -2006,14 +2028,13 @@ export const Sheet = ({
 							</Animated.View>
 							{/* The keyboard's footprint, under the bottom-anchored surface: the
 							 *  column is `justify-end`, so this lifts the surface's bottom edge to
-							 *  the keyboard's top. A spacer, not a margin on the surface, because
-							 *  the surface's transform runs on the native driver and a layout
-							 *  property cannot share that node's animation. */}
-							{keyboardLift > 0 ? (
-								<View
+							 *  the keyboard's top on the UI thread. Mounted while coarse
+							 *  `keyboardShown` is true; at overlap 0 the lift is already 0. */}
+							{keyboardShown ? (
+								<Animated2.View
 									pointerEvents="none"
 									testID={SURFACE.sheetKeyboardSpacer}
-									style={{ height: displayedLift }}
+									style={spacerStyle}
 								/>
 							) : null}
 						</DirectionView>

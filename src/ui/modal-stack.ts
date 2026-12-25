@@ -305,6 +305,25 @@ export function modalStackDepth(): number {
 	return open.length;
 }
 
+/**
+ * How many OTHER modals are open besides the one holding `scope`.
+ *
+ * WHY (`useModalExit`'s render-phase decision). A closing modal's own stack
+ * registration leaves in its passive-effect cleanup, AFTER the close render. Counting
+ * raw `modalStackDepth()` during that render would count the closing modal itself
+ * (`1` for a standalone sheet) and skip every animated exit. Entries store the
+ * scope holder they were opened with, so comparing identity excludes self before
+ * and after that cleanup.
+ */
+export function otherModalCount(scope: ModalScope | null): number {
+	if (scope === null) return open.length;
+	let count = 0;
+	for (const entry of open) {
+		if (entry.handle.scope !== scope) count += 1;
+	}
+	return count;
+}
+
 /** Subscribe to mount/unmount. Returns the unsubscribe. */
 export function subscribeToModalStack(onChange: () => void): () => void {
 	listeners.add(onChange);

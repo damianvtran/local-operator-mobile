@@ -6,12 +6,11 @@
  * actions sheet defers "Reply in thread" to `onDismiss` so the pushed thread's
  * composer is not robbed of focus by the closing sheet's focus trap. Its unit
  * test mocked `Sheet` and called `onDismiss` by hand, so it could not see that
- * the kit's web `onDismiss` fired at the START of the exit animation: for the
- * one commit before `useModalExit` sets `exiting`, RNW's Modal is handed
- * `visible=false`, and with `animationType="none"` `ModalAnimation` reports a
- * dismissal at once, although the next commit shows it again and the surface
- * stays mounted for the whole exit (hosted web export: navigation ~20 ms after
- * the tap, sheet out of the DOM at ~130 ms, composer focus lost 10 of 10).
+ * the kit's web `onDismiss` once fired at the START of the exit animation. Root
+ * cause (the one-commit `visible=false` before `useModalExit` set `exiting` in a
+ * passive effect) is fixed in `useModalExit` itself; these cases keep guarding
+ * that web `onDismiss` lands only after the surface has left, for animated and
+ * skipped exits alike.
  *
  * WHAT IS REAL AND WHAT IS NOT. `Sheet`, `useModalExit`, the modal stack, the
  * dismissal ledger and RNW's `ModalAnimation` (the component that decides when
@@ -38,6 +37,12 @@ vi.mock("react-native-gesture-handler", async () => {
 		"@/testing/native-gesture-mocks"
 	);
 	return gestureHandlerModuleMock();
+});
+vi.mock("react-native-keyboard-controller", async () => {
+	const { keyboardControllerModuleMock } = await import(
+		"@/testing/native-gesture-mocks"
+	);
+	return keyboardControllerModuleMock();
 });
 
 const rec = vi.hoisted(() => ({

@@ -705,16 +705,23 @@ export const ModelSheet = memo(function ModelSheet({
 	const searchable =
 		modelLocked === null && models.length > MODEL_SEARCH_THRESHOLD;
 
-	const onPickRef = useRef(onPickModel);
-	onPickRef.current = onPickModel;
-	const pick = useCallback((model: ModelEntry) => {
-		onPickRef.current(model);
-	}, []);
 	const onCloseRef = useRef(onClose);
 	onCloseRef.current = onClose;
 	const close = useCallback(() => {
 		onCloseRef.current();
 	}, []);
+	const onPickRef = useRef(onPickModel);
+	onPickRef.current = onPickModel;
+	/* Close and commit in ONE press (one batched commit): the sheet never floats
+	 *  open waiting on a relay switch; `close` is `[]`-memoised so row callbacks
+	 *  stay stable. Refusals reach the host's composer error line. */
+	const pick = useCallback(
+		(model: ModelEntry) => {
+			close();
+			onPickRef.current(model);
+		},
+		[close],
+	);
 	/* The search clears after the exit, not in the close commit: doing it while
 	 * the virtualised list is still on screen rebuilt it unfiltered (all rows
 	 * beneath a closing surface) for the one frame the reader can still see. */
@@ -1019,8 +1026,17 @@ export const SessionRunSettingsSheet = memo(function SessionRunSettingsSheet({
 	const onPickEffortRef = useRef(onPickEffort);
 	onPickEffortRef.current = onPickEffort;
 	const pickEffort = useCallback((rung: string) => {
+		/* Close in the same press as the pick, like `ModelSheet`'s model rows. */
+		onCloseRef.current();
 		onPickEffortRef.current(rung);
 	}, []);
+	/* Freeze the drawn rung selection through exit, like `ModelSheet`'s roster
+	 * freeze: `visible` is already false on the close commit, so the ref keeps
+	 * the pre-pick rung while `selectedEffort` moves under the closing sheet;
+	 * reopening refreshes it on the `visible === true` render. */
+	const frozenEffortRef = useRef(selectedEffort);
+	if (visible) frozenEffortRef.current = selectedEffort;
+	const drawnEffort = visible ? selectedEffort : frozenEffortRef.current;
 
 	const effortNode =
 		effort.kind === "hidden" ? null : effort.kind === "locked" ? (
@@ -1035,7 +1051,7 @@ export const SessionRunSettingsSheet = memo(function SessionRunSettingsSheet({
 						 *  daemon's `xhigh` (design round 2, D2). */
 						label={effortLabel(rung)}
 						compact
-						selected={rung === selectedEffort}
+						selected={rung === drawnEffort}
 						onPress={() => pickEffort(rung)}
 					/>
 				))}

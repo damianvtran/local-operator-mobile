@@ -1,15 +1,14 @@
 /**
  * The keyboard frame ACROSS A CLOSE, through the REAL `useModalExit`.
  *
- * A pick closes with its own keyboard up, so the sheet calls `Keyboard.dismiss`
- * and keeps the frame subscription through the exit: the OS hide frame drives
- * the lift on its curve and duration, while the pre-close keyboard snapshot
- * keeps the cap, inset and chrome frozen (review R1-m1: the surface must not
- * fall down behind the still-open keyboard). A borrowed keyboard or no keyboard
- * still stops listening at `visible=false` and keeps the frozen frame through
- * the exit. The final clear rides `useModalExit`'s `onHidden` — its one reliable
- * "the Modal let go" moment. This file drives that hook for real
- * (sheet-keyboard.test.tsx mocks it, so it cannot see this bug).
+ * Variant: closing dismisses an owned keyboard in `useLayoutEffect` on the
+ * close edge, unsubscribes the keyboard store for the exit (zero keyboard work
+ * and frozen lift during exit), and `useModalExit` holds `Modal` `visible=true`
+ * continuously and flips it `false` ONCE at exit end (no `false → true` blip).
+ * Lift resets at `onHidden` and the caller's `onHidden` runs once at that moment.
+ * Baseline (`PANEL_BENCH_BASELINE=1`) measured the old subscription-through-exit
+ * withdrawal and passive-effect `exiting`. Runs in `panel-latency-ab.ts` against
+ * `git archive <base> src`, so imports from `@/` must exist on both arms.
  */
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -29,6 +28,15 @@ vi.mock("react-native-gesture-handler", async () => {
 	);
 	return gestureHandlerModuleMock();
 });
+/* Self-contained (no `@/` import) so baseline and variant arms load the exact
+ *  same mock regardless of which `src` tree `@` aliases. */
+vi.mock("react-native-keyboard-controller", () => ({
+	__esModule: true,
+	KeyboardProvider: ({ children }: { children?: ReactNode }) =>
+		children ?? null,
+	useKeyboardHandler: () => {},
+	useGenericKeyboardHandler: () => {},
+}));
 
 const WINDOW = { width: 390, height: 844 };
 const INSETS = { top: 47, bottom: 34, left: 0, right: 0 };
@@ -55,6 +63,8 @@ const host = vi.hoisted(() => ({
 		duration: number;
 		update: { duration: number; type: string };
 	}[],
+	/** Committed changes of the `Modal` `visible` prop (`true` at open, …). */
+	modalEdges: [] as boolean[],
 }));
 
 /** #216's keyboard store, controllable. */
@@ -156,8 +166,17 @@ vi.mock("react-native", async () => {
 				host.dismissed += 1;
 			},
 		},
-		Modal: (p: { visible: boolean; children?: ReactNode }) =>
-			p.visible ? React.createElement(React.Fragment, null, p.children) : null,
+		Modal: (p: { visible: boolean; children?: ReactNode }) => {
+			const last = React.useRef<boolean | null>(null);
+			React.useLayoutEffect(() => {
+				if (last.current === p.visible) return;
+				last.current = p.visible;
+				host.modalEdges.push(p.visible);
+			}, [p.visible]);
+			return p.visible
+				? React.createElement(React.Fragment, null, p.children)
+				: null;
+		},
 		Platform: {
 			OS: "ios",
 			select: (o: Record<string, unknown>) => o.ios ?? o.default,
@@ -241,6 +260,7 @@ beforeEach(() => {
 	host.dismissedWhileListening = -1;
 	host.timingDurations = [];
 	host.layoutAnimations = [];
+	host.modalEdges = [];
 	store.current = store.hidden;
 	store.listeners.clear();
 	dom = installDomShim();
@@ -268,40 +288,49 @@ const render = async (visible: boolean, onHidden?: () => void) => {
 };
 const spacer = () => host.nodes.get(SURFACE.sheetKeyboardSpacer);
 
+const modalFalseBlips = (edges: boolean[]): number => {
+	let blips = 0;
+	for (let i = 0; i < edges.length; i += 1) {
+		if (edges[i] === false && edges.slice(i + 1).includes(true)) blips += 1;
+	}
+	return blips;
+};
+
 describe("Sheet: the keyboard frame through a close (real useModalExit)", () => {
-	it("keeps the pre-close frame through an exit with no withdrawal frame", async () => {
+	it("keeps lift frozen through an exit with no withdrawal frame and clears it at onHidden", async () => {
 		const onHidden = vi.fn();
 		await render(true, onHidden);
 		await act(async () =>
 			store.emit({ visible: true, overlap: 336, duration: 250 }),
 		);
 		expect(spacer()).toBeDefined();
+		const frozenStyle = JSON.stringify(spacer()?.props.style);
 
 		await render(false, onHidden);
-		/* The close commit: useModalExit's effect has not set `exiting` yet. The
-		 * frame must survive it (the old `visible || exiting` clear dropped it
-		 * right here). */
+		/* Exit is running: Modal stays shown, lift stays frozen, caller's
+		 *  onHidden has not fired. */
 		expect(spacer()).toBeDefined();
 		expect(onHidden).not.toHaveBeenCalled();
-
-		/* The exit animation is still running: still frozen. */
+		expect(host.exitDone).not.toBeNull();
 		await act(async () => undefined);
 		expect(spacer()).toBeDefined();
+		expect(JSON.stringify(spacer()?.props.style)).toBe(frozenStyle);
 		expect(onHidden).not.toHaveBeenCalled();
+		if (!baseline) {
+			expect(store.listeners.size).toBe(0);
+			expect(host.modalEdges).toEqual([true]);
+		}
 
-		/* Let the modal really go: its `onHidden` is the clear — and the caller's
-		 * own onHidden is still called, once, at that same moment (the wrapper
-		 * must not swallow it). */
-		expect(host.exitDone).not.toBeNull();
+		/* Let the modal really go: `onHidden` drops the lift and forwards the
+		 *  caller's own onHidden ONCE, after `Modal` went `visible=false`. */
 		await act(async () => host.exitDone?.());
 		expect(spacer()).toBeUndefined();
 		expect(store.listeners.size).toBe(0);
 		expect(onHidden).toHaveBeenCalledTimes(1);
+		if (!baseline) expect(host.modalEdges).toEqual([true, false]);
 	});
 
 	it("does not act after the sheet unmounts mid-exit", async () => {
-		/* Observable facts, not a React warning string: React 19 no longer emits
-		 * the setState-after-unmount warning this test used to grep for. */
 		const onHidden = vi.fn();
 		await render(true, onHidden);
 		await act(async () =>
@@ -310,12 +339,10 @@ describe("Sheet: the keyboard frame through a close (real useModalExit)", () => 
 		await render(false, onHidden);
 		const done = host.exitDone;
 		expect(done).not.toBeNull();
-		/* The owned keyboard's withdrawal is still driven through this
-		 * subscription until the exit completes. */
-		expect(store.listeners.size).toBe(baseline ? 0 : 1);
+		/* Variant unsubscribes keyboard frames for the exit; baseline kept its
+		 *  owned-keyboard withdrawal subscription alive (1). */
+		expect(store.listeners.size).toBe(baseline ? 1 : 0);
 		await act(async () => root.unmount());
-		/* The unsubscribed exit can still call its completion; nothing may act:
-		 * the caller's onHidden is not invoked, and no listener comes back. */
 		await act(async () => done?.());
 		expect(onHidden).not.toHaveBeenCalled();
 		expect(store.listeners.size).toBe(0);
@@ -325,21 +352,28 @@ describe("Sheet: the keyboard frame through a close (real useModalExit)", () => 
 		root = createRoot(dom.container as Element);
 	});
 
-	it("starts the keyboard hide with the close and keeps following its withdrawal", async () => {
+	it("starts the keyboard hide on the close edge and stops listening during exit", async () => {
 		await render(true);
 		await act(async () =>
 			store.emit({ visible: true, overlap: 336, duration: 250 }),
 		);
 		expect(host.dismissed).toBe(0);
+		host.timingDurations = [];
 
 		await render(false);
-		/* useModalExit still owns the Modal for the exit. The keyboard need not
-		 * wait for it: put it down with the close so both transitions overlap. */
 		expect(host.dismissed).toBe(1);
-		/* ...and stay subscribed so the OS's hide frame can drive the surface. */
-		expect(host.dismissedWhileListening).toBe(baseline ? 0 : 1);
-		expect(store.listeners.size).toBe(baseline ? 0 : 1);
+		/* `Keyboard.dismiss()` fires while the close is starting, not after exit. */
+		expect(host.dismissedWhileListening).toBeGreaterThan(0);
 		expect(host.exitDone).not.toBeNull();
+		if (!baseline) {
+			/* Variant dismisses in useLayoutEffect (still listening then) and
+			 *  unsubscribes for the exit — zero keyboard store work during exit. */
+			expect(host.dismissedWhileListening).toBe(1);
+			expect(store.listeners.size).toBe(0);
+			expect(host.timingDurations).toEqual([180, 180]);
+		} else {
+			expect(store.listeners.size).toBe(1);
+		}
 
 		await act(async () => host.exitDone?.());
 		expect(host.dismissed).toBe(1);
@@ -354,11 +388,18 @@ describe("Sheet: the keyboard frame through a close (real useModalExit)", () => 
 		await render(false);
 		expect(host.dismissed).toBe(0);
 		expect(store.listeners.size).toBe(0);
-		expect(host.timingDurations).toEqual([120, 120]);
+		if (!baseline) {
+			expect(host.timingDurations).toEqual([180, 180]);
+			expect(host.modalEdges).toEqual([true]);
+			await act(async () => host.exitDone?.());
+			expect(host.modalEdges).toEqual([true, false]);
+		} else {
+			expect(host.timingDurations).toEqual([120, 120]);
+		}
 		expect(host.exitDone).not.toBeNull();
 	});
 
-	it("rides the OS keyboard withdrawal on its own curve and lands with it", async () => {
+	it("closes with one native Modal edge and zero keyboard layout animations (A/B)", async () => {
 		await render(true);
 		await act(async () =>
 			store.emit({ visible: true, overlap: 336, duration: 250 }),
@@ -371,54 +412,42 @@ describe("Sheet: the keyboard frame through a close (real useModalExit)", () => 
 
 		await render(false);
 		const exitDuration = host.timingDurations[0] ?? 0;
+		const listenersDuringExit = store.listeners.size;
 		if (!baseline) {
-			/* The exit is the keyboard's length, not the generic 120 ms close. */
-			expect(host.timingDurations).toEqual([250, 250]);
+			/* Token 180 ms `duration.base` slide, pure transform/opacity, frozen lift. */
+			expect(host.timingDurations).toEqual([180, 180]);
 			expect(host.layoutAnimations).toEqual([]);
 			expect(spacer()?.props.style).toEqual({ height: 336 });
+			expect(host.modalEdges).toEqual([true]);
 		}
 
-		/* iOS's hide `willChangeFrame`: overlap 0, visible still true. The lift
-		 * follows the OS frame on its curve and over its duration. */
+		/* Store frames during exit must not relayout an exiting variant sheet. */
 		await act(async () =>
 			store.emit({ visible: true, overlap: 0, duration: 250 }),
 		);
-		const liftAfterWithdrawal = (
-			spacer()?.props.style as { height?: number } | undefined
-		)?.height;
-		const withdrawalLayouts = host.layoutAnimations.length;
-		const withdrawalDuration = host.layoutAnimations[0]?.duration ?? 0;
-		report("sheet.keyboard-withdraw", {
-			exitDuration,
-			withdrawalLayouts,
-			withdrawalDuration,
-			liftAfterWithdrawal: liftAfterWithdrawal ?? -1,
-		});
-		if (!baseline) {
-			expect(spacer()?.props.style).toEqual({ height: 0 });
-			expect(host.layoutAnimations).toEqual([
-				{ duration: 250, update: { duration: 250, type: "keyboard" } },
-			]);
-			/* The cap, inset and chrome stay on the pre-close snapshot: only the
-			 * spacer travelled, so the surface did not grow while leaving. */
-			expect(
-				JSON.stringify(host.nodes.get(SURFACE.sheetBody)?.props.style),
-			).toBe(bodyBefore);
-		}
-
-		/* didHide is not a second layout or a second animation: the hide frame
-		 * already landed the lift, and the exit's own completion clears. */
 		await act(async () => store.emit(store.hidden));
+		const layoutCount = host.layoutAnimations.length;
+		const layoutDuration = host.layoutAnimations[0]?.update.duration ?? 0;
 		if (!baseline) {
-			expect(host.layoutAnimations).toHaveLength(1);
+			expect(spacer()?.props.style).toEqual({ height: 336 });
+			expect(host.layoutAnimations).toEqual([]);
 			expect(
 				JSON.stringify(host.nodes.get(SURFACE.sheetBody)?.props.style),
 			).toBe(bodyBefore);
-			expect(host.timingDurations).toEqual([250, 250]);
+			expect(host.timingDurations).toEqual([180, 180]);
 		}
 
 		await act(async () => host.exitDone?.());
 		expect(spacer()).toBeUndefined();
 		expect(store.listeners.size).toBe(0);
+		if (!baseline) expect(host.modalEdges).toEqual([true, false]);
+		report("sheet.keyboard-withdraw", {
+			exitDuration,
+			layoutAnimations: layoutCount,
+			layoutDuration,
+			listenersDuringExit,
+			modalFalseBlips: modalFalseBlips(host.modalEdges),
+		});
+		if (!baseline) expect(modalFalseBlips(host.modalEdges)).toBe(0);
 	});
 });
