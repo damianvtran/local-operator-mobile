@@ -62,11 +62,6 @@ const operatorChallengeSchema = z.looseObject({
 	request_id: z.string(),
 });
 
-const claimPairingSchema = z.looseObject({
-	ok: z.literal(true),
-	device_id: z.string().regex(/^[0-9a-f]{32}$/i),
-});
-
 const pairingStatusSchema = z.looseObject({
 	paired: z.boolean(),
 	device_id: z.string().regex(/^[0-9a-f]{32}$/i),
@@ -80,8 +75,110 @@ const pairingStatusSchema = z.looseObject({
 });
 
 export type OperatorChallenge = z.infer<typeof operatorChallengeSchema>;
-export type ClaimPairingResponse = z.infer<typeof claimPairingSchema>;
 export type PairingStatus = z.infer<typeof pairingStatusSchema>;
+
+/** Terminal-free pairing (design v2 §2.2): availability → claim → reveal/file
+ * → poll → certificate. Routes and shapes mirror the PWA's api.ts. */
+const pairAvailabilitySchema = z.looseObject({
+	available: z.boolean(),
+	reason: z.string(),
+});
+
+export type PairAvailability = z.infer<typeof pairAvailabilitySchema>;
+
+const pairClaimResponseSchema = z.looseObject({
+	nd: z.string().min(1),
+	computer_id_pub: z.string().min(1),
+	anchor: z.unknown().optional(),
+	expires_at: z.number().optional(),
+});
+
+export type PairClaimResponse = z.infer<typeof pairClaimResponseSchema>;
+
+const pairRecordSchema = z.looseObject({
+	approval_id: z.string().min(1),
+	request_id: z.string().min(1),
+	state: z.string(),
+	expires_at: z.number().optional(),
+	device: z.looseObject({ device_id: z.string().optional() }).optional(),
+	what: z
+		.looseObject({
+			pair_phone: z
+				.looseObject({
+					via: z
+						.looseObject({
+							route: z.string().optional(),
+							account: z.string().optional(),
+							attested: z.string().optional(),
+						})
+						.optional(),
+					computer_id_pub: z.string().optional(),
+				})
+				.optional(),
+		})
+		.optional(),
+});
+
+export type PairRecord = z.infer<typeof pairRecordSchema>;
+
+export type PairPlatform = "ios" | "android" | "web";
+
+export interface PairFilingInput {
+	request_id: string;
+	spki: string;
+	commit: string;
+	np: string;
+	name: string;
+	platform: PairPlatform;
+}
+
+const pairRefusalSchema = z.looseObject({
+	error: z.string().optional(),
+	code: z.string().optional(),
+	same_key: z.boolean().optional(),
+	request_id: z.string().optional(),
+	retry_after_s: z.number().optional(),
+});
+
+export interface PairFilingRefusal {
+	status: number;
+	code?: string;
+	sameKey?: boolean;
+	requestId?: string;
+	retryAfterS?: number;
+	message?: string;
+}
+
+export type PairFileResult =
+	| { ok: true; record: PairRecord }
+	| { ok: false; refusal: PairFilingRefusal };
+
+const pairRequestStatusSchema = z.looseObject({
+	state: z.string(),
+	reason: z.string(),
+	mode: z.enum(["confirm", "code"]).optional(),
+	device_id: z.string().optional(),
+	expires_at: z.number().optional(),
+});
+
+export type PairRequestStatus = z.infer<typeof pairRequestStatusSchema>;
+
+const pairWithdrawResponseSchema = z.looseObject({ state: z.string() });
+
+export type PairWithdrawResult =
+	| { ok: true; state: string }
+	| { ok: false; status: number; code?: string };
+
+function looseJsonObject(text: string): Record<string, unknown> | null {
+	try {
+		const value: unknown = JSON.parse(text);
+		return typeof value === "object" && value !== null && !Array.isArray(value)
+			? (value as Record<string, unknown>)
+			: null;
+	} catch {
+		return null;
+	}
+}
 
 /** Pairing routes predate the generated contract slice, so validate their JSON
  * locally at the same transport boundary instead of weakening it to `any`. */
@@ -2120,25 +2217,132 @@ export class RelayEndpoints {
 		return answer;
 	}
 
-	/** Claim a code with only the device's public point. The private key has no
-	 * field in this request and never leaves the hardware key store. */
-	async claimPairing(input: {
-		code: string;
-		spki: string;
-		name: string;
-	}): Promise<ClaimPairingResponse> {
+	/** Whether this computer can take a phone pairing request right now. A 404
+	 * is a daemon from before terminal-free pairing: do not offer the flow. */
+	async pairAvailability(): Promise<PairAvailability> {
 		const result = await this.http.raw({
-			method: "POST",
-			path: "/api/pair",
-			body: input,
+			method: "GET",
+			path: "/api/pair/availability",
+			etag: false,
+			coalesce: false,
+			accept: [404],
 		});
+		if (result.status === 404)
+			return { available: false, reason: "unsupported" };
 		return parseRouteJson(
-			claimPairingSchema,
+			pairAvailabilitySchema,
 			result.text,
-			"POST /api/pair",
+			"GET /api/pair/availability",
 			result.status,
 			result.headers.headerNames,
 		);
+	}
+
+	/** Step 1 (claim): the phone's public point plus `commit = sha256(np)`. The
+	 * computer answers with ITS nonce before the phone reveals its own. */
+	async pairRequestClaim(input: {
+		spki: string;
+		commit: string;
+	}): Promise<PairClaimResponse> {
+		const result = await this.http.raw({
+			method: "POST",
+			path: "/api/pair/request",
+			body: input,
+		});
+		return parseRouteJson(
+			pairClaimResponseSchema,
+			result.text,
+			"POST /api/pair/request (claim)",
+			result.status,
+			result.headers.headerNames,
+		);
+	}
+
+	/** Step 2 (reveal + file). Refusals the flow acts on (pending, rate limit,
+	 * revoked, unavailable) are accepted statuses whose extras are parsed here;
+	 * every other failure stays a classified RelayError from the transport. */
+	async pairRequestFile(input: PairFilingInput): Promise<PairFileResult> {
+		const result = await this.http.raw({
+			method: "POST",
+			path: "/api/pair/request",
+			body: input,
+			accept: [409, 422, 429],
+		});
+		if (result.status >= 400) {
+			const parsed = pairRefusalSchema.safeParse(looseJsonObject(result.text));
+			const body = parsed.success ? parsed.data : {};
+			const refusal: PairFilingRefusal = { status: result.status };
+			if (body.code !== undefined) refusal.code = body.code;
+			if (body.same_key !== undefined) refusal.sameKey = body.same_key;
+			if (body.request_id !== undefined) refusal.requestId = body.request_id;
+			if (body.retry_after_s !== undefined)
+				refusal.retryAfterS = body.retry_after_s;
+			if (body.error !== undefined) refusal.message = body.error;
+			return { ok: false, refusal };
+		}
+		return {
+			ok: true,
+			record: parseRouteJson(
+				pairRecordSchema,
+				result.text,
+				"POST /api/pair/request (file)",
+				result.status,
+				result.headers.headerNames,
+			),
+		};
+	}
+
+	/** Poll the filed request. A 404 is a request the computer no longer holds:
+	 * the phone reads it as expired, like the PWA's `pollStatus`. */
+	async pairRequestStatus(requestId: string): Promise<PairRequestStatus> {
+		const path = `/api/pair/request/${encodeURIComponent(requestId)}`;
+		const result = await this.http.raw({
+			method: "GET",
+			path,
+			etag: false,
+			coalesce: false,
+			accept: [404],
+		});
+		if (result.status === 404) return { state: "expired", reason: "expired" };
+		return parseRouteJson(
+			pairRequestStatusSchema,
+			result.text,
+			`GET ${path}`,
+			result.status,
+			result.headers.headerNames,
+		);
+	}
+
+	/** Cancel the phone's own request; `sig` is hex DER over
+	 * `"lop-pair-withdraw-v1" ‖ request_id` signed by the device key. */
+	async pairWithdraw(
+		requestId: string,
+		sig: string,
+	): Promise<PairWithdrawResult> {
+		const path = `/api/pair/request/${encodeURIComponent(requestId)}/withdraw`;
+		const result = await this.http.raw({
+			method: "POST",
+			path,
+			body: { sig },
+			accept: [404, 409],
+		});
+		if (result.status >= 400) {
+			const parsed = pairRefusalSchema.safeParse(looseJsonObject(result.text));
+			const code = parsed.success ? parsed.data.code : undefined;
+			return code === undefined
+				? { ok: false, status: result.status }
+				: { ok: false, status: result.status, code };
+		}
+		return {
+			ok: true,
+			state: parseRouteJson(
+				pairWithdrawResponseSchema,
+				result.text,
+				`POST ${path}`,
+				result.status,
+				result.headers.headerNames,
+			).state,
+		};
 	}
 
 	/** Read pairing state without ETag reuse: authority readiness and certificate

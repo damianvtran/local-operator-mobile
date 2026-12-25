@@ -13,43 +13,35 @@
 	},
 	"mobile.operator_pairing.intro": {
 		"role": "help",
-		"note": "Pairing explanation. lop pair is a technical command and stays untranslated. The private key is generated and kept in hardware; never imply it is uploaded or stored in SecureStore."
-	},
-	"mobile.operator_pairing.command_label": {
-		"role": "heading",
-		"note": "Label above the lop pair command block. Refers to the terminal on the computer running the sessions."
-	},
-	"mobile.operator_pairing.command_note": {
-		"role": "help",
-		"note": "Explains that the operator must approve the phone's request on the computer after Claim. Claiming alone does not grant authority."
-	},
-	"mobile.operator_pairing.code_label": {
-		"role": "heading",
-		"note": "Visible and accessible label for the pairing code field. No final full stop."
-	},
-	"mobile.operator_pairing.code_placeholder": {
-		"role": "help",
-		"note": "Hint inside the empty code field. lop pair is the exact computer command and stays untranslated. Pasting is allowed."
-	},
-	"mobile.operator_pairing.name_label": {
-		"role": "heading",
-		"note": "Visible and accessible label for the optional public device name sent to the computer. No final full stop."
-	},
-	"mobile.operator_pairing.name_placeholder": {
-		"role": "help",
-		"note": "Hint for the empty device name field; also conveys the fallback name. It names this phone, not the computer."
+		"note": "Pairing explanation for terminal-free pairing. The phone files a request over its relay connection; the person confirms on the computer with the computer’s own password. No terminal command or typed code is required."
 	},
 	"mobile.operator_pairing.default_name": {
 		"role": "meta",
 		"note": "Fallback public device name when the reader leaves the name blank, and fallback name in the ready sentence. Refers to this phone."
 	},
-	"mobile.operator_pairing.claim": {
+	"mobile.operator_pairing.pair_phone": {
 		"role": "button",
-		"note": "Submits the code and public key to create a pending pairing request. Does not mean the computer has approved it yet."
+		"note": "Primary button that starts the pairing request (availability → claim → file). No code is typed."
 	},
-	"mobile.operator_pairing.check_status": {
+	"mobile.operator_pairing.checking": {
+		"role": "status",
+		"note": "Shown while the phone asks the computer whether it can approve phones."
+	},
+	"mobile.operator_pairing.unavailable_body": {
+		"role": "help",
+		"note": "The computer cannot take a phone pairing request yet (phone approvals are off or no operator authority). Explains how to turn it on there."
+	},
+	"mobile.operator_pairing.computer_unsupported": {
+		"role": "help",
+		"note": "A pre-terminal-free computer (404 on availability) is too old to pair phones from here; tells the person to update it."
+	},
+	"mobile.operator_pairing.retry": {
 		"role": "button",
-		"note": "Manual recovery action that re-reads pairing status. Preserve the English title-case style of this label across translations unless the locale has a strong convention otherwise."
+		"note": "Retry the pairing step that failed."
+	},
+	"mobile.operator_pairing.filing": {
+		"role": "status",
+		"note": "Polite status while the filing POST is in flight."
 	},
 	"mobile.operator_pairing.hydrating": {
 		"role": "status",
@@ -67,13 +59,117 @@
 		"role": "help",
 		"note": "Explanation for web, simulators and unsupported hardware. Do not offer an exportable JavaScript or SecureStore private-key fallback."
 	},
-	"mobile.operator_pairing.claiming_status": {
-		"role": "status",
-		"note": "Polite status while the claim POST is in flight."
+	"mobile.operator_pairing.waiting_title": {
+		"role": "heading",
+		"note": "Waiting on the computer: tells the person to open Local Operator there, where the pairing request appears."
 	},
-	"mobile.operator_pairing.pending_status": {
+	"mobile.operator_pairing.sas_aria": {
+		"role": "meta",
+		"note": "Accessible label for the six-digit code shown on screen. {digits} is the digits separated by spaces so a screen reader reads each digit."
+	},
+	"mobile.operator_pairing.waiting_confirm_body": {
+		"role": "help",
+		"note": "Confirm mode: the computer shows the same six digits; the person compares them and approves on the computer."
+	},
+	"mobile.operator_pairing.waiting_code_body": {
+		"role": "help",
+		"note": "Code mode: the computer asks the person to type the six digits shown on this phone."
+	},
+	"mobile.operator_pairing.waiting_password": {
+		"role": "help",
+		"note": "After approving the phone, the computer asks for its own password. Not the Radient password."
+	},
+	"mobile.operator_pairing.waiting_expires": {
+		"role": "meta",
+		"note": "Countdown for the open request. {countdown} is minutes:seconds, e.g. 4:59, kept as one token; hidden while the computer is confirming."
+	},
+	"mobile.operator_pairing.waiting_not_seen": {
+		"role": "help",
+		"note": "Hint after a minute on the waiting screen when the computer shows no pairing request."
+	},
+	"mobile.operator_pairing.signing": {
 		"role": "status",
-		"note": "The phone has claimed a code and waits for the operator's separate approval on the computer."
+		"note": "The computer is confirming the request and asks for its password there; shown instead of the countdown while confirming."
+	},
+	"mobile.operator_pairing.failed_retryable": {
+		"role": "status",
+		"note": "The computer-side confirmation was cancelled; the person can try again on the computer."
+	},
+	"mobile.operator_pairing.cancel": {
+		"role": "button",
+		"note": "Cancel this phone’s pairing request (signed withdrawal)."
+	},
+	"mobile.operator_pairing.withdraw_in_progress": {
+		"role": "status",
+		"note": "Cancel was refused because the computer is already confirming the request; the person must finish or cancel it on the computer."
+	},
+	"mobile.operator_pairing.withdraw_failed": {
+		"role": "status",
+		"note": "Cancel failed and the request is still open; try again."
+	},
+	"mobile.operator_pairing.denied": {
+		"role": "status",
+		"note": "The computer denied the pairing request. Nothing was approved."
+	},
+	"mobile.operator_pairing.expired": {
+		"role": "status",
+		"note": "The pairing request timed out before the computer approved it."
+	},
+	"mobile.operator_pairing.strikes_exhausted": {
+		"role": "status",
+		"note": "The code was typed wrong three times on the computer; the request closed. Pair again for a new request."
+	},
+	"mobile.operator_pairing.withdrawn": {
+		"role": "status",
+		"note": "The phone’s pairing request was cancelled."
+	},
+	"mobile.operator_pairing.busy_same": {
+		"role": "status",
+		"note": "An earlier request from this same phone is still open on the computer."
+	},
+	"mobile.operator_pairing.busy_resume": {
+		"role": "button",
+		"note": "Continue the earlier pending request this phone saved instead of filing another."
+	},
+	"mobile.operator_pairing.busy_cancel_earlier": {
+		"role": "button",
+		"note": "Withdraw the earlier request from this phone, then file a fresh one."
+	},
+	"mobile.operator_pairing.busy_other": {
+		"role": "help",
+		"note": "Another phone’s pairing request is already open on the computer; deny it there to start over."
+	},
+	"mobile.operator_pairing.rate_limited": {
+		"role": "status",
+		"note": "Too many filing requests. {countdown} is minutes:seconds, e.g. 1:30, kept as one token."
+	},
+	"mobile.operator_pairing.rate_limited_later": {
+		"role": "status",
+		"note": "Too many filing requests and the refusal carried no usable wait: wait a little, then try again."
+	},
+	"mobile.operator_pairing.rate_limited_over": {
+		"role": "status",
+		"note": "The rate-limit wait is over; Try again is enabled now."
+	},
+	"mobile.operator_pairing.revoked": {
+		"role": "status",
+		"note": "This phone was removed from the computer. A fresh pairing request needs a new approval there."
+	},
+	"mobile.operator_pairing.pair_again": {
+		"role": "button",
+		"note": "Starts a new pairing request after an ended, denied, expired or revoked request."
+	},
+	"mobile.operator_pairing.error_refused": {
+		"role": "status",
+		"note": "The computer answered with a refusal the flow does not model as its own step. Try again or update the computer."
+	},
+	"mobile.operator_pairing.error_code": {
+		"role": "meta",
+		"note": "Small support line under a refusal: {code} is a technical identifier such as approval_invalid or 500; keep it untranslated."
+	},
+	"mobile.operator_pairing.network_error": {
+		"role": "status",
+		"note": "No answer from the computer at all; check the connection and try again."
 	},
 	"mobile.operator_pairing.ready_status": {
 		"role": "status",
@@ -91,6 +187,10 @@
 		"role": "help",
 		"note": "Recovery copy for a saved pairing that cannot yet approve. Check Status is the exact button label mobile.operator_pairing.check_status."
 	},
+	"mobile.operator_pairing.check_status": {
+		"role": "button",
+		"note": "Manual recovery action that re-reads pairing status. Preserve the English title-case style of this label across translations unless the locale has a strong convention otherwise."
+	},
 	"mobile.operator_pairing.pending_pair_hint": {
 		"role": "help",
 		"note": "Shown beside Pair on the existing pending approval card. Explicitly says returning does not automatically approve; the operator must review again."
@@ -103,20 +203,8 @@
 		"role": "status",
 		"note": "The saved public record and hardware key are missing or do not match. Claiming a new code is the recovery; never suggest exporting a private key."
 	},
-	"mobile.operator_pairing.deadline_error": {
-		"role": "status",
-		"note": "Automatic polling stopped at its ten-minute deadline. Manual Check Status remains available; do not say pairing can never recover."
-	},
 	"mobile.operator_pairing.no_relay_error": {
 		"role": "status",
 		"note": "Claim was attempted without a connected computer/relay."
-	},
-	"mobile.operator_pairing.claim_error": {
-		"role": "status",
-		"note": "Fallback for a definite claim refusal or a failure before a claim was persisted. Relay-provided displayable copy may replace this."
-	},
-	"mobile.operator_pairing.claim_unknown": {
-		"role": "status",
-		"note": "Used after an ambiguous claim POST. The app checked status rather than blindly POSTing again. Check Status is the exact button label mobile.operator_pairing.check_status."
 	}
 }

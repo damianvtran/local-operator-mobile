@@ -12,6 +12,7 @@ export interface HardwareKeyAdapter {
 	generateKey(keyId: string): Promise<HardwarePublicKey>;
 	getPublicKey(keyId: string): Promise<HardwarePublicKey>;
 	sign(keyId: string, data: DeviceBytes): Promise<DeviceBytes>;
+	deleteKey?(keyId: string): Promise<void>;
 	isHardwareBackedAvailable(): Promise<boolean>;
 }
 
@@ -57,4 +58,11 @@ export async function loadOrCreateDevicePoint(
 		if (errorCode(cause) !== "KEY_ALREADY_EXISTS") throw cause;
 		return existingDevicePoint(adapter);
 	}
+}
+
+/** Delete the hardware key so a revoked phone can pair again under a fresh key. */
+export async function forgetDeviceKey(
+	adapter: HardwareKeyAdapter,
+): Promise<void> {
+	await adapter.deleteKey?.(DEVICE_KEY_ALIAS);
 }

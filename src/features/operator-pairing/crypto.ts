@@ -212,3 +212,23 @@ export function samePoint(a: Uint8Array, b: Uint8Array): boolean {
 		left.every((byte, index) => byte === right[index])
 	);
 }
+
+/** Cryptographically secure random bytes. WebCrypto where the runtime exposes it
+ * (Node tests, web export), expo-crypto on device. Declared as the small surface
+ * used here because the native module is imported lazily. */
+export async function secureRandomBytes(count: number): Promise<Uint8Array> {
+	const web = (globalThis as { crypto?: Crypto }).crypto;
+	if (web && typeof web.getRandomValues === "function") {
+		const out = new Uint8Array(count);
+		web.getRandomValues(out);
+		return out;
+	}
+	const module = (await import("expo-crypto")) as unknown as {
+		getRandomBytesAsync?: (count: number) => Promise<Uint8Array>;
+		getRandomBytes?: (count: number) => Uint8Array;
+	};
+	if (module.getRandomBytesAsync)
+		return await module.getRandomBytesAsync(count);
+	if (module.getRandomBytes) return module.getRandomBytes(count);
+	throw new Error("no source of random bytes on this runtime");
+}

@@ -1,6 +1,6 @@
 import { useIsFocused } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import { useConnection } from "@/features/auth/connection-provider";
 import { type NoParamKey, t } from "@/i18n";
 import { isRelayError } from "@/relay";
@@ -8,40 +8,139 @@ import {
 	type AuthorityEvaluation,
 	applyPairingStatus,
 	evaluateAuthority,
-	PairingMismatchError,
 	type PairingRecord,
 } from "./authority";
-import { deviceIdFor, encodePoint, type uncompressedPoint } from "./crypto";
 import {
 	existingDevicePoint,
 	type HardwareKeyAdapter,
-	loadOrCreateDevicePoint,
 	nativeHardwareKey,
 } from "./hardware";
+import {
+	checkAvailability,
+	completePairing,
+	fileRequest,
+	type PairingEndpoints,
+	PairingRefusalError,
+	pollRequest,
+	STATUS_POLL_MS,
+	sasFor,
+	TERMINAL_REASONS,
+	withdrawRequest,
+} from "./pair-flow";
 import { createPairingPoller, PAIRING_POLL_TIMEOUT_MS } from "./polling";
-import { defaultPairingStorage, type PairingStorage } from "./storage";
+import {
+	defaultPairingStorage,
+	defaultPendingPairStorage,
+	type PairingStorage,
+	type PendingPair,
+	type PendingPairStorage,
+} from "./storage";
 
-export type PairingScreenState = {
-	kind:
-		| "hydrating"
-		| "unpaired"
-		| "unsupported"
-		| "claiming"
-		| "pending"
-		| "ready"
-		| "authority-not-ready";
-	deviceId?: string;
-	name?: string;
-	deadline?: number;
-};
+export type PairingEndedReason = "denied" | "expired" | "withdrawn" | "strikes";
+
+export type PairingScreenState =
+	| { kind: "hydrating" }
+	| { kind: "checking" }
+	| { kind: "unpaired" }
+	| { kind: "unavailable" }
+	| { kind: "unsupported" }
+	| { kind: "computer-unsupported" }
+	| { kind: "filing" }
+	| {
+			kind: "waiting";
+			pending: PendingPair;
+			sas: string;
+			reason: string;
+			since: number;
+	  }
+	| { kind: "ended"; why: PairingEndedReason }
+	| { kind: "ready"; deviceId: string; name?: string; deadline: number }
+	| {
+			kind: "authority-not-ready";
+			deviceId: string;
+			name?: string;
+			deadline: number;
+	  }
+	| { kind: "busy-same"; requestId: string; resumable: boolean }
+	| { kind: "busy-other" }
+	| { kind: "rate-limited"; until: number | null }
+	| { kind: "revoked" }
+	| { kind: "error"; error: ErrorValue; code?: string };
 
 type ErrorValue = { key: NoParamKey } | { detail: string };
-type DeviceBytes = ReturnType<typeof uncompressedPoint>;
+
+const ENDED_BY_REASON: Record<string, PairingEndedReason> = {
+	denied_by_user: "denied",
+	expired: "expired",
+	withdrawn: "withdrawn",
+	strikes_exhausted: "strikes",
+};
 
 const initialState: PairingScreenState = { kind: "hydrating" };
 
-/** Owns pairing hydration, claim recovery and foreground polling. Returning to
- * this screen only hydrates/checks pairing; it never answers an approval. */
+function stateForRecord(
+	record: PairingRecord,
+	evaluation: AuthorityEvaluation,
+): PairingScreenState {
+	if (evaluation.kind === "ready" || evaluation.kind === "authority-not-ready")
+		return {
+			kind: evaluation.kind,
+			deviceId: record.deviceId,
+			deadline: record.deadline,
+			...(record.name === undefined ? {} : { name: record.name }),
+		};
+	if (evaluation.kind === "pending") return { kind: "unpaired" };
+	return { kind: "error", error: { key: "mobile.operator_pairing.key_error" } };
+}
+
+function errorFromFailure(
+	failure: unknown,
+): Extract<PairingScreenState, { kind: "error" }> {
+	if (failure instanceof PairingRefusalError) {
+		const code =
+			failure.code ??
+			(Number.isFinite(failure.status) ? String(failure.status) : undefined);
+		return {
+			kind: "error",
+			error: { key: "mobile.operator_pairing.error_refused" },
+			...(code === undefined ? {} : { code }),
+		};
+	}
+	if (isRelayError(failure)) {
+		if (failure.status === undefined)
+			return {
+				kind: "error",
+				error: { key: "mobile.operator_pairing.network_error" },
+			};
+		const code = failure.code ?? String(failure.status);
+		return {
+			kind: "error",
+			error: { key: "mobile.operator_pairing.error_refused" },
+			code,
+		};
+	}
+	return {
+		kind: "error",
+		error: { key: "mobile.operator_pairing.status_error" },
+	};
+}
+
+function deviceName(): string {
+	const model = Platform.OS === "ios" ? "iPhone" : "Phone";
+	return `${model} (${new Date().toISOString().slice(0, 10)})`;
+}
+
+function devicePlatform(): "ios" | "android" | "web" {
+	return Platform.OS === "android"
+		? "android"
+		: Platform.OS === "web"
+			? "web"
+			: "ios";
+}
+
+/** Owns pairing hydration, the terminal-free request flow and its foreground
+ * status polling. Returning to this screen only hydrates/checks pairing; it
+ * never answers an approval. */
 export function useOperatorPairing() {
 	const { relay } = useConnection();
 	const focused = useIsFocused();
@@ -52,14 +151,11 @@ export function useOperatorPairing() {
 	const activeRef = useRef(active);
 	activeRef.current = active;
 	const [state, setState] = useState<PairingScreenState>(initialState);
-	const [code, setCode] = useState("");
-	const [name, setName] = useState("");
-	const [error, setError] = useState<ErrorValue | null>(null);
+	const [cancelNote, setCancelNote] = useState<string | null>(null);
 	const [checking, setChecking] = useState(false);
-	const recordRef = useRef<PairingRecord | null>(null);
 	const operationRef = useRef(0);
-	const statusInFlight = useRef(false);
 	const storageRef = useRef<Promise<PairingStorage> | null>(null);
+	const pendingStorageRef = useRef<Promise<PendingPairStorage> | null>(null);
 	const hardwareRef = useRef<Promise<HardwareKeyAdapter> | null>(null);
 	const pollerRef = useRef<ReturnType<typeof createPairingPoller> | null>(null);
 
@@ -74,96 +170,299 @@ export function useOperatorPairing() {
 		storageRef.current ??= defaultPairingStorage();
 		return storageRef.current;
 	}, []);
+	const getPendingStorage = useCallback(() => {
+		pendingStorageRef.current ??= defaultPendingPairStorage();
+		return pendingStorageRef.current;
+	}, []);
 	const getHardware = useCallback(() => {
 		hardwareRef.current ??= nativeHardwareKey();
 		return hardwareRef.current;
 	}, []);
-	const commitRecord = useCallback((record: PairingRecord | null) => {
-		recordRef.current = record;
-	}, []);
-	const showError = useCallback((failure: unknown, fallback: NoParamKey) => {
-		setError(
-			isRelayError(failure) && failure.displayableMessage
-				? { detail: failure.displayableMessage }
-				: { key: fallback },
-		);
-	}, []);
-	const showEvaluation = useCallback(
-		(record: PairingRecord, evaluation: AuthorityEvaluation) => {
-			const kind = evaluation.kind === "invalid" ? "unpaired" : evaluation.kind;
-			setState((current) =>
-				current.kind === kind &&
-				current.deviceId === record.deviceId &&
-				current.deadline === record.deadline &&
-				current.name === record.name
-					? current
-					: {
-							kind,
-							deviceId: record.deviceId,
-							name: record.name,
-							deadline: record.deadline,
-						},
-			);
+
+	const settle = useCallback(
+		async (
+			pending: PendingPair,
+			reason: string,
+			endpoints: PairingEndpoints | null,
+		) => {
+			const operation = operationRef.current;
+			if (reason === "paired") {
+				const client = endpoints ?? relay();
+				if (!client) {
+					setState({
+						kind: "error",
+						error: { key: "mobile.operator_pairing.no_relay_error" },
+					});
+					return;
+				}
+				try {
+					const done = await completePairing({
+						endpoints: client,
+						hardware: await getHardware(),
+						storage: await getStorage(),
+						pendingStorage: await getPendingStorage(),
+						pending,
+					});
+					if (operation !== operationRef.current) return;
+					setState(stateForRecord(done.record, done.evaluation));
+				} catch (failure) {
+					if (operation !== operationRef.current) return;
+					setState(errorFromFailure(failure));
+				}
+				return;
+			}
+			try {
+				await (await getPendingStorage()).clear();
+			} catch {
+				/* Nothing useful to show; the status is already settled. */
+			}
+			if (operation !== operationRef.current) return;
+			setState({
+				kind: "ended",
+				why: ENDED_BY_REASON[reason] ?? "expired",
+			});
 		},
-		[],
+		[getHardware, getPendingStorage, getStorage, relay],
 	);
 
-	const refreshStatus = useCallback(
-		async (manual: boolean): Promise<AuthorityEvaluation["kind"] | null> => {
-			const current = recordRef.current;
-			const client = relay();
-			if (!current || !client || statusInFlight.current) return null;
-			const operation = operationRef.current;
-			statusInFlight.current = true;
-			try {
-				const status = await client.pairingStatus(current.deviceId);
-				if (
-					operation !== operationRef.current ||
-					(!manual && !activeRef.current)
-				)
-					return null;
-				if (!status.paired && current.pending) {
-					showEvaluation(current, { kind: "pending" });
-					if (manual) setError(null);
-					return "pending";
+	const resume = useCallback(
+		async (
+			saved: PendingPair,
+			reportFailure: boolean,
+			knownOperation?: number,
+		) => {
+			const endpoints = relay();
+			const operation = knownOperation ?? ++operationRef.current;
+			pollerRef.current?.stop();
+			if (!endpoints) {
+				if (reportFailure) {
+					setState({
+						kind: "error",
+						error: { key: "mobile.operator_pairing.no_relay_error" },
+					});
+					return;
 				}
-
 				const hardware = await getHardware();
-				const point = await existingDevicePoint(hardware);
-				if (
-					operation !== operationRef.current ||
-					(!manual && !activeRef.current)
-				)
-					return null;
-				const next = applyPairingStatus(current, status, point);
-				const storage = await getStorage();
-				await storage.write(next);
-				if (operation !== operationRef.current) return null;
-				commitRecord(next);
-				const evaluation = evaluateAuthority(next, point, Date.now());
-				if (evaluation.kind === "invalid")
-					throw new PairingMismatchError(
-						"stored pairing failed its readiness fence",
-					);
-				showEvaluation(next, evaluation);
-				if (manual || evaluation.kind === "ready") setError(null);
-				return evaluation.kind;
-			} catch (failure) {
-				if (
-					operation === operationRef.current &&
-					(manual || activeRef.current)
-				) {
-					showError(failure, "mobile.operator_pairing.status_error");
-					if (recordRef.current?.pending)
-						showEvaluation(recordRef.current, { kind: "pending" });
+				const sas = await sasFor(saved, hardware);
+				if (operation !== operationRef.current) return;
+				setState({
+					kind: "waiting",
+					pending: saved,
+					sas,
+					reason: "waiting",
+					since: Date.now(),
+				});
+				return;
+			}
+			try {
+				const status = await pollRequest(endpoints, saved.requestId);
+				if (operation !== operationRef.current) return;
+				if (TERMINAL_REASONS.has(status.reason)) {
+					await settle(saved, status.reason, endpoints);
+					return;
 				}
-				return null;
-			} finally {
-				statusInFlight.current = false;
+				const hardware = await getHardware();
+				const sas = await sasFor(saved, hardware);
+				if (operation !== operationRef.current) return;
+				setState({
+					kind: "waiting",
+					pending: saved,
+					sas,
+					reason: status.reason,
+					since: Date.now(),
+				});
+			} catch (failure) {
+				if (operation !== operationRef.current) return;
+				if (reportFailure) {
+					setState(errorFromFailure(failure));
+					return;
+				}
+				/* An unreadable request is not worth a scary error on open: drop it
+				 * and let the person start again from the intro. */
+				try {
+					await (await getPendingStorage()).clear();
+				} catch {
+					/* Best effort; the corrupted record will fail parsing again. */
+				}
+				if (operation === operationRef.current) setState({ kind: "unpaired" });
 			}
 		},
-		[commitRecord, getHardware, getStorage, relay, showError, showEvaluation],
+		[getHardware, getPendingStorage, relay, settle],
 	);
+
+	const file = useCallback(
+		async (endpoints: PairingEndpoints, operation: number) => {
+			setCancelNote(null);
+			setState({ kind: "filing" });
+			try {
+				const hardware = await getHardware();
+				const outcome = await fileRequest({
+					endpoints,
+					name: deviceName(),
+					platform: devicePlatform(),
+					pendingStorage: await getPendingStorage(),
+					hardware,
+				});
+				if (operation !== operationRef.current) return;
+				switch (outcome.kind) {
+					case "filed": {
+						const sas = await sasFor(outcome.pending, hardware);
+						if (operation !== operationRef.current) return;
+						setState({
+							kind: "waiting",
+							pending: outcome.pending,
+							sas,
+							reason: "waiting",
+							since: Date.now(),
+						});
+						return;
+					}
+					case "busy_same": {
+						const saved = await (await getPendingStorage()).read();
+						if (operation !== operationRef.current) return;
+						setState({
+							kind: "busy-same",
+							requestId: outcome.requestId,
+							resumable: saved?.requestId === outcome.requestId,
+						});
+						return;
+					}
+					case "busy_other":
+						setState({ kind: "busy-other" });
+						return;
+					case "rate_limited":
+						setState({
+							kind: "rate-limited",
+							until:
+								outcome.retryAfterS === null
+									? null
+									: Date.now() + outcome.retryAfterS * 1000,
+						});
+						return;
+					case "revoked":
+						setState({ kind: "revoked" });
+						return;
+					case "unavailable":
+						setState({ kind: "unavailable" });
+						return;
+				}
+			} catch (failure) {
+				if (operation !== operationRef.current) return;
+				setState(errorFromFailure(failure));
+			}
+		},
+		[getHardware, getPendingStorage],
+	);
+
+	const start = useCallback(async () => {
+		const endpoints = relay();
+		if (!endpoints) {
+			setState({
+				kind: "error",
+				error: { key: "mobile.operator_pairing.no_relay_error" },
+			});
+			return;
+		}
+		const operation = ++operationRef.current;
+		pollerRef.current?.stop();
+		setCancelNote(null);
+		setState({ kind: "checking" });
+		try {
+			const availability = await checkAvailability(endpoints);
+			if (operation !== operationRef.current) return;
+			if (availability === "unsupported") {
+				setState({ kind: "computer-unsupported" });
+				return;
+			}
+			if (availability === "unavailable") {
+				setState({ kind: "unavailable" });
+				return;
+			}
+			await file(endpoints, operation);
+		} catch (failure) {
+			if (operation !== operationRef.current) return;
+			setState(errorFromFailure(failure));
+		}
+	}, [file, relay]);
+
+	const retry = useCallback(async () => {
+		const saved = await (await getPendingStorage()).read();
+		if (saved) await resume(saved, true);
+		else await start();
+	}, [getPendingStorage, resume, start]);
+
+	const continueSaved = useCallback(async () => {
+		const saved = await (await getPendingStorage()).read();
+		if (saved) await resume(saved, true);
+		else await start();
+	}, [getPendingStorage, resume, start]);
+
+	const cancel = useCallback(
+		async (requestId: string, thenFile: boolean) => {
+			const endpoints = relay();
+			setCancelNote(null);
+			if (!endpoints) {
+				setCancelNote(t("mobile.operator_pairing.no_relay_error"));
+				return;
+			}
+			const operation = operationRef.current;
+			try {
+				const outcome = await withdrawRequest({
+					endpoints,
+					hardware: await getHardware(),
+					pendingStorage: await getPendingStorage(),
+					requestId,
+				});
+				if (operation !== operationRef.current) return;
+				if (outcome === "in_progress") {
+					setCancelNote(t("mobile.operator_pairing.withdraw_in_progress"));
+					return;
+				}
+				if (thenFile) await file(endpoints, operation);
+				else setState({ kind: "ended", why: "withdrawn" });
+			} catch {
+				if (operation !== operationRef.current) return;
+				setCancelNote(t("mobile.operator_pairing.withdraw_failed"));
+			}
+		},
+		[file, getHardware, getPendingStorage, relay],
+	);
+
+	const cancelEarlier = useCallback(
+		(requestId: string) => cancel(requestId, true),
+		[cancel],
+	);
+
+	const checkStatus = useCallback(async () => {
+		const endpoints = relay();
+		if (!endpoints) {
+			setState({
+				kind: "error",
+				error: { key: "mobile.operator_pairing.no_relay_error" },
+			});
+			return;
+		}
+		setChecking(true);
+		try {
+			const storage = await getStorage();
+			const current = await storage.read();
+			if (!current) {
+				setState({ kind: "unpaired" });
+				return;
+			}
+			const status = await endpoints.pairingStatus(current.deviceId);
+			const point = await existingDevicePoint(await getHardware());
+			const next = applyPairingStatus(current, status, point);
+			await storage.write(next);
+			setState(
+				stateForRecord(next, evaluateAuthority(next, point, Date.now())),
+			);
+		} catch (failure) {
+			setState(errorFromFailure(failure));
+		} finally {
+			setChecking(false);
+		}
+	}, [getHardware, getStorage, relay]);
 
 	useEffect(() => {
 		let live = true;
@@ -179,24 +478,38 @@ export function useOperatorPairing() {
 				const storage = await getStorage();
 				const stored = await storage.read();
 				if (!live || operation !== operationRef.current) return;
-				if (!stored) {
-					commitRecord(null);
-					setState({ kind: "unpaired" });
+				if (stored) {
+					const point = await existingDevicePoint(hardware);
+					if (!live || operation !== operationRef.current) return;
+					const evaluation = evaluateAuthority(stored, point, Date.now());
+					setState(stateForRecord(stored, evaluation));
 					return;
 				}
-				const point = await existingDevicePoint(hardware);
+				const pendingStorage = await getPendingStorage();
+				const pending = await pendingStorage.read();
 				if (!live || operation !== operationRef.current) return;
-				commitRecord(stored);
-				const evaluation = evaluateAuthority(stored, point, Date.now());
-				showEvaluation(stored, evaluation);
-				if (evaluation.kind === "invalid")
-					setError({ key: "mobile.operator_pairing.key_error" });
-				else if (stored.pending && Date.now() >= stored.deadline)
-					setError({ key: "mobile.operator_pairing.deadline_error" });
+				if (pending) {
+					await resume(pending, false, operation);
+					return;
+				}
+				const endpoints = relay();
+				if (!endpoints) {
+					setState({
+						kind: "error",
+						error: { key: "mobile.operator_pairing.no_relay_error" },
+					});
+					return;
+				}
+				const availability = await checkAvailability(endpoints);
+				if (!live || operation !== operationRef.current) return;
+				if (availability === "unsupported")
+					setState({ kind: "computer-unsupported" });
+				else if (availability === "unavailable")
+					setState({ kind: "unavailable" });
+				else setState({ kind: "unpaired" });
 			} catch (failure) {
 				if (!live || operation !== operationRef.current) return;
-				setState({ kind: "unpaired" });
-				showError(failure, "mobile.operator_pairing.key_error");
+				setState(errorFromFailure(failure));
 			}
 		})();
 		return () => {
@@ -204,22 +517,51 @@ export function useOperatorPairing() {
 			operationRef.current += 1;
 			pollerRef.current?.stop();
 		};
-	}, [commitRecord, getHardware, getStorage, showError, showEvaluation]);
+	}, [getHardware, getPendingStorage, getStorage, relay, resume]);
 
+	const waitingPending = state.kind === "waiting" ? state.pending : null;
 	useEffect(() => {
-		if (
-			!active ||
-			state.kind !== "pending" ||
-			state.deviceId === undefined ||
-			state.deadline === undefined
-		)
-			return;
+		if (!active || waitingPending === null) return;
+		const deadline =
+			waitingPending.expiresAt > 0
+				? waitingPending.expiresAt * 1000
+				: Date.now() + PAIRING_POLL_TIMEOUT_MS;
 		const poller = createPairingPoller({
-			deadline: state.deadline,
+			deadline,
+			intervalMs: STATUS_POLL_MS,
 			isActive: () => activeRef.current,
-			onPoll: () => refreshStatus(false).then(() => undefined),
-			onDeadline: () =>
-				setError({ key: "mobile.operator_pairing.deadline_error" }),
+			onPoll: async () => {
+				const endpoints = relay();
+				if (!endpoints) return;
+				try {
+					const status = await pollRequest(endpoints, waitingPending.requestId);
+					if (!activeRef.current) return;
+					if (TERMINAL_REASONS.has(status.reason)) {
+						await settle(waitingPending, status.reason, endpoints);
+						return;
+					}
+					setState((previous) =>
+						previous.kind === "waiting" &&
+						previous.pending.requestId === waitingPending.requestId
+							? { ...previous, reason: status.reason }
+							: previous,
+					);
+				} catch {
+					/* Transient: the next tick asks again. */
+				}
+			},
+			onDeadline: () => {
+				void (async () => {
+					const operation = operationRef.current;
+					try {
+						await (await getPendingStorage()).clear();
+					} catch {
+						/* Best effort; the expired request cannot be approved. */
+					}
+					if (operation === operationRef.current)
+						setState({ kind: "ended", why: "expired" });
+				})();
+			},
 		});
 		pollerRef.current = poller;
 		poller.start();
@@ -227,114 +569,17 @@ export function useOperatorPairing() {
 			poller.stop();
 			if (pollerRef.current === poller) pollerRef.current = null;
 		};
-	}, [active, refreshStatus, state.deadline, state.deviceId, state.kind]);
-
-	const claim = useCallback(async () => {
-		const client = relay();
-		if (!client) {
-			setError({ key: "mobile.operator_pairing.no_relay_error" });
-			return;
-		}
-		const operation = ++operationRef.current;
-		pollerRef.current?.stop();
-		setState({ kind: "claiming" });
-		setError(null);
-		let attempted: PairingRecord | null = null;
-		let point: DeviceBytes | null = null;
-		try {
-			const hardware = await getHardware();
-			if (!(await hardware.isHardwareBackedAvailable())) {
-				setState({ kind: "unsupported" });
-				return;
-			}
-			point = await loadOrCreateDevicePoint(hardware);
-			const deviceId = deviceIdFor(point);
-			attempted = {
-				version: 1,
-				deviceId,
-				spki: encodePoint(point),
-				pending: true,
-				deadline: Date.now() + PAIRING_POLL_TIMEOUT_MS,
-				name: name.trim() || t("mobile.operator_pairing.default_name"),
-			};
-			const storage = await getStorage();
-			// Persist before POST: an ambiguous response can now be reconciled by
-			// status rather than blindly claimed a second time.
-			await storage.write(attempted);
-			if (operation !== operationRef.current) return;
-			commitRecord(attempted);
-			const answer = await client.claimPairing({
-				code: code.trim(),
-				spki: attempted.spki,
-				name: attempted.name ?? "",
-			});
-			if (answer.device_id.toLowerCase() !== deviceId)
-				throw new PairingMismatchError("claim response names a different key");
-			if (operation !== operationRef.current) return;
-			showEvaluation(attempted, { kind: "pending" });
-		} catch (failure) {
-			if (operation !== operationRef.current) return;
-			const definite =
-				isRelayError(failure) &&
-				failure.status !== undefined &&
-				failure.status >= 400 &&
-				failure.status < 500 &&
-				failure.status !== 408 &&
-				failure.status !== 429;
-			if (attempted && point && definite) {
-				try {
-					await (await getStorage()).clear();
-				} catch (cleanupFailure) {
-					showEvaluation(attempted, { kind: "pending" });
-					showError(cleanupFailure, "mobile.operator_pairing.status_error");
-					return;
-				}
-				commitRecord(null);
-				setState({ kind: "unpaired" });
-				showError(failure, "mobile.operator_pairing.claim_error");
-				return;
-			}
-			if (attempted && point) {
-				commitRecord(attempted);
-				showEvaluation(attempted, { kind: "pending" });
-				const outcome = await refreshStatus(true);
-				if (outcome === null || outcome === "pending")
-					setError({ key: "mobile.operator_pairing.claim_unknown" });
-			} else {
-				setState({ kind: "unpaired" });
-				showError(failure, "mobile.operator_pairing.claim_error");
-			}
-		}
-	}, [
-		code,
-		commitRecord,
-		getHardware,
-		getStorage,
-		name,
-		relay,
-		refreshStatus,
-		showError,
-		showEvaluation,
-	]);
-
-	const checkStatus = useCallback(async () => {
-		setChecking(true);
-		try {
-			await refreshStatus(true);
-		} finally {
-			setChecking(false);
-		}
-	}, [refreshStatus]);
+	}, [active, getPendingStorage, relay, settle, waitingPending]);
 
 	return {
 		state,
-		code,
-		setCode,
-		name,
-		setName,
-		error: error === null ? null : "key" in error ? t(error.key) : error.detail,
+		cancelNote,
 		checking,
-		claim,
+		start,
+		retry,
+		continueSaved,
+		cancel,
+		cancelEarlier,
 		checkStatus,
 	};
 }

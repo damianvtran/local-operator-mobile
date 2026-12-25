@@ -63,29 +63,158 @@ describe("operator pairing relay routes", () => {
 		).rejects.toThrow(/relay contract|challenge response/i);
 	});
 
-	it("claims with public material only and reads fresh status without cache reuse", async () => {
+	it("reads availability and fresh pairing status without cache reuse", async () => {
 		const { client, requests } = harness((request) =>
-			request.method === "POST"
-				? { ok: true, device_id: DEVICE_ID }
+			request.path === "/api/pair/availability"
+				? { available: true, reason: "ok" }
 				: { paired: false, device_id: DEVICE_ID },
 		);
-		await client.claimPairing({
-			code: "code",
-			spki: "public-point",
-			name: "synthetic",
+		await expect(client.pairAvailability()).resolves.toEqual({
+			available: true,
+			reason: "ok",
 		});
 		await client.pairingStatus(DEVICE_ID);
 		expect(requests[0]).toMatchObject({
-			method: "POST",
-			path: "/api/pair",
-			body: { code: "code", spki: "public-point", name: "synthetic" },
+			method: "GET",
+			path: "/api/pair/availability",
+			etag: false,
+			coalesce: false,
+			accept: [404],
 		});
-		expect(requests[0]?.body).not.toHaveProperty("privateKey");
 		expect(requests[1]).toMatchObject({
 			method: "GET",
 			path: `/api/pair/${DEVICE_ID}`,
 			etag: false,
 			coalesce: false,
+		});
+	});
+
+	it("claims with commit only, files the reveal, and surfaces refusal extras", async () => {
+		const { client, requests } = harness((request) => {
+			if (request.path === "/api/pair/request" && request.method === "POST") {
+				const body = request.body as Record<string, unknown>;
+				if ("np" in body)
+					return {
+						approval_id: "appr_test",
+						request_id: body.request_id,
+						state: "requested",
+						device: { device_id: DEVICE_ID },
+					};
+				return {
+					nd: "nd",
+					computer_id_pub: "point",
+					expires_at: 60,
+				};
+			}
+			return {};
+		});
+		await expect(
+			client.pairRequestClaim({ spki: "public-point", commit: "commit" }),
+		).resolves.toMatchObject({ nd: "nd", computer_id_pub: "point" });
+		expect(requests[0]).toMatchObject({
+			method: "POST",
+			path: "/api/pair/request",
+			body: { spki: "public-point", commit: "commit" },
+		});
+		expect(requests[0]?.body).not.toHaveProperty("np");
+		expect(requests[0]?.body).not.toHaveProperty("privateKey");
+		await expect(
+			client.pairRequestFile({
+				request_id: "req_0000000000000",
+				spki: "public-point",
+				commit: "commit",
+				np: "nonce",
+				name: "iPhone",
+				platform: "ios",
+			}),
+		).resolves.toMatchObject({
+			ok: true,
+			record: { approval_id: "appr_test", request_id: "req_0000000000000" },
+		});
+	});
+
+	it("classifies a 409 same-key refusal with its request id", async () => {
+		const http = {
+			async raw() {
+				return {
+					status: 409,
+					headers: { headerNames: [] },
+					text: JSON.stringify({
+						error: "already pending",
+						code: "pair_request_pending",
+						same_key: true,
+						request_id: "req_aaaaaaaaaaaaa",
+					}),
+					redirectHidden: false,
+				};
+			},
+			async json(schema: SchemaName) {
+				return parsePayload(schema, { ok: true, detail: "ok" });
+			},
+		} as unknown as RelayHttpClient;
+		const client = new RelayEndpoints(http);
+		await expect(
+			client.pairRequestFile({
+				request_id: "req_0000000000000",
+				spki: "public-point",
+				commit: "commit",
+				np: "nonce",
+				name: "iPhone",
+				platform: "ios",
+			}),
+		).resolves.toEqual({
+			ok: false,
+			refusal: {
+				status: 409,
+				code: "pair_request_pending",
+				sameKey: true,
+				requestId: "req_aaaaaaaaaaaaa",
+				message: "already pending",
+			},
+		});
+	});
+
+	it("maps a missing request to expired and reports withdraw outcomes", async () => {
+		const missing = {
+			async raw() {
+				return {
+					status: 404,
+					headers: { headerNames: [] },
+					text: "",
+					redirectHidden: false,
+				};
+			},
+			async json(schema: SchemaName) {
+				return parsePayload(schema, { ok: true, detail: "ok" });
+			},
+		} as unknown as RelayHttpClient;
+		const missingClient = new RelayEndpoints(missing);
+		await expect(
+			missingClient.pairRequestStatus("req_0000000000000"),
+		).resolves.toEqual({ state: "expired", reason: "expired" });
+		await expect(
+			missingClient.pairWithdraw("req_0000000000000", "sig"),
+		).resolves.toEqual({ ok: false, status: 404 });
+
+		const conflicted = {
+			async raw() {
+				return {
+					status: 409,
+					headers: { headerNames: [] },
+					text: JSON.stringify({ code: "approval_in_progress" }),
+					redirectHidden: false,
+				};
+			},
+			async json(schema: SchemaName) {
+				return parsePayload(schema, { ok: true, detail: "ok" });
+			},
+		} as unknown as RelayHttpClient;
+		await expect(
+			new RelayEndpoints(conflicted).pairWithdraw("req_0000000000000", "sig"),
+		).resolves.toEqual({
+			ok: false,
+			status: 409,
+			code: "approval_in_progress",
 		});
 	});
 

@@ -183,10 +183,10 @@ const NAMESPACES = [
 		name: "mobile.operator_pairing",
 		messages: operatorPairing,
 		context: operatorPairingContext,
-		// Operator device pairing and approval authority: the pair screen,
-		// its status and error lines, and the pending approval card's Pair hint,
-		// counted over the en JSON.
-		expected: 30,
+		// Operator device pairing and approval authority: the terminal-free
+		// six-digit pairing flow, its status and error lines, and the pending
+		// approval card's Pair hint, counted over the en JSON.
+		expected: 52,
 	},
 	{
 		name: "mobile.common",
