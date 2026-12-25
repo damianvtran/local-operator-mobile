@@ -93,10 +93,13 @@ export const selectorOf = (model: ModelEntry): string =>
 
 /**
  * One model row, shared by the session's model sheet and the home's model picker
- * so a model reads the same wherever it is chosen: friendly label, the words
- * "not connected" on a row that cannot be picked, ✓ on the effective model, and
- * — home only — a trailing badge naming where the value comes from ("Default" /
- * "This chat", design spec §6).
+ * so a model reads the same wherever it is chosen: `model.name` as the primary
+ * (`contract.md` §3.9: `name` is the display string; `label` is the selector
+ * parity string on resellers and paints raw `openrouter/...` ids), an optional
+ * provider route subtitle when a heading does not already name the provider,
+ * the words "not connected" on a row that cannot be picked, ✓ on the effective
+ * model, and — home only — a trailing badge naming where the value comes from
+ * ("Default" / "This chat", design spec §6).
  */
 export const ModelOptionRow = ({
 	model,
@@ -104,6 +107,7 @@ export const ModelOptionRow = ({
 	onPress,
 	badge = null,
 	disabled: lockedOut = false,
+	showRoute = false,
 }: {
 	model: ModelEntry;
 	selected: boolean;
@@ -113,6 +117,9 @@ export const ModelOptionRow = ({
 	 *  fixed). Separate from `disconnected`: that one changes the label's ink and
 	 *  words, this one only the press. */
 	disabled?: boolean;
+	/** Paint the raw provider slug under the name (Recents and flat search rows,
+	 *  where no provider heading carries the route). Default `false`. */
+	showRoute?: boolean;
 }) => {
 	const disconnected = model.connected === false;
 	/* ONE predicate for the press gate and the label's ink (the guard in
@@ -120,10 +127,13 @@ export const ModelOptionRow = ({
 	 *  whole picker read-only — wears the kit's disabled-label ink, and only then. */
 	const inert = disconnected || lockedOut;
 	const notConnected = t("mobile.home.picker.not_connected");
+	/* Shared by the visible line and the accessible name so the spoken name opens
+	 *  with the exact words on screen (WCAG 2.5.3 Label in Name). */
+	const primary = model.name || model.model_id;
 	return (
 		<Pressable
 			accessibilityRole={ROLE.button}
-			accessibilityLabel={`${model.label ?? model.name}${disconnected ? `, ${notConnected}` : ""}${badge !== null ? `, ${badge}` : ""}`}
+			accessibilityLabel={`${primary}${showRoute ? `, ${model.provider}` : ""}${disconnected ? `, ${notConnected}` : ""}${badge !== null ? `, ${badge}` : ""}`}
 			accessibilityState={state({
 				selected: isSelected,
 				disabled: inert,
@@ -132,28 +142,35 @@ export const ModelOptionRow = ({
 			onPress={onPress}
 			testID={modelOptionId(model.model_id)}
 		>
-			<View className="min-h-11 flex-row items-center gap-2 px-3">
-				<Text
-					/* A disconnected row is genuinely inactive: `disconnected` is the same
-					 *  predicate as the `disabled` on the Pressable above, so SC 1.4.3
-					 *  exempts this text and `ink-disabled` would conform. It is still the
-					 *  wrong ink: the label NAMES the model, and the kit's disabled-label
-					 *  ink is `CONTROL_DISABLED_INK` (`ink-dim`) — the rule Button, Chip and
-					 *  the disabled field already follow. `ink-disabled` measured 2.96:1
-					 *  light / 1.99:1 dark on the sheet's own `elevated` surface, and
-					 *  `ink-dim` measures 6.14 / 5.25 there.
-					 *
-					 *  The unavailability does not rest on the ink: the row also renders the
-					 *  words "not connected" beside it, so nothing is lost by lifting the
-					 *  label to a readable role. */
-					className={cx(
-						"min-w-0 flex-1 text-body-sm",
-						inert ? CONTROL_DISABLED_INK : "text-ink",
-					)}
-					numberOfLines={1}
-				>
-					{model.label ?? model.name}
-				</Text>
+			<View className="min-h-11 flex-row items-center gap-2 px-3 py-1.5">
+				<View className="min-w-0 flex-1 gap-0.5">
+					<Text
+						/* A disconnected row is genuinely inactive: `disconnected` is the same
+						 *  predicate as the `disabled` on the Pressable above, so SC 1.4.3
+						 *  exempts this text and `ink-disabled` would conform. It is still the
+						 *  wrong ink: the label NAMES the model, and the kit's disabled-label
+						 *  ink is `CONTROL_DISABLED_INK` (`ink-dim`) — the rule Button, Chip and
+						 *  the disabled field already follow. `ink-disabled` measured 2.96:1
+						 *  light / 1.99:1 dark on the sheet's own `elevated` surface, and
+						 *  `ink-dim` measures 6.14 / 5.25 there.
+						 *
+						 *  The unavailability does not rest on the ink: the row also renders the
+						 *  words "not connected" beside it, so nothing is lost by lifting the
+						 *  label to a readable role. */
+						className={cx(
+							"text-body-sm",
+							inert ? CONTROL_DISABLED_INK : "text-ink",
+						)}
+						numberOfLines={1}
+					>
+						{primary}
+					</Text>
+					{showRoute ? (
+						<Text className="text-meta text-ink-dim" numberOfLines={1}>
+							{model.provider}
+						</Text>
+					) : null}
+				</View>
 				{disconnected ? (
 					<Text className="shrink-0 text-meta text-ink-dim">
 						{notConnected}
@@ -404,12 +421,14 @@ const ModelListRow = memo(function ModelListRow({
 	badge,
 	disabled,
 	pick,
+	showRoute = false,
 }: {
 	model: ModelEntry;
 	selected: boolean;
 	badge: string | null;
 	disabled: boolean;
 	pick: (model: ModelEntry) => void;
+	showRoute?: boolean;
 }) {
 	const onPress = useCallback(() => pick(model), [pick, model]);
 	return (
@@ -419,20 +438,39 @@ const ModelListRow = memo(function ModelListRow({
 			badge={badge}
 			disabled={disabled}
 			onPress={onPress}
+			showRoute={showRoute}
 		/>
 	);
 });
 
-/** The list's section heading: the translated Recents title (by section kind,
- *  not by comparing titles — a provider may be named "Recents"), or the
- *  provider's own name. Providers are identifiers, never translated. */
-const ModelSectionHeading = ({ section }: { section: ModelSection }) => (
-	<Text className="px-3 pt-2 pb-1 text-meta text-ink-dim">
-		{section.kind === "recents"
-			? t("mobile.home.picker.recents")
-			: section.title}
-	</Text>
-);
+/** The list's sticky section heading: the translated Recents title (by section
+ *  kind, not by comparing titles — a provider may be named "Recents"), or the
+ *  provider's raw slug, with a quiet row count on the trailing edge. Identical
+ *  chrome for Recents and providers (Recents stands out by position, not by a
+ *  second style). Flat search results carry `kind: "results"` and draw NO
+ *  heading. The ground MUST be the sheet's opaque `bg-elevated` so rows scrolling
+ *  beneath a stuck header never bleed through it, and `min-h-8` keeps it compact. */
+const ModelSectionHeading = ({ section }: { section: ModelSection }) => {
+	if (section.kind === "results") return null;
+	return (
+		<View
+			accessibilityRole={ROLE.header}
+			className="min-h-8 flex-row items-center justify-between gap-2 bg-elevated px-3 py-1.5"
+		>
+			<Text
+				className="min-w-0 flex-1 text-meta font-medium text-ink-muted"
+				numberOfLines={1}
+			>
+				{section.kind === "recents"
+					? t("mobile.home.picker.recents")
+					: section.title}
+			</Text>
+			<Text className="shrink-0 text-meta tabular-nums text-ink-dim">
+				{String(section.data.length)}
+			</Text>
+		</View>
+	);
+};
 
 /** The virtualised list that IS the list-mode sheet body. It sits INSIDE the
  *  Sheet's body so it can read the body context: it fills the capped height
@@ -466,7 +504,7 @@ const ModelListBody = ({
 			renderSectionHeader={renderSectionHeader}
 			ListHeaderComponent={header}
 			ListFooterComponent={footer}
-			stickySectionHeadersEnabled={false}
+			stickySectionHeadersEnabled={true}
 			keyboardShouldPersistTaps="handled"
 			initialNumToRender={12}
 			maxToRenderPerBatch={12}
@@ -546,13 +584,16 @@ type ModelSheetProps = {
  *   - a closed sheet builds NO rows and mounts only the closed shell (the list
  *     stays mounted through the exit animation via `onHidden`, so the
  *     open/close animation is unchanged);
- *   - the section list is Recents first (frecency ledger, `model-recents.ts`),
- *     then provider groups in first-seen catalogue order with the wire order
- *     kept; the recents ORDER is frozen for the visit so a pick does not move
- *     rows under the reader's finger (it applies on the next open);
+ *   - browsing shows Recents first (frecency ledger, `model-recents.ts`,
+ *     switchable rows only), then provider groups in first-seen catalogue order
+ *     with the wire order kept under sticky provider headers; the recents ORDER
+ *     is frozen for the visit so a pick does not move rows under the reader's
+ *     finger (it applies on the next open);
  *   - a search field is pinned ABOVE the body from the first frame once the
- *     catalogue is long enough to earn one (`MODEL_SEARCH_THRESHOLD`), filtering
- *     both recents and provider sections with `filterModels`' token predicate.
+ *     catalogue is long enough to earn one (`MODEL_SEARCH_THRESHOLD`); typing
+ *     swaps the header rungs/groups for ONE flat server-ordered match list
+ *     (`filterModels`) so matches sit immediately under the field, each showing
+ *     its provider route subtitle.
  *
  * SEARCH PINNING SUPERSEDES #335's SCROLL-REVEAL. #335 (maintainer ruling
  * 2026-11-24) pinned the search only once the reader scrolled to the models,
@@ -652,7 +693,7 @@ export const ModelSheet = memo(function ModelSheet({
 		[],
 	);
 	const renderItem = useCallback(
-		({ item }: { item: ModelEntry }) => {
+		({ item, section }: { item: ModelEntry; section: ModelSection }) => {
 			const rowState = rowStates?.get(item.selector);
 			const selected = rowStates
 				? (rowState?.selected ?? false)
@@ -666,6 +707,7 @@ export const ModelSheet = memo(function ModelSheet({
 					badge={badge}
 					disabled={disabled}
 					pick={pick}
+					showRoute={section.kind === "recents" || section.kind === "results"}
 				/>
 			);
 		},
@@ -687,17 +729,23 @@ export const ModelSheet = memo(function ModelSheet({
 		);
 	}
 
-	const noMatches = query.trim() !== "" && sections.length === 0;
+	const searching = query.trim() !== "";
+	const noMatches = searching && sections.length === 0;
 
 	/* The scrolling header inside the list body: summary, refused change,
-	 *  preface, effort section and the model heading/lead. A 12 pt top pad when
-	 *  the pinned search sits above the body keeps it off the search hairline. */
+	 *  preface, effort section and the model lead. A 12 pt top pad when the
+	 *  pinned search sits above the body keeps it off the search hairline.
+	 *  While searching, everything except a refused-change Alert steps aside so
+	 *  matches appear right under the pinned field; `modelTestID` stays mounted
+	 *  because flows and tests key on it to know the model region exists.
+	 *  No `headings.model` eyebrow here: the sticky Recents/provider headings
+	 *  below name each group themselves. */
 	const header = (
 		<View
 			testID={SURFACE.runSettingsHeader}
 			className={searchable ? "pt-3" : undefined}
 		>
-			{summary !== null ? (
+			{!searching && summary !== null ? (
 				<View className="px-3 pb-2" testID={SURFACE.runSettingsSummary}>
 					<Text {...composedDir} className="font-mono text-mono text-ink">
 						{summary}
@@ -709,8 +757,8 @@ export const ModelSheet = memo(function ModelSheet({
 					<Alert severity="error">{error}</Alert>
 				</View>
 			) : null}
-			{preface}
-			{effort === null ? null : (
+			{!searching ? preface : null}
+			{!searching && effort !== null ? (
 				<View testID={effortTestID}>
 					{/* On the rows' own 12 pt inset, so a heading and its rows share one
 					 *  leading edge. */}
@@ -719,12 +767,9 @@ export const ModelSheet = memo(function ModelSheet({
 					</View>
 					{effort}
 				</View>
-			)}
+			) : null}
 			<View testID={modelTestID}>
-				<View className="px-3">
-					<SectionHeader label={headings.model} />
-				</View>
-				{modelLocked !== null ? modelLocked : modelLead}
+				{modelLocked !== null ? modelLocked : !searching ? modelLead : null}
 			</View>
 		</View>
 	);
@@ -756,11 +801,16 @@ export const ModelSheet = memo(function ModelSheet({
 			/* The body IS the virtualised SectionList below; the sheet must not
 			 *  wrap it in its own ScrollView (that breaks windowing). */
 			scroll={false}
+			/* Sticky section headers sit flush under the pinned search hairline; a
+			 *  24 px top gradient would wash them out. Opaque headers + hairline replace it. */
+			pinnedTopFade={false}
 			pinned={
 				searchable ? (
 					<View className="px-3 pb-2">
 						<Input
 							label={t("mobile.home.picker.model_search")}
+							hideLabel
+							placeholder={t("mobile.home.picker.model_search")}
 							value={query}
 							onChangeText={setQuery}
 							autoCapitalize="none"

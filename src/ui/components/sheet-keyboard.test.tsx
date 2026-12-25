@@ -920,18 +920,20 @@ describe("RunSettingsPicker over the virtualised model list (TestFlight 1295, su
 		expect(recentsOrder()).toEqual(["openai/m-1", "openai/m-5"]);
 	});
 
-	it("shows the pinned-region fade when the list scrolls under the search (design D1/D5)", async () => {
+	it("suppresses the pinned-region fade over sticky model headers (pinnedTopFade={false})", async () => {
+		/* ModelSheet's section headers stick flush under the pinned search
+		 *  hairline, so an opaque header + hairline replace the 24 px gradient
+		 *  (design §2.3 / trade-off 7). Plain sheets keep the fade — see
+		 *  `sheet-pinned-top-fade.test.tsx`. */
 		await mountPicker(() => {});
+		expect(host.sectionList.stickySectionHeadersEnabled).toBe(true);
 		await layout(SURFACE.sheetPinned, PINNED);
 		expect(node(SURFACE.sheetPinnedFade)).toBeUndefined();
 		const onScroll = host.sectionList.onScroll as (e: unknown) => void;
 		await act(async () =>
 			onScroll({ nativeEvent: { contentOffset: { y: 40 } } }),
 		);
-		const fade = node(SURFACE.sheetPinnedFade)?.props.style as {
-			top?: number;
-		};
-		expect(fade?.top).toBe(TITLE_ROW + PINNED);
+		expect(node(SURFACE.sheetPinnedFade)).toBeUndefined();
 		await act(async () =>
 			onScroll({ nativeEvent: { contentOffset: { y: 0 } } }),
 		);

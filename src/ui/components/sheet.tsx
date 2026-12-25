@@ -249,6 +249,9 @@ export type SheetProps = {
 	 * (TestFlight 1295).
 	 */
 	pinned?: React.ReactNode;
+	/** Sticky section headers sit flush under pinned chrome; a 24px top fade would
+	 *  paint over them. Default stays true for plain scroll bodies. */
+	pinnedTopFade?: boolean;
 	/** How many lines the title may wrap to. ONE by default (the app's
 	 *  truncation idiom, below); a sheet whose title IS its state — the session
 	 *  health sheet's "Not answering" — passes 2, because an ellipsis there cuts
@@ -338,6 +341,7 @@ export const Sheet = ({
 	children,
 	footer,
 	pinned,
+	pinnedTopFade = true,
 	titleLines = 1,
 	closeDisabled = false,
 	titleDir,
@@ -1896,7 +1900,10 @@ export const Sheet = ({
 										{footer}
 									</View>
 								)}
-								{pinned !== undefined && pinnedHeight > 0 && topCue ? (
+								{pinned !== undefined &&
+								pinnedHeight > 0 &&
+								pinnedTopFade &&
+								topCue ? (
 									/* The footer fade's mirror under the pinned region (design D1):
 									 *  solid at the hairline, transparent toward the content, shown only
 									 *  while rows have scrolled up under it. The header's measured height
