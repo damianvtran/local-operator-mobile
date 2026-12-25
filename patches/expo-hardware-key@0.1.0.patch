@@ -1,0 +1,27 @@
+diff --git a/android/src/main/java/expo/modules/hardwarekey/ExpoHardwareKeyModule.kt b/android/src/main/java/expo/modules/hardwarekey/ExpoHardwareKeyModule.kt
+index 0cdc4374c410c5b2de6f483cda339eb0a1fcbf8a..0c6bd59f94ece4d6e4dbd78257cc67bf43b93d9c 100644
+--- a/android/src/main/java/expo/modules/hardwarekey/ExpoHardwareKeyModule.kt
++++ b/android/src/main/java/expo/modules/hardwarekey/ExpoHardwareKeyModule.kt
+@@ -225,11 +225,11 @@ class ExpoHardwareKeyModule : Module() {
+ 
+   // region Signing
+ 
+-  private fun findRequiredKey(keyId: String): java.security.Key {
++  private fun findRequiredKey(keyId: String): java.security.PrivateKey {
+     if (!keyStore.containsAlias(keyId)) {
+       throw ModuleException(ErrorCode.KEY_NOT_FOUND, "Key '$keyId' not found")
+     }
+-    return keyStore.getKey(keyId, null)
++    return keyStore.getKey(keyId, null) as? java.security.PrivateKey
+       ?: throw ModuleException(ErrorCode.KEY_NOT_FOUND, "Key '$keyId' not found in KeyStore")
+   }
+ 
+@@ -239,7 +239,7 @@ class ExpoHardwareKeyModule : Module() {
+   private fun hashSHA256(data: ByteArray): ByteArray =
+     MessageDigest.getInstance("SHA-256").digest(data)
+ 
+-  private fun createSignature(key: java.security.Key, digest: ByteArray, keyId: String): ByteArray {
++  private fun createSignature(key: java.security.PrivateKey, digest: ByteArray, keyId: String): ByteArray {
+     return try {
+       Signature.getInstance("NONEwithECDSA").run {
+         initSign(key)

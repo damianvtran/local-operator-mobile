@@ -163,6 +163,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
+  expo-hardware-key@0.1.0: 1460998b0aa151eb26768f225ea56477abb01904c33dd56a8d10c9f228c4ec58
   expo-image-picker@57.0.20: 41894f56d67c1cfc9ccd9cfef5e49e7e69869ea564a4fdbebdb4364447c1854c
 
 importers:
@@ -210,7 +211,7 @@ importers:
         version: 57.0.3(expo@57.0.26)
       expo-hardware-key:
         specifier: 0.1.0
-        version: 0.1.0(@noble/curves@2.5.0)(@noble/hashes@2.5.0)(expo@57.0.26)(react-native@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.87.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)
+        version: 0.1.0(patch_hash=1460998b0aa151eb26768f225ea56477abb01904c33dd56a8d10c9f228c4ec58)(@noble/curves@2.5.0)(@noble/hashes@2.5.0)(expo@57.0.26)(react-native@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.87.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)
       expo-image:
         specifier: ~57.0.5
         version: 57.0.5(expo@57.0.26)(react-native-web@0.21.3(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(react-native@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.87.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)
@@ -6291,7 +6292,7 @@ snapshots:
     dependencies:
       expo: 57.0.26(2ac7758ab014b65b9c05dad623544f4d)
 
-  expo-hardware-key@0.1.0(@noble/curves@2.5.0)(@noble/hashes@2.5.0)(expo@57.0.26)(react-native@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.87.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3):
+  expo-hardware-key@0.1.0(patch_hash=1460998b0aa151eb26768f225ea56477abb01904c33dd56a8d10c9f228c4ec58)(@noble/curves@2.5.0)(@noble/hashes@2.5.0)(expo@57.0.26)(react-native@0.86.3(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.87.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3):
     dependencies:
       expo: 57.0.26(2ac7758ab014b65b9c05dad623544f4d)
       react: 19.2.3
