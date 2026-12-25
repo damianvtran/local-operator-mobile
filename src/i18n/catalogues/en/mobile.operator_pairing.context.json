@@ -1,0 +1,122 @@
+{
+	"mobile.operator_pairing.title": {
+		"role": "heading",
+		"note": "Title of the hardware device pairing screen. This phone is the device holding the non-exportable private key. No final full stop."
+	},
+	"mobile.operator_pairing.settings_action": {
+		"role": "button",
+		"note": "Settings → Connection action opening the pairing screen. Same meaning as the screen title; keep it short enough for a wrapping button row."
+	},
+	"mobile.operator_pairing.pair_action": {
+		"role": "button",
+		"note": "Short action beside an approval authority refusal. Opens pairing; it does not approve the pending request."
+	},
+	"mobile.operator_pairing.intro": {
+		"role": "help",
+		"note": "Pairing explanation. lop pair is a technical command and stays untranslated. The private key is generated and kept in hardware; never imply it is uploaded or stored in SecureStore."
+	},
+	"mobile.operator_pairing.command_label": {
+		"role": "heading",
+		"note": "Label above the lop pair command block. Refers to the terminal on the computer running the sessions."
+	},
+	"mobile.operator_pairing.command_note": {
+		"role": "help",
+		"note": "Explains that the operator must approve the phone's request on the computer after Claim. Claiming alone does not grant authority."
+	},
+	"mobile.operator_pairing.code_label": {
+		"role": "heading",
+		"note": "Visible and accessible label for the pairing code field. No final full stop."
+	},
+	"mobile.operator_pairing.code_placeholder": {
+		"role": "help",
+		"note": "Hint inside the empty code field. lop pair is the exact computer command and stays untranslated. Pasting is allowed."
+	},
+	"mobile.operator_pairing.name_label": {
+		"role": "heading",
+		"note": "Visible and accessible label for the optional public device name sent to the computer. No final full stop."
+	},
+	"mobile.operator_pairing.name_placeholder": {
+		"role": "help",
+		"note": "Hint for the empty device name field; also conveys the fallback name. It names this phone, not the computer."
+	},
+	"mobile.operator_pairing.default_name": {
+		"role": "meta",
+		"note": "Fallback public device name when the reader leaves the name blank, and fallback name in the ready sentence. Refers to this phone."
+	},
+	"mobile.operator_pairing.claim": {
+		"role": "button",
+		"note": "Submits the code and public key to create a pending pairing request. Does not mean the computer has approved it yet."
+	},
+	"mobile.operator_pairing.check_status": {
+		"role": "button",
+		"note": "Manual recovery action that re-reads pairing status. Preserve the English title-case style of this label across translations unless the locale has a strong convention otherwise."
+	},
+	"mobile.operator_pairing.hydrating": {
+		"role": "status",
+		"note": "Polite status while stored public pairing metadata and the existing hardware key are being checked."
+	},
+	"mobile.operator_pairing.unpaired_status": {
+		"role": "status",
+		"note": "State when no usable pairing record and matching hardware key are available."
+	},
+	"mobile.operator_pairing.unsupported_status": {
+		"role": "status",
+		"note": "Short state label when hardware-backed key generation is unavailable."
+	},
+	"mobile.operator_pairing.unsupported": {
+		"role": "help",
+		"note": "Explanation for web, simulators and unsupported hardware. Do not offer an exportable JavaScript or SecureStore private-key fallback."
+	},
+	"mobile.operator_pairing.claiming_status": {
+		"role": "status",
+		"note": "Polite status while the claim POST is in flight."
+	},
+	"mobile.operator_pairing.pending_status": {
+		"role": "status",
+		"note": "The phone has claimed a code and waits for the operator's separate approval on the computer."
+	},
+	"mobile.operator_pairing.ready_status": {
+		"role": "status",
+		"note": "Only shown with a usable matching hardware key, matching unexpired certificate, approve scope when supplied, and machine authority ready."
+	},
+	"mobile.operator_pairing.ready_detail": {
+		"role": "help",
+		"note": "Ready-state explanation. {name} is the public device name. Approval still requires the operator to review each request; never imply automatic approval."
+	},
+	"mobile.operator_pairing.authority_not_ready_status": {
+		"role": "status",
+		"note": "A certificate may be saved, but expiry, scope, key matching or the computer's authority_ready flag prevents Ready."
+	},
+	"mobile.operator_pairing.authority_detail": {
+		"role": "help",
+		"note": "Recovery copy for a saved pairing that cannot yet approve. Check Status is the exact button label mobile.operator_pairing.check_status."
+	},
+	"mobile.operator_pairing.pending_pair_hint": {
+		"role": "help",
+		"note": "Shown beside Pair on the existing pending approval card. Explicitly says returning does not automatically approve; the operator must review again."
+	},
+	"mobile.operator_pairing.status_error": {
+		"role": "status",
+		"note": "Fallback error when the pairing status request or local status processing fails. Relay-provided displayable copy may replace this."
+	},
+	"mobile.operator_pairing.key_error": {
+		"role": "status",
+		"note": "The saved public record and hardware key are missing or do not match. Claiming a new code is the recovery; never suggest exporting a private key."
+	},
+	"mobile.operator_pairing.deadline_error": {
+		"role": "status",
+		"note": "Automatic polling stopped at its ten-minute deadline. Manual Check Status remains available; do not say pairing can never recover."
+	},
+	"mobile.operator_pairing.no_relay_error": {
+		"role": "status",
+		"note": "Claim was attempted without a connected computer/relay."
+	},
+	"mobile.operator_pairing.claim_error": {
+		"role": "status",
+		"note": "Fallback for a definite claim refusal or a failure before a claim was persisted. Relay-provided displayable copy may replace this."
+	},
+	"mobile.operator_pairing.claim_unknown": {
+		"role": "status",
+		"note": "Used after an ambiguous claim POST. The app checked status rather than blindly POSTing again. Check Status is the exact button label mobile.operator_pairing.check_status."
+	}
+}

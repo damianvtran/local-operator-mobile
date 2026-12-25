@@ -274,8 +274,13 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 	 * world reset so it works before a sessions-list read. Round 1 QA compared
 	 * the real `long-transcript` relay on base and head: inbox, session list and
 	 * initial transcript projection were byte-identical. Source identity only. */
+	/* PR feat/native-operator-pairing, re-pinned with `--print`: the mock relay
+	 *  gained the operator pairing routes (`/api/pair*`: claim, status and
+	 *  approval-authority enforcement) so the pairing flow can be exercised on
+	 *  the real path. Default U-08 scenes, checks and thresholds are unchanged;
+	 *  source identity only. */
 	"tools/mock-relay/relay.ts":
-		"5a929f9c6af07dee0f573613ec6be44eb2b9df21cdf7a4c93885ce98f7ba5147",
+		"35ebda0008df3d38d5236ea4c0daa38b724c42099c7f398b6000fd54b204fd03",
 	/* Inline-chart redesign: the chart dataset gains the operator's Datadog
 	 * series, a 32-day line, a long-label bar and a 12-slice pie; round-1
 	 * remediation ends the 32-day line on a real date (Nov 1, not Oct 32). Data

@@ -943,6 +943,36 @@ export type CatalogueKey =
 	| "mobile.oauth.invalid"
 	| "mobile.oauth.received"
 	| "mobile.oauth.return"
+	| "mobile.operator_pairing.authority_detail"
+	| "mobile.operator_pairing.authority_not_ready_status"
+	| "mobile.operator_pairing.check_status"
+	| "mobile.operator_pairing.claim"
+	| "mobile.operator_pairing.claim_error"
+	| "mobile.operator_pairing.claim_unknown"
+	| "mobile.operator_pairing.claiming_status"
+	| "mobile.operator_pairing.code_label"
+	| "mobile.operator_pairing.code_placeholder"
+	| "mobile.operator_pairing.command_label"
+	| "mobile.operator_pairing.command_note"
+	| "mobile.operator_pairing.deadline_error"
+	| "mobile.operator_pairing.default_name"
+	| "mobile.operator_pairing.hydrating"
+	| "mobile.operator_pairing.intro"
+	| "mobile.operator_pairing.key_error"
+	| "mobile.operator_pairing.name_label"
+	| "mobile.operator_pairing.name_placeholder"
+	| "mobile.operator_pairing.no_relay_error"
+	| "mobile.operator_pairing.pair_action"
+	| "mobile.operator_pairing.pending_pair_hint"
+	| "mobile.operator_pairing.pending_status"
+	| "mobile.operator_pairing.ready_detail"
+	| "mobile.operator_pairing.ready_status"
+	| "mobile.operator_pairing.settings_action"
+	| "mobile.operator_pairing.status_error"
+	| "mobile.operator_pairing.title"
+	| "mobile.operator_pairing.unpaired_status"
+	| "mobile.operator_pairing.unsupported"
+	| "mobile.operator_pairing.unsupported_status"
 	| "mobile.past.empty_headline"
 	| "mobile.past.empty_next"
 	| "mobile.past.no_matches_next"
@@ -2818,6 +2848,35 @@ export type NoParamKey =
 	| "mobile.oauth.invalid"
 	| "mobile.oauth.received"
 	| "mobile.oauth.return"
+	| "mobile.operator_pairing.authority_detail"
+	| "mobile.operator_pairing.authority_not_ready_status"
+	| "mobile.operator_pairing.check_status"
+	| "mobile.operator_pairing.claim"
+	| "mobile.operator_pairing.claim_error"
+	| "mobile.operator_pairing.claim_unknown"
+	| "mobile.operator_pairing.claiming_status"
+	| "mobile.operator_pairing.code_label"
+	| "mobile.operator_pairing.code_placeholder"
+	| "mobile.operator_pairing.command_label"
+	| "mobile.operator_pairing.command_note"
+	| "mobile.operator_pairing.deadline_error"
+	| "mobile.operator_pairing.default_name"
+	| "mobile.operator_pairing.hydrating"
+	| "mobile.operator_pairing.intro"
+	| "mobile.operator_pairing.key_error"
+	| "mobile.operator_pairing.name_label"
+	| "mobile.operator_pairing.name_placeholder"
+	| "mobile.operator_pairing.no_relay_error"
+	| "mobile.operator_pairing.pair_action"
+	| "mobile.operator_pairing.pending_pair_hint"
+	| "mobile.operator_pairing.pending_status"
+	| "mobile.operator_pairing.ready_status"
+	| "mobile.operator_pairing.settings_action"
+	| "mobile.operator_pairing.status_error"
+	| "mobile.operator_pairing.title"
+	| "mobile.operator_pairing.unpaired_status"
+	| "mobile.operator_pairing.unsupported"
+	| "mobile.operator_pairing.unsupported_status"
 	| "mobile.past.empty_headline"
 	| "mobile.past.empty_next"
 	| "mobile.past.no_matches_next"
@@ -4610,6 +4669,36 @@ export type MessageParams = {
 	"mobile.oauth.invalid": NoParams;
 	"mobile.oauth.received": NoParams;
 	"mobile.oauth.return": NoParams;
+	"mobile.operator_pairing.authority_detail": NoParams;
+	"mobile.operator_pairing.authority_not_ready_status": NoParams;
+	"mobile.operator_pairing.check_status": NoParams;
+	"mobile.operator_pairing.claim": NoParams;
+	"mobile.operator_pairing.claim_error": NoParams;
+	"mobile.operator_pairing.claim_unknown": NoParams;
+	"mobile.operator_pairing.claiming_status": NoParams;
+	"mobile.operator_pairing.code_label": NoParams;
+	"mobile.operator_pairing.code_placeholder": NoParams;
+	"mobile.operator_pairing.command_label": NoParams;
+	"mobile.operator_pairing.command_note": NoParams;
+	"mobile.operator_pairing.deadline_error": NoParams;
+	"mobile.operator_pairing.default_name": NoParams;
+	"mobile.operator_pairing.hydrating": NoParams;
+	"mobile.operator_pairing.intro": NoParams;
+	"mobile.operator_pairing.key_error": NoParams;
+	"mobile.operator_pairing.name_label": NoParams;
+	"mobile.operator_pairing.name_placeholder": NoParams;
+	"mobile.operator_pairing.no_relay_error": NoParams;
+	"mobile.operator_pairing.pair_action": NoParams;
+	"mobile.operator_pairing.pending_pair_hint": NoParams;
+	"mobile.operator_pairing.pending_status": NoParams;
+	"mobile.operator_pairing.ready_detail": { name: string | number };
+	"mobile.operator_pairing.ready_status": NoParams;
+	"mobile.operator_pairing.settings_action": NoParams;
+	"mobile.operator_pairing.status_error": NoParams;
+	"mobile.operator_pairing.title": NoParams;
+	"mobile.operator_pairing.unpaired_status": NoParams;
+	"mobile.operator_pairing.unsupported": NoParams;
+	"mobile.operator_pairing.unsupported_status": NoParams;
 	"mobile.past.empty_headline": NoParams;
 	"mobile.past.empty_next": NoParams;
 	"mobile.past.no_matches_next": NoParams;
@@ -6662,6 +6751,36 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.oauth.invalid": "This sign-in request was not accepted.",
 	"mobile.oauth.received": "Sign-in response received. Return to the app.",
 	"mobile.oauth.return": "Return to Local Operator",
+	"mobile.operator_pairing.authority_detail": "The computer has not enabled this phone to approve requests. Complete the pairing or operator setup there, then select Check Status.",
+	"mobile.operator_pairing.authority_not_ready_status": "Pairing saved, but approval authority is not ready",
+	"mobile.operator_pairing.check_status": "Check Status",
+	"mobile.operator_pairing.claim": "Claim",
+	"mobile.operator_pairing.claim_error": "Couldn’t claim this pairing code. Check the code and try again.",
+	"mobile.operator_pairing.claim_unknown": "The claim result was uncertain, so the app checked status instead of sending the claim again. Approve this phone on the computer, then select Check Status.",
+	"mobile.operator_pairing.claiming_status": "Claiming this phone…",
+	"mobile.operator_pairing.code_label": "Pairing code",
+	"mobile.operator_pairing.code_placeholder": "Paste the code from lop pair",
+	"mobile.operator_pairing.command_label": "Computer terminal",
+	"mobile.operator_pairing.command_note": "Approve this phone’s request on the computer after claiming it here.",
+	"mobile.operator_pairing.deadline_error": "The automatic pairing wait expired. Approve this phone on the computer, then select Check Status.",
+	"mobile.operator_pairing.default_name": "This phone",
+	"mobile.operator_pairing.hydrating": "Checking this phone’s pairing…",
+	"mobile.operator_pairing.intro": "Run lop pair on the computer that runs your sessions, then enter its code here. Pairing lets this phone approve requests; its private key never leaves the hardware key store.",
+	"mobile.operator_pairing.key_error": "This phone’s pairing key is unavailable or does not match the saved pairing. Claim a new code to pair again.",
+	"mobile.operator_pairing.name_label": "Device name",
+	"mobile.operator_pairing.name_placeholder": "This phone",
+	"mobile.operator_pairing.no_relay_error": "Connect to a computer before pairing this phone.",
+	"mobile.operator_pairing.pair_action": "Pair",
+	"mobile.operator_pairing.pending_pair_hint": "Pair this phone, then return to review and approve the request again. Returning does not approve it automatically.",
+	"mobile.operator_pairing.pending_status": "Waiting for approval on the computer",
+	"mobile.operator_pairing.ready_detail": "{name} can approve requests on this computer after you review each request.",
+	"mobile.operator_pairing.ready_status": "Ready to approve requests",
+	"mobile.operator_pairing.settings_action": "Pair this phone",
+	"mobile.operator_pairing.status_error": "Couldn’t check pairing status. Try again.",
+	"mobile.operator_pairing.title": "Pair this phone",
+	"mobile.operator_pairing.unpaired_status": "Not paired",
+	"mobile.operator_pairing.unsupported": "This device cannot create a hardware-backed pairing key. Use a supported physical iPhone or Android device; web and simulators are not supported.",
+	"mobile.operator_pairing.unsupported_status": "Hardware-backed pairing is unavailable",
 	"mobile.past.empty_headline": "No past conversations yet.",
 	"mobile.past.empty_next": "Conversations you have finished will be listed here, and you can pick one up again.",
 	"mobile.past.no_matches_next": "Search covers what was said as well as the titles, so a shorter word may match.",
@@ -8699,6 +8818,36 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.oauth.invalid": { role: "status", note: "Generic body for malformed/wrong-state on-device callback request. Never reflect the URL or explain which secret field matched." },
 	"mobile.oauth.received": { role: "status", note: "On-device browser callback page after a validated HTTP callback, BEFORE token exchange. Do not claim the user is signed in. No code, state or identity appears." },
 	"mobile.oauth.return": { role: "button", note: "Link on on-device callback page. Returns to the installed Local Operator app using a package-targeted control URI with no OAuth payload. Keep brand Local Operator." },
+	"mobile.operator_pairing.authority_detail": { role: "help", note: "Recovery copy for a saved pairing that cannot yet approve. Check Status is the exact button label mobile.operator_pairing.check_status." },
+	"mobile.operator_pairing.authority_not_ready_status": { role: "status", note: "A certificate may be saved, but expiry, scope, key matching or the computer's authority_ready flag prevents Ready." },
+	"mobile.operator_pairing.check_status": { role: "button", note: "Manual recovery action that re-reads pairing status. Preserve the English title-case style of this label across translations unless the locale has a strong convention otherwise." },
+	"mobile.operator_pairing.claim": { role: "button", note: "Submits the code and public key to create a pending pairing request. Does not mean the computer has approved it yet." },
+	"mobile.operator_pairing.claim_error": { role: "status", note: "Fallback for a definite claim refusal or a failure before a claim was persisted. Relay-provided displayable copy may replace this." },
+	"mobile.operator_pairing.claim_unknown": { role: "status", note: "Used after an ambiguous claim POST. The app checked status rather than blindly POSTing again. Check Status is the exact button label mobile.operator_pairing.check_status." },
+	"mobile.operator_pairing.claiming_status": { role: "status", note: "Polite status while the claim POST is in flight." },
+	"mobile.operator_pairing.code_label": { role: "heading", note: "Visible and accessible label for the pairing code field. No final full stop." },
+	"mobile.operator_pairing.code_placeholder": { role: "help", note: "Hint inside the empty code field. lop pair is the exact computer command and stays untranslated. Pasting is allowed." },
+	"mobile.operator_pairing.command_label": { role: "heading", note: "Label above the lop pair command block. Refers to the terminal on the computer running the sessions." },
+	"mobile.operator_pairing.command_note": { role: "help", note: "Explains that the operator must approve the phone's request on the computer after Claim. Claiming alone does not grant authority." },
+	"mobile.operator_pairing.deadline_error": { role: "status", note: "Automatic polling stopped at its ten-minute deadline. Manual Check Status remains available; do not say pairing can never recover." },
+	"mobile.operator_pairing.default_name": { role: "meta", note: "Fallback public device name when the reader leaves the name blank, and fallback name in the ready sentence. Refers to this phone." },
+	"mobile.operator_pairing.hydrating": { role: "status", note: "Polite status while stored public pairing metadata and the existing hardware key are being checked." },
+	"mobile.operator_pairing.intro": { role: "help", note: "Pairing explanation. lop pair is a technical command and stays untranslated. The private key is generated and kept in hardware; never imply it is uploaded or stored in SecureStore." },
+	"mobile.operator_pairing.key_error": { role: "status", note: "The saved public record and hardware key are missing or do not match. Claiming a new code is the recovery; never suggest exporting a private key." },
+	"mobile.operator_pairing.name_label": { role: "heading", note: "Visible and accessible label for the optional public device name sent to the computer. No final full stop." },
+	"mobile.operator_pairing.name_placeholder": { role: "help", note: "Hint for the empty device name field; also conveys the fallback name. It names this phone, not the computer." },
+	"mobile.operator_pairing.no_relay_error": { role: "status", note: "Claim was attempted without a connected computer/relay." },
+	"mobile.operator_pairing.pair_action": { role: "button", note: "Short action beside an approval authority refusal. Opens pairing; it does not approve the pending request." },
+	"mobile.operator_pairing.pending_pair_hint": { role: "help", note: "Shown beside Pair on the existing pending approval card. Explicitly says returning does not automatically approve; the operator must review again." },
+	"mobile.operator_pairing.pending_status": { role: "status", note: "The phone has claimed a code and waits for the operator's separate approval on the computer." },
+	"mobile.operator_pairing.ready_detail": { role: "help", note: "Ready-state explanation. {name} is the public device name. Approval still requires the operator to review each request; never imply automatic approval." },
+	"mobile.operator_pairing.ready_status": { role: "status", note: "Only shown with a usable matching hardware key, matching unexpired certificate, approve scope when supplied, and machine authority ready." },
+	"mobile.operator_pairing.settings_action": { role: "button", note: "Settings → Connection action opening the pairing screen. Same meaning as the screen title; keep it short enough for a wrapping button row." },
+	"mobile.operator_pairing.status_error": { role: "status", note: "Fallback error when the pairing status request or local status processing fails. Relay-provided displayable copy may replace this." },
+	"mobile.operator_pairing.title": { role: "heading", note: "Title of the hardware device pairing screen. This phone is the device holding the non-exportable private key. No final full stop." },
+	"mobile.operator_pairing.unpaired_status": { role: "status", note: "State when no usable pairing record and matching hardware key are available." },
+	"mobile.operator_pairing.unsupported": { role: "help", note: "Explanation for web, simulators and unsupported hardware. Do not offer an exportable JavaScript or SecureStore private-key fallback." },
+	"mobile.operator_pairing.unsupported_status": { role: "status", note: "Short state label when hardware-backed key generation is unavailable." },
 	"mobile.past.empty_headline": { role: "heading", note: "Headline of the Past sessions screen when the computer has no finished conversations. Plain statement, not an error." },
 	"mobile.past.empty_next": { role: "help", note: "Second line under 'No past conversations yet.': what will appear on this screen and that a conversation can be resumed from it." },
 	"mobile.past.no_matches_next": { role: "help", note: "Second line under 'Nothing matches that.' on the Past sessions screen: the search looks at the conversation text and titles, so trying a shorter word may find a match." },
@@ -10750,6 +10899,36 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.oauth.invalid": "No se ha aceptado esta solicitud de inicio de sesión.",
 		"mobile.oauth.received": "Respuesta de inicio de sesión recibida. Vuelve a la aplicación.",
 		"mobile.oauth.return": "Volver a Local Operator",
+		"mobile.operator_pairing.authority_detail": "El ordenador no ha habilitado a este teléfono para aprobar solicitudes. Completa el emparejamiento o la configuración del operador allí y luego selecciona Comprobar estado.",
+		"mobile.operator_pairing.authority_not_ready_status": "Emparejamiento guardado, pero la autoridad de aprobación no está lista",
+		"mobile.operator_pairing.check_status": "Comprobar estado",
+		"mobile.operator_pairing.claim": "Reclamar",
+		"mobile.operator_pairing.claim_error": "No se pudo reclamar este código de emparejamiento. Comprueba el código e inténtalo de nuevo.",
+		"mobile.operator_pairing.claim_unknown": "El resultado de la reclamación fue incierto, así que la app comprobó el estado en lugar de reenviar la reclamación. Aprueba este teléfono en el ordenador y luego selecciona Comprobar estado.",
+		"mobile.operator_pairing.claiming_status": "Reclamando este teléfono…",
+		"mobile.operator_pairing.code_label": "Código de emparejamiento",
+		"mobile.operator_pairing.code_placeholder": "Pega el código de lop pair",
+		"mobile.operator_pairing.command_label": "Terminal del ordenador",
+		"mobile.operator_pairing.command_note": "Aprueba en el ordenador la solicitud de este teléfono después de reclamar el código aquí.",
+		"mobile.operator_pairing.deadline_error": "La espera automática de emparejamiento caducó. Aprueba este teléfono en el ordenador y luego selecciona Comprobar estado.",
+		"mobile.operator_pairing.default_name": "Este teléfono",
+		"mobile.operator_pairing.hydrating": "Comprobando el emparejamiento de este teléfono…",
+		"mobile.operator_pairing.intro": "Ejecuta lop pair en el ordenador donde se ejecutan tus sesiones y luego introduce su código aquí. El emparejamiento permite que este teléfono apruebe solicitudes; su clave privada nunca sale del almacén de claves del hardware.",
+		"mobile.operator_pairing.key_error": "La clave de emparejamiento de este teléfono no está disponible o no coincide con el emparejamiento guardado. Reclama un código nuevo para emparejar de nuevo.",
+		"mobile.operator_pairing.name_label": "Nombre del dispositivo",
+		"mobile.operator_pairing.name_placeholder": "Este teléfono",
+		"mobile.operator_pairing.no_relay_error": "Conéctate a un ordenador antes de emparejar este teléfono.",
+		"mobile.operator_pairing.pair_action": "Emparejar",
+		"mobile.operator_pairing.pending_pair_hint": "Empareja este teléfono y vuelve para revisar y aprobar la solicitud de nuevo. Volver no la aprueba automáticamente.",
+		"mobile.operator_pairing.pending_status": "Esperando aprobación en el ordenador",
+		"mobile.operator_pairing.ready_detail": "{name} puede aprobar solicitudes en este ordenador después de que revises cada una.",
+		"mobile.operator_pairing.ready_status": "Listo para aprobar solicitudes",
+		"mobile.operator_pairing.settings_action": "Emparejar este teléfono",
+		"mobile.operator_pairing.status_error": "No se pudo comprobar el estado del emparejamiento. Inténtalo de nuevo.",
+		"mobile.operator_pairing.title": "Emparejar este teléfono",
+		"mobile.operator_pairing.unpaired_status": "No emparejado",
+		"mobile.operator_pairing.unsupported": "Este dispositivo no puede crear una clave de emparejamiento respaldada por hardware. Usa un iPhone o un dispositivo Android físico compatible; la web y los simuladores no son compatibles.",
+		"mobile.operator_pairing.unsupported_status": "El emparejamiento con respaldo de hardware no está disponible",
 		"mobile.past.empty_headline": "Aún no hay conversaciones anteriores.",
 		"mobile.past.empty_next": "Aquí aparecerán las conversaciones que hayas terminado, y podrás reanudar cualquiera de ellas.",
 		"mobile.past.no_matches_next": "La búsqueda abarca lo que se dijo y los títulos, así que una palabra más corta puede dar resultado.",
@@ -12785,6 +12964,36 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.oauth.invalid": "Cette demande de connexion n’a pas été acceptée.",
 		"mobile.oauth.received": "Réponse de connexion reçue. Revenez à l’application.",
 		"mobile.oauth.return": "Revenir à Local Operator",
+		"mobile.operator_pairing.authority_detail": "L’ordinateur n’a pas autorisé ce téléphone à approuver des demandes. Terminez l’appairage ou la configuration de l’opérateur sur l’ordinateur, puis sélectionnez Vérifier l’état.",
+		"mobile.operator_pairing.authority_not_ready_status": "Appairage enregistré, mais l’autorité d’approbation n’est pas prête",
+		"mobile.operator_pairing.check_status": "Vérifier l’état",
+		"mobile.operator_pairing.claim": "Réclamer",
+		"mobile.operator_pairing.claim_error": "Impossible de réclamer ce code d’appairage. Vérifiez le code et réessayez.",
+		"mobile.operator_pairing.claim_unknown": "Le résultat de la réclamation était incertain, l’app a donc vérifié l’état plutôt que de renvoyer la réclamation. Approuvez ce téléphone sur l’ordinateur, puis sélectionnez Vérifier l’état.",
+		"mobile.operator_pairing.claiming_status": "Réclamation de ce téléphone…",
+		"mobile.operator_pairing.code_label": "Code d’appairage",
+		"mobile.operator_pairing.code_placeholder": "Collez le code de lop pair",
+		"mobile.operator_pairing.command_label": "Terminal de l’ordinateur",
+		"mobile.operator_pairing.command_note": "Après avoir réclamé le code ici, approuvez la demande de ce téléphone sur l’ordinateur.",
+		"mobile.operator_pairing.deadline_error": "L’attente automatique d’appairage a expiré. Approuvez ce téléphone sur l’ordinateur, puis sélectionnez Vérifier l’état.",
+		"mobile.operator_pairing.default_name": "Ce téléphone",
+		"mobile.operator_pairing.hydrating": "Vérification de l’appairage de ce téléphone…",
+		"mobile.operator_pairing.intro": "Exécutez lop pair sur l’ordinateur qui exécute vos sessions, puis saisissez son code ici. L’appairage permet à ce téléphone d’approuver des demandes ; sa clé privée ne quitte jamais le magasin de clés du matériel.",
+		"mobile.operator_pairing.key_error": "La clé d’appairage de ce téléphone est indisponible ou ne correspond pas à l’appairage enregistré. Réclamez un nouveau code pour appairer à nouveau.",
+		"mobile.operator_pairing.name_label": "Nom de l’appareil",
+		"mobile.operator_pairing.name_placeholder": "Ce téléphone",
+		"mobile.operator_pairing.no_relay_error": "Connectez-vous à un ordinateur avant d’appairer ce téléphone.",
+		"mobile.operator_pairing.pair_action": "Appairer",
+		"mobile.operator_pairing.pending_pair_hint": "Appairez ce téléphone, puis revenez vérifier et approuver la demande à nouveau. Le retour ne l’approuve pas automatiquement.",
+		"mobile.operator_pairing.pending_status": "En attente d’approbation sur l’ordinateur",
+		"mobile.operator_pairing.ready_detail": "{name} peut approuver des demandes sur cet ordinateur une fois que vous avez vérifié chaque demande.",
+		"mobile.operator_pairing.ready_status": "Prêt à approuver des demandes",
+		"mobile.operator_pairing.settings_action": "Appairer ce téléphone",
+		"mobile.operator_pairing.status_error": "Impossible de vérifier l’état de l’appairage. Réessayez.",
+		"mobile.operator_pairing.title": "Appairer ce téléphone",
+		"mobile.operator_pairing.unpaired_status": "Non appairé",
+		"mobile.operator_pairing.unsupported": "Cet appareil ne peut pas créer de clé d’appairage protégée par le matériel. Utilisez un iPhone ou un appareil Android physique compatible ; le web et les simulateurs ne sont pas pris en charge.",
+		"mobile.operator_pairing.unsupported_status": "L’appairage protégé par le matériel n’est pas disponible",
 		"mobile.past.empty_headline": "Pas encore de conversation passée.",
 		"mobile.past.empty_next": "Les conversations que vous avez terminées apparaîtront ici, et vous pourrez en reprendre une.",
 		"mobile.past.no_matches_next": "La recherche porte sur ce qui a été dit et sur les titres, un mot plus court peut donc correspondre.",
@@ -14820,6 +15029,36 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.oauth.invalid": "यह साइन-इन अनुरोध स्वीकार नहीं किया गया।",
 		"mobile.oauth.received": "साइन-इन का जवाब मिल गया है। ऐप पर लौटें।",
 		"mobile.oauth.return": "Local Operator पर लौटें",
+		"mobile.operator_pairing.authority_detail": "कंप्यूटर ने इस फ़ोन को अनुरोध स्वीकृत करने की अनुमति नहीं दी है। वहाँ जोड़ना या ऑपरेटर सेट अप पूरा करें, फिर “स्थिति जाँचें” चुनें।",
+		"mobile.operator_pairing.authority_not_ready_status": "जोड़ सहेजा गया, लेकिन स्वीकृति का अधिकार तैयार नहीं है",
+		"mobile.operator_pairing.check_status": "स्थिति जाँचें",
+		"mobile.operator_pairing.claim": "अनुरोध भेजें",
+		"mobile.operator_pairing.claim_error": "यह जोड़ने का कोड नहीं भेजा जा सका। कोड जाँचें और दोबारा कोशिश करें।",
+		"mobile.operator_pairing.claim_unknown": "अनुरोध भेजने का नतीजा स्पष्ट नहीं था, इसलिए ऐप ने अनुरोध दोबारा भेजने के बजाय स्थिति जाँची। कंप्यूटर पर इस फ़ोन को स्वीकृत करें, फिर “स्थिति जाँचें” चुनें।",
+		"mobile.operator_pairing.claiming_status": "इस फ़ोन का अनुरोध भेजा जा रहा है…",
+		"mobile.operator_pairing.code_label": "जोड़ने का कोड",
+		"mobile.operator_pairing.code_placeholder": "lop pair से कोड पेस्ट करें",
+		"mobile.operator_pairing.command_label": "कंप्यूटर का टर्मिनल",
+		"mobile.operator_pairing.command_note": "यहाँ अनुरोध भेजने के बाद कंप्यूटर पर इस फ़ोन का अनुरोध स्वीकृत करें।",
+		"mobile.operator_pairing.deadline_error": "स्वचालित जोड़ने की प्रतीक्षा समय-सीमा समाप्त हो गई। कंप्यूटर पर इस फ़ोन को स्वीकृत करें, फिर “स्थिति जाँचें” चुनें।",
+		"mobile.operator_pairing.default_name": "यह फ़ोन",
+		"mobile.operator_pairing.hydrating": "इस फ़ोन का जोड़ जाँचा जा रहा है…",
+		"mobile.operator_pairing.intro": "जिस कंप्यूटर पर आपके सत्र चलते हैं उस पर lop pair चलाएँ, फिर उसका कोड यहाँ दर्ज करें। जोड़ने से यह फ़ोन अनुरोध स्वीकृत कर सकता है; इसकी निजी कुंजी हार्डवेयर की कुंजी-भंडार से कभी बाहर नहीं जाती।",
+		"mobile.operator_pairing.key_error": "इस फ़ोन की जोड़ने वाली कुंजी उपलब्ध नहीं है या सहेजे गए जोड़ से मेल नहीं खाती। दोबारा जोड़ने के लिए नया कोड भेजें।",
+		"mobile.operator_pairing.name_label": "डिवाइस का नाम",
+		"mobile.operator_pairing.name_placeholder": "यह फ़ोन",
+		"mobile.operator_pairing.no_relay_error": "इस फ़ोन को जोड़ने से पहले कंप्यूटर से कनेक्ट करें।",
+		"mobile.operator_pairing.pair_action": "जोड़ें",
+		"mobile.operator_pairing.pending_pair_hint": "इस फ़ोन को जोड़ें, फिर अनुरोध की समीक्षा करके उसे दोबारा स्वीकृत करें। लौटने से यह अपने आप स्वीकृत नहीं होता।",
+		"mobile.operator_pairing.pending_status": "कंप्यूटर पर स्वीकृति की प्रतीक्षा है",
+		"mobile.operator_pairing.ready_detail": "{name} हर अनुरोध की समीक्षा करने के बाद इस कंप्यूटर पर अनुरोध स्वीकृत कर सकता है।",
+		"mobile.operator_pairing.ready_status": "अनुरोध स्वीकृत करने के लिए तैयार",
+		"mobile.operator_pairing.settings_action": "यह फ़ोन जोड़ें",
+		"mobile.operator_pairing.status_error": "जोड़ की स्थिति जाँची नहीं जा सकी। दोबारा कोशिश करें।",
+		"mobile.operator_pairing.title": "यह फ़ोन जोड़ें",
+		"mobile.operator_pairing.unpaired_status": "जोड़ा नहीं गया",
+		"mobile.operator_pairing.unsupported": "यह डिवाइस हार्डवेयर-समर्थित जोड़ने की कुंजी नहीं बना सकता। समर्थित वास्तविक iPhone या Android डिवाइस का उपयोग करें; वेब और सिम्युलेटर समर्थित नहीं हैं।",
+		"mobile.operator_pairing.unsupported_status": "हार्डवेयर-समर्थित जोड़ उपलब्ध नहीं है",
 		"mobile.past.empty_headline": "अभी कोई पिछली बातचीत नहीं।",
 		"mobile.past.empty_next": "आपकी पूरी की गई बातचीत यहाँ दिखेंगी, और आप उनमें से किसी को भी फिर से जारी रख सकते हैं।",
 		"mobile.past.no_matches_next": "खोज बातचीत के शब्दों और शीर्षकों, दोनों में होती है, इसलिए छोटा शब्द आज़माने पर नतीजा मिल सकता है।",
@@ -16855,6 +17094,36 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.oauth.invalid": "Этот запрос на вход не принят.",
 		"mobile.oauth.received": "Ответ для входа получен. Вернитесь в приложение.",
 		"mobile.oauth.return": "Вернуться в Local Operator",
+		"mobile.operator_pairing.authority_detail": "Компьютер ещё не разрешил этому телефону одобрять запросы. Завершите сопряжение или настройку оператора на компьютере, затем выберите «Проверить статус».",
+		"mobile.operator_pairing.authority_not_ready_status": "Сопряжение сохранено, но полномочия на одобрение не готовы",
+		"mobile.operator_pairing.check_status": "Проверить статус",
+		"mobile.operator_pairing.claim": "Отправить запрос",
+		"mobile.operator_pairing.claim_error": "Не удалось отправить этот код сопряжения. Проверьте код и попробуйте снова.",
+		"mobile.operator_pairing.claim_unknown": "Результат отправки запроса неясен, поэтому приложение проверило статус, а не отправило запрос повторно. Одобрите этот телефон на компьютере, затем выберите «Проверить статус».",
+		"mobile.operator_pairing.claiming_status": "Отправка запроса…",
+		"mobile.operator_pairing.code_label": "Код сопряжения",
+		"mobile.operator_pairing.code_placeholder": "Вставьте код из lop pair",
+		"mobile.operator_pairing.command_label": "Терминал компьютера",
+		"mobile.operator_pairing.command_note": "Одобрите запрос этого телефона на компьютере после отправки кода здесь.",
+		"mobile.operator_pairing.deadline_error": "Автоматическое ожидание сопряжения истекло. Одобрите этот телефон на компьютере, затем выберите «Проверить статус».",
+		"mobile.operator_pairing.default_name": "Этот телефон",
+		"mobile.operator_pairing.hydrating": "Проверка сопряжения этого телефона…",
+		"mobile.operator_pairing.intro": "Запустите lop pair на компьютере, где идут ваши сессии, затем введите его код здесь. После сопряжения этот телефон сможет одобрять запросы; его закрытый ключ никогда не покидает аппаратное хранилище ключей.",
+		"mobile.operator_pairing.key_error": "Ключ сопряжения этого телефона недоступен или не совпадает с сохранённым сопряжением. Отправьте новый код, чтобы сопрячь телефон снова.",
+		"mobile.operator_pairing.name_label": "Имя устройства",
+		"mobile.operator_pairing.name_placeholder": "Этот телефон",
+		"mobile.operator_pairing.no_relay_error": "Подключитесь к компьютеру, прежде чем сопрягать этот телефон.",
+		"mobile.operator_pairing.pair_action": "Сопрячь",
+		"mobile.operator_pairing.pending_pair_hint": "Сопрягите этот телефон, затем вернитесь, чтобы снова проверить и одобрить запрос. Возврат не одобряет его автоматически.",
+		"mobile.operator_pairing.pending_status": "Ожидание одобрения на компьютере",
+		"mobile.operator_pairing.ready_detail": "{name} может одобрять запросы на этом компьютере после того, как вы проверите каждый запрос.",
+		"mobile.operator_pairing.ready_status": "Готово к одобрению запросов",
+		"mobile.operator_pairing.settings_action": "Сопрячь этот телефон",
+		"mobile.operator_pairing.status_error": "Не удалось проверить статус сопряжения. Попробуйте снова.",
+		"mobile.operator_pairing.title": "Сопрячь этот телефон",
+		"mobile.operator_pairing.unpaired_status": "Не сопряжён",
+		"mobile.operator_pairing.unsupported": "Это устройство не может создать аппаратно защищённый ключ сопряжения. Используйте поддерживаемый физический iPhone или устройство Android; веб-версия и симуляторы не поддерживаются.",
+		"mobile.operator_pairing.unsupported_status": "Сопряжение с аппаратным ключом недоступно",
 		"mobile.past.empty_headline": "Прошлых бесед пока нет.",
 		"mobile.past.empty_next": "Здесь появятся завершённые вами беседы, и любую из них можно будет возобновить.",
 		"mobile.past.no_matches_next": "Поиск идёт по тексту бесед и их названиям, поэтому может помочь слово покороче.",
@@ -18890,6 +19159,36 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.oauth.invalid": "یہ سائن اِن درخواست قبول نہیں کی گئی۔",
 		"mobile.oauth.received": "سائن اِن کا جواب موصول ہو گیا ہے۔ ایپ پر واپس جائیں۔",
 		"mobile.oauth.return": "Local Operator پر واپس جائیں",
+		"mobile.operator_pairing.authority_detail": "کمپیوٹر نے اس فون کو درخواستوں کی منظوری کی اجازت نہیں دی۔ وہاں جوڑنے یا آپریٹر سیٹ اپ کا عمل مکمل کریں، پھر “اسٹیٹس چیک کریں” منتخب کریں۔",
+		"mobile.operator_pairing.authority_not_ready_status": "جوڑ محفوظ ہو گیا، لیکن منظوری کا اختیار تیار نہیں",
+		"mobile.operator_pairing.check_status": "اسٹیٹس چیک کریں",
+		"mobile.operator_pairing.claim": "درخواست بھیجیں",
+		"mobile.operator_pairing.claim_error": "یہ جوڑنے کا کوڈ بھیجا نہیں جا سکا۔ کوڈ چیک کریں اور دوبارہ کوشش کریں۔",
+		"mobile.operator_pairing.claim_unknown": "درخواست بھیجنے کا نتیجہ غیر یقینی تھا، اس لیے ایپ نے درخواست دوبارہ بھیجنے کے بجائے اسٹیٹس چیک کیا۔ کمپیوٹر پر اس فون کی منظوری دیں، پھر “اسٹیٹس چیک کریں” منتخب کریں۔",
+		"mobile.operator_pairing.claiming_status": "اس فون کی درخواست بھیجی جا رہی ہے…",
+		"mobile.operator_pairing.code_label": "جوڑنے کا کوڈ",
+		"mobile.operator_pairing.code_placeholder": "lop pair سے کوڈ پیسٹ کریں",
+		"mobile.operator_pairing.command_label": "کمپیوٹر کا ٹرمینل",
+		"mobile.operator_pairing.command_note": "یہاں درخواست بھیجنے کے بعد کمپیوٹر پر اس فون کی منظوری دیں۔",
+		"mobile.operator_pairing.deadline_error": "خودکار جوڑنے کا انتظار ختم ہو گیا۔ کمپیوٹر پر اس فون کی منظوری دیں، پھر “اسٹیٹس چیک کریں” منتخب کریں۔",
+		"mobile.operator_pairing.default_name": "یہ فون",
+		"mobile.operator_pairing.hydrating": "اس فون کا جوڑ چیک ہو رہا ہے…",
+		"mobile.operator_pairing.intro": "کمپیوٹر پر lop pair چلائیں جس پر آپ کے سیشن چلتے ہیں، پھر اس کا کوڈ یہاں درج کریں۔ جوڑنے سے یہ فون درخواستوں کی منظوری دے سکتا ہے؛ اس کی نجی کلید ہارڈویئر کے کلید ذخیرے سے کبھی باہر نہیں جاتی۔",
+		"mobile.operator_pairing.key_error": "اس فون کی جوڑنے والی کلید دستیاب نہیں یا محفوظ جوڑ سے میل نہیں کھاتی۔ دوبارہ جوڑنے کے لیے نیا کوڈ بھیجیں۔",
+		"mobile.operator_pairing.name_label": "ڈیوائس کا نام",
+		"mobile.operator_pairing.name_placeholder": "یہ فون",
+		"mobile.operator_pairing.no_relay_error": "اس فون کو جوڑنے سے پہلے کمپیوٹر سے کنکشن بنائیں۔",
+		"mobile.operator_pairing.pair_action": "جوڑیں",
+		"mobile.operator_pairing.pending_pair_hint": "اس فون کو جوڑیں، پھر درخواست کا دوبارہ جائزہ لے کر منظوری دیں۔ واپس آنے سے منظوری خود بخود نہیں دی جاتی۔",
+		"mobile.operator_pairing.pending_status": "کمپیوٹر پر منظوری کا انتظار ہے",
+		"mobile.operator_pairing.ready_detail": "{name} ہر درخواست کا جائزہ لینے کے بعد اس کمپیوٹر پر درخواستوں کی منظوری دے سکتا ہے۔",
+		"mobile.operator_pairing.ready_status": "درخواستوں کی منظوری کے لیے تیار",
+		"mobile.operator_pairing.settings_action": "یہ فون جوڑیں",
+		"mobile.operator_pairing.status_error": "جوڑ کا اسٹیٹس چیک نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
+		"mobile.operator_pairing.title": "یہ فون جوڑیں",
+		"mobile.operator_pairing.unpaired_status": "جوڑا نہیں گیا",
+		"mobile.operator_pairing.unsupported": "یہ ڈیوائس ہارڈویئر سے محفوظ جوڑنے کی کلید نہیں بنا سکتی۔ معاون حقیقی iPhone یا Android ڈیوائس استعمال کریں؛ ویب اور سیمولیٹر معاون نہیں ہیں۔",
+		"mobile.operator_pairing.unsupported_status": "ہارڈویئر سے محفوظ جوڑ دستیاب نہیں",
 		"mobile.past.empty_headline": "ابھی کوئی گزشتہ گفتگو نہیں۔",
 		"mobile.past.empty_next": "آپ کی ختم کی ہوئی گفتگوئیں یہاں نظر آئیں گی، اور آپ ان میں سے کسی کو بھی دوبارہ جاری رکھ سکتے ہیں۔",
 		"mobile.past.no_matches_next": "تلاش گفتگو کے متن اور عنوانات دونوں میں ہوتی ہے، اس لیے چھوٹا لفظ آزمانے سے نتیجہ مل سکتا ہے۔",
@@ -20925,6 +21224,36 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.oauth.invalid": "Yêu cầu đăng nhập này không được chấp nhận.",
 		"mobile.oauth.received": "Đã nhận phản hồi đăng nhập. Hãy quay lại ứng dụng.",
 		"mobile.oauth.return": "Quay lại Local Operator",
+		"mobile.operator_pairing.authority_detail": "Máy tính chưa bật cho điện thoại này phê duyệt yêu cầu. Hãy hoàn tất ghép nối hoặc thiết lập người vận hành trên đó, rồi chọn Kiểm tra trạng thái.",
+		"mobile.operator_pairing.authority_not_ready_status": "Đã lưu ghép nối, nhưng quyền phê duyệt chưa sẵn sàng",
+		"mobile.operator_pairing.check_status": "Kiểm tra trạng thái",
+		"mobile.operator_pairing.claim": "Gửi mã",
+		"mobile.operator_pairing.claim_error": "Không thể gửi mã ghép nối này. Hãy kiểm tra mã và thử lại.",
+		"mobile.operator_pairing.claim_unknown": "Kết quả gửi mã không chắc chắn, nên ứng dụng đã kiểm tra trạng thái thay vì gửi lại mã. Hãy phê duyệt điện thoại này trên máy tính, rồi chọn Kiểm tra trạng thái.",
+		"mobile.operator_pairing.claiming_status": "Đang gửi mã…",
+		"mobile.operator_pairing.code_label": "Mã ghép nối",
+		"mobile.operator_pairing.code_placeholder": "Dán mã từ lop pair",
+		"mobile.operator_pairing.command_label": "Terminal của máy tính",
+		"mobile.operator_pairing.command_note": "Phê duyệt yêu cầu của điện thoại này trên máy tính sau khi gửi mã tại đây.",
+		"mobile.operator_pairing.deadline_error": "Thời gian chờ ghép nối tự động đã hết. Hãy phê duyệt điện thoại này trên máy tính, rồi chọn Kiểm tra trạng thái.",
+		"mobile.operator_pairing.default_name": "Điện thoại này",
+		"mobile.operator_pairing.hydrating": "Đang kiểm tra ghép nối của điện thoại này…",
+		"mobile.operator_pairing.intro": "Chạy lop pair trên máy tính đang chạy các phiên của bạn, rồi nhập mã của nó vào đây. Ghép nối cho phép điện thoại này phê duyệt yêu cầu; khóa riêng tư của nó không bao giờ rời khỏi kho khóa phần cứng.",
+		"mobile.operator_pairing.key_error": "Khóa ghép nối của điện thoại này không khả dụng hoặc không khớp với ghép nối đã lưu. Hãy gửi mã mới để ghép nối lại.",
+		"mobile.operator_pairing.name_label": "Tên thiết bị",
+		"mobile.operator_pairing.name_placeholder": "Điện thoại này",
+		"mobile.operator_pairing.no_relay_error": "Hãy kết nối với một máy tính trước khi ghép nối điện thoại này.",
+		"mobile.operator_pairing.pair_action": "Ghép nối",
+		"mobile.operator_pairing.pending_pair_hint": "Ghép nối điện thoại này, rồi quay lại xem xét và phê duyệt yêu cầu lần nữa. Việc quay lại không tự động phê duyệt yêu cầu.",
+		"mobile.operator_pairing.pending_status": "Đang chờ phê duyệt trên máy tính",
+		"mobile.operator_pairing.ready_detail": "{name} có thể phê duyệt yêu cầu trên máy tính này sau khi bạn xem xét từng yêu cầu.",
+		"mobile.operator_pairing.ready_status": "Sẵn sàng phê duyệt yêu cầu",
+		"mobile.operator_pairing.settings_action": "Ghép nối điện thoại này",
+		"mobile.operator_pairing.status_error": "Không thể kiểm tra trạng thái ghép nối. Hãy thử lại.",
+		"mobile.operator_pairing.title": "Ghép nối điện thoại này",
+		"mobile.operator_pairing.unpaired_status": "Chưa ghép nối",
+		"mobile.operator_pairing.unsupported": "Thiết bị này không thể tạo khóa ghép nối dựa trên phần cứng. Hãy dùng iPhone hoặc thiết bị Android thật được hỗ trợ; web và trình giả lập không được hỗ trợ.",
+		"mobile.operator_pairing.unsupported_status": "Ghép nối dựa trên phần cứng không khả dụng",
 		"mobile.past.empty_headline": "Chưa có cuộc trò chuyện cũ nào.",
 		"mobile.past.empty_next": "Các cuộc trò chuyện bạn đã kết thúc sẽ hiện ở đây, và bạn có thể mở lại bất kỳ cuộc nào.",
 		"mobile.past.no_matches_next": "Tìm kiếm bao gồm cả nội dung trò chuyện lẫn tiêu đề, nên một từ ngắn hơn có thể sẽ khớp.",
@@ -22960,6 +23289,36 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.oauth.invalid": "未接受此登录请求。",
 		"mobile.oauth.received": "已收到登录响应。请返回应用。",
 		"mobile.oauth.return": "返回 Local Operator",
+		"mobile.operator_pairing.authority_detail": "电脑尚未允许此手机批准请求。请在电脑上完成配对或操作者设置，然后选择检查状态。",
+		"mobile.operator_pairing.authority_not_ready_status": "配对已保存，但审批权限尚未就绪",
+		"mobile.operator_pairing.check_status": "检查状态",
+		"mobile.operator_pairing.claim": "认领",
+		"mobile.operator_pairing.claim_error": "无法认领此配对代码。请检查代码后重试。",
+		"mobile.operator_pairing.claim_unknown": "认领结果不确定，因此应用改为检查状态，没有重新发送认领请求。请在电脑上批准此手机，然后选择检查状态。",
+		"mobile.operator_pairing.claiming_status": "正在认领此手机……",
+		"mobile.operator_pairing.code_label": "配对代码",
+		"mobile.operator_pairing.code_placeholder": "粘贴lop pair的代码",
+		"mobile.operator_pairing.command_label": "电脑终端",
+		"mobile.operator_pairing.command_note": "在此认领后，请在电脑上批准此手机的请求。",
+		"mobile.operator_pairing.deadline_error": "自动配对等待已超时。请在电脑上批准此手机，然后选择检查状态。",
+		"mobile.operator_pairing.default_name": "此手机",
+		"mobile.operator_pairing.hydrating": "正在检查此手机的配对……",
+		"mobile.operator_pairing.intro": "请在运行会话的电脑上运行lop pair，然后在此输入它的代码。配对后，此手机可以批准请求；其私钥永远不会离开硬件密钥库。",
+		"mobile.operator_pairing.key_error": "此手机的配对密钥不可用，或与已保存的配对不匹配。请认领新代码重新配对。",
+		"mobile.operator_pairing.name_label": "设备名称",
+		"mobile.operator_pairing.name_placeholder": "此手机",
+		"mobile.operator_pairing.no_relay_error": "请先连接电脑，再配对此手机。",
+		"mobile.operator_pairing.pair_action": "配对",
+		"mobile.operator_pairing.pending_pair_hint": "请配对此手机，然后返回再次审核并批准该请求。返回不会自动批准。",
+		"mobile.operator_pairing.pending_status": "正在等待电脑上的批准",
+		"mobile.operator_pairing.ready_detail": "{name}可在你逐条审核后批准此电脑上的请求。",
+		"mobile.operator_pairing.ready_status": "可以批准请求",
+		"mobile.operator_pairing.settings_action": "配对此手机",
+		"mobile.operator_pairing.status_error": "无法检查配对状态。请重试。",
+		"mobile.operator_pairing.title": "配对此手机",
+		"mobile.operator_pairing.unpaired_status": "未配对",
+		"mobile.operator_pairing.unsupported": "此设备无法创建硬件支持的配对密钥。请使用受支持的iPhone或Android实体设备；网页版和模拟器不受支持。",
+		"mobile.operator_pairing.unsupported_status": "硬件支持的配对不可用",
 		"mobile.past.empty_headline": "还没有历史对话。",
 		"mobile.past.empty_next": "你结束的对话会列在这里，之后可以随时恢复其中任意一个。",
 		"mobile.past.no_matches_next": "搜索范围包括对话内容和标题，换个更短的词可能就能找到。",

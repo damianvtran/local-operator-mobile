@@ -54,6 +54,51 @@ import {
  *  module accepts is one the relay's own shape validation will accept. */
 export type CommandBody = z.input<typeof commandOpSchema>;
 
+const operatorChallengeSchema = z.looseObject({
+	challenge: z.string().regex(/^[0-9a-f]{64}$/i),
+	expires_s: z.number().int().nonnegative(),
+	session_id: z.string().min(1),
+	action: z.enum(["approve", "loosen"]),
+	request_id: z.string(),
+});
+
+const claimPairingSchema = z.looseObject({
+	ok: z.literal(true),
+	device_id: z.string().regex(/^[0-9a-f]{32}$/i),
+});
+
+const pairingStatusSchema = z.looseObject({
+	paired: z.boolean(),
+	device_id: z.string().regex(/^[0-9a-f]{32}$/i),
+	certificate: z.string().optional(),
+	operator_key_id: z.string().optional(),
+	operator_spki: z.string().optional(),
+	scope: z.array(z.string()).optional(),
+	exp: z.number().int().optional(),
+	name: z.string().optional(),
+	authority_ready: z.boolean().optional(),
+});
+
+export type OperatorChallenge = z.infer<typeof operatorChallengeSchema>;
+export type ClaimPairingResponse = z.infer<typeof claimPairingSchema>;
+export type PairingStatus = z.infer<typeof pairingStatusSchema>;
+
+/** Pairing routes predate the generated contract slice, so validate their JSON
+ * locally at the same transport boundary instead of weakening it to `any`. */
+function parseRouteJson<S extends z.ZodType>(
+	schema: S,
+	text: string,
+	what: string,
+	status: number,
+	headerNames?: readonly string[],
+): z.infer<S> {
+	try {
+		return schema.parse(JSON.parse(text)) as z.infer<S>;
+	} catch (cause) {
+		throw malformedFrameError(what, cause, status, headerNames);
+	}
+}
+
 export interface HistoryPage {
 	/** The id of the oldest entry the caller already holds, so the page is the
 	 *  entries immediately older than it. Omitted means the tail. */
@@ -2038,6 +2083,81 @@ export class RelayEndpoints {
 				? { method: "PUT" as const, body: change }
 				: { method: "GET" as const }),
 		});
+	}
+
+	/** Mint a single-use signature challenge on the session's existing runtime
+	 * connection. The echoed binding is checked here so a response for another
+	 * action, session or approval can never be signed by the caller. */
+	async operatorChallenge(
+		sessionId: string,
+		input: { action: "approve" | "loosen"; request_id: string },
+	): Promise<OperatorChallenge> {
+		const path = `/api/sessions/${encodeURIComponent(sessionId)}/operator/challenge`;
+		const result = await this.http.raw({
+			method: "POST",
+			path,
+			body: input,
+		});
+		const answer = parseRouteJson(
+			operatorChallengeSchema,
+			result.text,
+			`POST ${path}`,
+			result.status,
+			result.headers.headerNames,
+		);
+		if (
+			answer.session_id !== sessionId ||
+			answer.action !== input.action ||
+			answer.request_id !== input.request_id
+		) {
+			throw malformedFrameError(
+				`POST ${path}`,
+				new Error("challenge response does not match its requested binding"),
+				result.status,
+				result.headers.headerNames,
+			);
+		}
+		return answer;
+	}
+
+	/** Claim a code with only the device's public point. The private key has no
+	 * field in this request and never leaves the hardware key store. */
+	async claimPairing(input: {
+		code: string;
+		spki: string;
+		name: string;
+	}): Promise<ClaimPairingResponse> {
+		const result = await this.http.raw({
+			method: "POST",
+			path: "/api/pair",
+			body: input,
+		});
+		return parseRouteJson(
+			claimPairingSchema,
+			result.text,
+			"POST /api/pair",
+			result.status,
+			result.headers.headerNames,
+		);
+	}
+
+	/** Read pairing state without ETag reuse: authority readiness and certificate
+	 * issuance can change while the phone is polling this exact route. */
+	async pairingStatus(deviceId: string): Promise<PairingStatus> {
+		const path = `/api/pair/${encodeURIComponent(deviceId)}`;
+		const result = await this.http.raw({
+			method: "GET",
+			path,
+			etag: false,
+			coalesce: false,
+		});
+		return parseRouteJson(
+			pairingStatusSchema,
+			result.text,
+			`GET ${path}`,
+			result.status,
+			result.headers.headerNames,
+		);
 	}
 
 	/**

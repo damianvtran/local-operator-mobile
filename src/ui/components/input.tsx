@@ -1,11 +1,17 @@
 import { useRef } from "react";
-import { Text, TextInput, type TextInputProps, View } from "react-native";
+import {
+	Platform,
+	Text,
+	TextInput,
+	type TextInputProps,
+	View,
+} from "react-native";
 
 import { ROLE, state } from "@/ui/a11y";
 import { useKeyboardAppearance, useTokenColor } from "@/ui/appearance";
 import type { ComposedDirProps } from "@/ui/direction";
 import { TOUCH_FLOOR } from "@/ui/layout";
-import { type FieldState, fieldClasses } from "@/ui/variants";
+import { cx, type FieldState, fieldClasses } from "@/ui/variants";
 
 /**
  * A single-line text field.
@@ -58,6 +64,10 @@ export type InputProps = {
 	fieldRef?: React.RefObject<TextInput | null>;
 	onSubmitEditing?: () => void;
 	returnKeyType?: TextInputProps["returnKeyType"];
+	/** Monospaced 16 pt technical input, with an explicit LTR base direction
+	 * when the value is a code rather than prose. */
+	mono?: boolean;
+	direction?: "ltr";
 	/** A hard character bound — for a field whose value has the same bound on
 	 *  the wire (the find sheet's 256, the desktop route's own `q` bound), so a
 	 *  paste is cut the way typing is rather than refused later. */
@@ -81,6 +91,8 @@ export const Input = ({
 	onSubmitEditing,
 	returnKeyType,
 	maxLength,
+	mono = false,
+	direction,
 	testID,
 }: InputProps) => {
 	const inputRef = useRef<TextInput | null>(null);
@@ -107,6 +119,8 @@ export const Input = ({
 	 *  unmeasured style on a password field. */
 	const emptyDir: object =
 		value === "" && placeholderDir?.dir ? { dir: placeholderDir.dir } : {};
+	const explicitDir: object =
+		direction && Platform.OS === "web" ? { dir: direction } : {};
 	return (
 		<View className="gap-1.5">
 			{/* Visible label as well as the accessible name: a reader who can see the
@@ -115,13 +129,17 @@ export const Input = ({
 			<Text className="text-body-sm text-ink-muted">{label}</Text>
 			<TextInput
 				ref={resolvedRef}
-				className={fieldClasses(fieldState)}
+				className={cx(fieldClasses(fieldState), mono && "font-mono")}
 				/* The platform floor, measured as BOX height — 48 wherever `Platform.OS`
 				 *  is not iOS, which includes the web/audit profile. `fieldClasses`
 				 *  carries `min-h-11` for the native iOS case; this is what makes the
 				 *  measured box right on the build the audit reads (D6: fields and chips
 				 *  all measured 44 there while the Button beside them measured 48). */
-				style={{ minHeight: TOUCH_FLOOR }}
+				style={[
+					{ minHeight: TOUCH_FLOOR },
+					mono ? { fontSize: 16 } : null,
+					direction ? { writingDirection: direction } : null,
+				]}
 				accessibilityRole={ROLE.text}
 				accessibilityLabel={label}
 				accessibilityState={state({ disabled })}
@@ -130,6 +148,7 @@ export const Input = ({
 				placeholder={placeholder}
 				placeholderTextColor={placeholderColour}
 				{...emptyDir}
+				{...explicitDir}
 				keyboardAppearance={keyboardAppearance}
 				editable={!disabled}
 				secureTextEntry={secureTextEntry}

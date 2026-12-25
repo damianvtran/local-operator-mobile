@@ -526,6 +526,15 @@ export default function Settings() {
 								size="sm"
 							/>
 						</View>
+						<View className="grow">
+							<Button
+								testID={CONTROL.settingsPairDevice}
+								label={t("mobile.operator_pairing.settings_action")}
+								onPress={() => router.push("/pair")}
+								variant="outline"
+								size="sm"
+							/>
+						</View>
 					</View>
 				</View>
 

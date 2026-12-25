@@ -1994,6 +1994,10 @@ function Session() {
 								(remoteConversation && pendingViewProps.terminalOnly)
 							}
 							error={composer.error}
+							authorityRequired={
+								composer.authorityRequestId === pendingViewProps.requestId
+							}
+							onPair={() => router.push("/pair")}
 							onApprove={(remember) =>
 								composer.answerApproval(
 									pendingViewProps.requestId,

@@ -695,7 +695,14 @@ export const CONTROL = {
 	/** The session view's folder icon control (read-only folder sheet). */
 	composerFolder: "composer-folder",
 	pendingApprove: "pending-approve",
+	pendingPair: "pending-pair",
 	pendingDeny: "pending-deny",
+	settingsPairDevice: "settings-pair-device",
+	pairCode: "operator-pair-code",
+	pairName: "operator-pair-name",
+	pairClaim: "operator-pair-claim",
+	pairCheckStatus: "operator-pair-check-status",
+	pairBack: "operator-pair-back",
 	pendingRemember: "pending-remember",
 	pendingAskSubmit: "pending-ask-submit",
 	todosDisclosure: "todos-disclosure",
@@ -1443,6 +1450,9 @@ export const SURFACE = {
 	pendingCardDestructiveMarker: "pending-card-destructive-marker",
 	pendingCardAnswer: "pending-card-answer",
 	pendingCardError: "pending-card-error",
+	pairScreen: "operator-pair-screen",
+	pairStatus: "operator-pair-status",
+	pairError: "operator-pair-error",
 	askCard: "ask-card",
 	/* --- the queued-ask surfaces: the minimized bar, the sheet's states, and the
 	 *  two transcript cards a settled ask leaves behind. --- */

@@ -11,6 +11,7 @@ import {
 	PENDING_BODY_MIN_PT,
 	RECOVERY_FRAME_PADDING,
 } from "@/features/session/recovery-budget";
+import { t } from "@/i18n";
 import { CONTROL, ROLE, SURFACE, state } from "@/ui/a11y";
 import { Button } from "@/ui/components";
 import { TOUCH_FLOOR } from "@/ui/layout";
@@ -48,6 +49,9 @@ export type PendingCardProps = {
 	busy?: boolean;
 	/** The refusal to show in the pinned controls region, if the last answer failed. */
 	error?: string | null;
+	/** Whether this request's typed refusal can be remedied by pairing this phone. */
+	authorityRequired?: boolean;
+	onPair?: () => void;
 	onApprove?: (remember: boolean) => void;
 	onDeny?: (remember: boolean) => void;
 	/** An ask's answer: the chosen option's label, or the typed value. */
@@ -78,6 +82,8 @@ export const PendingCard = ({
 	allowRemember = true,
 	busy = false,
 	error = null,
+	authorityRequired = false,
+	onPair,
 	onApprove,
 	onDeny,
 	onAnswer,
@@ -479,12 +485,28 @@ export const PendingCard = ({
 				{/* The refusal lands in the pinned region for the same reason the
 				    controls do: a stale-tap error below the fold explained nothing. */}
 				{error !== null ? (
-					<Text
-						className="pt-1.5 text-body-sm text-danger"
-						testID={SURFACE.pendingCardError}
-					>
-						{error}
-					</Text>
+					<View className="gap-1.5 pt-1.5">
+						<Text
+							className="text-body-sm text-danger"
+							testID={SURFACE.pendingCardError}
+						>
+							{error}
+						</Text>
+						{authorityRequired && onPair ? (
+							<View className="flex-row flex-wrap items-center gap-2">
+								<Text className="min-w-0 flex-1 text-body-sm text-ink-muted">
+									{t("mobile.operator_pairing.pending_pair_hint")}
+								</Text>
+								<Button
+									label={t("mobile.operator_pairing.pair_action")}
+									onPress={onPair}
+									variant="outline"
+									size="sm"
+									testID={CONTROL.pendingPair}
+								/>
+							</View>
+						) : null}
+					</View>
 				) : null}
 			</View>
 		</View>

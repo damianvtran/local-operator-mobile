@@ -15,6 +15,11 @@ import {
 
 import type { Capabilities, PromptImage, SlashCommand } from "@/contracts";
 import {
+	AuthorityNotReadyError,
+	isAuthorityRefusal,
+	submitApprovalAnswer,
+} from "@/features/operator-pairing/approval";
+import {
 	readImagesFrom,
 	readPastedImages,
 	readWebImageFile,
@@ -165,6 +170,9 @@ export interface ComposerState {
 	 *  while Approve/Deny, an ask answer, a retry or a slash TAP is in flight, and
 	 *  none of those is a message leaving this composer (code review round 1, R2). */
 	sendMark: number;
+	/** The approval whose typed authority refusal needs this phone's pairing.
+	 * Keyed by request id so a new card never inherits the previous card's remedy. */
+	authorityRequestId: string | null;
 	/** `null` when nothing is wrong; a sentence otherwise. */
 	error: string | null;
 	/** A photo-limit line from a library pick that was trimmed or refused. Not a
@@ -524,6 +532,9 @@ export const useComposer = (input: {
 		}
 	}, [slashVisitToken]);
 	const [error, setError] = useState<string | null>(null);
+	const [authorityRequestId, setAuthorityRequestId] = useState<string | null>(
+		null,
+	);
 	const [notice, setNotice] = useState<string | null>(null);
 	const [attachNotice, setAttachNotice] = useState<string | null>(null);
 	/* Whether the notice painted is the skipped-skill receipt. It describes the
@@ -564,6 +575,7 @@ export const useComposer = (input: {
 		setDraftReadFor(null);
 		setPrivateImages([]);
 		setError(null);
+		setAuthorityRequestId(null);
 		setNotice(null);
 		setAttachNotice(null);
 		/* The draft window RESTARTS here too. The route carries no `getId`/`key` on
@@ -1640,19 +1652,32 @@ export const useComposer = (input: {
 				if (endpoints === null || canActOnVisit?.() === false) return;
 				setSending(true);
 				setError(null);
+				setAuthorityRequestId((current) =>
+					current === requestId ? null : current,
+				);
 				try {
-					await endpoints.command(sessionId, {
-						op: "approval_answer",
-						request_id: requestId,
+					await submitApprovalAnswer({
+						endpoints,
+						sessionId,
+						requestId,
 						approved,
 						remember,
 					});
+					setAuthorityRequestId((current) =>
+						current === requestId ? null : current,
+					);
 				} catch (failure) {
 					setError(
 						isRelayError(failure)
 							? (failure.displayableMessage ?? composerCopy().continuationError)
 							: composerCopy().continuationError,
 					);
+					if (
+						approved &&
+						(isAuthorityRefusal(failure) ||
+							failure instanceof AuthorityNotReadyError)
+					)
+						setAuthorityRequestId(requestId);
 				} finally {
 					setSending(false);
 				}
@@ -1923,6 +1948,7 @@ export const useComposer = (input: {
 		sendMark,
 		error,
 		attachNotice,
+		authorityRequestId,
 		notice,
 		controls,
 		send,
