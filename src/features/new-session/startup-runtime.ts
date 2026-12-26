@@ -39,6 +39,8 @@ export type StartupAuthorization = Readonly<{
 	revision: number;
 }>;
 const coordinators = new Map<string, StartupCoordinator>();
+// Never let the ordinary SID editor adopt a Library editor or vice versa.
+const contextual = new Map<string, StartupCoordinator>();
 const opening = new Map<string, Promise<StartupCoordinator>>();
 const recoveryEditors = new Map<string, string>();
 // Provenance is part of encrypted ordinary records, never a generation-level
@@ -334,6 +336,7 @@ function dependencies(
 			if (owner) void mirrorOrdinaryDraft(owner, key, auth);
 		},
 		uuid: randomUUID,
+		client,
 		isCurrent: () => current(auth),
 		/* Through the agent/team gate (`start-targets.ts` `gatedStart`): this is
 		 *  also the path a RESTORED record replays by on `resume()`, before the
@@ -367,13 +370,84 @@ function dependencies(
 	};
 }
 
+/** An asset has its own durable FIFO even before its first SID. It shares
+ * Start reservations and command transport, never Home’s pointer or draft vault. */
+export async function openContextualStartup(
+	auth: StartupAuthorization,
+	client: RelayEndpoints,
+	assetId: string,
+	context: NonNullable<StartupDeps["context"]>,
+) {
+	if (!current(auth)) throw new Error("authorization changed");
+	const key = JSON.stringify([auth.scope, "asset", assetId]);
+	const deps = dependencies(key, auth, client, false);
+	delete deps.checkpointDraft;
+	deps.context = context;
+	let owner = contextual.get(key);
+	if (!owner) {
+		owner = new StartupCoordinator(key, deps);
+		contextual.set(key, owner);
+	}
+	await owner.ready;
+	if (!current(auth)) throw new Error("authorization changed");
+	const held = owner.snapshot();
+	if (
+		context.sessionId &&
+		held.queue.length &&
+		held.sessionId !== context.sessionId
+	)
+		throw new Error("asset association changed");
+	owner.bind(deps);
+	return owner;
+}
+
+// A SID does not exist while Start is in flight or refused. Keep only local
+// pointers here; neither listing nor opening one authorizes a recovery SID.
+const parkedKey = (scope: string) => JSON.stringify([scope, "parked"]);
+async function parkedIds(scope: string): Promise<string[]> {
+	const ids: unknown = JSON.parse(
+		(await startupDeviceStore.get(parkedKey(scope))) ?? "[]",
+	);
+	if (
+		!Array.isArray(ids) ||
+		!ids.every((id) => typeof id === "string" && LOCAL_ID.test(id))
+	)
+		throw new Error("invalid provisional index");
+	return ids;
+}
+
+export async function parkedStartups(
+	auth: StartupAuthorization,
+	client: RelayEndpoints,
+	active: StartupCoordinator,
+) {
+	const result: StartupCoordinator[] = [];
+	for (const id of await parkedIds(auth.scope)) {
+		if (!current(auth)) return [];
+		const key = JSON.stringify([auth.scope, id]);
+		if (key === active.snapshot().scope) continue;
+		let owner = coordinators.get(key);
+		if (!owner) {
+			owner = new StartupCoordinator(
+				key,
+				dependencies(key, auth, client, false),
+			);
+			owner.detach();
+			coordinators.set(key, owner);
+		}
+		await owner.ready;
+		if (owner.snapshot().sessionId === null) result.push(owner);
+	}
+	return current(auth) ? result : [];
+}
+
 /** The active pointer selects a LOCAL provisional ID, not a server identity.
  * Repeated mounts share one owner; an explicit New after SID adoption creates
  * another local ID. Older records remain private and are not silently discarded. */
 export async function openStartup(
 	auth: StartupAuthorization,
 	client: RelayEndpoints,
-	fresh = false,
+	fresh: boolean | StartupCoordinator = false,
 ): Promise<StartupCoordinator> {
 	const previous = opening.get(auth.scope);
 	if (previous && !fresh) {
@@ -412,13 +486,47 @@ export async function openStartup(
 		const holdsPrivateWork =
 			previousSnapshot.sessionId !== null ||
 			previousSnapshot.queue.length > 0 ||
+			!!previousSnapshot.saving?.length ||
 			previousSnapshot.phase === "unconfirmed" ||
 			previousSnapshot.phase === "starting";
-		if (fresh && holdsPrivateWork) {
-			if (previousSnapshot.sessionId !== null)
+		const requested = typeof fresh === "object" ? fresh : null;
+		if (fresh && (holdsPrivateWork || requested)) {
+			const parked = new Set(await parkedIds(auth.scope));
+			const requestedId =
+				requested &&
+				[...parked].find(
+					(id) =>
+						coordinators.get(JSON.stringify([auth.scope, id])) === requested,
+				);
+			if (
+				!current(auth) ||
+				(requested && (!requestedId || requested.snapshot().sessionId !== null))
+			)
+				throw new Error("stale provisional identity");
+			for (const id of parked) {
+				const prior = coordinators.get(JSON.stringify([auth.scope, id]));
+				if (prior && prior.snapshot().sessionId !== null) parked.delete(id);
+			}
+			if (
+				previousSnapshot.sessionId === null &&
+				(holdsPrivateWork ||
+					previousSnapshot.draft.text ||
+					previousSnapshot.draft.images.length)
+			)
+				parked.add(localId);
+			// Write before rotating, keeping the active id discoverable on a torn write.
+			await startupDeviceStore.set(
+				parkedKey(auth.scope),
+				JSON.stringify([...parked]),
+			);
+			if (coordinator.snapshot().sessionId !== null)
 				// Retain the old conversation's unfinished editor for its exact SID.
 				await startupDeviceStore.set(
-					JSON.stringify([auth.scope, "session", previousSnapshot.sessionId]),
+					JSON.stringify([
+						auth.scope,
+						"session",
+						coordinator.snapshot().sessionId,
+					]),
 					key,
 				);
 			else {
@@ -439,19 +547,22 @@ export async function openStartup(
 					);
 				});
 			}
-			coordinator.pause();
-			localId = randomUUID();
+			coordinator.detach();
+			localId = requestedId || randomUUID();
 			key = JSON.stringify([auth.scope, localId]);
 			recoveryEditors.set(auth.scope, key);
-			coordinator = new StartupCoordinator(
-				key,
-				dependencies(key, auth, client, false),
-			);
-			coordinators.set(key, coordinator);
-			await coordinator.ready;
-			// New is a durable empty-editor intent even while proof is unavailable.
-			coordinator.edit("", []);
-			await coordinator.flush();
+			if (requested) coordinator = requested;
+			else {
+				coordinator = new StartupCoordinator(
+					key,
+					dependencies(key, auth, client, false),
+				);
+				coordinators.set(key, coordinator);
+				await coordinator.ready;
+				// New is a durable empty-editor intent even while proof is unavailable.
+				coordinator.edit("", []);
+				await coordinator.flush();
+			}
 		}
 		if (!current(auth)) {
 			coordinator.pause();
@@ -572,13 +683,12 @@ export async function startupForSession(
 		});
 	}
 	const active = await openStartup(auth, client);
-	if (active.snapshot().sessionId === sessionId) return active;
-	active.pause();
-	return null;
+	// Probing an unrelated SID must not interrupt Home’s explicit Send.
+	return active.snapshot().sessionId === sessionId ? active : null;
 }
 
 export async function retireStartupCoordinators(): Promise<void> {
-	const owners = [...coordinators.values()];
+	const owners = [...coordinators.values(), ...contextual.values()];
 	for (const owner of owners) owner.revoke();
 	/* `quiesce`, not `flush`: retirement is where a drain still sitting inside
 	 * `deps.send` must be waited for, and only `quiesce` covers the flight. */
@@ -586,6 +696,7 @@ export async function retireStartupCoordinators(): Promise<void> {
 	await Promise.allSettled([...opening.values()]);
 	await startupDeviceStore.clear();
 	coordinators.clear();
+	contextual.clear();
 	opening.clear();
 	recoveryEditors.clear();
 	recoveryOrigins.clear();

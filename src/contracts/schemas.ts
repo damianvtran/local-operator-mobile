@@ -1449,6 +1449,7 @@ export const sttSessionsCapabilitySchema = z.looseObject({
 export const sessionStartCapabilitySchema = z.looseObject({
 	version: z.number().int().optional(),
 	durable_idempotency: z.boolean().optional(),
+	accept_starting: z.boolean().optional(),
 	receipt_capacity: z.number().int().optional(),
 	effort: z.boolean().optional(),
 	/** `agent`/`team` (local-operator #4367): each licenses BOTH that optional
@@ -2167,13 +2168,21 @@ export const pinResponseSchema = z.looseObject({
 	pinned: z.boolean(),
 });
 
-export const startSessionResponseSchema = z.looseObject({
-	ok: z.literal(true),
-	pid: z.number().int(),
-	/** Minted before the spawn, so the child, this body and the first SSE frame
-	 *  all agree. */
-	session_id: nonEmpty,
-});
+/** The durable receipt can precede the runtime, never the SID. Only an
+ * explicit starting receipt can omit the pid of a ready process. */
+export const startSessionResponseSchema = z.union([
+	z.looseObject({
+		ok: z.literal(true),
+		pid: z.number().int(),
+		session_id: nonEmpty,
+		starting: z.literal(false).optional(),
+	}),
+	z.looseObject({
+		ok: z.literal(true),
+		starting: z.literal(true),
+		session_id: nonEmpty,
+	}),
+]);
 
 export const resumeSessionResponseSchema = z.looseObject({
 	ok: z.literal(true),

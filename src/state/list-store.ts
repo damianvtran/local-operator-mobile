@@ -220,9 +220,14 @@ function indexSessions(
 /** Bound receipts to one per listed conversation, and revoke an unconsumed
  * tap on replacement. A stale event cannot retarget it to a different row. */
 function reconcileSessions(state: ListSnapshot, incoming: SessionSummary[]) {
-	const sessions = reuseSessions(state.sessions, incoming);
-	if (sessions === state.sessions) return { sessions };
-	const sessionsById = indexSessions(sessions);
+	const rows = reuseSessions(state.sessions, incoming);
+	if (rows === state.sessions) return { sessions: rows };
+	const sessionsById = indexSessions(rows);
+	// If the startup and runtime rows overlap in one frame, the drawer must
+	// use the same authority as its lookup index, not show two tap targets.
+	// The common, already-unique frame keeps its array without a second pass.
+	const sessions =
+		rows.length === sessionsById.size ? rows : [...sessionsById.values()];
 	const { drawerVisit, drawerReads } = state;
 	if (!drawerVisit && !drawerReads.size) return { sessions, sessionsById };
 	const reads = new Map<string, DrawerRead>();

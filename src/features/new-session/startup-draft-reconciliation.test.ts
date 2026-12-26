@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { memorySecureStore, SecureStorage } from "@/connection/storage";
 import type { RelayEndpoints } from "@/relay/endpoints";
@@ -160,6 +161,251 @@ beforeEach(() => {
 	disk.beforeSet = null;
 	storage = new SecureStorage(memorySecureStore());
 });
+it.each(["busy", "refused", "legacy", "unlink", "media404", "pending-unlink"])(
+	"keeps a Library send addressable across visits (%s)",
+	async (scenario) => {
+		const p = await restart("owner-a");
+		const { RelayEndpoints } = await import("@/relay/endpoints");
+		const { RelayHttpClient } = await import("@/relay/http");
+		const { OUTBOX_POLICY } = await import("@/features/session/outbox");
+		const { noteStartTargetSupport } = await import(
+			"@/features/home/start-targets"
+		);
+		const { readPromptImage } = await import(
+			"@/features/library/library-model"
+		);
+		const { loadFixture } = await import("@/testing/fixtures");
+		const asset = loadFixture<{
+			body: { rows: import("@/contracts").LibraryAsset[] };
+		}>("synthetic/library-listing.json").body.rows[0];
+		if (!asset) throw new Error("missing image");
+		const commands: string[] = [];
+		const previous: string[] = [];
+		const starts: string[] = [];
+		const links: string[] = [];
+		let reads = 0;
+		const reading = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const server = createServer(async (req, res) => {
+			let body = "";
+			for await (const chunk of req) body += String(chunk);
+			let answer: unknown = { ok: true, detail: "queued" };
+			const path = req.url ?? "";
+			if (path.endsWith("/content")) {
+				reads++;
+				if (scenario === "media404") {
+					reading.resolve();
+					await release.promise;
+					res.writeHead(404, { "content-type": "application/json" });
+					res.end(JSON.stringify({ error: "missing" }));
+					return;
+				}
+				res.writeHead(200, { "content-type": "image/png" });
+				res.end("original");
+				return;
+			}
+			if (path === "/api/sessions/start") {
+				starts.push(body);
+				if (scenario === "legacy" && starts.length === 1) {
+					res.statusCode = 400;
+					answer = {
+						error: "invalid_start_selection",
+						code: "invalid_start_selection",
+					};
+				} else answer = { ok: true, pid: 1, session_id: sid };
+			} else if (path === "/api/sessions/old/command") {
+				previous.push(body);
+				if (scenario === "pending-unlink" && previous.length === 1) {
+					res.statusCode = 422;
+					answer = { error: "refused" };
+				}
+			} else if (path === `/api/sessions/${sid}/command`) {
+				commands.push(body);
+				const failure =
+					scenario === "busy"
+						? [503]
+						: scenario === "refused"
+							? [504, 422]
+							: [];
+				const status = failure[commands.length - 1];
+				if (status) {
+					res.statusCode = status;
+					answer = { error: "busy" };
+				}
+			} else if (path.endsWith("/chat")) {
+				links.push(JSON.parse(body).session_id);
+				answer = { chat: { session_id: sid } };
+			} else res.statusCode = 404;
+			res.setHeader("content-type", "application/json");
+			res.end(JSON.stringify(answer));
+		});
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
+		try {
+			const address = server.address();
+			if (!address || typeof address === "string")
+				throw new Error("loopback bind");
+			const relay = new RelayEndpoints(
+				new RelayHttpClient({
+					baseUrl: `http://127.0.0.1:${address.port}`,
+					fetchImpl: globalThis.fetch,
+					auth: () => ({ cookie: null, origin: null, credentials: "omit" }),
+				}),
+			);
+			if (scenario !== "legacy")
+				noteStartTargetSupport(relay, {
+					team: false,
+					agent: false,
+					receipts: { effort: false },
+				});
+			const context = {
+				sessionId: null,
+				prepare: async (text: string) => {
+					const image = await readPromptImage(
+						asset,
+						relay,
+						OUTBOX_POLICY.attemptTimeoutMs,
+					);
+					return { text, images: image ? [image] : [] };
+				},
+				link: async (id: string) => {
+					await relay.linkLibraryChat(asset.id, id);
+				},
+			};
+			const open = () =>
+				p.runtime.openContextualStartup(p.admitted, relay, asset.id, context);
+			if (scenario === "media404") {
+				const owner = await open();
+				owner.edit("original", []);
+				const sending = owner.enqueue();
+				await reading.promise;
+				owner.edit("newer", []);
+				owner.detach();
+				release.resolve();
+				await sending;
+				await owner.settled();
+				const cold = await restart("owner-a");
+				const restored = await cold.runtime.openContextualStartup(
+					cold.admitted,
+					relay,
+					asset.id,
+					context,
+				);
+				expect(restored.snapshot()).toMatchObject({
+					contextCaption: "original",
+					draft: { text: "newer" },
+					queue: [],
+				});
+				expect([...starts, ...commands, ...previous, ...links]).toEqual([]);
+				return;
+			}
+			if (scenario === "unlink" || scenario === "pending-unlink") {
+				const first = await p.runtime.openContextualStartup(
+					p.admitted,
+					relay,
+					asset.id,
+					{ ...context, sessionId: "old" },
+				);
+				first.edit("first", []);
+				await first.enqueue();
+				await first.settled();
+				first.detach();
+				if (scenario === "pending-unlink") {
+					expect(first.snapshot().contextRefused).toBe(true);
+					const cold = await restart("owner-a");
+					const pending = await cold.runtime.openContextualStartup(
+						cold.admitted,
+						relay,
+						asset.id,
+						context,
+					);
+					pending.resume();
+					await pending.retry();
+					await pending.settled();
+					expect(previous).toHaveLength(2);
+					expect(previous[1]).toBe(previous[0]);
+					expect([...links, ...starts, ...commands]).toEqual([]);
+					return;
+				}
+				expect(first.snapshot()).toMatchObject({
+					queue: [],
+					sessionId: null,
+					deliveredSessionId: "old",
+				});
+				const next = await open();
+				next.resume();
+				next.edit("after unlink", []);
+				await next.enqueue();
+				await next.settled();
+				expect(previous.map((body) => JSON.parse(body).text)).toEqual([
+					"first",
+				]);
+				expect(starts).toHaveLength(1);
+				expect(commands.map((body) => JSON.parse(body).text)).toEqual([
+					"after unlink",
+				]);
+				expect(links).toEqual([sid]);
+				expect(next.snapshot()).toMatchObject({
+					queue: [],
+					sessionId: null,
+					deliveredSessionId: sid,
+				});
+				return;
+			}
+			const owner = await open();
+			owner.edit("original", []);
+			const first = owner.enqueue();
+			owner.edit("newer", []);
+			owner.detach();
+			await first;
+			await owner.settled();
+			const head = owner.snapshot().queue[0];
+			expect(head).toMatchObject({
+				text: "original",
+				images: [{ data_b64: Buffer.from("original").toString("base64") }],
+			});
+			expect(links).toEqual([]);
+			expect(starts).toHaveLength(1);
+			const next = await open();
+			expect(next).toBe(owner);
+			next.resume();
+			await next.enqueue(); // a stale second Send cannot stack an identical instruction
+			await next.retry();
+			await next.settled();
+			if (scenario === "refused") {
+				expect(next.snapshot()).toMatchObject({
+					phase: "blocked",
+					queue: [head],
+					draft: { text: "newer" },
+				});
+				expect(links).toHaveLength(0);
+				const cold = await restart("owner-a");
+				const restored = await cold.runtime.openContextualStartup(
+					cold.admitted,
+					relay,
+					asset.id,
+					context,
+				);
+				expect(restored.snapshot().queue).toEqual([head]);
+				restored.resume();
+				await restored.retry();
+				await restored.settled();
+				expect(restored.snapshot().queue).toHaveLength(0);
+			} else expect(next.snapshot().queue).toHaveLength(0);
+			expect(next.snapshot().draft.text).toBe("newer");
+			expect(starts).toHaveLength(scenario === "legacy" ? 2 : 1);
+			expect(reads).toBe(1);
+			expect(new Set(commands).size).toBe(1);
+			expect(JSON.parse(commands[0] ?? "{}").command_id).toBe(head?.command_id);
+			expect(links).toEqual([sid]);
+		} finally {
+			server.closeAllConnections();
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+		}
+	},
+);
+
 it("does not queue a stale ordinary acknowledgement for each fast vault reply", async () => {
 	const p = await restart("owner-a");
 	const owner = await p.runtime.openStartup(p.admitted, client);

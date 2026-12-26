@@ -103,6 +103,10 @@ import {
 	writeStoredTunnelSession,
 } from "@/features/auth/tunnel-storage";
 import { routeInvalidSentence } from "@/features/auth/tunnel-verdict";
+import {
+	noteStartTargetSupport,
+	startTargetSupport,
+} from "@/features/home/start-targets";
 import { forgetAskDrafts } from "@/features/session/ask-drafts";
 import { reconnectDelay } from "@/features/session/connection-view";
 import { clearAuthorizationData } from "@/features/session/device-storage";
@@ -1941,6 +1945,17 @@ export const ConnectionProvider = ({
 			)
 				return;
 			const generation = listStore.getState().connectionGeneration;
+			// A submitted first send can outlive Home. Re-read the same live
+			// generation at dispatch, including after credential renewal.
+			noteStartTargetSupport(client, () => {
+				const list = listStore.getState();
+				return clientRef.current === client &&
+					admission.isCurrent() &&
+					generation === list.connectionGeneration &&
+					list.liveFrameAt !== null
+					? startTargetSupport(list.capabilities)
+					: null;
+			});
 			client.bindImageUploads((id, started) => {
 				const list = listStore.getState();
 				if (
