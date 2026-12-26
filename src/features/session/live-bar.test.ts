@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import type { TranscriptEntry } from "@/contracts";
 import {
@@ -16,8 +16,14 @@ import {
 	sessionWorkingRegion,
 } from "@/features/session/live-bar";
 import {
+	clearPendingEchoes,
+	markPendingEchoAccepted,
+	owedPendingEchoes,
 	type PendingEcho,
 	pendingEchoCaption,
+	pendingEchoFor,
+	registerPendingEcho,
+	setPendingEchoOutbox,
 } from "@/features/session/pending-echo";
 import { condensePlan } from "@/features/session/turn-condensing";
 import { sessionStatusLayout } from "@/ui/size-class";
@@ -1724,5 +1730,533 @@ describe("nextLiveBarBridge: outbox `waiting` rides `Thinking` continuously (no 
 			expect(f.spec).toBeNull();
 			expect(f.tailShown).toBe(false);
 		}
+	});
+});
+
+describe("nextLiveBarBridge: explicit outbox Retry revives Thinking (D1) without weakening F1/F2 tombstones", () => {
+	afterEach(() => {
+		clearPendingEchoes();
+	});
+
+	const prior = [
+		row({ id: "u0", kind: "user" }),
+		row({ id: "a0", kind: "assistant", text: "done" }),
+	];
+	const exhaustedCaption = "couldn’t deliver — stopped trying";
+
+	/** Count `nextLiveBarBridge` calls until it returns its input state (`===`). */
+	const passesToFixedPoint = (
+		prev: LiveBarBridgeState,
+		frame: LiveBarBridgeInput,
+	): { state: LiveBarBridgeState; passes: number } => {
+		let state = prev;
+		for (let pass = 1; pass <= 8; pass++) {
+			const next = nextLiveBarBridge(state, frame);
+			if (next === state) return { state, passes: pass };
+			state = next;
+		}
+		throw new Error("bridge failed to converge within 8 render-phase passes");
+	};
+
+	const barFor = (state: LiveBarBridgeState, streaming = false) =>
+		sessionLiveBar({
+			compact: false,
+			streaming,
+			unanswered: state.active,
+			decisionPending: false,
+			startedS: streaming ? 4 : null,
+			testID: "live-turn-bar",
+		});
+
+	it("D1 happy trace through real pending-echo store: healthy -> `waiting` -> `exhausted` retires -> Retry revives -> 20 linger frames -> ACK -> projected user row -> streaming handoff", () => {
+		const sessionId = "d1-happy-store";
+		const id = "cmd-A";
+		const initial = initialLiveBarBridge(sessionId, "");
+
+		const frameNow = (over: Partial<LiveBarBridgeInput> = {}) => {
+			const entries = over.entries ?? prior;
+			const held = pendingEchoFor(sessionId, id);
+			const echoes =
+				over.echoes ??
+				(held === undefined ? [] : owedPendingEchoes([held], entries));
+			return bridgeInput({
+				sessionId,
+				entries,
+				streaming: false,
+				stopReason: "",
+				ended: false,
+				error: false,
+				...over,
+				echoes,
+			});
+		};
+
+		// 1. Fresh send A arms plain catalogued `Thinking`.
+		registerPendingEcho(
+			sessionId,
+			echo({ commandId: id, text: "send A", accepted: false }),
+		);
+		const armedFrame = frameNow();
+		const [armed] = renderFrames([armedFrame], initial);
+		if (armed === undefined) throw new Error("missing armed frame");
+		expect(armed.bridge.active).toBe(true);
+		expect(armed.bridge.commandId).toBe(id);
+		expect(armed.bridge.exhaustedIds).toEqual([]);
+		expect(armed.spec).toEqual({
+			elapsedS: 0,
+			testID: "live-turn-bar",
+			unanswered: true,
+		});
+		expect(armed.spec).not.toHaveProperty("label");
+		expect(armed.tailShown).toBe(true);
+
+		// 2. Outbox background retry (`waiting`): `Thinking` stays on the exact same
+		// bridge reference and no subtext appears.
+		setPendingEchoOutbox(sessionId, id, "waiting");
+		const waitingFrame = frameNow();
+		const [waitingCommitted] = renderFrames([waitingFrame], armed.bridge);
+		if (waitingCommitted === undefined)
+			throw new Error("missing waiting frame");
+		expect(waitingCommitted.bridge).toBe(armed.bridge);
+		expect(waitingCommitted.bridge.active).toBe(true);
+		expect(waitingCommitted.spec).toEqual(armed.spec);
+		expect(waitingCommitted.tailShown).toBe(true);
+		const waitingEcho = pendingEchoFor(sessionId, id);
+		if (waitingEcho === undefined) throw new Error("missing waiting echo");
+		expect(waitingEcho.outbox).toBe("waiting");
+		expect(pendingEchoCaption(waitingEcho, false)).toBeNull();
+
+		// 3. Outbox stops (`stop()` -> `setPendingEchoOutbox(..., "exhausted")`):
+		// bridge retires, `Thinking` goes dark, stopped caption names Retry.
+		setPendingEchoOutbox(sessionId, id, "exhausted");
+		const exhaustedFrame = frameNow();
+		const exhaustedFixed = passesToFixedPoint(armed.bridge, exhaustedFrame);
+		expect(exhaustedFixed.passes).toBeLessThanOrEqual(2);
+		const retiredBridge = exhaustedFixed.state;
+		expect(settleBridge(armed.bridge, exhaustedFrame)).toStrictEqual(
+			retiredBridge,
+		);
+		expect(settleBridge(retiredBridge, exhaustedFrame)).toBe(retiredBridge);
+		expect(nextLiveBarBridge(retiredBridge, exhaustedFrame)).toBe(
+			retiredBridge,
+		);
+		const [stoppedCommitted] = renderFrames([exhaustedFrame], retiredBridge);
+		if (stoppedCommitted === undefined)
+			throw new Error("missing stopped frame");
+		expect(stoppedCommitted.bridge).toBe(retiredBridge);
+		expect(stoppedCommitted.bridge.active).toBe(false);
+		expect(stoppedCommitted.bridge.commandId).toBeNull();
+		expect(stoppedCommitted.bridge.handledIds).toContain(id);
+		expect(stoppedCommitted.bridge.exhaustedIds).toEqual([id]);
+		expect(stoppedCommitted.spec).toBeNull();
+		expect(stoppedCommitted.tailShown).toBe(false);
+		expect(barFor(retiredBridge)).toBeNull();
+		const stoppedEcho = pendingEchoFor(sessionId, id);
+		if (stoppedEcho === undefined) throw new Error("missing exhausted echo");
+		expect(pendingEchoCaption(stoppedEcho, false)).toBe(exhaustedCaption);
+		// Lingering on `exhausted` itself never re-arms on its own.
+		for (let i = 0; i < 5; i++) {
+			expect(nextLiveBarBridge(retiredBridge, exhaustedFrame)).toBe(
+				retiredBridge,
+			);
+		}
+
+		// 4. Reader taps Retry: `retryNow` synchronously calls
+		// `setPendingEchoOutbox(sessionId, commandId, "waiting")` BEFORE `attempt`.
+		setPendingEchoOutbox(sessionId, id, "waiting");
+		const retryFrame = frameNow();
+		expect(retryFrame.error).toBe(false);
+		expect(retryFrame.echoes).toHaveLength(1);
+		expect(retryFrame.echoes[0]).toMatchObject({
+			commandId: id,
+			outbox: "waiting",
+			accepted: false,
+		});
+		const retryEcho = pendingEchoFor(sessionId, id);
+		if (retryEcho === undefined) throw new Error("missing retry echo");
+		expect(pendingEchoCaption(retryEcho, false)).toBeNull();
+
+		// Revives on the VERY FIRST pass (no committed dropout and no transient
+		// idle pass), and converges to exact reference equality within 2 passes.
+		const firstPass = nextLiveBarBridge(retiredBridge, retryFrame);
+		expect(firstPass.active).toBe(true);
+		expect(firstPass.commandId).toBe(id);
+		const retryFixed = passesToFixedPoint(retiredBridge, retryFrame);
+		expect(retryFixed.passes).toBeLessThanOrEqual(2);
+		const revivedBridge = retryFixed.state;
+		expect(settleBridge(retiredBridge, retryFrame)).toStrictEqual(
+			revivedBridge,
+		);
+		expect(settleBridge(revivedBridge, retryFrame)).toBe(revivedBridge);
+		expect(nextLiveBarBridge(revivedBridge, retryFrame)).toBe(revivedBridge);
+		expect(revivedBridge.active).toBe(true);
+		expect(revivedBridge.commandId).toBe(id);
+		expect(revivedBridge.handledIds).toContain(id);
+		expect(revivedBridge.exhaustedIds).toEqual([]);
+
+		const [revivedCommitted] = renderFrames([retryFrame], revivedBridge);
+		if (revivedCommitted === undefined)
+			throw new Error("missing revived frame");
+		expect(revivedCommitted.bridge).toBe(revivedBridge);
+		expect(revivedCommitted.spec).toEqual({
+			elapsedS: 0,
+			testID: "live-turn-bar",
+			unanswered: true,
+		});
+		expect(revivedCommitted.spec).not.toHaveProperty("label");
+		expect(revivedCommitted.tailShown).toBe(true);
+
+		// 5. 20 linger frames during the retry window: no toggling, exact ref.
+		const linger = renderFrames(
+			Array.from({ length: 20 }, () => retryFrame),
+			revivedBridge,
+		);
+		for (const [index, f] of linger.entries()) {
+			expect(f.bridge, `linger ${index} bridge ref`).toBe(revivedBridge);
+			expect(f.bridge.active, `linger ${index} active`).toBe(true);
+			expect(f.spec, `linger ${index} spec`).toEqual({
+				elapsedS: 0,
+				testID: "live-turn-bar",
+				unanswered: true,
+			});
+			expect(f.tailShown, `linger ${index} tailShown`).toBe(true);
+		}
+
+		// 6. Retry attempt ACKs (`markPendingEchoAccepted` clears `outbox`).
+		markPendingEchoAccepted(sessionId, id);
+		const ackFrame = frameNow();
+		const [acked] = renderFrames([ackFrame], revivedBridge);
+		if (acked === undefined) throw new Error("missing ACK frame");
+		expect(acked.bridge).toBe(revivedBridge);
+		expect(acked.bridge.active).toBe(true);
+		expect(acked.spec).not.toBeNull();
+		expect(acked.tailShown).toBe(true);
+		const ackEcho = pendingEchoFor(sessionId, id);
+		if (ackEcho === undefined) throw new Error("missing ACK echo");
+		expect(ackEcho.accepted).toBe(true);
+		expect(ackEcho.outbox).toBeUndefined();
+		expect(pendingEchoCaption(ackEcho, false)).toBeNull();
+
+		// 7. Projected user row (`echoes` becomes [] via `owedPendingEchoes`):
+		// bridge stays lit on its projected tail row until `streaming`.
+		const projectedEntries = [
+			...prior,
+			row({ id, kind: "user", text: "send A" }),
+		];
+		const projectedFrame = frameNow({ entries: projectedEntries });
+		expect(projectedFrame.echoes).toEqual([]);
+		const [projectedCommitted] = renderFrames([projectedFrame], acked.bridge);
+		if (projectedCommitted === undefined)
+			throw new Error("missing projected frame");
+		expect(projectedCommitted.bridge.active).toBe(true);
+		expect(projectedCommitted.bridge.commandId).toBe(id);
+		expect(projectedCommitted.spec).toEqual({
+			elapsedS: 0,
+			testID: "live-turn-bar",
+			unanswered: true,
+		});
+		expect(projectedCommitted.tailShown).toBe(true);
+
+		// 8. Streaming handoff: `streaming` owns liveness cleanly.
+		const streamFrame = frameNow({
+			entries: projectedEntries,
+			streaming: true,
+		});
+		const [streamed] = renderFrames([streamFrame], projectedCommitted.bridge);
+		if (streamed === undefined) throw new Error("missing stream frame");
+		expect(streamed.bridge.active).toBe(false);
+		expect(streamed.bridge.sawStreaming).toBe(true);
+		expect(streamed.spec).not.toBeNull();
+		expect(streamed.spec).not.toHaveProperty("unanswered");
+		expect(streamed.tailShown).toBe(true);
+	});
+
+	it("revives on repeated exhaustion + Retry cycles, and on an ended session (`ended: true` revival and linger frames)", () => {
+		const id = "cmd-A";
+		const aEcho = (outbox?: PendingEcho["outbox"]) =>
+			echo({
+				commandId: id,
+				text: "send A",
+				accepted: false,
+				...(outbox === undefined ? {} : { outbox }),
+			});
+
+		let state = initialLiveBarBridge("s-repeat", "");
+		const run = (outbox?: PendingEcho["outbox"]) => {
+			const frame = bridgeInput({
+				entries: prior,
+				echoes: [aEcho(outbox)],
+			});
+			state = settleBridge(state, frame);
+			return { state, frame };
+		};
+
+		expect(run().state.active).toBe(true);
+		expect(run("waiting").state.active).toBe(true);
+		const stopped1 = run("exhausted");
+		expect(stopped1.state.active).toBe(false);
+		expect(stopped1.state.exhaustedIds).toEqual([id]);
+		const first = stopped1.frame.echoes[0];
+		if (first === undefined) throw new Error("missing stopped echo");
+		expect(pendingEchoCaption(first, false)).toBe(exhaustedCaption);
+
+		const revived1 = run("waiting");
+		expect(revived1.state.active).toBe(true);
+		expect(revived1.state.commandId).toBe(id);
+		expect(barFor(revived1.state)).toMatchObject({ unanswered: true });
+
+		// Second exhaustion + Retry on the SAME mounted bridge instance.
+		const stopped2 = run("exhausted");
+		expect(stopped2.state.active).toBe(false);
+		expect(stopped2.state.commandId).toBeNull();
+		expect(stopped2.state.exhaustedIds).toEqual([id]);
+		expect(barFor(stopped2.state)).toBeNull();
+		const second = stopped2.frame.echoes[0];
+		if (second === undefined) throw new Error("missing second stopped echo");
+		expect(pendingEchoCaption(second, false)).toBe(exhaustedCaption);
+
+		const revived2 = run("waiting");
+		expect(revived2.state.active).toBe(true);
+		expect(revived2.state.commandId).toBe(id);
+		expect(revived2.state.exhaustedIds).toEqual([]);
+		expect(revived2.state.handledIds).toContain(id);
+		expect(barFor(revived2.state)).toMatchObject({ unanswered: true });
+		const third = revived2.frame.echoes[0];
+		if (third === undefined) throw new Error("missing revived echo");
+		expect(pendingEchoCaption(third, false)).toBeNull();
+		for (let i = 0; i < 20; i++) {
+			expect(nextLiveBarBridge(revived2.state, revived2.frame)).toBe(
+				revived2.state,
+			);
+		}
+
+		// Ended session (`ended: true`, `streaming: false`): Retry revival lights
+		// `Thinking` and holds while the header dot is still `ended`.
+		const endedId = "cmd-ended";
+		const eEcho = (outbox?: PendingEcho["outbox"]) =>
+			echo({
+				commandId: endedId,
+				text: "wake A",
+				accepted: false,
+				...(outbox === undefined ? {} : { outbox }),
+			});
+		let endedState = initialLiveBarBridge("s-ended-retry", "", true);
+		const endedRun = (outbox?: PendingEcho["outbox"]) => {
+			const frame = bridgeInput({
+				sessionId: "s-ended-retry",
+				entries: prior,
+				echoes: [eEcho(outbox)],
+				ended: true,
+				streaming: false,
+				error: false,
+			});
+			endedState = settleBridge(endedState, frame);
+			return { state: endedState, frame };
+		};
+		expect(endedRun().state.active).toBe(true);
+		const endedStopped = endedRun("exhausted");
+		expect(endedStopped.state.active).toBe(false);
+		expect(endedStopped.state.exhaustedIds).toEqual([endedId]);
+
+		const endedRetryFrame = bridgeInput({
+			sessionId: "s-ended-retry",
+			entries: prior,
+			echoes: [eEcho("waiting")],
+			ended: true,
+			streaming: false,
+			error: false,
+		});
+		const endedRevival = passesToFixedPoint(
+			endedStopped.state,
+			endedRetryFrame,
+		);
+		expect(endedRevival.passes).toBeLessThanOrEqual(2);
+		const endedRevivedState = endedRevival.state;
+		expect(settleBridge(endedStopped.state, endedRetryFrame)).toStrictEqual(
+			endedRevivedState,
+		);
+		expect(settleBridge(endedRevivedState, endedRetryFrame)).toBe(
+			endedRevivedState,
+		);
+		expect(endedRevivedState.active).toBe(true);
+		expect(endedRevivedState.commandId).toBe(endedId);
+		expect(endedRevivedState.sawWake).toBe(false);
+		expect(endedRevivedState.exhaustedIds).toEqual([]);
+		for (let i = 0; i < 10; i++) {
+			const next = nextLiveBarBridge(endedRevivedState, endedRetryFrame);
+			expect(next).toBe(endedRevivedState);
+			expect(barFor(next)).toMatchObject({ unanswered: true });
+		}
+	});
+
+	it("F2 trace with an unrelated `exhausted` echo E on linger frames: retired A never re-arms, E never arms, state reference stable", () => {
+		const eA = echo({ commandId: "cmd-A", text: "send A", accepted: true });
+		const eB = echo({ commandId: "cmd-B", text: "send B", accepted: true });
+		const eE = echo({
+			commandId: "cmd-E",
+			text: "stopped E",
+			accepted: false,
+			outbox: "exhausted",
+		});
+		const u0Only = [row({ id: "u0", kind: "user" })];
+
+		const [armedA, retiredA, armedB, afterWithdraw] = renderFrames([
+			bridgeInput({
+				entries: u0Only,
+				echoes: [eA],
+				stopReason: "",
+				error: false,
+			}),
+			bridgeInput({
+				entries: u0Only,
+				echoes: [eA, eE],
+				stopReason: "end_turn",
+				error: false,
+			}),
+			bridgeInput({
+				entries: u0Only,
+				echoes: [eA, eE, eB],
+				stopReason: "end_turn",
+				error: false,
+			}),
+			bridgeInput({
+				entries: u0Only,
+				echoes: [eA, eE],
+				stopReason: "end_turn",
+				error: false,
+			}),
+		]);
+		if (
+			armedA === undefined ||
+			retiredA === undefined ||
+			armedB === undefined ||
+			afterWithdraw === undefined
+		) {
+			throw new Error("missing F2+E frames");
+		}
+		expect(armedA.bridge.active).toBe(true);
+		expect(armedA.bridge.commandId).toBe("cmd-A");
+		expect(retiredA.bridge.active).toBe(false);
+		expect(retiredA.bridge.exhaustedIds).toEqual(["cmd-E"]);
+		expect(armedB.bridge.active).toBe(true);
+		expect(armedB.bridge.commandId).toBe("cmd-B");
+		expect(afterWithdraw.bridge.active).toBe(false);
+		expect(afterWithdraw.bridge.commandId).toBeNull();
+		expect(afterWithdraw.bridge.handledIds).toEqual(
+			expect.arrayContaining(["cmd-A", "cmd-B"]),
+		);
+		expect(afterWithdraw.bridge.exhaustedIds).toEqual(["cmd-E"]);
+
+		const lingerFrame = bridgeInput({
+			entries: u0Only,
+			echoes: [eA, eE],
+			stopReason: "end_turn",
+			error: false,
+		});
+		expect(settleBridge(afterWithdraw.bridge, lingerFrame)).toBe(
+			afterWithdraw.bridge,
+		);
+		const linger = renderFrames(
+			Array.from({ length: 20 }, () => lingerFrame),
+			afterWithdraw.bridge,
+		);
+		for (const [index, f] of linger.entries()) {
+			expect(f.bridge, `linger ${index} ref`).toBe(afterWithdraw.bridge);
+			expect(f.bridge.active, `linger ${index} active`).toBe(false);
+			expect(f.spec, `linger ${index} spec`).toBeNull();
+			expect(f.tailShown, `linger ${index} tailShown`).toBe(false);
+			expect(f.bridge.handledIds).not.toContain("cmd-E");
+		}
+	});
+
+	it("an `exhausted` echo never auto-arms on mount or later frames (`error: false`, `ended: false`), and `failure` echoes stay out of `exhaustedIds`", () => {
+		const exhausted = echo({
+			commandId: "cmd-EX",
+			text: "stopped",
+			accepted: false,
+			outbox: "exhausted",
+		});
+		const failedExhausted = echo({
+			commandId: "cmd-FX",
+			text: "failed",
+			accepted: false,
+			outbox: "exhausted",
+			failure: "unconfirmed",
+		});
+		const cold = bridgeInput({
+			entries: prior,
+			echoes: [exhausted, failedExhausted],
+			streaming: false,
+			error: false,
+			ended: false,
+		});
+		const coldFixed = passesToFixedPoint(initialLiveBarBridge("s1"), cold);
+		expect(coldFixed.passes).toBeLessThanOrEqual(2);
+		const settledCold = coldFixed.state;
+		expect(settleBridge(initialLiveBarBridge("s1"), cold)).toStrictEqual(
+			settledCold,
+		);
+		expect(settleBridge(settledCold, cold)).toBe(settledCold);
+		expect(settledCold.active).toBe(false);
+		expect(settledCold.commandId).toBeNull();
+		expect(settledCold.exhaustedIds).toEqual(["cmd-EX"]);
+		expect(barFor(settledCold)).toBeNull();
+		expect(pendingEchoCaption(exhausted, false)).toBe(exhaustedCaption);
+		expect(nextLiveBarBridge(settledCold, cold)).toBe(settledCold);
+		for (const f of renderFrames(
+			Array.from({ length: 20 }, () => cold),
+			settledCold,
+		)) {
+			expect(f.bridge).toBe(settledCold);
+			expect(f.bridge.active).toBe(false);
+			expect(f.spec).toBeNull();
+			expect(f.tailShown).toBe(false);
+		}
+	});
+
+	it("dedups/caps `exhaustedIds` at 64 in `input.echoes` order, shares array reference when unchanged, and scopes state to `sessionId`", () => {
+		const dupA = echo({ commandId: "ex-dup-a", outbox: "exhausted" });
+		const dupB = echo({ commandId: "ex-dup-b", outbox: "exhausted" });
+		const rest = Array.from({ length: 75 }, (_, i) =>
+			echo({ commandId: `ex-${i}`, text: `e${i}`, outbox: "exhausted" }),
+		);
+		const capEchoes = [dupB, dupA, dupB, ...rest];
+		const capFrame = bridgeInput({ entries: prior, echoes: capEchoes });
+		const capped = settleBridge(initialLiveBarBridge("s1"), capFrame);
+		const expected64 = [
+			"ex-dup-b",
+			"ex-dup-a",
+			...Array.from({ length: 62 }, (_, i) => `ex-${i}`),
+		];
+		expect(capped.active).toBe(false);
+		expect(capped.exhaustedIds).toEqual(expected64);
+		expect(capped.exhaustedIds).toHaveLength(64);
+
+		// Fresh `echoes` array with identical contents -> exact state & array ref.
+		const sameContentsFrame = bridgeInput({
+			entries: prior,
+			echoes: [...capEchoes],
+		});
+		const sameState = nextLiveBarBridge(capped, sameContentsFrame);
+		expect(sameState).toBe(capped);
+		expect(sameState.exhaustedIds).toBe(capped.exhaustedIds);
+
+		// Session switch snapshots ONLY the new session's input echoes.
+		const otherSession = nextLiveBarBridge(
+			capped,
+			bridgeInput({
+				sessionId: "s2-other",
+				entries: prior,
+				echoes: [
+					echo({
+						commandId: "ex-dup-a",
+						outbox: "waiting",
+					}),
+				],
+			}),
+		);
+		expect(otherSession.sessionId).toBe("s2-other");
+		expect(otherSession.exhaustedIds).toEqual([]);
+		expect(otherSession.active).toBe(true);
 	});
 });

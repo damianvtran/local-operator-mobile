@@ -98,8 +98,15 @@ export type LiveBarBridgeState = {
 	 *  frame belong to the terminal state that just ended A, so they are
 	 *  tombstoned alongside A — a single retained `commandId` lets React's
 	 *  pre-commit re-render adopt a second lingering echo on the very next pass,
-	 *  and forgets A as soon as a later send B overwrites `commandId`. */
+	 *  and forgets A as soon as a later send B overwrites `commandId`. The ONLY
+	 *  exception is an explicit `exhausted → waiting` transition on `exhaustedIds`. */
 	handledIds: readonly string[];
+	/** Ordered, deduped `commandId`s (in `input.echoes` order, max 64) whose echo
+	 *  in the latest input frame has `outbox === "exhausted" && failure === undefined`.
+	 *  Tracks WHICH handled ids stopped trying on the immediately preceding frame
+	 *  so only an explicit Retry (`outbox.retryNow`: `exhausted → waiting`) can
+	 *  revive them — never a stale lingering echo after an abort or `error`. */
+	exhaustedIds: readonly string[];
 };
 
 export type LiveBarBridgeInput = {
@@ -129,9 +136,35 @@ export const initialLiveBarBridge = (
 	sawStreaming: false,
 	sawWake: !ended,
 	handledIds: [],
+	exhaustedIds: [],
 });
 
 const HANDLED_IDS_LIMIT = 64;
+const EXHAUSTED_IDS_LIMIT = 64;
+
+const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
+	a.length === b.length && a.every((id, i) => id === b[i]);
+
+/**
+ * Snapshot the frame's `exhausted` (non-failure) echo ids in first-occurrence
+ * `echoes` order (max `EXHAUSTED_IDS_LIMIT`). Reuses `prevIds` by reference when
+ * contents are unchanged so unchanged frames keep `prev` reference-equal.
+ */
+const nextExhaustedIdsFor = (
+	prevIds: readonly string[],
+	echoes: readonly PendingEcho[],
+): readonly string[] => {
+	const seen = new Set<string>();
+	const next: string[] = [];
+	for (const echo of echoes) {
+		if (echo.outbox !== "exhausted" || echo.failure !== undefined) continue;
+		if (seen.has(echo.commandId)) continue;
+		seen.add(echo.commandId);
+		next.push(echo.commandId);
+		if (next.length >= EXHAUSTED_IDS_LIMIT) break;
+	}
+	return sameIds(prevIds, next) ? prevIds : next;
+};
 
 /**
  * Append ids not yet in `prev` (deduped, input order preserved) and keep the last
@@ -163,7 +196,8 @@ const bridgeState = (
 	prev.stopReasonAtStart === next.stopReasonAtStart &&
 	prev.sawStreaming === next.sawStreaming &&
 	prev.sawWake === next.sawWake &&
-	prev.handledIds === next.handledIds
+	prev.handledIds === next.handledIds &&
+	sameIds(prev.exhaustedIds, next.exhaustedIds)
 		? prev
 		: next;
 
@@ -193,11 +227,21 @@ const isHealthyEcho = (echo: PendingEcho): boolean =>
  * them.
  *
  * 1. Arm on a healthy echo (`isHealthyEcho`: no `failure`, `outbox` undefined
- *    or actively retrying `"waiting"`) whose `commandId`
- *    is NOT in `handledIds` while idle — the NEWEST (last) such echo, so older
- *    lingering unprojected rows never outrank a newer tap. Snapshot `stop_reason`
- *    so a stale `"aborted"` from the previous turn never cancels a new send. Once
- *    armed, NEVER swap to another echo mid-bridge.
+ *    or actively retrying `"waiting"`) whose `commandId` is NOT in `handledIds`
+ *    — OR is in `exhaustedIds` from the prior frame and is NOW `"waiting"`
+ *    (`revivedIds`, an `exhausted → waiting` edge) — while idle; pick the NEWEST
+ *    (last) such echo, so older lingering unprojected rows never outrank a newer
+ *    tap. Snapshot `stop_reason` so a stale `"aborted"` from the previous turn
+ *    never cancels a new send. Once armed, NEVER swap to another echo mid-bridge.
+ *    Why `exhausted → waiting` is safe: only `outbox.retryNow` (the reader tapping
+ *    Retry on an `exhausted` row) restarts a stopped outbox job under the SAME
+ *    `commandId` (`outbox.ts`), flipping its echo straight from `exhausted` to
+ *    `waiting`. A stale lingering echo after an abort/`stopReason` change or
+ *    `error` (`F1`/`F2`) never went through `outbox: "exhausted"` on the prior
+ *    frame, so its tombstone in `handledIds` still bars re-arming. The revived id
+ *    stays in `handledIds` (never erased from tombstone history) and `exhaustedIds`
+ *    moves to `currentExhaustedIds` (no longer listing it), so it cannot revive a
+ *    second time on later linger frames without a fresh `exhausted` stop.
  * 2. Retire (`active: false`, `commandId: null`) ATOMICALLY in its own transition
  *    on any uniform gate failure — NEVER adopting another echo in the same branch
  *    or on the same input frame:
@@ -229,6 +273,10 @@ export const nextLiveBarBridge = (
 			: initialLiveBarBridge(input.sessionId, input.stopReason, input.ended);
 
 	const last = input.entries[input.entries.length - 1];
+	const currentExhaustedIds = nextExhaustedIdsFor(
+		base.exhaustedIds,
+		input.echoes,
+	);
 
 	if (base.active && base.commandId !== null) {
 		// Already armed on this send: keep its identity and start snapshot.
@@ -262,6 +310,7 @@ export const nextLiveBarBridge = (
 				sawStreaming: sawStreamingNow,
 				sawWake: sawWakeNow,
 				handledIds: base.handledIds,
+				exhaustedIds: currentExhaustedIds,
 			});
 		}
 
@@ -282,14 +331,35 @@ export const nextLiveBarBridge = (
 			sawStreaming: sawStreamingNow,
 			sawWake: sawWakeNow,
 			handledIds: addHandled(base.handledIds, terminalIds),
+			exhaustedIds: currentExhaustedIds,
 		});
 	}
 
-	// Idle: adopt only a NEVER-handled healthy id (newest/last listed), never a
-	// retired or previously adopted one whose healthy echo still lingers.
+	// Explicit outbox Retry (`retryNow`) is the ONLY `exhausted → waiting` source:
+	// the id was `exhausted` on the prior frame (`base.exhaustedIds`) and is now
+	// `"waiting"` (and no longer listed as `exhausted` on this frame).
+	const currentExhaustedSet = new Set(currentExhaustedIds);
+	const revivedIds = new Set<string>();
+	for (const echo of input.echoes) {
+		if (
+			isHealthyEcho(echo) &&
+			echo.outbox === "waiting" &&
+			base.exhaustedIds.includes(echo.commandId) &&
+			!currentExhaustedSet.has(echo.commandId)
+		) {
+			revivedIds.add(echo.commandId);
+		}
+	}
+
+	// Idle: adopt an unhandled healthy id OR a just-revived Retry id (newest/last
+	// listed); never a retired id whose healthy echo merely lingers.
 	let candidate: PendingEcho | undefined;
 	for (const echo of input.echoes) {
-		if (isHealthyEcho(echo) && !base.handledIds.includes(echo.commandId)) {
+		if (
+			isHealthyEcho(echo) &&
+			(!base.handledIds.includes(echo.commandId) ||
+				revivedIds.has(echo.commandId))
+		) {
 			candidate = echo;
 		}
 	}
@@ -302,12 +372,13 @@ export const nextLiveBarBridge = (
 			sawStreaming: base.sawStreaming,
 			sawWake: base.sawWake,
 			handledIds: base.handledIds,
+			exhaustedIds: currentExhaustedIds,
 		});
 	}
 
-	// Fresh-arm on an unhandled id and record it in `handledIds` immediately — even
-	// if a terminal gate rejects it right here. Computing `active` inline (rather
-	// than emitting an armed state for a second pass to retire) means a gated-out
+	// Adopt (fresh or revived) and record in `handledIds` immediately — even if a
+	// terminal gate rejects it right here. Computing `active` inline (rather than
+	// emitting an armed state for a second pass to retire) means a gated-out
 	// candidate returns `active: false` once, stays handled, and never re-adopts.
 	const commandId = candidate.commandId;
 	const stopAtStart = input.stopReason;
@@ -326,6 +397,7 @@ export const nextLiveBarBridge = (
 		sawStreaming: sawStreamingNow,
 		sawWake: sawWakeNow,
 		handledIds: addHandled(base.handledIds, [commandId]),
+		exhaustedIds: currentExhaustedIds,
 	});
 };
 

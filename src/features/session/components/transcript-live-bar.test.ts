@@ -10,7 +10,16 @@ import {
 	nextLiveBarBridge,
 	sessionLiveBar,
 } from "@/features/session/live-bar";
-import type { PendingEcho } from "@/features/session/pending-echo";
+import {
+	clearPendingEchoes,
+	markPendingEchoAccepted,
+	owedPendingEchoes,
+	type PendingEcho,
+	pendingEchoCaption,
+	pendingEchoFor,
+	registerPendingEcho,
+	setPendingEchoOutbox,
+} from "@/features/session/pending-echo";
 import type { TranscriptItem } from "@/features/session/turn-condensing";
 import { TranscriptList, type TranscriptListProps } from "./transcript-list";
 import { LiveTurnBar } from "./turn-bar";
@@ -817,5 +826,240 @@ describe("mounted session bridge host: React render-phase adjustment never re-ar
 			});
 			expectNoTailBar();
 		}
+	});
+
+	describe("explicit outbox Retry revival (D1) on the mounted session host", () => {
+		afterEach(() => {
+			clearPendingEchoes();
+		});
+
+		/** Full props of the mounted footer `LiveTurnBar` (to verify plain Thinking label). */
+		const tailBarProps = (): Record<string, unknown> | null => {
+			const footer = (host.props as { ListFooterComponent: React.ReactElement })
+				.ListFooterComponent as React.ReactElement<{
+				children?: React.ReactNode;
+			}>;
+			const found = Children.toArray(footer.props.children).filter(
+				(child) => isValidElement(child) && child.type === LiveTurnBar,
+			);
+			expect(found.length).toBeLessThanOrEqual(1);
+			const [bar] = found;
+			return isValidElement(bar)
+				? (bar.props as Record<string, unknown>)
+				: null;
+		};
+
+		const expectThinkingTailBar = () => {
+			expect(tail()).toMatchObject({ tier: "block" });
+			const props = tailBarProps();
+			expect(props?.testID).toBe("live-turn-bar");
+			expect(props?.label ?? null).toBeNull();
+			expect(bars().some((bar) => bar.segmentActive)).toBe(false);
+		};
+
+		it("revives Thinking on Retry after `exhausted` (real store `setPendingEchoOutbox`), holds 20 linger frames, and hands off via ACK -> projected row -> stream", async () => {
+			const sessionId = "d1-mounted-retry-store";
+			const id = "cmd-A";
+			const inputNow = (
+				over: Partial<LiveBarBridgeInput> = {},
+			): LiveBarBridgeInput => {
+				const entries = over.entries ?? settled;
+				const held = pendingEchoFor(sessionId, id);
+				const echoes =
+					over.echoes ??
+					(held === undefined ? [] : owedPendingEchoes([held], entries));
+				return {
+					sessionId,
+					echoes,
+					streaming: false,
+					stopReason: "",
+					ended: false,
+					error: false,
+					...over,
+					entries,
+				};
+			};
+
+			act(() => {
+				registerPendingEcho(sessionId, {
+					commandId: id,
+					text: "send A",
+					imageCount: 0,
+					op: "prompt",
+					accepted: false,
+				});
+			});
+			await mountFrame(inputNow());
+			expectThinkingTailBar();
+
+			act(() => {
+				setPendingEchoOutbox(sessionId, id, "waiting");
+			});
+			await mountFrame(inputNow());
+			expectThinkingTailBar();
+			const waitingEcho = pendingEchoFor(sessionId, id);
+			if (waitingEcho === undefined) throw new Error("missing waiting echo");
+			expect(pendingEchoCaption(waitingEcho, false)).toBeNull();
+
+			// Outbox exhausts: Retry/Discard row shows stopped caption, `Thinking` off.
+			act(() => {
+				setPendingEchoOutbox(sessionId, id, "exhausted");
+			});
+			await mountFrame(inputNow());
+			expectNoTailBar();
+			const exhaustedEcho = pendingEchoFor(sessionId, id);
+			if (exhaustedEcho === undefined)
+				throw new Error("missing exhausted echo");
+			expect(pendingEchoCaption(exhaustedEcho, false)).toBe(
+				"couldn’t deliver — stopped trying",
+			);
+
+			// Reader taps Retry: `outbox.retryNow` flips `exhausted -> waiting` under
+			// the SAME commandId BEFORE the network attempt resolves.
+			act(() => {
+				setPendingEchoOutbox(sessionId, id, "waiting");
+			});
+			const retryInput = inputNow();
+			await mountFrame(retryInput);
+			expectThinkingTailBar();
+			const retryEcho = pendingEchoFor(sessionId, id);
+			if (retryEcho === undefined) throw new Error("missing retry echo");
+			expect(pendingEchoCaption(retryEcho, false)).toBeNull();
+
+			// 20 linger re-renders on the same mounted host: `Thinking` never drops.
+			for (let i = 0; i < 20; i++) {
+				await mountFrame({ ...retryInput, echoes: [...retryInput.echoes] });
+				expectThinkingTailBar();
+			}
+
+			// Retry lands (ACK): `markPendingEchoAccepted` clears `outbox`, no gap.
+			act(() => {
+				markPendingEchoAccepted(sessionId, id);
+			});
+			await mountFrame(inputNow());
+			expectThinkingTailBar();
+
+			// User row projects into `entries` (echo filtered out by `usePendingEchoes`).
+			const projected = [...settled, row({ id, kind: "user", text: "send A" })];
+			await mountFrame(inputNow({ entries: projected }));
+			expectThinkingTailBar();
+
+			// Stream starts before the first stream row: `streaming` drives the SAME
+			// tail bar (bridge `unanswered` off, zero visual dropout).
+			await mountFrame(inputNow({ entries: projected, streaming: true }));
+			expectThinkingTailBar();
+
+			// First running tool row makes `plan.newestTurn` carry its own turn bar:
+			// the tail yields to exactly one live bar in the body.
+			await mountFrame(
+				inputNow({
+					entries: [...projected, { ...tool("running"), id: "tc-cmd-A" }],
+					streaming: true,
+				}),
+			);
+			expect(tail()).toBeNull();
+			expect(
+				bars().filter((bar) => bar.kind === "bar" && bar.segmentActive),
+			).toHaveLength(1);
+		});
+
+		it("revives on a second exhaustion + Retry and on an ended session (`ended: true`), and never lights for un-retried `exhausted` echoes", async () => {
+			const sessionId = "d1-mounted-repeat";
+			const id = "cmd-R";
+			const withOutbox = (
+				commandId: string,
+				outbox: PendingEcho["outbox"],
+			): PendingEcho => ({
+				commandId,
+				text: `send ${commandId}`,
+				imageCount: 0,
+				op: "prompt",
+				accepted: false,
+				...(outbox === undefined ? {} : { outbox }),
+			});
+			const frame = (
+				echoes: PendingEcho[],
+				over: Partial<LiveBarBridgeInput> = {},
+			): LiveBarBridgeInput => ({
+				sessionId,
+				echoes,
+				streaming: false,
+				stopReason: "",
+				ended: false,
+				error: false,
+				entries: settled,
+				...over,
+			});
+
+			await mountFrame(frame([withOutbox(id, "waiting")]));
+			expectThinkingTailBar();
+			for (let cycle = 0; cycle < 2; cycle++) {
+				await mountFrame(frame([withOutbox(id, "exhausted")]));
+				expectNoTailBar();
+				await mountFrame(frame([withOutbox(id, "waiting")]));
+				expectThinkingTailBar();
+			}
+
+			// Ended session Retry: fresh mount keyed by a new sessionId, `ended: true`.
+			const endedSession = "d1-mounted-ended";
+			const endedId = "cmd-ended";
+			const endedFrame = (outbox: PendingEcho["outbox"]) =>
+				frame([withOutbox(endedId, outbox)], {
+					sessionId: endedSession,
+					ended: true,
+				});
+			await mountFrame(endedFrame("waiting"));
+			expectThinkingTailBar();
+			await mountFrame(endedFrame("exhausted"));
+			expectNoTailBar();
+			await mountFrame(endedFrame("waiting"));
+			expectThinkingTailBar();
+			for (let i = 0; i < 10; i++) {
+				await mountFrame(endedFrame("waiting"));
+				expectThinkingTailBar();
+			}
+
+			// Unrelated `exhausted` echo E alone never lights `Thinking` on mount.
+			await mountFrame(
+				frame([withOutbox("cmd-EX", "exhausted")], {
+					sessionId: "cold-exhausted-only",
+				}),
+			);
+			expectNoTailBar();
+		});
+
+		it("F2 trace with an unrelated `exhausted` echo E lingering alongside retired A: neither re-arms across 20 mounted frames", async () => {
+			const sessionId = "f2-with-exhausted-sibling";
+			const eA = mkEcho("cmd-A");
+			const eB = mkEcho("cmd-B");
+			const eE: PendingEcho = {
+				commandId: "cmd-E",
+				text: "stopped E",
+				imageCount: 0,
+				op: "prompt",
+				accepted: false,
+				outbox: "exhausted",
+			};
+			const frame = (echoes: PendingEcho[]): LiveBarBridgeInput => ({
+				sessionId,
+				echoes,
+				streaming: false,
+				stopReason: "end_turn",
+				ended: false,
+				error: false,
+				entries: settled,
+			});
+
+			await mountFrame({ ...frame([eA]), stopReason: "" });
+			expect(tail()).not.toBeNull();
+			await mountFrame(frame([eA, eE]));
+			expectNoTailBar();
+			await mountFrame(frame([eA, eE, eB]));
+			expect(tail()).not.toBeNull();
+			for (let i = 0; i < 20; i++) {
+				await mountFrame(frame([eA, eE]));
+				expectNoTailBar();
+			}
+		});
 	});
 });
