@@ -65,6 +65,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 		},
 		radientRetirementAccessToken: async () => null,
 	}),
+	useLocaleFrame: () => null,
 }));
 const tray = vi.hoisted(() => ({
 	stateChanged: undefined as ((state: string) => void) | undefined,

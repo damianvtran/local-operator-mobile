@@ -174,6 +174,7 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("@/features/auth/connection-provider", () => ({
 	useListState: (select: (state: { capabilities: null }) => unknown) =>
 		select({ capabilities: host.capabilities as null }),
+	useLocaleFrame: () => "en",
 }));
 vi.mock("@/features/session/components/user-message-clamp", () => ({
 	UserMessageClamp: (

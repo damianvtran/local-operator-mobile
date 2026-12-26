@@ -5,7 +5,7 @@ import { Text, View } from "react-native";
 import { t } from "@/i18n";
 import { commandCopyId, ROLE, tunnelCommandCopyId } from "@/ui/a11y";
 import { Button } from "@/ui/components/button";
-import { LTR_TEXT } from "@/ui/direction";
+import { LTR_TEXT, useComposedDir } from "@/ui/direction";
 
 /**
  * One command, ready to copy — the component, not a habit.
@@ -50,6 +50,8 @@ export const CommandBlock = ({
 	testID?: string;
 }) => {
 	const [copied, setCopied] = useState(false);
+	/* `note` is translated prose that may open with a Latin product/OS name. */
+	const composedDir = useComposedDir();
 	return (
 		<View className="gap-2">
 			<View className="flex-row flex-wrap items-center justify-between gap-2">
@@ -70,7 +72,11 @@ export const CommandBlock = ({
 					testID={tunnelCommandCopyId(id)}
 				/>
 			</View>
-			{note ? <Text className="text-body-sm text-ink-dim">{note}</Text> : null}
+			{note ? (
+				<Text {...composedDir} className="text-body-sm text-ink-dim">
+					{note}
+				</Text>
+			) : null}
 			<View className="rounded-sm border border-hairline bg-sunken p-3">
 				<Text
 					selectable

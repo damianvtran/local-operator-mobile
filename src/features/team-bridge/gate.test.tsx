@@ -46,6 +46,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 		busy: host.busy,
 		signInWithRadient: host.signInWithRadient,
 	}),
+	useLocaleFrame: () => null,
 }));
 vi.mock("@/features/community/no-plan-card", () => ({
 	CommunityNoPlanCard: () => null,

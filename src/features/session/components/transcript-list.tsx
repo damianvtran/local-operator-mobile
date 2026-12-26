@@ -22,6 +22,7 @@ import {
 import { KeyboardGestureArea } from "react-native-keyboard-controller";
 
 import type { TodoPhase, TranscriptEntry } from "@/contracts";
+import { useLocaleFrame } from "@/features/auth/connection-provider";
 import type { AnchorReader } from "@/features/session/completion-ack";
 import { anchorBottomVisible } from "@/features/session/completion-visibility";
 import type { BridgeBodyLoader } from "@/features/session/components/bridge-card-body";
@@ -531,6 +532,9 @@ const MeasuredTranscriptItem = memo(function MeasuredTranscriptItem({
 	loadEntryDetails,
 	onCancelTurn,
 }: MeasuredTranscriptItemProps) {
+	/* QuietGroupBar reads t() in its own render under this memo boundary: the
+	 * locale frame lets its group phrases repaint without row prop changes. */
+	useLocaleFrame();
 	const itemId = item.id;
 	const handleRef = useCallback(
 		(node: View | null) => {
@@ -687,6 +691,9 @@ function GapNotice({
 	newest?: boolean;
 	onLoad?: () => void;
 }) {
+	/* t() reads the live catalogue but does not subscribe: the locale frame
+	 * repaints this marker even when the header element is unchanged. */
+	useLocaleFrame();
 	const loading = status === "loading";
 	const failed = status === "failed";
 	return (
@@ -775,6 +782,9 @@ export const TranscriptList = ({
 	compaction,
 	testID,
 }: TranscriptListProps) => {
+	/* t() reads the live catalogue but does not subscribe: the locale frame is
+	 * what re-renders this list's memoised edge copy on a language change. */
+	const language = useLocaleFrame();
 	const scrollPlaces = useMemo(
 		() => (ephemeral ? new Map<string, ScrollPlace>() : accountScrollPlaces),
 		[ephemeral],
@@ -2478,6 +2488,7 @@ export const TranscriptList = ({
 	 * that the automatic fill could not close, with the same Load action as the
 	 * row at the hole. Rendered above the
 	 * pending echoes in the footer so it sits directly under the newest rows. */
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a TRIGGER: `t()` reads the locale live, so the memo must re-run
 	const newestEdgeNotice = useMemo(
 		() =>
 			loadOlder && (newestFailed || historyGap) ? (
@@ -2517,8 +2528,10 @@ export const TranscriptList = ({
 			requestRetry,
 			healHistory,
 			requestHeal,
+			language,
 		],
 	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a TRIGGER: `t()` reads the locale live, so the memo must re-run
 	const listHeader = useMemo(
 		() => (
 			<>
@@ -2600,6 +2613,7 @@ export const TranscriptList = ({
 			newestFailed,
 			requestRetry,
 			entries.length,
+			language,
 		],
 	);
 	/* THE TURN'S ONE LIVE INDICATOR, in the gap no row carries it: the first-token

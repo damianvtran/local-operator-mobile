@@ -43,6 +43,7 @@ vi.mock("@/features/auth/connection-provider", async () => {
 		useListState: (
 			select: (state: ReturnType<typeof listStore.getState>) => unknown,
 		) => useStore(listStore, select),
+		useLocaleFrame: () => null,
 	};
 });
 vi.mock("@/features/session/runtime", async () => {

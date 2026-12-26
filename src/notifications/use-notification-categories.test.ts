@@ -129,6 +129,11 @@ vi.mock("./use-custom-sound-prefetch", () => ({
 vi.mock("./use-session-push-registration", () => ({
 	useSessionPushRegistration: () => {},
 }));
+// Sibling hook stub, like the registration and sound hooks above: tray sync's
+// own triggers are covered in `use-session-notification-sync.test.tsx`.
+vi.mock("./use-session-notification-sync", () => ({
+	useSessionNotificationSync: () => {},
+}));
 
 const { useNotificationTapRouting } = await import(
 	"@/notifications/use-notification-taps"

@@ -10,6 +10,7 @@ import { Card } from "@/ui/components/card";
 import { CommandBlock } from "@/ui/components/command-block";
 import { Input } from "@/ui/components/input";
 import { disclosureIcon } from "@/ui/components/refusal-surface";
+import { useComposedDir } from "@/ui/direction";
 import { tunnelRefusalCopy } from "./refusal";
 
 /**
@@ -103,6 +104,7 @@ const TerminalRoutes = ({
 	waiting,
 }: Pick<SetupComputerProps, "onWaitForConnector" | "waiting">) => {
 	const [tunnelId, setTunnelId] = useState("");
+	const composedDir = useComposedDir();
 	return (
 		<>
 			{/* On Android keep the existing-tunnel instructions, not paid creation. */}
@@ -128,7 +130,7 @@ const TerminalRoutes = ({
 						 *  translate what the reader types (the backticks the English used
 						 *  to wear are gone for the same reason — the catalogue carries
 						 *  prose, the values carry the code). */}
-						<Text className="text-body-sm text-ink-dim">
+						<Text {...composedDir} className="text-body-sm text-ink-dim">
 							{t("mobile.computers.setup.amount_note", {
 								amount: "<amount>",
 								command: "lop tunnel create",

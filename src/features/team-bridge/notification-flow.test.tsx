@@ -83,6 +83,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 				: null,
 		radientRetirementAccessToken: async () => null,
 	}),
+	useLocaleFrame: () => null,
 }));
 vi.mock("@/notifications/native", () => ({
 	notificationsSupported: () => host.supported,

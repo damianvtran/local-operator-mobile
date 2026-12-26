@@ -19,26 +19,33 @@
  * drawer's physical slide, the table's physical scroll metrics, and native
  * iOS/Android layout, which this host cannot run.
  *
- * URDU IS THE ONLY RTL CLAIM. The programme supports one RTL locale so far, so
- * returning `rtl` for Arabic, Hebrew or Persian would be a promise no catalogue,
- * font or layout in this build backs. The alias set is the one the core's
- * `locale_direction` normalizes (`ur_PK`, `ur_IN` → `ur`), which
+ * `ur` AND `ar` ARE THE RTL CLAIMS. Urdu and Arabic are the programme's
+ * right-to-left targets, so `directionFor` answers `rtl` for their primary
+ * subtags and `ltr` for Hebrew, Persian or any other language this build has
+ * not claimed, including the LTR targets `ko`, `pt` and `uk` (all shipped).
+ * The alias set is the one the core's `locale_direction`
+ * normalizes (`ur_PK`, `ur_IN` → `ur`, `ar_EG` → `ar-EG`), which
  * `normalizeLocaleTag` already handles, so the check is on the primary subtag.
  *
  * An unknown or absent tag is `ltr`: direction is never the place to fail a
- * render, and every shipped locale today is left-to-right.
+ * render, and every non-RTL locale is left-to-right.
  */
 
 import { activeLocale, normalizeLocaleTag } from "./locale";
 
 export type TextDirection = "rtl" | "ltr";
 
-/** Primary subtags this build can call right-to-left. */
-const RTL_LANGUAGES: ReadonlySet<string> = new Set(["ur"]);
+/**
+ * Primary subtags this build can lay out right-to-left once their catalogue is
+ * active. `activeDirection` binds to `activeLocale()` (a shipped catalogue
+ * locale); both `ur` and `ar` now ship, so an `ar` preference resolves to `ar`
+ * and renders `rtl` (only an unshipped RTL tag would fall back to English `ltr`).
+ */
+const RTL_LANGUAGES: ReadonlySet<string> = new Set(["ur", "ar"]);
 
 /**
- * `rtl` for Urdu (any region or script), `ltr` for everything else — including
- * an absent tag, which is the pre-connection state.
+ * `rtl` for Urdu or Arabic (any region or script), `ltr` for everything else —
+ * including an absent tag, which is the pre-connection state.
  */
 export function directionFor(tag: string | null | undefined): TextDirection {
 	const normalized = normalizeLocaleTag(tag);
@@ -50,11 +57,13 @@ export function directionFor(tag: string | null | undefined): TextDirection {
 /**
  * The direction of the copy that will actually render.
  *
- * Bound to the ACTIVE catalogue, not the raw preference: an Urdu preference this
- * build cannot render lands on English source, and laying English out RTL would
- * be worse than not mirroring at all. The day `ur` joins `SHIPPED_LOCALES` and a
- * catalogue lands, this answers `rtl` with no call-site change — which is the
- * whole point of keeping the resolver in one place.
+ * Bound to the ACTIVE catalogue, not the raw preference: a preference this
+ * build cannot render yet lands on English source, and laying English out RTL
+ * would be worse than not mirroring at all. This answers `rtl` when the active
+ * catalogue is `ur` or `ar` (both now shipped in `SHIPPED_LOCALES`, so an `ar`
+ * preference resolves to `ar` and renders `rtl`) and `ltr` otherwise (including
+ * `ko`, `pt` and `uk`, which are LTR shipped locales) — keeping the resolver in
+ * one place means a future shipped RTL locale flips here with no call-site change.
  */
 export function activeDirection(): TextDirection {
 	return directionFor(activeLocale());

@@ -1,5 +1,6 @@
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
+import { useLocaleFrame } from "@/features/auth/connection-provider";
 import { t } from "@/i18n";
 import { ROLE, state } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
@@ -64,6 +65,9 @@ export const OlderHistoryEdge = ({
 	onPress: () => void;
 	testID: string;
 }) => {
+	/* t() reads the live catalogue but does not subscribe: the locale frame
+	 * repaints this label under the memoised transcript header. */
+	useLocaleFrame();
 	const dim = useTokenColor("ink-dim");
 	const label = t(
 		loading

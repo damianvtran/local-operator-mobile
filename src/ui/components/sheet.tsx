@@ -789,7 +789,12 @@ export const Sheet = ({
 			safeTopSV,
 			chromeSV,
 			restingBodyHeightSV,
-			cancelAnimation: (shared) => cancelAnimation(shared as never),
+			/* Reanimated's `cancelAnimation` worklet itself, NEVER wrapped in a JS
+			 * arrow: the keyboard handlers run on Reanimated's UI runtime, where a
+			 * plain closure is a Remote Function and synchronously throws
+			 * `[Worklets] Tried to synchronously call a Remote Function` on the
+			 * first keyboard `onStart` (the iOS input-focus crash). */
+			cancelAnimation,
 			runOnJS,
 			setKeyboardShown,
 		}),

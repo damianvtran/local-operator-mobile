@@ -17,6 +17,7 @@ import {
 } from "react-native";
 
 import type { ModelEntry } from "@/contracts";
+import { useLocaleFrame } from "@/features/auth/connection-provider";
 import { effortLabel } from "@/features/home/picker-model";
 import { MODEL_SEARCH_THRESHOLD } from "@/features/home/picker-search-threshold";
 import type {
@@ -121,6 +122,9 @@ export const ModelOptionRow = ({
 	 *  where no provider heading carries the route). Default `false`. */
 	showRoute?: boolean;
 }) => {
+	/* t() and effortLabel() read the live catalogue without subscribing:
+	 * this row self-subscribes so memoised ModelListRow parents cannot pin it. */
+	useLocaleFrame();
 	const disconnected = model.connected === false;
 	/* ONE predicate for the press gate and the label's ink (the guard in
 	 *  `model-sheet.test.ts`): a row that cannot be pressed — not connected, or the
@@ -342,6 +346,8 @@ export const RunSettingsSheet = ({
 	/* The summary leads with the model's Latin name, so on an RTL page its base
 	 *  would follow that letter and sit on the left under right-aligned
 	 *  headings (design round 4, D2). */
+	// t() below reads the live catalogue but does not subscribe.
+	useLocaleFrame();
 	const composedDir = useComposedDir();
 	return (
 		<Sheet
@@ -455,6 +461,9 @@ const ModelListRow = memo(function ModelListRow({
  *  (design review round 1 D1). No `mt-*` margin here: an iOS sticky cell includes
  *  its margins, which opens a transparent strip above the stuck bar. */
 const ModelSectionHeading = ({ section }: { section: ModelSection }) => {
+	/* ModelSheet's header callback is []-memoised; self-subscribe so the
+	 * translated Recents heading still repaints. */
+	useLocaleFrame();
 	if (section.kind === "results") return null;
 	return (
 		<View
@@ -662,6 +671,8 @@ export const ModelSheet = memo(function ModelSheet({
 	failed = false,
 	status = null,
 }: ModelSheetProps) {
+	/* Footer and search labels read t() at render inside this memo boundary. */
+	useLocaleFrame();
 	const [query, setQuery] = useState("");
 	/* Body mounts on the first open and stays through the exit animation
 	 *  (`onHidden`), so closing animates the list out and reopening animates it
@@ -1004,6 +1015,9 @@ export const SessionRunSettingsSheet = memo(function SessionRunSettingsSheet({
 	modelTestID = SURFACE.modelSheet,
 	effortTestID = SURFACE.effortSheet,
 }: SessionRunSettingsSheetProps) {
+	/* t() and effortLabel() read the live catalogue without subscribing:
+	 * self-subscribe so sameSessionSheetProps cannot pin stale sheet copy. */
+	useLocaleFrame();
 	/* Callbacks live in refs so the memo comparator can ignore their identity
 	 *  (the session screen passes inline arrows that change on every streaming
 	 *  render; the wiring test pins those arrows in its source). */

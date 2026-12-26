@@ -1,0 +1,12 @@
+{
+	"mobile.session_health.control_hint": "Mostra o que este estado significa e o que um envio faz agora",
+	"mobile.session_health.menu_label": "Ações da sessão",
+	"mobile.session_health.menu_hint": "Abre o menu da sessão",
+	"mobile.session_health.menu_title": "Sessão",
+	"mobile.session_health.reopening": "Reabrindo — isso pode levar alguns segundos.",
+	"mobile.session_health.still_reopening": "Ainda reabrindo — ela ainda não voltou.",
+	"mobile.session_health.resume_refused_title": "Não foi possível retomar",
+	"mobile.session_health.resume_refused": "Não foi possível reabrir esta sessão agora. Tente novamente.",
+	"mobile.session_health.resume_gone": "Esta sessão não está mais salva.",
+	"mobile.session_health.resume_no_route": "Conecte-se a um computador para retomar esta sessão."
+}

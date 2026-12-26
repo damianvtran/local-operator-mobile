@@ -165,6 +165,7 @@ import { useComposer } from "@/features/session/use-composer";
 import { useFind } from "@/features/session/use-find";
 import { useInterruptedRetry } from "@/features/session/use-interrupted-retry";
 import { useSessionRuntime } from "@/features/session/use-session";
+import { useSessionNotificationsRead } from "@/features/session/use-session-notifications-read";
 import {
 	storedEfforts,
 	useStoredModel,
@@ -890,6 +891,25 @@ function Session() {
 	 *  overlay has not been read. The marker measures bounds, not occlusion, so this set
 	 *  is its ONLY occlusion channel; it lives in `overlaysBlocked`, and a test
 	 *  walks it (review round 2, R2-2). */
+	const sessionViewBlocked =
+		!runtime.turnActionsReady ||
+		runtime.content === "loading" ||
+		runtime.content === "disconnected" ||
+		remoteConversation ||
+		drawer.visible ||
+		healthSheetOpen ||
+		sessionMenuOpen ||
+		statusSheetOpen ||
+		tagsOpen ||
+		liveTeamPicker.visible ||
+		overlaysBlocked({
+			runSettings: runSettingsOpen,
+			folder: folderOpen,
+			panel: openPanel !== null,
+			asks: asksOpen,
+			find: find.sheetOpen,
+			findBar: find.barVisible,
+		});
 	useCompletionAck({
 		sessionId,
 		drawer: {
@@ -903,25 +923,20 @@ function Session() {
 		entries: runtime.entries,
 		anchorReader,
 		// A cached projection, another device or a covered screen is not a view.
-		blocked:
-			!runtime.turnActionsReady ||
-			runtime.content === "loading" ||
-			runtime.content === "disconnected" ||
-			remoteConversation ||
-			drawer.visible ||
-			healthSheetOpen ||
-			sessionMenuOpen ||
-			statusSheetOpen ||
-			tagsOpen ||
-			liveTeamPicker.visible ||
-			overlaysBlocked({
-				runSettings: runSettingsOpen,
-				folder: folderOpen,
-				panel: openPanel !== null,
-				asks: asksOpen,
-				find: find.sheetOpen,
-				findBar: find.barVisible,
-			}),
+		blocked: sessionViewBlocked,
+	});
+	/* Passive notice items (`notifications.db`) also converge on view, with
+	 * revision tokens under a frozen boundary — separate from the evidence-
+	 * gated `attention.db` completion receipt above, and never touching asks. */
+	useSessionNotificationsRead({
+		sessionId,
+		endpoints: runtime.source.endpoints,
+		generation: listGeneration,
+		routeKey,
+		agentUnreadAtMs: listRow?.agent_unread_at_ms,
+		agentUrgentAtMs: listRow?.agent_urgent_at_ms,
+		blocked: sessionViewBlocked,
+		list: listStore,
 	});
 
 	/* The state markers the design audit reads, from the same facts the screen renders
@@ -988,12 +1003,13 @@ function Session() {
 	const resumeOffered = ended && controlPolicy.allows("resume");
 	/* A remote approval/ask whose answer op is not forwarded keeps its card but
 	 *  loses its controls, with one sentence naming where to answer (R1-1/U2). */
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a TRIGGER: `remotePendingView` reads t() live into boundarySentence, so the callback and `pendingViewProps` memo must re-run
 	const remotePendingViewFor = useCallback(
 		(view: PendingView) =>
 			ownerLabel === null
 				? view
 				: remotePendingView(view, controlPolicy, ownerLabel),
-		[controlPolicy, ownerLabel],
+		[controlPolicy, ownerLabel, language],
 	);
 
 	const pendingViewProps = useMemo(
@@ -1587,6 +1603,7 @@ function Session() {
 	const agentsTotal = trayFacts.agents?.total ?? null;
 	const queuedCount = projection?.queued_count ?? 0;
 	const pendingShowing = pendingViewProps !== null;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a TRIGGER: `activityCounts` reads t() live, so the memo must re-run
 	const lineCounts = useMemo(
 		() =>
 			activityCounts(
@@ -1611,6 +1628,7 @@ function Session() {
 			agentsRunning,
 			agentsTotal,
 			queuedCount,
+			language,
 		],
 	);
 	const openStatusSheet = useCallback(() => setStatusSheetOpen(true), []);

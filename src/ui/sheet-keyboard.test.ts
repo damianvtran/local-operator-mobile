@@ -95,8 +95,13 @@ describe("sheetKeyboardMotionHandlers", () => {
 		const closingSV = { value: over.closing ?? false };
 		const cancelAnimation = vi.fn();
 		const setKeyboardShown = vi.fn();
-		// Synchronous runOnJS stand-in, as the Node reanimated mock does.
-		const runOnJS = <A extends unknown[]>(fn: (...args: A) => void) => fn;
+		// Synchronous runOnJS stand-in, as the Node reanimated mock does, with a
+		// separate spy so the generic call signature is preserved unwrapped.
+		const runOnJSSpy = vi.fn();
+		const runOnJS = <A extends unknown[]>(fn: (...args: A) => void) => {
+			runOnJSSpy(fn);
+			return fn;
+		};
 		const handlers = sheetKeyboardMotionHandlers({
 			overlapSV,
 			motionActiveSV,
@@ -127,8 +132,24 @@ describe("sheetKeyboardMotionHandlers", () => {
 			closingSV,
 			cancelAnimation,
 			setKeyboardShown,
+			runOnJS: runOnJSSpy,
 		};
 	};
+
+	const trackedValues = (s: ReturnType<typeof setup>) => ({
+		overlap: s.overlapSV.value,
+		motionActive: s.motionActiveSV.value,
+		interactive: s.interactiveSV.value,
+		keyboardUp: s.keyboardUp.value,
+		resizeBody: s.resizeBody.value,
+	});
+
+	const fireAllKeyboardEvents = (s: ReturnType<typeof setup>) => [
+		() => s.handlers.onStart({ height: 320 }),
+		() => s.handlers.onMove({ height: 200 }),
+		() => s.handlers.onInteractive({ height: 180 }),
+		() => s.handlers.onEnd({ height: 0 }),
+	];
 
 	it("onStart cancels tweens and marks motion without assigning destination height", () => {
 		const s = setup();
@@ -136,6 +157,7 @@ describe("sheetKeyboardMotionHandlers", () => {
 		expect(s.overlapSV.value).toBe(0);
 		expect(s.motionActiveSV.value).toBe(true);
 		expect(s.interactiveSV.value).toBe(false);
+		expect(s.cancelAnimation).toHaveBeenCalledTimes(1);
 		expect(s.cancelAnimation).toHaveBeenCalledWith(s.overlapSV);
 		expect(s.setKeyboardShown).not.toHaveBeenCalled();
 	});
@@ -195,5 +217,65 @@ describe("sheetKeyboardMotionHandlers", () => {
 		s.handlers.onEnd({ height: 0 });
 		expect(s.overlapSV.value).toBe(frozenOverlap);
 		expect(s.resizeBody.value).toBe(frozenBody);
+	});
+
+	/* `Sheet` mounts `<Sheet visible={false}>` (and `ComputerSwitcherProvider`
+	 * mounts a closed `Sheet`) on every route. UI-thread keyboard frames still
+	 * fire for those closed sheets when ANY input focuses, so a closed or exiting
+	 * sheet must ignore all four events without touching shared values or calling
+	 * UI-thread functions (`cancelAnimation`) or `runOnJS`. */
+	it("ignores every keyboard event while closed (closingSV starts true)", () => {
+		for (const initialFlags of [
+			{ interactive: true, motionActive: false, keyboardUp: true },
+			{ interactive: false, motionActive: true, keyboardUp: false },
+		]) {
+			const s = setup({ resizable: true, closing: true });
+			// Seed non-default values so a write to the usual "idle" value is caught too.
+			s.overlapSV.value = 96;
+			s.interactiveSV.value = initialFlags.interactive;
+			s.motionActiveSV.value = initialFlags.motionActive;
+			s.keyboardUp.value = initialFlags.keyboardUp;
+			s.resizeBody.value = 333;
+			const before = trackedValues(s);
+
+			for (const fire of fireAllKeyboardEvents(s)) {
+				fire();
+				expect(trackedValues(s)).toEqual(before);
+			}
+			expect(s.cancelAnimation).not.toHaveBeenCalled();
+			expect(s.setKeyboardShown).not.toHaveBeenCalled();
+			expect(s.runOnJS).not.toHaveBeenCalled();
+		}
+	});
+
+	it("ignores every keyboard event once closing starts (closingSV flips to true mid-motion)", () => {
+		const s = setup({ resizable: true, closing: false });
+		// Open motion first: events are live until the close edge.
+		s.handlers.onStart({ height: 320 });
+		s.handlers.onMove({ height: 200 });
+		s.handlers.onInteractive({ height: 210 });
+		expect(s.overlapSV.value).toBe(210);
+
+		for (const flags of [
+			{ interactive: true, motionActive: true },
+			{ interactive: false, motionActive: false },
+		]) {
+			// Close edge (`useLayoutEffect` sets closingSV on visible → false).
+			s.closingSV.value = true;
+			s.interactiveSV.value = flags.interactive;
+			s.motionActiveSV.value = flags.motionActive;
+			const frozen = trackedValues(s);
+			s.cancelAnimation.mockClear();
+			s.setKeyboardShown.mockClear();
+			s.runOnJS.mockClear();
+
+			for (const fire of fireAllKeyboardEvents(s)) {
+				fire();
+				expect(trackedValues(s)).toEqual(frozen);
+			}
+			expect(s.cancelAnimation).not.toHaveBeenCalled();
+			expect(s.setKeyboardShown).not.toHaveBeenCalled();
+			expect(s.runOnJS).not.toHaveBeenCalled();
+		}
 	});
 });

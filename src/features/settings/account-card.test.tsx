@@ -95,6 +95,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 	useConnection: () => host.connection,
 	useConnectionState: <T,>(select: (state: typeof host.state) => T) =>
 		select(host.state),
+	useLocaleFrame: () => null,
 }));
 vi.mock("@/features/auth/sign-in-panel", () => ({ SignInPanel: () => null }));
 vi.mock("@/ui/appearance", () => ({ useTokenColor: () => "black" }));

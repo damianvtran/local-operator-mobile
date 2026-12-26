@@ -1,0 +1,22 @@
+{
+	"relay.chrome.session.subtitle.not_answering": "Не відповідає",
+	"relay.chrome.session.subtitle.ended": "Завершено",
+	"relay.chrome.session.resume": "Відновити",
+	"relay.chrome.session.resuming": "Відновлення…",
+	"relay.chrome.session.subtitle.working": "Працює · {elapsed}",
+	"relay.chrome.session.subtitle.working_plain": "Працює",
+	"relay.chrome.session.subtitle.waiting": "Чекає на вас",
+	"relay.chrome.session.subtitle.idle": "Простій",
+	"relay.chrome.session.tray.tasks": "Завдання {done}/{total}",
+	"relay.chrome.session.tray.agents": "Агенти {running}/{total}",
+	"relay.chrome.drawer.past": "Минулі сесії",
+	"relay.chrome.drawer.projects": "Проєкти",
+	"relay.chrome.drawer.library": "Бібліотека",
+	"relay.chrome.drawer.settings": "Налаштування",
+	"relay.chrome.list.search_open": "Пошук",
+	"relay.chrome.list.search_label": "Пошук сесій",
+	"relay.chrome.row.tags": "Теги",
+	"relay.chrome.row.more": "Ще",
+	"relay.chrome.drawer.open": "Відкрити навігацію",
+	"relay.chrome.drawer.close": "Закрити навігацію"
+}

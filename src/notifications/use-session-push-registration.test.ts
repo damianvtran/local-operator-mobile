@@ -161,6 +161,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 			lastFrameAt: seam.lastFrameAt,
 			liveFrameAt: seam.liveFrameAt,
 		}),
+	useLocaleFrame: () => null,
 }));
 // The real gate and wire shape; only the keystore read is a seam.
 vi.mock("@/notifications/notification-preferences", async (importActual) => {

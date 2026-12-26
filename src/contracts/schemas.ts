@@ -563,13 +563,13 @@ export const pendingAskSchema = z.looseObject({
 
 /** `GET /api/asks`: every outstanding/recent ask across conversations, from the
  *  index — the one read the asks sheet uses (index-backed, no runtime needed).
- *  Rows carry `session_id` + `cwd`. No cap on the route today (core
- *  `asks/store.index_asks`: "NO CROSS-SESSION CAP, deliberately"), so
- *  `asks_truncated` is absent in practice — read when a daemon ever caps the
- *  route (the projection's own bound, carried onto the aggregate). It is what
- *  WILL drive the sheet's `truncated` state once a mock-relay ask scenario
- *  lands — an audit-arm follow-up that does not exist yet, so nothing drives
- *  that state today. */
+ *  Rows carry `session_id` + `cwd`. `asks_truncated` is optional because older
+ *  daemons omit it (core `asks/store.index_asks` has no cross-session cap and an
+ *  unflagged scan can still return a partial list after an I/O skip). Daemons
+ *  that publish scan completeness emit `asks_truncated: false` on a clean scan
+ *  and `true` alongside a partial `asks` array when truncated/skipped. The sheet
+ *  treats only `true` as `truncated`, while destructive consumers (`ask:` banner
+ *  dismissal) must fail closed unless `asks_truncated === false` is present. */
 export const asksResponseSchema = z.looseObject({
 	asks: z.array(pendingAskSchema),
 	asks_truncated: z.boolean().optional(),

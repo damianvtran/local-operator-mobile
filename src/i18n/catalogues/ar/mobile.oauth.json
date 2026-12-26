@@ -1,0 +1,6 @@
+{
+	"mobile.oauth.received": "تم استلام استجابة تسجيل الدخول. عد إلى التطبيق.",
+	"mobile.oauth.return": "العودة إلى Local Operator",
+	"mobile.oauth.invalid": "لم يتم قبول طلب تسجيل الدخول هذا.",
+	"mobile.oauth.failed": "تعذّر إكمال تسجيل الدخول. أعد المحاولة."
+}

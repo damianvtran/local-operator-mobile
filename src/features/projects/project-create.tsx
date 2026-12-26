@@ -11,7 +11,7 @@ import {
 	writeReceipt,
 	writeUnknownNote,
 } from "@/features/projects/projects-copy";
-import { activeLocale, t } from "@/i18n";
+import { activeDirection, t } from "@/i18n";
 import { useUiStore } from "@/state/ui-store";
 import { CONTROL, projectCreateStatusId, SURFACE } from "@/ui/a11y";
 import { Alert } from "@/ui/components/alert";
@@ -268,9 +268,10 @@ export const ProjectCreateSheet = ({
 								key={option}
 								testID={projectCreateStatusId(option)}
 								label={t(STATUS_LABEL_KEYS[option])}
-								/* The mono face breaks Arabic joining; use the app's prose stack
-								 * for Urdu without changing machine-word chips elsewhere. */
-								labelTypography={activeLocale() === "ur" ? "prose" : "mono"}
+								/* The mono face breaks Arabic-script joining; use the app's prose
+								 * stack for RTL (Urdu, Arabic) without changing machine-word chips
+								 * elsewhere. */
+								labelTypography={activeDirection() === "rtl" ? "prose" : "mono"}
 								selected={option === status}
 								disabled={busy}
 								onPress={() => setStatus(option)}

@@ -180,6 +180,7 @@ vi.mock("@/features/auth/connection-provider", async () => {
 			signInWithRadient: async () => {},
 			signInState: { kind: "idle" },
 		}),
+		useLocaleFrame: () => null,
 	};
 });
 

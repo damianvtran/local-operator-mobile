@@ -2,9 +2,7 @@ import { badgeWritesSettled } from "@/notifications/app-badge";
 import {
 	type AttentionPush,
 	attentionPushFromData,
-	conversationPushFromData,
 	isBridgeReadWake,
-	pushDataObject,
 } from "@/notifications/payload";
 
 /**
@@ -27,12 +25,15 @@ import {
  *  - Signed out writes nothing. The live scope is registered only while a
  *    Radient account is signed in (`team-bridge/provider.tsx`); with no scope
  *    the task returns before touching the badge or the tray.
- *  - It only DISMISSES what a fresh read proves read. A Team Bridge banner goes
- *    through the same bound, per-message reconciliation as the foreground,
- *    never from an account or organization total. A computer (relay) banner
- *    goes only when this attention push reports `count: 0` for that banner's computer: the attention form
- *    carries no conversation handle, so a non-zero count cannot say WHICH
- *    conversations were read, and a banner that might still be unread stays.
+ *  - It never DISMISSES from a total. Team Bridge banners reconcile per-message
+ *    through their own delivered-reads path against per-conversation cursors.
+ *    Computer (relay) banners are ALSO reconciled per banner — by
+ *    `session-banner-reconcile.ts` (foreground/active sync and the provider-
+ *    registered background reconciler), never here from `attention.count`:
+ *    `count` is the host attention store's aggregate `unread_count()` at push
+ *    composition, which proves neither "all read" at 0 nor "which session read"
+ *    above 0. Keeping tray dismissal in one reconciler also stops two paths
+ *    racing or double-dismissing on the same wake.
  *  - Bounded and never throws: iOS gives a background fetch ~30 s, so the whole
  *    run races `BUDGET_MS` and every failure becomes a result value.
  */
@@ -111,33 +112,23 @@ export function attentionFromTaskPayload(
 }
 
 /**
- * Which presented notifications the fresh state proves read. Exported for the
- * tests; the rules are the module comment's.
+ * Retained for API compatibility; selects NOTHING.
+ *
+ * Previously this returned every computer banner for `attention.computer` when
+ * `attention.count === 0` (and every digest on that computer). That rule could
+ * clear a banner for a session that still had unread items (`count` is the
+ * attention store's aggregate, not inbox-item state) and could NEVER clear a
+ * banner read on desktop while other sessions stayed unread (`count: 14`).
+ * Computer banners (completion, `notif:`, `ask:`, and `digest`) now go through
+ * `reconcileSessionBanners` (`session-banner-reconcile.ts`), which proves each
+ * banner read from fresh per-session / per-item / open-asks state. Team Bridge
+ * banners were never in this list and stay on Team Bridge's own reconciler.
  */
 export function readNotificationIds(
-	presented: readonly PresentedNotification[],
-	attention: AttentionPush,
+	_presented: readonly PresentedNotification[],
+	_attention: AttentionPush,
 ): string[] {
-	const ids: string[] = [];
-	for (const notification of presented) {
-		const data = pushDataObject(notification.data);
-		if (
-			data === null ||
-			data.type === "team_bridge_message" ||
-			data.type === "team_bridge_approval_required"
-		)
-			continue;
-		// Computer banners: completion (has a conversation) and digest (does not).
-		const relayComputer =
-			conversationPushFromData(data)?.computer ??
-			(data.type === "digest" && typeof data.computer === "string"
-				? data.computer
-				: null);
-		if (relayComputer === attention.computer && attention.count === 0) {
-			ids.push(notification.identifier);
-		}
-	}
-	return ids;
+	return [];
 }
 
 async function clear(
@@ -158,21 +149,12 @@ async function clear(
 	// An account switch during the read: the store already dropped it, and
 	// nothing of the old account's may touch the new account's tray.
 	if (!scope.isActive() || expired()) return BackgroundResult.NoData;
-	if (!attention)
-		return unread ? BackgroundResult.NewData : BackgroundResult.NoData;
-	const ids = readNotificationIds(await deps.presented(), attention);
-	if (!scope.isActive() || expired()) return BackgroundResult.NoData;
-	for (const id of ids) {
-		if (!scope.isActive() || expired()) return BackgroundResult.NoData;
-		try {
-			await deps.dismiss(id);
-		} catch {
-			// Already gone (the reader swiped it) is the same end state.
-		}
-	}
-	return unread !== null || ids.length > 0
-		? BackgroundResult.NewData
-		: BackgroundResult.NoData;
+	// Neither branch dismisses from here: Team Bridge banners reconcile per
+	// message in the Bridge store path, and computer banners reconcile per item
+	// in `session-banner-reconcile.ts` (no `count === 0` tray sweep to race it).
+	// Keeping `attention` read above preserves the parameter's explicit contract.
+	void attention;
+	return unread ? BackgroundResult.NewData : BackgroundResult.NoData;
 }
 
 /**
