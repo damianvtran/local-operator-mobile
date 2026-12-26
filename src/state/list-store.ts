@@ -271,6 +271,7 @@ export function createListStore(deps: { now?: () => number } = {}) {
 	};
 	const withoutLiveOptIns = (capabilities: Capabilities): Capabilities => {
 		if (
+			capabilities.session_start?.prewarm === undefined &&
 			capabilities.image_uploads === undefined &&
 			capabilities.remote_sessions === undefined &&
 			capabilities.steer_journal_order === undefined &&
@@ -288,6 +289,12 @@ export function createListStore(deps: { now?: () => number } = {}) {
 			list_delta: _listDelta,
 			...rest
 		} = capabilities;
+		// A cached standby opt-in cannot license traffic to a flagless relay.
+		// Preserve the existing selection and receipt policy independently.
+		if (rest.session_start?.prewarm !== undefined) {
+			const { prewarm: _prewarm, ...start } = rest.session_start;
+			rest.session_start = start;
+		}
 		return rest;
 	};
 	return createStore<ListStore>()((set, get) => ({

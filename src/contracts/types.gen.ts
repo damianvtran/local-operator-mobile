@@ -878,6 +878,8 @@ export interface Capabilities {
 		durable_idempotency?: boolean;
 		accept_starting?: boolean;
 		receipt_capacity?: number;
+		/** Only true licenses the generic POST /api/sessions/warm hint. */
+		prewarm?: boolean;
 		effort?: boolean;
 		/** local-operator #4367: license the `agent`/`team` start fields and
 		 *  `GET /api/start-targets`. Absent = an older relay, which DROPS the

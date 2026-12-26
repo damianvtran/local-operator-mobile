@@ -18,10 +18,15 @@
  */
 import { act, createElement, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
+import { AppState } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as authorization from "@/connection/startup-authorization";
 import type { Capabilities, PromptImage, TranscriptEntry } from "@/contracts";
+import {
+	noteStartTargetSupport,
+	startTargetSupport,
+} from "@/features/home/start-targets";
 import { StartupCoordinator } from "@/features/new-session/startup-coordinator";
 import * as storage from "@/features/session/device-storage";
 import { envelopeStoreFor } from "@/features/session/envelope-store";
@@ -39,6 +44,10 @@ import {
 	type ComposerState,
 	useComposer,
 } from "@/features/session/use-composer";
+import {
+	coldComposer,
+	useComposerPrewarm,
+} from "@/features/session/use-composer-prewarm";
 import {
 	type DictationState,
 	useDictation,
@@ -149,10 +158,12 @@ function Host({
 	client,
 	initial,
 	streaming = false,
+	ended = false,
 	capabilities = VOICE,
 }: {
 	client: RelayEndpoints;
 	initial: string;
+	ended?: boolean;
 	streaming?: boolean;
 	capabilities?: Capabilities;
 }) {
@@ -167,9 +178,21 @@ function Host({
 			reason: "ok",
 		},
 		streaming,
-		ended: false,
+		ended,
 		capabilities,
 		editor: { draft, images, setDraft, setImages },
+	});
+	useComposerPrewarm({
+		client,
+		capabilities,
+		eligible:
+			coldComposer(ended, { live_state: "" }) &&
+			!streaming &&
+			!composer.sending,
+		editor: client,
+		draft: composer.draft,
+		imageCount: composer.images.length,
+		voicePhase: composer.voice.phase,
 	});
 	return null;
 }
@@ -227,6 +250,85 @@ afterEach(async () => {
 	dom = null;
 	clearPendingEchoes();
 });
+
+it.each(["Home", "ended", "live"])(
+	"%s: only a cold composer warms during recording, before transcription",
+	async (surface) => {
+		vi.spyOn(authorization, "getStartupAuthorization").mockReturnValue({
+			scope: "synthetic",
+			revision: 1,
+		});
+		vi.spyOn(AppState, "addEventListener").mockReturnValue({ remove: vi.fn() });
+		const { client, commands } = fakeClient();
+		client.warmSession = vi.fn(async () => {});
+		noteStartTargetSupport(
+			client,
+			startTargetSupport({ session_start: { prewarm: true } }),
+		);
+		const transcribe = vi.spyOn(client, "transcribe");
+		mic.start = () => ({
+			stop: async () => null,
+			cancel: async () => {},
+			level: () => null,
+		});
+		let frame: FrameRequestCallback | undefined;
+		vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+			frame = callback;
+			return 1;
+		});
+		vi.stubGlobal("cancelAnimationFrame", vi.fn());
+		let voice!: DictationState;
+		function Home() {
+			const capabilities = { ...VOICE, session_start: { prewarm: true } };
+			voice = useHomeDictation({
+				endpoints: client,
+				capabilities,
+				draft: "",
+				setDraft: vi.fn(),
+				onError: vi.fn(),
+			});
+			useComposerPrewarm({
+				client,
+				capabilities,
+				eligible: true,
+				editor: client,
+				draft: "",
+				imageCount: 0,
+				voicePhase: voice.phase,
+			});
+			return null;
+		}
+		try {
+			await act(async () =>
+				root?.render(
+					surface === "Home"
+						? createElement(Home)
+						: createElement(Host, {
+								client,
+								initial: "saved",
+								ended: surface === "ended",
+								capabilities: { ...VOICE, session_start: { prewarm: true } },
+							}),
+				),
+			);
+			const micState = () => (surface === "Home" ? voice : c().voice);
+			expect(frame).toBeUndefined();
+			await act(async () => micState().press());
+			expect(micState().phase).toBe("recording");
+			expect(client.warmSession).not.toHaveBeenCalled();
+			frame?.(0);
+			await settle();
+			expect(client.warmSession).toHaveBeenCalledTimes(
+				surface === "live" ? 0 : 1,
+			);
+			expect(transcribe).not.toHaveBeenCalled();
+			expect(commands).toEqual([]);
+		} finally {
+			await act(async () => root?.render(null));
+			vi.unstubAllGlobals();
+		}
+	},
+);
 
 it.each([false, true])(
 	"new chat: retain edits and photos across a delayed transcript (cancel: %s)",
