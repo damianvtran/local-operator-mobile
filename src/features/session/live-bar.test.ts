@@ -17,15 +17,22 @@ import {
 } from "@/features/session/live-bar";
 import {
 	clearPendingEchoes,
+	type EchoDraft,
 	markPendingEchoAccepted,
 	owedPendingEchoes,
+	type PaintedEcho,
 	type PendingEcho,
+	paintPendingEcho,
 	pendingEchoCaption,
 	pendingEchoFor,
+	putBackPendingEcho,
+	puttable,
 	registerPendingEcho,
 	setPendingEchoOutbox,
+	unpaintPendingEcho,
 } from "@/features/session/pending-echo";
 import { condensePlan } from "@/features/session/turn-condensing";
+import type { ContinuationEnvelope } from "@/relay/retry-envelope";
 import { sessionStatusLayout } from "@/ui/size-class";
 
 const input = {
@@ -654,12 +661,28 @@ describe("nextLiveBarBridge: healthy echoes arm the bridge, failures and stopped
 			echoes: [],
 		}).next;
 		expect(retired.active).toBe(false);
+		// Unchanged empty-echo input keeps `retired` reference-equal.
+		expect(
+			nextLiveBarBridge(retired, bridgeInput({ entries: prior, echoes: [] })),
+		).toBe(retired);
+		// A retirement with a healthy echo STILL listed tombstones it; subsequent
+		// linger frames (even after `error` clears) keep returning that same state.
+		const retiredLingering = liveBarFor(armed, {
+			entries: prior,
+			echoes: [echo({ accepted: true })],
+			error: true,
+		}).next;
+		expect(retiredLingering.active).toBe(false);
 		expect(
 			nextLiveBarBridge(
-				retired,
-				bridgeInput({ entries: prior, echoes: [echo({ accepted: true })] }),
+				retiredLingering,
+				bridgeInput({
+					entries: prior,
+					echoes: [echo({ accepted: true })],
+					error: false,
+				}),
 			),
-		).toBe(retired);
+		).toBe(retiredLingering);
 	});
 });
 
@@ -979,7 +1002,12 @@ describe("nextLiveBarBridge: uniform terminal gates apply with or without a ling
 		});
 		expectBridgeStopped(withdrawnA);
 		expect(withdrawnA.next.commandId).toBeNull();
-		expect(withdrawnA.next.handledIds).toEqual(["cmd-A", "cmd-B"]);
+		// A's echo already left `input.echoes` on this frame, so only currently
+		// present healthy B is tombstoned — B never re-arms on linger frames.
+		expect(withdrawnA.next.handledIds).toEqual(["cmd-B"]);
+		expect(nextLiveBarBridge(withdrawnA.next, withdrawnA.input)).toBe(
+			withdrawnA.next,
+		);
 	});
 
 	it("order independence: user row projects (echo retired) before POST ACK settles — still bridged", () => {
@@ -1344,7 +1372,7 @@ describe("nextLiveBarBridge: handledIds tombstones + atomic retire (R2 F1/F2)", 
 		if (aborted === undefined) throw new Error("missing abort frame");
 		expectDark(aborted);
 		expect(aborted.bridge.commandId).toBeNull();
-		expect(aborted.bridge.handledIds).toEqual(["cmd-A", "cmd-B"]);
+		expect(aborted.bridge.handledIds).toEqual(["cmd-B", "cmd-A"]);
 		// Committed state is already a fixed point: zero further re-renders.
 		expect(nextLiveBarBridge(aborted.bridge, abortFrame)).toBe(aborted.bridge);
 
@@ -1390,7 +1418,7 @@ describe("nextLiveBarBridge: handledIds tombstones + atomic retire (R2 F1/F2)", 
 		expect(armed?.bridge.active).toBe(true);
 		if (errored === undefined) throw new Error("missing error frame");
 		expectDark(errored);
-		expect(errored.bridge.handledIds).toEqual(["cmd-A", "cmd-B"]);
+		expect(errored.bridge.handledIds).toEqual(["cmd-B", "cmd-A"]);
 
 		const duringError = renderFrames(
 			Array.from({ length: 20 }, () => errorFrame),
@@ -1500,9 +1528,7 @@ describe("nextLiveBarBridge: handledIds tombstones + atomic retire (R2 F1/F2)", 
 		if (afterWithdraw === undefined) throw new Error("missing withdraw frame");
 		expectDark(afterWithdraw);
 		expect(afterWithdraw.bridge.commandId).toBeNull();
-		expect(afterWithdraw.bridge.handledIds).toEqual(
-			expect.arrayContaining(["cmd-A", "cmd-B"]),
-		);
+		expect(afterWithdraw.bridge.handledIds).toEqual(["cmd-A"]);
 
 		const linger = renderFrames(
 			Array.from({ length: 20 }, () => withdrawnB),
@@ -1524,12 +1550,21 @@ describe("nextLiveBarBridge: handledIds tombstones + atomic retire (R2 F1/F2)", 
 
 	it("bounds `handledIds` to the last 64 ids across >64 sequential sends and keeps reference equality when unchanged", () => {
 		let state = initialLiveBarBridge("s1");
+		let listed: PendingEcho[] = [];
+		let stopReason = "end_turn";
 		for (let i = 0; i < 80; i++) {
 			const id = `cmd-${i}`;
+			// `handledIds` only retains ids still healthy in `input.echoes`, so keep
+			// a sliding window of <=64 lingering healthy echoes (real sessions list
+			// far fewer). Older retired ids stay tombstoned while still in window.
+			listed = [
+				...listed,
+				echo({ commandId: id, text: id, accepted: true }),
+			].slice(-64);
 			const tap = bridgeInput({
 				entries: prior,
-				echoes: [echo({ commandId: id, text: id, accepted: true })],
-				stopReason: "end_turn",
+				echoes: listed,
+				stopReason,
 				streaming: false,
 				error: false,
 			});
@@ -1537,26 +1572,25 @@ describe("nextLiveBarBridge: handledIds tombstones + atomic retire (R2 F1/F2)", 
 			expect(armed.active).toBe(true);
 			expect(armed.commandId).toBe(id);
 			expect(armed.handledIds).toContain(id);
+			expect(armed.handledIds.length).toBeLessThanOrEqual(64);
 			// Unchanged input on the armed bridge is reference-equal (`prev`).
 			expect(nextLiveBarBridge(armed, tap)).toBe(armed);
 
-			const withdraw = bridgeInput({
+			stopReason = `stop-${i}`;
+			const retire = bridgeInput({
 				entries: prior,
-				echoes: [],
-				stopReason: "end_turn",
+				echoes: listed,
+				stopReason,
 				streaming: false,
 				error: false,
 			});
-			state = settleBridge(armed, withdraw);
+			state = settleBridge(armed, retire);
 			expect(state.active).toBe(false);
 			expect(state.commandId).toBeNull();
+			expect(state.handledIds).toContain(id);
 			expect(state.handledIds.length).toBeLessThanOrEqual(64);
 			// Unchanged idle input with tombstoned echoes still listed returns `prev`.
-			const same = nextLiveBarBridge(state, {
-				...withdraw,
-				echoes: [echo({ commandId: id, text: id, accepted: true })],
-			});
-			expect(same).toBe(state);
+			expect(nextLiveBarBridge(state, retire)).toBe(state);
 		}
 		expect(state.handledIds).toHaveLength(64);
 		expect(state.handledIds).toEqual(
@@ -1655,48 +1689,64 @@ describe("nextLiveBarBridge: outbox `waiting` rides `Thinking` continuously (no 
 		},
 	);
 
-	it("`outbox: waiting` -> `exhausted` or `discarded` (unprojected) stops `Thinking` and never re-lights even if a stale waiting echo returns", () => {
-		const waiting = echo({ accepted: false, outbox: "waiting" });
+	it("`outbox: waiting` -> `exhausted` or `discarded` (unprojected) stops `Thinking` and never re-lights even if a stale sibling waiting echo lingers", () => {
+		const waitingA = echo({
+			commandId: "cmd-A",
+			accepted: false,
+			outbox: "waiting",
+		});
+		const waitingW = echo({
+			commandId: "cmd-W",
+			accepted: false,
+			outbox: "waiting",
+		});
 		for (const stop of ["exhausted", "discarded"] as const) {
+			const stopA = echo({ commandId: "cmd-A", accepted: false, outbox: stop });
 			const cold = liveBarFor(initialLiveBarBridge("s1"), {
 				entries: prior,
-				echoes: [echo({ accepted: false, outbox: stop })],
+				echoes: [echo({ commandId: "cmd-EX", accepted: false, outbox: stop })],
 			});
 			expectBridgeStopped(cold);
 			expect(cold.next.commandId).toBeNull();
 
+			// Unique `commandId` per row (the store keys rows by `commandId`). A stops
+			// while a sibling healthy `waiting` echo W is STILL listed on the stop
+			// frame: W is tombstoned alongside A's retirement so neither re-lights,
+			// while A itself is NOT trapped in `handledIds` on its way out.
 			const settled = renderFrames([
-				bridgeInput({ entries: prior, echoes: [waiting] }),
-				bridgeInput({
-					entries: prior,
-					echoes: [echo({ accepted: false, outbox: stop })],
-				}),
+				bridgeInput({ entries: prior, echoes: [waitingA] }),
+				bridgeInput({ entries: prior, echoes: [waitingA, waitingW] }),
+				bridgeInput({ entries: prior, echoes: [stopA, waitingW] }),
 			]);
-			const stopped = settled[1];
+			const stopped = settled[2];
 			expect(settled[0]?.bridge.active).toBe(true);
+			expect(settled[1]?.bridge.active).toBe(true);
 			if (stopped === undefined) throw new Error("missing stop frame");
 			expect(stopped.bridge.active).toBe(false);
+			expect(stopped.bridge.commandId).toBeNull();
+			expect(stopped.bridge.handledIds).toEqual(["cmd-W"]);
 			expect(stopped.spec).toBeNull();
 			expect(stopped.tailShown).toBe(false);
+			expect(pendingEchoCaption(stopA, false)).not.toBeNull();
 
+			const lingerFrame = bridgeInput({
+				entries: prior,
+				echoes: [stopA, waitingW],
+			});
 			const linger = renderFrames(
-				Array.from({ length: 10 }, () =>
-					bridgeInput({
-						entries: prior,
-						echoes: [waiting, echo({ accepted: false, outbox: stop })],
-					}),
-				),
+				Array.from({ length: 10 }, () => lingerFrame),
 				stopped.bridge,
 			);
 			for (const f of linger) {
 				expect(f.bridge.active).toBe(false);
+				expect(f.bridge).toBe(stopped.bridge);
 				expect(f.spec).toBeNull();
 				expect(f.tailShown).toBe(false);
 			}
 		}
 	});
 
-	it("`outbox: waiting` WITH `failure: refused` is NOT healthy: no Thinking bar, keeps failure caption, and never re-arms once failed", () => {
+	it("`outbox: waiting` WITH `failure: refused` is NOT healthy: no Thinking bar, keeps failure caption, and never re-arms while failed", () => {
 		const failedWaiting = echo({
 			accepted: false,
 			outbox: "waiting",
@@ -1712,6 +1762,13 @@ describe("nextLiveBarBridge: outbox `waiting` rides `Thinking` continuously (no 
 		expectBridgeStopped(cold);
 		expect(cold.next.commandId).toBeNull();
 
+		// Real `refusePendingEcho` shape also clears `outbox` and keeps
+		// `failure: "refused"` — a `refused` envelope is discarded and never
+		// clears `failure` in place, so it never re-arms while failed.
+		const refusedRow = echo({
+			accepted: false,
+			failure: "refused",
+		});
 		const activeWaiting = echo({ accepted: false, outbox: "waiting" });
 		const frames = [
 			bridgeInput({ entries: prior, echoes: [activeWaiting] }),
@@ -1720,7 +1777,7 @@ describe("nextLiveBarBridge: outbox `waiting` rides `Thinking` continuously (no 
 				bridgeInput({ entries: prior, echoes: [failedWaiting] }),
 			),
 			...Array.from({ length: 10 }, () =>
-				bridgeInput({ entries: prior, echoes: [activeWaiting] }),
+				bridgeInput({ entries: prior, echoes: [refusedRow] }),
 			),
 		];
 		const committed = renderFrames(frames);
@@ -1730,6 +1787,11 @@ describe("nextLiveBarBridge: outbox `waiting` rides `Thinking` continuously (no 
 			expect(f.spec).toBeNull();
 			expect(f.tailShown).toBe(false);
 		}
+		const last = committed[committed.length - 1];
+		if (last === undefined) throw new Error("missing last refused frame");
+		const lastFrame = frames[frames.length - 1];
+		if (lastFrame === undefined) throw new Error("missing last frame");
+		expect(nextLiveBarBridge(last.bridge, lastFrame)).toBe(last.bridge);
 	});
 });
 
@@ -1801,7 +1863,7 @@ describe("nextLiveBarBridge: explicit outbox Retry revives Thinking (D1) without
 		if (armed === undefined) throw new Error("missing armed frame");
 		expect(armed.bridge.active).toBe(true);
 		expect(armed.bridge.commandId).toBe(id);
-		expect(armed.bridge.exhaustedIds).toEqual([]);
+		expect(armed.bridge.handledIds).toEqual([id]);
 		expect(armed.spec).toEqual({
 			elapsedS: 0,
 			testID: "live-turn-bar",
@@ -1846,8 +1908,9 @@ describe("nextLiveBarBridge: explicit outbox Retry revives Thinking (D1) without
 		expect(stoppedCommitted.bridge).toBe(retiredBridge);
 		expect(stoppedCommitted.bridge.active).toBe(false);
 		expect(stoppedCommitted.bridge.commandId).toBeNull();
-		expect(stoppedCommitted.bridge.handledIds).toContain(id);
-		expect(stoppedCommitted.bridge.exhaustedIds).toEqual([id]);
+		// `exhausted` is not healthy: A drops out of `handledIds` on retirement so
+		// an explicit Retry can revive it under the same `commandId`.
+		expect(stoppedCommitted.bridge.handledIds).toEqual([]);
 		expect(stoppedCommitted.spec).toBeNull();
 		expect(stoppedCommitted.tailShown).toBe(false);
 		expect(barFor(retiredBridge)).toBeNull();
@@ -1892,7 +1955,7 @@ describe("nextLiveBarBridge: explicit outbox Retry revives Thinking (D1) without
 		expect(revivedBridge.active).toBe(true);
 		expect(revivedBridge.commandId).toBe(id);
 		expect(revivedBridge.handledIds).toContain(id);
-		expect(revivedBridge.exhaustedIds).toEqual([]);
+		expect(revivedBridge.handledIds).toEqual([id]);
 
 		const [revivedCommitted] = renderFrames([retryFrame], revivedBridge);
 		if (revivedCommitted === undefined)
@@ -1995,7 +2058,7 @@ describe("nextLiveBarBridge: explicit outbox Retry revives Thinking (D1) without
 		expect(run("waiting").state.active).toBe(true);
 		const stopped1 = run("exhausted");
 		expect(stopped1.state.active).toBe(false);
-		expect(stopped1.state.exhaustedIds).toEqual([id]);
+		expect(stopped1.state.handledIds).not.toContain(id);
 		const first = stopped1.frame.echoes[0];
 		if (first === undefined) throw new Error("missing stopped echo");
 		expect(pendingEchoCaption(first, false)).toBe(exhaustedCaption);
@@ -2009,7 +2072,7 @@ describe("nextLiveBarBridge: explicit outbox Retry revives Thinking (D1) without
 		const stopped2 = run("exhausted");
 		expect(stopped2.state.active).toBe(false);
 		expect(stopped2.state.commandId).toBeNull();
-		expect(stopped2.state.exhaustedIds).toEqual([id]);
+		expect(stopped2.state.handledIds).not.toContain(id);
 		expect(barFor(stopped2.state)).toBeNull();
 		const second = stopped2.frame.echoes[0];
 		if (second === undefined) throw new Error("missing second stopped echo");
@@ -2018,7 +2081,7 @@ describe("nextLiveBarBridge: explicit outbox Retry revives Thinking (D1) without
 		const revived2 = run("waiting");
 		expect(revived2.state.active).toBe(true);
 		expect(revived2.state.commandId).toBe(id);
-		expect(revived2.state.exhaustedIds).toEqual([]);
+		expect(revived2.state.handledIds).toEqual([id]);
 		expect(revived2.state.handledIds).toContain(id);
 		expect(barFor(revived2.state)).toMatchObject({ unanswered: true });
 		const third = revived2.frame.echoes[0];
@@ -2056,7 +2119,7 @@ describe("nextLiveBarBridge: explicit outbox Retry revives Thinking (D1) without
 		expect(endedRun().state.active).toBe(true);
 		const endedStopped = endedRun("exhausted");
 		expect(endedStopped.state.active).toBe(false);
-		expect(endedStopped.state.exhaustedIds).toEqual([endedId]);
+		expect(endedStopped.state.handledIds).not.toContain(endedId);
 
 		const endedRetryFrame = bridgeInput({
 			sessionId: "s-ended-retry",
@@ -2081,7 +2144,7 @@ describe("nextLiveBarBridge: explicit outbox Retry revives Thinking (D1) without
 		expect(endedRevivedState.active).toBe(true);
 		expect(endedRevivedState.commandId).toBe(endedId);
 		expect(endedRevivedState.sawWake).toBe(false);
-		expect(endedRevivedState.exhaustedIds).toEqual([]);
+		expect(endedRevivedState.handledIds).toEqual([endedId]);
 		for (let i = 0; i < 10; i++) {
 			const next = nextLiveBarBridge(endedRevivedState, endedRetryFrame);
 			expect(next).toBe(endedRevivedState);
@@ -2137,15 +2200,13 @@ describe("nextLiveBarBridge: explicit outbox Retry revives Thinking (D1) without
 		expect(armedA.bridge.active).toBe(true);
 		expect(armedA.bridge.commandId).toBe("cmd-A");
 		expect(retiredA.bridge.active).toBe(false);
-		expect(retiredA.bridge.exhaustedIds).toEqual(["cmd-E"]);
+		expect(retiredA.bridge.handledIds).not.toContain("cmd-E");
 		expect(armedB.bridge.active).toBe(true);
 		expect(armedB.bridge.commandId).toBe("cmd-B");
 		expect(afterWithdraw.bridge.active).toBe(false);
 		expect(afterWithdraw.bridge.commandId).toBeNull();
-		expect(afterWithdraw.bridge.handledIds).toEqual(
-			expect.arrayContaining(["cmd-A", "cmd-B"]),
-		);
-		expect(afterWithdraw.bridge.exhaustedIds).toEqual(["cmd-E"]);
+		expect(afterWithdraw.bridge.handledIds).toEqual(["cmd-A"]);
+		expect(afterWithdraw.bridge.handledIds).not.toContain("cmd-E");
 
 		const lingerFrame = bridgeInput({
 			entries: u0Only,
@@ -2169,7 +2230,7 @@ describe("nextLiveBarBridge: explicit outbox Retry revives Thinking (D1) without
 		}
 	});
 
-	it("an `exhausted` echo never auto-arms on mount or later frames (`error: false`, `ended: false`), and `failure` echoes stay out of `exhaustedIds`", () => {
+	it("an `exhausted` echo never auto-arms on mount or later frames (`error: false`, `ended: false`), and `exhausted`/`failure` echoes stay out of `handledIds`", () => {
 		const exhausted = echo({
 			commandId: "cmd-EX",
 			text: "stopped",
@@ -2199,7 +2260,7 @@ describe("nextLiveBarBridge: explicit outbox Retry revives Thinking (D1) without
 		expect(settleBridge(settledCold, cold)).toBe(settledCold);
 		expect(settledCold.active).toBe(false);
 		expect(settledCold.commandId).toBeNull();
-		expect(settledCold.exhaustedIds).toEqual(["cmd-EX"]);
+		expect(settledCold.handledIds).toEqual([]);
 		expect(barFor(settledCold)).toBeNull();
 		expect(pendingEchoCaption(exhausted, false)).toBe(exhaustedCaption);
 		expect(nextLiveBarBridge(settledCold, cold)).toBe(settledCold);
@@ -2214,49 +2275,577 @@ describe("nextLiveBarBridge: explicit outbox Retry revives Thinking (D1) without
 		}
 	});
 
-	it("dedups/caps `exhaustedIds` at 64 in `input.echoes` order, shares array reference when unchanged, and scopes state to `sessionId`", () => {
-		const dupA = echo({ commandId: "ex-dup-a", outbox: "exhausted" });
-		const dupB = echo({ commandId: "ex-dup-b", outbox: "exhausted" });
+	it("dedups/caps `handledIds` at 64 in `input.echoes` order on retirement, shares array reference when unchanged, and scopes state to `sessionId`", () => {
+		// Retirement tombstones ALL currently healthy listed echoes (deduped in
+		// `input.echoes` order, last 64 kept). An id is healthy here so it lands in
+		// `handledIds`; `exhausted` and `failure` echoes never enter `handledIds`.
+		const dupA = echo({ commandId: "h-dup-a" });
+		const dupB = echo({ commandId: "h-dup-b" });
 		const rest = Array.from({ length: 75 }, (_, i) =>
-			echo({ commandId: `ex-${i}`, text: `e${i}`, outbox: "exhausted" }),
+			echo({ commandId: `h-${i}`, text: `e${i}` }),
 		);
 		const capEchoes = [dupB, dupA, dupB, ...rest];
-		const capFrame = bridgeInput({ entries: prior, echoes: capEchoes });
-		const capped = settleBridge(initialLiveBarBridge("s1"), capFrame);
-		const expected64 = [
-			"ex-dup-b",
-			"ex-dup-a",
-			...Array.from({ length: 62 }, (_, i) => `ex-${i}`),
-		];
+		// Arm a seed send first so `capFrame` enters the atomic retirement branch.
+		const seed = echo({ commandId: "cmd-seed" });
+		const armedSeed = settleBridge(
+			initialLiveBarBridge("s1"),
+			bridgeInput({ entries: prior, echoes: [seed], stopReason: "" }),
+		);
+		expect(armedSeed.active).toBe(true);
+		const capFrame = bridgeInput({
+			entries: prior,
+			echoes: capEchoes,
+			stopReason: "aborted",
+		});
+		const capped = nextLiveBarBridge(armedSeed, capFrame);
+		// 77 unique ids in order: [h-dup-b, h-dup-a, h-0..h-74]; last 64 are h-11..h-74.
+		const expected64 = Array.from({ length: 64 }, (_, i) => `h-${i + 11}`);
 		expect(capped.active).toBe(false);
-		expect(capped.exhaustedIds).toEqual(expected64);
-		expect(capped.exhaustedIds).toHaveLength(64);
+		expect(capped.handledIds).toEqual(expected64);
+		expect(capped.handledIds).toHaveLength(64);
 
-		// Fresh `echoes` array with identical contents -> exact state & array ref.
+		// Non-retirement pruning & reference sharing on a realistic <=64 set:
+		// healthy h1/h2 are tombstoned; `exhausted` and `failure` siblings are NOT.
+		const healthySet = [
+			echo({ commandId: "h1" }),
+			echo({ commandId: "h2" }),
+			echo({ commandId: "h1" }),
+			echo({ commandId: "ex", outbox: "exhausted" }),
+			echo({ commandId: "fx", failure: "unconfirmed" }),
+		];
+		const smallArmed = settleBridge(
+			initialLiveBarBridge("s1"),
+			bridgeInput({
+				entries: prior,
+				echoes: [echo({ commandId: "seed-2" })],
+				stopReason: "",
+			}),
+		);
+		const smallRetireFrame = bridgeInput({
+			entries: prior,
+			echoes: healthySet,
+			stopReason: "aborted",
+			error: true,
+		});
+		const smallRetired = settleBridge(smallArmed, smallRetireFrame);
+		expect(smallRetired.active).toBe(false);
+		expect(smallRetired.handledIds).toEqual(["h1", "h2"]);
+		// Clearing `error` still keeps h1/h2 tombstoned (both healthy and listed),
+		// and the settled state + `handledIds` array reference are shared.
+		const clearFrame = bridgeInput({
+			entries: prior,
+			echoes: healthySet,
+			stopReason: "aborted",
+			error: false,
+		});
+		const settledClear = settleBridge(smallRetired, clearFrame);
+		expect(settledClear.active).toBe(false);
+		expect(settledClear.handledIds).toBe(smallRetired.handledIds);
 		const sameContentsFrame = bridgeInput({
 			entries: prior,
-			echoes: [...capEchoes],
+			echoes: [...healthySet],
+			stopReason: "aborted",
+			error: false,
 		});
-		const sameState = nextLiveBarBridge(capped, sameContentsFrame);
-		expect(sameState).toBe(capped);
-		expect(sameState.exhaustedIds).toBe(capped.exhaustedIds);
+		const sameState = nextLiveBarBridge(settledClear, sameContentsFrame);
+		expect(sameState).toBe(settledClear);
+		expect(sameState.handledIds).toBe(settledClear.handledIds);
 
-		// Session switch snapshots ONLY the new session's input echoes.
+		// Session switch starts clean `handledIds` (no `s1` tombstones leak).
 		const otherSession = nextLiveBarBridge(
-			capped,
+			settledClear,
 			bridgeInput({
 				sessionId: "s2-other",
 				entries: prior,
 				echoes: [
 					echo({
-						commandId: "ex-dup-a",
+						commandId: "h1",
 						outbox: "waiting",
 					}),
 				],
 			}),
 		);
 		expect(otherSession.sessionId).toBe("s2-other");
-		expect(otherSession.exhaustedIds).toEqual([]);
+		expect(otherSession.handledIds).toEqual(["h1"]);
 		expect(otherSession.active).toBe(true);
+	});
+});
+
+describe("nextLiveBarBridge: unified handledIds — composer `unconfirmed` Retry and `refused` rows (R3-MAJOR-1)", () => {
+	afterEach(() => {
+		clearPendingEchoes();
+	});
+
+	const prior = [
+		row({ id: "u0", kind: "user" }),
+		row({ id: "a0", kind: "assistant", text: "done" }),
+	];
+
+	const fakeDraft = (text: string) => {
+		const state = { text };
+		const draft: EchoDraft = {
+			read: () => ({ text: state.text.trim(), imageCount: 0 }),
+			clear: () => {
+				state.text = "";
+			},
+			restore: (t) => {
+				state.text = t;
+			},
+			prepend: (t) => {
+				state.text = state.text.trim() === "" ? t : `${t}\n${state.text}`;
+			},
+		};
+		return { state, draft };
+	};
+
+	const envelopeFor = (
+		commandId: string,
+		text: string,
+	): ContinuationEnvelope => ({
+		op: "prompt",
+		command_id: commandId,
+		text,
+	});
+
+	/** Fixed point within <=3 render-phase passes (React's `setState` budget). */
+	const fixedWithin3 = (
+		prev: LiveBarBridgeState,
+		frame: LiveBarBridgeInput,
+	): { state: LiveBarBridgeState; passes: number } => {
+		let state = prev;
+		for (let pass = 1; pass <= 3; pass++) {
+			const next = nextLiveBarBridge(state, frame);
+			if (next === state) return { state, passes: pass };
+			state = next;
+		}
+		throw new Error("bridge failed to converge within 3 render-phase passes");
+	};
+
+	const thinkingSpec: LiveBarSpec = {
+		elapsedS: 0,
+		testID: "live-turn-bar",
+		unanswered: true,
+	};
+	const barActive = (state: LiveBarBridgeState) =>
+		sessionLiveBar({
+			compact: false,
+			streaming: false,
+			unanswered: state.active,
+			decisionPending: false,
+			startedS: null,
+			testID: "live-turn-bar",
+		});
+
+	it.each(["batched", "error-first", "echo-first"] as const)(
+		"composer `unconfirmed` kept-row Retry revives Thinking under the SAME commandId (%s render timing order) -> linger -> waiting -> ACK -> row -> stream",
+		(order) => {
+			const sessionId = `composer-retry-${order}`;
+			const id = "cmd-composer-retained-uuid";
+			const text = "send A";
+			const envelope = envelopeFor(id, text);
+			const { state: draftState, draft } = fakeDraft(text);
+
+			const frameNow = (over: Partial<LiveBarBridgeInput> = {}) => {
+				const entries = over.entries ?? prior;
+				const held = pendingEchoFor(sessionId, id);
+				const echoes =
+					over.echoes ??
+					(held === undefined ? [] : owedPendingEchoes([held], entries));
+				return bridgeInput({
+					sessionId,
+					entries,
+					streaming: false,
+					stopReason: "",
+					ended: false,
+					error: false,
+					...over,
+					echoes,
+				});
+			};
+			// 1. Send A paints echo (`use-composer.runSend` `onHeld`) -> `Thinking`.
+			const painted: PaintedEcho = paintPendingEcho(
+				sessionId,
+				envelope,
+				{ text, images: undefined },
+				draft,
+			);
+			expect(draftState.text).toBe("");
+			const armed = settleBridge(
+				initialLiveBarBridge(sessionId, ""),
+				frameNow(),
+			);
+			expect(armed.active).toBe(true);
+			expect(armed.commandId).toBe(id);
+			const tapEcho = pendingEchoFor(sessionId, id);
+			if (tapEcho === undefined) throw new Error("missing painted echo");
+			expect(pendingEchoCaption(tapEcho, false)).toBeNull();
+			expect(barActive(armed)).toEqual(thinkingSpec);
+			expect(barActive(armed)).not.toHaveProperty("label");
+
+			// 2. Fails `unconfirmed` with a non-empty newer draft in the composer ->
+			// `unpaintPendingEcho` keeps the row and calls `failPendingEcho` (`failure`).
+			const newerDraft = "newer words typed while A was in flight";
+			draftState.text = newerDraft;
+			const kept = unpaintPendingEcho(
+				sessionId,
+				painted,
+				{ text, images: [] },
+				draft,
+				"unconfirmed",
+			);
+			expect(kept).toBe("kept");
+			expect(draftState.text).toBe(newerDraft);
+			const failedEcho = pendingEchoFor(sessionId, id);
+			if (failedEcho === undefined) throw new Error("missing kept echo");
+			expect(failedEcho.failure).toBe("unconfirmed");
+			expect(pendingEchoCaption(failedEcho, false)).toBe(
+				"not confirmed — retry below",
+			);
+			expect(puttable(failedEcho)).toBe(false);
+
+			const failedFrame = frameNow({ error: true });
+			const failedFixed = fixedWithin3(armed, failedFrame);
+			expect(failedFixed.passes).toBeLessThanOrEqual(3);
+			expect(settleBridge(armed, failedFrame)).toStrictEqual(failedFixed.state);
+			expect(settleBridge(failedFixed.state, failedFrame)).toBe(
+				failedFixed.state,
+			);
+			const retiredBridge = failedFixed.state;
+			expect(retiredBridge.active).toBe(false);
+			expect(retiredBridge.commandId).toBeNull();
+			// A's echo is NOT healthy (`failure` set), so it is NOT tombstoned.
+			expect(retiredBridge.handledIds).not.toContain(id);
+			expect(retiredBridge.handledIds).toEqual([]);
+			expect(nextLiveBarBridge(retiredBridge, failedFrame)).toBe(retiredBridge);
+			expect(barActive(retiredBridge)).toBeNull();
+			for (const f of renderFrames(
+				Array.from({ length: 20 }, () => failedFrame),
+				retiredBridge,
+			)) {
+				expect(f.bridge).toBe(retiredBridge);
+				expect(f.spec).toBeNull();
+				expect(f.tailShown).toBe(false);
+			}
+
+			// 3. Reader taps Retry (`use-composer.retry`): replays the SAME retained
+			// envelope and `paintPendingEcho` clears `failure` under `id` (`:1415`).
+			// Drive all three real commit orderings of `setError(null)` and repaint.
+			const repaint = () =>
+				paintPendingEcho(
+					sessionId,
+					envelope,
+					{ text: draftState.text.trim(), images: undefined },
+					draft,
+				);
+			let afterTapFrames: LiveBarBridgeInput[];
+			if (order === "error-first") {
+				// `setError(null)` renders first while `failure` is still on the row.
+				const errorOnlyFrame = frameNow({ error: false });
+				repaint();
+				afterTapFrames = [errorOnlyFrame, frameNow({ error: false })];
+			} else if (order === "echo-first") {
+				// Repaint renders first while composer `error` is still truthy.
+				repaint();
+				afterTapFrames = [
+					frameNow({ error: true }),
+					frameNow({ error: false }),
+				];
+			} else {
+				// React batches `setError(null)` and the store notification together.
+				repaint();
+				afterTapFrames = [frameNow({ error: false })];
+			}
+			const healedEcho = pendingEchoFor(sessionId, id);
+			if (healedEcho === undefined) throw new Error("missing repainted echo");
+			expect(healedEcho.failure).toBeUndefined();
+			expect(healedEcho.commandId).toBe(id);
+			expect(pendingEchoCaption(healedEcho, false)).toBeNull();
+			expect(draftState.text).toBe(newerDraft); // newer draft never clobbered
+
+			let cursor = retiredBridge;
+			for (const intermediate of afterTapFrames.slice(0, -1)) {
+				const interFixed = fixedWithin3(cursor, intermediate);
+				expect(interFixed.passes).toBeLessThanOrEqual(3);
+				expect(settleBridge(cursor, intermediate)).toStrictEqual(
+					interFixed.state,
+				);
+				expect(settleBridge(interFixed.state, intermediate)).toBe(
+					interFixed.state,
+				);
+				expect(interFixed.state.active).toBe(false);
+				// Never tombstone A on an `error: true` guard frame!
+				expect(interFixed.state.handledIds).not.toContain(id);
+				expect(nextLiveBarBridge(interFixed.state, intermediate)).toBe(
+					interFixed.state,
+				);
+				cursor = interFixed.state;
+			}
+
+			const revivalFrame = afterTapFrames[afterTapFrames.length - 1];
+			if (revivalFrame === undefined) throw new Error("missing revival frame");
+			// Fresh-arms on the VERY FIRST pass of the first healthy + error-free frame.
+			const firstPass = nextLiveBarBridge(cursor, revivalFrame);
+			expect(firstPass.active).toBe(true);
+			expect(firstPass.commandId).toBe(id);
+			const revivedFixed = fixedWithin3(cursor, revivalFrame);
+			expect(revivedFixed.passes).toBeLessThanOrEqual(3);
+			expect(revivedFixed.state).toStrictEqual(firstPass);
+			expect(settleBridge(cursor, revivalFrame)).toStrictEqual(
+				revivedFixed.state,
+			);
+			expect(settleBridge(revivedFixed.state, revivalFrame)).toBe(
+				revivedFixed.state,
+			);
+			const revivedBridge = revivedFixed.state;
+			expect(revivedBridge.stopReasonAtStart).toBe("");
+			expect(revivedBridge.sawStreaming).toBe(false);
+			expect(revivedBridge.sawWake).toBe(true);
+			expect(revivedBridge.handledIds).toEqual([id]);
+			const [revivedCommitted] = renderFrames([revivalFrame], revivedBridge);
+			if (revivedCommitted === undefined)
+				throw new Error("missing revived committed frame");
+			expect(revivedCommitted.spec).toEqual(thinkingSpec);
+			expect(revivedCommitted.spec).not.toHaveProperty("label");
+			expect(revivedCommitted.tailShown).toBe(true);
+
+			// 4. 20 reference-stable linger frames, then outbox backgrounds it
+			// (`outbox: "waiting"`): `Thinking` stays on the SAME bridge reference.
+			for (const f of renderFrames(
+				Array.from({ length: 20 }, () => revivalFrame),
+				revivedBridge,
+			)) {
+				expect(f.bridge).toBe(revivedBridge);
+				expect(f.bridge.active).toBe(true);
+				expect(f.spec).toEqual(thinkingSpec);
+				expect(f.tailShown).toBe(true);
+			}
+			setPendingEchoOutbox(sessionId, id, "waiting");
+			const waitingFrame = frameNow();
+			const [waitingCommitted] = renderFrames([waitingFrame], revivedBridge);
+			if (waitingCommitted === undefined)
+				throw new Error("missing backgrounded frame");
+			expect(waitingCommitted.bridge).toBe(revivedBridge);
+			expect(waitingCommitted.bridge.active).toBe(true);
+			expect(waitingCommitted.spec).toEqual(thinkingSpec);
+			const bgEcho = pendingEchoFor(sessionId, id);
+			if (bgEcho === undefined) throw new Error("missing waiting echo");
+			expect(bgEcho.outbox).toBe("waiting");
+			expect(pendingEchoCaption(bgEcho, false)).toBeNull();
+
+			// 5. ACK (`markPendingEchoAccepted`): clears `outbox`, stays `Thinking`.
+			markPendingEchoAccepted(sessionId, id);
+			const ackFrame = frameNow();
+			const [acked] = renderFrames([ackFrame], revivedBridge);
+			if (acked === undefined) throw new Error("missing ACK frame");
+			expect(acked.bridge).toBe(revivedBridge);
+			expect(acked.bridge.active).toBe(true);
+			expect(acked.spec).toEqual(thinkingSpec);
+			const ackEcho = pendingEchoFor(sessionId, id);
+			if (ackEcho === undefined) throw new Error("missing ACK echo");
+			expect(ackEcho.accepted).toBe(true);
+			expect(ackEcho.outbox).toBeUndefined();
+			expect(pendingEchoCaption(ackEcho, false)).toBeNull();
+
+			// 6. Projected user row (`owedPendingEchoes` drops echo): still bridged.
+			const projectedEntries = [...prior, row({ id, kind: "user", text })];
+			const projectedFrame = frameNow({ entries: projectedEntries });
+			expect(projectedFrame.echoes).toEqual([]);
+			const [projectedCommitted] = renderFrames([projectedFrame], acked.bridge);
+			if (projectedCommitted === undefined)
+				throw new Error("missing projected frame");
+			expect(projectedCommitted.bridge).toBe(revivedBridge);
+			expect(projectedCommitted.bridge.active).toBe(true);
+			expect(projectedCommitted.bridge.commandId).toBe(id);
+			expect(projectedCommitted.spec).toEqual(thinkingSpec);
+			expect(projectedCommitted.tailShown).toBe(true);
+			expect(nextLiveBarBridge(projectedCommitted.bridge, projectedFrame)).toBe(
+				projectedCommitted.bridge,
+			);
+
+			// 7. Streaming hand-off: `streaming` owns liveness with zero bar dropout.
+			const streamFrame = frameNow({
+				entries: projectedEntries,
+				streaming: true,
+			});
+			const [streamed] = renderFrames([streamFrame], projectedCommitted.bridge);
+			if (streamed === undefined) throw new Error("missing stream frame");
+			expect(streamed.bridge.active).toBe(false);
+			expect(streamed.bridge.sawStreaming).toBe(true);
+			expect(streamed.spec).not.toBeNull();
+			expect(streamed.spec).not.toHaveProperty("unanswered");
+			expect(streamed.tailShown).toBe(true);
+		},
+	);
+
+	it("a revived composer retry that backgrounds and later exhausts turns Thinking off with exhausted caption, then revives again on outbox Retry", () => {
+		const sessionId = "composer-retry-then-exhaust";
+		const id = "cmd-two-stage-retry";
+		const text = "send A";
+		const envelope = envelopeFor(id, text);
+		const { state: draftState, draft } = fakeDraft(text);
+		const frameNow = () => {
+			const held = pendingEchoFor(sessionId, id);
+			const echoes = held === undefined ? [] : owedPendingEchoes([held], prior);
+			return bridgeInput({ sessionId, entries: prior, echoes, error: false });
+		};
+
+		const painted = paintPendingEcho(
+			sessionId,
+			envelope,
+			{ text, images: undefined },
+			draft,
+		);
+		draftState.text = "draft typed meanwhile";
+		unpaintPendingEcho(
+			sessionId,
+			painted,
+			{ text, images: [] },
+			draft,
+			"unconfirmed",
+		);
+		let state = settleBridge(
+			initialLiveBarBridge(sessionId),
+			bridgeInput({ sessionId, entries: prior, error: true }),
+		);
+		expect(state.active).toBe(false);
+
+		// Composer Retry #1 revives `Thinking`, then backgrounds to `waiting`.
+		paintPendingEcho(
+			sessionId,
+			envelope,
+			{ text: draftState.text.trim(), images: undefined },
+			draft,
+		);
+		state = settleBridge(state, frameNow());
+		expect(state.active).toBe(true);
+		setPendingEchoOutbox(sessionId, id, "waiting");
+		const waitingState = settleBridge(state, frameNow());
+		expect(waitingState).toBe(state);
+		expect(barActive(waitingState)).toMatchObject({ unanswered: true });
+
+		// Outbox exhausts (`keepTryingMs` spent): `Thinking` off + Retry caption.
+		setPendingEchoOutbox(sessionId, id, "exhausted");
+		const exhaustedFrame = frameNow();
+		const exhaustedFixed = fixedWithin3(waitingState, exhaustedFrame);
+		expect(exhaustedFixed.passes).toBeLessThanOrEqual(3);
+		state = exhaustedFixed.state;
+		expect(state.active).toBe(false);
+		expect(state.handledIds).not.toContain(id);
+		expect(barActive(state)).toBeNull();
+		expect(nextLiveBarBridge(state, exhaustedFrame)).toBe(state);
+		const stoppedEcho = pendingEchoFor(sessionId, id);
+		if (stoppedEcho === undefined) throw new Error("missing exhausted echo");
+		expect(pendingEchoCaption(stoppedEcho, false)).toBe(
+			"couldn’t deliver — stopped trying",
+		);
+		for (let i = 0; i < 10; i++) {
+			expect(nextLiveBarBridge(state, exhaustedFrame)).toBe(state);
+		}
+
+		// Outbox Retry (`retryNow` -> `setPendingEchoOutbox(..., "waiting")`): revives.
+		setPendingEchoOutbox(sessionId, id, "waiting");
+		const retryFrame = frameNow();
+		const revived = nextLiveBarBridge(state, retryFrame);
+		expect(revived.active).toBe(true);
+		expect(revived.commandId).toBe(id);
+		expect(barActive(revived)).toEqual(thinkingSpec);
+		expect(barActive(revived)).not.toHaveProperty("label");
+		for (let i = 0; i < 20; i++) {
+			expect(nextLiveBarBridge(revived, retryFrame)).toBe(revived);
+		}
+		const revivedEcho = pendingEchoFor(sessionId, id);
+		if (revivedEcho === undefined) throw new Error("missing revived echo");
+		expect(pendingEchoCaption(revivedEcho, false)).toBeNull();
+	});
+
+	it('`refused` failure rows (`failure: "refused"`) never light `Thinking` while showing `not sent — tap to put back`, even after composer `error` clears, and stay dark on put-back', () => {
+		const sessionId = "composer-refused-row";
+		const id = "cmd-refused-row";
+		const text = "send refused A";
+		const envelope = envelopeFor(id, text);
+		const { state: draftState, draft } = fakeDraft(text);
+
+		const painted = paintPendingEcho(
+			sessionId,
+			envelope,
+			{ text, images: undefined },
+			draft,
+		);
+		const heldAtTap = pendingEchoFor(sessionId, id);
+		if (heldAtTap === undefined) throw new Error("missing tap echo");
+		const state = settleBridge(
+			initialLiveBarBridge(sessionId),
+			bridgeInput({
+				sessionId,
+				entries: prior,
+				echoes: owedPendingEchoes([heldAtTap], prior),
+				error: false,
+			}),
+		);
+		expect(state.active).toBe(true);
+
+		draftState.text = "newer text in composer";
+		const kept = unpaintPendingEcho(
+			sessionId,
+			painted,
+			{ text, images: [] },
+			draft,
+			"refused",
+		);
+		expect(kept).toBe("kept");
+		const refusedEcho = pendingEchoFor(sessionId, id);
+		if (refusedEcho === undefined) throw new Error("missing refused echo");
+		expect(refusedEcho.failure).toBe("refused");
+		expect(pendingEchoCaption(refusedEcho, false)).toBe(
+			"not sent — tap to put back",
+		);
+		expect(puttable(refusedEcho)).toBe(true);
+
+		const makeFrame = (error: boolean) =>
+			bridgeInput({
+				sessionId,
+				entries: prior,
+				echoes: [refusedEcho],
+				error,
+			});
+		// Fails while `error: true`, then linger both with error held and after
+		// composer `error` later clears: `failure: "refused"` is never healthy.
+		const failedFixed = fixedWithin3(state, makeFrame(true));
+		expect(failedFixed.passes).toBeLessThanOrEqual(3);
+		expect(failedFixed.state.active).toBe(false);
+		expect(barActive(failedFixed.state)).toBeNull();
+		let settled = failedFixed.state;
+		for (const frame of [
+			...Array.from({ length: 10 }, () => makeFrame(true)),
+			...Array.from({ length: 20 }, () => makeFrame(false)),
+		]) {
+			const fixed = fixedWithin3(settled, frame);
+			expect(fixed.passes).toBeLessThanOrEqual(3);
+			expect(fixed.state.active).toBe(false);
+			expect(barActive(fixed.state)).toBeNull();
+			expect(nextLiveBarBridge(fixed.state, frame)).toBe(fixed.state);
+			settled = fixed.state;
+		}
+		expect(settled.handledIds).not.toContain(id);
+
+		// Real remedy on a `refused` row: tap to put back withdraws the echo and
+		// prepends its text to the draft — never lights `Thinking`.
+		putBackPendingEcho(sessionId, id, draft);
+		expect(pendingEchoFor(sessionId, id)).toBeUndefined();
+		expect(draftState.text).toContain(text);
+		expect(draftState.text).toContain("newer text in composer");
+		const afterPutBack = bridgeInput({
+			sessionId,
+			entries: prior,
+			echoes: [],
+			error: false,
+		});
+		const putBackFixed = fixedWithin3(settled, afterPutBack);
+		expect(putBackFixed.passes).toBeLessThanOrEqual(3);
+		expect(putBackFixed.state.active).toBe(false);
+		expect(barActive(putBackFixed.state)).toBeNull();
+		expect(nextLiveBarBridge(putBackFixed.state, afterPutBack)).toBe(
+			putBackFixed.state,
+		);
 	});
 });

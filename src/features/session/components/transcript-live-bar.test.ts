@@ -12,15 +12,22 @@ import {
 } from "@/features/session/live-bar";
 import {
 	clearPendingEchoes,
+	type EchoDraft,
 	markPendingEchoAccepted,
 	owedPendingEchoes,
+	type PaintedEcho,
 	type PendingEcho,
+	paintPendingEcho,
 	pendingEchoCaption,
 	pendingEchoFor,
+	puttable,
 	registerPendingEcho,
 	setPendingEchoOutbox,
+	unpaintPendingEcho,
+	usePendingEchoes,
 } from "@/features/session/pending-echo";
 import type { TranscriptItem } from "@/features/session/turn-condensing";
+import type { ContinuationEnvelope } from "@/relay/retry-envelope";
 import { TranscriptList, type TranscriptListProps } from "./transcript-list";
 import { LiveTurnBar } from "./turn-bar";
 
@@ -1058,6 +1065,341 @@ describe("mounted session bridge host: React render-phase adjustment never re-ar
 			expect(tail()).not.toBeNull();
 			for (let i = 0; i < 20; i++) {
 				await mountFrame(frame([eA, eE]));
+				expectNoTailBar();
+			}
+		});
+	});
+
+	describe("composer `unconfirmed` kept-row Retry on the mounted host (R3-MAJOR-1)", () => {
+		afterEach(async () => {
+			// Unmount first (outer afterEach also unmounts; `root` is null-safe), then
+			// clear the store so no mounted subscriber is notified outside `act`.
+			await act(async () => root?.unmount());
+			root = null;
+			clearPendingEchoes();
+		});
+
+		/** Every `nextLiveBarBridge` output produced during a render/act step. */
+		const renderPasses: LiveBarBridgeState[] = [];
+
+		/** Real `usePendingEchoes` subscription + verbatim `[id].tsx` render-phase
+		 *  `useState` adjustment feeding the real `TranscriptList`. */
+		const StoreBridgeHost = (props: {
+			sessionId: string;
+			entries: TranscriptEntry[];
+			error: boolean;
+			streaming?: boolean;
+		}) => {
+			const streaming = props.streaming ?? false;
+			const echoes = usePendingEchoes(props.sessionId, props.entries);
+			const input: LiveBarBridgeInput = {
+				sessionId: props.sessionId,
+				echoes,
+				streaming,
+				stopReason: "",
+				ended: false,
+				error: props.error,
+				entries: props.entries,
+			};
+			const [bridgeState, setBridgeState] = useState(() =>
+				initialLiveBarBridge(input.sessionId, input.stopReason, input.ended),
+			);
+			const nextBridge = nextLiveBarBridge(bridgeState, input);
+			renderPasses.push(nextBridge);
+			if (nextBridge !== bridgeState) setBridgeState(nextBridge);
+			const liveBar = sessionLiveBar({
+				compact: false,
+				streaming: input.streaming,
+				unanswered: nextBridge.active,
+				decisionPending: false,
+				startedS: null,
+				testID: "live-turn-bar",
+			});
+			return createElement(TranscriptList, {
+				sessionId: input.sessionId,
+				entries: [...input.entries],
+				streamingRowId: null,
+				turnLive: input.streaming,
+				testID: "test-transcript",
+				pending: input.echoes.length > 0 ? PENDING : null,
+				liveBar,
+			});
+		};
+
+		const tailBarProps = (): Record<string, unknown> | null => {
+			const footer = (host.props as { ListFooterComponent: React.ReactElement })
+				.ListFooterComponent as React.ReactElement<{
+				children?: React.ReactNode;
+			}>;
+			const found = Children.toArray(footer.props.children).filter(
+				(child) => isValidElement(child) && child.type === LiveTurnBar,
+			);
+			expect(found.length).toBeLessThanOrEqual(1);
+			const [bar] = found;
+			return isValidElement(bar)
+				? (bar.props as Record<string, unknown>)
+				: null;
+		};
+
+		const expectThinkingTailBar = () => {
+			expect(tail()).toMatchObject({ tier: "block" });
+			const props = tailBarProps();
+			expect(props?.testID).toBe("live-turn-bar");
+			expect(props?.label ?? null).toBeNull();
+			expect(bars().some((bar) => bar.segmentActive)).toBe(false);
+		};
+
+		const renderStore = async (props: {
+			sessionId: string;
+			entries: TranscriptEntry[];
+			error: boolean;
+			streaming?: boolean;
+		}) => {
+			renderPasses.length = 0;
+			await act(async () => {
+				root?.render(createElement(StoreBridgeHost, { ...props }));
+			});
+			return [...renderPasses];
+		};
+
+		const fakeDraft = (text: string) => {
+			const state = { text };
+			const draft: EchoDraft = {
+				read: () => ({ text: state.text.trim(), imageCount: 0 }),
+				clear: () => {
+					state.text = "";
+				},
+				restore: (t) => {
+					state.text = t;
+				},
+				prepend: (t) => {
+					state.text = state.text.trim() === "" ? t : `${t}\n${state.text}`;
+				},
+			};
+			return { state, draft };
+		};
+
+		it.each(["batched", "error-first", "echo-first"] as const)(
+			"Retry after kept `unconfirmed` failure revives Thinking (%s order), holds through outbox waiting -> ACK -> projected row -> stream",
+			async (order) => {
+				const sessionId = `mounted-composer-retry-${order}`;
+				const id = "cmd-mounted-retained-uuid";
+				const text = "send A";
+				const envelope: ContinuationEnvelope = {
+					op: "prompt",
+					command_id: id,
+					text,
+				};
+				const { state: draftState, draft } = fakeDraft(text);
+
+				// 1. Send A paints echo -> mounted host shows plain `Thinking`.
+				const painted: PaintedEcho = paintPendingEcho(
+					sessionId,
+					envelope,
+					{ text, images: undefined },
+					draft,
+				);
+				const tapPasses = await renderStore({
+					sessionId,
+					entries: settled,
+					error: false,
+				});
+				expect(tapPasses.length).toBeLessThanOrEqual(3);
+				expectThinkingTailBar();
+
+				// 2. Fails `unconfirmed` with a non-empty newer draft (`error` line below).
+				const newerDraft = "newer words in composer";
+				act(() => {
+					draftState.text = newerDraft;
+					unpaintPendingEcho(
+						sessionId,
+						painted,
+						{ text, images: [] },
+						draft,
+						"unconfirmed",
+					);
+				});
+				const failPasses = await renderStore({
+					sessionId,
+					entries: settled,
+					error: true,
+				});
+				expect(failPasses.length).toBeLessThanOrEqual(3);
+				const failedState = failPasses[failPasses.length - 1];
+				if (failedState === undefined) throw new Error("missing failed state");
+				expect(failedState.active).toBe(false);
+				expect(failedState.handledIds).not.toContain(id);
+				expectNoTailBar();
+				const failedEcho = pendingEchoFor(sessionId, id);
+				if (failedEcho === undefined) throw new Error("missing failed echo");
+				expect(pendingEchoCaption(failedEcho, false)).toBe(
+					"not confirmed — retry below",
+				);
+
+				// 3. Retry: `setError(null)` and `paintPendingEcho` in the three orders.
+				const repaint = () =>
+					paintPendingEcho(
+						sessionId,
+						envelope,
+						{ text: draftState.text.trim(), images: undefined },
+						draft,
+					);
+				let revivedState: LiveBarBridgeState;
+				if (order === "batched") {
+					renderPasses.length = 0;
+					await act(async () => {
+						root?.render(
+							createElement(StoreBridgeHost, {
+								sessionId,
+								entries: settled,
+								error: false,
+							}),
+						);
+						repaint();
+					});
+					expect(renderPasses.length).toBeLessThanOrEqual(3);
+					const last = renderPasses[renderPasses.length - 1];
+					if (last === undefined) throw new Error("missing batched state");
+					revivedState = last;
+				} else if (order === "error-first") {
+					const errCleared = await renderStore({
+						sessionId,
+						entries: settled,
+						error: false,
+					});
+					expect(errCleared.length).toBeLessThanOrEqual(3);
+					expect(errCleared[errCleared.length - 1]?.active).toBe(false);
+					expectNoTailBar();
+					renderPasses.length = 0;
+					await act(async () => {
+						repaint();
+					});
+					expect(renderPasses.length).toBeLessThanOrEqual(3);
+					const last = renderPasses[renderPasses.length - 1];
+					if (last === undefined) throw new Error("missing revived state");
+					revivedState = last;
+				} else {
+					// Repaint notifies subscribers BEFORE `setError(null)` renders.
+					renderPasses.length = 0;
+					await act(async () => {
+						repaint();
+					});
+					expect(renderPasses.length).toBeLessThanOrEqual(3);
+					expect(renderPasses[renderPasses.length - 1]?.active).toBe(false);
+					expectNoTailBar();
+					const errCleared = await renderStore({
+						sessionId,
+						entries: settled,
+						error: false,
+					});
+					expect(errCleared.length).toBeLessThanOrEqual(3);
+					const last = errCleared[errCleared.length - 1];
+					if (last === undefined)
+						throw new Error("missing error-cleared state");
+					revivedState = last;
+				}
+
+				expect(revivedState.active).toBe(true);
+				expect(revivedState.commandId).toBe(id);
+				expect(draftState.text).toBe(newerDraft);
+				expectThinkingTailBar();
+
+				// 20 reference-stable linger frames (identical props & store snapshot).
+				for (let i = 0; i < 20; i++) {
+					const lingerPasses = await renderStore({
+						sessionId,
+						entries: settled,
+						error: false,
+					});
+					expect(lingerPasses).toHaveLength(1);
+					expect(lingerPasses[0]).toBe(revivedState);
+					expectThinkingTailBar();
+				}
+
+				// 4. Outbox backgrounds the retry (`waiting`): still `Thinking`, same ref.
+				renderPasses.length = 0;
+				await act(async () => {
+					setPendingEchoOutbox(sessionId, id, "waiting");
+				});
+				expect(renderPasses[renderPasses.length - 1]).toBe(revivedState);
+				expectThinkingTailBar();
+
+				// 5. ACK -> projected user row -> streaming hand-off.
+				renderPasses.length = 0;
+				await act(async () => {
+					markPendingEchoAccepted(sessionId, id);
+				});
+				expect(renderPasses[renderPasses.length - 1]).toBe(revivedState);
+				expectThinkingTailBar();
+
+				const projected = [...settled, row({ id, kind: "user", text })];
+				const projectedPasses = await renderStore({
+					sessionId,
+					entries: projected,
+					error: false,
+				});
+				expect(projectedPasses.length).toBeLessThanOrEqual(3);
+				expect(projectedPasses[projectedPasses.length - 1]).toBe(revivedState);
+				expectThinkingTailBar();
+
+				await renderStore({
+					sessionId,
+					entries: projected,
+					error: false,
+					streaming: true,
+				});
+				expectThinkingTailBar();
+				expect(renderPasses[renderPasses.length - 1]?.sawStreaming).toBe(true);
+			},
+		);
+
+		it("mounted host never lights `Thinking` for a `refused` kept row (`not sent — tap to put back`)", async () => {
+			const sessionId = "mounted-refused-row";
+			const id = "cmd-mounted-refused";
+			const text = "send refused";
+			const envelope: ContinuationEnvelope = {
+				op: "prompt",
+				command_id: id,
+				text,
+			};
+			const { state: draftState, draft } = fakeDraft(text);
+			const painted = paintPendingEcho(
+				sessionId,
+				envelope,
+				{ text, images: undefined },
+				draft,
+			);
+			await renderStore({ sessionId, entries: settled, error: false });
+			expectThinkingTailBar();
+
+			await act(async () => {
+				draftState.text = "different draft now";
+				unpaintPendingEcho(
+					sessionId,
+					painted,
+					{ text, images: [] },
+					draft,
+					"refused",
+				);
+			});
+			await renderStore({ sessionId, entries: settled, error: true });
+			expectNoTailBar();
+			const refusedEcho = pendingEchoFor(sessionId, id);
+			if (refusedEcho === undefined) throw new Error("missing refused echo");
+			expect(pendingEchoCaption(refusedEcho, false)).toBe(
+				"not sent — tap to put back",
+			);
+			expect(puttable(refusedEcho)).toBe(true);
+
+			// Even after `error` clears, a `refused` row stays dark across 20 frames.
+			for (let i = 0; i < 20; i++) {
+				const passes = await renderStore({
+					sessionId,
+					entries: settled,
+					error: false,
+				});
+				expect(passes).toHaveLength(1);
+				expect(passes[0]?.active).toBe(false);
 				expectNoTailBar();
 			}
 		});
