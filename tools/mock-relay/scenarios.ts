@@ -34,6 +34,7 @@ import { isRecord } from "../lib/json.ts";
 import type { FixtureCorpus } from "./fixtures.ts";
 import { repoRoot } from "./fixtures.ts";
 import { GUARD_SEEDS, type GuardSeed } from "./guard.ts";
+import { imageGridWorld } from "./image-grid.ts";
 import {
 	type InlineUiFixture,
 	inlineChartExamples,
@@ -127,6 +128,10 @@ export interface ScenarioWorld {
 	subagentMessaging?: true;
 	/** Synthetic rich parts, exposed only on negotiated reads for this session. */
 	inlineUi?: InlineUiFixture;
+	/** `image_grid` sidecars, gated additionally on `?inline_ui_image_grid=1`. */
+	inlineGridUi?: InlineUiFixture;
+	/** Raw PNG bytes served at `/inline-image?path=` for keys present here. */
+	inlineImages?: Record<string, Uint8Array>;
 	/** Session id → projection. An empty object is "no conversations at all". */
 	projections?: Record<string, SessionProjection>;
 	/**
@@ -1170,6 +1175,13 @@ export function buildScenarios(fix: FixtureCorpus): ScenarioRegistry {
 		"One transcript with a literal code fence and negotiated charts, including four series modes.",
 		[],
 		() => inlineChartWorld(liveIdle),
+	);
+
+	add(
+		"image-grid",
+		"Negotiated image_grid contact sheets with span-replaced fallback Markdown and inline-image bytes.",
+		[],
+		() => imageGridWorld(liveIdle),
 	);
 
 	add(

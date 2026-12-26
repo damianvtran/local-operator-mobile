@@ -1529,6 +1529,7 @@ function Session() {
 										streamArrivalEpoch={runtime.streamArrivalEpoch}
 										streamArrivalTail={runtime.streamArrivalTail}
 										loadImage={runtime.loadImage}
+										loadInlineImage={runtime.loadInlineImage}
 										loadFile={runtime.loadFile}
 										onOpenAgent={openAgent}
 										supplements={sessionSupplements}

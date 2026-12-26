@@ -604,9 +604,9 @@ it("negotiates live and paged overlays over HTTP and falls back to legacy prose"
 			]);
 			const path = `/api/sessions/${session}`;
 			expect(requests).toEqual([
-				`GET ${path}/events?steer_journal_order=1&inline_ui=1`,
-				`GET ${path}/history?before=current&inline_ui=1`,
-				`GET ${path}/history?before=middle&inline_ui=1`,
+				`GET ${path}/events?steer_journal_order=1&inline_ui=1&inline_ui_image_grid=1`,
+				`GET ${path}/history?before=current&inline_ui=1&inline_ui_image_grid=1`,
+				`GET ${path}/history?before=middle&inline_ui=1&inline_ui_image_grid=1`,
 				`GET ${path}/history?before=current`,
 				`POST ${path}/command`,
 				`POST ${path}/command`,

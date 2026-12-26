@@ -1,3 +1,7 @@
+import {
+	decodeImageGrid,
+	type InlineImageGrid,
+} from "./inline-image-grid-schema";
 import { type InlineReply, isInlineReplyPayload } from "./inline-reply-schema";
 import {
 	decodeInlineSeries,
@@ -5,6 +9,10 @@ import {
 	isInlineNumber,
 } from "./inline-series";
 
+export type {
+	InlineImageGrid,
+	InlineImageGridItem,
+} from "./inline-image-grid-schema";
 export type {
 	InlineActionItem,
 	InlineActions,
@@ -54,7 +62,8 @@ export type InlineUi =
 	| Spreadsheet
 	| Heatmap
 	| InlineSeries
-	| InlineReply;
+	| InlineReply
+	| InlineImageGrid;
 
 export function isInlineReply(ui: InlineUi): ui is InlineReply {
 	return ui.type === "actions" || ui.type === "preferences";
@@ -82,6 +91,7 @@ export function decodeInlineUi(value: unknown): InlineUi | null {
 	if (type === "actions" || type === "preferences")
 		return isInlineReplyPayload(record) ? record : null;
 	if (!isLabel(title)) return null;
+	if (type === "image_grid") return decodeImageGrid(record);
 	if (
 		type === "bar" ||
 		type === "line" ||

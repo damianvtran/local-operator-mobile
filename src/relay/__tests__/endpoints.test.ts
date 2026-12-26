@@ -157,6 +157,57 @@ describe("reads use the contract's paths and query", () => {
 		expect(http.requests[2]?.path).toBe("/api/sessions/6714def86197/history");
 	});
 
+	it("sends inline_ui_image_grid with inline_ui on history and session SSE, and never without it", async () => {
+		const { http, client } = endpoints(() => ({
+			json: { entries: [], has_more: false },
+		}));
+		await client.history("6714def86197", { inlineUi: true });
+		await client.history("6714def86197", { before: "row-1", inlineUi: true });
+		await client.history("6714def86197", { inlineUi: false });
+		expect(http.requests[0]?.path).toBe(
+			"/api/sessions/6714def86197/history?inline_ui=1&inline_ui_image_grid=1",
+		);
+		expect(http.requests[1]?.path).toBe(
+			"/api/sessions/6714def86197/history?before=row-1&inline_ui=1&inline_ui_image_grid=1",
+		);
+		expect(http.requests[2]?.path).toBe("/api/sessions/6714def86197/history");
+
+		const rich = client.sessionStream("6714def86197", {
+			inlineUi: true,
+			steerJournalOrder: true,
+			onFrame: () => {},
+		});
+		rich.connection.start();
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		rich.stop();
+		const plain = client.sessionStream("6714def86197", {
+			inlineUi: false,
+			onFrame: () => {},
+		});
+		plain.connection.start();
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		plain.stop();
+		expect(http.streamRequests[0]?.path).toBe(
+			"/api/sessions/6714def86197/events?steer_journal_order=1&inline_ui=1&inline_ui_image_grid=1",
+		);
+		expect(http.streamRequests[1]?.path).toBe(
+			"/api/sessions/6714def86197/events",
+		);
+	});
+
+	it("requests inline-image with one URL-encoded path query param and session id encoded", async () => {
+		const payload = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+		const { http, client } = endpoints(() => ({ bytes: payload }));
+		const src = "/tmp/my shots/100%+before.png";
+		const result = await client.inlineImage("s/1", src);
+		expect(http.requests[0]?.method).toBe("GET");
+		const url = new URL(http.requests[0]?.path ?? "", BASE);
+		expect(url.pathname).toBe("/api/sessions/s%2F1/inline-image");
+		expect([...url.searchParams.keys()]).toEqual(["path"]);
+		expect(url.searchParams.get("path")).toBe(src);
+		expect(result).toEqual({ bytes: payload, mimeType: "image/png" });
+	});
+
 	it("escapes a search query rather than concatenating it", async () => {
 		const body = fixtureBody("http/search-hit.json").body;
 		const { http, client } = endpoints(() => ({ json: body }));

@@ -8,6 +8,10 @@ import {
 	type PlotChart,
 	withUnit,
 } from "@/features/session/inline-chart-model";
+import {
+	type InlineImageGrid as InlineImageGridPayload,
+	imageGridBasename,
+} from "@/features/session/inline-image-grid-schema";
 import type { InlineReply, InlineUi } from "@/features/session/inline-ui-parts";
 import { activeLocale, t } from "@/i18n";
 import { useTokenColor } from "@/ui/appearance";
@@ -27,6 +31,7 @@ export type InlineUiData = {
 	measures?: (Measure | null)[][];
 	chart?: PlotChart;
 	reply?: InlineReply;
+	imageGrid?: InlineImageGridPayload;
 };
 
 const cell = (value: string | number | null) =>
@@ -62,6 +67,17 @@ export function inlineUiData(value: InlineUi): InlineUiData {
 									: field.options),
 							])),
 				],
+			};
+		case "image_grid":
+			// Plain-text copy carries title + (label, src) rows; the renderer mounts
+			// InlineImageGrid from `imageGrid` instead of a data table or plot.
+			return {
+				title,
+				imageGrid: value,
+				rows: value.images.map((item) => [
+					item.label ?? imageGridBasename(item.src),
+					item.src,
+				]),
 			};
 		case "table":
 		case "spreadsheet":
@@ -200,6 +216,8 @@ function ChartDisclosure({
 }
 
 export function InlineUiPreview({ data }: { data: InlineUiData }) {
+	// image_grid parts are rendered by Markdown via its lazy InlineImageGrid
+	// boundary (keeps expo-image out of chart/table-only Markdown hosts).
 	// Charts (heatmaps included, §4) sit directly on the message ground (§1):
 	// no card, border or fill, so nothing reads as an opaque slab and the plot
 	// uses the full width. Tables keep their sunken card as before.

@@ -35,6 +35,7 @@ import {
 } from "@/features/session/checklist-markers";
 import { AskIdChip } from "@/features/session/components/ask-id";
 import { DiagramBlock } from "@/features/session/components/diagram-block";
+import type { InlineImageGridLoader } from "@/features/session/components/inline-image-grid";
 import { InlineReplyCard } from "@/features/session/components/inline-reply-card";
 import {
 	type InlineUiData,
@@ -140,6 +141,14 @@ const MESSAGE_BODY_CLASS = "text-body-read text-ink";
 const MarkdownImage = lazy(async () => {
 	const { MarkdownImage: Component } = await import(
 		"@/features/session/components/markdown-image"
+	);
+	return { default: Component };
+});
+// Same leaf rule as MarkdownImage: keep expo-image and the gallery out of
+// Markdown hosts that never carry an image_grid sidecar.
+const InlineImageGridView = lazy(async () => {
+	const { InlineImageGrid: Component } = await import(
+		"@/features/session/components/inline-image-grid"
 	);
 	return { default: Component };
 });
@@ -1088,6 +1097,15 @@ type MessageBlock =
 	| Block
 	| { kind: "inline-ui"; data: InlineUiData; partIndex: number };
 
+/** Session authority for `image_grid` byte loads. Only the session transcript
+ *  supplies it; Library, Bridge and notification Markdown hosts leave it off so
+ *  a grid there renders labelled unavailable slots and never fetches. */
+export type MarkdownImageGridContext = {
+	sessionId: string;
+	messageId: string;
+	loadInlineImage?: InlineImageGridLoader;
+};
+
 export const Markdown = memo(function Markdown({
 	messageId,
 	text,
@@ -1097,6 +1115,7 @@ export const Markdown = memo(function Markdown({
 	arrival = null,
 	motion = null,
 	imageContext,
+	imageGridContext,
 }: {
 	messageId?: string;
 	text: string;
@@ -1110,6 +1129,7 @@ export const Markdown = memo(function Markdown({
 	/** Only the session assistant row supplies this; other Markdown hosts keep
 	 *  the legacy inline reading of standalone image syntax. */
 	imageContext?: MarkdownImageContext;
+	imageGridContext?: MarkdownImageGridContext;
 }) {
 	const imageBlocks = useMemo<ImageBlockAdmission>(() => {
 		if (imageContext === undefined) return false;
@@ -1260,7 +1280,22 @@ export const Markdown = memo(function Markdown({
 			 * value. The gap is the `between-components` tier, desktop parity. */}
 			<View className="gap-3">
 				{blocks.map((block, index) => {
-					if (block.kind === "inline-ui")
+					if (block.kind === "inline-ui") {
+						if (block.data.imageGrid)
+							return (
+								<Suspense
+									key={index}
+									fallback={<Inline text={block.data.imageGrid.title} />}
+								>
+									<InlineImageGridView
+										value={block.data.imageGrid}
+										sessionId={imageGridContext?.sessionId ?? ""}
+										messageId={imageGridContext?.messageId ?? messageId ?? ""}
+										partIndex={block.partIndex}
+										loadInlineImage={imageGridContext?.loadInlineImage}
+									/>
+								</Suspense>
+							);
 						return block.data.reply ? (
 							<InlineReplyCard
 								key={index}
@@ -1272,6 +1307,7 @@ export const Markdown = memo(function Markdown({
 						) : (
 							<InlineUiPreview key={index} data={block.data} />
 						);
+					}
 					const prior = oldBlocks?.[index];
 					const start = frame?.starts[index];
 					const born =
