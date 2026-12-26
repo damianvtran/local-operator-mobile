@@ -11,7 +11,7 @@ import {
 	noticeActionName,
 	receiptForError,
 } from "@/features/session/composer";
-import { healthCopy, healthResumeCopy } from "@/features/session/health-copy";
+import { healthCopy } from "@/features/session/health-copy";
 import { ENGLISH_CATALOGUE, t } from "@/i18n";
 import { RelayError } from "@/relay";
 
@@ -363,18 +363,26 @@ describe("the composer's ended copy has ONE source", () => {
 		new URL("./composer.ts", import.meta.url),
 		"utf8",
 	);
-	it("reads the failure sentence and the reopening line from the catalogue", () => {
+	it("reads the failure sentence from the catalogue", () => {
 		expect(composerCopy().endedSendFailed).toBe(
 			healthCopy()["relay.health.ended_send_failed"],
 		);
-		expect(composerCopy().reopening).toBe(healthResumeCopy().reopening);
 	});
 	it("carries none of those sentences as a literal", () => {
-		for (const sentence of [
+		expect(source).not.toContain(
 			healthCopy()["relay.health.ended_send_failed"],
-			healthResumeCopy().reopening,
-		])
-			expect(source).not.toContain(sentence);
+		);
+	});
+	/* In-flight sends to an ended session show the transcript's Thinking bar
+	 * (`sessionLiveBar`), not a subtext above `Message…`: the subtext unmounted on
+	 * ACK and moved the composer card mid-send (operator, 2026-12-25). */
+	it("has no in-flight reopening subtext or composer copy entry", () => {
+		const component = readFileSync(
+			new URL("./components/composer.tsx", import.meta.url),
+			"utf8",
+		);
+		expect(composerCopy()).not.toHaveProperty("reopening");
+		expect(component).not.toContain("composerReopening");
 	});
 });
 

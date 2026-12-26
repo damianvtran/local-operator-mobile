@@ -1194,9 +1194,7 @@ describe("useComposer's pending echo", () => {
 		/* Not a failure any more: the outbox owns it and keeps trying. */
 		expect(rows[0]).toMatchObject({ commandId, outbox: "waiting" });
 		expect(rows[0]?.failure).toBeUndefined();
-		expect(pendingEchoCaption(rows[0] as PendingEcho, true)).toBe(
-			"waiting for your computer — still trying",
-		);
+		expect(pendingEchoCaption(rows[0] as PendingEcho, true)).toBeNull(); // `Thinking` carries liveness during background outbox retry with no subtext jitter
 		expect(c().retained).toBeNull();
 		expect(c().error).toBeNull();
 		expect(outbox.entryFor(SID)).toMatchObject({ commandId, phase: "waiting" });
@@ -1683,12 +1681,6 @@ describe("the send mark (code review round 2, m1)", () => {
 	 *  `sending` so the composer disables itself, and none of them is a message
 	 *  leaving. These are the sites code review round 1 (R2) found reading
 	 *  `sending`, pinned here against the real hook so the fix cannot rot. */
-	const compact: SlashCommand = {
-		name: "compact",
-		description: "Summarise the conversation so far",
-		aliases: [],
-		arguments: "none",
-	};
 
 	it("holds still for an approval, an ask answer and a slash tap, each of which sets `sending`", async () => {
 		const { client, open } = handClient();

@@ -126,7 +126,6 @@
 	"mobile.session.region.label_strip": "status",
 	"mobile.session.back_to": "Voltar para {name}",
 	"mobile.session.back_to_session": "Voltar para a sessão",
-	"mobile.session.pending_echo.waiting": "aguardando seu computador — ainda tentando",
 	"mobile.session.pending_echo.exhausted": "não foi possível entregar — parou de tentar",
 	"mobile.session.outbox.retry": "Tentar novamente",
 	"mobile.session.outbox.discard": "Descartar",

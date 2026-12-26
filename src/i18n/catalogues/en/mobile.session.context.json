@@ -153,7 +153,7 @@
 	},
 	"mobile.session.pending_echo.sent": {
 		"role": "meta",
-		"note": "Caption under a just-sent prompt once the computer acknowledged it but before the conversation shows it. One lower-case word, no full stop."
+		"note": "Caption shown ONLY on the new-session startup surface, under a just-sent prompt once the computer acknowledged it but before the conversation shows it (both before and after session adoption on startup). The session transcript shows `Thinking` with no `sent` subtext. One lower-case word, no full stop."
 	},
 	"mobile.session.pending_echo.queued_step": {
 		"role": "meta",
@@ -506,10 +506,6 @@
 	"mobile.session.back_to_session": {
 		"role": "button",
 		"note": "Back-navigation label on the video and agent-job screens when the parent session has no name of its own (replaces 'Back to {name}' in that case). Full phrase, sentence case, no full stop; free to adapt article/case/word order. Reuse the locale's 'session' term."
-	},
-	"mobile.session.pending_echo.waiting": {
-		"role": "meta",
-		"note": "Caption under a message the user sent whose first attempt timed out or could not reach their computer. The app keeps retrying the SAME message automatically in the background (no duplicate is possible). Quiet, not an error; lower case like the other pending-row captions."
 	},
 	"mobile.session.pending_echo.exhausted": {
 		"role": "meta",

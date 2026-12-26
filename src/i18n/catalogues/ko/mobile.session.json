@@ -126,7 +126,6 @@
 	"mobile.session.region.label_strip": "상태",
 	"mobile.session.back_to": "돌아가기: {name}",
 	"mobile.session.back_to_session": "세션으로 돌아가기",
-	"mobile.session.pending_echo.waiting": "컴퓨터를 기다리는 중 — 계속 시도하고 있어요",
 	"mobile.session.pending_echo.exhausted": "전달하지 못함 — 시도를 중단했어요",
 	"mobile.session.outbox.retry": "다시 시도",
 	"mobile.session.outbox.discard": "삭제",

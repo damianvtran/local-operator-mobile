@@ -126,7 +126,6 @@
 	"mobile.session.region.label_strip": "статус",
 	"mobile.session.back_to": "Назад: {name}",
 	"mobile.session.back_to_session": "Назад к сессии",
-	"mobile.session.pending_echo.waiting": "ждём компьютер — попытки продолжаются",
 	"mobile.session.pending_echo.exhausted": "не удалось доставить — попытки остановлены",
 	"mobile.session.outbox.retry": "Повторить",
 	"mobile.session.outbox.discard": "Отбросить",

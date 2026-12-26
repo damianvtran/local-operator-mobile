@@ -17,7 +17,7 @@
 	},
 	"mobile.session_health.reopening": {
 		"role": "status",
-		"note": "The acceptance line after Resume, and under the composer while a send to an ended session is reopening it. The daemon's engage takes seconds, so name the wait rather than showing a bare ellipsis."
+		"note": "The acceptance line in the header health sheet after Resume. The daemon's engage takes seconds, so name the wait rather than showing a bare ellipsis."
 	},
 	"mobile.session_health.still_reopening": {
 		"role": "status",

@@ -532,3 +532,72 @@ describe("5 — the startup host asks its list for the turn's one live bar", () 
 		).toBeNull();
 	});
 });
+
+describe("session PendingEchoRow: transient subtexts removed (no layout jitter), remedies kept", () => {
+	it("`outbox: waiting` renders NO caption Text and keeps Discard (never Retry)", async () => {
+		const { pendingEchoDiscardId, pendingEchoRetryId } = await import(
+			"@/ui/a11y"
+		);
+		const markup = renderToStaticMarkup(
+			createElement(PendingEchoRow, {
+				echo: echo({ imageCount: 0, outbox: "waiting" }),
+				streaming: false,
+				surface: "session",
+				onOutboxDiscard: () => {},
+				onOutboxRetry: () => {},
+			}),
+		);
+		expect(markup).not.toContain("waiting for your computer");
+		// No caption `<Text>` node at all (class `text-meta`), not an empty box.
+		expect(markup).not.toContain("text-meta");
+		expect(markup).toContain(`data-testid="${pendingEchoDiscardId("cmd-1")}"`);
+		expect(markup).not.toContain(pendingEchoRetryId("cmd-1"));
+
+		// Without outbox handlers (or no controls): literally ONE Text (the bubble).
+		const bare = renderToStaticMarkup(
+			createElement(PendingEchoRow, {
+				echo: echo({ imageCount: 0, images: [], outbox: "waiting" }),
+				streaming: false,
+				surface: "session",
+			}),
+		);
+		expect(bare.match(TEXT_HOST)).toHaveLength(1);
+		expect(bare.replace(MARKUP_TAG, "")).toBe("look at this");
+	});
+
+	it("session `sent` renders no subtext while startup `sent` is unchanged; exhausted/discarded/failure captions remain", () => {
+		const sessionSent = renderToStaticMarkup(
+			createElement(PendingEchoRow, {
+				echo: echo({ imageCount: 0, images: [], accepted: true }),
+				streaming: false,
+				surface: "session",
+			}),
+		);
+		expect(sessionSent.match(TEXT_HOST)).toHaveLength(1);
+		expect(sessionSent).not.toContain("text-meta");
+
+		const startupSent = renderToStaticMarkup(
+			createElement(PendingEchoRow, {
+				echo: echo({ imageCount: 0, images: [], accepted: true }),
+				streaming: false,
+				surface: "startup",
+			}),
+		);
+		expect(startupSent).toContain(t("mobile.session.pending_echo.sent"));
+
+		for (const [over, key] of [
+			[{ outbox: "exhausted" }, "mobile.session.pending_echo.exhausted"],
+			[{ outbox: "discarded" }, "mobile.session.pending_echo.discarded"],
+			[{ failure: "refused" }, "mobile.session.pending_echo.not_sent"],
+		] as const) {
+			const markup = renderToStaticMarkup(
+				createElement(PendingEchoRow, {
+					echo: echo({ imageCount: 0, images: [], ...over }),
+					streaming: false,
+					surface: "session",
+				}),
+			);
+			expect(markup).toContain(t(key));
+		}
+	});
+});

@@ -1626,9 +1626,6 @@ export const SURFACE = {
 	 * invisible to every gate because no action could hold a press).
 	 */
 	sessionMenuSheet: "session-menu-sheet",
-	/** The composer's "Reopening —…" line while a send to an ENDED session is in
-	 *  flight (UX round 1, U2). */
-	composerReopening: "composer-reopening",
 	/* --- the conversation-tags sheet (LOH-11 S3). One marker per state, because
 	 *  a frame asserting "the catalogue is empty" must not also satisfy "the
 	 *  catalogue is loading" or "the write was refused". */

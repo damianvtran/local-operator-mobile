@@ -156,14 +156,54 @@ describe("pendingEchoCaption", () => {
 		expect(pendingEchoCaption(echo({ op: "steer" }), true)).toBeNull();
 	});
 
-	it("says sent for an accepted prompt and queued for an accepted steer", () => {
-		expect(pendingEchoCaption(echo({ accepted: true }), true)).toBe("sent");
+	it("shows `sent` for an accepted prompt ONLY on startup (session shows `Thinking` with no subtext), and keeps steer queue captions", () => {
+		expect(pendingEchoCaption(echo({ accepted: true }), true)).toBeNull();
+		expect(
+			pendingEchoCaption(echo({ accepted: true }), true, "session"),
+		).toBeNull();
+		expect(pendingEchoCaption(echo({ accepted: true }), true, "startup")).toBe(
+			"sent",
+		);
 		expect(
 			pendingEchoCaption(echo({ op: "steer", accepted: true }), true),
 		).toBe("queued — sends when this step finishes");
 		expect(
 			pendingEchoCaption(echo({ op: "steer", accepted: true }), false),
 		).toBe("queued — sends with your next message");
+		expect(
+			pendingEchoCaption(
+				echo({ op: "steer", accepted: true }),
+				true,
+				"startup",
+			),
+		).toBe("queued — sends when this step finishes");
+	});
+
+	it("has no `waiting` subtext during background outbox retry, while failure, exhausted and discarded captions still win", () => {
+		expect(pendingEchoCaption(echo({ outbox: "waiting" }), false)).toBeNull();
+		expect(pendingEchoCaption(echo({ outbox: "waiting" }), true)).toBeNull();
+		expect(
+			pendingEchoCaption(echo({ outbox: "waiting", accepted: true }), false),
+		).toBeNull();
+		// Failure wins over `waiting` (failure branch runs first).
+		expect(
+			pendingEchoCaption(
+				echo({ outbox: "waiting", failure: "refused" }),
+				false,
+			),
+		).toBe("not sent — tap to put back");
+		expect(
+			pendingEchoCaption(
+				echo({ outbox: "waiting", failure: "unconfirmed" }),
+				false,
+			),
+		).toBe("not confirmed — retry below");
+		expect(pendingEchoCaption(echo({ outbox: "exhausted" }), false)).toBe(
+			"couldn’t deliver — stopped trying",
+		);
+		expect(pendingEchoCaption(echo({ outbox: "discarded" }), false)).toBe(
+			"discarded — it may already have arrived · tap to put back",
+		);
 	});
 });
 

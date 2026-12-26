@@ -126,7 +126,6 @@
 	"mobile.session.region.label_strip": "الحالة",
 	"mobile.session.back_to": "العودة إلى {name}",
 	"mobile.session.back_to_session": "العودة إلى الجلسة",
-	"mobile.session.pending_echo.waiting": "بانتظار جهاز الكمبيوتر — لا تزال المحاولة جارية",
 	"mobile.session.pending_echo.exhausted": "تعذّر التسليم — توقفت المحاولة",
 	"mobile.session.outbox.retry": "إعادة المحاولة",
 	"mobile.session.outbox.discard": "إهمال",
