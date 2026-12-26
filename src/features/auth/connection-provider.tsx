@@ -130,6 +130,11 @@ import { listDeltaDeclared } from "@/features/session/steer-journal-order";
 import { sessionStreamPool } from "@/features/session/stream-linger";
 import { pushComputerHandles, warmCache } from "@/features/session/warm-store";
 import { setLocaleSource, t } from "@/i18n";
+import {
+	loadNativeTrayPort,
+	reconcileRelaySessionBanners,
+} from "@/notifications/relay-session-reconcile";
+import { registerBackgroundSessionReconcile } from "@/notifications/session-banner-reconcile";
 import { sessionPushRouteKey } from "@/notifications/session-push-registration-state";
 import {
 	type ErrorSurface,
@@ -1967,11 +1972,68 @@ export const ConnectionProvider = ({
 			unregisterWarmSync.current?.();
 			const cacheScope = warmScope;
 			const accountId = tokensRef.current?.account_id ?? null;
+			const isRouteLive = () =>
+				admission.isCurrent() &&
+				startupAuthorizationLifecycle.isCurrent(
+					admission.authorizationRevision,
+				) &&
+				clientRef.current === client &&
+				warmScope === cacheScope &&
+				(tokensRef.current?.account_id ?? null) === accountId;
+			// Computer `attention` wakes reconcile delivered banners against THIS
+			// route's fresh state using the already-admitted `client` — never a
+			// keystore/credential read of its own, and never gated on Team Bridge's
+			// scope. Guarded by the push `computer` handle binding FIRST so another
+			// computer's wake (or an unknown binding on a locked device) costs zero
+			// relay requests. Shares `unregisterWarmSync` so every route/sign-out
+			// teardown unregisters both, and the unregister only clears its own entry.
+			const unregisterSessionReconcile = registerBackgroundSessionReconcile(
+				async (push, signal) => {
+					if (signal.aborted || !isRouteLive()) return false;
+					const route = connectionStore.getState().route;
+					if (!route) return false;
+					let expectedComputer: string | null = null;
+					try {
+						expectedComputer = await pushComputerHandles.lookup({
+							accountId,
+							routeKey: sessionPushRouteKey(route),
+						});
+					} catch {
+						return false;
+					}
+					if (
+						expectedComputer === null ||
+						expectedComputer !== push.computer ||
+						signal.aborted ||
+						!isRouteLive()
+					) {
+						return false;
+					}
+					const tray = await loadNativeTrayPort();
+					if (tray === null || signal.aborted || !isRouteLive()) return false;
+					const listGeneration = listStore.getState().connectionGeneration;
+					const result = await reconcileRelaySessionBanners(
+						client,
+						{
+							tray,
+							list: listStore,
+							generation: listGeneration,
+							isCurrent: () =>
+								!signal.aborted &&
+								isRouteLive() &&
+								listStore.getState().connectionGeneration === listGeneration,
+						},
+						{ signal, expectedComputer },
+					);
+					return result.dismissed.length > 0;
+				},
+			);
 			// Only an admitted route can prefetch. The authenticated handle resolver
 			// proves the selected relay owns the conversation; an opaque push computer
 			// handle is NOT a registry id. Route retirement aborts every prefetch.
+			let unregisterWarm: (() => void) | null = null;
 			if (cacheScope) {
-				unregisterWarmSync.current = warmSync.register(
+				unregisterWarm = warmSync.register(
 					relayWarmSyncScope({
 						client,
 						scope: cacheScope,
@@ -2001,17 +2063,14 @@ export const ConnectionProvider = ({
 								);
 							},
 						},
-						isActive: () =>
-							admission.isCurrent() &&
-							startupAuthorizationLifecycle.isCurrent(
-								admission.authorizationRevision,
-							) &&
-							clientRef.current === client &&
-							warmScope === cacheScope &&
-							(tokensRef.current?.account_id ?? null) === accountId,
+						isActive: isRouteLive,
 					}),
 				);
 			}
+			unregisterWarmSync.current = () => {
+				unregisterWarm?.();
+				unregisterSessionReconcile();
+			};
 			startStream(client, admission);
 			startConfig(client);
 			/* Startup authorization is admitted by the AUTHENTICATED ROUTE, not by the
