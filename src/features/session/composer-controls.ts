@@ -318,6 +318,24 @@ export const sessionRunSettings = (input: {
 	};
 };
 
+/**
+ * The session's composer error line. A blocking approval/ask (`pending !== null`)
+ * suppresses it as before; otherwise the latest attempt owns the line: the
+ * composer's own error leads, then a failed team switch, then a refused
+ * model/effort pick (`chipError`). A team switch also retires a stale model
+ * refusal at switch start (and a model/effort pick retires a stale team failure),
+ * so a Dismiss never uncovers an older error underneath the one dismissed.
+ */
+export const sessionComposerErrorLine = (input: {
+	pending: unknown;
+	composerError: string | null;
+	chipError: string | null;
+	teamError: string | null;
+}): string | null =>
+	input.pending !== null
+		? null
+		: (input.composerError ?? input.teamError ?? input.chipError);
+
 /** Trailing path separators, hoisted so the pattern compiles once. */
 const TRAILING_SEPARATORS = /[/\\]+$/;
 

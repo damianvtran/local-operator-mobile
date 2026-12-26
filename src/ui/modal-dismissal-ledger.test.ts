@@ -18,6 +18,12 @@ vi.mock("react-native-gesture-handler", async () => {
 	);
 	return gestureHandlerModuleMock();
 });
+vi.mock("react-native-keyboard-controller", async () => {
+	const { keyboardControllerModuleMock } = await import(
+		"@/testing/native-gesture-mocks"
+	);
+	return keyboardControllerModuleMock();
+});
 
 /**
  * THE KIT'S MODALS AND SETTINGS' REVEAL, together (PR #122 QA round 6, Q9 / A1;
@@ -67,6 +73,11 @@ vi.mock("react-native", async () => {
 		Modal: (props: Props) => {
 			host.modals.set(String(props.testID), props);
 			return (props.visible ? props.children : null) as ReactNode;
+		},
+		Keyboard: {
+			addListener: () => ({ remove: () => {} }),
+			dismiss: () => {},
+			isVisible: () => false,
 		},
 		Animated: {
 			Value,

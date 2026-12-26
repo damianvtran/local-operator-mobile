@@ -163,4 +163,185 @@ describe("the model list is the one scroller (review round 1 D1/D2)", () => {
 		expect(SOURCE).not.toContain("modelSearchReached");
 		expect(SOURCE).not.toContain("onBodyScroll");
 	});
+
+	it("enables sticky section headers on the SectionList", () => {
+		expect(SOURCE).toContain("stickySectionHeadersEnabled={true}");
+		expect(SOURCE).not.toContain("stickySectionHeadersEnabled={false}");
+	});
+});
+
+const SHOW_ROUTE_SUBTITLE_RE = /\{showRoute \? \(/;
+const RENDER_ITEM_ROUTE_RE =
+	/section\.kind === "recents" \|\|\s*section\.kind === "results"/;
+const HEADING_VIEW_CLASS_RE = /<View[\s\S]*?className="([^"]+)"/;
+const PT_CLASS_RE = /(?:^|\s)pt-([\d.]+)/;
+const PB_CLASS_RE = /(?:^|\s)pb-([\d.]+)/;
+const SYMMETRIC_PAD_RE = /(?:^|\s)py-/;
+const HEADING_MARGIN_RE = /(?:^|\s)(?:m|mt|my|mb|ml|me|mr|ms)-/;
+const GAP_MARGIN_RE = /(?:^|\s)(?:m|mt|my)-/;
+const MODEL_LEAD_GATE_RE = /!searching \|\| failed\s*\?\s*modelLead/;
+const UNMUTED_SUMMARY_RE = /text-mono text-ink(?!-muted)/;
+
+describe("model picker redesign (contract §3.9 name, route subtitles, sticky headers)", () => {
+	it("paints `model.name` (not the reseller parity `label`) as primary and shares it with the accessible name", () => {
+		expect(SOURCE).toContain("const primary = model.name || model.model_id;");
+		const row = modelRow();
+		expect(row).toContain("{primary}");
+		expect(row).toContain("accessibilityLabel={");
+		expect(row).not.toContain("model.label");
+		expect(row).toContain("text-body-sm");
+		/* 44 pt touch floor preserved even with a two-line row. */
+		expect(row).toContain(
+			'className="min-h-11 flex-row items-center gap-2 px-3 py-1.5"',
+		);
+	});
+
+	it("shows the provider route subtitle only when showRoute is set and threads it through the memo row", () => {
+		const row = modelRow();
+		expect(row).toMatch(SHOW_ROUTE_SUBTITLE_RE);
+		expect(row).toContain("{model.provider}");
+		const listRow = SOURCE.slice(
+			SOURCE.indexOf("const ModelListRow = memo("),
+			SOURCE.indexOf("const ModelSectionHeading ="),
+		);
+		expect(listRow).toContain("showRoute = false");
+		expect(listRow).toContain("showRoute={showRoute}");
+		const renderItem = SOURCE.slice(
+			SOURCE.indexOf("const renderItem = useCallback("),
+			SOURCE.indexOf("if (!visible && !bodyMounted)"),
+		);
+		expect(renderItem).toMatch(RENDER_ITEM_ROUTE_RE);
+	});
+
+	it("draws grounded sticky headings on bg-elevated and NO heading for flat results", () => {
+		const heading = SOURCE.slice(
+			SOURCE.indexOf("const ModelSectionHeading ="),
+			SOURCE.indexOf("const SectionGap ="),
+		);
+		expect(heading).toContain('section.kind === "results"');
+		expect(heading).toContain("return null;");
+		expect(heading).toContain("bg-elevated");
+		expect(heading).toContain("accessibilityRole={ROLE.header}");
+		expect(heading).toContain("String(section.data.length)");
+		expect(heading).toContain('t("mobile.home.picker.recents")');
+		/* Never the uppercase mono `SectionHeader` eyebrow style, and no physical edges. */
+		expect(heading).not.toContain("SECTION_HEADER_LABEL_CLASS");
+		expect(heading).not.toContain("uppercase");
+		expect(heading).not.toContain("SectionHeader");
+	});
+
+	it("binds each sticky heading to its group with top-heavy padding and never a sticky margin", () => {
+		/* Design round 1 D1: clear space above the label must exceed 2× the space
+		 *  below it, and an `mt-*` on a sticky cell would open a transparent strip
+		 *  above the stuck bar on iOS. */
+		const heading = SOURCE.slice(
+			SOURCE.indexOf("const ModelSectionHeading ="),
+			SOURCE.indexOf("const SectionGap ="),
+		);
+		const classes = heading.match(HEADING_VIEW_CLASS_RE)?.[1] ?? "";
+		const pt = Number(classes.match(PT_CLASS_RE)?.[1] ?? "0");
+		const pb = Number(classes.match(PB_CLASS_RE)?.[1] ?? "0");
+		expect(classes).toContain("min-h-8");
+		expect(classes).toContain("bg-elevated");
+		expect(classes).toContain("pt-3");
+		expect(classes).toContain("pb-0");
+		expect(pt).toBeGreaterThan(0);
+		expect(pt).toBeGreaterThanOrEqual(2 * pb);
+		/* No symmetric `py-*` shorthand, and no margin on the sticky bar. */
+		expect(classes).not.toMatch(SYMMETRIC_PAD_RE);
+		expect(classes).not.toMatch(HEADING_MARGIN_RE);
+	});
+
+	it("separates browse groups with a non-sticky section footer gap, never a leading separator or item separator", () => {
+		const gap = SOURCE.slice(
+			SOURCE.indexOf("const SectionGap ="),
+			SOURCE.indexOf("type ModelListBodyProps"),
+		);
+		expect(gap).toContain('<View className="h-5 bg-elevated" />');
+		expect(gap).not.toMatch(GAP_MARGIN_RE);
+		const body = SOURCE.slice(
+			SOURCE.indexOf("const ModelListBody ="),
+			SOURCE.indexOf("type ModelSheetProps"),
+		);
+		/* Browse-only: `sectionGap={!searching}` keeps flat search spacing unchanged. */
+		expect(body).toContain(
+			"renderSectionFooter={sectionGap ? renderSectionFooter : undefined}",
+		);
+		expect(body).toContain('section.kind === "results"');
+		expect(body).toContain("section === sections[sections.length - 1]");
+		expect(body).not.toContain("ItemSeparatorComponent");
+		/* RN also renders a global `SectionSeparatorComponent` as the LEADING
+		 *  separator above each section's first row — between a sticky header and
+		 *  its own group — so it is deliberately not used. */
+		expect(body).not.toContain("SectionSeparatorComponent=");
+		const sheet = SOURCE.slice(
+			SOURCE.indexOf("export const ModelSheet ="),
+			SOURCE.indexOf("const sameLock ="),
+		);
+		expect(sheet).toContain("<ModelListBody");
+		expect(sheet).toContain("sectionGap={!searching}");
+	});
+
+	it("turns off Sheet's top fade over sticky headers and keeps the search box compact with its AT name", () => {
+		const modelSheet = SOURCE.slice(
+			SOURCE.indexOf("export const ModelSheet ="),
+			SOURCE.indexOf("const sameLock ="),
+		);
+		expect(modelSheet).toContain("pinnedTopFade={false}");
+		/* Duplicate `MODEL` eyebrow removed from ModelSheet's header; effort keeps its heading. */
+		expect(modelSheet).not.toContain("label={headings.model}");
+		expect(modelSheet).toContain("label={headings.effort}");
+		expect(modelSheet).toContain("<View testID={modelTestID}>");
+		const inputAt = modelSheet.lastIndexOf("<Input");
+		const inputProps = modelSheet.slice(
+			inputAt,
+			modelSheet.indexOf("/>", inputAt),
+		);
+		expect(inputProps).toContain(
+			'label={t("mobile.home.picker.model_search")}',
+		);
+		expect(inputProps).toContain("hideLabel");
+		expect(inputProps).toContain(
+			'placeholder={t("mobile.home.picker.model_search")}',
+		);
+		expect(inputProps).toContain("testID={CONTROL.homeModelSearch}");
+	});
+
+	it("steps summary, preface, effort and model lead aside while searching, keeps error visible, and keeps model lead when failed (R1-M1)", () => {
+		const modelSheet = SOURCE.slice(
+			SOURCE.indexOf("export const ModelSheet ="),
+			SOURCE.indexOf("const sameLock ="),
+		);
+		expect(modelSheet).toContain('const searching = query.trim() !== "";');
+		expect(modelSheet).toContain("!searching && summary !== null ?");
+		expect(modelSheet).toContain("{!searching ? preface : null}");
+		expect(modelSheet).toContain("!searching && effort !== null ?");
+		/* Home's catalogue-read failure Alert + Retry live in `modelLead`; `failed`
+		 *  keeps them mounted over stale rows while searching (code review R1-M1). */
+		expect(modelSheet).toMatch(MODEL_LEAD_GATE_RE);
+		/* The refused-change Alert is NOT gated on `!searching`. */
+		const headerBlock = modelSheet.slice(
+			modelSheet.indexOf("const header = ("),
+			modelSheet.indexOf("const footer ="),
+		);
+		expect(headerBlock).toContain("{error !== null ? (");
+		expect(headerBlock).not.toContain("!searching && error");
+	});
+
+	it("softens the summary to muted ink on one line and pads the header block above the first heading (design D1/D2)", () => {
+		const modelSheet = SOURCE.slice(
+			SOURCE.indexOf("export const ModelSheet ="),
+			SOURCE.indexOf("const sameLock ="),
+		);
+		expect(modelSheet).toContain(
+			'className={!searchable ? undefined : searching ? "pt-3" : "pt-3 pb-4"}',
+		);
+		const summary = modelSheet.slice(
+			modelSheet.indexOf("!searching && summary !== null ?"),
+			modelSheet.indexOf("{error !== null ? ("),
+		);
+		expect(summary).toContain('className="font-mono text-mono text-ink-muted"');
+		expect(summary).toContain("numberOfLines={1}");
+		expect(summary).not.toMatch(UNMUTED_SUMMARY_RE);
+	});
 });

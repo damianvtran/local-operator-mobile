@@ -80,18 +80,25 @@ afterEach(async () => {
 });
 
 describe("closing the sheet does not cancel a submitted pick", () => {
-	it("still reports the refusal, and says it in the sheet when that is open", async () => {
+	it("closes IMMEDIATELY before the command settles, still reports refusals on the closed sheet's error line, and clears error on next pick", async () => {
 		await openSheet();
 		await finish(() => model.pick(model1));
+		/* Closed synchronously on the pick, while open[0] is STILL unresolved. */
+		expect(open).toHaveLength(1);
+		expect(model.pickerOpen).toBe(false);
 		await finish(() =>
 			open[0]?.resolve({ ok: true, refused: true, detail: "no such model" }),
 		);
-		expect(model.pickerOpen).toBe(true);
+		expect(model.pickerOpen).toBe(false);
 		expect(model.error).toBe("no such model");
 
+		/* Reopen before the second pick (first pick closed the sheet): the next
+		 *  pick clears `feedback` (`setFeedback(null)`) AND closes again at once. */
+		await openSheet();
+		expect(model.pickerOpen).toBe(true);
 		await finish(() => model.pick(model2));
+		expect(model.pickerOpen).toBe(false);
 		expect(model.error).toBeNull();
-		await act(async () => model.closePicker());
 		await finish(() =>
 			open[1]?.reject(
 				new RelayError("rejected", "not connected", {
@@ -104,6 +111,32 @@ describe("closing the sheet does not cancel a submitted pick", () => {
 		expect(model.error).toBe("not connected");
 	});
 
+	it("never lets a late ack or refusal of an earlier pick close a newly reopened sheet", async () => {
+		await openSheet();
+		await act(async () => {
+			model.pick(model1);
+		});
+		expect(model.pickerOpen).toBe(false);
+		/* Reader reopens the picker while the first switch is STILL in flight. */
+		await openSheet();
+		expect(model.pickerOpen).toBe(true);
+		await finish(() =>
+			open[0]?.resolve({ ok: true, refused: true, detail: "late refusal" }),
+		);
+		expect(model.pickerOpen).toBe(true);
+		expect(model.error).toBe("late refusal");
+
+		/* Same for a success ACK arriving after a reopen on another pick. */
+		await openSheet();
+		await act(async () => {
+			model.pick(model2);
+		});
+		await openSheet();
+		await finish(() => open[1]?.resolve({ ok: true, detail: "model: two" }));
+		expect(model.pickerOpen).toBe(true);
+		expect(model.notice).toBe("model: two");
+	});
+
 	it("still sends a pick that was waiting behind another", async () => {
 		await openSheet();
 		await finish(() => {
@@ -111,25 +144,12 @@ describe("closing the sheet does not cancel a submitted pick", () => {
 			model.pick(model2);
 		});
 		expect(open.map((sent) => sent.body.model_id)).toEqual(["one"]);
-		await act(async () => model.closePicker());
+		/* Closed on the first pick without cancelling the queued second. */
+		expect(model.pickerOpen).toBe(false);
 		await finish(() => open[0]?.resolve({ ok: true, detail: "model: one" }));
 		expect(open.map((sent) => sent.body.model_id)).toEqual(["one", "two"]);
 		await finish(() => open[1]?.resolve({ ok: true, detail: "model: two" }));
 		expect(model.notice).toBe("model: two");
-	});
-
-	it("closes only the sheet the last pick was made in", async () => {
-		await openSheet();
-		await finish(() => {
-			model.pick(model1);
-			model.pick(model2);
-		});
-		await finish(() => open[0]?.resolve({ ok: true, detail: "model: one" }));
-		expect(model.pickerOpen).toBe(true);
-		await act(async () => model.closePicker());
-		await openSheet();
-		await finish(() => open[1]?.resolve({ ok: true, detail: "model: two" }));
-		expect(model.pickerOpen).toBe(true);
 	});
 });
 
@@ -213,6 +233,7 @@ describe("the run-settings control opens the same sheet", () => {
 		expect(model.switching).toBe(true);
 		await finish(() => model.pick(model1));
 		expect(open[0]?.body).toMatchObject({ op: "set_model", model_id: "one" });
+		expect(model.pickerOpen).toBe(false);
 		await render({ coordinator: {}, sessionId: null });
 		expect(model.pickerOpen).toBe(false);
 		await act(async () => model.openPicker());

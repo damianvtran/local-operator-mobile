@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ModelEntry } from "@/contracts";
+import { filterModels } from "@/features/home/picker-model";
 import { buildModelSections, RECENTS_SECTION_TITLE } from "./model-picker-list";
 
 const model = (
@@ -98,7 +99,7 @@ describe("buildModelSections", () => {
 		]);
 	});
 
-	it("matches every whitespace-separated token over selector, name, label and provider", () => {
+	it("matches every whitespace-separated token over selector, name, label and provider in one flat results section", () => {
 		/* The shipped `filterModels` predicate (review round 1): a single
 		 *  substring over `provider/model_id` missed both of these. */
 		expect(
@@ -125,16 +126,21 @@ describe("buildModelSections", () => {
 		expect(buildModelSections(unlabelled, [], "8x22b")[0]?.data).toEqual(
 			unlabelled,
 		);
-		expect(
-			buildModelSections(MODELS, [], "openai").map((s) => s.title),
-		).toEqual(["openai"]);
-		expect(
-			buildModelSections(MODELS, [], "claude").map((s) => s.title),
-		).toEqual(["anthropic"]);
-		expect(buildModelSections(MODELS, [], "HAIKU").map((s) => s.title)).toEqual(
-			["anthropic"],
-		);
-		/* A token that matches no model in a group drops the whole group. */
+		/* Search is ONE flat `results` section (`title: ""`, headerless in the UI),
+		 *  never provider groups: rows carry their own `provider` for the subtitle. */
+		for (const [query, providers] of [
+			["openai", ["openai"]],
+			["claude", ["anthropic", "anthropic"]],
+			["HAIKU", ["anthropic"]],
+		] as const) {
+			const sections = buildModelSections(MODELS, [], query);
+			expect(sections).toHaveLength(1);
+			expect(sections[0]?.kind).toBe("results");
+			expect(sections[0]?.title).toBe("");
+			expect(sections[0]?.data.map((m) => m.provider)).toEqual(providers);
+			expect(sections[0]?.data).toEqual(filterModels(MODELS, query));
+		}
+		/* A token that matches no model yields no sections at all. */
 		expect(buildModelSections(MODELS, [], "anthropic gpt")).toEqual([]);
 	});
 
@@ -145,35 +151,79 @@ describe("buildModelSections", () => {
 		expect(
 			buildModelSections(MODELS, [], "").flatMap((s) => s.data),
 		).toHaveLength(MODELS.length);
+		/* Whitespace-only is still BROWSE: Recents leads and provider groups stay. */
+		const browseRecents = ["openai/gpt-5"];
+		expect(buildModelSections(MODELS, browseRecents, "  \t ")).toEqual(
+			buildModelSections(MODELS, browseRecents, ""),
+		);
+		expect(buildModelSections(MODELS, browseRecents, "  ")[0]?.kind).toBe(
+			"recents",
+		);
 	});
 
-	it("filters recents too and emits only sections with a match", () => {
-		const sections = buildModelSections(
-			MODELS,
-			["openai/gpt-5", "anthropic/claude-opus-5"],
-			"opus",
-		);
-		expect(sections).toEqual([
-			{ kind: "recents", title: RECENTS_SECTION_TITLE, data: [MODELS[0]] },
+	it("returns one flat results section on search, never Recents, in filterModels server order", () => {
+		const recents = ["google/gemini-3", "openai/gpt-5"];
+		/* "5" matches both anthropic wire rows (opus, haiku) and the recent
+		 *  gpt-5: server wire/rank order wins, so gpt-5 stays at its wire
+		 *  position and appears ONCE rather than being promoted above anthropic. */
+		const sections = buildModelSections(MODELS, recents, "5");
+		const expected = filterModels(MODELS, "5");
+		expect(expected.map((m) => m.selector)).toEqual([
+			"anthropic/claude-opus-5",
+			"anthropic/claude-haiku-4-5",
+			"openai/gpt-5",
 		]);
-		/* A recent that does not match the query is filtered out as well. */
-		const noRecentMatch = buildModelSections(MODELS, ["openai/gpt-5"], "opus");
-		expect(noRecentMatch.map((s) => s.title)).toEqual(["anthropic"]);
+		expect(sections).toEqual([{ kind: "results", title: "", data: expected }]);
+		expect(sections[0]?.data.map((m) => m.selector)).toEqual(
+			expected.map((m) => m.selector),
+		);
+		expect(
+			sections[0]?.data.filter((m) => m.selector === "openai/gpt-5"),
+		).toHaveLength(1);
+		/* A recent matching its own label also sits in `results`, not a Recents group. */
+		const gemini = buildModelSections(MODELS, recents, "gemini");
+		expect(gemini).toEqual([{ kind: "results", title: "", data: [MODELS[3]] }]);
+	});
+
+	it("skips disconnected rows from Recents in browse but keeps them in their provider group", () => {
+		const catalogue: ModelEntry[] = [
+			model("xai", "grok-4", { connected: false, label: "grok-4" }),
+			model("anthropic", "opus", { connected: true, label: "Opus" }),
+			model("openai", "gpt", { connected: true, label: "GPT" }),
+		];
+		const sections = buildModelSections(
+			catalogue,
+			["xai/grok-4", "anthropic/opus"],
+			"",
+		);
+		expect(sections[0]?.kind).toBe("recents");
+		expect(sections[0]?.data.map((m) => m.selector)).toEqual([
+			"anthropic/opus",
+		]);
+		/* The disconnected model is still visible in its own provider group, once. */
+		const all = sections.flatMap((s) => s.data.map((m) => m.selector));
+		expect(all.filter((s) => s === "xai/grok-4")).toHaveLength(1);
+		expect(
+			sections.find((s) => s.kind === "provider" && s.title === "xai")?.data,
+		).toEqual([catalogue[0]]);
+
+		/* When every recent is disconnected or missing, no Recents section is drawn. */
+		const noneEligible = buildModelSections(
+			catalogue,
+			["xai/grok-4", "missing/model"],
+			"",
+		);
+		expect(noneEligible.every((s) => s.kind === "provider")).toBe(true);
+		expect(noneEligible.map((s) => s.title)).toEqual([
+			"xai",
+			"anthropic",
+			"openai",
+		]);
 	});
 
 	it("returns no sections when nothing matches", () => {
 		expect(buildModelSections(MODELS, ["openai/gpt-5"], "zzz")).toEqual([]);
 		expect(buildModelSections([], ["a/b"], "")).toEqual([]);
-	});
-
-	it("keeps a recent model whose label matched while excluded from providers", () => {
-		const sections = buildModelSections(MODELS, ["google/gemini-3"], "gemini");
-		expect(sections).toHaveLength(1);
-		expect(sections[0]).toEqual({
-			kind: "recents",
-			title: RECENTS_SECTION_TITLE,
-			data: [MODELS[3]],
-		});
 	});
 
 	it("distinguishes a provider named Recents from the recents section (review NIT)", () => {

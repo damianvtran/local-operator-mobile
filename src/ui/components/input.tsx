@@ -25,11 +25,17 @@ import { cx, type FieldState, fieldClasses } from "@/ui/variants";
  *     field's only boundary — a structural rule, not decoration.
  *   - **A placeholder is never the only label.** `label` is required and rendered
  *     as the accessible name; the placeholder is a hint, and the type reflects
- *     that by not allowing a placeholder-only field.
+ *     that by not allowing a placeholder-only field. `hideLabel` drops only the
+ *     painted line, never the accessible name (same contract as `Textarea`).
  */
 export type InputProps = {
 	/** The field's accessible name. Required: a placeholder cannot be one. */
 	label: string;
+	/** Keep `label` as the field's ACCESSIBLE NAME only and do not paint it above
+	 *  the box. For a pinned search field whose placeholder already says what it
+	 *  filters and where a label line costs a whole text line above the results
+	 *  (model sheet sticky section headers). Default `false`: unchanged. */
+	hideLabel?: boolean;
 	value: string;
 	onChangeText: (value: string) => void;
 	placeholder?: string;
@@ -77,6 +83,7 @@ export type InputProps = {
 
 export const Input = ({
 	label,
+	hideLabel = false,
 	value,
 	onChangeText,
 	placeholder,
@@ -125,8 +132,11 @@ export const Input = ({
 		<View className="gap-1.5">
 			{/* Visible label as well as the accessible name: a reader who can see the
 			 * field needs to know what it wants without reading the placeholder,
-			 * which disappears the moment they type. */}
-			<Text className="text-body-sm text-ink-muted">{label}</Text>
+			 * which disappears the moment they type. Suppressed only by explicit
+			 * `hideLabel`; `accessibilityLabel={label}` below never drops. */}
+			{hideLabel ? null : (
+				<Text className="text-body-sm text-ink-muted">{label}</Text>
+			)}
 			<TextInput
 				ref={resolvedRef}
 				className={cx(fieldClasses(fieldState), mono && "font-mono")}

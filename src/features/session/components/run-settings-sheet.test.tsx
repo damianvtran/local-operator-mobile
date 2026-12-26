@@ -1,8 +1,10 @@
-import { createElement, type ReactNode } from "react";
+import { act, createElement, type ReactNode, useState } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ModelEntry } from "@/contracts";
+import { type DomShim, installDomShim } from "@/testing/dom-shim";
 import { CONTROL, effortRungId, modelOptionId, SURFACE } from "@/ui/a11y";
 
 /**
@@ -24,7 +26,11 @@ const kids = (props: Props): ReactNode =>
 		: (props.children as ReactNode);
 
 const presses = vi.hoisted(() => new Map<string, () => void>());
-const ledger = vi.hoisted(() => ({ remembered: [] as string[] }));
+const checkedRungs = vi.hoisted(() => new Map<string, boolean>());
+const ledger = vi.hoisted(() => ({
+	remembered: [] as string[],
+	recents: [] as { selector: string; count: number; lastUsedAt: number }[],
+}));
 
 vi.mock("react-native", () => ({
 	View: (props: Props) =>
@@ -40,8 +46,11 @@ vi.mock("react-native", () => ({
 			kids(props),
 		),
 	Pressable: (props: Props) => {
-		if (typeof props.testID === "string")
+		if (typeof props.testID === "string") {
 			presses.set(props.testID, props.onPress as () => void);
+			if (typeof props["aria-checked"] === "boolean")
+				checkedRungs.set(props.testID, props["aria-checked"]);
+		}
 		return createElement(
 			"button",
 			{
@@ -73,7 +82,7 @@ vi.mock("react-native", () => ({
 		};
 		return createElement(
 			"div",
-			null,
+			{ "data-sticky": String(props.stickySectionHeadersEnabled) },
 			slot(props.ListHeaderComponent),
 			sections.map((section, si) =>
 				createElement(
@@ -98,15 +107,24 @@ vi.mock("react-native", () => ({
 		select: (o: Record<string, unknown>) => o.web ?? o.default,
 	},
 }));
+/* During exit `Sheet` keeps its body mounted (`onHidden` has not fired yet);
+ * the stub keeps rendering children and exposes `data-visible` so a mounted
+ * test can read the rungs on screen throughout `visible === false`. */
 const sheet = (props: Props) =>
-	props.visible
-		? createElement(
-				"section",
-				{ "data-testid": props.testID as string },
-				createElement("h2", null, props.title as string),
-				kids(props),
-			)
-		: null;
+	createElement(
+		"section",
+		{
+			"data-testid": props.testID as string,
+			"data-visible": props.visible === true ? "true" : "false",
+			"data-pinned-top-fade":
+				props.pinnedTopFade === undefined
+					? undefined
+					: String(props.pinnedTopFade),
+		},
+		createElement("h2", null, props.title as string),
+		props.pinned as ReactNode,
+		kids(props),
+	);
 vi.mock("@/ui/components", () => ({ Sheet: sheet }));
 vi.mock("@/ui/components/sheet", () => ({ Sheet: sheet }));
 vi.mock("@/ui/components/badge", () => ({
@@ -140,6 +158,8 @@ vi.mock("@/ui/components/input", () => ({
 			type: "text",
 			"data-testid": props.testID as string | undefined,
 			"aria-label": props.label as string | undefined,
+			"data-hide-label": props.hideLabel ? "true" : undefined,
+			placeholder: props.placeholder as string | undefined,
 			value: props.value as string | undefined,
 		}),
 }));
@@ -151,10 +171,31 @@ vi.mock("@/features/session/model-recents", async (importOriginal) => ({
 	rememberModelSelection: async (selector: string) => {
 		ledger.remembered.push(selector);
 	},
-	useModelRecents: () => [],
+	useModelRecents: () => ledger.recents,
 }));
 
-const { SessionRunSettingsSheet } = await import("./model-sheet");
+/* `installDomShim` nodes are bare stubs; rich JSX props (`dir`, `disabled`,
+ * `aria-*`) make react-dom call `removeAttribute`/`getAttribute` on them. */
+const withDomAttributes = (dom: DomShim) => {
+	const doc = (
+		dom.container as {
+			ownerDocument: { createElement: (tag: string) => unknown };
+		}
+	).ownerDocument;
+	const baseCreate = doc.createElement.bind(doc);
+	doc.createElement = (tag: string) => {
+		const node = baseCreate(tag) as Record<string, unknown>;
+		node.removeAttribute = () => undefined;
+		node.getAttribute = () => null;
+		node.hasAttribute = () => false;
+		node.setAttribute = () => undefined;
+		return node;
+	};
+};
+
+const { ModelOptionRow, SessionRunSettingsSheet } = await import(
+	"./model-sheet"
+);
 
 const model = (id: string, label: string): ModelEntry => ({
 	selector: `anthropic/${id}`,
@@ -186,6 +227,11 @@ const draw = (over: Partial<Parameters<typeof SessionRunSettingsSheet>[0]>) =>
 			...over,
 		}),
 	);
+
+beforeEach(() => {
+	ledger.recents = [];
+	ledger.remembered.length = 0;
+});
 
 describe("the session's run-settings sheet (issue #325)", () => {
 	it("is one sheet: the current values, the effort rungs, then the model list (D1)", () => {
@@ -288,6 +334,62 @@ describe("the session's run-settings sheet (issue #325)", () => {
 		expect(draw({ models: [] })).toContain("No models available");
 	});
 
+	it("does not repeat loading/empty footer copy under a locked model section (design D3)", () => {
+		const locked = {
+			kind: "locked" as const,
+			lock: {
+				reason: "Resume this session to change the model",
+				value: "Opus 5",
+			},
+		};
+		const loading = draw({ models: [], loading: true, model: locked });
+		expect(loading).toContain("Resume this session to change the model");
+		expect(loading).not.toContain("Loading…");
+		const empty = draw({ models: [], model: locked });
+		expect(empty).toContain("Resume this session to change the model");
+		expect(empty).not.toContain("No models available");
+	});
+
+	it("renders provider-grouped browse with grounded sticky headers and no MODEL eyebrow", () => {
+		const sectionsHtml = draw({});
+		expect(sectionsHtml).toContain('data-sticky="true"');
+		expect(sectionsHtml).toContain('data-pinned-top-fade="false"');
+		expect(sectionsHtml).not.toContain("<h3>Model</h3>");
+		expect(sectionsHtml).toContain("<h3>Effort</h3>");
+		/* Each provider heading carries its slug and its count. */
+		expect(sectionsHtml).toContain(
+			"<div><span>anthropic</span><span>2</span></div>",
+		);
+	});
+
+	it("shows route subtitles in Recents but not under a provider heading, and paints model.name", () => {
+		ledger.recents = [
+			{ selector: "anthropic/claude-opus-5", count: 2, lastUsedAt: Date.now() },
+		];
+		const html = draw({
+			models: [
+				{
+					...model("claude-opus-5", "anthropic/claude-opus-5"),
+					name: "Opus 5",
+				},
+				{
+					...model("claude-haiku-4-5", "anthropic/claude-haiku-4-5"),
+					name: "Haiku 4.5",
+				},
+			],
+		});
+		/* `name` is the human display string; `label` (raw selector on reseller
+		 *  rows) must never be painted as primary or spoken as the name. */
+		expect(html).not.toContain('aria-label="anthropic/');
+		expect(html).toContain('aria-label="Opus 5, anthropic"');
+		expect(html).toContain("<span>Opus 5</span>");
+		expect(html).toContain("<span>anthropic</span>");
+		expect(html).toContain("<div><span>Recents</span><span>1</span></div>");
+		/* Provider-section row: no route in aria-label (header names provider). */
+		expect(html).toContain('aria-label="Haiku 4.5"');
+		expect(html).toContain("<span>Haiku 4.5</span>");
+	});
+
 	it("offers Retry when an ended chat's stored catalogue could not be read (PR #350)", () => {
 		const html = draw({ models: [], failed: true, onRetry: () => undefined });
 		expect(html).toContain(`data-testid="${CONTROL.sessionModelsRetry}"`);
@@ -329,5 +431,131 @@ describe("the session sheet records picks in the frecency ledger", () => {
 		expect(ledger.remembered).toEqual(["anthropic/opus-alias"]);
 		expect(onPickModel).toHaveBeenCalledTimes(1);
 		expect(onPickModel.mock.calls[0]?.[0]).toBe(aliased);
+	});
+
+	it("closes in the same press on both a model row and an effort rung", () => {
+		const onClose = vi.fn();
+		const onPickModel = vi.fn();
+		const onPickEffort = vi.fn();
+		draw({ onClose, onPickModel, onPickEffort });
+
+		presses.get(modelOptionId("claude-opus-5"))?.();
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(onPickModel).toHaveBeenCalledTimes(1);
+		expect(onPickModel).toHaveBeenCalledWith(MODELS[0]);
+		expect(onPickEffort).not.toHaveBeenCalled();
+
+		presses.get(effortRungId("low"))?.();
+		expect(onClose).toHaveBeenCalledTimes(2);
+		expect(onPickEffort).toHaveBeenCalledTimes(1);
+		expect(onPickEffort).toHaveBeenCalledWith("low");
+		expect(onPickModel).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the pre-pick rung selected through exit and refreshes on reopen (D2)", async () => {
+		const onPickEffort = vi.fn();
+		let setVisible: (next: boolean) => void = () => undefined;
+		function Host() {
+			const [visible, setVisibleState] = useState(true);
+			const [chosen, setChosen] = useState("high");
+			setVisible = setVisibleState;
+			return createElement(SessionRunSettingsSheet, {
+				visible,
+				onClose: () => setVisibleState(false),
+				models: MODELS,
+				selectedModel: "anthropic/claude-opus-5",
+				selectedEffort: chosen,
+				model: { kind: "list" },
+				effort: { kind: "ladder", rungs: ["low", "medium", "high"] },
+				summary: "Opus 5 · High",
+				error: null,
+				onPickModel: () => undefined,
+				onPickEffort: (rung: string) => {
+					onPickEffort(rung);
+					/* Optimistic state moves in the same press that closes, as on
+					 * the session screen; `selectedEffort` flips High → Low at once. */
+					setChosen(rung);
+				},
+			});
+		}
+		const dom = installDomShim();
+		withDomAttributes(dom);
+		const root = createRoot(dom.container as Element);
+		try {
+			await act(async () => root.render(createElement(Host)));
+			expect(checkedRungs.get(effortRungId("high"))).toBe(true);
+			expect(checkedRungs.get(effortRungId("low"))).toBe(false);
+
+			await act(async () => {
+				presses.get(effortRungId("low"))?.();
+			});
+			expect(onPickEffort).toHaveBeenCalledTimes(1);
+			expect(onPickEffort).toHaveBeenCalledWith("low");
+			/* Exit window: `Sheet` was handed `visible={false}` while its body is
+			 * still mounted, and the checkmark has NOT jumped to Low. */
+			expect(checkedRungs.get(effortRungId("high"))).toBe(true);
+			expect(checkedRungs.get(effortRungId("low"))).toBe(false);
+
+			await act(async () => setVisible(true));
+			expect(checkedRungs.get(effortRungId("low"))).toBe(true);
+			expect(checkedRungs.get(effortRungId("high"))).toBe(false);
+		} finally {
+			await act(async () => root.unmount());
+			dom.dispose();
+		}
+	});
+});
+
+describe("ModelOptionRow labels and route subtitle", () => {
+	const reseller: ModelEntry = {
+		selector: "openrouter/moonshotai/kimi-k3.2-flash",
+		provider: "openrouter",
+		model_id: "moonshotai/kimi-k3.2-flash",
+		/* `name` is the human display string; `label` is the parity selector on
+		 *  reseller rows (contract.md §3.9). */
+		name: "Kimi K3.2 Flash",
+		label: "openrouter/moonshotai/kimi-k3.2-flash",
+		connected: true,
+	};
+	const drawRow = (over: Partial<Parameters<typeof ModelOptionRow>[0]> = {}) =>
+		renderToStaticMarkup(
+			createElement(ModelOptionRow, {
+				model: reseller,
+				selected: false,
+				onPress: () => undefined,
+				...over,
+			}),
+		);
+
+	it("renders model.name, never the reseller parity label, and no provider when showRoute is off", () => {
+		const html = drawRow();
+		expect(html).toContain('aria-label="Kimi K3.2 Flash"');
+		expect(html).toContain("<span>Kimi K3.2 Flash</span>");
+		expect(html).not.toContain("openrouter/moonshotai/kimi-k3.2-flash");
+		expect(html).not.toContain("<span>openrouter</span>");
+	});
+
+	it("leads with the provider route in subtitle and accessible name when showRoute is on", () => {
+		const html = drawRow({ showRoute: true });
+		expect(html).toContain('aria-label="Kimi K3.2 Flash, openrouter"');
+		expect(html).toContain("<span>openrouter</span>");
+	});
+
+	it("orders accessible context as name, route, not connected, badge", () => {
+		const html = drawRow({
+			model: { ...reseller, connected: false },
+			showRoute: true,
+			badge: "Default",
+		});
+		expect(html).toContain(
+			'aria-label="Kimi K3.2 Flash, openrouter, not connected, Default"',
+		);
+		expect(html).toContain("disabled");
+	});
+
+	it("falls back to model_id only when name is empty", () => {
+		const html = drawRow({ model: { ...reseller, name: "" } });
+		expect(html).toContain(`<span>${reseller.model_id}</span>`);
+		expect(html).toContain(`aria-label="${reseller.model_id}"`);
 	});
 });
