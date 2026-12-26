@@ -1024,6 +1024,10 @@ function Session() {
 		editor: composer.draftReady
 			? (provisional.coordinator ?? runSettingsToken)
 			: null,
+		// The private editor becomes ready with its restored baseline. A shared
+		// coordinator can still receive optional recovery after that point.
+		draftEdited:
+			provisional.coordinator?.hasDraftEdits() ?? composer.draftReady,
 		draft: composer.draft,
 		imageCount: composer.images.length,
 		voicePhase: composer.voice.phase,

@@ -1184,6 +1184,7 @@ export default function Home({
 			!heldQueue &&
 			!startup.snapshot.saving?.length,
 		editor: startup.coordinator,
+		draftEdited: startup.coordinator?.hasDraftEdits() === true,
 		draft,
 		imageCount: images.length,
 		voicePhase: voice.phase,

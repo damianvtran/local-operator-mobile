@@ -58,9 +58,14 @@ afterEach(async () => {
 	expect(listeners.size).toBe(0);
 });
 
-it.each(["typing", "attachment"])(
-	"Home %s overlaps a held standby with real HTTP Start",
-	async (kind) => {
+it.each([
+	["typing", false],
+	["attachment", false],
+	["typing", true],
+	["attachment", true],
+] as const)(
+	"Home %s overlaps a held standby with real HTTP Start (late recovery: %s)",
+	async (kind, recover) => {
 		const calls: { path: string; method?: string; body: unknown }[] = [];
 		const arrivals: number[] = [];
 		const hinted = Promise.withResolvers<void>();
@@ -123,6 +128,7 @@ it.each(["typing", "attachment"])(
 					capabilities: supported,
 					eligible: phase === "draft",
 					editor: owner,
+					draftEdited: owner.hasDraftEdits(),
 					draft: draft.text,
 					imageCount: draft.images.length,
 					voicePhase: "idle",
@@ -131,13 +137,34 @@ it.each(["typing", "attachment"])(
 			}
 			await act(async () => root.render(createElement(Home)));
 			expect(paint).toBeUndefined();
+			// Optional recovery may complete after the very same editor mounted.
+			// Restore the other content type so a real edit must still earn the hint.
+			if (recover)
+				await act(async () => {
+					expect(
+						await owner.restoreDraft(
+							{
+								text: kind === "attachment" ? "restored" : "",
+								images:
+									kind === "typing"
+										? [{ mime_type: "image/png", data_b64: "Yg==" }]
+										: [],
+							},
+							() => {},
+						),
+					).toBe(true);
+				});
+			expect(owner.hasDraftEdits()).toBe(false);
+			expect(paint).toBeUndefined();
+			expect(resolveAuth).not.toHaveBeenCalled();
 			const images =
 				kind === "attachment"
 					? [{ mime_type: "image/png", data_b64: "YQ==" }]
-					: [];
-			const text = kind === "typing" ? "予定 📝" : "";
+					: owner.snapshot().draft.images;
+			const text = kind === "typing" ? "予定 📝" : owner.snapshot().draft.text;
 			const edit = performance.now();
 			await act(async () => owner.edit(text, images));
+			expect(owner.hasDraftEdits()).toBe(true);
 			expect(paint).toBeDefined();
 			paint?.(0);
 			expect(resolveAuth).not.toHaveBeenCalled();
@@ -192,6 +219,7 @@ const render = (
 				client,
 				eligible,
 				editor: client,
+				draftEdited: true,
 				draft:
 					typeof composing === "string" ? composing : composing ? "input" : "",
 				imageCount: 0,

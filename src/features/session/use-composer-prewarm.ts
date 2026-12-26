@@ -65,6 +65,7 @@ export function useComposerPrewarm({
 	capabilities,
 	eligible,
 	editor,
+	draftEdited,
 	draft,
 	imageCount,
 	voicePhase,
@@ -74,6 +75,9 @@ export function useComposerPrewarm({
 	eligible: boolean;
 	/** A stable local identity; null while the draft is being restored. */
 	editor: object | null;
+	/** Recovery can publish text or images on an already mounted coordinator.
+	 * Only a reader edit licenses those changes; recording is independent. */
+	draftEdited: boolean;
 	draft: string;
 	imageCount: number;
 	voicePhase: DictationPhase;
@@ -113,14 +117,22 @@ export function useComposerPrewarm({
 		}
 		if (pending.current || !enabled || !client || !authorization || !editor)
 			return;
-		if (
-			!(recording && !before.recording) &&
-			imageCount <= before.imageCount &&
-			(draft === before.draft || !draft.trim())
-		)
-			return;
+		const contentEdit =
+			draftEdited &&
+			(imageCount > before.imageCount ||
+				(draft !== before.draft && draft.trim() !== ""));
+		if (!contentEdit && !(recording && !before.recording)) return;
 		if (AppState.currentState !== "active") return;
 		pending.current = new AbortController();
 		schedule(client, pending.current.signal);
-	}, [editor, client, enabled, authorization, draft, imageCount, recording]);
+	}, [
+		editor,
+		client,
+		enabled,
+		authorization,
+		draftEdited,
+		draft,
+		imageCount,
+		recording,
+	]);
 }

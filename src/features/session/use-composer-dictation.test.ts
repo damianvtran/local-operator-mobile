@@ -190,6 +190,7 @@ function Host({
 			!streaming &&
 			!composer.sending,
 		editor: client,
+		draftEdited: composer.draftReady,
 		draft: composer.draft,
 		imageCount: composer.images.length,
 		voicePhase: composer.voice.phase,
@@ -292,6 +293,7 @@ it.each(["Home", "ended", "live"])(
 				capabilities,
 				eligible: true,
 				editor: client,
+				draftEdited: false,
 				draft: "",
 				imageCount: 0,
 				voicePhase: voice.phase,
