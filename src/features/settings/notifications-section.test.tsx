@@ -41,6 +41,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 		select({ route: null }),
 	useListState: (select: (s: object) => unknown) =>
 		select({ lastFrameAt: null }),
+	useLocaleFrame: () => null,
 }));
 vi.mock("@/notifications/native", () => ({
 	readAvailability: async () => "granted",

@@ -1,6 +1,7 @@
 import { memo, useRef } from "react";
 import { Pressable, Text, View } from "react-native";
 
+import { useLocaleFrame } from "@/features/auth/connection-provider";
 import { TranscriptImage } from "@/features/session/components/transcript-image";
 import { UserMessageClamp } from "@/features/session/components/user-message-clamp";
 import type { ImageLoader } from "@/features/session/image-cache";
@@ -68,6 +69,9 @@ const PendingEchoRowImpl = ({
 	/** Where the row is drawn; picks the failure caption (`pendingEchoCaption`). */
 	surface?: "session" | "startup";
 }) => {
+	/* pendingEchoCaption() and t() below read the live catalogue without
+	 * subscribing: the locale frame repaints this memoised echo row. */
+	useLocaleFrame();
 	const caption = pendingEchoCaption(echo, streaming, surface);
 	/* Seeded DURING render, before `TranscriptImage`'s lazy initialiser peeks:
 	 *  an effect would run after that first frame and show the skeleton once.

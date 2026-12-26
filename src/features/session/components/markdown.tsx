@@ -25,6 +25,7 @@ import {
 	View,
 } from "react-native";
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
+import { useLocaleFrame } from "@/features/auth/connection-provider";
 import { askIdSegments } from "@/features/session/ask-chip";
 import { askChipsDrawn } from "@/features/session/ask-chip-host";
 import { useChecklistItem } from "@/features/session/checklist";
@@ -1353,6 +1354,9 @@ function TaskItem({
 	text: string;
 	indent: number;
 }) {
+	/* Checklist status words below come from t(): subscribe here rather than
+	 * invalidating Markdown's parsed-block memos or BlockBody's row memo. */
+	useLocaleFrame();
 	const { checked, toggle, failed, retrying } = useChecklistItem(task);
 	const { enter } = useTextSelection();
 	const [focused, setFocused] = useState(false);

@@ -125,7 +125,7 @@ describe("runBackgroundClear", () => {
 		["iOS", iosTaskPayload],
 		["Android", androidTaskPayload],
 	])(
-		"reads a %s attention wake and dismisses only read banners",
+		"reads a %s attention wake for the Bridge badge without touching computer banners",
 		async (_os, wrap) => {
 			const scope = scopeOf({
 				total: 1,
@@ -134,18 +134,27 @@ describe("runBackgroundClear", () => {
 					["t-unread", 1],
 				]),
 			});
-			const deps = depsOf(scope, [
+			const presented = vi.fn(async () => [
 				completionBanner("a", "cmp-1"),
 				completionBanner("b", "cmp-other"),
 				bridgeBanner("c", "t-read"),
 				bridgeBanner("d", "t-unread"),
 			]);
+			const deps = {
+				...depsOf(scope, []),
+				presented,
+			};
 			const result = await runBackgroundClear(wrap(attention(0)), deps);
 			expect(result).toBe(BackgroundResult.NewData);
 			expect(scope.reads).toBe(1);
-			// cmp-1 reported 0 → its banner goes; cmp-other's stays; the relay path
-			// never infers a Bridge receipt from the tenant count.
-			expect(deps.dismissed).toEqual(["a"]);
+			// Updated behavior: `runBackgroundClear` no longer dismisses computer
+			// banners on `attention.count === 0`. `count` is the attention-store
+			// aggregate, which can clear an unread session's banner or miss a session
+			// read on desktop while others stay unread. Computer banners now belong
+			// to `reconcileSessionBanners` alone, so this path neither reads the tray
+			// nor races its dismissals; Bridge banners also stay untouched here.
+			expect(presented).not.toHaveBeenCalled();
+			expect(deps.dismissed).toEqual([]);
 		},
 	);
 
@@ -263,23 +272,24 @@ describe("runBackgroundClear", () => {
 		).resolves.toBe(BackgroundResult.Failed);
 	});
 
-	it("a dismiss failure (already swiped) does not stop the others", async () => {
+	it("never dismisses computer banners itself even at count 0 (owned by reconciler)", async () => {
+		// Replaces the old `count === 0` dismiss-failure test: dismiss failure
+		// isolation per banner is now tested in `session-banner-reconcile.test.ts`,
+		// and `runBackgroundClear` must leave `deps.dismiss` uncalled so the two
+		// paths never double-dismiss.
 		const scope = scopeOf({ total: 0, byTenant: new Map() });
-		const dismissed: string[] = [];
+		const dismiss = vi.fn(async () => undefined);
 		const result = await runBackgroundClear(iosTaskPayload(attention(0)), {
 			scope: async () => scope,
 			presented: async () => [
 				completionBanner("a", "cmp-1"),
 				completionBanner("b", "cmp-1"),
 			],
-			async dismiss(id) {
-				if (id === "a") throw new Error("gone");
-				dismissed.push(id);
-			},
+			dismiss,
 			badgeSettled: async () => undefined,
 		});
 		expect(result).toBe(BackgroundResult.NewData);
-		expect(dismissed).toEqual(["b"]);
+		expect(dismiss).not.toHaveBeenCalled();
 	});
 });
 
@@ -293,7 +303,10 @@ describe("readNotificationIds", () => {
 		).toEqual([]);
 	});
 
-	it("matches a digest banner by computer too", () => {
+	it("no longer matches digest or completion banners from attention.count alone", () => {
+		// Updated behavior: digest banners are dismissed by the reconciler only
+		// when the authoritative list `unread` block proves `count === 0` and
+		// non-degraded, never on `attention.count === 0` by computer.
 		expect(
 			readNotificationIds(
 				[
@@ -304,7 +317,7 @@ describe("readNotificationIds", () => {
 				],
 				{ computer: "cmp-1", count: 0 },
 			),
-		).toEqual(["d"]);
+		).toEqual([]);
 	});
 });
 

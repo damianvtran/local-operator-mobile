@@ -1,0 +1,16 @@
+{
+	"mobile.inline_reply.pending": "الردود · {count}",
+	"mobile.inline_reply.previous": "بطاقة الرد السابقة",
+	"mobile.inline_reply.next": "بطاقة الرد التالية",
+	"mobile.inline_reply.close": "رجوع إلى مسودتي",
+	"mobile.inline_reply.reviewing": "الرد على {title}",
+	"mobile.inline_reply.review": "مراجعة الإجابات",
+	"mobile.inline_reply.add_text": "إضافة إجابة",
+	"mobile.inline_reply.edit_text": "تعديل الإجابة",
+	"mobile.inline_reply.optional": "اختياري",
+	"mobile.inline_reply.desktop": "على سطح المكتب فقط",
+	"mobile.inline_reply.multi": "اختيار أي عدد",
+	"mobile.inline_reply.single": "اختيار واحد",
+	"mobile.inline_reply.staged": "تعديل قبل الإرسال",
+	"mobile.inline_reply.blocked": "أجب أولًا عن الطلب المعلّق."
+}

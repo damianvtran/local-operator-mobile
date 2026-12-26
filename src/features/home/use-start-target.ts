@@ -5,7 +5,6 @@ import { type ForComputer, heldOn } from "@/features/home/home-defaults";
 import {
 	type IdentityRoster,
 	identityRoster,
-	noteStartTargetSupport,
 	pushRecent,
 	recentsFrom,
 	recentsKey,
@@ -49,14 +48,6 @@ export function useStartTarget(input: {
 	const support: StartTargetSupport | null =
 		liveFrameAt !== null ? shown : null;
 	const offered = startTargetsOffered(shown);
-
-	/* Publish the LIVE licence to the start gate (`gatedStart`), which is the
-	 *  one path a start body leaves by — including a restored record replayed
-	 *  before this screen renders. */
-	useEffect(() => {
-		if (client === null) return;
-		noteStartTargetSupport(client, support);
-	}, [client, support]);
 
 	/** The reader's pick on a computer; `null` before any pick in this mount.
 	 *  Tagged so a pick on computer A reads as nothing on B in the very render

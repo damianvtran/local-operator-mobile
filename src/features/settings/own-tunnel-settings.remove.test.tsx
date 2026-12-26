@@ -14,6 +14,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 		savedTunnel: { baseUrl: "https://example.invalid:37395", password: null },
 		removeCustomRoute: host.removeCustomRoute,
 	}),
+	useLocaleFrame: () => null,
 }));
 vi.mock("@/features/auth/tunnel-test", () => ({ runTunnelTest: vi.fn() }));
 vi.mock("@/lib/haptics", () => ({ haptic: vi.fn() }));

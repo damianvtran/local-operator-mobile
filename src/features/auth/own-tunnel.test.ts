@@ -81,6 +81,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 			host.connected.push(input);
 		},
 	}),
+	useLocaleFrame: () => null,
 }));
 const flatten = (children: unknown): string =>
 	Array.isArray(children)

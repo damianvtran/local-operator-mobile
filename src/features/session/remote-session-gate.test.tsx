@@ -30,6 +30,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 		selector(host.state),
 	useConnectionState: (selector: (state: typeof host.state) => unknown) =>
 		selector(host.state),
+	useLocaleFrame: () => null,
 }));
 vi.mock("react-native", () => ({
 	Platform: host.platform,

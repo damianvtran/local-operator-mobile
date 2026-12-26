@@ -1,0 +1,6 @@
+{
+	"mobile.oauth.received": "로그인 응답을 받았어요. 앱으로 돌아가세요.",
+	"mobile.oauth.return": "Local Operator 앱으로 돌아가기",
+	"mobile.oauth.invalid": "이 로그인 요청은 수락되지 않았어요.",
+	"mobile.oauth.failed": "로그인을 완료하지 못했어요. 다시 시도해 주세요."
+}

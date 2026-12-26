@@ -29,6 +29,7 @@ import {
 	libraryListRequest,
 	previewKind,
 	promptImage,
+	readPromptImage,
 	saveAssetMetadata,
 	TAG_SAVE_FAILURE_COPY,
 	unsupportedReason,
@@ -64,6 +65,25 @@ const listing = (
 	scan: { sessions_total: 12, sessions_scanned: 12 },
 	librarian: null,
 	...extra,
+});
+
+it("does not downgrade a missing Library image to a caption-only send", async () => {
+	const client = {
+		libraryContent: async () => ({
+			status: 200,
+			mimeType: "image/png",
+			bytes: new Uint8Array(),
+		}),
+	};
+	await expect(readPromptImage(asset(), client)).rejects.toThrow();
+	await expect(
+		readPromptImage(asset(), {
+			libraryContent: async () => {
+				throw new Error("offline");
+			},
+		}),
+	).rejects.toThrow("offline");
+	expect(await readPromptImage(asset({ kind: "audio" }), client)).toBeNull();
 });
 
 describe("filters map to the relay's own keys", () => {

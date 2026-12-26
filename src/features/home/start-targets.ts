@@ -47,7 +47,7 @@ export type StartTarget = Readonly<{
 export type StartTargetSupport = Readonly<{
 	agent: boolean;
 	team: boolean;
-	receipts?: { effort: boolean };
+	receipts?: { effort: boolean; acceptStarting?: boolean };
 }>;
 
 /** The picker's search appears above the same row count as the model picker's
@@ -73,7 +73,12 @@ export const startTargetSupport = (
 		agent: flags?.agent === true,
 		team: flags?.team === true,
 		...(flags?.version === 1 && flags.durable_idempotency === true
-			? { receipts: { effort: flags.effort === true } }
+			? {
+					receipts: {
+						effort: flags.effort === true,
+						...(flags.accept_starting === true ? { acceptStarting: true } : {}),
+					},
+				}
 			: {}),
 	};
 };
@@ -439,15 +444,15 @@ const unlicensedRefusal = (
  * also REPLAYS a restored record on `resume()`, before any screen effect has run
  * — and a restored target is kept on purpose (it is the reader's choice, not an
  * invented value). So the last gate must sit where the bytes leave: the
- * coordinator's `start` dependency (`startup-runtime.ts`). The home publishes
+ * coordinator's `start` dependency (`startup-runtime.ts`). The provider binds
  * the live reading here per client; a client nobody has vouched for yet reads
  * as `null`, and a target sent through it is refused LOCALLY and visibly
  * (contract "PR 2": "fail locally and visibly rather than starting unbound").
  * Weak, so a retired client takes its entry with it.
  */
-const licences = new WeakMap<object, StartTargetSupport>();
+const licences = new WeakMap<object, () => StartTargetSupport | null>();
 export const canKeyStart = (client: object) =>
-	licences.get(client)?.receipts !== undefined;
+	licences.get(client)?.()?.receipts !== undefined;
 
 /** The painted label of each target the home has shown for a client, so a
  *  refusal names what the pill named (U4/D3) even for a restored record, which
@@ -474,10 +479,14 @@ export const noteStartTargetLabel = (
 /** Record what `client`'s relay licenses; `null` forgets it (no live frame). */
 export const noteStartTargetSupport = (
 	client: object,
-	support: StartTargetSupport | null,
+	support: StartTargetSupport | null | (() => StartTargetSupport | null),
 ): void => {
 	if (support === null) licences.delete(client);
-	else licences.set(client, support);
+	else
+		licences.set(
+			client,
+			typeof support === "function" ? support : () => support,
+		);
 };
 
 /**
@@ -497,6 +506,11 @@ export const gatedStart = async <T>(
 	selection: StartupRequest,
 	options?: { beforeDispatch: () => void; timeoutMs: number },
 ): Promise<T> => {
+	// This opt-in is a transport preference, not part of the immutable
+	// picker selection or the receipt fingerprint. Legacy relays reject it.
+	const early =
+		!!selection.create_request_id &&
+		licences.get(client)?.()?.receipts?.acceptStarting === true;
 	const target = targetFromSelection(selection);
 	const label =
 		target === null
@@ -506,12 +520,14 @@ export const gatedStart = async <T>(
 	// fetch. Recheck the *live* licence on both legs; never strip a saved key.
 	const beforeDispatch = () => {
 		options?.beforeDispatch();
-		const support = licences.get(client) ?? null;
+		const support = licences.get(client)?.() ?? null;
 		if (target && label !== undefined && !startTargetLicensed(target, support))
 			throw unlicensedRefusal(label, support);
 		if (
 			selection.create_request_id &&
-			(!support?.receipts || (selection.effort && !support.receipts.effort))
+			(!support?.receipts ||
+				(selection.effort && !support.receipts.effort) ||
+				(early && !support.receipts.acceptStarting))
 		) {
 			throw new RelayError(
 				"transport",
@@ -520,13 +536,43 @@ export const gatedStart = async <T>(
 			);
 		}
 	};
-	beforeDispatch();
+	let dispatched = false;
 	try {
-		return await client.startSession(selection, {
-			beforeDispatch,
-			timeoutMs: options?.timeoutMs,
-		});
+		beforeDispatch();
+		return await client.startSession(
+			early ? { ...selection, accept_starting: true } : selection,
+			{
+				beforeDispatch: () => {
+					try {
+						beforeDispatch();
+					} catch (error) {
+						if (!dispatched) throw error;
+						throw new RelayError(
+							"transport",
+							t("mobile.home.startup_queue.check_start"),
+							{ cause: error, retry: "never" },
+						);
+					}
+					dispatched = true;
+				},
+				timeoutMs: options?.timeoutMs,
+			},
+		);
 	} catch (failure) {
+		// A credential failure or local veto *before* fetch cannot have
+		// created a session. A second-leg veto after a physical request can
+		// no longer prove that; the coordinator also protects earlier tries.
+		if (
+			!dispatched &&
+			isRelayError(failure) &&
+			failure.envelope === "keep" &&
+			failure.status === undefined
+		)
+			throw new RelayError(
+				"rejected",
+				t("mobile.home.startup_queue.check_start"),
+				{ cause: failure, retry: "never" },
+			);
 		throw startTargetRefusal(failure, selection, label) ?? failure;
 	}
 };

@@ -8,6 +8,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { Capabilities, SubagentDetail } from "@/contracts";
+import { useLocaleFrame } from "@/features/auth/connection-provider";
 import { composerChipLabels } from "@/features/session/chip-labels";
 import { Composer } from "@/features/session/components/composer";
 import { SessionRunSettingsSheet } from "@/features/session/components/model-sheet";
@@ -122,6 +123,9 @@ export const SubagentPane = ({
 	 *  header is the detail's label, which the roster also carries but later). */
 	onDetail?: (detail: SubagentDetail | null) => void;
 }) => {
+	/* t() and chip/settings helpers read the live catalogue without
+	 * subscribing: the locale frame re-renders this pane and its copy memos. */
+	const language = useLocaleFrame();
 	const canvas = useTokenColor("canvas");
 	const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 	const { effectiveScale } = useTextScale();
@@ -337,6 +341,7 @@ export const SubagentPane = ({
 	const modelLabel =
 		(resumeState ? resumeModel : null) ??
 		(child.modelSelector || detail?.model_label || "");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a TRIGGER: `composerChipLabels` reads the locale live, so the memo must re-run
 	const chips = useMemo(
 		() =>
 			composerChipLabels({
@@ -349,8 +354,9 @@ export const SubagentPane = ({
 				effort: detail === null ? null : detail.effort || null,
 				connection: "connected",
 			}),
-		[modelLabel, detail],
+		[modelLabel, detail, language],
 	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a TRIGGER: `t()` and `sessionRunSettings` read the locale live
 	const runSettings = useMemo(() => {
 		const settings = sessionRunSettings({
 			chips,
@@ -371,7 +377,7 @@ export const SubagentPane = ({
 				},
 			},
 		};
-	}, [chips, child.effortRungs, resumeState, detail?.effort]);
+	}, [chips, child.effortRungs, resumeState, detail?.effort, language]);
 	const todos = useMemo(
 		() => projectTodos(detail?.todos ?? []),
 		[detail?.todos],
@@ -439,6 +445,7 @@ export const SubagentPane = ({
 	   it they changed on every tick. */
 	const resultText = detail?.result_text ?? "";
 	const resultAtEnd = view.state === "rows" && !view.live;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `language` is a TRIGGER: `t()` reads the locale live, so the memo must re-run
 	const result = useMemo(
 		() =>
 			resultText.length > 0 ? (
@@ -453,7 +460,7 @@ export const SubagentPane = ({
 					<Text className="text-body-sm text-ink">{resultText}</Text>
 				</View>
 			) : null,
-		[resultText, resultAtEnd],
+		[resultText, resultAtEnd, language],
 	);
 
 	const resumeHint = childResumeHint(child.state.note);

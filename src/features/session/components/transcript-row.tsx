@@ -8,6 +8,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
+import { useLocaleFrame } from "@/features/auth/connection-provider";
 import { ReportResponse } from "@/features/safety/report-response";
 import { AskResponseRow } from "@/features/session/components/ask-response-row";
 import {
@@ -340,6 +341,9 @@ const TranscriptRowBody = ({
 	onToggleReplyQuote,
 	condensed = false,
 }: TranscriptRowProps) => {
+	/* t() and label helpers below read the live catalogue without subscribing:
+	 * the locale frame repaints row copy (and ForkPoint) inside memo(TranscriptRow). */
+	useLocaleFrame();
 	const kind = classifyEntry(entry);
 	const imageContext = useMemo<MarkdownImageContext | undefined>(() => {
 		if (kind !== "assistant" || sessionId === undefined || cwd === undefined)

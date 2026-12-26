@@ -19,6 +19,7 @@ import {
 import { warmSync } from "@/state/warm-sync";
 import { useCustomSoundPrefetch } from "./use-custom-sound-prefetch";
 import { useNotificationCategories } from "./use-notification-categories";
+import { useSessionNotificationSync } from "./use-session-notification-sync";
 import { useSessionPushRegistration } from "./use-session-push-registration";
 
 export const useNotificationTapRouting = (): void => {
@@ -26,6 +27,9 @@ export const useNotificationTapRouting = (): void => {
 	// mints, and re-runs on `onPushRegistration` once it lands.
 	useSessionPushRegistration();
 	useCustomSoundPrefetch();
+	// Cross-device tray/list convergence on foreground `attention` wakes and on
+	// app-active / live-list resume (catches what a background push could not).
+	useSessionNotificationSync();
 	// iOS stack summaries (`categories.ts`): separate hook so a language change
 	// re-registers the categories without re-subscribing the listeners below.
 	useNotificationCategories();

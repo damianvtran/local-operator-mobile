@@ -162,6 +162,7 @@ vi.mock("@/features/auth/connection-provider", async () => {
 			discovering: host.discovering,
 			signInState: { kind: "idle" },
 		}),
+		useLocaleFrame: () => null,
 	};
 });
 

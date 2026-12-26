@@ -1,0 +1,16 @@
+{
+	"mobile.account_routing.disconnected": "اتصل بكمبيوتر لتغيير توجيه الحساب.",
+	"mobile.account_routing.error": "تعذّر تأكيد التغيير. تأكد من الاتصال ثم أعد التحميل لقراءة السياسة الحالية.",
+	"mobile.account_routing.load_error": "تعذّر تحميل توجيه الحساب. تأكد من الاتصال وأعد المحاولة.",
+	"mobile.account_routing.loading": "جارٍ تحميل توجيه الحساب…",
+	"mobile.account_routing.rejected": "لم يتم حفظ التغيير. تحقق من القيمة أو من إعدادات هذا الكمبيوتر ثم أعد المحاولة.",
+	"mobile.account_routing.reload": "إعادة تحميل السياسة",
+	"mobile.account_routing.retry": "إعادة المحاولة",
+	"mobile.account_routing.save": "حفظ السياسة",
+	"mobile.account_routing.saved": "تم الحفظ على هذا الكمبيوتر.",
+	"mobile.account_routing.saving": "جارٍ الحفظ…",
+	"mobile.account_routing.scope": "تسري التغييرات على هذا الكمبيوتر فقط.",
+	"mobile.account_routing.title": "توجيه الحساب",
+	"mobile.account_routing.unavailable": "إعدادات توجيه الحساب غير متاحة على هذا المرحّل. حدّث Local Operator على هذا الكمبيوتر.",
+	"mobile.account_routing.unsaved": "لم يتم الحفظ بعد."
+}

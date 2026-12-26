@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
+import { getStartupAuthorization } from "@/connection/startup-authorization";
 import type { ModelEntry, SessionProjection } from "@/contracts";
 import {
 	effortAfterModelChange,
 	effortOffer,
 } from "@/features/home/picker-model";
+import { OUTBOX_POLICY } from "@/features/session/outbox";
 import { isRelayError, type RelayEndpoints } from "@/relay";
 import { catalogueStore, readCatalogue } from "@/state/catalogue-store";
 
@@ -74,7 +76,10 @@ export async function applyStoredModel(
 		throw new Error("effort is not supported by the selected model");
 	assertCurrent();
 	if (resume) {
-		await client.resumeSession(sessionId);
+		await client.resumeSession(sessionId, {
+			beforeDispatch: assertCurrent,
+			timeoutMs: OUTBOX_POLICY.attemptTimeoutMs,
+		});
 		onResumed();
 	}
 	assertCurrent();
@@ -90,12 +95,19 @@ export async function applyStoredModel(
 	// and applies it at the next model call — PR #466 review round 1 measured
 	// 31–91 ms mid-turn, nothing blocked.
 	await markedRefusal(() =>
-		client.command(sessionId, {
-			op: "set_model",
-			provider: choice.model.provider,
-			model_id: choice.model.model_id,
-			...(choice.effort !== null ? { effort: choice.effort } : {}),
-		}),
+		client.command(
+			sessionId,
+			{
+				op: "set_model",
+				provider: choice.model.provider,
+				model_id: choice.model.model_id,
+				...(choice.effort !== null ? { effort: choice.effort } : {}),
+			},
+			{
+				beforeDispatch: assertCurrent,
+				timeoutMs: OUTBOX_POLICY.attemptTimeoutMs,
+			},
+		),
 	);
 	assertCurrent();
 }
@@ -212,14 +224,15 @@ export function useStoredModel(input: {
 	);
 	const live = useRef({ ended, enabled });
 	live.current = { ended, enabled };
-	const currentOwner = useRef<object | null>(owner);
+	const currentOwner = useRef(owner);
 	currentOwner.current = owner;
+	const mounted = useRef(true);
 	useEffect(() => {
-		currentOwner.current = owner;
+		mounted.current = true;
 		return () => {
-			if (currentOwner.current === owner) currentOwner.current = null;
+			mounted.current = false;
 		};
-	}, [owner]);
+	}, []);
 	const [choice, setChoice] = useState<{
 		owner: object;
 		value: StoredModelChoice;
@@ -451,76 +464,97 @@ export function useStoredModel(input: {
 		[owner],
 	);
 	const assertOwner = useCallback(() => {
-		if (!client || currentOwner.current !== owner)
+		if (!mounted.current || !client || currentOwner.current !== owner)
 			throw new Error("session route or ownership changed");
 		if (choiceRef.current && choiceRef.current.owner !== owner)
 			throw new Error("model selection unavailable after ownership changed");
 		return client;
 	}, [client, owner]);
-	const prepare = useCallback(async () => {
-		const endpoints = assertOwner();
-		const reopen = live.current.ended;
-		let woke = false;
-		try {
-			// Serialize newer intent behind the old ACK, then read the synchronous
-			// ref, not a render snapshot. Header Resume and Send share this barrier.
-			for (;;) {
-				const captured = pendingRef.current;
-				const existing = applying.current;
-				if (existing?.owner === owner) {
-					try {
-						await existing.promise;
-					} catch (error) {
-						assertOwner();
-						if (pendingRef.current === existing.choice) throw error;
-					}
-					assertOwner();
-					continue;
-				}
-				if (!captured) return;
-				const assertCurrent = () => {
-					assertOwner();
-					if (owner.ownership !== "local")
-						throw new Error("stored model selection requires local ownership");
-					if (pendingRef.current !== captured)
-						throw new Error("model selection changed during preparation");
-				};
-				const promise = applyStoredModel(
-					endpoints,
-					sessionId,
-					captured,
-					live.current.ended,
-					assertCurrent,
-					() => {
-						woke = true;
-					},
-				);
-				applying.current = { owner, choice: captured, promise };
-				try {
-					await promise;
-					if (pendingRef.current === captured) {
-						pendingRef.current = null;
-						choiceRef.current = null;
-						setChoice(null);
-						// The newest stored choice is now the runtime's: any earlier
-						// picker failure on this lane no longer applies (U2).
-						setSettingsError(null);
-					}
-				} catch (error) {
-					assertOwner();
-					if (pendingRef.current === captured) throw error;
-				} finally {
-					if (applying.current?.promise === promise) applying.current = null;
-				}
+	const prepare = useCallback(
+		async (ready?: Promise<boolean>) => {
+			const endpoints = assertOwner();
+			// The gesture has acquired this exact settings transaction. A screen
+			// unmount may not cancel it, nor can a new owner or login inherit it.
+			const auth = getStartupAuthorization();
+			const check = () => {
+				if (
+					getStartupAuthorization() !== auth ||
+					currentOwner.current !== owner
+				)
+					throw new Error("session route or ownership changed");
+			};
+			// A retained Retry acquires this lease at the press, before its durable
+			// identity check. No settings change is allowed until the check passes.
+			if (ready) {
+				if (!(await ready)) return;
+				check();
 			}
-		} finally {
-			// Synchronous after the last await, so no pick can slip between the
-			// loop's final read and this record of what the reopen left pending.
-			// Already live by now: the loop applied every pick up to its last read
-			// and later picks take the live lane, so there is nothing to hand off.
-			if (reopen && live.current.ended) armReopen(pendingRef.current, woke);
-		}
-	}, [assertOwner, sessionId, owner, armReopen]);
+			const reopen = live.current.ended;
+			let woke = false;
+			try {
+				// Serialize newer intent behind the old ACK, then read the synchronous
+				// ref, not a render snapshot. Header Resume and Send share this barrier.
+				for (;;) {
+					const captured = pendingRef.current;
+					const existing = applying.current;
+					if (existing?.owner === owner) {
+						try {
+							await existing.promise;
+						} catch (error) {
+							check();
+							if (pendingRef.current === existing.choice) throw error;
+						}
+						check();
+						continue;
+					}
+					if (!captured) return;
+					const assertCurrent = () => {
+						check();
+						if (owner.ownership !== "local")
+							throw new Error(
+								"stored model selection requires local ownership",
+							);
+						if (pendingRef.current !== captured)
+							throw new Error("model selection changed during preparation");
+					};
+					const promise = applyStoredModel(
+						endpoints,
+						sessionId,
+						captured,
+						live.current.ended,
+						assertCurrent,
+						() => {
+							woke = true;
+						},
+					);
+					applying.current = { owner, choice: captured, promise };
+					try {
+						await promise;
+						if (pendingRef.current === captured) {
+							pendingRef.current = null;
+							choiceRef.current = null;
+							setChoice(null);
+							// The newest stored choice is now the runtime's: any earlier
+							// picker failure on this lane no longer applies (U2).
+							setSettingsError(null);
+						}
+					} catch (error) {
+						check();
+						if (pendingRef.current === captured) throw error;
+					} finally {
+						if (applying.current?.promise === promise) applying.current = null;
+					}
+				}
+			} finally {
+				// Synchronous after the last await, so no pick can slip between the
+				// loop's final read and this record of what the reopen left pending.
+				// Already live by now: the loop applied every pick up to its last read
+				// and later picks take the live lane, so there is nothing to hand off.
+				if (reopen && live.current.ended) armReopen(pendingRef.current, woke);
+			}
+		},
+		[assertOwner, sessionId, owner, armReopen],
+	);
 	/* A picker change starts by retiring the previous failure (the reader acted
 	 * again) and records its own kind if it fails; the rejection still reaches
 	 * the caller, whose sheet handler only needs to stop it going unhandled. */

@@ -1,0 +1,11 @@
+{
+	"mobile.test_workspace.title": "Espaço de trabalho de teste",
+	"mobile.test_workspace.intro": "Use as duas senhas de teste fornecidas a você. Este espaço de trabalho hospedado usa apenas dados de exemplo. Não insira informações pessoais nem a senha da sua própria conta.",
+	"mobile.test_workspace.companion_password": "Senha de teste do computador",
+	"mobile.test_workspace.bridge_password": "Senha de teste do Team Bridge",
+	"mobile.test_workspace.connect": "Conectar ao computador de teste",
+	"mobile.test_workspace.enter": "Entrar no Team Bridge",
+	"mobile.test_workspace.exit": "Sair do espaço de trabalho de teste",
+	"mobile.test_workspace.ended": "O espaço de trabalho de teste foi encerrado. Verifique sua conexão e as duas senhas de teste e tente novamente.",
+	"mobile.test_workspace.reserved": "Use “Espaço de trabalho de teste” em vez de adicionar este endereço como computador."
+}

@@ -50,6 +50,10 @@ vi.mock("lucide-react-native", () => ({
 	ListChecks: () => null,
 }));
 vi.mock("@/ui/appearance", () => ({ useTokenColor: () => "currentColor" }));
+// The component subscribes to useLocaleFrame; static-markup tests pin one locale.
+vi.mock("@/features/auth/connection-provider", () => ({
+	useLocaleFrame: () => "en",
+}));
 vi.mock("@/ui/layout", () => ({ TOUCH_FLOOR: 44 }));
 const { ActivityCounts } = await import("./activity-counts");
 

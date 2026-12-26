@@ -37,7 +37,12 @@ import {
 	parsePayload,
 	safeParseJsonPayload,
 } from "../contracts";
-import { isRelayError, malformedFrameError, type RelayError } from "./errors";
+import {
+	isRelayError,
+	malformedFrameError,
+	type RelayError,
+	START_RECEIPT_SID,
+} from "./errors";
 import type { RelayHttpClient, RelayStreamResponse } from "./http";
 import {
 	checkInlineImages,
@@ -91,6 +96,7 @@ export interface TransferRequest {
 /** A creation key is transport identity, never an editable picker field. */
 export type StartupRequest = StartSessionRequest & {
 	create_request_id?: string;
+	accept_starting?: true;
 };
 export interface StartSessionRequest {
 	cwd?: string;
@@ -1276,10 +1282,12 @@ export class RelayEndpoints {
 	 *  a path asset against its denylist and the indexed set on every read. */
 	async libraryContent(
 		assetId: string,
+		timeoutMs?: number,
 	): Promise<{ status: number; mimeType: string | null; bytes: Uint8Array }> {
 		return this.http.bytes({
 			method: "GET",
 			path: `/api/library/assets/${encodeURIComponent(assetId)}/content`,
+			timeoutMs,
 		});
 	}
 
@@ -1812,10 +1820,11 @@ export class RelayEndpoints {
 
 	/** The new-session directory picker's data. `tmp` is the RESOLVED temp dir the
 	 *  start gate also compares against. */
-	async directories(): Promise<Payload<"directories">> {
+	async directories(timeoutMs?: number): Promise<Payload<"directories">> {
 		return this.http.json("directories", {
 			method: "GET",
 			path: "/api/directories",
+			timeoutMs,
 		});
 	}
 
@@ -1833,6 +1842,13 @@ export class RelayEndpoints {
 			beforeDispatch: options?.beforeDispatch,
 			timeoutMs: options?.timeoutMs,
 		});
+		if (
+			created.starting &&
+			(!request.create_request_id ||
+				!request.accept_starting ||
+				!START_RECEIPT_SID.test(created.session_id))
+		)
+			throw malformedFrameError("unsolicited starting receipt", null);
 		// The first photo can precede the list frame for this local session.
 		this.startedHere.add(created.session_id);
 		return created;

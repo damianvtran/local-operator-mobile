@@ -1,0 +1,16 @@
+{
+	"mobile.inline_reply.pending": "Відповіді · {count}",
+	"mobile.inline_reply.previous": "Попередня картка відповіді",
+	"mobile.inline_reply.next": "Наступна картка відповіді",
+	"mobile.inline_reply.close": "Назад до чернетки",
+	"mobile.inline_reply.reviewing": "Відповідь на {title}",
+	"mobile.inline_reply.review": "Переглянути відповіді",
+	"mobile.inline_reply.add_text": "Додати відповідь",
+	"mobile.inline_reply.edit_text": "Редагувати відповідь",
+	"mobile.inline_reply.optional": "Необов’язково",
+	"mobile.inline_reply.desktop": "Лише в застосунку для комп’ютера",
+	"mobile.inline_reply.multi": "Виберіть будь-які",
+	"mobile.inline_reply.single": "Виберіть один",
+	"mobile.inline_reply.staged": "Редагувати перед надсиланням",
+	"mobile.inline_reply.blocked": "Спершу дайте відповідь на запит, що очікує."
+}

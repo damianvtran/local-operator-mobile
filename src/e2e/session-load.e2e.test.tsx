@@ -47,6 +47,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 	configStore: { getState: () => ({}), subscribe: () => () => {} },
 	listStore: { getState: () => ({ liveFrameAt: null, capabilities: {} }) },
 	currentWarmScope: () => null,
+	useLocaleFrame: () => null,
 }));
 vi.mock("react-native", () => ({
 	AppState: {

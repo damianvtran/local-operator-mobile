@@ -876,6 +876,7 @@ export interface Capabilities {
 	session_start?: {
 		version?: number;
 		durable_idempotency?: boolean;
+		accept_starting?: boolean;
 		receipt_capacity?: number;
 		effort?: boolean;
 		/** local-operator #4367: license the `agent`/`team` start fields and

@@ -103,6 +103,10 @@ import {
 	writeStoredTunnelSession,
 } from "@/features/auth/tunnel-storage";
 import { routeInvalidSentence } from "@/features/auth/tunnel-verdict";
+import {
+	noteStartTargetSupport,
+	startTargetSupport,
+} from "@/features/home/start-targets";
 import { forgetAskDrafts } from "@/features/session/ask-drafts";
 import { reconnectDelay } from "@/features/session/connection-view";
 import { clearAuthorizationData } from "@/features/session/device-storage";
@@ -130,6 +134,11 @@ import { listDeltaDeclared } from "@/features/session/steer-journal-order";
 import { sessionStreamPool } from "@/features/session/stream-linger";
 import { pushComputerHandles, warmCache } from "@/features/session/warm-store";
 import { setLocaleSource, t } from "@/i18n";
+import {
+	loadNativeTrayPort,
+	reconcileRelaySessionBanners,
+} from "@/notifications/relay-session-reconcile";
+import { registerBackgroundSessionReconcile } from "@/notifications/session-banner-reconcile";
 import { sessionPushRouteKey } from "@/notifications/session-push-registration-state";
 import {
 	type ErrorSurface,
@@ -1936,6 +1945,17 @@ export const ConnectionProvider = ({
 			)
 				return;
 			const generation = listStore.getState().connectionGeneration;
+			// A submitted first send can outlive Home. Re-read the same live
+			// generation at dispatch, including after credential renewal.
+			noteStartTargetSupport(client, () => {
+				const list = listStore.getState();
+				return clientRef.current === client &&
+					admission.isCurrent() &&
+					generation === list.connectionGeneration &&
+					list.liveFrameAt !== null
+					? startTargetSupport(list.capabilities)
+					: null;
+			});
 			client.bindImageUploads((id, started) => {
 				const list = listStore.getState();
 				if (
@@ -1967,11 +1987,66 @@ export const ConnectionProvider = ({
 			unregisterWarmSync.current?.();
 			const cacheScope = warmScope;
 			const accountId = tokensRef.current?.account_id ?? null;
+			const isRouteLive = () =>
+				admission.isCurrent() &&
+				startupAuthorizationLifecycle.isCurrent(
+					admission.authorizationRevision,
+				) &&
+				clientRef.current === client &&
+				warmScope === cacheScope &&
+				(tokensRef.current?.account_id ?? null) === accountId;
+			// Computer `attention` wakes reconcile delivered banners against THIS
+			// route's fresh state using the already-admitted `client` — never a
+			// keystore/credential read of its own, and never gated on Team Bridge's
+			// scope. Guarded by the push `computer` handle binding FIRST so another
+			// computer's wake (or an unknown binding on a locked device) costs zero
+			// relay requests. Shares `unregisterWarmSync` so every route/sign-out
+			// teardown unregisters both, and the unregister only clears its own entry.
+			const unregisterSessionReconcile = registerBackgroundSessionReconcile(
+				async (push, signal) => {
+					if (signal.aborted || !isRouteLive()) return false;
+					const route = connectionStore.getState().route;
+					if (!route) return false;
+					let expectedComputer: string | null = null;
+					try {
+						expectedComputer = await pushComputerHandles.lookup({
+							accountId,
+							routeKey: sessionPushRouteKey(route),
+						});
+					} catch {
+						return false;
+					}
+					if (
+						expectedComputer === null ||
+						expectedComputer !== push.computer ||
+						signal.aborted ||
+						!isRouteLive()
+					) {
+						return false;
+					}
+					const tray = await loadNativeTrayPort();
+					if (tray === null || signal.aborted || !isRouteLive()) return false;
+					// Read-only reconcile: verdicts read this pass's single `client.sessions`
+					// snapshot locally. Never apply it to `listStore` — a digest-less REST
+					// frame would wipe SSE `lastDigest` (breaking `sessions_delta` fences)
+					// and overwrite newer SSE rows/counts in the background.
+					const result = await reconcileRelaySessionBanners(
+						client,
+						{
+							tray,
+							isCurrent: () => !signal.aborted && isRouteLive(),
+						},
+						{ signal, expectedComputer },
+					);
+					return result.dismissed.length > 0;
+				},
+			);
 			// Only an admitted route can prefetch. The authenticated handle resolver
 			// proves the selected relay owns the conversation; an opaque push computer
 			// handle is NOT a registry id. Route retirement aborts every prefetch.
+			let unregisterWarm: (() => void) | null = null;
 			if (cacheScope) {
-				unregisterWarmSync.current = warmSync.register(
+				unregisterWarm = warmSync.register(
 					relayWarmSyncScope({
 						client,
 						scope: cacheScope,
@@ -2001,17 +2076,14 @@ export const ConnectionProvider = ({
 								);
 							},
 						},
-						isActive: () =>
-							admission.isCurrent() &&
-							startupAuthorizationLifecycle.isCurrent(
-								admission.authorizationRevision,
-							) &&
-							clientRef.current === client &&
-							warmScope === cacheScope &&
-							(tokensRef.current?.account_id ?? null) === accountId,
+						isActive: isRouteLive,
 					}),
 				);
 			}
+			unregisterWarmSync.current = () => {
+				unregisterWarm?.();
+				unregisterSessionReconcile();
+			};
 			startStream(client, admission);
 			startConfig(client);
 			/* Startup authorization is admitted by the AUTHENTICATED ROUTE, not by the

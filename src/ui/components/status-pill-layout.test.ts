@@ -33,7 +33,20 @@ const SRC = join(process.cwd(), "src");
 const flat = (path: string) =>
 	readFileSync(join(SRC, path), "utf8").replace(/\s+/g, " ");
 
-const LOCALES = ["en", "es", "fr", "hi", "ru", "ur", "vi", "zh-CN"] as const;
+const LOCALES = [
+	"ar",
+	"en",
+	"es",
+	"fr",
+	"hi",
+	"ko",
+	"pt",
+	"ru",
+	"uk",
+	"ur",
+	"vi",
+	"zh-CN",
+] as const;
 const settingsCopy = (locale: string): Record<string, string> =>
 	JSON.parse(
 		readFileSync(

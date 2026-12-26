@@ -459,55 +459,62 @@ describe("stored session model intent through the real composer", () => {
 		expect(c().error).toBeNull();
 	});
 
-	it("loads without a runtime, picks without waking, and sends once after same-session resume/model/effort", async () => {
-		storedSettings = true;
-		const calls: { sessionId: string; body: Record<string, unknown> }[] = [];
-		const client = {
-			models: vi.fn(async () => ({ models: [model] })),
-			resumeSession: vi.fn(async (sessionId: string) => {
-				calls.push({ sessionId, body: { op: "resume" } });
-				return { ok: true, session_id: sessionId, pid: 42 };
-			}),
-			command: vi.fn(
-				async (sessionId: string, body: Record<string, unknown>) => {
-					calls.push({ sessionId, body });
-					return { ok: true, detail: "accepted" };
-				},
-			),
-		} as unknown as RelayEndpoints;
-		await mount(client, "keep this conversation", false, true);
-		expect(storedModel.models).toEqual([model]);
-		expect(client.models).toHaveBeenCalledTimes(1);
-		await act(async () => storedModel.pick(model, "high"));
-		expect(calls).toEqual([]);
-		expect(c().draft).toBe("keep this conversation");
-		const image: PromptImage = { data_b64: "aGVsbG8=", mime_type: "image/png" };
-		await act(async () => c().addImage(image));
-		await act(async () => {
-			const reopening = storedModel.resume();
-			c().send();
-			c().send();
-			await reopening;
-		});
-		await settle();
-		expect(calls.map((call) => call.body.op)).toEqual([
-			"resume",
-			"set_model",
-			"prompt",
-		]);
-		expect(calls.every((call) => call.sessionId === SID)).toBe(true);
-		expect(calls[1]?.body).toEqual({
-			op: "set_model",
-			provider: "example",
-			model_id: "model-a",
-			effort: "high",
-		});
-		expect(calls[2]?.body).toMatchObject({
-			text: "keep this conversation",
-			images: [image],
-		});
-		expect(c().error).toBeNull();
-	});
+	it.each([false, true])(
+		"resume/model/effort once (leave=%s)",
+		async (leave) => {
+			storedSettings = true;
+			const calls: { sessionId: string; body: Record<string, unknown> }[] = [];
+			const client = {
+				models: vi.fn(async () => ({ models: [model] })),
+				resumeSession: vi.fn(async (sessionId: string) => {
+					calls.push({ sessionId, body: { op: "resume" } });
+					return { ok: true, session_id: sessionId, pid: 42 };
+				}),
+				command: vi.fn(
+					async (sessionId: string, body: Record<string, unknown>) => {
+						calls.push({ sessionId, body });
+						return { ok: true, detail: "accepted" };
+					},
+				),
+			} as unknown as RelayEndpoints;
+			await mount(client, "keep this conversation", false, true);
+			expect(storedModel.models).toEqual([model]);
+			expect(client.models).toHaveBeenCalledTimes(1);
+			await act(async () => storedModel.pick(model, "high"));
+			expect(calls).toEqual([]);
+			expect(c().draft).toBe("keep this conversation");
+			const image: PromptImage = {
+				data_b64: "aGVsbG8=",
+				mime_type: "image/png",
+			};
+			await act(async () => c().addImage(image));
+			await act(async () => {
+				const reopening = leave ? undefined : storedModel.resume();
+				c().send();
+				c().send();
+				if (leave) root?.unmount();
+				await reopening;
+			});
+			await settle();
+			expect(calls.map((call) => call.body.op)).toEqual([
+				"resume",
+				"set_model",
+				"prompt",
+			]);
+			expect(calls.every((call) => call.sessionId === SID)).toBe(true);
+			expect(calls[1]?.body).toEqual({
+				op: "set_model",
+				provider: "example",
+				model_id: "model-a",
+				effort: "high",
+			});
+			expect(calls[2]?.body).toMatchObject({
+				text: "keep this conversation",
+				images: [image],
+			});
+			expect(c().error).toBeNull();
+		},
+	);
 
 	it("settings refusal admits no prompt and preserves draft, attachment and choice for retry", async () => {
 		storedSettings = true;
@@ -644,6 +651,28 @@ describe("stored session model intent through the real composer", () => {
 		// Retry path: Send is disabled behind the held instruction, so the
 		// sentence must not tell the reader to send again.
 		expectButtonNeutralSettingsSentence(c().error);
+	});
+
+	it("claims a retained Retry before the editor unmounts", async () => {
+		storedSettings = true;
+		const { client, open } = handClient();
+		await mount(client, "retry me", false);
+		await act(async () => c().send());
+		await settle();
+		await act(async () =>
+			open[0]?.reject(new RelayError("transport", "lost ack")),
+		);
+		await settle();
+		outbox.abandonAll();
+		await act(async () => {
+			c().retry();
+			root?.unmount();
+		});
+		await settle();
+		expect(open).toHaveLength(2);
+		expect(open[1]?.body).toEqual(open[0]?.body);
+		open[1]?.resolve({ ok: true, detail: "accepted" });
+		await settle();
 	});
 
 	it("a failed RESUME keeps the existing reopen-failure sentence", async () => {
@@ -1034,6 +1063,26 @@ describe("useComposer's remote slash refusal (PR #271 R1-1/U2)", () => {
 });
 
 describe("useComposer's pending echo", () => {
+	it("hands off a photo even if the visit ends before its first paint", async () => {
+		storedSettings = true;
+		const { client, open } = handClient();
+		const image = { mime_type: "image/png", data_b64: "Yg==" };
+		await mount(client, "with photo", false);
+		await act(async () => c().addImage(image));
+		await act(async () => {
+			c().send();
+			root?.unmount();
+		});
+		await settle();
+		expect(open).toHaveLength(1);
+		expect(open[0]?.body).toMatchObject({
+			text: "with photo",
+			images: [image],
+		});
+		open[0]?.resolve({ ok: true, detail: "prompt sent" });
+		await settle();
+		expect(outbox.entryFor(SID)).toBeNull();
+	});
 	it("moves the draft into the row, and the ack leaves an empty composer silent", async () => {
 		const { client, open } = handClient();
 		await mount(client, "use pnpm");

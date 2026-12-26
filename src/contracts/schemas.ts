@@ -563,13 +563,13 @@ export const pendingAskSchema = z.looseObject({
 
 /** `GET /api/asks`: every outstanding/recent ask across conversations, from the
  *  index — the one read the asks sheet uses (index-backed, no runtime needed).
- *  Rows carry `session_id` + `cwd`. No cap on the route today (core
- *  `asks/store.index_asks`: "NO CROSS-SESSION CAP, deliberately"), so
- *  `asks_truncated` is absent in practice — read when a daemon ever caps the
- *  route (the projection's own bound, carried onto the aggregate). It is what
- *  WILL drive the sheet's `truncated` state once a mock-relay ask scenario
- *  lands — an audit-arm follow-up that does not exist yet, so nothing drives
- *  that state today. */
+ *  Rows carry `session_id` + `cwd`. `asks_truncated` is optional because older
+ *  daemons omit it (core `asks/store.index_asks` has no cross-session cap and an
+ *  unflagged scan can still return a partial list after an I/O skip). Daemons
+ *  that publish scan completeness emit `asks_truncated: false` on a clean scan
+ *  and `true` alongside a partial `asks` array when truncated/skipped. The sheet
+ *  treats only `true` as `truncated`, while destructive consumers (`ask:` banner
+ *  dismissal) must fail closed unless `asks_truncated === false` is present. */
 export const asksResponseSchema = z.looseObject({
 	asks: z.array(pendingAskSchema),
 	asks_truncated: z.boolean().optional(),
@@ -1449,6 +1449,7 @@ export const sttSessionsCapabilitySchema = z.looseObject({
 export const sessionStartCapabilitySchema = z.looseObject({
 	version: z.number().int().optional(),
 	durable_idempotency: z.boolean().optional(),
+	accept_starting: z.boolean().optional(),
 	receipt_capacity: z.number().int().optional(),
 	effort: z.boolean().optional(),
 	/** `agent`/`team` (local-operator #4367): each licenses BOTH that optional
@@ -2167,13 +2168,21 @@ export const pinResponseSchema = z.looseObject({
 	pinned: z.boolean(),
 });
 
-export const startSessionResponseSchema = z.looseObject({
-	ok: z.literal(true),
-	pid: z.number().int(),
-	/** Minted before the spawn, so the child, this body and the first SSE frame
-	 *  all agree. */
-	session_id: nonEmpty,
-});
+/** The durable receipt can precede the runtime, never the SID. Only an
+ * explicit starting receipt can omit the pid of a ready process. */
+export const startSessionResponseSchema = z.union([
+	z.looseObject({
+		ok: z.literal(true),
+		pid: z.number().int(),
+		session_id: nonEmpty,
+		starting: z.literal(false).optional(),
+	}),
+	z.looseObject({
+		ok: z.literal(true),
+		starting: z.literal(true),
+		session_id: nonEmpty,
+	}),
+]);
 
 export const resumeSessionResponseSchema = z.looseObject({
 	ok: z.literal(true),
