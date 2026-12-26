@@ -1,3 +1,4 @@
+import type { NoParamKey } from "@/i18n";
 import { type CommandBody, isRelayError, type RelayEndpoints } from "@/relay";
 import { type AuthorityReason, evaluateAuthority } from "./authority";
 import {
@@ -13,13 +14,25 @@ import {
 	type HardwareKeyAdapter,
 	nativeHardwareKey,
 } from "./hardware";
-import { defaultPairingStorage, type PairingStorage } from "./storage";
+import { rekeyAfterRevocation } from "./pair-flow";
+import {
+	defaultPairingStorage,
+	defaultPendingPairStorage,
+	type PairingStorage,
+	type PendingPairStorage,
+} from "./storage";
 
 const CHALLENGE_HEX = /^[0-9a-f]{64}$/i;
 
+export const OPERATOR_AUTHORITY_REQUIRED_CODE = "operator_authority_required";
+export const OPERATOR_AUTHORITY_UNCONFIGURED_CODE =
+	"operator_authority_unconfigured";
+export const OPERATOR_DEVICE_REVOKED_CODE = "operator_device_revoked";
+export const OPERATOR_DEVICE_UNCONFIRMED_CODE = "operator_device_unconfirmed";
+
 export const AUTHORITY_REFUSAL_CODES = [
-	"operator_authority_required",
-	"operator_authority_unconfigured",
+	OPERATOR_AUTHORITY_REQUIRED_CODE,
+	OPERATOR_AUTHORITY_UNCONFIGURED_CODE,
 ] as const;
 
 export function isAuthorityRefusal(failure: unknown): boolean {
@@ -27,6 +40,65 @@ export function isAuthorityRefusal(failure: unknown): boolean {
 		isRelayError(failure) &&
 		failure.code !== undefined &&
 		(AUTHORITY_REFUSAL_CODES as readonly string[]).includes(failure.code)
+	);
+}
+
+/** A plain refusal that THIS phone's signature can remedy. An unconfigured host
+ * has no usable anchor (`verify.py` refuses every signature when `operator_spki`
+ * is None), so spending a challenge and a hardware signature on
+ * `operator_authority_unconfigured` can only fail a second time. */
+export function isSigningAuthorityRefusal(failure: unknown): boolean {
+	return (
+		isRelayError(failure) && failure.code === OPERATOR_AUTHORITY_REQUIRED_CODE
+	);
+}
+
+export function isOperatorDeviceRevoked(failure: unknown): boolean {
+	return isRelayError(failure) && failure.code === OPERATOR_DEVICE_REVOKED_CODE;
+}
+
+export function isOperatorDeviceUnconfirmed(failure: unknown): boolean {
+	return (
+		isRelayError(failure) && failure.code === OPERATOR_DEVICE_UNCONFIRMED_CODE
+	);
+}
+
+export interface ApprovalFailurePlan {
+	/** Localized key for a phone-side state; omit to show the relay's own sentence. */
+	copyKey?: NoParamKey;
+	/** Whether the card's Pair remedy applies (`operator_device_unconfirmed` and
+	 * `operator_authority_unconfigured` explicitly forbid a re-pair prompt). */
+	pairRemedy: boolean;
+}
+
+/** Pure presentation decision for `useComposer.answerApproval`, kept outside
+ * the hook because the RN renderer is not loadable in the Node test runner. */
+export function planApprovalFailure(failure: unknown): ApprovalFailurePlan {
+	if (failure instanceof AuthorityNotReadyError)
+		return {
+			copyKey: "mobile.operator_pairing.approval_not_ready",
+			pairRemedy: true,
+		};
+	if (isOperatorDeviceRevoked(failure))
+		return { copyKey: "mobile.operator_pairing.revoked", pairRemedy: true };
+	if (isOperatorDeviceUnconfirmed(failure))
+		return {
+			copyKey: "mobile.operator_pairing.device_unconfirmed",
+			pairRemedy: false,
+		};
+	if (isSigningAuthorityRefusal(failure))
+		return {
+			copyKey: "mobile.operator_pairing.approval_refused_signature",
+			pairRemedy: true,
+		};
+	return { pairRemedy: false };
+}
+
+function isUnusableKeyFailure(cause: unknown): boolean {
+	if (typeof cause !== "object" || cause === null || !("code" in cause))
+		return false;
+	return ["KEY_NOT_FOUND", "KEY_INVALIDATED", "HARDWARE_UNAVAILABLE"].includes(
+		String((cause as { code: unknown }).code),
 	);
 }
 
@@ -91,15 +163,24 @@ export async function signApprovalProof(input: {
 	if (!record.certificate || !record.operatorKeyId)
 		throw new AuthorityNotReadyError("incomplete");
 
-	const raw = await hardware.sign(
-		DEVICE_KEY_ALIAS,
-		signedMessageBytes({
-			action: "approve",
-			sessionId: input.sessionId,
-			requestId: input.requestId,
-			challenge: input.challenge,
-		}),
-	);
+	let raw: Awaited<ReturnType<HardwareKeyAdapter["sign"]>>;
+	try {
+		raw = await hardware.sign(
+			DEVICE_KEY_ALIAS,
+			signedMessageBytes({
+				action: "approve",
+				sessionId: input.sessionId,
+				requestId: input.requestId,
+				challenge: input.challenge,
+			}),
+		);
+	} catch (cause) {
+		// Hardware eviction/invalidation between getPublicKey and sign is the same
+		// operator remedy as a lost key: pair again, never a raw native error code.
+		if (isUnusableKeyFailure(cause))
+			throw new AuthorityNotReadyError("key-unavailable", { cause });
+		throw cause;
+	}
 	return {
 		operator_sig: bytesToHex(rawSignatureToDer(raw)),
 		operator_key_id: record.operatorKeyId,
@@ -124,6 +205,10 @@ export async function submitApprovalAnswer(input: {
 	requestId: string;
 	approved: boolean;
 	remember: boolean;
+	storage?: PairingStorage;
+	pendingStorage?: PendingPairStorage;
+	hardware?: HardwareKeyAdapter;
+	now?: () => number;
 	signProof?: typeof signApprovalProof;
 }): Promise<unknown> {
 	const plain = {
@@ -137,19 +222,50 @@ export async function submitApprovalAnswer(input: {
 	try {
 		return await input.endpoints.command(input.sessionId, plain);
 	} catch (failure) {
-		if (!isAuthorityRefusal(failure)) throw failure;
+		if (!isSigningAuthorityRefusal(failure)) throw failure;
 	}
 
 	const challenge = await input.endpoints.operatorChallenge(input.sessionId, {
 		action: "approve",
 		request_id: input.requestId,
 	});
+	if (
+		challenge.session_id !== input.sessionId ||
+		challenge.action !== "approve" ||
+		challenge.request_id !== input.requestId
+	)
+		throw new Error("operator challenge response names a different binding");
+
 	const signProof = input.signProof ?? signApprovalProof;
 	const proof = await signProof({
 		sessionId: input.sessionId,
 		requestId: input.requestId,
 		challenge: challenge.challenge,
+		storage: input.storage,
+		hardware: input.hardware,
+		now: input.now,
 	});
 	const body: CommandBody & OperatorProofFields = { ...plain, ...proof };
-	return input.endpoints.command(input.sessionId, body);
+	try {
+		return await input.endpoints.command(input.sessionId, body);
+	} catch (failure) {
+		if (isOperatorDeviceRevoked(failure)) {
+			// The relay's `_device_refusal` says the anchor or local list removed
+			// this phone. Its old certificate/key record cannot be reused on the
+			// same device id (`require_filing_shape` refuses a revoked id), so
+			// rekey now; rethrow the typed relay refusal so the UI keys on its
+			// code rather than a cleanup error.
+			try {
+				await rekeyAfterRevocation({
+					hardware: input.hardware ?? (await nativeHardwareKey()),
+					storage: input.storage ?? (await defaultPairingStorage()),
+					pendingStorage:
+						input.pendingStorage ?? (await defaultPendingPairStorage()),
+				});
+			} catch {
+				/* Stale metadata was cleared first; surface the relay refusal. */
+			}
+		}
+		throw failure;
+	}
 }

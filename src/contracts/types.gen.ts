@@ -2544,3 +2544,86 @@ export interface LibraryChatResponse {
 	 *  remove answers `false`, not an error). */
 	cleared: boolean;
 }
+
+/** `POST /api/sessions/{session_id}/operator/challenge` 200 body
+ *  (`local_operator/mobile/daemon.py`, `api_operator_challenge` return). */
+export interface OperatorChallengePayload {
+	challenge: string;
+	expires_s: number;
+	session_id: string;
+	/** The daemon also accepts `"answer"` for ask-answer challenges; card
+	 *  approvals use `"approve"`. */
+	action: "approve" | "loosen" | "answer";
+	request_id: string;
+}
+
+/** `GET /api/pair/{device_id}` body (`api_pair_status`). When `paired` is false
+ *  the daemon echoes the path segment verbatim as `device_id`, so `device_id`
+ *  is not restricted to 32 hex characters for an unpaired answer. */
+export interface PairingStatusPayload {
+	paired: boolean;
+	device_id: string;
+	certificate?: string;
+	operator_key_id?: string;
+	operator_spki?: string;
+	scope?: string[];
+	exp?: number;
+	name?: string;
+	authority_ready?: boolean;
+}
+
+/** `GET /api/pair/availability` body (`pair_requests.availability`). */
+export interface PairAvailabilityPayload {
+	available: boolean;
+	reason: string;
+}
+
+/** `POST /api/pair/request` claim (200) body (`pair_requests._claim`). */
+export interface PairClaimPayload {
+	nd: string;
+	computer_id_pub: string;
+	anchor?: {
+		key_id: string;
+		spki_fp: string;
+		statement_digest: string;
+	};
+	expires_at?: number;
+}
+
+/** `POST /api/pair/request` filing (201) record as the phone reads it
+ *  (`pair_requests.file_request` → `approvals.create_request`). */
+export interface PairRecordPayload {
+	approval_id: string;
+	request_id: string;
+	state: string;
+	expires_at?: number;
+	device?: { device_id?: string };
+	what?: {
+		pair_phone?: {
+			via?: { route?: string; account?: string; attested?: string };
+			computer_id_pub?: string;
+		};
+	};
+}
+
+/** `GET /api/pair/request/{request_id}` body (`pair_requests.request_status`). */
+export interface PairRequestStatusPayload {
+	state: string;
+	reason: string;
+	mode?: "confirm" | "code";
+	device_id?: string;
+	expires_at?: number;
+}
+
+/** `POST /api/pair/request/{request_id}/withdraw` 200 body
+ *  (`pair_requests.withdraw_request`). */
+export interface PairWithdrawPayload {
+	state: string;
+}
+
+/** Legacy `POST /api/pair` 200 body (`api_pair` code claim; not used by the
+ *  native terminal-free flow, declared so fixtures classify by schema). */
+export interface PairCodeClaimPayload {
+	ok: true;
+	device_id: string;
+}

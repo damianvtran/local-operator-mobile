@@ -254,4 +254,17 @@ describe("operator pairing relay routes", () => {
 			operator_cert: "payload.signature",
 		});
 	});
+
+	it("accepts an unpaired status whose device_id is not 32 hex characters", async () => {
+		// daemon.py's api_pair_status echoes any path segment when unpaired
+		// (`{"paired": false, "device_id": "zzzzzzzz"}` — fixture pair-status-bad-id).
+		const { client } = harness(() => ({
+			paired: false,
+			device_id: "zzzzzzzz",
+		}));
+		await expect(client.pairingStatus("zzzzzzzz")).resolves.toEqual({
+			paired: false,
+			device_id: "zzzzzzzz",
+		});
+	});
 });

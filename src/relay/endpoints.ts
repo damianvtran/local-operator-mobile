@@ -32,8 +32,17 @@ import { z } from "zod";
 import {
 	type ChecklistChange,
 	type commandOpSchema,
+	operatorChallengeSchema,
 	type Payload,
 	type PromptImage,
+	pairAvailabilitySchema,
+	pairClaimResponseSchema,
+	pairingStatusSchema,
+	type pairPlatformSchema,
+	pairRecordSchema,
+	pairRefusalSchema,
+	pairRequestStatusSchema,
+	pairWithdrawResponseSchema,
 	parsePayload,
 	safeParseJsonPayload,
 } from "../contracts";
@@ -54,74 +63,12 @@ import {
  *  module accepts is one the relay's own shape validation will accept. */
 export type CommandBody = z.input<typeof commandOpSchema>;
 
-const operatorChallengeSchema = z.looseObject({
-	challenge: z.string().regex(/^[0-9a-f]{64}$/i),
-	expires_s: z.number().int().nonnegative(),
-	session_id: z.string().min(1),
-	action: z.enum(["approve", "loosen"]),
-	request_id: z.string(),
-});
-
-const pairingStatusSchema = z.looseObject({
-	paired: z.boolean(),
-	device_id: z.string().regex(/^[0-9a-f]{32}$/i),
-	certificate: z.string().optional(),
-	operator_key_id: z.string().optional(),
-	operator_spki: z.string().optional(),
-	scope: z.array(z.string()).optional(),
-	exp: z.number().int().optional(),
-	name: z.string().optional(),
-	authority_ready: z.boolean().optional(),
-});
-
-export type OperatorChallenge = z.infer<typeof operatorChallengeSchema>;
-export type PairingStatus = z.infer<typeof pairingStatusSchema>;
-
-/** Terminal-free pairing (design v2 §2.2): availability → claim → reveal/file
- * → poll → certificate. Routes and shapes mirror the PWA's api.ts. */
-const pairAvailabilitySchema = z.looseObject({
-	available: z.boolean(),
-	reason: z.string(),
-});
-
-export type PairAvailability = z.infer<typeof pairAvailabilitySchema>;
-
-const pairClaimResponseSchema = z.looseObject({
-	nd: z.string().min(1),
-	computer_id_pub: z.string().min(1),
-	anchor: z.unknown().optional(),
-	expires_at: z.number().optional(),
-});
-
+export type OperatorChallenge = Payload<"operatorChallenge">;
+export type PairingStatus = Payload<"pairingStatus">;
+export type PairAvailability = Payload<"pairAvailability">;
 export type PairClaimResponse = z.infer<typeof pairClaimResponseSchema>;
-
-const pairRecordSchema = z.looseObject({
-	approval_id: z.string().min(1),
-	request_id: z.string().min(1),
-	state: z.string(),
-	expires_at: z.number().optional(),
-	device: z.looseObject({ device_id: z.string().optional() }).optional(),
-	what: z
-		.looseObject({
-			pair_phone: z
-				.looseObject({
-					via: z
-						.looseObject({
-							route: z.string().optional(),
-							account: z.string().optional(),
-							attested: z.string().optional(),
-						})
-						.optional(),
-					computer_id_pub: z.string().optional(),
-				})
-				.optional(),
-		})
-		.optional(),
-});
-
 export type PairRecord = z.infer<typeof pairRecordSchema>;
-
-export type PairPlatform = "ios" | "android" | "web";
+export type PairPlatform = z.infer<typeof pairPlatformSchema>;
 
 export interface PairFilingInput {
 	request_id: string;
@@ -131,14 +78,6 @@ export interface PairFilingInput {
 	name: string;
 	platform: PairPlatform;
 }
-
-const pairRefusalSchema = z.looseObject({
-	error: z.string().optional(),
-	code: z.string().optional(),
-	same_key: z.boolean().optional(),
-	request_id: z.string().optional(),
-	retry_after_s: z.number().optional(),
-});
 
 export interface PairFilingRefusal {
 	status: number;
@@ -153,17 +92,7 @@ export type PairFileResult =
 	| { ok: true; record: PairRecord }
 	| { ok: false; refusal: PairFilingRefusal };
 
-const pairRequestStatusSchema = z.looseObject({
-	state: z.string(),
-	reason: z.string(),
-	mode: z.enum(["confirm", "code"]).optional(),
-	device_id: z.string().optional(),
-	expires_at: z.number().optional(),
-});
-
 export type PairRequestStatus = z.infer<typeof pairRequestStatusSchema>;
-
-const pairWithdrawResponseSchema = z.looseObject({ state: z.string() });
 
 export type PairWithdrawResult =
 	| { ok: true; state: string }
@@ -180,8 +109,7 @@ function looseJsonObject(text: string): Record<string, unknown> | null {
 	}
 }
 
-/** Pairing routes predate the generated contract slice, so validate their JSON
- * locally at the same transport boundary instead of weakening it to `any`. */
+/** Validate a route's accepted JSON against its contract schema. */
 function parseRouteJson<S extends z.ZodType>(
 	schema: S,
 	text: string,

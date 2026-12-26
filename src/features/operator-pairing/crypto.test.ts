@@ -109,4 +109,13 @@ describe("device certificate fencing", () => {
 			/id does not match|invalid/,
 		);
 	});
+
+	it("rejects an upper-cased device_id that device_is_admitted would refuse", () => {
+		const [payload, signature] = CERTIFICATE.split(".");
+		const text = new TextDecoder()
+			.decode(base64UrlDecode(payload!))
+			.replace(DEVICE_ID, DEVICE_ID.toUpperCase());
+		const changed = `${base64UrlEncode(new TextEncoder().encode(text))}.${signature}`;
+		expect(() => parseDeviceCertificate(changed)).toThrow(/id does not match/);
+	});
 });

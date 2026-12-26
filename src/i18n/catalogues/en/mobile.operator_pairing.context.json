@@ -17,7 +17,7 @@
 	},
 	"mobile.operator_pairing.default_name": {
 		"role": "meta",
-		"note": "Fallback public device name when the reader leaves the name blank, and fallback name in the ready sentence. Refers to this phone."
+		"note": "Public label sent for this phone in a pairing request and fallback name in the ready sentence. Refers to this phone."
 	},
 	"mobile.operator_pairing.pair_phone": {
 		"role": "button",
@@ -206,5 +206,17 @@
 	"mobile.operator_pairing.no_relay_error": {
 		"role": "status",
 		"note": "Claim was attempted without a connected computer/relay."
+	},
+	"mobile.operator_pairing.approval_not_ready": {
+		"role": "help",
+		"note": "Shown on a pending approval card when this phone's local pairing, hardware key or device certificate is not ready to sign. A Pair button sits directly below it."
+	},
+	"mobile.operator_pairing.approval_refused_signature": {
+		"role": "help",
+		"note": "Shown on a pending approval card after the computer refused this phone's signed approval. Matches relay.pairing.refused_signature in the desktop web app."
+	},
+	"mobile.operator_pairing.device_unconfirmed": {
+		"role": "status",
+		"note": "Shown after the computer answers operator_device_unconfirmed (403): the certificate is valid but this computer has not confirmed the phone. Do NOT suggest pairing again and do not show a Pair button."
 	}
 }

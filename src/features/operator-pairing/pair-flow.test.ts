@@ -8,6 +8,7 @@ import {
 	NOW_MS,
 	OPERATOR_KEY_ID,
 	point,
+	readyRecord,
 } from "./__tests__/vectors";
 import { base64UrlEncode, bytesToHex, encodePoint, hexToBytes } from "./crypto";
 import type { HardwareKeyAdapter } from "./hardware";
@@ -17,11 +18,32 @@ import {
 	fileRequest,
 	type PairingEndpoints,
 	PairingRefusalError,
+	rekeyAfterRevocation,
 	sasFor,
 	withdrawRequest,
 } from "./pair-flow";
 import { sasCommit } from "./sas";
-import type { PendingPair, PendingPairStorage } from "./storage";
+import type {
+	PairingStorage,
+	PendingPair,
+	PendingPairStorage,
+} from "./storage";
+
+function memoryRecord(initial = readyRecord()) {
+	let saved: typeof initial | null = initial;
+	const storage: PairingStorage = {
+		async read() {
+			return saved;
+		},
+		async write(record) {
+			saved = record;
+		},
+		async clear() {
+			saved = null;
+		},
+	};
+	return { storage, current: () => saved };
+}
 
 const REQUEST_ID_PATTERN = /^req_[0-9a-hjkmnp-tv-z]{13}$/;
 const SAS_PATTERN = /^\d{6}$/;
@@ -155,6 +177,33 @@ function endpointsMock(overrides: Partial<PairingEndpoints> = {}) {
 	};
 	return { endpoints, calls };
 }
+
+describe("rekeyAfterRevocation", () => {
+	it("clears certificate and pending request before rotating the key", async () => {
+		const hardware = hardwareMock();
+		const record = memoryRecord();
+		const pending = memoryPending({
+			version: 1,
+			requestId: "req_0000000000000",
+			deviceId: DEVICE_ID,
+			approvalId: "ap_0000000000000",
+			np: base64UrlEncode(new Uint8Array(32)),
+			nd: base64UrlEncode(new Uint8Array(32)),
+			computerPub: COMPUTER_POINT,
+			mode: "code",
+			expiresAt: 1_800_000_000,
+		});
+		await rekeyAfterRevocation({
+			hardware: hardware.hardware,
+			storage: record.storage,
+			pendingStorage: pending.storage,
+		});
+		expect(record.current()).toBeNull();
+		expect(pending.current()).toBeNull();
+		expect(hardware.deleteKey).toHaveBeenCalledOnce();
+		expect(hardware.generateKey).toHaveBeenCalledOnce();
+	});
+});
 
 describe("terminal-free pairing availability", () => {
 	it("maps available, unavailable and unsupported answers", async () => {
@@ -319,18 +368,24 @@ describe("filing a terminal-free pairing request", () => {
 				};
 			},
 		});
+		const staleRecord = memoryRecord();
 		await expect(
 			fileRequest({
 				endpoints: revoked.endpoints,
 				name: "Phone",
 				platform: "android",
 				pendingStorage: pending.storage,
+				storage: staleRecord.storage,
 				hardware: hardware.hardware,
 				randomBytes: fixedRandom(),
 			}),
 		).resolves.toEqual({ kind: "revoked" });
 		expect(hardware.deleteKey).toHaveBeenCalledOnce();
 		expect(hardware.generateKey).toHaveBeenCalledOnce();
+		// Regression: leaving the old certificate beside the fresh key made
+		// /pair hydration fail with key-mismatch instead of offering to pair.
+		expect(staleRecord.current()).toBeNull();
+		expect(pending.current()).toBeNull();
 
 		const unavailable = endpointsMock({
 			async pairRequestFile() {

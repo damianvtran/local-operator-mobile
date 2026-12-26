@@ -45,6 +45,7 @@ export type AuthorityReason =
 	| "incomplete"
 	| "certificate"
 	| "expired"
+	| "not-yet-valid"
 	| "scope"
 	| "authority";
 
@@ -91,7 +92,14 @@ export function evaluateAuthority(
 		(record.exp !== undefined && record.exp !== certificate.notAfter)
 	)
 		return { kind: "invalid", reason: "certificate" };
-	if (certificate.notAfter <= Math.floor(nowMs / 1000))
+	const nowS = Math.floor(nowMs / 1000);
+	/* verify_device_cert refuses BOTH directions (`now < issued_at` as well as
+	 * `now > not_after`): a certificate dated in the future is refused by the
+	 * runtime even with a valid operator signature, so local Ready must not
+	 * promise otherwise and send a signature that is certain to fail. */
+	if (certificate.issuedAt > nowS)
+		return { kind: "authority-not-ready", reason: "not-yet-valid" };
+	if (certificate.notAfter <= nowS)
 		return { kind: "authority-not-ready", reason: "expired" };
 	if (record.scope !== undefined && !record.scope.includes("approve"))
 		return { kind: "authority-not-ready", reason: "scope" };

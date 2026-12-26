@@ -943,6 +943,8 @@ export type CatalogueKey =
 	| "mobile.oauth.invalid"
 	| "mobile.oauth.received"
 	| "mobile.oauth.return"
+	| "mobile.operator_pairing.approval_not_ready"
+	| "mobile.operator_pairing.approval_refused_signature"
 	| "mobile.operator_pairing.authority_detail"
 	| "mobile.operator_pairing.authority_not_ready_status"
 	| "mobile.operator_pairing.busy_cancel_earlier"
@@ -955,6 +957,7 @@ export type CatalogueKey =
 	| "mobile.operator_pairing.computer_unsupported"
 	| "mobile.operator_pairing.default_name"
 	| "mobile.operator_pairing.denied"
+	| "mobile.operator_pairing.device_unconfirmed"
 	| "mobile.operator_pairing.error_code"
 	| "mobile.operator_pairing.error_refused"
 	| "mobile.operator_pairing.expired"
@@ -2870,6 +2873,8 @@ export type NoParamKey =
 	| "mobile.oauth.invalid"
 	| "mobile.oauth.received"
 	| "mobile.oauth.return"
+	| "mobile.operator_pairing.approval_not_ready"
+	| "mobile.operator_pairing.approval_refused_signature"
 	| "mobile.operator_pairing.authority_detail"
 	| "mobile.operator_pairing.authority_not_ready_status"
 	| "mobile.operator_pairing.busy_cancel_earlier"
@@ -2882,6 +2887,7 @@ export type NoParamKey =
 	| "mobile.operator_pairing.computer_unsupported"
 	| "mobile.operator_pairing.default_name"
 	| "mobile.operator_pairing.denied"
+	| "mobile.operator_pairing.device_unconfirmed"
 	| "mobile.operator_pairing.error_refused"
 	| "mobile.operator_pairing.expired"
 	| "mobile.operator_pairing.failed_retryable"
@@ -4709,6 +4715,8 @@ export type MessageParams = {
 	"mobile.oauth.invalid": NoParams;
 	"mobile.oauth.received": NoParams;
 	"mobile.oauth.return": NoParams;
+	"mobile.operator_pairing.approval_not_ready": NoParams;
+	"mobile.operator_pairing.approval_refused_signature": NoParams;
 	"mobile.operator_pairing.authority_detail": NoParams;
 	"mobile.operator_pairing.authority_not_ready_status": NoParams;
 	"mobile.operator_pairing.busy_cancel_earlier": NoParams;
@@ -4721,6 +4729,7 @@ export type MessageParams = {
 	"mobile.operator_pairing.computer_unsupported": NoParams;
 	"mobile.operator_pairing.default_name": NoParams;
 	"mobile.operator_pairing.denied": NoParams;
+	"mobile.operator_pairing.device_unconfirmed": NoParams;
 	"mobile.operator_pairing.error_code": { code: string | number };
 	"mobile.operator_pairing.error_refused": NoParams;
 	"mobile.operator_pairing.expired": NoParams;
@@ -6813,6 +6822,8 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.oauth.invalid": "This sign-in request was not accepted.",
 	"mobile.oauth.received": "Sign-in response received. Return to the app.",
 	"mobile.oauth.return": "Return to Local Operator",
+	"mobile.operator_pairing.approval_not_ready": "This phone isn’t ready to approve yet. Finish pairing or check its pairing status, then tap Approve again.",
+	"mobile.operator_pairing.approval_refused_signature": "Your computer refused this phone’s approval. If the phone was removed there, pair it again.",
 	"mobile.operator_pairing.authority_detail": "The computer has not enabled this phone to approve requests. Complete the pairing or operator setup there, then select Check Status.",
 	"mobile.operator_pairing.authority_not_ready_status": "Pairing saved, but approval authority is not ready",
 	"mobile.operator_pairing.busy_cancel_earlier": "Cancel the earlier request",
@@ -6825,6 +6836,7 @@ export const ENGLISH_MESSAGES: Readonly<Record<CatalogueKey, string>> = {
 	"mobile.operator_pairing.computer_unsupported": "Local Operator on your computer is too old to pair phones from here. Update it on your computer, then try again.",
 	"mobile.operator_pairing.default_name": "This phone",
 	"mobile.operator_pairing.denied": "Pairing was turned down on your computer. Nothing was approved.",
+	"mobile.operator_pairing.device_unconfirmed": "This phone is paired, but your computer hasn’t confirmed it yet. Confirm this phone in Local Operator on that computer; pairing again won’t help.",
 	"mobile.operator_pairing.error_code": "Error code: {code}",
 	"mobile.operator_pairing.error_refused": "Your computer couldn’t start pairing. Try again, or update Local Operator on your computer.",
 	"mobile.operator_pairing.expired": "Pairing timed out before it was approved on your computer.",
@@ -8902,6 +8914,8 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.oauth.invalid": { role: "status", note: "Generic body for malformed/wrong-state on-device callback request. Never reflect the URL or explain which secret field matched." },
 	"mobile.oauth.received": { role: "status", note: "On-device browser callback page after a validated HTTP callback, BEFORE token exchange. Do not claim the user is signed in. No code, state or identity appears." },
 	"mobile.oauth.return": { role: "button", note: "Link on on-device callback page. Returns to the installed Local Operator app using a package-targeted control URI with no OAuth payload. Keep brand Local Operator." },
+	"mobile.operator_pairing.approval_not_ready": { role: "help", note: "Shown on a pending approval card when this phone's local pairing, hardware key or device certificate is not ready to sign. A Pair button sits directly below it." },
+	"mobile.operator_pairing.approval_refused_signature": { role: "help", note: "Shown on a pending approval card after the computer refused this phone's signed approval. Matches relay.pairing.refused_signature in the desktop web app." },
 	"mobile.operator_pairing.authority_detail": { role: "help", note: "Recovery copy for a saved pairing that cannot yet approve. Check Status is the exact button label mobile.operator_pairing.check_status." },
 	"mobile.operator_pairing.authority_not_ready_status": { role: "status", note: "A certificate may be saved, but expiry, scope, key matching or the computer's authority_ready flag prevents Ready." },
 	"mobile.operator_pairing.busy_cancel_earlier": { role: "button", note: "Withdraw the earlier request from this phone, then file a fresh one." },
@@ -8912,8 +8926,9 @@ export const ENGLISH_CONTEXT: Readonly<Record<CatalogueKey, CatalogueContext>> =
 	"mobile.operator_pairing.check_status": { role: "button", note: "Manual recovery action that re-reads pairing status. Preserve the English title-case style of this label across translations unless the locale has a strong convention otherwise." },
 	"mobile.operator_pairing.checking": { role: "status", note: "Shown while the phone asks the computer whether it can approve phones." },
 	"mobile.operator_pairing.computer_unsupported": { role: "help", note: "A pre-terminal-free computer (404 on availability) is too old to pair phones from here; tells the person to update it." },
-	"mobile.operator_pairing.default_name": { role: "meta", note: "Fallback public device name when the reader leaves the name blank, and fallback name in the ready sentence. Refers to this phone." },
+	"mobile.operator_pairing.default_name": { role: "meta", note: "Public label sent for this phone in a pairing request and fallback name in the ready sentence. Refers to this phone." },
 	"mobile.operator_pairing.denied": { role: "status", note: "The computer denied the pairing request. Nothing was approved." },
+	"mobile.operator_pairing.device_unconfirmed": { role: "status", note: "Shown after the computer answers operator_device_unconfirmed (403): the certificate is valid but this computer has not confirmed the phone. Do NOT suggest pairing again and do not show a Pair button." },
 	"mobile.operator_pairing.error_code": { role: "meta", note: "Small support line under a refusal: {code} is a technical identifier such as approval_invalid or 500; keep it untranslated." },
 	"mobile.operator_pairing.error_refused": { role: "status", note: "The computer answered with a refusal the flow does not model as its own step. Try again or update the computer." },
 	"mobile.operator_pairing.expired": { role: "status", note: "The pairing request timed out before the computer approved it." },
@@ -11005,6 +11020,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.oauth.invalid": "No se ha aceptado esta solicitud de inicio de sesión.",
 		"mobile.oauth.received": "Respuesta de inicio de sesión recibida. Vuelve a la aplicación.",
 		"mobile.oauth.return": "Volver a Local Operator",
+		"mobile.operator_pairing.approval_not_ready": "Este teléfono aún no está listo para aprobar. Termina el emparejamiento o comprueba su estado y vuelve a tocar Aprobar.",
+		"mobile.operator_pairing.approval_refused_signature": "Tu ordenador rechazó la aprobación de este teléfono. Si se quitó el teléfono allí, vuelve a emparejarlo.",
 		"mobile.operator_pairing.authority_detail": "El ordenador no ha habilitado a este teléfono para aprobar solicitudes. Completa el emparejamiento o la configuración del operador allí y luego selecciona Comprobar estado.",
 		"mobile.operator_pairing.authority_not_ready_status": "Emparejamiento guardado, pero la autoridad de aprobación no está lista",
 		"mobile.operator_pairing.busy_cancel_earlier": "Cancelar la solicitud anterior",
@@ -11017,6 +11034,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.operator_pairing.computer_unsupported": "La versión de Local Operator de tu ordenador es demasiado antigua para emparejar teléfonos desde aquí. Actualízala en tu ordenador y vuelve a intentarlo.",
 		"mobile.operator_pairing.default_name": "Este teléfono",
 		"mobile.operator_pairing.denied": "El emparejamiento se rechazó en tu ordenador. No se aprobó nada.",
+		"mobile.operator_pairing.device_unconfirmed": "Este teléfono está emparejado, pero tu ordenador aún no lo ha confirmado. Confírmalo en Local Operator en ese ordenador; volver a emparejarlo no ayudará.",
 		"mobile.operator_pairing.error_code": "Código de error: {code}",
 		"mobile.operator_pairing.error_refused": "Tu ordenador no pudo iniciar el emparejamiento. Vuelve a intentarlo o actualiza Local Operator en tu ordenador.",
 		"mobile.operator_pairing.expired": "El emparejamiento caducó antes de aprobarse en tu ordenador.",
@@ -13092,6 +13110,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.oauth.invalid": "Cette demande de connexion n’a pas été acceptée.",
 		"mobile.oauth.received": "Réponse de connexion reçue. Revenez à l’application.",
 		"mobile.oauth.return": "Revenir à Local Operator",
+		"mobile.operator_pairing.approval_not_ready": "Ce téléphone n’est pas prêt à approuver. Terminez l’appairage ou vérifiez son état, puis touchez à nouveau Approuver.",
+		"mobile.operator_pairing.approval_refused_signature": "Votre ordinateur a refusé l’approbation de ce téléphone. S’il en a été retiré, appairez-le à nouveau.",
 		"mobile.operator_pairing.authority_detail": "L’ordinateur n’a pas autorisé ce téléphone à approuver des demandes. Terminez l’appairage ou la configuration de l’opérateur sur l’ordinateur, puis sélectionnez Vérifier l’état.",
 		"mobile.operator_pairing.authority_not_ready_status": "Appairage enregistré, mais l’autorité d’approbation n’est pas prête",
 		"mobile.operator_pairing.busy_cancel_earlier": "Annuler la demande précédente",
@@ -13104,6 +13124,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.operator_pairing.computer_unsupported": "La version de Local Operator sur votre ordinateur est trop ancienne pour appairer un téléphone d’ici. Mettez-la à jour sur votre ordinateur, puis réessayez.",
 		"mobile.operator_pairing.default_name": "Ce téléphone",
 		"mobile.operator_pairing.denied": "L’appairage a été refusé sur votre ordinateur. Rien n’a été approuvé.",
+		"mobile.operator_pairing.device_unconfirmed": "Ce téléphone est appairé, mais votre ordinateur ne l’a pas encore confirmé. Confirmez-le dans Local Operator sur cet ordinateur ; l’appairer à nouveau n’aidera pas.",
 		"mobile.operator_pairing.error_code": "Code d’erreur : {code}",
 		"mobile.operator_pairing.error_refused": "Votre ordinateur n’a pas pu lancer l’appairage. Réessayez, ou mettez à jour Local Operator sur votre ordinateur.",
 		"mobile.operator_pairing.expired": "L’appairage a expiré avant d’être approuvé sur votre ordinateur.",
@@ -15179,6 +15200,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.oauth.invalid": "यह साइन-इन अनुरोध स्वीकार नहीं किया गया।",
 		"mobile.oauth.received": "साइन-इन का जवाब मिल गया है। ऐप पर लौटें।",
 		"mobile.oauth.return": "Local Operator पर लौटें",
+		"mobile.operator_pairing.approval_not_ready": "यह फ़ोन अभी स्वीकृति के लिए तैयार नहीं है। जोड़ना पूरा करें या उसकी स्थिति जाँचें, फिर “स्वीकृत करें” पर फिर से टैप करें।",
+		"mobile.operator_pairing.approval_refused_signature": "आपके कंप्यूटर ने इस फ़ोन की स्वीकृति अस्वीकार कर दी। अगर फ़ोन वहाँ से हटा दिया गया है, तो इसे फिर से जोड़ें।",
 		"mobile.operator_pairing.authority_detail": "कंप्यूटर ने इस फ़ोन को अनुरोध स्वीकृत करने की अनुमति नहीं दी है। वहाँ जोड़ना या ऑपरेटर सेट अप पूरा करें, फिर “स्थिति जाँचें” चुनें।",
 		"mobile.operator_pairing.authority_not_ready_status": "जोड़ सहेजा गया, लेकिन स्वीकृति का अधिकार तैयार नहीं है",
 		"mobile.operator_pairing.busy_cancel_earlier": "पिछला अनुरोध रद्द करें",
@@ -15191,6 +15214,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.operator_pairing.computer_unsupported": "आपके कंप्यूटर पर Local Operator का संस्करण यहाँ से फ़ोन जोड़ने के लिए बहुत पुराना है। कंप्यूटर पर इसे अपडेट करें, फिर दोबारा कोशिश करें।",
 		"mobile.operator_pairing.default_name": "यह फ़ोन",
 		"mobile.operator_pairing.denied": "आपके कंप्यूटर पर जोड़ने का अनुरोध अस्वीकार कर दिया गया। कुछ भी स्वीकृत नहीं हुआ।",
+		"mobile.operator_pairing.device_unconfirmed": "यह फ़ोन जोड़ा गया है, लेकिन आपके कंप्यूटर ने इसे अभी पुष्टि नहीं की है। उस कंप्यूटर पर Local Operator में इस फ़ोन की पुष्टि करें; फिर से जोड़ने से मदद नहीं होगी।",
 		"mobile.operator_pairing.error_code": "त्रुटि कोड: {code}",
 		"mobile.operator_pairing.error_refused": "आपका कंप्यूटर जोड़ना शुरू नहीं कर सका। दोबारा कोशिश करें, या अपने कंप्यूटर पर Local Operator अपडेट करें।",
 		"mobile.operator_pairing.expired": "आपके कंप्यूटर पर स्वीकृति से पहले ही जोड़ने की समय-सीमा खत्म हो गई।",
@@ -17266,6 +17290,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.oauth.invalid": "Этот запрос на вход не принят.",
 		"mobile.oauth.received": "Ответ для входа получен. Вернитесь в приложение.",
 		"mobile.oauth.return": "Вернуться в Local Operator",
+		"mobile.operator_pairing.approval_not_ready": "Этот телефон ещё не готов одобрять запросы. Завершите сопряжение или проверьте его состояние, затем нажмите «Одобрить» ещё раз.",
+		"mobile.operator_pairing.approval_refused_signature": "Компьютер отклонил одобрение с этого телефона. Если телефон там удалили, сопрягите его снова.",
 		"mobile.operator_pairing.authority_detail": "Компьютер ещё не разрешил этому телефону одобрять запросы. Завершите сопряжение или настройку оператора на компьютере, затем выберите «Проверить статус».",
 		"mobile.operator_pairing.authority_not_ready_status": "Сопряжение сохранено, но полномочия на одобрение не готовы",
 		"mobile.operator_pairing.busy_cancel_earlier": "Отменить прежний запрос",
@@ -17278,6 +17304,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.operator_pairing.computer_unsupported": "Версия Local Operator на вашем компьютере слишком старая, чтобы сопрягать телефоны отсюда. Обновите её на компьютере и попробуйте снова.",
 		"mobile.operator_pairing.default_name": "Этот телефон",
 		"mobile.operator_pairing.denied": "Сопряжение отклонено на компьютере. Ничего не одобрено.",
+		"mobile.operator_pairing.device_unconfirmed": "Этот телефон сопряжён, но компьютер ещё не подтвердил его. Подтвердите телефон в Local Operator на этом компьютере; повторное сопряжение не поможет.",
 		"mobile.operator_pairing.error_code": "Код ошибки: {code}",
 		"mobile.operator_pairing.error_refused": "Компьютеру не удалось начать сопряжение. Попробуйте снова или обновите Local Operator на компьютере.",
 		"mobile.operator_pairing.expired": "Время на сопряжение истекло до того, как его одобрили на компьютере.",
@@ -19353,6 +19380,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.oauth.invalid": "یہ سائن اِن درخواست قبول نہیں کی گئی۔",
 		"mobile.oauth.received": "سائن اِن کا جواب موصول ہو گیا ہے۔ ایپ پر واپس جائیں۔",
 		"mobile.oauth.return": "Local Operator پر واپس جائیں",
+		"mobile.operator_pairing.approval_not_ready": "یہ فون ابھی منظوری کے لیے تیار نہیں۔ جوڑنا مکمل کریں یا اس کی حیثیت چیک کریں، پھر ”منظور کریں“ پر دوبارہ ٹیپ کریں۔",
+		"mobile.operator_pairing.approval_refused_signature": "آپ کے کمپیوٹر نے اس فون کی منظوری مسترد کر دی۔ اگر فون وہاں سے ہٹا دیا گیا ہے تو اسے دوبارہ جوڑیں۔",
 		"mobile.operator_pairing.authority_detail": "کمپیوٹر نے اس فون کو درخواستوں کی منظوری کی اجازت نہیں دی۔ وہاں جوڑنے یا آپریٹر سیٹ اپ کا عمل مکمل کریں، پھر “اسٹیٹس چیک کریں” منتخب کریں۔",
 		"mobile.operator_pairing.authority_not_ready_status": "جوڑ محفوظ ہو گیا، لیکن منظوری کا اختیار تیار نہیں",
 		"mobile.operator_pairing.busy_cancel_earlier": "پچھلی درخواست منسوخ کریں",
@@ -19365,6 +19394,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.operator_pairing.computer_unsupported": "آپ کے کمپیوٹر پر Local Operator کا ورژن یہاں سے فون جوڑنے کے لیے بہت پرانا ہے۔ کمپیوٹر پر اسے اپ ڈیٹ کریں، پھر دوبارہ کوشش کریں۔",
 		"mobile.operator_pairing.default_name": "یہ فون",
 		"mobile.operator_pairing.denied": "آپ کے کمپیوٹر پر جوڑنے کی درخواست مسترد کر دی گئی۔ کچھ بھی منظور نہیں ہوا۔",
+		"mobile.operator_pairing.device_unconfirmed": "یہ فون جوڑا گیا ہے، لیکن آپ کے کمپیوٹر نے اس کی ابھی تصدیق نہیں کی۔ اس کمپیوٹر پر Local Operator میں اس فون کی تصدیق کریں؛ دوبارہ جوڑنے سے مدد نہیں ہوگی۔",
 		"mobile.operator_pairing.error_code": "خرابی کا کوڈ: {code}",
 		"mobile.operator_pairing.error_refused": "آپ کا کمپیوٹر جوڑنا شروع نہیں کر سکا۔ دوبارہ کوشش کریں، یا اپنے کمپیوٹر پر Local Operator اپ ڈیٹ کریں۔",
 		"mobile.operator_pairing.expired": "آپ کے کمپیوٹر پر منظوری سے پہلے ہی جوڑنے کا وقت ختم ہو گیا۔",
@@ -21440,6 +21470,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.oauth.invalid": "Yêu cầu đăng nhập này không được chấp nhận.",
 		"mobile.oauth.received": "Đã nhận phản hồi đăng nhập. Hãy quay lại ứng dụng.",
 		"mobile.oauth.return": "Quay lại Local Operator",
+		"mobile.operator_pairing.approval_not_ready": "Điện thoại này chưa sẵn sàng để phê duyệt. Hãy hoàn tất ghép nối hoặc kiểm tra trạng thái ghép nối, rồi chạm Phê duyệt lần nữa.",
+		"mobile.operator_pairing.approval_refused_signature": "Máy tính của bạn đã từ chối phê duyệt từ điện thoại này. Nếu điện thoại đã bị gỡ trên đó, hãy ghép nối lại.",
 		"mobile.operator_pairing.authority_detail": "Máy tính chưa bật cho điện thoại này phê duyệt yêu cầu. Hãy hoàn tất ghép nối hoặc thiết lập người vận hành trên đó, rồi chọn Kiểm tra trạng thái.",
 		"mobile.operator_pairing.authority_not_ready_status": "Đã lưu ghép nối, nhưng quyền phê duyệt chưa sẵn sàng",
 		"mobile.operator_pairing.busy_cancel_earlier": "Hủy yêu cầu trước",
@@ -21452,6 +21484,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.operator_pairing.computer_unsupported": "Phiên bản Local Operator trên máy tính của bạn quá cũ để ghép nối điện thoại từ đây. Hãy cập nhật trên máy tính rồi thử lại.",
 		"mobile.operator_pairing.default_name": "Điện thoại này",
 		"mobile.operator_pairing.denied": "Yêu cầu ghép nối đã bị từ chối trên máy tính của bạn. Chưa có gì được phê duyệt.",
+		"mobile.operator_pairing.device_unconfirmed": "Điện thoại này đã ghép nối, nhưng máy tính của bạn chưa xác nhận nó. Hãy xác nhận điện thoại này trong Local Operator trên máy tính đó; ghép nối lại sẽ không giúp ích.",
 		"mobile.operator_pairing.error_code": "Mã lỗi: {code}",
 		"mobile.operator_pairing.error_refused": "Máy tính của bạn không thể bắt đầu ghép nối. Hãy thử lại, hoặc cập nhật Local Operator trên máy tính.",
 		"mobile.operator_pairing.expired": "Yêu cầu ghép nối đã hết hạn trước khi được phê duyệt trên máy tính của bạn.",
@@ -23527,6 +23560,8 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.oauth.invalid": "未接受此登录请求。",
 		"mobile.oauth.received": "已收到登录响应。请返回应用。",
 		"mobile.oauth.return": "返回 Local Operator",
+		"mobile.operator_pairing.approval_not_ready": "此手机尚未准备好进行批准。请完成配对或检查配对状态，然后再点一次“批准”。",
+		"mobile.operator_pairing.approval_refused_signature": "你的电脑拒绝了此手机的批准。如果此手机已在电脑上被移除，请重新配对。",
 		"mobile.operator_pairing.authority_detail": "电脑尚未允许此手机批准请求。请在电脑上完成配对或操作者设置，然后选择检查状态。",
 		"mobile.operator_pairing.authority_not_ready_status": "配对已保存，但审批权限尚未就绪",
 		"mobile.operator_pairing.busy_cancel_earlier": "取消之前的请求",
@@ -23539,6 +23574,7 @@ export const LOCALISED_MESSAGES: Readonly<
 		"mobile.operator_pairing.computer_unsupported": "你电脑上的Local Operator版本过旧，无法从这里配对手机。请先在电脑上更新，然后重试。",
 		"mobile.operator_pairing.default_name": "此手机",
 		"mobile.operator_pairing.denied": "配对已在电脑上被拒绝。没有批准任何内容。",
+		"mobile.operator_pairing.device_unconfirmed": "此手机已配对，但你的电脑尚未确认它。请在那台电脑上的 Local Operator 中确认此手机；重新配对无济于事。",
 		"mobile.operator_pairing.error_code": "错误代码：{code}",
 		"mobile.operator_pairing.error_refused": "你的电脑无法开始配对。请重试，或在电脑上更新 Local Operator。",
 		"mobile.operator_pairing.expired": "配对在电脑上获批前已超时。",

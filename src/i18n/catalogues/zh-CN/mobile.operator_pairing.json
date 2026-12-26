@@ -50,5 +50,8 @@
 	"mobile.operator_pairing.pending_pair_hint": "请配对此手机，然后返回再次审核并批准该请求。返回不会自动批准。",
 	"mobile.operator_pairing.status_error": "无法检查配对状态。请重试。",
 	"mobile.operator_pairing.key_error": "此手机的配对密钥不可用，或与已保存的配对不匹配。请认领新代码重新配对。",
-	"mobile.operator_pairing.no_relay_error": "请先连接电脑，再配对此手机。"
+	"mobile.operator_pairing.no_relay_error": "请先连接电脑，再配对此手机。",
+	"mobile.operator_pairing.approval_not_ready": "此手机尚未准备好进行批准。请完成配对或检查配对状态，然后再点一次“批准”。",
+	"mobile.operator_pairing.approval_refused_signature": "你的电脑拒绝了此手机的批准。如果此手机已在电脑上被移除，请重新配对。",
+	"mobile.operator_pairing.device_unconfirmed": "此手机已配对，但你的电脑尚未确认它。请在那台电脑上的 Local Operator 中确认此手机；重新配对无济于事。"
 }

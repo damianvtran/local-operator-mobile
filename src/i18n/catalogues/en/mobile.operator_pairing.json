@@ -50,5 +50,8 @@
 	"mobile.operator_pairing.pending_pair_hint": "Pair this phone, then return to review and approve the request again. Returning does not approve it automatically.",
 	"mobile.operator_pairing.status_error": "Couldn’t check pairing status. Try again.",
 	"mobile.operator_pairing.key_error": "This phone’s pairing key is unavailable or does not match the saved pairing. Claim a new code to pair again.",
-	"mobile.operator_pairing.no_relay_error": "Connect to a computer before pairing this phone."
+	"mobile.operator_pairing.no_relay_error": "Connect to a computer before pairing this phone.",
+	"mobile.operator_pairing.approval_not_ready": "This phone isn’t ready to approve yet. Finish pairing or check its pairing status, then tap Approve again.",
+	"mobile.operator_pairing.approval_refused_signature": "Your computer refused this phone’s approval. If the phone was removed there, pair it again.",
+	"mobile.operator_pairing.device_unconfirmed": "This phone is paired, but your computer hasn’t confirmed it yet. Confirm this phone in Local Operator on that computer; pairing again won’t help."
 }

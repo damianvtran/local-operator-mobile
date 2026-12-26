@@ -50,5 +50,8 @@
 	"mobile.operator_pairing.pending_pair_hint": "Ghép nối điện thoại này, rồi quay lại xem xét và phê duyệt yêu cầu lần nữa. Việc quay lại không tự động phê duyệt yêu cầu.",
 	"mobile.operator_pairing.status_error": "Không thể kiểm tra trạng thái ghép nối. Hãy thử lại.",
 	"mobile.operator_pairing.key_error": "Khóa ghép nối của điện thoại này không khả dụng hoặc không khớp với ghép nối đã lưu. Hãy gửi mã mới để ghép nối lại.",
-	"mobile.operator_pairing.no_relay_error": "Hãy kết nối với một máy tính trước khi ghép nối điện thoại này."
+	"mobile.operator_pairing.no_relay_error": "Hãy kết nối với một máy tính trước khi ghép nối điện thoại này.",
+	"mobile.operator_pairing.approval_not_ready": "Điện thoại này chưa sẵn sàng để phê duyệt. Hãy hoàn tất ghép nối hoặc kiểm tra trạng thái ghép nối, rồi chạm Phê duyệt lần nữa.",
+	"mobile.operator_pairing.approval_refused_signature": "Máy tính của bạn đã từ chối phê duyệt từ điện thoại này. Nếu điện thoại đã bị gỡ trên đó, hãy ghép nối lại.",
+	"mobile.operator_pairing.device_unconfirmed": "Điện thoại này đã ghép nối, nhưng máy tính của bạn chưa xác nhận nó. Hãy xác nhận điện thoại này trong Local Operator trên máy tính đó; ghép nối lại sẽ không giúp ích."
 }

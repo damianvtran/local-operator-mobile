@@ -193,10 +193,13 @@ export function parseDeviceCertificate(certificate: string): DeviceCertificate {
 	)
 		throw new Error("invalid device certificate statement");
 	const point = uncompressedPoint(base64UrlDecode(body.spki));
-	if (deviceIdFor(point) !== body.device_id.toLowerCase())
+	/* device_is_admitted compares `device_id == key_id_for(spki)` byte for byte:
+	 * accepting an upper-cased id locally would pass this fence and fail the
+	 * runtime's admission predicate. */
+	if (deviceIdFor(point) !== body.device_id)
 		throw new Error("device certificate id does not match its key");
 	return {
-		deviceId: body.device_id.toLowerCase(),
+		deviceId: body.device_id,
 		point,
 		label: body.label,
 		issuedAt: body.issued_at as number,

@@ -50,5 +50,8 @@
 	"mobile.operator_pairing.pending_pair_hint": "اس فون کو جوڑیں، پھر درخواست کا دوبارہ جائزہ لے کر منظوری دیں۔ واپس آنے سے منظوری خود بخود نہیں دی جاتی۔",
 	"mobile.operator_pairing.status_error": "جوڑ کا اسٹیٹس چیک نہیں ہو سکا۔ دوبارہ کوشش کریں۔",
 	"mobile.operator_pairing.key_error": "اس فون کی جوڑنے والی کلید دستیاب نہیں یا محفوظ جوڑ سے میل نہیں کھاتی۔ دوبارہ جوڑنے کے لیے نیا کوڈ بھیجیں۔",
-	"mobile.operator_pairing.no_relay_error": "اس فون کو جوڑنے سے پہلے کمپیوٹر سے کنکشن بنائیں۔"
+	"mobile.operator_pairing.no_relay_error": "اس فون کو جوڑنے سے پہلے کمپیوٹر سے کنکشن بنائیں۔",
+	"mobile.operator_pairing.approval_not_ready": "یہ فون ابھی منظوری کے لیے تیار نہیں۔ جوڑنا مکمل کریں یا اس کی حیثیت چیک کریں، پھر ”منظور کریں“ پر دوبارہ ٹیپ کریں۔",
+	"mobile.operator_pairing.approval_refused_signature": "آپ کے کمپیوٹر نے اس فون کی منظوری مسترد کر دی۔ اگر فون وہاں سے ہٹا دیا گیا ہے تو اسے دوبارہ جوڑیں۔",
+	"mobile.operator_pairing.device_unconfirmed": "یہ فون جوڑا گیا ہے، لیکن آپ کے کمپیوٹر نے اس کی ابھی تصدیق نہیں کی۔ اس کمپیوٹر پر Local Operator میں اس فون کی تصدیق کریں؛ دوبارہ جوڑنے سے مدد نہیں ہوگی۔"
 }

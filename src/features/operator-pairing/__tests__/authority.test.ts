@@ -5,7 +5,7 @@ import {
 	evaluateAuthority,
 	PairingMismatchError,
 } from "../authority";
-import { hexToBytes } from "../crypto";
+import { base64UrlEncode, encodePoint, hexToBytes } from "../crypto";
 import {
 	CERTIFICATE,
 	DEVICE_ID,
@@ -53,6 +53,31 @@ describe("pairing authority readiness", () => {
 				NOW_MS,
 			),
 		).toEqual({ kind: "authority-not-ready", reason: "authority" });
+	});
+
+	it("fences a certificate issued in the future until issued_at is reached", () => {
+		// verify.py's verify_device_cert refuses `now < parsed.issued_at` even when
+		// the operator signature holds: local Ready must fence it identically.
+		const issuedAt = Math.floor(NOW_MS / 1000) + 60;
+		const payload = JSON.stringify({
+			device_id: DEVICE_ID,
+			issued_at: issuedAt,
+			label: "synthetic",
+			not_after: 1_800_000_600,
+			spki: encodePoint(point()),
+			v: 1,
+		});
+		const certificate = `${base64UrlEncode(
+			new TextEncoder().encode(`lop-operator-device-v1\u0000${payload}`),
+		)}.c2ln`;
+		const record = readyRecord({ certificate });
+		expect(evaluateAuthority(record, point(), NOW_MS)).toEqual({
+			kind: "authority-not-ready",
+			reason: "not-yet-valid",
+		});
+		expect(evaluateAuthority(record, point(), issuedAt * 1000)).toEqual({
+			kind: "ready",
+		});
 	});
 
 	it("merges a valid status and rejects mismatched or tampered proof", () => {

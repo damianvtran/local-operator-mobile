@@ -137,11 +137,21 @@ function classifyRefusal(
 	}
 }
 
-async function rekeyAfterRevocation(
-	hardware: HardwareKeyAdapter,
-): Promise<void> {
-	await forgetDeviceKey(hardware);
-	await loadOrCreateDevicePoint(hardware);
+/** U15: forget a removed phone's certificate, pending request and key, then mint
+ * a fresh key so the next request names a device id the computer has NOT revoked
+ * (`pair_op.require_filing_shape` refuses a revoked device id until the operator
+ * authorises it on the computer). Clearing the stored certificate first is what
+ * keeps `/pair` hydration from comparing the old certificate against the new key
+ * and failing with `key-mismatch` instead of offering to pair again. */
+export async function rekeyAfterRevocation(input: {
+	hardware: HardwareKeyAdapter;
+	storage?: PairingStorage;
+	pendingStorage?: PendingPairStorage;
+}): Promise<void> {
+	await input.storage?.clear();
+	await input.pendingStorage?.clear();
+	await forgetDeviceKey(input.hardware);
+	await loadOrCreateDevicePoint(input.hardware);
 }
 
 /** Claim then reveal/file. The order is the security shape: the commit goes
@@ -151,6 +161,7 @@ export async function fileRequest(input: {
 	name: string;
 	platform: PairPlatform;
 	pendingStorage: PendingPairStorage;
+	storage?: PairingStorage;
 	hardware: HardwareKeyAdapter;
 	randomBytes?: (count: number) => Promise<Uint8Array>;
 }): Promise<FileOutcome> {
@@ -179,7 +190,12 @@ export async function fileRequest(input: {
 	if (!filed.ok) {
 		const outcome = classifyRefusal(filed.refusal);
 		if (outcome === null) throw new PairingRefusalError(filed.refusal);
-		if (outcome.kind === "revoked") await rekeyAfterRevocation(input.hardware);
+		if (outcome.kind === "revoked")
+			await rekeyAfterRevocation({
+				hardware: input.hardware,
+				storage: input.storage,
+				pendingStorage: input.pendingStorage,
+			});
 		return outcome;
 	}
 	const record = filed.record;

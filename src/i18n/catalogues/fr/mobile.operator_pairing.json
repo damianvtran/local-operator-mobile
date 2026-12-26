@@ -50,5 +50,8 @@
 	"mobile.operator_pairing.pending_pair_hint": "Appairez ce téléphone, puis revenez vérifier et approuver la demande à nouveau. Le retour ne l’approuve pas automatiquement.",
 	"mobile.operator_pairing.status_error": "Impossible de vérifier l’état de l’appairage. Réessayez.",
 	"mobile.operator_pairing.key_error": "La clé d’appairage de ce téléphone est indisponible ou ne correspond pas à l’appairage enregistré. Réclamez un nouveau code pour appairer à nouveau.",
-	"mobile.operator_pairing.no_relay_error": "Connectez-vous à un ordinateur avant d’appairer ce téléphone."
+	"mobile.operator_pairing.no_relay_error": "Connectez-vous à un ordinateur avant d’appairer ce téléphone.",
+	"mobile.operator_pairing.approval_not_ready": "Ce téléphone n’est pas prêt à approuver. Terminez l’appairage ou vérifiez son état, puis touchez à nouveau Approuver.",
+	"mobile.operator_pairing.approval_refused_signature": "Votre ordinateur a refusé l’approbation de ce téléphone. S’il en a été retiré, appairez-le à nouveau.",
+	"mobile.operator_pairing.device_unconfirmed": "Ce téléphone est appairé, mais votre ordinateur ne l’a pas encore confirmé. Confirmez-le dans Local Operator sur cet ordinateur ; l’appairer à nouveau n’aidera pas."
 }

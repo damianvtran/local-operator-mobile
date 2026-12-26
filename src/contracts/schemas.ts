@@ -1980,6 +1980,102 @@ export const apiErrorSchema = z.looseObject({
 	code: z.string().optional(),
 });
 
+/* Operator challenge and phone pairing responses, checked against the daemon's
+ * own dict literals (`local_operator/mobile/daemon.py` and `pair_requests.py`)
+ * rather than the hand-written client types alone. `device_id` on an unpaired
+ * `pairingStatus` echoes any path segment (fixtures `pair-status-bad-id.json`
+ * and `pair-status-unknown-device.json` pin non-32-hex echoes). */
+export const operatorChallengeSchema = z.looseObject({
+	challenge: z.string().regex(/^[0-9a-f]{64}$/i),
+	expires_s: z.number().int().nonnegative(),
+	session_id: z.string().min(1),
+	action: z.enum(["approve", "loosen", "answer"]),
+	request_id: z.string(),
+});
+
+export const pairingStatusSchema = z.looseObject({
+	paired: z.boolean(),
+	device_id: z.string().min(1),
+	certificate: z.string().optional(),
+	operator_key_id: z.string().optional(),
+	operator_spki: z.string().optional(),
+	scope: z.array(z.string()).optional(),
+	exp: z.number().int().optional(),
+	name: z.string().optional(),
+	authority_ready: z.boolean().optional(),
+});
+
+export const pairAvailabilitySchema = z.looseObject({
+	available: z.boolean(),
+	reason: z.string(),
+});
+
+export const pairPlatformSchema = z.enum(["ios", "android", "web"]);
+
+export const pairClaimResponseSchema = z.looseObject({
+	nd: z.string().min(1),
+	computer_id_pub: z.string().min(1),
+	anchor: z
+		.looseObject({
+			key_id: z.string(),
+			spki_fp: z.string(),
+			statement_digest: z.string(),
+		})
+		.optional(),
+	expires_at: z.number().optional(),
+});
+
+export const pairRecordSchema = z.looseObject({
+	approval_id: z.string().min(1),
+	request_id: z.string().min(1),
+	state: z.string(),
+	expires_at: z.number().optional(),
+	device: z.looseObject({ device_id: z.string().optional() }).optional(),
+	what: z
+		.looseObject({
+			pair_phone: z
+				.looseObject({
+					via: z
+						.looseObject({
+							route: z.string().optional(),
+							account: z.string().optional(),
+							attested: z.string().optional(),
+						})
+						.optional(),
+					computer_id_pub: z.string().optional(),
+				})
+				.optional(),
+		})
+		.optional(),
+});
+
+/** Error extras on `POST /api/pair/request` and withdraw (`daemon.py`
+ *  `api_pair_request` / `api_pair_request_withdraw` refusal payloads). Used at
+ *  the endpoint's `accept` boundary; the fixture corpus classifies `{error}` as
+ *  `apiError`. */
+export const pairRefusalSchema = z.looseObject({
+	error: z.string().optional(),
+	code: z.string().optional(),
+	same_key: z.boolean().optional(),
+	request_id: z.string().optional(),
+	retry_after_s: z.number().optional(),
+});
+
+export const pairRequestStatusSchema = z.looseObject({
+	state: z.string(),
+	reason: z.string(),
+	mode: z.enum(["confirm", "code"]).optional(),
+	device_id: z.string().optional(),
+	expires_at: z.number().optional(),
+});
+
+export const pairWithdrawResponseSchema = z.looseObject({ state: z.string() });
+
+export const pairCodeClaimSchema = z.looseObject({
+	ok: z.literal(true),
+	device_id: z.string(),
+});
+
 export const commandAckSchema = z.looseObject({
 	ok: z.literal(true),
 	detail: z.string(),
@@ -2864,6 +2960,14 @@ export const SCHEMAS = {
 	startTargets: startTargetsResponseSchema,
 	apiError: apiErrorSchema,
 	commandAck: commandAckSchema,
+	operatorChallenge: operatorChallengeSchema,
+	pairingStatus: pairingStatusSchema,
+	pairAvailability: pairAvailabilitySchema,
+	pairClaimResponse: pairClaimResponseSchema,
+	pairRecord: pairRecordSchema,
+	pairRequestStatus: pairRequestStatusSchema,
+	pairWithdrawResult: pairWithdrawResponseSchema,
+	pairCodeClaim: pairCodeClaimSchema,
 	/** `child_status`'s on-demand payload (`docs/SUBAGENT_COMPOSER.md` §3.5),
 	 *  and the `{ok, status}` envelope the relay actually answers it in. */
 	childStatus: childStatusSchema,
@@ -3053,6 +3157,14 @@ type WireMirror = {
 	 *  longer sends. */
 	tags: TagsResponse;
 	sessionChecklist: import("./types.gen").SessionChecklist;
+	operatorChallenge: import("./types.gen").OperatorChallengePayload;
+	pairingStatus: import("./types.gen").PairingStatusPayload;
+	pairAvailability: import("./types.gen").PairAvailabilityPayload;
+	pairClaimResponse: import("./types.gen").PairClaimPayload;
+	pairRecord: import("./types.gen").PairRecordPayload;
+	pairRequestStatus: import("./types.gen").PairRequestStatusPayload;
+	pairWithdrawResult: import("./types.gen").PairWithdrawPayload;
+	pairCodeClaim: import("./types.gen").PairCodeClaimPayload;
 	sessionTags: SessionTagsResponse;
 	history: HistoryResponse;
 	subagentDetail: SubagentDetail;

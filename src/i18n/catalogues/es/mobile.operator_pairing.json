@@ -50,5 +50,8 @@
 	"mobile.operator_pairing.pending_pair_hint": "Empareja este teléfono y vuelve para revisar y aprobar la solicitud de nuevo. Volver no la aprueba automáticamente.",
 	"mobile.operator_pairing.status_error": "No se pudo comprobar el estado del emparejamiento. Inténtalo de nuevo.",
 	"mobile.operator_pairing.key_error": "La clave de emparejamiento de este teléfono no está disponible o no coincide con el emparejamiento guardado. Reclama un código nuevo para emparejar de nuevo.",
-	"mobile.operator_pairing.no_relay_error": "Conéctate a un ordenador antes de emparejar este teléfono."
+	"mobile.operator_pairing.no_relay_error": "Conéctate a un ordenador antes de emparejar este teléfono.",
+	"mobile.operator_pairing.approval_not_ready": "Este teléfono aún no está listo para aprobar. Termina el emparejamiento o comprueba su estado y vuelve a tocar Aprobar.",
+	"mobile.operator_pairing.approval_refused_signature": "Tu ordenador rechazó la aprobación de este teléfono. Si se quitó el teléfono allí, vuelve a emparejarlo.",
+	"mobile.operator_pairing.device_unconfirmed": "Este teléfono está emparejado, pero tu ordenador aún no lo ha confirmado. Confírmalo en Local Operator en ese ordenador; volver a emparejarlo no ayudará."
 }

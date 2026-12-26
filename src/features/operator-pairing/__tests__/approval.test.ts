@@ -5,12 +5,31 @@ import { type CommandBody, RelayError } from "@/relay";
 import {
 	type ApprovalEndpoints,
 	AuthorityNotReadyError,
+	planApprovalFailure,
 	signApprovalProof,
 	submitApprovalAnswer,
 } from "../approval";
+import type { PairingRecord } from "../authority";
 import { bytesToHex, hexToBytes, signedMessageBytes } from "../crypto";
 import type { HardwareKeyAdapter } from "../hardware";
-import type { PairingStorage } from "../storage";
+import type { PairingStorage, PendingPairStorage } from "../storage";
+
+function mutableStorage(initial: PairingRecord | null = readyRecord()) {
+	let value = initial;
+	const storage: PairingStorage = {
+		async read() {
+			return value;
+		},
+		async write(record) {
+			value = record;
+		},
+		async clear() {
+			value = null;
+		},
+	};
+	return { storage, current: () => value };
+}
+
 import {
 	CERTIFICATE,
 	CHALLENGE,
@@ -278,5 +297,216 @@ describe("approval answer authority fallback", () => {
 		).rejects.toThrow("ordinary failure");
 		expect(operatorChallenge).not.toHaveBeenCalled();
 		expect(signProof).not.toHaveBeenCalled();
+	});
+
+	it("never signs on operator_authority_unconfigured (no anchor to verify it)", async () => {
+		const unconfigured = new RelayError("rejected", "authority unconfigured", {
+			status: 422,
+			code: "operator_authority_unconfigured",
+		});
+		const command = vi.fn(async () => {
+			throw unconfigured;
+		});
+		const operatorChallenge = vi.fn();
+		const signProof = vi.fn();
+		await expect(
+			submitApprovalAnswer({
+				endpoints: {
+					command,
+					operatorChallenge,
+				} as unknown as ApprovalEndpoints,
+				sessionId: "s",
+				requestId: "r",
+				approved: true,
+				remember: false,
+				signProof,
+			}),
+		).rejects.toBe(unconfigured);
+		expect(command).toHaveBeenCalledTimes(1);
+		expect(operatorChallenge).not.toHaveBeenCalled();
+		expect(signProof).not.toHaveBeenCalled();
+		expect(planApprovalFailure(unconfigured)).toEqual({ pairRemedy: false });
+	});
+
+	it("does not loop when the signed POST itself is refused for authority", async () => {
+		const command = vi.fn(async () => {
+			throw authorityRefusal();
+		});
+		const operatorChallenge = vi.fn(async () => ({
+			challenge: CHALLENGE,
+			expires_s: 60,
+			session_id: "s",
+			action: "approve" as const,
+			request_id: "r",
+		}));
+		const signProof = vi.fn(async () => ({
+			operator_sig: "30aa",
+			operator_key_id: OPERATOR_KEY_ID,
+			operator_cert: CERTIFICATE,
+		}));
+		await expect(
+			submitApprovalAnswer({
+				endpoints: {
+					command,
+					operatorChallenge,
+				} as unknown as ApprovalEndpoints,
+				sessionId: "s",
+				requestId: "r",
+				approved: true,
+				remember: false,
+				signProof,
+			}),
+		).rejects.toMatchObject({ code: "operator_authority_required" });
+		expect(command).toHaveBeenCalledTimes(2);
+		expect(operatorChallenge).toHaveBeenCalledTimes(1);
+		expect(signProof).toHaveBeenCalledTimes(1);
+	});
+
+	it("refuses to sign a challenge minted for another session or card", async () => {
+		const command = vi.fn(async () => {
+			throw authorityRefusal();
+		});
+		const operatorChallenge = vi.fn(async () => ({
+			challenge: CHALLENGE,
+			expires_s: 60,
+			session_id: "other-session",
+			action: "approve" as const,
+			request_id: "r",
+		}));
+		const signProof = vi.fn();
+		await expect(
+			submitApprovalAnswer({
+				endpoints: {
+					command,
+					operatorChallenge,
+				} as unknown as ApprovalEndpoints,
+				sessionId: "s",
+				requestId: "r",
+				approved: true,
+				remember: false,
+				signProof,
+			}),
+		).rejects.toThrow("different binding");
+		expect(signProof).not.toHaveBeenCalled();
+		expect(command).toHaveBeenCalledTimes(1);
+	});
+
+	it("rekeys after 403 operator_device_revoked on the signed POST only", async () => {
+		const { hardware, sign } = hardwareMock();
+		let keyPresent = true;
+		const deleteKey = vi.fn(async () => {
+			keyPresent = false;
+		});
+		hardware.deleteKey = deleteKey;
+		hardware.getPublicKey = async () => {
+			if (!keyPresent)
+				throw Object.assign(new Error("no key"), { code: "KEY_NOT_FOUND" });
+			return { publicKey: compressedPoint() };
+		};
+		const generateKey = vi.fn(async () => {
+			keyPresent = true;
+			return { publicKey: compressedPoint() };
+		});
+		hardware.generateKey = generateKey;
+		const record = mutableStorage();
+		const pendingStore: PendingPairStorage = {
+			async read() {
+				return null;
+			},
+			async write() {},
+			clear: vi.fn(async () => {}),
+		};
+		const revoked = new RelayError("rejected", "removed on computer", {
+			status: 403,
+			code: "operator_device_revoked",
+		});
+		const command = vi
+			.fn()
+			.mockRejectedValueOnce(authorityRefusal())
+			.mockRejectedValueOnce(revoked);
+		const operatorChallenge = vi.fn(async () => ({
+			challenge: CHALLENGE,
+			expires_s: 60,
+			session_id: "s",
+			action: "approve" as const,
+			request_id: "r",
+		}));
+		await expect(
+			submitApprovalAnswer({
+				endpoints: {
+					command,
+					operatorChallenge,
+				} as unknown as ApprovalEndpoints,
+				sessionId: "s",
+				requestId: "r",
+				approved: true,
+				remember: false,
+				storage: record.storage,
+				pendingStorage: pendingStore,
+				hardware,
+				now: () => NOW_MS,
+			}),
+		).rejects.toBe(revoked);
+		expect(sign).toHaveBeenCalledTimes(1);
+		expect(record.current()).toBeNull();
+		expect(pendingStore.clear).toHaveBeenCalledTimes(1);
+		expect(deleteKey).toHaveBeenCalledTimes(1);
+		expect(generateKey).toHaveBeenCalledTimes(1);
+		expect(planApprovalFailure(revoked)).toEqual({
+			copyKey: "mobile.operator_pairing.revoked",
+			pairRemedy: true,
+		});
+	});
+
+	it("keeps key and cert on 403 operator_device_unconfirmed and offers no Pair prompt", async () => {
+		const { hardware } = hardwareMock();
+		const deleteKey = vi.fn(async () => {});
+		hardware.deleteKey = deleteKey;
+		const record = mutableStorage();
+		const unconfirmed = new RelayError("rejected", "not confirmed here", {
+			status: 403,
+			code: "operator_device_unconfirmed",
+		});
+		const command = vi
+			.fn()
+			.mockRejectedValueOnce(authorityRefusal())
+			.mockRejectedValueOnce(unconfirmed);
+		const operatorChallenge = vi.fn(async () => ({
+			challenge: CHALLENGE,
+			expires_s: 60,
+			session_id: "session-abc",
+			action: "approve" as const,
+			request_id: "r",
+		}));
+		await expect(
+			submitApprovalAnswer({
+				endpoints: {
+					command,
+					operatorChallenge,
+				} as unknown as ApprovalEndpoints,
+				sessionId: "session-abc",
+				requestId: "r",
+				approved: true,
+				remember: false,
+				storage: record.storage,
+				hardware,
+				now: () => NOW_MS,
+			}),
+		).rejects.toBe(unconfirmed);
+		expect(record.current()).not.toBeNull();
+		expect(deleteKey).not.toHaveBeenCalled();
+		expect(planApprovalFailure(unconfirmed)).toEqual({
+			copyKey: "mobile.operator_pairing.device_unconfirmed",
+			pairRemedy: false,
+		});
+	});
+
+	it("maps local not-ready states to clear localized Pair copy", () => {
+		expect(
+			planApprovalFailure(new AuthorityNotReadyError("incomplete")),
+		).toEqual({
+			copyKey: "mobile.operator_pairing.approval_not_ready",
+			pairRemedy: true,
+		});
 	});
 });

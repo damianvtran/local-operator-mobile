@@ -126,8 +126,10 @@ function errorFromFailure(
 }
 
 function deviceName(): string {
-	const model = Platform.OS === "ios" ? "iPhone" : "Phone";
-	return `${model} (${new Date().toISOString().slice(0, 10)})`;
+	// Localized, plain and well under pair_op's 64-character display bound; a
+	// hardcoded English "Phone" would put English on the computer's card in every
+	// locale.
+	return t("mobile.operator_pairing.default_name");
 }
 
 function devicePlatform(): "ios" | "android" | "web" {
@@ -301,6 +303,7 @@ export function useOperatorPairing() {
 					name: deviceName(),
 					platform: devicePlatform(),
 					pendingStorage: await getPendingStorage(),
+					storage: await getStorage(),
 					hardware,
 				});
 				if (operation !== operationRef.current) return;
@@ -351,7 +354,7 @@ export function useOperatorPairing() {
 				setState(errorFromFailure(failure));
 			}
 		},
-		[getHardware, getPendingStorage],
+		[getHardware, getPendingStorage, getStorage],
 	);
 
 	const start = useCallback(async () => {

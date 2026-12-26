@@ -15,8 +15,7 @@ import {
 
 import type { Capabilities, PromptImage, SlashCommand } from "@/contracts";
 import {
-	AuthorityNotReadyError,
-	isAuthorityRefusal,
+	planApprovalFailure,
 	submitApprovalAnswer,
 } from "@/features/operator-pairing/approval";
 import {
@@ -79,6 +78,7 @@ import {
 	useDictation,
 } from "@/features/session/use-dictation";
 import { isStoredSettingsRefusal } from "@/features/session/use-stored-model";
+import { t } from "@/i18n";
 import { haptic } from "@/lib/haptics";
 import {
 	type ContinuationEnvelope,
@@ -1667,17 +1667,18 @@ export const useComposer = (input: {
 						current === requestId ? null : current,
 					);
 				} catch (failure) {
+					const plan = approved
+						? planApprovalFailure(failure)
+						: { pairRemedy: false };
 					setError(
-						isRelayError(failure)
-							? (failure.displayableMessage ?? composerCopy().continuationError)
-							: composerCopy().continuationError,
+						plan.copyKey !== undefined
+							? t(plan.copyKey)
+							: isRelayError(failure)
+								? (failure.displayableMessage ??
+									composerCopy().continuationError)
+								: composerCopy().continuationError,
 					);
-					if (
-						approved &&
-						(isAuthorityRefusal(failure) ||
-							failure instanceof AuthorityNotReadyError)
-					)
-						setAuthorityRequestId(requestId);
+					if (approved && plan.pairRemedy) setAuthorityRequestId(requestId);
 				} finally {
 					setSending(false);
 				}
