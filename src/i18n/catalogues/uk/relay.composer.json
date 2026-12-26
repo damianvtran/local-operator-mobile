@@ -1,5 +1,5 @@
 {
-  "relay.composer.action.stop": "зупинити",
-  "relay.composer.action.stopping": "зупиняється",
-  "relay.composer.action.stop_agent": "зупинити агента"
+	"relay.composer.action.stop": "зупинити",
+	"relay.composer.action.stopping": "зупиняється",
+	"relay.composer.action.stop_agent": "зупинити агента"
 }

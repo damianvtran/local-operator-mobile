@@ -1,5 +1,5 @@
 {
-  "relay.composer.action.stop": "إيقاف",
-  "relay.composer.action.stopping": "جارٍ الإيقاف",
-  "relay.composer.action.stop_agent": "إيقاف الوكيل"
+	"relay.composer.action.stop": "إيقاف",
+	"relay.composer.action.stopping": "جارٍ الإيقاف",
+	"relay.composer.action.stop_agent": "إيقاف الوكيل"
 }

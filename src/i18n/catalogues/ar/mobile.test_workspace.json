@@ -1,11 +1,11 @@
 {
-  "mobile.test_workspace.title": "مساحة الاختبار",
-  "mobile.test_workspace.intro": "استخدم كلمتي مرور الاختبار المقدّمتين إليك. تستخدم مساحة العمل المستضافة هذه بيانات تجريبية فقط. لا تُدخل معلومات شخصية ولا كلمة مرور حسابك الخاص.",
-  "mobile.test_workspace.companion_password": "كلمة مرور اختبار الكمبيوتر المرافق",
-  "mobile.test_workspace.bridge_password": "كلمة مرور اختبار Team Bridge",
-  "mobile.test_workspace.connect": "اتصال بكمبيوتر الاختبار",
-  "mobile.test_workspace.enter": "تسجيل الدخول إلى Team Bridge",
-  "mobile.test_workspace.exit": "خروج من مساحة الاختبار",
-  "mobile.test_workspace.ended": "أُغلقت مساحة الاختبار. تحقق من اتصالك ومن كلمتي مرور الاختبار، ثم أعد المحاولة.",
-  "mobile.test_workspace.reserved": "استخدم «مساحة الاختبار» بدلًا من إضافة هذا العنوان ككمبيوتر."
+	"mobile.test_workspace.title": "مساحة الاختبار",
+	"mobile.test_workspace.intro": "استخدم كلمتي مرور الاختبار المقدّمتين إليك. تستخدم مساحة العمل المستضافة هذه بيانات تجريبية فقط. لا تُدخل معلومات شخصية ولا كلمة مرور حسابك الخاص.",
+	"mobile.test_workspace.companion_password": "كلمة مرور اختبار الكمبيوتر المرافق",
+	"mobile.test_workspace.bridge_password": "كلمة مرور اختبار Team Bridge",
+	"mobile.test_workspace.connect": "اتصال بكمبيوتر الاختبار",
+	"mobile.test_workspace.enter": "تسجيل الدخول إلى Team Bridge",
+	"mobile.test_workspace.exit": "خروج من مساحة الاختبار",
+	"mobile.test_workspace.ended": "أُغلقت مساحة الاختبار. تحقق من اتصالك ومن كلمتي مرور الاختبار، ثم أعد المحاولة.",
+	"mobile.test_workspace.reserved": "استخدم «مساحة الاختبار» بدلًا من إضافة هذا العنوان ككمبيوتر."
 }

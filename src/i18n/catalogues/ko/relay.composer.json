@@ -1,5 +1,5 @@
 {
-  "relay.composer.action.stop": "중지",
-  "relay.composer.action.stopping": "중지 중",
-  "relay.composer.action.stop_agent": "에이전트 중지"
+	"relay.composer.action.stop": "중지",
+	"relay.composer.action.stopping": "중지 중",
+	"relay.composer.action.stop_agent": "에이전트 중지"
 }
