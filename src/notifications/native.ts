@@ -30,7 +30,11 @@
 import { Platform } from "react-native";
 import type { ConversationPush } from "@/features/deep-links/pending";
 import { type NoParamKey, t } from "@/i18n";
-import { conversationPushFromResponse } from "@/notifications/payload";
+import {
+	conversationPushFromResponse,
+	type LocationRequestNotification,
+	locationRequestFromResponse,
+} from "@/notifications/payload";
 import type { PushAvailability } from "@/notifications/permission";
 import { availabilityFromStatus } from "@/notifications/permission";
 import { notePushToken } from "@/notifications/push-token-changes";
@@ -253,10 +257,20 @@ export async function subscribeConversationPushesReceived(
  * what a destination can do. Returns the teardown. */
 export async function subscribeNotificationTaps(
 	onPush: (push: ConversationPush) => void,
+	onLocationRequest?: (request: LocationRequestNotification) => void,
 ): Promise<() => void> {
 	const module = await loadNotifications();
 	if (module === null) return () => {};
 	const deliver = (response: unknown): void => {
+		// `location_request` alerts deep-link to their session screen only — never
+		// run GPS from a notification response or background task.
+		if (onLocationRequest) {
+			const loc = locationRequestFromResponse(response);
+			if (loc !== null) {
+				onLocationRequest(loc);
+				return;
+			}
+		}
 		const push = conversationPushFromResponse(response);
 		if (push !== null) onPush(push);
 	};

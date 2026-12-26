@@ -28,10 +28,10 @@
  */
 
 import { z } from "zod";
-
 import {
 	type ChecklistChange,
 	type commandOpSchema,
+	locationConsentSummarySchema,
 	operatorChallengeSchema,
 	type Payload,
 	type PromptImage,
@@ -46,6 +46,7 @@ import {
 	parsePayload,
 	safeParseJsonPayload,
 } from "../contracts";
+import { locationCapabilityHeadersSnapshot } from "../location/device-headers";
 import {
 	isRelayError,
 	malformedFrameError,
@@ -98,6 +99,9 @@ export type PairFileResult =
 	| { ok: false; refusal: PairFilingRefusal };
 
 export type PairRequestStatus = z.infer<typeof pairRequestStatusSchema>;
+export type LocationConsentSummary = z.infer<
+	typeof locationConsentSummarySchema
+>;
 
 export type PairWithdrawResult =
 	| { ok: true; state: string }
@@ -2146,7 +2150,7 @@ export class RelayEndpoints {
 	 * action, session or approval can never be signed by the caller. */
 	async operatorChallenge(
 		sessionId: string,
-		input: { action: "approve" | "loosen"; request_id: string },
+		input: { action: "approve" | "loosen" | "location"; request_id: string },
 	): Promise<OperatorChallenge> {
 		const path = `/api/sessions/${encodeURIComponent(sessionId)}/operator/challenge`;
 		const result = await this.http.raw({
@@ -2343,6 +2347,7 @@ export class RelayEndpoints {
 			timeoutMs?: number;
 			stagedPhotos?: boolean;
 			beforeDispatch?: () => void;
+			headers?: Record<string, string>;
 		} = {},
 	): Promise<Payload<"commandAck">> {
 		/* Validated before it is sent: the relay's own `validate_control_frame` would
@@ -2376,13 +2381,148 @@ export class RelayEndpoints {
 				);
 			checkInlineImages(payload);
 		} else if (payload.op === "child_input") checkInlineImages(payload);
+		const isLocationOp =
+			payload.op === "location_provide" || payload.op === "location_cancel";
+		const mergedHeaders =
+			isLocationOp || options.headers
+				? {
+						...(isLocationOp ? locationCapabilityHeadersSnapshot() : {}),
+						...(options.headers ?? {}),
+					}
+				: undefined;
 		return this.http.json("commandAck", {
 			method: "POST",
 			path: `${path}/command`,
 			body: payload,
 			timeoutMs: options.timeoutMs,
 			beforeDispatch: options.beforeDispatch,
+			...(mergedHeaders ? { headers: mergedHeaders } : {}),
 		});
+	}
+
+	/** Redacted per-device location consent summary (`GET /api/location-consent`). */
+	async locationConsent(
+		options: { headers?: Record<string, string> } = {},
+	): Promise<LocationConsentSummary> {
+		const result = await this.http.raw({
+			method: "GET",
+			path: "/api/location-consent",
+			etag: false,
+			coalesce: false,
+			headers: {
+				...locationCapabilityHeadersSnapshot(),
+				...(options.headers ?? {}),
+			},
+		});
+		return parseRouteJson(
+			locationConsentSummarySchema,
+			result.text,
+			"GET /api/location-consent",
+			result.status,
+			result.headers.headerNames,
+		);
+	}
+
+	async updateLocationConsent(
+		body:
+			| { action: "set_network_approx"; enabled: boolean }
+			| {
+					action: "set_precision";
+					precision: "coarse" | "balanced" | "precise";
+			  },
+		options: { headers?: Record<string, string> } = {},
+	): Promise<void> {
+		await this.http.raw({
+			method: "POST",
+			path: "/api/location-consent",
+			body,
+			headers: {
+				...locationCapabilityHeadersSnapshot(),
+				...(options.headers ?? {}),
+			},
+		});
+	}
+
+	/** Revokes ONLY this device's remembered consent (`block_all: false`), leaving
+	 *  `privacy.location_access` non-deny so the next ask can prompt again cleanly. */
+	async revokeLocationConsent(
+		options: { headers?: Record<string, string> } = {},
+	): Promise<void> {
+		await this.http.raw({
+			method: "POST",
+			path: "/api/location-consent/revoke",
+			body: { all_devices: false, block_all: false },
+			headers: {
+				...locationCapabilityHeadersSnapshot(),
+				...(options.headers ?? {}),
+			},
+		});
+	}
+
+	/** Cookie-authenticated daemon fallback fix route (`POST /api/location-provide`)
+	 *  for phones without a ready P-256 operator pairing (P6 §15.6). No `op` field. */
+	async locationProvideHttp(
+		body: {
+			session_id: string;
+			request_id: string;
+			nonce: string;
+			lat: number;
+			lng: number;
+			accuracy_m: number;
+			recorded_at_ms: number;
+			source: string;
+			os_reduced_accuracy?: boolean;
+		},
+		options: { headers?: Record<string, string> } = {},
+	): Promise<void> {
+		await this.http.raw({
+			method: "POST",
+			path: "/api/location-provide",
+			body,
+			headers: {
+				...locationCapabilityHeadersSnapshot(),
+				...(options.headers ?? {}),
+			},
+		});
+	}
+
+	/** Idempotent daemon cancellation (`POST /api/location-cancel`). */
+	async locationCancelHttp(
+		body: { session_id: string; request_id: string },
+		options: { headers?: Record<string, string> } = {},
+	): Promise<void> {
+		await this.http.raw({
+			method: "POST",
+			path: "/api/location-cancel",
+			body,
+			headers: {
+				...locationCapabilityHeadersSnapshot(),
+				...(options.headers ?? {}),
+			},
+		});
+	}
+
+	/** Server-side Radient proxy for stub-card refresh (`POST /api/maps/details`).
+	 *  Never writes to transcript or model context; returns upstream JSON. */
+	async mapsPlaceDetails(input: {
+		place_id: string;
+		detail?: "pro" | "rich" | "address";
+	}): Promise<Record<string, unknown>> {
+		const result = await this.http.raw({
+			method: "POST",
+			path: "/api/maps/details",
+			body: { place_id: input.place_id, detail: input.detail ?? "pro" },
+		});
+		const parsed = looseJsonObject(result.text);
+		if (parsed === null) {
+			throw malformedFrameError(
+				"POST /api/maps/details",
+				new Error("expected a JSON object"),
+				result.status,
+				result.headers.headerNames,
+			);
+		}
+		return parsed;
 	}
 
 	/**
@@ -2687,9 +2827,12 @@ export class RelayEndpoints {
 
 	private stream(
 		path: string | (() => string),
-		options: Omit<SseConnectionOptions, "open"> & { signal?: AbortSignal },
+		options: Omit<SseConnectionOptions, "open"> & {
+			signal?: AbortSignal;
+			headers?: Record<string, string>;
+		},
 	): RelayStream {
-		const { signal, ...connectionOptions } = options;
+		const { signal, headers, ...connectionOptions } = options;
 		const connection = new SseConnection({
 			...connectionOptions,
 			/* The stream's body is the gateway's lease, so the HTTP layer's deadline bounds
@@ -2698,11 +2841,18 @@ export class RelayEndpoints {
 			 * outright: a connector that never answers at all has to fail rather than leave
 			 * the connect phase pending for ever, and the watchdog cannot see that phase. */
 			open: async (abortSignal) => {
+				const mergedHeaders = {
+					...locationCapabilityHeadersSnapshot(),
+					...(headers ?? {}),
+				};
 				const response: RelayStreamResponse = await this.http.stream({
 					method: "GET",
 					path: typeof path === "function" ? path() : path,
 					streaming: true,
 					signal: signal ?? abortSignal,
+					...(Object.keys(mergedHeaders).length > 0
+						? { headers: mergedHeaders }
+						: {}),
 				});
 				return { reader: response.reader, release: response.release };
 			},

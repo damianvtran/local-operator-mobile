@@ -11,13 +11,17 @@ const HEX = /^[0-9a-f]*$/i;
 export const CHALLENGE_HEX_CHARS = 64;
 export const DEVICE_KEY_ALIAS = "lop.mobile.operator-device";
 
-export type OperatorAction = "approve" | "loosen";
+export type OperatorAction = "approve" | "loosen" | "location";
 
 export interface SignedMessageInput {
 	action: OperatorAction;
 	sessionId: string;
 	requestId: string;
 	challenge: string;
+	/** Required 64-char lowercase hex location digest for `action: "location"`,
+	 * and forbidden for every other action so an approval frame can never carry
+	 * (or be confused with) a coordinate-bound digest. */
+	extraDigestHex?: string;
 }
 
 export interface DeviceCertificate {
@@ -55,14 +59,70 @@ export function lengthPrefix(value: string): Uint8Array {
  * domain-separated message. Hardware signs these original bytes and hashes them
  * itself; pre-hashing here would produce a signature the runtime rejects.
  */
+const LOCATION_DIGEST_HEX = /^[0-9a-f]{64}$/;
+
 export function signedMessageBytes(input: SignedMessageInput): Uint8Array {
-	return concat([
+	const parts = [
 		encoder.encode(DOMAIN),
 		lengthPrefix(input.action),
 		lengthPrefix(input.sessionId),
 		lengthPrefix(input.requestId),
 		lengthPrefix(input.challenge),
-	]);
+	];
+	if (input.action === "location") {
+		if (
+			input.extraDigestHex === undefined ||
+			!LOCATION_DIGEST_HEX.test(input.extraDigestHex)
+		)
+			throw new Error(
+				"location signature requires a 64-character lowercase hex location digest",
+			);
+		parts.push(lengthPrefix(input.extraDigestHex));
+	} else if (input.extraDigestHex !== undefined) {
+		throw new Error("extraDigestHex is only valid for action 'location'");
+	}
+	return concat(parts);
+}
+
+/** Half-away-from-zero integer rounding (`h_int` in LOP's `location_digest`).
+ *  Never use banker's rounding here: Python's `round` is banker's, and one
+ *  half-unit divergence on a negative coordinate breaks cross-language proof. */
+export function halfAwayFromZeroInt(value: number): number {
+	return value >= 0 ? Math.floor(value + 0.5) : -Math.floor(-value + 0.5);
+}
+
+export interface LocationDigestInput {
+	lat: number;
+	lng: number;
+	accuracyM: number;
+	recordedAtMs: number;
+	nonce: string;
+}
+
+/**
+ * SHA-256 hex of the canonical all-integer JSON `{"am","la","ln","nonce","rm"}`.
+ *
+ * Only integers and the lowercase hex nonce are serialized so Python's
+ * `json.dumps(..., sort_keys=True, separators=(",", ":"))` and JavaScript emit
+ * byte-identical UTF-8 regardless of float formatting (`25.0` vs `25`).
+ * Pure (only `@noble/hashes` + TextEncoder): safe to import in Node/vitest.
+ */
+export function locationDigestHex(input: LocationDigestInput): string {
+	if (
+		!Number.isFinite(input.lat) ||
+		!Number.isFinite(input.lng) ||
+		!Number.isFinite(input.accuracyM) ||
+		!Number.isFinite(input.recordedAtMs)
+	)
+		throw new Error("location digest inputs must be finite numbers");
+	const am = halfAwayFromZeroInt(input.accuracyM * 10);
+	const la = halfAwayFromZeroInt(input.lat * 1e7);
+	const ln = halfAwayFromZeroInt(input.lng * 1e7);
+	const rm = Math.trunc(input.recordedAtMs);
+	const canonical =
+		`{"am":${am},"la":${la},"ln":${ln},` +
+		`"nonce":${JSON.stringify(input.nonce)},"rm":${rm}}`;
+	return bytesToHex(sha256(encoder.encode(canonical)));
 }
 
 export function bytesToHex(bytes: Uint8Array): string {

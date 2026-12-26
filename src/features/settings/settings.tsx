@@ -70,6 +70,7 @@ import { AccountCard } from "./account-card";
 import { AccountRoutingSection } from "./account-routing-section";
 import { type CopyFeedback, createCopyFeedback } from "./copy-feedback";
 import { GuardSection } from "./guard-section";
+import { LocationSettingsSection } from "./location-settings-section";
 import { NotificationsSection } from "./notifications-section";
 import { OwnTunnelSettings } from "./own-tunnel-settings";
 import {
@@ -640,6 +641,7 @@ export default function Settings() {
 				 *  its own divider so a section that has nothing to say (a non-Team
 				 *  member) leaves no empty band behind. */}
 				<GuardSection />
+				<LocationSettingsSection />
 
 				{/* -------------------------------------------------------- diagnostics */}
 				<View className="gap-2" testID={REGION.settingsDiagnostics}>

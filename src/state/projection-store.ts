@@ -270,6 +270,9 @@ export function createProjectionStore() {
 					if (!protectedKeys.has(key)) nextObj[key] = value;
 				}
 			}
+			if ("location_prompt" in delta) {
+				nextObj.location_prompt = delta.location_prompt ?? null;
+			}
 
 			let nextTranscript: TranscriptEntry[] = current.projection.transcript;
 			const ops = delta.transcript_ops;

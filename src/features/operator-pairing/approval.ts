@@ -185,14 +185,22 @@ type DeviceBytes = ReturnType<typeof uncompressedPoint>;
 
 /** Sign one fresh approve challenge with the original, unhashed message bytes.
  * Every retry calls this again with a new challenge; no proof is cached here. */
-export async function signApprovalProof(input: {
+interface DeviceSignerSession {
+	hardware: HardwareKeyAdapter;
+	operatorKeyId: string;
+	certificate: string;
+}
+
+/** Shared readiness + certificate checks so `approve` and `location` proofs use
+ *  the exact same hardware key, certificate and DER signature encoding. */
+async function prepareDeviceSigner(input: {
 	sessionId: string;
 	requestId: string;
 	challenge: string;
 	storage?: PairingStorage;
 	hardware?: HardwareKeyAdapter;
 	now?: () => number;
-}): Promise<OperatorProofFields> {
+}): Promise<DeviceSignerSession> {
 	if (
 		!input.sessionId ||
 		!input.requestId ||
@@ -225,18 +233,20 @@ export async function signApprovalProof(input: {
 		);
 	if (!record.certificate || !record.operatorKeyId)
 		throw new AuthorityNotReadyError("incomplete");
+	return {
+		hardware,
+		operatorKeyId: record.operatorKeyId,
+		certificate: record.certificate,
+	};
+}
 
+async function signPreparedBytes(
+	prepared: DeviceSignerSession,
+	bytes: Uint8Array,
+): Promise<OperatorProofFields> {
 	let raw: Awaited<ReturnType<HardwareKeyAdapter["sign"]>>;
 	try {
-		raw = await hardware.sign(
-			DEVICE_KEY_ALIAS,
-			signedMessageBytes({
-				action: "approve",
-				sessionId: input.sessionId,
-				requestId: input.requestId,
-				challenge: input.challenge,
-			}),
-		);
+		raw = await prepared.hardware.sign(DEVICE_KEY_ALIAS, bytes);
 	} catch (cause) {
 		// Hardware eviction/invalidation between getPublicKey and sign is the same
 		// operator remedy as a lost key: pair again, never a raw native error code.
@@ -246,9 +256,54 @@ export async function signApprovalProof(input: {
 	}
 	return {
 		operator_sig: bytesToHex(rawSignatureToDer(raw)),
-		operator_key_id: record.operatorKeyId,
-		operator_cert: record.certificate,
+		operator_key_id: prepared.operatorKeyId,
+		operator_cert: prepared.certificate,
 	};
+}
+
+export async function signApprovalProof(input: {
+	sessionId: string;
+	requestId: string;
+	challenge: string;
+	storage?: PairingStorage;
+	hardware?: HardwareKeyAdapter;
+	now?: () => number;
+}): Promise<OperatorProofFields> {
+	const prepared = await prepareDeviceSigner(input);
+	return signPreparedBytes(
+		prepared,
+		signedMessageBytes({
+			action: "approve",
+			sessionId: input.sessionId,
+			requestId: input.requestId,
+			challenge: input.challenge,
+		}),
+	);
+}
+
+/** Sign one fresh single-use `location` challenge over the exact
+ *  `locationDigestHex` of the coordinates about to be sent. Raw unhashed bytes
+ *  go straight to the Secure Enclave (it hashes internally for ECDSA). */
+export async function signLocationProof(input: {
+	sessionId: string;
+	requestId: string;
+	challenge: string;
+	locationDigest: string;
+	storage?: PairingStorage;
+	hardware?: HardwareKeyAdapter;
+	now?: () => number;
+}): Promise<OperatorProofFields> {
+	const prepared = await prepareDeviceSigner(input);
+	return signPreparedBytes(
+		prepared,
+		signedMessageBytes({
+			action: "location",
+			sessionId: input.sessionId,
+			requestId: input.requestId,
+			challenge: input.challenge,
+			extraDigestHex: input.locationDigest,
+		}),
+	);
 }
 
 export type ApprovalEndpoints = Pick<

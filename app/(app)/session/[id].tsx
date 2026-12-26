@@ -82,6 +82,7 @@ import {
 	InlineReplyHost,
 } from "@/features/session/components/inline-reply-card";
 import { useLiveTeamPicker } from "@/features/session/components/live-team-picker";
+import { LocationStatusBanner } from "@/features/session/components/location-status-banner";
 import { SessionRunSettingsSheet } from "@/features/session/components/model-sheet";
 import { PendingCard } from "@/features/session/components/pending-card";
 import { PendingEchoRows } from "@/features/session/components/pending-echo-row";
@@ -2089,6 +2090,12 @@ function Session() {
 						/>
 					</View>
 				) : null}
+				{/* Live phone location capture banner (renders null when no prompt or
+				    actionable state — zero layout change on ordinary sessions). */}
+				<LocationStatusBanner
+					sessionId={sessionId}
+					projectionPrompt={projection?.location_prompt ?? null}
+				/>
 				{/* The banner and the composer live INSIDE the measure, not across the
 				    full width: on a tablet a composer 1366 pt wide sits under a 720 pt
 				    transcript and reads as a different surface (QA round 2, Q10). On a

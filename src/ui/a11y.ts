@@ -1048,6 +1048,24 @@ export const CONTROL = {
 	 *  destroyed a milestone in the web client before its design round moved it). */
 	projectMilestoneRemove: "project-milestone-remove",
 	projectMilestoneRemoveDialog: "project-milestone-remove-dialog",
+	placesDirections: "places-directions",
+	placesViewOnMaps: "places-view-on-maps",
+	placesTerms: "places-terms",
+	placesProviderLink: "places-provider-link",
+	placesCancelPending: "places-cancel-pending",
+	placesRefreshStub: "places-refresh-stub",
+	locationBannerOpenSettings: "location-banner-open-settings",
+	locationBannerPair: "location-banner-pair",
+	locationBannerCancel: "location-banner-cancel",
+	locationBannerRetry: "location-banner-retry",
+	placesLazyExpand: "places-lazy-expand",
+	locationBannerResume: "location-banner-resume",
+	locationSettingsRevoke: "location-settings-revoke",
+	locationSettingsNetworkApprox: "location-settings-network-approx",
+	locationSettingsPrecisionCoarse: "location-settings-precision-coarse",
+	locationSettingsPrecisionBalanced: "location-settings-precision-balanced",
+	locationSettingsPrecisionPrecise: "location-settings-precision-precise",
+	locationSettingsOsSettings: "location-settings-os-settings",
 } as const;
 
 /**
@@ -1673,6 +1691,11 @@ export const SURFACE = {
 	 * outrank a receipt, and a hidden receipt must not affirm that state. */
 	sessionEnded: "session-receipt-ended",
 	sessionDegraded: "session-not-answering",
+	placesCard: "places-card",
+	placesWarning: "places-warning",
+	placesStubNotice: "places-stub-notice",
+	locationBanner: "location-banner",
+	locationSettings: "location-settings",
 } as const;
 
 /**

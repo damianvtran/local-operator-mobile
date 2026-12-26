@@ -1,0 +1,214 @@
+{
+  "mobile.places.banner_backgrounded": {
+    "role": "status",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.banner_capturing": {
+    "role": "status",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.banner_consent": {
+    "role": "status",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.banner_error": {
+    "role": "status",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.banner_os_denied": {
+    "role": "status",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.banner_pair": {
+    "role": "status",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.cancel": {
+    "role": "button",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.closed": {
+    "role": "status",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.cost": {
+    "role": "meta",
+    "note": "Maps/location UI copy. {cost} is a formatted USD amount like $0.032 — keep it intact."
+  },
+  "mobile.places.directions": {
+    "role": "button",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.empty": {
+    "role": "meta",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.live_traffic": {
+    "role": "status",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.mode.bicycle": {
+    "role": "meta",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.mode.drive": {
+    "role": "meta",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.mode.other": {
+    "role": "meta",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.mode.transit": {
+    "role": "meta",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.mode.walk": {
+    "role": "meta",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.mode_duration": {
+    "role": "meta",
+    "note": "Maps/location UI copy. {mode} is a translated transport mode label.{duration} is a formatted travel time."
+  },
+  "mobile.places.mode_unavailable": {
+    "role": "meta",
+    "note": "Maps/location UI copy. {mode} is a translated transport mode label."
+  },
+  "mobile.places.non_traffic": {
+    "role": "meta",
+    "note": "Maps/location UI copy. {duration} is a formatted travel time."
+  },
+  "mobile.places.open_now": {
+    "role": "status",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.open_settings": {
+    "role": "button",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.pair_cta": {
+    "role": "button",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.pending_for": {
+    "role": "meta",
+    "note": "Maps/location UI copy. {target} is a device label such as an iPhone name — keep the token unchanged."
+  },
+  "mobile.places.phase_querying": {
+    "role": "meta",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.place_count": {
+    "role": "meta",
+    "note": "Maps/location UI copy. Numeric placeholders stay unchanged."
+  },
+  "mobile.places.rating_star": {
+    "role": "meta",
+    "note": "Maps/location UI copy. Numeric placeholders stay unchanged."
+  },
+  "mobile.places.rating_summary": {
+    "role": "meta",
+    "note": "Maps/location UI copy. Numeric placeholders stay unchanged."
+  },
+  "mobile.places.refresh_estimate": {
+    "role": "button",
+    "note": "Maps/location UI copy. {cost} is a formatted USD amount like $0.032 — keep it intact."
+  },
+  "mobile.places.refresh_failed": {
+    "role": "meta",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.refresh_loading": {
+    "role": "meta",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.retry": {
+    "role": "button",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.retry_hint": {
+    "role": "meta",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.settings.load_failed": {
+    "role": "meta",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.settings.loading": {
+    "role": "meta",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.settings.network_approx": {
+    "role": "meta",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.settings.network_approx_help": {
+    "role": "help",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.settings.not_remembered": {
+    "role": "status",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.settings.os_settings": {
+    "role": "button",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.settings.os_settings_help": {
+    "role": "help",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.settings.precision": {
+    "role": "heading",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.settings.precision_balanced": {
+    "role": "button",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.settings.precision_coarse": {
+    "role": "button",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.settings.precision_precise": {
+    "role": "button",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.settings.remembered": {
+    "role": "status",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.settings.revoke": {
+    "role": "button",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.settings.revoked_done": {
+    "role": "button",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.settings.title": {
+    "role": "heading",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.stub_notice": {
+    "role": "status",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.terms": {
+    "role": "button",
+    "note": "Maps/location UI copy. "
+  },
+  "mobile.places.view_on_maps": {
+    "role": "button",
+    "note": "Maps/location UI copy. {brand} is the proper-noun brand \"Google Maps\" — keep the token {brand} unchanged and never translate Google Maps."
+  },
+  "mobile.places.show_card": {
+    "role": "button",
+    "note": "Maps/location UI copy. Loads lazy places card details."
+  },
+  "mobile.places.lazy_failed": {
+    "role": "status",
+    "note": "Maps/location UI copy. Lazy places details failed to load."
+  }
+}

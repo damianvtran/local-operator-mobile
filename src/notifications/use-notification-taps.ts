@@ -9,8 +9,12 @@
  * push lands, the tap already has a route. Renders nothing.
  */
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { noteConversationPush } from "@/features/deep-links/pending";
+import {
+	sessionTarget,
+	useOpenTopLevel,
+} from "@/features/sessions/top-level-navigation";
 import {
 	ensureAndroidSoundChannels,
 	subscribeConversationPushesReceived,
@@ -23,6 +27,9 @@ import { useSessionNotificationSync } from "./use-session-notification-sync";
 import { useSessionPushRegistration } from "./use-session-push-registration";
 
 export const useNotificationTapRouting = (): void => {
+	const openTopLevel = useOpenTopLevel();
+	const openTopLevelRef = useRef(openTopLevel);
+	openTopLevelRef.current = openTopLevel;
 	// Registration first: the prefetch needs the device key a registration
 	// mints, and re-runs on `onPushRegistration` once it lands.
 	useSessionPushRegistration();
@@ -47,7 +54,16 @@ export const useNotificationTapRouting = (): void => {
 			});
 			if (cancelled) received();
 			else unsubscribeReceived = received;
-			const teardown = await subscribeNotificationTaps(noteConversationPush);
+			const teardown = await subscribeNotificationTaps(
+				noteConversationPush,
+				(request) => {
+					if (cancelled) return;
+					// Foreground tap on `location_request`: open the session screen through
+					// the app's one top-level navigation helper (which re-pulls fresh
+					// FrontendSessionState on seed). NEVER run GPS from a push handler.
+					openTopLevelRef.current(sessionTarget(request.sessionId));
+				},
+			);
 			if (cancelled) {
 				teardown();
 			} else {

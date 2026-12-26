@@ -30,8 +30,10 @@
  */
 
 import { createParser, type EventSourceMessage } from "eventsource-parser";
+import type { z } from "zod";
 
 import {
+	locationPromptSchema,
 	type Payload,
 	type SchemaName,
 	safeParseJsonPayload,
@@ -228,11 +230,21 @@ export type MalformedFrame = {
 	error: ReturnType<typeof safeParseJsonPayload>;
 };
 
+/** Additive live location prompt event (`event: location_prompt` or a frame
+ *  whose JSON body carries `type: "location_prompt"`). `data` is the prompt
+ *  object, or `null` when the server cleared it. */
+export type LocationPromptFrame = {
+	kind: "location_prompt";
+	sessionId: string | null;
+	data: z.infer<typeof locationPromptSchema> | null;
+};
+
 export type DecodedFrame =
 	| SessionsFrame
 	| SessionsDeltaFrame
 	| ProjectionFrame
 	| ProjectionDeltaFrame
+	| LocationPromptFrame
 	| ConfigFrame
 	| UnchangedFrame
 	| IgnorableFrame
@@ -248,9 +260,53 @@ export type DecodedFrame =
  * the caller decides — the projection store keeps the last good snapshot and
  * counts the failure rather than blanking the screen.
  */
+/** A malformed `location_prompt` frame is ignored, never fatal: an optional
+ *  sensor prompt must never tear down a healthy chat stream. */
+function decodeLocationPromptFrame(frame: SseFrame): DecodedFrame {
+	let parsedJson: unknown;
+	try {
+		parsedJson = JSON.parse(frame.data);
+	} catch {
+		return {
+			kind: "ignorable",
+			event: frame.event,
+			reason: "unknown-event",
+		};
+	}
+	if (parsedJson === null || typeof parsedJson !== "object") {
+		return { kind: "ignorable", event: frame.event, reason: "unknown-event" };
+	}
+	const body = parsedJson as Record<string, unknown>;
+	const rawPrompt = "location_prompt" in body ? body.location_prompt : body;
+	if (rawPrompt === null) {
+		const sid = typeof body.session_id === "string" ? body.session_id : null;
+		return { kind: "location_prompt", sessionId: sid, data: null };
+	}
+	const result = locationPromptSchema.nullable().safeParse(rawPrompt);
+	if (!result.success) {
+		return {
+			kind: "ignorable",
+			event: frame.event,
+			reason: "unknown-event",
+		};
+	}
+	const sid =
+		result.data?.session_id ??
+		(typeof body.session_id === "string" ? body.session_id : null);
+	return { kind: "location_prompt", sessionId: sid, data: result.data };
+}
+
 export function decodeFrame(frame: SseFrame): DecodedFrame {
-	if (frame.event === "")
+	if (frame.event === "") {
 		return { kind: "ignorable", event: "", reason: "keepalive" };
+	}
+	if (
+		frame.event === "location_prompt" ||
+		((frame.event === "message" || frame.event === "session_event") &&
+			frame.data.includes('"location_prompt"'))
+	) {
+		return decodeLocationPromptFrame(frame);
+	}
 	if (
 		frame.event !== "sessions" &&
 		frame.event !== "sessions_delta" &&
