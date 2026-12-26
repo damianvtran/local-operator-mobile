@@ -1,12 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
+import {
+	summaryFromToolArgs,
+	taskSummaryParts,
+} from "@/features/session/projection";
 import {
 	paneMetadataRuns,
 	rosterSubtitleRuns,
 	SEGMENT_SEPARATOR,
 	separatedSegmentRuns,
+	TASK_LABEL_MIN_WIDTH,
 	taskSummaryRuns,
 } from "@/features/session/summary-segments";
+import { resetLocaleSource, setLocaleSource } from "@/i18n";
 
 const segmentsOf = (runs: ReturnType<typeof separatedSegmentRuns>) =>
 	runs.filter((r) => r.kind === "segment");
@@ -114,7 +120,7 @@ describe("rosterSubtitleRuns (D2/D3)", () => {
 });
 
 describe("taskSummaryRuns (D4)", () => {
-	it("separates localized role and LTR custom label so label tail-ellipsizes", () => {
+	it("separates localized role and natural-direction label with shared narrow-slot shrink", () => {
 		const runs = taskSummaryRuns({
 			role: "متن ریویور",
 			label: "Audit billing copy",
@@ -124,9 +130,83 @@ describe("taskSummaryRuns (D4)", () => {
 			"متن ریویور",
 			"Audit billing copy",
 		]);
-		expect(segs[1]).toMatchObject({ dir: "ltr", shrink: true });
-		expect(segs[0]).toMatchObject({ shrink: false });
+		expect(segs[1]).toMatchObject({
+			dir: "auto",
+			shrink: true,
+			shrinkWeight: 2,
+			minWidth: TASK_LABEL_MIN_WIDTH,
+		});
+		// Role also yields (`shrink: true`) on narrow slots so it never crowds the
+		// separator or label out of the summary clip.
+		expect(segs[0]).toMatchObject({ shrink: true, dir: "auto" });
+		expect(segs[0]?.minWidth).toBeUndefined();
 		expect(separatorsOf(runs)).toHaveLength(1);
+	});
+
+	it.each(["ar", "ur"])(
+		"gives Arabic task labels dir=auto (not ltr) and keeps label text intact in %s",
+		(lang) => {
+			try {
+				setLocaleSource(() => lang);
+				const parts = taskSummaryParts("task", {
+					agent: "ux-reviewer",
+					label: "مراجعة تجربة المستخدم",
+				});
+				expect(parts).not.toBeNull();
+				if (!parts) return;
+				expect(parts.label).toBe("مراجعة تجربة المستخدم");
+				const runs = taskSummaryRuns(parts);
+				const labelSeg = segmentsOf(runs).find((s) => s.key === "label");
+				expect(labelSeg).toBeDefined();
+				expect(labelSeg?.dir).toBe("auto");
+				expect(labelSeg?.dir).not.toBe("ltr");
+				expect(labelSeg?.shrink).toBe(true);
+				expect(segmentsOf(runs)).toHaveLength(2);
+				expect(separatorsOf(runs)).toHaveLength(1);
+			} finally {
+				resetLocaleSource();
+			}
+		},
+	);
+
+	it("keeps taskSummaryParts label strings and summaryFromToolArgs plain strings unchanged", () => {
+		const args = { agent: "copy-reviewer", label: "Audit billing copy" };
+		const parts = taskSummaryParts("task", args);
+		expect(parts?.label).toBe("Audit billing copy");
+		expect(summaryFromToolArgs("task", args)).toBe(
+			`${parts?.role} · Audit billing copy`,
+		);
+		const arabic = { agent: "ux-reviewer", label: "مراجعة تجربة المستخدم" };
+		expect(summaryFromToolArgs("task", arabic)).toContain(
+			" · مراجعة تجربة المستخدم",
+		);
+		expect(
+			taskSummaryRuns({ role: "r", label: "Audit billing copy" })[2],
+		).toMatchObject({
+			key: "label",
+			dir: "auto",
+		});
+	});
+
+	it("keeps paneMetadataRuns and rosterSubtitleRuns shrink/minWidth defaults unchanged", () => {
+		const pane = segmentsOf(
+			paneMetadataRuns({
+				roleLabel: "مصمم TUI",
+				effort: "high",
+				modelLabel: "anthropic/claude-opus-5",
+			}),
+		);
+		expect(pane.map((s) => s.shrink)).toEqual([false, false, true]);
+		expect(pane.every((s) => s.minWidth === undefined)).toBe(true);
+		const roster = segmentsOf(
+			rosterSubtitleRuns({ roleLabel: "مصمم TUI", effort: "high" }),
+		);
+		expect(roster.map((s) => s.shrink)).toEqual([true, false]);
+		expect(roster.every((s) => s.minWidth === undefined)).toBe(true);
+	});
+
+	afterEach(() => {
+		resetLocaleSource();
 	});
 
 	it("never splits a custom task label that itself contains ' · '", () => {

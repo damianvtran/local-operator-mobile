@@ -556,7 +556,7 @@ export const SubagentPane = ({
 							})}
 							className="min-w-0 flex-1 text-meta text-ink-dim"
 							textClassName="text-meta text-ink-dim"
-							testID="subagent-pane-metadata"
+							testID={SURFACE.subagentPaneMetadata}
 						/>
 					) : null}
 				</View>

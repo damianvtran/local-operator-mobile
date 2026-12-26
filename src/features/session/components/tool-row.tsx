@@ -75,7 +75,7 @@ import {
 } from "@/features/session/projection";
 import { taskSummaryRuns } from "@/features/session/summary-segments";
 import { t } from "@/i18n";
-import { ROLE, toolRowToggleId } from "@/ui/a11y";
+import { ROLE, SURFACE, toolRowToggleId } from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
 import { TOUCH_FLOOR } from "@/ui/layout";
 import { LARGE_TEXT_SCALE } from "@/ui/text-scale";
@@ -596,13 +596,13 @@ export const ToolRow = ({
 								)}
 								{taskParts !== null ? (
 									/* Outer container carries composed page direction so role and
-									 * custom label share `task`'s leading edge and custom labels
-									 * tail-ellipsize in their own LTR run (`Audit bill…`). */
+									 * label share `task`'s leading edge while each label tail-ellipsizes
+									 * in its own natural-direction run (`Audit bill…` / `مراجعة …`). */
 									<SegmentedTextRow
 										runs={taskSummaryRuns(taskParts)}
 										className="min-w-0 flex-1 text-trace text-ink-dim"
 										textClassName="text-trace text-ink-dim"
-										testID="tool-row-task-summary"
+										testID={SURFACE.toolRowTaskSummary}
 									/>
 								) : (
 									<Text

@@ -25,11 +25,16 @@ export type SegmentInput = {
 	/** Stable semantic key (`role`, `effort`, `model`, `label`) — never an index. */
 	readonly key: string;
 	readonly text: string;
-	/** `auto` for role labels (first strong char picks script base inside the
-	 *  role's own box); `ltr` for effort, model and custom task labels. */
+	/** `auto` for role labels and task labels (first strong char picks script base
+	 *  inside that run's own box); `ltr` for effort and model identifiers. */
 	readonly dir: SegmentTextDirection;
 	/** Whether this run yields width and tail-ellipsizes before neighbors do. */
 	readonly shrink: boolean;
+	/** Relative flex-shrink weight among shrinking runs (`1` by default): higher
+	 *  weights give up width faster until their `minWidth` floor is reached. */
+	readonly shrinkWeight?: number;
+	/** Minimum width (pt/px) a shrinking run keeps (`0` by default). */
+	readonly minWidth?: number;
 };
 
 export type SegmentRun =
@@ -103,6 +108,10 @@ export function rosterSubtitleRuns(input: {
  * `" · "` stays inside its own single run. An empty `label` (including the
  * `label === agent` dedup case) renders the role run alone.
  */
+/** Readable floor (pt/px) for a non-empty task label so even a wide custom role
+ *  cannot squeeze it to `0px` (silent disappearance with no `…`) on narrow rows. */
+export const TASK_LABEL_MIN_WIDTH = 38;
+
 export function taskSummaryRuns(parts: {
 	readonly role: string;
 	readonly label: string;
@@ -112,8 +121,21 @@ export function taskSummaryRuns(parts: {
 			key: "role",
 			text: parts.role,
 			dir: "auto",
-			shrink: parts.label.length === 0,
+			// With a label present, role also shares shrink (`minWidth` defaults to 0)
+			// so `role + · + label` never overflows the summary clip on narrow rows;
+			// label shrinks faster down to its floor and role ellipsizes the remainder.
+			shrink: true,
 		},
-		{ key: "label", text: parts.label, dir: "ltr", shrink: true },
+		{
+			key: "label",
+			text: parts.label,
+			// Natural paragraph base inside the label's own isolated flex-item box:
+			// Arabic/Urdu labels resolve `rtl` (head at the start/right, `…` on physical
+			// left at logical tail) and Latin labels resolve `ltr` (`Audit billing …`).
+			dir: "auto",
+			shrink: true,
+			shrinkWeight: 2,
+			minWidth: TASK_LABEL_MIN_WIDTH,
+		},
 	]);
 }

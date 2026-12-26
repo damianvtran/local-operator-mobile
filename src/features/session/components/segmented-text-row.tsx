@@ -1,6 +1,9 @@
 import type { TextStyle, ViewStyle } from "react-native";
 import { Text, View } from "react-native";
-import type { SegmentRun } from "@/features/session/summary-segments";
+import type {
+	SegmentInput,
+	SegmentRun,
+} from "@/features/session/summary-segments";
 import type { TextDirection } from "@/i18n";
 import { useComposedDir } from "@/ui/direction";
 import { cx } from "@/ui/variants";
@@ -22,8 +25,9 @@ import { cx } from "@/ui/variants";
  *   - `effort`/`model` runs carry BOTH `dir="ltr"` (web attribute) and
  *     `writingDirection: "ltr"` (native paragraph base + web `direction` inline
  *     style), so their internal order and `numberOfLines={1}` tail ellipsis are
- *     their own — an LTR label like `Audit billing copy` truncates its TAIL
- *     (`Audit bill…`), never its head (`…t billing copy`);
+ *     their own; `label` runs use `dir: "auto"` (no `dir` prop, no `writingDirection`)
+ *     so an Arabic label resolves `rtl` (`مراجعة …` keeps head at right, `…` on
+ *     outer left) and a Latin label resolves `ltr` (`Audit bill…` on the right);
  *   - role runs keep their natural first-strong base (`dir="auto"` on web,
  *     natural base on native) inside their OWN atomic box, so `مصمم TUI` keeps
  *     `مصمم` on the right and `TUI` immediately to its left and can never merge
@@ -40,8 +44,23 @@ const LTR_DIR: DirProp = { dir: "ltr" };
 
 const LTR_RUN_STYLE: TextStyle = { writingDirection: "ltr" };
 
-const shrinkSegmentStyle = (shrink: boolean): TextStyle =>
-	shrink ? { flexShrink: 1, minWidth: 0 } : { flexShrink: 0 };
+/* RNW's `textOneLine` base class sets `maxWidth: "100%"` on `numberOfLines={1}`
+ * `<Text>`. Left in place, that pre-clamps each segment's flex base size to the
+ * container width, which miscomputes sibling flex positions when siblings cannot
+ * all shrink. A large numeric ceiling clears the cap cross-platform (Yoga + CSS)
+ * while staying inside RN's `DimensionValue` type. */
+const SEGMENT_MAX_WIDTH_CLEAR = 100000;
+
+const shrinkSegmentStyle = (
+	run: Pick<SegmentInput, "shrink" | "shrinkWeight" | "minWidth">,
+): TextStyle =>
+	run.shrink
+		? {
+				flexShrink: run.shrinkWeight ?? 1,
+				minWidth: run.minWidth ?? 0,
+				maxWidth: SEGMENT_MAX_WIDTH_CLEAR,
+			}
+		: { flexShrink: 0, maxWidth: SEGMENT_MAX_WIDTH_CLEAR };
 
 export const SegmentedTextRow = ({
 	runs,
@@ -87,9 +106,11 @@ export const SegmentedTextRow = ({
 					);
 				}
 				const ltr = run.dir === "ltr";
+				// Shrink/minWidth/maxWidth styles ALWAYS apply from `run.shrink` even when
+				// `dir` is `"auto"`; only the LTR-specific direction styles are conditional.
 				const textStyle: TextStyle = ltr
-					? { ...LTR_RUN_STYLE, ...shrinkSegmentStyle(run.shrink) }
-					: shrinkSegmentStyle(run.shrink);
+					? { ...LTR_RUN_STYLE, ...shrinkSegmentStyle(run) }
+					: shrinkSegmentStyle(run);
 				return (
 					<Text
 						key={run.key}
@@ -97,7 +118,11 @@ export const SegmentedTextRow = ({
 						ellipsizeMode="tail"
 						className={cx(
 							textClassName,
-							run.shrink ? "min-w-0 shrink" : "shrink-0",
+							run.shrink
+								? run.minWidth
+									? "shrink"
+									: "min-w-0 shrink"
+								: "shrink-0",
 						)}
 						style={textStyle}
 						{...(ltr ? LTR_DIR : {})}

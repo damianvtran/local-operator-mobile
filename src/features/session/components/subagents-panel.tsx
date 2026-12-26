@@ -10,7 +10,13 @@ import type {
 	SubagentRowView,
 } from "@/features/session/projection";
 import { rosterSubtitleRuns } from "@/features/session/summary-segments";
-import { CONTROL, ROLE, SURFACE, state } from "@/ui/a11y";
+import {
+	CONTROL,
+	ROLE,
+	SURFACE,
+	state,
+	subagentRowSubtitleId,
+} from "@/ui/a11y";
 import { cx } from "@/ui/variants";
 
 /**
@@ -220,7 +226,7 @@ export const SubagentsPanel = ({
 										runs={rowSubtitleRuns(row)}
 										className="text-meta text-ink-dim"
 										textClassName="text-meta text-ink-dim"
-										testID={`${row.testID}-subtitle`}
+										testID={subagentRowSubtitleId(row.testID)}
 									/>
 									{/* The running marker `07-subagent-drilldown` asserts by name. It is a
 									    sibling of the label rather than a wrapper, so it adds no geometry. */}

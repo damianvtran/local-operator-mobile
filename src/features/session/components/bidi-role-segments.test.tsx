@@ -204,6 +204,12 @@ vi.mock("react-native", async () => {
 	};
 });
 
+import type { TextStyle } from "react-native";
+import {
+	TASK_LABEL_MIN_WIDTH,
+	taskSummaryRuns,
+} from "@/features/session/summary-segments";
+import { SegmentedTextRow } from "./segmented-text-row";
 import { SubagentPane } from "./subagent-pane";
 import { SubagentsPanel } from "./subagents-panel";
 import { ToolRow } from "./tool-row";
@@ -568,8 +574,14 @@ describe("D3: narrow 320pt single-line rows and non-uniform measured heights nev
 	});
 });
 
+const flatStyle = (s: unknown): Record<string, unknown> => {
+	if (!s) return {};
+	if (Array.isArray(s)) return Object.assign({}, ...s.map(flatStyle));
+	return s as Record<string, unknown>;
+};
+
 describe("D4: task tool headline isolates role and custom label on composed direction", () => {
-	it("renders ar/ur copy-reviewer + Audit billing copy as role + LTR label runs under dir=rtl", async () => {
+	it("renders ar/ur copy-reviewer + Audit billing copy as role + natural-dir label runs under dir=rtl", async () => {
 		for (const lang of ["ar", "ur"]) {
 			await renderTree(
 				lang,
@@ -588,10 +600,147 @@ describe("D4: task tool headline isolates role and custom label on composed dire
 				"Audit billing copy",
 			]);
 			const labelSeg = kids[2];
-			expect(labelSeg?.dir).toBe("ltr");
+			// `dir: "auto"` omits the `dir` prop (RNW defaults `dir="auto"`) and omits
+			// forced LTR writingDirection so Latin labels resolve `ltr` naturally.
+			expect(labelSeg?.dir).toBeUndefined();
+			expect(flatStyle(labelSeg?.style).writingDirection).toBeUndefined();
+			expect(flatStyle(labelSeg?.style).direction).toBeUndefined();
 			expect(labelSeg?.numberOfLines).toBe(1);
 			expect(labelSeg?.ellipsizeMode).toBe("tail");
 		}
+	});
+
+	it.each(["ar", "ur"])(
+		"renders %s Arabic task labels without forced LTR and with readable floor + role yield (D4a/D4b)",
+		async (lang) => {
+			await renderTree(
+				lang,
+				<ToolRow
+					entry={toolEntry(
+						"ux-reviewer",
+						"مراجعة تجربة المستخدم",
+						`ar-${lang}`,
+					)}
+					open={false}
+				/>,
+			);
+			const outer = nodeByTestId("tool-row-task-summary");
+			expect(outer.dir).toBe("rtl");
+			const kids = childTexts(outer);
+			expect(kids.map((n) => n.text)).toEqual([
+				agentRoleLabel("ux-reviewer"),
+				" · ",
+				"مراجعة تجربة المستخدم",
+			]);
+			const [roleSeg, sepSeg, labelSeg] = kids;
+			const labelStyle = flatStyle(labelSeg?.style) as TextStyle;
+			const roleStyle = flatStyle(roleSeg?.style) as TextStyle;
+			const sepStyle = flatStyle(sepSeg?.style) as TextStyle;
+
+			// D4a: label establishes natural base (`dir="auto"` on RNW, no forced ltr).
+			expect(labelSeg?.dir).not.toBe("ltr");
+			expect(labelSeg?.dir).toBeUndefined();
+			expect(labelStyle.writingDirection).toBeUndefined();
+			expect(labelStyle.direction).toBeUndefined();
+			expect(labelSeg?.numberOfLines).toBe(1);
+			expect(labelSeg?.ellipsizeMode).toBe("tail");
+
+			// D4b: maxWidth cap cleared on every run; role shares shrink down to 0;
+			// label has a positive readable floor and higher shrink weight so
+			// separator + label never get pushed outside the summary clip.
+			for (const k of kids) {
+				expect(flatStyle(k.style).maxWidth).not.toBe("100%");
+				expect(
+					typeof flatStyle(k.style).maxWidth === "number" || k.text === " · ",
+				).toBe(true);
+			}
+			expect(Number(roleStyle.flexShrink)).toBeGreaterThan(0);
+			expect(roleStyle.minWidth).toBe(0);
+			expect(Number(labelStyle.flexShrink)).toBeGreaterThan(
+				Number(roleStyle.flexShrink),
+			);
+			expect(Number(labelStyle.minWidth)).toBe(TASK_LABEL_MIN_WIDTH);
+			expect(TASK_LABEL_MIN_WIDTH).toBeGreaterThanOrEqual(24);
+			expect(sepStyle.flexShrink).toBe(0);
+		},
+	);
+
+	it("applies shrink styles on dir=auto runs and LTR styles only on dir=ltr runs in SegmentedTextRow", async () => {
+		await renderTree(
+			"ar",
+			<SegmentedTextRow
+				runs={[
+					{
+						kind: "segment",
+						key: "role",
+						text: "مصمم TUI",
+						dir: "auto",
+						shrink: true,
+					},
+					{ kind: "separator", key: "s1", text: " · " },
+					{
+						kind: "segment",
+						key: "model",
+						text: "anthropic/claude-opus-5",
+						dir: "ltr",
+						shrink: true,
+					},
+					{ kind: "separator", key: "s2", text: " · " },
+					{
+						kind: "segment",
+						key: "effort",
+						text: "high",
+						dir: "ltr",
+						shrink: false,
+					},
+				]}
+				textClassName="text-meta text-ink-dim"
+				testID="seg-unit"
+			/>,
+		);
+		const kids = childTexts(nodeByTestId("seg-unit"));
+		expect(kids.map((k) => k.text)).toEqual([
+			"مصمم TUI",
+			" · ",
+			"anthropic/claude-opus-5",
+			" · ",
+			"high",
+		]);
+		const autoStyle = flatStyle(kids[0]?.style);
+		expect(autoStyle.flexShrink).toBe(1);
+		expect(autoStyle.minWidth).toBe(0);
+		expect(kids[0]?.dir).toBeUndefined();
+
+		const modelStyle = flatStyle(kids[2]?.style);
+		expect(modelStyle.flexShrink).toBe(1);
+		expect(modelStyle.minWidth).toBe(0);
+		expect(modelStyle.writingDirection).toBe("ltr");
+		expect(kids[2]?.dir).toBe("ltr");
+
+		expect(flatStyle(kids[4]?.style).flexShrink).toBe(0);
+		expect(kids[4]?.dir).toBe("ltr");
+		for (const k of kids) {
+			expect(flatStyle(k.style).maxWidth).not.toBe("100%");
+		}
+	});
+
+	it("keeps narrow-slot minimum flex contribution of taskSummaryRuns well below 85px", () => {
+		const runs = taskSummaryRuns({
+			role: "my-custom-bot",
+			label: "Nightly changelog · part two",
+		});
+		expect(runs).toHaveLength(3);
+		const role = runs[0];
+		const label = runs[2];
+		if (role?.kind !== "segment" || label?.kind !== "segment") {
+			throw new Error("expected role and label segments");
+		}
+		// Worst-case sum of minimum widths: role (minWidth 0) + separator + label floor
+		// must stay well under an ~85px summary slot so role absorbs all remaining
+		// negative free space and separator + label stay inside the clip box.
+		const minSum = 0 + 12 + (label.minWidth ?? 0);
+		expect(minSum).toBeLessThan(85);
+		expect(role.shrink).toBe(true);
 	});
 
 	it("never mis-splits a custom task label containing ' · '", async () => {
