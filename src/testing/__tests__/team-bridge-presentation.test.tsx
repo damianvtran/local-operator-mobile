@@ -6,7 +6,10 @@ const { useTextScale } = vi.hoisted(() => ({
 	useTextScale: vi.fn(() => ({ setPreference: vi.fn() })),
 }));
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
-vi.mock("@/features/auth/connection-provider", () => ({ configStore: {} }));
+vi.mock("@/features/auth/connection-provider", () => ({
+	configStore: {},
+	useLocaleFrame: () => null,
+}));
 vi.mock("@/state/ui-store", () => ({ useUiStore: { getState: vi.fn() } }));
 vi.mock("@/ui/text-scale-provider", () => ({ useTextScale }));
 

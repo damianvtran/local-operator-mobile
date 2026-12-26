@@ -1,6 +1,6 @@
 {
   "mobile.chrome.destination.inbox": "알림함",
-  "mobile.chrome.destination.past": "이전",
+  "mobile.chrome.destination.past": "기록",
   "mobile.chrome.destination.schedules": "예약",
   "mobile.chrome.destination.inbox_count": "알림함, {count, plural, other {읽지 않음 #개}}",
   "mobile.chrome.destinations": "이동할 곳",

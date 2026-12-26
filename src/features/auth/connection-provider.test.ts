@@ -4499,9 +4499,15 @@ describe("the i18n runtime reads the provider's config store", () => {
 		/* Normalized once by the runtime (`pt_BR` → `pt-BR`); the value arriving at
 		 * all is what proves the registration. */
 		expect(preferredLocale()).toBe("pt-BR");
-		/* `pt` is still pending its translation wave (not in `SHIPPED_LOCALES`),
-		 * so the unshipped preference renders English source rather than the key
-		 * even though `preferredLocale()` above normalized to `pt-BR`. */
+		/* `pt` is now shipped in `SHIPPED_LOCALES`, so `pt-BR` resolves to its `pt`
+		 * catalogue by primary subtag rather than falling back to English. */
+		expect(activeLocale()).toBe("pt");
+		/* English fallback is still pinned with a genuinely unsupported tag:
+		 * `de` is in neither `SUPPORTED_LOCALES` nor `SHIPPED_LOCALES`. */
+		configStore
+			.getState()
+			.applyFrame({ changed_keys: ["language"], language: "de-DE" });
+		expect(preferredLocale()).toBe("de-DE");
 		expect(activeLocale()).toBe("en");
 	});
 

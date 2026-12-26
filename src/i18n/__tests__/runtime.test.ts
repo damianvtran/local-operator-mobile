@@ -57,10 +57,12 @@ describe("the locale source", () => {
 		 * this a language in the programme manifest" (`SUPPORTED_LOCALES`) and
 		 * "does it normalize as a tag" (`normalizeLocaleTag`), while shipping is
 		 * "does this build render copy for it" (`SHIPPED_LOCALES` /
-		 * `catalogueLocaleFor`). `pt`, `ar`, `ko` and `uk` are now SUPPORTED but
-		 * still pending translation + audit, so they normalize and fall back to null
-		 * here; `de` (German) is genuinely UNSUPPORTED — never in the programme —
-		 * and normalizes as a tag while also answering null for a catalogue. */
+		 * `catalogueLocaleFor`). `pt`, `ar`, `ko` and `uk` are now SUPPORTED and
+		 * SHIPPED, so they normalize and resolve to their own catalogues below
+		 * (regional tags such as `pt-BR` and `ar-SA` resolve via their primary
+		 * subtag); `de` (German) is genuinely UNSUPPORTED — never in the
+		 * programme — and normalizes as a tag while also answering null for a
+		 * catalogue. */
 		expect(SUPPORTED_LOCALES).toEqual([
 			"en",
 			"fr",

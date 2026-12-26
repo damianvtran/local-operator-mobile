@@ -45,7 +45,7 @@
   "mobile.notifications.device_state.unpaired": "لم يعد هذا الكمبيوتر مقترنًا.",
   "mobile.notifications.devices.last_active": "آخر نشاط {date}",
   "mobile.notifications.devices.this_android": "جهاز Android هذا",
-  "mobile.notifications.devices.this_iphone": "iPhone هذا",
+  "mobile.notifications.devices.this_iphone": "جهاز iPhone هذا",
   "mobile.notifications.dismiss": "إخفاء",
   "mobile.notifications.filter_label": "عرض",
   "mobile.notifications.load_failed": "تعذّر تحميل الإشعارات",

@@ -22,8 +22,8 @@
  * `ur` AND `ar` ARE THE RTL CLAIMS. Urdu and Arabic are the programme's
  * right-to-left targets, so `directionFor` answers `rtl` for their primary
  * subtags and `ltr` for Hebrew, Persian or any other language this build has
- * not claimed, including the LTR targets `ko`, `pt` and `uk` (pending or
- * shipped). The alias set is the one the core's `locale_direction`
+ * not claimed, including the LTR targets `ko`, `pt` and `uk` (all shipped).
+ * The alias set is the one the core's `locale_direction`
  * normalizes (`ur_PK`, `ur_IN` → `ur`, `ar_EG` → `ar-EG`), which
  * `normalizeLocaleTag` already handles, so the check is on the primary subtag.
  *
@@ -38,8 +38,8 @@ export type TextDirection = "rtl" | "ltr";
 /**
  * Primary subtags this build can lay out right-to-left once their catalogue is
  * active. `activeDirection` binds to `activeLocale()` (a shipped catalogue
- * locale), so an unshipped `ar` preference still renders English and stays
- * `ltr` until `ar` ships.
+ * locale); both `ur` and `ar` now ship, so an `ar` preference resolves to `ar`
+ * and renders `rtl` (only an unshipped RTL tag would fall back to English `ltr`).
  */
 const RTL_LANGUAGES: ReadonlySet<string> = new Set(["ur", "ar"]);
 
@@ -58,13 +58,12 @@ export function directionFor(tag: string | null | undefined): TextDirection {
  * The direction of the copy that will actually render.
  *
  * Bound to the ACTIVE catalogue, not the raw preference: a preference this
- * build cannot render yet (such as `ar` while Arabic is still pending) lands on
- * English source, and laying English out RTL would be worse than not mirroring
- * at all. This answers `rtl` when the active catalogue is `ur` or `ar` and `ltr`
- * otherwise (including `ko`, `pt` and `uk`, which are LTR both while pending
- * and once shipped) — so the day `ar` joins `SHIPPED_LOCALES` and its
- * catalogue lands, an Arabic preference flips to `rtl` here with no call-site
- * change, which is the whole point of keeping the resolver in one place.
+ * build cannot render yet lands on English source, and laying English out RTL
+ * would be worse than not mirroring at all. This answers `rtl` when the active
+ * catalogue is `ur` or `ar` (both now shipped in `SHIPPED_LOCALES`, so an `ar`
+ * preference resolves to `ar` and renders `rtl`) and `ltr` otherwise (including
+ * `ko`, `pt` and `uk`, which are LTR shipped locales) — keeping the resolver in
+ * one place means a future shipped RTL locale flips here with no call-site change.
  */
 export function activeDirection(): TextDirection {
 	return directionFor(activeLocale());

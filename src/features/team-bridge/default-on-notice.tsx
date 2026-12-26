@@ -4,6 +4,7 @@ import type { DefaultOnNotice } from "@/team-bridge/model";
 import { CONTROL, ROLE, SURFACE } from "@/ui/a11y";
 import { Button } from "@/ui/components/button";
 import { Card } from "@/ui/components/card";
+import { useComposedDir } from "@/ui/direction";
 import { defaultOnNoticeCopy as copy } from "./default-on-notice-copy";
 
 /**
@@ -37,11 +38,13 @@ export function DefaultOnNoticeView({
 	onDismiss: () => void;
 }) {
 	const [expanded, setExpanded] = useState(defaultExpanded);
+	const composedDir = useComposedDir();
 	return (
 		<View className="px-4 pt-2" testID={SURFACE.teamBridgeDefaultOnNotice}>
 			<Card inList>
 				<View className="gap-1" role={ROLE.status}>
 					<Text
+						{...composedDir}
 						className="text-label font-semibold text-ink"
 						accessibilityRole={ROLE.header}
 					>

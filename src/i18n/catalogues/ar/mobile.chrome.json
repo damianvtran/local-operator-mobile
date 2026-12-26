@@ -1,6 +1,6 @@
 {
   "mobile.chrome.destination.inbox": "الوارد",
-  "mobile.chrome.destination.past": "السابقة",
+  "mobile.chrome.destination.past": "السجل",
   "mobile.chrome.destination.schedules": "الجدولة",
   "mobile.chrome.destination.inbox_count": "{count, plural, zero {الوارد: # غير مقروء} one {الوارد: # غير مقروء} two {الوارد: # غير مقروء} few {الوارد: # غير مقروء} many {الوارد: # غير مقروء} other {الوارد: # غير مقروء}}",
   "mobile.chrome.destinations": "الوجهات",

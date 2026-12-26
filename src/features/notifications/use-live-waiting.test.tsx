@@ -13,6 +13,7 @@ const holder = vi.hoisted(() => ({ store: null as unknown }));
 vi.mock("@/features/auth/connection-provider", () => ({
 	useListState: (selector: (state: unknown) => unknown) =>
 		useStore(holder.store as never, selector as never),
+	useLocaleFrame: () => null,
 }));
 
 import { useReloadOnWaitingChange } from "@/features/notifications/use-live-waiting";
