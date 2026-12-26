@@ -25,6 +25,7 @@ import type {
 } from "./startup-coordinator";
 import {
 	openStartup,
+	parkedStartups,
 	type StartupAuthorization,
 	startupForSession,
 } from "./startup-runtime";
@@ -68,6 +69,10 @@ export function useStartup(
 		visit: Visit;
 		auth: StartupAuthorization;
 		coordinator: StartupCoordinator;
+	} | null>(null);
+	const [parked, setParked] = useState<{
+		auth: StartupAuthorization;
+		owners: StartupCoordinator[];
 	} | null>(null);
 	const [openingError, setOpeningError] = useState<string | null>(null);
 	const [local, setLocal] = useState<StartupDraft>({ text: "", images: [] });
@@ -162,6 +167,22 @@ export function useStartup(
 	useEffect(() => {
 		if (coordinator && selection) void coordinator.configure(selection);
 	}, [coordinator, selection]);
+	useEffect(() => {
+		if (sessionId !== undefined || !coordinator || !authorization || !client)
+			return;
+		let live = true;
+		void parkedStartups(authorization, client, coordinator)
+			.then((owners) => {
+				if (live && authorization === getStartupAuthorization())
+					setParked({ auth: authorization, owners });
+			})
+			.catch(() => {
+				if (live) setParked(null);
+			});
+		return () => {
+			live = false;
+		};
+	}, [sessionId, coordinator, authorization, client]);
 	const ownsVisit = () =>
 		owner?.visit === visit.current &&
 		visit.current?.owner === coordinator &&
@@ -228,10 +249,15 @@ export function useStartup(
 		restoreQueueToDraft: () =>
 			coordinator?.restoreQueueToDraft() ?? Promise.resolve(false),
 		discardQueue: () => coordinator?.discardQueue() ?? Promise.resolve(false),
-		newConversation: async () => {
+		parked:
+			coordinator && parked?.auth === authorization && parked
+				? parked.owners.filter((p) => p !== coordinator)
+				: [],
+		newConversation: async (requested?: StartupCoordinator) => {
 			const currentVisit = visit.current;
 			if (!currentVisit || !authorization || !client) return;
-			const next = await openStartup(authorization, client, true);
+			if (requested && !ownsVisit()) return;
+			const next = await openStartup(authorization, client, requested ?? true);
 			if (
 				visit.current !== currentVisit ||
 				getStartupAuthorization() !== authorization

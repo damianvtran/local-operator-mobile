@@ -434,11 +434,12 @@ export const promptImage = (
 export async function readPromptImage(
 	asset: LibraryAsset,
 	client: Pick<RelayEndpoints, "libraryContent">,
+	timeoutMs?: number,
 ) {
 	if (asset.kind !== "image") return null;
 	const image = promptImage(
 		asset,
-		(await client.libraryContent(asset.id)).bytes,
+		(await client.libraryContent(asset.id, timeoutMs)).bytes,
 	);
 	if (!image) throw new Error("unavailable image");
 	return image;

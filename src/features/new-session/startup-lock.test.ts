@@ -40,7 +40,10 @@ vi.mock("@/features/session/draft-recovery", () => ({
 	subscribeDraftRecovery: () => () => {},
 }));
 let owner: StartupCoordinator;
-vi.mock("./startup-runtime", () => ({ openStartup: async () => owner }));
+vi.mock("./startup-runtime", () => ({
+	openStartup: async () => owner,
+	parkedStartups: async () => [],
+}));
 
 it.each(["lock", "leave", "early"])("send through %s", async (action) => {
 	const dom = installDomShim();

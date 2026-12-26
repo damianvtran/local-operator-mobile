@@ -122,6 +122,22 @@ function fixtureBody(rel: string): { status: number; body: unknown } {
 }
 
 describe("reads use the contract's paths and query", () => {
+	it("overrides only send-critical directory and asset reads", async () => {
+		const { http, client } = endpoints(() => ({
+			json: fixtureBody("http/directories.json").body,
+			bytes: new Uint8Array([1]),
+		}));
+		await client.directories(60_000);
+		await client.libraryContent("image", 60_000);
+		await client.directories();
+		await client.libraryContent("preview");
+		expect(http.requests.map((r) => r.timeoutMs)).toEqual([
+			60_000,
+			60_000,
+			undefined,
+			undefined,
+		]);
+	});
 	it("clamps a limit the caller gave, and omits one they did not", async () => {
 		/* Two rules, because they answer different questions: a supplied value is
 		 * corrected into the contract's range, and an absent one stays absent — the

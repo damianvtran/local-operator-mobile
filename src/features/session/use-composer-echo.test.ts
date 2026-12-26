@@ -653,6 +653,28 @@ describe("stored session model intent through the real composer", () => {
 		expectButtonNeutralSettingsSentence(c().error);
 	});
 
+	it("claims a retained Retry before the editor unmounts", async () => {
+		storedSettings = true;
+		const { client, open } = handClient();
+		await mount(client, "retry me", false);
+		await act(async () => c().send());
+		await settle();
+		await act(async () =>
+			open[0]?.reject(new RelayError("transport", "lost ack")),
+		);
+		await settle();
+		outbox.abandonAll();
+		await act(async () => {
+			c().retry();
+			root?.unmount();
+		});
+		await settle();
+		expect(open).toHaveLength(2);
+		expect(open[1]?.body).toEqual(open[0]?.body);
+		open[1]?.resolve({ ok: true, detail: "accepted" });
+		await settle();
+	});
+
 	it("a failed RESUME keeps the existing reopen-failure sentence", async () => {
 		storedSettings = true;
 		const calls: string[] = [];

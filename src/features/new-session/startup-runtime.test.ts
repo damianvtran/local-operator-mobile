@@ -372,6 +372,76 @@ describe("the runtime's start dependency is the agent/team gate (PR #358 F3)", (
 			}
 		},
 	);
+	it.each([400, 409])(
+		"reopens the exact parked FIFO after New and Start %s, without auto-resume",
+		async (status) => {
+			const runtime = await import("./startup-runtime");
+			const { RelayError } = await import("@/relay/errors");
+			const gate = await import("@/features/home/start-targets");
+			const sid = "abc123abc123";
+			const held = Promise.withResolvers<{ session_id: string }>();
+			const relay = {
+				startSession: vi
+					.fn()
+					.mockReturnValueOnce(held.promise)
+					.mockResolvedValue({ session_id: sid }),
+				resumeSession: vi.fn(async () => ({ session_id: sid })),
+			} as unknown as RelayEndpoints;
+			gate.noteStartTargetSupport(relay, {
+				agent: false,
+				team: false,
+				receipts: { effort: false },
+			});
+			const prior = await runtime.openStartup(auth(), relay);
+			await prior.configure({ cwd: "/fixture" });
+			prior.edit("original", [{ mime_type: "image/png", data_b64: "YQ==" }]);
+			const admission = prior.enqueue();
+			const fresh = await runtime.openStartup(auth(), relay, true);
+			fresh.edit("newer", []);
+			await admission;
+			await fresh.flush();
+			const head = prior.snapshot().queue[0];
+			held.reject(
+				new RelayError("rejected", "refusal", {
+					status,
+					startReceiptSessionId: status === 409 ? sid : undefined,
+				}),
+			);
+			await prior.settled();
+			expect(prior.snapshot().phase).toBe(
+				status === 409 ? "unconfirmed" : "refused",
+			);
+			expect(await runtime.parkedStartups(auth(), relay, fresh)).toEqual([
+				prior,
+			]);
+			vi.resetModules();
+			const cold = await import("./startup-runtime");
+			const coldGate = await import("@/features/home/start-targets");
+			coldGate.noteStartTargetSupport(relay, {
+				agent: false,
+				team: false,
+				receipts: { effort: false },
+			});
+			const active = await cold.openStartup(auth(), relay);
+			const [parked] = await cold.parkedStartups(auth(), relay, active);
+			if (!parked) throw new Error("lost queue");
+			const reopened = await cold.openStartup(auth(), relay, parked);
+			reopened.resume();
+			await reopened.settled();
+			expect(reopened.snapshot().queue).toEqual([head]);
+			expect(reopened.snapshot().sessionId).toBeNull();
+			expect(relay.resumeSession).not.toHaveBeenCalled();
+			expect(relay.startSession).toHaveBeenCalledOnce();
+			await reopened.retry();
+			await reopened.settled();
+			expect(reopened.snapshot().delivered).toEqual([head]);
+			expect(relay.resumeSession).toHaveBeenCalledTimes(status === 409 ? 1 : 0);
+			expect(active.snapshot().draft.text).toBe("newer");
+			expect(await cold.parkedStartups(auth(), relay, reopened)).toContain(
+				active,
+			);
+		},
+	);
 	it("keeps the exact first send while probing another SID, refocusing and opening New", async () => {
 		const entered = Promise.withResolvers<void>();
 		const start = Promise.withResolvers<{ session_id: string }>();

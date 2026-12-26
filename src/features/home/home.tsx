@@ -1,6 +1,13 @@
 import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
 import { Bell, BellDot } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import type { TextInput } from "react-native";
 import {
 	AccessibilityInfo,
@@ -76,6 +83,7 @@ import { useHomeDrawer } from "@/features/home/use-home-drawer";
 import { useHomeModel } from "@/features/home/use-home-model";
 import { useStartTarget } from "@/features/home/use-start-target";
 import { workListSlot } from "@/features/home/work-list";
+import type { StartupCoordinator } from "@/features/new-session/startup-coordinator";
 import { startupEchoes } from "@/features/new-session/startup-echoes";
 import {
 	StartupPreview,
@@ -101,6 +109,7 @@ import {
 } from "@/features/session/composer";
 import { runSettingsSummary } from "@/features/session/composer-controls";
 import type { LiveTeamOwner } from "@/features/session/live-team";
+import { OUTBOX_POLICY } from "@/features/session/outbox";
 import { heldTimer } from "@/features/session/resume-hold";
 import { deviceOnline } from "@/features/session/runtime";
 import { useCameraVisit } from "@/features/session/use-camera-visit";
@@ -187,6 +196,43 @@ function BellIcon({ waiting = false }: { waiting?: boolean }) {
 	 *  plain bell's, so it also scales with the type step like every other glyph. */
 	const Glyph = waiting ? BellDot : Bell;
 	return <Glyph color={color} size={20} />;
+}
+
+/** A parked queue is a local editor, not a synthetic sidebar session. Opening
+ * it exposes the normal recovery controls; only Retry can authorize Resume. */
+function ParkedEditor({
+	owner,
+	open,
+}: {
+	owner: StartupCoordinator;
+	open: () => void;
+}) {
+	const snapshot = useSyncExternalStore(
+		owner.subscribe,
+		owner.snapshot,
+		owner.snapshot,
+	);
+	if (snapshot.sessionId !== null) return null;
+	const head = snapshot.queue[0] ?? snapshot.saving?.[0];
+	const preview = head ?? snapshot.draft;
+	if (!preview.text && !preview.images?.length) return null;
+	return (
+		<View className="px-4 py-1">
+			<Text numberOfLines={1} className="text-body-sm text-ink">
+				{preview.text ||
+					t("mobile.session.pending_echo.images", {
+						count: preview.images?.length ?? 0,
+					})}
+			</Text>
+			<Button
+				size="sm"
+				variant="quiet"
+				testID={`${CONTROL.startupViewQueue}-${head?.command_id ?? "draft"}`}
+				label={t(head ? "mobile.home.queue.view" : "mobile.sidebar.menu.open")}
+				onPress={open}
+			/>
+		</View>
+	);
 }
 
 export default function Home({
@@ -671,7 +717,9 @@ export default function Home({
 		const computer = tunnelId;
 		let live = true;
 		let heldReask: (() => void) | null = null;
-		const result = active.directories().then(foldersFrom);
+		const result = active
+			.directories(OUTBOX_POLICY.attemptTimeoutMs)
+			.then(foldersFrom);
 		directoryRead.current = { client: active, result };
 		void result
 			.then((read) => {
@@ -1300,6 +1348,19 @@ export default function Home({
 				keyboardShouldPersistTaps="handled"
 				testID={SURFACE.homeNoticeStack}
 			>
+				{startup.parked.map((owner) => (
+					<ParkedEditor
+						key={owner.snapshot().scope}
+						owner={owner}
+						open={() => {
+							void startup
+								.newConversation(owner)
+								.catch(() =>
+									setComposerError(t("mobile.home.startup_queue.check_start")),
+								);
+						}}
+					/>
+				))}
 				{needsRecovery ? (
 					<View className="px-4 py-2" testID={SURFACE.startupPending}>
 						{queueLine !== null ? (

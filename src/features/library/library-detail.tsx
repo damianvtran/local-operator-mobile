@@ -21,7 +21,6 @@
  */
 
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
-import { randomUUID } from "expo-crypto";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useVideoPlayer, VideoView } from "expo-video";
 import {
@@ -33,7 +32,13 @@ import {
 	Play,
 	Star,
 } from "lucide-react-native";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import {
 	Image,
 	KeyboardAvoidingView,
@@ -46,13 +51,15 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 
-import { getStartupAuthorization } from "@/connection/startup-authorization";
+import {
+	getStartupAuthorization,
+	subscribeStartupAuthorization,
+} from "@/connection/startup-authorization";
 import type { LibraryAsset, LibraryTag } from "@/contracts";
 import {
 	useConnection,
 	useListState,
 } from "@/features/auth/connection-provider";
-import { canKeyStart, gatedStart } from "@/features/home/start-targets";
 import { useLibraryMedia } from "@/features/library/library-media";
 import {
 	assetFacts,
@@ -67,9 +74,10 @@ import {
 	unsupportedReason,
 } from "@/features/library/library-model";
 import { publishLibraryUpdate } from "@/features/library/library-updates";
+import type { StartupCoordinator } from "@/features/new-session/startup-coordinator";
+import { openContextualStartup } from "@/features/new-session/startup-runtime";
 import { Markdown } from "@/features/session/components/markdown";
-import { envelopeStoreFor } from "@/features/session/envelope-store";
-import { OUTBOX_POLICY, outbox } from "@/features/session/outbox";
+import { OUTBOX_POLICY } from "@/features/session/outbox";
 import {
 	sessionTarget,
 	useOpenTopLevel,
@@ -586,6 +594,9 @@ const formatClock = (seconds: number): string => {
 
 /* ----------------------------------------------------------------- composer */
 
+const noSubscription = () => () => {};
+const noSnapshot = () => null;
+
 function AssetComposer({
 	asset,
 	client,
@@ -597,131 +608,148 @@ function AssetComposer({
 }) {
 	const openTopLevel = useOpenTopLevel();
 	const insets = useSafeAreaInsets();
-	const [draft, setDraft] = useState("");
-	const [sending, setSending] = useState(false);
-	/* The sentence sits ABOVE the field, inside the composer: a refusal painted
-	 *  in the scrolling body above is behind the pinned composer exactly when the
-	 *  reader needs it (the same defect the project editor's slash note names). */
-	const [refusal, setRefusal] = useState<string | null>(null);
-	const inFlight = useRef(false);
-	const visit = useRef<{ client: RelayEndpoints | null } | null>(null);
+	const auth = useSyncExternalStore(
+		subscribeStartupAuthorization,
+		getStartupAuthorization,
+		getStartupAuthorization,
+	);
+	const [opened, setOpened] = useState<{
+		owner: StartupCoordinator;
+		auth: typeof auth;
+		client: RelayEndpoints;
+		id: string;
+	} | null>(null);
+	const [openError, setOpenError] = useState(false);
+	const visit = useRef<object | null>(null);
+	// Link adoption is not a navigation event. Only a genuine focus or
+	// authorization change retires the tap’s navigation entitlement.
+	const focus = useRef<object | null>(null);
 	useFocusEffect(
 		useCallback(() => {
-			visit.current = { client };
+			if (!auth || !client) return;
+			focus.current = {};
+			return () => {
+				focus.current = null;
+			};
+		}, [auth, client]),
+	);
+	const latest = useRef({ asset, onLinked });
+	latest.current = { asset, onLinked };
+	const id = asset.id;
+	const linked = asset.chat?.session_id ?? null;
+	const owner =
+		opened &&
+		opened.auth === auth &&
+		opened.client === client &&
+		opened.id === id
+			? opened.owner
+			: null;
+	const snapshot = useSyncExternalStore(
+		owner?.subscribe ?? noSubscription,
+		owner?.snapshot ?? noSnapshot,
+		noSnapshot,
+	);
+	useFocusEffect(
+		useCallback(() => {
+			if (!auth || !client) return;
+			const token = {};
+			visit.current = token;
+			let attached: StartupCoordinator | null = null;
+			setOpenError(false);
+			void openContextualStartup(auth, client, id, {
+				sessionId: linked,
+				prepare: async (text) => {
+					const source = latest.current.asset;
+					const image = await readPromptImage(
+						source,
+						client,
+						OUTBOX_POLICY.attemptTimeoutMs,
+					);
+					return {
+						text: composerPrompt(source, text),
+						images: image ? [image] : [],
+					};
+				},
+				link: async (sessionId) => {
+					const result = await client.linkLibraryChat(id, sessionId);
+					if (result.chat?.session_id !== sessionId)
+						throw new Error("link not confirmed");
+					if (
+						getStartupAuthorization() === auth &&
+						latest.current.asset.id === id &&
+						visit.current === token
+					)
+						latest.current.onLinked({
+							...latest.current.asset,
+							chat: result.chat,
+						});
+				},
+			})
+				.then((next) => {
+					if (visit.current !== token || getStartupAuthorization() !== auth)
+						return;
+					attached = next;
+					setOpened({ owner: next, auth, client, id });
+					next.resume();
+				})
+				.catch(() => {
+					if (visit.current === token) {
+						setOpened(null);
+						setOpenError(true);
+					}
+				});
 			return () => {
 				visit.current = null;
+				attached?.detach();
 			};
-		}, [client]),
+		}, [auth, client, id, linked]),
 	);
-	// Keep the create identity until the association lands. This editor is
-	// independent of Home; borrowing its provisional pointer would lose drafts.
-	const creation = useRef<{
-		client: RelayEndpoints;
-		key?: string;
-		sid?: string;
-	} | null>(null);
-	const send = useCallback(() => {
-		const auth = getStartupAuthorization();
-		const pressed = visit.current;
+	const draft = snapshot?.draft.text ?? "";
+	const pending = snapshot?.queue[0] ?? snapshot?.saving?.[0];
+	const canRetry =
+		!!pending &&
+		!!snapshot &&
+		["blocked", "refused", "unconfirmed"].includes(snapshot.phase);
+	const legacy = snapshot?.phase === "unconfirmed" && !snapshot.createRequestId;
+	const sending = !!snapshot?.preparing || (!!pending && !canRetry);
+	const refusal = openError
+		? t("mobile.home.startup_queue.check_start")
+		: snapshot?.linkFailed
+			? "The message was sent, but this asset was not linked to the chat."
+			: snapshot?.error;
+	const send = async () => {
+		const pressed = focus.current;
 		if (
 			!pressed ||
-			pressed.client !== client ||
+			!owner ||
 			!auth ||
-			inFlight.current ||
-			client === null ||
-			draft.trim() === ""
+			auth !== getStartupAuthorization() ||
+			!snapshot ||
+			owner.snapshot() !== snapshot
 		)
 			return;
-		const current = () =>
-			auth === getStartupAuthorization() && visit.current === pressed;
-		const check = () => {
-			if (getStartupAuthorization() !== auth)
-				throw new Error("authorization changed");
-		};
-		inFlight.current = true;
-		setSending(true);
-		setRefusal(null);
-		void (async () => {
-			let started = false;
-			try {
-				// Read the attachment BEFORE creating anything. A failed/oversized
-				// image is not permission to silently send just the caption.
-				const image = await readPromptImage(asset, client);
-				check();
-				let sid = asset.chat?.session_id;
-				if (!sid) {
-					const held = creation.current;
-					if (held && (held.client !== client || (!held.sid && !held.key)))
-						throw new Error("unconfirmed start");
-					const reservation = held ?? {
-						client,
-						key: canKeyStart(client) ? randomUUID() : undefined,
-						sid: undefined,
-					};
-					creation.current = reservation;
-					reservation.sid ??= (
-						await gatedStart(
-							client,
-							reservation.key ? { create_request_id: reservation.key } : {},
-							{
-								beforeDispatch: check,
-								timeoutMs: OUTBOX_POLICY.attemptTimeoutMs,
-							},
-						)
-					).session_id;
-					sid = reservation.sid;
-					started = true;
-				}
-				check();
-				const sessionId = sid;
-				const accepted = async () => {
-					if (asset.chat || getStartupAuthorization() !== auth) return;
-					try {
-						const linked = await client.linkLibraryChat(asset.id, sessionId);
-						if (current()) onLinked({ ...asset, chat: linked.chat });
-					} catch {
-						if (current())
-							setRefusal(
-								"The message was sent, but this asset was not linked to the chat.",
-							);
-					}
-				};
-				const envelopes = envelopeStoreFor(sessionId, auth.scope);
-				const envelope = {
-					op: "prompt" as const,
-					command_id: envelopes.reserveId(),
-					text: composerPrompt(asset, draft),
-					...(image ? { images: [image] } : {}),
-				};
-				const outcome = await outbox.deliver({
-					client,
-					sessionId,
-					envelopes,
-					...envelope,
-					envelope,
-					onBackgroundAccepted: () => void accepted(),
-				});
-				if (outcome.kind === "delivered") await accepted();
-				if (getStartupAuthorization() !== auth) return;
-				setDraft((value) => (value === draft ? "" : value));
-				if (current() && outcome.kind === "delivered")
-					openTopLevel(sessionTarget(sessionId));
-			} catch (failure) {
-				if (!current()) return;
-				setRefusal(
-					displaySentence(
-						failure,
-						started
-							? "The session started, but your message was not sent."
-							: "Your message was not sent. Try again.",
-					),
-				);
-			} finally {
-				inFlight.current = false;
-				setSending(false);
-			}
-		})();
-	}, [asset, client, draft, onLinked, openTopLevel]);
+		if (canRetry) await owner.retry(legacy);
+		else {
+			if (pending || sending || !draft.trim()) return;
+			let admitted = false;
+			await owner.enqueue(() => {
+				admitted = true;
+			});
+			if (!admitted) return;
+		}
+		await owner.settled();
+		const after = owner.snapshot();
+		if (
+			focus.current === pressed &&
+			getStartupAuthorization() === auth &&
+			after.sessionId &&
+			!after.queue.length &&
+			!after.draft.text &&
+			!after.linkFailed &&
+			after.delivered.length
+		)
+			openTopLevel(sessionTarget(after.sessionId));
+	};
 
 	return (
 		<View
@@ -729,7 +757,37 @@ function AssetComposer({
 			style={{ paddingBottom: Math.max(insets.bottom, 8) }}
 			testID={SURFACE.libraryComposer}
 		>
-			{refusal !== null ? (
+			{pending ? (
+				<View className="pb-2">
+					<Text
+						className="text-body-sm text-ink"
+						numberOfLines={1}
+						ellipsizeMode="head"
+					>
+						{pending.text}
+					</Text>
+					{pending.images?.length ? (
+						<Text className="text-meta text-ink-muted">
+							{t("mobile.session.pending_echo.images", {
+								count: pending.images.length,
+							})}
+						</Text>
+					) : null}
+					{!refusal ? (
+						<Text
+							className="text-meta text-ink-muted"
+							accessibilityLiveRegion="polite"
+						>
+							{t(
+								canRetry
+									? "mobile.home.startup_queue.blocked"
+									: "mobile.home.startup_queue.sending",
+							)}
+						</Text>
+					) : null}
+				</View>
+			) : null}
+			{refusal ? (
 				<View className="pb-2">
 					<Alert severity="error">{refusal}</Alert>
 				</View>
@@ -739,7 +797,8 @@ function AssetComposer({
 					<Textarea
 						label={t("mobile.library.detail.message_label")}
 						value={draft}
-						onChangeText={setDraft}
+						disabled={!owner}
+						onChangeText={(text) => owner?.edit(text, [])}
 						placeholder={
 							asset.chat !== null
 								? "Reply in this chat"
@@ -751,10 +810,20 @@ function AssetComposer({
 					/>
 				</View>
 				<Button
-					label={t("mobile.common.send")}
-					onPress={() => send()}
+					label={
+						canRetry
+							? t(
+									legacy
+										? "mobile.home.startup_queue.send_new"
+										: snapshot?.recoverySessionId
+											? "mobile.home.startup_queue.resume_send"
+											: "mobile.session.outbox.retry",
+								)
+							: t("mobile.common.send")
+					}
+					onPress={() => void send()}
 					loading={sending}
-					disabled={sending || draft.trim() === ""}
+					disabled={!owner || sending || (!canRetry && draft.trim() === "")}
 					testID={CONTROL.libraryComposeSend}
 				/>
 			</View>

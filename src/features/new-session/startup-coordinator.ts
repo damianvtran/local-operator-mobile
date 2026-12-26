@@ -42,6 +42,8 @@ export type StartupRecord = {
 export type StartupSnapshot = StartupRecord & {
 	/** Tap-time rows only. Never part of a recoverable or dispatchable queue. */
 	saving?: ContinuationEnvelope[];
+	preparing?: boolean;
+	linkFailed?: boolean;
 	error: string | null;
 	loaded: boolean;
 	/** Envelopes the relay ACKNOWLEDGED (the continuation POST answered 2xx and
@@ -62,6 +64,13 @@ export type StartupSnapshot = StartupRecord & {
 export type StartupDeps = {
 	/** A different transport invalidates a flight; another view of it does not. */
 	client?: object;
+	/** External context is captured once per gesture, not reconstructed on a
+	 * retry. The plain editor remains independent of the immutable payload. */
+	context?: {
+		sessionId: string | null;
+		prepare(text: string): Promise<StartupDraft>;
+		link(sessionId: string): Promise<void>;
+	};
 	store: {
 		load(): Promise<StartupRecord | null>;
 		save(record: StartupRecord): Promise<void>;
@@ -275,7 +284,7 @@ export class StartupCoordinator {
 			const saved = await this.deps.store.load();
 			if (this.revoked) return;
 			if (saved !== null) {
-				if (!validRecord(saved, this.scope))
+				if (!validRecord(saved, this.scope, !!this.deps.context))
 					throw new Error("invalid startup record");
 				this.record = copy(saved);
 				/* A RESTORED MODEL IS NOT A CHOICE (review round 2, R2-3). A build that
@@ -452,6 +461,7 @@ export class StartupCoordinator {
 		if (
 			this.flight ||
 			this.value.saving?.length ||
+			this.value.preparing ||
 			this.retryTimer ||
 			!this.releaseSend
 		)
@@ -483,7 +493,12 @@ export class StartupCoordinator {
 		});
 	}
 	async enqueue(onAccepted?: () => void) {
-		if (this.revoked || this.reservedRevision === this.draftRevision) return;
+		if (
+			this.revoked ||
+			this.unreadable ||
+			this.reservedRevision === this.draftRevision
+		)
+			return;
 		// A queued failure has a distinct retry action. If the user has already
 		// moved it back to the editor (including on an older build), Send must
 		// submit the edited bytes, not append to a terminal queue.
@@ -497,19 +512,46 @@ export class StartupCoordinator {
 			this.publish({ error: "The queue is full. Your draft is still here." });
 			return;
 		}
-		if (!this.active || !this.foreground) return;
+		if (!this.active || !this.foreground || !this.deps.isCurrent()) return;
+		const context = this.deps.context;
+		if (
+			context &&
+			(this.value.preparing ||
+				this.value.saving?.length ||
+				this.record.queue.length)
+		)
+			return;
 		this.beginSend();
 		const revision = this.draftRevision;
 		this.reservedRevision = revision;
+		let payload = draft;
+		if (context) {
+			const epoch = this.epoch;
+			this.publish({ preparing: true, error: null, linkFailed: false });
+			try {
+				payload = await context.prepare(draft.text);
+				if (!this.allowed(epoch)) throw new Error("authorization changed");
+			} catch {
+				this.reservedRevision = -1;
+				if (!this.revoked)
+					this.publish({
+						preparing: false,
+						error: t("mobile.session.composer.not_sent_storage"),
+					});
+				this.finishIfIdle();
+				return;
+			}
+		}
 		const envelope: ContinuationEnvelope = {
 			op: "prompt",
 			command_id: this.deps.uuid(),
-			text: draft.text,
-			...(draft.images.length ? { images: draft.images } : {}),
+			text: payload.text,
+			...(payload.images.length ? { images: payload.images } : {}),
 		};
 		// Reserve the FIFO position synchronously, but do not make it dispatchable
 		// or checkpoint the empty editor until the atomic outbox write succeeds.
-		this.savingDraft = draft;
+		const unchanged = revision === this.draftRevision;
+		if (unchanged) this.savingDraft = draft;
 		const admission = this.persist(
 			(record) => ({
 				...record,
@@ -519,6 +561,9 @@ export class StartupCoordinator {
 					!record.createRequestId
 						? "draft"
 						: record.phase,
+				...(context
+					? { selection: {}, sessionId: context.sessionId ?? record.sessionId }
+					: {}),
 				queue: [...record.queue, envelope],
 				draft: this.value.draft,
 			}),
@@ -526,8 +571,9 @@ export class StartupCoordinator {
 		);
 		this.publish(
 			{
+				preparing: false,
 				saving: [...(this.value.saving ?? []), envelope],
-				draft: { text: "", images: [] },
+				...(unchanged ? { draft: { text: "", images: [] } } : {}),
 			},
 			false,
 		);
@@ -536,7 +582,8 @@ export class StartupCoordinator {
 		const saving = this.value.saving?.filter((item) => item !== envelope);
 		if (this.savingDraft === draft) this.savingDraft = null;
 		if (!saved) {
-			this.returnToDraft(draft, { saving });
+			if (unchanged) this.returnToDraft(draft, { saving });
+			else this.publish({ saving });
 			this.finishIfIdle();
 			return;
 		}
@@ -758,7 +805,9 @@ export class StartupCoordinator {
 			} catch (failure) {
 				if (this.revoked) return;
 				const outcome = classifyFailure(failure);
-				if (outcome === "definitive") {
+				// A contextual send has no ordinary editor that can recreate the
+				// exact media. Keep it actionable in place even after a refusal.
+				if (outcome === "definitive" && !deps.context) {
 					/* The relay answered "no" about THIS command. Replaying it would be a
 					 * lie about delivery and would stall everything behind it, so the item
 					 * leaves the queue and its bytes go back to the editor the reader owns. */
@@ -788,10 +837,24 @@ export class StartupCoordinator {
 					return;
 				}
 				this.publish({
-					error: outcome === "unauthorized" ? UNAUTHORIZED : BLOCKED,
+					error:
+						outcome === "unauthorized"
+							? UNAUTHORIZED
+							: outcome === "definitive"
+								? t("mobile.home.startup_queue.blocked")
+								: BLOCKED,
 				});
 				if (outcome === "ambiguous") this.scheduleRetry(failure, epoch);
 				return;
+			}
+			if (deps.context && !deps.context.sessionId && this.allowed(epoch)) {
+				// A failed association must NEVER replay an acknowledged command.
+				try {
+					await (this.deps.context ?? deps.context).link(this.record.sessionId);
+				} catch {
+					if (!this.revoked) this.publish({ linkFailed: true });
+				}
+				if (this.revoked) return;
 			}
 			/* Delivered BEFORE the queue drops it, so in no published frame is the
 			 * message in neither list (the row would blink out). For that instant it
@@ -800,7 +863,7 @@ export class StartupCoordinator {
 				{
 					// A Retry replays the same id; it must not stack a second row.
 					delivered: [
-						...this.value.delivered.filter(
+						...(deps.context ? [] : this.value.delivered).filter(
 							(held) => held.command_id !== message.command_id,
 						),
 						message,
@@ -1052,7 +1115,11 @@ export class StartupCoordinator {
 
 const CREATE_ID =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-function validRecord(value: StartupRecord, scope: string): boolean {
+function validRecord(
+	value: StartupRecord,
+	scope: string,
+	contextual: boolean,
+): boolean {
 	return (
 		value.version === 1 &&
 		value.scope === scope &&
@@ -1076,6 +1143,7 @@ function validRecord(value: StartupRecord, scope: string): boolean {
 		(value.sessionId === null ||
 			(typeof value.sessionId === "string" && value.sessionId.length > 0)) &&
 		(value.selection === null ||
+			(contextual && Object.keys(value.selection).length === 0) ||
 			(typeof value.selection.cwd === "string" &&
 				value.selection.cwd.length > 0)) &&
 		typeof value.draft?.text === "string" &&

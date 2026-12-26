@@ -470,77 +470,91 @@ export function useStoredModel(input: {
 			throw new Error("model selection unavailable after ownership changed");
 		return client;
 	}, [client, owner]);
-	const prepare = useCallback(async () => {
-		const endpoints = assertOwner();
-		// The gesture has acquired this exact settings transaction. A screen
-		// unmount may not cancel it, nor can a new owner or login inherit it.
-		const auth = getStartupAuthorization();
-		const check = () => {
-			if (getStartupAuthorization() !== auth || currentOwner.current !== owner)
-				throw new Error("session route or ownership changed");
-		};
-		const reopen = live.current.ended;
-		let woke = false;
-		try {
-			// Serialize newer intent behind the old ACK, then read the synchronous
-			// ref, not a render snapshot. Header Resume and Send share this barrier.
-			for (;;) {
-				const captured = pendingRef.current;
-				const existing = applying.current;
-				if (existing?.owner === owner) {
+	const prepare = useCallback(
+		async (ready?: Promise<boolean>) => {
+			const endpoints = assertOwner();
+			// The gesture has acquired this exact settings transaction. A screen
+			// unmount may not cancel it, nor can a new owner or login inherit it.
+			const auth = getStartupAuthorization();
+			const check = () => {
+				if (
+					getStartupAuthorization() !== auth ||
+					currentOwner.current !== owner
+				)
+					throw new Error("session route or ownership changed");
+			};
+			// A retained Retry acquires this lease at the press, before its durable
+			// identity check. No settings change is allowed until the check passes.
+			if (ready) {
+				if (!(await ready)) return;
+				check();
+			}
+			const reopen = live.current.ended;
+			let woke = false;
+			try {
+				// Serialize newer intent behind the old ACK, then read the synchronous
+				// ref, not a render snapshot. Header Resume and Send share this barrier.
+				for (;;) {
+					const captured = pendingRef.current;
+					const existing = applying.current;
+					if (existing?.owner === owner) {
+						try {
+							await existing.promise;
+						} catch (error) {
+							check();
+							if (pendingRef.current === existing.choice) throw error;
+						}
+						check();
+						continue;
+					}
+					if (!captured) return;
+					const assertCurrent = () => {
+						check();
+						if (owner.ownership !== "local")
+							throw new Error(
+								"stored model selection requires local ownership",
+							);
+						if (pendingRef.current !== captured)
+							throw new Error("model selection changed during preparation");
+					};
+					const promise = applyStoredModel(
+						endpoints,
+						sessionId,
+						captured,
+						live.current.ended,
+						assertCurrent,
+						() => {
+							woke = true;
+						},
+					);
+					applying.current = { owner, choice: captured, promise };
 					try {
-						await existing.promise;
+						await promise;
+						if (pendingRef.current === captured) {
+							pendingRef.current = null;
+							choiceRef.current = null;
+							setChoice(null);
+							// The newest stored choice is now the runtime's: any earlier
+							// picker failure on this lane no longer applies (U2).
+							setSettingsError(null);
+						}
 					} catch (error) {
 						check();
-						if (pendingRef.current === existing.choice) throw error;
+						if (pendingRef.current === captured) throw error;
+					} finally {
+						if (applying.current?.promise === promise) applying.current = null;
 					}
-					check();
-					continue;
 				}
-				if (!captured) return;
-				const assertCurrent = () => {
-					check();
-					if (owner.ownership !== "local")
-						throw new Error("stored model selection requires local ownership");
-					if (pendingRef.current !== captured)
-						throw new Error("model selection changed during preparation");
-				};
-				const promise = applyStoredModel(
-					endpoints,
-					sessionId,
-					captured,
-					live.current.ended,
-					assertCurrent,
-					() => {
-						woke = true;
-					},
-				);
-				applying.current = { owner, choice: captured, promise };
-				try {
-					await promise;
-					if (pendingRef.current === captured) {
-						pendingRef.current = null;
-						choiceRef.current = null;
-						setChoice(null);
-						// The newest stored choice is now the runtime's: any earlier
-						// picker failure on this lane no longer applies (U2).
-						setSettingsError(null);
-					}
-				} catch (error) {
-					check();
-					if (pendingRef.current === captured) throw error;
-				} finally {
-					if (applying.current?.promise === promise) applying.current = null;
-				}
+			} finally {
+				// Synchronous after the last await, so no pick can slip between the
+				// loop's final read and this record of what the reopen left pending.
+				// Already live by now: the loop applied every pick up to its last read
+				// and later picks take the live lane, so there is nothing to hand off.
+				if (reopen && live.current.ended) armReopen(pendingRef.current, woke);
 			}
-		} finally {
-			// Synchronous after the last await, so no pick can slip between the
-			// loop's final read and this record of what the reopen left pending.
-			// Already live by now: the loop applied every pick up to its last read
-			// and later picks take the live lane, so there is nothing to hand off.
-			if (reopen && live.current.ended) armReopen(pendingRef.current, woke);
-		}
-	}, [assertOwner, sessionId, owner, armReopen]);
+		},
+		[assertOwner, sessionId, owner, armReopen],
+	);
 	/* A picker change starts by retiring the previous failure (the reader acted
 	 * again) and records its own kind if it fails; the rejection still reaches
 	 * the caller, whose sheet handler only needs to stop it going unhandled. */

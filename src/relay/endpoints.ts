@@ -1282,10 +1282,12 @@ export class RelayEndpoints {
 	 *  a path asset against its denylist and the indexed set on every read. */
 	async libraryContent(
 		assetId: string,
+		timeoutMs?: number,
 	): Promise<{ status: number; mimeType: string | null; bytes: Uint8Array }> {
 		return this.http.bytes({
 			method: "GET",
 			path: `/api/library/assets/${encodeURIComponent(assetId)}/content`,
+			timeoutMs,
 		});
 	}
 
@@ -1818,10 +1820,11 @@ export class RelayEndpoints {
 
 	/** The new-session directory picker's data. `tmp` is the RESOLVED temp dir the
 	 *  start gate also compares against. */
-	async directories(): Promise<Payload<"directories">> {
+	async directories(timeoutMs?: number): Promise<Payload<"directories">> {
 		return this.http.json("directories", {
 			method: "GET",
 			path: "/api/directories",
+			timeoutMs,
 		});
 	}
 

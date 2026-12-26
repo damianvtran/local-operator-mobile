@@ -272,7 +272,7 @@ export const useComposer = (input: {
 	/** Apply a stored conversation's model intent before admitting any message.
 	 * A failure leaves the editor and envelope untouched; this runs inside the
 	 * existing in-flight guard, so double taps cannot duplicate the reopen. */
-	beforeSend?: () => Promise<void>;
+	beforeSend?: (ready?: Promise<boolean>) => Promise<void>;
 	/** Every failed send or retry, with what it threw (including `beforeSend`'s
 	 *  own failure), BEFORE the composer words it. `useStoredModel.sendFailed`
 	 *  reads it to disarm the reopen hand-off when the waking prompt was refused
@@ -1371,8 +1371,23 @@ export const useComposer = (input: {
 				return;
 			}
 			inFlight.current = true;
-			const held = await envelopeStore.peek(slot);
-			if (held === null || endpoints === null || cached) {
+			const current = () =>
+				currentStorage.current === storageIdentity &&
+				getStartupAuthorization() === authorization;
+			const pending = envelopeStore.peek(slot);
+			const ready = pending.then(
+				(item) =>
+					!!item &&
+					current() &&
+					(!retained || item.command_id === retained.command_id),
+			);
+			// Claim the original settings owner before unmount, but don't wake
+			// anything unless the held envelope is still the one being retried.
+			const prepared =
+				endpoints && !cached && current() ? beforeSend?.(ready) : undefined;
+			const held = await pending;
+			if (held === null || endpoints === null || cached || !(await ready)) {
+				await prepared?.catch(() => {});
 				/* Nothing to replay (the envelope was evicted, or its 24 h TTL expired) or
 				 * no route: the retry does not happen, so it must not HOLD the composer.
 				 * The guard is set above the `await` on purpose — a second retry could
@@ -1392,7 +1407,8 @@ export const useComposer = (input: {
 					: null;
 			let painted: PaintedEcho | null = null;
 			try {
-				await beforeSend?.();
+				await prepared;
+				if (!current()) return;
 				// Reuse the exact retained UUID, bytes and local provenance. No
 				// editor lease is needed to replay an already dispatched message.
 				const outcome = await outbox.deliver({
@@ -1530,6 +1546,9 @@ export const useComposer = (input: {
 	}, [
 		endpoints,
 		envelopeStore,
+		retained,
+		storageIdentity,
+		authorization,
 		slot,
 		cancelDictationForSend,
 		acceptReply,
