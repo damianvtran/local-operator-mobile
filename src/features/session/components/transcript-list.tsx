@@ -103,6 +103,11 @@ import {
 } from "@/features/session/row-identity";
 import { scrollAnchorFromHook } from "@/features/session/scroll-hook";
 import {
+	freshScrollPlace,
+	type ScrollPlace,
+	shouldOpenElsewhere,
+} from "@/features/session/scroll-place";
+import {
 	createStreamArrivalSlot,
 	StreamArrivalContext,
 	useStreamArrival,
@@ -184,7 +189,7 @@ import { cx } from "@/ui/variants";
  * pin is now a clamp to the content's end (`TAIL_CLAMP_OFFSET_PT`) that only
  * runs while the reader is already at the tail — the auto-follow below, not the
  * thing that decides where the list starts. `initialScrollIndex` is deliberately
- * NOT passed when this session has a saved offset to restore or a capture hook
+ * NOT passed when this session has a fresh saved offset to restore or a capture hook
  * asked for the top: those are the two cases where the reader is not going to
  * the tail, and opening there first would be a jump they see.
  *
@@ -398,42 +403,13 @@ const expandHookKeys = (): ReadonlySet<string> => {
 };
 
 /**
- * Where the reader left each conversation, for the life of the process: the
- * offset they were at, and whether they were close enough to the end to call it
- * the tail.
- *
- * WHY THE TAIL IS A FLAG AND NOT A NUMBER (review round 1 MINOR-1; QA round 1 Q2).
- * An absolute `contentOffset.y` means "this far down the CONTENT", and the list
- * the reader comes back to is not the list they left: the first paint merges the
- * relay's page with the live frame and holds both, so the merged list carries
- * rows theirs did not, and the remembered offset points at a different row —
- * thousands of points above the newest message (QA measured S2/S4/S5 at
- * 7 722 / 2 404 / 4 387 px off on the ordinary "go back into the conversation I
- * was reading" path). For a reader who was following the end, the end itself is
- * the exact answer and needs no number at all.
- *
- * The two ways of making the ELSEWHERE case survive the merge were both tried and
- * both measured worse than the plain offset here: a row anchor (the top row's id
- * plus how far above the edge it sat) double-counts the estimate for the rows
- * nobody has measured — QA's S2 Back scenario landed 2 209 px past the position
- * it saved — and a distance-from-the-end reserve lands +438 px off on the same
- * scenario, because the unmeasured mass above the reader is estimated at 44 pt
- * when they return and was measured when they left. That residual is the estimate
- * error MAJOR-1/Q1 names; it closes when the relay can state real heights (audit
- * C1), not with a better guess here. The offset is clamped to the content that
- * exists, so a list that shrank cannot leave the reader past its end.
- *
- * In memory rather than in device storage on purpose: this is a navigational
- * convenience, and making it durable would put a write on the scroll path — the
- * one path on this screen that runs at frame rate.
+ * Where the reader left each conversation, in memory for the life of the
+ * process. Every read passes through `freshScrollPlace` so a position older
+ * than five minutes (`scroll-place.ts`) is ignored and the conversation opens
+ * at its tail instead. In memory rather than in device storage on purpose:
+ * this is a navigational convenience, and making it durable would put a write
+ * on the scroll path — the one path on this screen that runs at frame rate.
  */
-interface ScrollPlace {
-	/** The offset they were scrolled to, as the platform reported it. */
-	offset: number;
-	/** Within the follow band of the end: reopen at the tail, not at a position. */
-	atTail: boolean;
-}
-
 const accountScrollPlaces = new Map<string, ScrollPlace>();
 
 /** A mounted row converts the offset table into content coordinates: its DOM
@@ -868,7 +844,18 @@ export const TranscriptList = ({
 	 *  one position and what `away` adds). Read once — it is a statement about the
 	 *  page. */
 	const [scrollAnchor] = useState(scrollAnchorFromHook);
-	const atTail = useRef(scrollAnchor === null);
+	/** Whether THIS MOUNT opens somewhere other than the tail — a FRESH saved
+	 *  offset to restore (`F-6.11` — Back preserves scroll, within the five-minute
+	 *  TTL) or the capture hook's anchor. `initialScrollIndex` is read once by the
+	 *  list, so the statement it feeds is unavoidably made at mount; the
+	 *  conversation on screen can change afterwards (see `openElsewhere` below). */
+	const [openElsewhereAtMount] = useState(() =>
+		shouldOpenElsewhere(
+			scrollAnchor,
+			freshScrollPlace(scrollPlaces.get(sessionId)),
+		),
+	);
+	const atTail = useRef(!openElsewhereAtMount);
 	/* The "Jump to latest" chip's memory; the rules — show iff the reader left the
 	 *  end AND content arrived below them — are `jump-cue.ts`'s. It is React state
 	 *  only because the chip is rendered: `atTail` itself stays a ref so the
@@ -965,15 +952,6 @@ export const TranscriptList = ({
 	);
 	const scrollHold = useRef<ReaderScrollHold>(initialHold);
 	useEffect(() => () => scrollHold.current.dispose(), []);
-	/** Whether THIS MOUNT opens somewhere other than the tail — a saved offset to
-	 *  restore (`F-6.11` — Back preserves scroll) or the capture hook's `top`.
-	 *  `initialScrollIndex` is read once by the list, so the statement it feeds is
-	 *  unavoidably made at mount; the conversation on screen can change afterwards
-	 *  (see `openElsewhere` below). */
-	const [openElsewhereAtMount] = useState(
-		() =>
-			scrollAnchor !== null || scrollPlaces.get(sessionId)?.atTail === false,
-	);
 	/** The same question, asked again for whichever conversation is open NOW.
 	 *
 	 * A switch does not always remount this screen: the deep-link path is a
@@ -1485,8 +1463,10 @@ export const TranscriptList = ({
 		heightsRef.current.clear();
 		heightsVersionRef.current += 1;
 		setReaderExpanded(NO_TURNS);
-		const elsewhere =
-			scrollAnchor !== null || scrollPlaces.get(sessionId)?.atTail === false;
+		const elsewhere = shouldOpenElsewhere(
+			scrollAnchor,
+			freshScrollPlace(scrollPlaces.get(sessionId)),
+		);
 		setOpenElsewhere(elsewhere);
 		atTail.current = !elsewhere;
 		/* A switch is not an arrival: the new conversation's own content is what
@@ -1857,6 +1837,7 @@ export const TranscriptList = ({
 			scrollPlaces.set(sessionId, {
 				offset: contentOffset.y,
 				atTail: atEnd,
+				savedAt: Date.now(),
 			});
 			factsRef.current = {
 				contentPt: contentSize.height,
@@ -2033,7 +2014,11 @@ export const TranscriptList = ({
 			bandPt: TAIL_BAND_PT,
 		});
 		markAtTail(atEnd);
-		scrollPlaces.set(sessionId, { offset: facts.offsetY, atTail: atEnd });
+		scrollPlaces.set(sessionId, {
+			offset: facts.offsetY,
+			atTail: atEnd,
+			savedAt: Date.now(),
+		});
 		// No write at rest (TestFlight 1157): a reader at the end is already
 		// there, and one short of it stays where they stopped. The next growth
 		// pins a follower through the content-size path as usual.
@@ -2067,7 +2052,11 @@ export const TranscriptList = ({
 					});
 					if (offset === null) return;
 					markAtTail(false);
-					scrollPlaces.set(sessionId, { offset, atTail: false });
+					scrollPlaces.set(sessionId, {
+						offset,
+						atTail: false,
+						savedAt: Date.now(),
+					});
 					scroller.scrollToOffset({ offset, animated: false });
 				});
 			});
@@ -2221,7 +2210,7 @@ export const TranscriptList = ({
 				underflowMeasured(height);
 				if (restoredFor.current !== sessionId) {
 					restoredFor.current = sessionId;
-					const saved = scrollPlaces.get(sessionId);
+					const saved = freshScrollPlace(scrollPlaces.get(sessionId));
 					// The capture hook's anchor outranks a saved position: a page
 					// that asked for `top` or `away` asked for that view.
 					if (scrollAnchor === null && saved !== undefined) {
@@ -2275,6 +2264,7 @@ export const TranscriptList = ({
 					scrollPlaces.set(sessionId, {
 						offset: factsRef.current.offsetY,
 						atTail: stillAtTail,
+						savedAt: Date.now(),
 					});
 					if (stillAtTail) pinTail();
 					return;
