@@ -1,0 +1,54 @@
+{
+	"mobile.roles.task": {
+		"role": "meta",
+		"note": "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. Generic `task` role label, shown when a task/delegate tool call or subagent row names the `task` agent ID. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop."
+	},
+	"mobile.roles.aida": {
+		"role": "meta",
+		"note": "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `aida` built-in role (the personal assistant persona). Keep as a short name or its established localized form. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop."
+	},
+	"mobile.roles.architect": {
+		"role": "meta",
+		"note": "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `architect` built-in subagent role label. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop."
+	},
+	"mobile.roles.coder": {
+		"role": "meta",
+		"note": "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `coder` built-in subagent role label. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop."
+	},
+	"mobile.roles.copy_reviewer": {
+		"role": "meta",
+		"note": "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `copy-reviewer` built-in subagent role label (wire ID has a hyphen; key segment uses underscore). Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop."
+	},
+	"mobile.roles.designer": {
+		"role": "meta",
+		"note": "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `designer` built-in subagent role label. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop."
+	},
+	"mobile.roles.librarian": {
+		"role": "meta",
+		"note": "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `librarian` built-in subagent role label. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop."
+	},
+	"mobile.roles.manager": {
+		"role": "meta",
+		"note": "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `manager` built-in subagent role label. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop."
+	},
+	"mobile.roles.qa_tester": {
+		"role": "meta",
+		"note": "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `qa-tester` built-in subagent role label (wire ID has a hyphen; key segment uses underscore). Keep `QA` recognizable. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop."
+	},
+	"mobile.roles.reviewer": {
+		"role": "meta",
+		"note": "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `reviewer` built-in subagent role label. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop."
+	},
+	"mobile.roles.scout": {
+		"role": "meta",
+		"note": "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `scout` built-in subagent role label. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop."
+	},
+	"mobile.roles.tui_designer": {
+		"role": "meta",
+		"note": "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `tui-designer` built-in subagent role label. `TUI` is a technical acronym; keep it recognizable. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop."
+	},
+	"mobile.roles.ux_reviewer": {
+		"role": "meta",
+		"note": "Human-facing built-in role display label for subagent row subtitle, subagent pane header metadata and task/delegate tool summary. `ux-reviewer` built-in subagent role label. `UX` is a technical acronym; keep it recognizable. Canonical wire agent ID stays unchanged English and is never sent translated to the runtime. Renders inside a numberOfLines={1} metadata line: keep compact (1-3 short words), no final full stop."
+	}
+}

@@ -1,8 +1,13 @@
 import { useState } from "react";
 
 import { Pressable, ScrollView, Text, View } from "react-native";
+import { useLocaleFrame } from "@/features/auth/connection-provider";
+import { agentRoleLabel } from "@/features/session/agent-role-label";
 import { compactClauses, rosterBody } from "@/features/session/panels";
-import type { SubagentProjection } from "@/features/session/projection";
+import type {
+	SubagentProjection,
+	SubagentRowView,
+} from "@/features/session/projection";
 import { CONTROL, ROLE, SURFACE, state } from "@/ui/a11y";
 import { cx } from "@/ui/variants";
 
@@ -55,6 +60,13 @@ const DEPTH_INDENT_CLASSES = [
 const indentClass = (depth: number): string =>
 	DEPTH_INDENT_CLASSES[Math.min(depth, MAX_DEPTH_INDENT)] ?? "ps-4";
 
+/** Subtitle is derived at render time rather than in `subagentRowView`, so pure
+ *  projection output stays locale-independent and no memoised projection can
+ *  strand a stale language. Custom `agent` names pass through unchanged and an
+ *  empty `effort` never leaves a trailing separator. */
+const rowMetadata = (row: SubagentRowView): string =>
+	[agentRoleLabel(row.agent), row.effort].filter(Boolean).join(" · ");
+
 export const SubagentsPanel = ({
 	subagents,
 	open,
@@ -64,6 +76,10 @@ export const SubagentsPanel = ({
 	compact = false,
 	testID,
 }: SubagentsPanelProps) => {
+	/* Localized role labels in row subtitles read `t()` at render time: subscribe
+	 * to language frames (before the `subagents.empty` early return) so a live
+	 * locale switch repaints open rosters under memoised parents. */
+	useLocaleFrame();
 	/* The first row's rendered height, so the body's cap lands BETWEEN rows. A row
 	 * carries a label and usually a metadata line, so its height is content-driven
 	 * (44–50 pt) and only a measurement can promise the whole-row cut D12 asks for. */
@@ -191,9 +207,9 @@ export const SubagentsPanel = ({
 									<Text className="text-body-sm text-ink" numberOfLines={1}>
 										{row.label}
 									</Text>
-									{row.metadata.length > 0 ? (
+									{rowMetadata(row).length > 0 ? (
 										<Text className="text-meta text-ink-dim">
-											{row.metadata}
+											{rowMetadata(row)}
 										</Text>
 									) : null}
 									{/* The running marker `07-subagent-drilldown` asserts by name. It is a

@@ -32,6 +32,7 @@ import type {
 	ToolState,
 	TranscriptEntry,
 } from "@/contracts";
+import { agentRoleLabel } from "@/features/session/agent-role-label";
 import { canonicalKeyOf } from "@/features/session/row-identity";
 import { t } from "@/i18n";
 import { elapsedLabel } from "@/lib/format";
@@ -849,9 +850,15 @@ export function summaryFromToolArgs(
 		}
 		const label = scalarArg(args.label);
 		const agent = scalarArg(args.agent);
-		if (label && agent && label !== agent) return `${agent} · ${label}`;
+		// Compare raw `label !== agent` before localizing so `label === agent` (both
+		// `"coder"`) dedups to the single localized role label rather than
+		// `"Coder · coder"`, and custom labels/tasks stay verbatim. Never write back
+		// into `args`: `agent` is the canonical wire ID sent to the runtime.
+		if (agent && label === agent) return agentRoleLabel(agent);
+		if (label && agent && label !== agent)
+			return `${agentRoleLabel(agent)} · ${label}`;
 		if (label) return label;
-		if (agent) return agent;
+		if (agent) return agentRoleLabel(agent);
 		if (intent) return intent;
 	}
 	if (name === "wait") {
@@ -1268,8 +1275,11 @@ export interface SubagentRowView {
 	status: SubagentRow["status"];
 	glyph: string;
 	inkClass: string;
-	/** `agent · effort`, or whichever half exists. */
-	metadata: string;
+	/** Raw wire `agent` ID/name and `effort`. Kept unlocalized here so the
+	 *  projection stays locale-independent; `SubagentsPanel` maps `agent` through
+	 *  `agentRoleLabel` at render time under `useLocaleFrame()`. */
+	agent: string;
+	effort: string;
 	/** `null` contributes nothing: a roster with no age shows no clock, never
 	 *  `0s` (`components.md` § 17). */
 	elapsed: string | null;
@@ -1305,14 +1315,14 @@ const ACTIVE_STATUSES: ReadonlySet<SubagentRow["status"]> = new Set([
 
 export const subagentRowView = (row: SubagentRow): SubagentRowView => {
 	const tone = SUBAGENT_GLYPHS[row.status];
-	const metadata = [row.agent, row.effort].filter((part) => part.length > 0);
 	return {
 		jobId: row.job_id,
 		label: row.label,
 		status: row.status,
 		glyph: tone.glyph,
 		inkClass: tone.inkClass,
-		metadata: metadata.join(" · "),
+		agent: row.agent,
+		effort: row.effort,
 		elapsed: row.elapsed_s === null ? null : elapsedLabel(row.elapsed_s),
 		// The roster is flat with `ancestors` naming the chain; depth is its
 		// length. Capped by the renderer rather than here, so the derivation stays

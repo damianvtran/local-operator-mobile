@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { Capabilities, SubagentDetail } from "@/contracts";
 import { useLocaleFrame } from "@/features/auth/connection-provider";
+import { agentRoleLabel } from "@/features/session/agent-role-label";
 import { composerChipLabels } from "@/features/session/chip-labels";
 import { Composer } from "@/features/session/components/composer";
 import { SessionRunSettingsSheet } from "@/features/session/components/model-sheet";
@@ -549,7 +550,7 @@ export const SubagentPane = ({
 							className="min-w-0 flex-1 text-meta text-ink-dim"
 							numberOfLines={1}
 						>
-							{[detail.agent, detail.effort, detail.model_label]
+							{[agentRoleLabel(detail.agent), detail.effort, detail.model_label]
 								.filter((part) => part.length > 0)
 								.join(" · ")}
 						</Text>
