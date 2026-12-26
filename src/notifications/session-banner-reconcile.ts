@@ -11,19 +11,23 @@
  * for dismissal. It asks the relay's authoritative state, per banner kind:
  *
  *  - completion banner (token is neither `notif:` nor `ask:`): dismiss iff the
- *    `push_handle` resolves on THIS relay to a session row whose fresh
- *    `unseen` is `false`;
+ *    `push_handle` resolves on THIS relay to a session row in a NON-DEGRADED
+ *    list frame (`degraded` and `unread.degraded` both empty) whose `unseen`
+ *    is `false` (degraded `attention` listings serve stale `unseen` marks);
  *  - `notif:<item_id>:r<rev>` banner: dismiss iff `<item_id>` is absent from
  *    that session's successfully-read unread `notifications.db` non-ask items
  *    (marked read OR dismissed both remove it from `state: "unread"`);
  *  - `ask:<ask_id>` banner: dismiss iff `<ask_id>` is absent from the
- *    successfully-read open asks (`status === "open"`);
- *  - `digest` banner (no conversation): the only roll-up left on the old rule,
- *    and only against the authoritative list `unread` block — `count === 0`
- *    with no `degraded` entries, never `attention.count`.
+ *    successfully-read COMPLETE open asks (`status === "open"`, proven by the
+ *    caller's `openAskIds` contract rejecting on omitted/true `asks_truncated`);
+ *  - `digest` banner (no conversation): bound to `expectedComputer` (both
+ *    non-null and equal) against the authoritative list `unread` block —
+ *    `count === 0` with empty `degraded` and `unread.degraded`, never
+ *    `attention.count`.
  *
- * FAIL CLOSED. Unknown/404 `push_handle`, failed sessions read, failed or
- * truncated unread-items read, failed/truncated open-asks read, abort, or a
+ * FAIL CLOSED. Unknown/404 `push_handle`, failed or degraded sessions read,
+ * failed or truncated unread-items read, failed/truncated/unproven-completeness
+ * open-asks read, unresolvable computer identity on `digest`, abort, or a
  * cross-computer/Team Bridge wake: KEEP the banner. Only what fresh evidence
  * proves read is ever dismissed.
  *
@@ -115,6 +119,8 @@ export function classifySessionBanner(
 
 export interface SessionListSnapshotLike {
 	sessions: ReadonlyArray<{ session_id: string; unseen?: boolean | null }>;
+	/** Top-level listing degradation markers (`["attention"]` means `unseen` is stale). */
+	degraded?: readonly string[];
 	unread?: { count?: number; degraded?: readonly string[] } | null;
 }
 
@@ -132,11 +138,9 @@ export interface SessionBannerReconcileDeps<
 		sessionId: string,
 		signal?: AbortSignal,
 	): Promise<ReadonlyArray<{ id: string; source: string }>>;
-	/** Bare `ask_id` strings of OPEN asks; MUST reject on failure/truncation. */
+	/** Bare `ask_id` strings of OPEN asks; MUST reject on failure, truncation, or
+	 *  an unproven-completeness answer (`asks_truncated !== false`). */
 	openAskIds(signal?: AbortSignal): Promise<ReadonlyArray<string>>;
-	/** Optional sink for the fresh list frame already read (lets callers repaint
-	 *  `listStore` without a second `GET /api/sessions`). */
-	onSessionsFrame?(frame: TFrame): void;
 }
 
 export interface SessionBannerReconcileOptions {
@@ -211,12 +215,19 @@ export async function reconcileSessionBanners<
 
 	const candidates: Array<{
 		identifier: string;
+		computer: string | null;
 		target: SessionBannerTarget;
 	}> = [];
 	for (const item of initial) {
 		const target = classifySessionBanner(item.data, expectedComputer);
-		if (target !== null)
-			candidates.push({ identifier: item.identifier, target });
+		if (target !== null) {
+			const record = pushDataObject(item.data);
+			const computer =
+				typeof record?.computer === "string" && record.computer.length > 0
+					? record.computer
+					: null;
+			candidates.push({ identifier: item.identifier, computer, target });
+		}
 	}
 	if (candidates.length === 0) return { dismissed, kept, unknown };
 	if (signal?.aborted) {
@@ -251,10 +262,15 @@ export async function reconcileSessionBanners<
 	let frame: TFrame | null = null;
 	try {
 		frame = await deps.sessions(signal);
-		if (!signal?.aborted) deps.onSessionsFrame?.(frame);
 	} catch {
 		frame = null;
 	}
+	/* Local-only `frame`: verdicts below read this ONE snapshot and never push it
+	 * to `listStore` or re-fetch `client.sessions`. */
+	const frameHealthy =
+		frame !== null &&
+		(frame.degraded?.length ?? 0) === 0 &&
+		(frame.unread?.degraded?.length ?? 0) === 0;
 	if (signal?.aborted) {
 		return { dismissed, kept, unknown: candidates.length };
 	}
@@ -303,18 +319,27 @@ export async function reconcileSessionBanners<
 
 	/* 6. Verdicts, then dismiss ONLY identifiers from the initial snapshot. */
 	const verdicts: Array<{ identifier: string; verdict: Verdict }> = [];
-	for (const { identifier, target } of candidates) {
+	for (const { identifier, computer, target } of candidates) {
 		if (signal?.aborted) {
 			verdicts.push({ identifier, verdict: "unknown" });
 			continue;
 		}
 		if (target.kind === "digest") {
+			/* Unlike conversation banners, a `digest` has no handle to verify via
+			 * `resolveConversation`, so `unread.count === 0` on this relay must never
+			 * clear a banner belonging to another computer (or when this route's
+			 * computer identity could not be resolved). */
+			const computerBound =
+				expectedComputer != null &&
+				expectedComputer.length > 0 &&
+				computer !== null &&
+				computer === expectedComputer;
 			const unread = frame?.unread ?? null;
 			const known =
-				frame !== null &&
+				computerBound &&
+				frameHealthy &&
 				unread !== null &&
-				typeof unread.count === "number" &&
-				(unread.degraded?.length ?? 0) === 0;
+				typeof unread.count === "number";
 			verdicts.push({
 				identifier,
 				verdict: !known ? "unknown" : unread?.count === 0 ? "dismiss" : "kept",
@@ -327,7 +352,8 @@ export async function reconcileSessionBanners<
 			continue;
 		}
 		if (target.kind === "completion") {
-			if (frame === null) {
+			if (!frameHealthy) {
+				/* Degraded `attention` listing serves stale `unseen: false`. */
 				verdicts.push({ identifier, verdict: "unknown" });
 				continue;
 			}

@@ -113,7 +113,10 @@ describe("background computer `attention` session reconciliation", () => {
 					unread_count: 14,
 					waiting_count: 1,
 				}),
-				asks: async () => ({ asks: [{ ask_id: "open1", status: "open" }] }),
+				asks: async () => ({
+					asks: [{ ask_id: "open1", status: "open" }],
+					asks_truncated: false,
+				}),
 			} as unknown as RelayEndpoints;
 
 			// Register reconciler exactly like `connection-provider.tsx`'s live route.

@@ -7,13 +7,11 @@
  * callbacks (`presented` / `dismiss`) from `loadNotifications()`.
  */
 
-import type { Payload } from "@/contracts";
 import {
 	isAskNotificationItem,
 	SESSION_READ_PAGE_LIMIT,
 } from "@/features/session/session-notifications-read";
 import type { RelayEndpoints } from "@/relay/endpoints";
-import type { ListStoreApi } from "@/state/list-store";
 import {
 	reconcileSessionBanners,
 	type SessionBannerReconcileResult,
@@ -73,15 +71,28 @@ export async function readAllSessionUnreadItems(
 	}
 }
 
-/** Bare `ask_id`s of OPEN asks (`status === "open"`, the `isOutstanding` rule).
- *  A truncated index cannot prove an ask closed — throw so its banners stay. */
+/**
+ * Bare `ask_id`s of OPEN asks (`status === "open"`, the `isOutstanding` rule).
+ *
+ * Requires an EXPLICIT `asks_truncated === false` completeness marker. `ask:`
+ * dismissal checks absence from the open-ask set, and daemons without the flag
+ * (or mid-scan I/O skips returning HTTP 200 with a partial `asks` array and no
+ * flag) cannot prove an ask closed. Omitting or `true` throws so `ask:` verdicts
+ * become `unknown` and banners stay. Never treat an unflagged array as complete.
+ */
 export async function readOpenRelayAskIds(
 	client: Pick<RelayEndpoints, "asks">,
 	signal?: AbortSignal,
 ): Promise<string[]> {
 	const answer = await client.asks(signal);
 	if (signal?.aborted) throw new Error("aborted");
-	if (answer.asks_truncated === true) throw new Error("open asks truncated");
+	if (answer.asks_truncated !== false) {
+		throw new Error(
+			answer.asks_truncated === true
+				? "open asks truncated"
+				: "open asks completeness unproven (asks_truncated not false)",
+		);
+	}
 	return answer.asks
 		.filter((ask) => ask.status === "open")
 		.map((ask) => ask.ask_id);
@@ -101,39 +112,6 @@ export async function resolveRelayConversationId(
 		/* 404 (handle unknown to THIS computer) or transport error: never dismiss. */
 		return null;
 	}
-}
-
-/**
- * Apply a fresh `GET /api/sessions` frame to `listStore` safely.
- *
- * Omits `digest` on purpose — the exact rule `connection-provider.tsx`'s
- * `refreshList` keeps (line 2812): an HTTP snapshot is not an SSE cursor base,
- * so `applyFrame` clears `lastDigest` and any subsequent `sessions_delta` fails
- * its `base_digest` fence and takes the stream's built-in `omitHave: true`
- * full-seed reconnect (`connection-provider.tsx:1343`). Holding an old digest
- * over HTTP rows could make a delta apply onto the wrong base — that would
- * corrupt the list. Generation check happens before AND inside `applyFrame`.
- */
-export function applyRelaySessionsFrame(
-	list: ListStoreApi,
-	frame: Payload<"sessionListFrame">,
-	generation: number,
-): boolean {
-	if (list.getState().connectionGeneration !== generation) return false;
-	list.getState().applyFrame(
-		{
-			sessions: frame.sessions,
-			degraded: frame.degraded,
-			capabilities: frame.capabilities,
-			...(frame.notifications !== undefined
-				? { notifications: frame.notifications }
-				: {}),
-			...(frame.unread !== undefined ? { unread: frame.unread } : {}),
-		},
-		Date.now(),
-		generation,
-	);
-	return true;
 }
 
 export interface NativeTrayPort {
@@ -165,17 +143,55 @@ export async function loadNativeTrayPort(): Promise<NativeTrayPort | null> {
 }
 
 /**
+ * Minimum spacing between automatic tray reconciles started by push wakes.
+ *
+ * Invariant: a tray reconcile is a READ-ONLY convergence pass over server state
+ * the SSE stream already repaints, and host #5900 broadcasts SSE `sessions` on
+ * every read move. Anchoring push-triggered passes to a fixed 5 s window (never
+ * sliding them forward on each arrival) bounds back-to-back full handle-resolve
+ * + unread/ask walks from a self-echoed `attention` push or a push burst without
+ * starving later wakes or delaying local read-on-view updates.
+ */
+export const TRAY_RECONCILE_MIN_INTERVAL_MS = 5_000;
+
+let lastAutomaticTrayReconcileAt: number | null = null;
+
+/** Record that an automatic background/post-write tray reconcile started. */
+export function noteAutomaticTrayReconcileStarted(
+	now: number = Date.now(),
+): void {
+	lastAutomaticTrayReconcileAt = now;
+}
+
+/** Milliseconds until another push-triggered tray reconcile may start (fixed anchor). */
+export function trayReconcileCooldownRemainingMs(
+	now: number = Date.now(),
+): number {
+	if (lastAutomaticTrayReconcileAt === null) return 0;
+	return Math.max(
+		0,
+		lastAutomaticTrayReconcileAt + TRAY_RECONCILE_MIN_INTERVAL_MS - now,
+	);
+}
+
+export function resetTrayReconcileThrottleForTests(): void {
+	lastAutomaticTrayReconcileAt = null;
+}
+
+/**
  * Reconcile this relay's delivered computer banners against fresh relay state.
  * `expectedComputer` filters banners to the routed computer's push handle;
- * `isCurrent` (when supplied) fences both frame application and dismissals on
- * route/account changes mid-read.
+ * `isCurrent` (when supplied) fences dismissals on route/account changes mid-read.
+ *
+ * READ-ONLY over `listStore`: banner verdicts use this pass's single fetched
+ * `client.sessions()` frame locally and never apply it to `listStore` — applying
+ * a digest-less REST snapshot would clear SSE `lastDigest` (forcing full stream
+ * reseeds on the next delta) and overwrite newer SSE rows/counts.
  */
 export async function reconcileRelaySessionBanners(
 	client: RelayEndpoints,
 	io: {
 		tray: NativeTrayPort;
-		list?: ListStoreApi;
-		generation?: number;
 		isCurrent?: () => boolean;
 	},
 	options: { signal?: AbortSignal; expectedComputer?: string | null } = {},
@@ -197,12 +213,6 @@ export async function reconcileRelaySessionBanners(
 			listUnreadItems: (sessionId, s) =>
 				readAllSessionUnreadItems(client, sessionId, s ?? signal),
 			openAskIds: (s) => readOpenRelayAskIds(client, s ?? signal),
-			onSessionsFrame: (frame) => {
-				if (!stillCurrent() || !io.list) return;
-				const generation =
-					io.generation ?? io.list.getState().connectionGeneration;
-				applyRelaySessionsFrame(io.list, frame, generation);
-			},
 		},
 		{ ...(signal ? { signal } : {}), expectedComputer },
 	);

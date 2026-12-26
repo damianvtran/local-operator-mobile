@@ -1,9 +1,11 @@
 /**
  * Marks a genuinely-viewed session's unread NON-ASK `notifications.db` items
  * read on the server (`PATCH /api/notifications` `{op: "read", ids}`), then
- * applies the returned badge counts immediately and refreshes the session list
- * so `agent_unread_at_ms` / `agent_urgent_at_ms` (the UNREAD blue dot) and the
- * Inbox badge converge without waiting for the daemon's next SSE scan tick.
+ * applies the returned badge counts immediately and records exact-token drawer
+ * reads so `sidebarAttention` blue dots clear on Home and the drawer via
+ * `drawerRows` without waiting for the daemon's next SSE scan tick — and WITHOUT
+ * writing `listStore` rows, `unread`, or `lastDigest` (SSE owns list state, and a
+ * digest-less REST `applyFrame` would break `sessions_delta` base fences).
  *
  * Separate from `useCompletionAck` on purpose. That hook's evidence-gated
  * `attention.db` receipt (`client.seen` on `completionForView` tokens, with
@@ -31,8 +33,8 @@ import { AppState } from "react-native";
 import { retryDelayMs } from "@/features/session/completion-ack";
 import { pushComputerHandles } from "@/features/session/warm-store";
 import {
-	applyRelaySessionsFrame,
 	loadNativeTrayPort,
+	noteAutomaticTrayReconcileStarted,
 	reconcileRelaySessionBanners,
 } from "@/notifications/relay-session-reconcile";
 import { sessionPushRouteKey } from "@/notifications/session-push-registration-state";
@@ -82,8 +84,8 @@ const defaultReconcileTray = async (
 ): Promise<void> => {
 	const tray = await loadNativeTrayPort();
 	if (tray === null || signal.aborted) return;
-	// Best-effort expected handle: when unknown, resolveConversation on this
-	// computer's own relay still refuses handles minted by another computer.
+	// Expected computer handle binds dismissals (especially handle-less `digest`
+	// banners, which have no conversation for resolveConversation to verify).
 	let expectedComputer: string | null = null;
 	try {
 		const snap = list.getState();
@@ -103,12 +105,20 @@ const defaultReconcileTray = async (
 		expectedComputer = null;
 	}
 	if (signal.aborted) return;
+	if (expectedComputer === null) {
+		// Cannot prove this computer's identity: never dismiss cross-computer-
+		// ambiguous banners (especially handle-less `digest` banners).
+		return;
+	}
+	if (list.getState().connectionGeneration !== generation) return;
+	// Anchor the shared push-wake cooldown so the silent `attention` push the
+	// host broadcasts in response to our own PATCH is coalesced rather than
+	// immediately launching a second full reconcile pass.
+	noteAutomaticTrayReconcileStarted();
 	await reconcileRelaySessionBanners(
 		endpoints,
 		{
 			tray,
-			list,
-			generation,
 			isCurrent: () =>
 				!signal.aborted && list.getState().connectionGeneration === generation,
 		},
@@ -248,30 +258,43 @@ export const useSessionNotificationsRead = ({
 			}
 			if (result.failed) return false;
 			// Server write succeeded: the visit ack is DONE even if the reader
-			// backgrounds or opens a sheet before our trailing list/tray refresh
+			// backgrounds or opens a sheet before our trailing tray refresh
 			// settles — otherwise an abort mid-refresh would re-run the visit ack.
 			visitDone = true;
 
+			// Nothing moved to read (`observed === 0 && changed === 0`, or all
+			// tokens skipped unchanged): skip ALL post-walk list/tray work — no
+			// `GET /api/sessions`, no `listStore` repaint, no tray reconcile storm.
+			if (result.changed === 0) return true;
+
 			if (list.getState().connectionGeneration === generation) {
-				// Repaint `agent_unread_at_ms` / `agent_urgent_at_ms` from an
-				// authoritative list frame (SSE scan tick can be seconds behind).
-				// `applyRelaySessionsFrame` omits `digest` so delta fences resync
-				// cleanly rather than applying onto a wrong base.
-				try {
-					const frame = await endpoints.sessions({
-						includePeers: true,
-						signal: controller.signal,
-					});
-					if (
-						!controller.signal.aborted &&
-						list.getState().connectionGeneration === generation
-					) {
-						applyRelaySessionsFrame(list, frame, generation);
+				// Clear this session's passive-notice blue dot immediately on Home
+				// and Drawer via the stream-safe `drawerReads` overlay (`drawerRows`).
+				// `recordDrawerRead` binds to the exact current stamp: newer SSE
+				// notices replace it and the next caught-up SSE frame retires it, all
+				// while `sessions`, `unread`, and `lastDigest` stay untouched.
+				const snap = list.getState();
+				const row = snap.sessionsById.get(sessionId);
+				if (row) {
+					const notice = row.agent_unread_at_ms ?? undefined;
+					const urgentNotice = row.agent_urgent_at_ms ?? undefined;
+					if ((notice ?? 0) > 0 || (urgentNotice ?? 0) > 0) {
+						snap.recordDrawerRead(
+							sessionId,
+							{
+								...(notice !== undefined ? { notice } : {}),
+								...(urgentNotice !== undefined ? { urgentNotice } : {}),
+							},
+							generation,
+							routeKey,
+						);
 					}
-				} catch {
-					/* Badge counts already applied; SSE will catch the list up. */
 				}
 				// This phone's own delivered banners for what was just read go now.
+				// `reconcileTray` fetches `client.sessions` ONCE internally (do NOT
+				// pre-fetch `endpoints.sessions` here — that caused a duplicate GET
+				// and an older REST frame overwriting SSE state). Host #5900 already
+				// broadcasts a fresh SSE `sessions` frame on read moves.
 				try {
 					await liveRef.current.reconcileTray(
 						endpoints,
@@ -308,7 +331,12 @@ export const useSessionNotificationsRead = ({
 					// `visitDone` false so returning to the view still acks once.
 					if (!isViewing()) return;
 					if (attempt + 1 >= SESSION_READ_MAX_ATTEMPTS) {
-						visitDone = true;
+						// Exhausted retries WITHOUT a confirmed write: leave `visitDone`
+						// false so a later genuine inactive->active / blurred->focused /
+						// blocked->unblocked transition retries this visit. This cannot
+						// loop while staying viewing: `setViewing` is driven only by the
+						// `[active]` effect edge (not re-renders) and `kick` only by a
+						// strictly increasing notice stamp.
 						return;
 					}
 					const delayMs = Math.min(

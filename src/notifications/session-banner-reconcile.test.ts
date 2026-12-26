@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { SessionSummary } from "@/contracts";
-import type { RelayEndpoints } from "@/relay/endpoints";
+import { asksResponseSchema } from "@/contracts/schemas";
+import { RelayEndpoints, RelayHttpClient } from "@/relay";
 import { createListStore } from "@/state/list-store";
 import {
-	applyRelaySessionsFrame,
 	readAllSessionUnreadItems,
 	readOpenRelayAskIds,
 	reconcileRelaySessionBanners,
@@ -23,6 +23,7 @@ import {
 const CMP = "cmp-handle-aaaaaaaa";
 const PAGE_BOUND_RE = /page bound/;
 const TRUNCATED_RE = /truncated/;
+const UNPROVEN_ASKS_RE = /completeness unproven/;
 
 afterEach(() => {
 	resetBackgroundSessionReconcileForTests();
@@ -66,6 +67,7 @@ interface HarnessOptions {
 	presented?: Array<{ identifier: string; data: unknown }>;
 	handles?: Record<string, string | null>;
 	sessions?: Array<{ session_id: string; unseen?: boolean | null }>;
+	degraded?: string[];
 	unreadBlock?: { count?: number; degraded?: string[] } | null;
 	unreadItems?: Record<string, Array<{ id: string; source: string }>>;
 	openAsks?: string[];
@@ -101,6 +103,9 @@ function harness(options: HarnessOptions = {}) {
 			if (options.failSessions) throw new Error("sessions failed");
 			const frame: SessionListSnapshotLike = {
 				sessions: options.sessions ?? [],
+				...(options.degraded !== undefined
+					? { degraded: options.degraded }
+					: {}),
 				...(options.unreadBlock !== undefined
 					? { unread: options.unreadBlock }
 					: {}),
@@ -490,48 +495,172 @@ describe("reconcileSessionBanners", () => {
 		expect(r.unknown).toBe(2);
 	});
 
-	it("digest banners dismiss ONLY on authoritative unread count===0 with no degraded, never otherwise", async () => {
+	it("digest banners dismiss ONLY for expectedComputer on authoritative unread count===0 with no degraded anywhere", async () => {
 		const cases: Array<{
 			name: string;
+			expectedComputer?: string | null;
+			computer?: string | null;
+			degraded?: string[];
 			unreadBlock?: { count?: number; degraded?: string[] } | null;
 			dismiss: boolean;
 		}> = [
 			{
-				name: "count 0 healthy",
+				name: "count 0 healthy, same computer, clean degraded (positive control)",
+				expectedComputer: CMP,
+				computer: CMP,
+				degraded: [],
 				unreadBlock: { count: 0, degraded: [] },
 				dismiss: true,
 			},
 			{
 				name: "count 14 non-zero",
+				expectedComputer: CMP,
+				computer: CMP,
 				unreadBlock: { count: 14, degraded: [] },
 				dismiss: false,
 			},
 			{
-				name: "count 0 but degraded",
+				name: "count 0 but unread.degraded non-empty",
+				expectedComputer: CMP,
+				computer: CMP,
 				unreadBlock: { count: 0, degraded: ["attention"] },
 				dismiss: false,
 			},
 			{
+				name: "count 0 but top-level frame.degraded non-empty",
+				expectedComputer: CMP,
+				computer: CMP,
+				degraded: ["sessions"],
+				unreadBlock: { count: 0, degraded: [] },
+				dismiss: false,
+			},
+			{
 				name: "unread block absent (unknown, never 0)",
+				expectedComputer: CMP,
+				computer: CMP,
 				unreadBlock: undefined,
 				dismiss: false,
 			},
 			{
 				name: "empty unread block (degraded relay shape without count)",
+				expectedComputer: CMP,
+				computer: CMP,
 				unreadBlock: { degraded: [] },
+				dismiss: false,
+			},
+			{
+				name: "R1-4: expectedComputer null keeps banner even at count 0",
+				expectedComputer: null,
+				computer: CMP,
+				degraded: [],
+				unreadBlock: { count: 0, degraded: [] },
+				dismiss: false,
+			},
+			{
+				name: "R1-4: banner names a different computer while expectedComputer is null",
+				expectedComputer: null,
+				computer: "cmp-OTHER",
+				degraded: [],
+				unreadBlock: { count: 0, degraded: [] },
+				dismiss: false,
+			},
+			{
+				name: "R1-4: bare digest without computer field keeps banner",
+				expectedComputer: CMP,
+				computer: null,
+				degraded: [],
+				unreadBlock: { count: 0, degraded: [] },
+				dismiss: false,
+			},
+			{
+				name: "R1-4: banner names another computer while expectedComputer is CMP",
+				expectedComputer: CMP,
+				computer: "cmp-OTHER",
+				degraded: [],
+				unreadBlock: { count: 0, degraded: [] },
 				dismiss: false,
 			},
 		];
 		for (const c of cases) {
 			const h = harness({
 				presented: [
-					{ identifier: "dig", data: { v: 1, type: "digest", computer: CMP } },
+					{
+						identifier: "dig",
+						data: {
+							v: 1,
+							type: "digest",
+							...(c.computer !== null && c.computer !== undefined
+								? { computer: c.computer }
+								: {}),
+						},
+					},
 				],
+				...(c.degraded !== undefined ? { degraded: c.degraded } : {}),
 				...(c.unreadBlock !== undefined ? { unreadBlock: c.unreadBlock } : {}),
 			});
-			await reconcileSessionBanners(h.deps);
+			await reconcileSessionBanners(h.deps, {
+				expectedComputer: c.expectedComputer,
+			});
 			expect(h.dismissed, c.name).toEqual(c.dismiss ? ["dig"] : []);
 		}
+	});
+
+	it("R1-2: completion banners NEVER dismiss on degraded frames even when row.unseen === false", async () => {
+		const row = { session_id: "aaaaaaaaaaa1", unseen: false };
+		// Top-level degraded: ["attention"] (stale AttentionStore cache on host).
+		const topDegraded = harness({
+			presented: [completion("comp-top", "cv1")],
+			handles: { cv1: "aaaaaaaaaaa1" },
+			sessions: [row],
+			degraded: ["attention"],
+			unreadBlock: { count: 0, degraded: [] },
+		});
+		const rTop = await reconcileSessionBanners(topDegraded.deps, {
+			expectedComputer: CMP,
+		});
+		expect(topDegraded.dismissed).toEqual([]);
+		expect(rTop.dismissed).toEqual([]);
+
+		// unread.degraded non-empty with top-level degraded omitted/empty.
+		const unreadDegraded = harness({
+			presented: [completion("comp-unread-deg", "cv1")],
+			handles: { cv1: "aaaaaaaaaaa1" },
+			sessions: [row],
+			degraded: [],
+			unreadBlock: { count: 0, degraded: ["attention"] },
+		});
+		const rUnread = await reconcileSessionBanners(unreadDegraded.deps, {
+			expectedComputer: CMP,
+		});
+		expect(unreadDegraded.dismissed).toEqual([]);
+		expect(rUnread.dismissed).toEqual([]);
+
+		// Session absent from frame stays kept (never treated as unseen:false).
+		const absent = harness({
+			presented: [completion("comp-absent", "cv1")],
+			handles: { cv1: "aaaaaaaaaaa1" },
+			sessions: [],
+			degraded: [],
+		});
+		const rAbsent = await reconcileSessionBanners(absent.deps, {
+			expectedComputer: CMP,
+		});
+		expect(absent.dismissed).toEqual([]);
+		expect(rAbsent.kept).toBe(1);
+
+		// Positive control: clean frame degraded: [] + unread.degraded: [] + unseen: false dismisses.
+		const clean = harness({
+			presented: [completion("comp-clean", "cv1")],
+			handles: { cv1: "aaaaaaaaaaa1" },
+			sessions: [row],
+			degraded: [],
+			unreadBlock: { count: 1, degraded: [] },
+		});
+		const rClean = await reconcileSessionBanners(clean.deps, {
+			expectedComputer: CMP,
+		});
+		expect(clean.dismissed).toEqual(["comp-clean"]);
+		expect(rClean).toEqual({ dismissed: ["comp-clean"], kept: 0, unknown: 0 });
 	});
 
 	it("resolves each distinct handle once and bounds concurrency to the configured limit (6)", async () => {
@@ -789,7 +918,7 @@ describe("relay-session-reconcile adapters", () => {
 		).rejects.toThrow(PAGE_BOUND_RE);
 	});
 
-	it("readOpenRelayAskIds filters status==='open' and refuses truncated answers", async () => {
+	it("readOpenRelayAskIds filters status==='open' and requires explicit asks_truncated === false", async () => {
 		const okClient = {
 			asks: async () => ({
 				asks: [
@@ -797,6 +926,7 @@ describe("relay-session-reconcile adapters", () => {
 					{ ask_id: "a2", status: "answered" },
 					{ ask_id: "a3", status: "timed_out" },
 				],
+				asks_truncated: false,
 			}),
 		};
 		expect(
@@ -804,6 +934,17 @@ describe("relay-session-reconcile adapters", () => {
 				okClient as unknown as Pick<RelayEndpoints, "asks">,
 			),
 		).toEqual(["a1"]);
+		// Old/current daemon omitting asks_truncated: unproven completeness -> throw.
+		const unflaggedClient = {
+			asks: async () => ({
+				asks: [{ ask_id: "a1", status: "open" }],
+			}),
+		};
+		await expect(
+			readOpenRelayAskIds(
+				unflaggedClient as unknown as Pick<RelayEndpoints, "asks">,
+			),
+		).rejects.toThrow(UNPROVEN_ASKS_RE);
 		const truncatedClient = {
 			asks: async () => ({
 				asks: [{ ask_id: "a1", status: "open" }],
@@ -815,6 +956,116 @@ describe("relay-session-reconcile adapters", () => {
 				truncatedClient as unknown as Pick<RelayEndpoints, "asks">,
 			),
 		).rejects.toThrow(TRUNCATED_RE);
+	});
+
+	it("R1-1: client.asks() zod parsing keeps asks_truncated and accepts true alongside partial asks", async () => {
+		const wireAsk = (askId: string) => ({
+			ask_id: askId,
+			created_at: 1_000,
+			expires_at: 61_000,
+			timeout_s: 60,
+			urgent: false,
+			status: "open",
+			delivered: true,
+			questions: [],
+		});
+		// Schema-level: true + partial asks array is valid and not stripped.
+		const parsed = asksResponseSchema.parse({
+			asks: [wireAsk("a-other")],
+			asks_truncated: true,
+		});
+		expect(parsed.asks_truncated).toBe(true);
+		expect(parsed.asks).toHaveLength(1);
+
+		// Real RelayEndpoints over HTTP transport: asks_truncated survives boundary parse.
+		const cookieKey = "cookie" as const;
+		const realClient = (body: unknown) =>
+			new RelayEndpoints(
+				new RelayHttpClient({
+					baseUrl: "https://0123456789abcdef0123456789abcdef-lop.example.com",
+					auth: () => ({
+						[cookieKey]: null,
+						origin: null,
+						credentials: "omit",
+					}),
+					fetchImpl: async () => Response.json(body),
+				}),
+			);
+		const truncatedReal = realClient({
+			asks: [wireAsk("a-other")],
+			asks_truncated: true,
+		});
+		const answer = await truncatedReal.asks();
+		expect(answer.asks_truncated).toBe(true);
+		await expect(readOpenRelayAskIds(truncatedReal)).rejects.toThrow(
+			TRUNCATED_RE,
+		);
+
+		const completeReal = realClient({
+			asks: [wireAsk("a-other")],
+			asks_truncated: false,
+		});
+		await expect(readOpenRelayAskIds(completeReal)).resolves.toEqual([
+			"a-other",
+		]);
+	});
+
+	it("R1-1 end-to-end: ask: banners kept when asks_truncated omitted or true on partial reads; dismissed only when false + absent", async () => {
+		const targetBanner = askBanner(
+			"ask-banner-still-open",
+			"cv1",
+			"ask-open-target",
+		);
+		const runRelay = async (asksBody: Record<string, unknown>) => {
+			const dismissed: string[] = [];
+			const client = {
+				sessions: async () => ({
+					sessions: [{ session_id: "aaaaaaaaaaa1", unseen: false }],
+					degraded: [],
+				}),
+				resolveConversation: async () => ({ session_id: "aaaaaaaaaaa1" }),
+				notifications: async () => ({
+					items: [],
+					next_cursor: null,
+					high_water: 1,
+					unread_count: 0,
+					waiting_count: 0,
+				}),
+				// Partial index result: only some OTHER ask, target ask omitted.
+				asks: async () => ({
+					asks: [{ ask_id: "a-other", status: "open" }],
+					...asksBody,
+				}),
+			} as unknown as RelayEndpoints;
+			const result = await reconcileRelaySessionBanners(
+				client,
+				{
+					tray: {
+						presented: async () => [targetBanner],
+						dismiss: async (id) => {
+							dismissed.push(id);
+						},
+					},
+				},
+				{ expectedComputer: CMP },
+			);
+			return { result, dismissed };
+		};
+
+		// (a) asks_truncated omitted (current daemons) -> keeps open ask banner.
+		const omitted = await runRelay({});
+		expect(omitted.dismissed).toEqual([]);
+		expect(omitted.result).toEqual({ dismissed: [], kept: 0, unknown: 1 });
+
+		// (b) asks_truncated: true with partial asks -> keeps open ask banner.
+		const truncated = await runRelay({ asks_truncated: true });
+		expect(truncated.dismissed).toEqual([]);
+		expect(truncated.result).toEqual({ dismissed: [], kept: 0, unknown: 1 });
+
+		// (c) asks_truncated: false + target absent from complete list -> dismisses (positive control).
+		const completeAbsent = await runRelay({ asks_truncated: false });
+		expect(completeAbsent.dismissed).toEqual(["ask-banner-still-open"]);
+		expect(completeAbsent.result.dismissed).toEqual(["ask-banner-still-open"]);
 	});
 
 	it("reconcileRelaySessionBanners: truncation on unread items keeps notif: banners (fail closed end-to-end)", async () => {
@@ -860,61 +1111,109 @@ describe("relay-session-reconcile adapters", () => {
 		expect(result.unknown).toBe(1);
 	});
 
-	it("applyRelaySessionsFrame respects generation and drops stale lastDigest rather than keeping it over HTTP rows", () => {
+	it("R1-3: reconcileRelaySessionBanners never mutates listStore (lastDigest, rows, unread) and reads client.sessions once", async () => {
 		const list = createListStore();
 		const row = {
 			session_id: "aaaaaaaaaaa1",
 			conversation_name: "S",
-			cwd: "/tmp",
-			unseen: false,
+			unseen: true,
+			agent_unread_at_ms: 2_000,
 		} as unknown as SessionSummary;
 		const gen = list.getState().connectionGeneration;
 		list.getState().applyFrame(
 			{
 				sessions: [row],
 				degraded: [],
-				digest: "sse-digest-1",
+				digest: "D0",
+				unread: { count: 3, degraded: [] },
+				notifications: { unread_count: 3, high_water: 100 },
 			},
 			100,
 			gen,
 		);
-		expect(list.getState().lastDigest).toBe("sse-digest-1");
-
-		// Wrong generation: ignored completely.
-		expect(
-			applyRelaySessionsFrame(
-				list,
-				{
-					sessions: [],
-					degraded: [],
-				} as unknown as Parameters<typeof applyRelaySessionsFrame>[1],
-				gen + 1,
-			),
-		).toBe(false);
-		expect(list.getState().sessions).toHaveLength(1);
-
-		// Current generation: applied; lastDigest cleared (never held stale over
-		// an HTTP snapshot), so a later `sessions_delta` cannot apply on wrong base.
-		const frame = {
-			sessions: [{ ...row, agent_unread_at_ms: undefined }],
-			degraded: [],
-			capabilities: {},
-			notifications: { unread_count: 0, waiting_count: 0, high_water: 5 },
-			unread: { count: 0, degraded: [] },
-		} as unknown as Parameters<typeof applyRelaySessionsFrame>[1];
-		expect(applyRelaySessionsFrame(list, frame, gen)).toBe(true);
-		expect(list.getState().lastDigest).toBeNull();
-		expect(list.getState().notifications?.unread_count).toBe(0);
 		expect(
 			list.getState().applyDelta(
 				{
-					base_digest: "sse-digest-1",
-					digest: "next",
-					upsert: [row],
+					base_digest: "D0",
+					digest: "D1",
+					upsert: [{ ...row, agent_unread_at_ms: 2_000 }],
+					fields: {
+						unread: { count: 5, degraded: [] },
+						notifications: { unread_count: 5, high_water: 110 },
+					},
 				},
-				Date.now(),
+				200,
 				gen,
 			),
-		).toBe(false);
+		).toBe(true);
+		const before = list.getState();
+
+		let sessionsCalls = 0;
+		const dismissed: string[] = [];
+		const client = {
+			sessions: async () => {
+				sessionsCalls += 1;
+				// Older REST snapshot claiming row read and lower unread count.
+				return {
+					sessions: [
+						{
+							session_id: "aaaaaaaaaaa1",
+							unseen: false,
+							agent_unread_at_ms: 1_000,
+						},
+					],
+					degraded: [],
+					unread: { count: 4, degraded: [] },
+					notifications: { unread_count: 4, high_water: 100 },
+				};
+			},
+			resolveConversation: async () => ({ session_id: "aaaaaaaaaaa1" }),
+			notifications: async () => ({
+				items: [],
+				next_cursor: null,
+				high_water: 100,
+				unread_count: 0,
+				waiting_count: 0,
+			}),
+			// Unflagged open-asks answer (completeness unproven): `a-unflagged` stays.
+			asks: async () => ({ asks: [] }),
+		} as unknown as RelayEndpoints;
+
+		const result = await reconcileRelaySessionBanners(
+			client,
+			{
+				tray: {
+					presented: async () => [
+						completion("c-rest-read", "cv1"),
+						askBanner("a-unflagged", "cv1", "ask-never-in-list"),
+					],
+					dismiss: async (id) => {
+						dismissed.push(id);
+					},
+				},
+			},
+			{ expectedComputer: CMP },
+		);
+
+		expect(sessionsCalls).toBe(1);
+		expect(dismissed).toEqual(["c-rest-read"]);
+		expect(result.dismissed).toEqual(["c-rest-read"]);
+		expect(result.unknown).toBe(1);
+
+		const after = list.getState();
+		expect(after.lastDigest).toBe("D1");
+		expect(after.sessions).toBe(before.sessions);
+		expect(after.sessions[0]?.agent_unread_at_ms).toBe(2_000);
+		expect(after.unread).toBe(before.unread);
+		expect(after.unread?.count).toBe(5);
+		expect(after.notifications?.high_water).toBe(110);
+		expect(after.frameCount).toBe(before.frameCount);
+		expect(
+			after.applyDelta(
+				{ base_digest: "D1", digest: "D2", upsert: [row] },
+				300,
+				gen,
+			),
+		).toBe(true);
 	});
 });

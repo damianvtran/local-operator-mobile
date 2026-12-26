@@ -13,8 +13,10 @@
  *    tray from authoritative state without needing a push to have arrived.
  *
  * Never touches Team Bridge banners or `attention.db` completion tokens, never
- * marks anything read (read-only reconcile + list repaint), and never opens
- * credentials: only runs on an already-live route with its `client`.
+ * marks anything read, and never mutates `listStore` (read-only reconcile whose
+ * verdicts use its own single `client.sessions` snapshot; SSE owns the list and
+ * its digest). Never opens credentials: only runs on an already-live route with
+ * its `client`.
  */
 
 import { useEffect, useRef } from "react";
@@ -34,7 +36,9 @@ import { isUsable } from "@/state/connection-store";
 import { attentionPushFromData } from "./payload";
 import {
 	loadNativeTrayPort,
+	noteAutomaticTrayReconcileStarted,
 	reconcileRelaySessionBanners,
+	trayReconcileCooldownRemainingMs,
 } from "./relay-session-reconcile";
 import { sessionPushRouteKey } from "./session-push-registration-state";
 
@@ -59,8 +63,27 @@ export const useSessionNotificationSync = (): void => {
 		let stopped = false;
 		let running = false;
 		let queued = false;
+		let queuedFromPush = false;
 		let timer: ReturnType<typeof setTimeout> | null = null;
 		let currentRun: AbortController | null = null;
+
+		// Memoize only a resolved non-null handle: a route's computer handle is
+		// immutable for that computer, but push registration can finish AFTER the
+		// route first goes live, so a `null` early read must retry on a later pass.
+		let expectedComputer: string | null = null;
+		const resolveExpectedComputer = async (): Promise<string | null> => {
+			if (expectedComputer !== null) return expectedComputer;
+			try {
+				const handle = await pushComputerHandles.lookup({
+					accountId: currentWarmScope()?.accountId ?? null,
+					routeKey,
+				});
+				expectedComputer = handle;
+				return handle;
+			} catch {
+				return null;
+			}
+		};
 
 		const isCurrent = (
 			controller: AbortController,
@@ -76,8 +99,9 @@ export const useSessionNotificationSync = (): void => {
 
 		const run = async (): Promise<void> => {
 			if (stopped || running || AppState.currentState !== "active") {
-				if (running && !stopped && AppState.currentState === "active")
+				if (running && !stopped && AppState.currentState === "active") {
 					queued = true;
+				}
 				return;
 			}
 			const client = relayRef.current();
@@ -88,25 +112,20 @@ export const useSessionNotificationSync = (): void => {
 			try {
 				const tray = await loadNativeTrayPort();
 				if (tray === null || !isCurrent(controller, client)) return;
-				let expectedComputer: string | null = null;
-				try {
-					expectedComputer = await pushComputerHandles.lookup({
-						accountId: currentWarmScope()?.accountId ?? null,
-						routeKey,
-					});
-				} catch {
-					expectedComputer = null;
+				const handle = await resolveExpectedComputer();
+				if (handle === null || !isCurrent(controller, client)) {
+					// Without this route's computer handle we cannot prove which
+					// computer a banner or wake belongs to: skip rather than guess.
+					return;
 				}
-				if (!isCurrent(controller, client)) return;
+				noteAutomaticTrayReconcileStarted();
 				await reconcileRelaySessionBanners(
 					client,
 					{
 						tray,
-						list: listStore,
-						generation,
 						isCurrent: () => isCurrent(controller, client),
 					},
-					{ signal: controller.signal, expectedComputer },
+					{ signal: controller.signal, expectedComputer: handle },
 				);
 			} catch {
 				/* Best-effort foreground sync never surfaces an error banner. */
@@ -114,27 +133,38 @@ export const useSessionNotificationSync = (): void => {
 				running = false;
 				if (currentRun === controller) currentRun = null;
 				if (queued && !stopped && AppState.currentState === "active") {
+					const wasPush = queuedFromPush;
 					queued = false;
-					schedule(0);
+					queuedFromPush = false;
+					schedule(wasPush ? FOREGROUND_RECONCILE_DEBOUNCE_MS : 0, wasPush);
 				}
 			}
 		};
 
-		const schedule = (delayMs: number): void => {
+		const schedule = (delayMs: number, fromPush = false): void => {
 			if (stopped || AppState.currentState !== "active") return;
 			if (running) {
 				queued = true;
+				queuedFromPush = queuedFromPush || fromPush;
 				return;
 			}
+			// Fixed-anchor throttle on push wakes (never on initial/app-active):
+			// absorbs the self-echoed `attention` push our own PATCH triggers into
+			// the existing post-write tray reconcile instead of a second storm,
+			// while still landing one trailing pass for genuine later reads.
+			const effectiveDelay = fromPush
+				? Math.max(delayMs, trayReconcileCooldownRemainingMs())
+				: delayMs;
 			if (timer !== null) clearTimeout(timer);
 			timer = setTimeout(() => {
 				timer = null;
 				void run();
-			}, delayMs);
+			}, effectiveDelay);
 		};
 
 		const cancelPending = (): void => {
 			queued = false;
+			queuedFromPush = false;
 			if (timer !== null) {
 				clearTimeout(timer);
 				timer = null;
@@ -161,8 +191,26 @@ export const useSessionNotificationSync = (): void => {
 							const attention = attentionPushFromData(
 								notification.request.content.data,
 							);
-							if (attention !== null)
-								schedule(FOREGROUND_RECONCILE_DEBOUNCE_MS);
+							if (attention === null) return;
+							if (expectedComputer !== null) {
+								// Cross-computer wakes belong to another route: zero reads.
+								if (attention.computer !== expectedComputer) return;
+								schedule(FOREGROUND_RECONCILE_DEBOUNCE_MS, true);
+								return;
+							}
+							// Handle not resolved yet (push before initial pass finished):
+							// resolve once, then apply the same exact computer match.
+							void resolveExpectedComputer().then((handle) => {
+								if (
+									!stopped &&
+									!disposedSub &&
+									handle !== null &&
+									attention.computer === handle &&
+									AppState.currentState === "active"
+								) {
+									schedule(FOREGROUND_RECONCILE_DEBOUNCE_MS, true);
+								}
+							});
 						},
 					);
 					removeReceived = () => subscription.remove();

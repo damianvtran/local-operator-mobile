@@ -2011,17 +2011,15 @@ export const ConnectionProvider = ({
 					}
 					const tray = await loadNativeTrayPort();
 					if (tray === null || signal.aborted || !isRouteLive()) return false;
-					const listGeneration = listStore.getState().connectionGeneration;
+					// Read-only reconcile: verdicts read this pass's single `client.sessions`
+					// snapshot locally. Never apply it to `listStore` — a digest-less REST
+					// frame would wipe SSE `lastDigest` (breaking `sessions_delta` fences)
+					// and overwrite newer SSE rows/counts in the background.
 					const result = await reconcileRelaySessionBanners(
 						client,
 						{
 							tray,
-							list: listStore,
-							generation: listGeneration,
-							isCurrent: () =>
-								!signal.aborted &&
-								isRouteLive() &&
-								listStore.getState().connectionGeneration === listGeneration,
+							isCurrent: () => !signal.aborted && isRouteLive(),
 						},
 						{ signal, expectedComputer },
 					);
