@@ -37,18 +37,21 @@ export type LiveBarSpec = {
  * `startedS` only seeds the clock once at mount, so passing the per-frame wire
  * value is harmless.
  *
- * `sending` / `unanswered` ask for the SAME bar (label omitted, plain catalogued
- * "Thinking") from the instant Send is tapped — including the multi-second wake
- * of an ended session — until `streaming` and the plan's turn rows carry it, so
- * there is no composer reopening subtext and no hand-over transition.
+ * `unanswered` (from `nextLiveBarBridge`) asks for the SAME bar (label omitted,
+ * plain catalogued "Thinking") from the instant Send is tapped — including the
+ * multi-second wake of an ended session — until `streaming` and the plan's turn
+ * rows carry it, so there is no composer reopening subtext and no hand-over
+ * transition. The composer's raw `sending` flag is deliberately NOT an input:
+ * it also goes true for non-turn slash commands (`/help`, `/model`) that never
+ * paint an echo or start a turn. Normal prompt/steer sends paint a healthy echo
+ * synchronously at tap (`paintPendingEcho` before `beforeSend`) so `unanswered`
+ * covers them from tap; when no echo can be painted `composer.error` is set and
+ * nothing should shimmer.
  */
 export const sessionLiveBar = (input: {
 	/** Short landscape (`useCompactChrome`). */
 	compact: boolean;
 	streaming: boolean;
-	/** A message send is in flight on the composer (`useComposer().sending`), before
-	 *  the stream's first frame. Defaults to `false`. */
-	sending?: boolean;
 	/** A healthy unanswered message from this send is on screen — still an echo, or
 	 *  just projected as a user row (`nextLiveBarBridge`). Defaults to `false`. */
 	unanswered?: boolean;
@@ -56,36 +59,43 @@ export const sessionLiveBar = (input: {
 	startedS: number | null;
 	testID: string;
 }): LiveBarSpec | null => {
-	const unanswered = input.unanswered === true || input.sending === true;
 	return !input.compact &&
 		!input.decisionPending &&
-		(input.streaming || unanswered)
+		(input.streaming || input.unanswered === true)
 		? {
 				elapsedS: input.streaming ? (input.startedS ?? 0) : 0,
 				testID: input.testID,
 				// `label` stays omitted: plain catalogued "Thinking" from tap to hand-over.
-				...(unanswered ? { unanswered: true } : {}),
+				...(input.unanswered === true ? { unanswered: true } : {}),
 			}
 		: null;
 };
 
 export type LiveBarBridgeState = {
 	sessionId: string;
-	/** Command id of the send being bridged (`null` = bridge inactive). */
+	/** Tracked command id. RETAINED after `active` goes false until a different
+	 *  new send's command id is adopted, so a lingering echo of this retired id
+	 *  can never re-arm `unanswered` (`null` only before the first send). */
 	commandId: string | null;
-	/** `projection.stop_reason` when this send's bridge armed. Compared by CHANGE
-	 *  so a stale `"aborted"` from a previous turn never cancels a new send. */
+	/** Whether this tracked send currently asks for `unanswered`. */
+	active: boolean;
+	/** `projection.stop_reason` when THIS `commandId` first armed. Compared by
+	 *  CHANGE so a stale `"aborted"` from a previous turn never cancels a new send. */
 	stopReasonAtStart: string;
-	/** Latched once `streaming` is observed for this send: the stream owns liveness
-	 *  from then on, so a later turn end can never re-light the bridge. */
+	/** Latched once `streaming` is observed true for THIS `commandId`: the stream
+	 *  owns liveness from then on, so a later turn end can never re-light it. */
 	sawStreaming: boolean;
+	/** Latched once the session has been observed non-ended (`!ended` or
+	 *  `streaming`) for THIS `commandId`. Distinguishes an ended session's FIRST
+	 *  wake (still `ended` on the header dot long after ACK — keep Thinking) from
+	 *  an ended-AGAIN transition after it already woke (disarm). */
+	sawWake: boolean;
 };
 
 export type LiveBarBridgeInput = {
 	sessionId: string;
 	/** Echoes still owed a projected row (`usePendingEchoes`). */
 	echoes: readonly PendingEcho[];
-	sending: boolean;
 	streaming: boolean;
 	/** `projection.stop_reason ?? ""`. */
 	stopReason: string;
@@ -100,47 +110,73 @@ export type LiveBarBridgeInput = {
 export const initialLiveBarBridge = (
 	sessionId: string,
 	stopReason = "",
+	ended = false,
 ): LiveBarBridgeState => ({
 	sessionId,
 	commandId: null,
+	active: false,
 	stopReasonAtStart: stopReason,
 	sawStreaming: false,
+	sawWake: !ended,
 });
 
 const bridgeState = (
 	prev: LiveBarBridgeState,
 	sessionId: string,
 	commandId: string | null,
+	active: boolean,
 	stopReasonAtStart: string,
 	sawStreaming: boolean,
+	sawWake: boolean,
 ): LiveBarBridgeState =>
 	prev.sessionId === sessionId &&
 	prev.commandId === commandId &&
+	prev.active === active &&
 	prev.stopReasonAtStart === stopReasonAtStart &&
-	prev.sawStreaming === sawStreaming
+	prev.sawStreaming === sawStreaming &&
+	prev.sawWake === sawWake
 		? prev
-		: { sessionId, commandId, stopReasonAtStart, sawStreaming };
+		: {
+				sessionId,
+				commandId,
+				active,
+				stopReasonAtStart,
+				sawStreaming,
+				sawWake,
+			};
+
+const isHealthyEcho = (echo: PendingEcho): boolean =>
+	echo.failure === undefined && echo.outbox === undefined;
 
 /**
  * Pure, timer-free hand-off state from a healthy send echo to its projected user
- * row and on to the runtime's `streaming` flag.
+ * row and on to the runtime's `streaming` flag. Terminal gates apply UNIFORMLY
+ * to the tracked send, both while its echo is still listed and after its user
+ * row projects — an unprojected `accepted` echo has no timeout and is not
+ * withdrawn by an abort or turn end, so an echo's mere presence never bypasses
+ * them.
  *
- * 1. Any healthy echo (`failure === undefined`, `outbox === undefined`, whether
- *    `accepted: false` or `accepted: true`) arms/keeps the bridge on its
- *    `commandId`, capturing the current `stop_reason` so a pre-existing
- *    `"aborted"` is never mistaken for a new stop. Failed (`refused`/`unconfirmed`)
- *    and outbox (`waiting`/`exhausted`/`discarded`) rows never arm it: their
- *    captions and Retry/Discard remedies own the screen.
- * 2. Once the echo resolves with no healthy echo left, the bridge holds ONLY while
- *    the turn has not streamed (`!sawStreaming`, `!streaming`), the session has not
- *    ended, no composer error is showing, `stop_reason` has not changed since
- *    bridge start (post-bridge abort/completion), and the LAST row of `entries`
- *    is THIS send's own user/steer row (`id === commandId`). `sending` is NOT a
- *    condition: the POST fetch ACK and the SSE user-row projection arrive from
- *    independent event sources in EITHER order, so while `sending` is still true
- *    the bridge stays armed and `sessionLiveBar` renders via `sending` anyway.
- *    An echo withdrawn by a pre-dispatch failure never projects that row (and
- *    raises `error`), so its bridge ends instead of shimmering over an error.
+ * 1. Arm on the FIRST healthy echo (`failure` and `outbox` undefined) while idle,
+ *    snapshotting `stop_reason` so a stale `"aborted"` from the previous turn never
+ *    cancels a new send. Once armed, NEVER swap to another echo mid-bridge.
+ * 2. Retire (`active: false`, keeping `commandId` so its lingering echo cannot
+ *    re-arm) on any uniform gate failure:
+ *    - `error`: a composer failure sentence owns the screen;
+ *    - `sawStreaming` (`streaming` observed true for this send): the stream and
+ *      `plan.newestTurn` own liveness from then on, never re-lit by a turn end;
+ *    - `stopReason` changed since THIS send armed (post-send abort/completion);
+ *    - ended-AGAIN (`sawWake && ended`): `ended` may still be true from before tap
+ *      while an ended session wakes (the header dot stays `Ended` until a new
+ *      live `pid` projects, after ACK and user row!), which must NOT drop the
+ *      bridge. Only leaving `ended` (`sawWake` latched) and becoming `ended`
+ *      again disarms it;
+ *    - neither its healthy echo (`nextEcho`) nor its own projected tail row
+ *      (`last.id === commandId`, `user` or `steer`) is on screen: a pre-dispatch
+ *      withdrawal that never projected ends the bridge instead of shimmering.
+ * 3. The composer's `sending` flag is NOT an input: POST ACK and SSE user-row
+ *    projection arrive in either order, and `sending` also covers non-turn slash
+ *    commands. `commandId` is retained on retire so a later frame with the same
+ *    lingering echo never re-arms it; only a DIFFERENT new healthy echo can arm.
  */
 export const nextLiveBarBridge = (
 	prev: LiveBarBridgeState,
@@ -149,40 +185,73 @@ export const nextLiveBarBridge = (
 	const base =
 		prev.sessionId === input.sessionId
 			? prev
-			: initialLiveBarBridge(input.sessionId, input.stopReason);
-	// A composer failure sentence owns the screen: never shimmer Thinking above
-	// an error, even while a stale echo is still listed.
-	if (input.error) {
-		return bridgeState(base, input.sessionId, null, input.stopReason, false);
+			: initialLiveBarBridge(input.sessionId, input.stopReason, input.ended);
+
+	let commandId: string | null;
+	let stopAtStart: string;
+	let sawStreamingNow: boolean;
+	let sawWakeNow: boolean;
+	let nextEcho: PendingEcho | undefined;
+
+	if (base.active && base.commandId !== null) {
+		// Already armed on this send: keep its identity and start snapshot.
+		commandId = base.commandId;
+		stopAtStart = base.stopReasonAtStart;
+		sawStreamingNow = base.sawStreaming || input.streaming;
+		sawWakeNow = base.sawWake || !input.ended || input.streaming;
+		for (const echo of input.echoes) {
+			if (echo.commandId === commandId && isHealthyEcho(echo)) {
+				nextEcho = echo;
+				break;
+			}
+		}
+	} else {
+		// Idle (or never armed): adopt only a DIFFERENT command id, never the
+		// just-retired one whose healthy echo may still linger unprojected.
+		let freshEcho: PendingEcho | undefined;
+		for (const echo of input.echoes) {
+			if (isHealthyEcho(echo) && echo.commandId !== base.commandId) {
+				freshEcho = echo;
+				break;
+			}
+		}
+		if (freshEcho === undefined) {
+			return bridgeState(
+				base,
+				input.sessionId,
+				base.commandId,
+				false,
+				base.stopReasonAtStart,
+				base.sawStreaming,
+				base.sawWake,
+			);
+		}
+		commandId = freshEcho.commandId;
+		nextEcho = freshEcho;
+		stopAtStart = input.stopReason;
+		sawStreamingNow = input.streaming;
+		sawWakeNow = !input.ended || input.streaming;
 	}
-	let healthyEcho: PendingEcho | undefined;
-	for (const echo of input.echoes) {
-		if (echo.failure === undefined && echo.outbox === undefined)
-			healthyEcho = echo;
-	}
-	if (healthyEcho !== undefined) {
-		const sameSend = base.commandId === healthyEcho.commandId;
-		return bridgeState(
-			base,
-			input.sessionId,
-			healthyEcho.commandId,
-			sameSend ? base.stopReasonAtStart : input.stopReason,
-			sameSend ? base.sawStreaming || input.streaming : input.streaming,
-		);
-	}
-	if (base.commandId === null || base.sawStreaming || input.streaming) {
-		return bridgeState(base, input.sessionId, null, input.stopReason, false);
-	}
+
 	const last = input.entries[input.entries.length - 1];
 	const active =
-		!input.ended &&
-		input.stopReason === base.stopReasonAtStart &&
-		last !== undefined &&
-		last.id === base.commandId &&
-		(last.kind === "user" || last.kind === "steer");
-	return active
-		? base
-		: bridgeState(base, input.sessionId, null, input.stopReason, false);
+		!input.error &&
+		!sawStreamingNow &&
+		input.stopReason === stopAtStart &&
+		!(sawWakeNow && input.ended) &&
+		(nextEcho !== undefined ||
+			(last !== undefined &&
+				last.id === commandId &&
+				(last.kind === "user" || last.kind === "steer")));
+	return bridgeState(
+		base,
+		input.sessionId,
+		commandId,
+		active,
+		stopAtStart,
+		sawStreamingNow,
+		sawWakeNow,
+	);
 };
 
 /**

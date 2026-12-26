@@ -204,10 +204,9 @@ describe("sessionLiveBar: pre-stream sends on the session screen", () => {
 		testID: "live-turn-bar",
 	};
 
-	it("a pre-stream send / wake asks for plain Thinking with unanswered set", () => {
+	it("an unanswered pre-stream send / wake asks for plain Thinking with unanswered set", () => {
 		const bar = sessionLiveBar({
 			...preStream,
-			sending: true,
 			unanswered: true,
 		});
 		expect(bar).toEqual({
@@ -220,28 +219,34 @@ describe("sessionLiveBar: pre-stream sends on the session screen", () => {
 		expect(bar).not.toHaveProperty("label");
 	});
 
-	it("an in-flight send (`sending: true`) alone marks the spec unanswered so the list paints it pre-stream", () => {
+	it("a non-turn slash command (`/help` style: composer `sending`, nothing unanswered, not streaming) asks for NO bar (MINOR-1)", () => {
+		// `sending` is no longer even an input to `sessionLiveBar`: the composer's
+		// flag goes true for `/help` and `/model`, which return before
+		// `paintPendingEcho` and never start a turn. Without a healthy echo or a
+		// `streaming` flag, neither the bridge nor `sessionLiveBar` asks.
+		const bridge = nextLiveBarBridge(
+			initialLiveBarBridge("s1", ""),
+			bridgeInput({ echoes: [] }),
+		);
+		expect(bridge.active).toBe(false);
 		expect(
-			sessionLiveBar({ ...preStream, sending: true, unanswered: false }),
-		).toEqual({
-			elapsedS: 0,
-			testID: "live-turn-bar",
-			unanswered: true,
-		});
+			sessionLiveBar({ ...preStream, unanswered: bridge.active }),
+		).toBeNull();
+		expect(sessionLiveBar(preStream)).toBeNull();
 	});
 
 	it("an ACK'd pre-stream send (echo `accepted: true` still pending) keeps asking", () => {
 		const echoes = [echo({ accepted: true })];
 		const bridge = nextLiveBarBridge(
 			initialLiveBarBridge("s1", ""),
-			bridgeInput({ echoes, sending: false, streaming: false }),
+			bridgeInput({ echoes, streaming: false }),
 		);
+		expect(bridge.active).toBe(true);
 		expect(bridge.commandId).toBe("cmd-1");
 		expect(
 			sessionLiveBar({
 				...preStream,
-				sending: false,
-				unanswered: bridge.commandId !== null,
+				unanswered: bridge.active,
 			}),
 		).toEqual({
 			elapsedS: 0,
@@ -276,16 +281,15 @@ describe("sessionLiveBar: pre-stream sends on the session screen", () => {
 	it.each([
 		["short landscape", { compact: true }],
 		["a pending ask or approval", { decisionPending: true }],
-		["idle (not streaming, not sending, nothing unanswered)", {}],
-	])("%s: no bar even when send inputs are present", (_name, over) => {
+		["idle (not streaming, nothing unanswered)", {}],
+	])("%s: no bar even when unanswered is otherwise offered", (_name, over) => {
 		const overInput = over as { compact?: boolean; decisionPending?: boolean };
 		const isIdle = !overInput.compact && !overInput.decisionPending;
 		expect(
 			sessionLiveBar({
 				...preStream,
 				...overInput,
-				sending: isIdle ? false : true,
-				unanswered: isIdle ? false : true,
+				unanswered: !isIdle,
 			}),
 		).toBeNull();
 	});
@@ -297,7 +301,6 @@ function bridgeInput(
 	return {
 		sessionId: "s1",
 		echoes: [],
-		sending: false,
 		streaming: false,
 		stopReason: "",
 		ended: false,
@@ -310,17 +313,18 @@ function bridgeInput(
 const liveBarFor = (
 	state: LiveBarBridgeState,
 	frame: Partial<LiveBarBridgeInput> = {},
+	barOver: Partial<Parameters<typeof sessionLiveBar>[0]> = {},
 ) => {
 	const input = bridgeInput(frame);
 	const next = nextLiveBarBridge(state, input);
 	const liveBar: LiveBarSpec | null = sessionLiveBar({
 		compact: false,
 		streaming: input.streaming,
-		sending: input.sending,
-		unanswered: next.commandId !== null,
+		unanswered: next.active,
 		decisionPending: false,
 		startedS: input.streaming ? 2 : null,
 		testID: "live-turn-bar",
+		...barOver,
 	});
 	const plan = condensePlan({
 		entries: input.entries,
@@ -336,6 +340,22 @@ const liveBarFor = (
 	return { next, input, liveBar, plan, liveBarWanted };
 };
 
+/**
+ * Negative oracle for the bridge (`streaming` false unless the frame says so):
+ * `bridge.active` is false AND the `sessionLiveBar` spec the route would build
+ * is null (pre-stream) or carries no `unanswered` override (streaming).
+ */
+const expectBridgeStopped = (r: ReturnType<typeof liveBarFor>) => {
+	expect(r.next.active).toBe(false);
+	if (r.input.streaming) {
+		expect(r.liveBar).not.toBeNull();
+		expect(r.liveBar).not.toHaveProperty("unanswered");
+	} else {
+		expect(r.liveBar).toBeNull();
+		expect(r.liveBarWanted).toBe(false);
+	}
+};
+
 describe("nextLiveBarBridge: healthy echoes arm the bridge, failures and outbox never do", () => {
 	const prior = [
 		row({ id: "u0", kind: "user" }),
@@ -344,269 +364,743 @@ describe("nextLiveBarBridge: healthy echoes arm the bridge, failures and outbox 
 
 	it("both unacknowledged and ACK'd healthy echoes keep the bridge active", () => {
 		for (const accepted of [false, true]) {
-			const { next } = liveBarFor(initialLiveBarBridge("s1"), {
+			const r = liveBarFor(initialLiveBarBridge("s1"), {
 				entries: prior,
 				echoes: [echo({ accepted })],
-				sending: false,
 			});
-			expect(next.commandId).toBe("cmd-1");
+			expect(r.next.commandId).toBe("cmd-1");
+			expect(r.next.active).toBe(true);
+			expect(r.liveBar?.unanswered).toBe(true);
 		}
 	});
 
 	it.each(["refused", "unconfirmed"] as const)(
-		"no bar for a `%s` failure echo — on open and after an earlier healthy frame",
+		"no bar for a `%s` failure echo — on cold open and after an earlier healthy frame",
 		(failure) => {
 			for (const accepted of [false, true]) {
 				const cold = liveBarFor(initialLiveBarBridge("s1"), {
 					entries: prior,
 					echoes: [echo({ accepted, failure })],
-					sending: false,
-					streaming: false,
 				});
+				expectBridgeStopped(cold);
 				expect(cold.next.commandId).toBeNull();
-				expect(cold.liveBar).toBeNull();
+
 				const armed = liveBarFor(initialLiveBarBridge("s1"), {
 					entries: prior,
 					echoes: [echo({ accepted: false })],
-					sending: true,
-					streaming: false,
-				}).next;
-				const failed = liveBarFor(armed, {
+				});
+				expect(armed.next.active).toBe(true);
+				const failed = liveBarFor(armed.next, {
 					entries: prior,
 					echoes: [echo({ accepted, failure })],
-					sending: false,
-					streaming: false,
 				});
-				expect(failed.next.commandId).toBeNull();
-				expect(failed.liveBar).toBeNull();
+				expectBridgeStopped(failed);
+				// Later frames with the failed row still listed never re-arm it.
+				expectBridgeStopped(
+					liveBarFor(failed.next, {
+						entries: prior,
+						echoes: [echo({ accepted, failure })],
+					}),
+				);
 			}
 		},
 	);
 
 	it.each(["waiting", "exhausted", "discarded"] as const)(
-		"no bar for an outbox `%s` echo when `streaming` and `sending` are false",
+		"no bar for an outbox `%s` echo on cold open or when `streaming` is false after an arm",
 		(outbox) => {
+			const cold = liveBarFor(initialLiveBarBridge("s1"), {
+				entries: prior,
+				echoes: [echo({ accepted: false, outbox })],
+			});
+			expectBridgeStopped(cold);
+
 			const armed = liveBarFor(initialLiveBarBridge("s1"), {
 				entries: prior,
 				echoes: [echo({ accepted: false })],
-				sending: true,
-			}).next;
-			const { next, liveBar } = liveBarFor(armed, {
+			});
+			const outboxed = liveBarFor(armed.next, {
 				entries: prior,
 				echoes: [echo({ accepted: false, outbox })],
-				sending: false,
-				streaming: false,
 			});
-			expect(next.commandId).toBeNull();
-			expect(liveBar).toBeNull();
+			expectBridgeStopped(outboxed);
+			expectBridgeStopped(
+				liveBarFor(outboxed.next, {
+					entries: prior,
+					echoes: [echo({ accepted: false, outbox })],
+				}),
+			);
 		},
 	);
 
-	it("an echo withdrawn WITHOUT its row projecting (pre-dispatch failure) ends the bridge", () => {
+	it("an echo withdrawn WITHOUT its row projecting (pre-dispatch failure) ends the bridge immediately", () => {
 		const armed = liveBarFor(initialLiveBarBridge("s1"), {
 			entries: prior,
 			echoes: [echo({ accepted: false })],
-			sending: true,
-		}).next;
-		const { next, liveBar } = liveBarFor(armed, {
+		});
+		expect(armed.next.active).toBe(true);
+		const withdrawn = liveBarFor(armed.next, {
 			entries: prior,
 			echoes: [],
-			sending: false,
-			streaming: false,
 		});
-		expect(next.commandId).toBeNull();
-		expect(liveBar).toBeNull();
+		expectBridgeStopped(withdrawn);
 	});
 
 	it("never lights on a cold-opened idle transcript that merely ends in a user row", () => {
-		const { next, liveBar } = liveBarFor(initialLiveBarBridge("s1"), {
+		const cold = liveBarFor(initialLiveBarBridge("s1"), {
 			entries: [row({ id: "old-user", kind: "user" })],
 		});
-		expect(next.commandId).toBeNull();
-		expect(liveBar).toBeNull();
+		expectBridgeStopped(cold);
+		expect(cold.next.commandId).toBeNull();
 	});
 
-	it('(a) a stale stop_reason "aborted" from the PREVIOUS turn never drops a new send\'s bridge', () => {
+	it('a stale stop_reason "aborted" from the PREVIOUS turn never drops a new send\'s bridge', () => {
 		// Bridge arms at tap while stop_reason is still the previous turn's "aborted".
 		let state = liveBarFor(initialLiveBarBridge("s1", "aborted"), {
 			entries: prior,
 			echoes: [echo({ accepted: false })],
-			sending: true,
 			stopReason: "aborted",
 		}).next;
+		expect(state.active).toBe(true);
 		state = liveBarFor(state, {
 			entries: prior,
 			echoes: [echo({ accepted: true })],
-			sending: false,
 			stopReason: "aborted",
 		}).next;
 		// User row projected into entries, runtime.streaming still false, and
 		// stop_reason still stale "aborted": bridge must STILL hold.
 		const projected = [...prior, row({ id: "cmd-1", kind: "user" })];
-		const r = liveBarFor(state, {
-			entries: projected,
-			echoes: [],
-			sending: false,
-			streaming: false,
-			stopReason: "aborted",
-		});
-		expect(r.next.commandId).toBe("cmd-1");
-		expect(r.liveBar).not.toBeNull();
-		expect(r.liveBarWanted).toBe(true);
-	});
-
-	it.each([
-		["session ended", { ended: true, stopReason: "" }],
-		[
-			'post-send stop_reason -> "completed"',
-			{ ended: false, stopReason: "completed" },
-		],
-		[
-			'post-send stop_reason -> "aborted"',
-			{ ended: false, stopReason: "aborted" },
-		],
-	])(
-		"(b) tail user row followed by %s without streaming: bridge and bar stop",
-		(_name, over) => {
-			const armed = liveBarFor(initialLiveBarBridge("s1"), {
-				entries: prior,
-				echoes: [echo({ accepted: true })],
-				sending: false,
-				stopReason: "",
-			}).next;
-			const r = liveBarFor(armed, {
-				entries: [...prior, row({ id: "cmd-1", kind: "user" })],
+		for (let frame = 0; frame < 5; frame++) {
+			const r = liveBarFor(state, {
+				entries: projected,
 				echoes: [],
-				sending: false,
 				streaming: false,
-				...(over as Partial<LiveBarBridgeInput>),
+				stopReason: "aborted",
 			});
-			expect(r.next.commandId).toBeNull();
-			expect(r.liveBar).toBeNull();
-			expect(r.liveBarWanted).toBe(false);
-		},
-	);
-
-	it("(c) once streaming went true then false, the bridge NEVER re-lights for that send", () => {
-		const tailUser = [
-			row({ id: "u0", kind: "user" }),
-			row({ id: "cmd-1", kind: "user" }),
-		];
-		const armed = liveBarFor(initialLiveBarBridge("s1"), {
-			entries: [row({ id: "cmd-1", kind: "user", text: "reopen and run" })],
-			echoes: [echo({ accepted: true })],
-			sending: false,
-		}).next;
-		const streamed = liveBarFor(armed, {
-			entries: tailUser,
-			echoes: [],
-			streaming: true,
-			sending: false,
-		});
-		// Hand-off to `streaming` clears the bridge's `commandId` (disarmed for this send).
-		expect(streamed.next.commandId).toBeNull();
-		// Turn ends while the tail happens still to be a user row: bridge stays off.
-		const after = liveBarFor(streamed.next, {
-			entries: tailUser,
-			echoes: [],
-			streaming: false,
-			sending: false,
-		});
-		expect(after.next.commandId).toBeNull();
-		expect(after.liveBar).toBeNull();
-		expect(after.liveBarWanted).toBe(false);
+			expect(r.next.active).toBe(true);
+			expect(r.next.stopReasonAtStart).toBe("aborted");
+			expect(r.liveBar?.unanswered).toBe(true);
+			expect(r.liveBar).not.toHaveProperty("label");
+			expect(r.liveBarWanted).toBe(true);
+			state = r.next;
+		}
 	});
 
-	it("order independence: user row projects (echo gone) one frame BEFORE `sending` flips false keeps the bridge armed throughout", () => {
-		const tail = [...prior, row({ id: "cmd-1", kind: "user" })];
-		const tap = liveBarFor(initialLiveBarBridge("s1"), {
-			entries: prior,
-			echoes: [echo({ accepted: true })],
-			sending: true,
-			streaming: false,
-			error: false,
-		});
-		// Frame A: SSE projection delivered the user row and retired the echo, while
-		// the POST fetch promise (`sending`) has not resolved false yet.
-		const rowBeforeAck = liveBarFor(tap.next, {
-			entries: tail,
-			echoes: [],
-			sending: true,
-			streaming: false,
-			error: false,
-		});
-		expect(rowBeforeAck.next.commandId).toBe("cmd-1");
-		expect(rowBeforeAck.liveBar).not.toBeNull();
-		expect(rowBeforeAck.liveBar?.unanswered).toBe(true);
-		expect(rowBeforeAck.liveBarWanted).toBe(true);
-		// Frame B: `sending` flips false, `streaming` still false for a frame.
-		const afterAck = liveBarFor(rowBeforeAck.next, {
-			entries: tail,
-			echoes: [],
-			sending: false,
-			streaming: false,
-			error: false,
-		});
-		expect(afterAck.next.commandId).toBe("cmd-1");
-		expect(afterAck.liveBar).not.toBeNull();
-		expect(afterAck.liveBar?.unanswered).toBe(true);
-		expect(afterAck.liveBarWanted).toBe(true);
-		expect(afterAck.liveBar?.label ?? null).toBeNull();
-	});
-
-	it("failure honesty: `error: true` ends the bridge on a projected tail and never runs beside a healthy echo", () => {
-		const tail = [...prior, row({ id: "cmd-1", kind: "user" })];
-		const armed = liveBarFor(initialLiveBarBridge("s1"), {
-			entries: tail,
-			echoes: [echo({ accepted: true })],
-			sending: false,
-			error: false,
-		}).next;
-		const failedAfterRow = liveBarFor(armed, {
-			entries: tail,
-			echoes: [],
-			sending: false,
-			streaming: false,
-			error: true,
-		});
-		expect(failedAfterRow.next.commandId).toBeNull();
-		expect(failedAfterRow.liveBar).toBeNull();
-		const errorWithEcho = liveBarFor(initialLiveBarBridge("s1"), {
+	it("stale stop_reason 'aborted' at arm on an ENDED session also holds until streaming", () => {
+		let state = initialLiveBarBridge("s1", "aborted", true);
+		const tap = liveBarFor(state, {
 			entries: prior,
 			echoes: [echo({ accepted: false })],
-			sending: false,
-			streaming: false,
-			error: true,
+			stopReason: "aborted",
+			ended: true,
 		});
-		expect(errorWithEcho.next.commandId).toBeNull();
-		expect(errorWithEcho.liveBar).toBeNull();
+		expect(tap.next.active).toBe(true);
+		state = tap.next;
+		const projected = liveBarFor(state, {
+			entries: [...prior, row({ id: "cmd-1", kind: "user" })],
+			echoes: [],
+			stopReason: "aborted",
+			ended: true,
+			streaming: false,
+		});
+		expect(projected.next.active).toBe(true);
+		expect(projected.liveBar?.unanswered).toBe(true);
+	});
+
+	it("compact and decisionPending suppress the bar even if the bridge is active", () => {
+		const compact = liveBarFor(
+			initialLiveBarBridge("s1"),
+			{ echoes: [echo({ accepted: false })] },
+			{ compact: true },
+		);
+		expect(compact.next.active).toBe(true);
+		expect(compact.liveBar).toBeNull();
+		const decision = liveBarFor(
+			initialLiveBarBridge("s1"),
+			{ echoes: [echo({ accepted: false })] },
+			{ decisionPending: true },
+		);
+		expect(decision.next.active).toBe(true);
+		expect(decision.liveBar).toBeNull();
+	});
+
+	it("session switch resets latches and stop snapshot cleanly for the new session", () => {
+		const s1Armed = liveBarFor(initialLiveBarBridge("s1"), {
+			sessionId: "s1",
+			entries: [row({ id: "u0", kind: "user" })],
+			echoes: [echo({ commandId: "cmd-1", accepted: false })],
+			streaming: false,
+		}).next;
+		expect(s1Armed.active).toBe(true);
+		const s1 = liveBarFor(s1Armed, {
+			sessionId: "s1",
+			entries: [row({ id: "cmd-1", kind: "user" })],
+			echoes: [],
+			streaming: true,
+		}).next;
+		expect(s1.sawStreaming).toBe(true);
+		expect(s1.active).toBe(false);
+		// s2 is an ended session with a fresh send and same command-id string reused:
+		// s1's sawStreaming / sawWake / commandId must NOT leak into s2.
+		const s2 = liveBarFor(s1, {
+			sessionId: "s2",
+			entries: [],
+			echoes: [echo({ commandId: "cmd-1" })],
+			ended: true,
+			stopReason: "",
+			streaming: false,
+		});
+		expect(s2.next.sessionId).toBe("s2");
+		expect(s2.next.active).toBe(true);
+		expect(s2.next.sawStreaming).toBe(false);
+		expect(s2.next.sawWake).toBe(false);
+		expect(s2.liveBar?.unanswered).toBe(true);
 	});
 
 	it("returns the SAME reference when inputs imply no state change (no render loop)", () => {
 		const armed = liveBarFor(initialLiveBarBridge("s1"), {
 			entries: prior,
 			echoes: [echo({ accepted: false })],
-			sending: true,
 		}).next;
 		const same = nextLiveBarBridge(
 			armed,
 			bridgeInput({
 				entries: prior,
 				echoes: [echo({ accepted: false })],
-				sending: true,
 			}),
 		);
 		expect(same).toBe(armed);
+
+		const idle = initialLiveBarBridge("s1");
+		expect(nextLiveBarBridge(idle, bridgeInput({ entries: prior }))).toBe(idle);
+		const retired = liveBarFor(armed, {
+			entries: prior,
+			echoes: [],
+		}).next;
+		expect(retired.active).toBe(false);
+		expect(
+			nextLiveBarBridge(
+				retired,
+				bridgeInput({ entries: prior, echoes: [echo({ accepted: true })] }),
+			),
+		).toBe(retired);
+	});
+});
+
+describe("nextLiveBarBridge: uniform terminal gates apply with or without a lingering echo (R1-M1)", () => {
+	const prior = [
+		row({ id: "u0", kind: "user" }),
+		row({ id: "a0", kind: "assistant", text: "done" }),
+	];
+	const projected = [...prior, row({ id: "cmd-1", kind: "user" })];
+
+	const armHealthy = (over: Partial<LiveBarBridgeInput> = {}) => {
+		const r = liveBarFor(
+			initialLiveBarBridge("s1", over.stopReason ?? "", over.ended ?? false),
+			{
+				entries: prior,
+				echoes: [echo({ accepted: false })],
+				...over,
+			},
+		);
+		expect(r.next.active).toBe(true);
+		return r.next;
+	};
+
+	it.each([
+		["aborted", "aborted"],
+		["end_turn", "end_turn"],
+	])(
+		"post-send stop_reason change to %s disarms BOTH with echo still listed and after row projection, and never re-lights",
+		(_label, stopReason) => {
+			const armed = armHealthy({ stopReason: "" });
+			for (const keepEcho of [true, false]) {
+				const frame = {
+					entries: keepEcho ? prior : projected,
+					echoes: keepEcho ? [echo({ accepted: true })] : [],
+					streaming: false,
+					stopReason,
+				};
+				const stopped = liveBarFor(armed, frame);
+				expectBridgeStopped(stopped);
+				// Echo has no timeout and is NOT withdrawn on abort: later frames
+				// still listing it (or still showing our tail row) must not re-arm.
+				let state = stopped.next;
+				for (let i = 0; i < 5; i++) {
+					const again = liveBarFor(state, frame);
+					expectBridgeStopped(again);
+					expect(again.next).toBe(state);
+					state = again.next;
+				}
+			}
+		},
+	);
+
+	it("ended-again (`true -> false -> true`) disarms while healthy echo is still listed AND after echo resolved, and never re-lights", () => {
+		for (const keepEcho of [true, false]) {
+			const armEnded = armHealthy({ ended: true, stopReason: "" });
+			expect(armEnded.sawWake).toBe(false);
+			// Session wakes: header dot leaves `ended`.
+			const woke = liveBarFor(armEnded, {
+				entries: keepEcho ? prior : projected,
+				echoes: keepEcho ? [echo({ accepted: true })] : [],
+				ended: false,
+				stopReason: "",
+				streaming: false,
+			});
+			expect(woke.next.active).toBe(true);
+			expect(woke.next.sawWake).toBe(true);
+
+			// Session becomes ended AGAIN before `streaming` ever ran.
+			const endedAgainFrame = {
+				entries: keepEcho ? prior : projected,
+				echoes: keepEcho ? [echo({ accepted: true })] : [],
+				ended: true,
+				stopReason: "",
+				streaming: false,
+			};
+			const stopped = liveBarFor(woke.next, endedAgainFrame);
+			expectBridgeStopped(stopped);
+			expect(stopped.liveBarWanted).toBe(false);
+			let state = stopped.next;
+			for (let i = 0; i < 5; i++) {
+				const again = liveBarFor(state, endedAgainFrame);
+				expectBridgeStopped(again);
+				state = again.next;
+			}
+		}
+	});
+
+	it("session live at arm (`ended: false`) that ends before streaming disarms too (both echo present and projected)", () => {
+		for (const keepEcho of [true, false]) {
+			const armed = armHealthy({ ended: false });
+			expect(armed.sawWake).toBe(true);
+			const stopped = liveBarFor(armed, {
+				entries: keepEcho ? prior : projected,
+				echoes: keepEcho ? [echo({ accepted: true })] : [],
+				ended: true,
+				streaming: false,
+			});
+			expectBridgeStopped(stopped);
+		}
+	});
+
+	it.each([
+		["stop_reason unchanged", ""],
+		["stop_reason end_turn", "end_turn"],
+	])(
+		"streaming true -> false NEVER re-lights for an unprojected `accepted` steer echo lingering in `echoes` on EVERY frame (%s)",
+		(_name, afterStopReason) => {
+			// Healthy steer echo painted while not yet streaming; stays `accepted`
+			// and UNPROJECTED through the whole stream and after the turn ends.
+			const steerEcho = echo({ op: "steer", accepted: false });
+			const tap = liveBarFor(initialLiveBarBridge("s1"), {
+				entries: prior,
+				echoes: [steerEcho],
+				streaming: false,
+				stopReason: "",
+			});
+			expect(tap.next.active).toBe(true);
+			expect(tap.liveBar?.unanswered).toBe(true);
+
+			const steerRow = row({
+				id: "cmd-1",
+				kind: "steer",
+				text: "reopen and run",
+			});
+			const streamed = liveBarFor(tap.next, {
+				entries: [...prior, steerRow],
+				echoes: [echo({ ...steerEcho, accepted: true })],
+				streaming: true,
+				stopReason: "",
+			});
+			// Handed over to streaming: `active` false, spec non-null via `streaming`.
+			expectBridgeStopped(streamed);
+			expect(streamed.next.sawStreaming).toBe(true);
+
+			// Turn aborts/ends while echo STILL sits in `input.echoes` on every frame.
+			let state = streamed.next;
+			for (let frame = 0; frame < 8; frame++) {
+				const after = liveBarFor(state, {
+					entries: [...prior, steerRow],
+					echoes: [echo({ ...steerEcho, accepted: true })],
+					streaming: false,
+					stopReason: afterStopReason,
+				});
+				expectBridgeStopped(after);
+				expect(after.liveBar).toBeNull();
+				expect(after.next.commandId).toBe("cmd-1");
+				state = after.next;
+			}
+		},
+	);
+
+	it("`error: true` ends the bridge with healthy echo present AND after row projected, and clearing error never re-arms a lingering echo", () => {
+		const withEcho = liveBarFor(armHealthy(), {
+			entries: prior,
+			echoes: [echo({ accepted: true })],
+			error: true,
+			streaming: false,
+		});
+		expectBridgeStopped(withEcho);
+		// Error sentence later cleared while stale healthy echo still listed:
+		expectBridgeStopped(
+			liveBarFor(withEcho.next, {
+				entries: prior,
+				echoes: [echo({ accepted: true })],
+				error: false,
+				streaming: false,
+			}),
+		);
+
+		const afterRow = liveBarFor(armHealthy(), {
+			entries: projected,
+			echoes: [],
+			error: true,
+			streaming: false,
+		});
+		expectBridgeStopped(afterRow);
+	});
+
+	it("retired commandId NEVER re-arms from its lingering healthy echo (any retire cause), while a NEW commandId CAN arm fresh", () => {
+		const causes = ["streaming", "stopReason", "error"] as const;
+		for (const cause of causes) {
+			const echoA = echo({
+				commandId: "cmd-A",
+				accepted: false,
+				text: "send A",
+			});
+			const armA = liveBarFor(initialLiveBarBridge("s1"), {
+				entries: prior,
+				echoes: [echoA],
+				stopReason: "",
+				error: false,
+				streaming: false,
+			});
+			expect(armA.next.active).toBe(true);
+
+			let retired: LiveBarBridgeState;
+			if (cause === "streaming") {
+				const during = liveBarFor(armA.next, {
+					entries: [...prior, row({ id: "cmd-A", kind: "user" })],
+					echoes: [echo({ ...echoA, accepted: true })],
+					streaming: true,
+					stopReason: "",
+					error: false,
+				});
+				expectBridgeStopped(during);
+				retired = during.next;
+			} else if (cause === "stopReason") {
+				const after = liveBarFor(armA.next, {
+					entries: prior,
+					echoes: [echo({ ...echoA, accepted: true })],
+					streaming: false,
+					stopReason: "aborted",
+					error: false,
+				});
+				expectBridgeStopped(after);
+				retired = after.next;
+			} else {
+				const after = liveBarFor(armA.next, {
+					entries: prior,
+					echoes: [echo({ ...echoA, accepted: true })],
+					streaming: false,
+					stopReason: "",
+					error: true,
+				});
+				expectBridgeStopped(after);
+				retired = after.next;
+			}
+			expect(retired.commandId).toBe("cmd-A");
+
+			// A's healthy echo lingers (no timeout, not withdrawn on failure/abort).
+			// Subsequent frames (even with error cleared and stopReason re-snapshotted
+			// only on a NEW id) never re-arm A.
+			const lingeringA = [echo({ ...echoA, accepted: true })];
+			const postStopReason =
+				cause === "streaming" ? "" : retired.stopReasonAtStart;
+			const afterStop = cause === "stopReason" ? "aborted" : postStopReason;
+			for (let i = 0; i < 4; i++) {
+				const linger = liveBarFor(retired, {
+					entries: prior,
+					echoes: lingeringA,
+					stopReason: afterStop,
+					error: false,
+					streaming: false,
+				});
+				expectBridgeStopped(linger);
+				expect(linger.next.commandId).toBe("cmd-A");
+			}
+
+			// NEW send B (`cmd-B` != `cmd-A`) arrives AFTER A retired, while A's echo
+			// STILL lingers ahead of B in `echoes`, and stop_reason has since become
+			// "aborted" mid-history: B fresh-arms with a NEW stopReasonAtStart snapshot.
+			const echoB = echo({
+				commandId: "cmd-B",
+				accepted: false,
+				text: "send B",
+			});
+			const armB = liveBarFor(retired, {
+				entries: prior,
+				echoes: [echo({ ...echoA, accepted: true }), echoB],
+				stopReason: "aborted",
+				error: false,
+				streaming: false,
+			});
+			expect(armB.next.commandId).toBe("cmd-B");
+			expect(armB.next.active).toBe(true);
+			expect(armB.next.stopReasonAtStart).toBe("aborted");
+			expect(armB.liveBar?.unanswered).toBe(true);
+			expect(armB.liveBar).not.toHaveProperty("label");
+
+			// B's row projects (A's old echo STILL lingering in `echoes`): B's bridge
+			// is keyed on B's id and tail row, never confused by A, then hands over.
+			const bProjected = liveBarFor(armB.next, {
+				entries: [...prior, row({ id: "cmd-B", kind: "user", text: "send B" })],
+				echoes: [echo({ ...echoA, accepted: true })],
+				stopReason: "aborted",
+				error: false,
+				streaming: false,
+			});
+			expect(bProjected.next.active).toBe(true);
+			expect(bProjected.next.commandId).toBe("cmd-B");
+			expect(bProjected.liveBar?.unanswered).toBe(true);
+		}
+	});
+
+	it("never switches commandId or stopReasonAtStart mid-bridge when healthy echoes overlap", () => {
+		const echoA = echo({ commandId: "cmd-A", text: "A" });
+		const echoB = echo({ commandId: "cmd-B", text: "B" });
+		const armed = liveBarFor(initialLiveBarBridge("s1"), {
+			entries: prior,
+			echoes: [echoA],
+			stopReason: "",
+		}).next;
+		expect(armed.commandId).toBe("cmd-A");
+
+		// Overlapping echoes: B listed FIRST (so neither FIRST-healthy nor
+		// LAST-healthy selection may swap away from tracked A).
+		const overlap = liveBarFor(armed, {
+			entries: prior,
+			echoes: [echoB, echoA],
+			stopReason: "",
+		});
+		expect(overlap.next.commandId).toBe("cmd-A");
+		expect(overlap.next.stopReasonAtStart).toBe("");
+		expect(overlap.next.active).toBe(true);
+
+		// A's echo vanishes WITHOUT A's row projecting while B's healthy echo is
+		// still listed: A's bridge ENDS (pre-dispatch withdrawal) — it does NOT
+		// silently re-target B on the same armed frame.
+		const withdrawnA = liveBarFor(overlap.next, {
+			entries: prior,
+			echoes: [echoB],
+			stopReason: "",
+		});
+		expectBridgeStopped(withdrawnA);
+		expect(withdrawnA.next.commandId).toBe("cmd-A");
+	});
+
+	it("order independence: user row projects (echo retired) before POST ACK settles — still bridged", () => {
+		const tail = [...prior, row({ id: "cmd-1", kind: "user" })];
+		const tap = liveBarFor(initialLiveBarBridge("s1"), {
+			entries: prior,
+			echoes: [echo({ accepted: true })],
+			streaming: false,
+			error: false,
+		});
+		// Frame A: SSE projection delivered the user row and retired the echo before
+		// the POST fetch ACK frame (`sending` would still have been true on d7d891c4).
+		const rowBeforeAck = liveBarFor(tap.next, {
+			entries: tail,
+			echoes: [],
+			streaming: false,
+			error: false,
+		});
+		expect(rowBeforeAck.next.active).toBe(true);
+		expect(rowBeforeAck.liveBar?.unanswered).toBe(true);
+		expect(rowBeforeAck.liveBarWanted).toBe(true);
+		// Frame B: POST ACK settles (no bridge input change), `streaming` still false.
+		const afterAck = liveBarFor(rowBeforeAck.next, {
+			entries: tail,
+			echoes: [],
+			streaming: false,
+			error: false,
+		});
+		expect(afterAck.next).toBe(rowBeforeAck.next);
+		expect(afterAck.next.active).toBe(true);
+		expect(afterAck.liveBar?.unanswered).toBe(true);
+		expect(afterAck.liveBar).not.toHaveProperty("label");
 	});
 });
 
 /**
- * The pure hand-off sequence across a send to an ENDED session, threading the
- * exact bridge state and `sessionLiveBar` `[id].tsx` runs and applying
- * `TranscriptList`'s `liveBarWanted` rule over `condensePlan`. Proves no frame
- * asks for `null` and no frame paints zero live indicators or two at once.
+ * PRIMARY operator scenario (manager real-path capture M2 on `health-ended` with
+ * `slow=8000`): on an ended session the header dot (`ended = health === "ended"`)
+ * stays `true` through ACK and past the SSE user-row projection — until a new live
+ * `pid` projects — and on mock-relay `streaming` is still false then too. The
+ * bridge must NEVER drop `Thinking` at ACK; it drops `unanswered` only on hand-over
+ * to `streaming`.
  */
-describe("send-to-ended hand-off sequence (pure `liveBarWanted` proof)", () => {
+describe("nextLiveBarBridge: ended session initial wake never drops at ACK (M2)", () => {
+	const settledEarlier = [
+		row({ id: "u0", kind: "user", text: "earlier question" }),
+		row({ id: "a0", kind: "assistant", text: "earlier answer" }),
+	];
+	const userRow = row({ id: "cmd-1", kind: "user", text: "reopen and run" });
+
+	it.each([false, true])(
+		"stays `active` and `unanswered` from tap echo -> ACK'd echo -> projected row while `ended` stays true -> hands over cleanly at `streaming` (ended false at stream=%s)",
+		(endedAtStream) => {
+			let state = initialLiveBarBridge("s1", "", true);
+			const preStreamSteps: {
+				name: string;
+				frame: Partial<LiveBarBridgeInput>;
+			}[] = [
+				{
+					name: "tap (unacknowledged echo)",
+					frame: {
+						entries: settledEarlier,
+						echoes: [echo({ accepted: false })],
+						ended: true,
+						streaming: false,
+					},
+				},
+				{
+					name: "waking before ACK (echo still unacknowledged)",
+					frame: {
+						entries: settledEarlier,
+						echoes: [echo({ accepted: false })],
+						ended: true,
+						streaming: false,
+					},
+				},
+				{
+					name: "POST ACK 200 (echo accepted:true still listed, header still Ended)",
+					frame: {
+						entries: settledEarlier,
+						echoes: [echo({ accepted: true })],
+						ended: true,
+						streaming: false,
+					},
+				},
+				{
+					name: "SSE user row projected (echo removed, header STILL Ended, streaming still false)",
+					frame: {
+						entries: [...settledEarlier, userRow],
+						echoes: [],
+						ended: true,
+						streaming: false,
+					},
+				},
+			];
+
+			for (const step of preStreamSteps) {
+				const r = liveBarFor(state, {
+					stopReason: "",
+					error: false,
+					...step.frame,
+				});
+				expect(r.next.active, step.name).toBe(true);
+				expect(r.next.commandId, step.name).toBe("cmd-1");
+				expect(r.next.sawWake, step.name).toBe(false);
+				expect(r.next.stopReasonAtStart, step.name).toBe("");
+				expect(r.liveBar, step.name).toEqual({
+					elapsedS: 0,
+					testID: "live-turn-bar",
+					unanswered: true,
+				});
+				expect(r.liveBar).not.toHaveProperty("label");
+				expect(r.liveBarWanted, step.name).toBe(true);
+				expect(sessionWorkingRegion(r.liveBar, "WORKING")).toBeNull();
+				state = r.next;
+			}
+
+			// Stay active INDEFINITELY after projection while `ended` and `streaming`
+			// are unchanged — no timeout, no drop at ~ms 8713, no decay at 10s/30s.
+			let prev = state;
+			for (let tick = 0; tick < 30; tick++) {
+				const r = liveBarFor(state, {
+					entries: [...settledEarlier, userRow],
+					echoes: [],
+					ended: true,
+					streaming: false,
+					stopReason: "",
+					error: false,
+				});
+				expect(r.next.active, `linger tick ${tick}`).toBe(true);
+				expect(r.next).toBe(prev);
+				expect(r.liveBar?.unanswered).toBe(true);
+				expect(r.liveBarWanted).toBe(true);
+				prev = r.next;
+			}
+			state = prev;
+
+			// Also the reverse ACK/projection interleaving (`echoes` emptied on the
+			// same frame its user row lands): threading the ALREADY-armed bridge
+			// holds `active` while `ended` stays true. (Starting from an unarmed
+			// initial bridge with only a tail user row would be a cold open.)
+			const echoStillListed = liveBarFor(initialLiveBarBridge("s1", "", true), {
+				entries: settledEarlier,
+				echoes: [echo({ accepted: true })],
+				ended: true,
+				streaming: false,
+				stopReason: "",
+			});
+			expect(echoStillListed.next.active).toBe(true);
+			const earlyEmpty = liveBarFor(echoStillListed.next, {
+				entries: [...settledEarlier, userRow],
+				echoes: [],
+				ended: true,
+				streaming: false,
+				stopReason: "",
+				error: false,
+			});
+			expect(earlyEmpty.next.active).toBe(true);
+			expect(earlyEmpty.liveBar?.unanswered).toBe(true);
+
+			// `streaming: true` arrives: bridge sets `active: false` (hands over to the
+			// stream); `sessionLiveBar` is still non-null via `streaming` WITHOUT
+			// `unanswered`, so `TranscriptList` uses `plan.newestTurn` cleanly.
+			const streamed = liveBarFor(state, {
+				entries: [...settledEarlier, userRow],
+				echoes: [],
+				ended: endedAtStream,
+				streaming: true,
+				stopReason: "",
+			});
+			expect(streamed.next.active).toBe(false);
+			expect(streamed.next.sawStreaming).toBe(true);
+			expect(streamed.liveBar).toEqual({
+				elapsedS: 2,
+				testID: "live-turn-bar",
+			});
+			expect(streamed.liveBar).not.toHaveProperty("unanswered");
+			expect(streamed.liveBar).not.toHaveProperty("label");
+			expect(streamed.liveBarWanted).toBe(true);
+
+			// Even if `ended` stays true at stream start, once stream ends the bridge
+			// never re-lights.
+			const afterStream = liveBarFor(streamed.next, {
+				entries: [...settledEarlier, userRow, row({ id: "t1", kind: "tool" })],
+				echoes: [],
+				ended: endedAtStream,
+				streaming: false,
+				stopReason: "end_turn",
+			});
+			expectBridgeStopped(afterStream);
+		},
+	);
+});
+
+/**
+ * The pure hand-off sequence, threading the exact bridge state and
+ * `sessionLiveBar` `[id].tsx` runs and applying `TranscriptList`'s `liveBarWanted`
+ * rule over `condensePlan`. Proves no frame asks for `null` before hand-over and
+ * no frame paints zero live indicators or two at once — both on a live session
+ * and on an ended session whose header stays `ended` through wake.
+ */
+describe("send-to-turn hand-off sequence (pure `liveBarWanted` proof)", () => {
 	const settledEarlier = [
 		row({ id: "u0", kind: "user", text: "earlier question" }),
 		row({ id: "a0", kind: "assistant", text: "earlier answer" }),
@@ -623,7 +1117,6 @@ describe("send-to-ended hand-off sequence (pure `liveBarWanted` proof)", () => {
 		name: string;
 		entries: TranscriptEntry[];
 		pendingEchoes: PendingEcho[];
-		sending: boolean;
 		streaming: boolean;
 		carriedByTurn: boolean;
 	}[] = [
@@ -631,7 +1124,6 @@ describe("send-to-ended hand-off sequence (pure `liveBarWanted` proof)", () => {
 			name: "tap (wake not started yet)",
 			entries: settledEarlier,
 			pendingEchoes: [echo({ accepted: false })],
-			sending: true,
 			streaming: false,
 			carriedByTurn: false,
 		},
@@ -639,15 +1131,13 @@ describe("send-to-ended hand-off sequence (pure `liveBarWanted` proof)", () => {
 			name: "wake still running (beforeSend preparing)",
 			entries: settledEarlier,
 			pendingEchoes: [echo({ accepted: false })],
-			sending: true,
 			streaming: false,
 			carriedByTurn: false,
 		},
 		{
-			name: "POST ACK (sending false, accepted echo still pending)",
+			name: "POST ACK (accepted echo still pending)",
 			entries: settledEarlier,
 			pendingEchoes: [echo({ accepted: true })],
-			sending: false,
 			streaming: false,
 			carriedByTurn: false,
 		},
@@ -655,7 +1145,6 @@ describe("send-to-ended hand-off sequence (pure `liveBarWanted` proof)", () => {
 			name: "user row projected, runtime.streaming still false for a frame",
 			entries: [...settledEarlier, userRow],
 			pendingEchoes: [],
-			sending: false,
 			streaming: false,
 			carriedByTurn: false,
 		},
@@ -663,7 +1152,6 @@ describe("send-to-ended hand-off sequence (pure `liveBarWanted` proof)", () => {
 			name: "user row projected, runtime.streaming now true",
 			entries: [...settledEarlier, userRow],
 			pendingEchoes: [],
-			sending: false,
 			streaming: true,
 			carriedByTurn: false,
 		},
@@ -671,20 +1159,19 @@ describe("send-to-ended hand-off sequence (pure `liveBarWanted` proof)", () => {
 			name: "first tool row / carried turn bar (segmentActive)",
 			entries: [...settledEarlier, userRow, toolRunning],
 			pendingEchoes: [],
-			sending: false,
 			streaming: true,
 			carriedByTurn: true,
 		},
 	];
 
-	const runSequence = () => {
-		let state = initialLiveBarBridge("s1", "");
+	const runSequence = (ended: boolean) => {
+		let state = initialLiveBarBridge("s1", "", ended);
 		return frames.map((f) => {
 			const r = liveBarFor(state, {
 				entries: f.entries,
 				echoes: f.pendingEchoes,
-				sending: f.sending,
 				streaming: f.streaming,
+				ended,
 			});
 			state = r.next;
 			return {
@@ -696,25 +1183,31 @@ describe("send-to-ended hand-off sequence (pure `liveBarWanted` proof)", () => {
 		});
 	};
 
-	it("never returns a null spec and never changes label from tap to carried hand-off", () => {
-		for (const r of runSequence()) {
-			expect(r.liveBar, r.name).not.toBeNull();
-			expect(r.liveBar?.label ?? null).toBeNull();
-			expect(r.liveBar?.testID).toBe("live-turn-bar");
-		}
-	});
-
-	it("TranscriptList's liveBarWanted yields exactly one live indicator on every frame", () => {
-		runSequence().forEach((r) => {
-			expect(r.plan.newestTurn.carried, r.name).toBe(r.carriedByTurn);
-			expect(r.liveBarWanted, r.name).toBe(!r.carriedByTurn);
-			const liveIndicators =
-				(r.liveBarWanted ? 1 : 0) + (r.plan.newestTurn.carried ? 1 : 0);
-			expect(liveIndicators, r.name).toBe(1);
-			if (r.liveBarWanted) {
-				const tier = tailSpacingTier(r.plan.items, r.echoCount > 0);
-				expect(tier, r.name).toBe("block");
+	it.each([false, true])(
+		"ended=%s: never returns a null spec and never changes label from tap to carried hand-off",
+		(ended) => {
+			for (const r of runSequence(ended)) {
+				expect(r.liveBar, r.name).not.toBeNull();
+				expect(r.liveBar?.label ?? null).toBeNull();
+				expect(r.liveBar?.testID).toBe("live-turn-bar");
 			}
-		});
-	});
+		},
+	);
+
+	it.each([false, true])(
+		"ended=%s: TranscriptList's liveBarWanted yields exactly one live indicator on every frame",
+		(ended) => {
+			runSequence(ended).forEach((r) => {
+				expect(r.plan.newestTurn.carried, r.name).toBe(r.carriedByTurn);
+				expect(r.liveBarWanted, r.name).toBe(!r.carriedByTurn);
+				const liveIndicators =
+					(r.liveBarWanted ? 1 : 0) + (r.plan.newestTurn.carried ? 1 : 0);
+				expect(liveIndicators, r.name).toBe(1);
+				if (r.liveBarWanted) {
+					const tier = tailSpacingTier(r.plan.items, r.echoCount > 0);
+					expect(tier, r.name).toBe("block");
+				}
+			});
+		},
+	);
 });

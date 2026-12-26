@@ -377,87 +377,224 @@ describe("the tail bar's spacing follows the line before it", () => {
 });
 
 describe("send to an ended session: Thinking bar from tap to the turn's own carrier", () => {
-	it("keeps the same `Thinking` tail bar mounted across echo -> ACK -> projected user row -> stream", async () => {
-		const sessionId = "send-ended-hand-off";
+	it.each([false, true])(
+		"ended=%s: keeps the same `Thinking` tail bar mounted across echo -> ACK -> projected user row -> stream",
+		async (ended) => {
+			const sessionId = `send-ended-hand-off-${ended}`;
+			const settled = [
+				row({ id: "u0", kind: "user", text: "earlier" }),
+				row({ id: "a0", kind: "assistant", text: "earlier answer" }),
+			];
+			const projectedUser = row({
+				id: "cmd-1",
+				kind: "user",
+				text: "reopen and run",
+			});
+			const mkEcho = (accepted: boolean): PendingEcho => ({
+				commandId: "cmd-1",
+				text: "reopen and run",
+				imageCount: 0,
+				op: "prompt",
+				accepted,
+			});
+			const tailProps = () => {
+				const footer = (
+					host.props as { ListFooterComponent: React.ReactElement }
+				).ListFooterComponent as React.ReactElement<{
+					children?: React.ReactNode;
+				}>;
+				const found = Children.toArray(footer.props.children).filter(
+					(child) => isValidElement(child) && child.type === LiveTurnBar,
+				);
+				expect(found.length).toBeLessThanOrEqual(1);
+				const [bar] = found;
+				return isValidElement(bar)
+					? (bar.props as {
+							label: string | null;
+							tier: string;
+							testID?: string;
+						})
+					: null;
+			};
+
+			const steps: {
+				entries: TranscriptEntry[];
+				echoes: PendingEcho[];
+				streaming: boolean;
+				carriedByTurn: boolean;
+			}[] = [
+				{
+					entries: settled,
+					echoes: [mkEcho(false)],
+					streaming: false,
+					carriedByTurn: false,
+				},
+				{
+					entries: settled,
+					echoes: [mkEcho(false)],
+					streaming: false,
+					carriedByTurn: false,
+				},
+				{
+					// ACK + echo still listed while header is still `ended`.
+					entries: settled,
+					echoes: [mkEcho(true)],
+					streaming: false,
+					carriedByTurn: false,
+				},
+				{
+					// Echo resolved into user row, header STILL `ended` (M2): no dropout.
+					entries: [...settled, projectedUser],
+					echoes: [],
+					streaming: false,
+					carriedByTurn: false,
+				},
+				{
+					// Many seconds into the wake, still before `streaming`.
+					entries: [...settled, projectedUser],
+					echoes: [],
+					streaming: false,
+					carriedByTurn: false,
+				},
+				{
+					entries: [...settled, projectedUser],
+					echoes: [],
+					streaming: true,
+					carriedByTurn: false,
+				},
+				{
+					entries: [...settled, projectedUser, tool("running")],
+					echoes: [],
+					streaming: true,
+					carriedByTurn: true,
+				},
+			];
+
+			let bridge: LiveBarBridgeState = initialLiveBarBridge(
+				sessionId,
+				"",
+				ended,
+			);
+			for (const [index, step] of steps.entries()) {
+				const nextBridge = nextLiveBarBridge(bridge, {
+					sessionId,
+					echoes: step.echoes,
+					streaming: step.streaming,
+					stopReason: "",
+					ended,
+					error: false,
+					entries: step.entries,
+				});
+				bridge = nextBridge;
+				const liveBar = sessionLiveBar({
+					compact: false,
+					streaming: step.streaming,
+					unanswered: nextBridge.active,
+					decisionPending: false,
+					startedS: null,
+					testID: "live-turn-bar",
+				});
+				expect(nextBridge.active, `step ${index} bridge active`).toBe(
+					!step.streaming,
+				);
+				// Host never stops asking and never changes the label on any frame.
+				expect(liveBar, `step ${index}`).not.toBeNull();
+				expect(liveBar?.label ?? null, `step ${index} spec label`).toBeNull();
+				await render(step.entries, {
+					sessionId,
+					turnLive: step.streaming,
+					pending: step.echoes.length > 0 ? PENDING : null,
+					liveBar,
+				});
+				const props = tailProps();
+				if (!step.carriedByTurn) {
+					expect(props, `step ${index}`).not.toBeNull();
+					expect(props?.label, `step ${index} label`).toBeNull();
+					expect(props?.tier, `step ${index} tier`).toBe("block");
+					expect(props?.testID).toBe("live-turn-bar");
+					// Exactly one live carrier: the tail bar, no live bar in the body.
+					expect(
+						bars().some((bar) => bar.segmentActive),
+						`step ${index} no body carrier yet`,
+					).toBe(false);
+				} else {
+					// Carried by the real turn bar in the list body: no duplicate tail.
+					expect(props, `step ${index}`).toBeNull();
+					expect(
+						bars().filter((bar) => bar.kind === "bar" && bar.segmentActive)
+							.length,
+						`step ${index} exactly one carried bar`,
+					).toBe(1);
+				}
+			}
+		},
+	);
+
+	it("unanswered bridge stops on post-send abort and stays off while its healthy echo lingers", async () => {
+		const sessionId = "send-abort-lingering-echo";
 		const settled = [
 			row({ id: "u0", kind: "user", text: "earlier" }),
 			row({ id: "a0", kind: "assistant", text: "earlier answer" }),
 		];
-		const projectedUser = row({
-			id: "cmd-1",
-			kind: "user",
-			text: "reopen and run",
-		});
 		const mkEcho = (accepted: boolean): PendingEcho => ({
 			commandId: "cmd-1",
 			text: "reopen and run",
 			imageCount: 0,
-			op: "prompt",
+			op: "steer",
 			accepted,
 		});
-		const tailProps = () => {
-			const footer = (host.props as { ListFooterComponent: React.ReactElement })
-				.ListFooterComponent as React.ReactElement<{
-				children?: React.ReactNode;
-			}>;
-			const found = Children.toArray(footer.props.children).filter(
-				(child) => isValidElement(child) && child.type === LiveTurnBar,
-			);
-			expect(found.length).toBeLessThanOrEqual(1);
-			const [bar] = found;
-			return isValidElement(bar)
-				? (bar.props as { label: string | null; tier: string; testID?: string })
-				: null;
-		};
 
 		const steps: {
 			entries: TranscriptEntry[];
 			echoes: PendingEcho[];
-			sending: boolean;
 			streaming: boolean;
-			hasTailBar: boolean;
+			stopReason: string;
+			expectBridgeActive: boolean;
+			expectTailBar: boolean;
 		}[] = [
 			{
 				entries: settled,
 				echoes: [mkEcho(false)],
-				sending: true,
 				streaming: false,
-				hasTailBar: true,
-			},
-			{
-				entries: settled,
-				echoes: [mkEcho(false)],
-				sending: true,
-				streaming: false,
-				hasTailBar: true,
+				stopReason: "",
+				expectBridgeActive: true,
+				expectTailBar: true,
 			},
 			{
 				entries: settled,
 				echoes: [mkEcho(true)],
-				sending: false,
 				streaming: false,
-				hasTailBar: true,
+				stopReason: "",
+				expectBridgeActive: true,
+				expectTailBar: true,
 			},
 			{
-				entries: [...settled, projectedUser],
-				echoes: [],
-				sending: false,
+				// Turn aborted / completed before its echo resolves; an unprojected
+				// `accepted` steer echo has no timeout and is NOT withdrawn.
+				entries: settled,
+				echoes: [mkEcho(true)],
 				streaming: false,
-				hasTailBar: true,
+				stopReason: "aborted",
+				expectBridgeActive: false,
+				expectTailBar: false,
 			},
 			{
-				entries: [...settled, projectedUser],
-				echoes: [],
-				sending: false,
-				streaming: true,
-				hasTailBar: true,
+				// Lingering echo on every later frame, even if stop_reason settles back
+				// to the start snapshot: the retired commandId never re-arms.
+				entries: settled,
+				echoes: [mkEcho(true)],
+				streaming: false,
+				stopReason: "",
+				expectBridgeActive: false,
+				expectTailBar: false,
 			},
 			{
-				entries: [...settled, projectedUser, tool("running")],
-				echoes: [],
-				sending: false,
-				streaming: true,
-				hasTailBar: false,
+				entries: settled,
+				echoes: [mkEcho(true)],
+				streaming: false,
+				stopReason: "aborted",
+				expectBridgeActive: false,
+				expectTailBar: false,
 			},
 		];
 
@@ -466,9 +603,8 @@ describe("send to an ended session: Thinking bar from tap to the turn's own carr
 			const nextBridge = nextLiveBarBridge(bridge, {
 				sessionId,
 				echoes: step.echoes,
-				sending: step.sending,
 				streaming: step.streaming,
-				stopReason: "",
+				stopReason: step.stopReason,
 				ended: false,
 				error: false,
 				entries: step.entries,
@@ -477,33 +613,39 @@ describe("send to an ended session: Thinking bar from tap to the turn's own carr
 			const liveBar = sessionLiveBar({
 				compact: false,
 				streaming: step.streaming,
-				sending: step.sending,
-				unanswered: nextBridge.commandId !== null,
+				unanswered: nextBridge.active,
 				decisionPending: false,
 				startedS: null,
 				testID: "live-turn-bar",
 			});
-			// Host never stops asking and never changes the label on any frame.
-			expect(liveBar, `step ${index}`).not.toBeNull();
+			expect(nextBridge.active, `step ${index} bridge active`).toBe(
+				step.expectBridgeActive,
+			);
+			expect(nextBridge.commandId, `step ${index} tracked id`).toBe("cmd-1");
+			if (step.expectBridgeActive) {
+				expect(liveBar, `step ${index} spec`).toMatchObject({
+					unanswered: true,
+				});
+			} else {
+				expect(liveBar, `step ${index} spec`).toBeNull();
+			}
 			await render(step.entries, {
 				sessionId,
 				turnLive: step.streaming,
 				pending: step.echoes.length > 0 ? PENDING : null,
 				liveBar,
 			});
-			const props = tailProps();
-			if (step.hasTailBar) {
-				expect(props, `step ${index}`).not.toBeNull();
-				expect(props?.label, `step ${index} label`).toBeNull();
-				expect(props?.tier, `step ${index} tier`).toBe("block");
-				expect(props?.testID).toBe("live-turn-bar");
+			const props = tail();
+			if (step.expectTailBar) {
+				expect(props, `step ${index} tail bar`).toMatchObject({
+					tier: "block",
+				});
 			} else {
-				// Carried by the real turn bar in the list body: no duplicate tail.
-				expect(props, `step ${index}`).toBeNull();
+				expect(props, `step ${index} tail bar`).toBeNull();
 				expect(
-					bars().some((bar) => bar.kind === "bar" && bar.segmentActive),
-					`step ${index} carried bar`,
-				).toBe(true);
+					bars().some((bar) => bar.segmentActive),
+					`step ${index} body live bar`,
+				).toBe(false);
 			}
 		}
 	});

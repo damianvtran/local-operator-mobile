@@ -1350,14 +1350,18 @@ function Session() {
 	/* Bridge the send's healthy echo to its projected user row until `streaming`
 	 * carries the turn. React's render-time state adjustment (never an effect)
 	 * applies it before paint, so `LiveTurnBar` never unmounts for a frame; the
-	 * transition returns `prev` by reference when unchanged, so it cannot loop. */
+	 * transition returns `prev` by reference when unchanged, so it cannot loop.
+	 * `sawWake` lets an ended session's first wake stay `ended` on the header dot
+	 * (even past ACK + user row) without dropping `Thinking`, while `sawWake &&
+	 * ended` disarms only on an ended-AGAIN transition; `sawStreaming` hands over
+	 * to the stream permanently for that send. The composer's raw `sending` flag
+	 * is NOT used: it also lights for non-turn slash commands (`/help`, `/model`). */
 	const [bridgeState, setBridgeState] = useState(() =>
-		initialLiveBarBridge(sessionId, projection?.stop_reason ?? ""),
+		initialLiveBarBridge(sessionId, projection?.stop_reason ?? "", ended),
 	);
 	const nextBridge = nextLiveBarBridge(bridgeState, {
 		sessionId,
 		echoes: pendingEchoes,
-		sending: composerControls.sending,
 		streaming: runtime.streaming,
 		stopReason: projection?.stop_reason ?? "",
 		ended,
@@ -1365,13 +1369,12 @@ function Session() {
 		entries: runtime.entries,
 	});
 	if (nextBridge !== bridgeState) setBridgeState(nextBridge);
-	const bridgeUnanswered = nextBridge.commandId !== null;
+	const bridgeUnanswered = nextBridge.active;
 	const liveBar = useMemo(
 		() =>
 			sessionLiveBar({
 				compact,
 				streaming: runtime.streaming,
-				sending: composerControls.sending,
 				unanswered: bridgeUnanswered,
 				decisionPending: !noDecisionPending,
 				startedS: liveBarStartedS,
@@ -1380,7 +1383,6 @@ function Session() {
 		[
 			compact,
 			runtime.streaming,
-			composerControls.sending,
 			bridgeUnanswered,
 			noDecisionPending,
 			liveBarStartedS,
