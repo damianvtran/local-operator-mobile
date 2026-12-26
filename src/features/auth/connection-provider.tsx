@@ -2761,6 +2761,7 @@ export const ConnectionProvider = ({
 				if (!admission.isCurrent()) return;
 				const client = createRelayClient({
 					route,
+					currentTunnelSession: () => manager.current,
 					tunnelSession: async (signal) => {
 						if (!admission?.isCurrent())
 							throw new RelayError("rejected", "Connection route ended");

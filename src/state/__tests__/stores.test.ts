@@ -498,6 +498,23 @@ describe("the list store replaces wholesale and keeps stale-but-labelled", () =>
 		expect(store.getState().capabilities.features).toEqual({ auth: 1 });
 	});
 
+	it("withdraws cached prewarm on a flagless live frame without touching other start flags", () => {
+		const store = createListStore();
+		const generation = store.getState().connectionGeneration;
+		const frame = {
+			...listFrame(),
+			capabilities: { session_start: { prewarm: true, effort: true } },
+		};
+		store.getState().applyFrame(frame, 500, generation, "cache");
+		store
+			.getState()
+			.applyFrame({ ...listFrame(), capabilities: undefined }, 600, generation);
+		expect(store.getState().capabilities.session_start).toEqual({
+			effort: true,
+		});
+		expect(frame.capabilities.session_start.prewarm).toBe(true);
+	});
+
 	it("a warm-cache paint is not a live frame: liveFrameAt waits for the computer's own (PR #264 M1 after #246)", () => {
 		const store = createListStore();
 		const generation = store.getState().connectionGeneration;

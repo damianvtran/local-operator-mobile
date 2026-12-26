@@ -693,6 +693,7 @@ const SOUND_SHA256_RE = /^[a-f0-9]{64}$/;
 
 export class RelayEndpoints {
 	private readonly http: RelayHttpClient;
+	private readonly standby?: RelayHttpClient;
 	private readonly digestPhoto: PhotoDigest;
 	private readonly startedHere = new Set<string>();
 	private canUpload: (sessionId: string, started: boolean) => boolean = () =>
@@ -712,8 +713,10 @@ export class RelayEndpoints {
 		http: RelayHttpClient,
 		digestPhoto: PhotoDigest = (bytes) =>
 			globalThis.crypto.subtle.digest("SHA-256", bytes),
+		standby?: RelayHttpClient,
 	) {
 		this.http = http;
+		this.standby = standby;
 		this.digestPhoto = digestPhoto;
 	}
 
@@ -1910,6 +1913,23 @@ export class RelayEndpoints {
 			method: "GET",
 			path: "/api/directories",
 			timeoutMs,
+		});
+	}
+
+	/** Optional generic standby only. No draft, session, selection or receipt
+	 * crosses this boundary; even a successful response grants no authority. */
+	async warmSession(
+		signal: AbortSignal,
+		beforeDispatch: () => void,
+	): Promise<void> {
+		// Never fall back to a transport that might initiate interactive auth.
+		await this.standby?.raw({
+			method: "POST",
+			path: "/api/sessions/warm",
+			body: {},
+			signal,
+			beforeDispatch,
+			timeoutMs: 3_000,
 		});
 	}
 

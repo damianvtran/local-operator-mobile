@@ -47,6 +47,7 @@ export type StartTarget = Readonly<{
 export type StartTargetSupport = Readonly<{
 	agent: boolean;
 	team: boolean;
+	prewarm?: boolean;
 	receipts?: { effort: boolean; acceptStarting?: boolean };
 }>;
 
@@ -72,6 +73,7 @@ export const startTargetSupport = (
 	return {
 		agent: flags?.agent === true,
 		team: flags?.team === true,
+		...(flags?.prewarm === true ? { prewarm: true } : {}),
 		...(flags?.version === 1 && flags.durable_idempotency === true
 			? {
 					receipts: {
@@ -451,6 +453,8 @@ const unlicensedRefusal = (
  * Weak, so a retired client takes its entry with it.
  */
 const licences = new WeakMap<object, () => StartTargetSupport | null>();
+export const canPrewarmSession = (client: object) =>
+	licences.get(client)?.()?.prewarm === true;
 export const canKeyStart = (client: object) =>
 	licences.get(client)?.()?.receipts !== undefined;
 

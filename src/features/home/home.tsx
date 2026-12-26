@@ -113,6 +113,7 @@ import { OUTBOX_POLICY } from "@/features/session/outbox";
 import { heldTimer } from "@/features/session/resume-hold";
 import { deviceOnline } from "@/features/session/runtime";
 import { useCameraVisit } from "@/features/session/use-camera-visit";
+import { useComposerPrewarm } from "@/features/session/use-composer-prewarm";
 import { useHomeDictation } from "@/features/session/use-dictation";
 import { ConversationsPane } from "@/features/sessions/conversations-pane";
 import { sessionTargetOf } from "@/features/sessions/session-navigation";
@@ -1167,6 +1168,26 @@ export default function Home({
 		draft,
 		setDraft,
 		onError: setComposerError,
+	});
+	useComposerPrewarm({
+		client,
+		capabilities,
+		eligible:
+			focused &&
+			!workspaceDrawer.visible &&
+			phase === "live" &&
+			liveFrameAt !== null &&
+			!listStale &&
+			!offline &&
+			!adopted &&
+			selectionEditable &&
+			!heldQueue &&
+			!startup.snapshot.saving?.length,
+		editor: startup.coordinator,
+		draftEdited: startup.coordinator?.hasDraftEdits() === true,
+		draft,
+		imageCount: images.length,
+		voicePhase: voice.phase,
 	});
 	/* The reader's OWN draft writes — typing and a suggestion pick — end a resting
 	 *  mic line (#323). A pick fills exactly the empty draft a failed start leaves,
