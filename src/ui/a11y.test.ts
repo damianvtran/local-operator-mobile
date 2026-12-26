@@ -10,6 +10,7 @@ import {
 	STATE_MARKER,
 	SURFACE,
 	state,
+	subagentRowSubtitleId,
 	teamBridgeReactionMeasureId,
 	teamBridgeReactionVisualId,
 } from "@/ui/a11y";
@@ -114,6 +115,17 @@ describe("isKnownIdentifier", () => {
 	it("does not let the bare prefix, or another family, stand for a member", () => {
 		expect(isKnownIdentifier("session-row-", families, statics)).toBe(false);
 		expect(isKnownIdentifier(OTHER_TEMPLATE, families, statics)).toBe(false);
+	});
+});
+
+describe("role-labels surface identifiers", () => {
+	it("resolves the pane metadata, tool summary and roster subtitle ids", () => {
+		expect(SURFACE.subagentPaneMetadata).toBe("subagent-pane-metadata");
+		expect(SURFACE.toolRowTaskSummary).toBe("tool-row-task-summary");
+		const subId = subagentRowSubtitleId("subagent-chip-job-r1");
+		expect(subId).toBe("subagent-chip-job-r1-subtitle");
+		// Produced subtitle ids must stay inside the `subagent-chip-` family.
+		expect(isKnownIdentifier(subId)).toBe(true);
 	});
 });
 

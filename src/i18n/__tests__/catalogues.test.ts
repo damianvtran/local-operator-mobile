@@ -54,6 +54,8 @@ import refusalContext from "@/i18n/catalogues/en/mobile.refusal.context.json";
 import refusal from "@/i18n/catalogues/en/mobile.refusal.json";
 import remoteSessionsContext from "@/i18n/catalogues/en/mobile.remote_sessions.context.json";
 import remoteSessions from "@/i18n/catalogues/en/mobile.remote_sessions.json";
+import rolesContext from "@/i18n/catalogues/en/mobile.roles.context.json";
+import roles from "@/i18n/catalogues/en/mobile.roles.json";
 import safetyContext from "@/i18n/catalogues/en/mobile.safety.context.json";
 import safety from "@/i18n/catalogues/en/mobile.safety.json";
 import sampleContext from "@/i18n/catalogues/en/mobile.sample.context.json";
@@ -508,6 +510,14 @@ const NAMESPACES = [
 		// +2 remoteDeviceLabel fallbacks (device_label.id_tail/unknown, PR #365 D4).
 		expected: 33,
 	},
+	{
+		// 13 built-in role display labels (`task` plus the 12 canonical built-in
+		// agent IDs from core `agent_seeds/manifest.json`).
+		name: "mobile.roles",
+		messages: roles,
+		context: rolesContext,
+		expected: 13,
+	},
 ] as const;
 
 const URDU_START = /^\p{Script=Arabic}/u;
@@ -733,6 +743,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
 		"mobile.places.rating_summary":
 			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
+		"mobile.roles.aida":
+			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.team_bridge.vault.type_label":
 			"« Type » is the French word for the kind of item, spelled as in English; identical spelling is idiomatic, not an English fallback.",
 		"mobile.guard.screen_title":
@@ -896,6 +908,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
 		"mobile.places.rating_summary":
 			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
+		"mobile.roles.aida":
+			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.sample.personal":
 			"Personal is the Spanish adjective for the personal account option (cuenta personal), spelled exactly as in English.",
 		"mobile.guard.screen_title":
@@ -960,6 +974,10 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
 		"mobile.places.rating_summary":
 			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
+		"mobile.roles.aida":
+			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
+		"mobile.roles.librarian":
+			'Built-in Librarian persona display title kept Latin matching shipped core wire.settings.librarian.title ("Librarian") and tui.library.hint_librarian in zh-CN; endorsed by independent role-label audit.',
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
 		"mobile.settings.voice_lock.section_title":
@@ -997,6 +1015,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
 		"mobile.places.rating_summary":
 			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
+		"mobile.roles.aida":
+			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
 		"mobile.settings.voice_lock.section_title":
@@ -1049,6 +1069,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
 		"mobile.places.rating_summary":
 			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
+		"mobile.roles.aida":
+			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
 		"mobile.settings.voice_lock.section_title":
@@ -1113,6 +1135,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
 		"mobile.places.rating_summary":
 			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
+		"mobile.roles.aida":
+			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
 		"mobile.settings.voice_lock.section_title":
@@ -1165,6 +1189,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
 		"mobile.places.rating_summary":
 			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
+		"mobile.roles.aida":
+			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.guard.screen_title":
 			"Radient Guard is the product name, kept in Latin script in every locale (the core TUI catalogue keeps it too); there is no word to translate.",
 		"mobile.settings.voice_lock.section_title":
@@ -1257,6 +1283,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
 		"mobile.places.rating_summary":
 			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
+		"mobile.roles.librarian":
+			"Built-in Librarian persona display title kept Latin matching shipped core wire.settings.librarian.title and wire.settings.librarian_enabled.label precedent in ko; endorsed by independent role-label audit.",
 		"mobile.asks.arrival.announce":
 			"Translator rationale, endorsed by independent native ko auditor: Pure placeholder layout (title + question), nothing to translate.",
 		"mobile.asks.queue.position_short":
@@ -1315,6 +1343,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
 		"mobile.places.rating_summary":
 			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
+		"mobile.roles.aida":
+			"Built-in persona display name Aida kept Latin matching shipped wire.settings.aida.title per i18n/glossary.md section 1; verified against shipped settings title.",
 		"mobile.asks.arrival.announce":
 			"Translator rationale, endorsed by independent native pt auditor: Pure placeholder layout {title}. {question}",
 		"mobile.asks.queue.position_short":
@@ -1423,6 +1453,8 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 			"Star glyph followed by the {rating} number placeholder only; contains no English words and ratings are formatted as numerals in every locale.",
 		"mobile.places.rating_summary":
 			"Star glyph and {rating}/({count}) numeric placeholders only; contains no English words, just universal rating-score punctuation around localized numerals.",
+		"mobile.roles.librarian":
+			"Built-in Librarian persona title kept Latin per uk.md style guide product-name policy explicitly listing Librarian Latin and shipped core wire.settings.librarian.title; endorsed by independent role-label audit.",
 		"mobile.asks.arrival.announce":
 			"Translator rationale, endorsed by independent native uk auditor: pure placeholder layout {title}. {question}: no words to translate",
 		"mobile.asks.queue.position_short":
