@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { leaveScreen } from "@/features/auth/leave-screen";
 import { NATIVE_MONO_FAMILY } from "@/features/session/mono-face";
-import { type NoParamKey, t } from "@/i18n";
+import { activeLocale, type NoParamKey, t } from "@/i18n";
 import { CONTROL, LIVE_REGION, ROLE, SURFACE } from "@/ui/a11y";
 import { Alert } from "@/ui/components/alert";
 import { BackButton } from "@/ui/components/back-button";
@@ -18,6 +18,7 @@ import { Button } from "@/ui/components/button";
 import { Heading } from "@/ui/components/heading";
 import { Screen } from "@/ui/components/screen";
 import { LTR_WRITING } from "@/ui/direction";
+import { rowTitleLinesFor } from "@/ui/size-class";
 import { stepAnnouncementText } from "./announcement";
 import type { AuthorityReason } from "./authority";
 import { formatCountdown, minuteBucket, NOT_SEEN_HINT_MS } from "./pair-flow";
@@ -97,18 +98,6 @@ export default function OperatorPairScreen({
 		return () => clearInterval(timer);
 	}, [ticking]);
 
-	/* D7: `unavailable` sends the user across the room to Settings → Phone access;
-	 * re-check on a 5s cadence so returning to the phone continues without a tap.
-	 * Keyed on `state.kind` (not the state object) so each poll's fresh state object
-	 * never resets the interval timer. */
-	useEffect(() => {
-		if (state.kind !== "unavailable") return;
-		const timer = setInterval(() => {
-			void pairing.start();
-		}, 5000);
-		return () => clearInterval(timer);
-	}, [state.kind, pairing.start]);
-
 	/* Rate-limit speech is pinned to the minute bucket (`minuteBucket`), so the
 	 * string in the persistent live region changes at most once per minute and
 	 * once more when Try again unlocks — never on a per-second tick. */
@@ -157,6 +146,9 @@ export default function OperatorPairScreen({
 					: t("mobile.operator_pairing.title")
 			}
 			headerLeading={<BackButton onPress={leave} testID={CONTROL.pairBack} />}
+			/* Translated titles (ru, fr) are longer than their English fit and
+			 * wrap onto a second line beside Back rather than ellipsizing. */
+			rowTitleLines={rowTitleLinesFor(activeLocale())}
 			testID={SURFACE.pairScreen}
 		>
 			<View className="gap-4 pb-6">

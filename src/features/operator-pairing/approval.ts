@@ -129,9 +129,21 @@ const NOT_READY_PLAN: Record<NotReadyReason, ApprovalFailurePlan> = {
 
 /** Pure presentation decision for `useComposer.answerApproval`, kept outside
  * the hook because the RN renderer is not loadable in the Node test runner. */
+/* Fallback for an unrecognized reason: never offer Pair on an unmapped failure. */
+const UNKNOWN_NOT_READY_PLAN: ApprovalFailurePlan = Object.freeze({
+	pairRemedy: false,
+});
+
 export function planApprovalFailure(failure: unknown): ApprovalFailurePlan {
-	if (failure instanceof AuthorityNotReadyError)
-		return NOT_READY_PLAN[failure.reason];
+	if (failure instanceof AuthorityNotReadyError) {
+		/* Own-property lookup only: indexing a plain object with a prototype key
+		 * like "toString" would otherwise return Object.prototype.toString, whose
+		 * truthy function value bypasses `?? fallback` and carries no pairRemedy. */
+		const known = Object.hasOwn(NOT_READY_PLAN, failure.reason)
+			? NOT_READY_PLAN[failure.reason]
+			: undefined;
+		return known ?? UNKNOWN_NOT_READY_PLAN;
+	}
 	if (isOperatorDeviceRevoked(failure))
 		return { copyKey: "mobile.operator_pairing.revoked", pairRemedy: true };
 	if (isOperatorDeviceUnconfirmed(failure))
@@ -243,6 +255,42 @@ export type ApprovalEndpoints = Pick<
 	RelayEndpoints,
 	"command" | "operatorChallenge"
 >;
+
+export interface LocalApprovalAuthoritySnapshot {
+	/** Whether `evaluateAuthority` reports `ready` for this phone's current key. */
+	ready: boolean;
+	/** Serialized stored record, or `null` when absent/corrupt. Distinguishes a
+	 * fresh certificate written by re-pairing from an already-ready record that
+	 * did not change during the `/pair` visit. */
+	fingerprint: string | null;
+}
+
+/** Read-only local readiness for signing approvals. Reads only the existing
+ * hardware key (never mints one) and calls no network endpoint, so returning
+ * from `/pair` can verify whether pairing actually resolved authority without
+ * side effects. Storage or keychain failures report `ready: false`. */
+export async function readLocalApprovalAuthority(input?: {
+	storage?: PairingStorage;
+	hardware?: HardwareKeyAdapter;
+	now?: () => number;
+}): Promise<LocalApprovalAuthoritySnapshot> {
+	try {
+		const storage = input?.storage ?? (await defaultPairingStorage());
+		const record = await storage.read();
+		if (record === null) return { ready: false, fingerprint: null };
+		const fingerprint = JSON.stringify(record);
+		const hardware = input?.hardware ?? (await nativeHardwareKey());
+		const point = await existingDevicePoint(hardware);
+		const evaluation = evaluateAuthority(
+			record,
+			point,
+			(input?.now ?? Date.now)(),
+		);
+		return { ready: evaluation.kind === "ready", fingerprint };
+	} catch {
+		return { ready: false, fingerprint: null };
+	}
+}
 
 /**
  * Preserve the relay's ordinary approval path, and answer only its typed

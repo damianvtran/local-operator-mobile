@@ -1,6 +1,7 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetLocaleSource, setLocaleSource } from "@/i18n";
 import { type DomShim, installDomShim } from "@/testing/dom-shim";
 import { CONTROL, SURFACE } from "@/ui/a11y";
 import type { PairingScreenState } from "../use-operator-pairing";
@@ -14,6 +15,7 @@ const h = vi.hoisted(() => ({
 	buttons: new Map<string, Record<string, unknown>>(),
 	headings: new Map<string, Record<string, unknown>>(),
 	screenTitles: new Map<string, string | undefined>(),
+	screenRowTitleLines: new Map<string, number | undefined>(),
 	liveMounts: 0,
 	announce: vi.fn(),
 	os: "android",
@@ -73,10 +75,21 @@ vi.mock("@/ui/direction", () => ({
 vi.mock("@/ui/components/screen", async () => {
 	const React = await import("react");
 	return {
-		Screen: (props: { title?: string; children?: ReactNode }) => {
+		Screen: (props: {
+			title?: string;
+			rowTitleLines?: number;
+			children?: ReactNode;
+		}) => {
 			const id = React.useId();
 			h.screenTitles.set(id, props.title);
-			React.useEffect(() => () => void h.screenTitles.delete(id), [id]);
+			h.screenRowTitleLines.set(id, props.rowTitleLines);
+			React.useEffect(
+				() => () => {
+					h.screenTitles.delete(id);
+					h.screenRowTitleLines.delete(id);
+				},
+				[id],
+			);
 			return props.children ?? null;
 		},
 	};
@@ -192,6 +205,7 @@ beforeEach(() => {
 	h.buttons.clear();
 	h.headings.clear();
 	h.screenTitles.clear();
+	h.screenRowTitleLines.clear();
 	h.liveMounts = 0;
 	h.announce.mockReset();
 	h.os = "android";
@@ -207,37 +221,59 @@ afterEach(async () => {
 	root = null;
 	dom?.dispose();
 	dom = null;
+	resetLocaleSource();
 	vi.useRealTimers();
 });
 
-describe("pair-screen D7 unavailable auto-recheck", () => {
-	it("re-checks every 5s with the auto-continue line and stops when leaving unavailable", async () => {
+describe("pair-screen D7 unavailable rendering", () => {
+	it("renders unavailable copy and Try again without owning a screen-level poller", async () => {
 		vi.useFakeTimers();
 		resetPairing({ kind: "unavailable" });
 		await act(async () => renderScreen());
 		expect(textList().join(" ")).toContain("continue on its own");
+		expect(h.buttons.get(CONTROL.pairRetry)?.label).toBe("Try again");
 		const startMock = h.pairing.start as ReturnType<typeof vi.fn>;
+		const retryMock = h.pairing.retry as ReturnType<typeof vi.fn>;
 		expect(startMock).not.toHaveBeenCalled();
+		expect(retryMock).not.toHaveBeenCalled();
 
-		await act(async () => {
-			vi.advanceTimersByTime(5000);
-			await Promise.resolve();
-		});
+		/* Auto-recheck lives in useOperatorPairing (tested against the real hook
+		 * in pair-unavailable-mounted.test.tsx); the screen must NOT run a second
+		 * timer that calls start() and unmounts unavailable into checking. */
+		for (let step = 0; step < 150; step++) {
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(100);
+			});
+			expect(h.buttons.get(CONTROL.pairRetry)).toBeDefined();
+		}
+		expect(textList().join(" ")).toContain("continue on its own");
+		expect(startMock).not.toHaveBeenCalled();
+		expect(retryMock).not.toHaveBeenCalled();
+
+		const retryButton = h.buttons.get(CONTROL.pairRetry);
+		if (!retryButton || typeof retryButton.onPress !== "function")
+			throw new Error("missing Try again onPress");
+		await act(async () => (retryButton.onPress as () => void)());
 		expect(startMock).toHaveBeenCalledTimes(1);
-		await act(async () => {
-			vi.advanceTimersByTime(10_000);
-			await Promise.resolve();
-		});
-		expect(startMock).toHaveBeenCalledTimes(3);
+	});
+});
 
-		resetPairing({ kind: "checking" });
-		await act(async () => renderScreen());
-		startMock.mockClear();
-		await act(async () => {
-			vi.advanceTimersByTime(15_000);
-			await Promise.resolve();
-		});
-		expect(startMock).not.toHaveBeenCalled();
+describe("pair-screen D9 translated header title", () => {
+	it("allows translated titles two lines while English stays on one", async () => {
+		for (const [locale, expectedLines] of [
+			["en", 1],
+			["ru", 2],
+			["fr", 2],
+		] as const) {
+			setLocaleSource(() => locale);
+			resetPairing({ kind: "unavailable" });
+			await act(async () => renderScreen());
+			expect([...h.screenRowTitleLines.values()]).toEqual([expectedLines]);
+			const mountedRoot = root;
+			if (!mountedRoot || !dom) throw new Error("expected mounted root");
+			await act(async () => mountedRoot.unmount());
+			root = createRoot(dom.container as Element);
+		}
 	});
 });
 

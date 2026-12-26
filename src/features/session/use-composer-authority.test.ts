@@ -352,3 +352,305 @@ describe("useComposer approval authority remedy across /pair navigation (D1)", (
 		expect(composer!.error).toBe(unrelatedError);
 	});
 });
+
+const CARD_A = "approval-card-A";
+const CARD_B = "approval-card-B";
+const NOT_READY_COPY = () => t("mobile.operator_pairing.approval_not_ready");
+
+function scriptedAuthorityClient(
+	behavior: {
+		unconfiguredFor?: readonly string[];
+		signedRefusedFor?: readonly string[];
+	} = {},
+) {
+	const trace: string[] = [];
+	const unconfigured = new Set(behavior.unconfiguredFor ?? []);
+	const signedRefused = new Set(behavior.signedRefusedFor ?? []);
+	const client = {
+		async command(
+			_sessionId: string,
+			body: {
+				op?: string;
+				approved?: boolean;
+				operator_sig?: string;
+				request_id?: string;
+			},
+		) {
+			if (body.op === "ask_answer") {
+				trace.push("ask_answer");
+				throw new Error("network down");
+			}
+			if (body.approved === false) {
+				trace.push("deny-plain");
+				return { ok: true };
+			}
+			const req = body.request_id ?? "";
+			if (typeof body.operator_sig === "string") {
+				if (signedRefused.has(req)) {
+					trace.push(`approve-signed-refused:${req}`);
+					throw new RelayError("rejected", "operator authority required", {
+						status: 422,
+						code: "operator_authority_required",
+					});
+				}
+				trace.push(`approve-signed:${req}`);
+				return { ok: true, detail: "approved" };
+			}
+			if (unconfigured.has(req)) {
+				trace.push(`approve-plain-unconfigured:${req}`);
+				throw new RelayError(
+					"rejected",
+					"operator authority is not installed on this computer",
+					{ status: 422, code: "operator_authority_unconfigured" },
+				);
+			}
+			trace.push(`approve-plain:${req}`);
+			throw new RelayError("rejected", "operator authority required", {
+				status: 422,
+				code: "operator_authority_required",
+			});
+		},
+		async operatorChallenge(
+			sessionId: string,
+			input: { action: "approve"; request_id: string },
+		) {
+			trace.push(`challenge:${input.request_id}`);
+			return {
+				challenge: "cd".repeat(32),
+				expires_s: 60,
+				session_id: sessionId,
+				action: "approve" as const,
+				request_id: input.request_id,
+			};
+		},
+	} as unknown as RelayEndpoints;
+	return { client, trace };
+}
+
+async function pairScreenCompletePairing() {
+	const cert = certForCurrentKey();
+	const adapter = await (
+		await import("@/connection/storage")
+	).expoSecureStore();
+	const storage = createPairingStorage(adapter);
+	const pendingStorage = createPendingPairStorage(adapter);
+	const computerPoint = p256.getPublicKey(
+		hexToBytes(`${"0".repeat(63)}2`),
+		false,
+	);
+	const pending = {
+		version: 1 as const,
+		requestId: "req_aaaaaaaaaaaaa",
+		deviceId: cert.deviceId,
+		approvalId: "appr_1",
+		np: base64UrlEncode(new Uint8Array(32).fill(7)),
+		nd: base64UrlEncode(new Uint8Array(32).fill(8)),
+		computerPub: base64UrlEncode(computerPoint),
+		mode: "confirm" as const,
+		expiresAt: Date.now() / 1000 + 300.456,
+	};
+	await pendingStorage.write(pending);
+	const pairEndpoints = {
+		async pairingStatus(deviceId: string) {
+			return {
+				paired: true,
+				device_id: deviceId,
+				certificate: cert.certificate,
+				operator_key_id: "ab".repeat(16),
+				scope: ["approve"],
+				exp: cert.notAfter,
+				authority_ready: true,
+			};
+		},
+	} as unknown as PairingEndpoints;
+	const done = await completePairing({
+		endpoints: pairEndpoints,
+		hardware: hwAdapter,
+		storage,
+		pendingStorage,
+		pending,
+	});
+	expect(done.evaluation.kind).toBe("ready");
+	return { cert, storage, adapter };
+}
+
+async function renderFocused(client: RelayEndpoints, focused: boolean) {
+	await act(async () => root!.render(createElement(Host, { client, focused })));
+	await settle();
+}
+
+describe("useComposer D1 focus-return refusal clearing boundaries", () => {
+	it("keeps the refusal explanation and Pair shortcut when backing out of /pair without pairing", async () => {
+		const { client } = scriptedAuthorityClient();
+		await renderFocused(client, true);
+
+		await act(async () => {
+			composer!.answerApproval(CARD_A, true, false);
+		});
+		await settle();
+		expect(composer!.error).toBe(NOT_READY_COPY());
+		expect(composer!.authorityRequestId).toBe(CARD_A);
+
+		// Push /pair: route blurs without unmounting; card's Pair stays available.
+		await renderFocused(client, false);
+		expect(composer!.authorityRequestId).toBe(CARD_A);
+
+		// User taps Pair on /pair (a pending request is filed) but backs out before
+		// the computer confirms: pairing certificate record is still absent.
+		const adapter = await (
+			await import("@/connection/storage")
+		).expoSecureStore();
+		const pendingStorage = createPendingPairStorage(adapter);
+		await pendingStorage.write({
+			version: 1,
+			requestId: "req_aaaaaaaaaaaaa",
+			deviceId: certForCurrentKey().deviceId,
+			approvalId: "appr_unfinished",
+			np: base64UrlEncode(new Uint8Array(32).fill(1)),
+			nd: base64UrlEncode(new Uint8Array(32).fill(2)),
+			computerPub: base64UrlEncode(
+				p256.getPublicKey(hexToBytes(`${"0".repeat(63)}2`), false),
+			),
+			mode: "confirm",
+			expiresAt: Date.now() / 1000 + 300,
+		});
+		const storage = createPairingStorage(adapter);
+		expect(await storage.read()).toBeNull();
+
+		// Back on the session route: refusal AND Pair remedy must still be there.
+		await renderFocused(client, true);
+		expect(await storage.read()).toBeNull();
+		expect(composer!.error).toBe(NOT_READY_COPY());
+		expect(composer!.authorityRequestId).toBe(CARD_A);
+		const pairButtonWouldRender =
+			composer!.error !== null && composer!.authorityRequestId === CARD_A;
+		expect(pairButtonWouldRender).toBe(true);
+	});
+
+	it("keeps an unrelated non-pair error and never holds a mismatched authorityRequestId", async () => {
+		// Variant 1: card B's unconfigured failure replaces card A's refusal while focused.
+		const { client } = scriptedAuthorityClient({
+			unconfiguredFor: [CARD_B],
+		});
+		await renderFocused(client, true);
+		await act(async () => {
+			composer!.answerApproval(CARD_A, true, false);
+		});
+		await settle();
+		expect(composer!.authorityRequestId).toBe(CARD_A);
+
+		await act(async () => {
+			composer!.answerApproval(CARD_B, true, false);
+		});
+		await settle();
+		const cardBError = composer!.error;
+		expect(cardBError).toBeTruthy();
+		expect(cardBError).not.toBe(NOT_READY_COPY());
+		// State is coherent: card B's non-pair error never carries card A's remedy.
+		expect(composer!.authorityRequestId).toBeNull();
+
+		await renderFocused(client, false);
+		await renderFocused(client, true);
+		expect(composer!.error).toBe(cardBError);
+		expect(composer!.authorityRequestId).toBeNull();
+	});
+
+	it("keeps an unrelated error that arrives while blurred with a stale Pair id", async () => {
+		const { client } = scriptedAuthorityClient({
+			unconfiguredFor: [CARD_B],
+		});
+		await renderFocused(client, true);
+		await act(async () => {
+			composer!.answerApproval(CARD_A, true, false);
+		});
+		await settle();
+		expect(composer!.authorityRequestId).toBe(CARD_A);
+
+		// Leave for /pair while card A's refusal is on screen, then an unrelated
+		// failure lands while blurred, and separately an ask failure after a refusal.
+		await renderFocused(client, false);
+		await act(async () => {
+			composer!.answerApproval(CARD_B, true, false);
+		});
+		await settle();
+		const blurredUnrelated = composer!.error;
+		expect(blurredUnrelated).toBeTruthy();
+		expect(blurredUnrelated).not.toBe(NOT_READY_COPY());
+		await renderFocused(client, true);
+		expect(composer!.error).toBe(blurredUnrelated);
+		expect(composer!.authorityRequestId).toBeNull();
+
+		// answerAsk failure after a fresh card A refusal also replaces coherently.
+		await act(async () => {
+			composer!.answerApproval(CARD_A, true, false);
+		});
+		await settle();
+		expect(composer!.authorityRequestId).toBe(CARD_A);
+		await act(async () => {
+			composer!.answerAsk("ask-9", "yes", 0);
+		});
+		await settle();
+		const askError = composer!.error;
+		expect(askError).toBeTruthy();
+		expect(composer!.authorityRequestId).toBeNull();
+		await renderFocused(client, false);
+		await renderFocused(client, true);
+		expect(composer!.error).toBe(askError);
+	});
+
+	it("keeps a different card's fresh refusal that arrived while blurred on /pair", async () => {
+		const { client } = scriptedAuthorityClient();
+		await renderFocused(client, true);
+		await act(async () => {
+			composer!.answerApproval(CARD_A, true, false);
+		});
+		await settle();
+		expect(composer!.authorityRequestId).toBe(CARD_A);
+
+		await renderFocused(client, false);
+		// Fresh refusal for card B arrives DURING the blurred visit.
+		await act(async () => {
+			composer!.answerApproval(CARD_B, true, false);
+		});
+		await settle();
+		expect(composer!.authorityRequestId).toBe(CARD_B);
+		const freshCardBError = composer!.error;
+		expect(freshCardBError).toBe(NOT_READY_COPY());
+
+		await renderFocused(client, true);
+		expect(composer!.authorityRequestId).toBe(CARD_B);
+		expect(composer!.error).toBe(freshCardBError);
+		expect(
+			composer!.error !== null && composer!.authorityRequestId === CARD_B,
+		).toBe(true);
+	});
+
+	it("keeps a blurred card B refusal even when pairing completed after it arrived", async () => {
+		const { client } = scriptedAuthorityClient();
+		await renderFocused(client, true);
+		await act(async () => {
+			composer!.answerApproval(CARD_A, true, false);
+		});
+		await settle();
+		expect(composer!.authorityRequestId).toBe(CARD_A);
+
+		await renderFocused(client, false);
+		// Card B's refusal arrives first while blurred; user THEN completes
+		// pairing during the same visit. On focus, `improved` is true, so only
+		// matching the captured requestId protects card B's newer refusal.
+		await act(async () => {
+			composer!.answerApproval(CARD_B, true, false);
+		});
+		await settle();
+		expect(composer!.authorityRequestId).toBe(CARD_B);
+		const cardBRefusal = composer!.error;
+		await pairScreenCompletePairing();
+
+		await renderFocused(client, true);
+		expect(composer!.authorityRequestId).toBe(CARD_B);
+		expect(composer!.error).toBe(cardBRefusal);
+		const pairButtonForB =
+			composer!.error !== null && composer!.authorityRequestId === CARD_B;
+		expect(pairButtonForB).toBe(true);
+	});
+});
