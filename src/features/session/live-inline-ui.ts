@@ -56,14 +56,35 @@ function decodeMessage(value: unknown): readonly AssistantPart[] | undefined {
 			const after = text.charCodeAt(offset);
 			if (before !== 10 && (before !== 13 || after === 10)) return undefined;
 		}
+		// A placement with `span` replaces its fallback Markdown (`F`) inside
+		// `text`, so cursor advances past `end = offset + span`. Anything else
+		// (negative, mid-line end, past EOF) fails closed to row.text, which still
+		// carries `F` verbatim — the reader never loses the labels or links.
+		const rawSpan = placement?.span;
+		let span = 0;
+		if (rawSpan !== undefined) {
+			if (
+				typeof rawSpan !== "number" ||
+				!Number.isInteger(rawSpan) ||
+				rawSpan < 0
+			)
+				return undefined;
+			span = rawSpan;
+			const end = offset + span;
+			if (end > text.length) return undefined;
+			if (end !== text.length) {
+				const next = text[end];
+				if (next !== "\n" && next !== "\r") return undefined;
+			}
+		}
 		const payload = decodeInlineUi(placement?.payload);
 		if (!payload) return undefined;
-		remaining -= JSON.stringify({ offset, payload }).length;
+		remaining -= JSON.stringify({ offset, span, payload }).length;
 		if (remaining < 0) return undefined;
 		if (offset > cursor)
 			parts.push({ kind: "markdown", text: text.slice(cursor, offset) });
 		parts.push({ kind: "ui", value: payload });
-		cursor = offset;
+		cursor = offset + span;
 	}
 	if (cursor < text.length)
 		parts.push({ kind: "markdown", text: text.slice(cursor) });

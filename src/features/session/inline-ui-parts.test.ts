@@ -343,3 +343,302 @@ it("preserves exact grid strings and fractions but rejects lossy numeric wire to
 		}
 	}
 });
+
+describe("image_grid inline UI payload", () => {
+	const item = { src: "/tmp/before.png", label: "Before" };
+	const grid = { type: "image_grid", title: "Screenshots", images: [item] };
+
+	it("decodes and rebuilds clean payloads with default columns 2", () => {
+		const decoded = decodeInlineUi({
+			...grid,
+			extra: "dropped",
+			images: [{ src: "  /tmp/before.png ", label: "  Before  " }],
+		});
+		expect(decoded).toStrictEqual({
+			type: "image_grid",
+			title: "Screenshots",
+			columns: 2,
+			images: [{ src: "/tmp/before.png", label: "Before" }],
+		});
+		const noLabel = decodeInlineUi({
+			type: "image_grid",
+			title: "T",
+			columns: 1,
+			images: [{ src: "~/Pictures/é😀 shot.png" }],
+		});
+		expect(noLabel).toStrictEqual({
+			type: "image_grid",
+			title: "T",
+			columns: 1,
+			images: [{ src: "~/Pictures/é😀 shot.png" }],
+		});
+		if (noLabel?.type !== "image_grid") throw new Error("expected grid");
+		expect("label" in (noLabel.images[0] ?? {})).toBe(false);
+		for (const columns of [1, 2, 3, 4]) {
+			expect(decodeInlineUi({ ...grid, columns })).toMatchObject({ columns });
+		}
+		const maxSized = decodeInlineUi({
+			...grid,
+			title: "x".repeat(256),
+			images: Array.from({ length: 16 }, () => ({
+				src: `/${"a".repeat(1022)}`,
+				label: "y".repeat(128),
+			})),
+		});
+		expect(maxSized?.type).toBe("image_grid");
+	});
+
+	it.each([
+		{ ...grid, title: "" },
+		{ ...grid, title: " \n " },
+		{ ...grid, title: "x".repeat(257) },
+		{ ...grid, columns: 0 },
+		{ ...grid, columns: 5 },
+		{ ...grid, columns: -1 },
+		{ ...grid, columns: 2.5 },
+		{ ...grid, columns: "2" },
+		{ ...grid, columns: true },
+		{ ...grid, columns: null },
+		{ ...grid, columns: Number.NaN },
+		{ ...grid, columns: Infinity },
+		{ ...grid, images: [] },
+		{ ...grid, images: Array.from({ length: 17 }, () => item) },
+		{ ...grid, images: new Array(2) },
+		{ ...grid, images: "nope" },
+		{ ...grid, images: [null] },
+		{ ...grid, images: ["/tmp/before.png"] },
+		{ ...grid, images: [{ ...item, caption: "nope" }] },
+		{ ...grid, images: [{ ...item, extra: 1 }] },
+		{ ...grid, images: [{ label: "missing src" }] },
+		...[
+			"",
+			"   ",
+			"relative/a.png",
+			"https://example.com/a.png",
+			"file:///tmp/a.png",
+			"//server/share/a.png",
+			"../a.png",
+			"/tmp/../a.png",
+			"~/a/..",
+			"/tmp/..",
+			"/tmp/<b>.png",
+			"/tmp/>.png",
+			"/tmp/a\nb.png",
+			"/tmp/a\rb.png",
+			"/tmp/a\tb.png",
+			"/tmp/a\u0000b.png",
+			"/tmp/a\u007fb.png",
+			"/tmp/a\u0085b.png",
+			"/tmp/a\u200bb.png",
+			"/tmp/a\u200fb.png",
+			"/tmp/a\u202ab.png",
+			"/tmp/a\u202eb.png",
+			"/tmp/a\u2060b.png",
+			"/tmp/a\u206fb.png",
+			"/tmp/a\ufeffb.png",
+			"/tmp/a.png\ufeff",
+			"\ufeff/tmp/a.png",
+			"/tmp/\ue000.png",
+			"/tmp/\uf8ff.png",
+			`/${"a".repeat(1024)}`,
+		].map((src) => ({ ...grid, images: [{ src }] })),
+		...[
+			"",
+			"   ",
+			"z".repeat(129),
+			"a\nb",
+			"a\rb",
+			"a\tb",
+			"a\u0000b",
+			"a\u007fb",
+			"a\u009fb",
+		].map((label) => ({ ...grid, images: [{ src: "/tmp/a.png", label }] })),
+		{ ...grid, images: [{ src: "/tmp/a.png", label: 42 }] },
+		{ ...grid, images: [{ src: "/tmp/a.png", label: null }] },
+	])("rejects invalid image_grid payloads (%#)", (payload) => {
+		expect(decodeInlineUi(payload)).toBeNull();
+		expect(withInlineUi(wire(message([placement(0, payload)])), [row])[0]).toBe(
+			row,
+		);
+	});
+});
+
+describe("sidecar span replacement semantics", () => {
+	const grid = (title: string, src: string) => ({
+		type: "image_grid",
+		title,
+		columns: 2,
+		images: [{ src, label: `${title} label` }],
+	});
+	const fallback = (title: string, src: string) =>
+		`**${title}**\n\n![${title} label](<${src}>)`;
+
+	it("replaces exact fallback Markdown range with one ui part and keeps surrounding prose", () => {
+		const payload = grid("Before/after", "/tmp/a b.png");
+		const F = fallback("Before/after", "/tmp/a b.png");
+		const text = `Intro prose\r\n\n${F}\n\nTrailing prose`;
+		const offset = "Intro prose\r\n\n".length;
+		const [rich] = withInlineUi(
+			wire(message([{ offset, span: F.length, payload }], text)),
+			[row],
+		);
+		expect(rich?.text).toBe("Legacy!");
+		const parts = rich?.[LIVE_INLINE_UI] ?? [];
+		expect(parts).toEqual([
+			{ kind: "markdown", text: "Intro prose\r\n\n" },
+			{
+				kind: "ui",
+				value: {
+					type: "image_grid",
+					title: "Before/after",
+					columns: 2,
+					images: [{ src: "/tmp/a b.png", label: "Before/after label" }],
+				},
+			},
+			{ kind: "markdown", text: "\n\nTrailing prose" },
+		]);
+		expect(
+			parts.some((p) => p.kind === "markdown" && p.text.includes("![")),
+		).toBe(false);
+	});
+
+	it("replaces consecutive spanned placements without overlap or duplicated fallback", () => {
+		const g1 = grid("One", "/tmp/1.png");
+		const g2 = grid("Two", "/tmp/2.png");
+		const F1 = fallback("One", "/tmp/1.png");
+		const F2 = fallback("Two", "/tmp/2.png");
+		const text = `${F1}\n\n${F2}`;
+		const [rich] = withInlineUi(
+			wire(
+				message(
+					[
+						{ offset: 0, span: F1.length, payload: g1 },
+						{
+							offset: F1.length + 2,
+							span: F2.length,
+							payload: g2,
+						},
+					],
+					text,
+				),
+			),
+			[row],
+		);
+		const parts = rich?.[LIVE_INLINE_UI] ?? [];
+		expect(parts.map((p) => p.kind)).toEqual(["ui", "markdown", "ui"]);
+		expect(parts[1]).toEqual({ kind: "markdown", text: "\n\n" });
+	});
+
+	it("handles span ending at EOF, span 0 and omitted span without eating adjacent text", () => {
+		const payload = grid("Tail", "/tmp/tail.png");
+		const F = fallback("Tail", "/tmp/tail.png");
+		const text = `Lead\n${F}`;
+		const [atEof] = withInlineUi(
+			wire(message([{ offset: 5, span: F.length, payload }], text)),
+			[row],
+		);
+		expect(atEof?.[LIVE_INLINE_UI]).toHaveLength(2);
+		expect(atEof?.[LIVE_INLINE_UI]?.[0]).toEqual({
+			kind: "markdown",
+			text: "Lead\n",
+		});
+
+		const omitted = withInlineUi(wire(message([placement(0)], "\nhello")), [
+			row,
+		])[0];
+		// Explicit span:0 obeys the end line-boundary rule too (here text[0] is \n).
+		const explicitZero = withInlineUi(
+			wire(message([{ ...placement(0), span: 0 }], "\nhello")),
+			[row],
+		)[0];
+		expect(explicitZero?.[LIVE_INLINE_UI]).toEqual(omitted?.[LIVE_INLINE_UI]);
+		// span:0 whose end falls mid-line is refused to fallback text.
+		expect(
+			withInlineUi(wire(message([{ ...placement(0), span: 0 }])), [row])[0],
+		).toBe(row);
+	});
+
+	it("rejects overlapping placements where the next offset falls inside a prior span", () => {
+		const g = grid("A", "/tmp/a.png");
+		const text = "aaa\nbbb\nccc";
+		// end 7 is the second newline (a line boundary), while offset 4 is also
+		// a line boundary and lies strictly inside [0, 7).
+		const [rich] = withInlineUi(
+			wire(
+				message(
+					[
+						{ offset: 0, span: 7, payload: g },
+						{ offset: 4, span: 3, payload: g },
+					],
+					text,
+				),
+			),
+			[row],
+		);
+		expect(rich).toBe(row);
+		// The non-overlapping neighbour boundaries succeed.
+		const [ok] = withInlineUi(
+			wire(
+				message(
+					[
+						{ offset: 0, span: 3, payload: g },
+						{ offset: 4, span: 3, payload: g },
+					],
+					text,
+				),
+			),
+			[row],
+		);
+		expect(ok?.[LIVE_INLINE_UI]).toEqual([
+			{ kind: "ui", value: expect.objectContaining({ type: "image_grid" }) },
+			{ kind: "markdown", text: "\n" },
+			{ kind: "ui", value: expect.objectContaining({ type: "image_grid" }) },
+			{ kind: "markdown", text: "\nccc" },
+		]);
+	});
+
+	it.each([-1, 1.5, "3", true, null, Number.NaN, Number.POSITIVE_INFINITY])(
+		"rejects invalid span value %s cleanly to fallback text",
+		(span) => {
+			const envelope = message(
+				[{ offset: 0, span, payload: bar }],
+				"Line one\nLine two\n",
+			);
+			expect(withInlineUi(wire(envelope), [row])[0]).toBe(row);
+		},
+	);
+
+	it("rejects mid-line span end and span past text.length", () => {
+		expect(
+			withInlineUi(
+				wire(message([{ offset: 0, span: 2, payload: bar }], "abcd\nef")),
+				[row],
+			)[0],
+		).toBe(row);
+		expect(
+			withInlineUi(
+				wire(message([{ offset: 0, span: 999, payload: bar }], "abcd\n")),
+				[row],
+			)[0],
+		).toBe(row);
+	});
+
+	it("accounts for span placements in the sidecar byte budget", () => {
+		// Leave only ~120 bytes of sidecar budget for widgets; a grid placement
+		// serialized with its span exceeds that even though text fits budget.
+		const filler = "x\n".repeat(24_520);
+		const envelope = message(
+			[{ offset: 0, span: 1, payload: { ...bar, title: "t".repeat(100) } }],
+			filler,
+		);
+		expect(withInlineUi(wire(envelope), [row])[0]).toBe(row);
+		const small = withInlineUi(
+			wire(message([{ offset: 0, span: 1, payload: bar }], "x\nshort")),
+			[row],
+		)[0];
+		expect(small?.[LIVE_INLINE_UI]).toEqual([
+			{ kind: "ui", value: bar },
+			{ kind: "markdown", text: "\nshort" },
+		]);
+	});
+});

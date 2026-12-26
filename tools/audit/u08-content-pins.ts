@@ -279,8 +279,18 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 	 *  approval-authority enforcement) so the pairing flow can be exercised on
 	 *  the real path. Default U-08 scenes, checks and thresholds are unchanged;
 	 *  source identity only. */
+	/* Inline image grid slice: the mock relay gains the opt-in
+	 *  `inline_ui_image_grid=1` sidecar gate (non-opted requests keep `F` in `text`
+	 *  and receive no `image_grid` placements) and `GET /inline-image?path=` (auth,
+	 *  400/404 refusals, PNG bytes, etag, nosniff); scenarios.ts registers the new
+	 *  `image-grid` scenario with zero cells. Existing worlds, U-08 scene, checks
+	 *  and thresholds are unchanged; re-pinned with `--print`. */
 	"tools/mock-relay/relay.ts":
-		"35ebda0008df3d38d5236ea4c0daa38b724c42099c7f398b6000fd54b204fd03",
+		"4a4d7febc3dab1a0f2951cc723ea5471419a0c5649d0cfda30d5d9da6dedd4e5",
+	/* The pure PNG/scenario builder scenarios.ts loads for the `image-grid`
+	 * scenario; type-only imports, so its closure ends at this file. */
+	"tools/mock-relay/image-grid.ts":
+		"3c8d79a0e9a8e769c5a76059dc811130fa2ac267eccc344e4a6a40fbc518b12a",
 	/* Inline-chart redesign: the chart dataset gains the operator's Datadog
 	 * series, a 32-day line, a long-label bar and a 12-slice pie; round-1
 	 * remediation ends the 32-day line on a real date (Nov 1, not Oct 32). Data
@@ -331,7 +341,7 @@ export const INSTRUMENT_PINS: Readonly<Record<string, string>> = {
 	 *  `supplement-inline-image` world for inline-photo QA. Source identity only;
 	 *  no admission assertion or capture threshold changed. */
 	"tools/mock-relay/scenarios.ts":
-		"1405c77c6f3baae0fc03f4c7784e56d895647d5a5deef360eeaad3aa47fcd335",
+		"53edcb15171015f0f14520925ae8e49caf8fec5147fd140a5b7685cc91e78054",
 	"tools/mock-relay/shape.ts":
 		"0ef0c342578ffaf4a7067d4427f10a999740152d6a56ec2da63d75697f08fb5b",
 	/* The startup evidence helper the fixture's relay imports. It has been loaded by

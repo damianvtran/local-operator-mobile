@@ -1398,6 +1398,7 @@ export class RelayEndpoints {
 				before: page.before,
 				limit: wireLimit(page.limit, HISTORY_LIMIT),
 				inline_ui: page.inlineUi ? 1 : undefined,
+				inline_ui_image_grid: page.inlineUi ? 1 : undefined,
 			})}`,
 			signal: page.signal,
 		});
@@ -1441,6 +1442,20 @@ export class RelayEndpoints {
 		const result = await this.http.bytes({
 			method: "GET",
 			path: `/api/sessions/${encodeURIComponent(sessionId)}/image${query({ entry: entryId, i: index })}`,
+		});
+		return { bytes: result.bytes, mimeType: result.mimeType };
+	}
+
+	/**
+	 * Bytes for one `image_grid` tile, resolved by the relay against its own
+	 * allowed roots from the `src` string in `path`. Fetched through the same
+	 * authenticated client as every other read — `expo-image` only ever opens
+	 * the local file or Blob URL derived from these bytes, never a relay URL.
+	 */
+	async inlineImage(sessionId: string, src: string): Promise<ImageBytes> {
+		const result = await this.http.bytes({
+			method: "GET",
+			path: `/api/sessions/${encodeURIComponent(sessionId)}/inline-image${query({ path: src })}`,
 		});
 		return { bytes: result.bytes, mimeType: result.mimeType };
 	}
@@ -2649,6 +2664,7 @@ export class RelayEndpoints {
 			return `${basePath}${query({
 				steer_journal_order: steerJournalOrder ? "1" : undefined,
 				inline_ui: inlineUi ? 1 : undefined,
+				inline_ui_image_grid: inlineUi ? 1 : undefined,
 				have: digest,
 				delta: delta ? "1" : undefined,
 				tail: tail !== undefined ? tail : undefined,

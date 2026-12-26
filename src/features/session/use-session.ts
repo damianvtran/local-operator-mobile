@@ -368,6 +368,8 @@ export interface SessionRuntime {
 	 *  longer has them. */
 	loadImage: (entryId: string, index: number) => Promise<string | null>;
 	loadFile: (entryId: string, index: number) => Promise<ImageBytes>;
+	/** Raw bytes for one `image_grid` tile, fetched with session cookie/tunnel auth. */
+	loadInlineImage: (src: string) => Promise<ImageBytes>;
 	/** Loads one video artifact as a playable source URI (a cache file on
 	 *  native, a Blob object URL on web), or `null` when the relay no longer
 	 *  has the bytes. The caller revokes a web object URL when done with it
@@ -1780,6 +1782,15 @@ export const useSessionRuntime = (
 		[endpoints, sessionId],
 	);
 
+	const loadInlineImage = useCallback(
+		(src: string): Promise<ImageBytes> => {
+			if (endpoints === null)
+				return Promise.reject(new Error("no relay route"));
+			return endpoints.inlineImage(sessionId, src);
+		},
+		[endpoints, sessionId],
+	);
+
 	const loadVideo = useCallback(
 		async (entryId: string, index: number): Promise<string | null> => {
 			if (endpoints === null) return null;
@@ -2036,6 +2047,7 @@ export const useSessionRuntime = (
 		// session while authenticated readiness has correctly been withdrawn.
 		error: error ?? providerConnection.lastError,
 		loadImage,
+		loadInlineImage,
 		loadFile,
 		loadVideo,
 		loadBridgeBody,

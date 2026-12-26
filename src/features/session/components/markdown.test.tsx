@@ -77,6 +77,7 @@ const host = vi.hoisted(() => ({
 	scale: 1,
 	platformScale: 1,
 	markdownImageLoads: [] as unknown[],
+	imageGridRenders: [] as Record<string, unknown>[],
 }));
 /* The chart's plot is wrapped in `DrawerSwipeClaim`, which imports
  *  gesture-handler at module scope; its Node reduction is the shared one. */
@@ -292,6 +293,19 @@ vi.mock("lucide-react-native", () => ({
 vi.mock("expo-clipboard", () => ({
 	setStringAsync: vi.fn(async () => undefined),
 }));
+vi.mock("@/features/session/components/inline-image-grid", async () => {
+	const React = await import("react");
+	return {
+		InlineImageGrid: (props: Record<string, unknown>) => {
+			host.imageGridRenders.push(props);
+			return React.createElement(
+				"span",
+				{ "data-stub-image-grid": "yes" },
+				"synthetic-image-grid",
+			);
+		},
+	};
+});
 vi.mock("@/features/session/components/markdown-image", async () => {
 	const React = await import("react");
 	return {
@@ -856,6 +870,74 @@ describe("rendered assistant markdown dispatch", () => {
 		expect(inlineUiPlainText(inlineUiData(value))).toBe(
 			"Mixed units\n\tVolume\tLatency\nMonday\t17009 items\t-12.375 ms",
 		);
+	});
+
+	it("routes image_grid inline UI parts to InlineImageGrid with session context or safe host fallback", async () => {
+		const grid = {
+			type: "image_grid" as const,
+			title: "Before and after",
+			columns: 2,
+			images: [
+				{ src: "/work/before.png", label: "Before" },
+				{ src: "/work/after.png" },
+			],
+		};
+		expect(inlineUiPlainText(inlineUiData(grid))).toBe(
+			"Before and after\nBefore\t/work/before.png\nafter.png\t/work/after.png",
+		);
+		const loadInlineImage = vi.fn(async () => ({
+			bytes: new Uint8Array(),
+			mimeType: "image/png",
+		}));
+		host.imageGridRenders.length = 0;
+		await withWebMount(async ({ root, container }) => {
+			await act(async () => {
+				root.render(
+					createElement(Markdown, {
+						text: "Fallback",
+						assistantParts: [{ kind: "ui", value: grid }],
+						imageGridContext: {
+							sessionId: "sess-1",
+							messageId: "row-9",
+							loadInlineImage,
+						},
+					}),
+				);
+				await new Promise((resolve) => setTimeout(resolve, 30));
+			});
+			expect(nodeText(container)).toContain("synthetic-image-grid");
+			expect(host.imageGridRenders).toHaveLength(1);
+			expect(host.imageGridRenders[0]).toMatchObject({
+				value: grid,
+				sessionId: "sess-1",
+				messageId: "row-9",
+				partIndex: 0,
+				loadInlineImage,
+			});
+			expect(nodeText(container)).not.toContain("Before\n");
+		});
+
+		host.imageGridRenders.length = 0;
+		await withWebMount(async ({ root, container }) => {
+			await act(async () => {
+				root.render(
+					createElement(Markdown, {
+						messageId: "row-9",
+						text: "Fallback",
+						assistantParts: [{ kind: "ui", value: grid }],
+					}),
+				);
+				await new Promise((resolve) => setTimeout(resolve, 30));
+			});
+			expect(nodeText(container)).toContain("synthetic-image-grid");
+			expect(host.imageGridRenders[0]).toMatchObject({
+				sessionId: "",
+				messageId: "row-9",
+				partIndex: 0,
+				loadInlineImage: undefined,
+			});
+		});
+		expect(loadInlineImage).not.toHaveBeenCalled();
 	});
 
 	it("keeps touched selections when collapsed and recycled; the dock reopens the live card, not desktop actions", async () => {

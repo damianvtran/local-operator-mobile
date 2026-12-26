@@ -3984,14 +3984,43 @@ export function createRelay(options: RelayOptions = {}) {
 				world.inlineUi?.sessionId === sessionId
 					? world.inlineUi.messages
 					: undefined;
+			// `image_grid` sidecars require their own opt-in on top of `inline_ui=1`:
+			// without `inline_ui_image_grid=1` no image_grid placement is emitted and
+			// the row's `text` still carries core's fallback Markdown `F`.
+			const gridMessages =
+				url.searchParams.get("inline_ui") === "1" &&
+				url.searchParams.get("inline_ui_image_grid") === "1" &&
+				world.inlineGridUi?.sessionId === sessionId
+					? world.inlineGridUi.messages
+					: undefined;
 			const withChartMessages = <T extends { id: string }>(
 				entries: readonly T[],
 			) => {
-				if (!chartMessages) return {};
+				if (!chartMessages && !gridMessages) return {};
 				const messages = Object.fromEntries(
-					entries.flatMap(({ id }) =>
-						Object.hasOwn(chartMessages, id) ? [[id, chartMessages[id]]] : [],
-					),
+					entries.flatMap(({ id }) => {
+						const entry: Record<string, unknown> = {};
+						if (chartMessages && Object.hasOwn(chartMessages, id))
+							Object.assign(
+								entry,
+								chartMessages[id] as Record<string, unknown>,
+							);
+						if (gridMessages && Object.hasOwn(gridMessages, id)) {
+							const gridMsg = gridMessages[id] as {
+								text: string;
+								widgets: unknown[];
+							};
+							Object.assign(entry, {
+								version: 1,
+								text: gridMsg.text,
+								widgets: [
+									...(Array.isArray(entry.widgets) ? entry.widgets : []),
+									...gridMsg.widgets,
+								],
+							});
+						}
+						return Object.keys(entry).length ? [[id, entry]] : [];
+					}),
 				);
 				return Object.keys(messages).length
 					? { inline_ui: { version: 1, messages } }
@@ -4238,6 +4267,36 @@ export function createRelay(options: RelayOptions = {}) {
 					index: { state: "ready", built_at: null },
 					checkpoints: [],
 				});
+				return;
+			}
+
+			if (rest === "/inline-image" && method === "GET") {
+				if (!projection) {
+					sendJson(res, 404, errorBody("unknown session"));
+					return;
+				}
+				const src = url.searchParams.get("path");
+				if (!src) {
+					sendJson(res, 400, errorBody("path query parameter is required"));
+					return;
+				}
+				if (src.includes("..") || src.includes("\0")) {
+					sendJson(res, 400, errorBody("refused inline image path"));
+					return;
+				}
+				const bytes = world.inlineImages?.[src];
+				if (!bytes) {
+					sendJson(res, 404, errorBody("no such inline image"));
+					return;
+				}
+				res.writeHead(200, {
+					"content-type": "image/png",
+					"x-content-type-options": "nosniff",
+					etag: `"${createHash("sha256").update(bytes).digest("hex").slice(0, 16)}"`,
+					"cache-control": "no-store",
+					"content-length": bytes.length,
+				});
+				res.end(bytes);
 				return;
 			}
 

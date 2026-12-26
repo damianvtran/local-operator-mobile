@@ -22,7 +22,10 @@ import {
 	shouldFold,
 } from "@/features/session/components/collapsed-row";
 import { ImageGenCard } from "@/features/session/components/imagegen-card";
-import { Markdown } from "@/features/session/components/markdown";
+import {
+	Markdown,
+	type MarkdownImageGridContext,
+} from "@/features/session/components/markdown";
 import type { MarkdownImageContext } from "@/features/session/components/markdown-image";
 import {
 	SelectableLeafText,
@@ -143,6 +146,8 @@ export type TranscriptRowProps = {
 		entryId: string,
 		index: number,
 	) => Promise<import("@/relay").ImageBytes>;
+	/** Authenticated raw-byte loader for `image_grid` tiles in this session. */
+	loadInlineImage?: (src: string) => Promise<import("@/relay").ImageBytes>;
 	/** Recorded-image authority for the session assistant row only. */
 	sessionId?: string;
 	cwd?: string;
@@ -290,12 +295,14 @@ function AssistantMarkdown({
 	assistantParts,
 	streaming,
 	imageContext,
+	imageGridContext,
 }: {
 	messageId?: string;
 	text: string;
 	assistantParts: React.ComponentProps<typeof Markdown>["assistantParts"];
 	streaming: boolean;
 	imageContext?: MarkdownImageContext;
+	imageGridContext?: MarkdownImageGridContext;
 }) {
 	const slot = useContext(StreamArrivalContext);
 	const motion = () => (streaming ? (slot?.read().motion ?? null) : null);
@@ -315,6 +322,7 @@ function AssistantMarkdown({
 				arrival={live?.arrival ?? null}
 				motion={live?.motion ?? null}
 				imageContext={imageContext}
+				imageGridContext={imageGridContext}
 			/>
 		</SessionChipDrawnContext.Provider>
 	);
@@ -326,6 +334,7 @@ const TranscriptRowBody = ({
 	streaming = false,
 	reportable = false,
 	loadImage,
+	loadInlineImage,
 	sessionId,
 	cwd,
 	beat,
@@ -356,6 +365,10 @@ const TranscriptRowBody = ({
 			client: supplementClient,
 		};
 	}, [beat, cwd, entry.id, kind, sessionId, supplementClient]);
+	const imageGridContext = useMemo<MarkdownImageGridContext | undefined>(() => {
+		if (kind !== "assistant" || sessionId === undefined) return undefined;
+		return { sessionId, messageId: entry.id, loadInlineImage };
+	}, [entry.id, kind, loadInlineImage, sessionId]);
 	const testID = transcriptRowTestID(entry);
 	/* `GroupInsetContext` is `0` for top-level standalone rows and `> 0` when
 	 *  expanded inside a `TurnBar` or `QuietGroupBar`: standalone peer, hub,
@@ -655,6 +668,7 @@ const TranscriptRowBody = ({
 					assistantParts={entry[LIVE_INLINE_UI]}
 					streaming={streaming}
 					imageContext={imageContext}
+					imageGridContext={imageGridContext}
 				/>
 				{/* An answer can carry inline images (a pasted chart, a returned
 				 *  screenshot) exactly as a prompt can; without this strip they were

@@ -253,6 +253,7 @@ export type TranscriptListProps = {
 		entryId: string,
 		index: number,
 	) => Promise<import("@/relay").ImageBytes>;
+	loadInlineImage?: (src: string) => Promise<import("@/relay").ImageBytes>;
 	/** Opens a subagent's own view. */
 	onOpenAgent?: (jobId: string) => void;
 	/** Opens the full-screen player for a video artifact a generation row
@@ -486,6 +487,7 @@ interface MeasuredTranscriptItemProps {
 		entryId: string,
 		index: number,
 	) => Promise<import("@/relay").ImageBytes>;
+	loadInlineImage?: (src: string) => Promise<import("@/relay").ImageBytes>;
 	onOpenAgent?: (jobId: string) => void;
 	onOpenVideo?: (entryId: string, index: number) => void;
 	loadBridgeBody?: BridgeBodyLoader;
@@ -526,6 +528,7 @@ const MeasuredTranscriptItem = memo(function MeasuredTranscriptItem({
 	markChartResize,
 	loadImage,
 	loadFile,
+	loadInlineImage,
 	onOpenAgent,
 	onOpenVideo,
 	loadBridgeBody,
@@ -648,6 +651,7 @@ const MeasuredTranscriptItem = memo(function MeasuredTranscriptItem({
 						reportable={Platform.OS === "android"}
 						loadImage={loadImage}
 						loadFile={loadFile}
+						loadInlineImage={loadInlineImage}
 						onOpenAgent={onOpenAgent}
 						onOpenVideo={onOpenVideo}
 						loadBridgeBody={loadBridgeBody}
@@ -759,6 +763,7 @@ export const TranscriptList = ({
 	turnLive,
 	loadImage,
 	loadFile,
+	loadInlineImage,
 	onOpenAgent,
 	onOpenVideo,
 	loadBridgeBody,
@@ -2438,6 +2443,7 @@ export const TranscriptList = ({
 					markChartResize={markChartResize}
 					loadImage={loadImage}
 					loadFile={loadFile}
+					loadInlineImage={loadInlineImage}
 					onOpenAgent={onOpenAgent}
 					onOpenVideo={onOpenVideo}
 					loadBridgeBody={loadBridgeBody}
@@ -2456,6 +2462,7 @@ export const TranscriptList = ({
 			streamingRowId,
 			loadImage,
 			loadFile,
+			loadInlineImage,
 			onOpenAgent,
 			onOpenVideo,
 			loadBridgeBody,
