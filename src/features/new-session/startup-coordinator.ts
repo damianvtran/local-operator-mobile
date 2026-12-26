@@ -36,6 +36,13 @@ export type StartupRecord = {
 	createRequestId?: string;
 	/** Not an adopted SID: only an explicit, matching Resume can release this hold. */
 	recoverySessionId?: string;
+	/** Separate the reader's caption from generated asset metadata and from
+	 * the next draft. Without a FIFO this is unsent recovery, never a send. */
+	contextCaption?: string;
+	contextRefused?: boolean;
+	/** Only a gesture that requested a new chat may create an association.
+	 * A later unlink must not turn a pending reply into a link request. */
+	contextNeedsLink?: boolean;
 	draft: StartupDraft;
 	queue: ContinuationEnvelope[];
 };
@@ -44,6 +51,8 @@ export type StartupSnapshot = StartupRecord & {
 	saving?: ContinuationEnvelope[];
 	preparing?: boolean;
 	linkFailed?: boolean;
+	/** Navigation receipt only. Never authority for another send. */
+	deliveredSessionId?: string;
 	error: string | null;
 	loaded: boolean;
 	/** Envelopes the relay ACKNOWLEDGED (the continuation POST answered 2xx and
@@ -191,6 +200,7 @@ export class StartupCoordinator {
 	private queuedEdit: Promise<void> | null = null;
 	private flight: Promise<void> | null = null;
 	private pendingKick = false;
+	private discarding = false;
 	private listeners = new Set<() => void>();
 	private active = true;
 	private foreground = true;
@@ -517,6 +527,7 @@ export class StartupCoordinator {
 		if (
 			context &&
 			(this.value.preparing ||
+				this.value.contextCaption !== undefined ||
 				this.value.saving?.length ||
 				this.record.queue.length)
 		)
@@ -527,17 +538,26 @@ export class StartupCoordinator {
 		let payload = draft;
 		if (context) {
 			const epoch = this.epoch;
-			this.publish({ preparing: true, error: null, linkFailed: false });
+			this.publish({
+				preparing: true,
+				error: null,
+				linkFailed: false,
+				deliveredSessionId: undefined,
+			});
 			try {
 				payload = await context.prepare(draft.text);
 				if (!this.allowed(epoch)) throw new Error("authorization changed");
 			} catch {
 				this.reservedRevision = -1;
-				if (!this.revoked)
-					this.publish({
-						preparing: false,
-						error: t("mobile.session.composer.not_sent_storage"),
-					});
+				if (!this.revoked && this.deps.isCurrent()) {
+					if (revision !== this.draftRevision)
+						await this.keepCaption(draft.text);
+					if (!this.revoked)
+						this.publish({
+							preparing: false,
+							error: t("mobile.session.composer.not_sent_storage"),
+						});
+				}
 				this.finishIfIdle();
 				return;
 			}
@@ -562,7 +582,18 @@ export class StartupCoordinator {
 						? "draft"
 						: record.phase,
 				...(context
-					? { selection: {}, sessionId: context.sessionId ?? record.sessionId }
+					? // The asset’s current binding is authoritative, including an
+						// explicit unlink. Only a pending FIFO can own an earlier SID.
+						{
+							selection: {},
+							sessionId: context.sessionId,
+							phase: context.sessionId
+								? ("ready" as const)
+								: ("draft" as const),
+							contextCaption: draft.text,
+							contextNeedsLink: context.sessionId === null,
+							contextRefused: undefined,
+						}
 					: {}),
 				queue: [...record.queue, envelope],
 				draft: this.value.draft,
@@ -572,6 +603,7 @@ export class StartupCoordinator {
 		this.publish(
 			{
 				preparing: false,
+				...(context ? { contextCaption: draft.text } : {}),
 				saving: [...(this.value.saving ?? []), envelope],
 				...(unchanged ? { draft: { text: "", images: [] } } : {}),
 			},
@@ -582,8 +614,10 @@ export class StartupCoordinator {
 		const saving = this.value.saving?.filter((item) => item !== envelope);
 		if (this.savingDraft === draft) this.savingDraft = null;
 		if (!saved) {
-			if (unchanged) this.returnToDraft(draft, { saving });
-			else this.publish({ saving });
+			if (context && revision !== this.draftRevision) {
+				await this.keepCaption(draft.text);
+				if (!this.revoked) this.publish({ saving });
+			} else this.returnToDraft(draft, { saving, contextCaption: undefined });
 			this.finishIfIdle();
 			return;
 		}
@@ -599,6 +633,38 @@ export class StartupCoordinator {
 		// `starting` render (React may batch that render with the start receipt).
 		// Dispatch is already scheduled; a keyboard animation never gates it.
 		onAccepted?.();
+	}
+
+	/** Preserve even when the admission write itself failed. Subsequent edits
+	 * carry the caption if the device remains unwritable. */
+	private async keepCaption(text: string) {
+		if (this.revoked || !this.deps.isCurrent()) return;
+		this.record = { ...this.record, contextCaption: text };
+		this.publish({ contextCaption: text });
+		await this.persist((record) => ({ ...record, contextCaption: text }));
+	}
+	async restoreCaption() {
+		const text = this.record.contextCaption;
+		if (
+			!this.deps.context ||
+			!text ||
+			!this.active ||
+			!this.allowed() ||
+			this.value.preparing ||
+			this.value.saving?.length ||
+			this.record.queue.length
+		)
+			return;
+		// A put-back is an edit, not an admission. Publish it synchronously so
+		// keystrokes during the checkpoint apply to the combined text.
+		this.draftRevision++;
+		this.record = { ...this.record, contextCaption: undefined };
+		this.publish({
+			contextCaption: undefined,
+			draft: putBack({ text }, this.value.draft),
+			error: null,
+		});
+		await this.persist((record) => ({ ...record, contextCaption: undefined }));
 	}
 
 	private allowed(epoch = this.epoch) {
@@ -668,6 +734,7 @@ export class StartupCoordinator {
 				!(await this.persist((record) => ({
 					...record,
 					phase: "starting",
+					contextRefused: undefined,
 					createRequestId: key,
 				})))
 			) {
@@ -731,6 +798,7 @@ export class StartupCoordinator {
 							: "unconfirmed";
 				const result: Partial<StartupRecord> = {
 					phase,
+					contextRefused: deps.context && refused ? true : undefined,
 					createRequestId: refused ? undefined : key,
 					recoverySessionId: held,
 				};
@@ -778,7 +846,13 @@ export class StartupCoordinator {
 			}
 			this.resetRetry();
 		} else if (this.record.phase === "blocked") {
-			if (!(await this.persist((record) => ({ ...record, phase: "ready" }))))
+			if (
+				!(await this.persist((record) => ({
+					...record,
+					phase: "ready",
+					contextRefused: undefined,
+				})))
+			)
 				return;
 			this.publish({ error: null });
 		}
@@ -831,9 +905,18 @@ export class StartupCoordinator {
 					continue;
 				}
 				if (
-					!(await this.persist((record) => ({ ...record, phase: "blocked" })))
+					!(await this.persist((record) => ({
+						...record,
+						phase: "blocked",
+						contextRefused:
+							deps.context && outcome === "definitive" ? true : undefined,
+					})))
 				) {
-					if (!this.revoked) this.hold("blocked");
+					if (!this.revoked) {
+						if (deps.context && outcome === "definitive")
+							this.record.contextRefused = true;
+						this.hold("blocked");
+					}
 					return;
 				}
 				this.publish({
@@ -841,13 +924,22 @@ export class StartupCoordinator {
 						outcome === "unauthorized"
 							? UNAUTHORIZED
 							: outcome === "definitive"
-								? t("mobile.home.startup_queue.blocked")
+								? t(
+										isRelayError(failure) && failure.code === "image_too_large"
+											? "mobile.session.composer.images_too_large"
+											: "mobile.session.pending_echo.exhausted",
+									)
 								: BLOCKED,
 				});
 				if (outcome === "ambiguous") this.scheduleRetry(failure, epoch);
 				return;
 			}
-			if (deps.context && !deps.context.sessionId && this.allowed(epoch)) {
+			if (
+				deps.context &&
+				this.record.contextNeedsLink &&
+				!this.deps.context?.sessionId &&
+				this.allowed(epoch)
+			) {
 				// A failed association must NEVER replay an acknowledged command.
 				try {
 					await (this.deps.context ?? deps.context).link(this.record.sessionId);
@@ -861,6 +953,7 @@ export class StartupCoordinator {
 			 * is in both; the view dedupes by `command_id`, preferring this one. */
 			this.publish(
 				{
+					deliveredSessionId: this.record.sessionId,
 					// A Retry replays the same id; it must not stack a second row.
 					delivered: [
 						...(deps.context ? [] : this.value.delivered).filter(
@@ -875,6 +968,15 @@ export class StartupCoordinator {
 			if (
 				!(await this.persist((record) => ({
 					...record,
+					...(deps.context
+						? {
+								sessionId: null,
+								phase: "draft" as const,
+								contextCaption: undefined,
+								contextNeedsLink: undefined,
+								contextRefused: undefined,
+							}
+						: {}),
 					queue: record.queue.filter(
 						(entry) => entry.command_id !== message.command_id,
 					),
@@ -893,6 +995,7 @@ export class StartupCoordinator {
 	 *  the same order — and the queue is cleared in the same committed transaction,
 	 *  so one message can never be both "queued" and "in the editor". */
 	async restoreQueueToDraft(): Promise<boolean> {
+		if (this.deps.context) return false;
 		await this.ready;
 		if (!this.allowed() || this.record.queue.length === 0) return false;
 		/* A drain owns the queue head while it is in flight: moving or dropping the
@@ -960,6 +1063,11 @@ export class StartupCoordinator {
 	/** Explicit discard. Queued bytes are the reader's; they go only when said so. */
 	async discardQueue(): Promise<boolean> {
 		await this.ready;
+		if (
+			this.discarding ||
+			(this.deps.context && (!this.active || !this.record.contextRefused))
+		)
+			return false;
 		if (!this.allowed() || this.record.queue.length === 0) return false;
 		if (this.flight !== null) {
 			this.publish({ error: QUEUE_BUSY });
@@ -967,13 +1075,25 @@ export class StartupCoordinator {
 		}
 		this.resetRetry();
 		this.endSend();
+		// The old head remains visible until its removal commits. A second tap
+		// during that interval must not dispatch it behind the discard write.
+		this.discarding = true;
 		const saved = await this.persist((record) => ({
 			...record,
 			queue: [],
-			phase: record.sessionId ? "ready" : "draft",
+			phase: !this.deps.context && record.sessionId ? "ready" : "draft",
+			...(this.deps.context
+				? {
+						sessionId: null,
+						contextCaption: undefined,
+						contextNeedsLink: undefined,
+						contextRefused: undefined,
+					}
+				: {}),
 			createRequestId: undefined,
 			recoverySessionId: undefined,
 		}));
+		this.discarding = false;
 		if (saved) this.publish({ error: null });
 		return saved;
 	}
@@ -982,7 +1102,7 @@ export class StartupCoordinator {
 	 * run a second start. The last durable reservation also holds on launch. */
 	private hold(phase: StartupPhase) {
 		this.record = { ...this.record, phase };
-		this.publish({ phase });
+		this.publish({ phase, contextRefused: this.record.contextRefused });
 	}
 	private resetRetry() {
 		if (this.retryTimer) clearTimeout(this.retryTimer);
@@ -1026,6 +1146,7 @@ export class StartupCoordinator {
 	}
 	async retry(sendInNewChat = false) {
 		if (
+			this.discarding ||
 			!this.allowed() ||
 			!this.active ||
 			!this.foreground ||
@@ -1084,6 +1205,11 @@ export class StartupCoordinator {
 			draft: { text: "", images: [] },
 			queue: [],
 			saving: [],
+			preparing: false,
+			contextCaption: undefined,
+			contextNeedsLink: undefined,
+			contextRefused: undefined,
+			deliveredSessionId: undefined,
 			delivered: [],
 			error: null,
 		});
@@ -1123,6 +1249,14 @@ function validRecord(
 	return (
 		value.version === 1 &&
 		value.scope === scope &&
+		(value.contextNeedsLink === undefined ||
+			(contextual && typeof value.contextNeedsLink === "boolean")) &&
+		(value.contextCaption === undefined ||
+			(contextual && typeof value.contextCaption === "string")) &&
+		(value.contextRefused === undefined ||
+			(contextual &&
+				value.contextRefused === true &&
+				(value.phase === "blocked" || value.phase === "refused"))) &&
 		(value.recoverySessionId === undefined ||
 			(value.createRequestId !== undefined &&
 				typeof value.recoverySessionId === "string" &&

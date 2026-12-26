@@ -161,7 +161,7 @@ beforeEach(() => {
 	disk.beforeSet = null;
 	storage = new SecureStorage(memorySecureStore());
 });
-it.each(["busy", "refused", "legacy"])(
+it.each(["busy", "refused", "legacy", "unlink", "media404", "pending-unlink"])(
 	"keeps a Library send addressable across visits (%s)",
 	async (scenario) => {
 		const p = await restart("owner-a");
@@ -180,9 +180,12 @@ it.each(["busy", "refused", "legacy"])(
 		}>("synthetic/library-listing.json").body.rows[0];
 		if (!asset) throw new Error("missing image");
 		const commands: string[] = [];
+		const previous: string[] = [];
 		const starts: string[] = [];
 		const links: string[] = [];
 		let reads = 0;
+		const reading = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
 		const server = createServer(async (req, res) => {
 			let body = "";
 			for await (const chunk of req) body += String(chunk);
@@ -190,6 +193,13 @@ it.each(["busy", "refused", "legacy"])(
 			const path = req.url ?? "";
 			if (path.endsWith("/content")) {
 				reads++;
+				if (scenario === "media404") {
+					reading.resolve();
+					await release.promise;
+					res.writeHead(404, { "content-type": "application/json" });
+					res.end(JSON.stringify({ error: "missing" }));
+					return;
+				}
 				res.writeHead(200, { "content-type": "image/png" });
 				res.end("original");
 				return;
@@ -203,6 +213,12 @@ it.each(["busy", "refused", "legacy"])(
 						code: "invalid_start_selection",
 					};
 				} else answer = { ok: true, pid: 1, session_id: sid };
+			} else if (path === "/api/sessions/old/command") {
+				previous.push(body);
+				if (scenario === "pending-unlink" && previous.length === 1) {
+					res.statusCode = 422;
+					answer = { error: "refused" };
+				}
 			} else if (path === `/api/sessions/${sid}/command`) {
 				commands.push(body);
 				const failure =
@@ -259,6 +275,84 @@ it.each(["busy", "refused", "legacy"])(
 			};
 			const open = () =>
 				p.runtime.openContextualStartup(p.admitted, relay, asset.id, context);
+			if (scenario === "media404") {
+				const owner = await open();
+				owner.edit("original", []);
+				const sending = owner.enqueue();
+				await reading.promise;
+				owner.edit("newer", []);
+				owner.detach();
+				release.resolve();
+				await sending;
+				await owner.settled();
+				const cold = await restart("owner-a");
+				const restored = await cold.runtime.openContextualStartup(
+					cold.admitted,
+					relay,
+					asset.id,
+					context,
+				);
+				expect(restored.snapshot()).toMatchObject({
+					contextCaption: "original",
+					draft: { text: "newer" },
+					queue: [],
+				});
+				expect([...starts, ...commands, ...previous, ...links]).toEqual([]);
+				return;
+			}
+			if (scenario === "unlink" || scenario === "pending-unlink") {
+				const first = await p.runtime.openContextualStartup(
+					p.admitted,
+					relay,
+					asset.id,
+					{ ...context, sessionId: "old" },
+				);
+				first.edit("first", []);
+				await first.enqueue();
+				await first.settled();
+				first.detach();
+				if (scenario === "pending-unlink") {
+					expect(first.snapshot().contextRefused).toBe(true);
+					const cold = await restart("owner-a");
+					const pending = await cold.runtime.openContextualStartup(
+						cold.admitted,
+						relay,
+						asset.id,
+						context,
+					);
+					pending.resume();
+					await pending.retry();
+					await pending.settled();
+					expect(previous).toHaveLength(2);
+					expect(previous[1]).toBe(previous[0]);
+					expect([...links, ...starts, ...commands]).toEqual([]);
+					return;
+				}
+				expect(first.snapshot()).toMatchObject({
+					queue: [],
+					sessionId: null,
+					deliveredSessionId: "old",
+				});
+				const next = await open();
+				next.resume();
+				next.edit("after unlink", []);
+				await next.enqueue();
+				await next.settled();
+				expect(previous.map((body) => JSON.parse(body).text)).toEqual([
+					"first",
+				]);
+				expect(starts).toHaveLength(1);
+				expect(commands.map((body) => JSON.parse(body).text)).toEqual([
+					"after unlink",
+				]);
+				expect(links).toEqual([sid]);
+				expect(next.snapshot()).toMatchObject({
+					queue: [],
+					sessionId: null,
+					deliveredSessionId: sid,
+				});
+				return;
+			}
 			const owner = await open();
 			owner.edit("original", []);
 			const first = owner.enqueue();

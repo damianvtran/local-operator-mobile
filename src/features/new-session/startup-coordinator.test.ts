@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { DispatchClosedError } from "@/relay/command-lifecycle";
 import { RelayError, relayErrorFromResponse } from "@/relay/errors";
+import { IMAGE_CHUNK_BYTES } from "@/relay/image-limits";
+import { checkInlineImages } from "@/relay/image-upload";
 import { hdPhoto } from "@/testing/hd-photo";
-import { StartupCoordinator, type StartupRecord } from "./startup-coordinator";
+import {
+	StartupCoordinator,
+	type StartupDeps,
+	type StartupRecord,
+} from "./startup-coordinator";
 import { startupEchoes } from "./startup-echoes";
 
 const deferred = <T>() => {
@@ -17,7 +23,11 @@ const deferred = <T>() => {
 	void promise.catch(() => undefined);
 	return { promise, resolve, reject };
 };
-const setup = (saved: StartupRecord | null = null, keyed = false) => {
+const setup = (
+	saved: StartupRecord | null = null,
+	keyed = false,
+	context?: StartupDeps["context"],
+) => {
 	const release = vi.fn();
 	const begin = vi.fn(() => release);
 	let disk = saved;
@@ -63,6 +73,7 @@ const setup = (saved: StartupRecord | null = null, keyed = false) => {
 	const coordinator = new StartupCoordinator("authorization-a/server-a", {
 		store,
 		checkpointDraft: checkpoint,
+		context,
 		resumeSession,
 		canKeyStart: () => keyed,
 		beginBackgroundTask: begin,
@@ -96,6 +107,162 @@ const setup = (saved: StartupRecord | null = null, keyed = false) => {
 		},
 	};
 };
+
+describe("contextual handoff", () => {
+	const context = () => ({
+		sessionId: null,
+		prepare: async (text: string) => ({
+			text: `asset metadata\n\n${text}`,
+			images: [{ mime_type: "image/png" as const, data_b64: "YQ==" }],
+		}),
+		link: vi.fn(async (_sid: string) => {}),
+	});
+	it.each(["media", "storage"])(
+		"keeps the earlier caption separate on %s failure",
+		async (mode) => {
+			const gate = deferred<void>();
+			const source = context();
+			const x = setup(null, true, {
+				...source,
+				prepare: async (text) => {
+					await gate.promise;
+					return source.prepare(text);
+				},
+			});
+			await x.coordinator.ready;
+			x.coordinator.edit("caption", []);
+			const sending = x.coordinator.enqueue();
+			x.coordinator.edit("newer", []);
+			await x.coordinator.flush();
+			if (mode === "storage") {
+				x.store.save.mockRejectedValueOnce(new Error("disk full"));
+				gate.resolve();
+			} else gate.reject(new Error("404"));
+			await sending;
+			await x.coordinator.settled();
+			expect(x.coordinator.snapshot()).toMatchObject({
+				draft: { text: "newer" },
+				contextCaption: "caption",
+				queue: [],
+			});
+			expect(x.start).not.toHaveBeenCalled();
+			const cold = setup(x.disk(), true, source);
+			await cold.coordinator.ready;
+			cold.coordinator.resume();
+			expect(cold.coordinator.snapshot().contextCaption).toBe("caption");
+			await cold.coordinator.restoreCaption();
+			expect(cold.coordinator.snapshot().draft.text).toBe("caption\n\nnewer");
+			expect(cold.start).not.toHaveBeenCalled();
+		},
+	);
+	it.each(["422", "oversize"])(
+		"permits explicit discard only after definitive refusal (%s)",
+		async (reason) => {
+			const x = setup(null, true, context());
+			await x.coordinator.ready;
+			x.coordinator.edit("caption", []);
+			x.create.resolve({ session_id: "fixed" });
+			if (reason === "422")
+				x.send.mockRejectedValueOnce(
+					relayErrorFromResponse({
+						status: 422,
+						header: () => null,
+						body: { error: "refused" },
+					}),
+				);
+			else
+				x.send.mockImplementationOnce(async () =>
+					checkInlineImages({
+						images: [
+							{
+								mime_type: "image/png",
+								data_b64: "A".repeat(IMAGE_CHUNK_BYTES),
+							},
+						],
+					}),
+				);
+			await x.coordinator.enqueue();
+			await x.coordinator.settled();
+			expect(x.coordinator.snapshot()).toMatchObject({
+				contextRefused: true,
+				contextCaption: "caption",
+				phase: "blocked",
+			});
+			x.coordinator.edit("newer", []);
+			await x.coordinator.flush();
+			const cold = setup(x.disk(), true, context());
+			await cold.coordinator.ready;
+			const writing = deferred<void>();
+			const unlock = deferred<void>();
+			const save = cold.store.save.getMockImplementation();
+			cold.store.save.mockImplementationOnce(async (record) => {
+				writing.resolve();
+				await unlock.promise;
+				await save?.(record);
+			});
+			const discard = cold.coordinator.discardQueue();
+			await writing.promise;
+			await cold.coordinator.retry();
+			unlock.resolve();
+			expect(await discard).toBe(true);
+			await cold.coordinator.settled();
+			expect(cold.coordinator.snapshot()).toMatchObject({
+				draft: { text: "newer" },
+				queue: [],
+				sessionId: null,
+			});
+			expect(cold.disk()).toMatchObject({
+				draft: { text: "newer" },
+				queue: [],
+				sessionId: null,
+			});
+			expect(cold.send).not.toHaveBeenCalled();
+		},
+	);
+	it("cancels media preparation across authorization revocation", async () => {
+		const gate = deferred<void>();
+		const source = context();
+		const x = setup(null, true, {
+			...source,
+			prepare: async (text) => {
+				await gate.promise;
+				return source.prepare(text);
+			},
+		});
+		await x.coordinator.ready;
+		x.coordinator.edit("caption", []);
+		const pending = x.coordinator.enqueue();
+		x.coordinator.edit("later", []);
+		x.coordinator.revoke();
+		gate.resolve();
+		await pending;
+		expect(x.coordinator.snapshot()).toMatchObject({
+			queue: [],
+			draft: { text: "" },
+			contextCaption: undefined,
+			preparing: false,
+		});
+		expect(x.start).not.toHaveBeenCalled();
+		expect(x.send).not.toHaveBeenCalled();
+	});
+	it("withdraws discard when Retry has an unknown outcome", async () => {
+		const x = setup(null, true, context());
+		await x.coordinator.ready;
+		x.coordinator.edit("caption", []);
+		x.create.resolve({ session_id: "same" });
+		x.send
+			.mockRejectedValueOnce(new RelayError("rejected", "no", { status: 422 }))
+			.mockRejectedValueOnce(
+				new RelayError("transport", "lost", { retry: "never" }),
+			);
+		await x.coordinator.enqueue();
+		await x.coordinator.settled();
+		await x.coordinator.retry();
+		await x.coordinator.settled();
+		expect(await x.coordinator.discardQueue()).toBe(false);
+		expect(x.send.mock.calls[1]?.[1]).toEqual(x.send.mock.calls[0]?.[1]);
+	});
+});
 
 // Deferred barriers prove ordering without wall-clock sleeps or a fake successful network.
 describe("durable provisional conversation", () => {

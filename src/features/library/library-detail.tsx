@@ -618,6 +618,7 @@ function AssetComposer({
 		auth: typeof auth;
 		client: RelayEndpoints;
 		id: string;
+		linked: string | null;
 	} | null>(null);
 	const [openError, setOpenError] = useState(false);
 	const visit = useRef<object | null>(null);
@@ -641,7 +642,8 @@ function AssetComposer({
 		opened &&
 		opened.auth === auth &&
 		opened.client === client &&
-		opened.id === id
+		opened.id === id &&
+		opened.linked === linked
 			? opened.owner
 			: null;
 	const snapshot = useSyncExternalStore(
@@ -689,7 +691,7 @@ function AssetComposer({
 					if (visit.current !== token || getStartupAuthorization() !== auth)
 						return;
 					attached = next;
-					setOpened({ owner: next, auth, client, id });
+					setOpened({ owner: next, auth, client, id, linked });
 					next.resume();
 				})
 				.catch(() => {
@@ -706,8 +708,9 @@ function AssetComposer({
 	);
 	const draft = snapshot?.draft.text ?? "";
 	const pending = snapshot?.queue[0] ?? snapshot?.saving?.[0];
+	const recovery = !pending && !snapshot?.preparing && snapshot?.contextCaption;
 	const canRetry =
-		!!pending &&
+		!!snapshot?.queue.length &&
 		!!snapshot &&
 		["blocked", "refused", "unconfirmed"].includes(snapshot.phase);
 	const legacy = snapshot?.phase === "unconfirmed" && !snapshot.createRequestId;
@@ -730,7 +733,7 @@ function AssetComposer({
 			return;
 		if (canRetry) await owner.retry(legacy);
 		else {
-			if (pending || sending || !draft.trim()) return;
+			if (pending || sending || recovery || !draft.trim()) return;
 			let admitted = false;
 			await owner.enqueue(() => {
 				admitted = true;
@@ -742,13 +745,13 @@ function AssetComposer({
 		if (
 			focus.current === pressed &&
 			getStartupAuthorization() === auth &&
-			after.sessionId &&
+			after.deliveredSessionId &&
 			!after.queue.length &&
 			!after.draft.text &&
 			!after.linkFailed &&
 			after.delivered.length
 		)
-			openTopLevel(sessionTarget(after.sessionId));
+			openTopLevel(sessionTarget(after.deliveredSessionId));
 	};
 
 	return (
@@ -757,23 +760,45 @@ function AssetComposer({
 			style={{ paddingBottom: Math.max(insets.bottom, 8) }}
 			testID={SURFACE.libraryComposer}
 		>
-			{pending ? (
+			{pending || recovery ? (
 				<View className="pb-2">
 					<Text
 						className="text-body-sm text-ink"
 						numberOfLines={1}
-						ellipsizeMode="head"
+						ellipsizeMode="tail"
 					>
-						{pending.text}
+						{snapshot?.contextCaption ?? pending?.text}
 					</Text>
-					{pending.images?.length ? (
+					{pending?.images?.length ? (
 						<Text className="text-meta text-ink-muted">
 							{t("mobile.session.pending_echo.images", {
 								count: pending.images.length,
 							})}
 						</Text>
 					) : null}
-					{!refusal ? (
+					{recovery ? (
+						<Button
+							variant="quiet"
+							size="sm"
+							label={t("mobile.session.pending_echo.not_sent")}
+							testID={CONTROL.libraryComposeRestore}
+							onPress={() => {
+								if (focus.current && owner?.snapshot() === snapshot)
+									void owner?.restoreCaption();
+							}}
+						/>
+					) : canRetry && snapshot?.contextRefused ? (
+						<Button
+							variant="outline"
+							size="sm"
+							label={t("mobile.home.queue.discard")}
+							testID={CONTROL.libraryComposeDiscard}
+							onPress={() => {
+								if (focus.current && owner?.snapshot() === snapshot)
+									void owner?.discardQueue();
+							}}
+						/>
+					) : !refusal ? (
 						<Text
 							className="text-meta text-ink-muted"
 							accessibilityLiveRegion="polite"
@@ -823,7 +848,12 @@ function AssetComposer({
 					}
 					onPress={() => void send()}
 					loading={sending}
-					disabled={!owner || sending || (!canRetry && draft.trim() === "")}
+					disabled={
+						!owner ||
+						sending ||
+						!!recovery ||
+						(!canRetry && draft.trim() === "")
+					}
 					testID={CONTROL.libraryComposeSend}
 				/>
 			</View>

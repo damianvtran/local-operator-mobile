@@ -126,7 +126,14 @@ import type { RelayError } from "@/relay/errors";
 import { catalogueStore } from "@/state/catalogue-store";
 import { drawerRows } from "@/state/drawer-reads";
 import { useUiStore } from "@/state/ui-store";
-import { CONTROL, LIVE_REGION, ROLE, SCREEN, SURFACE } from "@/ui/a11y";
+import {
+	CONTROL,
+	LIVE_REGION,
+	parkedQueueId,
+	ROLE,
+	SCREEN,
+	SURFACE,
+} from "@/ui/a11y";
 import { useTokenColor } from "@/ui/appearance";
 import { ReadableColumn, SplitView } from "@/ui/components/adaptive";
 import { Alert } from "@/ui/components/alert";
@@ -227,7 +234,7 @@ function ParkedEditor({
 			<Button
 				size="sm"
 				variant="quiet"
-				testID={`${CONTROL.startupViewQueue}-${head?.command_id ?? "draft"}`}
+				testID={parkedQueueId(head?.command_id ?? "draft")}
 				label={t(head ? "mobile.home.queue.view" : "mobile.sidebar.menu.open")}
 				onPress={open}
 			/>

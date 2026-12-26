@@ -978,6 +978,8 @@ export const CONTROL = {
 	libraryCloseEditor: "library-close-editor",
 	libraryDiscardDialog: "library-discard-dialog",
 	libraryComposeSend: "library-compose-send",
+	libraryComposeDiscard: "library-compose-discard",
+	libraryComposeRestore: "library-compose-restore",
 	libraryComposeField: "library-compose-field",
 	libraryAudioPlay: "library-audio-play",
 	libraryEditName: "library-edit-name",
@@ -1848,6 +1850,7 @@ export const IDENTIFIER_FAMILIES: readonly string[] = [
 	/* The home folder picker's rows, keyed by their index in `folderRows` (review
 	 *  R8): the paths are data, so an index is the stable name a flow can address. */
 	"home-folder-row-",
+	"startup-view-queue-",
 ];
 
 /**
@@ -2493,6 +2496,8 @@ export const themeCardId = (themeId: string): string => `theme-card-${themeId}`;
  *  row without the screen inventing a second naming scheme. */
 export const sessionRowId = (sessionId: string): string =>
 	`session-row-${sessionId}`;
+
+export const parkedQueueId = (id: string): string => `startup-view-queue-${id}`;
 
 export const sampleSessionId = (id: string): string => `sample-session-${id}`;
 export const sampleProjectSessionId = (id: string): string =>
