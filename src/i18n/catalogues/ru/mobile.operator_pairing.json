@@ -12,7 +12,7 @@
 	"mobile.operator_pairing.filing": "Отправляем запрос на ваш компьютер…",
 	"mobile.operator_pairing.hydrating": "Проверка сопряжения этого телефона…",
 	"mobile.operator_pairing.unpaired_status": "Не сопряжён",
-	"mobile.operator_pairing.unsupported_status": "Сопряжение с аппаратным ключом недоступно",
+	"mobile.operator_pairing.unsupported_status": "Аппаратно защищённое сопряжение недоступно",
 	"mobile.operator_pairing.unsupported": "Это устройство не может создать аппаратно защищённый ключ сопряжения. Используйте поддерживаемый физический iPhone или устройство Android; веб-версия и симуляторы не поддерживаются.",
 	"mobile.operator_pairing.waiting_title": "Откройте Local Operator на компьютере",
 	"mobile.operator_pairing.sas_aria": "Код сопряжения {digits}",

@@ -43,7 +43,7 @@
 	"mobile.operator_pairing.error_code": "त्रुटि कोड: {code}",
 	"mobile.operator_pairing.network_error": "आपके कंप्यूटर से संपर्क नहीं हो सका। कनेक्शन जाँचें और दोबारा कोशिश करें।",
 	"mobile.operator_pairing.ready_status": "अनुरोध स्वीकृत करने के लिए तैयार",
-	"mobile.operator_pairing.ready_detail": "{name} हर अनुरोध की समीक्षा करने के बाद इस कंप्यूटर पर अनुरोध स्वीकृत कर सकता है।",
+	"mobile.operator_pairing.ready_detail": "{name} हर अनुरोध की आपकी समीक्षा के बाद इस कंप्यूटर पर अनुरोध स्वीकृत कर सकता है।",
 	"mobile.operator_pairing.authority_not_ready_status": "जोड़ सहेजा गया, लेकिन स्वीकृति का अधिकार तैयार नहीं है",
 	"mobile.operator_pairing.authority_detail": "आपके कंप्यूटर पर फ़ोन से स्वीकृतियाँ बंद हैं। कंप्यूटर पर Local Operator → सेटिंग → फ़ोन एक्सेस खोलें और उन्हें चालू करें, फिर “स्थिति जाँचें” चुनें।",
 	"mobile.operator_pairing.check_status": "स्थिति जाँचें",

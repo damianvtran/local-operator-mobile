@@ -1,0 +1,106 @@
+# Audit execution log — hi / mobile.operator_pairing (auditor session 5d299f4729eb, 2026-12-26)
+# All commands run in worktree /Users/damian/local-operator-mobile/.worktrees/operator-pairing-authority sequentially with NODE_OPTIONS=--max-old-space-size=1024
+
+audited_head=37812b179279a84dfde073c3f8d96ec62ffe5210
+en_sha256=c780c1aae3ebcf78eded1cad199ffe388e29045dd329227702020ce25581b5e1
+context_sha256=3631444bea1a29ca8072179deb0dbec81b10a2d39a8c2493a9f5c50e7e150df8
+target_sha256_before_auditor=70b2a8f1b4a1bafceb339f77ce269514c4b4c6b48f75fbd28b443011ab06fc83
+target_sha256_final=f147753711c9369f6c7227087e8712b2c2c707d194f95598253fbfe64c64a8e8
+record_json_sha256=7877c52b6398e912f0733e763ae93065f05c087d0dd052ad833eff03f4ca8418
+keys_audited=69 keys_order_exact=True placeholders_exact=True nfc=True bidi_controls=0 english_identical=0
+verdict=passed unresolved_blocker_major=0 fixed_by_auditor_keys=1
+
+===== final-verify-1-generate-check.log =====
+$ pnpm i18n:generate
+$ node scripts/i18n/generate.ts
+Wrote src/i18n/catalogue.gen.ts (2102 keys, 36 namespaces, argument types from en, es, fr, hi, ru, ur, vi, zh-CN)
+(node:68925) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/damian/local-operator-mobile/.worktrees/operator-pairing-authority/src/i18n/messages.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/damian/local-operator-mobile/.worktrees/operator-pairing-authority/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+i18n:generate exit=0
+$ pnpm i18n:check
+$ node scripts/i18n/generate.ts --check && node scripts/i18n/check-strings.ts
+src/i18n/catalogue.gen.ts is current (2102 keys, 36 namespaces, argument types from en, es, fr, hi, ru, ur, vi, zh-CN)
+(node:69134) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/damian/local-operator-mobile/.worktrees/operator-pairing-authority/src/i18n/messages.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/damian/local-operator-mobile/.worktrees/operator-pairing-authority/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+scanner sha256: base=7aef648038ef2cdbd3a952e987eb925be4e932bbb7a072ce06699fb56847e066 head=7aef648038ef2cdbd3a952e987eb925be4e932bbb7a072ce06699fb56847e066
+check-strings: 53 finding(s), all baselined; 0 new; verified historical debt vs 4178c5283d20
+(node:69163) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Users/damian/.local-operator/sessions/5d299f4729eb/scratchpad/i18n-base-XGc9PR/scripts/i18n/scan-strings.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Users/damian/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+i18n:check exit=0
+SUMMARY rc1=0 rc2=0
+
+===== final-verify-2-vitest-i18n.log =====
+$ ./node_modules/.bin/vitest run src/i18n --maxWorkers=1
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v5.0.2 /Users/damian/local-operator-mobile/.worktrees/operator-pairing-authority
+
+·······································································································································································································································································································································································
+
+ Test Files  12 passed (12)
+      Tests  359 passed (359)
+   Start at  00:34:51
+   Duration  15.26s (tests 54%, transform 33%, import 13%, worker 1%)
+
+  Transform  transforming modules took 3.93s · 33% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             on CI this only helps when the cache directory is persisted between runs
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+vitest src/i18n exit=0
+
+===== final-verify-3-typecheck.log =====
+$ pnpm typecheck
+$ tsc --noEmit && tsc --noEmit -p tsconfig.tools.json
+pnpm typecheck exit=0
+
+===== final-verify-4-vitest-pairing.log =====
+$ ./node_modules/.bin/vitest run src/features/operator-pairing --maxWorkers=1
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v5.0.2 /Users/damian/local-operator-mobile/.worktrees/operator-pairing-authority
+
+············································································
+
+ Test Files  12 passed (12)
+      Tests  76 passed (76)
+   Start at  00:38:08
+   Duration  8.14s (import 51%, transform 40%, tests 8%, worker 1%)
+
+     Import  66 modules were evaluated 125 times · 3.12s total, 51% of tracked time
+             ~1.47s faster with isolate: false — shared modules are evaluated once per worker instead of once per file
+             learn more: https://vitest.dev/guide/improving-performance#test-isolation
+
+vitest operator-pairing exit=0
+
+===== final-verify-5-vitest-composer-authority.log =====
+$ ./node_modules/.bin/vitest run src/features/session/use-composer-authority.test.ts --maxWorkers=1
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v5.0.2 /Users/damian/local-operator-mobile/.worktrees/operator-pairing-authority
+
+·
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  00:41:02
+   Duration  5.80s (transform 49%, import 38%, tests 13%)
+
+  Transform  transforming modules took 2.62s · 49% of tracked time, re-done on every run
+             persist transforms across runs with fsModuleCache: true
+             on CI this only helps when the cache directory is persisted between runs
+             learn more: https://vitest.dev/guide/improving-performance#caching-between-reruns
+
+vitest use-composer-authority exit=0

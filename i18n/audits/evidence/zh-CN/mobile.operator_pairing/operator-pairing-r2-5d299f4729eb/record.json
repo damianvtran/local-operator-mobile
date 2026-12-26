@@ -1,0 +1,931 @@
+{
+  "schema": 1,
+  "record_kind": "i18n-audit",
+  "audit_id": "operator-pairing-r2-5d299f4729eb",
+  "audit_date": "2026-12-26",
+  "round": 1,
+  "translator_round": 2,
+  "project": "local-operator-mobile",
+  "pull_request": "https://github.com/damianvtran/local-operator-mobile/pull/561",
+  "pull_request_number": 561,
+  "branch": "feat/native-operator-pairing",
+  "base_commit": "072284e080b254410d01bbbda780b17445dbce07",
+  "audited_head_commit": "37812b179279a84dfde073c3f8d96ec62ffe5210",
+  "remote_head_at_audit_start": "37812b179279a84dfde073c3f8d96ec62ffe5210",
+  "locale": "zh-CN",
+  "namespace": "mobile.operator_pairing",
+  "source_path": "src/i18n/catalogues/en/mobile.operator_pairing.json",
+  "context_path": "src/i18n/catalogues/en/mobile.operator_pairing.context.json",
+  "target_path": "src/i18n/catalogues/zh-CN/mobile.operator_pairing.json",
+  "source_sha256": "c780c1aae3ebcf78eded1cad199ffe388e29045dd329227702020ce25581b5e1",
+  "context_sha256": "3631444bea1a29ca8072179deb0dbec81b10a2d39a8c2493a9f5c50e7e150df8",
+  "target_sha256": "f799567ba76b8bd1625863c702e413914d0051dd024b831b11a3bb1879a99ba2",
+  "target_sha256_before_auditor_fixes": "8c7cf9f62ef9727fc5bb2eb1f9a8b03096f467c6ff59f00542a818f585a7eba8",
+  "key_count": 69,
+  "keys_audited": [
+    "mobile.operator_pairing.title",
+    "mobile.operator_pairing.settings_action",
+    "mobile.operator_pairing.pair_action",
+    "mobile.operator_pairing.intro",
+    "mobile.operator_pairing.default_name",
+    "mobile.operator_pairing.pair_phone",
+    "mobile.operator_pairing.checking",
+    "mobile.operator_pairing.unavailable_body",
+    "mobile.operator_pairing.computer_unsupported",
+    "mobile.operator_pairing.retry",
+    "mobile.operator_pairing.filing",
+    "mobile.operator_pairing.hydrating",
+    "mobile.operator_pairing.unpaired_status",
+    "mobile.operator_pairing.unsupported_status",
+    "mobile.operator_pairing.unsupported",
+    "mobile.operator_pairing.waiting_title",
+    "mobile.operator_pairing.sas_aria",
+    "mobile.operator_pairing.waiting_confirm_body",
+    "mobile.operator_pairing.waiting_code_body",
+    "mobile.operator_pairing.waiting_password",
+    "mobile.operator_pairing.waiting_expires",
+    "mobile.operator_pairing.waiting_not_seen",
+    "mobile.operator_pairing.signing",
+    "mobile.operator_pairing.failed_retryable",
+    "mobile.operator_pairing.cancel",
+    "mobile.operator_pairing.withdraw_in_progress",
+    "mobile.operator_pairing.withdraw_failed",
+    "mobile.operator_pairing.denied",
+    "mobile.operator_pairing.expired",
+    "mobile.operator_pairing.strikes_exhausted",
+    "mobile.operator_pairing.withdrawn",
+    "mobile.operator_pairing.busy_same",
+    "mobile.operator_pairing.busy_resume",
+    "mobile.operator_pairing.busy_cancel_earlier",
+    "mobile.operator_pairing.busy_other",
+    "mobile.operator_pairing.rate_limited",
+    "mobile.operator_pairing.rate_limited_later",
+    "mobile.operator_pairing.rate_limited_over",
+    "mobile.operator_pairing.revoked",
+    "mobile.operator_pairing.pair_again",
+    "mobile.operator_pairing.error_refused",
+    "mobile.operator_pairing.error_code",
+    "mobile.operator_pairing.network_error",
+    "mobile.operator_pairing.ready_status",
+    "mobile.operator_pairing.ready_detail",
+    "mobile.operator_pairing.authority_not_ready_status",
+    "mobile.operator_pairing.authority_detail",
+    "mobile.operator_pairing.check_status",
+    "mobile.operator_pairing.pending_pair_hint",
+    "mobile.operator_pairing.status_error",
+    "mobile.operator_pairing.key_error",
+    "mobile.operator_pairing.no_relay_error",
+    "mobile.operator_pairing.approval_not_ready",
+    "mobile.operator_pairing.approval_refused_signature",
+    "mobile.operator_pairing.device_unconfirmed",
+    "mobile.operator_pairing.ready_title",
+    "mobile.operator_pairing.ready_next_step",
+    "mobile.operator_pairing.back_to_request",
+    "mobile.operator_pairing.done",
+    "mobile.operator_pairing.authority_expired_detail",
+    "mobile.operator_pairing.authority_scope_detail",
+    "mobile.operator_pairing.authority_clock_detail",
+    "mobile.operator_pairing.approval_expired",
+    "mobile.operator_pairing.approval_scope",
+    "mobile.operator_pairing.approval_key_unavailable",
+    "mobile.operator_pairing.approval_authority_off",
+    "mobile.operator_pairing.approval_not_yet_valid",
+    "mobile.operator_pairing.approval_pending",
+    "mobile.operator_pairing.unavailable_waiting"
+  ],
+  "per_key_verdicts": {
+    "mobile.operator_pairing.title": {
+      "role": "heading",
+      "english": "Pair this phone",
+      "audited_value": "配对此手机",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "配对此手机"
+    },
+    "mobile.operator_pairing.settings_action": {
+      "role": "button",
+      "english": "Pair this phone",
+      "audited_value": "配对此手机",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "配对此手机"
+    },
+    "mobile.operator_pairing.pair_action": {
+      "role": "button",
+      "english": "Pair",
+      "audited_value": "配对",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "配对"
+    },
+    "mobile.operator_pairing.intro": {
+      "role": "help",
+      "english": "Once paired, this phone can approve actions on your computer. You’ll confirm it on your computer, which asks for its own password once. Computers that join this one later will trust it too.",
+      "audited_value": "配对后，此手机即可批准电脑上的操作。你需要在电脑上确认，电脑会要求输入一次它自己的密码。之后加入这台电脑的其他电脑也会信任此手机。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "配对后，此手机即可批准电脑上的操作。你需要在电脑上确认，电脑会要求输入一次它自己的密码。之后加入这台电脑的其他电脑也会信任此手机。"
+    },
+    "mobile.operator_pairing.default_name": {
+      "role": "meta",
+      "english": "This phone",
+      "audited_value": "此手机",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "此手机"
+    },
+    "mobile.operator_pairing.pair_phone": {
+      "role": "button",
+      "english": "Pair this phone",
+      "audited_value": "配对此手机",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "配对此手机"
+    },
+    "mobile.operator_pairing.checking": {
+      "role": "status",
+      "english": "Checking your computer…",
+      "audited_value": "正在检查你的电脑……",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "正在检查你的电脑……"
+    },
+    "mobile.operator_pairing.unavailable_body": {
+      "role": "help",
+      "english": "Phone approvals aren’t turned on for your computer yet. On your computer, open Local Operator → Settings → Phone access and turn on phone approvals.",
+      "audited_value": "你的电脑尚未开启手机审批。请在电脑上打开Local Operator → 设置 → 手机访问，并开启手机审批。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "你的电脑尚未开启手机审批。请在电脑上打开Local Operator → 设置 → 手机访问，并开启手机审批。"
+    },
+    "mobile.operator_pairing.computer_unsupported": {
+      "role": "help",
+      "english": "Local Operator on your computer is too old to pair phones from here. Update it on your computer, then try again.",
+      "audited_value": "你电脑上的Local Operator版本过旧，无法从这里配对手机。请先在电脑上更新，然后重试。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "你电脑上的Local Operator版本过旧，无法从这里配对手机。请先在电脑上更新，然后重试。"
+    },
+    "mobile.operator_pairing.retry": {
+      "role": "button",
+      "english": "Try again",
+      "audited_value": "重试",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "重试"
+    },
+    "mobile.operator_pairing.filing": {
+      "role": "status",
+      "english": "Sending the request to your computer…",
+      "audited_value": "正在向你的电脑发送请求……",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "正在向你的电脑发送请求……"
+    },
+    "mobile.operator_pairing.hydrating": {
+      "role": "status",
+      "english": "Checking this phone’s pairing…",
+      "audited_value": "正在检查此手机的配对……",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "正在检查此手机的配对……"
+    },
+    "mobile.operator_pairing.unpaired_status": {
+      "role": "status",
+      "english": "Not paired",
+      "audited_value": "未配对",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "未配对"
+    },
+    "mobile.operator_pairing.unsupported_status": {
+      "role": "status",
+      "english": "Hardware-backed pairing is unavailable",
+      "audited_value": "硬件支持的配对不可用",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "硬件支持的配对不可用"
+    },
+    "mobile.operator_pairing.unsupported": {
+      "role": "help",
+      "english": "This device cannot create a hardware-backed pairing key. Use a supported physical iPhone or Android device; web and simulators are not supported.",
+      "audited_value": "此设备无法创建硬件支持的配对密钥。请使用受支持的iPhone或Android实体设备；网页版和模拟器不受支持。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "此设备无法创建硬件支持的配对密钥。请使用受支持的iPhone或Android实体设备；网页版和模拟器不受支持。"
+    },
+    "mobile.operator_pairing.waiting_title": {
+      "role": "heading",
+      "english": "Open Local Operator on your computer",
+      "audited_value": "在电脑上打开Local Operator",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "在电脑上打开Local Operator"
+    },
+    "mobile.operator_pairing.sas_aria": {
+      "role": "meta",
+      "english": "Pairing code {digits}",
+      "audited_value": "配对代码 {digits}",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "配对代码 {digits}"
+    },
+    "mobile.operator_pairing.waiting_confirm_body": {
+      "role": "help",
+      "english": "Check that your computer shows the same code, then approve it there.",
+      "audited_value": "确认电脑上显示的是同一个代码，然后在电脑上批准。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "确认电脑上显示的是同一个代码，然后在电脑上批准。"
+    },
+    "mobile.operator_pairing.waiting_code_body": {
+      "role": "help",
+      "english": "Type this code on your computer when it asks.",
+      "audited_value": "电脑提示时，在电脑上输入此代码。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "电脑提示时，在电脑上输入此代码。"
+    },
+    "mobile.operator_pairing.waiting_password": {
+      "role": "help",
+      "english": "Your computer will then ask for its own password.",
+      "audited_value": "随后电脑会要求输入它自己的密码。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "随后电脑会要求输入它自己的密码。"
+    },
+    "mobile.operator_pairing.waiting_expires": {
+      "role": "meta",
+      "english": "Expires in {countdown}",
+      "audited_value": "{countdown}后过期",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "{countdown}后过期"
+    },
+    "mobile.operator_pairing.waiting_not_seen": {
+      "role": "help",
+      "english": "Don’t see it? Make sure Local Operator is open on your computer.",
+      "audited_value": "没看到？请确认电脑上的Local Operator已打开。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "没看到？请确认电脑上的Local Operator已打开。"
+    },
+    "mobile.operator_pairing.signing": {
+      "role": "status",
+      "english": "Your computer is confirming — enter your password there.",
+      "audited_value": "电脑正在确认——请在电脑上输入密码。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "电脑正在确认——请在电脑上输入密码。"
+    },
+    "mobile.operator_pairing.failed_retryable": {
+      "role": "status",
+      "english": "Confirmation was cancelled on your computer — try again there.",
+      "audited_value": "电脑上的确认已取消——请在电脑上重试。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "电脑上的确认已取消——请在电脑上重试。"
+    },
+    "mobile.operator_pairing.cancel": {
+      "role": "button",
+      "english": "Cancel",
+      "audited_value": "取消",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "取消"
+    },
+    "mobile.operator_pairing.withdraw_in_progress": {
+      "role": "status",
+      "english": "Your computer is already confirming. Finish or cancel it there.",
+      "audited_value": "电脑已在确认中。请在电脑上完成或取消。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "电脑已在确认中。请在电脑上完成或取消。"
+    },
+    "mobile.operator_pairing.withdraw_failed": {
+      "role": "status",
+      "english": "Couldn’t cancel the request. Try again.",
+      "audited_value": "无法取消请求。请重试。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "无法取消请求。请重试。"
+    },
+    "mobile.operator_pairing.denied": {
+      "role": "status",
+      "english": "Pairing was turned down on your computer. Nothing was approved.",
+      "audited_value": "配对已在电脑上被拒绝。没有批准任何内容。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "配对已在电脑上被拒绝。没有批准任何内容。"
+    },
+    "mobile.operator_pairing.expired": {
+      "role": "status",
+      "english": "Pairing timed out before it was approved on your computer.",
+      "audited_value": "配对在电脑上获批前已超时。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "配对在电脑上获批前已超时。"
+    },
+    "mobile.operator_pairing.strikes_exhausted": {
+      "role": "status",
+      "english": "The code was typed wrong three times on your computer. Pair again for a new code.",
+      "audited_value": "电脑上已三次输错代码。请重新配对以获取新代码。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "电脑上已三次输错代码。请重新配对以获取新代码。"
+    },
+    "mobile.operator_pairing.withdrawn": {
+      "role": "status",
+      "english": "Pairing cancelled.",
+      "audited_value": "配对已取消。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "配对已取消。"
+    },
+    "mobile.operator_pairing.busy_same": {
+      "role": "status",
+      "english": "This phone already asked to pair.",
+      "audited_value": "此手机已经发出过配对请求。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "此手机已经发出过配对请求。"
+    },
+    "mobile.operator_pairing.busy_resume": {
+      "role": "button",
+      "english": "Continue that request",
+      "audited_value": "继续该请求",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "继续该请求"
+    },
+    "mobile.operator_pairing.busy_cancel_earlier": {
+      "role": "button",
+      "english": "Cancel the earlier request",
+      "audited_value": "取消之前的请求",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "取消之前的请求"
+    },
+    "mobile.operator_pairing.busy_other": {
+      "role": "help",
+      "english": "Another phone is already asking to pair with your computer. If it isn’t yours, deny it on your computer, then try again.",
+      "audited_value": "另一部手机已在请求与你的电脑配对。如果那不是你的手机，请在电脑上拒绝，然后重试。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "另一部手机已在请求与你的电脑配对。如果那不是你的手机，请在电脑上拒绝，然后重试。"
+    },
+    "mobile.operator_pairing.rate_limited": {
+      "role": "status",
+      "english": "Too many pairing requests. Try again in {countdown}.",
+      "audited_value": "配对请求过多。请在{countdown}后重试。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "配对请求过多。请在{countdown}后重试。"
+    },
+    "mobile.operator_pairing.rate_limited_later": {
+      "role": "status",
+      "english": "Too many pairing requests. Wait a little, then try again.",
+      "audited_value": "配对请求过多。请稍等片刻再试。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "配对请求过多。请稍等片刻再试。"
+    },
+    "mobile.operator_pairing.rate_limited_over": {
+      "role": "status",
+      "english": "You can try again now.",
+      "audited_value": "现在可以重试了。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "现在可以重试了。"
+    },
+    "mobile.operator_pairing.revoked": {
+      "role": "status",
+      "english": "This phone was removed from your computer. Ask again to pair it.",
+      "audited_value": "此手机已从你的电脑中移除。请重新申请配对。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "此手机已从你的电脑中移除。请重新申请配对。"
+    },
+    "mobile.operator_pairing.pair_again": {
+      "role": "button",
+      "english": "Pair again",
+      "audited_value": "重新配对",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "重新配对"
+    },
+    "mobile.operator_pairing.error_refused": {
+      "role": "status",
+      "english": "Your computer couldn’t start pairing. Try again, or update Local Operator on your computer.",
+      "audited_value": "你的电脑无法开始配对。请重试，或在电脑上更新Local Operator。",
+      "changed_by_translator_r2": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "你的电脑无法开始配对。请重试，或在电脑上更新Local Operator。"
+    },
+    "mobile.operator_pairing.error_code": {
+      "role": "meta",
+      "english": "Error code: {code}",
+      "audited_value": "错误代码：{code}",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "错误代码：{code}"
+    },
+    "mobile.operator_pairing.network_error": {
+      "role": "status",
+      "english": "Couldn’t reach your computer. Check the connection and try again.",
+      "audited_value": "无法连接你的电脑。请检查网络连接后重试。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "无法连接你的电脑。请检查网络连接后重试。"
+    },
+    "mobile.operator_pairing.ready_status": {
+      "role": "status",
+      "english": "Ready to approve requests",
+      "audited_value": "可以批准请求",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "可以批准请求"
+    },
+    "mobile.operator_pairing.ready_detail": {
+      "role": "help",
+      "english": "{name} can approve requests on this computer after you review each request.",
+      "audited_value": "{name}可在你逐条审核后批准此电脑上的请求。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "{name}可在你逐条审核后批准此电脑上的请求。"
+    },
+    "mobile.operator_pairing.authority_not_ready_status": {
+      "role": "status",
+      "english": "Pairing saved, but approval authority is not ready",
+      "audited_value": "配对已保存，但审批权限尚未就绪",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "配对已保存，但审批权限尚未就绪"
+    },
+    "mobile.operator_pairing.authority_detail": {
+      "role": "help",
+      "english": "Phone approvals are turned off on your computer. On your computer, open Local Operator → Settings → Phone access and turn them on, then select Check status.",
+      "audited_value": "你的电脑已关闭手机审批。请在电脑上打开Local Operator → 设置 → 手机访问并开启手机审批，然后选择“检查状态”。",
+      "changed_by_translator_r2": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "你的电脑已关闭手机审批。请在电脑上打开Local Operator → 设置 → 手机访问并开启手机审批，然后选择“检查状态”。"
+    },
+    "mobile.operator_pairing.check_status": {
+      "role": "button",
+      "english": "Check status",
+      "audited_value": "检查状态",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "检查状态"
+    },
+    "mobile.operator_pairing.pending_pair_hint": {
+      "role": "help",
+      "english": "Pair this phone, then return and tap Approve again. Nothing has been approved yet.",
+      "audited_value": "请配对此手机，然后返回并再点一次“批准”。目前尚未批准任何内容。",
+      "changed_by_translator_r2": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "请配对此手机，然后返回并再点一次“批准”。目前尚未批准任何内容。"
+    },
+    "mobile.operator_pairing.status_error": {
+      "role": "status",
+      "english": "Couldn’t check pairing status. Try again.",
+      "audited_value": "无法检查配对状态。请重试。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "无法检查配对状态。请重试。"
+    },
+    "mobile.operator_pairing.key_error": {
+      "role": "status",
+      "english": "This phone’s pairing key is unavailable or does not match the saved pairing. Claim a new code to pair again.",
+      "audited_value": "此手机的配对密钥不可用，或与已保存的配对不匹配。请申请新代码以重新配对。",
+      "changed_by_translator_r2": true,
+      "changed_by_auditor": true,
+      "result": "passed",
+      "value_before_auditor": "此手机的配对密钥不可用，或与已保存的配对不匹配。请认领新代码重新配对。"
+    },
+    "mobile.operator_pairing.no_relay_error": {
+      "role": "status",
+      "english": "Connect to a computer before pairing this phone.",
+      "audited_value": "请先连接电脑，再配对此手机。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "请先连接电脑，再配对此手机。"
+    },
+    "mobile.operator_pairing.approval_not_ready": {
+      "role": "help",
+      "english": "This phone isn’t ready to approve requests on your computer yet.",
+      "audited_value": "此手机尚未准备好在你的电脑上批准请求。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "此手机尚未准备好在你的电脑上批准请求。"
+    },
+    "mobile.operator_pairing.approval_refused_signature": {
+      "role": "help",
+      "english": "Your computer refused this phone’s approval. If the phone was removed there, pair it again.",
+      "audited_value": "你的电脑拒绝了此手机的批准。如果此手机已在电脑上被移除，请重新配对。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "你的电脑拒绝了此手机的批准。如果此手机已在电脑上被移除，请重新配对。"
+    },
+    "mobile.operator_pairing.device_unconfirmed": {
+      "role": "status",
+      "english": "This phone is paired, but your computer hasn’t confirmed it yet. Confirm this phone in Local Operator on that computer; pairing again won’t help.",
+      "audited_value": "此手机已配对，但你的电脑尚未确认。请在那台电脑上的Local Operator中确认此手机；重新配对无济于事。",
+      "changed_by_translator_r2": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "此手机已配对，但你的电脑尚未确认。请在那台电脑上的Local Operator中确认此手机；重新配对无济于事。"
+    },
+    "mobile.operator_pairing.ready_title": {
+      "role": "heading",
+      "english": "This phone is paired",
+      "audited_value": "此手机已配对",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "此手机已配对"
+    },
+    "mobile.operator_pairing.ready_next_step": {
+      "role": "help",
+      "english": "Nothing has been approved yet. Go back and tap Approve on your request again.",
+      "audited_value": "目前尚未批准任何内容。请返回该请求并再点一次“批准”。",
+      "changed_by_translator_r2": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "目前尚未批准任何内容。请返回该请求并再点一次“批准”。"
+    },
+    "mobile.operator_pairing.back_to_request": {
+      "role": "button",
+      "english": "Back to the request",
+      "audited_value": "返回请求",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "返回请求"
+    },
+    "mobile.operator_pairing.done": {
+      "role": "button",
+      "english": "Done",
+      "audited_value": "完成",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "完成"
+    },
+    "mobile.operator_pairing.authority_expired_detail": {
+      "role": "help",
+      "english": "This phone’s pairing has expired. Pair again so your computer can issue a new certificate for the same key, then confirm it there.",
+      "audited_value": "此手机的配对已过期。请重新配对，让电脑为同一密钥签发新证书，然后在电脑上确认。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "此手机的配对已过期。请重新配对，让电脑为同一密钥签发新证书，然后在电脑上确认。"
+    },
+    "mobile.operator_pairing.authority_scope_detail": {
+      "role": "help",
+      "english": "This phone’s saved certificate doesn’t allow approving requests. Pair again to ask your computer for a certificate with approval permission.",
+      "audited_value": "此手机保存的证书不允许批准请求。请重新配对，向电脑申请带有批准权限的证书。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "此手机保存的证书不允许批准请求。请重新配对，向电脑申请带有批准权限的证书。"
+    },
+    "mobile.operator_pairing.authority_clock_detail": {
+      "role": "help",
+      "english": "This phone’s clock is behind your computer’s clock, so its pairing isn’t valid yet. Check this phone’s date and time, then select Check status.",
+      "audited_value": "此手机的时钟落后于电脑的时钟，因此配对尚未生效。请检查此手机的日期和时间，然后选择“检查状态”。",
+      "changed_by_translator_r2": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "此手机的时钟落后于电脑的时钟，因此配对尚未生效。请检查此手机的日期和时间，然后选择“检查状态”。"
+    },
+    "mobile.operator_pairing.approval_expired": {
+      "role": "help",
+      "english": "This phone’s pairing has expired. Pair again, then tap Approve again.",
+      "audited_value": "此手机的配对已过期。请重新配对，然后再点一次“批准”。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "此手机的配对已过期。请重新配对，然后再点一次“批准”。"
+    },
+    "mobile.operator_pairing.approval_scope": {
+      "role": "help",
+      "english": "This phone’s certificate doesn’t allow approvals. Pair again to update its permissions, then tap Approve again.",
+      "audited_value": "此手机的证书不允许批准。请重新配对以更新权限，然后再点一次“批准”。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "此手机的证书不允许批准。请重新配对以更新权限，然后再点一次“批准”。"
+    },
+    "mobile.operator_pairing.approval_key_unavailable": {
+      "role": "help",
+      "english": "This phone’s pairing key is unavailable or doesn’t match its pairing. Pair again, then tap Approve again.",
+      "audited_value": "此手机的配对密钥不可用或与配对不匹配。请重新配对，然后再点一次“批准”。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "此手机的配对密钥不可用或与配对不匹配。请重新配对，然后再点一次“批准”。"
+    },
+    "mobile.operator_pairing.approval_authority_off": {
+      "role": "help",
+      "english": "Phone approvals are turned off on your computer. Open Local Operator → Settings → Phone access there and turn them on, then tap Approve again.",
+      "audited_value": "你的电脑已关闭手机审批。请在电脑上打开Local Operator → 设置 → 手机访问并开启手机审批，然后再点一次“批准”。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "你的电脑已关闭手机审批。请在电脑上打开Local Operator → 设置 → 手机访问并开启手机审批，然后再点一次“批准”。"
+    },
+    "mobile.operator_pairing.approval_not_yet_valid": {
+      "role": "help",
+      "english": "This phone’s clock is behind your computer’s clock. Check this phone’s date and time, then tap Approve again.",
+      "audited_value": "此手机的时钟落后于电脑的时钟。请检查此手机的日期和时间，然后再点一次“批准”。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "此手机的时钟落后于电脑的时钟。请检查此手机的日期和时间，然后再点一次“批准”。"
+    },
+    "mobile.operator_pairing.approval_pending": {
+      "role": "help",
+      "english": "Pairing on this phone isn’t confirmed yet. Finish confirming it on your computer, then tap Approve again.",
+      "audited_value": "此手机的配对尚未确认。请在电脑上完成确认，然后再点一次“批准”。",
+      "changed_by_translator_r2": false,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "此手机的配对尚未确认。请在电脑上完成确认，然后再点一次“批准”。"
+    },
+    "mobile.operator_pairing.unavailable_waiting": {
+      "role": "status",
+      "english": "This screen will continue on its own once they’re on.",
+      "audited_value": "开启后，此页面会自动继续。",
+      "changed_by_translator_r2": true,
+      "changed_by_auditor": false,
+      "result": "passed",
+      "value_before_auditor": "开启后，此页面会自动继续。"
+    }
+  },
+  "translator_receipt": "i18n/receipts/operator-pairing-r2-translator-zh-CN-b04d8ee277ef.json",
+  "translator_receipt_sha256": "6321886f17543dd6840d8fda193441bb1cd2e41e2260c605d52c7deb6681401b",
+  "translator_receipt_preserved_unchanged": true,
+  "translator_receipt_note": "Mobile repo convention keeps translator receipts immutable with status 'translated-awaiting-independent-audit' and receipt_kind 'translation-only; independent audit pending' (verified across prior audits: attention-sections, guard M1, bridge-card-reread). This auditor never edited the translator receipt or its translator block; independent audit results live here and in a separate i18n/receipts/operator-pairing-r2-auditor-*.json receipt.",
+  "translator": {
+    "agent": "i18n-translator (lopdev translation pass; mobile.operator_pairing round 2)",
+    "session": "b04d8ee277ef",
+    "model": "openrouter/moonshotai/kimi-k3.2-flash",
+    "fallback": "none",
+    "receipt_date": "2026-12-26"
+  },
+  "auditor": {
+    "role": "i18n-auditor",
+    "agent": "i18n-auditor (lopdev; independent mobile.operator_pairing audit, PR #561)",
+    "session": "5d299f4729eb",
+    "delegating_manager_session": "9d4c3ad7110d",
+    "model": "openrouter/moonshotai/kimi-k3.2-flash",
+    "actual_model_source": "Running session model header (Model: openrouter/moonshotai/kimi-k3.2-flash)",
+    "date": "2026-12-26",
+    "fallback": "none",
+    "fallback_used": false,
+    "independent_from_translator": true,
+    "independent_from_translator_session": true,
+    "translation_method": "Independent reasoning only; no machine translation or back-translation service called"
+  },
+  "style_inputs": {
+    "repository": "local-operator",
+    "revision": "788df16d3a18232561bb21fe6e6c164b6aa1d034",
+    "live_core_head_verified": "788df16d3a18232561bb21fe6e6c164b6aa1d034",
+    "glossary_sha256": "5de3929198c3f603ce14bf75fb992c0f5c7a1952c440b496386977f8c636fcc7",
+    "style_sha256": "6d9b370681d5d7fa19659240c4286a0617b303c44965b5804f4a763a2df17b52",
+    "glossary_path": "local-operator/i18n/glossary.md",
+    "style_guide_path": "local-operator/i18n/style-guides/zh-CN.md",
+    "mobile_style_doc": "docs/i18n.md and AGENTS.md 'Internationalization: mandatory policy' (mobile worktree)"
+  },
+  "input_hashes": {
+    "en": {
+      "path": "src/i18n/catalogues/en/mobile.operator_pairing.json",
+      "sha256": "c780c1aae3ebcf78eded1cad199ffe388e29045dd329227702020ce25581b5e1"
+    },
+    "context": {
+      "path": "src/i18n/catalogues/en/mobile.operator_pairing.context.json",
+      "sha256": "3631444bea1a29ca8072179deb0dbec81b10a2d39a8c2493a9f5c50e7e150df8"
+    },
+    "target_final": {
+      "path": "src/i18n/catalogues/zh-CN/mobile.operator_pairing.json",
+      "sha256": "f799567ba76b8bd1625863c702e413914d0051dd024b831b11a3bb1879a99ba2"
+    },
+    "target_before_auditor": {
+      "path": "37812b179279a84dfde073c3f8d96ec62ffe5210:src/i18n/catalogues/zh-CN/mobile.operator_pairing.json",
+      "sha256": "8c7cf9f62ef9727fc5bb2eb1f9a8b03096f467c6ff59f00542a818f585a7eba8"
+    },
+    "translator_receipt": {
+      "path": "i18n/receipts/operator-pairing-r2-translator-zh-CN-b04d8ee277ef.json",
+      "sha256": "6321886f17543dd6840d8fda193441bb1cd2e41e2260c605d52c7deb6681401b"
+    },
+    "glossary": {
+      "path": "local-operator/i18n/glossary.md",
+      "sha256": "5de3929198c3f603ce14bf75fb992c0f5c7a1952c440b496386977f8c636fcc7"
+    },
+    "style_guide": {
+      "path": "local-operator/i18n/style-guides/zh-CN.md",
+      "sha256": "6d9b370681d5d7fa19659240c4286a0617b303c44965b5804f4a763a2df17b52"
+    }
+  },
+  "checks": {
+    "key_parity_and_order": "69/69 exact keys in exact en order (0 missing, 0 extra, 0 reordered)",
+    "placeholder_sets": "Exact per key against en ({digits}, {countdown}, {code}, {name}); 0 mismatches; 0 stray braces",
+    "icu_and_markup": "Source uses simple {placeholder} tokens only (no ICU plural/select arms or markup tags); none introduced",
+    "non_empty_and_whitespace": "0 empty/whitespace-only values, 0 leading/trailing spaces, 0 double spaces",
+    "utf8_nfc": "Pass — all 69 values valid UTF-8 and NFC-normalized (unicodedata.normalize('NFC', v) == v)",
+    "english_identical": "0 values identical to en in this namespace (catalogues.test.ts IDENTICAL_BY_DESIGN_JUDGED untouched and passing)",
+    "bidi_controls": "0 bidi control characters in all values (including ur). Derived shipped-ur convention: across all ur/*.json only 4 own_tunnel keys carry LRI/PDI around http(s):// schemes (10 LRI/PDI chars total) and 0 keys carry LRM/RLM; bidi-controls.test.ts enforces this boundary.",
+    "ur_rtl_and_paths": "n/a (LTR locale); no bidi controls present",
+    "settings_label": {
+      "shipped_mobile_key": "mobile.settings.screen_title",
+      "brief_referred_to": "mobile.settings.title (does not exist in mobile.settings.json; derived actual key is mobile.settings.screen_title)",
+      "en": "Settings",
+      "locale_label": "设置",
+      "segment_in_all_three_paths": true,
+      "paths_verified": [
+        "你的电脑尚未开启手机审批。请在电脑上打开Local Operator → 设置 → 手机访问，并开启手机审批。",
+        "你的电脑已关闭手机审批。请在电脑上打开Local Operator → 设置 → 手机访问并开启手机审批，然后选择“检查状态”。",
+        "你的电脑已关闭手机审批。请在电脑上打开Local Operator → 设置 → 手机访问并开启手机审批，然后再点一次“批准”。"
+      ]
+    },
+    "phone_access_label": {
+      "mobile_standalone_key_exists": false,
+      "derivation": "Derived: no standalone 'Phone access' row key exists in mobile src/i18n/catalogues/<locale>/mobile.settings.json or any other mobile en file. Mobile's shipped 'Phone access' label appears inside mobile.refusal.tunnel_gone.body, mobile.refusal.how_to.body and mobile.computers.setup.open_settings ('... Settings → Radient account → Phone access'). Its Phone access segment is byte-identical to desktop local-operator-ui ui.providers.phone.heading (rendered by PhoneAccessBlock in Settings radient-account-section.tsx and provider-detail.tsx) and to core wire.operator_setup.tui.approvals_report_not_set_up ('Turn on phone approvals in Settings → Phone access' — the exact authority_ready / phone-approvals remedy, see local_operator/session/runtime/serving.py:13300 and tui/app.py:33197). By contrast wire.phone_access.title belongs to settings_io.py Section('phone_access') whose description is 'How this computer keeps its Radient tunnel for the phone app working' (tunnel reconnect section).",
+      "chosen_label": "手机访问",
+      "ui_providers_phone_heading": "手机访问",
+      "wire_phone_access_title_not_used_for_label": "手机访问",
+      "consistent_across_all_three_path_keys": true
+    },
+    "approve_and_deny_ground_truth": {
+      "card_buttons_source": "src/features/session/components/pending-card.tsx lines 457 and 466 render label=\"Approve\" and label=\"Deny\" (pre-existing baselined literals in scripts/i18n/strings-baseline.json, outside mobile.operator_pairing and not modified)",
+      "failure_trigger": "use-composer.ts calls planApprovalFailure only when approved === true; Deny failures never use this namespace's failure copy and never disable Deny",
+      "approve_label_used_in_copy": "批准",
+      "approve_label_cross_checks": "Matches core audited browser.site_approval.option_approve / relay.chrome.session.tray.approve and mobile.team_bridge.crossing.approve_send verb",
+      "nothing_approved_yet_preserved": "pending_pair_hint and ready_next_step both explicitly state nothing has been approved yet and instruct returning to the request and tapping Approve again"
+    },
+    "not_ready_plan_mapping": {
+      "source": "src/features/operator-pairing/approval.ts NOT_READY_PLAN (lines 91-128) and planApprovalFailure (132-148); pair-screen.tsx AuthorityNotReadyStep (386-432)",
+      "card_pairRemedy_false_keys": {
+        "approval_authority_off": "authority — phone approvals off on computer; names Local Operator → Settings → Phone access path and Approve; no re-pair instruction (verified)",
+        "approval_not_yet_valid": "not-yet-valid — phone clock behind computer; check phone date/time then Approve; no re-pair instruction (verified)",
+        "approval_pending": "pending — pairing awaits computer confirmation; finish confirming on computer then Approve; no re-pair instruction (verified)",
+        "device_unconfirmed": "operator_device_unconfirmed (403) — explicitly says pairing again won't help ('won't help' preserved in all 7), confirm in Local Operator on that computer; pairRemedy false so no Pair button/hint"
+      },
+      "card_pairRemedy_true_keys": {
+        "approval_expired": "expired — pairing expired, pair again then tap Approve again; Pair button (pair_action) and Approve button both shown (verified both named)",
+        "approval_scope": "scope — certificate lacks approvals, pair again to update permissions then tap Approve again; Pair + Approve both shown (verified)",
+        "approval_key_unavailable": "key-mismatch / key-unavailable — pairing key unavailable or mismatch, pair again then tap Approve again; Pair + Approve both shown (verified)",
+        "approval_not_ready": "incomplete / certificate — phone not ready to approve yet; non-redundant pending_pair_hint and pair_action Pair button sit directly below (verified non-redundant)",
+        "revoked": "operator_device_revoked — removed from computer, ask again to pair; pairRemedy true so pending_pair_hint + Pair button sit below",
+        "approval_refused_signature": "operator_authority_required — computer refused approval; if removed pair again; SAME_AS_CORE relay.pairing.refused_signature in all 7"
+      },
+      "pair_screen_buttons": "AuthorityNotReadyStep shows pair_again button for expired/scope (and non-authority/non-not-yet-valid) and always Check status; hides pair_again for authority and not-yet-valid. authority_expired_detail and authority_scope_detail name re-pairing (never claim Check status alone fixes expiry/scope); authority_detail and authority_clock_detail never suggest re-pairing and cross-reference exact check_status label"
+    },
+    "check_status_label_cross_reference": {
+      "check_status_value": "检查状态",
+      "matches_inside_authority_detail": true,
+      "matches_inside_authority_clock_detail": true
+    },
+    "core_relay_pairing_cross_check": {
+      "en_identical_keys_checked": 42,
+      "byte_identical_to_core_audited_value": 41,
+      "divergences_from_core_on_identical_en": [
+        {
+          "key": "mobile.operator_pairing.error_refused",
+          "mobile_value": "你的电脑无法开始配对。请重试，或在电脑上更新Local Operator。",
+          "core_relay_pairing_values": [
+            "你的电脑无法开始配对。请重试，或在电脑上更新 Local Operator。"
+          ],
+          "justification": "zh-CN.md mandates no space between Chinese and Latin runs ('No space inserted between Chinese text and Latin/digit runs'); R2 removed space in 更新Local Operator. Mobile shipped zh-CN corpus favors unspaced CJK-Latin boundaries (151 unspaced vs 55 spaced). Verified correct."
+        }
+      ],
+      "sidecar_explicit_core_match_keys_verified": {
+        "unavailable_waiting": true,
+        "approval_refused_signature": true
+      }
+    },
+    "local_operator_brand": "Product name 'Local Operator' preserved verbatim in Latin wherever present (no translation/transliteration of brand)",
+    "repo_validator_and_tests": "All run sequentially on final edited values with NODE_OPTIONS=--max-old-space-size=1024: pnpm i18n:generate exit 0; pnpm i18n:check exit 0 (0 new strings, all 53 findings baselined); vitest run src/i18n --maxWorkers=1 exit 0 (12 files, 359 tests passed, catalogues.test.ts & bidi-controls.test.ts included); pnpm typecheck exit 0 (tsc --noEmit && tsc --noEmit -p tsconfig.tools.json); vitest run src/features/operator-pairing --maxWorkers=1 exit 0 (12 files, 76 tests passed); vitest run src/features/session/use-composer-authority.test.ts --maxWorkers=1 exit 0 (1 file, 1 test passed). No test files or snapshots were edited.",
+    "ledger_command": "Not applicable in local-operator-mobile: mobile has no i18n audit ledger CLI (core scripts/i18n/ledger.py targets core local_operator/i18n/ledger.json only). Audit recorded in mobile's i18n/audits/evidence/<locale>/mobile.operator_pairing/<bundle>/ and separate i18n/receipts/*-auditor-*.json files."
+  },
+  "findings": [
+    {
+      "id": "zh-CN-F1",
+      "severity": "MINOR",
+      "key": "mobile.operator_pairing.key_error",
+      "current": "此手机的配对密钥不可用，或与已保存的配对不匹配。请认领新代码重新配对。",
+      "replacement": "此手机的配对密钥不可用，或与已保存的配对不匹配。请申请新代码以重新配对。",
+      "why": "MINOR terminology and phrasing: '认领' is used in shipped mobile zh-CN for alert ownership claiming (mobile.team_bridge.alert.unclaimed / taken_by / resolved_unclaimed), whereas pairing recovery requests a fresh code from the computer (retry() on key_error clears pending state and calls start(), which claims a new code server-side). All six other locales render 'request a new code' (es Solicita, fr Demandez, hi माँगें, ru Запросите, ur طلب کریں, vi yêu cầu). '请申请新代码以重新配对。' uses 申请 (already used in zh-CN revoked '请重新申请配对'), adds 以 connector for readability, keeps 请 once at directive-clause head, and keeps the 。 full stop.",
+      "disposition": "fixed",
+      "fixed_by": "i18n-auditor (this independent pass; verified by mechanical checks and repo tests after fix)"
+    }
+  ],
+  "counts": {
+    "keys_reviewed": 69,
+    "passed_unchanged_by_auditor": 68,
+    "fixed_by_auditor_and_passed": 1,
+    "total_passed": 69,
+    "blocker_found": 0,
+    "major_found": 0,
+    "minor_found": 1,
+    "nit_found": 0,
+    "unresolved_blocker_major": 0,
+    "unresolved_minor": 0
+  },
+  "current_report_verdict": {
+    "status": "passed",
+    "unresolved_blocker_major_count": 0,
+    "finding_ids": [
+      "zh-CN-F1"
+    ],
+    "scope": "All 69 keys of mobile.operator_pairing audited independently in this locale against frozen en source, context sidecar, call sites, glossary and style guide.",
+    "note": "PASS after auditor fixes (1 keys changed by auditor, all verified post-fix). Zero unresolved BLOCKER/MAJOR."
+  },
+  "verification": [
+    {
+      "command": "pnpm i18n:generate && pnpm i18n:check",
+      "env": "NODE_OPTIONS=--max-old-space-size=1024 (sequential, one process at a time)",
+      "exit_code": 0,
+      "result": "pnpm i18n:generate exit 0; pnpm i18n:check exit 0 (catalogue.gen.ts current, 2102 keys, 36 namespaces; check-strings: 53 finding(s), all baselined; 0 new)"
+    },
+    {
+      "command": "./node_modules/.bin/vitest run src/i18n --maxWorkers=1",
+      "env": "NODE_OPTIONS=--max-old-space-size=1024 (sequential, one process at a time)",
+      "exit_code": 0,
+      "result": "exit 0 — Test Files 12 passed (12), Tests 359 passed (359)"
+    },
+    {
+      "command": "pnpm typecheck",
+      "env": "NODE_OPTIONS=--max-old-space-size=1024 (sequential, one process at a time)",
+      "exit_code": 0,
+      "result": "exit 0 — tsc --noEmit && tsc --noEmit -p tsconfig.tools.json"
+    },
+    {
+      "command": "./node_modules/.bin/vitest run src/features/operator-pairing --maxWorkers=1",
+      "env": "NODE_OPTIONS=--max-old-space-size=1024 (sequential, one process at a time)",
+      "exit_code": 0,
+      "result": "exit 0 — Test Files 12 passed (12), Tests 76 passed (76)"
+    },
+    {
+      "command": "./node_modules/.bin/vitest run src/features/session/use-composer-authority.test.ts --maxWorkers=1",
+      "env": "NODE_OPTIONS=--max-old-space-size=1024 (sequential, one process at a time)",
+      "exit_code": 0,
+      "result": "exit 0 — Test Files 1 passed (1), Tests 1 passed (1)"
+    }
+  ],
+  "limitations": "Independent LLM language audit by reasoning only (no MT service). Rendered visual fit at smallest supported phone width, Nastaliq shaping pixels and native-speaker certification are separate design/QA lanes and are not claimed here. pending-card.tsx Approve/Deny literals are pre-existing baselined strings outside this namespace."
+}

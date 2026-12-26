@@ -49,7 +49,7 @@
 	"mobile.operator_pairing.check_status": "检查状态",
 	"mobile.operator_pairing.pending_pair_hint": "请配对此手机，然后返回并再点一次“批准”。目前尚未批准任何内容。",
 	"mobile.operator_pairing.status_error": "无法检查配对状态。请重试。",
-	"mobile.operator_pairing.key_error": "此手机的配对密钥不可用，或与已保存的配对不匹配。请认领新代码重新配对。",
+	"mobile.operator_pairing.key_error": "此手机的配对密钥不可用，或与已保存的配对不匹配。请申请新代码以重新配对。",
 	"mobile.operator_pairing.no_relay_error": "请先连接电脑，再配对此手机。",
 	"mobile.operator_pairing.approval_not_ready": "此手机尚未准备好在你的电脑上批准请求。",
 	"mobile.operator_pairing.approval_refused_signature": "你的电脑拒绝了此手机的批准。如果此手机已在电脑上被移除，请重新配对。",
