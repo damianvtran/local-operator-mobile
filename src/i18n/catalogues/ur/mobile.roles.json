@@ -1,0 +1,15 @@
+{
+	"mobile.roles.aida": "Aida",
+	"mobile.roles.architect": "آرکیٹیکٹ",
+	"mobile.roles.coder": "کوڈر",
+	"mobile.roles.copy_reviewer": "متن ریویور",
+	"mobile.roles.designer": "ڈیزائنر",
+	"mobile.roles.librarian": "لائبریرین",
+	"mobile.roles.manager": "منتظم",
+	"mobile.roles.qa_tester": "ٹیسٹر QA",
+	"mobile.roles.reviewer": "ریویور",
+	"mobile.roles.scout": "محقق",
+	"mobile.roles.task": "ٹاسک",
+	"mobile.roles.tui_designer": "ڈیزائنر TUI",
+	"mobile.roles.ux_reviewer": "ریویور UX"
+}
