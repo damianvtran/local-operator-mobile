@@ -66,6 +66,13 @@ import {
 } from "@/features/home/home-pickers";
 import { homeRecoveryKind } from "@/features/home/home-recovery";
 import { homeRunSettings } from "@/features/home/home-run-settings";
+import {
+	activeHomeSessionHeaderFacts,
+	type HomeHeaderFacts,
+	type HomeHeaderFactsUpdate,
+	homeSessionHeaderTitled,
+	reduceHomeSessionHeaderFacts,
+} from "@/features/home/home-session-header";
 import { HomeRecovery, HomeSplash } from "@/features/home/home-splash";
 import {
 	type CatalogueDefault,
@@ -101,6 +108,7 @@ import { createAttachLatch } from "@/features/session/attach-latch";
 import type { AttachSource, PasteVia } from "@/features/session/attach-rule";
 import { Composer } from "@/features/session/components/composer";
 import { useLiveTeamPicker } from "@/features/session/components/live-team-picker";
+import { SessionHealthControl } from "@/features/session/components/session-health";
 import type { ComposerControls } from "@/features/session/composer";
 import {
 	attachFailureLine,
@@ -108,6 +116,8 @@ import {
 	pasteNothingLine,
 } from "@/features/session/composer";
 import { runSettingsSummary } from "@/features/session/composer-controls";
+import type { HealthInput } from "@/features/session/health";
+import { headerSubtitle } from "@/features/session/health-copy";
 import type { LiveTeamOwner } from "@/features/session/live-team";
 import { OUTBOX_POLICY } from "@/features/session/outbox";
 import { heldTimer } from "@/features/session/resume-hold";
@@ -144,7 +154,8 @@ import { Screen } from "@/ui/components/screen";
 import { Sheet } from "@/ui/components/sheet";
 import { useComposedDir } from "@/ui/direction";
 import { DrawerSwipeClaim } from "@/ui/drawer-swipe-claim";
-import { TOUCH_FLOOR, useLayout } from "@/ui/layout";
+import { TOUCH_FLOOR, useCompactChrome, useLayout } from "@/ui/layout";
+import { headerStacks } from "@/ui/size-class";
 import { useTextScale } from "@/ui/text-scale-provider";
 import { cx } from "@/ui/variants";
 
@@ -252,6 +263,7 @@ export default function Home({
 	const focused = useIsFocused();
 	const layout = useLayout();
 	const split = layout.split;
+	const compactChrome = useCompactChrome();
 	const composedDir = useComposedDir();
 
 	const {
@@ -315,6 +327,9 @@ export default function Home({
 	const [picker, setPicker] = useState<"folder" | "identity" | null>(null);
 	const [queueOpen, setQueueOpen] = useState(false);
 	const [running, setRunning] = useState(false);
+	const [headerFacts, setHeaderFacts] = useState<HomeHeaderFacts | null>(null);
+	const [headerHealthSheetOpen, setHeaderHealthSheetOpen] = useState(false);
+	const headerHealthControlRef = useRef<View | null>(null);
 	const [models, setModels] = useState<ModelEntry[]>([]);
 	/** `GET /api/models` → `default`: what a start naming no model runs here.
 	 *  `undefined` until a read answers, and for an older computer that never
@@ -430,6 +445,42 @@ export default function Home({
 	/* The start record still owns the startup/echo copy. The adopted More row
 	 * reads the live owner's team instead; neither path edits the other. */
 	const adopted = startup.snapshot.sessionId !== null;
+	/* Named adopted sessions borrow the resumed conversation's header using
+	 *  `StartupTranscript`'s ONE runtime (never a second `useSessionRuntime` here,
+	 *  which would open a second history window and SSE stream). Facts are fenced
+	 *  by `sessionId` AND `computerId` (`tunnelId`) in BOTH the reducer and this
+	 *  render's selector, so New chat / computer switch / adoption end revert to
+	 *  `HeaderComputerChip` synchronously, before any cleanup effect runs. */
+	const headerScope = {
+		sessionId: startup.snapshot.sessionId,
+		computerId: tunnelId,
+	};
+	/* Latest scope behind a ref so `onHeaderFacts` keeps ONE identity for the
+	 *  life of Home (child effects never re-run on callback churn) while still
+	 *  fencing against the current session and computer. */
+	const headerScopeRef = useRef(headerScope);
+	headerScopeRef.current = headerScope;
+	const onHeaderFacts = useCallback((update: HomeHeaderFactsUpdate) => {
+		setHeaderFacts((prev) =>
+			reduceHomeSessionHeaderFacts(prev, update, headerScopeRef.current),
+		);
+	}, []);
+	const activeHeaderFacts = activeHomeSessionHeaderFacts(
+		headerFacts,
+		headerScope,
+	);
+	const titledHeader = homeSessionHeaderTitled(activeHeaderFacts, split);
+	/* Never leave the health sheet flagged open across a title revert or session
+	 *  change, or a later named chat would mount with the previous sheet open.
+	 *  Render-time scope reset (React's derived-state pattern) clears the flag
+	 *  in the SAME commit that changes scope, before `SessionHealthControl`
+	 *  could ever mount with `sheetOpen` true from the previous chat. */
+	const headerSheetScopeKey = `${titledHeader}:${startup.snapshot.sessionId}:${tunnelId}`;
+	const [sheetScopeKey, setSheetScopeKey] = useState(headerSheetScopeKey);
+	if (sheetScopeKey !== headerSheetScopeKey) {
+		setSheetScopeKey(headerSheetScopeKey);
+		setHeaderHealthSheetOpen(false);
+	}
 	const [teamOwner, setTeamOwner] = useState<LiveTeamOwner | null>(null);
 	const identity = target.resolve(startup.snapshot.selection, adopted);
 	/* Held by VALUE: `resolve` builds a fresh object each render, and this is a
@@ -1301,6 +1352,8 @@ export default function Home({
 						sessionId={startup.snapshot.sessionId}
 						onStreaming={setRunning}
 						onLiveTeam={setTeamOwner}
+						onHeaderFacts={onHeaderFacts}
+						headerComputerId={tunnelId}
 						echoes={echoes}
 						onWitness={witnessStartup}
 						onPutBack={putBackStartup}
@@ -1614,46 +1667,100 @@ export default function Home({
 		</ReadableColumn>
 	);
 
+	const headerCompact = titledHeader && compactChrome;
+	const headerStacked =
+		titledHeader &&
+		!headerCompact &&
+		headerStacks(effectiveScale, viewport.width);
+	/* `SessionHealthControl` reads only `projection.degraded` for its sheet copy
+	 *  (`healthDetailKey`); a memoised `HealthInput` built from the primitive flag
+	 *  keeps its prop reference stable without shipping `projection` to Home. */
+	const headerHealthProjection = useMemo<HealthInput | null>(
+		() =>
+			activeHeaderFacts === null
+				? null
+				: { degraded: activeHeaderFacts.degraded },
+		[activeHeaderFacts],
+	);
+	/* Resolved during render (Home already re-renders on `language`), so the
+	 *  subtitle never caches a previous locale's words. */
+	const headerStatusLine =
+		activeHeaderFacts === null || activeHeaderFacts.health === null
+			? undefined
+			: headerSubtitle({
+					health: activeHeaderFacts.health,
+					/* `running` is `StartupTranscript`'s `onStreaming(runtime.streaming)`.
+					 *  In `useSessionRuntime` `streaming` IS `!hydrated && turnRunning` —
+					 *  the exact `runtime.streaming` (`[id].tsx:2354`) the resumed header
+					 *  passes as `working` — so reusing Home's existing channel matches
+					 *  the resumed header and adds no second streaming report channel. */
+					working: running,
+					waiting: activeHeaderFacts.waiting,
+				});
+
 	return (
 		<>
 			<Screen
 				testID={newSession ? SCREEN.newSession : SCREEN.home}
 				scroll={false}
-				headerDensity="home"
+				/* Pre-name and split keep Home's own `px-2 gap-1` chip row unchanged;
+				 *  once named, omitting `headerDensity` gives the session screen's
+				 *  `px-4 gap-2` row (and compact `min-h-12` short-landscape row) so a
+				 *  named Home header and a resumed session header share geometry. */
+				headerDensity={titledHeader ? undefined : "home"}
+				title={
+					titledHeader && activeHeaderFacts !== null
+						? activeHeaderFacts.title
+						: undefined
+				}
+				compact={titledHeader && headerCompact}
+				stackedActionsBeside={titledHeader}
 				/* The cap comes off only when the split is real — the list pane then
 				 *  owns its own width and the measure belongs to the composer column
 				 *  (the old list screen's rule, kept: a cap on the whole screen squeezed
 				 *  a tablet into a phone layout stretched). */
 				capColumn={!split}
 				headerLeading={split ? undefined : <WorkspaceDrawerButton />}
+				titleNode={
+					titledHeader && activeHeaderFacts !== null ? (
+						<SessionHealthControl
+							health={activeHeaderFacts.health}
+							projection={headerHealthProjection}
+							title={activeHeaderFacts.title}
+							compact={headerCompact}
+							stacked={headerStacked}
+							subtitle={headerStatusLine}
+							sheetOpen={headerHealthSheetOpen}
+							onSheetOpenChange={setHeaderHealthSheetOpen}
+							controlRef={headerHealthControlRef}
+						/>
+					) : undefined
+				}
 				headerAction={
 					<View
-						/* `ms-2` (`HEADER_SELECTOR_LEAD_PT`): clear leading room between
-						 *  the ☰ and its count and the selector (operator, TestFlight 578:
-						 *  "there needs to be a bit more padding to the left of the device
-						 *  selector dropdown"). Only beside the ☰ — in the split there is
-						 *  no ☰ and the row's own inset already leads. */
-						className={cx(
-							"min-w-0 flex-1 flex-row items-center gap-1",
-							!split && "ms-2",
-							/* With no chip to fill the row (split, D12) the bell keeps
-							 *  its trailing edge instead of sliding to the leading one. */
-							split && "justify-end",
-						)}
+						className={
+							titledHeader
+								? /* Titled: shrink-wrap the bell so it never competes with the
+									 *  title's `min-w-0 flex-1` for header width. */
+									"flex-row items-center"
+								: /* `ms-2` (`HEADER_SELECTOR_LEAD_PT`): clear leading room
+									 *  between the ☰ and the selector (TestFlight 578). */ cx(
+										"min-w-0 flex-1 flex-row items-center gap-1",
+										!split && "ms-2",
+										/* With no chip to fill the row (split, D12) the bell keeps
+										 *  its trailing edge instead of sliding to the leading one. */
+										split && "justify-end",
+									)
+						}
 					>
-						{/* The computer this will run on, and the switcher's primary entry
-						 *  point. It takes ALL the width the ☰ and the bell leave — about
-						 *  281 pt on a 393 pt phone — so "Mac – Local Operator" reads whole
-						 *  (record §2.4: it read "M… Operator" beside the mark, the badge
-						 *  and the gear). The bell still yields its pill at large text
-						 *  (D24), so nothing overflows the 320 pt row. */}
 						{/* ONE SWITCHER PER SCREEN (visual audit D12). In the split
 						 *  layout the conversations pane is always on screen and its
 						 *  footer already carries the computer switcher, so this chip
 						 *  was the same control a second time, stretched across both
-						 *  panes. The phone keeps it: there the pane is behind the ☰
-						 *  and this is the only switcher in view. */}
-						{split ? null : (
+						 *  panes. The unnamed phone keeps it; once the adopted session
+						 *  is named the header shows the conversation instead and
+						 *  computer switching stays in the ☰ drawer's DrawerComputerRow. */}
+						{titledHeader || split ? null : (
 							<HeaderComputerChip
 								testID={CONTROL.computersButton}
 								/* THE BRAND MARK rides INSIDE the chip as its leading glyph

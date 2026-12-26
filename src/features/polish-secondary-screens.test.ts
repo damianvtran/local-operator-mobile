@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { homeSessionHeaderTitled } from "@/features/home/home-session-header";
 
 /**
  * Source pins for the 2026-11 secondary-screen polish (visual audit D11, D12,
@@ -257,9 +258,13 @@ describe("D12: one computer switcher on tablet", () => {
 	const home = flat(read("home/home.tsx"));
 
 	it("hides the header chip in the split layout, where the pane has the switcher", () => {
+		/* The chip yields on a split (D12) AND once an adopted session is named on
+		 *  the phone (the named conversation replaces the device chip, while the
+		 *  switcher stays in the drawer's footer). Never in a split, even named. */
 		expect(home).toContain(
-			"{split ? null : ( <HeaderComputerChip testID={CONTROL.computersButton}",
+			"{titledHeader || split ? null : ( <HeaderComputerChip testID={CONTROL.computersButton}",
 		);
+		expect(home).toContain("list={pane}");
 		// The pane (always mounted in split) still carries the one switcher.
 		expect(read("sessions/conversations-pane.tsx")).toContain(
 			"<DrawerComputerRow",
@@ -268,5 +273,41 @@ describe("D12: one computer switcher on tablet", () => {
 
 	it("keeps the bell on the trailing edge once the chip is gone", () => {
 		expect(home).toContain('split && "justify-end",');
+		// The bell is still painted after the chip slot in the header row.
+		const chip = home.indexOf(
+			"<HeaderComputerChip testID={CONTROL.computersButton}",
+		);
+		expect(chip).toBeGreaterThan(0);
+		expect(home.indexOf("testID={CONTROL.homeNotifications}")).toBeGreaterThan(
+			chip,
+		);
+	});
+
+	it("never shows the session title header in split, and only for a named non-split session", () => {
+		expect(home).toContain(
+			"const titledHeader = homeSessionHeaderTitled(activeHeaderFacts, split);",
+		);
+		expect(home).toContain(
+			"title={ titledHeader && activeHeaderFacts !== null ? activeHeaderFacts.title : undefined }",
+		);
+		const titledStart = home.indexOf("titleNode={");
+		expect(titledStart).toBeGreaterThan(0);
+		expect(home.slice(titledStart, titledStart + 200)).toContain(
+			"titledHeader && activeHeaderFacts !== null ? ( <SessionHealthControl",
+		);
+		const named = {
+			sessionId: "s1",
+			computerId: "c1",
+			title: "Named chat",
+			health: "live" as const,
+			waiting: false,
+			degraded: false,
+		};
+		expect(homeSessionHeaderTitled(named, true)).toBe(false);
+		expect(homeSessionHeaderTitled(named, false)).toBe(true);
+		expect(homeSessionHeaderTitled(null, false)).toBe(false);
+		expect(homeSessionHeaderTitled({ ...named, title: "  " }, false)).toBe(
+			false,
+		);
 	});
 });

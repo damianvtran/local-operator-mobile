@@ -29,6 +29,8 @@ const CHIP = readFileSync(
  *  Hoisted, as the kit's own modules do, so a callback does not re-compile it
  *  (biome `useTopLevelRegex`). */
 const _COUNT_ONLY_GATE = /inboxCount !== null && inboxCount > 0 \?/;
+const HEADER_COMPUTER_CHIP =
+	/<HeaderComputerChip\s+testID=\{CONTROL\.computersButton\}/;
 
 /** The offset of a control's declared id, or a failure that names it. */
 const atId = (id: string): number => {
@@ -55,9 +57,7 @@ describe("the home header at large text", () => {
 		/* Since M2b the slot holds `HeaderComputerChip`, so the floor is asserted
 		 *  on the chip's own Pressable — slicing home.tsx from the testID would now
 		 *  run into the BELL's markup and pass on the bell's floor. */
-		expect(SOURCE).toMatch(
-			/<HeaderComputerChip\s+testID=\{CONTROL\.computersButton\}/,
-		);
+		expect(SOURCE).toMatch(HEADER_COMPUTER_CHIP);
 		const from = CHIP.indexOf("export function HeaderComputerChip");
 		const switcher = CHIP.slice(from, CHIP.indexOf("<Text", from));
 		expect(switcher).toContain("min-w-0 flex-1");
@@ -88,7 +88,12 @@ describe("the home header at large text", () => {
 		expect(bell).toContain("waiting={inboxCount !== null && inboxCount > 0}");
 		expect(bell).not.toContain("<Badge");
 		expect(SOURCE).toContain("viewport.width >= 360 && effectiveScale < 1.5");
-		expect(SOURCE).toContain('headerDensity="home"');
+		/* D24's `home` density (`px-2 gap-1`) still governs the untitled chip row;
+		 *  once an adopted session is named, Home omits `headerDensity` so the
+		 *  title row uses the session header's density (`px-4 gap-2`). */
+		expect(SOURCE).toContain(
+			'headerDensity={titledHeader ? undefined : "home"}',
+		);
 	});
 });
 
