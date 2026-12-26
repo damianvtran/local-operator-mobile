@@ -33,6 +33,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 	useConnectionState: (select: (value: object) => unknown) =>
 		select({ phase: "live", computers: [], tunnelId: null }),
 	connectionStore: { getState: () => ({ revision: seam.revision }) },
+	useLocaleFrame: () => null,
 }));
 vi.mock("@/state/ui-store", () => ({
 	useUiStore: (select: (value: object) => unknown) =>

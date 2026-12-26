@@ -138,6 +138,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 		host.connection();
 		return false;
 	},
+	useLocaleFrame: () => null,
 }));
 vi.mock("@/features/sessions/top-level-navigation", () => ({
 	useOpenTopLevel: host.forbidden,

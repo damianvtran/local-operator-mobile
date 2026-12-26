@@ -1,0 +1,6 @@
+{
+	"mobile.past.search_label": "지난 세션 검색",
+	"mobile.past.empty_headline": "아직 지난 대화가 없어요.",
+	"mobile.past.empty_next": "끝낸 대화가 여기에 표시되고, 원하는 대화를 이어갈 수 있어요.",
+	"mobile.past.no_matches_next": "검색은 제목뿐 아니라 대화 내용도 살펴봐요. 더 짧은 단어로 검색하면 찾을 수 있어요."
+}

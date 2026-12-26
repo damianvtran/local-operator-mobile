@@ -58,6 +58,7 @@ import Animated, {
 	withTiming,
 } from "react-native-reanimated";
 import type { PromptImage, SkillEntry } from "@/contracts";
+import { useLocaleFrame } from "@/features/auth/connection-provider";
 import { useClipboardImageOffer } from "@/features/session/attach-clipboard";
 import { createAttachmentSheetHandoff } from "@/features/session/attach-handoff";
 import { attachLocksWhilePicking } from "@/features/session/attach-latch";
@@ -829,6 +830,9 @@ export const Composer = ({
 	placeholder,
 	hasDictatedText,
 }: ComposerProps) => {
+	/* t() reads the live catalogue but does not subscribe: the locale frame
+	 * re-renders the composer's labels and placeholders on a language frame. */
+	useLocaleFrame();
 	const textOnly = mediaUnavailable || replyMode !== undefined;
 	const restingPlaceholder = placeholder ?? composerCopy().placeholder;
 	const feedback = composerFeedback({ ended, error, retainedMessage });

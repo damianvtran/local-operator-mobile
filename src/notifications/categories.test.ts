@@ -157,9 +157,20 @@ describe("notificationCategorySpecs", () => {
 			en: ENGLISH_MESSAGES,
 			...LOCALISED_MESSAGES,
 		} as Record<string, Record<string, string>>;
-		expect(Object.keys(catalogues).sort()).toEqual(
-			["en", "es", "fr", "hi", "ru", "ur", "vi", "zh-CN"].sort(),
-		);
+		expect(Object.keys(catalogues).sort()).toEqual([
+			"ar",
+			"en",
+			"es",
+			"fr",
+			"hi",
+			"ko",
+			"pt",
+			"ru",
+			"uk",
+			"ur",
+			"vi",
+			"zh-CN",
+		]);
 		for (const [locale, messages] of Object.entries(catalogues)) {
 			for (const key of KEYS) {
 				const text = messages[key];

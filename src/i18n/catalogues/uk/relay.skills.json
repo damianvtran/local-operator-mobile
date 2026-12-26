@@ -1,0 +1,6 @@
+{
+	"relay.skills.tray.label": "Навички",
+	"relay.skills.tray.hidden": "прихована",
+	"relay.skills.skipped": "Надіслано без {names} — {count, plural, one {ця навичка не має} few {ці навички не мають} many {ці навички не мають} other {ці навички не мають}} вмісту для долучення.",
+	"relay.skills.too_large": "Ці навички завеликі, щоб надсилати їх разом. Вилучіть одну навичку й надішліть ще раз."
+}

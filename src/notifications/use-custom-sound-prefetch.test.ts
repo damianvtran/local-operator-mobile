@@ -49,6 +49,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 			return seam.unsubscribe;
 		},
 	},
+	useLocaleFrame: () => null,
 }));
 vi.mock("./install-id", () => ({
 	readInstallRecord: async () => ({

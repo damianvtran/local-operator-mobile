@@ -130,6 +130,8 @@ export default function Settings() {
 	 * the old language on screen until a remount. The value is unused on purpose —
 	 * the subscription IS the fix (`useLocaleFrame`, connection-provider.tsx). */
 	useLocaleFrame();
+	/* Composed lines that lead with a Latin token state the page's base (D1). */
+	const composedDir = useComposedDir();
 	const computers = useConnectionState((state) => state.computers);
 	const route = useConnectionState((state) => state.route);
 	const tunnelId = useConnectionState((state) => state.tunnelId);
@@ -761,7 +763,7 @@ export default function Settings() {
 						label={t("mobile.settings.about.version")}
 						value={version}
 					/>
-					<Text className="text-body-sm text-ink-dim">
+					<Text {...composedDir} className="text-body-sm text-ink-dim">
 						{t("mobile.settings.about.blurb")}
 					</Text>
 					<View className="items-start">

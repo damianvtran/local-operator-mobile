@@ -19,6 +19,7 @@ vi.mock("@/notifications/notification-preferences", () => ({
 vi.mock("@/features/auth/connection-provider", () => ({
 	listStore: { getState: () => ({ sessionsById: new Map() }) },
 	useListState: () => 0,
+	useLocaleFrame: () => null,
 }));
 
 import {

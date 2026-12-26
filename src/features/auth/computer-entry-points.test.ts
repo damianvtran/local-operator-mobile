@@ -184,6 +184,7 @@ vi.mock("@/features/auth/connection-provider", async () => {
 			discovering: false,
 			signInState: { kind: "idle" },
 		}),
+		useLocaleFrame: () => null,
 	};
 });
 

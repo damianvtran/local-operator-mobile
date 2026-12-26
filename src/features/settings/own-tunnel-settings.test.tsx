@@ -20,6 +20,7 @@ vi.mock("@/features/auth/connection-provider", () => ({
 	useConnection: () => ({
 		savedTunnel: { baseUrl: host.baseUrl, password: null },
 	}),
+	useLocaleFrame: () => null,
 }));
 vi.mock("@/features/auth/tunnel-test", () => ({ runTunnelTest: vi.fn() }));
 vi.mock("@/ui/components/alert", () => ({ Alert: () => null }));

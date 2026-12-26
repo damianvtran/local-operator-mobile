@@ -73,6 +73,69 @@ describe("sentences that start with a Latin token state the page's base", () => 
 	});
 });
 
+/* Wave 1 design review on PR #569 (D1): four `ar` strings lead with a Latin
+ * token (`Local Operator`, `Team Bridge`, `macOS`) or a placeholder whose
+ * argument is Latin (`<amount>`). On `<Text>` without `dir`, react-native-web's
+ * `dir="auto"` resolves an LTR base from that first strong Latin letter, so the
+ * Arabic sentence sits on the wrong edge and reorders under an LTR base. */
+describe("Arabic sentences that start with a Latin token state the page's base", () => {
+	it("the Arabic strings really lead with Latin content inside Arabic copy (the premise)", () => {
+		const blurb = renderFor("mobile.settings.about.blurb", {}, "ar");
+		const title = renderFor("mobile.team_bridge.default_on.title", {}, "ar");
+		const installNote = renderFor(
+			"mobile.computers.own_tunnel.install_note",
+			{},
+			"ar",
+		);
+		for (const value of [blurb, title, installNote]) {
+			expect(value).toMatch(STARTS_LATIN);
+			expect(value).toMatch(HAS_ARABIC_SCRIPT);
+		}
+		/* `<` itself is a neutral bidi character (not matched by STARTS_LATIN), but
+		 * UAX#9 first-strong skips it and lands on the Latin `a` of `<amount>`, so
+		 * `dir="auto"` would still pick LTR without `composedDir`. */
+		const amountNote = renderFor(
+			"mobile.computers.setup.amount_note",
+			{ amount: "<amount>", command: "lop tunnel create" },
+			"ar",
+		);
+		expect(amountNote).toContain("<amount>");
+		expect(amountNote).toMatch(HAS_ARABIC_SCRIPT);
+	});
+
+	it("all four Arabic leading-Latin Text surfaces spread composedDir and keep commands LTR", () => {
+		const settings = read("../../features/settings/settings.tsx");
+		expect(settings).toContain("const composedDir = useComposedDir();");
+		expect(
+			textOpeningBefore(settings, '{t("mobile.settings.about.blurb")}'),
+		).toContain("{...composedDir}");
+
+		const notice = read("../../features/team-bridge/default-on-notice.tsx");
+		expect(notice).toContain("const composedDir = useComposedDir();");
+		expect(
+			textOpeningBefore(
+				notice,
+				'{copy("mobile.team_bridge.default_on.title")}',
+			),
+		).toContain("{...composedDir}");
+
+		const setup = read("../../features/auth/setup-computer.tsx");
+		expect(setup).toContain("const composedDir = useComposedDir();");
+		expect(
+			textOpeningBefore(setup, '{t("mobile.computers.setup.amount_note"'),
+		).toContain("{...composedDir}");
+
+		const commandBlock = read("../../ui/components/command-block.tsx");
+		expect(commandBlock).toContain("const composedDir = useComposedDir();");
+		/* `{note}` (unique JSX child expression) rather than `{note}</Text>`:
+		 * Biome formats the Text child onto its own line. */
+		expect(textOpeningBefore(commandBlock, "{note}")).toContain(
+			"{...composedDir}",
+		);
+		expect(commandBlock).toContain("style={LTR_TEXT}");
+	});
+});
+
 /* On-device slice (audit ondev-ur-5a0f53, A-ur-1/R-ur-1): the remote row's
  * device line composes the Urdu frame with a reader-chosen name, usually Latin
  * (`Studio Mac پر`). The shipped ur value is `{device} پر` (audit

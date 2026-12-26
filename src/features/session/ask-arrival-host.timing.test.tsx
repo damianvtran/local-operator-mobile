@@ -55,6 +55,7 @@ vi.mock("@/features/auth/connection-provider", async () => {
 		useListState: (selector: (state: unknown) => unknown) =>
 			use(listStore, selector as never),
 		useConnection: () => ({ relay: () => null, streamHealth: probe.health }),
+		useLocaleFrame: () => null,
 	};
 });
 vi.mock("@/features/session/ask-watch-live", async () => {

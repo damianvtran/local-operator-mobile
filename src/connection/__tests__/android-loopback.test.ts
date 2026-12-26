@@ -15,7 +15,9 @@ vi.mock("expo-web-browser", () => ({
 }));
 
 import {
+	directionFor,
 	resetLocaleSource,
+	SHIPPED_LOCALES,
 	SUPPORTED_LOCALES,
 	setLocaleSource,
 	t,
@@ -46,7 +48,12 @@ describe("Android native callback adapter", () => {
 					received: t("mobile.oauth.received"),
 					returnLabel: t("mobile.oauth.return"),
 					invalid: t("mobile.oauth.invalid"),
-					direction: locale === "ur" ? "rtl" : "ltr",
+					/* Active catalogue direction: an unshipped supported tag (e.g.
+					 * `ar` while pending) renders English and stays `ltr`; once a
+					 * locale ships, its own `directionFor` answer applies. */
+					direction: (SHIPPED_LOCALES as readonly string[]).includes(locale)
+						? directionFor(locale)
+						: "ltr",
 				},
 				600,
 			);

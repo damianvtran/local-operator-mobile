@@ -33,7 +33,20 @@ const ID_SHAPE = /^(tunnel-copy|command)-[a-z0-9]+(-[a-z0-9]+)*$/;
 const COMMAND_BLOCK_TAG = /<CommandBlock\b[^>]*>/gs;
 const ID_PROP = /\bid="([a-z0-9-]+)"/;
 
-const LOCALES = ["en", "fr", "es", "zh-CN", "ru", "vi", "ur", "hi"] as const;
+const LOCALES = [
+	"ar",
+	"en",
+	"es",
+	"fr",
+	"hi",
+	"ko",
+	"pt",
+	"ru",
+	"uk",
+	"ur",
+	"vi",
+	"zh-CN",
+] as const;
 
 /** The three blocks the Radient set-up screen shows (`setup-computer.tsx`). */
 const SETUP_IDS = ["terminal", "tui", "attach"] as const;

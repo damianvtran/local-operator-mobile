@@ -259,8 +259,21 @@ describe("Settings › Diagnostics shows `reason: <code>`, monospace and copyabl
 		expect(settings).toContain("text-mono-sm text-ink-dim");
 		expect(settings).toContain("selectable={selectable}");
 	});
-	it("keys the label in all 8 locales; the code itself is never a catalogue value", () => {
-		for (const locale of ["en", "es", "fr", "hi", "ru", "ur", "vi", "zh-CN"]) {
+	it("keys the label in all 12 locales; the code itself is never a catalogue value", () => {
+		for (const locale of [
+			"ar",
+			"en",
+			"es",
+			"fr",
+			"hi",
+			"ko",
+			"pt",
+			"ru",
+			"uk",
+			"ur",
+			"vi",
+			"zh-CN",
+		]) {
 			const catalogue = JSON.parse(
 				source(`i18n/catalogues/${locale}/mobile.settings.json`),
 			) as Record<string, string>;

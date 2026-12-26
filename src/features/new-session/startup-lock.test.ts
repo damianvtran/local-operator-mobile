@@ -34,6 +34,7 @@ vi.mock("@/connection/startup-authorization", () => ({
 }));
 vi.mock("@/features/auth/connection-provider", () => ({
 	useConnection: () => ({ relay: () => client }),
+	useLocaleFrame: () => null,
 }));
 vi.mock("@/features/session/draft-recovery", () => ({
 	getDraftRecoveryRevision: () => 1,
