@@ -23,6 +23,11 @@
  * `[Worklets] Tried to synchronously call a Remote Function` on device.
  */
 
+import type {
+	cancelAnimation as reanimatedCancelAnimation,
+	SharedValue,
+} from "react-native-reanimated";
+
 import { rideOffset } from "@/features/session/keyboard-motion";
 
 /**
@@ -134,7 +139,15 @@ type SharedFlag = { value: boolean };
  * - Coarse React `keyboardShown` is notified through `runOnJS` ONLY when
  *   `overlap > 0` flips boolean — at most twice per show/hide, never per frame.
  * - `closingSV` freezes both lift and body height once closing starts, so an
- *   exit is pure transform/opacity with zero layout changes.
+ *   exit is pure transform/opacity with zero layout changes. ALL four handlers
+ *   bail out at the very top while `closingSV.value` is true (closed or exiting):
+ *   `Sheet` stays mounted with `visible={false}` on every route, so keyboard
+ *   frames aimed at other inputs still reach these worklets and must not touch
+ *   flags, lift, `cancelAnimation` or `runOnJS`.
+ * - `cancelAnimation` is typed as Reanimated's own worklet signature and called
+ *   directly (never wrapped in a plain arrow, which is a Remote Function on the
+ *   UI runtime). The `SharedValue` cast is type-only and erased at compile time;
+ *   Node tests pass plain `{ value }` objects that lack `SharedValue`'s methods.
  */
 export const sheetKeyboardMotionHandlers = (deps: {
 	overlapSV: SharedNumber;
@@ -153,7 +166,7 @@ export const sheetKeyboardMotionHandlers = (deps: {
 	chromeSV: SharedNumber;
 	/** Non-keyboard resting body height for the current Medium/Large size. */
 	restingBodyHeightSV: SharedNumber;
-	cancelAnimation: (value: SharedNumber) => void;
+	cancelAnimation: typeof reanimatedCancelAnimation;
 	runOnJS: <A extends unknown[]>(
 		fn: (...args: A) => void,
 	) => (...args: A) => void;
@@ -181,9 +194,10 @@ export const sheetKeyboardMotionHandlers = (deps: {
 	return {
 		onStart: (_event: { height: number }) => {
 			"worklet";
+			if (closingSV.value) return;
 			interactiveSV.value = false;
 			motionActiveSV.value = true;
-			cancelAnimation(overlapSV);
+			cancelAnimation(overlapSV as unknown as SharedValue<number>);
 		},
 		onMove: (event: { height: number }) => {
 			"worklet";
@@ -208,12 +222,12 @@ export const sheetKeyboardMotionHandlers = (deps: {
 		},
 		onInteractive: (event: { height: number }) => {
 			"worklet";
+			if (closingSV.value) return;
 			if (!interactiveSV.value) {
 				interactiveSV.value = true;
 				motionActiveSV.value = true;
-				cancelAnimation(overlapSV);
+				cancelAnimation(overlapSV as unknown as SharedValue<number>);
 			}
-			if (closingSV.value) return;
 			const next = rideOffset(event.height);
 			overlapSV.value = next;
 			if (keyboardUp.value !== next > 0) {
@@ -234,9 +248,9 @@ export const sheetKeyboardMotionHandlers = (deps: {
 		},
 		onEnd: (event: { height: number }) => {
 			"worklet";
+			if (closingSV.value) return;
 			interactiveSV.value = false;
 			motionActiveSV.value = false;
-			if (closingSV.value) return;
 			const next = rideOffset(event.height);
 			overlapSV.value = next;
 			if (keyboardUp.value !== next > 0) {

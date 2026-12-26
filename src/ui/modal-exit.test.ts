@@ -443,3 +443,208 @@ describe("useModalExit onHidden", () => {
 		expect(SHEET).toContain("visible={shown}");
 	});
 });
+
+/**
+ * WHY `reset()` must never run inside `finish()`: `Sheet`'s `reset` writes
+ * `drop.setValue(0)` on a native-driver `Animated.Value`, which updates the
+ * mounted native view IMMEDIATELY. While `exiting` is still `true` in the
+ * committed tree (`<Modal visible={visible || exiting}>` is still `true`), that
+ * pops the sheet card back on screen at its resting position for the frames
+ * before React commits `exiting=false` — the drawer "flicker back on screen".
+ *
+ * So `reset()` must run only in a passive effect AFTER the commit that hands
+ * `<Modal>` `visible=false` (`exiting === false`), before `onHidden`, and never
+ * when a reopen meant `<Modal>` was never hidden.
+ */
+describe("useModalExit post-hide reset ordering", () => {
+	let dom: DomShim | null = null;
+	let root: ReturnType<typeof createRoot> | null = null;
+	let events: string[] = [];
+	let values: boolean[] = [];
+	let resets = 0;
+	let done: (() => void) | null = null;
+	const opened: ModalHandle[] = [];
+
+	const Probe = ({
+		visible,
+		reduceMotion = false,
+		skip = false,
+	}: {
+		visible: boolean;
+		reduceMotion?: boolean;
+		skip?: boolean;
+	}) => {
+		const value = useModalExit({
+			visible,
+			reduceMotion,
+			skip,
+			durationMs: 150,
+			animateOut: (finish) => {
+				done = finish;
+			},
+			reset: () => {
+				events.push("reset");
+				resets += 1;
+			},
+			onHidden: () => {
+				events.push("onHidden");
+			},
+		});
+		values.push(value);
+		events.push(`render:${String(value)}`);
+		return null;
+	};
+	const show = (props: {
+		visible: boolean;
+		reduceMotion?: boolean;
+		skip?: boolean;
+	}) => act(async () => root?.render(createElement(Probe, props)));
+	const last = () => values[values.length - 1];
+	const countOf = (event: string) => events.filter((e) => e === event).length;
+	const clearEvents = () => {
+		events.length = 0;
+		resets = 0;
+	};
+
+	/* `lastIndexOf("render:false")`: a close render's render-phase state
+	 * adjustment re-invokes Probe once with the previous `closeState` before
+	 * committing `exiting=true`, which also pushes an uncommitted `"render:false"`.
+	 * The render that actually released `<Modal>` is the LAST `"render:false"`
+	 * after the final `"render:true"`. */
+	const expectResetAfterModalHide = () => {
+		expect(last()).toBe(false);
+		const releaseIdx = events.lastIndexOf("render:false");
+		const resetIdx = events.indexOf("reset");
+		expect(releaseIdx).toBeGreaterThan(-1);
+		expect(releaseIdx).toBeGreaterThan(events.lastIndexOf("render:true"));
+		expect(resetIdx).toBeGreaterThan(releaseIdx);
+		expect(events.slice(resetIdx)).not.toContain("render:true");
+		expect(events.indexOf("onHidden")).toBeGreaterThan(resetIdx);
+		expect(countOf("reset")).toBe(1);
+		expect(resets).toBe(1);
+		expect(countOf("onHidden")).toBe(1);
+	};
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		dom = installDomShim();
+		root = createRoot(dom.container as Element);
+		events = [];
+		values = [];
+		resets = 0;
+		done = null;
+	});
+	afterEach(async () => {
+		await act(async () => root?.unmount());
+		root = null;
+		dom?.dispose();
+		dom = null;
+		for (const handle of opened.splice(0)) closeModal(handle);
+		vi.useRealTimers();
+	});
+
+	it("on animation done(): resets after the Modal-hiding commit, before onHidden, exactly once", async () => {
+		await show({ visible: true });
+		clearEvents();
+		await show({ visible: false });
+		expect(last()).toBe(true);
+		expect(resets).toBe(0);
+		expect(events).not.toContain("reset");
+
+		await act(async () => done?.());
+		expectResetAfterModalHide();
+	});
+
+	it("on fallback timer completion: resets after the Modal-hiding commit, before onHidden", async () => {
+		await show({ visible: true });
+		clearEvents();
+		await show({ visible: false });
+		expect(last()).toBe(true);
+		expect(events).not.toContain("reset");
+
+		await act(async () => {
+			vi.advanceTimersByTime(150 + EXIT_FALLBACK_SLACK_MS);
+		});
+		expectResetAfterModalHide();
+	});
+
+	it("when another modal opens during exit: resets after the Modal-hiding commit, before onHidden", async () => {
+		await show({ visible: true });
+		clearEvents();
+		await show({ visible: false });
+		expect(last()).toBe(true);
+		expect(events).not.toContain("reset");
+
+		await act(async () => {
+			opened.push(openModal({ current: null }, null, true));
+		});
+		expectResetAfterModalHide();
+	});
+
+	it("on a skipped exit (reduced motion): never renders exiting, resets after render:false before onHidden", async () => {
+		await show({ visible: true, reduceMotion: true });
+		clearEvents();
+		await show({ visible: false, reduceMotion: true });
+		expect(events).not.toContain("render:true");
+		expect(last()).toBe(false);
+		const releaseIdx = events.lastIndexOf("render:false");
+		const resetIdx = events.indexOf("reset");
+		expect(releaseIdx).toBeGreaterThan(-1);
+		expect(resetIdx).toBeGreaterThan(releaseIdx);
+		expect(events.indexOf("onHidden")).toBeGreaterThan(resetIdx);
+		expect(countOf("reset")).toBe(1);
+		expect(countOf("onHidden")).toBe(1);
+	});
+
+	it("on a skipped exit (skip: true): never renders exiting and resets after render:false", async () => {
+		await show({ visible: true });
+		clearEvents();
+		await show({ visible: false, skip: true });
+		expect(events).not.toContain("render:true");
+		expect(done).toBeNull();
+		expect(events.indexOf("reset")).toBeGreaterThan(
+			events.lastIndexOf("render:false"),
+		);
+		expect(countOf("reset")).toBe(1);
+		expect(countOf("onHidden")).toBe(1);
+	});
+
+	it("reopen mid-exit: never resets on reopen or on stale done()", async () => {
+		await show({ visible: true });
+		await show({ visible: false });
+		const stale = done;
+		clearEvents();
+		await show({ visible: true });
+		expect(last()).toBe(false);
+		expect(events).not.toContain("reset");
+		expect(resets).toBe(0);
+
+		await act(async () => stale?.());
+		expect(events).not.toContain("reset");
+		expect(events).not.toContain("onHidden");
+		expect(resets).toBe(0);
+		expect(last()).toBe(false);
+	});
+
+	it("same-batch reopen where Modal never committed hidden: never resets and never calls onHidden", async () => {
+		await show({ visible: true });
+		await show({ visible: false });
+		const batchDone = done;
+		clearEvents();
+
+		await act(async () => {
+			batchDone?.();
+			root?.render(createElement(Probe, { visible: true }));
+		});
+
+		expect(last()).toBe(false);
+		expect(events).not.toContain("reset");
+		expect(events).not.toContain("onHidden");
+		expect(resets).toBe(0);
+		// Once-per-close stays intact for a later close that really hides.
+		await show({ visible: false });
+		await act(async () => done?.());
+		expect(countOf("reset")).toBe(1);
+		expect(countOf("onHidden")).toBe(1);
+	});
+});
