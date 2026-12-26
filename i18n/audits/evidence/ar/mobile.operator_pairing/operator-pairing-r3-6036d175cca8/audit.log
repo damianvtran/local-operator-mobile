@@ -1,0 +1,50 @@
+# Audit execution log — ar / mobile.operator_pairing (auditor session 6036d175cca8, 2026-12-26)
+# Commands run sequentially in worktree /Users/damian/local-operator-mobile/.worktrees/operator-pairing-authority (memory caps per host rule).
+
+audited_head=8460f8ed51abfa6de832eaa906379740de787bdb
+base_commit=4db301a0b5800dbf5d06cbc0ebe2b043fb0b0f6a
+core_style_revision=046f10b8868439585f02e98c4ce9b008a482a131
+en_sha256=c780c1aae3ebcf78eded1cad199ffe388e29045dd329227702020ce25581b5e1
+context_sha256=3631444bea1a29ca8072179deb0dbec81b10a2d39a8c2493a9f5c50e7e150df8
+target_sha256_before_auditor=d8c7ee9ed6612a09a7cfb4ec05234072874700f2d957fde63183abec577aa8b1
+target_sha256_final=d8604fc581c523c96c48108cfad82982edf60721d16b8f8ffd7662187349874c
+record_json_sha256=f940c98bdbafd7cedf301622d65d72c04163113c49ae1290f70be27281ce466f
+translator_receipt_sha256=b65b706c0ab5c50e7e2e0d317bf968e517000577596053776f0f70a442ae3818 (preserved byte-identical)
+keys_audited=69 keys_order_exact=True placeholders_exact=True nfc=True bidi_controls=0 english_identical=0
+verdict=passed unresolved_blocker_major=0 fixed_by_auditor_keys=3 unchanged_keys=66
+hash12_convention=6036d175cca8 (lop session id — matches r2 auditor session 5d299f4729eb and r3 translator session edaaeb6aa889 instance fields)
+
+===== step-by-step bottom-up format-then-hash order =====
+1. Edited ONLY allowed locale JSONs (ar: 3 keys, pt: 2 keys; ko and uk 0 edits).
+2. ./node_modules/.bin/biome format --write on the 4 locale JSONs -> exit 0 ('Formatted 4 files in 32ms. No fixes applied.').
+3. node scripts/i18n/generate.ts (memory_mb=512) -> exit 0 (2102 keys, 36 namespaces); catalogue.gen.ts regenerated.
+4. pnpm i18n:check (memory_mb=512) -> exit 0 (catalogue.gen.ts current; check-strings 53 baselined, 0 new).
+5. vitest run src/i18n src/features/operator-pairing --maxWorkers=1 (memory_mb=1024, NODE_OPTIONS=--max-old-space-size=640) -> exit 0 (Test Files 25 passed (25), Tests 509 passed (509)).
+   Note: first vitest attempt under peak host load hit one 5000ms default testTimeout on physical-edges.test.ts scan() (508 passed, 1 timeout); isolated rerun passed 28/28 (exit 0), then clean full rerun passed 25/25 files and 509/509 tests (exit 0).
+6. timeout 180 env NODE_OPTIONS=--max-old-space-size=1024 pnpm typecheck (memory_mb=1536) -> exit 0 (tsc --noEmit && tsc --noEmit -p tsconfig.tools.json).
+7. vitest run src/features/session/use-composer-authority.test.ts --maxWorkers=1 (memory_mb=1024) -> exit 0 (Test Files 1 passed (1), Tests 6 passed (6)).
+8. ar RTL Chrome render via tools/lib/chrome.ts launchChrome + real OperatorPairScreen/PendingCard + DirectionProvider/DirectionView (esbuild rig in scratchpad):
+   - Before fix (translator strings with '→'): rendered 6 frames at 360x780 light & dark; segments in RTL positions (Local Operator 213.7 > الإعدادات 119.6 > الوصول عبر الهاتف 30.4) but '→' arrowheads pointed right (backwards). Found ar MAJOR on 3 path keys.
+   - After fix ('←'): rebuilt bundle (esbuild exit 0), re-rendered all 6 frames on final formatted strings (files final-pair-*.png / final-card-*.png under $LOCAL_OPERATOR_SCRATCHPAD/audit-ar-shots/).
+     All 6 frames: docDir=rtl, docLang=ar, paragraph cssDir=rtl align=start (right-aligned), overflow=0, overlap=0, 0 bidi controls; '←' arrows point left along reading direction (visually verified).
+     Buttons: إعادة المحاولة (unavailable) box=(16,205,328,48) centered inside 360; فحص الحالة (authority_detail) box=(16,231,328,48) centered inside 360; authority-not-ready reason=authority rendered no Pair again button (pairRemedy respected).
+     Chrome reaped via chrome.close(): chromePidDead=true, survivors=0 on every run.
+9. Wrote 4 record.json files (r2 exact serialization json.dumps ensure_ascii=False indent=2 + newline, under biome-excluded i18n/audits/evidence) with formatted locale/en/context sha256 -> computed final on-disk record.json sha256 (never modified after hashing).
+10. Wrote report.md, audit.log and 4 auditor receipts embedding final formatted record.json sha256 and formatted locale sha256s -> biome format --write on ONLY the 4 auditor receipt JSONs (exit 0).
+11. Python sha256 self-verification over actual on-disk bytes (and git-show bytes for before-auditor target): checked_hashes=92 for whole 4-locale batch; mismatches=0 (per-locale receipts sha256.en/<loc>/context, audit_evidence_sha256 == on-disk formatted record.json sha256, translator_receipt_sha256, style_inputs/input_hashes glossary+style+core reference hashes all verified).
+12. Final post-format gates (biome check ., pnpm i18n:check, independent Python sha256 verification over final on-disk bytes) run next and appended below (audit.log is excluded by biome.json and hashed by nothing).
+
+===== post-format-final-verify (run on final bytes after receipts formatted) =====
+$ ./node_modules/.bin/biome check .
+exit_code=0
+Checked 2214 files in 6s. No fixes applied. (0 errors; 740 pre-existing warnings, 16 infos across repo — full output in $LOCAL_OPERATOR_SCRATCHPAD/audit-logs/biome-check.log)
+
+$ pnpm i18n:check
+exit_code=0
+src/i18n/catalogue.gen.ts is current (2102 keys, 36 namespaces, argument types from en, ar, es, fr, hi, ko, pt, ru, uk, ur, vi, zh-CN)
+check-strings: 53 finding(s), all baselined; 0 new; verified historical debt vs 75e29fd80be7
+
+$ python3 verify-audit-sha256.py (independent hashlib.sha256(Path.read_bytes()) verification over actual on-disk bytes)
+verified comparisons = 108 across 4 locales (receipt sha256.en/<loc>/context, receipt audit_evidence_sha256 == final on-disk record.json sha256, receipt translator_receipt_sha256 == on-disk translator receipt == git HEAD blob, record source/context/target/before hashes, input_hashes glossary/style_guide/translator_receipt/en/context/target_final/target_before_auditor, style_inputs glossary_sha256/style_sha256/revision)
+mismatches = 0
+confirmed: zero record.json or locale JSON modifications after hashing; 4 translator receipts byte-identical to HEAD; zero prior evidence files touched.
