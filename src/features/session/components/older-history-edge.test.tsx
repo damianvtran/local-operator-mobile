@@ -12,6 +12,10 @@ import { t } from "@/i18n";
  * only after a failure — and ONE accessible button throughout (PR #207 U1).
  * Asserted on rendered markup (host primitives serialise their props).
  */
+const lastPress = vi.hoisted(() => ({
+	current: undefined as (() => void) | undefined,
+}));
+
 vi.mock("react-native", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("react-native")>();
 	const { createElement } = await import("react");
@@ -25,6 +29,7 @@ vi.mock("react-native", async (importOriginal) => {
 		disabled?: boolean;
 		hitSlop?: { top?: number; bottom?: number };
 		style?: { minHeight?: number };
+		onPress?: () => void;
 	};
 	const host =
 		(tag: string) =>
@@ -60,7 +65,10 @@ vi.mock("react-native", async (importOriginal) => {
 		...actual,
 		View: host("div"),
 		Text: host("span"),
-		Pressable: host("button"),
+		Pressable: (props: HostProps) => {
+			lastPress.current = props.onPress;
+			return host("button")(props);
+		},
 		ActivityIndicator: () => createElement("i", { "data-spinner": "" }),
 	};
 });
@@ -137,21 +145,11 @@ describe("the older-history edge is quiet", () => {
 	it("ignores presses while a page is in flight (Button's own guard, not disabled)", () => {
 		const onPress = vi.fn();
 		// The guard lives in the component body; call it as the host would.
-		const element = OlderHistoryEdge({
-			loading: true,
-			retry: false,
-			onPress,
-			testID: "x",
-		}) as { props: { onPress: () => void } };
-		element.props.onPress();
+		render(true, false, onPress);
+		lastPress.current?.();
 		expect(onPress).not.toHaveBeenCalled();
-		const idle = OlderHistoryEdge({
-			loading: false,
-			retry: false,
-			onPress,
-			testID: "x",
-		}) as { props: { onPress: () => void } };
-		idle.props.onPress();
+		render(false, false, onPress);
+		lastPress.current?.();
 		expect(onPress).toHaveBeenCalledOnce();
 	});
 });

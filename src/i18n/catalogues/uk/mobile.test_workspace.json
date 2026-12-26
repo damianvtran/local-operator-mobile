@@ -1,0 +1,11 @@
+{
+  "mobile.test_workspace.title": "Тестова робоча область",
+  "mobile.test_workspace.intro": "Використайте два надані вам тестові паролі. Ця розміщена в хмарі робоча область використовує лише демонстраційні дані. Не вводьте особисту інформацію чи пароль від власного облікового запису.",
+  "mobile.test_workspace.companion_password": "Тестовий пароль комп’ютера",
+  "mobile.test_workspace.bridge_password": "Тестовий пароль Team Bridge",
+  "mobile.test_workspace.connect": "Підключитися до тестового комп’ютера",
+  "mobile.test_workspace.enter": "Увійти в Team Bridge",
+  "mobile.test_workspace.exit": "Вийти з тестової робочої області",
+  "mobile.test_workspace.ended": "Тестову робочу область закрито. Перевірте підключення та обидва тестові паролі й спробуйте ще раз.",
+  "mobile.test_workspace.reserved": "Використайте «Тестова робоча область» замість додавання цієї адреси як комп’ютера."
+}

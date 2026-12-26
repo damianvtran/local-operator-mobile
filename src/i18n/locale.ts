@@ -20,8 +20,8 @@
  * before rendering, rather than trusting the relay: a newer relay may recognize a
  * locale this build has no catalogue for, and the programme's rule is that an
  * unshipped candidate renders ENGLISH SOURCE — not the next preference, and never
- * the key. With only `en` shipped today, every preference resolves to English
- * source, which is why this slice changes no rendered byte.
+ * the key. A preference with no shipped catalogue resolves to English source
+ * rather than the key or a second preference.
  *
  * The tag is normalized once, here: `en_us`, `EN-US` and `en-US` are one locale,
  * so a catalogue lookup, a plural-rule lookup and a direction lookup cannot
@@ -55,6 +55,10 @@ export const SUPPORTED_LOCALES = [
 	"vi",
 	"ur",
 	"hi",
+	"ar",
+	"ko",
+	"pt",
+	"uk",
 ] as const;
 
 export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number];
@@ -65,9 +69,9 @@ export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number];
  * supported locale to be listed here or in `SHIPPED_LOCALES`, so flipping one is
  * a reviewed change rather than a forgotten one.
  */
-/* Every supported locale now ships a catalogue: this list is empty on purpose
- * rather than deleted, because the next target locale starts here and the test
- * that keeps the two lists exhaustive reads it. */
+/* All twelve `SUPPORTED_LOCALES` now have shipped, independently audited
+ * catalogues; `locales.test.ts` still requires every supported locale to be
+ * listed in exactly one of these two lists. */
 export const NOT_YET_SHIPPED_LOCALES =
 	[] as const satisfies readonly SupportedLocale[];
 
@@ -86,6 +90,10 @@ export const SHIPPED_LOCALES = [
 	"vi",
 	"hi",
 	"ur",
+	"ar",
+	"ko",
+	"pt",
+	"uk",
 ] as const satisfies readonly SupportedLocale[];
 
 export type ShippedLocale = (typeof SHIPPED_LOCALES)[number];
@@ -153,9 +161,12 @@ export function preferredLocale(): string | null {
  * The catalogue locale that will actually be rendered for `tag`, or `null` when
  * the tag is not shipped (the caller then uses English source).
  *
- * `en-GB` finds the `en` catalogue, because English variants share one source;
- * a shipped locale that carried its own region (`pt-BR`) would be matched
- * exactly first, so this does not flatten a future region-specific catalogue.
+ * `en-GB` finds the `en` catalogue, because English variants share one source.
+ * A regional tag for a canonical primary-subtag catalogue (`pt-BR` or `pt-PT`
+ * for `pt`, `uk-UA` from `uk_UA` for `uk`) matches its primary subtag once that
+ * locale is in `SHIPPED_LOCALES`, while a catalogue shipped under its own full
+ * region tag is still matched exactly first — so this never flattens a
+ * region-specific catalogue.
  */
 export function catalogueLocaleFor(
 	tag: string | null | undefined,

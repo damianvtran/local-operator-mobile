@@ -1,0 +1,12 @@
+{
+  "mobile.session_health.control_hint": "이 상태의 의미와 지금 전송하면 어떻게 되는지 보여 줘요",
+  "mobile.session_health.menu_label": "세션 작업",
+  "mobile.session_health.menu_hint": "세션 메뉴를 열어요",
+  "mobile.session_health.menu_title": "세션",
+  "mobile.session_health.reopening": "다시 여는 중 — 몇 초 걸릴 수 있어요.",
+  "mobile.session_health.still_reopening": "아직 다시 여는 중이에요. 아직 시작되지 않았어요.",
+  "mobile.session_health.resume_refused_title": "재개할 수 없음",
+  "mobile.session_health.resume_refused": "지금은 이 세션을 다시 열 수 없어요. 다시 시도하세요.",
+  "mobile.session_health.resume_gone": "이 세션은 더 이상 저장되어 있지 않아요.",
+  "mobile.session_health.resume_no_route": "이 세션을 재개하려면 컴퓨터에 연결하세요."
+}

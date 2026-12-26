@@ -1,6 +1,7 @@
 import { Bot, Hourglass, ListChecks } from "lucide-react-native";
 import { memo } from "react";
 import { Pressable, Text, View } from "react-native";
+import { useLocaleFrame } from "@/features/auth/connection-provider";
 import {
 	ACTIVITY_GLYPH_PT,
 	type ActivityCount,
@@ -37,6 +38,9 @@ const ActivityCountsImpl = ({
 	counts: readonly ActivityCount[];
 	onOpen: () => void;
 }) => {
+	/* t() and activityCountsLabel() read the live catalogue without
+	 * subscribing: the locale frame repaints this memoised count target. */
+	useLocaleFrame();
 	const ink = useTokenColor("ink-muted");
 	if (counts.length === 0) return null;
 	return (

@@ -122,6 +122,25 @@ export const SUGGESTION_CHAR_BUDGET: Readonly<Record<ShippedLocale, number>> = {
 	 * inherited, because Nastaliq shapes wider than Latin at the same length and
 	 * the next chip may not be this short. */
 	ur: 24,
+	/* Arabic measured on the same terms: the pool's longest chip is 16
+	 * characters (`team_of_agents`), and Arabic Naskh at `text-body-sm` advances
+	 * comparably to or narrower per character than Latin against the ~256 pt
+	 * chip row, so English's 24 gives ample headroom above use. */
+	ar: 24,
+	/* Korean measured: the pool's longest chip is 13 characters including the
+	 * Latin `Linear MCP` brand (`linear_mcp`), and Hangul syllables advance near
+	 * 1 em (14 pt at `text-body-sm`, ~196 pt for 14 pure syllables inside the
+	 * ~256 pt box — same script-width model as `zh-CN` 14). */
+	ko: 16,
+	/* Portuguese measured: the pool's longest chip is 23 characters and its
+	 * Latin glyph advances match Spanish's measured profile (longest 26 chars
+	 * = 189.4 pt against the ~256 pt box at `text-body-sm`), so Spanish's 32
+	 * headroom applies without clipping. */
+	pt: 32,
+	/* Ukrainian measured: the pool's longest chip is 24 characters; Cyrillic
+	 * glyph advances match Russian's measured profile (longest 25 chars fits
+	 * inside the ~256 pt box), so Russian's 32 budget applies directly. */
+	uk: 32,
 };
 
 /** The row's ceiling for one shipped locale. */

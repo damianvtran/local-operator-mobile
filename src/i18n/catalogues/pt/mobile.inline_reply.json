@@ -1,0 +1,16 @@
+{
+  "mobile.inline_reply.pending": "Respostas · {count}",
+  "mobile.inline_reply.previous": "Cartão de resposta anterior",
+  "mobile.inline_reply.next": "Próximo cartão de resposta",
+  "mobile.inline_reply.close": "Voltar ao meu rascunho",
+  "mobile.inline_reply.reviewing": "Resposta a {title}",
+  "mobile.inline_reply.review": "Revisar respostas",
+  "mobile.inline_reply.add_text": "Adicionar resposta",
+  "mobile.inline_reply.edit_text": "Editar resposta",
+  "mobile.inline_reply.optional": "Opcional",
+  "mobile.inline_reply.desktop": "Somente no desktop",
+  "mobile.inline_reply.multi": "Escolha quantas quiser",
+  "mobile.inline_reply.single": "Escolha uma opção",
+  "mobile.inline_reply.staged": "Editar antes de enviar",
+  "mobile.inline_reply.blocked": "Responda primeiro à solicitação pendente."
+}

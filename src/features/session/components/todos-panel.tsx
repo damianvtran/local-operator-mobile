@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 import type { TodoItem } from "@/contracts";
+import { useLocaleFrame } from "@/features/auth/connection-provider";
 import type { InlinePlan } from "@/features/session/components/use-inline-todos";
 import { todoPreview } from "@/features/session/inline-todos";
 import {
@@ -204,6 +205,9 @@ export const InlineTodos = memo(function InlineTodos({
 	plan: InlinePlan;
 	children?: ReactNode;
 }) {
+	/* t() here and in Step rows below reads the live catalogue without
+	 * subscribing: the locale frame repaints this memoised strip and its steps. */
+	useLocaleFrame();
 	const { live, phases, open, reduceMotion, toggle } = plan;
 	const { focus, keep, closed, total, hidden } = useMemo(
 		() => todoPreview(phases, live),

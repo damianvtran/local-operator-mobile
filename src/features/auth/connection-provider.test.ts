@@ -4499,8 +4499,9 @@ describe("the i18n runtime reads the provider's config store", () => {
 		/* Normalized once by the runtime (`pt_BR` → `pt-BR`); the value arriving at
 		 * all is what proves the registration. */
 		expect(preferredLocale()).toBe("pt-BR");
-		/* Only `en` ships today, so an unshipped preference still renders English
-		 * source rather than the key. */
+		/* `pt` is still pending its translation wave (not in `SHIPPED_LOCALES`),
+		 * so the unshipped preference renders English source rather than the key
+		 * even though `preferredLocale()` above normalized to `pt-BR`. */
 		expect(activeLocale()).toBe("en");
 	});
 

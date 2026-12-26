@@ -1,0 +1,16 @@
+{
+  "mobile.account_routing.disconnected": "Conecte-se a um computador para alterar o roteamento de conta.",
+  "mobile.account_routing.error": "Não foi possível confirmar a alteração. Verifique a conexão e recarregue para ler a política atual.",
+  "mobile.account_routing.load_error": "Não foi possível carregar o roteamento de conta. Verifique a conexão e tente novamente.",
+  "mobile.account_routing.loading": "Carregando roteamento de conta…",
+  "mobile.account_routing.rejected": "A alteração não foi salva. Verifique o valor ou as configurações deste computador e tente novamente.",
+  "mobile.account_routing.reload": "Recarregar política",
+  "mobile.account_routing.retry": "Tentar novamente",
+  "mobile.account_routing.save": "Salvar política",
+  "mobile.account_routing.saved": "Salvo neste computador.",
+  "mobile.account_routing.saving": "Salvando…",
+  "mobile.account_routing.scope": "As alterações valem apenas para este computador.",
+  "mobile.account_routing.title": "Roteamento de conta",
+  "mobile.account_routing.unavailable": "As configurações de roteamento de conta não estão disponíveis neste retransmissor. Atualize o Local Operator neste computador.",
+  "mobile.account_routing.unsaved": "Ainda não salvo."
+}

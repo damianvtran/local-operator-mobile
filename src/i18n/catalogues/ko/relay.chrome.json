@@ -1,0 +1,22 @@
+{
+  "relay.chrome.session.subtitle.not_answering": "응답 없음",
+  "relay.chrome.session.subtitle.ended": "종료됨",
+  "relay.chrome.session.resume": "재개",
+  "relay.chrome.session.resuming": "재개 중…",
+  "relay.chrome.session.subtitle.working": "작업 중 · {elapsed}",
+  "relay.chrome.session.subtitle.working_plain": "작업 중",
+  "relay.chrome.session.subtitle.waiting": "응답 대기 중",
+  "relay.chrome.session.subtitle.idle": "대기 중",
+  "relay.chrome.session.tray.tasks": "할 일 {done}/{total}",
+  "relay.chrome.session.tray.agents": "에이전트 {running}/{total}",
+  "relay.chrome.drawer.past": "지난 세션",
+  "relay.chrome.drawer.projects": "프로젝트",
+  "relay.chrome.drawer.library": "라이브러리",
+  "relay.chrome.drawer.settings": "설정",
+  "relay.chrome.list.search_open": "검색",
+  "relay.chrome.list.search_label": "대화 검색",
+  "relay.chrome.row.tags": "태그",
+  "relay.chrome.row.more": "더 보기",
+  "relay.chrome.drawer.open": "탐색 메뉴 열기",
+  "relay.chrome.drawer.close": "탐색 메뉴 닫기"
+}

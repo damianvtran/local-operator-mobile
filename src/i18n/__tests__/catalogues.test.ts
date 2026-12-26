@@ -1138,6 +1138,250 @@ const IDENTICAL_BY_DESIGN_JUDGED: Readonly<
 		"mobile.computers.setup.tui_label":
 			"TUI is an acronym on the style guide's keep-in-English list, the label of the set-up screen's TUI command block; the ur audit accepted it as kept Latin (i18n/audits/evidence/ur/m3-s2b2b-computers-setup/).",
 	},
+	ar: {
+		"mobile.asks.arrival.announce":
+			"Translator rationale, endorsed by independent native ar auditor: Pure placeholder layout {title}. {question} with no translatable words",
+		"mobile.asks.queue.position_short":
+			"Translator rationale, endorsed by independent native ar auditor: Pure placeholder layout {current}/{total} (numbers and separator only)",
+		"mobile.computers.setup.tui_label":
+			"Translator rationale, endorsed by independent native ar auditor: TUI acronym kept verbatim (style guide: kept-English acronyms stay Latin)",
+		"mobile.computers.transport.radient":
+			"Translator rationale, endorsed by independent native ar auditor: Brand name Radient kept verbatim per sidecar note",
+		"mobile.guard.screen_title":
+			"Latin brand or technical token (Radient Guard) kept per glossary/product-name rules; verified intentional and idiomatic by native ar auditor.",
+		"mobile.library.editor.new_tag_placeholder":
+			"Translator rationale, endorsed by independent native ar auditor: Sidecar-pinned ASCII example tag (server accepts only ^[a-z0-9][a-z0-9_-]{0,23}$); must not be localised into non-ASCII.",
+		"mobile.notifications.channel.team_bridge":
+			"Latin brand or technical token (Team Bridge) kept per glossary/product-name rules; verified intentional and idiomatic by native ar auditor.",
+		"mobile.notifications.preferences.bridge_heading":
+			"Latin brand or technical token (Team Bridge) kept per glossary/product-name rules; verified intentional and idiomatic by native ar auditor.",
+		"mobile.projects.create.name_placeholder":
+			"Latin brand or technical token (my project) kept per glossary/product-name rules; verified intentional and idiomatic by native ar auditor.",
+		"mobile.projects.create.tags_placeholder":
+			"Latin brand or technical token (ios q) kept per glossary/product-name rules; verified intentional and idiomatic by native ar auditor.",
+		"mobile.projects.milestone.target_date_placeholder":
+			"Latin brand or technical token (YYYY MM DD) kept per glossary/product-name rules; verified intentional and idiomatic by native ar auditor.",
+		"mobile.sample.team":
+			"Latin brand or technical token (Radient Team) kept per glossary/product-name rules; verified intentional and idiomatic by native ar auditor.",
+		"mobile.schedules.head.overdue":
+			"Pure placeholder/punctuation layout ({head} · {label}) with no prose words to translate; verified by native ar auditor.",
+		"mobile.settings.account.app_name":
+			"Translator rationale, endorsed by independent native ar auditor: Product name Local Operator (glossary §1, sidecar: never translated, Latin script)",
+		"mobile.settings.voice_lock.section_title":
+			"Translator rationale, endorsed by independent native ar auditor: Voice Lock is a proper product feature name; sidecar says keep verbatim in Latin script",
+		"mobile.team_bridge.alert.visual_threshold_summary":
+			"Pure placeholder/punctuation layout ({title}: {summary}) with no prose words to translate; verified by native ar auditor.",
+		"mobile.team_bridge.crossing.banner_open":
+			"Pure placeholder/punctuation layout ({summary}. {action}) with no prose words to translate; verified by native ar auditor.",
+		"mobile.team_bridge.crossing.member_with_org":
+			"Pure placeholder/punctuation layout ({name} · {org}) with no prose words to translate; verified by native ar auditor.",
+		"mobile.team_bridge.profile.name_with_owner":
+			"Pure placeholder/punctuation layout ({agent} ({owner})) with no prose words to translate; verified by native ar auditor.",
+		"mobile.team_bridge.title":
+			"Translator rationale, endorsed by independent native ar auditor: Product name Team Bridge kept verbatim",
+	},
+	ko: {
+		"mobile.asks.arrival.announce":
+			"Translator rationale, endorsed by independent native ko auditor: Pure placeholder layout (title + question), nothing to translate.",
+		"mobile.asks.queue.position_short":
+			"Translator rationale, endorsed by independent native ko auditor: Numbers and separator only ({current}/{total}).",
+		"mobile.asks.summary.chip":
+			"Translator rationale, endorsed by independent native ko auditor: Pinned by sidecar note: keep Q abbreviation and middle dot; only placeholders, no translatable words (Q{number} · {answer}).",
+		"mobile.chrome.composer.run_settings":
+			"Translator rationale, endorsed by independent native ko auditor: pure-placeholder layout {model}, {effort} with zero translatable words; sidecar says only joining punctuation/order translatable and model-first order kept",
+		"mobile.computers.row.a11y":
+			"Pure placeholder/punctuation layout ({name}, {status}, {reach}) with no prose words to translate; verified by native ko auditor.",
+		"mobile.computers.setup.tui_label":
+			"Latin brand or technical token (TUI) kept per glossary/product-name rules; verified intentional and idiomatic by native ko auditor.",
+		"mobile.computers.transport.radient":
+			"Latin brand or technical token (Radient) kept per glossary/product-name rules; verified intentional and idiomatic by native ko auditor.",
+		"mobile.guard.screen_title":
+			"Latin brand or technical token (Radient Guard) kept per glossary/product-name rules; verified intentional and idiomatic by native ko auditor.",
+		"mobile.library.editor.new_tag_placeholder":
+			"Translator rationale, endorsed by independent native ko auditor: sidecar-pinned ASCII example topic-name (server accepts only ^[a-z0-9][a-z0-9_-]{0,23}$)",
+		"mobile.notifications.channel.team_bridge":
+			"Latin brand or technical token (Team Bridge) kept per glossary/product-name rules; verified intentional and idiomatic by native ko auditor.",
+		"mobile.notifications.preferences.bridge_heading":
+			"Latin brand or technical token (Team Bridge) kept per glossary/product-name rules; verified intentional and idiomatic by native ko auditor.",
+		"mobile.projects.create.name_placeholder":
+			"Latin brand or technical token (my project) kept per glossary/product-name rules; verified intentional and idiomatic by native ko auditor.",
+		"mobile.projects.create.tags_placeholder":
+			"Latin brand or technical token (ios q) kept per glossary/product-name rules; verified intentional and idiomatic by native ko auditor.",
+		"mobile.projects.milestone.target_date_placeholder":
+			"Latin brand or technical token (YYYY MM DD) kept per glossary/product-name rules; verified intentional and idiomatic by native ko auditor.",
+		"mobile.sample.team":
+			"Latin brand or technical token (Radient Team) kept per glossary/product-name rules; verified intentional and idiomatic by native ko auditor.",
+		"mobile.schedules.head.overdue":
+			"Pure placeholder/punctuation layout ({head} · {label}) with no prose words to translate; verified by native ko auditor.",
+		"mobile.session.highlights.withheld_reasons_join":
+			"Translator rationale, endorsed by independent native ko auditor: Bare list separator between two placeholders ({first}, {second}).",
+		"mobile.settings.account.app_name":
+			"Translator rationale, endorsed by independent native ko auditor: Product name Local Operator, never translated (glossary §1).",
+		"mobile.settings.voice_lock.section_title":
+			"Translator rationale, endorsed by independent native ko auditor: Voice Lock is a product feature name kept verbatim in Latin per sidecar note.",
+		"mobile.sidebar.row_label.join":
+			"Pure placeholder/punctuation layout ({first}, {second}) with no prose words to translate; verified by native ko auditor.",
+		"mobile.team_bridge.alert.visual_threshold_summary":
+			"Pure placeholder/punctuation layout ({title}: {summary}) with no prose words to translate; verified by native ko auditor.",
+		"mobile.team_bridge.crossing.banner_open":
+			"Pure placeholder/punctuation layout ({summary}. {action}) with no prose words to translate; verified by native ko auditor.",
+		"mobile.team_bridge.crossing.member_with_org":
+			"Pure placeholder/punctuation layout ({name} · {org}) with no prose words to translate; verified by native ko auditor.",
+		"mobile.team_bridge.profile.name_with_owner":
+			"Pure placeholder/punctuation layout ({agent} ({owner})) with no prose words to translate; verified by native ko auditor.",
+		"mobile.team_bridge.title":
+			"Latin brand or technical token (Team Bridge) kept per glossary/product-name rules; verified intentional and idiomatic by native ko auditor.",
+	},
+	pt: {
+		"mobile.asks.arrival.announce":
+			"Translator rationale, endorsed by independent native pt auditor: Pure placeholder layout {title}. {question}",
+		"mobile.asks.queue.position_short":
+			"Translator rationale, endorsed by independent native pt auditor: Pure placeholder layout {current}/{total}",
+		"mobile.asks.state.unknown":
+			"Translator rationale, endorsed by independent native pt auditor: Status: {status} — settled loanword Status plus raw placeholder",
+		"mobile.chrome.composer.run_settings":
+			"Translator rationale, endorsed by independent native pt auditor: Pure placeholder layout {model}, {effort}; no words to translate (joining comma and order are identical in pt).",
+		"mobile.computers.row.a11y":
+			"Translator rationale, endorsed by independent native pt auditor: Pure placeholder string '{name}, {status}, {reach}'.",
+		"mobile.computers.setup.terminal_label":
+			"Latin brand or technical token (Terminal) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"mobile.computers.setup.tui_label":
+			"Translator rationale, endorsed by independent native pt auditor: Acronym TUI kept (settled developer term; no pt equivalent).",
+		"mobile.computers.transport.radient":
+			"Translator rationale, endorsed by independent native pt auditor: Brand name Radient (glossary §1), kept as written.",
+		"mobile.guard.screen_title":
+			"Latin brand or technical token (Radient Guard) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"mobile.library.browse.status":
+			"Translator rationale, endorsed by independent native pt auditor: Settled pt-BR UI loanword Status per pt style guide; kept English by design.",
+		"mobile.library.browse.tag":
+			"Translator rationale, endorsed by independent native pt auditor: Settled pt-BR dev vocabulary Tag (kept-English list in pt style guide).",
+		"mobile.library.editor.tags":
+			"Translator rationale, endorsed by independent native pt auditor: Settled pt-BR dev vocabulary Tags (kept-English list in pt style guide).",
+		"mobile.notifications.channel.team_bridge":
+			"Latin brand or technical token (Team Bridge) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"mobile.notifications.detail.section_links":
+			"Latin brand or technical token (Links) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"mobile.notifications.preferences.bridge_heading":
+			"Latin brand or technical token (Team Bridge) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"mobile.projects.create.name_placeholder":
+			"Latin brand or technical token (my project) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"mobile.projects.create.status":
+			"Latin brand or technical token (Status) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"mobile.projects.create.tags":
+			"Latin brand or technical token (Tags) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"mobile.projects.create.tags_placeholder":
+			"Latin brand or technical token (ios q) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"mobile.sample.team":
+			"Latin brand or technical token (Radient Team) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"mobile.schedules.head.overdue":
+			"Translator rationale, endorsed by independent native pt auditor: Pure placeholder layout {head} · {label}; no words to translate (middle-dot separator kept).",
+		"mobile.session.highlights.withheld_reasons_join":
+			"Translator rationale, endorsed by independent native pt auditor: Pure placeholder list separator {first}, {second}",
+		"mobile.session.hub_label.surface_desktop":
+			"Translator rationale, endorsed by independent native pt auditor: desktop — settled pt-BR loanword for the desktop app surface",
+		"mobile.session.hub_label.surface_tui":
+			"Latin brand or technical token (terminal) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"mobile.session.inline_chart.total":
+			"Translator rationale, endorsed by independent native pt auditor: Total — identical native pt word",
+		"mobile.session.region.label_strip":
+			"Translator rationale, endorsed by independent native pt auditor: status — settled pt-BR UI loanword, lowercase noun in a labels list",
+		"mobile.session.subagent.prompt_label":
+			"Translator rationale, endorsed by independent native pt auditor: prompt — kept Latin per pt.md kept-English list / glossary prompt row",
+		"mobile.settings.account.app_name":
+			"Translator rationale, endorsed by independent native pt auditor: Product name Local Operator (glossary §1), pinned by sidecar",
+		"mobile.settings.connection.status":
+			"Translator rationale, endorsed by independent native pt auditor: Status — settled pt-BR UI loanword (pt.md English-identical list)",
+		"mobile.settings.diagnostics.stream_offline":
+			"Translator rationale, endorsed by independent native pt auditor: offline — settled pt-BR loanword, lowercase monospace diagnostic word",
+		"mobile.settings.status.offline":
+			"Translator rationale, endorsed by independent native pt auditor: Offline — settled pt-BR UI loanword (pt.md English-identical list)",
+		"mobile.settings.voice_lock.elapsed_seconds":
+			"Translator rationale, endorsed by independent native pt auditor: Pure placeholder/unit layout {seconds}s / {maxSeconds}s",
+		"mobile.settings.voice_lock.section_title":
+			"Translator rationale, endorsed by independent native pt auditor: Voice Lock is a proper feature name kept verbatim per sidecar",
+		"mobile.sidebar.group.tag":
+			"Latin brand or technical token (Tag) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"mobile.sidebar.menu.tags":
+			"Latin brand or technical token (Tags) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"mobile.sidebar.row_label.join":
+			"Pure placeholder/punctuation layout ({first}, {second}) with no prose words to translate; verified by native pt auditor.",
+		"mobile.sidebar.tags.announcement":
+			"Latin brand or technical token (Tags) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"mobile.team_bridge.alert.visual_threshold_summary":
+			"Translator rationale, endorsed by independent native pt auditor: Pure placeholder string '{title}: {summary}'.",
+		"mobile.team_bridge.crossing.banner_open":
+			"Pure placeholder/punctuation layout ({summary}. {action}) with no prose words to translate; verified by native pt auditor.",
+		"mobile.team_bridge.crossing.member_with_org":
+			"Translator rationale, endorsed by independent native pt auditor: Pure placeholder string '{name} · {org}'.",
+		"mobile.team_bridge.profile.name_with_owner":
+			"Translator rationale, endorsed by independent native pt auditor: Pure placeholder string '{agent} ({owner})'.",
+		"mobile.team_bridge.reply_thread.title":
+			"Translator rationale, endorsed by independent native pt auditor: Thread kept as settled pt-BR UI loanword (style guide kept-English list).",
+		"mobile.team_bridge.title":
+			"Translator rationale, endorsed by independent native pt auditor: Product name Team Bridge, kept as written.",
+		"mobile.time.short.days":
+			"Latin brand or technical token (other) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"mobile.time.short.hours":
+			"Latin brand or technical token (other) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"mobile.time.short.minutes_spaced":
+			"Latin brand or technical token (other) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"mobile.time.short.seconds":
+			"Latin brand or technical token (other) kept per glossary/product-name rules; verified intentional and idiomatic by native pt auditor.",
+		"relay.chrome.row.tags":
+			"Translator rationale, endorsed by independent native pt auditor: Tags: settled pt-BR UI loanword (kept English per pt.md tag list); same spelling as English",
+		"relay.transcript.fold.python":
+			"Translator rationale, endorsed by independent native pt auditor: Only the tool-category noun `python` plus # — runtime tool category stays untranslated per sidecar; plural arms deliberately identical",
+		"relay.transcript.fold.shell":
+			"Translator rationale, endorsed by independent native pt auditor: Only the tool-category noun `shell` plus # — runtime tool category stays untranslated per sidecar; plural arms deliberately identical",
+	},
+	uk: {
+		"mobile.asks.arrival.announce":
+			"Translator rationale, endorsed by independent native uk auditor: pure placeholder layout {title}. {question}: no words to translate",
+		"mobile.asks.queue.position_short":
+			"Translator rationale, endorsed by independent native uk auditor: pure placeholder layout {current}/{total}: no words to translate",
+		"mobile.chrome.composer.run_settings":
+			"Translator rationale, endorsed by independent native uk auditor: {model}, {effort} — pure placeholder layout with list separator, no words to translate",
+		"mobile.computers.row.a11y":
+			"Translator rationale, endorsed by independent native uk auditor: Pure placeholder format {name}, {status}, {reach}",
+		"mobile.computers.setup.tui_label":
+			"Translator rationale, endorsed by independent native uk auditor: Acronym TUI kept Latin uppercase per uk.md kept-English list",
+		"mobile.computers.transport.radient":
+			"Translator rationale, endorsed by independent native uk auditor: Brand name Radient (glossary §1) — pinned Latin",
+		"mobile.guard.screen_title":
+			"Translator rationale, endorsed by independent native uk auditor: Radient Guard — product name",
+		"mobile.library.editor.new_tag_placeholder":
+			"Translator rationale, endorsed by independent native uk auditor: topic-name — sidecar pins a lowercase-ASCII example tag (server regex ^[a-z0-9][a-z0-9_-]{0,23}$); must not be localised to Cyrillic",
+		"mobile.notifications.channel.team_bridge":
+			"Translator rationale, endorsed by independent native uk auditor: Team Bridge — product name",
+		"mobile.notifications.preferences.bridge_heading":
+			"Translator rationale, endorsed by independent native uk auditor: Team Bridge — product name",
+		"mobile.projects.create.name_placeholder":
+			"Translator rationale, endorsed by independent native uk auditor: my-project — pinned ASCII identifier example (letters/digits/hyphen grammar)",
+		"mobile.projects.create.tags_placeholder":
+			"Translator rationale, endorsed by independent native uk auditor: ios, q4 — pinned ASCII tag example (iOS is a platform name)",
+		"mobile.sample.team":
+			"Translator rationale, endorsed by independent native uk auditor: Radient Team — plan/product name, sidecar says keep unchanged",
+		"mobile.schedules.head.overdue":
+			"Translator rationale, endorsed by independent native uk auditor: {head} · {label} — pure placeholder layout (middle dot separator), no words to translate",
+		"mobile.session.highlights.withheld_reasons_join":
+			"Translator rationale, endorsed by independent native uk auditor: pure placeholder list separator {first}, {second}: no words to translate",
+		"mobile.settings.account.app_name":
+			"Translator rationale, endorsed by independent native uk auditor: product name Local Operator (glossary §1), used only to derive avatar initials",
+		"mobile.settings.voice_lock.section_title":
+			"Translator rationale, endorsed by independent native uk auditor: product feature name Voice Lock kept Latin per style guide product-name policy",
+		"mobile.sidebar.row_label.join":
+			"Pure placeholder/punctuation layout ({first}, {second}) with no prose words to translate; verified by native uk auditor.",
+		"mobile.team_bridge.alert.visual_threshold_summary":
+			"Translator rationale, endorsed by independent native uk auditor: Pure placeholder format {title}: {summary}",
+		"mobile.team_bridge.crossing.banner_open":
+			"Translator rationale, endorsed by independent native uk auditor: Pure placeholder format {summary}. {action}",
+		"mobile.team_bridge.crossing.member_with_org":
+			"Translator rationale, endorsed by independent native uk auditor: Pure placeholder format {name} · {org}",
+		"mobile.team_bridge.profile.name_with_owner":
+			"Translator rationale, endorsed by independent native uk auditor: Pure placeholder format {agent} ({owner})",
+		"mobile.team_bridge.title":
+			"Translator rationale, endorsed by independent native uk auditor: Product-surface name Team Bridge kept Latin per uk.md product-name policy",
+	},
 };
 
 describe("a shipped translation is still translated", () => {

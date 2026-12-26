@@ -1,0 +1,22 @@
+{
+  "relay.chrome.session.subtitle.not_answering": "Sem resposta",
+  "relay.chrome.session.subtitle.ended": "Encerrada",
+  "relay.chrome.session.resume": "Retomar",
+  "relay.chrome.session.resuming": "Retomando…",
+  "relay.chrome.session.subtitle.working": "Trabalhando · {elapsed}",
+  "relay.chrome.session.subtitle.working_plain": "Trabalhando",
+  "relay.chrome.session.subtitle.waiting": "Aguardando você",
+  "relay.chrome.session.subtitle.idle": "Inativa",
+  "relay.chrome.session.tray.tasks": "Tarefas {done}/{total}",
+  "relay.chrome.session.tray.agents": "Agentes {running}/{total}",
+  "relay.chrome.drawer.past": "Sessões anteriores",
+  "relay.chrome.drawer.projects": "Projetos",
+  "relay.chrome.drawer.library": "Biblioteca",
+  "relay.chrome.drawer.settings": "Configurações",
+  "relay.chrome.list.search_open": "Buscar",
+  "relay.chrome.list.search_label": "Buscar conversas",
+  "relay.chrome.row.tags": "Tags",
+  "relay.chrome.row.more": "Mais",
+  "relay.chrome.drawer.open": "Abrir navegação",
+  "relay.chrome.drawer.close": "Fechar navegação"
+}

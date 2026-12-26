@@ -1,0 +1,6 @@
+{
+  "mobile.oauth.received": "Resposta de login recebida. Volte ao app.",
+  "mobile.oauth.return": "Voltar ao Local Operator",
+  "mobile.oauth.invalid": "Esta solicitação de login não foi aceita.",
+  "mobile.oauth.failed": "Não foi possível concluir o login. Tente novamente."
+}

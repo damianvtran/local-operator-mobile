@@ -18,6 +18,7 @@ import {
 	useWindowDimensions,
 	View,
 } from "react-native";
+import { useLocaleFrame } from "@/features/auth/connection-provider";
 import { DiagramGlyph } from "@/features/session/components/diagram-glyphs";
 import { useTextSelection } from "@/features/session/components/selectable-message";
 import { GroupInsetContext } from "@/features/session/components/trace-rail";
@@ -122,6 +123,10 @@ function DiagramBlockView({
 	language: string;
 	fallback: ReactNode;
 }) {
+	/* t() below reads the live catalogue without subscribing; `language` above
+	 * is the diagram's source language, so subscribe without binding it. The
+	 * `request` memo stays untouched: a locale change never re-renders Pele. */
+	useLocaleFrame();
 	const theme = useDiagramTheme();
 	const viewport = useWindowDimensions();
 	const groupInsetPt = useContext(GroupInsetContext);

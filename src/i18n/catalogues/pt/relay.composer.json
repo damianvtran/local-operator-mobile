@@ -1,0 +1,5 @@
+{
+  "relay.composer.action.stop": "parar",
+  "relay.composer.action.stopping": "parando",
+  "relay.composer.action.stop_agent": "parar o agente"
+}

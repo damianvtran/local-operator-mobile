@@ -1,0 +1,11 @@
+{
+  "mobile.test_workspace.title": "테스트 작업 공간",
+  "mobile.test_workspace.intro": "제공받은 테스트 비밀번호 두 개를 사용하세요. 이 호스팅 작업 공간은 샘플 데이터만 사용해요. 개인 정보나 본인 계정 비밀번호는 입력하지 마세요.",
+  "mobile.test_workspace.companion_password": "컴퓨터 테스트 비밀번호",
+  "mobile.test_workspace.bridge_password": "Team Bridge 테스트 비밀번호",
+  "mobile.test_workspace.connect": "테스트 컴퓨터에 연결",
+  "mobile.test_workspace.enter": "Team Bridge에 로그인",
+  "mobile.test_workspace.exit": "테스트 작업 공간 나가기",
+  "mobile.test_workspace.ended": "테스트 작업 공간이 종료되었어요. 연결 상태와 테스트 비밀번호 두 개를 확인한 다음 다시 시도하세요.",
+  "mobile.test_workspace.reserved": "이 주소를 컴퓨터로 추가하지 말고 테스트 작업 공간을 사용하세요."
+}

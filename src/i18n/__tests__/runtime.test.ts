@@ -5,11 +5,13 @@ import {
 	activeLocale,
 	catalogueLocaleFor,
 	directionFor,
+	NOT_YET_SHIPPED_LOCALES,
 	normalizeLocaleTag,
 	preferredLocale,
 	renderFor,
 	resetLocaleSource,
 	SHIPPED_LOCALES,
+	SUPPORTED_LOCALES,
 	setLocaleSource,
 	t,
 } from "@/i18n";
@@ -39,6 +41,11 @@ describe("the locale source", () => {
 		expect(normalizeLocaleTag("EN")).toBe("en");
 		expect(normalizeLocaleTag(" ur_pk ")).toBe("ur-PK");
 		expect(normalizeLocaleTag("zh_hans")).toBe("zh-Hans");
+		expect(normalizeLocaleTag("pt_BR")).toBe("pt-BR");
+		expect(normalizeLocaleTag("ar_EG")).toBe("ar-EG");
+		expect(normalizeLocaleTag("ko_KR")).toBe("ko-KR");
+		expect(normalizeLocaleTag("uk_UA")).toBe("uk-UA");
+		expect(normalizeLocaleTag("UK")).toBe("uk");
 		expect(normalizeLocaleTag("")).toBeNull();
 		expect(normalizeLocaleTag("123")).toBeNull();
 		expect(normalizeLocaleTag(null)).toBeNull();
@@ -46,14 +53,47 @@ describe("the locale source", () => {
 	});
 
 	it("keeps recognition separate from shipping", () => {
-		/* EVERY supported locale now ships, so the two questions have to be kept
-		 * apart on a tag that is neither supported nor shipped: recognition is
-		 * "is this a language tag", shipping is "does this build have copy for
-		 * it". `pt` is a real language this build has no catalogue for, so it
-		 * answers null while still normalizing; `ur` answers with its catalogue
-		 * now that it is the last flip. A future target locale re-enters this
-		 * test through `NOT_YET_SHIPPED_LOCALES`. */
-		expect(catalogueLocaleFor("pt")).toBeNull();
+		/* Recognition and shipping are different questions: recognition is "is
+		 * this a language in the programme manifest" (`SUPPORTED_LOCALES`) and
+		 * "does it normalize as a tag" (`normalizeLocaleTag`), while shipping is
+		 * "does this build render copy for it" (`SHIPPED_LOCALES` /
+		 * `catalogueLocaleFor`). `pt`, `ar`, `ko` and `uk` are now SUPPORTED but
+		 * still pending translation + audit, so they normalize and fall back to null
+		 * here; `de` (German) is genuinely UNSUPPORTED — never in the programme —
+		 * and normalizes as a tag while also answering null for a catalogue. */
+		expect(SUPPORTED_LOCALES).toEqual([
+			"en",
+			"fr",
+			"es",
+			"zh-CN",
+			"ru",
+			"vi",
+			"ur",
+			"hi",
+			"ar",
+			"ko",
+			"pt",
+			"uk",
+		]);
+		expect(SUPPORTED_LOCALES).toContain("pt");
+		expect(SUPPORTED_LOCALES).toContain("ar");
+		expect(SUPPORTED_LOCALES).toContain("ko");
+		expect(SUPPORTED_LOCALES).toContain("uk");
+		expect(NOT_YET_SHIPPED_LOCALES).toEqual([]);
+		expect(catalogueLocaleFor("de")).toBeNull();
+		/* `pt_BR` normalizes to `pt-BR` by shape; with `pt` shipped,
+		 * primary-subtag fallback resolves `pt-BR`/`pt-PT` to `pt`. */
+		expect(catalogueLocaleFor("pt")).toBe("pt");
+		expect(catalogueLocaleFor("pt-BR")).toBe("pt");
+		expect(catalogueLocaleFor("pt-PT")).toBe("pt");
+		expect(catalogueLocaleFor("ar")).toBe("ar");
+		expect(catalogueLocaleFor("ar-SA")).toBe("ar");
+		expect(catalogueLocaleFor("ko")).toBe("ko");
+		expect(catalogueLocaleFor("ko-KR")).toBe("ko");
+		/* `uk_UA` normalizes to `uk-UA` by shape; both `uk` and `uk-UA`
+		 * resolve to the canonical `uk` catalogue via primary subtag. */
+		expect(catalogueLocaleFor("uk")).toBe("uk");
+		expect(catalogueLocaleFor("uk-UA")).toBe("uk");
 		expect(catalogueLocaleFor("ur")).toBe("ur");
 		expect(catalogueLocaleFor("fr")).toBe("fr");
 		expect(catalogueLocaleFor("fr-FR")).toBe("fr");
@@ -84,34 +124,66 @@ describe("the locale source", () => {
 			"vi",
 			"hi",
 			"ur",
+			"ar",
+			"ko",
+			"pt",
+			"uk",
 		]);
 	});
 });
 
 describe("the English floor", () => {
-	it("renders English source for a preference with no shipped catalogue", () => {
-		/* No supported locale is pending any more, so the fallback is exercised
-		 * the way a real unsupported tag reaches it: `pt` is a language the
-		 * relay can resolve and this build cannot render. The reader gets the
-		 * English sentence, not a key and not an empty string. */
-		setLocaleSource(() => "pt");
+	it("renders English source for an unsupported preference with no catalogue", () => {
+		/* German (`de`) is never in the programme: it exercises the fallback
+		 * path permanently rather than only until a pending wave ships. The
+		 * reader gets the English sentence, not a key and not an empty string. */
+		setLocaleSource(() => "de");
 		expect(activeLocale()).toBe("en");
 		expect(t("mobile.home.greeting")).toBe("What can I help you with today?");
 		expect(t("mobile.schedules.count.wakes", { count: 2 })).toBe("2 wakes");
 	});
 
+	it("renders shipped ar, ko, pt and uk catalogues for primary and regional tags", () => {
+		/* All four are now in `SHIPPED_LOCALES`: regional tags resolve to their
+		 * primary-subtag catalogue and render audited copy rather than English. */
+		const expectations: ReadonlyArray<readonly [string, string, string]> = [
+			["ar", "ar", "ar"],
+			["ar-EG", "ar", "ar"],
+			["ko", "ko", "ko"],
+			["ko-KR", "ko", "ko"],
+			["pt", "pt", "pt"],
+			["pt-BR", "pt", "pt"],
+			["uk", "uk", "uk"],
+			["uk-UA", "uk", "uk"],
+			["uk_UA", "uk", "uk"],
+		];
+		for (const [tag, locale] of expectations) {
+			setLocaleSource(() => tag);
+			expect(activeLocale()).toBe(locale);
+			const rendered = t("mobile.home.greeting");
+			expect(rendered).not.toBe("What can I help you with today?");
+			expect(rendered.length).toBeGreaterThan(0);
+			expect(KEY_SHAPE.test(rendered)).toBe(false);
+		}
+		/* Portuguese plural rules select `one` at 0, not English `other`. */
+		const ptZero = renderFor(
+			"mobile.schedules.count.wakes",
+			{ count: 0 },
+			"pt",
+		);
+		expect(ptZero).not.toBe("0 wakes");
+		expect(ptZero.length).toBeGreaterThan(0);
+	});
+
 	it("formats an English fallback with ENGLISH plural rules", () => {
-		/* The discriminating case needs a preference whose own rules differ from
-		 * English at a count we assert — and it does NOT have to be a supported
-		 * locale. Any tag the shipped set does not resolve reaches the same
-		 * fallback path, so an unsupported tag supplies what no supported locale
-		 * can now that every one of them ships: Portuguese selects `one` for 0
-		 * where English selects `other`, and with the reader's rules wired in this
-		 * renders "0 wake". The source is set ONCE — the tag is passed to
-		 * `renderFor` below and read through `t()` after it. */
-		setLocaleSource(() => "pt");
+		/* Any tag the shipped set does not resolve reaches the English floor,
+		 * and `renderFor` formats that English source with ENGLISH plural rules
+		 * (never the preference's). `de` is permanently unsupported so this
+		 * assertion stays valid after `pt` ships; the French plural tests below
+		 * prove the selector itself is live for a shipped non-English catalogue. */
+		setLocaleSource(() => "de");
 		expect(activeLocale()).toBe("en");
-		expect(renderFor("mobile.schedules.count.wakes", { count: 0 }, "pt")).toBe(
+		expect(renderFor("mobile.schedules.count.wakes", { count: 0 }, "de")).toBe(
 			"0 wakes",
 		);
 		/* And through `t()`, on the path a relay tag actually takes: the same
@@ -246,45 +318,56 @@ describe("a shipped translation", () => {
 });
 
 describe("direction", () => {
-	it("is rtl for Urdu in every spelling the relay may send", () => {
+	it("is rtl for Urdu and Arabic in every spelling the relay may send", () => {
 		expect(directionFor("ur")).toBe("rtl");
 		expect(directionFor("ur-PK")).toBe("rtl");
 		expect(directionFor("ur_IN")).toBe("rtl");
 		expect(directionFor("UR")).toBe("rtl");
+		expect(directionFor("ar")).toBe("rtl");
+		expect(directionFor("ar-SA")).toBe("rtl");
+		expect(directionFor("ar_EG")).toBe("rtl");
+		expect(directionFor("AR")).toBe("rtl");
 	});
 
-	it("is ltr for every shipped locale and for an absent tag", () => {
+	it("is ltr for LTR locales, unclaimed RTL tags and an absent tag", () => {
 		expect(directionFor("en")).toBe("ltr");
 		expect(directionFor("fr")).toBe("ltr");
 		expect(directionFor("en-GB")).toBe("ltr");
 		expect(directionFor(null)).toBe("ltr");
 		expect(directionFor("")).toBe("ltr");
-		/* Recognized but not claimed: Arabic, Hebrew and Persian have no catalogue,
-		 * font or layout contract in this build. */
-		expect(directionFor("ar")).toBe("ltr");
+		/* Korean, Portuguese and Ukrainian are LTR targets (pending or shipped). */
+		expect(directionFor("ko")).toBe("ltr");
+		expect(directionFor("ko-KR")).toBe("ltr");
+		expect(directionFor("pt")).toBe("ltr");
+		expect(directionFor("pt-BR")).toBe("ltr");
+		expect(directionFor("uk")).toBe("ltr");
+		expect(directionFor("uk-UA")).toBe("ltr");
+		expect(directionFor("uk_UA")).toBe("ltr");
+		/* Unclaimed RTL scripts (Hebrew, Persian) stay `ltr`: not in RTL_LANGUAGES. */
 		expect(directionFor("he")).toBe("ltr");
+		expect(directionFor("fa")).toBe("ltr");
 	});
 
-	it("follows the ACTIVE catalogue: a shipped Urdu preference is rtl, an unsupported one is not", () => {
-		/* This is the assertion the whole slice was built to satisfy, in its
-		 * shipped form: the resolver answered `rtl` for the Urdu TAG while it was
-		 * pending, and the ACTIVE direction followed the catalogue so English
-		 * source stayed left-to-right. Urdu now ships, so the same preference
-		 * reaches the catalogue and the layout flips with no call-site change —
-		 * while an unsupported tag still lays English out left-to-right. */
+	it("follows the ACTIVE catalogue: shipped Urdu and Arabic are rtl, LTR tags are ltr", () => {
 		expect(activeDirection()).toBe("ltr");
 		setLocaleSource(() => "ur");
 		expect(directionFor("ur")).toBe("rtl");
 		expect(activeDirection()).toBe("rtl");
+		/* Shipped Arabic renders its own catalogue and activates RTL layout. */
+		setLocaleSource(() => "ar");
+		expect(activeLocale()).toBe("ar");
+		expect(directionFor("ar")).toBe("rtl");
+		expect(activeDirection()).toBe("rtl");
+		/* `pt`, `uk` and `de` are LTR either way (`pt`/`uk` stay `ltr` once shipped). */
 		setLocaleSource(() => "pt");
 		expect(directionFor("pt")).toBe("ltr");
 		expect(activeDirection()).toBe("ltr");
-		/* HONEST LIMIT (review round 1, m1): with `ur` shipped and no RTL locale
-		 * pending, nothing here separates "direction of the ACTIVE catalogue" from
-		 * "direction of the raw preference" — the two agree on every tag this
-		 * build can see. The separation is restored by the first RTL locale that
-		 * lands in `NOT_YET_SHIPPED_LOCALES`, and it is why that list is kept
-		 * rather than deleted. Until then the invariant is structural:
-		 * `activeDirection()` is `directionFor(activeLocale())` and nothing else. */
+		setLocaleSource(() => "uk_UA");
+		expect(preferredLocale()).toBe("uk-UA");
+		expect(activeLocale()).toBe("uk");
+		expect(directionFor("uk")).toBe("ltr");
+		expect(activeDirection()).toBe("ltr");
+		setLocaleSource(() => "de");
+		expect(activeDirection()).toBe("ltr");
 	});
 });

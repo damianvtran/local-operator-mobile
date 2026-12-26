@@ -76,7 +76,7 @@ describe("project creation copy", () => {
 			);
 		expect(mappingsMatch(swapped)).toBe(false);
 		expect(source).toContain(
-			'labelTypography={activeLocale() === "ur" ? "prose" : "mono"}',
+			'labelTypography={activeDirection() === "rtl" ? "prose" : "mono"}',
 		);
 		expect(source).toContain("label={t(STATUS_LABEL_KEYS[option])}");
 		expect(source).toContain("testID={projectCreateStatusId(option)}");

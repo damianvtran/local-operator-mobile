@@ -1,0 +1,12 @@
+{
+  "mobile.session_health.control_hint": "يعرض معنى هذه الحالة وما سيحدث عند الإرسال الآن",
+  "mobile.session_health.menu_label": "إجراءات الجلسة",
+  "mobile.session_health.menu_hint": "يفتح قائمة الجلسة",
+  "mobile.session_health.menu_title": "الجلسة",
+  "mobile.session_health.reopening": "جارٍ إعادة الفتح — قد يستغرق ذلك بضع ثوانٍ.",
+  "mobile.session_health.still_reopening": "لا تزال إعادة الفتح جارية — لم تعمل الجلسة بعد.",
+  "mobile.session_health.resume_refused_title": "تعذّر الاستئناف",
+  "mobile.session_health.resume_refused": "تعذّر إعادة فتح هذه الجلسة الآن. أعد المحاولة.",
+  "mobile.session_health.resume_gone": "لم تعد هذه الجلسة محفوظة.",
+  "mobile.session_health.resume_no_route": "اتصل بجهاز كمبيوتر لاستئناف هذه الجلسة."
+}

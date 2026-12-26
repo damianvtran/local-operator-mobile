@@ -1,0 +1,12 @@
+{
+  "mobile.session_health.control_hint": "Показує, що означає цей стан і що станеться після надсилання",
+  "mobile.session_health.menu_label": "Дії сесії",
+  "mobile.session_health.menu_hint": "Відкриває меню сесії",
+  "mobile.session_health.menu_title": "Сесія",
+  "mobile.session_health.reopening": "Повторне відкриття — це може тривати кілька секунд.",
+  "mobile.session_health.still_reopening": "Усе ще повторно відкривається — ще не запустилася.",
+  "mobile.session_health.resume_refused_title": "Не вдалося поновити",
+  "mobile.session_health.resume_refused": "Цю сесію зараз не вдалося відкрити знову. Спробуйте ще раз.",
+  "mobile.session_health.resume_gone": "Ця сесія більше не зберігається.",
+  "mobile.session_health.resume_no_route": "Підключіться до комп’ютера, щоб поновити цю сесію."
+}

@@ -1,0 +1,6 @@
+{
+  "mobile.oauth.received": "Відповідь на вхід отримано. Поверніться до застосунку.",
+  "mobile.oauth.return": "Повернутися до Local Operator",
+  "mobile.oauth.invalid": "Цей запит на вхід не прийнято.",
+  "mobile.oauth.failed": "Не вдалося завершити вхід. Спробуйте ще раз."
+}

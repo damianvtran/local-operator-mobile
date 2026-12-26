@@ -1,0 +1,16 @@
+{
+  "mobile.account_routing.disconnected": "Підключіться до комп’ютера, щоб змінити маршрутизацію облікового запису.",
+  "mobile.account_routing.error": "Не вдалося підтвердити зміну. Перевірте підключення й перезавантажте політику, щоб побачити поточну.",
+  "mobile.account_routing.load_error": "Не вдалося завантажити маршрутизацію облікового запису. Перевірте підключення й спробуйте ще раз.",
+  "mobile.account_routing.loading": "Завантаження маршрутизації облікового запису…",
+  "mobile.account_routing.rejected": "Зміну не збережено. Перевірте значення або налаштування цього комп’ютера й спробуйте ще раз.",
+  "mobile.account_routing.reload": "Перезавантажити політику",
+  "mobile.account_routing.retry": "Спробувати ще раз",
+  "mobile.account_routing.save": "Зберегти політику",
+  "mobile.account_routing.saved": "Збережено на цьому комп’ютері.",
+  "mobile.account_routing.saving": "Збереження…",
+  "mobile.account_routing.scope": "Зміни стосуються лише цього комп’ютера.",
+  "mobile.account_routing.title": "Маршрутизація облікового запису",
+  "mobile.account_routing.unavailable": "Налаштування маршрутизації облікового запису недоступні на цьому ретрансляторі. Оновіть Local Operator на цьому комп’ютері.",
+  "mobile.account_routing.unsaved": "Ще не збережено."
+}

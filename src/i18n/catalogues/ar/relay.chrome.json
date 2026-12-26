@@ -1,0 +1,22 @@
+{
+  "relay.chrome.session.subtitle.not_answering": "لا يستجيب",
+  "relay.chrome.session.subtitle.ended": "منتهية",
+  "relay.chrome.session.resume": "استئناف",
+  "relay.chrome.session.resuming": "جارٍ الاستئناف…",
+  "relay.chrome.session.subtitle.working": "قيد العمل · {elapsed}",
+  "relay.chrome.session.subtitle.working_plain": "قيد العمل",
+  "relay.chrome.session.subtitle.waiting": "بانتظار ردّك",
+  "relay.chrome.session.subtitle.idle": "خامل",
+  "relay.chrome.session.tray.tasks": "المهام {done}/{total}",
+  "relay.chrome.session.tray.agents": "الوكلاء {running}/{total}",
+  "relay.chrome.drawer.past": "الجلسات السابقة",
+  "relay.chrome.drawer.projects": "المشاريع",
+  "relay.chrome.drawer.library": "المكتبة",
+  "relay.chrome.drawer.settings": "الإعدادات",
+  "relay.chrome.list.search_open": "بحث",
+  "relay.chrome.list.search_label": "البحث في المحادثات",
+  "relay.chrome.row.tags": "الوسوم",
+  "relay.chrome.row.more": "المزيد",
+  "relay.chrome.drawer.open": "فتح قائمة التنقل",
+  "relay.chrome.drawer.close": "إغلاق قائمة التنقل"
+}
