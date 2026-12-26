@@ -310,6 +310,73 @@ function bridgeInput(
 	};
 }
 
+/**
+ * Simulate React's render-phase state adjustment (`if (next !== state)
+ * setState(next)` in `[id].tsx`) to fixed point on ONE input frame BEFORE commit
+ * and paint. A single-pass `nextLiveBarBridge` loop misses retire-then-readopt
+ * ping-pongs inside one commit — this catches both non-convergence and the state
+ * that would actually paint.
+ */
+const settleBridge = (
+	prev: LiveBarBridgeState,
+	input: LiveBarBridgeInput,
+): LiveBarBridgeState => {
+	let state = prev;
+	for (let i = 0; i < 8; i++) {
+		const next = nextLiveBarBridge(state, input);
+		if (next === state) return state;
+		state = next;
+	}
+	throw new Error("bridge failed to converge within 8 render-phase passes");
+};
+
+type CommittedFrame = {
+	bridge: LiveBarBridgeState;
+	spec: LiveBarSpec | null;
+	tailShown: boolean;
+};
+
+/**
+ * Drive input frames through `settleBridge` and return what `[id].tsx` and
+ * `TranscriptList` commit for each frame (`spec` from `sessionLiveBar`,
+ * `tailShown` from `TranscriptList`'s verbatim `liveBarWanted` over `condensePlan`).
+ */
+const renderFrames = (
+	frames: readonly LiveBarBridgeInput[],
+	initial?: LiveBarBridgeState,
+): CommittedFrame[] => {
+	const first = frames[0];
+	let bridge =
+		initial ??
+		initialLiveBarBridge(
+			first?.sessionId ?? "s1",
+			first?.stopReason ?? "",
+			first?.ended ?? false,
+		);
+	return frames.map((frame) => {
+		bridge = settleBridge(bridge, frame);
+		const spec = sessionLiveBar({
+			compact: false,
+			streaming: frame.streaming,
+			unanswered: bridge.active,
+			decisionPending: false,
+			startedS: frame.streaming ? 2 : null,
+			testID: "live-turn-bar",
+		});
+		const plan = condensePlan({
+			entries: frame.entries,
+			expanded: new Set(),
+			latch: new Map(),
+			live: frame.streaming,
+		});
+		const tailShown =
+			spec !== null &&
+			!plan.newestTurn.carried &&
+			(plan.newestTurn.active || spec.unanswered === true);
+		return { bridge, spec, tailShown };
+	});
+};
+
 const liveBarFor = (
 	state: LiveBarBridgeState,
 	frame: Partial<LiveBarBridgeInput> = {},
@@ -729,7 +796,8 @@ describe("nextLiveBarBridge: uniform terminal gates apply with or without a ling
 				});
 				expectBridgeStopped(after);
 				expect(after.liveBar).toBeNull();
-				expect(after.next.commandId).toBe("cmd-1");
+				expect(after.next.commandId).toBeNull();
+				expect(after.next.handledIds).toContain("cmd-1");
 				state = after.next;
 			}
 		},
@@ -811,7 +879,8 @@ describe("nextLiveBarBridge: uniform terminal gates apply with or without a ling
 				expectBridgeStopped(after);
 				retired = after.next;
 			}
-			expect(retired.commandId).toBe("cmd-A");
+			expect(retired.commandId).toBeNull();
+			expect(retired.handledIds).toContain("cmd-A");
 
 			// A's healthy echo lingers (no timeout, not withdrawn on failure/abort).
 			// Subsequent frames (even with error cleared and stopReason re-snapshotted
@@ -829,7 +898,8 @@ describe("nextLiveBarBridge: uniform terminal gates apply with or without a ling
 					streaming: false,
 				});
 				expectBridgeStopped(linger);
-				expect(linger.next.commandId).toBe("cmd-A");
+				expect(linger.next.commandId).toBeNull();
+				expect(linger.next.handledIds).toContain("cmd-A");
 			}
 
 			// NEW send B (`cmd-B` != `cmd-A`) arrives AFTER A retired, while A's echo
@@ -891,14 +961,16 @@ describe("nextLiveBarBridge: uniform terminal gates apply with or without a ling
 
 		// A's echo vanishes WITHOUT A's row projecting while B's healthy echo is
 		// still listed: A's bridge ENDS (pre-dispatch withdrawal) — it does NOT
-		// silently re-target B on the same armed frame.
+		// silently re-target B on the same armed frame, and both A and healthy B
+		// present on that retirement frame are tombstoned in `handledIds`.
 		const withdrawnA = liveBarFor(overlap.next, {
 			entries: prior,
 			echoes: [echoB],
 			stopReason: "",
 		});
 		expectBridgeStopped(withdrawnA);
-		expect(withdrawnA.next.commandId).toBe("cmd-A");
+		expect(withdrawnA.next.commandId).toBeNull();
+		expect(withdrawnA.next.handledIds).toEqual(["cmd-A", "cmd-B"]);
 	});
 
 	it("order independence: user row projects (echo retired) before POST ACK settles — still bridged", () => {
@@ -1210,4 +1282,276 @@ describe("send-to-turn hand-off sequence (pure `liveBarWanted` proof)", () => {
 			});
 		},
 	);
+});
+
+describe("nextLiveBarBridge: handledIds tombstones + atomic retire (R2 F1/F2)", () => {
+	const prior = [
+		row({ id: "u0", kind: "user" }),
+		row({ id: "a0", kind: "assistant", text: "done" }),
+	];
+	const echoA = echo({ commandId: "cmd-A", text: "send A", accepted: true });
+	const echoB = echo({ commandId: "cmd-B", text: "send B", accepted: true });
+	const echoC = echo({ commandId: "cmd-C", text: "send C", accepted: false });
+
+	const expectDark = (f: CommittedFrame) => {
+		expect(f.bridge.active).toBe(false);
+		expect(f.spec).toBeNull();
+		expect(f.tailShown).toBe(false);
+	};
+
+	it("F1: abort stopReason with overlapping healthy echoes [B, A] retires A atomically, never adopts B on React's pre-commit re-render, and later arms only NEW C", () => {
+		const armFrame = bridgeInput({
+			entries: prior,
+			echoes: [echoA],
+			stopReason: "",
+			streaming: false,
+			error: false,
+		});
+		const overlapFrame = bridgeInput({
+			entries: prior,
+			echoes: [echoB, echoA],
+			stopReason: "",
+			streaming: false,
+			error: false,
+		});
+		const initial = renderFrames([armFrame, overlapFrame]);
+		expect(initial[0]?.bridge.active).toBe(true);
+		expect(initial[0]?.bridge.commandId).toBe("cmd-A");
+		expect(initial[0]?.spec?.unanswered).toBe(true);
+		expect(initial[1]?.bridge.active).toBe(true);
+		expect(initial[1]?.bridge.commandId).toBe("cmd-A");
+		expect(initial[1]?.spec?.unanswered).toBe(true);
+
+		const abortFrame = bridgeInput({
+			entries: prior,
+			echoes: [echoB, echoA],
+			stopReason: "aborted",
+			streaming: false,
+			error: false,
+		});
+		const prev = initial[1];
+		if (prev === undefined) throw new Error("missing overlap frame");
+		const [aborted] = renderFrames([abortFrame], prev.bridge);
+		if (aborted === undefined) throw new Error("missing abort frame");
+		expectDark(aborted);
+		expect(aborted.bridge.commandId).toBeNull();
+		expect(aborted.bridge.handledIds).toEqual(["cmd-A", "cmd-B"]);
+		// Committed state is already a fixed point: zero further re-renders.
+		expect(nextLiveBarBridge(aborted.bridge, abortFrame)).toBe(aborted.bridge);
+
+		// 20 identical linger frames with [B, A] still healthy and listed: never re-light,
+		// and return the exact same state reference every time.
+		const linger = renderFrames(
+			Array.from({ length: 20 }, () => abortFrame),
+			aborted.bridge,
+		);
+		for (const f of linger) {
+			expectDark(f);
+			expect(f.bridge).toBe(aborted.bridge);
+		}
+
+		// A genuinely NEW send C (not in handledIds) still arms fresh alongside [B, A].
+		const cFrame = bridgeInput({
+			entries: prior,
+			echoes: [echoB, echoA, echoC],
+			stopReason: "aborted",
+			streaming: false,
+			error: false,
+		});
+		const [cArmed] = renderFrames([cFrame], aborted.bridge);
+		if (cArmed === undefined) throw new Error("missing C frame");
+		expect(cArmed.bridge.active).toBe(true);
+		expect(cArmed.bridge.commandId).toBe("cmd-C");
+		expect(cArmed.spec?.unanswered).toBe(true);
+		expect(cArmed.tailShown).toBe(true);
+	});
+
+	it("F1 via `error: true`: armed A with [B, A] retires atomically, converges (no ping-pong), stays dark while error holds AND after error clears", () => {
+		const errorFrame = bridgeInput({
+			entries: prior,
+			echoes: [echoB, echoA],
+			stopReason: "",
+			streaming: false,
+			error: true,
+		});
+		const [armed, errored] = renderFrames([
+			bridgeInput({ entries: prior, echoes: [echoA], error: false }),
+			errorFrame,
+		]);
+		expect(armed?.bridge.active).toBe(true);
+		if (errored === undefined) throw new Error("missing error frame");
+		expectDark(errored);
+		expect(errored.bridge.handledIds).toEqual(["cmd-A", "cmd-B"]);
+
+		const duringError = renderFrames(
+			Array.from({ length: 20 }, () => errorFrame),
+			errored.bridge,
+		);
+		for (const f of duringError) {
+			expectDark(f);
+			expect(f.bridge).toBe(errored.bridge);
+		}
+
+		// Error sentence later cleared while both stale healthy echoes remain listed.
+		const clearedFrame = { ...errorFrame, error: false };
+		const afterClear = renderFrames(
+			Array.from({ length: 20 }, () => clearedFrame),
+			errored.bridge,
+		);
+		for (const f of afterClear) {
+			expectDark(f);
+			expect(f.bridge).toBe(errored.bridge);
+		}
+	});
+
+	it("F1 via ended-again: armed A (sawWake latched) with [B, A] retires on ended-again and neither A nor B re-arms on linger frames", () => {
+		let state = initialLiveBarBridge("s1", "", true);
+		state = settleBridge(
+			state,
+			bridgeInput({ entries: prior, echoes: [echoA], ended: true }),
+		);
+		expect(state.active).toBe(true);
+		expect(state.sawWake).toBe(false);
+		state = settleBridge(
+			state,
+			bridgeInput({ entries: prior, echoes: [echoB, echoA], ended: false }),
+		);
+		expect(state.active).toBe(true);
+		expect(state.sawWake).toBe(true);
+		expect(state.commandId).toBe("cmd-A");
+
+		const endedAgain = bridgeInput({
+			entries: prior,
+			echoes: [echoB, echoA],
+			ended: true,
+			streaming: false,
+			error: false,
+		});
+		const [stopped] = renderFrames([endedAgain], state);
+		if (stopped === undefined) throw new Error("missing ended-again frame");
+		expectDark(stopped);
+
+		const lingerFrames = [
+			...Array.from({ length: 20 }, () => endedAgain),
+			...Array.from({ length: 20 }, () => ({ ...endedAgain, ended: false })),
+		];
+		for (const f of renderFrames(lingerFrames, stopped.bridge)) {
+			expectDark(f);
+			expect(f.bridge).toBe(stopped.bridge);
+		}
+	});
+
+	it("F2: retired A never re-arms after B fresh-arms and B's echo is withdrawn pre-dispatch (error: false, A's healthy echo still listed)", () => {
+		const u0Only = [row({ id: "u0", kind: "user" })];
+		const armA = bridgeInput({
+			entries: u0Only,
+			echoes: [echoA],
+			stopReason: "",
+			streaming: false,
+			error: false,
+		});
+		const retireA = bridgeInput({
+			entries: u0Only,
+			echoes: [echoA],
+			stopReason: "end_turn",
+			streaming: false,
+			error: false,
+		});
+		const armB = bridgeInput({
+			entries: u0Only,
+			echoes: [echoA, echoB],
+			stopReason: "end_turn",
+			streaming: false,
+			error: false,
+		});
+		const steps = renderFrames([armA, retireA, armB]);
+		const retiredA = steps[1];
+		if (retiredA === undefined) throw new Error("missing retire A frame");
+		expect(steps[0]?.bridge.active).toBe(true);
+		expect(steps[0]?.bridge.commandId).toBe("cmd-A");
+		expectDark(retiredA);
+		expect(retiredA.bridge.handledIds).toContain("cmd-A");
+		expect(steps[2]?.bridge.active).toBe(true);
+		expect(steps[2]?.bridge.commandId).toBe("cmd-B");
+		expect(steps[2]?.spec?.unanswered).toBe(true);
+		const armedB = steps[2];
+		if (armedB === undefined) throw new Error("missing B frame");
+
+		// B withdrawn via replyRevoked()/withdrawPendingEcho: NO user row for B in
+		// `entries` (last row is earlier `u0`), `error` stays false, retired A's
+		// healthy echo is STILL in `echoes`.
+		const withdrawnB = bridgeInput({
+			entries: u0Only,
+			echoes: [echoA],
+			stopReason: "end_turn",
+			streaming: false,
+			error: false,
+		});
+		const [afterWithdraw] = renderFrames([withdrawnB], armedB.bridge);
+		if (afterWithdraw === undefined) throw new Error("missing withdraw frame");
+		expectDark(afterWithdraw);
+		expect(afterWithdraw.bridge.commandId).toBeNull();
+		expect(afterWithdraw.bridge.handledIds).toEqual(
+			expect.arrayContaining(["cmd-A", "cmd-B"]),
+		);
+
+		const linger = renderFrames(
+			Array.from({ length: 20 }, () => withdrawnB),
+			afterWithdraw.bridge,
+		);
+		for (const f of linger) {
+			expectDark(f);
+			expect(f.bridge).toBe(afterWithdraw.bridge);
+		}
+	});
+
+	it("picks the LAST (newest) unhandled healthy echo on cold idle adoption, never a handled one", () => {
+		const cold = renderFrames([
+			bridgeInput({ entries: prior, echoes: [echoA, echoB, echoC] }),
+		]);
+		expect(cold[0]?.bridge.commandId).toBe("cmd-C");
+		expect(cold[0]?.bridge.active).toBe(true);
+	});
+
+	it("bounds `handledIds` to the last 64 ids across >64 sequential sends and keeps reference equality when unchanged", () => {
+		let state = initialLiveBarBridge("s1");
+		for (let i = 0; i < 80; i++) {
+			const id = `cmd-${i}`;
+			const tap = bridgeInput({
+				entries: prior,
+				echoes: [echo({ commandId: id, text: id, accepted: true })],
+				stopReason: "end_turn",
+				streaming: false,
+				error: false,
+			});
+			const armed = settleBridge(state, tap);
+			expect(armed.active).toBe(true);
+			expect(armed.commandId).toBe(id);
+			expect(armed.handledIds).toContain(id);
+			// Unchanged input on the armed bridge is reference-equal (`prev`).
+			expect(nextLiveBarBridge(armed, tap)).toBe(armed);
+
+			const withdraw = bridgeInput({
+				entries: prior,
+				echoes: [],
+				stopReason: "end_turn",
+				streaming: false,
+				error: false,
+			});
+			state = settleBridge(armed, withdraw);
+			expect(state.active).toBe(false);
+			expect(state.commandId).toBeNull();
+			expect(state.handledIds.length).toBeLessThanOrEqual(64);
+			// Unchanged idle input with tombstoned echoes still listed returns `prev`.
+			const same = nextLiveBarBridge(state, {
+				...withdraw,
+				echoes: [echo({ commandId: id, text: id, accepted: true })],
+			});
+			expect(same).toBe(state);
+		}
+		expect(state.handledIds).toHaveLength(64);
+		expect(state.handledIds).toEqual(
+			Array.from({ length: 64 }, (_, k) => `cmd-${k + 16}`),
+		);
+	});
 });

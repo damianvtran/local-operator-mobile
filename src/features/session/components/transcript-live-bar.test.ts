@@ -1,9 +1,10 @@
-import { act, Children, createElement, isValidElement } from "react";
+import { act, Children, createElement, isValidElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TranscriptEntry } from "@/contracts";
 import {
 	initialLiveBarBridge,
+	type LiveBarBridgeInput,
 	type LiveBarBridgeState,
 	type LiveBarSpec,
 	nextLiveBarBridge,
@@ -621,12 +622,16 @@ describe("send to an ended session: Thinking bar from tap to the turn's own carr
 			expect(nextBridge.active, `step ${index} bridge active`).toBe(
 				step.expectBridgeActive,
 			);
-			expect(nextBridge.commandId, `step ${index} tracked id`).toBe("cmd-1");
 			if (step.expectBridgeActive) {
+				expect(nextBridge.commandId, `step ${index} tracked id`).toBe("cmd-1");
 				expect(liveBar, `step ${index} spec`).toMatchObject({
 					unanswered: true,
 				});
 			} else {
+				expect(nextBridge.commandId, `step ${index} inactive id`).toBeNull();
+				expect(nextBridge.handledIds, `step ${index} tombstone`).toContain(
+					"cmd-1",
+				);
 				expect(liveBar, `step ${index} spec`).toBeNull();
 			}
 			await render(step.entries, {
@@ -647,6 +652,128 @@ describe("send to an ended session: Thinking bar from tap to the turn's own carr
 					`step ${index} body live bar`,
 				).toBe(false);
 			}
+		}
+	});
+});
+
+describe("mounted session bridge host: React render-phase adjustment never re-arms retired echoes (R2 F1/F2)", () => {
+	const settled = [
+		row({ id: "u0", kind: "user", text: "earlier" }),
+		row({ id: "a0", kind: "assistant", text: "earlier answer" }),
+	];
+	const mkEcho = (commandId: string): PendingEcho => ({
+		commandId,
+		text: `send ${commandId}`,
+		imageCount: 0,
+		op: "prompt",
+		accepted: true,
+	});
+
+	/* Exact `[id].tsx:1359-1384` render-phase pattern: `useState` + synchronous
+	 * `setBridgeState` during render, then `sessionLiveBar` into `TranscriptList`. */
+	const SessionBridgeHost = (props: { input: LiveBarBridgeInput }) => {
+		const [bridgeState, setBridgeState] = useState(() =>
+			initialLiveBarBridge(
+				props.input.sessionId,
+				props.input.stopReason,
+				props.input.ended,
+			),
+		);
+		const nextBridge = nextLiveBarBridge(bridgeState, props.input);
+		if (nextBridge !== bridgeState) setBridgeState(nextBridge);
+		const liveBar = sessionLiveBar({
+			compact: false,
+			streaming: props.input.streaming,
+			unanswered: nextBridge.active,
+			decisionPending: false,
+			startedS: null,
+			testID: "live-turn-bar",
+		});
+		return createElement(TranscriptList, {
+			sessionId: props.input.sessionId,
+			entries: [...props.input.entries],
+			streamingRowId: null,
+			turnLive: props.input.streaming,
+			testID: "test-transcript",
+			pending: props.input.echoes.length > 0 ? PENDING : null,
+			liveBar,
+		});
+	};
+
+	const mountFrame = async (input: LiveBarBridgeInput) => {
+		await act(async () =>
+			root?.render(createElement(SessionBridgeHost, { input })),
+		);
+	};
+
+	const expectNoTailBar = () => {
+		expect(tail()).toBeNull();
+		expect(bars().some((bar) => bar.segmentActive)).toBe(false);
+	};
+
+	it("F1: mounted host paints no tail bar after abort with [B, A] healthy echoes lingering, across 20 re-renders, then lights for new C", async () => {
+		const sessionId = "f1-react-host";
+		const frame = (
+			echoes: PendingEcho[],
+			stopReason = "",
+		): LiveBarBridgeInput => ({
+			sessionId,
+			echoes,
+			streaming: false,
+			stopReason,
+			ended: false,
+			error: false,
+			entries: settled,
+		});
+		const eA = mkEcho("cmd-A");
+		const eB = mkEcho("cmd-B");
+		const eC = mkEcho("cmd-C");
+
+		await mountFrame(frame([eA]));
+		expect(tail(), "A armed tail bar").not.toBeNull();
+		await mountFrame(frame([eB, eA]));
+		expect(tail(), "overlap still on A").not.toBeNull();
+
+		await mountFrame(frame([eB, eA], "aborted"));
+		expectNoTailBar();
+		for (let i = 0; i < 20; i++) {
+			await mountFrame(frame([eB, eA], "aborted"));
+			expectNoTailBar();
+		}
+
+		await mountFrame(frame([eB, eA, eC], "aborted"));
+		expect(tail(), "new send C arms tail bar").toMatchObject({ tier: "block" });
+	});
+
+	it("F2: mounted host never re-arms retired A after B arms and B's echo is withdrawn (error: false)", async () => {
+		const sessionId = "f2-react-host";
+		const frame = (
+			echoes: PendingEcho[],
+			stopReason: string,
+		): LiveBarBridgeInput => ({
+			sessionId,
+			echoes,
+			streaming: false,
+			stopReason,
+			ended: false,
+			error: false,
+			entries: settled,
+		});
+		const eA = mkEcho("cmd-A");
+		const eB = mkEcho("cmd-B");
+
+		await mountFrame(frame([eA], ""));
+		expect(tail()).not.toBeNull();
+		await mountFrame(frame([eA], "end_turn"));
+		expectNoTailBar();
+		await mountFrame(frame([eA, eB], "end_turn"));
+		expect(tail(), "B fresh-armed tail bar").not.toBeNull();
+
+		// B withdrawn pre-dispatch (`replyRevoked` -> `withdrawPendingEcho`), `error`
+		// stays false and A's healthy echo is STILL in `echoes`.
+		for (let i = 0; i < 20; i++) {
+			await mountFrame(frame([eA], "end_turn"));
+			expectNoTailBar();
 		}
 	});
 });

@@ -73,9 +73,9 @@ export const sessionLiveBar = (input: {
 
 export type LiveBarBridgeState = {
 	sessionId: string;
-	/** Tracked command id. RETAINED after `active` goes false until a different
-	 *  new send's command id is adopted, so a lingering echo of this retired id
-	 *  can never re-arm `unanswered` (`null` only before the first send). */
+	/** Command id of the currently armed send; `null` whenever `active` is false
+	 *  (clean inactive shape — `handledIds` owns retirement memory, not a retained
+	 *  single `commandId`). */
 	commandId: string | null;
 	/** Whether this tracked send currently asks for `unanswered`. */
 	active: boolean;
@@ -90,6 +90,16 @@ export type LiveBarBridgeState = {
 	 *  wake (still `ended` on the header dot long after ACK — keep Thinking) from
 	 *  an ended-AGAIN transition after it already woke (disarm). */
 	sawWake: boolean;
+	/** Bounded ordered list (newest last, max 64) of `commandId`s this bridge
+	 *  instance has EVER adopted or retired, plus every healthy echo `commandId`
+	 *  present at a retirement frame. `command_id` is a fresh UUID per send
+	 *  (`envelopeStore.reserveId()`): once a send's id has been handled it must
+	 *  NEVER arm `Thinking` again. Healthy echoes already listed on a terminal
+	 *  frame belong to the terminal state that just ended A, so they are
+	 *  tombstoned alongside A — a single retained `commandId` lets React's
+	 *  pre-commit re-render adopt a second lingering echo on the very next pass,
+	 *  and forgets A as soon as a later send B overwrites `commandId`. */
+	handledIds: readonly string[];
 };
 
 export type LiveBarBridgeInput = {
@@ -118,32 +128,44 @@ export const initialLiveBarBridge = (
 	stopReasonAtStart: stopReason,
 	sawStreaming: false,
 	sawWake: !ended,
+	handledIds: [],
 });
+
+const HANDLED_IDS_LIMIT = 64;
+
+/**
+ * Append ids not yet in `prev` (deduped, input order preserved) and keep the last
+ * `HANDLED_IDS_LIMIT`. Returns the SAME array reference when nothing new was
+ * added so unchanged frames keep `bridgeState` reference-equal to `prev`.
+ */
+const addHandled = (
+	prev: readonly string[],
+	ids: readonly string[],
+): readonly string[] => {
+	const seen = new Set(prev);
+	const added: string[] = [];
+	for (const id of ids) {
+		if (seen.has(id)) continue;
+		seen.add(id);
+		added.push(id);
+	}
+	if (added.length === 0) return prev;
+	return [...prev, ...added].slice(-HANDLED_IDS_LIMIT);
+};
 
 const bridgeState = (
 	prev: LiveBarBridgeState,
-	sessionId: string,
-	commandId: string | null,
-	active: boolean,
-	stopReasonAtStart: string,
-	sawStreaming: boolean,
-	sawWake: boolean,
+	next: LiveBarBridgeState,
 ): LiveBarBridgeState =>
-	prev.sessionId === sessionId &&
-	prev.commandId === commandId &&
-	prev.active === active &&
-	prev.stopReasonAtStart === stopReasonAtStart &&
-	prev.sawStreaming === sawStreaming &&
-	prev.sawWake === sawWake
+	prev.sessionId === next.sessionId &&
+	prev.commandId === next.commandId &&
+	prev.active === next.active &&
+	prev.stopReasonAtStart === next.stopReasonAtStart &&
+	prev.sawStreaming === next.sawStreaming &&
+	prev.sawWake === next.sawWake &&
+	prev.handledIds === next.handledIds
 		? prev
-		: {
-				sessionId,
-				commandId,
-				active,
-				stopReasonAtStart,
-				sawStreaming,
-				sawWake,
-			};
+		: next;
 
 const isHealthyEcho = (echo: PendingEcho): boolean =>
 	echo.failure === undefined && echo.outbox === undefined;
@@ -156,11 +178,14 @@ const isHealthyEcho = (echo: PendingEcho): boolean =>
  * withdrawn by an abort or turn end, so an echo's mere presence never bypasses
  * them.
  *
- * 1. Arm on the FIRST healthy echo (`failure` and `outbox` undefined) while idle,
- *    snapshotting `stop_reason` so a stale `"aborted"` from the previous turn never
- *    cancels a new send. Once armed, NEVER swap to another echo mid-bridge.
- * 2. Retire (`active: false`, keeping `commandId` so its lingering echo cannot
- *    re-arm) on any uniform gate failure:
+ * 1. Arm on a healthy echo (`failure` and `outbox` undefined) whose `commandId`
+ *    is NOT in `handledIds` while idle — the NEWEST (last) such echo, so older
+ *    lingering unprojected rows never outrank a newer tap. Snapshot `stop_reason`
+ *    so a stale `"aborted"` from the previous turn never cancels a new send. Once
+ *    armed, NEVER swap to another echo mid-bridge.
+ * 2. Retire (`active: false`, `commandId: null`) ATOMICALLY in its own transition
+ *    on any uniform gate failure — NEVER adopting another echo in the same branch
+ *    or on the same input frame:
  *    - `error`: a composer failure sentence owns the screen;
  *    - `sawStreaming` (`streaming` observed true for this send): the stream and
  *      `plan.newestTurn` own liveness from then on, never re-lit by a turn end;
@@ -170,13 +195,14 @@ const isHealthyEcho = (echo: PendingEcho): boolean =>
  *      live `pid` projects, after ACK and user row!), which must NOT drop the
  *      bridge. Only leaving `ended` (`sawWake` latched) and becoming `ended`
  *      again disarms it;
- *    - neither its healthy echo (`nextEcho`) nor its own projected tail row
+ *    - neither its healthy echo (`trackedEcho`) nor its own projected tail row
  *      (`last.id === commandId`, `user` or `steer`) is on screen: a pre-dispatch
  *      withdrawal that never projected ends the bridge instead of shimmering.
  * 3. The composer's `sending` flag is NOT an input: POST ACK and SSE user-row
  *    projection arrive in either order, and `sending` also covers non-turn slash
- *    commands. `commandId` is retained on retire so a later frame with the same
- *    lingering echo never re-arms it; only a DIFFERENT new healthy echo can arm.
+ *    commands. `handledIds` (not a single retained `commandId`) remembers every
+ *    adopted/retired id, so neither React's pre-commit render loop nor a later
+ *    send overwriting `commandId` can re-arm a retired send's lingering echo.
  */
 export const nextLiveBarBridge = (
 	prev: LiveBarBridgeState,
@@ -187,71 +213,105 @@ export const nextLiveBarBridge = (
 			? prev
 			: initialLiveBarBridge(input.sessionId, input.stopReason, input.ended);
 
-	let commandId: string | null;
-	let stopAtStart: string;
-	let sawStreamingNow: boolean;
-	let sawWakeNow: boolean;
-	let nextEcho: PendingEcho | undefined;
+	const last = input.entries[input.entries.length - 1];
 
 	if (base.active && base.commandId !== null) {
 		// Already armed on this send: keep its identity and start snapshot.
-		commandId = base.commandId;
-		stopAtStart = base.stopReasonAtStart;
-		sawStreamingNow = base.sawStreaming || input.streaming;
-		sawWakeNow = base.sawWake || !input.ended || input.streaming;
+		const commandId = base.commandId;
+		const stopAtStart = base.stopReasonAtStart;
+		const sawStreamingNow = base.sawStreaming || input.streaming;
+		const sawWakeNow = base.sawWake || !input.ended || input.streaming;
+		let trackedEcho: PendingEcho | undefined;
 		for (const echo of input.echoes) {
 			if (echo.commandId === commandId && isHealthyEcho(echo)) {
-				nextEcho = echo;
+				trackedEcho = echo;
 				break;
 			}
 		}
-	} else {
-		// Idle (or never armed): adopt only a DIFFERENT command id, never the
-		// just-retired one whose healthy echo may still linger unprojected.
-		let freshEcho: PendingEcho | undefined;
+		const stillActive =
+			!input.error &&
+			!sawStreamingNow &&
+			input.stopReason === stopAtStart &&
+			!(sawWakeNow && input.ended) &&
+			(trackedEcho !== undefined ||
+				(last !== undefined &&
+					last.id === commandId &&
+					(last.kind === "user" || last.kind === "steer")));
+
+		if (stillActive) {
+			return bridgeState(prev, {
+				sessionId: input.sessionId,
+				commandId,
+				active: true,
+				stopReasonAtStart: stopAtStart,
+				sawStreaming: sawStreamingNow,
+				sawWake: sawWakeNow,
+				handledIds: base.handledIds,
+			});
+		}
+
+		// Atomic retire in THIS frame: tombstone this send plus every healthy echo
+		// already listed on the terminal frame (they belong to the turn state that
+		// just ended A, not a fresh send), so the next render-phase pass on this
+		// same input has no unhandled sibling echo to adopt. Keep observed latches
+		// while inactive (reference stability); Branch B snapshots fresh latches.
+		const terminalIds = [commandId];
 		for (const echo of input.echoes) {
-			if (isHealthyEcho(echo) && echo.commandId !== base.commandId) {
-				freshEcho = echo;
-				break;
-			}
+			if (isHealthyEcho(echo)) terminalIds.push(echo.commandId);
 		}
-		if (freshEcho === undefined) {
-			return bridgeState(
-				base,
-				input.sessionId,
-				base.commandId,
-				false,
-				base.stopReasonAtStart,
-				base.sawStreaming,
-				base.sawWake,
-			);
-		}
-		commandId = freshEcho.commandId;
-		nextEcho = freshEcho;
-		stopAtStart = input.stopReason;
-		sawStreamingNow = input.streaming;
-		sawWakeNow = !input.ended || input.streaming;
+		return bridgeState(prev, {
+			sessionId: input.sessionId,
+			commandId: null,
+			active: false,
+			stopReasonAtStart: input.stopReason,
+			sawStreaming: sawStreamingNow,
+			sawWake: sawWakeNow,
+			handledIds: addHandled(base.handledIds, terminalIds),
+		});
 	}
 
-	const last = input.entries[input.entries.length - 1];
+	// Idle: adopt only a NEVER-handled healthy id (newest/last listed), never a
+	// retired or previously adopted one whose healthy echo still lingers.
+	let candidate: PendingEcho | undefined;
+	for (const echo of input.echoes) {
+		if (isHealthyEcho(echo) && !base.handledIds.includes(echo.commandId)) {
+			candidate = echo;
+		}
+	}
+	if (candidate === undefined) {
+		return bridgeState(prev, {
+			sessionId: input.sessionId,
+			commandId: null,
+			active: false,
+			stopReasonAtStart: base.stopReasonAtStart,
+			sawStreaming: base.sawStreaming,
+			sawWake: base.sawWake,
+			handledIds: base.handledIds,
+		});
+	}
+
+	// Fresh-arm on an unhandled id and record it in `handledIds` immediately — even
+	// if a terminal gate rejects it right here. Computing `active` inline (rather
+	// than emitting an armed state for a second pass to retire) means a gated-out
+	// candidate returns `active: false` once, stays handled, and never re-adopts.
+	const commandId = candidate.commandId;
+	const stopAtStart = input.stopReason;
+	const sawStreamingNow = input.streaming;
+	const sawWakeNow = !input.ended || input.streaming;
 	const active =
 		!input.error &&
 		!sawStreamingNow &&
 		input.stopReason === stopAtStart &&
-		!(sawWakeNow && input.ended) &&
-		(nextEcho !== undefined ||
-			(last !== undefined &&
-				last.id === commandId &&
-				(last.kind === "user" || last.kind === "steer")));
-	return bridgeState(
-		base,
-		input.sessionId,
-		commandId,
+		!(sawWakeNow && input.ended);
+	return bridgeState(prev, {
+		sessionId: input.sessionId,
+		commandId: active ? commandId : null,
 		active,
-		stopAtStart,
-		sawStreamingNow,
-		sawWakeNow,
-	);
+		stopReasonAtStart: stopAtStart,
+		sawStreaming: sawStreamingNow,
+		sawWake: sawWakeNow,
+		handledIds: addHandled(base.handledIds, [commandId]),
+	});
 };
 
 /**
