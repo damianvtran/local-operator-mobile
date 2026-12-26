@@ -1444,6 +1444,8 @@ export const SURFACE = {
 	subagentsPanel: "subagents-panel",
 	subagentsBody: "subagents-body",
 	subagentRunning: "subagent-running",
+	subagentPaneMetadata: "subagent-pane-metadata",
+	toolRowTaskSummary: "tool-row-task-summary",
 	pendingCard: "pending-card",
 	pendingCardBody: "pending-card-body",
 	/** Full destination in the scroll body; the pinned marker is only a bounded preview. */
@@ -2849,6 +2851,11 @@ export const imagegenCancelId = (entryId: string): string =>
 /** One tool row's disclosure control, keyed by the entry it belongs to. */
 export const toolRowToggleId = (entryId: string): string =>
 	`tool-row-toggle-${entryId}`;
+
+/** One roster row's subtitle, keyed by the row's `subagent-chip-*` testID. The
+ *  produced id stays inside the existing `subagent-chip-` family prefix. */
+export const subagentRowSubtitleId = (rowTestId: string): string =>
+	`${rowTestId}-subtitle`;
 
 /** One model in the model sheet. */
 export const modelOptionId = (modelId: string): string =>

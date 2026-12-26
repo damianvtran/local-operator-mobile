@@ -1,0 +1,15 @@
+{
+	"mobile.roles.aida": "آيدا",
+	"mobile.roles.architect": "معماري البرمجيات",
+	"mobile.roles.coder": "المبرمج",
+	"mobile.roles.copy_reviewer": "مراجع النصوص",
+	"mobile.roles.designer": "المصمم",
+	"mobile.roles.librarian": "أمين المكتبة",
+	"mobile.roles.manager": "المدير",
+	"mobile.roles.qa_tester": "مُختبِر QA",
+	"mobile.roles.reviewer": "مراجع الشيفرة",
+	"mobile.roles.scout": "الباحث",
+	"mobile.roles.task": "المهمة",
+	"mobile.roles.tui_designer": "مصمم TUI",
+	"mobile.roles.ux_reviewer": "مراجع UX"
+}

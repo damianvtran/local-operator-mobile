@@ -1,0 +1,15 @@
+{
+	"mobile.roles.aida": "Aida",
+	"mobile.roles.architect": "Kiến trúc sư",
+	"mobile.roles.coder": "Lập trình viên",
+	"mobile.roles.copy_reviewer": "Rà soát văn bản",
+	"mobile.roles.designer": "Nhà thiết kế",
+	"mobile.roles.librarian": "Thủ thư",
+	"mobile.roles.manager": "Quản lý",
+	"mobile.roles.qa_tester": "Kiểm thử QA",
+	"mobile.roles.reviewer": "Rà soát mã",
+	"mobile.roles.scout": "Nghiên cứu",
+	"mobile.roles.task": "Tác vụ",
+	"mobile.roles.tui_designer": "Nhà thiết kế TUI",
+	"mobile.roles.ux_reviewer": "Rà soát UX"
+}

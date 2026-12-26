@@ -58,12 +58,41 @@ export const rosterBody = (input: {
 	/** The row height as RENDERED, once the panel has measured one. The estimate is
 	 *  used only before the first row lays out. */
 	rowPt?: number;
+	/** Measured heights per row (slots not yet measured fall back to `rowPt`).
+	 *  When supplied, `maxHeight` is the exact cumulative height of the first
+	 *  `visibleRows` rows rather than `visibleRows * rowPt`: with non-uniform row
+	 *  heights a multiple of one row's height (or even the max) can still land
+	 *  inside the next row, slicing it mid-glyph (design round 1, D3). A sum of
+	 *  the visible rows' own heights is by construction a between-row boundary. */
+	rowHeights?: readonly (number | undefined)[];
 }): RosterBody => {
 	const rowPt = input.rowPt && input.rowPt > 0 ? input.rowPt : ROSTER_ROW_PT;
 	const cap = Math.min(
 		ROSTER_CAP_PT,
 		Math.round(input.viewportHeight * VIEWPORT_SHARE),
 	);
+	if (input.rowHeights !== undefined) {
+		const prefix: number[] = [0];
+		for (let i = 0; i < input.rowCount; i += 1) {
+			const measured = input.rowHeights[i];
+			const h = measured !== undefined && measured > 0 ? measured : rowPt;
+			prefix.push((prefix[prefix.length - 1] ?? 0) + h);
+		}
+		let fits = 0;
+		for (let k = 1; k <= input.rowCount; k += 1) {
+			if ((prefix[k] ?? Infinity) <= cap) fits = k;
+			else break;
+		}
+		const visibleRows = Math.min(
+			input.rowCount,
+			Math.max(MIN_VISIBLE_ROWS, fits),
+		);
+		return {
+			maxHeight: prefix[visibleRows] ?? 0,
+			visibleRows,
+			hiddenRows: Math.max(0, input.rowCount - visibleRows),
+		};
+	}
 	const fits = Math.floor(cap / rowPt);
 	// The floor is applied BEFORE the row count caps it, so a one-row roster gets a
 	// one-row body: the minimum is a floor for a roster that needs it, not a demand

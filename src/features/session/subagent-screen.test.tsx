@@ -239,6 +239,10 @@ vi.mock("@/ui/components", () => ({
 vi.mock("react-native", async () => {
 	const { createElement: draw } = await import("react");
 	return {
+		Platform: {
+			OS: "web",
+			select: (o: Record<string, unknown>) => o.web ?? o.default,
+		},
 		View: ({ children }: { children?: ReactNode }) => children ?? null,
 		useWindowDimensions: () => host.window,
 		// Records the words AND draws a span with the caller's class, so the
