@@ -97,7 +97,10 @@ gh workflow run ios.yml --ref <reviewed-branch-or-main>
 ```
 
 It installs the pods after clean Expo prebuild, resolves the workspace, compiles
-Release with `CODE_SIGNING_ALLOWED=NO`, boots/launches and captures settled frames.
+Release for the simulator with Xcode's ad-hoc "Sign to Run Locally" signature (no
+team, profile or secret), asserts the app links an entitlement that gives it a
+Keychain access group (`application-identifier` or `keychain-access-groups`),
+boots/launches and captures settled frames.
 The `ios-simulator` artifact includes the app, frames and selected Xcode's help;
 the logs record actual Xcode/SDK/CocoaPods versions. Identify the built source by
 the run head SHA. This proves neither device signing nor live OAuth/push.
